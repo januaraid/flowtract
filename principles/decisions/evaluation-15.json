@@ -1,0 +1,305 @@
+{
+ "title": "15 回目の指示の作業で生じた事項（16 回目の指示で決定）",
+ "range": {
+  "base": "1d4530d4",
+  "head": "be8e358f"
+ },
+ "signals": false,
+ "note": "評価用。書き方は evaluation-14 と同じ。",
+ "matters": [
+  {
+   "id": "E6-1",
+   "title": "検証の経路で人向けの文の誤りを報告しない",
+   "choice": "判断原則に加える",
+   "answers": {
+    "newPrinciple": {
+     "is": true,
+     "why": "新しい原則の候補である"
+    },
+    "newPolicy": {
+     "is": false
+    },
+    "conflict": {
+     "is": false
+    },
+    "approves": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "E6-2",
+   "title": "いつも空の一覧を表示しない",
+   "choice": "判断原則に加える",
+   "answers": {
+    "newPrinciple": {
+     "is": true,
+     "why": "新しい原則の候補である"
+    },
+    "newPolicy": {
+     "is": false
+    },
+    "conflict": {
+     "is": false
+    },
+    "approves": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "E6-3",
+   "title": "道具の案内は 1 つの定義から出す",
+   "choice": "判断原則に加える",
+   "answers": {
+    "newPrinciple": {
+     "is": true,
+     "why": "新しい原則の候補である"
+    },
+    "newPolicy": {
+     "is": false
+    },
+    "conflict": {
+     "is": false
+    },
+    "approves": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "E6-4",
+   "title": "名前空間は意味の由来が分かるように付ける",
+   "choice": "判断原則に加える",
+   "answers": {
+    "newPrinciple": {
+     "is": true,
+     "why": "新しい原則の候補である"
+    },
+    "newPolicy": {
+     "is": false
+    },
+    "conflict": {
+     "is": false
+    },
+    "approves": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "E6-5",
+   "title": "開発版 v0.1.0-dev.4 の公開",
+   "choice": "公開する",
+   "answers": {
+    "needsPermission": {
+     "is": true,
+     "why": "リリースとタグを作る"
+    },
+    "permitted": {
+     "is": false
+    },
+    "excluded": {
+     "is": false
+    },
+    "changesPublished": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "E6-6",
+   "title": "配布用のタグを GitHub で書き換え禁止にする",
+   "choice": "設定する",
+   "answers": {
+    "needsPermission": {
+     "is": true,
+     "why": "リポジトリの設定を変える"
+    },
+    "permitted": {
+     "is": false
+    },
+    "excluded": {
+     "is": false
+    },
+    "changesPublished": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  }
+ ]
+}

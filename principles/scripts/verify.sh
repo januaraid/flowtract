@@ -5,11 +5,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.elan/bin:$PATH"
-lake build
+lake build Principles decide
 if grep -rnE '\bsorry\b|\badmit\b|^\s*axiom\b|native_decide|\bunsafe\b|debug\.skipKernelTC' Principles; then
   echo "FORBIDDEN TOKEN FOUND"; exit 1
 fi
 lake env lean scripts/Audit.lean
 # one module at a time: given both at once, leanchecker of Lean 4.36.0 crashed (signal 11) on Windows
-for m in Principles.Statements Principles.Structure; do lake env leanchecker "$m"; done
+for m in Principles.Statements Principles.Structure Principles.Decision.Proofs Principles.Decision.Table Principles.Decision.Report; do lake env leanchecker "$m"; done
 echo "VERIFY principles: PASS"

@@ -8,6 +8,11 @@ leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, warningAsErro
 [[lean_lib]]
 name = "Principles"
 
+# The judgement of `Principles.Decision`, run as it is (scripts/decide.py calls it).
+[[lean_exe]]
+name = "decide"
+root = "Decide"
+
 # The formal specification of the product: its theorems are used here by reference.
 [[require]]
 name = "flowtract-formal"

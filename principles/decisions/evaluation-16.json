@@ -1,0 +1,711 @@
+{
+ "title": "16 回目の指示の作業で生じた事項（17 回目の指示で決定）",
+ "range": {
+  "base": "be8e358f",
+  "head": "bbe2507a"
+ },
+ "signals": false,
+ "note": "評価用。書き方は evaluation-14 と同じ。",
+ "matters": [
+  {
+   "id": "D16-01",
+   "title": "E6 を完了としてよいか",
+   "choice": "限界を記録して完了とする",
+   "answers": {
+    "approves": {
+     "is": true,
+     "why": "工程の完了の判断である"
+    },
+    "newPolicy": {
+     "is": false
+    },
+    "conflict": {
+     "is": false
+    },
+    "newPrinciple": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-02",
+   "title": "GoogleSQL の進め方（A・B・C）",
+   "choice": "C",
+   "answers": {
+    "newPolicy": {
+     "is": true,
+     "why": "対応を広げる方針である"
+    },
+    "differs": {
+     "is": true,
+     "why": "案によって、求めるものか保証の範囲が違う"
+    },
+    "conflict": {
+     "is": false
+    },
+    "newPrinciple": {
+     "is": false
+    },
+    "approves": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-03",
+   "title": "小さい拡張を新しい核より先に入れるか",
+   "choice": "先に入れる",
+   "answers": {
+    "methodOnly": {
+     "is": true,
+     "why": "実装の順序である"
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-04",
+   "title": "基礎モデルの作り方と、旧い意味を消す時期",
+   "choice": "隣に作り、後で消す",
+   "answers": {
+    "methodOnly": {
+     "is": true,
+     "why": "移行の方法と時期である"
+    },
+    "costly": {
+     "is": true,
+     "why": "作り直しは大きい"
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-05",
+   "title": "捨てた行のエラーをどこまで考えるか",
+   "choice": "正しい結果を返す計画だけを考える",
+   "answers": {
+    "againstDecision": {
+     "is": true,
+     "why": "安全側に保つという決定を狭める"
+    },
+    "widensTrust": {
+     "is": true,
+     "why": "BigQuery の評価の仕方を新しく信頼する"
+    },
+    "differs": {
+     "is": true,
+     "why": "案によって、求めるものか保証の範囲が違う"
+    },
+    "changesApproved": {
+     "is": false
+    },
+    "dropsForForm": {
+     "is": false
+    },
+    "neededChecked": {
+     "is": false
+    },
+    "mergesForProof": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-06",
+   "title": "ソースと中間表現の意味を分ける規則をやめるか",
+   "choice": "2 つの意味にまとめる",
+   "answers": {
+    "againstDecision": {
+     "is": true,
+     "why": "規約に書かれた規則と違うことをする"
+    },
+    "changesApproved": {
+     "is": false
+    },
+    "dropsForForm": {
+     "is": false
+    },
+    "neededChecked": {
+     "is": false
+    },
+    "mergesForProof": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-07",
+   "title": "行数の上限の前提をだれが述べるか",
+   "choice": "使うときだけ Flowtract が足す",
+   "answers": {
+    "againstDecision": {
+     "is": true,
+     "why": "前提を自動で足さないという決定の例外になる"
+    },
+    "narrowsRange": {
+     "is": true,
+     "why": "前提が 1 つ増える"
+    },
+    "hidesFault": {
+     "is": false
+    },
+    "changesApproved": {
+     "is": false
+    },
+    "dropsForForm": {
+     "is": false
+    },
+    "neededChecked": {
+     "is": false
+    },
+    "mergesForProof": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-08",
+   "title": "意味を定められない関数を前提つきで使うか",
+   "choice": "今は使わない",
+   "answers": {
+    "newPolicy": {
+     "is": true,
+     "why": "対応の広げ方の方針である"
+    },
+    "differs": {
+     "is": true,
+     "why": "案によって、求めるものか保証の範囲が違う"
+    },
+    "conflict": {
+     "is": false
+    },
+    "newPrinciple": {
+     "is": false
+    },
+    "approves": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-09",
+   "title": "E7 を始める条件",
+   "choice": "D5 のあと。候補を先に決める",
+   "answers": {
+    "needsPermission": {
+     "is": true,
+     "why": "E7 はオーナーの指示なしに始めない決まりである"
+    },
+    "permitted": {
+     "is": false
+    },
+    "excluded": {
+     "is": false
+    },
+    "changesPublished": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-10",
+   "title": "UI の作り直しを行うか",
+   "choice": "段階 1 の試作まで行う",
+   "answers": {
+    "againstDecision": {
+     "is": true,
+     "why": "ビューワーを区切るという決定がある"
+    },
+    "changesApproved": {
+     "is": false
+    },
+    "dropsForForm": {
+     "is": false
+    },
+    "neededChecked": {
+     "is": false
+    },
+    "mergesForProof": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-11",
+   "title": "手書きの部分と Lean のコンパイラを信頼するか",
+   "choice": "段階 1 のあとに決める",
+   "answers": {
+    "widensTrust": {
+     "is": true,
+     "why": "信頼する部分が増える"
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-12",
+   "title": "UI と GoogleSQL の順序",
+   "choice": "GoogleSQL を先に進める",
+   "answers": {
+    "methodOnly": {
+     "is": true,
+     "why": "優先順位である"
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-13",
+   "title": "失われた画面の機能をいつ戻すか",
+   "choice": "最終の改善の工程で戻す",
+   "answers": {
+    "methodOnly": {
+     "is": true,
+     "why": "戻す時期の選択である"
+    },
+    "determined": {
+     "is": true,
+     "why": "既存の要求に含まれる機能は残す（H-2）"
+    },
+    "covered": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "既存の機能を削除・変更するときは、対応する要件への影響を先に確かめる"
+    }
+   ]
+  },
+  {
+   "id": "D16-14",
+   "title": "Dataform のアサーションへの依存の扱い",
+   "choice": "順序だけの依存として読む",
+   "answers": {
+    "differs": {
+     "is": true,
+     "why": "案によって、求めるものか保証の範囲が違う"
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "D16-15",
+   "title": "空の表でしか両立を示していない前提",
+   "choice": "事実を報告に示し、判定は変えない",
+   "answers": {
+    "determined": {
+     "is": true,
+     "why": "省くと保証の範囲を誤解させる情報は省かない（D-2）"
+    },
+    "covered": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "省くと保証の範囲を誤解させる情報は、省かない"
+    }
+   ]
+  }
+ ]
+}

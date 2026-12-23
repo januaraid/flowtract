@@ -1,0 +1,258 @@
+import Principles.Index
+
+/-!
+# Principles.Decision.Model — who decides: the facts, the rules and the judgement
+
+A matter is something that has to be decided while Flowtract is developed. People and AI find it,
+interpret it and state facts about it; this module compares the stated facts with **every**
+registered rule (`Principles.Decision.Rules`) and says who decides.
+
+* A fact is an answer to a fixed question: yes, no or not known. A question nobody answered is
+  not known, unless the matter states that the whole area of the question is not touched.
+* A yes that rests on a record (a decision of the owner, a permission, a principle) counts only when the
+  cited record was found by the tool.
+* What the tool saw in the change is kept apart from what was stated. An area stated as not
+  touched and seen in the change is a contradiction, and nothing is delegated then.
+
+What is judged here is the comparison. Whether the stated facts are true is not
+(`docs/development-principles.md`).
+-/
+
+namespace Principles.Decision
+
+/-- 意味: 変更が触れうる領域。領域ごとに、触れないと述べるか、その領域の質問に答える。 -/
+inductive Area where
+  | guarantee | premise | trust | requirement | users | policy | operation | checks | mechanism | progress
+  /-- The choice itself. It is always asked: no matter can state that it is not touched. -/
+  | choice
+  deriving DecidableEq, Repr
+
+/-- 意味: 判断事項について答える質問。どれも「はい」「いいえ」「分からない」で答える。 -/
+inductive Question where
+  | losesGuarantee | overclaims
+  | narrowsRange | hidesFault
+  | widensTrust
+  | changesApproved | againstDecision | dropsForForm | neededChecked | mergesForProof
+  | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed
+  | newPolicy | conflict | newPrinciple | approves
+  | needsPermission | permitted | excluded | changesPublished
+  | dropsCheck | roleCovered
+  | addsMechanism | needNamed | addsLimit | limitGrounded | limitForSpeed
+  | stopsOnDoubt | downgrades
+  | covered | determined | methodOnly | differs | userRisk | costly
+  deriving DecidableEq, Repr
+
+namespace Question
+
+def all : List Question :=
+  [losesGuarantee, overclaims, narrowsRange, hidesFault, widensTrust, changesApproved,
+   againstDecision, dropsForForm, neededChecked, mergesForProof, removesFeature, effectChecked,
+   userFlow, breaksCompat, versionRenewed, newPolicy, conflict, newPrinciple, approves,
+   needsPermission, permitted, excluded, changesPublished, dropsCheck, roleCovered, addsMechanism,
+   needNamed, addsLimit, limitGrounded, limitForSpeed, stopsOnDoubt, downgrades, covered,
+   determined, methodOnly, differs, userRisk, costly]
+
+theorem mem_all (q : Question) : q ∈ all := by cases q <;> decide
+
+def area : Question → Area
+  | losesGuarantee | overclaims => .guarantee
+  | narrowsRange | hidesFault => .premise
+  | widensTrust => .trust
+  | changesApproved | againstDecision | dropsForForm | neededChecked | mergesForProof => .requirement
+  | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed => .users
+  | newPolicy | conflict | newPrinciple | approves => .policy
+  | needsPermission | permitted | excluded | changesPublished => .operation
+  | dropsCheck | roleCovered => .checks
+  | addsMechanism | needNamed | addsLimit | limitGrounded | limitForSpeed => .mechanism
+  | stopsOnDoubt | downgrades => .progress
+  | covered | determined | methodOnly | differs | userRisk | costly => .choice
+
+/-- A yes to these needs a record that can be looked up: the permission, the decision, or the words
+of the principle that settles the answer. -/
+def needsRecord : Question → Bool
+  | permitted | covered | determined => true
+  | _ => false
+
+def text : Question → String
+  | losesGuarantee => "これまでの保証が、実質的に無くなるか弱くなる"
+  | overclaims => "確かめていないことを、確かめたこととして示す"
+  | narrowsRange => "前提や制限が増えるか強くなり、保証が当てはまる範囲が実質的に狭くなる"
+  | hidesFault => "実装や SQL の不備を、前提を足して見えなくする"
+  | widensTrust => "証明せずに信頼する重要な部分が、増えるか広がる"
+  | changesApproved => "承認された要件や条件の意味を変える（削除・弱体化を含む）"
+  | againstDecision => "オーナーのこれまでの決定と違うことをするか、その例外を作る"
+  | dropsForForm => "形式化できないこと、または実装済みであることだけを理由に、要求を除くか記録を省く"
+  | neededChecked => "要件を弱める前に、本来必要な保証を確かめた"
+  | mergesForProof => "同じ定理や実装が満たすことだけを理由に、要求をまとめる"
+  | removesFeature => "利用者に提供した機能か、意味のある表示が無くなる"
+  | effectChecked => "その機能に対応する要件への影響を確かめた"
+  | userFlow => "利用者の基本的な作業の流れ、利用者に課す制約、または対応する OS を変える"
+  | breaksCompat => "これまでの出力・保存した結果・公開した使い方が、そのままでは使えなくなる"
+  | versionRenewed => "形式や版の番号を新しくし、旧いものを黙って読まない"
+  | newPolicy => "製品の目的・方針・対応の広げ方を、新しく決めるか変える"
+  | conflict => "2 つ以上の原則が、違う答えを示す"
+  | newPrinciple => "判断原則を足すか、その意味を変える"
+  | approves => "工程の完了、レビューの合格、または内容の承認を決める"
+  | needsPermission => "明示の許可が要る操作である（リリース、タグ、リポジトリの設定、機密の扱い、費用、取り返しのつかない削除など）"
+  | permitted => "その操作を許した記録がある"
+  | excluded => "いまの指示か決定が、明示的に禁じているか対象外としている"
+  | changesPublished => "公開した版の中身を、同じ名前のまま変える"
+  | dropsCheck => "検査を除くか、狭めるか、行わないことにする"
+  | roleCovered => "その検査だけが持つ役割が、証明か、残る検査で覆われることを確かめた"
+  | addsMechanism => "管理するものか仕組みを増やす"
+  | needNamed => "それを必要とする人と場面を示した"
+  | addsLimit => "使い方・大きさ・時間などの制限を設ける"
+  | limitGrounded => "その制限の目的と根拠を書いた"
+  | limitForSpeed => "測っていない性能の心配だけを理由に、使える範囲を狭める"
+  | stopsOnDoubt => "具体的な危険を示さず、確かでないことだけを理由に、作業を止める"
+  | downgrades => "必要と決まった作業を、決まっていない候補に戻す"
+  | covered => "この選択そのものを決めたか、実装者に委ねた、オーナーの決定の記録がある"
+  | determined => "いまの判断原則から、答えが 1 通りに決まる"
+  | methodOnly => "実装の方式・順序・内部の構成・移行・時期・優先順位だけの選択である"
+  | differs => "選べる案のあいだに、目的・要求・保証の範囲の実質的な違いがある"
+  | userRisk => "選べる案のあいだに、安全や利用者への影響の重大な違いがある"
+  | costly => "後から変えるのに、妥当でない費用がかかる"
+
+end Question
+
+/-- 意味: 規則が当てはまる条件。質問への答えを組み合わせて書く。 -/
+inductive Cond where
+  | is (q : Question)
+  | no (q : Question)
+  | both (a b : Cond)
+  | either (a b : Cond)
+  deriving DecidableEq, Repr
+
+/-- 意味: 規則が当てはまったときに起きること。 -/
+inductive Effect where
+  | forbid | investigate | owner | delegate
+  deriving DecidableEq, Repr
+
+/-- 意味: 判断の規則 1 つ。 -/
+structure Rule where
+  key : String
+  applies : Cond
+  effect : Effect
+  why : String
+  deriving Repr
+
+/-- The answers a matter ends up with: `some true`, `some false`, or `none` for not known. -/
+abbrev Facts := Question → Option Bool
+
+/-- Whether a condition holds, as far as the facts say: a part that is not known leaves the whole
+open unless the other part settles it. -/
+def Cond.eval (f : Facts) : Cond → Option Bool
+  | .is q => f q
+  | .no q => (f q).map (!·)
+  | .both a b =>
+    match a.eval f, b.eval f with
+    | some false, _ => some false
+    | _, some false => some false
+    | some true, some true => some true
+    | _, _ => none
+  | .either a b =>
+    match a.eval f, b.eval f with
+    | some true, _ => some true
+    | _, some true => some true
+    | some false, some false => some false
+    | _, _ => none
+
+def Cond.questions : Cond → List Question
+  | .is q | .no q => [q]
+  | .both a b | .either a b => a.questions ++ b.questions
+
+/-- 意味: だれが決めるかの判定。 -/
+inductive Verdict where
+  | implementer | owner | needsFacts | forbidden
+  deriving DecidableEq, Repr
+
+/-- Some rule with this effect applies. -/
+def fires (rules : List Rule) (e : Effect) (f : Facts) : Bool :=
+  rules.any fun r => r.effect == e && r.applies.eval f == some true
+
+/-- Whether some rule with this effect applies cannot be said. -/
+def unclear (rules : List Rule) (e : Effect) (f : Facts) : Bool :=
+  rules.any fun r => r.effect == e && r.applies.eval f == none
+
+/-- The judgement. `contradiction` says that a stated fact and what the tool saw do not agree.
+The order is the rule for competing principles: a prohibition is above everything, what has to be
+looked into is above both permissions, the owner is above the implementer; and a rule that might
+apply counts as standing in the way until the facts settle it. A matter no rule speaks about is
+the owner's. -/
+def judge (rules : List Rule) (contradiction : Bool) (f : Facts) : Verdict :=
+  if fires rules .forbid f then .forbidden
+  else if unclear rules .forbid f || fires rules .investigate f || unclear rules .investigate f
+      || contradiction then .needsFacts
+  else if fires rules .owner f then .owner
+  else if unclear rules .owner f then .needsFacts
+  else if fires rules .delegate f then .implementer
+  else if unclear rules .delegate f then .needsFacts
+  else .owner
+
+/-! ## From a matter to its facts -/
+
+/-- 意味: 質問への答え 1 つと、その理由。 -/
+structure Answer where
+  question : Question
+  value : Bool
+  why : String := ""
+  deriving Repr
+
+/-- 意味: 判断事項 1 つ。 -/
+structure Matter where
+  id : String
+  title : String
+  /-- What is chosen, in one or two sentences. -/
+  choice : String := ""
+  /-- The areas stated as not touched. -/
+  untouched : List Area := []
+  answers : List Answer := []
+  /-- The questions whose yes rests on a record the tool found. -/
+  recorded : List Question := []
+  /-- The areas the tool saw in the change. -/
+  observed : List Area := []
+  /-- Needs the owner's attention at once, whoever decides. -/
+  urgent : Bool := false
+  deriving Repr
+
+/-- The areas a matter can state as not touched. -/
+def Matter.leavesOut (m : Matter) (a : Area) : Bool := a != .choice && m.untouched.contains a
+
+def Matter.stated (m : Matter) (q : Question) : Option Bool :=
+  match m.answers.filter (·.question == q) with
+  | [] => if m.leavesOut q.area then some false else none
+  | a :: rest => if rest.all (·.value == a.value) then some a.value else none
+
+/-- The facts the judgement uses. -/
+def Matter.facts (m : Matter) : Facts := fun q =>
+  match m.stated q with
+  | some true => if q.needsRecord && !m.recorded.contains q then none else some true
+  | x => x
+
+/-- What was stated and what was seen do not agree: an area stated as not touched was seen in
+the change, or a question of such an area was answered with yes, or a question has two answers. -/
+def Matter.contradicts (m : Matter) : Bool :=
+  m.observed.any m.leavesOut
+    || m.answers.any (fun a => a.value && m.leavesOut a.question.area)
+    || m.answers.any (fun a => m.answers.any fun b => a.question == b.question && a.value != b.value)
+
+def Matter.verdict (rules : List Rule) (m : Matter) : Verdict :=
+  judge rules m.contradicts m.facts
+
+/-! ## The grounds -/
+
+/-- 意味: 規則 1 つを、判断事項の事実に当てた結果。 -/
+structure Finding where
+  rule : Rule
+  /-- `some true`: applies; `some false`: does not; `none`: cannot be said. -/
+  state : Option Bool
+  /-- The questions the rule asks that have no answer. -/
+  missing : List Question
+  deriving Repr
+
+def Matter.findings (rules : List Rule) (m : Matter) : List Finding :=
+  rules.map fun r =>
+    { rule := r, state := r.applies.eval m.facts
+      missing := (r.applies.questions.filter fun q => (m.facts q).isNone).eraseDups }
+
+end Principles.Decision

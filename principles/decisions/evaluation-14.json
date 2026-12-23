@@ -1,0 +1,440 @@
+{
+ "title": "14 回目の指示の作業で生じた事項（15 回目の指示で決定）",
+ "range": {
+  "base": "0a9373e",
+  "head": "1d4530d4"
+ },
+ "signals": false,
+ "note": "評価用。推奨案を、報告した時点で分かっていた事実だけで述べた。決定の記録は付けていない。",
+ "matters": [
+  {
+   "id": "C3-1",
+   "title": "出力の列の名前を要件で縛るか",
+   "choice": "仕様に列名を述べさせ、SQL と違えば成立させない",
+   "answers": {
+    "userFlow": {
+     "is": true,
+     "why": "仕様を書く人に、列名を述べる義務が加わる"
+    },
+    "differs": {
+     "is": true,
+     "why": "案によって、求めるものか保証の範囲が違う"
+    },
+    "removesFeature": {
+     "is": false
+    },
+    "effectChecked": {
+     "is": false
+    },
+    "breaksCompat": {
+     "is": false
+    },
+    "versionRenewed": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "C3-2",
+   "title": "対応範囲の表を報告に載せるか",
+   "choice": "条件から外し、表は仕様とカタログに残す",
+   "answers": {
+    "changesApproved": {
+     "is": true,
+     "why": "「報告が載せる」と述べる条件を変える"
+    },
+    "neededChecked": {
+     "is": true,
+     "why": "断った理由は個別に出る"
+    },
+    "differs": {
+     "is": true,
+     "why": "案によって、求めるものか保証の範囲が違う"
+    },
+    "againstDecision": {
+     "is": false
+    },
+    "dropsForForm": {
+     "is": false
+    },
+    "mergesForProof": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "C3-3",
+   "title": "前提の矛盾の証明を証拠として受け付けるか",
+   "choice": "受け付けず、条件の文をそう直す",
+   "answers": {
+    "changesApproved": {
+     "is": true,
+     "why": "矛盾を扱うと述べた条件を変える"
+    },
+    "neededChecked": {
+     "is": true,
+     "why": "誤った成立はどちらでも起こらない"
+    },
+    "differs": {
+     "is": true,
+     "why": "案によって、求めるものか保証の範囲が違う"
+    },
+    "againstDecision": {
+     "is": false
+    },
+    "dropsForForm": {
+     "is": false
+    },
+    "mergesForProof": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "C3-4",
+   "title": "SQL 方言ごとの意味論の分離",
+   "choice": "設計の意図として扱い、製品の条件から外す",
+   "answers": {
+    "changesApproved": {
+     "is": true,
+     "why": "条件を外す"
+    },
+    "neededChecked": {
+     "is": true,
+     "why": "いまは方言が 1 つで、分ける相手が無い"
+    },
+    "differs": {
+     "is": true,
+     "why": "案によって、求めるものか保証の範囲が違う"
+    },
+    "againstDecision": {
+     "is": false
+    },
+    "dropsForForm": {
+     "is": false
+    },
+    "mergesForProof": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "C3-5",
+   "title": "重なる条件をまとめるか",
+   "choice": "同じ定理だけに依る組をまとめる",
+   "answers": {
+    "mergesForProof": {
+     "is": true,
+     "why": "推奨の理由が「同じ定理だけに依る」である"
+    },
+    "changesApproved": {
+     "is": true,
+     "why": "条件の数と区切りが変わる"
+    },
+    "neededChecked": {
+     "is": true,
+     "why": "保証は変わらないと述べている"
+    },
+    "againstDecision": {
+     "is": false
+    },
+    "dropsForForm": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "C3-6",
+   "title": "拡張すれば証明できる 3 件をいつ行うか",
+   "choice": "今の工程では行わず、計画に残す",
+   "answers": {
+    "methodOnly": {
+     "is": true,
+     "why": "行う時期の選択である"
+    },
+    "stopsOnDoubt": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism"
+   ]
+  },
+  {
+   "id": "C3-7",
+   "title": "反例で違反した行と列を示すか",
+   "choice": "試験導入の結果を見て決める",
+   "answers": {
+    "newPolicy": {
+     "is": true,
+     "why": "製品が受け取る証拠の種類を広げるかどうかである"
+    },
+    "differs": {
+     "is": true,
+     "why": "案によって、求めるものか保証の範囲が違う"
+    },
+    "conflict": {
+     "is": false
+    },
+    "newPrinciple": {
+     "is": false
+    },
+    "approves": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  },
+  {
+   "id": "C3-8",
+   "title": "いつも空の一覧を報告から除くか",
+   "choice": "報告から除く",
+   "answers": {
+    "againstDecision": {
+     "is": true,
+     "why": "報告の内容を決めた過去の決定が、この一覧を挙げている"
+    },
+    "removesFeature": {
+     "is": true,
+     "why": "報告の項目が 1 つ無くなる"
+    },
+    "effectChecked": {
+     "is": true,
+     "why": "いつも空であることが証明されている"
+    },
+    "breaksCompat": {
+     "is": true,
+     "why": "報告の形式が変わる"
+    },
+    "versionRenewed": {
+     "is": true,
+     "why": "形式の番号を上げる"
+    },
+    "changesApproved": {
+     "is": false
+    },
+    "dropsForForm": {
+     "is": false
+    },
+    "neededChecked": {
+     "is": false
+    },
+    "mergesForProof": {
+     "is": false
+    },
+    "userFlow": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ]
+  }
+ ]
+}

@@ -27,6 +27,10 @@ open Lean Elab Command
   for r in Principles.requirements do
     for t in r.theorems do
       unless (env.find? t).any (·.isTheorem) do bad := bad.push s!"{t} is not a theorem ({r.id})"
+  for r in Principles.Decision.rows do
+    let c := (Principles.requirements.find? (·.id == r.principle)).bind (·.conditions[r.number - 1]?)
+    unless c.any (·.title.startsWith r.start) do
+      bad := bad.push s!"row {r.principle} {r.number} quotes another condition: {r.start}"
   let stated := (conditions.filter (!·.statements.isEmpty)).length
   IO.println s!"principles: {Principles.requirements.length}, conditions: {conditions.length}, with formal propositions: {stated}, without: {conditions.length - stated}; theorems: {theorems}, violations: {bad.size}"
   unless bad.isEmpty do throwError "AUDIT FAILED:\n{"\n".intercalate bad.toList}"
