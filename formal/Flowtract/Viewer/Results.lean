@@ -736,6 +736,53 @@ theorem confirmed_heading (ct : Json) (early : Bool) :
     rw [ite_eq_right hb, ite_eq_right hk]
     by_cases hq : J.s (J.get ct "outcome") "kind" = "success" <;> simp [hk, h5, el, hq]
 
+/-- 題名: 確認した原因の文は、早い評価に頼る反例では「なり得ます」とし、「印の行から」は印の付いた行があるときだけ述べる
+
+意味: 早い評価に頼る反例では、実際の BigQuery が同じエラーになるとは限らないので、エラーになると言い切らない。入力の行に印が無いときは、
+途中の行からか、行の無い処理の途中でと述べる。
+
+変数:
+* `ct` — 反例の内容の記録
+* `early` — 早い評価に頼るか -/
+theorem cause_said (ct : Json) (early : Bool) :
+    let cause := J.get (J.get ct "outcome") "cause"
+    J.has cause "confirmedByKernel" = true → J.s (J.get cause "error") "code" ≠ Verify.errorCode .external →
+      ∃ n ∈ causeView ct early,
+        (early = true → Says n " がこのエラーになり得ます。" ∨ Says n " を計算するときに、このエラーになり得ます。") ∧
+        (early = false → Says n " がこのエラーになります。" ∨ Says n " を計算するときに、このエラーになります。") ∧
+        (rowMarked ct cause = true → Says n "印（◀）の行から ") ∧
+        (rowMarked ct cause = false → Says n "処理の途中で、" ∨ Says n "処理の途中の次の行から ") := by
+  intro cause hk he
+  have hc : Verify.errorCode .external = "externalFailure" := rfl
+  rw [hc] at he
+  have hb : ¬ (J.has cause "confirmedByKernel" && assumedFailure cause) = true := by simp [assumedFailure, he]
+  unfold causeView; dsimp only
+  change ∃ n ∈ (if (J.has cause "confirmedByKernel" && assumedFailure cause) = true then _ else _), _
+  rw [ite_eq_right hb, ite_eq_left hk]
+  refine ⟨_, .tail _ (.head _), ?_, ?_, ?_, ?_⟩
+  · rintro rfl
+    by_cases hp : J.has (J.get cause "place") "callText" = true
+    · refine .inl (has_el (.head _) (has_el (.tail _ (List.mem_append_right _ ?_)) (has_text _)))
+      rw [ite_eq_left hp]; exact .tail _ (.tail _ (List.mem_append_right _ (.head _)))
+    · refine .inr (has_el (.head _) (has_el (.tail _ (List.mem_append_right _ ?_)) (has_text _)))
+      rw [ite_eq_right hp]; exact .head _
+  · rintro rfl
+    by_cases hp : J.has (J.get cause "place") "callText" = true
+    · refine .inl (has_el (.head _) (has_el (.tail _ (List.mem_append_right _ ?_)) (has_text _)))
+      rw [ite_eq_left hp]; exact .tail _ (.tail _ (List.mem_append_right _ (.head _)))
+    · refine .inr (has_el (.head _) (has_el (.tail _ (List.mem_append_right _ ?_)) (has_text _)))
+      rw [ite_eq_right hp]; exact .head _
+  · intro hm
+    refine has_el (.head _) (has_el (.head _) ?_)
+    rw [ite_eq_left hm]; exact has_text _
+  · intro hm
+    have hm' : ¬ rowMarked ct cause = true := by simp [hm]
+    by_cases hr : (J.l cause "row").isEmpty = true
+    · refine .inl (has_el (.head _) (has_el (.head _) ?_))
+      rw [ite_eq_right hm', ite_eq_left hr]; exact has_text _
+    · refine .inr (has_el (.head _) (has_el (.head _) ?_))
+      rw [ite_eq_right hm', ite_eq_right hr]; exact has_text _
+
 /-- 題名: 要件のページが反例の「違反した条件」として示す文は、反例の挙げる命題を今持っている条件の文である
 
 意味: 検証結果を保存した後に条件が増えたり並べ替えられたりしても、記録された位置で別の条件を指すことは無い。

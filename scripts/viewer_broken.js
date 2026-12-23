@@ -53,11 +53,11 @@
     /* An error while the answer is put into the page: a part of it is already changed. */
     patch: async function () {
       await go(page(0)); await until(title(0), 'the first requirement');
-      var k = 0, f = Element.prototype.replaceWith;
-      Element.prototype.replaceWith = function () { if (k++ === 1) throw new Error('refused'); return f.apply(this, arguments); };
+      var refused = 0, k = 0, f = Element.prototype.replaceWith;
+      Element.prototype.replaceWith = function () { if (k++ === 1 && ++refused) throw new Error('refused'); return f.apply(this, arguments); };
       Text.prototype.replaceWith = Element.prototype.replaceWith;
-      var a = Node.prototype.appendChild, m = 0; Node.prototype.appendChild = function (c) { if (m++ === 40) throw new Error('refused'); return a.call(this, c); };
-      await go(page(1)); Element.prototype.replaceWith = f; Node.prototype.appendChild = a; gone('an error in the middle of a change');
+      var a = Node.prototype.appendChild, m = 0; Node.prototype.appendChild = function (c) { if (m++ === 12 && ++refused) throw new Error('refused'); return a.call(this, c); };
+      await go(page(1)); Element.prototype.replaceWith = f; Node.prototype.appendChild = a; ok(refused, 'nothing was made to fail'); gone('an error in the middle of a change');
       await go(page(2)); gone('another address after it');
     },
     start: async function () { await until(function () { return $('#app [role=alert]'); }, 'a message'); gone('an error at the start'); ok($('#app').textContent.indexOf('読み込み直す') < 0, 'loading again is promised where nothing was ever shown'); },

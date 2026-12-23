@@ -266,6 +266,7 @@ reading_phrase vwLevelDepth (l : Level) : "段{l}までに開く行の深さの�
 reading_phrase vwCxView (c : Ctx) (k : String) (v : Node) (x r : Adapter.Json) (i : Nat) : "{c}で作った、反例{x}の表示（名前：{k}、違反した条件の文：{v}、検証結果：{r}、位置：{i}）" := c.cxView k v x r i
 reading_phrase vwCauseView (x : Adapter.Json) (e : Bool) : "反例の内容{x}の、確認されたことの部分（早い評価に頼るか：{e}）" := causeView x e
 reading_phrase vwAssumedFailure (x : Adapter.Json) : "原因{x}が、仮定した外部の処理の失敗であることの印" := assumedFailure x
+reading_phrase vwRowMarked (x y : Adapter.Json) : "反例の内容{x}の入力に、原因{y}の行として印の付く行があることの印" := rowMarked x y
 reading_phrase vwErrorCode (e : GoogleSql.Core.Err) : "エラー{e}をデータに書く名前" := Verify.errorCode e
 reading_phrase vwProvedAny (r : Adapter.Json) : "検証結果{r}に、証明済みの命題か正常実行があることの印" := provedAny r
 reading_phrase vwPropCondition (q : PropOf) : "{q}の属する条件の文" := q.condition
@@ -533,6 +534,7 @@ reading_names Flowtract.Viewer.conditions_there : chosen => "指した条件", x
 reading_names Flowtract.Viewer.contracts_said : chosen => "指した条件", n => "契約の名前"
 reading_names Flowtract.Viewer.own_title : chosen => "指した条件"
 reading_names Flowtract.Viewer.early_said : sr => "検証結果", v => "条件の文"
+reading_names Flowtract.Viewer.cause_said : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"
 reading_names Flowtract.Viewer.confirmed_heading : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"
 reading_names Flowtract.Viewer.violated_condition : chosen => "指した条件", x => "条件のデータ", dg => "宣言識別子", s => "命題項目", d => "宣言のデータ", p => "命題記録", st => "状況記録", e => "命題の結果", y => "反例のデータ", m => "反例の番号"
 reading_names Flowtract.Viewer.contracts_declared : x => "宣言した契約", t => "検証対象の項目"

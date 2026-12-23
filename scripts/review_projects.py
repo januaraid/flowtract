@@ -376,6 +376,9 @@ def compared(out, projects, dev, model):
             sys.exit(f"the catalog of {name} ended with {p.returncode}: {p.stdout.decode('utf-8', 'replace')[-600:]}")
         cat = json.loads((target / "catalog.json").read_text(encoding="utf-8"))
         cat["project"]["displaySample"] = True
+        if cat["contracts"] is None:
+            # no project of the repository declares contracts that cannot be read: how the page says it
+            cat["contracts"] = {"why": ARTIFICIAL + "契約の定数の値を読み取れません。", "contracts": []}
         (target / "catalog.json").write_text(as_data(cat), encoding="utf-8", newline="\n")
         print(name, "compared")
 

@@ -173,7 +173,7 @@
 | REQ-11 の 15 | 実行時エラーの反例が原因を述べるとき、確認される内容は、その原因（ノード、クエリの箇所、行、エラーの種類）を含む | 14 | 覆っている | 利用シーンを書いた | 証明済み | 場所は、ノード、実行計画の中の位置、式の番号、式の中でエラーを起こす呼び出しの位置、行で表す。 | `Verify.runRefutes_cause`、＋`Verify.callOf_fact`、＋`Verify.sourceOf_fact`、＋`GoogleSql.Core.Closure.causes_err`、＋`Verify.counterexample_error_placed`、＋`GoogleSql.Core.Closure.causes_all`、`Verify.postRefutes_no_cause`、`Verify.Counterexample.toTree_injective` |
 | REQ-11 の 16 | 反例の実行が使う外部の処理の答えと実行日は、すべて反例のデータに書かれていて、答えは宣言された契約が許すものである | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`Verify.Counterexample.Presents.answers` |
 | REQ-11 の 17 | 具体的な行の上で計算した実行結果は、形式モデルが許す結果である | 15 | 覆っている | 利用シーンを書いた | 証明済み |  | ＋`Verify.Counterexample.presents_of`、＋`Verify.postRefutes_of`、＋`Verify.runRefutes_of`、＋`Verify.Counterexample.world_conforms` |
-| REQ-11 の 18 | 検査に通った反例は、仮想の入力テーブル・出力テーブル（または実行時エラー）・成り立たなかった条件として示す | 16 | 不足（小） | 表示を述べていなかった命題を外し、確かめ方を書いた | 実装に依存（機械の検査） | 命題が述べるのは、カタログの画面に、検証結果の挙げる反例と、その入力のすべての行と値と、確認された原因で失敗した呼び出しのオペランドの値があることである。 | ＋`Viewer.counterexample_there`、＋`Viewer.counterexample_input`、＋`Viewer.rows_there`、＋`Viewer.operand_said`、＋`Viewer.assumed_said`、＋`Viewer.early_said`、＋`Viewer.violated_condition`、＋`Viewer.confirmed_heading` |
+| REQ-11 の 18 | 検査に通った反例は、仮想の入力テーブル・出力テーブル（または実行時エラー）・成り立たなかった条件として示す | 16 | 不足（小） | 表示を述べていなかった命題を外し、確かめ方を書いた | 実装に依存（機械の検査） | 命題が述べるのは、カタログの画面に、検証結果の挙げる反例と、その入力のすべての行と値と、確認された原因で失敗した呼び出しのオペランドの値があることである。 | ＋`Viewer.counterexample_there`、＋`Viewer.counterexample_input`、＋`Viewer.rows_there`、＋`Viewer.operand_said`、＋`Viewer.assumed_said`、＋`Viewer.early_said`、＋`Viewer.violated_condition`、＋`Viewer.confirmed_heading`、＋`Viewer.cause_said` |
 
 ### REQ-12
 
