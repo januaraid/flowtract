@@ -97,7 +97,7 @@
 `viewer/build.py`（Python の標準ライブラリーだけ）が、入口が import する Lean のモジュールの C、Lean のランタイムの一部（無変更）、`shim.cpp` を、wasi-sdk 35（clang 23.1.6）で 1 つのモジュールにする。道具の版と SHA-256 は `viewer/pins.sh` にある。Lean のソースの commit がツールチェーンの commit と違えば止まる。
 
 * モジュールをリポジトリに置き、SHA-256 と入力の識別子を `viewer/module.sha256` に固定する。そのため `cargo build` に WebAssembly の道具は要らず、3 つの OS で同じバイト列が入る。
-* 入力のファイルを変えたら、組み立て直して `python scripts/check_viewer_module.py identity --write` で固定し直す。忘れると、`identity` がどの OS でも失敗する。説明文だけの変更でも、入力の識別子は変わる。
+* 入力のファイルを変えたら、組み立て直して `python scripts/check_viewer_module.py identity --write <組み立てたモジュール>` で固定し直す。このとき、Lean の定義をビルドし直し、モジュールの元になった C が今の定義の C と違えば、固定しない。検査のために入れた誤りの C が残っていて、誤りを含むモジュールを固定したことが 1 度あったためである（`replay` が見つけた）。忘れると、`identity` がどの OS でも失敗する。説明文だけの変更でも、入力の識別子は変わる。
 * `.github/workflows/catalog.yml` のジョブ `viewer-module` が、入力をキーにしたキャッシュを使ってモジュールを組み立て、固定した値と比べる。**GitHub ではまだ動かしていない。**
 
 | 確認 | 結果 |

@@ -7,7 +7,9 @@
 identity: the module in the repository (crates/flowtract-core/assets/viewer.wasm) has the SHA-256 that viewer/module.sha256
    pins, and so has the module just built from this source, if one is given. viewer/module.sha256 also pins the inputs of the
    build (formal/Flowtract, the build files, the toolchain) and the notices of what is linked into it: a change of one without a new module fails here, on every
-   system and without a WebAssembly toolchain. `identity --write` writes the pins after a build.
+   system and without a WebAssembly toolchain. `identity --write <built module>` puts a built module into the repository and
+   writes the pins. It builds the Lean definitions first and refuses a module that was made from other C than theirs: the C that
+   lies in the build directory may be that of an earlier or a tried state of the source.
 inputs: prints the identity of those inputs, the key of the cache in the workflow.
 replay: what no proof covers between the definitions and the screen, in one run of a browser:
    replayed  every answer the module gave in the browser has the bytes the same definitions give in Lean's native code
@@ -66,6 +68,15 @@ def identity(args):
     sha = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
     now, n = inputs()
     if write:
+        if len(args) != 1:
+            sys.exit("check_viewer_module.py: identity --write <built module>")
+        subprocess.run(["lake", "build", "Flowtract.Viewer.Entry"], cwd=REPO / "formal", check=True, stdout=subprocess.DEVNULL)
+        used = [x.split("  ") for x in Path(args[0]).with_suffix(".c.txt").read_text(encoding="utf-8").splitlines()]
+        ir = REPO / "formal" / ".lake" / "build" / "ir"
+        stale = [m for v, m in used if sha(ir / (m.replace(".", "/") + ".c")) != v]
+        if stale or not used:
+            sys.exit(f"check_viewer_module.py: the module was not made from the present source, {len(stale)} of {len(used)} files of C differ: {', '.join(stale[:5])}")
+        MODULE.write_bytes(Path(args[0]).read_bytes())
         PIN.write_text(f"{sha(MODULE)}  viewer.wasm\n{now}  inputs\n", encoding="utf-8", newline="\n")
     pins = {name: v for v, name in (x.split() for x in PIN.read_text(encoding="utf-8").split("\n") if x)}
     V.check(sha(MODULE) == pins["viewer.wasm"], f"the module of the repository is not the pinned one: {sha(MODULE)}")

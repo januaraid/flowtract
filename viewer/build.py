@@ -119,6 +119,9 @@ def main():
     if rc:
         sys.exit(text[:6000])
     data = a.out.read_bytes()
+    # which C of the project went in: `check_viewer_module.py identity --write` pins the module only if it is that of the present source
+    own = {m: f for m, f in c_of.items() if any(f.is_relative_to(d) for d in a.ir)}
+    a.out.with_suffix(".c.txt").write_text("".join(f"{hashlib.sha256(own[m].read_bytes()).hexdigest()}  {m}\n" for m in sorted(own)), encoding="utf-8", newline="\n")
     print(f"linked in {time.time() - t:.0f} s: {len(data)} bytes, sha256 {hashlib.sha256(data).hexdigest()}")
 
 
