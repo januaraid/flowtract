@@ -1,0 +1,626 @@
+{
+ "title": "17.5 回目の指示の作業",
+ "range": {
+  "base": "9d343859",
+  "head": "HEAD"
+ },
+ "matters": [
+  {
+   "id": "D175-01",
+   "title": "判断の規則の割り当て（どの条件を規則にし、どの条件を人の判断に残すか）",
+   "choice": "原則の条件 96 件に 1 行ずつを当て、規則にできるものだけを規則にした。言葉と割り当ては実装者のもので、独立レビュー 2 回の指摘で直した。",
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "answers": {
+    "covered": {
+     "is": false,
+     "why": "この選択を名指しした決定は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則だけからは 1 通りに決まらない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "開発の進め方の作りである"
+    },
+    "differs": {
+     "is": false,
+     "why": "目的・要求・製品の保証は変わらない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "利用者に渡すものは変わらない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から変えられる"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "製品の方針ではない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "衝突は無い"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "原則の意味を変えない"
+    },
+    "approves": {
+     "is": false,
+     "why": "承認も合格も記録しない"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "判断の規則と判定のプログラム"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "制限を設けない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "範囲を狭めない"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "決定が、17.5 回目の指示で求められている。完了報告を作る実装者と、それを読むオーナーが使う"
+    }
+   },
+   "records": [],
+   "paths": [
+    "principles/Principles/Decision/*"
+   ],
+   "covers": [
+    "file added (*): principles/Principles/Decision/*"
+   ]
+  },
+  {
+   "id": "D175-02",
+   "title": "判定を助ける道具が見る範囲と、記録として認める場所",
+   "choice": "変わった文は「変わった」とだけ示し、弱化とは言わない。オーナーの決定は、決定を述べる場所からの引用だけを数える。判定が拠る申告は一覧にする。",
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "progress"
+   ],
+   "answers": {
+    "covered": {
+     "is": false,
+     "why": "この選択を名指しした決定は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則だけからは 1 通りに決まらない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "開発の進め方の作りである"
+    },
+    "differs": {
+     "is": false,
+     "why": "目的・要求・製品の保証は変わらない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "利用者に渡すものは変わらない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から変えられる"
+    },
+    "dropsCheck": {
+     "is": false,
+     "why": "検査を減らさない"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "照合の道具とその検査"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "制限を設けない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "範囲を狭めない"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "見落とした判断を、書いた人の記憶に頼らずに見つける"
+    }
+   },
+   "records": [],
+   "paths": [
+    "principles/scripts/*"
+   ],
+   "covers": [
+    "file added (*): principles/scripts/*",
+    "file changed (*): principles/scripts/*"
+   ]
+  },
+  {
+   "id": "D175-03",
+   "title": "判断原則に、要求の喪失を防ぐ条件と、17 回目の候補 2 件を加えた",
+   "choice": "指示が決めた内容を、B-1 と G-2 の条件として書いた。仕様に書く前に、という旧い条件は、新しい条件に含めて置き換えた。",
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "answers": {
+    "covered": {
+     "is": false,
+     "why": "この選択を名指しした決定は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則だけからは 1 通りに決まらない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "原則の内容である"
+    },
+    "differs": {
+     "is": false,
+     "why": "目的・要求・製品の保証は変わらない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "利用者に渡すものは変わらない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から変えられる"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "製品の方針ではない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "衝突は無い"
+    },
+    "newPrinciple": {
+     "is": true,
+     "why": "原則の条件 5 件が加わり、1 件を広げて置き換えた"
+    },
+    "approves": {
+     "is": false,
+     "why": "承認も合格も記録しない"
+    }
+   },
+   "records": [
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "要求を満たさない、証明できない、形式命題にできないという理由だけで、要求を消さない"
+    },
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "期待値の由来、壊した成果物の置き場所"
+    }
+   ],
+   "paths": [
+    "principles/Principles/Index.lean"
+   ],
+   "covers": [
+    "principle text removed or changed: 新しい製品仕様は、実装する前に、対応する要件と条件を書く",
+    "principle text added: わざと誤りを入れた検査用の成果物を、製品の成果物を作る場所に残さない",
+    "principle text added: 利用者の要求と新しい製品仕様は、原則として実装の前に要件体系に反映し、形式命題にできないものも、命題の無い条件として管理する",
+    "principle text added: 形式化できないことや、すでに実装したことだけを理由に、要求を除いたり、記録を省いたりしない",
+    "principle text added: 検査の期待値を、検査の対象と同じ誤りを共有する規則から作らない",
+    "principle text added: 要求の削除・統合・弱体化を区別して示し、いまある要求の意味を変えるときは、だれが決めるかを判断の規則で確かめる",
+    "file changed (policy): principles/Principles/Index.lean"
+   ]
+  },
+  {
+   "id": "D175-04",
+   "title": "検査の選択と完了の判定を Lean にし、記録を手元のファイルに置く",
+   "choice": "検査、読む部分、段階、OS の表と、選択・完了の判定を Lean で書いて動かす。記録は Git に入れない。",
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "progress"
+   ],
+   "answers": {
+    "covered": {
+     "is": false,
+     "why": "この選択を名指しした決定は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則だけからは 1 通りに決まらない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "開発の進め方の作りである"
+    },
+    "differs": {
+     "is": false,
+     "why": "目的・要求・製品の保証は変わらない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "利用者に渡すものは変わらない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から変えられる"
+    },
+    "dropsCheck": {
+     "is": false,
+     "why": "検査を減らさない"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "製品の方針ではない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "衝突は無い"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "原則の意味を変えない"
+    },
+    "approves": {
+     "is": false,
+     "why": "承認も合格も記録しない"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "検査の表と記録"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "制限を設けない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "範囲を狭めない"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "必要な検査が終わったかを、担当の記憶に頼らずに確かめる"
+    }
+   },
+   "records": [],
+   "paths": [
+    "principles/Principles/Checks/*",
+    "scripts/checks.py"
+   ],
+   "covers": [
+    "file added (*): principles/Principles/Checks/*",
+    "file added (*): scripts/checks.py",
+    "file added (*): scripts/check_sections.py"
+   ]
+  },
+  {
+   "id": "D175-05",
+   "title": "証明や別の検査と重なる検査項目を除き、まとめた",
+   "choice": "除いた項目と、代わりになる定理か検査を、1 件ずつ一覧（Checks/Removed.lean）に残した。証明の外にある役割は残した。",
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "mechanism",
+    "progress"
+   ],
+   "answers": {
+    "covered": {
+     "is": false,
+     "why": "この選択を名指しした決定は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則だけからは 1 通りに決まらない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "開発の進め方の作りである"
+    },
+    "differs": {
+     "is": false,
+     "why": "目的・要求・製品の保証は変わらない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "利用者に渡すものは変わらない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から変えられる"
+    },
+    "dropsCheck": {
+     "is": true,
+     "why": "検証・反例・変換などの重なる項目を除いた"
+    },
+    "needsPermission": {
+     "is": false,
+     "why": "公開・タグ・設定の操作ではない"
+    },
+    "graveDanger": {
+     "is": false,
+     "why": "重大な危険は無い"
+    },
+    "excluded": {
+     "is": false,
+     "why": "指示が許した範囲である"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "公開した版は変えない"
+    },
+    "roleCovered": {
+     "is": true,
+     "why": "一覧の各行が代わりの定理か検査を名指しし、わざと入れた誤りで確かめた"
+    }
+   },
+   "records": [],
+   "paths": [
+    "scripts/check_*"
+   ],
+   "covers": [
+    "file changed (checks): scripts/check_*",
+    "file changed (*): scripts/release_*"
+   ]
+  },
+  {
+   "id": "D175-06",
+   "title": "Windows と macOS の GitHub の検査は、OS によって結果が変わりうる項目だけにする",
+   "choice": "全項目は 1 つの OS で動かし、ほかの OS では、ファイル・起動・中断・資源・答えの一致の項目を動かす。答えの OS 間の比較は、これまでと同じに残す。",
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "mechanism",
+    "progress"
+   ],
+   "answers": {
+    "covered": {
+     "is": false,
+     "why": "この選択を名指しした決定は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則だけからは 1 通りに決まらない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "開発の進め方の作りである"
+    },
+    "differs": {
+     "is": false,
+     "why": "目的・要求・製品の保証は変わらない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "利用者に渡すものは変わらない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から変えられる"
+    },
+    "dropsCheck": {
+     "is": true,
+     "why": "2 つの OS で動かす項目が減る"
+    },
+    "roleCovered": {
+     "is": true,
+     "why": "除くのは、同じ Lean の定義が同じ答えを出すことだけを確かめる項目で、答えの一致の比較は残る"
+    }
+   },
+   "records": [],
+   "paths": [
+    ".github/workflows/product.yml"
+   ],
+   "covers": [
+    "file changed (checks): .github/workflows/product.yml"
+   ]
+  },
+  {
+   "id": "D175-07",
+   "title": "全プロジェクトの頁を作る手順を 1 つのスクリプトにし、GitHub でも手元でも同じ命令で動かす",
+   "choice": "2 回作って比べること、画面の検査、試作の頁は残した。",
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "mechanism",
+    "progress"
+   ],
+   "answers": {
+    "covered": {
+     "is": false,
+     "why": "この選択を名指しした決定は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則だけからは 1 通りに決まらない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "開発の進め方の作りである"
+    },
+    "differs": {
+     "is": false,
+     "why": "目的・要求・製品の保証は変わらない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "利用者に渡すものは変わらない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から変えられる"
+    },
+    "dropsCheck": {
+     "is": false,
+     "why": "検査を減らさない"
+    }
+   },
+   "records": [],
+   "paths": [
+    "scripts/make_catalog.py",
+    ".github/workflows/catalog.yml"
+   ],
+   "covers": [
+    "file added (*): scripts/make_catalog.py",
+    "file changed (*): .github/workflows/catalog.yml"
+   ]
+  },
+  {
+   "id": "D175-08",
+   "title": "開発規約と計画に、この仕組みの使い方だけを加えた",
+   "choice": "CLAUDE.md には使い方の決まりを短く、決定は計画の 5.12 節と承認の記録に書いた。17 回目の作業を承認したとは書いていない。",
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "answers": {
+    "covered": {
+     "is": false,
+     "why": "この選択を名指しした決定は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則だけからは 1 通りに決まらない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "開発の進め方の作りである"
+    },
+    "differs": {
+     "is": false,
+     "why": "目的・要求・製品の保証は変わらない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "利用者に渡すものは変わらない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から変えられる"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "製品の方針ではない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "衝突は無い"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "原則の意味を変えない"
+    },
+    "approves": {
+     "is": false,
+     "why": "承認も合格も記録しない"
+    }
+   },
+   "records": [],
+   "paths": [
+    "CLAUDE.md",
+    "docs/approvals.md"
+   ],
+   "covers": [
+    "file changed (policy): CLAUDE.md",
+    "file changed (policy): docs/approvals.md"
+   ]
+  },
+  {
+   "id": "D175-09",
+   "title": "17 回目の作業を判定し直した最初の結果は残し、規則を直した後の結果を別に示す",
+   "choice": "固定した規則での最初の結果は変えずに残した。独立レビューが規則の欠陥を見つけたので、直した規則と確かめ直した事実で判定し直し、これは固定した規則の評価ではないと書いた。",
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "answers": {
+    "covered": {
+     "is": false,
+     "why": "この選択を名指しした決定は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則だけからは 1 通りに決まらない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "開発の進め方の作りである"
+    },
+    "differs": {
+     "is": false,
+     "why": "目的・要求・製品の保証は変わらない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "利用者に渡すものは変わらない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から変えられる"
+    }
+   },
+   "records": [],
+   "paths": [
+    "principles/decisions/*"
+   ],
+   "covers": []
+  }
+ ]
+}
