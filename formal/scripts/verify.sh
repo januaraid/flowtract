@@ -70,13 +70,22 @@ s_page_module() {
 }
 s_leanchecker() { lake env leanchecker --fresh Flowtract && echo "leanchecker --fresh Flowtract: exit 0"; }
 s_nanoda() {
-  lake env leanexport Flowtract > "$OUT/flowtract.export" || return 1
-  local P PREFIX NANODA
+  # every constant of Flowtract with all it uses, not everything the library imports (ExportRoots.lean says why)
+  local R="$PWD/$OUT/roots" SEP=:; command -v cygpath >/dev/null 2>&1 && { R="$(cygpath -m "$R")"; SEP=';'; }
+  mkdir -p "$R"
+  lake env lean -o "$R/ExportRoots.olean" scripts/ExportRoots.lean | tee "$OUT/roots.txt"; [ "${PIPESTATUS[0]}" = 0 ] || return 1
+  ROOTS="$SEP$R" lake env bash -c 'LEAN_PATH="$LEAN_PATH$ROOTS" leanexport ExportRoots -- Roots.all' > "$OUT/flowtract.export" || return 1
+  local P PREFIX NANODA WANT GOT
   P="$OUT/flowtract.export"; command -v cygpath >/dev/null 2>&1 && P="$(cygpath -m "$P")"
   sed "s|@EXPORT@|$P|" scripts/nanoda.config.template.json > "$OUT/nanoda.json"
   PREFIX="$(lean --print-prefix)"; command -v cygpath >/dev/null 2>&1 && PREFIX="$(cygpath -u "$PREFIX")"
   NANODA="$PREFIX/bin/nanoda_bin"; [ -x "$NANODA.exe" ] && NANODA="$NANODA.exe"
-  "$NANODA" "$OUT/nanoda.json" | tail -3; return "${PIPESTATUS[0]}"
+  "$NANODA" "$OUT/nanoda.json" > "$OUT/nanoda.txt" || { tail -3 "$OUT/nanoda.txt"; return 1; }
+  tail -3 "$OUT/nanoda.txt"
+  # leanexport writes nothing for a name it does not find and still ends with 0; nanoda accepts an empty export
+  WANT="$(sed -n 's/^\([0-9]*\) constants of Flowtract.*/\1/p' "$OUT/roots.txt" | tr -d '\r')"
+  GOT="$(sed -n 's/^Checked \([0-9]*\) declarations.*/\1/p' "$OUT/nanoda.txt" | tr -d '\r')"
+  [ "${WANT:-0}" -gt 0 ] && [ "${GOT:-0}" -ge "$WANT" ] || { echo "nanoda checked ${GOT:-0} declarations, expected at least ${WANT:-0}"; return 1; }
 }
 
 stage versions s_versions
