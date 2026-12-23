@@ -841,7 +841,7 @@ theorem unconfirmed_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Na
 theorem marked_there (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (cause : Json)
     (ha : cause = J.get (J.get (J.get x "content") "outcome") "cause") (hk : J.has cause "confirmedByKernel" = true)
     (hm : rowMarked (J.get x "content") cause = true) :
-    ∃ n : Nat, Says (c.cxView k v x sr i) (toString (n + 1) ++ " ◀") := by
+    ∃ t, Says (c.cxView k v x sr i) (t ++ " ◀") := by
   have hs : J.some? cause = true := by
     cases cause <;> first | rfl | (exact absurd hk Bool.false_ne_true)
   unfold rowMarked at hm
@@ -849,7 +849,7 @@ theorem marked_there (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (
   rw [Bool.and_eq_true] at h
   obtain ⟨r, hr, he⟩ := List.any_eq_true.mp h.2
   obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hr
-  refine ⟨n, ?_⟩
+  refine ⟨toString (n + 1), ?_⟩
   have hb : (some (rowKey (causeRow cause)) == some (rowKey r)) = true := by
     have := eq_of_beq he; simp [this]
   have hsrc : (J.s cause "sourceTable" == J.s t "table") = true := by

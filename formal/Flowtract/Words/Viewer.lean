@@ -267,6 +267,9 @@ reading_phrase vwCxView (c : Ctx) (k : String) (v : Node) (x r : Adapter.Json) (
 reading_phrase vwCauseView (x : Adapter.Json) (e : Bool) : "反例の内容{x}の、確認されたことの部分（早い評価に頼るか：{e}）" := causeView x e
 reading_phrase vwAssumedFailure (x : Adapter.Json) : "原因{x}が、仮定した外部の処理の失敗であることの印" := assumedFailure x
 reading_phrase vwAssumesRun (x : Adapter.Json) : "反例の内容{x}が、外部の処理の答えか実行日を仮定していることの印" := assumesRun x
+reading_phrase vwCorresponds (x : Adapter.Json) : "検証対象の状況の記録{x}が、現在の対象と一致する結果のものであることの印" := corresponds x
+reading_phrase vwRecStatus (P : Project) : "{P}の、一致しない結果の要件ごとの記録の表" := P.recStatus
+reading_phrase vwKeyOf (x : Adapter.Json) : "要件のデータ{x}の索引名" := keyOf x
 reading_phrase vwNoneListed (x : Adapter.Json) : "違いのある要件が無いときに、比較の記録{x}について述べる文" := noneListed x
 reading_phrase vwSubstanceOf (D : Delta) (k : String) : "{D}の、索引名{k}の要件の、保証に関わる変更の種類の並び" := substanceOf D k
 reading_phrase vwRowMarked (x y : Adapter.Json) : "反例の内容{x}の入力に、原因{y}の行として印の付く行があることの印" := rowMarked x y
@@ -534,7 +537,7 @@ reading_names Flowtract.Viewer.requirements_numbered : id => "プロジェクト
 reading_names Flowtract.Viewer.states_present : id => "プロジェクトの識別子", cat => "目録", readings => "読み下しの部品", results => "結果の部品", diff => "差分の部品", k => "要件の索引名", s => "要件の状況", t => "検証対象の状況"
 reading_names Flowtract.Viewer.condition_named : chosen => "指した条件", x => "条件のデータ"
 reading_names Flowtract.Viewer.conditions_there : chosen => "指した条件", x => "条件のデータ"
-reading_names Flowtract.Viewer.contracts_said : chosen => "指した条件", n => "契約の名前"
+reading_names Flowtract.Viewer.contracts_said : chosen => "指した条件", n => "契約の名前", p => "命題の結果"
 reading_names Flowtract.Viewer.own_title : chosen => "指した条件"
 reading_names Flowtract.Viewer.early_said : sr => "検証結果", v => "条件の文"
 reading_names Flowtract.Viewer.cause_said : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"
@@ -543,7 +546,7 @@ reading_names Flowtract.Viewer.violated_condition : chosen => "指した条件",
 reading_names Flowtract.Viewer.contracts_declared : x => "宣言した契約", t => "検証対象の項目"
 reading_names Flowtract.Viewer.contract_change_said : x => "違いのある契約"
 reading_names Flowtract.Viewer.unconfirmed_said : sr => "検証結果", v => "条件の文"
-reading_names Flowtract.Viewer.marked_there : sr => "検証結果", v => "条件の文", cause => "原因の記録", n => "行の位置"
+reading_names Flowtract.Viewer.marked_there : sr => "検証結果", v => "条件の文", cause => "原因の記録", t => "行の番号の文字"
 reading_names Flowtract.Viewer.past_condition : chosen => "指した条件", ts => "検証対象の状況", rec => "要件の記録", x => "反例のデータ", m => "反例の番号", sr => "検証結果", n => "反例の表示"
 reading_names Flowtract.Viewer.premise_warned : s => "変更の種類"
 reading_names Flowtract.Viewer.premises_counted : s => "変更の種類", x => "要件の項目", n => "件数"
