@@ -45,6 +45,8 @@ reading_phrase asSameProject (i j : Translate.StepInput) : "{i}と{j}は、対�
   note "成果物、スキーマ、契約、解析器、記述子集合が同じであること。対象と、答えの一覧は違ってよい。" := SameProject i j
 reading_noun asProject : "プロジェクトの内容" := Project
 reading_phrase asProjectContent (p : Project) : "{p}の、成果物から読み取った内容" := p.content
+reading_phrase asProjectContracts (p : Project) : "{p}の、宣言された契約の一覧" := p.contracts
+reading_phrase asExprHoists (D : GoogleSql.Tree.Decls) (e : GoogleSql.Tree.Expr) : "式{e}の変換が、式の前に別に計算する部分を作るかどうか（宣言は{D}）" := e.hoists D
 reading_phrase asClosure (nodes : Nodes) (order : Option (List String)) (t : String) :
   "{t}の依存閉包（ノードを引く表は{nodes}、依存の順は{order}）" := targetClosure nodes order t
 reading_phrase asBaseReading {sha : ByteArray → String} (b : Base sha) : "{b}の、読み取った成果物" := b.reading
@@ -84,7 +86,7 @@ reading_phrase asTargetBelow (t : TargetReport) : "{t}の、閉包のノード�
 reading_phrase asTargetClasses (t : TargetReport) : "{t}の区分の一覧" := t.classes
 reading_phrase asLabelRestsOn : "最終テーブルが何に頼るかを集計する項目の名前" := Label.restsOn
 reading_phrase asLabelPremise : "頼るものの名前を書く項目の名前" := Label.premise
-reading_phrase asDocArr (xs : List Doc) : "{xs}の並び" := Doc.arr xs
+reading_phrase asDocArr (xs : List Doc) : "出力の配列（要素は{xs}）" := Doc.arr xs
 reading_noun asMark : "何に頼るかの印"
   note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、のどれか。" := Mark
 reading_phrase asMarkContract : "外部契約に頼ることを示す印" := Mark.contract
@@ -204,7 +206,7 @@ reading_noun asReply : "解析器の 1 回の呼び出しの結果"
   note "状態と内容、またはトラップ。" := Translate.Reply
 reading_phrase asNamesId (n : String) : "{n}の SQL が挙げるテーブルを聞く要求の識別名" := Translate.namesId n
 reading_names Flowtract.Assess.result_inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "cs" => "契約の一覧"
-reading_names Flowtract.Assess.inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "C" => "依存閉包", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "cs" => "契約の一覧"
+reading_names Flowtract.Assess.inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "once" => "使い回す変換", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "C" => "依存閉包", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "cs" => "契約の一覧"
 reading_names Flowtract.Assess.attempt_eq : "sha" => "SHA-256の計算", "i" => "共通の引き渡し", "j" => "各対象の引き渡し", "wantInc" => "増分更新の結果の有無", "wantFr" => "完全再作成の結果の有無", "c" => "使い回す変換"
 reading_names Flowtract.Assess.contract_marked : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "n" => "変換済みのノード", "f" => "呼び出し先", "r" => "頼るもの", "p" => "生成した前提"
 reading_names Flowtract.Assess.marks_shown : "t" => "対象の診断", "m" => "印", "fields" => "項目の一覧", "rests" => "頼るものの項目の一覧", "line" => "出力の行", "more" => "行の残り"
@@ -212,9 +214,9 @@ reading_names Flowtract.Assess.marks_summarised : "sha" => "SHA-256の計算", "
 reading_names Flowtract.Assess.inRange_iff : "converted" => "変換の成否", "os" => "妨げの一覧"
 reading_names Flowtract.Assess.obstacle_class_listed : "converted" => "変換の成否", "os" => "妨げの一覧", "o" => "妨げ"
 reading_names Flowtract.Assess.classesOf_ne_nil : "converted" => "変換の成否", "os" => "妨げの一覧"
-reading_names Flowtract.Assess.below_listed : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "x" => "依存先の名前", "r" => "そのノードの診断", "o" => "妨げ"
+reading_names Flowtract.Assess.below_listed : "sha" => "SHA-256の計算", "b" => "診断の始まり", "once" => "使い回す変換", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "x" => "依存先の名前", "r" => "そのノードの診断", "o" => "妨げ"
 reading_names Flowtract.Assess.all_nodes_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "n" => "ノード"
-reading_names Flowtract.Assess.closure_checked : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "o" => "妨げ"
+reading_names Flowtract.Assess.closure_checked : "sha" => "SHA-256の計算", "b" => "診断の始まり", "once" => "使い回す変換", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "o" => "妨げ"
 reading_names Flowtract.Assess.split_complete : "e" => "成果物の内容", "n" => "ノード"
 reading_names Flowtract.Assess.defective_not_inRange : "contracts" => "契約の一覧", "metadata" => "メタデータ", "x" => "欠陥のあるノード"
 reading_names Flowtract.Assess.lines_fixed : "d" => "出力の内容", "indent" => "字下げ", "line" => "行"
