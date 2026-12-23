@@ -113,7 +113,7 @@
 | REQ-07 の 4 | 意味も契約も無い関数の呼び出しは、変換されない | 2 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.step_checked`、＋`Translate.step_contracts` |
 | REQ-07 の 5 | 宣言した外部の処理の契約は、その関数の呼び出しにだけ使われ、GoogleSQL の関数や、別の宣言と取り違えられない | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`Translate.extern_registered`、＋`Translate.context_unique`、＋`Translate.externs_not_builtin`、＋`GoogleSql.Tree.read_names` |
 | REQ-07 の 6 | Flowtract が加える前提は、証明の対象に入るものと過不足なく同じで、どれも、もとになったノードとともに示される | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`Translate.Delivered.premises_kinds`、＋`Translate.Delivered.premises_origin` |
-| REQ-07 の 7 | 型検査は健全で、変換した形式モデルのどの問い合わせにも、示した列の型が付く | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`GoogleSql.Core.Expr.eval_typed`、＋`GoogleSql.Core.Rel.answer_typed`、＋`Translate.step_checked`、＋`Translate.Delivered.Checked.wellTyped` |
+| REQ-07 の 7 | 型検査は健全で、変換した形式モデルのどの問い合わせにも、示した列の型が付く | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`GoogleSql.Core.Expr.eval_typed`、＋`GoogleSql.Core.Rel.answer_typed`、＋`Translate.step_checked`、＋`Translate.Delivered.Checked.wellTyped`、＋`Verify.run_errors_of_sql` |
 | REQ-07 の 8 | 値の意味論が扱わない型の列（NUMERIC、BYTES など）の中身は、変換が受け付けた文の結果に影響しない | 6 | 覆っている | 変更なし | 証明済み |  | ＋`Translate.step_preserved`、＋`Translate.FullTables.ok`、＋`Translate.step_run` |
 | REQ-07 の 9 | 変換したノードの列の名前・型・順序は、解析木の出力の列のものであり、どの列にも普通の名前があって重複は無い | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`Translate.step_columns`、＋`Translate.step_names` |
 | REQ-07 の 10 | 解析器の答えのバイト列は、復号した内容の符号化であり、同じ内容に復号される 2 つのバイト列は同じ内容を運ぶ | 9 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Proto.decode_faithful` |
@@ -166,7 +166,7 @@
 | REQ-11 の 8 | 反例と判定するのは、今回の実行のモデル・命題の文・その命題に明示された前提のすべて・読み取ったデータについての反例の定理を、カーネルが受理したときだけである | 8 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.counterexample_accepted`、`Verify.unconfirmed_not_counterexample`、`Verify.confirmed_counterexample`、`Verify.certPostRefutes_iff`、`Verify.certRunRefutes_iff`、`Verify.Counterexample.toTree_injective` |
 | REQ-11 の 9 | 書かれた順の評価で起こると確認された、事後条件への反例の結果は、変換の前の、解析器の答えから読んだ SQL の意味でも許される | 10 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.counterexample_run` |
 | REQ-11 の 10 | 書かれた順の評価で起こると確認された、エラーを示す反例の入力では、変換の前の、解析器の答えから読んだ SQL の意味でも、エラーになる実行が許される | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | 元の SQL の意味で許されるエラーが、反例の示すものと同じ種類で、同じ場所にあることは述べない。 | ＋`Verify.counterexample_run_failed` |
-| REQ-11 の 11 | 反例は、SQL を書かれた順に評価して起こるのか、早い評価が許されることに依るのかを、分けて述べる。書かれた順で起こると述べるのは、それを確認したときだけである | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | 失敗の反例で確認するのは、書かれた順の評価が、式の中の副問い合わせや外部の関数の呼び出しの失敗によらずに失敗することと、述べた種類のエラーがその実行で起こりうることである。 | ＋`Verify.postRefutes_written`、＋`Verify.runRefutes_written` |
+| REQ-11 の 11 | 反例は、SQL を書かれた順に評価して起こるのか、早い評価が許されることに依るのかを、分けて述べる。書かれた順で起こると述べるのは、それを確認したときだけである | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | 失敗の反例で確認するのは、書かれた順の評価が、式の中の副問い合わせや外部の関数の呼び出しの失敗によらずに失敗することと、示したエラーがその失敗の原因の 1 つであることである。 | ＋`Verify.postRefutes_written`、＋`Verify.runRefutes_written`、＋`GoogleSql.Core.Closure.failures_told`、＋`GoogleSql.Core.Closure.failures_place` |
 | REQ-11 の 12 | 確認された反例の入力には、宣言されたすべてのテーブルとすべての列を持つ完全な入力データベースが、形式モデルの上に存在する | 11 | 覆っている | 利用シーンを書いた | 証明済み |  | ＋`Verify.input_realizable`、`Verify.confirmed_counterexample_realizable` |
 | REQ-11 の 13 | 増分更新のノードの反例は、証明目標と同じ入力（更新前の対象テーブルの状態を含む）を示せ、更新前の状態、今回の入力、実行の経路、更新後の状態、違反した箇所を分けて持つ | 12 | 不足（小） | 違反の行が更新後の状態の行であることを、確認の条件に加えた | 定義について証明済み（製品の経路は無い） | 増分更新の証明目標はまだ無いので、命題は前提を引数として置いて述べる。 | `Verify.Update.domain_eq`、`Verify.Update.nodeSem_iff_path`、`Verify.Update.violates_refutes`、＋`Verify.Update.admissible_violation_refutes` |
 | REQ-11 の 14 | 証明目標が対象にする入力の、宣言された入力テーブルの内容は、どれも反例のデータとして書ける | 13 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Verify.admissible_data` |
@@ -531,6 +531,21 @@
 | REQ-51 の 17 | 原文の違いが 2 か所以上あるとき、次の違いと前の違いへ、順に移れる | 無し | ― | 書き換えで失われていた機能を戻し、要件にした。定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 違いが 1 か所のときは、操作を示さない。 | ＋`Viewer.changes_there`、＋`Viewer.changes_cycle`、＋`Viewer.change_reached` |
 | REQ-51 の 18 | 画面に出ているものは、いつも、その時点の状態から形式仕様の定義が作ったページで、出ている操作はどれも選べる | 無し | ― | 画面の内容と操作を Lean の定義に移し、要件にした。画面が状態に従うことと、出ている操作がどれも選べることを証明した | 一部を証明済み | 差し替えの指示を、ブラウザーの画面に正しく当てることは、短いプログラムの動作であり、命題に無い。 | ＋`Viewer.screen_follows`、＋`Viewer.screen_whole`、＋`Viewer.operation_runs`、＋`Viewer.waiting_ends`、＋`Viewer.parts_taken`、＋`Viewer.reason_said`、＋`Viewer.window_title` |
 | REQ-51 の 19 | 画面のプログラムが途中で止まったときは、古い内容を残さず、表示を終えたことだけを示す | 無し | ― | 計算か画面の差し替えが失敗したら、ページ全体を短い文に置き換えるようにし、失敗を起こす検査（scripts/viewer_broken.js）を加えた | 実装に依存（機械の検査） | 計算が途中で止まることは、形式仕様の定義の外で起きる。 | 無し |
+
+### REQ-52
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-52 の 1 | 「範囲内」と診断した対象は、translate が実際に変換を渡す対象である。成果物に欠陥があるときは、欠陥のあるノードを除いた成果物についてそう言える | 無し | ― | 適用可能性の診断（`assess`）のために加えた（17 回目の指示の作業） | 証明済み | 成果物に欠陥のあるノードがあるときは、それらを除いた成果物の変換についての保証になる。 | ＋`Assess.result_inRange_translates`、＋`Assess.attempt_eq` |
+| REQ-52 の 2 | 妨げが 1 つでもある対象は「範囲内」にならず、テーブルやビューを作るノードに見つけた妨げの区分は、どれも表示される | 無し | ― | 適用可能性の診断（`assess`）のために加えた（17 回目の指示の作業） | 証明済み | テストとアサーションはテーブルを作らず、解析もしない。 | ＋`Assess.inRange_iff`、＋`Assess.obstacle_class_listed`、＋`Assess.below_listed`、＋`Assess.closure_checked`、＋`Assess.blocked_not_inRange` |
+| REQ-52 の 3 | 「範囲内」の対象が外部契約か、Flowtract の生成する前提に頼るか、条件に守られない式を持つときは、上流だけに理由がある場合も含めて、そのことが対象ごとの診断に必ず示され、最終テーブルについては集計にも示される | 無し | ― | 適用可能性の診断（`assess`）のために加えた（17 回目の指示の作業） | 証明済み | 条件に守られない式の印は、失敗が実際に起きることを意味しない。 | ＋`Assess.contract_marked`、＋`Assess.marks_shown`、＋`Assess.marks_summarised` |
+| REQ-52 の 4 | 変換が解析済みの文を断る理由は、その文の診断が挙げる妨げの中に必ずあり、全体を調べられなかった文は、そうと示される | 無し | ― | 適用可能性の診断（`assess`）のために加えた（17 回目の指示の作業） | 証明済み | 命題が述べるのは、解析された 1 つの文の診断についてである。 | ＋`Assess.analysed_reasons`、＋`Assess.unexamined_undetermined` |
+| REQ-52 の 5 | 渡された診断には、診断の対象にしたノードがすべて現れる | 無し | ― | 適用可能性の診断（`assess`）のために加えた（17 回目の指示の作業） | 証明済み |  | ＋`Assess.every_node_reported` |
+| REQ-52 の 6 | 集計には、決まった語彙と件数のほかは何も入らない | 無し | ― | 適用可能性の診断（`assess`）のために加えた（17 回目の指示の作業） | 証明済み | 件数と、使っている機能の種類は載る。 | ＋`Assess.toJson_fixed`、＋`Assess.lines_fixed`、＋`Assess.deliver_summary` |
+| REQ-52 の 7 | 有無だけの集計には、件数が 1 つも入らない | 無し | ― | 適用可能性の診断（`assess`）のために加えた（17 回目の指示の作業） | 証明済み |  | ＋`Assess.presence_countFree` |
+| REQ-52 の 8 | 診断を渡した実行は、範囲外のものがあっても終了コード 0 で終わり、ファイルを書かず、何も検証していないと述べる | 無し | ― | 適用可能性の診断（`assess`）のために加えた（17 回目の指示の作業） | 証明済み | --project を指定したときは、診断を始める前に、スキーマの宣言をそのプロジェクトのビルド領域でビルドする（REQ-19）。 | ＋`Assess.deliver_exit` |
+| REQ-52 の 9 | 診断は、外部と通信しない | 無し | ― | 適用可能性の診断（`assess`）のために加えた（17 回目の指示の作業） | 実装に依存（機械の検査） | 通信をしないことは、製品のシェルと、起動するプログラムの作りについての条件である。 | 無し |
+| REQ-52 の 10 | 成果物の一部のノードに欠陥があっても、診断は止まらない。欠陥があるか、欠陥のあるノードに依存するノードだけをそうと示し、残りのノードを診断する | 無し | ― | 適用可能性の診断（`assess`）のために加えた（17 回目の指示の作業） | 証明済み | 何を欠陥とするかは、read の規則と同じである。 | ＋`Assess.split_blame`、＋`Assess.split_complete`、＋`Assess.defective_not_inRange`、＋`Assess.defects_announced` |
 
 ### REQ-53
 

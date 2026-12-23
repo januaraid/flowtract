@@ -30,10 +30,24 @@ correctness or about an approval.
   `open Flowtract.GoogleSql.Core`; the generated goals differ, so **proofs of an earlier build no longer
   fit**. Run `flowtract instruct --task prove` again; its text shows the new lemmas. The data of a
   counterexample have new fields (`shown` instead of `outcome`, `answers`, `days`, `reference`).
+- **A counterexample with the reference `.written`** is confirmed only if the error it shows, and the
+  cause it states, are among the reasons why the SQL evaluated as written has no result. Evidence written
+  with a source build between `v0.1.0-dev.4` and this one may have to be written again; the reasons are
+  listed by `Closure.failures`. A run that fails in a subquery or an external call inside an expression is
+  written with `.early` (`docs/verify-guide.md` 5.1).
 - Premises that come from the capacity of the execution environment are added by Flowtract where an
   operation needs one, and are always shown.
 - Output formats: `flowtract-verify-output/5` (was `/4`), `flowtract-saved-result/5` (was `/4`),
-  `flowtract-work-package/4` (was `/3`). A saved result of an earlier build has to be made again.
+  `flowtract-work-package/4` (was `/3`). **The semantics digest differs too: a result saved by
+  an earlier build is shown as one that needs re-verification**, so run `verify --save-result` again.
+
+### Changed: the page of the catalog
+
+- **The page needs a browser with WebAssembly.** What it shows and offers are Lean definitions compiled to
+  a module inside the same single HTML file; it still opens offline as a local file. A hosting that sets a
+  content security policy of its own has to allow `wasm-unsafe-eval`; `unsafe-eval` is not needed.
+- A change of a declared contract is shown in the difference as a change of the premises, and the overview
+  lists the declared contracts also before there is a verification result.
 
 ### Fixed
 
@@ -68,7 +82,9 @@ correctness or about an approval.
 - `quality.json` lists words that contain a negation or a quantity (`ない`, `すべて`) as
   `notable-word` in the class `confirm` and no longer in `metadata`: they stay when the definition says so.
 - The archive has the two user guides (`docs/`, in Japanese).
-- The semantics digest differs, so a result saved by an earlier build has to be made again.
+- **SQL that is nested deeper than Flowtract reads ends with 4** (outside the supported range), with the
+  reason `statement nested deeper than the reader follows`. A long sum without parentheses can be such a
+  statement; `docs/translate-guide.md` says how to write it.
 
 ## v0.1.0-dev.4
 

@@ -448,8 +448,9 @@ proposition can pass the structural check. A verification needs at least one
 proposition; when every proposition is proved, the verification is established even if
 unformalized conditions remain, and those are listed in the report and in the catalog.
 
-**External tables, functions and processes are described by assumptions stated in
-Lean**; there is no separate contract mechanism. Flowtract builds the stated assumptions
+**External tables are described by assumptions stated in Lean; processing Flowtract cannot
+look into (a model, for example) by a contract declared in Lean.** A proof covers every
+behaviour the contract permits. Flowtract builds the stated assumptions
 into the proof goals, rejects proofs that use an unstated assumption, and reports the
 assumptions that have to be confirmed outside. Writing an assumption never makes an
 unsupported SQL feature verifiable. Within one pipeline project the upstream tables are
