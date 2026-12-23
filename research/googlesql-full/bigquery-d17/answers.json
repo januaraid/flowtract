@@ -887,5 +887,89 @@
     true
    ]
   ]
+ },
+ "l01": {
+  "sql": "SELECT k, DIV(10, SUM(a)) AS x FROM UNNEST([STRUCT(1 AS k, 0 AS a), STRUCT(2 AS k, 3 AS a)]) GROUP BY k HAVING SUM(a) <> 0",
+  "ok": true,
+  "rows": [
+   [
+    "2",
+    "3"
+   ]
+  ]
+ },
+ "l02": {
+  "sql": "SELECT k, DIV(10, SUM(a)) AS x FROM UNNEST([STRUCT(1 AS k, 0 AS a), STRUCT(2 AS k, 3 AS a)]) GROUP BY k HAVING MAX(k) = 2",
+  "ok": true,
+  "rows": [
+   [
+    "2",
+    "3"
+   ]
+  ]
+ },
+ "l03": {
+  "sql": "SELECT k, DIV(10, SUM(a)) AS x FROM UNNEST([STRUCT(1 AS k, 0 AS a), STRUCT(2 AS k, 3 AS a)]) GROUP BY k HAVING k = 2",
+  "ok": true,
+  "rows": [
+   [
+    "2",
+    "3"
+   ]
+  ]
+ },
+ "l04": {
+  "sql": "SELECT k, DIV(10, s) AS x FROM (SELECT k, SUM(a) AS s FROM UNNEST([STRUCT(1 AS k, 0 AS a), STRUCT(2 AS k, 3 AS a)]) GROUP BY k) WHERE s <> 0",
+  "ok": true,
+  "rows": [
+   [
+    "2",
+    "3"
+   ]
+  ]
+ },
+ "l05": {
+  "sql": "SELECT k, DIV(10, a) AS x FROM UNNEST([STRUCT(1 AS k, 5 AS c, 0 AS a), STRUCT(2 AS k, 5 AS c, 3 AS a)]) WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY c ORDER BY k DESC) = 1",
+  "ok": false,
+  "message": "division by zero: 10 / 0"
+ },
+ "l06": {
+  "sql": "SELECT k, DIV(10, a) AS x FROM (SELECT k, a, ROW_NUMBER() OVER (PARTITION BY c ORDER BY k DESC) AS r FROM UNNEST([STRUCT(1 AS k, 5 AS c, 0 AS a), STRUCT(2 AS k, 5 AS c, 3 AS a)])) WHERE r = 1",
+  "ok": true,
+  "rows": [
+   [
+    "2",
+    "3"
+   ]
+  ]
+ },
+ "l07": {
+  "sql": "SELECT k, DIV(10, a) AS x FROM UNNEST([STRUCT(1 AS k, 5 AS c, 0 AS a), STRUCT(2 AS k, 5 AS c, 3 AS a)]) ORDER BY k DESC LIMIT 1",
+  "ok": false,
+  "message": "division by zero: 10 / 0"
+ },
+ "l08": {
+  "sql": "SELECT k, DIV(10, a) AS x FROM (SELECT k, a FROM UNNEST([STRUCT(1 AS k, 5 AS c, 0 AS a), STRUCT(2 AS k, 5 AS c, 3 AS a)]) ORDER BY k DESC LIMIT 1)",
+  "ok": true,
+  "rows": [
+   [
+    "2",
+    "3"
+   ]
+  ]
+ },
+ "l09": {
+  "sql": "SELECT k, DIV(10, SUM(a)) AS x FROM UNNEST([STRUCT(1 AS k, 0 AS a), STRUCT(2 AS k, 3 AS a)]) GROUP BY k",
+  "ok": false,
+  "message": "division by zero: 10 / 0"
+ },
+ "l10": {
+  "sql": "SELECT x FROM (SELECT k, DIV(10, SUM(a)) AS x FROM UNNEST([STRUCT(1 AS k, 0 AS a), STRUCT(2 AS k, 3 AS a)]) GROUP BY k HAVING SUM(a) <> 0) WHERE x > 0",
+  "ok": true,
+  "rows": [
+   [
+    "3"
+   ]
+  ]
  }
 }
