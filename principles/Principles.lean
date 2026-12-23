@@ -5,4 +5,4 @@ import Principles.Purposes
 import Principles.Words
 import Principles.Decision.Report
 import Principles.Decision.Table
-import Principles.Checks.Table
+import Principles.Checks.Removed

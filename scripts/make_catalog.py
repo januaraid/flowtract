@@ -17,6 +17,7 @@ check_viewer.py, and prints how many of them ended well. The programs have to be
 import argparse
 import concurrent.futures as cf
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -50,14 +51,19 @@ def main():
     ap.add_argument("--times", type=int, choices=[1, 2], default=1)
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--skip-own", action="store_true")
+    ap.add_argument("--fresh", action="store_true", help="remove what an earlier run of this script left in DIR")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
     out = a.out.resolve()
     if out.parent.parent != ROOT:
         ap.error(f"{a.out} is not two levels below the root of the repository")
+    mark = out / "made-by-make_catalog"
+    if a.fresh and mark.is_file():
+        shutil.rmtree(out)
     if out.exists() and any(out.iterdir()):
         ap.error(f"{a.out} is not empty")
     out.mkdir(parents=True, exist_ok=True)
+    mark.touch()
     model, py = B % "model", sys.executable
     for d in ("principles", "samples/sales", "samples/sales-baseline"):
         subprocess.run(["lake", "build", *(["Principles"] if d == "principles" else [])], cwd=ROOT / d, check=True, stdout=subprocess.DEVNULL)
@@ -95,7 +101,7 @@ def main():
         with cf.ThreadPoolExecutor(a.jobs) as pool:
             done = list(pool.map(lambda c: run(*c), checks))
         print("".join(done))
-        print(f"{len(done)} checks of the pages\nPAGES CHECKED")
+        print("PAGES CHECKED")
 
 
 if __name__ == "__main__":

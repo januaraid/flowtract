@@ -12,5 +12,5 @@ fi
 lake env lean scripts/Audit.lean
 python scripts/decide_cases.py
 # one module at a time: given both at once, leanchecker of Lean 4.36.0 crashed (signal 11) on Windows
-for m in Principles.Statements Principles.Structure Principles.Decision.Proofs Principles.Decision.Table Principles.Decision.Report Principles.Checks.Proofs Principles.Checks.Table; do lake env leanchecker "$m"; done
+for m in Principles.Statements Principles.Structure Principles.Decision.Proofs Principles.Decision.Table Principles.Decision.Report Principles.Checks.Proofs Principles.Checks.Table Principles.Checks.Removed; do lake env leanchecker "$m"; done
 echo "VERIFY principles: PASS"

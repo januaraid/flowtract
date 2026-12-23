@@ -141,24 +141,29 @@ def records():
 
 
 def carry_out(st, check, command, part=None, shown=True):
-    """Runs the command and writes the record; True when it passed."""
+    """Runs the commands and writes the record; True when all passed. The end is looked for in the last one."""
     c, subject = st.checks[check], st.subject(check)
     start = time.time()
-    p = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    lines = []
-    for raw in p.stdout:
-        lines.append(raw.decode("utf-8", "replace").replace("\r\n", "\n"))
-        if shown:
-            sys.stdout.write(lines[-1])
-            sys.stdout.flush()
-    code, text = p.wait(), "".join(lines)
+    lines, code = [], 0
+    for one in command:  # the next one only when the one before ended well
+        p = subprocess.Popen(one, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        first = len(lines)
+        for raw in p.stdout:
+            lines.append(raw.decode("utf-8", "replace").replace("\r\n", "\n"))
+            if shown:
+                sys.stdout.write(lines[-1])
+                sys.stdout.flush()
+        code = p.wait()
+        if code:
+            break
+    text = "".join(lines)
     after = State()
     if after.subject(check) != subject:
         print(f"{check}: the content changed while the check ran; no record is written")
         return False
     end = time.time()
     r = {"check": check, "system": SYSTEM, "subject": subject, "exit": abs(code), "items": sum(map(int, re.findall(c["counted"], text))),
-         "complete": bool(re.search(c["ended"], text)), "part": part, "seconds": round(end - start), "ended": end,
+         "complete": bool(re.search(c["ended"], "".join(lines[first:]))) and one is command[-1], "part": part, "seconds": round(end - start), "ended": end,
          "commit": git("rev-parse", "HEAD").strip(), "run": os.environ.get("GITHUB_RUN_ID", "") + "." + os.environ.get("GITHUB_RUN_ATTEMPT", "") if part else "",
          "python": platform.python_version(), "release": platform.release()}
     for d in ("records", "logs"):
@@ -176,12 +181,15 @@ def carry_out(st, check, command, part=None, shown=True):
 
 def expand(command):
     b = "formal/.lake/build/bin/flowtract-"
-    names = {"py": sys.executable, "bundle": os.environ.get("FLOWTRACT_ANALYZER_BUNDLE", "analyzer/out"), "dev": f"target/release/flowtract-dev{EXE}",
+    names = {"py": sys.executable, "bundle": os.environ.get("FLOWTRACT_ANALYZER_BUNDLE", "analyzer/out"), "cli": f"target/release/flowtract{EXE}", "dev": f"target/release/flowtract-dev{EXE}",
              **{k: f"{b}{k}{EXE}" for k in ("read", "translate", "verify", "model", "viewer")}}
-    words = [w.format(**names) for w in shlex.split(command)]
-    if words[0] == "bash" and os.name == "nt":  # not the bash of WSL, which Windows may find first
-        words[0] = str(Path(git("--exec-path").strip()).parents[2] / "bin/bash.exe")
-    return [sys.executable if w == "python" else w for w in words]
+    out = []
+    for one in command.split("&&"):
+        words = [w.format(**names) for w in shlex.split(one)]
+        if words[0] == "bash" and os.name == "nt":  # not the bash of WSL, which Windows may find first
+            words[0] = str(Path(git("--exec-path").strip()).parents[2] / "bin/bash.exe")
+        out.append([sys.executable if w == "python" else w for w in words])
+    return out
 
 
 def build():
@@ -224,7 +232,7 @@ def self_check(st):
             for m in re.findall(r"^\s*(?:import|from) (\w+)", text, re.M) + [x[:-3] for x in re.findall(r"\bcheck_\w+\.py\b", text) if f"scripts/{x}" in st.ids and re.search(rf"^\s*import {x[:-3]}\b", text, re.M)]:
                 if f"scripts/{m}.py" in st.ids:
                     ok(f"scripts/{m}.py" in files, f"{c['id']}: {s} imports scripts/{m}.py, which it is not said to read")
-        ok(c["command"] and files, f"{c['id']}: no command, or it reads nothing")
+        ok((c["command"] or (ROOT / c["runBy"]).is_file() and c["runBy"]) and files, f"{c['id']}: no command and no workflow, or it reads nothing")
     for b in bad:
         print("FAIL", b)
     print(f"{n} checks")
@@ -261,7 +269,7 @@ def main():
     if a.what == "record":
         if a.name not in st.checks or not (command or st.checks[a.name]["command"]):
             ap.error("record needs the id of a check")
-        return 0 if carry_out(st, a.name, command or expand(st.checks[a.name]["command"]), a.part) else 1
+        return 0 if carry_out(st, a.name, [command] if command else expand(st.checks[a.name]["command"]), a.part) else 1
     if not a.stage:
         ap.error("--stage is needed")
     changed, j = st.judge(a.stage, a.base)
@@ -273,6 +281,9 @@ def main():
         if only and only - set(st.checks):
             ap.error(f"unknown check {sorted(only - set(st.checks))}")
         todo = [c for c in j["required"] if (only is None or c in only) and (a.again or any(SYSTEM in s for s in open_.get(c, [])))]
+        if hand := [c for c in todo if not st.checks[c]["command"]]:
+            print(f"not run here, only by a workflow: {', '.join(hand)}")
+            todo = [c for c in todo if c not in hand]
         if todo:
             build()
         results = [(c, carry_out(st, c, expand(st.checks[c]["command"]))) for c in todo]

@@ -47,17 +47,17 @@ def parts : List Part :=
     { id := "check-common", paths := ["scripts/check_verify.py", "scripts/check_sections.py"], uses := ["check-translate"] },
     { id := "check-scripts", paths := ["scripts/checks.py", ".github/workflows/product.yml", ".github/workflows/analyzer.yml",
         ".github/workflows/analyzer-module.yml", ".github/workflows/catalog.yml", "docs/check-inventory.md"] },
-    { id := "check-read", paths := ["scripts/check_read.py"] },
-    { id := "check-translate", paths := ["scripts/check_translate.py"] },
-    { id := "check-corpus", paths := ["scripts/check_translate_corpus.py", "scripts/translate-corpus-cases.txt"] },
-    { id := "check-assess", paths := ["scripts/check_assess.py"] },
+    { id := "check-read", paths := ["scripts/check_sections.py", "scripts/check_read.py"] },
+    { id := "check-translate", paths := ["scripts/check_sections.py", "scripts/check_translate.py"] },
+    { id := "check-corpus", paths := ["scripts/check_sections.py", "scripts/check_translate_corpus.py", "scripts/translate-corpus-cases.txt"] },
+    { id := "check-assess", paths := ["scripts/check_sections.py", "scripts/check_assess.py"] },
     { id := "check-counterexample", paths := ["scripts/check_counterexample.py"] },
     { id := "check-saved", paths := ["scripts/check_saved_results.py"] },
     { id := "check-mathlib", paths := ["scripts/check_verify_mathlib.py"] },
     { id := "check-page", paths := ["scripts/check_catalog.py", "scripts/check_viewer*.py", "scripts/viewer_*",
-        "scripts/condition_evaluation.py"] },
-    { id := "check-generator", paths := ["scripts/check_generator_work.py"] },
-    { id := "check-binary", paths := ["scripts/check_no_*", "scripts/check_lean_programs.py"] },
+        "scripts/make_catalog.py", "scripts/check_sections.py", "scripts/condition_evaluation.py"] },
+    { id := "check-generator", paths := ["scripts/check_sections.py", "scripts/check_generator_work.py"] },
+    { id := "check-binary", paths := ["scripts/check_sections.py", "scripts/check_no_*", "scripts/check_lean_programs.py"] },
     { id := "documents", paths := ["docs/", "README.md", "CLAUDE.md", ".github/ISSUE_TEMPLATE/", ".gitignore", ".gitattributes", "evidence/"],
       unread := "文章。機械的な検査の対象ではなく、独立レビューと人が読む。" },
     { id := "studies", paths := ["research/", "prototype/"],
@@ -118,18 +118,19 @@ def checks : List Check :=
     { id := "generator", confirms := "カタログの生成の手間が、入力の大きさに見合うこと",
       reads := ["check-generator", "model-program", "readback"], stages := [.push, .phase], least := 1
       command := "python scripts/check_generator_work.py {model}", counted := count, ended := passed },
-    { id := "catalog", confirms := "全プロジェクトの頁が組み上がり、読み下しに名前の欠けが無いこと",
-      reads := ["check-page", "spec", "page", "model-program", "shell", "shop", "shop-review", "samples", "principles"]
-      stages := [.push, .pushed, .phase], least := 1, command := "", counted := count, ended := passed },
-    { id := "viewer", confirms := "ブラウザーでの描画と操作",
-      reads := ["check-page", "spec", "page", "model-program", "shell", "shop", "shop-review", "samples", "principles"]
-      stages := [.push, .phase], least := 1, command := "", counted := count, ended := passed },
-    { id := "binary", confirms := "実行ファイルに、作った機械のパス・コンパイラ・通信の命令が無いこと",
-      reads := ["check-binary", "shell", "analyzer", "lean"], stages := [.pushed, .phase, .release], systems := .each
-      least := 1, command := "", counted := count, ended := passed },
+    { id := "catalog", confirms := "全プロジェクトの頁が組み上がり、読み下しに名前の欠けが無く、実際のブラウザーで描いて操作できること",
+      reads := ["check-page", "spec", "page", "model-program", "verify-program", "shell", "shop", "shop-review", "samples", "principles"]
+      stages := [.push, .pushed, .phase], least := 1
+      command := "python scripts/check_viewer_module.py identity && python scripts/make_catalog.py --out out/catalog --fresh --times 2 --check"
+      counted := count, ended := "PAGES CHECKED" },
+    { id := "binary", confirms := "実行ファイルに、作った機械のパス・コンパイラ・通信の命令・Lean に付く部品が無いこと",
+      reads := ["check-binary", "shell", "analyzer", "lean", "read-program", "translate-program", "verify-program", "model-program"]
+      stages := [.push, .pushed, .phase, .release], systems := .each, least := 4
+      command := "python scripts/check_no_local_paths.py {cli} {dev} && python scripts/check_no_compiler.py {cli} {dev} && python scripts/check_no_network.py && python scripts/check_lean_programs.py {read} {translate} {verify} {model}"
+      counted := count, ended := passed },
     { id := "release", confirms := "配布物の中身・ライセンス・利用者の導入",
       reads := ["release-tools", "samples"] ++ programs, stages := [.release], systems := .each
-      least := 1, command := "", counted := count, ended := passed } ]
+      least := 1, command := "", runBy := ".github/workflows/release.yml", counted := count, ended := passed } ]
 
 def table : Table := ⟨parts, checks⟩
 

@@ -72,7 +72,9 @@ structure Check where
   systems : Systems := .one
   /-- the fewest items a complete run looks at -/
   least : Nat
+  /-- commands, joined by `&&`; empty for a check only a workflow can run, which `runBy` names -/
   command : String
+  runBy : String := ""
   /-- how its output states the number of items, and that the end was reached (regular expressions) -/
   counted : String
   ended : String
