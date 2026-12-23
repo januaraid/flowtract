@@ -845,6 +845,10 @@ theorem unconfirmed_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Na
   · refine hv _ (.tail _ (.head _)) _ ?_
     simp only [hk]; exact has_el (.head _) (has_text _)
 
+/-- The row of a table of input rows that carries the mark of the cause: its number with the mark, and its values. -/
+def markedRow (r : Json) (n : Nat) : Node :=
+  el .tr (el .td [toString (n + 1) ++ " ◀"] "meta" :: (J.list r).map fun v => el .td [valText v]) "cxrow"
+
 /-- 題名: 確認した原因の文が「印の行から」と述べる反例では、原因の行と同じ値を持つ、同じテーブルの入力の行に印が付いている
 
 変数:
@@ -859,9 +863,7 @@ theorem marked_there (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (
     (ha : cause = J.get (J.get (J.get x "content") "outcome") "cause") (hk : J.has cause "confirmedByKernel" = true)
     (hm : rowMarked (J.get x "content") cause = true) :
     ∃ t ∈ J.l (J.get x "content") "inputs", J.s t "table" = J.s cause "sourceTable" ∧
-      ∃ r n, (J.l t "rows")[n]? = some r ∧ rowKey r = rowKey (causeRow cause) ∧
-        Has (c.cxView k v x sr i)
-          (el .tr (el .td [toString (n + 1) ++ " ◀"] "meta" :: (J.list r).map fun v => el .td [valText v]) "cxrow") := by
+      ∃ p ∈ (J.l t "rows").zipIdx, rowKey p.1 = rowKey (causeRow cause) ∧ Has (c.cxView k v x sr i) (markedRow p.1 p.2) := by
   have hs : J.some? cause = true := by
     cases cause <;> first | rfl | (exact absurd hk Bool.false_ne_true)
   unfold rowMarked at hm
@@ -869,7 +871,7 @@ theorem marked_there (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (
   rw [Bool.and_eq_true] at h
   obtain ⟨r, hr, he⟩ := List.any_eq_true.mp h.2
   obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hr
-  refine ⟨t, ht, eq_of_beq h.1, r, n, hn, eq_of_beq he, ?_⟩
+  refine ⟨t, ht, eq_of_beq h.1, (r, n), List.mem_zipIdx_iff_getElem?.mpr hn, eq_of_beq he, ?_⟩
   have hb : (some (rowKey (causeRow cause)) == some (rowKey r)) = true := by
     have := eq_of_beq he; simp [this]
   have hsrc : (J.s cause "sourceTable" == J.s t "table") = true := by
