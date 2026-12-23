@@ -2,7 +2,7 @@
 
     python scripts/check_generator_work.py <flowtract-model executable>
 
-`lake build ReadbackCases` in research/readback has to be done before, and formal/ has to be built; `lean` (elan) has to be on the PATH.
+`lake build ReadbackCases.Work` in research/readback has to be done before, and formal/ has to be built; `lean` (elan) has to be on the PATH.
 
 The generator evaluates definitions of the project in order to make tables. How long that takes is not
 decided by any theorem, so the cases of research/readback/ReadbackCases/Work.lean are given to the real

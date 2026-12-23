@@ -12,7 +12,7 @@ does, whose helpers this script uses. `--samples <dir>` copies the text and the 
 comparison between systems. `--jobs n` runs up to n scenes at the same time, each in a process of its own; `--os-only` runs only
 the scenes that ask something of the system (OS_SCENES); `--only` the scenes named (committed, scene1, ...). How a run ends:
 scripts/check_sections.py. What was removed, and why nothing is lost by
-it: scripts/removed-checks.json.
+it: principles/Principles/Checks/Removed.lean.
 
 What a counterexample is — that the input conforms to the declared schemas and satisfies the stated
 assumptions, that the formal model permits the presented run, that the run violates the statement or is not

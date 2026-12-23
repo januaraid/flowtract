@@ -11,7 +11,7 @@ Needs the Lean toolchain (`lake`, `lean`) on PATH and the formal package built, 
 section into the directory named, for a comparison between machines. `--jobs n` runs up to n sections at the same time, each in a
 process of its own; `--os-only` leaves out the sections whose result does not depend on the system (ANY_SYSTEM); `--only`
 runs the sections named. How a run ends: scripts/check_sections.py. What was
-removed, and why nothing is lost by it: scripts/removed-checks.json.
+removed, and why nothing is lost by it: principles/Principles/Checks/Removed.lean.
 
 What a saved result contains, when one is accepted, and what it has to do with the present object is decided by
 the definitions of `Flowtract.Verify.Saved`, and the theorems there say what those decisions mean; this script
