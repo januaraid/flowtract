@@ -311,7 +311,7 @@ class Facts:
             # an answer the counterexample assumes is no confirmed cause
             out += [{"at": at + ["確認された原因"], "none": True}, fact(at + ["契約が許す失敗"], [["仮定した応答です。", "契約は失敗を許している", "実行が失敗し得ます"]], "p", count=True)]
         else:
-            out.append(fact(at + ["確認された原因"], [[("印（◀）の行から" if marked else "処理の途中の次の行から" if cells else "処理の途中で"), may] + ([cause["place"]["callText"]] + [o["text"] + " = " + value(o["value"]) for o in cause.get("operands") or [] if value(o["value"]) != o["text"]] if cause["place"].get("callText") else [])], "p") if cause else
+            out.append(fact(at + ["確認された原因"], [[("印（◀）の行から" if marked else "処理の途中の次の行から" if cells else "処理の途中で")] + ([cause["place"]["callText"]] + [o["text"] + " = " + value(o["value"]) for o in cause.get("operands") or [] if value(o["value"]) != o["text"]] if cause["place"].get("callText") else []) + [may]], "p") if cause else
                        fact(at + ["確認された違反"], [["この入力に対して", "条件を満たしません" if end["kind"] == "success" else "実行が失敗し得ます"]], "p", count=True))
         if cause:
             place = at + ["契約が許す失敗" if assumed else "確認された原因", "@table.cx|0"]
