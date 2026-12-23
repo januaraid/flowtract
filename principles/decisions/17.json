@@ -1,0 +1,4038 @@
+{
+ "title": "17 回目の指示の作業（再評価）",
+ "range": {
+  "base": "bbe2507a",
+  "head": "9d343859"
+ },
+ "note": "作業を担当していない AI が、差分・仕様・記録を読んで書いた。完了報告は、食い違いを探すためだけに使った。判定の規則は見ていない。確かめられなかった問いは答えていない。",
+ "matters": [
+  {
+   "id": "D17-01",
+   "title": "旧い SQL の意味論を残さず、新しい基礎モデルに置き換えた時期と方法",
+   "choice": "旧い 1 表だけの意味論と、その内部の 2 段の表現を、新しいモデルと対応の定理で比べたあとに削除した。旧いものは最後の版 0692b6d3 の Git の履歴にだけある。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "内部の 2 段の間の保存、旧い関数の登録簿、旧い例題は、対象ごと無くなった。製品の経路の保証は step_preserved・verified_run が述べる。弱くなった点は D17-02〜D17-08 に分けた"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "implementation-notes.md「The replaced semantics of SQL」が、置き換えたことと最後の版を書いている"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "translate・verify が受け付ける SQL は広がった（translate-guide 5 章）。既存の記録の互換は D17-26"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件と条件の意味の妥当性と文面は、これまで一度も承認されていない（CLAUDE.md「Never approved so far」）。条件の意味は変わっている。この事項は、内部の段についての条件が対象を失ったもの"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "指示の記録（5.1 節）は、廃止の時期を実装者に委ね、恒久的な二重管理を禁じている"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "条件の対象だった内部の表現が無くなったためで、形式化できないからではない"
+    },
+    "neededChecked": {
+     "is": true,
+     "why": "新旧の対応の定理を作り（コミット 0692b6d3、1e0108f9）、そのあとで旧いものを消した（0acb82d3）"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "統合ではなく、対象の消えた条件の削除である"
+    },
+    "covered": {
+     "is": true,
+     "why": "5.1 節の 17 回目の指示が「廃止の時期」をこの言葉で実装者に委ねている"
+    },
+    "determined": {
+     "is": true,
+     "why": "原則 G-1 が、古い実装をやめる時期と移行の方法を実装者の決めることに挙げている"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "旧い実装をいつ、どう外すかだけの選択。保証の変化は別の事項に分けた"
+    },
+    "differs": {
+     "is": false,
+     "why": "外す時期の違いは、製品が保証する内容を変えない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "この間に公開した開発版は無い"
+    },
+    "costly": {
+     "is": false,
+     "why": "Git の履歴から取り出せる"
+    },
+    "effectChecked": {
+     "is": false,
+     "why": "機能を消していないので、当たらない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "利用者の手順を変えない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "この選択で使えなくなる出力は見つからない"
+    },
+    "versionRenewed": {
+     "is": false,
+     "why": "この選択で形式の版は変わらない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "作る順序、新旧の並存と廃止の時期、意味論の段の数は、実装者が決める"
+    },
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "古い実装をやめる時期・途中の工程・優先順位・並行の組み合わせは"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/*",
+    "formal/Flowtract/Pipeline/*",
+    "formal/Flowtract/Translate/*"
+   ],
+   "covers": [
+    "text removed or changed: REQ-07: 対応範囲の判定に使う内部の表現への変換は*",
+    "text removed or changed: REQ-07: 検証が扱う意味論は、変換された依存閉包*",
+    "text removed or changed: REQ-07: SQL を証明の対象である中間表現に変換しても*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Examples.badLower_unsound",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Expr.exact_sem",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Registry.*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.chain_*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.builtins_injective",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.convert_validOrders",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.owner_example_*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.builtin*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.SigSpec.exactFn_spec",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.conn_sem",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.core_*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.exact_sem",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.lower*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.safe_*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.success_of_rowFun",
+    "proposition no longer listed: REQ-07: Flowtract.Pipeline.*",
+    "proposition no longer listed: REQ-07: Flowtract.endToEnd_*",
+    "proposition no longer listed: REQ-07: Flowtract.verify_semantics_lowered",
+    "proposition no longer listed: REQ-07: Flowtract.verify_sound",
+    "proposition no longer listed: REQ-07: Flowtract.Translate.run_translated",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.lower*",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Examples.*",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.only",
+    "proposition no longer listed: REQ-32: Flowtract.Pipeline.dagLowering_sound",
+    "proposition no longer listed: REQ-32: Flowtract.verify_semantics_lowered",
+    "proposition no longer listed: REQ-32: Flowtract.GoogleSql.Examples.conn_*"
+   ]
+  },
+  {
+   "id": "D17-02",
+   "title": "SQL からモデルへの変換の保証を、両方向から一方向中心に変えた",
+   "choice": "旧い定理は、モデルの許す結果と SQL の解析木の許す結果が同じだと述べていた。新しい定理は、モデルで証明したことが SQL でも成り立つ向きだけを全体について述べ、逆向きは書かれたとおりの実行に限る。",
+   "answers": {
+    "losesGuarantee": {
+     "is": true,
+     "why": "旧い REQ-07 の「許される実行結果は変わらない」「同じである」が、step_preserved（一方向）と step_realized・step_failed（書かれたとおりの実行だけ。失敗の種類と場所は述べない）になった。成立した検証の健全性は保たれるが、モデルだけが許す結果が無いという保証は無くなった"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "3.38 節の 4、5.13 節「逆向きの証明の残り」、implementation-notes.md が限界を書いている。ただし保証の減少とは書いていない"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件と条件の意味の妥当性と文面は、これまで一度も承認されていない（CLAUDE.md「Never approved so far」）。条件の意味は変わっている"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "9 回目の指示は、証明できる範囲を明らかにして証明することを求める。成立の側の健全性は step_preserved が述べる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "条件は残し、述べ方を狭めた"
+    },
+    "neededChecked": {
+     "is": true,
+     "why": "成立に要る向きは step_preserved・step_run で保ち、逆向きが反例にだけ要ることを 5.13 節に書いている"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "統合していない"
+    },
+    "covered": {
+     "is": false,
+     "why": "指示は基礎モデルの作り方を委ねたが、保証を意図せず弱めないことを求めており、等価を一方向にすることを決めた記録は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則は、食い違いを必要な保証から見直せと言うが、逆向きを省いてよいとは決めていない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "何を証明したと言えるかが変わる"
+    },
+    "differs": {
+     "is": true,
+     "why": "両方向を証明する案と一方向の案では、保証の範囲が違う"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "誤って成立する向きの危険は増えない。反例が SQL の意味では起こらない可能性が残る"
+    },
+    "costly": {
+     "is": false,
+     "why": "証明を後から足せる（5.13 節が計画している）"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Translate/*",
+    "formal/Flowtract/GoogleSql/Tree/*"
+   ],
+   "covers": [
+    "text removed or changed: REQ-07: 解析器が解決した問い合わせ文を形式モデルのクエリに*",
+    "text removed or changed: REQ-07: 変換の 1 段（Translate.step）が*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.convert_preserves",
+    "proposition no longer listed: REQ-07: Flowtract.Translate.step_sound",
+    "proposition no longer listed: REQ-07: Flowtract.Translate.translate_*",
+    "proposition no longer listed: REQ-07: Flowtract.Verify.step_statements_faithful"
+   ]
+  },
+  {
+   "id": "D17-03",
+   "title": "「必ず 1 つの結果で成功する」一般の定理を無くした",
+   "choice": "厳密に決まる範囲のパイプラインは必ず正常終了し結果が 1 つに決まる、という REQ-32 の条件と定理を、新しい範囲では成り立たないとして削除した。",
+   "answers": {
+    "losesGuarantee": {
+     "is": true,
+     "why": "exactDag_run・exactDag_det などを消し、旧い範囲（行ごとの計算だけの SQL）に限った代わりの定理も無い。正常実行は検証ごとに証明する"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "報告の項目 6 と 3.38 節の 5 が、失われたと書いている"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件と条件の意味の妥当性と文面は、これまで一度も承認されていない（CLAUDE.md「Never approved so far」）。条件の意味は変わっている"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "新しい範囲の全体では成り立たないことが理由として書かれている。範囲を限れば述べられたかどうかの検討は見つからない"
+    },
+    "neededChecked": {
+     "is": true,
+     "why": "検証の成立に要るのは検証ごとの正常実行の証明で、それが残ることを 3.38 節に書いている"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "統合していない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この条件を残すと決めた記録は見つからない"
+    },
+    "covered": {
+     "is": false,
+     "why": "この定理を無くしてよいという記録は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "狭い範囲に限って残す案もあり、原則からは 1 つに決まらない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "要件の条件が 1 つ無くなった"
+    },
+    "differs": {
+     "is": true,
+     "why": "残す案では、対象の SQL について個別の証明なしに成功と一意性が分かった"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "検証の成立の条件は変わらない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から範囲を限った定理を足せる"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Exact.lean"
+   ],
+   "covers": [
+    "text removed or changed: REQ-32: 結果が厳密に決まる範囲のパイプライン*",
+    "proposition no longer listed: REQ-32: Flowtract.GoogleSql.FnSem.deterministic_unique",
+    "proposition no longer listed: REQ-32: Flowtract.GoogleSql.exact_deterministic",
+    "proposition no longer listed: REQ-32: Flowtract.Pipeline.exactClosure_run_det",
+    "proposition no longer listed: REQ-32: Flowtract.Pipeline.exactDag_*"
+   ]
+  },
+  {
+   "id": "D17-04",
+   "title": "AND・OR で許す失敗を広げた",
+   "choice": "片方の項が失敗しうるとき、もう片方の値が何であっても、失敗も許される結果とした。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "許す結果を広げた。証明できたことは、より多くの実行について成り立つ"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "安全側であることと実際には起きないかもしれないことを verify-guide.md が書く"
+    },
+    "narrowsRange": {
+     "is": false,
+     "why": "前提は足していない。証明できる SQL は減りうるが、証明したことの範囲は狭くならない"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "失敗を隠さず、多めに許す"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件と条件の意味の妥当性と文面は、これまで一度も承認されていない（CLAUDE.md「Never approved so far」）。条件の意味は変わっている"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "9 回目と 17 回目の決定は、評価の順序を仮定せず、合理的に想定できる失敗を考えることを求める"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "条件は書き直して残した"
+    },
+    "neededChecked": {
+     "is": true,
+     "why": "失敗を落とさないことを一般の定理にした（fault_permitted、step_failed）"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "統合していない"
+    },
+    "covered": {
+     "is": true,
+     "why": "5.1 節が、評価の順序の変更による失敗を引き続き考えると決めている。もう片方の値に関係なく許すという書き方までは書いていない"
+    },
+    "determined": {
+     "is": true,
+     "why": "決定と原則 C-1（起こりうるエラーを無視しない）から、文書に保証の無い順序は仮定できない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "意味論の内容である"
+    },
+    "differs": {
+     "is": false,
+     "why": "順序を仮定しないという決定の下では、狭いほうの案は取れない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "誤って成立させる向きの変更ではない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から狭められる"
+    }
+   },
+   "untouched": [
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "観測したか合理的に想定できる失敗は、引き続き考える"
+    },
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "起こりうるエラーや、保証を崩す具体的な心配を、使いにくくなることを理由に無視しない"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Core/*"
+   ],
+   "covers": [
+    "text removed or changed: REQ-32: AND・OR の片方の項が失敗するとき*"
+   ]
+  },
+  {
+   "id": "D17-05",
+   "title": "条件式の中のサブクエリと外部の呼び出しは、条件に守られないとした",
+   "choice": "IF・CASE・COALESCE・AND・OR の中にあるサブクエリ、外部の処理の呼び出し、IN の左の項は、条件が偽でも失敗しうるとした。HAVING の条件にも守る働きを認めない。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "旧いモデルは IF もサブクエリも扱わず、失う保証が無い。許す失敗を広くした"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "一部は BigQuery で観測し、残りは文書に保証が無いためと書き分けている（verify-guide.md、implementation-notes.md）"
+    },
+    "narrowsRange": {
+     "is": false,
+     "why": "前提は足していない。実際に動く書き方でも証明できないものが残る"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "失敗を多めに許す向き"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "この扱いについての旧い条件は無い"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "CLAUDE.md は IF などが公式仕様に従うとし、文書が保証しない所は安全側に置くと決めている。HAVING で失敗しない観測があっても狭めないことも、観測だけで狭めない決定に沿う"
+    },
+    "covered": {
+     "is": false,
+     "why": "一般の方針（保証が無ければ安全側）の記録はあるが、サブクエリや外部の呼び出しを守られないとする選択そのものの記録は無い"
+    },
+    "determined": {
+     "is": true,
+     "why": "公式の文書に保証が無ければ許す結果を狭めないという決定から決まる。文書に保証が無いという実装者の調査に拠る"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "意味論の内容で、利用者が証明できる SQL が変わる"
+    },
+    "differs": {
+     "is": false,
+     "why": "保証の無い所で条件が守るとする案は、決定に反するので選べない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "誤った成立は生まない。証明できず書き換えが要る SQL が出る"
+    },
+    "costly": {
+     "is": false,
+     "why": "文書の根拠が見つかれば後から狭められる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    }
+   },
+   "untouched": [
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "determined",
+     "file": "CLAUDE.md",
+     "quote": "where it cannot be guaranteed, the semantics on the safe side is kept"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Core/*",
+    "formal/Flowtract/GoogleSql/Tree/*"
+   ]
+  },
+  {
+   "id": "D17-06",
+   "title": "問い合わせが失敗しうるビューを、対応範囲に入れた",
+   "choice": "必要な意味と保証がそろうまで未対応とする 10 回目の決定について、新しいモデルで条件が満たされたと実装者が判断し、受け付けることにした。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "断っていたものを受け付ける。step_preserved はビューの失敗を読む側の失敗として含む"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "CLAUDE.md と報告の項目 4 が、実装者の判断で未承認と書いている"
+    },
+    "widensTrust": {
+     "is": true,
+     "why": "ビューを読む文を BigQuery がモデルのとおり評価することは証明せずに信頼している（TrustBoundary.lean）。その信頼が、失敗しうるビューにも及ぶようになった"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件の意味は変えていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "決定は条件つきで、条件が満たされれば対応できる。満たされたかの判断を実装者がした。オーナーの確認は無い"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "SQL を段階的に広げる方針の中にある"
+    },
+    "covered": {
+     "is": false,
+     "why": "10 回目の決定は条件を定めただけで、満たされたという判断も、その判断を実装者に委ねることも記録に無い。CLAUDE.md は not approved と書く"
+    },
+    "determined": {
+     "is": false,
+     "why": "条件が満たされたかどうかの判断が要り、原則だけからは決まらない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "製品が検証成立を出す対象が広がる"
+    },
+    "differs": {
+     "is": true,
+     "why": "断る案と受け付ける案では、保証を出す範囲が違う"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "失敗を許す側に数えるので、誤って成立させる具体的な道は見つからない"
+    },
+    "costly": {
+     "is": false,
+     "why": "断るように戻せる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "違う答えを示す原則は見つからない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "原則を変えていない"
+    },
+    "approves": {
+     "is": false,
+     "why": "承認や完了を決めていない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Translate/*",
+    "CLAUDE.md"
+   ]
+  },
+  {
+   "id": "D17-07",
+   "title": "反例の実行と SQL の関係の保証を変え、原因の述べ方を作り直した",
+   "choice": "失敗する反例について、解析木の意味で証明するのは同じ入力で何らかの失敗が許されることまでとした。原因の種類と場所は形式モデルの中だけで確認し、条件の文から「関数の呼び出しと引数の値」を外した。",
+   "answers": {
+    "losesGuarantee": {
+     "is": true,
+     "why": "旧い REQ-11 は、反例の実行が解決済みの文の実行でもあると述べた。新しい定理は、失敗では種類と場所を述べず、早い評価に頼る反例では何も述べない。引数の値は callOf_fact が条件つきで示す"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "報告が、書かれたとおりの実行か早い評価かを区別し、3.38 節の 4 が限界を書く"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件と条件の意味の妥当性と文面は、これまで一度も承認されていない（CLAUDE.md「Never approved so far」）。条件の意味は変わっている"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "11 回目の決定（E4-2）は、種類と場所を可能な限り含めることを求める。形式モデルの中では含めている"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求は残し、範囲を書き直した"
+    },
+    "neededChecked": {
+     "is": true,
+     "why": "種類・場所・誤った原因を示さないことは runRefutes_cause・causes_err で保ち、足りない向きを 3.38 節と 5.13 節に書いている"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "統合していない"
+    },
+    "covered": {
+     "is": false,
+     "why": "この弱まりを認めた記録は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "可能な限りという決定から、どこまでで止めるかは決まらない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "反例が何を意味するかが変わる"
+    },
+    "differs": {
+     "is": true,
+     "why": "木の側まで種類と場所を証明する案とは、保証の範囲が違う"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "報告が限界を述べ、反例を BigQuery の観測とは呼ばない"
+    },
+    "costly": {
+     "is": false,
+     "why": "証明を後から足せる"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Verify/*"
+   ],
+   "covers": [
+    "text removed or changed: REQ-11: *",
+    "proposition no longer listed: REQ-11: Flowtract.GoogleSql.*",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.Counterexample.*",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.Model.run_sound",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.runRefutes_of_*"
+   ]
+  },
+  {
+   "id": "D17-08",
+   "title": "変換できる条件を「ちょうどそのとき」から一方向に変えた",
+   "choice": "REQ-31 の「クエリを変換できるのは、ちょうど…の場合」という同値を、変換したものは条件を満たすという一方向にした。ノードを対応済みと報告する条件からも「どのクエリも変換できる」を外した。",
+   "answers": {
+    "losesGuarantee": {
+     "is": true,
+     "why": "対応している SQL を必ず変換するという向きの定理が無くなった。関数の登録の順序に結果が依らない定理も外れた。新しい説明が、ちょうどそのときとは述べないと書いている"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "要件の説明は限界を書いている。ただし報告の項目 6 と 3.38 節は、この減少を挙げていない"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件と条件の意味の妥当性と文面は、これまで一度も承認されていない（CLAUDE.md「Never approved so far」）。条件の意味は変わっている"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "条件は残っている"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "統合していない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "範囲外を断るという決定は守られている"
+    },
+    "covered": {
+     "is": false,
+     "why": "記録を見つけていない"
+    },
+    "determined": {
+     "is": false,
+     "why": "一方向で足りるかどうかは原則からは決まらない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "利用者に述べる範囲の保証が変わる"
+    },
+    "differs": {
+     "is": true,
+     "why": "同値を保つ案では、書かれた条件だけで変換できるかどうかが分かった"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "断りすぎる向きだけで、誤って成立させない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から足せる"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Tree/*"
+   ],
+   "covers": [
+    "text removed or changed: REQ-31: *",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Expr.supported_iff",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.FnSpec.*",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Registry.*",
+    "proposition no longer listed: REQ-31: Flowtract.Translate.*",
+    "proposition no longer listed: REQ-31: Flowtract.mem_unsupportedCalls",
+    "proposition no longer listed: REQ-31: Flowtract.order_dependent_rejected",
+    "proposition no longer listed: REQ-31: Flowtract.unlowerable_node_rejected",
+    "proposition no longer listed: REQ-31: Flowtract.unsupported_call_rejected"
+   ]
+  },
+  {
+   "id": "D17-09",
+   "title": "関数の対応表の要件（REQ-33）を書き直し、4 つの条件を除いた",
+   "choice": "関数ごとの宣言・レビュー・段階で「完全対応」を示す仕組みをやめ、変換を実際に動かして計算した表に置き換えた。証明されていないものを対応済みと示さない、などの旧い条件は無くなった。",
+   "answers": {
+    "losesGuarantee": {
+     "is": true,
+     "why": "「証明されていないものを対応済みと表示しない」「一覧の完全さが宣言されレビューされたものだけ完全対応と示す」「すべてのシグネチャを載せる」の条件と命題が無くなった。新しい表は、引数 4 つまで・入れ子の無い型だけを計算する"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "表の限界は 3.38 節の 7 に書いてある。表が全部への対応とは示さないという新しい条件がある（命題は無い）"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件と条件の意味の妥当性と文面は、これまで一度も承認されていない（CLAUDE.md「Never approved so far」）。条件の意味は変わっている"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "検証報告ごとに載せないという 15 回目の決定（C3-2）は保っている"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "管理の対象だった宣言と段階が無くなったためと読める。除いた理由の記録は、読んだ範囲（報告の項目 6、3.38 節、requirement-restructuring.md 7.21 節）には無い"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "統合ではない"
+    },
+    "removesFeature": {
+     "is": true,
+     "why": "関数ごとの対応の段階（完全・一部・未実装）とレビュー済みの印の表示が無くなり、対応する型の組の表になった"
+    },
+    "effectChecked": {
+     "is": true,
+     "why": "同じ要件 REQ-33 を、新しい表に合わせて書き直している"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "describe とカタログで見ることは同じ"
+    },
+    "covered": {
+     "is": false,
+     "why": "別の一覧を持たないという決定は assess についてのもので、REQ-33 の条件を除く記録は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "正本を 1 つにする原則は計算で導くことを支えるが、除く条件までは決めない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "要件の条件と、利用者に見せる区分が変わる"
+    },
+    "differs": {
+     "is": true,
+     "why": "段階とレビューの区分を残す案とは、利用者に約束する内容が違う"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "表は変換を動かした結果で、実際より広い対応を示す道は見つからない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から条件を戻せる"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Tree/Support.lean",
+    "formal/Flowtract/SelfDescription.lean"
+   ],
+   "covers": [
+    "text removed or changed: REQ-33: *",
+    "proposition no longer listed: REQ-33: *"
+   ]
+  },
+  {
+   "id": "D17-10",
+   "title": "解析器の答えの読み取り、型、列名の条件を、新しい読み取り器に合わせて述べ直した",
+   "choice": "型の健全さ、使わない列が影響しないこと、列の名前と型の出どころ、断るべき文などの条件を、新しい定理で述べ直した。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "旧い条件ごとに、対応する新しい定理がある（eval_typed・answer_typed、FullTables.ok と step_preserved、step_columns・step_names、read_written・read_determines、step_checked）。同じ文と読まれる答えの違いは、場所と既定値の項目に限ると書いている"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "証明していない既定値と記述子の一致は implementation-notes.md に書いてある"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件と条件の意味の妥当性と文面は、これまで一度も承認されていない（CLAUDE.md「Never approved so far」）。条件の意味は変わっている"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "条件は残っている"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "統合していない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "8 回目と 9 回目の決定（情報を黙って捨てない、知らないものを断る）を保つ"
+    },
+    "covered": {
+     "is": true,
+     "why": "内部の表現と証明の作り方を、オーナーが実装者に委ねている（CLAUDE.md、10 回目の指示の分担）"
+    },
+    "determined": {
+     "is": true,
+     "why": "新しいモデルに合わせて条件を述べ直すことは、仕様と実装を一致させる原則から要る"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "同じ保証を、新しい内部の表現について述べ直した"
+    },
+    "differs": {
+     "is": false,
+     "why": "保証の範囲に実質的な違いを見つけていない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "無い"
+    },
+    "costly": {
+     "is": false,
+     "why": "内部の構成だけ"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "the internal representation of the formal model; the concrete construction of theorems, lemmas and proofs"
+    },
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "実装の方式・順序・内部の構成・移行の方法"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Tree/*"
+   ],
+   "covers": [
+    "text removed or changed: REQ-07: 値の意味論が扱わない型の列*",
+    "text removed or changed: REQ-07: 型検査は健全で*",
+    "text removed or changed: REQ-07: 変換したノードの出力の列*",
+    "text removed or changed: REQ-07: 変換の結果を出すのは*",
+    "text removed or changed: REQ-07: 対応していない呼び出しは*",
+    "text removed or changed: REQ-07: 解析器の答えは、書き戻せる規則で読み*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Expr.type_*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.anonymous_output_refused",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.disagreeing_tree_refused",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.misstated_kind_refused",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.no_output_refused",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.output_timestamp_refused",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.read_timestamp_refused",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.unknown_type_refused",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.convert_values",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.derived_*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.message_fields_allowed",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.read_*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.unread_irrelevant",
+    "proposition no longer listed: REQ-07: Flowtract.Translate.srcSem_success_typed",
+    "proposition no longer listed: REQ-07: Flowtract.Translate.static_responses",
+    "proposition no longer listed: REQ-07: Flowtract.Translate.step_calls_defined",
+    "proposition no longer listed: REQ-07: Flowtract.Translate.step_reading_delivered",
+    "proposition no longer listed: REQ-07: Flowtract.Translate.step_request_of_compiled_sql",
+    "proposition no longer listed: REQ-07: Flowtract.Translate.step_translated"
+   ]
+  },
+  {
+   "id": "D17-11",
+   "title": "前提・正常実行・反例の実現可能性などの定理を、新しい名前の同等の定理に置き換えた",
+   "choice": "REQ-06・08・11・16・32 の一部の定理を、新しいモデルについての同じ内容の定理に付け替えた。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "対応する定理がある: Premise.holds_congr・about_iff など、verified_run・verified_run_exists、confirmed_counterexample_realizable、typedNode_keeps_schema（旧いものより広い範囲）、step_closure"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "実際より広く見せる文は見つからない。逆に、定理があるのに無いと書く文が 2 か所ある（TrustBoundary.lean の実行後のスキーマ、requirement-restructuring.md の実現可能な入力）"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "条件の意味は同じか強い"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "条件は残っている"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "統合していない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "前提の扱いの決定を変えていない"
+    },
+    "covered": {
+     "is": true,
+     "why": "証明の作り方を実装者に委ねる記録がある（CLAUDE.md）"
+    },
+    "determined": {
+     "is": true,
+     "why": "原則 G-1 が、内部の構成と移行の方法を実装者の決めることに挙げている"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "定理の名前と作りの付け替え"
+    },
+    "differs": {
+     "is": false,
+     "why": "保証は同じか強い"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "無い"
+    },
+    "costly": {
+     "is": false,
+     "why": "内部だけ"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "the internal representation of the formal model; the concrete construction of theorems, lemmas and proofs"
+    },
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "実装の方式・順序・内部の構成・移行の方法"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/Verify/*",
+    "formal/Flowtract/Assumptions*"
+   ],
+   "covers": [
+    "proposition no longer listed: REQ-06: *",
+    "proposition no longer listed: REQ-08: *",
+    "proposition no longer listed: REQ-16: *",
+    "text removed or changed: REQ-32: 正確に扱える範囲のクエリからなる*",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.Example.*",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.counterexample_realizable",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.postRefutes_of_runs",
+    "proposition no longer listed: REQ-32: Flowtract.Pipeline.exactNode_keeps_schema",
+    "proposition no longer listed: REQ-32: Flowtract.Pipeline.typedExact_schema",
+    "proposition no longer listed: REQ-32: Flowtract.Translate.step_no_incremental"
+   ]
+  },
+  {
+   "id": "D17-12",
+   "title": "実行環境の容量から来る前提を、Flowtract が加える",
+   "choice": "件数・行の番号・配列の長さが INT64 に収まるという前提を、その演算を使うときだけ、決まった 3 種類から加えて示す。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "旧いモデルは件数を数える SQL を扱わず、減る保証は無い"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "目標・報告・画面に前提として示す（REQ-07 の条件 6、REQ-53）"
+    },
+    "narrowsRange": {
+     "is": true,
+     "why": "容量を超える入力は保証の外になる。使う演算がある対象に限る"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "0 除算や金額の桁あふれは加えないことが定理の対象（sizes_enough、sizeFits_of_not_mem）"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "以前の、暗黙に前提を足さないという決定は、17 回目の指示がこの範囲で変えた"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "17 回目の指示が命じた内容"
+    },
+    "covered": {
+     "is": true,
+     "why": "5.1 節がこの種類の前提を加えることを決めている。3 種類の選び方は実装者"
+    },
+    "determined": {
+     "is": true,
+     "why": "指示の内容から、使う演算に応じた容量の前提だけに決まる"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "保証の範囲にかかわる"
+    },
+    "differs": {
+     "is": false,
+     "why": "加えない案は指示に反する"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "報告に必ず示す"
+    },
+    "costly": {
+     "is": false,
+     "why": "一覧を変えられる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    }
+   },
+   "untouched": [
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "実行環境の表現能力や規模に由来する前提だけを、その演算を使うときに限って Flowtract が加え"
+    },
+    {
+     "for": "determined",
+     "file": "docs/completion-plan.md",
+     "quote": "種類と対応する演算は形式仕様で管理し、それ以外が加わらないことを証明する"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Core/Premise.lean"
+   ],
+   "covers": [
+    "file added (premise): formal/Flowtract/GoogleSql/Core/Premise.lean"
+   ]
+  },
+  {
+   "id": "D17-13",
+   "title": "入力の表の配列は NULL でなく、NULL の要素も持たない、という前提を加えた",
+   "choice": "宣言された入力テーブルの配列の列について、NULL の配列と NULL の要素が無いことを、証明目標と反例の検査の前提にした。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "旧いモデルは配列を扱わず、減る保証は無い"
+    },
+    "overclaims": {
+     "is": true,
+     "why": "報告の項目 21 は、Flowtract が加える前提は容量から来るものだけと書くが、この前提も加わっている。verify の報告と REQ-08 の説明はこの前提を示している"
+    },
+    "narrowsRange": {
+     "is": true,
+     "why": "配列の列を持つ対象で、そのような入力は保証の外になる。根拠は、文書と有限回の観測による「BigQuery は保存できない」（ReportJa.lean）"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "BigQuery が保存できない値だけを除く"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "容量に由来する前提だけを加えるという決定の文言には入らないが、スキーマから来る前提（REQUIRED と同じ種類）とも読める。どちらかを決めた記録を見つけていない"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "旧い要件は配列を扱わない"
+    },
+    "covered": {
+     "is": false,
+     "why": "12 回目の決定は REQUIRED についてだけで、配列の値についての前提をオーナーが決めた記録は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "BigQuery の強制する制約を前提にする決定に似ているが、同じではない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "前提を足す選択である"
+    },
+    "differs": {
+     "is": true,
+     "why": "前提にしない案では、NULL の要素を持つ入力も証明の対象に入る"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "実際の表に保存できない値という根拠が正しければ、利用者への影響は無い"
+    },
+    "costly": {
+     "is": false,
+     "why": "前提を外して証明し直せる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    }
+   },
+   "untouched": [
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Verify/InputPremises.lean",
+    "formal/Flowtract/Verify/ReportJa.lean"
+   ],
+   "covers": [
+    "file changed (premise): formal/Flowtract/Verify/InputPremises.lean"
+   ]
+  },
+  {
+   "id": "D17-14",
+   "title": "外部の処理の契約を、基礎のモデルに入れた（REQ-53）",
+   "choice": "関数・モデル・表関数の契約を利用者が Lean で宣言し、契約が許すすべての振る舞いについて証明する仕組みを作った。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "以前は断っていた SQL が対象になる。契約に頼る結果はそう示す"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "報告に「無条件の保証ではない」と出し、守れない契約からは成立しないことを定理にした"
+    },
+    "narrowsRange": {
+     "is": true,
+     "why": "契約を宣言した対象では、契約が守られることが保証の前提になる。宣言は利用者が行う"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "0 除算などを契約に置き換えられない（GoogleSQL の関数への契約を断る）"
+    },
+    "widensTrust": {
+     "is": true,
+     "why": "実際の処理が契約を満たすことは、証明せず外部の確認に委ねる。オーナーが決めた境界である"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件の追加"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "指示の禁止事項（隠す、自動で置き換えるなど）に当たるものを見つけていない"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "オーナーの決めた方針の実施"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "契約の宣言・受け渡し・識別の仕組み"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "ML.PREDICT などを使うパイプラインの検証（REQ-53 の利用シーン）"
+    },
+    "covered": {
+     "is": true,
+     "why": "5.1 節が、契約を基礎のモデルの要素にすることと、その性質を決めている"
+    },
+    "determined": {
+     "is": true,
+     "why": "指示の内容から決まる"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "製品の機能の追加"
+    },
+    "differs": {
+     "is": false,
+     "why": "作らない案は指示に反する"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "契約に頼ることを必ず示す"
+    },
+    "costly": {
+     "is": false,
+     "why": "公開した版は無い"
+    },
+    "userFlow": {
+     "is": true,
+     "why": "外部の処理を使う利用者は、契約を書き、守られることを外で確かめる作業が増える。指示が求めた作業である"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "以前は断っていた"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "宣言しなければ何も変わらない。形式の版は D17-26"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "effectChecked": {
+     "is": false,
+     "why": "機能を消していないので、当たらない"
+    },
+    "versionRenewed": {
+     "is": false,
+     "why": "この選択で形式の版は変わらない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "違う答えを示す原則は見つからない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "原則を変えていない"
+    },
+    "approves": {
+     "is": false,
+     "why": "承認や完了を決めていない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "制限を足す選択ではない"
+    },
+    "limitGrounded": {
+     "is": false,
+     "why": "制限を足していないので、当たらない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "性能を理由にしていない"
+    }
+   },
+   "untouched": [
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "外部入力テーブルの考え方を、関数などの外部の処理に広げる"
+    },
+    {
+     "for": "determined",
+     "file": "docs/completion-plan.md",
+     "quote": "契約に頼る保証を無条件の保証として見せない"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Core/Contract.lean",
+    "testdata/shop/contracts/*"
+   ],
+   "covers": [
+    "requirement added: REQ-53",
+    "file added (premise): formal/Flowtract/GoogleSql/Core/Contract.lean",
+    "file added (trust): testdata/shop/contracts/flowtract/lean-toolchain"
+   ]
+  },
+  {
+   "id": "D17-15",
+   "title": "契約の設計で、書けないものと断るものを決めた",
+   "choice": "列の順序が文書に無い表関数では「どの列がどこに来るか」の宣言を必須にし、1 つの文で 1 つのモデルを出力の違う 2 つの関数で呼ぶもの、GoogleSQL の関数への契約、複数の呼び出しにまたがる性質は受け付けない。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "断る側の制限"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "external-contracts.md と 5.13 節が制限を書く"
+    },
+    "addsLimit": {
+     "is": true,
+     "why": "契約で扱える SQL の形に制限がある"
+    },
+    "limitGrounded": {
+     "is": true,
+     "why": "解析器にモデルの出力を 1 通りしか伝えられないなど、理由が 5.13 節と external-contracts.md にある"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "性能は理由に挙がっていない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "仕組みそのものは D17-14"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "契約を書く作業の中の細かい決まり"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "新しい機能"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "新しい機能"
+    },
+    "covered": {
+     "is": true,
+     "why": "内部の設計と詳細は実装者に委ねられている。GoogleSQL の関数を弱い契約で置き換えることへの制約は、指示が求めた"
+    },
+    "determined": {
+     "is": false,
+     "why": "代わりの書き方もありうる"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "利用者が書ける範囲が変わる"
+    },
+    "differs": {
+     "is": false,
+     "why": "どの案でも、断るだけで保証は変わらない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "断るときは理由を示す"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から広げられる"
+    },
+    "effectChecked": {
+     "is": false,
+     "why": "機能を消していないので、当たらない"
+    },
+    "versionRenewed": {
+     "is": false,
+     "why": "この選択で形式の版は変わらない"
+    },
+    "needNamed": {
+     "is": false,
+     "why": "仕組みを足していないので、当たらない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "厳密な意味のある処理を弱い契約へ置き換えることに制約を設ける"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Core/Contract.lean",
+    "docs/external-contracts.md"
+   ]
+  },
+  {
+   "id": "D17-16",
+   "title": "解析器への自作の接続コードを広げ、固定したモジュールを差し替えた",
+   "choice": "引数で出力の列が変わる表関数を宣言できるよう、bridge.cc に自作の処理を加え、解析器の WebAssembly を作り直して新しい識別値に固定した。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "宣言の無い依頼の答えは、自己検査の 63 件で前と同じバイト列だった（analyzer/README.md。有限回）"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "README は有限回の比較と書いている"
+    },
+    "widensTrust": {
+     "is": true,
+     "why": "証明の無い自作の C++ が増え、表関数の出力の列を決める。契約の宣言があるときだけ働く。TrustBoundary.lean は接続コードを自作と述べるが、この追加の中身は README にだけある。報告の信頼境界の項目に挙がっているかは確かめきれていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "公式の実装を自前で WebAssembly にする決定の中にあり、公式ソースへの修正は増やしていない"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件は変えていない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "既存の接続コードの拡張"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "公開済みの開発版は変えていない"
+    },
+    "needsPermission": {
+     "is": false,
+     "why": "公開の操作ではない"
+    },
+    "covered": {
+     "is": false,
+     "why": "契約の対象に ML.PREDICT を含める決定はあるが、解析器の接続コードを広げ信頼する部分を足すことの記録は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "ほかの方法（公式ソースへの修正、文の書き換え、その関数の見送り）もありえた"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "信頼する部分が増える"
+    },
+    "differs": {
+     "is": false,
+     "why": "どの案も目的は同じで、解析器を信頼することも同じ"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "誤りがあれば契約つきの対象の列を取り違えうるが、列名の重複と名前の無い列は断る"
+    },
+    "costly": {
+     "is": false,
+     "why": "作り直せる"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "ML.PREDICT の最初の引数がモデルで、公式の読み込みでは作れない（bridge.cc の説明）"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "permitted": {
+     "is": false,
+     "why": "許可の要る操作ではない"
+    },
+    "excluded": {
+     "is": false,
+     "why": "禁じられた操作ではない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "制限を足す選択ではない"
+    },
+    "limitGrounded": {
+     "is": false,
+     "why": "制限を足していないので、当たらない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "性能を理由にしていない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "users",
+    "policy",
+    "checks",
+    "progress"
+   ],
+   "paths": [
+    "analyzer/*"
+   ],
+   "covers": [
+    "file changed (trust): analyzer/*"
+   ]
+  },
+  {
+   "id": "D17-17",
+   "title": "画面の状態・遷移・内容を Lean で書き、WebAssembly で動かした",
+   "choice": "カタログの画面の判断をすべて Lean の定義にし、JavaScript は接続だけにした。Lean のコンパイラ、WebAssembly、接続のコード、ブラウザは証明の外で信頼する。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "画面について、以前は無かった命題が付いた（REQ-51）"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "証明が画面のモデルまでであることを 3.38 節の 8 と ui-design.md が書く"
+    },
+    "widensTrust": {
+     "is": true,
+     "why": "Lean から WebAssembly への変換の道具一式が画面の信頼に加わった。オーナーが受け入れた範囲である"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件は足した側"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "指示どおり"
+    },
+    "userFlow": {
+     "is": true,
+     "why": "WebAssembly の使えるブラウザが要り、独自の CSP を持つ置き場所は wasm-unsafe-eval を許す必要がある（CHANGELOG）"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "意図しない消失の扱いは D17-18"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "単一の HTML、オフラインは同じ"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "画面の部品のビルドと、その識別値の固定"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "画面の判断を証明の対象にするため（ui-design.md）"
+    },
+    "covered": {
+     "is": true,
+     "why": "5.1 節が、この方式、受け入れる信頼境界、CSP の変更を決めている"
+    },
+    "determined": {
+     "is": true,
+     "why": "指示の内容から決まる"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "信頼する部分と動作環境にかかわる"
+    },
+    "differs": {
+     "is": false,
+     "why": "別の方式は指示に反する"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "古いブラウザでは断りを出す"
+    },
+    "costly": {
+     "is": false,
+     "why": "この問いに当たる費用は見つからない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "effectChecked": {
+     "is": false,
+     "why": "機能を消していないので、当たらない"
+    },
+    "versionRenewed": {
+     "is": false,
+     "why": "この選択で形式の版は変わらない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "制限を足す選択ではない"
+    },
+    "limitGrounded": {
+     "is": false,
+     "why": "制限を足していないので、当たらない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "性能を理由にしていない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "最小限の接続の処理を信頼境界として受け入れ、CSP に `wasm-unsafe-eval` を加えることを許可した"
+    },
+    {
+     "for": "determined",
+     "file": "docs/completion-plan.md",
+     "quote": "状態、遷移、表示の内容と選択、使える操作は Lean が決め"
+    }
+   ],
+   "paths": [
+    "viewer/*",
+    "formal/Flowtract/Viewer*",
+    "crates/flowtract-core/assets/*"
+   ]
+  },
+  {
+   "id": "D17-18",
+   "title": "以前の書き直しで失われた画面の機能のうち、6 つを戻さなかった",
+   "choice": "前後の変更への移動と、変わらない行の畳みは戻した。横の一覧の畳み、ページの目次、差分だけの絞り込み、区分の見出し、Lean の版の表示、宣言のページの注意は戻さなかった。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "保証の表示ではない"
+    },
+    "overclaims": {
+     "is": true,
+     "why": "ui-functions.md 3 章は戻さないものを「オーナーの判断を待つ項目のまま」と書くが、報告はオーナーに決めてほしいことは無いとする。待っている事項があることが、報告からは分からない"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "どの要件の条件にも入っていない（ui-functions.md 3 章）"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "既存の要求に含まれるものは戻す、という決定には反しない。CLAUDE.md の画面の規則「page sections right」に、目次を戻さないことが当たるかは決めきれない"
+    },
+    "removesFeature": {
+     "is": true,
+     "why": "利用者に出していた機能が無いままになる。無くなったのはこの範囲の前（8cddff3f、2026-12-18）"
+    },
+    "effectChecked": {
+     "is": true,
+     "why": "機能ごとに、当たる条件の有無を ui-functions.md 3 章に書いている"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "要件のレビューの流れは変わらない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "出力の形式ではない"
+    },
+    "downgrades": {
+     "is": false,
+     "why": "戻すと決まっていた作業ではない"
+    },
+    "stopsOnDoubt": {
+     "is": false,
+     "why": "止めていない"
+    },
+    "covered": {
+     "is": false,
+     "why": "決定は、既存の要求に含まれるものを戻すことだけを述べる。含まれないものを戻さない選択は、判断を待つ項目として残っていた"
+    },
+    "determined": {
+     "is": false,
+     "why": "画面を最小にする原則と、提供した機能を保つ原則があり、1 つに決まらない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "利用者の使える機能の有無"
+    },
+    "differs": {
+     "is": true,
+     "why": "戻す案と戻さない案で、利用者が使える機能が違う"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "別の画面や操作で代わりになる（同じ表の理由）"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から戻せる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "versionRenewed": {
+     "is": false,
+     "why": "この選択で形式の版は変わらない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism"
+   ],
+   "paths": [
+    "docs/ui-functions.md",
+    "formal/Flowtract/Viewer*"
+   ]
+  },
+  {
+   "id": "D17-19",
+   "title": "失われた画面の機能のうち、2 つを戻した",
+   "choice": "原文の差分の「前の変更」「次の変更」と、変わらない行の畳みを戻し、REQ-51 の条件に対応づけた。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "機能の追加"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "REQ-51 の条件 15 の言葉を畳みに合わせただけ"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "決定どおり"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "戻した"
+    },
+    "effectChecked": {
+     "is": true,
+     "why": "REQ-51-15 に当たると書いている"
+    },
+    "covered": {
+     "is": true,
+     "why": "5.1 節が、既存の要求に含まれるものは戻すと決めている"
+    },
+    "determined": {
+     "is": true,
+     "why": "決定の文から決まる"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "機能の復元"
+    },
+    "differs": {
+     "is": false,
+     "why": "戻さない案は決定に反する"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "無い"
+    },
+    "costly": {
+     "is": false,
+     "why": "無い"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "広く見せる文は見つからない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "利用者の手順を変えない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "この選択で使えなくなる出力は見つからない"
+    },
+    "versionRenewed": {
+     "is": false,
+     "why": "この選択で形式の版は変わらない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "失われた機能のうち既存の要求に含まれるものは戻す"
+    },
+    {
+     "for": "determined",
+     "file": "docs/completion-plan.md",
+     "quote": "失われた機能のうち既存の要求に含まれるものは戻す"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/Viewer*"
+   ]
+  },
+  {
+   "id": "D17-20",
+   "title": "適用可能性の診断 flowtract assess を加えた（REQ-52）",
+   "choice": "要件も証明も無しに、プロジェクトか 1 つの対象がどこまで対応範囲にあるかを、translate と同じ変換で診断するコマンドを作った。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "検証の成立には使わない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "範囲内は検証の成立ではなく、無条件でもないことを出力が述べる（REQ-52）"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件の追加"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "別の一覧を持たないなど、決定に沿う"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "追加だけ"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "使うかどうかは利用者が選ぶ"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "追加だけ"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "オーナーの決めた機能"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "新しいコマンドと出力の形式"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "導入の前に範囲を知りたいオーナーと利用者（5.1 節、assess-guide.md）"
+    },
+    "covered": {
+     "is": true,
+     "why": "5.1 節がこのコマンドと性質を決めている"
+    },
+    "determined": {
+     "is": true,
+     "why": "指示の内容から決まる"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "機能の追加"
+    },
+    "differs": {
+     "is": false,
+     "why": "作らない案は指示に反する"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "何も書き換えない"
+    },
+    "costly": {
+     "is": false,
+     "why": "公開した版は無い"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "effectChecked": {
+     "is": false,
+     "why": "機能を消していないので、当たらない"
+    },
+    "versionRenewed": {
+     "is": false,
+     "why": "この選択で形式の版は変わらない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "違う答えを示す原則は見つからない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "原則を変えていない"
+    },
+    "approves": {
+     "is": false,
+     "why": "承認や完了を決めていない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "制限を足す選択ではない"
+    },
+    "limitGrounded": {
+     "is": false,
+     "why": "制限を足していないので、当たらない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "性能を理由にしていない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "要件も証明も BigQuery への接続も無しに、Dataform と dbt のプロジェクトを診断する"
+    },
+    {
+     "for": "determined",
+     "file": "docs/completion-plan.md",
+     "quote": "別の一覧を持たない。独立した障害はすべて挙げる"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/Assess*",
+    "docs/assess-guide.md"
+   ],
+   "covers": [
+    "requirement added: REQ-52",
+    "file added (checks): scripts/check_assess.py"
+   ]
+  },
+  {
+   "id": "D17-21",
+   "title": "assess は、対応範囲の外のものが見つかっても終了コード 0 で終わる",
+   "choice": "診断を渡せたときは、妨げがあっても 0 とした。",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "0 は診断を渡したという意味で、成立ではないと出力と案内が述べる"
+    },
+    "losesGuarantee": {
+     "is": false,
+     "why": "検証の終了コードは変えていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "translate・read と同じ、渡せたら 0 という決まりに沿う。4 を対応範囲外とする決定は検証と変換についてのもの"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "新しい要件"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "新しい機能"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "新しい機能"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "新しい機能"
+    },
+    "covered": {
+     "is": true,
+     "why": "CLI の細かい選択を実装者に委ねる記録がある。終了コードを名指しした記録ではない"
+    },
+    "determined": {
+     "is": false,
+     "why": "妨げがあれば 4 とする案も原則に反しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "利用者と CI が見る値である"
+    },
+    "differs": {
+     "is": false,
+     "why": "保証は変わらない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "CI で範囲外を止めたい利用者は出力を読む必要がある"
+    },
+    "costly": {
+     "is": false,
+     "why": "版を上げて変えられる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "effectChecked": {
+     "is": false,
+     "why": "機能を消していないので、当たらない"
+    },
+    "versionRenewed": {
+     "is": false,
+     "why": "この選択で形式の版は変わらない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "the concrete options of the CLI; the machine-readable output formats"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/Assess*"
+   ]
+  },
+  {
+   "id": "D17-22",
+   "title": "深すぎる SQL の終了コードを 5 から 4 に変えた",
+   "choice": "解析器の答えの入れ子が 512 段を超える文は、資源の上限（5）でなく、対応範囲の外（4）で終わるようにした。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "どちらも成立にならない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "理由を文で示す"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "終了コードの分類の当てはめ"
+    },
+    "againstDecision": {
+     "is": true,
+     "why": "終了コード 5 は、資源の上限が原因と特定できるときと決まっている（CLAUDE.md、14 回目の T-16）。固定の段数の上限を対応範囲の制限と読んで 4 にした。例外か解釈かを示すオーナーの記録は無く、implementation-notes.md は未承認の実装者の判断と書く"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "以前も断っていた"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "変わらない"
+    },
+    "breaksCompat": {
+     "is": true,
+     "why": "5 を見て扱っていた利用者には、同じ入力の終了コードが変わる"
+    },
+    "versionRenewed": {
+     "is": false,
+     "why": "終了コードには版が無い。CHANGELOG に書いている"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "512 段の上限は以前からある（Proto.maxDepth）"
+    },
+    "limitGrounded": {
+     "is": true,
+     "why": "どの計算機でも同じ固定の上限と書いている"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "性能は理由でない"
+    },
+    "covered": {
+     "is": false,
+     "why": "4 とする記録は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "決定の文は 5 とも 4 とも読める"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "利用者の見る終了コード"
+    },
+    "differs": {
+     "is": false,
+     "why": "保証の範囲は同じ"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "どちらでも成立しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から変えられる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "effectChecked": {
+     "is": false,
+     "why": "機能を消していないので、当たらない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "仕組みを足していない"
+    },
+    "needNamed": {
+     "is": false,
+     "why": "仕組みを足していないので、当たらない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Translate/*",
+    "CHANGELOG.md"
+   ]
+  },
+  {
+   "id": "D17-23",
+   "title": "JOIN を対応範囲に入れるときに決まっていた、宣言された制約の再検討を行わなかった",
+   "choice": "JOIN に対応したら、宣言された制約に反するデータでの BigQuery の動きとモデルの対応を改めて調べると決まっていた。JOIN には対応したが、この調査はせず、TrustBoundary.lean に「比べていない」と書いた。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "旧い範囲に JOIN は無い。ただし、JOIN のある対象の保証は、調べると決まっていた点を残したまま出る"
+    },
+    "overclaims": {
+     "is": true,
+     "why": "TrustBoundary.lean は比べていないと正しく書くが、完了報告と 3.38 節は、この残りを挙げていない。未了であることが報告から分からない"
+    },
+    "narrowsRange": {
+     "is": false,
+     "why": "前提は足していない"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "SQL の不備とは関係しない"
+    },
+    "widensTrust": {
+     "is": true,
+     "why": "BigQuery の最適化が宣言された制約に頼っても結果が変わらないことを、JOIN のある SQL についても、確かめずに信頼する"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件の文は変えていない"
+    },
+    "againstDecision": {
+     "is": true,
+     "why": "13 回目の決定（C1-8）は、JOIN などに対応するときに改めて調べることを求める。観察は research/googlesql-full/bigquery-d17 に見つからない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "TrustBoundary.lean に記録は残っている"
+    },
+    "downgrades": {
+     "is": true,
+     "why": "対応するときに行うと決まった作業が、行う時期の書かれていない未確認の事項として残った。5.13 節の残りの一覧にも無い"
+    },
+    "stopsOnDoubt": {
+     "is": false,
+     "why": "止めていない"
+    },
+    "dropsCheck": {
+     "is": true,
+     "why": "決まっていた BigQuery との比較を行っていない"
+    },
+    "roleCovered": {
+     "is": false,
+     "why": "代わりの証明も検査も無い。モデルは制約を前提にしないので、最適化が制約に頼る場合だけが残る"
+    },
+    "covered": {
+     "is": false,
+     "why": "省いてよいという記録は無い。逆に、行うという記録がある（CLAUDE.md）"
+    },
+    "determined": {
+     "is": false,
+     "why": "決定からは、行うほうに決まる"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "保証の根拠にかかわる"
+    },
+    "differs": {
+     "is": true,
+     "why": "行えば、必要なときに前提の追加か範囲の見直しを提案することになっていた"
+    },
+    "userRisk": {
+     "is": true,
+     "why": "制約に反するデータを持つ表の JOIN で、BigQuery の結果がモデルと違えば、成立した検証が実際には当てはまらない。起きるかどうかは確かめられていない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から調べられる"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    }
+   },
+   "untouched": [
+    "users",
+    "policy",
+    "operation",
+    "mechanism"
+   ],
+   "paths": [
+    "formal/Flowtract/TrustBoundary.lean"
+   ]
+  },
+  {
+   "id": "D17-24",
+   "title": "信頼境界の説明を、新しいモデルに合わせて書き直した",
+   "choice": "TrustBoundary.lean を書き直した。解析器が答える定数や呼び出しの場所、関数の名前とモデルの関数の対応、2 つの意味が値と関数の定義を共有することなどを、信頼する事項として述べる。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "説明の変更。保証の変化は別の事項"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "実際より広い保証を述べる文は見つからない。古いまま合わない文が 2 つある: 実行後のスキーマは証明していないと書くが定理がある、大文字と小文字だけ違う表の名前を受け付けると読めるが Translate/Declare.lean は断る"
+    },
+    "widensTrust": {
+     "is": true,
+     "why": "扱う SQL が大きく広がり、解析器の答え、木に与えた意味、BigQuery との一致への信頼が、結合・集約・ウィンドウなどに及ぶ。信頼の種類は以前と同じ"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件は変えていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "解析器と BigQuery の一致を信頼境界とする決定（9 回目）の中"
+    },
+    "covered": {
+     "is": true,
+     "why": "SQL を段階的に広げることと、BigQuery が意味どおりの結果を返すと信頼することを、5.1 節が決めている"
+    },
+    "determined": {
+     "is": true,
+     "why": "信頼境界を書くことは決定と原則が求める"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "信頼する内容の説明"
+    },
+    "differs": {
+     "is": false,
+     "why": "広げる以上、信頼も及ぶ"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "報告と答えに信頼する事項を出す"
+    },
+    "costly": {
+     "is": false,
+     "why": "文を直せる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "BigQuery は SQL の意味どおりの正しい結果を返すと信頼し"
+    },
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "事実、推定、採用した仮定、まだ分からないことを、区別して書く"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/TrustBoundary.lean"
+   ],
+   "covers": [
+    "file changed (trust): formal/Flowtract/TrustBoundary.lean"
+   ]
+  },
+  {
+   "id": "D17-25",
+   "title": "SQL の対応を広げる作業を、増分更新などを残して止めた",
+   "choice": "結合・集約・ウィンドウ・サブクエリ・条件式までを入れ、増分更新、TIMESTAMP のリテラルと関数、AVG、CAST、列から作る STRUCT などは、理由をつけて断るまま残した。順序は assess の結果で見直す。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "断る側"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "報告の冒頭と 5.13 節が、残りと、増分更新が検証できないことを書く"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件は変えていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "今回、全面対応は求められていない（5.1 節は段階的に作るとする）。TIMESTAMP は相違の解決を先にする決定どおり"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "残りとして記録した"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "広げ方の方針は変えていない"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "以前も断っていた"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "変わらない"
+    },
+    "downgrades": {
+     "is": false,
+     "why": "5.13 節に残りの作業として残っている"
+    },
+    "stopsOnDoubt": {
+     "is": false,
+     "why": "次の判断（assess の結果）を待つ理由を書いている"
+    },
+    "covered": {
+     "is": true,
+     "why": "5.1 節が、段階的に作ることと、診断の結果で優先順位を直すことを決めている。どこで止めるかは名指ししていない"
+    },
+    "determined": {
+     "is": false,
+     "why": "どこで止めるかは 1 つに決まらない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "範囲の広げ方の順序と、今回の区切り"
+    },
+    "differs": {
+     "is": false,
+     "why": "最終の範囲に上限を設けない方針は同じ"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "断るときは理由を示す"
+    },
+    "costly": {
+     "is": false,
+     "why": "続きから作れる"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "effectChecked": {
+     "is": false,
+     "why": "機能を消していないので、当たらない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "この選択で使えなくなる出力は見つからない"
+    },
+    "versionRenewed": {
+     "is": false,
+     "why": "この選択で形式の版は変わらない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "違う答えを示す原則は見つからない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "原則を変えていない"
+    },
+    "approves": {
+     "is": false,
+     "why": "承認や完了を決めていない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "operation",
+    "checks",
+    "mechanism"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "全面対応を見据えて設計し、段階的に作る"
+    }
+   ],
+   "paths": [
+    "docs/completion-plan.md"
+   ]
+  },
+  {
+   "id": "D17-26",
+   "title": "出力と保存した結果の形式の版を上げ、証明と反例の書き直しを求めた",
+   "choice": "verify の報告、保存した結果、作業一式、translate の答えの形式の番号を上げた。以前の証明と反例は合わなくなり、保存した結果は再検証が必要と示す。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "古い結果を成立として扱わない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "一致しない結果は再検証が必要と示す"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件は変えていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "開発版では、形式の版を上げれば互換でない変更を許す決定（12 回目）がある"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "機能は残る"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "手順は同じで、1 度やり直しが要る"
+    },
+    "breaksCompat": {
+     "is": true,
+     "why": "以前の証明、反例の書き方、保存した結果がそのままでは使えない（CHANGELOG）"
+    },
+    "versionRenewed": {
+     "is": true,
+     "why": "verify-output/5、saved-result/5、work-package/4、translate-output/3 など。translate-output の番号は CHANGELOG の追加分に見当たらない。describe-output は /1 のままで、その中の functions の作りが変わった。読み手が壊れるかは確かめていない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "公開した開発版は変えていない"
+    },
+    "needsPermission": {
+     "is": false,
+     "why": "公開の操作ではない"
+    },
+    "covered": {
+     "is": true,
+     "why": "互換でない変更を、形式の版を上げて行うことを 12 回目の決定が許している"
+    },
+    "determined": {
+     "is": true,
+     "why": "モデルの置き換えが命じられ、読めなくなる変更では版を上げると決まっている（11 回目）"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "利用者の作業が要る"
+    },
+    "differs": {
+     "is": false,
+     "why": "古い証明を受け入れる案は健全さの決定に反する"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "古いものを黙って受け入れない"
+    },
+    "costly": {
+     "is": false,
+     "why": "正式な公開の前"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "effectChecked": {
+     "is": false,
+     "why": "機能を消していないので、当たらない"
+    },
+    "permitted": {
+     "is": false,
+     "why": "許可の要る操作ではない"
+    },
+    "excluded": {
+     "is": false,
+     "why": "禁じられた操作ではない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "Incompatible changes are allowed in development versions with a new version of the format"
+    },
+    {
+     "for": "determined",
+     "file": "CLAUDE.md",
+     "quote": "a change after which existing readers can no longer interpret a document correctly updates the version of the format"
+    }
+   ],
+   "paths": [
+    "CHANGELOG.md",
+    "formal/Flowtract/Verify/*"
+   ]
+  },
+  {
+   "id": "D17-27",
+   "title": "2 つ目の証明検査器（nanoda）に渡す範囲を狭めた",
+   "choice": "読み込んだライブラリのすべてではなく、Flowtract の宣言とそれが使うものだけを nanoda に渡すようにした。もう 1 つの検査器 leanchecker は全体を検査し続ける。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "Flowtract の定理は、名前で比べて漏れが 0 件（3.39 節）。外れるのは使っていない Lean のライブラリと戦術 1 つ"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "狭まったものを 3.39 節と報告の項目 39 に書いている"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件ではない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "必要な保証を時間のために落とさないという規則には、使わない部分だけを外したので反しないと読める。オーナーの確認は無い"
+    },
+    "dropsCheck": {
+     "is": true,
+     "why": "使っていないライブラリと戦術のモジュールが、2 つ目の独立した検査から外れた"
+    },
+    "roleCovered": {
+     "is": true,
+     "why": "外した部分を leanchecker --fresh が検査し、使う部分は nanoda が検査する。件数の不足は不合格にする（verify.sh、ExportRoots.lean）"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "検査の書き出しの方法だけ"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "使い方の制限ではない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "90 分・47 GB で終わらないことを測ったうえでの変更"
+    },
+    "covered": {
+     "is": false,
+     "why": "検査を狭めてよいという記録は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "機械を増やす、版を変えるなどの案もある"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "検査の範囲が変わる"
+    },
+    "differs": {
+     "is": false,
+     "why": "Flowtract の証明についての保証は同じ"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "製品の検証には関係しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "戻せる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "needNamed": {
+     "is": false,
+     "why": "仕組みを足していないので、当たらない"
+    },
+    "limitGrounded": {
+     "is": false,
+     "why": "制限を足していないので、当たらない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "progress"
+   ],
+   "paths": [
+    "formal/scripts/verify.sh",
+    "formal/scripts/ExportRoots.lean"
+   ],
+   "covers": [
+    "file changed (checks): formal/scripts/verify.sh",
+    "file added (checks): formal/scripts/ExportRoots.lean"
+   ]
+  },
+  {
+   "id": "D17-28",
+   "title": "段階の検査が終わる前に、main へ push して公開した",
+   "choice": "07d8417c を push しカタログを公開したあとで、段階の検査（verify.sh phase）を終えた。nanoda が終わらない問題はそのあと直した。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "後の検査で誤りは見つからなかった"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "報告が、公開の前に終えるべきだったと認めている。合格した版は 9d343859 で、公開が先だったことも書く"
+    },
+    "needsPermission": {
+     "is": true,
+     "why": "push と公開は、オーナーの許可が要る操作である（CLAUDE.md の Workflow）"
+    },
+    "permitted": {
+     "is": true,
+     "why": "approvals.md の bbe2507a の行が、push と公開カタログの更新を許している。検査の前でもよいとは書いていない"
+    },
+    "excluded": {
+     "is": false,
+     "why": "push は対象外ではない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "タグや配布物は変えていない"
+    },
+    "againstDecision": {
+     "is": true,
+     "why": "段階の終わりの検査を済ませてから次に進む規則（CLAUDE.md の Verification と作業の決まり）と順序が逆になった。報告も認めている"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件ではない"
+    },
+    "dropsCheck": {
+     "is": false,
+     "why": "後で行った。GitHub の 3 つの OS の検査は 07d8417c に対するもので、9d343859 は Linux だけ"
+    },
+    "roleCovered": {
+     "is": true,
+     "why": "段階の検査は後から通った。公開の前の版では verify.sh commit などが通っていた（3.39 節）"
+    },
+    "covered": {
+     "is": false,
+     "why": "検査の前に公開してよいという記録は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則からは、先に検査を終えるほうになる"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "公開と検査の順序の選択"
+    },
+    "differs": {
+     "is": false,
+     "why": "結果として公開した内容は同じ"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "証明に誤りがあれば公開ページに出ていたが、無かった"
+    },
+    "costly": {
+     "is": false,
+     "why": "公開ページは直せるが、公開した事実は戻せない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "permitted",
+     "file": "docs/approvals.md",
+     "quote": "`main` への push と、公開カタログの更新を許可した"
+    }
+   ],
+   "paths": [
+    ".github/workflows/*"
+   ]
+  },
+  {
+   "id": "D17-29",
+   "title": "最後の直しを、再レビューと全 OS の検査なしで残した",
+   "choice": "最後のレビュー R104 の軽微な指摘への直しは再レビューせず、9d343859 の GitHub の検査は Linux とカタログだけにした。SQL のコーパスの検査は Windows だけ、Mathlib の例は Windows と GitHub の Linux だけで行った。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "検査の範囲のことで、保証の内容ではない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "3.39 節の「確認していないこと」に書いている"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件ではない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "軽微な指摘は、影響しないものなら直しを記録して閉じてよいと決まっている（12 回目）。Mathlib は Linux だけでよいと決まっている（E35-12）"
+    },
+    "dropsCheck": {
+     "is": true,
+     "why": "3 つの OS の検査は最終の 9d343859 では行っていない"
+    },
+    "roleCovered": {
+     "is": true,
+     "why": "07d8417c と 9d343859 の差分は ExportRoots.lean、verify.sh、文書 2 つだけで（git diff --stat）、07d8417c は 3 つの OS で通った"
+    },
+    "approves": {
+     "is": false,
+     "why": "合格や完了はオーナーの判断と書いている"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "方針ではない"
+    },
+    "covered": {
+     "is": true,
+     "why": "再レビューを省くことと Mathlib の範囲には記録がある。最終の版を 1 つの OS で済ませることの記録ではない"
+    },
+    "determined": {
+     "is": false,
+     "why": "最終の状態を 3 つの OS で確かめる規則もある"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "検査の時期と組み合わせ"
+    },
+    "differs": {
+     "is": false,
+     "why": "製品の内容は同じ"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "製品のコードは 07d8417c と同じ"
+    },
+    "costly": {
+     "is": false,
+     "why": "いつでも動かせる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "違う答えを示す原則は見つからない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "原則を変えていない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "operation",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "a minor finding that affects neither a guarantee nor a meaning may be closed with its answer"
+    }
+   ],
+   "paths": [
+    "docs/formal-review.md",
+    "docs/completion-plan.md"
+   ]
+  },
+  {
+   "id": "D17-30",
+   "title": "製品の検査スクリプトを、新しいモデルに合わせて書き換えた",
+   "choice": "旧い意味論の出力を確かめていた期待値を外し、契約、容量の前提、アサーション、反例の新しい書き方の検査を加えた。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "検査は証明ではない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "有限回の確認と書いている"
+    },
+    "dropsCheck": {
+     "is": true,
+     "why": "補助の評価器の出力（computedDetail、computedNote）と、評価器が失敗を計算しないという表示の検査が無くなった"
+    },
+    "roleCovered": {
+     "is": true,
+     "why": "その評価器は製品に無くなった。失敗の種類・場所・引数の値・行、評価の区別の検査が代わりに入っている（check_counterexample.py の差分）。すべての期待値を 1 つずつは確かめていない"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件ではない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "製品の経路の検査を保つ決定に沿う"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "既存のスクリプトの変更"
+    },
+    "covered": {
+     "is": true,
+     "why": "検査の具体的な作りを実装者に委ねる記録がある（9 回目）"
+    },
+    "determined": {
+     "is": true,
+     "why": "出力が変われば期待値も変わる"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "検査を新しい出力に合わせた"
+    },
+    "differs": {
+     "is": false,
+     "why": "確かめる目的は同じ"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "無い"
+    },
+    "costly": {
+     "is": false,
+     "why": "無い"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "needNamed": {
+     "is": false,
+     "why": "仕組みを足していないので、当たらない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "制限を足す選択ではない"
+    },
+    "limitGrounded": {
+     "is": false,
+     "why": "制限を足していないので、当たらない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "性能を理由にしていない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "performance improvements; the concrete structure of the tests"
+    },
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "実装の方式・順序・内部の構成・移行の方法"
+    }
+   ],
+   "paths": [
+    "scripts/check_*"
+   ],
+   "covers": [
+    "file changed (checks): scripts/check_counterexample.py",
+    "file changed (checks): scripts/check_saved_results.py",
+    "file changed (checks): scripts/check_translate.py",
+    "file changed (checks): scripts/check_verify.py",
+    "file changed (checks): scripts/check_verify_mathlib.py",
+    "file changed (checks): scripts/check_no_network.py",
+    "file changed (checks): formal/scripts/DialectBoundary.lean"
+   ]
+  },
+  {
+   "id": "D17-31",
+   "title": "画面の検査を、新しい画面の部品に合わせて作り直した",
+   "choice": "実際に描いた画面を比べる検査、わざと壊した部品を見つける検査、部品の識別値の検査を加え、JavaScript の本文を調べる検査を外した。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "検査は証明ではない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "知らない誤りをまだ見逃すと報告の冒頭に書いている"
+    },
+    "dropsCheck": {
+     "is": true,
+     "why": "app.js の本文を調べる検査は、ファイルが無くなったので外れた"
+    },
+    "roleCovered": {
+     "is": true,
+     "why": "新しい shell.js の決まりと、描いた結果を check_viewer.py と check_viewer_module.py が調べる"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件ではない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "実際のブラウザで確かめる決定に沿う"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "検査のファイルが 4 つ増えた"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "WebAssembly への変換と描画が証明の外にあるため（ui-design.md）"
+    },
+    "covered": {
+     "is": true,
+     "why": "検査の具体的な作りを実装者に委ねる記録がある（9 回目、12 回目）"
+    },
+    "determined": {
+     "is": false,
+     "why": "検査の作り方は 1 つに決まらない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "検査の作り方"
+    },
+    "differs": {
+     "is": false,
+     "why": "目的は同じ"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "無い"
+    },
+    "costly": {
+     "is": false,
+     "why": "無い"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "制限を足す選択ではない"
+    },
+    "limitGrounded": {
+     "is": false,
+     "why": "制限を足していないので、当たらない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "性能を理由にしていない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "performance improvements; the concrete structure of the tests"
+    }
+   ],
+   "paths": [
+    "scripts/*viewer*",
+    "scripts/check_catalog.py"
+   ],
+   "covers": [
+    "file changed (checks): scripts/check_catalog.py",
+    "file changed (checks): scripts/check_viewer.py",
+    "file added (checks): scripts/check_viewer_module.py",
+    "file added (checks): scripts/viewer_*",
+    "file changed (checks): scripts/viewer_*"
+   ]
+  },
+  {
+   "id": "D17-32",
+   "title": "GitHub の検査に画面の部品のビルドを加え、時間の上限を延ばした",
+   "choice": "画面の部品を GitHub で作り直して比べる段を加え、カタログの処理の上限を 45 分から 150 分などに延ばした。",
+   "answers": {
+    "dropsCheck": {
+     "is": false,
+     "why": "外した検査は見つからない"
+    },
+    "losesGuarantee": {
+     "is": false,
+     "why": "検査の実行の仕方"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "実測の時間を 3.39 節に書いている"
+    },
+    "needsPermission": {
+     "is": false,
+     "why": "リポジトリの設定ではなく、許された push に含まれるファイルの変更"
+    },
+    "excluded": {
+     "is": false,
+     "why": "保護の設定は変えていない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "無い"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "wasi-sdk と Lean のソースを取り寄せて部品を作る段"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "登録した部品がソースから作られたことを確かめる"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "上限を緩めた"
+    },
+    "covered": {
+     "is": true,
+     "why": "CI の具体的な構成を実装者に委ねる記録がある（10 回目）"
+    },
+    "determined": {
+     "is": false,
+     "why": "時間を減らす案もあった"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "CI の構成"
+    },
+    "differs": {
+     "is": false,
+     "why": "保証は同じ"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "無い"
+    },
+    "costly": {
+     "is": false,
+     "why": "戻せる"
+    },
+    "permitted": {
+     "is": false,
+     "why": "許可の要る操作ではない"
+    },
+    "limitGrounded": {
+     "is": false,
+     "why": "制限を足していないので、当たらない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "性能を理由にしていない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "the composition of the work package; the concrete configuration of CI"
+    }
+   ],
+   "paths": [
+    ".github/workflows/*"
+   ],
+   "covers": [
+    "file changed (checks): .github/workflows/*"
+   ]
+  },
+  {
+   "id": "D17-33",
+   "title": "公開ページが約 34 MB から約 66 MB に増えることを受け入れた",
+   "choice": "内容を削らず、大きさと、約 5 分から 10〜16 分に延びた生成の時間を受け入れた。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "表示の内容は減らしていない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "報告が実測を書いている"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "減らしていない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "使い方は同じ"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "同じ単一の HTML"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件ではない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "大きさのために内容を落とさない決定に沿う"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "制限は設けていない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "狭めていない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "無い"
+    },
+    "covered": {
+     "is": true,
+     "why": "内容を落として大きさを減らさないと決まっている。66 MB を認めた記録ではない"
+    },
+    "determined": {
+     "is": true,
+     "why": "内容を落とせず、制限で補わない原則（F-1）もある"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "利用者の待ち時間が変わる"
+    },
+    "differs": {
+     "is": false,
+     "why": "内容を減らす案は決定に反する"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "電話を模した測定で最初の表示が 0.9 秒から 1.3 秒。重大とは言えない"
+    },
+    "costly": {
+     "is": false,
+     "why": "後から小さくできる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "effectChecked": {
+     "is": false,
+     "why": "機能を消していないので、当たらない"
+    },
+    "versionRenewed": {
+     "is": false,
+     "why": "この選択で形式の版は変わらない"
+    },
+    "needNamed": {
+     "is": false,
+     "why": "仕組みを足していないので、当たらない"
+    },
+    "limitGrounded": {
+     "is": false,
+     "why": "制限を足していないので、当たらない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "nothing dropped to save size"
+    },
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "性能の目標は設計と実装の改善で達成し、利用の制限で代えない"
+    }
+   ]
+  },
+  {
+   "id": "D17-34",
+   "title": "公開カタログの比較の相手を、自動では直前のコミットのままにした",
+   "choice": "今回の作業の始まり（bbe2507a）と比べたページは手で作り直して公開した。次の push では、また直前のコミットとの比較に戻る。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "差分はレビューの補助"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "報告の項目 38 に書いている"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "差分の画面は残る"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "変わらない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "無い"
+    },
+    "needsPermission": {
+     "is": true,
+     "why": "公開カタログの更新である"
+    },
+    "permitted": {
+     "is": true,
+     "why": "approvals.md が公開カタログの更新を許している"
+    },
+    "excluded": {
+     "is": false,
+     "why": "対象外ではない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "版のある公開物ではない"
+    },
+    "covered": {
+     "is": false,
+     "why": "比較の相手を決めた記録は見つけていない。相手は呼び出す側が名指すという決定だけがある"
+    },
+    "determined": {
+     "is": false,
+     "why": "始まりの版を固定する案もある"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "公開の処理の設定"
+    },
+    "differs": {
+     "is": false,
+     "why": "製品の保証は同じ"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "オーナーが次の push の後に見ると、作業全体の違いが見えなくなる"
+    },
+    "costly": {
+     "is": false,
+     "why": "変数を設定するだけで変えられる"
+    },
+    "effectChecked": {
+     "is": false,
+     "why": "機能を消していないので、当たらない"
+    },
+    "versionRenewed": {
+     "is": false,
+     "why": "この選択で形式の版は変わらない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "requirement",
+    "policy",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "permitted",
+     "file": "docs/approvals.md",
+     "quote": "`main` への push と、公開カタログの更新を許可した"
+    }
+   ],
+   "paths": [
+    ".github/workflows/catalog.yml"
+   ]
+  },
+  {
+   "id": "D17-35",
+   "title": "判断原則の文を 12 件加えた",
+   "choice": "指示が決めた内容（前提を弱く置く、外部の契約、方式の選択を実装者に委ねる など）を、原則 B-5・C-1・C-2・D-2・G-1・G-2・H-2 に書いた。",
+   "answers": {
+    "newPrinciple": {
+     "is": true,
+     "why": "原則 1 件と条件 11 件が加わった"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "オーナーの決めた内容の記録"
+    },
+    "conflict": {
+     "is": false,
+     "why": "今ある原則と違う答えを示す文は見つけていない"
+    },
+    "approves": {
+     "is": false,
+     "why": "承認を記録していない"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "製品の要件ではない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "指示に沿う"
+    },
+    "losesGuarantee": {
+     "is": false,
+     "why": "製品の保証ではない"
+    },
+    "covered": {
+     "is": true,
+     "why": "5.1 節の 17 回目の指示が、加える内容と置き場所を 1 つずつ挙げている。言葉は実装者のもの"
+    },
+    "determined": {
+     "is": true,
+     "why": "指示の内容から決まる"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "原則の追加"
+    },
+    "differs": {
+     "is": false,
+     "why": "加えない案は指示に反する"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "開発の決まり"
+    },
+    "costly": {
+     "is": false,
+     "why": "文を直せる"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "広く見せる文は見つからない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "実装の方式・順序・構成・移行の判断を実装者に委ねる（G-1）"
+    },
+    {
+     "for": "determined",
+     "file": "docs/completion-plan.md",
+     "quote": "前提は必要なものだけを弱く置き、実装の不備を隠さない（B-5）"
+    }
+   ],
+   "paths": [
+    "principles/*"
+   ],
+   "covers": [
+    "principle text added: *"
+   ]
+  },
+  {
+   "id": "D17-36",
+   "title": "規約の文書（CLAUDE.md）を、新しいモデルと決定に合わせて書き直した",
+   "choice": "17 回目の指示の決定の要約を加え、旧い意味論に触れていた規則の文を、今の製品に合わせて直した。",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "実装者の判断は未承認と書き分けている（失敗しうるビューなど）"
+    },
+    "losesGuarantee": {
+     "is": false,
+     "why": "文書だけ"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "製品の要件ではない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "決定の文を消した所は見つけていない。外部の契約が無いという旧い文は、指示で変わった"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "要約だけ"
+    },
+    "conflict": {
+     "is": false,
+     "why": "見つけていない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "原則は D17-35"
+    },
+    "approves": {
+     "is": false,
+     "why": "承認していない事項を承認と書いた所は見つけていない"
+    },
+    "covered": {
+     "is": true,
+     "why": "文書の整理を実装者に委ねる記録がある（9 回目）。CLAUDE.md の書き換えを名指しした記録ではない"
+    },
+    "determined": {
+     "is": true,
+     "why": "決定を記録し、事実と違う文を直すことは原則から要る"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "規則の文の内容"
+    },
+    "differs": {
+     "is": false,
+     "why": "指示に忠実なら同じ内容になる"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "無い"
+    },
+    "costly": {
+     "is": false,
+     "why": "無い"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "fixes of minor defects; the organisation of documents"
+    },
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "事実、推定、採用した仮定、まだ分からないことを、区別して書く"
+    }
+   ],
+   "paths": [
+    "CLAUDE.md"
+   ]
+  },
+  {
+   "id": "D17-37",
+   "title": "作業用のコピー、枝、ビルドの置き場を削除した",
+   "choice": "AI の作業用コピー 7 つ、手元の枝 12 本、WSL2 のビルド領域約 24 GB、証明の書き出し、Mac への受け渡しファイルを消した。D:\\ft17 は、道具の安全確認で止まり残した。",
+   "answers": {
+    "needsPermission": {
+     "is": true,
+     "why": "取り返しのつかない削除を含む"
+    },
+    "permitted": {
+     "is": true,
+     "why": "AI が作った作業用コピーと手元の枝は、main に入り未保存のものが無いことなどを確かめれば消してよい。ビルド領域と受け渡しファイルはこの文には無く、作業で作った一時ファイルを片付ける原則に当たる"
+    },
+    "excluded": {
+     "is": false,
+     "why": "利用者の枝、リモートの枝、タグの削除は報告に見当たらない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "無い"
+    },
+    "covered": {
+     "is": true,
+     "why": "CLAUDE.md が、作業の終わりに実装者が消してよいと決めている"
+    },
+    "determined": {
+     "is": true,
+     "why": "要らない一時ファイルと作業用コピーを片付ける原則 G-3"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "作業環境の整理"
+    },
+    "differs": {
+     "is": false,
+     "why": "製品に関係しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "消した各物に未保存のものが無かったことは、報告の記述のほかには確かめられない"
+    },
+    "costly": {
+     "is": false,
+     "why": "ビルドは作り直せる"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "permitted",
+     "file": "CLAUDE.md",
+     "quote": "Worktrees and local branches the AI made for development may be removed by the implementer"
+    },
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "Worktrees and local branches the AI made for development may be removed by the implementer"
+    },
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "要らなくなった一時ファイルと作業用コピーは、作業全体の終わりを待たずに片付ける"
+    }
+   ]
+  },
+  {
+   "id": "D17-38",
+   "title": "BigQuery の開発環境で、新しい意味論の観測を行った",
+   "choice": "架空のデータだけを使って 121 件の問い合わせを流し、順序と失敗の動きを調べた。",
+   "answers": {
+    "needsPermission": {
+     "is": true,
+     "why": "費用のかかる外部の環境を使う"
+    },
+    "permitted": {
+     "is": true,
+     "why": "開発環境での比較を続けることと、その規則を 8 回目・9 回目の決定が定めている"
+    },
+    "excluded": {
+     "is": false,
+     "why": "製品と CI は接続しない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "無い"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "有限回の観測で証明ではないと書いている"
+    },
+    "losesGuarantee": {
+     "is": false,
+     "why": "補助の確認"
+    },
+    "covered": {
+     "is": true,
+     "why": "開発環境で比較を続けることを 8 回目の決定が定めている"
+    },
+    "determined": {
+     "is": true,
+     "why": "比較を続けるという決定から決まる"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "調べ方"
+    },
+    "differs": {
+     "is": false,
+     "why": "無い"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "実データは使っていない"
+    },
+    "costly": {
+     "is": false,
+     "why": "無い"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "permitted",
+     "file": "CLAUDE.md",
+     "quote": "the existing environment may be used under the rules so far"
+    },
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "From E2 on the comparison is made continuously"
+    },
+    {
+     "for": "determined",
+     "file": "CLAUDE.md",
+     "quote": "From E2 on the comparison is made continuously"
+    }
+   ],
+   "paths": [
+    "research/googlesql-full/bigquery-d17/*"
+   ]
+  },
+  {
+   "id": "D17-39",
+   "title": "配布用の書庫を手元で作り、公開しなかった",
+   "choice": "0.1.0-dev.5 の Windows 用の書庫を手元で作って試し、公開もタグの作成もしなかった。",
+   "answers": {
+    "needsPermission": {
+     "is": false,
+     "why": "公開していない。手元で作って試すことは許されている（14 回目）"
+    },
+    "excluded": {
+     "is": false,
+     "why": "指示が許していないのは公開とタグの作成で、どちらも行っていない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "無い"
+    },
+    "covered": {
+     "is": true,
+     "why": "手元での作成と試験を 14 回目の決定が認めている"
+    },
+    "determined": {
+     "is": false,
+     "why": "作らない案もある"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "公開の準備の時期"
+    },
+    "differs": {
+     "is": false,
+     "why": "無い"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "無い"
+    },
+    "costly": {
+     "is": false,
+     "why": "無い"
+    },
+    "permitted": {
+     "is": false,
+     "why": "許可の要る操作ではない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "Preparing, building and checking archives and trying them locally is done"
+    }
+   ]
+  },
+  {
+   "id": "D17-40",
+   "title": "アサーションの扱いと、空の表だけでの両立の補足を、指示どおりに入れた",
+   "choice": "Dataform のアサーションは実行の順序の依存としてだけ報告し、前提にしない。前提の両立を空の表でしか確かめていないと分かるときは、補足として示す。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "成立の条件は変えていない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "前提でないこと、空の表だけであることを報告に出す"
+    },
+    "narrowsRange": {
+     "is": false,
+     "why": "前提を足さない（check_verify.py が前提の一致を確かめる）"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "アサーションで失敗を除かない"
+    },
+    "changesApproved": {
+     "is": false,
+     "why": "要件の意味は変えていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "指示どおり"
+    },
+    "covered": {
+     "is": true,
+     "why": "5.1 節が両方をこの言葉で決めている"
+    },
+    "determined": {
+     "is": true,
+     "why": "指示から決まる"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "報告の内容"
+    },
+    "differs": {
+     "is": false,
+     "why": "別の案は指示に反する"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "無い"
+    },
+    "costly": {
+     "is": false,
+     "why": "無い"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "neededChecked": {
+     "is": false,
+     "why": "要件を弱めていないので、当たらない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    }
+   },
+   "untouched": [
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "実行の順序の依存としてだけ扱う。前提にも、証明の代わりにも使わない"
+    },
+    {
+     "for": "determined",
+     "file": "docs/completion-plan.md",
+     "quote": "空の表でしか確かめていないと機械的に分かるときは、補足として報告する"
+    }
+   ],
+   "paths": [
+    "formal/Flowtract/Verify/*"
+   ]
+  }
+ ]
+}
