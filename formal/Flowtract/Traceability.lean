@@ -1136,7 +1136,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.Delivered.premises_kinds, ``Flowtract.Translate.Delivered.premises_origin] },
       { title := "型検査は健全で、変換した形式モデルのどの問い合わせにも、示した列の型が付く",
         description := {
-          summary := "問い合わせの結果の行は、型検査が求めた列の型に合う。"
+          summary := "問い合わせの結果の行は、型検査が求めた列の型に合う。列が無い、型が合わないといった、実行計画の不備を表すエラーは、どの実行でも起こらない。"
           scene := some {
             who := "要件を命題に書く人"
             situation := "出力の金額の列が、整数であることを当てにして条件を書いている"
@@ -1144,8 +1144,9 @@ def requirements : List Entry := [
           technical := [.list [
             "式: 型の付いた式の値は、その型のものである（Expr.eval_typed）。",
             "問い合わせ: 契約に従う外部の処理と、宣言された型の入力のもとで、結果のどの行も、出力の列の型に合う（Rel.answer_typed）。",
-            "渡された変換は型の検査を通っており（step_checked）、契約の約束の部分は型に関わらないので、証明の対象でも型はそのまま付く（Checked.wellTyped）。"]] },
-        statements := [``Flowtract.GoogleSql.Core.Expr.eval_typed, ``Flowtract.GoogleSql.Core.Rel.answer_typed, ``Flowtract.Translate.step_checked, ``Flowtract.Translate.Delivered.Checked.wellTyped] },
+            "渡された変換は型の検査を通っており（step_checked）、契約の約束の部分は型に関わらないので、証明の対象でも型はそのまま付く（Checked.wellTyped）。",
+            "エラー: 入力が宣言に合い、外部の処理が契約に従うなら、渡された変換のどの実行でも、起こりうるエラーは SQL の処理が起こす種類だけである（run_errors_of_sql）。"]] },
+        statements := [``Flowtract.GoogleSql.Core.Expr.eval_typed, ``Flowtract.GoogleSql.Core.Rel.answer_typed, ``Flowtract.Translate.step_checked, ``Flowtract.Translate.Delivered.Checked.wellTyped, ``Flowtract.Verify.run_errors_of_sql] },
       { title := "値の意味論が扱わない型の列（NUMERIC、BYTES など）の中身は、変換が受け付けた文の結果に影響しない",
         description := {
           summary := "入力のテーブルに、Flowtract が値を扱えない型の列があっても、変換が受け付けた文なら、その列に何が入っていても、証明したことは成り立つ。"
@@ -1642,9 +1643,9 @@ def requirements : List Entry := [
             situation := "エラーになる行は、WHERE で落としているはずの行だった"
             wants := "書かれた順に計算しても起こる誤りとして急いで直すのか、計算の順序に頼らない書き方に改めるのかを決める" }
           outOfScope := "早い評価に依る反例が、実際の BigQuery で起こること。"
-          technical := "書かれた順の評価は、条件をクエリの中の書かれた位置に置いた実行計画の計算である。その計算が結果を持たないときだけを失敗と数え、AND や IF の要らないオペランドや、条件が落とした行の上のエラーだけでは、失敗としない。反例のデータは、どちらであるかを述べる欄を持ち、書かれた順と述べるデータは、その評価が述べた結果を示すときにだけ確認される。式の中の副問い合わせと外部の関数の呼び出しは、囲む IF などが必要としない行でも計算するので、それが失敗する実行を示す反例は、書かれた順とは述べられず、早い評価のほうに数える（IN の左の式の失敗も同じである）。それがあるパイプラインでも、失敗が別の所にあるなら、書かれた順と述べられる。"
-          limits := "失敗の反例で確認するのは、書かれた順の評価が、式の中の副問い合わせや外部の関数の呼び出しの失敗によらずに失敗することと、述べた種類のエラーがその実行で起こりうることである。評価が失敗する理由が、述べた種類のエラーであることまでは述べない。" },
-        statements := [``Flowtract.Verify.postRefutes_written, ``Flowtract.Verify.runRefutes_written] },
+          technical := "書かれた順の評価は、条件をクエリの中の書かれた位置に置いた実行計画の計算である。その計算が結果を持たないときだけを失敗と数え、AND や IF の要らないオペランドや、条件が落とした行の上のエラーだけでは、失敗としない。失敗の原因の一覧（Closure.failures）も、この評価だけから計算する。一覧が空でないのは評価が失敗するときだけであり、式とは別に計算する部分がどれも値を持つ失敗には、必ず原因が挙がる（failures_told）。挙がる式は、その演算が書かれた順の評価で読む行の上で、値を持たない（failures_place）。反例が示すエラーと、述べた原因は、この一覧の中になければならない。反例のデータは、どちらであるかを述べる欄を持ち、書かれた順と述べるデータは、その評価が述べた結果を示すときにだけ確認される。式の中の副問い合わせと外部の関数の呼び出しは、囲む IF などが必要としない行でも計算するので、それが失敗する実行を示す反例は、書かれた順とは述べられず、早い評価のほうに数える（IN の左の式の失敗も同じである）。それがあるパイプラインでも、失敗が別の所にあるなら、書かれた順と述べられる。"
+          limits := "失敗の反例で確認するのは、書かれた順の評価が、式の中の副問い合わせや外部の関数の呼び出しの失敗によらずに失敗することと、示したエラーがその失敗の原因の 1 つであることである。ほかに原因が無いことは述べない。書かれた順とは、SQL の解析器の答えの問い合わせの順序である。HAVING、QUALIFY、LIMIT のある SELECT の並びは、そこでは条件より前に計算されるので、条件が除くグループや行の上の失敗も、書かれた順で起こるものに入る。BigQuery がそれを計算するかどうかは述べない。" },
+        statements := [``Flowtract.Verify.postRefutes_written, ``Flowtract.Verify.runRefutes_written, ``Flowtract.GoogleSql.Core.Closure.failures_told, ``Flowtract.GoogleSql.Core.Closure.failures_place] },
       { title := "確認された反例の入力には、宣言されたすべてのテーブルとすべての列を持つ完全な入力データベースが、形式モデルの上に存在する",
         description := {
           summary := "確認された反例の入力には、値のモデルに入らない列も含めて、宣言された全部の列を持つ入力データベースが、形式モデルの上で在ることが示されている（値のモデルに入らない列の中身は、抽象的な値である）。"
@@ -1685,7 +1686,7 @@ def requirements : List Entry := [
             situation := "長い SQL の、どの計算で止まるのかが分からない"
             wants := "どのテーブルを作るときの、どの行の、どの式を直せばよいかを知る" }
           outOfScope := "述べられた原因は、原因の 1 つであり、ほかの行・ほかの箇所・ほかのノードが失敗しないことは述べない。"
-          technical := "原因は反例のデータの一部であり、反例の命題（runRefutes）は、述べた場所が、示した実行の中でそのエラーに出会う場所の 1 つであることを含む（runRefutes_cause）。出会う場所の一覧は、実行と同じ定義から計算し、一覧にあるエラーは、どれもその実行で起こりうるエラーである（causes_err）。逆に、実行で起こりうるとされるエラーには、どれも、それを起こす場所が一覧にある（causes_all）ので、実行が途中で失敗したことだけを表すエラーや、実行計画の不備を表すエラーが、反例の示すエラーになることは無い（counterexample_error_placed）。報告が示すオペランドの値は、示した行の上でその式が持つ値であり、関数はその値に対してちょうどそのエラーを返す（callOf_fact）。示したテーブルは、反例の入力の中に、示した行を実際に持つ（sourceOf_fact）。事後条件の命題への反例のデータは、原因を述べない。データの木は原因を含むので、原因だけが違うデータについての定理は、受理されない。"
+          technical := "原因は反例のデータの一部であり、反例の命題（runRefutes）は、述べた場所が、示した実行の中でそのエラーに出会う場所の 1 つであることを含む（早い評価に依ってもよい反例は runRefutes_cause、書かれた順で起こると述べる反例は、その評価が結果を持たない原因の 1 つであることを含む runRefutes_written）。出会う場所の一覧は、実行と同じ定義から計算し、一覧にあるエラーは、どれもその実行で起こりうるエラーである（causes_err）。逆に、実行で起こりうるとされるエラーには、どれも、それを起こす場所が一覧にある（causes_all）ので、実行が途中で失敗したことだけを表すエラーや、実行計画の不備を表すエラーが、反例の示すエラーになることは無い（counterexample_error_placed）。報告が示すオペランドの値は、示した行の上でその式が持つ値であり、関数はその値に対してちょうどそのエラーを返す（callOf_fact）。示したテーブルは、反例の入力の中に、示した行を実際に持つ（sourceOf_fact）。事後条件の命題への反例のデータは、原因を述べない。データの木は原因を含むので、原因だけが違うデータについての定理は、受理されない。"
           limits := "場所は、ノード、実行計画の中の位置、式の番号、式の中でエラーを起こす呼び出しの位置、行で表す。演算そのもの（合計や外部の処理）のエラーでは、式と呼び出しは無い。呼び出しのオペランドの値は、場所が関数の呼び出しであり、値がデータに書かれていない実行日によって変わらないときに示す。行がどのテーブルの行かは、演算が、閉包の外の入力テーブルの行をそのまま（または条件で絞って）読むときに示す。" },
         statements := [``Flowtract.Verify.runRefutes_cause, ``Flowtract.Verify.callOf_fact, ``Flowtract.Verify.sourceOf_fact, ``Flowtract.GoogleSql.Core.Closure.causes_err, ``Flowtract.Verify.counterexample_error_placed, ``Flowtract.GoogleSql.Core.Closure.causes_all, ``Flowtract.Verify.postRefutes_no_cause, ``Flowtract.Verify.Counterexample.toTree_injective] },
       { title := "反例の実行が使う外部の処理の答えと実行日は、すべて反例のデータに書かれていて、答えは宣言された契約が許すものである",

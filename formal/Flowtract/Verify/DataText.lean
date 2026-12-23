@@ -135,74 +135,64 @@ def fnText : Fn → String
   | .dateAdd => "DATE_ADD" | .dateDiff => "DATE_DIFF" | .dateTruncMonth => "DATE_TRUNC MONTH" | .currentDate => "CURRENT_DATE"
   | .toFloat => "CAST AS FLOAT64" | .arrayLength => "ARRAY_LENGTH" | .offset => "OFFSET"
 
-/-- **Does a statement call every column by its name in its table?** Where a query reads another one (a subquery in FROM, a
-WITH clause, a view), that one may give a column any name, also the name of another column, and the answer of the
-analyzer does not keep it. `selected`: whether a select list was seen above.
-
-意味: 問い合わせが、読む列をどれも、テーブルでの名前で呼ぶこと。別の問い合わせ（FROM の副問い合わせ、WITH、ビュー、集合演算）を読むときは、
-そこで列に別の名前が付いているかもしれないので、偽。 -/
-def ownNames (views : List String) (selected : Bool) : GoogleSql.Tree.Scan → Bool
-  | .singleRow _ => true
-  | .table _ n _ _ => !views.contains n
-  | .filter _ i _ | .aggregate _ i _ _ | .analytic _ i _ | .orderBy _ i _ | .limit _ i _ _ => ownNames views selected i
-  | .project _ _ i => !selected && ownNames views true i
-  | .join _ _ l r _ _ => ownNames views selected l && ownNames views selected r
-  | _ => false
-
-/-- 意味: 列の出どころ。テーブルの名前と、その列の名前。`own` は、SQL がその場所で、列をその名前で呼ぶこと。偽なら、SQL では別の名前かも
-しれない。 -/
+/-- 意味: 列の出どころ。テーブルの名前と、その列の名前。 -/
 structure Label where
   table : String
   name : String
-  own : Bool := true
   deriving DecidableEq
 
 /-- **Where the columns of a row come from**, as far as a column is passed on unchanged. `cols` are the names of the columns of
-a table in the value model. After GROUP BY and window functions a name of the select list may stand for a column.
+a table in the value model.
 
 意味: 問い合わせの結果の行の、それぞれの列が、どのテーブルのどの列をそのまま渡したものか。計算した列は「なし」。行の後ろに付け加わる列
 （集計の値、ウィンドウ関数の値、サブクエリの値、外部の処理の答えなど）は、並びに含めない。 -/
 def rowLabels (cols : String → List String) : Rel → List (Option Label)
-  | .scan n => (cols n).map fun c => some ⟨n, c, true⟩
-  | .window _ _ _ _ q => renamed (rowLabels cols q)
+  | .scan n => (cols n).map fun c => some ⟨n, c⟩
   | .filter _ q | .limit _ _ q | .distinct q | .unnest _ _ q | .apply _ _ _ q | .call _ _ _ q
-  | .rowwise _ _ _ _ q => rowLabels cols q
+  | .window _ _ _ _ q | .rowwise _ _ _ _ q => rowLabels cols q
   | .project es q => passed (rowLabels cols q) es
-  | .agg keys _ q => renamed (passed (rowLabels cols q) keys)
+  | .agg keys _ q => passed (rowLabels cols q) keys
   | .join _ wl _ _ l r => let ls := rowLabels cols l
     ls.take wl ++ List.replicate (wl - ls.length) none ++ rowLabels cols r
   | .union l r => let ls := rowLabels cols l
     if ls = rowLabels cols r then ls else []
   | .values .. | .table .. => []
 where
-  renamed (ls : List (Option Label)) : List (Option Label) := ls.map fun l => l.map fun x => { x with own := false }
   passed (ls : List (Option Label)) (es : List Expr) : List (Option Label) := es.map fun e => match e with
     | .col i => (ls[i]?).join
     | _ => none
 
-/-- 意味: 演算の式が読む行の、列の出どころ。`own` は、文が列をどれもテーブルでの名前で呼ぶこと（`ownNames`）。 -/
-def inputLabels (own : Bool) (cols : String → List String) (q : Rel) : List (Option Label) :=
+/-- The last parts of the name of a table, as few as tell it from the other tables.
+
+意味: テーブルの名前の、終わりの部分。`tables` のほかのテーブルと見分けられる、最も短いもの。
+
+例: `raw.orders` と `raw.items` があるとき、`raw.orders` は `orders`。`raw.orders` と `stg.orders` があるときは、`raw.orders` のまま。 -/
+def shortTable (tables : List String) (t : String) : String :=
+  let parts := t.splitOn "."
+  let last (k : Nat) (x : String) : List String := let p := x.splitOn "."; p.drop (p.length - k)
+  match (List.range parts.length).find? fun k => 0 < k && tables.all fun x => decide (x = t) || last k x != last k t with
+  | some k => ".".intercalate (last k t)
+  | none => t
+
+/-- 意味: 演算の式が読む行の、列の出どころ。テーブルは、モデルのテーブル `tables` の中で見分けられる短い名前で書く。 -/
+def inputLabels (tables : List String) (cols : String → List String) (q : Rel) : List (Option Label) :=
   let ls := match q, q.kids with
     | .join .., _ => rowLabels cols q
     | _, k :: _ => rowLabels cols k
     | _, [] => []
-  ls.map fun l => l.map fun x => { x with own := own && x.own }
+  ls.map fun l => l.map fun x => { x with table := shortTable tables x.table }
 
 /-- What a report says of the names of columns; written with the text of every cause. -/
 def namesScope : String :=
-  "How columns are named: a name alone is the name the column has in its table and in the SQL at this place. A name with its table before it, as in `raw.orders.order_id`, is the column of that table the value comes from; the SQL may call it otherwise at this place, because a subquery, a view, a WITH clause, GROUP BY or a select list can give it another name. The names are display: what the kernel confirmed are the place, the row and the error."
+  "How columns are named: `orders.order_id` is the column `order_id` of the table `orders` from which the value is read. It is NOT the name in the SQL: at this place the SQL may call the value otherwise, or call another value by this name, because a subquery, a view, a WITH clause, a select list or a pipe operator can give a column another name. A table is written with as many of the last parts of its name as tell it from the other tables of the model. `column 3` is the column at position 3 (counted from 0) of the row at this place, where the value is computed or its table is not determined. In `orders.order_id (column 3)` the position is added because the row holds this column of the table more than once, for example in a join of a table with itself. The names are display: what the kernel confirmed are the place, the row and the error."
 
-/-- 意味: 行の `i` 番目の列を指す言葉。SQL がその場所でもテーブルでの名前で呼ぶ列は、その名前。別の名前かもしれない列と、同じ名前の列がほかにも
-ある列は、テーブルの名前を前に付け、値の出どころの列を指す（`namesScope`）。それでも分かれなければ位置を添える。名前が分からなければ
-位置（先頭が 0）。 -/
+/-- 意味: 行の `i` 番目の列を指す言葉。いつも、値を読んだテーブルの列を、テーブルの名前を付けて指す（`namesScope`）。SQL の中での名前では
+ない。同じ列が行に 2 つ以上あれば（自己結合など）、位置を添える。出どころが分からなければ位置（先頭が 0）。 -/
 def rowColumnText (ls : List (Option Label)) (i : Nat) : String :=
   let here := "column " ++ toString i
   match (ls[i]?).join with
   | none => here
-  | some l =>
-    if l.own ∧ (ls.filter fun x => x.any (·.name = l.name)).length ≤ 1 then l.name
-    else if (ls.filter fun x => x = some l).length ≤ 1 then l.table ++ "." ++ l.name
-    else l.table ++ "." ++ l.name ++ " (" ++ here ++ ")"
+  | some l => l.table ++ "." ++ l.name ++ if (ls.filter fun x => x = some l).length ≤ 1 then "" else " (" ++ here ++ ")"
 
 mutual
 /-- 意味: 実行計画の式を、読める文字にしたもの。`ls` は、式が読む行の列の出どころ。 -/
@@ -285,13 +275,16 @@ def calledFn : Expr → Option String
 /-- 意味: 失敗する呼び出しの、オペランドの式と値の組。 -/
 def FailingCall.pairs (k : FailingCall) : List (Expr × Value) := k.operands.zip k.values
 
+/-- 意味: モデルのテーブルの名前。宣言された入力テーブルと、閉包のノード。 -/
+def Model.tables (m : Model) : List String := m.inputs.map (·.table) ++ m.nodes.map (·.1)
+
 /-- 意味: 原因の場所を述べる言葉。演算、（あれば）式とその番号、（出力の列なら）列の名前、失敗する呼び出しとオペランドの値。`columns` は
-ノードの出力の列の名前、`cols` はテーブルの列の名前、`own` は `ownNames`。 -/
-def placeText (m : Model) (own : Bool) (cols : String → List String) (columns : List String) (cx : Counterexample) (c : NodeCause) : String :=
-  match (Closure.plan m.nodes c.node).bind (·.at c.at_.path) with
+ノードの出力の列の名前、`cols` はテーブルの列の名前。 -/
+def placeText (m : Model) (cols : String → List String) (columns : List String) (cx : Counterexample) (c : NodeCause) : String :=
+  match (cx.planOf m c.node).bind (·.at c.at_.path) with
   | none => "an unknown place of the query"
   | some q =>
-    let ls := inputLabels own cols q
+    let ls := inputLabels m.tables cols q
     (opName q).2 ++ match c.at_.expr with
     | none => ""
     | some k => ", expression " ++ toString k ++ " (counted from 0)" ++
@@ -304,12 +297,12 @@ def placeText (m : Model) (own : Bool) (cols : String → List String) (columns 
         | none => "").getD "" ++
       ((cx.callOf m c).map fun k => " with the values " ++ ", ".intercalate (k.values.map valueText) ++ " of its operands").getD ""
 
-/-- 意味: 原因の文書。場所は、実行計画の中の位置（根から何番目の入力に進むか）でも書く。`operands` は、失敗する呼び出しのオペランドの式と値で、
+/-- 意味: 原因の文書。場所は、実行計画（`Counterexample.planOf`）の中の位置（根から何番目の入力に進むか）でも書く。`operands` は、失敗する呼び出しのオペランドの式と値で、
 反例が確認されているなら、確認された事実である（`callOf_fact`）。決まらないときは `null`。 -/
-def causeMembers (m : Model) (own : Bool) (cols : String → List String) (columns : List String) (cx : Counterexample) (c : NodeCause) :
+def causeMembers (m : Model) (cols : String → List String) (columns : List String) (cx : Counterexample) (c : NodeCause) :
     List (String × Json) :=
-  let q := (Closure.plan m.nodes c.node).bind (·.at c.at_.path)
-  let ls := (q.map (inputLabels own cols)).getD []
+  let q := (cx.planOf m c.node).bind (·.at c.at_.path)
+  let ls := (q.map (inputLabels m.tables cols)).getD []
   [("node", .str c.node),
    ("place", .obj [("path", .arr (c.at_.path.map nat)), ("operator", ((q.map fun q => .str (opName q).1).getD .null)),
       ("expression", (c.at_.expr.map nat).getD .null),
@@ -320,7 +313,7 @@ def causeMembers (m : Model) (own : Bool) (cols : String → List String) (colum
       ("outputColumn", match q, c.at_.path, c.at_.expr with
         | some (.project ..), [], some k => (columns[k]?.map .str).getD .null
         | _, _, _ => .null),
-      ("text", .str (placeText m own cols columns cx c))]),
+      ("text", .str (placeText m cols columns cx c))]),
    ("operands", ((cx.callOf m c).map fun k => .arr (k.pairs.map fun x =>
       .obj [("text", .str (exprText ls x.1)), ("value", valueJson x.2)])).getD .null),
    ("row", .arr (c.at_.row.map fun v => match v with

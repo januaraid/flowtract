@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.Fails
 import Flowtract.Words.Goals
 import Flowtract.GoogleSql.Core.Cases.ChurnScore
 import Flowtract.GoogleSql.Core.Cases.Dedup
@@ -192,6 +193,19 @@ reading_phrase closureStateOk (s : Closure.State) : "{s}の途中までの成否
 reading_noun closureStateWord : "実行の途中の状態" := Closure.State
 reading_phrase closureCauses (E : RunWorld) (c : Closure) (t : String) (st : Nat → Step) (db : Database) :
     "{E}と選択{st}のもとで、入力{db}に対して{c}の対象{t}を計算するときの、エラーが起こりうる場所の一覧" := Closure.causes E c t st db
+reading_phrase closureFailures (E : RunWorld) (c : Closure) (t : String) (st : Nat → Step) (db : Database) :
+    "{E}と選択{st}のもとで、入力{db}に対して{c}の対象{t}を書かれたとおり計算する実行が、結果を持たない原因の一覧"
+  note "結果を持つ実行では空。条件が除く行の上で、早い評価でだけ起こりうるエラーは、入らない。" := Closure.failures E c t st db
+reading_phrase closureNodeFailures (E : RunWorld) (vs : Views) (c : Closure) (st : Nat → Step) (db : Database) :
+    "{E}、ビュー{vs}、選択{st}のもとで、{db}から{c}のノードを書かれたとおり順に実行するときの、初めて結果を持たないノードでの原因の一覧" := Closure.nodeFailures E vs c st db
+reading_phrase closureWrittenPlan (c : Closure) (n : String) : "{c}のノード{n}の、読むビューを埋め込み、条件を書かれた位置に置いた実行計画" := Closure.writtenPlan c n
+reading_phrase relInputRows (w : World) (db : Database) (ch : Choice) (s : Site) (o : Cells) (q : Rel) :
+    "{w}、入力{db}、選択{ch}、位置{s}、外側の行{o}で、書かれたとおりに計算するとき、{q}のいちばん外側の演算が読む行" note "入力が結果を持たなければ、値なし。" := Rel.inputRows w db ch s o q
+reading_phrase exprRaised (e : Core.Expr) (v : Core.Env) (o c : Cells) :
+    "環境{v}、外側の行{o}、行{c}での{e}の評価で起こりうるエラーと、それを起こす部分式の位置の一覧" := Core.Expr.raised v o c e
+reading_phrase exprRaises (e : Core.Expr) (v : Core.Env) (o c : Cells) (p : List Nat) (r : Core.Err) :
+    "環境{v}、外側の行{o}、行{c}で{e}を評価すると、位置{p}の部分式がエラー（{r}）を起こしうる" := Core.Expr.Raises v o c e p r
+reading_phrase causeExprNo (c : Cause) : "原因{c}の式の番号" note "演算そのもののエラーなら、値なし。" := c.expr
 reading_phrase closureNodeCauses (E : RunWorld) (vs : Views) (c : Closure) (st : Nat → Step) (db : Database) :
     "{E}、ビュー{vs}、選択{st}のもとで、{db}から{c}のノードを順に実行するときの、エラーが起こりうる場所の一覧" := Closure.nodeCauses E vs c st db
 reading_phrase closureColsOf (c : Closure) (n : String) : "{c}のノード{n}の結果の列の型" := Closure.colsOf c n

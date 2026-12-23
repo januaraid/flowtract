@@ -793,8 +793,9 @@ formal model. What it rests on and does not establish:
   exactly those its goal is stated under: the common assumptions and the individual
   assumptions of the proposition, for normal execution all stated assumptions. Where the
   data of a failing run state a cause (`Verify.Cause`), the cause is part of the
-  proposition the kernel confirmed (`Verify.Counterexample.CauseHolds`, `Verify.runRefutes_cause`): one place at which
-  the presented run meets the error, never shown to be the only one. **A counterexample to normal execution may not reproduce on
+  proposition the kernel confirmed (`Verify.Counterexample.CauseHolds`, `Verify.runRefutes_cause`; for data that claim the evaluation as written,
+  `Verify.Counterexample.WrittenShows`, `Verify.runRefutes_written`): one place at which
+  that run meets the error, never shown to be the only one. **A counterexample to normal execution may not reproduce on
   BigQuery**: the model permits an error of an expression also on a row a condition drops, so a WHERE guard does not discharge
   normal execution; IF, CASE, the `SAFE.` form or a stated assumption on the input do. IF, CASE, COALESCE, AND and OR do not protect a
   subquery or an external call inside them, nor the operand of `IN (SELECT …)`: the model computes these beside the row and permits

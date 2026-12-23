@@ -10,6 +10,8 @@ import Flowtract.GoogleSql.Tree.Convert
   (`overflow_only_early`), and the data say so.
 * `beside_refutes`, `guarded_in_not_written` — a pipeline with a subquery inside an expression: a division that fails in
   the evaluation as written is confirmed so, one that only the operand of a guarded `IN` meets is not.
+* `kept_row_refutes`, `dropped_row_not_written` — a division that fails on a kept row beside an overflow possible on a dropped row
+  only: the division is the error of the evaluation as written, the overflow is not.
 * `null_score_refutes` — a prediction under a contract that permits a NULL score: the counterexample
   names the answer it assumes of the function.
 -/
@@ -72,6 +74,36 @@ theorem guarded_in_refutes : runRefutes guardedIn [] [] (zero .early) :=
 
 /-- The division that `IF` guards fails beside the row, so the data cannot say that the evaluation as written fails. -/
 theorem guarded_in_not_written : ¬ (zero .written).WrittenShows guardedIn plainWorld fun _ => {} := by decide
+
+/-! ## Two errors, of which only one is met in the written order -/
+
+/-- `SELECT DIV(10, x) + (9223372036854775807 + y) FROM raw.t WHERE y = 0` -/
+def twoErrors : Model where
+  target := "mart.t"
+  inputs := [⟨"raw.t", [⟨"x", .int64, .required, [], none⟩, ⟨"y", .int64, .required, [], none⟩]⟩]
+  nodes := [("mart.t", .table (.project [.call .add [.call .div [ten, .col 0], .call .add [.lit .int64 (Value.int 9223372036854775807), .col 1]]]
+    (.filter (.call .eq [.col 1, .lit .int64 (Value.int 0)]) (.scan "raw.t"))) [.int64])]
+
+/-- 意味: 残る行 `(0, 0)` と、WHERE が除く行 `(3, 1)` で、エラー `e` が起こる、というデータ。 -/
+def twoRows (e : Err) (r : Reference) (c : Option NodeCause := none) : Counterexample where
+  inputs := [("raw.t", [[Value.int 0, Value.int 0], [Value.int 3, Value.int 1]])]
+  shown := .failure e
+  cause := c
+  reference := r
+
+/-- The division fails on the kept row. The evaluation as written has this one reason, with its place. -/
+def division : NodeCause := ⟨"mart.t", ⟨[], some 0, [0], [some (Value.int 0), some (Value.int 0)], .divByZero⟩⟩
+
+theorem kept_row_refutes : runRefutes twoErrors [] [] (twoRows .divByZero .written (some division)) :=
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+
+theorem dropped_row_refutes : runRefutes twoErrors [] [] (twoRows .overflow .early) :=
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+
+/-- The overflow needs the dropped row, so the data cannot say that the evaluation as written shows it, although that evaluation
+fails as well. -/
+theorem dropped_row_not_written : (twoErrors.written plainWorld (twoRows .overflow .written).db fun _ => {}).ok = false ∧
+    ¬ (twoRows .overflow .written).WrittenShows twoErrors plainWorld fun _ => {} := by decide
 
 /-! ## An answer the contract permits -/
 
