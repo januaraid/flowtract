@@ -302,14 +302,15 @@ inductive Err where
   | external
   /-- A size that does not fit INT64. -/
   | size (k : SizeKind)
-  /-- The plan is not well formed (never for a converted plan). -/
+  /-- The plan is not well formed (never in a run of a converted plan: `Closure.run_proper`). -/
   | unknownColumn
   | unknownTable
   | typeMismatch
   deriving DecidableEq, Repr
 
-/-- **Is this no error of the SQL, but a fault of the plan?** A converted plan has none; an error of such a kind is
-never confirmed by a counterexample (`Verify.Counterexample.WellFormed`).
+/-- **Is this no error of the SQL, but a fault of the plan?** A run of a typed plan has none (`Closure.run_proper`), and
+every delivered plan is typed (`Verify.run_errors_of_sql`). An error of such a kind is never confirmed by a
+counterexample (`Verify.Counterexample.WellFormed`).
 
 意味: 実行計画の不備を表す種類（知らない列、知らないテーブル、型の不一致）であること。SQL の処理が起こすエラーではない。 -/
 def Err.ofPlan : Err → Bool

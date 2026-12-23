@@ -28,20 +28,18 @@ reading_noun vvReferenceWritten : "書かれた位置" note "どの条件も問�
 reading_noun vvReferenceEarly : "早い評価に頼る" note "エンジンが条件や式を早く評価してよい、または、囲む IF などが必要としない副問い合わせも計算してよいという、モデルの決まりに頼ることがある。書かれた位置での評価については主張しない。" := Verify.Reference.early
 reading_phrase vvModelWritten (m : Verify.Model) (E : RunWorld) (db : Database) (st : Nat → Step) :
     "{m}を、世界{E}、入力{db}、選択{st}で、条件を書かれた位置のまま評価した実行" := m.written E db st
-reading_phrase vvShownOfWritten (o : Verify.Shown) (r : Run) : "条件を書かれた位置で評価した実行{r}は、{o}のとおりである"
-  note "失敗を示すときは、実行が結果を持たず、そのエラーが起こりうること。" := o.OfWritten r
 reading_phrase vvCxWorld (cx : Verify.Counterexample) (base : RunWorld) : "{cx}が挙げる実行日と答えはそのとおりで、挙げていないことは{base}に従う世界" := cx.world base
 reading_phrase vvCxPresents (m : Verify.Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (cx : Verify.Counterexample) (base : RunWorld) (st : Nat → Step) :
     "{cx}は、{base}と選択{st}による{m}の実行として、契約{all}と前提{as}のもとで反例の候補が満たすべき条件をすべて満たす"
   note "(1) 挙げるテーブルが宣言された外部入力テーブルで、同じ名前を 2 回挙げていない。(2) 入力が宣言と前提に合い、挙げた答えが契約に合い、行数などが INT64 に収まる。(3) その実行の結末が、示したものである。挙げていない答えや日をどう変えても、そうである。(4) 失敗の原因を述べていれば、それも成り立つ。(5) 書かれた位置での評価も同じことを示すと述べていれば、それも成り立つ。" := cx.Presents m all as base st
 reading_phrase vvCxWrittenShows (m : Verify.Model) (cx : Verify.Counterexample) (E : RunWorld) (st : Nat → Step) :
     "世界{E}と選択{st}で条件を書かれた位置のまま評価した{m}の実行も、{cx}の示すことを示す"
-  note "失敗を示すデータでは、それに加えて、式の中の副問い合わせや行ごとの外部の処理（IN の左の式も）が、どれも失敗しないこと。それらは、囲む IF などが必要としない行でも計算するためである。" := cx.WrittenShows m E st
+  note "成功を示すデータでは、結果の行も同じであること。失敗を示すデータでは、書かれた位置のままの評価が結果を持たず、示したエラーと、述べた原因が、どちらもその理由の 1 つであること。それに加えて、式の中の副問い合わせや行ごとの外部の処理（IN の左の式も）が、どれも失敗しないこと。それらは、囲む IF などが必要としない行でも計算するためである。" := cx.WrittenShows m E st
 reading_phrase vvShownFails (o : Verify.Shown) : "{o}が失敗かどうか" := o.fails
 reading_phrase vvShownOfSql (o : Verify.Shown) : "{o}が、実行計画の不備を表す種類のエラーでないかどうか" := o.ofSql
 reading_phrase vvCxCauseHolds (m : Verify.Model) (cx : Verify.Counterexample) (E : RunWorld) (st : Nat → Step) :
     "{cx}が述べる失敗の原因は、世界{E}と選択{st}による{m}の実行のエラーの 1 つである"
-  note "原因を述べていないデータについては、何も求めない（そのとき常に成り立つ）。" := cx.CauseHolds m E st
+  note "どのデータでも、原因のエラーの種類は、データが示すエラーの種類と同じである。書かれた位置での評価について述べるデータでは、場所は WrittenShows が確かめる。原因を述べていないデータについては、何も求めない（そのとき常に成り立つ）。" := cx.CauseHolds m E st
 reading_phrase vvCxToTree (cx : Verify.Counterexample) : "{cx}を書いた木"
   note "テーブルの名前、すべての行のすべての値、実行日、外部の処理の答え、結末、覚え書き、述べた原因を、数・文字列・並びだけで書いたもの。木が同じ 2 つのデータは同じデータである（toTree_injective）。" := cx.toTree
 reading_phrase vvPostRefutes (m : Verify.Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) (cx : Verify.Counterexample) :
@@ -77,7 +75,10 @@ reading_phrase vvFailingOperands (k : Verify.FailingCall) : "{k}のオペラン�
 reading_phrase vvFailingValues (k : Verify.FailingCall) : "{k}のオペランドの値" := k.values
 reading_phrase vvFailingMk (f : Core.Fn) (es : List Core.Expr) (vs : List Value) : "関数：{f}、オペランド：{es}、値：{vs}からなる失敗する呼び出し" := Verify.FailingCall.mk f es vs
 reading_phrase vvCallOf (m : Verify.Model) (cx : Verify.Counterexample) (c : NodeCause) : "{m}での反例{cx}について{c}から計算した、失敗する呼び出し（示せなければ値なし）" := cx.callOf m c
-reading_phrase vvSourceOf (m : Verify.Model) (c : NodeCause) : "{m}で{c}の行を持つ入力テーブルの名前（入力テーブルの行でなければ値なし）" := Verify.sourceOf m c
+reading_phrase vvSourceOf (m : Verify.Model) (cx : Verify.Counterexample) (c : NodeCause) : "{m}での反例{cx}について{c}の行を持つ入力テーブルの名前（入力テーブルの行でなければ値なし）" := cx.sourceOf m c
+reading_phrase vvPlanOf (m : Verify.Model) (cx : Verify.Counterexample) (n : String) : "反例{cx}の原因の場所を読むための、{m}のノード{n}の実行計画"
+  note "書かれた順の評価について述べる反例では、条件を書かれた位置に置いたもの。そうでなければ、条件を評価される場所に移したもの。" := cx.planOf m n
+reading_phrase vvPlaceIn (p : Option Rel) (c : Core.Cause) : "実行計画{p}の中で{c}の指す演算と式（計画が無いか、式のエラーでなければ値なし）" := Closure.placeIn p c
 reading_phrase vvPlainWorld : "どのノードの実行日も 1970-01-01 で、どの外部の呼び出しも失敗する世界" := Verify.plainWorld
 reading_phrase vvErrorFree (m : Verify.Model) (E : RunWorld) (db : Database) : "世界{E}と入力{db}での{m}の実行には、起こりうるエラーが無い"
   note "エンジンがどう選んでも、外部の処理の答えが同じノードの呼び出しの間で入れ替わっても、エラーが起こりえないこと。" := Verify.ErrorFree m E db

@@ -316,22 +316,31 @@ end
 
 namespace Closure
 
+/-- **The query of a node with the views it reads in place**, every condition where the query has it. The places of an
+error of the run as written are places of it (`Closure.failures`).
+
+意味: 閉包のノードの問い合わせに、読むビューの問い合わせを埋め込んだもの。条件は、書かれた位置のままである。 -/
+def writtenPlan (nodes : Closure) (node : String) : Option Rel :=
+  go [] nodes
+where
+  go : Views → Closure → Option Rel
+    | _, [] => none
+    | vs, (n, .view q _) :: rest => if n = node then some (vs.plan q) else go ((n, vs.plan q) :: vs) rest
+    | vs, (n, .table q _) :: rest => if n = node then some (vs.plan q) else go vs rest
+
 /-- **The plan a node is run with**: the views it reads are part of it, and conditions are moved to where they are
 evaluated. The places of a cause (`Cause.path`) are places of this plan.
 
 意味: 閉包のノードが実際に評価する実行計画。読むビューの問い合わせを含み、条件は評価される場所に移してある。原因の場所は、この計画の
 中の位置である。 -/
-def plan (nodes : Closure) (node : String) : Option Rel :=
-  go [] nodes
-where
-  go : Views → Closure → Option Rel
-    | _, [] => none
-    | vs, (n, .view q _) :: rest => if n = node then some ((vs.plan q).push []) else go ((n, vs.plan q) :: vs) rest
-    | vs, (n, .table q _) :: rest => if n = node then some ((vs.plan q).push []) else go vs rest
+def plan (nodes : Closure) (node : String) : Option Rel := (writtenPlan nodes node).map (·.push [])
+
+/-- 意味: 原因の場所が実行計画 `p` の中で指すもの。演算と、その式。計画が無いか、式のエラーでなければ「なし」。 -/
+def placeIn (p : Option Rel) (c : Cause) : Option (Rel × Expr) :=
+  (p.bind (·.at c.path)).bind fun op => (c.expr.bind (op.exprs[·]?)).map (op, ·)
 
 /-- 意味: 原因の場所が指すもの。ノードの実行計画の演算と、その式。式のエラーでなければ「なし」。 -/
-def placeOf (nodes : Closure) (c : NodeCause) : Option (Rel × Expr) :=
-  ((plan nodes c.node).bind (·.at c.at_.path)).bind fun op => (c.at_.expr.bind (op.exprs[·]?)).map (op, ·)
+def placeOf (nodes : Closure) (c : NodeCause) : Option (Rel × Expr) := placeIn (plan nodes c.node) c.at_
 
 section
 variable {E : RunWorld}
@@ -346,11 +355,11 @@ theorem lookup_views_mem {t : String} {p : Rel} : ∀ {nodes : Closure} {vs : Vi
   | (_, .table ..) :: rest, _, hn, h => lookup_views_mem (nodes := rest) (fun hm => hn (List.mem_cons_of_mem _ hm)) h
 
 theorem plan_views {t : String} {p : Rel} : ∀ {nodes : Closure} {vs : Views}, (nodes.map (·.1)).Nodup → vs.lookup t = none →
-    (views vs nodes).lookup t = some p → plan.go t vs nodes = some (p.push [])
+    (views vs nodes).lookup t = some p → writtenPlan.go t vs nodes = some p
   | [], vs, _, h0, h => by simp [views, h0] at h
   | (n, .view q cols) :: rest, vs, hd, h0, h => by
     obtain ⟨hn, hd⟩ := List.nodup_cons.1 hd
-    unfold plan.go
+    unfold writtenPlan.go
     split
     · rename_i e
       subst e
@@ -361,7 +370,7 @@ theorem plan_views {t : String} {p : Rel} : ∀ {nodes : Closure} {vs : Views}, 
       exact plan_views hd (by simpa [List.lookup_cons, beq_eq_false_iff_ne.2 (Ne.symm e)] using h0) h
   | (n, .table q cols) :: rest, vs, hd, h0, h => by
     obtain ⟨hn, hd⟩ := List.nodup_cons.1 hd
-    unfold plan.go
+    unfold writtenPlan.go
     split
     · rename_i e
       subst e
@@ -383,14 +392,14 @@ theorem answerCauses_placed {cols : List SqlType} {db : Database} {ch : Choice} 
   · exact ownCauses_places x hx
 
 theorem nodeCauses_placed : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), (nodes.map (·.1)).Nodup →
-    ∀ c ∈ nodeCauses E vs nodes st db, c.node ∈ nodes.map (·.1) ∧ ∃ p db', plan.go c.node vs nodes = some p ∧
-      PlacedAt E db' p c ∧ ∀ n, n ∉ nodes.map (·.1) → db' n = db n
+    ∀ c ∈ nodeCauses E vs nodes st db, c.node ∈ nodes.map (·.1) ∧ ∃ p db', writtenPlan.go c.node vs nodes = some p ∧
+      PlacedAt E db' (p.push []) c ∧ ∀ n, n ∉ nodes.map (·.1) → db' n = db n
   | [], _, _, _, _, c, hc => nomatch hc
   | (n, .view q cols) :: rest, vs, st, db, hd, c, hc => by
     obtain ⟨hn, hd⟩ := List.nodup_cons.1 hd
     obtain ⟨hm, p, db', h1, h2, h3⟩ := nodeCauses_placed rest _ _ _ hd c hc
     have hne : n ≠ c.node := fun e => hn (e ▸ hm)
-    exact ⟨List.mem_cons_of_mem _ hm, p, db', by unfold plan.go; rw [ite_eq_right hne]; exact h1, h2,
+    exact ⟨List.mem_cons_of_mem _ hm, p, db', by unfold writtenPlan.go; rw [ite_eq_right hne]; exact h1, h2,
       fun m hm => h3 m fun h => hm (List.mem_cons_of_mem _ h)⟩
   | (n, .table q cols) :: rest, vs, st, db, hd, c, hc => by
     obtain ⟨hn, hd⟩ := List.nodup_cons.1 hd
@@ -398,11 +407,11 @@ theorem nodeCauses_placed : ∀ (nodes : Closure) (vs : Views) (st : Nat → Ste
     simp only at hc
     rcases List.mem_append.1 hc with hc | hc
     · obtain ⟨e, h⟩ := answerCauses_placed c hc
-      exact ⟨by simp [e], _, db, by unfold plan.go; rw [ite_eq_left e.symm], h, fun _ _ => rfl⟩
+      exact ⟨by simp [e], _, db, by unfold writtenPlan.go; rw [ite_eq_left e.symm], h, fun _ _ => rfl⟩
     · split at hc
       · obtain ⟨hm, p, db', h1, h2, h3⟩ := nodeCauses_placed rest _ _ _ hd c hc
         have hne : n ≠ c.node := fun e => hn (e ▸ hm)
-        refine ⟨List.mem_cons_of_mem _ hm, p, db', by unfold plan.go; rw [ite_eq_right hne]; exact h1, h2, fun m hm => ?_⟩
+        refine ⟨List.mem_cons_of_mem _ hm, p, db', by unfold writtenPlan.go; rw [ite_eq_right hne]; exact h1, h2, fun m hm => ?_⟩
         rw [h3 m fun h => hm (List.mem_cons_of_mem _ h)]
         have : m ≠ n := fun e => hm (e ▸ List.mem_cons_self)
         simp [Database.set, this]
@@ -427,7 +436,7 @@ theorem causes_place (E : RunWorld) (nodes : Closure) (target : String) (st : Na
       (∀ n, op.source = some n → ∃ t, db' n = some t ∧ ∃ r ∈ t, c.at_.row = r.full) ∧
       ∀ n, n ∉ nodes.map (·.1) → db' n = db n := by
   intro c hc hx
-  have key : ∃ p db', plan nodes c.node = some p ∧ PlacedAt E db' p c ∧ ∀ n, n ∉ nodes.map (·.1) → db' n = db n := by
+  have key : ∃ p db', writtenPlan nodes c.node = some p ∧ PlacedAt E db' (p.push []) c ∧ ∀ n, n ∉ nodes.map (·.1) → db' n = db n := by
     unfold causes at hc
     split at hc
     · split at hc
@@ -442,7 +451,7 @@ theorem causes_place (E : RunWorld) (nodes : Closure) (target : String) (st : Na
   obtain ⟨i, hi⟩ := Option.ne_none_iff_exists'.1 hx
   obtain ⟨path, op, e, h4, h5, h6, h7, h8⟩ := h2 i hi
   simp only [List.reverse_nil, List.nil_append] at h4
-  exact ⟨op, e, db', by simp [placeOf, h1, h4, h5, hi, h6], h7, h8, h3⟩
+  exact ⟨op, e, db', by simp [placeOf, placeIn, plan, h1, h4, h5, hi, h6], h7, h8, h3⟩
 
 end
 

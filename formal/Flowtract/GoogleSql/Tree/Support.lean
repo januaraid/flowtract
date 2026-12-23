@@ -567,7 +567,7 @@ def supportTableText : String :=
 
 /-- The same, for people (the reference of the catalog). -/
 def supportTableTextJa : String :=
-  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " の呼び出しと、これらの配列を含む、引数が 2 つまでの呼び出しである。**この範囲を超える型や長さは、載っていなくても対応していないとは限らない。** 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT は、載っていないが使える。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
+  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " の呼び出しと、これらの配列を含む、引数が 2 つまでの呼び出しである。この範囲を超える型や長さは、載っていなくても、対応していないとは限らない。 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT は、載っていないが使える。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
 
 -- What the two texts say of calls beyond the table.
 #guard ([⟨"GoogleSQL:$is_null", .row [] false, [.struct [("a", .int64)]], .bool⟩,

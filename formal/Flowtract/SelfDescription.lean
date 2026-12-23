@@ -3,6 +3,8 @@ import Flowtract.Translate.Document
 import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Tree.Table
 import Flowtract.GoogleSql.Tree.Support
+import Flowtract.GoogleSql.Tree.Forms
+import Flowtract.Translate.Phases
 import Flowtract.GoogleSql.PlainWords
 
 /-!
@@ -187,13 +189,35 @@ def queryParts (read : Bool) : List String :=
   -- the calls of aggregates and window functions are read inside their scans and have no rule of their own
   if read then yes else (words fun n => !readNodes.contains n && !"_function_call_node".toList.isSuffixOf n.toList).filter (!yes.contains ·)
 
+/-- 意味: パイプラインの形の例。名前と、対象のノード、閉包のノード。 -/
+def nodeForms : List (String × String × List RawNode) :=
+  let n (name : String) (k : Dependency.NodeKind) (inc : Option RawIncremental := none) : RawNode := ⟨name, k, [], [], some "", inc, [], []⟩
+  let step : RawIncremental := ⟨some "", none, .absent, .append, .allowed, none⟩
+  [("tables", "t", [n "t" .table]), ("a table over logical views and tables", "t", [n "v" .view, n "u" .table, n "t" .table]),
+   ("a logical view over input tables and other logical views as the target", "v", [n "w" .view, n "v" .view]),
+   ("a logical view as the target with a table of the project upstream", "v", [n "t" .table, n "v" .view]),
+   ("an incremental table, as the target or upstream", "t", [n "t" .incremental (some step)]),
+   ("a materialized view", "m", [n "m" (.other Dataform.materializedViewKind)]),
+   ("an operation (SQL of its own that writes a table)", "o", [n "o" .operation])]
+
+/-- 意味: パイプラインの形のうち、ノードの種類を調べる 2 つの判定（`supportedNodeKind` と `checkKinds`）が通すもの（`yes` が真）、または断るもの。 -/
+def nodeWords (yes : Bool) : List String :=
+  (nodeForms.filter fun (_, t, ns) => (ns.all (supportedNodeKind ·.kind) && (checkKinds t ns matches .ok _)) == yes).map (·.1)
+
 /-- What SQL this version can translate and verify, for a reader who has not run it yet. What is
-listed is computed from the tables the reader and the conversion use: the kinds of nodes
-(`readNodes`), the types (`GoogleSql.Tree.plainTypes`) and the functions; the types of the
-arguments are in the table of the signatures (`GoogleSql.Tree.supportTable`, member `functions` of
-the document). No list is kept here by hand; the refusal of `flowtract translate` decides. -/
+listed is computed from what the reader and the conversion do: the kinds of nodes of a query
+(`readNodes`), the forms of them (`GoogleSql.Tree.forms`, by converting an example of each), the constants
+(`GoogleSql.Tree.isWritten`), the kinds of tables (`nodeWords`), the types (`GoogleSql.Tree.plainTypes`) and
+the functions; the types of the arguments are in the table of the signatures
+(`GoogleSql.Tree.supportTable`, member `functions` of the document). By hand is only which forms are named;
+the refusal of `flowtract translate` decides. -/
 def supportedSql : List String :=
-  ["Parts of a query that are read: " ++ "; ".intercalate (queryParts true) ++ ". Some forms of a part are refused all the same (a kind of set operation or a frame of a window, for example); flowtract translate names the form and the reason. Not read in any form: " ++ "; ".intercalate (queryParts false) ++ ".",
+  let list := "; ".intercalate
+  ["Tables and views: " ++ list (nodeWords true) ++ ". Refused: " ++ list (nodeWords false) ++ ".",
+   "Parts of a query that are read: " ++ list (queryParts true) ++ ". Refused in every form: " ++ list (queryParts false) ++ ".",
+   "Of the parts that are read, these forms are converted: " ++ list (GoogleSql.Tree.formWords true) ++ ".",
+   "Of the parts that are read, these forms are REFUSED: " ++ list (GoogleSql.Tree.formWords false) ++ ". The two lists name the forms that matter most, not every one; flowtract translate names the form it refuses and the reason.",
+   "Constants written as, for example, " ++ ", ".intercalate (GoogleSql.Tree.constantWords true) ++ ". Refused: constants written as " ++ ", ".intercalate (GoogleSql.Tree.constantWords false) ++ ".",
    "Values of type " ++ ", ".intercalate (GoogleSql.Tree.plainTypes.map GoogleSql.Core.SqlType.text) ++ ", and ARRAY and STRUCT of these, NULL included. A table may have columns of other types as long as the query does not read them.",
    "Functions and operators: " ++ ", ".intercalate supportedFunctions ++ ". For which types of arguments, and in which use (with SAFE., with DISTINCT, as a window function and over which rows): the member functions of the JSON form of this description and of a work package.",
    "Any other function, a machine learning or AI function (ML.PREDICT, ML.GENERATE_EMBEDDING, ML.GENERATE_TEXT, …) and a function of the user can be used after the project declares a contract for it in Lean ([catalog] contracts in flowtract.toml): its types and what may be relied on. Nothing that the contract does not say is available to a proof, and that the real function keeps the contract has to be confirmed outside Flowtract.",
