@@ -173,7 +173,7 @@
 | REQ-11 の 15 | 実行時エラーの反例が原因を述べるとき、確認される内容は、その原因（ノード、クエリの箇所、行、エラーの種類）を含む | 14 | 覆っている | 利用シーンを書いた | 証明済み | 場所は、ノード、実行計画の中の位置、式の番号、式の中でエラーを起こす呼び出しの位置、行で表す。 | `Verify.runRefutes_cause`、＋`Verify.callOf_fact`、＋`Verify.sourceOf_fact`、＋`GoogleSql.Core.Closure.causes_err`、＋`Verify.counterexample_error_placed`、＋`GoogleSql.Core.Closure.causes_all`、`Verify.postRefutes_no_cause`、`Verify.Counterexample.toTree_injective` |
 | REQ-11 の 16 | 反例の実行が使う外部の処理の答えと実行日は、すべて反例のデータに書かれていて、答えは宣言された契約が許すものである | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`Verify.Counterexample.Presents.answers` |
 | REQ-11 の 17 | 具体的な行の上で計算した実行結果は、形式モデルが許す結果である | 15 | 覆っている | 利用シーンを書いた | 証明済み |  | ＋`Verify.Counterexample.presents_of`、＋`Verify.postRefutes_of`、＋`Verify.runRefutes_of`、＋`Verify.Counterexample.world_conforms` |
-| REQ-11 の 18 | 検査に通った反例は、仮想の入力テーブル・出力テーブル（または実行時エラー）・成り立たなかった条件として示す | 16 | 不足（小） | 表示を述べていなかった命題を外し、確かめ方を書いた | 実装に依存（機械の検査） | 命題が述べるのは、カタログの画面に、検証結果の挙げる反例と、その入力のすべての行と値と、確認された原因で失敗した呼び出しのオペランドの値があることである。 | ＋`Viewer.counterexample_there`、＋`Viewer.counterexample_input`、＋`Viewer.rows_there`、＋`Viewer.operand_said`、＋`Viewer.assumed_said`、＋`Viewer.early_said`、＋`Viewer.violated_condition`、＋`Viewer.confirmed_heading`、＋`Viewer.cause_said` |
+| REQ-11 の 18 | 検査に通った反例は、仮想の入力テーブル・出力テーブル（または実行時エラー）・成り立たなかった条件として示す | 16 | 不足（小） | 表示を述べていなかった命題を外し、確かめ方を書いた | 実装に依存（機械の検査） | 命題が述べるのは、カタログの画面に、検証結果の挙げる反例と、その入力のすべての行と値と、確認された原因で失敗した呼び出しのオペランドの値があることである。 | ＋`Viewer.counterexample_there`、＋`Viewer.counterexample_input`、＋`Viewer.rows_there`、＋`Viewer.operand_said`、＋`Viewer.assumed_said`、＋`Viewer.early_said`、＋`Viewer.violated_condition`、＋`Viewer.confirmed_heading`、＋`Viewer.cause_said`、＋`Viewer.unconfirmed_said`、＋`Viewer.marked_there`、＋`Viewer.past_condition` |
 
 ### REQ-12
 
@@ -544,8 +544,8 @@
 | REQ-53 の 6 | 画面は、契約に頼る証明済みを無条件の証明済みと違う印と言葉で示し、契約の名前を添え、外部で確認する前提を出どころとともに並べる | 無し | ― | 契約に頼る証明済みの印と件数、契約の名前を添える文、契約の一覧、前提の出どころを、状況のデータと画面の Lean の定義と定理にした | 一部を証明済み | 印が述べるのは、証明目標が契約を前提に含むことで、証明が契約を論理的に必要とすることではない。 | ＋`Viewer.never_unconditional`、＋`Verify.Status.requirementState_contracts`、＋`Viewer.contracts_carried`、＋`Viewer.contract_sign`、＋`Viewer.contract_headline`、＋`Viewer.contract_counts`、＋`Verify.Status.goalBreakdown_contracts`、＋`Viewer.contracts_said`、＋`Viewer.premise_there`、＋`Viewer.origins_differ` |
 | REQ-53 の 7 | 契約が変われば、保存した検証結果は、現在の対象と一致するとは示されない | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`Verify.Saved.corresponds_iff` |
 | REQ-53 の 8 | Flowtract が自分から加える前提は、使っている操作の、実行環境の容量についてのものだけである | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`GoogleSql.Core.Closure.sizes_enough`、＋`GoogleSql.Core.Closure.sizeFits_of_not_mem` |
-| REQ-53 の 9 | 宣言した契約が比較対象と違えば、強くなった場合も弱くなった場合も、前提の変更として知らせ、違いのある契約を挙げる | 要記入 | 要記入 | 要記入 | 要記入 | 契約が強くなったか弱くなったかは判定しない。 | ＋`DeclaredContracts.premiseChanged_iff`、＋`DeclaredContracts.compare_contracts`、＋`Viewer.contract_change_said` |
-| REQ-53 の 10 | 検証結果の無い検証対象があるときも、プロジェクトの宣言したどの契約も、概要に処理の名前とともに示す | 要記入 | 要記入 | 要記入 | 要記入 | どの検証対象が、どの契約に頼るかは、検証結果があるときだけ示す。 | ＋`Viewer.contracts_declared` |
+| REQ-53 の 9 | 宣言した契約が比較対象と違えば、強くなった場合も弱くなった場合も、前提の変更として知らせ、違いのある契約を挙げる | 無し | ― | 画面の再レビュー（R97）の指摘を受けて、条件と命題を加えた（17 回目の指示の作業） | 証明済み | 契約が強くなったか弱くなったかは判定しない。 | ＋`DeclaredContracts.premiseChanged_iff`、＋`DeclaredContracts.compare_contracts`、＋`Viewer.contract_change_said`、＋`Viewer.premise_warned`、＋`Viewer.premises_counted` |
+| REQ-53 の 10 | 検証結果の無い検証対象があるときも、プロジェクトの宣言したどの契約も、概要に処理の名前とともに示す | 無し | ― | 画面の再レビュー（R97）の指摘を受けて、条件と命題を加えた（17 回目の指示の作業） | 証明済み | どの検証対象が、どの契約に頼るかは、検証結果があるときだけ示す。 | ＋`Viewer.contracts_declared` |
 
 ## 除いた条件
 

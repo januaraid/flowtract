@@ -157,6 +157,9 @@ def assumedFailure (cause : Json) : Bool := J.s (J.get cause "error") "code" == 
 def rowMarked (ct cause : Json) : Bool :=
   (J.l ct "inputs").any fun t => J.s t "table" == J.s cause "sourceTable" && (J.l t "rows").any fun r => rowKey r == rowKey (causeRow cause)
 
+/-- Whether a counterexample assumes something about the run that its input does not fix: an answer of external processing, or a day. -/
+def assumesRun (ct : Json) : Bool := !(J.l (J.get ct "assumedAnswers") "answers").isEmpty || !(J.l ct "days").isEmpty
+
 /-- What was confirmed about a violation: the step and the row of an error the model confirmed, that a contract permits an assumed
 failure, or only that the condition is violated. -/
 def causeView (ct : Json) (early : Bool) : H :=
@@ -168,7 +171,7 @@ def causeView (ct : Json) (early : Bool) : H :=
     [h5 "契約が許す失敗", el .div (el .p (Node.text "仮定した応答です。" :: stepText cause
       ++ [.text " の契約は失敗を許しているため、この入力に対して実行が失敗し得ます。実際の処理が失敗したことを観測したものではありません。"]) :: row)]
   else if J.has cause "confirmedByKernel" then
-    let end' := if early then "このエラーになり得ます。" else "このエラーになります。"
+    let end' := if early || assumesRun ct then "このエラーになり得ます。" else "このエラーになります。"
     [h5 "確認された原因", el .div ([el .p (Node.text (if rowMarked ct cause then "印（◀）の行から " else if (J.l cause "row").isEmpty then "処理の途中で、" else "処理の途中の次の行から ")
             :: stepText cause ++ (if J.has place "callText" then
           .text " を計算するとき、" :: code (J.s place "callText") "cxval" :: operandsText cause ++ [.text (" が" ++ end')] else [.text (" を計算するときに、" ++ end')] : H))]
@@ -228,7 +231,7 @@ def Ctx.cxView (c : Ctx) (k : String) (condition : Node) (x sr : Json) (i : Nat)
           ++ when (!ds.isEmpty) [el .p ["列の名前は仕様のものです。SQL の出力の列は、次の位置で仕様と違います。"], columnDifferences ds "仕様" "SQL"]
           ++ [rowsTable (J.l out "columns") (J.l out "columnTypes") (J.l out "rows") none]
         else [h5 "実行時エラー", el .p [if known && J.some? error then jaInline sr (J.s error "text")
-          else if kind == "failure" then "実行は失敗し、結果は書かれません。" else jaInline sr (if J.has out "text" then J.s out "text" else kind)]])
+          else if kind == "failure" then "許される実行の 1 つが失敗し、その実行の結果は書かれません。" else jaInline sr (if J.has out "text" then J.s out "text" else kind)]])
     ++ causeView ct early
     ++ when early [el .p ["この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。"] "" [.mark .role "early"]]
     ++ c.sqlView k sr (if known then J.s cause "node" else "")

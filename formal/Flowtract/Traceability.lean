@@ -1717,9 +1717,9 @@ def requirements : List Entry := [
             { what := "報告と画面の反例に、入力、出力または実行時エラー、成り立たなかった条件が並び、実データで見つかった不具合と読めないこと"
               how := "scripts/check_counterexample.py で、反例の出る場面を製品で動かし、報告に並ぶ内容を確かめる。画面は、反例のあるサンプルのページを開いて読む" }]
           technical := "反例を作るのは外部の AI か人で、Flowtract は検査する。報告は、反した要件と条件、形式命題、最終成果物のテーブル、上流のテーブル、具体的な入力データ、成り立っている前提、期待される性質、形式モデルでの実際の結果、理由、形式モデルの上で確認した反例であることを書く。報告に書くデータは、カーネルが定理を受理したデータである（上の条件）。作成者の覚え書きは、確認していないものとして分けて書く。原因の分析や解釈は行わない（確認した原因の示し方は、原因の条件が扱う）。報告の文面そのものについての形式命題は無い。"
-          limits := "命題が述べるのは、カタログの画面に、検証結果の挙げる反例と、その入力のすべての行と値と、確認された原因で失敗した呼び出しのオペランドの値があることである。「違反した条件」として示す文が、反例の挙げる命題を今持っている条件の文であること（検証結果を保存した後に条件が増えても、記録された位置で別の条件を指さない）と、契約が許すために仮定した外部の処理の失敗が「確認された原因」の見出しのもとに無いことも、命題が述べる。画面の出力の表、実行時エラーの文、報告の文面は、命題に無く、検査スクリプトで確かめる。SQL に書かれた位置より早い評価に頼る反例には、実際の BigQuery がそう評価するとは限らないことが書かれていることも、命題が述べる。並ぶ反例が確認されたものであることと、内容がカーネルの確かめたデータであることは、条件 3 と条件 5 の命題が述べる。表や文が人に正しく伝わるかどうかは、命題では述べられない。" },
+          limits := "命題が述べるのは、カタログの画面に、検証結果の挙げる反例と、その入力のすべての行と値と、確認された原因で失敗した呼び出しのオペランドの値があることである。「違反した条件」として示す文が、反例の挙げる命題を今持っている条件の文であること（検証結果を保存した後に条件が増えても、記録された位置で別の条件を指さない）と、契約が許すために仮定した外部の処理の失敗が「確認された原因」の見出しのもとに無いことも、命題が述べる。原因が確認されていないときは、失敗する箇所や原因を特定していないと述べること、一致しない検証結果の記録では、現在の条件ではなく、記録された条件の文を示すことも、命題が述べる。画面の出力の表、実行時エラーの文、報告の文面は、命題に無く、検査スクリプトで確かめる。SQL に書かれた位置より早い評価に頼る反例には、実際の BigQuery がそう評価するとは限らないことが書かれていることも、命題が述べる。並ぶ反例が確認されたものであることと、内容がカーネルの確かめたデータであることは、条件 3 と条件 5 の命題が述べる。表や文が人に正しく伝わるかどうかは、命題では述べられない。" },
         statements := [``Flowtract.Viewer.counterexample_there, ``Flowtract.Viewer.counterexample_input, ``Flowtract.Viewer.rows_there, ``Flowtract.Viewer.operand_said, ``Flowtract.Viewer.assumed_said, ``Flowtract.Viewer.early_said, ``Flowtract.Viewer.violated_condition, ``Flowtract.Viewer.confirmed_heading,
-          ``Flowtract.Viewer.cause_said] }],
+          ``Flowtract.Viewer.cause_said, ``Flowtract.Viewer.unconfirmed_said, ``Flowtract.Viewer.marked_there, ``Flowtract.Viewer.past_condition] }],
     theorems := [``Flowtract.conflict_implies_unsound, ``Flowtract.Review.requirementVerdict_refuted, ``Flowtract.observeWith_refuted, ``Flowtract.verify_sound] },
   { id := "REQ-12",
     title := "形式化された条件ごとの結果を、証明済み・未証明・反例ありのいずれかとして示し、未証明の理由と処理の失敗を、反例と取り違えない形で別に示す",
@@ -4238,7 +4238,8 @@ def requirements : List Entry := [
             situation := "証明を通すために、外部の AI が、予測のスコアは NULL にならないという約束を契約に書き足している"
             wants := "SQL も要件も同じままで、保証が新しい約束に頼るようになったことに気付き、その約束を実際の処理が守るかを確かめる" }
           limits := "契約が強くなったか弱くなったかは判定しない。どの検証対象がどの処理を呼び出すかは SQL が無ければ分からないので、違いは、検証対象を持つすべての要件に挙げる。内容の違いは、契約の識別値（SHA-256）の違いで知る。" },
-        statements := [``Flowtract.DeclaredContracts.premiseChanged_iff, ``Flowtract.DeclaredContracts.compare_contracts, ``Flowtract.Viewer.contract_change_said] },
+        statements := [``Flowtract.DeclaredContracts.premiseChanged_iff, ``Flowtract.DeclaredContracts.compare_contracts, ``Flowtract.Viewer.contract_change_said,
+          ``Flowtract.Viewer.premise_warned, ``Flowtract.Viewer.premises_counted] },
       { title := "検証結果の無い検証対象があるときも、プロジェクトの宣言したどの契約も、概要に処理の名前とともに示す",
         description := {
           summary := "契約は、証明の前から、要件とともにレビューする前提である。検証結果が無くても、概要で、どの処理について契約を宣言しているかを知り、契約の定義へ移れる。"

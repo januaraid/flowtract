@@ -303,9 +303,9 @@ class Facts:
         if end["kind"] == "success":
             out += [fact(at + ["出力データ"], [[end["table"]]], "div.meta > code"), *table("出力データ", 0, end["columns"], end["rows"]), {"at": at + ["実行時エラー"], "none": True}]
         else:
-            out.append(fact(at + ["実行時エラー"], [[ja.get(cause["error"]["text"], cause["error"]["text"]) if cause and cause.get("error") else ""]], "p", count=True))
+            out.append(fact(at + ["実行時エラー"], [[ja.get(cause["error"]["text"], cause["error"]["text"]) if cause and cause.get("error") else "許される実行の 1 つが失敗し、その実行の結果は書かれません。" if end["kind"] == "failure" else ""]], "p", count=True))
         marked = cause and any(x["table"] == source and any([value(v) for v in r] == cells for r in x["rows"]) for x in ct["inputs"])
-        may = "このエラーになり得ます" if (ct.get("evaluation") or {}).get("reference") == "earlyEvaluation" else "このエラーになります"
+        may = "このエラーになり得ます" if (ct.get("evaluation") or {}).get("reference") == "earlyEvaluation" or (ct.get("assumedAnswers") or {}).get("answers") or ct.get("days") else "このエラーになります"
         assumed = cause and (cause.get("error") or {}).get("code") == "externalFailure"
         if assumed:
             # an answer the counterexample assumes is no confirmed cause

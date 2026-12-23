@@ -266,6 +266,9 @@ reading_phrase vwLevelDepth (l : Level) : "段{l}までに開く行の深さの�
 reading_phrase vwCxView (c : Ctx) (k : String) (v : Node) (x r : Adapter.Json) (i : Nat) : "{c}で作った、反例{x}の表示（名前：{k}、違反した条件の文：{v}、検証結果：{r}、位置：{i}）" := c.cxView k v x r i
 reading_phrase vwCauseView (x : Adapter.Json) (e : Bool) : "反例の内容{x}の、確認されたことの部分（早い評価に頼るか：{e}）" := causeView x e
 reading_phrase vwAssumedFailure (x : Adapter.Json) : "原因{x}が、仮定した外部の処理の失敗であることの印" := assumedFailure x
+reading_phrase vwAssumesRun (x : Adapter.Json) : "反例の内容{x}が、外部の処理の答えか実行日を仮定していることの印" := assumesRun x
+reading_phrase vwNoneListed (x : Adapter.Json) : "違いのある要件が無いときに、比較の記録{x}について述べる文" := noneListed x
+reading_phrase vwSubstanceOf (D : Delta) (k : String) : "{D}の、索引名{k}の要件の、保証に関わる変更の種類の並び" := substanceOf D k
 reading_phrase vwRowMarked (x y : Adapter.Json) : "反例の内容{x}の入力に、原因{y}の行として印の付く行があることの印" := rowMarked x y
 reading_phrase vwErrorCode (e : GoogleSql.Core.Err) : "エラー{e}をデータに書く名前" := Verify.errorCode e
 reading_phrase vwProvedAny (r : Adapter.Json) : "検証結果{r}に、証明済みの命題か正常実行があることの印" := provedAny r
@@ -539,6 +542,11 @@ reading_names Flowtract.Viewer.confirmed_heading : ct => "反例の内容", earl
 reading_names Flowtract.Viewer.violated_condition : chosen => "指した条件", x => "条件のデータ", dg => "宣言識別子", s => "命題項目", d => "宣言のデータ", p => "命題記録", st => "状況記録", e => "命題の結果", y => "反例のデータ", m => "反例の番号"
 reading_names Flowtract.Viewer.contracts_declared : x => "宣言した契約", t => "検証対象の項目"
 reading_names Flowtract.Viewer.contract_change_said : x => "違いのある契約"
+reading_names Flowtract.Viewer.unconfirmed_said : sr => "検証結果", v => "条件の文"
+reading_names Flowtract.Viewer.marked_there : sr => "検証結果", v => "条件の文", cause => "原因の記録", n => "行の位置"
+reading_names Flowtract.Viewer.past_condition : chosen => "指した条件", ts => "検証対象の状況", rec => "要件の記録", x => "反例のデータ", m => "反例の番号", sr => "検証結果", n => "反例の表示"
+reading_names Flowtract.Viewer.premise_warned : s => "変更の種類"
+reading_names Flowtract.Viewer.premises_counted : s => "変更の種類", x => "要件の項目", n => "件数"
 reading_names Flowtract.Viewer.rows_said : name => "検証対象の名前", title => "検証対象の題名", ts => "検証対象の状況"
 reading_names Flowtract.Viewer.normal_said : chosen => "指した条件", ts => "検証対象の状況"
 reading_names Flowtract.Viewer.unproved_why : name => "命題名", st => "状況記録"

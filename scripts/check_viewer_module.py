@@ -9,7 +9,8 @@ identity: the module in the repository (crates/flowtract-core/assets/viewer.wasm
    build (formal/Flowtract, the build files, the toolchain) and the notices of what is linked into it: a change of one without a new module fails here, on every
    system and without a WebAssembly toolchain. `identity --write <built module>` puts a built module into the repository and
    writes the pins. It builds the Lean definitions first and refuses a module that was made from other C than theirs: the C that
-   lies in the build directory may be that of an earlier or a tried state of the source.
+   lies in the build directory may be that of an earlier or a tried state of the source. The list of that C (`.c.txt` beside
+   the module, written by viewer/build.py) begins with the SHA-256 of the module it was written with.
 inputs: prints the identity of those inputs, the key of the cache in the workflow.
 replay: what no proof covers between the definitions and the screen, in one run of a browser:
    replayed  every answer the module gave in the browser has the bytes the same definitions give in Lean's native code
@@ -72,6 +73,9 @@ def identity(args):
             sys.exit("check_viewer_module.py: identity --write <built module>")
         subprocess.run(["lake", "build", "Flowtract.Viewer.Entry"], cwd=REPO / "formal", check=True, stdout=subprocess.DEVNULL)
         used = [x.split("  ") for x in Path(args[0]).with_suffix(".c.txt").read_text(encoding="utf-8").splitlines()]
+        if used[:1] != [[sha(args[0]), Path(args[0]).name]]:
+            sys.exit("check_viewer_module.py: the list of C beside the module is not the one written with it")
+        used = used[1:]
         ir = REPO / "formal" / ".lake" / "build" / "ir"
         stale = [m for v, m in used if sha(ir / (m.replace(".", "/") + ".c")) != v]
         if stale or not used:

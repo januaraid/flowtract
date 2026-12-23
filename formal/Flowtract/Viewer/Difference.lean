@@ -531,6 +531,12 @@ def declChanges : H := wait do
             (if (J.strs (J.get dc "added")).contains n then "added" else if (J.strs (J.get dc "removed")).contains n then "removed" else "changed")])) "names"])
       "" false [.mark .texts ""]]
 
+/-- What the difference says where no requirement is in one of its lists: a change of the declared schemas or contracts, or that they
+could not be compared, is not denied. -/
+def noneListed (df : Json) : String :=
+  if J.has (J.get df "schemas") "premiseChanged" || J.has (J.get df "contracts") "premiseChanged" then "要件の条件、形式命題、前提の書かれ方に違いはありません。"
+  else "要件の条件、形式命題、前提、それらが参照する宣言に違いはありません。"
+
 def diffPage : Node :=
   let P := c.P
   let df := D.df
@@ -575,7 +581,7 @@ def diffPage : Node :=
     ++ schemaDiff c D
     ++ contractDiff c D
     ++ [meta' ["書かれたものと構造の違いです。意味が変わったかどうかは、内容を読んで判断してください。"]]
-    ++ (if !lists.isEmpty then lists else [el .p [if schOpen || conOpen then "要件の条件、形式命題、前提の書かれ方に違いはありません。" else "要件の条件、形式命題、前提、それらが参照する宣言に違いはありません。"]])
+    ++ (if !lists.isEmpty then lists else [el .p [noneListed df]])
     ++ when (!(J.l gd "added" ++ J.l gd "removed" ++ gmore ++ links).isEmpty) [el .h2 ["目的・目標・手段の違い"],
         el .ul ((J.l gd "added").map (fun g => el .li [markSpan "added", tn (" " ++ goalWords g)])
           ++ (J.l gd "removed").map (fun g => el .li [markSpan "removed", tn (" " ++ goalWords g)]) ++ gmore.map goalChanged
