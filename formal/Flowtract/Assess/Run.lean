@@ -374,7 +374,7 @@ def closureRawNodes {sha : ByteArray → String} (b : Base sha) (x : String) : L
   | none => (reachableNodes b.given b.content x).filterMap b.given.look
 
 /-- 意味: 対象 `t` についての変換を試みる。`blocked`（すでに妨げがある）なら試みない。渡されれば、何に頼るか。断られれば、その理由。 -/
-def tryTarget {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String) (pool : Pool)
+def tryTarget {sha : ByteArray → String} (b : Base sha) (once : Option (Converted sha b.shared)) (asked : Std.HashMap String String) (pool : Pool)
     (t : String) (C : List String) (blocked : Bool) : Option Rests × List Obstacle :=
   if blocked then (none, [])
   else match attempt sha b.shared once b.wantInc b.wantFr (targetInput b pool t C) with
@@ -384,7 +384,7 @@ def tryTarget {sha : ByteArray → String} (b : Base sha) (once : Option (Conver
         "the conversion of this target asks the analyzer something else than the diagnosis asked"⟩])
     | .error s => (none, [ofStop none s])
 
-theorem tryTarget_some {sha : ByteArray → String} {b : Base sha} {once : Option (Converted b.shared)} {asked : Std.HashMap String String}
+theorem tryTarget_some {sha : ByteArray → String} {b : Base sha} {once : Option (Converted sha b.shared)} {asked : Std.HashMap String String}
     {pool : Pool} {t : String} {C : List String} {blocked : Bool} {r : Rests} (h : (tryTarget b once asked pool t C blocked).1 = some r) :
     ∃ f tf T, attempt sha b.shared once b.wantInc b.wantFr (targetInput b pool t C) = .ok (f, tf, T) ∧ asAsked asked T.exchanges = true ∧
       r = Rests.of b.project.contracts T := by
@@ -404,7 +404,7 @@ theorem tryTarget_some {sha : ByteArray → String} {b : Base sha} {once : Optio
 
 意味: 対象 1 つの診断。妨げが一つも無いときに、`translate` の変換（`attempt`）をこの対象について行い、渡されるときだけ
 「変換できた」とし、何に頼るかを変換の結果から取り出す。断られれば、その理由を挙げる。`once` は、文ごとに 1 回だけ行った変換。 -/
-def judgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String) (pool : Pool)
+def judgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Converted sha b.shared)) (asked : Std.HashMap String String) (pool : Pool)
     (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) : TargetReport :=
   let artifact := b.reading.unsupported.map fun u =>
@@ -444,7 +444,7 @@ Nothing is said about any requirement: whether one can be proved is a different 
 * `reports` — ノードの診断
 * `final` — 最終のテーブルか
 * `n` — 対象のノード。例: `mart.valid_orders` -/
-theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String)
+theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (once : Option (Converted sha b.shared)) (asked : Std.HashMap String String)
     (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool) (n : RawNode)
     (h : .inRange ∈ (judgeOne b once asked pool reports final n).classes) :
     ∃ C format toFile T,
@@ -482,7 +482,7 @@ theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (once : O
     unfold Translate.step; rw [hT]
   exact ⟨hstep, fun _ hc => Translate.step_converts hstep hc⟩
 
-theorem judgeOne_below {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String)
+theorem judgeOne_below {sha : ByteArray → String} (b : Base sha) (once : Option (Converted sha b.shared)) (asked : Std.HashMap String String)
     (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) :
     (judgeOne b once asked pool reports final n).below =
@@ -492,7 +492,7 @@ theorem judgeOne_below {sha : ByteArray → String} (b : Base sha) (once : Optio
   split <;> rfl
 
 /-- 題名: 閉包のノードの妨げは、どれも対象の妨げであり、その区分は対象の区分に現れる -/
-theorem below_listed {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String)
+theorem below_listed {sha : ByteArray → String} (b : Base sha) (once : Option (Converted sha b.shared)) (asked : Std.HashMap String String)
     (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) (x : String) (hx : x ∈ (judgeOne b once asked pool reports final n).closure)
     (r : NodeReport) (hr : reports[x]? = some r) (ht : r.sort ≠ .test) (o : Obstacle) (ho : o ∈ r.obstacles) :
@@ -515,7 +515,7 @@ logical view over a table — is listed for the target, whatever else stands in 
 * `b`、`once`、`asked`、`pool`、`reports`、`final` — 診断の途中で決まったもの
 * `n` — 対象のノード
 * `o` — その確認による妨げ -/
-theorem closure_checked {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String)
+theorem closure_checked {sha : ByteArray → String} (b : Base sha) (once : Option (Converted sha b.shared)) (asked : Std.HashMap String String)
     (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) (o : Obstacle)
     (ho : o ∈ closureObstacles n.name (closureRawNodes b n.name)) :
@@ -554,8 +554,8 @@ def targetsOf {sha : ByteArray → String} (b : Base sha) : List RawNode :=
       (NodeSort.of n.kind).buildsRelation
 
 /-- 意味: 診断したノードの、作成のクエリを 1 回ずつ変換したもの。どの対象の変換にも使う。 -/
-def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option (Converted b.shared) :=
-  Converted.of b.shared (b.project.schemas.toList.map (·.2)) (fun n => pool[Translate.analyzeId n]?) b.nodes
+def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option (Converted sha b.shared) :=
+  Converted.of sha b.shared (b.project.schemas.toList.map (·.2)) (fun n => pool[Translate.namesId n]?) (fun n => pool[Translate.analyzeId n]?) b.nodes
 
 /-- 意味: ノードの診断がそろったあとの、結果。 -/
 def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool)

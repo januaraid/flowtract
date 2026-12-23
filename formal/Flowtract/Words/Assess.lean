@@ -36,10 +36,10 @@ reading_phrase asSharedNodes (s : Shared) : "{s}の、名前からノードを�
 reading_phrase asSharedBuild (sha : ByteArray → String) (i : Translate.StepInput) (r : Except String Adapter.Reading) :
   "引き渡し{i}と読み取り{r}から、対象によらない部分を 1 回だけ計算したもの（識別値の計算は{sha}）" := Shared.build sha i r
 reading_phrase asSharedOrder (s : Shared) : "{s}の、依存の順" := s.order
-reading_noun asConverted (s : Shared) : "文ごとに 1 回だけ行った変換（対象によらない部分は{s}）"
-  note "プロジェクトのノードの文を 1 回ずつ読んで変換した結果。どの対象の変換にも使い回す。" := Converted s
+reading_noun asConverted (sha : ByteArray → String) (s : Shared) : "文ごとに 1 回だけ行った変換（対象によらない部分は{s}、識別値の計算は{sha}）"
+  note "プロジェクトのノードの文を 1 回ずつ読んで変換した結果。どの対象の変換にも使い回す。" := Converted sha s
 reading_phrase asBaseOnce {sha : ByteArray → String} (b : Base sha) (pool : Pool) : "{b}のノードの文を、答え{pool}を使って 1 回ずつ変換したもの" := b.once pool
-reading_phrase asAttempt (sha : ByteArray → String) (s : Shared) (c : Option (Converted s)) (a b : Bool) (j : Translate.StepInput) :
+reading_phrase asAttempt (sha : ByteArray → String) (s : Shared) (c : Option (Converted sha s)) (a b : Bool) (j : Translate.StepInput) :
   "{s}と{c}を使って、引き渡し{j}の変換を行った結果（識別値の計算は{sha}、増分更新の結果が与えられたかは{a}、完全再作成の結果が与えられたかは{b}）" := attempt sha s c a b j
 reading_phrase asSameProject (i j : Translate.StepInput) : "{i}と{j}は、対象のほかは同じ引き渡しである"
   note "成果物、スキーマ、契約、解析器、記述子集合が同じであること。対象と、答えの一覧は違ってよい。" := SameProject i j
@@ -101,7 +101,7 @@ reading_phrase asTargetMarks (t : TargetReport) : "{t}に付いた印の一覧" 
 reading_phrase asTargetJson (t : TargetReport) : "対象ごとの診断{t}を書いた JSON" := targetJson t
 reading_phrase asRestsText (t : TargetReport) : "文字の出力で、{t}の行に続けて書く行の一覧" := restsText t
 reading_phrase asSummarised {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) : "{r}のうち、集計する対象の一覧（始まりは{b}）" := summarised b r
-reading_phrase asJudgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String) (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool) (n : Adapter.RawNode) :
+reading_phrase asJudgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Converted sha b.shared)) (asked : Std.HashMap String String) (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool) (n : Adapter.RawNode) :
   "{n}を対象とする診断（始まりは{b}、1 回だけ行った変換は{once}、送った要求は{asked}、答えは{pool}、ノードの診断は{reports}、最終のテーブルかは{final}）" := judgeOne b once asked pool reports final n
 reading_phrase asTargetInput {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : String) (C : List String) :
   "対象{t}についての translate への引き渡し（始まりは{b}、答えは{pool}のうち{C}のノードのもの）" := targetInput b pool t C

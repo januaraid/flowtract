@@ -1,6 +1,7 @@
 import Flowtract.Translate
 import Std.Data.HashMap
 import Flowtract.GoogleSql.Tree.Extend
+import Flowtract.Assess.Kept
 
 /-!
 # Flowtract.Assess.Once — every statement is read and converted once per run
@@ -41,12 +42,6 @@ theorem declared_contract (cs : List ContractDecl) (tables : String → Option L
         simpa [hu] using ih
       · simp [hu, ← h, hc]
     · cases hu : uses c.callee <;> simp [hu, hc, h] <;> simpa using ih
-
-/-- 意味: 2 つのバイト列が等しいか。同じ値を指していれば、中身を比べずに済む。 -/
-def sameBytes (a b : ByteArray) : Bool := withPtrEq a b (fun _ => decide (a = b)) (by intro h; simp [h])
-
-theorem sameBytes_iff {a b : ByteArray} : sameBytes a b = true ↔ a = b := by
-  simp [sameBytes, withPtrEq]
 
 /-- What the statement of one node became in this run.
 
@@ -199,9 +194,9 @@ def plainly (responses : List Response) (visible : String → Option Layout) (no
 
 /-- 意味: ノードについて 1 回だけ行った変換が、同じ SQL と同じ答えについてのもので、いま見えるテーブルに合うなら、それを使う。そうでなければ、
 `translate` の関数で読んで変換する。 -/
-def answered (once : String → Option (Once ds cs)) (responses : List Response) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) :
+def answered (once : String → Option (Once ds cs)) (look : String → Option Response) (responses : List Response) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) :
     M (Option (Answered ds cs)) :=
-  match once node, responses.find? (·.id == r.id) with
+  match once node, look r.id with
   | some o, some ⟨_, .answer 0 payload⟩ =>
     if sameBytes o.payload payload = true ∧ o.sql = sql ∧ r.entry = .analyze ∧ o.fits visible (fun _ => true) = true then
       .ok (some ⟨o.payload, o.stmt, o.columns, o.plan, some o, by simp⟩)
@@ -211,23 +206,20 @@ def answered (once : String → Option (Once ds cs)) (responses : List Response)
 /-- What of an answer the conversion uses. -/
 def Answered.said (a : Answered ds cs) : ByteArray × Stmt × List (String × SqlType) × Rel := (a.payload, a.stmt, a.columns, a.plan)
 
-theorem answered_eq (once : String → Option (Once ds cs)) (responses : List Response) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) :
-    (answered once responses visible node sql r).map (·.map (·.said)) =
+theorem answered_eq (once : String → Option (Once ds cs)) {look : String → Option Response} {responses : List Response}
+    (hl : ∀ id, look id = responses.find? (·.id == id)) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) :
+    (answered once look responses visible node sql r).map (·.map (·.said)) =
       (plainly (ds := ds) (cs := cs) responses visible node sql r).map (·.map (·.said)) := by
   unfold answered
   split
   · rename_i o id payload _ hr
     split
     · rename_i h
+      rw [hl] at hr
       obtain ⟨h1, h2, h3, h4⟩ := h
       have h1 := sameBytes_iff.1 h1
-      have : Translate.answerOf ds responses node r = .ok (some (o.tree, o.payload)) := by
-        unfold Translate.answerOf
-        rw [hr, h3, ← h1]; dsimp only
-        split
-        · rename_i h; cases h
-        · rename_i h; cases h; rw [o.decoded]
-        all_goals first | exact absurd rfl (by assumption) | (rename_i h; cases h; done) | (rename_i h; cases h; exact absurd rfl (by assumption))
+      have : Translate.answerOf ds responses node r = .ok (some (o.tree, o.payload)) :=
+        answerOf_ok (h1 ▸ hr) (by rw [h3]; exact o.decoded)
       unfold plainly
       rw [this]; dsimp only
       rw [← h2, Once.understood_eq h4]; rfl
@@ -235,16 +227,17 @@ theorem answered_eq (once : String → Option (Once ds cs)) (responses : List Re
   · rfl
 
 /-- What `translate` computes in each of the three cases. -/
-theorem answered_says (once : String → Option (Once ds cs)) (responses : List Response) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) :
-    match answered once responses visible node sql r with
+theorem answered_says (once : String → Option (Once ds cs)) {look : String → Option Response} {responses : List Response}
+    (hl : ∀ id, look id = responses.find? (·.id == id)) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) :
+    match answered once look responses visible node sql r with
     | .error e => Translate.answerOf ds responses node r = .error e ∨ ∃ m payload,
         Translate.answerOf ds responses node r = .ok (some (m, payload)) ∧ Translate.understood (declared cs visible fun _ => true) node sql m = .error e
     | .ok none => Translate.answerOf ds responses node r = .ok none
     | .ok (some a) => ∃ m, Translate.answerOf ds responses node r = .ok (some (m, a.payload)) ∧
         Translate.understood (declared cs visible fun _ => true) node sql m = .ok (a.stmt, a.columns, a.plan) := by
-  have key := answered_eq once responses visible node sql r
+  have key := answered_eq once hl visible node sql r
   revert key
-  generalize answered once responses visible node sql r = y
+  generalize answered once look responses visible node sql r = y
   unfold plainly
   cases h : Translate.answerOf ds responses node r with
   | error e => match y with
@@ -275,20 +268,21 @@ theorem answered_says (once : String → Option (Once ds cs)) (responses : List 
           exact ⟨m, by rw [h1], by rw [h', h2, h3, h4]⟩
 
 /-- `Translate.nodeStep`, with the statements that were converted once. -/
-def nodeStep (sha : ByteArray → String) (once : String → Option (Once ds cs)) (responses : List Response) (f : Fixed) (g : Dependency.Graph)
-    (p : Partial ds cs) (x : Mentioned) : M (Partial ds cs) :=
+def nodeStep {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) (look : String → Option Response)
+    (responses : List Response) (f : Fixed) (resolve : String → Option String) (p : Partial ds cs) (x : Mentioned) : M (Partial ds cs) :=
+  let k := keep x.node.name
   let deps := x.node.declaredDeps.filter (¬ f.external.contains ·)
   if !deps.all fun d => p.tables.any (·.table = d) then .ok p
   else
     let tables := deps.filterMap fun d => p.tables.find? (·.table = d)
-    match Translate.request ds tables cs x.node.name x.sql with
+    match request k tables x.node.name x.sql with
     | .error e => .error e
     | .ok r =>
-      match answered once responses p.visible x.node.name x.sql r with
+      match answered once look responses p.visible x.node.name x.sql r with
       | .error e => .error e
       | .ok none => .ok { p with needed := p.needed ++ [r] }
       | .ok (some a) =>
-          if !a.plan.tables.all ((x.names.filterMap g.resolve).contains ·) then
+          if !a.plan.tables.all ((x.names.filterMap resolve).contains ·) then
             Translate.stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
           else match x.node.declaredDeps.find? fun d => f.external.contains d && !a.plan.callees.any (fun c => c.fn = d || c.model = some d) with
             | some d => Translate.stopInput ("node " ++ x.node.name ++ " declares the dependency " ++ d ++ ", which its SQL does not call")
@@ -298,13 +292,16 @@ def nodeStep (sha : ByteArray → String) (once : String → Option (Once ds cs)
                 done := p.done ++ [⟨⟨x.node, x.sql, tables, a.stmt, a.columns.map (·.1), a.plan.callees.eraseDups, a.plan.tables.eraseDups⟩, a.once, a.same⟩]
                 needed := p.needed
                 exchanges := p.exchanges ++
-                  [⟨x.request.id, x.request.entry.name, sha x.request.payload, sha x.payload⟩, ⟨r.id, r.entry.name, sha r.payload, sha a.payload⟩] }
+                  [⟨x.request.id, x.request.entry.name, digest sha (k.map (·.askedDigest)) x.request.payload, digest sha (k.map (·.answerDigest)) x.payload⟩, 
+                    ⟨r.id, r.entry.name, digest sha (k.map (·.requestDigest)) r.payload, digest sha (k.map (·.replyDigest)) a.payload⟩] }
 
-theorem nodeStep_eq (sha : ByteArray → String) (once : String → Option (Once ds cs)) (responses : List Response) (f : Fixed) (hf : f.contracts = cs)
+theorem nodeStep_eq {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) {look : String → Option Response}
+    {responses : List Response} (hl : ∀ id, look id = responses.find? (·.id == id)) (f : Fixed) (hf : f.contracts = cs)
     (g : Dependency.Graph) (p : Partial ds cs) (x : Mentioned) :
-    (nodeStep sha once responses f g p x).map (·.plain) = Translate.nodeStep sha ds responses f g p.plain x := by
+    (nodeStep once keep look responses f g.resolve p x).map (·.plain) = Translate.nodeStep sha ds responses f g p.plain x := by
   unfold nodeStep Translate.nodeStep
   dsimp only [Partial.plain]
+  simp only [request_eq, digest_eq]
   rw [hf]
   split
   · rename_i h; exact Eq.trans rfl (ite_eq_left h).symm
@@ -313,9 +310,9 @@ theorem nodeStep_eq (sha : ByteArray → String) (once : String → Option (Once
     | error e => rfl
     | ok r =>
       dsimp only
-      have key := answered_says once responses p.visible x.node.name x.sql r
+      have key := answered_says once hl p.visible x.node.name x.sql r
       revert key
-      cases answered once responses p.visible x.node.name x.sql r with
+      cases answered once look responses p.visible x.node.name x.sql r with
       | error e =>
         rintro (h | ⟨m, payload, h, h'⟩)
         · rw [h]; rfl
@@ -336,15 +333,16 @@ theorem nodeStep_eq (sha : ByteArray → String) (once : String → Option (Once
               · rename_i h1; cases h.symm.trans h1
               · simp only [Except.map, List.map_append, List.map_cons, List.map_nil]; rfl
 
-theorem steps_eq (sha : ByteArray → String) (once : String → Option (Once ds cs)) (responses : List Response) (f : Fixed) (hf : f.contracts = cs)
+theorem steps_eq {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) {look : String → Option Response}
+    {responses : List Response} (hl : ∀ id, look id = responses.find? (·.id == id)) (f : Fixed) (hf : f.contracts = cs)
     (g : Dependency.Graph) : ∀ (xs : List Mentioned) (p : Partial ds cs),
-    (xs.foldlM (nodeStep sha once responses f g) p).map (·.plain) = xs.foldlM (Translate.nodeStep sha ds responses f g) p.plain
+    (xs.foldlM (nodeStep once keep look responses f g.resolve) p).map (·.plain) = xs.foldlM (Translate.nodeStep sha ds responses f g) p.plain
   | [], _ => rfl
   | x :: xs, p => by
-    simp only [List.foldlM_cons, ← nodeStep_eq sha once responses f hf g p x]
-    cases nodeStep sha once responses f g p x with
+    simp only [List.foldlM_cons, ← nodeStep_eq once keep hl f hf g p x]
+    cases nodeStep once keep look responses f g.resolve p x with
     | error e => rfl
-    | ok p' => exact steps_eq sha once responses f hf g xs p'
+    | ok p' => exact steps_eq once keep hl f hf g xs p'
 
 /-! ### The conversion of the whole pipeline -/
 
@@ -430,18 +428,30 @@ theorem declared_all (tables : List Schema.Table) (cs : List ContractDecl) :
   rw [h]
   rfl
 
-/-- 意味: ノードを依存の順にたどり、それぞれの文を 1 回だけ読んで変換した表。`layouts` は、入力テーブルの列、`replies` は、ノードの名前から
-解析器の答えを引くもの。答えが無いか、断られる文は、表に入らない。 -/
-def convertedOnce (ds : Proto.Descriptors) (cs : List ContractDecl) (layouts : Std.HashMap String Layout) (replies : String → Option Translate.Reply)
-    (nodes : List Adapter.RawNode) : Std.HashMap String (Once ds cs) :=
-  (nodes.foldl (fun (tables, acc) n =>
+/-- 意味: ノードの文から 1 回だけ計算したもの。変換と、要求と答え。 -/
+structure Stock (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) where
+  once : Std.HashMap String (Once ds cs) := ∅
+  kept : Std.HashMap String (Kept sha ds cs) := ∅
+
+/-- 意味: ノードを依存の順にたどり、それぞれの文を 1 回だけ読んで変換した表。`tables` は、入力テーブル、`names` と `replies` は、ノードの
+名前から解析器の 2 つの答えを引くもの。答えが無いか、断られる文は、表に入らない。 -/
+def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) (tables : Std.HashMap String Schema.Table)
+    (names replies : String → Option Translate.Reply) (nodes : List Adapter.RawNode) : Stock sha ds cs :=
+  (nodes.foldl (fun (layouts, tables, acc) n =>
     match n.compiledSql, replies n.name with
     | some sql, some (.answer 0 payload) =>
-      match Once.of ds cs sql payload (n.declaredDeps.filterMap fun d => (tables[d]?).map (d, ·)) with
+      match Once.of ds cs sql payload (n.declaredDeps.filterMap fun d => (layouts[d]?).map (d, ·)) with
       | some o =>
-        (tables.insert n.name ⟨o.columns.map (·.1), o.columns.map (·.2), (List.range o.columns.length).map some⟩, acc.insert n.name o)
-      | none => (tables, acc)
-    | _, _ => (tables, acc)) (layouts, (∅ : Std.HashMap String (Once ds cs)))).2
+        let kept := match names n.name with
+          | some (.answer 0 answer) =>
+            match Kept.of sha ds cs n.name sql answer payload (n.declaredDeps.filterMap (tables[·]?)) with
+            | some k => acc.kept.insert n.name k
+            | none => acc.kept
+          | _ => acc.kept
+        (layouts.insert n.name ⟨o.columns.map (·.1), o.columns.map (·.2), (List.range o.columns.length).map some⟩,
+          tables.insert n.name (Translate.outputTable n.name o.columns), ⟨acc.once.insert n.name o, kept⟩)
+      | none => (layouts, tables, acc)
+    | _, _ => (layouts, tables, acc)) (tables.map fun _ => Translate.layout, tables, ({} : Stock sha ds cs))).2.2
 
 end
 end Flowtract.Assess

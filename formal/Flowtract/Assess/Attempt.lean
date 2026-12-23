@@ -11,7 +11,7 @@ import Flowtract.Assess.Once
 by recognising the whole artifact, ordering the whole project and reading the schemas again.
 
 `attempt` is `run` with these parts computed once (`Shared`), and with every statement read and
-converted once (`Flowtract.Assess.Once`). It decides nothing by itself:
+converted once (`Flowtract.Assess.Once`), its requests and digests likewise (`Flowtract.Assess.Kept`). It decides nothing by itself:
 **`attempt_eq` states that it is `Translate.run`**, for every input.
 -/
 
@@ -179,13 +179,13 @@ theorem judge_eq (inv : Cli.Invocation) (r : Reading) :
 /-- What the attempts for all targets of a project have in common.
 
 意味: プロジェクトのどの対象についても同じになる部分。成果物の読み取り、ノードを調べる表、依存の順、
-読み取った内容の欠陥、ノードの定義の識別値、解析器の束の検査の結果、スキーマの宣言、契約、記述子集合。 -/
+読み取った内容の欠陥、名前の表、解析器の束の検査の結果、スキーマの宣言、契約、記述子集合。 -/
 structure Shared where
   reading : Except String Reading
   nodes : Nodes
   order : Option (List String)
   problems : List AdapterError
-  digests : List String
+  names : Lookup.Names
   bundle : M Unit
   schemas : M (List Schema.Table × String)
   contracts : M (List ContractDecl)
@@ -204,7 +204,7 @@ def Shared.build (sha : ByteArray → String) (i : StepInput) (reading : Except 
     nodes := Nodes.of e
     order := Adapter.dependencyOrder e
     problems := Adapter.problems e
-    digests := e.nodes.map fun n => sha n.definition.canonical.toUTF8
+    names := Lookup.Names.of (e.nodes.map fun n => (n.name, n.aliases)) e.sources
     bundle := Translate.checkBundle sha i
     schemas := Translate.declaredSchemas sha i e
     contracts := Translate.contractsOf sha i
@@ -283,41 +283,39 @@ def fixed (s : Shared) (i : StepInput) : M Fixed := do
   let sqls ← Translate.nodeSqls nodes
   pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
 
-/-- `Translate.graphOf` with the digests of the definitions given. -/
-def graphOf (digests : List String) (content : Content) (mentioned : List Mentioned) : Dependency.Graph :=
-  let refsOf (node : String) : String → List String := fun _ =>
-    ((mentioned.find? fun x => x.node.name == node).map (·.names)).getD []
-  { nodes := List.zipWith (fun n d => Adapter.RawNode.toNode (refsOf n.name) (fun _ => d) n)
-      content.nodes digests
-    sources := content.sources }
+/-- 意味: 依存グラフのノードを名前で引く。SQL が挙げるテーブルは、表 `listed` から。定義の識別値は検査に要らないので、空にする。 -/
+def nodeOf (look : String → Option RawNode) (external : List String) (listed : Std.HashMap String Mentioned) (n : String) : Option Dependency.Node :=
+  (look n).map fun x =>
+    Adapter.RawNode.toNode (fun _ => ((listed[x.name]?).map (·.names)).getD []) (fun _ => "") (Translate.tablesOnly external x)
 
-/-- `Translate.prepared` with the digests of the definitions given. -/
-def prepared (digests : List String) (ds : Proto.Descriptors) (responses : List Translate.Response)
-    (f : Fixed) : M (List Mentioned × Dependency.Graph) := do
-  Translate.checkResponses (f.static.sqls.map (·.1)) responses
-  let asked ← Translate.namesRequests ds f.static.sqls
-  let mentioned ← Translate.roundA ds responses f.static.sqls asked
-  let content := { f.static.content with nodes := f.static.content.nodes.map (Translate.tablesOnly f.external) }
-  let g := graphOf digests content mentioned
-  if !Dependency.checkClosure g f.static.tr.name f.static.tr.closure then
-    Translate.stopInput (Translate.closureDiagnosis g f.static.tr.closure)
-  pure (mentioned, g)
+/-- `Translate.prepared`, with the shared parts and what was kept. Of the graph it hands on what the steps read. -/
+def prepared {sha : ByteArray → String} {ds : Proto.Descriptors} {cs : List ContractDecl} (s : Shared) (keep : String → Option (Kept sha ds cs))
+    (look : String → Option Translate.Response) (responses : List Translate.Response) (f : Fixed) : M (List Mentioned × (String → Option String)) := do
+  checkResponses (f.static.sqls.map (·.1)) responses
+  let asked ← namesRequests keep f.static.sqls
+  let mentioned ← roundA keep look responses f.static.sqls asked
+  let listed := Lookup.byName (fun m : Mentioned => m.node.name) mentioned
+  if !Lookup.checkClosure s.names (nodeOf s.nodes.look f.external listed) f.static.tr.name f.static.tr.closure then
+    let content := { f.static.content with nodes := f.static.content.nodes.map (Translate.tablesOnly f.external) }
+    Translate.stopInput (Translate.closureDiagnosis (Translate.graphOf sha content mentioned) f.static.tr.closure)
+  pure (mentioned, s.names.resolve)
 
 /-- Every statement of the project, converted once in this run.
 
 意味: プロジェクトの文を 1 回ずつ変換した結果。どの記述子集合と契約についてのものかの証明を伴う。 -/
-structure Converted (s : Shared) where
+structure Converted (sha : ByteArray → String) (s : Shared) where
   ds : Proto.Descriptors
   cs : List ContractDecl
   descriptors : s.descriptors = .ok ds
   contracts : s.contracts = .ok cs
-  once : Std.HashMap String (Once ds cs)
+  stock : Stock sha ds cs
 
-/-- 意味: `nodes`（依存の順）の文を 1 回ずつ変換する。`tables` は入力テーブル、`replies` は、ノードの名前から解析器の答えを引くもの。 -/
-def Converted.of (s : Shared) (tables : List Schema.Table) (replies : String → Option Translate.Reply) (nodes : List RawNode) : Option (Converted s) :=
+/-- 意味: `nodes`（依存の順）の文を 1 回ずつ変換する。`tables` は入力テーブル、`names` と `replies` は、ノードの名前から解析器の 2 つの答えを引くもの。 -/
+def Converted.of (sha : ByteArray → String) (s : Shared) (tables : List Schema.Table) (names replies : String → Option Translate.Reply)
+    (nodes : List RawNode) : Option (Converted sha s) :=
   match hd : s.descriptors, hc : s.contracts with
   | .ok ds, .ok cs => some ⟨ds, cs, hd, hc,
-      convertedOnce ds cs (tables.foldl (fun h t => h.insertIfNew t.table (Translate.layout t)) ∅) replies nodes⟩
+      convertedOnce sha ds cs (tables.foldl (fun h t => h.insertIfNew t.table t) ∅) names replies nodes⟩
   | _, _ => none
 
 /-- **The conversion of `translate` for one target of the project.** With the shared parts where
@@ -326,7 +324,7 @@ otherwise.
 
 意味: プロジェクトの対象 1 つについての、`translate` の変換。共通の部分と、1 回だけ行った変換 `c` を使い回すほかは、
 `Translate.run` と同じ（`attempt_eq`）。 -/
-def attempt (sha : ByteArray → String) (s : Shared) (c : Option (Converted s)) (wantInc wantFr : Bool) (i : StepInput) :
+def attempt (sha : ByteArray → String) (s : Shared) (c : Option (Converted sha s)) (wantInc wantFr : Bool) (i : StepInput) :
     M (Cli.Format × Bool × Translate.Delivered) :=
   match c with
   | none => Translate.run sha i
@@ -335,10 +333,11 @@ def attempt (sha : ByteArray → String) (s : Shared) (c : Option (Converted s))
       match fixed s i with
       | .error e => .error e
       | .ok f =>
-        match prepared s.digests c.ds i.responses f with
+        let responses := Lookup.byName (·.id) i.responses
+        match prepared s (c.stock.kept[·]?) (responses[·]?) i.responses f with
         | .error e => .error e
         | .ok mg =>
-          match mg.1.foldlM (nodeStep sha (c.once[·]?) i.responses f mg.2)
+          match mg.1.foldlM (nodeStep (c.stock.once[·]?) (c.stock.kept[·]?) (responses[·]?) i.responses f mg.2)
               (⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], []⟩ : Partial c.ds c.cs) with
           | .error e => .error e
           | .ok p =>
@@ -358,12 +357,49 @@ theorem fixed_contracts {s : Shared} {i : StepInput} {f : Fixed} {cs : List Cont
 
 /-! ## It is the conversion of `translate` -/
 
-theorem graphOf_eq (sha : ByteArray → String) (content : Content) (mentioned : List Mentioned) :
-    graphOf (content.nodes.map fun n => sha n.definition.canonical.toUTF8) content mentioned =
-      Translate.graphOf sha content mentioned := by
-  unfold graphOf Translate.graphOf
-  simp only [List.zipWith_map_right, List.zipWith_self]
+theorem nodeOf_eq (sha : ByteArray → String) (e : Content) (external : List String) (mentioned : List Mentioned) (n : String) :
+    nodeOf (Nodes.of e).look external (Lookup.byName (fun m : Mentioned => m.node.name) mentioned) n =
+      ((Translate.graphOf sha { e with nodes := e.nodes.map (Translate.tablesOnly external) } mentioned).find? n).map fun x => { x with sqlDigest := "" } := by
+  unfold nodeOf Translate.graphOf Dependency.Graph.find?
+  rw [Nodes.of_look]
+  simp only [Lookup.byName_get, List.map_map, List.find?_map, Option.map_map]
   rfl
+
+theorem names_for (sha : ByteArray → String) (e : Content) (external : List String) (mentioned : List Mentioned) :
+    (Lookup.Names.of (e.nodes.map fun n => (n.name, n.aliases)) e.sources).For
+      (Translate.graphOf sha { e with nodes := e.nodes.map (Translate.tablesOnly external) } mentioned) := by
+  have h := Lookup.Names.of_for (Translate.graphOf sha { e with nodes := e.nodes.map (Translate.tablesOnly external) } mentioned)
+  have hn : (Translate.graphOf sha { e with nodes := e.nodes.map (Translate.tablesOnly external) } mentioned).nodes.map (fun n => (n.name, n.aliases)) =
+      e.nodes.map fun n => (n.name, n.aliases) := by
+    unfold Translate.graphOf
+    simp only [List.map_map]
+    rfl
+  rw [hn] at h
+  exact h
+
+theorem prepared_eq {sha : ByteArray → String} {ds : Proto.Descriptors} {cs : List ContractDecl} {s : Shared} {f : Fixed}
+    (hl : s.nodes = Nodes.of f.static.content)
+    (hn : s.names = Lookup.Names.of (f.static.content.nodes.map fun n => (n.name, n.aliases)) f.static.content.sources)
+    (keep : String → Option (Kept sha ds cs)) {look : String → Option Translate.Response} {responses : List Translate.Response}
+    (hr : ∀ id, look id = responses.find? (·.id == id)) :
+    prepared s keep look responses f = (Translate.prepared sha ds responses f).map fun x => (x.1, x.2.resolve) := by
+  unfold prepared Translate.prepared
+  simp only [checkResponses_eq, namesRequests_eq, roundA_eq keep hr, hl, hn]
+  cases Translate.checkResponses (f.static.sqls.map (·.1)) responses with
+  | error e => rfl
+  | ok u =>
+    simp only [bind, Except.bind]
+    cases Translate.namesRequests ds f.static.sqls with
+    | error e => rfl
+    | ok asked =>
+      dsimp only
+      cases Translate.roundA ds responses f.static.sqls asked with
+      | error e => rfl
+      | ok mentioned =>
+        dsimp only
+        have h := names_for sha f.static.content f.external mentioned
+        rw [Lookup.checkClosure_eq h (nodeOf_eq sha f.static.content f.external mentioned), h.resolve]
+        split <;> rfl
 
 theorem readAnswer_eq (sha : ByteArray → String) (i : StepInput) (wantInc wantFr : Bool) (ri : ReadInput)
     (ha : ri.artifacts = i.read.artifacts) (hw : sameWants ri wantInc wantFr = true) :
@@ -466,7 +502,7 @@ shared parts were computed from, whatever its target and command line.
 * `c` — 1 回だけ行った変換（あれば）。例: 同じプロジェクトのほかの対象のためにも使うもの
 * `wantInc`、`wantFr` — 増分・全件更新のコンパイル結果が指定されたか -/
 theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantFr : Bool)
-    (c : Option (Converted (Shared.of sha i wantInc wantFr))) (same : SameProject i j) :
+    (c : Option (Converted sha (Shared.of sha i wantInc wantFr))) (same : SameProject i j) :
     attempt sha (Shared.of sha i wantInc wantFr) c wantInc wantFr j = Translate.run sha j := by
   unfold attempt
   split
@@ -484,9 +520,7 @@ theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantF
           Proto.Descriptors.ofFileDescriptorSet j.descriptor := by
         show Proto.Descriptors.ofFileDescriptorSet i.descriptor = _
         rw [same.descriptor]
-      have hg : (Shared.of sha i wantInc wantFr).digests =
-          (f.static.content.nodes.map (Translate.tablesOnly f.external)).map fun n => sha n.definition.canonical.toUTF8 := by
-        show (contentOf (Adapter.recognise i.read wantInc wantFr)).nodes.map _ = _
+      have hg : contentOf (Adapter.recognise i.read wantInc wantFr) = f.static.content := by
         have hread : readAnswer (Shared.of sha i wantInc wantFr) (readInputOf j) = j.reading :=
           readAnswer_eq sha i wantInc wantFr (readInputOf j) same.artifacts hw
         have hrep : j.reading.report = some f.static.report := by
@@ -511,34 +545,27 @@ theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantF
                 | (cases h; exact hrep)
             · cases hx
           · cases hx
-        rw [reading_content (sha := sha) (rep := f.static.report) (by rw [hread]; exact hrep)]
-        rw [List.map_map]
-        rfl
+        exact reading_content (sha := sha) (rep := f.static.report) (by rw [hread]; exact hrep)
       have hj : Proto.Descriptors.ofFileDescriptorSet j.descriptor = .ok c.ds := hd.symm.trans c.descriptors
-      have hp : prepared (Shared.of sha i wantInc wantFr).digests c.ds j.responses f =
-          Translate.prepared sha c.ds j.responses f := by
-        have hq : ∀ m, graphOf (Shared.of sha i wantInc wantFr).digests
-            { f.static.content with nodes := f.static.content.nodes.map (Translate.tablesOnly f.external) } m =
-            Translate.graphOf sha
-              { f.static.content with nodes := f.static.content.nodes.map (Translate.tablesOnly f.external) } m :=
-          fun m => by rw [hg]; exact graphOf_eq sha _ m
-        unfold prepared Translate.prepared
-        simp only [hq]
+      have hr : ∀ id, (Lookup.byName (fun x : Translate.Response => x.id) j.responses)[id]? = j.responses.find? (·.id == id) :=
+        fun id => Lookup.byName_get _ _ id
+      have hp := prepared_eq (s := Shared.of sha i wantInc wantFr) (f := f) (ds := c.ds) (by rw [← hg]; rfl) (by rw [← hg]; rfl)
+        (c.stock.kept[·]?) hr
       have hf : f.contracts = c.cs := hcs c.contracts ((fixed_eq sha i j wantInc wantFr same hw).trans hst)
       rw [hj]; dsimp only
       rw [hp]
       cases Translate.prepared sha c.ds j.responses f with
       | error e => rfl
       | ok mg =>
-        dsimp only
-        have hs := steps_eq sha (c.once[·]?) j.responses f hf mg.2 mg.1
+        dsimp only [Except.map]
+        have hs := steps_eq (c.stock.once[·]?) (c.stock.kept[·]?) hr f hf mg.2 mg.1
           ⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], []⟩
         have h0 : (⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], []⟩ : Partial c.ds c.cs).plain =
             ⟨Translate.treeDecls f.static.sources f.contracts, f.static.sources, [], [], []⟩ := by
           rw [hf, ← declared_all]; rfl
         rw [h0] at hs
         rw [← hs]
-        generalize mg.1.foldlM (nodeStep sha (c.once[·]?) j.responses f mg.2) _ = y
+        generalize mg.1.foldlM (nodeStep (c.stock.once[·]?) (c.stock.kept[·]?) _ j.responses f mg.2.resolve) _ = y
         cases y with
         | error e => rfl
         | ok p =>
@@ -547,7 +574,7 @@ theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantF
   · rfl
 
 theorem attempt_of {sha : ByteArray → String} {i j : StepInput} {wantInc wantFr : Bool} {s : Shared} (hs : s = Shared.of sha i wantInc wantFr)
-    (c : Option (Converted s)) (same : SameProject i j) : attempt sha s c wantInc wantFr j = Translate.run sha j := by
+    (c : Option (Converted sha s)) (same : SameProject i j) : attempt sha s c wantInc wantFr j = Translate.run sha j := by
   subst hs; exact attempt_eq sha i j wantInc wantFr c same
 
 end Flowtract.Assess

@@ -1,5 +1,6 @@
 import Std.Data.HashMap.Lemmas
 import Std.Data.HashSet.Lemmas
+import Flowtract.Dependency
 
 /-!
 # Flowtract.Assess.Lookup — the searches of a diagnosis, by tables
@@ -222,5 +223,160 @@ theorem closureOk_eq (node external : String → Bool) (target : String) (C : Li
   · simp [hn]
 
 end Closure
+
+/-! ## The check of a closure against the dependency graph -/
+
+section Check
+open Flowtract.Dependency (Node Graph)
+
+/-- 意味: それぞれの名前（と別名）を持つノードの名前の一覧を引く表。 -/
+def bearers (nodes : List (String × List String)) : Std.HashMap String (List String) :=
+  nodes.foldr (fun n m => ((n.1 :: n.2).map fun k => (k, n.1 :: m.getD k [])).foldl (fun m x => m.insert x.1 x.2) m) ∅
+
+private theorem insert_pairs (x : String) (g : String → List String) (ks : List String) (m : Std.HashMap String (List String)) (k : String) :
+    ((ks.map fun k => (k, x :: g k)).foldl (fun m x => m.insert x.1 x.2) m).getD k [] =
+      if ks.contains k then x :: g k else m.getD k [] := by
+  induction ks generalizing m with
+  | nil => simp
+  | cons a ks ih =>
+    rw [List.map_cons, List.foldl_cons, ih, List.contains_cons]
+    by_cases h : ks.contains k = true
+    · simp only [h, Bool.or_true, ↓reduceIte]
+    · simp only [h, Bool.or_false, Std.HashMap.getD_insert, beq_iff_eq]
+      by_cases e : a = k
+      · subst e; simp
+      · simp [e, Ne.symm e]
+
+theorem bearers_get (nodes : List (String × List String)) (k : String) :
+    (bearers nodes).getD k [] = (nodes.filter fun n => n.1 == k || n.2.contains k).map (·.1) := by
+  induction nodes with
+  | nil => simp [bearers]
+  | cons n rest ih =>
+    have h : bearers (n :: rest) =
+      ((n.1 :: n.2).map fun k => (k, n.1 :: (bearers rest).getD k [])).foldl (fun m x => m.insert x.1 x.2) (bearers rest) := rfl
+    rw [h, insert_pairs n.1 (fun k => (bearers rest).getD k []), List.filter_cons, List.contains_cons, ih, Bool.beq_comm (a := k)]
+    split <;> rfl
+
+/-- What of a dependency graph does not depend on the statements: the names, the aliases and the sources.
+
+意味: 依存グラフのうち、SQL によらない部分の表。参照が指す相手、名前が外部入力か、ノードの名前に重複が無いか、外部入力の名前がノードの
+名前と重ならないか。 -/
+structure Names where
+  resolve : String → Option String
+  isSource : String → Bool
+  oneEach : Bool
+  apart : Bool
+
+def Names.of (nodes : List (String × List String)) (sources : List String) : Names :=
+  let named := bearers nodes
+  let single := setOf sources
+  let ids := nodes.map (·.1)
+  let isNode := setOf ids
+  { resolve := fun r => match named.getD r [] ++ (if single.contains r then sources.filter (· == r) else []) with | [x] => some x | _ => none
+    isSource := single.contains
+    oneEach := distinct ids
+    apart := sources.all fun s => !isNode.contains s }
+
+/-- 意味: 名前の表が、グラフ `g` のものであること。 -/
+structure Names.For (t : Names) (g : Graph) : Prop where
+  resolve : t.resolve = g.resolve
+  isSource : t.isSource = g.sources.contains
+  oneEach : t.oneEach = decide (g.nodes.map (·.name)).Nodup
+  apart : t.apart = g.sources.all fun s => g.nodes.all fun nd => nd.name != s
+
+theorem Names.of_for (g : Graph) : (Names.of (g.nodes.map fun n => (n.name, n.aliases)) g.sources).For g := by
+  refine ⟨funext fun r => ?_, funext fun r => setOf_contains _ r, ?_, ?_⟩
+  · have h1 : (if (setOf g.sources).contains r then g.sources.filter (· == r) else []) = g.sources.filter (· == r) := by
+      rw [setOf_contains]
+      split
+      · rfl
+      · rename_i h
+        symm
+        rw [List.filter_eq_nil_iff]
+        intro x hx e
+        rw [beq_iff_eq] at e
+        subst e
+        exact h (List.contains_iff_mem.2 hx)
+    unfold Names.of Graph.resolve Graph.candidates
+    dsimp only
+    rw [h1, bearers_get, List.filter_map, List.map_map]
+    rfl
+  · unfold Names.of
+    dsimp only
+    rw [distinct_eq, List.map_map]
+    rfl
+  · unfold Names.of
+    dsimp only
+    apply List.all_congr rfl
+    intro s
+    rw [setOf_contains, List.map_map, Bool.eq_iff_iff]
+    simp only [Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not, List.mem_map, List.all_eq_true, bne_iff_ne]
+    exact ⟨fun h nd hn e => h ⟨nd, hn, e⟩, fun h ⟨nd, hn, e⟩ => h nd hn e⟩
+
+/-- `Dependency.nodeOk`, by tables. `at_` gives the place of a name in the closure. -/
+def nodeOk (t : Names) (find : String → Option Node) (at_ : Std.HashMap String Nat) (n : String) : Bool :=
+  match find n with
+  | none => false
+  | some node =>
+    node.sqlRefs.all (fun r =>
+      match t.resolve r with
+      | some x => x != n && node.declaredDeps.contains x
+      | none => false) &&
+    (match node.incrementalRefs with
+     | none => node.kind != .incremental
+     | some refs => node.kind == .incremental && refs.all (fun r =>
+        match t.resolve r with
+        | some x => x == n || node.declaredDeps.contains x
+        | none => false)) &&
+    node.declaredDeps.all (fun d =>
+      (t.isSource d || (match at_[d]?, at_[n]? with | some i, some j => decide (i < j) | _, _ => false)) &&
+      node.allRefs.any (fun r => t.resolve r == some d))
+
+/-- 意味: `Dependency.checkClosure` と同じ検査を、表で行うもの（`checkClosure_eq`）。`find` は、名前からグラフのノードを引く。 -/
+def checkClosure (t : Names) (find : String → Option Node) (root : String) (S : List String) : Bool :=
+  let at_ := places S
+  let used := setOf (S.flatMap fun m => ((find m).map (·.declaredDeps)).getD [])
+  t.oneEach && distinct S && at_.contains root && t.apart && S.all (nodeOk t find at_) && S.all fun n => n == root || used.contains n
+
+theorem checkClosure_eq {t : Names} {g : Graph} (ht : t.For g) {find : String → Option Node}
+    (hf : ∀ n, find n = (g.find? n).map fun x => { x with sqlDigest := "" }) (root : String) (S : List String) :
+    checkClosure t find root S = Dependency.checkClosure g root S := by
+  unfold checkClosure Dependency.checkClosure
+  dsimp only
+  rw [ht.oneEach, ht.apart, distinct_eq]
+  have h1 : (places S).contains root = S.contains root := by
+    rw [Std.HashMap.contains_eq_isSome_getElem?, places_get]
+    split <;> simp_all
+  have h2 : S.all (nodeOk t find (places S)) = S.all (Dependency.nodeOk g S) := by
+    rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+    refine forall_congr' fun n => forall_congr' fun hn => ?_
+    rw [← Bool.eq_iff_iff]
+    have hn' : S.contains n = true := List.contains_iff_mem.2 hn
+    unfold nodeOk Dependency.nodeOk
+    rw [hf n, ht.resolve, ht.isSource]
+    cases g.find? n with
+    | none => rfl
+    | some node =>
+      dsimp only [Option.map]
+      congr 1
+      apply List.all_congr rfl
+      intro d
+      congr 2
+      rw [places_get, places_get, ite_eq_left hn']
+      cases S.contains d <;> rfl
+  have h3 : (S.all fun n => n == root || (setOf (S.flatMap fun m => ((find m).map (·.declaredDeps)).getD [])).contains n) =
+      S.all (Dependency.neededIn g root S) := by
+    apply List.all_congr rfl
+    intro n
+    unfold Dependency.neededIn
+    congr 1
+    rw [setOf_contains, Bool.eq_iff_iff]
+    simp only [List.contains_iff_mem, List.mem_flatMap, List.any_eq_true]
+    refine exists_congr fun m => and_congr_right fun _ => ?_
+    rw [hf m]
+    cases g.find? m <;> simp
+  rw [h1, h2, h3]
+
+end Check
 
 end Flowtract.Assess.Lookup
