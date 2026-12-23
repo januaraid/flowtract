@@ -154,7 +154,7 @@ theorem Goal.storedTables {D : Decls} {required : String → List Nat} {nodes : 
   have key : NoSize (runNodes E [] nodes st db).errs := by
     split at hsize
     · exact hsize
-    · exact fun k hk => hsize k (List.mem_cons_of_mem _ hk)
+    · exact fun k hk => hsize k (size_mem_noTable.2 hk)
   obtain ⟨h1, t, h2, h3⟩ := runNodes_steps nodes st hE hf hw (h E db hE hf hr ha) key
   simp only [h2]
   exact ⟨h1, h3⟩

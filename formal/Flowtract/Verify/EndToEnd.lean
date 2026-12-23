@@ -1,5 +1,6 @@
 import Flowtract.Verify.Run
 import Flowtract.Translate.Faithful
+import Flowtract.GoogleSql.Core.Proper
 
 /-!
 # Flowtract.Verify.EndToEnd — from the answers of this run to the statement about its SQL
@@ -38,6 +39,23 @@ open Flowtract.GoogleSql.Core Flowtract.Pipeline Flowtract.Translate
 variable {U : Type} {sha : ByteArray → String} {si : StepInput} {format : Cli.Format} {toFile : Bool}
 
 /-! ## The runs of the SQL -/
+
+/-- 題名: 今回の変換のモデルの実行で起こりうるエラーは、どれも SQL の処理が起こす種類である
+
+**No run of a delivered model meets a fault of the plan** (an unknown column or table, values of the wrong types), for input tables of
+the declared types and answers the contracts permit. So the goal of normal execution never fails for such a reason alone.
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換
+* `all` — プロジェクトの契約の定数
+* `E` — 実行の世界。例: 予測の関数が契約どおりに答える世界
+* `st` — エンジンの選択。例: 並べ替えをしない選択 -/
+theorem run_errors_of_sql {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+    (hc : T.ContractsOk all) {E : RunWorld} (hE : E.Conforms (T.decls all).contracts) {db : Database} (hf : (T.decls all).Fits db)
+    (st : Nat → Step) : ∀ e ∈ (Closure.run E T.closure T.target st db).errs, e.ofPlan = false := by
+  obtain ⟨_, hcs, _⟩ := step_contracts h
+  exact Closure.run_proper ((step_checked h).wellTyped hc) (GoogleSql.Tree.Pipeline.conv_target (step_converts h hcs)) hE hf st
 
 /-- **What the SQL of this run may leave in the target**, as the resolved trees say it. `E` gives the day and the
 answers of external processing.
@@ -228,9 +246,9 @@ theorem counterexample_run {T : Delivered} (h : step sha si = .done format toFil
     {F : FullTables U} (hF : F.Fits T.inputs) (hk : ∀ x ∈ T.inputs, F.kept x.table = cx.db x.table) :
     (cx.world base).Conforms ((modelOf T).contractsOf all) ∧ SqlRun sha si T (cx.world base) F (.ok t) := by
   obtain ⟨cs, hcs, -⟩ := step_contracts h
-  obtain ⟨-, st', hw⟩ := hp.written hr
+  obtain ⟨st', hw⟩ := hp.written hr
   have h1 := hw base
-  rw [ht] at h1
+  simp only [Counterexample.WrittenShows, ht] at h1
   refine ⟨hp.runs.world, cs, hcs, ?_⟩
   have := step_realized h hcs hc hp.runs.world hF hk hp.runs.input.1.fits st' h1.1
   rwa [show (T.closure.written (cx.world base) T.target st' cx.db).rows = t from h1.2] at this
@@ -240,8 +258,8 @@ theorem counterexample_run {T : Delivered} (h : step sha si = .done format toFil
 **A failing counterexample is a failure of the SQL**, not an artefact of the conversion: on every full tables whose view is the input of the
 data, on the same days and with the same answers to every call the contracts speak about, the resolved trees of this run permit an error.
 
-述べていないこと: 解析木の意味で許されるエラーが、反例の示すエラーと同じ種類で、同じ場所にあること（モデルが書かれた順の実行について記録するエラーには、
-条件で除かれる行を先に評価したときのものも入り、解析木の意味はそれを許さない）。早い評価に依る反例。BigQuery で再現すること。
+述べていないこと: 解析木の意味で許されるエラーが、反例の示すエラーと同じ種類で、同じ場所にあること（モデルの書かれた順の評価については
+`counterexample_error_placed` が述べる）。早い評価に依る反例。BigQuery で再現すること。
 
 変数:
 * `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
@@ -260,11 +278,47 @@ theorem counterexample_run_failed {T : Delivered} (h : step sha si = .done forma
       (∀ c ∈ (modelOf T).contractsOf all, ∀ s a, c.TypedArgs a → E.ext s c.callee a = (cx.world base).ext s c.callee a) ∧
       ∃ e', SqlRun sha si T E F (.error e') := by
   obtain ⟨cs, hcs, -⟩ := step_contracts h
-  obtain ⟨-, st', hw⟩ := hp.written hr
+  obtain ⟨st', hw⟩ := hp.written hr
   have h1 := hw base
-  rw [he] at h1
-  obtain ⟨E, h2, h3, h4, e', h5⟩ := step_failed h hcs hc hp.runs.world hF hk hp.runs.input.1.fits st' h1.1
+  simp only [Counterexample.WrittenShows, he] at h1
+  obtain ⟨-, ⟨c, h1, -⟩, -⟩ := h1
+  have ht := GoogleSql.Tree.Pipeline.conv_target (step_converts h hcs)
+  obtain ⟨E, h2, h3, h4, e', h5⟩ := step_failed h hcs hc hp.runs.world hF hk hp.runs.input.1.fits st'
+    (Bool.eq_false_iff.2 fun hk => List.ne_nil_of_mem h1 ((Closure.failures_told _ ht _ _).1 hk))
   exact ⟨E, h2, h3, h4, e', cs, hcs, h5⟩
+
+/-- 題名: 今回の変換のモデルについて確認された、エラーを示す反例の、示すエラーは、その実行の中のある場所が起こすもので、SQL の処理が起こす種類であり、書かれた順で起こると述べるなら、書かれた順の評価が結果を持たない原因の 1 つである
+
+**The kind of error a confirmed counterexample of this run shows is raised at a place of the query**: a node, an operator
+of its plan and, where it is an expression, the call and the row. It is never an entry that only says that a run
+failed, and never a fault of the plan; so an error shown as a division by zero is one, also where the data state no cause.
+For data that claim the evaluation as written, that evaluation has no result and this error is a reason: one that only an
+early evaluation of a row a condition drops could raise is not confirmed so. A stated cause is that of the same evaluation.
+
+述べていないこと: その場所がただ 1 つであること。データが原因を述べていない反例の、場所がどこか。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換。例: `DIV(10, 金額)` を出力するテーブルの変換
+* `all` — プロジェクトの契約の定数。例: 契約が無ければ空の一覧
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: 金額が 0 の注文 1 件と、0 による除算
+* `c` — データが述べた原因。例: 射影の 2 番目の式と、その行 -/
+theorem counterexample_error_placed {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+    {as : List AssumptionDef} {cx : Counterexample} (hr : runRefutes (modelOf T) all as cx) :
+    ∃ e, cx.shown = .failure e ∧ e.ofPlan = false ∧
+      (∃ base st, Runs (modelOf T) all as (cx.world base) cx.db st ∧
+        ∃ c ∈ Closure.causes (cx.world base) (modelOf T).nodes (modelOf T).target st cx.db, c.at_.err = e) ∧
+      (cx.reference = .written → ∃ E st, E.Conforms ((modelOf T).contractsOf all) ∧ ((modelOf T).written E cx.db st).ok = false ∧
+        (∃ c ∈ Closure.failures E (modelOf T).nodes (modelOf T).target st cx.db, c.at_.err = e) ∧
+        ∀ c, cx.cause = some c → c.at_.err = e ∧ c ∈ Closure.failures E (modelOf T).nodes (modelOf T).target st cx.db) := by
+  obtain ⟨_, hcs, _⟩ := step_contracts h
+  have ht := GoogleSql.Tree.Pipeline.conv_target (step_converts h hcs)
+  obtain ⟨e, he, h1, h2⟩ := runRefutes_placed ht hr
+  refine ⟨e, he, h1, h2, fun hw => ?_⟩
+  obtain ⟨e', he', E, st, h3, h4, -, h5⟩ := runRefutes_written ht hr hw
+  rw [he] at he'; cases he'
+  exact ⟨E, st, h3, h4, h5⟩
 
 /-- 題名: （カーネルの答えが正しいという仮定のもとで）確認された反例は、完全な入力テーブルを持つ入力で、要件に反する実行を示す
 

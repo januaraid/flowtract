@@ -792,7 +792,7 @@ theorem Closure.run_single {E : RunWorld} {n : String} {q : Rel} {cols : List Sq
     Closure.hasTable, List.any_cons, decide_true, Bool.not_false, Bool.and_self, Bool.true_or, Closure.runNodes]
   generalize (Views.plan [] q).answer cols (E.at n) db (st 0).choice n = d at hg
   constructor
-  · split <;> cases d.ok <;> simp
+  · split <;> cases d.ok <;> simp [Closure.subset_noTable]
   · intro h
     simp only [hg h, ↓reduceIte, Database.set, h, List.append_nil]
     exact ⟨trivial, ((st 0).stored.perm _).symm⟩

@@ -401,7 +401,7 @@ def headline (target : String) (o : Cli.Outcome) : String :=
 def inSqlSuccess : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them."
 
 /-- A run-time error of the evaluation as written (`counterexample_run_failed`). -/
-def inSqlFailure : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit a run-time error on such complete tables, not only the formal model made from them. That it is of the kind and at the place shown is confirmed for the formal model only: the errors the model notes for a run in the written order include those of an evaluation on rows a condition drops, which the statements read in that order do not permit."
+def inSqlFailure : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit a run-time error on such complete tables, not only the formal model made from them. That it is of the kind and at the place shown is confirmed for the formal model only: there the evaluation in the written order has no result, and the error shown is a reason of it."
 
 /-- A run that may rest on an earlier evaluation. -/
 def inSqlEarly : String := "The run is one of the formal model. That the resolved statements of the SQL permit it is proved only for a run in the written order, not for one that may rest on an earlier evaluation: the formal model drops no run that they permit, and may permit more."
@@ -605,7 +605,7 @@ def targetTypes (i : Input) : List String :=
 述べ、カーネルが受理した定理がモデルについて示した内容の一部である。それは、形式モデルの上に在る原因の
 1 つであり、唯一の原因ではない。 -/
 def causeScope : String :=
-  "This cause is part of what the Lean kernel confirmed: the data of the counterexample state it, and the accepted theorem proves for the model of this run that the stated error is possible at the stated place on the stated row (Flowtract.Verify.Counterexample.CauseHolds, part of Flowtract.Verify.runRefutes). The values of the operands of the failing call and the table the row is from, where they are shown, follow from this (Flowtract.Verify.callOf_fact, Flowtract.Verify.sourceOf_fact). It is ONE cause that exists in the formal model, not the only one: other rows, other places and other nodes may make the run fail as well, and nothing is said about them."
+  "This cause is part of what the Lean kernel confirmed: the data of the counterexample state it, and the accepted theorem proves for the model of this run that the stated error is possible at the stated place on the stated row; where the data claim the evaluation as written, that this evaluation has no result there and for this reason (Flowtract.Verify.Counterexample.CauseHolds and WrittenShows, parts of Flowtract.Verify.runRefutes). The values of the operands of the failing call and the table the row is from, where they are shown, follow from this (Flowtract.Verify.callOf_fact, Flowtract.Verify.sourceOf_fact). It is ONE cause that exists in the formal model, not the only one: other rows, other places and other nodes may make the run fail as well, and nothing is said about them."
 
 /-- What is said when the data of a failing run state no cause. -/
 def noCauseText : String :=
@@ -677,14 +677,14 @@ candidate was confirmed: only then is the cause a confirmed fact.
 意味: 失敗する実行について述べられた原因の文書。`confirmed` は、候補が確認されたかどうか。確認された
 ときに限り、原因は確認された事実である。 -/
 def causeJson (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSql.Core.NodeCause) : Json :=
-  let source := sourceOf i.model c
+  let source := cx.sourceOf i.model c
   let t := (source.map (tableColumnsOf i)).getD ([], [])
   .obj ([("confirmedByKernel", .bool confirmed)] ++
     causeMembers i.model (fun n => (tableColumnsOf i n).1) (nodeColumns i c.node) cx c ++
     -- the table the row is a row of (`sourceOf_fact`), and its columns
     [("sourceTable", optStr source), ("rowColumns", strs t.1), ("rowColumnTypes", strs t.2)] ++
     [("text", .str (if confirmed then causeScope
-      else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact."))])
+      else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact.")), ("namesText", .str namesScope)])
 
 /-- 意味: 反例が仮定した、外部の処理の答え 1 つの文書。答えが失敗なら `failure`。 -/
 def answerJson (x : ExternalAnswer) : Json :=
@@ -698,8 +698,8 @@ def answerJson (x : ExternalAnswer) : Json :=
 
 意味: 反例の実行が、条件を早く評価することに頼るかどうかを述べた文。頼る場合は、実際の BigQuery で起こるとは限らない理由になる。 -/
 def referenceText : Reference → String
-  | .written => "The same is shown by the run that evaluates every condition where the query has it; it does not rest on an earlier evaluation."
-  | .early => "The run may rest on the rule of the formal model that BigQuery may evaluate a condition or an expression earlier than the query has it, for example an expression on a row that a condition drops, or a subquery or an external call inside an IF, CASE, AND or OR that does not need it. The data do not claim that the evaluation in the written order shows the same; for a run-time error such a claim is not accepted where an expression of the pipeline contains a subquery or an external call. The documentation of BigQuery does not exclude such an evaluation; whether it happens for this SQL is not known."
+  | .written => "The same is shown by the run that evaluates every condition where the query has it; it does not rest on an earlier evaluation. For an error this means: that run has no result, and the error shown is a reason of it."
+  | .early => "The run may rest on the rule of the formal model that BigQuery may evaluate a condition or an expression earlier than the query has it, for example an expression on a row that a condition drops, or a subquery or an external call inside an IF, CASE, AND or OR that does not need it. The data do not claim that the evaluation in the written order shows the same; where a subquery or an external call inside an expression fails in the run, such a claim is not accepted. The documentation of BigQuery does not exclude such an evaluation; whether it happens for this SQL is not known."
 
 /-- 意味: 条件の評価の位置についての主張の、機械可読の名前。 -/
 def referenceCode : Reference → String
@@ -1589,7 +1589,7 @@ def causeLines (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleS
       "node " ++ c.node ++ "; " ++ placeText i.model (fun n => (tableColumnsOf i n).1) (nodeColumns i c.node) cx c ++
       (if c.at_.row.isEmpty then "" else "; row (" ++ ", ".intercalate (c.at_.row.map cellText) ++ ")") ++
       "; error: " ++ errorText c.at_.err] ++
-  (if confirmed then ["          " ++ causeScope] else [])
+  (if confirmed then ["          " ++ causeScope] else []) ++ ["          " ++ namesScope]
 
 def tableLines (indent : String) (columns : List String) (t : Table) : List String :=
   [indent ++ "columns: " ++ (if columns.isEmpty then "(by position)" else ", ".intercalate columns)] ++

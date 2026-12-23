@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Core.Operands
 
 The data of a counterexample name the place of an error and the row. From these the report computes which function
 fails there and the values of its operands (`Counterexample.callOf`), and which table the row is from
-(`sourceOf`). The theorems say that for a confirmed counterexample both are facts about its runs.
+(`Counterexample.sourceOf`). The theorems say that for a confirmed counterexample both are facts about its runs.
 -/
 
 namespace Flowtract.Verify
@@ -19,6 +19,16 @@ structure FailingCall where
   operands : List Expr
   values : List Value
 
+/-- **The plan the place of a cause is a place of**: the query as written for data that claim the evaluation as written, the
+plan with every condition at its place otherwise.
+
+意味: 反例が述べる場所を読む実行計画。書かれた順の評価で起こると主張するなら、条件を書かれた位置に置いたもの、そうでなければ、条件を
+評価される場所に移したもの。 -/
+def Counterexample.planOf (m : Model) (cx : Counterexample) (node : String) : Option Rel :=
+  match cx.reference with
+  | .written => Closure.writtenPlan m.nodes node
+  | .early => Closure.plan m.nodes node
+
 /-- **The call that fails, with the values of its operands on the stated row.** `none` where the place is no call
 of a function, or where a value depends on a day the data do not state.
 
@@ -28,7 +38,7 @@ of a function, or where a value depends on a day the data do not state.
 例: 式 `100 / amount` が、`amount` が `0` の行で失敗するなら、割り算と、値 `100`、`0`。 -/
 def Counterexample.callOf (m : Model) (cx : Counterexample) (c : NodeCause) : Option FailingCall :=
   if (m.nodes.map (·.1)).Nodup ∧ c.at_.err ≠ .typeMismatch then
-    ((Closure.placeOf m.nodes c).bind fun p => (p.2.at c.at_.sub).bind Expr.called).bind fun x =>
+    ((Closure.placeIn (cx.planOf m c.node) c.at_).bind fun p => (p.2.at c.at_.sub).bind Expr.called).bind fun x =>
       if Expr.readsDayList x.2 = false ∨ c.node ∈ cx.days.map (·.1) then
         (Expr.valuesOn ((cx.world plainWorld).day c.node) [] c.at_.row x.2).map (⟨x.1, x.2, ·⟩)
       else none
@@ -36,9 +46,9 @@ def Counterexample.callOf (m : Model) (cx : Counterexample) (c : NodeCause) : Op
 
 /-- 意味: 原因の行が、宣言された入力テーブルの行であるときの、そのテーブルの名前。閉包のノードのテーブルと、結合や集計を経た行に
 ついては「なし」。 -/
-def sourceOf (m : Model) (c : NodeCause) : Option String :=
+def Counterexample.sourceOf (m : Model) (cx : Counterexample) (c : NodeCause) : Option String :=
   if (m.nodes.map (·.1)).Nodup then
-    ((Closure.placeOf m.nodes c).bind (·.1.source)).filter (decide <| · ∉ m.nodes.map (·.1))
+    ((Closure.placeIn (cx.planOf m c.node) c.at_).bind (·.1.source)).filter (decide <| · ∉ m.nodes.map (·.1))
   else none
 
 section
@@ -54,6 +64,25 @@ theorem Counterexample.world_day (hw : cx.WellFormed m) {n : String} (hn : n ∈
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hn
     exact absurd (List.find?_eq_none.1 hf x hx) (by simp)
   | some x => simp only [hf, dite_eq_left (hw.2.2.2.1 x (List.mem_of_find?_eq_some hf))]
+
+/-- What a stated cause with an expression is, in either evaluation. -/
+theorem Counterexample.Presents.place (hp : cx.Presents m all as base st) (hd : (m.nodes.map (·.1)).Nodup) (hc : cx.cause = some c)
+    (hx : c.at_.expr ≠ none) (other : RunWorld) : ∃ (op : Rel) (e : Expr) (db' : Database),
+      Closure.placeIn (cx.planOf m c.node) c.at_ = some (op, e) ∧
+      (c.at_.sub, c.at_.err) ∈ e.raised ((cx.world other).day c.node) [] c.at_.row ∧
+      (∀ n, op.source = some n → ∃ t, db' n = some t ∧ ∃ r ∈ t, c.at_.row = r.full) ∧
+      ∀ n, n ∉ m.nodes.map (·.1) → db' n = cx.db n := by
+  cases hr : cx.reference with
+  | early =>
+    simp only [Counterexample.planOf, hr]
+    exact Closure.causes_place _ _ _ _ _ hd c (((hp.shows other).2 c hc).2 hr) hx
+  | written =>
+    simp only [Counterexample.planOf, hr]
+    obtain ⟨st', hw⟩ := hp.written hr
+    have h1 := hw other
+    simp only [Counterexample.WrittenShows, ((hp.shows other).2 c hc).1] at h1
+    obtain ⟨op, e, db', h2, h3, -, -, h4, h5⟩ := Closure.failures_place _ _ _ _ _ hd c (h1.2.2 c hc) hx
+    exact ⟨op, e, db', h2, h3, h4, h5⟩
 
 /-- 題名: 確認された反例が示す失敗する呼び出しは、書いていない実行日や答えが何であっても、示した値のオペランドで呼ばれ、示した種類のエラーになる
 
@@ -75,8 +104,8 @@ theorem callOf_fact (hp : cx.Presents m all as base st) (hc : cx.cause = some c)
       k.fn.app ((cx.world other).day c.node) k.values = .error c.at_.err := by
   simp only [Counterexample.callOf, Option.ite_none_right_eq_some, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hk
   obtain ⟨⟨hd, ht⟩, ⟨f, es⟩, ⟨⟨op, e⟩, hpl, hcall⟩, hday, vs, hvs, rfl⟩ := hk
-  have hx : c.at_.expr ≠ none := fun h => by simp [Closure.placeOf, h] at hpl
-  obtain ⟨op', e', _, h1, h2, -⟩ := Closure.causes_place _ _ _ _ _ hd c ((hp.shows other).2 c hc).2 hx
+  have hx : c.at_.expr ≠ none := fun h => by simp [Closure.placeIn, h] at hpl
+  obtain ⟨op', e', _, h1, h2, -⟩ := hp.place hd hc hx other
   rw [hpl] at h1; cases h1
   have hv : Expr.valuesOn ((cx.world other).day c.node) [] c.at_.row es = some vs := by
     rw [← hvs]
@@ -89,12 +118,12 @@ theorem callOf_fact (hp : cx.Presents m all as base st) (hc : cx.cause = some c)
 
 **The table shown for the row of a confirmed cause has this row in the input of the counterexample.** -/
 theorem sourceOf_fact (hp : cx.Presents m all as base st) (hc : cx.cause = some c) {n : String}
-    (hn : sourceOf m c = some n) : ∃ t, cx.db n = some t ∧ ∃ r ∈ t, c.at_.row = r.full := by
-  simp only [sourceOf, Option.ite_none_right_eq_some, Option.filter_eq_some_iff, Option.bind_eq_some_iff,
+    (hn : cx.sourceOf m c = some n) : ∃ t, cx.db n = some t ∧ ∃ r ∈ t, c.at_.row = r.full := by
+  simp only [Counterexample.sourceOf, Option.ite_none_right_eq_some, Option.filter_eq_some_iff, Option.bind_eq_some_iff,
     decide_eq_true_eq] at hn
   obtain ⟨hd, ⟨⟨op, e⟩, hpl, hs⟩, hout⟩ := hn
-  have hx : c.at_.expr ≠ none := fun h => by simp [Closure.placeOf, h] at hpl
-  obtain ⟨op', e', db', h1, -, h3, h4⟩ := Closure.causes_place _ _ _ _ _ hd c ((hp.shows base).2 c hc).2 hx
+  have hx : c.at_.expr ≠ none := fun h => by simp [Closure.placeIn, h] at hpl
+  obtain ⟨op', e', db', h1, -, h3, h4⟩ := hp.place hd hc hx base
   rw [hpl] at h1; cases h1
   obtain ⟨t, ht, r⟩ := h3 n hs
   exact ⟨t, (h4 n hout).symm.trans ht, r⟩

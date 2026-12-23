@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.Fails
 import Flowtract.Words.Goals
 import Flowtract.GoogleSql.Core.Cases.ChurnScore
 import Flowtract.GoogleSql.Core.Cases.Dedup
@@ -43,6 +44,7 @@ reading_phrase errExternal : "外部の処理の失敗" := Err.external
 reading_phrase errSize (k : SizeKind) : "{k}が INT64 に収まらないというエラー" := Err.size k
 reading_phrase errTypeMismatch : "値の型の食い違いというエラー" note "変換された実行計画では起こらない。" := Err.typeMismatch
 reading_phrase errUnknownTable : "テーブルが無いというエラー" := Err.unknownTable
+reading_phrase errOfPlan (e : Err) : "{e}が、実行計画の不備を表す種類かどうか" note "列が無い、テーブルが無い、型の食い違い。変換された実行計画では、SQL の処理の結果としては起こらない。" := e.ofPlan
 reading_phrase noSizeWords (es : List Err) : "{es}に、容量を超えるエラーは無い" := NoSize es
 
 /-! ## Expressions -/
@@ -55,6 +57,7 @@ reading_phrase edenErrs (d : EDen) : "{d}の起こりうるエラーの一覧" :
 reading_phrase edenMk (v : Value) (b : Bool) (es : List Err) : "値：{v}、値の有無：{b}、起こりうるエラー：{es}からなる評価結果" := EDen.mk v b es
 reading_phrase edenConn (b : Bool) (ds : List EDen) : "1 つで結果を決める値が{b}である論理演算（偽なら AND、真なら OR）を{ds}に行った結果"
   note "オペランドのどのエラーも、結果で起こりうるエラーとして残る。" := EDen.conn b ds
+reading_phrase edenSafeCall (f : List Value → Except Err Value) (as : List EDen) : "{f}を SAFE. 付きで、評価結果{as}の引数に適用した結果" := EDen.safeCall f as
 reading_phrase edenIs (d : EDen) (v : Value) : "{d}が値{v}を持つかどうか" := d.is v
 reading_phrase exprCol (i : Nat) : "位置{i}の列を読む式" := Core.Expr.col i
 reading_phrase exprOuter (i : Nat) : "外側の行の、位置{i}の列を読む式" := Core.Expr.outer i
@@ -170,6 +173,17 @@ reading_phrase closureWritten (E : RunWorld) (c : Closure) (t : String) (st : Na
     "{E}と選択{st}のもとで、入力{db}に対して{c}を、どの条件も書かれた位置で評価して実行したときの、対象{t}の結果" := Closure.written E c t st db
 reading_phrase closureApart (c : Closure) : "{c}のどれかの問い合わせの式の中に、式とは別に計算する副問い合わせか外部の処理がある" := Closure.apart c
 reading_phrase relApart (q : Rel) : "{q}の式の中に、式とは別に計算する副問い合わせか外部の処理がある" := Rel.apart q
+reading_phrase relBeforePart (w : World) (db : Database) (q : Rel) (ch : Choice) (s : Site) (o : Cells) :
+    "{w}、入力{db}、選択{ch}、位置{s}、外側の行{o}で{q}を計算するとき、式の外で計算する部分より前の計算が値を持つかどうか" := Rel.beforePart w db q ch s o
+reading_phrase relPartsDone (w : World) (db : Database) (q : Rel) (ch : Choice) (s : Site) (o : Cells) :
+    "{w}、入力{db}、選択{ch}、位置{s}、外側の行{o}で{q}を計算するとき、式とは別に計算する副問い合わせと外部の処理がどれも値を持つかどうか" := Rel.partsDone w db q ch s o
+reading_phrase passesAllWords (i : Nat) (es : List Expr) : "{es}が、{i}番目からの列を順に渡し、最後に式を 1 つ足すかどうか" := passesAll i es
+reading_phrase closurePartsDone (E : RunWorld) (c : Closure) (t : String) (st : Nat → Step) (db : Database) :
+    "{E}と選択{st}のもとで、入力{db}に対して{c}を対象{t}のために書かれたとおり実行するとき、式とは別に計算する副問い合わせと外部の処理がどれも値を持つかどうか" := Closure.partsDone E c t st db
+reading_phrase closurePartsDoneNodes (E : RunWorld) (vs : Views) (c : Closure) (st : Nat → Step) (db : Database) :
+    "{E}、ビュー{vs}、選択{st}のもとで、{db}から{c}のノードを書かれたとおり順に実行するとき、式とは別に計算する副問い合わせと外部の処理がどれも値を持つかどうか" := Closure.partsDoneNodes E vs c st db
+reading_phrase closureHasTarget (c : Closure) (t : String) : "対象{t}が{c}のノードである" note "閉包がビューだけなら、その名前のビュー、そうでなければ、その名前のテーブルのノードがあること。" := Closure.HasTarget c t
+reading_phrase closureNoTable (es : List Err) : "起こりうるエラーが{es}で、対象のテーブルができなかった実行のエラー" note "エラーがあれば、それだけである。1 つも無いときだけ、テーブルが無いというエラーにする。" := Closure.noTable es
 reading_phrase closureNoRun : "意味を持たない対象の実行の結果（決して成功しない）" := Closure.noRun
 reading_phrase closureRunNodes (E : RunWorld) (vs : Views) (c : Closure) (st : Nat → Step) (db : Database) :
     "{E}、ビュー{vs}、選択{st}のもとで、{db}から始めて{c}のノードを順に実行した後の状態" := Closure.runNodes E vs c st db
@@ -179,6 +193,17 @@ reading_phrase closureStateOk (s : Closure.State) : "{s}の途中までの成否
 reading_noun closureStateWord : "実行の途中の状態" := Closure.State
 reading_phrase closureCauses (E : RunWorld) (c : Closure) (t : String) (st : Nat → Step) (db : Database) :
     "{E}と選択{st}のもとで、入力{db}に対して{c}の対象{t}を計算するときの、エラーが起こりうる場所の一覧" := Closure.causes E c t st db
+reading_phrase closureFailures (E : RunWorld) (c : Closure) (t : String) (st : Nat → Step) (db : Database) :
+    "{E}と選択{st}のもとで、入力{db}に対して{c}の対象{t}を書かれたとおり計算する実行が、結果を持たない原因の一覧"
+  note "結果を持つ実行では空。条件が除く行の上で、早い評価でだけ起こりうるエラーは、入らない。" := Closure.failures E c t st db
+reading_phrase closureNodeFailures (E : RunWorld) (vs : Views) (c : Closure) (st : Nat → Step) (db : Database) :
+    "{E}、ビュー{vs}、選択{st}のもとで、{db}から{c}のノードを書かれたとおり順に実行するときの、初めて結果を持たないノードでの原因の一覧" := Closure.nodeFailures E vs c st db
+reading_phrase closureWrittenPlan (c : Closure) (n : String) : "{c}のノード{n}の、読むビューを埋め込み、条件を書かれた位置に置いた実行計画" := Closure.writtenPlan c n
+reading_phrase relInputRows (w : World) (db : Database) (ch : Choice) (s : Site) (o : Cells) (q : Rel) :
+    "{w}、入力{db}、選択{ch}、位置{s}、外側の行{o}で、書かれたとおりに計算するとき、{q}のいちばん外側の演算が読む行" note "入力が結果を持たなければ、値なし。" := Rel.inputRows w db ch s o q
+reading_phrase exprRaised (e : Core.Expr) (v : Core.Env) (o c : Cells) :
+    "環境{v}、外側の行{o}、行{c}での{e}の評価で起こりうるエラーと、それを起こす部分式の位置の一覧" := Core.Expr.raised v o c e
+reading_phrase causeExprNo (c : Cause) : "原因{c}の式の番号" note "演算そのもののエラーなら、値なし。" := c.expr
 reading_phrase closureNodeCauses (E : RunWorld) (vs : Views) (c : Closure) (st : Nat → Step) (db : Database) :
     "{E}、ビュー{vs}、選択{st}のもとで、{db}から{c}のノードを順に実行するときの、エラーが起こりうる場所の一覧" := Closure.nodeCauses E vs c st db
 reading_phrase closureColsOf (c : Closure) (n : String) : "{c}のノード{n}の結果の列の型" := Closure.colsOf c n

@@ -1,0 +1,129 @@
+import Flowtract.GoogleSql.Tree.Support
+import Flowtract.GoogleSql.Tree.Constant
+
+/-!
+# Flowtract.GoogleSql.Tree.Forms — which forms of a part of a query are converted
+
+Some parts of a query are read in one form and refused in another (UNION, but not INTERSECT). A list of the refused forms kept by
+hand would not follow the conversion. Here every form is a small tree as the analyzer writes it, and whether it is supported is
+**computed by running the conversion on it** (`Form.supported`). What is written by hand is the choice of the forms and their
+names: a form that is missing here is said nowhere, and the refusal of the conversion decides.
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+namespace Forms
+
+open Core (SqlType)
+
+def int : Ty := .simple "INT64"
+/-- The table `t` with the columns `x`, `y` and `xs`. -/
+def x : Col := ⟨1, "t", "x", int⟩
+def y : Col := ⟨2, "t", "y", int⟩
+def xs : Col := ⟨3, "t", "xs", .array int⟩
+def u : Col := ⟨4, "u", "u", int⟩
+def new (i : Nat) (t : Ty := int) : Col := ⟨i, "", "c", t⟩
+def hd (cs : List Col) (ordered : Bool := false) : Head := ⟨cs, ordered, false⟩
+def t : Scan := .table (hd [x, y, xs]) "t" "" [0, 1, 2]
+/-- A second table with one column. -/
+def other : Scan := .table (hd [u]) "u" "" [0]
+def num (k : Int) : Expr := .lit int (.int k) false 0
+def yes : Expr := .lit (.simple "BOOL") (.bool true) false 0
+def fn (n : String) : Fn := namedFn ("GoogleSQL:" ++ n)
+
+def decls : Decls := ⟨fun
+  | "t" => some ⟨["x", "y", "xs"], [.int64, .int64, .array .int64], [some 0, some 1, some 2]⟩
+  | "u" => some ⟨["u"], [.int64], [some 0]⟩
+  | _ => none, [], [], []⟩
+
+/-- `SELECT e FROM t` -/
+def select (es : List Expr) : Scan :=
+  let cs := es.zipIdx.map fun e => (new (100 + e.2) e.1.type, e.1)
+  .project (hd (cs.map (·.1))) cs t
+
+def sorted (is : List OrderItem) : Scan := .orderBy (hd [x, y, xs] true) t is
+def by_ (c : Col) (desc : Bool := false) (nulls : String := "ORDER_UNSPECIFIED") : OrderItem := ⟨c, false, desc, nulls⟩
+def join (kind : String) (on : Option Expr) : Scan := .join (hd [x, u]) kind t other on false
+def setOp (kind : String) : Scan :=
+  .setOp (hd [new 9]) kind [(t, [x]), (other, [u])]
+/-- `SELECT f(x …) FROM t` -/
+def agg (n : String) (a : Col) (r : Ty) (distinct : Bool := false) (nulls : String := "") (order : List OrderItem := [])
+    (limit : Option Expr := none) : Scan :=
+  .aggregate (hd [new 9 r]) t [] [(new 9 r, .mk (fn n) r [.col a false] distinct nulls order limit)]
+/-- `SELECT f(x) OVER (PARTITION BY y ORDER BY x frame) FROM t` -/
+def win (n : String) (r : Ty) (frame : Option (String × Bound × Bound)) (distinct : Bool := false) (nulls : String := "") : Scan :=
+  .analytic (hd [new 9 r]) t [.mk (some [(y, false)]) (some [by_ x]) [(new 9 r, .mk (fn n) r [.col x false] distinct nulls frame)]]
+def bounds (s e : String) (k : Option Expr := none) : Bound × Bound := (.mk s k, .mk e none)
+def sub (kind : String) (r : Ty) (i : Option Expr := none) (s : Scan := other) : Expr := .subquery r kind [] i s
+def unnest (outer : Bool) (offset : Bool := false) (on : Option Expr := none) : Scan :=
+  .array (hd [x, new 9]) (some t) [.col xs false] [new 9] (if offset then some (new 10) else none) on outer
+def record : Ty := .struct [("a", int)]
+
+end Forms
+
+/-- 意味: 問い合わせの部分の、1 つの書き方。`words` は SQL での書き方、`tree` は、その書き方の、解析器の答えの形の小さな例。 -/
+structure Form where
+  words : String
+  tree : Scan
+
+/-- 意味: 変換がこの書き方の例を受け付けること。変換そのものを実行して決める。 -/
+def Form.supported (f : Form) : Bool := match f.tree.conv Forms.decls [] {} with
+  | .ok _ => true
+  | .error _ => false
+
+/-- 意味: 書き方の例が、解析器の答えとして整っていること。断られるなら、どの理由も「対応範囲の外」である。 -/
+def Form.sound (f : Form) : Bool := (V.reasons (f.tree.conv Forms.decls [] {})).all (·.kind = .unsupported)
+
+open Forms in
+/-- 意味: 部分のうち、書き方によって受け付けたり断ったりするものの、書き方の一覧。 -/
+def forms : List Form :=
+  [⟨"UNION ALL", setOp "UNION_ALL"⟩, ⟨"UNION DISTINCT", setOp "UNION_DISTINCT"⟩,
+   ⟨"INTERSECT DISTINCT", setOp "INTERSECT_DISTINCT"⟩, ⟨"EXCEPT DISTINCT", setOp "EXCEPT_DISTINCT"⟩,
+   ⟨"INNER JOIN", join "INNER" (some yes)⟩, ⟨"CROSS JOIN", join "INNER" none⟩, ⟨"LEFT JOIN", join "LEFT" (some yes)⟩,
+   ⟨"RIGHT JOIN", join "RIGHT" (some yes)⟩, ⟨"FULL JOIN", join "FULL" (some yes)⟩,
+   ⟨"a subquery in the ON of a JOIN", join "INNER" (some (sub "EXISTS" (.simple "BOOL")))⟩,
+   ⟨"ORDER BY", sorted [by_ x]⟩, ⟨"ORDER BY … DESC", sorted [by_ x true]⟩,
+   ⟨"ORDER BY … NULLS LAST, or ORDER BY … DESC NULLS FIRST", sorted [by_ x false "NULLS_LAST"]⟩,
+   ⟨"LIMIT", .limit (hd [x]) t (some (num 5)) none⟩,
+   ⟨"ORDER BY … LIMIT", .limit (hd [x]) (sorted [by_ x]) (some (num 5)) none⟩,
+   ⟨"LIMIT … OFFSET", .limit (hd [x]) t (some (num 5)) (some (num 2))⟩,
+   ⟨"a scalar subquery", select [sub "SCALAR" int]⟩, ⟨"EXISTS (SELECT …)", select [sub "EXISTS" (.simple "BOOL")]⟩,
+   ⟨"IN (SELECT …)", select [sub "IN" (.simple "BOOL") (some (.col x false))]⟩,
+   ⟨"ARRAY(SELECT …)", select [sub "ARRAY" (.array int)]⟩,
+   ⟨"ARRAY(SELECT … ORDER BY …)", select [sub "ARRAY" (.array int) none (.orderBy (hd [u] true) other [by_ u])]⟩,
+   ⟨"two subqueries in one SELECT list or condition", select [sub "SCALAR" int, sub "SCALAR" int]⟩,
+   ⟨"UNNEST of a column", unnest false⟩, ⟨"UNNEST … WITH OFFSET", unnest false true⟩, ⟨"LEFT JOIN UNNEST", unnest true⟩,
+   ⟨"LEFT JOIN UNNEST … ON a condition", unnest true false (some yes)⟩,
+   ⟨"UNNEST of several arrays at once", .array (hd [new 9, new 10]) (some t) [.col xs false, .col xs false] [new 9, new 10] none none false⟩,
+   ⟨"STRUCT(…) that is not a constant argument of a table function", select [.makeStruct record [.col x false]]⟩,
+   ⟨"CAST of INT64 to FLOAT64", select [.cast (.simple "DOUBLE") (.col x false) false]⟩,
+   ⟨"CAST of a column between other types, for example INT64 to STRING", select [.cast (.simple "STRING") (.col x false) false]⟩,
+   ⟨"SAFE_CAST of a column, for example to STRING", select [.cast (.simple "STRING") (.col x false) true]⟩,
+   ⟨"an aggregate with DISTINCT: COUNT", agg "count" x int true⟩,
+   ⟨"an aggregate with DISTINCT: SUM", agg "sum" x int true⟩,
+   ⟨"ARRAY_AGG", agg "array_agg" x (.array int)⟩, ⟨"ARRAY_AGG(… IGNORE NULLS)", agg "array_agg" x (.array int) false "IGNORE_NULLS"⟩,
+   ⟨"ARRAY_AGG(… ORDER BY …)", agg "array_agg" x (.array int) false "" [by_ y]⟩,
+   ⟨"ARRAY_AGG(… LIMIT …)", agg "array_agg" x (.array int) false "" [] (some (num 1))⟩,
+   ⟨"LAG and LEAD", win "lag" int none⟩,
+   ⟨"an aggregate over the whole partition: SUM(…) OVER (PARTITION BY …)", win "sum" int (some ("ROWS", bounds "UNBOUNDED_PRECEDING" "UNBOUNDED_FOLLOWING"))⟩,
+   ⟨"SUM(…) OVER (… ORDER BY … ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)", win "sum" int (some ("ROWS", bounds "UNBOUNDED_PRECEDING" "CURRENT_ROW"))⟩,
+   ⟨"SUM(…) OVER (… ORDER BY …) without a frame, which means RANGE up to the current row", win "sum" int (some ("RANGE", bounds "UNBOUNDED_PRECEDING" "CURRENT_ROW"))⟩,
+   ⟨"another aggregate up to the current row, for example COUNT", win "count" int (some ("ROWS", bounds "UNBOUNDED_PRECEDING" "CURRENT_ROW"))⟩,
+   ⟨"a frame with an offset (ROWS BETWEEN 1 PRECEDING AND …)", win "sum" int (some ("ROWS", bounds "OFFSET_PRECEDING" "CURRENT_ROW" (some (num 1))))⟩]
+
+-- Every example is one the analyzer can write: none is refused because it contradicts itself.
+#guard forms.all Form.sound
+#guard (forms.map (·.words)).Nodup
+
+/-- 意味: 定数の書き方の例。 -/
+def constantForms : List String :=
+  ["1", "1.5", "'a'", "TRUE", "NULL", "DATE '2024-01-31'", "CAST('2024-01-31' AS DATE)", "[1, 2]", "TIMESTAMP '2024-01-31 00:00:00+00'",
+   "DATETIME '2024-01-31 00:00:00'", "NUMERIC '1.5'", "JSON '{}'", "b'a'", "INTERVAL 1 DAY"]
+
+/-- 意味: 変換の対応する（`yes` が真）または断る（偽）書き方の、SQL での呼び方。 -/
+def formWords (yes : Bool) : List String := (forms.filter (·.supported == yes)).map (·.words)
+
+/-- 意味: 定数の書き方の例のうち、文に書く書き方として（`isWritten`）受け付ける（`yes` が真）または断る（偽）もの。 -/
+def constantWords (yes : Bool) : List String := constantForms.filter (isWritten false · == yes)
+
+end Flowtract.GoogleSql.Tree

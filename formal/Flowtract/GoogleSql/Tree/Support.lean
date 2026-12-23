@@ -563,7 +563,36 @@ def Signature.text (s : Signature) : String :=
 
 /-- The bounds of the table, said with it. -/
 def supportTableText : String :=
-  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ ", and with up to two where arrays of these occur; AND, OR, COALESCE, CASE, IN and CONCAT take more in the same pattern. STRUCT and longer calls are not listed and may be accepted all the same: flowtract translate decides."
+  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ ", and with up to two where arrays of these occur; AND, OR, COALESCE, CASE, IN and CONCAT take more in the same pattern. A type or a length that is not listed is not thereby unsupported: accepted without being listed are, for example, IS NULL and COUNT of a STRUCT, IF with STRUCT results, and IF with ARRAY<INT64> results. For such a call flowtract translate decides."
+
+/-- The same, for people (the reference of the catalog). -/
+def supportTableTextJa : String :=
+  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " の呼び出しと、これらの配列を含む、引数が 2 つまでの呼び出しである。この範囲を超える型や長さは、載っていなくても、対応していないとは限らない。 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT は、載っていないが使える。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
+
+-- What the two texts say of calls beyond the table.
+#guard ([⟨"GoogleSQL:$is_null", .row [] false, [.struct [("a", .int64)]], .bool⟩,
+    ⟨"GoogleSQL:count", .aggregate false, [.struct [("a", .int64)]], .int64⟩,
+    ⟨"GoogleSQL:if", .row [] false, [.bool, .struct [("a", .int64)], .struct [("a", .int64)]], .struct [("a", .int64)]⟩,
+    ⟨"GoogleSQL:if", .row [] false, [.bool, .array .int64, .array .int64], .array .int64⟩] : List Signature).all
+  fun s => decide s.Converted && !((supportTable ()).any (·.signatures.contains s))
+
+/-- 意味: 関数の使い方を、人が読む言葉で書いたもの。ふつうの行ごとの呼び出しは空。 -/
+def Use.words : Use → String
+  | .row ps safe => "、".intercalate (ps.map (fun p => partWord p ++ " の単位") ++ if safe then ["SAFE. を付けた呼び出し"] else [])
+  | .aggregate d => if d then "DISTINCT を付けた集計" else "集計"
+  | .window w d => "ウィンドウ関数（" ++ (if d then "DISTINCT、" else "") ++ (match w with
+      | .without => "範囲の指定なし"
+      | .whole => "区画の全体"
+      | .running => "区画の先頭から現在の行まで") ++ "）"
+
+/-- The same in the words of `Signature.text`; empty for a plain call. -/
+def Use.text : Use → String
+  | .row ps safe => " ".intercalate ((if safe then ["SAFE."] else []) ++ ps.map partWord)
+  | .aggregate d => if d then "aggregate, DISTINCT" else "aggregate"
+  | .window w d => (if d then "DISTINCT " else "") ++ match w with
+      | .without => "OVER"
+      | .whole => "OVER the whole partition"
+      | .running => "OVER the rows from the first to the current one"
 
 /-- A use of a function belongs to a name of the tables. -/
 theorem usesOf_name {name : String} {u : Use} (h : u ∈ usesOf name) : name ∈ lazyNames ++ tableNames := by
