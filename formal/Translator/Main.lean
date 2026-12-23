@@ -1,4 +1,5 @@
 import Translator.Transport
+import Translator.Assess
 import Flowtract.SelfDescription
 import Flowtract.Setup
 
@@ -90,6 +91,10 @@ write and `Setup.initBlockers`), so that the shell can say which of them are the
 one this executable was built with (`Lean.versionString`). Wrong use: status 2, with the
 message on the standard error.
 
+An eighth mode, `flowtract-translate --assess`, carries `flowtract assess`; it is a conversation
+and described in `Translator.Assess`. `--check-options assess` is `--check-options` for its
+command line (`Flowtract.Assess.proceed?`).
+
 Exit status of the step mode: 0 if a step document was written, whatever it says; 1 if
 this program itself failed (the input document is not what the protocol says).
 -/
@@ -126,13 +131,14 @@ def optStr (j : Lean.Json) (k : String) : Except String (Option String) :=
 def main (args : List String) : IO UInt32 := do
   let err ← IO.getStderr
   let out ← IO.getStdout
+  if args == ["--assess"] then return ← Translator.assess (← IO.getStdin) out err
   let input ← Reader.readAll (← IO.getStdin) ByteArray.empty
   match args with
   | ["--import-bq-schema", constant] =>
     match Translator.importSchema constant input with
     | .ok source => out.putStr source; out.flush; pure 0
     | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 3
-  | ["--check-options"] =>
+  | "--check-options" :: operation =>
     -- The options as typed (a JSON array of pairs [name, value]); answers the step `final`
     -- the command line alone decides, or the step `proceed`.
     let parsed : Except String (List (String × String)) := do
@@ -142,9 +148,16 @@ def main (args : List String) : IO UInt32 := do
     match parsed with
     | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
     | .ok options =>
-      let j := match proceed? options with
-        | .error o => Translator.stepJ o
-        | .ok p => Translator.proceedJ p
+      let j := match operation with
+        | ["assess"] =>
+          match Assess.proceed? Reader.message options with
+          | .error f => Lean.Json.mkObj
+              (("schema", "flowtract-translate-step/1") :: ("kind", "final") :: Translator.finalMembers f)
+          | .ok p => Translator.proceedJ p
+        | _ =>
+          match proceed? options with
+          | .error o => Translator.stepJ o
+          | .ok p => Translator.proceedJ p
       out.putStr j.compress
       out.putStr "\n"
       out.flush

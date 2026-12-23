@@ -190,8 +190,9 @@ instruct`, the generated goals module (`Goals.lean`), and the catalog and its pa
 before you commit, share or publish them.
 
 The user guides are in docs/, in Japanese only: verify-guide.md (how to write requirements and
-proofs, verify, read the report, save results) and translate-guide.md (the compiled artifacts, the
-declared schemas, the supported SQL). Other files they name are in the repository, at the tag of
+proofs, verify, read the report, save results), translate-guide.md (the compiled artifacts, the
+declared schemas, the supported SQL) and assess-guide.md (how far an existing project lies within the
+supported range, before anything is written). Other files they name are in the repository, at the tag of
 this release (@GIT@/tree/@TAG@).
 
 The README of the repository (@GIT@/blob/@TAG@/README.md) is the English account.

@@ -257,9 +257,18 @@ def rejectedFeature (text : String) : String :=
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
   else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept)"
 
+/-- 意味: 解析器の答えの木が、読み取りの上限（`Proto.maxDepth`）より深いことの見出しと、その説明。SQL は正しくてよく、道具の失敗でもない。
+Flowtract が読む深さの限界である。
+
+例: `a + b + c + …` は、項の数だけ深くなる。 -/
+def nestingFeature : String := "a statement nested deeper than the reader follows"
+
+def nestingText : String :=
+  "the tree of this statement is nested deeper than " ++ toString Proto.maxDepth ++ " messages, the limit of the reader (a limit of Flowtract, not an error of the SQL). An expression nests one level per operation: a sum a + b + c + … is as deep as it has terms. Divide it, for example with parentheses into sums of parts, or into columns of an earlier query"
+
 /-- 意味: 要求への答えを、入口の答えの型のメッセージにする。まだ答えが無ければ「なし」。解析器が
 文を拒否したら対応範囲外（解析器の文をそのまま添える）、解析器がもともと知っている関数を契約が宣言していれば入力の不備、インターフェースの外の要求・モジュールの
-失敗・トラップ・読めない答えは道具の失敗。 -/
+失敗・トラップ・読めない答えは道具の失敗。ただし、深すぎて読めない答えは対応範囲外。 -/
 def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r : Request) :
     M (Option (Msg × ByteArray)) :=
   match responses.find? (·.id == r.id) with
@@ -272,7 +281,8 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
       match Proto.decode ds r.entry.responseType payload with
       | .ok m => .ok (some (m, payload))
       | .error e =>
-        stopFailed ("request " ++ r.id ++ ": the answer of the analyzer cannot be decoded (" ++
+        if e.kind = .tooDeep then stopUnsupported node nestingFeature nestingText
+        else stopFailed ("request " ++ r.id ++ ": the answer of the analyzer cannot be decoded (" ++
           " / ".intercalate e.path ++ "): " ++ e.detail)
     | .answer 1 payload => stopUnsupported node (rejectedFeature (payloadText payload)) (payloadText payload)
     | .answer 2 payload =>
@@ -539,7 +549,7 @@ theorem answerOf_some {ds : Descriptors} {responses : List Response} {node : Str
       · rename_i m' hd
         cases h
         exact ⟨resp, hf, hr, hd⟩
-      · cases h
+      · split at h <;> cases h
     · cases h
     · split at h <;> cases h
     · cases h

@@ -118,6 +118,7 @@ def builtForms : List String :=
    "instruct --task repair --artifact requirement: with --project [--target]; --artifact proof: 4 (flowtract check --artifact proof lists the problems, flowtract instruct --task prove gives the goals again).",
    "check --artifact requirement: --project [--target]; check --artifact proof and verify: with a pipeline, as instruct --task prove.",
    "--requirements (a specification outside the project): 4 in check, instruct and verify.",
+   "assess: --compiled and the three axes; [--target] for one table with its dependency closure, the whole project otherwise; [--metadata <file>] and [--project] for the schemas of the external input tables; [--summary counts|presence]. Needs no requirement and no proof.",
    "init: --out [--name]; upgrade: --project [--apply yes]."]
 
 /-- The functions and operators the reader accepts, in the words of SQL: the names of the
@@ -221,7 +222,7 @@ def supportedSql : List String :=
    "Values of type " ++ ", ".intercalate (GoogleSql.Tree.plainTypes.map GoogleSql.Core.SqlType.text) ++ ", and ARRAY and STRUCT of these, NULL included. A table may have columns of other types as long as the query does not read them.",
    "Functions and operators: " ++ ", ".intercalate supportedFunctions ++ ". For which types of arguments, and in which use (with SAFE., with DISTINCT, as a window function and over which rows): the member functions of the JSON form of this description and of a work package.",
    "Any other function, a machine learning or AI function (ML.PREDICT, ML.GENERATE_EMBEDDING, ML.GENERATE_TEXT, …) and a function of the user can be used after the project declares a contract for it in Lean ([catalog] contracts in flowtract.toml): its types and what may be relied on. Nothing that the contract does not say is available to a proof, and that the real function keeps the contract has to be confirmed outside Flowtract.",
-   "To find out for a pipeline: flowtract translate (it converts, and proves nothing), before a requirement is proved. What it refuses is reported to the people who own the pipeline; the SQL is not rewritten only to get past it."]
+   "To find out for a project or a target before anything is formalized: flowtract assess (it lists what is used, every obstacle it can find and the information that is missing). For one target: flowtract translate (it converts, and proves nothing), before a requirement is proved. What it refuses is reported to the people who own the pipeline; the SQL is not rewritten only to get past it."]
 
 -- No function is described by an internal name.
 #guard supportedFunctions.all fun w => !w.contains '$' && !w.contains ':'
@@ -247,6 +248,8 @@ def refused (op : String) (opts : List (String × String)) : Bool :=
 -- One invocation per line of `builtForms`, judged by `formGap` (run when this module is built).
 private def pipe : List (String × String) :=
   [("project", "p"), ("compiled", "c.json"), ("target", "a.b.c"), ("framework", "dataform"), ("dialect", "googlesql"), ("engine", "bigquery")]
+#guard built "assess" (pipe.filter fun o => o.1 != "project" && o.1 != "target")
+#guard built "assess" (pipe ++ [("metadata", "m.json"), ("summary", "presence")])
 #guard built "instruct" ([("task", "prove")] ++ pipe)
 #guard built "instruct" [("task", "formalize"), ("project", "p"), ("target", "a.b.c")]
 #guard built "instruct" [("task", "amend"), ("project", "p"), ("target", "a.b.c")]

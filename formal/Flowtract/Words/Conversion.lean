@@ -89,6 +89,7 @@ reading_noun treeStmtWord : "解析木"
 reading_noun treeColWord : "解析木の列"
   note "解析器が付けた識別番号と、型。" := Tree.Col
 reading_phrase treeColType (c : Tree.Col) : "{c}の、解析器での型" := c.type
+reading_phrase treeStmtScan (s : Tree.Stmt) : "{s}の全体を計算する走査" := s.scan
 reading_phrase treeStmtOutput (s : Tree.Stmt) : "{s}が出力する列の並び" := s.output
 reading_noun treeEnvWord : "解析木の読み取りの設定"
   note "受け付ける関数とシグネチャ、受け付ける型、契約の相手の名前の書き方。" := Tree.Env

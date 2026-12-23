@@ -1,0 +1,103 @@
+schema: flowtract-assess-summary/1
+message: SUMMARY OF A DIAGNOSIS; NOTHING WAS VERIFIED. "within the technical range" means that the conversion into the formal model delivers; it does not mean that a requirement can be proved.
+decision: This summary is built from a fixed vocabulary and numbers only: no SQL, name, literal, comment, path or message can be in it. Whether it may leave your organisation is decided by you, not by Flowtract.
+verification: none
+framework: dataform
+features:
+  - statement rejected by the analyzer
+      class: cannot be determined
+      blocking: true
+  - kind of node without a formal meaning
+      class: unsupported feature
+      blocking: true
+  - incremental update
+      class: unsupported feature
+      blocking: true
+  - update method without a formal meaning
+      class: unsupported feature
+      blocking: true
+  - logical view over a table
+      class: unsupported feature
+      blocking: true
+  - construct aggregate_function_call
+      inSql: an aggregate function
+      blocking: false
+  - construct aggregate_scan
+      inSql: GROUP BY, DISTINCT or an aggregate function
+      blocking: false
+  - construct join_scan
+      inSql: JOIN, or several tables in FROM
+      blocking: false
+  - construct subquery_expr
+      inSql: a subquery in an expression (IN, EXISTS, a scalar subquery)
+      class: unsupported feature
+      blocking: true
+  - function CURRENT_TIMESTAMP
+      class: unsupported feature
+      blocking: true
+  - function DATE
+      class: unsupported feature
+      blocking: true
+  - function MAX
+      blocking: false
+  - function SUM
+      blocking: false
+  - function TIMESTAMP_SUB
+      class: unsupported feature
+      blocking: true
+  - operator and
+      inSql: AND
+      blocking: false
+  - operator not
+      inSql: NOT
+      blocking: false
+  - operator equal
+      inSql: =
+      blocking: false
+  - operator less
+      inSql: <
+      blocking: false
+  - operator greater
+      inSql: >
+      blocking: false
+  - operator greater_or_equal
+      inSql: >=
+      blocking: false
+  - operator count_star
+      inSql: COUNT(*)
+      blocking: false
+  - type BOOL
+      blocking: false
+  - type INT64
+      blocking: false
+  - type STRING
+      blocking: false
+  - type DATE
+      blocking: false
+  - type TIMESTAMP
+      blocking: false
+  - type ENUM
+      inSql: a keyword as an argument, such as the date part DAY
+      blocking: false
+  - setting disabled
+      class: unsupported feature
+      blocking: true
+  - setting bigquery
+      class: unsupported feature
+      blocking: true
+  - setting preOps
+      class: unsupported feature
+      blocking: true
+  - setting postOps
+      class: unsupported feature
+      blocking: true
+  - setting onSchemaChange
+      class: unsupported feature
+      blocking: true
+  - setting incrementalPreOps
+      class: unsupported feature
+      blocking: true
+  - setting incrementalPostOps
+      class: unsupported feature
+      blocking: true
+finalTablesRestOn: 

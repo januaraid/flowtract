@@ -396,16 +396,33 @@ def actionProblems (label : String) (a : Json) : List String :=
 /-- 意味: `graphErrors` の中の誤りの一覧（どの種類の誤りも合わせて）。 -/
 def graphErrorItems (g : Json) : List Json := g.fields.flatMap fun kv => (kv.2.items?).getD []
 
-/-- 意味: コンパイラが誤りを報告していることを伝える文。誤りの件数と、それぞれの誤りの文の最初の
-行だけを書く。スタックトレースやファイルのパスは書かない（実行した環境のパスを含みうる）。
+/-- 意味: 誤り 1 つについて書く文。誤りのあるファイル（プロジェクトの中の相対パスのときだけ）、アクションの名前、
+誤りの文の最初の行。スタックトレースと絶対パスは書かない（実行した環境のパスを含みうる）。
 
-例: `the compiler reported 1 error(s) (graphErrors is not empty): Could not resolve "x"`。 -/
+例: `definitions/a.sqlx: Could not resolve "x"`。 -/
+def graphErrorText (e : Json) : Option String :=
+  let file := (e.getStr? "fileName").filter fun f => !(f.startsWith "/" || f.startsWith "\\" || f.contains ':')
+  let action := match e.get? "actionTarget" with
+    | some t => (t.getStr? "name").map fun n =>
+        ".".intercalate ((t.getStr? "database").toList ++ (t.getStr? "schema").toList ++ [n])
+    | none => e.getStr? "actionName"
+  match file.toList ++ (action.map ("action " ++ ·)).toList ++ ((e.getStr? "message").map firstLine).toList with
+  | [] => none
+  | parts => some (": ".intercalate parts)
+
+/-- 意味: コンパイラが誤りを報告していることを伝える文。誤りの件数、それぞれの誤り（`graphErrorText`）、次にすること。
+`graphErrors` に中身があるのに誤りが 1 つも書かれていないときは、そう述べる。
+
+例: `the compiler reported 1 error(s) (graphErrors is not empty): definitions/a.sqlx: Could not resolve "x"; …`。 -/
 def graphErrorsMessage (g : Json) : String :=
-  "the compiler reported " ++ toString (graphErrorItems g).length ++
-    " error(s) (graphErrors is not empty)" ++
-    (match (graphErrorItems g).filterMap (fun e => (e.getStr? "message").map firstLine) with
-      | [] => ""
-      | ms => ": " ++ "; ".intercalate ms)
+  if (graphErrorItems g).isEmpty then
+    "graphErrors of the compile result is not empty, although it lists no error; a compile result without errors has an empty object there. Give the unmodified output of `dataform compile --json`"
+  else
+    "the compiler reported " ++ toString (graphErrorItems g).length ++ " error(s) (graphErrors is not empty)" ++
+      (match (graphErrorItems g).filterMap graphErrorText with
+        | [] => ""
+        | ms => ": " ++ "; ".intercalate ms) ++
+      "; repair the project until `dataform compile` reports no error, and give the new result"
 
 /-- 意味: SQL として読むキー `key` の値が、空か空白だけであることの報告。 -/
 def blankSql (t : Json) (key : String) : List String :=

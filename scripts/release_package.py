@@ -458,8 +458,8 @@ def main():
     examples(stage, a.require_git, a.tag)
     # the Agent Skill: a thin list of steps over `flowtract describe` and `flowtract instruct`
     copy(ROOT / "skills" / "flowtract" / "SKILL.md", stage / "skills" / "flowtract" / "SKILL.md")
-    # the two user guides the instructions of `flowtract instruct` point to
-    for guide in ("verify-guide.md", "translate-guide.md"):
+    # the user guides: the two the instructions of `flowtract instruct` point to, and that of `flowtract assess`
+    for guide in ("verify-guide.md", "translate-guide.md", "assess-guide.md"):
         copy(ROOT / "docs" / guide, stage / "docs" / guide)
     said = version_file(stage, a.tag, version, a.commit, name, triple, prefix, a.analyzer_identity)
     readme = (ROOT / "distribution" / "README.txt").read_text(encoding="utf-8")
@@ -483,4 +483,12 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except OSError as e:
+        # Windows refuses paths of 260 characters and more (of 248 for a directory) unless long paths are switched on
+        longest = max((len(str(f)) for f in (e.filename, e.filename2) if f), default=0)
+        if os.name != "nt" or longest < 248:
+            raise
+        fail(f"{e.strerror}: a path of {longest} characters, and Windows allows 259 for a file and 247 for a directory. "
+             "Name a shorter directory with --out")

@@ -10,6 +10,11 @@ correctness or about an approval.
 
 ### Added
 
+- **`flowtract assess`**: diagnoses how far a compiled Dataform or dbt project lies within the
+  supported range, without requirements, proofs or a Lean project. It lists every obstacle it finds,
+  not the first one, and says what is missing. `--summary` prints a summary that can hold no name and
+  no SQL. With `--project` it uses the schemas and the external contracts declared there. It
+  verifies nothing (`docs/assess-guide.md`, in Japanese).
 - **SQL that calls processing Flowtract cannot look into** (models of BigQuery ML such as
   `ML.PREDICT`, `ML.GENERATE_TEXT`, `ML.GENERATE_EMBEDDING`) can be verified under a **contract** the
   project declares in Lean (`contracts` under `[catalog]` in `flowtract.toml`). A proof covers every

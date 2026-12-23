@@ -824,6 +824,12 @@ def columnsOf (e : Json) : List (String × String) :=
 /-- 意味: マニフェストの `metadata`。無ければ空のオブジェクト。 -/
 def metadata (m : Json) : Json := (m.get? "metadata").getD (.obj [])
 
+/-- 意味: ノードの、コンパイルされたコードが空か空白だけであることの報告。`label` はコンパイル結果の呼び名。 -/
+def blankCode (label : String) (kv : String × Json) : List String :=
+  match kv.2.getStr? "compiled_code" with
+  | some s => if blank s then [label ++ ": node " ++ kv.1 ++ " has empty compiled code"] else []
+  | none => []
+
 /-- 意味: マニフェスト一つの、形の欠陥。 -/
 def manifestProblems (label : String) (m : Json) : List String :=
   if !m.isObj then [label ++ ": manifest.json is not a JSON object"] else
@@ -842,10 +848,7 @@ def manifestProblems (label : String) (m : Json) : List String :=
       shapeProblems nodeFields (label ++ " node " ++ kv.1) kv.2 ++
       shapeProblems (configFields (kindOf kv.2)) (label ++ " node " ++ kv.1 ++ " config")
         (configOf kv.2) ++
-      (match kv.2.getStr? "compiled_code" with
-        | some s =>
-          if blank s then [label ++ ": node " ++ kv.1 ++ " has empty compiled code"] else []
-        | none => [])
+      blankCode label kv
     else
       shapeProblems
         [ { key := "unique_id", cls := .read, shape := isStr, required := true },

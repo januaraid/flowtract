@@ -125,6 +125,7 @@ on:
       - "formal/**"
       - "scripts/check_read.py"
       - "scripts/check_translate.py"
+      - "scripts/check_assess.py"
       - "scripts/check_verify.py"
       - "scripts/check_counterexample.py"
       - "scripts/check_saved_results.py"
@@ -411,6 +412,11 @@ jobs:
         run: |
           $PY scripts/check_translate.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-translate$EXE" \
             "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --measure-runs 3 --jobs ${{ matrix.jobs }}
+      - name: Check the diagnosis (assess) against the conversion and the stored outputs
+        if: matrix.part == 'translate'
+        run: |
+          $PY scripts/check_assess.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-translate$EXE" \
+            "formal/.lake/build/bin/flowtract-model$EXE" testdata/shop
 
       # The commands under check run `lake build` in the project they are given (copies of the fixture
       # projects in a temporary directory, and the fixture projects themselves). The two parts are the whole

@@ -153,16 +153,19 @@ def responseIn (j : Lean.Json) : Except String Response := do
     pure ⟨id, .answer (← Reader.natField j "status")
       (← unhex "a payload" (← Reader.strField j "payload"))⟩
 
+/-- A constant of the project that was read as data: its name, its document, the digest stated for it. -/
+def constantIn (key : String) : Lean.Json → Except String (Option (String × Flowtract.Adapter.Json × String))
+  | .null => pure none
+  | c => do
+    Reader.onlyKeys key ["constant", "document", "sha256"] c
+    pure (some (← Reader.strField c "constant", plain (← Reader.field c "document"), ← Reader.strField c "sha256"))
+
 /-- The input document as the value the specification reads (`StepInput`). -/
 def stepInput (j : Lean.Json) : Except String StepInput := do
   Reader.onlyKeys "the document" ["schema", "framework", "dialect", "engine", "target", "format",
     "read", "schemas", "schemasSha256", "schemasConstant", "contracts", "bundle", "descriptor", "responses"] j
   let schema ← Reader.strField j "schema"
-  let contracts ← match (← Reader.field j "contracts") with
-    | .null => pure none
-    | c => do
-      Reader.onlyKeys "contracts" ["constant", "document", "sha256"] c
-      pure (some (← Reader.strField c "constant", plain (← Reader.field c "document"), ← Reader.strField c "sha256"))
+  let contracts ← constantIn "contracts" (← Reader.field j "contracts")
   if schema != "flowtract-translate-input/2" then throw ("input document: unknown schema " ++ schema)
   pure { framework := ← Reader.strField j "framework", dialect := ← Reader.strField j "dialect"
          engine := ← Reader.strField j "engine", target := ← Reader.strField j "target"

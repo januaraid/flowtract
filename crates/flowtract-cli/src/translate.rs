@@ -200,7 +200,7 @@ pub fn translate(args: &[String], tools: &Tools) -> Outcome {
     if let Err(o) = toolchain::fetch_if_missing(&options, started, "nothing was built and nothing was translated") {
         return o;
     }
-    let run = match command_line(&options, tools, started) {
+    let run = match command_line(&options, &["--check-options"], tools, started) {
         Ok(r) => r,
         Err(o) => return o,
     };
@@ -218,9 +218,9 @@ fn ask(tools: &Tools, args: &[&str], document: String, run: Option<&Run>) -> Res
 }
 
 /// Step 1: the end of the run the command line alone decides (`Err`), or the limits of the run.
-fn command_line(options: &[(String, String)], tools: &Tools, started: Instant) -> Result<Run, Outcome> {
+pub(crate) fn command_line(options: &[(String, String)], judged_by: &[&str], tools: &Tools, started: Instant) -> Result<Run, Outcome> {
     let typed = Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect()).text();
-    let checked = ask(tools, &["--check-options"], typed, None)?;
+    let checked = ask(tools, judged_by, typed, None)?;
     match text(&checked, "kind")? {
         "proceed" => {}
         "final" => {
@@ -320,7 +320,7 @@ pub(crate) fn plain_name(name: &str) -> bool {
 }
 
 /// A step `final` as the outcome: exit code and the texts to print.
-fn final_step(step: &Value) -> Result<(i32, String, String), Outcome> {
+pub(crate) fn final_step(step: &Value) -> Result<(i32, String, String), Outcome> {
     let code = match step.get("exit") {
         Some(Value::Num(n)) => match n.as_str() {
             "0" => 0,
@@ -505,7 +505,7 @@ pub(crate) fn schema_modules(settings: &flowtract_core::manifest::Manifest) -> V
 }
 
 /// An end the build of the project decided, as the outcome of `translate`.
-fn refused(r: Refusal) -> Outcome {
+pub(crate) fn refused(r: Refusal) -> Outcome {
     match r {
         // the word for the rule heads the message; the line of unusable input, which is a JSON object, has
         // the word and the path also as members of their own
@@ -536,30 +536,67 @@ fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, Outcome> {
     v.get(key).and_then(Value::str).ok_or_else(|| protocol(format!("no text {}", key)))
 }
 
+/// What this program observes of the analyzer module and of how it runs it (the member `bundle`).
+pub(crate) fn bundle_document(bundle: &Bundle) -> Result<Value, Outcome> {
+    let identity = bundle.identity(&ENGINE).map_err(|e| failed(e.to_string()))?;
+    // read from the record of the compiler in the embedded machine code, not from a constant of this program
+    let compiled_as = bundle.compiled_as().map_err(|e| failed(e.to_string()))?;
+    Ok(obj(vec![
+        ("moduleSha256", Value::s(bundle.module_sha256())),
+        ("descriptorSha256", Value::s(bundle.descriptor_sha256())),
+        ("identity", Value::s(&identity.text)),
+        ("abiVersion", num(identity.abi_version)),
+        (
+            "runtime",
+            obj(vec![
+                ("name", Value::s(flowtract_analyzer::RUNTIME_NAME)),
+                ("version", Value::s(flowtract_analyzer::RUNTIME_VERSION)),
+                ("maxWasmStack", num(ENGINE.max_wasm_stack)),
+                ("memoryLimit", num(ENGINE.memory_limit)),
+                ("fuel", num(ENGINE.fuel)),
+                ("freshInstancePerCall", Value::Bool(flowtract_analyzer::FRESH_INSTANCE_PER_CALL)),
+                ("machineCode", Value::s(flowtract_analyzer::MACHINE_CODE)),
+                ("nanCanonicalization", Value::Bool(compiled_as.nan_canonicalization)),
+            ]),
+        ),
+        (
+            "machine",
+            obj(vec![
+                ("architecture", Value::s(flowtract_analyzer::ARCHITECTURE)),
+                ("cpuFeatures", Value::Arr(compiled_as.cpu_features.iter().map(|f| Value::s(f)).collect())),
+            ]),
+        ),
+    ]))
+}
+
+/// A document the model generator printed, as a value.
+fn generated(what: &str, bytes: &[u8]) -> Result<Value, Outcome> {
+    std::str::from_utf8(bytes)
+        .map_err(|_| "not UTF-8".to_string())
+        .and_then(value::parse)
+        .map_err(|e| failed(format!("the model generator flowtract-model printed {} that cannot be used: {}", what, e)))
+}
+
+/// A constant of the project that was read as data: its name, its document and the SHA-256 of the bytes.
+pub(crate) fn constant_document(what: &str, constant: &Option<String>, bytes: &[u8]) -> Result<Value, Outcome> {
+    Ok(obj(vec![
+        ("constant", Value::s(constant.as_deref().unwrap_or_default())),
+        ("document", generated(what, bytes)?),
+        ("sha256", Value::s(&sha256_hex(bytes))),
+    ]))
+}
+
 /// The part of the hand-over document `flowtract-translate-input/2` that is the same in every round (without
 /// its closing brace and without `responses`). `options` are the options of the pipeline as typed; `read`:
 /// the description of the compiled artifacts (`read::stable_input_document`); `roots` as for `schemas`.
 pub(crate) fn pipeline_head(options: &[(String, String)], tools: &Tools, run: &Run, bundle: &Bundle, read: Value, workspace: &Workspace, roots: &[String]) -> Result<String, Outcome> {
     let (schema_bytes, contract_bytes) = schemas(workspace, &tools.generator, run, roots)?;
-    let read_as = |what: &str, bytes: &[u8]| {
-        std::str::from_utf8(bytes)
-            .map_err(|_| "not UTF-8".to_string())
-            .and_then(value::parse)
-            .map_err(|e| failed(format!("the model generator flowtract-model printed {} that cannot be used: {}", what, e)))
-    };
-    let schema_doc = read_as("schemas", &schema_bytes)?;
-    let named = |n: &Option<String>| Value::s(n.as_deref().unwrap_or_default());
+    let schema_doc = generated("schemas", &schema_bytes)?;
+    let settings = &workspace.settings;
     let contracts = match &contract_bytes {
         None => Value::Null,
-        Some(bytes) => obj(vec![
-            ("constant", named(&workspace.settings.contracts)),
-            ("document", read_as("contracts", bytes)?),
-            ("sha256", Value::s(&sha256_hex(bytes))),
-        ]),
+        Some(bytes) => constant_document("contracts", &settings.contracts, bytes)?,
     };
-    let identity = bundle.identity(&ENGINE).map_err(|e| failed(e.to_string()))?;
-    // read from the record of the compiler in the embedded machine code, not from a constant of this program
-    let compiled_as = bundle.compiled_as().map_err(|e| failed(e.to_string()))?;
 
     let head: Vec<(String, Value)> = vec![
         ("schema".into(), Value::s(INPUT_SCHEMA)),
@@ -571,37 +608,9 @@ pub(crate) fn pipeline_head(options: &[(String, String)], tools: &Tools, run: &R
         ("read".into(), read),
         ("schemas".into(), schema_doc),
         ("schemasSha256".into(), Value::s(&sha256_hex(&schema_bytes))),
-        ("schemasConstant".into(), named(&workspace.settings.schemas)),
+        ("schemasConstant".into(), Value::s(settings.schemas.as_deref().unwrap_or_default())),
         ("contracts".into(), contracts),
-        (
-            "bundle".into(),
-            obj(vec![
-                ("moduleSha256", Value::s(bundle.module_sha256())),
-                ("descriptorSha256", Value::s(bundle.descriptor_sha256())),
-                ("identity", Value::s(&identity.text)),
-                ("abiVersion", num(identity.abi_version)),
-                (
-                    "runtime",
-                    obj(vec![
-                        ("name", Value::s(flowtract_analyzer::RUNTIME_NAME)),
-                        ("version", Value::s(flowtract_analyzer::RUNTIME_VERSION)),
-                        ("maxWasmStack", num(ENGINE.max_wasm_stack)),
-                        ("memoryLimit", num(ENGINE.memory_limit)),
-                        ("fuel", num(ENGINE.fuel)),
-                        ("freshInstancePerCall", Value::Bool(flowtract_analyzer::FRESH_INSTANCE_PER_CALL)),
-                        ("machineCode", Value::s(flowtract_analyzer::MACHINE_CODE)),
-                        ("nanCanonicalization", Value::Bool(compiled_as.nan_canonicalization)),
-                    ]),
-                ),
-                (
-                    "machine",
-                    obj(vec![
-                        ("architecture", Value::s(flowtract_analyzer::ARCHITECTURE)),
-                        ("cpuFeatures", Value::Arr(compiled_as.cpu_features.iter().map(|f| Value::s(f)).collect())),
-                    ]),
-                ),
-            ]),
-        ),
+        ("bundle".into(), bundle_document(bundle)?),
         ("descriptor".into(), Value::s(&hex(bundle.descriptor()))),
     ];
     // the part of the document that is the same in every round, written once
@@ -626,7 +635,6 @@ impl Answers {
     /// Runs the requests of a step `need` of the Lean executable `who` and appends the answers.
     pub(crate) fn answer(&mut self, who: &str, step: &Value, bundle: &Bundle, run: &Run) -> Result<(), Outcome> {
         let protocol = |what: String| protocol_of(who, what);
-        let text = |v: &Value, key: &str| v.get(key).and_then(Value::str).map(str::to_string).ok_or_else(|| protocol(format!("no text {}", key)));
         let stated = match step.get("roundsLeft") {
             Some(Value::Num(n)) => n.parse::<u64>().map_err(|_| protocol("a step need whose roundsLeft is not a natural number".into()))?,
             _ => return Err(protocol("a step need without roundsLeft".into())),
@@ -636,6 +644,14 @@ impl Answers {
             return Err(protocol(format!("a step need with roundsLeft {} after one with {}", stated, before)));
         }
         self.rounds_left = Some(stated);
+        self.call(who, step, bundle, run)?;
+        Ok(())
+    }
+
+    /// Runs the requests of a step, appends the answers and says how many they are.
+    pub(crate) fn call(&mut self, who: &str, step: &Value, bundle: &Bundle, run: &Run) -> Result<usize, Outcome> {
+        let protocol = |what: String| protocol_of(who, what);
+        let text = |v: &Value, key: &str| v.get(key).and_then(Value::str).map(str::to_string).ok_or_else(|| protocol(format!("no text {}", key)));
         let requests = match step.get("requests") {
             Some(Value::Arr(r)) if !r.is_empty() => r,
             _ => return Err(protocol("a step need without a request".into())),
@@ -655,7 +671,7 @@ impl Answers {
             };
             self.responses.push(response.text());
         }
-        Ok(())
+        Ok(requests.len())
     }
 }
 
