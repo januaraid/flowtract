@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Core.Lib.Family
+import Flowtract.GoogleSql.Core.Lib.Number
 
 /-!
 # Flowtract.GoogleSql.Core.Lib.Other — comparison without NULL, addresses, and the type of ERROR
@@ -41,9 +41,6 @@ def keepBits : Nat → List UInt8 → List UInt8
 theorem keepBits_length : ∀ {bits : Nat} {bs : List UInt8}, (keepBits bits bs).length = bs.length
   | _, [] => rfl
   | bits, _ :: bs => congrArg (· + 1) (keepBits_length (bits := bits - 8) (bs := bs))
-
-/-- 意味: 4 バイトを、上の桁から並べた 1 つの数とみなした値。 -/
-def bytesNat (bs : List UInt8) : Nat := bs.foldl (fun n b => n * 256 + b.toNat) 0
 
 /-- The four bytes of a number below 2³², the highest first. -/
 def fourBytes (n : Nat) : List UInt8 := [UInt8.ofNat (n / 2 ^ 24), UInt8.ofNat (n / 2 ^ 16), UInt8.ofNat (n / 2 ^ 8), UInt8.ofNat n]

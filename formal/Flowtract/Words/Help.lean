@@ -2,7 +2,6 @@ import Flowtract.Words.Assess
 import Flowtract.Words.Provision
 import Flowtract.Words.Core
 import Flowtract.Help
-import Flowtract.Verify.ByNode
 
 /-! # Flowtract.Words.Help — words for the overview of a diagnosis, the help and the steps to a diagnosis
 

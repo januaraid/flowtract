@@ -5,7 +5,6 @@ import Flowtract.Verify.InputPremises
 import Flowtract.Translate.Refusal
 import Flowtract.Schema.Nested
 import Flowtract.Rejections
-import Flowtract.GoogleSql.DmlEquiv
 import Flowtract.Verify.Render
 
 /-!

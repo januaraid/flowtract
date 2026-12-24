@@ -54,10 +54,10 @@ def byFirst {α : Type} (a b : α) : List Value → α
 
 theorem byFirst_some {a b : SqlType} (vs : List Value) : (byFirst a b vs).someValue.HasType (byFirst a b vs) := SqlType.someValue_hasType _
 
-/-- 意味: 受け付ける引数の型の並びをすべて挙げ（`forms`）、結果の型を、最初の引数が JSON なら `a`、そうでなければ `b` とした、関数について分かっていること。 -/
-def Entry.table (text : String) (forms : List (List SqlType)) (a b : SqlType) : Entry where
+/-- 意味: 受け付ける引数の型の並びを挙げ（`forms`。引数が 5 つ以上のものは `many` で決める）、結果の型を、最初の引数が JSON なら `a`、そうでなければ `b` とした、関数について分かっていること。 -/
+def Entry.table (text : String) (forms : List (List SqlType)) (a b : SqlType) (many : List SqlType → Bool := fun _ => false) : Entry where
   text := text
-  sig ts := if ts ∈ forms then some (if ts.head? = some .json then a else b) else none
+  sig ts := if ts ∈ forms ∨ (4 < ts.length ∧ many ts = true) then some (if ts.head? = some .json then a else b) else none
   forms := forms
   ret := byFirst a b
 
@@ -68,14 +68,16 @@ def Entry.sure (e : Entry) (known : List Value → Option (Except Err Value)) : 
       | none => none }
 
 /-- **An entry made by `table` and `sure` says nothing impossible**, if its sample fits its facts. -/
-theorem Entry.table_ok {text : String} {forms : List (List SqlType)} {a b : SqlType} {strict total nonNull : Bool}
+theorem Entry.table_ok {text : String} {forms : List (List SqlType)} {a b : SqlType} {many : List SqlType → Bool}
+    {strict total nonNull : Bool}
     {fails : List Value → Bool} {fact : List Value → Datum → Bool} {sample : List Value → Datum}
     {known : List Value → Option (Except Err Value)} (h : a = b ∨ strict = true)
     (hx : ∀ vs, (sample vs).HasType (byFirst a b vs) ∧ fact vs (sample vs) = true) :
-    (Entry.sure { Entry.table text forms a b with
+    (Entry.sure { Entry.table text forms a b many with
       strict := strict, total := total, nonNull := nonNull, fails := fails, fact := fact, sample := sample } known).Ok where
-  forms hs _ := by
-    simp only [Entry.sure, Entry.table, Option.ite_none_right_eq_some] at hs; exact hs.1
+  forms {ts u few} hs _ := by
+    simp only [Entry.sure, Entry.table, Option.ite_none_right_eq_some] at hs
+    exact hs.1.resolve_right fun h => absurd h.1 (by omega)
   ret {ts u vs} hs ht hn := by
     simp only [Entry.sure, Entry.table, Option.ite_none_right_eq_some, Option.some.injEq] at hs hn ⊢
     obtain ⟨_, rfl⟩ := hs

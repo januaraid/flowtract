@@ -46,10 +46,6 @@ import Flowtract.Identity
 import Flowtract.Verification
 import Flowtract.TrustBoundary
 import Flowtract.Pipeline
-import Flowtract.GoogleSql.Dml
-import Flowtract.GoogleSql.DmlEquiv
-import Flowtract.Verify.TypedNode
-import Flowtract.Verify.ByNode
 import Flowtract.GoogleSql.Core.Closure
 import Flowtract.GoogleSql.Core.Cause
 import Flowtract.Examples.Counterexamples
@@ -197,7 +193,6 @@ import Flowtract.Verify.ReportJa
 import Flowtract.Verify.Saved
 import Flowtract.Verify.ModelConditions
 import Flowtract.Verify.Status
-import Flowtract.Verify.UpdateCounterexample
 import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport
@@ -211,8 +206,6 @@ import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review
 import Flowtract.Examples.Report
-import Flowtract.Examples.Incremental
-import Flowtract.Examples.Dml
 import Flowtract.Examples.TwoTables
 import Flowtract.Traceability
 import Flowtract.Traceability.Open

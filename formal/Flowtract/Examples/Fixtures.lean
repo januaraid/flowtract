@@ -1,4 +1,4 @@
-import Flowtract.Verification
+import Flowtract.Verify.Bridge
 
 /-!
 # Flowtract.Examples.Fixtures — a small complete world in which the verification is established
@@ -17,34 +17,24 @@ by examples.
 namespace Flowtract.Examples
 
 open Flowtract Flowtract.Pipeline
-open Flowtract.GoogleSql.Core (Database Table Rel Choice RunWorld)
+open Flowtract.Verify (Program)
+open Flowtract.GoogleSql.Core (Database RunWorld Stage)
 
-def qStg₀ : Statement := ⟨.scan "raw.orders", [.int64]⟩
-def qMart₀ : Statement := ⟨.scan "stg.orders", [.int64]⟩
+def qStg₀ : Stage := .table (.scan "raw.orders") [.int64]
+def qMart₀ : Stage := .table (.scan "stg.orders") [.int64]
 
-def res₀ : Digest → Option (NodeProgram Statement) := fun d =>
-  if d = "h0" then some (.table qStg₀) else if d = "h1" then some (.table qMart₀) else none
+def res₀ : Digest → Option Stage := fun d =>
+  if d = "h0" then some qStg₀ else if d = "h1" then some qMart₀ else none
 
 def cat₀ : Catalog := fun x => if x = "raw.orders" then some [.int64] else none
 
 def db₀ : Database := fun t => if t = "raw.orders" then some [] else none
 
-/-- The outcomes the core permits for one statement at the node `n` in the world `w`: under some choice of
-the engine, the rows it delivers, or failure where an error is possible.
-
-意味: 世界 `w` のノード `n` で、文 1 つに許される結果。エンジンのある選択のもとで返る行の成功か、起こりうるエラーがあるときの失敗。 -/
-def stmtSem (w : RunWorld) (n : String) (s : Statement) : Semantics Database Table := fun db o =>
-  ∃ ch : Choice, let r := s.query.answer s.cols (w.at n) db ch n
-    (r.ok = true ∧ o = .success r.rows) ∨ (r.errs ≠ [] ∧ o = .failure)
-
-/-- An elaboration whose implementations mean what their nodes mean, one after the other (`Elab.NodeByNode`). -/
-def elabOf (res : Digest → Option (NodeProgram Statement)) (L : ReqLib) : Elab where
-  sem w v target := (pipelineNodes res v.closure).map fun ns => dagSem (fun n => nodeSem (stmtSem w n) n) ns target
-  resolve := res
-  lib := L
-
-theorem elabOf_nodeByNode (res : Digest → Option (NodeProgram Statement)) (L : ReqLib) :
-    (elabOf res L).NodeByNode stmtSem := fun _ _ _ => rfl
+/-- The model of the pipeline. -/
+def P₀ : Program where
+  target := "mart.sales"
+  inputs := [⟨"raw.orders", [{ name := "amount", type := .int64, mode := .nullable }]⟩]
+  nodes := [("stg.orders", qStg₀), ("mart.sales", qMart₀)]
 
 /-- A run world in which no external call answers. -/
 def world₀ : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external⟩
@@ -53,11 +43,16 @@ def lib₀ : ReqLib where
   req st :=
     if st = "d1" then some ⟨"mart.sales", [⟨"amount", .int64⟩], fun _ _ => True⟩ else none
   assume a :=
-    if a = ("A1", "a1") then some ⟨.author, ["raw.orders"], [], fun _ => Conforms cat₀⟩
-    else if a = ("A2", "a2") then some ⟨.author, [], [], fun _ _ => True⟩
+    if a = ("A1", "a1") then some ⟨.author, ["raw.orders"], .there, fun _ db => db "raw.orders" ≠ none⟩
+    else if a = ("A2", "a2") then some ⟨.author, [], .there, fun _ _ => True⟩
     else none
 
-def E₀ : Elab := elabOf res₀ lib₀
+/-- An elaboration in which every implementation means what the code of the model permits. -/
+def E₀ : Elab where
+  sem w _ _ := some (P₀.outcomes w)
+  resolve := res₀
+  lib := lib₀
+  full _ := True
 
 open Dependency in
 def g₀ : Graph :=
@@ -102,16 +97,9 @@ theorem lib₀_assume_db₀ (a : String × Digest) (d : Premise) (h : lib₀.ass
   simp only [lib₀] at h
   split at h
   · cases h
-    refine ⟨fun _ hn => (nomatch hn), ?_⟩
-    intro t k hk
-    simp only [cat₀] at hk
-    split at hk
-    · rename_i ht
-      subst ht
-      exact ⟨[], by simp [restrictTo, db₀], fun _ hr => by cases hr⟩
-    · cases hk
+    exact ⟨by simp [db₀], by simp [restrictTo, db₀]⟩
   · split at h
-    · cases h; exact ⟨fun _ hn => (nomatch hn), trivial⟩
+    · cases h; exact ⟨nofun, trivial⟩
     · cases h
 
 theorem c₀_sound : CheckersSound E₀ c₀ where
@@ -120,27 +108,24 @@ theorem c₀_sound : CheckersSound E₀ c₀ where
     simp only [c₀, Bool.and_eq_true, beq_iff_eq] at hk
     obtain ⟨⟨_, hst⟩, hpost⟩ := hk
     simp only [postOk, Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hpost
-    obtain ⟨⟨hkind, htgt⟩, ns, hns⟩ := hpost
+    obtain ⟨⟨hkind, htgt⟩, -⟩ := hpost
     have hreq : lib₀.req g.statement = some ⟨"mart.sales", [⟨"amount", .int64⟩], fun _ _ => True⟩ := by
       simp [lib₀, hst]
     unfold Goal.denote
     rw [hkind]
-    exact ⟨_, by simpa [E₀, elabOf] using hreq, htgt.symm, fun w =>
-      ⟨dagSem (fun n => nodeSem (stmtSem w n) n) ns g.target, by simp [versionSem, E₀, elabOf, hns], fun _ _ _ _ => trivial⟩⟩
+    exact ⟨_, hreq, htgt.symm, fun w =>
+      ⟨_, rfl, fun _ _ _ _ => trivial⟩⟩
   counterexample := by intro _ _ h; simp [c₀] at h
   satWitness := by
     intro as d h
     simp only [c₀, Bool.and_eq_true, List.all_eq_true, Option.isSome_iff_exists] at h
-    refine ⟨world₀, db₀, fun a ha => ?_⟩
+    refine ⟨world₀, db₀, trivial, fun a ha => ?_⟩
     obtain ⟨d', hd'⟩ := h.2 a ha
     exact ⟨d', hd', lib₀_assume_db₀ a d' hd'⟩
   satRefutation := by intro _ _ h; simp [c₀] at h
   resolve := rfl
   lib := rfl
-  meaning := by
-    intro w v target ns h
-    have h' : pipelineNodes res₀ v.closure = some ns := h
-    exact ⟨_, by simp [E₀, elabOf, h']; rfl⟩
+  meaning _ _ _ _ _ := ⟨_, rfl⟩
 
 /-! ## Requests -/
 

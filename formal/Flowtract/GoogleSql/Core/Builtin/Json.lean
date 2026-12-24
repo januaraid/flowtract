@@ -170,6 +170,25 @@ def withPath : List (List SqlType) := [[.string], [.json], [.string, .string], [
 /-- One path with a value, and the option of the function. -/
 def change : List (List SqlType) := valueTypes.map fun t => [.json, .string, t, .bool]
 
+/-- Names, or paths, each with a value; `last` are the types after them. -/
+def pairs (last : List SqlType) : List SqlType → Bool
+  | .string :: t :: ts => t ∈ valueTypes && pairs last ts
+  | ts => ts == last
+
+def changeMany : List SqlType → Bool
+  | .json :: ts => pairs [.bool] ts
+  | _ => false
+
+/-- The types of the values where JSON_OBJECT has two names; with one name, or three and more, it takes all of `valueTypes`. -/
+def twoTypes : List SqlType := [.bool, .int64, .numeric, .float64, .string, .date, .timestamp, .json]
+
+def objectForms : List (List SqlType) :=
+  [] :: valueTypes.map (fun t => [.string, t]) ++ (valueTypes.filter fun t => t matches .array _).map (fun t => [.array .string, t]) ++
+    twoTypes.flatMap fun t => twoTypes.map fun u => [.string, t, .string, u]
+
+/-- Values of one type, or five and more of any types. -/
+def arrayForms : List (List SqlType) := [] :: valueTypes.flatMap fun t => (List.range 4).map fun n => List.replicate (n + 1) t
+
 /-- 意味: JSON への変換が失敗しうる値。正確に表せない数を含みうる NUMERIC と BIGNUMERIC と、JSON そのもの。 -/
 def risky : Value → Bool
   | some (.numeric _) | some (.bignumeric _) | some (.json _) => true
@@ -177,6 +196,12 @@ def risky : Value → Bool
     | some (.numeric _) | some (.bignumeric _) | some (.json _) => true
     | _ => false
   | _ => false
+
+/-- 意味: 名前と値の並びから JSON を作るとき、失敗しうること。名前が NULL か、変換が失敗しうる値がある。名前の配列では、いつも真。 -/
+def objectFails : List Value → Bool
+  | [] => false
+  | some (.str _) :: v :: vs => risky v || objectFails vs
+  | _ => true
 
 /-- 意味: 2 番目の引数の JSONPath が、正しい書き方だと分かっていないこと。無ければ `$` とみなすので、偽。 -/
 def badPath : List Value → Bool
@@ -365,15 +390,16 @@ def entry : JsonFact → Entry
       | _ => none)
   | .laxText => .sure { Entry.table "LAX_STRING" [[.json]] .string .string with nonNull := false, total := true }
       (loosely fun d => (scalarText (some d)).bind give)
-  | .array => .sure { Entry.table "JSON_ARRAY" ([] :: valueTypes.map fun t => [t]) .json .json with
+  | .array => .sure { Entry.table "JSON_ARRAY" arrayForms .json .json (fun ts => ts.all (· ∈ valueTypes)) with
       strict := false, fails := fun vs => vs.any risky } fun vs => (jsonOf scalarJson (some (.arr vs))).bind json
-  | .object => .sure { Entry.table "JSON_OBJECT" ([] :: valueTypes.map fun t => [.string, t]) .json .json with
-      strict := false, fails := fun | [] => false | [k, v] => k.isNone || risky v | _ => true }
+  | .object => .sure { Entry.table "JSON_OBJECT" objectForms .json .json (pairs []) with
+      strict := false, fails := objectFails }
       fun | [] => json "{}".toList | [none, _] => fail | _ => none
-  | .set => .sure { Entry.table "JSON_SET" change .json .json with strict := false } knownChange
-  | .arrayAppend => .sure { Entry.table "JSON_ARRAY_APPEND" change .json .json with strict := false } knownChange
-  | .arrayInsert => .sure { Entry.table "JSON_ARRAY_INSERT" change .json .json with strict := false } knownChange
-  | .remove => .sure { Entry.table "JSON_REMOVE" ((List.range 4).map fun n => .json :: List.replicate (n + 1) .string) .json .json with
+  | .set => .sure { Entry.table "JSON_SET" change .json .json changeMany with strict := false } knownChange
+  | .arrayAppend => .sure { Entry.table "JSON_ARRAY_APPEND" change .json .json changeMany with strict := false } knownChange
+  | .arrayInsert => .sure { Entry.table "JSON_ARRAY_INSERT" change .json .json changeMany with strict := false } knownChange
+  | .remove => .sure { Entry.table "JSON_REMOVE" ((List.range 3).map fun n => .json :: List.replicate (n + 1) .string) .json .json
+      (fun ts => ts.head? = some .json && (ts.drop 1).all (· == .string)) with
       strict := false, fails := fun vs => !(vs.drop 1).all removable } knownRemove
   | .stripNulls => .sure { Entry.table "JSON_STRIP_NULLS" [[.json], [.json, .string], [.json, .string, .bool, .bool]] .json .json with
       strict := false } knownStrip
@@ -476,6 +502,10 @@ example : gives (.value false) [j "{\"a\": 1}", s "$"] none ∧ gives (.value fa
     gives (.query false) [s "null", s "$"] none ∧ gives (.query false) [j "null", s "$"] (j "null") := by decide +kernel
 example : bad .remove [j "{}", s "$"] ∧ gives .object [] (j "{}") ∧ bad .object [none, some (.int 1)] ∧ gives .array [none] (j "[null]") ∧
     bad .keys [j "{}", some (.int 0), s "strict"] := by decide +kernel
+example : (JsonFact.entry .object).sig [.string, .int64, .string, .string, .string, .array .date] = some .json ∧
+    (JsonFact.entry .object).sig [.string, .int64, .string, .string, .string] = none ∧
+    (JsonFact.entry .set).sig [.json, .string, .int64, .string, .bool, .bool] = some .json ∧
+    (JsonFact.entry .array).sig [.int64, .string, .bool, .int64, .date] = some .json := by decide +kernel
 end
 
 end Flowtract.GoogleSql.Core

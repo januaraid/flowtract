@@ -3,7 +3,6 @@ import Flowtract.Words.Engine
 import Flowtract.Effects
 import Flowtract.Obligations
 import Flowtract.Rejections
-import Flowtract.Examples.Incremental
 import Flowtract.Examples.Interface
 import Flowtract.Verify.Counterexample
 import Flowtract.Verify.EndToEnd

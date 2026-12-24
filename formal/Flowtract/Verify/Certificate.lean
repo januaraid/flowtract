@@ -1,4 +1,4 @@
-import Flowtract.Verify
+import Flowtract.Verify.Cases
 import Flowtract.Spec
 
 /-!
@@ -447,21 +447,33 @@ theorem relTree_inj (a : Rel) : ∀ b : Rel, relTree a = relTree b ↔ a = b := 
       orderTree_inj, winFnTree_inj, Tree.ofBool_inj, subKindTree_inj, calleeTree_inj, Tree.ofList_inj sqlTypeTree_inj,
       Tree.ofList_inj rowTree_inj, Tree.ofList_inj aggCallTree_inj, Tree.ofList_inj (f := Tree.nat) (by simp)]
 
-/-! ## The nodes of a closure -/
+/-! ## The nodes of a pipeline -/
 
-/-- 意味: 閉包のノードの木。テーブルは 0、論理ビューは 1 に、問い合わせと列の型を続ける。 -/
-def nodeTree : Node → Tree
+/-- 意味: 1 つのノードの中で順に実行する文の並びの木。文ごとに、名前、問い合わせ、列の型。 -/
+def segmentTree : Segment → Tree := Tree.ofList (pairTree Tree.str (pairTree relTree (Tree.ofList sqlTypeTree)))
+
+theorem segmentTree_inj (a b : Segment) : segmentTree a = segmentTree b ↔ a = b :=
+  Tree.ofList_inj (pairTree_inj (by simp) (pairTree_inj relTree_inj fun _ _ => Tree.ofList_inj sqlTypeTree_inj))
+
+/-- 意味: パイプラインのノードの木。1 つの問い合わせのテーブルは 0、論理ビューは 1、複数の文は 2、実行の前の状態に応じて処理が変わるノードは 3 に、
+問い合わせと列の型を続ける。 -/
+def stageTree : Stage → Tree
   | .table q cols => .node [.nat 0, relTree q, Tree.ofList sqlTypeTree cols]
   | .view q cols => .node [.nat 1, relTree q, Tree.ofList sqlTypeTree cols]
+  | .script s cols => .node [.nat 2, segmentTree s, Tree.ofList sqlTypeTree cols]
+  | .update u => .node [.nat 3, Tree.ofList sqlTypeTree u.cols, segmentTree u.create, segmentTree u.update, Tree.ofOption segmentTree u.refresh]
 
-theorem nodeTree_inj (a b : Node) : nodeTree a = nodeTree b ↔ a = b := by
-  cases a <;> cases b <;> simp [nodeTree, relTree_inj, Tree.ofList_inj sqlTypeTree_inj]
+theorem stageTree_inj (a b : Stage) : stageTree a = stageTree b ↔ a = b := by
+  cases a <;> cases b <;>
+    simp [stageTree, relTree_inj, segmentTree_inj, Tree.ofList_inj sqlTypeTree_inj, Tree.ofOption_inj segmentTree_inj]
+  rename_i u v; cases u; cases v
+  simp
 
 /-- 意味: 名前つきのノードの木。名前と、ノード。 -/
-def namedNodeTree : String × Node → Tree := pairTree Tree.str nodeTree
+def namedStageTree : String × Stage → Tree := pairTree Tree.str stageTree
 
-theorem namedNodeTree_inj (a b : String × Node) : namedNodeTree a = namedNodeTree b ↔ a = b :=
-  pairTree_inj (by simp) nodeTree_inj a b
+theorem namedStageTree_inj (a b : String × Stage) : namedStageTree a = namedStageTree b ↔ a = b :=
+  pairTree_inj (by simp) stageTree_inj a b
 
 /-! ## The data of the contracts -/
 
@@ -621,55 +633,55 @@ theorem schemasTree_injective {a b : List Schema.Table} (h : schemasTree a = sch
 
 /-! ## The model -/
 
-/-- **The tree of a model**: the target, the declared input tables with every column, the
-data of the contracts it calls, and the nodes of the closure with every query, written with numbers, texts and lists. Every
-field of everything a model contains is in the tree.
+/-- **The tree of a program**: the target, the declared input tables with every column, the expected schemas of the tables with a
+state, the data of the contracts it calls, and the nodes with every query of every case, written with numbers, texts and lists. Every
+field of everything a program contains is in the tree.
 
-意味: モデルの木。対象の名前、宣言された外部入力テーブル（すべての列を含む）、閉包が呼ぶ契約の
-データ、依存閉包のノード
-（すべてのクエリを含む）を、数・文字列・並びだけで書いたもの。モデルが持つどの項目も、木に入る。
+意味: パイプラインの形式モデルの木。対象の名前、宣言された外部入力テーブル（すべての列を含む）、実行の前の状態を持つテーブルの期待するスキーマ、
+閉包が呼ぶ契約のデータ、依存閉包のノード（どの場合の、どの問い合わせも含む）を、数・文字列・並びだけで書いたもの。どの項目も、木に入る。
 
-例: 対象 `mart.valid_orders`、入力 `raw.orders`、ノード 1 つのモデルなら、
-`node [str "mart.valid_orders", node [‹raw.orders の木›], node [], node [‹ノードの木›]]`。 -/
-def Model.toTree (m : Model) : Tree :=
-  .node [.str m.target, Tree.ofList tableTree m.inputs, Tree.ofList contractTree m.contracts, Tree.ofList namedNodeTree m.nodes]
+例: 対象 `mart.valid_orders`、入力 `raw.orders`、ノード 1 つのパイプラインなら、
+`node [str "mart.valid_orders", node [‹raw.orders の木›], node [], node [], node [‹ノードの木›]]`。 -/
+def Program.toTree (P : Program) : Tree :=
+  .node [.str P.target, Tree.ofList tableTree P.inputs, Tree.ofList tableTree P.states, Tree.ofList contractTree P.contracts,
+    Tree.ofList namedStageTree P.nodes]
 
 /-- 題名: 検査で使う木が同じ 2 つの形式モデルは、同じモデルである
 
-**The tree determines the model.** Two models with the same tree are the same model.
+**The tree determines the program.** Two programs with the same tree are the same.
 
-**木が同じ 2 つのモデルは、同じモデルである。** したがって、ある木を持つモデルは高々 1 つである。
+**木が同じ 2 つの形式モデルは、同じモデルである。** したがって、ある木を持つモデルは高々 1 つである。
 
 変数:
-* `m₁` — 形式モデル。例: `mart.valid_orders` のモデル
-* `m₂` — 木が同じ、もう 1 つの形式モデル。例: 検査のプログラムが項として組み立てたモデル -/
-theorem Model.toTree_injective {m₁ m₂ : Model} (h : m₁.toTree = m₂.toTree) : m₁ = m₂ := by
-  cases m₁; cases m₂
-  simpa [Model.toTree, Tree.ofList_inj tableTree_inj, Tree.ofList_inj contractTree_inj, Tree.ofList_inj namedNodeTree_inj] using h
+* `P` — パイプラインの形式モデル。例: `mart.valid_orders` のモデル
+* `Q` — 木が同じ、もう 1 つの形式モデル。例: 検査のプログラムが項として組み立てたモデル -/
+theorem Program.toTree_injective {P Q : Program} (h : P.toTree = Q.toTree) : P = Q := by
+  cases P; cases Q
+  simpa [Program.toTree, Tree.ofList_inj tableTree_inj, Tree.ofList_inj contractTree_inj, Tree.ofList_inj namedStageTree_inj, and_assoc] using h
 
 /-! ## The certified goals
 
 `all` is the project's constant of contracts; it is a term of the project like a statement or an
 assumption, not data of the run. -/
 
-/-- 意味: 契約の宣言が、木 `T` のモデルに合うこと。モデルが読み取った契約は、プロジェクトの定数 `all` にある契約と同じで
-（`Model.Describes`）、相手は互いに異なり、どのノードの問い合わせにも、書かれたとおりの型が付く。
+/-- 意味: 契約の宣言が、形式モデルに合うこと。モデルが読み取った契約は、プロジェクトの定数 `all` にある契約と同じで、
+相手は互いに異なり、どの場合の問い合わせにも、書かれたとおりの型が付く。
 
 例: 契約を使わないパイプラインでは、型が付くことだけを言う。 -/
-structure Declared (m : Model) (all : List GoogleSql.Core.Contract) : Prop where
-  describes : m.Describes all
-  distinct : ((m.contractsOf all).map (·.callee)).Nodup
-  typed : Closure.WellTyped (m.decls all) m.nodes
+structure Declared (P : Program) (all : List GoogleSql.Core.Contract) : Prop where
+  describes : ∀ c ∈ P.contracts, ∃ x, all[c.index]? = some x ∧ c.Describes x
+  distinct : ((P.decls all).contracts.map (·.callee)).Nodup
+  typed : P.WellTyped all
 
 /-- 意味: `Declared` の判定。検査のプログラムは、この計算の結果が true であることを、カーネルに確かめさせる。 -/
-def declaredB (m : Model) (all : List GoogleSql.Core.Contract) : Bool :=
-  (m.contracts.all fun c => match all[c.index]? with | some x => decide (c.Describes x) | none => false) &&
-    decide ((m.contractsOf all).map (·.callee)).Nodup && decide (Closure.WellTyped (m.decls all) m.nodes)
+def declaredB (P : Program) (all : List GoogleSql.Core.Contract) : Bool :=
+  (P.contracts.all fun c => match all[c.index]? with | some x => decide (c.Describes x) | none => false) &&
+    decide ((P.decls all).contracts.map (·.callee)).Nodup && decide (P.WellTyped all)
 
-theorem declaredB_iff (m : Model) (all : List GoogleSql.Core.Contract) : declaredB m all = true ↔ Declared m all := by
-  have h : (m.contracts.all fun c => match all[c.index]? with | some x => decide (c.Describes x) | none => false) = true ↔
-      m.Describes all := by
-    simp only [List.all_eq_true, Model.Describes]
+theorem declaredB_iff (P : Program) (all : List GoogleSql.Core.Contract) : declaredB P all = true ↔ Declared P all := by
+  have h : (P.contracts.all fun c => match all[c.index]? with | some x => decide (c.Describes x) | none => false) = true ↔
+      ∀ c ∈ P.contracts, ∃ x, all[c.index]? = some x ∧ c.Describes x := by
+    simp only [List.all_eq_true]
     refine forall_congr' fun c => forall_congr' fun _ => ?_
     cases all[c.index]? <;> simp
   simp only [declaredB, Bool.and_eq_true, h, decide_eq_true_eq]
@@ -679,129 +691,170 @@ section
 variable (all : List GoogleSql.Core.Contract)
 
 /-- 意味: 木 `T` で述べた、契約の宣言がモデルに合うこと。 -/
-def certDeclared (T : Tree) : Prop := ∀ m : Model, m.toTree = T → Declared m all
+def certDeclared (T : Tree) : Prop := ∀ P : Program, P.toTree = T → Declared P all
 
-/-- **The certified postcondition goal**: the postcondition goal of every model whose tree
-is `T`. For the tree of a model it is the postcondition goal of that model
-(`certPost_iff`).
+/-- **The certified postcondition goal**: the postcondition goal of every program whose tree
+is `T`. For the tree of a program it is the postcondition goal of that program (`certPost_iff`).
 
-意味: 木 `T` で述べた事後条件の証明目標。木が `T` であるどのモデルについても、事後条件の証明目標
-（`postGoal`）が成り立つこと。木が `T` のモデルは高々 1 つなので、モデル `m` の木について述べれば、
-`m` の事後条件の証明目標そのものである。検査のプログラムがカーネルに問うのは、この形の命題である。
+意味: 木 `T` で述べた事後条件の証明目標。木が `T` であるどの形式モデルについても、事後条件の証明目標
+（`Program.postGoal`）が成り立つこと。木が `T` のモデルは高々 1 つなので、モデル `P` の木について述べれば、
+`P` の事後条件の証明目標そのものである。検査のプログラムがカーネルに問うのは、この形の命題である。
 
 例: `certPost [] ‹mart.valid_orders のモデルの木› Shop.amountsPositive []`。 -/
 def certPost (T : Tree) (rd : ReqDef) (as : List AssumptionDef) : Prop :=
-  ∀ m : Model, m.toTree = T → postGoal m all rd as
+  ∀ P : Program, P.toTree = T → P.postGoal all rd as
 
-/-- 意味: 木 `T` で述べた成功の保証の証明目標。木が `T` であるどのモデルについても、成功の保証の
-証明目標（`successGoal`）が成り立つこと。 -/
+/-- 意味: 木 `T` で述べた成功の保証の証明目標。木が `T` であるどの形式モデルについても、成功の保証の
+証明目標（`Program.successGoal`）が成り立つこと。 -/
 def certSuccess (T : Tree) (rd : ReqDef) (as : List AssumptionDef) : Prop :=
-  ∀ m : Model, m.toTree = T → successGoal m all rd as
+  ∀ P : Program, P.toTree = T → P.successGoal all rd as
 
-/-- 意味: 木 `T` で述べた正常実行の証明目標。木が `T` であるどのモデルについても、正常実行の証明目標
-（`runGoal`）が成り立つこと。 -/
+/-- 意味: 木 `T` で述べた正常実行の証明目標。木が `T` であるどの形式モデルについても、正常実行の証明目標
+（`Program.runGoal`）が成り立つこと。 -/
 def certRun (T : Tree) (as : List AssumptionDef) : Prop :=
-  ∀ m : Model, m.toTree = T → runGoal m all as
+  ∀ P : Program, P.toTree = T → P.runGoal all as
 
-/-- 意味: 木 `T` で述べた充足可能性の証明目標。木が `T` であるどのモデルについても、充足可能性の
-証明目標（`satGoal`）が成り立つこと。木が `T` のモデルが無ければ中身なく成り立つが、検査の
+/-- 意味: 木 `T` で述べた充足可能性の証明目標。木が `T` であるどの形式モデルについても、充足可能性の
+証明目標（`Program.satGoal`）が成り立つこと。木が `T` のモデルが無ければ中身なく成り立つが、検査の
 プログラムは、木が `T` であるモデルの項をカーネルが受理したときにだけ、この命題を問う。 -/
 def certSat (T : Tree) (as : List AssumptionDef) : Prop :=
-  ∀ m : Model, m.toTree = T → satGoal m all as
+  ∀ P : Program, P.toTree = T → P.satGoal all as
 
-/-- 意味: 木 `T` で述べた、入力テーブルの行の有無まで述べる両立の命題（`satShown`）。報告にだけ使う。 -/
+/-- 意味: 木 `T` で述べた、入力テーブルの行の有無まで述べる両立の命題（`Program.satShown`）。報告にだけ使う。 -/
 def certShown (T : Tree) (as : List AssumptionDef) (k : WitnessRows) : Prop :=
-  ∀ m : Model, m.toTree = T → satShown m all as k
+  ∀ P : Program, P.toTree = T → P.satShown all as k
 
-theorem certDeclared_intro (M : Model) (T : Tree) (h : M.toTree = T) (hp : declaredB M all = true) : certDeclared all T := by
-  intro m hm
-  rw [Model.toTree_injective (hm.trans h.symm)]
-  exact (declaredB_iff M all).1 hp
+/-- What holds of a program holds of every program with its tree. -/
+theorem Program.of_tree {motive : Program → Prop} {P : Program} {T : Tree} (h : P.toTree = T) (hp : motive P) :
+    ∀ Q : Program, Q.toTree = T → motive Q := fun _ hq => Program.toTree_injective (h.trans hq.symm) ▸ hp
 
-/-- **A proof of the goal of a model whose tree is `T` is a proof of the certified goal for
-`T`.** The verifier applies this theorem to the model term it built (`M`), the tree
-literal (`T`), the theorem the kernel accepted for `M.toTree = T`, and the theorem the
+theorem certDeclared_intro (P : Program) (T : Tree) (h : P.toTree = T) (hp : declaredB P all = true) : certDeclared all T :=
+  Program.of_tree h ((declaredB_iff P all).1 hp)
+
+/-- **A proof of the goal of a program whose tree is `T` is a proof of the certified goal for
+`T`.** The verifier applies this theorem to the term it built (`P`), the tree
+literal (`T`), the theorem the kernel accepted for `P.toTree = T`, and the theorem the
 evidence names.
 
 **木が `T` であるモデルの証明目標の証明は、木 `T` で述べた目標の証明である。** 検査のプログラムは、
-この定理を、組み立てたモデルの項 `M`、木のリテラル `T`、カーネルが受理した `M.toTree = T` の定理、
+この定理を、組み立てたモデルの項 `P`、木のリテラル `T`、カーネルが受理した `P.toTree = T` の定理、
 証拠が挙げた定理に適用した項を、カーネルに検査させる。
 
 変数:
 * `all` — プロジェクトの契約の定数。例: 契約なし
-* `M` — 形式モデル。例: 検査のプログラムが項として組み立てたモデル
+* `P` — 形式モデル。例: 検査のプログラムが項として組み立てたモデル
 * `T` — その木。例: 今回の実行のモデルの木のリテラル
 * `rd` — 要件の文。例: 「金額はすべて正」
 * `as` — 前提の並び。例: 前提なし
-* `h` — `M` の木が `T` であること。例: カーネルが受理した定理
-* `hp` — `M` についての証明目標の証明。例: 証拠が挙げた定理 -/
-theorem certPost_intro (M : Model) (T : Tree) (rd : ReqDef) (as : List AssumptionDef)
-    (h : M.toTree = T) (hp : postGoal M all rd as) : certPost all T rd as := by
-  intro m hm
-  rw [Model.toTree_injective (hm.trans h.symm)]
-  exact hp
+* `h` — `P` の木が `T` であること。例: カーネルが受理した定理
+* `hp` — `P` についての証明目標の証明。例: 証拠が挙げた定理 -/
+theorem certPost_intro (P : Program) (T : Tree) (rd : ReqDef) (as : List AssumptionDef)
+    (h : P.toTree = T) (hp : P.postGoal all rd as) : certPost all T rd as := Program.of_tree h hp
 
-theorem certSuccess_intro (M : Model) (T : Tree) (rd : ReqDef) (as : List AssumptionDef)
-    (h : M.toTree = T) (hp : successGoal M all rd as) : certSuccess all T rd as := by
-  intro m hm
-  rw [Model.toTree_injective (hm.trans h.symm)]
-  exact hp
+theorem certSuccess_intro (P : Program) (T : Tree) (rd : ReqDef) (as : List AssumptionDef)
+    (h : P.toTree = T) (hp : P.successGoal all rd as) : certSuccess all T rd as := Program.of_tree h hp
 
-theorem certRun_intro (M : Model) (T : Tree) (as : List AssumptionDef)
-    (h : M.toTree = T) (hp : runGoal M all as) : certRun all T as := by
-  intro m hm
-  rw [Model.toTree_injective (hm.trans h.symm)]
-  exact hp
+theorem certRun_intro (P : Program) (T : Tree) (as : List AssumptionDef)
+    (h : P.toTree = T) (hp : P.runGoal all as) : certRun all T as := Program.of_tree h hp
 
-theorem certSat_intro (M : Model) (T : Tree) (as : List AssumptionDef)
-    (h : M.toTree = T) (hp : satGoal M all as) : certSat all T as := by
-  intro m hm
-  rw [Model.toTree_injective (hm.trans h.symm)]
-  exact hp
+theorem certSat_intro (P : Program) (T : Tree) (as : List AssumptionDef)
+    (h : P.toTree = T) (hp : P.satGoal all as) : certSat all T as := Program.of_tree h hp
 
-theorem certShown_intro (M : Model) (T : Tree) (as : List AssumptionDef) (k : WitnessRows)
-    (h : M.toTree = T) (hp : satShown M all as k) : certShown all T as k := by
-  intro m hm
-  rw [Model.toTree_injective (hm.trans h.symm)]
-  exact hp
+theorem certShown_intro (P : Program) (T : Tree) (as : List AssumptionDef) (k : WitnessRows)
+    (h : P.toTree = T) (hp : P.satShown all as k) : certShown all T as k := Program.of_tree h hp
 
-/-- 題名: モデルの木で述べた、入力テーブルの行の有無まで述べる両立の命題は、そのモデルの命題と同値である -/
-theorem certShown_iff (m : Model) (as : List AssumptionDef) (k : WitnessRows) :
-    certShown all m.toTree as k ↔ satShown m all as k :=
-  ⟨fun h => h m rfl, certShown_intro all m _ as k rfl⟩
+/-- 題名: 形式モデルの木で述べた、入力テーブルの行の有無まで述べる両立の命題は、そのモデルの命題と同値である -/
+theorem certShown_iff (P : Program) (as : List AssumptionDef) (k : WitnessRows) :
+    certShown all P.toTree as k ↔ P.satShown all as k :=
+  ⟨fun h => h P rfl, certShown_intro all P _ as k rfl⟩
 
-theorem certDeclared_iff (m : Model) : certDeclared all m.toTree ↔ Declared m all :=
-  ⟨fun h => h m rfl, fun h => certDeclared_intro all m _ rfl ((declaredB_iff m all).2 h)⟩
+theorem certDeclared_iff (P : Program) : certDeclared all P.toTree ↔ Declared P all :=
+  ⟨fun h => h P rfl, fun h => certDeclared_intro all P _ rfl ((declaredB_iff P all).2 h)⟩
 
-/-- 題名: モデルの木で述べた事後条件の目標は、そのモデルの事後条件の目標と同値である
+/-- 題名: 形式モデルの木で述べた事後条件の目標は、そのモデルの事後条件の目標と同値である
 
-**The certified goal for the tree of a model is the goal of that model.**
+**The certified goal for the tree of a program is the goal of that program.**
 
 **モデルの木で述べた事後条件の目標は、そのモデルの事後条件の目標と同じである。**
 
 変数:
 * `all` — プロジェクトの契約の定数。例: 契約なし
-* `m` — 形式モデル。例: 今回の実行のモデル
+* `P` — 形式モデル。例: 今回の実行のモデル
 * `rd` — 要件の文。例: 「金額はすべて正」
 * `as` — 前提の並び。例: 前提なし -/
-theorem certPost_iff (m : Model) (rd : ReqDef) (as : List AssumptionDef) :
-    certPost all m.toTree rd as ↔ postGoal m all rd as :=
-  ⟨fun h => h m rfl, certPost_intro all m _ rd as rfl⟩
+theorem certPost_iff (P : Program) (rd : ReqDef) (as : List AssumptionDef) :
+    certPost all P.toTree rd as ↔ P.postGoal all rd as :=
+  ⟨fun h => h P rfl, certPost_intro all P _ rd as rfl⟩
 
-/-- 題名: モデルの木で述べた成功の保証の目標は、そのモデルの成功の保証の目標と同値である -/
-theorem certSuccess_iff (m : Model) (rd : ReqDef) (as : List AssumptionDef) :
-    certSuccess all m.toTree rd as ↔ successGoal m all rd as :=
-  ⟨fun h => h m rfl, certSuccess_intro all m _ rd as rfl⟩
+/-- 題名: 形式モデルの木で述べた成功の保証の目標は、そのモデルの成功の保証の目標と同値である -/
+theorem certSuccess_iff (P : Program) (rd : ReqDef) (as : List AssumptionDef) :
+    certSuccess all P.toTree rd as ↔ P.successGoal all rd as :=
+  ⟨fun h => h P rfl, certSuccess_intro all P _ rd as rfl⟩
 
-/-- 題名: モデルの木で述べた正常実行の目標は、そのモデルの正常実行の目標と同値である -/
-theorem certRun_iff (m : Model) (as : List AssumptionDef) :
-    certRun all m.toTree as ↔ runGoal m all as :=
-  ⟨fun h => h m rfl, certRun_intro all m _ as rfl⟩
+/-- 題名: 形式モデルの木で述べた正常実行の目標は、そのモデルの正常実行の目標と同値である -/
+theorem certRun_iff (P : Program) (as : List AssumptionDef) :
+    certRun all P.toTree as ↔ P.runGoal all as :=
+  ⟨fun h => h P rfl, certRun_intro all P _ as rfl⟩
 
-/-- 題名: モデルの木で述べた前提の充足可能性の目標は、そのモデルの充足可能性の目標と同値である -/
-theorem certSat_iff (m : Model) (as : List AssumptionDef) :
-    certSat all m.toTree as ↔ satGoal m all as :=
-  ⟨fun h => h m rfl, certSat_intro all m _ as rfl⟩
+/-- 題名: 形式モデルの木で述べた前提の充足可能性の目標は、そのモデルの充足可能性の目標と同値である -/
+theorem certSat_iff (P : Program) (as : List AssumptionDef) :
+    certSat all P.toTree as ↔ P.satGoal all as :=
+  ⟨fun h => h P rfl, certSat_intro all P _ as rfl⟩
+
+end
+
+/-! ## Goals written for one sequence of queries
+
+Where no node has a state and none runs several statements, the generated goals are about a `Model`. The
+verifier turns a theorem about it into one about `Model.program` before it asks for the certified goal. -/
+
+section
+variable {m : Model} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as : List AssumptionDef}
+
+theorem Model.program_post (h : m.absent = []) (hp : Verify.postGoal m all rd as) : m.program.postGoal all rd as := (Model.program_goals h).1.2 hp
+
+theorem Model.program_success (h : m.absent = []) (hp : Verify.successGoal m all rd as) : m.program.successGoal all rd as :=
+  (Model.program_goals h).2.1.2 hp
+
+theorem Model.program_run (h : m.absent = []) (hp : Verify.runGoal m all as) : m.program.runGoal all as :=
+  (Model.program_goals (rd := ⟨"", [], fun _ _ => True⟩) h).2.2.1.2 hp
+
+theorem Model.program_sat (h : m.absent = []) (hp : Verify.satGoal m all as) : m.program.satGoal all as :=
+  (Model.program_goals (rd := ⟨"", [], fun _ _ => True⟩) h).2.2.2.1.2 hp
+
+theorem Model.program_shown (h : m.absent = []) (k : WitnessRows) (hp : Verify.satShown m all as k) : m.program.satShown all as k :=
+  ((Model.program_goals (rd := ⟨"", [], fun _ _ => True⟩) h).2.2.2.2 k).2 hp
+
+/-- 意味: 1 つの問い合わせで作り直すテーブルか論理ビューなら、その閉包のノード。 -/
+def _root_.Flowtract.GoogleSql.Core.Stage.plain? : Stage → Option Node
+  | .table q cols => some (.table q cols)
+  | .view q cols => some (.view q cols)
+  | _ => none
+
+/-- 意味: どのノードも 1 つの問い合わせのノードなら、その閉包。 -/
+def plainNodes : Stages → Option Closure
+  | [] => some []
+  | (n, x) :: rest => x.plain?.bind fun y => (plainNodes rest).map ((n, y) :: ·)
+
+theorem plainNodes_spec : ∀ {es : Stages} {ns : Closure}, plainNodes es = some ns → ns.map (fun x => (x.1, stageOf x.2)) = es
+  | [], _, h => by cases h; rfl
+  | (n, x) :: rest, ns, h => by
+    simp only [plainNodes, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+    obtain ⟨y, hy, ms, hm, rfl⟩ := h
+    rw [List.map_cons, plainNodes_spec hm]
+    cases x <;> cases hy <;> rfl
+
+/-- 意味: パイプラインが、1 つの問い合わせで作り直すテーブルと論理ビューだけからなるときの、その形式モデル。ほかのノードがあれば「なし」。 -/
+def Program.plain? (P : Program) : Option Model :=
+  if P.states = [] then (plainNodes P.nodes).map fun ns => { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := ns }
+  else none
+
+/-- 題名: 1 つの問い合わせのノードだけからなるパイプラインの形式モデルは、もとのパイプラインと同じものを表す -/
+theorem Program.plain_program {P : Program} {m : Model} (h : P.plain? = some m) : m.program = P ∧ m.absent = [] := by
+  obtain ⟨target, inputs, states, contracts, nodes⟩ := P
+  simp only [Program.plain?, Option.ite_none_right_eq_some, Option.map_eq_some_iff] at h
+  obtain ⟨rfl, ns, hn, rfl⟩ := h
+  exact ⟨by simp only [Model.program, plainNodes_spec hn], rfl⟩
 
 end
 

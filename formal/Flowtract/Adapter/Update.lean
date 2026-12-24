@@ -163,22 +163,6 @@ def DeclaredUpdate.unsupported : DeclaredUpdate → List (String × String)
   | .other reason => [("update method", reason)]
   | _ => []
 
-/-- 意味: 宣言が表す更新 `u` と、形式モデルの更新方式 `m` が合っていること。`columns` はクエリの
-出力の列名（位置の順）。「追加」どうし、「意味を定めていない」どうしは合う。「キーによる更新と追加」
-どうしは、`m` のキーの位置の列名が、`u` のキーの列名とこの順で一致するときに合う。「文による更新」は、
-どの更新方式とも合わない。SQL を解析して
-ノードの定義を作る処理（E2）が満たすべき関係（E2 の前提条件）であり、E1 では確かめず、E1 の
-どの定理もこれを使わない。列名は書かれたまま比べる。BigQuery は列名の大文字・小文字を区別
-しないので、書かれた名前をどの列に解決するか（どの列にも当たらない名前、複数の列に当たる名前を
-拒否することを含む）は、E2 がこの関係を確かめる前に決めなければならない。
-
-例: 出力の列が `order_id`、`amount` で、宣言のキーが `order_id` なら、キーの位置 0 と合う。 -/
-def DeclaredUpdate.Agrees (columns : List String) : DeclaredUpdate → UpdateMethod → Prop
-  | .append, .append => True
-  | .mergeByKey names, .mergeByKey positions => positions.map (columns[·]?) = names.map some
-  | .other _, .other _ => True
-  | _, _ => False
-
 /-! ## Dataform -/
 
 /-- 意味: Dataform の方式の名前のうち、キーの有無で「追加」か「キーによる更新と追加」に決まるもの。

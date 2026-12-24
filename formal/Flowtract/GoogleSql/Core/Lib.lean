@@ -85,7 +85,7 @@ instance : Family LibFn where
     | .arr f => .mk "arr" [Family.ctor f]
     | .cast f => .mk "cast" [Family.ctor f]
     | .other f => .mk "other" [Family.ctor f]
-  forms_all {f} := by cases f <;> exact Family.forms_all
+  forms_all {f _ _ hn} := by cases f <;> exact Family.forms_all (_few := hn)
   code_inj {f g} h := by
     cases f <;> cases g <;> simp only [List.cons.injEq, true_and, reduceCtorEq, false_and, Nat.reduceEqDiff] at h
     all_goals first | rw [Family.code_inj h] | (revert h; simp)

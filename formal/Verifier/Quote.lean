@@ -47,6 +47,7 @@ deriving instance ToExpr for RangeOf
 deriving instance ToExpr for SqlType
 deriving instance ToExpr for Datum
 deriving instance ToExpr for DatePart
+deriving instance ToExpr for NormalForm
 deriving instance ToExpr for TextFn
 deriving instance ToExpr for TimeFn
 deriving instance ToExpr for NumberFn
@@ -55,6 +56,8 @@ deriving instance ToExpr for CastFn
 deriving instance ToExpr for OtherFn
 deriving instance ToExpr for LibFn
 deriving instance ToExpr for TextFact
+deriving instance ToExpr for NumberFact
+deriving instance ToExpr for ArrFact
 deriving instance ToExpr for CastFact
 deriving instance ToExpr for JsonFact
 deriving instance ToExpr for OtherFact
