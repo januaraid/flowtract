@@ -81,11 +81,13 @@ theorem Model.premises_refs (m : Model) (ref : Schema.Table → String × Digest
   unfold Model.premises Model.premiseRefs
   split <;> simp [Function.comp_def]
 
-/-- **The definitions of the project a verification speaks about**: its statements and assumptions, and its constant of contracts.
+/-- **The definitions of the project a verification speaks about**: its statements and assumptions, its constant of contracts and
+its constant of the declared schemas.
 
-意味: 検証が参照する、プロジェクトの定義の全体。要件の文と前提のライブラリに、契約の定数を加えたもの。契約が無ければ空。 -/
+意味: 検証が参照する、プロジェクトの定義の全体。要件の文と前提のライブラリに、契約の定数と、外部入力テーブルの宣言の定数を加えたもの。契約が無ければ、契約は空。 -/
 structure Project extends ReqLib where
   contracts : List GoogleSql.Core.Contract
+  schemas : List Schema.Table
 
 /-- A library extended by premises the run states itself: a reference among the premises
 means that premise; every other reference means what the library says.

@@ -564,6 +564,22 @@ theorem tableTree_inj (a b : Schema.Table) : tableTree a = tableTree b ↔ a = b
   cases a; cases b
   simp [tableTree, Tree.ofList_inj columnTree_inj]
 
+/-- 意味: 宣言された外部入力テーブルの一覧の木。検査のプログラムは、プロジェクトの定数の木が、そこから読み取った一覧の木のリテラルと
+等しいことを、カーネルに確かめさせる。
+
+例: 表を 3 つ宣言した定数なら、その木 3 つの並び。 -/
+def schemasTree (ts : List Schema.Table) : Tree := Tree.ofList tableTree ts
+
+/-- 題名: 検査で使う木が同じ 2 つの、外部入力テーブルの宣言の一覧は、同じ一覧である
+
+**The tree determines the declarations**: every table with every column, type, mode, type parameter and collation, and their order.
+
+変数:
+* `a` — 宣言の一覧。例: プロジェクトの定数 `Shop.inputs` の値
+* `b` — 木が同じ、もう 1 つの一覧。例: 検査のプログラムが読み取った値 -/
+theorem schemasTree_injective {a b : List Schema.Table} (h : schemasTree a = schemasTree b) : a = b :=
+  (Tree.ofList_inj tableTree_inj).1 h
+
 /-! ## The model -/
 
 /-- **The tree of a model**: the target, the declared input tables with every column, the

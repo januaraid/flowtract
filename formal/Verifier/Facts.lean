@@ -19,9 +19,9 @@ boundary.
   where `M` is the model term (`toExpr`, not trusted) and `T` the tree literal
   (`quoteTree (Model.toTree m)`, trusted), added to the re-checked environment after the
   declarations they reach.
-* `systems`, `evidence`: the kernel found `Spec.systemsTree ‹the constant of the project›`
-  (`Spec.evidenceTree …`) definitionally equal to the tree literal of the value the
-  program read from that constant (`Verifier.Project`). So what is judged is what the
+* `systems`, `evidence`, `schemas`: the kernel found `Spec.systemsTree ‹the constant of the project›`
+  (`Spec.evidenceTree …`; for the declared schemas `Verify.schemasTree …`) definitionally equal to the tree literal of the value the
+  program read from that constant (`Verifier.Project`, `Generator.Schemas`). So what is judged is what the
   constants of the project define, not merely what the reading code made of them.
 
 * `declared`: the kernel accepted, by computing `Verify.declaredB`, that the contracts read from the
@@ -96,7 +96,7 @@ def read (l : Kernel.Loaded) (systemsConst : Name) (s : Spec.System) (es : List 
 /-- **The identification of what is read as the specification**, computed from the
 declarations this process has loaded: `value` is the digest of the closure
 (`SemanticsDigest.closureDigest`) of the roots of the semantics digest, of the constant of
-the requirement systems, of the constant of the contracts (`contracts`, if the project names one) and of the statements and assumptions `named`; `covered` are the
+the requirement systems, of the constant of the contracts (`contracts`, if the project names one), of the constant of the declared schemas (`schemas`, likewise) and of the statements and assumptions `named`; `covered` are the
 names of the declarations that closure holds — every declaration the roots reach through
 types, bodies of definitions and constructors, those of the project and those of every
 package it requires (the formal package, any other package) with their content, those of
@@ -107,8 +107,8 @@ structure Identity where
 
 /-- Computes the identification (`Identity`). `none`: a root is not in the environment or a
 declaration the roots reach could not be read. -/
-def identity (l : Kernel.Loaded) (systemsConst : Name) (contracts : Option Name) (named : List Name) : IO (Option Identity) := do
-  let roots := SemanticsDigest.roots ++ systemsConst :: contracts.toList ++ named
+def identity (l : Kernel.Loaded) (systemsConst : Name) (contracts schemas : Option Name) (named : List Name) : IO (Option Identity) := do
+  let roots := SemanticsDigest.roots ++ systemsConst :: contracts.toList ++ schemas.toList ++ named
   let x ← Digest.extraction l.env l.own {} roots
   return (Digest.closureDigest x roots).map fun value =>
     { value, covered := Std.HashSet.ofList (x.decls.map (·.entry.name)) }
@@ -125,7 +125,7 @@ closure is closed under references.) -/
 def uncovered (l : Kernel.Loaded) (i : Identity) (t : Kernel.Terms) : Option Name :=
   (t.contracts.getUsedConstantsAsSet.toList ++ t.model.getUsedConstantsAsSet.toList ++ t.tree.getUsedConstantsAsSet.toList ++
     [``Verify.postGoal, ``Verify.successGoal, ``Verify.runGoal, ``Verify.satGoal, ``Verify.satShown,
-      ``Verify.certPost, ``Verify.certSuccess, ``Verify.certRun, ``Verify.certSat, ``Verify.certShown, ``Verify.certDeclared,
+      ``Verify.certPost, ``Verify.certSuccess, ``Verify.certRun, ``Verify.certSat, ``Verify.certShown, ``Verify.certDeclared, ``Verify.schemasTree,
       ``Verify.Model.toTree, ``Spec.systemsTree, ``Spec.evidenceTree, ``AssumptionDef,
       ``Verify.postRefutes, ``Verify.runRefutes, ``Verify.certPostRefutes, ``Verify.certRunRefutes,
       ``Verify.Counterexample.toTree]).find? fun n =>
@@ -238,18 +238,20 @@ def certifyDeclared (l : Kernel.Loaded) (t : Kernel.Terms) : StateT Checked IO V
   | .yes => return Kernel.proves (← get).env bridge goal
   | other => return other
 
-/-- **The certificates of a run** (see the head of this file). `evidence`: the constant of
+/-- **The certificates of a run** (see the head of this file). `schemas`: the constant of the
+declared schemas and what was read from it. `evidence`: the constant of
 the evidence and what was read from it; `none` when the run reads no evidence (`instruct`),
 and nothing is then asked about it. -/
-def certify (l : Kernel.Loaded) (t : Kernel.Terms) (systemsConst : Name) (systems : List Spec.System)
+def certify (l : Kernel.Loaded) (t : Kernel.Terms) (schemas : Name × List Schema.Table) (systemsConst : Name) (systems : List Spec.System)
     (evidence : Option (Name × List Spec.Evidence)) : StateT Checked IO Verify.Certificates := do
   let model ← certifyModel l t
   let declared ← if model == .yes then certifyDeclared l t else pure .no
+  let schemas ← certifyReading l ``Verify.schemasTree schemas.1 (quoteTree (Verify.schemasTree schemas.2))
   let systems ← certifyReading l ``Spec.systemsTree systemsConst (quoteTree (Spec.systemsTree systems))
   let evidence ← match evidence with
     | some (c, es) => certifyReading l ``Spec.evidenceTree c (quoteTree (Spec.evidenceTree es))
     | none => pure .yes
-  return { model, systems, evidence, declared }
+  return { model, systems, evidence, declared, schemas }
 
 /-- The fact of one theorem for one goal (see the head of this file). -/
 def theoremFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) (name : Name)
@@ -305,16 +307,16 @@ def witnessFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) 
 
 /-- **The certificates and the table of facts**: the certificates of the run (`certify`),
 then one entry per item of evidence, in the same order; `none` where the evidence names no
-proposition of the system (`Verify.expected`). When the model term or the contracts are not certified no
+proposition of the system (`Verify.expected`). When the model term, the contracts or the schemas are not certified no
 theorem is asked about: every entry is `none`, and the run ends as a failure of the tool. -/
 def facts (l : Kernel.Loaded) (base : Environment) (x : Catalog.Extraction) (t : Kernel.Terms)
-    (systemsConst : Name) (systems : List Spec.System) (s : Spec.System)
+    (schemas : Name × List Schema.Table) (systemsConst : Name) (systems : List Spec.System) (s : Spec.System)
     (evidence : Option (Name × List Spec.Evidence)) :
     IO (Verify.Certificates × List (Option Verify.EvidenceFact)) := do
   let es := (evidence.map (·.2)).getD []
   let act : StateT Checked IO (Verify.Certificates × List (Option Verify.EvidenceFact)) := do
-    let certificates ← certify l t systemsConst systems evidence
-    if certificates.model != .yes || certificates.declared != .yes then return (certificates, es.map fun _ => none)
+    let certificates ← certify l t schemas systemsConst systems evidence
+    if certificates.model != .yes || certificates.declared != .yes || certificates.schemas != .yes then return (certificates, es.map fun _ => none)
     let facts ← es.mapM fun e =>
       match Verify.expected s e with
       | none => pure none

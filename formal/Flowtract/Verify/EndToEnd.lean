@@ -537,15 +537,34 @@ theorem established_satisfiable (i : Input) (L : Project)
 意味: この実行でのカーネルの答えが正しいこと。
 * `proofs` — 受理した証明の定理が、問うた目標を証明していること。
 * `witnesses` — 受理した充足可能性の定理が、問うた目標を証明していること。
-* `declared` — 契約と型付けについての問いを受理したなら、それが成り立つこと。 -/
+* `declared` — 契約と型付けについての問いを受理したなら、それが成り立つこと。
+* `schemas` — 入力テーブルの宣言の読み取りについての問いを受理したなら、定数の木と読み取った値の木が等しいこと。 -/
 structure FactsHold (i : Input) (L : Project) : Prop where
   proofs : ∀ en ∈ entries i, en.proofAccepted = true → en.proofClean = true → en.ProofHolds i L
   witnesses : ∀ en ∈ entries i, en.WitnessHolds i L
   shown : ∀ en ∈ entries i, en.WitnessShows i L
   declared : i.certificates.declared = .yes → certDeclared L.contracts i.model.toTree
+  schemas : i.certificates.schemas = .yes → schemasTree L.schemas = schemasTree i.declared
 
 theorem FactsHold.model {i : Input} {L : Project} (hf : FactsHold i L) (h : Cli.exitCode (outcomeWith i L) = 0) : Declared i.model L.contracts :=
   (certDeclared_iff _ _).1 (hf.declared (by rw [established_certified i L h]))
+
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、証明目標が置いた外部入力テーブルのスキーマは、どれも、プロジェクトの定数の宣言そのものである
+
+**The schemas the goals state are the ones the project declares.** Every input table of the translation, with its columns, types and
+modes, is the one declaration of that table in the project's constant. So a goal has no premise about a column (that it is not NULL,
+for example) that the author did not declare, whatever the program that read the constant made of it.
+
+述べていないこと: 実環境のテーブルが、この宣言のとおりであること。
+
+変数:
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの実際の定義
+* `t` — 閉包が読む外部入力テーブルの、今回の実行での宣言。例: `raw.orders` の 6 列 -/
+theorem verified_schemas (i : Input) (L : Project) (hf : FactsHold i L) (h : Cli.exitCode (outcomeWith i L) = 0) :
+    ∀ t ∈ i.translation.inputs, L.schemas.filter (·.table = t.table) = [t] := by
+  rw [schemasTree_injective (hf.schemas (by rw [established_certified i L h]))]
+  exact established_inputs i L h
 
 /-- 意味: 要件体系が名前で挙げた前提すべて（共通の前提と、すべての命題の前提。重複なく）の、検証での参照。正常実行は、このすべての
 もとで証明する。 -/

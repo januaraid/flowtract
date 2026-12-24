@@ -77,6 +77,9 @@ correctness or about an approval.
 
 ### Fixed
 
+- **`verify` has the Lean kernel confirm the declared schemas of the input tables** against the constant
+  your project names, instead of relying on the program that reads it. A mismatch ends the run with 5.
+  The constant now has to be in a module that is read as the specification; otherwise the run ends with 3.
 - **The width of the side list of the catalog can be changed again**, by dragging its edge or with
   the arrow keys on it. The function was lost when the screens were rewritten for `v0.1.0-dev.3`.
   The width stays from screen to screen and, where the browser keeps it, for the next visit.

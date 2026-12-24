@@ -140,7 +140,7 @@ def roots : List Lean.Name :=
     ``Flowtract.Verify.Model.run, ``Flowtract.Verify.Runs,
     ``Flowtract.Verify.postGoal, ``Flowtract.Verify.successGoal, ``Flowtract.Verify.runGoal,
     ``Flowtract.Verify.satGoal, ``Flowtract.Verify.satShown,
-    ``Flowtract.Verify.certDeclared, ``Flowtract.Verify.certPost, ``Flowtract.Verify.certSuccess,
+    ``Flowtract.Verify.certDeclared, ``Flowtract.Verify.schemasTree, ``Flowtract.Verify.certPost, ``Flowtract.Verify.certSuccess,
     ``Flowtract.Verify.certRun, ``Flowtract.Verify.certSat, ``Flowtract.Verify.certShown,
     ``Flowtract.Spec.systemsTree, ``Flowtract.Spec.evidenceTree,
     ``Flowtract.Verify.postRefutes, ``Flowtract.Verify.runRefutes,

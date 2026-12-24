@@ -955,7 +955,7 @@ def check_identity(r, made):
                 "options": [["artifact", "requirement"], ["project", str(strong)], ["format", "json"]],
                 "tool": {"name": "flowtract", "version": "0"},
                 "project": {"systems": f"{TEST}.systems", "evidence": f"{TEST}.evidence", "specification": [f"{TEST}.Requirements"], "proofs": [f"{TEST}.Proofs"],
-                            "goals": f"{TEST}.Goals", "contracts": "", "src": str(copy_dir(strong).resolve()), "build": str((copy_dir(strong) / ".lake" / "build").resolve()),
+                            "goals": f"{TEST}.Goals", "contracts": "", "schemas": "", "src": str(copy_dir(strong).resolve()), "build": str((copy_dir(strong) / ".lake" / "build").resolve()),
                             "run": str(run_dir(strong).resolve()), "asFound": [str(made.formal.resolve())], "asFoundNames": ["<formal>"], "formal": [str(made.formal.resolve())],
                             "sources": []}}
 

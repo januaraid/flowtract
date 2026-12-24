@@ -511,6 +511,8 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
                 ("goals", Value::s(&config.goals)),
                 // the constant of the contracts of external processing; empty: the project names none
                 ("contracts", Value::s(manifest.contracts.as_deref().unwrap_or(""))),
+                // the constant of the declared schemas of the input tables; empty: the project names none
+                ("schemas", Value::s(manifest.schemas.as_deref().unwrap_or(""))),
                 ("src", Value::s(&shown(&src))),
                 ("build", Value::s(&shown(&own_build))),
                 ("run", Value::s(&shown(&workspace.run_dir))),

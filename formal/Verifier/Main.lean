@@ -106,7 +106,7 @@ judgement:
 * **what is judged is bound to the first phase by content, in this program.** The mode
   `--specification-files` also answers `identity`: the digest (`Verifier.Facts.identity`)
   of the closure of the roots of the semantics digest, of the constant of the requirement
-  systems, of the constant of the contracts (`[catalog] contracts`, if the project names one) and of every statement and assumption the systems name (`identityRoots`), computed
+  systems, of the constant of the contracts (`[catalog] contracts`, if the project names one), of the constant of the declared schemas (`[catalog] schemas`, likewise) and of every statement and assumption the systems name (`identityRoots`), computed
   from the modules that mode has loaded — before any module of the proofs is compiled. The
   step that judges loads the modules into memory of its own (`Verifier.Kernel.loadOwn`:
   not mapped from the files, which is checked), computes the same digest from what it
@@ -134,6 +134,13 @@ judgement:
   (unusable input, 3, `specificationChanged`). The propositions of a contract are not read by any
   program: the goals refer to the constant itself, and the kernel computes that the data are its
   data (`Verify.certDeclared`);
+* **so are the declared schemas.** The same holds for the place of the constant of the schemas, and the
+  translation has to have been made with it. It is read again here from the loaded modules
+  (`Generator.Schemas.read`) and has to have the digest of what the conversion was given; the kernel
+  confirms that what was read is what the constant says (`Verify.schemasTree`), and the outcome
+  requires every input table of the translation to be a declaration of it (`Verify.declaredInputs`).
+  A mismatch is a failure of the tool (5): a constant that changed during the run was refused before
+  (3), by the identification it is a root of;
 * the word `cause` of a JSON end without a result, for the rules of this program about
   where modules come from: `moduleNotFound` (`Kernel.builtModules`),
   `moduleNotOfThisRun`, `formalPackageNotOfThisTool`, `constantNotOfThisRun`, `specificationImportsProofs`,
@@ -502,6 +509,8 @@ structure ProjectIn where
   goals : String
   /-- The constant of the contracts (`[catalog] contracts`); the empty text if the project names none. -/
   contracts : String
+  /-- The constant of the declared schemas (`[catalog] schemas`); the empty text if the project names none. -/
+  schemas : String
   /-- The source directory of the project (for the texts of a work package only). -/
   src : String
   /-- The build directory of the copy of the project in the directory of the run, into
@@ -527,6 +536,9 @@ structure ProjectIn where
 
 def ProjectIn.contractsConst (p : ProjectIn) : Option Name :=
   if p.contracts.isEmpty then none else some p.contracts.toName
+
+def ProjectIn.schemasConst (p : ProjectIn) : Option Name :=
+  if p.schemas.isEmpty then none else some p.schemas.toName
 
 structure StepDoc where
   operation : String
@@ -556,14 +568,14 @@ def stepDoc (j : Json) : Except String StepDoc := do
   let t ← Reader.field j "tool"
   Reader.onlyKeys "tool" ["name", "version"] t
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "contracts", "src", "build", "run", "asFound", "asFoundNames", "formal", "sources"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "contracts", "schemas", "src", "build", "run", "asFound", "asFoundNames", "formal", "sources"] p
   pure { operation := ← Reader.strField j "operation"
          options := ← (← Reader.arrField j "options").mapM Reader.optionIn
          tool := (← Reader.strField t "name", ← Reader.strField t "version")
          project :=
            { systems := ← Reader.strField p "systems", evidence := ← Reader.strField p "evidence"
              specification := ← strList p "specification", proofs := ← strList p "proofs"
-             goals := ← Reader.strField p "goals", contracts := ← Reader.strField p "contracts", src := ← Reader.strField p "src"
+             goals := ← Reader.strField p "goals", contracts := ← Reader.strField p "contracts", schemas := ← Reader.strField p "schemas", src := ← Reader.strField p "src"
              build := ← Reader.strField p "build", run := ← Reader.strField p "run"
              asFound := ← strList p "asFound"
              asFoundNames := ← strList p "asFoundNames"
@@ -833,10 +845,12 @@ def identityRoots (project : Project) (systems : List Spec.System) : List Name :
     | none => false
 
 /-- The identification of what is read as the specification, in the loaded project
-(`Facts.identity` with `identityRoots`). -/
-def identityOf (project : Project) (systemsConst : Name) (contracts : Option Name) (systems : List Spec.System) :
+(`Facts.identity` with `identityRoots`). A constant of the schemas that the project does not have is
+left out: an operation about a requirement alone does not need it, and one about a pipeline refuses
+it before. -/
+def identityOf (project : Project) (systemsConst : Name) (contracts schemas : Option Name) (systems : List Spec.System) :
     IO (Option Facts.Identity) := do
-  try Facts.identity project.loaded systemsConst contracts (identityRoots project systems)
+  try Facts.identity project.loaded systemsConst contracts (schemas.filter project.loaded.env.contains) (identityRoots project systems)
   catch _ => pure none
 
 /-- The mode `--specification-files`: after the first phase of the build (the
@@ -858,7 +872,7 @@ def specificationFilesStep (j : Json) : IO (Except String Json) := do
     let systemsConst := doc.project.systems.toName
     let identity ← match Project.readSystems project.loaded.env systemsConst with
       | .error _ => pure ""
-      | .ok systems => do pure (((← identityOf project systemsConst doc.project.contractsConst systems).map (·.value)).getD "")
+      | .ok systems => do pure (((← identityOf project systemsConst doc.project.contractsConst doc.project.schemasConst systems).map (·.value)).getD "")
     return .ok (Json.mkObj
       [ ("schema", .str stepSchema), ("kind", "files"), ("identity", .str identity),
         ("files", .arr (project.specificationFiles.map fun f =>
@@ -1005,8 +1019,8 @@ def goalsStep (p : Plan) (doc : StepDoc) (t : Delivered) : IO Json := do
   let .ok systems := Project.readSystems project.loaded.env cfg.systems.toName | return answer ""
   let .ok s := Verify.systemFor p.target systems cfg.systems | return answer ""
   let i : Verify.Input :=
-    { translation := t, dialect := "", engine := "", system := s, evidence := [], consts := []
-      specDigest := "", facts := [], certificates := ⟨.no, .no, .no, .no⟩
+    { translation := t, dialect := "", engine := "", declared := t.inputs, system := s, evidence := [], consts := []
+      specDigest := "", facts := [], certificates := ⟨.no, .no, .no, .no, .no⟩
       projectSemantics := "", toolSemantics := "", toolVersions := [] }
   return answer (firstLine (Verify.goalsModuleText false (← goalsOnDisk cfg i)))
 
@@ -1051,7 +1065,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
   let identified : IO (Except End Facts.Identity) := do
     let some recorded := doc.specificationIdentity
       | return .error (failed p.shape "the run was started without the identification of the specification")
-    match ← identityOf project systemsConst doc.project.contractsConst systems with
+    match ← identityOf project systemsConst doc.project.contractsConst doc.project.schemasConst systems with
     | none =>
       return .error (failed p.shape "the identification of what is read as the specification could not be computed from the loaded project (a declaration that the requirement systems, a statement, an assumption or the semantics reach could not be read); nothing was verified")
     | some i =>
@@ -1114,6 +1128,21 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
       | .ok cs =>
         if !(t.contracts ++ t.unusedContracts).all cs.contains then
           return unusable p.shape ("the contracts that this run loaded for its judgement (the constant " ++ cfg.contracts ++ ") are not the ones the SQL was converted with: they were changed in between. Nothing was verified") "specificationChanged"
+    -- and so are the schemas of the input tables; that what is read here is what the constant says is asked of the kernel
+    if t.constants.schemas != cfg.schemas then
+      return failed p.shape "the translation of this run was made with another constant of schemas than the one the project names"
+    let schemasConst := cfg.schemas.toName
+    if !l.env.contains schemasConst then
+      return unusable p.shape ("the constant " ++ cfg.schemas ++ " of the declared schemas is in no module that was loaded as the specification")
+    if !ownConstant schemasConst then
+      return unusable p.shape (notOfThisRun ("the constant " ++ cfg.schemas ++ " of the declared schemas")) "constantNotOfThisRun"
+    if !specConstant schemasConst then
+      return unusable p.shape (notOfSpecification ("the constant " ++ cfg.schemas ++ " of the declared schemas")) "constantNotOfSpecification"
+    let declared ← match Generator.Schemas.read l.env schemasConst with
+      | .ok ts => pure ts
+      | .error e => return unusable p.shape ("the declared schemas: " ++ e)
+    if Generator.Sha256.hex ((Schema.toJson declared).render ++ "\n").toUTF8 != t.constants.schemasSha256 then
+      return failed p.shape ("the declared schemas read for the judgement (the constant " ++ cfg.schemas ++ ") are not the ones the SQL was converted with; nothing was verified")
     -- every constant of the goal terms of this run is inside that identification
     let terms := Facts.termsOf (Verify.modelOf t) cfg.contractsConst
     if let some c := Facts.uncovered l identity terms then
@@ -1134,7 +1163,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
           (← loadingSaid e) ++ loadingAdvice)
     -- the certificates of the model term and of the reading, then the facts about the theorems
     let checked ← try
-        pure (Except.ok (← Facts.facts l base r.extraction terms systemsConst systems s
+        pure (Except.ok (← Facts.facts l base r.extraction terms (schemasConst, declared) systemsConst systems s
           (if p.proofs then some (cfg.evidence.toName, evidence) else none)))
       catch e => pure (Except.error (toString e))
     let (certificates, facts) ← match checked with
@@ -1145,6 +1174,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
       { translation := t
         dialect := (p.inv.get .dialect).getD ""
         engine := (p.inv.get .engine).getD ""
+        declared
         system := s
         evidence
         consts := r.consts

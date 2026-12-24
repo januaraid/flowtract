@@ -294,6 +294,9 @@ reading_phrase versionSemWords (e : Elab) (w : RunWorld) (v : VersionIdentity) (
 reading_phrase certDeclaredWords (l : List Core.Contract) (T : Verify.Tree) : "木が{T}に等しいどの形式モデルにも、契約の宣言{l}が合う" := Verify.certDeclared l T
 reading_phrase declaredWords (m : Verify.Model) (l : List Core.Contract) : "契約の宣言{l}は{m}に合う"
   note "モデルが読み取った契約は宣言と同じで、相手は互いに異なり、どのノードの問い合わせにも書かれたとおりの型が付く。" := Verify.Declared m l
+reading_phrase schemasTreeWords (l : List Schema.Table) : "宣言{l}の木" := Verify.schemasTree l
+reading_phrase inputDeclared (i : Verify.Input) : "{i}にある、プロジェクトから読み取った外部入力テーブルの宣言の一覧" := i.declared
+reading_phrase projectSchemas (L : Verify.Project) : "{L}が宣言した外部入力テーブルの一覧" := L.schemas
 reading_phrase readingWarehouse (r : Adapter.Reading) : "{r}の実行先の名前" := r.warehouse
 reading_phrase readingFormatVersion (r : Adapter.Reading) : "{r}の成果物の形式の版" := r.formatVersion
 reading_phrase readingNotes (r : Adapter.Reading) : "{r}に当てはまる注記の一覧" := r.notes

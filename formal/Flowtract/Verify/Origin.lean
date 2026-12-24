@@ -451,7 +451,12 @@ theorem goals_same_content (t t' : Delivered) (h : SameContent t t') (all : List
 
 private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
     (h : SameContent i.translation t) : fault (i.from t rv) = fault i := by
-  have hd : deliverable (i.from t rv) = deliverable i := decide_eq_decide.2 h.checked
+  have hd : deliverable (i.from t rv) = deliverable i := by
+    have hi : t.inputs = i.translation.inputs := congrArg Model.inputs h.model
+    unfold deliverable declaredInputs
+    rw [show decide (i.from t rv).translation.Checked = decide i.translation.Checked from decide_eq_decide.2 h.checked]
+    simp only [Input.from, hi]
+    rfl
   have hmo : (i.from t rv).model = i.model := by simp only [Input.model, Input.from, h.model]
   have hpr : (i.from t rv).premises = i.premises := by
     have hre : (i.from t rv).ref = i.ref := by simp only [Input.ref, Input.from, h.schemas]
