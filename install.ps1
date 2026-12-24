@@ -142,11 +142,16 @@ if (Test-Path -LiteralPath (Join-Path $place "bin\flowtract.exe")) {
   }
 }
 
-Remove-Current
-try { New-Item -ItemType Junction -Path $current -Target $place | Out-Null } catch {
-  $why = "$_"
-  if ($used) { New-Item -ItemType Junction -Path $current -Target (Join-Path $versions $used) | Out-Null }
-  Stop-Install "$current could not be made: $why$(if ($used) { "; version $used is in use as before" })"
+if ($used -ne $Version) {
+  if ($used) { Remove-Current }
+  try { New-Item -ItemType Junction -Path $current -Target $place | Out-Null } catch {
+    $why = "$_"
+    # is it there now, another run made it; otherwise the version that was in use is put back
+    if (-not (Test-Path -LiteralPath $current)) {
+      if ($used) { New-Item -ItemType Junction -Path $current -Target (Join-Path $versions $used) | Out-Null }
+      Stop-Install "$current could not be made: $why$(if ($used) { "; version $used is in use as before" })"
+    }
+  }
 }
 & "$current\bin\flowtract.exe" --version
 ""
