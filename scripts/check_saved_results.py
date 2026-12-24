@@ -157,9 +157,10 @@ def check_changes(x, project, results):
     changed.write_text(source.replace("0 < amount_cents", "1 < amount_cents"), encoding="utf-8", newline="\n")
     s = x.shown("dataform", project, results, ["--compiled", changed], "changed SQL")
     check(s["correspondence"] == "needsReverification" and different(s) == ["implementation"], f"another compiled SQL needs re-verification, for the implementation ({different(s)})")
-    # the proof text is replaced under the same names and statements
+    # one proof is replaced under the same name and statement, and everything it used is still used by another: only the
+    # body of the theorem tells the two apart
     before = proofs_file(project).read_text(encoding="utf-8")
-    cv.set_proofs(project, cv.SAT + f"\n\ntheorem rowsFromOrders : {cv.GOAL} := by sorry", cv.ITEM % "")
+    replace_in(proofs_file(project), ".post := (goals_iff.2 both).2\n", ".post := by sorry\n")
     lake(r, project)
     s = x.shown("dataform", project, results, what="changed proof")
     check(s["correspondence"] == "needsReverification" and different(s) == ["proofs"], f"a proof replaced by sorry needs re-verification, for the proofs ({different(s)})")
