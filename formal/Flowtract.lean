@@ -50,6 +50,7 @@ import Flowtract.GoogleSql.Core.Closure
 import Flowtract.GoogleSql.Core.Cause
 import Flowtract.Examples.Counterexamples
 import Flowtract.GoogleSql.Core.Lemmas
+import Flowtract.GoogleSql.Core.Builtin.CastLaws
 import Flowtract.GoogleSql.Core.Order
 import Flowtract.GoogleSql.Core.Exact
 import Flowtract.GoogleSql.Core.Cases.ValidOrders
