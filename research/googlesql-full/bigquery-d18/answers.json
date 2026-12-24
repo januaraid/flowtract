@@ -1,0 +1,614 @@
+{
+ "left_unused declared": {
+  "sql": "SELECT o.oid FROM ds.o AS o LEFT JOIN ds.c AS c ON o.cid = c.id ORDER BY 1",
+  "answers": [
+   [
+    {
+     "oid": 10
+    },
+    {
+     "oid": 11
+    },
+    {
+     "oid": 12
+    },
+    {
+     "oid": 13
+    }
+   ]
+  ]
+ },
+ "left_unused undeclared": {
+  "sql": "SELECT o.oid FROM ds.o0 AS o LEFT JOIN ds.c0 AS c ON o.cid = c.id ORDER BY 1",
+  "answers": [
+   [
+    {
+     "oid": 10
+    },
+    {
+     "oid": 10
+    },
+    {
+     "oid": 11
+    },
+    {
+     "oid": 12
+    },
+    {
+     "oid": 13
+    }
+   ]
+  ]
+ },
+ "inner_unused declared": {
+  "sql": "SELECT o.oid FROM ds.o AS o JOIN ds.c AS c ON o.cid = c.id ORDER BY 1",
+  "answers": [
+   [
+    {
+     "oid": 10
+    },
+    {
+     "oid": 11
+    },
+    {
+     "oid": 12
+    }
+   ]
+  ]
+ },
+ "inner_unused undeclared": {
+  "sql": "SELECT o.oid FROM ds.o0 AS o JOIN ds.c0 AS c ON o.cid = c.id ORDER BY 1",
+  "answers": [
+   [
+    {
+     "oid": 10
+    },
+    {
+     "oid": 10
+    },
+    {
+     "oid": 11
+    }
+   ]
+  ]
+ },
+ "left_used declared": {
+  "sql": "SELECT o.oid, c.name FROM ds.o AS o LEFT JOIN ds.c AS c ON o.cid = c.id ORDER BY 1, 2",
+  "answers": [
+   [
+    {
+     "oid": 10,
+     "name": "a"
+    },
+    {
+     "oid": 10,
+     "name": "a2"
+    },
+    {
+     "oid": 11,
+     "name": "b"
+    },
+    {
+     "oid": 12,
+     "name": null
+    },
+    {
+     "oid": 13,
+     "name": null
+    }
+   ]
+  ]
+ },
+ "left_used undeclared": {
+  "sql": "SELECT o.oid, c.name FROM ds.o0 AS o LEFT JOIN ds.c0 AS c ON o.cid = c.id ORDER BY 1, 2",
+  "answers": [
+   [
+    {
+     "oid": 10,
+     "name": "a"
+    },
+    {
+     "oid": 10,
+     "name": "a2"
+    },
+    {
+     "oid": 11,
+     "name": "b"
+    },
+    {
+     "oid": 12,
+     "name": null
+    },
+    {
+     "oid": 13,
+     "name": null
+    }
+   ]
+  ]
+ },
+ "inner_used declared": {
+  "sql": "SELECT o.oid, c.name FROM ds.o AS o JOIN ds.c AS c ON o.cid = c.id ORDER BY 1, 2",
+  "answers": [
+   [
+    {
+     "oid": 10,
+     "name": "a"
+    },
+    {
+     "oid": 10,
+     "name": "a2"
+    },
+    {
+     "oid": 11,
+     "name": "b"
+    }
+   ]
+  ]
+ },
+ "inner_used undeclared": {
+  "sql": "SELECT o.oid, c.name FROM ds.o0 AS o JOIN ds.c0 AS c ON o.cid = c.id ORDER BY 1, 2",
+  "answers": [
+   [
+    {
+     "oid": 10,
+     "name": "a"
+    },
+    {
+     "oid": 10,
+     "name": "a2"
+    },
+    {
+     "oid": 11,
+     "name": "b"
+    }
+   ]
+  ]
+ },
+ "inner_count declared": {
+  "sql": "SELECT COUNT(*) AS n, SUM(o.amount) AS s FROM ds.o AS o JOIN ds.c AS c ON o.cid = c.id",
+  "answers": [
+   [
+    {
+     "n": 3,
+     "s": 18
+    }
+   ]
+  ]
+ },
+ "inner_count undeclared": {
+  "sql": "SELECT COUNT(*) AS n, SUM(o.amount) AS s FROM ds.o0 AS o JOIN ds.c0 AS c ON o.cid = c.id",
+  "answers": [
+   [
+    {
+     "n": 3,
+     "s": 16
+    }
+   ]
+  ]
+ },
+ "left_count declared": {
+  "sql": "SELECT COUNT(*) AS n, SUM(o.amount) AS s FROM ds.o AS o LEFT JOIN ds.c AS c ON o.cid = c.id",
+  "answers": [
+   [
+    {
+     "n": 4,
+     "s": 26
+    }
+   ]
+  ]
+ },
+ "left_count undeclared": {
+  "sql": "SELECT COUNT(*) AS n, SUM(o.amount) AS s FROM ds.o0 AS o LEFT JOIN ds.c0 AS c ON o.cid = c.id",
+  "answers": [
+   [
+    {
+     "n": 5,
+     "s": 31
+    }
+   ]
+  ]
+ },
+ "right_unused declared": {
+  "sql": "SELECT o.oid FROM ds.c AS c RIGHT JOIN ds.o AS o ON o.cid = c.id ORDER BY 1",
+  "answers": [
+   [
+    {
+     "oid": 10
+    },
+    {
+     "oid": 11
+    },
+    {
+     "oid": 12
+    },
+    {
+     "oid": 13
+    }
+   ]
+  ]
+ },
+ "right_unused undeclared": {
+  "sql": "SELECT o.oid FROM ds.c0 AS c RIGHT JOIN ds.o0 AS o ON o.cid = c.id ORDER BY 1",
+  "answers": [
+   [
+    {
+     "oid": 10
+    },
+    {
+     "oid": 10
+    },
+    {
+     "oid": 11
+    },
+    {
+     "oid": 12
+    },
+    {
+     "oid": 13
+    }
+   ]
+  ]
+ },
+ "exists declared": {
+  "sql": "SELECT o.oid FROM ds.o AS o WHERE EXISTS (SELECT 1 FROM ds.c AS c WHERE c.id = o.cid) ORDER BY 1",
+  "answers": [
+   [
+    {
+     "oid": 10
+    },
+    {
+     "oid": 11
+    }
+   ]
+  ]
+ },
+ "exists undeclared": {
+  "sql": "SELECT o.oid FROM ds.o0 AS o WHERE EXISTS (SELECT 1 FROM ds.c0 AS c WHERE c.id = o.cid) ORDER BY 1",
+  "answers": [
+   [
+    {
+     "oid": 10
+    },
+    {
+     "oid": 11
+    }
+   ]
+  ]
+ },
+ "in declared": {
+  "sql": "SELECT o.oid FROM ds.o AS o WHERE o.cid IN (SELECT id FROM ds.c) ORDER BY 1",
+  "answers": [
+   [
+    {
+     "oid": 10
+    },
+    {
+     "oid": 11
+    }
+   ]
+  ]
+ },
+ "in undeclared": {
+  "sql": "SELECT o.oid FROM ds.o0 AS o WHERE o.cid IN (SELECT id FROM ds.c0) ORDER BY 1",
+  "answers": [
+   [
+    {
+     "oid": 10
+    },
+    {
+     "oid": 11
+    }
+   ]
+  ]
+ },
+ "distinct_key declared": {
+  "sql": "SELECT DISTINCT id FROM ds.c ORDER BY 1",
+  "answers": [
+   [
+    {
+     "id": 1
+    },
+    {
+     "id": 2
+    }
+   ]
+  ]
+ },
+ "distinct_key undeclared": {
+  "sql": "SELECT DISTINCT id FROM ds.c0 ORDER BY 1",
+  "answers": [
+   [
+    {
+     "id": 1
+    },
+    {
+     "id": 2
+    }
+   ]
+  ]
+ },
+ "group_key declared": {
+  "sql": "SELECT id, COUNT(*) AS n FROM ds.c GROUP BY id ORDER BY 1",
+  "answers": [
+   [
+    {
+     "id": 1,
+     "n": 2
+    },
+    {
+     "id": 2,
+     "n": 1
+    }
+   ]
+  ]
+ },
+ "group_key undeclared": {
+  "sql": "SELECT id, COUNT(*) AS n FROM ds.c0 GROUP BY id ORDER BY 1",
+  "answers": [
+   [
+    {
+     "id": 1,
+     "n": 2
+    },
+    {
+     "id": 2,
+     "n": 1
+    }
+   ]
+  ]
+ },
+ "count_distinct declared": {
+  "sql": "SELECT COUNT(DISTINCT id) AS n FROM ds.c",
+  "answers": [
+   [
+    {
+     "n": 2
+    }
+   ]
+  ]
+ },
+ "count_distinct undeclared": {
+  "sql": "SELECT COUNT(DISTINCT id) AS n FROM ds.c0",
+  "answers": [
+   [
+    {
+     "n": 2
+    }
+   ]
+  ]
+ },
+ "scalar declared": {
+  "sql": "SELECT o.oid, (SELECT c.name FROM ds.c AS c WHERE c.id = o.cid) AS name FROM ds.o AS o WHERE o.oid = 11",
+  "answers": [
+   [
+    {
+     "oid": 11,
+     "name": "b"
+    }
+   ]
+  ]
+ },
+ "scalar undeclared": {
+  "sql": "SELECT o.oid, (SELECT c.name FROM ds.c0 AS c WHERE c.id = o.cid) AS name FROM ds.o0 AS o WHERE o.oid = 11",
+  "answers": [
+   [
+    {
+     "oid": 11,
+     "name": "b"
+    }
+   ]
+  ]
+ },
+ "scalar_two declared": {
+  "sql": "SELECT o.oid, (SELECT c.name FROM ds.c AS c WHERE c.id = o.cid) AS name FROM ds.o AS o WHERE o.oid = 10",
+  "answers": [
+   {
+    "error": "Scalar subquery produced more than one element"
+   }
+  ]
+ },
+ "scalar_two undeclared": {
+  "sql": "SELECT o.oid, (SELECT c.name FROM ds.c0 AS c WHERE c.id = o.cid) AS name FROM ds.o0 AS o WHERE o.oid = 10",
+  "answers": [
+   {
+    "error": "Scalar subquery produced more than one element"
+   }
+  ]
+ },
+ "row_number declared": {
+  "sql": "SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY id ORDER BY name) AS n FROM ds.c) WHERE n = 1 ORDER BY 1",
+  "answers": [
+   [
+    {
+     "id": 1
+    },
+    {
+     "id": 2
+    }
+   ]
+  ]
+ },
+ "row_number undeclared": {
+  "sql": "SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY id ORDER BY name) AS n FROM ds.c0) WHERE n = 1 ORDER BY 1",
+  "answers": [
+   [
+    {
+     "id": 1
+    },
+    {
+     "id": 2
+    }
+   ]
+  ]
+ },
+ "s1 parent NULL": {
+  "sql": "INSERT INTO ds.s VALUES (1, NULL, (1,'x'), [], NULL)",
+  "answers": [
+   {
+    "rows written": 1
+   }
+  ]
+ },
+ "s2 parent present, field NULL": {
+  "sql": "INSERT INTO ds.s VALUES (2, (NULL,'x'), (1,'x'), [], NULL)",
+  "answers": [
+   {
+    "error": "Required field s.a cannot be null; error in writing field s"
+   }
+  ]
+ },
+ "s3 required parent NULL": {
+  "sql": "INSERT INTO ds.s VALUES (3, (1,'x'), NULL, [], NULL)",
+  "answers": [
+   {
+    "error": "Required field r cannot be null"
+   }
+  ]
+ },
+ "s4 required parent, field NULL": {
+  "sql": "INSERT INTO ds.s VALUES (4, (1,'x'), (NULL,'x'), [], NULL)",
+  "answers": [
+   {
+    "error": "Required field r.a cannot be null; error in writing field r"
+   }
+  ]
+ },
+ "s5 element, field NULL": {
+  "sql": "INSERT INTO ds.s VALUES (5, NULL, (1,'x'), [STRUCT(NULL AS a,'x' AS b)], NULL)",
+  "answers": [
+   {
+    "error": "Required field l.a cannot be null; error in writing field l"
+   }
+  ]
+ },
+ "s6 element NULL": {
+  "sql": "INSERT INTO ds.s VALUES (6, NULL, (1,'x'), [CAST(NULL AS STRUCT<a INT64, b STRING>)], NULL)",
+  "answers": [
+   {
+    "error": "Array cannot have a null element; error in writing field l"
+   }
+  ]
+ },
+ "s7 array NULL": {
+  "sql": "INSERT INTO ds.s VALUES (7, NULL, (1,'x'), NULL, NULL)",
+  "answers": [
+   {
+    "rows written": 1
+   }
+  ]
+ },
+ "s8 inner parent NULL": {
+  "sql": "INSERT INTO ds.s VALUES (8, NULL, (1,'x'), [], STRUCT(NULL))",
+  "answers": [
+   {
+    "rows written": 1
+   }
+  ]
+ },
+ "s9 inner present, field NULL": {
+  "sql": "INSERT INTO ds.s VALUES (9, NULL, (1,'x'), [], STRUCT(STRUCT(NULL)))",
+  "answers": [
+   {
+    "error": "Required field n.i.a cannot be null; error in writing field n.i; error in writing field n"
+   }
+  ]
+ },
+ "s10 all present": {
+  "sql": "INSERT INTO ds.s VALUES (10, (3,NULL), (1,NULL), [STRUCT(4 AS a, CAST(NULL AS STRING) AS b)], STRUCT(STRUCT(5)))",
+  "answers": [
+   {
+    "rows written": 1
+   }
+  ]
+ },
+ "s11 update parent to NULL": {
+  "sql": "UPDATE ds.s SET s = NULL WHERE k = 10",
+  "answers": [
+   {
+    "rows written": 1
+   }
+  ]
+ },
+ "s12 update field to NULL": {
+  "sql": "UPDATE ds.s SET r.a = NULL WHERE k = 10",
+  "answers": [
+   {
+    "error": "Required field r.a cannot be null; error in writing field r"
+   }
+  ]
+ },
+ "s13 read": {
+  "sql": "SELECT k, s IS NULL AS s_null, s.a IS NULL AS sa_null, r.a AS ra, ARRAY_LENGTH(l) AS len, n IS NULL AS n_null, n.i IS NULL AS ni_null, n.i.a IS NULL AS nia_null FROM ds.s ORDER BY k",
+  "answers": [
+   [
+    {
+     "k": 1,
+     "s_null": true,
+     "sa_null": true,
+     "ra": 1,
+     "len": 0,
+     "n_null": true,
+     "ni_null": true,
+     "nia_null": true
+    },
+    {
+     "k": 7,
+     "s_null": true,
+     "sa_null": true,
+     "ra": 1,
+     "len": 0,
+     "n_null": true,
+     "ni_null": true,
+     "nia_null": true
+    },
+    {
+     "k": 8,
+     "s_null": true,
+     "sa_null": true,
+     "ra": 1,
+     "len": 0,
+     "n_null": false,
+     "ni_null": true,
+     "nia_null": true
+    },
+    {
+     "k": 10,
+     "s_null": true,
+     "sa_null": true,
+     "ra": 1,
+     "len": 1,
+     "n_null": false,
+     "ni_null": false,
+     "nia_null": false
+    }
+   ]
+  ]
+ },
+ "s14 parent NULL is not equal to fields NULL": {
+  "sql": "SELECT k, s.a IS NULL AND s.b IS NULL AS both_null, s IS NULL AS parent FROM ds.s ORDER BY k",
+  "answers": [
+   [
+    {
+     "k": 1,
+     "both_null": true,
+     "parent": true
+    },
+    {
+     "k": 7,
+     "both_null": true,
+     "parent": true
+    },
+    {
+     "k": 8,
+     "both_null": true,
+     "parent": true
+    },
+    {
+     "k": 10,
+     "both_null": true,
+     "parent": true
+    }
+   ]
+  ]
+ }
+}
