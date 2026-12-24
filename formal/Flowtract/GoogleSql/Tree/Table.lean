@@ -4,6 +4,8 @@ import Flowtract.GoogleSql.Tree.Names.Time
 import Flowtract.GoogleSql.Tree.Names.Number
 import Flowtract.GoogleSql.Tree.Names.Arr
 import Flowtract.GoogleSql.Tree.Names.Cast
+import Flowtract.GoogleSql.Tree.Names.Json
+import Flowtract.GoogleSql.Tree.Names.Other
 
 /-!
 # Flowtract.GoogleSql.Tree.Table — which function of GoogleSQL is meant by which name
@@ -61,7 +63,8 @@ def ops : List ((String × List Int) × Op) :=
    (("GoogleSQL:$extract", [dayPart]), .fn (.extract .day)),
    (("GoogleSQL:date_trunc", [monthPart]), .fn .dateTruncMonth),
    (("GoogleSQL:$extract", [monthPart]), .fn (.extract .month)),
-   (("GoogleSQL:$extract", [yearPart]), .fn (.extract .year))] ++ textOps ++ timeOps ++ numberOps ++ arrOps ++ castOps
+   (("GoogleSQL:$extract", [yearPart]), .fn (.extract .year))] ++ textOps ++ timeOps ++ numberOps ++ arrOps ++ castOps ++
+    jsonOps ++ otherOps
 
 /-- 意味: 解析器での関数名と、引数のうち日付や時刻の部分の番号から、関数を決める。定めていないものは「なし」。 -/
 def opOf (name : String) (parts : List Int) : Option Op := ops.lookup (name, parts)
@@ -83,7 +86,7 @@ theorem mem_partsOf {name : String} {parts : List Int} : parts ∈ partsOf name 
   simp [partsOf]
 
 /-- 意味: 解析器での型 `a` から `t` への変換を計算する関数。定めていないものは「なし」。 -/
-def castOf (a t : Ty) : Option Core.Fn := do casts.lookup (← a.sql?, ← t.sql?)
+def castOf (a t : Ty) : Option Core.Fn := do castFn (← a.sql?) (← t.sql?)
 
 /-- 意味: 関数 `f` で行う変換。`SAFE_CAST`（`safe`）では、変換のエラーが NULL になる。 -/
 def castOp (safe : Bool) (f : Core.Fn) : Op := if safe then .safe f else .fn f

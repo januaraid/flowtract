@@ -1,0 +1,481 @@
+import Flowtract.GoogleSql.Core.Builtin.Cast
+
+/-!
+# Flowtract.GoogleSql.Core.Builtin.Json — functions that make, read and change JSON
+
+Source of all entries: the page "JSON functions" of the documentation (the rules of each function, "JSON encodings",
+"JSONPath format"), and "JSON subscript operator" of the page "Operators".
+
+JSON_REMOVE of a JSON that is NULL is NULL by the source (`reference_impl/function.cc`); the page does not say it.
+
+A JSON value is held as its text. Known are the results for texts whose meaning needs no JSON parser: `null`, `true`,
+`false`, a whole number of INT64 written without a point or exponent, and a string without an escape. Everything else is
+open, with the documented facts. The functions take no STRUCT, RANGE or GEOGRAPHY: a value of the model does not carry the
+names of the fields, nor the type of the ends of a range, and the encoding depends on them.
+-/
+
+namespace Flowtract.GoogleSql.Core
+
+/-- 意味: JSON を作り、読み、変える関数。 -/
+inductive JsonFact where
+  | toJson
+  | toJsonString
+  | parseJson
+  /-- JSON_VALUE and JSON_EXTRACT_SCALAR; JSON_QUERY and JSON_EXTRACT; and so on. `old` is the function with the older way
+  to write a key in a path. -/
+  | value (old : Bool)
+  | query (old : Bool)
+  | valueArray (old : Bool)
+  | queryArray (old : Bool)
+  | subscript
+  | jsonType
+  | toBool
+  | toInt
+  | toFloat
+  | toText
+  | laxBool
+  | laxInt
+  | laxFloat
+  | laxText
+  | array
+  | object
+  | set
+  | arrayAppend
+  | arrayInsert
+  | remove
+  | stripNulls
+  | keys
+  | flatten
+  deriving DecidableEq, Repr
+
+/-! ## Texts of JSON values -/
+
+/-- 意味: JSON の文字列の中に、そのまま書く文字。引用符、`\`、制御文字と、改行とみなされる文字は、含まない。 -/
+def jsonPlain (c : Char) : Bool :=
+  let n := c.toNat
+  decide (0x20 ≤ n ∧ c ≠ '"' ∧ c ≠ '\\' ∧ (n < 0x7F ∨ 0xA0 ≤ n) ∧ n ≠ 0x2028 ∧ n ≠ 0x2029)
+
+def quoted (cs : List Char) : List Char := '"' :: cs ++ ['"']
+
+/-- 意味: NULL、真偽、文字列、日付、時刻などの、JSON での書き方。ほかの値では「なし」。NULL は `null`、日付と時刻は、間に `T` を置いて引用符で囲む。時点の終わりには `Z` を付ける。 -/
+def plainJson : Value → Option (List Char)
+  | none => some "null".toList
+  | some (.bool b) => some (if b then "true".toList else "false".toList)
+  | some (.str s) => if s.toList.all jsonPlain then some (quoted s.toList) else none
+  | some (.date d) => some (quoted (dateChars d))
+  | some (.datetime t) => some (quoted (dateChars (t / dayMicros) ++ 'T' :: timeChars (t % dayMicros).toNat))
+  | some (.timestamp t) => some (quoted (dateChars (t / dayMicros) ++ 'T' :: timeChars (t % dayMicros).toNat ++ ['Z']))
+  | some (.time t) => some (quoted (timeChars t.toNat))
+  | _ => none
+
+/-- 2⁵³: whole numbers up to it are numbers in the text of TO_JSON_STRING, the others texts. -/
+def jsonExact : Nat := 2 ^ 53
+
+/-- 意味: TO_JSON_STRING での、配列でない値の書き方。整数は、絶対値が 2⁵³ 以下なら数として、超えれば引用符で囲んで書く。NUMERIC と BIGNUMERIC は、そのうち整数だけを数として書く。 -/
+def scalarJsonString : Value → Option (List Char)
+  | some (.int i) => some (if i.natAbs ≤ jsonExact then intChars i else quoted (intChars i))
+  | some (.numeric n) => some (decimal 9 n)
+  | some (.bignumeric n) => some (decimal 38 n)
+  | some (.float x) =>
+    if x.isNaN then some (quoted "NaN".toList) else if x.isInf then none
+    else if (Float.Model.ofInt 0).beq x then none
+    else match writeFloat x with
+      | .value (.str s) => some s.toList
+      | _ => none
+  | v => plainJson v
+where
+  decimal (scale : Nat) (n : Int) : List Char :=
+    if n % (10 ^ scale : Nat) = 0 ∧ n.natAbs ≤ jsonExact * 10 ^ scale then decimalChars scale n else quoted (decimalChars scale n)
+
+/-- 意味: TO_JSON での、配列でない値の書き方。整数は、いつも数として書く。 -/
+def scalarJson : Value → Option (List Char)
+  | some (.int i) => some (intChars i)
+  | v => plainJson v
+
+/-- Elements with a comma between them. -/
+def commas : List (List Char) → List Char
+  | [] => []
+  | [a] => a
+  | a :: as => a ++ ',' :: commas as
+
+/-- 意味: 配列なら、要素の書き方を並べて `[ ]` で囲む。ほかの値は、`one` の書き方。 -/
+def jsonOf (one : Value → Option (List Char)) : Value → Option (List Char)
+  | some (.arr xs) => (xs.mapM one).map fun cs => '[' :: commas cs ++ [']']
+  | v => one v
+
+/-- 意味: JSON の文字列が表す値の種類の名前。最初の空白でない文字から決まる。 -/
+def jsonKind (s : String) : Option String :=
+  match s.toList.dropWhile fun c => c = ' ' || c = '\t' || c = '\n' || c = '\r' with
+  | '{' :: _ => some "object"
+  | '[' :: _ => some "array"
+  | '"' :: _ => some "string"
+  | 't' :: _ | 'f' :: _ => some "boolean"
+  | 'n' :: _ => some "null"
+  | c :: _ => if c = '-' ∨ c.isDigit = true then some "number" else none
+  | [] => none
+
+/-- 意味: JSON の文字列が、そのまま読める値（`null`、真偽、INT64 の整数、特別な書き方を含まない文字列）なら、その値。 -/
+def jsonScalar (s : String) : Option Value :=
+  if s = "null" then some none else if s = "true" then some (some (.bool true)) else if s = "false" then some (some (.bool false)) else
+  match s.toList with
+  | '"' :: cs =>
+    let inner := cs.dropLast
+    if cs = inner ++ ['"'] ∧ inner.all jsonPlain = true then some (some (.str (String.ofList inner))) else none
+  | cs => match readInt cs with
+    | .value (.int i) => if intChars i = cs then some (some (.int i)) else none
+    | _ => none
+
+/-- 意味: 真偽、整数、文字列を、文字列として表したもの。NULL は NULL。 -/
+def scalarText : Value → Option Value
+  | none => some none
+  | some (.bool b) => some (some (.str (if b then "true" else "false")))
+  | some (.int i) => some (some (.str (String.ofList (intChars i))))
+  | some (.str s) => some (some (.str s))
+  | _ => none
+
+/-! ## Paths -/
+
+/-- Steps `.name` and `[position]` after the `$`, with names of ASCII letters, digits and `_`. The number bounds the steps. -/
+def plainSteps : Nat → List Char → Bool
+  | _, [] => true
+  | n + 1, '.' :: cs =>
+    let word (c : Char) := c.isAlphanum || c = '_'
+    !(cs.takeWhile word).isEmpty && plainSteps n (cs.dropWhile word)
+  | n + 1, '[' :: cs =>
+    let digits := cs.takeWhile Char.isDigit
+    match cs.dropWhile Char.isDigit with
+    | ']' :: rest => !digits.isEmpty && decide (digits.length ≤ 9) && plainSteps n rest
+    | _ => false
+  | _, _ => false
+
+/-- 意味: JSONPath のうち、正しい書き方だと分かっているもの。`$` に続けて、`.名前` と `[番号]` だけを並べたもの。 -/
+def plainPath (s : String) : Bool :=
+  match s.toList with
+  | '$' :: cs => plainSteps cs.length cs
+  | _ => false
+
+example : plainPath "$" ∧ plainPath "$.class.students[0]" ∧ !plainPath "INVALID_JSONPath" ∧ !plainPath "$." ∧ !plainPath "$[a]" := by decide +kernel
+
+namespace JsonFact
+
+/-! ## Types -/
+
+/-- The types of the values the encodings are known for. -/
+def valueTypes : List SqlType :=
+  let ts := [SqlType.bool, .int64, .numeric, .bignumeric, .float64, .string, .bytes, .date, .time, .datetime, .timestamp, .interval, .json]
+  ts ++ ts.map .array
+
+def withPath : List (List SqlType) := [[.string], [.json], [.string, .string], [.json, .string]]
+
+/-- One path with a value, and the option of the function. -/
+def change : List (List SqlType) := valueTypes.map fun t => [.json, .string, t, .bool]
+
+/-- 意味: JSON への変換が失敗しうる値。正確に表せない数を含みうる NUMERIC と BIGNUMERIC と、JSON そのもの。 -/
+def risky : Value → Bool
+  | some (.numeric _) | some (.bignumeric _) | some (.json _) => true
+  | some (.arr xs) => xs.any fun
+    | some (.numeric _) | some (.bignumeric _) | some (.json _) => true
+    | _ => false
+  | _ => false
+
+/-- 意味: 2 番目の引数の JSONPath が、正しい書き方だと分かっていないこと。無ければ `$` とみなすので、偽。 -/
+def badPath : List Value → Bool
+  | [_, some (.str p)] => !plainPath p
+  | [_] => false
+  | _ => true
+
+/-! ## Known values -/
+
+private abbrev Known := List Value → Option (Except Err Value)
+private def give (v : Value) : Option (Except Err Value) := some (.ok v)
+private def fail : Option (Except Err Value) := some (.error .argument)
+private def json (cs : List Char) : Option (Except Err Value) := give (some (.json (String.ofList cs)))
+
+def knownToJson : Known
+  | [v] | [v, some (.bool false)] => match v with
+    | some (.json s) => give (some (.json s))
+    | v => (jsonOf scalarJson v).bind json
+  | _ => none
+
+def knownToJsonString : Known
+  | [v] => (jsonOf scalarJsonString v).bind fun cs => give (some (.str (String.ofList cs)))
+  | [_, none] => give none
+  | _ => none
+
+def parseMode (s : String) : Bool := s = "exact" || s = "round"
+
+def knownParse : Known
+  | [some (.str s)] => (jsonScalar s).bind fun _ => give (some (.json s))
+  | [some (.str s), some (.str m)] => if parseMode m then (jsonScalar s).bind fun _ => give (some (.json s)) else none
+  | _ => none
+
+/-- The value at `$`: the text of a scalar, NULL for an object, an array and `null`. -/
+def knownValue : Known
+  | [some (.json s)] | [some (.json s), some (.str "$")] =>
+    if jsonKind s = some "object" ∨ jsonKind s = some "array" then give none else (jsonScalar s).bind fun v => (scalarText v).bind give
+  | [some (.str s)] | [some (.str s), some (.str "$")] => (jsonScalar s).bind fun v => (scalarText v).bind give
+  | _ => none
+
+def knownQuery : Known
+  | [some (.json s), some (.str "$")] => give (some (.json s))
+  | [some (.str "null"), some (.str "$")] => give none
+  | _ => none
+
+/-- An array is needed at `$`. -/
+def knownArray : Known
+  | [some (.json s)] | [some (.json s), some (.str "$")] =>
+    if (jsonKind s).isSome ∧ jsonKind s ≠ some "array" then give none else none
+  | _ => none
+
+def knownSubscript : Known
+  | [some (.json s), some (.int i)] =>
+    if i < 0 ∨ ((jsonKind s).isSome ∧ jsonKind s ≠ some "array") then give none else none
+  | [some (.json s), some (.str _)] => if (jsonKind s).isSome ∧ jsonKind s ≠ some "object" then give none else none
+  | _ => none
+
+/-- 意味: JSON の値が種類 `kind` でなければ失敗。そうであって、そのまま読める値なら、`f` の値。 -/
+def strictly (kind : String) (f : Datum → Value) (s : String) : Option (Except Err Value) :=
+  match jsonKind s with
+  | some k => if k = kind then match jsonScalar s with
+      | some (some d) => give (f d)
+      | _ => none
+    else fail
+  | none => none
+
+def knownText : Known
+  | [some (.json s)] => strictly "string" some s
+  | [some (.date d)] => give (some (.str (String.ofList (dateChars d))))
+  | [some (.datetime t)] => give (some (.str (String.ofList (datetimeChars t))))
+  | [some (.timestamp t)] => give (some (.str (String.ofList (timestampChars t))))
+  | _ => none
+
+/-- A whole number as FLOAT64, where FLOAT64 has it exactly. -/
+def exactFloat (i : Int) : Option (Except Err Value) := if i.natAbs ≤ jsonExact then give (some (.float (.ofInt i))) else none
+
+def knownFloat : Known
+  | [some (.json s)] | [some (.json s), some (.str "round")] | [some (.json s), some (.str "exact")] =>
+    match jsonKind s, jsonScalar s with
+    | some "number", some (some (.int i)) => exactFloat i
+    | some "number", _ | none, _ => none
+    | _, _ => fail
+  | _ => none
+
+/-- 意味: 緩い変換の値。オブジェクト、配列、`null` では NULL、そのまま読める値では `f` の値。 -/
+def loosely (f : Datum → Option (Except Err Value)) : Known
+  | [some (.json s)] =>
+    if jsonKind s = some "object" ∨ jsonKind s = some "array" ∨ jsonKind s = some "null" then give none else
+    match jsonScalar s with
+    | some (some d) => f d
+    | _ => none
+  | _ => none
+
+/-- 意味: 1 つの場所の変更の値。JSON が NULL なら NULL、場所か指定が NULL なら、もとの JSON のまま。 -/
+def knownChange : Known
+  | [j, p, v, flag] =>
+    let ok := !risky v && (match p with | some (.str p) => plainPath p | _ => true)
+    if ok && (j.isNone || p.isNone || flag.isNone) then give j else none
+  | _ => none
+
+/-- 意味: 取り除く場所が、NULL か、正しいと分かっている `$` でない場所であること。 -/
+def removable : Value → Bool
+  | some (.str p) => plainPath p && p ≠ "$"
+  | none => true
+  | _ => false
+
+def knownRemove : Known
+  | j :: ps => if ps.all removable && (j.isNone || ps.all (·.isNone)) then give j
+    else if j.isSome && ps.any (· = some (.str "$")) then fail else none
+  | [] => none
+
+def knownStrip : Known
+  | none :: _ => give none
+  | [j, none] => give j
+  | [j, p, a, b] =>
+    let ok := match p with | some (.str p) => plainPath p | _ => true
+    if ok && (p.isNone || a.isNone || b.isNone) then give j else none
+  | _ => none
+
+def keysMode (s : String) : Bool := s = "strict" || s = "lax" || s = "lax recursive"
+
+def depthOk : Value → Bool
+  | some (.int n) => decide (0 < n)
+  | none => true
+  | _ => false
+
+def keysFail : List Value → Bool
+  | [_] => false
+  | [_, d] => !depthOk d
+  | [_, d, some (.str m)] => !(depthOk d && keysMode m)
+  | [_, d, none] => !depthOk d
+  | _ => true
+
+def knownKeys : Known
+  | none :: vs => if keysFail (none :: vs) then none else give none
+  | [some _, d, none] => if depthOk d then give none else none
+  | [some (.json _), some (.int n)] | [some (.json _), some (.int n), some _] => if n ≤ 0 then fail else none
+  | _ => none
+
+/-- 意味: 要素に NULL の無い配列であること。 -/
+def noNull : Datum → Bool
+  | .arr xs => xs.all (·.isSome)
+  | _ => false
+
+def kinds : List String := ["object", "array", "string", "number", "boolean", "null"]
+
+/-! ## The entries -/
+
+/-- 意味: 関数ごとの、分かっていること。 -/
+def entry : JsonFact → Entry
+  | .toJson => .sure { Entry.table "TO_JSON" (valueTypes.map (fun t => [t]) ++ valueTypes.map fun t => [t, .bool]) .json .json with
+      strict := false, fails := fun vs => vs.any risky || (vs.drop 1).any (·.isNone) } knownToJson
+  | .toJsonString => .sure { Entry.table "TO_JSON_STRING" (valueTypes.map (fun t => [t]) ++ valueTypes.map fun t => [t, .bool]) .string .string with
+      strict := false, total := true } knownToJsonString
+  | .parseJson => .sure (.table "PARSE_JSON" [[.string], [.string, .string]] .json .json) knownParse
+  | .value old => .sure { Entry.table (if old then "JSON_EXTRACT_SCALAR" else "JSON_VALUE") withPath .string .string with
+      nonNull := false, fails := badPath } knownValue
+  | .query old => .sure { Entry.table (if old then "JSON_EXTRACT" else "JSON_QUERY") withPath .json .string with
+      nonNull := false, fails := badPath } knownQuery
+  | .valueArray old => .sure { Entry.table (if old then "JSON_EXTRACT_STRING_ARRAY" else "JSON_VALUE_ARRAY") withPath (.array .string) (.array .string) with
+      nonNull := false } knownArray
+  | .queryArray old => .sure { Entry.table (if old then "JSON_EXTRACT_ARRAY" else "JSON_QUERY_ARRAY") withPath (.array .json) (.array .string) with
+      nonNull := false, fails := badPath } knownArray
+  | .subscript => .sure { Entry.table "json[…]" [[.json, .string], [.json, .int64]] .json .json with
+      nonNull := false, total := true } knownSubscript
+  | .jsonType => .sure { Entry.table "JSON_TYPE" [[.json]] .string .string with
+      fact := fun _ d => decide (d ∈ kinds.map .str), sample := fun _ => .str "null" }
+      fun | [some (.json s)] => (jsonKind s).bind fun k => give (some (.str k)) | _ => none
+  | .toBool => .sure (.table "BOOL" [[.json]] .bool .bool)
+      fun | [some (.json s)] => strictly "boolean" some s | _ => none
+  | .toInt => .sure (.table "INT64" [[.json]] .int64 .int64)
+      fun | [some (.json s)] => strictly "number" some s | _ => none
+  | .toFloat => .sure (.table "FLOAT64" [[.json], [.json, .string]] .float64 .float64) knownFloat
+  | .toText => .sure (.table "STRING" [[.json], [.date], [.datetime], [.timestamp], [.timestamp, .string]] .string .string) knownText
+  | .laxBool => .sure { Entry.table "LAX_BOOL" [[.json]] .bool .bool with nonNull := false, total := true } (loosely fun
+      | .bool b => give (some (.bool b))
+      | .int i => give (some (.bool (decide (i ≠ 0))))
+      | .str s => give (CastFn.boolOf? s)
+      | _ => none)
+  | .laxInt => .sure { Entry.table "LAX_INT64" [[.json]] .int64 .int64 with nonNull := false, total := true } (loosely fun
+      | .bool b => give (some (.int (if b then 1 else 0)))
+      | .int i => give (some (.int i))
+      | _ => none)
+  | .laxFloat => .sure { Entry.table "LAX_FLOAT64" [[.json]] .float64 .float64 with nonNull := false, total := true } (loosely fun
+      | .bool _ => give none
+      | .int i => exactFloat i
+      | _ => none)
+  | .laxText => .sure { Entry.table "LAX_STRING" [[.json]] .string .string with nonNull := false, total := true }
+      (loosely fun d => (scalarText (some d)).bind give)
+  | .array => .sure { Entry.table "JSON_ARRAY" ([] :: valueTypes.map fun t => [t]) .json .json with
+      strict := false, fails := fun vs => vs.any risky } fun vs => (jsonOf scalarJson (some (.arr vs))).bind json
+  | .object => .sure { Entry.table "JSON_OBJECT" ([] :: valueTypes.map fun t => [.string, t]) .json .json with
+      strict := false, fails := fun | [] => false | [k, v] => k.isNone || risky v | _ => true }
+      fun | [] => json "{}".toList | [none, _] => fail | _ => none
+  | .set => .sure { Entry.table "JSON_SET" change .json .json with strict := false } knownChange
+  | .arrayAppend => .sure { Entry.table "JSON_ARRAY_APPEND" change .json .json with strict := false } knownChange
+  | .arrayInsert => .sure { Entry.table "JSON_ARRAY_INSERT" change .json .json with strict := false } knownChange
+  | .remove => .sure { Entry.table "JSON_REMOVE" ((List.range 4).map fun n => .json :: List.replicate (n + 1) .string) .json .json with
+      strict := false, fails := fun vs => !(vs.drop 1).all removable } knownRemove
+  | .stripNulls => .sure { Entry.table "JSON_STRIP_NULLS" [[.json], [.json, .string], [.json, .string, .bool, .bool]] .json .json with
+      strict := false } knownStrip
+  | .keys => .sure { Entry.table "JSON_KEYS" [[.json], [.json, .int64], [.json, .int64, .string]] (.array .string) (.array .string) with
+      strict := false, fails := keysFail, fact := fun _ d => noNull d } knownKeys
+  | .flatten => .sure { Entry.table "JSON_FLATTEN" [[.json]] (.array .json) (.array .json) with total := true }
+      fun | [some (.json s)] => if (jsonKind s).isSome ∧ jsonKind s ≠ some "array" then give (some (.arr [some (.json s)])) else none | _ => none
+
+theorem entry_ok (f : JsonFact) : f.entry.Ok := by
+  cases f
+  case jsonType => exact Entry.table_ok (.inl rfl) fun vs => ⟨by unfold byFirst; split <;> trivial, by decide⟩
+  case keys =>
+    refine Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, ?_⟩
+    simp only [Entry.table, byFirst]; split <;> rfl
+  all_goals exact Entry.table_ok (by first | exact .inl rfl | exact .inr rfl) fun vs => ⟨byFirst_some vs, rfl⟩
+
+def all : List JsonFact :=
+  [.toJson, .toJsonString, .parseJson, .value false, .value true, .query false, .query true, .valueArray false, .valueArray true,
+   .queryArray false, .queryArray true, .subscript, .jsonType, .toBool, .toInt, .toFloat, .toText, .laxBool, .laxInt, .laxFloat, .laxText,
+   .array, .object, .set, .arrayAppend, .arrayInsert, .remove, .stripNulls, .keys, .flatten]
+
+/-- The constructor, and whether it is the older function. -/
+def code (f : JsonFact) : List Nat :=
+  [f.ctorIdx, match f with | .value true | .query true | .valueArray true | .queryArray true => 1 | _ => 0]
+
+theorem code_mem (f : JsonFact) : f ∈ all := by
+  cases f <;> (try rename_i b; cases b) <;> decide
+
+theorem code_inj {f g : JsonFact} (h : code f = code g) : f = g := by
+  have key : ∀ f ∈ all, ∀ g ∈ all, code f = code g → f = g := by decide +kernel
+  exact key f (code_mem f) g (code_mem g) h
+
+private def old (b : Bool) : List Ctor := [.mk (if b then "true" else "false") []]
+
+def ctor : JsonFact → Ctor
+  | .toJson => .mk "toJson" []
+  | .toJsonString => .mk "toJsonString" []
+  | .parseJson => .mk "parseJson" []
+  | .value b => .mk "value" (old b)
+  | .query b => .mk "query" (old b)
+  | .valueArray b => .mk "valueArray" (old b)
+  | .queryArray b => .mk "queryArray" (old b)
+  | .subscript => .mk "subscript" []
+  | .jsonType => .mk "jsonType" []
+  | .toBool => .mk "toBool" []
+  | .toInt => .mk "toInt" []
+  | .toFloat => .mk "toFloat" []
+  | .toText => .mk "toText" []
+  | .laxBool => .mk "laxBool" []
+  | .laxInt => .mk "laxInt" []
+  | .laxFloat => .mk "laxFloat" []
+  | .laxText => .mk "laxText" []
+  | .array => .mk "array" []
+  | .object => .mk "object" []
+  | .set => .mk "set" []
+  | .arrayAppend => .mk "arrayAppend" []
+  | .arrayInsert => .mk "arrayInsert" []
+  | .remove => .mk "remove" []
+  | .stripNulls => .mk "stripNulls" []
+  | .keys => .mk "keys" []
+  | .flatten => .mk "flatten" []
+
+end JsonFact
+
+instance : Partly JsonFact where
+  entry := JsonFact.entry
+  code := JsonFact.code
+  ctor := JsonFact.ctor
+  all := JsonFact.all
+  code_inj := JsonFact.code_inj
+  ok := JsonFact.entry_ok
+
+section
+private def gives (f : JsonFact) (vs : List Value) (v : Value) : Bool := match f.entry.known vs with
+  | some (.ok w) => decide (w = v)
+  | _ => false
+private def bad (f : JsonFact) (vs : List Value) : Bool := match f.entry.known vs with
+  | some (.error _) => true
+  | _ => false
+private def isOpen (f : JsonFact) (vs : List Value) : Bool := (f.entry.known vs).isNone
+private def j (s : String) : Value := some (.json s)
+private def s (s : String) : Value := some (.str s)
+
+-- The encodings of the page.
+example : gives .toJsonString [none] (s "null") ∧ gives .toJsonString [some (.int 9007199254740992)] (s "9007199254740992") ∧
+    gives .toJsonString [some (.int 9007199254740993)] (s "\"9007199254740993\"") ∧
+    gives .toJsonString [some (.numeric 123560000000)] (s "\"123.56\"") ∧ gives .toJsonString [some (.numeric (-1000000000))] (s "-1") ∧
+    gives .toJsonString [some (.float (.ofInt 1))] (s "1") ∧ gives .toJsonString [some (.arr [some (.int 1), some (.int 2), none])] (s "[1,2,null]") ∧
+    gives .toJsonString [some (.timestamp 1488803696789012)] (s "\"2017-03-06T12:34:56.789012Z\"") ∧
+    gives .toJsonString [some (.int 1), none] none ∧ isOpen .toJsonString [s "a\"b"] := by decide +kernel
+example : gives .toJson [none, some (.bool false)] (j "null") ∧ gives .toJson [some (.int 9007199254740993), some (.bool false)] (j "9007199254740993") ∧
+    isOpen .toJson [some (.numeric 1), some (.bool false)] := by decide +kernel
+-- Reading.
+example : bad .toBool [j "123"] ∧ bad .toBool [j "null"] ∧ gives .toBool [j "true"] (some (.bool true)) ∧ isOpen .toInt [j "10.0"] ∧
+    bad .toInt [j "\"strawberry\""] ∧ gives .toInt [j "2005"] (some (.int 2005)) ∧ gives .toText [j "\"purple\""] (s "purple") ∧ bad .toText [j "123"] := by
+  decide +kernel
+example : gives .jsonType [j "{\"city\": \"New York\"}"] (s "object") ∧ gives .jsonType [j "3.14"] (s "number") ∧ gives .laxBool [j "\"TRUE\""] (some (.bool true)) ∧
+    gives .laxBool [j "\"foo\""] none ∧ gives .laxInt [j "true"] (some (.int 1)) ∧ gives .laxText [j "[]"] none := by decide +kernel
+example : gives (.value false) [j "{\"a\": 1}", s "$"] none ∧ gives (.value false) [s "\"abc\"", s "$"] (s "abc") ∧ isOpen (.value false) [j "{\"a\": 1}", s "$.a"] ∧
+    gives (.query false) [s "null", s "$"] none ∧ gives (.query false) [j "null", s "$"] (j "null") := by decide +kernel
+example : bad .remove [j "{}", s "$"] ∧ gives .object [] (j "{}") ∧ bad .object [none, some (.int 1)] ∧ gives .array [none] (j "[null]") ∧
+    bad .keys [j "{}", some (.int 0), s "strict"] := by decide +kernel
+end
+
+end Flowtract.GoogleSql.Core

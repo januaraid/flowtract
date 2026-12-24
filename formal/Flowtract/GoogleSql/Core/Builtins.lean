@@ -1,5 +1,7 @@
 import Flowtract.GoogleSql.Core.Builtin.Text
 import Flowtract.GoogleSql.Core.Builtin.Cast
+import Flowtract.GoogleSql.Core.Builtin.Json
+import Flowtract.GoogleSql.Core.Builtin.Other
 
 /-!
 # Flowtract.GoogleSql.Core.Builtins — all functions of which only some facts are known, and what a run fixes for them
@@ -11,6 +13,8 @@ namespace Flowtract.GoogleSql.Core
 inductive BuiltinFn where
   | text (f : TextFact)
   | cast (f : CastFact)
+  | json (f : JsonFact)
+  | other (f : OtherFact)
   deriving DecidableEq, Repr
 
 namespace BuiltinFn
@@ -18,21 +22,29 @@ namespace BuiltinFn
 def entry : BuiltinFn → Entry
   | .text f => Partly.entry f
   | .cast f => Partly.entry f
+  | .json f => Partly.entry f
+  | .other f => Partly.entry f
 
 def code : BuiltinFn → List Nat
   | .text f => 0 :: Partly.code f
   | .cast f => 4 :: Partly.code f
+  | .json f => 5 :: Partly.code f
+  | .other f => 6 :: Partly.code f
 
 /-- 意味: 関数の、Lean での書き方。 -/
 def ctor : BuiltinFn → Ctor
   | .text f => .mk "text" [Partly.ctor f]
   | .cast f => .mk "cast" [Partly.ctor f]
+  | .json f => .mk "json" [Partly.ctor f]
+  | .other f => .mk "other" [Partly.ctor f]
 
 /-- 意味: すべての関数。反例のデータの読み取りに使う。 -/
-def all : List BuiltinFn := (Partly.all : List TextFact).map .text ++ (Partly.all : List CastFact).map .cast
+def all : List BuiltinFn :=
+  (Partly.all : List TextFact).map .text ++ (Partly.all : List CastFact).map .cast ++ (Partly.all : List JsonFact).map .json ++
+    (Partly.all : List OtherFact).map .other
 
 theorem code_inj {f g : BuiltinFn} (h : code f = code g) : f = g := by
-  cases f <;> cases g <;> simp only [code, List.cons.injEq, true_and, reduceCtorEq, false_and] at h
+  cases f <;> cases g <;> simp only [code, List.cons.injEq, true_and, reduceCtorEq, false_and, Nat.reduceEqDiff] at h
   all_goals first | rw [Partly.code_inj h] | (revert h; simp)
 
 theorem ok (f : BuiltinFn) : f.entry.Ok := by cases f <;> exact Partly.ok _
