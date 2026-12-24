@@ -87,7 +87,7 @@ Things to know:
   current PowerShell session and changes nothing permanently; `git config --global
   core.longpaths true` changes the setting of Git for your account instead.
 - Before `flowtract setup`, without the Lean toolchain, these work: `flowtract --help`, `flowtract <operation>
-  --help`, `flowtract --version`, `flowtract setup`, and `docs-site`. Every other operation starts a Lean program:
+  --help`, `flowtract --version`, `flowtract setup`, `docs-site` and `build-record`. Every other operation starts a Lean program:
   it ends with exit code 5, names `flowtract setup` and fetches nothing.
 - `verify` builds the Lean project into a directory `.flowtract` inside it (keep it out
   of Git) and leaves the project's own `.lake/build` alone. `translate` builds the
@@ -352,7 +352,7 @@ itself is valid.
 
 | Command | What it is for | State |
 |---|---|---|
-| `setup` | Once after the installation: has the Lean toolchain of the release fetched, by elan or curl, if it is not there. `--plan yes` shows what would be fetched from where and written where, and does nothing; `--archive <file>` uses an archive fetched before. The only operation that has something fetched. Changes no project, no default toolchain and no start-up file; repeating it changes nothing. `flowtract --help` and `flowtract --version` are the only other commands that work before it. | implemented |
+| `setup` | Once after the installation: has the Lean toolchain of the release fetched, by elan or curl, if it is not there. `--plan yes` shows what would be fetched from where and written where, and changes nothing; `--archive <file>` uses an archive fetched before. The only operation that has something fetched. Changes no project, no default toolchain and no start-up file; repeating it changes nothing. `flowtract --help` and `flowtract --version` work before it too, as do `docs-site` and `build-record`; every other command needs the toolchain. | implemented |
 | `describe` | Describes the command line itself (operations, options, exit codes, default limits, the forms this build implements) and the work of an external AI (tasks, steps, what Flowtract does not judge). Reads nothing. | implemented |
 | `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | implemented: `prove` (the generated goals module, the work package, instructions, with the goal of normal execution and the form of a counterexample); `formalize` and `amend` of a requirement system without a pipeline; `repair --artifact requirement`. These tasks take no pipeline: with one named they end with 2. `repair --artifact proof` is not built (4): `check --artifact proof`, `verify` and `prove` serve for repairing a proof |
 | `init` | Writes a new Lean project for a requirement system (`flowtract.toml`, `lakefile.toml` requiring the Lean package of the release, `lean-toolchain`, empty modules). Overwrites nothing; connects to nothing. | implemented |

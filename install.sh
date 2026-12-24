@@ -64,7 +64,11 @@ if [ "$uninstall" = yes ]; then
   # removes $2 if the test $1 says that it is ours
   take() {
     there "$2" || return 0
-    if "$1" "$2"; then rm -rf "$2"; echo "removed: $2"; else echo "left: $2 (not made by this script or flowtract setup)"; fi
+    if "$1" "$2"; then
+      # the mark goes last, so that what an interrupted run leaves is still recognised
+      if is_marked "$2"; then find "$2" -mindepth 1 -maxdepth 1 ! -name '.made-by-flowtract-*' -exec rm -rf {} +; fi
+      rm -rf "$2"; echo "removed: $2"
+    else echo "left: $2 (not made by this script or flowtract setup)"; fi
   }
   is_used() { [ -n "$used" ]; }
   is_lock() { [ ! -L "$1" ] && [ -f "$1" ] && [ ! -s "$1" ]; }
@@ -130,7 +134,7 @@ else
   "$work/$top/bin/flowtract" --version >/dev/null || fail "this system does not start the program; the message is above. Nothing was installed"
   # another run may have put it there meanwhile: then that one is used (mv would move this one into it)
   if ! there "$versions/$version"; then
-    mv "$work/$top" "$versions/$version"
+    mv "$work/$top" "$versions/$version" 2>/dev/null || is_version "$versions/$version" || fail "$versions/$version could not be made"
     rm -rf "${versions:?}/$version/$top"
   fi
   is_version "$versions/$version" || fail "$versions/$version is not complete; look at it, remove it and try again"

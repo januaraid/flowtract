@@ -37,7 +37,11 @@ function Test-Marked($item) { (Test-Own $item) -and ((Test-File (Join-Path $item
 function Get-Entries([string]$path) { if (Test-Path -LiteralPath $path) { @(Get-ChildItem -LiteralPath $path -Force) } }
 function Remove-IfEmpty([string]$path) { if ((Test-Path -LiteralPath $path) -and -not (Get-ChildItem -LiteralPath $path -Force)) { Remove-Item -LiteralPath $path } }
 function Remove-IfOurs($item, [bool]$ours) {
-  if ($ours) { Remove-Item -LiteralPath $item.FullName -Recurse -Force; "removed: $($item.FullName)" } else { "left: $($item.FullName) (not made by this script or flowtract setup)" }
+  if ($ours) {
+    # the mark goes last, so that what an interrupted run leaves is still recognised
+    if ($item.PSIsContainer) { Get-ChildItem -LiteralPath $item.FullName -Force | Where-Object { $_.Name -notlike ".made-by-flowtract-*" } | Remove-Item -Recurse -Force }
+    Remove-Item -LiteralPath $item.FullName -Recurse -Force; "removed: $($item.FullName)"
+  } else { "left: $($item.FullName) (not made by this script or flowtract setup)" }
 }
 
 $named = $Version -ne ""
