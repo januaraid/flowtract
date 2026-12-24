@@ -3172,15 +3172,23 @@ def check_display_texts(r, made):
     That they change no verdict is a theorem (`Flowtract.Verify.outcome_display_irrelevant`, `outcome_of_systemTree`);
     what no theorem covers is the program code of the verifier that reads them leniently and leaves them out of the
     certified tree. Checked: with a shared constant as the title of the system, a computed purpose and a computed
-    condition text the run ends as with literals, with the same results, and shows the condition text as not read."""
+    condition text the run ends as with literals, with the same results, and shows the condition text as not read. The
+    texts are Japanese: letters outside ASCII reach the report on every system."""
     print("texts for people that are not literals (Dataform artifact, the test system)")
     literal = made.project("dataform", "display-literal")
     computed = made.project("dataform", "display-computed")
+    words = "どの行も raw.orders の行の先頭 3 つの値から成る。"
+    for project in (literal, computed):
+        path = project / "Shop" / "PipelineTest" / "Requirements.lean"
+        was = path.read_text(encoding="utf-8")
+        now = was.replace('text := "Every row consists of the first three values of a row of raw.orders."', f'text := "{words}"', 1)
+        assert was != now
+        path.write_text(now, encoding="utf-8", newline="\n")
     requirements = computed / "Shop" / "PipelineTest" / "Requirements.lean"
     source = requirements.read_text(encoding="utf-8")
     for old, new in (('def systems : List Flowtract.Spec.System :=', 'def sharedTitle : String := "Valid orders" ++ " (pipeline test)"\n\ndef systems : List Flowtract.Spec.System :='),
                      ('title := "Valid orders (pipeline test)"', 'title := sharedTitle\n      purpose := String.join ["a ", "computed ", "purpose"]'),
-                     ('text := "Every row consists of the first three values of a row of raw.orders."', 'text := s!"Every row consists of the first {3} values of a row of raw.orders."')):
+                     ('text := "どの行も raw.orders の行の先頭 3 つの値から成る。"', 'text := s!"どの行も raw.orders の行の先頭 {3} つの値から成る。"')):
         assert old in source, old
         source = source.replace(old, new, 1)
     requirements.write_text(source, encoding="utf-8", newline="\n")
@@ -3193,6 +3201,7 @@ def check_display_texts(r, made):
             report = {}
         results.append((code, [(p.get("id"), p.get("result")) for p in report.get("propositions", [])], (report.get("normalExecution") or {}).get("result"), report))
     check(results[0][0] == 0 and results[1][:3] == results[0][:3], f"computed texts give the exit code and the results of literal ones ({results[0][:3]} / {results[1][:3]}: {text(err)[:300]})")
+    check(words in json.dumps(results[0][3], ensure_ascii=False) and words not in json.dumps(results[1][3], ensure_ascii=False), "the literal Japanese text is in the report as it was written, the computed one is not")
     code, out, _ = r.run("verify", r.pipeline("dataform", computed))
     check(code == 0 and "not a text literal" in text(out), "the report shows a computed condition text as not read, and evaluates nothing")
 
@@ -4136,7 +4145,7 @@ PARTS = {
 # system is enough for them, and `--os-only` leaves them out (as it leaves out the cases that are not in OS_CASES).
 # The reports of the runs `--answers` copies are compared between the systems byte by byte, one of a verification with
 # every kind of bad evidence among them (the job `agreement` of .github/workflows/product.yml).
-ANY_SYSTEM = {"pipe-syntax", "required", "shared", "display-texts", "draft", "output-columns", "contracts", "capacity", "ordering"}
+ANY_SYSTEM = {"pipe-syntax", "required", "shared", "draft", "output-columns", "contracts", "capacity", "ordering"}
 # Sections that build in the projects of the fixture themselves: never at the same time.
 IN_FIXTURE = ["instruct", "fixture", "pipe-syntax"]
 # The order in which the sections are started when several run at the same time: the longest first.

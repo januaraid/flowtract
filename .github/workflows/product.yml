@@ -47,7 +47,7 @@
 #                    connects to nothing; a passing job says that the product path delivers what the verifier
 #                    decides, not that any requirement of a real pipeline holds. Linux x86_64 runs every
 #                    section; on Windows and macOS check_verify.py, check_counterexample.py and
-#                    check_saved_results.py run with --os-only: everything about files, links, processes,
+#                    check_saved_results.py run with --os-only (the checks of the table that end in -os): everything about files, links, processes,
 #                    limits, line ends, the build area and packages, and the runs whose answers are compared,
 #                    without the sections about what only the definitions of the specification decide (their
 #                    ANY_SYSTEM; the reason: principles/Principles/Checks/Removed.lean). Every script ends with the
@@ -58,7 +58,8 @@
 #                    every listed case of translate, the verification reports (JSON) of the test requirement
 #                    system, of the project with every kind of bad evidence, of the committed counterexample and
 #                    of a run-time error, and the saved results — and compares them between the
-#                    systems byte by byte; FAILS on a missing answer or a difference. With one system there is
+#                    systems byte by byte (scripts/check_agreement.py; with all three systems it leaves a record,
+#                    which the end of a phase needs); FAILS on a missing answer or a difference. With one system there is
 #                    nothing to compare, and the job says so: a run on a push shows nothing about the
 #                    agreement of the systems.
 #
@@ -88,7 +89,7 @@
 #   workflow — except the two lists of cases testdata/shop/artifacts/ALTERED-CASES.md and TRANSLATE-CASES.md,
 #   which check_read.py and check_translate.py read as their expectations and which are included again by the
 #   last pattern; a push that changes a Markdown file together with another input starts it. A change of
-#   testdata/shop/README.md, of a PROVENANCE.md, of README.md, CLAUDE.md, docs/ or research/ starts nothing
+#   testdata/shop/README.md, of a PROVENANCE.md, of README.md, CLAUDE.md, docs/ or most of research/ starts nothing
 #   here. scripts/check_translate_corpus.py and its list are not inputs: no step here runs that script.
 #
 # Network: the Lean toolchain (the installer of elan at a fixed commit, which downloads the current release of
@@ -146,6 +147,11 @@ on:
       - "scripts/check_no_local_paths.py"
       - "scripts/check_no_compiler.py"
       - "scripts/check_no_network.py"
+      - "scripts/check_agreement.py"
+      - "scripts/check_catalog.py"
+      # the statements check_assess.py diagnoses
+      - "research/googlesql-analyzer/corpus/**"
+      - "research/googlesql-full/inventory/**"
       - "testdata/shop/**"
       - "analyzer/bundle.sha256"
       # the requests and the expected answers of the analyzer self-test, which a test of the crate
@@ -511,48 +517,59 @@ jobs:
   agreement:
     needs: [setup, checks]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: translate-answers-*
           path: answers
 
-      # Every system that was chosen must have delivered its eleven answers (all three when all three were
-      # chosen); the first of them is what the others are compared with.
+      # the compiled table of the checks, by which `record` names what the answers depend on
+      - name: The build outputs of this run (job build)
+        if: contains(needs.setup.outputs.labels, 'ubuntu-latest') && contains(needs.setup.outputs.labels, ' ')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            formal/.lake
+            testdata/shop/dataform/flowtract/.lake
+            testdata/shop/dbt/flowtract/.lake
+            principles/.lake
+            target
+            ~/.cargo/registry
+          key: product-ubuntu-latest-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            product-ubuntu-latest-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-${{ github.sha }}-${{ github.run_id }}-
+          fail-on-cache-miss: true
+
+      # Every system that was chosen must have delivered its eleven answers; the first of them is what the others are
+      # compared with (scripts/check_agreement.py). The record says "agreement" only for all three systems.
       - name: The answers of the systems that ran, byte by byte
         env:
           LABELS: ${{ needs.setup.outputs.labels }}
         run: |
-          set -u
-          # three artifacts per system (one per part that uploads), one directory each:
-          # brought together into one directory per system
+          set -eu
+          # three artifacts per system (one per part that uploads): brought together into one directory per system
           for os in $LABELS; do
-            mkdir -p "answers/translate-answers-$os"
-            for part in translate verify-1 counterexample; do
-              if [ -d "answers/translate-answers-$os-$part" ]; then mv "answers/translate-answers-$os-$part"/*.json "answers/translate-answers-$os/" && rmdir "answers/translate-answers-$os-$part"; fi
-            done
+            mkdir -p "out/answers/$os"
+            for part in translate verify-1 counterexample; do cp "answers/translate-answers-$os-$part"/*.json "out/answers/$os/"; done
           done
-          (cd answers && sha256sum */*.json)
-          status=0; first=""; count=0
-          for os in $LABELS; do
-            count=$((count + 1))
-            [ -n "$first" ] || first="$os"
-            for name in valid_orders-dataform.json valid_orders-dbt.json translate-cases.json verify-dataform.json verify-dbt.json verify-not-established.json \
-                counterexample-committed-dataform.json counterexample-committed-dbt.json counterexample-scene3-run-time-error.json saved-dataform.json saved-dbt.json; do
-              if [ ! -s "answers/translate-answers-$os/$name" ]; then
-                echo "::error::no answer $name of $os"; status=1
-              elif ! cmp "answers/translate-answers-$first/$name" "answers/translate-answers-$os/$name"; then
-                echo "::error::$name of $os differs from the one of $first"; status=1
-              fi
-            done
-          done
-          if [ "$count" = 0 ]; then echo "::error::no system is named"; status=1; fi
-          if [ "$status" = 0 ]; then
-            if [ "$count" = 1 ]; then
-              echo "::notice::One system ran ($LABELS): its eleven answers are present; nothing was compared between systems."
-            else
-              echo "The answers of the $count systems ($LABELS) are byte-identical."
-            fi
-          fi
-          exit "$status"
+          (cd out/answers && sha256sum */*.json)
+          case "$(echo $LABELS | wc -w)" in
+            1) echo "::notice::One system ran ($LABELS); nothing is compared between systems." ;;
+            2) python3 scripts/check_agreement.py out/answers $LABELS ;;
+            *) python3 scripts/checks.py record agreement --more="$LABELS" ;;
+          esac
+
+      - name: Keep the record of the comparison
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-records-agreement
+          path: out/checks/records/*.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 30

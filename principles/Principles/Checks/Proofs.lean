@@ -30,11 +30,16 @@ theorem unknown_selects_all (t : Table) (s : Stage) (changed : List String) (c :
     exact ⟨path, h, .inl (by simp [hp])⟩
   simp [Table.required, hc, hs, ha]
 
-/-- 題名: 工程の完了と公開の前では、変更の範囲によらず、その段階のすべての検査が求められる -/
-theorem phase_needs_all (t : Table) (s : Stage) (h : s = .phase ∨ s = .release)
+/-- 題名: push の後と、工程の完了と、公開の前では、変更の範囲によらず、その段階のすべての検査が求められる -/
+theorem phase_needs_all (t : Table) (s : Stage) (h : s = .pushed ∨ s = .phase ∨ s = .release)
     (changed : List String) (c : Check) (hc : c ∈ t.checks) (hs : s ∈ c.stages) :
     c ∈ t.required s changed := by
-  rcases h with rfl | rfl <;> simp [Table.required, hc, hs]
+  rcases h with rfl | rfl | rfl <;> simp [Table.required, Stage.asksAll, hc, hs]
+
+/-- 題名: 変わったものが無いという理由では、段階は終わらない -/
+theorem no_change_is_not_over (t : Table) (s : Stage) (h : s.asksAll = false)
+    (subject : Check → String) (records : List Record) : t.over s [] subject records = false := by
+  simp [Table.over, h]
 
 /-- 題名: 変更が増えても、選ばれた検査は外れない -/
 theorem more_changes_keep_checks (t : Table) (s : Stage) (a b : List String) (h : a ⊆ b) :
@@ -76,16 +81,12 @@ theorem over_means_passed (t : Table) (s : Stage) (changed : List String)
       have : n ∈ t.outstanding s changed subject records := by
         simp [Table.outstanding, List.mem_filter, hm]
         exact ⟨c, hc, hn⟩
-      simp only [Table.over, List.isEmpty_iff] at h
-      rw [h] at this
+      simp only [Table.over, Bool.and_eq_true, List.isEmpty_iff] at h
+      rw [h.2] at this
       exact absurd this List.not_mem_nil
-  simp only [Need.met, List.any_eq_true] at hmet
-  obtain ⟨sys, hsys, hx⟩ := hmet
-  refine ⟨sys, hsys, ?_⟩
-  split at hx
-  · rename_i r hr
-    exact ⟨r, (List.mem_filter.1 (List.mem_of_getLast? hr)).1, hx⟩
-  · exact absurd hx (by simp)
+  simp only [Need.met, Bool.and_eq_true, List.any_eq_true, Option.any_eq_true] at hmet
+  obtain ⟨⟨sys, hsys, r, hr, hx⟩, _⟩ := hmet
+  exact ⟨sys, hsys, r, (List.mem_filter.1 (List.mem_of_getLast? hr)).1, hx⟩
 
 /-- 題名: 環境に依存する検査は、push の後、工程の完了、公開の前では、対応するどの OS にも合格の記録が無ければ、段階を終えられない -/
 theorem every_system_is_needed (t : Table) (s : Stage) (changed : List String)
@@ -98,15 +99,18 @@ theorem every_system_is_needed (t : Table) (s : Stage) (changed : List String)
   simp only [List.mem_singleton] at hx
   exact ⟨r, hr, hx ▸ hp⟩
 
-/-- 題名: 同じ対象で後から失敗した検査は、前の合格があっても、終わったことにならない -/
+/-- 題名: 同じ対象で後から失敗した検査は、前の合格や、ほかの OS での合格があっても、終わったことにならない -/
 theorem later_failure_counts (n : Need) (sys : String) (subject : Check → String)
-    (records : List Record) (r : Record) (hs : n.systems = [sys]) (hf : r.exit ≠ 0)
+    (records : List Record) (r : Record) (hs : sys ∈ n.systems) (hf : r.exit ≠ 0)
     (h1 : r.check = n.check.id) (h2 : r.system = sys) (h3 : r.subject = subject n.check) :
     n.met subject (records ++ [r]) = false := by
   have : r.passes n.check sys (subject n.check) = false := by
     cases hp : r.passes n.check sys (subject n.check) with
     | false => rfl
     | true => exact absurd (accepted_record _ _ _ _ hp).2.2.2.1 hf
-  simp [Need.met, hs, List.filter_append, h1, h2, h3, this]
+  have hl : n.last subject (records ++ [r]) sys = some r := by
+    simp [Need.last, List.filter_append, h1, h2, h3]
+  simp only [Need.met, Bool.and_eq_false_iff, List.all_eq_false]
+  exact .inr ⟨sys, hs, by simp [hl, this]⟩
 
 end Principles.Checks

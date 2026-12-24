@@ -30,6 +30,7 @@ private def record (j : Json) : Except String Record := do
 
 private def tableJson : Json := Json.mkObj [
   ("supported", toJson supported),
+  ("outside", toJson (outside.map fun (w, x) => s!"{w}: {x}")),
   ("parts", toJson (parts.map fun p => Json.mkObj [("id", p.id), ("roots", toJson p.roots),
     ("paths", toJson p.paths), ("uses", toJson p.uses), ("unread", p.unread)])),
   ("checks", toJson (checks.map fun c => Json.mkObj [("id", c.id), ("confirms", c.confirms),

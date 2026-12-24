@@ -119,9 +119,15 @@ def Table.partsOf (t : Table) (path : String) : List String :=
 def Table.affected (t : Table) (changed : List String) (c : Check) : Bool :=
   changed.any fun path => (t.partsOf path).isEmpty || (t.partsOf path).any (t.subject c).contains
 
-/-- 意味: ある段階で求める検査。工程の完了では、変わったかどうかによらず、すべてを求める。 -/
+/-- The stages that ask for every check. After the push nothing differs from the published branch any more, so a
+selection by the change would ask for nothing; a check whose content did not change still has its record. -/
+def Stage.asksAll : Stage → Bool
+  | .work | .push => false
+  | .pushed | .phase | .release => true
+
+/-- 意味: ある段階で求める検査。push の後と、工程の完了と、公開の前では、変わったかどうかによらず、すべてを求める。 -/
 def Table.required (t : Table) (s : Stage) (changed : List String) : List Check :=
-  t.checks.filter fun c => c.stages.contains s && (s == .phase || s == .release || t.affected changed c)
+  t.checks.filter fun c => c.stages.contains s && (s.asksAll || t.affected changed c)
 
 /-- One run of one check. -/
 structure Record where
@@ -155,23 +161,24 @@ def Check.needs (s : Stage) (c : Check) : List Need :=
   | .only x => [⟨c, [x]⟩]
 
 /-- `subject c` is the identity of the present content for the check. A run after the last one that
-passed takes its place: a failure is not hidden by an older success (records are in order of time). -/
+passed takes its place: a failure is not hidden by an older success (records are in order of time), nor by a
+success on another system. -/
+def Need.last (n : Need) (subject : Check → String) (records : List Record) (s : String) : Option Record :=
+  (records.filter fun r => r.check == n.check.id && r.system == s && r.subject == subject n.check).getLast?
+
 def Need.met (n : Need) (subject : Check → String) (records : List Record) : Bool :=
-  n.systems.any fun s =>
-    match (records.filter fun r =>
-        r.check == n.check.id && r.system == s && r.subject == subject n.check).getLast? with
-    | some r => r.passes n.check s (subject n.check)
-    | none => false
+  (n.systems.any fun s => (n.last subject records s).any (·.passes n.check s (subject n.check)))
+    && n.systems.all fun s => (n.last subject records s).all (·.passes n.check s (subject n.check))
 
 /-- 意味: その段階で、まだ合格の記録が無いもの。 -/
 def Table.outstanding (t : Table) (s : Stage) (changed : List String) (subject : Check → String)
     (records : List Record) : List Need :=
   ((t.required s changed).flatMap (Check.needs s)).filter fun n => !n.met subject records
 
-/-- 意味: 段階を終えてよいか。 -/
+/-- 意味: 段階を終えてよいか。変わったものが無いときの選択は、何も確かめていないので、終わりとしない。 -/
 def Table.over (t : Table) (s : Stage) (changed : List String) (subject : Check → String)
     (records : List Record) : Bool :=
-  (t.outstanding s changed subject records).isEmpty
+  (s.asksAll || !changed.isEmpty) && (t.outstanding s changed subject records).isEmpty
 
 /-- A check, or a part of one, that was taken away. -/
 structure Removed where

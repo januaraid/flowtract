@@ -18,16 +18,20 @@ A record names the content the check ran on: the identities git gives the files 
 working directory. It is written only if that content is the same after the run. It says nothing
 about another content, and nothing here reuses a result inside the product's `verify`.
 Trusted: that the table names what a check depends on, that a built program belongs to the sources
-(lake and cargo decide; `run` builds first), and the computer the check ran on.
+(lake and cargo decide; `run` builds first), and the computer the check ran on. Line ends that git
+converts are not part of an identity. A run that was interrupted leaves no record.
 Records and logs: out/checks/ (not in git). Exit: 0; 1 something is open or failed; 2 wrong use.
 """
 import argparse
+import contextlib
 import hashlib
+import io
 import json
 import os
 import platform
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -103,7 +107,6 @@ class State:
         self.table = lean("table")
         self.checks = {c["id"]: c for c in self.table["checks"]}
         self.ids = tree()
-        self.tracked = set(git("ls-files", "-z").split("\0"))
         mods = modules(self.ids)
         self.found = {p["id"]: closure(mods, p["roots"]) for p in self.table["parts"] if p["roots"]}
         first = self.ask("work", [], {}, [])
@@ -115,8 +118,8 @@ class State:
 
     def subject(self, check):
         h = hashlib.sha256(json.dumps(self.checks[check], sort_keys=True, ensure_ascii=False).encode())
-        # a tracked file of no part: its effect is not known, so it belongs to every check
-        for p in sorted({*self.files[check], *(p for p in self.unplaced if p in self.tracked)}):
+        # a file of no part: its effect is not known, so it belongs to every check
+        for p in sorted({*self.files[check], *self.unplaced}):
             h.update(f"\n{self.ids[p]} {p}".encode())
         return h.hexdigest()
 
@@ -201,11 +204,19 @@ def expand(command):
     return out
 
 
+def table_program():
+    """The compiled table is the one of the sources. A job without Lean uses the one it was given."""
+    if shutil.which("lake"):
+        r = subprocess.run(["lake", "build", "checks"], cwd=ROOT / "principles", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if r.returncode:
+            sys.exit("the table of the checks does not build:\n" + r.stdout.decode("utf-8", "replace")[-4000:])
+
+
 def build():
     """The programs the checks start, from the present sources."""
     env = {**os.environ, "FLOWTRACT_ANALYZER_BUNDLE": str(ROOT / os.environ.get("FLOWTRACT_ANALYZER_BUNDLE", "analyzer/out"))}
     steps = [("formal", ["lake", "build", "Flowtract", *(f"flowtract-{x}" for x in ("read", "translate", "verify", "model", "viewer"))]),
-             ("testdata/shop/dataform/flowtract", ["lake", "build"]), ("testdata/shop/dbt/flowtract", ["lake", "build"]),
+             ("testdata/shop/dataform/flowtract", ["lake", "build"]), ("testdata/shop/dbt/flowtract", ["lake", "build"]), ("research/readback", ["lake", "build", "ReadbackCases.Work"]),
              (".", ["cargo", "build", "--release", "--locked"])]
     flags = subprocess.run([sys.executable, "scripts/check_no_local_paths.py", "--flags"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     env["CARGO_ENCODED_RUSTFLAGS"] = flags
@@ -214,6 +225,10 @@ def build():
         if r.returncode:
             sys.stdout.write(r.stdout.decode("utf-8", "replace")[-4000:])
             sys.exit(f"the build failed: {' '.join(cmd)} in {d}")
+    # the requests of the self-test of the analyzer, which a test of `rust` compares; without them it skips
+    asked = OUT / "selftest-requests"
+    subprocess.run([sys.executable, "analyzer/selftest/make_requests.py", "analyzer/selftest/selftest.json", str(asked / "analyze"), str(asked / "table-names")], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    env["FLOWTRACT_SELFTEST_REQUESTS"] = str(asked)
     os.environ.update(env)
 
 
@@ -238,15 +253,42 @@ def self_check(st):
         for s in re.findall(r"(?:\w+/)*scripts/\w+\.(?:py|sh)", c["command"]):
             ok(s in files, f"{c['id']}: its script {s} is not in what it reads")
             text = (ROOT / s).read_text(encoding="utf-8")
-            for m in re.findall(r"^\s*(?:import|from) (\w+)", text, re.M) + [x[:-3] for x in re.findall(r"\bcheck_\w+\.py\b", text) if f"scripts/{x}" in st.ids and re.search(rf"^\s*import {x[:-3]}\b", text, re.M)]:
+            for m in re.findall(r"^\s*(?:import|from) (\w+)", text, re.M) + re.findall(r'"scripts" / "(\w+)\.py"', text) + [x[:-3] for x in re.findall(r"\bcheck_\w+\.py\b", text) if f"scripts/{x}" in st.ids and re.search(rf"^\s*import {x[:-3]}\b", text, re.M)]:
                 if f"scripts/{m}.py" in st.ids:
                     ok(f"scripts/{m}.py" in files, f"{c['id']}: {s} imports scripts/{m}.py, which it is not said to read")
         ok((c["command"] or (ROOT / c["runBy"]).is_file() and c["runBy"]) and files, f"{c['id']}: no command and no workflow, or it reads nothing")
+    machinery(ok)
     for b in bad:
         print("FAIL", b)
     print(f"{n} checks")
     print("CHECK FAILED" if bad else "CHECK PASSED")
     return 1 if bad else 0
+
+
+def machinery(ok):
+    """What every check rests on and none looks at: a failure must arrive in the record and in the sum of sections."""
+    global OUT
+    was = OUT
+    try:
+        with tempfile.TemporaryDirectory() as t:
+            t, st = Path(t), State()
+            OUT = t
+            for code, said, want in ((0, "7 checks\nCHECK PASSED", (0, True)), (1, "7 checks\nCHECK FAILED", (1, False)), (3, "7 checks\nCHECK PASSED", (3, True)), (0, "7 checks", (0, False))):
+                shutil.rmtree(t / "records", ignore_errors=True)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    carry_out(st, "read", [[sys.executable, "-c", f"import sys; print({said!r}); sys.exit({code})"]], shown=False)
+                made = [json.loads(f.read_text(encoding="utf-8")) for f in (t / "records").glob("*.json")]
+                ok([(r["exit"], r["complete"], r["items"]) for r in made] == [(*want, 7)], f"the record of a run that ends with {code} after {said!r}: {made}")
+            script = t / "two.py"
+            for bad in ("", "b"):
+                script.write_text(f"import sys\nsys.path.insert(0, {str(ROOT / 'scripts')!r})\nimport check_sections as s\n"
+                                  "names = sys.argv[2].split(',') if len(sys.argv) > 2 else []\n"
+                                  "if not names: sys.exit(s.run_apart(__file__, [], [['a'], ['b']], 2))\n"
+                                  f"print('body'); sys.exit(s.finish(names, 2, 1, 0.0, ['wrong'] if {bad!r} in names else []))\n", encoding="utf-8")
+                r = subprocess.run([sys.executable, str(script)], capture_output=True, text=True)
+                ok(r.returncode == bool(bad) and r.stdout.endswith("CHECK PASSED\n") != bool(bad) and "\n4 checks, " in r.stdout, f"two sections, failing {bad!r}: exit {r.returncode}: {r.stdout[-200:]}")
+    finally:
+        OUT = was
 
 
 def main():
@@ -274,6 +316,7 @@ def main():
     if a.what == "build":
         build()
         return 0
+    table_program()
     st = State()
     if a.what == "self":
         return self_check(st)
@@ -281,7 +324,9 @@ def main():
         if a.name not in st.checks or not st.checks[a.name]["command"]:
             ap.error("record needs the id of a check")
         commands = expand(st.checks[a.name]["command"])
-        commands[-1] += shlex.split(a.more)
+        if {"--only", "--part", "--os-only", "--measure"} & set(shlex.split(a.more)):
+            ap.error("--more does not make a run smaller")
+        commands[-1] += (["--part", a.part] if a.part else []) + shlex.split(a.more)
         return 0 if carry_out(st, a.name, commands, a.part, a.more) else 1
     if not a.stage:
         ap.error("--stage is needed")
@@ -294,7 +339,7 @@ def main():
         if only and only - set(st.checks):
             ap.error(f"unknown check {sorted(only - set(st.checks))}")
         todo = [c for c in j["required"] if (only is None or c in only) and (a.again or any(SYSTEM in s for s in open_.get(c, [])))]
-        if hand := [c for c in todo if not st.checks[c]["command"]]:
+        if hand := [c for c in todo if st.checks[c]["runBy"]]:
             print(f"not run here, only by a workflow: {', '.join(hand)}")
             todo = [c for c in todo if c not in hand]
         todo = [c for c in todo if st.checks[c]["within"] not in todo]
@@ -310,6 +355,11 @@ def main():
     for c in j["required"]:
         need = "; ".join("any system" if len(s) == len(st.table["supported"]) else ", ".join(s) for s in open_.get(c, []))
         print(f"  {'open  ' if need else 'passed'} {c}{': ' + need if need else ''} — {st.checks[c]['confirms']}")
+    if a.stage in ("pushed", "phase"):
+        for x in st.table["outside"]:
+            print(f"  no part of this answer — {x}")
+    if not changed and not j["required"]:
+        print("nothing changed, so nothing was looked at")
     print("over" if j["over"] else f"NOT over: {len(j['outstanding'])} open")
     return 0 if a.what == "plan" or j["over"] else 1
 
