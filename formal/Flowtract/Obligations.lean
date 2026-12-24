@@ -35,7 +35,9 @@ Run directly, without an obligation:
   `Adapter.readAnswer` with everything it uses: `Cli.parse`, the reading rules
   `Adapter.Dataform.read` and `Adapter.Dbt.read` (classification of keys
   `Adapter.classify`, the mapping of the declared update `Adapter.dataformUpdate` /
-  `Adapter.dbtUpdate`, the checks of the dbt artifacts `Adapter.Dbt.malformed`, the
+  `Adapter.dbtUpdate` with `Adapter.DeclaredUpdate.settled`, the settings with their classes
+  `Adapter.settingsIn`, what a run of a node sends `Adapter.Runs`, the text of an update
+  `Adapter.UpdateStatement.jobs`, the checks of the dbt artifacts `Adapter.Dbt.malformed`, the
   warnings `Adapter.Dbt.warnings` / `Adapter.Dataform.warnings` and the outside premises
   `Adapter.outsidePremises`),
   `Adapter.problems`, `Adapter.dependencyOrder`, `Adapter.resolveTarget`,

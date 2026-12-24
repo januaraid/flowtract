@@ -239,7 +239,7 @@ External obligations (not established by Lean):
     members, the order is compared separately where the reading takes an order from an
     object: two dbt compile results must list the entries of every section and the
     declared columns of every node in the same order (`Dbt.orderProblems`; otherwise
-    unusable input). The answer is the format `flowtract-read-output/2`. A value that
+    unusable input). The answer is the format `flowtract-read-output/3`. A value that
     differs from a default is reported as a feature that is used (the rejecting side);
   - **what else writes a table** (owner decision 2026-12-13, seventh directive). The
     closure of a target follows the declared dependencies of the tables' own definitions.
@@ -250,16 +250,15 @@ External obligations (not established by Lean):
     (`Adapter.outsidePremises`, `OutsidePremise.noInterference` in the verification
     report); a target is never refused for the mere presence of such actions. What can be
     detected stays listed as information: for a named target every node outside the
-    closure that is not a supported node (`Adapter.outsideUnanalysed`,
-    `outsideUnanalysed_complete`; `Report.outsideWriters`). That list says what was not
+    closure that is not a supported node, and the SQL the supported ones run beside their
+    query (`Adapter.outsideUnanalysed`, `outsideUnanalysed_complete`; `Report.outsideWriters`). That list says what was not
     analysed, not what writes, and it is not complete as a list of writers: statements
     executed by `run_query` / `statement` calls of a macro while a model is rendered or
-    run, and `dbt run-operation`, are in **no** list of nodes of the artifact. An
-    unsupported write that is part of the processing of a node **of the closure itself**
-    (statements before or after its query, its hooks) is a declared feature without
-    formal meaning of that node and makes the target unsupported
-    (`Dataform.table_unknown_or_feature_unsupported`,
-    `Dbt.model_unknown_or_feature_unsupported`, `declared_unsupported_rejected`). The
+    run, and `dbt run-operation`, are in **no** list of nodes of the artifact. The SQL that is
+    part of the processing of a node **of the closure itself** (statements before or after
+    its query, its hooks, its header) is delivered with the node, word for word and in its
+    order (`Dataform.sends_written`, `Dbt.sends_written`), and the translation refuses a
+    closure that contains such a node (`Translate.checkKinds_queryOnly`). The
     `on-run-start` / `on-run-end` hooks of dbt are processing outside the closure, and
     that they do not interfere is an outside confirmation (owner decision 2026-12-13,
     eighth directive). A real
@@ -344,8 +343,17 @@ External obligations (not established by Lean):
     (always rebuilt; the incremental query never runs) is outside the supported range —
     the implementer's judgement, not approved. For Dataform the compile result does not
     depend on the run flag, and a full refresh runs the creation query;
-  - the tables of keys: that a key classified as "no effect" does not change what a node
-    does, and that the listed default values mean "not used". They are the implementer's
+  - what the tools send: that they send the texts of `RawNode.runs` and
+    `UpdateStatement.jobs`, in this order and in these jobs, and that their own checks of the
+    columns (a schema change policy, a contract) send nothing that changes a table when the
+    columns agree. The texts were compared with a finite number of runs of the examined
+    versions (`Flowtract.Adapter.Script`);
+  - the tables of keys: that every setting is in the right class with a true reason
+    (`Field.setting`, `Field.why`), that a key classified as "no effect" does not change what a
+    node does, that the fact named for a setting is all that has to be confirmed, and that the
+    listed default values mean "not used". A key a project invented in the `config` or in a column entry
+    of a dbt node is accepted for the examined version, because neither dbt nor dbt-bigquery reads it
+    there; that a macro of the project reads it is visible only in the compiled SQL. They are the implementer's
     judgement from the artifacts of Dataform core 3.2.1, dbt-core 1.12.8 and dbt-bigquery
     1.12.5; some keys that were not in those artifacts are classified from their
     documented meaning (Dataform `tags`, `projectConfig.vars`; dbt top-level `disabled`),
