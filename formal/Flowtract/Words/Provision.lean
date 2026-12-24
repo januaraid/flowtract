@@ -58,7 +58,7 @@ reading_phrase pvSetup (m : Machine) (handed : Bool) : "{m}で、すべての手
 reading_phrase pvStopped (m : Machine) (handed : Bool) (n : Nat) : "{m}で、最初の{n}個の手順だけを行って止まった setup の後の状態（書庫を渡したかどうかは{handed}）" := stopped m handed n
 reading_noun pvFailure : "setup が目的を果たせずに終わる理由" := Failure
 reading_noun pvFailureAll : "setup が目的を果たせずに終わる理由の一覧" := Failure.all
-reading_phrase pvExit (x : Failure) : "{x}の終了コード" := x.exit
+reading_phrase pvExit (x : Failure) : "{x}によって setup が終わるときの終了コード" := x.exit
 reading_phrase pvCause (x : Failure) : "{x}について述べる原因の文" := x.cause
 reading_phrase pvRemedy (x : Failure) : "{x}について述べる直し方の文" := x.remedy
 reading_noun pvRows : "シェルが引く表の行の並び" := rows
@@ -84,6 +84,6 @@ reading_names Flowtract.Provision.failure_explained : "x" => "終わる理由"
 reading_names Flowtract.Provision.refusal_explained : "r" => "判断"
 reading_names Flowtract.Provision.rows_index : "f" => "調べた事実"
 reading_names Flowtract.Effects.provision_only_setup : "g" => "許可の根拠", "s" => "手順"
-reading_names Flowtract.Effects.setup_effects : "g" => "許可の根拠", "e" => "作用"
+reading_names Flowtract.Effects.setup_effects : dir => "ディレクトリ", name => "ファイル名", "g" => "許可の根拠", "e" => "作用"
 
 end Flowtract.Words

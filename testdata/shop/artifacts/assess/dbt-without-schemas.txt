@@ -273,7 +273,7 @@ Nodes (first the node itself, then the table with everything in its closure):
   flowtract-fixture.mart.order_ids_seen (incremental table) — unsupported feature + cannot be determined; with its closure: unsupported feature + cannot be determined (obstacles in flowtract-fixture.staging.stg_orders)
       depends on flowtract-fixture.staging.stg_orders
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.order_ids_seen: incremental update: conversion of incremental updates not established
-      table read without a declared dependency — cannot be determined [analysis]: the declared dependencies of the closure and the tables its SQL reads do not agree
+      table read without a declared dependency — cannot be determined [analysis]: a declared dependency of the closure is the node itself, or neither a declared source nor an earlier node
       output columns of an upstream node not known — cannot be determined [analysis]: the columns of flowtract-fixture.staging.stg_orders, which this query reads, are not known, because that node could not be analysed
       output columns of an upstream node not known — cannot be determined [analysis, incremental query]: the columns of the table before the update are not known, because the creation query could not be analysed
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)

@@ -29,6 +29,7 @@ import Flowtract.Words.Assess
 import Flowtract.Words.Core
 import Flowtract.Words.Trees
 import Flowtract.Words.Rest
+import Flowtract.Words.Help
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc

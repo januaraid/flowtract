@@ -189,8 +189,8 @@ reading_phrase vvResolves (m : Verify.Model) (ref : Schema.Table → String × D
 
 reading_phrase vvTableNodes (vs : Core.Views) (c : Core.Closure) : "{c}のテーブルのノードを、読むビュー（{vs}を含む）を文の中に入れて、全件置換のノードとして並べたもの"
   := Verify.tableNodes vs c
-reading_names Flowtract.goal_byNode : "f" => "クエリの意味"
-reading_names Flowtract.Verify.outcomes_byNode : "closure" => "依存閉包の識別", "ref" => "スキーマの参照"
+reading_names Flowtract.goal_byNode : db => "入力データベース", ns => "ノードの並び", "f" => "クエリの意味"
+reading_names Flowtract.Verify.outcomes_byNode : sem => "この版の意味", "closure" => "依存閉包の識別", "ref" => "スキーマの参照"
 
 /-! ## Reports (`Flowtract.Verify.Render`) -/
 

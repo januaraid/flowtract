@@ -245,7 +245,7 @@ Nodes (first the node itself, then the table with everything in its closure):
   flowtract-fixture.mart.order_ids_seen (incremental table) — unsupported feature + cannot be determined; with its closure: unsupported feature + cannot be determined (obstacles in flowtract-fixture.staging.stg_orders)
       depends on flowtract-fixture.staging.stg_orders
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.order_ids_seen: incremental update: conversion of incremental updates not established
-      table read without a declared dependency — cannot be determined [analysis]: the declared dependencies of the closure and the tables its SQL reads do not agree
+      table read without a declared dependency — cannot be determined [analysis]: a declared dependency of the closure is the node itself, or neither a declared source nor an earlier node
   flowtract-fixture.mart.shipped_events (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.order_events, flowtract-fixture.mart.valid_orders
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.shipped_events: incremental update: conversion of incremental updates not established
