@@ -1,0 +1,1548 @@
+{
+ "title": "18 回目の指示の作業",
+ "range": {
+  "base": "aa3318b6",
+  "head": "HEAD"
+ },
+ "matters": [
+  {
+   "id": "D18-01",
+   "title": "証明済みの判断を例で確かめ直す検査と、push で動く重い検査をやめた",
+   "choice": "製品の検査の節のうち、定理が述べることを例で繰り返すものを除いた。GitHub の製品の検査（product.yml）を無くし、カタログの生成は手で始めるときだけにした。何をどこへ移したかは docs/check-inventory.md と Checks/Removed.lean にある。",
+   "answers": {
+    "dropsCheck": {
+     "is": true,
+     "why": "節とワークフローを除いた"
+    },
+    "roleCovered": {
+     "is": true,
+     "why": "節ごとに、証明か、残る接続の確認か、公開時の確認に割り当てた"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "needsPermission": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "graveDanger": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "excluded": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "18 回目の指示が決めた"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "確かめる時期と置き場所"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "scripts/check_*",
+    ".github/workflows/*"
+   ],
+   "covers": [
+    "file removed (checks): .github/workflows/product.yml",
+    "file removed (checks): scripts/check_agreement.py",
+    "file changed (checks): .github/workflows/analyzer-module.yml",
+    "file changed (checks): .github/workflows/analyzer.yml",
+    "file changed (checks): .github/workflows/catalog.yml"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "恒久的に維持して繰り返すテストは、原則として廃止する。"
+    }
+   ]
+  },
+  {
+   "id": "D18-02",
+   "title": "残す確認を、接続の部分の契約の表にした",
+   "choice": "検査ごとに、守る契約と、契約が拠るファイルを書いた。拠るものが変わったときだけ、道具が求める。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "dropsCheck": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "18 回目の指示が決めた"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "契約の表は、前からある検査の表の作り直しである"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "progress"
+   ],
+   "paths": [
+    "principles/Principles/Checks/*",
+    "scripts/checks.py",
+    "scripts/make_catalog.py"
+   ],
+   "covers": [
+    "file changed (checks): principles/Checks.lean",
+    "file changed (checks, policy): principles/Principles/Checks/Model.lean",
+    "file changed (checks, policy): principles/Principles/Checks/Proofs.lean",
+    "file changed (checks, policy): principles/Principles/Checks/Removed.lean",
+    "file changed (checks, policy): principles/Principles/Checks/Table.lean",
+    "file changed (checks): principles/scripts/verify.sh",
+    "file changed (checks): scripts/check_counterexample.py",
+    "file changed (checks): scripts/check_saved_results.py",
+    "file added (checks): scripts/check_setup.py",
+    "file changed (checks): scripts/check_translate.py",
+    "file changed (checks): scripts/check_verify.py",
+    "file changed (checks): scripts/check_viewer.py",
+    "file changed (checks): scripts/checks.py",
+    "file changed (checks): scripts/make_catalog.py"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "契約を明示して、作成時と、契約の成立に影響する変更時に確かめる。"
+    }
+   ]
+  },
+  {
+   "id": "D18-03",
+   "title": "判断原則に 6 つの内容と、品質保証の方針を加えた",
+   "choice": "A-2・B-5・B-6・C-3・G-7 に条件を加え、判定の規則と質問を合わせた。",
+   "answers": {
+    "newPolicy": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": true,
+     "why": "条件を加えた"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "18 回目の指示が、加える内容を挙げた"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "文言は実装者が書いた"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "principles/Principles/Index.lean",
+    "principles/Principles/Decision/*"
+   ],
+   "covers": [
+    "principle text added: 1 つの定理の文が弱くなることと、製品全体の保証が弱くなることを分けて示す",
+    "principle text added: Flowtract 自身が決めるふるまいは形式証明で保証し、繰り返し動かす恒久的なテストは、原則として作らない",
+    "principle text added: Flowtract 自身の品質も、形式証明と、明示した契約で保証する",
+    "principle text added: 不具合の再現や調査のための実験は自由に行い、恒久的なテストへ自動的には加えない",
+    "principle text added: 保証の変化は、製品全体で利用者に何が残るかで判断する",
+    "principle text added: 安全側の近似で対応範囲や成立する検証が減ることと、成立してはならない検証が成立することを区別する",
+    "principle text added: 実行環境の公式の仕様が保証する性質は、根拠と当てはまる範囲を書いて組み込み、利用者が業務上宣言する前提とは分けて示す",
+    "principle text added: 形式化していない自前の判断を、検査を減らすために信頼境界へ移さない",
+    "principle text added: 技術的な実現方式の変更と、利用者に対する要求・保証の変更を区別する",
+    "principle text added: 新しい仕組みを足す前に、今ある仕組みで同じ責任を果たせるかを検討する",
+    "principle text added: 検査の件数を、品質の代わりの指標にしない",
+    "principle text added: 自作の接続の部分には契約を明記し、作ったときと、契約の成立に影響する変更があったときに確かめる",
+    "principle text added: 自分が作り、作り直せて、使っていない成果物は、対象を確かめたうえで実装者が消せる",
+    "file changed (policy): principles/Principles/Decision/Model.lean",
+    "file changed (policy): principles/Principles/Decision/Rules.lean",
+    "file changed (policy): principles/Principles/Index.lean",
+    "file changed (policy): principles/Principles/Purposes.lean"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "6 つの内容を加える（実現の方式と要求・保証の区別"
+    },
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "6 つの内容を加える（実現の方式と要求・保証の区別"
+    }
+   ]
+  },
+  {
+   "id": "D18-04",
+   "title": "宣言だけして読まない依存先を受け付ける",
+   "choice": "読まない依存先も依存閉包に含め、報告に挙げる。対応していないものなら、その対象は断る。読まない外部の入力テーブルにもスキーマを求める。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesRequirement": {
+     "is": true,
+     "why": "REQ-07 の、食い違えば断るという条件を、読むテーブルの宣言だけに求めるものに変えた"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "neededChecked": {
+     "is": true,
+     "why": "読むテーブルがすべて宣言されていること、先に置かれること、自分を読まないことを定理で確かめた"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "dropsCheck": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "オーナーの決定である"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Dependency.lean",
+    "formal/Flowtract/Translate/*",
+    "formal/Flowtract/Report.lean"
+   ],
+   "covers": [
+    "text removed or changed: REQ-07: SQL が読むテーブルが、宣言された依存と合わなければ、変換は終了コード 3 で断る",
+    "statement changed: REQ-06: Flowtract.Translate.step_reads_declared",
+    "statement changed: REQ-07: Flowtract.Translate.step_reads_declared",
+    "statement changed: REQ-26: Flowtract.Translate.step_reads_declared",
+    "other text changed: REQ-07",
+    "other text changed: REQ-26",
+    "file changed (guarantee): formal/Flowtract/Dependency.lean",
+    "file changed (guarantee): formal/Flowtract/Pipeline.lean",
+    "file changed (guarantee, users): formal/Flowtract/Report.lean",
+    "file changed (guarantee): formal/Flowtract/Translate/Delivered.lean",
+    "file changed (guarantee): formal/Flowtract/Translate/Document.lean",
+    "file changed (guarantee): formal/Flowtract/Translate/Faithful.lean",
+    "file changed (guarantee): formal/Flowtract/Translate/Phases.lean",
+    "file changed (guarantee): formal/Flowtract/Translate/Refusal.lean",
+    "file changed (guarantee): formal/Flowtract/Translate/Render.lean",
+    "file changed (guarantee): formal/Flowtract/Translate/Step.lean",
+    "file changed (guarantee): formal/Flowtract/Translate/StepSound.lean",
+    "file changed (guarantee): formal/Flowtract/Verify/PrintedReport.lean",
+    "file changed (checks): testdata/shop/artifacts/TRANSLATE-CASES.md",
+    "file changed (checks): testdata/shop/tools/make_translate_cases.py"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "宣言だけして読まない依存先は認める。"
+    },
+    {
+     "for": "changesRequirement",
+     "file": "docs/completion-plan.md",
+     "quote": "宣言だけして読まない依存先は認める。"
+    }
+   ],
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を読み比べた。別の AI のレビューも見た。証明ではない"
+   }
+  },
+  {
+   "id": "D18-05",
+   "title": "17 回目の作業で弱くなった定理を戻した",
+   "choice": "使わない列の結果への無関係、ノードごとの実行との結び付き、失敗しない形の SQL の成功と一意性、宣言した依存の順序を、証明し直した。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesRequirement": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "18 回目の指示が求めた"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "要件は変えず、証明を足した"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/GoogleSql/Core/Exact.lean",
+    "formal/Flowtract/Verify/ByNode.lean"
+   ],
+   "covers": [
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Tree.unread_irrelevant",
+    "statement changed: REQ-07: Flowtract.GoogleSql.Tree.Pipeline.run",
+    "statement changed: REQ-07: Flowtract.GoogleSql.Tree.Scan.run",
+    "statement changed: REQ-07: Flowtract.Translate.FullTables.run",
+    "statement changed: REQ-32: Flowtract.Verify.typedNode_keeps_schema",
+    "other text changed: REQ-05",
+    "other text changed: REQ-08",
+    "other text changed: REQ-16",
+    "other text changed: REQ-32",
+    "other text changed: REQ-33",
+    "other text changed: REQ-46",
+    "file changed (guarantee): formal/Flowtract/GoogleSql/Analyzer/Request.lean",
+    "file added (guarantee): formal/Flowtract/GoogleSql/Core/Exact.lean",
+    "file changed (guarantee): formal/Flowtract/GoogleSql/Tree/SimScan.lean",
+    "file changed (guarantee, requirement): formal/Flowtract/Obligations.lean",
+    "file added (guarantee): formal/Flowtract/SelfDescription/Parts.lean",
+    "file changed (guarantee): formal/Flowtract/Spec.lean",
+    "file changed (guarantee): formal/Flowtract/Verification.lean",
+    "file changed (guarantee): formal/Flowtract/Verify.lean",
+    "file changed (guarantee): formal/Flowtract/Verify/Bridge.lean",
+    "file added (guarantee): formal/Flowtract/Verify/ByNode.lean",
+    "file changed (guarantee): formal/Flowtract/Verify/Certificate.lean",
+    "file changed (guarantee): formal/Flowtract/Verify/EndToEnd.lean",
+    "file changed (guarantee): formal/Flowtract/Verify/Origin.lean",
+    "file changed (guarantee): formal/Flowtract/Verify/ProductRun.lean",
+    "file changed (guarantee): formal/Flowtract/Verify/Render.lean",
+    "file changed (guarantee): formal/Flowtract/Verify/ReportJa.lean",
+    "file changed (guarantee): formal/Flowtract/Verify/Run.lean",
+    "file changed (guarantee): formal/Flowtract/Verify/TypedNode.lean",
+    "file changed (guarantee): formal/Flowtract/Words/Conversion.lean",
+    "file changed (guarantee): formal/Flowtract/Words/Core.lean",
+    "file changed (guarantee): formal/Flowtract/Words/CoreA.lean",
+    "file changed (guarantee): formal/Flowtract/Words/CoreB.lean",
+    "file changed (guarantee): formal/Flowtract/Words/EngineMore.lean",
+    "file changed (guarantee): formal/Flowtract/Words/Rest.lean",
+    "file changed (guarantee): formal/Flowtract/Words/Run.lean",
+    "file changed (guarantee): formal/Flowtract/Words/Verify.lean"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "保証が保たれたと確かめていない部分まで認めたのではなく、足りないものは直す。"
+    }
+   ],
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を読み比べた。別の AI のレビューも見た。証明ではない"
+   }
+  },
+  {
+   "id": "D18-06",
+   "title": "`flowtract setup` を加えた",
+   "choice": "Lean のツールチェーンを、elan があれば elan で、無ければ発行元の書庫（SHA-256 を固定）で、Flowtract 自身の場所に入れる。行うことの判断は Lean で証明した表で決める。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "widensTrust": {
+     "is": true,
+     "why": "elan、curl、発行元の書庫、表に従う Rust の部分を信頼する"
+    },
+    "changesRequirement": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "導入の操作が 1 つ増えた"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "Lean の無い環境で始める利用者と外部の AI"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "dropsCheck": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "needsPermission": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "graveDanger": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "excluded": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "オーナーの決定である"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "policy",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Provision*",
+    "crates/flowtract-cli/src/provision.rs",
+    "crates/flowtract-cli/src/toolchain.rs"
+   ],
+   "covers": [
+    "requirement added: REQ-54",
+    "file changed (trust): Cargo.lock",
+    "file changed (trust): crates/flowtract-cli/Cargo.toml",
+    "file changed (trust): crates/flowtract-cli/src/assess.rs",
+    "file changed (trust): crates/flowtract-cli/src/bounded.rs",
+    "file changed (trust): crates/flowtract-cli/src/dev.rs",
+    "file changed (trust): crates/flowtract-cli/src/import.rs",
+    "file changed (trust): crates/flowtract-cli/src/lib.rs",
+    "file changed (trust): crates/flowtract-cli/src/main.rs",
+    "file changed (trust): crates/flowtract-cli/src/packages.rs",
+    "file added (trust): crates/flowtract-cli/src/provision.rs",
+    "file changed (trust): crates/flowtract-cli/src/toolchain.rs",
+    "file changed (trust): crates/flowtract-cli/src/translate.rs",
+    "file changed (trust): crates/flowtract-cli/src/verify.rs",
+    "file changed (trust): crates/flowtract-cli/src/workspace.rs",
+    "file changed (trust): crates/flowtract-core/src/sha256.rs",
+    "file changed (guarantee, trust): formal/Flowtract/GoogleSql/Analyzer/Pinned.lean",
+    "file changed (guarantee, trust): formal/Flowtract/SemanticsDigest.lean",
+    "file changed (guarantee, trust): formal/Flowtract/TrustBoundary.lean",
+    "file changed (trust): formal/Verifier/Facts.lean",
+    "file changed (trust): formal/Verifier/Main.lean",
+    "file changed (trust): viewer/module.sha256",
+    "other text changed: REQ-06",
+    "other text changed: REQ-19",
+    "other text changed: REQ-20",
+    "other text changed: REQ-48",
+    "file changed (checks): crates/flowtract-cli/tests/limits.rs",
+    "file changed (guarantee, users): formal/Flowtract/Cli.lean",
+    "file changed (guarantee): formal/Flowtract/Effects.lean",
+    "file added (guarantee): formal/Flowtract/Provision.lean",
+    "file added (guarantee): formal/Flowtract/Provision/Document.lean",
+    "file added (guarantee): formal/Flowtract/Provision/Table.json",
+    "file added (guarantee): formal/Flowtract/Provision/Table.lean",
+    "file added (guarantee): formal/Flowtract/Words/Provision.lean",
+    "file added (checks): formal/scripts/WriteTables.lean",
+    "file changed (checks): formal/scripts/verify.sh"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "操作 `flowtract setup` を加える"
+    },
+    {
+     "for": "widensTrust",
+     "file": "docs/completion-plan.md",
+     "quote": "操作 `flowtract setup` を加える"
+    }
+   ]
+  },
+  {
+   "id": "D18-07",
+   "title": "ほかの操作は、ツールチェーンを取得しないようにした",
+   "choice": "`verify`・`check`・`instruct`・`translate` は、ツールチェーンが無ければ終了コード 5 で止まり、`flowtract setup` を案内する。以前は elan が黙って取得した。",
+   "answers": {
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": true,
+     "why": "elan の自動の取得に頼っていた利用者は、`setup` を 1 回実行する必要がある"
+    },
+    "versionRenewed": {
+     "is": true,
+     "why": "開発版の版を上げ、CHANGELOG に書いた"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "通信を明示するという決定に従う"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "crates/flowtract-cli/src/workspace.rs"
+   ],
+   "covers": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "ほかの環境に影響しない。通信と変更を示す"
+    }
+   ]
+  },
+  {
+   "id": "D18-08",
+   "title": "インストール用のスクリプトと配布",
+   "choice": "GitHub Releases の配布物を取得して確かめる install.sh と install.ps1 を配布物に加えた。自前の Homebrew の置き場、winget、署名は提案だけにした。",
+   "answers": {
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "needsPermission": {
+     "is": true,
+     "why": "開発版の公開とタグの作成"
+    },
+    "graveDanger": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "excluded": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "スクリプトが 2 つ増えた"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "公開リポジトリの場所だけを渡された外部の AI と利用者"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "dropsCheck": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "オーナーの決定である"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "policy",
+    "progress"
+   ],
+   "paths": [
+    "install.*",
+    "scripts/release_*",
+    ".github/workflows/release.yml"
+   ],
+   "covers": [
+    "file changed (checks, operation): .github/workflows/release.yml",
+    "file changed (checks): scripts/check_no_network.py",
+    "file changed (operation): scripts/release_check.py",
+    "file changed (operation): scripts/release_smoke.py"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "開発版 `v0.1.0-dev.5` と `lean-v0.1.0-dev.5` を作り、公開すること。"
+    },
+    {
+     "for": "needsPermission",
+     "file": "docs/completion-plan.md",
+     "quote": "開発版 `v0.1.0-dev.5` と `lean-v0.1.0-dev.5` を作り、公開すること。"
+    }
+   ]
+  },
+  {
+   "id": "D18-09",
+   "title": "`assess` の出力の初めに、全体の数と次にすることを置いた",
+   "choice": "引数は変えない。スキーマの無い外部の入力テーブルを挙げ、列の情報を得る問い合わせを示す（実行はしない）。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesRequirement": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "18 回目の指示が求めた"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "示し方"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Assess/*"
+   ],
+   "covers": [
+    "statement changed: REQ-52: Flowtract.Assess.analysed_reasons",
+    "statement changed: REQ-52: Flowtract.Assess.below_listed",
+    "statement changed: REQ-52: Flowtract.Assess.unexamined_undetermined",
+    "other text changed: REQ-52",
+    "file changed (guarantee): formal/Flowtract/Assess/Diagnosis.lean",
+    "file changed (guarantee): formal/Flowtract/Assess/Feature.lean",
+    "file changed (guarantee): formal/Flowtract/Assess/Lookup.lean",
+    "file changed (guarantee): formal/Flowtract/Assess/Once.lean",
+    "file added (guarantee): formal/Flowtract/Assess/Overview.lean",
+    "file changed (guarantee): formal/Flowtract/Assess/Render.lean",
+    "file changed (guarantee): formal/Flowtract/Assess/Run.lean",
+    "file changed (guarantee): formal/Flowtract/Assess/Summary.lean",
+    "file changed (guarantee): formal/Flowtract/Words/Assess.lean"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "オーナーが実務の環境で `assess` を動かせる開発版を公開することである。"
+    }
+   ],
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を読み比べた。別の AI のレビューも見た。証明ではない"
+   }
+  },
+  {
+   "id": "D18-10",
+   "title": "ヘルプ・README・Agent Skill・`describe` を、利用者と外部の AI の入口にした",
+   "choice": "手順と、利用者の許可が要ることの一覧を Lean に置き、ヘルプは Lean が無くても出る。README は短くし、詳しい内容は docs へ移した。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": true,
+     "why": "1 つの意味は 1 つの場所に置き、ほかはそこから作る原則に従う"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "文書の置き場所と作り方"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "paths": [
+    "README.md",
+    "formal/Flowtract/Help*",
+    "skills/*"
+   ],
+   "covers": [
+    "file added (guarantee): formal/Flowtract/Applicability.lean",
+    "file added (guarantee): formal/Flowtract/Help.lean",
+    "file added (guarantee): formal/Flowtract/Help/Document.lean",
+    "file added (guarantee): formal/Flowtract/Help/Table.json",
+    "file added (guarantee): formal/Flowtract/Help/Table.lean",
+    "file changed (guarantee, users): formal/Flowtract/SelfDescription.lean",
+    "file changed (users): skills/flowtract/SKILL.md"
+   ]
+  },
+  {
+   "id": "D18-11",
+   "title": "画面の要求を REQ-55 として登録した",
+   "choice": "8 条件。命題はまだ無い。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesRequirement": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "オーナーの決定である"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "文言は実装者が書いた"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Traceability.lean",
+    "formal/Flowtract/Purposes.lean"
+   ],
+   "covers": [
+    "requirement added: REQ-55",
+    "file changed (guarantee, requirement): formal/Flowtract/Purposes.lean",
+    "file changed (guarantee): formal/Flowtract/Traceability.lean"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "今回は登録と計画だけでよい（REQ-55）。"
+    }
+   ]
+  },
+  {
+   "id": "D18-12",
+   "title": "宣言された制約と STRUCT の中の REQUIRED を BigQuery と比べた",
+   "choice": "JOIN が省かれ、制約に反するデータでは答えが変わることを観測した。いまの扱い（外部で確かめる前提として報告する）を保ち、信頼境界の文に観測を書いた。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "18 回目の指示が求めた"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "research/googlesql-full/bigquery-d18/*",
+    "formal/Flowtract/TrustBoundary.lean"
+   ],
+   "covers": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "は BigQuery と比べて記録する。"
+    }
+   ]
+  },
+  {
+   "id": "D18-13",
+   "title": "ページの部品を、いまの定義から作り直した",
+   "choice": "入力の定義が変わったので、WebAssembly の部品を作り直して固定した。",
+   "answers": {
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "同じ手順での作り直し"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "viewer/*",
+    "crates/flowtract-core/assets/*"
+   ],
+   "covers": [
+    "file changed (users): crates/flowtract-core/assets/viewer.wasm"
+   ]
+  },
+  {
+   "id": "D18-14",
+   "title": "開発規約と計画に決定を記録した",
+   "choice": "CLAUDE.md、completion-plan.md 5.14 節、approvals.md。工程の完了もレビューの合格も、オーナーの判断のままである。",
+   "answers": {
+    "newPolicy": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "決定を書き写した"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "CLAUDE.md",
+    "docs/approvals.md",
+    "docs/completion-plan.md"
+   ],
+   "covers": [
+    "file changed (policy): CLAUDE.md",
+    "file changed (policy): docs/approvals.md"
+   ]
+  },
+  {
+   "id": "D18-15",
+   "title": "宣言スキーマを、カーネルが確かめるようにした",
+   "choice": "読み取った宣言が、プロジェクトの定数の述べるものと同じことを、カーネルが確かめる。違えば 5 で終わる。定数は、仕様として読むモジュール（共有のパッケージのものを含む）に置く。証明の側だけにある定数は、理由を付けて 3 で断る。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesRequirement": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": true,
+     "why": "証明の側だけに置いたスキーマの定数は、そのままでは使えなくなる"
+    },
+    "versionRenewed": {
+     "is": true,
+     "why": "新しい開発版の番号で出し、当てはまらない構成は黙って読まず、理由を付けて断る。変更履歴にも書いた"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "要件は変えず、保証を強めた。定理は、証明書が 1 つ増えた分だけ多くを述べる"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Verifier/*",
+    "formal/Flowtract/Verify/*"
+   ],
+   "covers": [
+    "statement changed: REQ-04: Flowtract.Verify.established_certified",
+    "statement changed: REQ-08: Flowtract.Verify.established_certified",
+    "statement changed: REQ-08: Flowtract.Verify.uncertified_exit",
+    "statement changed: REQ-17: Flowtract.Verify.uncertified_exit"
+   ],
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を読み比べた。別の AI のレビューも見た。証明ではない"
+   }
+  }
+ ]
+}

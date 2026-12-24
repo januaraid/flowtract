@@ -6,7 +6,15 @@ output formats and the way specifications are written without keeping the earlie
 to do about it is then stated here. That something is listed here says nothing about its
 correctness or about an approval.
 
-## Unreleased
+## v0.1.0-dev.5
+
+Compared with `v0.1.0-dev.4`. Installation needs two commands and nothing prepared beforehand, and
+`flowtract assess` says how far an existing project can be verified. **Proofs of an earlier build do not fit
+any more.**
+
+To move a project from `v0.1.0-dev.4`: install this version and run `flowtract setup`; then `flowtract upgrade --project <dir>
+--apply yes`, `lake update flowtract-formal` and `lake build` in the project. Specifications need `open
+Flowtract.GoogleSql.Core`; goals and proofs are written again (below).
 
 ### Added
 
@@ -81,8 +89,8 @@ correctness or about an approval.
 
 - **`verify` has the Lean kernel confirm the declared schemas of the input tables** against the constant
   your project names, instead of relying on the program that reads it. A mismatch ends the run with 5.
-  The constant now has to be in a module that is read as the specification (a package your project shares with others may hold it);
-  otherwise the run ends with 3.
+  The constant now has to be in a module that is read as the specification (a package that
+  several projects share may hold it); otherwise the run ends with 3.
 - **The width of the side list of the catalog can be changed again**, by dragging its edge or with
   the arrow keys on it. The function was lost when the screens were rewritten for `v0.1.0-dev.3`.
   The width stays from screen to screen and, where the browser keeps it, for the next visit.
