@@ -2964,6 +2964,15 @@ def check_instruct(r, made, tmp):
         module.write_bytes(b"-- a file of the user\n")
         code, _, _ = r.run("instruct", [*args, "--overwrite", "yes"])  # outside the project: no source of the run
         check(code == 0 and state() == before, f"{fw} {name}: with --overwrite yes everything is written again, with the same bytes (exit {code})")
+    # the work packages of a requirement: written into the named directory and nowhere else
+    project = made.tmp / "established-dataform" / "flowtract"
+    project = project if project.is_dir() else made.project("dataform", "established-dataform")
+    for task, extra in (("formalize", ["--target", "flowtract-fixture.mart.not_yet_written"]), ("amend", ["--target", VALID_ORDERS]), ("repair", ["--artifact", "requirement"])):
+        out_dir = Path(tmp) / f"package-{task}"
+        code, out, err = r.run("instruct", ["--task", task, "--project", project, *extra, "--out", out_dir])
+        written = sorted(p.name for p in out_dir.iterdir()) if out_dir.is_dir() else []
+        check(code == 0 and written == ["FLOWTRACT-INSTRUCTIONS.md", "flowtract-work-package.json"] and not says_established(out, err),
+              f"instruct --task {task} ends with 0 and writes its two files (exit {code}, wrote {written}: {text(err)[:200]})")
 
 
 def check_fixture(r):

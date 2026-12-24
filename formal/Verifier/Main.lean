@@ -881,7 +881,7 @@ def specificationFilesStep (j : Json) : IO (Except String Json) := do
 /-- The refusal of a constant of the requirement system that is defined in a module of the
 proofs. -/
 def notOfSpecification (what : String) : String :=
-  what ++ " is not defined in a module that is read as the specification (a module flowtract.toml names under [verify] specification, or a module of the project that one of them imports): it is defined in a module that is built with the proofs. The requirement systems, the statements and the assumptions are read only from modules that were built before the proofs and without them; nothing was verified"
+  what ++ " is not defined in a module that is read as the specification (a module flowtract.toml names under [verify] specification, or a module that one of them imports): it is defined in a module that is built with the proofs, or in none that was loaded. The requirement systems, the statements and the assumptions are read only from modules that were built before the proofs and without them; nothing was verified"
 
 /-- The command line of the structural check of a requirement, as `instruct` was given it. -/
 def requirementCheckCommand (p : Plan) : String :=
@@ -1134,9 +1134,9 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
     let schemasConst := cfg.schemas.toName
     if !l.env.contains schemasConst then
       return unusable p.shape ("the constant " ++ cfg.schemas ++ " of the declared schemas is in no module that was loaded as the specification")
-    if !ownConstant schemasConst then
-      return unusable p.shape (notOfThisRun ("the constant " ++ cfg.schemas ++ " of the declared schemas")) "constantNotOfThisRun"
-    if !specConstant schemasConst then
+    -- it may be one of a package the specification imports, such as declarations shared by several projects: its content is
+    -- what the kernel compares, and it is a root of the identification, wherever its module is
+    if !(match Kernel.moduleOf l.env schemasConst with | some m => project.spec.contains m | none => false) then
       return unusable p.shape (notOfSpecification ("the constant " ++ cfg.schemas ++ " of the declared schemas")) "constantNotOfSpecification"
     let declared ← match Generator.Schemas.read l.env schemasConst with
       | .ok ts => pure ts

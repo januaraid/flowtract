@@ -1021,9 +1021,10 @@ formal model. What it rests on and does not establish:
   to be the one declaration of that table in it (`Verify.declaredInputs`, `Verify.verified_schemas`).
   A mismatch ends the run as a failure (5). `check --artifact proof` and `instruct --task prove` go
   through the same certificate. Still trusted there: `quoteTree` and the compiled code that computes
-  the tree, and that the constant is named by its name. `translate` and `assess` ask no kernel: that what they deliver rests on
+  the tree, and that the constant is named by its name. `translate`, `assess` and `docs --results`
+  (which compares the schemas with those of a saved result) ask no kernel: that what they deliver rests on
   the schemas (and the data of the contracts) the project declares is trusted to the reading
-  (`Generator.Schemas`, `Generator.Contracts`); neither establishes a verification.
+  (`Generator.Schemas`, `Generator.Contracts`); none of them establishes a verification.
 * **Resource limits of `translate`.** `Translate.proceed?` states the limits of the run
   and the end of a run a limit stops; stopping the started programs and the analyzer at
   the limit is done by the shell and is not proved. The memory of the analyzer module is

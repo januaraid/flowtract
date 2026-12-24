@@ -26,7 +26,7 @@ def assessed : List Assessed := [
     fate := .proved, provedBy := [``Flowtract.Verify.outcome_display_irrelevant]
     reason := "判定が表示の文に依らないことの定理である。計算された文や読めない文に出会うプログラムの側は、定理の外にあり、もう確かめていない。読めなければ、検証は成立せずに終わる。" },
   { what := "check_verify: usage、check_translate: usage — 誤った使い方の終了コード"
-    fate := .proved, provedBy := [``Flowtract.Verify.reportJson_exit]
+    fate := .proved, provedBy := [``Flowtract.Verify.reportJson_exit, ``Flowtract.Cli.exit_verify]
     reason := "引数の解釈と終了の区分は、仕様の定義（Flowtract.Cli）をそのまま動かす。" },
   { what := "check_counterexample: scene1, 2, 5〜10 — 要件違反、欠けた行、版の取り違え、上流、複数の候補などの場面"
     fate := .proved
@@ -69,10 +69,10 @@ def assessed : List Assessed := [
   { what := "cargo test", fate := .contract, now := ["rust"], reason := "Rust の部品ごとの約束である。Rust を変えたときだけ動かす。" },
   { what := "check_no_network, check_no_compiler, check_no_local_paths, check_lean_programs", fate := .contract, now := ["linked", "release"]
     reason := "つなぐ部品が変わったときと、配布物を作ったときに、実行ファイルを調べる。" },
-  { what := "check_verify: usage の中の、init・upgrade と、instruct の他の作業", fate := .contract, now := ["user-files"]
+  { what := "check_verify: usage の中の、init・upgrade（いまは user-files）と、instruct の要件の作業（いまは evidence）", fate := .contract, now := ["user-files", "evidence"]
     reason := "利用者のファイルを置き換えないことは、実際のディレクトリを見るプログラムにかかっている。" },
   { what := "check_verify: contracts のうち、契約が報告に届くこと", fate := .contract, now := ["evidence"]
-    reason := "契約を挙げない報告は、無条件の保証に見える。1 つの表で見る。" },
+    reason := "契約を挙げない報告は、無条件の保証に見える。1 つの表で見る。実行環境の容量の前提も同じ一覧で運ばれるが、届くことを見る例は無い。" },
   { what := "check_saved_results: difference", fate := .contract, now := ["generation"]
     reason := "変わった前提とスキーマを集めるのは、証明の無いプログラムである。漏らすと、変わった要件が変わっていないように見える。" },
   -- 4: studies of what others made
