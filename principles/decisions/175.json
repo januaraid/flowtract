@@ -173,8 +173,8 @@
   },
   {
    "id": "D175-03",
-   "title": "判断原則に、要求の喪失を防ぐ条件と、17 回目の候補 2 件を加えた",
-   "choice": "指示が決めた内容を、B-1 と G-2 の条件として書いた。仕様に書く前に、という旧い条件は、新しい条件に含めて置き換えた。",
+   "title": "判断原則に、要求の喪失を防ぐ条件、17 回目の候補 2 件、検査を行う理由の条件を加えた",
+   "choice": "指示が決めた内容を、B-1 と G-2 の条件として書いた。仕様に書く前に、という旧い条件は、新しい条件に含めて置き換えた。 検査を行う理由の条件は、工程の途中でのオーナーの決定により加えた。",
    "untouched": [
     "guarantee",
     "premise",
@@ -229,7 +229,7 @@
     },
     "newPrinciple": {
      "is": true,
-     "why": "条件 4 件が加わり、1 件を広げて置き換えた"
+     "why": "条件 5 件が加わり、1 件を広げて置き換えた"
     },
     "approves": {
      "is": false,
@@ -251,6 +251,11 @@
      "for": "newPrinciple",
      "file": "docs/completion-plan.md",
      "quote": "期待値の由来、壊した成果物の置き場所"
+    },
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "バージョン管理の操作そのものを、検査を行う理由にしない"
     }
    ],
    "paths": [
@@ -263,7 +268,8 @@
     "principle text added: 形式化できないことや、すでに実装したことだけを理由に、要求を除いたり、記録を省いたりしない",
     "principle text added: 検査の期待値を、検査の対象と同じ誤りを共有する規則から作らない",
     "principle text added: 要求の削除・統合・弱体化を区別して示し、いまある要求の意味を変えるときは、だれが決めるかを判断の規則で確かめる",
-    "file changed (policy): principles/Principles/Index.lean"
+    "file changed (policy): principles/Principles/Index.lean",
+    "principle text added: 検査は、変更によって保証が失われる可能性が生じたときに行い、バージョン管理の操作そのものを理由にしない"
    ]
   },
   {

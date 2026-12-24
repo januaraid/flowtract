@@ -269,6 +269,8 @@ def rows : List Row := [
     why := "期待値と対象が同じ誤りを共有するかは、両方の由来を読んで分かる。" },
   { principle := "G-2", number := 7, start := "わざと誤りを入れた検査用の成", use := .notWorth
     why := "検査の前後の識別値の比較で足り、判断の規則にする必要が無い。" },
+  { principle := "G-2", number := 8, start := "検査は、変更によって保証が失わ", use := .judged
+    why := "その変更で保証が失われうるかは、変更の中身と検査の役割を読んで分かる。" },
   { principle := "G-3", number := 1, start := "開発作業の進め方を決めるとき", use := .notWorth
     why := "残量の確認は、計算機の実際の値を見て行う。申告を形式化しても確かめたことにならない（B-2 の条件 7）。" },
   { principle := "G-3", number := 2, start := "長い作業や資源を多く使う作業", use := .notWorth
