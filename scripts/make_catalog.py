@@ -82,11 +82,13 @@ def main():
                      *gen, "--baseline-revision", f"samples/sales-baseline@{a.revision}"))
         # in one piece: it compares saved results through builds of the same copies
         jobs.append((f"shops {n}", py, "scripts/review_projects.py", "docs", out / "p", data, DEV, model, B % "verify", "--revision", a.revision))
-    # the shop projects of the two rounds share their copies, so they follow each other
+    # the shop projects of the two rounds share their copies, so they follow each other; so do the two generations of the
+    # own specification (up to 6 GB each) where fewer than three programs may run
+    late = {"shops 2"} | ({"flowtract 2"} if a.jobs < 3 else set())
     jobs.sort(key=lambda j: not j[0].startswith("flowtract"))
     with cf.ThreadPoolExecutor(a.jobs) as pool:
-        first = {j[0]: pool.submit(run, *j) for j in jobs if j[0] != "shops 2"}
-        second = [pool.submit(lambda j=j: (first["shops 1"].result(), run(*j))) for j in jobs if j[0] == "shops 2"]
+        first = {j[0]: pool.submit(run, *j) for j in jobs if j[0] not in late}
+        second = [pool.submit(lambda j=j: (first[j[0][:-1] + "1"].result(), run(*j))) for j in jobs if j[0] in late]
         for f in [*first.values(), *second]:
             f.result()
     pages = []

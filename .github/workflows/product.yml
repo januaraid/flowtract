@@ -131,6 +131,9 @@ on:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "formal/**"
+      - "scripts/checks.py"
+      - "principles/Principles/Checks/**"
+      - "principles/Checks.lean"
       - "scripts/check_read.py"
       - "scripts/check_translate.py"
       - "scripts/check_assess.py"
@@ -180,7 +183,7 @@ jobs:
       # checks, for the job checks. `jobs`: how many runs of the command line check_translate.py lets go on
       # at the same time (about 1 GiB each): 4 on a runner with 4 vCPU and 16 GB, 3 on the macOS arm64 runner
       # with 3 vCPU and 7 GB. `heavy`: how many sections with runs of `verify` (up to about 3 GB each, with
-      # Lean) the other scripts let go on at the same time. `scope`: what they leave out on this system.
+      # Lean) the other scripts let go on at the same time. `scope`: the ending of the check of the table that leaves out what depends on no system.
       - name: Which systems
         id: systems
         env:
@@ -203,8 +206,8 @@ jobs:
             labels="${labels:+$labels }$1"
           }
           if [ "$LINUX" = true ]; then add ubuntu-latest "Linux x86_64" 4 2 ""; fi
-          if [ "$WINDOWS" = true ]; then add windows-latest "Windows x86_64" 4 2 "--os-only"; fi
-          if [ "$MACOS" = true ]; then add macos-latest "macOS arm64" 3 1 "--os-only"; fi
+          if [ "$WINDOWS" = true ]; then add windows-latest "Windows x86_64" 4 2 "-os"; fi
+          if [ "$MACOS" = true ]; then add macos-latest "macOS arm64" 3 1 "-os"; fi
           if [ -z "$entries" ]; then
             echo "::error::No system was chosen."
             exit 1
@@ -289,6 +292,7 @@ jobs:
             formal/.lake
             testdata/shop/dataform/flowtract/.lake
             testdata/shop/dbt/flowtract/.lake
+            principles/.lake
             target
             ~/.cargo/registry
           key: product-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -306,8 +310,8 @@ jobs:
         working-directory: formal
         run: |
           lake build flowtract-read flowtract-model flowtract-translate flowtract-verify
-          # linked against the shared libraries of the toolchain, with none of them inside (GMP among them)
-          $PY ../scripts/check_lean_programs.py .lake/build/bin/flowtract-{read,model,translate,verify}"$EXE"
+          # the table of the checks: `scripts/checks.py record` runs its commands and writes a record of each run
+          (cd ../principles && lake build checks)
 
       - name: Build the fixture projects
         run: |
@@ -328,26 +332,37 @@ jobs:
           # analyzer/selftest/expected-*.tsv. With CI set, the test fails if this variable names nothing.
           $PY analyzer/selftest/make_requests.py analyzer/selftest/selftest.json selftest-requests/analyze selftest-requests/table-names
           export FLOWTRACT_SELFTEST_REQUESTS="$GITHUB_WORKSPACE/selftest-requests"
-          cargo test --release --locked
+          $PY scripts/checks.py record rust
           # The tests that need a WebAssembly compiler at run time: a package outside the workspace, built
           # into a directory of its own (not stored with the build outputs). It never builds the command line.
           cargo test --release --locked --manifest-path crates/flowtract-analyzer-compile-tests/Cargo.toml --target-dir "$RUNNER_TEMP/compile-tests"
           # After the last cargo invocation: the executables the parts will use.
-          $PY scripts/check_no_local_paths.py "target/release/flowtract$EXE" "target/release/flowtract-dev$EXE"
-          # No WebAssembly compiler in them (a search for the names of the compiler; first the positive
-          # control: the test program built a moment ago contains the compiler, and the search must see it).
+          # no path of the build machine, no WebAssembly compiler, no network code, and the Lean programs linked
+          # against the shared libraries of the toolchain, with none of them inside (GMP among them)
+          $PY scripts/checks.py record binary
+          # The positive control of the search for the names of the compiler (the test program built a moment ago contains the compiler, and the search must see it.)
           $PY scripts/check_no_compiler.py --present "$RUNNER_TEMP/compile-tests/release/deps/compile-*"
-          $PY scripts/check_no_compiler.py "target/release/flowtract$EXE" "target/release/flowtract-dev$EXE"
           # No network code: a search of the sources and of the list of packages and, on Windows, of the
           # libraries the executable imports (not a proof; the script says what it does not show).
-          if [ -n "$EXE" ]; then $PY scripts/check_no_network.py "target/release/flowtract$EXE"; else $PY scripts/check_no_network.py; fi
+          if [ -n "$EXE" ]; then $PY scripts/check_no_network.py "target/release/flowtract$EXE"; fi
           # The record of the build: the SHA-256 of the machine code embedded for this system, in the log.
           "target/release/flowtract$EXE" build-record
           "target/release/flowtract-dev$EXE" build-record
 
       - name: Check the reading of compiled artifacts
         run: |
-          $PY scripts/check_read.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-read$EXE" testdata/shop
+          $PY scripts/checks.py record read
+
+      - name: Keep the records of the checks
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-records-${{ matrix.os }}-build
+          path: out/checks/records/*.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
 
 
   # The parts of the checks, at the same time, each on a runner of its own: translate (check_translate.py),
@@ -373,6 +388,10 @@ jobs:
       EXE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
       # a host setting the answers must not depend on
       TZ: Pacific/Kiritimati
+      # what `scripts/checks.py record` starts its commands with (the table: principles/Principles/Checks/Table.lean)
+      FLOWTRACT_ANALYZER_BUNDLE: analyzer-out
+      CHECK_JOBS_HEAVY: ${{ matrix.heavy }}
+      CHECK_JOBS_LIGHT: ${{ matrix.jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -397,6 +416,7 @@ jobs:
             formal/.lake
             testdata/shop/dataform/flowtract/.lake
             testdata/shop/dbt/flowtract/.lake
+            principles/.lake
             target
             ~/.cargo/registry
           key: product-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -421,13 +441,11 @@ jobs:
       - name: Check the conversion of the compiled SQL into the formal model
         if: matrix.part == 'translate'
         run: |
-          $PY scripts/check_translate.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-translate$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --jobs ${{ matrix.jobs }}
+          $PY scripts/checks.py record translate --more="--answers answers"
       - name: Check the diagnosis (assess) against the conversion and the stored outputs
         if: matrix.part == 'translate'
         run: |
-          $PY scripts/check_assess.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-translate$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" testdata/shop --translated answers/translate-cases.json
+          $PY scripts/checks.py record assess --more="--translated answers/translate-cases.json"
 
       # The commands under check run `lake build` in the project they are given (copies of the fixture
       # projects in a temporary directory, and the fixture projects themselves). The two parts are the whole
@@ -435,29 +453,25 @@ jobs:
       - name: Check the verification (verify, check, instruct), part 1 of 2
         if: matrix.part == 'verify-1'
         run: |
-          $PY scripts/check_verify.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --part 1/2 --jobs ${{ matrix.heavy }} ${{ matrix.scope }}
+          $PY scripts/checks.py record verify${{ matrix.scope }} --part 1/2 --more="--answers answers"
 
       - name: Check the verification (verify, check, instruct), part 2 of 2
         if: matrix.part == 'verify-2'
         run: |
-          $PY scripts/check_verify.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --part 2/2 --jobs ${{ matrix.heavy }} ${{ matrix.scope }}
+          $PY scripts/checks.py record verify${{ matrix.scope }} --part 2/2
 
       # The checking of counterexamples through the real product path (copies of the fixture projects in a
       # temporary directory).
       - name: Check the checking of counterexamples
         if: matrix.part == 'counterexample'
         run: |
-          $PY scripts/check_counterexample.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --jobs ${{ matrix.heavy }} ${{ matrix.scope }}
+          $PY scripts/checks.py record counterexample${{ matrix.scope }} --more="--answers answers"
 
       # Saving a verification result and reading it back for the catalog (copies of the fixture projects).
       - name: Check the saved verification results
         if: matrix.part == 'counterexample'
         run: |
-          $PY scripts/check_saved_results.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --jobs ${{ matrix.heavy }} ${{ matrix.scope }}
+          $PY scripts/checks.py record saved-results${{ matrix.scope }} --more="--answers answers"
 
       # A project that uses an external Lean package (Mathlib). Only in a run started by hand and only on
       # Linux x86_64: Mathlib and its compiled files are fetched from the network by lake (several GB), which
@@ -471,8 +485,17 @@ jobs:
       - name: Check the verification of a project that uses Mathlib
         if: matrix.part == 'counterexample' && github.event_name == 'workflow_dispatch' && matrix.os == 'ubuntu-latest'
         run: |
-          $PY scripts/check_verify_mathlib.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop
+          $PY scripts/checks.py record mathlib
+
+      - name: Keep the records of the checks
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-records-${{ matrix.os }}-${{ matrix.part }}
+          path: out/checks/records/*.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
 
       # a script that did not run, ended before its end or checked nothing is no pass, whatever was printed
       # what the job agreement compares between the systems

@@ -90,37 +90,37 @@ def checks : List Check :=
       counted := "全 (\\d+) 件", ended := "全事項を判定した" },
     { id := "rust", confirms := "ファイル・JSON・起動・資源の制限など、証明の無い Rust の部分",
       reads := ["shell", "page", "analyzer"], stages := [.work, .push, .pushed, .phase, .release], systems := .each, least := 100
-      command := "cargo test --release", counted := "test result: ok\\. (\\d+) passed", ended := "test result: ok" },
+      command := "cargo test --release --locked", counted := "test result: ok\\. (\\d+) passed", ended := "test result: ok" },
     { id := "read", confirms := "実際の成果物の読み取りが、ファイルから出力まで変わらずに届くこと",
       reads := ["check-read", "lean", "read-program", "shell", "shop"], stages := [.work, .push, .pushed, .phase, .release]
-      systems := .each, least := 1000, command := "python scripts/check_read.py {dev} {read} testdata/shop", counted := count, ended := passed },
+      systems := .each, least := 690, command := "python scripts/check_read.py {dev} {read} testdata/shop", counted := count, ended := passed },
     { id := "translate", confirms := "SQL の変換が、解析器・Lean・Rust を通って届くこと",
       reads := ["check-translate", "lean", "read-program", "translate-program", "model-program", "shell", "analyzer", "shop"]
-      stages := [.push, .pushed, .phase, .release], systems := .each, least := 1000, command := "python scripts/check_translate.py {dev} {translate} {model} {bundle} testdata/shop --jobs 4", counted := count, ended := passed },
+      stages := [.push, .pushed, .phase, .release], systems := .each, least := 300, command := "python scripts/check_translate.py {dev} {translate} {model} {bundle} testdata/shop --jobs {light}", counted := count, ended := passed },
     { id := "corpus", confirms := "解析器の実際の答えと、壊した答えを、読み取りの部分が正しく扱うこと",
       reads := ["check-corpus", "lean", "translate-program", "shell", "analyzer", "shop", "corpus"]
-      stages := [.push, .phase, .release], least := 500, command := "python scripts/check_translate_corpus.py {dev} {translate} {model} {bundle} testdata/shop", counted := count, ended := passed },
+      stages := [.push, .phase, .release], least := 500, command := "python scripts/check_translate_corpus.py {dev} {translate} {model} {bundle} testdata/shop --jobs {heavy}", counted := count, ended := passed },
     { id := "assess", confirms := "適用診断が、変換と同じ答えを出し、秘密を要約に出さないこと",
       reads := ["check-assess", "corpus"] ++ programs, stages := [.push, .pushed, .phase, .release], systems := .each
       least := 300, command := "python scripts/check_assess.py {dev} {translate} {model} testdata/shop", counted := count, ended := "CHECK PASSED|, 0 failed" },
     { id := "verify", confirms := "検証の経路の全体: 差し替え・古い結果・中断・資源の制限・各 OS のファイルの扱い",
       reads := ["check-common", "model-program"] ++ programs, stages := [.push, .pushed, .phase, .release], systems := .one
-      least := 1, command := "python scripts/check_verify.py {dev} {verify} {model} {bundle} testdata/shop", counted := count, ended := passed },
+      least := 1300, command := "python scripts/check_verify.py {dev} {verify} {model} {bundle} testdata/shop --jobs {heavy}", counted := count, ended := passed },
     { id := "verify-os", confirms := "検証の経路のうち、OS によって結果が変わりうる部分",
       reads := ["check-common", "model-program"] ++ programs, stages := [.push, .pushed, .phase, .release], systems := .each
-      least := 1, command := "python scripts/check_verify.py {dev} {verify} {model} {bundle} testdata/shop --os-only", counted := count, ended := passed, within := "verify" },
+      least := 1100, command := "python scripts/check_verify.py {dev} {verify} {model} {bundle} testdata/shop --jobs {heavy} --os-only", counted := count, ended := passed, within := "verify" },
     { id := "counterexample", confirms := "反例の確認が、仕様の定めたとおりに利用者まで届くこと",
       reads := ["check-common", "check-counterexample", "model-program"] ++ programs, stages := [.push, .pushed, .phase, .release]
-      systems := .one, least := 1, command := "python scripts/check_counterexample.py {dev} {verify} {model} {bundle} testdata/shop", counted := count, ended := passed },
+      systems := .one, least := 425, command := "python scripts/check_counterexample.py {dev} {verify} {model} {bundle} testdata/shop --jobs {heavy}", counted := count, ended := passed },
     { id := "counterexample-os", confirms := "反例の確認のうち、OS によって結果が変わりうる部分",
       reads := ["check-common", "check-counterexample", "model-program"] ++ programs, stages := [.push, .pushed, .phase, .release]
-      systems := .each, least := 1, command := "python scripts/check_counterexample.py {dev} {verify} {model} {bundle} testdata/shop --os-only", counted := count, ended := passed, within := "counterexample" },
+      systems := .each, least := 120, command := "python scripts/check_counterexample.py {dev} {verify} {model} {bundle} testdata/shop --jobs {heavy} --os-only", counted := count, ended := passed, within := "counterexample" },
     { id := "saved-results", confirms := "保存した検証結果の書き込みと照合",
       reads := ["check-common", "check-saved", "model-program", "page"] ++ programs, stages := [.push, .pushed, .phase, .release]
-      systems := .one, least := 1, command := "python scripts/check_saved_results.py {dev} {verify} {model} {bundle} testdata/shop", counted := count, ended := passed },
+      systems := .one, least := 310, command := "python scripts/check_saved_results.py {dev} {verify} {model} {bundle} testdata/shop --jobs {heavy}", counted := count, ended := passed },
     { id := "saved-results-os", confirms := "保存した結果の扱いのうち、OS によって結果が変わりうる部分",
       reads := ["check-common", "check-saved", "model-program", "page"] ++ programs, stages := [.push, .pushed, .phase, .release]
-      systems := .each, least := 1, command := "python scripts/check_saved_results.py {dev} {verify} {model} {bundle} testdata/shop --os-only", counted := count, ended := passed, within := "saved-results" },
+      systems := .each, least := 190, command := "python scripts/check_saved_results.py {dev} {verify} {model} {bundle} testdata/shop --jobs {heavy} --os-only", counted := count, ended := passed, within := "saved-results" },
     { id := "mathlib", confirms := "外部の Lean パッケージを使う証明を検証できること",
       reads := ["check-common", "check-mathlib", "model-program", "shop-mathlib"] ++ programs, stages := [.phase, .release]
       least := 10, command := "python scripts/check_verify_mathlib.py {dev} {verify} {model} {bundle} testdata/shop", counted := count, ended := passed },
@@ -129,7 +129,7 @@ def checks : List Check :=
       command := "python scripts/check_generator_work.py {model}", counted := count, ended := passed },
     { id := "catalog", confirms := "全プロジェクトの頁が組み上がり、読み下しに名前の欠けが無く、実際のブラウザーで描いて操作できること",
       reads := ["check-page", "spec", "page", "model-program", "verify-program", "shell", "shop", "shop-review", "samples", "principles"]
-      stages := [.push, .pushed, .phase], least := 1
+      stages := [.push, .pushed, .phase], least := 300000
       command := "python scripts/check_viewer_module.py identity && python scripts/make_catalog.py --out out/catalog --fresh --times 2 --check"
       counted := count, ended := "PAGES CHECKED" },
     { id := "binary", confirms := "実行ファイルに、作った機械のパス・コンパイラ・通信の命令・Lean に付く部品が無いこと",

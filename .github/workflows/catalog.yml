@@ -34,7 +34,7 @@
 # every source, which the catalog also shows as text); the two sample projects (samples/);
 # the command line and the page's script and style sheet (crates/, Cargo.toml, Cargo.lock,
 # rust-toolchain.toml); the scripts the steps call (scripts/check_no_local_paths.py,
-# scripts/check_no_compiler.py, scripts/check_no_network.py, scripts/check_read.py, scripts/check_catalog.py, scripts/check_viewer.py with
+# scripts/check_no_compiler.py, scripts/check_no_network.py, scripts/check_sections.py, scripts/checks.py, scripts/make_catalog.py, scripts/check_read.py, scripts/check_catalog.py, scripts/check_viewer.py with
 # scripts/check_viewer_module.py, scripts/viewer_*.js and viewer_facts.py, scripts/review_projects.py); the build of the page's module (viewer/); the fixture that check_read.py, `cargo test` and the review projects read
 # (testdata/shop/, with the saved results of testdata/shop/review/results); this file. Nothing else of the repository is read:
 # no step opens README.md, CLAUDE.md, docs/, research/, analyzer/ or the other workflows.
@@ -72,6 +72,9 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - "scripts/checks.py"
+      - "scripts/make_catalog.py"
+      - "scripts/check_sections.py"
       - "scripts/check_catalog.py"
       - "scripts/check_generator_work.py"
       - "research/readback/ReadbackCases/Work.lean"
@@ -214,7 +217,7 @@ jobs:
         timeout-minutes: 10
         run: |
           (cd research/readback && lake build ReadbackCases.Work)
-          python3 scripts/check_generator_work.py formal/.lake/build/bin/flowtract-model
+          python3 scripts/checks.py record generator
 
       - name: Build and test the command line (Rust)
         run: |

@@ -134,6 +134,8 @@ def records():
         else:
             out.append(r)
     for rs in parts.values():
+        # a part that was run again in the same run on GitHub takes the place of its earlier attempt
+        rs = list({r["part"]: r for r in sorted(rs, key=lambda r: r["ended"])}.values())
         n = int(rs[0]["part"].split("/")[1])
         whole = sorted(r["part"] for r in rs) == sorted(f"{i}/{n}" for i in range(1, n + 1))
         out.append({**rs[0], "exit": max(r["exit"] for r in rs), "items": sum(r["items"] for r in rs),
@@ -168,7 +170,7 @@ def carry_out(st, check, command, part=None, more="", shown=True):
     end = time.time()
     r = {"check": check, "system": SYSTEM, "subject": subjects[check], "exit": abs(code), "items": sum(map(int, re.findall(c["counted"], text))),
          "complete": bool(re.search(c["ended"], "".join(lines[first:]))) and one is command[-1], "part": part, "seconds": round(end - start), "ended": end,
-         "commit": git("rev-parse", "HEAD").strip(), "run": os.environ.get("GITHUB_RUN_ID", "") + "." + os.environ.get("GITHUB_RUN_ATTEMPT", "") if part else "",
+         "commit": git("rev-parse", "HEAD").strip(), "run": os.environ.get("GITHUB_RUN_ID", "") if part else "",
          "more": more, "python": platform.python_version(), "release": platform.release()}
     for d in ("records", "logs"):
         (OUT / d).mkdir(parents=True, exist_ok=True)
@@ -186,7 +188,7 @@ def carry_out(st, check, command, part=None, more="", shown=True):
 
 def expand(command):
     b = "formal/.lake/build/bin/flowtract-"
-    names = {"py": sys.executable, "bundle": os.environ.get("FLOWTRACT_ANALYZER_BUNDLE", "analyzer/out"), "cli": f"target/release/flowtract{EXE}", "dev": f"target/release/flowtract-dev{EXE}",
+    names = {"py": sys.executable, "heavy": os.environ.get("CHECK_JOBS_HEAVY", "3"), "light": os.environ.get("CHECK_JOBS_LIGHT", "4"), "bundle": os.environ.get("FLOWTRACT_ANALYZER_BUNDLE", "analyzer/out"), "cli": f"target/release/flowtract{EXE}", "dev": f"target/release/flowtract-dev{EXE}",
              **{k: f"{b}{k}{EXE}" for k in ("read", "translate", "verify", "model", "viewer")}}
     out = []
     for one in command.split("&&"):
