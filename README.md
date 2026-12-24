@@ -16,7 +16,7 @@ Open your Dataform or dbt project with an AI agent and say:
 
 The agent follows [the section below](#for-an-ai-agent-does-it-fit-this-project) and reports which
 final tables are within the range Flowtract supports, which are not and why, and what is still
-missing. No Lean and no knowledge of Flowtract is needed for this. The agent works in a copy of your
+missing. You need no knowledge of Lean or of Flowtract for this. The agent works in a copy of your
 project outside the repository, so the project itself stays as it is, and it has to ask you before it
 connects to BigQuery or writes anything into the project.
 
@@ -67,7 +67,7 @@ goes on to requirements and proofs. Install Flowtract as above (tell the user wh
 and where), then:
 
 1. Find the framework. Dataform: workflow_settings.yaml or dataform.json. dbt: dbt_project.yml. Flowtract does not guess it.
-2. Make a directory \<dir> OUTSIDE the repository and copy the project into it, without .git, node_modules, dbt_packages, target and files that hold credentials (.df-credentials.json, profiles.yml). Everything below runs in the copy and writes below \<dir> only, so the user's project stays as it is. The files name tables and hold SQL: remove \<dir> at the end.
+2. Make a directory \<dir> OUTSIDE the repository and copy the project into it, without .git, node_modules, dbt_packages, target and files that hold credentials (.df-credentials.json, profiles.yml). Everything below runs in the copy and writes below \<dir> only, so the user's project stays as it is. The files name tables and hold SQL: remove \<dir> once the diagnosis is finished, not while metadata is still awaited.
 3. In the copy, install what the project needs to compile; this fetches packages. Dataform with dataformCoreVersion in workflow_settings.yaml: nothing (dataform install refuses, and dataform compile refuses a project with package.json, package-lock.json or node_modules). Dataform with package.json: npm ci, or dataform install. dbt: dbt deps, if the project names packages.
 4. Dataform: in the copy, dataform compile --json > \<dir>/compiled.json, with the --vars the project is deployed with. In PowerShell: cmd /c "dataform compile --json > \<dir>\compiled.json" (PowerShell's own > can write UTF-16, which is refused). It does not connect to the warehouse. With dataformCoreVersion in workflow_settings.yaml it has npm install that version of @dataform/core first, from the npm registry.
 5. dbt: in the copy, with the environment variable DBT_SEND_ANONYMOUS_USAGE_STATS=False (otherwise dbt sends usage statistics and may write a file beside profiles.yml), dbt compile (it connects to the warehouse; no selection, no --empty; if profiles.yml lies in the user's project, name its directory with --profiles-dir and do not copy it), then copy the directory target to \<dir>/creation. Incremental models need two more results, each copied to a directory of its own: --compiled-incremental (compiled while the tables exist) and --compiled-full-refresh (dbt compile --full-refresh). Without them these models cannot be determined; the rest is diagnosed.

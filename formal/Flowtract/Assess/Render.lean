@@ -26,7 +26,7 @@ def deliveredMessage : String :=
 def notes : List String :=
   [ "The classes: " ++ Class.inRange.name ++ " — the conversion delivers; " ++ Class.additionalDefinition.name ++
       " — a function or a model whose meaning has to be stated from outside (an external contract in the Lean project), or a call that differs from its contract; " ++ Class.unsupported.name ++
-      " — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says which forms have a rule; " ++ Class.defectiveInput.name ++
+      " — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says what is known about it; " ++ Class.defectiveInput.name ++
       " — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; " ++ Class.undetermined.name ++
       " — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.",
     "\"" ++ Class.inRange.name ++ "\" is not \"unconditional\": what a proof for the table will rest on is listed with the table (in the lines below it; restsOn in the JSON form): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, and the nodes in which a condition does not protect a subquery or an external call. " ++ Mark.text .unprotected,
@@ -214,7 +214,8 @@ def nextLines (x : NextStep) : List String :=
       | q => ["  One way: save this query as metadata.sql, outside the repository, and run",
           "    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json",
           "  (in PowerShell inside cmd /c \"…\"; the query can cost money; datasets in different locations need one query each,",
-          "  the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>"] ++
+          "  the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>",
+          "  Without bq, the user can run the query in the BigQuery console and save the result as a JSON file."] ++
           q.map ("    " ++ ·)
     | _ => (x.names.take 10).map (fun s => "      " ++ oneLine s) ++
       (if 10 < x.names.length then ["      … " ++ toString x.names.length ++ " in all; --format json lists them"] else [])

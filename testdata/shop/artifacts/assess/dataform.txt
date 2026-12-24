@@ -5,7 +5,7 @@ Read: dataform 3.2.1, 7 table, 3 view, 9 incremental table, 1 materialized view,
 IN SHORT
 Final tables: 17 (tables and views no other table or view reads)
   2  within the range: the SQL can be converted (nothing is proved by this)
-  15  outside the range: a feature this version does not support
+  15  outside the range: a feature this version does not support was found (information can be missing besides)
 All tables and views: 4 of 21 within the range
 
 WHAT TO DO NEXT (in the order in which one step can depend on another, not by importance)
@@ -190,7 +190,7 @@ Nodes (first the node itself, then the table with everything in its closure):
       depends on flowtract-fixture.staging.order_events_log
 
 How to read this:
-  * The classes: within the technical range — the conversion delivers; additional definition needed — a function or a model whose meaning has to be stated from outside (an external contract in the Lean project), or a call that differs from its contract; unsupported feature — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says which forms have a rule; defective input — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; cannot be determined — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.
+  * The classes: within the technical range — the conversion delivers; additional definition needed — a function or a model whose meaning has to be stated from outside (an external contract in the Lean project), or a call that differs from its contract; unsupported feature — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says what is known about it; defective input — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; cannot be determined — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.
   * "within the technical range" is not "unconditional": what a proof for the table will rest on is listed with the table (in the lines below it; restsOn in the JSON form): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, and the nodes in which a condition does not protect a subquery or an external call. A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it.
   * In the list of the nodes, "no obstacle of its own" speaks of the node alone; what its closure makes of it stands beside it. In the JSON form the classes under nodes are those of the node alone, and those of the table with its closure are under tables.
   * The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where an analysed statement could not be examined as a whole, that is an obstacle of its own (part of a statement that was not examined in full) and the table counts as cannot be determined too. Where a statement was not analysed (basis syntaxOnly), from the words of the SQL text only: the statement was not analysed, types and implicit conversions are not known, and what was not found is not excluded.
