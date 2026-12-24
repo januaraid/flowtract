@@ -63,6 +63,7 @@ fn main() {
             }
             Err(o) => o,
         },
+        Some("setup") => flowtract_cli::setup(&args[1..]),
         Some("describe") => match (args.get(1).map(String::as_str), args.get(2)) {
             (Some("--translator"), Some(translator)) => describe(&args[3..], &PathBuf::from(translator)),
             _ => Outcome::Usage("flowtract-dev describe needs --translator <flowtract-translate> as its first option".into()),
@@ -131,7 +132,7 @@ fn main() {
             }
         }
         _ => Outcome::Usage(format!(
-            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--verifier <flowtract-verify>] [--baseline <dir>] [--results <dir> [--framework <dataform|dbt> --dialect googlesql --engine bigquery --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>]]] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read> | flowtract-dev translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of flowtract translate> | flowtract-dev assess <the same three> <the options of flowtract assess> | flowtract-dev translate-input <the same> (prints the last hand-over to the translator) | flowtract-dev describe --translator <flowtract-translate> [--format human|json] | flowtract-dev init|upgrade --translator <flowtract-translate> [--release-tag <tag>] <the options of flowtract init|upgrade> | flowtract-dev verify|check|instruct --verifier <flowtract-verify> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of the operation>. {} {}",
+            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--verifier <flowtract-verify>] [--baseline <dir>] [--results <dir> [--framework <dataform|dbt> --dialect googlesql --engine bigquery --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>]]] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read> | flowtract-dev translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of flowtract translate> | flowtract-dev assess <the same three> <the options of flowtract assess> | flowtract-dev translate-input <the same> (prints the last hand-over to the translator) | flowtract-dev describe --translator <flowtract-translate> [--format human|json] | flowtract-dev setup <the options of flowtract setup> | flowtract-dev init|upgrade --translator <flowtract-translate> [--release-tag <tag>] <the options of flowtract init|upgrade> | flowtract-dev verify|check|instruct --verifier <flowtract-verify> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of the operation>. {} {}",
             TRUST_BOUNDARY, LIMITS_BOUNDARY
         )),
     };

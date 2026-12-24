@@ -13,6 +13,8 @@ unpacks with the tar.exe of Windows. It writes below one directory only: %FLOWTR
 %USERPROFILE%\.local\share\flowtract
   versions\<v>\   one directory per version; earlier versions stay until they are removed
   current         a junction to the version in use
+Uninstalling removes only what this script or `flowtract setup` made, and names what it leaves: a version directory
+with VERSION and bin\flowtract.exe, a directory with the mark of either, the junction `current` to a version.
 It needs no administrator rights and does not change the search path: it prints the line to use. A version that
 is there is not fetched again. A failure leaves the version in use as it was.
 #>
@@ -26,10 +28,22 @@ function Stop-Install([string]$why) { [Console]::Error.WriteLine("install.ps1: $
 # deletes the junction itself, never what it points to
 function Remove-Current { if (Test-Path -LiteralPath $current) { [IO.Directory]::Delete($current, $false) } }
 
+# what is recognised as ours; a link never is, except `current`
+$form = '^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$'
+function Test-Own($item) { -not $item.LinkType -and $item.PSIsContainer }
+function Test-File([string]$path) { Test-Path -LiteralPath $path -PathType Leaf }
+function Test-Version($item) { (Test-Own $item) -and $item.Name -match $form -and (Test-File (Join-Path $item.FullName "VERSION")) -and (Test-File (Join-Path $item.FullName "bin\flowtract.exe")) }
+function Test-Marked($item) { (Test-Own $item) -and ((Test-File (Join-Path $item.FullName ".made-by-flowtract-setup")) -or (Test-File (Join-Path $item.FullName ".made-by-flowtract-install"))) }
+function Get-Entries([string]$path) { if (Test-Path -LiteralPath $path) { @(Get-ChildItem -LiteralPath $path -Force) } }
+function Remove-IfEmpty([string]$path) { if ((Test-Path -LiteralPath $path) -and -not (Get-ChildItem -LiteralPath $path -Force)) { Remove-Item -LiteralPath $path } }
+function Remove-IfOurs($item, [bool]$ours) {
+  if ($ours) { Remove-Item -LiteralPath $item.FullName -Recurse -Force; "removed: $($item.FullName)" } else { "left: $($item.FullName) (not made by this script or flowtract setup)" }
+}
+
 $named = $Version -ne ""
 if (-not $named) { $Version = $release }
 $Version = $Version -replace '^v', ''
-if ($Version -ne "" -and $Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$') { Stop-Install "not a version: $Version" }
+if ($Version -ne "" -and $Version -notmatch $form) { Stop-Install "not a version: $Version" }
 
 $base = $env:FLOWTRACT_HOME
 if (-not $base) { $base = Join-Path $env:USERPROFILE ".local\share\flowtract" }
@@ -39,8 +53,11 @@ $current = Join-Path $base "current"
 $used = ""
 if (Test-Path -LiteralPath $current) {
   $link = Get-Item -LiteralPath $current -Force
-  if ($link.LinkType -ne "Junction") { Stop-Install "$current is there and is not the junction this script makes; nothing was changed" }
-  $used = Split-Path -Leaf (@($link.Target)[0])
+  if ($link.LinkType -eq "Junction") {
+    $target = @($link.Target)[0]
+    if ((Split-Path -Leaf (Split-Path -Parent $target)) -eq "versions" -and (Split-Path -Leaf $target) -match $form) { $used = Split-Path -Leaf $target }
+  }
+  if (-not $used -and -not $Uninstall) { Stop-Install "$current is there and is not the junction this script makes; nothing was changed" }
 }
 
 if ($Uninstall) {
@@ -49,23 +66,27 @@ if ($Uninstall) {
     if ($used -eq $Version) { Stop-Install "version $Version is the one in use; change to another one first, or leave -Version out to remove all" }
     $one = Join-Path $versions $Version
     if (-not (Test-Path -LiteralPath $one)) { Stop-Install "version $Version is not installed in $versions" }
+    if (-not (Test-Version (Get-Item -LiteralPath $one -Force))) { Stop-Install "$one is not a version this script installed; nothing was removed" }
     Remove-Item -LiteralPath $one -Recurse -Force
     "removed: $one"
     exit 0
   }
-  Remove-Current
-  if (Test-Path -LiteralPath $versions) { Remove-Item -LiteralPath $versions -Recurse -Force }
-  "removed: $versions and $current"
+  if ($used) { Remove-Current; "removed: $current" }
+  elseif (Test-Path -LiteralPath $current) { "left: $current (not made by this script)" }
+  foreach ($item in Get-Entries $versions) { Remove-IfOurs $item ((Test-Version $item) -or ($item.Name -like ".flowtract-new-*" -and (Test-Marked $item))) }
+  Remove-IfEmpty $versions
   $toolchains = Join-Path $base "toolchains"
   if ($All) {
-    foreach ($name in "toolchains", "setup", "setup.lock") {
-      $path = Join-Path $base $name
-      if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force; "removed: $path" }
+    foreach ($item in Get-Entries $toolchains) { Remove-IfOurs $item (Test-Marked $item) }
+    Remove-IfEmpty $toolchains
+    foreach ($item in Get-Entries $base) {
+      if ($item.Name -eq "flowtract-setup-work") { Remove-IfOurs $item (Test-Marked $item) }
+      if ($item.Name -eq "flowtract-setup.lock") { Remove-IfOurs $item (-not $item.LinkType -and -not $item.PSIsContainer -and $item.Length -eq 0) }
     }
   } elseif (Test-Path -LiteralPath $toolchains) {
     "left: $toolchains, the Lean toolchain of flowtract setup (-Uninstall -All removes it too)"
   }
-  if ((Test-Path -LiteralPath $base) -and -not (Get-ChildItem -LiteralPath $base -Force)) { Remove-Item -LiteralPath $base }
+  Remove-IfEmpty $base
   "If you added $current\bin to the search path of your account, take it out."
   exit 0
 }
@@ -80,8 +101,13 @@ if (Test-Path -LiteralPath (Join-Path $place "bin\flowtract.exe")) {
   "version $Version is there already; nothing is fetched"
 } else {
   if (Test-Path -LiteralPath $place) { Stop-Install "$place is there and is not complete; look at it, remove it and try again" }
-  $work = Join-Path $versions (".new-" + [Guid]::NewGuid().ToString("N").Substring(0, 6))
+  # what a run that was killed left here more than a day ago (a younger one may belong to a run going on now)
+  foreach ($item in Get-Entries $versions) {
+    if ($item.Name -like ".flowtract-new-*" -and (Test-Marked $item) -and $item.LastWriteTime -lt (Get-Date).AddDays(-1)) { Remove-Item -LiteralPath $item.FullName -Recurse -Force }
+  }
+  $work = Join-Path $versions (".flowtract-new-" + [Guid]::NewGuid().ToString("N").Substring(0, 6))
   New-Item -ItemType Directory -Force $work | Out-Null
+  New-Item -ItemType File (Join-Path $work ".made-by-flowtract-install") | Out-Null
   try {
     foreach ($file in "$archive.sha256", $archive) {
       $to = Join-Path $work $file
@@ -106,7 +132,9 @@ if (Test-Path -LiteralPath (Join-Path $place "bin\flowtract.exe")) {
     # before it is put in its place: does this system start it?
     & $program --version | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "this system does not start the program; nothing was installed" }
-    Move-Item -LiteralPath (Join-Path $work $top) $place
+    # another run may have put it there meanwhile: then this fails and that one is used
+    try { [IO.Directory]::Move((Join-Path $work $top), $place) } catch { if (-not (Test-Path -LiteralPath $place)) { throw } }
+    if (-not (Test-Version (Get-Item -LiteralPath $place -Force))) { throw "$place is not complete; look at it, remove it and try again" }
   } catch {
     Stop-Install "$_"
   } finally {
@@ -114,12 +142,22 @@ if (Test-Path -LiteralPath (Join-Path $place "bin\flowtract.exe")) {
   }
 }
 
-Remove-Current
-New-Item -ItemType Junction -Path $current -Target $place | Out-Null
+if ($used -ne $Version) {
+  if ($used) { Remove-Current }
+  try { New-Item -ItemType Junction -Path $current -Target $place | Out-Null } catch {
+    $why = "$_"
+    # is it there now, another run made it; otherwise the version that was in use is put back
+    if (-not (Test-Path -LiteralPath $current)) {
+      if ($used) { New-Item -ItemType Junction -Path $current -Target (Join-Path $versions $used) | Out-Null }
+      Stop-Install "$current could not be made: $why$(if ($used) { "; version $used is in use as before" })"
+    }
+  }
+}
 & "$current\bin\flowtract.exe" --version
 ""
 if ($used -and $used -ne $Version) { "Before, $used was in use. It stays; to remove it: install.ps1 -Uninstall -Version $used" }
 "Installed in $place. Nothing else was changed. For this session:"
 "  `$env:Path = `"$current\bin;`$env:Path`""
+if ($env:FLOWTRACT_HOME) { "FLOWTRACT_HOME names $base`: set it in later sessions too, otherwise flowtract does not find the toolchain there." }
 "To keep it, add $current\bin to the search path of your account (`"Edit environment variables for your account`")."
 "Then, once: flowtract setup"

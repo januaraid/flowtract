@@ -169,6 +169,33 @@ pub(crate) fn own_place(home: &Path) -> PathBuf {
     home.join("toolchains").join(directory_of(toolchain_name()))
 }
 
+/// Are `a` and `b` the same directory (also when one is reached by another name)?
+pub(crate) fn same_place(a: &Path, b: &Path) -> bool {
+    a == b || a.canonicalize().is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
+}
+
+/// Do the `lean` and the `lake` in the toolchain itself start and name this version (`--version`)? The search
+/// (head comment) starts nothing; `flowtract setup` asks this before it calls a toolchain ready. `Err`: a limit of
+/// the run stopped the question, so it has no answer.
+pub(crate) fn starts(prefix: &Path, bounds: &bounded::Bounds) -> Result<bool, bounded::Stopped> {
+    let version = toolchain_name().rsplit_once(":v").map_or(toolchain_name(), |(_, v)| v);
+    for name in ["lean", "lake"] {
+        let inside = prefix.join("bin").join(format!("{}{}", name, std::env::consts::EXE_SUFFIX));
+        let mut cmd = Command::new(&inside);
+        cmd.arg("--version");
+        for variable in ["LEAN_SYSROOT", "LEAN_PATH", "LAKE", "LAKE_HOME", "LEAN", "LAKE_OVERRIDE_LEAN", "ELAN_TOOLCHAIN"] {
+            cmd.env_remove(variable);
+        }
+        match bounded::run(cmd, Vec::new(), Some(bounds)) {
+            // (its answer too: macOS hands an empty file to the shell, which ends with 0)
+            Ok(bounded::Ended::Exited { status, stdout, .. }) if status.success() && String::from_utf8_lossy(&stdout).contains(version) => {}
+            Ok(bounded::Ended::Stopped(limit)) => return Err(limit),
+            _ => return Ok(false),
+        }
+    }
+    Ok(true)
+}
+
 /// The program elan, and the directory it keeps this toolchain in, if there is one (whatever its state).
 pub(crate) fn elan() -> (Option<PathBuf>, Option<PathBuf>) {
     let name = format!("elan{}", std::env::consts::EXE_SUFFIX);
@@ -260,7 +287,7 @@ pub(crate) fn lake_for_build(dir: &Path) -> Result<Command, String> {
     let own = flowtract_home().ok().map(|h| own_place(&h));
     let lake = format!("lake{}", std::env::consts::EXE_SUFFIX);
     match toolchain() {
-        Ok(prefix) if own.is_some_and(|o| o == prefix) || !search_path().iter().any(|d| d.join(&lake).is_file()) => own_lake(dir),
+        Ok(prefix) if own.is_some_and(|o| same_place(&o, prefix)) || !search_path().iter().any(|d| d.join(&lake).is_file()) => own_lake(dir),
         _ => Ok(Command::new("lake")),
     }
 }

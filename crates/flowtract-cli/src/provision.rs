@@ -12,9 +12,15 @@
 //! starts `elan`; no other operation of Flowtract starts either.
 //!
 //! **Files.** Written are only: the directory `Flowtract.Provision` calls Flowtract's own (`flowtract_home`): the
-//! toolchain, the working directory `setup` beside it, and the lock file `setup.lock`, which stays. The SHA-256
+//! toolchain, the working directory (`WORK`) beside it, and the empty lock file (`LOCK`), which stays. The SHA-256
 //! is computed over the open file the archive is then unpacked from. The toolchain gets its final name by a
 //! rename, after everything is unpacked.
+//!
+//! **What is removed.** The working directory and an own toolchain that does not start, and only if they are
+//! empty or have the file `MARK`, which this module writes into both (`made`). Anything else there, a link, and a
+//! directory the archive of the user lies in, is the fact `foreign`: the table then has no steps. The mark is the
+//! last file to go, so that a removal that is interrupted is taken up again. install.sh and install.ps1 know a
+//! toolchain and a working directory by the same names.
 
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Seek};
@@ -31,6 +37,13 @@ use crate::{shown, Outcome};
 
 const TABLE: &str = include_str!("../../../formal/Flowtract/Provision/Table.json");
 const SCHEMA: &str = "flowtract-setup/1";
+
+/// The working directory, in Flowtract's own directory.
+const WORK: &str = "flowtract-setup-work";
+/// The lock file, in Flowtract's own directory.
+const LOCK: &str = "flowtract-setup.lock";
+/// The file in every directory `flowtract setup` makes.
+const MARK: &str = ".made-by-flowtract-setup";
 
 /// The number of the system in `Flowtract.Provision.platforms`.
 fn platform() -> usize {
@@ -57,6 +70,8 @@ struct Setup {
 struct Look {
     row: usize,
     found: Option<PathBuf>,
+    /// The places that hold something `flowtract setup` did not make.
+    foreign: Vec<PathBuf>,
     elan: Option<PathBuf>,
     curl: Option<PathBuf>,
 }
@@ -138,20 +153,39 @@ impl Setup {
         out + rest
     }
 
-    /// The facts (`Flowtract.Provision.Facts`) and the number of their row.
-    fn look(&self) -> Look {
+    /// The toolchain the commands find, and whether it starts.
+    fn find(&self) -> Result<(Option<PathBuf>, bool), Failure> {
         let found = toolchain::found_now();
+        let starts = match &found {
+            Some(f) => toolchain::starts(f, &self.bounds).map_err(|_| ("stopped", String::new()))?,
+            None => false,
+        };
+        Ok((found, starts))
+    }
+
+    fn is_own(&self, found: &Path) -> bool {
+        self.home.as_ref().is_ok_and(|h| toolchain::same_place(&toolchain::own_place(h), found))
+    }
+
+    /// The facts (`Flowtract.Provision.Facts`) and the number of their row.
+    fn look(&self) -> Result<Look, Failure> {
+        let (found, ready) = self.find()?;
+        let broken = !ready && found.as_ref().is_some_and(|f| !self.is_own(f));
         let (elan, held) = toolchain::elan();
-        let own = self.home.as_ref().is_ok_and(|h| toolchain::own_place(h).symlink_metadata().is_ok());
+        let places = self.home.as_ref().map(|h| vec![toolchain::own_place(h), staging(h)]).unwrap_or_default();
+        let own = places.first().is_some_and(|p| p.symlink_metadata().is_ok());
+        let archive = self.archive.as_ref().and_then(|a| a.canonicalize().ok());
+        let holds_archive = |p: &Path| archive.as_ref().is_some_and(|a| p.canonicalize().is_ok_and(|p| a.starts_with(p)));
+        let foreign: Vec<PathBuf> = places.into_iter().filter(|p| p.symlink_metadata().is_ok() && (!made(p) || holds_archive(p))).collect();
         let curl = curl();
-        let facts = [found.is_some(), elan.is_some(), held.is_some(), own, curl.is_some(), self.archive.is_some()];
+        let facts = [ready, broken, elan.is_some(), held.is_some(), own, !foreign.is_empty(), curl.is_some(), self.archive.is_some()];
         let row = facts.iter().fold(platform(), |n, b| 2 * n + usize::from(*b));
-        Look { row, found, elan, curl }
+        Ok(Look { row, found, foreign, elan, curl })
     }
 
     /// The names of the steps of a row, and the failure it is, if it is one.
     fn route(&self, row: usize) -> Option<(Vec<&str>, Option<&str>)> {
-        let n: usize = self.table.get("rows")?.arr().get(row)?.text().parse().ok()?;
+        let n = usize::from(self.table.get("rows")?.str()?.as_bytes().get(row)?.checked_sub(b'a')?);
         let route = self.table.get("routes")?.arr().get(n)?;
         Some((route.get("steps")?.arr().iter().filter_map(Value::str).collect(), route.get("failure").and_then(Value::str)))
     }
@@ -162,12 +196,20 @@ impl Setup {
 
     fn run(&self, only_plan: bool) -> Outcome {
         loop {
-            let look = self.look();
+            let look = match self.look() {
+                Ok(l) => l,
+                Err((name, detail)) => return self.failed(name, &detail, &[]),
+            };
             let Some((steps, failure)) = self.route(look.row) else {
                 return Outcome::Failed("the table of flowtract setup has no row for what was found".into());
             };
             if let Some(name) = failure {
-                return self.failed(name, "", &[]);
+                let places: Vec<String> = if name == "foreign" { look.foreign.iter().map(|p| shown(p)).collect() } else { look.found.iter().map(|p| shown(p)).collect() };
+                return self.failed(name, &places.join(" and "), &[]);
+            }
+            // the plan has to end as the run would: these steps need the directory
+            if let (false, Err(e)) = (steps.is_empty() || steps == ["elanInstall"], &self.home) {
+                return self.failed("writeFailed", e, &[]);
             }
             let texts: Vec<String> = steps.iter().map(|s| self.step_text(s)).collect();
             if steps.is_empty() {
@@ -176,7 +218,7 @@ impl Setup {
             if only_plan {
                 return self.ended("plan", None, &texts);
             }
-            eprintln!("flowtract setup: the Lean toolchain {} is not there. What is done now:", toolchain::toolchain_name());
+            eprintln!("flowtract setup: there is no Lean toolchain {} that starts. What is done now:", toolchain::toolchain_name());
             for (n, t) in texts.iter().enumerate() {
                 eprintln!("  {}. {}", n + 1, t);
             }
@@ -186,14 +228,14 @@ impl Setup {
                 match self.lock() {
                     Err(f) => Err(f),
                     // another setup may have ended between the look and the lock
-                    Ok(_) if self.look().row != look.row => continue,
+                    Ok(_) if !self.look().is_ok_and(|now| now.row == look.row) => continue,
                     Ok(_lock) => self.own(&steps, look.curl.as_deref()),
                 }
             };
-            return match (done, toolchain::found_now()) {
-                (Err((name, detail)), _) => self.failed(name, &detail, &texts),
-                (Ok(_), Some(found)) => self.ended("done", Some(&found), &texts),
-                (Ok(said), None) => self.failed("stillMissing", &said, &texts),
+            return match done.and_then(|said| Ok((said, self.find()?))) {
+                Err((name, detail)) => self.failed(name, &detail, &texts),
+                Ok((_, (Some(found), true))) => self.ended("done", Some(&found), &texts),
+                Ok((said, _)) => self.failed("stillMissing", &said, &texts),
             };
         }
     }
@@ -204,8 +246,11 @@ impl Setup {
         if how == "plan" {
             lines.extend(steps.iter().enumerate().map(|(n, t)| format!("  {}. {}", n + 1, t)));
         }
-        if found.is_some_and(|f| self.home.as_ref().is_ok_and(|h| toolchain::own_place(h) == f)) {
+        if found.is_some_and(|f| self.is_own(f)) {
             lines.push(self.fill(self.text("nextOwn"), ""));
+            if std::env::var_os("FLOWTRACT_HOME").is_some_and(|h| !h.is_empty()) {
+                lines.push(self.fill(self.text("homeNamed"), ""));
+            }
         }
         if on_path("git").is_none() {
             lines.push(self.text("noGit").to_string());
@@ -246,11 +291,11 @@ impl Setup {
     fn lock(&self) -> Result<File, Failure> {
         let home = self.home.as_ref().map_err(|e| ("writeFailed", e.clone()))?;
         fs::create_dir_all(home).map_err(|e| ("writeFailed", format!("{}: {}", shown(home), e)))?;
-        let lock = File::options().create(true).truncate(false).write(true).open(home.join("setup.lock")).map_err(|e| ("writeFailed", format!("setup.lock: {}", e)))?;
+        let lock = File::options().create(true).truncate(false).write(true).open(home.join(LOCK)).map_err(|e| ("writeFailed", format!("{}: {}", LOCK, e)))?;
         match lock.try_lock() {
             Ok(()) => Ok(lock),
             Err(fs::TryLockError::WouldBlock) => Err(("busy", String::new())),
-            Err(fs::TryLockError::Error(e)) => Err(("writeFailed", format!("setup.lock: {}", e))),
+            Err(fs::TryLockError::Error(e)) => Err(("writeFailed", format!("{}: {}", LOCK, e))),
         }
     }
 
@@ -306,8 +351,8 @@ impl Setup {
         for step in steps {
             match *step {
                 "makeStaging" => {
-                    remove(&staging).map_err(|e| write("the working directory of an earlier run cannot be removed", e))?;
-                    fs::create_dir_all(&staging).map_err(|e| write(&shown(&staging), e))?;
+                    remove_made(&staging).map_err(|e| write("the working directory of an earlier run cannot be removed", e))?;
+                    fs::create_dir(&staging).and_then(|_| File::create(staging.join(MARK))).map_err(|e| write(&shown(&staging), e))?;
                 }
                 "download" => {
                     let curl = curl.ok_or(("noDownloader", String::new()))?;
@@ -331,15 +376,16 @@ impl Setup {
                     eprintln!("  the SHA-256 is the expected one; unpacking");
                     self.unpack(file, &staging.join("unpacked")).map_err(|e| self.stopped_or("writeFailed", e))?;
                 }
-                "removeDamaged" => remove(&place).map_err(|e| write("the incomplete toolchain cannot be removed", e))?,
+                "removeDamaged" => remove_made(&place).map_err(|e| write("the incomplete toolchain cannot be removed", e))?,
                 "place" => {
                     let tree = only_directory(&staging.join("unpacked")).map_err(|e| write("the unpacked archive", e))?;
+                    File::create(tree.join(MARK)).map_err(|e| write("the mark in the toolchain", e))?;
                     fs::create_dir_all(place.parent().unwrap_or(home)).map_err(|e| write("toolchains", e))?;
                     rename(&tree, &place).map_err(|e| write("the toolchain cannot be moved to its place", e))?;
                 }
                 // the toolchain is in place: what cannot be removed now is removed by the next setup that works
                 "cleanStaging" => {
-                    if let Err(e) = remove(&staging) {
+                    if let Err(e) = remove_made(&staging) {
                         eprintln!("  the working directory {} could not be removed ({}); it is not used and can be deleted", shown(&staging), e);
                     }
                 }
@@ -403,16 +449,39 @@ impl<R: Read> Read for Until<R> {
 
 /// The working directory: beside the toolchains, on the same volume, so that a rename puts the toolchain in place.
 fn staging(home: &Path) -> PathBuf {
-    home.join("setup")
+    home.join(WORK)
 }
 
-/// Removes a directory of Flowtract's own, if it is there; a link in its place is removed, not followed.
-fn remove(dir: &Path) -> io::Result<()> {
-    match dir.symlink_metadata() {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-        Ok(m) if m.is_dir() => fs::remove_dir_all(dir),
-        Ok(_) => fs::remove_file(dir).or_else(|_| fs::remove_dir(dir)),
+/// Did `flowtract setup` make this directory? It has the mark, or it is empty (a run that stopped before the mark was
+/// written, or after it was removed; nothing is lost with it). A link is never `flowtract setup`'s.
+fn made(dir: &Path) -> bool {
+    dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+        && (dir.join(MARK).symlink_metadata().is_ok_and(|m| m.is_file()) || fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none()))
+}
+
+/// Removes a directory `made` is true of, if it is there: the mark after everything else. A link in it is removed,
+/// not followed.
+fn remove_made(dir: &Path) -> io::Result<()> {
+    if matches!(dir.symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound) {
+        return Ok(());
+    }
+    if !made(dir) {
+        return Err(io::Error::other(format!("{} was not made by flowtract setup", shown(dir))));
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name() == MARK {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            fs::remove_dir_all(entry.path())?;
+        } else {
+            fs::remove_file(entry.path()).or_else(|_| fs::remove_dir(entry.path()))?;
+        }
+    }
+    match fs::remove_file(dir.join(MARK)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => fs::remove_dir(dir),
     }
 }
 

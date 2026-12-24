@@ -14,6 +14,9 @@ texts; it decides nothing of its own.
 * What is written is Flowtract's own directory for the user, or, through elan, the directory of this one
   toolchain among the toolchains of elan. No step writes the default toolchain, a start-up file of the
   shell or a project.
+* What is removed is only what `setup` made (`foreign_kept`). The shell knows it by a file, the mark, that
+  `setup` writes into every directory it makes. Anything else at the two places `setup` works in, and an
+  archive of the user that lies there, is the fact `foreign`: then nothing is done and the user is told.
 * The model of a computer (`Machine`) and of a step (`Step.run`) says what a step that succeeds leaves
   behind. That the programs behave so — curl, elan, the file system, the shell of Flowtract — is a trust
   boundary. A step that fails leaves the state of the steps before it: that is why the theorems speak
@@ -71,14 +74,18 @@ def Archive.url (a : Archive) : String :=
 structure Facts where
   /-- The system the executable was built for. -/
   platform : Platform
-  /-- 意味: 使えるツールチェーンが、どこかに既にある。 -/
+  /-- 意味: Flowtract のコマンドが使うことになるツールチェーンがあり、その lean と lake が起動する。 -/
   ready : Bool
+  /-- 意味: Flowtract のコマンドが使うことになるツールチェーンがあるが、起動せず、setup が置いたものでもない。 -/
+  broken : Bool
   /-- 意味: elan のプログラムがある。 -/
   elan : Bool
   /-- 意味: elan が、この版のツールチェーンのディレクトリを（壊れていても）既に持っている。 -/
   elanHolds : Bool
   /-- 意味: Flowtract 自身の置き場所に、この版のディレクトリが（壊れていても）ある。 -/
   ownHolds : Bool
+  /-- 意味: 作業用ディレクトリか、この版の置き場所に、setup が作ったのではないもの（渡された書庫を含む）がある。 -/
+  foreign : Bool
   /-- 意味: 取得に使うプログラム curl がある。 -/
   curl : Bool
   /-- 意味: 利用者が、取得済みの書庫を `--archive` で渡した。 -/
@@ -91,7 +98,7 @@ structure Facts where
 inductive Step where
   /-- 意味: `elan toolchain install` を、この版だけについて起動する。 -/
   | elanInstall
-  /-- 意味: Flowtract 自身の作業用ディレクトリを新しく作る。中断した以前の setup が残したものがあれば、消してから作る。 -/
+  /-- 意味: Flowtract 自身の作業用ディレクトリを新しく作り、印を付ける。中断した以前の setup が残したものがあれば、消してから作る。 -/
   | makeStaging
   /-- 意味: curl を起動して、決められた書庫を作業用ディレクトリに取得する。 -/
   | download
@@ -101,7 +108,7 @@ inductive Step where
   | unpack
   /-- 意味: Flowtract 自身の置き場所にある、壊れたディレクトリを消す。 -/
   | removeDamaged
-  /-- 意味: 展開したツールチェーンを、名前の変更で、置き場所に移す。 -/
+  /-- 意味: 展開したツールチェーンに印を付け、名前の変更で、置き場所に移す。 -/
   | place
   /-- 意味: 作業用ディレクトリを消す。 -/
   | cleanStaging
@@ -117,21 +124,27 @@ inductive Route where
   | own (handed damaged : Bool)
   | unsupported
   | noDownloader
+  /-- 意味: 使われることになるツールチェーンが壊れていて、setup のものではないので、行わない。 -/
+  | broken
+  /-- 意味: setup が作ったのではないものを消すことになるので、行わない。 -/
+  | foreign
   deriving DecidableEq, Repr
 
-/-- **The decision.** A toolchain that can be used is left as it is. Otherwise: an archive the user
-hands over is used; an elan that does not have the toolchain fetches it (its later uses then find it
-too); else curl fetches the archive into Flowtract's own directory.
+/-- **The decision.** A toolchain that can be used is left as it is. One that does not start and is not
+`setup`'s own is left too, and named: the commands would go on finding it first. Otherwise: an archive the
+user hands over is used; an elan that does not have the toolchain fetches it (its later uses then find it
+too); else curl fetches the archive into Flowtract's own directory, if nothing foreign lies there.
 
 意味: 事実から、行うことを決める。使えるツールチェーンがあれば何もしない。無ければ、渡された書庫、elan、curl の
-順に選ぶ。elan の持つ壊れたディレクトリには触れず、自分の置き場所に入れる。 -/
+順に選ぶ。elan の持つ壊れたディレクトリには触れない。自分の置き場所に、setup が作ったのではないものがあれば、
+行わない。 -/
 def route (f : Facts) : Route :=
   if f.ready then .nothing
-  else if f.handed then
-    if (archive f.platform).isSome then .own true f.ownHolds else .unsupported
-  else if f.elan && !f.elanHolds then .elan
+  else if f.broken then .broken
+  else if !f.handed && f.elan && !f.elanHolds then .elan
   else if (archive f.platform).isNone then .unsupported
-  else if f.curl then .own false f.ownHolds
+  else if f.foreign then .foreign
+  else if f.handed || f.curl then .own f.handed f.ownHolds
   else .noDownloader
 
 /-- The steps of a route, in their order.
@@ -151,7 +164,7 @@ def plan (f : Facts) : List Step := (route f).steps
 
 /-- Whether a route is a refusal: `setup` cannot do anything and says why. -/
 def Route.refused : Route → Bool
-  | .unsupported | .noDownloader => true
+  | .unsupported | .noDownloader | .broken | .foreign => true
   | _ => false
 
 /-! ## The places and the computer -/
@@ -186,9 +199,10 @@ def Step.fetches : Step → Bool
 
 /-- What is in the working directory.
 
-意味: 作業用ディレクトリの状態。無い、空、書庫がある、確かめた書庫がある、展開済み。 -/
+意味: 作業用ディレクトリの状態。無い、setup が作ったのではないものがある、空、書庫がある、確かめた書庫がある、展開済み。 -/
 inductive Staging where
   | absent
+  | foreign
   | empty
   | fetched
   | checked
@@ -215,6 +229,10 @@ structure Machine where
   elanTool : Held
   /-- 意味: Flowtract 自身の置き場所の状態。 -/
   ownTool : Held
+  /-- 意味: Flowtract 自身の置き場所にあるものを、setup が作った。 -/
+  ownMade : Bool
+  /-- 意味: コマンドが先に見つけるツールチェーンが、起動せず、setup のものでもない。 -/
+  broken : Bool
   /-- 意味: 検索パスにある lean が、そろったこの版のツールチェーンのものである。 -/
   onPath : Bool
   /-- 意味: curl がある。 -/
@@ -229,14 +247,17 @@ structure Machine where
 意味: 計算機の状態から、`setup` が見つける事実。 -/
 def Machine.facts (m : Machine) (handed : Bool) : Facts where
   platform := m.platform
-  ready := m.elanTool == .complete || m.ownTool == .complete || m.onPath
+  ready := !m.broken && (m.elanTool == .complete || m.ownTool == .complete || m.onPath)
+  broken := m.broken
   elan := m.elan
   elanHolds := m.elanTool != .nothing
   ownHolds := m.ownTool != .nothing
+  foreign := m.staging == .foreign || (m.ownTool != .nothing && !m.ownMade)
   curl := m.curl
   handed := handed
 
-/-- What a step that succeeds leaves behind. The archive a user hands over counts as fetched as soon
+/-- What a step that succeeds leaves behind, whatever was there: `makeStaging` and `removeDamaged` would
+remove foreign things too, which is why the plan must not have them then (`foreign_kept`). The archive a user hands over counts as fetched as soon
 as the working directory is there: it is read where it lies.
 
 意味: 成功した手順が、計算機をどう変えるか。前の手順が済んでいなければ、展開も配置も起こらない。 -/
@@ -248,7 +269,7 @@ def Step.run (handed : Bool) (m : Machine) : Step → Machine
   | .unpack => if m.staging = .checked then { m with staging := .unpacked } else m
   | .removeDamaged => if m.ownTool = .damaged then { m with ownTool := .nothing } else m
   | .place =>
-    if m.staging = .unpacked ∧ m.ownTool = .nothing then { m with ownTool := .complete, staging := .empty } else m
+    if m.staging = .unpacked ∧ m.ownTool = .nothing then { m with ownTool := .complete, ownMade := true, staging := .empty } else m
   | .cleanStaging => { m with staging := .absent }
 
 /-- The steps one after the other.
@@ -282,43 +303,48 @@ theorem plan_nil_iff (f : Facts) : plan f = [] ↔ f.ready = true ∨ (route f).
   unfold plan route
   split
   · simp_all [Route.steps]
-  · split
-    · split <;> simp_all [Route.steps, Route.refused]
-    · split
-      · simp_all [Route.steps, Route.refused]
-      · split
-        · simp_all [Route.steps, Route.refused]
-        · split <;> simp_all [Route.steps, Route.refused]
+  · repeat' split
+    all_goals simp_all [Route.steps, Route.refused]
 
-/-- 題名: setup が行えないと答えるのは、使えるツールチェーンが無く、書庫を決めていない種類の計算機であるか、取得するプログラムも渡された書庫も無いときに限る
+/-- 題名: setup が行えないと答えるのは、使えるツールチェーンが無く、次のどれかのときに限る。書庫を決めていない種類の計算機である。取得するプログラムも渡された書庫も無い。setup のものではないツールチェーンが壊れている。setup が作ったのではないものが、作業する場所にある
 
 **When `setup` refuses.** -/
 theorem refused_only (f : Facts) (h : (route f).refused = true) :
-    f.ready = false ∧ (f.platform = .other ∨ (f.curl = false ∧ f.handed = false ∧ (f.elan = false ∨ f.elanHolds = true))) := by
-  obtain ⟨p, r, e, eh, oh, c, g⟩ := f
+    f.ready = false ∧ (f.platform = .other ∨ f.broken = true ∨ f.foreign = true ∨
+      (f.curl = false ∧ f.handed = false ∧ (f.elan = false ∨ f.elanHolds = true))) := by
+  have hp : (archive f.platform).isNone = true → f.platform = .other := by cases f.platform <;> simp [archive]
   revert h
-  cases p <;> cases r <;> cases e <;> cases eh <;> cases oh <;> cases c <;> cases g <;> decide
+  unfold route
+  cases he : f.elan <;> cases hh : f.elanHolds
+  all_goals
+    repeat' split
+    all_goals simp_all [Route.refused]
 
 /-- Every plan has one of these forms. -/
 theorem steps_cases (f : Facts) :
-    plan f = [] ∨ (plan f = [.elanInstall] ∧ f.elan = true ∧ f.elanHolds = false ∧ f.handed = false) ∨
-      (f.ready = false ∧ (archive f.platform).isSome = true ∧ plan f = (Route.own f.handed f.ownHolds).steps) := by
-  obtain ⟨p, r, e, eh, oh, c, g⟩ := f
-  cases p <;> cases r <;> cases e <;> cases eh <;> cases oh <;> cases c <;> cases g <;> decide
+    plan f = [] ∨ (plan f = [.elanInstall] ∧ f.elan = true ∧ f.elanHolds = false ∧ f.handed = false ∧ f.broken = false) ∨
+      (f.ready = false ∧ f.broken = false ∧ f.foreign = false ∧ (archive f.platform).isSome = true ∧
+        plan f = (Route.own f.handed f.ownHolds).steps) := by
+  unfold plan route
+  repeat' split
+  all_goals simp_all [Route.steps, Option.isSome_iff_ne_none]
 
 /-- 題名: setup の後には、行えないと答えたのでない限り、使えるツールチェーンがある
 
 **A run that succeeds reaches its aim.** -/
 theorem setup_ready (m : Machine) (handed : Bool) (h : (route (m.facts handed)).refused = false) :
     ((setup m handed).facts handed).ready = true := by
-  rcases steps_cases (m.facts handed) with hp | ⟨hp, _⟩ | ⟨hr, _, hp⟩
+  rcases steps_cases (m.facts handed) with hp | ⟨hp, _, _, _, hb⟩ | ⟨hr, hb, _, _, hp⟩
   · rw [setup, hp]
     rcases (plan_nil_iff _).1 hp with h' | h'
     · exact h'
     · rw [h] at h'; cases h'
-  · rw [setup, hp]; rfl
   · rw [setup, hp]
-    obtain ⟨p, e, et, ot, op, c, s, w⟩ := m
+    simpa [run, Step.run, Machine.facts] using hb
+  · rw [setup, hp]
+    obtain ⟨p, e, et, ot, om, b, op, c, s, w⟩ := m
+    simp only [Machine.facts] at hb
+    subst hb
     cases ot <;> cases handed <;> first
       | (simp [Machine.facts] at hr; done)
       | simp [run, Route.steps, Step.run, Machine.facts]
@@ -338,7 +364,7 @@ theorem setup_twice (m : Machine) (handed again : Bool) (h : (route (m.facts han
 **Where a plan writes.** -/
 theorem writes_confined (f : Facts) (s : Step) (hs : s ∈ plan f) (p : Place) (hp : p ∈ s.writes) :
     p = .ownToolchain ∨ p = .staging ∨ (p = .elanToolchain ∧ f.elan = true ∧ f.elanHolds = false) := by
-  rcases steps_cases f with h | ⟨h, h1, h2, _⟩ | ⟨_, _, h⟩
+  rcases steps_cases f with h | ⟨h, h1, h2, _⟩ | ⟨_, _, _, _, h⟩
   · rw [h] at hs; cases hs
   · rw [h, List.mem_singleton] at hs
     subst hs
@@ -356,19 +382,19 @@ theorem writes_confined (f : Facts) (s : Step) (hs : s ∈ plan f) (p : Place) (
 theorem run_keeps (handed : Bool) (steps : List Step) (m : Machine) :
     (run handed m steps).platform = m.platform ∧ (run handed m steps).elan = m.elan ∧
       (run handed m steps).curl = m.curl ∧ (run handed m steps).onPath = m.onPath ∧
-      (run handed m steps).elsewhere = m.elsewhere ∧
+      (run handed m steps).elsewhere = m.elsewhere ∧ (run handed m steps).broken = m.broken ∧
       ((run handed m steps).elanTool = m.elanTool ∨ (run handed m steps).elanTool = .complete) := by
   induction steps generalizing m with
   | nil => simp [run]
   | cons s t ih =>
     have hs : (Step.run handed m s).platform = m.platform ∧ (Step.run handed m s).elan = m.elan ∧
         (Step.run handed m s).curl = m.curl ∧ (Step.run handed m s).onPath = m.onPath ∧
-        (Step.run handed m s).elsewhere = m.elsewhere ∧
+        (Step.run handed m s).elsewhere = m.elsewhere ∧ (Step.run handed m s).broken = m.broken ∧
         ((Step.run handed m s).elanTool = m.elanTool ∨ (Step.run handed m s).elanTool = .complete) := by
       cases s <;> simp only [Step.run] <;> (try split) <;> simp
-    obtain ⟨h1, h2, h3, h4, h5, h6⟩ := ih (Step.run handed m s)
-    obtain ⟨k1, k2, k3, k4, k5, k6⟩ := hs
-    refine ⟨h1.trans k1, h2.trans k2, h3.trans k3, h4.trans k4, h5.trans k5, ?_⟩
+    obtain ⟨h1, h2, h3, h4, h5, hb, h6⟩ := ih (Step.run handed m s)
+    obtain ⟨k1, k2, k3, k4, k5, kb, k6⟩ := hs
+    refine ⟨h1.trans k1, h2.trans k2, h3.trans k3, h4.trans k4, h5.trans k5, hb.trans kb, ?_⟩
     rcases h6 with h6 | h6
     · rcases k6 with k6 | k6
       · exact .inl (h6.trans k6)
@@ -403,8 +429,29 @@ theorem others_kept (m : Machine) (handed : Bool) (n : Nat) :
     · cases h
     · simp [Machine.facts, he] at h
   · intro ho
-    rw [nothing_when_ready _ (by simp [Machine.facts, ho])]
+    have : plan (m.facts handed) = [] := by
+      cases hb : m.broken <;> simp [plan, route, Machine.facts, ho, hb, Route.steps]
+    rw [this]
     simpa [run] using ho
+
+/-- 題名: setup は、途中で止まっても、setup が作ったのではないものを、作業用ディレクトリからも、この版の置き場所からも消さない
+
+**Nothing foreign is removed**, for every beginning of the steps. -/
+theorem foreign_kept (m : Machine) (handed : Bool) (n : Nat) :
+    (m.staging = .foreign → (stopped m handed n).staging = .foreign) ∧
+      (m.ownTool ≠ .nothing → m.ownMade = false →
+        (stopped m handed n).ownTool = m.ownTool ∧ (stopped m handed n).ownMade = false) := by
+  unfold stopped
+  rcases steps_cases (m.facts handed) with h | ⟨h, _⟩ | ⟨_, _, hf, _, _⟩
+  · rw [h, List.take_nil]; exact ⟨id, fun _ h => ⟨rfl, h⟩⟩
+  · rw [h]
+    rcases n with _ | n
+    · exact ⟨id, fun _ h => ⟨rfl, h⟩⟩
+    · simp only [List.take_succ_cons, List.take_nil, run, List.foldl_cons, List.foldl_nil, Step.run]
+      exact ⟨id, fun _ h => ⟨trivial, h⟩⟩
+  · simp only [Machine.facts, Bool.or_eq_false_iff, Bool.and_eq_false_iff, beq_eq_false_iff_ne, bne_eq_false_iff_eq,
+      Bool.not_eq_false'] at hf
+    exact ⟨fun h => absurd h hf.1, fun h h' => by rcases hf.2 with k | k <;> simp_all⟩
 
 /-- 題名: setup の手順は、書庫を展開するより前に、必ず SHA-256 を確かめる。確かめる値は、書庫を決めてある種類の計算機ごとに決まっている
 
@@ -412,7 +459,7 @@ theorem others_kept (m : Machine) (handed : Bool) (n : Nat) :
 steps exists only for a system whose archive is named. -/
 theorem checked_before_unpacked (f : Facts) (before after : List Step) (h : plan f = before ++ .unpack :: after) :
     .checkArchive ∈ before ∧ (archive f.platform).isSome = true := by
-  rcases steps_cases f with h' | ⟨h', _⟩ | ⟨_, ha, h'⟩
+  rcases steps_cases f with h' | ⟨h', _⟩ | ⟨_, _, _, ha, h'⟩
   · rw [h'] at h; simp at h
   · rw [h'] at h
     cases before with
@@ -457,6 +504,16 @@ theorem never_incomplete (m : Machine) (handed : Bool) (n : Nat)
       cases s <;> simp only [Step.run] <;> (try split) <;> simp_all
   exact hk _ m h
 
+/-- What `setup` makes is never foreign to a later one. -/
+theorem run_not_foreign (handed : Bool) (steps : List Step) (m : Machine) (h : (m.facts handed).foreign = false) :
+    ((run handed m steps).facts handed).foreign = false := by
+  induction steps generalizing m with
+  | nil => exact h
+  | cons s t ih =>
+    refine ih _ ?_
+    revert h
+    cases s <;> cases handed <;> simp only [Step.run, Machine.facts] <;> (try split) <;> simp_all
+
 /-- Whether `setup` refuses does not depend on what is at Flowtract's own place. -/
 theorem refused_own (f : Facts) (b : Bool) : (route { f with ownHolds := b }).refused = (route f).refused := by
   unfold route
@@ -471,34 +528,37 @@ finds the toolchain or carries out all its steps to the end. -/
 theorem interrupted_recovers (m : Machine) (handed : Bool) (n : Nat)
     (h : (route (m.facts handed)).refused = false) :
     ((setup (stopped m handed n) handed).facts handed).ready = true := by
-  obtain ⟨h1, h2, h3, h4, _, h6⟩ := run_keeps handed ((plan (m.facts handed)).take n) m
-  have kept := others_kept m handed n
-  unfold stopped at kept ⊢
-  generalize hk : run handed m ((plan (m.facts handed)).take n) = k at *
-  cases hr : (k.facts handed).ready with
-  | true =>
-    rw [setup, nothing_when_ready _ hr]
-    exact hr
-  | false =>
-    refine setup_ready k handed ?_
-    have hr' := hr
-    simp only [Machine.facts, Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq] at hr'
-    have he : k.elanTool = m.elanTool := h6.resolve_right hr'.1.1
-    cases hm : (m.facts handed).ready with
+  rcases steps_cases (m.facts handed) with hp | ⟨hp, _, _, _, hb⟩ | ⟨hr, hb0, hf, _, _⟩
+  · rw [stopped, hp, List.take_nil]
+    exact setup_ready m handed h
+  · rw [stopped, hp]
+    cases n with
+    | zero => exact setup_ready m handed h
+    | succ n =>
+      have hr : ((Step.run handed m .elanInstall).facts handed).ready = true := by
+        simpa [Step.run, Machine.facts] using hb
+      simp only [List.take_succ_cons, List.take_nil, run, List.foldl_cons, List.foldl_nil]
+      rw [setup, nothing_when_ready _ hr]
+      exact hr
+  · obtain ⟨h1, h2, h3, h4, _, hb, h6⟩ := run_keeps handed ((plan (m.facts handed)).take n) m
+    have kf := run_not_foreign handed ((plan (m.facts handed)).take n) m hf
+    unfold stopped
+    generalize run handed m ((plan (m.facts handed)).take n) = k at *
+    cases hk : (k.facts handed).ready with
     | true =>
-      exfalso
-      obtain ⟨_, t2, _, t4⟩ := kept
-      simp only [Machine.facts, Bool.or_eq_true, beq_iff_eq] at hm
-      rcases hm with (hm | hm) | hm
-      · exact hr'.1.1 (he.trans hm)
-      · exact hr'.1.2 (t4 hm)
-      · rw [t2, hm] at hr'; exact absurd hr'.2 (by decide)
+      rw [setup, nothing_when_ready _ hk]
+      exact hk
     | false =>
-      have hf : k.facts handed = { m.facts handed with ownHolds := (k.facts handed).ownHolds } := by
-        have : (k.facts handed).ready = (m.facts handed).ready := hr.trans hm.symm
-        simp only [Machine.facts, Facts.mk.injEq] at this ⊢
-        exact ⟨h1, this, h2, by rw [he], trivial, h3, trivial⟩
-      rw [hf, refused_own, h]
+      refine setup_ready k handed ?_
+      have : k.facts handed = { m.facts handed with ownHolds := (k.facts handed).ownHolds } := by
+        rcases h6 with h6 | h6
+        · have hr' : (k.facts handed).ready = (m.facts handed).ready := hk.trans hr.symm
+          have hf' : (k.facts handed).foreign = (m.facts handed).foreign := kf.trans hf.symm
+          simp only [Machine.facts, Facts.mk.injEq] at hr' hf' ⊢
+          exact ⟨h1, hr', hb, h2, by rw [h6], trivial, hf', h3, trivial⟩
+        · simp only [Machine.facts] at hb0 hk
+          simp [hb, hb0, h6] at hk
+      rw [this, refused_own, h]
 
 /-! ## What is said -/
 
@@ -526,11 +586,16 @@ inductive Failure where
   | stopped
   /-- 意味: 手順は済んだのに、使えるツールチェーンが見つからない。 -/
   | stillMissing
+  /-- 意味: setup が作ったのではないものが、作業する場所にある。 -/
+  | foreign
+  /-- 意味: setup のものではないツールチェーンが壊れている。 -/
+  | broken
   deriving DecidableEq, Repr
 
 def Failure.all : List Failure :=
   [.unsupported, .noDownloader, .archiveUnreadable, .archiveWrong, .elanFailed, .downloadFailed,
-   .downloadWrong, .writeFailed, .busy, .stopped, .stillMissing]
+   .downloadWrong, .writeFailed, .busy, .stopped, .stillMissing,
+   .foreign, .broken]
 
 /-- The name of a failure in the table and in the JSON answer. -/
 def Failure.name : Failure → String
@@ -545,6 +610,8 @@ def Failure.name : Failure → String
   | .busy => "busy"
   | .stopped => "stopped"
   | .stillMissing => "stillMissing"
+  | .foreign => "foreign"
+  | .broken => "broken"
 
 /-- The exit code of a failure, in the classes of `Flowtract.Cli.exitCode`: 3 an input that cannot be used
 (the archive the user handed over), 4 a system that is not supported, 5 anything else.
@@ -568,6 +635,8 @@ def Failure.cause : Failure → String
   | .busy => "another flowtract setup is running for the same directory"
   | .stopped => "the time limit was reached; the working directory is left and the next flowtract setup clears it"
   | .stillMissing => "every step was carried out, and the toolchain is still not found ({detail})"
+  | .foreign => "flowtract setup works at {detail}, and there is something there that it did not make, or the archive you named; nothing was removed and nothing was fetched"
+  | .broken => "the Lean toolchain {toolchain} at {detail} is the one the commands of Flowtract find, and its programs lean and lake do not both start; flowtract setup did not put it there, so nothing was removed and nothing was fetched"
 
 /-- What the user does about it. -/
 def Failure.remedy : Failure → String
@@ -582,6 +651,8 @@ def Failure.remedy : Failure → String
   | .busy => "Wait until it has ended."
   | .stopped => "Run flowtract setup again with a larger --time-limit (seconds), or fetch {url} in another way and run flowtract setup --archive <that file>."
   | .stillMissing => "Run flowtract setup again; if it stays so, report it (https://github.com/januaraid/flowtract/issues) with this message."
+  | .foreign => "Look at it and move it to another place if it is yours, or name another directory in the environment variable FLOWTRACT_HOME (for flowtract setup and for every later use); then run flowtract setup again."
+  | .broken => "If elan installed it: `elan toolchain uninstall {toolchain}`. Otherwise install it again in the way it was installed, or take it off PATH. Then run flowtract setup again."
 
 /-- 題名: 目的を果たさずに終わる setup は、どの理由でも、0 でない終了コードと、原因と、直し方を持つ
 
@@ -595,6 +666,8 @@ theorem failure_explained (x : Failure) :
 def Route.failure : Route → Option Failure
   | .unsupported => some .unsupported
   | .noDownloader => some .noDownloader
+  | .foreign => some .foreign
+  | .broken => some .broken
   | _ => none
 
 /-- 題名: setup が何もせずに終わるとき、使えるツールチェーンが無ければ、必ず理由を述べる -/
@@ -604,7 +677,7 @@ theorem refusal_explained (r : Route) : r.refused = r.failure.isSome := by
 /-- What a step does, in words, before it is done: what is fetched from where, what is written where. -/
 def Step.text : Step → String
   | .elanInstall => "start `elan toolchain install {toolchain}`: elan fetches the toolchain from the publisher of Lean over the network (about 650 MB) and writes it into its own directory of toolchains (about 3 GB); it checks no SHA-256 that Flowtract knows, and the default toolchain stays as it is"
-  | .makeStaging => "make the working directory {staging} (and clear what an interrupted setup left there)"
+  | .makeStaging => "make the working directory {staging} (and clear what an interrupted flowtract setup left there)"
   | .download => "start `curl` to fetch {url} ({size} MB) into the working directory"
   | .checkArchive => "compare the SHA-256 of the archive with {sha256}; stop if it differs"
   | .unpack => "unpack the archive in the working directory (about 3 GB)"
@@ -624,6 +697,9 @@ def planText : String := "This is the plan of flowtract setup; nothing was fetch
 /-- What a user does next where the toolchain is Flowtract's own: `lake` is not on the search path. -/
 def nextOwn : String := "The commands of Flowtract find this toolchain themselves. For `lake`, where you call it yourself, put {bin} on the search path of the session."
 
+/-- What is said where the directory was named in `FLOWTRACT_HOME`: later commands look for it there. -/
+def homeNamed : String := "The environment variable FLOWTRACT_HOME names {home}: set it in every later session too, otherwise the commands of Flowtract do not find this toolchain."
+
 /-- What is said about Git, which `lake update` needs, where it was not found. -/
 def noGit : String := "git was not found: `lake` needs it to fetch the Lean package of Flowtract. flowtract setup does not install it (Windows: `winget install --id Git.Git`; macOS: `xcode-select --install`; Linux: the package manager of the system)."
 
@@ -639,18 +715,18 @@ def Platform.index : Platform → Nat
   | .macosArm64 => 2
   | .other => 3
 
-/-- **The number of the row for the facts**: the system, then the six facts as binary digits in the
-order `ready`, `elan`, `elanHolds`, `ownHolds`, `curl`, `handed`. The shell computes the same number.
+/-- **The number of the row for the facts**: the system, then the eight facts as binary digits in the
+order `ready`, `broken`, `elan`, `elanHolds`, `ownHolds`, `foreign`, `curl`, `handed`. The shell computes the same number.
 
 意味: 事実から、表の行の番号を求める。シェルも同じ計算をする。 -/
 def Facts.index (f : Facts) : Nat :=
-  [f.ready, f.elan, f.elanHolds, f.ownHolds, f.curl, f.handed].foldl (fun n b => 2 * n + b.toNat) f.platform.index
+  [f.ready, f.broken, f.elan, f.elanHolds, f.ownHolds, f.foreign, f.curl, f.handed].foldl (fun n b => 2 * n + b.toNat) f.platform.index
 
 /-- All facts, in the order of their numbers. -/
 def allFacts : List Facts :=
   let b := [false, true]
-  platforms.flatMap fun p => b.flatMap fun r => b.flatMap fun e => b.flatMap fun eh => b.flatMap fun oh =>
-    b.flatMap fun c => b.map fun g => ⟨p, r, e, eh, oh, c, g⟩
+  platforms.flatMap fun p => b.flatMap fun r => b.flatMap fun x => b.flatMap fun e => b.flatMap fun eh =>
+    b.flatMap fun oh => b.flatMap fun o => b.flatMap fun c => b.map fun g => ⟨p, r, x, e, eh, oh, o, c, g⟩
 
 /-- **The table**: the decision for all facts.
 
@@ -661,7 +737,14 @@ def rows : List Route := allFacts.map route
 
 **The table is the decision.** -/
 theorem rows_index (f : Facts) : rows[f.index]? = some (route f) := by
-  obtain ⟨p, r, e, eh, oh, c, g⟩ := f
-  cases p <;> cases r <;> cases e <;> cases eh <;> cases oh <;> cases c <;> cases g <;> rfl
+  have key : allFacts.all (fun f => rows[f.index]? == some (route f)) = true := by decide +kernel
+  have mem : f ∈ allFacts := by
+    obtain ⟨p, r, x, e, eh, oh, o, c, g⟩ := f
+    have hb (b : Bool) : b ∈ [false, true] := by cases b <;> decide
+    have hp : p ∈ platforms := by cases p <;> decide
+    unfold allFacts
+    simp only [List.mem_flatMap, List.mem_map]
+    exact ⟨p, hp, r, hb r, x, hb x, e, hb e, eh, hb eh, oh, hb oh, o, hb o, c, hb c, g, hb g, rfl⟩
+  simpa using List.all_eq_true.1 key f mem
 
 end Flowtract.Provision

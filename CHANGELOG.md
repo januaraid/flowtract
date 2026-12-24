@@ -13,9 +13,11 @@ correctness or about an approval.
 - **`flowtract setup`**: run once after the installation. It has the Lean toolchain of the release fetched
   if it is not there (by elan if you have it, otherwise by curl with a SHA-256 built into the release), and
   changes no default toolchain, no start-up file and no project. `--plan yes` only shows what it would
-  do; `--archive <file>` works without a connection. elan is no longer required.
+  do; `--archive <file>` works without a connection. elan is no longer required. It removes only what it made
+  itself; a damaged toolchain of its own is made again, one of elan is named.
 - **Install scripts `install.sh` and `install.ps1`** on the release page: fetch the archive, compare its
-  SHA-256, unpack below `~/.local/share/flowtract`, change the version, uninstall. No administrator rights.
+  SHA-256, unpack below `~/.local/share/flowtract`, change the version, uninstall (only what they or `setup`
+  made). No administrator rights.
 - `flowtract --help` works before the Lean toolchain is there.
 - **`flowtract assess`**: diagnoses how far a compiled Dataform or dbt project lies within the
   supported range, without requirements, proofs or a Lean project. It lists every obstacle it finds,

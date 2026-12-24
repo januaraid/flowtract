@@ -12,6 +12,8 @@
 # writes below one directory only: $FLOWTRACT_HOME, otherwise ~/.local/share/flowtract
 #   versions/<v>/   one directory per version; earlier versions stay until they are removed
 #   current         a link to the version in use
+# Uninstalling removes only what this script or `flowtract setup` made, and names what it leaves: a version
+# directory with VERSION and bin/flowtract, a directory with the mark of either, the link `current` to a version.
 # It needs no administrator rights and changes no start-up file of a shell: it prints the line to add. A
 # version that is there is not fetched again. A failure leaves the version in use as it was.
 set -eu
@@ -32,29 +34,48 @@ while [ $# -gt 0 ]; do
     *) fail "unknown option: $1 (sh install.sh --help)" ;;
   esac
 done
-[ -z "$version" ] || printf '%s\n' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?' || fail "not a version: $version"
-
 home=${FLOWTRACT_HOME:-${HOME:?the environment names no home directory}/.local/share/flowtract}
 case $home in /?*) ;; *) fail "FLOWTRACT_HOME is not an absolute path: $home" ;; esac
 versions=$home/versions current=$home/current
-[ ! -e "$current" ] || [ -L "$current" ] || fail "$current is there and is not the link this script makes; nothing was changed"
-used=$(readlink "$current" 2>/dev/null || true)
+# what is recognised as ours; a link never is, except `current`
+is_name() { printf '%s\n' "$1" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?'; }
+is_version() { [ ! -L "$1" ] && [ -f "$1/VERSION" ] && [ -f "$1/bin/flowtract" ] && is_name "${1##*/}"; }
+is_marked() { [ ! -L "$1" ] && { [ -f "$1/.made-by-flowtract-setup" ] || [ -f "$1/.made-by-flowtract-install" ]; }; }
+there() { [ -e "$1" ] || [ -L "$1" ]; }
+
+[ -z "$version" ] || is_name "$version" || fail "not a version: $version"
+used=""
+if there "$current"; then
+  used=$(readlink "$current" 2>/dev/null || true)
+  case $used in versions/*) is_name "${used#versions/}" || used="" ;; *) used="" ;; esac
+  [ -n "$used" ] || [ "$uninstall" = yes ] || fail "$current is there and is not the link this script makes; nothing was changed"
+fi
 
 if [ "$uninstall" = yes ]; then
   if [ "$named" = yes ]; then
     [ "$all" = no ] || fail "--all removes everything; leave --version out"
     [ "$used" != "versions/$version" ] || fail "version $version is the one in use; change to another one first, or leave --version out to remove all"
-    [ -d "$versions/$version" ] || fail "version $version is not installed in $versions"
+    there "$versions/$version" || fail "version $version is not installed in $versions"
+    is_version "$versions/$version" || fail "$versions/$version is not a version this script installed; nothing was removed"
     rm -rf "${versions:?}/$version"
     echo "removed: $versions/$version"
     exit 0
   fi
-  rm -f "$current"
-  rm -rf "${versions:?}"
-  echo "removed: $versions and $current"
+  # removes $2 if the test $1 says that it is ours
+  take() {
+    there "$2" || return 0
+    if "$1" "$2"; then rm -rf "$2"; echo "removed: $2"; else echo "left: $2 (not made by this script or flowtract setup)"; fi
+  }
+  is_used() { [ -n "$used" ]; }
+  is_lock() { [ ! -L "$1" ] && [ -f "$1" ] && [ ! -s "$1" ]; }
+  take is_used "$current"
+  for d in "$versions"/.flowtract-new-*; do take is_marked "$d"; done
+  for d in "$versions"/*; do take is_version "$d"; done
+  rmdir "$versions" 2>/dev/null || true
   if [ "$all" = yes ]; then
-    rm -rf "${home:?}/toolchains" "${home:?}/setup" "${home:?}/setup.lock"
-    echo "removed: $home/toolchains"
+    for d in "$home/toolchains"/* "$home/flowtract-setup-work"; do take is_marked "$d"; done
+    take is_lock "$home/flowtract-setup.lock"
+    rmdir "$home/toolchains" 2>/dev/null || true
   elif [ -d "$home/toolchains" ]; then
     echo "left: $home/toolchains, the Lean toolchain of flowtract setup (--uninstall --all removes it too)"
   fi
@@ -77,9 +98,14 @@ if [ -x "$versions/$version/bin/flowtract" ]; then
 else
   [ ! -e "$versions/$version" ] || fail "$versions/$version is there and is not complete; look at it, remove it and try again"
   mkdir -p "$versions"
-  work=$(mktemp -d "$versions/.new-XXXXXX")
+  # what a run that was killed left here more than a day ago (a younger one may belong to a run going on now)
+  for d in "$versions"/.flowtract-new-*; do
+    if is_marked "$d" && [ -n "$(find "$d" -prune -mtime +0)" ]; then rm -rf "$d"; fi
+  done
+  work=$(mktemp -d "$versions/.flowtract-new-XXXXXX")
   trap 'rm -rf "$work"' EXIT
   trap 'exit 1' HUP INT TERM
+  : >"$work/.made-by-flowtract-install"
   for file in "$archive.sha256" "$archive"; do
     if [ -n "$from" ]; then
       cp "$from/$file" "$work/$file" || fail "$from has no $file"
@@ -102,13 +128,20 @@ else
   fi
   # before it is put in its place: does this system start it?
   "$work/$top/bin/flowtract" --version >/dev/null || fail "this system does not start the program; the message is above. Nothing was installed"
-  mv "$work/$top" "$versions/$version"
+  # another run may have put it there meanwhile: then that one is used (mv would move this one into it)
+  if ! there "$versions/$version"; then
+    mv "$work/$top" "$versions/$version"
+    rm -rf "${versions:?}/$version/$top"
+  fi
+  is_version "$versions/$version" || fail "$versions/$version is not complete; look at it, remove it and try again"
 fi
 
-ln -sfn "versions/$version" "$current"
+# (it can fail while another run makes the same link)
+[ "$used" = "versions/$version" ] || ln -sfn "versions/$version" "$current" || [ "$(readlink "$current")" = "versions/$version" ] || fail "$current could not be made"
 "$current/bin/flowtract" --version
 echo
 [ -z "$used" ] || [ "$used" = "versions/$version" ] || echo "Before, ${used#versions/} was in use. It stays; to remove it: sh install.sh --uninstall --version ${used#versions/}"
 echo "Installed in $versions/$version. Nothing else was changed. For this session, and in the start-up file of your shell to keep it:"
 echo "  export PATH=\"$current/bin:\$PATH\""
+[ -z "${FLOWTRACT_HOME:-}" ] || echo "  export FLOWTRACT_HOME=\"$home\"    (as now; without it a later flowtract does not find the toolchain)"
 echo "Then, once: flowtract setup"

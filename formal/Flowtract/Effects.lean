@@ -19,7 +19,7 @@ The permission (`allowed`) is stated **per operation**:
 | `docs-site` | generated catalog data | the assembled catalog | nothing |
 | `init` | nothing but whether its files are already in the output directory | the files of a new project, each only where no file is (`Flowtract.Setup.init_writes_nothing_over`) | nothing |
 | `upgrade` | `lakefile.toml`, `lakefile.lean` (whether it is there) and `lean-toolchain` of the project | with `--apply yes` only, `lakefile.toml` and `lean-toolchain` of the project (`amend_only_upgrade_apply`) | nothing |
-| `setup` | whether a toolchain, elan and curl are there; an archive that is handed over | Flowtract's own directory for the user, or, through elan, one toolchain of elan (`setup_effects`, `Provision.writes_confined`) | elan or curl, for one toolchain, and not with `--plan yes` |
+| `setup` | whether a toolchain, elan and curl are there, and whether the toolchain starts (`askToolchain`); an archive that is handed over | Flowtract's own directory for the user, or, through elan, one toolchain of elan (`setup_effects`, `Provision.writes_confined`) | elan or curl, for one toolchain, and not with `--plan yes` |
 
 Proved about the permission:
 
@@ -458,6 +458,13 @@ inductive Effect where
   意味: `setup` の手順 `step` を行うこと。このリリースのツールチェーンのために elan か curl を起動するか、
   手順ごとに決まっている場所（`Provision.Step.writes`）に書く。 -/
   | provision (step : Provision.Step)
+  /-- Ask the toolchain that was found whether it starts: its own `lean` and `lake`, each started with
+  `--version`. They are the programs in the directory of the toolchain, not the launcher of elan, so nothing is
+  fetched.
+
+  意味: 見つけたツールチェーンの `lean` と `lake` を `--version` で起動して、動くかどうかを確かめること。elan の起動プログラムでは
+  なく、ツールチェーンのディレクトリにあるものを動かすので、何も取得しない。 -/
+  | askToolchain
   deriving DecidableEq
 
 /-- 意味: 働きかけの大分類。手元のファイルの読み取り、手元のファイルへの書き込み、外部との
@@ -501,6 +508,7 @@ def Effect.cls : Effect → EffectClass
   | .spawn .. => .execution
   | .amendProject .. => .projectAmend
   | .provision _ => .provisioning
+  | .askToolchain => .execution
 
 /-- A plain file name: letters, digits, `-`, `_`, `.`; not empty, not `.` or `..`.
 
@@ -737,6 +745,7 @@ def allowed (g : Grant) : Effect → Bool
     g.invocation.operation == .upgrade && g.invocation.get .apply == some "yes" &&
       g.invocation.get .project == some project && upgradeFiles.contains name
   | .provision _ => g.invocation.operation == .setup && g.invocation.get .plan == none
+  | .askToolchain => g.invocation.operation == .setup
 
 /-- Everything an operation did is permitted. The obligation of the implementation.
 
@@ -773,12 +782,14 @@ theorem provision_only_setup (g : Grant) (s : Provision.Step) :
     allowed g (.provision s) = true ↔ g.invocation.operation = .setup ∧ g.invocation.get .plan = none := by
   simp [allowed]
 
-/-- 題名: setup は、出力先にも、ビルド領域にも、プロジェクトにも書かず、ほかのプログラムを起動しない
+/-- 題名: setup は、出力先にも、ビルド領域にも、プロジェクトにも書かない。計画の手順のほかに起動するのは、見つけたツールチェーンの lean と lake に版を聞くときだけである
 
-**What `setup` may do** is to read the archive it is handed, and the steps of its plan. -/
+**What `setup` may do** is to read the archive it is handed, to ask the toolchain it found whether it starts,
+and the steps of its plan. -/
 theorem setup_effects (g : Grant) (h : g.invocation.operation = .setup) (e : Effect)
     (he : allowed g e = true) :
-    (∃ dir name, e = .readFile dir name ∧ g.invocation.get .archive = some dir) ∨ ∃ s, e = .provision s := by
+    (∃ dir name, e = .readFile dir name ∧ g.invocation.get .archive = some dir) ∨ e = .askToolchain ∨
+      ∃ s, e = .provision s := by
   cases e <;> simp_all [allowed, writable, writes, builds, programs, looksAtPackages, mayStart, readRoots, reads]
 
 /-- 題名: どの呼び出しのもとでも、外部との通信は許されない
@@ -823,7 +834,7 @@ theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     simp only [allowed, Bool.and_eq_true] at h
     exact ⟨d, n, h.1, Or.inr (Or.inr rfl)⟩
   | readFile _ _ | readOutput _ _ | removeRecorded _ _ | network _ | spawn _ | writeArea _ _
-  | clearArea _ | fillArea _ _ | lookAtPackages _ _ | handOver _ | amendProject _ _ | provision _ => cases he
+  | clearArea _ | fillArea _ _ | lookAtPackages _ _ | handOver _ | amendProject _ _ | provision _ | askToolchain => cases he
 
 /-- 題名: （ビルド領域の外の）手元のファイルへの許される書き込みは、呼び出しが指定した出力先か保存先のディレクトリへの、通常のファイル名（docs では、通常の名前だけからなる相対パスも）での作成・置き換えだけである
 
@@ -1060,7 +1071,7 @@ theorem permitted_safe (g : Grant) (trace : List Effect) (h : Permitted g trace)
   | network d => cases this
   | readFile _ _ | createFile _ _ | replaceFile _ _ | replaceGenerated _ _ | spawn _
   | readOutput _ _ | removeRecorded _ _ | writeArea _ _ | clearArea _ | fillArea _ _
-  | lookAtPackages _ _ | handOver _ | amendProject _ _ | provision _ =>
+  | lookAtPackages _ _ | handOver _ | amendProject _ _ | provision _ | askToolchain =>
     simp [Effect.cls]
 
 /-! ## The build area -/
@@ -1101,7 +1112,7 @@ theorem area_confined (g : Grant) (e : Effect) (he : e.cls = .buildArea)
     exact ⟨h.1, p, h.2, Or.inr (Or.inl ⟨ps, rfl⟩)⟩
   | readFile _ _ | readOutput _ _ | removeRecorded _ _ | createFile _ _ | replaceFile _ _
   | replaceGenerated _ _ | network _ | spawn _ | lookAtPackages _ _ | handOver _
-  | amendProject _ _ | provision _ => cases he
+  | amendProject _ _ | provision _ | askToolchain => cases he
 
 /-- 題名: ビルド領域への働きかけが許されるのは、verify・check・instruct・translate・assess だけである
 

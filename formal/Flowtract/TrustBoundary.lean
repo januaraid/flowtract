@@ -1032,6 +1032,13 @@ formal model. What it rests on and does not establish:
   basis `syntaxOnly`), and that the obstacles seen after a provisional declaration of an unknown
   function (basis `provisional`) are those of the statement with the real function. None of
   these can put a target within the range.
+* **The toolchain (`flowtract setup`).** `Provision` proves what follows from the facts and from the steps as
+  modelled. Trusted: that the shell finds the facts as they are (a toolchain is ready if the `lean` and the
+  `lake` in its directory start and answer with its version; another damaged file is not seen), that a directory
+  with the mark of `setup`, or an empty one, was made by `setup`, that elan, curl, the unpacking and the file
+  operations do what `Provision.Step.run` says, that nothing else changes the two directories between the
+  look under the lock and the removal, and that the SHA-256 written in `Provision.archive` are those of the
+  archives the publisher of Lean made. Where elan fetches, Flowtract compares no SHA-256.
 * **The Lean rendering.** That the Lean source of `Delivered.render` elaborates to the
   model it was rendered from is checked by building the rendering of the fixture, not
   proved.
