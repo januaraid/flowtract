@@ -35,15 +35,72 @@ reading_phrase unacceptedOf (table : List Adapter.Field) (v : Adapter.Json) :
   note "オブジェクトでないか、表に無いキーを持つか、意味を定めていない機能のキーが既定値以外の値を持つ。"
   := Adapter.Unaccepted table v
 reading_phrase dataformNestedObjects (t : Adapter.Json) : "Dataform のテーブル{t}の中の、キーを調べるオブジェクトの一覧（キーの表と値の組）"
-  note "target、canonicalTarget、dependencyTargets の要素、actionDescriptor、その columns の要素。"
+  note "target、canonicalTarget、dependencyTargets の要素、actionDescriptor、その columns の要素、bigquery、その additionalOptions。"
   := Adapter.Dataform.nestedObjects t
-reading_phrase dbtNestedObjects (e : Adapter.Json) : "dbt のモデル{e}の中の、キーを調べるオブジェクトの一覧（キーの表と値の組）"
-  note "depends_on と、columns の各列の記述。" := Adapter.Dbt.nestedObjects e
+reading_phrase dbtNestedObjects (custom : Bool) (e : Adapter.Json) : "dbt のモデル{e}の中の、キーを調べるオブジェクトの一覧（キーの表、場所、値の組、規則が知らないキーを受け入れるか：{custom}）"
+  note "depends_on、columns の各列の記述、設定の contract・フック・partition_by。" := Adapter.Dbt.nestedObjects custom e
 reading_phrase dataformWithVersion (j : Adapter.Json) (v : String) : "{j}のツールの版の値だけを{v}に置き換えた文書"
   := Adapter.Dataform.withVersion j v
 reading_phrase namesVersionOf (s : String) : "{s}が版の表記として読めるか（数字を含むか）の判定値" := Adapter.namesVersion s
 reading_phrase dbtVersionOf (m : Adapter.Json) : "dbt のマニフェスト{m}に書かれた版" := Adapter.Dbt.version m
 reading_noun dbtConfirmedVersions : "調べた dbt の版の一覧" := Adapter.Dbt.confirmedVersions
+
+reading_noun dataformAllFields : "Dataform の読み取りが使うキーの表のすべて" := Adapter.Dataform.allFields
+reading_noun dbtAllFields : "dbt の読み取りが使うキーの表のすべて" := Adapter.Dbt.allFields
+reading_phrase fieldKeyOf (f : Adapter.Field) : "{f}のキーの名前" := f.key
+reading_phrase fieldRecordOf (f : Adapter.Field) : "{f}がツールの記録（設定ではないもの）かどうか" := f.record
+reading_phrase fieldWhyOf (f : Adapter.Field) : "{f}の分類の理由" := f.why
+reading_phrase fieldSettingOf (f : Adapter.Field) : "{f}の分類（影響なし・結果・実行・拒否のどれか）" := f.setting
+reading_phrase dataformTablePremises (t : Adapter.Json) : "Dataform のテーブル{t}の設定が伴う、確認する事実の一覧（設定と文）" := Adapter.Dataform.tablePremises t
+reading_phrase dbtModelPremises (custom : Bool) (e : Adapter.Json) : "dbt のモデル{e}の設定が伴う、確認する事実の一覧（設定と文、規則が知らないキーを受け入れるか：{custom}）" := Adapter.Dbt.modelPremises custom e
+reading_phrase dbtCustomAllowed (m : Adapter.Json) : "マニフェスト{m}で、規則が知らない設定を受け入れてよいか" := Adapter.Dbt.customAllowed m
+reading_phrase dbtContextCustom (c : Adapter.Dbt.Context) : "{c}で、規則が知らない設定を受け入れてよいか" := c.custom
+reading_phrase dbtContextOf (m : Adapter.Json) : "マニフェスト{m}から作った、ノードを読むときの文脈" := Adapter.Dbt.contextOf m
+reading_phrase warningNode (w : Adapter.Warning) : "{w}が関わるノードの名前" := w.node
+reading_phrase warningConfirm (w : Adapter.Warning) : "{w}が確認を求める文" := w.confirm
+reading_phrase dataformTextsOf (t : Adapter.Json) (k : String) : "{t}のキー{k}に書かれた文字列の一覧" := Adapter.Dataform.textsOf t k
+reading_phrase blankTextOf (s : String) : "{s}が空白だけかどうか" := Adapter.blankText s
+reading_phrase dataformOperationNode (a : Adapter.Json) : "Dataform の operations の要素{a}から読み取ったノード" := Adapter.Dataform.operationNode a
+reading_phrase dataformSourceProblems (j a : Adapter.Json) : "{a}が依存する宣言のうち規則に合わないものの理由の一覧（文書は{j}）" := Adapter.Dataform.sourceProblems j a
+reading_phrase dataformDeclarationProblems (d : Adapter.Json) : "Dataform の宣言{d}が規則に合わない理由の一覧" := Adapter.Dataform.declarationProblems d
+reading_noun dataformOtherSections : "ノートブックなど、そのほかのアクションの節の名前と種別の名前の一覧" := Adapter.Dataform.otherSections
+reading_phrase dataformTargetName (x : Adapter.Json) : "対象の記述{x}が表す名前（読めなければ値なし）" := Adapter.Dataform.targetName x
+reading_phrase rawNodeWithReasons (reasons : List (String × String)) (n : Adapter.RawNode) : "{n}に、対応範囲外の理由{reasons}を加えたもの" := Adapter.RawNode.withReasons reasons n
+reading_phrase rawNodeRuns (n : Adapter.RawNode) : "{n}の、実行の種類ごとに送るジョブ" := n.runs
+reading_phrase runsCreate (r : Adapter.Runs) : "{r}のうち、作成の実行のジョブの一覧" := r.create
+reading_phrase runsRefresh (r : Adapter.Runs) : "{r}のうち、全件更新の実行のジョブの一覧" := r.refresh
+reading_phrase runsIncremental (r : Adapter.Runs) : "{r}のうち、増分更新の実行のジョブの一覧" := r.incremental
+reading_phrase runsOn (r : Adapter.Runs) (p : Adapter.RunPath) : "{r}のうち、{p}の実行のジョブの一覧" := r.on p
+reading_phrase runsSqls (r : Adapter.Runs) : "{r}が本体の文のほかに送る SQL の一覧（役割と文字列）" := r.sqls
+reading_noun pieceMain : "本体の文" := Adapter.Piece.main
+reading_phrase pieceSql (role : Adapter.Role) (s : String) : "{role}として送る SQL {s}" := Adapter.Piece.sql role s
+reading_phrase pieceSqlFn (role : Adapter.Role) : "SQL を{role}として送る部分にする関数" := Adapter.Piece.sql role
+reading_noun runPathWord : "実行の種類" := Adapter.RunPath
+reading_noun roleBefore : "クエリの前の SQL" := Adapter.Role.before
+reading_noun roleAfter : "クエリの後の SQL" := Adapter.Role.after
+reading_noun roleHeader : "sql_header" := Adapter.Role.header
+reading_noun roleOperation : "操作の本体" := Adapter.Role.operation
+reading_phrase dbtRunsOf (fr : Option Adapter.Json) (e : Adapter.Json) : "dbt のモデル{e}の、実行の種類ごとに送るジョブ（全件更新のマニフェストは{fr}）" := Adapter.Dbt.runsOf fr e
+reading_phrase dbtHookSql (key : String) (e : Adapter.Json) : "dbt のモデル{e}の、名前{key}のフックのうち実行されるものの SQL の一覧（書かれた順）" := Adapter.Dbt.hookSql key e
+reading_phrase dbtHooksOf (key : String) (e : Adapter.Json) : "dbt のモデル{e}に書かれた、名前{key}のフックの一覧" := Adapter.Dbt.hooksOf key e
+reading_phrase dbtHookRuns (h : Adapter.Json) : "フック{h}が実行されるか（transaction が false でないか）" := Adapter.Dbt.hookRuns h
+reading_phrase hookTextOf (rel raw : String) : "フックの SQL {raw}の、テーブルの名前{rel}を埋めた文字列（実行時に展開される Jinja が残れば値なし）" := Adapter.hookText rel raw
+reading_phrase dbtRelationOf (e : Adapter.Json) : "dbt のモデル{e}のテーブルの名前（SQL に書く形）" := Adapter.Dbt.relationOf e
+reading_phrase dbtSettingProblems (e : Adapter.Json) : "dbt のモデル{e}の設定のうち、送られる SQL を成果物から正確に決められないものの一覧" := Adapter.Dbt.settingProblems e
+reading_phrase dbtSourceProblems (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}が依存するソースのうち規則に合わないものの理由の一覧（文脈は{c}）" := Adapter.Dbt.sourceProblems c e
+reading_phrase dbtSentQuery (k : Dependency.NodeKind) (e : Adapter.Json) (code : String) : "種別{k}の dbt のモデル{e}の、コンパイル済みコード{code}から送られるクエリ"
+  note "契約を強制するテーブルと増分更新のモデルでは、契約の列を選ぶ形に包む。" := Adapter.Dbt.sentQuery k e code
+reading_phrase dbtSentQueryFn (k : Dependency.NodeKind) (e : Adapter.Json) : "コンパイル済みコードを、種別{k}の dbt のモデル{e}が送るクエリにする関数" := Adapter.Dbt.sentQuery k e
+reading_phrase contractQueryFn (cs : List Adapter.ContractColumn) : "クエリを、契約の列{cs}を選ぶ形に包む関数（契約の列が無ければそのまま）" := Adapter.contractQuery cs
+reading_phrase dbtContractOf (e : Adapter.Json) : "dbt のモデル{e}が強制する契約の列の一覧（強制しなければ空）" := Adapter.Dbt.contractOf e
+reading_phrase dbtConfigTable (custom : Bool) (e : Adapter.Json) : "dbt のモデル{e}の設定のキーの表（規則が知らないキーを受け入れるか：{custom}）" := Adapter.Dbt.configTable custom e
+reading_phrase dbtColumnEntries (e : Adapter.Json) : "dbt のモデル{e}の列の記述の一覧" := Adapter.Dbt.columnEntries e
+reading_noun dbtColumnFields : "dbt の列の記述のキーの表" := Adapter.Dbt.columnFields
+reading_phrase dbtKeysKnown (e : Adapter.Json) : "dbt のモデル{e}の設定と列の記述に、規則の知らないキーが無い" := Adapter.Dbt.KeysKnown e
+reading_phrase dbtStatementOf (inc : Option Adapter.Json) (e : Adapter.Json) : "dbt のモデル{e}の、更新の文を書くもとになる宣言（増分の状態のマニフェストは{inc}）" := Adapter.Dbt.statementOf inc e
+reading_phrase dataformStatementOf (t : Adapter.Json) : "Dataform のテーブル{t}の、更新の文を書くもとになる宣言" := Adapter.Dataform.statementOf t
+reading_phrase rawIncrementalStatement (i : Adapter.RawIncremental) : "{i}の、更新の文を書くもとになる宣言" := i.statement
+reading_phrase declaredSettled (u : Adapter.DeclaredUpdate) (s : Adapter.UpdateStatement) : "{u}に、更新の文の宣言{s}のほかの部分を反映した更新" := Adapter.DeclaredUpdate.settled u s
 
 /-! ## Accepted statements -/
 

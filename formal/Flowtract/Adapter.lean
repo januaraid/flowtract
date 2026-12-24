@@ -249,6 +249,10 @@ structure RawNode where
 def RawNode.orderedBy (names : List String) (n : RawNode) : RawNode :=
   { n with declaredDeps := n.declaredDeps.filter (¬ names.contains ·), ordering := n.declaredDeps.filter names.contains }
 
+/-- 意味: ノードに、対応範囲の外にある理由を加えたもの（読む相手の宣言についての理由など）。 -/
+def RawNode.withReasons (reasons : List (String × String)) (n : RawNode) : RawNode :=
+  { n with declaredUnsupported := n.declaredUnsupported ++ reasons }
+
 /-- 意味: 読み取ったノードの、コンパイル済みの定義（識別値を計算する対象）。 -/
 def RawNode.definition (n : RawNode) : Definition :=
   ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.notNull⟩
@@ -288,6 +292,27 @@ def RawNode.unsupported (n : RawNode) : List (String × String) :=
 
 /-- 意味: 順序だけの依存を分けても、対応範囲の外にある理由は変わらない。 -/
 theorem RawNode.orderedBy_unsupported (names : List String) (n : RawNode) : (n.orderedBy names).unsupported = n.unsupported := rfl
+
+/-- 題名: 理由を加えても、もとの理由は残り、加えた理由も挙がる
+
+変数:
+* `reasons` — 加える理由。例: 読む相手の宣言の知らないキー
+* `n` — ノード。例: `p.mart.sales`
+* `x` — 理由一つ。例: （`unknown key: region`、`"eu"`） -/
+theorem RawNode.withReasons_unsupported (reasons : List (String × String)) (n : RawNode) (x : String × String) :
+    x ∈ (n.withReasons reasons).unsupported ↔ x ∈ n.unsupported ∨ x ∈ reasons := by
+  simp only [RawNode.unsupported, RawNode.withReasons, RawNode.updateUnsupported, List.mem_append]
+  constructor
+  · rintro ((h | h | h) | h)
+    · exact .inl (.inl (.inl h))
+    · exact .inl (.inl (.inr h))
+    · exact .inr h
+    · exact .inl (.inr h)
+  · rintro (((h | h) | h) | h)
+    · exact .inl (.inl h)
+    · exact .inl (.inr (.inl h))
+    · exact .inr h
+    · exact .inl (.inr (.inr h))
 
 /-- The content of an extraction: what the verification is about.
 
@@ -1018,13 +1043,23 @@ def closureUnsupported (e : Content) (C : List String) : List (String × String 
     | some n => n.unsupported.map fun f => (name, f.1, f.2)
     | none => []
 
-/-- The nodes of the extraction outside a closure that are not supported nodes, each with
-the reasons: its kind (an operation, a hook, a test, …) or a declared feature without
-formal meaning (statements run before or after a query, …). Their SQL is not analysed by
+/-- What a node outside a closure may do besides writing its own table from its query.
+
+意味: 閉包の外のノードについて、読み取りが中身を確かめていないもの（理由の名前、内容）。対応範囲の外にある
+理由と、クエリの前後に実行する SQL。操作の本体の SQL は、種別が理由になるので、別には挙げない。
+
+例: `pre_hook` を持つ dbt のモデルでは、（`SQL run beside the query (before)`、その SQL）。 -/
+def RawNode.unanalysed (n : RawNode) : List (String × String) :=
+  n.unsupported ++ ((n.runs.sqls.filter (·.1 != .operation)).map fun p =>
+    ("SQL run beside the query (" ++ p.1.name ++ ")", p.2)).eraseDups
+
+/-- The nodes of the extraction outside a closure that may do more than write their own table, each with
+the reasons: its kind (an operation, a hook, a test, …), a declared feature without
+formal meaning, or SQL run before or after its query. That SQL is not analysed by
 the reading, so whether one of them writes a table of the closure is **not known**.
 
 意味: 依存閉包 `C` の外にあるノードのうち、対応しているノードでないもの（種別が対応していない、
-または意味を定めていない機能を宣言している）の一覧（ノードの名前、理由の名前、内容）。こうした
+または意味を定めていない機能を宣言している）と、クエリの前後に SQL を実行するものの一覧（ノードの名前、理由の名前、内容）。こうした
 ノード（操作、フック、テスト、前後に文を実行するテーブルなど）の SQL は、読み取りでは解析しない
 ので、閉包の中のテーブルに書き込むかどうかは分からない。「書き込まない」とは言えないものの一覧で
 あり、「書き込む」ものの一覧ではない。
@@ -1033,22 +1068,27 @@ the reading, so whether one of them writes a table of the closure is **not known
 （その名前、`node kind`、`operation`）。 -/
 def outsideUnanalysed (e : Content) (C : List String) : List (String × String × String) :=
   (e.nodes.filter fun n => !C.contains n.name).flatMap fun n =>
-    n.unsupported.map fun f => (n.name, f.1, f.2)
+    n.unanalysed.map fun f => (n.name, f.1, f.2)
 
-/-- 題名: 依存閉包の外にあって対応範囲外の理由を持つノードは、理由ごとに、解析していないノードの一覧に挙がる
+/-- 題名: 依存閉包の外にあるノードの、対応範囲外の理由と、クエリの前後に実行する SQL は、どれも、解析していないものの一覧に挙がる
 
-**閉包の外にあって対応しているノードでないものは、理由とともに、すべて一覧に挙がる。**
+**閉包の外にあって対応しているノードでないものと、クエリの前後に SQL を実行するものは、理由とともに、すべて
+一覧に挙がる。**
 
 変数:
 * `e` — 読み取った内容。例: テーブル `staging.order_events_log` と操作 `op_purge_old_events`
 * `C` — 対象の依存閉包。例: `staging.order_events_log`
 * `n` — 閉包の外にあるノード。例: 操作 `op_purge_old_events`
-* `f` — そのノードが対応範囲の外にある理由の一つ。例: （`node kind`、`operation`） -/
+* `f` — そのノードが対応範囲の外にある理由の一つ。例: （`node kind`、`operation`）
+* `p` — そのノードがクエリの前後に実行する SQL の、役割と文字列。例: `pre_hook` の `delete` 文 -/
 theorem outsideUnanalysed_complete (e : Content) (C : List String) (n : RawNode)
-    (hn : n ∈ e.nodes) (hC : n.name ∉ C) (f : String × String) (hf : f ∈ n.unsupported) :
-    (n.name, f.1, f.2) ∈ outsideUnanalysed e C := by
-  refine List.mem_flatMap.2 ⟨n, List.mem_filter.2 ⟨hn, ?_⟩, List.mem_map.2 ⟨f, hf, rfl⟩⟩
-  simpa using hC
+    (hn : n ∈ e.nodes) (hC : n.name ∉ C) :
+    (∀ f ∈ n.unsupported, (n.name, f.1, f.2) ∈ outsideUnanalysed e C) ∧
+    ∀ p ∈ n.runs.sqls, p.1 ≠ .operation → ∃ why, (n.name, why, p.2) ∈ outsideUnanalysed e C := by
+  have hin : ∀ f ∈ n.unanalysed, (n.name, f.1, f.2) ∈ outsideUnanalysed e C := fun f hf =>
+    List.mem_flatMap.2 ⟨n, List.mem_filter.2 ⟨hn, by simpa using hC⟩, List.mem_map.2 ⟨f, hf, rfl⟩⟩
+  refine ⟨fun f hf => hin f (List.mem_append_left _ hf), fun p hp hr => ⟨_, hin (_, p.2) (List.mem_append_right _
+    (List.mem_eraseDups.2 (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, by simpa using hr⟩, rfl⟩)))⟩⟩
 
 /-! ## The verifications see the common graph only -/
 

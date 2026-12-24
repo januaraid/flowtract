@@ -161,17 +161,18 @@ theorem update_mapping :
   decide
 
 open Adapter in
-/-- 題名: 例: Dataform のノードの知らないキーと意味の無い機能のキーは、形式的な意味の無い機能の宣言として挙がる
+/-- 題名: 例: Dataform のノードの知らないキーと、対応していない機能のキーは、対応範囲外の理由として挙がり、前処理の文は挙がらない
 
-**An unknown key is reported, a feature at its default is not.** A Dataform table with
-`preOps` and with a key the rules do not know: both are reported; `disabled: false` is not. -/
+**An unknown key and a feature that is not supported are reported.** A Dataform table with
+`preOps`, disabled, and with a key the rules do not know: the last two are reported; `preOps` is not
+a reason, its text is delivered. -/
 theorem unknown_key_reported :
     (Dataform.tableNode (.obj
       [ ("type", .str "table"), ("enumType", .str "TABLE"),
         ("target", .obj [("database", .str "p"), ("schema", .str "mart"), ("name", .str "t")]),
-        ("query", .str "select 1"), ("disabled", .bool false),
+        ("query", .str "select 1"), ("disabled", .bool true),
         ("preOps", .arr [.str "DECLARE x INT64"]), ("newSetting", .bool true) ])).declaredUnsupported =
-      [("preOps", "[\"DECLARE x INT64\"]"), ("unknown key: newSetting", "true")] := by
+      [("disabled", "true"), ("unknown key: newSetting", "true")] := by
   decide
 
 open Adapter in
@@ -194,15 +195,15 @@ def readInput (framework : String) (extra : List (String × Json)) : ReadInput :
             ("query", .str "select * from `p.raw.s`") ] ++ extra)]) ]), ""⟩], []⟩] }
 
 open Adapter in
-/-- 題名: 例: 小さな Dataform 成果物の read は、そのままなら 0、dbt として指定すれば 3、対象に前処理の文があれば 4 で終わる
+/-- 題名: 例: 小さな Dataform 成果物の read は、そのままなら 0、dbt として指定すれば 3、対象に対応していない設定があれば 4 で終わる
 
 **The operation `read` on a small artifact.** Read as it is, the answer is delivered
-(exit code 0). Named as a dbt artifact it is unusable input (3). With statements run
-before the query in the table that is the target it is unsupported (4). -/
+(exit code 0). Named as a dbt artifact it is unusable input (3). When the table that is
+the target is disabled it is unsupported (4). -/
 theorem read_outcomes :
     exitCode (readAnswer (readInput "dataform" [])).outcome = 0 ∧
     exitCode (readAnswer (readInput "dbt" [])).outcome = 3 ∧
-    exitCode (readAnswer (readInput "dataform" [("preOps", .arr [.str "DECLARE x INT64"])])).outcome
+    exitCode (readAnswer (readInput "dataform" [("disabled", .bool true)])).outcome
       = 4 := by
   decide
 

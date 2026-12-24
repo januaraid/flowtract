@@ -321,7 +321,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     artifacts := i.read.artifacts.flatMap fun a =>
       a.files.map (fun x => (a.option, x.name, x.sha256)) ++ a.texts.map (fun t => (a.option, t.path, t.sha256))
     exchanges := p.exchanges
-    warnings := f.static.report.reading.warnings
+    warnings := f.static.report.reading.warnings.filter fun w => w.node.isEmpty || f.static.tr.closure.contains w.node
     readingPremises := Adapter.outsidePremises f.static.report.reading
     notAnalysed := f.static.tr.outside }
 

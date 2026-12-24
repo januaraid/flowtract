@@ -243,13 +243,16 @@ establish and that have to be confirmed outside Flowtract.
 外で確認しなければならないことの一覧（決まった文）。成果物が、実行されるプロジェクトの公式の
 コンパイル結果そのものであること。依存閉包の外の処理（閉包の外のアクション・フック、ほかの
 プロジェクト、手作業の変更）が、閉包のテーブルに干渉しないこと。テーブルを作る・更新する処理が、
-枠組みの標準のものであること。dbt では、どのコンパイル結果がどの状態のものかという申告が正しい
-こと。ツールの版が調べた版でなければ、互換性。対象ごとに挙げる具体的な事項（マクロ、版など）は
+枠組みの標準のものであること。閉包のノードが、依存の順に、すべて成功すること。期限によって行やテーブルが
+消えないこと。dbt では、どのコンパイル結果がどの状態のものかという申告が正しい
+こと。ツールの版が調べた版でなければ、互換性。ノードごとに挙げる具体的な事項（設定、マクロ、版など）は
 `Reading.warnings` にある。これらは、成り立つことを Flowtract が確かめた事項ではない。 -/
 def outsidePremises (r : Reading) : List String :=
   [ "The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.",
     noInterferencePremise,
-    "The statements that create and update the tables are the standard ones of the framework for the declared update (creation and full refresh replace the table by the result of the query; append inserts; merge by key updates and inserts). Flowtract verifies the compiled queries under this update model, not the statements the framework generates." ] ++
+    "The statements that create and update the tables are the standard ones of the framework for the declared update (creation and full refresh replace the table by the result of the query; append inserts; merge by key updates and inserts). Flowtract verifies the compiled queries under this update model, not the statements the framework generates.",
+    "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
+    "Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts." ] ++
   (if r.extraction.framework = .dbt then
     [ "dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).",
       "dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering)." ]

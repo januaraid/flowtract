@@ -215,6 +215,8 @@ def nodeJ (info : List NodeInfo) (n : RawNode) : Lean.Json :=
         | none => .null),
       ("relation", .str n.relation), ("runs", ofSpec n.runs.toJson), ("notNull", strs n.notNull),
       ("unsupported", features n.unsupported),
+      ("settings", .arr (((i.map (·.settings)).getD []).map fun s => Lean.Json.mkObj
+        [("key", .str s.key), ("class", .str s.cls.name), ("reason", .str s.why)]).toArray),
       ("columns", match i.bind (·.columns) with
         | some cs => .arr (cs.map fun c =>
             Lean.Json.mkObj [("name", .str c.1), ("type", .str c.2)]).toArray
@@ -280,7 +282,7 @@ def reportJ (input : ReadInput) (rep : ReadReport) : Lean.Json :=
         | none => .null),
       ("verification", .str verificationState),
       ("warnings", .arr (r.warnings.map fun w => Lean.Json.mkObj
-        [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)]).toArray),
+        [("code", .str w.code), ("node", .str w.node), ("subject", .str w.subject), ("confirm", .str w.confirm)]).toArray),
       ("outsidePremises", strs (outsidePremises r)),
       ("notes", strs rep.notes) ]
 

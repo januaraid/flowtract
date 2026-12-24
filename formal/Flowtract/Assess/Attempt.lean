@@ -30,7 +30,7 @@ structure Nodes where
   look : String → Option RawNode
   isNode : String → Bool
   external : String → Bool
-  unsupported : List RawNode
+  unanalysed : List RawNode
 
 /-- 意味: 読み取った内容の表。 -/
 def Nodes.of (e : Content) : Nodes :=
@@ -40,7 +40,7 @@ def Nodes.of (e : Content) : Nodes :=
   { look := fun x => map[x]?
     isNode := names.contains
     external := fun x => sources.contains x && !names.contains x
-    unsupported := e.nodes.filter fun n => !n.unsupported.isEmpty }
+    unanalysed := e.nodes.filter fun n => !n.unanalysed.isEmpty }
 
 theorem Nodes.of_look (e : Content) : (Nodes.of e).look = fun x => e.nodes.find? (·.name == x) :=
   funext fun x => Lookup.byName_get (fun n : RawNode => n.name) e.nodes x
@@ -83,8 +83,8 @@ def closureMissing (C : List String) : List (String × String) :=
 
 def outsideUnanalysed (C : List String) : List (String × String × String) :=
   let inside := Lookup.setOf C
-  (t.unsupported.filter fun n => !inside.contains n.name).flatMap fun n =>
-    n.unsupported.map fun f => (n.name, f.1, f.2)
+  (t.unanalysed.filter fun n => !inside.contains n.name).flatMap fun n =>
+    n.unanalysed.map fun f => (n.name, f.1, f.2)
 
 def judgeTarget (e : Content) (same : List String) (target : String) : Cli.Outcome × Option TargetReport :=
   match Adapter.resolveTarget e target with
@@ -150,13 +150,13 @@ theorem closureSources_eq (e : Content) (C : List String) :
 theorem outsideUnanalysed_eq (e : Content) (C : List String) :
     outsideUnanalysed (Nodes.of e) C = Adapter.outsideUnanalysed e C := by
   unfold outsideUnanalysed Adapter.outsideUnanalysed
-  show ((e.nodes.filter fun n => !n.unsupported.isEmpty).filter _).flatMap _ = _
+  show ((e.nodes.filter fun n => !n.unanalysed.isEmpty).filter _).flatMap _ = _
   generalize e.nodes = l
   induction l with
   | nil => rfl
   | cons n rest ih =>
     simp only [List.filter_cons, Lookup.setOf_contains] at ih ⊢
-    cases hu : n.unsupported with
+    cases hu : n.unanalysed with
     | nil => by_cases hc : C.contains n.name <;> simp_all
     | cons u us => by_cases hc : C.contains n.name <;> simp_all
 

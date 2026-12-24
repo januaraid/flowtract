@@ -121,143 +121,304 @@ def depsOf (a : Json) : List String :=
 意味: 名前を表すオブジェクト（`target`、`canonicalTarget`、`dependencyTargets` の要素）のキーの表。
 これ以外のキーは、規則が知らない、名前の一部でありうる。 -/
 def targetFields : List Field :=
-  [ { key := "database", cls := .read, shape := isStr },
-    { key := "schema", cls := .read, shape := isStr },
-    { key := "name", cls := .read, shape := isStr } ]
+  [ { key := "database", cls := .read, shape := isStr, record := true },
+    { key := "schema", cls := .read, shape := isStr, record := true },
+    { key := "name", cls := .read, shape := isStr, record := true },
+    { key := "includeDependentAssertions", cls := .noEffect
+      why := "already expanded: the assertions meant are listed as further dependencies" },
+    { key := "targetType", cls := .feature [.str "TARGET_TYPE_UNSPECIFIED"]
+      why := "whether a lakehouse table behaves like a native table cannot be determined from the compile result" } ]
 
-/-- Keys of an entry of `actionDescriptor.columns`. Not in the examined artifacts; `path`
-and `description` are the two keys of the published form of the compile result that only
-say which column is described and how. Everything else (policy tags, …) is unknown.
+/-- Keys of an entry of `actionDescriptor.columns`.
 
-意味: 列の記述（`actionDescriptor.columns` の要素）のキーの表。どの列かと、その説明だけが、効果の
-無いキーである。 -/
+意味: 列の記述（`actionDescriptor.columns` の要素）のキーの表。 -/
 def columnFields : List Field :=
-  [ { key := "path", cls := .noEffect }, { key := "description", cls := .noEffect } ]
+  [ { key := "path", cls := .noEffect, record := true },
+    { key := "description", cls := .noEffect, why := "a text attached to the column after the run" },
+    { key := "displayName", cls := .noEffect, why := "a text attached to the column after the run" },
+    { key := "tags", cls := .noEffect, why := "a text attached to the column after the run" },
+    { key := "bigqueryPolicyTags", cls := .premise [.arr []]
+        "The account that runs the pipeline may read the column unmasked: the policy tags of a column change what other queries are allowed to see, not the rows that are stored."
+      why := "column access control: the stored rows are unchanged, a reader can be refused or see masked values" } ]
 
-/-- Keys of `actionDescriptor`. Only the description of the table and the descriptions of
-its columns are without effect; any other key (labels, a compilation mode such as JIT) is
-unknown, so the table is not read as supported.
+/-- Keys of `actionDescriptor`.
 
-意味: `actionDescriptor` のキーの表。テーブルの説明と列の説明だけが、効果の無いキーである。 -/
+意味: `actionDescriptor` のキーの表。説明、ラベル、ジョブの設定だけで、行を変えるものは無い。 -/
 def descriptorFields : List Field :=
-  [ { key := "description", cls := .noEffect },
-    { key := "columns", cls := .read, shape := isArr } ]
+  [ { key := "description", cls := .noEffect, why := "a text attached to the table after the run" },
+    { key := "columns", cls := .read, shape := isArr, record := true },
+    { key := "bigqueryLabels", cls := .noEffect, why := "labels attached to the table and the job" },
+    { key := "metadata", cls := .noEffect, why := "texts written to the data catalog after the run" },
+    { key := "compilationMode", cls := .feature
+        [.str "ACTION_COMPILATION_MODE_UNSPECIFIED", .str "ACTION_COMPILATION_MODE_AOT"]
+      why := "with compilation at run time the compile result has no SQL" },
+    { key := "reservation", cls := .noEffect
+      why := "the slots the job uses; that the job can start is an outside premise of every run" },
+    { key := "jobLabels", cls := .noEffect, why := "labels attached to the job" } ]
 
-/-- What the objects inside an action declare that has no formal meaning: unknown keys of
-`target`, `canonicalTarget`, the entries of `dependencyTargets`, `actionDescriptor` and
-the entries of its `columns`.
+/-- Options of `bigquery.additionalOptions`, which are copied into the `OPTIONS` of the statement
+that creates the table.
 
-意味: アクション（テーブルや宣言）の中のオブジェクト（`target`、`canonicalTarget`、
-`dependencyTargets` の要素、`actionDescriptor` と、その `columns` の要素）について、キーの表に
-照らして、対応範囲の外にある理由を挙げる。
+意味: `bigquery.additionalOptions` に書ける、テーブルのオプションの表。これ以外のオプションは、効果を
+決めていないので断る。 -/
+def optionFields : List Field :=
+  [ { key := "description", cls := .noEffect, why := "a text attached to the table" },
+    { key := "friendly_name", cls := .noEffect, why := "a text attached to the table" },
+    { key := "labels", cls := .noEffect, why := "labels attached to the table" },
+    { key := "enable_change_history", cls := .noEffect, why := "keeps a history of changes beside the table; its rows are unchanged" },
+    { key := "kms_key_name", cls := .premise []
+        "The account that runs the pipeline may use the encryption key."
+      why := "the rows are unchanged; without access to the key the job fails" },
+    { key := "require_partition_filter", cls := .premise [.str "false"]
+        "Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."
+      why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
+    { key := "expiration_timestamp", cls := .feature []
+      why := "the table disappears at that time" },
+    { key := "partition_expiration_days", cls := .feature []
+      why := "rows of partitions older than the limit disappear, also those the run itself writes: the table is not the result of the query" },
+    { key := "default_rounding_mode", cls := .feature []
+      why := "changes the decimal values that are stored; the effect on the creating statement is not established" },
+    { key := "max_staleness", cls := .feature []
+      why := "a reader can see rows older than the last change" } ]
 
-例: `actionDescriptor` に `compilationMode` があれば、
-（`unknown key: actionDescriptor.compilationMode`、その値）。 -/
+/-- Keys of `bigquery`, for a table with (`partitioned`) or without `partitionBy`.
+
+意味: `bigquery` のキーの表。`partitioned` は `partitionBy` があるかどうかで、パーティションの有効期限と
+絞り込みの必須化は、`partitionBy` があるときだけツールが送る。 -/
+def bigqueryFields (partitioned : Bool) : List Field :=
+  [ { key := "partitionBy", cls := .premise [.str ""]
+        "An existing table of this name has the same partitioning as declared here: BigQuery refuses to replace a table by one with another partitioning, and the run fails."
+      shape := isStr
+      why := "how the rows are laid out; with INSERT_OVERWRITE it also decides which rows are replaced (part of the update statement)" },
+    { key := "clusterBy", cls := .premise [.arr []]
+        "An existing table of this name has the same clustering as declared here; otherwise replacing it can fail."
+      why := "how the rows are laid out; the rows are unchanged" },
+    { key := "updatePartitionFilter", cls := .read, shape := isStr
+      why := "part of the update statement: a row of the table outside the filter is not matched" },
+    { key := "incrementalPredicates", cls := .read, shape := isStrs
+      why := "part of the update statement: a row of the table outside the conditions is not matched" },
+    { key := "partitionExpirationDays", cls := if partitioned then .feature [] else .noEffect
+      why := if partitioned then
+          "rows of partitions older than the limit disappear, also those the run itself writes: the table is not the result of the query"
+        else "not sent: the table declares no partitioning" },
+    { key := "requirePartitionFilter", cls := if partitioned then .premise [.bool false]
+          "Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."
+        else .noEffect
+      why := if partitioned then "the rows are unchanged; a reader without a filter on the partitioning column fails"
+        else "not sent: the table declares no partitioning" },
+    { key := "additionalOptions", cls := .read, shape := Json.isObj, record := true },
+    { key := "labels", cls := .noEffect, why := "labels attached to the table" },
+    { key := "preserveGovernanceControls", cls := .noEffect
+      why := "not used by the command line tool; the managed service fills a new table with the same query and swaps the names" },
+    { key := "connection", cls := .feature [.str ""]
+      why := "an Iceberg table: the command line tool and the managed service create different things" },
+    { key := "tableFormat", cls := .feature [.str "TABLE_FORMAT_UNSPECIFIED"]
+      why := "an Iceberg table: the command line tool and the managed service create different things" },
+    { key := "fileFormat", cls := .feature [.str "FILE_FORMAT_UNSPECIFIED"]
+      why := "an Iceberg table: the command line tool and the managed service create different things" },
+    { key := "storageUri", cls := .feature [.str ""]
+      why := "an Iceberg table: the command line tool and the managed service create different things" } ]
+
+/-- 意味: アクションの `bigquery` の値（無ければ空のオブジェクト）。 -/
+def bigqueryOf (a : Json) : Json := (a.get? "bigquery").getD (.obj [])
+
+/-- 意味: パーティションの式が書かれていること。 -/
+def partitioned (a : Json) : Bool := ((bigqueryOf a).getStr? "partitionBy").any (· ≠ "")
+
+/-- 意味: 文字列が、オプションの値の場所から出ないこと。引用符と括弧が値の中で閉じ、引用符の外は英数字と
+値を書くための記号だけで、注釈を含まない。オプションの値は、そのまま SQL に書き込まれるからである。
+`q` はいまいる引用符、`depth` は開いている括弧の数。
+
+例: `"text"`、`true`、`[("team","a")]` は真。`1) as select 2 --` は偽。 -/
+def enclosed (q : Option Char) (depth : Nat) : List Char → Bool
+  | [] => q.isNone && depth == 0
+  | c :: r =>
+    match q with
+    | some k =>
+      if c == '\\' || c == '\n' || c == '\r' then false
+      else enclosed (if c == k then none else some k) depth r
+    | none =>
+      if c == '"' || c == '\'' then enclosed (some c) depth r
+      else if c == '(' || c == '[' then enclosed none (depth + 1) r
+      else if c == ')' || c == ']' then depth != 0 && enclosed none (depth - 1) r
+      else if c == '-' && r.head? == some '-' then false
+      else (c.isAlphanum || c.isWhitespace || "_.,+-:".contains c) && enclosed none depth r
+
+/-- 意味: `bigquery.additionalOptions` の値のうち、一つの値として読めないもの。 -/
+def optionProblems (options : Json) : List (String × String) :=
+  options.fields.filterMap fun kv =>
+    match kv.2.str? with
+    | some s => if !blankText s && enclosed none 0 s.toList then none
+        else some ("not a plain value: bigquery.additionalOptions." ++ kv.1, kv.2.render)
+    | none => some ("not a text: bigquery.additionalOptions." ++ kv.1, kv.2.render)
+
+/-- What the objects inside an action declare that is refused: unknown keys and refused settings of
+`target`, `canonicalTarget`, the entries of `dependencyTargets`, `actionDescriptor`, the entries
+of its `columns`, `bigquery` and its `additionalOptions`.
+
+意味: アクション（テーブルや宣言）の中のオブジェクトについて、キーの表に照らして、対応範囲の外にある
+理由を挙げる。
+
+例: `actionDescriptor` に知らないキー `futureKey` があれば、
+（`unknown key: actionDescriptor.futureKey`、その値）。 -/
 def nestedUnsupported (a : Json) : List (String × String) :=
   classifyAt targetFields "" a "target" ++ classifyAt targetFields "" a "canonicalTarget" ++
   classifyItems targetFields "" a "dependencyTargets" ++
   classifyAt descriptorFields "" a "actionDescriptor" ++
   classifyItems columnFields "actionDescriptor." ((a.get? "actionDescriptor").getD (.obj []))
-    "columns"
+    "columns" ++
+  classifyAt (bigqueryFields (partitioned a)) "" a "bigquery" ++
+  classifyAt optionFields "bigquery." (bigqueryOf a) "additionalOptions" ++
+  optionProblems (((bigqueryOf a).get? "additionalOptions").getD (.obj []))
 
 /-- Keys of every table of a supported kind.
 
 意味: 対応している種別のテーブル（`tables` の要素）に共通のキーの表。どのキーを読むか、どのキーは
-効果が無いか、どのキーは機能（既定値以外なら対応範囲外）かを定める。表に無いキーは、知らない
-キーである。 -/
+効果が無いか、どのキーは断るか（既定値以外のとき）を定める。表に無いキーは、知らないキーである。 -/
 def commonFields : List Field :=
-  [ { key := "type", cls := .read, shape := isStr, required := true },
-    { key := "enumType", cls := .read, shape := isStr, required := true },
-    { key := "target", cls := .read, shape := isTarget, required := true },
+  [ { key := "type", cls := .read, shape := isStr, required := true, record := true },
+    { key := "enumType", cls := .read, shape := isStr, required := true, record := true },
+    { key := "target", cls := .read, shape := isTarget, required := true, record := true },
     -- The name before a schema suffix or table prefix is applied; the object that is
     -- written and that the compiled SQL refers to is `target`. Its keys are still checked
     -- (`nestedUnsupported`): an unknown one would be a form of name the rules do not know.
-    { key := "canonicalTarget", cls := .noEffect, shape := Json.isObj },
-    { key := "query", cls := .read, shape := isStr, required := true },
-    { key := "dependencyTargets", cls := .read, shape := isTargets },
-    -- A disabled table is not executed: the table the SQL of others reads is not built.
-    { key := "disabled", cls := .feature [.bool false] },
-    -- Partitioning, clustering, partition filters, additional MERGE predicates, labels.
-    { key := "bigquery", cls := .feature [.obj []] },
-    -- Statements run before and after the query.
-    { key := "preOps", cls := .feature [.arr []] },
-    { key := "postOps", cls := .feature [.arr []] },
-    -- A materialized view.
-    { key := "materialized", cls := .feature [.bool false] },
-    -- Not established that it never changes what is run: only the value written when
-    -- nothing is declared is accepted.
-    { key := "hermeticity", cls := .feature [.str "NON_HERMETIC"] },
-    -- The path of the source file.
-    { key := "fileName", cls := .noEffect },
-    -- Tags select which actions a run executes (`dataform run --tags`). They change
-    -- neither the SQL of the table nor how it is updated; which actions a run includes is
-    -- outside the model for every table alike. Not in the examined artifacts: classified
-    -- from the documented meaning of the key (judgement of the implementer).
-    { key := "tags", cls := .noEffect },
-    -- Descriptions of the table and of its columns; its keys are classified by
-    -- `descriptorFields` (`nestedUnsupported`).
-    { key := "actionDescriptor", cls := .read, shape := Json.isObj } ]
+    { key := "canonicalTarget", cls := .noEffect, shape := Json.isObj, record := true },
+    { key := "query", cls := .read, shape := isStr, required := true, record := true },
+    { key := "dependencyTargets", cls := .read, shape := isTargets, record := true },
+    { key := "disabled", cls := .feature [.bool false]
+      why := "a disabled action is not run: the table is not produced from this query" },
+    { key := "bigquery", cls := .read, shape := Json.isObj, record := true },
+    { key := "preOps", cls := .read, shape := isStrs
+      why := "SQL sent before the statement that writes the table, in the same script" },
+    { key := "postOps", cls := .read, shape := isStrs
+      why := "SQL sent after the statement that writes the table, in the same script" },
+    { key := "materialized", cls := .feature [.bool false]
+      why := "a materialized view is refreshed by the engine; how fresh it is cannot be determined" },
+    { key := "hermeticity", cls := .noEffect, why := "not used when the action is run" },
+    { key := "fileName", cls := .noEffect, record := true },
+    { key := "tags", cls := .noEffect, why := "only selects which actions a run includes" },
+    { key := "actionDescriptor", cls := .read, shape := Json.isObj, record := true } ]
 
 /-- Keys of an incremental table: the common ones and the declaration of the update.
 
-意味: 増分テーブルのキーの表。共通のキーに、更新の宣言（増分クエリ、キー、方式、全件更新の禁止）と、
-増分更新に固有の機能を加えたもの。 -/
+意味: 増分テーブルのキーの表。共通のキーに、更新の宣言を加えたもの。 -/
 def incrementalFields : List Field :=
   commonFields ++
-  [ { key := "incrementalQuery", cls := .read, shape := isStr },
-    { key := "incrementalStrategy", cls := .read, shape := isStr },
-    { key := "uniqueKey", cls := .read },
-    { key := "protected", cls := .read, shape := isBool },
-    -- What happens when the columns of the query change.
-    { key := "onSchemaChange", cls := .feature [.str "IGNORE"] },
-    -- Statements run before and after the incremental query.
-    { key := "incrementalPreOps", cls := .feature [.arr []] },
-    { key := "incrementalPostOps", cls := .feature [.arr []] } ]
+  [ { key := "incrementalQuery", cls := .read, shape := isStr, record := true },
+    { key := "incrementalStrategy", cls := .read, shape := isStr, why := "the method of the update statement" },
+    { key := "uniqueKey", cls := .read, why := "the key of the update statement" },
+    { key := "where", cls := .read, shape := isStr
+      why := "the condition put around the incremental query" },
+    { key := "protected", cls := .read, shape := isBool, carried := .execution
+      why := "a full refresh does not rebuild the table" },
+    { key := "onSchemaChange", cls := .premise [.str "IGNORE"]
+        "The columns of the existing table are those of the query. Otherwise the tool fails (FAIL) or adds and removes columns of the table (EXTEND, SYNCHRONIZE), and the state after the run is another one."
+      shape := isStr
+      why := "without a difference of the columns the update is the same as with IGNORE" },
+    { key := "incrementalPreOps", cls := .read, shape := isStrs
+      why := "SQL sent before the update statement, in the same script" },
+    { key := "incrementalPostOps", cls := .read, shape := isStrs
+      why := "SQL sent after the update statement, in the same script" } ]
+
+/-- Keys of a table that is not incremental: the common ones, and the ones of an incremental table
+that the compiler can write there although nothing reads them.
+
+意味: 増分テーブルでないテーブルとビューのキーの表。`where` は、書かれていても使われない。 -/
+def plainFields : List Field :=
+  commonFields ++
+  [ { key := "where", cls := .noEffect, why := "not used: the table is not incremental" } ]
+
+/-- Keys of an operation.
+
+意味: 操作（`operations` の要素）のキーの表。 -/
+def operationFields : List Field :=
+  [ { key := "target", cls := .read, shape := isTarget, required := true, record := true },
+    { key := "canonicalTarget", cls := .noEffect, shape := Json.isObj, record := true },
+    { key := "queries", cls := .read, shape := isStrs, record := true },
+    { key := "hasOutput", cls := .read, shape := isBool, carried := .execution
+      why := "the script is declared to create the table of its target" },
+    { key := "dependencyTargets", cls := .read, shape := isTargets, record := true },
+    { key := "disabled", cls := .feature [.bool false]
+      why := "a disabled action is not run: the table is not produced by this script" },
+    { key := "hermeticity", cls := .noEffect, why := "not used when the action is run" },
+    { key := "fileName", cls := .noEffect, record := true },
+    { key := "tags", cls := .noEffect, why := "only selects which actions a run includes" },
+    { key := "actionDescriptor", cls := .read, shape := Json.isObj, record := true } ]
 
 /-- Keys of the document.
 
 意味: コンパイル結果の文書の最上位のキーの表。 -/
 def topFields : List Field :=
-  [ { key := "tables", cls := .read, shape := isArr },
-    { key := "operations", cls := .read, shape := isArr },
-    { key := "assertions", cls := .read, shape := isArr },
-    { key := "declarations", cls := .read, shape := isArr },
-    { key := "projectConfig", cls := .read, shape := Json.isObj, required := true },
-    { key := "graphErrors", cls := .read, shape := Json.isObj },
-    { key := "dataformCoreVersion", cls := .read, shape := isStr, required := true },
+  [ { key := "tables", cls := .read, shape := isArr, record := true },
+    { key := "operations", cls := .read, shape := isArr, record := true },
+    { key := "assertions", cls := .read, shape := isArr, record := true },
+    { key := "declarations", cls := .read, shape := isArr, record := true },
+    -- Not run by an ordinary run; an action can name one as a dependency (`testNames`).
+    { key := "tests", cls := .read, shape := isArr, record := true },
+    { key := "notebooks", cls := .read, shape := isArr, record := true },
+    { key := "dataPreparations", cls := .read, shape := isArr, record := true },
+    { key := "propertyGraphs", cls := .read, shape := isArr, record := true },
+    { key := "projectConfig", cls := .read, shape := Json.isObj, required := true, record := true },
+    { key := "graphErrors", cls := .read, shape := Json.isObj, record := true },
+    { key := "dataformCoreVersion", cls := .read, shape := isStr, required := true, record := true },
     -- The list of the targets of the actions above; the actions themselves are read.
-    { key := "targets", cls := .noEffect },
-    -- Data for compilation at run time.
-    { key := "jitData", cls := .feature [.obj []] } ]
+    { key := "targets", cls := .noEffect, record := true },
+    -- Only handed to the compilation at run time; every action compiled so is refused itself.
+    { key := "jitData", cls := .noEffect, record := true } ]
 
 /-- Keys of `projectConfig`.
 
-意味: `projectConfig` のキーの表。 -/
+意味: `projectConfig` のキーの表。どれも、コンパイル結果の名前と SQL に反映済みか、行に影響しない。 -/
 def projectFields : List Field :=
-  [ { key := "warehouse", cls := .read, shape := isStr, required := true },
-    -- Defaults used by the compiler; every target in the document is already complete.
-    { key := "defaultSchema", cls := .noEffect },
-    { key := "assertionSchema", cls := .noEffect },
-    { key := "defaultDatabase", cls := .noEffect },
-    -- Where the jobs run; not part of what a query computes.
-    { key := "defaultLocation", cls := .noEffect },
-    -- Compilation variables: inputs of the compiler, already rendered into every compiled
-    -- query that uses them; nothing reads them after compilation. Not in the examined
-    -- artifacts: classified from the documented meaning of the key (judgement of the
-    -- implementer). The other compiler settings that were not examined (`schemaSuffix`,
-    -- `tablePrefix`, `databaseSuffix`, …) stay unknown.
-    { key := "vars", cls := .noEffect } ]
+  [ { key := "warehouse", cls := .read, shape := isStr, required := true, record := true },
+    { key := "defaultSchema", cls := .noEffect, why := "already in the names of the compile result" },
+    { key := "assertionSchema", cls := .noEffect, why := "already in the names of the compile result" },
+    { key := "defaultDatabase", cls := .noEffect, why := "already in the names of the compile result" },
+    { key := "databaseSuffix", cls := .noEffect, why := "already in the names of the compile result" },
+    { key := "schemaSuffix", cls := .noEffect, why := "already in the names of the compile result" },
+    { key := "tablePrefix", cls := .noEffect, why := "already in the names of the compile result" },
+    { key := "builtinAssertionNamePrefix", cls := .noEffect, why := "already in the names of the compile result" },
+    { key := "vars", cls := .noEffect, why := "already in the compiled SQL" },
+    { key := "defaultLocation", cls := .noEffect
+      why := "where the jobs run; that they can start is an outside premise of every run" },
+    { key := "defaultReservation", cls := .noEffect
+      why := "the slots the jobs use; that they can start is an outside premise of every run" },
+    { key := "defaultJobLabels", cls := .noEffect, why := "labels attached to the jobs" },
+    { key := "disableAssertions", cls := .noEffect, why := "assertions are never used as a premise" },
+    { key := "includeTestsInCompiledGraph", cls := .noEffect
+      why := "adds tests to the compile result; a dependency on a test only orders the run" },
+    { key := "preserveGovernanceControls", cls := .noEffect
+      why := "not used by the command line tool; the managed service fills a new table with the same query and swaps the names" },
+    { key := "lineageEnabled", cls := .noEffect, why := "sends lineage events only" },
+    { key := "defaultIcebergConfig", cls := .noEffect, why := "already in the settings of each table" },
+    { key := "defaultLakehouseConfig", cls := .noEffect, why := "already in the names of the compile result" },
+    { key := "defaultNotebookRuntimeOptions", cls := .noEffect, why := "concerns notebooks only" } ]
 
 /-- Keys of a declaration (a declared source).
 
 意味: 宣言（外から受け取る入力として宣言されたソース）のキーの表。 -/
 def declarationFields : List Field :=
-  [ { key := "target", cls := .read, shape := isTarget, required := true },
-    { key := "canonicalTarget", cls := .noEffect, shape := Json.isObj },
-    { key := "fileName", cls := .noEffect },
-    -- As for tables: selection of actions for a run only.
-    { key := "tags", cls := .noEffect },
-    { key := "actionDescriptor", cls := .read, shape := Json.isObj } ]
+  [ { key := "target", cls := .read, shape := isTarget, required := true, record := true },
+    { key := "canonicalTarget", cls := .noEffect, shape := Json.isObj, record := true },
+    { key := "fileName", cls := .noEffect, record := true },
+    { key := "tags", cls := .noEffect, why := "only selects which actions a run includes" },
+    { key := "actionDescriptor", cls := .read, shape := Json.isObj, record := true } ]
+
+/-- 意味: Dataform の読み取りが使う、すべてのキーの表。 -/
+def allFields : List (List Field) :=
+  [targetFields, columnFields, descriptorFields, optionFields, bigqueryFields true, bigqueryFields false,
+    plainFields, incrementalFields, operationFields, topFields, projectFields, declarationFields]
+
+/-- 題名: Dataform のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
+
+したがって、どの設定も分類は一つに決まる（`one_class`）。
+
+変数:
+* `table` — キーの表。例: 増分テーブルのキーの表
+* `f` — その中の、キー一つの定義。例: `tags` の定義 -/
+theorem settings_classified : ∀ table ∈ allFields,
+    (table.map (·.key)).Nodup ∧ ∀ f ∈ table, f.record = true ∨ f.why ≠ "" := by
+  decide +kernel
 
 /-! ## Tables -/
 
@@ -332,35 +493,98 @@ def typeConflict (t : Json) : Bool :=
 
 /-- 意味: テーブルの種別に応じたキーの表。 -/
 def fieldsFor (k : NodeKind) : List Field :=
-  if k = .incremental then incrementalFields else commonFields
+  if k = .incremental then incrementalFields else plainFields
+
+/-- 意味: アクションの、名前 `k` の文字列の一覧（無ければ空）。 -/
+def textsOf (t : Json) (k : String) : List String := ((t.get? k).bind Json.strs?).getD []
+
+/-- 意味: 空でない文字列の値。 -/
+def nonempty (t : Json) (k : String) : Option String := (t.getStr? k).filter (· ≠ "")
+
+/-- 意味: 増分テーブルの、更新の文を書くもとになる宣言。更新先を絞る条件は、方法がそれを使うとき（キーが
+あるか、`INSERT_OVERWRITE`）だけ持つ。 -/
+def statementOf (t : Json) : UpdateStatement :=
+  let strategy := t.getStr? "incrementalStrategy"
+  let key := DeclaredKey.ofJson (t.get? "uniqueKey")
+  let filtered := strategy = some "INSERT_OVERWRITE" || !(key == .absent || key == .columns [])
+  dataformStatement strategy key (nonempty (bigqueryOf t) "partitionBy")
+    { method := .insert
+      condition := nonempty t "where"
+      partitionFilter := if filtered then nonempty (bigqueryOf t) "updatePartitionFilter" else none
+      predicates := if filtered then textsOf (bigqueryOf t) "incrementalPredicates" else []
+      compared := (t.getStr? "onSchemaChange").any (· ≠ "IGNORE") }
 
 /-- 意味: 増分テーブルの更新の宣言（成果物から読んだもの）。 -/
 def incrementalOf (t : Json) : RawIncremental :=
   let strategy := t.getStr? "incrementalStrategy"
   let key := DeclaredKey.ofJson (t.get? "uniqueKey")
   { query := t.getStr? "incrementalQuery", strategy := strategy, uniqueKey := key
-    update := dataformUpdate strategy key
-    fullRefresh := dataformFullRefresh ((t.get? "protected").bind Json.bool?) }
+    update := (dataformUpdate strategy key).settled (statementOf t)
+    fullRefresh := dataformFullRefresh ((t.get? "protected").bind Json.bool?)
+    statement := statementOf t }
+
+/-- 意味: 送る SQL の一覧。空白だけのものは、ツールが送らないので除く。順序は書かれたまま。 -/
+def sent (texts : List String) : List String := texts.filter (!blankText ·)
+
+/-- The one script job of a table.
+
+意味: テーブルの実行で送る一つのジョブ（スクリプト）。前処理、本体の文、後処理の順。 -/
+def scriptJob (before after : List String) : List Piece :=
+  (sent before).map (.sql .before) ++ [.main] ++ (sent after).map (.sql .after)
+
+/-- What the tool sends for a table, per run.
+
+意味: テーブルの実行の種類ごとに送るもの。作成と全件更新では `preOps` と `postOps`、既存の増分テーブルの
+更新では `incrementalPreOps` と `incrementalPostOps` を、本体の文の前後に置く。 -/
+def runsOf (t : Json) : Runs :=
+  let creation := [scriptJob (textsOf t "preOps") (textsOf t "postOps")]
+  if kindOf t = .incremental then
+    { create := creation, refresh := creation
+      incremental := [scriptJob (textsOf t "incrementalPreOps") (textsOf t "incrementalPostOps")] }
+  else Runs.always creation
+
+/-- 意味: 前後に送る SQL のうち、注釈や引用符が閉じないまま終わるもの。続く文を飲み込むので、部分に
+分けて扱えない。 -/
+def openTexts (r : Runs) : List (String × String) :=
+  (r.sqls.filter (!wholeText ·.2)).map fun x => ("SQL with an unterminated comment or quotation: " ++ x.1.name, Json.quote x.2)
+
+/-- 意味: 名前の部分に、そのままつなげない文字列を持つアクションについての報告。 -/
+def namePartProblems (a : Json) : List (String × String) :=
+  let own := (a.get? "target").map badParts |>.getD []
+  let deps := (((a.get? "dependencyTargets").bind Json.items?).getD []).flatMap badParts
+  (own ++ deps).map fun p => ("name part that cannot be joined with dots", Json.quote p)
 
 /-- The node read from one entry of `tables`.
 
 意味: `tables` の要素一つから読み取ったノード。名前は `target` から、種別は `type` と `enumType`
 から、依存先は `dependencyTargets` から、作成のクエリは `query` そのもの。増分テーブルなら更新の
-宣言を持つ。対応している種別のテーブルでは、テーブルのキーと、その中のオブジェクトのキーを表に
-照らして、対応範囲の外にある理由を挙げる（それ以外の種別は、種別そのものが理由になる）。 -/
+宣言を持つ。対応している種別のテーブルでは、前後に送る SQL を持ち、テーブルのキーと、その中の
+オブジェクトのキーを表に照らして、対応範囲の外にある理由を挙げる（それ以外の種別は、種別そのものが
+理由になる）。 -/
 def tableNode (t : Json) : RawNode :=
   let kind := kindOf t
   { name := nameOf t, kind := kind, aliases := [], declaredDeps := depsOf t
     compiledSql := t.getStr? "query"
     incremental := if kind = .incremental then some (incrementalOf t) else none
+    relation := backquoted (nameOf t)
+    runs := if supportedNodeKind kind then runsOf t else {}
     declaredUnsupported :=
-      if supportedNodeKind kind then classify (fieldsFor kind) "" t ++ nestedUnsupported t
+      if supportedNodeKind kind then
+        classify (fieldsFor kind) "" t ++ nestedUnsupported t ++ openTexts (runsOf t) ++ namePartProblems t
       else [] }
 
-/-- 意味: 操作（`operations` の要素）から読み取ったノード。名前と依存先だけを持ち、種別は「操作」。 -/
+/-- 意味: 操作（`operations` の要素）から読み取ったノード。種別は「操作」で、SQL は一つのジョブとして
+送る順に持つ。`hasOutput` が真なら、対象のテーブルを作ると宣言されているので、その名前を持つ。本当に
+作るかどうかは、SQL を解析するまで分からない。 -/
 def operationNode (a : Json) : RawNode :=
+  let texts := (sent (textsOf a "queries")).map (Piece.sql .operation)
+  let runs := Runs.always (if texts.isEmpty then [] else [texts])
   { name := nameOf a, kind := .operation, aliases := [], declaredDeps := depsOf a
-    compiledSql := none }
+    compiledSql := none
+    relation := if (a.get? "hasOutput").bind Json.bool? = some true then backquoted (nameOf a) else ""
+    runs := runs
+    declaredUnsupported :=
+      classify operationFields "" a ++ nestedUnsupported a ++ openTexts runs ++ namePartProblems a }
 
 /-- 意味: アサーション（`assertions` の要素）から読み取ったノード。名前と依存先だけを持ち、種別は
 「その他（assertion）」。 -/
@@ -368,17 +592,60 @@ def assertionNode (a : Json) : RawNode :=
   { name := nameOf a, kind := .other "assertion", aliases := [], declaredDeps := depsOf a
     compiledSql := none }
 
+/-- The sections of actions that are not tables, operations or assertions and that can own a table
+or object other actions name, with the kind their nodes get.
+
+意味: テーブル・操作・アサーションのほかに、ほかのアクションが名前で指せるものを持つ節と、そのノードの
+種別の名前。どれも対応していない種別で、それを読むテーブルだけが対応範囲の外になる。 -/
+def otherSections : List (String × String) :=
+  [("notebooks", "notebook"), ("dataPreparations", "data preparation"), ("propertyGraphs", "property graph")]
+
+/-- 意味: ノートブック・データ準備・プロパティグラフの要素から読み取ったノード。データ準備は複数の
+テーブルを作りうるので、`target` と `targets` の名前ごとに一つ。 -/
+def otherNodes (kind : String) (a : Json) : List RawNode :=
+  (((a.get? "target").toList ++ ((a.get? "targets").bind Json.items?).getD []).filterMap targetName).eraseDups.map
+    fun name => { name, kind := .other kind, aliases := [], declaredDeps := depsOf a, compiledSql := none }
+
 /-- 意味: 文書の、名前 `k` の配列の要素（無ければ空）。 -/
 def entries (j : Json) (k : String) : List Json := ((j.get? k).bind Json.items?).getD []
 
-/-- 意味: 文書のアサーションの名前の一覧。 -/
-def assertionNames (j : Json) : List String := (entries j "assertions").map nameOf
+/-- 意味: 実行の順序だけを決める依存先の名前の一覧。アサーションと単体テスト（コンパイル結果に含める設定の
+とき、テストされるアクションの依存先に書かれる）。どちらも、テーブルを作らない。 -/
+def orderingNames (j : Json) : List String := (entries j "assertions" ++ entries j "tests").map nameOf
 
-/-- 意味: 文書から読み取ったノードの一覧。テーブル、操作、アサーションの順。テーブルのアサーションへの依存は、実行の順序だけの
-依存である。 -/
+/-- 意味: 宣言（ソース）一つについての、対応範囲の外にある理由。 -/
+def declarationProblems (d : Json) : List (String × String) :=
+  (classify declarationFields "" d ++ nestedUnsupported d).map fun f => ("declaration " ++ nameOf d ++ ": " ++ f.1, f.2)
+
+/-- 意味: アクションが依存する宣言についての、対応範囲の外にある理由。宣言の欠陥は、それを読むノードの
+理由になる。 -/
+def sourceProblems (j a : Json) : List (String × String) :=
+  ((entries j "declarations").filter fun d => (depsOf a).contains (nameOf d)).flatMap declarationProblems
+
+/-- 意味: 文書から読み取ったノードの一覧。テーブル、操作、アサーション、そのほかの節の順。テーブルと操作は、
+アサーションと単体テストへの依存を順序だけの依存として分け、依存する宣言の欠陥を理由に加える。 -/
 def nodes (j : Json) : List RawNode :=
-  (entries j "tables").map (fun t => (tableNode t).orderedBy (assertionNames j)) ++ (entries j "operations").map operationNode ++
-    (entries j "assertions").map assertionNode
+  (entries j "tables").map (fun t => ((tableNode t).orderedBy (orderingNames j)).withReasons (sourceProblems j t)) ++
+    (entries j "operations").map (fun a => ((operationNode a).orderedBy (orderingNames j)).withReasons (sourceProblems j a)) ++
+    (entries j "assertions").map assertionNode ++
+    otherSections.flatMap fun s => (entries j s.1).flatMap (otherNodes s.2)
+
+/-- 意味: テーブル一つに宣言された設定の一覧。 -/
+def tableSettings (t : Json) : List DeclaredSetting :=
+  settingsIn (fieldsFor (kindOf t)) "" t ++
+  settingsIn (bigqueryFields (partitioned t)) "bigquery." (bigqueryOf t) ++
+  settingsIn optionFields "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj [])) ++
+  settingsIn descriptorFields "actionDescriptor." ((t.get? "actionDescriptor").getD (.obj [])) ++
+  ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).flatMap
+    (settingsIn columnFields "actionDescriptor.columns.")
+
+/-- 意味: テーブル一つの設定が伴う、外で確認する事実の一覧。 -/
+def tablePremises (t : Json) : List (String × String) :=
+  premisesIn (fieldsFor (kindOf t)) "" t ++
+  premisesIn (bigqueryFields (partitioned t)) "bigquery." (bigqueryOf t) ++
+  premisesIn optionFields "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj [])) ++
+  ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).flatMap
+    (premisesIn columnFields "actionDescriptor.columns.")
 
 /-- 意味: 文書から読み取った、宣言されたソースの名前の一覧（`declarations` から）。 -/
 def sources (j : Json) : List String := (entries j "declarations").map nameOf
@@ -450,33 +717,24 @@ def malformed (j : Json) : List String :=
     actionProblems "table" t ++
     (if supportedNodeKind (kindOf t) then
       shapeProblems (fieldsFor (kindOf t)) ("table " ++ nameOf t) t ++
+      shapeProblems (bigqueryFields (partitioned t)) ("table " ++ nameOf t ++ ": bigquery") (bigqueryOf t) ++
       blankSql t "query" ++ blankSql t "incrementalQuery" else []) ++
     (if typeConflict t then
       ["table " ++ nameOf t ++ ": type and enumType name different kinds"] else [])) ++
-  (entries j "operations").flatMap (actionProblems "operation") ++
+  (entries j "operations").flatMap (fun a =>
+    actionProblems "operation" a ++ shapeProblems operationFields ("operation " ++ nameOf a) a) ++
   (entries j "assertions").flatMap (actionProblems "assertion") ++
   (entries j "declarations").flatMap fun d =>
     shapeProblems declarationFields ("declaration " ++ nameOf d) d
 
-/-- 意味: 名前の部分に、そのままつなげない文字列を持つアクションについての報告。 -/
-def namePartProblems (a : Json) : List (String × String × String) :=
-  let own := (a.get? "target").map badParts |>.getD []
-  let deps := (((a.get? "dependencyTargets").bind Json.items?).getD []).flatMap badParts
-  (own ++ deps).map fun p => (nameOf a, "name part that cannot be joined with dots", Json.quote p)
+/-- What the document declares, outside the actions, that is refused.
 
-/-- What the document declares, outside the tables, that has no formal meaning.
-
-意味: 文書が、テーブルの外で宣言している、形式的な意味を定めていないものの一覧。文書と
-`projectConfig` と宣言（ソース）の、知らないキーや使われている機能、そのままつなげない名前の部分。
-これらは、どのノードにも帰せられないので、成果物全体が対応範囲の外になる。 -/
+意味: 文書が、アクションの外で宣言している、受け入れられないものの一覧。文書と `projectConfig` の、
+知らないキー。これらは、どのノードにも帰せられないので、成果物全体が対応範囲の外になる。 -/
 def unsupported (j : Json) : List (String × String × String) :=
   (classify topFields "" j).map (fun f => ("", f.1, f.2)) ++
   (classify projectFields "projectConfig." ((j.get? "projectConfig").getD (.obj []))).map
-    (fun f => ("", f.1, f.2)) ++
-  (entries j "declarations").flatMap (fun d =>
-    (classify declarationFields "" d ++ nestedUnsupported d).map fun f => (nameOf d, f.1, f.2)) ++
-  (["tables", "operations", "assertions", "declarations"].flatMap (entries j)).flatMap
-    namePartProblems
+    (fun f => ("", f.1, f.2))
 
 /-- 意味: この読み取りに当てはまる注記。 -/
 def notes (j : Json) : List String :=
@@ -490,11 +748,12 @@ def notes (j : Json) : List String :=
   (if confirmedVersions.contains (version j) then [] else
     [ "VERSION NOT CONFIRMED: tool version " ++ version j ++ " is not the examined version (3.2.1). The compile result was read on the assumption that it has the same form and meaning; this was not checked." ])
 
-/-- 意味: この読み取りの警告。ツールの版が調べた版でないこと。 -/
+/-- 意味: この読み取りの警告。ツールの版が調べた版でないことと、テーブルの設定が伴う、外で確認する事実。 -/
 def warnings (j : Json) : List Warning :=
-  if confirmedVersions.contains (version j) then [] else
+  (if confirmedVersions.contains (version j) then [] else
     [ { code := "version_not_confirmed", subject := "dataform " ++ version j
-        confirm := "The document has the structure the reading rules know (every key classified), but this Dataform core version is not the examined one (3.2.1). To be confirmed outside Flowtract: this version writes the compile result with the same meaning and runs the same statements as the examined version." } ]
+        confirm := "The document has the structure the reading rules know (every key classified), but this Dataform core version is not the examined one (3.2.1). To be confirmed outside Flowtract: this version writes the compile result with the same meaning and runs the same statements as the examined version." } ]) ++
+  (entries j "tables").flatMap fun t => settingWarnings (nameOf t) (tablePremises t)
 
 /-- The reading of a Dataform compile result.
 
@@ -510,7 +769,9 @@ def read (j : Json) : Reading :=
     versionConfirmed := confirmedVersions.contains (version j)
     malformed := malformed j
     unsupported := unsupported j
-    info := (nodes j).map fun n => ⟨n.name, n.name, none⟩
+    info := (nodes j).map fun n =>
+      { name := n.name, id := n.name, columns := none
+        settings := (((entries j "tables").find? (nameOf · == n.name)).map tableSettings).getD [] }
     sameBranches := []
     notes := notes j
     warnings := warnings j }
@@ -524,13 +785,14 @@ entry of `tables` the reading has a node whose creation query is the entry's `qu
 whose declared dependencies are its `dependencyTargets` (the assertions among them apart: they fix
 the order of the run only), and — if it is incremental —
 whose incremental query is its `incrementalQuery` and whose update is what the mapping
-rule gives for its `incrementalStrategy` and `uniqueKey`. No query is taken from another
+rule gives for its `incrementalStrategy`, `uniqueKey` and the other parts of its update
+statement (`statementOf`). No query is taken from another
 key, and the creation query is never used as the incremental one.
 
 **文書の `tables` のどの要素についても、読み取り結果にノードがあり、その作成のクエリは要素の
 `query` そのもの、宣言された依存先は `dependencyTargets` そのものである（そのうちアサーションは、順序だけの依存として別に持つ）。** 増分テーブルなら、
 増分クエリは `incrementalQuery` そのもの、更新は、書かれた `incrementalStrategy` と `uniqueKey` に
-対応づけの規則を当てたもの、全件更新を許すかどうかは `protected` から決めたものである。全件更新の
+対応づけの規則を当て、更新の文のほかの宣言を反映したもの、全件更新を許すかどうかは `protected` から決めたものである。全件更新の
 クエリは別に持たない（Dataform の全件更新は、作成のクエリを使う）。ほかの
 キーからクエリを取ることも、作成のクエリを増分クエリとして使うこともない。
 
@@ -542,23 +804,24 @@ key, and the creation query is never used as the incremental one.
 theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
     ∃ n ∈ (read j).extraction.content.nodes,
       n.name = nameOf t ∧ n.kind = kindOf t ∧ n.compiledSql = t.getStr? "query" ∧
-      n.declaredDeps = (depsOf t).filter (¬ (assertionNames j).contains ·) ∧
-      n.ordering = (depsOf t).filter (assertionNames j).contains ∧
+      n.declaredDeps = (depsOf t).filter (¬ (orderingNames j).contains ·) ∧
+      n.ordering = (depsOf t).filter (orderingNames j).contains ∧
       (n.kind ≠ .incremental → n.incremental = none) ∧
       (n.kind = .incremental → ∃ inc, n.incremental = some inc ∧
         inc.query = t.getStr? "incrementalQuery" ∧
         inc.strategy = t.getStr? "incrementalStrategy" ∧
         inc.uniqueKey = DeclaredKey.ofJson (t.get? "uniqueKey") ∧
-        inc.update = dataformUpdate inc.strategy inc.uniqueKey ∧
+        inc.update = (dataformUpdate inc.strategy inc.uniqueKey).settled inc.statement ∧
+        inc.statement = statementOf t ∧
         inc.fullRefresh = dataformFullRefresh ((t.get? "protected").bind Json.bool?) ∧
         inc.refresh = none) := by
-  refine ⟨(tableNode t).orderedBy (assertionNames j), ?_, rfl, rfl, rfl, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
+  refine ⟨((tableNode t).orderedBy (orderingNames j)).withReasons (sourceProblems j t), ?_, rfl, rfl, rfl, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
   · show _ ∈ nodes j
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨t, ht, rfl⟩))
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨t, ht, rfl⟩)))
   · have hk' : kindOf t ≠ .incremental := hk
-    simp [RawNode.orderedBy, tableNode, hk']
+    simp [RawNode.withReasons, RawNode.orderedBy, tableNode, hk']
   · have hk' : kindOf t = .incremental := hk
-    exact ⟨incrementalOf t, by simp [RawNode.orderedBy, tableNode, hk'], rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨incrementalOf t, by simp [RawNode.withReasons, RawNode.orderedBy, tableNode, hk'], rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 題名: Dataform のノードに、規則に無いキーか、既定値以外の値を持つ意味の無い機能のキーがあれば、そのノードは対応範囲外の理由を持つ
 
@@ -593,7 +856,7 @@ theorem table_unknown_or_feature_unsupported (t : Json) (k : String) (v : Json)
     | false => simp [tableNode, hsk] at hkind
   have hc : classify (fieldsFor (kindOf t)) "" t = [] := by
     simp only [tableNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
-    exact hdecl.1
+    exact hdecl.1.1.1
   obtain ⟨f, hf, hdef⟩ := classify_nil _ _ _ hc k v hkv
   rcases h with hnone | ⟨f', defaults, hf', hcls, hany⟩
   · rw [hnone] at hf
@@ -626,7 +889,7 @@ theorem table_nested_unsupported (t : Json) (h : nestedUnsupported t ≠ []) :
     | true => rfl
     | false => simp [tableNode, hsk] at hkind
   simp only [tableNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
-  exact h hdecl.2
+  exact h hdecl.1.1.2
 
 /-- 意味: テーブルの中の、規則がキーを調べるオブジェクトの一覧（キーの表と値の組）。`target`、
 `canonicalTarget`、`dependencyTargets` の要素、`actionDescriptor`、その `columns` の要素。
@@ -637,7 +900,9 @@ def nestedObjects (t : Json) : List (List Field × Json) :=
   (((t.get? "dependencyTargets").bind Json.items?).getD []).map (targetFields, ·) ++
   (t.get? "actionDescriptor").toList.map (descriptorFields, ·) ++
   ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).map
-    (columnFields, ·)
+    (columnFields, ·) ++
+  (t.get? "bigquery").toList.map (bigqueryFields (partitioned t), ·) ++
+  ((bigqueryOf t).get? "additionalOptions").toList.map (optionFields, ·)
 
 /-- 題名: Dataform のテーブルの中のどのオブジェクトに、知らないキーか使われている機能のキーがあっても、そのノードは対応範囲外の理由を持つ
 
@@ -655,11 +920,11 @@ theorem table_nested_key_unsupported (t : Json) (table : List Field) (v : Json)
   apply table_nested_unsupported
   intro hnil
   simp only [nestedUnsupported, List.append_eq_nil_iff] at hnil
-  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := hnil
-  have at_ : ∀ (tb : List Field) (key : String), classifyAt tb "" t key = [] →
-      v ∈ (t.get? key).toList → Unaccepted tb v → False := by
-    intro tb key hc hm hu
-    cases hg : t.get? key with
+  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, -⟩ := hnil
+  have at_ : ∀ (tb : List Field) (pre : String) (p : Json) (key : String), classifyAt tb pre p key = [] →
+      v ∈ (p.get? key).toList → Unaccepted tb v → False := by
+    intro tb pre p key hc hm hu
+    cases hg : p.get? key with
     | none => simp [hg] at hm
     | some w =>
       have : v = w := by simpa [hg] using hm
@@ -679,46 +944,119 @@ theorem table_nested_key_unsupported (t : Json) (table : List Field) (v : Json)
         exact classifyObject_unaccepted tb _ v hu (hc v hm')
       | _ => simp [hg, Json.items?] at hm
   simp only [nestedObjects, List.mem_append, List.mem_map, Prod.mk.injEq] at hv
-  rcases hv with ((⟨w, hw, rfl, rfl⟩ | ⟨w, hw, rfl, rfl⟩) | ⟨w, hw, rfl, rfl⟩) | ⟨w, hw, rfl, rfl⟩
+  rcases hv with ((((⟨w, hw, rfl, rfl⟩ | ⟨w, hw, rfl, rfl⟩) | ⟨w, hw, rfl, rfl⟩) | ⟨w, hw, rfl, rfl⟩) |
+    ⟨w, hw, rfl, rfl⟩) | ⟨w, hw, rfl, rfl⟩
   · rcases hw with hw | hw
-    · exact at_ _ _ h1 hw h
-    · exact at_ _ _ h2 hw h
+    · exact at_ _ _ _ _ h1 hw h
+    · exact at_ _ _ _ _ h2 hw h
   · exact items_ _ _ _ _ h3 hw h
-  · exact at_ _ _ h4 hw h
+  · exact at_ _ _ _ _ h4 hw h
   · refine items_ _ _ _ _ h5 ?_ h
     cases hd : t.get? "actionDescriptor" with
     | none => simp [hd] at hw
     | some d => simpa [hd] using hw
+  · exact at_ _ _ _ _ h6 hw h
+  · exact at_ _ _ _ _ h7 hw h
 
-/-- 題名: Dataform の文書の操作とアサーションは名前と依存先を保った対応範囲外のノードとして、宣言はソースとして、どれも読み取られる
+/-- 題名: Dataform の文書の操作・アサーション・そのほかの節の要素は対応範囲外のノードとして、宣言はソースとして、どれも読み取られる
 
-**Every operation, assertion and declaration of the document is read.** Together with
-`table_read`: no entry of the four sections of actions is dropped.
+**Every operation, assertion, notebook, data preparation, property graph and declaration of the
+document is read.** Together with `table_read`: no entry of a section of actions a run executes is
+dropped.
 
-**文書の `operations`・`assertions` のどの要素についても、読み取り結果に、その名前と宣言された
-依存先を持つノードがあり（種別は「操作」「その他（assertion）」で、対応しているノードになることは
-ない）、`declarations` のどの要素の名前も、宣言されたソースにある。** `table_read` と合わせて、
-アクションの 4 つの節のどの要素も落とさない。これら以外の節（規則が知らない最上位のキー）がある
-文書は、成果物の全体が対応範囲の外になる。
+**文書の `operations`・`assertions`・`notebooks`・`dataPreparations`・`propertyGraphs` のどの要素に
+ついても、読み取り結果に、その名前のノードがあり、`declarations` のどの要素の名前も、宣言された
+ソースにある。** 操作は、アサーションと単体テストへの依存を順序だけの依存として別に持つ。どのノードの種別も、
+対応している種別ではない。単体テスト（`tests`）は、ふつうの実行では実行されないので、ノードにならない。
 
 変数:
 * `j` — コンパイル結果の文書。例: `dataform compile --json` の出力
-* `a` — `operations`・`assertions`・`declarations` の要素。例: 操作 `op_purge_old_events`
-* `n` — 対応する、読み取ったノード。例: 種別「操作」のノード -/
+* `a` — 節の要素。例: 操作 `op_purge_old_events`
+* `n` — 対応する、読み取ったノード。例: 種別「操作」のノード
+* `s` — そのほかの節の名前と種別の名前。例: `notebooks` と `notebook`
+* `x` — その要素が挙げる対象。例: ノートブックの `target` -/
 theorem actions_read (j : Json) :
     (∀ a ∈ entries j "operations", ∃ n ∈ (read j).extraction.content.nodes,
-      n.name = nameOf a ∧ n.kind = .operation ∧ n.declaredDeps = depsOf a) ∧
+      n.name = nameOf a ∧ n.kind = .operation ∧
+      n.declaredDeps = (depsOf a).filter (¬ (orderingNames j).contains ·) ∧
+      n.ordering = (depsOf a).filter (orderingNames j).contains) ∧
     (∀ a ∈ entries j "assertions", ∃ n ∈ (read j).extraction.content.nodes,
       n.name = nameOf a ∧ n.kind = .other "assertion" ∧ n.declaredDeps = depsOf a) ∧
+    (∀ s ∈ otherSections, ∀ a ∈ entries j s.1, ∀ x ∈ (a.get? "target").toList, ∀ name, targetName x = some name →
+      ∃ n ∈ (read j).extraction.content.nodes, n.name = name ∧ n.kind = .other s.2 ∧ n.declaredDeps = depsOf a) ∧
     ∀ a ∈ entries j "declarations", nameOf a ∈ (read j).extraction.content.sources := by
-  refine ⟨fun a ha => ⟨operationNode a, ?_, rfl, rfl, rfl⟩,
-    fun a ha => ⟨assertionNode a, ?_, rfl, rfl, rfl⟩, fun a ha => ?_⟩
-  · show operationNode a ∈ nodes j
-    exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨a, ha, rfl⟩))
+  refine ⟨fun a ha => ⟨((operationNode a).orderedBy (orderingNames j)).withReasons (sourceProblems j a),
+      ?_, rfl, rfl, rfl, rfl⟩,
+    fun a ha => ⟨assertionNode a, ?_, rfl, rfl, rfl⟩, fun s hs a ha x hx name hn => ?_, fun a ha => ?_⟩
+  · show _ ∈ nodes j
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨a, ha, rfl⟩)))
   · show assertionNode a ∈ nodes j
-    exact List.mem_append_right _ (List.mem_map.2 ⟨a, ha, rfl⟩)
+    exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨a, ha, rfl⟩))
+  · refine ⟨{ name, kind := .other s.2, aliases := [], declaredDeps := depsOf a, compiledSql := none }, ?_, rfl, rfl, rfl⟩
+    show _ ∈ nodes j
+    refine List.mem_append_right _ (List.mem_flatMap.2 ⟨s, hs, List.mem_flatMap.2 ⟨a, ha, List.mem_map.2 ⟨name, ?_, rfl⟩⟩⟩)
+    exact List.mem_eraseDups.2 (List.mem_filterMap.2 ⟨x, List.mem_append_left _ hx, hn⟩)
   · show nameOf a ∈ sources j
     exact List.mem_map.2 ⟨a, ha, rfl⟩
+
+/-- 題名: 規則に合わない宣言に依存する Dataform のテーブルと操作は、対応範囲外の理由を持つ
+
+宣言（ソース）の知らないキーなどは、それを読むアクションの理由になる。読まないアクションには影響しない。
+
+変数:
+* `j` — コンパイル結果の文書。例: `dataform compile --json` の出力
+* `d` — 宣言。例: 知らないキー `region` を持つ `raw.orders`
+* `t` — `tables` か `operations` の要素。例: `raw.orders` に依存するテーブル
+* `n` — もとのノード。例: そのテーブルのノード -/
+theorem declaration_unsupported (j d t : Json) (hd : d ∈ entries j "declarations")
+    (ht : nameOf d ∈ depsOf t) (h : declarationProblems d ≠ []) (n : RawNode) :
+    (n.withReasons (sourceProblems j t)).unsupported ≠ [] := by
+  obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ h
+  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n x).2 (.inr ?_))
+  exact List.mem_flatMap.2 ⟨d, List.mem_filter.2 ⟨hd, by simpa using ht⟩, hx⟩
+
+/-- 題名: Dataform のノードが送る SQL は、成果物に書かれた文字列そのもので、書かれた順のまま、本体の文の前後に置かれる
+
+**What is sent around the query is what is written, in the order written**: only blank texts are
+left out, as the tool does; a creation takes `preOps` and `postOps`, an update of an existing table
+`incrementalPreOps` and `incrementalPostOps`; an operation is one job of its `queries`.
+
+変数:
+* `t` — `tables` の要素。例: `preOps` を持つ増分テーブル
+* `a` — `operations` の要素。例: `queries` を 2 つ持つ操作 -/
+theorem sends_written (t a : Json) (ht : supportedNodeKind (kindOf t) = true) :
+    (tableNode t).runs.create = [((textsOf t "preOps").filter (!blankText ·)).map (.sql .before) ++ [.main] ++
+        ((textsOf t "postOps").filter (!blankText ·)).map (.sql .after)] ∧
+    (tableNode t).runs.refresh = (tableNode t).runs.create ∧
+    (kindOf t ≠ .incremental → (tableNode t).runs.incremental = (tableNode t).runs.create) ∧
+    (kindOf t = .incremental → (tableNode t).runs.incremental =
+      [((textsOf t "incrementalPreOps").filter (!blankText ·)).map (.sql .before) ++ [.main] ++
+        ((textsOf t "incrementalPostOps").filter (!blankText ·)).map (.sql .after)]) ∧
+    ∀ path, ((operationNode a).runs.on path).flatten =
+      ((textsOf a "queries").filter (!blankText ·)).map (.sql .operation) := by
+  have hr : (tableNode t).runs = runsOf t := by simp [tableNode, ht]
+  rw [hr]
+  refine ⟨?_, ?_, fun h => ?_, fun h => ?_, fun path => ?_⟩
+  · unfold runsOf; split <;> rfl
+  · unfold runsOf; split <;> rfl
+  · simp [runsOf, h, Runs.always]
+  · simp [runsOf, h, scriptJob, sent]
+  · have : (operationNode a).runs.on path = (operationNode a).runs.create := by cases path <;> rfl
+    rw [this]
+    have one : ∀ l : List Piece, (if l.isEmpty then [] else [l]).flatten = l := by
+      intro l; cases l <;> simp
+    exact one _
+
+/-- 題名: 確認する事実を伴う Dataform のテーブルの設定は、必ず、そのテーブルについての警告になる
+
+変数:
+* `j` — コンパイル結果の文書。例: `dataform compile --json` の出力
+* `t` — `tables` の要素。例: `partitionBy` を持つテーブル
+* `x` — 設定のキーと、確認する事実。例: `bigquery.partitionBy` と、既存のテーブルの分割が同じであること
+* `w` — その警告。例: 種類 `setting_premise` の警告 -/
+theorem premise_warned (j t : Json) (ht : t ∈ entries j "tables") (x : String × String) (hx : x ∈ tablePremises t) :
+    ∃ w ∈ (read j).warnings, w.node = nameOf t ∧ w.confirm = x.2 := by
+  refine ⟨_, List.mem_append_right _ (List.mem_flatMap.2 ⟨t, ht, List.mem_map.2 ⟨x, hx, rfl⟩⟩), rfl, rfl⟩
 
 /-- 題名: コンパイラが誤りを報告している Dataform の文書は、使えないとされる
 
@@ -758,7 +1096,7 @@ theorem unconfirmed_version_warned (j : Json) (h : confirmedVersions.contains (v
   show ∃ w ∈ warnings j, _
   unfold warnings
   rw [h]
-  exact ⟨_, List.mem_singleton.2 rfl, rfl⟩
+  exact ⟨_, List.mem_append_left _ (List.mem_singleton.2 rfl), rfl⟩
 
 /-- 題名: Dataform の実行時にコンパイルされるテーブルは、更新の宣言を持たない対応範囲外のノードとして読み取られ、SQL を jitCode から作らない
 
@@ -850,6 +1188,10 @@ theorem version_alone_accepted (j : Json) (v : String) (hv : namesVersion v = tr
   have e2 := withVersion_entries j v "operations" (by decide)
   have e3 := withVersion_entries j v "assertions" (by decide)
   have e4 := withVersion_entries j v "declarations" (by decide)
+  have e5 := withVersion_entries j v "tests" (by decide)
+  have e6 := withVersion_entries j v "notebooks" (by decide)
+  have e7 := withVersion_entries j v "dataPreparations" (by decide)
+  have e8 := withVersion_entries j v "propertyGraphs" (by decide)
   have g1 : (withVersion j v).get? "projectConfig" = j.get? "projectConfig" := by
     simp [withVersion_get]
   have g2 : (withVersion j v).get? "graphErrors" = j.get? "graphErrors" := by
@@ -875,7 +1217,7 @@ theorem version_alone_accepted (j : Json) (v : String) (hv : namesVersion v = tr
       by_cases hk : f.key = "dataformCoreVersion"
       · have hs : f.shape (.str v) = true := by
           simp only [topFields, List.mem_cons, List.not_mem_nil, or_false] at hf
-          rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+          rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
             first | (exact absurd hk (by decide)) | rfl
         simp only [hk, ↓reduceIte] at this ⊢
         cases hg : j.get? "dataformCoreVersion" with
@@ -892,9 +1234,9 @@ theorem version_alone_accepted (j : Json) (v : String) (hv : namesVersion v = tr
         | some x => simp [version, Json.getStr?, withVersion_get, hg, Json.str?]
       simp [hver, hv]
   · show unsupported (withVersion j v) = unsupported j
-    simp only [unsupported, withVersion_classify, e1, e2, e3, e4, g1, List.flatMap_cons,
-      List.flatMap_nil]
+    simp only [unsupported, withVersion_classify, g1]
   · show (⟨nodes (withVersion j v), sources (withVersion j v)⟩ : Content) = ⟨nodes j, sources j⟩
-    simp only [nodes, sources, assertionNames, e1, e2, e3, e4]
+    simp only [nodes, sources, orderingNames, sourceProblems, otherSections, List.flatMap_cons, List.flatMap_nil,
+      e1, e2, e3, e4, e5, e6, e7, e8]
 
 end Flowtract.Adapter.Dataform
