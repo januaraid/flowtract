@@ -1,0 +1,157 @@
+# Dataform・dbt の設定の扱い
+
+`flowtract read` が、Dataform と dbt の設定をどう扱うかの一覧である。設定があるというだけでは断らない。
+
+- **正本は形式仕様の表**（`formal/Flowtract/Adapter/Dataform.lean`、`formal/Flowtract/Adapter/Dbt.lean` の `…Fields`）で、この文書はそれを日本語で説明したものである。違いがあれば表が正しい。`read` の答えは、ノードごとに、使っている設定（`settings`）を分類と理由とともに示す。
+- 分類と理由は、Dataform 3.2.1、dbt-core 1.12.8、dbt-bigquery 1.12.5 のソース、文書、実行時に送られた文の観測から、実装者が判断した。オーナーの承認は受けていない。
+- `read` が受け入れることと、検証できることは違う。**今の `translate` と `verify` は、増分更新のノードと、クエリのほかに SQL を送るノード（前後の処理、フック、`sql_header`）を断る**（終了コード 4）。
+
+## 4 つの分類
+
+| 分類 | `read` の答えの語 | 扱い |
+| --- | --- | --- |
+| 1 影響しない | `no effect` | 受け入れる |
+| 2 結果に影響する | `affects the result` | クエリ、まわりの SQL（`runs`）、更新の宣言（`incremental.statement`）のどれかとして読み取り結果に載せる |
+| 3 成否・順序・対象に影響する | `affects success, order or target` | 受け入れ、確かめる事実があれば警告 `setting_premise` としてノードの名前とともに挙げる |
+| 4 対応しない | `not supported` | 使われていれば、そのノードを対応範囲外とする。それを必要としない対象の検証は妨げない |
+
+表に無いキーは断る。例外は、dbt のモデルの設定と列の記述に、プロジェクトが自分で決めた名前で書いたキーである。調べた版の dbt と dbt-bigquery はそれを読まないので、受け入れる。調べていない版では、新しい設定かもしれないので断る。
+
+## コンパイル結果に反映済みのもの
+
+次のものは、名前か SQL に既に入っているので、実行時の処理は無い（分類 1）。
+
+- Dataform: `defaultDatabase`、`defaultSchema`、`assertionSchema`、`databaseSuffix`、`schemaSuffix`、`tablePrefix`、`builtinAssertionNamePrefix`、`vars`、`defaultLakehouseConfig`、`defaultIcebergConfig`、`includeDependentAssertions`
+- dbt: `alias`、`schema`、`database`、`quoting`、変数
+
+実行のときに別の変数や接尾辞を指定すれば、別のコンパイル結果になる。検証の対象は、渡されたコンパイル結果だけである。
+
+## Dataform
+
+### テーブル・ビュー・増分テーブル
+
+| 設定 | 分類 | 理由 | 扱い |
+| --- | --- | --- | --- |
+| `tags`、`hermeticity` | 1 | 実行するアクションを選ぶため、または実行時に使われない | |
+| `preOps`、`postOps` | 2 | 作成と全件更新で、テーブルを書く文の前後に、同じスクリプトで送る | `runs.create`、`runs.refresh` に、書かれた順のまま |
+| `incrementalPreOps`、`incrementalPostOps` | 2 | 増分更新で、更新の文の前後に、同じスクリプトで送る | `runs.incremental` |
+| `incrementalStrategy`、`uniqueKey` | 2 | 更新の文の方式とキー | 更新の宣言。知らない方式は断る |
+| `where` | 2（増分テーブルでなければ 1） | 増分クエリを包む条件 | 更新の宣言 |
+| `protected` | 3 | 全件更新で作り直さない | `fullRefresh: never` |
+| `onSchemaChange`（`IGNORE` 以外） | 3 | 列に違いが無ければ `IGNORE` と同じ更新になる。違いがあれば失敗するか、テーブルの列を変える | 前提: 既存のテーブルの列が、クエリの列と同じである |
+| `disabled` | 4 | 実行されないので、テーブルはこのクエリから作られない | |
+| `materialized` | 4 | 更新するのは BigQuery で、内容の新しさが成果物から決まらない | |
+| 実行時のコンパイル（`jitCode`、`compilationMode`） | 4 | コンパイル結果に SQL が無い | |
+
+### `bigquery`
+
+| 設定 | 分類 | 理由 | 扱い |
+| --- | --- | --- | --- |
+| `labels` | 1 | テーブルに付く名札 | |
+| `preserveGovernanceControls` | 1 | コマンドラインのツールは使わない。マネージドのサービスは、同じクエリで新しいテーブルを作って名前を入れ替える | |
+| `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 前提: 既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
+| `clusterBy` | 3 | 行の置き方 | 前提: 既存のテーブルのクラスタリングが、宣言と同じである |
+| `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている |
+| `updatePartitionFilter`、`incrementalPredicates` | 2 | 更新の文の条件。条件の外の行は、更新先と一致しない | 更新の宣言 |
+| `partitionExpirationDays` | 4（分割が無ければ 1） | 下の「期限」 | |
+| `connection`、`tableFormat`、`fileFormat`、`storageUri` | 4 | Iceberg のテーブル。コマンドラインのツールとマネージドのサービスで、作られるものが違う | |
+
+### `bigquery.additionalOptions`
+
+| 設定 | 分類 | 理由 | 扱い |
+| --- | --- | --- | --- |
+| `description`、`friendly_name`、`labels` | 1 | テーブルに付く文と名札 | |
+| `enable_change_history` | 1 | 変更の履歴を別に残す。行は変わらない | |
+| `kms_key_name` | 3 | 鍵を使えなければジョブが失敗する | 前提: 実行するアカウントが鍵を使える |
+| `require_partition_filter` | 3 | `requirePartitionFilter` と同じ | 同じ |
+| `expiration_timestamp`、`partition_expiration_days` | 4 | 下の「期限」 | |
+| `default_rounding_mode` | 4 | 保存される小数の値が変わる。作成の文への効き方を確かめていない | |
+| `max_staleness` | 4 | 読む側が、最後の変更より古い行を見ることがある | |
+| そのほか | 4 | 表に無い | |
+
+### 列とアクションの記述（`columns`、`actionDescriptor`）
+
+| 設定 | 分類 | 理由 | 扱い |
+| --- | --- | --- | --- |
+| `description`、`displayName`、列の `tags`、`bigqueryLabels`、`metadata`、`jobLabels` | 1 | 実行の後に付く文と名札 | |
+| `reservation` | 1 | ジョブが使う処理能力。ジョブを始められることは、どの実行でも外部の前提 | |
+| `bigqueryPolicyTags` | 3 | 保存される行は変わらない。読む側が断られるか、隠された値を見る | 前提: 実行するアカウントが、列をそのまま読める |
+| `target` の `targetType`（レイクハウス） | 4 | 通常のテーブルと同じに振る舞うかが、成果物から決まらない | |
+
+### プロジェクトの設定とほかのアクション
+
+| 設定・アクション | 分類 | 扱い |
+| --- | --- | --- |
+| `defaultLocation`、`defaultReservation`、`defaultJobLabels` | 1 | ジョブの実行場所と名札 |
+| `disableAssertions`、`includeTestsInCompiledGraph` | 1 | アサーションとテストは、前提にも証明の代わりにもしない |
+| `lineageEnabled`、`defaultNotebookRuntimeOptions` | 1 | 来歴の送信、ノートブックだけに関わる |
+| 操作（`operations`） | 4 | SQL を `runs` に載せた「操作」のノードとして読む。`hasOutput` は、その名前のテーブルを作るという宣言。閉包に含む対象は断る |
+| アサーション、テスト、ノートブック、データの準備、プロパティグラフ | 4 | 対応しないノードとして読む。閉包に無ければ、検証を妨げない |
+
+## dbt
+
+### モデルの設定
+
+| 設定 | 分類 | 理由 | 扱い |
+| --- | --- | --- | --- |
+| `tags`、`meta`、`docs`、`group`、`access`、`static_analysis`、`freshness` | 1 | 選択、文書、解析のときの検査だけに使う | |
+| `labels`、`labels_from_meta`、`resource_tags`、`persist_docs` | 1 | テーブルに付く名札と説明 | |
+| `reservation` | 1 | ジョブが使う処理能力 | |
+| `pre-hook`、`post-hook` | 2 | テーブルを書く文の前後に、フックごとに別のジョブで送る | `runs`。`{{ this }}` だけを名前に置き換える。ほかの Jinja を含めば断る（送る文が実行のときに決まる） |
+| `transaction: false` のフック | – | 表・ビュー・増分更新のモデルでは、dbt が実行しない | `runs` に入れず、警告 `hook_not_run` |
+| `sql_header` | 2 | テーブルを書く文と同じジョブの先頭に送る | `runs`。`;` で終わっていなければ断る |
+| `contract`（強制） | 3 | 列が契約の順に並び、`not_null` の列に NULL があれば失敗する | クエリを、列を契約の順に選ぶ問い合わせで包む。`not_null` の列は `notNull`。前提: 列の名前と型が契約と合う。入れ子の列と、読めない制約は断る |
+| `grants`、`grant_access_to` | 3 | 読める人が変わる。行は変わらない | 前提: 実行するアカウントが権限を変えられる |
+| `kms_key_name` | 3 | 鍵を使えなければ失敗する | 前提: 鍵を使える |
+| `job_execution_timeout_seconds` | 3 | 長くかかるジョブが失敗する | 前提: その時間の中に終わる |
+| `hours_to_expiration` | 3 | 行は、テーブルごと消えるまで変わらない | 前提: 消える前に読む |
+| `on_error` | 3 | 失敗の後に、続くモデルを実行するかを決める | 前提: 依存先のモデルが、同じ実行ですべて成功した |
+| `latest_version_pointer` | 3 | 版の付かない名前のビューを、もう一つ書く | 前提: その名前が、閉包のテーブルでない |
+| `enabled: false` | 4 | 実行されない | |
+| `catalog`、`catalog_name`、`table_format`、`file_format`、`storage_uri`、`base_location_root`、`base_location_subpath` | 4 | Iceberg・BigLake のテーブル。成果物に無いカタログに依る | |
+| `column_types` | 1 | 種（seed）だけが使う | |
+| `event_time`、`batch_size`、`lookback`、`begin`、`concurrent_batches` | 1 | マイクロバッチと、断るコンパイルの指定 `--sample` だけが使う | |
+| `on_configuration_change`、`enable_refresh`、`refresh_interval_minutes`、`max_staleness` | 1 | マテリアライズドビューだけが使う | |
+| `packages`、`submission_method`、`enable_list_inference`、`intermediate_format`、`notebook_template_id` | 1 | Python のモデルだけが使う | |
+| `copy_materialization` | 1 | 複製（copy）だけが使う | |
+
+### 分割と更新
+
+| 設定 | 分類 | 理由 | 扱い |
+| --- | --- | --- | --- |
+| `partition_by`、`cluster_by` | 3（ビューでは 1） | 行の置き方。`insert_overwrite` では、置き換える行も決める | 前提: 置き換えの間に読む人がいない（既存のテーブルの分割が違えば、dbt は先に消す） |
+| `partition_by` の `time_ingestion_partitioning` | 4 | 列がテーブルから外れ、取り込みの時刻になる | |
+| `partition_by` の `copy_partitions` | 4 | 分割ごとの複製で、一括では置き換わらない | |
+| `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている |
+| `partition_expiration_days` | 4（ビューでは 1） | 下の「期限」 | |
+| `enable_change_history` | 1（ビューでは 4） | 履歴を別に残す。ビューでは文が失敗する | |
+| `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。`microbatch` と知らない方式は断る |
+| 文字列の `unique_key` | 2 | NULL のキーどうしを等しいとみなすかが、成果物に無い設定で決まる | 両方の文を候補として持つ（`nullsMatchChoices`） |
+| `on_schema_change`（`ignore` 以外） | 3 | Dataform の `onSchemaChange` と同じ | 同じ |
+| `full_refresh: false` | 3 | 全件更新で作り直さない | `fullRefresh: never`。`settings` の一覧には現れない |
+| `full_refresh: true` | 4 | 毎回作り直し、増分クエリは実行されない | |
+
+### 列、ソース、ほかのノード
+
+| 設定・ノード | 分類 | 扱い |
+| --- | --- | --- |
+| 列の `constraints` | 3 | 契約を強制したときだけ送る。`not_null` のほかは、BigQuery が強制しないので、前提にしない |
+| 列の `policy_tags` | 3 | Dataform の `bigqueryPolicyTags` と同じ |
+| ソースの `external` | 3 | 前提: 外部のテーブルの行が、実行の間変わらない |
+| 一時的（ephemeral）なモデル | – | SQL は使う側に展開済み（`extra_ctes_injected` が偽なら断る）。依存は、その先のテーブルに置き換える |
+| プロジェクトの関数を使うモデル（`functions`） | 4 | 関数の定義を読まない |
+| Python のモデル、マテリアライズドビュー、複製、独自のマテリアライゼーション、種、スナップショット | 4 | 種別として断る |
+| テスト、分析、公開先、実行全体のフック | – | 閉包に無ければ、検証を妨げない |
+
+## 期限
+
+分割の期限と `expiration_timestamp` は、前提を付けて受け入れることをしない。期限より古い分割の行は、その実行が書いたものでも消えるので、テーブルの内容がクエリの結果と同じであると言えなくなる。「古い行が無い」という前提は、入力と実行の時刻の両方についてのもので、設定から正確な文にできない。
+
+データセットの既定の期限は、成果物に書かれていない。閉包のテーブルの行や分割が期限で消えないことは、どの読み取りでも外部の前提として挙げる。
+
+## 分かっている限界
+
+- `on_error` のほか、実行のときの指定（一部だけの実行、失敗の後の続き）は成果物に無い。閉包のノードがすべて依存の順に成功することを、外部の前提とする。
+- `latest_version_pointer` を、モデルの設定でなく dbt の実行の指定（`latest_version_pointer_enabled_by_default`）で有効にした場合、警告は出ない。
+- 契約の検査のために dbt が送る、行を返さない問い合わせと、権限を変える文は、`runs` に載せない。
+- マクロの本文は読まない。組み込みのマクロを置き換えうる名前のものは、警告 `macro_may_replace_builtin` で知らせる。

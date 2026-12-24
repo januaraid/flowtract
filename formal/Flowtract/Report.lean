@@ -2956,7 +2956,7 @@ gives the place — the node — and the reason — the declared feature — of 
 * `g` — コンパイル済み成果物から読んだ依存グラフ。例: stg_orders、sales_daily とその依存関係
 * `nd` — 依存閉包の項目（ノード名と定義の識別子）。例: （`sales_daily`、`h1`）
 * `node` — グラフの中でその名前を持つノード。例: 述語つきの MERGE を宣言した増分更新のノード
-* `f` — 宣言されている、意味を定めていない機能。例: （`incremental_predicates`、述語の文）
+* `f` — 宣言されている、意味を定めていない機能。例: （`copy_partitions`、`true`）
 * `row` — 報告のノードの行。例: `sales_daily` の行 -/
 theorem declared_unsupported_located (c : Checkers) (v : VersionIdentity) (g : Dependency.Graph)
     (hg : c.graph v.compiledArtifact = some g) (nd : String × Digest) (hnd : nd ∈ v.closure)

@@ -1,5 +1,6 @@
 import Flowtract.Pipeline
 import Flowtract.Adapter.Json
+import Flowtract.Adapter.Script
 
 /-!
 # Flowtract.Adapter.Update — from the declared update of a framework to the update of the model
@@ -42,19 +43,21 @@ reports whether the version of the artifact is one of those examined
 
 * **Dataform.** Strategy not declared, `INCREMENTAL_STRATEGY_UNSPECIFIED` or `MERGE`:
   without `uniqueKey` (absent or empty) the run is a plain `INSERT` — append; with
-  `uniqueKey` it is a `MERGE` on equality of those columns — merge by key. Any other
-  strategy (`INSERT_OVERWRITE`, an unknown name) has no formal meaning. `protected: true`
-  declares that the table is never rebuilt.
+  `uniqueKey` it is a `MERGE` on equality of those columns — merge by key.
+  `INSERT_OVERWRITE` has no method of the model and is carried by its statements
+  (`DeclaredUpdate.byStatement`, `Flowtract.Adapter.Script`). An unknown strategy is refused.
+  `protected: true` declares that the table is never rebuilt.
 * **dbt (BigQuery).** `incremental_strategy` not declared (`null`) or `merge`: without
-  `unique_key` the statement is `MERGE … ON FALSE`, which only inserts — append; with a
-  `unique_key` written as a **list** of column names it is a `MERGE` on plain equality of
-  those columns — merge by key. A `unique_key` written as a **string** has no formal
-  meaning, also when the string is a column name. With the default settings a string key
+  `unique_key` (absent or an empty list) the statement is `MERGE … ON FALSE`, which only
+  inserts — append; with a `unique_key` written as a **list** of column names it is a `MERGE`
+  on plain equality of those columns — merge by key. A `unique_key` written as a **string**
+  has no method of the model and is carried by its statement, in both forms it can have,
+  also when the string is a column name. With the default settings a string key
   behaves like the list with that one column, but whether a NULL key matches a NULL key
   then changes with the behaviour flag `enable_truthy_nulls_equals_macro`, which is in no
   compiled artifact, and the string is pasted into the statement as an expression.
-  An empty list, and every other strategy (`insert_overwrite`, `microbatch`, an unknown
-  name), has no formal meaning. `full_refresh: false` declares that the table is never
+  `insert_overwrite` is carried by its statements. `microbatch` (one job per time span, chosen
+  at run time) and an unknown name are refused. `full_refresh: false` declares that the table is never
   rebuilt. **The statements are those of the built-in macros** of the packages `dbt` and
   `dbt_bigquery`. A project or an installed package can define macros that take their
   place (a materialization, `get_merge_sql`, an adapter-dispatched `bigquery__…` /
@@ -64,8 +67,11 @@ reports whether the version of the artifact is one of those examined
   refuse the manifest for it (`Flowtract.Adapter.Dbt.macroWarnings`; owner decision
   2026-12-13, seventh directive; the limits are stated there).
 * A key entry that is not a plain column identifier (`plainColumn`) gives no merge by key:
-  both tools paste the entry into the statement as text. A key list that names the same
-  column twice gives no merge by key either.
+  both tools paste the entry into the statement as text, and the statement carries it. A key
+  list that names the same column twice gives no merge by key either.
+* **Everything else that changes the statement** — conditions on the rows, a restriction of the
+  updated columns, an intermediate table, a header — makes the update one that is carried by its
+  statements (`DeclaredUpdate.settled`): it is never taken for a plain append or merge.
 * **Full refresh.** `protected: true` (Dataform) and `full_refresh: false` (dbt) declare
   that the table is never rebuilt. **Without such a declaration the reading is
   `allowed`** — a default, chosen on the side on which more has to be verified (both the
@@ -126,13 +132,17 @@ def DeclaredKey.written : DeclaredKey → String
 as written, or no formal meaning.
 
 意味: 宣言が表す更新。「追加」、「キーによる更新と追加」（キーの列名を、成果物に書かれたまま持つ）、
-または「形式的な意味を定めていない」（理由つき）。キーの列の位置は、SQL を解析するとき（E2）に、
+「文による更新」（形式モデルの更新方式には当たらないが、ツールが送る文を正確に書ける）、または
+「形式的な意味を定めていない」（理由つき）。キーの列の位置は、SQL を解析するとき（E2）に、
 クエリの出力の列に照らして決める。
 
 例: Dataform の `uniqueKey: ["order_id"]` は、列 `order_id` をキーとする「キーによる更新と追加」。 -/
 inductive DeclaredUpdate where
   | append
   | mergeByKey (columns : List String)
+  /-- 意味: 形式モデルの更新方式には当たらず、ツールが送る文（`RawIncremental.statement`）が意味を
+  決める更新。例: パーティションの置き換え、更新先を絞る条件の付いた `MERGE`。 -/
+  | byStatement
   /-- 意味: 形式的な意味を定めていない更新。`reason` は、成果物に書かれた方式の名前、または
   対応づけられない理由。 -/
   | other (reason : String)
@@ -155,7 +165,8 @@ def DeclaredUpdate.unsupported : DeclaredUpdate → List (String × String)
 
 /-- 意味: 宣言が表す更新 `u` と、形式モデルの更新方式 `m` が合っていること。`columns` はクエリの
 出力の列名（位置の順）。「追加」どうし、「意味を定めていない」どうしは合う。「キーによる更新と追加」
-どうしは、`m` のキーの位置の列名が、`u` のキーの列名とこの順で一致するときに合う。SQL を解析して
+どうしは、`m` のキーの位置の列名が、`u` のキーの列名とこの順で一致するときに合う。「文による更新」は、
+どの更新方式とも合わない。SQL を解析して
 ノードの定義を作る処理（E2）が満たすべき関係（E2 の前提条件）であり、E1 では確かめず、E1 の
 どの定理もこれを使わない。列名は書かれたまま比べる。BigQuery は列名の大文字・小文字を区別
 しないので、書かれた名前をどの列に解決するか（どの列にも当たらない名前、複数の列に当たる名前を
@@ -175,31 +186,32 @@ def DeclaredUpdate.Agrees (columns : List String) : DeclaredUpdate → UpdateMet
 def dataformKeyed : List String := ["INCREMENTAL_STRATEGY_UNSPECIFIED", "MERGE"]
 
 /-- 意味: Dataform で、方式がキーの有無で決まるときの更新。キーの宣言が無いか空なら「追加」、
-列名だけの、同じ名前の重複が無い一覧なら「キーによる更新と追加」、それ以外（同じ列名を 2 回
-挙げた一覧を含む）は意味を定めていない。列名の大文字・小文字は書かれたまま持つ（列への解決は E2）。 -/
+列名だけの、同じ名前の重複が無い一覧なら「キーによる更新と追加」、ほかの一覧（同じ列名を 2 回
+挙げたもの、式を含むもの）は「文による更新」、一覧でないものは意味を定めていない。列名の大文字・
+小文字は書かれたまま持つ（列への解決は E2）。 -/
 def dataformByKey : DeclaredKey → DeclaredUpdate
   | .absent => .append
   | .columns [] => .append
   | .columns names =>
     if names.all plainColumn then
-      if names.Nodup then .mergeByKey names
-      else .other ("uniqueKey names the same column more than once: " ++
-        (DeclaredKey.columns names).written)
-    else .other ("uniqueKey has an entry that is not a plain column name: " ++
-      (DeclaredKey.columns names).written)
+      if names.Nodup then .mergeByKey names else .byStatement
+    else .byStatement
   | k => .other ("uniqueKey is not a list of column names: " ++ k.written)
 
 /-- The update a Dataform declaration means (Dataform core 3.2.x).
 
 意味: Dataform の宣言（`incrementalStrategy` と `uniqueKey`。書かれたまま）が表す更新。方式が
-書かれていない、`INCREMENTAL_STRATEGY_UNSPECIFIED`、`MERGE` のときはキーの有無で決まる。それ以外の
-方式は、書かれた名前を理由として、意味を定めていない。
+書かれていない、`INCREMENTAL_STRATEGY_UNSPECIFIED`、`MERGE` のときはキーの有無で決まる。
+`INSERT_OVERWRITE` は「文による更新」。それ以外の方式は、書かれた名前を理由として、意味を定めて
+いない。
 
-例: 方式の宣言なし・キーなしは「追加」。`INSERT_OVERWRITE` は意味を定めていない。 -/
+例: 方式の宣言なし・キーなしは「追加」。 -/
 def dataformUpdate (strategy : Option String) (key : DeclaredKey) : DeclaredUpdate :=
   match strategy with
   | none => dataformByKey key
-  | some s => if dataformKeyed.contains s then dataformByKey key else .other s
+  | some s =>
+    if dataformKeyed.contains s then dataformByKey key
+    else if s = "INSERT_OVERWRITE" then .byStatement else .other s
 
 /-- 意味: Dataform の `protected` の宣言から、全件更新を許すかどうかを決める。`true` のときだけ
 「作り直さない」。宣言が無い、または `false` なら「許される」。
@@ -212,38 +224,34 @@ def dataformFullRefresh (protectedFlag : Option Bool) : FullRefresh :=
 /-! ## dbt (BigQuery) -/
 
 /-- 意味: dbt（BigQuery）で、方式が `merge`（または宣言なし）のときの更新。キーの宣言が無ければ
-「追加」、列名だけの、同じ名前の重複が無い空でない一覧なら「キーによる更新と追加」、文字列で
-書かれたキー・空の一覧・列名でない要素を含む一覧・同じ列名を 2 回挙げた一覧は意味を定めていない。
+「追加」（空の一覧も同じ）、列名だけの、同じ名前の重複が無い空でない一覧なら「キーによる更新と
+追加」、文字列で書かれたキー・列名でない要素を含む一覧・同じ列名を 2 回挙げた一覧は「文による
+更新」、文字列でも一覧でもないものは意味を定めていない。
 列名の大文字・小文字は書かれたまま持つ（列への解決は E2）。 -/
 def dbtByKey : DeclaredKey → DeclaredUpdate
   | .absent => .append
-  | .columns [] => .other "unique_key is an empty list"
+  | .columns [] => .append
   | .columns names =>
     if names.all plainColumn then
-      if names.Nodup then .mergeByKey names
-      else .other ("unique_key names the same column more than once: " ++
-        (DeclaredKey.columns names).written)
-    else .other ("unique_key has an entry that is not a plain column name: " ++
-      (DeclaredKey.columns names).written)
-  | .text s =>
-    .other ("unique_key is written as a string (" ++ Json.quote s ++
-      "): the string is pasted into the MERGE condition as an expression, and whether a NULL " ++
-      "key matches depends on the behaviour flag enable_truthy_nulls_equals_macro, which is " ++
-      "not in the compiled artifacts; write the key as a list of column names")
+      if names.Nodup then .mergeByKey names else .byStatement
+    else .byStatement
+  | .text _ => .byStatement
   | .other w => .other ("unique_key is neither a string nor a list of strings: " ++ w)
 
 /-- The update a dbt declaration means (dbt-core 1.12.x, dbt-bigquery 1.12.x).
 
 意味: dbt（BigQuery）の宣言（`incremental_strategy` と `unique_key`。書かれたまま）が表す更新。
-方式が書かれていない（`null`）か `merge` のときはキーで決まる。それ以外の方式（`insert_overwrite`、
-`microbatch`、知らない名前）は、書かれた名前を理由として、意味を定めていない。
+方式が書かれていない（`null`）か `merge` のときはキーで決まる。`insert_overwrite` は「文による
+更新」。それ以外の方式（`microbatch`、知らない名前）は、書かれた名前を理由として、意味を定めていない。
 
 例: 方式の宣言なし・`unique_key: ["order_id"]` は、列 `order_id` をキーとする「キーによる更新と
-追加」。`unique_key: "order_id"` は意味を定めていない。 -/
+追加」。`unique_key: "order_id"` は「文による更新」。 -/
 def dbtUpdate (strategy : Option String) (key : DeclaredKey) : DeclaredUpdate :=
   match strategy with
   | none => dbtByKey key
-  | some s => if s = "merge" then dbtByKey key else .other s
+  | some s =>
+    if s = "merge" then dbtByKey key
+    else if s = "insert_overwrite" then .byStatement else .other s
 
 /-- 意味: dbt の `full_refresh` の設定から、全件更新を許すかどうかを決める。`false` のときだけ
 「作り直さない」。設定が無い（`null`）なら「許される」。`true`（常に作り直す）は、増分クエリが
@@ -251,6 +259,70 @@ def dbtUpdate (strategy : Option String) (key : DeclaredKey) : DeclaredUpdate :=
 別に挙げる（ここでは「許される」のままにする）。 -/
 def dbtFullRefresh (fullRefresh : Option Bool) : FullRefresh :=
   if fullRefresh = some false then .never else .allowed
+
+/-! ## The statement of the declaration -/
+
+/-- The statement declaration of a Dataform incremental table.
+
+意味: Dataform の宣言から、更新の文を書くもとになる宣言を作る。`rest` は方法のほかの宣言、
+`partitionBy` は書かれた分割の式。対応づけの規則（`dataformUpdate`）が意味を定めないもの、
+`INSERT_OVERWRITE` なのに分割の式が無いものでは、書けない理由を持つ。
+
+例: 方式の宣言なし・`uniqueKey: ["id"]` は、キー `id` の `MERGE`。 -/
+def dataformStatement (strategy : Option String) (key : DeclaredKey) (partitionBy : Option String)
+    (rest : DataformUpdate) : UpdateStatement :=
+  match dataformUpdate strategy key with
+  | .other reason => .unknown reason
+  | _ =>
+    if strategy = some "INSERT_OVERWRITE" then
+      match partitionBy with
+      | some p => .dataform { rest with method := .overwrite p }
+      | none => .unknown "INSERT_OVERWRITE without bigquery.partitionBy"
+    else match key with
+      | .columns (k :: ks) => .dataform { rest with method := .merge (k :: ks) }
+      | _ => .dataform { rest with method := .insert }
+
+/-- The statement declaration of a dbt incremental model.
+
+意味: dbt の宣言から、更新の文を書くもとになる宣言を作る。`rest` は方法のほかの宣言、`partitions` は
+書かれた `partitions`（無ければ空）。`insert_overwrite` なのに分割の宣言が無いものでは、書けない
+理由を持つ（dbt も実行時に失敗する）。
+
+例: 方式の宣言なし・`unique_key: ["id"]` は、キー `id` の `MERGE`。 -/
+def dbtStatement (strategy : Option String) (key : DeclaredKey) (partitions : List String)
+    (rest : DbtUpdate) : UpdateStatement :=
+  match dbtUpdate strategy key with
+  | .other reason => .unknown reason
+  | _ =>
+    if strategy = some "insert_overwrite" then
+      match rest.partition with
+      | none => .unknown "insert_overwrite without partition_by"
+      | some p =>
+        .dbt { rest with method := if partitions.isEmpty then .overwriteDynamic p else .overwriteStatic p partitions }
+    else .dbt { rest with method := .merge (match key with
+      | .columns (k :: ks) => .columns (k :: ks)
+      | .text s => if s.isEmpty then .none else .expression s
+      | _ => .none) }
+
+/-- 意味: 更新の宣言に、方法とキーのほかに文を変えるものが無いこと（行や更新先を絞る条件、更新する列の
+限定、列の違いの確認、`sql_header` のどれも無い）。 -/
+def UpdateStatement.plain : UpdateStatement → Bool
+  | .dataform d => d.condition.isNone && d.partitionFilter.isNone && d.predicates.all blankText && !d.compared
+  | .dbt d => d.predicates.isEmpty && d.updateColumns.isEmpty && d.excludeColumns.isEmpty && !d.compared &&
+      d.header.isNone
+  | .unknown _ => false
+
+/-- The update of a node, from its method and key and from everything else its statement contains.
+
+意味: 方式とキーから決まる更新 `u` に、文 `s` のほかの内容を反映したもの。文を書けなければ、その理由で
+意味を定めていない。文を変えるものがほかにあれば「文による更新」。何も無ければ `u` のまま。
+
+例: キーによる更新と追加に `updatePartitionFilter` が付けば「文による更新」。 -/
+def DeclaredUpdate.settled (u : DeclaredUpdate) (s : UpdateStatement) : DeclaredUpdate :=
+  match u, s with
+  | .other reason, _ => .other reason
+  | _, .unknown reason => .other reason
+  | u, s => if s.plain then u else .byStatement
 
 /-! ## What the rule never does -/
 
@@ -340,7 +412,7 @@ theorem dataformUpdate_merge (strategy : Option String) (key : DeclaredKey) (col
       exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2, fun s' hs' => by
         cases hs'
         simpa using hk⟩
-    · cases h
+    · split at h <;> cases h
 
 /-- 題名: Dataform の宣言が追加に対応づけられたなら、キーは無いか空で、戦略は、名前があれば、キーの有無で方式が決まる戦略（MERGE か未指定）である
 
@@ -377,17 +449,19 @@ theorem dataformUpdate_append (strategy : Option String) (key : DeclaredKey)
       exact ⟨hk key h, fun s' hs' => by
         cases hs'
         simpa using hc⟩
-    · cases h
+    · split at h <;> cases h
 
-/-- 題名: Dataform で、MERGE と未指定以外の戦略の名前は、似た方式に置き換えず、意味の無い更新方式として対応づけられる
+/-- 題名: Dataform で、知らない戦略の名前は、似た方式に置き換えず、意味の無い更新方式として対応づけられる
 
-**Dataform の方式の名前が、キーの有無で決まる方式のどれでもなければ、更新は、その名前を
-理由として、意味を定めていないものになる。** キーが何であっても、近い方式に読み替えない。
+**Dataform の方式の名前が、キーの有無で決まる方式のどれでもなく、`INSERT_OVERWRITE` でもなければ、
+更新は、その名前を理由として、意味を定めていないものになる。** キーが何であっても、近い方式に
+読み替えない。
 
 変数:
-* `name` — 成果物に書かれた方式の名前。例: `INSERT_OVERWRITE`
+* `name` — 成果物に書かれた方式の名前。例: `REPLACE_ALL`
 * `key` — 成果物に書かれたキー。例: 一覧 `event_id` -/
-theorem dataformUpdate_unknown (name : String) (key : DeclaredKey) (h : name ∉ dataformKeyed) :
+theorem dataformUpdate_unknown (name : String) (key : DeclaredKey) (h : name ∉ dataformKeyed)
+    (ho : name ≠ "INSERT_OVERWRITE") :
     dataformUpdate (some name) key = .other name := by
   simp only [dataformUpdate]
   split
@@ -422,11 +496,11 @@ theorem dbtUpdate_merge (strategy : Option String) (key : DeclaredKey) (cols : L
       exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2, fun s' hs' => by
         cases hs'
         exact hk⟩
-    · cases h
+    · split at h <;> cases h
 
-/-- 題名: dbt の宣言が追加に対応づけられたなら、キーは無く、戦略は名前があれば merge である
+/-- 題名: dbt の宣言が追加に対応づけられたなら、キーは無いか空の一覧で、戦略は名前があれば merge である
 
-**dbt の宣言が「追加」に対応づけられるのは、キーの宣言が無く、方式が書かれていないか `merge`
+**dbt の宣言が「追加」に対応づけられるのは、キーの宣言が無いか空の一覧で、方式が書かれていないか `merge`
 のときだけである。**
 
 変数:
@@ -434,16 +508,16 @@ theorem dbtUpdate_merge (strategy : Option String) (key : DeclaredKey) (cols : L
 * `key` — 成果物に書かれたキー。例: 宣言なし -/
 theorem dbtUpdate_append (strategy : Option String) (key : DeclaredKey)
     (h : dbtUpdate strategy key = .append) :
-    key = .absent ∧ ∀ s, strategy = some s → s = "merge" := by
-  have hk : ∀ k, dbtByKey k = .append → k = .absent := by
+    (key = .absent ∨ key = .columns []) ∧ ∀ s, strategy = some s → s = "merge" := by
+  have hk : ∀ k, dbtByKey k = .append → k = .absent ∨ k = .columns [] := by
     intro k hk
     cases k with
-    | absent => rfl
+    | absent => exact Or.inl rfl
     | text s => simp [dbtByKey] at hk
     | other w => simp [dbtByKey] at hk
     | columns names =>
       cases names with
-      | nil => simp [dbtByKey] at hk
+      | nil => exact Or.inr rfl
       | cons a t =>
         simp only [dbtByKey] at hk
         split at hk
@@ -458,35 +532,69 @@ theorem dbtUpdate_append (strategy : Option String) (key : DeclaredKey)
       exact ⟨hk key h, fun s' hs' => by
         cases hs'
         exact hc⟩
-    · cases h
+    · split at h <;> cases h
 
-/-- 題名: dbt の merge 以外の戦略の名前は、似た方式に置き換えず、意味の無い更新方式として対応づけられる
+/-- 題名: dbt の知らない戦略の名前と microbatch は、似た方式に置き換えず、意味の無い更新方式として対応づけられる
 
-**dbt の方式の名前が `merge` でなければ、更新は、その名前を理由として、意味を定めていない
-ものになる。** `insert_overwrite`、`microbatch`、知らない名前のどれも、近い方式に読み替えない。
+**dbt の方式の名前が `merge` でも `insert_overwrite` でもなければ、更新は、その名前を理由として、
+意味を定めていないものになる。** `microbatch` も知らない名前も、近い方式に読み替えない。
 
 変数:
-* `name` — 成果物に書かれた方式の名前。例: `insert_overwrite`
+* `name` — 成果物に書かれた方式の名前。例: `microbatch`
 * `key` — 成果物に書かれたキー。例: 宣言なし -/
-theorem dbtUpdate_unknown (name : String) (key : DeclaredKey) (h : name ≠ "merge") :
+theorem dbtUpdate_unknown (name : String) (key : DeclaredKey) (h : name ≠ "merge")
+    (ho : name ≠ "insert_overwrite") :
     dbtUpdate (some name) key = .other name := by
-  simp [dbtUpdate, h]
+  simp [dbtUpdate, h, ho]
 
-/-- 題名: dbt のキーが文字列 1 つで書かれていれば、正確に決められないので、意味の無い更新方式として対応づけられる
+/-- 題名: dbt のキーが文字列 1 つで書かれていれば、追加にもキーによる更新と追加にも対応づけられない
 
-**dbt で文字列として書かれたキーは、「追加」にも「キーによる更新と追加」にもならない。**
+**dbt で文字列として書かれたキーは、「追加」にも「キーによる更新と追加」にもならない。** NULL の
+キーの比べ方が成果物からは決まらないからである。
 
 変数:
 * `strategy` — 成果物に書かれた方式の名前（`null` なら「なし」）。例: 「なし」
 * `s` — 文字列として書かれたキー。例: `order_id` -/
 theorem dbtUpdate_text_key (strategy : Option String) (s : String) :
-    ∃ reason, dbtUpdate strategy (.text s) = .other reason := by
+    dbtUpdate strategy (.text s) ≠ .append ∧
+      ∀ cols, dbtUpdate strategy (.text s) ≠ .mergeByKey cols := by
   cases strategy with
-  | none => exact ⟨_, rfl⟩
+  | none => simp [dbtUpdate, dbtByKey]
   | some n =>
-    simp only [dbtUpdate]
+    simp only [dbtUpdate, dbtByKey]
     split
-    · exact ⟨_, rfl⟩
-    · exact ⟨_, rfl⟩
+    · simp
+    · split <;> simp
+
+/-- 題名: 更新が追加かキーによる更新と追加とされるのは、方式とキーからそう決まり、文を変えるものがほかに何も無いときだけである
+
+**行や更新先を絞る条件、更新する列の限定、列の違いの確認、`sql_header` のどれかがあるか、文を正確に
+書けなければ、更新は「追加」とも「キーによる更新と追加」ともされない。**
+
+変数:
+* `u` — 方式とキーから決まる更新。例: キー `order_id` による更新と追加
+* `s` — 文を書くもとになる宣言。例: 条件の付かない `MERGE`
+* `v` — 反映した後の更新（追加か、キーによる更新と追加）。例: キー `order_id` による更新と追加 -/
+theorem DeclaredUpdate.settled_plain (u v : DeclaredUpdate) (s : UpdateStatement)
+    (hv : v = .append ∨ ∃ cols, v = .mergeByKey cols) (h : u.settled s = v) :
+    u = v ∧ s.plain = true := by
+  have hb : v ≠ .byStatement := by rcases hv with rfl | ⟨_, rfl⟩ <;> simp
+  have ho : ∀ r, v ≠ .other r := by rcases hv with rfl | ⟨_, rfl⟩ <;> simp
+  unfold DeclaredUpdate.settled at h
+  split at h
+  · exact absurd h.symm (ho _)
+  · exact absurd h.symm (ho _)
+  · split at h
+    · exact ⟨h, by assumption⟩
+    · exact absurd h.symm hb
+
+/-- 題名: 更新の文を書けない宣言は、必ず、意味の無い更新方式として扱われる
+
+変数:
+* `u` — 方式とキーから決まる更新。例: 追加
+* `reason` — 文を書けない理由。例: `insert_overwrite without partition_by` -/
+theorem DeclaredUpdate.settled_unknown (u : DeclaredUpdate) (reason : String) :
+    ∃ r, u.settled (.unknown reason) = .other r := by
+  cases u <;> exact ⟨_, rfl⟩
 
 end Flowtract.Adapter

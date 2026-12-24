@@ -29,12 +29,23 @@ The classes:
   updated (a file name, a description, a time stamp, a value that is already applied in
   another key that is read); it is listed as such only where the examination of the tool
   established it, with the reason next to the entry;
-* **feature** — the key declares something that has no formal meaning. With one of the
+* **premise** — the key does not change the result of a run that succeeds, but whether it
+  succeeds, or what holds of the table, rests on a fact outside the artifact (the existing table
+  has the declared partitioning, the readers may see the column); the node is read, and the fact
+  is reported as a warning of that node (`settingWarnings`);
+* **feature** — the key declares something that has no formal meaning, or whose effect cannot be
+  determined from the artifacts. With one of the
   listed default values (the values the tool writes when the feature is not used) nothing
   is declared; with any other value the node is outside the supported range, and the key
   and its value, as written, are reported (`classify_feature`);
 * a key that is in no table is **unknown**: the node (or, for an object of the artifact as
   a whole, the artifact) is outside the supported range (`classify_unknown`).
+
+Every setting has exactly one of the four classes of the owner's decision (`SettingClass`,
+`Field.setting`, `one_class`): no effect, affects the result, affects success, order or target,
+not supported. A setting keeps the reason of its class as data (`Field.why`), and the
+reading reports it with the node (`settingsIn`). Keys that are records of the tool and no
+setting of the author (names, paths, times) are marked (`Field.record`) and are not reported.
 
 Nothing of a classified object is dropped silently: `classify_nil` says that an object for
 which nothing is reported has only keys of its table, each feature at a default.
@@ -52,8 +63,11 @@ if the key were absent.
 namespace Flowtract.Adapter
 
 /-- 意味: 成果物のオブジェクトのキーの扱い。読み取る、効果が無い、意味を定めていない機能
-（既定値の一覧つき）のいずれか。 -/
+（既定値の一覧つき）、外で確認する事実を伴うもの、のいずれか。 -/
 inductive FieldClass where
+  /-- 意味: 成功した実行の結果は変えないが、実行の成否などが成果物の外の事実に依るキー。値が `defaults` の
+  どれかなら何も宣言されていない。それ以外の値なら受け入れて、確認すべき事実 `confirm` を挙げる。 -/
+  | premise (defaults : List Json) (confirm : String)
   /-- 意味: 読み取って、読み取り結果に入れるキー。 -/
   | read
   /-- 意味: ノードが計算する内容にも、テーブルの更新のしかたにも影響しないキー。 -/
@@ -62,7 +76,31 @@ inductive FieldClass where
   使われていない。それ以外の値なら、対応範囲の外。 -/
   | feature (defaults : List Json)
 
-/-- 意味: キー一つの扱いの定義。キーの名前、扱い、値の型の検査（読み取るキーについて）。 -/
+/-- The classes of a setting.
+
+意味: 設定の分類。結果・正常な実行・順序のどれにも影響しない、結果に影響する、正常な実行・順序・対象に
+影響する、対応していない（成果物からは影響を決められないものを含む）のいずれか。
+
+例: タグは「影響しない」、`uniqueKey` は「結果に影響する」、`partitionBy` は「正常な実行に影響する」。 -/
+inductive SettingClass where
+  /-- 意味: 結果、正常な実行、順序のどれにも影響しない。 -/
+  | noEffect
+  /-- 意味: 結果に影響する。読み取って意味に反映する。 -/
+  | result
+  /-- 意味: 正常な実行、順序、対象のどれかに影響する。読み取って反映するか、確認する事実として挙げる。 -/
+  | execution
+  /-- 意味: 対応していない。既定値以外なら、理由を付けて断る。 -/
+  | refused
+  deriving DecidableEq, Repr
+
+/-- 意味: 設定の分類を、報告のために文字にしたもの。 -/
+def SettingClass.name : SettingClass → String
+  | .noEffect => "no effect"
+  | .result => "affects the result"
+  | .execution => "affects success, order or target"
+  | .refused => "not supported"
+
+/-- 意味: キー一つの扱いの定義。キーの名前、扱い、値の型の検査（読み取るキーについて）、分類の理由。 -/
 structure Field where
   /-- 意味: キーの名前。例: `incrementalQuery`。 -/
   key : String
@@ -72,6 +110,22 @@ structure Field where
   shape : Json → Bool := fun _ => true
   /-- 意味: このキーが必ず無ければならないかどうか。 -/
   required : Bool := false
+  /-- 意味: この扱いの理由（英語。報告にそのまま出る）。 -/
+  why : String := ""
+  /-- 意味: ツールの記録で、利用者の設定ではないキー。報告の設定の一覧に挙げない。 -/
+  record : Bool := false
+  /-- 意味: 何も設定していないときにツールが書く値（空の値のほかに）。 -/
+  initial : List Json := []
+  /-- 意味: 読み取るキーが影響するもの。 -/
+  carried : SettingClass := .result
+
+/-- 意味: キーの設定としての分類。 -/
+def Field.setting (f : Field) : SettingClass :=
+  match f.cls with
+  | .read => f.carried
+  | .noEffect => .noEffect
+  | .premise .. => .execution
+  | .feature _ => .refused
 
 /-- 意味: キーの表 `table` から、名前 `k` のキーの定義を引く。無ければ「なし」。 -/
 def findField (table : List Field) (k : String) : Option Field := table.find? (·.key == k)
@@ -161,6 +215,97 @@ theorem classify_nil (table : List Field) (pre : String) (obj : Json)
     cases hd : defaults.any v.same with
     | true => rfl
     | false => simp [hd] at hk
+
+/-- 題名: 同じキーが二度出てこないキーの表では、どのキーの定義も一つで、分類も一つに決まる
+
+変数:
+* `table` — キーの表。例: Dataform のテーブルのキーの表
+* `f` — その中の、キー一つの定義。例: `tags` の定義
+* `g` — 同じ名前のキーの定義。例: `tags` の定義 -/
+theorem one_class (table : List Field) (h : (table.map (·.key)).Nodup) (f : Field) (hf : f ∈ table) :
+    findField table f.key = some f ∧ ∀ g ∈ table, g.key = f.key → g.setting = f.setting := by
+  have key : ∀ (l : List Field) (f : Field), (l.map (·.key)).Nodup → f ∈ l → l.find? (·.key == f.key) = some f := by
+    intro l f
+    induction l with
+    | nil => intro _ h; cases h
+    | cons a l ih =>
+      intro hn hm
+      rw [List.map_cons, List.nodup_cons] at hn
+      rcases List.mem_cons.1 hm with rfl | hm'
+      · simp
+      · have : a.key ≠ f.key := fun e => hn.1 (e ▸ List.mem_map_of_mem hm')
+        simp only [List.find?_cons, beq_eq_false_iff_ne.2 this]
+        exact ih hn.2 hm'
+  refine ⟨key table f h hf, fun g hg e => ?_⟩
+  have hg' := key table g h hg
+  rw [e, key table f h hf] at hg'
+  cases hg'
+  rfl
+
+/-- 意味: 何も設定されていないことを表す値（`null`、`false`、空の文字列・一覧・オブジェクト）。 -/
+def unset : Json → Bool
+  | .null | .bool false | .str "" | .arr [] | .obj [] => true
+  | _ => false
+
+/-- A setting that a node declares.
+
+意味: 宣言された設定一つ。書かれた場所つきのキー、分類、その理由。
+
+例: `tags`、「影響しない」、「実行するアクションを選ぶだけである」。 -/
+structure DeclaredSetting where
+  /-- 意味: キー（入れ子の場所つき）。 -/
+  key : String
+  /-- 意味: 分類。 -/
+  cls : SettingClass
+  /-- 意味: 分類の理由。 -/
+  why : String
+  deriving DecidableEq, Repr
+
+/-- 意味: キーの値が、何も設定していないことを表すかどうか。空の値、何も設定していないときにツールが書く値、
+機能が使われていないことや確認が要らないことを表す値のどれか。 -/
+def Field.idle (f : Field) (v : Json) : Bool :=
+  unset v || f.initial.any v.same ||
+    match f.cls with
+    | .premise defaults _ | .feature defaults => defaults.any v.same
+    | _ => false
+
+/-- 意味: オブジェクトに書かれた設定の一覧。受け入れたものも断ったものも、分類と理由を付けて挙げる。何も
+設定していない値と、ツールの記録は挙げない。 -/
+def settingsIn (table : List Field) (pre : String) (obj : Json) : List DeclaredSetting :=
+  obj.fields.filterMap fun kv =>
+    match findField table kv.1 with
+    | some f =>
+      if f.record || f.idle kv.2 then none
+      else some ⟨pre ++ kv.1, f.setting, f.why⟩
+    | none => none
+
+/-- 意味: オブジェクトに書かれた設定が伴う、外で確認する事実の一覧（場所つきのキーと、確認する内容）。 -/
+def premisesIn (table : List Field) (pre : String) (obj : Json) : List (String × String) :=
+  obj.fields.filterMap fun kv =>
+    match findField table kv.1 with
+    | some f =>
+      match f.cls with
+      | .premise defaults confirm => if defaults.any kv.2.same then none else some (pre ++ kv.1, confirm)
+      | _ => none
+    | none => none
+
+/-- 題名: 確認する事実を伴う設定に既定値以外の値が書かれていれば、その事実は必ず挙がる
+
+変数:
+* `table` — キーの表。例: `bigquery` のキーの表
+* `pre` — 場所の接頭辞。例: `bigquery.`
+* `obj` — 成果物のオブジェクト。例: テーブルの `bigquery`
+* `k` — キー。例: `partitionBy`
+* `v` — 書かれた値。例: `"d"`
+* `f` — 表にある、そのキーの定義。例: `partitionBy` の定義
+* `defaults` — 何も宣言していないことを表す値。例: 空の文字列
+* `confirm` — 確認する事実。例: 既存のテーブルの分割が宣言と同じであること -/
+theorem premise_listed (table : List Field) (pre : String) (obj : Json) (k : String) (v : Json)
+    (hkv : (k, v) ∈ obj.fields) (f : Field) (hf : findField table k = some f)
+    (defaults : List Json) (confirm : String) (hc : f.cls = .premise defaults confirm)
+    (hv : defaults.any v.same = false) : (pre ++ k, confirm) ∈ premisesIn table pre obj := by
+  refine List.mem_filterMap.2 ⟨(k, v), hkv, ?_⟩
+  simp [hf, hc, hv]
 
 /-- 意味: 入れ子の値 `v`（場所の名前 `loc`）を、オブジェクトとしてキーの表に照らす。オブジェクトで
 なければ、そのこと自体を、対応範囲の外にある理由として挙げる（読み飛ばさない）。 -/
@@ -283,6 +428,8 @@ structure NodeInfo where
   /-- 意味: 成果物に書かれた列の一覧（名前と、書かれていれば型）。成果物が列を持たない
   （Dataform）ときは「なし」。列の記述は利用者が書いたもので、SQL が実際に作る列とは限らない。 -/
   columns : Option (List (String × String))
+  /-- 意味: このノードに宣言された設定と、その分類と理由。 -/
+  settings : List DeclaredSetting := []
   deriving DecidableEq, Repr
 
 /-- A warning of a reading: something the artifacts show that does not put anything
@@ -304,7 +451,15 @@ structure Warning where
   subject : String
   /-- 意味: Flowtract の外で確認すべきこと。 -/
   confirm : String
+  /-- 意味: 一つのノードだけについての警告なら、そのノードの名前。成果物の全体についての警告では空。 -/
+  node : String := ""
   deriving DecidableEq, Repr
+
+/-- 意味: ノードの設定が伴う、外で確認する事実を、警告にしたもの。
+
+例: 種類 `setting_premise`、対象 `p.mart.t: bigquery.partitionBy`。 -/
+def settingWarnings (node : String) (ps : List (String × String)) : List Warning :=
+  ps.map fun p => { code := "setting_premise", subject := node ++ ": " ++ p.1, confirm := p.2, node }
 
 /-- What a reader delivers from the artifacts it is given.
 

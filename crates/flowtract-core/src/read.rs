@@ -13,7 +13,7 @@
 //!   (`flowtract-read-input/2`). The JSON value of a file is handed over in a form that
 //!   keeps the order of the members of every object as the file wrote it (`in_order`):
 //!   the reader's JSON parser does not keep the order of the members of an object;
-//! * checks that the answer has the envelope of `flowtract-read-output/2` and takes the
+//! * checks that the answer has the envelope of `flowtract-read-output/3` and takes the
 //!   exit code and the output format the answer states;
 //! * renders the answer as plain text. The rendering is generic: every member of the
 //!   answer is shown under the name it has, so that a field this code does not know stays
@@ -29,7 +29,7 @@ use crate::sha256::sha256;
 use crate::value::{self, Res, Value};
 
 pub const INPUT_SCHEMA: &str = "flowtract-read-input/2";
-pub const OUTPUT_SCHEMA: &str = "flowtract-read-output/2";
+pub const OUTPUT_SCHEMA: &str = "flowtract-read-output/3";
 
 /// Members of the answer whose text is not printed by the plain-text rendering (compiled
 /// SQL): their length is shown instead. The digest the reader computed is a member of its
@@ -292,7 +292,7 @@ mod tests {
     fn rendering_keeps_every_member_and_no_control_character() {
         // the trust boundary of the plain-text rendering: nothing is dropped except the
         // text of the members named in HIDDEN_TEXT, and nothing acts on a terminal
-        let text = r#"{"schema":"flowtract-read-output/2","format":"human","report":{"future":{"deep":[{"x":[1,[2]]}]},
+        let text = r#"{"schema":"flowtract-read-output/3","format":"human","report":{"future":{"deep":[{"x":[1,[2]]}]},
             "nodes":[{"name":"a\u001b[31m","createSql":"SELECT 1\n","createSqlSha256":"ab","incremental":null,"deps":["p","q"],
             "method":{"kind":"mergeByKey","columns":["k"]}}],"order":null,"problems":[],"notes":["one sentence","two"]},"message":"m","exit":3,"outcome":"input"}"#;
         let a = answer(text).unwrap();
@@ -308,9 +308,9 @@ mod tests {
         // an answer this version cannot act on is refused
         for bad in [
             r#"{"schema":"flowtract-read-output/1","outcome":"delivered","exit":0}"#,
-            r#"{"schema":"flowtract-read-output/2","outcome":"delivered","exit":5}"#,
-            r#"{"schema":"flowtract-read-output/2","outcome":"delivered","exit":"0"}"#,
-            r#"{"schema":"flowtract-read-output/2","exit":0}"#,
+            r#"{"schema":"flowtract-read-output/3","outcome":"delivered","exit":5}"#,
+            r#"{"schema":"flowtract-read-output/3","outcome":"delivered","exit":"0"}"#,
+            r#"{"schema":"flowtract-read-output/3","exit":0}"#,
             r#"{"outcome":"delivered","exit":0}"#,
             "",
         ] {

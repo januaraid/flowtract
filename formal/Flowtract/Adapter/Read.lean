@@ -243,13 +243,16 @@ establish and that have to be confirmed outside Flowtract.
 外で確認しなければならないことの一覧（決まった文）。成果物が、実行されるプロジェクトの公式の
 コンパイル結果そのものであること。依存閉包の外の処理（閉包の外のアクション・フック、ほかの
 プロジェクト、手作業の変更）が、閉包のテーブルに干渉しないこと。テーブルを作る・更新する処理が、
-枠組みの標準のものであること。dbt では、どのコンパイル結果がどの状態のものかという申告が正しい
-こと。ツールの版が調べた版でなければ、互換性。対象ごとに挙げる具体的な事項（マクロ、版など）は
+枠組みの標準のものであること。閉包のノードが、依存の順に、すべて成功すること。期限によって行やテーブルが
+消えないこと。dbt では、どのコンパイル結果がどの状態のものかという申告が正しい
+こと。ツールの版が調べた版でなければ、互換性。ノードごとに挙げる具体的な事項（設定、マクロ、版など）は
 `Reading.warnings` にある。これらは、成り立つことを Flowtract が確かめた事項ではない。 -/
 def outsidePremises (r : Reading) : List String :=
   [ "The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.",
     noInterferencePremise,
-    "The statements that create and update the tables are the standard ones of the framework for the declared update (creation and full refresh replace the table by the result of the query; append inserts; merge by key updates and inserts). Flowtract verifies the compiled queries under this update model, not the statements the framework generates." ] ++
+    "The statements that create and update the tables are the standard ones of the framework for the declared update (creation and full refresh replace the table by the result of the query; append inserts; merge by key updates and inserts). Flowtract verifies the compiled queries under this update model, not the statements the framework generates.",
+    "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
+    "Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts." ] ++
   (if r.extraction.framework = .dbt then
     [ "dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).",
       "dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering)." ]
@@ -368,7 +371,7 @@ def targetNotes (named : Bool) (t : Option TargetReport) : List String :=
     | some tr =>
       (if tr.outside.isEmpty then [] else
         [ "NOT ANALYSED: " ++ toString (tr.outside.map (·.1)).eraseDups.length ++
-          " node(s) outside the closure of the target are not supported nodes (operations, hooks, tests, nodes with declared features without formal meaning; listed in target.notAnalysed). Their SQL is not analysed: whether one of them writes a table of the closure is not known. This is information, not a rejection: that nothing outside the closure interferes with its tables is an outside premise (outsidePremises). The closure follows the declared dependencies of the tables' own definitions only." ]) ++
+          " node(s) outside the closure of the target are not supported nodes or run SQL beside their query (operations, hooks, tests, nodes with declared features without formal meaning, statements before and after a query; listed in target.notAnalysed). That SQL is not analysed: whether one of them writes a table of the closure is not known. This is information, not a rejection: that nothing outside the closure interferes with its tables is an outside premise (outsidePremises). The closure follows the declared dependencies of the tables' own definitions only." ]) ++
       (if tr.sameBranches.isEmpty then [] else
         [ "SAME COMPILED CODE IN BOTH COMPILE RESULTS: " ++ ", ".intercalate tr.sameBranches ++
           " (incremental model(s) in the closure of the target; listed in target.sameBranches). This is legitimate for a model without an is_incremental() branch. Otherwise the second compile result was not compiled in the incremental state, and the query read as the incremental query is not the one that runs; which compile result is of which state is the caller's statement and is not checked." ])
@@ -412,7 +415,7 @@ sees, what the exit code does not cover.
 ないこと。
 
 例: 対象を指定し、閉包の外に対応していないノードが 13 個あるとき、文は「…13 node(s) outside the
-closure of the target are not supported nodes and were NOT analysed…」を含む。 -/
+closure of the target are not supported nodes or run SQL beside their query, which was NOT analysed…」を含む。 -/
 def ReadReport.deliveredMessage (rep : ReadReport) : String :=
   readingOnlySentence ++
   (match rep.targetNamed, rep.target with
@@ -420,7 +423,7 @@ def ReadReport.deliveredMessage (rep : ReadReport) : String :=
       "The compiled artifacts were read; nothing the reading can see puts the closure of the target outside the supported range (the SQL was not analysed)." ++
       (if tr.outside.isEmpty then "" else
         " " ++ toString (tr.outside.map (·.1)).eraseDups.length ++
-        " node(s) outside the closure of the target are not supported nodes and were NOT analysed (target.notAnalysed): whether one of them writes a table of the closure is not known.") ++
+        " node(s) outside the closure of the target are not supported nodes or run SQL beside their query, which was NOT analysed (target.notAnalysed): whether one of them writes a table of the closure is not known.") ++
       (if tr.sameBranches.isEmpty then "" else
         " " ++ toString tr.sameBranches.length ++
         " incremental model(s) of the closure have the same compiled code in both compile results (target.sameBranches): legitimate for a model without an is_incremental() branch; otherwise the second compile result was not compiled in the incremental state, which is the caller's statement and is not checked.")
@@ -497,6 +500,7 @@ def answerFormat (i : ReadInput) : Cli.Format :=
 def DeclaredUpdate.toJson : DeclaredUpdate → Json
   | .append => .obj [("kind", .str "append")]
   | .mergeByKey cols => .obj [("kind", .str "mergeByKey"), ("columns", .arr (cols.map .str))]
+  | .byStatement => .obj [("kind", .str "byStatement")]
   | .other reason => .obj [("kind", .str "other"), ("name", .str reason)]
 
 /-- 意味: 全件更新を許すかどうかを、文字にしたもの。 -/
@@ -509,14 +513,64 @@ def optStr : Option String → Json
   | some s => .str s
   | none => .null
 
+/-- 意味: ジョブの並びを、JSON の値にしたもの。ジョブごとに、部分を送る順に並べる。 -/
+def jobsJson (jobs : List (List Piece)) : Json :=
+  .arr (jobs.map fun job => .arr (job.map fun
+    | .main => .obj [("piece", .str "main")]
+    | .sql role text => .obj [("piece", .str "sql"), ("role", .str role.name), ("text", .str text)]))
+
+/-- 意味: 実行の種類ごとのジョブを、JSON の値にしたもの。 -/
+def Runs.toJson (r : Runs) : Json :=
+  .obj [("create", jobsJson r.create), ("refresh", jobsJson r.refresh), ("incremental", jobsJson r.incremental)]
+
+/-- 意味: 分割の宣言を、JSON の値にしたもの。 -/
+def PartitionSpec.toJson (p : PartitionSpec) : Json :=
+  .obj [("field", .str p.field), ("dataType", .str p.dataType), ("granularity", .str p.granularity),
+    ("range", match p.range with
+      | some (a, b, c) => .arr [.str a, .str b, .str c]
+      | none => .null)]
+
+/-- 意味: 更新の文を書くもとになる宣言を、JSON の値にしたもの。宣言のすべての部分を含む。 -/
+def UpdateStatement.toJson : UpdateStatement → Json
+  | .unknown reason => .obj [("tool", .null), ("reason", .str reason)]
+  | .dataform d => .obj
+    [ ("tool", .str "dataform"),
+      ("method", match d.method with
+        | .insert => .obj [("kind", .str "insert")]
+        | .merge keys => .obj [("kind", .str "merge"), ("keys", .arr (keys.map .str))]
+        | .overwrite by_ => .obj [("kind", .str "overwrite"), ("partitionBy", .str by_)]),
+      ("where", optStr d.condition), ("partitionFilter", optStr d.partitionFilter),
+      ("predicates", .arr (d.predicates.map .str)), ("columnsCompared", .bool d.compared) ]
+  | .dbt d => .obj
+    [ ("tool", .str "dbt"),
+      ("method", match d.method with
+        | .merge .none => .obj [("kind", .str "merge"), ("key", .null)]
+        | .merge (.columns names) => .obj [("kind", .str "merge"), ("key", .arr (names.map .str))]
+        | .merge (.expression k) => .obj [("kind", .str "merge"), ("key", .str k)]
+        | .overwriteDynamic p => .obj [("kind", .str "overwriteDynamic"), ("partition", p.toJson)]
+        | .overwriteStatic p ps => .obj
+          [("kind", .str "overwriteStatic"), ("partition", p.toJson), ("partitions", .arr (ps.map .str))]),
+      ("predicates", .arr (d.predicates.map .str)),
+      ("partition", match d.partition with
+        | some p => p.toJson
+        | none => .null),
+      ("requirePartitionFilter", .bool d.requireFilter),
+      ("updateColumns", .arr (d.updateColumns.map .str)),
+      ("excludeColumns", .arr (d.excludeColumns.map .str)), ("columnsCompared", .bool d.compared),
+      ("header", optStr d.header),
+      ("contract", .arr (d.contract.map fun c =>
+        .obj [("name", .str c.name), ("type", .str c.dataType), ("notNull", .bool c.notNull)])),
+      ("clusterBy", .arr (d.clusterBy.map .str)) ]
+
 /-- The canonical text of a node's definition: what its digest is computed from. It names
 every part of the definition: kind, creation query, the declaration of the update (query,
 strategy and key as written, mapped update, full-refresh declaration, the full-refresh
-query where the node has one of its own) and the declared features without formal meaning.
+query where the node has one of its own, the declaration of the statement), the declared
+features without formal meaning, the jobs of every run and the columns declared NOT NULL.
 
 意味: ノードのコンパイル済みの定義の、正準な文字列。識別値は、この文字列の SHA-256 とする。定義の
-すべての部分（種別、作成のクエリ、更新の宣言、意味を定めていない宣言された機能）を、決まった
-順に書く。対応している種別と同じ名前の「その他」の種別を区別するため、「その他」には接頭辞を
+すべての部分（種別、作成のクエリ、更新の宣言、意味を定めていない宣言された機能、送るジョブ、NULL を
+許さない列）を、決まった順に書く。対応している種別と同じ名前の「その他」の種別を区別するため、「その他」には接頭辞を
 付ける。 -/
 def Definition.canonical (d : Definition) : String :=
   (Json.obj
@@ -530,9 +584,10 @@ def Definition.canonical (d : Definition) : String :=
           [ ("query", optStr inc.query), ("declaredStrategy", optStr inc.strategy),
             ("declaredKey", .str inc.uniqueKey.written), ("method", inc.update.toJson),
             ("fullRefresh", .str (fullRefreshName inc.fullRefresh)),
-            ("refresh", optStr inc.refresh) ]),
+            ("refresh", optStr inc.refresh), ("statement", inc.statement.toJson) ]),
       ("declaredUnsupported", .arr (d.declaredUnsupported.map fun f =>
-        .arr [.str f.1, .str f.2])) ]).render
+        .arr [.str f.1, .str f.2])),
+      ("runs", d.runs.toJson), ("notNull", .arr (d.notNull.map .str)) ]).render
 
 /-! ## What the operation guarantees -/
 

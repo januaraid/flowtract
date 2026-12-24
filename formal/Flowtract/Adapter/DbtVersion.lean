@@ -115,14 +115,14 @@ private theorem classify_set (t : List Field) (pre : String) (j : Json) (g : Jso
 theorem withVersion_classify (m : Json) (v : String) :
     classify topFields "" (withVersion m v) = classify topFields "" m :=
   classify_set topFields "" m (setText · "dbt_version" v) "metadata"
-    { key := "metadata", cls := .read, shape := Json.isObj, required := true } rfl (by simp) _
+    { key := "metadata", cls := .read, shape := Json.isObj, required := true, record := true } rfl (by simp) _
     (by cases m <;> rfl)
 
 private theorem metadata_classify (j : Json) (v : String) :
     classify metadataFields "metadata." (setText j "dbt_version" v) =
       classify metadataFields "metadata." j :=
   classify_set metadataFields "metadata." j (fun _ => .str v) "dbt_version"
-    { key := "dbt_version", cls := .read, shape := isStr, required := true } rfl (by simp) _
+    { key := "dbt_version", cls := .read, shape := isStr, required := true, record := true } rfl (by simp) _
     (by cases j <;> rfl)
 
 private theorem set_getStr (j : Json) (v k : String) (hk : k ≠ "dbt_version") :
@@ -311,21 +311,65 @@ private theorem incremental_eq (x : Option Json) (v id : String) :
     simp only [incrementalCode, Option.map_some, Option.bind_some]
     rw [withVersion_get, ite_eq_right (by decide)]
 
-private theorem node_eq (map : List (String × String)) (inc fr : Option Json) (v : String) (e : Json) :
-    modelNode map (inc.map (withVersion · v)) (fr.map (withVersion · v)) e =
-      modelNode map inc fr e := by
+private theorem other_eq (x : Option Json) (v id : String) :
+    otherEntry (x.map (withVersion · v)) id = otherEntry x id := by
+  cases x with
+  | none => rfl
+  | some m =>
+    simp only [otherEntry, Option.map_some, Option.bind_some]
+    rw [withVersion_get, ite_eq_right (by decide)]
+
+private theorem node_eq (ctx : Context) (inc fr : Option Json) (v : String) (e : Json) :
+    modelNode ctx (inc.map (withVersion · v)) (fr.map (withVersion · v)) e =
+      modelNode ctx inc fr e := by
   have h1 : (inc.map (withVersion · v)).isNone = inc.isNone := by cases inc <;> rfl
   have h2 : (fr.map (withVersion · v)).isNone = fr.isNone := by cases fr <;> rfl
   have hk : nodeKind (inc.map (withVersion · v)) (fr.map (withVersion · v)) e = nodeKind inc fr e := by
     unfold nodeKind; rw [h1, h2]
+  have hs : statementOf (inc.map (withVersion · v)) e = statementOf inc e := by
+    unfold statementOf; rw [other_eq]
   have hi : incrementalOf (inc.map (withVersion · v)) (fr.map (withVersion · v)) e =
       incrementalOf inc fr e := by
-    unfold incrementalOf; rw [incremental_eq, incremental_eq]
+    unfold incrementalOf; rw [incremental_eq, incremental_eq, hs]
   have hf : flagDependence (inc.map (withVersion · v)) (fr.map (withVersion · v)) e =
       flagDependence inc fr e := by
-    unfold flagDependence; rw [h2, incremental_eq, incremental_eq]
+    unfold flagDependence; rw [h2, incremental_eq, incremental_eq, other_eq, other_eq]
+  have hr : runsOf (fr.map (withVersion · v)) e = runsOf fr e := by
+    unfold runsOf; rw [incremental_eq, other_eq]
   unfold modelNode
-  rw [hk, hi, hf]
+  rw [hk, hi, hf, hr, other_eq, other_eq]
+
+/-- 意味: モデルの設定と列の記述に、規則の知らないキーが無いこと。
+
+例: 設定 `my_key` を持つモデルでは成り立たない。 -/
+def KeysKnown (e : Json) : Prop :=
+  (∀ k ∈ (configOf e).keys, (findField (configFields (kindOf e)) k).isSome) ∧
+    ∀ kv ∈ columnEntries e, ∀ k ∈ kv.2.keys, (findField columnFields k).isSome
+
+private theorem withCustom_known (custom : Bool) (table : List Field) (obj : Json)
+    (h : ∀ k ∈ obj.keys, (findField table k).isSome) : withCustom custom table obj = table := by
+  have : (obj.keys.filter fun k => (findField table k).isNone) = [] := by
+    refine List.filter_eq_nil_iff.2 fun k hk => ?_
+    have := h k hk
+    cases hf : findField table k with
+    | none => rw [hf] at this; cases this
+    | some f => simp
+  unfold withCustom
+  rw [this]
+  split <;> simp
+
+private theorem custom_eq (ctx : Context) (b : Bool) (inc fr : Option Json) (e : Json) (h : KeysKnown e) :
+    modelNode { ctx with custom := b } inc fr e = modelNode ctx inc fr e := by
+  have h1 : configTable b e = configTable ctx.custom e := by
+    unfold configTable; rw [withCustom_known _ _ _ h.1, withCustom_known _ _ _ h.1]
+  have h2 : nestedUnsupported b e = nestedUnsupported ctx.custom e := by
+    unfold nestedUnsupported nestedObjects
+    rw [List.map_congr_left (g := fun kv : String × Json =>
+      (withCustom ctx.custom columnFields kv.2, "columns." ++ kv.1, kv.2)) fun kv hkv => by
+        rw [withCustom_known _ _ _ (h.2 kv hkv), withCustom_known _ _ _ (h.2 kv hkv)]]
+  unfold modelNode
+  simp only [h1, h2]
+  rfl
 
 private theorem flatMap_congr {α β : Type} {l : List α} {p q : α → List β}
     (h : ∀ a ∈ l, p a = q a) : l.flatMap p = l.flatMap q := by
@@ -377,16 +421,20 @@ private theorem malformed_ok (c : Compiled) (i f : Option Compiled) (v : String)
 
 **使えない理由の無いコンパイル結果（1 つから 3 つ）の、マニフェストに書かれた dbt の版の値を、どれも、
 数字を含むほかの同じ値に変えても、使えない理由は無いままで、成果物の全体について対応範囲外のものも、
-読み取ったノードとソースも変わらない。** 版の番号の値だけを理由に拒否することは無い。版が確かめた
+読み取ったノードとソースも変わらない。** モデルの設定と列の記述に、規則の知らないキーが無いことを条件とする
+（知らないキーを受け入れるのは、確かめた版だけである。`customAllowed`）。版の番号の値だけを理由に拒否することは無い。版が確かめた
 ものでなければ、警告が付く（`unconfirmed_version_warned`）。
 
 変数:
 * `c` — 作成の状態のコンパイル結果。例: 版が `1.12.8` のもの
 * `i` — 増分の状態のコンパイル結果（無ければ「なし」）
 * `f` — 明示の全件更新のコンパイル結果（無ければ「なし」）
-* `v` — 別の版の値。例: `1.13.0` -/
+* `v` — 別の版の値。例: `1.13.0`
+* `kv` — 作成の状態のマニフェストの、ノードの識別名と値。例: モデル `orders_current` -/
 theorem version_alone_accepted (c : Compiled) (i f : Option Compiled) (v : String)
-    (hv : namesVersion v = true) (h : (read c i f).malformed = []) :
+    (hv : namesVersion v = true)
+    (hk : ∀ kv ∈ entries (c.manifest.getD (.obj [])) "nodes", KeysKnown kv.2)
+    (h : (read c i f).malformed = []) :
     (read (c.withVersion v) (i.map (·.withVersion v)) (f.map (·.withVersion v))).malformed = [] ∧
       (read (c.withVersion v) (i.map (·.withVersion v)) (f.map (·.withVersion v))).unsupported =
         (read c i f).unsupported ∧
@@ -398,10 +446,11 @@ theorem version_alone_accepted (c : Compiled) (i f : Option Compiled) (v : Strin
       (x.bind (·.manifest)).map (withVersion · v) := by
     intro x; cases x <;> rfl
   refine ⟨malformed_ok c i f v hv h, ?_, ?_⟩
-  · simp only [read, hm, unsupported, withVersion_classify, withVersion_metadata, metadata_classify,
-      withVersion_entries _ v "sources" (by decide)]
+  · simp only [read, hm, unsupported, withVersion_classify, withVersion_metadata, metadata_classify]
   · simp only [read, hm, hman]
+    revert hk
     generalize c.manifest.getD (.obj []) = m
+    intro hk
     have ha : ∀ sec ∈ auxSections, entries (withVersion m v) sec = entries m sec := by
       intro sec hs
       refine withVersion_entries m v sec ?_
@@ -414,10 +463,17 @@ theorem version_alone_accepted (c : Compiled) (i f : Option Compiled) (v : Strin
         unfold idMap
         rw [withVersion_entries m v "nodes" (by decide), withVersion_entries m v "sources" (by decide),
           flatMap_congr fun sec hs => by rw [ha sec hs]]
+      have hctx : contextOf (withVersion m v) = { contextOf m with custom := customAllowed (withVersion m v) } := by
+        unfold contextOf
+        rw [hid, withVersion_entries m v "nodes" (by decide), withVersion_entries m v "sources" (by decide)]
       unfold nodes
-      rw [hid, withVersion_entries m v "nodes" (by decide),
-        flatMap_congr fun sec hs => by rw [ha sec hs]]
-      simp only [node_eq]
+      rw [hctx, withVersion_entries m v "nodes" (by decide)]
+      dsimp only
+      congr 1
+      · refine List.map_congr_left fun kv hkv => ?_
+        rw [node_eq]
+        exact custom_eq (contextOf m) _ _ _ kv.2 (hk kv hkv)
+      · exact flatMap_congr fun sec hs => by rw [ha sec hs]; rfl
     rw [hn]
     simp only [sources, withVersion_entries m v "sources" (by decide)]
 
