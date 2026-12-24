@@ -614,11 +614,6 @@ theorem checkKinds_queryOnly {target : String} {nodes : List RawNode}
       intro n hn
       simpa using List.find?_eq_none.1 hf n hn
 
-theorem mapM_length {α β ε : Type} (f : α → Except ε β) (l : List α) (r : List β)
-    (h : l.mapM f = .ok r) : r.length = l.length := by
-  have := mapM_map_eq f (fun _ => ()) (fun _ => ()) (fun _ _ _ => rfl) l r h
-  simpa using congrArg List.length this
-
 theorem roundA_ok {ds : Descriptors} {responses : List Response}
     {sqls : List (RawNode × String)} {asked : List Request} {mentioned : List Mentioned}
     (hlen : asked.length = sqls.length) (h : roundA ds responses sqls asked = .ok mentioned) :
