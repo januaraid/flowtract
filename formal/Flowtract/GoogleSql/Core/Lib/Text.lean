@@ -513,7 +513,7 @@ instance : Family TextFn where
     | .likeAll => .mk "likeAll" []
     | .notLikeAny => .mk "notLikeAny" []
     | .notLikeAll => .mk "notLikeAll" []
-  forms_all {f _ _} hs _ := fun {hl} => f.rule_ok.forms hs hl
+  forms_all {f _ _ hl} hs _ := f.rule_ok.forms hs hl
   code_inj {f g} h := by cases f <;> cases g <;> first | rfl | (revert h; decide)
   typed {f _ _ _ _} hs ht h := by have := f.rule_ok.typed hs ht; rw [h] at this; exact this
   totals {f _ _ vs} hs ht h := by

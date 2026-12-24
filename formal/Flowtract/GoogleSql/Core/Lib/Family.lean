@@ -42,8 +42,8 @@ class Family (F : Type) where
   text : F → String
   code : F → List Nat
   ctor : F → Ctor
-  forms_all : ∀ {f : F} {ts : List SqlType} {u : SqlType}, sig f ts = some u → (∀ t ∈ ts, t ∈ listedTypes) →
-    ∀ {_ : ts.length ≤ 4}, ts ∈ forms f
+  forms_all : ∀ {f : F} {ts : List SqlType} {u : SqlType} {_few : ts.length ≤ 4}, sig f ts = some u → (∀ t ∈ ts, t ∈ listedTypes) →
+    ts ∈ forms f
   code_inj : ∀ {f g : F}, code f = code g → f = g
   typed : ∀ {f : F} {ts : List SqlType} {u : SqlType} {vs : List Value} {v : Value},
     sig f ts = some u → Row.Typed vs ts → app f vs = .ok v → v.HasType u
