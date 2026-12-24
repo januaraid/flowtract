@@ -18,7 +18,6 @@ import Flowtract.Examples.EndToEnd
 import Flowtract.ReviewModel
 import Flowtract.Examples.Review
 import Flowtract.Examples.Report
-import Flowtract.Examples.Incremental
 import Flowtract.Obligations
 import Flowtract.Effects
 import Flowtract.Setup
@@ -27,7 +26,6 @@ import Flowtract.Examples.Interface
 import Flowtract.Extract
 import Flowtract.SemanticsDigest
 import Flowtract.Table
-import Flowtract.GoogleSql.DmlEquiv
 import Flowtract.GoogleSql.Tree.Examples
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
@@ -42,12 +40,9 @@ import Flowtract.Verify.Origin
 import Flowtract.Verify.Saved
 import Flowtract.Verify.Status
 import Flowtract.Schema.Nested
-import Flowtract.Verify.UpdateCounterexample
 import Flowtract.Verify.Render
 import Flowtract.Proto.Faithful
 import Flowtract.Proto.WireSound
-import Flowtract.Verify.TypedNode
-import Flowtract.Verify.ByNode
 import Flowtract.GoogleSql.Core.Cases.Undeclared
 import Flowtract.GoogleSql.Core.Cases.Premises
 import Flowtract.GoogleSql.Core.Cases.ChurnScore
@@ -58,7 +53,6 @@ import Flowtract.GoogleSql.Core.Cases.Dedup
 import Flowtract.GoogleSql.Core.Cases.EarlyFailures
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.Verify.Counterexample
-import Flowtract.Examples.Dml
 import Flowtract.Describe.Check
 import Flowtract.Assess.Render
 import Flowtract.Viewer.Screen

@@ -84,7 +84,7 @@ theorem Expr.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
       · simp only [refuse_else] at h
         obtain ⟨_, h⟩ := h
         cases h; exact rsim_extern (by assumption) (by assumption) L
-      · simp only [bind_ok, orRefuse_ok, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      · simp only [bind_ok, orRefuse_ok, Option.bind_eq_some_iff] at h
         obtain ⟨e, ⟨op, h4, h5⟩, h⟩ := h
         cases h
         exact rsim_call (by assumption) (by assumption) (sqlType_ok h2) h4 h5 L

@@ -3,7 +3,6 @@ import Flowtract.Pipeline
 import Flowtract.Adapter
 import Flowtract.Adapter.Dbt
 import Flowtract.Proto.Decode
-import Flowtract.GoogleSql.DmlEquiv
 import Flowtract.Translate.Faithful
 
 /-!

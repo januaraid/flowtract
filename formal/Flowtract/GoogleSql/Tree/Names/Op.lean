@@ -12,7 +12,7 @@ open Core (Value Datum Err SqlType)
 関数は、書かれた引数の前に、文の実行が始まる時刻（CURRENT_TIMESTAMP の値）を受け取る。
 
 例: `CURRENT_DATE('UTC')` は、時刻とタイムゾーンから日付を求める関数に、今の時刻を渡したもの。 -/
-structure Form where
+structure CallForm where
   type : Option SqlType := none
   count : Nat
   now : Bool := false
@@ -34,17 +34,23 @@ inductive Op where
   | nullIf
   | concat
   | dateSub
-  | byForm (safe : Bool) (l : List Form)
+  | byForm (safe : Bool) (l : List CallForm)
   | atNow (safe : Bool) (f : Core.Fn)
   deriving DecidableEq, Repr
 
 /-- 意味: 名前が表す関数の 1 つを、呼び出しの意味にしたもの。 -/
-def Form.op (safe : Bool) (x : Form) : Op :=
+def CallForm.op (safe : Bool) (x : CallForm) : Op :=
   if x.now then .atNow safe x.fn else if safe then .safe x.fn else .fn x.fn
 
 /-- 意味: 結果の型 `t` と引数の数 `n` での、関数の意味。`byForm` でなければ、元のまま。合う形が無ければ「なし」。 -/
 def Op.at (t : Option SqlType) (n : Nat) : Op → Option Op
-  | .byForm s l => (l.find? fun x => (x.type.isNone || x.type == t) && x.count == n).map (Form.op s)
+  | .byForm s l => (l.find? fun x => (x.type.isNone || x.type == t) && x.count == n).map (CallForm.op s)
   | o => some o
+
+/-- `+`, `-`, `*`, `/` and the minus sign: on dates, times and INTERVAL what `f` does, on numbers what `g` does.
+
+意味: 結果の型が日付、時刻、INTERVAL なら `f`、数なら `g` である、`n` 個の引数を取る演算子。 -/
+def timeOr (n : Nat) (f : Core.IntervalFn) (g : Core.NumberFn) : Op :=
+  .byForm false (([.date, .datetime, .timestamp, .interval].map fun t => ⟨some t, n, false, .lib (.interval f)⟩) ++ [⟨none, n, false, .lib (.number g)⟩])
 
 end Flowtract.GoogleSql.Tree

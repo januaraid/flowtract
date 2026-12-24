@@ -30,11 +30,11 @@ reading_noun treeTy : "解析器の型" note "SQL の型を、解析器の答え
 reading_phrase treeTySimple (n : String) : "解析器が{n}と呼ぶ型" := Tree.Ty.simple n
 reading_noun treeFnWord : "解析器の関数" note "解析器での名前、シグネチャの番号、SAFE. が付いているかどうか。" := Tree.Fn
 reading_noun treeOpWord : "行ごとの関数の意味" note "中核の関数そのもの、そのエラーを NULL にする形、ほかの関数で定める形、結果の型と引数の数で決まる関数の組のどれか。" := Tree.Op
-reading_noun treeForm : "名前が表す関数の 1 つ" note "結果の型と引数の数が合うときに選ばれる。" := Tree.Form
+reading_noun treeCallForm : "名前が表す関数の 1 つ" note "結果の型と引数の数が合うときに選ばれる。" := Tree.CallForm
 reading_phrase treeOpAt (t : Option SqlType) (n : Nat) (o : Tree.Op) : "{o}の、結果の型が{t}で引数が{n}個の呼び出しでの意味（合う形が無ければ値なし）" := Tree.Op.at t n o
-reading_phrase treeFormOp (s : Bool) (x : Tree.Form) : "{x}を行ごとの関数の意味にしたもの（SAFE. が付いているか：{s}）" := Tree.Form.op s x
+reading_phrase treeCallFormOp (s : Bool) (x : Tree.CallForm) : "{x}を行ごとの関数の意味にしたもの（SAFE. が付いているか：{s}）" := Tree.CallForm.op s x
 reading_phrase treeCalledOp (n : String) (ps : List Int) (s : Bool) (t : Option SqlType) (k : Nat) :
-    "解析器での名前が{n}、日付の部分の番号が{ps}、結果の型が{t}、引数が{k}個の呼び出しの、関数の意味（SAFE. が付いているか：{s}。定めていなければ値なし）" := Tree.calledOp n ps s t k
+    "解析器での名前が{n}、日付の部分の番号が{ps}、結果の型が{t}、引数が{k}個の呼び出しの、関数の意味（SAFE. が付いているか：{s}、定めていなければ値なし）" := Tree.calledOp n ps s t k
 reading_noun treeAggOpWord : "集約関数の意味" := Tree.AggOp
 reading_noun treeWinOpWord : "窓関数の意味" := Tree.WinOp
 reading_phrase treeAggMk (f : Tree.Fn) (t : Tree.Ty) (as : List Tree.Expr) (d : Bool) (n : String) (os : List Tree.OrderItem) (l : Option Tree.Expr) :

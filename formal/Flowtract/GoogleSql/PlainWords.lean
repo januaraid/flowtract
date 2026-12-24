@@ -76,9 +76,22 @@ def plainWords : List (String × String) :=
     ("GoogleSQL:$is_distinct_from", "IS DISTINCT FROM"),
     ("GoogleSQL:$is_not_distinct_from", "IS NOT DISTINCT FROM"),
     ("GoogleSQL:$extract", "EXTRACT"),
+    ("GoogleSQL:$extract_date", "EXTRACT(DATE …)"),
+    ("GoogleSQL:$extract_time", "EXTRACT(TIME …)"),
+    ("GoogleSQL:$extract_datetime", "EXTRACT(DATETIME …)"),
+    ("GoogleSQL:$interval", "INTERVAL"),
     ("GoogleSQL:$count_star", "COUNT(*)"),
     ("GoogleSQL:$array_at_offset", "[OFFSET(…)]"),
-    ("GoogleSQL:$safe_array_at_offset", "[SAFE_OFFSET(…)]") ]
+    ("GoogleSQL:$safe_array_at_offset", "[SAFE_OFFSET(…)]"),
+    ("GoogleSQL:$array_at_ordinal", "[ORDINAL(…)]"),
+    ("GoogleSQL:$safe_array_at_ordinal", "[SAFE_ORDINAL(…)]"),
+    ("GoogleSQL:$make_array", "[…] (the array constructor)"),
+    ("GoogleSQL:$bitwise_not", "~"),
+    ("GoogleSQL:$bitwise_and", "&"),
+    ("GoogleSQL:$bitwise_or", "|"),
+    ("GoogleSQL:$bitwise_xor", "^"),
+    ("GoogleSQL:$bitwise_left_shift", "<<"),
+    ("GoogleSQL:$bitwise_right_shift", ">>") ]
 
 /-- 意味: 関数の、SQL での書き方。表に言葉があればそれ、無ければ、接頭辞の無い名前を大文字にしたもの（`GoogleSQL:safe_divide` は
 `SAFE_DIVIDE`）。 -/

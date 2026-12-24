@@ -2,9 +2,7 @@ import Flowtract.Words.Trees
 import Flowtract.SelfDescription
 import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.Render
-import Flowtract.Verify.TypedNode
 import Flowtract.Verify.Saved
-import Flowtract.Verify.UpdateCounterexample
 import Flowtract.Examples.Fixtures
 import Flowtract.Examples.EndToEnd
 

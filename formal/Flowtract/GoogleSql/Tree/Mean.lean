@@ -49,7 +49,7 @@ theorem early_called {env : Core.Env} {name : String} {parts : List Int} {safe :
   cases o <;> try exact h2
   simp only [Op.at, Option.map_eq_some_iff] at h2
   obtain ⟨x, -, rfl⟩ := h2
-  unfold Form.op at he
+  unfold CallForm.op at he
   (repeat' split at he) <;> exact he.elim
 
 theorem called_early {env : Core.Env} {name : String} {parts : List Int} {safe : Bool} {t : Option Core.SqlType} {n : Nat} {op op' : Op}

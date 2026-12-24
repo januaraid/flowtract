@@ -44,25 +44,24 @@ open Flowtract Flowtract.Pipeline Flowtract.GoogleSql.Core
 /-! ## Pipeline and requirement -/
 
 /-- `SELECT amount FROM raw.orders WHERE NOT (amount IS NULL)`. -/
-def qStg : Statement := ⟨.project [.col 0] (.filter (.call .not [.call .isNull [.col 0]]) (.scan "raw.orders")), [.int64]⟩
+def qStg : Rel := .project [.col 0] (.filter (.call .not [.call .isNull [.col 0]]) (.scan "raw.orders"))
 
 /-- `SELECT amount FROM stg.orders`. -/
-def qMart : Statement := ⟨.project [.col 0] (.scan "stg.orders"), [.int64]⟩
+def qMart : Rel := .project [.col 0] (.scan "stg.orders")
 
-def nodes : List (String × NodeProgram Statement) := [("stg.orders", .table qStg), ("mart.sales", .table qMart)]
+def nodes : Stages := [("stg.orders", .table qStg [.int64]), ("mart.sales", .table qMart [.int64])]
 
 def cat : Catalog := fun x => if x = "raw.orders" then some [.int64] else none
 
 /-- The nodes as the core runs them. -/
-def closureOf (ns : List (String × NodeProgram Statement)) : Closure :=
-  ns.map fun x => (x.1, .table x.2.create.query x.2.create.cols)
+def closure : Closure := [("stg.orders", .table qStg [.int64]), ("mart.sales", .table qMart [.int64])]
 
 /-- The outcomes the core permits for the target, in the world `w`.
 
 意味: 世界 `w` で、ノードを順に実行したときの、対象のテーブルについての許される結果（中核の `Closure.Sem`）。 -/
-def semOf (w : RunWorld) (ns : List (String × NodeProgram Statement)) (target : String) : Semantics Database Table
-  | db, .success t => Closure.Sem w (closureOf ns) target db (.success t)
-  | db, .failure => Closure.Sem w (closureOf ns) target db .failure
+def semOf (w : RunWorld) (target : String) : Semantics Database Table
+  | db, .success t => Closure.Sem w closure target db (.success t)
+  | db, .failure => Closure.Sem w closure target db .failure
   | _, .divergence => False
 
 /-- `ORDERS-PRESERVED`: the target has, as a bag, the rows of `raw.orders`. -/
@@ -98,7 +97,7 @@ theorem copy_row {env : Env} {r : Row} (ht : r.Typed [.int64]) : rowOf (exprsOf 
 /-- 題名: 例: NULL を除いて写す 2 段のパイプラインは、金額が NULL でないという前提のもとで、必ず正常に終わり、出力は入力と多重集合として一致する
 
 The requirement and normal execution, for every choice of the engine. -/
-theorem pipeline_goal : Closure.Goal decls (fun _ => []) (closureOf nodes) "mart.sales" (fun _ => nn) (fun _ => post) := by
+theorem pipeline_goal : Closure.Goal decls (fun _ => []) closure "mart.sales" (fun _ => nn) (fun _ => post) := by
   refine Closure.Goal.tables fun E db _ _ _ ⟨rows, hrows, hnn⟩ => ?_
   refine Closure.Steps.table stgPlan fun ch => ?_
   refine ⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩, fun he s hs => ?_⟩
@@ -131,15 +130,15 @@ theorem nn_fits {db : Database} (h : nn db) : decls.Fits db := by
 
 /-- The pipeline runs, no run fails, and every permitted content of the target satisfies the requirement. -/
 theorem pipeline_holds (w : RunWorld) {db : Database} (h : nn db) :
-    Closure.Holds w (closureOf nodes) "mart.sales" db (post db) :=
+    Closure.Holds w closure "mart.sales" db (post db) :=
   pipeline_goal.holds (fun _ _ hc => nomatch hc) (nn_fits h) (fun _ _ _ _ hi => nomatch hi) h
-    fun st k hk => absurd hk (by simp [show Closure.sizes (closureOf nodes) "mart.sales" = [] from by decide])
+    fun st k hk => absurd hk (by simp [show Closure.sizes closure "mart.sales" = [] from by decide])
 
 /-- 題名: 例: NULL を除いて写す 2 段のパイプラインは、金額が NULL でないという前提のもとで、成功した実行の出力が入力の行と多重集合として一致する
 
 (1) The requirement holds for every successful outcome the pipeline semantics permits,
 for every input satisfying the stated assumption, in every world. -/
-theorem pipeline_correct (w : RunWorld) : PartialCorrect (semOf w nodes "mart.sales") ⟨nn, post, false⟩ :=
+theorem pipeline_correct (w : RunWorld) : PartialCorrect (semOf w "mart.sales") ⟨nn, post, false⟩ :=
   fun _ t h hrun => (pipeline_holds w h).post t hrun
 
 /-! ## The example world -/
@@ -162,23 +161,24 @@ def dbE : Database := fun t =>
 def dbNull : Database := fun t => if t = "raw.orders" then some [[none]] else none
 
 /-- The definition of the stated assumption: it declares `raw.orders`, the only table it
-is about, and is evaluated on the input restricted to that table. -/
-def nnDef : AssumptionDef := { tables := ["raw.orders"], pred := nn }
+is about, says that the table is there, and is evaluated on the input restricted to that table. -/
+def nnDef : Premise := ⟨.author, ["raw.orders"], .there, fun _ => nn⟩
 
 /-- The assumption depends on `raw.orders` only: on any database it holds exactly if `nn`
 holds. -/
-theorem nnDef_holds (db : Database) : nnDef.holds db ↔ nn db := by
-  simp [AssumptionDef.holds, nnDef, nn, restrictTo]
+theorem nnDef_holds (w : RunWorld) (db : Database) : nnDef.holds w db ↔ nn db := by
+  simp only [Premise.holds, nnDef, nn, restrictTo, List.mem_singleton, forall_eq, ↓reduceIte, and_iff_right_iff_imp]
+  exact fun ⟨rows, h, _⟩ => by simp [h]
 
 def lib : ReqLib where
   req st := if st = stmt then some ⟨"mart.sales", [⟨"amount", .int64⟩], post⟩ else none
-  assume a := if a = aNN then some nnDef.toPremise else none
+  assume a := if a = aNN then some nnDef else none
 
-def resolveE : Digest → Option (NodeProgram Statement) := fun d =>
-  if d = "sql:stg" then some (.table qStg) else if d = "sql:mart" then some (.table qMart) else none
+def resolveE : Digest → Option Stage := fun d =>
+  if d = "sql:stg" then some (.table qStg [.int64]) else if d = "sql:mart" then some (.table qMart [.int64]) else none
 
 def E : Elab where
-  sem w v target := (pipelineNodes resolveE v.closure).map (semOf w · target)
+  sem w v target := (pipelineNodes resolveE v.closure).map fun _ => semOf w target
   resolve := resolveE
   lib := lib
 
@@ -241,21 +241,21 @@ theorem c_sound : CheckersSound E c where
     show Goal.denote E goal
     simp only [Goal.denote, goal, genGoal, pE]
     refine ⟨⟨"mart.sales", [⟨"amount", .int64⟩], post⟩, by simp [E, lib, stmt], rfl, fun w =>
-      ⟨semOf w nodes "mart.sales", by simp [versionSem, E, impl, ImplIdentity.version, spec, pipelineNodes_E], ?_⟩⟩
+      ⟨semOf w "mart.sales", by simp [versionSem, E, impl, ImplIdentity.version, spec, pipelineNodes_E], ?_⟩⟩
     intro db t hadm hrun
     refine pipeline_correct w db t ?_ hrun
     obtain ⟨d, hd, hp⟩ := hadm aNN (by simp)
-    have hd' : d = nnDef.toPremise := by simpa [E, lib] using hd.symm
+    have hd' : d = nnDef := by simpa [E, lib] using hd.symm
     subst hd'
-    exact (nnDef_holds db).1 hp
+    exact (nnDef_holds w db).1 hp
   counterexample := by intro _ _ h; simp [c] at h
   satWitness := by
     intro as d h
     simp only [c, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-    refine ⟨world, dbE, fun a ha => ?_⟩
+    refine ⟨world, dbE, trivial, fun a ha => ?_⟩
     have := h.2 a ha
     subst this
-    exact ⟨nnDef.toPremise, by simp [E, lib], (nnDef_holds dbE).2 nn_dbE⟩
+    exact ⟨nnDef, by simp [E, lib], (nnDef_holds world dbE).2 nn_dbE⟩
   satRefutation := by intro _ _ h; simp [c] at h
   resolve := rfl
   lib := rfl
@@ -298,7 +298,7 @@ on an input for which the stated assumption holds, is the bag of the rows of
 stated assumption holds on the data (`hnn`), which Flowtract does not confirm; the
 soundness of the example checkers is proved (`c_sound`). -/
 theorem real_run_correct (w : RunWorld) (real : Semantics Database Table)
-    (hconf : EngineConformance real (semOf w nodes "mart.sales"))
+    (hconf : EngineConformance real (semOf w "mart.sales"))
     (db : Database) (hnn : nn db) (t : Table) (hrun : real db (.success t)) : post db t := by
   obtain ⟨hden, _⟩ := verify_semantic_sound E c c_sound (verify c) (verify_isSound c) req
     verify_passes pE (by simp [req, spec])
@@ -306,8 +306,8 @@ theorem real_run_correct (w : RunWorld) (real : Semantics Database Table)
   obtain ⟨rd, hrd, _, hw⟩ := hden
   obtain ⟨sem, hsem, hpc⟩ := hw w
   have hrd' : rd = ⟨"mart.sales", [⟨"amount", .int64⟩], post⟩ := by simpa [E, lib, stmt] using hrd.symm
-  have hsem' : sem = semOf w nodes "mart.sales" := by
-    have : versionSem E w req.impl.version req.spec.target = some (semOf w nodes "mart.sales") := by
+  have hsem' : sem = semOf w "mart.sales" := by
+    have : versionSem E w req.impl.version req.spec.target = some (semOf w "mart.sales") := by
       simp [versionSem, E, req, impl, ImplIdentity.version, spec, pipelineNodes_E]
     exact Option.some.inj (hsem.symm.trans this)
   subst hrd'
@@ -316,11 +316,11 @@ theorem real_run_correct (w : RunWorld) (real : Semantics Database Table)
   intro a ha
   have ha' : a = aNN := by simpa [SpecIdentity.statedFor, req, spec, pE] using ha
   subst ha'
-  exact ⟨nnDef.toPremise, by simp [E, lib], (nnDef_holds db).2 hnn⟩
+  exact ⟨nnDef, by simp [E, lib], (nnDef_holds w db).2 hnn⟩
 
 /-- On the example data the output is `120, 80, 120` in some order. -/
 theorem real_run_three_orders (w : RunWorld) (real : Semantics Database Table)
-    (hconf : EngineConformance real (semOf w nodes "mart.sales"))
+    (hconf : EngineConformance real (semOf w "mart.sales"))
     (t : Table) (hrun : real dbE (.success t)) :
     List.Perm [[some (.int 120)], [some (.int 80)], [some (.int 120)]] t := by
   obtain ⟨rows, hrows, hp⟩ := real_run_correct w real hconf dbE nn_dbE t hrun
@@ -334,7 +334,7 @@ theorem real_run_three_orders (w : RunWorld) (real : Semantics Database Table)
 The stated assumption is necessary: without it the requirement is false (the NULL
 row is dropped by the filter, so an order is lost). -/
 theorem assumption_needed :
-    ¬ PartialCorrect (semOf world nodes "mart.sales") ⟨fun _ => True, post, false⟩ := by
+    ¬ PartialCorrect (semOf world "mart.sales") ⟨fun _ => True, post, false⟩ := by
   intro h
   obtain ⟨rows, hrows, hp⟩ := h dbNull [] trivial ⟨fun _ => {}, by decide, by decide⟩
   obtain rfl : _ = rows := Option.some.inj hrows

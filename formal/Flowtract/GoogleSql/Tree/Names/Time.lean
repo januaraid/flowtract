@@ -8,16 +8,10 @@ A name with and without a time zone stands for two functions: the exact one, and
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (TimePart TimeFn IntervalFn RangeFn TimeFact SqlType)
-
-/-- `+`, `-`, `*`, `/` and the minus sign: on dates, times and INTERVAL what `f` does, on numbers what `g` does.
-
-意味: 結果の型が日付、時刻、INTERVAL なら `f`、数なら `g` である、`n` 個の引数を取る演算子。 -/
-def timeOr (n : Nat) (f : IntervalFn) (g : Core.Fn) : Op :=
-  .byForm false (([.date, .datetime, .timestamp, .interval].map fun t => ⟨some t, n, false, .lib (.interval f)⟩) ++ [⟨none, n, false, g⟩])
+open Core (TimePart TimeFn IntervalFn RangeFn TimeFact)
 
 /-- 意味: 関数 `exact` と、引数がもう 1 つ（タイムゾーン）あるときの関数 `zoned`。`now` が真なら、どちらも今の時刻を受け取る。 -/
-def orAt (exact : TimeFn) (zoned : TimeFact) (n : Nat := 1) (now : Bool := false) : List Form :=
+def orAt (exact : TimeFn) (zoned : TimeFact) (n : Nat := 1) (now : Bool := false) : List CallForm :=
   [⟨none, n, now, .lib (.time exact)⟩, ⟨none, n + 1, now, .builtin (.time zoned)⟩]
 
 private def lib (f : TimeFn) : Op := .fn (.lib (.time f))

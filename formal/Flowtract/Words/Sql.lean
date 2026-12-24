@@ -143,7 +143,6 @@ reading_noun premise : "証明対象の前提" note "作成者の前提、入力
 reading_phrase premiseHolds (d : Premise) (w : RunWorld) (db : Database) : "{d}が、{w}と{db}で成り立つ" := d.holds w db
 reading_noun assumptionDef : "前提の定義" := AssumptionDef
 reading_phrase assumptionTables (d : AssumptionDef) : "{d}の対象テーブル名一覧" := d.tables
-reading_phrase assumptionAbsent (d : AssumptionDef) : "{d}が無いと述べるテーブル名一覧" := d.absent
 reading_phrase assumptionCondition (d : AssumptionDef) : "{d}の条件" := d.pred
 reading_phrase assumptionPred (d : AssumptionDef) (db : Database) : "{d}の条件は、{db}で成り立つ" := d.pred db
 reading_phrase assumptionHolds (d : AssumptionDef) (db : Database) : "{d}が、{db}で成り立つ"

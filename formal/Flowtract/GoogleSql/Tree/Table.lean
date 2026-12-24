@@ -23,20 +23,7 @@ open Core (Value Datum Err SqlType)
 
 /-- 意味: 解析器での関数名と、引数のうち日付や時刻の部分（DAY など）の番号の組から、関数を決める表。 -/
 def ops : List ((String × List Int) × Op) :=
-  [(("GoogleSQL:$add", []), timeOr 2 .plus .add),
-   (("GoogleSQL:$subtract", []), timeOr 2 .minus .sub),
-   (("GoogleSQL:$multiply", []), timeOr 2 .times .mul),
-   (("GoogleSQL:$divide", []), timeOr 2 .over .fdiv),
-   (("GoogleSQL:div", []), .fn .div),
-   (("GoogleSQL:mod", []), .fn .mod),
-   (("GoogleSQL:$unary_minus", []), timeOr 1 .negate .neg),
-   (("GoogleSQL:abs", []), .fn .abs),
-   (("GoogleSQL:safe_add", []), .safe .add),
-   (("GoogleSQL:safe_subtract", []), .safe .sub),
-   (("GoogleSQL:safe_multiply", []), .safe .mul),
-   (("GoogleSQL:safe_divide", []), .safe .fdiv),
-   (("GoogleSQL:safe_negate", []), .safe .neg),
-   (("GoogleSQL:$equal", []), .fn .eq),
+  [(("GoogleSQL:$equal", []), .fn .eq),
    (("GoogleSQL:$less", []), .fn .lt),
    (("GoogleSQL:$less_or_equal", []), .fn .le),
    (("GoogleSQL:$greater", []), .greater true),

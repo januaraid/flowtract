@@ -370,12 +370,12 @@ theorem satShown_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc
     (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : Admissible m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl) :
     satShown m all as .filled :=
   let ⟨E, _, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ (fun _ => .ofDay 0 (by decide)) .plain
-  ⟨E, db, fun _ => {}, ⟨hE, ha, by simp [hn], by simp [hs]⟩, hf⟩
+  ⟨E, db, fun _ => {}, ⟨hE, ha, by simp [hn], by simp [Model.Fits, hs]⟩, hf⟩
 
 theorem satGoal_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : Admissible m as db) (hn : m.absent = [] := by rfl) : satGoal m all as :=
   let ⟨E, _, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ (fun _ => .ofDay 0 (by decide)) .plain
-  ⟨E, db, fun _ => {}, hE, ha, by simp [hn], by simp [hs]⟩
+  ⟨E, db, fun _ => {}, hE, ha, by simp [hn], by simp [Model.Fits, hs]⟩
 
 /-- 題名: 失敗しない形のパイプラインでは、正常実行の証明目標は、作成者の前提が無くても成り立つ
 
@@ -414,7 +414,7 @@ theorem satShown_total (h : Closure.total m.nodes m.target = true) (hc : m.contr
   have hs : Closure.sizes m.nodes m.target = [] := by
     simp only [Closure.total, Bool.and_eq_true, List.isEmpty_iff] at h; exact h.1.1.2
   obtain ⟨E, -, -, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨by simp [Model.decls, hc], by simp [Model.decls, hc]⟩ (fun _ => .ofDay 0 (by decide)) .plain
-  exact ⟨E, fun _ => some [], fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t _ => ⟨[], rfl, nofun⟩, nofun⟩, by simp [hn], by simp [hs]⟩, fun _ _ => rfl⟩
+  exact ⟨E, fun _ => some [], fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t _ => ⟨[], rfl, nofun⟩, nofun⟩, by simp [hn], by simp [Model.Fits, hs]⟩, fun _ _ => rfl⟩
 
 end
 

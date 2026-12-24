@@ -239,7 +239,7 @@ def stateSatisfies (n : String) (inv : Table → Prop) : AssumptionDef where
 
 theorem stateSatisfies_holds {n : String} {inv : Table → Prop} {db : Database} :
     (stateSatisfies n inv).holds db ↔ ∀ t, db n = some t → inv t := by
-  simp only [stateSatisfies, AssumptionDef.holds, List.not_mem_nil, false_imp_iff, implies_true, true_and, List.mem_singleton,
+  simp only [stateSatisfies, AssumptionDef.holds, List.mem_singleton,
     forall_eq, restrictTo, ↓reduceIte]
   exact ⟨fun h t ht => h (by simp [ht]) t ht, fun h _ => h⟩
 
