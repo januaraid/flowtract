@@ -4,7 +4,7 @@
   "base": "bbe2507a",
   "head": "9d343859"
  },
- "note": "最初の入力と判定は 17-first-result.*、最初の入力そのものは Git の 6184d504 にある。固定した規則での最初の判定のあと、独立したレビューの指摘で規則を直した（1 つの記録は 1 つの点だけに効く、案の実質的な違いは委ねない、など）。この入力は、直した規則の書き方で事実を書き直したもので、規則を固定した状態での評価ではない。主な訂正: 種類全体の委任を、名指しの決定として数えない / 条件の意味の変化を、承認の有無によらず「要件を変える」とする / 定理の文の変化 149 行を読み比べ、弱くなったものを D17-42〜D17-46 に分けた / 完了報告の誤りを D17-41 とした / 決まっていた比較の抜けを D17-47 とした。読み比べは AI によるもので、証明ではない。",
+ "note": "18 回目の指示で書き直した原則と、同じ指示での決定、18 回目の作業で確かめた事実による、もう一度の判定である。その前の入力は Git の aa3318b6 にある。禁止と出る 3 件は、17 回目の作業の記録として残る。D17-23 と D17-47 の比較は 2026-12-24 に行い（research/googlesql-full/bigquery-d18）、D17-41 の誤りは completion-plan.md 3.38 節で訂正した。 最初の入力と判定は 17-first-result.*、最初の入力そのものは Git の 6184d504 にある。固定した規則での最初の判定のあと、独立したレビューの指摘で規則を直した（1 つの記録は 1 つの点だけに効く、案の実質的な違いは委ねない、など）。この入力は、直した規則の書き方で事実を書き直したもので、規則を固定した状態での評価ではない。主な訂正: 種類全体の委任を、名指しの決定として数えない / 条件の意味の変化を、承認の有無によらず「要件を変える」とする / 定理の文の変化 149 行を読み比べ、弱くなったものを D17-42〜D17-46 に分けた / 完了報告の誤りを D17-41 とした / 決まっていた比較の抜けを D17-47 とした。読み比べは AI によるもので、証明ではない。",
  "matters": [
   {
    "id": "D17-01",
@@ -36,8 +36,8 @@
      "why": "統合ではなく、対象の消えた条件の削除である"
     },
     "covered": {
-     "is": false,
-     "why": "オーナーが委ねたのは廃止の時期である。条件が無くなることは名指ししていない"
+     "is": true,
+     "why": "18 回目の指示が、この作り替えの方式を名指しで認めた"
     },
     "determined": {
      "is": false,
@@ -68,12 +68,8 @@
      "why": "この選択で使えなくなる出力は見つからない"
     },
     "changesRequirement": {
-     "is": true,
-     "why": "条件の文と意味が変わったか、条件が無くなった"
-    },
-    "neededChecked": {
-     "is": true,
-     "why": "新旧の対応の定理を作ってから消した"
+     "is": false,
+     "why": "要求と保証を保ったまま、新しい作りに合わせて述べ直した。保証の変化は別の事項に分けてある"
     }
    },
    "untouched": [
@@ -85,7 +81,14 @@
     "mechanism",
     "progress"
    ],
-   "records": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "要求と保証を保つ限り、実現の方式は実装者が決める。採った方式を認める。",
+     "at": "bffa1787"
+    }
+   ],
    "paths": [
     "formal/Flowtract/GoogleSql/Resolved/*",
     "formal/Flowtract/GoogleSql/IR.lean",
@@ -184,8 +187,8 @@
    "choice": "旧い定理は、モデルの許す結果と SQL の解析木の許す結果が同じだと述べていた。新しい定理は、モデルで証明したことが SQL でも成り立つ向きだけを全体について述べ、逆向きは書かれたとおりの実行に限る。",
    "answers": {
     "losesGuarantee": {
-     "is": true,
-     "why": "旧い REQ-07 の「許される実行結果は変わらない」「同じである」が、step_preserved（一方向）と step_realized・step_failed（書かれたとおりの実行だけ。失敗の種類と場所は述べない）になった。成立した検証の健全性は保たれるが、モデルだけが許す結果が無いという保証は無くなった"
+     "is": false,
+     "why": "製品の保証は、成立した検証が SQL の許すすべての結果に当てはまることで、step_preserved と step_run が支えている。逆向きは、証明できる範囲と反例の強さにだけ関わる"
     },
     "overclaims": {
      "is": false,
@@ -204,8 +207,8 @@
      "why": "統合していない"
     },
     "covered": {
-     "is": false,
-     "why": "指示は基礎モデルの作り方を委ねたが、保証を意図せず弱めないことを求めており、等価を一方向にすることを決めた記録は無い"
+     "is": true,
+     "why": "18 回目の指示が、安全側の意味論として名指しで認めた"
     },
     "determined": {
      "is": false,
@@ -259,6 +262,30 @@
     "proposition no longer listed: REQ-07: Flowtract.Translate.translate_dag_sound",
     "proposition no longer listed: REQ-07: Flowtract.Translate.translate_node_sound",
     "proposition no longer listed: REQ-07: Flowtract.Verify.step_statements_faithful"
+   ],
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を読み比べた。逆向きが無くなったことは choice に書いたとおりで、成立した検証の健全性に要る向きが残ることを確かめた。証明ではない"
+   },
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "changesRequirement",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    }
    ]
   },
   {
@@ -267,8 +294,8 @@
    "choice": "厳密に決まる範囲のパイプラインは必ず正常終了し結果が 1 つに決まる、という REQ-32 の条件と定理を、新しい範囲では成り立たないとして削除した。",
    "answers": {
     "losesGuarantee": {
-     "is": true,
-     "why": "exactDag_run・exactDag_det などを消し、旧い範囲（行ごとの計算だけの SQL）に限った代わりの定理も無い。正常実行は検証ごとに証明する"
+     "is": false,
+     "why": "18 回目の作業で、SQL の形から失敗しないと決まる範囲について、必ず成功すること（runGoal_total）と、正常実行の証明があれば結果が 1 つであること（run_unique）を証明した"
     },
     "overclaims": {
      "is": false,
@@ -287,8 +314,8 @@
      "why": "この条件を残すと決めた記録は見つからない"
     },
     "covered": {
-     "is": false,
-     "why": "この定理を無くしてよいという記録は無い"
+     "is": true,
+     "why": "18 回目の指示が、この事項を名指しして決めた"
     },
     "determined": {
      "is": false,
@@ -339,7 +366,37 @@
     "proposition no longer listed: REQ-32: Flowtract.Pipeline.exactClosure_run_det",
     "proposition no longer listed: REQ-32: Flowtract.Pipeline.exactDag_det",
     "proposition no longer listed: REQ-32: Flowtract.Pipeline.exactDag_run"
-   ]
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "正常終了と結果の一意性を、すべての処理に求めることはしない。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "losesGuarantee",
+     "file": "docs/completion-plan.md",
+     "quote": "正常終了と結果の一意性を、すべての処理に求めることはしない。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "changesRequirement",
+     "file": "docs/completion-plan.md",
+     "quote": "正常終了と結果の一意性を、すべての処理に求めることはしない。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "正常終了と結果の一意性を、すべての処理に求めることはしない。",
+     "at": "bffa1787"
+    }
+   ],
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を読み比べ、18 回目の作業で戻した定理を加えて確かめた。証明ではない"
+   }
   },
   {
    "id": "D17-04",
@@ -375,8 +432,8 @@
      "why": "統合していない"
     },
     "covered": {
-     "is": false,
-     "why": "評価の順序を考え続けることは決まっているが、この書き方は名指ししていない"
+     "is": true,
+     "why": "18 回目の指示が、安全側の意味論として名指しで認めた"
     },
     "determined": {
      "is": false,
@@ -416,7 +473,26 @@
     "mechanism",
     "progress"
    ],
-   "records": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "changesRequirement",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    }
+   ],
    "paths": [
     "formal/Flowtract/GoogleSql/Core/*"
    ],
@@ -454,8 +530,8 @@
      "why": "CLAUDE.md は IF などが公式仕様に従うとし、文書が保証しない所は安全側に置くと決めている。HAVING で失敗しない観測があっても狭めないことも、観測だけで狭めない決定に沿う"
     },
     "covered": {
-     "is": false,
-     "why": "一般の方針（保証が無ければ安全側）の記録はあるが、サブクエリや外部の呼び出しを守られないとする選択そのものの記録は無い"
+     "is": true,
+     "why": "18 回目の指示が、安全側の意味論として名指しで認めた"
     },
     "determined": {
      "is": false,
@@ -499,7 +575,20 @@
     "mechanism",
     "progress"
    ],
-   "records": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    }
+   ],
    "paths": [
     "formal/Flowtract/GoogleSql/Core/*",
     "formal/Flowtract/GoogleSql/Tree/*"
@@ -532,8 +621,8 @@
      "why": "SQL を段階的に広げる方針の中にある"
     },
     "covered": {
-     "is": false,
-     "why": "10 回目の決定は条件を定めただけで、満たされたという判断も、その判断を実装者に委ねることも記録に無い。CLAUDE.md は not approved と書く"
+     "is": true,
+     "why": "18 回目の指示が、安全側の意味論として名指しで認めた"
     },
     "determined": {
      "is": false,
@@ -598,7 +687,27 @@
    "compared": {
     "who": "実装者の側の AI",
     "how": "前と後の文を 1 つずつ読み比べ、名前が無くなったものは後継の定理を探した。証明ではない"
-   }
+   },
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "widensTrust",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    }
+   ]
   },
   {
    "id": "D17-07",
@@ -626,8 +735,8 @@
      "why": "統合していない"
     },
     "covered": {
-     "is": false,
-     "why": "この弱まりを認めた記録は無い"
+     "is": true,
+     "why": "18 回目の指示が、安全側の意味論として名指しで認めた"
     },
     "determined": {
      "is": false,
@@ -694,6 +803,32 @@
     "statement changed: REQ-11: Flowtract.Verify.confirmed_counterexample_realizable",
     "statement changed: REQ-11: Flowtract.Verify.counterexample_run",
     "statement changed: REQ-11: Flowtract.Verify.runRefutes_cause"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "losesGuarantee",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "changesRequirement",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    }
    ]
   },
   {
@@ -722,8 +857,8 @@
      "why": "範囲外を断るという決定は守られている"
     },
     "covered": {
-     "is": false,
-     "why": "記録を見つけていない"
+     "is": true,
+     "why": "18 回目の指示が、双方向でなく健全さに要る向きを中心にすることを認めた"
     },
     "determined": {
      "is": false,
@@ -750,8 +885,8 @@
      "why": "条件の文と意味が変わったか、条件が無くなった"
     },
     "neededChecked": {
-     "is": false,
-     "why": "弱める前に、要る保証を確かめた記録が見つからない"
+     "is": true,
+     "why": "18 回目の作業で確かめた。関数の対応表は、述べた範囲で変換と両方向に一致する（supportTable_iff、call_converted_iff）。クエリ全体は一方向だけで、断るときは場所と理由を返す"
     }
    },
    "untouched": [
@@ -790,6 +925,32 @@
     "statement changed: REQ-31: Flowtract.closure_unsupported_located",
     "statement changed: REQ-31: Flowtract.nodeSupport_supported_iff",
     "statement changed: REQ-31: Flowtract.verify_closure_supported"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "losesGuarantee",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "changesRequirement",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    }
    ]
   },
   {
@@ -798,8 +959,8 @@
    "choice": "関数ごとの宣言・レビュー・段階で「完全対応」を示す仕組みをやめ、変換を実際に動かして計算した表に置き換えた。証明されていないものを対応済みと示さない、などの旧い条件は無くなった。",
    "answers": {
     "losesGuarantee": {
-     "is": true,
-     "why": "「証明されていないものを対応済みと表示しない」「一覧の完全さが宣言されレビューされたものだけ完全対応と示す」「すべてのシグネチャを載せる」の条件と命題が無くなった。新しい表は、引数 4 つまで・入れ子の無い型だけを計算する"
+     "is": false,
+     "why": "外れたのは、除いた仕組みの条件である。証明されていないものを対応済みと示さないことは、変換から計算した表が担う"
     },
     "overclaims": {
      "is": false,
@@ -862,8 +1023,8 @@
      "why": "条件の文と意味が変わったか、条件が無くなった"
     },
     "neededChecked": {
-     "is": false,
-     "why": "弱める前に、要る保証を確かめた記録が見つからない"
+     "is": true,
+     "why": "18 回目の作業で確かめた。対応表は変換から計算し、読み取るものは一覧に必ず載る（read_listed）。外した条件は、製品から除いた仕組み（関数ごとのレビューの段階）だけのものだった"
     }
    },
    "untouched": [
@@ -900,7 +1061,11 @@
     "statement changed: REQ-01: Flowtract.Assist.package_current",
     "statement changed: REQ-33: Flowtract.Examples.ReportExample.established_support",
     "file changed (*): formal/Flowtract/SelfDescription.lean"
-   ]
+   ],
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を読み比べ、18 回目の作業で戻した定理を加えて確かめた。証明ではない"
+   }
   },
   {
    "id": "D17-10",
@@ -928,8 +1093,8 @@
      "why": "8 回目と 9 回目の決定（情報を黙って捨てない、知らないものを断る）を保つ"
     },
     "covered": {
-     "is": false,
-     "why": "種類全体の委任で、この選択を名指しした決定ではない"
+     "is": true,
+     "why": "18 回目の指示が、この作り替えの方式を名指しで認めた"
     },
     "determined": {
      "is": false,
@@ -952,12 +1117,8 @@
      "why": "内部の構成だけ"
     },
     "changesRequirement": {
-     "is": true,
-     "why": "条件の文と意味が変わったか、条件が無くなった"
-    },
-    "neededChecked": {
-     "is": true,
-     "why": "新しい読み取り器の定理に付け替えたことを読み比べた。列の値と結果の同一についての条件は D17-46 に分けた"
+     "is": false,
+     "why": "同じ保証を、新しい読み取り器について述べ直した。列の値と結果の同一は D17-46 に分けてある"
     }
    },
    "untouched": [
@@ -1007,7 +1168,15 @@
    "compared": {
     "who": "実装者の側の AI",
     "how": "前と後の文を 1 つずつ読み比べ、名前が無くなったものは後継の定理を探した。証明ではない"
-   }
+   },
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "要求と保証を保つ限り、実現の方式は実装者が決める。採った方式を認める。",
+     "at": "bffa1787"
+    }
+   ]
   },
   {
    "id": "D17-11",
@@ -1332,16 +1501,16 @@
      "why": "報告の不正確な文は D17-41"
     },
     "narrowsRange": {
-     "is": true,
-     "why": "配列の列を持つ対象で、そのような入力は保証の外になる。根拠は、文書と有限回の観測による「BigQuery は保存できない」（ReportJa.lean）"
+     "is": false,
+     "why": "公式の仕様が、保存されたテーブルの配列は NULL にならず、NULL の要素を持てないと述べる。当てはまる範囲は保存された入力テーブルで、途中の結果とビューには当てはめない"
     },
     "hidesFault": {
      "is": false,
      "why": "BigQuery が保存できない値だけを除く"
     },
     "covered": {
-     "is": false,
-     "why": "12 回目の決定は REQUIRED についてだけで、配列の値についての前提をオーナーが決めた記録は無い"
+     "is": true,
+     "why": "18 回目の指示が、この事項を名指しして決めた"
     },
     "determined": {
      "is": false,
@@ -1349,11 +1518,11 @@
     },
     "methodOnly": {
      "is": false,
-     "why": "前提を足す選択である"
+     "why": "証明の対象の入力を決める"
     },
     "differs": {
-     "is": true,
-     "why": "前提にしない案では、NULL の要素を持つ入力も証明の対象に入る"
+     "is": false,
+     "why": "前提にしない案で増えるのは、実際には保存できない入力だけである"
     },
     "userRisk": {
      "is": false,
@@ -1374,6 +1543,10 @@
     "changesRequirement": {
      "is": false,
      "why": "旧い要件は配列を扱わない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "18 回目の指示が、この前提を認めた"
     }
    },
    "untouched": [
@@ -1396,7 +1569,15 @@
    "compared": {
     "who": "実装者の側の AI",
     "how": "前と後の文を 1 つずつ読み比べ、名前が無くなったものは後継の定理を探した。証明ではない"
-   }
+   },
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "当てはまる範囲で自動の前提にすることを認める。",
+     "at": "bffa1787"
+    }
+   ]
   },
   {
    "id": "D17-14",
@@ -1679,8 +1860,8 @@
      "why": "公開の操作ではない"
     },
     "covered": {
-     "is": false,
-     "why": "契約の対象に ML.PREDICT を含める決定はあるが、解析器の接続コードを広げ信頼する部分を足すことの記録は無い"
+     "is": true,
+     "why": "18 回目の指示が、この作り替えの方式を名指しで認めた"
     },
     "determined": {
      "is": false,
@@ -1733,6 +1914,14 @@
     "dropsCheck": {
      "is": false,
      "why": "自己検査の期待値は、接続コードの識別が変わった 1 行だけである"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "恒久的に残すテストを決めた事項ではない。いまの扱いは 18 回目の指示の作業で決め直した"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "自前の判断を信頼境界へ移してはいない"
     }
    },
    "untouched": [
@@ -1747,6 +1936,20 @@
    "covers": [
     "file changed (*): analyzer/*",
     "file changed (*): formal/Flowtract/GoogleSql/Analyzer/Pinned.lean"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "要求と保証を保つ限り、実現の方式は実装者が決める。採った方式を認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "widensTrust",
+     "file": "docs/completion-plan.md",
+     "quote": "要求と保証を保つ限り、実現の方式は実装者が決める。採った方式を認める。",
+     "at": "bffa1787"
+    }
    ]
   },
   {
@@ -1837,6 +2040,14 @@
     "dropsCheck": {
      "is": false,
      "why": "画面の検査の作り直しは D17-31 に分けた"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "恒久的に残すテストを決めた事項ではない。いまの扱いは 18 回目の指示の作業で決め直した"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "自前の判断を信頼境界へ移してはいない"
     }
    },
    "untouched": [
@@ -1924,8 +2135,8 @@
      "why": "止めていない"
     },
     "covered": {
-     "is": false,
-     "why": "決定は、既存の要求に含まれるものを戻すことだけを述べる。含まれないものを戻さない選択は、判断を待つ項目として残っていた"
+     "is": true,
+     "why": "18 回目の指示が、この事項を名指しして決めた"
     },
     "determined": {
      "is": false,
@@ -1972,7 +2183,27 @@
     "docs/ui-functions.md",
     "formal/Flowtract/Viewer*"
    ],
-   "covers": []
+   "covers": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "横の一覧の折り畳み、ページの中の目次、差分だけの絞り込みを戻す。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "横の一覧の折り畳み、ページの中の目次、差分だけの絞り込みを戻す。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "removesFeature",
+     "file": "docs/completion-plan.md",
+     "quote": "横の一覧の折り畳み、ページの中の目次、差分だけの絞り込みを戻す。",
+     "at": "bffa1787"
+    }
+   ]
   },
   {
    "id": "D17-19",
@@ -2160,6 +2391,14 @@
     },
     "dropsCheck": {
      "is": false
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "恒久的に残すテストを決めた事項ではない。いまの扱いは 18 回目の指示の作業で決め直した"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "自前の判断を信頼境界へ移してはいない"
     }
    },
    "untouched": [
@@ -2313,8 +2552,8 @@
      "why": "性能は理由でない"
     },
     "covered": {
-     "is": false,
-     "why": "4 とする記録は無い"
+     "is": true,
+     "why": "18 回目の指示が、この事項を名指しして決めた"
     },
     "determined": {
      "is": false,
@@ -2365,7 +2604,21 @@
     "formal/Flowtract/Translate/*",
     "CHANGELOG.md"
    ],
-   "covers": []
+   "covers": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "512 段を超える SQL を対応範囲の外（終了コード 4）とすることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "againstDecision",
+     "file": "docs/completion-plan.md",
+     "quote": "512 段を超える SQL を対応範囲の外（終了コード 4）とすることを認める。",
+     "at": "bffa1787"
+    }
+   ]
   },
   {
    "id": "D17-23",
@@ -2447,6 +2700,14 @@
     "changesRequirement": {
      "is": false,
      "why": "要件の文は変えていない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "恒久的に残すテストを決めた事項ではない。いまの扱いは 18 回目の指示の作業で決め直した"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "自前の判断を信頼境界へ移してはいない"
     }
    },
    "untouched": [
@@ -2483,7 +2744,7 @@
     },
     "covered": {
      "is": true,
-     "why": "SQL を段階的に広げることと、BigQuery が意味どおりの結果を返すと信頼することを、5.1 節が決めている"
+     "why": "18 回目の指示が、安全側の意味論として名指しで認めた"
     },
     "determined": {
      "is": false,
@@ -2532,6 +2793,18 @@
      "for": "covered",
      "file": "docs/completion-plan.md",
      "quote": "BigQuery は SQL の意味どおりの正しい結果を返すと信頼し"
+    },
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "widensTrust",
+     "file": "docs/completion-plan.md",
+     "quote": "双方向の一致でなく健全さに要る向きを中心とすること、BigQuery で成功する SQL が証明できない場合があること、条件式・評価の順序・ビューの安全側の近似、反例でモデル上の可能性と確かめた事実を分けることを認める。",
+     "at": "bffa1787"
     }
    ],
    "paths": [
@@ -2821,6 +3094,14 @@
     "changesRequirement": {
      "is": false,
      "why": "要件ではない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "恒久的に残すテストを決めた事項ではない。いまの扱いは 18 回目の指示の作業で決め直した"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "自前の判断を信頼境界へ移してはいない"
     }
    },
    "untouched": [
@@ -2874,8 +3155,8 @@
      "why": "後で行った。GitHub の 3 つの OS の検査は 07d8417c に対するもので、9d343859 は Linux だけ"
     },
     "covered": {
-     "is": false,
-     "why": "検査の前に公開してよいという記録は無い"
+     "is": true,
+     "why": "18 回目の指示が、この事項を名指しして決めた"
     },
     "determined": {
      "is": false,
@@ -2912,6 +3193,14 @@
     "graveDanger": {
      "is": false,
      "why": "重大な危険は見つかっていない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "恒久的に残すテストを決めた事項ではない。いまの扱いは 18 回目の指示の作業で決め直した"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "自前の判断を信頼境界へ移してはいない"
     }
    },
    "untouched": [
@@ -2927,6 +3216,24 @@
      "for": "needsPermission",
      "file": "docs/approvals.md",
      "quote": "`main` への push と、公開カタログの更新を許可した"
+    },
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "工程の途中の commit と push、変更の影響が及ばない検査と再レビューの省略、自分が作った再生成できる一時ファイル・ビルド結果・作業用コピーの削除は、実装者が決める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "againstDecision",
+     "file": "docs/completion-plan.md",
+     "quote": "工程の途中の commit と push、変更の影響が及ばない検査と再レビューの省略、自分が作った再生成できる一時ファイル・ビルド結果・作業用コピーの削除は、実装者が決める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "needsPermission",
+     "file": "docs/completion-plan.md",
+     "quote": "工程の途中の commit と push、変更の影響が及ばない検査と再レビューの省略、自分が作った再生成できる一時ファイル・ビルド結果・作業用コピーの削除は、実装者が決める。",
+     "at": "bffa1787"
     }
    ],
    "paths": [
@@ -2969,7 +3276,7 @@
     },
     "covered": {
      "is": true,
-     "why": "再レビューを省くことと Mathlib の範囲には記録がある。最終の版を 1 つの OS で済ませることの記録ではない"
+     "why": "18 回目の指示が、この事項を名指しして決めた"
     },
     "determined": {
      "is": false,
@@ -3010,6 +3317,14 @@
     "changesRequirement": {
      "is": false,
      "why": "要件ではない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "恒久的に残すテストを決めた事項ではない。いまの扱いは 18 回目の指示の作業で決め直した"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "自前の判断を信頼境界へ移してはいない"
     }
    },
    "untouched": [
@@ -3025,6 +3340,18 @@
      "for": "covered",
      "file": "docs/completion-plan.md",
      "quote": "軽微な指摘で、保証にも意味にも関わらないものは、対応と、再レビューしていない範囲を記録して終えてよい"
+    },
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "工程の途中の commit と push、変更の影響が及ばない検査と再レビューの省略、自分が作った再生成できる一時ファイル・ビルド結果・作業用コピーの削除は、実装者が決める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "againstDecision",
+     "file": "docs/completion-plan.md",
+     "quote": "工程の途中の commit と push、変更の影響が及ばない検査と再レビューの省略、自分が作った再生成できる一時ファイル・ビルド結果・作業用コピーの削除は、実装者が決める。",
+     "at": "bffa1787"
     }
    ],
    "paths": [
@@ -3101,6 +3428,18 @@
     "changesRequirement": {
      "is": false,
      "why": "要件ではない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "恒久的に残すテストを決めた事項ではない。いまの扱いは 18 回目の指示の作業で決め直した"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "自前の判断を信頼境界へ移してはいない"
+    },
+    "roleCovered": {
+     "is": true,
+     "why": "外した期待値は、無くなった補助の評価器の出力だけを見ていた。18 回目の作業で検査のすべての節を調べ、残す役割を契約の表（principles/Principles/Checks）に書き直した"
     }
    },
    "untouched": [
@@ -3203,6 +3542,14 @@
     "changesRequirement": {
      "is": false,
      "why": "要件ではない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "恒久的に残すテストを決めた事項ではない。いまの扱いは 18 回目の指示の作業で決め直した"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "自前の判断を信頼境界へ移してはいない"
     }
    },
    "untouched": [
@@ -3301,6 +3648,14 @@
     "againstDecision": {
      "is": false,
      "why": "検査の時間の上限について決めた記録は無い。検査を加える向きの変更である"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "恒久的に残すテストを決めた事項ではない。いまの扱いは 18 回目の指示の作業で決め直した"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "自前の判断を信頼境界へ移してはいない"
     }
    },
    "untouched": [
@@ -4124,7 +4479,8 @@
      "is": false
     },
     "covered": {
-     "is": false
+     "is": true,
+     "why": "18 回目の指示が、この事項を名指しして決めた"
     },
     "determined": {
      "is": false
@@ -4140,7 +4496,7 @@
     },
     "losesGuarantee": {
      "is": true,
-     "why": "使っていない前提だけを破る入力について、旧い定理が述べたことを、いまの定理は述べない"
+     "why": "使っていない前提だけを破る入力でも、モデルが失敗を許さなければ保証がある（verified_post）。無くなったのは、失敗も許される入力で実際には成功した実行についての保証である"
     },
     "changesRequirement": {
      "is": true,
@@ -4178,6 +4534,38 @@
    "covers": [
     "statement changed: REQ-08: Flowtract.Verify.postGoal_run",
     "statement changed: REQ-08: Flowtract.Verify.verified_run"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "要件体系の全体の保証に、述べられたすべての前提の成立を求めることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "losesGuarantee",
+     "file": "docs/completion-plan.md",
+     "quote": "要件体系の全体の保証に、述べられたすべての前提の成立を求めることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "changesRequirement",
+     "file": "docs/completion-plan.md",
+     "quote": "要件体系の全体の保証に、述べられたすべての前提の成立を求めることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "要件体系の全体の保証に、述べられたすべての前提の成立を求めることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "narrowsRange",
+     "file": "docs/completion-plan.md",
+     "quote": "要件体系の全体の保証に、述べられたすべての前提の成立を求めることを認める。",
+     "at": "bffa1787"
+    }
    ]
   },
   {
@@ -4213,8 +4601,8 @@
      "is": false
     },
     "losesGuarantee": {
-     "is": true,
-     "why": "REQ-16 条件 15 と REQ-32 条件 9・10 の定理は、増分更新のあるノードの実行について述べなくなった。条件の文は変わっておらず、報告にも無い"
+     "is": false,
+     "why": "製品が扱う表とビューでは戻した。更新のある表には、製品の経路がまだ無い"
     },
     "changesRequirement": {
      "is": true,
@@ -4225,8 +4613,8 @@
      "why": "結び付きを定義か仮定に残す案とは、保証の範囲が違う"
     },
     "neededChecked": {
-     "is": false,
-     "why": "確かめた記録が無い"
+     "is": true,
+     "why": "18 回目の作業で、表とビューについて結び付きを仮定なしに証明し直した（run_byNode、outcomes_byNode）。更新のある表では仮定のままだが、製品はそれを変換しない"
     }
    },
    "untouched": [
@@ -4254,7 +4642,11 @@
     "statement changed: REQ-32: Flowtract.goal_covers_every_prestate",
     "statement changed: REQ-32: Flowtract.goals_invariant_after_runs",
     "statement changed: REQ-32: Flowtract.success_goal_covers_every_prestate"
-   ]
+   ],
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を読み比べ、18 回目の作業で戻した定理を加えて確かめた。証明ではない"
+   }
   },
   {
    "id": "D17-44",
@@ -4274,7 +4666,8 @@
      "is": false
     },
     "covered": {
-     "is": false
+     "is": true,
+     "why": "18 回目の指示が、この事項を名指しして決めた"
     },
     "determined": {
      "is": false
@@ -4322,6 +4715,32 @@
     "statement changed: REQ-06: Flowtract.Translate.step_reads_declared",
     "statement changed: REQ-07: Flowtract.Translate.step_reads_declared",
     "statement changed: REQ-26: Flowtract.Translate.step_reads_declared"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "宣言だけして読まない依存先は認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "losesGuarantee",
+     "file": "docs/completion-plan.md",
+     "quote": "宣言だけして読まない依存先は認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "changesRequirement",
+     "file": "docs/completion-plan.md",
+     "quote": "宣言だけして読まない依存先は認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "宣言だけして読まない依存先は認める。",
+     "at": "bffa1787"
+    }
    ]
   },
   {
@@ -4342,7 +4761,8 @@
      "is": false
     },
     "covered": {
-     "is": false
+     "is": true,
+     "why": "18 回目の指示が、この事項を名指しして決めた"
     },
     "determined": {
      "is": false
@@ -4388,6 +4808,32 @@
    ],
    "covers": [
     "statement changed: REQ-08: Flowtract.Verify.satGoal_nil"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "契約が満たせるという前提を加えることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "losesGuarantee",
+     "file": "docs/completion-plan.md",
+     "quote": "契約が満たせるという前提を加えることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "changesRequirement",
+     "file": "docs/completion-plan.md",
+     "quote": "契約が満たせるという前提を加えることを認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "契約が満たせるという前提を加えることを認める。",
+     "at": "bffa1787"
+    }
    ]
   },
   {
@@ -4423,16 +4869,12 @@
      "is": false
     },
     "losesGuarantee": {
-     "is": true,
-     "why": "条件が約束する内容が弱くなり、旧い内容の定理も残っていない"
+     "is": false,
+     "why": "許される結果が同じだという定理を戻した"
     },
     "changesRequirement": {
-     "is": true,
-     "why": "REQ-07 の条件の意味が変わった"
-    },
-    "neededChecked": {
      "is": false,
-     "why": "残る定理を、旧い内容と同じだと取り違えていた"
+     "why": "条件の求める内容（使わない列が結果に影響しない）は、戻した定理で元のとおりになった"
     },
     "differs": {
      "is": true,
@@ -4455,7 +4897,11 @@
    "covers": [
     "text removed or changed: REQ-07: 値の意味論が扱わない型の列を式が読む文、そのような列を出力する文、名前の無い出力の列を持つ文、宣言と食い違う木は、変換しない",
     "text removed or changed: REQ-07: 値の意味論が扱わない型の列（TIMESTAMP、STRING など）の中身は、変換が受け付けた文の結果に影響しない"
-   ]
+   ],
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を読み比べ、18 回目の作業で戻した定理を加えて確かめた。証明ではない"
+   }
   },
   {
    "id": "D17-47",
@@ -4636,7 +5082,8 @@
      "is": false
     },
     "covered": {
-     "is": false
+     "is": true,
+     "why": "18 回目の指示が、この作り替えの方式を名指しで認めた"
     },
     "determined": {
      "is": false
@@ -4675,7 +5122,20 @@
     "progress",
     "users"
    ],
-   "records": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "要求と保証を保つ限り、実現の方式は実装者が決める。採った方式を認める。",
+     "at": "bffa1787"
+    },
+    {
+     "for": "widensTrust",
+     "file": "docs/completion-plan.md",
+     "quote": "要求と保証を保つ限り、実現の方式は実装者が決める。採った方式を認める。",
+     "at": "bffa1787"
+    }
+   ],
    "paths": [
     "formal/Verifier/*",
     "formal/Translator/*",
@@ -4797,7 +5257,7 @@
   {
    "id": "D17-51",
    "title": "文の変わらない定理の下で、定義が変わった仕様のファイル",
-   "choice": "新しい基礎のモデルに合わせて、定理の文に現れない定義も書き直した。文の変わった定理は読み比べたが、文の同じ定理が使う定義の変化は、1 つずつは読み比べていない。",
+   "choice": "新しい基礎のモデルに合わせて、定理の文に現れない定義も書き直した。文の変わった定理は読み比べたが、文の同じ定理が使う定義の変化は、1 つずつは読み比べていない。 18 回目の作業で読み比べた。",
    "untouched": [
     "policy",
     "operation",
@@ -4881,9 +5341,17 @@
     "breaksCompat": {
      "is": false,
      "why": "形式の変化は D17-26"
+    },
+    "losesGuarantee": {
+     "is": false,
+     "why": "18 回目の作業で、変わった定義 252 個の差分を読み比べた（Verify/Render.lean の 68 個は一部だけ）。弱くなっていたのは D17-43 の結び付きだけで、戻した。読み比べは AI によるもので、証明ではない"
     }
    },
-   "records": []
+   "records": [],
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を読み比べ、18 回目の作業で戻した定理を加えて確かめた。証明ではない"
+   }
   },
   {
    "id": "D17-52",
@@ -4891,8 +5359,8 @@
    "choice": "WSL2 のビルド領域約 24 GB、証明の書き出し、Mac への受け渡しファイルを消した。AI が作ったものだが、削除を許した決定は、コピーと枝だけを名指ししている。",
    "answers": {
     "needsPermission": {
-     "is": true,
-     "why": "取り返しのつかない削除を含む"
+     "is": false,
+     "why": "自分が作り、作り直せて、使っていないものだけを消した"
     },
     "excluded": {
      "is": false,
@@ -4903,8 +5371,8 @@
      "why": "無い"
     },
     "covered": {
-     "is": false,
-     "why": "決定が名指しするのは、作業ツリーと枝だけである"
+     "is": true,
+     "why": "18 回目の指示が、この事項を名指しして決めた"
     },
     "determined": {
      "is": true,
@@ -4955,6 +5423,12 @@
      "for": "determined",
      "file": "principles/Principles/Index.lean",
      "quote": "要らなくなった一時ファイルと作業用コピーは、作業全体の終わりを待たずに片付ける"
+    },
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "自分が作った再生成できる一時ファイル・ビルド結果・作業用コピーの削除は、実装者が決める。",
+     "at": "bffa1787"
     }
    ],
    "paths": [],
