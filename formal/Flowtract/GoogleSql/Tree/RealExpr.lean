@@ -777,25 +777,32 @@ theorem rsim_lazy {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
 
 /-! ## One operand -/
 
-theorem rsim_cast_float {t : Ty} {a : Expr} {s : Bool} {e : Core.Expr} {hs : List Hoist}
-    (h1 : a.type = .simple "INT64" ∧ t = .simple "DOUBLE")
-    (h : RSim (meaning D w node) x o w G node ρo cur a e hs) : RSim (meaning D w node) x o w G node ρo cur (.cast t a s) (.call .toFloat [e]) hs := by
+theorem rsim_cast {t : Ty} {a : Expr} {s : Bool} {e : Core.Expr} {f : Core.Fn} {hs : List Hoist}
+    (h1 : ¬ a.type = t) (hf : castOf a.type t = some f)
+    (h : RSim (meaning D w node) x o w G node ρo cur a e hs) :
+    RSim (meaning D w node) x o w G node ρo cur (.cast t a s) (if s then .safe f [e] else .call f [e]) hs := by
   intro ρ ρ' r hh hr tail
   obtain ⟨res, h2, h3⟩ := h ρ ρ' r hh hr tail
   match res, h2, h3 with
-  | .error x, h2, h3 => exact ⟨.error x, tells_error (call_not ⟨e, .head _, h2.error⟩), .castErr h3⟩
+  | .error x, h2, h3 =>
+    refine ⟨.error x, tells_error ?_, .castErr h3⟩
+    cases s
+    · exact call_not ⟨e, .head _, h2.error⟩
+    · exact safe_not ⟨e, .head _, h2.error⟩
   | .ok v, h2, h3 =>
     obtain ⟨hk, rfl⟩ := h2.ok
-    exact ⟨_, call_all (by simpa using hk), .cast h3 (by simp only [meaning, h1, and_self, ↓reduceIte]; rfl)⟩
+    refine ⟨_, ?_, .cast h3 (by simp only [meaning, h1, ↓reduceIte]; exact ⟨f, hf, rfl⟩)⟩
+    cases s
+    · exact call_all (by simpa using hk)
+    · exact safe_all (by simpa using hk)
 
-theorem rsim_cast_same {t : Ty} {a : Expr} {s : Bool} {e : Core.Expr} {hs : List Hoist}
-    (h1 : ¬ (a.type = .simple "INT64" ∧ t = .simple "DOUBLE")) (ht : a.type = t)
+theorem rsim_cast_same {t : Ty} {a : Expr} {s : Bool} {e : Core.Expr} {hs : List Hoist} (ht : a.type = t)
     (h : RSim (meaning D w node) x o w G node ρo cur a e hs) : RSim (meaning D w node) x o w G node ρo cur (.cast t a s) e hs := by
   intro ρ ρ' r hh hr tail
   obtain ⟨res, h2, h3⟩ := h ρ ρ' r hh hr tail
   match res, h2, h3 with
   | .error x, h2, h3 => exact ⟨.error x, h2, .castErr h3⟩
-  | .ok v, h2, h3 => exact ⟨.ok v, h2, .cast h3 (by simp only [meaning, h1, ↓reduceIte, and_true]; exact ht)⟩
+  | .ok v, h2, h3 => exact ⟨.ok v, h2, .cast h3 (by simp only [meaning, ht, ↓reduceIte])⟩
 
 theorem rsim_field {t : Ty} {a : Expr} {i : Nat} {e : Core.Expr} {hs : List Hoist}
     (h : RSim M x o w G node ρo cur a e hs) : RSim M x o w G node ρo cur (.getField t a i) (.call (.field i) [e]) hs := by

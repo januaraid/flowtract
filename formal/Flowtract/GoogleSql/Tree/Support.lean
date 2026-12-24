@@ -13,7 +13,7 @@ entry to the conversion of a call of the analyzer's tree in both directions.
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (SqlType)
+open Core (plainTypes plainTypes_complete SqlType)
 
 /-- 意味: 契約の宣言を 1 つも持たない環境。 -/
 def noDecls : Decls := ⟨fun _ => none, [], [], []⟩
@@ -391,21 +391,13 @@ theorem window_converted_iff {D : Decls} {f : Fn} {d : Bool} {fr : Option (Strin
 
 /-! ## The table -/
 
-/-- The types without parts whose values have a meaning. -/
-def plainTypes : List SqlType :=
-  [.bool, .int64, .numeric, .bignumeric, .float64, .string, .bytes, .date, .time, .datetime, .timestamp, .interval, .json, .geography,
-    .range .date, .range .datetime, .range .timestamp]
+/-- 意味: 引数が 3 つか 4 つの呼び出しを総当たりで調べるときに使う型。すべての型の組み合わせは多すぎるので、よく使うものに限る。 -/
+def basicTypes : List SqlType := [.bool, .int64, .numeric, .float64, .string, .date, .timestamp]
 
-/-- Every other type is an array or a struct: the list is complete. -/
-theorem plainTypes_complete (t : SqlType) : t ∈ plainTypes ∨ (∃ u, t = .array u) ∨ ∃ us, t = .struct us := by
-  cases t with
-  | range r => cases r <;> simp [plainTypes]
-  | _ => simp [plainTypes]
-
-/-- The argument types the table goes through for a call with `n` arguments: with arrays up to two arguments, up to four
-without. -/
+/-- The argument types the table goes through for a call with `n` arguments, for a function whose file does not list its
+types itself: all plain types and their arrays up to two arguments, `basicTypes` up to four. -/
 def shownTypes (n : Nat) : List SqlType :=
-  if n ≤ 2 then plainTypes ++ plainTypes.map .array else if n ≤ 4 then plainTypes else []
+  if n ≤ 2 then Core.listedTypes else if n ≤ 4 then basicTypes else []
 
 /-- All lists of `n` of the types. -/
 def typeLists (types : List SqlType) : Nat → List (List SqlType)
@@ -421,7 +413,7 @@ theorem mem_typeLists {types : List SqlType} : ∀ {n : Nat} {ts : List SqlType}
 /-- The ways a function of this name can be used at all. -/
 def usesOf (name : String) : List Use :=
   (if name ∈ lazyNames then [.row [] false]
-   else [[], [dayPart], [monthPart], [yearPart]].flatMap fun p => if (opOf name p).isSome then [.row p false, .row p true] else []) ++
+   else (partsOf name).flatMap fun p => [.row p false, .row p true]) ++
   (if (aggOf name).isSome then
     [.aggregate false, .aggregate true, .window .whole false, .window .whole true, .window .running false, .window .running true] else []) ++
   (if (winOf name).isSome then [.window .without false] else [])
@@ -442,13 +434,74 @@ def Signature.inSql (s : Signature) : Bool :=
   | .row _ true => !"GoogleSQL:$".toList.isPrefixOf s.name.toList
   | _ => true
 
-/-- 意味: 1 つの関数について、変換が受け付けるシグネチャのうち、引数が 4 つまで（配列を含むものは 2 つまで）で、引数と結果の
-型が、部分を持たない型かその配列であるもの。型の並びのそれぞれについて、変換を実行して決める。 -/
+/-- 意味: 関数の仲間のファイルが挙げる、引数の型の並び。それの無い関数では「なし」。 -/
+def Op.forms? : Op → Option (List (List SqlType))
+  | .fn (.lib f) | .safe (.lib f) => some (Core.Family.forms f)
+  | .fn (.builtin f) | .safe (.builtin f) => some f.entry.forms
+  | _ => none
+
+/-- 意味: この使い方の関数について、仲間のファイルが挙げる引数の型の並び。それの無い関数では「なし」。 -/
+def formsOf (name : String) : Use → Option (List (List SqlType))
+  | .row parts safe => if name ∈ lazyNames then none else ((opOf name parts).bind (·.withSafe safe)).bind Op.forms?
+  | _ => none
+
+/-- 意味: 表が、この使い方の、引数が `n` 個の呼び出しについて調べる引数の型。仲間のファイルが並びを挙げていれば、部分を持たないすべての型とその
+配列。そうでなければ `shownTypes`。 -/
+def rangeOf (name : String) (use : Use) (n : Nat) : List SqlType :=
+  if (formsOf name use).isSome then Core.listedTypes else shownTypes n
+
+/-- 意味: 表が調べる、`n` 個の引数の型の並び。関数の仲間のファイルが挙げていればそれを、なければ、すべての組み合わせを調べる。 -/
+def candidates (name : String) (use : Use) (n : Nat) : List (List SqlType) :=
+  match formsOf name use with
+  | some l => l.filter fun ts => ts.length = n ∧ ∀ t ∈ ts, t ∈ Core.listedTypes
+  | none => typeLists (shownTypes n) n
+
+theorem mem_candidates_range {name : String} {use : Use} {n : Nat} {ts : List SqlType} (h : ts ∈ candidates name use n) :
+    ts.length = n ∧ ∀ t ∈ ts, t ∈ rangeOf name use n := by
+  unfold candidates at h
+  unfold rangeOf
+  cases hf : formsOf name use with
+  | some l => rw [hf] at h; simpa using (List.mem_filter.1 h).2
+  | none => rw [hf] at h; simpa using mem_typeLists.1 h
+
+/-- **Nothing the conversion accepts is missed** by going through the lists of the families. -/
+theorem mem_candidates {s : Signature} (hc : s.Converted) (ht : ∀ t ∈ s.args, t ∈ rangeOf s.name s.use s.args.length) :
+    s.args ∈ candidates s.name s.use s.args.length := by
+  unfold rangeOf at ht
+  unfold candidates
+  cases hl : formsOf s.name s.use with
+  | none => rw [hl] at ht; exact mem_typeLists.2 ⟨rfl, by simpa using ht⟩
+  | some l =>
+    rw [hl] at ht
+    simp only [Option.isSome_some, ↓reduceIte] at ht
+    refine List.mem_filter.2 ⟨?_, by simpa using ht⟩
+    obtain ⟨name, use, args, res⟩ := s
+    cases use with
+    | row parts safe =>
+      simp only [formsOf] at hl
+      split at hl
+      · cases hl
+      · rename_i hz
+        obtain ⟨op, hop, hf⟩ := Option.bind_eq_some_iff.1 hl
+        obtain ⟨op0, ho, hw⟩ := Option.bind_eq_some_iff.1 hop
+        simp only [Signature.Converted, typing, callExpr, hz, ↓reduceIte, ho, hw, bind, Option.bind_some] at hc
+        have hT := firstCols_types args
+        unfold Op.forms? at hf
+        split at hf <;> cases hf <;>
+          simp only [Op.expr, Option.map_some, Option.bind_some, Core.Expr.type?, hT, Core.Fn.sig] at hc
+        · exact Core.Family.forms_all hc ht
+        · exact Core.Family.forms_all hc ht
+        · exact (Core.BuiltinFn.ok _).forms hc ht
+        · exact (Core.BuiltinFn.ok _).forms hc ht
+    | _ => cases hl
+
+/-- 意味: 1 つの関数について、変換が受け付けるシグネチャのうち、引数が 4 つまでで、引数の型が `rangeOf` の
+ものであるもの。型の並びのそれぞれについて、変換を実行して決める。 -/
 def convertedOf (name : String) : List Signature :=
   (usesOf name).flatMap fun use => (List.range 5).flatMap fun n => (shownTypes 0).flatMap fun r =>
     match typing name use n r with
     | none => []
-    | some rule => ((typeLists (shownTypes n) n).filter fun ts => rule ts = some r).map fun ts => ⟨name, use, ts, r⟩
+    | some rule => ((candidates name use n).filter fun ts => rule ts = some r).map fun ts => ⟨name, use, ts, r⟩
 
 theorem use_mem {s : Signature} (h : s.Converted) : s.use ∈ usesOf s.name := by
   obtain ⟨name, use, args, res⟩ := s
@@ -472,12 +525,8 @@ theorem use_mem {s : Signature} (h : s.Converted) : s.use ∈ usesOf s.name := b
     · rename_i hl
       simp only [bind, Option.bind_eq_some_iff] at h
       obtain ⟨op, hop, -⟩ := h
-      have hp : parts ∈ [[], [dayPart], [monthPart], [yearPart]] := by
-        unfold opOf at hop
-        repeat' split at hop
-        all_goals simp_all
       simp only [hl, ↓reduceIte, List.mem_flatMap]
-      exact ⟨parts, hp, by cases safe <;> simp [hop]⟩
+      exact ⟨parts, mem_partsOf.2 (by rw [hop]; rfl), by cases safe <;> simp⟩
   | aggregate d =>
     have : (aggOf name).isSome := by
       cases ha : aggOf name with
@@ -506,7 +555,7 @@ theorem use_mem {s : Signature} (h : s.Converted) : s.use ∈ usesOf s.name := b
 /-- **All signatures of a function that are converted**, within the arguments the table goes through. -/
 theorem mem_convertedOf (s : Signature) (name : String) :
     s ∈ convertedOf name ↔ s.name = name ∧ s.Converted ∧
-      s.args.length ≤ 4 ∧ (∀ t ∈ s.args, t ∈ shownTypes s.args.length) ∧ s.result ∈ shownTypes 0 := by
+      s.args.length ≤ 4 ∧ (∀ t ∈ s.args, t ∈ rangeOf s.name s.use s.args.length) ∧ s.result ∈ shownTypes 0 := by
   constructor
   · intro h
     simp only [convertedOf, List.mem_flatMap, List.mem_range] at h
@@ -514,17 +563,19 @@ theorem mem_convertedOf (s : Signature) (name : String) :
     split at h
     · cases h
     · rename_i rule hrule
-      simp only [List.mem_map, List.mem_filter, mem_typeLists, decide_eq_true_eq] at h
-      obtain ⟨ts, ⟨⟨rfl, hts⟩, hrun⟩, rfl⟩ := h
+      simp only [List.mem_map, List.mem_filter, decide_eq_true_eq] at h
+      obtain ⟨ts, ⟨hx, hrun⟩, rfl⟩ := h
+      obtain ⟨rfl, hts⟩ := mem_candidates_range hx
       exact ⟨rfl, by simp [Signature.Converted, hrule, hrun], by simp only; omega, hts, hr⟩
   · rintro ⟨rfl, hc, hn, hts, hr⟩
     have hu := use_mem hc
+    have hx := mem_candidates hc hts
     simp only [Signature.Converted, Option.bind_eq_some_iff] at hc
     obtain ⟨rule, hrule, hrun⟩ := hc
     simp only [convertedOf, List.mem_flatMap, List.mem_range]
     refine ⟨s.use, hu, s.args.length, by omega, s.result, hr, ?_⟩
-    simp only [hrule, List.mem_map, List.mem_filter, mem_typeLists, decide_eq_true_eq]
-    exact ⟨s.args, ⟨⟨rfl, hts⟩, hrun⟩, rfl⟩
+    simp only [hrule, List.mem_map, List.mem_filter, decide_eq_true_eq]
+    exact ⟨s.args, ⟨hx, hrun⟩, rfl⟩
 
 /-- 意味: 1 つの関数について表に載せるシグネチャ。変換が受け付けるもののうち、GoogleSQL の文に書けるもの。 -/
 def signaturesOf (name : String) : List Signature := (convertedOf name).filter (·.inSql)
@@ -567,11 +618,11 @@ def Signature.text (s : Signature) : String :=
 
 /-- The bounds of the table, said with it. -/
 def supportTableText : String :=
-  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ ", and with up to two where arrays of these occur; AND, OR, COALESCE, CASE, IN and CONCAT take more in the same pattern. A type or a length that is not listed is not thereby unsupported: accepted without being listed are, for example, IS NULL and COUNT of a STRUCT, IF with STRUCT results, and IF with ARRAY<INT64> results. For such a call flowtract translate decides."
+  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ " and arrays of these; of the operators and functions that take many combinations (comparisons, IN, CONCAT, the conditional expressions and the older ones of the table) the calls with three or four arguments are listed only for " ++ ", ".intercalate (basicTypes.map SqlType.text) ++ "; AND, OR, COALESCE, CASE, IN and CONCAT take more in the same pattern. A type or a length that is not listed is not thereby unsupported: accepted without being listed are, for example, IS NULL and COUNT of a STRUCT, IF with STRUCT results, and IF with ARRAY<INT64> results. For such a call flowtract translate decides."
 
 /-- The same, for people (the reference of the catalog). -/
 def supportTableTextJa : String :=
-  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " の呼び出しと、これらの配列を含む、引数が 2 つまでの呼び出しである。この範囲を超える型や長さは、載っていなくても、対応していないとは限らない。 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT は、載っていないが使える。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
+  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " か、その配列の呼び出しである。ただし、比較、IN、CONCAT、条件式など、組み合わせの多いものについては、引数が 3 つか 4 つの呼び出しを、型が " ++ "、".intercalate (basicTypes.map SqlType.text) ++ " の場合だけ載せる。この範囲を超える型や長さは、載っていなくても、対応していないとは限らない。 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT は、載っていないが使える。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
 
 -- What the two texts say of calls beyond the table.
 #guard ([⟨"GoogleSQL:$is_null", .row [] false, [.struct [("a", .int64)]], .bool⟩,
@@ -600,41 +651,24 @@ def Use.text : Use → String
 
 /-- A use of a function belongs to a name of the tables. -/
 theorem usesOf_name {name : String} {u : Use} (h : u ∈ usesOf name) : name ∈ lazyNames ++ tableNames := by
-  have look : ∀ {β : Type} (l : List (String × β)), (l.lookup name).isSome = true → name ∈ l.map (·.1) := by
-    intro β l
-    induction l with
-    | nil => simp
-    | cons x l ih =>
-      rw [List.lookup_cons]
-      by_cases h : name = x.1
-      · simp [h]
-      · rw [beq_eq_false_iff_ne.2 h]
-        exact fun h' => List.mem_cons_of_mem _ (ih h')
-  simp only [tableNames, List.mem_append, List.mem_eraseDups, List.map_append]
+  simp only [tableNames, List.mem_append, List.mem_eraseDups]
   simp only [usesOf, List.mem_append] at h
   rcases h with (h | h) | h
   · split at h
     · exact .inl ‹_›
     · simp only [List.mem_flatMap] at h
-      obtain ⟨p, -, h⟩ := h
-      split at h
-      · rename_i hs
-        unfold opOf at hs
-        repeat' split at hs
-        · exact .inr (.inl (.inl (.inl (.inl (.inl (look _ hs))))))
-        · exact .inr (.inl (.inl (.inl (.inl (.inr (look _ hs))))))
-        · exact .inr (.inl (.inl (.inl (.inr (look _ hs)))))
-        · exact .inr (.inl (.inl (.inr (look _ hs))))
-        · cases hs
-      · cases h
+      obtain ⟨p, hp, -⟩ := h
+      rw [mem_partsOf, opOf, lookup_mem] at hp
+      obtain ⟨x, hx, e⟩ := List.mem_map.1 hp
+      exact .inr (.inl (.inl (List.mem_map.2 ⟨x, hx, by rw [e]⟩)))
   · split at h
-    · exact .inr (.inl (.inr (look _ ‹_›)))
+    · exact .inr (.inl (.inr (lookup_mem.1 ‹_›)))
     · cases h
   · split at h
-    · exact .inr (.inr (look _ ‹_›))
+    · exact .inr (.inr (lookup_mem.1 ‹_›))
     · cases h
 
-/-- 題名: 対応表に載るシグネチャは、変換が受け付け、SQL に書けるシグネチャと、過不足なく同じである（引数は 4 つまで、型は部分を持たない型とその配列）
+/-- 題名: 対応表に載るシグネチャは、変換が受け付け、SQL に書けるシグネチャと、過不足なく同じである（引数は 4 つまで、型は `rangeOf` のもの）
 
 **The table shown has exactly the signatures that are converted and can be written**, within the arguments it goes through.
 
@@ -642,7 +676,7 @@ theorem usesOf_name {name : String} {u : Use} (h : u ∈ usesOf name) : name ∈
 * `s` — 関数の使い方と、引数と結果の型。例: `ABS` を INT64 の引数 1 つで使い、INT64 を得る -/
 theorem supportTable_iff (s : Signature) :
     (∃ f ∈ supportTable (), s ∈ f.signatures) ↔
-      s.Converted ∧ s.inSql = true ∧ s.args.length ≤ 4 ∧ (∀ t ∈ s.args, t ∈ shownTypes s.args.length) ∧
+      s.Converted ∧ s.inSql = true ∧ s.args.length ≤ 4 ∧ (∀ t ∈ s.args, t ∈ rangeOf s.name s.use s.args.length) ∧
         s.result ∈ shownTypes 0 := by
   simp only [supportTable, List.mem_map]
   constructor

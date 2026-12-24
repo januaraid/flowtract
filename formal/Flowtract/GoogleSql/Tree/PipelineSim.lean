@@ -72,20 +72,20 @@ theorem plan_docs {C : Core.Decls} {q : Rel} {ts : List SqlType} (hw : w.Conform
 
 /-! ## Worlds with the same answers -/
 
-/-- 意味: どのノードでも、`E` のそのノードの中のどこかと同じ答えをする世界。日付は同じ。 -/
+/-- 意味: どのノードでも、`E` のそのノードの中のどこかと同じ答えをする世界。時刻と、組み込み関数の値は同じ。 -/
 def _root_.Flowtract.GoogleSql.Core.RunWorld.Varies (E E' : RunWorld) : Prop :=
-  E'.day = E.day ∧ ∀ s f a, ∃ s' : Site, s'.node = s.node ∧ E'.ext s f a = E.ext s' f a
+  E'.env = E.env ∧ ∀ s f a, ∃ s' : Site, s'.node = s.node ∧ E'.ext s f a = E.ext s' f a
 
 theorem varies_at (h : E.Varies E') (n : String) : (E.at n).Varies (E'.at n) := ⟨congrFun h.1 n, h.2⟩
 
-theorem varies_of {n : String} (h : (E.at n).Varies w) : E.Varies ⟨E.day, w.ext⟩ ∧ (⟨E.day, w.ext⟩ : RunWorld).at n = w :=
-  ⟨⟨rfl, h.ext⟩, by obtain ⟨e, x⟩ := w; have := h.env; simp only [RunWorld.at] at this ⊢; rw [this]⟩
+theorem varies_of {n : String} (h : (E.at n).Varies w) : E.Varies ⟨E.day, E.fns, w.ext⟩ ∧ (⟨E.day, E.fns, w.ext⟩ : RunWorld).at n = w :=
+  ⟨⟨rfl, h.ext⟩, by obtain ⟨e, x⟩ := w; have := h.env; simp only [RunWorld.at] at this ⊢; rw [this]; rfl⟩
 
 theorem varies_conforms (h : E.Varies E') {cs : List Core.Contract} (hE : E.Conforms cs) : E'.Conforms cs :=
   fun n => (varies_at h n).conforms (hE n)
 
 /-- The world `E'`, but `w` in the node `n`. -/
-def patch (E' : RunWorld) (n : String) (w : World) : RunWorld := ⟨E'.day, fun s => if s.node = n then w.ext s else E'.ext s⟩
+def patch (E' : RunWorld) (n : String) (w : World) : RunWorld := ⟨E'.day, E'.fns, fun s => if s.node = n then w.ext s else E'.ext s⟩
 
 theorem patch_varies {n : String} (h : E.Varies E') (hw : (E.at n).Varies w) : E.Varies (patch E' n w) :=
   ⟨h.1, fun s f a => by
@@ -94,13 +94,13 @@ theorem patch_varies {n : String} (h : E.Varies E') (hw : (E.at n).Varies w) : E
     · exact hw.ext s f a
     · exact h.2 s f a⟩
 
-theorem run_local {n : String} (hd : E.day n = E'.day n) (hx : ∀ s : Site, s.node = n → E.ext s = E'.ext s) (q : Rel) (ch : Choice) :
+theorem run_local {n : String} (hd : E.env n = E'.env n) (hx : ∀ s : Site, s.node = n → E.ext s = E'.ext s) (q : Rel) (ch : Choice) :
     q.run (E.at n) db ch n = q.run (E'.at n) db ch n :=
   Core.Rel.den_agree db _ ch (s := ⟨n, []⟩) ⟨hd, fun t ht => hx t ht.1⟩ _
 
 /-- **The nodes that follow ask the world at their own places only.** -/
 theorem good_local {inv : Database → Prop} : ∀ (nodes : Closure) {vs : Views} {db : Database},
-    (∀ x ∈ nodes, E.day x.1 = E'.day x.1 ∧ ∀ s : Site, s.node = x.1 → E.ext s = E'.ext s) →
+    (∀ x ∈ nodes, E.env x.1 = E'.env x.1 ∧ ∀ s : Site, s.node = x.1 → E.ext s = E'.ext s) →
     Closure.Good E vs nodes db inv → Closure.Good E' vs nodes db inv
   | [], _, _, _, h => Closure.good_nil.2 (Closure.good_nil.1 h)
   | (n, .view q _) :: rest, _, _, hx, h =>
@@ -420,8 +420,8 @@ theorem nodesConv_names : ∀ (nodes : List Node) {D : Decls} {C : Core.Decls} {
 theorem varies_refl (E : RunWorld) : E.Varies E := ⟨rfl, fun s _ _ => ⟨s, rfl, rfl⟩⟩
 
 theorem patch_run {n : String} (q : Rel) (ch : Choice) :
-    q.run ((patch E' n w).at n) db ch n = q.run (⟨E'.day n, w.ext⟩ : World) db ch n :=
-  run_local (E := patch E' n w) (E' := ⟨E'.day, w.ext⟩) rfl (fun s hs => by funext f a; simp [patch, hs]) q ch
+    q.run ((patch E' n w).at n) db ch n = q.run (⟨E'.env n, w.ext⟩ : World) db ch n :=
+  run_local (E := patch E' n w) (E' := ⟨E'.day, E'.fns, w.ext⟩) rfl (fun s hs => by funext f a; simp [patch, hs]) q ch
 
 /-- **A run of the nodes, as their trees say it, does not fail, and the core knows its result.** -/
 theorem Nodes.sim (hT : TablesOk D0 T db0) (hE : E.Conforms D0.core.contracts) {inv : Database → Prop} :
@@ -465,7 +465,7 @@ theorem Nodes.sim (hT : TablesOk D0 T db0) (hE : E.Conforms D0.core.contracts) {
         have := Nodes.sim (inv := inv) hT hE rest (hA.table h1 h7) h5 (fun E' hE' => ?_) hv
         · exact this
         have hp := patch_varies hE' h8
-        have hday : E'.day n = w'.env := by rw [hE'.1]; exact h8.env.symm
+        have hday : E'.env n = w'.env := by rw [hE'.1]; exact h8.env.symm
         have hg := (Closure.good_table.1 (H _ hp) ch).2 _ (by
           have : (vs.plan r).run ((patch E' n w').at n) db ch n = (vs.plan r).run w' db ch n := by
             rw [patch_run, hday]

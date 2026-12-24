@@ -22,9 +22,9 @@ reading_noun relWord : "実行計画"
 reading_noun coreExprWord : "行の上の式"
   note "定数、列の参照、関数の適用、条件式などからなる、1 行について値を求める式。" := Core.Expr
 reading_noun worldWord : "ノードの実行の世界"
-  note "1 つのノードの実行で、入力テーブル以外に結果を左右するもの。実行日と、外部の処理の答え。" := World
-reading_noun coreEnvWord : "実行日の情報"
-  note "CURRENT_DATE の値。DATE の範囲に入っている。" := Core.Env
+  note "1 つのノードの実行で、入力テーブル以外に結果を左右するもの。実行が始まる時刻、値を定めきっていない組み込み関数の値、外部の処理の答え。" := World
+reading_noun coreEnvWord : "関数の値を決める実行の環境"
+  note "文の実行が始まる時刻と、値を定めきっていない組み込み関数の値。" := Core.Env
 reading_noun choiceWord : "実行の選択"
   note "SQL が決めていないこと（同じ順位の行の並びや、不要になった計算をするかどうか）を、計画の場所ごとに 1 つに決めたもの。" := Choice
 reading_noun siteWord : "計画の中の場所"
@@ -67,8 +67,10 @@ reading_phrase relFault (w : World) (db : Database) (q : Rel) (ch : Choice) (s :
   note "条件で落とす行の上の式や、結合・集計・副問い合わせの中の式を、条件より先に計算したときに起こるエラーを含む。" := q.Fault w db ch s out
 reading_phrase worldConforms (w : World) (cs : List Core.Contract) : "{w}での外部の処理の答えは、どれも契約{cs}が許すものである" := w.Conforms cs
 reading_phrase runWorldAt (w : RunWorld) (n : String) : "{w}のうち、ノード{n}の実行についての部分" := w.at n
-reading_phrase runWorldDay (w : RunWorld) : "{w}でのノードごとの実行日" := w.day
-reading_phrase runWorldDayAt (w : RunWorld) (n : String) : "{w}での、ノード{n}の実行日" := w.day n
+reading_phrase runWorldDay (w : RunWorld) : "{w}での、各ノードの実行が始まる時刻" := w.day
+reading_phrase runWorldDayAt (w : RunWorld) (n : String) : "{w}での、ノード{n}の実行が始まる時刻" := w.day n
+reading_phrase runWorldEnv (w : RunWorld) : "{w}での、各ノードの実行の環境" := w.env
+reading_phrase runWorldFns (w : RunWorld) : "{w}での、値を定めきっていない組み込み関数の値" := w.fns
 reading_phrase runWorldExt (w : RunWorld) (s : Site) (f : Callee) (a : Core.Args) :
     "{w}で、{s}からの{f}の{a}についての呼び出しへの答え" := w.ext s f a
 reading_phrase runWorldVaries (w w' : RunWorld) : "{w'}は、{w}の外部の処理の答えを、同じノードの中の呼び出しの間で入れ替えたものである"

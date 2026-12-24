@@ -42,13 +42,13 @@ structure Decls.Sound (D : Decls) : Prop where
   realizable : ∀ c ∈ D.contracts, c.Realizable
 
 /-- **Contracts that are declared soundly have a conforming world for a whole run**, whatever
-the days of the nodes are.
+the moments of the nodes and the functions left open are.
 
 **契約の宣言が使えるなら、すべてのノードで、すべての契約に従う世界がある。** -/
-theorem Decls.Sound.exists_world {D : Decls} (h : D.Sound) (day : String → Env) :
-    ∃ E : RunWorld, E.day = day ∧ E.Conforms D.contracts := by
-  obtain ⟨w, -, hw⟩ := World.exists_conforming ⟨0, by decide⟩ h.distinct h.realizable
-  exact ⟨⟨day, w.ext⟩, rfl, fun n c hc => ⟨(hw c hc).permits, (hw c hc).same⟩⟩
+theorem Decls.Sound.exists_world {D : Decls} (h : D.Sound) (day : String → Clock) (fns : Fns) :
+    ∃ E : RunWorld, E.day = day ∧ E.fns = fns ∧ E.Conforms D.contracts := by
+  obtain ⟨w, -, hw⟩ := World.exists_conforming ⟨.ofDay 0 (by decide), fns⟩ h.distinct h.realizable
+  exact ⟨⟨day, fns, w.ext⟩, rfl, rfl, fun n c hc => ⟨(hw c hc).permits, (hw c hc).same⟩⟩
 
 section
 variable {D : Decls} {q : Rel} {cols : List SqlType} {db : Database} {w : World} {ch : Choice} {node : String}
@@ -459,13 +459,13 @@ contracts, so nothing has to be said about it, unless the author's premise speak
 theorem Witness.of_input (hD : D.Sound) (hs : sizes nodes target = []) (db : Database) (hf : D.Fits db)
     (hr : Required required db) (ha : ∀ E : RunWorld, E.Conforms D.contracts → assume E db) :
     Witness D required nodes target assume :=
-  let ⟨E, _, hE⟩ := hD.exists_world fun _ => ⟨0, by decide⟩
+  let ⟨E, _, _, hE⟩ := hD.exists_world (fun _ => .ofDay 0 (by decide)) .plain
   ⟨E, db, fun _ => {}, hE, hf, hr, ha E hE, by simp [hs]⟩
 
 /-- The witness of empty tables, if the author's premise allows them and `calm` is computed. -/
 theorem Witness.of_empty (hD : D.Sound) (hc : nodes.calm (fun n => (D.tables n).isSome) target = true)
     (ha : ∀ E : RunWorld, E.Conforms D.contracts → assume E (emptyInputs D)) : Witness D required nodes target assume :=
-  let ⟨E, _, hE, hf, hq, hs⟩ := premises_together ⟨0, by decide⟩ hD.distinct hD.realizable hc
+  let ⟨E, _, hE, hf, hq, hs⟩ := premises_together ⟨.ofDay 0 (by decide), .plain⟩ hD.distinct hD.realizable hc
   ⟨E, emptyInputs D, fun _ => {}, hE, hf, hq required, ha E hE, hs _⟩
 
 end

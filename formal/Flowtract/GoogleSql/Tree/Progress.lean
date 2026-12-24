@@ -406,10 +406,10 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     | error e => exact ⟨_, .castErr h2⟩
     | ok v =>
       split at h
-      · rename_i h3; exact ⟨_, .cast h2 (by simp only [meaning, h3, and_self, ↓reduceIte]; rfl)⟩
+      · rename_i h3; exact ⟨_, .cast h2 (by simp only [meaning, h3, ↓reduceIte]; rfl)⟩
       · rename_i h3
         split at h
-        · rename_i h4; exact ⟨_, .cast h2 (by simp only [meaning, h3, ↓reduceIte]; exact ⟨h4, rfl⟩)⟩
+        · rename_i h4; exact ⟨_, .cast h2 (by simp only [meaning, h3, ↓reduceIte]; exact ⟨_, h4, rfl⟩)⟩
         · simp at h
   | .makeStruct .., _, _, h => by simp [Expr.conv] at h
   | .getField t a i, _, _, h => fun r hr => by

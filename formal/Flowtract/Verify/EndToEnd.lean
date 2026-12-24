@@ -274,7 +274,7 @@ theorem counterexample_run_failed {T : Delivered} (h : step sha si = .done forma
     (hc : T.ContractsOk all) {as : List AssumptionDef} {cx : Counterexample} {base : RunWorld} {st : Nat → Step}
     (hp : cx.Presents (modelOf T) all as base st) (hr : cx.reference = .written) {e : Err} (he : cx.shown = .failure e)
     {F : FullTables U} (hF : F.Fits T.inputs) (hk : ∀ x ∈ T.inputs, F.kept x.table = cx.db x.table) :
-    ∃ E : RunWorld, E.day = (cx.world base).day ∧ E.Conforms ((modelOf T).contractsOf all) ∧
+    ∃ E : RunWorld, E.env = (cx.world base).env ∧ E.Conforms ((modelOf T).contractsOf all) ∧
       (∀ c ∈ (modelOf T).contractsOf all, ∀ s a, c.TypedArgs a → E.ext s c.callee a = (cx.world base).ext s c.callee a) ∧
       ∃ e', SqlRun sha si T E F (.error e') := by
   obtain ⟨cs, hcs, -⟩ := step_contracts h
@@ -593,7 +593,7 @@ theorem toPremise_inj {a b : AssumptionDef} (h : a.toPremise = b.toPremise) : a 
   cases a; cases b
   simp only [AssumptionDef.toPremise, Premise.mk.injEq, true_and] at h
   obtain ⟨rfl, rfl, h⟩ := h
-  cases congrFun h ⟨fun _ => ⟨0, by decide⟩, fun _ _ _ => .error .external⟩
+  cases congrFun h ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external⟩
   rfl
 
 /-- The definitions of assumptions among the stated ones are among the definitions of all. -/

@@ -1,5 +1,9 @@
 import Flowtract.GoogleSql.Tree.Syntax
-import Flowtract.GoogleSql.Core.Expr
+import Flowtract.GoogleSql.Tree.Names.Text
+import Flowtract.GoogleSql.Tree.Names.Time
+import Flowtract.GoogleSql.Tree.Names.Number
+import Flowtract.GoogleSql.Tree.Names.Arr
+import Flowtract.GoogleSql.Tree.Names.Cast
 
 /-!
 # Flowtract.GoogleSql.Tree.Table — which function of GoogleSQL is meant by which name
@@ -17,56 +21,72 @@ namespace Flowtract.GoogleSql.Tree
 
 open Core (Value Datum Err SqlType)
 
-/-- 意味: 行ごとの関数。`fn f` は、中核の関数表の関数そのもの。`safe f` は、その関数のエラーを NULL にする形
-（`SAFE.` の付いた呼び出しと、SAFE_DIVIDE など）。ほかは、それらを組み合わせた意味を持つ関数。 -/
-inductive Op where
-  | fn (f : Core.Fn)
-  | safe (f : Core.Fn)
-  /-- `a > b` (`strict`), `a >= b`. -/
-  | greater (strict : Bool)
-  | notEqual
-  | between
-  | inList
-  | nullIf
-  | concat
-  | dateSub
-  deriving DecidableEq, Repr
+/-- 意味: 解析器での関数名と、引数のうち日付や時刻の部分（DAY など）の番号の組から、関数を決める表。 -/
+def ops : List ((String × List Int) × Op) :=
+  [(("GoogleSQL:$add", []), .fn .add),
+   (("GoogleSQL:$subtract", []), .fn .sub),
+   (("GoogleSQL:$multiply", []), .fn .mul),
+   (("GoogleSQL:$divide", []), .fn .fdiv),
+   (("GoogleSQL:div", []), .fn .div),
+   (("GoogleSQL:mod", []), .fn .mod),
+   (("GoogleSQL:$unary_minus", []), .fn .neg),
+   (("GoogleSQL:abs", []), .fn .abs),
+   (("GoogleSQL:safe_add", []), .safe .add),
+   (("GoogleSQL:safe_subtract", []), .safe .sub),
+   (("GoogleSQL:safe_multiply", []), .safe .mul),
+   (("GoogleSQL:safe_divide", []), .safe .fdiv),
+   (("GoogleSQL:safe_negate", []), .safe .neg),
+   (("GoogleSQL:$equal", []), .fn .eq),
+   (("GoogleSQL:$less", []), .fn .lt),
+   (("GoogleSQL:$less_or_equal", []), .fn .le),
+   (("GoogleSQL:$greater", []), .greater true),
+   (("GoogleSQL:$greater_or_equal", []), .greater false),
+   (("GoogleSQL:$not_equal", []), .notEqual),
+   (("GoogleSQL:$between", []), .between),
+   (("GoogleSQL:$in", []), .inList),
+   (("GoogleSQL:$not", []), .fn .not),
+   (("GoogleSQL:$is_null", []), .fn .isNull),
+   (("GoogleSQL:$is_true", []), .fn (.is true)),
+   (("GoogleSQL:$is_false", []), .fn (.is false)),
+   (("GoogleSQL:nullif", []), .nullIf),
+   (("GoogleSQL:concat", []), .concat),
+   (("GoogleSQL:length", []), .fn .length),
+   (("GoogleSQL:current_date", []), .fn .currentDate),
+   (("GoogleSQL:array_length", []), .fn .arrayLength),
+   (("GoogleSQL:$array_at_offset", []), .fn .offset),
+   (("GoogleSQL:$safe_array_at_offset", []), .safe .offset),
+   (("GoogleSQL:date_add", [dayPart]), .fn .dateAdd),
+   (("GoogleSQL:date_sub", [dayPart]), .dateSub),
+   (("GoogleSQL:date_diff", [dayPart]), .fn .dateDiff),
+   (("GoogleSQL:$extract", [dayPart]), .fn (.extract .day)),
+   (("GoogleSQL:date_trunc", [monthPart]), .fn .dateTruncMonth),
+   (("GoogleSQL:$extract", [monthPart]), .fn (.extract .month)),
+   (("GoogleSQL:$extract", [yearPart]), .fn (.extract .year))] ++ textOps ++ timeOps ++ numberOps ++ arrOps
 
-/-- Numbers of `googlesql.functions.DateTimestampPart`. -/
-def yearPart : Int := 1
-def monthPart : Int := 2
-def dayPart : Int := 3
+/-- 意味: 解析器での関数名と、引数のうち日付や時刻の部分の番号から、関数を決める。定めていないものは「なし」。 -/
+def opOf (name : String) (parts : List Int) : Option Op := ops.lookup (name, parts)
 
-/-- 意味: 解析器での関数名と、引数のうち日付の部分（DAY など）の番号から、関数を決める。定めていないものは
-「なし」。 -/
-def opOf (name : String) (parts : List Int) : Option Op :=
-  if parts = [] then plain.lookup name
-  else if parts = [dayPart] then day.lookup name
-  else if parts = [monthPart] then month.lookup name
-  else if parts = [yearPart] then year.lookup name
-  else none
-where
-  plain : List (String × Op) :=
-    [("GoogleSQL:$add", .fn .add), ("GoogleSQL:$subtract", .fn .sub), ("GoogleSQL:$multiply", .fn .mul),
-     ("GoogleSQL:$divide", .fn .fdiv), ("GoogleSQL:div", .fn .div), ("GoogleSQL:mod", .fn .mod),
-     ("GoogleSQL:$unary_minus", .fn .neg), ("GoogleSQL:abs", .fn .abs),
-     ("GoogleSQL:safe_add", .safe .add), ("GoogleSQL:safe_subtract", .safe .sub),
-     ("GoogleSQL:safe_multiply", .safe .mul), ("GoogleSQL:safe_divide", .safe .fdiv),
-     ("GoogleSQL:safe_negate", .safe .neg),
-     ("GoogleSQL:$equal", .fn .eq), ("GoogleSQL:$less", .fn .lt), ("GoogleSQL:$less_or_equal", .fn .le),
-     ("GoogleSQL:$greater", .greater true), ("GoogleSQL:$greater_or_equal", .greater false),
-     ("GoogleSQL:$not_equal", .notEqual), ("GoogleSQL:$between", .between), ("GoogleSQL:$in", .inList),
-     ("GoogleSQL:$not", .fn .not), ("GoogleSQL:$is_null", .fn .isNull),
-     ("GoogleSQL:$is_true", .fn (.is true)), ("GoogleSQL:$is_false", .fn (.is false)),
-     ("GoogleSQL:nullif", .nullIf), ("GoogleSQL:concat", .concat), ("GoogleSQL:length", .fn .length),
-     ("GoogleSQL:current_date", .fn .currentDate), ("GoogleSQL:array_length", .fn .arrayLength),
-     ("GoogleSQL:$array_at_offset", .fn .offset), ("GoogleSQL:$safe_array_at_offset", .safe .offset)]
-  day : List (String × Op) :=
-    [("GoogleSQL:date_add", .fn .dateAdd), ("GoogleSQL:date_sub", .dateSub), ("GoogleSQL:date_diff", .fn .dateDiff),
-     ("GoogleSQL:$extract", .fn (.extract .day))]
-  month : List (String × Op) :=
-    [("GoogleSQL:date_trunc", .fn .dateTruncMonth), ("GoogleSQL:$extract", .fn (.extract .month))]
-  year : List (String × Op) := [("GoogleSQL:$extract", .fn (.extract .year))]
+/-- 意味: 名前 `name` の関数が取る、日付や時刻の部分の番号の並びのすべて。 -/
+def partsOf (name : String) : List (List Int) := ((ops.map (·.1)).filter (·.1 == name)).map (·.2)
+
+theorem lookup_mem {α β : Type} [BEq α] [LawfulBEq α] {a : α} : ∀ {l : List (α × β)}, (l.lookup a).isSome = true ↔ a ∈ l.map (·.1)
+  | [] => by simp
+  | x :: l => by
+    rw [List.lookup_cons]
+    by_cases h : a = x.1
+    · simp [h]
+    · rw [beq_eq_false_iff_ne.2 h]
+      simpa only [List.map_cons, List.mem_cons, h, false_or] using lookup_mem (l := l)
+
+theorem mem_partsOf {name : String} {parts : List Int} : parts ∈ partsOf name ↔ (opOf name parts).isSome = true := by
+  rw [opOf, lookup_mem]
+  simp [partsOf]
+
+/-- 意味: 解析器での型 `a` から `t` への変換を計算する関数。定めていないものは「なし」。 -/
+def castOf (a t : Ty) : Option Core.Fn := do casts.lookup (← a.sql?, ← t.sql?)
+
+/-- 意味: 関数 `f` で行う変換。`SAFE_CAST`（`safe`）では、変換のエラーが NULL になる。 -/
+def castOp (safe : Bool) (f : Core.Fn) : Op := if safe then .safe f else .fn f
 
 /-- `SAFE.` in front of a function: only for a function whose own errors are those of the table. -/
 def Op.withSafe : Bool → Op → Option Op
@@ -142,6 +162,6 @@ def winOf (name : String) : Option WinOp := winNames.lookup name
 /-- 意味: 意味を持つ関数の、解析器での名前のすべて。行ごと（日付の部分を取るものを含む）、集約、窓の順。引数をすべては評価しない
 関数（`lazyNames`）は含まない。 -/
 def tableNames : List String :=
-  ((opOf.plain ++ opOf.day ++ opOf.month ++ opOf.year).map (·.1) ++ aggNames.map (·.1) ++ winNames.map (·.1)).eraseDups
+  (ops.map (·.1.1) ++ aggNames.map (·.1) ++ winNames.map (·.1)).eraseDups
 
 end Flowtract.GoogleSql.Tree

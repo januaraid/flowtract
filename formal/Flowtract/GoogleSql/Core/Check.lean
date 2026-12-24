@@ -978,11 +978,6 @@ theorem sumDen_typed (vs : List Value) : (sumDen vs).Typed .int64 := by
         · exact Value.null_hasType _
       · simpa using h
 
-theorem allHaveType_iff {vs : List Value} {t : SqlType} : Datum.AllHaveType vs t ↔ ∀ v ∈ vs, v.HasType t := by
-  induction vs with
-  | nil => simp [Datum.AllHaveType]
-  | cons v vs ih => simp [Datum.AllHaveType, Datum.optHasType_iff, ih]
-
 variable {D : Decls} {w : World} {db : Database}
 
 theorem orderedCol_mem {dirs : List Dir} {limit : Option Nat} {rows : List Row} {v : Value}

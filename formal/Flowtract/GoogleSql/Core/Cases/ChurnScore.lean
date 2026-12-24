@@ -130,7 +130,7 @@ def raw : Closure := [("scores", .table (.rowwise predict [] [0, 1] 1 (.scan "cu
 def noVisits : Database := fun n => if n = "customers" then some [[Value.int 1, none]] else none
 
 /-- A world that keeps the contract: it fails for a NULL and scores 0 otherwise. -/
-def world : RunWorld := ⟨fun _ => ⟨0, by decide⟩, fun _ _ a =>
+def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ a =>
   if a.rows.any (fun r => decide (r[1]? = some none)) then .error .external else .ok [[some (.float zero)]]⟩
 
 theorem conforms : world.Conforms decls.contracts := by

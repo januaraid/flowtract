@@ -39,8 +39,8 @@ of a function, or where a value depends on a day the data do not state.
 def Counterexample.callOf (m : Model) (cx : Counterexample) (c : NodeCause) : Option FailingCall :=
   if (m.nodes.map (·.1)).Nodup ∧ c.at_.err ≠ .typeMismatch then
     ((Closure.placeIn (cx.planOf m c.node) c.at_).bind fun p => (p.2.at c.at_.sub).bind Expr.called).bind fun x =>
-      if Expr.readsDayList x.2 = false ∨ c.node ∈ cx.days.map (·.1) then
-        (Expr.valuesOn ((cx.world plainWorld).day c.node) [] c.at_.row x.2).map (⟨x.1, x.2, ·⟩)
+      if (Expr.usesAny Fn.readsClock x.2 = false ∨ (cx.clock c.node).isSome) ∧ Expr.usesAny Fn.isOpen x.2 = false then
+        (Expr.valuesOn ((cx.world plainWorld).env c.node) [] c.at_.row x.2).map (⟨x.1, x.2, ·⟩)
       else none
   else none
 
@@ -55,21 +55,16 @@ section
 variable {m : Model} {all : List GoogleSql.Core.Contract} {as : List AssumptionDef} {cx : Counterexample} {base : RunWorld}
   {st : Nat → Step} {c : NodeCause}
 
-/-- The day of a node the data state is the same in every world of the counterexample. -/
-theorem Counterexample.world_day (hw : cx.WellFormed m) {n : String} (hn : n ∈ cx.days.map (·.1)) (b b' : RunWorld) :
-    (cx.world b).day n = (cx.world b').day n := by
-  unfold Counterexample.world
-  cases hf : cx.days.find? (·.1 == n) with
-  | none =>
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hn
-    exact absurd (List.find?_eq_none.1 hf x hx) (by simp)
-  | some x => simp only [hf, dite_eq_left (hw.2.2.2.1 x (List.mem_of_find?_eq_some hf))]
+/-- The moment of a node the data state is the same in every world of the counterexample. -/
+theorem Counterexample.world_day {n : String} (hn : (cx.clock n).isSome) (b b' : RunWorld) : (cx.world b).day n = (cx.world b').day n := by
+  obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hn
+  simp only [Counterexample.world, hc, Option.getD_some]
 
 /-- What a stated cause with an expression is, in either evaluation. -/
 theorem Counterexample.Presents.place (hp : cx.Presents m all as base st) (hd : (m.nodes.map (·.1)).Nodup) (hc : cx.cause = some c)
     (hx : c.at_.expr ≠ none) (other : RunWorld) : ∃ (op : Rel) (e : Expr) (db' : Database),
       Closure.placeIn (cx.planOf m c.node) c.at_ = some (op, e) ∧
-      (c.at_.sub, c.at_.err) ∈ e.raised ((cx.world other).day c.node) [] c.at_.row ∧
+      (c.at_.sub, c.at_.err) ∈ e.raised ((cx.world other).env c.node) [] c.at_.row ∧
       (∀ n, op.source = some n → ∃ t, db' n = some t ∧ ∃ r ∈ t, c.at_.row = r.full) ∧
       ∀ n, n ∉ m.nodes.map (·.1) → db' n = cx.db n := by
   cases hr : cx.reference with
@@ -100,18 +95,22 @@ values on the shown row, and the function gives the stated error for them.
 * `other` — データに書いていない答えと実行日の、どの決め方でもよい -/
 theorem callOf_fact (hp : cx.Presents m all as base st) (hc : cx.cause = some c) {k : FailingCall}
     (hk : cx.callOf m c = some k) (other : RunWorld) :
-    Expr.valuesOn ((cx.world other).day c.node) [] c.at_.row k.operands = some k.values ∧
-      k.fn.app ((cx.world other).day c.node) k.values = .error c.at_.err := by
+    Expr.valuesOn ((cx.world other).env c.node) [] c.at_.row k.operands = some k.values ∧
+      k.fn.app ((cx.world other).env c.node) k.values = .error c.at_.err := by
   simp only [Counterexample.callOf, Option.ite_none_right_eq_some, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hk
   obtain ⟨⟨hd, ht⟩, ⟨f, es⟩, ⟨⟨op, e⟩, hpl, hcall⟩, hday, vs, hvs, rfl⟩ := hk
   have hx : c.at_.expr ≠ none := fun h => by simp [Closure.placeIn, h] at hpl
   obtain ⟨op', e', _, h1, h2, -⟩ := hp.place hd hc hx other
   rw [hpl] at h1; cases h1
-  have hv : Expr.valuesOn ((cx.world other).day c.node) [] c.at_.row es = some vs := by
+  have hv : Expr.valuesOn ((cx.world other).env c.node) [] c.at_.row es = some vs := by
     rw [← hvs]
-    rcases hday with h | h
-    · exact Expr.valuesOn_day h
-    · rw [Counterexample.world_day hp.wellFormed h other plainWorld]
+    refine Expr.valuesOn_uses (p := fun f => f.isOpen || (f.readsClock && !(cx.clock c.node).isSome)) (fun f hf => ?_) ?_
+    · simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff, Bool.not_eq_false'] at hf
+      exact Fn.app_env (hf.2.imp id fun h => Counterexample.world_day h other plainWorld) (.inl hf.1)
+    · rw [Expr.usesAny_or, hday.2, Bool.false_or]
+      rcases hday.1 with h | h
+      · exact Expr.usesAny_mono (fun f hf => (Bool.and_eq_true_iff.1 hf).1) h
+      · exact Expr.usesAny_mono (fun f hf => by simp [h] at hf) hday.2
   exact ⟨hv, Expr.callAt_error _ _ _ e c.at_.sub c.at_.err f es vs h2 (Option.bind_eq_some_iff.2 hcall) hv ht⟩
 
 /-- 題名: 確認された反例の原因の行について示すテーブルは、その行を、反例の入力の中に実際に持つ

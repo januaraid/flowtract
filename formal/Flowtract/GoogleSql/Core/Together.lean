@@ -267,15 +267,15 @@ to all contracts, and with the empty input tables every generated premise holds,
 前提をすべて満たす世界と入力がある。** 作成者が書いた前提 `assume` については、何も言わない。
 
 変数:
-* `env` — どのノードの環境にも使う日付。例: 2026-12-22
+* `env` — どのノードにも使う実行の環境。例: 2026-12-22 に始まる実行
 * `E` — すべての前提を満たす世界。例: 契約が許す答えを 1 つずつ選んだ世界 -/
 theorem premises_together {D : Decls} {nodes : Closure} {target : String} (env : Env) (hn : (D.contracts.map (·.callee)).Nodup)
     (hr : ∀ c ∈ D.contracts, c.Realizable) (hc : nodes.calm (fun n => (D.tables n).isSome) target = true) :
-    ∃ E : RunWorld, (∀ n, E.day n = env) ∧ E.Conforms D.contracts ∧ D.Fits (emptyInputs D) ∧
+    ∃ E : RunWorld, (∀ n, E.env n = env) ∧ E.Conforms D.contracts ∧ D.Fits (emptyInputs D) ∧
       (∀ required, Required required (emptyInputs D)) ∧
       ∀ st, ∀ k ∈ sizes nodes target, SizeFits E nodes target (emptyInputs D) st k := by
   obtain ⟨w, he, hw⟩ := World.exists_conforming env hn hr
-  refine ⟨⟨fun _ => env, w.ext⟩, fun _ => rfl, fun n => ?_, emptyInputs_fits D, emptyInputs_required D, fun st => ?_⟩
+  refine ⟨⟨fun _ => env.toClock, env.fns, w.ext⟩, fun _ => rfl, fun n => ?_, emptyInputs_fits D, emptyInputs_required D, fun st => ?_⟩
   · subst he; exact hw
   · exact sizes_enough.2 (run_calm (fun n h => by simp [emptyInputs, h]) hc st)
 

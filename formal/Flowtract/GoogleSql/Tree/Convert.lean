@@ -436,6 +436,9 @@ def rowTypes (cur : Slots) : V (List SqlType) :=
 
 mutual
 
+/-- The conversions between types that have a meaning, for a diagnosis. -/
+def castsText : String := ", ".intercalate (casts.map fun c => c.1.1.text ++ " to " ++ c.1.2.text)
+
 /-- 意味: 式の変換。`cur` は、式が計算される行の列。結果は、中核の式と、その前に下で計算しておくものの並び。それらは
 `cur` の後ろに、順に 1 列ずつ足される。 -/
 def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Core.Expr × List Hoist)
@@ -461,9 +464,10 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
         .ok (e, hs)
   | .cast t a safe => do
     let (e, hs) ← a.conv D W o cur
-    if a.type = .simple "INT64" ∧ t = .simple "DOUBLE" then .ok (.call .toFloat [e], hs)
-    else if a.type = t then .ok (e, hs)
-    else refuse (.value "ResolvedCast" "type" (a.type.show ++ " to " ++ t.show ++ if safe then " (SAFE_CAST)" else "") "INT64 to DOUBLE")
+    if a.type = t then .ok (e, hs)
+    else match castOf a.type t with
+      | some f => .ok (if safe then .safe f [e] else .call f [e], hs)
+      | none => refuse (.value "ResolvedCast" "type" (a.type.show ++ " to " ++ t.show ++ if safe then " (SAFE_CAST)" else "") castsText)
   | .makeStruct .. => refuse (.node "expression" "ResolvedMakeStruct")
   | .getField _ a i => do
     let (e, hs) ← a.conv D W o cur
@@ -711,9 +715,8 @@ end
 分からないものは、変換が断る。 -/
 def Decls.callReasons (D : Decls) (kind : CallKind) (name : String) (sig : Sig) : List ReadRefusal :=
   if D.externs.any fun e => decide (e.name = name ∧ e.context = sig.context) then [] else
-  let named (l : List (String × Op)) := (l.lookup name).isSome
   let known := match kind with
-    | .scalar => name ∈ lazyNames || named opOf.plain || named opOf.day || named opOf.month || named opOf.year
+    | .scalar => name ∈ lazyNames || ops.any (·.1.1 == name)
     | .aggregate => (aggOf name).isSome
     | .window => (winOf name).isSome || (aggOf name).isSome
     | .table => false

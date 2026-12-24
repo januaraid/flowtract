@@ -145,40 +145,12 @@ def HasMeaning (name : String) : Prop :=
 * `name` — 解析器が答える関数の名前。例: `GoogleSQL:safe_divide` -/
 theorem meantName_iff (name : String) :
     name ∈ GoogleSql.Tree.lazyNames ++ GoogleSql.Tree.tableNames ↔ HasMeaning name := by
-  have look : ∀ {β : Type} (l : List (String × β)), (l.lookup name).isSome = true ↔ name ∈ l.map (·.1) := by
-    intro β l
-    induction l with
-    | nil => simp
-    | cons x l ih =>
-      rw [List.lookup_cons]
-      by_cases h : name = x.1
-      · simp [h]
-      · rw [beq_eq_false_iff_ne.2 h]
-        simpa only [List.map_cons, List.mem_cons, h, false_or] using ih
-  have hop : (∃ parts, (GoogleSql.Tree.opOf name parts).isSome = true) ↔
-      name ∈ (GoogleSql.Tree.opOf.plain ++ GoogleSql.Tree.opOf.day ++ GoogleSql.Tree.opOf.month ++
-        GoogleSql.Tree.opOf.year).map (·.1) := by
-    simp only [List.map_append, List.mem_append, ← look]
-    constructor
-    · rintro ⟨parts, h⟩
-      unfold GoogleSql.Tree.opOf at h
-      split at h
-      · exact .inl (.inl (.inl h))
-      · split at h
-        · exact .inl (.inl (.inr h))
-        · split at h
-          · exact .inl (.inr h)
-          · split at h
-            · exact .inr h
-            · cases h
-    · rintro (((h | h) | h) | h)
-      · exact ⟨[], h⟩
-      · exact ⟨[GoogleSql.Tree.dayPart], h⟩
-      · exact ⟨[GoogleSql.Tree.monthPart], h⟩
-      · exact ⟨[GoogleSql.Tree.yearPart], h⟩
+  have hop : (∃ parts, (GoogleSql.Tree.opOf name parts).isSome = true) ↔ name ∈ GoogleSql.Tree.ops.map (·.1.1) := by
+    simp only [GoogleSql.Tree.opOf, GoogleSql.Tree.lookup_mem, List.mem_map]
+    exact ⟨fun ⟨_, x, hx, e⟩ => ⟨x, hx, by rw [e]⟩, fun ⟨x, hx, e⟩ => ⟨x.1.2, x, hx, by rw [← e]⟩⟩
   unfold HasMeaning GoogleSql.Tree.tableNames
   rw [hop, List.mem_append, List.mem_eraseDups, List.mem_append, List.mem_append,
-    GoogleSql.Tree.aggOf, GoogleSql.Tree.winOf, look, look, or_assoc]
+    GoogleSql.Tree.aggOf, GoogleSql.Tree.winOf, GoogleSql.Tree.lookup_mem, GoogleSql.Tree.lookup_mem, or_assoc]
 
 /-- 意味: 変換が読む種類のノードの名前。解析器の答えを読む規則の表（式と走査）そのものから取り出す。 -/
 def readNodes : List String :=
@@ -211,7 +183,7 @@ def nodeWords (yes : Bool) : List String :=
 /-- What SQL this version can translate and verify, for a reader who has not run it yet. What is
 listed is computed from what the reader and the conversion do: the kinds of nodes of a query
 (`readNodes`), the forms of them (`GoogleSql.Tree.forms`, by converting an example of each), the constants
-(`GoogleSql.Tree.isWritten`), the kinds of tables (`nodeWords`), the types (`GoogleSql.Tree.plainTypes`) and
+(`GoogleSql.Tree.isWritten`), the kinds of tables (`nodeWords`), the types (`GoogleSql.Core.plainTypes`) and
 the functions; the types of the arguments are in the table of the signatures
 (`GoogleSql.Tree.supportTable`, member `functions` of the document). By hand is only which forms are named;
 the refusal of `flowtract translate` decides. -/
@@ -222,7 +194,7 @@ def supportedSql : List String :=
    "Of the parts that are read, these forms are converted: " ++ list (GoogleSql.Tree.formWords true) ++ ".",
    "Of the parts that are read, these forms are REFUSED: " ++ list (GoogleSql.Tree.formWords false) ++ ". The two lists name the forms that matter most, not every one; flowtract translate names the form it refuses and the reason.",
    "Constants written as, for example, " ++ ", ".intercalate (GoogleSql.Tree.constantWords true) ++ ". Refused: constants written as " ++ ", ".intercalate (GoogleSql.Tree.constantWords false) ++ ".",
-   "Values of type " ++ ", ".intercalate (GoogleSql.Tree.plainTypes.map GoogleSql.Core.SqlType.text) ++ ", and ARRAY and STRUCT of these, NULL included. A table may have columns of other types as long as the query does not read them.",
+   "Values of type " ++ ", ".intercalate (GoogleSql.Core.plainTypes.map GoogleSql.Core.SqlType.text) ++ ", and ARRAY and STRUCT of these, NULL included. A table may have columns of other types as long as the query does not read them.",
    "Functions and operators: " ++ ", ".intercalate supportedFunctions ++ ". For which types of arguments, and in which use (with SAFE., with DISTINCT, as a window function and over which rows): the member functions of the JSON form of this description and of a work package.",
    "Any other function, a machine learning or AI function (ML.PREDICT, ML.GENERATE_EMBEDDING, ML.GENERATE_TEXT, …) and a function of the user can be used after the project declares a contract for it in Lean ([catalog] contracts in flowtract.toml): its types and what may be relied on. Nothing that the contract does not say is available to a proof, and that the real function keeps the contract has to be confirmed outside Flowtract.",
    "To find out for a project or a target before anything is formalized: flowtract assess (it lists what is used, every obstacle it can find and the information that is missing). For one target: flowtract translate (it converts, and proves nothing), before a requirement is proved. What it refuses is reported to the people who own the pipeline; the SQL is not rewritten only to get past it."]

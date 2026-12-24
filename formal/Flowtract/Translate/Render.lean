@@ -24,7 +24,7 @@ namespace Flowtract.Translate
 
 open Flowtract.Adapter (Json)
 open Flowtract.Schema (leanStr)
-open Flowtract.GoogleSql.Core (Rel Expr SqlType Value Datum Row Fn DatePart Dir JoinKind SubKind AggFn AggCall WinFn Callee SizeKind)
+open Flowtract.GoogleSql.Core (Rel Expr SqlType Value Datum Row Fn DatePart Dir JoinKind SubKind AggFn AggCall WinFn Callee SizeKind Ctor Family)
 
 /-! ## A tree of named parts -/
 
@@ -140,7 +140,19 @@ def valueSyns : List (Option Datum) → List Syn
   | v :: vs => valueSyn v :: valueSyns vs
 end
 
+mutual
+def ctorSyn : Ctor → Syn
+  | .mk n as => .node n (ctorArgs as)
+  | .nat n => .nat n
+def ctorArgs : List Ctor → List (String × Syn)
+  | [] => []
+  | a :: as => ("function", ctorSyn a) :: ctorArgs as
+end
+
 def fnSyn : Fn → Syn
+  | .now => .node "now" []
+  | .lib f => .node "lib" [("function", ctorSyn (Family.ctor f))]
+  | .builtin f => .node "builtin" [("function", ctorSyn f.ctor)]
   | .is b => .node "is" [("value", .bool b)]
   | .extract p => .node "extract" [("part", .node (match p with | .year => "year" | .month => "month" | .day => "day") [])]
   | .field i => .node "field" [("position", .nat i)]

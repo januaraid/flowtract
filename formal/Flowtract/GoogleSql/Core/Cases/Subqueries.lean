@@ -18,7 +18,7 @@ a branch of IF that is not taken, in a column nobody reads, and under LIMIT 0.
 namespace Flowtract.GoogleSql.Core.Cases.Subqueries
 
 def i (n : Int) : Value := .int n
-def w : World := ⟨⟨0, by decide⟩, fun _ _ _ => .error .external⟩
+def w : World := ⟨⟨.ofDay 0 (by decide), .plain⟩, fun _ _ _ => .error .external⟩
 /-- `t(k)`, `u(k, x)`. -/
 def db (t u : Table) : Database := fun n => if n = "t" then some t else if n = "u" then some u else none
 /-- `u` with two rows of the key 1. -/

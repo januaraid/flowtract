@@ -33,15 +33,6 @@ theorem Proper.ofRes {errs : List Err} {ok : Bool} {r : Except Err Value} (h : P
 
 /-! ## Functions and expressions -/
 
-theorem int64?_err {x : Int} {e : Err} (h : int64? x = .error e) : e.ofPlan = false := by
-  unfold int64? at h; split at h <;> cases h; rfl
-theorem date?_err {x : Int} {e : Err} (h : date? x = .error e) : e.ofPlan = false := by
-  unfold date? at h; split at h <;> cases h; rfl
-theorem size?_err {k : SizeKind} {x : Nat} {e : Err} (h : size? k x = .error e) : e.ofPlan = false := by
-  unfold size? at h; split at h <;> cases h; rfl
-theorem float?_err {a b r : Float.Model} {e : Err} (h : float? a b r = .error e) : e.ofPlan = false := by
-  unfold float? at h; split at h <;> cases h; rfl
-
 /-- A function fails on arguments of a signature only with an error of the SQL. -/
 theorem Fn.app_proper (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} {u : SqlType} {e : Err}
     (hs : f.sig ts = some u) (ht : Row.Typed vs ts) (h : f.app env vs = .error e) : e.ofPlan = false := by
@@ -51,6 +42,10 @@ theorem Fn.app_proper (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType}
   · unfold Fn.sig at hs
     split at hs
     all_goals first
+      | exact Family.proper hs ht h
+      | (have := (builtin_sound (env := env) hs ht).2
+         simp only [Fn.app] at h
+         rwa [h] at this)
       | (exact absurd rfl hf)
       | (cases hs; done)
       | skip

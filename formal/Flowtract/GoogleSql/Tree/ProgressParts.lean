@@ -304,7 +304,7 @@ theorem item_vals {O : Outer} {o r : Asn} {cur : Slots} {is : List OrderItem} {o
   obtain ⟨_, hr⟩ := hr.reads
   obtain ⟨j, hj⟩ := List.getElem?_of_mem hi
   obtain ⟨e, _, h1, _⟩ := Each.get (orderExprs_ok h) hj
-  exact ⟨_, col_val (w := ⟨⟨0, by decide⟩, fun _ _ _ => .error .external⟩) h1 hO hr⟩
+  exact ⟨_, col_val (w := ⟨⟨.ofDay 0 (by decide), .plain⟩, fun _ _ _ => .error .external⟩) h1 hO hr⟩
 
 /-- Every list of rows can be put into the order of the items. -/
 theorem arranged_run {O : Outer} {o : Asn} {cur : Slots} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} (h : orderExprs O cur is = .ok os)

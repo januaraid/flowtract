@@ -15,7 +15,7 @@ import Flowtract.GoogleSql.Core.Cases.SalesByRegion
 
 namespace Flowtract.GoogleSql.Core.Cases.Together
 
-def env : Env := ⟨0, by decide⟩
+def env : Env := ⟨.ofDay 0 (by decide), .plain⟩
 
 /-! ## Empty tables: by the general theorem -/
 

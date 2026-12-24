@@ -228,9 +228,9 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
     obtain ⟨ih, Q⟩ := Expr.sim hx hO a h1
     split at h
-    · cases h; exact ⟨esim_cast_float (by assumption) ih, fun ρ hc r hr p e hp => by cases hp with | cast hp => exact Q ρ hc r hr p e hp⟩
+    · cases h; exact ⟨esim_cast_same (by assumption) ih, fun ρ hc r hr p e hp => by cases hp with | cast hp => exact Q ρ hc r hr p e hp⟩
     · split at h
-      · cases h; exact ⟨esim_cast_same (by assumption) ih, fun ρ hc r hr p e hp => by cases hp with | cast hp => exact Q ρ hc r hr p e hp⟩
+      · cases h; exact ⟨esim_cast (by assumption) (by assumption) ih, fun ρ hc r hr p e hp => by cases hp with | cast hp => exact Q ρ hc r hr p e hp⟩
       · simp at h
   | .makeStruct .., _, _, h => by simp [Expr.conv] at h
   | .getField t a i, _, _, h => by

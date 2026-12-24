@@ -766,7 +766,7 @@ row is one of that table; for a table no node writes, one of the input.
 theorem failures_place (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Step) (db : Database)
     (hd : (nodes.map (·.1)).Nodup) : ∀ c ∈ failures E nodes target st db, c.at_.expr ≠ none →
     ∃ (op : Rel) (e : Expr) (db' : Database), placeIn (writtenPlan nodes c.node) c.at_ = some (op, e) ∧
-      Expr.Raises (E.day c.node) [] c.at_.row e c.at_.sub c.at_.err ∧ (e.eval (E.day c.node) [] c.at_.row).ok = false ∧
+      Expr.Raises (E.env c.node) [] c.at_.row e c.at_.sub c.at_.err ∧ (e.eval (E.env c.node) [] c.at_.row).ok = false ∧
       (∃ ch s rows, op.inputRows (E.at c.node) db' ch s [] = some rows ∧ ∃ r ∈ rows, c.at_.row = r.full) ∧
       (∀ n, op.source = some n → ∃ t, db' n = some t ∧ ∃ r ∈ t, c.at_.row = r.full) ∧
       ∀ n, n ∉ nodes.map (·.1) → db' n = db n := by
@@ -790,7 +790,7 @@ theorem failures_place (E : RunWorld) (nodes : Closure) (target : String) (st : 
   refine ⟨op, e, db', by simp [placeIn, h1, h4, h5, hi, h6], Expr.fails_raised _ _ _ e h7, ?_, h8, h9, h3⟩
   obtain ⟨_, _, _, _, r, _, hr⟩ := h8
   rw [hr] at h7 ⊢
-  exact Bool.eq_false_iff.2 fun hk => List.ne_nil_of_mem h7 ((Expr.fails_nil (E.day c.node) [] r e).2 hk)
+  exact Bool.eq_false_iff.2 fun hk => List.ne_nil_of_mem h7 ((Expr.fails_nil (E.env c.node) [] r e).2 hk)
 
 end
 

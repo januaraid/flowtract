@@ -14,7 +14,7 @@ import Flowtract.GoogleSql.Core.Established
 namespace Flowtract.GoogleSql.Core.Cases.Premises
 
 def i (n : Int) : Value := .int n
-def E : RunWorld := ⟨fun _ => ⟨0, by decide⟩, fun _ _ _ => .error .external⟩
+def E : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external⟩
 def db (t : Table) : Database := fun n => if n = "t" then some t else none
 def run (nodes : Closure) (t : Table) : Core.Run := Closure.run E nodes "out" (fun _ => {}) (db t)
 

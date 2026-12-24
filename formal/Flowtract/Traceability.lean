@@ -1093,7 +1093,7 @@ def requirements : List Entry := [
             wants := "その結果が、SQL を形式モデルに変換したときの食い違いから生じたものではないと分かる" }
           technical := [.list [
             "書かれたとおりの実行とは、条件による絞り込みを、問い合わせに書かれた位置で行う実行（GoogleSql.Core.Closure.written）である。",
-            "同じ日付、外部の処理の同じ答え、同じ入力テーブルの下で、同じ行の同じ並びが得られる（step_realized）。"]]
+            "同じ時刻と組み込み関数の値、外部の処理の同じ答え、同じ入力テーブルの下で、同じ行の同じ並びが得られる（step_realized）。"]]
           limits := "条件を早く評価する実行の結果については述べない。実行がエラーになる場合は、別の条件が述べる。"
           trust := "解析木の意味が GoogleSQL と BigQuery の意味であることは、信頼境界である。" },
         statements := [``Flowtract.Translate.step_realized] },
@@ -1326,7 +1326,7 @@ def requirements : List Entry := [
             situation := "割る数が 0 の行を含む入力で、書かれたとおりに実行しても失敗すると示された"
             wants := "失敗が変換の都合によるものではなく、SQL を直す理由になると分かる" }
           technical := [.list [
-            "同じ日付、同じ入力テーブル、外部の処理の同じ答えの下で、解析木の意味に、エラーで終わる実行がある（step_failed）。",
+            "同じ時刻と組み込み関数の値、同じ入力テーブル、外部の処理の同じ答えの下で、解析木の意味に、エラーで終わる実行がある（step_failed）。",
             "外部の処理の答えは、型の合わない呼び出しについてだけ変えることがある。契約は、そのような呼び出しについて何も述べない。"]]
           limits := "解析木の意味で許されるエラーが、形式モデルで示されたものと同じ種類で、同じ場所にあるとは述べない。条件を早く評価する実行だけで起こる失敗についても述べない。"
           trust := "解析木の意味が GoogleSQL と BigQuery の意味であることは、信頼境界である。" },
@@ -3117,7 +3117,7 @@ def requirements : List Entry := [
           technical := "2 つの命題は、実行番号で 1 行を残す SQL の例である。同順位の行があると、どちらの行の状態も結果になりうるので、状態を 1 つに決める要件は成り立たない（status_not_determined）。残った行が最も新しい日付のものであることは、どの選び方でも成り立つ（one_latest）。一般に、正常実行と事後条件の目標は、許されるすべての選び方についての文と同じである（goals_iff）。"
           limits := "結果が、行の順序を除いて 1 つに決まることを一般に証明しているのは、次の条件が述べる形の SQL だけである。それ以外の SQL で必要なら、出力の行を入力から決める事後条件として書く。" },
         statements := [``Flowtract.Verify.goals_iff, ``Flowtract.GoogleSql.Core.Cases.Dedup.status_not_determined, ``Flowtract.GoogleSql.Core.Cases.Dedup.one_latest] },
-      { title := "結果がエンジンの選択によらない形のパイプラインでは、正常実行が証明されていれば、同じ日付の同じ入力に対する実行の結果は、行の順序を除いて 1 つに決まる",
+      { title := "結果がエンジンの選択によらない形のパイプラインでは、正常実行が証明されていれば、同じ時刻の同じ入力に対する実行の結果は、行の順序を除いて 1 つに決まる",
         description := {
           summary := "SQL の形を見るだけで、結果が 1 つに決まると言えるものがある。LIMIT、ウィンドウ関数、UNNEST、式の中のサブクエリ、外部の処理の呼び出し、行を見る順序で値の変わりうる集計（MIN、MAX、ANY_VALUE、配列や文字列にまとめる集計）を含まないものである。WHERE、SELECT、結合、UNION ALL、DISTINCT、および COUNT と SUM による GROUP BY は含んでよい。"
           scene := some {

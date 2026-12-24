@@ -145,7 +145,7 @@ theorem pipeline_correct (w : RunWorld) : PartialCorrect (semOf w nodes "mart.sa
 /-! ## The example world -/
 
 /-- A world in which no external call answers. -/
-def world : RunWorld := ⟨fun _ => ⟨0, by decide⟩, fun _ _ _ => .error .external⟩
+def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external⟩
 
 def stmt : Digest := "req:mart.sales:orders-preserved"
 

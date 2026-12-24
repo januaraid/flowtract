@@ -18,7 +18,7 @@ Lean kernel checks the proof; nobody but Flowtract writes the proposition.
   listed assumptions hold, the answers are permitted by the contracts, every size fits); it shows
   what the data say, and a stated place is one of the places where it meets the error (for data that claim the
   evaluation as written: where that evaluation has no value), **whatever the
-  unlisted calls answer and whatever the unlisted days are**. So the data name everything from outside
+  unlisted calls answer, and whatever the unlisted moments and values of functions are**. So the data name everything from outside
   that the violation rests on.
 * `postRefutes m all rd as cx`, `runRefutes m all as cx` — the counterexample to a postcondition and
   the one to normal execution. The choices of the engine (`st`: the order in which rows are seen,
@@ -103,7 +103,9 @@ inductive Reference where
 
 意味: 反例のデータ。
 * `inputs` — 宣言された外部入力テーブルそれぞれの内容（モデルに入る列を、宣言の順に並べた行）。
-* `days` — ノードの実行日（1970-01-01 からの日数）。CURRENT_DATE を使わないなら書かなくてよい。
+* `days` — ノードの実行日（1970-01-01 からの日数）。その日の始まり（UTC）に実行したとみなす。日付や時刻を使わないなら書かなくてよい。
+* `times` — ノードの実行が始まる時刻（1970-01-01 00:00:00 UTC からのマイクロ秒）。日の始まりでない時刻が要るときに、`days` の代わりに書く。
+* `builtins` — 値を定めきっていない組み込み関数の値として仮定したもの。分かっていること（`Entry`）に合う値だけを書ける。
 * `answers` — 外部の処理の答えとして仮定したもの。実行が使う答えは、すべて書く。
 * `shown` — この実行が示すもの。
 * `note` — 作成者の任意の覚え書き。説明のための文で、Flowtract はその内容を確かめない。
@@ -122,6 +124,8 @@ structure Counterexample where
   note : String := ""
   cause : Option NodeCause := none
   reference : Reference := .written
+  times : List (String × Int) := []
+  builtins : List BuiltinValue := []
   deriving DecidableEq
 
 /-- 意味: 反例のデータが表す入力のデータベース。名前で挙げたテーブルはその内容を持ち、挙げていない
@@ -140,26 +144,36 @@ def ExternalAnswer.result (x : ExternalAnswer) : Except Err Table :=
   | some t => .ok t
   | none => .error .external
 
-/-- **The world of a counterexample**: the listed days and answers, and `base` for the rest.
+/-- 意味: データが述べる、ノードの実行が始まる時刻。`times`、`days` の順に見て、どちらにも無ければ「なし」。 -/
+def Counterexample.clock (cx : Counterexample) (n : String) : Option Clock :=
+  match cx.times.find? (·.1 == n) with
+  | some x => if h : timestampMin ≤ x.2 ∧ x.2 ≤ timestampMax then some ⟨x.2, h⟩ else none
+  | none => match cx.days.find? (·.1 == n) with
+    | some x => if h : dateMin ≤ x.2 ∧ x.2 ≤ dateMax then some (.ofDay x.2 h) else none
+    | none => none
 
-意味: 反例の実行の世界。データに書いた実行日と答えはそのとおりで、書いていないものは、世界 `base` のとおり。 -/
+/-- **The world of a counterexample**: the listed moments, values of functions and answers, and `base` for the rest.
+
+意味: 反例の実行の世界。データに書いた実行日や時刻、関数の値、答えはそのとおりで、書いていないものは、世界 `base` のとおり。 -/
 def Counterexample.world (cx : Counterexample) (base : RunWorld) : RunWorld where
-  day n := match cx.days.find? (·.1 == n) with
-    | some x => if h : dateMin ≤ x.2 ∧ x.2 ≤ dateMax then ⟨x.2, h⟩ else base.day n
-    | none => base.day n
+  day n := (cx.clock n).getD (base.day n)
+  fns := base.fns.with cx.builtins
   ext s g a := match cx.answers.find? fun x => decide (x.key = (s, g, a)) with
     | some x => x.result
     | none => base.ext s g a
 
 /-- A world for counterexamples without external calls: every node on 1970-01-01, every call fails. -/
-def plainWorld : RunWorld := ⟨fun _ => ⟨0, by decide⟩, fun _ _ _ => .error .external⟩
+def plainWorld : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external⟩
 
-/-- 意味: データの形が整っていること。同じテーブル、同じノードの日、同じ呼び出しを 2 回書いていない。テーブルは宣言された
-入力テーブルのどれか、日は DATE の範囲にある。示すエラーは、SQL の処理が起こす種類のもので、実行計画の不備を表す種類ではない。 -/
+/-- 意味: データの形が整っていること。同じテーブル、同じノードの日や時刻、同じ関数の同じ引数での値、同じ呼び出しを 2 回書いていない。テーブルは宣言された
+入力テーブルのどれか、日は DATE の範囲、時刻は TIMESTAMP の範囲にある。関数の値は、分かっていることに合い、Flowtract が値を定めている引数には書いていない。示すエラーは、SQL の処理が起こす種類のもので、実行計画の不備を表す種類ではない。 -/
 def Counterexample.WellFormed (m : Model) (cx : Counterexample) : Prop :=
   (cx.inputs.map (·.1)).Nodup ∧ (∀ x ∈ cx.inputs, x.1 ∈ m.inputs.map (·.table)) ∧
     (cx.days.map (·.1)).Nodup ∧ (∀ x ∈ cx.days, dateMin ≤ x.2 ∧ x.2 ≤ dateMax) ∧ (cx.answers.map (·.key)).Nodup ∧
-    cx.shown.ofSql = true
+    cx.shown.ofSql = true ∧ (cx.times.map (·.1)).Nodup ∧
+    (∀ x ∈ cx.times, timestampMin ≤ x.2 ∧ x.2 ≤ timestampMax ∧ x.1 ∉ cx.days.map (·.1)) ∧
+    (cx.builtins.map fun x => (x.fn, x.args)).Nodup ∧
+    ∀ x ∈ cx.builtins, x.fn.entry.known x.args = none ∧ x.fn.entry.Allows x.args x.result
 
 instance {m : Model} {cx : Counterexample} : Decidable (cx.WellFormed m) := inferInstanceAs (Decidable (_ ∧ _))
 
@@ -439,7 +453,7 @@ theorem runRefutes_placed (ht : m.nodes.HasTarget m.target) (h : runRefutes m al
     ∃ e, cx.shown = .failure e ∧ e.ofPlan = false ∧ ∃ base st, Runs m all as (cx.world base) cx.db st ∧
       ∃ c ∈ Closure.causes (cx.world base) m.nodes m.target st cx.db, c.at_.err = e := by
   obtain ⟨⟨base, st, hp⟩, e, he⟩ := h
-  have h1 := hp.wellFormed.2.2.2.2.2
+  have h1 := hp.wellFormed.2.2.2.2.2.1
   have h2 := (hp.shows base).1
   rw [he] at h1 h2
   exact ⟨e, he, by simpa [Shown.ofSql] using h1, base, st, hp.runs, Closure.causes_all _ ht _ _ h2⟩
@@ -561,7 +575,7 @@ theorem runRefutes_of (base : RunWorld) (st : Nat → Step) {e : Err} (he : cx.s
 /-- `plainWorld` that prints every call it is asked, with its place and arguments: what an author has to
 list as `answers`. Use: `#eval (m.run (cx.world askWorld) cx.db st).errs`. -/
 def askWorld : RunWorld :=
-  ⟨plainWorld.day, fun s g a =>
+  ⟨plainWorld.day, plainWorld.fns, fun s g a =>
     dbgTrace s!"node {s.node}, place {s.place}, {repr g}, consts {repr a.consts}, rows {repr a.rows}" fun _ => .error .external⟩
 
 theorem conforms_nil {E : RunWorld} (h : m.contracts = []) : E.Conforms (m.contractsOf all) := by
@@ -625,12 +639,13 @@ def errTree : Err → Tree
   | .unknownColumn => .node [.nat 7]
   | .unknownTable => .node [.nat 8]
   | .typeMismatch => .node [.nat 9]
+  | .argument => .node [.nat 10]
 
 theorem errTree_inj (a b : Err) : errTree a = errTree b ↔ a = b := by
   constructor
   · intro h
-    rcases a with _ | _ | _ | _ | _ | _ | (_ | _ | _) | _ | _ | _ <;>
-      rcases b with _ | _ | _ | _ | _ | _ | (_ | _ | _) | _ | _ | _ <;> first | rfl | (simp [errTree] at h)
+    rcases a with _ | _ | _ | _ | _ | _ | _ | (_ | _ | _) | _ | _ | _ <;>
+      rcases b with _ | _ | _ | _ | _ | _ | _ | (_ | _ | _) | _ | _ | _ <;> first | rfl | (simp [errTree] at h)
   · rintro rfl; rfl
 
 /-- 意味: 実行が示すものの木。 -/
@@ -650,6 +665,22 @@ theorem answerTree_inj (a b : ExternalAnswer) : answerTree a = answerTree b ↔ 
   cases a; cases b
   simp [answerTree, Tree.ofList_inj (f := Tree.nat) (by simp), calleeTree_inj, rowTree_inj, rowsTree_inj,
     Tree.ofOption_inj rowsTree_inj]
+
+/-- 意味: 仮定した関数の値 1 つの木。 -/
+def builtinTree (x : BuiltinValue) : Tree :=
+  .node [Tree.ofList Tree.nat x.fn.code, rowTree x.args, match x.result with
+    | .ok v => .node [.nat 0, valueTree v]
+    | .error e => .node [.nat 1, errTree e]]
+
+theorem builtinTree_inj (a b : BuiltinValue) : builtinTree a = builtinTree b ↔ a = b := by
+  constructor
+  · intro h
+    obtain ⟨f, as, r⟩ := a; obtain ⟨g, bs, s⟩ := b
+    simp only [builtinTree, Tree.node.injEq, List.cons.injEq, Tree.ofList_inj (f := Tree.nat) (by simp), rowTree_inj, and_true] at h
+    obtain ⟨h1, rfl, h3⟩ := h
+    cases BuiltinFn.code_inj h1
+    cases r <;> cases s <;> simp [valueTree_inj, errTree_inj] at h3 <;> rw [h3]
+  · rintro rfl; rfl
 
 /-- 意味: まだ計算されていないかもしれない列の並びの木。 -/
 def cellsTree : Cells → Tree := Tree.ofList (Tree.ofOption valueTree)
@@ -676,7 +707,8 @@ theorem referenceTree_inj (a b : Reference) : referenceTree a = referenceTree b 
 /-- 意味: 反例のデータの木。データが持つどの項目も、木に入る。 -/
 def Counterexample.toTree (cx : Counterexample) : Tree :=
   .node [Tree.ofList (pairTree Tree.str rowsTree) cx.inputs, Tree.ofList (pairTree Tree.str Tree.ofInt) cx.days,
-    Tree.ofList answerTree cx.answers, shownTree cx.shown, .str cx.note, Tree.ofOption causeTree cx.cause, referenceTree cx.reference]
+    Tree.ofList answerTree cx.answers, shownTree cx.shown, .str cx.note, Tree.ofOption causeTree cx.cause, referenceTree cx.reference,
+    Tree.ofList (pairTree Tree.str Tree.ofInt) cx.times, Tree.ofList builtinTree cx.builtins]
 
 /-- 題名: 検査で使う木が同じ 2 つの反例のデータは、同じデータである
 
@@ -690,7 +722,7 @@ theorem Counterexample.toTree_injective {a b : Counterexample} (h : a.toTree = b
   simpa [Counterexample.toTree, Tree.ofList_inj (pairTree_inj (f := Tree.str) (by simp) rowsTree_inj),
     Tree.ofList_inj (pairTree_inj (f := Tree.str) (g := Tree.ofInt) (by simp) fun _ _ => Tree.ofInt_inj),
     Tree.ofList_inj answerTree_inj, shownTree_inj, Tree.ofOption_inj causeTree_inj,
-    referenceTree_inj] using h
+    referenceTree_inj, Tree.ofList_inj builtinTree_inj] using h
 
 /-! ## The certified refutations -/
 

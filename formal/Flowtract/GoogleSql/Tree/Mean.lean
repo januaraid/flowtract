@@ -57,7 +57,7 @@ def meaning (D : Decls) (w : World) (node : String) : Meaning where
     | some c => ∃ s : Site, s.node = node ∧ res = oneRes (w.ext s c ⟨[], [vs]⟩)
     | none => ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ res = op.value w.env vs
   form f parts rs res := scalarCallee D f = none ∧ ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ op.Early w.env rs res
-  cast a t _ v res := if a = .simple "INT64" ∧ t = .simple "DOUBLE" then res = Core.Fn.toFloat.app w.env [v] else a = t ∧ res = .ok v
+  cast a t safe v res := if a = t then res = .ok v else ∃ f, castOf a t = some f ∧ res = (castOp safe f).value w.env [v]
   agg f _ rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row), s.node = node ∧ match D.extern? f.name f.sig.context with
     | some c => (AggFn.run w s sh rows (.ext c.callee [])).Out res
     | none => ∃ op, aggOf f.name = some op ∧ (op.den w s sh rows).Out res

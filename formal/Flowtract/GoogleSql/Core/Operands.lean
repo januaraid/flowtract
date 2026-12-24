@@ -15,48 +15,93 @@ from such a place, so that a report states it as a fact and not as an explanatio
 
 namespace Flowtract.GoogleSql.Core
 
+/-- 意味: 関数の値が、文の実行が始まる時刻で決まること。 -/
+def Fn.readsClock : Fn → Bool
+  | .currentDate | .now => true
+  | _ => false
+
+/-- 意味: 関数の値を定めきっていないこと（`BuiltinFn`）。 -/
+def Fn.isOpen : Fn → Bool
+  | .builtin _ => true
+  | _ => false
+
 mutual
-/-- 意味: 式の値が、ノードの実行日によって変わりうること（CURRENT_DATE を含むこと）。 -/
-def Expr.readsDay : Expr → Bool
+/-- 意味: 式の中のどこかで、`p` の成り立つ関数を呼び出していること。 -/
+def Expr.uses (p : Fn → Bool) : Expr → Bool
   | .col _ | .outer _ | .lit .. => false
-  | .call f as | .safe f as => decide (f = .currentDate) || Expr.readsDayList as
-  | .conn _ es => Expr.readsDayList es
-  | .ite q a b => q.readsDay || a.readsDay || b.readsDay
-  | .ifNull a b => a.readsDay || b.readsDay
-def Expr.readsDayList : List Expr → Bool
+  | .call f as | .safe f as => p f || Expr.usesAny p as
+  | .conn _ es => Expr.usesAny p es
+  | .ite q a b => q.uses p || a.uses p || b.uses p
+  | .ifNull a b => a.uses p || b.uses p
+/-- 意味: 式の並びのどれかが、`p` の成り立つ関数を呼び出していること。 -/
+def Expr.usesAny (p : Fn → Bool) : List Expr → Bool
   | [] => false
-  | e :: es => e.readsDay || Expr.readsDayList es
+  | e :: es => e.uses p || Expr.usesAny p es
 end
 
-theorem Fn.app_env {f : Fn} (h : f ≠ .currentDate) (env env' : Env) : f.app env = f.app env' := by
-  cases f <;> first | rfl | exact absurd rfl h
+theorem Fn.app_env {f : Fn} {env env' : Env} (hc : f.readsClock = false ∨ env.toClock = env'.toClock)
+    (ho : f.isOpen = false ∨ env.fns = env'.fns) : f.app env = f.app env' := by
+  cases f <;> first
+    | rfl
+    | (rcases ho with h | h
+       · cases h
+       · simp only [Fn.app, h])
+    | (rcases hc with h | h
+       · cases h
+       · simp only [Fn.app, h])
 
 mutual
-theorem Expr.eval_day (env env' : Env) (out c : Cells) : ∀ e : Expr, e.readsDay = false → e.eval env out c = e.eval env' out c
+theorem Expr.uses_or (p q : Fn → Bool) : ∀ e : Expr, e.uses (fun f => p f || q f) = (e.uses p || e.uses q)
+  | .col _ | .outer _ | .lit .. => rfl
+  | .call f as | .safe f as => by simp only [Expr.uses, Expr.usesAny_or p q as]; ac_rfl
+  | .conn _ es => by simp only [Expr.uses, Expr.usesAny_or p q es]
+  | .ite c a b => by simp only [Expr.uses, Expr.uses_or p q c, Expr.uses_or p q a, Expr.uses_or p q b]; ac_rfl
+  | .ifNull a b => by simp only [Expr.uses, Expr.uses_or p q a, Expr.uses_or p q b]; ac_rfl
+theorem Expr.usesAny_or (p q : Fn → Bool) : ∀ es : List Expr, Expr.usesAny (fun f => p f || q f) es = (Expr.usesAny p es || Expr.usesAny q es)
+  | [] => rfl
+  | e :: es => by simp only [Expr.usesAny, Expr.uses_or p q e, Expr.usesAny_or p q es]; ac_rfl
+end
+
+theorem Expr.usesAny_mono {p q : Fn → Bool} (h : ∀ f, p f = true → q f = true) {es : List Expr} (hq : Expr.usesAny q es = false) :
+    Expr.usesAny p es = false := by
+  have e : (fun f => p f || q f) = q := by
+    funext f; cases hp : p f
+    · rfl
+    · exact (h f hp).symm
+  have := Expr.usesAny_or p q es
+  rw [e, hq] at this
+  exact (Bool.or_eq_false_iff.1 this.symm).1
+
+section
+variable {p : Fn → Bool} {env env' : Env}
+
+mutual
+theorem Expr.eval_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env') (out c : Cells) : ∀ e : Expr, e.uses p = false → e.eval env out c = e.eval env' out c
   | .col _, _ => by unfold Expr.eval; rfl
   | .outer _, _ => by unfold Expr.eval; rfl
   | .lit _ _, _ => by unfold Expr.eval; rfl
   | .call f as, h => by
-    simp only [Expr.readsDay, Bool.or_eq_false_iff, decide_eq_false_iff_not] at h
-    unfold Expr.eval; rw [Expr.evalList_day env env' out c as h.2, Fn.app_env h.1 env env']
+    simp only [Expr.uses, Bool.or_eq_false_iff] at h
+    unfold Expr.eval; rw [Expr.evalList_uses H out c as h.2, H f h.1]
   | .safe f as, h => by
-    simp only [Expr.readsDay, Bool.or_eq_false_iff, decide_eq_false_iff_not] at h
-    unfold Expr.eval; rw [Expr.evalList_day env env' out c as h.2, Fn.app_env h.1 env env']
+    simp only [Expr.uses, Bool.or_eq_false_iff] at h
+    unfold Expr.eval; rw [Expr.evalList_uses H out c as h.2, H f h.1]
   | .conn _ es, h => by
-    simp only [Expr.readsDay] at h
-    unfold Expr.eval; rw [Expr.evalList_day env env' out c es h]
+    simp only [Expr.uses] at h
+    unfold Expr.eval; rw [Expr.evalList_uses H out c es h]
   | .ite q a b, h => by
-    simp only [Expr.readsDay, Bool.or_eq_false_iff] at h
-    unfold Expr.eval; rw [q.eval_day env env' out c h.1.1, a.eval_day env env' out c h.1.2, b.eval_day env env' out c h.2]
+    simp only [Expr.uses, Bool.or_eq_false_iff] at h
+    unfold Expr.eval; rw [Expr.eval_uses H out c q h.1.1, Expr.eval_uses H out c a h.1.2, Expr.eval_uses H out c b h.2]
   | .ifNull a b, h => by
-    simp only [Expr.readsDay, Bool.or_eq_false_iff] at h
-    unfold Expr.eval; rw [a.eval_day env env' out c h.1, b.eval_day env env' out c h.2]
-theorem Expr.evalList_day (env env' : Env) (out c : Cells) : ∀ es : List Expr, Expr.readsDayList es = false →
+    simp only [Expr.uses, Bool.or_eq_false_iff] at h
+    unfold Expr.eval; rw [Expr.eval_uses H out c a h.1, Expr.eval_uses H out c b h.2]
+theorem Expr.evalList_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env') (out c : Cells) : ∀ es : List Expr, Expr.usesAny p es = false →
     Expr.evalList env out c es = Expr.evalList env' out c es
   | [], _ => by unfold Expr.evalList; rfl
   | e :: es, h => by
-    simp only [Expr.readsDayList, Bool.or_eq_false_iff] at h
-    unfold Expr.evalList; rw [e.eval_day env env' out c h.1, Expr.evalList_day env env' out c es h.2]
+    simp only [Expr.usesAny, Bool.or_eq_false_iff] at h
+    unfold Expr.evalList; rw [Expr.eval_uses H out c e h.1, Expr.evalList_uses H out c es h.2]
+end
 end
 
 /-- 意味: 式が関数の呼び出しなら、その関数とオペランド。`SAFE.` の呼び出しでも同じ。 -/
@@ -69,9 +114,9 @@ def Expr.valuesOn (env : Env) (out c : Cells) (es : List Expr) : Option (List Va
   let ds := Expr.evalList env out c es
   if ds.all (·.ok) then some (ds.map (·.val)) else none
 
-theorem Expr.valuesOn_day {env env' : Env} {out c : Cells} {es : List Expr} (h : Expr.readsDayList es = false) :
-    Expr.valuesOn env out c es = Expr.valuesOn env' out c es := by
-  unfold Expr.valuesOn; rw [Expr.evalList_day env env' out c es h]
+theorem Expr.valuesOn_uses {p : Fn → Bool} {env env' : Env} (H : ∀ f : Fn, p f = false → f.app env = f.app env') {out c : Cells}
+    {es : List Expr} (h : Expr.usesAny p es = false) : Expr.valuesOn env out c es = Expr.valuesOn env' out c es := by
+  unfold Expr.valuesOn; rw [Expr.evalList_uses H out c es h]
 
 theorem ownRaised_of {d : EDen} {as : List EDen} {l : List Err} (h : d.errs = as.flatMap (·.errs) ++ l) :
     ownRaised d as = l.map (([], ·)) := by
@@ -432,7 +477,7 @@ operator reads a table as it is, the row is one of that table; for a table no no
 * `db'` — ノード `c.node` を実行するときのテーブルの状態。例: 入力のまま -/
 theorem causes_place (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Step) (db : Database)
     (hd : (nodes.map (·.1)).Nodup) : ∀ c ∈ causes E nodes target st db, c.at_.expr ≠ none →
-    ∃ (op : Rel) (e : Expr) (db' : Database), placeOf nodes c = some (op, e) ∧ (c.at_.sub, c.at_.err) ∈ e.raised (E.day c.node) [] c.at_.row ∧
+    ∃ (op : Rel) (e : Expr) (db' : Database), placeOf nodes c = some (op, e) ∧ (c.at_.sub, c.at_.err) ∈ e.raised (E.env c.node) [] c.at_.row ∧
       (∀ n, op.source = some n → ∃ t, db' n = some t ∧ ∃ r ∈ t, c.at_.row = r.full) ∧
       ∀ n, n ∉ nodes.map (·.1) → db' n = db n := by
   intro c hc hx

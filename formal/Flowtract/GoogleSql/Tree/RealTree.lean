@@ -93,9 +93,9 @@ theorem Expr.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
     have ih := Expr.real hk hG hx hO a h1
     split at h
-    · cases h; exact rsim_cast_float (by assumption) ih
+    · cases h; exact rsim_cast_same (by assumption) ih
     · split at h
-      · cases h; exact rsim_cast_same (by assumption) (by assumption) ih
+      · cases h; exact rsim_cast (by assumption) (by assumption) ih
       · simp at h
   | .makeStruct .., _, _, h => by simp [Expr.conv] at h
   | .getField t a i, _, _, h => by

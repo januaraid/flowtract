@@ -1,4 +1,5 @@
 import Flowtract.Words.Core
+import Flowtract.Words.Functions
 import Flowtract.GoogleSql.Tree.Realized
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Support
@@ -41,10 +42,15 @@ reading_phrase treeWinOf (n : String) : "解析器での名前が{n}の窓関数
 reading_phrase treeLazyNames : "引数をすべては評価しない関数の名前の一覧" := Tree.lazyNames
 reading_phrase treeTableNames : "意味を定めたすべての関数の、解析器での名前の一覧" := Tree.tableNames
 reading_phrase treeOpOf (n : String) (ps : List Int) : "解析器での名前が{n}、日付の部分の番号が{ps}である関数の意味（定めていなければ値なし）" := Tree.opOf n ps
-reading_phrase treeOpDay : "日付の部分が DAY である関数の一覧" := Tree.opOf.day
-reading_phrase treeOpMonth : "日付の部分が MONTH である関数の一覧" := Tree.opOf.month
-reading_phrase treeOpYear : "日付の部分が YEAR である関数の一覧" := Tree.opOf.year
-reading_phrase treeOpPlain : "日付の部分を取らない行ごとの関数の一覧" := Tree.opOf.plain
+reading_phrase treeOps : "解析器での関数名と日付の部分の番号の組から、関数の意味を引く表" := Tree.ops
+reading_phrase treeTextOps : "文字列の関数の表" := Tree.textOps
+reading_phrase treeTimeOps : "日付と時刻の関数の表" := Tree.timeOps
+reading_phrase treeNumberOps : "数の関数の表" := Tree.numberOps
+reading_phrase treeArrOps : "配列の関数の表" := Tree.arrOps
+reading_phrase treeCasts : "型変換の表" := Tree.casts
+reading_phrase treeCastOf (a t : Tree.Ty) : "型{a}から型{t}への変換を計算する関数" := Tree.castOf a t
+reading_phrase treeCastOp (s : Bool) (f : Core.Fn) : "関数{f}による変換（SAFE_CAST かどうか：{s}）" := Tree.castOp s f
+reading_phrase treePartsOf (n : String) : "名前{n}の関数が取る、日付の部分の番号の並びの一覧" := Tree.partsOf n
 reading_phrase treeNameReason (p : Tree.Spellings) (sql : String) (m : Proto.Msg) : "{p}のもとで、{sql}の中の呼び出し{m}を、名前の書き方のために断る理由" := Tree.nameReason p sql m
 reading_phrase treeNameReasons (p : Tree.Spellings) (sql : String) (m : Proto.Msg) : "{p}のもとで、{sql}を解析した{m}のどれかの呼び出しを、名前の書き方のために断る理由" := Tree.nameReasons p sql m
 
@@ -206,10 +212,14 @@ reading_phrase declsContract (d : Core.Decls) (f : Callee) : "{d}での{f}の契
 
 /-! ## The failing call of a counterexample -/
 
+reading_phrase errArgument : "関数が結果を持たない引数だというエラー"
+  note "日付でない文字列の DATE への変換、負の長さなど。" := Err.argument
 reading_phrase errManyRows : "値を 1 つ返す副問い合わせの行が複数あるというエラー" := Err.manyRows
 reading_phrase exprAt (e : Core.Expr) (is : List Nat) : "{e}の中の、位置{is}にある式（その位置が存在しなければ値なし）" := e.at is
 reading_phrase exprCalled (e : Core.Expr) : "{e}が呼び出す関数とオペランド（関数の呼び出しでなければ値なし）" := Core.Expr.called e
-reading_phrase exprReadsDays (es : List Core.Expr) : "{es}のどれかが実行日を読むかどうか" := Core.Expr.readsDayList es
+reading_phrase exprUsesAny (p : Core.Fn → Bool) (es : List Core.Expr) : "{es}のどれかが、条件{p}に合う関数を呼び出すかどうか" := Core.Expr.usesAny p es
+reading_phrase fnReadsClock (f : Core.Fn) : "{f}の値が、実行が始まる時刻で決まるかどうか" := f.readsClock
+reading_phrase fnIsOpen (f : Core.Fn) : "{f}の値を定めきっていないかどうか" := f.isOpen
 reading_phrase exprValuesOn (env : Core.Env) (o c : Cells) (es : List Core.Expr) : "{env}のもとで、外側の列：{o}と行の列：{c}の上での、オペランド{es}の値の並び（どれかの値が決まらなければ値なし）" := Core.Expr.valuesOn env o c es
 reading_phrase exprEvalList (env : Core.Env) (o c : Cells) (es : List Core.Expr) : "{env}のもとで、外側の列：{o}と行の列：{c}について式の並び{es}を順に評価した結果" := Core.Expr.evalList env o c es
 reading_phrase relSource (q : Rel) : "{q}の式を評価する行の元のテーブル（1 つのテーブルの行でなければ値なし）" := Rel.source q

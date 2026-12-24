@@ -22,6 +22,7 @@ def fnText : Core.Fn → String
   | .concat => "CONCAT" | .length => "LENGTH" | .dateAdd => "DATE_ADD or DATE_SUB" | .dateDiff => "DATE_DIFF"
   | .dateTruncMonth => "DATE_TRUNC" | .extract _ => "EXTRACT" | .currentDate => "CURRENT_DATE"
   | .toFloat => "a cast to FLOAT64" | .field _ => "a field of a STRUCT" | .arrayLength => "ARRAY_LENGTH" | .offset => "an element of an array"
+  | .now => "CURRENT_TIMESTAMP" | .lib f => Core.Family.text f | .builtin f => f.entry.text
 
 def aggText : Core.AggFn → String
   | .countStar | .count => "COUNT" | .countDistinct => "COUNT(DISTINCT …)" | .sum => "SUM" | .min => "MIN or LOGICAL_AND"

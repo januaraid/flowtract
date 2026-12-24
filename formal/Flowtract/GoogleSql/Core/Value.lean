@@ -396,12 +396,14 @@ inductive SizeKind where
 
 意味: 式やクエリの評価で起こるエラーの種類。
 
-例: INT64 の最大値に 1 を足したときの桁あふれ（`overflow`）、0 による除算（`divByZero`）。 -/
+例: INT64 の最大値に 1 を足したときの桁あふれ（`overflow`）、0 による除算（`divByZero`）、日付でない文字列の DATE への変換（`argument`）。 -/
 inductive Err where
   | overflow
   | divByZero
   /-- OFFSET outside an array. -/
   | outOfRange
+  /-- A value a function has no result for: a text that is no date, a negative length, a part of a date that does not exist. -/
+  | argument
   /-- A scalar subquery with more than one row. -/
   | manyRows
   /-- The result of a statement has an array with a NULL element (`Row.write`). -/

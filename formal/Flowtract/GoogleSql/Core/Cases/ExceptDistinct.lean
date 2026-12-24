@@ -88,7 +88,7 @@ theorem established : Closure.Established decls (fun _ => []) nodes "open_orders
 /-- The premises, the contract included, hold together. -/
 theorem together : ∃ E : RunWorld, E.Conforms decls.contracts ∧ Closure.Holds E nodes "open_orders"
     (Closure.emptyInputs decls) (OpenOrders E (Closure.emptyInputs decls)) :=
-  open_orders.bites ⟨0, by decide⟩ (by simp [decls]) (fun c hc => by cases List.mem_singleton.1 hc; exact realizable)
+  open_orders.bites ⟨.ofDay 0 (by decide), .plain⟩ (by simp [decls]) (fun c hc => by cases List.mem_singleton.1 hc; exact realizable)
     (by decide) fun _ => trivial
 
 end Flowtract.GoogleSql.Core.Cases.ExceptDistinct

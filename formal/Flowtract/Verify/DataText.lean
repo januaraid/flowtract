@@ -177,6 +177,7 @@ def fnText : Fn → String
   | .eq => "=" | .lt => "<" | .le => "<=" | .not => "NOT" | .isNull => "IS NULL" | .concat => "CONCAT" | .length => "LENGTH"
   | .dateAdd => "DATE_ADD" | .dateDiff => "DATE_DIFF" | .dateTruncMonth => "DATE_TRUNC MONTH" | .currentDate => "CURRENT_DATE"
   | .toFloat => "CAST AS FLOAT64" | .arrayLength => "ARRAY_LENGTH" | .offset => "OFFSET"
+  | .now => "CURRENT_TIMESTAMP" | .lib f => Family.text f | .builtin f => f.entry.text
 
 /-- 意味: 列の出どころ。テーブルの名前と、その列の名前。 -/
 structure Label where
@@ -277,6 +278,7 @@ def errorText : Err → String
   | .overflow => "overflow (a result outside the range of its type)"
   | .divByZero => "division by zero"
   | .outOfRange => "an array position outside the array"
+  | .argument => "an argument the function has no result for (such as a text that is no date)"
   | .manyRows => "a scalar subquery with more than one row"
   | .nullElement => "an array with a NULL element in the result of a statement"
   | .external => "the failure of an external call"
@@ -290,6 +292,7 @@ def errorCode : Err → String
   | .overflow => "overflow"
   | .divByZero => "divisionByZero"
   | .outOfRange => "arrayPositionOutOfRange"
+  | .argument => "invalidArgument"
   | .manyRows => "scalarSubqueryRows"
   | .nullElement => "nullArrayElement"
   | .external => "externalFailure"

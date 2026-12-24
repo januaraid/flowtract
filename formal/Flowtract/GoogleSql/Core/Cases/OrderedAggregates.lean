@@ -22,7 +22,7 @@ example : query.type? decls [] = some [.int64, .array .string, .string] := by de
 
 def version (d : Int) (s : String) : Row := [Value.int 1, some (.date d), some (.str s)]
 def table (rows : List Row) : Database := fun n => if n = "t" then some rows else none
-def world : World := ⟨⟨0, by decide⟩, fun _ _ _ => .error .external⟩
+def world : World := ⟨⟨.ofDay 0 (by decide), .plain⟩, fun _ _ _ => .error .external⟩
 /-- The engine reads every list backwards. -/
 def back : Choice := .node { order := fun _ => ⟨List.reverse, List.reverse_perm⟩ } fun _ => .plain
 

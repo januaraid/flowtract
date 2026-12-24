@@ -50,7 +50,19 @@ reading_phrase noSizeWords (es : List Err) : "{es}に、容量を超えるエラ
 
 /-! ## Expressions -/
 
-reading_phrase envMk (d : Int) (h : dateMin ≤ d ∧ d ≤ dateMax) : "実行日が{d}の環境（範囲の証拠：{h}）" := Core.Env.mk d h
+reading_phrase envMk (c : Clock) (f : Fns) : "実行が始まる時刻が{c}、組み込み関数の値が{f}の環境" := Core.Env.mk c f
+reading_phrase clockMk (t : Int) (h : timestampMin ≤ t ∧ t ≤ timestampMax) : "1970-01-01 00:00:00 UTC から{t}マイクロ秒の時刻（範囲の証拠：{h}）" := Clock.mk t h
+reading_phrase clockOfDay (d : Int) (h : dateMin ≤ d ∧ d ≤ dateMax) : "日付{d}の始まりの時刻（範囲の証拠：{h}）" := Clock.ofDay d h
+reading_phrase clockNow (c : Clock) : "{c}のマイクロ秒での値" := c.now
+reading_phrase clockToday (c : Clock) : "{c}の属する日付（UTC）" := c.today
+reading_phrase envClock (e : Core.Env) : "{e}で実行が始まる時刻" := e.toClock
+reading_phrase envFns (e : Core.Env) : "{e}での、値を定めきっていない組み込み関数の値" := e.fns
+reading_noun clockNoun : "実行が始まる時刻" := Clock
+reading_noun fnsNoun : "値を定めきっていない組み込み関数の値" note "関数ごとに 1 つに決まり、分かっていることに合う。ほかのことは何も分からない。" := Fns
+reading_noun fnsPlain : "分かっていることに合うように 1 つ選んだ関数の値" := Fns.plain
+reading_noun builtinFnNoun : "値を定めきっていない組み込み関数" := BuiltinFn
+reading_noun libFnNoun : "厳密な意味を定めた関数（仲間ごとに定義したもの）" := LibFn
+reading_noun builtinValueNoun : "仮定した関数の値" := BuiltinValue
 reading_noun edenWord : "式の評価の記録" note "成功したときの値、値が得られるかどうか、起こりうるエラーの並び。値が得られても、起こりうるエラーが残ることがある。" := EDen
 reading_phrase edenVal (d : EDen) : "{d}が持つ SQL の値" := d.val
 reading_phrase edenOk (d : EDen) : "{d}の値の有無" := d.ok
@@ -90,6 +102,9 @@ reading_phrase fnArrayLength : "配列の長さ（ARRAY_LENGTH）" := Core.Fn.ar
 reading_phrase fnOffset : "配列の要素（OFFSET）" := Core.Fn.offset
 reading_phrase fnField (i : Nat) : "STRUCT の位置{i}の項目" := Core.Fn.field i
 reading_phrase fnCurrentDate : "実行日（CURRENT_DATE）" := Core.Fn.currentDate
+reading_phrase fnNow : "実行が始まる時刻（CURRENT_TIMESTAMP）" := Core.Fn.now
+reading_phrase fnLib (f : LibFn) : "関数：{f}" := Core.Fn.lib f
+reading_phrase fnBuiltin (f : BuiltinFn) : "値を定めきっていない関数：{f}" := Core.Fn.builtin f
 reading_phrase fnDateAdd : "日付への日数の加算（DATE_ADD）" := Core.Fn.dateAdd
 reading_phrase fnDateDiff : "日付の差の日数（DATE_DIFF）" := Core.Fn.dateDiff
 reading_phrase fnDateTruncMonth : "月の初日（DATE_TRUNC の MONTH）" := Core.Fn.dateTruncMonth

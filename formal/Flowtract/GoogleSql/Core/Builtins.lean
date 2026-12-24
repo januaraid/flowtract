@@ -1,0 +1,111 @@
+import Flowtract.GoogleSql.Core.Builtin.Text
+
+/-!
+# Flowtract.GoogleSql.Core.Builtins — all functions of which only some facts are known, and what a run fixes for them
+-/
+
+namespace Flowtract.GoogleSql.Core
+
+/-- 意味: 値を定めきっていない組み込み関数。仲間ごとのファイルに、分かっていることを書いてある。 -/
+inductive BuiltinFn where
+  | text (f : TextFact)
+  deriving DecidableEq, Repr
+
+namespace BuiltinFn
+
+def entry : BuiltinFn → Entry
+  | .text f => Partly.entry f
+
+def code : BuiltinFn → List Nat
+  | .text f => 0 :: Partly.code f
+
+/-- 意味: 関数の、Lean での書き方。 -/
+def ctor : BuiltinFn → Ctor
+  | .text f => .mk "text" [Partly.ctor f]
+
+/-- 意味: すべての関数。反例のデータの読み取りに使う。 -/
+def all : List BuiltinFn := (Partly.all : List TextFact).map .text
+
+theorem code_inj {f g : BuiltinFn} (h : code f = code g) : f = g := by
+  cases f <;> cases g <;> simp only [code, List.cons.injEq, true_and] at h
+  all_goals rw [Partly.code_inj h]
+
+theorem ok (f : BuiltinFn) : f.entry.Ok := by cases f <;> exact Partly.ok _
+
+def sig (f : BuiltinFn) : List SqlType → Option SqlType := f.entry.sig
+
+end BuiltinFn
+
+/-- **What a run fixes for the functions of `BuiltinFn`**: one function for each, with the facts of its entry.
+
+意味: 1 回の実行での、値を定めきっていない組み込み関数の値。関数ごとに、引数の値から結果が 1 つ決まり、どの結果も、その関数について
+分かっていること（`Entry.Allows`）に合う。ほかのことは何も分からない。 -/
+structure Fns where
+  app : BuiltinFn → List Value → Except Err Value
+  allowed : ∀ (f : BuiltinFn) (ts : List SqlType) (u : SqlType) (vs : List Value), f.sig ts = some u → Row.Typed vs ts →
+    f.entry.Allows vs (app f vs)
+  error : ∀ (f : BuiltinFn) (vs : List Value) (x : Err), app f vs = .error x → x = .argument
+
+/-- 題名: 分かっていることだけに合う関数が、必ずある
+
+**There always are such functions**, so nothing is proved merely because none exists. -/
+def Fns.plain : Fns := ⟨fun f => f.entry.plain, fun f _ _ _ hs ht => f.ok.plain hs ht, fun _ _ _ h => Entry.plain_error h⟩
+
+instance : Inhabited Fns := ⟨Fns.plain⟩
+
+/-- The value of such a function: the known one, or what the run fixes.
+
+意味: 値を定めきっていない関数の値。値を定めている引数ではその値、ほかの引数では、実行が定める値。 -/
+def Fns.value (F : Fns) (f : BuiltinFn) (vs : List Value) : Except Err Value :=
+  match f.entry.known vs with
+  | some r => r
+  | none => F.app f vs
+
+/-- 題名: 値を定めきっていない関数の値は、いつも、分かっていることに合う -/
+theorem Fns.value_allowed (F : Fns) {f : BuiltinFn} {ts : List SqlType} {u : SqlType} {vs : List Value} (hs : f.sig ts = some u)
+    (ht : Row.Typed vs ts) : f.entry.Allows vs (F.value f vs) := by
+  unfold Fns.value
+  split
+  · exact f.ok.known hs ht ‹_›
+  · exact F.allowed f ts _ vs hs ht
+
+theorem Fns.value_error (F : Fns) {f : BuiltinFn} {vs : List Value} {x : Err} (h : F.value f vs = .error x) : x = .argument := by
+  unfold Fns.value at h
+  split at h
+  · subst h; exact f.ok.knownError ‹_›
+  · exact F.error _ _ _ h
+
+instance {ε α : Type} [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α)
+  | .ok a, .ok b => decidable_of_iff (a = b) (by simp)
+  | .error a, .error b => decidable_of_iff (a = b) (by simp)
+  | .ok _, .error _ | .error _, .ok _ => .isFalse nofun
+
+/-- 意味: 反例が仮定する、値を定めきっていない関数の値 1 つ。関数、引数の値、結果。 -/
+structure BuiltinValue where
+  fn : BuiltinFn
+  args : List Value
+  result : Except Err Value
+  deriving DecidableEq
+
+/-- **A finite list of values**, as a counterexample states it, put in the place of the values of `F`. A value that does not
+fit the facts is not put there. -/
+def Fns.with (F : Fns) (l : List BuiltinValue) : Fns where
+  app f vs := match l.find? fun x => decide (x.fn = f ∧ x.args = vs ∧ f.entry.Allows vs x.result) with
+    | some x => x.result
+    | none => F.app f vs
+  allowed f ts u vs hs ht := by
+    split
+    · rename_i x hx
+      have := List.find?_some hx
+      simp only [decide_eq_true_eq] at this
+      exact this.2.2
+    · exact F.allowed f ts _ vs hs ht
+  error f vs x h := by
+    split at h
+    · rename_i y hy
+      have := List.find?_some hy
+      simp only [decide_eq_true_eq] at this
+      exact (h ▸ this.2.2).error
+    · exact F.error _ _ _ h
+
+end Flowtract.GoogleSql.Core

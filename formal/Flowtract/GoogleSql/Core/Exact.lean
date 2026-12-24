@@ -202,7 +202,7 @@ theorem _root_.Flowtract.GoogleSql.Core.Database.BagEq.set_perm {db db' : Databa
   · simp only [e, ↓reduceIte]; exact ht
   · simpa only [e, ↓reduceIte] using this
 
-theorem runNodes_fixed (hE : E.day = E'.day) : ∀ (nodes : Closure) (vs : Views) (st st' : Nat → Step) {db db' : Database},
+theorem runNodes_fixed (hE : E.env = E'.env) : ∀ (nodes : Closure) (vs : Views) (st st' : Nat → Step) {db db' : Database},
     eachPlan Rel.fixed vs nodes = true → db.BagEq db' → (runNodes E vs nodes st db).errs = [] → (runNodes E' vs nodes st' db').errs = [] →
       (runNodes E vs nodes st db).db.BagEq (runNodes E' vs nodes st' db').db
   | [], _, _, _, _, _, _, hd, _, _ => hd
@@ -240,7 +240,7 @@ which the input rows are listed and in the outcomes of external calls (there are
 * `E`、`E'` — 2 回の実行の日付と、外部の処理の答え
 * `db`、`db'` — 2 回の実行の入力テーブル。例: 同じ 3 行を、別の順に並べたもの
 * `st`、`st'` — 2 回の実行での、エンジンの選択 -/
-theorem fixed_run {nodes : Closure} {target : String} (hf : nodes.fixed target = true) (hE : E.day = E'.day) {db db' : Database}
+theorem fixed_run {nodes : Closure} {target : String} (hf : nodes.fixed target = true) (hE : E.env = E'.env) {db db' : Database}
     (hd : db.BagEq db') {st st' : Nat → Step} (h : (run E nodes target st db).errs = []) (h' : (run E' nodes target st' db').errs = []) :
     (run E nodes target st db).rows.Perm (run E' nodes target st' db').rows := by
   unfold fixed plans at hf

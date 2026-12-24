@@ -263,6 +263,10 @@ BigQuery の仕様が排除しない結果を安全側に広く許すので、�
 def counterexampleScope : String :=
   "This is a counterexample in the formal model, confirmed by a Lean proof the kernel checked: the input below satisfies the declared schemas (every row has exactly the columns of the value model, in each a value of the declared type, no NULL where the declaration says REQUIRED, no NULL array and no array with a NULL element) and the stated assumptions the goal of the proposition is stated under (the common assumptions of the requirement system and the individual assumptions of the proposition; for normal execution all stated assumptions); the answers of external processing it uses are permitted by the contracts; and the formal model of the given compiled artifacts permits the run below on it. It is not a reproduction on BigQuery: Flowtract ran no SQL and read no data, and the formal model permits every behaviour the documented semantics and the contracts do not exclude, so a run the model permits need not occur on a real system."
 
+/-- What the assumed values of functions of a counterexample are, and what they are not. -/
+def assumedValuesText : String :=
+  "Assumed, not observed: values of built-in functions of which Flowtract knows only some facts. Confirmed is only that they fit these facts and that the result does not depend on any such value that is not listed. The real function need not give them. What the counterexample shows is that the proposition does not follow from the known facts."
+
 /-- What the answers of external processing in a counterexample are.
 
 意味: 反例のデータに書かれた、外部の処理の答えが何であるかを述べた文。答えは作成者が仮定したもので、契約が許すことだけが確かめられて
@@ -686,6 +690,15 @@ def causeJson (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSq
     [("text", .str (if confirmed then causeScope
       else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact.")), ("namesText", .str namesScope)])
 
+def builtinValueLine (x : GoogleSql.Core.BuiltinValue) : String :=
+  x.fn.entry.text ++ "(" ++ ", ".intercalate (x.args.map valueText) ++ ") = " ++
+    match x.result with
+    | .ok v => valueText v
+    | .error e => "failure: " ++ errorText e
+
+def builtinValueJson (x : GoogleSql.Core.BuiltinValue) : Json :=
+  .obj [("function", .str x.fn.entry.text), ("arguments", .arr (x.args.map valueJson)), ("text", .str (builtinValueLine x))]
+
 /-- 意味: 反例が仮定した、外部の処理の答え 1 つの文書。答えが失敗なら `failure`。 -/
 def answerJson (x : ExternalAnswer) : Json :=
   .obj [("node", .str x.node), ("path", .arr (x.place.map nat)), ("callee", (calleeSyn x.callee).json),
@@ -721,6 +734,9 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
         ("columnTypes", strs (((i.model.inputs.find? (·.table == x.1)).map keptTypes).getD [])),
         ("rows", rowsJson x.2)])),
     ("days", .arr (cx.days.map fun d => .obj [("node", .str d.1), ("day", .str (dateText d.2))])),
+    ("times", .arr (cx.times.map fun d => .obj [("node", .str d.1), ("time", .str (timestampText d.2))])),
+    ("assumedFunctionValues", .obj [("values", .arr (cx.builtins.map builtinValueJson)),
+      ("text", if cx.builtins.isEmpty then .null else .str assumedValuesText)]),
     ("assumedAnswers", .obj [("answers", .arr (cx.answers.map answerJson)),
       ("text", if cx.answers.isEmpty then .null else .str assumedAnswersText)]),
     ("outcome", match cx.shown with
@@ -1631,6 +1647,9 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
     ["        input table " ++ x.1 ++ " (the columns of the value model, in declared order):"] ++
       tableLines "          " (((i.model.inputs.find? (·.table == x.1)).map keptNames).getD []) x.2) ++
   cx.days.map (fun d => "        day of the run of " ++ d.1 ++ ": " ++ dateText d.2) ++
+  cx.times.map (fun d => "        beginning of the run of " ++ d.1 ++ ": " ++ timestampText d.2) ++
+  (if cx.builtins.isEmpty then [] else ["        values of functions. " ++ assumedValuesText]) ++
+  cx.builtins.map (fun x => "          " ++ builtinValueLine x) ++
   (if cx.answers.isEmpty then [] else ["        answers of external processing. " ++ assumedAnswersText]) ++
   cx.answers.flatMap (fun x =>
     ["          " ++ calleeName x.callee ++ " in node " ++ x.node ++

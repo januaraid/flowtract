@@ -19,7 +19,7 @@ dimension, `Core.Cases.SalesByRegion`.
 namespace Flowtract.GoogleSql.Core.Cases.EarlyFailures
 
 def i (n : Int) : Value := Value.int n
-def world : World := ⟨⟨0, by decide⟩, fun _ _ _ => .error .external⟩
+def world : World := ⟨⟨.ofDay 0 (by decide), .plain⟩, fun _ _ _ => .error .external⟩
 def two (a b : Table) : Database := fun n => if n = "t" then some a else if n = "u" then some b else none
 def eq (a b : Expr) : Expr := .call .eq [a, b]
 def div100 (e : Expr) : Expr := .call .div [.lit .int64 (i 100), e]

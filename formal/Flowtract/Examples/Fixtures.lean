@@ -47,7 +47,7 @@ theorem elabOf_nodeByNode (res : Digest → Option (NodeProgram Statement)) (L :
     (elabOf res L).NodeByNode stmtSem := fun _ _ _ => rfl
 
 /-- A run world in which no external call answers. -/
-def world₀ : RunWorld := ⟨fun _ => ⟨0, by decide⟩, fun _ _ _ => .error .external⟩
+def world₀ : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external⟩
 
 def lib₀ : ReqLib where
   req st :=

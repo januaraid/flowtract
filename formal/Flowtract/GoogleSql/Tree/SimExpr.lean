@@ -492,29 +492,37 @@ theorem esim_lazy {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
 
 /-! ## One operand -/
 
-theorem esim_cast_float {t : Ty} {a : Expr} {s : Bool} {e : Core.Expr} {hs : List Hoist}
-    (h1 : a.type = .simple "INT64" ∧ t = .simple "DOUBLE")
-    (h : ESim (meaning D w node) x o w db node ρo cur a e hs) : ESim (meaning D w node) x o w db node ρo cur (.cast t a s) (.call .toFloat [e]) hs := by
+theorem esim_cast {t : Ty} {a : Expr} {s : Bool} {e : Core.Expr} {f : Core.Fn} {hs : List Hoist}
+    (h1 : ¬ a.type = t) (hc : castOf a.type t = some f)
+    (h : ESim (meaning D w node) x o w db node ρo cur a e hs) :
+    ESim (meaning D w node) x o w db node ρo cur (.cast t a s) (if s then .safe f [e] else .call f [e]) hs := by
   intro ρ hcl r res hr hv
+  have key : ∀ {ρ}, Fine w.env ρo ρ (if s then .safe f [e] else .call f [e]) → Fine w.env ρo ρ e ∧
+      (castOp s f).value w.env [valOf w.env ρo ρ e] = .ok (valOf w.env ρo ρ (if s then .safe f [e] else .call f [e])) := by
+    intro ρ hf
+    cases s
+    · exact ⟨(fine_call hf).1 e (.head _), (fine_call hf).2⟩
+    · exact ⟨(fine_safe hf).1 e (.head _), (fine_safe hf).2⟩
   cases hv with
   | cast ha hm =>
     obtain ⟨ρ', h2, h3⟩ := h ρ hcl r _ hr ha
     refine ⟨ρ', h2, fun tail hf => ?_⟩
-    have := fine_call hf
-    simp only [meaning, h1, and_self, ↓reduceIte] at hm
-    rw [hm, ← this.2, Except.ok.inj (h3 tail (this.1 e (.head _)))]; rfl
+    obtain ⟨k1, k2⟩ := key hf
+    simp only [meaning, h1, ↓reduceIte] at hm
+    obtain ⟨g, hg, rfl⟩ := hm
+    cases hc.symm.trans hg
+    rw [← k2, Except.ok.inj (h3 tail k1)]
   | castErr ha =>
     obtain ⟨ρ', h2, h3⟩ := h ρ hcl r _ hr ha
-    exact ⟨ρ', h2, fun tail hf => by cases h3 tail ((fine_call hf).1 e (.head _))⟩
+    exact ⟨ρ', h2, fun tail hf => by cases h3 tail (key hf).1⟩
 
-theorem esim_cast_same {t : Ty} {a : Expr} {s : Bool} {e : Core.Expr} {hs : List Hoist}
-    (h1 : ¬ (a.type = .simple "INT64" ∧ t = .simple "DOUBLE"))
+theorem esim_cast_same {t : Ty} {a : Expr} {s : Bool} {e : Core.Expr} {hs : List Hoist} (h1 : a.type = t)
     (h : ESim (meaning D w node) x o w db node ρo cur a e hs) : ESim (meaning D w node) x o w db node ρo cur (.cast t a s) e hs := by
   intro ρ hcl r res hr hv
   cases hv with
   | cast ha hm =>
     simp only [meaning, h1, ↓reduceIte] at hm
-    rw [hm.2]; exact h ρ hcl r _ hr ha
+    rw [hm]; exact h ρ hcl r _ hr ha
   | castErr ha => exact h ρ hcl r _ hr ha
 
 theorem esim_field {t : Ty} {a : Expr} {i : Nat} {e : Core.Expr} {hs : List Hoist}

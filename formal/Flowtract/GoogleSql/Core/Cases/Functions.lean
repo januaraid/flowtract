@@ -12,7 +12,7 @@ documentation or from the finite observations recorded under `research/`.
 
 namespace Flowtract.GoogleSql.Core.Cases.Functions
 
-def env : Env := ⟨20809, by decide⟩
+def env : Env := ⟨.ofDay 20809 (by decide), .plain⟩
 def w : World := ⟨env, fun _ _ _ => .error .external⟩
 def i (n : Int) : Value := .int n
 def s (t : String) : Value := .str t

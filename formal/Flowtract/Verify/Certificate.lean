@@ -278,7 +278,9 @@ def fnTree : Fn → Tree
   | .extract .day => .node [.nat 19, .nat 2]
   | .currentDate => .node [.nat 20] | .toFloat => .node [.nat 21]
   | .field i => .node [.nat 22, .nat i]
-  | .arrayLength => .node [.nat 23] | .offset => .node [.nat 24]
+  | .arrayLength => .node [.nat 23] | .offset => .node [.nat 24] | .now => .node [.nat 25]
+  | .lib f => .node [.nat 26, Tree.ofList Tree.nat (Family.code f)]
+  | .builtin f => .node [.nat 27, Tree.ofList Tree.nat f.code]
 
 /-- 意味: 関数の番号だけを取り出したもの。 -/
 theorem fnTree_inj (a b : Fn) : fnTree a = fnTree b ↔ a = b := by
@@ -286,6 +288,8 @@ theorem fnTree_inj (a b : Fn) : fnTree a = fnTree b ↔ a = b := by
   · intro h
     cases a <;> cases b <;> first | rfl | (simp [fnTree, Tree.ofBool_inj] at h; done) | skip
     all_goals first
+      | (simp only [fnTree, Tree.node.injEq, List.cons.injEq, Tree.ofList_inj (f := Tree.nat) (by simp), true_and, and_true] at h
+         first | rw [Family.code_inj h] | rw [BuiltinFn.code_inj h])
       | (rename_i x y; cases x <;> cases y <;> first | rfl | (simp [fnTree, Tree.ofBool] at h; done))
       | (rename_i x y; simp [fnTree] at h; rw [h])
       | (rename_i x; cases x <;> simp [fnTree] at h)

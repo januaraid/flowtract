@@ -42,16 +42,21 @@ def Node.cols : Node → List SqlType
 
 abbrev Closure := List (String × Node)
 
-/-- **What a run of a pipeline does not determine by itself**: the day on which each node is
-run — nodes may be run before and after midnight — and the outcome of every external call.
+/-- **What a run of a pipeline does not determine by itself**: the moment at which each node is
+run — nodes may be run before and after midnight —, the values of the functions of which only some facts are known, and the
+outcome of every external call.
 
-意味: パイプラインの実行の環境と、すべての外部呼び出しの結果。日付はノードごとに異なりうる。同じ日だと言えるのは、
-作成者がそれを前提として書いたときだけである。 -/
+意味: パイプラインの実行の環境と、すべての外部呼び出しの結果。時刻はノードごとに異なりうる。同じ日だと言えるのは、
+作成者がそれを前提として書いたときだけである。値を定めきっていない組み込み関数（`fns`）は、どのノードでも同じ関数である。 -/
 structure RunWorld where
-  day : String → Env
+  day : String → Clock
+  fns : Fns
   ext : Site → Callee → Args → Except Err Table
 
-def RunWorld.at (E : RunWorld) (node : String) : World := ⟨E.day node, E.ext⟩
+/-- 意味: ノードの実行の環境。 -/
+def RunWorld.env (E : RunWorld) (node : String) : Env := ⟨E.day node, E.fns⟩
+
+def RunWorld.at (E : RunWorld) (node : String) : World := ⟨E.env node, E.ext⟩
 
 /-- 意味: すべてのノードで、外部呼び出しが、宣言された契約に従うこと。 -/
 def RunWorld.Conforms (E : RunWorld) (cs : List Contract) : Prop := ∀ n, (E.at n).Conforms cs

@@ -36,7 +36,7 @@ theorem oneRow_fits (c : Contract) : (decls c).Fits oneRow := fun n ts h => by
   exact ⟨_, rfl, by decide⟩
 
 /-- The inner call gives 1, the outer 0: they stand at different places. -/
-def world : RunWorld := ⟨fun _ => ⟨0, by decide⟩, fun s _ _ => .ok [[Value.int (if s.place.length = 2 then 0 else 1)]]⟩
+def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun s _ _ => .ok [[Value.int (if s.place.length = 2 then 0 else 1)]]⟩
 
 theorem conforms : world.Conforms [plain] := by
   intro n c hc
@@ -95,7 +95,7 @@ def first : Contract := { callee := g, form := .aggregate [.int64] .int64, fails
 def summary : Closure := [("summary", .table (.agg [] [⟨.ext g [], [.col 0]⟩] (.scan "t")) [.int64])]
 /-- The NULL is listed second. -/
 def nullSecond : Database := fun n => if n = "t" then some [[Value.int 1], [none]] else none
-def strict : RunWorld := ⟨fun _ => ⟨0, by decide⟩, fun _ _ a =>
+def strict : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ a =>
   if a.rows.head? = some [none] then .error .external else .ok [[none]]⟩
 def reversed : Choice := .node { order := fun _ => ⟨List.reverse, List.reverse_perm⟩ } fun _ => .plain
 

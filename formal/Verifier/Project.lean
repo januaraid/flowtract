@@ -69,7 +69,7 @@ def shapeTypes : List Name :=
   [``ObligationKind, ``Spec.Proposition, ``Spec.Condition, ``Spec.Requirement, ``Spec.System,
     ``Spec.Evidence, ``ReqDef, ``OutputColumn, ``AssumptionDef, ``GoogleSql.Core.SqlType, ``GoogleSql.Core.Datum,
     ``Verify.Counterexample, ``Verify.ExternalAnswer, ``Verify.Shown, ``GoogleSql.Core.Callee,
-    ``Verify.Reference, ``GoogleSql.Core.NodeCause, ``GoogleSql.Core.Cause, ``GoogleSql.Core.Err, ``GoogleSql.Core.SizeKind]
+    ``Verify.Reference, ``GoogleSql.Core.BuiltinValue, ``GoogleSql.Core.BuiltinFn, ``GoogleSql.Core.NodeCause, ``GoogleSql.Core.Cause, ``GoogleSql.Core.Err, ``GoogleSql.Core.SizeKind]
 
 /-- Per type its constructors in order, each with its signature (`Generator.Schemas.signature`). -/
 def shapeOf (env : Environment) : List (String × List (String × List (String × String))) :=
@@ -298,6 +298,7 @@ def err (what : String) (e : Expr) : Except String Err :=
   | some (``Err.overflow, #[]) => .ok .overflow
   | some (``Err.divByZero, #[]) => .ok .divByZero
   | some (``Err.outOfRange, #[]) => .ok .outOfRange
+  | some (``Err.argument, #[]) => .ok .argument
   | some (``Err.manyRows, #[]) => .ok .manyRows
   | some (``Err.nullElement, #[]) => .ok .nullElement
   | some (``Err.external, #[]) => .ok .external
@@ -332,6 +333,26 @@ def callee (what : String) (e : Expr) : Except String Callee :=
   | some (``Callee.mk, #[f, m]) => do return ⟨← text what f, ← option (what ++ ": a model") (text what) m⟩
   | _ => notLiteral (what ++ ": an external function (⟨\"name\", none⟩)") e
 
+/-- Whether an expression is the constructors a `Ctor` tells, each with the last part of its name. -/
+partial def isCtor (e : Expr) : GoogleSql.Core.Ctor → Bool
+  | .nat n => e.nat? == some n || e.rawNatLit? == some n
+  | .mk k as => match ctorApp e with
+    | some (c, xs) => c.getString! == k && xs.size == as.length && (xs.toList.zip as).all fun x => isCtor x.1 x.2
+    | none => false
+
+/-- The value a counterexample assumes for a function of which only some facts are known. -/
+def builtinValue (what : String) (e : Expr) : Except String GoogleSql.Core.BuiltinValue :=
+  match ctorApp e with
+  | some (``GoogleSql.Core.BuiltinValue.mk, #[f, as, r]) => do
+    let some fn := GoogleSql.Core.BuiltinFn.all.find? (isCtor f ·.ctor)
+      | notLiteral (what ++ ": a function whose values are left open") f
+    return { fn, args := ← row what as
+             result := ← (match ctorApp r with
+               | some (``Except.ok, #[_, _, v]) => return .ok (← value what v)
+               | some (``Except.error, #[_, _, y]) => return .error (← err what y)
+               | _ => notLiteral (what ++ ": the result of a function (.ok value or .error .argument)") r) }
+  | _ => notLiteral (what ++ ": an assumed value of a function") e
+
 /-- The answer a counterexample assumes for one external call. -/
 def externalAnswer (what : String) (e : Expr) : Except String Verify.ExternalAnswer :=
   match ctorApp e with
@@ -354,22 +375,24 @@ def counterexample (env : Environment) (constant : Name) : Except String Verify.
   if !typeOk then throw s!"{c}: the type of the constant is not Flowtract.Verify.Counterexample"
   let some v := ci.value? | throw s!"{c}: the constant has no value"
   match ctorApp v with
-  | some (``Verify.Counterexample.mk, #[ins, ds, ans, shown, note, cs, rf]) =>
+  | some (``Verify.Counterexample.mk, #[ins, ds, ans, shown, note, cs, rf, ts, bs]) =>
     let inputs ← (← list c ins).mapM fun x =>
       match ctorApp x with
       | some (``Prod.mk, #[_, _, n, t]) => do
         return ((← text (c ++ ": the name of an input table") n), (← rows c t))
       | _ => notLiteral (c ++ ": a pair of a table name and its rows") x
-    let days ← (← list c ds).mapM fun x =>
+    let pair (kind : String) (x : Expr) : Except String (String × Int) :=
       match ctorApp x with
       | some (``Prod.mk, #[_, _, n, d]) => do
-        return ((← text (c ++ ": the name of a node") n), (← int (c ++ ": a day") d))
-      | _ => notLiteral (c ++ ": a pair of the name of a node and a day") x
+        return ((← text (c ++ ": the name of a node") n), (← int (c ++ ": " ++ kind) d))
+      | _ => notLiteral (c ++ ": a pair of the name of a node and " ++ kind) x
+    let days ← (← list c ds).mapM (pair "a day")
+    let times ← (← list c ts).mapM (pair "a time (microseconds)")
     let shown ← match ctorApp shown with
       | some (``Verify.Shown.success, #[t]) => do pure (Verify.Shown.success (← rows c t))
       | some (``Verify.Shown.failure, #[e]) => do pure (Verify.Shown.failure (← err c e))
       | _ => notLiteral (c ++ ": what the run shows (.success rows or .failure error)") shown
-    return { inputs, days, answers := ← (← list c ans).mapM (externalAnswer c), shown
+    return { inputs, days, times, builtins := ← (← list c bs).mapM (builtinValue c), answers := ← (← list c ans).mapM (externalAnswer c), shown
              note := ← text (c ++ ": the note") note
              cause := ← option (c ++ ": an optional stated cause") (cause c) cs
              reference := ← (match ctorApp rf with
