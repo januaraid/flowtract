@@ -1416,7 +1416,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Verify.verified_run, ``Flowtract.Verify.verified_post, ``Flowtract.Verify.postGoal_run, ``Flowtract.Verify.verified_core, ``Flowtract.Verify.established_goals, ``Flowtract.Verify.goals_run, ``Flowtract.Verify.established_accepted, ``Flowtract.Verify.Model.toTree_injective, ``Flowtract.Verify.certPost_iff, ``Flowtract.Verify.certSuccess_iff, ``Flowtract.Verify.certRun_iff, ``Flowtract.Verify.certSat_iff] },
       { title := "外部の入力テーブルで REQUIRED と宣言した列が NULL でないことは、どの証明目標でも前提になり、Flowtract が加える",
         description := {
-          summary := "要件を書く人が、同じことを前提として書く必要は無い。事後条件、成功の保証、正常実行、前提の充足可能性のどの目標も、同じ前提を使う。配列の列が NULL にならず、配列の中に NULL の要素が無いことも、テーブルに保存できる値の決まりとして、同じ前提に入る。"
+          summary := "要件を書く人が、同じことを前提として書く必要は無い。事後条件、成功の保証、正常実行、前提の充足可能性のどの目標も、同じ前提を使う。配列の列が NULL にならず、配列の中に NULL の要素が無いことも、同じ前提に入る。BigQuery は、NULL の配列を空の配列として保存し、NULL の要素を持つ配列を保存しないからである。"
           scene := some {
             who := "要件と証明を書くデータ開発者"
             situation := "入力テーブルの注文番号の列は、REQUIRED と宣言してある"
@@ -1424,9 +1424,10 @@ def requirements : List Entry := [
           scope := "対象になる列は、値のモデルに残る REQUIRED の列の全部であり、それだけである（mem_requiredNames）。"
           outOfScope := [.list [
             "値のモデルに残らない REQUIRED の列（値の意味論が扱わない型、照合順序つき）。変換した文は、これらを読まない。",
-            "中間テーブルと最終テーブルの列は、NULL を持ちうるものとして扱う。",
+            "中間テーブルと最終テーブルの列は、NULL を持ちうるものとして扱う。配列についての前提も、外部の入力テーブルだけのもので、上流のノードの結果、論理ビュー、途中の値には置かない。",
             "PRIMARY KEY のように BigQuery が強制しない制約は、前提として明示しないかぎり、前提にならない。"]]
-          confirm := [{ what := "実際の入力テーブルの列が、宣言どおり REQUIRED であること" }]
+          confirm := [{ what := "実際の入力テーブルの列が、宣言どおり REQUIRED であること" },
+            { what := "配列の列を持つ外部の入力が、保存されたテーブルであること。実際にはビューであれば、その配列が NULL でなく、NULL の要素も持たないこと" }]
           technical := [
             "証明目標のスキーマの前提は、宣言されたどの入力テーブルも存在し、そのどの行も、値のモデルの列をちょうど、宣言された型の値か NULL で持ち、宣言のモードが REQUIRED の列には NULL を持たないことである（inputsConform_iff、InputRow、InputRow.notNull）。STRUCT の中の REQUIRED の項目も、親の STRUCT が在るときは NULL を持たない（条件 7 の規則）。",
             "どのデータベースも、この前提を満たすなら、値のモデルに残らない列を補った、宣言されたすべての列を持つ入力テーブルの見え方である（input_realizable）。"]
@@ -3183,8 +3184,8 @@ def requirements : List Entry := [
             who := "増分更新の仕様をレビューする専門家"
             situation := "既にあるテーブルの列が、期待する型と合っている場合を考えている"
             wants := "次の 1 回の更新や作り直しの後も、列の型が合ったままだと言えるのは、どの場合かを確かめる" }
-          technical := "対象は、型付けに成功し（typeNode）、更新方式に意味が定められているノードである。クエリの結果の行が出力の列の型に合うことは、仮定ではなく、型検査の健全性から導いている。"
-          limits := "この命題が述べるのは 1 つのノードの 1 回の実行である。実行を繰り返したとき、および依存閉包の全体について成り立つことを述べる命題は無い。"
+          technical := "対象は、型付けに成功し（typeNode）、更新方式に意味が定められているノードである。スキーマに合うとは、各列が宣言された型の値か NULL を持ち、配列は、テーブルに保存できる値であること（NULL でなく、NULL の要素も持たないこと）をいう（Row.Stored）。クエリの結果の行が出力の列の型に合うことは、仮定ではなく、型検査の健全性から導いている。"
+          limits := "この命題が述べるのは 1 つのノードの 1 回の実行である。実行の後の行について述べることは、次の実行の前の行に求めることと同じなので、入力がそのつど列の型に合うかぎり、続けて当てはめられる。繰り返しと、依存閉包の全体について、まとめて述べる命題は無い。"
           state := "期待するテーブルの一覧（expectedTables_derived）とこの命題をつなぐ命題も無い。" },
         statements := [``Flowtract.Verify.typedNode_keeps_schema] },
       { title := "増分クエリと全件更新のクエリの出力の列の型が、期待する列の型と、数と順序まで一致しなければ、対応範囲外とする", description := { scene := some { who := "増分更新のテーブルを、いずれ検証したい開発者", situation := "増分クエリにだけ列を 1 つ足した", wants := "対応したときには、既にあるテーブルの列とずれたまま検証が進まない決まりになっていると知る" }, summary := "型の付いた増分更新のノードでは、増分クエリの出力の列の型の並びも、別に持つ全件更新のクエリのものも、作成のクエリのものと同じである。合わなければ、閉包は「型が合わない」として対応範囲外になる。", technical := "既にあるテーブルに期待する列の型の並びは、作成のクエリの出力の列の型の並びである（expectedTables_derived）。合わないノードが報告されることは、REQ-31 の typeNode_ok_iff と typeCulprit_spec が述べる。", limits := "製品は、増分更新のノードを含む閉包を、列を比べる前に断る（step_closure）。" },

@@ -32,6 +32,22 @@ E3.5 で作ったもの（証明目標と今回のモデルの対応をカーネ
 E2 で実装者が判断したことは 7.11 節にある。E0 の変更は 7.1 節・7.6 節・7.7 節、そのレビューの記録は 6.6 節、
 E1 の変更は 7.1 節・7.8 節、そのレビューの記録は 6.7 節、7 回目の指示の反映は 7.1 節・7.9 節、そのレビューの記録は 6.8 節である。
 
+**定理の名前について（18 回目の指示の作業で追記）。** 1 章から 7.20 節までは、それぞれを書いた時点の記録で、定理の名前もその時点のものである。17 回目の指示の作業で SQL の形式意味論を作り直したので、
+次の名前はもう無い。いまの名前との対応を挙げる。文は同じではないものがある（右の定理が、いま述べていること）。
+
+| 記録にある名前 | いま、その保証を述べるもの |
+|---|---|
+| `verify_semantics_lowered`、`Pipeline.dagLowering_sound`、`Resolved.convert_preserves`、`Translate.translate_dag_sound`、`translate_closure_sound`、`Translate.step_sound`、`step_translated` | `Translate.step_preserved`、`Translate.step_run`、`Translate.step_realized`、`Translate.step_failed` |
+| `Pipeline.closureSem`、`Verify.modelSem`、`closureSem_asTables` | `GoogleSql.Core.Closure.run`、`Verify.Model.run`。ノードを 1 つずつ処理する意味との関係は `Verify.outcomes_byNode`、`Verify.run_byNode`、`goal_byNode` |
+| `unlowerable_node_rejected`、`unsupported_call_rejected`、`mkReport_support` | 変換できないノードと、意味も契約も無い呼び出しは、型の付かないノードとして断る（`unsupported_closure_rejected`、`type_mismatch_rejected`） |
+| `order_dependent_rejected` | 無い。行を見る順序で結果が変わる SQL は断らず、エンジンのどの選択についても要件が成り立つことを求める |
+| `exactDag_run`、`exactDag_det` | `GoogleSql.Core.Closure.total_run`、`GoogleSql.Core.Closure.fixed_run`、`Verify.runGoal_total`、`Verify.run_unique` |
+| `exactNode_keeps_schema` | `Verify.typedNode_keeps_schema` |
+| `Resolved.unread_irrelevant`、`Tree.unread_irrelevant` | `Translate.unread_irrelevant` |
+| `AssumptionDef.holds_congr`、`about`、`about_iff`、`preState_scope_undetermined` | `Premise.` で始まる同じ名前 |
+| `successGoal_run`、`Verify.verified_normal_run` | `Verify.goals_run`、`Verify.verified_run`、`Verify.verified_run_exists` |
+| `Query.RowErr`、`Conn.Out` | 式の意味 `GoogleSql.Core.EDen` と、早い評価の参照 `GoogleSql/Core/Early.lean` |
+
 ## 1. 現在の要件体系
 
 目的 P: データパイプラインの品質を維持しながら、開発・検証の工数を削減する。
@@ -2252,6 +2268,18 @@ R8 の主要な指摘（使い直したビルドによる誤った成立、領�
 - **REQ-11 の、反例の表示の条件**に命題を 3 件加えた。「違反した条件」は、反例の挙げる命題を今持っている条件であること（`violated_condition`）と、契約が許すために仮定した失敗は「確認された原因」の見出しのもとに無いこと（`confirmed_heading`）、早い評価か、仮定した外部の処理の答えや実行日に頼る反例では、エラーになると言い切らないこと（`cause_said`）。再レビュー（R100）のあと、さらに 3 件を加えた。原因が確認されていない反例の文（`unconfirmed_said`）、「印の行から」と述べる反例に印の付いた行があること（`marked_there`）、一致しない検証結果の記録では記録された条件の文を示すこと（`past_condition`）である。R102 のあと、`cause_said` に、早い評価に頼らない反例でも、条件が除く行やグループについては BigQuery がエラーにならないことがあると添えることを加え、`marked_there` を、原因の行と同じ値の入力の行に印が付くことまで強めた。
 - **REQ-53 の条件 9 に命題を 2 件加えた**（R100 のあと）。契約か入力テーブルの宣言が変わった要件の差分のページが、前提が変わったと述べること（`premise_warned`）と、概要の「関係する要件」の件数にその要件が入ること（`premises_counted`）。`contract_change_said` は、対象の処理が変わった契約で新旧の名前を示すことと、違いのある要件が無いときの文が契約の違いを打ち消さないことも述べるようにした。
 - **狭めた命題 2 件。** `operand_said`（原因の式の値を示す）は、原因が仮定した外部の処理の失敗でないときに限った。仮定した応答は、確認された原因ではないためである。`contracts_said`（要件のページで契約の名前を述べる）は、証明済みの命題か、証明済みの正常実行がある検証対象に限った。証明済みのものが無いページで「証明済みは契約に頼る」と述べても、指すものが無いためである。概要の契約の表示は狭めていない。
+
+### 7.22 18 回目の指示の作業で変えた要件体系と定理（2026-12-24。実装者の記録と提案。未承認）
+
+17 回目の指示の作業で SQL の形式意味論を作り直したときに、保証が失われていないかを、作り直す前（`bbe2507a`）と比べて調べた。
+
+- **REQ-32 に条件 2 件を加えた。** 2「結果がエンジンの選択によらない形のパイプラインでは…結果は 1 つに決まる」と、3「失敗しない形のパイプラインは…必ず成功する」。どちらの形かは、SQL の形だけから計算で決まる（`Closure.fixed`、`Closure.total`）。作り直したときに失われていた、結果が決まる範囲についての定理を、いまのモデルで戻したものである。
+- **REQ-33 の初めに条件 1 件を加えた。** 変換が読んだ部分の種類は、どれも、読む種類の一覧にある（`SelfDescription.read_listed`）。
+- **更新の意味と、ノードを 1 つずつ処理する意味とのつながりを、定理で戻した**（`Verify.run_byNode`、`Verify.outcomes_byNode`、`goal_byNode`。REQ-16 と REQ-32）。増分更新のノードについては、製品の変換が無いので、つながりは仮定のままである。
+- **値の意味論が扱わない型の列**の中身が結果に影響しないことを、許される結果の集合が等しいことで述べ直した（`Translate.unread_irrelevant`。REQ-07）。
+- **強めた定理。** `Translate.step_reads_declared` は、宣言された依存のどれもが、自分自身ではなく、入力か、前に並ぶノードか、呼び出す外部の処理であることも述べる。`Verify.typedNode_keeps_schema` は、実行の後の行が、テーブルに保存できる値であることも述べる。前の行に求めることと同じなので、次の実行に続けて当てはめられる。
+- 削った条件、加えた仮定、弱めた命題は無い。
+- **決定と食い違ったまま残っているもの。** 宣言された依存のうち SQL が読まないものを、製品はいまも断る（`Translate.step_dependencies_refused`、終了コード 3。REQ-06、REQ-07、REQ-26）。オーナーの決定は、読まない依存の宣言を許すことである。許すには、依存の検査（`Dependency.nodeOk`）、診断（`assess`）、検証器が組み立てる依存グラフを、いっしょに変える必要がある。
 
 ## 8. カタログでの確認のしかた
 

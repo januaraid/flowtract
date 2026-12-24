@@ -71,7 +71,7 @@ Run directly, without an obligation:
 * the verification of a pipeline (the operations `verify`, `check` and `instruct`, executable
   of the verifier) — `Verify.outcome` with everything it uses: the model of the run
   (`Verify.modelOf`, from the answer of `Translate.step` computed in the same run; the
-  judgement repeats the checks of `Translate.deliver` on it, `Verify.deliverable`, so
+  judgement repeats the checks of `Translate.Delivered.Checked` on it, `Verify.deliverable`, so
   that nothing is decided for a translation the step would not deliver), the
   identification of the requirement system (`Spec.System.identity`), the structural
   problems (`Spec.System.problems`, `Spec.evidenceProblems`, `Verify.draftProblems`), the

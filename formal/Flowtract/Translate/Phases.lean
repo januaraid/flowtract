@@ -331,7 +331,7 @@ def closureDiagnosis (g : Dependency.Graph) (C : List String) : String :=
 /-! ## Steps 1 to 5 -/
 
 /-- What a step knows before any answer of the analyzer is looked at: steps 1 to 5 of the
-judgement. It is computed from the hand-over without the answers (`static_responses`).
+judgement. It is computed from the hand-over without the answers.
 
 意味: 解析器の答えを見る前に決まること（判定の 1〜5）。コマンドライン、読み取りの報告と対象、
 スキーマの識別値、閉包が読む外部入力テーブルの宣言、閉包のノードとそのコンパイル済み SQL。
