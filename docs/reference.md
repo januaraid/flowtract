@@ -86,8 +86,9 @@ Things to know:
   almost always. The line with `$env:GIT_CONFIG_COUNT` above allows long paths for the
   current PowerShell session and changes nothing permanently; `git config --global
   core.longpaths true` changes the setting of Git for your account instead.
-- `read` and `assess` connect to nothing and fetch nothing: without the Lean toolchain they end with
-  exit code 5. `flowtract setup` has it fetched.
+- Before `flowtract setup`, without the Lean toolchain, these work: `flowtract --help`, `flowtract <operation>
+  --help`, `flowtract --version`, `flowtract setup`, and `docs-site`. Every other operation starts a Lean program:
+  it ends with exit code 5, names `flowtract setup` and fetches nothing.
 - `verify` builds the Lean project into a directory `.flowtract` inside it (keep it out
   of Git) and leaves the project's own `.lake/build` alone. `translate` builds the
   modules that declare the schemas in the same way, in the same directory; neither
@@ -1077,8 +1078,8 @@ are the three standard Lean axioms `propext`, `Classical.choice` and `Quot.sound
   compiled modules and reads one constant as a literal, runs the analyzer module that is
   built into the executable (WebAssembly without any import: it reaches no file, clock,
   environment or network) and starts the translator (`flowtract-translate`), which
-  decides everything. It executes no SQL anywhere and connects to nothing itself (elan may
-  fetch a toolchain the project names). Outside the build area it writes at most one file, into the directory `--out` names (never the project directory itself
+  decides everything. It executes no SQL anywhere and connects to nothing itself (if the `lake` on `PATH` belongs to elan, elan may
+  fetch a toolchain the project names that is not the one of this release). Outside the build area it writes at most one file, into the directory `--out` names (never the project directory itself
   nor a place the invocation reads — the artifact paths, `flowtract.toml`, the library
   directory of the project and its `.lake` directory —, an existing file only with
   `--overwrite yes` or if nobody has changed it since Flowtract generated it, and never a

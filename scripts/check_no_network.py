@@ -58,9 +58,9 @@ wasmtime-internal-jit-icache-coherence wasmtime-internal-unwinder wasmtime-inter
 winapi-util windows-link windows-sys
 """.split())
 RUST = re.compile(r"\b(?:std|core|tokio|mio|socket2)::net\b|\bnet::|\b(?:TcpStream|TcpListener|UdpSocket|UnixStream|ToSocketAddrs|SocketAddr|IpAddr)\b|\blibc::|\bws2_32\b")
-# what a source may start: the Lean programs beside the executable (by their path), `lake`, `git`, and for setup elan and curl
+# what a source may start: the Lean programs beside the executable (by their path), `lake`, `git`, and for setup elan, curl and `lean` and `lake` inside the toolchain (their version only)
 PROGRAM = re.compile(r"\bCommand::new\(([^)]*)\)|\b(?:posix_spawn|execv\w*|CreateProcess\w*|ShellExecute\w*)\b")
-PROGRAMS = {("bounded.rs", "exe"), ("packages.rs", '"git"'), ("lib.rs", "&generator"), ("translate.rs", "&generator"), ("toolchain.rs", '"lake"'), ("toolchain.rs", "&own_lake"),
+PROGRAMS = {("bounded.rs", "exe"), ("packages.rs", '"git"'), ("lib.rs", "&generator"), ("translate.rs", "&generator"), ("toolchain.rs", '"lake"'), ("toolchain.rs", "&own_lake"), ("toolchain.rs", "&inside"),
             ("provision.rs", "program"), ("provision.rs", "curl")}  # elan and curl, for `flowtract setup` only
 WINDOWS = {"Foundation", "System::JobObjects", "System::ProcessStatus", "System::LibraryLoader", "Storage::FileSystem"}
 FOREIGN = {"bounded.rs"}

@@ -20,6 +20,9 @@ def Step.name (s : Step) : String := ((reprStr s).splitOn ".").getLast!
 /-- The routes, each once, in the order the rows number them. -/
 def routes : List Route := rows.eraseDups
 
+/-- The rows as one text: the character with the number `n` stands for the route of row `n`, `a` for the first. -/
+def rowText : String := .ofList (rows.map fun r => Char.ofNat (97 + routes.idxOf r))
+
 /-- An option of `setup`: its name and the values it accepts (none: any that is not empty). The names and
 values are compared with `Flowtract.Cli` in `Flowtract.Provision.Table`. -/
 def options : List (String × Option (List String)) :=
@@ -28,21 +31,21 @@ def options : List (String × Option (List String)) :=
 /-- **The table the shell carries**: the rows, the steps and the texts. -/
 def document : String :=
   (obj [
-    ("schema", "flowtract-setup-table/1"),
+    ("schema", "flowtract-setup-table/2"),
     ("generated", "from formal/Flowtract/Provision.lean; do not edit (formal/scripts/WriteTables.lean writes it)"),
     ("toolchain", toolchain),
     ("options", .arr (options.map fun (n, v) => obj [("name", n), ("values", (v.map strs).getD .null)]).toArray),
     ("platforms", .arr (platforms.map fun p => match archive p with
       | some a => obj [("file", a.file), ("url", a.url), ("sha256", a.sha256), ("bytes", a.bytes)]
       | none => .null).toArray),
-    ("rows", .arr (rows.map fun r => Json.num (routes.idxOf r)).toArray),
+    ("rows", rowText),
     ("routes", .arr (routes.map fun r => obj [
       ("steps", strs (r.steps.map Step.name)),
       ("failure", (r.failure.map fun x => Json.str x.name).getD .null)]).toArray),
     ("steps", obj ([Step.elanInstall, .makeStaging, .download, .checkArchive, .unpack, .removeDamaged, .place, .cleanStaging].map
       fun s => (s.name, Json.str s.text))),
     ("failures", obj (Failure.all.map fun x => (x.name, obj [("exit", x.exit), ("cause", x.cause), ("remedy", x.remedy)]))),
-    ("texts", obj [("ready", readyText), ("done", doneText), ("plan", planText), ("nextOwn", nextOwn), ("noGit", noGit)])
+    ("texts", obj [("ready", readyText), ("done", doneText), ("plan", planText), ("nextOwn", nextOwn), ("homeNamed", homeNamed), ("noGit", noGit)])
   ]).pretty (lineWidth := 200) ++ "\n"
 
 end Flowtract.Provision

@@ -24,6 +24,11 @@ programs run are the ones of the archive, found through PATH):
      compile it, `flowtract instruct --task formalize` gives the work package of a table, `flowtract check
      --artifact requirement` finds no problem in the empty project, and `flowtract upgrade` only reports.
 
+Before that, the install script of this checkout (install.ps1 on Windows, install.sh elsewhere), which the release page
+offers, installs the archive from its directory (with <archive>.sha256 beside it) into a directory of its own, says at a
+second run that the version is there, and removes what it installed, leaving a file that is not its own. The script of the
+release page differs in one line, the version (release_check.py --write-installers), which is given here as an option.
+
 --override-git / --override-rev: the sample of the archive requires the Lean package from the public
 repository at the tag of the release. Before the tag exists there (a trial run of the release workflow, a
 run on a developer's machine), the two lakefiles of the copied sample are rewritten to the address and
@@ -121,6 +126,26 @@ def main():
         tree = work / top
         print(f"[{time.monotonic() - started:7.1f} s] unpacked {archive.name} ({archive.stat().st_size} bytes)", flush=True)
         stated = dict(line.split(": ", 1) for line in (tree / "VERSION").read_text(encoding="utf-8").splitlines() if ": " in line and not line.startswith(" "))
+
+        # --- the install script
+        base = work / "installed"
+        own = {k: v for k, v in os.environ.items() if not k.startswith("FLOWTRACT_")} | {"FLOWTRACT_HOME": str(base)}
+        windows = target == "windows-x86_64"
+        script = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "install.ps1")] if windows else ["sh", str(ROOT / "install.sh")]
+        option = (lambda name: "-" + name) if windows else (lambda name: "--" + name.lower())
+        chosen = script + [option("Version"), version, option("From"), str(archive.parent)]
+        out, _ = step("the install script", chosen, work, own)
+        if f"release tag: v{version}\n" not in out.replace("\r\n", "\n") or not (base / "current" / "bin").is_dir():
+            raise Failed("the install script did not install the version of the archive:\n" + out)
+        out, _ = step("the install script, a second time", chosen, work, own)
+        if "nothing is fetched" not in out:
+            raise Failed("the second run of the install script does not say that nothing is fetched:\n" + out)
+        (base / "versions" / "mine").mkdir()
+        (base / "versions" / "mine" / "file").write_bytes(b"of the user\n")
+        step("the install script removes what it installed", script + [option("Uninstall"), option("All")], work, own)
+        left = sorted(p.relative_to(base).as_posix() for p in base.rglob("*"))
+        if left != ["versions", "versions/mine", "versions/mine/file"]:
+            raise Failed(f"after the removal there is {left[:10]}, and only the file of the user should be there")
 
         # --- the environment of a user: the programs of the archive first on PATH; no variable of a build
         env = {k: v for k, v in os.environ.items() if not k.startswith(("FLOWTRACT_", "CARGO_", "LEAN_", "LAKE_", "LD_LIBRARY_", "DYLD_"))}

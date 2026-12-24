@@ -17,9 +17,10 @@
 //! this program or a Lean program writes to the standard error when something fails can name files and nodes:
 //! `--summary` with an exit code other than 0 prints no summary.
 //!
-//! No network: this code opens no connection, and the analyzer module has no imports. If `--project` is given
-//! and the Lean toolchain is not installed, elan is started to fetch it, as for `translate`; that is the
-//! preparation of the environment and no part of the diagnosis.
+//! No network: this code opens no connection, and the analyzer module has no imports. Without the Lean
+//! toolchain of this release nothing is started (exit code 5; `flowtract setup` has it fetched). With `--project` the
+//! modules are built by `lake`; if the one on `PATH` belongs to elan and the project names another toolchain, elan
+//! may fetch that one.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -36,7 +37,7 @@ use crate::workspace::{self, Workspace};
 use crate::{shown, Outcome};
 
 /// What `assess` does and what it does not say, as stated in the usage text.
-pub const ASSESS_BOUNDARY: &str = "assess: diagnoses how far a compiled project, or one target with its dependency closure, lies within the supported range, before any requirement or proof exists. It reads the compiled artifacts as read does and the metadata file, runs the analyzer module built into this program on the compiled SQL, and prints a diagnosis; it verifies nothing, and exit code 0 is not a verification result. It writes no file and connects to nothing. Only with --project does it build Lean modules (those that declare the schemas, as translate does, in the build area of that project; elan may then fetch a missing toolchain). The diagnosis names tables and quotes messages about the SQL; the output of --summary is made from a fixed vocabulary and numbers only.";
+pub const ASSESS_BOUNDARY: &str = "assess: diagnoses how far a compiled project, or one target with its dependency closure, lies within the supported range, before any requirement or proof exists. It reads the compiled artifacts as read does and the metadata file, runs the analyzer module built into this program on the compiled SQL, and prints a diagnosis; it verifies nothing, and exit code 0 is not a verification result. It writes no file and connects to nothing. Only with --project does it build Lean modules (those that declare the schemas, as translate does, in the build area of that project; if the lake on PATH belongs to elan and that project names another toolchain, elan may fetch it). Without the Lean toolchain of this release it ends with exit code 5 and fetches nothing: flowtract setup has it fetched. The diagnosis names tables and quotes messages about the SQL; the output of --summary is made from a fixed vocabulary and numbers only.";
 
 const PROGRAM: &str = "diagnosis flowtract-translate --assess";
 const STEP_SCHEMA: &str = "flowtract-assess-step/1";

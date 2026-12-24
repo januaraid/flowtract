@@ -16,8 +16,9 @@ Open your Dataform or dbt project with an AI agent and say:
 
 The agent follows [the section below](#for-an-ai-agent-does-it-fit-this-project) and reports which
 final tables are within the range Flowtract supports, which are not and why, and what is still
-missing. No Lean and no knowledge of Flowtract is needed for this. Your project is not changed, and
-the agent has to ask you before it connects to BigQuery.
+missing. No Lean and no knowledge of Flowtract is needed for this. The agent works in a copy of your
+project outside the repository, so the project itself stays as it is, and it has to ask you before it
+connects to BigQuery or writes anything into the project.
 
 ## Installation and a first run
 
@@ -51,8 +52,9 @@ flowtract setup
 
 `setup` has the one thing Flowtract needs beside itself fetched, the Lean toolchain (about 600 MB, 3 GB on
 disk), and does nothing if it is there; `flowtract setup --plan yes` only shows what it would do. It changes
-no project and no default toolchain. It uses the network; nothing after it does, except where you fetch Lean
-packages for a project. `flowtract --help` works before it.
+no project and no default toolchain. It uses the network. The other commands of Flowtract connect to nothing
+themselves; compiling a Dataform or dbt project and `lake update` in a Lean project can. `flowtract --help` works
+before `setup`.
 
 To see a whole verification, run [the sample](docs/reference.md#a-first-run-verify-the-sample) that comes
 with the release.
@@ -65,10 +67,10 @@ goes on to requirements and proofs. Install Flowtract as above (tell the user wh
 and where), then:
 
 1. Find the framework. Dataform: workflow_settings.yaml or dataform.json. dbt: dbt_project.yml. Flowtract does not guess it.
-2. Make a directory OUTSIDE the repository for everything below (compiled output, metadata, diagnosis): these files name tables and hold SQL. Remove it at the end.
-3. Install what the project itself needs to compile, as its own README says (npm ci or dataform install; dbt deps). If the user does not want files written into the project, do it in a copy.
-4. Dataform: in the project, dataform compile --json > \<dir>/compiled.json, with the --vars the project is deployed with. In PowerShell: cmd /c "dataform compile --json > \<dir>\compiled.json" (PowerShell's own > can write UTF-16, which is refused). This connects to nothing.
-5. dbt: in the project, dbt compile (it connects to the warehouse; no selection, no --empty), then copy the directory target to \<dir>/creation. Incremental models need two more results, each copied to a directory of its own: --compiled-incremental (compiled while the tables exist) and --compiled-full-refresh (dbt compile --full-refresh). Without them these models cannot be determined; the rest is diagnosed.
+2. Make a directory \<dir> OUTSIDE the repository and copy the project into it, without .git, node_modules, dbt_packages, target and files that hold credentials (.df-credentials.json, profiles.yml). Everything below runs in the copy and writes below \<dir> only, so the user's project stays as it is. The files name tables and hold SQL: remove \<dir> at the end.
+3. In the copy, install what the project needs to compile; this fetches packages. Dataform with dataformCoreVersion in workflow_settings.yaml: nothing (dataform install refuses, and dataform compile refuses a project with package.json, package-lock.json or node_modules). Dataform with package.json: npm ci, or dataform install. dbt: dbt deps, if the project names packages.
+4. Dataform: in the copy, dataform compile --json > \<dir>/compiled.json, with the --vars the project is deployed with. In PowerShell: cmd /c "dataform compile --json > \<dir>\compiled.json" (PowerShell's own > can write UTF-16, which is refused). It does not connect to the warehouse. With dataformCoreVersion in workflow_settings.yaml it has npm install that version of @dataform/core first, from the npm registry.
+5. dbt: in the copy, dbt compile (it connects to the warehouse; no selection, no --empty; if profiles.yml lies in the user's project, name its directory with --profiles-dir and do not copy it), then copy the directory target to \<dir>/creation. Incremental models need two more results, each copied to a directory of its own: --compiled-incremental (compiled while the tables exist) and --compiled-full-refresh (dbt compile --full-refresh). Without them these models cannot be determined; the rest is diagnosed.
 6. Run flowtract assess without metadata. It needs no Lean project, no requirement and no connection, and lists the external input tables whose columns it has to know.
 7. Get the columns of those tables, and only these, as one JSON file. The diagnosis prints a query for INFORMATION_SCHEMA.COLUMNS (metadataQuery in the JSON form); bq show --format=json \<project>:\<dataset>.\<table> works too, several outputs as one JSON array. Never write a schema from memory or by guessing from the SQL.
 8. Run the same command with --metadata \<file>, once as text and once with --format json. Repeat the two steps while a table is still listed as missing.
@@ -85,6 +87,7 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
 **Ask the user before each of these; the wish to try Flowtract does not permit them:**
 
 - Change the code, the settings or the dependencies of the project. A diagnosis needs no change.
+- Install dependencies or write generated files inside the user's own project (npm ci, dataform install, dbt deps, or a compile there: node_modules, dbt_packages, target, logs). Work in the copy instead.
 - Run the pipeline (dataform run, dbt run, dbt build, dbt test, …) or any statement that writes.
 - Connect to the warehouse with the user's account: dbt compile does, and so does asking for metadata, which can cost money.
 - Read rows of real tables. Names, types and modes of columns are enough.

@@ -7,7 +7,7 @@
 #
 # Started
 #   * by pushing a tag v*-dev.* : builds, packages and tests on the three supported systems and then creates
-#     the pre-release with the three archives, their checksum files and SHA256SUMS. Only a tag whose commit is
+#     the pre-release with the three archives, their checksum files, install.sh, install.ps1 and SHA256SUMS. Only a tag whose commit is
 #     in the history of main is published.
 #   * by hand (workflow_dispatch) with a tag name: a TRIAL RUN on the chosen ref. The same jobs build, package
 #     and test; the archives are uploaded as artifacts of the run (kept 14 days); no tag is read or written
@@ -35,6 +35,8 @@
 #                                            looks like a credential;
 #               scripts/release_smoke.py     the first run of a user from the PACKAGED archive, unpacked in a
 #                                            clean directory outside the checkout: `flowtract --version`, the
+#                                            install script of the checkout (from the local archive, with
+#                                            its change of nothing and its removal), the
 #                                            sample of the archive with `lake update` and `lake build`, `read`,
 #                                            `translate` and `verify` for Dataform and dbt, exit code 0 and
 #                                            VERIFICATION ESTABLISHED.
