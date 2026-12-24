@@ -59,6 +59,11 @@ program reads their data (`ContractDecl`); the goals refer to the constant itsel
 callee has two contracts and that the closure is well typed under them is one more question to the kernel
 (`Certificates.declared`, `certDeclared`).
 
+**The declared schemas of the input tables** are a constant of the project, too. The goals state them as data the program read. That
+what was read (`Input.declared`) is what the constant says is a question to the kernel (`Certificates.schemas`, `schemasTree`), and
+that every input table of the model is the one declaration of that table in it is decided here (`declaredInputs`). So a wrong
+reading adds no premise to a goal that is accepted.
+
 **The translation of the input is the success value of `Translate.step`** (the program
 runs `step` itself on the hand-over of this run and never reads a rendered translation).
 What `step` refuses therefore never reaches this file. So that this does not rest on the
@@ -243,12 +248,14 @@ it.
 `Model.toTree M = T` をカーネルが受理したか。`systems`・`evidence`: プロジェクトの要件体系（証拠）の
 定数の木が、プログラムがそこから読み取った値の木のリテラルと等しいと、カーネルが認めたか。`declared`: 木 `T` のモデルが読み取った契約が
 プロジェクトの定数にある契約と同じで、契約の相手が互いに異なり、そのもとで閉包に型が付くこと（`certDeclared`）を、カーネルが受理したか。
+`schemas`: プロジェクトが外部入力テーブルを宣言した定数の木が、そこから読み取った値の木のリテラルと等しいと、カーネルが認めたか。
 「はい」でないものが 1 つでもあれば、検証は処理の失敗で終わる（`fault`）。 -/
 structure Certificates where
   model : Check
   systems : Check
   evidence : Check
   declared : Check
+  schemas : Check
   deriving DecidableEq, Repr
 
 /-- 意味: プロジェクトに在る、生成された証明目標のモジュールを、今回の実行が生成するものと比べた結果。
@@ -276,7 +283,7 @@ structure Aids where
 /-- **Everything a verification is decided from**, and `aids`, from which nothing is decided.
 
 意味: 1 回の検証を判定するための入力のすべて。今回の変換の結果、呼び出しが指定した方言とエンジン、
-プロジェクトから読んだ要件体系と証拠、名前で挙げられた定数の識別値と形、要件体系の識別値、証拠と
+プロジェクトから読んだ外部入力テーブルの宣言（`declared`）と要件体系と証拠、名前で挙げられた定数の識別値と形、要件体系の識別値、証拠と
 同じ順に並べた事実（問いが無かった証拠は「なし」）、実行のデータの項についてのカーネルの答え
 （`certificates`）、プロジェクトの環境の意味論のダイジェスト、ツールの意味論のダイジェスト、ツールの版、
 ソースの版の識別子（任意）。 -/
@@ -284,6 +291,7 @@ structure Input where
   translation : Delivered
   dialect : String
   engine : String
+  declared : List Schema.Table
   system : Spec.System
   evidence : List Spec.Evidence
   consts : List Spec.ConstInfo
@@ -523,6 +531,7 @@ propositional content is replaced by `True`; nothing the verification computes r
 中身を読まない。 -/
 def libOf (consts : List Spec.ConstInfo) : Project :=
   { contracts := []
+    schemas := []
     req := fun d =>
       if d = "" then none else
         consts.findSome? fun c =>
@@ -644,14 +653,23 @@ def premisesOk (i : Input) : Bool :=
       !i.premises.contains (Spec.refOf i.consts n)) &&
     decide (pipelineNodes (resolveOf i.closure i.model) i.closure = some i.model.programs)
 
+/-- 意味: 変換が渡した外部入力テーブルの宣言が、プロジェクトの宣言どおりであること。どの入力テーブルについても、その名前の宣言が
+プロジェクトにちょうど 1 つあり、列の名前・型・モード・パラメータ・照合順序と順序まで、それと同じである。
+
+例: プロジェクトが `amount` を NULLABLE と宣言しているのに、変換が REQUIRED としていれば、満たさない。 -/
+def declaredInputs (i : Input) : Bool :=
+  i.translation.inputs.all fun t => decide (i.declared.filter (·.table = t.table) = [t])
+
 /-- Whether the translation of the input passes the checks the conversion makes of its own result
 (`Delivered.Checked`: the closure is well typed with the written column types, the target is a node of the closure, a view as
 the target has views only upstream, no callee has two contracts). The step guarantees it of what it delivers; it is
 repeated here so that no decision of this file is made for a translation the step would have refused.
 
-意味: 入力の変換が、変換の段が自分の結果について確かめること（`Delivered.Checked`）を満たすか。変換が断ったはずのものについては何も
+Its input tables have to be the declared ones, too (`declaredInputs`).
+
+意味: 入力の変換が、変換の段が自分の結果について確かめること（`Delivered.Checked`）を満たし、その入力テーブルがプロジェクトの宣言どおりか。変換が断ったはずのものについては何も
 判定しないように、ここでもう一度確かめる。 -/
-def deliverable (i : Input) : Bool := decide i.translation.Checked
+def deliverable (i : Input) : Bool := decide i.translation.Checked && declaredInputs i
 
 /-- 意味: 実行のデータの項についてのカーネルの答えのうち、「はい」でないものの説明（最初のもの）。
 すべて「はい」なら「なし」。 -/
@@ -661,13 +679,14 @@ def certificateFailure (c : Certificates) : Option String :=
     | .yes => none
     | .no => some ("the kernel did not confirm " ++ what)
     | .failed d => some ("the kernel could not be asked about " ++ what ++ ": " ++ d)
-  (((ofCheck "the term built for the model of this run" c.model).orElse fun _ =>
+  ((((ofCheck "the term built for the model of this run" c.model).orElse fun _ =>
     ofCheck "the requirement systems as they were read from the project" c.systems).orElse fun _ =>
     ofCheck "the evidence as it was read from the project" c.evidence).orElse fun _ =>
-    ofCheck "the contracts as they were read from the project, or the types of the queries under them" c.declared
+    ofCheck "the contracts as they were read from the project, or the types of the queries under them" c.declared).orElse fun _ =>
+    ofCheck "the schemas of the external input tables as they were read from the project" c.schemas
 
 /-- 意味: 報告を作る前に実行を終わらせる事情。検査そのものが失敗した（処理の失敗、終了コード 5）、
-実行のデータの項（モデル、読み取った要件体系と証拠）をカーネルが確かめなかった（処理の失敗、
+実行のデータの項（モデル、読み取った要件体系・証拠・契約・入力テーブルの宣言）をカーネルが確かめなかった（処理の失敗、
 終了コード 5）、入力の変換が `Translate.step` の渡すものでない（処理の失敗、終了コード 5。`step` の
 成功した値を渡す限り起こらない）、作成者の要件か命題が正常実行のための識別子を使っている（入力が
 使えない、終了コード 3）、要件の文を読み取れないか、仕様の述べる出力の列に問題がある（入力が使えない、終了コード 3。列が無い、名前が空、
@@ -1019,16 +1038,16 @@ theorem fault_none_statements (i : Input) (h : fault i = none) (n : Lean.Name)
     · rename_i hs; simp [hs]
     · cases this
 
-/-- 題名: 終了コード 0 のとき、モデル・要件体系・証拠・契約の 4 つの証明書をカーネルがすべて確かめている
+/-- 題名: 終了コード 0 のとき、モデル・要件体系・証拠・契約・入力テーブルの宣言の 5 つの証明書をカーネルがすべて確かめている
 
 **Exit code 0 is reached only when the kernel confirmed the terms the program built
 for the data of the run**: the model term (its tree is the tree literal of the model of
-this run), the contracts and the types under them (`certDeclared`), and the reading of the requirement systems and of the evidence (the trees of the
+this run), the contracts and the types under them (`certDeclared`), and the reading of the requirement systems, of the evidence and of the declared schemas (the trees of the
 project's constants are the tree literals of what was read).
 
 **終了コード 0 になるのは、実行のデータについてプログラムが組み立てた項を、カーネルが確かめたとき
 だけである。** モデルの項（その木が、今回の実行のモデルの木のリテラルと等しいこと）と、要件体系と
-証拠の読み取り（プロジェクトの定数の木が、読み取った値の木のリテラルと等しいこと）、契約と型付け（`certDeclared`）の 4 つとも、
+証拠の読み取り（プロジェクトの定数の木が、読み取った値の木のリテラルと等しいこと）、入力テーブルの宣言の読み取り（同じく木が等しいこと）、契約と型付け（`certDeclared`）の 5 つとも、
 答えが「はい」である。
 
 変数:
@@ -1036,7 +1055,7 @@ project's constants are the tree literals of what was read).
 * `L` — ライブラリ。例: `libOf i.consts` -/
 theorem established_certified (i : Input) (L : Project)
     (h : Cli.exitCode (outcomeWith i L) = 0) :
-    i.certificates = ⟨.yes, .yes, .yes, .yes⟩ := by
+    i.certificates = ⟨.yes, .yes, .yes, .yes, .yes⟩ := by
   unfold outcomeWith at h
   cases hf : fault i with
   | some o =>
@@ -1044,9 +1063,9 @@ theorem established_certified (i : Input) (L : Project)
     exact absurd h (fault_exit i o hf)
   | none =>
     have hc := (fault_none i hf).2.2
-    rcases hi : i.certificates with ⟨m, s, e, d⟩
+    rcases hi : i.certificates with ⟨m, s, e, d, t⟩
     rw [hi] at hc
-    cases m <;> cases s <;> cases e <;> cases d <;> simp [certificateFailure, Option.orElse] at hc ⊢
+    cases m <;> cases s <;> cases e <;> cases d <;> cases t <;> simp [certificateFailure, Option.orElse] at hc ⊢
 
 /-- 題名: 製品の検証が終了コード 0 で終わるなら、検証が成立する条件がすべて満たされている
 
@@ -1080,7 +1099,22 @@ theorem established_deliverable (i : Input) (L : Project) (h : Cli.exitCode (out
   | some o =>
     rw [hf] at h
     exact absurd h (fault_exit i o hf)
-  | none => simpa [deliverable] using (fault_none i hf).1
+  | none => exact of_decide_eq_true (Bool.and_eq_true_iff.1 (fault_none i hf).1).1
+
+/-- 題名: 終了コード 0 のとき、変換が渡したどの外部入力テーブルの宣言も、プロジェクトから読み取った宣言の中の、そのテーブルのただ 1 つの宣言である
+
+変数:
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの定義。例: `libOf i.consts`
+* `t` — 閉包が読む外部入力テーブルの宣言。例: `raw.orders` の 6 列 -/
+theorem established_inputs (i : Input) (L : Project) (h : Cli.exitCode (outcomeWith i L) = 0) :
+    ∀ t ∈ i.translation.inputs, i.declared.filter (·.table = t.table) = [t] := by
+  unfold outcomeWith at h
+  cases hf : fault i with
+  | some o =>
+    rw [hf] at h
+    exact absurd h (fault_exit i o hf)
+  | none => exact fun t ht => of_decide_eq_true (List.all_eq_true.1 (Bool.and_eq_true_iff.1 (fault_none i hf).1).2 t ht)
 
 /-- **A proof the checkers accept is a theorem the fact table accepts.** If the kernel
 checker and the audit of a run accept the identity `prf` for the goal `g`, then some item

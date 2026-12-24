@@ -738,12 +738,14 @@ formal model. What it rests on and does not establish:
   (`Spec.systemsTree`, `Spec.evidenceTree`, with `systemsTree_injective` and
   `evidenceTree_injective`; the descriptions for people of a requirement system are not
   read and not in the tree, and the outcome does not depend on them:
-  `Verify.outcome_of_systemTree`); a certificate the kernel does not accept ends the run as a
+  `Verify.outcome_of_systemTree`), the reading of the declared schemas of the external input tables likewise
+  (`Verify.schemasTree`, `Verify.schemasTree_injective`), and the data of the contracts the closure
+  uses are compared with the constant itself (`Verify.certDeclared`); a certificate the kernel does not accept ends the run as a
   failure (`Verify.certificateFailure`, `Verify.established_certified`). What stays
   trusted of the quoting, exactly: (a) `Verifier.quoteTree`, which writes a tree of
   numbers, texts and lists as a term; (b) that the compiled code computes
-  `Model.toTree`, `Spec.systemsTree` and `Spec.evidenceTree` of the values of the run as
-  the definitions say; (c) that the constants of statements and assumptions are named by
+  `Model.toTree`, `Spec.systemsTree`, `Spec.evidenceTree` and `Verify.schemasTree` of the values of the run as
+  the definitions say; (c) that the constants of statements, assumptions, contracts and schemas are named by
   `Expr.const n []`, and the few fixed applications that put the questions together
   (`Verifier.Kernel.certGoalExpr`, `bridgeExpr`, `certificate`, `sameValue`); (d) that
   the answers of the kernel are carried into the fact table and the certificates
@@ -1013,8 +1015,15 @@ formal model. What it rests on and does not establish:
   exchange").
 * **Identity of the declared schemas.** `Translate.step` computes the digest of the
   declared schemas from the declarations it read (the bytes of the document
-  `Schema.toJson` writes) and refuses a hand-over that claims another. That the document
-  handed over is what the model generator read from the project is not checked.
+  `Schema.toJson` writes) and refuses a hand-over that claims another. The step does not see
+  the project. The verifier reads the constant again, requires the same digest, and the kernel
+  confirms that what was read is what the constant says; every input table of the translation has
+  to be the one declaration of that table in it (`Verify.declaredInputs`, `Verify.verified_schemas`).
+  A mismatch ends the run as a failure (5). `check --artifact proof` and `instruct --task prove` go
+  through the same certificate. Still trusted there: `quoteTree` and the compiled code that computes
+  the tree, and that the constant is named by its name. `translate` and `assess` ask no kernel: that what they deliver rests on
+  the schemas (and the data of the contracts) the project declares is trusted to the reading
+  (`Generator.Schemas`, `Generator.Contracts`); neither establishes a verification.
 * **Resource limits of `translate`.** `Translate.proceed?` states the limits of the run
   and the end of a run a limit stops; stopping the started programs and the analyzer at
   the limit is done by the shell and is not proved. The memory of the analyzer module is

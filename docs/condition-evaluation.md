@@ -151,6 +151,7 @@
 | REQ-08 の 12 | 前提は、自身が宣言したテーブルだけについて述べる | 11 | 覆っている | 利用シーンを書いた | 証明済み |  | ＋`Premise.holds_congr`、`asDenote_congr` |
 | REQ-08 の 13 | 検証が成立したなら、明示された前提はどれも定義されていて、検証対象の正当な入力だけを宣言している | 12 | 覆っている | 利用シーンを書いた | 証明済み |  | `verify_assumptions_scoped`、`verify_assumptions_inputs_only` |
 | REQ-08 の 14 | 正当な入力でないテーブルを宣言した前提を持つ仕様の検証は成立せず、ほかに先に終わる事情が無ければ、入力が使えない（終了コード 3）として終わる | 13 | 覆っている（限界あり） | 文を、命題が述べる範囲に合わせた | 証明済み | どの前提のどのテーブルかを挙げる診断の一覧（assumptionScopeViolations）は定義にあるだけで、その内容を述べる命題は挙げていない。 | `assumption_outside_inputs_rejected`、`assumption_scope_unusable` |
+| REQ-08 の 15 | 検証が成立したなら、証明目標が置いた外部入力テーブルの宣言は、プロジェクトがそのテーブルについて書いた宣言と同じである | 無し | ― | 新しい条件。独立レビューが見つけた、宣言の読み取りへの信頼を無くした | 証明済み |  | ＋`Verify.verified_schemas`、＋`Verify.schemasTree_injective`、＋`Verify.uncertified_exit` |
 
 ### REQ-11
 

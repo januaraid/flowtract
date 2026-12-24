@@ -137,11 +137,12 @@ reading_phrase vvExpectedProof (x : Verify.Expected) : "{x}のうち、証明の
   note "反例の証拠では、反例の定理が持つべき型。" := x.proof
 reading_phrase vvPropositionOf (s : Spec.System) (e : Spec.Evidence) : "{s}の中で{e}が指す命題（無ければ値なし）"
   note "識別子と種類が同じ、検証の対象になる最初の命題。作成者の命題と、Flowtract が加える正常実行の命題から探す。" := Verify.propositionOf s e
-reading_phrase vvAllCertified (i : Verify.Input) : "{i}では、モデル・要件体系・証拠の木の照合と、契約と型付けの確認のどれについても、カーネルの答えが肯定である"
-  := i.certificates = ⟨.yes, .yes, .yes, .yes⟩
-reading_phrase vvCertificatesMk (a b c d : Verify.Check) :
-    "モデルの木について：{a}、要件体系の木について：{b}、証拠の木について：{c}、契約と型付けについて：{d}というカーネルの答えの組" := Verify.Certificates.mk a b c d
+reading_phrase vvAllCertified (i : Verify.Input) : "{i}では、モデル・要件体系・証拠・入力テーブルの宣言の木の照合と、契約と型付けの確認のどれについても、カーネルの答えが肯定である"
+  := i.certificates = ⟨.yes, .yes, .yes, .yes, .yes⟩
+reading_phrase vvCertificatesMk (a b c d e : Verify.Check) :
+    "モデルの木について：{a}、要件体系の木について：{b}、証拠の木について：{c}、契約と型付けについて：{d}、入力テーブルの宣言について：{e}というカーネルの答えの組" := Verify.Certificates.mk a b c d e
 reading_phrase vvCertificatesDeclared (c : Verify.Certificates) : "{c}のうち、契約と型付けについての答え" := c.declared
+reading_phrase vvCertificatesSchemas (c : Verify.Certificates) : "{c}のうち、入力テーブルの宣言についての答え" := c.schemas
 reading_phrase vvEntryRefutationHolds (i : Verify.Input) (L : Verify.Project) (e : Verify.Entry) :
     "{i}が{e}に求めた反例の命題は、{L}のもとで実際に成り立つ"
   note "今回の実行がその証拠に求める反例の命題を、今回の実行のモデルの木と、プログラムが読み取ったデータの木で述べた形が成り立つこと。カーネルの答えが正しいという仮定にあたる。" := e.RefutationHolds i L
@@ -151,7 +152,7 @@ reading_phrase vvGoalTermRefuted (cs : List Spec.ConstInfo) (L : Verify.Project)
 reading_phrase vvCheckers (i : Verify.Input) (L : Verify.Project) : "{i}の、{L}を使う検査器の一式"
   note "証明の受理、公理の監査、充足可能性、反例の確認を、事実の表から答える。前提の矛盾の証明は受理しない。定義集は L に、実行が自分で置く前提（スキーマ、契約、容量）を加えたもの。" := Verify.checkers i L
 reading_phrase vvFactsHold (i : Verify.Input) (L : Verify.Project) : "{i}について、{L}のもとで、カーネルの答えはどれも正しい"
-  note "受理した証明と充足可能性の定理が、問うた目標を証明していることと、契約と型付けの確認の答えが正しいこと。証明の検査に置く信頼の全部である。" := Verify.FactsHold i L
+  note "受理した証明と充足可能性の定理が、問うた目標を証明していることと、契約と型付けの確認、入力テーブルの宣言の木の照合の答えが正しいこと。証明の検査に置く信頼の全部である。" := Verify.FactsHold i L
 reading_noun vvProject : "プロジェクトの定義の全体" note "要件の文と前提の定義集に、契約の定数を加えたもの。" := Verify.Project
 reading_phrase vvProjectContracts (L : Verify.Project) : "{L}の契約の定数" := L.contracts
 reading_phrase vvProjectLib (L : Verify.Project) : "{L}から作る、要件の文と前提の定義集" := L.toReqLib

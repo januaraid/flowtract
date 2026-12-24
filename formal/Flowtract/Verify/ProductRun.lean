@@ -692,19 +692,19 @@ theorem checkFailure_exit (i : Input) (L : Project) (d : String) (h : checkFailu
     Cli.exitCode (outcomeWith i L) = 5 ∧ ∀ r, outcomeWith i L ≠ .verified r := by
   simp [outcomeWith, fault, h, Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
 
-/-- 題名: モデル・要件体系・証拠・契約の宣言のどれかをカーネルが確かめなければ、終了コード 5 で終わり、報告を持たない
+/-- 題名: モデル・要件体系・証拠・契約の宣言・入力テーブルの宣言のどれかをカーネルが確かめなければ、終了コード 5 で終わり、報告を持たない
 
 変数:
 * `i` — 検証の入力
 * `L` — ライブラリ
 * `r` — 報告 -/
-theorem uncertified_exit (i : Input) (L : Project) (h : i.certificates ≠ ⟨.yes, .yes, .yes, .yes⟩) :
+theorem uncertified_exit (i : Input) (L : Project) (h : i.certificates ≠ ⟨.yes, .yes, .yes, .yes, .yes⟩) :
     Cli.exitCode (outcomeWith i L) = 5 ∧ ∀ r, outcomeWith i L ≠ .verified r := by
   have hc : certificateFailure i.certificates ≠ none := by
     intro hn; apply h
-    rcases hi : i.certificates with ⟨m, s, e, d⟩
+    rcases hi : i.certificates with ⟨m, s, e, d, t⟩
     rw [hi] at hn
-    cases m <;> cases s <;> cases e <;> cases d <;> simp [certificateFailure, Option.orElse] at hn ⊢
+    cases m <;> cases s <;> cases e <;> cases d <;> cases t <;> simp [certificateFailure, Option.orElse] at hn ⊢
   unfold outcomeWith fault
   cases checkFailure i with
   | some d => simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
