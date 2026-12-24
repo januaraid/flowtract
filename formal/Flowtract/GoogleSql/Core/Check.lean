@@ -348,10 +348,10 @@ structure Decls where
 
 def Decls.contract? (D : Decls) (f : Callee) : Option Contract := D.contracts.find? fun c => c.callee = f
 
-/-- Types whose values GROUP BY, DISTINCT, MIN, MAX and COUNT(DISTINCT) compare. FLOAT64 is left
-out: `0` and `-0` are equal there and NaN is equal to itself. -/
+/-- Types whose values GROUP BY, DISTINCT, MIN, MAX and COUNT(DISTINCT) compare, and in which equal values are the same.
+FLOAT64 is left out: `0` and `-0` are equal there and NaN is equal to itself. So is INTERVAL: 1 month equals 30 days. -/
 def SqlType.groupable : SqlType → Bool
-  | .bool | .int64 | .string | .date | .timestamp => true
+  | .bool | .int64 | .string | .date | .timestamp | .numeric | .bignumeric | .bytes | .time | .datetime | .range _ => true
   | _ => false
 
 def SqlType.isArray : SqlType → Bool

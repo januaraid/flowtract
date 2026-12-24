@@ -72,17 +72,19 @@ theorem stripKind_some {k s : String} (h : stripKind k = some s) : "TYPE_" ++ s 
   · cases h
 
 /-- The parts of a type: kind, element type, fields, enum. -/
-abbrev TyData := String × Option Ty × Option (List (String × Ty)) × Option (String × String)
+abbrev TyData := String × Option Ty × Option (List (String × Ty)) × Option (String × String) × Option Ty
 
 /-- 意味: 型の部品から型を作る。種類の名前と、書かれている中身が合わなければ不整合。 -/
 def tyOf : TyData → V Ty
-  | (k, some e, none, none) =>
+  | (k, some e, none, none, none) =>
     if k = "TYPE_ARRAY" then .ok (.array e) else refuse (.inconsistent "TypeProto" "not an array")
-  | (k, none, some fs, none) =>
+  | (k, none, some fs, none, none) =>
     if k = "TYPE_STRUCT" then .ok (.struct fs) else refuse (.inconsistent "TypeProto" "not a struct")
-  | (k, none, none, some (n, f)) =>
+  | (k, none, none, some (n, f), none) =>
     if k = "TYPE_ENUM" then .ok (.enum n f) else refuse (.inconsistent "TypeProto" "not an enum")
-  | (k, none, none, none) =>
+  | (k, none, none, none, some e) =>
+    if k = "TYPE_RANGE" then .ok (.range e) else refuse (.inconsistent "TypeProto" "not a range")
+  | (k, none, none, none, none) =>
     match stripKind k with
     | some s => .ok (.simple s)
     | none => refuse (.inconsistent "TypeProto" ("the kind " ++ k))
@@ -90,14 +92,16 @@ def tyOf : TyData → V Ty
 
 /-- The parts of a type, written back. -/
 def tyBack : Ty → TyData
-  | .simple s => ("TYPE_" ++ s, none, none, none)
-  | .array e => ("TYPE_ARRAY", some e, none, none)
-  | .struct fs => ("TYPE_STRUCT", none, some fs, none)
-  | .enum n f => ("TYPE_ENUM", none, none, some (n, f))
+  | .simple s => ("TYPE_" ++ s, none, none, none, none)
+  | .array e => ("TYPE_ARRAY", some e, none, none, none)
+  | .struct fs => ("TYPE_STRUCT", none, some fs, none, none)
+  | .enum n f => ("TYPE_ENUM", none, none, some (n, f), none)
+  | .range e => ("TYPE_RANGE", none, none, none, some e)
 
 theorem tyOf_back (d : TyData) (t : Ty) (h : tyOf d = .ok t) : tyBack t = d := by
   unfold tyOf at h
   split at h
+  · split at h <;> cases h; simp_all [tyBack]
   · split at h <;> cases h; simp_all [tyBack]
   · split at h <;> cases h; simp_all [tyBack]
   · split at h <;> cases h; simp_all [tyBack]
@@ -124,7 +128,8 @@ def tyRule : Nat → Rule Msg Ty
         fMsg? _ "struct_type" (message "StructTypeProto" (fMsgs _ "field"
           (message "StructFieldProto" (fStr _ "field_name" ** fMsg _ "field_type" (tyRule n))))) **
         fMsg? _ "enum_type" (message "EnumTypeProto"
-          (fStr _ "enum_name" ** fStr _ "enum_file_name")))).comp
+          (fStr _ "enum_name" ** fStr _ "enum_file_name")) **
+        fMsg? _ "range_type" (message "RangeTypeProto" (fMsg _ "element_type" (tyRule n))))).comp
       (Rule.build tyOf tyBack tyOf_back)
 
 /-- The rule for a type at any depth a decoded message can have. -/
@@ -152,34 +157,38 @@ def valueBase (env : Env) : Rule Msg Ty :=
 
 /-- The parts of a value: at most one is present. -/
 abbrev LitData := Option Int × Option Bool × Option UInt64 × Option String × Option Int ×
-  Option Int × Option (List Lit) × Option (List Lit) × Option String
+  Option Int × Option (List Lit) × Option (List Lit) × Option String × Option Encoded × Option (Lit × Lit)
 
 /-- 意味: 値の部品から定数を作る。どれも無ければ NULL、2 つ以上あれば不整合。 -/
 def litOf : LitData → V Lit
-  | (none, none, none, none, none, none, none, none, none) => .ok .null
-  | (some i, none, none, none, none, none, none, none, none) => .ok (.int i)
-  | (none, some b, none, none, none, none, none, none, none) => .ok (.bool b)
-  | (none, none, some d, none, none, none, none, none, none) => .ok (.double d)
-  | (none, none, none, some s, none, none, none, none, none) => .ok (.string s)
-  | (none, none, none, none, some d, none, none, none, none) => .ok (.date d)
-  | (none, none, none, none, none, some e, none, none, none) => .ok (.enum e)
-  | (none, none, none, none, none, none, some a, none, none) => .ok (.array a)
-  | (none, none, none, none, none, none, none, some a, none) => .ok (.struct a)
-  | (none, none, none, none, none, none, none, none, some j) => .ok (.json j)
+  | (none, none, none, none, none, none, none, none, none, none, none) => .ok .null
+  | (some i, none, none, none, none, none, none, none, none, none, none) => .ok (.int i)
+  | (none, some b, none, none, none, none, none, none, none, none, none) => .ok (.bool b)
+  | (none, none, some d, none, none, none, none, none, none, none, none) => .ok (.double d)
+  | (none, none, none, some s, none, none, none, none, none, none, none) => .ok (.string s)
+  | (none, none, none, none, some d, none, none, none, none, none, none) => .ok (.date d)
+  | (none, none, none, none, none, some e, none, none, none, none, none) => .ok (.enum e)
+  | (none, none, none, none, none, none, some a, none, none, none, none) => .ok (.array a)
+  | (none, none, none, none, none, none, none, some a, none, none, none) => .ok (.struct a)
+  | (none, none, none, none, none, none, none, none, some j, none, none) => .ok (.json j)
+  | (none, none, none, none, none, none, none, none, none, some e, none) => .ok (.encoded e)
+  | (none, none, none, none, none, none, none, none, none, none, some (a, b)) => .ok (.range a b)
   | _ => refuse (.inconsistent "ValueProto" "more than one value")
 
 /-- The parts of a constant, written back. -/
 def litBack : Lit → LitData
-  | .null => (none, none, none, none, none, none, none, none, none)
-  | .int i => (some i, none, none, none, none, none, none, none, none)
-  | .bool b => (none, some b, none, none, none, none, none, none, none)
-  | .double d => (none, none, some d, none, none, none, none, none, none)
-  | .string s => (none, none, none, some s, none, none, none, none, none)
-  | .date d => (none, none, none, none, some d, none, none, none, none)
-  | .enum e => (none, none, none, none, none, some e, none, none, none)
-  | .array a => (none, none, none, none, none, none, some a, none, none)
-  | .struct a => (none, none, none, none, none, none, none, some a, none)
-  | .json j => (none, none, none, none, none, none, none, none, some j)
+  | .null => (none, none, none, none, none, none, none, none, none, none, none)
+  | .int i => (some i, none, none, none, none, none, none, none, none, none, none)
+  | .bool b => (none, some b, none, none, none, none, none, none, none, none, none)
+  | .double d => (none, none, some d, none, none, none, none, none, none, none, none)
+  | .string s => (none, none, none, some s, none, none, none, none, none, none, none)
+  | .date d => (none, none, none, none, some d, none, none, none, none, none, none)
+  | .enum e => (none, none, none, none, none, some e, none, none, none, none, none)
+  | .array a => (none, none, none, none, none, none, some a, none, none, none, none)
+  | .struct a => (none, none, none, none, none, none, none, some a, none, none, none)
+  | .json j => (none, none, none, none, none, none, none, none, some j, none, none)
+  | .encoded e => (none, none, none, none, none, none, none, none, none, some e, none)
+  | .range a b => (none, none, none, none, none, none, none, none, none, none, some (a, b))
 
 /-- A theorem of its own, not a proof inside `litRule`: what a recursive definition contains is read
 for the semantics digest, and this case split alone has more than a million nodes. -/
@@ -187,8 +196,18 @@ theorem litOf_back (d : LitData) (l : Lit) (h : litOf d = .ok l) : litBack l = d
   unfold litOf at h
   split at h <;> cases h <;> rfl
 
-/-- 意味: 値（`ValueProto`）の規則。TIMESTAMP の値には規則が無い: 時刻に依存する定数は、タイムゾーンの
-データの違いが解消するまで対応範囲に入れない。 -/
+/-- 意味: 解析器の書き方のまま残す値の項目と、その値の型。 -/
+def encodedFields : List (String × String) :=
+  [("bytes_value", "BYTES"), ("timestamp_value", "TIMESTAMP"), ("datetime_value", "DATETIME"), ("time_value", "TIME"),
+    ("geography_value", "GEOGRAPHY"), ("numeric_value", "NUMERIC"), ("bignumeric_value", "BIGNUMERIC"), ("interval_value", "INTERVAL")]
+
+/-- A value kept as it is written, fields with their defaults left out. -/
+def encodedRule : Rule (String × Val) Encoded where
+  parse x := .ok ⟨x.1, eraseVal x.2⟩
+  write e := (e.field, e.value)
+  sound x e h := by cases Except.ok.inj h; rfl
+
+/-- 意味: 値（`ValueProto`）の規則。 -/
 def litRule : Nat → Rule Msg Lit
   | 0 => tooDeep
   | n + 1 =>
@@ -201,7 +220,9 @@ def litRule : Nat → Rule Msg Lit
         (fOpt _ "enum_value").andThen (Rule.opt (vInt "ValueProto" "enum_value")) **
         fMsg? _ "array_value" (message "ValueProto.Array" (fMsgs _ "element" (litRule n))) **
         fMsg? _ "struct_value" (message "ValueProto.Struct" (fMsgs _ "field" (litRule n))) **
-        (fOpt _ "json_value").andThen (Rule.opt (vStr "ValueProto" "json_value")))).comp
+        (fOpt _ "json_value").andThen (Rule.opt (vStr "ValueProto" "json_value")) **
+        (fOne _ (encodedFields.map (·.1))).andThen (Rule.opt encodedRule) **
+        fMsg? _ "range_value" (message "ValueProto.Range" (fMsg _ "start" (litRule n) ** fMsg _ "end" (litRule n))))).comp
       (Rule.build litOf litBack litOf_back)
 
 mutual
@@ -214,7 +235,9 @@ def Lit.fits : Ty → Lit → Bool
   | .simple k, .string _ => k == "STRING"
   | .simple k, .date _ => k == "DATE"
   | .simple k, .json _ => k == "JSON"
+  | .simple k, .encoded e => encodedFields.lookup e.field == some k
   | .enum _ _, .enum _ => true
+  | .range t, .range a b => a.fits t && b.fits t
   | .array t, .array ls => Lit.allFit t ls
   | .struct fs, .struct ls => Lit.fieldsFit fs ls
   | _, _ => false

@@ -4,7 +4,7 @@ import Flowtract.GoogleSql.Core.Fn
 # Flowtract.GoogleSql.Core.Sort — order of values, and a sort the kernel can run
 
 GoogleSQL orders NULL before every value (ascending), FALSE before TRUE, texts by code points,
-NaN before every other FLOAT64. ARRAY, STRUCT and JSON are not orderable; here they are put
+NaN before every other FLOAT64. ARRAY, STRUCT, JSON and GEOGRAPHY are not orderable; here they are put
 after everything else and are equal to one another, so that the relation is total. The
 conversion refuses them as order keys.
 -/
@@ -17,6 +17,15 @@ def floatKey (x : Float.Model) : Int :=
   else if x.toBits.toNat < 9223372036854775808 then x.toBits.toNat
   else -((x.toBits.toNat : Int) - 9223372036854775808)
 
+/-- Bytes as a text of the characters 0 to 255: the order of texts is the order of the bytes. -/
+def bytesKey (bs : List UInt8) : String := String.ofList (bs.map fun b => Char.ofNat b.toNat)
+
+/-- The bounds of a range in one number: no beginning is before every beginning, no end after every end. The numbers of
+the three types lie within 2⁵⁹ on both sides. -/
+def rangeKey (start stop : Option Int) : Int :=
+  (match start with | none => 0 | some a => a + 576460752303423489) * 2305843009213693952 +
+    (match stop with | none => 2305843009213693951 | some b => b + 576460752303423488)
+
 /-- A key that orders the values: kind, number, text. -/
 def Value.key : Value → Nat × Int × String
   | none => (0, 0, "")
@@ -26,7 +35,14 @@ def Value.key : Value → Nat × Int × String
   | some (.str s) => (4, 0, s)
   | some (.timestamp t) => (5, t, "")
   | some (.float x) => (6, floatKey x, "")
-  | some (.arr _) | some (.struct _) | some (.json _) => (7, 0, "")
+  | some (.numeric n) => (8, n, "")
+  | some (.bignumeric n) => (9, n, "")
+  | some (.bytes bs) => (10, 0, bytesKey bs)
+  | some (.time t) => (11, t, "")
+  | some (.datetime t) => (12, t, "")
+  | some (.interval m d u) => (13, intervalMicros m d u, "")
+  | some (.range a b) => (14, rangeKey a b, "")
+  | some (.arr _) | some (.struct _) | some (.json _) | some (.geography _) => (7, 0, "")
 
 /-- `a ≤ b` in ascending order, NULL first. -/
 def Value.le (a b : Value) : Bool :=

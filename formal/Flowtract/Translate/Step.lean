@@ -186,6 +186,8 @@ mutual
 def colType : SqlType → Schema.ColType
   | .bool => .bool | .int64 => .int64 | .float64 => .float64 | .string => .string
   | .date => .date | .timestamp => .timestamp | .json => .json
+  | .numeric => .numeric | .bignumeric => .bignumeric | .bytes => .bytes | .time => .time | .datetime => .datetime | .interval => .interval | .geography => .geography
+  | .range .date => .range .date | .range .datetime => .range .datetime | .range .timestamp => .range .timestamp
   | .array t => colType t
   | .struct fs => .struct (colFields fs)
 def colFields : List (String × SqlType) → List Schema.Field

@@ -88,7 +88,8 @@ theorem Datum.write_asIs : ∀ (d : Datum) (t : SqlType), t.storedAsIs = true �
     rw [SqlType.allStoredAsIs_all] at h
     unfold Datum.write
     rw [Datum.writeFields_asIs xs _ h]; rfl
-  | .bool _, t, _ | .int _, t, _ | .float _, t, _ | .str _, t, _ | .date _, t, _ | .timestamp _, t, _ | .json _, t, _ => by
+  | .bool _, t, _ | .int _, t, _ | .float _, t, _ | .str _, t, _ | .date _, t, _ | .timestamp _, t, _ | .json _, t, _
+  | .numeric _, t, _ | .bignumeric _, t, _ | .bytes _, t, _ | .time _, t, _ | .datetime _, t, _ | .interval .., t, _ | .geography _, t, _ | .range .., t, _ => by
     cases t <;> rfl
 theorem Datum.writeFields_asIs : ∀ (xs : List (Option Datum)) (ts : List SqlType), ts.all SqlType.storedAsIs = true →
     Datum.writeFields xs ts = some xs
@@ -143,7 +144,8 @@ theorem Datum.write_again : ∀ (d d' : Datum) (t : SqlType), d.write t = some d
     unfold Datum.write
     rw [Datum.writeFields_again xs ys _ hy]; rfl
   | .bool _, d', t, h | .int _, d', t, h | .float _, d', t, h | .str _, d', t, h | .date _, d', t, h
-  | .timestamp _, d', t, h | .json _, d', t, h => by cases t <;> cases h <;> rfl
+  | .timestamp _, d', t, h | .json _, d', t, h
+  | .numeric _, d', t, h | .bignumeric _, d', t, h | .bytes _, d', t, h | .time _, d', t, h | .datetime _, d', t, h | .interval .., d', t, h | .geography _, d', t, h | .range .., d', t, h => by cases t <;> cases h <;> rfl
 theorem Datum.writeElems_again : ∀ (xs ys : List (Option Datum)) (t : SqlType), Datum.writeElems xs t = some ys →
     Datum.writeElems ys t = some ys
   | [], ys, t, h => by unfold Datum.writeElems at h; cases h; unfold Datum.writeElems; rfl
@@ -200,7 +202,8 @@ theorem Datum.write_typed : ∀ (d d' : Datum) (t : SqlType), d.HasType t → d.
     unfold Datum.HasType at ht ⊢
     exact Datum.writeFields_typed xs ys _ ht hy
   | .bool _, d', t, ht, h | .int _, d', t, ht, h | .float _, d', t, ht, h | .str _, d', t, ht, h | .date _, d', t, ht, h
-  | .timestamp _, d', t, ht, h | .json _, d', t, ht, h => by cases t <;> cases h <;> exact ht
+  | .timestamp _, d', t, ht, h | .json _, d', t, ht, h
+  | .numeric _, d', t, ht, h | .bignumeric _, d', t, ht, h | .bytes _, d', t, ht, h | .time _, d', t, ht, h | .datetime _, d', t, ht, h | .interval .., d', t, ht, h | .geography _, d', t, ht, h | .range .., d', t, ht, h => by cases t <;> cases h <;> exact ht
 theorem Datum.writeElems_typed : ∀ (xs ys : List (Option Datum)) (t : SqlType), Datum.AllHaveType xs t →
     Datum.writeElems xs t = some ys → ys.length = xs.length ∧ Datum.AllHaveType ys t
   | [], ys, t, _, h => by unfold Datum.writeElems at h; cases h; exact ⟨rfl, trivial⟩

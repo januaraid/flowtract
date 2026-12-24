@@ -50,10 +50,8 @@ reading_phrase treeNameReasons (p : Tree.Spellings) (sql : String) (m : Proto.Ms
 
 /-! ## Constants as they are written -/
 
-reading_phrase constantText (d : Bool) (s : List Char) : "文字の並び{s}は、受け入れる定数の書き方である（日付と時刻の定数を許すか：{d}）" := Tree.ConstantText d s
-reading_phrase isWrittenWords (d : Bool) (s : String) : "{s}の全体が、受け入れる定数の書き方かどうか（日付と時刻の定数を許すか：{d}）" := Tree.isWritten d s
-reading_phrase frontRun {G : List Char → Prop} (f : Tree.Front G) (s : List Char) : "{f}が{s}の先頭を読み取った残り（読み取れなければ値なし）" := f.run s
-reading_phrase frontWritten (d : Bool) (n : Nat) : "定数の書き方の読み取り（深さは{n}まで、日付と時刻の定数を許すか：{d}）" := Tree.Front.written d n
+reading_phrase constantText (d e : Bool) (s : List Char) : "文字の並び{s}は、受け入れる定数の書き方である（型に日付か時刻が出てくるか：{d}、DATETIME が出てくるか：{e}）" := Tree.ConstantText d e s
+reading_phrase isWrittenWords (d e : Bool) (s : String) : "{s}の全体が、受け入れる定数の書き方かどうか（型に日付か時刻が出てくるか：{d}、DATETIME が出てくるか：{e}）" := Tree.isWritten d e s
 
 /-! ## Rows of the trees -/
 

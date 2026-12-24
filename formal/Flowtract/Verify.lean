@@ -69,7 +69,8 @@ mutual
 def shapeOf : Datum → Schema.Shape
   | .struct vs => .struct (shapesOf vs)
   | .arr vs => .array (shapesOf vs)
-  | .bool _ | .int _ | .float _ | .str _ | .date _ | .timestamp _ | .json _ => .leaf
+  | .bool _ | .int _ | .float _ | .str _ | .date _ | .timestamp _ | .json _ | .numeric _ | .bignumeric _ | .bytes _ | .time _
+  | .datetime _ | .interval .. | .geography _ | .range .. => .leaf
 def shapesOf : List (Option Datum) → List Schema.Shape
   | [] => []
   | none :: vs => .null :: shapesOf vs

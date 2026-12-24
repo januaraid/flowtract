@@ -375,6 +375,14 @@ def typeMsg : SqlType → Msg
   | .date => Analyzer.simpleType "TYPE_DATE"
   | .timestamp => Analyzer.simpleType "TYPE_TIMESTAMP"
   | .json => Analyzer.simpleType "TYPE_JSON"
+  | .numeric => Analyzer.simpleType "TYPE_NUMERIC"
+  | .bignumeric => Analyzer.simpleType "TYPE_BIGNUMERIC"
+  | .bytes => Analyzer.simpleType "TYPE_BYTES"
+  | .time => Analyzer.simpleType "TYPE_TIME"
+  | .datetime => Analyzer.simpleType "TYPE_DATETIME"
+  | .interval => Analyzer.simpleType "TYPE_INTERVAL"
+  | .geography => Analyzer.simpleType "TYPE_GEOGRAPHY"
+  | .range r => Analyzer.rangeType (Analyzer.simpleType ("TYPE_" ++ r.text))
   | .array t => Analyzer.arrayType (typeMsg t)
   | .struct fs => .mk "googlesql.TypeProto"
       [("type_kind", [.enum "TYPE_STRUCT"]),

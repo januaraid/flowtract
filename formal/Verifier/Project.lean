@@ -254,6 +254,18 @@ partial def datum (what : String) (e : Expr) : Except String Datum :=
   | some (``Datum.date, #[n]) => do return .date (← int what n)
   | some (``Datum.timestamp, #[n]) => do return .timestamp (← int what n)
   | some (``Datum.json, #[s]) => do return .json (← text what s)
+  | some (``Datum.numeric, #[n]) => do return .numeric (← int what n)
+  | some (``Datum.bignumeric, #[n]) => do return .bignumeric (← int what n)
+  | some (``Datum.bytes, #[bs]) => do
+    return .bytes (← (← list what bs).mapM fun b => do
+      let (.const ``OfNat.ofNat _, #[_, k, _]) := ((peel b).getAppFn, (peel b).getAppArgs) | notLiteral (what ++ ": a byte (a number up to 255)") b
+      let k ← number what k
+      if k < 256 then return UInt8.ofNat k else notLiteral (what ++ ": a byte (a number up to 255)") b)
+  | some (``Datum.time, #[n]) => do return .time (← int what n)
+  | some (``Datum.datetime, #[n]) => do return .datetime (← int what n)
+  | some (``Datum.interval, #[m, d, u]) => do return .interval (← int what m) (← int what d) (← int what u)
+  | some (``Datum.geography, #[s]) => do return .geography (← text what s)
+  | some (``Datum.range, #[a, b]) => do return .range (← option what (int what) a) (← option what (int what) b)
   | some (``Datum.arr, #[xs]) => do return .arr (← (← list what xs).mapM (value what))
   | some (``Datum.struct, #[xs]) => do return .struct (← (← list what xs).mapM (value what))
   | some (``Datum.float, #[x]) =>

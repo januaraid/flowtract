@@ -58,6 +58,90 @@ def Head.ids (h : Head) : List ColId := h.cols.map (·.id)
 
 /-! ## Types and constants -/
 
+/-! ### Values as the analyzer writes them
+
+The encodings are those of the official source: `ValueProto`, `NumericValue`, `IntervalValue` and `CivilTime`
+(googlesql/public). They are part of what is trusted of the analyzer; `Encoded.datum?` gives no value where the content
+does not have the form. -/
+
+/-- Bytes as a number, the lowest first. -/
+def littleEndian : List UInt8 → Nat
+  | [] => 0
+  | b :: bs => b.toNat + 256 * littleEndian bs
+
+/-- The same in two's complement. -/
+def signedLittleEndian (bs : List UInt8) : Int :=
+  let n := littleEndian bs
+  if 2 * n < 256 ^ bs.length then n else (n : Int) - 256 ^ bs.length
+
+/-- Hours, minutes and seconds as 5, 6 and 6 bits, in seconds. -/
+def packedSeconds (n : Nat) : Option Nat :=
+  let h := n / 4096 % 32
+  let m := n / 64 % 64
+  let s := n % 64
+  if h < 24 ∧ m < 60 ∧ s < 60 then some (h * 3600 + m * 60 + s) else none
+
+/-- Whole microseconds only: BigQuery has no smaller unit. -/
+def microsOfNanos (n : Int) : Option Int :=
+  if 0 ≤ n ∧ n < 1000000000 ∧ n % 1000 = 0 then some (n / 1000) else none
+
+/-- An integer field that is left out where it is 0. -/
+def intField (fs : List (String × List Proto.Val)) (f : String) : Option Int := match fs.lookup f with
+  | none => some 0
+  | some [.int i] => some i
+  | _ => none
+
+/-- 意味: 解析器の書き方で表された値が、どの値か。書き方に合わない中身なら「なし」。
+
+* NUMERIC と BIGNUMERIC — 10⁹ 倍、10³⁸ 倍した整数。下の桁のバイトから順に並べる（2 の補数）。
+* TIME — 時、分、秒を 5、6、6 ビットに、その下の 30 ビットにナノ秒を詰めた数。
+* DATETIME — 年、月、日の下に、時、分、秒を同じように詰めた数と、ナノ秒。
+* TIMESTAMP — 1970-01-01 00:00:00 UTC からの秒と、ナノ秒。
+* INTERVAL — マイクロ秒（8 バイト）、日（4 バイト）、月（4 バイト。最上位のビットが符号）。
+* GEOGRAPHY — 中身の決まりを定めないので、値にしない。 -/
+def Encoded.datum? (e : Encoded) : Option Core.Datum := match e.field, e.value with
+  | "bytes_value", .bytes b => some (.bytes b.toList)
+  | "numeric_value", .bytes b => some (.numeric (signedLittleEndian b.toList))
+  | "bignumeric_value", .bytes b => some (.bignumeric (signedLittleEndian b.toList))
+  | "time_value", .int i =>
+    if i < 0 then none else do
+      let us ← microsOfNanos (i % 1073741824)
+      let s ← packedSeconds (i.toNat / 1073741824)
+      if i.toNat / 1073741824 < 131072 then some (.time (s * 1000000 + us)) else none
+  | "datetime_value", .msg m => do
+    let p ← intField m.fields "bit_field_datetime_seconds"
+    let us ← microsOfNanos (← intField m.fields "nanos")
+    if p < 0 then none else
+      let n := p.toNat
+      let s ← packedSeconds n
+      let y : Nat := n / 67108864
+      let mo : Nat := n / 4194304 % 16
+      let d : Nat := n / 131072 % 32
+      let day := Core.daysFromCivil y mo d
+      if Core.civil day = ((y : Int), (mo : Int), (d : Int)) then some (.datetime (day * Core.dayMicros + s * 1000000 + us)) else none
+  | "timestamp_value", .msg m => do
+    let s ← intField m.fields "seconds"
+    let us ← microsOfNanos (← intField m.fields "nanos")
+    some (.timestamp (s * 1000000 + us))
+  | "interval_value", .bytes b =>
+    let bs := b.toList
+    if bs.length ≠ 16 then none else
+      let mn := littleEndian (bs.drop 12)
+      if mn % 8192 ≠ 0 then none else
+        let months : Int := mn / 8192 % 262144
+        some (.interval (if mn / 2147483648 = 1 then -months else months) (signedLittleEndian ((bs.drop 8).take 4))
+          (signedLittleEndian (bs.take 8)))
+  | _, _ => none
+
+/-- One end of a range; none inside for an end that is not there. -/
+def Lit.bound? : Lit → Option (Option Int)
+  | .null => some none
+  | .date d => some (some d)
+  | .encoded e => match e.datum? with
+    | some (.datetime t) | some (.timestamp t) => some (some t)
+    | _ => none
+  | _ => none
+
 /-- 意味: 定数の値。列挙型の値は SQL の値ではないので「なし」。 -/
 def Lit.value? : Lit → Option Value
   | .null => some none
@@ -68,6 +152,8 @@ def Lit.value? : Lit → Option Value
   | .date d => some (some (.date d))
   | .json t => some (some (.json t))
   | .enum _ => none
+  | .encoded e => e.datum?.map some
+  | .range a b => do some (some (.range (← a.bound?) (← b.bound?)))
   | .array ls => (all ls).map fun vs => some (.arr vs)
   | .struct ls => (all ls).map fun vs => some (.struct vs)
 where

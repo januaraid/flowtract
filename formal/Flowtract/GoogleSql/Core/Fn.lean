@@ -67,6 +67,17 @@ def civil (z : Int) : Int × Int × Int :=
   let m := if mp < 10 then mp + 3 else mp - 9
   (yoe + era * 400 + (if m ≤ 2 then 1 else 0), m, d)
 
+/-- The day of a year, a month and a day of the proleptic Gregorian calendar: `civil` the other way round. A month or a day
+that does not exist gives a day of another date.
+
+意味: 西暦の年、月、日が、1970-01-01 から何日目か。`civil` の逆。 -/
+def daysFromCivil (y m d : Int) : Int :=
+  let y := if m ≤ 2 then y - 1 else y
+  let era := y / 400
+  let yoe := y - era * 400
+  let doy := (153 * ((m + 9) % 12) + 2) / 5 + d - 1
+  era * 146097 + (yoe * 365 + yoe / 4 - yoe / 100 + doy) - 719468
+
 /-- The first day of the month of `d`. -/
 def truncMonth (d : Int) : Int := d - ((civil d).2.2 - 1)
 
@@ -107,26 +118,63 @@ def size? (k : SizeKind) (n : Nat) : Except Err Value :=
 def float? (a b r : Float.Model) : Except Err Value :=
   if r.isInf && !a.isInf && !b.isInf then .error .overflow else .ok (some (.float r))
 
+/-- An INTERVAL in microseconds, a month taken as 30 days and a day as 24 hours: how two of them are compared. -/
+def intervalMicros (months days us : Int) : Int := (months * 30 + days) * dayMicros + us
+
+/-- `a` comes before `b`; the beginning of a range without one is before everything. -/
+def startLt : Option Int → Option Int → Bool
+  | none, none => false
+  | none, some _ => true
+  | some _, none => false
+  | some a, some b => decide (a < b)
+/-- The same for the end; the end of a range without one is after everything. -/
+def stopLt : Option Int → Option Int → Bool
+  | none, _ => false
+  | some _, none => true
+  | some a, some b => decide (a < b)
+
+/-- 意味: RANGE の順序。始まりで比べ、同じなら終わりで比べる。 -/
+def rangeLt (a b a' b' : Option Int) : Bool := startLt a a' || (decide (a = a') && stopLt b b')
+
+/-- Bytes are compared one by one, as numbers. -/
+def bytesLt : List UInt8 → List UInt8 → Bool
+  | _, [] => false
+  | [], _ :: _ => true
+  | a :: as, b :: bs => decide (a.toNat < b.toNat) || (decide (a = b) && bytesLt as bs)
+
 /-- Order of two non-NULL values of one scalar type; `none` for other pairs. Texts by code
 points. A comparison with NaN is FALSE. -/
 def ltD : Datum → Datum → Option Bool
-  | .int a, .int b | .date a, .date b | .timestamp a, .timestamp b => some (decide (a < b))
+  | .int a, .int b | .date a, .date b | .timestamp a, .timestamp b | .numeric a, .numeric b | .bignumeric a, .bignumeric b
+  | .time a, .time b | .datetime a, .datetime b => some (decide (a < b))
+  | .bytes a, .bytes b => some (bytesLt a b)
+  | .interval m d u, .interval m' d' u' => some (decide (intervalMicros m d u < intervalMicros m' d' u'))
+  | .range a b, .range a' b' => some (rangeLt a b a' b')
   | .float a, .float b => some (a.lt b)
   | .bool a, .bool b => some (!a && b)
   | .str a, .str b => some (decide (a < b))
   | _, _ => none
 
 def leD : Datum → Datum → Option Bool
-  | .int a, .int b | .date a, .date b | .timestamp a, .timestamp b => some (decide (a ≤ b))
+  | .int a, .int b | .date a, .date b | .timestamp a, .timestamp b | .numeric a, .numeric b | .bignumeric a, .bignumeric b
+  | .time a, .time b | .datetime a, .datetime b => some (decide (a ≤ b))
+  | .bytes a, .bytes b => some (!bytesLt b a)
+  | .interval m d u, .interval m' d' u' => some (decide (intervalMicros m d u ≤ intervalMicros m' d' u'))
+  | .range a b, .range a' b' => some (!rangeLt a' b' a b)
   | .float a, .float b => some (a.le b)
   | .bool a, .bool b => some (!a || b)
   | .str a, .str b => some (decide (a ≤ b))
   | _, _ => none
 
-/-- Equality of two non-NULL values of one scalar type; `none` for other pairs. ARRAY, STRUCT
-and JSON have rules of their own and are not compared. -/
+/-- Equality of two non-NULL values of one scalar type; `none` for other pairs. ARRAY, STRUCT,
+JSON and GEOGRAPHY have rules of their own and are not compared. Two INTERVAL values are equal if they are as long,
+also where their parts differ (1 month, 30 days). -/
 def eqD : Datum → Datum → Option Bool
-  | .int a, .int b | .date a, .date b | .timestamp a, .timestamp b => some (decide (a = b))
+  | .int a, .int b | .date a, .date b | .timestamp a, .timestamp b | .numeric a, .numeric b | .bignumeric a, .bignumeric b
+  | .time a, .time b | .datetime a, .datetime b => some (decide (a = b))
+  | .bytes a, .bytes b => some (decide (a = b))
+  | .interval m d u, .interval m' d' u' => some (decide (intervalMicros m d u = intervalMicros m' d' u'))
+  | .range a b, .range a' b' => some (decide (a = a' ∧ b = b'))
   | .float a, .float b => some (a.beq b)
   | .bool a, .bool b => some (a == b)
   | .str a, .str b => some (decide (a = b))
@@ -235,7 +283,8 @@ def Fn.app (env : Env) : Fn → List Value → Except Err Value
 
 /-- Types whose values `eq`, `lt` and `le` compare. -/
 def SqlType.comparable : SqlType → Bool
-  | .bool | .int64 | .float64 | .string | .date | .timestamp => true
+  | .bool | .int64 | .float64 | .string | .date | .timestamp | .numeric | .bignumeric | .bytes | .time | .datetime | .interval
+  | .range _ => true
   | _ => false
 
 /-- 意味: 引数の型の並びに対する、関数の結果の型。定めていない組には無い。 -/

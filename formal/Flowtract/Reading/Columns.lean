@@ -24,9 +24,9 @@ namespace Flowtract.Reading
 open Flowtract
 
 /-- 意味: 宣言されたテーブルの、値のモデルの列の名前を、行の値の順に並べたもの。値の意味を持たない型の列
-（NUMERIC など）の名前は入らない。
+（解析器の知らない型など）の名前は入らない。
 
-例: 列が（`order_id` INT64、`weight` NUMERIC、`amount_cents` INT64）なら、`order_id`、`amount_cents`。 -/
+例: 列が（`order_id` INT64、`weight` は解析器の知らない型、`amount_cents` INT64）なら、`order_id`、`amount_cents`。 -/
 def modelNames (t : Schema.Table) : List String :=
   (Translate.modelColumns t).map (·.1.name)
 
@@ -186,7 +186,7 @@ theorem columnsFor_agree {decls : List Schema.Table} {table : String} {names : L
 -- A declared table with a column the value model leaves out between two it keeps.
 #guard
   let t : Schema.Table := { table := "d.raw.orders", columns := [{ name := "order_id", type := .int64 },
-    { name := "weight", type := .numeric }, { name := "amount_cents", type := .int64 }] }
+    { name := "weight", type := .other "MONEY" }, { name := "amount_cents", type := .int64 }] }
   modelNames t == ["order_id", "amount_cents"] && nameAt? (modelNames t) 1 == some "amount_cents" &&
     (nameAt? (modelNames t) 2).isNone && (nameAt? ["a", "a"] 0).isNone
 

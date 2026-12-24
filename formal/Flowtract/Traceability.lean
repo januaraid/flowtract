@@ -1152,12 +1152,12 @@ def requirements : List Entry := [
             "渡された変換は型の検査を通っており（step_checked）、契約の約束の部分は型に関わらないので、証明の対象でも型はそのまま付く（Checked.wellTyped）。",
             "エラー: 入力が宣言に合い、外部の処理が契約に従うなら、渡された変換のどの実行でも、起こりうるエラーは SQL の処理が起こす種類だけである（run_errors_of_sql）。"]] },
         statements := [``Flowtract.GoogleSql.Core.Expr.eval_typed, ``Flowtract.GoogleSql.Core.Rel.answer_typed, ``Flowtract.Translate.step_checked, ``Flowtract.Translate.Delivered.Checked.wellTyped, ``Flowtract.Verify.run_errors_of_sql] },
-      { title := "値の意味論が扱わない型の列（NUMERIC、BYTES など）の中身は、変換が受け付けた文の結果に影響しない",
+      { title := "値の意味論が扱わない型の列（解析器の知らない型など）の中身は、変換が受け付けた文の結果に影響しない",
         description := {
           summary := "入力のテーブルに、Flowtract が値を扱えない型の列があっても、変換が受け付けた文なら、その列に何が入っていても、証明したことは成り立つ。"
           scene := some {
             who := "データ開発者"
-            situation := "検証したい最終テーブルの入力に、税率（NUMERIC）や添付（BYTES）の列があるが、クエリはそれらを使わない"
+            situation := "検証したい最終テーブルの入力に、Flowtract が値を扱えない型の列があるが、クエリはそれらを使わない"
             wants := "それらの列の中身が、検証する結果に関係しないことを確かめる" }
           technical := [.list [
             "step_preserved は、宣言されたすべての列を持つ入力について述べ、扱わない型の列の値には何の条件も付けない。",
@@ -1204,14 +1204,14 @@ def requirements : List Entry := [
         statements := [``Flowtract.GoogleSql.Tree.read_written, ``Flowtract.GoogleSql.Tree.read_determines] },
       { title := "受け付けた文の中の定数は、どれも、値の読み違えが起こらないと分かっている書き方をしている",
         description := {
-          summary := "解析器は、文字列から日付や時刻への変換を、答える前に計算してしまうことがある。時間帯の扱いが BigQuery と違うと、誤った定数が入る。そこで、決まった書き方の定数だけを受け入れ、ほかは断る。"
+          summary := "解析器は、文字列から日付や時刻への変換を、答える前に計算してしまうことがある。時間帯の扱いが BigQuery と違うと、誤った定数が入る。そこで、日付か時刻の関わる定数は、UTC のほかの時間帯を名指ししえない書き方のものだけを受け入れ、ほかは断る。解析器が誤って計算すると分かっている、DATE から DATETIME への定数の変換も断る。"
           scene := some {
             who := "時刻の文字列を日付に変える SQL を検証しようとしたデータ開発者"
             situation := "文字列に、時間帯の名前が書かれている"
             wants := "BigQuery と違う日付に変わった SQL が、検証済みとして示されることを防ぐ" }
-          technical := "受け入れる書き方（GoogleSql.Tree.ConstantText）は、許すものの一覧である。断る語を並べたものではないので、エスケープや引用符で別の綴りにしても、一覧に無ければ断る。場所を持たない定数は、日付も時刻も入らない型のときだけ受け入れる。"
-          limits := "正しい SQL でも、一覧に無い書き方（たとえば三重引用符の文字列）は断る。"
-          trust := "解析器の答えが述べる、定数の文の中での場所。" },
+          technical := "定数の文字列を、引用符の中身と語に区切って調べる（GoogleSql.Tree.ConstantText）。日付も時刻も出てこない定数は、どの書き方でも受け入れる。区切れない文字列と、`\\` を含む引用符つきの名前は断る。場所を持たない定数は、日付も時刻も入らない型のときだけ受け入れる。"
+          limits := "時間帯の名前を書いた日時の定数は、BigQuery と同じ値になるものも断る。"
+          trust := "解析器の答えが述べる、定数の文の中での場所。数字、符号、括弧、空白のどれでも始まらない文字列が、日付や時刻としては読まれないこと。ここで断るもののほかは、解析器が定数の変換を正しく計算すること。" },
         statements := [``Flowtract.GoogleSql.Tree.read_constants] },
       { title := "変換の結果を出さずに終わった実行は、出力ファイルを書かない",
         description := {

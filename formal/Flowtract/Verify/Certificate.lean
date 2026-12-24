@@ -131,11 +131,22 @@ def sqlTypeTree : SqlType → Tree
   | .json => .node [.nat 6]
   | .array e => .node [.nat 7, sqlTypeTree e]
   | .struct fs => .node [.nat 8, .node (sqlFieldsTree fs)]
+  | .numeric => .node [.nat 9]
+  | .bignumeric => .node [.nat 10]
+  | .bytes => .node [.nat 11]
+  | .time => .node [.nat 12]
+  | .datetime => .node [.nat 13]
+  | .interval => .node [.nat 14]
+  | .geography => .node [.nat 15]
+  | .range r => .node [.nat 16, .str r.text]
 /-- 意味: STRUCT の欄の並びの、木の並び。欄は、名前と型。 -/
 def sqlFieldsTree : List (String × SqlType) → List Tree
   | [] => []
   | (n, t) :: rest => .node [.str n, sqlTypeTree t] :: sqlFieldsTree rest
 end
+
+theorem rangeText_inj (a b : RangeOf) : a.text = b.text ↔ a = b := by
+  cases a <;> cases b <;> simp [RangeOf.text]
 
 mutual
 theorem sqlTypeTree_inj : ∀ a b : SqlType, sqlTypeTree a = sqlTypeTree b ↔ a = b
@@ -146,6 +157,14 @@ theorem sqlTypeTree_inj : ∀ a b : SqlType, sqlTypeTree a = sqlTypeTree b ↔ a
   | .date, b => by cases b <;> simp [sqlTypeTree]
   | .timestamp, b => by cases b <;> simp [sqlTypeTree]
   | .json, b => by cases b <;> simp [sqlTypeTree]
+  | .numeric, b => by cases b <;> simp [sqlTypeTree]
+  | .bignumeric, b => by cases b <;> simp [sqlTypeTree]
+  | .bytes, b => by cases b <;> simp [sqlTypeTree]
+  | .time, b => by cases b <;> simp [sqlTypeTree]
+  | .datetime, b => by cases b <;> simp [sqlTypeTree]
+  | .interval, b => by cases b <;> simp [sqlTypeTree]
+  | .geography, b => by cases b <;> simp [sqlTypeTree]
+  | .range r, b => by cases b <;> simp [sqlTypeTree, rangeText_inj]
   | .array a, b => by
     cases b with
     | array b => simp [sqlTypeTree, sqlTypeTree_inj a b]
@@ -178,6 +197,14 @@ def datumTree : Datum → Tree
   | .json t => .node [.nat 6, .str t]
   | .arr xs => .node [.nat 7, .node (valuesTree xs)]
   | .struct xs => .node [.nat 8, .node (valuesTree xs)]
+  | .numeric n => .node [.nat 9, Tree.ofInt n]
+  | .bignumeric n => .node [.nat 10, Tree.ofInt n]
+  | .bytes bs => .node [.nat 11, Tree.ofList (fun b : UInt8 => .nat b.toNat) bs]
+  | .time t => .node [.nat 12, Tree.ofInt t]
+  | .datetime t => .node [.nat 13, Tree.ofInt t]
+  | .interval m d u => .node [.nat 14, Tree.ofInt m, Tree.ofInt d, Tree.ofInt u]
+  | .geography t => .node [.nat 15, .str t]
+  | .range a b => .node [.nat 16, Tree.ofOption Tree.ofInt a, Tree.ofOption Tree.ofInt b]
 /-- 意味: 値の並びの、木の並び。NULL は空の並び、NULL でない値は、その木 1 つの並び。 -/
 def valuesTree : List (Option Datum) → List Tree
   | [] => []
@@ -197,6 +224,14 @@ theorem datumTree_inj : ∀ a b : Datum, datumTree a = datumTree b ↔ a = b
   | .date _, b => by cases b <;> simp [datumTree, Tree.ofInt_inj]
   | .timestamp _, b => by cases b <;> simp [datumTree, Tree.ofInt_inj]
   | .json _, b => by cases b <;> simp [datumTree]
+  | .numeric _, b => by cases b <;> simp [datumTree, Tree.ofInt_inj]
+  | .bignumeric _, b => by cases b <;> simp [datumTree, Tree.ofInt_inj]
+  | .bytes _, b => by cases b <;> simp [datumTree, Tree.ofList_inj (f := fun b : UInt8 => Tree.nat b.toNat) (by simp [UInt8.toNat_inj])]
+  | .time _, b => by cases b <;> simp [datumTree, Tree.ofInt_inj]
+  | .datetime _, b => by cases b <;> simp [datumTree, Tree.ofInt_inj]
+  | .interval .., b => by cases b <;> simp [datumTree, Tree.ofInt_inj]
+  | .geography _, b => by cases b <;> simp [datumTree]
+  | .range .., b => by cases b <;> simp [datumTree, Tree.ofOption_inj (f := Tree.ofInt) (by simp [Tree.ofInt_inj])]
   | .arr xs, b => by
     cases b with
     | arr ys => simp [datumTree, valuesTree_inj xs ys]

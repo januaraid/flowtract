@@ -28,6 +28,7 @@ open Core (SqlType)
 inductive Ty where
   | simple (kind : String)
   | array (elem : Ty)
+  | range (elem : Ty)
   | struct (fields : List (String × Ty))
   | enum (name file : String)
   -- no derived `Repr`: for a nested type it is an opaque constant
@@ -40,6 +41,7 @@ mutual
 def Ty.beq : Ty → Ty → Bool
   | .simple a, .simple b => a == b
   | .array a, .array b => a.beq b
+  | .range a, .range b => a.beq b
   | .struct a, .struct b => Ty.beqList a b
   | .enum n f, .enum n' f' => n == n' && f == f'
   | _, _ => false
@@ -55,6 +57,10 @@ theorem Ty.beq_iff : ∀ a b : Ty, a.beq b = true ↔ a = b
   | .array a, b => by
     cases b with
     | array b => simp [Ty.beq, Ty.beq_iff a b]
+    | _ => simp [Ty.beq]
+  | .range a, b => by
+    cases b with
+    | range b => simp [Ty.beq, Ty.beq_iff a b]
     | _ => simp [Ty.beq]
   | .struct as, b => by
     cases b with
@@ -85,8 +91,15 @@ structure Col where
   type : Ty
   deriving DecidableEq, Inhabited
 
+/-- 意味: 解析器が自分の書き方で表した値（NUMERIC、BYTES、TIMESTAMP など）。`ValueProto` のどの項目に書かれていたかと、
+書かれていたとおりの中身。どの値を表すかは、`Encoded.datum?` が定める。 -/
+structure Encoded where
+  field : String
+  value : Proto.Val
+  deriving DecidableEq
+
 /-- 意味: 定数の値。`double` は 64 ビットの表現のまま持ち、`date` は 1970-01-01 からの日数、`enum` は
-番号。 -/
+番号、`range` は始まりと終わり（端の無い側は `null`）。 -/
 inductive Lit where
   | null
   | bool (b : Bool)
@@ -96,6 +109,8 @@ inductive Lit where
   | date (days : Int)
   | json (text : String)
   | enum (number : Int)
+  | encoded (e : Encoded)
+  | range (start stop : Lit)
   | array (elems : List Lit)
   | struct (fields : List Lit)
   deriving Inhabited
@@ -133,6 +148,17 @@ def Ty.sql? : Ty → Option SqlType
   | .simple "DATE" => some .date
   | .simple "TIMESTAMP" => some .timestamp
   | .simple "JSON" => some .json
+  | .simple "NUMERIC" => some .numeric
+  | .simple "BIGNUMERIC" => some .bignumeric
+  | .simple "BYTES" => some .bytes
+  | .simple "TIME" => some .time
+  | .simple "DATETIME" => some .datetime
+  | .simple "INTERVAL" => some .interval
+  | .simple "GEOGRAPHY" => some .geography
+  | .range (.simple "DATE") => some (.range .date)
+  | .range (.simple "DATETIME") => some (.range .datetime)
+  | .range (.simple "TIMESTAMP") => some (.range .timestamp)
+  | .range _ => none
   | .simple _ | .enum _ _ => none
   | .array t => t.sql?.map .array
   | .struct fs => (fields fs).map .struct
@@ -261,6 +287,7 @@ def Scan.head : Scan → Head
 def Ty.show : Ty → String
   | .simple k => k
   | .array e => "ARRAY<" ++ e.show ++ ">"
+  | .range e => "RANGE<" ++ e.show ++ ">"
   | .struct fs => "STRUCT<" ++ ", ".intercalate (showFields fs) ++ ">"
   | .enum n _ => "ENUM " ++ n
 where

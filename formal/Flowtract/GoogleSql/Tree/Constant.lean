@@ -3,367 +3,149 @@ import Flowtract.GoogleSql.Tree.Rule
 /-!
 # Flowtract.GoogleSql.Tree.Constant — which written constants are accepted
 
-The analyzer computes constant expressions while it reads a statement: a cast of a constant, and
-an array of such casts, arrive as one constant. A cast that goes through a time of day depends on
-the time zone data of the module, which differ from those of BigQuery, and nothing in the answer
-tells such a constant from any other.
+The analyzer computes casts of constants while it reads a statement, and an array or a struct of such casts arrives as one
+constant. What it computes is what is trusted of the analyzer anyway, with one known exception: a time of day in a named time
+zone. The time zone data of the module differ from those of BigQuery for some names (a name that only the host knows, the
+zone `Factory`, the years before 1970 of some places), and nothing in the answer tells such a constant from any other.
 
-So a constant is accepted by **how it is written**. The request asks for the place of every node in
-the statement. The text at the place of a constant must have one of the forms of `ConstantText`; every
-other text is refused, whatever it says. The forms name every type they go through, without quotes,
-escapes or comments, so no form goes through a time of day. That a text is a constant at all is
-the analyzer's judgement; the forms are wider than the syntax in places.
+A second exception is a defect of the module: a cast of a DATE constant to DATETIME gives 1970-01-01 00:00:00, whatever the date.
 
-* `constants_ok`: if there is no reason to refuse, every constant of the answer, at any depth, is
-  written in one of the forms (or has no text and a type that no date or time enters).
+So the text a constant is written with is looked at. The request asks for the place of every node in the statement.
 
-Trusted: that the place the analyzer states is the place of the constant.
+* A text in which no date or time occurs, neither as the type of the constant nor as a type that it names, is accepted.
+* In every other text, each quoted string has to be one that cannot name a time zone other than UTC (`harmless`): the words
+  in it are `T`, `Z`, `UTC` and the words of a range, or it does not begin like a date at all.
+* A text in which both DATETIME (as the type of the constant or as a word) and the word DATE occur is refused.
+
+`constants_ok`: if there is no reason to refuse, every constant of the answer, at any depth, is written so (or has no text
+and a type without dates and times).
+
+Trusted: that the place the analyzer states is the place of the constant; that a string that does not begin with a digit, a sign,
+a bracket or a blank is no date and no time in any cast.
 -/
 
 namespace Flowtract.GoogleSql.Tree
 
 open Flowtract.Proto (Msg Val)
 
-/-! ## The forms -/
+/-! ## The words of a text -/
 
-def isBlank (c : Char) : Bool := c = ' ' || c = '\n' || c = '\t' || c = '\r'
+/-- 意味: 定数の文字列を区切ったもの 1 つ。引用符の中身、語（大文字にしたもの。逆引用符の中の名前も）、それ以外の 1 文字。空白と注釈は
+残さない。 -/
+inductive Token where
+  | quoted (body : List Char)
+  | word (w : String)
+  | sign (c : Char)
+  deriving DecidableEq, Repr
 
-/-- The type names a cast of a constant may name, in capitals. -/
-def castTypes : List String :=
-  ["BOOL", "BOOLEAN", "INT64", "INT", "INTEGER", "BIGINT", "SMALLINT", "TINYINT", "BYTEINT", "FLOAT64", "STRING", "DATE"]
+/-- What stands before the closing quotes `close`, and what follows them. A backslash takes the next character with it,
+also in a raw string. -/
+def upTo (close : List Char) (lines : Bool) : List Char → Option (List Char × List Char)
+  | [] => none
+  | c :: s =>
+    if close.isPrefixOf (c :: s) then some ([], (c :: s).drop close.length)
+    else if c = '\\' then match s with
+      | [] => none
+      | d :: s => (upTo close lines s).map fun x => (c :: d :: x.1, x.2)
+    else if c = '\n' && !lines then none
+    else (upTo close lines s).map fun x => (c :: x.1, x.2)
 
-/-- 意味: 引用符 `q` で閉じる前の、文字列の中身。引用符も改行も、`\` の後にだけ現れる。 -/
-inductive Body (q : Char) : List Char → Prop
-  | nil : Body q []
-  | char {c cs} : c ≠ q → c ≠ '\\' → c ≠ '\n' → Body q cs → Body q (c :: cs)
-  | escape {c cs} : Body q cs → Body q ('\\' :: c :: cs)
-
-/-- ConstantText `w`, in any letter case. -/
-def Word (w : String) (cs : List Char) : Prop := cs.map Char.toUpper = w.toList
-
-/-- 意味: 文字列の定数。`dates` なら、中身は数字とハイフンだけ。 -/
-inductive Quoted (dates : Bool) : List Char → Prop
-  | mk {r q body} : (r = [] ∨ r = ['r'] ∨ r = ['R']) → (q = '\'' ∨ q = '"') → Body q body →
-      (dates = true → ∀ c ∈ body, c.isDigit ∨ c = '-') → Quoted dates (r ++ q :: (body ++ [q]))
-
-/-- 意味: 計算を含まない定数: NULL、TRUE、FALSE、数、文字列。 -/
-inductive Bare (dates : Bool) : List Char → Prop
-  | word {w cs} : w ∈ ["NULL", "TRUE", "FALSE"] → Word w cs → Bare dates cs
-  | number {c cs} : (c.isDigit ∨ c ∈ ['-', '+', '.']) → (∀ x ∈ cs, x.isDigit ∨ x ∈ ['-', '+', '.', 'e', 'E', ' ']) → Bare dates (c :: cs)
-  | quoted {cs} : Quoted dates cs → Bare dates cs
-
-/-- 意味: 1 つの値の定数の書き方。計算を含まない定数、`DATE '2024-01-31'`、計算を含まない定数 1 つの、`castTypes` の型への
-キャスト。NULL は TIMESTAMP へのキャストでもよい（値は NULL のまま）。DATE へのキャストの文字列は、日付だけを書いたもの。 -/
-inductive Single (dates : Bool) : List Char → Prop
-  | bare {cs} : Bare dates cs → Single dates cs
-  | date {k b cs} : Word "DATE" k → b.all isBlank → Quoted true cs → Single dates (k ++ b ++ cs)
-  | cast {k b1 b2 a b3 as b4 t b5 u} : (Word "CAST" k ∨ Word "SAFE_CAST" k) → b1.all isBlank → b2.all isBlank →
-      Bare (dates || u = "DATE") a → b3 ≠ [] → b3.all isBlank → Word "AS" as → b4 ≠ [] → b4.all isBlank →
-      Word u t → (u ∈ castTypes ∨ u = "TIMESTAMP" ∧ Word "NULL" a) → b5.all isBlank →
-      Single dates (k ++ b1 ++ ['('] ++ b2 ++ a ++ b3 ++ as ++ b4 ++ t ++ b5 ++ [')'])
-
-/-- 意味: `[` と `]`（または丸括弧）の間に、1 つの値の定数をコンマで区切って並べたもの。 -/
-inductive Items (dates : Bool) : List Char → Prop
-  | last {b cs b'} : b.all isBlank → Single dates cs → b'.all isBlank → Items dates (b ++ cs ++ b')
-  | more {b cs b' rest} : b.all isBlank → Single dates cs → b'.all isBlank → Items dates rest → Items dates (b ++ cs ++ b' ++ [','] ++ rest)
-
-/-- 意味: 1 つの値か、その配列。 -/
-inductive Part (dates : Bool) : List Char → Prop
-  | single {cs} : Single dates cs → Part dates cs
-  | empty {b} : b.all isBlank → Part dates (['['] ++ b ++ [']'])
-  | array {cs} : Items dates cs → Part dates (['['] ++ cs ++ [']'])
+/-- A string from its first quote on. -/
+def stringAt (s : List Char) : Option (List Char × List Char) := match s with
+  | q :: r =>
+    if q = '\'' || q = '"' then
+      if [q, q].isPrefixOf r then upTo [q, q, q] true (r.drop 2) else upTo [q] false r
+    else none
+  | [] => none
 
 def isIdChar (c : Char) : Bool := c.isAlphanum || c = '_'
 
-/-- 意味: `STRUCT(` と `)` の間に、値をコンマで区切って並べたもの。値には `AS 名前` を付けてもよい。 -/
-inductive StructFields (dates : Bool) : List Char → Prop
-  | nil : StructFields dates []
-  | plain {b cs b' rest} : b.all isBlank → Part dates cs → b'.all isBlank → StructFields dates rest → StructFields dates (b ++ cs ++ b' ++ rest)
-  | named {b cs b1 as b2 n b' rest} : b.all isBlank → Part dates cs → b1.all isBlank → Word "AS" as → b2.all isBlank → n.all isIdChar →
-      b'.all isBlank → StructFields dates rest → StructFields dates (b ++ cs ++ b1 ++ as ++ b2 ++ n ++ b' ++ rest)
-  | comma {rest} : StructFields dates rest → StructFields dates (',' :: rest)
+/-- 意味: 文字列を区切る。引用符が閉じていない、逆引用符の中に `\` がある、などで区切れなければ「なし」。`fuel` は残りの歩数。 -/
+def tokens : (fuel : Nat) → List Char → Option (List Token)
+  | _, [] => some []
+  | 0, _ => none
+  | fuel + 1, c :: s =>
+    if c.isWhitespace then tokens fuel s
+    else if c = '#' || ['-', '-'].isPrefixOf (c :: s) then tokens fuel (s.dropWhile (· ≠ '\n'))
+    else if ['/', '*'].isPrefixOf (c :: s) then do
+      let x ← upTo ['*', '/'] true (s.drop 1)
+      tokens fuel x.2
+    else if c = '`' then do
+      let x ← upTo ['`'] false s
+      if '\\' ∈ x.1 then none else (tokens fuel x.2).map (.word (String.ofList (x.1.map Char.toUpper)) :: ·)
+    else if c = '\'' || c = '"' then do
+      let x ← stringAt (c :: s)
+      (tokens fuel x.2).map (.quoted x.1 :: ·)
+    else if isIdChar c then
+      let w := String.ofList (((c :: s).takeWhile isIdChar).map Char.toUpper)
+      let r := (c :: s).dropWhile isIdChar
+      if w ∈ ["R", "B", "RB", "BR"] && (r.head? = some '\'' || r.head? = some '"') then do
+        let x ← stringAt r
+        (tokens fuel x.2).map (.quoted x.1 :: ·)
+      else (tokens fuel r).map (.word w :: ·)
+    else (tokens fuel s).map (.sign c :: ·)
 
-/-- **The forms of a constant that is accepted.** `dates`: every string in it holds digits and
-hyphens only.
+/-! ## What is accepted -/
 
-意味: 受け入れる定数の書き方。1 つの値、その配列、それらを並べた STRUCT（表関数の選択肢に使う）。`dates` なら、書かれたどの文字列も、
-数字とハイフンだけでできている。構文として正しいことは、解析器が確かめている。 -/
-inductive ConstantText (dates : Bool) : List Char → Prop
-  | part {cs} : Part dates cs → ConstantText dates cs
-  | struct {k b cs} : Word "STRUCT" k → b.all isBlank → StructFields dates cs → ConstantText dates (k ++ b ++ ['('] ++ cs ++ [')'])
+/-- The words among the characters, in capitals. -/
+def lettersOf : (fuel : Nat) → List Char → List String
+  | 0, _ => []
+  | _, [] => []
+  | fuel + 1, c :: s =>
+    if c.isAlpha then String.ofList (((c :: s).takeWhile Char.isAlpha).map Char.toUpper) :: lettersOf fuel (s.dropWhile Char.isAlpha)
+    else lettersOf fuel s
 
-/-! ## Recognising them
+/-- 意味: 文字列の中身が、UTC のほかの時間帯の名前を含む日時ではありえないこと。使われている文字が、数字、日時の区切り、`T`、`Z`、`UTC`、
+範囲の端を表す語だけか、そうでなければ、日付の始まり方をしていない。 -/
+def harmless (body : List Char) : Bool :=
+  (body.all (fun c => c.isDigit || c.isAlpha || c ∈ [' ', '-', ':', '.', '+', ',', '[', ']', '(', ')']) &&
+    (lettersOf body.length body).all (· ∈ ["T", "Z", "UTC", "UNBOUNDED", "NULL"])) ||
+  (match body with
+    | [] => true
+    | c :: _ => !(c.isDigit || c.isWhitespace || c ∈ ['-', '+', '[', '(', '\\', '\'', '"']))
 
-Each recogniser takes a form from the front of the text and returns what follows. -/
+/-- The types whose values are dates and times, as they are named in a statement; `ZONE` is a word of `AT TIME ZONE`. -/
+def timeWords : List String := ["DATE", "TIME", "DATETIME", "TIMESTAMP", "RANGE", "ZONE"]
 
-/-- 意味: 前から形 `G` を 1 つ読み取る関数と、読み取ったものがその形であることの証明。 -/
-structure Front (G : List Char → Prop) where
-  run : List Char → Option (List Char)
-  sound : ∀ {s r}, run s = some r → ∃ p, s = p ++ r ∧ G p
+/-- **How a constant that is accepted is written.** `dated`: a date or a time occurs in its type; `datetime`: a DATETIME does.
 
-/-- One form after the other. -/
-def Front.then {G H : List Char → Prop} (f : Front G) (g : Front H) : Front fun cs => ∃ a b, cs = a ++ b ∧ G a ∧ H b where
-  run s := (f.run s).bind g.run
-  sound h := by
-    obtain ⟨m, h1, h2⟩ := Option.bind_eq_some_iff.1 h
-    obtain ⟨p, rfl, hp⟩ := f.sound h1
-    obtain ⟨q, rfl, hq⟩ := g.sound h2
-    exact ⟨p ++ q, by simp, p, q, rfl, hp, hq⟩
-
-/-- The first of two that fits. -/
-def Front.or {G H : List Char → Prop} (f : Front G) (g : Front H) : Front fun cs => G cs ∨ H cs where
-  run s := (f.run s).or (g.run s)
-  sound {s r} h := by
-    rcases Option.or_eq_some_iff.1 h with h | ⟨_, h⟩
-    · obtain ⟨p, h1, h2⟩ := f.sound h; exact ⟨p, h1, .inl h2⟩
-    · obtain ⟨p, h1, h2⟩ := g.sound h; exact ⟨p, h1, .inr h2⟩
-
-def Front.weaken {G H : List Char → Prop} (f : Front G) (h : ∀ {cs}, G cs → H cs) : Front H where
-  run := f.run
-  sound e := let ⟨p, h1, h2⟩ := f.sound e; ⟨p, h1, h h2⟩
-
-/-- The longest front of characters that satisfy `ok`. -/
-def Front.while (ok : Char → Bool) : Front fun cs => cs.all ok where
-  run s := some (s.dropWhile ok)
-  sound {s r} h := by
-    cases h
-    exact ⟨s.takeWhile ok, List.takeWhile_append_dropWhile.symm, List.all_takeWhile⟩
-
-def Front.char (c : Char) : Front (· = [c]) where
-  run
-    | [] => none
-    | x :: r => if x = c then some r else none
-  sound {s r} h := by
-    cases s with
-    | nil => cases h
-    | cons x s =>
-      dsimp only at h
-      split at h
-      · cases h; exact ⟨[c], by simp_all, rfl⟩
-      · cases h
-
-/-- At least one blank. -/
-def Front.blanks : Front fun cs => cs ≠ [] ∧ cs.all isBlank where
-  run
-    | [] => none
-    | x :: r => if isBlank x then some (r.dropWhile isBlank) else none
-  sound {s r} h := by
-    cases s with
-    | nil => cases h
-    | cons x s =>
-      dsimp only at h
-      split at h
-      · cases h
-        refine ⟨x :: s.takeWhile isBlank, by simp [List.takeWhile_append_dropWhile], by simp, ?_⟩
-        rw [List.all_cons, List.all_takeWhile, Bool.and_true]; assumption
-      · cases h
-
-/-- 意味: 識別子に使う文字の、いちばん長い並びが、`ws` のどれか（大文字と小文字は区別しない）。 -/
-def Front.word (ws : List String) : Front fun cs => ∃ w ∈ ws, Word w cs where
-  run s :=
-    let isId := fun c : Char => c.isAlphanum || c = '_'
-    if ws.any fun w => (s.takeWhile isId).map Char.toUpper = w.toList then some (s.dropWhile isId) else none
-  sound {s r} h := by
-    dsimp only at h
-    split at h
-    · rename_i hw
-      cases h
-      obtain ⟨w, h1, h2⟩ := List.any_eq_true.1 hw
-      exact ⟨_, List.takeWhile_append_dropWhile.symm, w, h1, by simpa [Word] using h2⟩
-    · cases h
-
-/-- 意味: 文字列の中身と、それを閉じる引用符 `q` の後。 -/
-def afterBody (q : Char) : List Char → Option (List Char)
-  | [] => none
-  | [c] => if c = q then some [] else none
-  | c :: d :: r =>
-    if c = q then some (d :: r)
-    else if c = '\\' then afterBody q r
-    else if c = '\n' then none
-    else afterBody q (d :: r)
-
-theorem afterBody_sound {q : Char} : ∀ s {r}, afterBody q s = some r → ∃ p, s = p ++ r ∧ ∃ b, p = b ++ [q] ∧ Body q b
-  | [], _, h => by simp [afterBody] at h
-  | [c], r, h => by
-    simp only [afterBody] at h
-    split at h
-    · cases h; exact ⟨[c], by simp, [], by simp_all, .nil⟩
-    · cases h
-  | c :: d :: s, r, h => by
-    unfold afterBody at h
-    split at h
-    · cases h; exact ⟨[c], by simp, [], by simp_all, .nil⟩
-    · split at h
-      · rename_i e; subst e
-        obtain ⟨p, h1, b, h2, h3⟩ := afterBody_sound s h
-        exact ⟨'\\' :: d :: p, by simp [h1], '\\' :: d :: b, by simp [h2], .escape h3⟩
-      · split at h
-        · cases h
-        · obtain ⟨p, h1, b, h2, h3⟩ := afterBody_sound (d :: s) h
-          exact ⟨c :: p, by simp [h1], c :: b, by simp [h2], .char ‹_› ‹_› ‹_› h3⟩
-
-def Front.body (q : Char) : Front fun cs => ∃ b, cs = b ++ [q] ∧ Body q b := ⟨afterBody q, afterBody_sound _⟩
-
-/-- A form with a condition on the text taken. -/
-def Front.check {G : List Char → Prop} (f : Front G) (p : List Char → Bool) : Front fun cs => G cs ∧ p cs where
-  run s := (f.run s).bind fun r => if p (s.take (s.length - r.length)) then some r else none
-  sound {s r} h := by
-    obtain ⟨r', h1, h2⟩ := Option.bind_eq_some_iff.1 h
-    split at h2
-    · cases h2
-      obtain ⟨q, rfl, hq⟩ := f.sound h1
-      rename_i hp
-      refine ⟨q, rfl, hq, ?_⟩
-      simpa using hp
-    · cases h2
-
-def Front.nothing : Front (· = []) := ⟨some, fun h => ⟨[], by cases h; rfl, rfl⟩⟩
-
-def dateChar (c : Char) : Bool := c.isDigit || c = '-'
-
-def Front.quoted (dates : Bool) : Front (Quoted dates) :=
-  let quote (q : Char) := (Front.char q).then ((Front.body q).check fun cs => !dates || cs.dropLast.all dateChar)
-  let raw := (Front.char 'r').or ((Front.char 'R').or .nothing)
-  (raw.then ((quote '\'').or (quote '"'))).weaken fun {cs} h => by
-    obtain ⟨r, b, rfl, hr, h⟩ := h
-    have hr : r = [] ∨ r = ['r'] ∨ r = ['R'] := by rcases hr with h | h | h <;> simp [h]
-    have key : ∀ {q : Char}, (q = '\'' ∨ q = '"') → (∃ a c, b = a ++ c ∧ a = [q] ∧ (∃ x, c = x ++ [q] ∧ Body q x) ∧
-        (!dates || c.dropLast.all dateChar) = true) → Quoted dates (r ++ b) := by
-      rintro q hq ⟨_, _, rfl, rfl, ⟨x, rfl, hx⟩, hd⟩
-      refine .mk hr hq hx fun e c hc => ?_
-      subst e
-      simp only [Bool.not_true, Bool.false_or, List.dropLast_concat, List.all_eq_true] at hd
-      simpa [dateChar] using hd c hc
-    exact h.elim (key (.inl rfl)) (key (.inr rfl))
-
-def Front.number : Front fun cs => ∃ c d, cs = c :: d ∧ (c.isDigit ∨ c ∈ ['-', '+', '.']) ∧
-    ∀ x ∈ d, x.isDigit ∨ x ∈ ['-', '+', '.', 'e', 'E', ' '] where
-  run
-    | [] => none
-    | c :: s =>
-      -- a blank only between a sign and its number
-      let s' := if c = '-' || c = '+' then s.dropWhile (· = ' ') else s
-      if c.isDigit || c ∈ ['-', '+', '.'] then some (s'.dropWhile fun x => x.isDigit || x ∈ ['-', '+', '.', 'e', 'E']) else none
-  sound {s r} h := by
-    cases s with
-    | nil => cases h
-    | cons c s =>
-      dsimp only at h
-      split at h
-      · rename_i hc
-        cases h
-        have key : ∀ s : List Char, ∃ p, s = p ++ s.dropWhile (fun x => x.isDigit || x ∈ ['-', '+', '.', 'e', 'E']) ∧
-            ∀ x ∈ p, x.isDigit ∨ x ∈ ['-', '+', '.', 'e', 'E', ' '] := fun s =>
-          ⟨_, List.takeWhile_append_dropWhile.symm, fun x hx => by
-            have := List.all_eq_true.1 (List.all_takeWhile (p := fun x : Char => x.isDigit || x ∈ ['-', '+', '.', 'e', 'E']) (l := s)) x hx
-            simp only [List.mem_cons, List.not_mem_nil, or_false, Bool.or_eq_true, decide_eq_true_eq] at this ⊢
-            rcases this with h | h | h | h | h | h <;> simp [h]⟩
-        split
-        · obtain ⟨p, h1, h2⟩ := key (s.dropWhile (· = ' '))
-          refine ⟨c :: (s.takeWhile (· = ' ') ++ p), ?_, c, _, rfl, by simpa using hc, fun x hx => ?_⟩
-          · rw [List.cons_append, List.append_assoc, ← h1, List.takeWhile_append_dropWhile]
-          · rcases List.mem_append.1 hx with hx | hx
-            · have := List.all_eq_true.1 (List.all_takeWhile (p := fun x : Char => decide (x = ' ')) (l := s)) x hx
-              simp at this; simp [this]
-            · exact h2 x hx
-        · obtain ⟨p, h1, h2⟩ := key s
-          exact ⟨c :: p, by rw [List.cons_append, ← h1], c, p, rfl, by simpa using hc, h2⟩
-      · cases h
-
-def Front.bare (dates : Bool) : Front (Bare dates) :=
-  ((Front.word ["NULL", "TRUE", "FALSE"]).or (Front.number.or (.quoted dates))).weaken fun h => by
-    rcases h with ⟨w, h1, h2⟩ | ⟨c, d, rfl, h1, h2⟩ | h
-    · exact .word h1 h2
-    · exact .number h1 h2
-    · exact .quoted h
-
-/-- A cast of what `f` takes to one of the types. -/
-def Front.cast {G : List Char → Prop} (f : Front G) (types : List String) : Front fun cs => ∃ k b1 b2 a b3 as b4 t b5 u,
-    cs = k ++ b1 ++ ['('] ++ b2 ++ a ++ b3 ++ as ++ b4 ++ t ++ b5 ++ [')'] ∧ (Word "CAST" k ∨ Word "SAFE_CAST" k) ∧ b1.all isBlank ∧
-      b2.all isBlank ∧ G a ∧ b3 ≠ [] ∧ b3.all isBlank ∧ Word "AS" as ∧ b4 ≠ [] ∧ b4.all isBlank ∧ u ∈ types ∧ Word u t ∧ b5.all isBlank :=
-  ((Front.word ["CAST", "SAFE_CAST"]).then <| (Front.while isBlank).then <| (Front.char '(').then <| (Front.while isBlank).then <|
-    f.then <| Front.blanks.then <| (Front.word ["AS"]).then <| Front.blanks.then <| (Front.word types).then <|
-    (Front.while isBlank).then <| Front.char ')').weaken fun h => by
-  obtain ⟨k, _, rfl, ⟨w, hw, hk⟩, b1, _, rfl, h1, _, _, rfl, rfl, b2, _, rfl, h2, a, _, rfl, ha, b3, _, rfl, ⟨h3, h3'⟩, as, _, rfl, ⟨w', hw', has⟩,
-    b4, _, rfl, ⟨h4, h4'⟩, t, _, rfl, ⟨u, hu, ht⟩, b5, _, rfl, h5, rfl⟩ := h
-  refine ⟨k, b1, b2, a, b3, as, b4, t, b5, u, by simp, ?_, h1, h2, ha, h3, h3', ?_, h4, h4', hu, ht, h5⟩
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
-    rcases hw with rfl | rfl
-    · exact .inl hk
-    · exact .inr hk
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hw'
-    exact hw' ▸ has
-
-def Front.single (dates : Bool) : Front (Single dates) :=
-  let date := (Front.word ["DATE"]).then <| (Front.while isBlank).then <| Front.quoted true
-  ((date.or <| ((Front.bare true).cast ["DATE"]).or <| ((Front.bare dates).cast (castTypes.erase "DATE")).or <|
-    ((Front.word ["NULL"]).cast ["TIMESTAMP"])).or (.bare dates)).weaken fun {cs} h => by
-  rcases h with (h | h | h | h) | h
-  · obtain ⟨k, _, rfl, ⟨w, hw, hk⟩, b, q, rfl, hb, hq⟩ := h
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hw; subst hw
-    rw [← List.append_assoc]; exact .date hk hb hq
-  · obtain ⟨k, b1, b2, a, b3, as, b4, t, b5, u, rfl, hk, h1, h2, ha, h3, h3', has, h4, h4', hu, ht, h5⟩ := h
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hu; subst hu
-    exact .cast hk h1 h2 (by simpa using ha) h3 h3' has h4 h4' ht (.inl (by decide)) h5
-  · obtain ⟨k, b1, b2, a, b3, as, b4, t, b5, u, rfl, hk, h1, h2, ha, h3, h3', has, h4, h4', hu, ht, h5⟩ := h
-    have hn : u ≠ "DATE" := fun e => absurd (e ▸ hu) (by decide)
-    exact .cast hk h1 h2 (by simpa [hn] using ha) h3 h3' has h4 h4' ht (.inl (List.mem_of_mem_erase hu)) h5
-  · obtain ⟨k, b1, b2, a, b3, as, b4, t, b5, u, rfl, hk, h1, h2, ⟨w, hw, ha⟩, h3, h3', has, h4, h4', hu, ht, h5⟩ := h
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hu hw; subst hu; subst hw
-    exact .cast hk h1 h2 (.word (by decide) ha) h3 h3' has h4 h4' ht (.inr ⟨rfl, ha⟩) h5
-  · exact .bare h
-
-/-- `n`: how many constants the list may have at most. -/
-def Front.items (dates : Bool) : Nat → Front (Items dates)
-  | 0 => ⟨fun _ => none, nofun⟩
-  | n + 1 =>
-    let one := (Front.while isBlank).then <| (Front.single dates).then <| Front.while isBlank
-    ((one.then <| (Front.char ',').then (Front.items dates n)).or one).weaken fun {cs} h => by
-    rcases h with ⟨_, _, rfl, ⟨b, _, rfl, hb, c, b', rfl, hc, hb'⟩, _, r, rfl, rfl, hr⟩ | ⟨b, _, rfl, hb, c, b', rfl, hc, hb'⟩
-    · have := Items.more hb hc hb' hr; simpa using this
-    · have := Items.last hb hc hb'; simpa using this
-
-def Front.part (dates : Bool) (n : Nat) : Front (Part dates) :=
-  ((Front.single dates).or <| ((Front.char '[').then <| (Front.while isBlank).then <| Front.char ']').or <|
-    ((Front.char '[').then <| (Front.items dates n).then <| Front.char ']')).weaken fun h => by
-  rcases h with h | ⟨_, _, rfl, rfl, b, _, rfl, hb, rfl⟩ | ⟨_, _, rfl, rfl, b, _, rfl, hb, rfl⟩
-  · exact .single h
-  · have := Part.empty (dates := dates) hb; simpa using this
-  · have := Part.array hb; simpa using this
-
-/-- `n`: how many fields and commas there may be at most. -/
-def Front.fields (dates : Bool) : Nat → Front (StructFields dates)
-  | 0 => Front.nothing.weaken fun h => h ▸ .nil
-  | n + 1 =>
-    let rest := Front.fields dates n
-    let sp := Front.while isBlank
-    let named := sp.then <| (Front.part dates n).then <| sp.then <| (Front.word ["AS"]).then <| sp.then <|
-      (Front.while isIdChar).then <| sp.then rest
-    let plain := sp.then <| (Front.part dates n).then <| sp.then rest
-    (((Front.char ',').then rest).or <| named.or <| plain.or .nothing).weaken fun {cs} h => by
-    rcases h with ⟨_, r, rfl, rfl, hr⟩ | ⟨b, _, rfl, hb, c, _, rfl, hc, b1, _, rfl, h1, as, _, rfl, ⟨w, hw, has⟩, b2, _, rfl, h2, m, _, rfl, hm, b', r,
-      rfl, hb', hr⟩ | ⟨b, _, rfl, hb, c, _, rfl, hc, b', r, rfl, hb', hr⟩ | rfl
-    · exact .comma hr
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hw; subst hw
-      have := StructFields.named hb hc h1 has h2 hm hb' hr; simpa using this
-    · have := StructFields.plain hb hc hb' hr; simpa using this
-    · exact .nil
-
-def Front.written (dates : Bool) (n : Nat) : Front (ConstantText dates) :=
-  (((Front.word ["STRUCT"]).then <| (Front.while isBlank).then <| (Front.char '(').then <| (Front.fields dates n).then <| Front.char ')').or
-    (Front.part dates n)).weaken fun h => by
-  rcases h with ⟨k, _, rfl, ⟨w, hw, hk⟩, b, _, rfl, hb, _, _, rfl, rfl, c, _, rfl, hc, rfl⟩ | h
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hw; subst hw
-    have := ConstantText.struct hk hb hc; simpa using this
-  · exact .part h
+意味: 受け入れる定数の書き方。日付も時刻も出てこないなら、どの書き方でもよい。日付か時刻が、定数の型（`dated`）か、書かれた型の名前に
+出てくるなら、引用符の中身はどれも、UTC のほかの時間帯を名指ししえないもの（`harmless`）で、`AT TIME ZONE` は無い。
+DATETIME と DATE の両方が出てくる書き方は受け入れない（DATE の定数から DATETIME への変換を、解析器が誤って計算するため）。構文として正しいことは、
+解析器が確かめている。 -/
+def ConstantText (dated datetime : Bool) (s : List Char) : Prop :=
+  ∃ ts, tokens s.length s = some ts ∧ ((datetime = true ∨ .word "DATETIME" ∈ ts) → .word "DATE" ∉ ts) ∧ ((dated = true ∨ ∃ w ∈ timeWords, .word w ∈ ts) →
+    .word "ZONE" ∉ ts ∧ ∀ b, .quoted b ∈ ts → harmless b = true)
 
 /-- 意味: 文字列の全体が、受け入れる書き方か。 -/
-def isWritten (dates : Bool) (t : String) : Bool := (Front.written dates t.length).run t.toList = some []
+def isWritten (dated datetime : Bool) (t : String) : Bool := match tokens t.toList.length t.toList with
+  | none => false
+  | some ts => !((datetime || .word "DATETIME" ∈ ts) && .word "DATE" ∈ ts) &&
+      (!(dated || ts.any fun | .word w => w ∈ timeWords | _ => false) ||
+        ts.all fun
+          | .word w => w ≠ "ZONE"
+          | .quoted b => harmless b
+          | .sign _ => true)
 
 /-- 題名: 定数の書き方の検査に通った文字列は、受け入れる書き方の定数である -/
-theorem isWritten_sound {dates : Bool} {t : String} (h : isWritten dates t = true) : ConstantText dates t.toList := by
-  obtain ⟨p, h1, h2⟩ := (Front.written dates t.length).sound (of_decide_eq_true h)
-  rw [h1, List.append_nil]; exact h2
+theorem isWritten_sound {dated datetime : Bool} {t : String} (h : isWritten dated datetime t = true) :
+    ConstantText dated datetime t.toList := by
+  unfold isWritten at h
+  split at h
+  · cases h
+  · rename_i ts ht
+    rw [Bool.and_eq_true] at h
+    obtain ⟨h0, h⟩ := h
+    refine ⟨ts, ht, fun hd hm => ?_, fun hd => ?_⟩
+    · have hd : (datetime || decide (Token.word "DATETIME" ∈ ts)) = true := by simpa using hd
+      simp [hd, hm] at h0
+    · have hd : (dated || ts.any fun | .word w => decide (w ∈ timeWords) | _ => false) = true := by
+        rcases hd with hd | ⟨w, hw, hm⟩
+        · simp [hd]
+        · rw [Bool.or_eq_true]; exact .inr (List.any_eq_true.2 ⟨_, hm, by simpa using hw⟩)
+      rw [hd] at h
+      have h : ∀ x ∈ ts, _ := List.all_eq_true.1 (by simpa using h)
+      exact ⟨fun hz => by simpa using h _ hz, fun b hb => h _ hb⟩
 
 /-! ## The constants of an answer -/
 
@@ -385,25 +167,28 @@ def placeOf (l : Msg) : Option (Nat × Nat) := do
 def textAt (sql : String) (p : Nat × Nat) : Option String :=
   if p.2 ≤ sql.toUTF8.size then String.fromUTF8? (sql.toUTF8.extract p.1 p.2) else none
 
-def simpleType (t : Msg) : Bool := match t.get? "type_kind" with
-  | some [.enum k] => k ∈ ["TYPE_BOOL", "TYPE_INT64", "TYPE_DOUBLE", "TYPE_STRING", "TYPE_ENUM"]
-  | _ => false
+mutual
+/-- The names of the enum values in a message, at any depth. -/
+def enumsIn : Msg → List String
+  | .mk _ fs => enumsInF fs
+def enumsInF : List (String × List Val) → List String
+  | [] => []
+  | (_, vs) :: rest => enumsInV vs ++ enumsInF rest
+def enumsInV : List Val → List String
+  | [] => []
+  | .enum e :: vs => e :: enumsInV vs
+  | .msg m :: vs => enumsIn m ++ enumsInV vs
+  | _ :: vs => enumsInV vs
+end
 
-/-- One of these types, or an array of one. -/
-def undatedPart (t : Msg) : Bool :=
-  simpleType t || (match (oneMsg t "array_type").bind (oneMsg · "element_type") with
-    | some e => simpleType e
-    | none => false)
-
-/-- 意味: 日付も時刻も入らない型。BOOL、INT64、FLOAT64、STRING、列挙型、その配列、それらを項目とする STRUCT。 -/
+/-- 意味: 型（`TypeProto`）のどの深さにも、日付、時刻、その範囲の型が無いこと。 -/
 def undated (t : Msg) : Bool :=
-  undatedPart t || (match (oneMsg t "struct_type").bind (·.get? "field") with
-    | some fs => fs.all fun
-      | .msg f => match oneMsg f "field_type" with
-        | some t => undatedPart t
-        | none => false
-      | _ => false
-    | none => false)
+  (enumsIn t).all (· ∉ ["TYPE_DATE", "TYPE_TIME", "TYPE_DATETIME", "TYPE_TIMESTAMP", "TYPE_TIMESTAMP_PICOS", "TYPE_RANGE"])
+
+/-- 意味: 定数の型のどこかに DATETIME があるか。 -/
+def datetimeLiteral (l : Msg) : Bool := match (oneMsg l "value").bind (oneMsg · "type") with
+  | some t => (enumsIn t).any (· = "TYPE_DATETIME")
+  | none => false
 
 /-- The type of a constant. -/
 def undatedLiteral (l : Msg) : Bool := match (oneMsg l "value").bind (oneMsg · "type") with
@@ -415,7 +200,7 @@ def undatedLiteral (l : Msg) : Bool := match (oneMsg l "value").bind (oneMsg · 
 意味: 定数 `l` が、文 `sql` の中で受け入れる書き方をしていること。場所を持たない定数は、解析器が自分で補ったもので、
 型が書かれたものでなく、日付も時刻も入らない型のときだけ受け入れる。 -/
 inductive PermittedConstant (sql : String) (l : Msg) : Prop
-  | written {p t} : placeOf l = some p → textAt sql p = some t → ConstantText (!undatedLiteral l) t.toList → PermittedConstant sql l
+  | written {p t} : placeOf l = some p → textAt sql p = some t → ConstantText (!undatedLiteral l) (datetimeLiteral l) t.toList → PermittedConstant sql l
   | supplied : placeOf l = none → l.get? "has_explicit_type" ≠ some [.bool true] → undatedLiteral l = true → PermittedConstant sql l
 
 /-- 意味: 1 つの定数を断る理由。受け入れるなら「なし」。 -/
@@ -424,7 +209,7 @@ def constantReason (sql : String) (l : Msg) : List ReadRefusal :=
   | none => if l.get? "has_explicit_type" ≠ some [.bool true] ∧ undatedLiteral l = true then [] else [.constant ""]
   | some p => match textAt sql p with
     | none => [.constant ""]
-    | some t => if isWritten (!undatedLiteral l) t then [] else [.constant t]
+    | some t => if isWritten (!undatedLiteral l) (datetimeLiteral l) t then [] else [.constant t]
 
 mutual
 /-- 意味: 答えの中の、どの深さにあるものも含めた、すべての定数。 -/
@@ -492,21 +277,28 @@ end
 
 /-! ## Cases -/
 
-example : isWritten true "DATE '2024-01-31'" ∧ isWritten true "cast('2024-01-31' as date)" ∧ isWritten false "CAST(NULL AS STRING)" ∧
-    isWritten true "CAST(NULL AS TIMESTAMP)" ∧ isWritten false "SAFE_CAST('x' AS INT64)" ∧ isWritten false "- 5" ∧ isWritten false "1.5e3" ∧
-    isWritten false "'it\\'s'" ∧ isWritten false "['a', \"b\" ]" ∧ isWritten false "[]" ∧ isWritten true "[DATE '2024-01-31', '2024-02-01']" := by
+example : ["DATE '2024-01-31'", "cast('2024-01-31' as date)", "CAST(NULL AS TIMESTAMP)", "[DATE '2024-01-31', '2024-02-01']",
+    "TIMESTAMP '2024-01-31 00:00:00+09:00'", "TIMESTAMP '2024-01-31T00:00:00Z'", "DATETIME \"2024-01-31 00:00:00\"",
+    "RANGE<DATE> '[2024-01-31, UNBOUNDED)'", "STRUCT(DATE '2024-01-31' AS d, 'Asia/Tokyo' AS zone_name)", "DATE /* first */ '2024-01-31'"].all
+      (isWritten true false) := by
   decide +kernel
 
-example : isWritten false "STRUCT(0.5 AS threshold, 'x y' AS task_type,TRUE, ['a','b'] AS stop)" ∧
-    ¬ isWritten true "STRUCT(CAST(TIMESTAMP '2020-01-01 00:00:00 Asia/Tokyo' AS DATE) AS d)" := by
+example : ["CAST(NULL AS STRING)", "SAFE_CAST('x' AS INT64)", "- 5", "1.5e3", "'it\\'s'", "['a', -- first\n \"b\" ]", "[]", "r'^\\d+$'",
+    "'''two\nlines'''", "b'\\x00'", "NUMERIC '1.5'", "INTERVAL 1 DAY", "JSON '{\"a\": 1}'",
+    "STRUCT(0.5 AS threshold, 'x y' AS task_type,TRUE, ['a','b'] AS stop)", "'2020-01-01 00:00:00 Factory'"].all (isWritten false false) := by
   decide +kernel
 
-/-- What goes through a time of day is not written in any of the forms. -/
-example : ¬ (isWritten true "CAST(CAST('2020-01-01 00:00:00 Asia/Tokyo' AS `TIMEST\\x41MP`) AS DATE)" ∨
-    isWritten true "CAST(TIMESTAMP '2020-01-01 00:00:00 Asia/Tokyo' AS DATE)" ∨ isWritten true "CAST('2020-01-01 00:00:00 Asia/Tokyo' AS DATE)" ∨
-    isWritten false "CAST(SAFE_CAST('2020-01-01 00:00:00 Asia/Nowhere' AS TIMESTAMP) AS STRING)" ∨
-    isWritten true "[CAST(TIMESTAMP '2020-01-01 00:00:00 Asia/Tokyo' AS DATE)]" ∨ isWritten true "'2020-01-01 00:00:00 Factory'" ∨
-    isWritten true "'2024-01-01'::DATE" ∨ isWritten true "CAST('2020-01-01' AS TIMESTAMP)") := by
+/-- What may go through a cast of a DATE to a DATETIME. -/
+example : isWritten true true "DATE '2026-01-01'" = false ∧ isWritten true true "[DATE '2026-01-01', DATETIME '2026-01-01']" = false ∧
+    isWritten false false "CAST(CAST(DATE '2026-01-01' AS DATETIME) AS STRING)" = false ∧ isWritten true true "'2026-01-01'" = true := by
+  decide +kernel
+
+/-- What may go through a time of day in a named time zone. -/
+example : ["CAST(CAST('2020-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS DATE)", "CAST(CAST('2020-01-01 00:00:00 Asia/Tokyo' AS `Timestamp`) AS STRING)",
+    "CAST(CAST('x' AS `TIMEST\\x41MP`) AS STRING)", "CAST(SAFE_CAST('2020-01-01 00:00:00 Asia/Nowhere' AS TIMESTAMP) AS STRING)",
+    "CAST(TIMESTAMP '2020-01-01 00:00:00 \\x41sia/Tokyo' AS STRING)", "CAST('2020-01-01' AS TIMESTAMP FORMAT 'YYYY-MM-DD' AT TIME ZONE 'Asia/Tokyo')",
+    "RANGE<TIMESTAMP> '[2020-01-01 00:00:00 Asia/Tokyo, UNBOUNDED)'", "'unclosed"].all (!isWritten false false ·) ∧
+    isWritten true false "'2020-01-01 00:00:00 Factory'" = false := by
   decide +kernel
 
 end Flowtract.GoogleSql.Tree

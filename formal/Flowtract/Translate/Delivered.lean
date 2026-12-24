@@ -30,7 +30,7 @@ open Flowtract.GoogleSql.Core (Rel SqlType Closure Callee Form RowCount Same Siz
 /-! ## Inputs -/
 
 mutual
-/-- 意味: 宣言された列の型の、値の意味。まだ意味の無い型（NUMERIC、BYTES など）は「なし」。 -/
+/-- 意味: 宣言された列の型の、値の意味。解析器の知らない型と、DATE、DATETIME、TIMESTAMP のほかの RANGE は「なし」。 -/
 def valueType? : Schema.ColType → Option SqlType
   | .bool => some .bool
   | .int64 => some .int64
@@ -39,6 +39,16 @@ def valueType? : Schema.ColType → Option SqlType
   | .date => some .date
   | .timestamp => some .timestamp
   | .json => some .json
+  | .numeric => some .numeric
+  | .bignumeric => some .bignumeric
+  | .bytes => some .bytes
+  | .time => some .time
+  | .datetime => some .datetime
+  | .interval => some .interval
+  | .geography => some .geography
+  | .range .date => some (.range .date)
+  | .range .datetime => some (.range .datetime)
+  | .range .timestamp => some (.range .timestamp)
   | .struct fs => (fieldTypes? fs).map .struct
   | _ => none
 /-- The fields of a STRUCT; none if one of them has no value semantics. -/

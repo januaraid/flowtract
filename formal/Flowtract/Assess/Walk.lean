@@ -162,6 +162,10 @@ def colType? : (fuel : Nat) → GoogleSql.Tree.Ty → Option (Schema.ColType × 
     | .struct fs =>
       (fs.mapM fun (f : String × GoogleSql.Tree.Ty) =>
         (colType? fuel f.2).map fun x => Schema.Field.mk f.1 x.1 x.2).map fun fs => (.struct fs, .nullable)
+    | .range e =>
+      match colType? fuel e with
+      | some (t, .nullable) => some (.range t, .nullable)
+      | _ => none
     | .enum .. => none
 
 /-- 意味: 解析器の答えが述べる、文の出力の列（名前と型、書かれた順）。読み取りの規則が断る文に

@@ -126,6 +126,6 @@ def constantForms : List String :=
 def formWords (yes : Bool) : List String := (forms.filter (·.supported == yes)).map (·.words)
 
 /-- 意味: 定数の書き方の例のうち、文に書く書き方として（`isWritten`）受け付ける（`yes` が真）または断る（偽）もの。 -/
-def constantWords (yes : Bool) : List String := constantForms.filter (isWritten false · == yes)
+def constantWords (yes : Bool) : List String := constantForms.filter (isWritten false false · == yes)
 
 end Flowtract.GoogleSql.Tree

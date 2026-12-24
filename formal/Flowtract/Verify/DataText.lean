@@ -28,12 +28,36 @@ def dateText (d : Int) : String :=
   let (y, m, d) := civil d
   pad 4 (toString y) ++ "-" ++ pad 2 (toString m) ++ "-" ++ pad 2 (toString d)
 
-/-- 意味: 時刻を、UTC の年月日と時分秒（マイクロ秒まで）で書いたもの。 -/
-def timestampText (us : Int) : String :=
-  let rest : Nat := (us % 86400000000).toNat
+/-- 意味: 1 日の中の時刻を、時分秒（マイクロ秒まで）で書いたもの。 -/
+def timeText (us : Int) : String :=
+  let rest : Nat := us.toNat
   let sec : Nat := rest / 1000000
-  dateText (us / 86400000000) ++ " " ++ pad 2 (toString (sec / 3600)) ++ ":" ++ pad 2 (toString (sec / 60 % 60)) ++ ":" ++
-    pad 2 (toString (sec % 60)) ++ "." ++ pad 6 (toString (rest % 1000000)) ++ " UTC"
+  pad 2 (toString (sec / 3600)) ++ ":" ++ pad 2 (toString (sec / 60 % 60)) ++ ":" ++
+    pad 2 (toString (sec % 60)) ++ "." ++ pad 6 (toString (rest % 1000000))
+
+/-- 意味: 日付と時刻を、年月日と時分秒（マイクロ秒まで）で書いたもの。 -/
+def datetimeText (us : Int) : String := dateText (us / 86400000000) ++ " " ++ timeText (us % 86400000000)
+
+/-- 意味: 時刻を、UTC の年月日と時分秒（マイクロ秒まで）で書いたもの。 -/
+def timestampText (us : Int) : String := datetimeText us ++ " UTC"
+
+/-- 意味: `10 ^ places` 倍した整数で持つ数を、10 進の小数で書いたもの。小数部の終わりの 0 は書かない。 -/
+def fixedText (places : Nat) (n : Int) : String :=
+  let whole := n.natAbs / 10 ^ places
+  let frac := ((pad places (toString (n.natAbs % 10 ^ places))).toList.reverse.dropWhile (· = '0')).reverse
+  (if n < 0 then "-" else "") ++ toString whole ++ (if frac = [] then "" else "." ++ String.ofList frac)
+
+/-- 意味: バイトの並びを、16 進の数字で書いたもの。 -/
+def bytesText (bs : List UInt8) : String :=
+  String.ofList (bs.flatMap fun b => [Nat.digitChar (b.toNat / 16), Nat.digitChar (b.toNat % 16)])
+
+/-- 意味: INTERVAL の 3 つの部分を、単位を付けて並べたもの。 -/
+def intervalText (m d u : Int) : String := toString m ++ " months " ++ toString d ++ " days " ++ toString u ++ " microseconds"
+
+/-- 意味: RANGE の両端。値には、端の型（DATE か、そうでないか）が書かれていないので、数のまま書く。 -/
+def rangeText (a b : Option Int) : String :=
+  let bound := fun x : Option Int => (x.map toString).getD "UNBOUNDED"
+  "[" ++ bound a ++ ", " ++ bound b ++ ")"
 
 /-- The digits `d` with the point `e` places from the right (`d * 10 ^ (-e)`). -/
 private def decimalText (d : Nat) (e : Int) : String :=
@@ -78,6 +102,14 @@ def datumText : Datum → String
   | .date d => dateText d
   | .timestamp t => timestampText t
   | .json s => "JSON " ++ s
+  | .numeric n => "NUMERIC " ++ fixedText 9 n
+  | .bignumeric n => "BIGNUMERIC " ++ fixedText 38 n
+  | .bytes bs => "BYTES 0x" ++ bytesText bs
+  | .time t => timeText t
+  | .datetime t => datetimeText t
+  | .interval m d u => "INTERVAL " ++ intervalText m d u
+  | .geography s => "GEOGRAPHY " ++ Translate.quote s
+  | .range a b => "RANGE " ++ rangeText a b
   | .arr xs => "[" ++ ", ".intercalate (valueTexts xs) ++ "]"
   | .struct xs => "(" ++ ", ".intercalate (valueTexts xs) ++ ")"
 def optText : Option Datum → String
@@ -99,6 +131,7 @@ The type of a NULL is the type of its column, which every table of a document li
 
 意味: 機械可読の文書の中の、NULL でない値 1 つ。型と値を持つオブジェクト。INT64 の値は、JSON の数ではなく 10 進の数字の文字列で書く。
 FLOAT64 には、64 ビットの並びを表す数も添える。日付は 1970-01-01 からの日数、時刻はその日の始まり（UTC）からのマイクロ秒を添える。
+NUMERIC と BIGNUMERIC は 10 進の小数の文字列、BYTES は 16 進の数字の文字列。RANGE の両端は、DATE なら日数、ほかはマイクロ秒。
 
 例: `9223372036854775807` は `{"type":"INT64","value":"9223372036854775807"}`。 -/
 def datumJson : Datum → Json
@@ -109,6 +142,16 @@ def datumJson : Datum → Json
   | .date d => .obj [("type", .str "DATE"), ("value", .str (dateText d)), ("days", .str (toString d))]
   | .timestamp t => .obj [("type", .str "TIMESTAMP"), ("value", .str (timestampText t)), ("microseconds", .str (toString t))]
   | .json s => .obj [("type", .str "JSON"), ("value", .str s)]
+  | .numeric n => .obj [("type", .str "NUMERIC"), ("value", .str (fixedText 9 n))]
+  | .bignumeric n => .obj [("type", .str "BIGNUMERIC"), ("value", .str (fixedText 38 n))]
+  | .bytes bs => .obj [("type", .str "BYTES"), ("value", .str (bytesText bs))]
+  | .time t => .obj [("type", .str "TIME"), ("value", .str (timeText t)), ("microseconds", .str (toString t))]
+  | .datetime t => .obj [("type", .str "DATETIME"), ("value", .str (datetimeText t)), ("microseconds", .str (toString t))]
+  | .interval m d u => .obj [("type", .str "INTERVAL"), ("value", .str (intervalText m d u)), ("months", .str (toString m)),
+      ("days", .str (toString d)), ("microseconds", .str (toString u))]
+  | .geography s => .obj [("type", .str "GEOGRAPHY"), ("value", .str s)]
+  | .range a b => .obj [("type", .str "RANGE"), ("value", .str (rangeText a b)),
+      ("start", (a.map fun x => Json.str (toString x)).getD .null), ("stop", (b.map fun x => Json.str (toString x)).getD .null)]
   | .arr xs => .obj [("type", .str "ARRAY"), ("value", .arr (valueJsons xs))]
   | .struct xs => .obj [("type", .str "STRUCT"), ("value", .arr (valueJsons xs))]
 def optJson : Option Datum → Json

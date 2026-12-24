@@ -505,6 +505,33 @@ def fOpt (t f : String) (nodefault : defaultOf ("googlesql." ++ t) f = none := b
       · cases h; simp [erase]
     · cases h; simp [erase, eraseFields]
 
+/-- 意味: 項目 `fs` のうちの、次に現れる 1 つ。その名前と値。どれも現れなければ「なし」。 -/
+def fOne (t : String) (names : List String) (nodefault : ∀ f ∈ names, defaultOf ("googlesql." ++ t) f = none := by decide) :
+    FRule t (Option (String × Val)) where
+  names := names
+  parse fs :=
+    match fs with
+    | (n, vs) :: rest =>
+      if n ∈ names then
+        match vs with
+        | [v] => (.ok (some (n, v)), rest)
+        | _ => (refuse (.inconsistent t (n ++ " does not have exactly one value")), rest)
+      else (.ok none, fs)
+    | [] => (.ok none, [])
+  write
+    | none => []
+    | some (f, v) => [(f, [v])]
+  sound fs b rest h := by
+    split at h
+    · split at h
+      · rename_i hn
+        split at h
+        · cases h
+          simp [eraseFields, nodefault _ hn, eraseVals, erase]
+        · cases h
+      · cases h; simp [erase]
+    · cases h; simp [erase, eraseFields]
+
 /-- 意味: 既定値を持つ項目 `f`（`defaults` にあるもの）。現れないか既定値ならば `v`、そうでなければ
 書かれている値。 -/
 def fDef (t f : String) (v : Val) (isdefault : defaultOf ("googlesql." ++ t) f = some v := by rfl)

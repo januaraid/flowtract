@@ -392,11 +392,15 @@ theorem window_converted_iff {D : Decls} {f : Fn} {d : Bool} {fr : Option (Strin
 /-! ## The table -/
 
 /-- The types without parts whose values have a meaning. -/
-def plainTypes : List SqlType := [.bool, .int64, .float64, .string, .date, .timestamp, .json]
+def plainTypes : List SqlType :=
+  [.bool, .int64, .numeric, .bignumeric, .float64, .string, .bytes, .date, .time, .datetime, .timestamp, .interval, .json, .geography,
+    .range .date, .range .datetime, .range .timestamp]
 
 /-- Every other type is an array or a struct: the list is complete. -/
 theorem plainTypes_complete (t : SqlType) : t ∈ plainTypes ∨ (∃ u, t = .array u) ∨ ∃ us, t = .struct us := by
-  cases t <;> simp [plainTypes]
+  cases t with
+  | range r => cases r <;> simp [plainTypes]
+  | _ => simp [plainTypes]
 
 /-- The argument types the table goes through for a call with `n` arguments: with arrays up to two arguments, up to four
 without. -/

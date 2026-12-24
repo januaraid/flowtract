@@ -79,7 +79,9 @@ def contractsJson (cs : List ContractDecl) : Json :=
 
 /-! ## Reading -/
 
-def simpleTypes : List SqlType := [.bool, .int64, .float64, .string, .date, .timestamp, .json]
+def simpleTypes : List SqlType :=
+  [.bool, .int64, .numeric, .bignumeric, .float64, .string, .bytes, .date, .time, .datetime, .timestamp, .interval, .json, .geography,
+    .range .date, .range .datetime, .range .timestamp]
 
 /-- 意味: 受け渡しの形式の JSON の値から、値の型を読む。`fuel` は入れ子の深さの残り。 -/
 def typeOfJson : (fuel : Nat) → Json → Except String SqlType

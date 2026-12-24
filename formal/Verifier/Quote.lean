@@ -43,6 +43,7 @@ deriving instance ToExpr for Schema.Mode
 deriving instance ToExpr for Schema.ColType, Schema.Field
 deriving instance ToExpr for Schema.Column
 deriving instance ToExpr for Schema.Table
+deriving instance ToExpr for RangeOf
 deriving instance ToExpr for SqlType
 deriving instance ToExpr for Datum
 deriving instance ToExpr for DatePart
