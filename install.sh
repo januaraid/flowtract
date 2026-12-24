@@ -96,11 +96,12 @@ else
   echo "SHA-256 as published: $got"
   tar -xzf "$work/$archive" -C "$work" || fail "$archive could not be unpacked; is there room for about 1 GB in $home?"
   [ -x "$work/$top/bin/flowtract" ] || fail "$archive does not contain $top/bin/flowtract"
-  # before it is put in its place: does this system start it?
-  if ! "$work/$top/bin/flowtract" --version >/dev/null; then
-    [ "$target" != macos-arm64 ] || echo "The programs are not signed by a registered developer. A quarantine mark (from a browser) stops them; fetch the archive with curl, as this script does without --from." >&2
-    fail "this system does not start the program; the message is above. Nothing was installed"
+  # macOS does not start an unsigned program with the mark a browser leaves; it opens a dialog and waits
+  if [ "$target" = macos-arm64 ] && xattr -p com.apple.quarantine "$work/$top/bin/flowtract" >/dev/null 2>&1; then
+    fail "$archive carries the quarantine mark of macOS (it was fetched with a browser), and its programs are not signed by a registered developer. Nothing was installed. Leave --from out, so that curl fetches it; or take the mark off this one file, whose SHA-256 is the published one, and try again: xattr -d com.apple.quarantine \"$from/$archive\""
   fi
+  # before it is put in its place: does this system start it?
+  "$work/$top/bin/flowtract" --version >/dev/null || fail "this system does not start the program; the message is above. Nothing was installed"
   mv "$work/$top" "$versions/$version"
 fi
 
