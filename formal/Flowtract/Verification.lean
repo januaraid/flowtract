@@ -2658,8 +2658,9 @@ theorem success_goal_covers_every_prestate (E : Elab) (s : SpecIdentity) (v : Ve
 
 **What a goal says about nodes with a declared update.** For an elaboration that gives an implementation the meaning of its nodes, one
 after the other, the goal speaks about the runs of these nodes — first creation, incremental run and permitted full refresh
-(`Pipeline.nodeSem`) — from every state of the target before the run. `Examples.elabOf` is such an elaboration; the
-elaboration of the product is one for closures without incremental nodes (`Verify.outcomes_byNode`).
+(`Pipeline.nodeSem`) — from every state of the target before the run. `Examples.elabOf` is such an elaboration. This is
+a statement about the abstract model: the elaboration of the product does not satisfy `hE`, which asks for all versions and
+targets. What holds for the product, for a table target, is `Verify.run_byNode` and `Verify.outcomes_byNode`.
 
 述べていないこと: 製品が増分更新のノードを検証できること。製品は、それを含む閉包を断る。
 

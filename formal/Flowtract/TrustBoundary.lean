@@ -671,8 +671,9 @@ formal model. What it rests on and does not establish:
   and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
   as needing outside confirmation (owner decision of the thirteenth directive). This was
   observed on a BigQuery development project (a finite comparison, research/googlesql-full/bigquery-d18): over tables whose
-  data violate a declared primary or foreign key, BigQuery left out joins that use no column of the key's table, and the
-  rows, counts and sums it returned were not among the results the model permits. Such data are outside the guarantee.
+  data violate a declared primary or foreign key, BigQuery left out joins of whose key table no column is used
+  outside the join condition, and the rows, counts and sums it returned differed from those over the same data without the
+  declarations. By its definition the model has no such results; it was not run on these cases. Such data are outside the guarantee.
 * **Names of tables.** The analyzer resolves names without regard to letter case;
   BigQuery distinguishes the case of table names. `Translate.step` compares the names as
   written with the names of the nodes and declared sources exactly, so a name that

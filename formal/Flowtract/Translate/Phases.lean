@@ -322,7 +322,7 @@ def closureDiagnosis (g : Dependency.Graph) (C : List String) : String :=
             else some ("the SQL of node " ++ n ++ " reads " ++ x ++ ", which is not among its declared dependencies")
   match C.findSome? perNode with
   | some m => m
-  | none => "the declared dependencies of the closure and the tables its SQL reads do not agree"
+  | none => "a declared dependency of the closure is the node itself, or neither a declared source nor an earlier node"
 
 /-! ## Steps 1 to 5 -/
 

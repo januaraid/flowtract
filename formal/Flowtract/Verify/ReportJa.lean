@@ -158,8 +158,8 @@ def fixed : List (String × String) :=
     ("These nodes run after an assertion of Dataform. That the assertion holds is no premise of any proof here and replaces none. If it fails, Dataform does not run the node, and its table stays as it was: the proof of normal execution does not exclude this stop.",
      "これらのノードは、Dataform のアサーションの後に実行される。アサーションが成り立つことは、ここのどの証明の前提でもなく、どの証明の代わりにもならない。アサーションが失敗すると、Dataform はノードを実行せず、そのテーブルは前のまま残る。正常実行の証明は、この停止を除外しない。"),
     -- unreadText
-    ("These declared dependencies are neither read nor called by the SQL of the node; they order the execution. They stay in the closure: a table is translated and its run belongs to normal execution, a logical view is translated and evaluated only where a node reads it, an external input is stated with its schema. Such a dependency alone establishes nothing about the content of what it names.",
-     "これらの宣言された依存先を、ノードの SQL は読みも呼びもしない。実行の順序を決めるだけである。依存閉包には含まれる。テーブルなら、変換され、その実行は正常実行の対象である。論理ビューなら、変換され、評価されるのは、ノードが読むところだけである。外部の入力なら、スキーマとともに挙げる。このような依存だけからは、依存先の内容について何も言えない。"),
+    ("These declared dependencies are neither read nor called by the SQL of the node; they order the execution. They stay in the closure: a table is translated and its run belongs to normal execution, a logical view is translated and evaluated only where a node reads it, an external input table is stated with its schema, and what only an external contract names is listed here and nowhere else. Such a dependency alone establishes nothing about the content of what it names.",
+     "これらの宣言された依存先を、ノードの SQL は読みも呼びもしない。実行の順序を決めるだけである。依存閉包には含まれる。テーブルなら、変換され、その実行は正常実行の対象である。論理ビューなら、変換され、評価されるのは、ノードが読むところだけである。外部の入力テーブルなら、スキーマとともに挙げる。外部契約だけが名前を挙げるものは、ここにだけ挙げる。このような依存だけからは、依存先の内容について何も言えない。"),
     -- noInterference
     ("Nothing outside the dependency closure writes the tables of the closure during the run.",
      "依存閉包の外のものが、実行の間に、依存閉包のテーブルに書き込むことは無い。"),
