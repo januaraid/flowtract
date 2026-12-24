@@ -1,0 +1,763 @@
+import Flowtract.Verify.Run
+import Flowtract.Translate.Faithful
+import Flowtract.GoogleSql.Core.Proper
+
+/-!
+# Flowtract.Verify.EndToEnd — from the answers of this run to the statement about its SQL
+
+The theorems of this file compose what is proved about the path the product runs. Their only
+hypothesis about the translation is that **the conversion step delivered it**
+(`Translate.step sha si = .done format toFile T` for the hand-over `si` of the run).
+
+## The chain
+
+1. **Answers to trees.** Every tree of a delivered translation is what `GoogleSql.Tree.read` reads of the
+   answer this call was handed for the compiled SQL of the node (`step_origin`,
+   `Proto.decode_faithful`). The output columns are those of the tree (`step_columns`).
+2. **Trees to the model.** What holds of every run of the delivered closure holds of every run the trees
+   permit (`step_preserved`).
+3. **Verification to goals.** Exit code 0 means that every goal holds, if the facts the kernel established
+   are true (`FactsHold`, `established_goals`). `verified_core`: for every postcondition proposition this is all that the
+   core demands of an established verification (`Core.Closure.Established`).
+4. `verified_run` composes 1, 2 and 3.
+
+## What the chain does not contain (trust boundaries, stated in `Flowtract.TrustBoundary`)
+
+* That the analyzer's answer is the resolution BigQuery makes of the SQL of the node against the
+  catalog of the request, and that an answer belongs to its request (matched by identifier).
+* That the meaning of the trees (`GoogleSql.Tree.Pipeline.Ev`) is what GoogleSQL, the framework and BigQuery do.
+* That the external processing behaves as its contract says, that the measured sizes fit, that the real environment
+  satisfies the declared premises.
+* That the fact table is true: the Lean kernel and the verifier's use of it.
+* That the shell handed `step` the bytes the module answered, the WebAssembly runtime, the operating system.
+-/
+
+namespace Flowtract.Verify
+
+open Flowtract.GoogleSql.Core Flowtract.Pipeline Flowtract.Translate
+
+variable {U : Type} {sha : ByteArray → String} {si : StepInput} {format : Cli.Format} {toFile : Bool}
+
+/-! ## The runs of the SQL -/
+
+/-- 題名: 今回の変換のモデルの実行で起こりうるエラーは、どれも SQL の処理が起こす種類である
+
+**No run of a delivered model meets a fault of the plan** (an unknown column or table, values of the wrong types), for input tables of
+the declared types and answers the contracts permit. So the goal of normal execution never fails for such a reason alone.
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換
+* `all` — プロジェクトの契約の定数
+* `E` — 実行の世界。例: 予測の関数が契約どおりに答える世界
+* `st` — エンジンの選択。例: 並べ替えをしない選択 -/
+theorem run_errors_of_sql {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+    (hc : T.ContractsOk all) {E : RunWorld} (hE : E.Conforms (T.decls all).contracts) {db : Database} (hf : (T.decls all).Fits db)
+    (st : Nat → Step) : ∀ e ∈ (Closure.run E T.closure T.target st db).errs, e.ofPlan = false := by
+  obtain ⟨_, hcs, _⟩ := step_contracts h
+  exact Closure.run_proper ((step_checked h).wellTyped hc) (GoogleSql.Tree.Pipeline.conv_target (step_converts h hcs)) hE hf st
+
+/-- **What the SQL of this run may leave in the target**, as the resolved trees say it. `E` gives the day and the
+answers of external processing.
+
+意味: この実行の SQL を実行した後の、対象の内容か、エラーとして許されるもの。各ノードの解析木の意味だけで述べ、形式モデルを
+使わない。入力テーブルは、値の意味を持たない型の列も含めて、宣言された列をすべて持つ。 -/
+def SqlRun (sha : ByteArray → String) (si : StepInput) (T : Delivered) (E : RunWorld) (F : FullTables U)
+    (res : Except Err Table) : Prop :=
+  ∃ cs, contractsOf sha si = .ok cs ∧
+    GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (T.treeDecls cs) (E.at n) n) T.trees T.target res
+
+/-- **The surroundings of a run that every goal supposes**, whatever the author assumes.
+
+意味: Flowtract が自分で置く前提がすべて成り立つ、実行の状況。
+* `rows`、`input` — 入力テーブルの行は、宣言されたすべての列を持ち、宣言に合う（`InputRow`）。
+* `world` — 外部の処理は、宣言された契約に従う。
+* `sizes` — 測られる大きさは、どの実行でも INT64 に収まる。`E'` は、同じ呼び出しに、`E` と同じノードのどこかでの答えを返す世界。 -/
+structure Setting (T : Delivered) (all : List GoogleSql.Core.Contract) (E : RunWorld) (F : FullTables U) : Prop where
+  rows : F.Fits T.inputs
+  input : inputsConform (modelOf T) F.kept
+  world : E.Conforms ((modelOf T).contractsOf all)
+  sizes : ∀ E', E.Varies E' → ∀ st, ∀ k ∈ Closure.sizes T.closure T.target, Closure.SizeFits E' T.closure T.target F.kept st k
+
+/-- 意味: 1 つの入力と実行の状況について、形式モデルのどの実行にも、起こりうるエラーが無いこと。`E'` は、同じ呼び出しに、`E` と同じ
+ノードのどこかでの答えを返す世界。
+
+例: `100 / amount` を計算する SQL なら、金額が 0 の行が無い入力。 -/
+def ErrorFree (m : Model) (E : RunWorld) (db : Database) : Prop := ∀ E', E.Varies E' → ∀ st, (m.run E' db st).errs = []
+
+/-- 題名: 事後条件が証明されていれば、その証明が使う前提を満たし、形式モデルでエラーが起こりえない入力では、この実行の SQL のどの実行も成功し、対象は要件の文の条件を満たす
+
+**A proved postcondition by itself is a statement about the SQL of this run**, under the assumptions of its own proof only: for every input
+that satisfies them and on which the model has no error. Normal execution need not be proved.
+
+述べていないこと: エラーが起こりうる入力で、それでも成功した実行の結果。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換。例: `mart.valid_orders` の変換
+* `all` — プロジェクトの契約の定数。例: 契約が無ければ空の一覧
+* `rd` — 要件の文。例: 「金額はすべて正」
+* `as` — 事後条件の証明が使う前提。例: なし
+* `E` — 実行日と、外部の処理の答え
+* `F` — 宣言されたすべての列を持つ入力テーブル
+* `res` — 許される結果 -/
+theorem postGoal_run {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+    (hc : T.ContractsOk all) {rd : ReqDef} {as : List AssumptionDef}
+    (hp : postGoal (modelOf T) all rd as) {E : RunWorld} {F : FullTables U} (hs : Setting T all E F)
+    (ha : ∀ a ∈ as, a.holds F.kept) (he : ErrorFree (modelOf T) E F.kept) {res : Except Err Table} (hv : SqlRun sha si T E F res) :
+    ∃ t, res = .ok t ∧ rd.post F.kept t := by
+  obtain ⟨cs, hcs, hv⟩ := hv
+  refine step_preserved h hcs hc hs.world hs.rows hs.input.fits (fun E' hE' => ?_) hv
+  refine Closure.holds_iff.2 fun st => ⟨he E' hE' st, hp E' _ st ?_ (Closure.run_good st (he E' hE' st))⟩
+  exact ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, ha⟩, hs.sizes E' hE' st⟩
+
+/-- 題名: 正常実行が証明されていれば、その前提を満たす入力では、形式モデルでエラーが起こりえない
+
+**A proof of normal execution excludes every error** on the inputs that satisfy its assumptions. -/
+theorem runGoal_errorFree {T : Delivered} {all : List GoogleSql.Core.Contract} {bs : List AssumptionDef}
+    (hr : runGoal (modelOf T) all bs) {E : RunWorld} {F : FullTables U} (hs : Setting T all E F) (hb : ∀ b ∈ bs, b.holds F.kept) :
+    ErrorFree (modelOf T) E F.kept := fun E' hE' st =>
+  hr E' _ st ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, hb⟩, hs.sizes E' hE' st⟩
+
+/-- 題名: 正常実行と事後条件が証明されていれば、この実行の SQL のどの実行も成功し、対象は要件の文の条件を満たす
+
+**The goals are statements about the SQL of this run.** `as` are the assumptions the postcondition was proved
+under, `bs` those of normal execution.
+
+解析木の意味で許される実行があることは `Translate.step_run` が示す。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換。例: `mart.valid_orders` の変換
+* `all` — プロジェクトの契約の定数。例: 契約が無ければ空の一覧
+* `rd` — 要件の文。例: 「金額はすべて正」
+* `as` — 事後条件の証明が使う前提。例: なし
+* `bs` — 正常実行の証明が使う前提。例: なし
+* `E` — 実行日と、外部の処理の答え
+* `F` — 宣言されたすべての列を持つ入力テーブル
+* `res` — 許される結果 -/
+theorem goals_run {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+    (hc : T.ContractsOk all) {rd : ReqDef} {as bs : List AssumptionDef} (hr : runGoal (modelOf T) all bs)
+    (hp : postGoal (modelOf T) all rd as) {E : RunWorld} {F : FullTables U} (hs : Setting T all E F)
+    (ha : ∀ a ∈ as, a.holds F.kept) (hb : ∀ b ∈ bs, b.holds F.kept) {res : Except Err Table} (hv : SqlRun sha si T E F res) :
+    ∃ t, res = .ok t ∧ rd.post F.kept t :=
+  postGoal_run h hc hp hs ha (runGoal_errorFree hr hs hb) hv
+
+/-! ## The input of a counterexample -/
+
+/-- 意味: モデルの行に、モデルに入らない列を補った行。補う値は、すべて `u` である。 -/
+def fillRow (u : U) : List Schema.Column → Row → FullRow U
+  | [], _ => []
+  | c :: cs, r => if (columnType? c).isSome then .inl (r.headD none) :: fillRow u cs r.tail else .inr u :: fillRow u cs r
+
+theorem fillRow_fits (u : U) : ∀ (cs : List Schema.Column) (r : Row), (fillRow u cs r).Fits cs
+  | [], _ => trivial
+  | c :: cs, r => by
+    unfold fillRow
+    split
+    · rename_i h; exact ⟨h, fillRow_fits u cs _⟩
+    · rename_i h; exact ⟨by simpa using h, fillRow_fits u cs _⟩
+
+theorem fillRow_kept (u : U) : ∀ (cs : List Schema.Column) (r : Row),
+    r.length = (cs.filterMap fun c => (columnType? c).map (c, ·)).length → (fillRow u cs r).kept = r
+  | [], r, h => by cases r with | nil => rfl | cons => simp at h
+  | c :: cs, r, h => by
+    unfold fillRow
+    cases hc : columnType? c with
+    | none =>
+      simp only [List.filterMap_cons, hc, Option.map_none] at h
+      exact fillRow_kept u cs r h
+    | some t =>
+      simp only [List.filterMap_cons, hc, Option.map_some, List.length_cons] at h
+      cases r with
+      | nil => simp at h
+      | cons v r => simpa [FullRow.kept] using fillRow_kept u cs r (by simpa using h)
+
+theorem same_table : ∀ {ts : List Schema.Table}, (ts.map (·.table)).Nodup → ∀ {t t' : Schema.Table}, t ∈ ts → t' ∈ ts → t.table = t'.table → t = t'
+  | [], _, _, _, h, _, _ => nomatch h
+  | x :: ts, hn, t, t', h, h', he => by
+    rw [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.1 h with e | h1 <;> rcases List.mem_cons.1 h' with e' | h2
+    · exact e.trans e'.symm
+    · exact absurd (List.mem_map.2 ⟨t', h2, he.symm.trans (congrArg _ e)⟩) hn.1
+    · exact absurd (List.mem_map.2 ⟨t, h1, he.trans (congrArg _ e')⟩) hn.1
+    · exact same_table hn.2 h1 h2 he
+
+/-- 題名: 宣言に合う入力には、宣言されたすべての列を持つ完全な入力テーブルが、形式モデルの上に存在する
+
+**An input of the model is the view of full tables**, so the input of a counterexample is not an artefact of leaving columns out.
+The cells of the columns outside the value model all hold `u`.
+
+述べていないこと: 値の意味を持たない型の列に、宣言されたとおりの BigQuery の値があること。実際の環境にそのようなデータが在ること。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換。例: `mart.valid_orders` の変換
+* `db` — モデルの入力。例: `raw.orders` に行が 1 つ
+* `u` — 値の意味を持たない列に入れる中身。例: TIMESTAMP の値を表すもの -/
+theorem input_realizable {T : Delivered} (h : step sha si = .done format toFile T) {db : Database}
+    (hc : inputsConform (modelOf T) db) (u : U) :
+    ∃ F : FullTables U, F.Fits T.inputs ∧ inputsConform (modelOf T) F.kept ∧ ∀ t ∈ T.inputs, F.kept t.table = db t.table := by
+  let F : FullTables U := fun n => match T.inputs.find? (·.table = n) with
+    | some t => ((db n).getD []).map (fillRow u t.columns)
+    | none => []
+  have hF : ∀ t ∈ T.inputs, F t.table = ((db t.table).getD []).map (fillRow u t.columns) := by
+    intro t ht
+    cases hf : T.inputs.find? (·.table = t.table) with
+    | none => exact absurd (List.find?_eq_none.1 hf t ht) (by simp)
+    | some t' =>
+      obtain rfl := same_table (step_inputs h) (List.mem_of_find?_eq_some hf) ht (by simpa using List.find?_some hf)
+      simp only [F, hf]
+  have hk : ∀ t ∈ T.inputs, F.kept t.table = db t.table := by
+    intro t ht
+    obtain ⟨rows, h1, h2⟩ := inputsConform_iff.1 hc t ht
+    rw [FullTables.kept, hF t ht, h1, Option.getD_some, List.map_map]
+    refine congrArg some ((List.map_congr_left fun r hr => ?_).trans (List.map_id _))
+    exact fillRow_kept u t.columns r (by simpa [modelColumns] using (h2 r hr).stored.typed.length)
+  refine ⟨F, fun t ht r hr => ?_, inputsConform_iff.2 fun t ht => ?_, hk⟩
+  · rw [hF t ht] at hr
+    obtain ⟨r', -, rfl⟩ := List.mem_map.1 hr
+    exact fillRow_fits u t.columns r'
+  · rw [hk t ht]; exact inputsConform_iff.1 hc t ht
+
+/-- 題名: 書かれた順の評価で起こると確認された事後条件への反例の結果は、変換の前の、解析器の木の意味でも許される結果である
+
+**The run of a counterexample is a run of the SQL**, not an artefact of the conversion: what the data show, the resolved trees of this run
+permit, in a world that keeps to the contracts and answers as the data say, on every full tables whose view is the input of the data.
+
+意味: 確認された反例が、書かれた順の評価で起こるもの（`Reference.written`）で、成功した実行の結果を示すなら、同じ入力、同じ実行日、外部の処理の
+同じ答えの下で、この実行の SQL の解析木の意味でも、その結果（行の並びも同じ）が許される。
+
+述べていないこと: 早い評価に依る反例が、解析木の意味でも許されること。BigQuery で再現すること。エラーを示す反例については
+`counterexample_run_failed`。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換。例: WHERE の条件を外した `mart.valid_orders` の変換
+* `all` — プロジェクトの契約の定数。例: 契約が無ければ空の一覧
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: 金額が `0` の注文 1 件と、その注文を含む出力
+* `base`、`st` — データに書いていない外部の答えと、エンジンの選択
+* `t` — 反例が示す、対象の内容
+* `F` — すべての列を持つ入力テーブルで、モデルから見た内容が反例の入力であるもの -/
+theorem counterexample_run {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+    (hc : T.ContractsOk all) {as : List AssumptionDef} {cx : Counterexample} {base : RunWorld} {st : Nat → Step}
+    (hp : cx.Presents (modelOf T) all as base st) (hr : cx.reference = .written) {t : Table} (ht : cx.shown = .success t)
+    {F : FullTables U} (hF : F.Fits T.inputs) (hk : ∀ x ∈ T.inputs, F.kept x.table = cx.db x.table) :
+    (cx.world base).Conforms ((modelOf T).contractsOf all) ∧ SqlRun sha si T (cx.world base) F (.ok t) := by
+  obtain ⟨cs, hcs, -⟩ := step_contracts h
+  obtain ⟨st', hw⟩ := hp.written hr
+  have h1 := hw base
+  simp only [Counterexample.WrittenShows, ht] at h1
+  refine ⟨hp.runs.world, cs, hcs, ?_⟩
+  have := step_realized h hcs hc hp.runs.world hF hk hp.runs.input.1.fits st' h1.1
+  rwa [show (T.closure.written (cx.world base) T.target st' cx.db).rows = t from h1.2] at this
+
+/-- 題名: 書かれた順の評価で起こると確認された、エラーを示す反例の入力では、変換の前の、解析器の木の意味でも、エラーになる実行が許される
+
+**A failing counterexample is a failure of the SQL**, not an artefact of the conversion: on every full tables whose view is the input of the
+data, on the same days and with the same answers to every call the contracts speak about, the resolved trees of this run permit an error.
+
+述べていないこと: 解析木の意味で許されるエラーが、反例の示すエラーと同じ種類で、同じ場所にあること（モデルの書かれた順の評価については
+`counterexample_error_placed` が述べる）。早い評価に依る反例。BigQuery で再現すること。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換。例: `金額 + 1` を出力する `mart.valid_orders` の変換
+* `all` — プロジェクトの契約の定数。例: 契約が無ければ空の一覧
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: 金額が INT64 の最大の値である注文 1 件と、桁あふれ
+* `base`、`st` — データに書いていない外部の答えと、エンジンの選択
+* `e` — 反例が示すエラー
+* `F` — すべての列を持つ入力テーブルで、モデルから見た内容が反例の入力であるもの -/
+theorem counterexample_run_failed {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+    (hc : T.ContractsOk all) {as : List AssumptionDef} {cx : Counterexample} {base : RunWorld} {st : Nat → Step}
+    (hp : cx.Presents (modelOf T) all as base st) (hr : cx.reference = .written) {e : Err} (he : cx.shown = .failure e)
+    {F : FullTables U} (hF : F.Fits T.inputs) (hk : ∀ x ∈ T.inputs, F.kept x.table = cx.db x.table) :
+    ∃ E : RunWorld, E.day = (cx.world base).day ∧ E.Conforms ((modelOf T).contractsOf all) ∧
+      (∀ c ∈ (modelOf T).contractsOf all, ∀ s a, c.TypedArgs a → E.ext s c.callee a = (cx.world base).ext s c.callee a) ∧
+      ∃ e', SqlRun sha si T E F (.error e') := by
+  obtain ⟨cs, hcs, -⟩ := step_contracts h
+  obtain ⟨st', hw⟩ := hp.written hr
+  have h1 := hw base
+  simp only [Counterexample.WrittenShows, he] at h1
+  obtain ⟨-, ⟨c, h1, -⟩, -⟩ := h1
+  have ht := GoogleSql.Tree.Pipeline.conv_target (step_converts h hcs)
+  obtain ⟨E, h2, h3, h4, e', h5⟩ := step_failed h hcs hc hp.runs.world hF hk hp.runs.input.1.fits st'
+    (Bool.eq_false_iff.2 fun hk => List.ne_nil_of_mem h1 ((Closure.failures_told _ ht _ _).1 hk))
+  exact ⟨E, h2, h3, h4, e', cs, hcs, h5⟩
+
+/-- 題名: 今回の変換のモデルについて確認された、エラーを示す反例の、示すエラーは、その実行の中のある場所が起こすもので、SQL の処理が起こす種類であり、書かれた順で起こると述べるなら、書かれた順の評価が結果を持たない原因の 1 つである
+
+**The kind of error a confirmed counterexample of this run shows is raised at a place of the query**: a node, an operator
+of its plan and, where it is an expression, the call and the row. It is never an entry that only says that a run
+failed, and never a fault of the plan; so an error shown as a division by zero is one, also where the data state no cause.
+For data that claim the evaluation as written, that evaluation has no result and this error is a reason: one that only an
+early evaluation of a row a condition drops could raise is not confirmed so. A stated cause is that of the same evaluation.
+
+述べていないこと: その場所がただ 1 つであること。データが原因を述べていない反例の、場所がどこか。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換。例: `DIV(10, 金額)` を出力するテーブルの変換
+* `all` — プロジェクトの契約の定数。例: 契約が無ければ空の一覧
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: 金額が 0 の注文 1 件と、0 による除算
+* `c` — データが述べた原因。例: 射影の 2 番目の式と、その行 -/
+theorem counterexample_error_placed {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+    {as : List AssumptionDef} {cx : Counterexample} (hr : runRefutes (modelOf T) all as cx) :
+    ∃ e, cx.shown = .failure e ∧ e.ofPlan = false ∧
+      (∃ base st, Runs (modelOf T) all as (cx.world base) cx.db st ∧
+        ∃ c ∈ Closure.causes (cx.world base) (modelOf T).nodes (modelOf T).target st cx.db, c.at_.err = e) ∧
+      (cx.reference = .written → ∃ E st, E.Conforms ((modelOf T).contractsOf all) ∧ ((modelOf T).written E cx.db st).ok = false ∧
+        (∃ c ∈ Closure.failures E (modelOf T).nodes (modelOf T).target st cx.db, c.at_.err = e) ∧
+        ∀ c, cx.cause = some c → c.at_.err = e ∧ c ∈ Closure.failures E (modelOf T).nodes (modelOf T).target st cx.db) := by
+  obtain ⟨_, hcs, _⟩ := step_contracts h
+  have ht := GoogleSql.Tree.Pipeline.conv_target (step_converts h hcs)
+  obtain ⟨e, he, h1, h2⟩ := runRefutes_placed ht hr
+  refine ⟨e, he, h1, h2, fun hw => ?_⟩
+  obtain ⟨e', he', E, st, h3, h4, -, h5⟩ := runRefutes_written ht hr hw
+  rw [he] at he'; cases he'
+  exact ⟨E, st, h3, h4, h5⟩
+
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）確認された反例は、完全な入力テーブルを持つ入力で、要件に反する実行を示す
+
+**A confirmed counterexample, as one statement about the run**: `confirmed_counterexample` with the full tables of
+`input_realizable`. The run that violates the requirement is one the **formal model** of the SQL permits; where the data claim the
+evaluation as written, the **resolved trees** of the SQL permit the result shown, too (`counterexample_run`), or an error
+(`counterexample_run_failed`).
+
+述べていないこと: 早い評価に依る反例について、解析木の意味がその実行を許すこと。解析木の意味で許されるエラーの種類と場所。形式モデルは、解析木の意味で許される
+どの実行も落とさないように作ってあり（`step_preserved`）、それより多くの実行を許すことがある。BigQuery で再現すること。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `i`、`L`、`en` — `confirmed_counterexample` と同じ
+* `u` — 値の意味を持たない列に入れる中身 -/
+theorem confirmed_counterexample_realizable (i : Input) (L : Project)
+    (hstep : step sha si = .done format toFile i.translation) (hd : certDeclared L.contracts i.model.toTree)
+    (en : Entry) (hen : en ∈ entries i) (hr : en.refutes = true) (hh : en.RefutationHolds i L) (u : U) :
+    ∃ (sp : Spec.Proposition) (cx : Counterexample) (ds : List AssumptionDef),
+      propositionOf i.system en.evidence = some sp ∧
+      en.fact.bind (·.counterexample) = some cx ∧
+      ((i.system.commonAssumptions ++ sp.assumptions).map (Spec.refOf i.consts)).map L.assume = ds.map (some ·.toPremise) ∧
+      (∃ F : FullTables U, F.Fits i.translation.inputs ∧ inputsConform i.model F.kept ∧
+        (∀ t ∈ i.translation.inputs, F.kept t.table = cx.db t.table) ∧
+        (∀ t, cx.reference = .written → cx.shown = .success t →
+          ∃ E : RunWorld, E.Conforms (i.model.contractsOf L.contracts) ∧ SqlRun sha si i.translation E F (.ok t)) ∧
+        ∀ e, cx.reference = .written → cx.shown = .failure e →
+          ∃ E : RunWorld, E.Conforms (i.model.contractsOf L.contracts) ∧ ∃ e', SqlRun sha si i.translation E F (.error e')) ∧
+      (∃ base st, cx.Presents i.model L.contracts ds base st) ∧
+      match sp.kind with
+      | .post => ∃ rd, L.req (Spec.refOf i.consts sp.statement).2 = some rd ∧
+          ∃ t, cx.shown = .success t ∧ ¬ rd.post cx.db t
+      | .success => ∃ e, cx.shown = .failure e := by
+  obtain ⟨sp, cx, ds, hsp, hfact, hds, ⟨base, st, hp⟩, hk⟩ := confirmed_counterexample i L en hen hr hh
+  obtain ⟨F, h1, h2, h3⟩ := input_realizable hstep hp.runs.input.1 u
+  refine ⟨sp, cx, ds, hsp, hfact, hds, ⟨F, h1, h2, h3, fun t hr ht =>
+    ⟨_, counterexample_run hstep ((certDeclared_iff _ _).1 hd).describes hp hr ht h1 h3⟩, fun e hr he =>
+    let ⟨E, _, h4, _, h5⟩ := counterexample_run_failed hstep ((certDeclared_iff _ _).1 hd).describes hp hr he h1 h3
+    ⟨E, h4, h5⟩⟩, ⟨base, st, hp⟩, ?_⟩
+  cases hkind : sp.kind with
+  | post =>
+    rw [hkind] at hk
+    obtain ⟨rd, hrd, ht, -⟩ := hk
+    exact ⟨rd, hrd, ht⟩
+  | success =>
+    rw [hkind] at hk
+    exact hk.1
+
+/-! ## The output columns -/
+
+/-- 題名: 検証が比べる出力の列は、今回の答えから読んだそのノードの解析木の、名前・型・順序のとおりの出力の列である
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換。例: `mart.valid_orders` の変換
+* `node` — ノードの名前。例: `mart.valid_orders`
+* `cs` — 読み取った出力の列。例: `order_id`、`customer_id`、`amount_cents`（どれも INT64） -/
+theorem outputColumns_of_run {T : Delivered} (h : step sha si = .done format toFile T)
+    (node : String) (cs : List OutputColumn) (hcs : outputColumnsOf T node = some cs) :
+    ∃ n ∈ T.nodes, n.name = node ∧ n.stmt.output.map (·.1) = cs.map (·.name) ∧
+      n.stmt.output.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok (cs.map (·.type)) := by
+  unfold outputColumnsOf at hcs
+  cases hf : T.nodes.find? (·.name == node) with
+  | none => simp [hf] at hcs
+  | some n =>
+    simp only [hf, Option.map_some, Option.some.injEq] at hcs
+    have hn : n ∈ T.nodes := List.mem_of_find?_eq_some hf
+    obtain ⟨h1, h2⟩ := step_columns h n hn
+    subst hcs
+    exact ⟨n, hn, by simpa using List.find?_some hf, by simpa [Function.comp_def] using h1.symm, by simpa [Function.comp_def] using h2⟩
+
+/-- 題名: 終了コード 0 のとき、今回の SQL の最終テーブルの出力の列は、名前・型・順序のすべてで、どの命題の文が述べる列とも一致する
+
+**Exit code 0 says that the SQL of the run has the stated columns.** For every proposition the
+verification decides on (the proposition of normal execution included), the columns its
+statement states are the output columns of the resolved tree of the target: the same
+number, in the same order, with the same names — letter case included — and the same types. No
+fact of the kernel is used.
+
+述べていないこと: 実際のテーブルの列、下流のビュー、列の説明、STRUCT の中の列、枠組みや BigQuery による
+名前の変更。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの実際の定義
+* `p` — 検証の対象の命題。例: `R-01.positive` -/
+theorem verified_output_columns (i : Input) (L : Project)
+    (hstep : step sha si = .done format toFile i.translation)
+    (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (h : Cli.exitCode (outcome i) = 0) :
+    ∀ p ∈ i.spec.propositions, ∃ rd, L.req p.statement = some rd ∧
+      ∃ n ∈ i.translation.nodes, n.name = i.translation.target ∧ n.stmt.output.map (·.1) = rd.columns.map (·.name) ∧
+        n.stmt.output.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok (rd.columns.map (·.type)) := by
+  intro p hp
+  have h' : Cli.exitCode (outcomeWith i L) = 0 := by
+    rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
+    exact h
+  have hv := (verify_iff _ _).1 (outcome_zero i L h')
+  obtain ⟨rd, hrd, hc⟩ := hv.columns p hp
+  have htarget : (request i).spec.target = i.translation.target := hv.target
+  rw [htarget] at hc
+  have hread : (checkers i L).outputColumns (request i).impl.version.compiledArtifact i.translation.target =
+      outputColumnsOf i.translation i.translation.target := by
+    simp only [checkers]
+    exact ite_eq_left rfl
+  rw [hread] at hc
+  exact ⟨rd, hrd, outputColumns_of_run hstep _ _ hc⟩
+
+/-- 題名: 終了コード 0 のとき、同じ最終テーブルについてのどの 2 つの命題の文も、同じ列（名前・型・順序）を述べている
+
+変数:
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの実際の定義
+* `p` — 検証の対象の命題の 1 つ。例: `R-01.positive`
+* `q` — 検証の対象の命題のもう 1 つ
+* `rd` — `p` の文の定義
+* `rd'` — `q` の文の定義 -/
+theorem verified_columns_agree (i : Input) (L : Project)
+    (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (h : Cli.exitCode (outcome i) = 0)
+    (p q : PropSpec) (hp : p ∈ i.spec.propositions) (hq : q ∈ i.spec.propositions)
+    (rd rd' : ReqDef) (hrd : L.req p.statement = some rd) (hrd' : L.req q.statement = some rd') :
+    rd.columns = rd'.columns := by
+  have h' : Cli.exitCode (outcomeWith i L) = 0 := by
+    rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
+    exact h
+  have hv := (verify_iff _ _).1 (outcome_zero i L h')
+  obtain ⟨a, ha, hca⟩ := hv.columns p hp
+  obtain ⟨b, hb, hcb⟩ := hv.columns q hq
+  have ha' : L.req p.statement = some a := ha
+  have hb' : L.req q.statement = some b := hb
+  rw [hrd] at ha'; rw [hrd'] at hb'
+  cases ha'; cases hb'
+  rw [hca] at hcb
+  exact Option.some.inj hcb
+
+/-! ## What the kernel's answers amount to -/
+
+/-- **The kernel's answers about the satisfiability theorems of an item of evidence are
+right**: what it accepted is the certified goal it was asked about.
+
+意味: 証拠 1 件の、前提が同時に成り立ちうることの定理についてのカーネルの答えが正しいこと。受理した
+定理について、問うた目標（木で述べた充足可能性の目標）が成り立つ。`Entry.ProofHolds` の、充足可能性の
+定理についてのもの。 -/
+def Entry.WitnessHolds (i : Input) (L : Project) (en : Entry) : Prop :=
+  ∀ f x, en.fact = some f → en.expected = some x →
+    (f.witness.accepted x.witness = true → f.witness.clean = true →
+      x.witness.Certified i.consts L i.model.toTree) ∧
+    (∀ w t, f.usedWitness = some w → x.usedWitness = some t → w.accepted t = true →
+      w.clean = true → t.Certified i.consts L i.model.toTree)
+
+/-- **What the report says about the rows of the witness is true**, if the kernel's answer is right: the accepted
+satisfiability theorem of the stated assumptions proves the form the fact table names (`satShown`).
+
+意味: 前提の両立の定理について、報告が述べる「入力テーブルの行の有無」が正しいこと。受理された定理は、事実の表が挙げる形の命題
+（`certShown`）を、今回の実行のモデルの木について証明している。 -/
+def Entry.WitnessShows (i : Input) (L : Project) (en : Entry) : Prop :=
+  ∀ f x as, en.fact = some f → en.expected = some x → f.witness.accepted x.witness = true → x.witness = .sat as →
+    ∃ ds, (as.map (Spec.refOf i.consts)).map L.assume = ds.map (some ·.toPremise) ∧ certShown L.contracts i.model.toTree ds f.witnessRows
+
+/-- 題名: 終了コード 0 のとき、どの命題でも、明示された前提と、実行が自分で置く前提の、すべてを同時に満たす実行がある（受理された事実が正しいという仮定のもとで）
+
+**An established verification is not vacuous**: for every proposition, the one of normal
+execution included, some run satisfies the declared schemas, the contracts, the capacity of the environment and every assumption stated for
+the proposition. This holds for closures with logical views, too.
+
+変数:
+* `i` — 検証の入力
+* `L` — プロジェクトの実際の定義
+* `en` — 証拠と事実の組
+* `p` — 検証が判定する命題
+* `user` — その命題に、名前で挙げて明示された前提の参照
+* `as` — その前提の定義 -/
+theorem established_satisfiable (i : Input) (L : Project)
+    (hwit : ∀ en ∈ entries i, en.WitnessHolds i L)
+    (h : Cli.exitCode (outcomeWith i L) = 0) :
+    ∀ p ∈ i.spec.propositions, ∃ (user : AssumptionSet) (as : List AssumptionDef),
+      i.spec.statedFor p = i.premises ++ user ∧ user.map L.assume = as.map (some ·.toPremise) ∧
+        satGoal i.model L.contracts as := by
+  intro p hp
+  obtain ⟨-, -, -, d, en, hen, hw⟩ := established_accepted i L h p hp
+  have hW := hwit en hen
+  simp only [entries, List.mem_map] at hen
+  obtain ⟨⟨e, k⟩, -, rfl⟩ := hen
+  simp only [Entry.witnesses, Bool.and_eq_true, Option.isNone_iff_eq_none] at hw
+  obtain ⟨hcx, hw⟩ := hw
+  cases hf : (i.facts[k]?).join with
+  | none => simp [hf] at hw
+  | some f =>
+    cases hx : expected i.system e with
+    | none => simp [hf, hx] at hw
+    | some x =>
+      obtain ⟨h1, h2⟩ := hW f x hf hx
+      have hx' := hx
+      simp only [expected, hcx, Option.map_eq_some_iff] at hx'
+      obtain ⟨sp, hsp, rfl⟩ := hx'
+      simp only [hf, hx, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hw
+      rcases hw with ⟨⟨⟨hst, -⟩, hacc⟩, hcl⟩ | ⟨hu, hw⟩
+      · obtain ⟨ds, hds, hg⟩ := h1 hacc hcl
+        refine ⟨_, ds, ?_, hds, (certSat_iff _ _ _).1 hg⟩
+        rw [propOf_propositionOf, hsp] at hst
+        simp only [Option.map_some, Option.some.injEq] at hst
+        rw [← hst]
+        simp [SpecIdentity.statedFor, Input.spec, Spec.System.identity]
+      · cases huw : f.usedWitness with
+        | none => simp [huw] at hw
+        | some w =>
+          cases hew : e.usedWitness with
+          | none => simp [huw, hew] at hw
+          | some t =>
+            simp only [huw, hew, Option.map_some, Bool.and_eq_true] at hw
+            obtain ⟨ds, hds, hg⟩ := h2 w (.sat e.used) huw (by simp [hew]) hw.1.2 hw.2
+            exact ⟨_, ds, hu.symm, hds, (certSat_iff _ _ _).1 hg⟩
+
+/-- **The kernel's answers of a run are right.** This is the whole trust the theorems below put in the proof check.
+
+意味: この実行でのカーネルの答えが正しいこと。
+* `proofs` — 受理した証明の定理が、問うた目標を証明していること。
+* `witnesses` — 受理した充足可能性の定理が、問うた目標を証明していること。
+* `declared` — 契約と型付けについての問いを受理したなら、それが成り立つこと。
+* `schemas` — 入力テーブルの宣言の読み取りについての問いを受理したなら、定数の木と読み取った値の木が等しいこと。 -/
+structure FactsHold (i : Input) (L : Project) : Prop where
+  proofs : ∀ en ∈ entries i, en.proofAccepted = true → en.proofClean = true → en.ProofHolds i L
+  witnesses : ∀ en ∈ entries i, en.WitnessHolds i L
+  shown : ∀ en ∈ entries i, en.WitnessShows i L
+  declared : i.certificates.declared = .yes → certDeclared L.contracts i.model.toTree
+  schemas : i.certificates.schemas = .yes → schemasTree L.schemas = schemasTree i.declared
+
+theorem FactsHold.model {i : Input} {L : Project} (hf : FactsHold i L) (h : Cli.exitCode (outcomeWith i L) = 0) : Declared i.model L.contracts :=
+  (certDeclared_iff _ _).1 (hf.declared (by rw [established_certified i L h]))
+
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、証明目標が置いた外部入力テーブルのスキーマは、どれも、プロジェクトの定数の宣言そのものである
+
+**The schemas the goals state are the ones the project declares.** Every input table of the translation, with its columns, types and
+modes, is the one declaration of that table in the project's constant. So a goal has no premise about a column (that it is not NULL,
+for example) that the author did not declare, whatever the program that read the constant made of it.
+
+述べていないこと: 実環境のテーブルが、この宣言のとおりであること。
+
+変数:
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの実際の定義
+* `t` — 閉包が読む外部入力テーブルの、今回の実行での宣言。例: `raw.orders` の 6 列 -/
+theorem verified_schemas (i : Input) (L : Project) (hf : FactsHold i L) (h : Cli.exitCode (outcomeWith i L) = 0) :
+    ∀ t ∈ i.translation.inputs, L.schemas.filter (·.table = t.table) = [t] := by
+  rw [schemasTree_injective (hf.schemas (by rw [established_certified i L h]))]
+  exact established_inputs i L h
+
+/-- 意味: 要件体系が名前で挙げた前提すべて（共通の前提と、すべての命題の前提。重複なく）の、検証での参照。正常実行は、このすべての
+もとで証明する。 -/
+def Input.stated (i : Input) : AssumptionSet := (i.system.commonAssumptions ++ i.system.runAssumptions).map (Spec.refOf i.consts)
+
+/-- An assumption stated for a proposition the verification decides on, other than a premise the run states itself, is one
+of the assumptions the requirement system names. -/
+theorem Input.statedFor_sub (i : Input) (p : PropSpec) (hp : p ∈ i.spec.propositions)
+    (a : String × Digest) (ha : a ∈ i.spec.statedFor p) (hn : a ∉ i.premises) : a ∈ i.stated := by
+  simp only [Input.spec, Spec.System.identity, List.mem_map] at hp
+  obtain ⟨sp, hsp, rfl⟩ := hp
+  simp only [SpecIdentity.statedFor, Input.spec, Spec.System.identity, List.mem_append,
+    List.mem_map] at ha
+  refine List.mem_map.2 ?_
+  rcases ha with (ha | ⟨n, hn', rfl⟩) | ⟨n, hn', rfl⟩
+  · exact absurd ha hn
+  · exact ⟨n, List.mem_append_left _ hn', rfl⟩
+  · refine ⟨n, (Spec.System.mem_runAssumptions _ _).2 ?_, rfl⟩
+    rcases List.mem_append.1 hsp with h | h
+    · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨sp, h, hn'⟩)
+    · simp only [Spec.System.runProposition, Option.toList_map, List.mem_map] at h
+      obtain ⟨q, -, rfl⟩ := h
+      exact (Spec.System.mem_runAssumptions _ _).1 (List.mem_append_right _ hn')
+
+theorem toPremise_inj {a b : AssumptionDef} (h : a.toPremise = b.toPremise) : a = b := by
+  cases a; cases b
+  simp only [AssumptionDef.toPremise, Premise.mk.injEq, true_and] at h
+  obtain ⟨rfl, rfl, h⟩ := h
+  cases congrFun h ⟨fun _ => ⟨0, by decide⟩, fun _ _ _ => .error .external⟩
+  rfl
+
+/-- The definitions of assumptions among the stated ones are among the definitions of all. -/
+theorem defs_sub {L : ReqLib} {stated user : AssumptionSet} {as bs : List AssumptionDef} (hsub : ∀ a ∈ user, a ∈ stated)
+    (has : user.map L.assume = as.map (some ·.toPremise)) (hbs : stated.map L.assume = bs.map (some ·.toPremise)) :
+    ∀ d ∈ as, d ∈ bs := by
+  intro d hd
+  have h1 : some d.toPremise ∈ user.map L.assume := has ▸ List.mem_map.2 ⟨d, hd, rfl⟩
+  obtain ⟨a, ha, hda⟩ := List.mem_map.1 h1
+  have h2 : some d.toPremise ∈ bs.map (some ·.toPremise) := hbs ▸ List.mem_map.2 ⟨a, hsub a ha, hda⟩
+  obtain ⟨d', hd', he⟩ := List.mem_map.1 h2
+  have := toPremise_inj (Option.some.inj he)
+  exact this ▸ hd'
+
+/-! ## One verification, end to end -/
+
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、作成者のどの命題についても、中核が検証の成立に求めることがすべてそろっている
+
+**Exit code 0 means what the core calls an established verification**, for every postcondition proposition: the queries are typed, no
+callee has two contracts, one run meets every premise together, no run of the model can fail, and every result satisfies the statement.
+`bs` are the definitions of all assumptions the requirement system states. The premises the run states itself are part of the core's goal.
+
+変数:
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの実際の定義
+* `p` — 作成者の命題。例: `R-01.positive`
+* `bs` — 要件体系が挙げる前提の全体の定義。例: 「`order_id` は重複しない」
+* `rd` — 命題の文の定義。例: 「金額はすべて正」 -/
+theorem verified_core (i : Input) (L : Project) (hf : FactsHold i L) (h : Cli.exitCode (outcomeWith i L) = 0) :
+    ∃ bs : List AssumptionDef, i.stated.map L.assume = bs.map (some ·.toPremise) ∧ runGoal i.model L.contracts bs ∧
+      ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧
+        Closure.Established (i.model.decls L.contracts) i.model.required i.model.nodes i.model.target (assumeOf i.model bs) (postOf rd) := by
+  have hne : i.system.propositions ≠ [] := fun hnil => no_proposition_not_established i L hnil h
+  obtain ⟨pr, hpr, -, hprk, hpra⟩ := (Spec.System.mem_allPropositions i.system).2 hne
+  have hpr' : (⟨pr.id, pr.kind, (Spec.refOf i.consts pr.statement).2,
+      pr.assumptions.map (Spec.refOf i.consts)⟩ : PropSpec) ∈ i.spec.propositions := by
+    simp only [Input.spec, Spec.System.identity]
+    exact List.mem_map_of_mem hpr
+  obtain ⟨all, bs, hall, hbs, hsat⟩ := established_satisfiable i L hf.witnesses h _ hpr'
+  have hst : all = i.stated := by
+    have : i.premises ++ i.stated = i.premises ++ all := by
+      rw [← hall]; simp [SpecIdentity.statedFor, Input.spec, Spec.System.identity, Input.stated, hpra]
+    exact (List.append_cancel_left this).symm
+  subst hst
+  obtain ⟨_, _, _, hsub, hnp, -, hasm, hgr⟩ := established_goals_named i L hf.proofs h _ hpr'
+  simp only [hprk] at hgr
+  have hrun' : runGoal i.model L.contracts bs :=
+    runGoal_mono (defs_sub (fun a ha => Input.statedFor_sub i _ hpr' a (hsub a ha) (hnp a ha)) hasm hbs) hgr
+  refine ⟨bs, hbs, hrun', fun p hp hk => ?_⟩
+  obtain ⟨user, rd, as, hsub, hnp, hreq, hasm, hgoal⟩ := established_goals_named i L hf.proofs h p hp
+  rw [hk] at hgoal
+  have hd := hf.model h
+  exact ⟨rd, hreq, established hd.typed hd.distinct hsat hrun'
+    (defs_sub (fun a ha => Input.statedFor_sub i p hp a (hsub a ha) (hnp a ha)) hasm hbs) hgoal⟩
+
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、前提をすべて満たす入力で、今回の SQL のどの実行も成功し、どの事後条件も満たし、出力の列は文が述べる列と一致する
+
+**What exit code 0 of a verification says about the SQL of the run.** Let the translation of the input be the one the conversion step
+delivered for the hand-over `si` of this run, and let the kernel's answers be right. Then, for every surroundings in which the premises the
+run states itself hold (`Setting`) and on whose input **every assumption the requirement system states** holds:
+
+* the formal model has a run that succeeds, and none that can fail;
+* every run the resolved trees permit succeeds;
+* for every postcondition proposition, what it leaves in the target satisfies the statement, and the output columns of the SQL are the columns
+  the statement states.
+
+解析木の意味で許される実行があることは `verified_run_exists` が示す。
+
+述べていないこと（信頼境界）: 解析器の答えが BigQuery の解決と同じである
+こと。解析木の意味が GoogleSQL・枠組み・BigQuery の実際であること。形式意味論が持たない失敗（資源の上限、権限など）が起こらないこと。
+前提が実際のデータで成り立つこと。要件の文が正しい要件であること。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの実際の定義（形は、プログラムが読んだものと同じ）。例: `Shop.amountsPositive` の定義を持つもの
+* `E` — 実行日と、外部の処理の答え。例: 2026-12-14
+* `F` — 宣言されたすべての列を持つ入力テーブル。例: `raw.orders` に 6 列の行が 3 つ
+* `a`、`d` — 要件体系が明示した前提の参照と、その定義。例: `Shop.ordersUnique`
+* `res` — この実行の SQL に許される結果。例: 2 行
+* `p`、`rd` — 事後条件の命題（検証での識別）と、その文の定義。例: `R-01.positive`、「金額はすべて正」 -/
+theorem verified_run (i : Input) (L : Project)
+    (hstep : step sha si = .done format toFile i.translation)
+    (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h : Cli.exitCode (outcome i) = 0)
+    (E : RunWorld) (F : FullTables U) (hs : Setting i.translation L.contracts E F)
+    (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → d.holds F.kept) :
+    (∀ st, (i.model.run E F.kept st).ok = true ∧ (i.model.run E F.kept st).errs = []) ∧
+    (∀ res, SqlRun sha si i.translation E F res → ∃ t, res = .ok t) ∧
+    ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧
+      (∃ n ∈ i.translation.nodes, n.name = i.translation.target ∧ n.stmt.output.map (·.1) = rd.columns.map (·.name) ∧
+        n.stmt.output.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok (rd.columns.map (·.type))) ∧
+      ∀ res, SqlRun sha si i.translation E F res → ∃ t, res = .ok t ∧ rd.post F.kept t := by
+  have h' : Cli.exitCode (outcomeWith i L) = 0 := by
+    rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
+    exact h
+  obtain ⟨bs, hbs, hr, hall⟩ := verified_core i L hf h'
+  have hb : ∀ b ∈ bs, b.holds F.kept := by
+    intro b hb
+    have h1 : some b.toPremise ∈ i.stated.map L.assume := hbs ▸ List.mem_map.2 ⟨b, hb, rfl⟩
+    obtain ⟨a, h1, h2⟩ := List.mem_map.1 h1
+    exact ha a h1 b h2
+  have hc : i.translation.ContractsOk L.contracts := (hf.model h').describes
+  have hR : ∀ st, Runs i.model L.contracts bs E F.kept st := fun st =>
+    ⟨hs.world, ⟨hs.input, hb⟩, hs.sizes E (GoogleSql.Tree.varies_refl E) st⟩
+  refine ⟨fun st => ⟨hr.ok (hR st), hr E _ st (hR st)⟩, fun res hv => ?_, fun p hp hk => ?_⟩
+  · obtain ⟨t, ht, -⟩ := goals_run (rd := ⟨"", [], fun _ _ => True⟩) hstep hc hr (fun _ _ _ _ _ => trivial) hs hb hb hv
+    exact ⟨t, ht⟩
+  · obtain ⟨rd, hreq, he⟩ := hall p hp hk
+    obtain ⟨rd', hreq', hcols⟩ := verified_output_columns i L hstep hshape h p hp
+    rw [hreq] at hreq'
+    cases hreq'
+    exact ⟨rd, hreq, hcols, fun res hv => goals_run hstep hc hr (goals_iff.2 he.goal).2 hs hb hb hv⟩
+
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、どの事後条件についても、その証明が使う前提だけを満たし、形式モデルでエラーが起こりえない入力なら、今回の SQL のどの実行も成功し、その事後条件を満たす
+
+**What exit code 0 says about each postcondition by itself.** `verified_run` speaks about inputs that satisfy every stated assumption. Here
+an input only has to satisfy the assumptions the proof of this one postcondition uses; that the model has no error on it takes the place of the others,
+which normal execution may need.
+
+述べていないこと: ほかの前提が成り立たず、エラーが起こりうる入力で、それでも成功した実行の結果。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `i`、`L`、`E`、`F` — `verified_run` と同じ
+* `p` — 事後条件の命題（検証での識別）。例: `R-01.positive`
+* `user`、`as` — その証明が使う前提の参照と、その定義。例: なし
+* `rd` — その文の定義。例: 「金額はすべて正」
+* `res` — この実行の SQL に許される結果 -/
+theorem verified_post (i : Input) (L : Project)
+    (hstep : step sha si = .done format toFile i.translation)
+    (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h : Cli.exitCode (outcome i) = 0) :
+    ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ (user : AssumptionSet) (rd : ReqDef) (as : List AssumptionDef),
+      (∀ a ∈ user, a ∈ i.spec.statedFor p) ∧ (∀ a ∈ user, a ∉ i.premises) ∧ L.req p.statement = some rd ∧
+      user.map L.assume = as.map (some ·.toPremise) ∧
+      ∀ (E : RunWorld) (F : FullTables U), Setting i.translation L.contracts E F → (∀ a ∈ as, a.holds F.kept) →
+        ErrorFree i.model E F.kept → ∀ res, SqlRun sha si i.translation E F res → ∃ t, res = .ok t ∧ rd.post F.kept t := by
+  intro p hp hk
+  have h' : Cli.exitCode (outcomeWith i L) = 0 := by
+    rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
+    exact h
+  obtain ⟨user, rd, as, hsub, hnp, hreq, hasm, hgoal⟩ := established_goals_named i L hf.proofs h' p hp
+  rw [hk] at hgoal
+  exact ⟨user, rd, as, hsub, hnp, hreq, hasm, fun E F hs ha he res hv =>
+    postGoal_run hstep (hf.model h').describes hgoal hs ha he hv⟩
+
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、前提を満たすどの入力と実行の状況でも、今回の SQL には、成功する実行が許されている
+
+**The statement of `verified_run` about the SQL is not empty**: in the very surroundings it speaks about, the resolved trees permit a run, and
+one that succeeds. It is the evaluation in which every condition stays where the SQL has it, whatever the engine chooses.
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `i`、`L`、`E`、`F` — `verified_run` と同じ
+* `st` — エンジンの選択。例: 行を書かれた順に処理するもの -/
+theorem verified_run_exists (i : Input) (L : Project)
+    (hstep : step sha si = .done format toFile i.translation)
+    (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h : Cli.exitCode (outcome i) = 0)
+    (E : RunWorld) (F : FullTables U) (hs : Setting i.translation L.contracts E F)
+    (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → d.holds F.kept) (st : Nat → Step) :
+    SqlRun sha si i.translation E F (.ok (i.model.written E F.kept st).rows) := by
+  have hd := hf.model (L := L) (by rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]; exact h)
+  obtain ⟨cs, hcs, -⟩ := step_contracts hstep
+  obtain ⟨hr, -⟩ := verified_run i L hstep hshape hf h E F hs ha
+  exact ⟨cs, hcs, step_realized hstep hcs hd.describes hs.world hs.rows (fun _ _ => rfl) hs.input.fits st
+    (Closure.written_of_clean hd.typed hs.world hs.input.fits (fun st => (hr st).2) st).1⟩
+
+end Flowtract.Verify

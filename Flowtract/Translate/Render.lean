@@ -1,0 +1,354 @@
+import Flowtract.Schema.Import
+import Flowtract.Translate.Contracts
+
+/-!
+# Flowtract.Translate.Render — how a translation is written
+
+Both forms are computed from the `Delivered` alone:
+
+* `Delivered.toJson` — the document `flowtract-translate-output/3`;
+* `Delivered.render` — Lean source: the same closure as declarations of a module that imports the
+  formal package (`--format lean`).
+
+A plan is first written as a tree of named parts (`Syn`), and that tree is written as JSON and as Lean.
+So there is one place that says how a plan is written (`relSyn`), and the two forms cannot name
+different plans. That the Lean source elaborates to the plan it was written from is not proved; the
+rendering of the fixture is built.
+
+Every document says first that no verification was performed or established (`deliveredMessage`), and
+it names what the conversion rests on: the outside premises, the contracts, the premises that Flowtract
+generates, and the trust boundary.
+-/
+
+namespace Flowtract.Translate
+
+open Flowtract.Adapter (Json)
+open Flowtract.Schema (leanStr)
+open Flowtract.GoogleSql.Core (Rel Expr SqlType Value Datum Row Fn DatePart Dir JoinKind SubKind AggFn AggCall WinFn Callee SizeKind)
+
+/-! ## A tree of named parts -/
+
+/-- 意味: 書き出すための木。`node` は構成子とその名前つきの引数、`tuple` は名前つきの項目を持つ構造体、`line` は、Lean のソースで改行してから
+書く部分。 -/
+inductive Syn where
+  | node (kind : String) (args : List (String × Syn))
+  | tuple (fields : List (String × Syn))
+  | list (xs : List Syn)
+  | none
+  | some (x : Syn)
+  | str (s : String)
+  | nat (n : Nat)
+  | int (i : Int)
+  | bool (b : Bool)
+  | line (x : Syn)
+
+mutual
+def Syn.json : Syn → Json
+  | .node k args => .obj (("kind", .str k) :: Syn.jsonFields args)
+  | .tuple fs => .obj (Syn.jsonFields fs)
+  | .list xs => .arr (Syn.jsonAll xs)
+  | .none => .null
+  | .some x | .line x => x.json
+  | .str s => .str s
+  | .nat n => .num (toString n)
+  | .int i => .str (toString i)
+  | .bool b => .bool b
+def Syn.jsonFields : List (String × Syn) → List (String × Json)
+  | [] => []
+  | (n, x) :: xs => (n, x.json) :: Syn.jsonFields xs
+def Syn.jsonAll : List Syn → List Json
+  | [] => []
+  | x :: xs => x.json :: Syn.jsonAll xs
+end
+
+mutual
+/-- `ind`: the indentation of the line the part begins on. -/
+def Syn.lean (ind : String) : Syn → String
+  | .node k [] => "." ++ k
+  | .node k args => "(." ++ k ++ Syn.leanArgs ind args ++ ")"
+  | .tuple fs => "⟨" ++ ", ".intercalate (Syn.leanFields ind fs) ++ "⟩"
+  | .list xs => "[" ++ ", ".intercalate (Syn.leanAll ind xs) ++ "]"
+  | .none => "none"
+  | .some x => "(some " ++ x.lean ind ++ ")"
+  | .str s => leanStr s
+  | .nat n => toString n
+  | .int i => "(" ++ toString i ++ ")"
+  | .bool b => if b then "true" else "false"
+  | .line x => "\n  " ++ ind ++ x.lean (ind ++ "  ")
+def Syn.leanArgs (ind : String) : List (String × Syn) → String
+  | [] => ""
+  | (_, x) :: xs => " " ++ x.lean ind ++ Syn.leanArgs ind xs
+def Syn.leanFields (ind : String) : List (String × Syn) → List String
+  | [] => []
+  | (_, x) :: xs => x.lean ind :: Syn.leanFields ind xs
+def Syn.leanAll (ind : String) : List Syn → List String
+  | [] => []
+  | x :: xs => x.lean ind :: Syn.leanAll ind xs
+end
+
+def optSyn {α : Type} (f : α → Syn) : Option α → Syn
+  | none => .none
+  | some x => .some (f x)
+
+/-! ## A plan as such a tree -/
+
+mutual
+def typeSyn : SqlType → Syn
+  | .bool => .node "bool" [] | .int64 => .node "int64" [] | .float64 => .node "float64" []
+  | .string => .node "string" [] | .date => .node "date" [] | .timestamp => .node "timestamp" [] | .json => .node "json" []
+  | .array t => .node "array" [("element", typeSyn t)]
+  | .struct fs => .node "struct" [("fields", .list (fieldSyns fs))]
+def fieldSyns : List (String × SqlType) → List Syn
+  | [] => []
+  | (n, t) :: fs => .tuple [("name", .str n), ("type", typeSyn t)] :: fieldSyns fs
+end
+
+mutual
+/-- FLOAT64 is written by its 64 bits; a day is counted from 1970-01-01, a timestamp in microseconds from its start in UTC. -/
+def datumSyn : Datum → Syn
+  | .bool b => .node "bool" [("value", .bool b)]
+  | .int i => .node "int" [("value", .int i)]
+  | .float x => .node "float" [("value", .node "ofBits" [("bits", .int x.toBits.toNat)])]
+  | .str s => .node "str" [("value", .str s)]
+  | .date d => .node "date" [("day", .int d)]
+  | .timestamp t => .node "timestamp" [("microseconds", .int t)]
+  | .json s => .node "json" [("text", .str s)]
+  | .arr xs => .node "arr" [("elements", .list (valueSyns xs))]
+  | .struct xs => .node "struct" [("fields", .list (valueSyns xs))]
+def valueSyn : Option Datum → Syn
+  | none => .none
+  | some d => .some (datumSyn d)
+def valueSyns : List (Option Datum) → List Syn
+  | [] => []
+  | v :: vs => valueSyn v :: valueSyns vs
+end
+
+def fnSyn : Fn → Syn
+  | .is b => .node "is" [("value", .bool b)]
+  | .extract p => .node "extract" [("part", .node (match p with | .year => "year" | .month => "month" | .day => "day") [])]
+  | .field i => .node "field" [("position", .nat i)]
+  | .add => .node "add" [] | .sub => .node "sub" [] | .mul => .node "mul" [] | .div => .node "div" [] | .mod => .node "mod" []
+  | .fdiv => .node "fdiv" [] | .neg => .node "neg" [] | .abs => .node "abs" [] | .eq => .node "eq" [] | .lt => .node "lt" []
+  | .le => .node "le" [] | .not => .node "not" [] | .isNull => .node "isNull" [] | .concat => .node "concat" []
+  | .length => .node "length" [] | .dateAdd => .node "dateAdd" [] | .dateDiff => .node "dateDiff" []
+  | .dateTruncMonth => .node "dateTruncMonth" [] | .currentDate => .node "currentDate" [] | .toFloat => .node "toFloat" []
+  | .arrayLength => .node "arrayLength" [] | .offset => .node "offset" []
+
+mutual
+def exprSyn : Expr → Syn
+  | .col i => .node "col" [("position", .nat i)]
+  | .outer i => .node "outer" [("position", .nat i)]
+  | .lit t v => .node "lit" [("type", typeSyn t), ("value", valueSyn v)]
+  | .call f as => .node "call" [("function", fnSyn f), ("arguments", .list (exprSyns as))]
+  | .safe f as => .node "safe" [("function", fnSyn f), ("arguments", .list (exprSyns as))]
+  | .conn b es => .node "conn" [("or", .bool b), ("arguments", .list (exprSyns es))]
+  | .ite c a b => .node "ite" [("condition", exprSyn c), ("then", exprSyn a), ("else", exprSyn b)]
+  | .ifNull a b => .node "ifNull" [("value", exprSyn a), ("default", exprSyn b)]
+def exprSyns : List Expr → List Syn
+  | [] => []
+  | e :: es => exprSyn e :: exprSyns es
+end
+
+def calleeSyn (f : Callee) : Syn := .tuple [("function", .str f.fn), ("model", optSyn .str f.model)]
+
+def rowSyn (r : Row) : Syn := .list (valueSyns r)
+
+def dirSyn (d : Dir) : Syn := .tuple [("descending", .bool d.desc)]
+
+def aggFnSyn : AggFn → Syn
+  | .countStar => .node "countStar" [] | .count => .node "count" [] | .countDistinct => .node "countDistinct" [] | .sum => .node "sum" []
+  | .min => .node "min" [] | .max => .node "max" [] | .anyValue => .node "anyValue" [] | .arrayAgg => .node "arrayAgg" []
+  | .arrayAggBy l ds => .node "arrayAggBy" [("limit", optSyn .nat l), ("order", .list (ds.map dirSyn))]
+  | .stringAgg s l ds => .node "stringAgg" [("separator", .str s), ("limit", optSyn .nat l), ("order", .list (ds.map dirSyn))]
+  | .ext f consts => .node "ext" [("callee", calleeSyn f), ("constants", rowSyn consts)]
+
+def winFnSyn : WinFn → Syn
+  | .rowNumber => .node "rowNumber" [] | .lag => .node "lag" [] | .lead => .node "lead" [] | .sumRows => .node "sumRows" []
+  | .whole a => .node "whole" [("aggregate", aggFnSyn a)]
+  | .ext f consts => .node "ext" [("callee", calleeSyn f), ("constants", rowSyn consts)]
+
+def orderSyn (l : List (Expr × Dir)) : Syn := .list (l.map fun x => .tuple [("key", exprSyn x.1), ("direction", dirSyn x.2)])
+
+/-- **How a plan is written.** The arguments of every operator are in the order of its constructor; the plan it reads comes last. -/
+def relSyn : Rel → Syn
+  | .scan n => .node "scan" [("table", .str n)]
+  | .values ts rows => .node "values" [("types", .list (ts.map typeSyn)), ("rows", .list (rows.map rowSyn))]
+  | .filter p q => .node "filter" [("condition", exprSyn p), ("input", .line (relSyn q))]
+  | .project es q => .node "project" [("expressions", .list (exprSyns es)), ("input", .line (relSyn q))]
+  | .join k a b on l r => .node "join" [("join", .node (match k with | .inner => "inner" | .left => "left" | .full => "full") []),
+      ("leftColumns", .nat a), ("rightColumns", .nat b), ("condition", exprSyn on), ("left", .line (relSyn l)), ("right", .line (relSyn r))]
+  | .agg keys aggs q => .node "agg" [("keys", .list (exprSyns keys)),
+      ("aggregates", .list (aggs.map fun a => .tuple [("function", aggFnSyn a.fn), ("arguments", .list (exprSyns a.args))])), ("input", .line (relSyn q))]
+  | .window part order f args q => .node "window" [("partition", .list (exprSyns part)), ("order", orderSyn order), ("function", winFnSyn f),
+      ("arguments", .list (exprSyns args)), ("input", .line (relSyn q))]
+  | .unnest e o q => .node "unnest" [("array", exprSyn e), ("outer", .bool o), ("input", .line (relSyn q))]
+  | .union l r => .node "union" [("left", .line (relSyn l)), ("right", .line (relSyn r))]
+  | .distinct q => .node "distinct" [("input", .line (relSyn q))]
+  | .limit order n q => .node "limit" [("order", orderSyn order), ("count", .nat n), ("input", .line (relSyn q))]
+  | .apply k n sub q => .node "apply" [("subquery", .node (match k with | .exists => "exists" | .scalar => "scalar") []), ("inputColumns", .nat n),
+      ("query", .line (relSyn sub)), ("input", .line (relSyn q))]
+  | .call f consts args q => .node "call" [("callee", calleeSyn f), ("constants", rowSyn consts), ("arguments", .list (exprSyns args)),
+      ("input", .line (relSyn q))]
+  | .rowwise f consts is n q => .node "rowwise" [("callee", calleeSyn f), ("constants", rowSyn consts), ("columns", .list (is.map .nat)), ("newColumns", .nat n), ("input", .line (relSyn q))]
+  | .table f consts q => .node "table" [("callee", calleeSyn f), ("constants", rowSyn consts), ("input", .line (relSyn q))]
+
+/-! ## Statements about the premises -/
+
+/-- 意味: Flowtract が生成する前提の種類の、答えの中での名前と、その文。 -/
+def sizeName : SizeKind → String
+  | .count => "count"
+  | .rowNumber => "rowNumber"
+  | .length => "length"
+
+def sizeStatement : SizeKind → String
+  | .count => "Every number of rows that a COUNT gives in this run is within INT64."
+  | .rowNumber => "Every number that ROW_NUMBER gives in this run is within INT64."
+  | .length => "Every length of a string or an array that this run measures or builds is within INT64."
+
+/-- 意味: 行ごとの表関数の契約について、外部で確認することを述べる文。結果の列の順序、入力の列の写し、1 行あたりの行数。 -/
+def rowwiseStatement (p : GoogleSql.Core.Placement) : String :=
+  " It is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns of the contract, which come " ++
+    (match p with | .before => "before" | .after => "after") ++
+    " the columns of the table. It gives as many rows for one row of the table as the contract states. Confirm these three things too: the documentation of BigQuery states no order of the columns, and one result row per input row for ML.PREDICT only. The clauses of the contract speak only about the columns it names."
+
+/-- 意味: 契約 1 つについての、外部で確認する前提の文。 -/
+def contractStatement (constant : String) (c : ContractDecl) : String :=
+  "The external processing " ++ c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
+    " behaves as its contract says (entry " ++ toString c.index ++ " of " ++ constant ++ ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may. The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed." ++
+    (match c.form, c.placement with | .rowwise .., some p => rowwiseStatement p | _, _ => "")
+
+/-! ## JSON -/
+
+def nodeJson (n : CoreNode) : Json :=
+  .obj [("name", .str n.name), ("kind", .str n.kind), ("definitionDigest", .str n.definitionDigest),
+    ("columns", .arr (n.columns.map fun c => .obj [("name", .str c.1), ("type", .str c.2.text)])),
+    ("dependencies", strs n.dependencies), ("reads", strs n.reads), ("unread", strs n.unread), ("calls", .arr (n.calls.map fun c => (calleeSyn c).json)), ("query", (relSyn n.query).json)]
+
+/-- The columns of a declared table: those of the model with their positions, and those left out. -/
+def sourceJson (t : Schema.Table) : Json :=
+  .obj [("table", .str t.table), ("columns", .arr (t.columns.map Schema.Column.toJson)),
+    ("model", .arr ((modelColumns t).zipIdx.map fun x =>
+      .obj [("position", nat x.2), ("name", .str x.1.1.name), ("type", .str x.1.2.text), ("mode", .str x.1.1.mode.name)])),
+    ("dropped", .arr ((leftOut t).map fun c =>
+      .obj [("name", .str c.name), ("type", .str c.type.name), ("reason", .str (droppedReason c))]))]
+
+def Delivered.message (d : Delivered) : String := deliveredMessage d.target d.nodes.length d.inputs.length d.contracts.length
+
+/-- 意味: 契約の定数の名前。無ければ空。 -/
+def Delivered.contractsConstant (d : Delivered) : String := d.constants.contracts.getD ""
+
+/-- 意味: 成功した変換の答え（`flowtract-translate-output/3`）。項目は決まった順に書く。 -/
+def Delivered.toJson (d : Delivered) : Json :=
+  .obj [("schema", .str outputFormat),
+    ("outcome", .str "delivered"),
+    ("exit", nat 0),
+    ("message", .str d.message),
+    ("verification", .str verificationState),
+    ("framework", .str d.framework),
+    ("target", .str d.target),
+    ("order", strs (d.nodes.map (·.name))),
+    ("nodes", .arr (d.nodes.map nodeJson)),
+    ("sources", .arr (d.inputs.map sourceJson)),
+    ("contracts", .arr (d.contracts.map (·.toJson))),
+    ("unusedContracts", .arr (d.unusedContracts.map (·.toJson))),
+    ("generatedPremises", .arr (d.premises.map fun p =>
+      .obj [("kind", .str (sizeName p.1)), ("nodes", strs p.2), ("text", .str (sizeStatement p.1))])),
+    ("ordering", .arr (d.ordering.map fun o => .obj [("node", .str o.node), ("assertion", .str o.assertion)])),
+    ("identity", .obj
+      [("analyzer", .obj
+        [("moduleSha256", .str d.bundle.moduleSha256),
+         ("descriptorSha256", .str d.bundle.descriptorSha256),
+         ("abiVersion", nat d.bundle.abiVersion),
+         ("identity", .str d.bundle.identity),
+         ("runtime", runtimeJson d.bundle.runtime),
+         ("settings", settingsJson d.settings)]),
+       ("schemasSha256", .str d.constants.schemasSha256),
+       ("contractsSha256", (d.constants.contractsSha256.map .str).getD .null),
+       ("artifacts", .arr (d.artifacts.map fun a =>
+         .obj [("option", .str a.1), ("name", .str a.2.1), ("sha256", .str a.2.2)])),
+       ("requests", .arr (d.exchanges.map fun x =>
+         .obj [("id", .str x.id), ("entry", .str x.entry), ("requestSha256", .str x.requestSha256),
+           ("responseSha256", .str x.responseSha256)]))]),
+    ("outsidePremises", .arr
+      (d.readingPremises.map (fun p => .obj [("kind", .str "statement"), ("text", .str p)]) ++
+        [.obj [("kind", .str "sqlValidity"), ("text", .str sqlValidityStatement)]] ++
+        d.inputs.map (fun s =>
+          .obj [("kind", .str "inputSchema"), ("table", .str s.table),
+            ("columns", .arr (s.columns.map Schema.Column.toJson)),
+            ("text", .str (inputSchemaStatement s))]) ++
+        d.contracts.map fun c =>
+          .obj [("kind", .str "contract"), ("callee", (calleeSyn c.callee).json), ("text", .str (contractStatement d.contractsConstant c))])),
+    ("trustBoundary", strs trustStatements),
+    ("warnings", .arr (d.warnings.map fun w =>
+      .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
+    ("notAnalysed", .arr (d.notAnalysed.map fun f =>
+      .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))]
+
+/-! ## Lean source -/
+
+/-- A text inside a Lean comment: the comment delimiters cannot occur in it. -/
+def commentSafe (s : String) : String :=
+  (s.replace "-/" "- /").replace "/-" "/ -"
+
+/-- A list of a definition, one element per line. -/
+def leanLines (xs : List String) : String := "[" ++ (if xs.isEmpty then "" else "\n  " ++ ",\n  ".intercalate xs) ++ " ]\n\n"
+
+/-- 意味: 成功した変換の結果を、形式パッケージを読み込む Lean のモジュールのソースとして書いたもの。対象の名前、外部入力テーブルの宣言、依存の順に
+並べたノードとその実行計画、出力の列の名前、呼び出す外部の処理、変換に関わったものの識別を、名前空間 `Translated` の定義として書く。冒頭の注記は、
+検証を行っていないことと、変換が拠って立つ信頼境界（`trustStatements`）を述べる。 -/
+def Delivered.render (d : Delivered) : String :=
+  let cols := fun (cs : List (String × SqlType)) => (Syn.list (cs.map fun c => typeSyn c.2)).lean ""
+  "import Flowtract.GoogleSql.Core.Closure\nimport Flowtract.Schema\n\n" ++
+  "/-!\nWritten by `flowtract translate`. NO VERIFICATION WAS PERFORMED OR ESTABLISHED.\n\n" ++
+  "The formal model of the compiled SQL of the target below and of its dependency closure:\n" ++
+  "one plan (`Flowtract.GoogleSql.Core.Rel`) per node, in dependency order, each node a table or a\n" ++
+  "logical view (`Flowtract.GoogleSql.Core.Node`) with the types of its columns, and the declared schemas\n" ++
+  "of the external input tables. A column of a plan is a position; in an input table only the columns\n" ++
+  "whose type has a value semantics are counted, in the declared order. This file states no\n" ++
+  "requirement and proves nothing. What took part is identified by the definitions at the end.\n\n" ++
+  "What this translation rests on and cannot establish:\n\n" ++
+  String.join ((trustStatements ++ d.contracts.map (contractStatement d.contractsConstant) ++
+      ["The schemas of the external input tables are the ones declared in Lean (`inputs`); that the real tables have them is an outside premise."]).map
+    fun x => "* " ++ commentSafe x ++ "\n") ++
+  "-/\n\n" ++
+  "namespace Translated\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++
+  "/-- The target of the translation. -/\ndef target : String := " ++ leanStr d.target ++ "\n\n" ++
+  "/-- The declared schemas of the external input tables the closure reads. -/\n" ++
+  "def inputs : List Schema.Table := " ++ "[\n" ++ ",\n".intercalate (d.inputs.map Schema.Table.lean) ++ " ]\n\n" ++
+  "/-- The nodes of the closure in dependency order. -/\n" ++
+  "def nodes : Closure := " ++
+  leanLines (d.nodes.map fun n => "(" ++ leanStr n.name ++ ", " ++ (if n.view then ".view" else ".table") ++ "\n    " ++
+    (relSyn n.query).lean "    " ++ "\n    " ++ cols n.columns ++ ")") ++
+  "/-- The output column names of every node, in output order. -/\n" ++
+  "def columnNames : List (String × List String) := " ++
+  leanLines (d.nodes.map fun n => "(" ++ leanStr n.name ++ ", [" ++ ", ".intercalate (n.columns.map (leanStr ·.1)) ++ "])") ++
+  "/-- The external processing the closure calls: the callee and the digest of its contract. -/\n" ++
+  "def calls : List (Callee × String) := " ++
+  leanLines (d.contracts.map fun c => "(" ++ (calleeSyn c.callee).lean "" ++ ", " ++ leanStr c.digest ++ ")") ++
+  "/-- What took part in the translation, by content (SHA-256 in lower-case hexadecimal):\n" ++
+  "the analyzer module, its descriptor set and its identity text, the declared schemas and contracts, the\n" ++
+  "artifact files that were read (option, name, digest), the compiled definition of every\n" ++
+  "node (name, digest) and every exchange with the analyzer (request, entry point, digest of\n" ++
+  "the request, digest of the answer). -/\n" ++
+  "structure Identity where\n" ++
+  "  analyzerModuleSha256 : String\n  descriptorSha256 : String\n  analyzerIdentity : String\n" ++
+  "  analyzerAbiVersion : Nat\n  schemasSha256 : String\n  contractsSha256 : Option String\n" ++
+  "  artifacts : List (String × String × String)\n  definitions : List (String × String)\n" ++
+  "  requests : List (String × String × String × String)\n\n" ++
+  "/-- The identification of this translation. -/\n" ++
+  "def identity : Identity :=\n" ++
+  "  { analyzerModuleSha256 := " ++ leanStr d.bundle.moduleSha256 ++ "\n" ++
+  "    descriptorSha256 := " ++ leanStr d.bundle.descriptorSha256 ++ "\n" ++
+  "    analyzerIdentity := " ++ leanStr d.bundle.identity ++ "\n" ++
+  "    analyzerAbiVersion := " ++ toString d.bundle.abiVersion ++ "\n" ++
+  "    schemasSha256 := " ++ leanStr d.constants.schemasSha256 ++ "\n" ++
+  "    contractsSha256 := " ++ (optSyn .str d.constants.contractsSha256).lean "" ++ "\n" ++
+  "    artifacts := [" ++ ", ".intercalate (d.artifacts.map fun a =>
+    "(" ++ leanStr a.1 ++ ", " ++ leanStr a.2.1 ++ ", " ++ leanStr a.2.2 ++ ")") ++ "]\n" ++
+  "    definitions := [" ++ ", ".intercalate (d.nodes.map fun n =>
+    "(" ++ leanStr n.name ++ ", " ++ leanStr n.definitionDigest ++ ")") ++ "]\n" ++
+  "    requests := [" ++ ", ".intercalate (d.exchanges.map fun x =>
+    "(" ++ leanStr x.id ++ ", " ++ leanStr x.entry ++ ", " ++ leanStr x.requestSha256 ++ ", " ++
+      leanStr x.responseSha256 ++ ")") ++ "] }\n\nend Translated\n"
+
+end Flowtract.Translate

@@ -1,0 +1,190 @@
+import Flowtract.Verify.Saved
+
+/-!
+# Flowtract.Verify.ModelConditions — what has to be confirmed of the real environment
+
+A verification report lists, under `outsidePremises`, what the formal model needs from the
+environment the pipeline runs in, besides the declared schemas: some entries come from the
+report, some from the reading of the artifacts, and several say the same fact in other words.
+This module names the fact each entry is about and puts the entries of one fact together, so
+that a reader is told every fact once. Nothing is left out: an entry whose text is not known
+is an item of its own (`itemsOf_covers`), and the entries of an item stay with it.
+
+That the short Japanese text of a fact says what its entries say is not proved: it is a text for
+people and a review matter. The entries are kept beside it.
+
+意味: 検証の報告が挙げる外部の前提のうち、宣言されたスキーマ以外のもの（形式モデルが実際の動作と
+合うための条件）を、同じ事実ごとに 1 つにまとめる。知らない文はそれだけで 1 項目にするので、漏れない。
+-/
+
+namespace Flowtract.Verify.ModelConditions
+
+open Flowtract.Adapter (Json)
+
+/-- **The fact an entry is about.** The rule for an unknown entry is `other`: it keeps its text.
+
+意味: 実行環境について確認する事実の種類。知らない文は `other` として、その文のまま持つ。 -/
+inductive Topic where
+  | artifacts
+  | interference
+  | update
+  | validity
+  | compileState
+  | refreshFlag
+  | version
+  | contracts
+  | capacity
+  | other (text : String)
+  deriving DecidableEq, Repr
+
+/-- 意味: 事実の短い呼び名（日本語）。 -/
+def Topic.nameJa : Topic → String
+  | .artifacts => "成果物"
+  | .interference => "ほかの処理からの書き込み"
+  | .update => "作成・更新の処理"
+  | .validity => "SQL の有効性と実行環境の障害"
+  | .compileState => "コンパイル時の状態"
+  | .refreshFlag => "フルリフレッシュの指定"
+  | .version => "ツールのバージョン"
+  | .contracts => "外部の処理の契約"
+  | .capacity => "実行環境の容量"
+  | .other _ => "その他"
+
+/-- 意味: 確認する内容を述べる文（日本語）。知らない文は、書かれていたまま。 -/
+def Topic.textJa : Topic → String
+  | .artifacts => "検証した成果物が、実行するプロジェクトを実行時と同じ設定でコンパイルした、公式 CLI の出力そのものであること。"
+  | .interference => "検証対象に含まれない処理（ほかのジョブやフック、ほかのプロジェクト、手作業）が、検証したテーブルに書き込まないこと。"
+  | .update => "テーブルとビューが、フレームワークの標準の処理で作成・更新されること。"
+  | .validity => "SQL が、実行する BigQuery で構文や型のエラーにならないこと。権限、割り当て、資源の上限、基盤の障害による失敗は、検証の対象外であること。"
+  | .compileState => "渡したコンパイル結果がそれぞれ申告どおりの状態でコンパイルされたもので、SQL が実行時の変数や環境によって変わらないこと。"
+  | .refreshFlag => "テーブルとビュー、再作成しないモデルの SQL が、フルリフレッシュの指定によって変わらないこと。"
+  | .version => "使用したバージョンの成果物の形式と実行される文が、動作を確認したバージョンと同じであること。"
+  | .contracts => "外部の関数やモデルの実際の結果が、プロジェクトの宣言した契約を満たすこと。"
+  | .capacity => "行や要素を数える処理の対象の数が、INT64 に収まること。"
+  | .other t => t
+
+/-- 意味: 報告の外部の前提 1 件。種類の語、文、関わるテーブル。 -/
+structure Entry where
+  kind : String
+  text : String
+  tables : List String := []
+  deriving DecidableEq, Repr
+
+/-- The texts of the reading (`Adapter.outsidePremises`), each with the fact it is about.
+
+意味: 成果物の読み取りが挙げる前提の文と、それが述べる事実。 -/
+def readingTopics : List (String × Topic) :=
+  [ ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.", .artifacts),
+    (Adapter.noInterferencePremise, .interference),
+    ("The statements that create and update the tables are the standard ones of the framework for the declared update (creation and full refresh replace the table by the result of the query; append inserts; merge by key updates and inserts). Flowtract verifies the compiled queries under this update model, not the statements the framework generates.", .update),
+    ("dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).", .compileState),
+    ("dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering).", .refreshFlag),
+    ("The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed.", .version) ]
+
+/-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で、読み取りの前提は文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/
+def topicOf (e : Entry) : Topic :=
+  if e.kind = "noInterference" then .interference
+  else if e.kind = "standardUpdate" then .update
+  else if e.kind = "sqlValidity" ∨ e.kind = "sqlValidityScope" then .validity
+  else if e.kind = "contract" then .contracts
+  else if e.kind = "executionEnvironment" then .capacity
+  else match readingTopics.find? (·.1 == e.text) with
+    | some x => x.2
+    | none => .other e.text
+
+/-- 意味: まとめた項目 1 つ。事実、関わるテーブル、もとの前提の文。 -/
+structure Item where
+  topic : Topic
+  tables : List String
+  sources : List String
+  deriving DecidableEq, Repr
+
+/-- **The entries, one item per fact**, in the order in which the facts first occur.
+
+意味: 前提の一覧を、事実ごとに 1 項目にまとめたもの。最初に現れた順に並べる。 -/
+def itemsOf (es : List Entry) : List Item :=
+  (es.map topicOf).eraseDups.map fun t =>
+    { topic := t
+      tables := ((es.filter (topicOf · = t)).flatMap (·.tables)).eraseDups
+      sources := ((es.filter (topicOf · = t)).map (·.text)).eraseDups }
+
+/-- 題名: 報告が挙げる前提は、どれも、まとめた項目のどれかに、文もテーブルも残ったまま入る
+
+**Nothing is lost by putting the entries together**: every entry is in the item of its fact, with
+its text and its tables; and every text an item lists is the text of an entry about that fact.
+
+**前提をまとめても、漏れるものは無い。** どの前提も、その事実の項目に、文とテーブルが残る。項目が挙げる
+文は、どれも、その事実についての前提の文である。
+
+変数:
+* `es` — 報告が挙げる前提の一覧。例: 他からの書き込みが無いこと、標準の更新であること -/
+theorem itemsOf_covers (es : List Entry) :
+    (∀ e ∈ es, ∃ i ∈ itemsOf es, i.topic = topicOf e ∧ e.text ∈ i.sources ∧
+      ∀ t ∈ e.tables, t ∈ i.tables) ∧
+    (∀ i ∈ itemsOf es, ∀ s ∈ i.sources, ∃ e ∈ es, topicOf e = i.topic ∧ e.text = s) := by
+  constructor
+  · intro e he
+    refine ⟨_, List.mem_map.2 ⟨topicOf e, List.mem_eraseDups.2 (List.mem_map_of_mem he), rfl⟩,
+      rfl, ?_, ?_⟩
+    · exact List.mem_eraseDups.2 (List.mem_map_of_mem (List.mem_filter.2 ⟨he, by simp⟩))
+    · intro t ht
+      exact List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨e, List.mem_filter.2 ⟨he, by simp⟩, ht⟩)
+  · intro i hi s hs
+    obtain ⟨t, -, rfl⟩ := List.mem_map.1 hi
+    obtain ⟨e, he, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hs)
+    obtain ⟨he, ht⟩ := List.mem_filter.1 he
+    exact ⟨e, he, by simpa using ht, rfl⟩
+
+/-- 題名: 成果物の読み取りが挙げる前提には、どれも、決まった事実が対応する（「その他」にならない）
+
+**Every premise the reading lists is about a known fact.** So a changed wording of the reading
+without its entry here is noticed when the specification is built, not on a page.
+
+**成果物の読み取りが挙げる前提は、どれも、この表にある。**
+
+変数:
+* `r` — 読み取りの結果。例: dbt のコンパイル結果 1 つを読んだ結果
+* `p` — 読み取りが挙げる前提の文 -/
+theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outsidePremises r) :
+    p ∈ readingTopics.map (·.1) := by
+  unfold Adapter.outsidePremises at h
+  simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at h
+  simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false]
+  rcases h with ((h | h | h) | h) | h
+  · exact .inl h
+  · exact .inr (.inl h)
+  · exact .inr (.inr (.inl h))
+  · split at h
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+      rcases h with h | h
+      · exact .inr (.inr (.inr (.inl h)))
+      · exact .inr (.inr (.inr (.inr (.inl h))))
+    · cases h
+  · split at h
+    · cases h
+    · exact .inr (.inr (.inr (.inr (.inr (List.mem_singleton.1 h)))))
+
+/-- 意味: 保存した検証結果の外部の前提のうち、入力テーブルのスキーマ（画面の前提の表に出すもの）以外。 -/
+def entriesIn (content : Json) : List Entry :=
+  (((content.get? "outsidePremises").bind Json.items?).getD []).filterMap fun p =>
+    let kind := (p.getStr? "kind").getD ""
+    if kind = "inputSchema" then none
+    else some { kind, text := (p.getStr? "text").getD ""
+                tables := ((p.get? "tables").bind Json.strs?).getD ((p.getStr? "table").toList) }
+
+/-- **The facts to confirm of the real environment, as the catalog carries them**: name and text,
+the tables concerned, for interference the nodes found outside the closure (their SQL was not
+analysed), and the entries of the report.
+
+意味: 実行環境について確認することの一覧を、カタログのデータにしたもの。 -/
+def json (content : Json) : Json :=
+  let outside := ((((content.get? "notAnalysed").bind Json.items?).getD []).filterMap
+    (·.getStr? "node")).eraseDups
+  .arr ((itemsOf (entriesIn content)).map fun i =>
+    .obj [("name", .str i.topic.nameJa), ("textJa", .str i.topic.textJa),
+      ("known", .bool (match i.topic with | .other _ => false | _ => true)),
+      ("tables", .arr (i.tables.map .str)),
+      ("candidates", .arr (if i.topic = .interference then outside.map .str else [])),
+      ("sources", .arr (i.sources.map .str))])
+
+end Flowtract.Verify.ModelConditions

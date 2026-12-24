@@ -1,0 +1,399 @@
+import Flowtract.Translate.StepSound
+import Flowtract.GoogleSql.Tree.Failed
+
+/-!
+# Flowtract.Translate.Faithful — an established verification speaks about the SQL of this run
+
+`step_preserved` puts the parts together for one run of the tool that ended with a translation:
+what is established of the delivered closure, under the contracts of the project, holds of every run
+that the resolved trees permit — on input tables with **all** their declared columns, also those whose
+type has no value semantics. What those columns hold is arbitrary, and the conclusion does not
+mention it: they are left out of the model without a loss (`FullTables.ok`).
+-/
+
+namespace Flowtract.Translate
+
+open Flowtract.GoogleSql.Core (Row Value Table Database RunWorld Each)
+
+/-! ## Input tables with all their columns -/
+
+/-- 意味: 値の意味を持たない型の列も含めた、表の 1 行。そのような列の値は、`U` の何であってもよい。 -/
+abbrev FullRow (U : Type) := List (Value ⊕ U)
+
+/-- 意味: モデルに入る列だけを残した行。 -/
+def FullRow.kept {U : Type} (r : FullRow U) : Row := r.filterMap Sum.getLeft?
+
+/-- 意味: 解析器の木の側から見た行。モデルに入らない列は、読んでも値が無い。 -/
+def FullRow.stored {U : Type} (r : FullRow U) : GoogleSql.Tree.Stored := fun i => r[i]?.bind Sum.getLeft?
+
+/-- 意味: 行が、宣言された列のとおりに並んでいること。 -/
+def FullRow.Fits {U : Type} (cs : List Schema.Column) (r : FullRow U) : Prop :=
+  Each (fun c x => (columnType? c).isSome = x.isLeft) cs r
+
+/-- 意味: すべての列を持つ入力テーブル。 -/
+abbrev FullTables (U : Type) := String → List (FullRow U)
+
+/-- 意味: 形式モデルに渡される内容。 -/
+def FullTables.kept {U : Type} (F : FullTables U) : Database := fun n => some ((F n).map FullRow.kept)
+
+/-- 意味: 解析器の木の側から見た内容。 -/
+def FullTables.stored {U : Type} (F : FullTables U) : GoogleSql.Tree.Tables := .stored fun n => some ((F n).map FullRow.stored)
+
+/-- 意味: 宣言された入力テーブルの行が、どれも宣言された列のとおりに並んでいること。 -/
+def FullTables.Fits {U : Type} (F : FullTables U) (ts : List Schema.Table) : Prop := ∀ t ∈ ts, ∀ r ∈ F t.table, r.Fits t.columns
+
+theorem kept_place {U : Type} : ∀ {cs : List Schema.Column} {r : FullRow U} {k i p : Nat}, r.Fits cs → (placesFrom k cs)[i]? = some (some p) →
+    ∃ v, r.stored i = some v ∧ k ≤ p ∧ r.kept[p - k]? = some v
+  | [], _, _, _, _, _, h => by simp [placesFrom] at h
+  | c :: cs, [], _, _, _, hf, _ => hf.elim
+  | c :: cs, x :: r, k, i, p, hf, h => by
+    obtain ⟨h1, h2⟩ := hf
+    cases x with
+    | inl v =>
+      simp only [Sum.isLeft_inl] at h1
+      simp only [placesFrom, h1, ↓reduceIte] at h
+      cases i with
+      | zero => cases h; exact ⟨v, rfl, Nat.le_refl _, by simp [FullRow.kept]⟩
+      | succ i =>
+        obtain ⟨w, h3, h4, h5⟩ := kept_place (r := r) h2 h
+        refine ⟨w, h3, by omega, ?_⟩
+        rw [show p - k = (p - (k + 1)) + 1 by omega]
+        simpa [FullRow.kept] using h5
+    | inr u =>
+      simp only [Sum.isLeft_inr] at h1
+      simp only [placesFrom, h1, Bool.false_eq_true, ↓reduceIte] at h
+      cases i with
+      | zero => cases h
+      | succ i =>
+        obtain ⟨w, h3, h4, h5⟩ := kept_place (r := r) h2 h
+        exact ⟨w, h3, h4, h5⟩
+
+theorem kept_length {U : Type} : ∀ {cs : List Schema.Column} {r : FullRow U}, r.Fits cs →
+    r.kept.length = (cs.filterMap fun c => (columnType? c).map (c, ·)).length
+  | [], [], _ => rfl
+  | [], _ :: _, h => h.elim
+  | _ :: _, [], h => h.elim
+  | c :: cs, x :: r, ⟨h1, h2⟩ => by
+    have ih := kept_length h2
+    cases x with
+    | inl v =>
+      obtain ⟨t, ht⟩ := Option.isSome_iff_exists.1 (h1.trans rfl)
+      simpa [FullRow.kept, ht] using ih
+    | inr u =>
+      have ht : columnType? c = none := by simpa using h1
+      rw [List.filterMap_cons, ht]; exact ih
+
+/-- 題名: 宣言に合う完全な入力テーブルから値の意味を持つ列だけを残したものは、同じ内容の入力である
+
+**A column without value semantics is left out without a loss.** -/
+theorem FullTables.ok {U : Type} {F : FullTables U} {ts : List Schema.Table} (h : F.Fits ts) (cs : List ContractDecl) :
+    GoogleSql.Tree.TablesOk (treeDecls ts cs) F.stored F.kept := by
+  intro n l hl ρo _ res hr
+  obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 hl
+  obtain ⟨_, hr, rfl⟩ := hr
+  cases hr
+  have hm := h t (List.mem_of_find?_eq_some ht)
+  rw [show t.table = n by simpa using List.find?_some ht] at hm
+  refine ⟨_, _, rfl, rfl, Each.of_map _ _ fun r hr => ⟨?_, fun i p hp => ?_⟩⟩
+  · simpa [layout, modelColumns] using kept_length (hm r hr)
+  · obtain ⟨v, h1, -, h2⟩ := kept_place (hm r hr) hp
+    exact ⟨v, h1, h2⟩
+
+/-- Rows of a declared table with the same modelled columns look the same to the trees. -/
+theorem FullRow.stored_eq {U : Type} : ∀ {cs : List Schema.Column} {r r' : FullRow U}, r.Fits cs → r'.Fits cs → r.kept = r'.kept →
+    r.stored = r'.stored
+  | [], [], [], _, _, _ => rfl
+  | [], _ :: _, _, h, _, _ => h.elim
+  | [], [], _ :: _, _, h, _ => h.elim
+  | _ :: _, [], _, h, _, _ => h.elim
+  | _ :: _, _ :: _, [], _, h, _ => h.elim
+  | c :: cs, x :: r, x' :: r', ⟨h1, h2⟩, ⟨h1', h2'⟩, hk => by
+    have hx := h1.symm.trans h1'
+    cases x with
+    | inl v => cases x' with
+      | inl v' =>
+        simp only [FullRow.kept, List.filterMap_cons, Sum.getLeft?_inl, List.cons.injEq] at hk
+        have ih := FullRow.stored_eq h2 h2' hk.2
+        funext i
+        cases i with
+        | zero => simp [FullRow.stored, hk.1]
+        | succ i => simpa [FullRow.stored] using congrFun ih i
+      | inr => cases hx
+    | inr u => cases x' with
+      | inl => cases hx
+      | inr u' =>
+        simp only [FullRow.kept, List.filterMap_cons, Sum.getLeft?_inr] at hk
+        have ih := FullRow.stored_eq h2 h2' hk
+        funext i
+        cases i with
+        | zero => simp [FullRow.stored]
+        | succ i => simpa [FullRow.stored] using congrFun ih i
+
+theorem FullTables.stored_eq {U : Type} {F F' : FullTables U} {ts : List Schema.Table} (hF : F.Fits ts) (hF' : F'.Fits ts)
+    (hk : ∀ t ∈ ts, F.kept t.table = F'.kept t.table) (hn : ∀ n, n ∉ ts.map (·.table) → F n = F' n) : F.stored = F'.stored := by
+  have key : (fun n => some ((F n).map FullRow.stored)) = fun n => some ((F' n).map FullRow.stored) := by
+    funext n
+    by_cases h : n ∈ ts.map (·.table)
+    · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 h
+      have e : (F t.table).map FullRow.kept = (F' t.table).map FullRow.kept := Option.some.inj (hk t ht)
+      have rows : ∀ {l l' : List (FullRow U)}, (∀ r ∈ l, r.Fits t.columns) → (∀ r ∈ l', r.Fits t.columns) →
+          l.map FullRow.kept = l'.map FullRow.kept → l.map FullRow.stored = l'.map FullRow.stored := by
+        intro l
+        induction l with
+        | nil => intro l' _ _ h; cases l' with
+          | nil => rfl
+          | cons => cases h
+        | cons r l ih => intro l' h1 h2 h; cases l' with
+          | nil => cases h
+          | cons r' l' =>
+            simp only [List.map_cons, List.cons.injEq] at h ⊢
+            exact ⟨FullRow.stored_eq (h1 r (.head _)) (h2 r' (.head _)) h.1,
+              ih (fun r hr => h1 r (.tail _ hr)) (fun r hr => h2 r (.tail _ hr)) h.2⟩
+      rw [rows (hF t ht) (hF' t ht) e]
+    · rw [hn n h]
+  unfold FullTables.stored
+  rw [key]
+
+/-- Only the declared tables count. -/
+theorem _root_.Flowtract.GoogleSql.Tree.TablesOk.view {ts : List Schema.Table} {cs : List ContractDecl} {T : GoogleSql.Tree.Tables} {db db' : Database}
+    (h : GoogleSql.Tree.TablesOk (treeDecls ts cs) T db) (hk : ∀ t ∈ ts, db t.table = db' t.table) : GoogleSql.Tree.TablesOk (treeDecls ts cs) T db' := by
+  intro n l hl ρo hc res hr
+  obtain ⟨t, ht, -⟩ := Option.map_eq_some_iff.1 hl
+  have e : db n = db' n := by simpa [show t.table = n by simpa using List.find?_some ht] using hk t (List.mem_of_find?_eq_some ht)
+  obtain ⟨a, u, h1, h2, h3⟩ := h n l hl ρo (show ∃ u, db n = some u from e ▸ hc) res hr
+  exact ⟨a, u, h1, show db' n = some u from e ▸ h2, h3⟩
+
+/-! ## The contracts of the project promise at least what the tree meaning uses -/
+
+theorem ContractDecl.Describes.weaker {d : ContractDecl} {c : GoogleSql.Core.Contract} (h : d.Describes c) : d.contract.Weaker c := by
+  obtain ⟨h1, h2, h3, -, h4, h5, h6⟩ := h
+  refine ⟨h1.symm, fun a ha => ?_, fun a o _ ho => ?_, fun k hk => ⟨h6.trans hk, h2.symm⟩⟩
+  · simpa only [GoogleSql.Core.Contract.TypedArgs, ContractDecl.contract, h2, h4] using ha
+  · cases o with
+    | ok t => exact ⟨by simpa only [GoogleSql.Core.Contract.Shape, ContractDecl.contract, h2, h5] using ho.1, trivial⟩
+    | error e => exact ⟨ho.1, trivial⟩
+
+
+variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
+
+/-- A world that satisfies the project's contracts satisfies what the conversion knows of them. -/
+theorem treeDecls_conforms {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.decls all).contracts)
+    (cs : List ContractDecl) : E.Conforms (d.treeDecls cs).core.contracts := fun n => (hE n).weaken fun c' hc' => by
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc'
+  obtain ⟨c, h1, h2⟩ := ha x hx
+  exact ⟨c, List.mem_filterMap.2 ⟨x, hx, h1⟩, h2.weaker⟩
+
+theorem treeDecls_fits {all : List GoogleSql.Core.Contract} {db : GoogleSql.Core.Database} (hf : (d.decls all).Fits db) (cs : List ContractDecl) :
+    (d.treeDecls cs).core.Fits db := fun n ts hn => hf n ts <| by
+  simpa [GoogleSql.Tree.Decls.core, Delivered.treeDecls, treeDecls, Delivered.decls, layout, Function.comp_def] using hn
+
+/-- **What is established of the delivered closure holds of the SQL of this run**, as its resolved trees say it.
+
+題名: 渡された形式モデルで成り立つことは、この実行の SQL の解析木が表すパイプラインの、どの実行でも成り立つ
+
+契約がプロジェクトの定数にあるとおりで、外部の処理がその契約に従うとき、形式モデルのどの実行も失敗せず、対象の行が `post` を満たすなら、
+解析木の意味で許されるどの実行も失敗せず、対象の行は `post` を満たす。入力テーブルは、値の意味を持たない型の列も含めた、宣言された列の
+すべてを持つ。そのような列に何が入っていても、結論は変わらない。
+
+解析木の意味で許される実行が必ずあることは、`step_run` が示す。
+
+述べていないこと: 解析木の意味が GoogleSQL の意味であること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `all` — プロジェクトの契約の定数
+* `E` — 日付と、外部の処理の答え
+* `F` — すべての列を持つ入力テーブル
+* `U` — 値の意味を持たない列の値
+* `post` — 対象の行について成り立つべきこと
+* `res` — 解析木の意味で許される、対象の内容か、エラー -/
+theorem step_preserved (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs)
+    {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.decls all).contracts)
+    {U : Type} {F : FullTables U} (hF : F.Fits d.inputs) (hf : (d.decls all).Fits F.kept) {post : Table → Prop}
+    (H : ∀ E', E.Varies E' → GoogleSql.Core.Closure.Holds E' d.closure d.target F.kept post) {res}
+    (hv : GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E.at n) n) d.trees d.target res) :
+    ∃ t, res = .ok t ∧ post t := by
+  exact GoogleSql.Tree.Pipeline.preserved (step_converts h hc) (treeDecls_conforms ha hE cs) (treeDecls_fits hf cs) (FullTables.ok hF cs) H hv
+
+/-- **Columns without value semantics do not matter**: two inputs that differ in such columns only permit the same outcomes.
+
+題名: 値の意味を持たない型の列の中身だけが違う 2 つの入力では、渡された変換の SQL に許される結果は同じである
+
+2 つの入力は、どちらも宣言された列のとおりに並び、値の意味を持つ列の内容が、行の数と順序も含めて等しいとする。このとき、解析木の意味で
+許される結果は、成功して得られる行も、エラーも、ちょうど同じである。利用者が、使わない列ごとの前提を書く必要は無い。
+
+解析木の意味では、このような列に値が無く、読む式には許される結果が無い。変換が受け付けた SQL がこのような列を読まないことは、許される
+結果が必ずあること（`step_run`）と合わせて言える。
+
+述べていないこと: 解析木の意味が GoogleSQL の意味であること。解析器が知らない型の列。そのような列を持つ表を読む文は、変換が断る。
+
+変数:
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `E` — 日付と、外部の処理の答え
+* `U` — 値の意味を持たない列の値。例: `NUMERIC` の値
+* `F`、`F'` — すべての列を持つ入力テーブル。例: `raw.orders` の `NUMERIC` の列だけが違う 2 つの内容
+* `n` — 入力として宣言されていない名前
+* `res` — 解析木の意味で許される、対象の内容か、エラー -/
+theorem unread_irrelevant (d : Delivered) (cs : List ContractDecl) (E : RunWorld) {U : Type} {F F' : FullTables U}
+    (hF : F.Fits d.inputs) (hF' : F'.Fits d.inputs) (hk : ∀ t ∈ d.inputs, F.kept t.table = F'.kept t.table)
+    (hn : ∀ n, n ∉ d.inputs.map (·.table) → F n = F' n) (res : Except GoogleSql.Core.Err Table) :
+    GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E.at n) n) d.trees d.target res ↔
+      GoogleSql.Tree.Pipeline.Ev F'.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E.at n) n) d.trees d.target res := by
+  rw [FullTables.stored_eq hF hF' hk hn]
+
+/-- 題名: 宣言に合う完全な入力テーブルは、どれも読むことができる -/
+theorem FullTables.run {U : Type} {F : FullTables U} {ts : List Schema.Table} (h : F.Fits ts) (cs : List ContractDecl) :
+    GoogleSql.Tree.TablesRun (treeDecls ts cs) F.stored := by
+  intro n l hl
+  obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 hl
+  have hm := h t (List.mem_of_find?_eq_some ht)
+  rw [show t.table = n by simpa using List.find?_some ht] at hm
+  refine ⟨_, ⟨_, rfl, rfl⟩, ?_⟩
+  rintro _ ⟨⟩ r hr i p hp
+  obtain ⟨r, hr', rfl⟩ := List.mem_map.1 hr
+  obtain ⟨v, h1, -⟩ := kept_place (hm r hr') hp
+  exact ⟨v, h1⟩
+
+/-- The contract a call was matched with is the one the list of contracts names for its callee. -/
+theorem step_known (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) : (d.treeDecls cs).Known := by
+  obtain ⟨cs', hc', h1, h2, h3⟩ := step_contracts h
+  obtain rfl : cs' = cs := Except.ok.inj (hc'.symm.trans hc)
+  intro m k mo c he c' hk
+  obtain ⟨-, -, -, -, -, x, hx, rfl⟩ := extern_registered (cs := cs') rfl he
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
+  have e : y.contract.callee = x.contract.callee := by simpa using List.find?_some hk
+  change y.callee = x.callee at e
+  have hx : x ∈ d.contracts := by
+    rcases (h1 x).1 hx with hx | hx
+    · exact hx
+    · obtain ⟨n, hn, h4⟩ := h2 y hy
+      exact absurd (e ▸ h4) (h3 x hx n hn)
+  rw [GoogleSql.Tree.eq_of_callee (step_checked h).distinct hy hx e]
+
+/-- **The SQL of this run has a run**: `step_preserved` is not empty.
+
+題名: 渡された変換の SQL には、解析木の意味で許される実行が必ずある
+
+契約に従うどの外部の処理についても、型の合う呼び出しの答えを何も変えずに、解析木の意味で許される、対象の内容かエラーがあるようにできる。変えるのは、
+型の合わない呼び出しへの答えだけである（契約は、そのような呼び出しについて何も述べない）。したがって、変換が受け付けた SQL の中に、意味の決まりが無い
+書き方が残っていて、そのために `step_preserved` が空虚に成り立つことは無い。
+
+述べていないこと: エラーの無い実行が存在すること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `all` — プロジェクトの契約の定数
+* `E` — 日付と、外部の処理の答え
+* `F` — すべての列を持つ入力テーブル
+* `U` — 値の意味を持たない列の値 -/
+theorem step_run (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs)
+    {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.decls all).contracts)
+    {U : Type} {F : FullTables U} (hF : F.Fits d.inputs) :
+    ∃ E' : RunWorld, E'.day = E.day ∧ E'.Conforms (d.decls all).contracts ∧
+      (∀ c ∈ (d.decls all).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a) ∧
+      ∃ res, GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E'.at n) n) d.trees d.target res := by
+  have hch : d.Checked := step_checked h
+  have hn := hch.contracts_distinct ha
+  let E' : RunWorld := ⟨E.day, (GoogleSql.Tree.fitted (E.at "") (d.decls all).contracts).ext⟩
+  have hat : ∀ n, E'.at n = GoogleSql.Tree.fitted (E.at n) (d.decls all).contracts := fun _ => rfl
+  refine ⟨E', rfl, fun n => hat n ▸ GoogleSql.Tree.fitted_conforms hn (hE n), fun c hc s a ht => GoogleSql.Tree.fitted_typed hn (hE "") hc s ht, ?_⟩
+  refine GoogleSql.Tree.Pipeline.run (step_converts h hc) (fun n => ⟨step_known h hc, ?_⟩) (FullTables.run hF cs)
+  intro c hk s a t he r hr
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
+  obtain ⟨c, h4, h5⟩ := ha y hy
+  have := GoogleSql.Tree.fitted_widths (w := E.at n) c (List.mem_filterMap.2 ⟨y, hy, h4⟩) s a t (by rw [h5.1]; exact he) r hr
+  rw [this, h5.2.1]; rfl
+
+/-- **What the SQL as written gives in the model, the trees of the SQL permit**: the way back of `step_preserved`.
+
+題名: 渡された変換を書かれたとおりに実行して得られる結果は、解析器の木の意味でも許される結果である
+
+条件を書かれた位置のまま評価する実行（`Closure.written`）が成功したとき、その対象の行は、同じ日付、外部の処理の同じ答え、同じ入力テーブルの下で、
+解析木の意味でも、同じ行の同じ並びとして得られる。だから、この実行で要件を破る結果が見つかれば、それは渡された SQL の結果であり、変換が
+作り出したものではない。
+
+失敗した実行については、`step_failed` が述べる。
+
+述べていないこと: 条件を早く評価する実行の結果が、解析木の意味で許されること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `all` — プロジェクトの契約の定数
+* `E` — 日付と、外部の処理の答え
+* `F` — すべての列を持つ入力テーブル
+* `db` — `F` の、形式モデルから見た内容。例: 反例の入力
+* `U` — 値の意味を持たない列の値
+* `st` — エンジンの選択 -/
+theorem step_realized (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs)
+    {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.decls all).contracts)
+    {U : Type} {F : FullTables U} (hF : F.Fits d.inputs) {db : Database} (hk : ∀ t ∈ d.inputs, F.kept t.table = db t.table)
+    (hf : (d.decls all).Fits db) (st : Nat → GoogleSql.Core.Step) (hok : (d.closure.written E d.target st db).ok = true) :
+    GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E.at n) n) d.trees d.target
+      (.ok (d.closure.written E d.target st db).rows) :=
+  GoogleSql.Tree.Pipeline.realized (step_converts h hc) (step_known h hc) (treeDecls_conforms ha hE cs) (treeDecls_fits hf cs)
+    ((FullTables.ok hF cs).view hk) (FullTables.run hF cs) st hok
+
+/-- **Where the SQL as written fails in the model, the trees of the SQL permit an error**: the other half of `step_realized`.
+
+題名: 渡された変換を書かれたとおりに実行して失敗する入力では、解析器の木の意味でも、エラーになる実行が許される
+
+条件を書かれた位置のまま評価する実行（`Closure.written`）が失敗したとき、同じ日付、外部の処理の同じ答え、同じ入力テーブルの下で、解析木の意味でも、
+対象の内容の代わりにエラーで終わる実行がある。だから、この実行で正常実行が破れれば、それは渡された SQL の意味でも破れている。外部の処理の答えは、
+型の合わない呼び出しについてだけ変えることがある（契約は、そのような呼び出しについて何も述べない。`step_run` と同じ）。
+
+述べていないこと: 解析木の意味で許されるエラーが、形式モデルの実行が記録したものと同じ種類で、同じ場所にあること。形式モデルが失敗とともに記録するエラーの
+一覧には、条件で除かれる行を先に評価したときのエラーも入り、解析木の意味はそれを許さない。条件を早く評価する実行だけで起こる失敗が、解析木の意味で許されること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `all` — プロジェクトの契約の定数
+* `E` — 日付と、外部の処理の答え
+* `F` — すべての列を持つ入力テーブル
+* `db` — `F` の、形式モデルから見た内容。例: 反例の入力
+* `U` — 値の意味を持たない列の値
+* `st` — エンジンの選択 -/
+theorem step_failed (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs)
+    {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.decls all).contracts)
+    {U : Type} {F : FullTables U} (hF : F.Fits d.inputs) {db : Database} (hk : ∀ t ∈ d.inputs, F.kept t.table = db t.table)
+    (hf : (d.decls all).Fits db) (st : Nat → GoogleSql.Core.Step) (hok : (d.closure.written E d.target st db).ok = false) :
+    ∃ E' : RunWorld, E'.day = E.day ∧ E'.Conforms (d.decls all).contracts ∧
+      (∀ c ∈ (d.decls all).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a) ∧
+      ∃ e, GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E'.at n) n) d.trees d.target (.error e) := by
+  have hch : d.Checked := step_checked h
+  have hn := hch.contracts_distinct ha
+  let E' : RunWorld := ⟨E.day, (GoogleSql.Tree.fitted (E.at "") (d.decls all).contracts).ext⟩
+  have hat : ∀ n, E'.at n = GoogleSql.Tree.fitted (E.at n) (d.decls all).contracts := fun _ => rfl
+  have typed : ∀ c ∈ (d.decls all).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a :=
+    fun c hc s a ht => GoogleSql.Tree.fitted_typed hn (hE "") hc s ht
+  refine ⟨E', rfl, fun n => hat n ▸ GoogleSql.Tree.fitted_conforms hn (hE n), typed, ?_⟩
+  refine GoogleSql.Tree.Pipeline.fails (x' := E'.ext) (step_converts h hc) (treeDecls_conforms ha hE cs) (fun n c' hc' s a ht => ?_) (fun n => ⟨step_known h hc, ?_⟩)
+    (treeDecls_fits hf cs) ((FullTables.ok hF cs).view hk) (FullTables.run hF cs) st hok
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc'
+    obtain ⟨c, h1, h2⟩ := ha x hx
+    have w := h2.weaker
+    rw [w.callee]
+    exact typed c (List.mem_filterMap.2 ⟨x, hx, h1⟩) s a (w.typed a ht)
+  · intro c hk s a t he r hr
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
+    obtain ⟨c, h4, h5⟩ := ha y hy
+    have := GoogleSql.Tree.fitted_widths (w := E.at n) c (List.mem_filterMap.2 ⟨y, hy, h4⟩) s a t (by rw [h5.1]; exact he) r hr
+    rw [this, h5.2.1]; rfl
+
+end Flowtract.Translate

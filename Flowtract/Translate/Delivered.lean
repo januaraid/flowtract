@@ -1,0 +1,404 @@
+import Flowtract.Adapter
+import Flowtract.Schema
+import Flowtract.GoogleSql.Core.Established
+import Flowtract.GoogleSql.Tree.Syntax
+import Flowtract.GoogleSql.Analyzer.Pinned
+import Flowtract.Translate.Document
+
+/-!
+# Flowtract.Translate.Delivered — what a translation hands to the verification
+
+One value, `Delivered`, holds everything the verification takes from the conversion of the
+compiled SQL: the closure as a plan of the core with the column types of every node, the declared
+inputs, the contracts that the closure calls, the sizes that need a premise and where they come
+from, and what was identified on the way.
+
+A contract contains propositions of the project's author, so a run of the tool cannot hold it as
+a value. What it holds is the part that is data (`ContractDecl`) and the position in the constant
+the project names. The goals refer to the constant itself; `Delivered.ContractsOk` is the statement
+that the two agree, and it is to be checked by the kernel with the goals.
+
+`Delivered.Checked` is what the conversion checks of its own result; it is decidable. The rest of
+`Core.Closure.Established` is evidence of the author.
+-/
+
+namespace Flowtract.Translate
+
+open Flowtract.GoogleSql
+open Flowtract.GoogleSql.Core (Rel SqlType Closure Callee Form RowCount Same SizeKind Views)
+
+/-! ## Inputs -/
+
+mutual
+/-- 意味: 宣言された列の型の、値の意味。まだ意味の無い型（NUMERIC、BYTES など）は「なし」。 -/
+def valueType? : Schema.ColType → Option SqlType
+  | .bool => some .bool
+  | .int64 => some .int64
+  | .float64 => some .float64
+  | .string => some .string
+  | .date => some .date
+  | .timestamp => some .timestamp
+  | .json => some .json
+  | .struct fs => (fieldTypes? fs).map .struct
+  | _ => none
+/-- The fields of a STRUCT; none if one of them has no value semantics. -/
+def fieldTypes? : List Schema.Field → Option (List (String × SqlType))
+  | [] => some []
+  | .mk n t m :: fs => do
+    let t ← valueType? t
+    let fs ← fieldTypes? fs
+    pure ((n, if m = .repeated then .array t else t) :: fs)
+end
+
+/-- 意味: 列 1 つの、値の意味。照合順序を持つ列には無い。REPEATED の列は配列。 -/
+def columnType? (c : Schema.Column) : Option SqlType :=
+  if c.collation.isSome then none
+  else (valueType? c.type).map fun t => if c.mode = .repeated then .array t else t
+
+/-- 意味: モデルに入る列。値の意味を持つ列だけを、宣言の順に並べる。モデルの行での列の位置は、この並びでの位置。 -/
+def modelColumns (t : Schema.Table) : List (Schema.Column × SqlType) :=
+  t.columns.filterMap fun c => (columnType? c).map (c, ·)
+
+/-- 意味: モデルに入らない列。文が読んでいれば、変換は断る。 -/
+def leftOut (t : Schema.Table) : List Schema.Column := t.columns.filter fun c => (columnType? c).isNone
+
+/-- 意味: NULL にならないと宣言された列の、モデルの行での位置。REPEATED の列も、NULL にはならない。 -/
+def requiredColumns (t : Schema.Table) : List Nat :=
+  (modelColumns t).zipIdx.filterMap fun x => if x.1.1.mode = .nullable then none else some x.2
+
+/-! ### What is said of an input table outside -/
+
+/-- 意味: NULL にならないことが証明の前提になる、REQUIRED と宣言された列の名前。 -/
+def requiredNames (t : Schema.Table) : List String :=
+  (modelColumns t).filterMap fun x => if x.1.mode = .required then some x.1.name else none
+
+/-- 題名: 外部で確認する前提に挙げる REQUIRED の列は、証明の前提で NULL にならないとする REQUIRED の列と、過不足なく同じである
+
+REPEATED の列も NULL にならない。それは、宣言された型とモードを実際のテーブルが持つことの一部である。
+
+変数:
+* `t` — 宣言されたテーブル。例: `raw.orders`
+* `n` — 列の名前。例: `order_id`
+* `i` — モデルの行での列の位置。例: 0
+* `x` — その位置にある、宣言された列とその値の型 -/
+theorem mem_requiredNames (t : Schema.Table) (n : String) : n ∈ requiredNames t ↔
+    ∃ i ∈ requiredColumns t, ∃ x, (modelColumns t)[i]? = some x ∧ x.1.mode = .required ∧ x.1.name = n := by
+  simp only [requiredNames, requiredColumns, List.mem_filterMap]
+  constructor
+  · rintro ⟨x, hx, h⟩
+    split at h <;> cases h
+    rename_i hm
+    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hx
+    exact ⟨i, ⟨((modelColumns t)[i], i), by simp [List.mem_zipIdx_iff_getElem?, hi], by simp [hm]⟩, _, List.getElem?_eq_getElem hi, hm, rfl⟩
+  · rintro ⟨i, -, x, hx, hm, rfl⟩
+    exact ⟨x, List.mem_of_getElem? hx, by simp [hm]⟩
+
+/-- What the mode REQUIRED of the declared columns means for the proofs, in words; empty for
+a table without such a column in the value model.
+
+意味: 宣言のモード REQUIRED が証明の前提になっている列（値のモデルに残る列）を挙げ、実際のテーブルの列が
+そのモードを持つことを外部で確認する必要があることを述べた文。そのような列が無ければ空。 -/
+def requiredStatement (t : Schema.Table) : String :=
+  let names := requiredNames t
+  if names.isEmpty then "" else
+    " That " ++ ", ".intercalate names ++
+      (if names.length == 1 then " holds" else " hold") ++
+      " no NULL is a premise of every proof goal Flowtract generates from this model, taken from the declared mode REQUIRED: confirm that the column of the real table has the mode REQUIRED (an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise)."
+
+/-- The premise stated for one external input table.
+
+意味: 外部入力テーブル 1 つについての、外部で確認する前提の文。 -/
+def inputSchemaStatement (t : Schema.Table) : String :=
+  "The table " ++ t.table ++
+    " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes. A column listed without a collation has none, also not through a default collation of its table or dataset." ++ requiredStatement t ++
+    " If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them: by the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model." ++
+    " Flowtract read no real table: the schema is the one declared in Lean."
+
+/-- Why a declared column is not part of the model table.
+
+意味: 宣言された列が、値のモデルのテーブルに入らない理由。 -/
+def droppedReason (c : Schema.Column) : String :=
+  if c.collation.isSome then "a column with a collation has no value semantics"
+  else "the type " ++ c.type.name ++ " has no value semantics"
+
+/-! ## Contracts -/
+
+/-- **The part of a contract that is data**, and where the contract is.
+
+意味: 契約のうち、値として読み取れる部分。
+* `index` — プロジェクトが名前を挙げた定数（`List Core.Contract`）の中での位置（先頭が 0）。
+* `inputs` — 表関数の入力の列の名前。型の並びと同じ順。
+* `placement` — 行ごとの表関数の新しい列が、入力の列の前に来るか後に来るか。契約に書かれていなければ「なし」。
+* `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。 -/
+structure ContractDecl where
+  index : Nat
+  callee : Callee
+  form : Form
+  inputs : List String := []
+  placement : Option Core.Placement := none
+  consts : List SqlType
+  rows : RowCount
+  same : Option Same
+  digest : String
+  deriving DecidableEq
+
+/-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
+def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
+  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.rows = d.rows ∧ c.same = d.same
+
+instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
+
+/-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
+def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
+  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, rows := d.rows, same := d.same }
+
+/-! ### The types of a plan depend on the data of the contracts only -/
+
+/-- 意味: 2 つの宣言が、同じ型の表と、同じ形と定数の契約を持つこと。条項は違ってよい。 -/
+structure SameData (D D' : Core.Decls) : Prop where
+  tables : D.tables = D'.tables
+  contracts : ∀ f, (D.contract? f).map (fun c => (c.form, c.consts)) = (D'.contract? f).map fun c => (c.form, c.consts)
+
+section
+variable {D D' : Core.Decls} (h : SameData D D')
+include h
+
+theorem SameData.cases (f : Callee) : (D.contract? f = none ∧ D'.contract? f = none) ∨
+    ∃ c c', D.contract? f = some c ∧ D'.contract? f = some c' ∧ c'.form = c.form ∧ c'.consts = c.consts := by
+  have := h.contracts f
+  cases h1 : D.contract? f <;> cases h2 : D'.contract? f <;> simp_all
+
+theorem SameData.agg (a : Core.AggFn) (ts : List SqlType) : a.type? D ts = a.type? D' ts := by
+  cases a <;> try rfl
+  case ext f consts =>
+    rcases h.cases f with ⟨h1, h2⟩ | ⟨c, c', h1, h2, h3, h4⟩ <;> simp [Core.AggFn.type?, *]
+
+theorem SameData.win (f : Core.WinFn) (ts : List SqlType) : f.type? D ts = f.type? D' ts := by
+  cases f <;> try rfl
+  case whole a => exact h.agg a ts
+  case ext f consts =>
+    rcases h.cases f with ⟨h1, h2⟩ | ⟨c, c', h1, h2, h3, h4⟩ <;> simp [Core.WinFn.type?, *]
+
+theorem SameData.aggs (os ts : List SqlType) : ∀ l, Core.aggTypes? D os ts l = Core.aggTypes? D' os ts l
+  | [] => rfl
+  | a :: l => by simp only [Core.aggTypes?, SameData.aggs os ts l, h.agg]
+
+theorem SameData.type : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
+  | .scan n, _ => by simp [Rel.type?, h.tables]
+  | .values .., _ => rfl
+  | .filter p q, os | .project es q, os | .unnest e o q, os | .distinct q, os | .limit o n q, os => by
+    simp only [Rel.type?, SameData.type q os]
+  | .join k a b on l r, os | .union l r, os => by simp only [Rel.type?, SameData.type l os, SameData.type r os]
+  | .agg keys aggs q, os => by simp only [Rel.type?, SameData.type q os, h.aggs]
+  | .window part order f args q, os => by
+    simp only [Rel.type?, SameData.type q os, show f.type? D = f.type? D' from funext (h.win f)]
+  | .apply k n sub q, os => by simp only [Rel.type?, SameData.type q os, SameData.type sub]
+  | .call f consts args q, os | .rowwise f consts is n q, os | .table f consts q, os => by
+    rcases h.cases f with ⟨h1, h2⟩ | ⟨c, c', h1, h2, h3, h4⟩ <;>
+      simp only [Rel.type?, SameData.type q os, h1, h2] <;>
+      cases q.type? D' os <;> simp only [h3, h4]
+
+theorem SameData.set (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
+  ⟨by simp [Core.Decls.set, h.tables], h.contracts⟩
+
+end
+
+theorem SameData.typed : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views) (nodes : Closure),
+    Closure.typed D vs nodes = Closure.typed D' vs nodes
+  | _, _, _, _, [] => rfl
+  | _, _, h, vs, (n, .view q cols) :: rest => by simp only [Closure.typed, h.type, SameData.typed h _ rest]
+  | _, _, h, vs, (n, .table q cols) :: rest => by simp only [Closure.typed, h.type, SameData.typed (h.set n cols) vs rest]
+
+/-! ## The result -/
+
+/-- 意味: 閉包のノード 1 つ。
+* `query` — 書かれたとおりの問い合わせの実行計画。上流のビューは名前で読む。
+* `columns` — 出力の列の名前と型。書かれた順。
+* `dependencies` — 成果物が宣言した依存先の全部。問い合わせが読まないものも含む（順序だけの依存である `ordering` は含まない）。
+* `reads` — 問い合わせが読む表とビュー。
+* `calls` — 問い合わせが呼ぶ、契約のある相手。
+* `stmt` — 変換のもとになった解析木。答えの文書には書かない。 -/
+structure CoreNode where
+  name : String
+  definitionDigest : String
+  kind : String
+  view : Bool
+  query : Rel
+  columns : List (String × SqlType)
+  dependencies : List String
+  reads : List String
+  calls : List Callee
+  stmt : GoogleSql.Tree.Stmt
+
+def CoreNode.node (n : CoreNode) : String × GoogleSql.Core.Node :=
+  (n.name, if n.view then .view n.query (n.columns.map (·.2)) else .table n.query (n.columns.map (·.2)))
+
+/-- 意味: 宣言された依存先のうち、問い合わせが読みも呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
+外部の入力なら、宣言されたスキーマが前提に入る。 -/
+def CoreNode.unread (n : CoreNode) : List String :=
+  n.dependencies.eraseDups.filter fun d => !n.reads.contains d && !n.calls.any fun c => c.fn = d || c.model = some d
+
+/-- 意味: 実行の順序だけを決める依存のうち、依存先の処理が形式モデルの外にあるもの。Dataform のアサーションへの依存で、ノード `node` はその結果を読まない。アサーションが
+成り立ったことは、前提にも結論にも使わない。 -/
+structure OrderingDependency where
+  node : String
+  assertion : String
+  deriving DecidableEq, Repr
+
+/-- 意味: 利用者のプロジェクトの中の、宣言を持つ定数の名前と、その内容の識別値。契約の定数は、無くてもよい。 -/
+structure ProjectConstants where
+  schemas : String
+  schemasSha256 : String
+  contracts : Option String := none
+  contractsSha256 : Option String := none
+  deriving DecidableEq, Repr
+
+/-- **What the verification takes from a translation.**
+
+意味: 成功した変換の結果。
+* `nodes` — 依存の順に並べた閉包。
+* `inputs` — 閉包が読む、宣言された外部の入力テーブル。値の意味を持たない列も、宣言のまま残す。
+* `contracts` — 閉包が呼ぶ相手の契約。プロジェクトにあっても、閉包が呼ばないものは `unusedContracts` に入り、前提にならない。
+* `ordering` — 順序だけの依存。
+残りは、出所と識別、報告に載せる警告と外部の前提で、証明の対象には入らない。 -/
+structure Delivered where
+  framework : String
+  target : String
+  nodes : List CoreNode
+  inputs : List Schema.Table
+  contracts : List ContractDecl
+  unusedContracts : List ContractDecl
+  constants : ProjectConstants
+  ordering : List OrderingDependency
+  bundle : Bundle
+  settings : GoogleSql.Analyzer.Settings
+  artifacts : List (String × String × String)
+  exchanges : List Exchange
+  warnings : List Adapter.Warning
+  readingPremises : List String
+  notAnalysed : List (String × String × String)
+
+namespace Delivered
+
+/-- 意味: 宣言されていて、SQL が読みも呼びもしない依存先。ノードの名前と依存先の名前の組。閉包のノードの順。 -/
+def unread (d : Delivered) : List (String × String) := d.nodes.flatMap fun n => n.unread.map (n.name, ·)
+
+/-- The closure of the goals: the argument of `Core.Closure.Established`. -/
+def closure (d : Delivered) : Closure := d.nodes.map (·.node)
+
+/-- 意味: 契約の定数 `all` のうち、閉包が呼ぶ相手の契約。 -/
+def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.contracts.filterMap (all[·.index]?)
+
+/-- The declarations of the goals. `all`: the constant the project names for its contracts. -/
+def decls (d : Delivered) (all : List Core.Contract) : GoogleSql.Core.Decls where
+  tables n := (d.inputs.find? (·.table = n)).map fun t => (modelColumns t).map (·.2)
+  contracts := d.contractsOf all
+
+def required (d : Delivered) (n : String) : List Nat := ((d.inputs.find? (·.table = n)).map requiredColumns).getD []
+
+/-- 意味: 読み取った契約が、プロジェクトの定数にある契約と同じであること。 -/
+def ContractsOk (d : Delivered) (all : List Core.Contract) : Prop :=
+  ∀ c ∈ d.contracts, ∃ x, all[c.index]? = some x ∧ c.Describes x
+
+/-- The declarations with contracts that promise nothing: what a run of the tool can compute with. -/
+def data (d : Delivered) : Core.Decls := { d.decls [] with contracts := d.contracts.map (·.contract) }
+
+/-- **What the conversion guarantees of its result.** Every part is computed.
+
+意味: 変換が、自分の結果について確かめること。どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
+対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。 -/
+structure Checked (d : Delivered) : Prop where
+  typed : Closure.WellTyped d.data d.closure
+  target : d.target ∈ d.nodes.map (·.name)
+  view : ∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true
+  distinct : (d.contracts.map (·.callee)).Nodup
+
+theorem checked_iff {d : Delivered} : d.Checked ↔ Closure.WellTyped d.data d.closure ∧ d.target ∈ d.nodes.map (·.name) ∧
+    (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2⟩⟩
+
+instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff.symm
+
+section
+variable {d : Delivered} {all : List Core.Contract}
+
+private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, all[c.index]? = some x ∧ c.Describes x) →
+    (l.filterMap (all[·.index]?)).map (·.callee) = l.map (·.callee) ∧
+    ∀ f, ((l.filterMap (all[·.index]?)).find? fun c => c.callee = f).map (fun c => (c.form, c.consts)) =
+      ((l.map (·.contract)).find? fun c => c.callee = f).map fun c => (c.form, c.consts)
+  | [], _ => ⟨rfl, fun _ => rfl⟩
+  | c :: l, hl => by
+    obtain ⟨x, h1, h2, h3, -, -, h4, -⟩ := hl c List.mem_cons_self
+    obtain ⟨i1, i2⟩ := describes (l := l) fun c hc => hl c (List.mem_cons_of_mem _ hc)
+    refine ⟨by simp [h1, h2, i1], fun f => ?_⟩
+    simp only [List.filterMap_cons, h1, List.map_cons, List.find?_cons, ContractDecl.contract, h2]
+    by_cases e : c.callee = f
+    · simp [e, h3, h4]
+    · simpa [e, ContractDecl.contract, Function.comp_def] using i2 f
+
+theorem sameData (hc : d.ContractsOk all) : SameData d.data (d.decls all) := ⟨rfl, fun f => ((describes hc).2 f).symm⟩
+
+/-- 題名: 変換が確かめた型は、証明の対象でもそのまま成り立つ
+
+**The part `typed` of an established verification**, for the contracts of the project.
+
+**読み取った契約がプロジェクトの定数と一致するなら、変換が確かめた型は、証明の対象でもそのまま成り立つ。** -/
+theorem Checked.wellTyped (h : d.Checked) (hc : d.ContractsOk all) : Closure.WellTyped (d.decls all) d.closure :=
+  ⟨h.typed.names, h.typed.inputs, (sameData hc).typed [] _ ▸ h.typed.types, h.typed.columns⟩
+
+/-- The part `distinct` of the declarations being sound. -/
+theorem Checked.contracts_distinct (h : d.Checked) (hc : d.ContractsOk all) : ((d.decls all).contracts.map (·.callee)).Nodup := by
+  show ((d.contracts.filterMap (all[·.index]?)).map (·.callee)).Nodup
+  rw [(describes hc).1]; exact h.distinct
+
+end
+
+/-! ## The generated premises and where they come from -/
+
+/-- 意味: 大きさを測る処理を持つ、書き込みを行うノードと、その大きさの種類。ビューの中の処理は、それを読むノードのものになる。 -/
+def measured : Views → Closure → List (String × List SizeKind)
+  | _, [] => []
+  | vs, (n, .view q _) :: rest => measured ((n, vs.plan q) :: vs) rest
+  | vs, (n, .table q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured vs rest
+
+/-- 意味: Flowtract が生成する前提の種類ごとの、そのもとになったノード。 -/
+def premises (d : Delivered) : List (SizeKind × List String) :=
+  (Closure.sizes d.closure d.target).map fun k => (k,
+    if d.closure.all (·.2.isView) then [d.target]
+    else ((measured [] d.closure).filter (·.2.contains k)).map (·.1))
+
+/-- 題名: 挙げる環境の前提の種類は、証明の対象に入る前提の種類と同じである
+
+The premises listed are exactly those of the goal.
+
+**挙げる前提は、証明の対象に入る前提と、過不足なく同じである。** -/
+theorem premises_kinds (d : Delivered) : d.premises.map (·.1) = Closure.sizes d.closure d.target := by
+  simp [premises, Function.comp_def]
+
+theorem measured_sizes : ∀ (nodes : Closure) (vs : Views), (measured vs nodes).flatMap (·.2) = Closure.sizes.go vs nodes
+  | [], _ => rfl
+  | (_, .view ..) :: rest, _ => measured_sizes rest _
+  | (_, .table ..) :: rest, vs => by simp [measured, Closure.sizes.go, measured_sizes rest vs]
+
+/-- 題名: 生成したどの前提にも、もとになったノードがある
+
+Every generated premise has a node it comes from.
+
+**生成したどの前提にも、もとになったノードがある。** -/
+theorem premises_origin (d : Delivered) : ∀ p ∈ d.premises, p.2 ≠ [] := by
+  intro p hp
+  obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hp
+  dsimp only
+  split
+  · simp
+  · rename_i h
+    unfold Closure.sizes at hk
+    rw [ite_eq_right (by simpa using h), List.mem_eraseDups, ← measured_sizes, List.mem_flatMap] at hk
+    obtain ⟨x, hx, hkx⟩ := hk
+    have : x.1 ∈ ((measured [] d.closure).filter (·.2.contains k)).map (·.1) :=
+      List.mem_map_of_mem (List.mem_filter.2 ⟨hx, by simpa using hkx⟩)
+    exact List.ne_nil_of_mem this
+
+end Delivered
+
+end Flowtract.Translate

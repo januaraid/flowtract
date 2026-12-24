@@ -1,0 +1,1087 @@
+import Flowtract.Verification
+
+/-!
+# Flowtract.TrustBoundary — external obligations and the conditional end-to-end chain
+
+Nothing here is assumed as an axiom. External obligations are explicit *hypotheses*;
+the end-to-end theorems state exactly which of them a real-world guarantee depends on.
+
+## What Flowtract is responsible for (owner decision 2026-12-13, seventh directive)
+
+Flowtract's responsibility is one statement: **the given compiled artifacts satisfy the
+formalized requirements under the stated premises**, established by proof. Not
+guaranteed, and reported where needed as an outside confirmation or a trust boundary:
+
+* that the compile conditions were exhaustive (every variable, target, state and flag
+  with which the project is ever compiled);
+* that the settings of the development and the production environment are appropriate;
+* that compile variables were applied exhaustively;
+* that the verified artifacts correspond to what production runs;
+* the correctness of Dataform and dbt themselves;
+* the correctness of BigQuery itself;
+* interference by processing outside the verified closure;
+* operational procedures and approvals.
+
+Flowtract connects to no real data and no production environment.
+
+**The compiled artifact is the authoritative object of verification** (same directive).
+The update method declared in the artifact is extracted and mapped to the update of the
+common formal model. The SQL a framework actually sends (the `INSERT`, `MERGE`,
+`CREATE OR REPLACE` it generates) is used only during the development of Flowtract, for
+comparison; obtaining or submitting it is never a condition of using the product, and
+there is no verification mode that takes it as an input. `CREATE OR REPLACE TABLE … AS`,
+`INSERT … SELECT` and `MERGE` by key have a formal semantics of their own since E2
+(`GoogleSql.Dml`), with theorems of equivalence with the corresponding update of the model
+under stated hypotheses (`GoogleSql.DmlEquiv`); no product path uses them, because the product
+refuses every closure with an incremental node. **Such an equivalence proof does not
+show that the framework in fact generates that DML**: that it does
+stays a trust boundary, supported only by finite comparisons with real runs.
+
+**User-defined functions of BigQuery** (same directive) are a different thing from the
+macros that generate SQL. Their definitions are not read. A call of one, like a call of a machine
+learning, AI or remote function, is an **external call** (`GoogleSql.Core.Contract`): it is accepted
+only if the project declares an external contract for it, and nothing is known about it but what that
+contract says. Its meaning is never guessed; without a contract no verification is established.
+
+**SQL parser** (same directive, and the owner's additional directive of the same day).
+For GoogleSQL the official analyzer is adopted conditionally (owner decision 2026-12-13,
+eighth directive): Flowtract's own WebAssembly build of the official source, pinned in
+`GoogleSql.Analyzer.pinned` and run by the shell since E2. The analyzer itself is not part of this
+specification; the reading of its answers and the conversion are (`Translate.step`).
+Pipeline framework, SQL
+dialect, execution engine and SQL parser are independent axes; the first three are named
+by the caller (`Cli.Combination`), the parser is not an option today and gets no
+plug-in mechanism before one is needed. Per dialect the order of preference is: the
+official parser, a mature open-source parser, an implementation of our own — among the
+candidates that satisfy the product requirements (REQ-48: the three operating systems
+natively, no build environment, no outside service); a different parser per operating
+system is in principle not adopted. The correctness of a parser may be a trust boundary;
+the conversion of its result into the formal model is Flowtract's responsibility, and
+SQL a parser accepts but the formal semantics does not cover is detected and refused —
+acceptance by a parser is never verifiability.
+
+External obligations (not established by Lean):
+* `EngineConformance`   : every outcome the execution engine can produce for the compiled
+                           SQL is permitted by the source semantics (engine ⊆ model).
+* `EngineLiveness`      : the real engine yields some outcome (availability, quotas,
+                           permissions — residual operational checks).
+* Stated assumptions    : whether an assumption the specification states holds on the
+                           real data. Flowtract has no access to real data; a proved
+                           proposition holds *under* its stated assumptions, and these are
+                           reported as assumptions to be confirmed outside (for example by
+                           dbt / Dataform tests and assertions). Stating an assumption never makes
+                           an SQL construct without formal semantics verifiable.
+* External contracts    : whether an external function behaves as the contract the project
+                           declares for it says (`GoogleSql.Core.Contract`). A goal is proved for every
+                           behaviour the contract permits, and a result that rests on a contract is
+                           reported with it. The contract itself is confirmed outside. A contract covers
+                           the calls of the declared function and no other construct.
+* Capacity of the engine: that the counts and lengths the queries compute fit the types BigQuery gives
+                           them (`OutsidePremise.capacity`, the hypothesis `GoogleSql.Core.Closure.SizeFits` of a goal).
+                           Flowtract adds these premises itself, only for operations the closure uses, and
+                           lists them. It adds none about the values of the data.
+* `CheckersSound` (Verification): soundness of every trusted checker the verification
+                           re-run.
+* Reader faithfulness: `Checkers.graph`, `catalog` and `config` read the official CLI
+  compiled artifact, catalog and execution configuration (with the SQL dialect and the
+  execution engine) named by a `VersionIdentity`. `Checkers.resolve` and `Checkers.lib`
+  must *equal* the trusted elaboration (`CheckersSound.resolve/lib`).
+* Semantics digest (`Flowtract.SemanticsDigest`): the formal semantics is identified by a
+  digest computed from the content of the declarations that give a proof goal its meaning
+  and of everything they refer to; there is no hand-maintained version name. Lean
+  establishes what the digest covers and how it reacts to a change, for a *given*
+  extraction and a *given* hash (`closure_covers`, `digest_stable`, `digest_sensitive`).
+  Not established by Lean: that the extraction says what the Lean environment of the
+  running tool contains (reading the environment); that a content identity stands for one
+  content and that the hash of a closure does not collide (stated as an explicit
+  hypothesis in `digest_sensitive` and `digest_eq_same_semantics`, never postulated);
+  that the identity of an external declaration — name, type, and the Lean
+  distribution it comes from — stands for one content of the Lean core and Std library
+  (they are not followed); that the list of roots (`SemanticsDigest.roots`) names every
+  declaration a goal's meaning starts from (a human judgement); and that
+  `Checkers.semantics` is the value this definition gives for the tool's own environment.
+  `digest_sensitive` says no more than: different closures give different values provided
+  the hash does not collide on them. Deliberately outside the roots: the generation of
+  proof goals and the decisions of acceptance (goals are generated anew and compared at
+  every run); the concrete goals a run of `verify` checks proofs against
+  (`Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal`, `Verify.satGoal`), their
+  certified forms (`Verify.certPost`, `certSuccess`, `certRun`, `certSat`) and the trees
+  of the reading (`Spec.systemsTree`, `Spec.evidenceTree`) are roots. The conversion from SQL to the formal model is among the roots as
+  far as it is a Lean definition (`Translate.step`, `Translate.Delivered.render`). **Not
+  reachable from the roots:** the analyzer module itself (identified only by the digest
+  pinned in `GoogleSql.Analyzer.pinned`). `Checkers.resolve` / `Elab.resolve` is still an argument
+  of `Goal.denote`; in a run of `verify` it is built from the translation
+  `Translate.step` delivered in that run (`Verify.modelOf`, `Verify.checkers`).
+  The computation over a real environment is program code of the verifier since E3
+  (formal/Verifier/Digest.lean; the implementer's work, not approved): the value of the
+  tool is computed when the verifier is compiled, the value of the project at every run,
+  and `verify` compares the two. Trusted and not proved: that code, the hash function,
+  and that the value built into the tool is the digest of the definitions compiled into
+  it. The examples of this specification use an obviously fictional value.
+* Reading the Lean specification faithfully: `Checkers.spec` reads, from the
+  specification text given as input and identified by its digest, what that text states
+  for the target: the propositions to verify, the stated assumptions, the conditions
+  without a formal proposition. The verification compares the request with what this
+  reader returns
+  (`VerifyValid.specification`, `spec_difference_rejected`, `verify_covers_read_spec`);
+  that the reader returns what the text says, and that the text is the one its digest
+  names, is not established by Lean. The reader reads the input of the run; it is not a
+  store of specifications.
+* Composition: the real pipeline run is the sequential composition of real node runs
+  with atomic writes (`Pipeline.RunDag`); per-node conformance then lifts
+  (`Pipeline.dagSem_mono`). Of the incremental updates, append and merge by key have
+  a formal meaning (`Pipeline.nodeSem`, `Pipeline.Updated`); that the statements Dataform /
+  dbt generate for them (`INSERT`, `MERGE`, `CREATE OR REPLACE TABLE … AS`) behave in
+  BigQuery as that meaning says — NULL keys matching nothing, the failure when several
+  source rows match one row, no partial write, the table's state read before the write —
+  is not established by Lean. For the examined tool versions the statements and the
+  resulting tables were compared with real runs on a BigQuery development project (NULL
+  keys, duplicate source rows, a failing single statement leaving the table unchanged);
+  that is a finite comparison, not a proof, and it did not cover multi-statement scripts
+  or the atomicity of `CREATE OR REPLACE TABLE … AS`. Every other update method is UNSUPPORTED
+  (`Pipeline.UpdateMethod.other`), and so are partial writes.
+* **Which errors are possible.** BigQuery is trusted to return the result the SQL means; which errors a run
+  may meet on the way is documented in part only. The model (`GoogleSql.Core.EDen`, `GoogleSql.Core.Den`)
+  counts as possible: an error of any argument of an ordinary call; an error of an operand of AND and OR, although
+  the run may also succeed when another operand decides the result or is NULL; an error of an expression on a row
+  that a condition (WHERE, ON, HAVING, QUALIFY) or LIMIT drops, on one side of a join, and in an aggregation or
+  window computed before rows are dropped. Not counted: an error of the branch a conditional expression does
+  not choose, as documented. This reading rests on the documentation and on a finite number of observations; it is
+  not proved. **An error BigQuery can raise outside it would not be covered by a proof of normal execution.**
+  In the other direction the model permits errors that need not occur on a real system.
+* **Incremental nodes are refused.** The meaning of the updates (`Pipeline.nodeSem`) and of the statements that
+  write a table (`GoogleSql.Dml`, `GoogleSql.DmlEquiv`) are definitions without a product path. The model matches the
+  columns of an incremental query to those of the table **by position**, the generated `INSERT` and `MERGE`
+  statements match them **by name**; a comparison of names, order and types has to be built before the product
+  accepts such a node.
+* State before the run: that the table the real run starts from is the state the proof
+  goal quantifies over (present or absent) is not established by Lean. A proof under an
+  assumption about that state says nothing about whether the state in fact satisfies it
+  (`Pipeline.invariant_after_runs`).
+* **Schema of the existing table of an incremental node** (owner decision 2026-12-13,
+  seventh directive). The model types the state before the run with the output schema of
+  the node's creation query. Which table must have which schema is derived
+  (`Pipeline.expectedTables`, `expectedTables_derived`) and carried by the verification
+  report (`Report.expectedTables`, `OutsidePremise.existingSchema`). **That the real table
+  has that schema is an outside confirmation**: Flowtract reads no warehouse, compares no
+  actual schema and never says it did. A table changed outside the model (a column added
+  by hand, by `on_schema_change`, by another tool) is not the state the proofs speak
+  about. **Today this premise is report content only**: it is not a hypothesis of any
+  generated proof goal (`Verification.genGoal` does not mention `Pipeline.PreConforms`),
+  so no proof uses it; it is a premise about the fidelity of the model — the model gives
+  the existing table the columns of the creation query — that the report names. Whether
+  the generated goal is to get the shape hypothesis is an open item for the owner. The
+  premise is about shape only (`Pipeline.PreConforms`): it gives no property of the rows.
+  Proved for one node and one run: if the node is well typed, its update method supported, its inputs fit, and the rows
+  before the run are rows a table with the output schema of the creation query can hold, then so is every row after a
+  successful run, whichever run it is — creation, full refresh or incremental (`Verify.typedNode_keeps_schema`). The
+  conclusion is the hypothesis about the state before the next run, so it can be applied run after run as long as
+  the inputs fit each time. **Not proved:** a statement about a whole closure with an incremental node. If the
+  closure is not well typed the expected tables are "not available", never a partial
+  list (`Pipeline.expectedTables_available_iff`). Column names are part of the expected
+  table but are "not provided" until the SQL analysis delivers them. There is no product
+  output of the list: `verify` (E3) refuses every closure with an incremental node, and
+  the column names derived for a translated node (`Translate.CoreNode.columns`) are not
+  connected to the expected tables.
+* Catalog conformance: that the real input tables have the schemas of the catalog the
+  type check of the closure uses (`Checkers.catalog`) is not established by Lean.
+* Reading of compiled artifacts (`Flowtract.Adapter`, phase E1). The reading rules
+  (`Adapter.Dataform.read`, `Adapter.Dbt.read`) and the whole judgement of the operation
+  `read` (`Adapter.readAnswer`) are definitions of this specification over a JSON value
+  and are run as they are. Lean establishes that every entry of the sections the rules
+  read is read, a table / node with its queries, its declared dependencies and its
+  declaration of the update as written (`Dataform.table_read`, `Dataform.actions_read`,
+  `Dbt.node_read`, `Dbt.entries_read`), that an unknown key and a used feature without
+  formal meaning — also inside the objects of a node — are reported and make the node
+  unsupported (`classify_unknown`, `classify_feature`, `classifyAt_unknown`,
+  `unsupported_node_rejected`), that a missing incremental query is never filled in
+  (`incomplete_incremental_rejected`, `Dbt.incremental_without_result_missing`), that
+  a table compiled at run time is carried as an unsupported node and a model whose
+  full-refresh query was not given is not read as an incremental node, both without
+  invented SQL (`Dataform.jit_unsupported`, `Dbt.incremental_without_refresh_missing`),
+  that a target whose closure contains a node lacking a required compile result ends with
+  exit code 3 (`missing_result_unusable`), that
+  an unusable reading ends with exit code 3 (`malformed_unusable`), and that an accepted
+  extraction has no cycle among its declared dependencies (`normalize_acyclic`). **Not
+  established by Lean:**
+  - that the artifact says what the framework runs, and that it is the unmodified output
+    of the official CLI for the project that is run. This includes that the run uses the
+    compilation that was read: `dataform run` compiles again, and a run with `--vars`,
+    `--schema-suffix` or the like executes another compile result than the one given
+    (`projectConfig.vars` is classified as without effect for the compile result that is
+    read, not for such a run); a dbt run with other variables, target or flags likewise;
+  - the transport of the files into the JSON value: reading the files, strict JSON
+    parsing and the rejection of repeated object keys (Rust shell — the reading rules of
+    the specification do not detect a repeated key; they would read the first value), the
+    SHA-256 of the files, the conversion of the parsed document into `Adapter.Json` and
+    the rendering of the answer (the executable `flowtract-read`). **The order of the
+    members of an object is carried as the file wrote it**: the shell hands every JSON
+    value over in an order-keeping form (hand-over format `flowtract-read-input/2`: an
+    object as the list of its members), because the JSON parser of the reader does not
+    keep that order; that the shell writes this form faithfully and the reader turns it
+    back faithfully is part of this boundary (checked for the declared columns of the
+    fixtures by `scripts/check_read.py`, which is not a proof). The reading rules read
+    lists that an artifact writes as objects in that order — the nodes, and the declared
+    columns of a dbt model, which are the documentation the project wrote in its YAML, in
+    the order of the YAML: they are **not compared with the warehouse** and not with the
+    output of the SQL, a column the YAML does not describe does not appear, and the order
+    is not the order of the columns of the real table. The comparison of two values
+    (`Json.same`) does not depend on the order of the members of an object, but it does
+    depend on the spelling of a number (a number is the text the conversion prints) and
+    on objects having no repeated key. A repeated key is rejected at two places, both
+    outside the specification: by the parser of the shell (unusable input, exit code 3)
+    and again by the conversion of the reader, which also refuses any member beside the
+    one the order-keeping form has (a failure of the hand-over, i.e. of the tool: exit
+    code 5), so that the reading rules do not depend on the shell alone. A number whose
+    exponent has more than four digits is refused by the parser of the shell as unusable
+    input: the reader cannot represent it, and a file with such a number is a problem of
+    the input, not of the tool. Because the comparison of values ignores the order of
+    members, the order is compared separately where the reading takes an order from an
+    object: two dbt compile results must list the entries of every section and the
+    declared columns of every node in the same order (`Dbt.orderProblems`; otherwise
+    unusable input). The answer is the format `flowtract-read-output/2`. A value that
+    differs from a default is reported as a feature that is used (the rejecting side);
+  - **what else writes a table** (owner decision 2026-12-13, seventh directive). The
+    closure of a target follows the declared dependencies of the tables' own definitions.
+    Statements of actions that are not dependencies of a table — a Dataform operation, a
+    dbt hook or operation, statements another node runs before or after its query —
+    another project, or a manual change can write that table. **That nothing outside the
+    closure interferes with the tables of the closure is a stated outside premise**
+    (`Adapter.outsidePremises`, `OutsidePremise.noInterference` in the verification
+    report); a target is never refused for the mere presence of such actions. What can be
+    detected stays listed as information: for a named target every node outside the
+    closure that is not a supported node (`Adapter.outsideUnanalysed`,
+    `outsideUnanalysed_complete`; `Report.outsideWriters`). That list says what was not
+    analysed, not what writes, and it is not complete as a list of writers: statements
+    executed by `run_query` / `statement` calls of a macro while a model is rendered or
+    run, and `dbt run-operation`, are in **no** list of nodes of the artifact. An
+    unsupported write that is part of the processing of a node **of the closure itself**
+    (statements before or after its query, its hooks) is a declared feature without
+    formal meaning of that node and makes the target unsupported
+    (`Dataform.table_unknown_or_feature_unsupported`,
+    `Dbt.model_unknown_or_feature_unsupported`, `declared_unsupported_rejected`). The
+    `on-run-start` / `on-run-end` hooks of dbt are processing outside the closure, and
+    that they do not interfere is an outside confirmation (owner decision 2026-12-13,
+    eighth directive). A real
+    dbt artifact with `on-run-start` / `on-run-end` hooks was examined (dbt-core 1.12.8 on
+    Windows): the hooks are nodes of resource type `operation`, and their `compiled_path`
+    is written with a `.` segment, which the comparison with the compiled files
+    normalises (`Dbt.normalPath`: separators and `.` segments only; `..` is never
+    resolved). The form of that path on Linux or macOS was not examined;
+  - **dbt macros that replace the built-in ones** (owner decision 2026-12-13, seventh
+    directive). The compiled code is the SELECT only; the statements that create and
+    update a table come from the materialization and strategy macros, and the mapping of
+    the update assumes those of the packages `dbt` and `dbt_bigquery`. **That the update
+    processing is the standard one is an outside confirmation** (`Adapter.outsidePremises`,
+    `OutsidePremise.standardUpdate`). The reading does not refuse a manifest for a macro:
+    a macro of another package whose name without a leading `default__` / `bigquery__` is
+    the name (without such a prefix) of a built-in macro, or whose name starts with
+    `materialization_` (except `generate_schema_name`, `generate_alias_name`,
+    `generate_database_name`), is reported as a warning with its identifier
+    (`Dbt.macroWarnings`, `Dbt.macro_replacement_warned`). Refused are only an update
+    method, strategy or materialization that is declared and not supported
+    (`mapped_other_rejected`, `unsupported_node_rejected`) and what the reading can
+    determine to disagree with the standard update model. Macro bodies are not read: a
+    warning does not say that the statements are changed, and the absence of a warning
+    does not say that they are not (a macro reached through `dispatch`, a macro called
+    from a model body, a changed built-in package). The project's `dispatch`
+    configuration is not recorded in the manifest; the built-in macros of the manifest
+    are not compared with the released packages (checked is only that every macro entry
+    is keyed `macro.<package_name>.<name>` and that the built-in macros the mapping rests
+    on are present, `Dbt.macroProblems`; otherwise the input is unusable); differences
+    between versions of dbt-bigquery are not visible;
+  - **arguments of the dbt invocation.** Of `args` in `run_results.json` the reading
+    examines `which`, `empty`, `full_refresh`, `defer`, `favor_state`, `introspect`,
+    `sample`, `select`, `exclude`, `selector` (`Dbt.runProblems`, `Dbt.argTable`) and
+    compares `vars`, `target` and `profile` between the compile results (`target` and
+    `profile` are recorded only when given on the command line; absent keys are accepted,
+    which is a judgement for versions other than the examined one). Every other argument is not
+    examined; the table is the implementer's judgement from the documented meaning of the
+    flags, not tried against a real dbt;
+  - **full refresh in dbt** (owner decision 2026-12-13, seventh directive). dbt renders a
+    model again under the full-refresh flag, so there are three renderings: first creation
+    (no flag, table absent), incremental run (no flag, table present), explicit full
+    refresh (flag). The query of the explicit full refresh is read from a third compile
+    result (`--compiled-full-refresh`), which is required for every incremental model
+    whose full refresh is allowed (`Dbt.nodeKind`,
+    `Dbt.incremental_without_refresh_missing`) and is a component of its own of the
+    node (`Pipeline.Incremental.refresh`, `Pipeline.nodeSem`). **Checked:** that the third
+    result records the flag and the other two do not (`args.full_refresh`,
+    `Dbt.wrong_role_unusable`), that the results are different invocations and agree in
+    everything but times and what a rendering determines, and — when the third result is
+    given — that no table or view changes its code under the flag and that a model
+    declared never to be rebuilt has, under the flag, its creation or its incremental
+    code (`Dbt.flagDependence`). **Exactly what the comparison of two results leaves
+    out** (`Dbt.withoutRendering`, `Dbt.comparable`): `created_at` of every entry; and,
+    for the nodes whose compiled code is not compared — incremental models in every
+    comparison, every node in the comparison with the third result — `compiled_code` and
+    `depends_on.macros` (the list of the macros a rendering actually called, which
+    differs between renderings; no reading rule uses it). `depends_on.macros` is left out
+    only where the compiled code is left out too; for every other node both are compared.
+    **The flag reaches every model.** dbt passes `flags.FULL_REFRESH` to the body of
+    every model, not only of incremental ones, and the formal model has one query for a
+    table or view and no full-refresh run for a model declared never to be rebuilt. So
+    "the SQL does not depend on the full-refresh request of a run" is an outside premise
+    (`Adapter.outsidePremises`), with per-node warnings (`Dbt.flagWarnings`): **without a
+    third result nothing is compared**, and every table, every view and every model
+    declared never to be rebuilt gets the warning `flag_dependence_not_checked`; **with a
+    third result** tables and views are compared (a difference makes the node
+    unsupported), and a model declared never to be rebuilt keeps a warning
+    (`flag_dependence_one_rendering`): the third result is one rendering under the flag,
+    the state of the warehouse in which it was compiled is not recorded, and for such a
+    model the rendering under the flag depends on that state, so agreement with one of
+    the two codes does not show that the other state agrees. That a third result is not
+    required for a target whose closure has only tables and views is the implementer's
+    judgement, not approved (the alternative: require it for every dbt target). **Not
+    detectable, not checked:** the state of the warehouse
+    in which a result was compiled; that `dbt compile --full-refresh` renders what
+    `dbt run --full-refresh` sends (observed in a finite number of real runs of the
+    examined versions, not proved); a full-refresh request read through a project macro,
+    `invocation_args_dict` or a setting of `dbt_project.yml` (not examined). **Three compile results never cover
+    arbitrary Jinja branches**: a branch on a variable, the target, the time or the
+    result of a query during rendering is read only as it was compiled. A run that
+    overrides the declaration of a model is outside the model. `full_refresh: true`
+    (always rebuilt; the incremental query never runs) is outside the supported range —
+    the implementer's judgement, not approved. For Dataform the compile result does not
+    depend on the run flag, and a full refresh runs the creation query;
+  - the tables of keys: that a key classified as "no effect" does not change what a node
+    does, and that the listed default values mean "not used". They are the implementer's
+    judgement from the artifacts of Dataform core 3.2.1, dbt-core 1.12.8 and dbt-bigquery
+    1.12.5; some keys that were not in those artifacts are classified from their
+    documented meaning (Dataform `tags`, `projectConfig.vars`; dbt top-level `disabled`),
+    with the reason in the table. The value of a key classified as "no effect" is not
+    looked into. **Versions** (owner decision 2026-12-13, seventh directive): no artifact
+    is refused for a version number alone. An artifact whose structure the rules can
+    interpret — every key classified; for dbt also manifest schema v12 and run-results
+    v6 — is read, and a tool version other than the examined one is reported as
+    "compatibility assumed, not confirmed" (`versionConfirmed`, the warning
+    `version_not_confirmed`, a note); the version is kept as provenance. That an
+    unexamined version writes the same keys with the same meaning and runs the same
+    statements is not established: it is an outside confirmation. An artifact that names no
+    tool version at all — the key missing, or a text without any ASCII digit, which
+    includes the empty text and texts of white space of any kind (`Adapter.namesVersion`)
+    — is unusable input: the version is the provenance of the artifact. The form of a
+    version number is not checked beyond that. That a Dataform
+    document of a core version outside 3.2.x is treated the same way is the implementer's
+    judgement, not approved;
+  - for dbt: which compile result was compiled in the creation state and which in the
+    incremental state is the caller's statement; the artifacts do not record the state of
+    the warehouse. Two results given the wrong way round, or a second one that was
+    compiled separately but not in the incremental state, cannot be told apart from the
+    right ones. Checked is only that the results are different invocations, that the
+    recorded full-refresh flag fits the role (`Dbt.wrong_role_unusable`) and that they
+    agree in everything but the times, the invocation and the compiled code
+    (`Dbt.pairProblems`). For a named target the report lists the incremental models of
+    the closure whose creation and incremental code are the same
+    (`TargetReport.sameBranches`) and the message says so; the exit code stays 0: the
+    same code in both is allowed (owner decision 2026-12-13, seventh directive), it is
+    legitimate for a model without an `is_incremental()` branch. Environment variables,
+    the profile, results of macros that query the warehouse while compiling, and the
+    version and behaviour flags of dbt-bigquery are not in the artifacts;
+  - the mapping from the declared update to an update of the model
+    (`Adapter.dataformUpdate`, `Adapter.dbtUpdate`): it was written from the source of the
+    Dataform CLI and the macros of dbt-bigquery. For the examined versions (Dataform core
+    3.2.1, dbt-core 1.12.8 with dbt-bigquery 1.12.5) the generated statements and the
+    resulting tables were compared with real runs on a BigQuery development project and
+    agreed with the rule; that is a finite comparison of the cases that were run, not a
+    proof, and other versions were not compared. Not observed: failures inside
+    multi-statement scripts, managed services. The tools match the columns of the
+    incremental query to the existing table **by name**, the model by position: that the
+    two agree, that the key columns the rule names (kept as written, case included) are
+    the key positions of the resolved definition (`DeclaredUpdate.Agrees`), and the
+    resolution of a written name to a column are checked when the SQL is analysed (E2),
+    not in E1. A run that overrides the declaration (Dataform `--override-protected`;
+    `--full-refresh` on a `protected` table still runs the incremental statement) is
+    outside the model;
+  - declared dependencies: they are what the artifact lists. dbt computes them with the
+    creation branch (they can miss a `source()` used only in the incremental branch and
+    never contain the model's own table). E1 neither repairs nor checks this; the
+    references of the SQL are checked against them when the SQL is analysed;
+  - the digest of a node's definition: SHA-256 of `Definition.canonical`. That the
+    canonical text determines the definition, and the hash, are not established by Lean.
+* Enforcement of effects (`Flowtract.Effects`): that a path is inside a directory, that
+  two directory names denote different places, that a file is created rather than
+  replaced — operating system. The permission is about what Flowtract itself does.
+* Enforcement of resource limits (`Flowtract.Cli.Limits`): that a run is in fact stopped
+  when its time or memory limit is exceeded, that the stop is safe, and that no file is
+  left half-written — operating system and process control. The specification fixes only
+  that the limits are finite and positive, that every operation running a program accepts
+  them, and that an interrupted run ends without a report and never as a success.
+* Classification of an outcome by the shell: that a failure of Flowtract's own processing
+  (a checker that crashes, an I/O error) or an interruption is reported as such
+  (`Cli.Outcome.failed`, `interrupted`) and never as the result of a proposition or as
+  evidence, and that the report handed over is the one the Lean definitions computed.
+  The formal model cannot express a failing checker (`Checkers.kernel` answers `Bool`);
+  what a piece of evidence declares about its author's own search (`Artifact.toolFailure`
+  and the like) is a different thing and only leaves the proposition not proved.
+* Lean code supplied by the user (specification, proofs): Lean elaborates and runs it,
+  and Flowtract does not claim to restrict its side effects. No isolation mechanism of the
+  operating system is a condition for running Flowtract; preparing an isolated environment
+  for code that is not trusted is the responsibility of the user or of their organization.
+  Isolation of the environment and logical soundness of proofs are different matters:
+  validity is decided by kernel check and audit, in every environment, and those checks
+  are not weakened.
+* The audit of axioms (`Checkers.audit`): a proof may depend on Lean's three standard
+  axioms `propext`, `Classical.choice` and `Quot.sound` and on nothing else (no axiom
+  that stands for an omitted proof, no axiom of the project or of the user, no axiom that
+  trusts the result of compiled code). The list is not part of the formal model, where the audit is a
+  checker whose answer is received; for Flowtract's own specification it is the list of
+  `formal/scripts/Audit.lean`. How a proof is found is not restricted: only the final
+  proof is checked.
+* The catalog page (HTML). Its state, what every event does, and every element, text, attribute
+  and link of its pages are definitions of this specification (`Flowtract.Viewer`), compiled to
+  WebAssembly and run as they are; the statements of REQ-51 are about these definitions. Untrusted
+  data can only become the text of an element or the value of an attribute: the elements and the
+  names of attributes are closed types, and a link always leads into the page
+  (`Viewer.no_active_element`, `Viewer.links_inside`). Trusted, not proved:
+  - the Lean compiler, the C compiler and libraries that make the module, and the engine of the
+    browser that runs it; that the module in the repository is the one built from these sources
+    is a comparison of SHA-256 values (`scripts/check_viewer_module.py`), and the build is reproducible
+    only as far as it was repeated;
+  - the short program of the page (`crates/flowtract-core/assets/shell.js`): it sends events with the
+    way to their element, applies the changes the module answers with (element by name, text as text
+    node, attribute by name), and carries out what the module asks of the browser (position, focus,
+    history, storage, expanding a part). It makes no decision about what is shown;
+  - the browser: events, layout and styles, Base64, decompression, the enforcement of the
+    content-security policy;
+  - the Rust code that assembles the file (`crates/flowtract-core/src/site.rs`): the catalog data —
+    untrusted — is embedded as gzip-compressed, Base64 encoded text in script elements of a type the
+    browser does not execute; the policy allows the one script and the one style the page carries, by
+    their hashes, the compilation of WebAssembly (the source expression made for it, which allows no evaluation of
+    text as script), and no other source.
+  The checks of `scripts/check_catalog.py` and `scripts/check_viewer.py` are finite: the first reads
+  the file (policy, hashes, elements, embedded data, words such as `innerHTML`, `eval`, network
+  functions and absolute addresses in the program, the name of the MathML namespace excepted), the
+  second operates the page in a browser.
+* External AI (`Flowtract.Assist`): that an AI follows the rules of a work package is
+  not established; its products are checked like any other input.
+* Catalog (`Flowtract.Catalog`, `Flowtract.Extract`). The display model is computed by
+  the Lean definitions of this specification, run as they are; there is no second
+  implementation. Not established by proof:
+  - the extractor: that a `Decl` is what the Lean environment contains. Checked at every
+    run, per declaration, by rebuilding the Lean expression from the `Tm` and comparing
+    it with the original; documentation comment, source position and module are read
+    from the environment as Lean recorded them;
+  - that the compiled environment (`.olean`) belongs to the source text shown: the
+    build tool's record of the source it compiled is compared with the file; if that
+    cannot be confirmed the source is reported as unconfirmed;
+  - the Lean compiler and runtime that execute the definitions;
+  - the serialization of the display model and its reading by the page (`Viewer.Bytes`: a Lean
+    definition, not proved against the grammar of JSON; what the page's program writes as an answer
+    is proved to be JSON that reads back, `Viewer.EncodeSound`);
+  - that the page shows every part of the model. Proved is only what the statements listed under the
+    conditions of REQ-51, REQ-03, REQ-11 and REQ-53 about the screen say, which is less than the text of
+    these conditions (the limits of each say what is left); the rest is compared with the data by
+    `scripts/check_viewer.py`, as finite runs. In sight means there: not inside a closed block and not marked hidden;
+    what style sheets do is not part of it;
+  - what the browser and the short program beside the module do: applying a change to the page, moving
+    to a place and giving it the focus, the window's title, keeping and returning what was open, and the
+    message that replaces the whole page when a computation or the application of a change fails (that
+    condition of REQ-51 has no proposition). `scripts/check_viewer.py` looks at them in one browser;
+  - the concise notation of a statement: written by Lean's own pretty printer with the
+    notation of the Lean distribution (no code of the project is run for it, so a
+    notation the project defines is shown as a plain application). It is an aid to
+    reading and is not checked by reading it back; the complete form
+    (`DeclView.typeForm`, `DeclView.valueForm`) and the source text are shown with it and are what is
+    authoritative;
+  - the text difference of two source texts (which lines and which characters differ):
+    computed by the Rust code that assembles the page, as an aid; both texts are shown in full;
+  - a path of references shown for an indirect effect: found by a search outside the
+    specification and shown only if it passes `Catalog.isChain`;
+  - the outline of purposes and the filing under verification targets
+    (`Catalog.Purpose`, `Catalog.TargetInfo`): what the author wrote, checked for
+    structural problems only (`Catalog.outline_wellformed`). That a purpose is achieved
+    or that its requirements are complete is not established by anything here;
+  - the views of a declaration (condition structure, table, data structure): derived by
+    the generator from the checked declaration, never from names or comments. The
+    condition structure follows `Catalog.ofTm`, from which the term is recovered
+    (`toTm_ofTm`); the outline of the tree that is shown is compared with the outline
+    of that structure at every run, and the texts of its leaves are Lean's notation.
+    For a table, the completeness of the enumerated inputs and every row are checked by
+    the Lean kernel at the run (a proof term for `∀ x, List.Mem x inputs`; definitional
+    equality of the function applied to the input and the value shown); the folded
+    table is shown only if it passes `Table.agrees` (`Table.agrees_iff`). Not
+    established by proof: the generator's construction of these checks, that the cells
+    printed for an input and a value read as that input and value, and the drawing;
+  - the mathematical notation of a proposition (generator, `Generator/Math.lean`): a
+    fixed list of rules turns the term into a display model; a rule is chosen by head
+    constant, types and instances, and what no rule covers stays in Lean's notation. At
+    every run the model is read back into a term by the meaning of its rules and
+    compared with the original term; a formula is shown only if they are equal. Not
+    established: the arguments a rule does not show are carried, not reconstructed; the
+    wording of the symbol reference (written by people, one fixed entry per rule) and
+    whether it explains the rule well; the text of leaves (Lean's pretty printer); the
+    drawing in the browser (MathML, parentheses, line breaks);
+  - the comparison of conclusions under different variables (`Catalog.conclusionChange`):
+    variables are matched by name; where that cannot be done, "not compared" is shown.
+    A structural difference is never a statement about meaning;
+  - content identities: that a digest names one content (collision resistance of the
+    hash), and that a toolchain version names one library content;
+  that a specification
+  digest and an implementation identity name one content each (a report is related to
+  an artifact by these identities).
+* Work packages (`Flowtract.Assist`): that the Lean text, the lowered SQL and the goal
+  text rendered for a digest or a goal are the content it stands for.
+* Outside Flowtract altogether: whether a requirement is the right one, whether its
+  formalization is faithful, who reviewed or approved it, who may change it, and what an
+  organization accepts. Flowtract has no approval, authentication or authorization
+  function; these belong to the systems and the practice of the organization.
+* Compiler artifact faithfulness, GoogleSQL resolver faithfulness, digest collision
+  resistance, Lean kernel and toolchain correctness, Rust→Lean
+  (Aeneas) translation fidelity: recorded in docs/formal-review.md §信頼境界.
+  The Lean programs of Flowtract, the verifier with its kernel among them, contain no Lean
+  runtime: they run with the shared libraries of the installed Lean toolchain of the version
+  they were built with, which the shell finds and whose content is not compared with
+  anything (the verifier compares the source revision the library states).
+## Translation of compiled SQL (`Flowtract.Translate`, phase E2)
+
+`flowtract translate` converts the compiled SQL of a target and of its closure into the
+formal model. What it rests on and does not establish:
+
+* **The analyzer.** SQL is resolved by a WebAssembly module that the Flowtract project
+  builds itself from the published GoogleSQL source, with patches of its own and a bridge
+  of its own. It is not a product of the authors of GoogleSQL, and nobody but this
+  project stands behind the build: never say that Google provides or guarantees it. That
+  the module resolves a statement as BigQuery does — names, types, implicit coercions,
+  signatures, the folding of literals — is assumed; a finite number of comparisons was
+  made, which is not a proof. The module is identified by the SHA-256 of its bytes
+  (`GoogleSql.Analyzer.pinned`); a different module ends every run with a failure (5).
+* **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
+  version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it
+  applied, `Translate.step` compares the report). That the runtime executes the module
+  correctly and deterministically, that it applies the limits it reports, that every
+  call starts from a fresh instance, and that the shell hands over exactly the bytes of
+  each request and of each answer, is not checked from inside the specification. The
+  digests of the requests and answers `step` built and received are in the answer.
+* **The machine code of the analyzer (compiled when the executable is built).** The
+  program does not compile the module when it starts. The build of the executable
+  compiles the module to machine code with the compiler of the pinned runtime, for the
+  architecture and operating system of the executable, and embeds the result; at run
+  time only that embedded code is loaded (`GoogleSql.Analyzer.precompiledEmbedded`). The same
+  WebAssembly module is compiled on every operating system. There is no cache of
+  compiled code in the environment of the user, and the product has no function that
+  takes compiled code from a file, an option, an environment variable or the network.
+  - *Trusted, not proved, and not checked at run time*: that the embedded machine code
+    is the correct compilation of the module — the compiler ran at build time, and its
+    output is native code that the executable trusts exactly as it trusts its own code;
+    that the SHA-256 reported for the module (`Translate.Bundle.moduleSha256`) is the
+    one of the bytes that were compiled — the build computes it from the very bytes it
+    compiles and carries it as a constant, the module itself is not in the executable,
+    so the value is not recomputed at run time and the runtime has no means to check
+    that compiled code belongs to a module; and the build process as a whole (the
+    machine, the toolchain and the build script that ran). Before this scheme the
+    compiler ran at every start, on the machine of the user: the compiler was trusted
+    then too; what is new is that it runs once, in the build, and that the
+    correspondence of code and module rests on the build and not on the run.
+  - *Checked when the code is loaded, by the runtime*: that the code records the same
+    **major** version of the runtime (the pinned runtime writes `51` for 51.0.1 into
+    the code and compares that text only), the architecture and the operating system of
+    the program, the fuel accounting, the WebAssembly features and the memory layout of
+    the engine that runs it, and no optional CPU feature that the runtime asks the
+    processor about (the loading engine is told that the processor has none). Code that
+    fails one of these is not loaded, and the run ends as a failure of the tool (5).
+    That the compiler and the runtime that loads the code are the same *exact* release
+    is not checked at run time: it rests on the build (the two exact version
+    requirements of the crate, the lock file, and the build script, which refuses
+    requirements that differ).
+  - *Left open by the runtime, and checked by the shell and by the build from the record
+    of the compiler*: the compiler writes its settings into the code it makes. The
+    runtime does not compare the setting of NaN canonicalization, and it accepts the
+    AArch64 settings `sign_return_address`, `sign_return_address_all`,
+    `sign_return_address_with_bkey` and `use_bti` without asking the processor. The
+    build script reads the record of the code it has just compiled and fails the build
+    unless NaN canonicalization is recorded as on and every setting of the architecture,
+    those four included, as off; the shell reads the record of the embedded code again
+    before it hands the code to the runtime and refuses it otherwise (5), and what it
+    reports as `nanCanonicalization` and as CPU features is what it read there, not a
+    constant of its source. The record is what the compiler says about the code; that
+    it is true of the instructions is part of the trust in the compiler.
+  - *Not checked at run time*: the bytes of the machine code themselves (the runtime
+    does not verify compiled code when it loads it: it trusts what it is given, which
+    is why only the constant of the executable is ever given to it). Their SHA-256 is
+    in no answer of a translation and in no report of a verification, because it
+    differs by target and those are compared between systems; the operation
+    `build-record` of the executable prints it, computed from the bytes in the
+    executable, with the target. No expected value per target is pinned in the
+    repository: whether the compilation gives the same bytes on every build machine of
+    a target is not established.
+  - *No compiler in the product*: the product is built without the WebAssembly
+    compiler, so an executable cannot compile a module at run time. This is a property
+    of the build (no package of the workspace switches the compiler on; the tests that
+    need one are a package outside the workspace), looked at on the executables that
+    are checked by a search for the names of the compiler in the file — a search for
+    text, not a proof — and not checked at run time.
+  - *Judged by the specification*: the report of the shell that the machine code is
+    made in this way, and for which architecture with which CPU features
+    (`GoogleSql.Analyzer.pinnedRuntime`, `GoogleSql.Analyzer.pinnedMachines`: the base instruction set of
+    x86-64 or of AArch64, no optional feature, so that the code does not depend on the
+    processor of the build machine). These are statements of the shell — how it was
+    built, and what it read in the record of the compiler —; `Translate.step` refuses a
+    report that differs (5) and cannot see the code.
+  - *Not proved*: that the answers of the analyzer do not depend on the architecture,
+    on the operating system or on the settings of the compiler. Fuel and the limits are
+    counted on the WebAssembly code and do not depend on the machine code; what depends
+    on the architecture is the depth of nesting a stack limit allows.
+* **The descriptor set.** The answers are decoded with the descriptor set produced by the
+  same build (identified by its pinned SHA-256). That it describes the messages the
+  module writes is a property of the build.
+* **The decoder and the reader.** Proved about the definitions the product runs: `Proto.decode_faithful` (the bytes
+  `Proto.decode` accepts are an encoding of the decoded message); `GoogleSql.Tree.read_written` and
+  `GoogleSql.Tree.read_determines` (an accepted answer is what the rules write back from the tree they read, up to fields
+  that hold their default: two answers read as the same tree differ in such fields only); `GoogleSql.Tree.read_constants` (every
+  constant is written in the statement in one of the accepted forms); `GoogleSql.Tree.read_names` (a call of a declared function
+  names exactly the declared one). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
+  descriptor set describes the messages the module writes and declares every field that can change the meaning of a
+  statement; that the defaults of the reader are those of the descriptors; that the place the analyzer states for a constant or
+  a call is its place in the text; and that a function name and signature the analyzer states denote the function of the
+  core the table of the conversion gives them.
+* **The meaning of the resolved statement.** `GoogleSql.Tree.Pipeline.preserved` relates the meaning of the trees
+  (`GoogleSql.Tree.Pipeline.Ev`) with the delivered model. That this meaning is the one GoogleSQL and BigQuery give to a
+  resolved tree is the judgement of the people who write and review the specification, aided by finite comparisons with the
+  real warehouse; it is not proved. Its errors are those of the documented evaluation; the errors of an early evaluation are
+  in the model only.
+* **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
+  those of BigQuery for some names. No function of the core depends on them. A constant the analyzer computed through a time
+  of day could; the reader therefore accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`), and no
+  accepted form goes through a time of day.
+* **Declared schemas of the input tables.** The schemas of the external input tables are
+  declarations in Lean (`Schema.Table`), read as literals from the user's project by the
+  model generator. That the real tables have these columns, in this order, with these
+  types and modes is an outside premise (`OutsidePremise.inputSchema`; listed with the
+  concrete schema in every answer of a translation). No real table is read. A
+  declaration converted from table metadata (`Schema.ofBigQueryTableJson`) is as good as
+  the metadata it was given. The mode `REQUIRED` of a column the value model keeps is a
+  premise of every proof goal (`Verify.InputRow`, `Verify.inputsConform`) and
+  of the theorems about the run (`Verify.Setting`): if a real table holds NULL in
+  such a column, a verification says nothing about it. BigQuery enforces that mode when a
+  row is written; constraints it does not enforce (PRIMARY KEY, FOREIGN KEY) have no place
+  in a declaration and are premises only as stated assumptions. That a stored array is not NULL and has no NULL element is
+  a premise too (`GoogleSql.Core.Row.Stored`): by the documentation of BigQuery a NULL array is stored as an
+  empty one and an array with a NULL element is not stored. It is a premise about the external input tables only, never
+  about the result of an upstream node, a logical view or an intermediate value; that an external input with an
+  array column is a stored table, or a view whose arrays are so, is an outside confirmation. By the documentation of
+  BigQuery a query over data that violate such a declared constraint may return incorrect
+  results; that the real tables do not violate theirs is stated as an outside premise with
+  the schema of every input table. The reason, and a trust boundary: BigQuery's query
+  optimizer may rely on such declared constraints (for example to leave out a join it
+  judges redundant because of a declared key); the formal model has no such optimisation
+  and does not read declared constraints, so on data that violate a declared constraint
+  the real result may lie outside what the model permits. A declared constraint is never
+  taken as a premise automatically, its mere existence adds no item to confirm outside,
+  and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
+  as needing outside confirmation (owner decision of the thirteenth directive). This was
+  observed on a BigQuery development project (a finite comparison, research/googlesql-full/bigquery-d18): over tables whose
+  data violate a declared primary or foreign key, BigQuery left out joins of whose key table no column is used
+  outside the join condition, and the rows, counts and sums it returned differed from those over the same data without the
+  declarations. By its definition the model has no such results; it was not run on these cases. Such data are outside the guarantee.
+* **Names of tables.** The analyzer resolves names without regard to letter case;
+  BigQuery distinguishes the case of table names. `Translate.step` compares the names as
+  written with the names of the nodes and declared sources exactly, so a name that
+  differs only in case is unusable input; the comparison relies on the table-name
+  extraction of the same module. Two declared tables whose names differ only in the case
+  of ASCII letters are refused (`Schema.wellFormed`): the catalog of the analyzer could
+  not hold both. **Two nodes of a project, or a node and a declared table, whose names
+  differ only in case are accepted** (BigQuery table names are case-sensitive, so they
+  are different tables there; the analyzer's catalog is not). The names
+  an answer gives are compared with the declared ones exactly; what the analyzer does with a statement that reads
+  both of two such tables has not been examined.
+* **Output schema of a translated node.** The table of a translated node is given to the
+  analysis of later nodes with the derived column names and types, every column
+  `NULLABLE`. That a table BigQuery creates from the query has these columns (names as
+  written, in this order, nullable) is assumed and was not measured.
+* **Only the query.** A translation covers the SELECT statement of each node. The
+  statements that create and update the table are the premise of the standard update
+  statements; the semantics of DML statements and their equivalence with the update of
+  the model (`GoogleSql.Dml`, `GoogleSql.DmlEquiv`) say nothing about which statements a framework
+  sends, and no incremental node is translated in this version.
+* **The whole closure.** Proved: every tree of a delivered translation is the reading of the decoded answer the call was
+  handed for the node (`Translate.step_origin`); what holds of every run of the delivered model, in every world that conforms to
+  the declared contracts and on every input that fits the declared schemas, holds of every run the trees permit
+  (`Translate.step_preserved`); and the trees permit a run (`Translate.step_run`). These are statements about **one call** of
+  `step`. Trusted: that the shell hands the same answers to every call of one run and that an answer is the analyzer's answer to
+  its request (matched by identifier only). That the frameworks and BigQuery run the statements of a closure in this way is assumed.
+* **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a
+  query that reads it is run as one statement with the query of the view in its place (`GoogleSql.Core.Closure`). So an
+  expression of the reader may be evaluated on a row the view drops, and two references to a view are two evaluations. That
+  BigQuery evaluates a reader so is assumed; a finite number of cases was observed. A view target is translated only when its
+  closure holds no table. Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
+  else writes a table between the nodes. **Materialized views** are a third way of execution and are refused by the reading
+  (kind `materialized view`).
+* **External calls.** The answers of external functions are part of the run (`GoogleSql.Core.RunWorld`). Trusted: that the real
+  function gives only answers its contract permits, including where the contract says that equal arguments give equal results;
+  that a call has no effect on the tables of the closure; and that a failure the contract excludes does not happen.
+  `GoogleSql.Core.World.exists_conforming` shows that realizable contracts have a conforming world; whether a contract is weaker or
+  stronger than the function, or a requirement in disguise, is judged by people.
+* **Validity of the compiled SQL in the real environment.** The analyzer module accepts
+  statements BigQuery rejects and the reverse (its feature settings are broader, and a
+  real environment has tables, permissions and options the declarations do not show).
+  That the compiled SQL of the closure is valid where the pipeline runs is an outside
+  premise, stated in every answer of a translation and in every verification report
+  (`Translate.sqlValidityStatement`). Errors that depend on the data are not part of it:
+  they are in the model.
+* **The verification run (E3).** `Verify.verified_run` connects exit code 0 with a
+  statement about the SQL of the run, under these premises: the translation handed to the verification is the one
+  `Translate.step` delivered; the kernel's answers are right (`Verify.FactsHold`); and the run is one the premises speak about
+  (`Verify.Setting`: the input fits the declared schemas, the external calls conform to the contracts, the measured sizes fit), on
+  whose input every stated assumption holds. Then every run the resolved trees permit succeeds and satisfies every postcondition
+  proposition, and the output columns are the stated ones in number, order, name and type.
+  `Verify.verified_core` says that exit code 0 gives all the core demands of an established verification
+  (`GoogleSql.Core.Closure.Established`), for every postcondition proposition. Not covered: the columns of the real table, what
+  reads them, and a renaming after the SQL. **The fact table is trusted**: it is produced by the verifier
+  program through Lean's programming interface — loading the compiled modules of the
+  project, asking the kernel, replaying the theorem and what it depends on, collecting
+  axioms. Since E3.5 the large model term the verifier builds (`toExpr`) is **not**
+  trusted: the kernel must accept `Model.toTree M = T` for it, and a theorem counts
+  only if the kernel type-checks it, through `Verify.certPost_intro` and its siblings,
+  as a proof of the certified goal over `T`. Likewise the reading of the requirement
+  systems and of the evidence as literals is checked by the kernel against the constants
+  (`Spec.systemsTree`, `Spec.evidenceTree`, with `systemsTree_injective` and
+  `evidenceTree_injective`; the descriptions for people of a requirement system are not
+  read and not in the tree, and the outcome does not depend on them:
+  `Verify.outcome_of_systemTree`), the reading of the declared schemas of the external input tables likewise
+  (`Verify.schemasTree`, `Verify.schemasTree_injective`), and the data of the contracts the closure
+  uses are compared with the constant itself (`Verify.certDeclared`); a certificate the kernel does not accept ends the run as a
+  failure (`Verify.certificateFailure`, `Verify.established_certified`). What stays
+  trusted of the quoting, exactly: (a) `Verifier.quoteTree`, which writes a tree of
+  numbers, texts and lists as a term; (b) that the compiled code computes
+  `Model.toTree`, `Spec.systemsTree`, `Spec.evidenceTree` and `Verify.schemasTree` of the values of the run as
+  the definitions say; (c) that the constants of statements, assumptions, contracts and schemas are named by
+  `Expr.const n []`, and the few fixed applications that put the questions together
+  (`Verifier.Kernel.certGoalExpr`, `bridgeExpr`, `certificate`, `sameValue`); (d) that
+  the answers of the kernel are carried into the fact table and the certificates
+  unchanged. None of this is proved. Also trusted: that the shapes the verifier
+  reads from the named statements and assumptions (`Verify.libOf`: target, columns,
+  declared tables) are those of the constants; the hash function of the semantics
+  digest and that the value built into the tool is the digest of the definitions
+  compiled into it; that a file whose first line is the marker line for all the rest of
+  it (`Effects.unchanged`, with SHA-256 computed by program code) was not changed by a
+  person since Flowtract wrote it (it is replaced without `--overwrite`; a person who
+  writes the hash of a changed text into the first line is not told apart); and the premise of the
+  standard update statements behind the model of a node. The meaning of a goal is
+  stated by `Verify.postGoal`, `Verify.runGoal` and `Verify.satGoal` directly; `Verify.goal_post_iff` and its siblings
+  connect it with `Goal.denote`.
+* **Counterexamples (E4).** A counterexample is reported when the kernel accepted a
+  theorem of the project, through `Verify.certPostRefutes_intro` or
+  `Verify.certRunRefutes_intro`, as a proof of the certified refutation over the tree of
+  the model of this run and the tree of the data the verifier read from the project's
+  constant (`Verify.Entry.refutes`); by `Verify.certPostRefutes_iff` that is the
+  refutation for exactly that model and exactly the data the report prints
+  (`Verify.confirmed_counterexample`). Trusted, as for proofs: the kernel, the verifier
+  code that reads the data constant as a literal and writes its tree as a term
+  (`Verifier.Project.counterexample`, `Verifier.quoteTree`), the fixed applications that
+  put the question together, and that the answer is carried into the fact table
+  unchanged. A wrong reading of the data cannot make the kernel accept the bridge: its
+  premise `CX.toTree = C` is checked by the kernel against the constant itself. **Not
+  established by any counterexample:** that BigQuery produces the presented run. The
+  formal model permits every outcome the documented semantics does not exclude (no
+  evaluation order is assumed), and a contract every answer it does not exclude, so a
+  run the model permits need not occur on a real system; the reports say so
+  (`Verify.counterexampleScope`). Every report lists the answers of external calls the run assumes and says that the
+  real function need not give them. Proved (`Verify.confirmed_counterexample_realizable`): for the input of a confirmed
+  counterexample there are complete input tables — every declared column — that conform to the declared schemas and whose view through
+  the value model is that input; the listed assumptions hold on it, and the **formal model** permits the presented run. Where the data show a result of the
+  evaluation as written, the resolved trees permit it as well (`Verify.counterexample_run`). Where the evaluation as written fails, the trees
+  permit an error on the same input (`Translate.step_failed`), so normal execution is refuted for the SQL as its trees say it; that this
+  error is of the kind and at the place the data show is not proved, because the errors the model notes for a run also contain those
+  of an early evaluation. Not proved for a run of the kind `early`: the model may permit more than the trees do.
+  This is a statement about the formal model and not about a real environment: the cells
+  of the columns outside the value model are values of an abstract type (no value of a
+  NUMERIC or GEOGRAPHY is constructed; for a REQUIRED column outside the value model nothing
+  more is said than that its cells hold such an abstract content, for which the model has
+  no notion of NULL), and no constraint of a real table other than the declared columns,
+  their types and the mode REQUIRED of the columns of the value model is a premise unless
+  it is a stated assumption. **Proofs and counterexamples speak about the same contents of
+  the declared input tables:** what a row of such a table is has one definition
+  (`Verify.InputRow`: exactly the columns of the value model, values of their types, no
+  NULL in a column declared REQUIRED, no NULL array and no array with a NULL element), which is the schema premise of the goals
+  (`Verify.inputsConform`) and, through `Admissible`, what a candidate has to satisfy (the
+  report names the columns with a value they cannot hold);
+  and the declared input tables of every database a goal speaks about can be written as
+  data (`Verify.admissible_data`). What data cannot say: the content of a table that is not a
+  declared input (the state of a node's own table before the run, for instance), about
+  which the goals speak as well. The assumptions a candidate must satisfy are
+  exactly those its goal is stated under: the common assumptions and the individual
+  assumptions of the proposition, for normal execution all stated assumptions. Where the
+  data of a failing run state a cause (`Verify.NodeCause`), the cause is part of the
+  proposition the kernel confirmed (`Verify.Counterexample.CauseHolds`, `Verify.runRefutes_cause`; for data that claim the evaluation as written,
+  `Verify.Counterexample.WrittenShows`, `Verify.runRefutes_written`): one place at which
+  that run meets the error, never shown to be the only one. **A counterexample to normal execution may not reproduce on
+  BigQuery**: the model permits an error of an expression also on a row a condition drops, so a WHERE guard does not discharge
+  normal execution; IF, CASE, the `SAFE.` form or a stated assumption on the input do. IF, CASE, COALESCE, AND and OR do not protect a
+  subquery or an external call inside them, nor the operand of `IN (SELECT …)`: the model computes these beside the row and permits
+  their failure. The documentation does not exclude it; on BigQuery, IN, EXISTS and ARRAY subqueries failed so in a finite number of
+  trials, while others (scalar subqueries) did not, which narrows nothing. A run in which such a subquery, call or operand fails
+  is therefore never reported as one of the evaluation as written (`Verify.Counterexample.WrittenShows`). The report says so in place
+  (`Verify.droppedRowLimit`).
+* **The build of the user's Lean project (E3).** The requirement system, the statements,
+  the assumptions, the evidence and the proofs are read from compiled modules, and
+  nothing of what follows is a definition or a theorem of this specification: it is
+  program code of the shell and of the verifier, described in the reports by
+  `Verify.trustStatements`. In every run the shell copies the sources — the project
+  directory and the directory of every package the manifest of the project names by a
+  local path, directly or through another package, without their directories `.lake`,
+  `.flowtract` and `.git` — into the build area of Flowtract inside the project
+  (`.flowtract/build`), under the lock of that area (a run waits while another run of
+  the project is going on, and reads nothing it judges before it has the lock), reads
+  them a second time and compares the bytes and what the
+  file system says about every file and directory at both readings — which file it is,
+  its size, the times of its last change. No link is followed: a link inside these
+  directories that leads to a file or a directory ends the run as unusable input (what a
+  link leads to can be exchanged without a trace in the copied directory; the
+  confirmation review obtained a mixed copy through a junction that a program kept
+  pointing at two unchanged directories). What the comparison shows: every file had the
+  same bytes, identity, size and times at two readings, and all first readings came
+  before all second readings. What it does not show: that no program wrote in between —
+  a write through a memory mapping changes neither time of a file on Windows while the
+  mapping is open, and on Linux only when the pages are written back, so that a program
+  that changes a file through a mapping and changes it back between the readings is not
+  seen (the confirmation review obtained a mixed copy in 6 of 30 runs against such a
+  program; a stated limit: by the owner's decision inconsistency from ordinary editing is
+  prevented, and a complete defence against an outside program that deliberately swaps
+  and restores files during a verification is out of scope); a program that sets
+  the times of a file back; a file system that does not keep these facts or has another clock
+  than the machine. Links at or above the paths the caller names (the project directory,
+  the paths of the compiled artifacts) and above the directory of a package named by a
+  local path are followed, and the way through them is part of what must be the same:
+  under the lock all these paths are resolved in one step before anything is read, the
+  entries on the way to each are taken (of a link: which entry it is, its times, its
+  target; of any other entry: which entry it is) and taken again after the second
+  readings, and a project path that leads elsewhere than when the run began ends the run
+  (the second confirmation review: the project directory was resolved before the lock
+  was waited for and the artifact path after it, and the artifact options one by one;
+  with a link pointed elsewhere in between, runs were established on the proofs of one
+  directory and the artifact of another). A way through a link that the shell cannot
+  take itself ends the run (until the third confirmation review such a way compared
+  equal to itself and nothing was watched). Not seen: a link on the way that is pointed
+  elsewhere and pointed back in quick succession between the two looks (measured on
+  NTFS by that review: the change time of a junction pointed elsewhere in place follows
+  with a lag of up to some hundred milliseconds); a directory on the way that is no
+  link and is exchanged by renames for another one and back in step with the readings
+  (only which entry it is is compared: the times of the directories above a project
+  change all the time). What is looked at before the lock is held only ends a run early.
+  Sources that keep changing end the run as unusable input. Then the
+  shell has `lake` build the copy (with the
+  `lakefile.toml` of the project and of each copied package without the keys of the
+  output directories, and a manifest that names the copies; the build directory
+  `.lake/build` of the user is neither read nor changed), in two phases — the
+  modules of the specification first, the modules of the proofs second —, with a new and
+  empty directory as the artifact cache of every `lake` process of the run. So an edit of
+  a source during a run changes nothing of that run, and what the run verifies is
+  identified in its report by the identification the verifier computes from the compiled
+  copy. The compiled Dataform or dbt artifacts are read in the same two passes as the
+  sources, with the same stamps, after the lock was taken, so that sources and artifacts
+  are those of one moment (until the confirmation review the artifacts were read before
+  the lock was waited for, and a run that had waited was established with new proofs
+  against an old artifact); `read`, which builds nothing, reads them twice with the same
+  stamps. `translate` builds the modules that declare the schemas in the same way,
+  so that it never reads a build the user made. Nothing an
+  earlier run compiled of the project's own modules or of the modules of a package named
+  by a local path is used again (until the eleventh directive a package named by a local
+  path was used as found, and one that reads a file while it is elaborated was judged by
+  its stale compilation — review R9, N-1): at the start of every
+  run, under an exclusive lock held for the whole run, the build directory of the area is
+  removed, and these modules are compiled from the copy of their sources in a directory
+  of the run that is new, empty and named as no directory of an earlier run was. Used as
+  `lake` finds them, and not copied: the packages the manifest names at a fixed revision
+  of a repository, and the formal package of Flowtract (a part of the tool, which a
+  project names by a local path; its cold build was measured at 35 s and 158 MB on one
+  machine against about 11 s for a whole run, which is why it is not copied; that
+  exemption is the implementer's judgement). The name of a package identifies nothing:
+  a package named by a local path under the name of the formal package is used as found
+  only when every compiled module the project loads from it has the size and the 64-bit
+  hash of the compiled module the loading program was built with
+  (`Generator.Formal.check`, in the verifier and in the model generator; otherwise
+  unusable input, `formalPackageNotOfThisTool`). The verifier refuses a loaded module that
+  was read neither from the directory of the run nor from one of these places. (From
+  E3.5 until the review R8 an area that was, byte for byte, what a run had left was used
+  again, by a record of hashes; a specification that reads a file while it is elaborated
+  was then judged by its stale compilation, since `lake` does not see such a file, and
+  the reuse was given up.) No proof result is taken over either: the kernel is asked
+  about every theorem in every run, for the goals of that run. After the first
+  phase, before any module of the proofs is compiled, the verifier loads the compiled
+  specification and computes an identification (SHA-256) of the declarations it has
+  loaded: the roots of the semantics digest, the constant of the requirement systems,
+  every statement and assumption the systems name, and every declaration of the project,
+  of the formal package and of any other package the project requires that these refer to
+  (name, kind, type, body of a definition, constructors — so a change of a definition the
+  specification depends on, in whatever package, changes the identification; a
+  declaration of the Lean distribution with its name, kind and type;
+  proofs of theorems and opaque values are not covered). After the proofs are built, the
+  verifier that judges loads the modules a second time, into memory of its own process,
+  computes the identification from that loading and ends the run unless it is the one of
+  the first phase; it also ends the run if a constant of the goal terms lies outside the
+  identification. The verifier refuses a requirement system, a statement or an
+  assumption that is not defined in a module of the first phase read from the build area
+  (the mere presence of a package the project requires refuses nothing). In addition the shell
+  records the SHA-256 of every compiled file read as the specification after the first
+  phase and compares the bytes after the proofs are built and after the verifier has
+  answered; this is an early look at a file left changed, and the binding does not rest
+  on it. The identification binds the judgement to what the first phase gave; it does
+  not show that the first phase gave the compilation of the sources. Trusted, and not
+  established:
+  - **Building runs code of the project with the rights of the caller** — its lakefile,
+    and macros, elaborators and commands such as `#eval` in its source files, also in a
+    proof file. There is no sandbox, and by the owner's decision of the tenth directive
+    Flowtract presupposes a normal development environment: deliberate tampering by an
+    outside process, a compromised environment, a tampered tool, formal package or
+    toolchain, and malicious code of the project or of a package it requires are a trust
+    boundary. Not excluded, and each able to make a run report a
+    verification that the sources do not support: a program that is already running when
+    the run begins (left by an earlier run, a proof file of an earlier run included, by
+    an earlier build or by anything else) and changes compiled files while the first
+    phase is built or identified; code of the lakefile or of the specification modules,
+    which runs in the first phase; code that replaces the verifier executable (it is
+    started again after the second phase), `lake`, the Lean toolchain with its compiled
+    modules, or writes the memory of a running program of the run.
+  - The identification, the second loading and the comparison are program code of the
+    verifier and are proved nowhere: `Verifier.Kernel.loadOwn` relies on the Lean
+    runtime reading the second loading of a module into memory of the process and not
+    mapping it from the file (it asks the runtime whether a part is memory-mapped and
+    goes no further if one is); `Verifier.Facts.identity` computes the identification
+    and `Verifier.Facts.uncovered` looks for a constant of the goal terms outside it;
+    `Verifier.Main.identityRoots` says where the identification starts. They were run on
+    Windows only. On Linux and macOS there is no job object: the shell starts every
+    program in a process group of its own and kills the group at a resource limit, at the
+    end of the program and at a signal of the terminal or of the session (SIGINT,
+    SIGQUIT, SIGTERM, SIGHUP), which a program that left the group survives, and nothing
+    is killed when the shell itself is killed outright. A compiler that outlives its run
+    writes into the directory of that run, which no later run reads. The code for these
+    two systems was written on Windows and afterwards compiled and run, with what the
+    review R9 added to it (the group is killed before the ended program is waited for,
+    SIGQUIT, a signal that arrives while a program is being started), under Linux (WSL2)
+    and on macOS arm64 by the check scripts: a finite number of runs. The section
+    `signals` of scripts/check_verify.py sends SIGINT, SIGTERM, SIGQUIT and SIGHUP to a
+    run that is building, lets another run reach its time limit, and finds none of the
+    programs the run started afterwards; the fallback order and a signal that arrives
+    exactly while a program is being started are exercised by no case.
+  - The comparison of bytes is made by the shell; it is a check of the implementation
+    and is proved nowhere. That the artifact cache takes no part rests on how the pinned
+    version of `lake` reads its settings.
+  - `lake` and the Lean compiler: that the compiled files of the first phase are the
+    compilation of source files, and of the files a reader takes for the sources of the
+    project (the lakefile decides which files are compiled; of it only the keys of the
+    output directories are taken out and, for the project, the directory of the fetched
+    packages is set), and — for the packages that are used as found, whose
+    compiled modules are used again — that `lake` builds a module again whenever its
+    source or what it imports changed (its trace files; `lake` does not see a file that a
+    source reads while it is elaborated). The copying of the sources and its comparison,
+    the manifest of the copy, the clearing of the area, the naming of the
+    directory of a run and the lock are program code of the shell, proved nowhere. The
+    lock holds between runs of Flowtract only. Not covered by the copy: a file outside
+    the project directory and outside the copied packages that a lakefile names as a
+    source or that a source reads by a path that leaves its package; the file
+    `.lake/package-overrides.json` of the project, in whose place the copy has one that Flowtract
+    writes from the manifest, so that the packages are those of the manifest.
+  - **The compiled modules of the packages at a fixed revision and of the formal
+    package are taken as found** — the packages the manifest names with a revision of a
+    repository (Mathlib among them; before `lake` is started the shell reads from the files of
+    its repository that it is one of its own at the revision of the manifest, and asks `git`,
+    where it can be started, whether that is the repository it works on there; `lake` is told
+    where they are and fetches none, and it is given no program to download with, so that the
+    compiled release a package asks for in its own lakefile is not downloaded either; local changes of the checkout are not looked for) and the formal package of Flowtract: they are
+    the files `lake` resolves for the project, are built by `lake` in their own
+    directories when it finds them out of date and otherwise not at all. The bytes of the
+    modules of a package at a fixed revision are compared with nothing. The modules of the
+    formal package, when the project names it by a local path, are compared with the ones
+    the tool was built with, by the size and a 64-bit hash of each compiled file the
+    project loads (the hash of the Lean runtime, not a cryptographic one; program code,
+    proved nowhere; the file is read again after it was loaded; a file constructed to
+    have the same size and hash is not found; not made for a formal package obtained at
+    a fixed revision). How a package was fetched and built is outside Flowtract. Checked of
+    them: the declarations the semantics digest covers, against the tool; every
+    declaration a theorem or a goal refers to, again by the kernel, with the audit of the
+    axioms over everything the theorem reaches (an axiom a package declares is not among
+    the permitted three and makes the proof not accepted); those of their declarations
+    that the specification and the proof goals refer to, by the identification, from the
+    first phase on. **Not detected: a compiled module of a package at a fixed revision that was
+    altered before the run, unless a declaration covered by the digest or by the
+    identification of the requirement system differs. Such a module can change what the
+    source files of the project mean when they are compiled** (an added macro, notation,
+    elaborator, instance or coercion), with every covered declaration unchanged. The same
+    holds for what a package does by design: the notations, instances and tactics of a
+    package the specification imports take part in what the source text of a requirement
+    means; what is identified and judged is the compiled declaration.
+  - The Lean distribution: the version and the source revision written in its compiled
+    files are compared with those of the Lean the tool was built with; its content is
+    not hashed.
+* **The hand-over.** The text of the input document of `flowtract-translate` is scanned
+  for objects with a repeated key before it is parsed, and its objects are checked for
+  members the protocol does not name; this is transport code of the executable, not a
+  definition of the specification, and not proved. The part that carries the artifacts
+  is checked as `flowtract-read` checks it. An answer of the analyzer is matched with its
+  request by the identifier the shell returns with it: the content of an answer names
+  neither the SQL text nor the catalog of its request, so that the shell pairs requests
+  and answers correctly is assumed (`Flowtract.Translate`, "What is checked about the
+  exchange").
+* **Identity of the declared schemas.** `Translate.step` computes the digest of the
+  declared schemas from the declarations it read (the bytes of the document
+  `Schema.toJson` writes) and refuses a hand-over that claims another. The step does not see
+  the project. The verifier reads the constant again, requires the same digest, and the kernel
+  confirms that what was read is what the constant says; every input table of the translation has
+  to be the one declaration of that table in it (`Verify.declaredInputs`, `Verify.verified_schemas`).
+  A mismatch ends the run as a failure (5). `check --artifact proof` and `instruct --task prove` go
+  through the same certificate. Still trusted there: `quoteTree` and the compiled code that computes
+  the tree, and that the constant is named by its name. `translate`, `assess` and `docs --results`
+  (which compares the schemas with those of a saved result) ask no kernel: that what they deliver rests on
+  the schemas (and the data of the contracts) the project declares is trusted to the reading
+  (`Generator.Schemas`, `Generator.Contracts`); none of them establishes a verification.
+* **Resource limits of `translate`.** `Translate.proceed?` states the limits of the run
+  and the end of a run a limit stops; stopping the started programs and the analyzer at
+  the limit is done by the shell and is not proved. The memory of the analyzer module is
+  the fixed limit of the pinned runtime, not the requested one; the memory of the shell
+  itself is not bounded by the option.
+* **Rounds of the translation.** Every `need` of `Translate.step` states an upper bound
+  of the further rounds (`roundsLeft`); that the bound falls from one `need` to the next
+  is described, not proved, and the shell treats a violation as a failure of the tool.
+* **The diagnosis (`flowtract assess`).** What it says of a target rests on the boundaries of
+  the conversion above: "within the range" is the conversion itself (`Assess.attempt_eq`).
+  Trusted besides: that the shell carries the requests, the answers and the output of
+  `flowtract-translate --assess` unchanged. Not proved: that the walk over a refused statement
+  finds every further obstacle (it lists all that the conversion states,
+  `Assess.analysed_reasons`), and what the words of a statement the analyzer rejects mean (the
+  basis `syntaxOnly`), and that the obstacles seen after a provisional declaration of an unknown
+  function (basis `provisional`) are those of the statement with the real function. None of
+  these can put a target within the range.
+* **The toolchain (`flowtract setup`).** `Provision` proves what follows from the facts and from the steps as
+  modelled. Trusted: that the shell finds the facts as they are (a toolchain is ready if the `lean` and the
+  `lake` in its directory start and answer with its version; another damaged file is not seen), that a directory
+  with the mark of `setup`, or an empty one, was made by `setup`, that elan, curl, the unpacking and the file
+  operations do what `Provision.Step.run` says, that nothing else changes the two directories between the
+  look under the lock and the removal, and that the SHA-256 written in `Provision.archive` are those of the
+  archives the publisher of Lean made. Where elan fetches, Flowtract compares no SHA-256.
+* **The Lean rendering.** That the Lean source of `Delivered.render` elaborates to the
+  model it was rendered from is checked by building the rendering of the fixture, not
+  proved.
+-/
+
+namespace Flowtract
+
+variable {I S : Type}
+
+def EngineConformance (real model : Semantics I S) : Prop := ∀ i o, real i o → model i o
+
+def EngineLiveness (real : Semantics I S) (adm : I → Prop) : Prop :=
+  ∀ i, adm i → ∃ o, real i o
+
+/-- 題名: 形式モデルが元の SQL の意味で許される結果をすべて含み、実エンジンがその意味に従うなら、形式モデルについて証明した事後条件は実エンジンの成功した結果にも成り立つ
+
+Partial correctness transfers from the model to the real engine through the proved
+preservation (`model` permits all that `src` permits) and the external conformance obligation. -/
+theorem endToEnd_partial {src model real : Semantics I S} (hl : EngineConformance src model)
+    (hconf : EngineConformance real src) (c : Contract I S)
+    (hproof : PartialCorrect model c) : PartialCorrect real c := by
+  intro i s ha hr
+  exact hproof i s ha (hl i _ (hconf i _ hr))
+
+/-- 題名: 形式モデルが元の SQL の意味で許される結果をすべて含み、実エンジンがその意味に従い前提を満たす入力で必ず結果を返すなら、形式モデルについて証明した成功の保証は実エンジンにも成り立つ -/
+theorem endToEnd_total {src model real : Semantics I S} (hl : EngineConformance src model)
+    (hconf : EngineConformance real src) (c : Contract I S)
+    (hlive : EngineLiveness real c.admissible)
+    (hproof : TotalSuccess model c) : TotalSuccess real c := by
+  intro i ha
+  have toModel : ∀ o, real i o → model i o := fun o ho => hl i o (hconf i o ho)
+  obtain ⟨o, ho⟩ := hlive i ha
+  obtain ⟨s, rfl⟩ := (hproof i ha).2 o (toModel o ho)
+  exact ⟨⟨s, ho⟩, fun o' ho' => (hproof i ha).2 o' (toModel o' ho')⟩
+
+end Flowtract

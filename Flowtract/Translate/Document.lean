@@ -1,0 +1,201 @@
+import Flowtract.GoogleSql.Tree.Support
+import Flowtract.Adapter.Read
+import Flowtract.GoogleSql.Analyzer.Request
+
+/-!
+# Flowtract.Translate.Document — what every document of a translation has in common
+
+The format and its fixed texts, the identification of what took part, and how a JSON value is written.
+The document itself is `Delivered.toJson` (`Flowtract.Translate.Render`).
+-/
+
+namespace Flowtract.Translate
+
+open Flowtract.Adapter (Json)
+
+/-- 意味: 変換の答えの形式の名前。 -/
+def outputFormat : String := "flowtract-translate-output/3"
+
+/-- 意味: 変換の答えが、検証について述べること。決まった語 `none`: 検証は行っておらず、成立も
+していない。 -/
+def verificationState : String := "none"
+
+/-- 意味: 解析器とのやりとり 1 回の識別。要求の識別名、入口、要求のバイト列の SHA-256、答えの
+バイト列の SHA-256。 -/
+structure Exchange where
+  id : String
+  entry : String
+  requestSha256 : String
+  responseSha256 : String
+  deriving DecidableEq, Repr
+
+/-- 意味: 変換に使った解析器とランタイムの識別（シェルが報告し、固定した値と一致したもの）。
+`moduleSha256` は、実行ファイルに埋め込まれた機械語のもとになった WebAssembly のモジュールの
+SHA-256 で、実行ファイルのビルドが、コンパイルしたそのバイト列から計算して記録した値である
+（モジュールそのものは実行ファイルに入っていないので、実行時に計算し直す値ではない）。`machine` は、
+その機械語がどの計算機のために作られたか。 -/
+structure Bundle where
+  /-- SHA-256 of the WebAssembly module the embedded machine code was compiled from, as the
+  build of the executable recorded it. -/
+  moduleSha256 : String
+  descriptorSha256 : String
+  identity : String
+  abiVersion : Nat
+  runtime : GoogleSql.Analyzer.Runtime
+  /-- For which architecture, and with which CPU features, the embedded machine code was
+  compiled. Judged by `Translate.step`; not written into the answer, which is the same on
+  every machine. -/
+  machine : GoogleSql.Analyzer.Machine
+  deriving DecidableEq, Repr
+
+/-! ## Fixed texts -/
+
+/-- **The first statement of every answer of a successful translation.** It begins with
+the statement that the translation succeeded and that no verification was performed or
+established.
+
+意味: 成功した変換の答えの、最初の文。変換が成功したこと、検証は行っておらず成立もしていない
+ことから始まる。 -/
+def deliveredMessage (target : String) (nodes inputs contracts : Nat) : String :=
+  "TRANSLATION SUCCEEDED; NO VERIFICATION WAS PERFORMED OR ESTABLISHED. The compiled SQL of " ++
+    target ++ " and of its dependency closure (" ++ toString nodes ++
+    " node(s), " ++ toString inputs ++
+    " external input table(s), " ++ toString contracts ++ " external function(s) or model(s) under a contract) was converted into the formal model. " ++
+    "No proof goal was generated and no proof was checked. That the real tables have the declared schemas" ++
+    (if contracts = 0 then " is an outside premise" else ", and that the external processing satisfies its contracts, are outside premises") ++
+    " (outsidePremises). Exit code 0 of translate is not a verification result."
+
+/-- What a translation rests on and cannot establish; stated in every answer. Each
+statement says what is proved (with the name of the theorem) and what is trusted.
+
+意味: 変換が拠って立ち、変換自身では確かめられないこと（信頼境界）。どの答えにも書く。各文は、
+証明されていること（定理の名前つき）と、信頼していることを分けて述べる。 -/
+def trustStatements : List String :=
+  [ "The analyzer is a WebAssembly module that the Flowtract project builds from the published GoogleSQL source (identity.analyzer); it is not a product or a guarantee of the authors of GoogleSQL. That it resolves a statement as BigQuery does is assumed, not proved. An answer is matched with its request by the identifier of the request only: the answer repeats neither the SQL text nor the catalog. What is checked of its content: the tables the converted statement reads are among the tables the other entry point of the analyzer listed for the node, and every column it uses was introduced where the statement can see it, with the same type. That the shell sent the bytes of each request and returned the bytes of the module's answer, the WebAssembly runtime and the operating system are trusted.",
+    "The answer of the analyzer is decoded with the descriptor set of that build (Flowtract.Proto.decode) and read by rules that can be written back (Flowtract.GoogleSql.Tree.read). Proved: the bytes are an encoding of the decoded message, and two inputs decoded to the same message carry the same content (Flowtract.Proto.decode_faithful); an accepted answer is what the rules write back from the tree they read, up to fields that hold their default and places in the text (Flowtract.GoogleSql.Tree.read_written, read_determines); every constant of an accepted answer is written in the text of the SQL in one of the permitted forms, so that a value the analyzer computed itself is not taken for a constant of the statement (read_constants); every call of a declared external function writes the declared name (read_names). Trusted: that the specification of the encoding is the protocol-buffer encoding, that the descriptor set describes the messages of the module, the table of defaults, and that the value the analyzer gives to a permitted constant is the value BigQuery gives to it.",
+    "The conversion of the resolved statements into the plans of the formal model keeps the meaning: what is established of the delivered closure, under the contracts of the project, holds of every run that the resolved statements of this call permit, on input tables with all their declared columns, and none of these runs fails (Flowtract.Translate.step_preserved). The meaning of the resolved statements is the one the specification gives to them (Flowtract.GoogleSql.Tree.Sem). That this meaning is the meaning of GoogleSQL and of BigQuery is assumed, not proved, and so is that a function name and signature number of the analyzer mean the function of the model they are read as.",
+    "Which errors may occur outside the result is part of that meaning. BigQuery may evaluate expressions on rows that a condition drops, and in other orders than the statement is written in. The errors this can cause are taken to be those the specification lists (Flowtract.GoogleSql.Core.Rel.Fault); the documentation of BigQuery does not say that there are no others, and this cannot be proved.",
+    "Assumed about such evaluations: where a join has the equation a.k = b.k, an expression over a.k is not evaluated with b.k on rows of b without a partner (not observed in a finite number of trials); an aggregate is not computed over the pairs of rows that a join condition or WHERE drops, only over the rows of one side of a join counted once each; over an input without rows a constant expression such as DIV(1, 0) is not evaluated; and a correlated subquery that uses the outer row in its SELECT list only does not fail with more than one row while the outer table is empty (not observed).",
+    "What an external function, model or service does is described by its contract (contracts), which the project declares. That the real processing satisfies its contract is an outside premise. A contract says nothing about processing it does not name, and what it leaves open is treated as possible, a different result for every call and a failure included.",
+    "A statement whose result holds an array with a NULL element fails, and a NULL array is stored as an empty array. These two rules rest on the documentation and on a finite number of observations.",
+    "Only the query of each node was translated. That the framework creates the table of a node by replacing it with the result of that query, and a logical view with the query of its node, is the premise of the standard update statements (outsidePremises); the statements the framework sends are in no compiled artifact.",
+    "Tables and logical views are different in the model (Flowtract.GoogleSql.Core.Node): a table holds the result of its query from the moment its node is run; a logical view holds its query, and a node that reads the view evaluates that query together with its own. A view target is translated only when every node of its closure is a view; what is said of it is said of its evaluation on the inputs of any moment of reference. That BigQuery runs a reader of a view as one statement with the query of the view in its place is assumed.",
+    "The schema of the table of a node of the closure is not declared: it is derived from the node's own translation (the names and types of its output columns, in output order) and given to the analyzer for the statements of the later nodes. That the framework and BigQuery create the table with exactly these columns in this order is assumed, not proved, and so is that no column of it gets a collation: a dataset with a default collation gives it to the STRING columns of a table created there, and comparisons, grouping and joins on them would then mean something else than in the model.",
+    "Every delivered resolved statement is the reading of the answer handed over for the request that was built from the compiled SQL of the node, the tables of its declared dependencies and the contracts of the project (Flowtract.Translate.step_origin); the delivered closure is the conversion of exactly these statements (Flowtract.Translate.step_converts). These are statements about one call of the translation step; that the shell hands the same answers to every call of one run is trusted. That the framework and BigQuery run the statements of a closure in dependency order is assumed, not proved.",
+    "The analyzer module is not compiled when this program starts. Its machine code was compiled from the module when the executable of Flowtract was built, by the compiler of the WebAssembly runtime, for the base instruction set of the architecture of the executable without any optional CPU feature, and is embedded in the executable (identity.analyzer.runtime.machineCode); the program loads only that embedded code, keeps no cache of compiled code and takes compiled code from no file, option, environment variable or network. The product is built without a WebAssembly compiler; that is a property of the build, looked at by a search of the executables for the names of the compiler, not proved and not checked at run time. Trusted, not proved and not checked at run time: that the embedded machine code is the correct compilation of the module (the compiler ran at build time, and its output is native code the program trusts as it trusts its own); that the SHA-256 reported for the module (identity.analyzer.moduleSha256) is the one of the bytes that were compiled (the build computes it from the bytes it compiles; the module itself is not in the executable and is not hashed at run time); that what the compiler recorded in the code about its own settings is true of the instructions; and the build that produced the executable. Checked by the runtime when the code is loaded: that the code records the same major version of the runtime (the runtime compares the major version only: that the compiler and the runtime that loads the code are the same exact release rests on the exact version requirements, the lock file and the build script of the build, not on a check at run time), the architecture and operating system of this program, and the fuel accounting, the WebAssembly features and the memory layout of the engine that runs it; and that the code is recorded as using no optional CPU feature the runtime asks the processor about (the runtime would accept the AArch64 settings sign_return_address, sign_return_address_all, sign_return_address_with_bkey and use_bti without asking). Checked by the program itself before it hands the code to the runtime, and by the build, from the record the compiler wrote into the code: that NaN canonicalization is recorded as on (the runtime does not compare that setting) and that every setting of the architecture, the four named ones included, is recorded as off; what the program reports about NaN canonicalization and CPU features to this translation step is read from that record, not from a constant. Code that fails one of these checks is not run. Not checked at run time: the bytes of the machine code themselves. Their SHA-256 is in no answer of this command, because it differs by target; the operation build-record of the executable prints it, computed from the bytes in the executable, and no expected value per target is pinned. That the answers of the analyzer do not depend on the architecture, on the operating system or on the settings of the compiler is not proved.",
+    "The declared schemas of the external input tables (identity.schemasSha256) and the parts of the contracts that are data (identity.contractsSha256) are read, without evaluating code of the project, from Lean modules that Flowtract had lake compile in this run: from a copy of the sources of the project and of the packages it names by a local path, taken when the run began and read a second time for comparison, in a build area of its own inside the project (.flowtract); nothing that the user or an earlier run compiled of them is used. The packages the project requires at a fixed revision are used as lake finds them, and so is the formal package of Flowtract, which, when the project names it by a local path, must consist of the compiled modules the tool was built with. Compiling runs lake, the Lean compiler and code of the project (its lakefile, and macros, elaborators and commands of its source files) with the rights of the caller, without a sandbox. Trusted, not proved: lake and the Lean compiler, that is, that the compiled modules are the compilation of the copied sources; the copying and its comparison; the packages at a fixed revision as they are found; the loading of the compiled modules and the reading of the declaration from them. The translation step itself is handed the schemas and the contracts as documents and recomputes their digests; it does not see how they were obtained. That the declarations of the external input tables and the data read of a contract are those of the constants is confirmed by the Lean kernel in a verification (for the contracts the closure uses), not here." ]
+/-- **The outside premise that the compiled SQL can be run**: that the compiled SQL of the
+closure is valid in the BigQuery environment in which the pipeline runs (syntax and
+analysis) is confirmed outside. Stated in every answer of a translation and in every
+verification report.
+
+意味: コンパイル済み SQL が、パイプラインを実行する BigQuery の環境で（構文上・意味解析上）有効で
+あることは、外部で確認する前提である、という文。変換のどの答えにも、検証のどの報告にも書く。 -/
+def sqlValidityStatement : String :=
+  "The compiled SQL of every node of the closure is valid in the BigQuery environment in which the pipeline runs (it parses and is analysed without error there). Flowtract ran nothing on BigQuery; that the analyzer module accepted the SQL is not that confirmation. Errors that depend on the input data are not part of this premise: they are part of the formal model."
+
+/-! ## JSON -/
+
+/-- 意味: 文字列を、JSON の文字列として書いたもの（`Json.quote`）。 -/
+def quote (s : String) : String := Json.quote s
+
+mutual
+/-- 意味: JSON の値を、1 行の文字として書いたもの。オブジェクトの項目は与えられた順。 -/
+def renderJson : Json → String
+  | .null => "null"
+  | .bool b => if b then "true" else "false"
+  | .num t => t
+  | .str s => quote s
+  | .arr xs => "[" ++ renderItems xs ++ "]"
+  | .obj fs => "{" ++ renderFields fs ++ "}"
+def renderItems : List Json → String
+  | [] => ""
+  | [x] => renderJson x
+  | x :: y :: xs => renderJson x ++ "," ++ renderItems (y :: xs)
+def renderFields : List (String × Json) → String
+  | [] => ""
+  | [(k, v)] => quote k ++ ":" ++ renderJson v
+  | (k, v) :: y :: xs => quote k ++ ":" ++ renderJson v ++ "," ++ renderFields (y :: xs)
+end
+
+/-! The same text with an accumulator: what is run. Written as above, every element copies the text
+of all that follow it, which takes the time of the square of the length for a long document. -/
+
+mutual
+def renderTo (acc : String) : Json → String
+  | .null => acc ++ "null"
+  | .bool b => acc ++ if b then "true" else "false"
+  | .num t => acc ++ t
+  | .str s => acc ++ quote s
+  | .arr xs => renderItemsTo (acc ++ "[") xs ++ "]"
+  | .obj fs => renderFieldsTo (acc ++ "{") fs ++ "}"
+def renderItemsTo (acc : String) : List Json → String
+  | [] => acc
+  | [x] => renderTo acc x
+  | x :: y :: xs => renderItemsTo (renderTo acc x ++ ",") (y :: xs)
+def renderFieldsTo (acc : String) : List (String × Json) → String
+  | [] => acc
+  | [(k, v)] => renderTo (acc ++ quote k ++ ":") v
+  | (k, v) :: y :: xs => renderFieldsTo (renderTo (acc ++ quote k ++ ":") v ++ ",") (y :: xs)
+end
+
+mutual
+theorem renderTo_eq (acc : String) : ∀ j : Json, renderTo acc j = acc ++ renderJson j
+  | .null => by simp [renderTo, renderJson]
+  | .bool b => by simp [renderTo, renderJson]
+  | .num t => by simp [renderTo, renderJson]
+  | .str s => by simp [renderTo, renderJson]
+  | .arr xs => by simp [renderTo, renderJson, renderItemsTo_eq _ xs, String.append_assoc]
+  | .obj fs => by simp [renderTo, renderJson, renderFieldsTo_eq _ fs, String.append_assoc]
+theorem renderItemsTo_eq (acc : String) : ∀ xs : List Json, renderItemsTo acc xs = acc ++ renderItems xs
+  | [] => by simp [renderItemsTo, renderItems]
+  | [x] => by simp [renderItemsTo, renderItems, renderTo_eq acc x]
+  | x :: y :: xs => by
+    simp [renderItemsTo, renderItems, renderTo_eq acc x, renderItemsTo_eq _ (y :: xs), String.append_assoc]
+theorem renderFieldsTo_eq (acc : String) :
+    ∀ fs : List (String × Json), renderFieldsTo acc fs = acc ++ renderFields fs
+  | [] => by simp [renderFieldsTo, renderFields]
+  | [(k, v)] => by simp [renderFieldsTo, renderFields, renderTo_eq _ v, String.append_assoc]
+  | (k, v) :: y :: xs => by
+    simp [renderFieldsTo, renderFields, renderTo_eq _ v, renderFieldsTo_eq _ (y :: xs), String.append_assoc]
+end
+
+def renderFast (j : Json) : String := renderTo "" j
+
+/-- 題名: 実行される高速な JSON の書き出しは、定義どおりの書き出しと等しい -/
+@[csimp] theorem renderJson_eq_fast : @renderJson = @renderFast := by
+  funext j; simp [renderFast, renderTo_eq]
+
+def strs (xs : List String) : Json := .arr (xs.map Json.str)
+
+def nat (n : Nat) : Json := .num (toString n)
+
+/-- The table of the supported functions with their signatures, as a document member. -/
+def functionsJson (fs : List GoogleSql.Tree.SupportedFunction) : Json :=
+  .obj [("note", .str GoogleSql.Tree.supportTableText),
+    ("table", .arr (fs.map fun f => .obj [("function", .str f.word), ("signatures", strs (f.signatures.map (·.text)))]))]
+
+/-- **The table for the reference of the catalog**: the same signatures as `functionsJson`, grouped by function and use.
+
+意味: カタログの用語集に載せる、対応している関数の表。`functionsJson` と同じシグネチャを、関数と使い方ごとにまとめる。 -/
+def supportedFunctionsJson (fs : List GoogleSql.Tree.SupportedFunction) : Json :=
+  .obj [("note", .str GoogleSql.Tree.supportTableTextJa),
+    ("table", .arr (fs.flatMap fun f => (f.signatures.map (·.use)).eraseDups.map fun u => .obj [("name", .str f.word),
+      ("use", .str u.text), ("useJa", .str u.words),
+      ("signatures", .arr ((f.signatures.filter (·.use = u)).map fun s =>
+        .obj [("arguments", strs (s.args.map (·.text))), ("result", .str s.result.text)]))]))]
+
+def runtimeJson (r : GoogleSql.Analyzer.Runtime) : Json :=
+  .obj [("name", .str r.name), ("version", .str r.version), ("maxWasmStack", nat r.maxWasmStack),
+    ("memoryLimit", nat r.memoryLimit), ("fuel", nat r.fuel),
+    ("freshInstancePerCall", .bool r.freshInstancePerCall), ("machineCode", .str r.machineCode),
+    ("nanCanonicalization", .bool r.nanCanonicalization)]
+
+def settingsJson (s : GoogleSql.Analyzer.Settings) : Json :=
+  .obj [("productMode", .str s.productMode), ("statementKinds", strs s.statementKinds),
+    ("defaultTimeZone", .str s.defaultTimeZone), ("errorMessageMode", .str s.errorMessageMode),
+    ("pruneUnusedColumns", .bool s.pruneUnusedColumns),
+    ("preserveColumnAliases", .bool s.preserveColumnAliases),
+    ("languageFeatures", strs s.features)]
+
+end Flowtract.Translate
