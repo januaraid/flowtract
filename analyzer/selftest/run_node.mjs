@@ -1,7 +1,7 @@
 // Runs saved AnalyzeRequest bytes through the analyzer module under Node (V8) and writes the answers in the layout
 // compare/compare_answers.py reads. Development and comparison aid: the product embeds wasmtime, not Node.
 // The module imports nothing, so it is instantiated with an empty import object.
-// usage: node run_node.mjs <flowtract_analyzer.wasm> <dir with *.request.pb> <out dir> [ft_extract_table_names]
+// usage: node run_node.mjs <flowtract_analyzer.wasm> <dir with *.request.pb> <out dir> [ft_extract_table_names | ft_parse_script]
 //        node run_node.mjs <flowtract_analyzer.wasm> --identity
 import fs from 'node:fs';
 import path from 'node:path';

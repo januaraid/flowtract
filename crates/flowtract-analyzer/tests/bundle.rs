@@ -65,7 +65,7 @@ fn the_bundle_is_the_pinned_one_and_states_its_identity() {
     assert!(pinned.contains(&format!("{}  flowtract_analyzer.desc", b.descriptor_sha256())));
     assert_eq!(b.descriptor_sha256(), sha256_hex(b.descriptor()));
     let id = b.identity(&LIMITS).unwrap();
-    assert_eq!(id.abi_version, 1);
+    assert_eq!(id.abi_version, 2);
     assert_eq!(id.text.replace("\r\n", "\n"), repo("analyzer/selftest/expected-identity.txt").replace("\r\n", "\n"));
 }
 
@@ -163,12 +163,13 @@ fn a_record_that_is_not_the_expected_one_is_a_fault() {
 }
 
 /// Every request of the analyzer self-test, answered by the embedded machine code, with the SHA-256 of the
-/// committed tables (`analyzer/selftest/expected-answers.tsv`, `expected-table-names.tsv`): the tables the
+/// committed tables (`analyzer/selftest/expected-answers.tsv`, `expected-table-names.tsv`,
+/// `expected-scripts.tsv`): the tables the
 /// self-test of the module itself is compared with on every system.
 ///
 /// The requests are not committed. The test runs when `FLOWTRACT_SELFTEST_REQUESTS` names a directory with
-/// the two directories `analyze` and `table-names` that `analyzer/selftest/make_requests.py` wrote
-/// (`python analyzer/selftest/make_requests.py analyzer/selftest/selftest.json <dir>/analyze <dir>/table-names`).
+/// the three directories `analyze`, `table-names` and `scripts` that `analyzer/selftest/make_requests.py` wrote
+/// (`python analyzer/selftest/make_requests.py analyzer/selftest/selftest.json <dir>/analyze <dir>/table-names <dir>/scripts`).
 /// Without the variable it prints that it was skipped — except where the variable `CI` is set (GitHub Actions
 /// sets it): there a build with a bundle and without the requests **fails**, so that a run of the workflows
 /// cannot pass without this comparison.
@@ -183,7 +184,7 @@ fn the_embedded_code_gives_the_answers_of_the_self_test() {
     };
     const KINDS: [&str; 4] = ["response.pb", "rejected.txt", "invalid.txt", "failure.txt"];
     let mut compared = 0;
-    for (sub, entry, table) in [("analyze", "ft_analyze", "analyzer/selftest/expected-answers.tsv"), ("table-names", "ft_extract_table_names", "analyzer/selftest/expected-table-names.tsv")] {
+    for (sub, entry, table) in [("analyze", "ft_analyze", "analyzer/selftest/expected-answers.tsv"), ("table-names", "ft_extract_table_names", "analyzer/selftest/expected-table-names.tsv"), ("scripts", "ft_parse_script", "analyzer/selftest/expected-scripts.tsv")] {
         let text = repo(table);
         let rows: Vec<Vec<&str>> = text.lines().filter(|l| !l.trim().is_empty()).map(|l| l.split('\t').collect()).collect();
         for row in &rows {

@@ -1,0 +1,11 @@
+--- a/googlesql/public/cast.cc
++++ b/googlesql/public/cast.cc
+@@ -1513,7 +1513,7 @@
+     }
+     case FCT(TYPE_DATE, TYPE_DATETIME): {
+       DatetimeValue datetime;
+-      GOOGLESQL_QCHECK_OK(
++      GOOGLESQL_RETURN_IF_ERROR(
+           functions::ConstructDatetime(v.date_value(), TimeValue(), &datetime));
+       return Value::Datetime(datetime);
+     }

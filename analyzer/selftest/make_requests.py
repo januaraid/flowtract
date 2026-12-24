@@ -9,9 +9,11 @@ A case may override "default_timezone", and may name a "defect": a deliberately 
 must refuse (no_default_timezone, no_builtin_function_options, no_language_options, no_prune_unused_columns,
 no_preserve_column_aliases, garbage).
 
-"table_name_cases" become ExtractTableNamesFromStatementRequest files for ft_extract_table_names.
+"table_name_cases" become ExtractTableNamesFromStatementRequest files for ft_extract_table_names, "script_cases"
+ParseRequest files for ft_parse_script (their defects: no_options, no_allow_script).
 
 usage: make_requests.py <selftest.json> <out dir for ft_analyze> <out dir for ft_extract_table_names>
+                        <out dir for ft_parse_script>
 """
 import json
 import os
@@ -31,13 +33,17 @@ def table(t, name_in_catalog):
     return w.msg((1, full), *columns, (5, name_in_catalog), (10, full))    # SimpleTableProto
 
 
+def language_options(spec):
+    return w.emit([(3, w.VARINT, PRODUCT_EXTERNAL)]
+                  + [(5, w.VARINT, f) for f in spec["enabled_language_features"]]
+                  + [(6, w.VARINT, k) for k in spec["supported_statement_kinds"]])   # LanguageOptionsProto
+
+
 def request(spec, case):
     defect = case.get("defect")
     if defect == "garbage":
         return b"\xff\xff\xff\xff not a protocol buffer"
-    language = w.emit([(3, w.VARINT, PRODUCT_EXTERNAL)]
-                      + [(5, w.VARINT, f) for f in spec["enabled_language_features"]]
-                      + [(6, w.VARINT, k) for k in spec["supported_statement_kinds"]])   # LanguageOptionsProto
+    language = language_options(spec)
     options = w.msg((1, None if defect == "no_language_options" else language),
                     (6, ERROR_MESSAGE_ONE_LINE),
                     (7, None if defect == "no_default_timezone" else case.get("default_timezone", spec["default_timezone"])),
@@ -55,20 +61,25 @@ def request(spec, case):
 def table_names_request(spec, case):
     if case.get("defect") == "no_options":
         return w.msg((1, case["sql"]))
-    language = w.emit([(3, w.VARINT, PRODUCT_EXTERNAL)]
-                      + [(5, w.VARINT, f) for f in spec["enabled_language_features"]]
-                      + [(6, w.VARINT, k) for k in spec["supported_statement_kinds"]])
-    return w.msg((1, case["sql"]), (2, language))                    # ExtractTableNamesFromStatementRequest
+    return w.msg((1, case["sql"]), (2, language_options(spec)))      # ExtractTableNamesFromStatementRequest
 
 
-def main(spec_path, out, out_tables):
+def script_request(spec, case):
+    defect = case.get("defect")
+    return w.msg((1, case["sql"]), (2, None if defect == "no_options" else language_options(spec)),
+                 (4, None if defect == "no_allow_script" else True))  # ParseRequest
+
+
+def main(spec_path, out, out_tables, out_scripts):
     spec = json.load(open(spec_path, encoding="utf-8"))
-    for directory, cases, build in ((out, spec["cases"], request), (out_tables, spec["table_name_cases"], table_names_request)):
+    for directory, cases, build in ((out, spec["cases"], request), (out_tables, spec["table_name_cases"], table_names_request),
+                                    (out_scripts, spec["script_cases"], script_request)):
         os.makedirs(directory, exist_ok=True)
         for case in cases:
             open(os.path.join(directory, case["id"] + ".request.pb"), "wb").write(build(spec, case))
-    print("requests written: %d for ft_analyze, %d for ft_extract_table_names" % (len(spec["cases"]), len(spec["table_name_cases"])))
+    print("requests written: %d for ft_analyze, %d for ft_extract_table_names, %d for ft_parse_script"
+          % (len(spec["cases"]), len(spec["table_name_cases"]), len(spec["script_cases"])))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], sys.argv[3])
+    main(*sys.argv[1:5])

@@ -60,6 +60,7 @@ the list above was made; their SHA-256 are of the files as published there, not 
 | --- | --- | --- |
 | `patches/icu_disable_tools.patch`, `patches/internal_utils_int64_shift.patch` | redivis/googlesql-wasm v0.3.0, unchanged | MIT, `LICENSES/redivis-googlesql-wasm-MIT.txt` |
 | `patches/abseil_no_host_time_zone.patch` | Flowtract's own change to two files of Abseil (the context lines are Abseil's) | Apache License 2.0 |
+| `patches/cast_date_to_datetime.patch` | Flowtract's own change to one line of GoogleSQL (the context lines are GoogleSQL's) | Apache License 2.0 |
 
 ## Build tools (not part of the module)
 
@@ -87,6 +88,7 @@ notice of whatever product embeds wasmtime and are not listed here (for the prod
   has one, it has to ship as well (Apache License 2.0, section 4 d). The notices of others found inside its
   source files are copyright lines of Abseil and Asylo, on files under the Apache License 2.0.
 * The Abseil patch of Flowtract changes two files of Abseil: the module is a modified build of Abseil, and of
-  GoogleSQL through the two patches of redivis/googlesql-wasm. `README.md` of this directory states the
+  GoogleSQL through the two patches of redivis/googlesql-wasm and Flowtract's patch of one line of
+  `googlesql/public/cast.cc`. `README.md` of this directory states the
   changes; a distribution says that the module is Flowtract's own build of the official source and that
   Google neither provides nor guarantees it.

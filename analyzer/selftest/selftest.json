@@ -442,6 +442,10 @@
    "sql": "MERGE shop.orders AS t USING (SELECT * FROM shop.orders) AS s ON t.order_id = s.order_id WHEN MATCHED THEN UPDATE SET amount = s.amount WHEN NOT MATCHED THEN INSERT ROW"
   },
   {
+   "id": "a11_date_to_datetime",
+   "sql": "SELECT CAST(DATE '2026-01-01' AS DATETIME), SAFE_CAST(DATE '1960-02-29' AS DATETIME), DATETIME '2026-01-01 00:00:00' = DATE '2026-01-01', [DATETIME '2026-01-01 12:00:00', DATE '2026-01-01'], CAST(CAST(DATE '2026-01-01' AS DATETIME) AS STRING), CAST(DATE '0001-01-01' AS DATETIME), CAST(DATE '9999-12-31' AS DATETIME)"
+  },
+  {
    "id": "r01_unknown_column",
    "sql": "SELECT no_such_column FROM shop.orders"
   },
@@ -663,6 +667,34 @@
   },
   {
    "id": "t07_no_options",
+   "sql": "SELECT 1",
+   "defect": "no_options"
+  }
+ ],
+ "script_cases": [
+  {
+   "id": "s01_control_flow",
+   "sql": "DECLARE n, total INT64 DEFAULT 0;\nDECLARE day DATE;\nSET n = 1;\nSET (n, total) = (2, 3);\nIF n > 1 THEN SELECT 1; ELSEIF n = 1 THEN SELECT 2; ELSE SELECT 3; END IF;\nWHILE n < 5 DO SET n = n + 1; IF n = 3 THEN CONTINUE; END IF; END WHILE;\nLOOP SET n = n - 1; IF n = 0 THEN LEAVE; END IF; END LOOP;\nREPEAT SET n = n + 1; UNTIL n > 2 END REPEAT;\nFOR r IN (SELECT order_id FROM shop.orders) DO SELECT r.order_id; END FOR;\nCASE n WHEN 1 THEN SELECT 1; ELSE SELECT 2; END CASE;"
+  },
+  {
+   "id": "s02_statements",
+   "sql": "BEGIN\n  CREATE TEMP FUNCTION f(x INT64) AS (x + 1);\n  EXECUTE IMMEDIATE 'SELECT ? + @y' INTO n USING 1, 2 AS y;\n  CALL shop.refresh(DATE '2026-01-01', n);\n  BEGIN TRANSACTION;\n  DELETE FROM shop.orders WHERE is_valid = FALSE;\n  COMMIT TRANSACTION;\nEXCEPTION WHEN ERROR THEN\n  SELECT @@error.message;\n  RAISE USING MESSAGE = 'failed';\nEND;"
+  },
+  {
+   "id": "s03_byte_ranges",
+   "sql": "SELECT 'äÄ日本語' AS `列`; -- 注\nSELECT 2"
+  },
+  {
+   "id": "s04_syntax_error",
+   "sql": "SELECT 1;\nIF TRUE THEN SELECT 1; END"
+  },
+  {
+   "id": "s05_no_allow_script",
+   "sql": "SELECT 1",
+   "defect": "no_allow_script"
+  },
+  {
+   "id": "s06_no_options",
    "sql": "SELECT 1",
    "defect": "no_options"
   }

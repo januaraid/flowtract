@@ -1,7 +1,7 @@
 // Part of Flowtract (Apache License 2.0, see /LICENSE). See ../README.md for what is derived from other work.
 //
-// The interface of Flowtract's analyzer module: the official GoogleSQL analyzer (google/googlesql, unmodified
-// analysis code) behind three calls. The module is built by Flowtract from the official source; Google does not
+// The interface of Flowtract's analyzer module: the official GoogleSQL analyzer (google/googlesql, with the patches
+// ../README.md lists) behind three calls. The module is built by Flowtract from the official source; Google does not
 // build, test or support this WebAssembly form.
 //
 //   uint32 ft_abi_version()                    version of this interface (kAbiVersion)
@@ -11,6 +11,9 @@
 //   void*  ft_extract_table_names(const void* p, uint32 n)
 //                                              answer block for one
 //                                              googlesql.local_service.ExtractTableNamesFromStatementRequest
+//   void*  ft_parse_script(const void* p, uint32 n)
+//                                              answer block for one googlesql.local_service.ParseRequest with
+//                                              allow_script
 //   const void* ft_diagnostics()               (host_stubs.c) static area: uint32 length, then the first bytes the
 //                                              module wrote to its discarded standard streams; readable after a trap
 //
@@ -19,8 +22,8 @@
 //     byte  4      status
 //     bytes 5..    payload
 //   status 0  kAccepted        payload = serialized googlesql.local_service.AnalyzeResponse with
-//                              resolved_statement set, or ExtractTableNamesFromStatementResponse
-//                              (deterministic serialization); for ft_identity the identity text
+//                              resolved_statement set, ExtractTableNamesFromStatementResponse, or
+//                              ParseResponse with parsed_script set (deterministic serialization); for ft_identity the identity text
 //   status 1  kRejected        the analyzer rejected the statement (absl status INVALID_ARGUMENT);
 //                              payload = its message, UTF-8, formatted as the request's error_message_mode says
 //   status 2  kInvalidRequest  the bridge refused the request before analysis; payload = reason, UTF-8
@@ -48,6 +51,10 @@
 //
 // ft_extract_table_names (the official ExtractTableNamesFromStatement: parser only, no catalog) is refused unless
 // the request has sql_statement and options (LanguageOptionsProto with product_mode) and allow_script is not set.
+//
+// ft_parse_script (the official ParseScript and ParseTreeSerializer: parser only, no catalog, no name or type is
+// resolved) is refused unless the request has sql_statement and options as above and allow_script = true; a
+// parse_resume_location is refused. An accepted script is one the parser accepts, never a verdict about its meaning.
 //
 // Declared table functions. The official SimpleCatalog::Deserialize cannot build a table function whose output
 // columns depend on its arguments unless the relation is the first argument (ML.PREDICT has its MODEL there). So a
@@ -82,14 +89,19 @@
 #include "google/protobuf/io/coded_stream.h"
 #include "google/protobuf/io/zero_copy_stream_impl_lite.h"
 #include "google/protobuf/message.h"
+#include "googlesql/common/errors.h"
 #include "googlesql/local_service/local_service.pb.h"
+#include "googlesql/parser/parse_tree_serializer.h"
+#include "googlesql/parser/parser.h"
 #include "googlesql/public/analyzer.h"
 #include "googlesql/public/analyzer_options.h"
 #include "googlesql/public/analyzer_output.h"
 #include "googlesql/public/catalog.h"
+#include "googlesql/public/error_helpers.h"
 #include "googlesql/public/function.h"
 #include "googlesql/public/function.pb.h"
 #include "googlesql/public/function_signature.h"
+#include "googlesql/public/language_options.h"
 #include "googlesql/public/simple_catalog.h"
 #include "googlesql/public/table_valued_function.h"
 #include "googlesql/public/type.h"
@@ -107,7 +119,7 @@ extern "C" void __wasm_call_ctors();
 
 namespace {
 
-constexpr uint32_t kAbiVersion = 1;
+constexpr uint32_t kAbiVersion = 2;
 
 constexpr uint8_t kAccepted = 0;
 constexpr uint8_t kRejected = 1;
@@ -183,6 +195,17 @@ std::string CheckRequest(const AnalyzeRequest& request) {
   if (!request.simple_catalog().has_builtin_function_options()) {
     return "simple_catalog.builtin_function_options must be stated";
   }
+  return "";
+}
+
+// The same for the requests that need the parser only (sql_statement and the language options, no catalog).
+template <typename Request>
+std::string CheckParserRequest(const Request& request) {
+  if (HasUnknownFields(request)) return "the request has fields this build does not know";
+  if (!request.has_sql_statement()) return "the request needs sql_statement";
+  if (!request.has_options()) return "options (the language options) must be stated";
+  if (HasUnknownFields(request.options())) return "options has fields this build does not know";
+  if (!request.options().has_product_mode()) return "options.product_mode must be stated";
   return "";
 }
 
@@ -482,12 +505,9 @@ void* ft_extract_table_names(const void* request_bytes, uint32_t request_size) {
   if (!request.ParseFromArray(request_bytes, static_cast<int>(request_size))) {
     return Pack(kInvalidRequest, "the bytes are not an ExtractTableNamesFromStatementRequest");
   }
-  if (HasUnknownFields(request)) return Pack(kInvalidRequest, "the request has fields this build does not know");
-  if (!request.has_sql_statement()) return Pack(kInvalidRequest, "the request needs sql_statement");
+  const std::string refusal = CheckParserRequest(request);
+  if (!refusal.empty()) return Pack(kInvalidRequest, refusal);
   if (request.allow_script()) return Pack(kInvalidRequest, "allow_script is not served: exactly one statement");
-  if (!request.has_options()) return Pack(kInvalidRequest, "options (the language options) must be stated");
-  if (HasUnknownFields(request.options())) return Pack(kInvalidRequest, "options has fields this build does not know");
-  if (!request.options().has_product_mode()) return Pack(kInvalidRequest, "options.product_mode must be stated");
 
   // As the official local service does it: default analyzer options carrying the language options of the request
   googlesql::AnalyzerOptions options{googlesql::LanguageOptions(request.options())};
@@ -500,6 +520,34 @@ void* ft_extract_table_names(const void* request_bytes, uint32_t request_size) {
     auto* out = response.add_table_name();
     for (const std::string& segment : name) out->add_table_name_segment(segment);
   }
+  return PackProto(response);
+}
+
+FT_EXPORT
+void* ft_parse_script(const void* request_bytes, uint32_t request_size) {
+  EnsureInitialized();
+  googlesql::local_service::ParseRequest request;
+  if (!request.ParseFromArray(request_bytes, static_cast<int>(request_size))) {
+    return Pack(kInvalidRequest, "the bytes are not a ParseRequest");
+  }
+  const std::string refusal = CheckParserRequest(request);
+  if (!refusal.empty()) return Pack(kInvalidRequest, refusal);
+  if (!request.allow_script()) return Pack(kInvalidRequest, "allow_script must be true: this entry parses a script");
+
+  // As the official local service does it (GoogleSqlLocalServiceImpl::ParseScriptImpl)
+  const googlesql::ParserOptions options(/*id_string_pool=*/nullptr, /*arena=*/nullptr,
+                                         googlesql::LanguageOptions(request.options()));
+  std::unique_ptr<googlesql::ParserOutput> output;
+  const absl::Status status = googlesql::ParseScript(
+      request.sql_statement(), options,
+      googlesql::ErrorMessageOptions{.mode = googlesql::ERROR_MESSAGE_ONE_LINE,
+                                     .stability = googlesql::GetDefaultErrorMessageStability()},
+      &output);
+  if (!status.ok()) return PackStatus(status);
+  googlesql::local_service::ParseResponse response;
+  const absl::Status serialized =
+      googlesql::ParseTreeSerializer::Serialize(output->script(), response.mutable_parsed_script());
+  if (!serialized.ok()) return Pack(kAnalyzerFailure, absl::StrCat("Serialize: ", serialized.message()));
   return PackProto(response);
 }
 

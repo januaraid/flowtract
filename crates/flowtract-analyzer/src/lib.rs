@@ -100,8 +100,8 @@ pub const ARCHITECTURE: &str = std::env::consts::ARCH;
 /// The target this crate is built for (the Rust target triple of the build).
 pub const TARGET: &str = env!("FLOWTRACT_ANALYZER_TARGET");
 
-/// The entries of the module that take request bytes (`analyzer/README.md`, ABI version 1).
-pub const ENTRIES: [&str; 2] = ["ft_analyze", "ft_extract_table_names"];
+/// The entries of the module that take request bytes (`analyzer/README.md`, ABI version 2).
+pub const ENTRIES: [&str; 3] = ["ft_analyze", "ft_extract_table_names", "ft_parse_script"];
 
 /// The machine code `build.rs` compiled from the analyzer module. The only compiled code this crate loads.
 #[cfg(flowtract_bundle)]

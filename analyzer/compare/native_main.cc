@@ -5,7 +5,8 @@
 // writes the answers in the layout compare_answers.py reads, so that the module and a native build of the same
 // official source can be compared byte by byte.
 //
-//   usage: ft_bridge_native [--tables] <dir with *.request.pb> <out dir>     --tables: ft_extract_table_names
+//   usage: ft_bridge_native [--tables | --scripts] <dir with *.request.pb> <out dir>
+//              --tables: ft_extract_table_names, --scripts: ft_parse_script
 //          ft_bridge_native --identity
 #include <algorithm>
 #include <cstdint>
@@ -22,6 +23,7 @@ extern "C" {
 void* ft_identity();
 void* ft_analyze(const void* request_bytes, uint32_t request_size);
 void* ft_extract_table_names(const void* request_bytes, uint32_t request_size);
+void* ft_parse_script(const void* request_bytes, uint32_t request_size);
 }
 
 namespace {
@@ -44,14 +46,14 @@ int main(int argc, char** argv) {
     std::cout << Take(ft_identity()).payload;
     return 0;
   }
-  bool tables = false;
-  if (argc == 4 && std::string(argv[1]) == "--tables") {
-    tables = true;
+  auto* entry = ft_analyze;
+  if (argc == 4 && (std::string(argv[1]) == "--tables" || std::string(argv[1]) == "--scripts")) {
+    entry = std::string(argv[1]) == "--tables" ? ft_extract_table_names : ft_parse_script;
     ++argv;
     --argc;
   }
   if (argc != 3) {
-    std::cerr << "usage: ft_bridge_native [--tables] <requests dir> <out dir> | --identity\n";
+    std::cerr << "usage: ft_bridge_native [--tables | --scripts] <requests dir> <out dir> | --identity\n";
     return 2;
   }
   std::vector<fs::path> files;
@@ -66,7 +68,7 @@ int main(int argc, char** argv) {
     std::stringstream ss;
     ss << in.rdbuf();
     const std::string req = ss.str();
-    const Answer a = Take((tables ? ft_extract_table_names : ft_analyze)(req.data(), static_cast<uint32_t>(req.size())));
+    const Answer a = Take(entry(req.data(), static_cast<uint32_t>(req.size())));
     std::string name = f.filename().string();
     name = name.substr(0, name.size() - std::string(".request.pb").size());
     static const char* const ext[4] = {".response.pb", ".rejected.txt", ".invalid.txt", ".failure.txt"};

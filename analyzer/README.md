@@ -122,7 +122,7 @@ whole executables on Linux and macOS, the Lean executables, the archives of a re
 | what | where | value |
 | --- | --- | --- |
 | GoogleSQL source | `MODULE.bazel` (`GOOGLESQL_TAG`, `GOOGLESQL_COMMIT`) | tag 2026.12.2, fetched by commit |
-| patches | `patches/`, applied by `MODULE.bazel` | two to the official source, one to Abseil, see below |
+| patches | `patches/`, applied by `MODULE.bazel` | three to the official source, one to Abseil, see below |
 | time zone database | `MODULE.bazel` (`TZ_VERSION`, `TZDATA_SHA256`, `TZCODE_SHA256`) | IANA 2026f, release tarballs by SHA-256 |
 | Emscripten | `MODULE.bazel` (`EMSDK_VERSION`) | Bazel module `emsdk` 7.0.5 |
 | Bazel | `.bazelversion` | 9.3.2 |
@@ -167,7 +167,7 @@ read from the rule's source (it sends only a non-empty report), not observed on 
 
 The expected hashes of the reviewed build are in `bundle.sha256`. The consumer must compare both.
 
-## Interface of the module (ABI version 1)
+## Interface of the module (ABI version 2)
 
 Exports:
 
@@ -176,10 +176,11 @@ Exports:
 | `memory` | | the linear memory (64 MiB at start, grows, 2 GiB at most) |
 | `malloc` | `(size: i32) -> i32` | memory for request bytes |
 | `free` | `(ptr: i32)` | releases request bytes and answer blocks |
-| `ft_abi_version` | `() -> i32` | 1 |
+| `ft_abi_version` | `() -> i32` | 2 |
 | `ft_identity` | `() -> i32` | answer block; payload = identity text (below) |
 | `ft_analyze` | `(ptr: i32, len: i32) -> i32` | answer block for one serialized `googlesql.local_service.AnalyzeRequest` |
 | `ft_extract_table_names` | `(ptr: i32, len: i32) -> i32` | answer block for one serialized `googlesql.local_service.ExtractTableNamesFromStatementRequest` |
+| `ft_parse_script` | `(ptr: i32, len: i32) -> i32` | answer block for one serialized `googlesql.local_service.ParseRequest` with `allow_script` |
 | `ft_diagnostics` | `() -> i32` | pointer to `u32 length LE` + bytes: what the module wrote to stdout/stderr (first 8,192 bytes); for the report of a tool failure, never an input of a judgement |
 
 The toolchain also exports `__indirect_function_table`, `setThrew`, `_emscripten_stack_restore` and
@@ -193,7 +194,7 @@ Answer block (the caller releases it with `free`):
 
 | status | meaning | payload |
 | --- | --- | --- |
-| 0 | accepted | the official response message, serialized deterministically (`AnalyzeResponse` with `resolved_statement`, or `ExtractTableNamesFromStatementResponse`); the identity text for `ft_identity` |
+| 0 | accepted | the official response message, serialized deterministically (`AnalyzeResponse` with `resolved_statement`, `ExtractTableNamesFromStatementResponse`, or `ParseResponse` with `parsed_script`); the identity text for `ft_identity` |
 | 1 | rejected by the analyzer (`INVALID_ARGUMENT`: the statement is not valid for the given catalog and options) | the analyzer's message, UTF-8 |
 | 2 | the request is not one this interface serves | reason, UTF-8 |
 | 3 | failure of the analyzer or of the bridge (any other status code) | `<CODE>: <message>`, UTF-8 |
@@ -235,13 +236,23 @@ identity.
 status 2 unless the request has `sql_statement` and `options` with `product_mode`, and `allow_script` is not
 set. The names come in the order of the official `TableNamesSet` (ordered by name path).
 
+`ft_parse_script` (the official `ParseScript` and `ParseTreeSerializer`, called as the official local service
+calls them: parser only, no catalog) answers status 2 unless the request has `sql_statement`, `options` with
+`product_mode`, and `allow_script = true`; a `parse_resume_location` is refused. The answer is the syntax tree of
+the whole text (`ASTScriptProto`): the statements in order, those of the procedural language (`DECLARE`, `SET`,
+`IF`, `LOOP`, `FOR`, `BEGIN` ... `EXCEPTION`, ...) with the statements inside them, and for every node its place in
+the text as offsets in **bytes** of the UTF-8 text (`parse_location_range`, end exclusive). No name and no type is
+resolved: that a script is accepted here says that it can be parsed and nothing about its meaning. To analyse a
+statement of a script, its bytes are given to `ft_analyze`. The text in an `EXECUTE IMMEDIATE` stays an expression. Nesting that needs
+more than the stack limit of the host ends the call with a trap, as for the other entries.
+
 ### Identity text
 
 `key=value` lines, in this order:
 
-    flowtract_analyzer_abi=1
+    flowtract_analyzer_abi=2
     googlesql_tag=...            googlesql_commit=...
-    patches_sha256=              SHA-256 over the `sha256sum` listing of the three patches (Abseil's included)
+    patches_sha256=              SHA-256 over the `sha256sum` listing of the patches (Abseil's included)
     bridge_sources_sha256=       SHA-256 over the `sha256sum` listing of the bridge and tz sources
     tzdata_version=              IANA release, e.g. 2026f
     tzdata_source_sha256=        of the tzdata release tarball
@@ -320,8 +331,9 @@ zone source is asked, and paths are opened as files. In the module they are refu
 | `/etc/localtime`, `file:/etc/localtime`, `file:Asia/Tokyo` | a file of the machine | refused (not a name of the table; `bridge/tz_embedded.cc` strips no prefix) |
 | `posix/Asia/Tokyo`, `right/...`, `posixrules`, `Asia/../Asia/Tokyo` | whatever the machine's zone directory has | refused (not names of the table) |
 
-These are the only requests of the comparison for which the module and the native build differ, and the
-difference is intended (see the investigation's README for the counts).
+These are the only requests of the comparison for which the module and the native build differed, and the
+difference is intended (see the investigation's README for the counts). Since the patch of the cast, an optimised
+native build of the unpatched source also differs in the casts of DATE to DATETIME (below).
 
 ## Patches
 
@@ -329,14 +341,27 @@ difference is intended (see the investigation's README for the counts).
 | --- | --- | --- |
 | `patches/icu_disable_tools.patch` | GoogleSQL | builds ICU without its tools (they cannot be built for WebAssembly) |
 | `patches/internal_utils_int64_shift.patch` | GoogleSQL | makes a shift 64-bit on a 32-bit target (a build fix) |
+| `patches/cast_date_to_datetime.patch` | GoogleSQL (`googlesql/public/cast.cc`) | makes the cast of a DATE value to DATETIME compute its value in an optimised build, see below |
 | `patches/abseil_no_host_time_zone.patch` | Abseil 20260817.0 (`single_version_override`) | removes the two places where Abseil answers a zone name without asking the zone source: the special case `"localtime"` in `absl::LoadTimeZone` (`absl/time/time.h`) and the `"libc:"` prefix in `TimeZoneIf::Make` (`absl/time/internal/cctz/src/time_zone_if.cc`) |
 
-The Abseil patch is Flowtract's own and is the only patch that changes what a statement means: it makes the
+The Abseil patch and the patch of the cast are Flowtract's own, and they are the patches that change what a
+statement means.
+
+**The cast of DATE to DATETIME.** The official source computes the value inside `GOOGLESQL_QCHECK_OK(...)`, which
+is defined by `ABSL_DCHECK_EQ` and does not evaluate its argument in a build with `NDEBUG` (`.bazelrc` sets it, as
+any optimised build does). So the analyzer replaced every cast of a DATE literal to DATETIME, the implicit ones
+included, by the literal 1970-01-01 00:00:00. The patch calls the function always and returns its error like the
+casts next to it. Every other use of the check macros that `NDEBUG` drops (`GOOGLESQL_QCHECK_OK`,
+`GOOGLESQL_DCHECK_OK`, the `ABSL_DCHECK` family, `assert`; 926 places outside tests) was searched for an
+argument whose evaluation is needed: none was found (a search of the text and a reading of the candidates, not a
+proof). At an update of the source the search is made again, and the patch is dropped when the source is repaired.
+
+**The names of time zones.** The Abseil patch makes the
 module refuse names the official code would resolve from the machine. No file of GoogleSQL is patched for
 that; the official analyzer has one place that loads a zone by name (`FindTimeZoneByName`), and it goes through
 `absl::LoadTimeZone`.
 
-The first two are copied unchanged from redivis/googlesql-wasm v0.3.0 (MIT, `LICENSES/redivis-googlesql-wasm-MIT.txt`).
+The first two of the table are copied unchanged from redivis/googlesql-wasm v0.3.0 (MIT, `LICENSES/redivis-googlesql-wasm-MIT.txt`).
 Derived from that project: those two patch files, and the knowledge of which Bazel flags and module versions
 build the official source with Emscripten (`.bazelrc`, the `bazel_dep` versions of `MODULE.bazel`). Not taken
 from it: its bridge, its JavaScript, its binary, and its third patch (which made every time zone UTC).
@@ -357,7 +382,8 @@ answers byte by byte (`compare/compare_answers.py`). The results of the investig
 `selftest/` is the check meant for every operating system: `make_requests.py` writes requests from
 `selftest.json` (fictional schema; its settings are the self-test's, not the product's), and the Rust program
 in `selftest/runner` runs the module under the pinned wasmtime and prints the SHA-256 of every answer, to be
-compared with `selftest/expected-answers.tsv`, `expected-table-names.tsv` and `expected-identity.txt`.
+compared with `selftest/expected-answers.tsv`, `expected-table-names.tsv`, `expected-scripts.tsv` and
+`expected-identity.txt`.
 `make_limit_requests.py` writes deep and large statements; `check_limits.py` judges only those far below the
 limits (`expected-limits.tsv`) and prints the rest, because where the stack ends depends on the CPU.
 `selftest/run_node.mjs` does the same under Node for comparison during development.
@@ -370,7 +396,7 @@ macOS arm64 and macOS x86_64. That is one run per system, not a guarantee for ot
 
 ## Updating the official source
 
-1. Change `GOOGLESQL_TAG` and `GOOGLESQL_COMMIT`; check that both patches still apply (the build fails if not)
+1. Change `GOOGLESQL_TAG` and `GOOGLESQL_COMMIT`; check that the patches still apply (the build fails if not)
    and that the `bazel_dep` versions still satisfy the new tag's own `MODULE.bazel`.
 2. Regenerate `MODULE.bazel.lock` (`bazel mod deps --lockfile_mode=update`) and review its difference.
 3. Build twice from empty output bases and compare the hashes.

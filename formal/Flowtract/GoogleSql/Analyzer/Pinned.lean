@@ -52,11 +52,11 @@ structure Pinned where
 
 /-- The lines of the identity text of the pinned build (`ft_identity`), in order. -/
 def pinnedIdentityLines : List String :=
-  ["flowtract_analyzer_abi=1",
+  ["flowtract_analyzer_abi=2",
    "googlesql_tag=2026.12.2",
    "googlesql_commit=2222014a4f44d99f2e2029f7fc315329ba451efd",
-   "patches_sha256=a6d4e77f3f24667a2474fae88e4cf98221a70ceafb91b624b6cab8ec879840f8",
-   "bridge_sources_sha256=7bd4ca756668896892e0d20e263e3ddb997bcc4c5d9d1f0d1447b8ccca4c91a1",
+   "patches_sha256=f7954b7f4a4924bfe81b9d4849e2b5c873096ab5d6805733cd059f510f8f0ef2",
+   "bridge_sources_sha256=9a778402ade6844060b2cda08e5c05b653939f7c78e02e309f074000d8480e1b",
    "tzdata_version=2026f",
    "tzdata_source_sha256=01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d",
    "tzcode_source_sha256=5a18da01393679ef2559214dc687563f7f3d05691f6f58b7fbc0166f3e796cd6",
@@ -71,9 +71,9 @@ def pinnedIdentityLines : List String :=
 
 意味: Flowtract が使う、ただ 1 つの解析器のビルド。識別値を書くのはここだけである。 -/
 def pinned : Pinned :=
-  { moduleSha256 := "cf7773e76d64ad95f46cc9365d13f8148261d3bc7870888ab6250bee1ed7ccfe"
+  { moduleSha256 := "30f618f40096d3839104fb9cecd6858acf3e04883d8cb0f519a4ddf8341ab01b"
     descriptorSha256 := "80ced3f9ea0c45175f785d9e356fa305e4c65d8264d5229e3c6b5c312b53b724"
-    abiVersion := 1
+    abiVersion := 2
     identity := String.join (pinnedIdentityLines.map (· ++ "\n")) }
 
 /-- 意味: モジュールを実行する WebAssembly ランタイムと、その設定。ランタイムの名前と版、スタックの
