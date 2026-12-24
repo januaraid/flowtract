@@ -1146,6 +1146,7 @@
    "covers": [
     "file added (guarantee): formal/Flowtract/Applicability.lean",
     "file added (guarantee): formal/Flowtract/Help.lean",
+    "file added (guarantee): formal/Flowtract/Words/Help.lean",
     "file added (guarantee): formal/Flowtract/Help/Document.lean",
     "file added (guarantee): formal/Flowtract/Help/Table.json",
     "file added (guarantee): formal/Flowtract/Help/Table.lean",
@@ -1518,11 +1519,14 @@
     "costly": {
      "is": false,
      "why": "該当しない"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "検証器のプログラムは変えたが、信頼は狭くなった。これまで信頼していた、宣言したスキーマの読み取りを、verify ではカーネルが確かめる。translate と assess の読み取りは、前と同じく信頼する"
     }
    },
    "untouched": [
     "premise",
-    "trust",
     "policy",
     "operation",
     "checks",
