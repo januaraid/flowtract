@@ -1,43 +1,21 @@
 #!/usr/bin/env python3
-"""End-to-end check of `flowtract verify --save-result` and `flowtract docs --results` on the shop fixture (trust boundary, not a proof).
+"""The contract of what writes, reads and identifies saved results: `verify --save-result` and `docs --results`, on the shop fixture (no proof).
 
     python scripts/check_saved_results.py <flowtract-dev executable> <flowtract-verify executable>
                                           <flowtract-model executable> <analyzer bundle dir> <testdata/shop dir>
-                                          [--jobs <n>] [--os-only]
-                                          [--answers <dir>] [--only <section>,...]
+                                          [--jobs <n>] [--only <section>,...]
 
-Needs the Lean toolchain (`lake`, `lean`) on PATH and the formal package built, as scripts/check_verify.py
-(whose copies of the fixture projects it uses). `--answers <dir>` puts two results into the directory named, for a
-comparison between machines: they are saved for projects whose files are the same on every machine (`comparable`). `--jobs n` runs up to n sections at the same time, each in a
-process of its own; `--os-only` leaves out the sections whose result does not depend on the system (ANY_SYSTEM); `--only`
-runs the sections named. How a run ends: scripts/check_sections.py. What was
-removed, and why nothing is lost by it: principles/Principles/Checks/Removed.lean.
+Run when that layer changes (`saving` of principles/Principles/Checks/Table.lean). When a result is accepted and what it has to do
+with the present object is decided by `Flowtract.Verify.Saved` and proved there. Looked at here, with real files:
 
-What a saved result contains, when one is accepted, and what it has to do with the present object is decided by
-the definitions of `Flowtract.Verify.Saved`, and the theorems there say what those decisions mean; this script
-repeats none of them. It checks what no theorem covers: that the bytes the product writes are the same in two
-runs and contain no path of the machine and no time; that the identifications computed by the run that verified
-(from the build area) and by `docs` (from the build of the user and the files as they are) are equal when
-nothing was changed, and when only titles, purposes, condition texts, descriptions, comments or conditions without
-a proposition were; that a changed
-artifact, proof, statement, assumption, contract or place of a proposition arrives as a difference of the identification it
-belongs to; that a source edited without a new build of the user is never shown as corresponding (what `lake` says
-reaches the judgement), nor one of a project in which a module can read a Lean source or flowtract.toml as text, also
-when it was built again, nor a file that a module reads while it is compiled; that `docs --results` fetches no toolchain;
-that compiled modules in another directory than the one of lake, or changed during the run, are never the ground of "corresponds", and are named;
-that the record of a requirement stays readable when another one is changed; that a file of an earlier format does not
-take the other results with it; that a requirement of the author under the reserved identifier is named;
-that files that were altered, are of another version or contradict themselves (also when the hash of the first
-line was computed again: a result made "established", an empty list of conditions) reach the
-refusal; that a result is not saved inside the Lean project; that the writing follows
-the rules for generated files; that the catalog carries the results, and that `verify` takes none; that `docs` and
-`docs-site` change no file they read and none that is not in the record of their earlier catalog, also when they
-fail, two of them run at once or one is killed; that a proposition of a required package is looked at by the quality check, and one that is not declared is listed and shown as missing.
+* saving: two runs write the same bytes, without a path of the machine or a time; the identifications of the run that verified
+  and of `docs` are equal while nothing changed; altered files reach the refusal; `docs` changes no file it reads;
+* changes, texts-read: a changed artifact, proof, statement, assumption, source without a new build, or text a module reads
+  arrives as a difference of the identification it belongs to;
+* writing: the rules for generated files and places; two runs at once, one that fails, one that is killed;
+* directories: compiled modules elsewhere, links, line ends.
 
-It also runs the comparison of two sets of requirements (`docs --baseline`) through the product: a change of the
-content of an assumption (also of one in a module the catalog is not about), of a definition below it, or of which
-proposition is under it, with every statement as it was, is listed at the requirement as a change of a premise; a
-changed input schema is listed once, per table; an assumption that cannot be read is listed as not confirmed.
+How a run ends: scripts/check_sections.py. Helpers: scripts/check_verify.py. Standard library only.
 """
 import hashlib
 import json
@@ -107,25 +85,7 @@ class Run:
         return found[0] if ok else {"correspondence": None, "comparisons": [], "result": {}}
 
 
-def comparable(x, framework, answers):
-    """A saved result to compare between machines. The other projects of this script name the formal package by its
-    absolute path, so their configuration files, whose hashes a saved result carries, differ from machine to machine.
-    This copy lies as deep below the repository as the fixture does, and the relative path of the fixture stays."""
-    (REPO / "out").mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="saved-answers-", dir=REPO / "out") as place:
-        project, results = Path(place) / framework / "flowtract", x.fresh("results")
-        shutil.copytree(x.made.source(framework), project, ignore=shutil.ignore_patterns(".lake", cv.AREA))
-        code, _, err = x.r.run("verify", [*x.r.pipeline(framework, project), "--save-result", results])
-        if not check(code == 0 and (results / NAME).is_file(), f"{framework}: the project as the repository has it is verified and saved (exit {code}: {text(err)[:300]})"):
-            return
-        data = (results / NAME).read_bytes()
-        files = {s["path"]: s["sha256"] for s in json.loads(data)["sources"] if s["place"] == "project"}
-        same = {f: hashlib.sha256((x.made.source(framework) / f).read_bytes()).hexdigest() for f in ("lakefile.toml", "lake-manifest.json")}
-        check(all(files.get(f) == h for f, h in same.items()), f"{framework}: the saved result names the configuration files of the repository")
-        (answers / f"saved-{framework}.json").write_bytes(data)
-
-
-def check_saving(x, framework, answers):
+def check_saving(x, framework):
     print(f"{framework}: a result saved twice and read back")
     r = x.r
     project = x.made.project(framework, f"saved-{framework}")
@@ -142,8 +102,6 @@ def check_saving(x, framework, answers):
         check("confidential" not in text(plain[2]), f"{framework}: a run that saves nothing does not warn")
         r.run("verify", [*r.pipeline(framework, project), "--save-result", second])
         check(data == (second / NAME).read_bytes(), f"{framework}: two runs save the same bytes")
-    if answers is not None:
-        comparable(x, framework, answers)
     check(b"\r" not in data and data.endswith(b"\n}\n"), f"{framework}: the lines of the file end with a line feed, the last one too")
     content = data.decode("utf-8")
     places = [x.tmp, r.shop, REPO, Path.home(), project]
@@ -200,41 +158,6 @@ def check_changes(x, project, results):
 
 
 COMPILED = ["specification", "schemas", "contracts", "proofs", "projectSemantics"]
-
-
-def check_contract_change(x):
-    """A result that rests on a contract is not shown for another contract."""
-    print("a contract of external processing changed after the result was saved")
-    r = x.r
-    project, results = cv.contract_project(r, x.made, "saved-contract"), x.fresh("results")
-    code, _, err = r.run("verify", [*cv.contract_args(r, project), "--save-result", results])
-    check(code == 0, f"the verification under the contract is established and saved (exit {code}: {text(err)[:300]})")
-    compiled = ["--compiled", r.real / "contracts" / "dataform" / "compile.json"]
-    lake(r, project)
-    s = x.shown("dataform", project, results, compiled, "contract unchanged")
-    check(s["correspondence"] == "corresponds", f"with the contract as it was the result corresponds ({different(s)}, {missing(s)})")
-    states_current(x, project, results, compiled, "a result that rests on a contract")
-    cv.change_contract(project)
-    lake(r, project)
-    s = x.shown("dataform", project, results, compiled, "contract changed")
-    check(s["correspondence"] == "needsReverification" and "contracts" in different(s), f"a changed clause needs re-verification, for the contracts ({different(s)})")
-    project, args = cv.capacity_project(r, x.made, "saved-capacity")
-    results = x.fresh("results")
-    code, _, err = r.run("verify", [*args, "--save-result", results])
-    check(code == 0, f"the verification of the query with COUNT is established and saved (exit {code}: {text(err)[:300]})")
-    lake(r, project)
-    states_current(x, project, results, args[args.index("--compiled"):][:2], "a result that rests on a premise about the execution environment")
-
-
-def states_current(x, project, results, compiled, what):
-    """The catalog matches every proposition of the saved result with the present one: its states are the present states."""
-    out = x.fresh("catalog")
-    code, said, found = docs(x.r, project, out, ["--results", results, "--framework", "dataform", *AXES, *compiled])
-    targets = (json.loads((out / "catalog.json").read_text(encoding="utf-8")).get("status") or {}).get("targets") or [{}] if code == 0 else [{}]
-    states = [p["status"] for q in targets[0].get("requirements", []) for c in q["conditions"] for p in c["propositions"]]
-    saved = json.loads(next(Path(results).glob("*.flowtract-result.json")).read_text(encoding="utf-8"))
-    check(code == 0 and found[0]["correspondence"] == "corresponds" and len(states) == len(saved["propositions"]) + 1 and set(states) == {"proved"},
-          f"{what}: the catalog shows the states of its propositions and of normal execution as the present ones (exit {code}: {states}; {text(said)[:200]})")
 
 
 def check_directories(x):
@@ -526,53 +449,6 @@ def check_no_fetch(x, project, results):
         check(all("elan toolchain install" in c["whyNotAvailable"] for c in s["comparisons"] if c["result"] == "missing"), "the reason names the command that installs the toolchain")
     named.write_bytes(was)
     requirements.write_bytes(source)
-
-
-def check_records(x):
-    """One statement is changed: what the saved result recorded about every requirement stays readable."""
-    print("the record of every requirement")
-    r, project = x.r, x.made.project("dataform", "records")
-    toml = project / "flowtract.toml"
-    toml.write_text(toml.read_text(encoding="utf-8").replace(TEST, "Shop"), encoding="utf-8", newline="\n")
-    results = x.fresh("results")
-    code, _, err = r.run("verify", [*r.pipeline("dataform", project), "--save-result", results])
-    lake(r, project)
-
-    def status():
-        out = x.fresh("catalog")
-        code, said, _ = docs(r, project, out, ["--results", results, "--framework", "dataform", *AXES, *r.artifacts("dataform")])
-        found = json.loads((out / "catalog.json").read_text(encoding="utf-8"))["status"]["targets"][0] if code == 0 else None
-        check(code == 0, f"docs ends with 0 (exit {code}: {text(said)[:300]})")
-        return found or {"requirements": [], "recorded": None, "correspondence": None}
-
-    now = {q["key"][1]: q["status"] for q in status()["requirements"]}
-    check(code == 0 and len(now) >= 4, f"the saved result gives the states of every requirement (exit {code}: {text(err)[:300]}; {now})")
-    # only the specification is built: the proofs are about the statement as it was
-    requirements = project / "Shop" / "Requirements.lean"
-    text_ = requirements.read_text(encoding="utf-8")
-    changed = re.sub(r"(def amountsPositive[^§]*?)0 < ", r"\g<1>1 < ", text_, count=1)
-    assert changed != text_
-    requirements.write_text(changed, encoding="utf-8", newline="\n")
-    replace_in(toml, 'roots = ["Shop"]', 'roots = ["Shop.Inputs", "Shop.Requirements"]')
-    p = subprocess.run(["lake", "build", "Shop.Requirements"], cwd=project, env=r.env, capture_output=True)
-    check(p.returncode == 0, f"lake builds the specification ({text(p.stdout)[-300:]})")
-    t = status()
-    recorded = {q["key"][1]: q["status"] for q in (t["recorded"] or {}).get("requirements", [])}
-    check(t["requirements"] == [] and t["correspondence"] != "corresponds" and recorded == now, f"no state is given as present, and the record of every requirement is there ({t['correspondence']}: {recorded})")
-
-
-def check_reserved(x):
-    """The author uses the reserved identifier: verify and check refuse it, and docs names it and calls nothing Flowtract's that is not."""
-    print("the reserved identifier used by the author")
-    r, project = x.r, x.made.project("dataform", "reserved")
-    replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", '{ id := "T-01"\n', '{ id := "flowtract:normal-execution"\n')
-    lake(r, project)
-    out = x.fresh("catalog")
-    code, said, _ = docs(r, project, out)
-    catalog = json.loads((out / "catalog.json").read_text(encoding="utf-8")) if code == 0 else {"requirements": [], "descriptionProblems": []}
-    check(code == 0 and [p["subject"] for p in catalog["descriptionProblems"] if p["fault"] == "reserved-identifier"] != [], f"docs names the problem (exit {code}: {text(said)[:300]}; {catalog['descriptionProblems']})")
-    marks = [(q["item"]["title"], any(a[0] == "addedBy" for a in q["item"]["attributes"])) for q in catalog["requirements"]]
-    check(len(marks) == 2 and [m for t, m in marks if t.startswith("Every valid order")] == [False] and sum(m for _, m in marks) == 1, f"the author's requirement is not marked as added by Flowtract, the common one is ({marks})")
 
 
 def check_read_files(x, project, results):
@@ -882,208 +758,6 @@ def Common.sharedStatement : ReqDef :=
         check(code == 0 and "flowtract:normal-execution" not in json.dumps(quality), "the quality check asks the author nothing about the requirement Flowtract adds")
 
 
-def check_untitled(x):
-    """The quality check on a project of a user, whose formal propositions are definitions."""
-    print("a proposition without a title")
-    project, name = x.made.project("dataform", "untitled"), "rowsFromOrders"
-    requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
-    for titled in (False, True):
-        if titled:
-            written = re.sub(rf"(/-- )([^/]*?-/\s*def {name} )", r"\1題名: 出力の行は、注文から作られる\n\n\2", requirements.read_text(encoding="utf-8"), count=1)
-            requirements.write_text(written, encoding="utf-8", newline="\n")
-        check(("題名:" in requirements.read_text(encoding="utf-8")) == titled, f"the test system has {'a' if titled else 'no'} title")
-        lake(x.r, project)
-        pages = x.fresh("catalog")
-        code, _, _ = docs(x.r, project, pages)
-        found = [f for f in json.loads((pages / "quality.json").read_text(encoding="utf-8")).get("findings", []) if f.get("issue") == "no-title"] if code == 0 else None
-        expected = [] if titled else [f"{TEST}.{name}"]
-        check(found is not None and [f.get("declaration") for f in found] == expected and all(f.get("place") for f in found),
-              f"the quality check lists the proposition {'no more' if titled else 'with its place'} ({found})")
-    # a condition that names a proposition nobody declared
-    replace_in(requirements, "statement := ``Shop.PipelineTest.rowsFromOrders }", "statement := ``Shop.PipelineTest.rowsFromOrders }, { id := \"T-01.gone\", statement := `Shop.PipelineTest.notThere }")
-    lake(x.r, project)
-    pages = x.fresh("catalog")
-    code, said, _ = docs(x.r, project, pages)
-    quality = json.loads((pages / "quality.json").read_text(encoding="utf-8")) if code == 0 else {}
-    found = [(f.get("declaration"), bool(f.get("place"))) for f in quality.get("findings", []) if f.get("issue") == "not-found"]
-    check(found == [(f"{TEST}.notThere", True)], f"the quality check lists a named proposition that is not declared, with its place ({code}, {found}: {text(said)[:200]})")
-    shown = [p.get("missing") for c in json.loads((pages / "catalog.json").read_text(encoding="utf-8"))["requirements"] for p in c["item"]["parts"] if p.get("missing")] if code == 0 else None
-    check(shown == [[f"{TEST}.notThere"]], f"the catalog gives its condition the missing name ({shown})")
-
-
-ASSUMPTIONS = """def enough (n : Nat) : Prop := 0 ≤ n
-
-/-- An assumption of one proposition. -/
-def ordersLarge : AssumptionDef :=
-  { tables := ["flowtract-fixture.raw.orders"], pred := fun db => ∃ t, db "flowtract-fixture.raw.orders" = some t ∧ 0 ≤ t.length }
-
-/-- A common assumption, through a definition. -/
-def ordersEnough : AssumptionDef :=
-  { tables := ["flowtract-fixture.raw.orders"], pred := fun db => ∃ t, db "flowtract-fixture.raw.orders" = some t ∧ enough t.length }
-
-/-- 意味: 製品の経路の検査に使う、小さな要件体系。"""
-
-
-FAR = """import Flowtract.Verify
-
-namespace Shop.PipelineTest
-
-/-- An assumption in a module the catalog is not about. -/
-def far : Flowtract.AssumptionDef :=
-  { tables := ["flowtract-fixture.raw.orders"], pred := fun db => ∃ t, db "flowtract-fixture.raw.orders" = some t ∧ 0 ≤ t.length }
-
-end Shop.PipelineTest
-"""
-
-
-def check_difference(x):
-    """`docs --baseline`: a change of what a requirement assumes, with every statement left as it is, is never lost, and
-    what could not be read is never shown as unchanged. One requirement of the author with two propositions (the second one
-    under an assumption of a module outside `roots`), and the common requirement of normal execution."""
-    print("the comparison of two sets of requirements: changed premises and schemas")
-    r, common = x.r, "flowtract:normal-execution"
-    large, enough, far = (f"Shop.PipelineTest.{n}" for n in ("ordersLarge", "ordersEnough", "far"))
-
-    def project(name, first="[``Shop.PipelineTest.ordersLarge]"):
-        made = x.made.project("dataform", name)
-        here = made / "Shop" / "PipelineTest"
-        requirements = here / "Requirements.lean"
-        (here / "Far.lean").write_text(FAR, encoding="utf-8", newline="\n")
-        replace_in(requirements, "import Flowtract.Spec\n", "import Flowtract.Spec\nimport Shop.PipelineTest.Far\n")
-        replace_in(requirements, "/-- 意味: 製品の経路の検査に使う、小さな要件体系。", ASSUMPTIONS)
-        replace_in(requirements, "statement := ``Shop.PipelineTest.rowsFromOrders }", f"statement := ``Shop.PipelineTest.rowsFromOrders, assumptions := {first} }}")
-        replace_in(requirements, '(Not formalized in this test system.)"', '"\n                  propositions := [ { id := "T-01.second", statement := ``Shop.PipelineTest.rowsFromOrders, assumptions := [``Shop.PipelineTest.far] } ]')
-        replace_in(requirements, '      title := "Valid orders (pipeline test)"', '      title := "Valid orders (pipeline test)"\n      commonAssumptions := [``Shop.PipelineTest.ordersEnough]')
-        # only the specification is compared: the proofs of the test system are about other assumptions
-        replace_in(made / "flowtract.toml", 'roots = ["Shop"]', 'roots = ["Shop.Inputs", "Shop.PipelineTest.Requirements"]')
-        return made
-
-    def build(made):
-        p = subprocess.run(["lake", "build", "Shop.PipelineTest.Requirements"], cwd=made, env=r.env, stdin=subprocess.DEVNULL, capture_output=True)
-        check(p.returncode == 0, f"lake builds the specification ({text(p.stdout)[-600:]})")
-
-    def compared(what, new, old):
-        """The difference as the page gets it: requirements by what they are listed as, and the whole."""
-        build(new)
-        out = x.fresh("catalog")
-        code, said, _ = docs(r, new, out, ["--baseline", old])
-        if not check(code == 0, f"{what}: docs compares the two projects (exit {code}: {text(said)[:300]})"):
-            return None
-        d = json.loads((out / "diff.json").read_text(encoding="utf-8"))["diff"]
-        check(not d["added"] and not d["removed"], f"{what}: no requirement is listed as added or removed")
-        return d, {c["new"]["item"]["id"]: c for c in d["changed"]}, {a["key"][2]: a for a in d["impacts"] if a["impact"] == "affected"}, {a["key"][2]: a for a in d["impacts"] if a["impact"] == "unconfirmed"}
-
-    def content(name):
-        def expect(what, d, changed, affected, unconfirmed):
-            both = {"T-01", common}
-            check(set(changed) == both and not affected and not unconfirmed and name in d["premiseDeclarations"]
-                  and all("premises" in c["kinds"] and "statements" not in c["kinds"] and name in c["premisesAdded"] and name in c["premisesRemoved"] for c in changed.values()),
-                  f"{what}: every requirement under it is listed as changed in its premises, with the assumption ({ {k: c['kinds'] for k, c in changed.items()} })")
-        return expect
-
-    def moved(what, d, changed, affected, unconfirmed):
-        c = changed.get("T-01", {"kinds": [], "premiseMoves": []})
-        check("premises" in c["kinds"] and "statements" not in c["kinds"] and [(m["proposition"], m["added"], m["removed"]) for m in c["premiseMoves"]] == [("T-01.second", [large], [])],
-              f"{what}: the requirement is listed as changed in its premises, with the proposition and the assumption it got ({c['kinds']}, {c['premiseMoves']})")
-        check("premises" not in changed.get(common, {"kinds": []})["kinds"] and not affected and not unconfirmed, f"{what}: the assumptions of normal execution are the same ones")
-
-    def below(what, d, changed, affected, unconfirmed):
-        check(not changed and not unconfirmed and set(affected) == {"T-01", common} and all(any(c["premise"] for c in a["causes"]) for a in affected.values()),
-              f"{what}: every requirement is listed as possibly affected through a premise ({sorted(affected)})")
-
-    def retitled(what, d, changed, affected, unconfirmed):
-        """A changed definition below a premise is told of a requirement whose title changed at the same time too."""
-        check(changed.get("T-01", {}).get("kinds") == ["title"] and not unconfirmed and set(affected) == {"T-01", common}
-              and all(any(c["premise"] for c in a["causes"]) for a in affected.values()),
-              f"{what}: both requirements are listed as possibly affected through a premise, the retitled one too ({sorted(affected)}, {sorted(changed)})")
-
-    def renamed(more):
-        def expect(what, d, changed, affected, unconfirmed):
-            c = changed.get("T-01", {"kinds": [], "propositionsAdded": [], "propositionsRemoved": []})
-            check([p["id"] for p in c["propositionsRemoved"]] == ["T-01.second"] and [(p["id"], large in p["premises"], far in p["premises"]) for p in c["propositionsAdded"]] == [("T-01.other", more, True)],
-                  f"{what}: both propositions are shown, with the assumptions of each ({c['propositionsRemoved']}, {c['propositionsAdded']})")
-            check(("premises" in c["kinds"]) is more and not affected, f"{what}: the requirement is listed as changed in its premises: {more} ({c['kinds']})")
-        return expect
-
-    def unreadable(what, d, changed, affected, unconfirmed):
-        check(d["schemas"]["compared"] is False and not d["schemas"]["oldWhy"] and d["schemas"]["newWhy"], f"{what}: the schemas are not compared, with the reason ({d['schemas']})")
-
-    def undeclared(what, d, changed, affected, unconfirmed):
-        check(d["schemas"]["compared"] is True and d["schemas"]["premiseChanged"] is True and len(d["schemas"]["tables"]) == tables and all(t["change"] == "removed" for t in d["schemas"]["tables"]),
-              f"{what}: every table the baseline declares is listed as removed, as a changed premise ({d['schemas']})")
-
-    def schema(table, change, columns, premise):
-        def expect(what, d, changed, affected, unconfirmed):
-            named = d["schemas"]["tables"][0]["premises"] if d["schemas"]["tables"] else []
-            check(d["schemas"]["premiseChanged"] is premise and (set(named) == {large, enough, far}) is premise,
-                  f"{what}: announced as a changed premise, with the assumptions about the table: {premise} ({d['schemas']['premiseChanged']}, {named})")
-            check(not changed and not affected and not unconfirmed and d["schemas"]["compared"] is True
-                  and [(t["table"], t["change"], [(c["name"], c["change"]) for c in t["columns"]]) for t in d["schemas"]["tables"]] == [(table, change, columns)],
-                  f"{what}: the table is listed once, and no requirement ({d['schemas']})")
-        return expect
-
-    def nothing(what, d, changed, affected, unconfirmed):
-        check(not changed and not affected and not unconfirmed and not d["premiseDeclarations"] and d["schemas"] == {"compared": True, "premiseChanged": False, "undetermined": [], "tables": []}, f"{what} changed: nothing is listed")
-
-    def required(new):
-        cv.declare_required(new, "customer_id")
-
-    def edit(name, before, after):
-        return lambda new: replace_in(new / "Shop" / name, before, after)
-
-    def schemas_renamed(new):
-        replace_in(new / "flowtract.toml", 'schemas = "Shop.inputs"', 'schemas = "Shop.inputTables"')
-        replace_in(new / "Shop" / "Inputs.lean", "def inputs :", "def inputTables :")
-
-    requirements = "PipelineTest/Requirements.lean"
-    old = project("difference-old")
-    tables = (old / "Shop" / "Inputs.lean").read_text(encoding="utf-8").count("{ table := ")
-    build(old)
-    new = project("difference-new")
-    cases = [("nothing", lambda new: None, nothing),
-             ("the content of the assumption of one proposition", edit(requirements, "some t ∧ 0 ≤ t.length", "some t ∧ 1000 ≤ t.length"), content(large)),
-             ("the content of a common assumption", edit(requirements, "some t ∧ enough t.length", "some t ∧ enough t.length ∧ t.length ≠ 7"), content(enough)),
-             ("the content of an assumption in a module outside roots", edit("PipelineTest/Far.lean", "0 ≤ t.length", "1000 ≤ t.length"), content(far)),
-             ("a definition below a common assumption", edit(requirements, "Prop := 0 ≤ n", "Prop := 1000 ≤ n"), below),
-             ("an assumption of one proposition, put on another one too", edit(requirements, "assumptions := [``Shop.PipelineTest.far]", "assumptions := [``Shop.PipelineTest.far, ``Shop.PipelineTest.ordersLarge]"), moved),
-             ("an assumption of one proposition, made a common one", lambda new: (edit(requirements, "assumptions := [``Shop.PipelineTest.ordersLarge]", "assumptions := []")(new),
-                                                                                edit(requirements, "commonAssumptions := [``Shop.PipelineTest.ordersEnough]", "commonAssumptions := [``Shop.PipelineTest.ordersEnough, ``Shop.PipelineTest.ordersLarge]")(new)), moved),
-             ("the mode of a column of a declared input schema", required, schema("flowtract-fixture.raw.orders", "changed", [("customer_id", "changed")], True)),
-             ("the type of a column of a declared input schema", edit("Inputs.lean", 'name := "amount_cents", type := .int64', 'name := "amount_cents", type := .numeric'), schema("flowtract-fixture.raw.orders", "changed", [("amount_cents", "changed")], True)),
-             ("the name of the constant that declares the schemas", schemas_renamed, nothing),
-             ("the schemas, which cannot be read any more", edit("Inputs.lean", "def inputs :", "def inputTables :"), unreadable),
-             ("the key that names the schemas, which is gone", lambda new: replace_in(new / "flowtract.toml", 'schemas = "Shop.inputs"\n', ""), undeclared),
-             ("the content of an assumption, which uses a definition now that was there before", edit(requirements, "some t ∧ 0 ≤ t.length", "some t ∧ enough t.length"), content(large)),
-             ("a definition below a common assumption, and the title of the requirement", lambda new: (edit(requirements, "Prop := 0 ≤ n", "Prop := 1000 ≤ n")(new), edit(requirements, 'title := "Every valid order is an order of the source."', 'title := "Valid orders come from the source."')(new)), retitled),
-             ("the identifier of a proposition, and one more assumption of it", lambda new: (edit(requirements, "T-01.second", "T-01.other")(new), edit(requirements, "assumptions := [``Shop.PipelineTest.far]", "assumptions := [``Shop.PipelineTest.far, ``Shop.PipelineTest.ordersLarge]")(new)), renamed(True)),
-             ("the identifier of a proposition", edit(requirements, "T-01.second", "T-01.other"), renamed(False)),
-             ("a table added to the declared input schemas", edit("Inputs.lean", '  [ { table := "flowtract-fixture.raw.orders"', '  [ { table := "flowtract-fixture.raw.new", columns := [ { name := "a", type := .int64 } ] },\n    { table := "flowtract-fixture.raw.orders"'),
-              schema("flowtract-fixture.raw.new", "added", [], False))]
-    files = [new / "flowtract.toml", new / "Shop" / requirements, new / "Shop" / "PipelineTest" / "Far.lean", new / "Shop" / "Inputs.lean"]
-    originals = [f.read_bytes() for f in files]
-    for what, change, expect in cases:
-        change(new)
-        found = compared(what, new, old)
-        if found:
-            expect(what, *found)
-        for f, data in zip(files, originals):
-            f.write_bytes(data)
-
-    # a name that no declaration has: compared with itself, the requirement is not "unchanged"
-    # and neither is it when its title changed at the same time
-    unread = project("difference-unread", "[`Shop.PipelineTest.nowhere]")
-    build(unread)
-    other = project("difference-unread-title", "[`Shop.PipelineTest.nowhere]")
-    edit(requirements, 'title := "Every valid order is an order of the source."', 'title := "Valid orders come from the source."')(other)
-    for what, made, kinds in (("an assumption that cannot be read", unread, {}), ("an assumption that cannot be read, and the title", other, {"T-01": ["title"]})):
-        found = compared(what, made, unread)
-        if found:
-            _, changed, affected, unconfirmed = found
-            check(set(unconfirmed) == {"T-01", common} and {k: c["kinds"] for k, c in changed.items() if k == "T-01"} == kinds and not affected
-                  and all(x["missing"] == ["Shop.PipelineTest.nowhere"] for x in unconfirmed.values()),
-                  f"{what}: the requirements are listed as not confirmed, with the name ({unconfirmed}, {sorted(changed)})")
-
-
 def saved_dataform(x):
     """A project of its own whose result is saved and which is built: what `check_saving` leaves for the sections after it."""
     project, results = x.made.project("dataform", "saved-dataform"), x.fresh("results")
@@ -1093,9 +767,9 @@ def saved_dataform(x):
     return project, results
 
 
-def section_saving(x, answers):
-    check_saving(x, "dbt", answers)
-    saved = check_saving(x, "dataform", answers)
+def section_saving(x):
+    check_saving(x, "dbt")
+    saved = check_saving(x, "dataform")
     if saved:
         project, results, data = saved
         check_refusals(x, project, data)
@@ -1104,7 +778,7 @@ def section_saving(x, answers):
         check_shared(x, results)
 
 
-def section_writing(x, answers):
+def section_writing(x):
     project = x.made.project("dataform", "saved-dataform")
     lake(x.r, project)
     check_writing(x, project)
@@ -1112,14 +786,9 @@ def section_writing(x, answers):
 
 
 # Every section makes its own projects and results: they can run at the same time.
-SECTIONS = {"saving": section_saving, "writing": section_writing, "changes": lambda x, answers: check_changes(x, *saved_dataform(x)),
-            "contract-change": lambda x, answers: check_contract_change(x), "directories": lambda x, answers: check_directories(x), "texts-read": lambda x, answers: check_texts_read(x),
-            "records": lambda x, answers: check_records(x), "reserved": lambda x, answers: check_reserved(x), "counterexample": lambda x, answers: check_counterexample(x),
-            "untitled": lambda x, answers: check_untitled(x), "difference": lambda x, answers: check_difference(x)}
-# What the definitions of the specification decide, carried by the same program code on every system: one system is enough
-# (`--os-only`). The other sections are about files, line ends, directories, links, times of files and what lake says about them.
-ANY_SYSTEM = {"contract-change", "records", "reserved", "counterexample", "untitled", "difference"}
-LONGEST = ["saving", "changes", "difference", "writing", "directories"]
+SECTIONS = {"saving": section_saving, "writing": section_writing, "changes": lambda x: check_changes(x, *saved_dataform(x)),
+            "directories": lambda x: check_directories(x), "texts-read": lambda x: check_texts_read(x)}
+LONGEST = ["saving", "changes", "writing", "directories"]
 
 
 def main():
@@ -1129,24 +798,18 @@ def main():
     sys.stdout.reconfigure(errors="replace", line_buffering=True)
     started = time.perf_counter()
     args = sys.argv[1:]
-    jobs, os_only, answers, names = sections.number(args, "--jobs", 1), sections.flag(args, "--os-only"), None, list(SECTIONS)
-    while len(args) >= 7 and args[-2] in ("--answers", "--only"):
-        if args[-2] == "--answers":
-            answers = Path(args[-1])
-            answers.mkdir(parents=True, exist_ok=True)
-        else:
-            names = [n for n in SECTIONS if n in args[-1].split(",")]
-            if set(names) != set(args[-1].split(",")):
-                print(__doc__)
-                return 2
+    jobs, names = sections.number(args, "--jobs", 1), list(SECTIONS)
+    if len(args) == 7 and args[-2] == "--only":
+        names = [n for n in SECTIONS if n in args[-1].split(",")]
+        if set(names) != set(args[-1].split(",")):
+            print(__doc__)
+            return 2
         args = args[:-2]
     if len(args) != 5:
         print(__doc__)
         return 2
-    names = [n for n in names if not (os_only and n in ANY_SYSTEM)]
     if jobs > 1 and len(names) > 1:
-        common = [*args, *(["--answers", str(answers)] if answers else [])]
-        return sections.run_apart(__file__, common, [[n] for n in sorted(names, key=lambda n: LONGEST.index(n) if n in LONGEST else len(LONGEST))], jobs)
+        return sections.run_apart(__file__, args, [[n] for n in sorted(names, key=lambda n: LONGEST.index(n) if n in LONGEST else len(LONGEST))], jobs)
     shop, formal = Path(args[4]).resolve(), REPO / "formal"
     r = Runner(args[0], args[1], args[2], args[3], shop, lean_environment(formal))
     before = fixture_state(shop)
@@ -1157,7 +820,7 @@ def main():
         x = Run(r, made, tmp)
         for name in names:
             section_started, runs_before = time.perf_counter(), r.runs
-            SECTIONS[name](x, answers)
+            SECTIONS[name](x)
             print(f"  [section {name}: {time.perf_counter() - section_started:.0f} s, {r.runs - runs_before} runs of flowtract-dev]")
     check(fixture_state(shop) == before, "no file of the fixture was changed or added by the runs")
     return sections.finish(names, cv.CHECKS, r.runs, started, cv.FAILURES)

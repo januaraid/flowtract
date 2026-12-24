@@ -2,6 +2,30 @@ DIAGNOSIS DELIVERED; NOTHING WAS VERIFIED. A table "within the technical range" 
 
 Read: dataform 3.2.1, 7 table, 3 view, 9 incremental table, 1 materialized view, 1 table compiled at run time, 2 operation, 3 test or assertion; 3 external input table(s), 0 read without a schema
 
+IN SHORT
+Final tables: 17 (tables and views no other table or view reads)
+  2  within the range: the SQL can be converted (nothing is proved by this)
+  15  outside the range: a feature this version does not support
+All tables and views: 4 of 21 within the range
+
+WHAT TO DO NEXT (in the order in which one step can depend on another, not by importance)
+- These nodes use a feature this version does not support; the details of each node say which. Report it. Do not rewrite the SQL only to get past it.
+      flowtract-fixture.staging.stg_orders
+      flowtract-fixture.mart.disabled_table
+      flowtract-fixture.mart.orders_with_ops
+      flowtract-fixture.mart.op_customer_snapshot
+      flowtract-fixture.mart.orders_current
+      flowtract-fixture.staging.order_events_log
+      flowtract-fixture.mart.daily_revenue_mv
+      flowtract-fixture.mart.events_incremental_ops
+      flowtract-fixture.mart.events_insert_overwrite
+      flowtract-fixture.mart.events_merge_predicates
+      … 17 in all; --format json lists them
+- For these final tables requirements can be written now: flowtract init, then flowtract instruct --task formalize. Whether a requirement can be proved is not known yet.
+      flowtract-fixture.mart.js_defined_table
+      flowtract-fixture.mart.customer_revenue
+
+DETAILS
 Final tables (17 of 21 tables and views):
   flowtract-fixture.mart.orders_current — unsupported feature [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.daily_revenue_mv — unsupported feature [2 node(s) with obstacles, of 3 in its closure]

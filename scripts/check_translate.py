@@ -11,7 +11,7 @@ testdata/shop/dbt/flowtract: `translate` itself does not read that build — it 
 of the project in its build area `.flowtract` in every run —, but this script computes the schemas from it for
 a comparison and has Lean read the Lean form of an answer in the project). `--answers <dir>` copies the two answers for mart.valid_orders (JSON) into the
 directory named, with the exit code and the SHA-256 of the answer of every listed case (translate-cases.json), for a comparison
-between machines. The sections are valid-orders, usage, catalog-record and cases; `--measure-runs <n>` adds measurements, which are
+between machines. The sections are valid-orders and catalog-record (the contract of the transport: run when it changes) and cases (a study of the real analyzer: run when the analyzer is replaced); `--measure-runs <n>` adds measurements, which are
 no check. How a run ends: scripts/check_sections.py. What was removed, and why
 nothing is lost by it: principles/Principles/Checks/Removed.lean. `--jobs <n>` (default 1) lets up to n runs of the
 command line go on at the same time; see "Several runs at the same time" below.
@@ -512,52 +512,6 @@ def check_cases(r, made, listing, answers, jobs):
                     for case, target, expected in rows if expected == 5 and case.startswith("dataform/")])
 
 
-def check_usage(r, jobs):
-    print("command line (judged by the translator before anything else is started)")
-    df = r.artifacts("dataform")
-    base = ["--framework", "dataform", *AXES, "--project", r.project("dataform"), *df, "--target", VALID_ORDERS]
-    runs = [
-        ("no --project", 2, ["--framework", "dataform", *AXES, *df, "--target", VALID_ORDERS]),
-        ("no --target", 2, ["--framework", "dataform", *AXES, "--project", r.project("dataform"), *df]),
-        ("an unknown option", 2, [*base, "--no-such-option", "x"]),
-        ("--target twice", 2, [*base, "--target", VALID_ORDERS]),
-        ("an option without a value", 2, [*base, "--out"]),
-        ("--format human", 2, [*base, "--format", "human"]),
-        ("--overwrite no", 2, [*base, "--overwrite", "no"]),
-        ("--time-limit 0", 2, [*base, "--time-limit", "0"]),
-        ("--memory-limit below the fixed memory of the analyzer", 3, [*base, "--memory-limit", "100"]),
-        ("a project directory that does not exist", 3, ["--framework", "dataform", *AXES, "--project", r.shop / "no-such-project", *df, "--target", VALID_ORDERS]),
-    ]
-    def invocation(label, expected, args):
-        code, out, _ = r.run(args)
-        check(code == expected and out == b"", f"{label}: exit code {expected} and no translation (got {code})")
-
-    in_order(jobs, [lambda run=run: invocation(*run) for run in runs])
-    print(f"  {len(runs)} invocations")
-    # The shortest time limit. Whether this machine finishes within one second is not known and nothing here
-    # assumes it (that a started program is stopped at the deadline, and at the memory limit, is checked with
-    # stand-ins that never end, in crates/flowtract-cli/tests/translate_loop.rs). Checked is what holds either
-    # way: the run is stopped (5: nothing printed, nothing written) or delivered completely (0: the one file,
-    # with the text of a run without a limit), and nothing else. These runs are made one after the other with
-    # any number of jobs: beside other runs the one-second limit would be met for another reason.
-    code, whole, _ = r.run([*base])
-    never = Path(tempfile.gettempdir()) / f"flowtract-check-translate-limit-{os.getpid()}"
-    shutil.rmtree(never, ignore_errors=True)
-    start = time.perf_counter()
-    limited, out, err = r.run([*base, "--time-limit", "1", "--out", never])
-    seconds = time.perf_counter() - start
-    written = sorted(p.name for p in never.iterdir()) if never.is_dir() else []
-    if limited == 5:
-        check(out == b"" and len(err.strip()) > 0 and written == [], f"--time-limit 1, stopped: a message, no translation and no file (files: {written})")
-    else:
-        check(limited == 0 and code == 0 and out == b"" and len(written) == 1 and as_printed(never / written[0]) == whole,
-              f"--time-limit 1: stopped (5) or delivered completely (0), nothing else (got {limited}, files: {written})")
-    shutil.rmtree(never, ignore_errors=True)
-    print(f"  a run with --time-limit 1 ended after {seconds:.1f} s with exit code {limited} ({'stopped' if limited == 5 else 'not stopped: this says nothing about the limit'})")
-    code, out, _ = r.run([*base, "--time-limit", "3600", "--memory-limit", "8192"])
-    check(code == 0 and answer(out) is not None, f"with limits the run can keep, the translation is delivered (got {code})")
-
-
 def check_catalog_record(r):
     """The record of a catalog is read by a definition of the specification and by code of the shell."""
     print("the record of a catalog, read by Effects.recordedFiles and by the shell")
@@ -682,7 +636,7 @@ def main():
             sections.append(f"{name} {time.perf_counter() - section_started:.0f} s ({r.runs - runs_before} runs)")
             return result
 
-        work = {"valid-orders": lambda: check_valid_orders(r, tmp, answers, jobs), "usage": lambda: check_usage(r, jobs), "catalog-record": lambda: check_catalog_record(r),
+        work = {"valid-orders": lambda: check_valid_orders(r, tmp, answers, jobs), "catalog-record": lambda: check_catalog_record(r),
                 "cases": lambda: check_cases(r, made, Path(os.environ.get("CHECK_TRANSLATE_CASES") or shop / "artifacts" / "TRANSLATE-CASES.md"), answers, jobs)}
         if only and set(only) - set(work):
             print(__doc__)

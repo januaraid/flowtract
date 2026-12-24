@@ -298,7 +298,7 @@
    "bytes": 637952376},
   null],
  "options": [{"values": ["yes"], "name": "plan"}, {"values": null, "name": "archive"}, {"values": null, "name": "time-limit"}, {"values": ["human", "json"], "name": "format"}],
- "generated": "from formal/Flowtract/Provision.lean; do not edit (Provision/Document.lean says how it is written)",
+ "generated": "from formal/Flowtract/Provision.lean; do not edit (formal/scripts/WriteTables.lean writes it)",
  "failures":
  {"writeFailed":
   {"remedy":

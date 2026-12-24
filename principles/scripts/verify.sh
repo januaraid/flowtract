@@ -11,6 +11,7 @@ if grep -rnE '\bsorry\b|\badmit\b|^\s*axiom\b|native_decide|\bunsafe\b|debug\.sk
 fi
 lake env lean scripts/Audit.lean
 "$(command -v python || command -v python3)" scripts/decide_cases.py
-# one module at a time: given both at once, leanchecker of Lean 4.36.0 crashed (signal 11) on Windows
-for m in Principles.Statements Principles.Structure Principles.Decision.Proofs Principles.Decision.Table Principles.Decision.Report Principles.Checks.Proofs Principles.Checks.Table Principles.Checks.Removed; do lake env leanchecker "$m"; done
+# One process per module, four at a time: given two modules at once, leanchecker of Lean 4.36.0 crashed (signal 11) on Windows.
+printf 'Principles.%s\n' Statements Structure Decision.Proofs Decision.Table Decision.Report Checks.Proofs Checks.Table Checks.Removed |
+  xargs -P 4 -I M lake env leanchecker M
 echo "VERIFY principles: PASS"

@@ -19,7 +19,7 @@ The permission (`allowed`) is stated **per operation**:
 | `docs-site` | generated catalog data | the assembled catalog | nothing |
 | `init` | nothing but whether its files are already in the output directory | the files of a new project, each only where no file is (`Flowtract.Setup.init_writes_nothing_over`) | nothing |
 | `upgrade` | `lakefile.toml`, `lakefile.lean` (whether it is there) and `lean-toolchain` of the project | with `--apply yes` only, `lakefile.toml` and `lean-toolchain` of the project (`amend_only_upgrade_apply`) | nothing |
-| `setup` | whether a toolchain, elan and curl are there; an archive that is handed over | Flowtract's own directory for the user, or, through elan, one toolchain of elan (`Flowtract.Provision`, `provision_confined`) | elan or curl, for one toolchain, and not with `--plan yes` |
+| `setup` | whether a toolchain, elan and curl are there; an archive that is handed over | Flowtract's own directory for the user, or, through elan, one toolchain of elan (`setup_effects`, `Provision.writes_confined`) | elan or curl, for one toolchain, and not with `--plan yes` |
 
 Proved about the permission:
 

@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
 """Which checks a change needs, running them, and whether a stage of the development is over.
 
-    python scripts/checks.py plan   --stage work|push|pushed|phase|release [--base COMMIT]
+    python scripts/checks.py plan   --stage work|phase|release [--base COMMIT]
     python scripts/checks.py run    --stage S [--base COMMIT] [--only ID,ID] [--again]
     python scripts/checks.py status --stage S [--base COMMIT]     exit 0 only when nothing is open
-    python scripts/checks.py record ID [--part i/n] [--more=ARGS] one check, run by a workflow
+    python scripts/checks.py import DIR                           the records of another computer of ours
     python scripts/checks.py build                                the programs the checks start
-    python scripts/checks.py import RUN                           the records of a run on GitHub
     python scripts/checks.py self                                 the table against the files
 
-The table, the selection and the end of a stage are Lean (principles/Principles/Checks, run as
-`checks`); this script observes and carries out. `push` is what has to be over before `main` is
-published, `pushed` what GitHub does afterwards, `phase` the end of a phase.
+A check is asked for when a change can have broken what it looks at, never by a commit or a push
+(principle G-2, condition 8). The table, the selection and the end of a stage are Lean
+(principles/Principles/Checks, run as `checks`); this script observes and carries out. `--base` is
+the commit the phase began with (default: origin/main); before a push only the scan for
+confidential information is due, which is not here.
 
-A record names the content the check ran on: the identities git gives the files the check depends on
-(its own script, the toolchain files and its line of the table among them), as they are in the
-working directory. It is written only if that content is the same after the run. It says nothing
-about another content, and nothing here reuses a result inside the product's `verify`.
-Trusted: that the table names what a check depends on, that a built program belongs to the sources
+A record names the content the check is about: the identities git gives the files of its parts, as
+they are in the working directory. It is written only if that content is the same after the run, and
+it stands as long as that content does. It says nothing about another content, and nothing here
+reuses a result inside the product's `verify`.
+Trusted: that the table names what can break a contract, that a built program belongs to the sources
 (lake and cargo decide; `run` builds first), and the computer the check ran on. Line ends that git
 converts are not part of an identity. A run that was interrupted leaves no record.
 Records and logs: out/checks/ (not in git). Exit: 0; 1 something is open or failed; 2 wrong use.
@@ -42,8 +43,6 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "out/checks"
 EXE = ".exe" if os.name == "nt" else ""
 SYSTEM = {"Windows": "Windows x86_64", "Linux": "Linux x86_64", "Darwin": "macOS arm64"}.get(platform.system(), "")
-# formal modules whose imports are not followed, with the reason in the table (Principles.Checks.parts)
-HASHES_ONLY = {"Generator.Formal"}
 
 
 def git(*args):
@@ -80,44 +79,20 @@ def tree():
     return ids
 
 
-def modules(paths):
-    """{module of formal/: (path, the modules of formal/ it imports)}"""
-    mods = {p[len("formal/"):-len(".lean")].replace("/", "."): p for p in paths if p.startswith("formal/") and p.endswith(".lean")}
-    out = {}
-    for m, p in mods.items():
-        text = (ROOT / p).read_text(encoding="utf-8")
-        out[m] = (p, [x for x in re.findall(r"^\s*(?:public\s+|meta\s+)*import\s+(?:all\s+)?([\w.«»]+)", text, re.M) if x in mods])
-    return out
-
-
-def closure(mods, roots):
-    seen, todo = set(), list(roots)
-    while todo:
-        m = todo.pop()
-        if m not in mods:
-            sys.exit(f"the table names the module {m}, which does not exist")
-        if m not in seen:
-            seen.add(m)
-            todo += [] if m in HASHES_ONLY else mods[m][1]
-    return sorted(mods[m][0] for m in seen)
-
-
 class State:
     def __init__(self):
         self.table = lean("table")
         self.checks = {c["id"]: c for c in self.table["checks"]}
         self.ids = tree()
-        mods = modules(self.ids)
-        self.found = {p["id"]: closure(mods, p["roots"]) for p in self.table["parts"] if p["roots"]}
         first = self.ask("work", [], {}, [])
         self.files, self.unplaced = first["files"], first["unplaced"]
 
     def ask(self, stage, changed, subjects, records, paths=None):
-        return lean("judge", {"found": self.found, "paths": sorted(self.ids) if paths is None else paths, "stage": stage,
+        return lean("judge", {"paths": sorted(self.ids) if paths is None else paths, "stage": stage,
                               "changed": changed, "subjects": subjects, "records": records})
 
     def subject(self, check):
-        h = hashlib.sha256(json.dumps(self.checks[check], sort_keys=True, ensure_ascii=False).encode())
+        h = hashlib.sha256(check.encode())
         # a file of no part: its effect is not known, so it belongs to every check
         for p in sorted({*self.files[check], *self.unplaced}):
             h.update(f"\n{self.ids[p]} {p}".encode())
@@ -130,31 +105,13 @@ class State:
 
 
 def records():
-    """All records in the order the runs ended; parts of one run are one record when all are there."""
-    out, parts = [], {}
-    for f in (OUT / "records").glob("*.json"):
-        r = json.loads(f.read_text(encoding="utf-8"))
-        if r.get("part"):
-            parts.setdefault((r["check"], r["system"], r["subject"], r["run"]), []).append(r)
-        else:
-            out.append(r)
-    for rs in parts.values():
-        # a part that was run again in the same run on GitHub takes the place of its earlier attempt
-        rs = list({r["part"]: r for r in sorted(rs, key=lambda r: r["ended"])}.values())
-        n = int(rs[0]["part"].split("/")[1])
-        whole = sorted(r["part"] for r in rs) == sorted(f"{i}/{n}" for i in range(1, n + 1))
-        out.append({**rs[0], "exit": max(r["exit"] for r in rs), "items": sum(r["items"] for r in rs),
-                    "complete": whole and all(r["complete"] for r in rs), "ended": max(r["ended"] for r in rs)})
-    return sorted(out, key=lambda r: r["ended"])
+    """All records in the order the runs ended."""
+    return sorted((json.loads(f.read_text(encoding="utf-8")) for f in (OUT / "records").glob("*.json")), key=lambda r: r["ended"])
 
 
-def carry_out(st, check, command, part=None, more="", shown=True):
+def carry_out(st, check, command, shown=True):
     """Runs the commands and writes the record; True when all passed. The end is looked for in the last one."""
-    c = st.checks[check]
-    # a complete run of a check is also one of the checks that are a part of it
-    all_ = [check] + [x for x, d in st.checks.items() if d["within"] == check]
-    subjects = {x: st.subject(x) for x in all_}
-    start = time.time()
+    c, subject, start = st.checks[check], st.subject(check), time.time()
     lines, code = [], 0
     for one in command:  # the next one only when the one before ended well
         p = subprocess.Popen(one, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -167,27 +124,22 @@ def carry_out(st, check, command, part=None, more="", shown=True):
         code = p.wait()
         if code:
             break
-    text = "".join(lines)
-    after = State()
-    if any(after.subject(x) != s for x, s in subjects.items()):
+    text, end = "".join(lines), time.time()
+    if State().subject(check) != subject:
         print(f"{check}: the content changed while the check ran; no record is written")
         return False
-    end = time.time()
-    r = {"check": check, "system": SYSTEM, "subject": subjects[check], "exit": abs(code), "items": sum(map(int, re.findall(c["counted"], text))),
-         "complete": bool(re.search(c["ended"], "".join(lines[first:]))) and one is command[-1], "part": part, "seconds": round(end - start), "ended": end,
-         "commit": git("rev-parse", "HEAD").strip(), "run": os.environ.get("GITHUB_RUN_ID", "") if part else "",
-         "more": more, "python": platform.python_version(), "release": platform.release()}
+    r = {"check": check, "system": SYSTEM, "subject": subject, "exit": abs(code), "items": sum(map(int, re.findall(c["counted"], text))),
+         "complete": bool(re.search(c["ended"], "".join(lines[first:]))) and one is command[-1], "seconds": round(end - start), "ended": end,
+         "commit": git("rev-parse", "HEAD").strip()}
     for d in ("records", "logs"):
         (OUT / d).mkdir(parents=True, exist_ok=True)
-    for x in all_:
-        name = f"{x}{'-' + part.replace('/', 'of') if part else ''}-{SYSTEM.split()[0]}-{int(end * 1000)}"
-        (OUT / "logs" / f"{name}.txt").write_text(text, encoding="utf-8", newline="\n")
-        tmp = OUT / "records" / f"{name}.tmp"
-        tmp.write_text(json.dumps({**r, "check": x, "subject": subjects[x]}, indent=1), encoding="utf-8", newline="\n")
-        tmp.replace(tmp.with_suffix(".json"))
-    good = r["exit"] == 0 and r["complete"] and r["items"] >= (1 if part else c["least"])
-    print(f"{check}: {'passed' if good else 'NOT PASSED'}: exit {code}, {r['items']} items (at least {c['least']}), "
-          f"{'reached its end' if r['complete'] else 'did not reach its end'}, {r['seconds']} s")
+    name = f"{check}-{SYSTEM.split()[0]}-{int(end * 1000)}"
+    (OUT / "logs" / f"{name}.txt").write_text(text, encoding="utf-8", newline="\n")
+    tmp = OUT / "records" / f"{name}.tmp"
+    tmp.write_text(json.dumps(r, indent=1), encoding="utf-8", newline="\n")
+    tmp.replace(tmp.with_suffix(".json"))
+    good = r["exit"] == 0 and r["complete"] and r["items"] > 0
+    print(f"{check}: {'passed' if good else 'NOT PASSED'}: exit {code}, {r['items']} items, {'reached its end' if r['complete'] else 'did not reach its end'}, {r['seconds']} s")
     return good
 
 
@@ -205,15 +157,12 @@ def expand(command):
 
 
 def table_program():
-    """The compiled table and rules of decision are the ones of the sources. A job of a workflow without Lean uses the
-    table it was given."""
-    there = "GITHUB_ACTIONS" in os.environ
-    if shutil.which("lake") or not there:
-        if not shutil.which("lake"):
-            sys.exit("lake is not on the PATH: whether the table is the present one cannot be known")
-        r = subprocess.run(["lake", "build", "checks", *([] if there else ["decide"])], cwd=ROOT / "principles", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        if r.returncode:
-            sys.exit("the table of the checks does not build:\n" + r.stdout.decode("utf-8", "replace")[-4000:])
+    """The compiled table and rules of decision are the ones of the sources."""
+    if not shutil.which("lake"):
+        sys.exit("lake is not on the PATH: whether the table is the present one cannot be known")
+    r = subprocess.run(["lake", "build", "checks", "decide"], cwd=ROOT / "principles", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if r.returncode:
+        sys.exit("the table of the checks does not build:\n" + r.stdout.decode("utf-8", "replace")[-4000:])
 
 
 def build():
@@ -237,8 +186,8 @@ def build():
 
 
 def self_check(st):
-    """The table against the repository: every file has a part, every pattern and root names something,
-    the scripts of a check are in what it reads, and the module files of formal/ are placed."""
+    """The table against the repository: every file has a part, every pattern names something,
+    and the scripts of a check are there."""
     n, bad = 0, []
 
     def ok(cond, text):
@@ -255,14 +204,8 @@ def self_check(st):
             rx = re.escape(pat).replace(r"\*", ".*") + (".*" if pat.endswith("/") else "")
             ok(any(re.fullmatch(rx, p) for p in st.ids), f"{part['id']}: nothing matches {pat}")
     for c in st.checks.values():
-        files = set(st.files[c["id"]])
-        for s in re.findall(r"(?:\w+/)*scripts/\w+\.(?:py|sh)", c["command"]):
-            ok(s in files, f"{c['id']}: its script {s} is not in what it reads")
-            text = (ROOT / s).read_text(encoding="utf-8")
-            for m in re.findall(r"^\s*(?:import|from) (\w+)", text, re.M) + re.findall(r'"scripts" / "(\w+)\.py"', text) + [x[:-3] for x in re.findall(r"\bcheck_\w+\.py\b", text) if f"scripts/{x}" in st.ids and re.search(rf"^\s*import {x[:-3]}\b", text, re.M)]:
-                if f"scripts/{m}.py" in st.ids:
-                    ok(f"scripts/{m}.py" in files, f"{c['id']}: {s} imports scripts/{m}.py, which it is not said to read")
-        ok((c["command"] or (ROOT / c["runBy"]).is_file() and c["runBy"]) and files, f"{c['id']}: no command and no workflow, or it reads nothing")
+        for x in re.findall(r"(?:\w+/)*scripts/\w+\.(?:py|sh)", c["command"]) + [c["runBy"]] * bool(c["runBy"]):
+            ok((ROOT / x).is_file(), f"{c['id']}: {x} is not there")
     machinery(ok)
     for b in bad:
         print("FAIL", b)
@@ -282,7 +225,7 @@ def machinery(ok):
             for code, said, want in ((0, "7 checks\nCHECK PASSED", (0, True)), (1, "7 checks\nCHECK FAILED", (1, False)), (3, "7 checks\nCHECK PASSED", (3, True)), (0, "7 checks", (0, False))):
                 shutil.rmtree(t / "records", ignore_errors=True)
                 with contextlib.redirect_stdout(io.StringIO()):
-                    carry_out(st, "read", [[sys.executable, "-c", f"import sys; print({said!r}); sys.exit({code})"]], shown=False)
+                    carry_out(st, "reading", [[sys.executable, "-c", f"import sys; print({said!r}); sys.exit({code})"]], shown=False)
                 made = [json.loads(f.read_text(encoding="utf-8")) for f in (t / "records").glob("*.json")]
                 ok([(r["exit"], r["complete"], r["items"]) for r in made] == [(*want, 7)], f"the record of a run that ends with {code} after {said!r}: {made}")
             script = t / "two.py"
@@ -301,22 +244,18 @@ def main():
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8", newline="\n")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["plan", "run", "status", "record", "import", "self", "build"])
+    ap.add_argument("what", choices=["plan", "run", "status", "import", "self", "build"])
     ap.add_argument("name", nargs="?")
-    ap.add_argument("--stage", choices=["work", "push", "pushed", "phase", "release"])
+    ap.add_argument("--stage", choices=["work", "phase", "release"])
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--only")
-    ap.add_argument("--part", help="i/n: this run is one of the n parts of the check")
-    ap.add_argument("--more", default="", help="further arguments for the last command; they are kept in the record")
     ap.add_argument("--again", action="store_true", help="also what already has a record")
     a = ap.parse_args()
     if a.what == "import":
-        with tempfile.TemporaryDirectory() as t:
-            subprocess.run(["gh", "run", "download", a.name, "--pattern", "check-records-*", "--dir", t], cwd=ROOT, check=True)
-            files = list(Path(t).rglob("*.json"))
-            (OUT / "records").mkdir(parents=True, exist_ok=True)
-            for f in files:
-                (OUT / "records" / f.name).write_bytes(f.read_bytes())
+        files = list(Path(a.name).rglob("*.json")) if a.name else ap.error("import needs a directory")
+        (OUT / "records").mkdir(parents=True, exist_ok=True)
+        for f in files:
+            (OUT / "records" / f.name).write_bytes(f.read_bytes())
         print(f"{len(files)} records")
         return 0 if files else 1
     if a.what == "build":
@@ -326,21 +265,8 @@ def main():
     st = State()
     if a.what == "self":
         return self_check(st)
-    if a.what == "record":
-        if a.name not in st.checks or not st.checks[a.name]["command"]:
-            ap.error("record needs the id of a check")
-        if "GITHUB_ACTIONS" not in os.environ:  # a workflow builds in steps of its own
-            build()
-        commands = expand(st.checks[a.name]["command"])
-        if {"--only", "--part", "--os-only", "--measure"} & set(shlex.split(a.more)):
-            ap.error("--more does not make a run smaller")
-        commands[-1] += (["--part", a.part] if a.part else []) + shlex.split(a.more)
-        return 0 if carry_out(st, a.name, commands, a.part, a.more) else 1
     if not a.stage:
         ap.error("--stage is needed")
-    if a.what == "status" and a.stage != "work" and (dirty := git("status", "--porcelain", "--", ".", ":!.claude")):
-        print(f"NOT over: what would be published is the commit, and the working directory differs from it:\n{dirty}")
-        return 1
     changed, j = st.judge(a.stage, a.base)
     open_ = {}
     for n in j["outstanding"]:
@@ -353,8 +279,7 @@ def main():
         if hand := [c for c in todo if st.checks[c]["runBy"]]:
             print(f"not run here, only by a workflow: {', '.join(hand)}")
             todo = [c for c in todo if c not in hand]
-        todo = [c for c in todo if st.checks[c]["within"] not in todo]
-        if todo:
+        if any(st.checks[c]["kind"] != "proof" for c in todo):
             build()
         results = [(c, carry_out(st, c, expand(st.checks[c]["command"]))) for c in todo]
         print("\n".join(f"{'ok  ' if ok else 'FAIL'} {c}" for c, ok in results) or "nothing to run on this system")
@@ -365,12 +290,10 @@ def main():
             print(f"  effect not known, everything is checked: {p}")
     for c in j["required"]:
         need = "; ".join("any system" if len(s) == len(st.table["supported"]) else ", ".join(s) for s in open_.get(c, []))
-        print(f"  {'open  ' if need else 'passed'} {c}{': ' + need if need else ''} — {st.checks[c]['confirms']}")
-    if a.stage in ("pushed", "phase"):
+        print(f"  {'open  ' if need else 'passed'} {c} ({st.checks[c]['kind']}){': ' + need if need else ''} — {st.checks[c]['contract']}")
+    if a.stage != "work":
         for x in st.table["outside"]:
             print(f"  no part of this answer — {x}")
-    if not changed and not j["required"]:
-        print("nothing changed, so nothing was looked at")
     print("over" if j["over"] else f"NOT over: {len(j['outstanding'])} open")
     return 0 if a.what == "plan" or j["over"] else 1
 

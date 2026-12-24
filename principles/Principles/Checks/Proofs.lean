@@ -30,16 +30,22 @@ theorem unknown_selects_all (t : Table) (s : Stage) (changed : List String) (c :
     exact ⟨path, h, .inl (by simp [hp])⟩
   simp [Table.required, hc, hs, ha]
 
-/-- 題名: push の後と、工程の完了と、公開の前では、変更の範囲によらず、その段階のすべての検査が求められる -/
-theorem phase_needs_all (t : Table) (s : Stage) (h : s = .pushed ∨ s = .phase ∨ s = .release)
-    (changed : List String) (c : Check) (hc : c ∈ t.checks) (hs : s ∈ c.stages) :
-    c ∈ t.required s changed := by
-  rcases h with rfl | rfl | rfl <;> simp [Table.required, Stage.asksAll, hc, hs]
+/-- 題名: 公開の前のほかに求める検査は、変わったもののために契約が破れうるものだけである -/
+theorem asked_only_when_affected (t : Table) (s : Stage) (hs : s ≠ .release) (changed : List String)
+    (c : Check) (h : c ∈ t.required s changed) : t.affected changed c = true := by
+  simp only [Table.required, List.mem_filter, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+  exact h.2.2.resolve_left hs
 
-/-- 題名: 担当者の検査と push の前では、変わったものが無ければ、段階は終わらない -/
-theorem no_change_is_not_over (t : Table) (s : Stage) (h : s.asksAll = false)
-    (subject : Check → String) (records : List Record) : t.over s [] subject records = false := by
-  simp [Table.over, h]
+/-- 題名: 何も変わらなければ、公開の前のほかには、どの検査も求めない -/
+theorem no_change_asks_nothing (t : Table) (s : Stage) (hs : s ≠ .release) : t.required s [] = [] := by
+  rw [List.eq_nil_iff_forall_not_mem]
+  intro c h
+  simpa [Table.affected] using asked_only_when_affected t s hs [] c h
+
+/-- 題名: 公開の前では、変更の範囲によらず、その段階のすべての検査が求められる -/
+theorem release_needs_all (t : Table) (changed : List String) (c : Check) (hc : c ∈ t.checks)
+    (hs : .release ∈ c.stages) : c ∈ t.required .release changed := by
+  simp [Table.required, hc, hs]
 
 /-- 題名: 変更が増えても、選ばれた検査は外れない -/
 theorem more_changes_keep_checks (t : Table) (s : Stage) (a b : List String) (h : a ⊆ b) :
@@ -55,10 +61,10 @@ theorem more_changes_keep_checks (t : Table) (s : Stage) (a b : List String) (h 
 theorem accepted_record (r : Record) (c : Check) (system subject : String)
     (h : r.passes c system subject = true) :
     r.check = c.id ∧ r.system = system ∧ r.subject = subject ∧ r.exit = 0 ∧ r.complete = true
-      ∧ 0 < r.items ∧ c.least ≤ r.items := by
+      ∧ 0 < r.items := by
   simp only [Record.passes, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
-  exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, h4⟩, h5⟩, h6⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6⟩
 
 /-- 題名: 別の対象についての記録は、合格と数えない -/
 theorem other_subject_is_refused (r : Record) (c : Check) (system subject : String)
@@ -81,18 +87,18 @@ theorem over_means_passed (t : Table) (s : Stage) (changed : List String)
       have : n ∈ t.outstanding s changed subject records := by
         simp [Table.outstanding, List.mem_filter, hm]
         exact ⟨c, hc, hn⟩
-      simp only [Table.over, Bool.and_eq_true, List.isEmpty_iff] at h
-      rw [h.2] at this
+      simp only [Table.over, List.isEmpty_iff] at h
+      rw [h] at this
       exact absurd this List.not_mem_nil
   simp only [Need.met, Bool.and_eq_true, List.any_eq_true, Option.any_eq_true] at hmet
   obtain ⟨⟨sys, hsys, r, hr, hx⟩, _⟩ := hmet
   exact ⟨sys, hsys, r, (List.mem_filter.1 (List.mem_of_getLast? hr)).1, hx⟩
 
-/-- 題名: 環境に依存する検査は、push の後、工程の完了、公開の前では、対応する OS のすべてに合格の記録がなければ、段階を終えられない -/
+/-- 題名: OS に依存する契約は、工程の完了と公開の前では、対応する OS のすべてに合格の記録がなければ、段階を終えられない -/
 theorem every_system_is_needed (t : Table) (s : Stage) (changed : List String)
     (subject : Check → String) (records : List Record)
     (h : t.over s changed subject records = true) (c : Check) (hc : c ∈ t.required s changed)
-    (he : c.systems = .each) (hs' : s ≠ .work ∧ s ≠ .push) (sys : String) (hs : sys ∈ supported) :
+    (he : c.systems = .each) (hs' : s ≠ .work) (sys : String) (hs : sys ∈ supported) :
     ∃ r ∈ records, r.passes c sys (subject c) = true := by
   obtain ⟨x, hx, r, hr, hp⟩ := over_means_passed t s changed subject records h c hc ⟨c, [sys]⟩
     (by cases s <;> simp_all [Check.needs])

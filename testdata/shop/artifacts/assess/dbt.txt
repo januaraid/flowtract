@@ -2,6 +2,29 @@ DIAGNOSIS DELIVERED; NOTHING WAS VERIFIED. A table "within the technical range" 
 
 Read: dbt 1.12.8, 7 table, 2 view, 14 incremental table, 1 snapshot, 1 seed, 1 ephemeral model, 1 python model, 5 test or assertion, 2 other; 3 external input table(s), 0 read without a schema
 
+IN SHORT
+Final tables: 22 (tables and views no other table or view reads)
+  1  within the range: the SQL can be converted (nothing is proved by this)
+  21  outside the range: a feature this version does not support
+All tables and views: 3 of 26 within the range
+
+WHAT TO DO NEXT (in the order in which one step can depend on another, not by importance)
+- These nodes use a feature this version does not support; the details of each node say which. Report it. Do not rewrite the SQL only to get past it.
+      flowtract-fixture.raw.country_names
+      operation.shop.shop-on-run-start-0
+      operation.shop.shop-on-run-end-0
+      flowtract-fixture.staging.stg_orders
+      model.shop.eph_recent_orders
+      flowtract-fixture.mart.orders_flag_table
+      flowtract-fixture.mart.orders_with_hooks
+      flowtract-fixture.mart.orders_snapshot
+      flowtract-fixture.mart.py_order_counts
+      flowtract-fixture.mart.events_since_cutoff
+      … 24 in all; --format json lists them
+- For these final tables requirements can be written now: flowtract init, then flowtract instruct --task formalize. Whether a requirement can be proved is not known yet.
+      flowtract-fixture.mart.customer_revenue
+
+DETAILS
 Final tables (22 of 26 tables and views):
   flowtract-fixture.mart.events_since_cutoff — unsupported feature [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.orders_current — unsupported feature [1 node(s) with obstacles, of 1 in its closure]

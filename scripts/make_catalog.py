@@ -2,7 +2,7 @@
 """Makes the page of all projects of this repository, for the publication and for the checks of the page.
 
     python scripts/make_catalog.py --out DIR [--revision R] [--baseline DIR --baseline-revision R]
-        [--times 1|2] [--jobs N] [--skip-own] [--fresh] [--check]
+        [--times 1|2] [--jobs N] [--skip-own | --only-own] [--fresh] [--check contract|screen]
 
 Independent projects are generated at the same time (at most N programs). With `--times 2`
 everything is made twice, for the comparison of the two pages by scripts/check_catalog.py; the two
@@ -10,9 +10,10 @@ generations of one project are independent processes, so running them side by si
 of what the comparison shows. DIR must not hold an earlier output: `docs` replaces nothing, and an
 old page must never pass for a new one. DIR is a directory two levels below the root (out/page): the
 review projects below it name formal/ by a relative path. `--skip-own` leaves out the catalog of formal/ (the longest).
-`--check` then runs check_catalog.py and, on the page of all projects and on the display samples,
-check_viewer.py, and prints how many of them ended well. The programs have to be built before
-(lake, cargo; `scripts/checks.py run` does it).
+`--only-own` makes no other. `--check contract`
+then runs check_catalog.py (the assembly of the page, the words of the specification of this repository) and, where there are
+pages of other projects, the contract part of check_viewer.py on them; `--check screen` its other part. The programs have to be
+built before (lake, cargo; `scripts/checks.py run` does it).
 """
 import argparse
 import concurrent.futures as cf
@@ -52,8 +53,9 @@ def main():
     ap.add_argument("--times", type=int, choices=[1, 2], default=1)
     ap.add_argument("--jobs", type=int, default=int(env("CATALOG_JOBS") or 3))
     ap.add_argument("--skip-own", action="store_true")
+    ap.add_argument("--only-own", action="store_true")
     ap.add_argument("--fresh", action="store_true", help="remove what an earlier run of this script left in DIR")
-    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--check", choices=["contract", "screen"])
     a = ap.parse_args()
     out = a.out.resolve()
     if out.parent.parent != ROOT:
@@ -66,9 +68,10 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     mark.touch()
     model, py = B % "model", sys.executable
-    for d in ("principles", "samples/sales", "samples/sales-baseline"):
+    for d in () if a.only_own else ("principles", "samples/sales", "samples/sales-baseline"):
         subprocess.run(["lake", "build", *(["Principles"] if d == "principles" else [])], cwd=ROOT / d, check=True, stdout=subprocess.DEVNULL)
-    run("review projects", py, "scripts/review_projects.py", "make", out / "p")
+    if not a.only_own:
+        run("review projects", py, "scripts/review_projects.py", "make", out / "p")
     jobs = []
     for n in range(1, a.times + 1):
         data = out / f"data{n}"
@@ -77,6 +80,8 @@ def main():
         if not a.skip_own:
             base = ["--baseline", a.baseline, "--baseline-revision", a.baseline_revision] if a.baseline else []
             jobs.append((f"flowtract {n}", DEV, "catalog", "--requirements", "formal", "--out", data / "flowtract", *gen, *base))
+        if a.only_own:
+            continue
         jobs.append((f"principles {n}", DEV, "catalog", "--requirements", "principles", "--out", data / "principles", *gen))
         jobs.append((f"sales {n}", DEV, "catalog", "--requirements", "samples/sales", "--baseline", "samples/sales-baseline", "--out", data / "sales",
                      *gen, "--baseline-revision", f"samples/sales-baseline@{a.revision}"))
@@ -95,12 +100,14 @@ def main():
     for n in range(1, a.times + 1):
         run(f"page {n}", CLI, "docs-site", "--catalogs", out / f"data{n}", "--out", out / f"page{n}")
         pages.append(out / f"page{n}/flowtract-catalog.html")
-    run("display samples", py, "scripts/review_projects.py", "samples", out / "data1", out / "samples", out / "p", DEV, model)
-    run("page of the display samples", CLI, "docs-site", "--catalogs", out / "samples", "--out", out / "samples-page")
+    if not a.only_own:
+        run("display samples", py, "scripts/review_projects.py", "samples", out / "data1", out / "samples", out / "p", DEV, model)
+        run("page of the display samples", CLI, "docs-site", "--catalogs", out / "samples", "--out", out / "samples-page")
     if a.check:
-        checks = [("check_catalog", py, "scripts/check_catalog.py", pages[0], out / "data1", *pages[1:])]
-        checks += [(f"check_viewer {d}", py, "scripts/check_viewer.py", out / p / "flowtract-catalog.html", out / d, "--native", B % "viewer")
-                   for d, p in (("data1", "page1"), ("samples", "samples-page"))]
+        checks = [("check_catalog", py, "scripts/check_catalog.py", pages[0], out / "data1", *pages[1:])] if a.check == "contract" else []
+        if not a.only_own:
+            checks += [(f"check_viewer {d}", py, "scripts/check_viewer.py", a.check, out / p / "flowtract-catalog.html", out / d, "--native", B % "viewer")
+                       for d, p in (("data1", "page1"), ("samples", "samples-page"))]
         with cf.ThreadPoolExecutor(a.jobs) as pool:
             done = list(pool.map(lambda c: run(*c), checks))
         print("".join(done))

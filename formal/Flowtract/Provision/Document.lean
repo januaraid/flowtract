@@ -6,12 +6,7 @@ import Lean.Data.Json
 
 `flowtract setup` runs before any Lean program can: the shell reads the table `document`, which is the
 file `Table.json` beside this module, built into the executable. `Flowtract.Provision.Table` compares the
-file with this definition at every build of it; after a change of `Flowtract.Provision` write the file
-again:
-
-    cd formal && lake build Flowtract.Provision.Document &&
-      echo 'import Flowtract.Provision.Document
-      #eval IO.FS.writeFile "Flowtract/Provision/Table.json" Flowtract.Provision.document' | lake env lean --stdin
+file with this definition at every build of it; `formal/scripts/WriteTables.lean` writes it again after a change.
 -/
 
 namespace Flowtract.Provision
@@ -34,7 +29,7 @@ def options : List (String × Option (List String)) :=
 def document : String :=
   (obj [
     ("schema", "flowtract-setup-table/1"),
-    ("generated", "from formal/Flowtract/Provision.lean; do not edit (Provision/Document.lean says how it is written)"),
+    ("generated", "from formal/Flowtract/Provision.lean; do not edit (formal/scripts/WriteTables.lean writes it)"),
     ("toolchain", toolchain),
     ("options", .arr (options.map fun (n, v) => obj [("name", n), ("values", (v.map strs).getD .null)]).toArray),
     ("platforms", .arr (platforms.map fun p => match archive p with

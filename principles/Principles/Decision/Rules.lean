@@ -47,6 +47,8 @@ def rows : List Row := [
         why := "増やす仕組みを必要とする人と場面が示されていない。" }] },
   { principle := "A-2", number := 2, start := "「将来使うかもしれない」だけ", use := .judged
     why := "「使うかもしれない」だけかどうかは、理由の文の意味を読んで分かる。必要とする人と場面の有無は、条件 1 の規則が問う。" },
+  { principle := "A-2", number := 3, start := "新しい仕組みを足す前に、今あ", use := .judged
+    why := "今ある仕組みで足りるかは、中身を読んで分かる。必要とする人と場面の有無は、条件 1 の規則が問う。" },
   { principle := "A-3", number := 1, start := "製品には、決定論的に検査・導", use := .judged
     why := "どの処理が決定論的に確かめられるか、保証が要るかは、処理の意味の解釈である。" },
   { principle := "A-3", number := 2, start := "探索・仮説形成・意味の解釈の", use := .judged
@@ -122,6 +124,14 @@ def rows : List Row := [
       { key := "narrower-range", effect := .owner
         applies := .undecided .narrowsRange
         why := "保証が当てはまる範囲が狭くなり、それを認めた決定の記録が無い。" }] },
+  { principle := "B-5", number := 4, start := "実行環境の公式の仕様が保証す", use := .judged
+    why := "公式の仕様がその性質を保証しているかは、文書を読んで分かる。範囲が狭くなるかは、条件 3 の規則が問う。" },
+  { principle := "B-6", number := 1, start := "技術的な実現方式の変更と、利", use := .judged
+    why := "文の違いが作り方だけのものかは、両方の意味を読み比べて分かる。" },
+  { principle := "B-6", number := 2, start := "1 つの定理の文が弱くなるこ", use := .judged
+    why := "定理が支えていた保証をたどる仕事で、事項ごとの答えは「保証が弱くなる」の質問に書く。" },
+  { principle := "B-6", number := 3, start := "安全側の近似で対応範囲や成立", use := .judged
+    why := "近似が実際の振る舞いをすべて含むかは、意味の判断である。" },
   { principle := "C-1", number := 1, start := "はっきりした許可や断定できる", use := .byFacts,
     rules := [
       { key := "stop-on-doubt", effect := .forbid
@@ -159,6 +169,8 @@ def rows : List Row := [
       { key := "grave-danger", effect := .owner
         applies := .undecided .graveDanger
         why := "重大な危険がある。直ちに知らせ、続けるかどうかはオーナーが決める。" }] },
+  { principle := "C-3", number := 2, start := "自分が作り、作り直せて、使っ", use := .judged
+    why := "自分のものか、作り直せるか、使用中でないかは、場所を見て確かめる。取り返しのつかない削除は、条件 1 の規則が問う。" },
   { principle := "D-1", number := 1, start := "表示するのは、その画面の目的", use := .judged
     why := "その画面の目的に要る情報かどうかは、読む人の作業を考えて決める。" },
   { principle := "D-1", number := 2, start := "同じ情報を、操作や判断に必要", use := .judged
@@ -307,6 +319,22 @@ def rows : List Row := [
       { key := "new-principle", effect := .owner
         applies := .undecided .newPrinciple
         why := "原則を足すか変えることを認めた決定の記録が無い。" }] },
+  { principle := "G-7", number := 1, start := "Flowtract 自身が決", use := .byFacts,
+    rules := [
+      { key := "permanent-test", effect := .owner
+        applies := .undecided .keepsTest
+        why := "恒久的なテストを足すか残すことは、対象・理由・費用を示して、オーナーが決める。" }] },
+  { principle := "G-7", number := 2, start := "自作の接続の部分には契約を明", use := .judged
+    why := "契約の成立に影響するかは、変更の中身による。どの確認が要るかは Principles.Checks が選ぶ。" },
+  { principle := "G-7", number := 3, start := "形式化していない自前の判断を", use := .byFacts,
+    rules := [
+      { key := "logic-to-trust", effect := .forbid
+        applies := .is .trustsOwnLogic
+        why := "自前の判断は、証明するか、未完了の作業として残す。信頼境界に移して検査を減らさない。" }] },
+  { principle := "G-7", number := 4, start := "不具合の再現や調査のための実", use := .judged
+    why := "実験か恒久的なテストかは、残した後の使い方による。残すなら、条件 1 の規則が問う。" },
+  { principle := "G-7", number := 5, start := "検査の件数を、品質の代わりの", use := .judged
+    why := "件数を基準として使っているかは、報告の文を読んで分かる。" },
   { principle := "H-1", number := 1, start := "利用者が依存先に指定できる公", use := .byFacts,
     rules := [
       { key := "published-version", effect := .forbid

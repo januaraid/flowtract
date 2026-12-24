@@ -60,9 +60,34 @@ pub fn describe(args: &[String], translator: &Path) -> Outcome {
         Err(o) => return o,
     };
     let typed = Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect()).text();
+    printed(translator, &["--describe"], typed.into_bytes())
+}
+
+/// The texts of `Flowtract.Help`, written out by Lean (`Flowtract.Help.table`): the help is asked for before the
+/// Lean toolchain is there, so no Lean program can print it.
+const HELP: &str = include_str!("../../../formal/Flowtract/Help/Table.json");
+
+/// `flowtract --help` and `flowtract <operation> --help`. A word the table does not have: wrong use (2).
+pub fn help(word: Option<&str>) -> Outcome {
+    let table = match flowtract_core::value::parse(HELP) {
+        Ok(t) => t,
+        Err(e) => return Outcome::Failed(format!("the built-in help cannot be read ({})", e)),
+    };
+    let text = match word {
+        None => table.get("overview"),
+        Some(w) => table.get("words").map(Value::arr).unwrap_or(&[]).iter().find(|e| e.get("word").and_then(Value::str) == Some(w)).and_then(|e| e.get("text")),
+    };
+    match text.and_then(Value::str) {
+        Some(t) => Outcome::Final { code: 0, stdout: Some(t.to_string()), stderr: String::new() },
+        None => Outcome::Usage(format!("unknown operation: {}; flowtract --help lists the operations", word.unwrap_or(""))),
+    }
+}
+
+/// The text a mode of `flowtract-translate` prints about the command line, with its exit class.
+fn printed(translator: &Path, args: &[&str], input: Vec<u8>) -> Outcome {
     let failed = |m: String| Outcome::Failed(format!("the describer flowtract-translate {}", m));
-    let cmd = bounded::command(translator, &["--describe"]);
-    match bounded::run_lean(cmd, typed.into_bytes(), Some(&DEFAULT_LIMITS.bounds(Instant::now()))) {
+    let cmd = bounded::command(translator, args);
+    match bounded::run_lean(cmd, input, Some(&DEFAULT_LIMITS.bounds(Instant::now()))) {
         Err(e) => failed(e.to_string()),
         Ok(Ended::Stopped(by)) => DEFAULT_LIMITS.interrupted(by, "nothing is printed"),
         Ok(Ended::Exited { status, stdout, stderr, .. }) => {

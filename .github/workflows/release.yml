@@ -274,7 +274,7 @@ jobs:
           # and no name of the compiler in the executable (scripts/check_no_compiler.py; the packaging
           # script and scripts/release_check.py look for the same names again in what is packaged).
           # The requests of the analyzer self-test: with CI set, the test of the embedded machine code fails
-          # if they are absent (as in product.yml), so a release is tested with the self-test, not without it.
+          # if they are absent, so a release is tested with the self-test, not without it.
           $PY analyzer/selftest/make_requests.py analyzer/selftest/selftest.json selftest-requests/analyze selftest-requests/table-names
           export FLOWTRACT_SELFTEST_REQUESTS="$GITHUB_WORKSPACE/selftest-requests"
           cargo test --release --locked

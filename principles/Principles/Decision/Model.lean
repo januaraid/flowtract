@@ -37,7 +37,7 @@ inductive Question where
   | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed
   | newPolicy | conflict | newPrinciple | approves
   | needsPermission | graveDanger | excluded | changesPublished
-  | dropsCheck | roleCovered
+  | dropsCheck | roleCovered | keepsTest | trustsOwnLogic
   | addsMechanism | needNamed | addsLimit | limitGrounded | limitForSpeed
   | stopsOnDoubt | downgrades
   | covered | determined | methodOnly | differs | userRisk | costly
@@ -49,7 +49,7 @@ def all : List Question :=
   [losesGuarantee, overclaims, narrowsRange, hidesFault, widensTrust, changesRequirement,
    againstDecision, dropsForForm, neededChecked, mergesForProof, removesFeature, effectChecked,
    userFlow, breaksCompat, versionRenewed, newPolicy, conflict, newPrinciple, approves,
-   needsPermission, graveDanger, excluded, changesPublished, dropsCheck, roleCovered, addsMechanism,
+   needsPermission, graveDanger, excluded, changesPublished, dropsCheck, roleCovered, keepsTest, trustsOwnLogic, addsMechanism,
    needNamed, addsLimit, limitGrounded, limitForSpeed, stopsOnDoubt, downgrades, covered,
    determined, methodOnly, differs, userRisk, costly]
 
@@ -63,7 +63,7 @@ def area : Question → Area
   | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed => .users
   | newPolicy | conflict | newPrinciple | approves => .policy
   | needsPermission | graveDanger | excluded | changesPublished => .operation
-  | dropsCheck | roleCovered => .checks
+  | dropsCheck | roleCovered | keepsTest | trustsOwnLogic => .checks
   | addsMechanism | needNamed | addsLimit | limitGrounded | limitForSpeed => .mechanism
   | stopsOnDoubt | downgrades => .progress
   -- asked of every matter: a decision or a claim can be about any area
@@ -76,12 +76,12 @@ def needsRecord : Question → Bool
   | _ => false
 
 def text : Question → String
-  | losesGuarantee => "これまでの保証が、実質的に無くなるか弱くなる"
+  | losesGuarantee => "利用者に対する製品全体の保証が、実質的に無くなるか弱くなる（1 つの定理の文だけが弱くなり、同じ保証をほかの定理が支えていると示せるなら、含まない）"
   | overclaims => "確かめていないことを、確かめたこととして示す"
-  | narrowsRange => "前提や制限が増えるか強くなり、保証が当てはまる範囲が実質的に狭くなる"
+  | narrowsRange => "前提や制限が増えるか強くなり、保証が当てはまる範囲が実質的に狭くなる（実行環境の公式の仕様が保証する性質を、根拠と範囲を書いて組み込むことは含まない）"
   | hidesFault => "実装や SQL の不備を、前提を足して見えなくする"
   | widensTrust => "証明せずに信頼する重要な部分が、増えるか広がる"
-  | changesRequirement => "いまある要件や条件の意味を変える（削除・弱体化を含む。承認を受けたかどうかによらない）"
+  | changesRequirement => "いまある要件や条件の意味を変える（削除・弱体化を含む。承認を受けたかどうかによらない。要求と保証を保ったまま、作り方に合わせて文を述べ直すことは含まない）"
   | againstDecision => "オーナーのこれまでの決定と違うことをするか、その例外を作る"
   | dropsForForm => "形式化できないこと、または実装済みであることだけを理由に、要求を除くか記録を省く"
   | neededChecked => "要件を弱める前に、本来必要な保証を確かめた"
@@ -95,12 +95,14 @@ def text : Question → String
   | conflict => "2 つ以上の原則が、違う答えを示す"
   | newPrinciple => "判断原則を足すか、その意味を変える"
   | approves => "工程の完了、レビューの合格、または内容の承認を決める"
-  | needsPermission => "明示の許可が要る操作である（リリース、タグ、リポジトリの設定、機密の扱い、費用、取り返しのつかない削除など）"
+  | needsPermission => "明示の許可が要る操作である（リリース、タグ、リポジトリの設定、機密の扱い、費用、取り返しのつかない削除など。自分が作り、作り直せて、使っていない成果物の削除は含まない）"
   | graveDanger => "データの消失、環境の破損、法令や契約への違反など、重大な危険がある"
   | excluded => "いまの指示か決定が、明示的に禁じているか対象外としている"
   | changesPublished => "公開した版の中身を、同じ名前のまま変える"
   | dropsCheck => "検査を除くか、狭めるか、行わないことにする"
   | roleCovered => "その検査だけが持つ役割が、証明か、残る検査で覆われることを確かめた"
+  | keepsTest => "繰り返し動かす恒久的なテストを、足すか残す（作成時・変更時・公開時だけの確認は含まない）"
+  | trustsOwnLogic => "証明していない自前の判断を、検査を減らすために信頼境界へ移す"
   | addsMechanism => "管理するものか仕組みを増やす"
   | needNamed => "それを必要とする人と場面を示した"
   | addsLimit => "使い方・大きさ・時間などの制限を設ける"

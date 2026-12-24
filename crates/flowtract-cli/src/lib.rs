@@ -48,7 +48,7 @@ mod places;
 pub mod read;
 mod area;
 mod import;
-pub use import::{describe, import_bq_schema};
+pub use import::{describe, help, import_bq_schema};
 pub mod setup;
 pub use setup::{init, upgrade};
 mod saved;

@@ -166,7 +166,10 @@ import Flowtract.Translate.Refusal
 import Flowtract.Translate.Faithful
 import Flowtract.Reach
 import Flowtract.Assist
+import Flowtract.Applicability
 import Flowtract.SelfDescription
+import Flowtract.Help
+import Flowtract.Help.Table
 import Flowtract.Setup
 import Flowtract.Provision.Table
 import Flowtract.Term
@@ -196,6 +199,7 @@ import Flowtract.Table
 import Flowtract.Reading.Examples
 import Flowtract.Reading.Quality
 import Flowtract.Reading.Term
+import Flowtract.Assess.Overview
 import Flowtract.Assess.Render
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
