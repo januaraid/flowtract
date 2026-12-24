@@ -465,7 +465,8 @@ theorem mem_candidates_range {name : String} {use : Use} {n : Nat} {ts : List Sq
   | none => rw [hf] at h; simpa using mem_typeLists.1 h
 
 /-- **Nothing the conversion accepts is missed** by going through the lists of the families. -/
-theorem mem_candidates {s : Signature} (hc : s.Converted) (ht : ∀ t ∈ s.args, t ∈ rangeOf s.name s.use s.args.length) :
+theorem mem_candidates {s : Signature} (hc : s.Converted) (hn : s.args.length ≤ 4)
+    (ht : ∀ t ∈ s.args, t ∈ rangeOf s.name s.use s.args.length) :
     s.args ∈ candidates s.name s.use s.args.length := by
   unfold rangeOf at ht
   unfold candidates
@@ -489,10 +490,10 @@ theorem mem_candidates {s : Signature} (hc : s.Converted) (ht : ∀ t ∈ s.args
         unfold Op.forms? at hf
         split at hf <;> cases hf <;>
           simp only [Op.expr, Option.map_some, Option.bind_some, Core.Expr.type?, hT, Core.Fn.sig] at hc
-        · exact Core.Family.forms_all hc ht
-        · exact Core.Family.forms_all hc ht
-        · exact (Core.BuiltinFn.ok _).forms hc ht
-        · exact (Core.BuiltinFn.ok _).forms hc ht
+        · exact Core.Family.forms_all (_short := hn) hc ht
+        · exact Core.Family.forms_all (_short := hn) hc ht
+        · exact (Core.BuiltinFn.ok _).forms (_short := hn) hc ht
+        · exact (Core.BuiltinFn.ok _).forms (_short := hn) hc ht
     | _ => cases hl
 
 /-- 意味: 1 つの関数について、変換が受け付けるシグネチャのうち、引数が 4 つまでで、引数の型が `rangeOf` の
@@ -569,7 +570,7 @@ theorem mem_convertedOf (s : Signature) (name : String) :
       exact ⟨rfl, by simp [Signature.Converted, hrule, hrun], by simp only; omega, hts, hr⟩
   · rintro ⟨rfl, hc, hn, hts, hr⟩
     have hu := use_mem hc
-    have hx := mem_candidates hc hts
+    have hx := mem_candidates hc hn hts
     simp only [Signature.Converted, Option.bind_eq_some_iff] at hc
     obtain ⟨rule, hrule, hrun⟩ := hc
     simp only [convertedOf, List.mem_flatMap, List.mem_range]

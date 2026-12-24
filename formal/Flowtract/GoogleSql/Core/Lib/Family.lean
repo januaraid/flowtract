@@ -32,8 +32,8 @@ proofs about them.
 `code` と `ctor` は、関数を見分ける数の並びと、Lean での書き方。残りの欄は、それらについての証明。 -/
 class Family (F : Type) where
   sig : F → List SqlType → Option SqlType
-  /-- The types of the arguments the function takes, as far as they are among `listedTypes`: what the table of supported
-  functions goes through. -/
+  /-- The types of the arguments the function takes, up to four arguments and as far as the types are among `listedTypes`:
+  what the table of supported functions goes through. -/
   forms : F → List (List SqlType)
   app : F → List Value → Except Err Value
   total : F → Bool
@@ -42,7 +42,8 @@ class Family (F : Type) where
   text : F → String
   code : F → List Nat
   ctor : F → Ctor
-  forms_all : ∀ {f : F} {ts : List SqlType} {u : SqlType}, sig f ts = some u → (∀ t ∈ ts, t ∈ listedTypes) → ts ∈ forms f
+  forms_all : ∀ {f : F} {ts : List SqlType} {u : SqlType} {_short : ts.length ≤ 4}, sig f ts = some u → (∀ t ∈ ts, t ∈ listedTypes) →
+    ts ∈ forms f
   code_inj : ∀ {f g : F}, code f = code g → f = g
   typed : ∀ {f : F} {ts : List SqlType} {u : SqlType} {vs : List Value} {v : Value},
     sig f ts = some u → Row.Typed vs ts → app f vs = .ok v → v.HasType u

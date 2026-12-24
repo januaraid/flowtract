@@ -92,7 +92,7 @@ value there is one.
 意味: 分かっていることに無理が無いこと。値を定めている引数では、その値が、ほかに述べたことに合う。値を定めていない引数でも、述べた
 ことに合う結果が少なくとも 1 つある。 -/
 structure Entry.Ok (e : Entry) : Prop where
-  forms : ∀ {ts u}, e.sig ts = some u → (∀ t ∈ ts, t ∈ listedTypes) → ts ∈ e.forms
+  forms : ∀ {ts u} {_short : ts.length ≤ 4}, e.sig ts = some u → (∀ t ∈ ts, t ∈ listedTypes) → ts ∈ e.forms
   ret : ∀ {ts u vs}, e.sig ts = some u → Row.Typed vs ts → (e.strict = true → none ∉ vs) → e.ret vs = u
   known : ∀ {ts u vs r}, e.sig ts = some u → Row.Typed vs ts → e.known vs = some r → e.Allows vs r
   knownError : ∀ {vs x}, e.known vs = some (.error x) → x = .argument
