@@ -57,6 +57,7 @@ theorem SqlType.someValue_hasType (t : SqlType) : t.someValue.HasType t := by
 * `known` — 値を定めている引数では、その値かエラー。ほかでは「なし」。
 * `strict` — 引数の 1 つでも NULL なら、結果も NULL。
 * `total` — 引数の型が合えば、失敗しない。
+* `fails` — 失敗しうる引数。偽なら、その引数では失敗しない（たとえば、正しいと分かっている正規表現）。
 * `nonNull` — どの引数も NULL でなければ、結果も NULL でない。
 * `fact` — 引数と、NULL でない結果との間に、いつも成り立つこと。
 * `sample` — `fact` に合う結果の 1 つ。述べたことに無理が無いことを示すためだけに使う。
@@ -70,6 +71,7 @@ structure Entry where
   known : List Value → Option (Except Err Value) := fun _ => none
   strict : Bool := true
   total : Bool := false
+  fails : List Value → Bool := fun _ => true
   nonNull : Bool := true
   fact : List Value → Datum → Bool := fun _ _ => true
   sample : List Value → Datum := fun vs => (ret vs).someValue
@@ -79,7 +81,7 @@ def Entry.Allows (e : Entry) (vs : List Value) (r : Except Err Value) : Prop :=
   match r with
   | .ok none => e.nonNull = false ∨ none ∈ vs
   | .ok (some d) => (e.strict = true → none ∉ vs) ∧ d.HasType (e.ret vs) ∧ e.fact vs d = true
-  | .error x => (e.strict = true → none ∉ vs) ∧ e.total = false ∧ x = .argument
+  | .error x => (e.strict = true → none ∉ vs) ∧ e.total = false ∧ e.fails vs = true ∧ x = .argument
 
 instance {e : Entry} {vs : List Value} {r : Except Err Value} : Decidable (e.Allows vs r) := by
   unfold Entry.Allows; split <;> infer_instance
@@ -98,7 +100,7 @@ structure Entry.Ok (e : Entry) : Prop where
 
 /-- 意味: 分かっていることに合う結果の 1 つ。NULL の引数には NULL、失敗しうる関数では失敗。 -/
 def Entry.plain (e : Entry) (vs : List Value) : Except Err Value :=
-  if none ∈ vs ∨ e.nonNull = false then .ok none else if e.total then .ok (some (e.sample vs)) else .error .argument
+  if none ∈ vs ∨ e.nonNull = false then .ok none else if e.total || !e.fails vs then .ok (some (e.sample vs)) else .error .argument
 
 section
 variable {e : Entry} {vs : List Value} {r : Except Err Value}
@@ -109,9 +111,11 @@ theorem Entry.Ok.plain (h : e.Ok) {ts : List SqlType} {u : SqlType} (hs : e.sig 
   · rename_i hn; exact hn.symm
   · rename_i hn
     simp only [not_or, Bool.not_eq_false] at hn
-    cases ht' : e.total
-    · exact ⟨fun _ => hn.1, ht', rfl⟩
+    split
     · exact ⟨fun _ => hn.1, h.sample hs ht hn.1⟩
+    · rename_i hf
+      simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_true, Bool.not_eq_false] at hf
+      exact ⟨fun _ => hn.1, hf.1, hf.2, rfl⟩
 
 theorem Entry.plain_error {x : Err} (h : e.plain vs = .error x) : x = .argument := by
   unfold Entry.plain at h; (repeat' split at h) <;> cases h; rfl
@@ -122,14 +126,20 @@ theorem Entry.Ok.sound (ok : e.Ok) (h : e.Allows vs r) {ts : List SqlType} {u : 
   match r, h with
   | .ok none, _ => exact Value.null_hasType _
   | .ok (some d), h => exact hasType_some.2 (ok.ret hs ht h.1 ▸ h.2.1)
-  | .error x, h => rw [h.2.2]; rfl
+  | .error x, h => rw [h.2.2.2]; rfl
 
 theorem Entry.Allows.value (h : e.Allows vs r) (ht : e.total = true) : ∃ v, r = .ok v := by
   match r, h with
   | .ok v, _ => exact ⟨v, rfl⟩
   | .error x, h => exact absurd (ht.symm.trans h.2.1) (by decide)
 
-theorem Entry.Allows.error {x : Err} (h : e.Allows vs (.error x)) : x = .argument := h.2.2
+theorem Entry.Allows.error {x : Err} (h : e.Allows vs (.error x)) : x = .argument := h.2.2.2
+
+/-- 題名: 失敗しないと文書から分かっている引数では、関数は値を返す -/
+theorem Entry.Allows.succeeds (h : e.Allows vs r) (hf : e.fails vs = false) : ∃ v, r = .ok v := by
+  match r, h with
+  | .ok v, _ => exact ⟨v, rfl⟩
+  | .error x, h => exact absurd (hf.symm.trans h.2.2.1) (by decide)
 
 /-- 題名: NULL を渡せば NULL を返すと文書にある関数は、NULL の引数に NULL を返す -/
 theorem Entry.Allows.null (h : e.Allows vs r) (hs : e.strict = true) (hn : none ∈ vs) : r = .ok none := by
