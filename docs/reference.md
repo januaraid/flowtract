@@ -87,7 +87,7 @@ Things to know:
   current PowerShell session and changes nothing permanently; `git config --global
   core.longpaths true` changes the setting of Git for your account instead.
 - `read` and `assess` connect to nothing and fetch nothing: without the Lean toolchain they end with
-  exit code 5. `flowtract setup` installs it. <!-- MERGE-SETUP -->
+  exit code 5. `flowtract setup` has it fetched.
 - `verify` builds the Lean project into a directory `.flowtract` inside it (keep it out
   of Git) and leaves the project's own `.lake/build` alone. `translate` builds the
   modules that declare the schemas in the same way, in the same directory; neither
@@ -351,6 +351,7 @@ itself is valid.
 
 | Command | What it is for | State |
 |---|---|---|
+| `setup` | Once after the installation: has the Lean toolchain of the release fetched, by elan or curl, if it is not there. `--plan yes` shows what would be fetched from where and written where, and does nothing; `--archive <file>` uses an archive fetched before. The only operation that has something fetched. Changes no project, no default toolchain and no start-up file; repeating it changes nothing. `flowtract --help` and `flowtract --version` are the only other commands that work before it. | implemented |
 | `describe` | Describes the command line itself (operations, options, exit codes, default limits, the forms this build implements) and the work of an external AI (tasks, steps, what Flowtract does not judge). Reads nothing. | implemented |
 | `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | implemented: `prove` (the generated goals module, the work package, instructions, with the goal of normal execution and the form of a counterexample); `formalize` and `amend` of a requirement system without a pipeline; `repair --artifact requirement`. These tasks take no pipeline: with one named they end with 2. `repair --artifact proof` is not built (4): `check --artifact proof`, `verify` and `prove` serve for repairing a proof |
 | `init` | Writes a new Lean project for a requirement system (`flowtract.toml`, `lakefile.toml` requiring the Lean package of the release, `lean-toolchain`, empty modules). Overwrites nothing; connects to nothing. | implemented |
@@ -1184,10 +1185,8 @@ are the three standard Lean axioms `propext`, `Classical.choice` and `Quot.sound
   error raised while the project's declarations and sources are extracted is reported as
   3 even if its cause is a defect of the generator; a generator that is missing
   where it is expected is reported as unusable input (3). A required toolchain that is
-  not installed is a problem of the execution environment and ends with 5. `verify`,
-  `check`, `instruct` and `translate` first have elan fetch it, within the time limit;
-  `read`, `docs` and `import-bq-schema` fetch nothing and name the command that installs
-  it. 1 is used by `verify` and `check` only (for example a proposition is not proved, a
+  not installed is a problem of the execution environment and ends with 5: no operation but
+  `setup` has it fetched, and the message names `flowtract setup`. 1 is used by `verify` and `check` only (for example a proposition is not proved, a
   counterexample is confirmed, or an output column has another name than the
   specification states), 4 by `read`, `translate` and the verification commands (see below).
 - No command connects to a database or runs SQL; there is no code for it.

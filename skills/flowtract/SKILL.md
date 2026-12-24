@@ -51,10 +51,13 @@ file disagrees with them, they win.
 
 1. Find the system: Windows x86_64, Linux x86_64 or macOS arm64. Others have no build; say so.
 2. Tell the user what will be installed and where, and that the Lean toolchain takes about 3 GB. Then use
-   the install script of the release (README of https://github.com/januaraid/flowtract, "Installation"). It
-   takes the archive of the system and compares its SHA-256 with the published one. Never go on after a
-   difference, and take no archive from anywhere else. <!-- MERGE-SETUP -->
-3. Run `flowtract setup`, then `flowtract --version` and `flowtract --help`. <!-- MERGE-SETUP -->
+   the install script of the release, `install.sh` or `install.ps1` (README of
+   https://github.com/januaraid/flowtract, "Installation"). It compares the SHA-256 of the archive with the
+   published one and unpacks it below `~/.local/share/flowtract`. Never go on after a difference, and take no
+   archive from anywhere else.
+3. Put the directory the script prints on the search path of your session (in every new shell again; do not edit
+   start-up files without asking). Show the user `flowtract setup --plan yes`, then run `flowtract setup`:
+   it can take minutes, and it can be repeated after an interruption. Check with `flowtract describe`.
 
 **Diagnose:**
 

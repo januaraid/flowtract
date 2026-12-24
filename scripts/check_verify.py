@@ -2760,18 +2760,16 @@ def check_without_toolchain(r, made):
     for name in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "LEAN_SYSROOT", "LEAN_PATH"):
         env.pop(name, None)
     project = made.project("dataform", "established-dataform")
-    for form in ("human", "json"):
-        args = [*r.pipeline("dataform", project), "--format", form]
-        p = subprocess.run(r.command("verify", args), capture_output=True, env=env)
-        r.runs += 1
-        r.outputs.append(([str(a) for a in args], p.stdout + p.stderr))
-        check(p.returncode == 5 and not says_established(p.stdout, p.stderr), f"without the toolchain ({form}): ends with 5 (it ended with {p.returncode}: {text(p.stderr)[:300]})")
-        if form == "json":
-            check_end_document(p.stdout, p.returncode, "without the toolchain (json)")
-    print("  exit 5 in both forms")
+    args = [*r.pipeline("dataform", project), "--format", "json"]
+    p = subprocess.run(r.command("verify", args), capture_output=True, env=env)
+    r.runs += 1
+    r.outputs.append(([str(a) for a in args], p.stdout + p.stderr))
+    check(p.returncode == 0, f"an installed toolchain is found though PATH does not name it (it ended with {p.returncode}: {text(p.stderr)[:300]})")
+    print("  an installed toolchain is found without PATH")
     # not installed: an elan without toolchains
     env["ELAN_HOME"] = str(made.tmp / "elan-without-toolchains")
     Path(env["ELAN_HOME"]).mkdir()
+    env["FLOWTRACT_HOME"] = str(made.tmp / "flowtract-home-without-toolchain")
     pipeline = r.pipeline("dataform", project)
     for op, args in (("verify", [*pipeline, "--format", "json"]), ("check", ["--artifact", "requirement", "--project", project, "--format", "json"]),
                      ("instruct", ["--task", "prove", *pipeline, "--format", "json"])):

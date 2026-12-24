@@ -12,46 +12,88 @@ const K: [u32; 64] = [
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-pub fn sha256(data: &[u8]) -> [u8; 32] {
-    let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-    ];
-    let mut d = data.to_vec();
-    let bits = (data.len() as u64).wrapping_mul(8);
-    d.push(0x80);
-    while d.len() % 64 != 56 {
-        d.push(0);
+/// The hash of data that arrives in pieces.
+pub struct Sha256 {
+    h: [u32; 8],
+    /// The data that does not fill a block yet.
+    rest: Vec<u8>,
+    bytes: u64,
+}
+
+impl Default for Sha256 {
+    fn default() -> Sha256 {
+        let h = [
+            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        ];
+        Sha256 { h, rest: Vec::new(), bytes: 0 }
     }
-    d.extend_from_slice(&bits.to_be_bytes());
-    for block in d.chunks(64) {
-        let mut w = [0u32; 64];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]);
+}
+
+impl Sha256 {
+    pub fn update(&mut self, mut data: &[u8]) {
+        self.bytes = self.bytes.wrapping_add(data.len() as u64);
+        if !self.rest.is_empty() {
+            let n = data.len().min(64 - self.rest.len());
+            self.rest.extend_from_slice(&data[..n]);
+            data = &data[n..];
+            if self.rest.len() < 64 {
+                return;
+            }
+            compress(&mut self.h, &self.rest);
+            self.rest.clear();
         }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        let blocks = data.chunks_exact(64);
+        self.rest.extend_from_slice(blocks.remainder());
+        for block in blocks {
+            compress(&mut self.h, block);
         }
-        let mut v = h;
-        for i in 0..64 {
-            let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
-            let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
-            let t1 = v[7].wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
-            let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
-            let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
-            let t2 = s0.wrapping_add(maj);
-            v = [t1.wrapping_add(t2), v[0], v[1], v[2], v[3].wrapping_add(t1), v[4], v[5], v[6]];
+    }
+
+    pub fn finish(mut self) -> [u8; 32] {
+        let bits = self.bytes.wrapping_mul(8);
+        self.update(&[0x80]);
+        while self.rest.len() != 56 {
+            self.update(&[0]);
         }
+        self.update(&bits.to_be_bytes());
+        let mut out = [0u8; 32];
         for i in 0..8 {
-            h[i] = h[i].wrapping_add(v[i]);
+            out[4 * i..4 * i + 4].copy_from_slice(&self.h[i].to_be_bytes());
         }
+        out
     }
-    let mut out = [0u8; 32];
+}
+
+/// One block of 64 bytes.
+fn compress(h: &mut [u32; 8], block: &[u8]) {
+    let mut w = [0u32; 64];
+    for i in 0..16 {
+        w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]);
+    }
+    for i in 16..64 {
+        let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+        let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+    }
+    let mut v = *h;
+    for i in 0..64 {
+        let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
+        let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
+        let t1 = v[7].wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+        let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
+        let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
+        let t2 = s0.wrapping_add(maj);
+        v = [t1.wrapping_add(t2), v[0], v[1], v[2], v[3].wrapping_add(t1), v[4], v[5], v[6]];
+    }
     for i in 0..8 {
-        out[4 * i..4 * i + 4].copy_from_slice(&h[i].to_be_bytes());
+        h[i] = h[i].wrapping_add(v[i]);
     }
-    out
+}
+
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    let mut s = Sha256::default();
+    s.update(data);
+    s.finish()
 }
 
 pub fn base64(data: &[u8]) -> String {

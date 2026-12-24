@@ -24,12 +24,8 @@ fn hang() -> ! {
 fn stand_in(mode: &str) -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match mode {
-        // `lake --version` as a launcher of elan on a connection that stands still, and on one that fails
-        "lake-slow" => hang(),
-        "lake-fails" => {
-            eprintln!("info: downloading component 'lean'\nerror: could not download file");
-            1
-        }
+        // `lake` as a launcher of elan that fetches
+        "lake" => hang(),
         // a reader that never answers
         "slow" if args.is_empty() => hang(),
         // a generator that has begun to write the model when it stops answering
@@ -124,39 +120,21 @@ fn checks() {
     assert_eq!(std::fs::read_to_string(earlier.join(".flowtract-catalog")).unwrap(), record);
     println!("ok: docs is stopped at the time limit, ends with 5, leaves no partial file and keeps an earlier catalog");
 
-    // --- the Lean toolchain is not installed: translate and verify have `lake` (here the stand-in) fetch it, as a
-    // part of the run; without a project nothing is fetched; read fetches nothing in any case
+    // --- the Lean toolchain is not installed: no operation starts `lake` (here a stand-in that never ends) to have it
+    // fetched; each names `flowtract setup`
     let tools = work.join("tools");
-    let empty = work.join("no-elan");
+    let empty = work.join("no-toolchain");
     std::fs::create_dir_all(&tools).unwrap();
     std::fs::create_dir_all(&empty).unwrap();
     std::fs::copy(me, tools.join(format!("lake{}", std::env::consts::EXE_SUFFIX))).unwrap();
-    let bare = |mode: &str, args: &[&str]| Command::new(env!("CARGO_BIN_EXE_flowtract-dev")).args(args).env("FT_MOCK", mode).env("ELAN_HOME", &empty).env("PATH", &tools).env_remove("LEAN_SYSROOT").output().unwrap();
-    let pipeline = |op: &'static str, program: &'static str, project: &str, more: &[&str]| -> Vec<String> {
-        let artifact = compiled.to_str().unwrap();
-        let all = [&[op, program, me, "--generator", me, "--framework", "dataform", "--dialect", "googlesql", "--engine", "bigquery", "--compiled", artifact, "--target", "a.b.c", "--project", project][..], more].concat();
-        all.into_iter().map(str::to_string).collect()
-    };
     let project = project.to_str().unwrap();
-    for (op, program) in [("translate", "--translator"), ("verify", "--verifier")] {
-        let run = |mode: &str, project: &str, more: &[&str]| {
-            let args = pipeline(op, program, project, more);
-            bare(mode, &args.iter().map(String::as_str).collect::<Vec<_>>())
-        };
-        let said = |run: &Output| String::from_utf8_lossy(&run.stderr).into_owned();
-        let clock = Instant::now();
-        let slow = run("lake-slow", project, &["--time-limit", "1"]);
-        assert!(slow.status.code() == Some(5) && said(&slow).contains("the time limit of 1 seconds") && said(&slow).contains("was being fetched"), "{}: {}", op, said(&slow));
-        assert!(clock.elapsed() < Duration::from_secs(20), "the fetch is stopped at the deadline: {:?}", clock.elapsed());
-        let fails = run("lake-fails", project, &[]);
-        assert!(fails.status.code() == Some(5) && said(&fails).contains("is not installed") && said(&fails).contains("could not download file"), "{}: {}", op, said(&fails));
-        assert!(said(&fails).contains("elan, the manager of Lean toolchains, was not found either"), "{}: {}", op, said(&fails));
-        let nowhere = run("lake-slow", empty.to_str().unwrap(), &[]);
-        assert!(nowhere.status.code() == Some(5) && !said(&nowhere).contains("`lake` is started"), "{}: {}", op, said(&nowhere));
+    let artifact = ["--framework", "dataform", "--dialect", "googlesql", "--engine", "bigquery", "--time-limit", "20", "--compiled", compiled.to_str().unwrap()];
+    let closure = [&["--generator", me][..], &artifact, &["--target", "a.b.c", "--project", project]].concat();
+    for (first, rest) in [(["read", "--reader", me], &artifact[..]), (["translate", "--translator", me], &closure), (["verify", "--verifier", me], &closure)] {
+        let run = Command::new(env!("CARGO_BIN_EXE_flowtract-dev")).args([&first[..], rest].concat()).env("FT_MOCK", "lake").env("ELAN_HOME", &empty).env("FLOWTRACT_HOME", &empty).env("PATH", &tools).env_remove("LEAN_SYSROOT").output().unwrap();
+        stopped(&run, "failed", "Run `flowtract setup` once");
     }
-    let read = bare("lake-slow", &["read", "--reader", me, "--framework", "dataform", "--dialect", "googlesql", "--engine", "bigquery", "--compiled", compiled.to_str().unwrap()]);
-    stopped(&read, "failed", "elan toolchain install");
-    println!("ok: a missing toolchain is fetched within the time limit, a failed fetch is reported with what was said, read fetches nothing");
+    println!("ok: without the Lean toolchain read, translate and verify start nothing and name flowtract setup");
 
     // --- a value that is not a limit is wrong use, and nothing is started
     let wrong = dev("slow", &["catalog", "--requirements", project, "--out", fresh.to_str().unwrap(), "--generator", me, "--time-limit", "0"]);

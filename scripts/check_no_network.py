@@ -22,14 +22,14 @@ definition of the specification (`Flowtract.Effects.no_network`); that the progr
   not a program uses them.
 
 What it does not show: it is a search for names, not a proof. It does not see a connection made by a program
-the product starts. Four such connections are known and stated (REQ-20): `verify`, `check`, `instruct`,
-`translate` and, with `--project`, `assess` start `lake` so that elan fetches the toolchain Flowtract itself uses when it is not installed yet;
-elan fetches a toolchain that a project names (no package is fetched or checked out: crates/flowtract-cli/src/packages.rs;
-scripts/check_verify.py, section `git-packages`; nor does `lake` download the compiled release
-a package asks for in its own lakefile, because it is given no program to download with); and code of the user's project can do anything the
-user can. `read`, `docs-site` and `assess` without `--project` start no `lake`; `docs --results` starts the one that lies in the installed
-toolchain (`&own_lake`), never the launcher of elan, and only to ask whether the project is up to date
-(`--no-build`; scripts/check_saved_results.py watches that run with a proxy that only records). The
+the product starts. The known ones are stated (REQ-20, REQ-54): `flowtract setup` starts elan or curl to fetch the Lean
+toolchain (provision.rs; `Flowtract.Effects.provision_only_setup`: no other operation has something fetched, and not
+with `--plan yes`); the launcher of elan, started as `lake` for `verify`, `check`, `instruct`, `translate` and `assess
+--project`, fetches a toolchain that a project names (no package is fetched or checked out: crates/flowtract-cli/src/packages.rs;
+nor does `lake` download the compiled release a package asks for in its own lakefile, because it is given no program to
+download with); and code of the user's project can do anything the user can. `read`, `docs-site` and `assess` without
+`--project` start no `lake`; `docs --results` starts the one that lies in the installed toolchain, never the
+launcher of elan, and only to ask whether the project is up to date (`--no-build`). The
 packages that Cargo.lock lists were judged by their purpose, not by reading their code. Standard library only.
 """
 import re
@@ -46,21 +46,22 @@ addr2line allocator-api2 anyhow arbitrary async-trait bitflags block-buffer bump
 cpufeatures cranelift-assembler-x64 cranelift-assembler-x64-meta cranelift-bforest cranelift-bitset
 cranelift-codegen cranelift-codegen-meta cranelift-codegen-shared cranelift-control cranelift-entity
 cranelift-frontend cranelift-isle cranelift-native cranelift-srcgen crc32fast crossbeam-deque crossbeam-epoch
-crossbeam-utils crypto-common digest either embedded-io equivalent errno find-msvc-tools flowtract-analyzer
+crossbeam-utils crypto-common digest either embedded-io equivalent errno filetime find-msvc-tools flowtract-analyzer
 flowtract-cli flowtract-core fnv foldhash futures futures-channel futures-core futures-io futures-sink futures-task
 futures-util generic-array gimli hashbrown heck indexmap itertools leb128fmt libc libm linux-raw-sys log mach2
 memchr memfd object once_cell pin-project-lite postcard proc-macro2 pulley-interpreter pulley-macros quote rayon
-rayon-core regalloc2 rustc-demangle rustc-hash rustix semver serde serde_core serde_derive sha2 shlex slab smallvec
-stable_deref_trait syn target-lexicon termcolor thiserror thiserror-impl typenum unicode-ident version_check
+rayon-core regalloc2 rustc-demangle rustc-hash rustix ruzstd semver serde serde_core serde_derive sha2 shlex slab smallvec
+stable_deref_trait syn tar target-lexicon termcolor thiserror thiserror-impl typenum unicode-ident version_check
 wasm-encoder wasmparser wasmprinter wasmtime wasmtime-environ wasmtime-internal-component-util
 wasmtime-internal-core wasmtime-internal-cranelift wasmtime-internal-fiber wasmtime-internal-jit-debug
 wasmtime-internal-jit-icache-coherence wasmtime-internal-unwinder wasmtime-internal-versioned-export-macros
 winapi-util windows-link windows-sys
 """.split())
 RUST = re.compile(r"\b(?:std|core|tokio|mio|socket2)::net\b|\bnet::|\b(?:TcpStream|TcpListener|UdpSocket|UnixStream|ToSocketAddrs|SocketAddr|IpAddr)\b|\blibc::|\bws2_32\b")
-# what a source may start: the Lean programs beside the executable (by their path) and `lake`
+# what a source may start: the Lean programs beside the executable (by their path), `lake`, `git`, and for setup elan and curl
 PROGRAM = re.compile(r"\bCommand::new\(([^)]*)\)|\b(?:posix_spawn|execv\w*|CreateProcess\w*|ShellExecute\w*)\b")
-PROGRAMS = {("bounded.rs", "exe"), ("packages.rs", '"git"'), ("lib.rs", "&generator"), ("translate.rs", "&generator"), ("toolchain.rs", '"lake"'), ("toolchain.rs", "&own_lake"), ("workspace.rs", '"lake"')}
+PROGRAMS = {("bounded.rs", "exe"), ("packages.rs", '"git"'), ("lib.rs", "&generator"), ("translate.rs", "&generator"), ("toolchain.rs", '"lake"'), ("toolchain.rs", "&own_lake"),
+            ("provision.rs", "program"), ("provision.rs", "curl")}  # elan and curl, for `flowtract setup` only
 WINDOWS = {"Foundation", "System::JobObjects", "System::ProcessStatus", "System::LibraryLoader", "Storage::FileSystem"}
 FOREIGN = {"bounded.rs"}
 LEAN = re.compile(r"\bStd\.Net\b|\bStd\.Http\b|\bStd\.Internal\.(?:UV|IO|Async|Http)\b|\b(?:TCP|UDP|DNS)\.|@\[[^\]]*\bextern\b|\battribute\s*\[[^\]]*\bextern\b|\bIO\.Process\b|\bProcess\.(?:spawn|output|run)\b")

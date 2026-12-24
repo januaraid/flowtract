@@ -22,6 +22,7 @@ import Flowtract.Examples.Incremental
 import Flowtract.Obligations
 import Flowtract.Effects
 import Flowtract.Setup
+import Flowtract.Provision
 import Flowtract.Examples.Interface
 import Flowtract.Extract
 import Flowtract.SemanticsDigest
@@ -668,7 +669,7 @@ def requirements : List Entry := [
       summary := "コマンドラインの操作とオプションの解釈、および検証対象の名前の解決。"
       scope := [.list [
         "コマンドラインの操作の語とオプションの列の解釈、依存グラフの中での対象の名前の解決に限る。",
-        "操作は describe、instruct、check、verify、read、translate、docs、docs-site、init、upgrade の 10 個である。操作 read（コンパイル済み成果物の読み取り）は、3 つの軸と、読む成果物（compiled）を必須とし、dbt の増分の状態のコンパイル結果（compiled-incremental）、対象、出力の形式、資源の上限を任意とする。その判定は REQ-06 が扱う。",
+        "操作は describe、instruct、check、verify、read、translate、assess、docs、docs-site、init、upgrade、setup の 12 個である。操作 read（コンパイル済み成果物の読み取り）は、3 つの軸と、読む成果物（compiled）を必須とし、dbt の増分の状態のコンパイル結果（compiled-incremental）、対象、出力の形式、資源の上限を任意とする。その判定は REQ-06 が扱う。",
         "フレームワーク・SQL 方言・実行エンジンの指定は REQ-21、資源の上限の指定は REQ-28 が扱う。"]]
       outOfScope := [.list [
         "指定されたパスやファイルが実在し、読めること。",
@@ -2297,7 +2298,7 @@ def requirements : List Entry := [
     purpose := "検証ツールが、利用者のプロジェクトや要件の正本を書き換えてしまうと、業務環境で安心して使えない。そこで、操作ごとに許される作用を定め、利用者のファイルへの書き込みは、利用者が明示した出力先だけに限る。例外は、プロジェクトをビルドする操作がプロジェクトの中に置く、Flowtract 自身のビルド領域（.flowtract）である。",
     description := {
       summary := "コマンドの各操作に許される、ファイルの読み書き。"
-      scope := [.list ["操作は describe、instruct、check、verify、read、translate、docs、docs-site、init、upgrade の 10 個である。", "作用は、ファイルの読み取り・作成・置き換え、ビルド領域の自身のファイルの書き込み、ビルド領域のビルド用ディレクトリの削除、以前のカタログのファイルの削除、外部との通信、外部プログラムの起動として表したものに限る。"]]
+      scope := [.list ["操作は describe、instruct、check、verify、read、translate、assess、docs、docs-site、init、upgrade、setup の 12 個である。", "作用は、ファイルの読み取り・作成・置き換え、ビルド領域の自身のファイルの書き込み、ビルド領域のビルド用ディレクトリの削除、以前のカタログのファイルの削除、外部との通信、外部プログラムの起動として表したものに限る。"]]
       outOfScope := [.list ["ビルドツール（lake）が書くもの。verify・check・instruct が起動する lake は、プロジェクト自身のモジュールのコンパイル結果をビルド領域（.flowtract/build）に書き、在るままを使うパッケージを、古いと判断したときに、それぞれのディレクトリでビルドする。これは起動したプログラムの作用であり、許可の定義（Effect）が表す作用に無い。利用者のビルド用ディレクトリ（.lake/build）を lake が読まず、書かないことは、出力先のキー（buildDir、leanLibDir、nativeLibDir、binDir、irDir）をビルド領域に向けた lakefile の写しを lake に渡すことに依り、製品の実装の検査に委ねる（未証明）。lake は、プロジェクトに lake-manifest.json が無いと、それを作る。製品は、lake-manifest.json の無いプロジェクトを、lake を起動する前に、使えない入力として断る（製品の実装の検査に委ねる）。", "出力ファイルの置き方。作成と置き換えは、同じ出力先に一時的な名前で全体を書いてから、その名前に移すことで行う。一時的な名前のファイルは、作用として表していない。", "シェルが削除するディレクトリが、実際に、指定されたプロジェクトの中の .flowtract/build であること（リンクやジャンクションでないことの確認は、製品の実装が行う。未証明）。", "Flowtract が起動する Lean（エラボレータ、証明検査器）が、利用者の Lean コードを処理する中で行う書き込み（Flowtract は制限しない。信頼できないコードのための隔離された環境の用意は、利用者または所属組織の責任である。REQ-30）。"]]
       limits := [.list [
         "この要件の条件が述べる「書き込み」「入力」「既存のファイル」は、ビルド領域（.flowtract）の外の、利用者のファイルについてのものである。verify・check・instruct・translate は、出力先を指定しなくても、プロジェクトの中のビルド領域にロックのファイルを書き、そのビルド用ディレクトリを作り直す（条件 7、8）。",
@@ -2446,7 +2447,7 @@ def requirements : List Entry := [
       limits := [.list [
         "「AI を呼ばない」「データベースに接続しない」は、「外部との通信はどの呼び出しでも許可されない」ことの一部として述べており、別々の命題ではない。",
         "命題が述べるのは、作用の許可の規則の内容である。製品の実装がその規則のとおりに動くことには、形式命題が無い（実装の証明義務 OBL-EFFECT-002。未証明）。",
-        "規則が述べるのは、Flowtract 自身の通信である。起動したプログラムの通信は、規則の対象でない。利用者の Lean コード（仕様、証明）やパッケージのコードを Lean が処理する中で起こる通信を、Flowtract は制限しない（REQ-30）。まだ無い Lean のツールチェーンは、Lean の導入ツール（elan）が取得することがある。依存パッケージは、製品が、lake に取得・チェックアウトさせず、コンパイル済みの配布物のダウンロードもさせない（条件 3）。"]] },
+        "規則が述べるのは、Flowtract 自身の通信である。起動したプログラムの通信は、規則の対象でない。利用者の Lean コード（仕様、証明）やパッケージのコードを Lean が処理する中で起こる通信を、Flowtract は制限しない（REQ-30）。Lean のツールチェーンの取得を頼むのは、操作 setup だけである（REQ-54）。プロジェクトが別の版を指定していれば、起動した elan がそれを取得することがある。依存パッケージは、製品が、lake に取得・チェックアウトさせず、コンパイル済みの配布物のダウンロードもさせない（条件 3）。"]] },
     guarantees := [
       { title := "外部との通信は、どの呼び出しでも許可されない",
         description := {
@@ -2471,7 +2472,7 @@ def requirements : List Entry := [
           confirm := [
             { what := "通信の機能を使うコードと、確認していない依存パッケージが無いこと"
               how := "scripts/check_no_network.py を動かす。実際の通信まで確かめるには、通信を記録する道具のもとで検証を動かす" }]
-          technical := "実装の証明義務（EFFECT_002）に依る。Flowtract が起動する Lean が、利用者の Lean コードを処理する中で行う通信は、ここに含まれない（Flowtract は制限しない。REQ-30）。Lean の導入のための通信も、ここに含まれない: verify・check・instruct・translate は、Flowtract が使う Lean のツールチェーンがまだ無いとき、lake を起動し、elan がそれを取得する。プロジェクトが別の版のツールチェーンを指定していれば、elan がそれを取得することがある。依存パッケージ（Mathlib など）は取得しない: 製品は、リビジョンを固定したパッケージが、それ自身のリポジトリとして、マニフェストの指すリビジョンで手元にあることを、lake を起動する前に、ファイルと、git への問い（読むだけ）で確かめ、そうでなければ断る。lake には、そのパッケージをディレクトリで示すので、lake は、取得やチェックアウトのための git を動かさない。パッケージの lakefile が求めるコンパイル済みの配布物（needs の release の指定、optRelease）も、lake にダウンロード用のプログラムを渡さないので、ダウンロードされない。read・docs・docs-site は、どれも取得せず、必要なら導入のしかたを示して終わる。"
+          technical := "実装の証明義務（EFFECT_002）に依る。Flowtract が起動する Lean が、利用者の Lean コードを処理する中で行う通信は、ここに含まれない（Flowtract は制限しない。REQ-30）。Lean の導入のための通信も、ここに含まれない: Flowtract が使う Lean のツールチェーンは、操作 setup が、elan か curl を起動して取得させる（REQ-54）。ほかの操作は、無ければ setup を案内して終わる。プロジェクトが別の版のツールチェーンを指定していれば、elan がそれを取得することがある。依存パッケージ（Mathlib など）は取得しない: 製品は、リビジョンを固定したパッケージが、それ自身のリポジトリとして、マニフェストの指すリビジョンで手元にあることを、lake を起動する前に、ファイルと、git への問い（読むだけ）で確かめ、そうでなければ断る。lake には、そのパッケージをディレクトリで示すので、lake は、取得やチェックアウトのための git を動かさない。パッケージの lakefile が求めるコンパイル済みの配布物（needs の release の指定、optRelease）も、lake にダウンロード用のプログラムを渡さないので、ダウンロードされない。read・docs・docs-site は、どれも取得せず、必要なら導入のしかたを示して終わる。"
           method := "製品の原文とビルドを、検査スクリプト check_no_network.py で調べる。通信の機能を名指す行が原文に無いこと、起動するプログラムと外部の関数の宣言が、確認済みのものだけであること、依存するパッケージが確認済みのものだけであること、Windows では、コマンドラインの実行ファイルが通信のライブラリを読み込まないことを確かめる。"
           notFormal := "実行ファイルの動作についての条件で、形式仕様の規則（通信を許可しない）とプログラムとの対応は証明していない。検査は名前を探すものなので、名前の現れない通信は見つけられない。Flowtract が起動する別のプログラムの通信も、対象に入らない。依存パッケージの lakefile などのコードが自分で行う通信は、防がない。" },
         statements := [] }],
@@ -3717,12 +3718,12 @@ def requirements : List Entry := [
             { what := "導入を済ませた環境で、外部への接続を切っても検証が終わること"
               how := "scripts/check_no_network.py で、製品に通信の機能が無いことを調べる。あわせて、接続を切った計算機でサンプルの検証を動かす" }]
           method := "Flowtract の実行ファイルに通信の機能が無いことは、REQ-20 と同じ検査で調べる。解析器のモジュールは、外の機能を 1 つも取り込まないものだけを受け付ける。"
-          limits := "Lean のツールチェーンは別に扱う: Flowtract が使う版、またはプロジェクトが指定する版がまだ手元に無ければ、Lean の導入ツール（elan）がそれを取得するために通信する。依存パッケージ（Mathlib など）は、検証の前に、利用者が lake で取得しておく。手元に無いか壊れていれば、検証は、取得せずに、直し方を示して終わる。"
+          limits := "Lean のツールチェーンは別に扱う: Flowtract が使う版は、操作 setup で前もって用意する（REQ-54）。プロジェクトが別の版を指定し、それがまだ手元に無ければ、起動した Lean の導入ツール（elan）がそれを取得するために通信することがある。依存パッケージ（Mathlib など）は、検証の前に、利用者が lake で取得しておく。手元に無いか壊れていれば、検証は、取得せずに、直し方を示して終わる。"
           notFormal := "実行ファイルと、それが起動するプログラムの通信についての条件である。形式仕様の作用の規則は通信を許可しないが（REQ-20）、プログラムがそのとおりに動くことの証明は無い。" },
         statements := [] },
       { title := "製品は、使う Lean のツールチェーンを自分で見つけ、利用者に検索パスの設定を求めない",
         description := {
-          summary := "利用案内のとおりに Lean を導入すれば、そのあとに環境の設定や個別の操作は要らない。見つからなければ、導入に必要なコマンドを示して終わる。"
+          summary := "利用案内のとおりに Lean を導入すれば（操作 setup がそれを行う）、そのあとに環境の設定や個別の操作は要らない。見つからなければ、導入に必要なコマンドを示して終わる。"
           scene := some {
             who := "Flowtract を初めて導入するデータ開発者"
             situation := "案内のとおりに Lean と Flowtract を入れ終えた"
@@ -3730,7 +3731,7 @@ def requirements : List Entry := [
           confirm := [
             { what := "ツールチェーンのライブラリの場所が検索パスに無い状態で、どの操作も動くこと。ツールチェーンが無いときは、導入のコマンドが示されること"
               how := "scripts/release_smoke.py が、ライブラリの場所を検索パスから外して、配布物の操作を動かす。無いときの終わり方は、crates/flowtract-cli の試験で確かめる" }]
-          limits := "操作 read は通信をしないので、ツールチェーンが無ければ、取得せずに終わる。verify、check、instruct、translate は、プロジェクトをビルドするために、Lean の導入ツール（elan）に取得させることがある。"
+          limits := "ツールチェーンが無ければ、setup のほかの操作は、取得せずに、setup を案内して終わる。"
           notFormal := "利用者の計算機でファイルを探し、プログラムを起動する処理についての条件であり、形式仕様の定義の間の関係ではない。" },
         statements := [] }],
     theorems := [] },
@@ -4407,7 +4408,7 @@ def requirements : List Entry := [
             wants := "接続が無くても同じ結果が得られ、SQL がどこにも送られないと分かる" }
           confirm := [
             { what := "診断のあいだに、起動したどのプログラムも、ネットワークの接続を持たないこと"
-              how := "scripts/check_assess.py が、実行中のプログラムの接続を調べる（有限回の確認である）。--project を指定し、Lean のツールチェーンが入っていないときは、その取得のために elan が起動する。これは環境の準備で、診断には含まれない" }]
+              how := "scripts/check_assess.py が、実行中のプログラムの接続を調べる（有限回の確認である）" }]
           notFormal := "通信をしないことは、製品のシェルと、起動するプログラムの作りについての条件である。起動するプログラムの一覧は REQ-30、通信の規則は REQ-20 が述べる。" },
         statements := [] },
       { title := "成果物の一部のノードに欠陥があっても、診断は止まらない。欠陥があるか、欠陥のあるノードに依存するノードだけをそうと示し、残りのノードを診断する",
@@ -4448,8 +4449,8 @@ def requirements : List Entry := [
             who := "Flowtract を知らない外部の AI"
             situation := "利用者に「今のプロジェクトに適用できるか調べて」と頼まれ、インストールを終えた"
             wants := "ほかの資料を探さずに正しい手順で診断し、利用者の許しなしにしてはならないことを知る" }
-          limits := "命題が述べるのは、オプション、手順、許しの要る行為が、ヘルプの出力に欠けずに載ることである。文が分かりやすく、手順が正しいことは、人と、手順を実際に試すことによって確かめる。ヘルプは Lean のプログラムが出力するので、Lean のツールチェーンを入れるまでは表示できない。" },
-        statements := [``Flowtract.Help.options_listed, ``Flowtract.Help.operations_listed, ``Flowtract.Help.assess_help_complete] }],
+          limits := "命題が述べるのは、オプション、手順、許しの要る行為が、ヘルプの出力に欠けずに載ることである。文が分かりやすく、手順が正しいことは、人と、手順を実際に試すことによって確かめる。ヘルプは、Lean が書き出した表を実行ファイルに組み込んだものなので、Lean のツールチェーンを入れる前でも表示できる。組み込んだファイルがその表と同じであることは、形式仕様のビルドのときに比べる。" },
+        statements := [``Flowtract.Help.options_listed, ``Flowtract.Help.operations_listed, ``Flowtract.Help.assess_help_complete, ``Flowtract.Help.table_lookup] }],
     theorems := [``Flowtract.Assess.inRange_translates, ``Flowtract.Assess.classesOf_ne_nil, ``Flowtract.Assess.Walk.understood_listed,
       ``Flowtract.Assess.split_clean, ``Flowtract.Assess.all_nodes_reported, ``Flowtract.GoogleSql.Tree.Expr.hoists_conv] },
   { id := "REQ-53",
@@ -4561,6 +4562,102 @@ def requirements : List Entry := [
             wants := "証明に取りかかる前に、どの外部の処理に何を仮定しているのかを見る" }
           limits := "どの検証対象が、どの契約に頼るかは、検証結果があるときだけ示す。" },
         statements := [``Flowtract.Viewer.contracts_declared] }],
-    theorems := [``Flowtract.GoogleSql.Core.World.exists_conforming, ``Flowtract.GoogleSql.Core.Contract.realizable_of_fails, ``Flowtract.GoogleSql.Core.Contract.realizable_of_output, ``Flowtract.GoogleSql.Core.Contract.realizable_of_row, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.every_customer_scored, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.raw_refuted] }]
+    theorems := [``Flowtract.GoogleSql.Core.World.exists_conforming, ``Flowtract.GoogleSql.Core.Contract.realizable_of_fails, ``Flowtract.GoogleSql.Core.Contract.realizable_of_output, ``Flowtract.GoogleSql.Core.Contract.realizable_of_row, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.every_customer_scored, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.raw_refuted] },
+  { id := "REQ-54",
+    title := "Lean が入っていない計算機でも、Flowtract を展開した後の 1 つの操作で、必要な Lean のツールチェーンがそろい、既にあるものは変わらない",
+    category := "安全性と運用",
+    shape := .several,
+    purpose := "Flowtract の検証には、決まった版の Lean が要る。利用者が、Lean の導入のしかたと、どの版が要るかを調べるところから始めなければならないと、最初の検証に着くまでに止まる。一方、導入のための道具が、手元の Lean のプロジェクトや既定の設定を変えたり、知らないうちに通信したりすれば、既存の開発環境を壊す。",
+    description := {
+      summary := "操作 setup。このリリースが使う Lean のツールチェーンがあるかを調べ、無ければ、elan か、発行元の書庫から、用意する。"
+      scope := [.list ["用意するのは、Lean のツールチェーンだけである。Git と、利用者のプロジェクトの依存パッケージは、含まない。", "書庫を決めてあるのは、Windows x86_64、Linux x86_64、macOS arm64 である。ほかの計算機では、elan があれば elan に取得させ、無ければ行えないと答える。"]]
+      outOfScope := [.list ["Flowtract 自身の導入と更新（配布物の展開）。", "発行元が公開した書庫そのものが正しいこと。"]]
+      trust := [.list ["elan、curl、書庫を展開する処理と、ファイルの操作が、手順のモデル（Provision.Step.run）のとおりに働くこと。", "事実を調べ、表の行を引き、手順を行うシェルのプログラム。Lean のプログラムは、ツールチェーンがそろうまで動かないので、setup の判断は、仕様から書き出した表を実行ファイルに組み込んで使う。", "決めてある SHA-256 が、発行元の公開した書庫のものであること（GitHub のリリースの情報から写した）。"]]
+      limits := [.list ["命題が述べるのは、手順が成功したとき、または手順の切れ目で止まったときの状態である。1 つの手順の途中で止まったときに残るもの（取得の途中のファイルなど）は、作業用ディレクトリの中にあり、次の setup が消す。"]] },
+    guarantees := [
+      { title := "使えるツールチェーンが無ければ用意し、行えないのは、手段が無いときに限る",
+        description := {
+          summary := "elan があれば elan に、無ければ curl に取得させる。取得済みの書庫を渡せば、通信せずに用意する。"
+          scene := some {
+            who := "Lean を使ったことのないデータ開発者"
+            situation := "Flowtract の配布物を展開したばかりの PC に、Lean も elan も入っていない"
+            wants := "Lean の導入手順を調べずに、最初の検証を動かせる状態にする" }
+          technical := "成功した setup の後に、使えるツールチェーンが見つかる状態になることを、計算機の状態のモデルについて述べる。" },
+        statements := [``Flowtract.Provision.setup_ready, ``Flowtract.Provision.refused_only] },
+      { title := "使えるツールチェーンが既にあれば、何も取得せず、何も変えない。2 回目の setup も同じである",
+        description := {
+          scene := some {
+            who := "導入の手順を自動で行う外部の AI"
+            situation := "前の作業で setup を済ませたかどうかが分からない"
+            wants := "確かめずにもう一度動かしても、数百 MB の取得や、環境の変更が起こらないようにする" } },
+        statements := [``Flowtract.Provision.nothing_when_ready, ``Flowtract.Provision.setup_twice] },
+      { title := "既定のツールチェーン、ほかの版、シェルの起動ファイル、利用者のプロジェクトは、途中で止まった場合も含めて、変わらない",
+        description := {
+          summary := "書くのは、Flowtract 自身の置き場所と作業用ディレクトリか、elan のツールチェーンのうち、まだ無いこの版だけである。elan が持つこの版が壊れていても、それには触れず、自分の置き場所に入れる。"
+          scene := some {
+            who := "別の版の Lean で、自分のプロジェクトを開発している人"
+            situation := "同じ PC に、Flowtract も入れる"
+            wants := "既存のプロジェクトのビルドと、既定の版が、今までどおりに保たれる" }
+          limits := "elan が、頼まれた版のほかには何も変えないことは、elan の働きであり、モデルの前提である。" },
+        statements := [``Flowtract.Provision.others_kept, ``Flowtract.Provision.writes_confined, ``Flowtract.Effects.setup_effects] },
+      { title := "書庫から用意するときは、このリリースが決めた SHA-256 と一致した書庫だけを展開する",
+        description := {
+          scene := some {
+            who := "会社の PC に入れるソフトウェアを審査する担当者"
+            situation := "導入の道具が、インターネットから数百 MB の実行ファイルを取得する"
+            wants := "発行元が公開したものと違うファイルが、使われることがないと知る" }
+          limits := "elan に取得させるときは、elan のやり方に従い、Flowtract は SHA-256 を照合しない。照合を必須にしたければ、書庫を取得して --archive で渡す。" },
+        statements := [``Flowtract.Provision.checked_before_unpacked] },
+      { title := "途中で止まっても、不完全なツールチェーンを使う場所に残さず、もう一度行えば用意できる",
+        description := {
+          scene := some {
+            who := "不安定な回線で導入しているデータ開発者"
+            situation := "取得の途中で、回線が切れたか、PC を閉じた"
+            wants := "残ったものを自分で探して消さずに、同じ操作をやり直すだけで済ませる" } },
+        statements := [``Flowtract.Provision.never_incomplete, ``Flowtract.Provision.interrupted_recovers] },
+      { title := "ツールチェーンの取得を始めるのは setup だけで、手順を見るだけの指定（--plan yes）では始めない",
+        description := {
+          scene := some {
+            who := "外部との通信を管理する担当者"
+            situation := "どの操作が通信を起こすかを、利用者に知らせる規則を書いている"
+            wants := "通信を伴う操作が 1 つに分かれていて、ほかの操作は通信しないと書ける" }
+          technical := "作用の許可の規則について述べる。通信するのは、setup が起動する elan か curl であり、Flowtract 自身には通信の機能が無い（REQ-20）。"
+          limits := "利用者のプロジェクトが別の版の Lean を指定しているとき、PATH の lake が elan のものなら、起動された elan がその版を取得することがある。これは Flowtract が頼む取得ではないが、防いでもいない。" },
+        statements := [``Flowtract.Effects.provision_only_setup] },
+      { title := "目的を果たせなければ、成功と区別できる終了コードと、原因と、直し方を示す",
+        description := {
+          scene := some {
+            who := "社内のプロキシの内側にいるデータ開発者"
+            situation := "setup が、書庫を取得できずに終わった"
+            wants := "何が起こったのかと、ほかの方法で取得した書庫を渡せることを、その場で知る" } },
+        statements := [``Flowtract.Provision.failure_explained, ``Flowtract.Provision.refusal_explained, ``Flowtract.Provision.plan_nil_iff] },
+      { title := "シェルが引く表は、どの事実の組についても、仕様の判断と同じである",
+        description := {
+          scene := some {
+            who := "Flowtract の実装をレビューする専門家"
+            situation := "setup は、Lean のプログラムを使えないので、判断をシェルが行っているように見える"
+            wants := "判断が、証明した定義と別に、もう 1 つ書かれていないことを確かめる" }
+          limits := "実行ファイルに組み込んだ表のファイルが、この表と同じであることは、形式仕様のビルドのときに比べる。" },
+        statements := [``Flowtract.Provision.rows_index] },
+      { title := "何かをする前に、どこから何を取得し、どこに何を書くかを示す",
+        description := {
+          scene := some {
+            who := "初めて Flowtract を導入する人"
+            situation := "これから何が起こるのかを知らずに、setup を動かした"
+            wants := "取得する量と、書かれる場所を見て、望まなければ止める" }
+          confirm := [{ what := "取得や書き込みの前に、手順が標準エラーに出ること", how := "setup を動かして、出力を見る" }]
+          notFormal := "手順ごとの文は仕様の定義（Provision.Step.text）だが、それを先に表示するのはシェルのプログラムである。" },
+        statements := [] },
+      { title := "setup は Lean が無くても動き、ほかの操作は、setup が用意したツールチェーンを設定なしで見つける",
+        description := {
+          scene := some {
+            who := "setup を終えたデータ開発者"
+            situation := "検索パスにも elan にも、Lean は無いままである"
+            wants := "環境変数を設定せずに、そのまま flowtract verify を動かす" }
+          confirm := [{ what := "Lean が検索パスにも elan にも無い計算機で、setup の後に、サンプルの検証が終わること", how := "空の環境で、setup と verify を続けて動かす" }]
+          limits := "lake は、検索パスには加わらない。自分で使うときは、setup が示すディレクトリを加える必要がある。"
+          notFormal := "プログラムの起動と、ファイルを探す処理についての条件である。" },
+        statements := [] }],
+    theorems := [] }]
 
 end Flowtract.Traceability

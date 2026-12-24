@@ -63,11 +63,24 @@ pub fn describe(args: &[String], translator: &Path) -> Outcome {
     printed(translator, &["--describe"], typed.into_bytes())
 }
 
-/// `flowtract --help` and `flowtract <operation> --help`: the definition `Flowtract.Help.text` run as it is, by
-/// the mode `--help` of `flowtract-translate`. Which words name something is decided there (2 for another word).
-pub fn help(word: Option<&str>, translator: &Path) -> Outcome {
-    let args: Vec<&str> = std::iter::once("--help").chain(word).collect();
-    printed(translator, &args, Vec::new())
+/// The texts of `Flowtract.Help`, written out by Lean (`Flowtract.Help.table`): the help is asked for before the
+/// Lean toolchain is there, so no Lean program can print it.
+const HELP: &str = include_str!("../../../formal/Flowtract/Help/Table.json");
+
+/// `flowtract --help` and `flowtract <operation> --help`. A word the table does not have: wrong use (2).
+pub fn help(word: Option<&str>) -> Outcome {
+    let table = match flowtract_core::value::parse(HELP) {
+        Ok(t) => t,
+        Err(e) => return Outcome::Failed(format!("the built-in help cannot be read ({})", e)),
+    };
+    let text = match word {
+        None => table.get("overview"),
+        Some(w) => table.get("words").map(Value::arr).unwrap_or(&[]).iter().find(|e| e.get("word").and_then(Value::str) == Some(w)).and_then(|e| e.get("text")),
+    };
+    match text.and_then(Value::str) {
+        Some(t) => Outcome::Final { code: 0, stdout: Some(t.to_string()), stderr: String::new() },
+        None => Outcome::Usage(format!("unknown operation: {}; flowtract --help lists the operations", word.unwrap_or(""))),
+    }
 }
 
 /// The text a mode of `flowtract-translate` prints about the command line, with its exit class.

@@ -6,6 +6,8 @@ import Flowtract.SelfDescription
 
 The help is made from the tables the parser uses (`Cli.Operation`, `Cli.Opt`), so that no option
 can be missing in it, and from the texts of `Flowtract.Applicability`, which `describe` prints too.
+The help is read before anything is installed beside `flowtract`, so no Lean program can print it: its texts
+are written out by Lean (`table`; `Flowtract.Help.Document`, file `Help/Table.json`) and built into `flowtract`.
 It is enough by itself to get from an installed `flowtract` to a diagnosis of an existing Dataform
 or dbt project. Like `--version`, asking for help is no operation of the command line: it reads
 nothing, writes nothing and judges nothing.
@@ -28,6 +30,7 @@ def about : Operation → String
   | .docsSite => "put catalog data together into one HTML file"
   | .init => "write a new Lean project for requirements and proofs; not needed for assess"
   | .upgrade => "report, and with --apply yes make, the changes that bring a Lean project to this release"
+  | .setup => "once after the installation: have the Lean toolchain of this release fetched, if it is not there; every other operation needs it"
 
 /-- 意味: オプションの値の書き方と、その説明。操作によって意味が変わらないように書く。 -/
 def option : Opt → String × String
@@ -55,6 +58,8 @@ def option : Opt → String × String
   | .apply => ("yes", "make the changes; without it they are only reported")
   | .metadata => ("<file>", "columns of external input tables, as JSON: rows of INFORMATION_SCHEMA.COLUMNS, or the output of bq show --format=json")
   | .summary => ("<counts|presence>", "print, instead of the diagnosis, a summary without any name or SQL; presence leaves the numbers out too")
+  | .plan => ("yes", "only show what would be fetched from where and written where; nothing is done")
+  | .archive => ("<file>", "the archive of Lean, fetched before in another way; it is compared with the SHA-256 this release names")
 
 /-- 意味: オプション 1 つを説明する行。 -/
 def optionLine (o : Opt) : String := "  --" ++ o.name ++ " " ++ (option o).1 ++ "\n      " ++ (option o).2
@@ -104,7 +109,7 @@ def overviewLines : List String :=
   ["", "Other commands:"] ++ SelfDescription.aids.map (fun x => "  " ++ x.1 ++ ": " ++ x.2) ++
   ["", "Exit codes:"] ++
   exitClasses.map (fun k => "  " ++ toString k.code ++ " " ++ SelfDescription.exitClassText k) ++
-  ["", "Flowtract connects to nothing, runs no SQL and calls no AI. Guides: https://github.com/januaraid/flowtract", ""] ++
+  ["", "Flowtract connects to nothing (setup starts elan or curl to fetch Lean; no other operation does), runs no SQL and calls no AI. Guides: https://github.com/januaraid/flowtract", ""] ++
   permissionLines
 
 /-- The answer to a request for help: about one operation, about everything (no word), or, for a
@@ -159,5 +164,48 @@ theorem assess_help_complete (p : Applicability.Permission) :
     exact List.mem_map.2 ⟨p, Applicability.Permission.mem_all p, rfl⟩
   · simp only [assessLines, List.mem_append]
     exact .inl (.inl (.inl (.inl (.inr (List.mem_map.2 ⟨l, hl, rfl⟩)))))
+
+/-- The words after which something is printed: the operations, and the words of the other commands. -/
+def words : List String := Operation.all.map (·.name) ++ SelfDescription.aids.flatMap (·.1.splitOn " ")
+
+/-- **The table of the help** `flowtract` carries: every word with its text.
+
+意味: 実行ファイルに組み込む、ヘルプの表。語と、その語についてのヘルプの組。 -/
+def table : List (String × String) := words.filterMap fun w => (text (some w)).map (w, ·)
+
+/-- 題名: 実行ファイルに組み込む表を引いて得られるヘルプは、どの語についても、定義のとおりのヘルプである。表に無い語には、ヘルプが無い
+
+変数:
+* `w` — 語。例: `assess` -/
+theorem table_lookup (w : String) : table.lookup w = text (some w) := by
+  have hw : w ∉ words → text (some w) = none := by
+    intro h
+    simp only [words, List.mem_append, List.mem_map, List.mem_flatMap, not_or, not_exists, not_and] at h
+    have h1 : findOperation w = none := by
+      cases ho : findOperation w with
+      | none => rfl
+      | some o => exact absurd (findOperation_some ho) (h.1 o (Operation.mem_all o))
+    simp only [text, h1, Option.map_eq_none_iff, List.find?_eq_none, List.contains_iff_mem]
+    exact h.2
+  have main : ∀ l : List String,
+      (l.filterMap fun v => (text (some v)).map (v, ·)).lookup w = if w ∈ l then text (some w) else none := by
+    intro l
+    induction l with
+    | nil => rfl
+    | cons v t ih =>
+      by_cases hv : w = v
+      · subst hv
+        cases ht : text (some w) with
+        | none => rw [List.filterMap_cons_none (by simp [ht]), ih]; simp [ht]
+        | some x => rw [List.filterMap_cons_some (b := (w, x)) (by simp [ht])]; simp
+      · cases ht : text (some v) with
+        | none => rw [List.filterMap_cons_none (by simp [ht]), ih]; simp [hv]
+        | some x =>
+          rw [List.filterMap_cons_some (b := (v, x)) (by simp [ht]), List.lookup_cons, ih, beq_false_of_ne hv]
+          simp [hv]
+  rw [table, main]
+  split
+  · rfl
+  · rename_i h; exact (hw h).symm
 
 end Flowtract.Help

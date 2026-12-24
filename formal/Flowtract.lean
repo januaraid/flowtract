@@ -24,6 +24,7 @@ import Flowtract.Words.Columns
 import Flowtract.Words.Quality
 import Flowtract.Words.Examples
 import Flowtract.Words.Setup
+import Flowtract.Words.Provision
 import Flowtract.Words.Assess
 import Flowtract.Words.Core
 import Flowtract.Words.Trees
@@ -171,7 +172,9 @@ import Flowtract.Applicability
 import Flowtract.SelfDescription
 import Flowtract.Help
 import Flowtract.SelfDescription.Parts
+import Flowtract.Help.Table
 import Flowtract.Setup
+import Flowtract.Provision.Table
 import Flowtract.Term
 import Flowtract.Catalog
 import Flowtract.Extract

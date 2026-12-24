@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The checks of a release archive before it is published.
 
-    python scripts/release_check.py <archive> ... [--write-sums <file>] [--write-notes <file> --package-commit <id>] [--list]
+    python scripts/release_check.py <archive> ... [--write-sums <file>] [--write-notes <file> --package-commit <id>] [--write-installers <directory>] [--list]
 
 For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <archive>.sha256 beside it):
 
@@ -30,7 +30,9 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
      that holds the Lean package only, made by scripts/lean_package_tag.py; no subDir), from the public
      repository unless --allow-git names another address, and bring no lake-manifest.json and no build output.
 
---write-sums <file>: after all archives passed, writes the list of their SHA-256 in the form of sha256sum.
+--write-installers <directory>: after all archives passed, writes install.sh and install.ps1 of this checkout there with
+the version of the release in them (the one line `release = ""`), so that the script of a release installs that release.
+--write-sums <file>: after all archives passed, writes the list of their SHA-256 (and that of the two scripts, if they are written too) in the form of sha256sum.
 --write-notes <file>: after all archives passed, writes the text of the release page (Markdown) from what the
 archives state about themselves; it fails if the archives do not agree on tag, commit, semantics digest,
 analyzer module and Lean toolchain. It needs --package-commit: the full commit id of the Lean package of the
@@ -353,12 +355,26 @@ code-signed** and, on macOS, not notarized: `README.txt` in the archive says wha
 
 ## Installing
 
-Unpack the archive anywhere (no installer, no administrator rights), put its `bin` directory on the search
-path, and install Lean through [elan](https://github.com/leanprover/elan) (also needed: Git). `README.txt` in
-the archive and the section "Installation and a first run" of the
-[README at this tag]({repository}/blob/{tag}/README.md#installation-and-a-first-run) lead from there to the
-verification of the sample in `examples/shop`. Not needed: Rust, a C or C++ compiler, Bazel, a WebAssembly
-toolchain, Docker, WSL.
+No administrator rights. Windows (PowerShell):
+
+```powershell
+curl.exe -sSfLO {repository}/releases/download/{tag}/install.ps1
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+Linux and macOS:
+
+```sh
+curl -sSfLO {repository}/releases/download/{tag}/install.sh
+sh install.sh
+```
+
+The script fetches the archive of your system, compares its SHA-256 with the one published here and unpacks it below
+`~/.local/share/flowtract` (or `FLOWTRACT_HOME`); it prints the line for the search path and changes nothing else. Then
+run `flowtract setup` once: it has the Lean toolchain fetched if it is not there. Git is needed to verify a project, not
+for `flowtract assess`. Without the script: unpack the archive anywhere and put its `bin` directory on the search path.
+`README.txt` in the archive and the [README at this tag]({repository}/blob/{tag}/README.md#installation-and-a-first-run)
+lead on. Not needed: Rust, a C or C++ compiler, Bazel, a WebAssembly toolchain, Docker, WSL.
 
 A Lean project verified with this build requires the Flowtract Lean package of this release, the tag
 `lean-{tag}`, which holds the Lean package only (`flowtract init` writes this, `flowtract upgrade --apply yes`
@@ -380,10 +396,10 @@ the commit above: `git ls-remote {repository} refs/tags/lean-{tag}` shows what t
 ## What is and is not supported
 
 Supported systems: Windows x86_64, Linux x86_64, macOS arm64. Frameworks: compiled artifacts of Dataform and
-dbt; dialect GoogleSQL; engine BigQuery. The verification covers a very small fragment of SQL: per table or
-logical view one `SELECT` over one table with an optional `WHERE`, values of type BOOL and INT64 and a few
-functions. Refused with a reason and never approximated, among others: incremental tables, JOIN, aggregation,
-window functions, subqueries, every other type, materialized views. Flowtract connects to no database and
+dbt; dialect GoogleSQL; engine BigQuery. The formal model covers a part of GoogleSQL: `flowtract describe` prints
+the table of what the conversion accepts, and `flowtract assess` says which tables of an existing project lie within it and
+what is in the way of the others. What is outside is refused with a reason and never approximated; incremental tables and
+materialized views are among it. Flowtract connects to no database and
 runs no SQL. The [README at this tag]({repository}/blob/{tag}/README.md#current-status) is the full account,
 with what was actually run on which system.
 
@@ -428,7 +444,7 @@ def notes(facts, package_commit):
 
 
 def main(argv):
-    archives, sums, notes_file, listing, allow_git = [], None, None, False, "https://github.com/januaraid/flowtract"
+    archives, sums, notes_file, installers, listing, allow_git = [], None, None, None, False, "https://github.com/januaraid/flowtract"
     package_commit = None
     i = 0
     while i < len(argv):
@@ -436,6 +452,8 @@ def main(argv):
             sums = Path(argv[i + 1]); i += 2
         elif argv[i] == "--write-notes" and i + 1 < len(argv):
             notes_file = Path(argv[i + 1]); i += 2
+        elif argv[i] == "--write-installers" and i + 1 < len(argv):
+            installers = Path(argv[i + 1]); i += 2
         elif argv[i] == "--package-commit" and i + 1 < len(argv):
             package_commit = argv[i + 1]; i += 2
         elif argv[i] == "--allow-git" and i + 1 < len(argv):
@@ -449,7 +467,7 @@ def main(argv):
     if notes_file is not None and not (package_commit and re.fullmatch(r"[0-9a-f]{40}", package_commit)):
         archives = []
     if not archives:
-        sys.stderr.write("usage: release_check.py <archive> ... [--write-sums <file>] [--write-notes <file> --package-commit <40 hex digits>] [--allow-git <url>] [--list]\n")
+        sys.stderr.write("usage: release_check.py <archive> ... [--write-sums <file>] [--write-notes <file> --package-commit <40 hex digits>] [--write-installers <directory>] [--allow-git <url>] [--list]\n")
         return 2
     failed, facts = False, {}
     for archive in archives:
@@ -467,8 +485,22 @@ def main(argv):
             print(f"ok   {archive.name}")
     if failed:
         return 1
+    written = []
+    if installers is not None:
+        versions = {re.fullmatch(r"flowtract-(.+)-(?:%s)\.(?:zip|tar\.gz)" % "|".join(SYSTEMS), a.name).group(1) for a in archives}
+        if len(versions) != 1:
+            print(f"FAIL the archives are of several versions: {sorted(versions)}")
+            return 1
+        for name, line in (("install.sh", b'\nrelease=""'), ("install.ps1", b'\n$release = ""')):
+            text = (ROOT / name).read_bytes()
+            if text.count(line) != 1:
+                print(f"FAIL {name} has not exactly one line for the version of the release")
+                return 1
+            (installers / name).write_bytes(text.replace(line, line[:-1] + versions.copy().pop().encode() + b'"'))
+            written.append(installers / name)
+            print(f"wrote {name}")
     if sums is not None:
-        lines = "".join(f"{sha256(a)}  {a.name}\n" for a in sorted(archives, key=lambda a: a.name))
+        lines = "".join(f"{sha256(a)}  {a.name}\n" for a in sorted(archives + written, key=lambda a: a.name))
         sums.write_text(lines, encoding="utf-8", newline="\n")
         print(f"wrote {sums.name}:\n{lines}", end="")
     if notes_file is not None:

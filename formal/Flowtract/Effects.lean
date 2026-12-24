@@ -1,4 +1,5 @@
 import Flowtract.Cli
+import Flowtract.Provision
 
 /-!
 # Flowtract.Effects — what an operation may do to the outside world
@@ -18,6 +19,7 @@ The permission (`allowed`) is stated **per operation**:
 | `docs-site` | generated catalog data | the assembled catalog | nothing |
 | `init` | nothing but whether its files are already in the output directory | the files of a new project, each only where no file is (`Flowtract.Setup.init_writes_nothing_over`) | nothing |
 | `upgrade` | `lakefile.toml`, `lakefile.lean` (whether it is there) and `lean-toolchain` of the project | with `--apply yes` only, `lakefile.toml` and `lean-toolchain` of the project (`amend_only_upgrade_apply`) | nothing |
+| `setup` | whether a toolchain, elan and curl are there; an archive that is handed over | Flowtract's own directory for the user, or, through elan, one toolchain of elan (`setup_effects`, `Provision.writes_confined`) | elan or curl, for one toolchain, and not with `--plan yes` |
 
 Proved about the permission:
 
@@ -86,6 +88,9 @@ Proved about the permission:
 * **No external communication and no access to data** (`no_network`): there is no effect
   that reaches a database or any other system. Flowtract calls no AI, connects to no
   execution engine, runs no query, and sends SQL, schemas, data and credentials nowhere.
+  `setup` is the one operation whose purpose is to have something fetched: it starts `elan` or
+  `curl`, which communicate; Flowtract itself has no code for it. This start is an effect of its own
+  (`Effect.provision`), permitted to `setup` only (`provision_only_setup`).
 * **What is read** is named (`read_confined`, `reading_confined`): the places the
   invocation names for reading, a file that is already at a place it names for writing, and
   — for an operation that builds the project — the directories of the packages the project
@@ -447,6 +452,12 @@ inductive Effect where
   意味: ディレクトリ `project` の Lean プロジェクトのファイル `name` を、更新した内容で置き換えること。
   `lakefile.toml` と `lean-toolchain` だけで、`upgrade` が `--apply yes` のときだけ許される。 -/
   | amendProject (project name : String)
+  /-- Carry out the step `step` of the plan of `setup` (`Flowtract.Provision.plan`): start elan or curl
+  for the toolchain of this release, or write in the places `Provision.Step.writes` names.
+
+  意味: `setup` の手順 `step` を行うこと。このリリースのツールチェーンのために elan か curl を起動するか、
+  手順ごとに決まっている場所（`Provision.Step.writes`）に書く。 -/
+  | provision (step : Provision.Step)
   deriving DecidableEq
 
 /-- 意味: 働きかけの大分類。手元のファイルの読み取り、手元のファイルへの書き込み、外部との
@@ -466,6 +477,8 @@ inductive EffectClass where
   | handOver
   /-- 意味: `upgrade` が、指定されたプロジェクトの `lakefile.toml` と `lean-toolchain` を書き換えるという分類。 -/
   | projectAmend
+  /-- 意味: `setup` が、ツールチェーンを用意するという分類。 -/
+  | provisioning
   deriving DecidableEq, Repr
 
 /-- 意味: 一つの働きかけが、どの大分類に属するかを答える。ファイルを作ることと置き換える
@@ -487,6 +500,7 @@ def Effect.cls : Effect → EffectClass
   | .network _ => .externalCommunication
   | .spawn .. => .execution
   | .amendProject .. => .projectAmend
+  | .provision _ => .provisioning
 
 /-- A plain file name: letters, digits, `-`, `_`, `.`; not empty, not `.` or `..`.
 
@@ -557,12 +571,13 @@ def reads : Operation → List Opt
   | .docsSite => [.catalogs]
   | .init => []
   | .upgrade => [.project]
+  | .setup => [.archive]
 
 /-- The operations that write files (into the output directory). `upgrade` writes into no
 output directory: what it may change is the effect of its own `Effect.amendProject`. -/
 def writes : Operation → Bool
   | .verify | .instruct | .translate | .docs | .docsSite | .init => true
-  | .describe | .check | .read | .assess | .upgrade => false
+  | .describe | .check | .read | .assess | .upgrade | .setup => false
 
 /-- The operations that write files Flowtract generates anew at every run (the Lean
 module with the model and the goals, the work package, the instruction text, the report, the
@@ -599,7 +614,7 @@ def programs : Operation → List Program
   | .docs => [.modelGenerator, .proofChecker, .repositoryQuery, .buildStateQuery]
   | .read => [.artifactReader]
   | .translate | .assess => [.modelGenerator, .translator, .analyzer, .leanElaborator, .repositoryQuery]
-  | .describe | .docsSite | .init | .upgrade => []
+  | .describe | .docsSite | .init | .upgrade | .setup => []
 
 /-- The operations that build the Lean project of the user, and therefore use the build
 area: those that may run the Lean build tool.
@@ -721,6 +736,7 @@ def allowed (g : Grant) : Effect → Bool
   | .amendProject project name =>
     g.invocation.operation == .upgrade && g.invocation.get .apply == some "yes" &&
       g.invocation.get .project == some project && upgradeFiles.contains name
+  | .provision _ => g.invocation.operation == .setup && g.invocation.get .plan == none
 
 /-- Everything an operation did is permitted. The obligation of the implementation.
 
@@ -747,6 +763,23 @@ theorem amend_only_upgrade_apply (g : Grant) (project name : String)
       g.invocation.get .project = some project ∧ name ∈ upgradeFiles := by
   simp only [allowed, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+
+/-- 題名: ツールチェーンを用意する手順（取得するプログラムの起動を含む）が許されるのは、--plan の無い setup だけである
+
+**Only `setup` has something fetched**, and not when only its plan is asked for. The toolchain `lake`
+of an elan can fetch while it answers another operation is not an effect of Flowtract (module text,
+"What the permission is about"). -/
+theorem provision_only_setup (g : Grant) (s : Provision.Step) :
+    allowed g (.provision s) = true ↔ g.invocation.operation = .setup ∧ g.invocation.get .plan = none := by
+  simp [allowed]
+
+/-- 題名: setup は、出力先にも、ビルド領域にも、プロジェクトにも書かず、ほかのプログラムを起動しない
+
+**What `setup` may do** is to read the archive it is handed, and the steps of its plan. -/
+theorem setup_effects (g : Grant) (h : g.invocation.operation = .setup) (e : Effect)
+    (he : allowed g e = true) :
+    (∃ dir name, e = .readFile dir name ∧ g.invocation.get .archive = some dir) ∨ ∃ s, e = .provision s := by
+  cases e <;> simp_all [allowed, writable, writes, builds, programs, looksAtPackages, mayStart, readRoots, reads]
 
 /-- 題名: どの呼び出しのもとでも、外部との通信は許されない
 
@@ -790,7 +823,7 @@ theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     simp only [allowed, Bool.and_eq_true] at h
     exact ⟨d, n, h.1, Or.inr (Or.inr rfl)⟩
   | readFile _ _ | readOutput _ _ | removeRecorded _ _ | network _ | spawn _ | writeArea _ _
-  | clearArea _ | fillArea _ _ | lookAtPackages _ _ | handOver _ | amendProject _ _ => cases he
+  | clearArea _ | fillArea _ _ | lookAtPackages _ _ | handOver _ | amendProject _ _ | provision _ => cases he
 
 /-- 題名: （ビルド領域の外の）手元のファイルへの許される書き込みは、呼び出しが指定した出力先か保存先のディレクトリへの、通常のファイル名（docs では、通常の名前だけからなる相対パスも）での作成・置き換えだけである
 
@@ -1027,7 +1060,7 @@ theorem permitted_safe (g : Grant) (trace : List Effect) (h : Permitted g trace)
   | network d => cases this
   | readFile _ _ | createFile _ _ | replaceFile _ _ | replaceGenerated _ _ | spawn _
   | readOutput _ _ | removeRecorded _ _ | writeArea _ _ | clearArea _ | fillArea _ _
-  | lookAtPackages _ _ | handOver _ | amendProject _ _ =>
+  | lookAtPackages _ _ | handOver _ | amendProject _ _ | provision _ =>
     simp [Effect.cls]
 
 /-! ## The build area -/
@@ -1068,7 +1101,7 @@ theorem area_confined (g : Grant) (e : Effect) (he : e.cls = .buildArea)
     exact ⟨h.1, p, h.2, Or.inr (Or.inl ⟨ps, rfl⟩)⟩
   | readFile _ _ | readOutput _ _ | removeRecorded _ _ | createFile _ _ | replaceFile _ _
   | replaceGenerated _ _ | network _ | spawn _ | lookAtPackages _ _ | handOver _
-  | amendProject _ _ => cases he
+  | amendProject _ _ | provision _ => cases he
 
 /-- 題名: ビルド領域への働きかけが許されるのは、verify・check・instruct・translate・assess だけである
 

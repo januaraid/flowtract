@@ -17,6 +17,10 @@ path = "src/dev.rs"
 [dependencies]
 flowtract-core = { path = "../flowtract-core" }
 flowtract-analyzer = { path = "../flowtract-analyzer" }
+# Unpacking the archive of the Lean toolchain in `flowtract setup` (src/provision.rs): `.tar.zst`, for which no
+# program is on every supported system. Decoders in Rust; neither has network code.
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+tar = { version = "0.4.47", default-features = false }
 
 # The memory limit of started programs (src/bounded.rs): job objects and memory counters on Windows.
 # Which file a file is and when it was changed (src/stamp.rs).

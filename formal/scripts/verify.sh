@@ -2,7 +2,8 @@
 # Verification of the current formal specification (the only one; earlier versions are in Git).
 #   bash formal/scripts/verify.sh commit   build, forbidden tokens, audit (axioms, required
 #                                           theorems, counts per requirement), check of the audit itself,
-#                                           the module of the page is the one of these definitions
+#                                           the module of the page and the tables built into flowtract are
+#                                           the ones of these definitions
 #   bash formal/scripts/verify.sh phase    commit + independent kernel replays (leanchecker
 #                                           --fresh, nanoda) of the whole specification
 # During development use `lake build` (incremental) and `lake env lean <file>`.
@@ -68,6 +69,13 @@ s_page_module() {
   local py; for py in python3 python; do "$py" -c "" >/dev/null 2>&1 && break; done
   "$py" ../scripts/check_viewer_module.py identity
 }
+s_tables() {
+  # The two tables built into `flowtract`: the modules that compare them are not built again after an edit of a
+  # table alone (lake does not see it), so they are written once more here and compared.
+  rm -rf "$OUT/tables"; mkdir -p "$OUT/tables/Flowtract/Provision" "$OUT/tables/Flowtract/Help"
+  lake env lean --run scripts/WriteTables.lean "$OUT/tables/" || return 1
+  cmp "$OUT/tables/Flowtract/Provision/Table.json" Flowtract/Provision/Table.json && cmp "$OUT/tables/Flowtract/Help/Table.json" Flowtract/Help/Table.json && echo "the two tables are those of the definitions"
+}
 s_leanchecker() { lake env leanchecker --fresh Flowtract && echo "leanchecker --fresh Flowtract: exit 0"; }
 s_nanoda() {
   # every constant of Flowtract with all it uses, not everything the library imports (ExportRoots.lean says why)
@@ -95,6 +103,7 @@ stage audit s_audit
 stage audit-selftest s_audit_selftest
 stage dialect-boundary s_dialect_boundary
 stage page-module s_page_module
+stage tables s_tables
 if [ "$MODE" = phase ]; then
   stage leanchecker s_leanchecker
   stage nanoda s_nanoda
