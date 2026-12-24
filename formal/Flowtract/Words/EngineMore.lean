@@ -151,7 +151,7 @@ reading_phrase targetClosureOf (e : Adapter.Content) (target : String) : "{e}の
 reading_phrase closureSourcesOf (e : Adapter.Content) (C : List String) : "{e}の中の閉包{C}のノードが依存先と宣言する外部の入力の一覧" := Adapter.closureSources e C
 reading_phrase closureUnsupportedOf (e : Adapter.Content) (C : List String) : "{e}の中の閉包{C}で、読み取りの時点で対応範囲の外と分かる項目の一覧" := Adapter.closureUnsupported e C
 reading_phrase closureMissingOf (e : Adapter.Content) (C : List String) : "{e}の中の閉包{C}で、必要なコンパイル結果の欠けたノードの一覧" := Adapter.closureMissing e C
-reading_phrase outsideUnanalysedOf (e : Adapter.Content) (C : List String) : "{e}の中で閉包{C}の外にある、未対応のノードの一覧" := Adapter.outsideUnanalysed e C
+reading_phrase outsideUnanalysedOf (e : Adapter.Content) (C : List String) : "{e}の中で閉包{C}の外にあって、中身を確かめていないものの一覧" := Adapter.outsideUnanalysed e C
 
 /-! ### JSON values and the tables of keys -/
 
@@ -196,12 +196,12 @@ reading_phrase dbtKindOf (e : Adapter.Json) : "dbt の要素{e}が宣言する�
 reading_phrase dbtNodeKind (inc fr : Option Adapter.Json) (e : Adapter.Json) :
     "dbt の要素{e}を読み取り結果に入れるときの種別（増分の状態のマニフェストは{inc}、全件更新のものは{fr}）"
   note "要素が宣言する種別。ただし、増分更新のモデルは、必要なコンパイル結果が与えられていなければ「その他」。" := Adapter.Dbt.nodeKind inc fr e
-reading_phrase dbtModelNode (map : List (String × String)) (inc fr : Option Adapter.Json) (e : Adapter.Json) :
-    "dbt の nodes の要素{e}から読み取ったノード（識別名の対応表は{map}、増分の状態のマニフェストは{inc}、全件更新のものは{fr}）" := Adapter.Dbt.modelNode map inc fr e
+reading_phrase dbtModelNode (ctx : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) :
+    "dbt の nodes の要素{e}から読み取ったノード（文脈は{ctx}、増分の状態のマニフェストは{inc}、全件更新のものは{fr}）" := Adapter.Dbt.modelNode ctx inc fr e
 reading_phrase dbtNameOf (leaf : String) (e : Adapter.Json) : "dbt の要素{e}の名前（relation_name があり、データベース・スキーマ・テーブル名がそろえばそれらを連結した名前、そうでなければ識別名、テーブル名は名前{leaf}の項目から）" := Adapter.Dbt.nameOf leaf e
 reading_phrase dbtIdOf (e : Adapter.Json) : "dbt の要素{e}の識別名（unique_id）" := Adapter.Dbt.idOf e
 reading_phrase dbtConfigOf (e : Adapter.Json) : "dbt の要素{e}の設定（config）" := Adapter.Dbt.configOf e
-reading_phrase dbtDepsOf (map : List (String × String)) (e : Adapter.Json) : "dbt の要素{e}の宣言された依存先の名前の一覧（識別名の対応表は{map}）" := Adapter.Dbt.depsOf map e
+reading_phrase dbtDepsOf (ctx : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt の要素{e}の宣言された依存先の名前の一覧（文脈は{ctx}）" := Adapter.Dbt.depsOf ctx e
 reading_phrase dbtIdMap (m : Adapter.Json) : "マニフェスト{m}の、識別名から名前への対応表" := Adapter.Dbt.idMap m
 reading_phrase dbtNeverRebuilt (e : Adapter.Json) : "dbt のモデル{e}が作り直さないと宣言されているかどうか（full_refresh が false）" := Adapter.Dbt.neverRebuilt e
 reading_phrase dbtMetadata (m : Adapter.Json) : "マニフェスト{m}の metadata" := Adapter.Dbt.metadata m
@@ -220,7 +220,7 @@ reading_phrase dbtIsTableOrView (e : Adapter.Json) : "dbt の要素{e}がテー�
 reading_phrase dbtIsIncremental (e : Adapter.Json) : "dbt の要素{e}が増分更新のモデルかどうか" := Adapter.Dbt.isIncrementalModel e
 reading_phrase dbtNodeFields : "対応している種別の dbt のモデルのキーの表" := Adapter.Dbt.nodeFields
 reading_phrase dbtConfigFieldsOf (k : Dependency.NodeKind) : "種別{k}の dbt のモデルの設定のキーの表" := Adapter.Dbt.configFields k
-reading_phrase dbtNested (e : Adapter.Json) : "dbt のモデル{e}の中のオブジェクトについての、対応範囲の外にある理由の一覧" := Adapter.Dbt.nestedUnsupported e
+reading_phrase dbtNested (custom : Bool) (e : Adapter.Json) : "dbt のモデル{e}の中のオブジェクトについての、対応範囲の外にある理由の一覧（規則が知らないキーを受け入れるか：{custom}）" := Adapter.Dbt.nestedUnsupported custom e
 reading_phrase dbtIsBuiltinMacro (e : Adapter.Json) : "マクロの要素{e}が組み込みのパッケージのものかどうか" := Adapter.Dbt.isBuiltinMacro e
 reading_phrase dbtReplacesBuiltin (bases : List String) (name : Option String) : "名前{name}のマクロが、組み込みのマクロの名前{bases}から見て、組み込みのマクロに取って代わりうるかどうか" := Adapter.Dbt.replacesBuiltin bases name
 reading_phrase dbtBuiltinBases (m : Adapter.Json) : "マニフェスト{m}の組み込みのマクロの、接頭辞を除いた名前の一覧" := Adapter.Dbt.builtinBases m

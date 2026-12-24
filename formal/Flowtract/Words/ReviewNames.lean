@@ -16,8 +16,8 @@ namespace Flowtract.Words
 
 reading_names Flowtract.Adapter.Dataform.table_unknown_or_feature_unsupported : "defaults" => "既定値の一覧", "t" => "テーブルの要素", "k" => "キー", "v" => "キーの値"
 reading_names Flowtract.Adapter.Dbt.macro_replacement_warned : "kv" => "マクロの項目", "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果"
-reading_names Flowtract.Adapter.Dbt.model_nested_unsupported : "map" => "名前の対応表", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素"
-reading_names Flowtract.Adapter.Dbt.model_unknown_or_feature_unsupported : "map" => "名前の対応表", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "table" => "キーの表", "obj" => "JSONオブジェクト", "pre" => "キーの前置き", "defaults" => "既定値の一覧", "e" => "モデルの要素", "k" => "キー", "v" => "キーの値", "f" => "キーの定義"
+reading_names Flowtract.Adapter.Dbt.model_nested_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素"
+reading_names Flowtract.Adapter.Dbt.model_unknown_or_feature_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "table" => "キーの表", "obj" => "JSONオブジェクト", "pre" => "キーの前置き", "defaults" => "既定値の一覧", "e" => "モデルの要素", "k" => "キー", "v" => "キーの値", "f" => "キーの定義"
 reading_names Flowtract.Adapter.classifyAt_unknown : "table" => "キーの表", "pre" => "キーの前置き", "parent" => "親の値", "key" => "入れ子のキー", "v" => "キーの値", "k" => "キー"
 reading_names Flowtract.Adapter.classify_feature : "table" => "キーの表", "pre" => "キーの前置き", "obj" => "JSONオブジェクト", "defaults" => "既定値の一覧", "k" => "キー", "v" => "キーの値", "f" => "キーの定義"
 reading_names Flowtract.Adapter.classify_nil : "table" => "キーの表", "pre" => "キーの前置き", "obj" => "JSONオブジェクト", "defaults" => "既定値の一覧", "k" => "キー", "v" => "キーの値", "f" => "キーの定義"
