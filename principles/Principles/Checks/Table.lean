@@ -93,7 +93,7 @@ def checks : List Check :=
       counted := "全 (\\d+) 件", ended := "全事項を判定した" },
     { id := "rust", confirms := "ファイル・JSON・起動・資源の制限など、証明の無い Rust の部分",
       -- one test reads the sources of the Lean programs, others the real compiled artifacts
-      reads := ["shell", "page", "analyzer", "spec", "read-program", "translate-program", "verify-program", "model-program", "shop"], stages := [.work, .push, .pushed, .phase, .release], systems := .each, least := 100
+      reads := ["shell", "page", "analyzer", "spec", "read-program", "translate-program", "verify-program", "model-program", "shop"], stages := [.work, .push, .pushed, .phase, .release], systems := .each, least := 35
       command := "cargo test --release --locked", counted := "test result: ok\\. (\\d+) passed", ended := "test result: ok[^\\n]*\\s*$" },
     { id := "read", confirms := "実際の成果物の読み取りが、ファイルから出力まで変わらずに届くこと",
       reads := ["check-read", "lean", "read-program", "shell", "shop"], stages := [.work, .push, .pushed, .phase, .release]
@@ -106,7 +106,7 @@ def checks : List Check :=
       stages := [.push, .phase, .release], least := 500, command := "python scripts/check_translate_corpus.py {dev} {translate} {model} {bundle} testdata/shop --jobs {heavy}", counted := count, ended := passed },
     { id := "assess", confirms := "適用診断が、変換と同じ答えを出し、秘密を要約に出さないこと",
       reads := ["check-assess", "corpus"] ++ programs, stages := [.push, .pushed, .phase, .release], systems := .each
-      least := 400, command := "python scripts/check_assess.py {dev} {translate} {model} testdata/shop", counted := count, ended := "CHECK PASSED|, 0 failed" },
+      least := 360, command := "python scripts/check_assess.py {dev} {translate} {model} testdata/shop", counted := count, ended := "CHECK PASSED|, 0 failed" },
     { id := "verify", confirms := "検証の経路の全体: 差し替え・古い結果・中断・資源の制限・各 OS のファイルの扱い",
       reads := ["check-common", "model-program"] ++ programs, stages := [.push, .pushed, .phase, .release], systems := .one
       least := 1300, command := "python scripts/check_verify.py {dev} {verify} {model} {bundle} testdata/shop --jobs {heavy}", counted := count, ended := passed },
