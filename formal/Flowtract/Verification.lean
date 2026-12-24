@@ -2653,6 +2653,61 @@ theorem success_goal_covers_every_prestate (E : Elab) (s : SpecIdentity) (v : Ve
     rw [withPre_self] at this
     exact this ha
 
+/-- 題名: 版の意味がノードの定義を依存の順に実行したものなら、証明目標が主張するのは、どの更新前の状態からの、宣言された更新のとおりのどの実行も、明示された前提のもとで、種類の求めるとおりであることである
+
+**What a goal says about nodes with a declared update.** For an elaboration that gives an implementation the meaning of its nodes, one
+after the other, the goal speaks about the runs of these nodes — first creation, incremental run and permitted full refresh
+(`Pipeline.nodeSem`) — from every state of the target before the run. `Examples.elabOf` is such an elaboration; the
+elaboration of the product is one for closures without incremental nodes (`Verify.outcomes_byNode`).
+
+述べていないこと: 製品が増分更新のノードを検証できること。製品は、それを含む閉包を断る。
+
+変数:
+* `E` — 信頼される翻訳。例: ノードの識別子を、増分更新のノードの定義に対応づける翻訳
+* `f` — 世界とノードごとの、クエリの意味
+* `hE` — 版の意味が、ノードの定義を依存の順に実行したものであること
+* `s` — 入力として与えられた仕様。例: `sales_daily` の仕様
+* `v` — 検証する実装の版。例: 実装の版 v12
+* `p` — 仕様の命題。例: 「注文 ID は重複しない」 -/
+theorem goal_byNode {E : Elab} {f : RunWorld → String → Statement → Semantics Database Table} (hE : E.NodeByNode f)
+    (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec) :
+    Goal.denote E (genGoal s v p (s.statedFor p)) ↔
+      ∃ rd, E.lib.req p.statement = some rd ∧ rd.target = s.target ∧ ∀ w, ∃ ns, pipelineNodes E.resolve v.closure = some ns ∧
+        ∀ (db : Database) (pre : PreState), asDenote E (s.statedFor p) w (withPre db s.target pre) →
+          match p.kind with
+          | .post => ∀ t, dagSem (fun n => nodeSem (f w n) n) ns s.target (withPre db s.target pre) (.success t) →
+              rd.post (withPre db s.target pre) t
+          | .success => (∃ t, dagSem (fun n => nodeSem (f w n) n) ns s.target (withPre db s.target pre) (.success t)) ∧
+              ∀ o, dagSem (fun n => nodeSem (f w n) n) ns s.target (withPre db s.target pre) o → ∃ t, o = .success t := by
+  have hs : ∀ w sem, versionSem E w v s.target = some sem ↔
+      ∃ ns, pipelineNodes E.resolve v.closure = some ns ∧ dagSem (fun n => nodeSem (f w n) n) ns s.target = sem := fun w sem => by
+    rw [versionSem, hE, Option.map_eq_some_iff]
+  cases hk : p.kind with
+  | post =>
+    rw [goal_covers_every_prestate E s v p hk]
+    simp only [hs]
+    constructor
+    · rintro ⟨rd, h1, h2, h3⟩
+      refine ⟨rd, h1, h2, fun w => ?_⟩
+      obtain ⟨-, ⟨ns, hn, rfl⟩, h⟩ := h3 w
+      exact ⟨ns, hn, fun db pre ha t => h db pre t ha⟩
+    · rintro ⟨rd, h1, h2, h3⟩
+      refine ⟨rd, h1, h2, fun w => ?_⟩
+      obtain ⟨ns, hn, h⟩ := h3 w
+      exact ⟨_, ⟨ns, hn, rfl⟩, fun db pre t ha => h db pre ha t⟩
+  | success =>
+    rw [success_goal_covers_every_prestate E s v p hk]
+    simp only [hs]
+    constructor
+    · rintro ⟨rd, h1, h2, h3⟩
+      refine ⟨rd, h1, h2, fun w => ?_⟩
+      obtain ⟨-, ⟨ns, hn, rfl⟩, h⟩ := h3 w
+      exact ⟨ns, hn, h⟩
+    · rintro ⟨rd, h1, h2, h3⟩
+      refine ⟨rd, h1, h2, fun w => ?_⟩
+      obtain ⟨ns, hn, h⟩ := h3 w
+      exact ⟨_, ⟨ns, hn, rfl⟩, h⟩
+
 /-! ### What an established verification says about the stated assumptions -/
 
 /-- 変数:

@@ -46,6 +46,7 @@ import Flowtract.Pipeline
 import Flowtract.GoogleSql.Dml
 import Flowtract.GoogleSql.DmlEquiv
 import Flowtract.Verify.TypedNode
+import Flowtract.Verify.ByNode
 import Flowtract.GoogleSql.Core.Closure
 import Flowtract.GoogleSql.Core.Cause
 import Flowtract.Examples.Counterexamples
@@ -167,6 +168,7 @@ import Flowtract.Translate.Faithful
 import Flowtract.Reach
 import Flowtract.Assist
 import Flowtract.SelfDescription
+import Flowtract.SelfDescription.Parts
 import Flowtract.Setup
 import Flowtract.Term
 import Flowtract.Catalog

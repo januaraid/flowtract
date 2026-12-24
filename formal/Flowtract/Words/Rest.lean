@@ -82,6 +82,11 @@ reading_phrase elabMk (f : RunWorld → VersionIdentity → String → Option (S
     "実装の意味：{f}、ノードの定義：{r}、定義集：{l}からなる解釈" := Elab.mk f r l
 reading_phrase rawNodeOrdering (n : Adapter.RawNode) : "{n}の順序だけの依存先の一覧" note "Dataform のアサーション。SQL はその結果を読まない。前提にも結論にも使わない。" := n.ordering
 reading_phrase dataformAssertionNames (j : Adapter.Json) : "成果物{j}のアサーションの名前の一覧" := Adapter.Dataform.assertionNames j
+reading_phrase readNodesWords : "変換が読む式と走査のノードの種類の一覧" := SelfDescription.readNodes
+reading_phrase ruleReadsExpr (e : GoogleSql.Tree.Env) (n : Nat) (m : Proto.Msg) : "{e}、残りの深さ{n}で、{m}を式として読んだ結果" := (GoogleSql.Tree.rules e n).1.parse m
+reading_phrase ruleReadsScan (e : GoogleSql.Tree.Env) (n : Nat) (m : Proto.Msg) : "{e}、残りの深さ{n}で、{m}を走査として読んだ結果" := (GoogleSql.Tree.rules e n).2.parse m
+reading_phrase exprTagWords (b : GoogleSql.Tree.Expr) : "式{b}のノードの種類" := GoogleSql.Tree.exprTag b
+reading_phrase scanTagWords (c : GoogleSql.Tree.Scan) : "走査{c}のノードの種類" := GoogleSql.Tree.scanTag c
 reading_phrase hasMeaningWords (n : String) : "解析器が{n}と呼ぶ関数には、変換が使う意味がある" := SelfDescription.HasMeaning n
 
 /-! ## Declared input columns and contracts as data -/
