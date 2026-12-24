@@ -228,10 +228,21 @@ theorem unanswered_is_unknown {m : Matter} {q : Question} (h : ∀ a ∈ m.answe
     simp only [List.filter_eq_nil_iff, beq_iff_eq]; exact h
   simp [Matter.facts, Matter.stated, this, ha]
 
+theorem recorded_found {m : Matter} {q : Question} (h : m.recorded q = true) :
+    ∃ r ∈ m.records, r.found = true ∧ r.question = q := by
+  simp only [Matter.recorded, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
+  exact h.1
+
+/-- 題名: 引用した文のうち 1 つでも見つからなければ、その質問は、決まったものとして扱わない -/
+theorem missing_record_decides_nothing {m : Matter} {r : Record} (hr : r ∈ m.records)
+    (h : r.found = false) : m.recorded r.question = false := by
+  simp only [Matter.recorded, Bool.and_eq_false_iff, List.all_eq_false]
+  exact .inr ⟨r, hr, by simp [h]⟩
+
 /-- 題名: 記録が要る「はい」は、その質問について引用した文を道具が見つけたときだけ事実になる -/
 theorem yes_needs_its_record {m : Matter} {q : Question} (hq : q.needsRecord = true)
     (h : m.facts.holds q = some true) : ∃ r ∈ m.records, r.found = true ∧ r.question = q := by
-  suffices m.recorded q = true by simpa [Matter.recorded] using this
+  suffices m.recorded q = true from recorded_found this
   simp only [Matter.facts] at h
   split at h
   · split at h
@@ -258,7 +269,7 @@ theorem delegated_operation_has_its_record {m : Matter} (h : m.verdict rules = .
     ∃ r ∈ m.records, r.found = true ∧ r.question = .needsPermission := by
   rcases owner_matters_are_not_delegated h .needsPermission (by simp) with h' | h'
   · rw [hp] at h'; cases h'
-  · simpa [Matter.facts, Matter.recorded] using h'
+  · exact recorded_found h'
 
 /-- 題名: 実装者の判断と判定された事項が保証を弱めるなら、その点を決めた記録として引用した文が見つかっている
 
@@ -268,6 +279,6 @@ theorem delegated_weakening_has_its_record {m : Matter} (h : m.verdict rules = .
     ∃ r ∈ m.records, r.found = true ∧ r.question = .losesGuarantee := by
   rcases owner_matters_are_not_delegated h .losesGuarantee (by simp) with h' | h'
   · rw [hp] at h'; cases h'
-  · simpa [Matter.facts, Matter.recorded] using h'
+  · exact recorded_found h'
 
 end Principles.Decision
