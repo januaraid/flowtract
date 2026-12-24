@@ -105,7 +105,7 @@ def rawIncremental (kind : Dependency.NodeKind) (query : Option String) : Extrac
   ⟨.dbt, ("dbt", "1.0"),
     ⟨[{ name := "mart", kind := kind, aliases := [], declaredDeps := ["raw"],
         compiledSql := some "select * from raw",
-        incremental := some ⟨query, some "merge", .columns ["id"], .mergeByKey ["id"], .allowed, none⟩ }],
+        incremental := some { query, strategy := some "merge", uniqueKey := .columns ["id"], update := .mergeByKey ["id"], fullRefresh := .allowed } }],
       ["raw"]⟩⟩
 
 open Adapter in
@@ -146,18 +146,19 @@ open Adapter in
 
 **The mapping from a declared update to an update of the model.** Dataform: a unique
 key means update-and-insert by that key, no key means append, also when the strategy
-`MERGE` is written; another strategy has no formal meaning. dbt (BigQuery): a key written
-as a list of column names means update-and-insert by key; a key written as a string, and
-any strategy other than `merge`, have no formal meaning. -/
+`MERGE` is written. dbt (BigQuery): a key written as a list of column names means
+update-and-insert by key. The replacement of partitions and a dbt key written as a string are
+updates that only their statements describe; `microbatch` and unknown names are refused. -/
 theorem update_mapping :
     dataformUpdate none (.columns ["order_id"]) = .mergeByKey ["order_id"] ∧
     dataformUpdate (some "MERGE") .absent = .append ∧
-    dataformUpdate (some "INSERT_OVERWRITE") .absent = .other "INSERT_OVERWRITE" ∧
+    dataformUpdate (some "INSERT_OVERWRITE") .absent = .byStatement ∧
     dbtUpdate none (.columns ["order_id"]) = .mergeByKey ["order_id"] ∧
     dbtUpdate none .absent = .append ∧
-    dbtUpdate (some "insert_overwrite") (.columns ["order_id"]) = .other "insert_overwrite" ∧
-    (∃ reason, dbtUpdate (some "merge") (.text "order_id") = .other reason) := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, _, rfl⟩
+    dbtUpdate (some "insert_overwrite") (.columns ["order_id"]) = .byStatement ∧
+    dbtUpdate (some "merge") (.text "order_id") = .byStatement ∧
+    dbtUpdate (some "microbatch") .absent = .other "microbatch" := by
+  decide
 
 open Adapter in
 /-- 題名: 例: Dataform のノードの知らないキーと意味の無い機能のキーは、形式的な意味の無い機能の宣言として挙がる

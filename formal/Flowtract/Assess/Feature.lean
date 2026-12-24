@@ -130,6 +130,8 @@ inductive Matter where
   | nodeKind
   /-- An incremental update has no product path. -/
   | incrementalUpdate
+  /-- The tool sends other SQL beside the query of the node, or a column is declared NOT NULL. -/
+  | surroundingSql
   /-- The declared update method has no meaning in the model. -/
   | updateMethod
   /-- A setting of the whole artifact has no meaning in the model. -/
@@ -171,7 +173,7 @@ namespace Matter
 def all : List Matter :=
   [.missingSchema, .unknownTable, .upstreamColumns, .missingCompileResult, .missingSql, .rejected,
     .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency,
-    .dependencies, .nodeKind, .incrementalUpdate, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
+    .dependencies, .nodeKind, .incrementalUpdate, .surroundingSql, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
     .viewOverTable, .missingContract, .contractMismatch, .declaration, .externalTableColumns, .spelling, .constantForm,
     .typeOperation, .outputColumn, .nesting, .notExamined, .toolFailure]
 
@@ -191,6 +193,7 @@ def name : Matter → String
   | .dependencies => "table read without a declared dependency"
   | .nodeKind => "kind of node without a formal meaning"
   | .incrementalUpdate => "incremental update"
+  | .surroundingSql => "SQL sent before or after the query, or a column declared NOT NULL"
   | .updateMethod => "update method without a formal meaning"
   | .artifact => "setting of the whole project"
   | .unknownType => "column type unknown to the analyzer"

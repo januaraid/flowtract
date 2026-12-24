@@ -195,8 +195,8 @@ def queryParts (read : Bool) : List String :=
 
 /-- 意味: パイプラインの形の例。名前と、対象のノード、閉包のノード。 -/
 def nodeForms : List (String × String × List RawNode) :=
-  let n (name : String) (k : Dependency.NodeKind) (inc : Option RawIncremental := none) : RawNode := ⟨name, k, [], [], some "", inc, [], []⟩
-  let step : RawIncremental := ⟨some "", none, .absent, .append, .allowed, none⟩
+  let n (name : String) (k : Dependency.NodeKind) (inc : Option RawIncremental := none) : RawNode := { name, kind := k, aliases := [], declaredDeps := [], compiledSql := some "", incremental := inc }
+  let step : RawIncremental := { query := some "", strategy := none, uniqueKey := .absent, update := .append, fullRefresh := .allowed }
   [("tables", "t", [n "t" .table]), ("a table over logical views and tables", "t", [n "v" .view, n "u" .table, n "t" .table]),
    ("a logical view over input tables and other logical views as the target", "v", [n "w" .view, n "v" .view]),
    ("a logical view as the target with a table of the project upstream", "v", [n "t" .table, n "v" .view]),

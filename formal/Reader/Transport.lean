@@ -177,11 +177,14 @@ def located (fs : List (String × String × String)) : Lean.Json :=
   .arr (fs.map fun f => Lean.Json.mkObj
     [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]).toArray
 
-/-- The mapped update, as JSON. -/
-def methodJ : DeclaredUpdate → Lean.Json
-  | .append => Lean.Json.mkObj [("kind", "append")]
-  | .mergeByKey cols => Lean.Json.mkObj [("kind", "mergeByKey"), ("columns", strs cols)]
-  | .other reason => Lean.Json.mkObj [("kind", "other"), ("name", .str reason)]
+/-- A JSON value of the specification, as a value of the printer. -/
+partial def ofSpec : Json → Lean.Json
+  | .null => .null
+  | .bool b => .bool b
+  | .num s => (Lean.Json.parse s).toOption.getD (.str s)
+  | .str s => .str s
+  | .arr xs => .arr (xs.map ofSpec).toArray
+  | .obj ms => Lean.Json.mkObj (ms.map fun m => (m.1, ofSpec m.2))
 
 /-- The declaration of an incremental update, as JSON. -/
 def incrementalJ (inc : RawIncremental) : Lean.Json :=
@@ -192,7 +195,7 @@ def incrementalJ (inc : RawIncremental) : Lean.Json :=
         | none => .null),
       ("declaredStrategy", optS inc.strategy),
       ("declaredKey", .str inc.uniqueKey.written),
-      ("method", methodJ inc.update),
+      ("method", ofSpec inc.update.toJson), ("statement", ofSpec inc.statement.toJson),
       ("fullRefresh", .str (fullRefreshName inc.fullRefresh)) ]
 
 /-- One node that was read, as JSON. `kindSupported` says only that the kind is a supported
@@ -210,6 +213,7 @@ def nodeJ (info : List NodeInfo) (n : RawNode) : Lean.Json :=
       ("incremental", match n.incremental with
         | some inc => incrementalJ inc
         | none => .null),
+      ("relation", .str n.relation), ("runs", ofSpec n.runs.toJson), ("notNull", strs n.notNull),
       ("unsupported", features n.unsupported),
       ("columns", match i.bind (·.columns) with
         | some cs => .arr (cs.map fun c =>
@@ -343,10 +347,10 @@ def formatOf (input : ReadInput) : String :=
   -- `read` has no Lean format (`Cli.Operation.formats`); the parser never yields it here
   | .lean => "human"
 
-/-- The answer document (`flowtract-read-output/2`). -/
+/-- The answer document (`flowtract-read-output/3`). -/
 def answerJ (input : ReadInput) (a : Answer) : Lean.Json :=
   Lean.Json.mkObj
-    [ ("schema", "flowtract-read-output/2"),
+    [ ("schema", "flowtract-read-output/3"),
       ("outcome", .str (outcomeName a.outcome)),
       ("exit", .num (Cli.exitCode a.outcome)),
       ("format", .str (formatOf input)),

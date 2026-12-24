@@ -497,6 +497,7 @@ def answerFormat (i : ReadInput) : Cli.Format :=
 def DeclaredUpdate.toJson : DeclaredUpdate → Json
   | .append => .obj [("kind", .str "append")]
   | .mergeByKey cols => .obj [("kind", .str "mergeByKey"), ("columns", .arr (cols.map .str))]
+  | .byStatement => .obj [("kind", .str "byStatement")]
   | .other reason => .obj [("kind", .str "other"), ("name", .str reason)]
 
 /-- 意味: 全件更新を許すかどうかを、文字にしたもの。 -/
@@ -509,14 +510,64 @@ def optStr : Option String → Json
   | some s => .str s
   | none => .null
 
+/-- 意味: ジョブの並びを、JSON の値にしたもの。ジョブごとに、部分を送る順に並べる。 -/
+def jobsJson (jobs : List (List Piece)) : Json :=
+  .arr (jobs.map fun job => .arr (job.map fun
+    | .main => .obj [("piece", .str "main")]
+    | .sql role text => .obj [("piece", .str "sql"), ("role", .str role.name), ("text", .str text)]))
+
+/-- 意味: 実行の種類ごとのジョブを、JSON の値にしたもの。 -/
+def Runs.toJson (r : Runs) : Json :=
+  .obj [("create", jobsJson r.create), ("refresh", jobsJson r.refresh), ("incremental", jobsJson r.incremental)]
+
+/-- 意味: 分割の宣言を、JSON の値にしたもの。 -/
+def PartitionSpec.toJson (p : PartitionSpec) : Json :=
+  .obj [("field", .str p.field), ("dataType", .str p.dataType), ("granularity", .str p.granularity),
+    ("range", match p.range with
+      | some (a, b, c) => .arr [.str a, .str b, .str c]
+      | none => .null)]
+
+/-- 意味: 更新の文を書くもとになる宣言を、JSON の値にしたもの。宣言のすべての部分を含む。 -/
+def UpdateStatement.toJson : UpdateStatement → Json
+  | .unknown reason => .obj [("tool", .null), ("reason", .str reason)]
+  | .dataform d => .obj
+    [ ("tool", .str "dataform"),
+      ("method", match d.method with
+        | .insert => .obj [("kind", .str "insert")]
+        | .merge keys => .obj [("kind", .str "merge"), ("keys", .arr (keys.map .str))]
+        | .overwrite by_ => .obj [("kind", .str "overwrite"), ("partitionBy", .str by_)]),
+      ("where", optStr d.condition), ("partitionFilter", optStr d.partitionFilter),
+      ("predicates", .arr (d.predicates.map .str)), ("columnsCompared", .bool d.compared) ]
+  | .dbt d => .obj
+    [ ("tool", .str "dbt"),
+      ("method", match d.method with
+        | .merge .none => .obj [("kind", .str "merge"), ("key", .null)]
+        | .merge (.columns names) => .obj [("kind", .str "merge"), ("key", .arr (names.map .str))]
+        | .merge (.expression k) => .obj [("kind", .str "merge"), ("key", .str k)]
+        | .overwriteDynamic p => .obj [("kind", .str "overwriteDynamic"), ("partition", p.toJson)]
+        | .overwriteStatic p ps => .obj
+          [("kind", .str "overwriteStatic"), ("partition", p.toJson), ("partitions", .arr (ps.map .str))]),
+      ("predicates", .arr (d.predicates.map .str)),
+      ("partition", match d.partition with
+        | some p => p.toJson
+        | none => .null),
+      ("requirePartitionFilter", .bool d.requireFilter),
+      ("updateColumns", .arr (d.updateColumns.map .str)),
+      ("excludeColumns", .arr (d.excludeColumns.map .str)), ("columnsCompared", .bool d.compared),
+      ("header", optStr d.header),
+      ("contract", .arr (d.contract.map fun c =>
+        .obj [("name", .str c.name), ("type", .str c.dataType), ("notNull", .bool c.notNull)])),
+      ("clusterBy", .arr (d.clusterBy.map .str)) ]
+
 /-- The canonical text of a node's definition: what its digest is computed from. It names
 every part of the definition: kind, creation query, the declaration of the update (query,
 strategy and key as written, mapped update, full-refresh declaration, the full-refresh
-query where the node has one of its own) and the declared features without formal meaning.
+query where the node has one of its own, the declaration of the statement), the declared
+features without formal meaning, the jobs of every run and the columns declared NOT NULL.
 
 意味: ノードのコンパイル済みの定義の、正準な文字列。識別値は、この文字列の SHA-256 とする。定義の
-すべての部分（種別、作成のクエリ、更新の宣言、意味を定めていない宣言された機能）を、決まった
-順に書く。対応している種別と同じ名前の「その他」の種別を区別するため、「その他」には接頭辞を
+すべての部分（種別、作成のクエリ、更新の宣言、意味を定めていない宣言された機能、送るジョブ、NULL を
+許さない列）を、決まった順に書く。対応している種別と同じ名前の「その他」の種別を区別するため、「その他」には接頭辞を
 付ける。 -/
 def Definition.canonical (d : Definition) : String :=
   (Json.obj
@@ -530,9 +581,10 @@ def Definition.canonical (d : Definition) : String :=
           [ ("query", optStr inc.query), ("declaredStrategy", optStr inc.strategy),
             ("declaredKey", .str inc.uniqueKey.written), ("method", inc.update.toJson),
             ("fullRefresh", .str (fullRefreshName inc.fullRefresh)),
-            ("refresh", optStr inc.refresh) ]),
+            ("refresh", optStr inc.refresh), ("statement", inc.statement.toJson) ]),
       ("declaredUnsupported", .arr (d.declaredUnsupported.map fun f =>
-        .arr [.str f.1, .str f.2])) ]).render
+        .arr [.str f.1, .str f.2])),
+      ("runs", d.runs.toJson), ("notNull", .arr (d.notNull.map .str)) ]).render
 
 /-! ## What the operation guarantees -/
 

@@ -239,7 +239,7 @@ External obligations (not established by Lean):
     members, the order is compared separately where the reading takes an order from an
     object: two dbt compile results must list the entries of every section and the
     declared columns of every node in the same order (`Dbt.orderProblems`; otherwise
-    unusable input). The answer is the format `flowtract-read-output/2`. A value that
+    unusable input). The answer is the format `flowtract-read-output/3`. A value that
     differs from a default is reported as a feature that is used (the rejecting side);
   - **what else writes a table** (owner decision 2026-12-13, seventh directive). The
     closure of a target follows the declared dependencies of the tables' own definitions.

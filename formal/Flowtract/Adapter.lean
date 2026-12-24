@@ -156,13 +156,20 @@ structure RawIncremental where
   更新が許されている dbt のモデルは、増分更新のノードとして読み取られない。
   例: 全件更新のときだけ全期間を読み直すモデルの、全期間を読むクエリ。 -/
   refresh : Option String := none
+  /-- The declaration from which the statement of the update is written
+  (`UpdateStatement.jobs`).
+
+  意味: 更新の文を書くもとになる宣言（方法、条件、分割の宣言など）。ツールが既存のテーブルに送る文を、
+  ここから書く。例: `MERGE` のキーと、更新先を絞る条件。 -/
+  statement : UpdateStatement := .unknown "not declared"
   deriving DecidableEq, Repr
 
 /-- The compiled definition of a node: what its digest covers.
 
 意味: ノードのコンパイル済みの定義。識別値（ダイジェスト）を計算する対象で、ノードの種別、作成の
 クエリのコンパイル済み SQL、増分更新のノードならその宣言（増分クエリ、書かれたままの方式とキー、
-対応づけた更新、全件更新を許すかどうか）、意味を定めていない宣言された機能の一覧。
+対応づけた更新、全件更新を許すかどうか）、意味を定めていない宣言された機能の一覧、クエリのまわりで
+送る SQL、NULL を許さないと宣言された列。
 
 例: 種別は増分更新、作成の SQL `SELECT … FROM stg.orders`、増分クエリ、キー `order_id` の宣言。 -/
 structure Definition where
@@ -174,6 +181,10 @@ structure Definition where
   incremental : Option RawIncremental
   /-- 意味: 意味を定めていない宣言された機能の一覧（名前と、書かれた内容）。 -/
   declaredUnsupported : List (String × String)
+  /-- 意味: 実行の種類ごとに送るジョブ。 -/
+  runs : Runs
+  /-- 意味: NULL を許さないと宣言された列。 -/
+  notNull : List String
   deriving DecidableEq, Repr
 
 /-- What the reading extracts about one node.
@@ -222,6 +233,16 @@ structure RawNode where
   /-- 意味: 宣言された依存のうち、実行の順序だけを決めるもの（Dataform のアサーション）。このノードの SQL は、その結果を
   読まない。依存閉包には入らず、前提にも結論にも使わない。例: `p.checks.orders_unique`。 -/
   ordering : List String := []
+  /-- 意味: ツールが SQL に書く、このノードのテーブルの名前（引用符を含む）。例: `` `p.mart.t` ``。 -/
+  relation : String := ""
+  /-- What the tool sends for the node, per path.
+
+  意味: 実行の種類ごとに送るジョブ。クエリの前後に実行する SQL は、書かれたまま、送る順にここにある。
+  何も宣言されていなければ、本体の文だけである。 -/
+  runs : Runs := {}
+  /-- 意味: このノードのテーブルを作る文が NULL を許さないと宣言する列（dbt の契約の `not_null`）。
+  NULL を書き込む実行は失敗する。例: `order_id`。 -/
+  notNull : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: 依存のうち `names` にあるものを、順序だけの依存に移す。 -/
@@ -230,7 +251,7 @@ def RawNode.orderedBy (names : List String) (n : RawNode) : RawNode :=
 
 /-- 意味: 読み取ったノードの、コンパイル済みの定義（識別値を計算する対象）。 -/
 def RawNode.definition (n : RawNode) : Definition :=
-  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported⟩
+  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.notNull⟩
 
 /-- 意味: ノードの種別が、対応している種類（テーブル、ビュー、増分更新）かどうか。これらの種別の
 ノードは、テーブルを作るクエリを必ず持つ。
@@ -690,7 +711,7 @@ theorem normalize_incremental_delivered (refs : String → List String) (h : Def
       (nd.kind = .incremental →
         ∃ sql inc q, n.compiledSql = some sql ∧ n.incremental = some inc ∧
           inc.query = some q ∧
-          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported⟩ ∧
+          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.notNull⟩ ∧
           nd.incrementalRefs = some (refs q)) ∧
       (nd.kind ≠ .incremental → n.incremental = none) := by
   obtain ⟨hc, rfl⟩ := (normalize_ok_iff refs h e g).1 hg
