@@ -1,0 +1,274 @@
+import Flowtract.Verify
+import Flowtract.GoogleSql.Core.Paths
+
+/-!
+# Flowtract.Verify.Cases — a pipeline with tables that keep their content between the runs
+
+What a run does with an incremental table depends on whether the table is there and on whether a full
+refresh was asked for. `Program` is the model of such a pipeline, and `Program.at p` is the ordinary model
+(`Verify.Model`) of the case `p`: one sequence of statements, in which the state of a table before the
+run is an **input table** with a declared schema, and a table that is not there is said not to be there.
+
+* **A goal of a program is the goal of every case.** Creation, update and full refresh are proved together, for every
+  combination over all nodes of the closure, upstream nodes included. Nothing in a run or in its report chooses among them.
+* What an author states about the content of a table before the run is an assumption like any other
+  (`AssumptionDef`). It says nothing where the table is not there, so it cannot take the creation out
+  of a proof, and it is listed among the premises.
+* `Program.satGoal` asks for a run in which **every** such table is there: an assumption that no state can
+  satisfy does not pass as a premise about the update.
+* `Program.after_every_run`: what holds after the creation and is preserved holds after every sequence of runs.
+-/
+
+namespace Flowtract.Verify
+
+open Flowtract.GoogleSql.Core
+open Flowtract.Translate (ContractDecl modelColumns requiredColumns)
+
+/-- 意味: ノードごとの、実行の場合。例: `mart.sales` はテーブルがあり、全件更新ではない。 -/
+abbrev Case := String → Branch
+
+/-- 意味: 実行の前の状態を持つノードを含みうる、パイプラインの形式モデル。
+* `states` — 実行の前の状態を持つテーブルの、期待するスキーマ。列は、そのノードの出力から決まる。実際のテーブルがこのとおりであることは、外部で確認する。
+* `nodes` — 依存の順に並べたノード。場合ごとの文の並びを持つ。
+ほかの項目は `Model` と同じである。変換の結果から作られ、人は書かない。 -/
+structure Program where
+  target : String
+  inputs : List Schema.Table
+  states : List Schema.Table := []
+  contracts : List ContractDecl := []
+  nodes : Stages
+
+/-- **The model of one case.**
+
+意味: 1 つの場合の形式モデル。在るテーブルの、実行の前の状態は入力テーブルになり、無いテーブルは「無い」と述べる。対象は、実行の後の
+テーブルである。 -/
+def Program.at (P : Program) (p : Case) : Model where
+  target := P.nodes.final P.target
+  inputs := P.inputs ++ P.states.filter fun t => (p t.table).present
+  absent := (P.states.filter fun t => !(p t.table).present).map (·.table)
+  contracts := P.contracts
+  nodes := P.nodes.closure p
+
+/-- 意味: 入力のデータベースで、実行の前の状態を持つテーブルの有無が、場合 `p` のとおりであること。 -/
+def Program.Matches (P : Program) (p : Case) (db : Database) : Prop := ∀ t ∈ P.states, (p t.table).present = (db t.table).isSome
+
+/-! ## The goals -/
+
+section
+variable (P : Program) (all : List GoogleSql.Core.Contract)
+
+/-- 意味: 事後条件の証明目標。どの場合についても、成功した実行の後の対象は、要件の文の条件を満たす。 -/
+def Program.postGoal (rd : ReqDef) (as : List AssumptionDef) : Prop := ∀ p, Verify.postGoal (P.at p) all rd as
+
+/-- 意味: 成功の保証の証明目標。どの場合のどの実行にも、起こりうるエラーが無い。 -/
+def Program.successGoal (rd : ReqDef) (as : List AssumptionDef) : Prop := ∀ p, Verify.successGoal (P.at p) all rd as
+
+/-- 意味: 正常実行の証明目標。どの場合のどの実行にも、起こりうるエラーが無い。 -/
+def Program.runGoal (as : List AssumptionDef) : Prop := ∀ p, Verify.runGoal (P.at p) all as
+
+/-- 意味: 実行の前の状態を持つテーブルが、どれも在る場合。 -/
+def Program.Full (P : Program) (p : Case) : Prop := ∀ t ∈ P.states, (p t.table).present = true
+
+/-- 意味: 充足可能性の証明目標。**実行の前の状態を持つテーブルがどれも在る**実行で、すべての前提を同時に満たすものが、少なくとも 1 つ在る。 -/
+def Program.satGoal (as : List AssumptionDef) : Prop := ∃ p : Case, P.Full p ∧ Verify.satGoal (P.at p) all as
+
+/-- 意味: 前提の両立について、入力テーブルの行の有無まで述べる命題。実行の前の状態も、入力テーブルとして数える。 -/
+def Program.satShown (as : List AssumptionDef) : WitnessRows → Prop
+  | .onlyEmpty => P.satGoal all as ∧ ∀ p E db st, Runs (P.at p) all as E db st → NoRows (P.at p) db
+  | k => ∃ p : Case, P.Full p ∧ Verify.satShown (P.at p) all as k
+
+end
+
+section
+variable {P : Program} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as bs : List AssumptionDef}
+
+theorem Program.postGoal_mono (h : ∀ a ∈ as, a ∈ bs) (hg : P.postGoal all rd as) : P.postGoal all rd bs :=
+  fun p => Verify.postGoal_mono h (hg p)
+
+theorem Program.runGoal_mono (h : ∀ a ∈ as, a ∈ bs) (hg : P.runGoal all as) : P.runGoal all bs :=
+  fun p => Verify.runGoal_mono h (hg p)
+
+theorem Program.satGoal_of_shown : ∀ {k : WitnessRows}, P.satShown all as k → P.satGoal all as
+  | .unstated, ⟨p, hp, h⟩ | .empty, ⟨p, hp, h⟩ | .filled, ⟨p, hp, h⟩ => ⟨p, hp, Verify.satGoal_of_shown h⟩
+  | .onlyEmpty, h => h.1
+
+/-! ## The form of a program -/
+
+/-- 意味: 契約の定数 `all` のもとでの、宣言された入力テーブルと契約。実行の前の状態は含まない。 -/
+def Program.decls (P : Program) (all : List GoogleSql.Core.Contract) : Decls :=
+  Model.decls { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := [] } all
+
+/-- 意味: パイプラインの形が整っていること。どの場合の問い合わせにも型が付き、期待するスキーマの一覧は、実行の前の状態を持つノードと
+その列に、過不足なく対応する。 -/
+structure Program.WellTyped (P : Program) (all : List GoogleSql.Core.Contract) : Prop where
+  nodes : Stages.WellTyped (P.decls all) P.nodes
+  states : P.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = P.nodes.states.map fun x => (x.1, x.2.cols)
+
+instance : Decidable (P.WellTyped all) :=
+  decidable_of_iff (_ ∧ _) ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.1, h.2⟩⟩
+
+private theorem lookup_states {ss : List Schema.Table} {us : List (String × Update)}
+    (h : ss.map (fun t => (t.table, (modelColumns t).map (·.2))) = us.map fun x => (x.1, x.2.cols)) (p : Case) (n : String) :
+    ((ss.filter fun t => (p t.table).present).find? (·.table = n)).map (fun t => (modelColumns t).map (·.2)) =
+      match us.lookup n with
+      | some u => if (p n).present then some u.cols else none
+      | none => none := by
+  induction ss generalizing us with
+  | nil => cases us with
+    | nil => rfl
+    | cons => simp at h
+  | cons t ss ih => cases us with
+    | nil => simp at h
+    | cons x us =>
+      simp only [List.map_cons, List.cons.injEq, Prod.mk.injEq] at h
+      obtain ⟨⟨h1, h2⟩, h3⟩ := h
+      rw [List.lookup_cons, List.filter_cons]
+      by_cases hn : n = x.1
+      · subst hn
+        simp only [beq_self_eq_true]
+        cases hp : (p x.1).present with
+        | true => simp [h1, hp, h2]
+        | false =>
+          simp only [h1, hp, Bool.false_eq_true, ↓reduceIte, Option.map_eq_none_iff, List.find?_eq_none, List.mem_filter, decide_eq_true_eq]
+          rintro y ⟨-, hy⟩ e
+          simp [e, hp] at hy
+      · have hx : (n == x.1) = false := by simpa using hn
+        simp only [hx]
+        rw [← ih h3]
+        split
+        · rw [List.find?_cons_of_neg (by simpa [h1] using fun e => hn e.symm)]
+        · rfl
+
+/-- The declarations of a case are the inputs and the states that are there. -/
+theorem Program.at_decls (h : P.WellTyped all) (p : Case) : (P.at p).decls all = P.nodes.stateDecls p (P.decls all) := by
+  have : ((P.at p).decls all).tables = (P.nodes.stateDecls p (P.decls all)).tables := by
+    funext n
+    simp only [Model.decls, Program.at, List.find?_append, Stages.stateDecls, Program.decls]
+    have := lookup_states h.states p n
+    cases hf : P.inputs.find? (·.table = n) with
+    | none =>
+      simp only [Option.none_or, this]
+      cases P.nodes.states.lookup n <;> rfl
+    | some t =>
+      cases hl : P.nodes.states.lookup n with
+      | none => simp
+      | some u =>
+        have := h.nodes.inputs n (Stages.state_mem_names (Stages.lookup_state hl))
+        simp [Program.decls, Model.decls, hf] at this
+  calc (P.at p).decls all = ⟨((P.at p).decls all).tables, (P.at p).contractsOf all⟩ := rfl
+    _ = P.nodes.stateDecls p (P.decls all) := by rw [this]; rfl
+
+/-- 題名: 形の整ったパイプラインでは、どの場合の形式モデルも、型が付いている -/
+theorem Program.WellTyped.at (h : P.WellTyped all) (p : Case) : Closure.WellTyped ((P.at p).decls all) (P.at p).nodes :=
+  P.at_decls h p ▸ h.nodes.closure p
+
+/-- 題名: 型付け、契約、前提の両立、正常実行、事後条件がそろえば、どの場合でも、中核の証明の対象が成り立つ
+
+**What an established verification proves of every proposition, in every case.** The run that meets all premises together is one in
+which every table with a state is there (`Program.satGoal`). -/
+theorem Program.established (ht : P.WellTyped all)
+    (hr : P.runGoal all bs) (hsub : ∀ a ∈ as, a ∈ bs) (hp : P.postGoal all rd as) (p : Case) :
+    Closure.WellTyped ((P.at p).decls all) (P.at p).nodes ∧
+      Closure.Goal ((P.at p).decls all) (P.at p).required (P.at p).nodes (P.at p).target (assumeOf (P.at p) bs) (postOf rd) :=
+  ⟨ht.at p, goals_iff.1 ⟨hr p, Verify.postGoal_mono hsub (hp p)⟩⟩
+
+/-! ## A pipeline without such tables -/
+
+/-- 意味: 閉包のノードを、場合の無いノードとして見たもの。 -/
+def stageOf : Node → Stage
+  | .table q cols => .table q cols
+  | .view q cols => .view q cols
+
+/-- 意味: 1 つの処理だけを持つ形式モデルを、パイプラインとして見たもの。 -/
+def Model.program (m : Model) : Program := ⟨m.target, m.inputs, [], m.contracts, m.nodes.map fun x => (x.1, stageOf x.2)⟩
+
+/-- 題名: 実行の前の状態を持つノードが無ければ、どの場合の形式モデルも、もとの形式モデルである -/
+theorem Model.program_at {m : Model} (h : m.absent = []) (p : Case) : m.program.at p = m := by
+  have h1 : (m.program.nodes).states = [] := by
+    simp only [Model.program, Stages.states, List.filterMap_map, List.filterMap_eq_nil_iff]
+    rintro ⟨n, x⟩ -; cases x <;> rfl
+  have h2 : m.program.nodes.closure p = m.nodes := by
+    simp only [Model.program, Stages.closure, List.flatMap_map]
+    conv => rhs; rw [← List.flatMap_singleton' m.nodes]
+    congr; funext ⟨n, x⟩; cases x <;> rfl
+  cases m
+  simp only [Program.at, h2, Stages.final, h1, Model.mk.injEq]
+  simp_all [Model.program]
+
+theorem Model.program_goals {m : Model} (h : m.absent = []) :
+    (m.program.postGoal all rd as ↔ Verify.postGoal m all rd as) ∧ (m.program.successGoal all rd as ↔ Verify.successGoal m all rd as) ∧
+    (m.program.runGoal all as ↔ Verify.runGoal m all as) ∧ (m.program.satGoal all as ↔ Verify.satGoal m all as) ∧
+    ∀ k, m.program.satShown all as k ↔ Verify.satShown m all as k := by
+  haveI : Nonempty Case := ⟨fun _ => ⟨true, false⟩⟩
+  have full : ∃ p : Case, m.program.Full p := ⟨fun _ => ⟨true, false⟩, fun _ _ => rfl⟩
+  have hs : m.program.satGoal all as ↔ Verify.satGoal m all as := by
+    simp only [Program.satGoal, Model.program_at h]
+    exact ⟨fun ⟨_, _, h⟩ => h, fun h => full.imp fun _ hp => ⟨hp, h⟩⟩
+  refine ⟨?_, ?_, ?_, hs, fun k => ?_⟩
+  · simp only [Program.postGoal, Model.program_at h]; exact forall_const _
+  · simp only [Program.successGoal, Model.program_at h]; exact forall_const _
+  · simp only [Program.runGoal, Model.program_at h]; exact forall_const _
+  · cases k with
+    | onlyEmpty =>
+      simp only [Program.satShown, Model.program_at h, hs, Verify.satShown]
+      exact and_congr_right fun _ => ⟨fun h => h fun _ => ⟨true, false⟩, fun h _ => h⟩
+    | _ =>
+      simp only [Program.satShown, Model.program_at h]
+      exact ⟨fun ⟨_, _, h⟩ => h, fun h => full.imp fun _ hp => ⟨hp, h⟩⟩
+
+/-! ## After every run -/
+
+/-- 意味: 1 つの場合の、成功した 1 回の実行。入力 `db` に対して、対象に行 `t` を残す。 -/
+def Program.Leaves (P : Program) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (db : Database) (t : Table) : Prop :=
+  ∃ p E st, P.Matches p db ∧ Runs (P.at p) all as E db st ∧ ((P.at p).run E db st).ok = true ∧ ((P.at p).run E db st).rows = t
+
+/-- **What a table can hold after some runs.** Every run may find other input tables, on another day, and may be a full refresh.
+
+意味: 何回かの実行の後に、テーブル `n` に入っていうる行。最初の実行の前には、テーブルが無いか、`start` を満たす内容がある。どの実行でも、`n` 以外の
+入力は変わってよい。どの実行も、前提 `as` を満たす。 -/
+inductive Program.Reached (P : Program) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (n : String) (start : Table → Prop) :
+    Table → Prop
+  | given {t} : start t → P.Reached all as n start t
+  | created {db t} : db n = none → P.Leaves all as db t → P.Reached all as n start t
+  | updated {db s t} : P.Reached all as n start s → db n = some s → P.Leaves all as db t → P.Reached all as n start t
+
+/-- 意味: テーブル `n` の、実行の前の内容が `inv` を満たすという前提。テーブルが無ければ、何も述べない。 -/
+def stateSatisfies (n : String) (inv : Table → Prop) : AssumptionDef where
+  tables := [n]
+  pred db := ∀ t, db n = some t → inv t
+
+theorem stateSatisfies_holds {n : String} {inv : Table → Prop} {db : Database} :
+    (stateSatisfies n inv).holds db ↔ ∀ t, db n = some t → inv t := by
+  simp only [stateSatisfies, AssumptionDef.holds, List.not_mem_nil, false_imp_iff, implies_true, true_and, List.mem_singleton,
+    forall_eq, restrictTo, ↓reduceIte]
+  exact ⟨fun h t ht => h (by simp [ht]) t ht, fun h _ => h⟩
+
+/-- 題名: 初回の作成で成り立ち、更新で保たれる性質は、何回実行した後にも成り立つ
+
+**What the creation establishes and every run preserves holds after every sequence of runs.** One theorem covers both: the postcondition
+goal under the assumption that the content before the run, if there is any, has the property.
+
+述べていないこと: どの実行も、`as` の前提を満たすこと。それは外部で確かめる。テーブルが、パイプラインの外から書き換えられないことも述べない。
+
+変数:
+* `inv` — テーブルの内容の性質。例: 「注文 ID は重複しない」
+* `hg` — 実行の前の内容が `inv` を満たすなら、実行の後の内容も満たす、という証明目標の証明。テーブルが無い場合を含む
+* `start` — 最初の実行の前にある内容についての条件。例: 何も無いなら、常に偽 -/
+theorem Program.after_every_run {n : String} {inv start : Table → Prop} (hs : ∀ t, start t → inv t)
+    (hg : P.postGoal all rd (stateSatisfies n inv :: as)) (hi : ∀ db t, rd.post db t → inv t) :
+    ∀ {t}, P.Reached all as n start t → inv t := by
+  have step : ∀ {db t}, (∀ s, db n = some s → inv s) → P.Leaves all as db t → inv t := by
+    rintro db _ hn ⟨p, E, st, -, hr, hok, rfl⟩
+    refine hi db _ (hg p E db st ⟨hr.world, ⟨hr.input.1, fun a ha => ?_⟩, hr.absent, hr.sizes⟩ hok)
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact stateSatisfies_holds.2 hn
+    · exact hr.input.2 a ha
+  intro t h
+  induction h with
+  | given h => exact hs _ h
+  | created h hl => exact step (fun s hs => by rw [h] at hs; cases hs) hl
+  | updated _ h hl ih => exact step (fun s hs => by rw [h] at hs; cases hs; exact ih) hl
+
+end
+
+end Flowtract.Verify
