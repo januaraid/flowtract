@@ -82,6 +82,11 @@ reading_phrase elabMk (f : RunWorld → VersionIdentity → String → Option (S
     "実装の意味：{f}、ノードの定義：{r}、定義集：{l}からなる解釈" := Elab.mk f r l
 reading_phrase rawNodeOrdering (n : Adapter.RawNode) : "{n}の順序だけの依存先の一覧" note "Dataform のアサーション。SQL はその結果を読まない。前提にも結論にも使わない。" := n.ordering
 reading_phrase dataformAssertionNames (j : Adapter.Json) : "成果物{j}のアサーションの名前の一覧" := Adapter.Dataform.assertionNames j
+reading_phrase readNodesWords : "変換が読む式と走査のノードの種類の一覧" := SelfDescription.readNodes
+reading_phrase ruleReadsExpr (e : GoogleSql.Tree.Env) (n : Nat) (m : Proto.Msg) : "{e}、残りの深さ{n}で、{m}を式として読んだ結果" := (GoogleSql.Tree.rules e n).1.parse m
+reading_phrase ruleReadsScan (e : GoogleSql.Tree.Env) (n : Nat) (m : Proto.Msg) : "{e}、残りの深さ{n}で、{m}を走査として読んだ結果" := (GoogleSql.Tree.rules e n).2.parse m
+reading_phrase exprTagWords (b : GoogleSql.Tree.Expr) : "式{b}のノードの種類" := GoogleSql.Tree.exprTag b
+reading_phrase scanTagWords (c : GoogleSql.Tree.Scan) : "走査{c}のノードの種類" := GoogleSql.Tree.scanTag c
 reading_phrase hasMeaningWords (n : String) : "解析器が{n}と呼ぶ関数には、変換が使う意味がある" := SelfDescription.HasMeaning n
 
 /-! ## Declared input columns and contracts as data -/
@@ -177,7 +182,7 @@ reading_phrase exElabOf (r : Digest → Option (Pipeline.NodeProgram Statement))
 reading_names Flowtract.GoogleSql.Tree.Pipeline.preserved : "nodes" => "ノードの並び", "target" => "対象テーブル名", "post" => "要件の条件", "res" => "実行の結果"
 reading_names Flowtract.GoogleSql.Tree.Pipeline.run : "nodes" => "ノードの並び", "target" => "対象テーブル名", "res" => "実行の結果"
 reading_names Flowtract.GoogleSql.Tree.Scan.run : "node" => "ノード名"
-reading_names Flowtract.GoogleSql.Tree.unread_irrelevant : "res'" => "置き換えた読み方の内容", "res" => "元の読み方の内容"
+reading_names Flowtract.GoogleSql.Tree.TablesOk.unmodelled : "res'" => "置き換えた読み方の内容", "res" => "元の読み方の内容"
 reading_names Flowtract.GoogleSql.Tree.fitted_conforms : "cs" => "契約の一覧"
 reading_names Flowtract.GoogleSql.Tree.fitted_typed : "cs" => "契約の一覧"
 reading_names Flowtract.Translate.FullTables.run : "ts" => "宣言されたテーブル", "cs" => "契約の一覧"
@@ -246,6 +251,12 @@ reading_names Flowtract.GoogleSql.Core.Closure.Goal : "required" => "必須の�
 reading_names Flowtract.GoogleSql.Core.Closure.Required : "required" => "必須の列の位置"
 reading_names Flowtract.GoogleSql.Core.Node.cols : "cols" => "列の型の並び"
 reading_names Flowtract.GoogleSql.Core.Closure.hasTable : "target" => "対象テーブル名"
+reading_names Flowtract.GoogleSql.Core.Closure.total : "target" => "対象テーブル名"
+reading_names Flowtract.GoogleSql.Core.Closure.fixed : "target" => "対象テーブル名"
+reading_names Flowtract.GoogleSql.Core.Closure.plans : "target" => "対象テーブル名"
+reading_names Flowtract.GoogleSql.Core.Closure.total_run : "target" => "対象テーブル名", "st" => "各ノードの選択"
+reading_names Flowtract.GoogleSql.Core.Closure.fixed_run : "target" => "対象テーブル名", "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
+reading_names Flowtract.Verify.run_unique : "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
 reading_names Flowtract.GoogleSql.Core.Closure.calm : "target" => "対象テーブル名"
 reading_names Flowtract.Examples.EndToEnd.closureOf : "ns" => "ノードの並び"
 reading_names Flowtract.Examples.EndToEnd.semOf : "ns" => "ノードの並び", "target" => "対象テーブル名", "db" => "入力データ"

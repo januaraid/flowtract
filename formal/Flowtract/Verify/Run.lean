@@ -964,7 +964,7 @@ theorem fault_exit (i : Input) (o : Cli.Outcome) (h : fault i = some o) : Cli.ex
     | (cases h; done)
     | (cases h; simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code])
 
-/-- Without a fault, the translation of the input is one `Translate.deliver` accepts, the
+/-- Without a fault, the translation of the input satisfies `Translate.Delivered.Checked`, the
 identifications can be told apart, and the kernel confirmed the terms built for the data
 of the run. -/
 theorem fault_none (i : Input) (h : fault i = none) :
@@ -1433,7 +1433,7 @@ The step from the certified goal to the goal of the model of the run is `certPos
 the model term of the verifier.
 
 Unlike `established_denotes` this holds for every model, also with logical views: the
-goals are stated through `modelSem`, which is `Pipeline.closureSem`.
+goals are stated through `Verify.Model.run`, which is `GoogleSql.Core.Closure.run`.
 
 **受理された事実が正しければ、成立した検証は、具体的な証明目標がすべて成り立つことを意味する。**
 事実の表が、ある証拠の証明の定理を認められた公理だけで受理しているときは、カーネルに問うた、木で
@@ -1446,8 +1446,8 @@ goals are stated through `modelSem`, which is `Pipeline.closureSem`.
 木で述べた目標から、実行のモデルの目標への一歩は定理（`certPost_iff` など）であり、`Model.toTree` の
 単射性による。検査のプログラムが組み立てたモデルの項への信頼には依らない。
 
-`established_denotes` と違い、論理ビューのあるモデルでも成り立つ（目標は `modelSem`、つまり
-`Pipeline.closureSem` を通して述べられている）。
+`established_denotes` と違い、論理ビューのあるモデルでも成り立つ（目標は `Verify.Model.run`、つまり
+`GoogleSql.Core.Closure.run` を通して述べられている）。
 
 変数:
 * `i` — 検証の入力。例: `mart.valid_orders` の検証の入力

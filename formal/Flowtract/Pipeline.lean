@@ -1728,7 +1728,7 @@ schema** (`expectedTables`).
 * **Derived, never declared a second time.** The expected schema of an incremental node is
   computed from the output of its creation query: the column types in order from the
   typing of the closure, the column names from the SQL analysis (the translation derives
-  the output column names of a translated node, `GoogleSql.Resolved.derivedColumns`, and does not
+  the output column names of a translated node, `Translate.CoreNode.columns`, and does not
   connect them to the expected tables, because it translates no incremental node; they are
   "not provided" here, never invented), the kind of
   relation (always a table: only incremental nodes have an expected table, and an
@@ -2088,23 +2088,11 @@ theorem preConforms_shape_only (E : List ExpectedTable) (db : Database) (h : Pre
   · simp only [withPre, hx, ↓reduceIte] at hpre
     exact h e' he' pre hpre r hr
 
-/-- 題名: 意味のある更新方式では、既存の行と増分クエリの結果の行がスキーマに合えば、成功した結果の行もスキーマに合う
-
-補助定理: 意味を定めている更新方式（追加、キーによる更新と追加）の適用が成功したとき、更新前の
-行と増分クエリの結果の行がどれもスキーマ `s` に合っていれば、更新後の行もどれも `s` に合っている
-（`nodeSem_keeps_schema` の証明に使う）。
-
-変数:
-* `m` — 更新方式。例: 追加
-* `s` — 列の型の並び。例: INT64 の 2 列
-* `pre` — 更新前の行。例: 2 行
-* `q` — 増分クエリの結果。例: 1 行
-* `t` — 更新後の行。例: 3 行
-* `name` — 意味を定めていない方式の名前（`m` はそうした方式ではない）。例: `insert_overwrite` -/
-theorem updated_keeps_schema (m : UpdateMethod) (s : Schema) (pre q t : Table)
+/-- The rows after an update are rows of the existing table or of the incremental query. -/
+theorem updated_keeps {Q : Row → Prop} (m : UpdateMethod) (pre q t : Table)
     (hm : ∀ name, m ≠ .other name)
-    (hpre : ∀ r ∈ pre, r.Typed s) (hq : ∀ r ∈ q, r.Typed s)
-    (h : Updated m pre q (.success t)) : ∀ r ∈ t, r.Typed s := by
+    (hpre : ∀ r ∈ pre, Q r) (hq : ∀ r ∈ q, Q r)
+    (h : Updated m pre q (.success t)) : ∀ r ∈ t, Q r := by
   intro r hr
   cases m with
   | append =>
@@ -2129,6 +2117,62 @@ theorem updated_keeps_schema (m : UpdateMethod) (s : Schema) (pre q t : Table)
         | some b => simpa using hq b (List.mem_of_find?_eq_some hf)
       · exact hq r (List.mem_filter.1 h1).1
   | other name => exact absurd rfl (hm name)
+
+/-- 題名: 意味のある更新方式では、既存の行と増分クエリの結果の行がスキーマに合えば、成功した結果の行もスキーマに合う
+
+補助定理: 意味を定めている更新方式（追加、キーによる更新と追加）の適用が成功したとき、更新前の
+行と増分クエリの結果の行がどれもスキーマ `s` に合っていれば、更新後の行もどれも `s` に合っている
+（`nodeSem_keeps_schema` の証明に使う）。
+
+変数:
+* `m` — 更新方式。例: 追加
+* `s` — 列の型の並び。例: INT64 の 2 列
+* `pre` — 更新前の行。例: 2 行
+* `q` — 増分クエリの結果。例: 1 行
+* `t` — 更新後の行。例: 3 行
+* `name` — 意味を定めていない方式の名前（`m` はそうした方式ではない）。例: `insert_overwrite` -/
+theorem updated_keeps_schema (m : UpdateMethod) (s : Schema) (pre q t : Table)
+    (hm : ∀ name, m ≠ .other name)
+    (hpre : ∀ r ∈ pre, r.Typed s) (hq : ∀ r ∈ q, r.Typed s)
+    (h : Updated m pre q (.success t)) : ∀ r ∈ t, r.Typed s :=
+  updated_keeps m pre q t hm hpre hq h
+
+/-- What every row the queries of a node give satisfies, and every row of the existing table, every row after the run satisfies. -/
+theorem nodeSem_keeps {α : Type} {Q : Row → Prop} (sem : α → Semantics Database Table) (n : String)
+    (P : NodeProgram α) (db : Database)
+    (hcreate : ∀ t, sem P.create (if P.incremental.isSome then dropTable db n else db) (.success t) →
+      ∀ r ∈ t, Q r)
+    (hrefresh : ∀ inc, P.incremental = some inc → ∀ t,
+      sem (P.refreshQuery inc) (dropTable db n) (.success t) → ∀ r ∈ t, Q r)
+    (hinc : ∀ inc pre, P.incremental = some inc → db n = some pre → ∀ t,
+      sem inc.query db (.success t) → ∀ r ∈ t, Q r)
+    (hm : P.methodSupported = true)
+    (hpre : ∀ pre, db n = some pre → ∀ r ∈ pre, Q r)
+    (t : Table) (h : nodeSem sem n P db (.success t)) : ∀ r ∈ t, Q r := by
+  unfold nodeSem at h
+  cases hi : P.incremental with
+  | none =>
+    rw [hi] at h
+    simp only [hi, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hcreate
+    exact hcreate t h
+  | some inc =>
+    rw [hi] at h
+    simp only [hi, Option.isSome_some, ↓reduceIte] at hcreate
+    cases hn : db n with
+    | none =>
+      rw [hn] at h
+      rcases h with h | ⟨-, h⟩
+      · exact hcreate t h
+      · exact hrefresh inc hi t h
+    | some pre =>
+      rw [hn] at h
+      rcases h with ⟨-, h⟩ | h
+      · exact hrefresh inc hi t h
+      · cases h with
+        | applied hrun hu =>
+          refine updated_keeps inc.method pre _ t ?_ (hpre pre hn) (hinc inc pre hi hn _ hrun) hu
+          intro name hname
+          simp [NodeProgram.methodSupported, NodeProgram.unsupportedMethod, hi, hname] at hm
 
 /-- 題名: 意味のある更新方式のノードで、各クエリの結果と既存の行がスキーマに合えば、成功した結果の行もスキーマに合う
 
@@ -2157,31 +2201,8 @@ theorem nodeSem_keeps_schema {α : Type} (sem : α → Semantics Database Table)
       sem inc.query db (.success t) → ∀ r ∈ t, r.Typed s)
     (hm : P.methodSupported = true)
     (hpre : ∀ pre, db n = some pre → ∀ r ∈ pre, r.Typed s)
-    (t : Table) (h : nodeSem sem n P db (.success t)) : ∀ r ∈ t, r.Typed s := by
-  unfold nodeSem at h
-  cases hi : P.incremental with
-  | none =>
-    rw [hi] at h
-    simp only [hi, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hcreate
-    exact hcreate t h
-  | some inc =>
-    rw [hi] at h
-    simp only [hi, Option.isSome_some, ↓reduceIte] at hcreate
-    cases hn : db n with
-    | none =>
-      rw [hn] at h
-      rcases h with h | ⟨-, h⟩
-      · exact hcreate t h
-      · exact hrefresh inc hi t h
-    | some pre =>
-      rw [hn] at h
-      rcases h with ⟨-, h⟩ | h
-      · exact hrefresh inc hi t h
-      · cases h with
-        | applied hrun hu =>
-          refine updated_keeps_schema inc.method s pre _ t ?_ (hpre pre hn) (hinc inc pre hi hn _ hrun) hu
-          intro name hname
-          simp [NodeProgram.methodSupported, NodeProgram.unsupportedMethod, hi, hname] at hm
+    (t : Table) (h : nodeSem sem n P db (.success t)) : ∀ r ∈ t, r.Typed s :=
+  nodeSem_keeps sem n P db hcreate hrefresh hinc hm hpre t h
 
 end
 

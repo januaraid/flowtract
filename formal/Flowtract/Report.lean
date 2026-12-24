@@ -1348,7 +1348,7 @@ theorem assumptionUse_iff (c : Checkers) (r : Request) (a : String × Digest) :
       exact ⟨fun ⟨p, hp, hm⟩ => h1' p hp hm, fun h => h.2, h1', Bool.false_ne_true⟩
 
 /-- 意味: 明示された前提 `a` が、依頼の対象テーブルに対して何についての前提か（初期状態、更新前の
-状態、ほかの入力）。前提の定義の宣言から決まる（`AssumptionDef.about`）。定義が無ければ「なし」。
+状態、ほかの入力）。前提の定義の宣言から決まる（`Premise.about`）。定義が無ければ「なし」。
 
 例: 対象 `sales_daily` を内容を読むテーブルに宣言した前提は「更新前の状態」。 -/
 def aboutOf (c : Checkers) (r : Request) (a : String × Digest) : Option AssumptionAbout :=
@@ -1380,10 +1380,10 @@ the input, and a proposition may be proved under an assumption about that state.
 report says, per row, for which runs the accepted proofs of the row establish the
 proposition — the runs from the absent table (first creation) and the runs on an existing
 table (incremental run or, where allowed, full refresh) — as far as that follows from the
-**declarations** of the assumptions the accepted proofs use (`AssumptionDef.about`). The
+**declarations** of the assumptions the accepted proofs use (`Premise.about`). The
 predicates of the assumptions are not read: where the answer depends on them, the report
 says so (`RunCoverage.underPreState`) and never claims more
-(`AssumptionDef.preState_scope_undetermined`). "Uses" is the conservative notion of this
+(`Premise.preState_scope_undetermined`). "Uses" is the conservative notion of this
 file: being a hypothesis of the goal an accepted proof proves; an assumption so used need
 not be logically necessary for the proposition, so a row may be reported as covering less
 than what is in fact true of the SQL — never more. -/

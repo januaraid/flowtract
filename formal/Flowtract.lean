@@ -46,11 +46,13 @@ import Flowtract.Pipeline
 import Flowtract.GoogleSql.Dml
 import Flowtract.GoogleSql.DmlEquiv
 import Flowtract.Verify.TypedNode
+import Flowtract.Verify.ByNode
 import Flowtract.GoogleSql.Core.Closure
 import Flowtract.GoogleSql.Core.Cause
 import Flowtract.Examples.Counterexamples
 import Flowtract.GoogleSql.Core.Lemmas
 import Flowtract.GoogleSql.Core.Order
+import Flowtract.GoogleSql.Core.Exact
 import Flowtract.GoogleSql.Core.Cases.ValidOrders
 import Flowtract.GoogleSql.Core.Cases.Dedup
 import Flowtract.GoogleSql.Core.Cases.SalesByRegion
@@ -168,6 +170,7 @@ import Flowtract.Assist
 import Flowtract.Applicability
 import Flowtract.SelfDescription
 import Flowtract.Help
+import Flowtract.SelfDescription.Parts
 import Flowtract.Setup
 import Flowtract.Term
 import Flowtract.Catalog

@@ -646,7 +646,8 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
         Answers ds i.responses cs (d.treeDecls cs).env tables n.name sql n.stmt ∧
         (∀ t ∈ n.reads, t ∈ tables.map (·.table)) ∧ ∀ t, (t ∈ tables.map (·.table) ↔ t ∈ raw.declaredDeps ∧
           (t ∈ d.inputs.map (·.table) ∨ (t ∈ d.nodes.map (·.name) ∧ (d.nodes.map (·.name)).idxOf t < (d.nodes.map (·.name)).idxOf n.name))) ∧
-          (t ∈ raw.declaredDeps → t ∈ tables.map (·.table) ∨ (isExternal cs t = true ∧ ∃ c ∈ n.calls, c.fn = t ∨ c.model = some t)) := by
+          (t ∈ raw.declaredDeps → t ≠ n.name ∧
+            (t ∈ tables.map (·.table) ∨ (isExternal cs t = true ∧ ∃ c ∈ n.calls, c.fn = t ∨ c.model = some t))) := by
   obtain ⟨f, ds, me, hf, hds, hm, hc, h1, h2, h3, -, -, hn⟩ := run_facts (step_done h)
   refine ⟨_, ds, _, hf.delivered, hf.report, hds, hf.contracts, fun n hn' => ?_⟩
   obtain ⟨x, hx, e, hN, e1, e2, e3, e4, e5, e6, -⟩ := hn n hn'
@@ -711,6 +712,10 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
       · simpa [hx] using (List.mem_filter.1 hp).2
       · exact ext t hx hp.1
   · intro ht
+    refine ⟨fun he => ?_, ?_⟩
+    · rcases place t ht with hp | hp
+      · rw [he, hname] at hp; exact Nat.lt_irrefl _ hp.2
+      · exact hp.2 (he ▸ hname ▸ (c3 _ hnC).1)
     by_cases hx : t ∈ f.external
     · exact .inr ⟨(hf.external t hx).2, e6 ▸ hN.called t ht hx⟩
     · exact .inl ((htab t).2 ⟨ht, hx⟩)
@@ -745,13 +750,14 @@ theorem step_origin : ∃ rep ds cs, i.reading.report = some rep ∧
   obtain ⟨raw, a1, a2, a3, -, -, sql, tables, a4, a5, -, a6⟩ := hn n hn'
   exact ⟨raw, a1, a2, a3, sql, tables, a4, fun t ht => ((a6 _).1.1 (List.mem_map_of_mem ht)).1, a5⟩
 
-/-- 題名: 渡された変換のどのノードも、成果物が依存先と宣言した表だけを読み、宣言された依存先は、読める表か、呼んでいる外部の処理である
+/-- 題名: 渡された変換のどのノードも、成果物が依存先と宣言した表だけを読み、宣言された依存先は、ノード自身ではなく、並びでそのノードより前にある
 
-読む表は、宣言された外部の入力か、並びでより前にあるノードである。宣言された依存先のうち、モデルやルーチンのように表でないものは、契約が
-名前を挙げていて、そのノードの問い合わせが実際に呼んでいるものに限る。
+読む表は、どれも宣言されている。SQL が読むかどうかによらず、宣言された依存先は、外部の入力か、並びでより前にあるノードか、呼んでいる外部の処理のどれかである。外部の処理（モデルやルーチンのように表でないもの）は、
+契約が名前を挙げていて、そのノードの問い合わせが実際に呼んでいるものに限る。どのノードも、自分自身を依存先に持たず、自分自身を
+読まない。
 
 述べていないこと: SQL の中の、解析器が答えに載せない参照。成果物の宣言が、実際のプロジェクトの依存を正しく表していること。順序だけの依存は、
-`ordering` に別に載る。
+`ordering` に別に載る。更新前の自分の表を読む増分更新のノードは、変換が受け付けない（`step_closure`）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -768,16 +774,16 @@ theorem step_reads_declared : ∃ rep cs, i.reading.report = some rep ∧ contra
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
       (∀ t ∈ n.reads, t ∈ raw.declaredDeps ∧ (t ∈ d.inputs.map (·.table) ∨
         (t ∈ d.nodes.map (·.name) ∧ (d.nodes.map (·.name)).idxOf t < (d.nodes.map (·.name)).idxOf n.name))) ∧
-      ∀ t ∈ raw.declaredDeps, t ∈ d.inputs.map (·.table) ∨ t ∈ d.nodes.map (·.name) ∨
-        (isExternal cs t = true ∧ ∃ c ∈ n.calls, c.fn = t ∨ c.model = some t) := by
+      ∀ t ∈ raw.declaredDeps, t ≠ n.name ∧ (t ∈ d.inputs.map (·.table) ∨
+        (t ∈ d.nodes.map (·.name) ∧ (d.nodes.map (·.name)).idxOf t < (d.nodes.map (·.name)).idxOf n.name) ∨
+        (isExternal cs t = true ∧ ∃ c ∈ n.calls, c.fn = t ∨ c.model = some t)) := by
   obtain ⟨rep, ds, cs, -, h2, -, h4, hn⟩ := node_facts h
   refine ⟨rep, cs, h2, h4, fun n hn' => ?_⟩
   obtain ⟨raw, a1, a2, -, -, -, sql, tables, -, -, a5, a6⟩ := hn n hn'
   refine ⟨raw, a1, a2, fun t ht => (a6 t).1.1 (a5 t ht), fun t ht => ?_⟩
-  rcases (a6 t).2 ht with h | h
-  · rcases ((a6 t).1.1 h).2 with h | h
-    · exact .inl h
-    · exact .inr (.inl h.1)
+  refine ⟨((a6 t).2 ht).1, ?_⟩
+  rcases ((a6 t).2 ht).2 with h | h
+  · exact ((a6 t).1.1 h).2.imp id .inl
   · exact .inr (.inr h)
 
 /-- 題名: 渡された変換の対象とノードは、成果物の読み取りが決めた対象とその依存閉包で、依存先が先に並び、どれも対応範囲の中にある

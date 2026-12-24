@@ -172,13 +172,16 @@ External obligations (not established by Lean):
   the existing table the columns of the creation query — that the report names. Whether
   the generated goal is to get the shape hypothesis is an open item for the owner. The
   premise is about shape only (`Pipeline.PreConforms`): it gives no property of the rows.
-  **Not proved:** that the table after a run has the expected schema again, for one run, along repeated
-  runs or for the whole closure. If the
+  Proved for one node and one run: if the node is well typed, its update method supported, its inputs fit, and the rows
+  before the run are rows a table with the output schema of the creation query can hold, then so is every row after a
+  successful run, whichever run it is — creation, full refresh or incremental (`Verify.typedNode_keeps_schema`). The
+  conclusion is the hypothesis about the state before the next run, so it can be applied run after run as long as
+  the inputs fit each time. **Not proved:** a statement about a whole closure with an incremental node. If the
   closure is not well typed the expected tables are "not available", never a partial
   list (`Pipeline.expectedTables_available_iff`). Column names are part of the expected
   table but are "not provided" until the SQL analysis delivers them. There is no product
   output of the list: `verify` (E3) refuses every closure with an incremental node, and
-  the column names E2 derives for a translated node (`Translate.CoreNode.columns`) are not
+  the column names derived for a translated node (`Translate.CoreNode.columns`) are not
   connected to the expected tables.
 * Catalog conformance: that the real input tables have the schemas of the catalog the
   type check of the closure uses (`Checkers.catalog`) is not established by Lean.
@@ -653,7 +656,10 @@ formal model. What it rests on and does not establish:
   such a column, a verification says nothing about it. BigQuery enforces that mode when a
   row is written; constraints it does not enforce (PRIMARY KEY, FOREIGN KEY) have no place
   in a declaration and are premises only as stated assumptions. That a stored array is not NULL and has no NULL element is
-  a premise too (`GoogleSql.Core.Row.Stored`): BigQuery cannot store such a value. By the documentation of
+  a premise too (`GoogleSql.Core.Row.Stored`): by the documentation of BigQuery a NULL array is stored as an
+  empty one and an array with a NULL element is not stored. It is a premise about the external input tables only, never
+  about the result of an upstream node, a logical view or an intermediate value; that an external input with an
+  array column is a stored table, or a view whose arrays are so, is an outside confirmation. By the documentation of
   BigQuery a query over data that violate such a declared constraint may return incorrect
   results; that the real tables do not violate theirs is stated as an outside premise with
   the schema of every input table. The reason, and a trust boundary: BigQuery's query
@@ -783,7 +789,7 @@ formal model. What it rests on and does not establish:
   it is a stated assumption. **Proofs and counterexamples speak about the same contents of
   the declared input tables:** what a row of such a table is has one definition
   (`Verify.InputRow`: exactly the columns of the value model, values of their types, no
-  NULL in a column declared REQUIRED), which is the schema premise of the goals
+  NULL in a column declared REQUIRED, no NULL array and no array with a NULL element), which is the schema premise of the goals
   (`Verify.inputsConform`) and, through `Admissible`, what a candidate has to satisfy (the
   report names the columns with a value they cannot hold);
   and the declared input tables of every database a goal speaks about can be written as
@@ -792,7 +798,7 @@ formal model. What it rests on and does not establish:
   which the goals speak as well. The assumptions a candidate must satisfy are
   exactly those its goal is stated under: the common assumptions and the individual
   assumptions of the proposition, for normal execution all stated assumptions. Where the
-  data of a failing run state a cause (`Verify.Cause`), the cause is part of the
+  data of a failing run state a cause (`Verify.NodeCause`), the cause is part of the
   proposition the kernel confirmed (`Verify.Counterexample.CauseHolds`, `Verify.runRefutes_cause`; for data that claim the evaluation as written,
   `Verify.Counterexample.WrittenShows`, `Verify.runRefutes_written`): one place at which
   that run meets the error, never shown to be the only one. **A counterexample to normal execution may not reproduce on

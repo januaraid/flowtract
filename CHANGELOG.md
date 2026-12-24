@@ -46,7 +46,7 @@ correctness or about an approval.
 - Premises that come from the capacity of the execution environment are added by Flowtract where an
   operation needs one, and are always shown.
 - Output formats: `flowtract-verify-output/5` (was `/4`), `flowtract-saved-result/5` (was `/4`),
-  `flowtract-work-package/4` (was `/3`). **The semantics digest differs too: a result saved by
+  `flowtract-work-package/4` (was `/3`), `flowtract-translate-output/3` (was `/2`). **The semantics digest differs too: a result saved by
   an earlier build is shown as one that needs re-verification**, so run `verify --save-result` again.
 
 ### Changed: the page of the catalog

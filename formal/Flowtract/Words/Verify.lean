@@ -186,6 +186,11 @@ reading_phrase vvResolves (m : Verify.Model) (ref : Schema.Table → String × D
     "{L}のもとで、{m}に型が付き、前提の参照{user}が{as}に解決され、{ref}などによる実行の前提の参照が互いに、また作成者の前提とも重ならない"
   note "実行がカーネルに問う前に確かめること。" := Verify.Resolves m ref L user as
 
+reading_phrase vvTableNodes (vs : Core.Views) (c : Core.Closure) : "{c}のテーブルのノードを、読むビュー（{vs}を含む）を文の中に入れて、全件置換のノードとして並べたもの"
+  := Verify.tableNodes vs c
+reading_names Flowtract.goal_byNode : "f" => "クエリの意味"
+reading_names Flowtract.Verify.outcomes_byNode : "closure" => "依存閉包の識別", "ref" => "スキーマの参照"
+
 /-! ## Reports (`Flowtract.Verify.Render`) -/
 
 reading_noun vvSummary : "報告の要約"

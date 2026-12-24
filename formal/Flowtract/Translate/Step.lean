@@ -154,7 +154,7 @@ structure Fixed where
 /-- Without the dependencies that are no tables. -/
 def tablesOnly (external : List String) (n : RawNode) : RawNode := { n with declaredDeps := n.declaredDeps.filter (¬ external.contains ·) }
 
-/-- Steps 1 to 5, as `Flowtract.Translate.static`, with the contracts. -/
+/-- Steps 1 to 5, with the contracts. -/
 def fixed (sha : ByteArray → String) (i : StepInput) : M Fixed := do
   let inv ← invocation i.read.options
   checkHandOver i inv

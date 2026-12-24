@@ -222,7 +222,7 @@ def System.runProposition (s : System) : Option Proposition :=
       assumptions := s.runAssumptions }
 
 /-- 意味: 正常実行の命題の証明目標の定義の名前。正常実行の命題は、作成者の要件の文を読まず、この定義が
-述べることを述べる。表示では、この定義を命題の内容として示す（`Flowtract.Verify.normalExecutionGoal_eq`）。 -/
+述べることを述べる。表示では、この定義を命題の内容として示す。 -/
 def normalExecutionGoal : Lean.Name := `Flowtract.Verify.runGoal
 
 /-- The proposition of the common requirement, for every requirement system. Where the author
