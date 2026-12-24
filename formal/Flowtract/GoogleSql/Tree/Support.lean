@@ -25,7 +25,7 @@ def namedFn (name : String) (safe : Bool := false) : Fn := ⟨name, ⟨[], ⟨""
 意味が定まっていない呼び方では「なし」。 -/
 def callExpr (name : String) (parts : List Int) (safe : Bool) (t : SqlType) (es : List Core.Expr) : Option Core.Expr :=
   if name ∈ lazyNames then if safe ∨ parts ≠ [] then none else lazyExpr name es
-  else do (← (← opOf name parts).withSafe safe).expr t es
+  else (calledOp name parts safe (some t) es.length).bind (·.expr t es)
 
 /-- 意味: 窓関数の範囲の書き方のうち、変換が受け付けるもの。範囲を取らないもの、区画の全体、先頭の行から現在の行まで（ROWS）。 -/
 inductive Frame where
@@ -162,11 +162,17 @@ theorem lazyExpr_type (name : String) {es es' : List Core.Expr} (h : Proto.Align
                 simp only [SameType, Core.Expr.type?, Core.Expr.types?] at h1 he ⊢; rw [h1, he]) (.cons h2 (.cons h3 h4))
             · exact .none
 
+theorem aligned_length : ∀ {es es' : List Core.Expr}, Proto.Aligned (SameType os us os' us') es es' → es.length = es'.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ h => congrArg (· + 1) (aligned_length h)
+
 theorem opExpr_type (t : SqlType) (o : Op) {es es' : List Core.Expr} (h : Proto.Aligned (SameType os us os' us') es es') :
     SameForm os us os' us' (o.expr t es) (o.expr t es') := by
   cases o with
   | fn f => exact .some (by simp only [SameType, Core.Expr.type?, sameTypes h])
   | safe f => exact .some (by simp only [SameType, Core.Expr.type?, sameTypes h])
+  | byForm => exact .none
+  | atNow b f => cases b <;> exact .some (by simp only [SameType, Core.Expr.type?, Core.Expr.types?, sameTypes h])
   | inList =>
     rcases h with _ | @⟨x, x', _, _, h1, _ | ⟨h2, h3⟩⟩
     any_goals exact .none
@@ -206,11 +212,10 @@ theorem callExpr_type (name : String) (parts : List Int) (safe : Bool) (t : SqlT
   · split
     · exact .none
     · exact lazyExpr_type name h
-  · cases opOf name parts with
+  · rw [aligned_length h]
+    cases calledOp name parts safe (some t) es'.length with
     | none => exact .none
-    | some o => cases ho : o.withSafe safe with
-      | none => simp only [ho, bind, Option.bind]; exact .none
-      | some o' => simp only [ho, bind, Option.bind]; exact opExpr_type t o' h
+    | some o => exact opExpr_type t o h
 
 end
 
@@ -259,7 +264,7 @@ theorem call_converted_iff {D : Decls} {W : Withs} {o : Outer} {cur : Slots} {f 
         simp only [hb, hb', ↓reduceIte]
         cases lazyExpr f.name es <;> simp [orRefuse, refuse, eq_comm]
     · simp only [hl, ↓reduceIte, hD.resolve_left hl]
-      cases (opOf f.name (as.filterMap partOf)).bind fun x => (x.withSafe f.safe).bind fun y => y.expr s es <;>
+      cases (calledOp f.name (as.filterMap partOf) f.safe (some s) es.length).bind (·.expr s es) <;>
         simp [orRefuse, refuse, eq_comm]
   have same := (callExpr_type f.name (as.filterMap partOf) f.safe s (forall_sameType hes (firstCols_types ts))).type_eq
   simp only [Signature.Converted, typing, Option.bind_map, Function.comp_def]
@@ -435,10 +440,63 @@ def Signature.inSql (s : Signature) : Bool :=
   | _ => true
 
 /-- 意味: 関数の仲間のファイルが挙げる、引数の型の並び。それの無い関数では「なし」。 -/
-def Op.forms? : Op → Option (List (List SqlType))
-  | .fn (.lib f) | .safe (.lib f) => some (Core.Family.forms f)
-  | .fn (.builtin f) | .safe (.builtin f) => some f.entry.forms
+def fnForms? : Core.Fn → Option (List (List SqlType))
+  | .lib f => some (Core.Family.forms f)
+  | .builtin f => some f.entry.forms
+  | .currentDate => some [[]]
+  | .add | .sub | .mul => some [[.int64, .int64], [.float64, .float64]]
+  | .fdiv => some [[.float64, .float64]]
+  | .neg => some [[.int64], [.float64]]
   | _ => none
+
+/-- 意味: 名前の表す関数の 1 つに書く、引数の型の並び。今の時刻を受け取る関数では、それを除いた並び。 -/
+def Form.forms? (x : Form) : Option (List (List SqlType)) :=
+  if x.now then (fnForms? x.fn).map fun l => l.filterMap fun
+    | .timestamp :: ts => some ts
+    | _ => none
+  else fnForms? x.fn
+
+/-- 意味: 関数の意味から見た、引数の型の並び。`byForm` では、どれかの形のもののすべて。挙げていなければ「なし」。 -/
+def Op.forms? : Op → Option (List (List SqlType))
+  | .fn f | .safe f => fnForms? f
+  | .byForm _ l => (l.mapM Form.forms?).map List.flatten
+  | _ => none
+
+theorem fnForms_all {f : Core.Fn} {l : List (List SqlType)} {ts : List SqlType} {u : SqlType} (hl : fnForms? f = some l)
+    (hs : f.sig ts = some u) (ht : ∀ t ∈ ts, t ∈ Core.listedTypes) : ts ∈ l := by
+  unfold fnForms? at hl
+  split at hl <;> cases hl
+  · exact Core.Family.forms_all hs ht
+  · exact (Core.BuiltinFn.ok _).forms hs ht
+  all_goals
+    unfold Core.Fn.sig at hs
+    split at hs <;> first | contradiction | (cases hs; done) | simp
+
+theorem mapM_mem {α β : Type} {f : α → Option β} : ∀ {l : List α} {m : List β}, l.mapM f = some m → ∀ {x : α}, x ∈ l → ∃ y, f x = some y ∧ y ∈ m
+  | a :: l, m, h, x, hx => by
+    simp only [List.mapM_cons, Option.pure_def, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨y, h1, ys, h2, rfl⟩ := h
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact ⟨y, h1, .head _⟩
+    · obtain ⟨z, h3, h4⟩ := mapM_mem h2 hx
+      exact ⟨z, h3, .tail _ h4⟩
+
+theorem formForms_all {x : Form} {l : List (List SqlType)} {b : Bool} {ts : List SqlType} {u r : SqlType} (hl : x.forms? = some l)
+    (hs : ((x.op b).expr r (firstCols ts.length)).bind (·.type? [] ts) = some u) (ht : ∀ t ∈ ts, t ∈ Core.listedTypes) : ts ∈ l := by
+  have hT := firstCols_types ts
+  unfold Form.forms? at hl
+  unfold Form.op at hs
+  split at hl
+  · rename_i h
+    simp only [h, ↓reduceIte] at hs
+    obtain ⟨l', h1, rfl⟩ := Option.map_eq_some_iff.1 hl
+    refine List.mem_filterMap.2 ⟨.timestamp :: ts, fnForms_all h1 (u := u) ?_ ?_, rfl⟩
+    · cases b <;> simpa only [Op.expr, Option.bind_some, Core.Expr.type?, Core.Expr.types?, hT, Core.Fn.sig] using hs
+    · exact fun t h => (List.mem_cons.1 h).elim (fun e => e ▸ by decide) (ht t)
+  · rename_i h
+    simp only [h] at hs
+    refine fnForms_all hl (u := u) ?_ ht
+    cases b <;> simpa only [Bool.false_eq_true, ↓reduceIte, Op.expr, Option.bind_some, Core.Expr.type?, hT] using hs
 
 /-- 意味: この使い方の関数について、仲間のファイルが挙げる引数の型の並び。それの無い関数では「なし」。 -/
 def formsOf (name : String) : Use → Option (List (List SqlType))
@@ -483,16 +541,26 @@ theorem mem_candidates {s : Signature} (hc : s.Converted) (ht : ∀ t ∈ s.args
       · cases hl
       · rename_i hz
         obtain ⟨op, hop, hf⟩ := Option.bind_eq_some_iff.1 hl
-        obtain ⟨op0, ho, hw⟩ := Option.bind_eq_some_iff.1 hop
-        simp only [Signature.Converted, typing, callExpr, hz, ↓reduceIte, ho, hw, bind, Option.bind_some] at hc
+        simp only [Signature.Converted, typing, callExpr, hz, ↓reduceIte, calledOp, hop, Option.bind_some, firstCols, List.length_map,
+          List.length_range, Option.bind_map, Function.comp_def] at hc
         have hT := firstCols_types args
+        unfold firstCols at hT
         unfold Op.forms? at hf
-        split at hf <;> cases hf <;>
-          simp only [Op.expr, Option.map_some, Option.bind_some, Core.Expr.type?, hT, Core.Fn.sig] at hc
-        · exact Core.Family.forms_all hc ht
-        · exact Core.Family.forms_all hc ht
-        · exact (Core.BuiltinFn.ok _).forms hc ht
-        · exact (Core.BuiltinFn.ok _).forms hc ht
+        split at hf
+        · refine fnForms_all hf (u := res) ?_ ht
+          simpa only [Op.at, Op.expr, Option.bind_some, Core.Expr.type?, hT] using hc
+        · refine fnForms_all hf (u := res) ?_ ht
+          simpa only [Op.at, Op.expr, Option.bind_some, Core.Expr.type?, hT] using hc
+        · rename_i b fs
+          obtain ⟨ls, h1, rfl⟩ := Option.map_eq_some_iff.1 hf
+          simp only [Op.at] at hc
+          cases hx : fs.find? fun x => (x.type.isNone || x.type == some res) && x.count == args.length with
+          | none => rw [hx] at hc; cases hc
+          | some x =>
+            rw [hx] at hc
+            obtain ⟨m, h2, h3⟩ := mapM_mem h1 (List.mem_of_find?_eq_some hx)
+            exact List.mem_flatten.2 ⟨m, h3, formForms_all h2 hc ht⟩
+        · cases hf
     | _ => cases hl
 
 /-- 意味: 1 つの関数について、変換が受け付けるシグネチャのうち、引数が 4 つまでで、引数の型が `rangeOf` の
@@ -523,8 +591,8 @@ theorem use_mem {s : Signature} (h : s.Converted) : s.use ∈ usesOf s.name := b
         simp only [not_or, Bool.not_eq_true, ne_eq, Decidable.not_not] at hp
         simp [hl, hp]
     · rename_i hl
-      simp only [bind, Option.bind_eq_some_iff] at h
-      obtain ⟨op, hop, -⟩ := h
+      simp only [calledOp, Option.bind_eq_some_iff] at h
+      obtain ⟨_, ⟨_, ⟨op, hop, -⟩, -⟩, -⟩ := h
       simp only [hl, ↓reduceIte, List.mem_flatMap]
       exact ⟨parts, mem_partsOf.2 (by rw [hop]; rfl), by cases safe <;> simp⟩
   | aggregate d =>

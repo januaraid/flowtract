@@ -92,7 +92,12 @@ def castOp (safe : Bool) (f : Core.Fn) : Op := if safe then .safe f else .fn f
 def Op.withSafe : Bool → Op → Option Op
   | false, o => some o
   | true, .fn f => some (.safe f)
+  | true, .byForm _ l => some (.byForm true l)
   | true, _ => none
+
+/-- 意味: 名前 `name`、日付や時刻の部分の番号 `parts`、`SAFE.` の有無、結果の型 `t`、引数の数 `n` で決まる、行ごとの関数の意味。 -/
+def calledOp (name : String) (parts : List Int) (safe : Bool) (t : Option SqlType) (n : Nat) : Option Op :=
+  ((opOf name parts).bind (·.withSafe safe)).bind (·.at t n)
 
 /-- 意味: `a = b` の値。比べる型でない組はエラー。 -/
 def eqValue (a b : Value) : Except Err Value := Core.cmp Core.eqD [a, b]
@@ -109,6 +114,13 @@ def allOk : List (Except Err Value) → Except Err (List Value)
   | [] => .ok []
   | r :: rs => do .ok ((← r) :: (← allOk rs))
 
+/-- 意味: `SAFE.` を付けた関数の値。関数のエラーを NULL にする。 -/
+def made : Except Err Value → Except Err Value
+  -- a length beyond INT64 is a matter of the environment, not an error of the function
+  | .error (.size k) => .error (.size k)
+  | .error _ => .ok none
+  | .ok v => .ok v
+
 /-- 意味: 関数の値。引数の値の並びから、値かエラーが 1 つ決まる。
 
 * `x BETWEEN a AND b` は `a <= x AND x <= b`、`x IN (a, b)` は `x = a OR x = b` と同じ。
@@ -116,11 +128,9 @@ def allOk : List (Except Err Value) → Except Err (List Value)
 * `CONCAT` は、引数の 1 つでも NULL なら NULL。 -/
 def Op.value (env : Core.Env) : Op → List Value → Except Err Value
   | .fn f, vs => f.app env vs
-  | .safe f, vs => match f.app env vs with
-    -- a length beyond INT64 is a matter of the environment, not an error of the function
-    | .error (.size k) => .error (.size k)
-    | .error _ => .ok none
-    | .ok v => .ok v
+  | .atNow false f, vs => f.app env (some (.timestamp env.now) :: vs)
+  | .atNow true f, vs => made (f.app env (some (.timestamp env.now) :: vs))
+  | .safe f, vs => made (f.app env vs)
   | .greater true, [a, b] => Core.cmp Core.ltD [b, a]
   | .greater false, [a, b] => Core.cmp Core.leD [b, a]
   | .notEqual, [a, b] => do Core.Fn.app env .not [← eqValue a b]
