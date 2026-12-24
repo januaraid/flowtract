@@ -53,8 +53,8 @@ flowtract setup
 `setup` has the one thing Flowtract needs beside itself fetched, the Lean toolchain (about 600 MB, 3 GB on
 disk), and does nothing if it is there; `flowtract setup --plan yes` only shows what it would do. It changes
 no project and no default toolchain. It uses the network. The other commands of Flowtract connect to nothing
-themselves; compiling a Dataform or dbt project and `lake update` in a Lean project can. `flowtract --help` works
-before `setup`.
+themselves; compiling a Dataform or dbt project and `lake update` in a Lean project can. Only `flowtract --help`
+works before `setup`; the diagnosis (`flowtract assess`) needs it too.
 
 To see a whole verification, run [the sample](docs/reference.md#a-first-run-verify-the-sample) that comes
 with the release.
