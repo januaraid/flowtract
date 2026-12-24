@@ -356,6 +356,7 @@
    "covers": [
     "file added (*): principles/Principles/Checks/*",
     "file added (*): scripts/checks.py",
+    "file added (checks): scripts/check_agreement.py",
     "file added (*): scripts/check_sections.py"
    ]
   },
