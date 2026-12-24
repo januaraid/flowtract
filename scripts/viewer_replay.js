@@ -88,7 +88,12 @@
     }
   }
   async function run() {
-    for (var i = 0; i < 400 && !$$('#main a').length; i++) await wait(25);
+    // The clock of this browser is virtual: it runs ahead while the module is still compiled on another thread. Turns that
+    // take no time on that clock let the real work go on; a page that is not drawn is a failure and is not operated.
+    var turn = new MessageChannel(), next = null; turn.port1.onmessage = function () { next(); };
+    for (var i = 0; i < 4000 && !$$('#main a').length; i++) { for (var j = 0; j < 2000; j++) await new Promise(function (r) { next = r; turn.port2.postMessage(0); }); await wait(25); }
+    turn.port1.close();
+    if (!$$('#main a').length) return miss('the first page was not drawn');
     await settled(); take(true);
     for (var id of ONLY) {
       location.hash = '#/p/' + id; await settled(); take(true);

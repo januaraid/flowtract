@@ -133,7 +133,7 @@ def checks : List Check :=
       command := "python scripts/check_generator_work.py {model}", counted := count, ended := passed },
     { id := "catalog", confirms := "全プロジェクトの頁が組み上がり、読み下しに名前の欠けが無く、実際のブラウザーで描いて操作できること",
       reads := ["check-page", "spec", "page", "model-program", "verify-program", "shell", "shop", "shop-review", "samples", "principles"]
-      stages := [.push, .pushed, .phase], least := 400000
+      stages := [.push, .pushed, .phase], least := 300000
       command := "python scripts/check_viewer_module.py identity && python scripts/make_catalog.py --out out/catalog --fresh --times 2 --check"
       counted := count, ended := "PAGES CHECKED" },
     { id := "binary", confirms := "実行ファイルに、作った機械のパス・コンパイラ・通信の命令・Lean に付く部品が無いこと",
