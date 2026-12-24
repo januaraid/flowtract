@@ -352,4 +352,30 @@ theorem Fn.app_static (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType}
       split at h <;> cases h
       exact ⟨_, rfl⟩
 
+/-- What `+`, `-`, `*`, `/`, `DIV`, `MOD`, the sign and `ABS` were before NUMERIC and BIGNUMERIC: the functions of `Core.Fn` for INT64 and
+FLOAT64. What is proved about these holds for the functions of `NumberFn`. -/
+def NumberFn.plain? : NumberFn → Option Fn
+  | .add => some .add | .sub => some .sub | .mul => some .mul | .divide => some .fdiv | .div => some .div | .mod => some .mod
+  | .neg => some .neg | .abs => some .abs | _ => none
+
+/-- 題名: INT64 と FLOAT64 の四則演算は、NUMERIC も扱う関数と、扱わない関数とで、値もエラーも同じである
+
+変数:
+* `env`、`f`、`g` — 実行の環境、演算、同じ演算の INT64 と FLOAT64 だけを扱う関数。例: `+` と `+`
+* `ts`、`u`、`vs` — 引数の型、結果の型、引数の値 -/
+theorem NumberFn.app_plain (env : Env) {f : NumberFn} {g : Fn} (hg : f.plain? = some g) {ts : List SqlType} {u : SqlType} {vs : List Value}
+    (hs : g.sig ts = some u) (ht : Row.Typed vs ts) : f.app vs = g.app env vs ∧ f.sig ts = some u := by
+  cases f <;> cases hg <;> unfold Fn.sig at hs <;> split at hs <;> first | contradiction | skip
+  all_goals
+    cases hs
+    first
+      | (obtain ⟨a, b, rfl, ha, hb⟩ := typed_two ht
+         rcases ha.cases with rfl | ⟨x, rfl, hx⟩ <;> rcases hb.cases with rfl | ⟨y, rfl, hy⟩ <;> first
+           | exact ⟨rfl, rfl⟩
+           | (cases x <;> simp only [Datum.HasType] at hx <;> cases y <;> simp only [Datum.HasType] at hy <;> exact ⟨rfl, rfl⟩))
+      | (obtain ⟨a, rfl, ha⟩ := typed_one ht
+         rcases ha.cases with rfl | ⟨x, rfl, hx⟩ <;> first
+           | exact ⟨rfl, rfl⟩
+           | (cases x <;> simp only [Datum.HasType] at hx <;> exact ⟨rfl, rfl⟩))
+
 end Flowtract.GoogleSql.Core

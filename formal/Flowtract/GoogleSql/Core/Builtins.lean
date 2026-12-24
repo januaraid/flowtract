@@ -1,4 +1,6 @@
 import Flowtract.GoogleSql.Core.Builtin.Text
+import Flowtract.GoogleSql.Core.Builtin.Number
+import Flowtract.GoogleSql.Core.Builtin.Arr
 
 /-!
 # Flowtract.GoogleSql.Core.Builtins — all functions of which only some facts are known, and what a run fixes for them
@@ -9,26 +11,35 @@ namespace Flowtract.GoogleSql.Core
 /-- 意味: 値を定めきっていない組み込み関数。仲間ごとのファイルに、分かっていることを書いてある。 -/
 inductive BuiltinFn where
   | text (f : TextFact)
+  | number (f : NumberFact)
+  | arr (f : ArrFact)
   deriving DecidableEq, Repr
 
 namespace BuiltinFn
 
 def entry : BuiltinFn → Entry
   | .text f => Partly.entry f
+  | .number f => Partly.entry f
+  | .arr f => Partly.entry f
 
 def code : BuiltinFn → List Nat
   | .text f => 0 :: Partly.code f
+  | .number f => 1 :: Partly.code f
+  | .arr f => 2 :: Partly.code f
 
 /-- 意味: 関数の、Lean での書き方。 -/
 def ctor : BuiltinFn → Ctor
   | .text f => .mk "text" [Partly.ctor f]
+  | .number f => .mk "number" [Partly.ctor f]
+  | .arr f => .mk "arr" [Partly.ctor f]
 
 /-- 意味: すべての関数。反例のデータの読み取りに使う。 -/
-def all : List BuiltinFn := (Partly.all : List TextFact).map .text
+def all : List BuiltinFn :=
+  (Partly.all : List TextFact).map .text ++ (Partly.all : List NumberFact).map .number ++ (Partly.all : List ArrFact).map .arr
 
 theorem code_inj {f g : BuiltinFn} (h : code f = code g) : f = g := by
-  cases f <;> cases g <;> simp only [code, List.cons.injEq, true_and] at h
-  all_goals rw [Partly.code_inj h]
+  cases f <;> cases g <;> simp only [code, List.cons.injEq, true_and, reduceCtorEq, false_and, Nat.reduceEqDiff] at h
+  all_goals first | rw [Partly.code_inj h] | (revert h; simp)
 
 theorem ok (f : BuiltinFn) : f.entry.Ok := by cases f <;> exact Partly.ok _
 

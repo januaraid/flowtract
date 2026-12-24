@@ -606,10 +606,15 @@ def supportTable (_ : Unit) : List SupportedFunction :=
 def partWord (p : Int) : String :=
   if p = dayPart then "DAY" else if p = monthPart then "MONTH" else if p = yearPart then "YEAR" else toString p
 
+/-- A number that stands for a part of a date, or for `ROUND` for the rounding mode. -/
+def partOfWord (name : String) (p : Int) : String :=
+  if name = "GoogleSQL:round" then (if p = roundHalfEven then "ROUND_HALF_EVEN" else if p = roundHalfAway then "ROUND_HALF_AWAY_FROM_ZERO" else toString p)
+  else partWord p
+
 /-- The signature as people read it: `(INT64, INT64) -> INT64`, `SAFE. (INT64) -> INT64`, `DISTINCT (STRING) -> INT64`. -/
 def Signature.text (s : Signature) : String :=
   let form := match s.use with
-    | .row ps safe => (if safe then "SAFE. " else "") ++ String.join (ps.map fun p => partWord p ++ " ")
+    | .row ps safe => (if safe then "SAFE. " else "") ++ String.join (ps.map fun p => partOfWord s.name p ++ " ")
     | .aggregate d => if d then "DISTINCT " else ""
     | .window w d => (if d then "DISTINCT " else "") ++ match w with
       | .without => "OVER "
