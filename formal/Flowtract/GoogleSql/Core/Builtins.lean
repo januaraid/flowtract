@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Builtin.Text
+import Flowtract.GoogleSql.Core.Builtin.Text.Examples
 
 /-!
 # Flowtract.GoogleSql.Core.Builtins — all functions of which only some facts are known, and what a run fixes for them

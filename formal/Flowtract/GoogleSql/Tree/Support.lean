@@ -420,7 +420,7 @@ def usesOf (name : String) : List Use :=
 
 /-- 意味: このシグネチャの呼び出しを、GoogleSQL の文に書けること。変換は、解析器が決して答えない呼び出し（項の無い `AND`、引数が 3 つの
 `IFNULL` など）にも意味を与えるので、それを表から除く。除くのは、数の合わない `AND`・`OR`・`IFNULL`・`CASE`、BOOL でない値の
-`LOGICAL_AND`・`LOGICAL_OR`、STRING でない引数 1 つの `CONCAT`、`SAFE.` を付けた演算子である。この条件は表の行を減らすだけで、増やすことは無い。
+`LOGICAL_AND`・`LOGICAL_OR`、STRING でも BYTES でもない引数 1 つの `CONCAT`、引数が 2 つでない `||`、`SAFE.` を付けた演算子である。この条件は表の行を減らすだけで、増やすことは無い。
 解析器の動きとの一致は、有限個の文で確かめたもので、証明ではない。
 
 例: `IFNULL` を引数 2 つで使うシグネチャは書けるが、3 つでは書けない。 -/
@@ -428,7 +428,8 @@ def Signature.inSql (s : Signature) : Bool :=
   (if s.name = "GoogleSQL:$and" ∨ s.name = "GoogleSQL:$or" ∨ s.name = "GoogleSQL:$case_no_value" then 2 ≤ s.args.length
    else if s.name = "GoogleSQL:ifnull" then s.args.length = 2
    else if s.name = "GoogleSQL:logical_and" ∨ s.name = "GoogleSQL:logical_or" then s.args.all (· == .bool)
-   else if s.name = "GoogleSQL:concat" then s.args.length ≠ 1 ∨ s.args = [.string]
+   else if s.name = "GoogleSQL:concat" then s.args.length ≠ 1 ∨ s.args = [.string] ∨ s.args = [.bytes]
+   else if s.name = "GoogleSQL:$concat_op" then s.args.length = 2
    else true) &&
   match s.use with
   | .row _ true => !"GoogleSQL:$".toList.isPrefixOf s.name.toList
@@ -465,7 +466,7 @@ theorem mem_candidates_range {name : String} {use : Use} {n : Nat} {ts : List Sq
   | none => rw [hf] at h; simpa using mem_typeLists.1 h
 
 /-- **Nothing the conversion accepts is missed** by going through the lists of the families. -/
-theorem mem_candidates {s : Signature} (hc : s.Converted) (ht : ∀ t ∈ s.args, t ∈ rangeOf s.name s.use s.args.length) :
+theorem mem_candidates {s : Signature} (hc : s.Converted) (hn : s.args.length ≤ 4) (ht : ∀ t ∈ s.args, t ∈ rangeOf s.name s.use s.args.length) :
     s.args ∈ candidates s.name s.use s.args.length := by
   unfold rangeOf at ht
   unfold candidates
@@ -489,10 +490,10 @@ theorem mem_candidates {s : Signature} (hc : s.Converted) (ht : ∀ t ∈ s.args
         unfold Op.forms? at hf
         split at hf <;> cases hf <;>
           simp only [Op.expr, Option.map_some, Option.bind_some, Core.Expr.type?, hT, Core.Fn.sig] at hc
-        · exact Core.Family.forms_all hc ht
-        · exact Core.Family.forms_all hc ht
-        · exact (Core.BuiltinFn.ok _).forms hc ht
-        · exact (Core.BuiltinFn.ok _).forms hc ht
+        · exact Core.Family.forms_all (_few := hn) hc ht
+        · exact Core.Family.forms_all (_few := hn) hc ht
+        · exact (Core.BuiltinFn.ok _).forms (_few := hn) hc ht
+        · exact (Core.BuiltinFn.ok _).forms (_few := hn) hc ht
     | _ => cases hl
 
 /-- 意味: 1 つの関数について、変換が受け付けるシグネチャのうち、引数が 4 つまでで、引数の型が `rangeOf` の
@@ -569,7 +570,7 @@ theorem mem_convertedOf (s : Signature) (name : String) :
       exact ⟨rfl, by simp [Signature.Converted, hrule, hrun], by simp only; omega, hts, hr⟩
   · rintro ⟨rfl, hc, hn, hts, hr⟩
     have hu := use_mem hc
-    have hx := mem_candidates hc hts
+    have hx := mem_candidates hc hn hts
     simp only [Signature.Converted, Option.bind_eq_some_iff] at hc
     obtain ⟨rule, hrule, hrun⟩ := hc
     simp only [convertedOf, List.mem_flatMap, List.mem_range]
@@ -602,13 +603,15 @@ def formWord (name : String) : String :=
 def supportTable (_ : Unit) : List SupportedFunction :=
   (lazyNames ++ tableNames).map fun n => ⟨n, formWord n, signaturesOf n⟩
 
-def partWord (p : Int) : String :=
-  if p = dayPart then "DAY" else if p = monthPart then "MONTH" else if p = yearPart then "YEAR" else toString p
+/-- 意味: 名前 `name` の関数の、番号で書かれた部分の、SQL での書き方。NORMALIZE では正規化の形、ほかでは日付の部分。 -/
+def partWord (name : String) (p : Int) : String :=
+  if name = "GoogleSQL:normalize" ∨ name = "GoogleSQL:normalize_and_casefold" then ([(0, "NFC"), (1, "NFKC"), (2, "NFD"), (3, "NFKD")].lookup p).getD (toString p)
+  else if p = dayPart then "DAY" else if p = monthPart then "MONTH" else if p = yearPart then "YEAR" else toString p
 
 /-- The signature as people read it: `(INT64, INT64) -> INT64`, `SAFE. (INT64) -> INT64`, `DISTINCT (STRING) -> INT64`. -/
 def Signature.text (s : Signature) : String :=
   let form := match s.use with
-    | .row ps safe => (if safe then "SAFE. " else "") ++ String.join (ps.map fun p => partWord p ++ " ")
+    | .row ps safe => (if safe then "SAFE. " else "") ++ String.join (ps.map fun p => partWord s.name p ++ " ")
     | .aggregate d => if d then "DISTINCT " else ""
     | .window w d => (if d then "DISTINCT " else "") ++ match w with
       | .without => "OVER "
@@ -618,11 +621,11 @@ def Signature.text (s : Signature) : String :=
 
 /-- The bounds of the table, said with it. -/
 def supportTableText : String :=
-  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ " and arrays of these; of the operators and functions that take many combinations (comparisons, IN, CONCAT, the conditional expressions and the older ones of the table) the calls with three or four arguments are listed only for " ++ ", ".intercalate (basicTypes.map SqlType.text) ++ "; AND, OR, COALESCE, CASE, IN and CONCAT take more in the same pattern. A type or a length that is not listed is not thereby unsupported: accepted without being listed are, for example, IS NULL and COUNT of a STRUCT, IF with STRUCT results, and IF with ARRAY<INT64> results. For such a call flowtract translate decides."
+  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ " and arrays of these; of the operators and functions that take many combinations (comparisons, IN, CONCAT, the conditional expressions and the older ones of the table) the calls with three or four arguments are listed only for " ++ ", ".intercalate (basicTypes.map SqlType.text) ++ "; AND, OR, COALESCE, CASE, IN, CONCAT, LIKE ANY, LIKE ALL and FORMAT take more in the same pattern. A type or a length that is not listed is not thereby unsupported: accepted without being listed are, for example, IS NULL and COUNT of a STRUCT, IF with STRUCT results, and IF with ARRAY<INT64> results. For such a call flowtract translate decides."
 
 /-- The same, for people (the reference of the catalog). -/
 def supportTableTextJa : String :=
-  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " か、その配列の呼び出しである。ただし、比較、IN、CONCAT、条件式など、組み合わせの多いものについては、引数が 3 つか 4 つの呼び出しを、型が " ++ "、".intercalate (basicTypes.map SqlType.text) ++ " の場合だけ載せる。この範囲を超える型や長さは、載っていなくても、対応していないとは限らない。 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT は、載っていないが使える。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
+  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " か、その配列の呼び出しである。ただし、比較、IN、CONCAT、条件式など、組み合わせの多いものについては、引数が 3 つか 4 つの呼び出しを、型が " ++ "、".intercalate (basicTypes.map SqlType.text) ++ " の場合だけ載せる。この範囲を超える型や長さは、載っていなくても、対応していないとは限らない。 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT、LIKE ANY、LIKE ALL、FORMAT は、載っていないが使える。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
 
 -- What the two texts say of calls beyond the table.
 #guard ([⟨"GoogleSQL:$is_null", .row [] false, [.struct [("a", .int64)]], .bool⟩,
@@ -632,8 +635,8 @@ def supportTableTextJa : String :=
   fun s => decide s.Converted && !((supportTable ()).any (·.signatures.contains s))
 
 /-- 意味: 関数の使い方を、人が読む言葉で書いたもの。ふつうの行ごとの呼び出しは空。 -/
-def Use.words : Use → String
-  | .row ps safe => "、".intercalate (ps.map (fun p => partWord p ++ " の単位") ++ if safe then ["SAFE. を付けた呼び出し"] else [])
+def Use.words (name : String) : Use → String
+  | .row ps safe => "、".intercalate (ps.map (fun p => partWord name p ++ if "GoogleSQL:normalize".toList.isPrefixOf name.toList then " の形" else " の単位") ++ if safe then ["SAFE. を付けた呼び出し"] else [])
   | .aggregate d => if d then "DISTINCT を付けた集計" else "集計"
   | .window w d => "ウィンドウ関数（" ++ (if d then "DISTINCT、" else "") ++ (match w with
       | .without => "範囲の指定なし"
@@ -641,8 +644,8 @@ def Use.words : Use → String
       | .running => "区画の先頭から現在の行まで") ++ "）"
 
 /-- The same in the words of `Signature.text`; empty for a plain call. -/
-def Use.text : Use → String
-  | .row ps safe => " ".intercalate ((if safe then ["SAFE."] else []) ++ ps.map partWord)
+def Use.text (name : String) : Use → String
+  | .row ps safe => " ".intercalate ((if safe then ["SAFE."] else []) ++ ps.map (partWord name))
   | .aggregate d => if d then "aggregate, DISTINCT" else "aggregate"
   | .window w d => (if d then "DISTINCT " else "") ++ match w with
       | .without => "OVER"
