@@ -276,7 +276,7 @@ jobs:
           # script and scripts/release_check.py look for the same names again in what is packaged).
           # The requests of the analyzer self-test: with CI set, the test of the embedded machine code fails
           # if they are absent, so a release is tested with the self-test, not without it.
-          $PY analyzer/selftest/make_requests.py analyzer/selftest/selftest.json selftest-requests/analyze selftest-requests/table-names
+          $PY analyzer/selftest/make_requests.py analyzer/selftest/selftest.json selftest-requests/analyze selftest-requests/table-names selftest-requests/scripts
           export FLOWTRACT_SELFTEST_REQUESTS="$GITHUB_WORKSPACE/selftest-requests"
           cargo test --release --locked
           after="$($PY -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "target/release/flowtract$EXE")"

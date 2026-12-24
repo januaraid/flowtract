@@ -12,7 +12,7 @@
 //!   --stack-kib=N      limit of the WebAssembly stack (default 8192)
 //!   --memory-mb=N      limit of the linear memory (default 2048, the maximum the module declares)
 //!   --timeout-ms=N     per request; the call is interrupted through the epoch (default 60000)
-//!   --entry=NAME       ft_analyze (default) or ft_extract_table_names
+//!   --entry=NAME       ft_analyze (default), ft_extract_table_names or ft_parse_script
 //!   --fuel=N           meter every call with wasmtime fuel, N units per call (a call that needs more traps)
 //!   --case-log         one line per request: answer kind, fuel used, milliseconds, memory size
 //!   --precompiled      <module> is a file written by `precompile` with the same wasmtime and CPU
@@ -62,7 +62,7 @@ fn instantiate(engine: &Engine, module: &Module, o: &Options) -> Res<Analyzer> {
     let instance = Instance::new(&mut store, module, &[])?;
     let memory = instance.get_memory(&mut store, "memory").ok_or("the module exports no memory")?;
     let abi = instance.get_typed_func::<(), i32>(&mut store, "ft_abi_version")?.call(&mut store, ())?;
-    if abi != 1 {
+    if abi != 2 {
         return Err(format!("unknown interface version {abi}").into());
     }
     Ok(Analyzer {

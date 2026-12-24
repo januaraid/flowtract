@@ -10,12 +10,14 @@ Every byte the analyzer module receives is built here, from the pinned settings
 that statement may read. The shell transports the bytes and knows nothing of their
 content.
 
-Two requests exist, one per entry point of the module:
+Three requests exist, one per entry point of the module:
 
 * `extractRequest` (`ft_extract_table_names`): the SQL text and the language options. The
   answer lists the table names the statement mentions, without any catalog.
 * `analyzeRequest` (`ft_analyze`): the SQL text, the analyzer options and the catalog.
   The answer is the resolved statement.
+* `scriptRequest` (`ft_parse_script`): the text of a script and the language options. The
+  answer is the syntax tree of the script; no name and no type is resolved in it.
 
 ## The catalog
 
@@ -244,21 +246,25 @@ def catalog (s : Settings) (tables : List Schema.Table) : Except RequestRefusal 
 
 /-! ## Requests -/
 
-/-- 意味: モジュールの入口。解析（`ft_analyze`）と、テーブル名の取り出し（`ft_extract_table_names`）。 -/
+/-- 意味: モジュールの入口。解析（`ft_analyze`）、テーブル名の取り出し（`ft_extract_table_names`）、
+スクリプトの構文解析（`ft_parse_script`）。 -/
 inductive Entry where
   | analyze
   | extractTableNames
+  | parseScript
   deriving DecidableEq, Repr
 
 /-- 意味: 入口の、モジュールでの名前。 -/
 def Entry.name : Entry → String
   | .analyze => "ft_analyze"
   | .extractTableNames => "ft_extract_table_names"
+  | .parseScript => "ft_parse_script"
 
 /-- 意味: 入口ごとの、答えのメッセージの型。 -/
 def Entry.responseType : Entry → String
   | .analyze => "googlesql.local_service.AnalyzeResponse"
   | .extractTableNames => "googlesql.local_service.ExtractTableNamesFromStatementResponse"
+  | .parseScript => "googlesql.local_service.ParseResponse"
 
 /-- The analyzer options of the settings, as `googlesql.AnalyzerOptionsProto`. -/
 def analyzerOptions (s : Settings) : Msg :=
@@ -283,6 +289,13 @@ def analyzeRequest (s : Settings) (tables : List Schema.Table) (sql : String) :
 def extractRequest (s : Settings) (sql : String) : Msg :=
   .mk "googlesql.local_service.ExtractTableNamesFromStatementRequest"
     [("sql_statement", [.str sql]), ("options", [.msg (languageOptions s)])]
+
+/-- 意味: 文の並び（スクリプト）の構文木を求める要求（`googlesql.local_service.ParseRequest`）。
+カタログは使わず、名前と型は解決されない。 -/
+def scriptRequest (s : Settings) (sql : String) : Msg :=
+  .mk "googlesql.local_service.ParseRequest"
+    [("sql_statement", [.str sql]), ("options", [.msg (languageOptions s)]),
+     ("allow_script", [.bool true])]
 
 /-- 意味: テーブル名を取り出す要求の答えから、テーブル名の一覧（書かれた部分を `.` でつないだもの、
 答えの順）。答えの形がこの型でなければ「なし」。

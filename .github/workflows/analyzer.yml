@@ -130,7 +130,7 @@ jobs:
 
       - name: Requests
         run: |
-          $PY analyzer/selftest/make_requests.py analyzer/selftest/selftest.json requests requests-tables
+          $PY analyzer/selftest/make_requests.py analyzer/selftest/selftest.json requests requests-tables requests-scripts
           $PY analyzer/selftest/make_limit_requests.py requests-limits
 
       - name: Identity
@@ -148,6 +148,11 @@ jobs:
         run: |
           "$RUNNER" "$MODULE" hash requests-tables --entry=ft_extract_table_names | tr -d '\r' > table-names.tsv
           diff table-names.tsv analyzer/selftest/expected-table-names.tsv
+
+      - name: Answers of ft_parse_script
+        run: |
+          "$RUNNER" "$MODULE" hash requests-scripts --entry=ft_parse_script | tr -d '\r' > scripts.tsv
+          diff scripts.tsv analyzer/selftest/expected-scripts.tsv
 
       # Deep and large statements under the limits of the self-test (stack 8 MiB, fuel 50e9 per call). Judged:
       # the requests far below the limits (expected-limits.tsv) must have the committed answer everywhere.

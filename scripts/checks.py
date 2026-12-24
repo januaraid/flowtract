@@ -183,7 +183,7 @@ def build():
             sys.exit(f"the build failed: {' '.join(cmd)} in {d}")
     # the requests of the self-test of the analyzer, which a test of `rust` compares; without them it skips
     asked = OUT / "selftest-requests"
-    subprocess.run([sys.executable, "analyzer/selftest/make_requests.py", "analyzer/selftest/selftest.json", str(asked / "analyze"), str(asked / "table-names")], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([sys.executable, "analyzer/selftest/make_requests.py", "analyzer/selftest/selftest.json", str(asked / "analyze"), str(asked / "table-names"), str(asked / "scripts")], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     env["FLOWTRACT_SELFTEST_REQUESTS"] = str(asked)
     os.environ.update(env)
 

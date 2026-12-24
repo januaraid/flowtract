@@ -327,7 +327,7 @@ fn checks() {
     assert_eq!(line("descriptor="), format!("descriptor={0} {0}", bundle.descriptor_sha256()));
     let identity = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../analyzer/selftest/expected-identity.txt")).unwrap().replace("\r\n", "\n");
     assert_eq!(line("identity="), format!("identity={}", sha256_hex(identity.as_bytes())));
-    assert_eq!(line("abi="), "abi=1");
+    assert_eq!(line("abi="), "abi=2");
     let e = flowtract_cli::translate::ENGINE;
     assert_eq!(
         line("runtime="),

@@ -44,6 +44,7 @@ git_override(
     commit = GOOGLESQL_COMMIT,
     patch_strip = 1,
     patches = [
+        "//:patches/cast_date_to_datetime.patch",
         "//:patches/icu_disable_tools.patch",
         "//:patches/internal_utils_int64_shift.patch",
     ],
