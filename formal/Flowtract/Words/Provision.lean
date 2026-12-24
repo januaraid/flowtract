@@ -20,6 +20,11 @@ reading_phrase pvElan (f : Facts) : "{f}で、elan がある" := f.elan = true
 reading_phrase pvPlatformOf (f : Facts) : "{f}の計算機の種類" := f.platform
 reading_phrase pvBroken (f : Facts) : "{f}で、使われることになるツールチェーンが壊れていて、setup のものでもない" := f.broken = true
 reading_phrase pvForeign (f : Facts) : "{f}で、setup が作ったのではないものが、作業する場所にある" := f.foreign = true
+reading_phrase pvReadyWhether (f : Facts) : "{f}で、使えるツールチェーンが既にあるかどうか" := f.ready
+reading_phrase pvElanWhether (f : Facts) : "{f}で、elan があるかどうか" := f.elan
+reading_phrase pvElanHolds (f : Facts) : "{f}で、elan がこの版のツールチェーンを既に持つかどうか" := f.elanHolds
+reading_phrase pvCurl (f : Facts) : "{f}で、curl があるかどうか" := f.curl
+reading_phrase pvHanded (f : Facts) : "{f}で、書庫を渡されたかどうか" := f.handed
 reading_noun pvStep : "setup の手順" := Step
 reading_noun pvElanInstall : "elan にこの版を取得させる手順" := Step.elanInstall
 reading_noun pvCheckArchive : "書庫の SHA-256 を確かめる手順" := Step.checkArchive
@@ -27,6 +32,7 @@ reading_noun pvUnpack : "書庫を展開する手順" := Step.unpack
 reading_noun pvRoute : "setup の判断" note "何もしない、elan に取得させる、Flowtract 自身の置き場所に入れる、行えない、のいずれか。" := Route
 reading_phrase pvRouteOf (f : Facts) : "{f}についての setup の判断" := route f
 reading_phrase pvRefused (r : Route) : "{r}は、行えないという答えである" := r.refused = true
+reading_phrase pvRefusedWhether (r : Route) : "{r}が、行えないという答えかどうか" := r.refused
 reading_phrase pvFailureOf (r : Route) : "{r}が述べる、行えない理由（行えるなら値なし）" := r.failure
 reading_phrase pvPlan (f : Facts) : "{f}についての setup の手順の並び" := plan f
 reading_noun pvPlace : "計算機の中の場所" := Place
