@@ -76,7 +76,7 @@ theorem readInt_intChars {i : Int} (h : InInt64 i) : readTrimmed readInt (intCha
       · exact key c hc
     · exact key c hc
   simp only [readTrimmed, hb, Bool.false_eq_true, ite_false, readInt, signOf_intChars, natOf?_natChars, applySign_natAbs, intDatum?, ite_eq_left h,
-    Reading.ofOption]
+    TextRead.ofOption]
 
 /-- 題名: 異なる整数は、異なる文字列に書かれる -/
 theorem intChars_inj {i j : Int} (h : intChars i = intChars j) : i = j := by

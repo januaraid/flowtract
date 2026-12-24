@@ -5,18 +5,18 @@ import Flowtract.GoogleSql.Core.Lib.Cast.Write
 
 How `CAST(s AS T)` reads a STRING (Conversion functions, "CAST AS …"; the canonical formats of Data types; the literals
 of Lexical structure). Where neither the documentation nor the source of GoogleSQL settles a form, the answer is
-`Reading.unsettled`: the value is left open and nothing is claimed.
+`TextRead.unsettled`: the value is left open and nothing is claimed.
 -/
 
 namespace Flowtract.GoogleSql.Core
 
 /-- 意味: 文字列を値として読んだ結果。値、読めないこと（変換は失敗する）、または、公式の文書から決まらないこと。 -/
-inductive Reading where
+inductive TextRead where
   | value (d : Datum)
   | fails
   | unsettled
 
-def Reading.ofOption : Option Datum → Reading
+def TextRead.ofOption : Option Datum → TextRead
   | some d => .value d
   | none => .fails
 
@@ -67,7 +67,7 @@ def trimBlanks (cs : List Char) : List Char := ((cs.dropWhile isBlank).reverse.d
 /-- The documents say nothing about blanks around a number: a text that is a number without them is left open.
 
 意味: 空白を含まない文字列は `read` のとおりに読む。空白を含む文字列は、両端の空白を除いても読めなければ失敗し、読めるなら、決まっていないものとする。 -/
-def readTrimmed (read : List Char → Reading) (cs : List Char) : Reading :=
+def readTrimmed (read : List Char → TextRead) (cs : List Char) : TextRead :=
   if cs.any isBlank then match read (trimBlanks cs) with
     | .fails => .fails
     | _ => .unsettled
@@ -80,7 +80,7 @@ does not fit.
 
 意味: 文字列を INT64 として読むこと。符号（無くてもよい）と十進法の数字、または、符号と `0x` と十六進法の数字。範囲に収まらない数と、
 ほかの形は読めない。範囲に収まらない十六進法の数は、決まっていないものとする。 -/
-def readInt (cs : List Char) : Reading :=
+def readInt (cs : List Char) : TextRead :=
   let (neg, ds) := signOf cs
   match natOf? ds with
   | some n => .ofOption (intDatum? (applySign neg n))
@@ -148,7 +148,7 @@ def Decimal.scaled (d : Decimal) (scale : Nat) : Int :=
   if 0 ≤ e then n * (10 ^ e.toNat : Nat) else roundHalfAway n (10 ^ (-e).toNat)
 
 /-- 意味: 文字列を、小数点の後ろが `scale` 桁の数として読むこと。`make` は、10 の `scale` 乗倍した整数を値にする関数で、範囲を外れれば「なし」。 -/
-def readScaled (scale : Nat) (make : Int → Option Datum) (cs : List Char) : Reading :=
+def readScaled (scale : Nat) (make : Int → Option Datum) (cs : List Char) : TextRead :=
   match readDecimal cs with
   | .number d => .ofOption (make (d.scaled scale))
   | .fails => .fails
@@ -164,7 +164,7 @@ def decimalFloat (neg : Bool) (digits : Nat) (exponent : Int) : Float.Model :=
 
 /-- 意味: 文字列を FLOAT64 として読むこと。十進法の数か、大文字と小文字を区別せずに `inf`、`infinity`、`nan`（符号を付けられる）。無限大になるほど大きな数と、
 十六進法の数、`nan(` で始まるものは、決まっていないものとする。 -/
-def readFloat (cs : List Char) : Reading :=
+def readFloat (cs : List Char) : TextRead :=
   let (neg, rest) := signOf cs
   let word := rest.map Char.toLower
   if word = "inf".toList ∨ word = "infinity".toList then
@@ -182,7 +182,7 @@ def readFloat (cs : List Char) : Reading :=
 
 意味: PARSE_NUMERIC と PARSE_BIGNUMERIC の読み方。CAST で読める文字列は同じに読む。読めない文字列のうち、数字、`,`、`.`、符号、`e`、空白だけから成るものは、
 決まっていないものとし、ほかは失敗する。 -/
-def readLoose (read : List Char → Reading) (cs : List Char) : Reading :=
+def readLoose (read : List Char → TextRead) (cs : List Char) : TextRead :=
   match read cs with
   | .value d => .value d
   | _ => if cs.all fun c => c.isDigit || ",.+-eE".toList.contains c || isBlank c || 128 ≤ c.toNat then .unsettled else .fails
@@ -223,7 +223,7 @@ def readClock (cs : List Char) : TimeReading :=
     | _, _, _ => .fails
   | _ => .fails
 
-def readTime (cs : List Char) : Reading :=
+def readTime (cs : List Char) : TextRead :=
   match readClock cs with
   | .micros us => .value (.time us)
   | .fails => .fails
@@ -233,7 +233,7 @@ def readTime (cs : List Char) : Reading :=
 def cutDate (cs : List Char) : List Char × List Char := cutChars (fun c => c = ' ' || c = 'T' || c = 't') cs
 
 /-- 意味: 文字列を DATETIME として読むこと。日付だけなら、その日の 0 時。日付の後に空白か `T` か `t` を 1 つ置いて、時刻を続けられる。 -/
-def readDatetime (cs : List Char) : Reading :=
+def readDatetime (cs : List Char) : TextRead :=
   let (day, rest) := cutDate cs
   match dateOf? day with
   | none => .fails
@@ -266,7 +266,7 @@ def isClockChar (c : Char) : Bool := c.isDigit || c = ':' || c = '.'
 
 /-- 意味: 文字列を TIMESTAMP として読むこと。DATETIME と同じ形に、UTC との差を続けられる。何も続けなければ UTC。時間帯の名前などを続けたものと、
 年が 5 桁のものは、決まっていないものとする。 -/
-def readTimestamp (cs : List Char) : Reading :=
+def readTimestamp (cs : List Char) : TextRead :=
   let (day, rest) := cutDate cs
   match dateOf? day with
   | none => if (cutChars (· = '-') day).1.length = 5 then .unsettled else .fails
@@ -287,7 +287,7 @@ def readTimestamp (cs : List Char) : Reading :=
 
 /-- 意味: 文字列を INTERVAL として読むこと。`年-月 日 時:分:秒` の形（月は 12 未満、分と秒は 60 未満）だけを定め、省いた形や ISO 8601 の形など、
 ほかの文字列は決まっていないものとする。 -/
-def readInterval (cs : List Char) : Reading :=
+def readInterval (cs : List Char) : TextRead :=
   match splitChars ' ' cs with
   | [ym, d, clock] =>
     let (negMonths, ym) := signOf ym
@@ -320,7 +320,7 @@ def Datum.point? : Datum → Option Int
   | .date x | .datetime x | .timestamp x => some x
   | _ => none
 
-def readPoint (r : RangeOf) (cs : List Char) : Reading :=
+def readPoint (r : RangeOf) (cs : List Char) : TextRead :=
   match r with
   | .date => .ofOption ((dateOf? cs).map .date)
   | .datetime => readDatetime cs
@@ -337,7 +337,7 @@ def readBound (r : RangeOf) (cs : List Char) : BoundReading :=
 
 /-- 意味: 文字列を RANGE として読むこと。`[始まり, 終わり)` の形で、端は値か `UNBOUNDED` か `NULL`。始まりが終わりより前でなければ失敗する。端が
 読めないものなど、ほかの文字列は決まっていないものとする。 -/
-def readRange (r : RangeOf) (cs : List Char) : Reading :=
+def readRange (r : RangeOf) (cs : List Char) : TextRead :=
   match cs with
   | '[' :: cs => match splitChars ',' cs with
     | [a, ' ' :: b] =>
@@ -352,11 +352,11 @@ def readRange (r : RangeOf) (cs : List Char) : Reading :=
 /-! ## Examples: the values of the documentation and of the source of GoogleSQL -/
 
 section
-private def shows (r : Reading) (d : Option Datum) : Bool := match r, d with
+private def shows (r : TextRead) (d : Option Datum) : Bool := match r, d with
   | .value a, some b => a.beq b
   | .fails, none => true
   | _, _ => false
-private def opens (r : Reading) : Bool := match r with
+private def opens (r : TextRead) : Bool := match r with
   | .unsettled => true
   | _ => false
 

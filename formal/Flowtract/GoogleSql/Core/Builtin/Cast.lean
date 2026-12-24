@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Core.Lib.Cast
 
 Texts read as numbers, times, intervals and ranges, and FLOAT64 written as a text (Conversion functions, "CAST AS …",
 PARSE_NUMERIC, PARSE_BIGNUMERIC). For the texts of the documented formats the value is known; it is open for a named time
-zone, a 60th second, blanks around a number and the other forms `Reading.unsettled` names.
+zone, a 60th second, blanks around a number and the other forms `TextRead.unsettled` names.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -33,7 +33,7 @@ inductive CastFact where
 writes alike. A zero has no sign.
 
 意味: FLOAT64 の値の書き方。絶対値が 10¹⁵ より小さい整数は、整数として書く。0 に符号は付けない。ほかの値は、決まっていないものとする。 -/
-def writeFloat (x : Float.Model) : Reading :=
+def writeFloat (x : Float.Model) : TextRead :=
   match floatScaled? 1 x with
   | some n =>
     if n.natAbs < 10 ^ 15 ∧ (Float.Model.ofInt n).beq x = true then .value (.str (String.ofList (intChars n))) else .unsettled
@@ -60,7 +60,7 @@ def target : CastFact → SqlType
   | .floatToString => .string
 
 /-- 意味: 文字列の読み方。 -/
-def readText : CastFact → List Char → Reading
+def readText : CastFact → List Char → TextRead
   | .stringToInt => readTrimmed readInt
   | .stringToNumeric => readTrimmed (readScaled 9 numericDatum?)
   | .stringToBignumeric => readTrimmed (readScaled 38 bignumericDatum?)
@@ -77,7 +77,7 @@ def readText : CastFact → List Char → Reading
   | .floatToString => fun _ => .unsettled
 
 /-- 意味: NULL でない値の変換。値、失敗、または、決まっていないこと。 -/
-def read : CastFact → Datum → Reading
+def read : CastFact → Datum → TextRead
   | .floatToString, .float x => writeFloat x
   | .floatToString, _ => .unsettled
   | f, .str s => f.readText s.toList

@@ -466,7 +466,7 @@ example : gives .toJsonString [none] (s "null") ∧ gives .toJsonString [some (.
     gives .toJsonString [some (.int 1), none] none ∧ isOpen .toJsonString [s "a\"b"] := by decide +kernel
 example : gives .toJson [none, some (.bool false)] (j "null") ∧ gives .toJson [some (.int 9007199254740993), some (.bool false)] (j "9007199254740993") ∧
     isOpen .toJson [some (.numeric 1), some (.bool false)] := by decide +kernel
--- Reading.
+-- TextRead.
 example : bad .toBool [j "123"] ∧ bad .toBool [j "null"] ∧ gives .toBool [j "true"] (some (.bool true)) ∧ isOpen .toInt [j "10.0"] ∧
     bad .toInt [j "\"strawberry\""] ∧ gives .toInt [j "2005"] (some (.int 2005)) ∧ gives .toText [j "\"purple\""] (s "purple") ∧ bad .toText [j "123"] := by
   decide +kernel

@@ -69,7 +69,10 @@ def plainWords : List (String × String) :=
     ("GoogleSQL:$extract", "EXTRACT"),
     ("GoogleSQL:$count_star", "COUNT(*)"),
     ("GoogleSQL:$array_at_offset", "[OFFSET(…)]"),
-    ("GoogleSQL:$safe_array_at_offset", "[SAFE_OFFSET(…)]") ]
+    ("GoogleSQL:$safe_array_at_offset", "[SAFE_OFFSET(…)]"),
+    ("GoogleSQL:$subscript", "json[…]"),
+    ("GoogleSQL:$is_distinct_from", "IS DISTINCT FROM"),
+    ("GoogleSQL:$is_not_distinct_from", "IS NOT DISTINCT FROM") ]
 
 /-- 意味: 関数の、SQL での書き方。表に言葉があればそれ、無ければ、接頭辞の無い名前を大文字にしたもの（`GoogleSQL:safe_divide` は
 `SAFE_DIVIDE`）。 -/
