@@ -54,6 +54,7 @@ deriving instance ToExpr for ArrFn
 deriving instance ToExpr for CastFn
 deriving instance ToExpr for LibFn
 deriving instance ToExpr for TextFact
+deriving instance ToExpr for CastFact
 deriving instance ToExpr for BuiltinFn
 deriving instance ToExpr for Fn
 deriving instance ToExpr for Dir

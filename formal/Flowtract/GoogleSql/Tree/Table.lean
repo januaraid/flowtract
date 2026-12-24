@@ -61,7 +61,7 @@ def ops : List ((String × List Int) × Op) :=
    (("GoogleSQL:$extract", [dayPart]), .fn (.extract .day)),
    (("GoogleSQL:date_trunc", [monthPart]), .fn .dateTruncMonth),
    (("GoogleSQL:$extract", [monthPart]), .fn (.extract .month)),
-   (("GoogleSQL:$extract", [yearPart]), .fn (.extract .year))] ++ textOps ++ timeOps ++ numberOps ++ arrOps
+   (("GoogleSQL:$extract", [yearPart]), .fn (.extract .year))] ++ textOps ++ timeOps ++ numberOps ++ arrOps ++ castOps
 
 /-- 意味: 解析器での関数名と、引数のうち日付や時刻の部分の番号から、関数を決める。定めていないものは「なし」。 -/
 def opOf (name : String) (parts : List Int) : Option Op := ops.lookup (name, parts)

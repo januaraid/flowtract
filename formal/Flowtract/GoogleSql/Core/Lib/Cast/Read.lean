@@ -157,6 +157,36 @@ def readScaled (scale : Nat) (make : Int → Option Datum) (cs : List Char) : Re
 def numericDatum? (n : Int) : Option Datum := if -numericMax ≤ n ∧ n ≤ numericMax then some (.numeric n) else none
 def bignumericDatum? (n : Int) : Option Datum := if bignumericMin ≤ n ∧ n ≤ bignumericMax then some (.bignumeric n) else none
 
+/-- 意味: 符号、自然数、10 の何乗かで表した数に最も近い FLOAT64 の値。ちょうど中間なら、仮数が偶数のほう。大きすぎれば無限大になる。 -/
+def decimalFloat (neg : Bool) (digits : Nat) (exponent : Int) : Float.Model :=
+  let x := Float.Model.ofScientific digits exponent
+  if neg then x.neg else x
+
+/-- 意味: 文字列を FLOAT64 として読むこと。十進法の数か、大文字と小文字を区別せずに `inf`、`infinity`、`nan`（符号を付けられる）。無限大になるほど大きな数と、
+十六進法の数、`nan(` で始まるものは、決まっていないものとする。 -/
+def readFloat (cs : List Char) : Reading :=
+  let (neg, rest) := signOf cs
+  let word := rest.map Char.toLower
+  if word = "inf".toList ∨ word = "infinity".toList then
+    .value (.float (if neg then Float.Model.inf.neg else Float.Model.inf))
+  else if word = "nan".toList then .value (.float Float.Model.nan)
+  else if "nan(".toList.isPrefixOf word ∨ "0x".toList.isPrefixOf word then .unsettled
+  else match readDecimal cs with
+    | .number d =>
+      let x := decimalFloat d.neg d.digits d.exponent
+      if x.isInf then .unsettled else .value (.float x)
+    | .fails => .fails
+    | .unsettled => .unsettled
+
+/-- What PARSE_NUMERIC and PARSE_BIGNUMERIC take beyond CAST: commas in the whole number, blanks, a sign after the number.
+
+意味: PARSE_NUMERIC と PARSE_BIGNUMERIC の読み方。CAST で読める文字列は同じに読む。読めない文字列のうち、数字、`,`、`.`、符号、`e`、空白だけから成るものは、
+決まっていないものとし、ほかは失敗する。 -/
+def readLoose (read : List Char → Reading) (cs : List Char) : Reading :=
+  match read cs with
+  | .value d => .value d
+  | _ => if cs.all fun c => c.isDigit || ",.+-eE".toList.contains c || isBlank c || 128 ≤ c.toNat then .unsettled else .fails
+
 /-! ## Dates and times -/
 
 /-- 意味: `YYYY-[M]M-[D]D` の形の文字の並びが表す日付。1970-01-01 から何日目か。その日付が無いか、形が違えば「なし」。 -/
@@ -341,6 +371,10 @@ example : shows (readScaled 9 numericDatum? "1.0123456789".toList) (some (.numer
     shows (readScaled 9 numericDatum? "123.45e-1".toList) (some (.numeric 12345000000)) ∧
     shows (readScaled 9 numericDatum? "$12.34".toList) none ∧ shows (readScaled 9 numericDatum? "1e30".toList) none ∧
     shows (readScaled 9 numericDatum? ".".toList) none ∧ shows (readScaled 9 numericDatum? "e1".toList) none := by decide +kernel
+example : shows (readFloat "-1.5e3".toList) (some (.float (.ofInt (-1500)))) ∧ shows (readFloat "-INF".toList) (some (.float Float.Model.inf.neg)) ∧
+    shows (readFloat "0.1".toList) (some (.float (.ofBits 0x3FB999999999999A))) ∧ shows (readFloat "N/A".toList) none ∧
+    shows (readFloat "2.2250738585072011e-308".toList) (some (.float (.ofBits 0x000FFFFFFFFFFFFF))) ∧
+    shows (readFloat "9007199254740993".toList) (some (.float (.ofBits 0x4340000000000000))) ∧ opens (readFloat "1e400".toList) := by decide +kernel
 example : dateOf? "2026-12-22".toList = some 20809 ∧ dateOf? "2014-9-7".toList = some 16320 ∧ dateOf? "2023-02-29".toList = none ∧
     dateOf? "2024-02-29".toList = some 19782 ∧ dateOf? "0000-01-01".toList = none ∧ dateOf? "2020-01-01 ".toList = none := by decide +kernel
 example : shows (readTime "12:34:56.789".toList) (some (.time 45296789000)) ∧ shows (readTime "24:00:00".toList) none ∧
