@@ -111,9 +111,11 @@ def Fn.app (env : Env) : Fn → List Value → Except Err Value
     | _ => .error .typeMismatch
   | .concat => strict2 fun
     | .str a, .str b => .ok (some (.str (a ++ b)))
+    | .bytes a, .bytes b => .ok (some (.bytes (a ++ b)))
     | _, _ => .error .typeMismatch
   | .length => strict1 fun
     | .str a => size? .length a.length
+    | .bytes a => size? .length a.length
     | _ => .error .typeMismatch
   | .dateAdd => strict2 fun
     | .date d, .int n => date? (d + n)
@@ -181,6 +183,8 @@ def Fn.sig : Fn → List SqlType → Option SqlType
   | .arrayLength, [.array _] => some .int64
   | .offset, [.array t, .int64] => some t
   | .now, [] => some .timestamp
+  | .concat, [.bytes, .bytes] => some .bytes
+  | .length, [.bytes] => some .int64
   | .lib f, ts => Family.sig f ts
   | .builtin f, ts => f.sig ts
   | _, _ => none

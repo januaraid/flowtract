@@ -37,6 +37,7 @@ def ops : List ((String × List Int) × Op) :=
    (("GoogleSQL:$is_false", []), .fn (.is false)),
    (("GoogleSQL:nullif", []), .nullIf),
    (("GoogleSQL:concat", []), .concat),
+   (("GoogleSQL:$concat_op", []), .concat),
    (("GoogleSQL:length", []), .fn .length),
    (("GoogleSQL:current_date", []), .fn .currentDate),
    (("GoogleSQL:array_length", []), .fn .arrayLength),

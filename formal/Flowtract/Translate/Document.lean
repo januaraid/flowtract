@@ -181,7 +181,7 @@ def functionsJson (fs : List GoogleSql.Tree.SupportedFunction) : Json :=
 def supportedFunctionsJson (fs : List GoogleSql.Tree.SupportedFunction) : Json :=
   .obj [("note", .str GoogleSql.Tree.supportTableTextJa),
     ("table", .arr (fs.flatMap fun f => (f.signatures.map (·.use)).eraseDups.map fun u => .obj [("name", .str f.word),
-      ("use", .str u.text), ("useJa", .str u.words),
+      ("use", .str (u.text f.name)), ("useJa", .str (u.words f.name)),
       ("signatures", .arr ((f.signatures.filter (·.use = u)).map fun s =>
         .obj [("arguments", strs (s.args.map (·.text))), ("result", .str s.result.text)]))]))]
 

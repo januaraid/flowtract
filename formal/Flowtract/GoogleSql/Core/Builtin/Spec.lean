@@ -40,7 +40,7 @@ def Spec.entry (s : Spec) : Entry where
   sample vs := s.sample (vs.filterMap id)
 
 structure Spec.Ok (s : Spec) : Prop where
-  forms : ∀ {ts u} {_short : ts.length ≤ 4}, s.sig ts = some u → (∀ t ∈ ts, t ∈ listedTypes) → ts ∈ s.forms
+  forms : ∀ {ts u} {_few : ts.length ≤ 4}, s.sig ts = some u → (∀ t ∈ ts, t ∈ listedTypes) → ts ∈ s.forms
   ret : ∀ {ts u ds}, s.sig ts = some u → Row.Typed (ds.map some) ts → s.ret ds = u
   typed : ∀ {ts u ds d}, s.sig ts = some u → Row.Typed (ds.map some) ts → s.val ds = some (some d) → d.HasType u
   totals : ∀ {ts u ds}, s.sig ts = some u → Row.Typed (ds.map some) ts → s.total = true → s.val ds ≠ some none
@@ -53,7 +53,7 @@ theorem data_of_not_null : ∀ {vs : List Value}, none ∉ vs → vs = (vs.filte
     simp only [List.filterMap_cons, id_eq, List.map_cons, ← data_of_not_null (vs := vs) fun h' => h (.tail _ h')]
 
 theorem Spec.Ok.entry {s : Spec} (ok : s.Ok) : s.entry.Ok where
-  forms {_ _ short} := ok.forms (_short := short)
+  forms {_ _ short} := ok.forms (_few := short)
   ret {ts u vs} hs ht hn := by
     have := data_of_not_null (hn rfl)
     rw [this] at ht

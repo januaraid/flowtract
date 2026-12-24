@@ -1,63 +1,624 @@
-import Flowtract.GoogleSql.Core.Builtin
+import Flowtract.GoogleSql.Core.Builtin.Text.Entry
+import Flowtract.GoogleSql.Core.Builtin.Text.Format
+import Flowtract.GoogleSql.Core.Builtin.Text.Regexp
 
 /-!
-# Flowtract.GoogleSql.Core.Builtin.Text — functions on texts that need tables Flowtract does not have
+# Flowtract.GoogleSql.Core.Builtin.Text — functions on texts whose value is not defined for every argument
+
+They need the tables of Unicode, the library RE2 or a hash, or the documentation says too little for some arguments. The facts are of
+the pages "String functions" and "Hash functions" of the GoogleSQL reference of BigQuery. Where a value comes from the published
+source of GoogleSQL only, the function says so.
 -/
 
 namespace Flowtract.GoogleSql.Core
 
-/-- 意味: Unicode の表や正規表現の照合など、値を定めきっていない文字列の関数。 -/
+/-- 意味: NORMALIZE の正規化の形。 -/
+inductive NormalForm where
+  | nfc
+  | nfkc
+  | nfd
+  | nfkd
+  deriving DecidableEq, Repr
+
+/-- 意味: 値を定めきっていない、文字列とバイト列の関数。 -/
 inductive TextFact where
   | upper
   | lower
+  | initcap
+  | normalize (form : NormalForm)
+  | normalizeAndCasefold (form : NormalForm)
+  | soundex
+  | ascii
+  | chr
+  | codePointsToString
+  | instr
+  | safeConvertBytesToString
+  | fromBase64
+  | fromBase32
+  | format
+  | md5
+  | sha1
+  | sha256
+  | sha512
+  | farmFingerprint
+  | likeAnyArray
+  | likeAllArray
+  | notLikeAnyArray
+  | notLikeAllArray
+  | regexpContains
+  | regexpExtract
+  | regexpExtractAll
+  | regexpInstr
+  | regexpReplace
   deriving DecidableEq, Repr
 
 namespace TextFact
+open Txt (starts isPart)
 
-def isAscii (s : String) : Bool := s.toList.all fun c => decide (c.toNat < 128)
+/-- 意味: 文字列が ASCII の文字だけから成ること。 -/
+def isAscii (s : List Char) : Bool := s.all fun c => decide (c.toNat < 128)
 
-/-- The value on a text of ASCII characters. -/
-def ascii (f : Char → Char) : List Value → Option (Except Err Value)
-  | [some (.str s)] => if isAscii s then some (.ok (some (.str (String.ofList (s.toList.map f))))) else none
+/-- STRING for a STRING, BYTES for BYTES. -/
+def same (bytes : Bool) : SqlType := if bytes then .bytes else .string
+
+def ok (v : Value) : Option (Except Err Value) := some (.ok v)
+def refused : Option (Except Err Value) := some (.error .argument)
+/-- An INT64, if it is in the range. -/
+def int? (i : Int) : Option (Except Err Value) := if InInt64 i then ok (some (.int i)) else none
+
+/-! ### Letters -/
+
+def upperByte (b : UInt8) : UInt8 := if 97 ≤ b ∧ b ≤ 122 then b - 32 else b
+def lowerByte (b : UInt8) : UInt8 := if 65 ≤ b ∧ b ≤ 90 then b + 32 else b
+
+/-- 意味: `UPPER` と `LOWER` の値。ASCII の文字だけの STRING と、すべての BYTES について定める。BYTES では、ASCII の英字のほかは変えない。 -/
+def caseValue (c : Char → Char) (b : UInt8 → UInt8) : List Value → Option (Except Err Value)
+  | [some (.str s)] => if isAscii s.toList then ok (strV (s.toList.map c)) else none
+  | [some (.bytes s)] => ok (bytesV (s.map b))
   | _ => none
 
-/-- One STRING in, one STRING out, never a failure, NULL only for NULL. -/
-def textToText (text : String) (known : List Value → Option (Except Err Value)) : Entry where
-  text := text
-  sig ts := if ts = [.string] then some .string else none
-  forms := [[.string]]
-  ret _ := .string
-  known := known
-  total := true
+/-- The delimiters `INITCAP` has by itself, without the white space. -/
+def initcapDelimiters : List Char := "[](){}/|\\<>!?@\"^#$&~_,.:;*%+-".toList
 
-theorem textToText_ok {text : String} {f : Char → Char} : (textToText text (ascii f)).Ok where
-  forms h _ := by simp only [textToText, Option.ite_none_right_eq_some] at h; simp [textToText, h.1]
-  ret h _ _ := by simp only [textToText, Option.ite_none_right_eq_some] at h; simpa [textToText] using h.2
-  known _ _ h := by
-    simp only [textToText, ascii] at h
-    split at h
-    · split at h <;> cases h
-      exact ⟨fun _ => by simp, trivial, rfl⟩
-    · cases h
-  knownError h := by
-    simp only [textToText, ascii] at h
-    (repeat' split at h) <;> cases h
-  sample _ _ _ := ⟨SqlType.someValue_hasType .string, rfl⟩
+/-- Each letter in capitals at the beginning and after a delimiter, small elsewhere. -/
+def capitalize (delimiter : Char → Bool) : Bool → List Char → List Char
+  | _, [] => []
+  | first, c :: s =>
+    if delimiter c then c :: capitalize delimiter true s else (if first then c.toUpper else c.toLower) :: capitalize delimiter false s
 
-def entry : TextFact → Entry
-  | .upper => textToText "UPPER" (ascii Char.toUpper)
-  | .lower => textToText "LOWER" (ascii Char.toLower)
+/-- 意味: `INITCAP` の値。ASCII の文字だけの文字列について定める。空白かどうかを文書から決められない制御文字を含むものと、区切りに英字を含むものは除く。 -/
+def initcapValue : List Value → Option (Except Err Value)
+  | [some (.str s)] =>
+    if s.toList.all fun c => (32 ≤ c.toNat && c.toNat < 127) || (9 ≤ c.toNat && c.toNat ≤ 13) then
+      ok (strV (capitalize (fun c => Txt.isWhiteSpace c || initcapDelimiters.contains c) true s.toList))
+    else none
+  | [some (.str s), some (.str d)] =>
+    if isAscii s.toList && d.toList.all fun c => c.toNat < 128 && !c.isAlpha then ok (strV (capitalize d.toList.contains true s.toList)) else none
+  | _ => none
+
+/-- `NORMALIZE` leaves a text of ASCII characters as it is, in every form. -/
+def normalizeValue : List Value → Option (Except Err Value)
+  | [some (.str s)] => if isAscii s.toList then ok (some (.str s)) else none
+  | _ => none
+
+/-- The digit of a letter in Soundex; 0 for a letter without one, none for a character that is no letter of the Latin alphabet. -/
+def soundexDigit (c : Char) : Option Char :=
+  let c := c.toUpper
+  if "AEIOUYHW".toList.contains c then some '0' else if "BFPV".toList.contains c then some '1'
+  else if "CGJKQSXZ".toList.contains c then some '2' else if "DT".toList.contains c then some '3' else if c = 'L' then some '4'
+  else if "MN".toList.contains c then some '5' else if c = 'R' then some '6' else none
+
+/-- The digits of the letters after the first: no 0, and none equal to the last digit before it. -/
+def soundexDigits (last : Char) : List Char → List Char
+  | [] => []
+  | d :: s => if d = '0' ∨ d = last then soundexDigits last s else d :: soundexDigits d s
+
+/-- The way of counting is that of the published source: a letter without a digit does not separate two equal digits.
+
+意味: `SOUNDEX` の値。最初の英字と、続く英字の数字を 3 つまで並べ、足りなければ 0 で埋めたもの。英字が無ければ空。 -/
+def soundexValue : List Value → Option (Except Err Value)
+  | [some (.str s)] => match s.toList.filter fun c => (soundexDigit c).isSome with
+    | [] => ok (strV [])
+    | c :: s => ok (strV (c :: (soundexDigits ((soundexDigit c).getD '0') (s.filterMap soundexDigit) ++ ['0', '0', '0']).take 3))
+  | _ => none
+
+/-! ### Characters and their numbers -/
+
+/-- 意味: `ASCII` の値。空の値では 0、ほかでは最初の文字かバイトの番号。最初の文字が ASCII でない STRING については、文書に無いので定めない。 -/
+def asciiValue : List Value → Option (Except Err Value)
+  | [some (.str s)] => match s.toList with
+    | [] => int? 0
+    | c :: _ => if c.toNat < 128 then int? c.toNat else none
+  | [some (.bytes s)] => int? (match s with | [] => 0 | b :: _ => b.toNat)
+  | _ => none
+
+/-- The character with a number, if there is one. -/
+def char? (i : Int) : Option Char :=
+  if 0 ≤ i then if (i.toNat).isValidChar then some (Char.ofNat i.toNat) else none else none
+
+/-- For 0 the reference gives an empty text and the published source the character U+0000: the value is left open there.
+
+意味: `CHR` の値。コードポイントの文字。コードポイントでない数ではエラー。0 では定めない。 -/
+def chrValue : List Value → Option (Except Err Value)
+  | [some (.int i)] => if i = 0 then none else match char? i with
+    | some c => ok (strV [c])
+    | none => refused
+  | _ => none
+
+/-- 意味: `CHR` が失敗しうること。コードポイントでない数のとき。 -/
+def chrFails : List Value → Bool
+  | [some (.int i)] => (char? i).isNone
+  | _ => true
+
+/-- 意味: `CODE_POINTS_TO_STRING` の値。コードポイントの文字を並べたもの。NULL の要素があれば NULL、コードポイントでない数があればエラー。0 を含むものと、NULL と正しくない数を
+両方含むものについては定めない。 -/
+def codePointsToStringValue : List Value → Option (Except Err Value)
+  | [some (.arr xs)] =>
+    let chars := xs.map fun | some (.int i) => char? i | _ => none
+    if some (.int 0) ∈ xs then none
+    else if none ∈ xs then
+      if xs.all fun | some (.int i) => (char? i).isSome | _ => true then ok none else none
+    else match chars.mapM id with
+      | some cs => ok (strV cs)
+      | none => refused
+  | _ => none
+
+/-! ### Bytes and texts -/
+
+/-- 意味: UTF-8 として正しいバイトの並びの表す文字列。正しくなければ「なし」。 -/
+def utf8Text (bs : List UInt8) : Option String := String.fromUTF8? ⟨bs.toArray⟩
+
+def safeConvertValue : List Value → Option (Except Err Value)
+  | [some (.bytes s)] => (utf8Text s).bind fun t => ok (some (.str t))
+  | _ => none
+
+/-- 意味: UTF-8 として正しくないバイトの並びでは、結果に U+FFFD が含まれること。 -/
+def safeConvertFact : List Value → Datum → Bool
+  | [some (.bytes s)], .str t => (utf8Text s).isSome || t.toList.contains '\uFFFD'
+  | _, _ => true
+
+def decodeValue (decode : List Char → Option (List UInt8)) : List Value → Option (Except Err Value)
+  | [some (.str s)] => (decode s.toList).bind fun bs => ok (bytesV bs)
+  | _ => none
+
+/-! ### INSTR -/
+
+section
+variable {α : Type} [DecidableEq α]
+
+/-- 意味: `INSTR` の値。`position` が正なら、その位置から後ろで始まる `occurrence` 番目、負なら、末尾から数えたその位置から前で始まるものを、末尾の側から数えた
+`occurrence` 番目の位置。重なるものも数える。無ければ 0。 -/
+def nthPosition (p s : List α) (position occurrence : Int) : Nat :=
+  let all : List Nat := starts p s
+  let found := if 0 < position then all.filter fun (i : Nat) => decide (position ≤ (i : Int) + 1)
+    else all.reverse.filter fun (i : Nat) => decide ((i : Int) ≤ s.length + position)
+  match found[(occurrence - 1).toNat]? with
+  | some i => i + 1
+  | none => 0
+
+/-- An empty subvalue is left open: about it the reference and the published source differ. -/
+def instrOn (s p : List α) (position occurrence : Int) : Option (Except Err Value) :=
+  if position = 0 ∨ occurrence ≤ 0 then refused else if p = [] then none else int? (nthPosition p s position occurrence)
+end
+
+/-- The position and the occurrence, each 1 where it is left out. -/
+def places : List Value → Option (Int × Int)
+  | [] => some (1, 1)
+  | [some (.int p)] => some (p, 1)
+  | [some (.int p), some (.int o)] => some (p, o)
+  | _ => none
+
+/-- 意味: 位置と何番目かを受け取り、関数を適用したもの。どちらかを省いたときは 1。 -/
+def instrValue : List Value → Option (Except Err Value)
+  | some (.str s) :: some (.str p) :: vs => (places vs).bind fun (i, k) => instrOn s.toList p.toList i k
+  | some (.bytes s) :: some (.bytes p) :: vs => (places vs).bind fun (i, k) => instrOn s p i k
+  | _ => none
+
+/-- The number of characters or bytes of the first argument. -/
+def firstLength : List Value → Nat
+  | some (.str s) :: _ => s.toList.length
+  | some (.bytes s) :: _ => s.length
+  | _ => 0
+
+/-- 意味: 結果が 0 か、値の中の位置であること。末尾のすぐ後ろも含む。 -/
+def isPosition (vs : List Value) : Datum → Bool
+  | .int r => 0 ≤ r && r ≤ firstLength vs + 1
+  | _ => true
+
+/-- 意味: `INSTR` が失敗しうること。位置が 0 か、何番目かが 0 以下のとき。 -/
+def instrFails : List Value → Bool
+  | _ :: _ :: vs => (places vs).all fun (i, k) => i = 0 || k ≤ 0
+  | _ => true
+
+/-! ### LIKE with the patterns in an array -/
+
+/-- An empty array and a NULL array are left open: for the first the reference and the published source differ. -/
+def likeArrayValue (decisive negated : Bool) : List Value → Option (Except Err Value)
+  | [v, some (.arr (p :: ps))] => match TextFn.likeManyOn decisive negated (v :: p :: ps) with
+    | .ok r => ok r
+    | .error _ => refused
+  | _ => none
+
+/-- 意味: 失敗しうること。配列が NULL でなく、どのパターンも読めるか NULL なら、失敗しない。 -/
+def likeArrayFails : List Value → Bool
+  | [some s, some (.arr ps)] => match TextFn.matchesAll false s ps with
+    | .ok _ => false
+    | .error _ => true
+  | _ => true
+
+/-! ### FORMAT -/
+
+/-- 意味: `FORMAT` の値。書式が NULL なら NULL。ほかは、読める書式で、どの指定子の書く文字列も定めているとき。 -/
+def formatValue : List Value → Option (Except Err Value)
+  | none :: _ => ok none
+  | some (.str f) :: vs => match Format.pieces? f.toList.length f.toList with
+    | some ps => if Format.accepts ps vs then (Format.text? ps vs).bind fun t => ok (strV t) else none
+    | none => none
+  | _ => none
+
+/-- 意味: `FORMAT` が失敗しうること。書式が読めて、引数の数と種類が合えば、失敗しない。 -/
+def formatFails : List Value → Bool
+  | none :: _ => false
+  | some (.str f) :: vs => match Format.pieces? f.toList.length f.toList with
+    | some ps => !Format.accepts ps vs
+    | none => true
+  | _ => true
+
+/-! ### Regular expressions -/
+
+/-- The characters RE2 sees: those of a STRING, and for BYTES the characters with the numbers of the bytes. -/
+def chars? : Value → Option (List Char)
+  | some (.str s) => some s.toList
+  | some (.bytes s) => some (s.map fun b => Char.ofNat b.toNat)
+  | _ => none
+
+/-- The value of the type of the first argument with these characters. -/
+def fromChars (bytes : Bool) (s : List Char) : Value := if bytes then bytesV (s.map fun c => UInt8.ofNat c.toNat) else strV s
+
+/-- The text and the pattern of a call, if the pattern is read. -/
+def regexpCall : List Value → Option (List Char × Regexp × Nat)
+  | v :: p :: _ => match chars? v, (chars? p).bind Regexp.parse? with
+    | some s, some (r, n) => some (s, r, n)
+    | _, _ => none
+  | _ => none
+
+/-- 意味: `REGEXP_CONTAINS` の値。一致があるか。 -/
+def regexpContainsValue (vs : List Value) : Option (Except Err Value) :=
+  (regexpCall vs).bind fun (s, r, _) => if r.simple then ok (some (.bool (r.firstMatch 0 s).isSome)) else none
+
+/-- 意味: `regexpCall` が読めるパターンでは失敗しない。 -/
+def regexpFails (vs : List Value) : Bool := (regexpCall vs).isNone
+
+/-- The match a call of `REGEXP_EXTRACT` or `REGEXP_INSTR` is about; the inner `none` says that there is none. Left open: an empty match
+where a later one is asked for, a position behind the end of a text that is not ASCII, and a pattern with `^` where the search does not
+begin at the beginning of the text. -/
+def nthMatch (r : Regexp) (s : List Char) (position occurrence : Int) : Option (Option Regexp.Match) :=
+  if !r.simple || position ≤ 0 || occurrence ≤ 0 || (r.usesStart && position ≠ 1) then none
+  else if s.length < position then if position ≠ 1 ∧ isAscii s then some none else if position = 1 ∧ occurrence = 1 then some (r.firstMatch 0 s) else none
+  else
+    let from_ := (position - 1).toNat
+    if occurrence = 1 then some (r.firstMatch from_ (s.drop from_))
+    else (r.allMatches (s.length + 1) from_ (s.drop from_)).map fun ms => ms[(occurrence - 1).toNat]?
+
+/-- The part of a match such a function speaks about: the only group, or the whole. -/
+def spanOf (groups : Nat) (m : Regexp.Match) : Option (Nat × Nat) := m.span (min groups 1)
+
+/-- 意味: `REGEXP_EXTRACT` の値。一致か、括弧が 1 つあればその合ったところ。一致が無いときと、括弧が使われなかったときは NULL。 -/
+def regexpExtractValue (vs : List Value) : Option (Except Err Value) :=
+  (regexpCall vs).bind fun (s, r, n) => if 1 < n then none else
+    (places (vs.drop 2)).bind fun (p, k) =>
+      if p ≤ 0 ∨ k ≤ 0 then refused else (nthMatch r s p k).bind fun
+        | none => ok none
+        | some m => ok ((spanOf n m).bind fun (a, b) => fromChars (isBytes vs) (Regexp.between s a b))
+
+/-- 意味: `REGEXP_EXTRACT` が失敗しうること。パターンが読めて、番号の付く括弧が 1 つまでで、位置と何番目かが正なら、失敗しない。 -/
+def regexpExtractFails (vs : List Value) : Bool :=
+  match regexpCall vs, places (vs.drop 2) with
+  | some (_, _, n), some (p, k) => 1 < n || p ≤ 0 || k ≤ 0
+  | _, _ => true
+
+/-- 意味: 結果が、最初の引数の中に続いたまま現れること。 -/
+def isPartOfFirst : List Value → Datum → Bool
+  | some (.str s) :: _, .str r => isPart r.toList s.toList
+  | some (.bytes s) :: _, .bytes r => isPart r s
+  | _, _ => true
+
+/-- 意味: `REGEXP_EXTRACT_ALL` の値。左から重ならないように見つけた一致か、括弧が 1 つあればその合ったところを並べた配列。空の一致があるものについては定めない。 -/
+def regexpExtractAllValue (vs : List Value) : Option (Except Err Value) :=
+  (regexpCall vs).bind fun (s, r, n) => if 1 < n || !r.simple then none else
+    (r.allMatches (s.length + 1) 0 s).bind fun ms => (ms.mapM (spanOf n)).bind fun spans =>
+      ok (some (.arr (spans.map fun (a, b) => fromChars (isBytes vs) (Regexp.between s a b))))
+
+def regexpExtractAllFails (vs : List Value) : Bool :=
+  match regexpCall vs with
+  | some (_, _, n) => decide (1 < n)
+  | none => true
+
+/-- 意味: 結果のどの要素も、最初の引数の中に続いたまま現れること。 -/
+def arePartsOfFirst (vs : List Value) : Datum → Bool
+  | .arr xs => xs.all fun | some d => isPartOfFirst vs d | none => true
+  | _ => true
+
+/-- The three numbers of `REGEXP_INSTR`: position, occurrence, and whether the end is asked for. -/
+def instrPlaces : List Value → Option (Int × Int × Int)
+  | [some (.int p), some (.int o), some (.int e)] => some (p, o, e)
+  | vs => (places vs).map fun (p, o) => (p, o, 0)
+
+/-- 意味: `REGEXP_INSTR` の値。一致か、括弧が 1 つあればその合ったところの、始まりの位置。最後の引数が 1 なら、終わりのすぐ後ろの位置。一致が無ければ 0。空の一致と、
+使われなかった括弧については定めない。 -/
+def regexpInstrValue (vs : List Value) : Option (Except Err Value) :=
+  (regexpCall vs).bind fun (s, r, n) => if 1 < n then none else
+    (instrPlaces (vs.drop 2)).bind fun (p, k, e) =>
+      if p ≤ 0 ∨ k ≤ 0 ∨ (e ≠ 0 ∧ e ≠ 1) then refused else (nthMatch r s p k).bind fun
+        | none => int? 0
+        | some m => if m.start = m.stop then none else
+            (spanOf n m).bind fun (a, b) => int? ((if e = 0 then a else b) + 1 : Nat)
+
+def regexpInstrFails (vs : List Value) : Bool :=
+  match regexpCall vs, instrPlaces (vs.drop 2) with
+  | some (_, _, n), some (p, k, e) => 1 < n || p ≤ 0 || k ≤ 0 || (e ≠ 0 && e ≠ 1)
+  | _, _ => true
+
+/-- 意味: 置き換えの文字列の部品。そのままの文字か、括弧の番号（`\0` は一致の全体）。`\` の後に数字か `\` が無ければ「なし」。 -/
+def replacement? : Bool → List Char → Option (List (Char ⊕ Nat))
+  | false, [] => some []
+  | true, [] => none
+  | false, c :: s => if c = '\\' then replacement? true s else (replacement? false s).map (.inl c :: ·)
+  | true, c :: s =>
+    if c = '\\' then (replacement? false s).map (.inl c :: ·)
+    else if Format.isDigit c then (replacement? false s).map (.inr (c.toNat - 48) :: ·) else none
+
+/-- The text put in for a match; none if it names a group that was not used. -/
+def rewrite (s : List Char) (m : Regexp.Match) : List (Char ⊕ Nat) → Option (List Char)
+  | [] => some []
+  | .inl c :: ps => (rewrite s m ps).map (c :: ·)
+  | .inr k :: ps => match m.span k, rewrite s m ps with
+    | some (a, b), some t => some (Regexp.between s a b ++ t)
+    | _, _ => none
+
+/-- The text from `pos` on, with the matches replaced. -/
+def replaceMatches (s : List Char) (ps : List (Char ⊕ Nat)) (pos : Nat) : List Regexp.Match → Option (List Char)
+  | [] => some (s.drop pos)
+  | m :: ms => match rewrite s m ps, replaceMatches s ps m.stop ms with
+    | some a, some b => some (Regexp.between s pos m.start ++ a ++ b)
+    | _, _ => none
+
+/-- 意味: `REGEXP_REPLACE` の値。左から重ならないように見つけた一致を、すべて置き換えたもの。空の一致があるものと、使われなかった括弧を指すものについては定めない。 -/
+def regexpReplaceValue (vs : List Value) : Option (Except Err Value) :=
+  (regexpCall vs).bind fun (s, r, _) => if !r.simple then none else match vs with
+    | [_, _, w] => (chars? w).bind fun w => (replacement? false w).bind fun ps =>
+        (r.allMatches (s.length + 1) 0 s).bind fun ms => (replaceMatches s ps 0 ms).bind fun t => ok (fromChars (isBytes vs) t)
+    | _ => none
+
+/-- 意味: `REGEXP_REPLACE` が失敗しうること。パターンも置き換えの文字列も読めて、指す括弧がパターンにあれば、失敗しない。 -/
+def regexpReplaceFails (vs : List Value) : Bool :=
+  match regexpCall vs, vs with
+  | some (_, _, n), [_, _, w] => match (chars? w).bind (replacement? false) with
+    | some ps => ps.any fun | .inl _ => false | .inr k => n < k
+    | none => true
+  | _, _ => true
+
+/-! ### The functions -/
+
+/-- 意味: 結果が、ちょうど `n` バイトであること。 -/
+def hasBytes (n : Nat) : Datum → Bool
+  | .bytes s => s.length = n
+  | _ => true
+
+/-- A hash: NULL for NULL, no failure, a fixed number of bytes. -/
+def hash (text : String) (n : Nat) : Entry :=
+  { Entry.ofForms text [[.string], [.bytes]] fun _ => .bytes with total := true, fact := fun _ => hasBytes n, sample := fun _ => .bytes (List.replicate n 0) }
+
+/-- The types a value can have that `FORMAT` is given here. -/
+def formatTypes : List SqlType := [.bool, .int64, .numeric, .float64, .string, .date, .timestamp]
+
+def formatForms : List (List SqlType) :=
+  let more := fun (l : List (List SqlType)) => formatTypes.flatMap fun t => l.map (t :: ·)
+  ([[]] ++ more [[]] ++ more (more [[]]) ++ more (more (more [[]]))).map (.string :: ·)
+
+/-- 意味: `FORMAT` の引数の型。書式の STRING と、その後ろに `formatTypes` の型の値をいくつでも。 -/
+def formatSig : List SqlType → Option SqlType
+  | .string :: ts => if ∀ t ∈ ts, t ∈ formatTypes then some .string else none
+  | _ => none
+
+def likeArray (text : String) : Entry :=
+  { Entry.ofForms text [[.string, .array .string], [.bytes, .array .bytes]] fun _ => .bool with strict := false, nonNull := false, fails := likeArrayFails }
+
+/-- What is known besides the values.
+
+意味: 関数それぞれの、SQL での名前、引数と結果の型、値のほかに分かっていること。 -/
+def base : TextFact → Entry
+  | .upper => { Entry.ofForms "UPPER" [[.string], [.bytes]] same with total := true }
+  | .lower => { Entry.ofForms "LOWER" [[.string], [.bytes]] same with total := true }
+  | .initcap => { Entry.ofForms "INITCAP" [[.string], [.string, .string]] fun _ => .string with total := true }
+  | .normalize f => { Entry.ofForms (name "NORMALIZE" f) [[.string]] fun _ => .string with total := true }
+  | .normalizeAndCasefold f => { Entry.ofForms (name "NORMALIZE_AND_CASEFOLD" f) [[.string]] fun _ => .string with total := true }
+  | .soundex => { Entry.ofForms "SOUNDEX" [[.string]] fun _ => .string with total := true }
+  | .ascii => { Entry.ofForms "ASCII" [[.string], [.bytes]] fun _ => .int64 with fails := fun vs => (asciiValue vs).isNone }
+  | .chr => { Entry.ofForms "CHR" [[.int64]] fun _ => .string with fails := chrFails }
+  | .codePointsToString => { Entry.ofForms "CODE_POINTS_TO_STRING" [[.array .int64]] fun _ => .string with nonNull := false }
+  | .instr => { Entry.ofForms "INSTR" ([.string, .bytes].flatMap fun t => [[t, t], [t, t, .int64], [t, t, .int64, .int64]]) fun _ => .int64 with
+      fails := instrFails, fact := isPosition }
+  | .safeConvertBytesToString => { Entry.ofForms "SAFE_CONVERT_BYTES_TO_STRING" [[.bytes]] fun _ => .string with
+      total := true, fact := safeConvertFact, sample := fun _ => .str "\uFFFD" }
+  | .fromBase64 => Entry.ofForms "FROM_BASE64" [[.string]] fun _ => .bytes
+  | .fromBase32 => Entry.ofForms "FROM_BASE32" [[.string]] fun _ => .bytes
+  | .format => { text := "FORMAT", sig := formatSig, forms := formatForms, ret := fun _ => .string, strict := false, fails := formatFails }
+  | .md5 => hash "MD5" 16
+  | .sha1 => hash "SHA1" 20
+  | .sha256 => hash "SHA256" 32
+  | .sha512 => hash "SHA512" 64
+  | .farmFingerprint => { Entry.ofForms "FARM_FINGERPRINT" [[.string], [.bytes]] fun _ => .int64 with total := true }
+  | .likeAnyArray => likeArray "LIKE ANY UNNEST"
+  | .likeAllArray => likeArray "LIKE ALL UNNEST"
+  | .notLikeAnyArray => likeArray "NOT LIKE ANY UNNEST"
+  | .notLikeAllArray => likeArray "NOT LIKE ALL UNNEST"
+  | .regexpContains => { Entry.ofForms "REGEXP_CONTAINS" [[.string, .string], [.bytes, .bytes]] fun _ => .bool with fails := regexpFails }
+  | .regexpExtract => { Entry.ofForms "REGEXP_EXTRACT" ([.string, .bytes].flatMap fun t => [[t, t], [t, t, .int64], [t, t, .int64, .int64]]) same with
+      nonNull := false, fails := regexpExtractFails, fact := isPartOfFirst }
+  | .regexpExtractAll => { Entry.ofForms "REGEXP_EXTRACT_ALL" [[.string, .string], [.bytes, .bytes]] fun b => .array (same b) with
+      fails := regexpExtractAllFails, fact := arePartsOfFirst }
+  | .regexpInstr => { Entry.ofForms "REGEXP_INSTR" ([.string, .bytes].flatMap fun t =>
+        [[t, t], [t, t, .int64], [t, t, .int64, .int64], [t, t, .int64, .int64, .int64]]) fun _ => .int64 with
+      fails := regexpInstrFails, fact := isPosition }
+  | .regexpReplace => { Entry.ofForms "REGEXP_REPLACE" [[.string, .string, .string], [.bytes, .bytes, .bytes]] same with fails := regexpReplaceFails }
+where
+  name (s : String) : NormalForm → String
+    | .nfc => s
+    | .nfkc => s ++ " (NFKC)"
+    | .nfd => s ++ " (NFD)"
+    | .nfkd => s ++ " (NFKD)"
+
+/-- 意味: 関数それぞれの、値を定めている引数での値。 -/
+def value : TextFact → List Value → Option (Except Err Value)
+  | .upper => caseValue Char.toUpper upperByte
+  | .lower => caseValue Char.toLower lowerByte
+  | .initcap => initcapValue
+  | .normalize _ => normalizeValue
+  | .normalizeAndCasefold _ => caseValue Char.toLower lowerByte
+  | .soundex => soundexValue
+  | .ascii => asciiValue
+  | .chr => chrValue
+  | .codePointsToString => codePointsToStringValue
+  | .instr => instrValue
+  | .safeConvertBytesToString => safeConvertValue
+  | .fromBase64 => decodeValue Txt.fromBase64
+  | .fromBase32 => decodeValue Txt.fromBase32
+  | .format => formatValue
+  | .likeAnyArray => likeArrayValue true false
+  | .likeAllArray => likeArrayValue false false
+  | .notLikeAnyArray => likeArrayValue true true
+  | .notLikeAllArray => likeArrayValue false true
+  | .regexpContains => regexpContainsValue
+  | .regexpExtract => regexpExtractValue
+  | .regexpExtractAll => regexpExtractAllValue
+  | .regexpInstr => regexpInstrValue
+  | .regexpReplace => regexpReplaceValue
+  | .md5 | .sha1 | .sha256 | .sha512 | .farmFingerprint => fun _ => none
+
+def entry (f : TextFact) : Entry := (base f).valued (value f)
+
+theorem isPart_nil {α : Type} [DecidableEq α] (s : List α) : isPart [] s = true := by
+  have : 0 ∈ starts [] s := Txt.starts_iff.2 ⟨Nat.zero_le _, by simp⟩
+  unfold isPart; cases h : starts [] s with
+  | nil => rw [h] at this; cases this
+  | cons => rfl
+
+theorem isPosition_zero (vs : List Value) : isPosition vs (.int 0) = true := by
+  simp only [isPosition, Bool.and_eq_true, decide_eq_true_eq]; omega
+
+theorem isPartOfFirst_empty (vs : List Value) : isPartOfFirst vs (same (isBytes vs)).someValue = true := by
+  match vs with
+  | [] | none :: _ => rfl
+  | some d :: _ => cases d <;> first | rfl | exact isPart_nil (α := Char) _ | exact isPart_nil (α := UInt8) _
+
+theorem formatForms_all : ∀ {ts : List SqlType} {u : SqlType}, ts.length ≤ 4 → formatSig ts = some u → ts ∈ formatForms := by
+  intro ts u hl h
+  unfold formatSig at h; split at h
+  · rename_i ts
+    simp only [Option.ite_none_right_eq_some] at h
+    have ht := h.1
+    simp only [formatForms, List.mem_map, List.cons.injEq, true_and, exists_eq_right, List.mem_append, List.mem_flatMap, List.mem_singleton,
+      exists_eq_left]
+    match ts, hl with
+    | [], _ => simp
+    | [a], _ => simp [ht a (by simp)]
+    | [a, b], _ => simp [ht a (by simp), ht b (by simp)]
+    | [a, b, c], _ => simp [ht a (by simp), ht b (by simp), ht c (by simp)]
+  · cases h
+
+/-- **What is said about these functions is possible**: for typed arguments there always is a result of the kind described. -/
+theorem entry_ok (f : TextFact) : f.entry.Ok := by
+  cases f
+  case format => exact {
+    forms := fun {_ _ hl} h _ => formatForms_all hl h
+    ret := fun {ts u vs} h _ _ => by
+      change formatSig ts = some u at h
+      unfold formatSig at h; split at h
+      · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at h; exact h.2
+      · cases h
+    known := fun _ _ h => of_decide_eq_true (Option.filter_eq_some_iff.1 h).2
+    knownError := fun h => (of_decide_eq_true (Option.filter_eq_some_iff.1 h).2 : Entry.Allows _ _ _).2.2.2
+    sample := fun _ _ _ => ⟨trivial, rfl⟩ }
+  case regexpExtract => exact Entry.valued_ok same rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType _, isPartOfFirst_empty vs⟩
+  case instr | regexpInstr =>
+    exact Entry.valued_ok (fun _ => .int64) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .int64, isPosition_zero vs⟩
+  case md5 | sha1 | sha256 | sha512 => exact Entry.valued_ok (fun _ => .bytes) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨trivial, rfl⟩
+  case safeConvertBytesToString =>
+    refine Entry.valued_ok (fun _ => .string) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨trivial, ?_⟩
+    change safeConvertFact vs (.str "\uFFFD") = true
+    unfold safeConvertFact; split
+    · rename_i h; cases h; rw [Bool.or_eq_true]; exact .inr (by decide)
+    · rfl
+  case upper | lower | regexpReplace => exact Entry.valued_ok same rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType _, rfl⟩
+  case regexpExtractAll =>
+    exact Entry.valued_ok (fun b => .array (same b)) rfl (fun _ => rfl) (.inl rfl) fun vs =>
+      ⟨SqlType.someValue_hasType (.array (same (isBytes vs))), rfl⟩
+  case ascii | farmFingerprint =>
+    exact Entry.valued_ok (fun _ => .int64) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .int64, rfl⟩
+  case fromBase64 | fromBase32 =>
+    exact Entry.valued_ok (fun _ => .bytes) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .bytes, rfl⟩
+  case likeAnyArray | likeAllArray | notLikeAnyArray | notLikeAllArray =>
+    exact Entry.valued_ok (fun _ => .bool) rfl (fun _ => rfl) (.inr rfl) fun vs => ⟨SqlType.someValue_hasType .bool, rfl⟩
+  case regexpContains => exact Entry.valued_ok (fun _ => .bool) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .bool, rfl⟩
+  all_goals exact Entry.valued_ok (fun _ => .string) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .string, rfl⟩
+
+def modes : List NormalForm := [.nfc, .nfkc, .nfd, .nfkd]
+
+theorem mem_modes (m : NormalForm) : m ∈ modes := by cases m <;> decide
 
 end TextFact
 
 instance : Partly TextFact where
   entry := TextFact.entry
-  code f := [f.ctorIdx]
+  code
+    | .normalize f => [100, f.ctorIdx]
+    | .normalizeAndCasefold f => [101, f.ctorIdx]
+    | f => [f.ctorIdx]
   ctor
     | .upper => .mk "upper" []
     | .lower => .mk "lower" []
-  all := [.upper, .lower]
-  code_inj {f g} h := by cases f <;> cases g <;> first | rfl | (revert h; decide)
-  ok f := by cases f <;> exact TextFact.textToText_ok
+    | .initcap => .mk "initcap" []
+    | .normalize f => .mk "normalize" [form f]
+    | .normalizeAndCasefold f => .mk "normalizeAndCasefold" [form f]
+    | .soundex => .mk "soundex" []
+    | .ascii => .mk "ascii" []
+    | .chr => .mk "chr" []
+    | .codePointsToString => .mk "codePointsToString" []
+    | .instr => .mk "instr" []
+    | .safeConvertBytesToString => .mk "safeConvertBytesToString" []
+    | .fromBase64 => .mk "fromBase64" []
+    | .fromBase32 => .mk "fromBase32" []
+    | .format => .mk "format" []
+    | .md5 => .mk "md5" []
+    | .sha1 => .mk "sha1" []
+    | .sha256 => .mk "sha256" []
+    | .sha512 => .mk "sha512" []
+    | .farmFingerprint => .mk "farmFingerprint" []
+    | .likeAnyArray => .mk "likeAnyArray" []
+    | .likeAllArray => .mk "likeAllArray" []
+    | .notLikeAnyArray => .mk "notLikeAnyArray" []
+    | .notLikeAllArray => .mk "notLikeAllArray" []
+    | .regexpContains => .mk "regexpContains" []
+    | .regexpExtract => .mk "regexpExtract" []
+    | .regexpExtractAll => .mk "regexpExtractAll" []
+    | .regexpInstr => .mk "regexpInstr" []
+    | .regexpReplace => .mk "regexpReplace" []
+  all := [.upper, .lower, .initcap, .soundex, .ascii, .chr, .codePointsToString, .instr, .safeConvertBytesToString, .fromBase64, .fromBase32,
+    .format, .md5, .sha1, .sha256, .sha512, .farmFingerprint, .likeAnyArray, .likeAllArray, .notLikeAnyArray, .notLikeAllArray, .regexpContains,
+    .regexpExtract, .regexpExtractAll, .regexpInstr, .regexpReplace] ++ TextFact.modes.map .normalize ++ TextFact.modes.map .normalizeAndCasefold
+  code_inj {f g} h := by
+    cases f <;> cases g <;> first
+      | rfl
+      | (rename_i a b; cases a <;> cases b <;> first | rfl | (revert h; decide))
+      | (rename_i a; cases a <;> (revert h; decide))
+      | (revert h; decide)
+  ok := TextFact.entry_ok
+where
+  form : NormalForm → Ctor
+    | .nfc => .mk "nfc" []
+    | .nfkc => .mk "nfkc" []
+    | .nfd => .mk "nfd" []
+    | .nfkd => .mk "nfkd" []
 
 end Flowtract.GoogleSql.Core

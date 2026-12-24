@@ -1,14 +1,81 @@
 import Flowtract.GoogleSql.Tree.Names.Op
 
-/-! # Flowtract.GoogleSql.Tree.Names.Text — the names of the functions of `Core.Lib.Text` and `Core.Builtin.Text` -/
+/-! # Flowtract.GoogleSql.Tree.Names.Text — the names of the functions of `Core.Lib.Text` and `Core.Builtin.Text`
+
+`NOT LIKE` has no name of its own: the analyzer writes it as `NOT` of `$like`. SUBSTRING, OCTET_LENGTH, CHARACTER_LENGTH and
+REGEXP_SUBSTR are other ways to write functions of the table. The numbers of `NORMALIZE` are those of `googlesql.functions.NormalizeMode`.
+-/
 
 namespace Flowtract.GoogleSql.Tree
 
-/-- 意味: 文字列とバイト列の関数の表。解析器での関数名と、引数のうち日付や時刻の部分の番号の組から、関数を決める。 -/
+/-- 意味: 文字列とバイト列の関数の表。解析器での関数名と、引数のうち番号で書かれるもの（NORMALIZE の正規化の形）の組から、関数を決める。 -/
 def textOps : List ((String × List Int) × Op) :=
   [(("GoogleSQL:starts_with", []), .fn (.lib (.text .startsWith))),
    (("GoogleSQL:ends_with", []), .fn (.lib (.text .endsWith))),
+   (("GoogleSQL:byte_length", []), .fn (.lib (.text .byteLength))),
+   (("GoogleSQL:char_length", []), .fn (.lib (.text .charLength))),
+   (("GoogleSQL:substr", []), .fn (.lib (.text .substr))),
+   (("GoogleSQL:left", []), .fn (.lib (.text .left))),
+   (("GoogleSQL:right", []), .fn (.lib (.text .right))),
+   (("GoogleSQL:lpad", []), .fn (.lib (.text .lpad))),
+   (("GoogleSQL:rpad", []), .fn (.lib (.text .rpad))),
+   (("GoogleSQL:trim", []), .fn (.lib (.text .trim))),
+   (("GoogleSQL:ltrim", []), .fn (.lib (.text .ltrim))),
+   (("GoogleSQL:rtrim", []), .fn (.lib (.text .rtrim))),
+   (("GoogleSQL:replace", []), .fn (.lib (.text .replace))),
+   (("GoogleSQL:split", []), .fn (.lib (.text .split))),
+   (("GoogleSQL:strpos", []), .fn (.lib (.text .strpos))),
+   (("GoogleSQL:reverse", []), .fn (.lib (.text .reverse))),
+   (("GoogleSQL:repeat", []), .fn (.lib (.text .repeated))),
+   (("GoogleSQL:translate", []), .fn (.lib (.text .translate))),
+   (("GoogleSQL:edit_distance", []), .fn (.lib (.text .editDistance))),
+   (("GoogleSQL:to_hex", []), .fn (.lib (.text .toHex))),
+   (("GoogleSQL:from_hex", []), .fn (.lib (.text .fromHex))),
+   (("GoogleSQL:to_base64", []), .fn (.lib (.text .toBase64))),
+   (("GoogleSQL:to_base32", []), .fn (.lib (.text .toBase32))),
+   (("GoogleSQL:unicode", []), .fn (.lib (.text .unicode))),
+   (("GoogleSQL:to_code_points", []), .fn (.lib (.text .toCodePoints))),
+   (("GoogleSQL:code_points_to_bytes", []), .fn (.lib (.text .codePointsToBytes))),
+   (("GoogleSQL:$like", []), .fn (.lib (.text .like))),
+   (("GoogleSQL:$like_any", []), .fn (.lib (.text .likeAny))),
+   (("GoogleSQL:$like_all", []), .fn (.lib (.text .likeAll))),
+   (("GoogleSQL:$not_like_any", []), .fn (.lib (.text .notLikeAny))),
+   (("GoogleSQL:$not_like_all", []), .fn (.lib (.text .notLikeAll))),
    (("GoogleSQL:upper", []), .fn (.builtin (.text .upper))),
-   (("GoogleSQL:lower", []), .fn (.builtin (.text .lower)))]
+   (("GoogleSQL:lower", []), .fn (.builtin (.text .lower))),
+   (("GoogleSQL:initcap", []), .fn (.builtin (.text .initcap))),
+   (("GoogleSQL:soundex", []), .fn (.builtin (.text .soundex))),
+   (("GoogleSQL:ascii", []), .fn (.builtin (.text .ascii))),
+   (("GoogleSQL:chr", []), .fn (.builtin (.text .chr))),
+   (("GoogleSQL:code_points_to_string", []), .fn (.builtin (.text .codePointsToString))),
+   (("GoogleSQL:instr", []), .fn (.builtin (.text .instr))),
+   (("GoogleSQL:safe_convert_bytes_to_string", []), .fn (.builtin (.text .safeConvertBytesToString))),
+   (("GoogleSQL:from_base64", []), .fn (.builtin (.text .fromBase64))),
+   (("GoogleSQL:from_base32", []), .fn (.builtin (.text .fromBase32))),
+   (("GoogleSQL:format", []), .fn (.builtin (.text .format))),
+   (("GoogleSQL:md5", []), .fn (.builtin (.text .md5))),
+   (("GoogleSQL:sha1", []), .fn (.builtin (.text .sha1))),
+   (("GoogleSQL:sha256", []), .fn (.builtin (.text .sha256))),
+   (("GoogleSQL:sha512", []), .fn (.builtin (.text .sha512))),
+   (("GoogleSQL:farm_fingerprint", []), .fn (.builtin (.text .farmFingerprint))),
+   (("GoogleSQL:$like_any_array", []), .fn (.builtin (.text .likeAnyArray))),
+   (("GoogleSQL:$like_all_array", []), .fn (.builtin (.text .likeAllArray))),
+   (("GoogleSQL:$not_like_any_array", []), .fn (.builtin (.text .notLikeAnyArray))),
+   (("GoogleSQL:$not_like_all_array", []), .fn (.builtin (.text .notLikeAllArray))),
+   (("GoogleSQL:regexp_contains", []), .fn (.builtin (.text .regexpContains))),
+   (("GoogleSQL:regexp_extract", []), .fn (.builtin (.text .regexpExtract))),
+   (("GoogleSQL:regexp_extract_all", []), .fn (.builtin (.text .regexpExtractAll))),
+   (("GoogleSQL:regexp_instr", []), .fn (.builtin (.text .regexpInstr))),
+   (("GoogleSQL:regexp_replace", []), .fn (.builtin (.text .regexpReplace))),
+   (("GoogleSQL:normalize", []), .fn (.builtin (.text (.normalize .nfc)))),
+   (("GoogleSQL:normalize", [0]), .fn (.builtin (.text (.normalize .nfc)))),
+   (("GoogleSQL:normalize", [1]), .fn (.builtin (.text (.normalize .nfkc)))),
+   (("GoogleSQL:normalize", [2]), .fn (.builtin (.text (.normalize .nfd)))),
+   (("GoogleSQL:normalize", [3]), .fn (.builtin (.text (.normalize .nfkd)))),
+   (("GoogleSQL:normalize_and_casefold", []), .fn (.builtin (.text (.normalizeAndCasefold .nfc)))),
+   (("GoogleSQL:normalize_and_casefold", [0]), .fn (.builtin (.text (.normalizeAndCasefold .nfc)))),
+   (("GoogleSQL:normalize_and_casefold", [1]), .fn (.builtin (.text (.normalizeAndCasefold .nfkc)))),
+   (("GoogleSQL:normalize_and_casefold", [2]), .fn (.builtin (.text (.normalizeAndCasefold .nfd)))),
+   (("GoogleSQL:normalize_and_casefold", [3]), .fn (.builtin (.text (.normalizeAndCasefold .nfkd))))]
 
 end Flowtract.GoogleSql.Tree

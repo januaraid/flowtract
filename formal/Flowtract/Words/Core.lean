@@ -96,8 +96,8 @@ reading_phrase fnLe : "大小の比較（<=）" := Core.Fn.le
 reading_phrase fnNot : "否定（NOT）" := Core.Fn.not
 reading_phrase fnIsNull : "NULL の判定（IS NULL）" := Core.Fn.isNull
 reading_phrase fnIs (b : Bool) : "真偽値{b}であるかの判定（IS TRUE など、NULL にならない判定）" := Core.Fn.is b
-reading_phrase fnLength : "文字列の長さ（LENGTH）" := Core.Fn.length
-reading_phrase fnConcat : "文字列の連結（CONCAT）" := Core.Fn.concat
+reading_phrase fnLength : "文字列かバイト列の長さ（LENGTH）" := Core.Fn.length
+reading_phrase fnConcat : "文字列かバイト列の連結（CONCAT）" := Core.Fn.concat
 reading_phrase fnArrayLength : "配列の長さ（ARRAY_LENGTH）" := Core.Fn.arrayLength
 reading_phrase fnOffset : "配列の要素（OFFSET）" := Core.Fn.offset
 reading_phrase fnField (i : Nat) : "STRUCT の位置{i}の項目" := Core.Fn.field i
