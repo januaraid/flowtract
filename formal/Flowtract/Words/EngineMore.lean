@@ -76,6 +76,7 @@ reading_phrase preConformsOf (E : List ExpectedTable) (db : Database) : "{db}で
 
 /-! ## The dependency graph -/
 
+reading_phrase graphDeclare (g : Dependency.Graph) (n d : String) : "{g}で、ノード{n}の依存先の宣言に{d}を加えたもの" := g.declare n d
 reading_phrase nodeAllRefs (nd : Dependency.Node) : "{nd}の SQL の中の参照の全部（作成のクエリと、あれば増分クエリ）" := nd.allRefs
 reading_phrase nodeDeclaredUnsupported (nd : Dependency.Node) : "{nd}の未定義の宣言機能の一覧" := nd.declaredUnsupported
 reading_phrase nodeAliases (nd : Dependency.Node) : "{nd}のノードの別名の一覧" := nd.aliases

@@ -126,8 +126,6 @@ inductive Matter where
   | defectiveDependency
   /-- The SQL reads a table that is not among the declared dependencies, or its own table. -/
   | dependencies
-  /-- A declared dependency that the SQL does not read: it orders the execution, or is a model or a routine. -/
-  | orderOnlyDependency
   /-- The kind of the node has no meaning in the model. -/
   | nodeKind
   /-- An incremental update has no product path. -/
@@ -173,7 +171,7 @@ namespace Matter
 def all : List Matter :=
   [.missingSchema, .unknownTable, .upstreamColumns, .missingCompileResult, .missingSql, .rejected,
     .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency,
-    .dependencies, .orderOnlyDependency, .nodeKind, .incrementalUpdate, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
+    .dependencies, .nodeKind, .incrementalUpdate, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
     .viewOverTable, .missingContract, .contractMismatch, .declaration, .externalTableColumns, .spelling, .constantForm,
     .typeOperation, .outputColumn, .nesting, .notExamined, .toolFailure]
 
@@ -191,7 +189,6 @@ def name : Matter → String
   | .dependencyCycle => "dependency cycle"
   | .defectiveDependency => "dependency on a node with a defect"
   | .dependencies => "table read without a declared dependency"
-  | .orderOnlyDependency => "declared dependency the SQL does not read"
   | .nodeKind => "kind of node without a formal meaning"
   | .incrementalUpdate => "incremental update"
   | .updateMethod => "update method without a formal meaning"

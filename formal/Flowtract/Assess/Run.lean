@@ -359,12 +359,11 @@ def closureObstacles (target : String) (nodes : List RawNode) : List Obstacle :=
   | .ok _ => []
   | .error e => [{ ofStop none e with feature := .matter .viewOverTable }]
 
-/-- 意味: 閉包のノードの妨げ。テストとアサーションのノードは、テーブルを作らないので挙げない（それらへの
-依存は、依存しているノードの側に「実行の順だけを決める依存」として挙がる）。 -/
+/-- 意味: 閉包のノードの妨げ。テストとアサーションに依存していれば、それも閉包のノードなので、挙げる。 -/
 def closureBelow (reports : Std.HashMap String NodeReport) (C : List String) : List (String × Obstacle) :=
   C.flatMap fun x =>
     match reports[x]? with
-    | some r => if r.sort == .test then [] else r.obstacles.map (x, ·)
+    | some r => r.obstacles.map (x, ·)
     | none => [(x, ⟨.matter .toolFailure, none, .artifact, "the node was not diagnosed"⟩)]
 
 /-- 意味: 対象 `x` の閉包のノード。対象かその依存先に欠陥があって閉包が定まらなければ、依存をたどって
@@ -496,14 +495,14 @@ theorem judgeOne_below {sha : ByteArray → String} (b : Base sha) (once : Optio
 theorem below_listed {sha : ByteArray → String} (b : Base sha) (once : Option (Converted sha b.shared)) (asked : Std.HashMap String String)
     (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) (x : String) (hx : x ∈ (judgeOne b once asked pool reports final n).closure)
-    (r : NodeReport) (hr : reports[x]? = some r) (ht : r.sort ≠ .test) (o : Obstacle) (ho : o ∈ r.obstacles) :
+    (r : NodeReport) (hr : reports[x]? = some r) (o : Obstacle) (ho : o ∈ r.obstacles) :
     (x, o) ∈ (judgeOne b once asked pool reports final n).below ∧
       o.cls ∈ (judgeOne b once asked pool reports final n).classes := by
   have hm : (x, o) ∈ (judgeOne b once asked pool reports final n).below := by
     rw [judgeOne_below]
     refine List.mem_flatMap.2 ⟨x, hx, ?_⟩
     rw [hr]
-    simp [ht, ho]
+    simp [ho]
   exact ⟨hm, obstacle_class_listed _ _ o
     (List.mem_append_right _ (List.mem_map.2 ⟨(x, o), hm, rfl⟩))⟩
 

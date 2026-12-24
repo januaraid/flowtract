@@ -86,7 +86,7 @@
 | REQ-06 の 2 | テーブル・ビュー・増分更新のノードでコンパイル済み SQL の無いものと、行き先の無い依存は拒否する | 2 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.missing_sql_rejected`、`Adapter.dangling_dependency_rejected` |
 | REQ-06 の 3 | 依存閉包の検査に通ったなら、閉包は最終テーブルから到達できる上流とちょうど一致し（不足も余分も無い）、循環・曖昧さが無い | 3 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `Dependency.checkClosure_closed`、`Dependency.checkClosure_reachable`、`Dependency.checkClosure_acyclic`、`Dependency.checkClosure_refs`、`Dependency.checkClosure_unique_names`、＋`Dependency.checkClosure_disjoint` |
 | REQ-06 の 4 | 検証は、成果物の読み取りが答えを届け、その依存閉包が成果物の依存グラフの上で検査に通った変換の上でだけ行われ、成立した結果は、実装の識別に結びついている | 5 | 不足（大） | 文を、命題が述べる範囲に合わせた | 証明済み | 書き込みが不可分であることは、成果物に書かれておらず、読み取らない。 | ＋`Translate.step_closure`、＋`Translate.step_closure_exact`、`verify_version_sound` |
-| REQ-06 の 5 | 検証が成立したなら、閉包のどのノードの解決済みのクエリも、依存グラフでそのノードの依存先として宣言されたテーブルを読む。増分更新のノードの増分クエリだけは、自分のテーブルの更新前の状態も読める | 6 | 不足（大） | 読むテーブルがすべて宣言され、宣言された依存が自分自身でなく前に並ぶことを証明した。読まない依存の宣言は、いまは断る | 証明済み |  | ＋`Translate.step_reads_declared`、＋`Translate.step_dependencies_refused`、`verify_reads_declared` |
+| REQ-06 の 5 | 検証が成立したなら、閉包のどのノードの解決済みのクエリも、依存グラフでそのノードの依存先として宣言されたテーブルを読む。増分更新のノードの増分クエリだけは、自分のテーブルの更新前の状態も読める | 6 | 不足（大） | 読むテーブルがすべて宣言され、宣言された依存が自分自身でなく前に並ぶことを証明した。読まない依存の宣言は、18 回目の指示に合わせて許した | 証明済み |  | ＋`Translate.step_reads_declared`、＋`Translate.step_dependencies_refused`、`verify_reads_declared` |
 | REQ-06 の 6 | グラフを読めない成果物、閉包の識別子が合わない依頼、欠落または拒否された成果物では、検証が成立しない | 7 | 不足（大） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.refused_reading_never_translated`、`missing_graph_rejected`、`closure_mismatch_rejected`、`Adapter.rejected_artifact_blocks_verification` |
 | REQ-06 の 7 | 正規化は、読み取ったノードの種別・依存先・意味を定めていない宣言された機能を、落とさず書き換えず、SQL の中の参照は SQL の解析がそのノードのコンパイル済み SQL から見つけたものとし、ノードの識別値を、種別・作成の SQL・増分更新の宣言・意味を定めていない宣言された機能を合わせた定義から計算する | 8 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.normalize_nodes` |
 | REQ-06 の 8 | 増分更新のノードは、増分更新の宣言がコンパイル済みの増分クエリとともにそろっているときだけ受け付け、欠けているものを補わない | 9 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.incrementalProblem_none_iff`、`Adapter.incomplete_incremental_rejected`、`Adapter.normalize_incremental_delivered` |
@@ -128,7 +128,7 @@
 | REQ-07 の 19 | 解析器、ランタイム、型の表のどれかが、固定したものと違えば、変換は終了コード 5 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_analyzer_refused` |
 | REQ-07 の 20 | 依存閉包が読む外部テーブルのスキーマの宣言が 1 つでも欠けていれば、変換は終了コード 3 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_schema_missing_refused` |
 | REQ-07 の 21 | 依存閉包に増分更新のノードがあれば、変換は終了コード 4 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_incremental_refused` |
-| REQ-07 の 22 | SQL が読むテーブルが、宣言された依存と合わなければ、変換は終了コード 3 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_dependencies_refused` |
+| REQ-07 の 22 | SQL が読むテーブルが、宣言された依存先に無いか、ノード自身であれば、変換は終了コード 3 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_dependencies_refused` |
 | REQ-07 の 23 | 解析器が拒否した文があれば、変換は終了コード 4 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_rejection_refused` |
 | REQ-07 の 24 | 変換が断って終わるときの終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み | 理由の文の内容は、命題で述べない。 | ＋`Translate.step_stopped_exit`、＋`Translate.reading_refused_exit` |
 | REQ-07 の 25 | 書かれたとおりの実行が失敗する入力では、渡された SQL そのものにもエラーが許される | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | 解析木の意味で許されるエラーが、形式モデルで示されたものと同じ種類で、同じ場所にあるとは述べない。 | ＋`Translate.step_failed` |
@@ -332,7 +332,8 @@
 | 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
 |---|---|---|---|---|---|---|---|
 | REQ-26 の 1 | 検証が成立したなら、依存閉包は、最終テーブルから到達できる上流とちょうど一致する（不足も余分も無い） | 1 | 不足（大） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.step_closure_exact`、`verify_version_sound`、`Dependency.checkClosure_reachable` |
-| REQ-26 の 2 | コンパイル成果物に情報が欠けていることを理由に、内部の依存を外部の入力に置き換えない | 2 | 不足（大） | 読むテーブルがすべて宣言され、宣言された依存が自分自身でなく前に並ぶことを証明した。読まない依存の宣言は、いまは断る | 証明済み |  | ＋`Translate.step_reads_declared`、＋`Adapter.judge_delivered`、`Adapter.dangling_dependency_rejected`、`verify_reads_declared` |
+| REQ-26 の 2 | コンパイル成果物に情報が欠けていることを理由に、内部の依存を外部の入力に置き換えない | 2 | 不足（大） | 読むテーブルがすべて宣言され、宣言された依存が自分自身でなく前に並ぶことを証明した。読まない依存の宣言は、18 回目の指示に合わせて許した | 証明済み |  | ＋`Translate.step_reads_declared`、＋`Adapter.judge_delivered`、`Adapter.dangling_dependency_rejected`、`verify_reads_declared` |
+| REQ-26 の 3 | 宣言された依存先のうち、SQL が読まないものは、断る理由にならず、依存閉包に含まれ、検証の報告に名前が挙がる | 無し | ― | 読まない依存の宣言を許す決定（18 回目の指示）に合わせて加えた | 証明済み | Dataform のアサーションへの依存は、アサーションが形式モデルに無いので、依存閉包に含めず、順序だけの依存として別に挙げる。 | ＋`Dependency.unread_dependency_accepted`、＋`Translate.step_reads_declared`、＋`Verify.unread_reported`、＋`Verify.reports_same_items` |
 
 ### REQ-28
 

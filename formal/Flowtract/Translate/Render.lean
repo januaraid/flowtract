@@ -222,7 +222,7 @@ def contractStatement (constant : String) (c : ContractDecl) : String :=
 def nodeJson (n : CoreNode) : Json :=
   .obj [("name", .str n.name), ("kind", .str n.kind), ("definitionDigest", .str n.definitionDigest),
     ("columns", .arr (n.columns.map fun c => .obj [("name", .str c.1), ("type", .str c.2.text)])),
-    ("reads", strs n.reads), ("calls", .arr (n.calls.map fun c => (calleeSyn c).json)), ("query", (relSyn n.query).json)]
+    ("dependencies", strs n.dependencies), ("reads", strs n.reads), ("unread", strs n.unread), ("calls", .arr (n.calls.map fun c => (calleeSyn c).json)), ("query", (relSyn n.query).json)]
 
 /-- The columns of a declared table: those of the model with their positions, and those left out. -/
 def sourceJson (t : Schema.Table) : Json :=

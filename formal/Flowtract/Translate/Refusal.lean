@@ -79,8 +79,8 @@ def AnalysisReached (sha : ByteArray → String) (i : StepInput) (node : String)
     prepared sha ds i.responses f = .ok (mentioned, g) ∧ mentioned = pre ++ x :: post ∧
     pre.foldlM (nodeStep sha ds i.responses f g)
       ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], []⟩ = .ok p ∧
-    ((x.node.declaredDeps.filter (¬ f.external.contains ·)).all fun d => p.tables.any (·.table = d)) = true ∧
-    request ds ((x.node.declaredDeps.filter (¬ f.external.contains ·)).filterMap fun d => p.tables.find? (·.table = d))
+    (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).all fun d => p.tables.any (·.table = d)) = true ∧
+    request ds (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).filterMap fun d => p.tables.find? (·.table = d))
       f.contracts x.node.name x.sql = .ok r ∧ x.node.name = node
 
 /-! ## Supporting lemmas -/
@@ -300,7 +300,10 @@ where
       · obtain ⟨z, hz, he⟩ := mapM_ok_reach f l ys hys x hx
         exact ⟨z, by simp [hz], he⟩
 
-/-- 題名: テーブル名の答えがそろい、SQL が読むテーブルが宣言された依存と合わないとき、終了コード 3 で断る
+/-- 題名: テーブル名の答えがそろい、SQL が読むテーブルと宣言された依存先が依存閉包の検査に通らないとき、終了コード 3 で断る
+
+宣言されていないテーブルや自分自身を読むこと、循環、閉包に無い依存先がこれに当たる。SQL が読まない依存先は当たらない
+（`Dependency.unread_dependency_accepted`）。
 
 変数:
 * `sha` — SHA-256 の計算

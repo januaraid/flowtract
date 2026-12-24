@@ -669,9 +669,10 @@ formal model. What it rests on and does not establish:
   the real result may lie outside what the model permits. A declared constraint is never
   taken as a premise automatically, its mere existence adds no item to confirm outside,
   and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
-  as needing outside confirmation (owner decision of the thirteenth directive). Joins are
-  supported now, and this correspondence has not been compared with real runs on data that violate a declared
-  constraint.
+  as needing outside confirmation (owner decision of the thirteenth directive). This was
+  observed on a BigQuery development project (a finite comparison, research/googlesql-full/bigquery-d18): over tables whose
+  data violate a declared primary or foreign key, BigQuery left out joins that use no column of the key's table, and the
+  rows, counts and sums it returned were not among the results the model permits. Such data are outside the guarantee.
 * **Names of tables.** The analyzer resolves names without regard to letter case;
   BigQuery distinguishes the case of table names. `Translate.step` compares the names as
   written with the names of the nodes and declared sources exactly, so a name that

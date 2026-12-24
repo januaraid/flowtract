@@ -43,6 +43,11 @@ correctness or about an approval.
   with a source build between `v0.1.0-dev.4` and this one may have to be written again; the reasons are
   listed by `Closure.failures`. A run that fails in a subquery or an external call inside an expression is
   written with `.early` (`docs/verify-guide.md` 5.1).
+- **A declared dependency that the SQL does not read is accepted** (it was refused with exit code 3). It stays in the
+  closure: an upstream table or view is translated, and one outside the supported range still makes the target
+  unsupported (4); an external input table still needs its schema. The report lists such dependencies
+  (`ordering.unread`), `translate` states them per node (`dependencies`, `unread`), `assess` as `unreadDependencies`. A
+  table that is read and not declared is refused as before.
 - Premises that come from the capacity of the execution environment are added by Flowtract where an
   operation needs one, and are always shown.
 - Output formats: `flowtract-verify-output/5` (was `/4`), `flowtract-saved-result/5` (was `/4`),

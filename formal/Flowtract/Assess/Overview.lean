@@ -150,7 +150,7 @@ def NextStep.names : NextStep → List String
 def NextStep.text : NextStep → String
   | .repair _ => "The compiled project has nodes with a defect. Show them to the user; after the repair, compile again. Until then translate and verify refuse the whole project."
   | .compileResults _ => "These incremental models need the other compile results of dbt (--compiled-incremental, --compiled-full-refresh)."
-  | .metadata _ => "The columns of these external input tables are not known, so the SQL that reads them could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>."
+  | .metadata _ => "The columns of these external input tables are not known. The conversion needs them for every declared dependency, and the SQL that reads such a table could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>."
   | .declareSource _ => "The SQL of these nodes reads a table that is neither built nor declared by the project. The details of the node name it; ask the user whether the declaration is missing."
   | .contract _ => "These nodes call a function or a model whose meaning is not known to Flowtract. Find out with the user what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown)."
   | .unsupported _ => "These nodes use a feature this version does not support; the details of each node say which. Report it. Do not rewrite the SQL only to get past it."
@@ -172,7 +172,7 @@ def nextSteps {sha : ByteArray → String} (b : Base sha) (r : Result) : List Ne
     .unsupported unsupported,
     .formalize (((summarised b r).filter (·.classes.contains .inRange)).map (·.name))].filter (!·.names.isEmpty)
 
-/-- 題名: クエリが読むのにスキーマの分からない外部の入力テーブルがあれば、そのすべての名前を挙げて、メタデータを求める手順が示される
+/-- 題名: クエリが読むか依存先に宣言されているのに、スキーマの分からない外部の入力テーブルがあれば、そのすべての名前を挙げて、メタデータを求める手順が示される
 
 **A missing schema always leads to a next step that names it.**
 

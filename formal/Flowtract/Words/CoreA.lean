@@ -156,7 +156,7 @@ reading_phrase vcUseUndetermined : "使用状況が未確定"
 
 reading_phrase vcLegitimateInput (g : Dependency.Graph) (order : List String) (t : String) :
     "{t}は、{g}と依存閉包の並び{order}のもとで、検証対象の正当な入力である"
-  note "閉包のどれかのノードが依存先として宣言したソースであるか、閉包のノードで増分更新のもの（その名前は更新前の状態を指す）であること。計算されるテーブルや、閉包が読まないソースは正当な入力ではない。" := LegitimateInput g order t
+  note "閉包のどれかのノードが依存先として宣言し、SQL で読むソースであるか、閉包のノードで増分更新のもの（その名前は更新前の状態を指す）であること。計算されるテーブルや、閉包が読まないソースは正当な入力ではない。" := LegitimateInput g order t
 reading_phrase vcAssumptionsScoped (c : Checkers) (r : Flowtract.Request) :
     "{r}について、{c}で実装の依存グラフが読め、仕様が明示したどの前提にも定義があり、その定義が宣言したテーブルはすべてそのグラフのもとで正当な入力である"
   note "依存グラフが読め、どの前提にも定義があり、その定義が宣言したテーブル（内容を読むものと存在しないと述べるもの）がすべて検証対象の正当な入力であること。" := AssumptionsScoped c r

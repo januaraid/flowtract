@@ -1171,7 +1171,7 @@ def unformalizedConditions (s : Spec.System) : List UnformalizedCondition :=
 
 /-- 意味: 報告に並ぶ項目の種類。作成者の命題、正常実行、形式命題の無い条件、前提（外部で確認が要るもの、
 今回の証明で使われなかったもの、使用を判定できないもの）、依存閉包のノード、どの命題にも当たらない証拠、
-外部で確認する前提、閉包が呼ばないために前提にならなかった契約、順序だけの依存。申告した証明目標が今回の目標と違う証拠の一覧（`Report.unused`）は、命題のキーに重複の
+外部で確認する前提、閉包が呼ばないために前提にならなかった契約、アサーションへの順序だけの依存、宣言されていて SQL が読まない依存先。申告した証明目標が今回の目標と違う証拠の一覧（`Report.unused`）は、命題のキーに重複の
 無い仕様の製品の実行では空なので（`unused_nil`。重複のある仕様は整っておらず、検証は成り立たない。多くは
 入力が使えないもの）、報告の項目にしない。 -/
 inductive ItemKind where
@@ -1186,6 +1186,7 @@ inductive ItemKind where
   | outsidePremises
   | unusedContracts
   | ordering
+  | unreadDependencies
   deriving DecidableEq, Repr
 
 /-- 意味: 報告に並ぶ項目 1 件。 -/
@@ -1199,6 +1200,7 @@ inductive ReportItem where
   | premise (p : PrintedPremise)
   | unusedContract (c : ContractDecl)
   | ordering (o : OrderingDependency)
+  | unread (node dependency : String)
 
 /-- **The items of a report**, per kind and in order. The text report and the JSON report
 print these and nothing else of their kinds (`reports_same_items`).
@@ -1216,6 +1218,24 @@ def reportItems (i : Input) (r : Report) : ItemKind → List ReportItem
   | .outsidePremises => (printedPremises i r).map .premise
   | .unusedContracts => i.translation.unusedContracts.map .unusedContract
   | .ordering => i.translation.ordering.map .ordering
+  | .unreadDependencies => i.translation.unread.map fun x => .unread x.1 x.2
+
+/-- 題名: 宣言されていて、ノードの問い合わせが読みも呼びもしない依存先は、どれも報告の項目になる
+
+述べていないこと: その依存先が何のために宣言されたか。
+
+変数:
+* `i` — 検証の入力
+* `r` — 検証の報告
+* `n` — 変換したノード。例: `mart.valid_orders`
+* `d` — そのノードが宣言する依存先。例: `ops.audit`
+* `c` — そのノードが呼ぶ、契約のある相手 -/
+theorem unread_reported (i : Input) (r : Report) (n : Translate.CoreNode) (hn : n ∈ i.translation.nodes) (d : String)
+    (hd : d ∈ n.dependencies) (hr : d ∉ n.reads) (hc : ∀ c ∈ n.calls, c.fn ≠ d ∧ c.model ≠ some d) :
+    .unread n.name d ∈ reportItems i r .unreadDependencies := by
+  refine List.mem_map.2 ⟨(n.name, d), List.mem_flatMap.2 ⟨n, hn, List.mem_map.2 ⟨d, ?_, rfl⟩⟩, rfl⟩
+  refine List.mem_filter.2 ⟨List.mem_eraseDups.2 hd, ?_⟩
+  simpa [hr] using hc
 
 /-- 意味: 報告の項目 1 件を、JSON の値にしたもの。 -/
 def itemJson (i : Input) : ReportItem → Json
@@ -1233,6 +1253,7 @@ def itemJson (i : Input) : ReportItem → Json
   | .premise p => p.toJson
   | .unusedContract c => .obj [("name", .str (contractRef c).1), ("position", nat c.index), ("digest", .str c.digest)]
   | .ordering o => .obj [("node", .str o.node), ("assertion", .str o.assertion)]
+  | .unread n d => .obj [("node", .str n), ("dependency", .str d)]
 
 def itemsJson (i : Input) (r : Report) (k : ItemKind) : Json :=
   .arr ((reportItems i r k).map (itemJson i))
@@ -1277,6 +1298,10 @@ def contractsText : String :=
 def orderingText : String :=
   "These nodes run after an assertion of Dataform. That the assertion holds is no premise of any proof here and replaces none. If it fails, Dataform does not run the node, and its table stays as it was: the proof of normal execution does not exclude this stop."
 
+/-- 意味: 宣言されていて SQL が読まない依存先について、検証が何を述べ、何を述べないかの文。そのような依存先があるときに書く。 -/
+def unreadText : String :=
+  "These declared dependencies are neither read nor called by the SQL of the node; they order the execution. They stay in the closure: a table is translated and its run belongs to normal execution, a logical view is translated and evaluated only where a node reads it, an external input is stated with its schema. Such a dependency alone establishes nothing about the content of what it names."
+
 /-- **The members of the report that hold its results**: the output columns, the conditions of an established
 verification, the result of every proposition and of normal execution, the confirmed
 counterexamples, the conditions without a proposition, the assumptions by class, the
@@ -1310,7 +1335,9 @@ def resultMembers (i : Input) (r : Report) : List (String × Json) :=
    ("contracts", .obj [("used", strs (contractNames r)), ("text", if (contractNames r).isEmpty then .null else .str contractsText),
       ("notCalled", itemsJson i r .unusedContracts)]),
    ("ordering", .obj [("dependencies", itemsJson i r .ordering),
-      ("text", if i.translation.ordering.isEmpty then .null else .str orderingText)])]
+      ("text", if i.translation.ordering.isEmpty then .null else .str orderingText),
+      ("unread", itemsJson i r .unreadDependencies),
+      ("unreadText", if i.translation.unread.isEmpty then .null else .str unreadText)])]
 
 /-- The members of the report about what it rests on: the trust boundary, the warnings of
 the reading, the nodes outside the closure that were not analysed.
@@ -1837,6 +1864,7 @@ def itemLines (i : Input) : ReportItem → List String
   | .premise p => ["  - " ++ p.text]
   | .unusedContract c => ["  - " ++ (contractRef c).1]
   | .ordering o => ["  - " ++ o.node ++ " after " ++ o.assertion]
+  | .unread n d => ["  - " ++ n ++ " after " ++ d]
 
 /-- One section of the text report: its heading, the kinds of items printed under it, other
 lines, and what stands there when there is nothing. -/
@@ -1905,7 +1933,9 @@ def textSections (i : Input) (r : Report) : List TextSection :=
      empty := [] },
    { head := ["Contracts of the project that the closure does not call (no premise of this run):"], kinds := [.unusedContracts] },
    { head := ["Nodes that run after an assertion of Dataform:" ++ (if i.translation.ordering.isEmpty then "" else " " ++ orderingText)]
-     kinds := [.ordering] }]
+     kinds := [.ordering] },
+   { head := ["Declared dependencies the SQL does not read:" ++ (if i.translation.unread.isEmpty then "" else " " ++ unreadText)]
+     kinds := [.unreadDependencies] }]
 
 /-- **The lines of the verification report as text.** The first line is `headline`.
 

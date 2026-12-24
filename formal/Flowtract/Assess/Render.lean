@@ -64,7 +64,7 @@ def columnJson (c : Schema.Column) : Json :=
 
 def nodeJson (r : NodeReport) : Json :=
   .obj [("name", .str r.name), ("kind", .str r.kind), ("sort", .str r.sort.name),
-    ("dependencies", strs r.deps), ("classes", classesJson r.countedClasses),
+    ("dependencies", strs r.deps), ("unreadDependencies", strs r.unread), ("classes", classesJson r.countedClasses),
     ("queries", .arr (r.parts.map fun p =>
       .obj [("query", .str p.part.word), ("basis", .str p.basis.word), ("reads", strs p.reads),
         ("uses", strs (p.used.map Feature.name)), ("usesUnderContract", strs (p.underContract.map Feature.name)), ("converted", .bool p.converted)])),
@@ -190,7 +190,8 @@ def nodeLines {sha : ByteArray → String} (b : Base sha) (r : Result) (n : Node
       else String.join (targets.map fun t => withClosure (first t) n t))) ::
   (targets.filter (!first ·)).flatMap (fun t => restsText t ++ ownText t) ++
   (if n.deps.isEmpty || n.sort = .test && n.counted.isEmpty then [] else
-    ["      depends on " ++ oneLine (", ".intercalate n.deps)]) ++
+    ["      depends on " ++ oneLine (", ".intercalate n.deps) ++
+      (if n.unread.isEmpty then "" else " (declared and not read by the SQL: " ++ oneLine (", ".intercalate n.unread) ++ ")")]) ++
   n.counted.map fun o => "      " ++ line o
 
 /-- 意味: 件数の行。最終テーブルと、すべてのテーブルとビューについて。0 件の位置づけは書かない。 -/
@@ -223,7 +224,7 @@ def headLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List St
   [deliveredMessage, "",
     "Read: " ++ frameworkName b.reading.extraction.framework ++ " " ++ oneLine b.reading.extraction.producer.2 ++ ", " ++
       ", ".intercalate (s.nodes.map fun p => countText p.2 p.1.name) ++ "; " ++
-      countText (externalInputs b).length "external input table(s)" ++ ", " ++ countText (withoutSchema b r).length "read without a schema"] ++
+      countText (externalInputs b).length "external input table(s)" ++ ", " ++ countText (withoutSchema b r).length "without a schema that the conversion needs"] ++
   (defectsNote b).map ("Note: " ++ ·) ++ overviewLines b r ++
   ["", "WHAT TO DO NEXT (in the order in which one step can depend on another, not by importance)"] ++
   (nextSteps b r).flatMap nextLines ++
@@ -338,7 +339,7 @@ theorem blocked_not_inRange (t : TargetReport) (h : blockedAbove t ≠ []) : .in
   · unfold withClosure
     simp only [List.isEmpty_eq_false_iff.2 h, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
-/-- 題名: クエリが読むのにスキーマの分からない外部の入力テーブルは、文字の出力でも JSON の出力でも、1 つ残らず名前が挙がる
+/-- 題名: クエリが読むか依存先に宣言されているのに、スキーマの分からない外部の入力テーブルは、文字の出力でも JSON の出力でも、1 つ残らず名前が挙がる
 
 **No output form leaves out a missing schema.** In the text form every name has a line of its own.
 

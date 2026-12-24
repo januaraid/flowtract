@@ -1,6 +1,6 @@
 DIAGNOSIS DELIVERED; NOTHING WAS VERIFIED. A table "within the technical range" is one whose compiled SQL, with its dependency closure, flowtract translate converts into the formal model. This does not say that a requirement can be proved for it, nor that a verification will be established. Exit code 0 of assess is not a verification result.
 
-Read: dbt 1.12.8, 7 table, 2 view, 14 incremental table, 1 snapshot, 1 seed, 1 ephemeral model, 1 python model, 5 test or assertion, 2 other; 3 external input table(s), 0 read without a schema
+Read: dbt 1.12.8, 7 table, 2 view, 14 incremental table, 1 snapshot, 1 seed, 1 ephemeral model, 1 python model, 5 test or assertion, 2 other; 3 external input table(s), 0 without a schema that the conversion needs
 
 IN SHORT
 Final tables: 22 (tables and views no other table or view reads)
@@ -54,8 +54,6 @@ What stands in the way (feature — class — nodes, final tables):
       in operation.shop.shop-on-run-start-0, operation.shop.shop-on-run-end-0
   table read without a declared dependency — cannot be determined — 2, 2
       in flowtract-fixture.mart.orders_via_ephemeral, flowtract-fixture.mart.order_ids_seen
-  declared dependency the SQL does not read — unsupported feature — 1, 1
-      in flowtract-fixture.mart.orders_via_ephemeral
   kind of node without a formal meaning — unsupported feature — 6, 4
       in flowtract-fixture.raw.country_names, operation.shop.shop-on-run-start-0, operation.shop.shop-on-run-end-0, model.shop.eph_recent_orders, flowtract-fixture.mart.orders_snapshot, …
   incremental update — unsupported feature — 14, 14
@@ -230,9 +228,8 @@ Nodes (first the node itself, then the table with everything in its closure):
       update method without a formal meaning — unsupported feature [artifact]: update method: unique_key is written as a string ("order_id"): the string is pasted into the MERGE condition as an expression, and whether a NULL key matches depends on the behaviour flag enable_truthy_nulls_equals_macro, which is not in the compiled artifacts; write the key as a list of column names
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.orders_string_key: incremental update: conversion of incremental updates not established
   flowtract-fixture.mart.orders_via_ephemeral (table) — unsupported feature + cannot be determined; with its closure: unsupported feature + cannot be determined (obstacles in model.shop.eph_recent_orders)
-      depends on model.shop.eph_recent_orders
+      depends on model.shop.eph_recent_orders (declared and not read by the SQL: model.shop.eph_recent_orders)
       setting extra_ctes — unsupported feature [artifact]: extra_ctes: [{"id":"model.shop.eph_recent_orders","sql":" __dbt__cte__eph_recent_orders as (\n\n\nSELECT\n  order_id,\n  customer_id,\n  amount_cents\nFROM `flowtract-fixture`.`raw`.`orders`\nWHERE ordered_at >= TIMESTAMP '2024-01-01 00:00:00+00'\n)"}]
-      declared dependency the SQL does not read — unsupported feature [analysis]: the dependency on model.shop.eph_recent_orders is declared and the SQL does not read it as a table. The conversion does not accept such a dependency. If it only orders the execution, nothing can be supplied for it in this version; if it is a model or a routine, an external contract has to name it
       table read without a declared dependency — cannot be determined [analysis]: the SQL of node flowtract-fixture.mart.orders_via_ephemeral reads flowtract-fixture.raw.orders, which is not among its declared dependencies
       constant in a form that is not accepted — unsupported feature [analysis]: the constant TIMESTAMP '2024-01-01 00:00:00+00' is not written in an accepted form: a plain number, string, TRUE, FALSE or NULL; DATE 'YYYY-MM-DD'; one CAST or SAFE_CAST of a plain constant to BOOL, INT64, FLOAT64, STRING or DATE; an array of these; or STRUCT(…) of these
       type TIMESTAMP — unsupported feature [analysis]: the analyzer's answer has the field timestamp_value in ValueProto, for which no rule exists

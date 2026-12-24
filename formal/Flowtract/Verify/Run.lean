@@ -492,17 +492,18 @@ def request (i : Input) : Request :=
 def kindOf (kind : String) : Dependency.NodeKind :=
   if kind = "table" then .table else if kind = "view" then .view else .other kind
 
-/-- The dependency graph of the closure, from the translation: every node with the tables
-its translated query reads, and the declared input tables as sources. (`Translate.step`
+/-- The dependency graph of the closure, from the translation: every node with the declared dependencies that are
+tables or views, the tables its translated query reads as its references, and the declared input tables as sources. (`Translate.step`
 has already compared what each query reads with the dependency information of the
 artifact.)
 
-意味: 変換の結果から作る、依存閉包の依存グラフ。各ノードは、変換したクエリが読むテーブルを依存先に
-持つ。宣言された外部入力テーブルがソース。（各クエリが読むテーブルと成果物の依存情報の照合は、
+意味: 変換の結果から作る、依存閉包の依存グラフ。各ノードは、成果物が宣言した依存先のうち、入力テーブルか閉包のノードで
+あるものを依存先に、変換したクエリが読むテーブルを参照に持つ。宣言された外部入力テーブルがソース。（各クエリが読むテーブルと成果物の依存情報の照合は、
 変換が済ませている。） -/
 def graphOf (t : Delivered) : Dependency.Graph :=
   { nodes := t.nodes.map fun n =>
-      { name := n.name, kind := kindOf n.kind, aliases := [], declaredDeps := n.reads,
+      { name := n.name, kind := kindOf n.kind, aliases := [],
+        declaredDeps := n.dependencies.filter fun d => (t.inputs.map (·.table)).contains d || (t.nodes.map (·.name)).contains d
         sqlRefs := n.reads, sqlDigest := n.definitionDigest }
     sources := t.inputs.map (·.table) }
 

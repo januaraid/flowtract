@@ -624,8 +624,8 @@ permits that failure.
 
 Exit codes of `translate`: 0 the conversion was delivered (never a verification
 result); 2 wrong use; 3 unusable input (whatever `read` refuses as such; an input table
-without a declared schema; a table the SQL mentions that is not a declared dependency,
-or a declared dependency the SQL does not read; a table name in another letter case; an
+without a declared schema; a table the SQL mentions that is not a declared dependency;
+a table name in another letter case; an
 output directory that is the project directory or lies inside something the run reads;
 a memory limit below the 1,024 MB the analyzer needs); 4 outside the supported range (whatever `read`
 refuses as such; an incremental table in the closure; a statement, type or function

@@ -309,7 +309,7 @@ def closureDiagnosis (g : Dependency.Graph) (C : List String) : String :=
     match g.find? n with
     | none => some ("node " ++ n ++ " is not in the dependency graph")
     | some node =>
-      match node.sqlRefs.findSome? (fun r =>
+      node.sqlRefs.findSome? fun r =>
           match g.resolve r with
           | none =>
             some (if (g.candidates r).isEmpty then
@@ -319,11 +319,7 @@ def closureDiagnosis (g : Dependency.Graph) (C : List String) : String :=
           | some x =>
             if x == n then some ("the query of node " ++ n ++ " reads its own table")
             else if node.declaredDeps.contains x then none
-            else some ("the SQL of node " ++ n ++ " reads " ++ x ++ ", which is not among its declared dependencies")) with
-      | some m => some m
-      | none =>
-        (node.declaredDeps.find? fun d => !node.allRefs.any fun r => g.resolve r == some d).map
-          fun d => "node " ++ n ++ " declares the dependency " ++ d ++ ", which its SQL does not read"
+            else some ("the SQL of node " ++ n ++ " reads " ++ x ++ ", which is not among its declared dependencies")
   match C.findSome? perNode with
   | some m => m
   | none => "the declared dependencies of the closure and the tables its SQL reads do not agree"
