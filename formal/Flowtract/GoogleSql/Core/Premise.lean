@@ -35,6 +35,8 @@ end
 def AggFn.sizes : AggFn → List SizeKind
   | .countStar | .count | .countDistinct => [.count]
   | .arrayAgg | .arrayAggBy .. => [.length]
+  | .of _ a => a.sizes
+  | .lib f => f.entry.sizes
   | _ => []
 
 def WinFn.sizes : WinFn → List SizeKind
@@ -198,7 +200,12 @@ theorem extErrs_sized {S : List SizeKind} (o : Except Err Table) : Sized S (Den.
 
 theorem AggFn.size_errs (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) (a : AggFn) :
     Sized a.sizes (a.run w s ord rows).errs := by
-  cases a <;> simp only [AggFn.run, AggFn.sizes]
+  induction a generalizing ord rows <;> simp only [AggFn.run, AggFn.sizes]
+  case of m a ih =>
+    split
+    · exact .single nofun
+    · exact ih _ _
+  case lib f => exact fun k hk => f.ok.sized _ _ k hk
   case countStar | count | countDistinct => exact sizeDen_sized _ _
   case sum => exact sumDen_sized _
   case min | max | anyValue | stringAgg => exact .nil

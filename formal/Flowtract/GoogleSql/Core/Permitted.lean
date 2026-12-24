@@ -75,7 +75,7 @@ theorem Rel.den_local {w w' : World} (he : w'.env = w.env) (db : Database) : ∀
       refine List.map_congr_left fun a _ => ?_
       rw [he]
       refine congrArg _ (funext fun i => funext fun rows => ?_)
-      cases a.1.fn <;> simp only [AggFn.run, h _ (s.under_at _ _)]
+      exact AggFn.run_same (h _ (s.under_at _ _))
     simp only [Rel.den, he, ha, ih _ (s.at 0) _ fun t ht => h t ht.at]
   | window part order f args q ih =>
     intro ch s out h
@@ -83,7 +83,7 @@ theorem Rel.den_local {w w' : World} (he : w'.env = w.env) (db : Database) : ∀
       funext j rows i
       unfold winRun
       cases f with
-      | whole a => cases a <;> simp only [WinFn.run, AggFn.run, h _ (s.under_at _ _)]
+      | whole a => exact AggFn.run_same (h _ (s.under_at _ _))
       | _ => simp only [WinFn.run, h _ (s.under_at _ _)]
     simp only [Rel.den, he, ha, ih _ (s.at 0) _ fun t ht => h t ht.at]
   | apply k n sub q ihs ih =>

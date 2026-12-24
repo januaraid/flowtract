@@ -191,7 +191,17 @@ theorem size_proper (k : SizeKind) (n : Nat) : Proper (sizeDen k n).errs := by
 
 theorem AggFn.run_proper (hw : w.Conforms D.contracts) {a : AggFn} {ts : List SqlType} {t : SqlType} (ha : a.type? D ts = some t)
     (s : Site) (ord : Shuffle Row) {rows : List Row} (h : ∀ r ∈ rows, r.Typed ts) : Proper (a.run w s ord rows).errs := by
-  cases a
+  induction a generalizing ts ord rows
+  case of m a ih =>
+    simp only [AggFn.type?] at ha
+    split at ha
+    · rename_i hm
+      simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
+      exact ih ha _ (AggMods.apply_typed fun r hr => h r ((ord.perm rows).mem_iff.1 hr))
+    · cases ha
+  case lib f =>
+    simp only [AggFn.type?] at ha
+    exact f.ok.proper ha fun r hr => h r ((ord.perm rows).mem_iff.1 hr)
   case ext f consts =>
     simp only [AggFn.type?] at ha
     split at ha

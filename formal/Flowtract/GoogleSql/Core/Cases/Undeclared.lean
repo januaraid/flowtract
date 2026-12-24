@@ -97,7 +97,7 @@ def summary : Closure := [("summary", .table (.agg [] [⟨.ext g [], [.col 0]⟩
 def nullSecond : Database := fun n => if n = "t" then some [[Value.int 1], [none]] else none
 def strict : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ a =>
   if a.rows.head? = some [none] then .error .external else .ok [[none]]⟩
-def reversed : Choice := .node { order := fun _ => ⟨List.reverse, List.reverse_perm⟩ } fun _ => .plain
+def reversed : Choice := .node { order := fun _ => { run := List.reverse, perm := List.reverse_perm } } fun _ => .plain
 
 /-- **The listing of a table does not say which row comes first**: also for a table that lists
 the NULL second the call may fail. -/

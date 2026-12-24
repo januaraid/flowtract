@@ -26,9 +26,9 @@ namespace Flowtract.GoogleSql.Core
 
 /-- A shuffle that treats `l'` as `sh` treats `l`. -/
 theorem Shuffle.exists_like {α : Type} (sh : Shuffle α) {l l' : List α} (h : l.Perm l') :
-    ∃ sh' : Shuffle α, sh'.run l' = sh.run l := by
+    ∃ sh' : Shuffle α, sh'.run l' = sh.run l ∧ sh'.free = sh.free := by
   classical
-  refine ⟨⟨fun x => if x = l' then sh.run l else sh.run x, fun x => ?_⟩, by simp⟩
+  refine ⟨⟨fun x => if x = l' then sh.run l else sh.run x, fun x => ?_, sh.free⟩, by simp⟩
   split
   · rename_i e; subst e; exact (sh.perm l).trans h
   · exact sh.perm x
@@ -87,7 +87,7 @@ theorem Rel.den_bag (h : db.BagEq db') : ∀ (q : Rel) (ch : Choice),
       | none => rw [e, e'] at this; exact this.elim
       | some t' =>
         rw [e, e'] at this
-        obtain ⟨sh, hs⟩ := (ch.here.order 0).exists_like this
+        obtain ⟨sh, hs, -⟩ := (ch.here.order 0).exists_like this
         refine ⟨.node { ch.here with order := fun _ => sh } ch.kid, fun s out => ?_⟩
         unfold Rel.den; rw [e, e']
         simp only [Choice.here] at hs ⊢; rw [hs]
@@ -254,9 +254,9 @@ contract says.
 **集計関数に許される値は、外部の集計も含めて、グループの行の並べ方によらない。** -/
 theorem AggFn.run_bag (h : rows.Perm rows') (a : AggFn) (ord : Shuffle Row) :
     ∃ ord', a.run w s ord' rows' = a.run w s ord rows := by
-  obtain ⟨ord', ho⟩ := ord.exists_like h
+  obtain ⟨ord', ho, hf⟩ := ord.exists_like h
   refine ⟨ord', ?_⟩
-  cases a <;> simp only [AggFn.run, ho]
+  cases a <;> simp only [AggFn.run, ho, hf, Shuffle.still]
   case countStar => rw [h.length_eq]
   case count => exact congrArg _ ((firstCol_perm h).filter _).length_eq.symm
   case countDistinct => exact congrArg _ (eraseDups_perm_length ((firstCol_perm h).filter _)).symm
@@ -289,13 +289,13 @@ theorem orderedCol_fixed {dirs : List Dir} {limit : Option Nat} (h : rows.Perm r
 **入力全体を読む外部の表関数に許される結果は、入力の行の並べ方によらない。** -/
 theorem tableRun_bag (h : rows.Perm rows') (f : Callee) (consts : Row) (ch : Choice) (i : Nat) :
     ∃ ch', tableRun w f consts ch' s i rows' = tableRun w f consts ch s i rows := by
-  obtain ⟨sh, hs⟩ := (ch.here.order i).exists_like h
+  obtain ⟨sh, hs, -⟩ := (ch.here.order i).exists_like h
   exact ⟨.node { order := fun _ => sh } ch.kid, by unfold tableRun; simp only [Choice.here] at hs ⊢; rw [hs]⟩
 
 /-- A window function, and LIMIT, see their rows in any order the order keys permit. -/
 theorem Den.sorted_bag {α : Type} {g g' : List α} (h : g.Perm g') (order : α → Row) (dirs : List Dir) (sh : Shuffle α) :
     ∃ sh', Den.sorted order dirs sh' g' = Den.sorted order dirs sh g :=
-  let ⟨sh', hs⟩ := sh.exists_like h
+  let ⟨sh', hs, _⟩ := sh.exists_like h
   ⟨sh', by unfold Den.sorted; rw [hs]⟩
 
 end

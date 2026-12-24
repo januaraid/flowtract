@@ -192,7 +192,13 @@ theorem oneValue_good (o : Except Err Table) : (oneValue o).Good := by
 
 theorem AggFn.run_good (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) (a : AggFn) :
     (a.run w s ord rows).Good := by
-  cases a
+  induction a generalizing ord rows
+  case of m a ih =>
+    simp only [AggFn.run]
+    split
+    · exact fun h => by simp at h
+    · exact ih _ _
+  case lib f => exact f.ok.good _ _
   case arrayAgg | arrayAggBy =>
     simp only [AggFn.run]
     split

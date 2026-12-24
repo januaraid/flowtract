@@ -348,16 +348,6 @@ structure Decls where
 
 def Decls.contract? (D : Decls) (f : Callee) : Option Contract := D.contracts.find? fun c => c.callee = f
 
-/-- Types whose values GROUP BY, DISTINCT, MIN, MAX and COUNT(DISTINCT) compare, and in which equal values are the same.
-FLOAT64 is left out: `0` and `-0` are equal there and NaN is equal to itself. So is INTERVAL: 1 month equals 30 days. -/
-def SqlType.groupable : SqlType → Bool
-  | .bool | .int64 | .string | .date | .timestamp | .numeric | .bignumeric | .bytes | .time | .datetime | .range _ => true
-  | _ => false
-
-def SqlType.isArray : SqlType → Bool
-  | .array _ => true
-  | _ => false
-
 /-- 意味: 集計関数の、引数の型に対する結果の型。 -/
 def AggFn.type? (D : Decls) (ts : List SqlType) : AggFn → Option SqlType
   | .countStar => if ts = [] then some .int64 else none
@@ -391,6 +381,8 @@ def AggFn.type? (D : Decls) (ts : List SqlType) : AggFn → Option SqlType
         | _ => none
       else none
     | none => none
+  | .of m a => if m.Accepts ts ∧ a.external = false then a.type? D (ts.take m.args) else none
+  | .lib f => f.entry.sig ts
 
 def WinFn.type? (D : Decls) (ts : List SqlType) : WinFn → Option SqlType
   | .rowNumber => if ts = [] then some .int64 else none
@@ -998,9 +990,16 @@ theorem firstCol_head {rows : List Row} {t : SqlType} {ts : List SqlType} (h : �
 
 theorem AggFn.run_typed (hw : w.Conforms D.contracts) {a : AggFn} {ts : List SqlType} {t : SqlType} (ha : a.type? D ts = some t)
     (s : Site) (ord : Shuffle Row) {rows : List Row} (h : ∀ r ∈ rows, r.Typed ts) : (a.run w s ord rows).Typed t := by
-  have ho : ∀ r ∈ ord.run rows, r.Typed ts := fun r hr => h r ((ord.perm rows).mem_iff.1 hr)
   have pure : ∀ {v : Value} {t : SqlType}, v.HasType t → (EDen.pure v).Typed t := fun h => ⟨h, fun h => nomatch h⟩
-  cases a <;> simp only [AggFn.type?] at ha
+  induction a generalizing ts ord rows <;> simp only [AggFn.type?] at ha <;>
+    have ho : ∀ r ∈ ord.run rows, r.Typed ts := fun r hr => h r ((ord.perm rows).mem_iff.1 hr)
+  case of m a ih =>
+    split at ha
+    · rename_i hm
+      simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
+      exact ih ha _ (AggMods.apply_typed ho)
+    · cases ha
+  case lib f => exact ⟨(f.ok.typed ha ho).1, (f.ok.typed ha ho).2⟩
   case ext f consts =>
     split at ha
     · rename_i c hc
@@ -1351,6 +1350,8 @@ theorem Rel.den_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
 def AggFn.Safe (D : Decls) (rows : List Row) : AggFn → Prop
   | .sum => InInt64 (posSum (nonNull (firstCol rows))) ∧ InInt64 (negSum (nonNull (firstCol rows)))
   | .ext f consts => ∀ c, D.contract? f = some c → ∀ rows' : List Row, rows'.Perm rows → ¬ c.fails ⟨consts, rows'⟩
+  | .of m a => ∀ rows' : List Row, rows'.Perm rows → a.Safe D (m.apply rows')
+  | .lib f => f.entry.safe rows
   | _ => True
 
 /-- 意味: ウィンドウ関数が失敗しないために、区画の引数の行について示すこと。 -/
@@ -1482,7 +1483,15 @@ theorem AggFn.Safe.errs (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
     intro k n; unfold sizeDen; split
     · exact .nil
     · intro e he; exact ⟨k, List.mem_singleton.1 he⟩
-  cases a
+  induction a generalizing ts ord rows
+  case of m a ih =>
+    simp only [AggFn.type?] at ha
+    split at ha
+    · rename_i hm
+      simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
+      exact ih ha _ (AggMods.apply_typed fun r hr => h r ((ord.perm rows).mem_iff.1 hr)) (hs _ (ord.perm rows))
+    · cases ha
+  case lib f => exact f.ok.safe ha h hs (ord.perm rows)
   case ext f consts =>
     simp only [AggFn.type?] at ha
     split at ha

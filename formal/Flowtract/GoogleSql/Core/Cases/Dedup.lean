@@ -71,7 +71,7 @@ def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .
 /-- Two versions of order 1 with the same date. -/
 def tied : Database := fun n => if n = "orders" then
   some [[Value.int 1, some (.date 5), some (.str "new")], [Value.int 1, some (.date 5), some (.str "paid")]] else none
-def back : Shuffle Row := ⟨List.reverse, List.reverse_perm⟩
+def back : Shuffle Row := { run := List.reverse, perm := List.reverse_perm }
 /-- The window sees the rows in the other order. -/
 def other : Choice := .node {} fun _ => .node {} fun _ => .node { order := fun _ => back } fun _ => .plain
 

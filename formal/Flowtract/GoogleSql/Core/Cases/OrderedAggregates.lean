@@ -24,7 +24,7 @@ def version (d : Int) (s : String) : Row := [Value.int 1, some (.date d), some (
 def table (rows : List Row) : Database := fun n => if n = "t" then some rows else none
 def world : World := ⟨⟨.ofDay 0 (by decide), .plain⟩, fun _ _ _ => .error .external⟩
 /-- The engine reads every list backwards. -/
-def back : Choice := .node { order := fun _ => ⟨List.reverse, List.reverse_perm⟩ } fun _ => .plain
+def back : Choice := .node { order := fun _ => { run := List.reverse, perm := List.reverse_perm } } fun _ => .plain
 
 /-- 題名: 日付が違えば、読む順序によらず、最新の状態と履歴が決まる -/
 theorem fixed : ∀ ch ∈ [Choice.plain, back],

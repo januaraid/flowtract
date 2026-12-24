@@ -1,6 +1,8 @@
 import Flowtract.GoogleSql.Core.Expr
 import Flowtract.GoogleSql.Core.Sort
 import Flowtract.GoogleSql.Core.Contract
+import Flowtract.GoogleSql.Core.Agg.Lib
+import Flowtract.GoogleSql.Core.Agg.Mods
 
 /-!
 # Flowtract.GoogleSql.Core.Rel — relational operators: rows, possible errors, early rows
@@ -51,10 +53,12 @@ namespace Flowtract.GoogleSql.Core
 
 /-! ## Choices -/
 
-/-- Some order of any list. -/
+/-- Some order of any list, and some value for it: the value an aggregate function gives of which only facts are known
+(`OpenAgg`). -/
 structure Shuffle (α : Type) where
   run : List α → List α
   perm : ∀ l, (run l).Perm l
+  free : List α → Value := fun _ => none
 
 /-- Some part of any list. -/
 structure Part where
@@ -63,7 +67,13 @@ structure Part where
 
 @[simp] theorem Part.nil (p : Part) : p.run [] = [] := List.sublist_nil.1 (p.sub [])
 
-instance {α : Type} : Inhabited (Shuffle α) := ⟨⟨id, fun _ => .refl _⟩⟩
+instance {α : Type} : Inhabited (Shuffle α) := ⟨{ run := id, perm := fun _ => .refl _ }⟩
+
+/-- The order the list has, with the same choice of values. -/
+def Shuffle.still {α : Type} (o : Shuffle α) : Shuffle α := { run := id, perm := fun _ => .refl _, free := o.free }
+
+@[simp] theorem Shuffle.still_run {α : Type} (o : Shuffle α) (l : List α) : o.still.run l = l := rfl
+@[simp] theorem Shuffle.still_free {α : Type} (o : Shuffle α) : o.still.free = o.free := rfl
 instance : Inhabited Part := ⟨⟨id, fun _ => .refl _⟩⟩
 
 /-- The choices at one operator: orders of kept and of early rows, parts of the rows that are
@@ -113,7 +123,7 @@ its keys. Rows with equal keys come in any order.
 引数を並べ替えのキーとして読む。`ext` は、契約を宣言した外部の集計関数。
 
 例: `ARRAY_AGG(status ORDER BY updated_on DESC LIMIT 1)` は、引数が `status` と `updated_on` の
-`arrayAggBy (some 1) [降順]`。 -/
+`arrayAggBy (some 1) [降順]`。`of m f` は、指定 `m` の付いた `f` の呼び出し。`lib` は、公式文書の、そのほかの集約関数。 -/
 inductive AggFn where
   | countStar
   | count
@@ -129,7 +139,16 @@ inductive AggFn where
   /-- STRING_AGG(x, sep ORDER BY k… LIMIT n) of STRING. -/
   | stringAgg (sep : String) (limit : Option Nat) (dirs : List Dir)
   | ext (f : Callee) (consts : Row)
+  /-- A call with modifiers: the argument rows are what `AggMods.apply` leaves. Not for external functions. -/
+  | of (m : AggMods) (a : AggFn)
+  | lib (f : AggLib)
   deriving DecidableEq
+
+/-- 意味: 契約を宣言した外部の集約関数であること。 -/
+def AggFn.external : AggFn → Bool
+  | .ext .. => true
+  | .of _ a => a.external
+  | _ => false
 
 /-- Window functions over the ordered partition.
 
@@ -397,45 +416,6 @@ end Den
 
 /-! ## Aggregates and window functions on argument rows -/
 
-/-- The first column. -/
-def firstCol (rows : List Row) : List Value := rows.map (·.headD none)
-
-def nonNull (vs : List Value) : List Value := vs.filter (·.isSome)
-
-def intOf : Value → Int
-  | some (.int i) => i
-  | _ => 0
-
-def Value.isInt : Value → Bool
-  | some (.int _) => true
-  | _ => false
-
-def sumInt (vs : List Value) : Int := (vs.map intOf).sum
-
-/-- The sums of the positive and of the negative values: every sum the engine may form on the
-way, in whatever order and grouping, lies between them. -/
-def posSum (vs : List Value) : Int := (vs.map fun v => max (intOf v) 0).sum
-def negSum (vs : List Value) : Int := (vs.map fun v => min (intOf v) 0).sum
-
-/-- SUM of INT64: NULL without a non-NULL value. The documentation says that SUM fails on
-overflow; it does not say whether an intermediate sum may overflow where the result does not.
-So the error is permitted whenever some order of adding could overflow.
-
-意味: INT64 の合計。NULL でない値が無ければ NULL。足す順序によって途中で桁あふれしうるなら、エラーが起こりうる。 -/
-def sumDen (vs : List Value) : EDen :=
-  let xs := nonNull vs
-  if xs.any (!·.isInt) then ⟨none, false, [.typeMismatch]⟩
-  else if xs.isEmpty then .pure none
-  else
-    ⟨if InInt64 (sumInt xs) then some (.int (sumInt xs)) else none, decide (InInt64 (sumInt xs)),
-      if InInt64 (posSum xs) ∧ InInt64 (negSum xs) then [] else [.overflow]⟩
-
-/-- A number of rows as an INT64. -/
-def sizeDen (k : SizeKind) (n : Nat) : EDen :=
-  if InInt64 n then .pure (some (.int n)) else ⟨none, false, [.size k]⟩
-
-def extreme (le : Value → Value → Bool) (vs : List Value) : Value := (sortBy le (nonNull vs)).headD none
-
 /-- The outcome of an external call that gives one value. Every failure of an external call is
 the error `external`, whatever the world calls it. -/
 def oneValue : Except Err Table → EDen
@@ -443,24 +423,11 @@ def oneValue : Except Err Table → EDen
   | .ok _ => ⟨none, false, [.typeMismatch]⟩
   | .error _ => ⟨none, false, [.external]⟩
 
-/-- The values of the first column in the order of the other columns, at most `limit`. -/
-def orderedCol (dirs : List Dir) (limit : Option Nat) (rows : List Row) : List Value :=
-  let vs := firstCol (sortBy (fun a b => keysLe dirs a.tail b.tail) rows)
-  match limit with
-  | some n => vs.take n
-  | none => vs
-
-/-- The texts with the separator between them; NULL if there is none. -/
-def joinText (sep : String) (vs : List Value) : Value :=
-  match vs.filterMap fun v => match v with
-    | some (.str t) => some t
-    | _ => none with
-  | [] => none
-  | t :: ts => some (.str (ts.foldl (fun a b => a ++ sep ++ b) t))
-
 /-- 意味: 集計関数の値。引数の行の集まりに対して 1 つの値を返す。行の順序で値が変わりうる関数は、エンジンの選ぶ
 順序 `ord` で行を見る。 -/
 def AggFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) : AggFn → EDen
+  | .of m a => if a.external then ⟨none, false, [.typeMismatch]⟩ else a.run w s ord.still (m.apply (ord.run rows))
+  | .lib f => f.entry.run (ord.free (ord.run rows)) (ord.run rows)
   | .countStar => sizeDen .count rows.length
   | .count => sizeDen .count (nonNull (firstCol rows)).length
   | .countDistinct => sizeDen .count (nonNull (firstCol rows)).eraseDups.length
@@ -478,6 +445,25 @@ def AggFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) : Agg
   | .stringAgg sep limit dirs => .pure (joinText sep (orderedCol dirs limit
       ((ord.run rows).filter fun r => (r.headD none).isSome)))
   | .ext f consts => oneValue (w.ext s f ⟨consts, ord.run rows⟩)
+
+/-- Only an external aggregate reads the world. -/
+theorem AggFn.run_world {w w' : World} {s s' : Site} : ∀ {a : AggFn} {ord : Shuffle Row} {rows : List Row}, a.external = false →
+    a.run w s ord rows = a.run w' s' ord rows
+  | .of m a, ord, rows, h => by
+    simp only [AggFn.external] at h
+    simp only [AggFn.run, h, Bool.false_eq_true, ↓reduceIte]
+    exact AggFn.run_world h
+  | .ext .., _, _, h => nomatch h
+  | .countStar, _, _, _ | .count, _, _, _ | .countDistinct, _, _, _ | .sum, _, _, _ | .min, _, _, _ | .max, _, _, _ | .anyValue, _, _, _
+  | .arrayAgg, _, _, _ | .arrayAggBy .., _, _, _ | .stringAgg .., _, _, _ | .lib _, _, _, _ => rfl
+
+/-- The value depends on the world only through the answers at the site. -/
+theorem AggFn.run_same {w w' : World} {s : Site} (h : w'.ext s = w.ext s) {a : AggFn} {ord : Shuffle Row} {rows : List Row} :
+    a.run w' s ord rows = a.run w s ord rows := by
+  cases ha : a.external
+  · exact AggFn.run_world ha
+  · cases a <;> first | (cases ha; done) | simp only [AggFn.run, h]
+    simp only [AggFn.external] at ha; simp only [ha, ↓reduceIte]
 
 /-- 意味: ウィンドウ関数の値。順に並べた区画の引数の行と、その中の位置に対して 1 つの値を返す。 -/
 def WinFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) (i : Nat) : WinFn → EDen
