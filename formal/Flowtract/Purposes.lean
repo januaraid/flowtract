@@ -91,7 +91,7 @@ def goals : List Purpose := [
     requirements := [{ id := "REQ-19" }, { id := "REQ-20" }, { id := "REQ-28" }, { id := "REQ-30" }] },
   { id := "G6-2", kind := "means", title := "利用者の OS のまま、追加の環境を求めずに動かす", parent := "G6",
     description := { summary := "業務で使う環境は利用者ごとに違い、別の OS の層やビルド環境の用意を求めると、使える場面が狭まる。Windows・macOS・Linux のそれぞれで、同じ解釈と同じ結果で動かす（公式に対応するのは、Windows x86_64、Linux x86_64、macOS arm64 である）。" },
-    requirements := [{ id := "REQ-48" }] }]
+    requirements := [{ id := "REQ-48" }, { id := "REQ-54" }] }]
 
 /-- The structured description of Flowtract's own catalog (named by `project` in `flowtract.toml`).
 

@@ -227,10 +227,18 @@ inductive Operation where
   意味: プロジェクトを、この実行ファイルのリリースに合わせる方法を報告する操作。`--apply yes` のときだけ、
   形式パッケージの要求の `rev` の行（以前の形の `subDir` の行）と `lean-toolchain` を書き換え、ほかは変えない。 -/
   | upgrade
+  /-- Make the Lean toolchain of this release available on the computer (`Flowtract.Provision`), once,
+  after Flowtract was unpacked. The only operation that is there to fetch something: it starts `elan` or
+  `curl` for one archive named in this specification. It writes into Flowtract's own directory for the
+  user, or lets elan write this one toolchain; it reads and changes no project.
+
+  意味: このリリースが使う Lean のツールチェーンを、計算機に用意する操作。導入の後に 1 回行う。何かを取得する
+  ための操作は、これだけである。使えるものが既にあれば、何もしない。プロジェクトは読まず、変えない。 -/
+  | setup
   deriving DecidableEq, Repr
 
 def Operation.all : List Operation :=
-  [.describe, .instruct, .check, .verify, .read, .translate, .assess, .docs, .docsSite, .init, .upgrade]
+  [.describe, .instruct, .check, .verify, .read, .translate, .assess, .docs, .docsSite, .init, .upgrade, .setup]
 
 theorem Operation.mem_all (o : Operation) : o ∈ Operation.all := by
   cases o <;> simp [Operation.all]
@@ -250,6 +258,7 @@ def Operation.name : Operation → String
   | .docsSite => "docs-site"
   | .init => "init"
   | .upgrade => "upgrade"
+  | .setup => "setup"
 
 /-- 意味: コマンドラインで指定できるオプションの種類（フレームワーク、方言、実行エンジン、
 プロジェクト、仕様のディレクトリ、対象、出力先、資源の上限など）。
@@ -406,6 +415,16 @@ inductive Opt where
   意味: 診断の代わりに、その集計を出すオプション（`assess` だけ）。`counts` は件数つき、`presence` は
   機能の有無だけ。集計は、決まった語彙だけから作る。例: `--summary presence`。 -/
   | summary
+  /-- Only show what `setup` would do (`setup` only). Its only value is `yes`.
+
+  意味: `setup` が何をするかを示すだけで、何も取得せず、何も書かないようにするオプション。値は `yes` だけ。 -/
+  | plan
+  /-- An archive of the toolchain that was fetched before (`setup` only): it is compared with the
+  SHA-256 this release names, and used instead of fetching one.
+
+  意味: 前もって取得しておいた、ツールチェーンの書庫のファイルを指定するオプション（`setup` だけ）。
+  例: `--archive lean-4.36.0-linux.tar.zst`。 -/
+  | archive
   deriving DecidableEq, Repr
 
 def Opt.all : List Opt :=
@@ -413,7 +432,7 @@ def Opt.all : List Opt :=
    .compiledFullRefresh, .requirements,
    .target, .task,
    .artifact, .format, .baseline, .results, .catalogs, .out, .saveResult, .overwrite,
-   .timeLimit, .memoryLimit, .moduleName, .apply, .metadata, .summary]
+   .timeLimit, .memoryLimit, .moduleName, .apply, .metadata, .summary, .plan, .archive]
 
 theorem Opt.mem_all (o : Opt) : o ∈ Opt.all := by
   cases o <;> simp [Opt.all]
@@ -446,6 +465,8 @@ def Opt.name : Opt → String
   | .apply => "apply"
   | .metadata => "metadata"
   | .summary => "summary"
+  | .plan => "plan"
+  | .archive => "archive"
 
 theorem Operation.name_inj (a b : Operation) (h : a.name = b.name) : a = b := by
   cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
@@ -480,6 +501,7 @@ def Operation.required : Operation → List Opt
   | .docsSite => [.catalogs, .out]
   | .init => [.out]
   | .upgrade => [.project]
+  | .setup => []
 
 /-- Options that may be given in addition. -/
 def Operation.optional : Operation → List Opt
@@ -505,6 +527,7 @@ def Operation.optional : Operation → List Opt
   | .docsSite => [.overwrite]
   | .init => [.moduleName, .format]
   | .upgrade => [.apply, .format]
+  | .setup => [.plan, .archive, .timeLimit, .format]
 
 def Operation.allowed (o : Operation) : List Opt := o.required ++ o.optional
 
@@ -679,7 +702,7 @@ def valueOk (o : Opt) (v : String) : Bool :=
     | .task => (parseTask v).isSome
     | .artifact => (parseArtifact v).isSome
     | .summary => (parseSummary v).isSome
-    | .overwrite | .apply => v == "yes"
+    | .overwrite | .apply | .plan => v == "yes"
     | .moduleName => moduleNameOk v
     | .timeLimit | .memoryLimit => (parseLimit v).isSome
     | _ => true
@@ -1952,6 +1975,7 @@ the tables do not say. Fixed sentences.
 def usageNotes : List String :=
   ["--out names a directory, not a file (in `translate` too), and so does --save-result of `verify`.",
    "Flowtract itself does not modify its input files, writes outside its build area `.flowtract` only into the output directory that is named (and, for `upgrade --apply yes` only, `lakefile.toml` and `lean-toolchain` of the named project), replaces an existing file there only with the explicit option or by generating again a generated file nobody changed (`init` never replaces one), communicates with nothing outside, and neither connects to a database nor runs SQL.",
+   "`setup` is the operation that has something fetched: it starts elan or curl for the one Lean toolchain of this release, and writes into Flowtract's own directory for the user (the environment variable FLOWTRACT_HOME, otherwise `flowtract` in the local application data on Windows and `.local/share/flowtract` in the home directory elsewhere), or lets elan write that toolchain. It reads and changes no project, and `--plan yes` only shows what it would do.",
    "The operations check and verify let Lean elaborate and check the Lean code of the specification and of the proofs; docs runs the model generator, which loads the compiled Lean modules of the project. Flowtract does not restrict the side effects of that code and requires no isolation mechanism. Run these operations only on code you trust, or inside an isolated environment that you or your organization prepare.",
    "Isolation of the environment and logical soundness of proofs are different matters: the kernel check and the audit of axioms are applied in every environment.",
    "The default resource limits are provisional. Exceeding a limit or an interruption ends the run with exit code 5; it is neither a failed requirement nor a counterexample."]

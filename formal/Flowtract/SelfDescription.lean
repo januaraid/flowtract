@@ -119,7 +119,8 @@ def builtForms : List String :=
    "check --artifact requirement: --project [--target]; check --artifact proof and verify: with a pipeline, as instruct --task prove.",
    "--requirements (a specification outside the project): 4 in check, instruct and verify.",
    "assess: --compiled and the three axes; [--target] for one table with its dependency closure, the whole project otherwise; [--metadata <file>] and [--project] for the schemas of the external input tables; [--summary counts|presence]. Needs no requirement and no proof.",
-   "init: --out [--name]; upgrade: --project [--apply yes]."]
+   "init: --out [--name]; upgrade: --project [--apply yes].",
+   "setup: [--plan yes] [--archive <file>] [--time-limit <seconds>]. Run it once after unpacking Flowtract, on a computer without the Lean toolchain; describe itself needs that toolchain."]
 
 /-- The functions and operators the reader accepts, in the words of SQL: the names of the
 tables the conversion uses (`GoogleSql.Tree.lazyNames`, `GoogleSql.Tree.tableNames`).
@@ -266,6 +267,9 @@ private def pipe : List (String × String) :=
 #guard built "init" [("out", "o")]
 #guard built "init" [("out", "o"), ("name", "Shop")]
 #guard built "upgrade" [("project", "p"), ("apply", "yes")]
+#guard built "setup" []
+#guard built "setup" [("plan", "yes")]
+#guard built "setup" [("archive", "a")]
 
 def message : String :=
   "DESCRIPTION OF THE COMMAND LINE AND OF THE WORK; NOTHING WAS READ, VERIFIED OR CHECKED."

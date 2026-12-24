@@ -33,14 +33,13 @@ use crate::bounded::{self, Stopped, Watched};
 use crate::read::{options_of, stable_input_document};
 use crate::translate::{bundle, bundle_document, command_line, constant_document, failed, final_step, hex, obj, protocol_of, refused, schema_modules, schemas, values, Answers, Run, Tools};
 use crate::workspace::{self, Workspace};
-use crate::{shown, toolchain, Outcome};
+use crate::{shown, Outcome};
 
 /// What `assess` does and what it does not say, as stated in the usage text.
 pub const ASSESS_BOUNDARY: &str = "assess: diagnoses how far a compiled project, or one target with its dependency closure, lies within the supported range, before any requirement or proof exists. It reads the compiled artifacts as read does and the metadata file, runs the analyzer module built into this program on the compiled SQL, and prints a diagnosis; it verifies nothing, and exit code 0 is not a verification result. It writes no file and connects to nothing. Only with --project does it build Lean modules (those that declare the schemas, as translate does, in the build area of that project; elan may then fetch a missing toolchain). The diagnosis names tables and quotes messages about the SQL; the output of --summary is made from a fixed vocabulary and numbers only.";
 
 const PROGRAM: &str = "diagnosis flowtract-translate --assess";
 const STEP_SCHEMA: &str = "flowtract-assess-step/1";
-const NOTHING: &str = "nothing was built and nothing was diagnosed";
 
 /// `flowtract assess`.
 pub fn assess(args: &[String], tools: &Tools) -> Outcome {
@@ -49,9 +48,6 @@ pub fn assess(args: &[String], tools: &Tools) -> Outcome {
         Ok(o) => o,
         Err(o) => return o,
     };
-    if let Err(o) = toolchain::fetch_if_missing(&options, started, NOTHING) {
-        return o;
-    }
     let run = match command_line(&options, &["--check-options", "assess"], tools, started) {
         Ok(r) => r,
         Err(o) => return o,

@@ -15,25 +15,19 @@
 //! **Where it is looked for**, in this order; the first directory that fits is used:
 //! 1. the toolchains of elan (`$ELAN_HOME`, otherwise `.elan` in the home directory of the user);
 //! 2. for every absolute directory of `PATH` that has a `lean`: the toolchains of the elan this launcher belongs
-//!    to, and the toolchain this `lean` itself lies in.
+//!    to, and the toolchain this `lean` itself lies in;
+//! 3. Flowtract's own place, where `flowtract setup` puts one (`own_place`).
 //!
 //! A directory fits if its `include/lean/version.h` states the version and it has the shared library. Nothing
 //! is started and nothing is fetched for the search. If no directory fits, the program is not started, and the
-//! message says how to install the toolchain (exit code 5, a problem of the environment).
+//! message names `flowtract setup` and says how to install the toolchain by hand (exit code 5, a problem of the
+//! environment). `flowtract setup` (`crate::provision`) is the only operation that has it fetched.
 //!
-//! **A toolchain that is not installed yet** (`fetch_if_missing`). The operations that start `lake` in the Lean
-//! project anyway (`verify`, `check`, `instruct`, `translate`, and `assess` with `--project`) first start `lake --version` for the toolchain
-//! above: an elan on `PATH` then fetches it, as it does for every project that names a toolchain for the first
-//! time, so that a fresh clone needs no step of its own. It runs under the limits of the command line, as a part
-//! of the run. Whether the command line is right is judged by a Lean program, which cannot run before: so a
-//! fetch is made only if `--project` names a directory with a `flowtract.toml`, and another mistake in the
-//! command line is reported after it. If the toolchain is still missing afterwards, the run ends with what the
-//! started program said. `read`, `docs`, `import-bq-schema` and `assess` without
-//! `--project` start nothing through elan and fetch nothing:
-//! `docs` names the toolchain to the programs it starts as `LEAN_SYSROOT` (`as_sysroot`), so that they do not
-//! ask a `lean` for it, which could make elan fetch the toolchain the project names; and where `docs --results`
-//! needs the answer of `lake`, it starts the `lake` that lies in the toolchain above (`own_lake`), and none if
-//! the project names another toolchain.
+//! **The `lake` of this toolchain** (`own_lake`) is started, instead of the one on `PATH`, where the toolchain is
+//! Flowtract's own or `PATH` has no `lake` (`lake_for_build`), and always where `docs --results` needs the answer
+//! of `lake`: it is never the launcher of elan, and it is not started if the project names another toolchain.
+//! `docs` names the toolchain to the programs it starts as `LEAN_SYSROOT` (`as_sysroot`), so that they do not ask
+//! a `lean` for it, which could make elan fetch the toolchain the project names.
 //!
 //! **A toolchain that is damaged.** A directory that states the version and lacks the library is named as such. A
 //! program that ends in the way the loader of the system reports a library it could not load (`not_loaded`) is
@@ -51,15 +45,13 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::sync::OnceLock;
-use std::time::Instant;
 
-use crate::bounded::{self, Ended};
-use crate::Outcome;
+use crate::bounded;
 
 /// The toolchain the Lean programs of this version are built with, as a `lean-toolchain` file names it.
 const TOOLCHAIN_FILE: &str = include_str!("../../../formal/lean-toolchain");
 
-fn toolchain_name() -> &'static str {
+pub(crate) fn toolchain_name() -> &'static str {
     TOOLCHAIN_FILE.trim()
 }
 
@@ -116,11 +108,15 @@ enum Found {
     Nothing,
 }
 
-/// The search of the head comment.
-fn search(name: &str, elan_home: Option<PathBuf>, path: &[PathBuf]) -> Found {
+/// The name elan gives the directory of a toolchain, and the name of the directory in Flowtract's own place.
+fn directory_of(name: &str) -> String {
+    name.replace('/', "--").replace(':', "---")
+}
+
+/// The search of the head comment. `own`: Flowtract's own place for it.
+fn search(name: &str, elan_home: Option<PathBuf>, path: &[PathBuf], own: Option<PathBuf>) -> Found {
     let version = name.rsplit_once(":v").map_or(name, |(_, v)| v);
-    // the name elan gives the directory of a toolchain
-    let directory = name.replace('/', "--").replace(':', "---");
+    let directory = directory_of(name);
     let mut places: Vec<PathBuf> = elan_home.into_iter().filter(|h| h.is_absolute()).map(|h| h.join("toolchains").join(&directory)).collect();
     for d in path.iter().filter(|d| d.is_absolute()) {
         let lean = d.join(format!("lean{}", std::env::consts::EXE_SUFFIX));
@@ -132,6 +128,7 @@ fn search(name: &str, elan_home: Option<PathBuf>, path: &[PathBuf]) -> Found {
         let real = lean.canonicalize().map(|l| PathBuf::from(crate::shown(&l)));
         places.extend(real.ok().and_then(|l| Some(l.parent()?.parent()?.to_path_buf())));
     }
+    places.extend(own);
     let mut found = Found::Nothing;
     for prefix in places.into_iter().filter(|p| states(p, version)) {
         let (dir, library) = library(&prefix);
@@ -154,69 +151,67 @@ fn search_path() -> Vec<PathBuf> {
     std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default()
 }
 
-/// Why there is no toolchain to use.
-struct Wrong {
-    /// What is wrong and what to do.
-    message: String,
-    /// No such toolchain is there at all, so that elan would fetch it.
-    missing: bool,
+/// The directory of Flowtract's own files for the user, where `flowtract setup` puts the toolchain: the
+/// environment variable `FLOWTRACT_HOME`, otherwise `flowtract` in the local application data of the user on
+/// Windows and `.local/share/flowtract` in the home directory elsewhere. `Err`: why there is none.
+pub(crate) fn flowtract_home() -> Result<PathBuf, String> {
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(home) = set("FLOWTRACT_HOME") {
+        return if home.is_absolute() { Ok(home) } else { Err("the environment variable FLOWTRACT_HOME does not name an absolute path".into()) };
+    }
+    let base = if cfg!(windows) { set("LOCALAPPDATA") } else { std::env::home_dir().map(|h| h.join(".local").join("share")) };
+    base.filter(|b| b.is_absolute()).map(|b| b.join("flowtract")).ok_or_else(|| "the environment names no home directory of the user".into())
 }
 
-/// The toolchain; once found, it is not looked for again.
-fn toolchain() -> Result<&'static Path, Wrong> {
+/// Where `flowtract setup` puts the toolchain.
+pub(crate) fn own_place(home: &Path) -> PathBuf {
+    home.join("toolchains").join(directory_of(toolchain_name()))
+}
+
+/// The program elan, and the directory it keeps this toolchain in, if there is one (whatever its state).
+pub(crate) fn elan() -> (Option<PathBuf>, Option<PathBuf>) {
+    let name = format!("elan{}", std::env::consts::EXE_SUFFIX);
+    let home = elan_home().filter(|h| h.is_absolute());
+    let program = home.iter().map(|h| h.join("bin")).chain(search_path().into_iter().filter(|d| d.is_absolute())).map(|d| d.join(&name)).find(|p| p.is_file());
+    let held = home.map(|h| h.join("toolchains").join(directory_of(toolchain_name()))).filter(|d| d.symlink_metadata().is_ok());
+    (program, held)
+}
+
+fn look() -> Found {
+    search(toolchain_name(), elan_home(), &search_path(), flowtract_home().ok().map(|h| own_place(&h)))
+}
+
+/// The toolchain as it is found now (`flowtract setup` looks before and after it acts).
+pub(crate) fn found_now() -> Option<PathBuf> {
+    match look() {
+        Found::Toolchain(prefix) => Some(prefix),
+        _ => None,
+    }
+}
+
+/// The toolchain; once found, it is not looked for again. `Err`: what is wrong and what to do.
+fn toolchain() -> Result<&'static Path, String> {
     static FOUND: OnceLock<PathBuf> = OnceLock::new();
     if let Some(prefix) = FOUND.get() {
         return Ok(prefix);
     }
-    let path = search_path();
-    let wrong = match search(toolchain_name(), elan_home(), &path) {
-        Found::Toolchain(prefix) => return Ok(FOUND.get_or_init(|| prefix)),
-        Found::WithoutLibrary => {
-            let message = format!("the Lean toolchain {}, whose shared libraries the programs of Flowtract use, was found without its shared library: it is not complete. {}", toolchain_name(), again());
-            return Err(Wrong { message, missing: false });
-        }
-        Found::Nothing => format!("the Lean toolchain {}, whose shared libraries the programs of Flowtract use, is not installed (looked for among the toolchains of elan and for a `lean` of this version on PATH)", toolchain_name()),
-    };
-    let elan = format!("elan{}", std::env::consts::EXE_SUFFIX);
-    let has_elan = elan_home().into_iter().map(|h| h.join("bin")).chain(path).any(|d| d.join(&elan).is_file());
-    let first = if has_elan { "" } else { " elan, the manager of Lean toolchains, was not found either: install it first (https://github.com/leanprover/elan)." };
-    Err(Wrong { message: format!("{}.{} Install the toolchain once with `elan toolchain install {}`", wrong, first, toolchain_name()), missing: true })
+    match look() {
+        Found::Toolchain(prefix) => Ok(FOUND.get_or_init(|| prefix)),
+        Found::WithoutLibrary => Err(format!("the Lean toolchain {}, whose shared libraries the programs of Flowtract use, was found without its shared library: it is not complete. {}", toolchain_name(), again())),
+        Found::Nothing => Err(format!(
+            "the Lean toolchain {0}, whose shared libraries the programs of Flowtract use, is not installed (looked for among the toolchains of elan, for a `lean` of this version on PATH, and where `flowtract setup` puts it). Run `flowtract setup` once: it has the toolchain fetched and changes nothing else (`flowtract setup --plan yes` only shows what it would do). By hand, with elan (https://github.com/leanprover/elan): `elan toolchain install {0}`",
+            toolchain_name()
+        )),
+    }
 }
 
 /// How a damaged toolchain is installed again.
 fn again() -> String {
-    format!("Install it again: `elan toolchain uninstall {0}`, then `elan toolchain install {0}`", toolchain_name())
-}
-
-/// Has elan fetch the toolchain if it is not installed (head comment): `Err` is the end of the run. `options`:
-/// the options as typed, of a run that began at `started`; `nothing`: what a stopped run did not do.
-pub(crate) fn fetch_if_missing(options: &[(String, String)], started: Instant, nothing: &str) -> Result<(), Outcome> {
-    let project = options.iter().find(|(k, _)| k == "project").is_some_and(|(_, p)| Path::new(p).join("flowtract.toml").is_file());
-    if !project || !toolchain().is_err_and(|w| w.missing) {
-        return Ok(());
-    }
-    let limits = crate::read::limits_of(options);
-    let mut lake = Command::new("lake");
-    // (the variable by which elan is told the toolchain; a `lake` that is not a launcher of elan ignores it)
-    lake.arg("--version").env("ELAN_TOOLCHAIN", toolchain_name());
-    eprintln!("the Lean toolchain {} is not installed: `lake` is started for it, through which elan fetches a toolchain (this can take some minutes)", toolchain_name());
-    let ended = bounded::run(lake, Vec::new(), Some(&limits.bounds(started)));
-    let Err(wrong) = toolchain() else {
-        return Ok(());
-    };
-    let seen = match ended {
-        Ok(Ended::Stopped(by)) => return Err(limits.interrupted(by, &format!("while the Lean toolchain {} was being fetched: {}", toolchain_name(), nothing))),
-        Err(e) => format!("`lake`, through which elan would fetch it, could not be started ({})", e),
-        Ok(Ended::Exited { status, stderr, .. }) => {
-            let end = status.code().map_or_else(|| bounded::without_code(&status), |c| format!("ended with {}", c));
-            format!("`lake --version` was started so that elan fetches it, and {}; it said: {}", end, last_lines(&stderr))
-        }
-    };
-    Err(Outcome::Failed(format!("{}. What was tried: {}; {}", wrong.message, seen, nothing)))
+    format!("Install it again: `flowtract setup`; if elan installed it: `elan toolchain uninstall {0}`, then `elan toolchain install {0}`", toolchain_name())
 }
 
 /// The last lines a program wrote, without the home directory of the user.
-fn last_lines(said: &[u8]) -> String {
+pub(crate) fn last_lines(said: &[u8]) -> String {
     let said = String::from_utf8_lossy(said);
     let lines: Vec<&str> = said.split(['\n', '\r']).map(str::trim).filter(|l| !l.is_empty()).collect();
     let text = lines[lines.len().saturating_sub(6)..].join(" / ");
@@ -230,7 +225,7 @@ fn last_lines(said: &[u8]) -> String {
 }
 
 fn libraries() -> Result<PathBuf, NotStarted> {
-    toolchain().map(|prefix| library(prefix).0).map_err(|w| NotStarted::Toolchain(w.message))
+    toolchain().map(|prefix| library(prefix).0).map_err(NotStarted::Toolchain)
 }
 
 /// The `lake` of the toolchain itself (never the launcher of elan, which fetches what is missing), for the
@@ -240,14 +235,13 @@ pub(crate) fn own_lake(dir: &Path) -> Result<Command, String> {
     let named = std::fs::read_to_string(dir.join("lean-toolchain")).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
     if let Some(named) = named.filter(|n| n != toolchain_name()) {
         return Err(format!(
-            "lean-toolchain of the project names {}, and this version of Flowtract reads compiled modules of {} only: nothing was started and nothing was fetched. Name {} there (installed once with `elan toolchain install {}`), compile the project again and verify again",
+            "lean-toolchain of the project names {}, and this version of Flowtract reads compiled modules of {} only: nothing was started and nothing was fetched. Name {} there, compile the project again and verify again",
             named,
-            toolchain_name(),
             toolchain_name(),
             toolchain_name()
         ));
     }
-    let prefix = toolchain().map_err(|w| w.message)?;
+    let prefix = toolchain()?;
     let bin = prefix.join("bin");
     let own_lake = bin.join(format!("lake{}", std::env::consts::EXE_SUFFIX));
     let mut cmd = Command::new(&own_lake);
@@ -257,6 +251,17 @@ pub(crate) fn own_lake(dir: &Path) -> Result<Command, String> {
         cmd.env_remove(other);
     }
     Ok(cmd)
+}
+
+/// The `lake` that builds the project `dir`: the one on `PATH`, as before, except where the toolchain is
+/// Flowtract's own or `PATH` has none (head comment). `Err`: as for `own_lake`.
+pub(crate) fn lake_for_build(dir: &Path) -> Result<Command, String> {
+    let own = flowtract_home().ok().map(|h| own_place(&h));
+    let lake = format!("lake{}", std::env::consts::EXE_SUFFIX);
+    match toolchain() {
+        Ok(prefix) if own.is_some_and(|o| o == prefix) || !search_path().iter().any(|d| d.join(&lake).is_file()) => own_lake(dir),
+        _ => Ok(Command::new("lake")),
+    }
 }
 
 /// Names the toolchain to a Lean program that looks for one, so that it does not ask a `lean` (head comment). If
@@ -386,7 +391,7 @@ mod tests {
         make(&work.join("other"), "1.2.30", true);
         write(work.join("elan/bin").join(format!("lean{}", std::env::consts::EXE_SUFFIX)), "");
 
-        let find = |home: Option<&str>, path: &[&str]| search(name, home.map(|h| work.join(h)), &path.iter().map(|p| work.join(p)).collect::<Vec<_>>());
+        let find = |home: Option<&str>, path: &[&str]| search(name, home.map(|h| work.join(h)), &path.iter().map(|p| work.join(p)).collect::<Vec<_>>(), None);
         assert_eq!(find(Some("elan"), &["own/bin"]), good.clone(), "the toolchains of elan come first");
         assert_eq!(find(Some("wrong"), &[]), Found::Nothing, "another version under the name");
         assert_eq!(find(Some("partial"), &[]), Found::WithoutLibrary, "no shared library");
@@ -394,7 +399,8 @@ mod tests {
         assert_eq!(find(None, &["other/bin", "own/bin"]), own.clone(), "a toolchain on PATH, another version before it");
         assert_eq!(find(Some("partial"), &["own/bin"]), own, "a complete toolchain after an incomplete one");
         assert_eq!(find(None, &["other/bin"]), Found::Nothing);
-        assert_eq!(search(name, Some(PathBuf::from("elan")), &[PathBuf::from("."), PathBuf::new()]), Found::Nothing, "relative places are not looked at");
+        assert_eq!(search(name, Some(work.join("partial")), &[], Some(work.join("own"))), own, "Flowtract's own place");
+        assert_eq!(search(name, Some(PathBuf::from("elan")), &[PathBuf::from("."), PathBuf::new()], None), Found::Nothing, "relative places are not looked at");
         let _ = std::fs::remove_dir_all(&work);
     }
 

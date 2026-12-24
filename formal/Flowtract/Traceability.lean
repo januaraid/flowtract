@@ -21,6 +21,7 @@ import Flowtract.Examples.Incremental
 import Flowtract.Obligations
 import Flowtract.Effects
 import Flowtract.Setup
+import Flowtract.Provision
 import Flowtract.Examples.Interface
 import Flowtract.Extract
 import Flowtract.SemanticsDigest
@@ -4377,6 +4378,102 @@ def requirements : List Entry := [
             wants := "証明に取りかかる前に、どの外部の処理に何を仮定しているのかを見る" }
           limits := "どの検証対象が、どの契約に頼るかは、検証結果があるときだけ示す。" },
         statements := [``Flowtract.Viewer.contracts_declared] }],
-    theorems := [``Flowtract.GoogleSql.Core.World.exists_conforming, ``Flowtract.GoogleSql.Core.Contract.realizable_of_fails, ``Flowtract.GoogleSql.Core.Contract.realizable_of_output, ``Flowtract.GoogleSql.Core.Contract.realizable_of_row, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.every_customer_scored, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.raw_refuted] }]
+    theorems := [``Flowtract.GoogleSql.Core.World.exists_conforming, ``Flowtract.GoogleSql.Core.Contract.realizable_of_fails, ``Flowtract.GoogleSql.Core.Contract.realizable_of_output, ``Flowtract.GoogleSql.Core.Contract.realizable_of_row, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.every_customer_scored, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.raw_refuted] },
+  { id := "REQ-54",
+    title := "Lean が入っていない計算機でも、Flowtract を展開した後の 1 つの操作で、必要な Lean のツールチェーンがそろい、既にあるものは変わらない",
+    category := "安全性と運用",
+    shape := .several,
+    purpose := "Flowtract の検証には、決まった版の Lean が要る。利用者が、Lean の導入のしかたと、どの版が要るかを調べるところから始めなければならないと、最初の検証に着くまでに止まる。一方、導入のための道具が、手元の Lean のプロジェクトや既定の設定を変えたり、知らないうちに通信したりすれば、既存の開発環境を壊す。",
+    description := {
+      summary := "操作 setup。このリリースが使う Lean のツールチェーンがあるかを調べ、無ければ、elan か、発行元の書庫から、用意する。"
+      scope := [.list ["用意するのは、Lean のツールチェーンだけである。Git と、利用者のプロジェクトの依存パッケージ（lake update）は、含まない。", "書庫を決めてあるのは、Windows x86_64、Linux x86_64、macOS arm64 である。ほかの計算機では、elan があれば elan に取得させ、無ければ行えないと答える。"]]
+      outOfScope := [.list ["Flowtract 自身の導入と更新（配布物の展開）。", "発行元が公開した書庫そのものが正しいこと。"]]
+      trust := [.list ["elan、curl、書庫を展開する処理と、ファイルの操作が、手順のモデル（Provision.Step.run）のとおりに働くこと。", "事実を調べ、表の行を引き、手順を行うシェルのプログラム。Lean のプログラムは、ツールチェーンがそろうまで動かないので、setup の判断は、仕様から書き出した表を実行ファイルに組み込んで使う。", "決めてある SHA-256 が、発行元の公開した書庫のものであること（GitHub のリリースの情報から写した）。"]]
+      limits := [.list ["命題が述べるのは、手順が成功したとき、または手順の切れ目で止まったときの状態である。1 つの手順の途中で止まったときに残るもの（取得の途中のファイルなど）は、作業用ディレクトリの中にあり、次の setup が消す。"]] },
+    guarantees := [
+      { title := "使えるツールチェーンが無ければ用意し、行えないのは、手段が無いときに限る",
+        description := {
+          summary := "elan があれば elan に、無ければ curl に取得させる。取得済みの書庫を渡せば、通信せずに用意する。"
+          scene := some {
+            who := "Lean を使ったことのないデータ開発者"
+            situation := "Flowtract の配布物を展開したばかりの PC に、Lean も elan も入っていない"
+            wants := "Lean の導入手順を調べずに、最初の検証を動かせる状態にする" }
+          technical := "成功した setup の後に、使えるツールチェーンが見つかる状態になることを、計算機の状態のモデルについて述べる。" },
+        statements := [``Flowtract.Provision.setup_ready, ``Flowtract.Provision.refused_only] },
+      { title := "使えるツールチェーンが既にあれば、何も取得せず、何も変えない。2 回目の setup も同じである",
+        description := {
+          scene := some {
+            who := "導入の手順を自動で行う外部の AI"
+            situation := "前の作業で setup を済ませたかどうかが分からない"
+            wants := "確かめずにもう一度動かしても、数百 MB の取得や、環境の変更が起こらないようにする" } },
+        statements := [``Flowtract.Provision.nothing_when_ready, ``Flowtract.Provision.setup_twice] },
+      { title := "既定のツールチェーン、ほかの版、シェルの起動ファイル、利用者のプロジェクトは、途中で止まった場合も含めて、変わらない",
+        description := {
+          summary := "書くのは、Flowtract 自身の置き場所と作業用ディレクトリか、elan のツールチェーンのうち、まだ無いこの版だけである。elan が持つこの版が壊れていても、それには触れず、自分の置き場所に入れる。"
+          scene := some {
+            who := "別の版の Lean で、自分のプロジェクトを開発している人"
+            situation := "同じ PC に、Flowtract も入れる"
+            wants := "既存のプロジェクトのビルドと、既定の版が、今までどおりに保たれる" }
+          limits := "elan が、頼まれた版のほかには何も変えないことは、elan の働きであり、モデルの前提である。" },
+        statements := [``Flowtract.Provision.others_kept, ``Flowtract.Provision.writes_confined, ``Flowtract.Effects.setup_effects] },
+      { title := "書庫から用意するときは、このリリースが決めた SHA-256 と一致した書庫だけを展開する",
+        description := {
+          scene := some {
+            who := "会社の PC に入れるソフトウェアを審査する担当者"
+            situation := "導入の道具が、インターネットから数百 MB の実行ファイルを取得する"
+            wants := "発行元が公開したものと違うファイルが、使われることがないと知る" }
+          limits := "elan に取得させるときは、elan のやり方に従い、Flowtract は SHA-256 を照合しない。照合を必須にしたければ、書庫を取得して --archive で渡す。" },
+        statements := [``Flowtract.Provision.checked_before_unpacked] },
+      { title := "途中で止まっても、不完全なツールチェーンを使う場所に残さず、もう一度行えば用意できる",
+        description := {
+          scene := some {
+            who := "不安定な回線で導入しているデータ開発者"
+            situation := "取得の途中で、回線が切れたか、PC を閉じた"
+            wants := "残ったものを自分で探して消さずに、同じ操作をやり直すだけで済ませる" } },
+        statements := [``Flowtract.Provision.never_incomplete, ``Flowtract.Provision.interrupted_recovers] },
+      { title := "ツールチェーンの取得を始めるのは setup だけで、手順を見るだけの指定（--plan yes）では始めない",
+        description := {
+          scene := some {
+            who := "外部との通信を管理する担当者"
+            situation := "どの操作が通信を起こすかを、利用者に知らせる規則を書いている"
+            wants := "通信を伴う操作が 1 つに分かれていて、ほかの操作は通信しないと書ける" }
+          technical := "作用の許可の規則について述べる。通信するのは、setup が起動する elan か curl であり、Flowtract 自身には通信の機能が無い（REQ-20）。"
+          limits := "利用者のプロジェクトが別の版の Lean を指定しているとき、PATH の lake が elan のものなら、起動された elan がその版を取得することがある。これは Flowtract が頼む取得ではないが、防いでもいない。" },
+        statements := [``Flowtract.Effects.provision_only_setup] },
+      { title := "目的を果たせなければ、成功と区別できる終了コードと、原因と、直し方を示す",
+        description := {
+          scene := some {
+            who := "社内のプロキシの内側にいるデータ開発者"
+            situation := "setup が、書庫を取得できずに終わった"
+            wants := "何が起こったのかと、ほかの方法で取得した書庫を渡せることを、その場で知る" } },
+        statements := [``Flowtract.Provision.failure_explained, ``Flowtract.Provision.refusal_explained, ``Flowtract.Provision.plan_nil_iff] },
+      { title := "シェルが引く表は、どの事実の組についても、仕様の判断と同じである",
+        description := {
+          scene := some {
+            who := "Flowtract の実装をレビューする専門家"
+            situation := "setup は、Lean のプログラムを使えないので、判断をシェルが行っているように見える"
+            wants := "判断が、証明した定義と別に、もう 1 つ書かれていないことを確かめる" }
+          limits := "実行ファイルに組み込んだ表のファイルが、この表と同じであることは、形式仕様のビルドのときに比べる。" },
+        statements := [``Flowtract.Provision.rows_index] },
+      { title := "何かをする前に、どこから何を取得し、どこに何を書くかを示す",
+        description := {
+          scene := some {
+            who := "初めて Flowtract を導入する人"
+            situation := "これから何が起こるのかを知らずに、setup を動かした"
+            wants := "取得する量と、書かれる場所を見て、望まなければ止める" }
+          confirm := [{ what := "取得や書き込みの前に、手順が標準エラーに出ること", how := "setup を動かして、出力を見る" }]
+          notFormal := "手順ごとの文は仕様の定義（Provision.Step.text）だが、それを先に表示するのはシェルのプログラムである。" },
+        statements := [] },
+      { title := "setup は Lean が無くても動き、ほかの操作は、setup が用意したツールチェーンを設定なしで見つける",
+        description := {
+          scene := some {
+            who := "setup を終えたデータ開発者"
+            situation := "検索パスにも elan にも、Lean は無いままである"
+            wants := "環境変数を設定せずに、そのまま flowtract verify を動かす" }
+          confirm := [{ what := "Lean が検索パスにも elan にも無い計算機で、setup の後に、サンプルの検証が終わること", how := "空の環境で、setup と verify を続けて動かす" }]
+          limits := "利用者が自分で打つ lake（lake update など）には、setup が示すディレクトリを、検索パスに加える必要がある。"
+          notFormal := "プログラムの起動と、ファイルを探す処理についての条件である。" },
+        statements := [] }],
+    theorems := [] }]
 
 end Flowtract.Traceability

@@ -51,7 +51,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use flowtract_core::manifest;
 use flowtract_core::value::{self, Value};
@@ -481,7 +480,7 @@ fn packages_dir(dir: &Path, manifest: &Value) -> PathBuf {
 /// they are is set by `packages::own_only` (`packages`: the packages
 /// directory of the project).
 fn lake(dir: &Path, args: &[String], run: &Run, cache: &Path, packages: Option<&Path>) -> Result<(std::process::ExitStatus, String, String, bool), Outcome> {
-    let mut cmd = Command::new("lake");
+    let mut cmd = crate::toolchain::lake_for_build(dir).map_err(|why| Outcome::Input(format!("{}; nothing was built", why)))?;
     cmd.current_dir(dir).args(args);
     for name in NOT_HANDED_ON {
         cmd.env_remove(name);
