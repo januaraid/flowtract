@@ -7,8 +7,8 @@
                                           [--answers <dir>] [--only <section>,...]
 
 Needs the Lean toolchain (`lake`, `lean`) on PATH and the formal package built, as scripts/check_verify.py
-(whose copies of the fixture projects it uses). `--answers <dir>` copies the two saved results of the first
-section into the directory named, for a comparison between machines. `--jobs n` runs up to n sections at the same time, each in a
+(whose copies of the fixture projects it uses). `--answers <dir>` puts two results into the directory named, for a
+comparison between machines: they are saved for projects whose files are the same on every machine (`comparable`). `--jobs n` runs up to n sections at the same time, each in a
 process of its own; `--os-only` leaves out the sections whose result does not depend on the system (ANY_SYSTEM); `--only`
 runs the sections named. How a run ends: scripts/check_sections.py. What was
 removed, and why nothing is lost by it: principles/Principles/Checks/Removed.lean.
@@ -107,6 +107,24 @@ class Run:
         return found[0] if ok else {"correspondence": None, "comparisons": [], "result": {}}
 
 
+def comparable(x, framework, answers):
+    """A saved result to compare between machines. The other projects of this script name the formal package by its
+    absolute path, so their configuration files, whose hashes a saved result carries, differ from machine to machine.
+    This copy lies as deep below the repository as the fixture does, and the relative path of the fixture stays."""
+    (REPO / "out").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="saved-answers-", dir=REPO / "out") as place:
+        project, results = Path(place) / framework / "flowtract", x.fresh("results")
+        shutil.copytree(x.made.source(framework), project, ignore=shutil.ignore_patterns(".lake", cv.AREA))
+        code, _, err = x.r.run("verify", [*x.r.pipeline(framework, project), "--save-result", results])
+        if not check(code == 0 and (results / NAME).is_file(), f"{framework}: the project as the repository has it is verified and saved (exit {code}: {text(err)[:300]})"):
+            return
+        data = (results / NAME).read_bytes()
+        files = {s["path"]: s["sha256"] for s in json.loads(data)["sources"] if s["place"] == "project"}
+        same = {f: hashlib.sha256((x.made.source(framework) / f).read_bytes()).hexdigest() for f in ("lakefile.toml", "lake-manifest.json")}
+        check(all(files.get(f) == h for f, h in same.items()), f"{framework}: the saved result names the configuration files of the repository")
+        (answers / f"saved-{framework}.json").write_bytes(data)
+
+
 def check_saving(x, framework, answers):
     print(f"{framework}: a result saved twice and read back")
     r = x.r
@@ -125,7 +143,7 @@ def check_saving(x, framework, answers):
         r.run("verify", [*r.pipeline(framework, project), "--save-result", second])
         check(data == (second / NAME).read_bytes(), f"{framework}: two runs save the same bytes")
     if answers is not None:
-        (answers / f"saved-{framework}.json").write_bytes(data)
+        comparable(x, framework, answers)
     check(b"\r" not in data and data.endswith(b"\n}\n"), f"{framework}: the lines of the file end with a line feed, the last one too")
     content = data.decode("utf-8")
     places = [x.tmp, r.shop, REPO, Path.home(), project]
