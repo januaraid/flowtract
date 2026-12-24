@@ -2984,50 +2984,6 @@ def check_fixture(r):
         print(f"  {fw}: exit {code}; propositions: {', '.join(str(x) for x in results)}; normal execution: {run}; conditions without a proposition: {len(report.get('unformalizedConditions', []))}")
 
 
-SHARED = """import Flowtract.Verify
-
-namespace Shop.PipelineTest
-
-open Flowtract Flowtract.GoogleSql.Core
-
-/-- Shared by two requirement systems: the first value of a row is the first value of an order. -/
-def fromAnOrder (db : Database) (row : Row) : Prop :=
-  ∃ orders, db "flowtract-fixture.raw.orders" = some orders ∧ ∃ o ∈ orders, o[0]? = row[0]?
-
-/-- Shared by two requirement systems: the table of orders exists. -/
-def ordersExist : AssumptionDef :=
-  { tables := ["flowtract-fixture.raw.orders"], pred := fun db => ∃ t, db "flowtract-fixture.raw.orders" = some t }
-
-end Shop.PipelineTest
-"""
-SHARED_REQUIREMENTS = """import Shop.PipelineTest.Shared
-import Flowtract.Spec
-import Shop.Inputs
-
-namespace Shop.PipelineTest
-
-open Flowtract Flowtract.GoogleSql.Core
-
-def ordersOf : ReqDef :=
-  { target := "flowtract-fixture.mart.valid_orders", columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]
-    post := fun db t => ∀ r ∈ t, fromAnOrder db r }
-
-def idsOf : ReqDef :=
-  { target := "flowtract-fixture.staging.stg_orders", columns := [⟨"order_id", .int64⟩]
-    post := fun db t => ∀ r ∈ t, fromAnOrder db r }
-
-def systems : List Flowtract.Spec.System :=
-  [ { target := "flowtract-fixture.mart.valid_orders"
-      requirements := [ { id := "A-01", conditions := [ { text := "Every row is of an order.", propositions := [ { id := "A-01.orders", statement := ``Shop.PipelineTest.ordersOf } ] } ] } ]
-      commonAssumptions := [``Shop.PipelineTest.ordersExist] },
-    { target := "flowtract-fixture.staging.stg_orders"
-      requirements := [ { id := "B-01", conditions := [ { text := "Every row is of an order.", propositions := [ { id := "B-01.ids", statement := ``Shop.PipelineTest.idsOf } ] } ] } ]
-      commonAssumptions := [``Shop.PipelineTest.ordersExist] } ]
-
-end Shop.PipelineTest
-"""
-
-
 def report_of(out):
     try:
         return json.loads(out)
@@ -3192,6 +3148,34 @@ def check_setup(r):
               f"upgrade of a project with a lakefile.lean ends with 4 and changes nothing (it ended with {code})")
 
 
+CHURN = "flowtract-fixture.mart.churn_scores"
+
+
+def contract_args(r, project, framework="dataform", target=CHURN):
+    real = r.real / "contracts" / framework
+    return ["--framework", framework, *AXES, "--project", project, "--compiled", real / ("compile.json" if framework == "dataform" else "creation"), "--target", target]
+
+
+def check_contract(r, made):
+    """One table that rests on external processing: the contract the project declares arrives in the goals and in the report,
+    and no result is worded as unconditional. What a contract means for a goal is proved."""
+    print("a contract of external processing (testdata/shop/contracts)")
+    project = made.tmp / "contract" / "flowtract"
+    shutil.copytree(r.shop / "contracts" / "flowtract", project, ignore=shutil.ignore_patterns(".lake", ".flowtract"))
+    formal = json.dumps(made.formal.resolve().as_posix())
+    for file in ("lakefile.toml", "lake-manifest.json"):
+        replace_in(project / file, '"../../../../formal"', formal)
+    code, out, err = r.run("verify", [*contract_args(r, project), "--format", "json"])
+    report = report_of(out)
+    stated = premises_of(report, "contract")
+    check(code == 0 and (report.get("goalsModule") or {}).get("isTheOneOfThisRun") is True, f"verify ends with 0 on the committed goals (exit {code}: {text(err)[:400]})")
+    check(len(stated) == 1 and stated[0].get("callee") == {"function": "ML.PREDICT", "model": "flowtract-fixture.ml.churn"} and stated[0].get("constant") == "Contracts.contracts" and stated[0].get("digest"),
+          f"the contract is an outside premise of the report, with callee, constant and identification ({stated!r})")
+    used = report.get("contracts") or {}
+    check(len(used.get("used") or []) == 1 and "ML.PREDICT" in used["used"][0] and "no unconditional guarantee" in str(used.get("text")), f"the report says that its results rest on the contract ({used!r})")
+    check("ML.PREDICT" in text(err).split("\n", 1)[0], f"the first line for people names the contract ({text(err)[:200]!r})")
+
+
 def check_no_local_path(r, places):
     markers = set()
     for p in places:
@@ -3348,12 +3332,12 @@ def set_link_time(link, seconds):
 
 # The sections of this script, in the order in which they run. Each is independent of the others (its own
 # copies of the fixture project in the temporary directory), so a part of them can be run alone: `--only`
-# names sections, `--part i/n` takes the sections PARTS gives to part i of n. Every section belongs to
-# exactly one part (checked at every start), so the parts together are the whole script.
+# names sections.
 SECTIONS = {
     "established": None, "instruct": None, "fixture": None,
     "draft": lambda r, made: check_draft(r, made),
     "cases": lambda r, made: check_cases(r, made),
+    "contract": lambda r, made: check_contract(r, made),
     "compiled-replaced": lambda r, made: check_compiled_replaced(r, made),
     "read-file": lambda r, made: check_read_file(r, made),
     "package-read-file": lambda r, made: check_package_read_file(r, made),

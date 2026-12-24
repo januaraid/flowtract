@@ -190,7 +190,7 @@ The workflows of this repository are checks of the repository, not product funct
 none connects to BigQuery or publishes a binary. "Analyzer module" (`analyzer.yml`,
 with the called `analyzer-module.yml`) provides the module, compares its hash with the
 committed one and runs its self-test on Linux x86_64, Windows x86_64 and macOS arm64;
-it starts by hand and on a change under `analyzer/`. `catalog.yml` builds, checks and
+it starts by hand, when something under `analyzer/` changed. `catalog.yml` builds, checks and
 publishes the catalog page and starts by hand only. `release.yml` builds and tries the
 archives on the three systems. **No push starts a check of the product**: the checks of the
 product run on our own computers, when a change can lose what one of them guards
@@ -223,8 +223,7 @@ Checks used during development are described in `CLAUDE.md` (section Verificatio
 
 ### Reading the catalog online
 
-A workflow (`.github/workflows/catalog.yml`) builds the catalog on a push to `main`
-that changes something the catalog is made from, checks it and hands it to GitHub
+A workflow (`.github/workflows/catalog.yml`) builds the catalog when it is started by hand, checks it and hands it to GitHub
 Pages. The latest catalog is at
 <https://januaraid.github.io/flowtract/>; a link to a requirement (the part of the
 address after `#`) opens that requirement. The catalog shows a specification under
@@ -266,7 +265,7 @@ comparison.
 | `docs/` | Requirements (`requirements.md`), the current plan (`completion-plan.md`), design notes, how the present product does it (`implementation-notes.md`, English), the feedback guide (`feedback-guide.md`) and approval records, mostly in Japanese. Earlier records are in the Git history. |
 | `.github/ISSUE_TEMPLATE/` | Issue templates: bug report, feature request, usability feedback. |
 | `.github/workflows/catalog.yml` | Builds, checks and delivers the catalog page. Started by hand. |
-| `.github/workflows/analyzer.yml` | Provides the analyzer module (restored from the cache, or built from its pins when an input of the build changed), compares its hash with the committed one, and runs its self-test on Linux x86_64, Windows x86_64 and macOS arm64. Runs by hand and on a change under `analyzer/` other than documents. Publishes nothing. |
+| `.github/workflows/analyzer.yml` | Provides the analyzer module (restored from the cache, or built from its pins when an input of the build changed), compares its hash with the committed one, and runs its self-test on Linux x86_64, Windows x86_64 and macOS arm64. Started by hand. Publishes nothing. |
 | `.github/workflows/analyzer-module.yml` | The part both workflows call: restores or builds the analyzer module and states the SHA-256 of what it provides. |
 | `skills/flowtract` | The Agent Skill of the release archives. |
 | `CHANGELOG.md` | What changes per build, and the steps of migration. |

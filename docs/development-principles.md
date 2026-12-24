@@ -38,7 +38,7 @@ python principles/scripts/decide.py principles/decisions/<工程>.json --details
 ```
 python scripts/checks.py plan --stage work       # この変更で、確かめ直すもの
 python scripts/checks.py run --stage work        # まだ合格の記録が無いものを実行する
-python scripts/checks.py status --stage phase    # 残りが無いときだけ 0 で終わる
+python scripts/checks.py status --stage phase --base <工程の始まりのコミット>  # 残りが無いときだけ 0 で終わる
 ```
 
 Flowtract 自身のふるまいは証明で保証し、証明の届かない接続の部分には契約を決める（G-7）。契約は [`Checks/Table.lean`](../principles/Principles/Checks/Table.lean) に、確かめる対象のファイルとともに書いてある。どの検査が何のためにあるかは [check-inventory.md](check-inventory.md) にある。

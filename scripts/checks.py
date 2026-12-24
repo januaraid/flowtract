@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Which checks a change needs, running them, and whether a stage of the development is over.
 
-    python scripts/checks.py plan   --stage work|phase|release [--base COMMIT]
-    python scripts/checks.py run    --stage S [--base COMMIT] [--only ID,ID] [--again]
-    python scripts/checks.py status --stage S [--base COMMIT]     exit 0 only when nothing is open
+    python scripts/checks.py plan   --stage work|phase|release --base COMMIT
+    python scripts/checks.py run    --stage S --base COMMIT [--only ID,ID] [--again]
+    python scripts/checks.py status --stage S --base COMMIT       exit 0 only when nothing is open
     python scripts/checks.py import DIR                           the records of another computer of ours
     python scripts/checks.py build                                the programs the checks start
     python scripts/checks.py self                                 the table against the files
@@ -11,15 +11,18 @@
 A check is asked for when a change can have broken what it looks at, never by a commit or a push
 (principle G-2, condition 8). The table, the selection and the end of a stage are Lean
 (principles/Principles/Checks, run as `checks`); this script observes and carries out. `--base` is
-the commit the phase began with (default: origin/main); before a push only the scan for
-confidential information is due, which is not here.
+the commit the phase began with; only the stage `work` takes origin/main when none is given, since a
+push in the middle of a phase would otherwise end it. Before a push only the scan for confidential
+information is due, which is not here. The stage `release` is not over before the stage `phase` is.
 
 A record names the content the check is about: the identities git gives the files of its parts, as
 they are in the working directory. It is written only if that content is the same after the run, and
 it stands as long as that content does. It says nothing about another content, and nothing here
 reuses a result inside the product's `verify`.
 Trusted: that the table names what can break a contract, that a built program belongs to the sources
-(lake and cargo decide; `run` builds first), and the computer the check ran on. Line ends that git
+(lake and cargo decide; `run` builds first), the computer the check ran on, the records `import` is
+given (it looks at nothing but their form), and the check scripts: a script that looks at less
+leaves the records of before standing, so a change of one is read by the reviewer. Line ends that git
 converts are not part of an identity. A run that was interrupted leaves no record.
 Records and logs: out/checks/ (not in git). Exit: 0; 1 something is open or failed; 2 wrong use.
 """
@@ -247,7 +250,7 @@ def main():
     ap.add_argument("what", choices=["plan", "run", "status", "import", "self", "build"])
     ap.add_argument("name", nargs="?")
     ap.add_argument("--stage", choices=["work", "phase", "release"])
-    ap.add_argument("--base", default="origin/main")
+    ap.add_argument("--base")
     ap.add_argument("--only")
     ap.add_argument("--again", action="store_true", help="also what already has a record")
     a = ap.parse_args()
@@ -267,6 +270,13 @@ def main():
         return self_check(st)
     if not a.stage:
         ap.error("--stage is needed")
+    if not a.base:
+        if a.stage != "work":
+            ap.error("--base is needed: the commit the phase began with")
+        a.base = "origin/main"
+    if a.what == "status" and a.stage == "release" and not st.judge("phase", a.base)[1]["over"]:
+        print("NOT over: the phase is not over (status --stage phase)")
+        return 1
     changed, j = st.judge(a.stage, a.base)
     open_ = {}
     for n in j["outstanding"]:

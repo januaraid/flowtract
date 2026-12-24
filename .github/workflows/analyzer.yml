@@ -20,19 +20,11 @@
 #                    whether a module that differs still answers alike is what one wants to know then; the run
 #                    as a whole has failed in that case.
 #
-# When it runs: by hand (workflow_dispatch), and on a push to main that changes a file under analyzer/ or one
-# of the two workflow files. Markdown files are left out: no step reads one. How GitHub reads the list `paths`
-# (documentation of the workflow syntax, "on.push.paths"): the patterns are applied in order to every changed
-# file; a pattern with `!` after a matching pattern excludes the file again; the workflow runs when at least
-# one changed file is still included at the end. So a push that changes only Markdown files does not start
-# this workflow, and a push that changes a Markdown file and another file under analyzer/ does. A push that
-# changes only analyzer/bundle.sha256 starts it too (the comparison is then with the new hashes).
+# When it runs: by hand only (no heavy check starts from a push). When it is due: an input of the module changed
+# (scripts/checks.py names it with every plan of a phase).
 #
 # macOS x86_64 (Intel) is no longer among the systems this workflow runs on (the supported systems are Windows
 # x86_64, Linux x86_64 and macOS arm64); nothing here forbids running Flowtract on an Intel Mac.
-#
-# A run started by hand has a concurrency group of its own and is not cancelled by a later push; a run started
-# by a push is cancelled by the next push to the same branch.
 #
 # Network: the build (if there is one) downloads the pinned sources and toolchains, and the self-test the Rust
 # crates its Cargo.lock pins. DO_NOT_TRACK=1 is set here and in analyzer-module.yml, the workflow that starts
@@ -49,23 +41,11 @@ name: Analyzer module
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "analyzer/**"
-      - ".github/workflows/analyzer.yml"
-      - ".github/workflows/analyzer-module.yml"
-      # after the patterns above: no Markdown file starts this workflow (no step reads one)
-      - "!**/*.md"
 
 permissions:
   contents: read
 
 # push: one run per branch, the newer one wins. By hand: a group of its own, never cancelled by a push.
-concurrency:
-  group: analyzer-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
-
 env:
   DO_NOT_TRACK: "1"
 

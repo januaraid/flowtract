@@ -19,19 +19,28 @@ def parts : List Part :=
     { id := "spec", paths := ["formal/Flowtract/", "formal/Flowtract.lean", "formal/scripts/"], uses := ["lean"] },
     { id := "shell", paths := ["crates/flowtract-cli/", "crates/flowtract-core/src/", "crates/flowtract-core/Cargo.toml",
         "crates/flowtract-analyzer/", "crates/flowtract-analyzer-compile-tests/", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] },
+    { id := "user-files", paths := ["crates/flowtract-cli/src/setup.rs", "crates/flowtract-cli/src/provision.rs"], uses := ["transport"] },
     { id := "area", paths := ["crates/flowtract-cli/src/area.rs", "crates/flowtract-cli/src/claim.rs", "crates/flowtract-cli/src/output.rs",
         "crates/flowtract-cli/src/packages.rs", "crates/flowtract-cli/src/places.rs", "crates/flowtract-cli/src/stamp.rs",
         "crates/flowtract-cli/src/workspace.rs", "formal/Verifier/Project.lean"] },
     { id := "processes", paths := ["crates/flowtract-cli/src/bounded.rs", "crates/flowtract-cli/src/toolchain.rs"] },
-    { id := "verifier", paths := ["formal/Verifier/", "crates/flowtract-cli/src/verify.rs"] },
+    -- what every shell program and every Lean program beside it hands its data through
+    { id := "transport", paths := ["crates/flowtract-core/src/value.rs", "crates/flowtract-core/src/sha256.rs", "crates/flowtract-cli/src/main.rs",
+        "crates/flowtract-cli/src/lib.rs"] },
+    -- what reads a user's Lean project: shared by the verifier, the translator and the generator
+    { id := "loading", paths := [
+        "formal/Generator/Budget.lean", "formal/Generator/Contracts.lean", "formal/Generator/Describe.lean", "formal/Generator/Formal.lean",
+        "formal/Generator/Literal.lean", "formal/Generator/Read.lean", "formal/Generator/Schemas.lean", "formal/Generator/Sha256.lean", "formal/Generator/Types.lean",
+        "formal/Verifier/Closure.lean"] },
+    { id := "verifier", paths := ["formal/Verifier/", "crates/flowtract-cli/src/verify.rs"], uses := ["transport", "loading"] },
     { id := "saving", paths := ["formal/Verifier/SavedResults.lean", "crates/flowtract-cli/src/saved.rs", "crates/flowtract-cli/src/stamp.rs",
         "crates/flowtract-core/src/catalog.rs"] },
-    { id := "reader", paths := ["formal/Reader/", "crates/flowtract-cli/src/read.rs", "crates/flowtract-core/src/read.rs",
-        "crates/flowtract-core/src/value.rs", "crates/flowtract-core/src/sha256.rs"] },
+    { id := "reader", paths := ["formal/Reader/", "crates/flowtract-cli/src/read.rs", "crates/flowtract-core/src/read.rs"],
+      uses := ["transport"] },
     { id := "translator", paths := ["formal/Translator/Main.lean", "formal/Translator/Transport.lean", "crates/flowtract-cli/src/translate.rs",
-        "crates/flowtract-analyzer/src/lib.rs", "crates/flowtract-analyzer/src/inspect.rs"] },
+        "crates/flowtract-analyzer/src/lib.rs", "crates/flowtract-analyzer/src/inspect.rs"], uses := ["transport", "loading"] },
     { id := "assessor", paths := ["formal/Translator/Assess.lean", "crates/flowtract-cli/src/assess.rs"] },
-    { id := "generator", paths := ["formal/Generator/", "formal/ReadingsMain.lean", "formal/flowtract.toml"] },
+    { id := "generator", paths := ["formal/Generator/", "formal/ReadingsMain.lean", "formal/flowtract.toml"], uses := ["loading"] },
     { id := "page", paths := ["crates/flowtract-core/assets/", "crates/flowtract-core/src/site.rs", "crates/flowtract-core/src/gzip.rs", "viewer/",
         "formal/ViewerMain.lean"], uses := ["lean"] },
     { id := "screen", paths := ["formal/Flowtract/Viewer/", "crates/flowtract-core/assets/style.css"] },
@@ -90,11 +99,15 @@ def checks : List Check :=
     { id := "processes", kind := .contract, contract := "起動したプログラムを上限で止め、残さない。ツールチェーンが無いときは、そう言って終わる"
       reads := ["processes"], stages := [.phase], systems := .each
       command := verify ++ "memory,without-toolchain", counted := count, ended := passed },
+    { id := "user-files", kind := .contract
+      contract := "init と upgrade は、利用者の書いたものを置き換えない。setup は、自分のものと分かる場所だけを消し、決めた SHA-256 と違う書庫を展開しない"
+      reads := ["user-files"], stages := [.phase], systems := .each
+      command := "python scripts/check_setup.py {dev} {translate}", counted := count, ended := passed },
     { id := "evidence", kind := .contract
       contract := "カーネルに尋ねて事実を集めるプログラムが、証拠と反例の候補の種類ごとに、事実のとおりに答え、報告と作業パッケージに届ける"
       reads := ["verifier", "lean"], stages := [.phase]
       command := "python scripts/check_counterexample.py {dev} {verify} {model} {bundle} testdata/shop --jobs {heavy} --only committed,scene3,scene4 && "
-        ++ verify ++ "established,fixture,instruct,cases,draft"
+        ++ verify ++ "established,fixture,instruct,cases,draft,contract"
       counted := count, ended := passed },
     { id := "saving", kind := .contract, contract := "保存した結果が、書いたとおりに読み戻され、変わったものを変わったと見る。ほかのファイルを変えない"
       reads := ["saving"], stages := [.phase], systems := .each
@@ -108,9 +121,9 @@ def checks : List Check :=
     { id := "assessment", kind := .contract, contract := "診断の入力と結果が、変わらずに受け渡され、起動したプログラムが通信しない"
       reads := ["assessor"], stages := [.phase]
       command := "python scripts/check_assess.py {dev} {translate} {model} testdata/shop --skip-translate", counted := count, ended := "CHECK PASSED|, 0 failed" },
-    { id := "generation", kind := .contract, contract := "カタログの生成が、終わらない定義のあるプロジェクトでも終わる"
+    { id := "generation", kind := .contract, contract := "カタログの生成が、終わらない定義のあるプロジェクトでも終わる。要件の差分が、変わった前提とスキーマを漏らさず、読めなかったものを「変更なし」としない"
       reads := ["generator", "lean"], stages := [.phase]
-      command := "python scripts/check_generator_work.py {model}", counted := count, ended := passed },
+      command := "python scripts/check_generator_work.py {model} && python scripts/check_saved_results.py {dev} {verify} {model} {bundle} testdata/shop --only difference", counted := count, ended := passed },
     { id := "page", kind := .contract
       contract := "画面の部品が、いまの定義から作ったもので、ブラウザーでも Lean と同じ答えを出す。短いプログラムが、出来事と差し替えを取り違えずに運び、止まったときは古い画面を残さない。頁は、渡されたデータだけを持ち、外から何も読まない"
       reads := ["page"], stages := [.phase]
@@ -120,7 +133,7 @@ def checks : List Check :=
       reads := ["spec"], stages := [.phase]
       command := "python scripts/make_catalog.py --out out/words --fresh --only-own --check contract", counted := count, ended := "PAGES CHECKED" },
     { id := "linked", kind := .contract, contract := "実行ファイルに、作った機械のパス・コンパイラ・通信の命令・Lean に付く部品が無い"
-      reads := ["linked"], stages := [.phase, .release], systems := .each
+      reads := ["linked", "shell"], stages := [.phase, .release], systems := .each
       command := "python scripts/check_no_local_paths.py {cli} {dev} && python scripts/check_no_compiler.py {cli} {dev} && python scripts/check_no_network.py && python scripts/check_lean_programs.py {read} {translate} {verify} {model}"
       counted := count, ended := passed },
 
@@ -145,7 +158,7 @@ def checks : List Check :=
 /-- What is no check of this table, and where it is done. -/
 def outside : List (String × String) :=
   [ ("push", "機密情報の走査。公開の前に、毎回行う"),
-    ("analyzer.yml", "解析器の部品を元から作り直すと同じバイト列になること、3 つの OS での自己検査。解析器の入力が変わったときに動く"),
+    ("analyzer.yml", "解析器の部品を元から作り直すと同じバイト列になること、3 つの OS での自己検査。解析器の入力が変わったときに、手で始める"),
     ("catalog.yml", "カタログの公開。画面の部品を元から作り直すと同じバイト列になること") ]
 
 def table : Table := ⟨parts, checks⟩
