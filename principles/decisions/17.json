@@ -991,8 +991,8 @@
      "why": "describe とカタログで見ることは同じ"
     },
     "covered": {
-     "is": false,
-     "why": "別の一覧を持たないという決定は assess についてのもので、REQ-33 の条件を除く記録は無い"
+     "is": true,
+     "why": "2026-12-25 にオーナーが、報告の問いに答えて承認した"
     },
     "determined": {
      "is": false,
@@ -1065,7 +1065,33 @@
    "compared": {
     "who": "実装者の側の AI",
     "how": "前と後の文を読み比べ、18 回目の作業で戻した定理を加えて確かめた。証明ではない"
-   }
+   },
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "「完全対応」を手で管理する 4 条件を除いたことを認める。",
+     "at": "3cfc5ca1"
+    },
+    {
+     "for": "changesRequirement",
+     "file": "docs/completion-plan.md",
+     "quote": "「完全対応」を手で管理する 4 条件を除いたことを認める。",
+     "at": "3cfc5ca1"
+    },
+    {
+     "for": "removesFeature",
+     "file": "docs/completion-plan.md",
+     "quote": "「完全対応」を手で管理する 4 条件を除いたことを認める。",
+     "at": "3cfc5ca1"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "「完全対応」を手で管理する 4 条件を除いたことを認める。",
+     "at": "3cfc5ca1"
+    }
+   ]
   },
   {
    "id": "D17-10",
@@ -4586,7 +4612,8 @@
      "is": false
     },
     "covered": {
-     "is": false
+     "is": true,
+     "why": "2026-12-25 にオーナーが、報告の問いに答えて承認した"
     },
     "determined": {
      "is": false
@@ -4646,7 +4673,27 @@
    "compared": {
     "who": "実装者の側の AI",
     "how": "前と後の文を読み比べ、18 回目の作業で戻した定理を加えて確かめた。証明ではない"
-   }
+   },
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "増分更新の変換を作る工程で解消する。",
+     "at": "3cfc5ca1"
+    },
+    {
+     "for": "changesRequirement",
+     "file": "docs/completion-plan.md",
+     "quote": "増分更新の変換を作る工程で解消する。",
+     "at": "3cfc5ca1"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "増分更新の変換を作る工程で解消する。",
+     "at": "3cfc5ca1"
+    }
+   ]
   },
   {
    "id": "D17-44",
