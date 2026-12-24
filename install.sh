@@ -136,7 +136,8 @@ else
   is_version "$versions/$version" || fail "$versions/$version is not complete; look at it, remove it and try again"
 fi
 
-ln -sfn "versions/$version" "$current"
+# (it can fail while another run makes the same link)
+[ "$used" = "versions/$version" ] || ln -sfn "versions/$version" "$current" || [ "$(readlink "$current")" = "versions/$version" ] || fail "$current could not be made"
 "$current/bin/flowtract" --version
 echo
 [ -z "$used" ] || [ "$used" = "versions/$version" ] || echo "Before, ${used#versions/} was in use. It stays; to remove it: sh install.sh --uninstall --version ${used#versions/}"

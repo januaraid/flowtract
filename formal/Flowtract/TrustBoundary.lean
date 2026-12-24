@@ -1034,7 +1034,7 @@ formal model. What it rests on and does not establish:
   these can put a target within the range.
 * **The toolchain (`flowtract setup`).** `Provision` proves what follows from the facts and from the steps as
   modelled. Trusted: that the shell finds the facts as they are (a toolchain is ready if the `lean` and the
-  `lake` in its directory start and end without an error; another damaged file is not seen), that a directory
+  `lake` in its directory start and answer with its version; another damaged file is not seen), that a directory
   with the mark of `setup`, or an empty one, was made by `setup`, that elan, curl, the unpacking and the file
   operations do what `Provision.Step.run` says, that nothing else changes the two directories between the
   look under the lock and the removal, and that the SHA-256 written in `Provision.archive` are those of the
