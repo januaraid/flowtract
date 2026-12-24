@@ -8,7 +8,7 @@
   {
    "id": "D175-01",
    "title": "判断の規則の割り当て（どの条件を規則にし、どの条件を人の判断に残すか）",
-   "choice": "原則の条件 96 件に 1 行ずつを当て、規則にできるものだけを規則にした。言葉と割り当ては実装者のもので、独立レビュー 2 回の指摘で直した。",
+   "choice": "原則の条件 96 件に 1 行ずつを当て、規則にできるものだけを規則にした。言葉と割り当ては実装者のもので、独立レビュー 3 回の指摘で直した。",
    "untouched": [
     "guarantee",
     "premise",
@@ -43,6 +43,14 @@
     "costly": {
      "is": false,
      "why": "後から変えられる"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "17.5 回目の指示の範囲で行い、反する決定を見つけていない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "確かめていないことは、文書と報告にそう書く"
     },
     "newPolicy": {
      "is": false,
@@ -124,6 +132,14 @@
      "is": false,
      "why": "後から変えられる"
     },
+    "againstDecision": {
+     "is": false,
+     "why": "17.5 回目の指示の範囲で行い、反する決定を見つけていない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "確かめていないことは、文書と報告にそう書く"
+    },
     "dropsCheck": {
      "is": false,
      "why": "検査を減らさない"
@@ -194,6 +210,14 @@
      "is": false,
      "why": "後から変えられる"
     },
+    "againstDecision": {
+     "is": false,
+     "why": "17.5 回目の指示の範囲で行い、反する決定を見つけていない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "確かめていないことは、文書と報告にそう書く"
+    },
     "newPolicy": {
      "is": false,
      "why": "製品の方針ではない"
@@ -204,7 +228,7 @@
     },
     "newPrinciple": {
      "is": true,
-     "why": "原則の条件 5 件が加わり、1 件を広げて置き換えた"
+     "why": "条件 4 件が加わり、1 件を広げて置き換えた"
     },
     "approves": {
      "is": false,
@@ -216,6 +240,11 @@
      "for": "newPrinciple",
      "file": "docs/completion-plan.md",
      "quote": "要求を満たさない、証明できない、形式命題にできないという理由だけで、要求を消さない"
+    },
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "要求の削除・統合・弱体化を区別して示す。過去に承認された要求を変えるときは、判断の規則を当てる"
     },
     {
      "for": "newPrinciple",
@@ -273,6 +302,14 @@
     "costly": {
      "is": false,
      "why": "後から変えられる"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "17.5 回目の指示の範囲で行い、反する決定を見つけていない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "確かめていないことは、文書と報告にそう書く"
     },
     "dropsCheck": {
      "is": false,
@@ -361,6 +398,14 @@
      "is": false,
      "why": "後から変えられる"
     },
+    "againstDecision": {
+     "is": false,
+     "why": "検査を減らすことは 17.5 回目の指示が求めている。ファイル・OS・成果物などの検査は残した"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "確かめていないことは、文書と報告にそう書く"
+    },
     "dropsCheck": {
      "is": true,
      "why": "検証・反例・変換などの重なる項目を除いた"
@@ -383,7 +428,7 @@
     },
     "roleCovered": {
      "is": true,
-     "why": "一覧の各行が代わりの定理か検査を名指しし、わざと入れた誤りで確かめた"
+     "why": "一覧の各行が代わりの定理か検査を名指しし、わざと入れた誤りで、前の検査が見つけて後の検査が見逃したものは無かった。どちらも見逃した誤りが 1 件ある"
     }
    },
    "records": [],
@@ -392,13 +437,14 @@
    ],
    "covers": [
     "file changed (checks): scripts/check_*",
-    "file changed (*): scripts/release_*"
+    "file changed (*): scripts/release_*",
+    "file changed (checks): scripts/viewer_*"
    ]
   },
   {
    "id": "D175-06",
    "title": "Windows と macOS の GitHub の検査は、OS によって結果が変わりうる項目だけにする",
-   "choice": "全項目は 1 つの OS で動かし、ほかの OS では、ファイル・起動・中断・資源・答えの一致の項目を動かす。答えの OS 間の比較は、これまでと同じに残す。",
+   "choice": "全項目は 1 つの OS で動かし、ほかの OS では、ファイル・起動・中断・資源・答えの一致の項目を動かす。答えの OS 間の比較は、4 つから 11 に増やした。",
    "untouched": [
     "guarantee",
     "premise",
@@ -435,13 +481,21 @@
      "is": false,
      "why": "後から変えられる"
     },
+    "againstDecision": {
+     "is": false,
+     "why": "OS に依らない論理を OS ごとに繰り返さないことを、17.5 回目の指示が求めている"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "確かめていないことは、文書と報告にそう書く"
+    },
     "dropsCheck": {
      "is": true,
      "why": "2 つの OS で動かす項目が減る"
     },
     "roleCovered": {
      "is": true,
-     "why": "除くのは、同じ Lean の定義が同じ答えを出すことだけを確かめる項目で、答えの一致の比較は残る"
+     "why": "除くのは、同じ Lean の定義が同じ答えを出すことだけを確かめる項目で、答えの一致の比較は増やした"
     }
    },
    "records": [],
@@ -455,7 +509,7 @@
   {
    "id": "D175-07",
    "title": "全プロジェクトの頁を作る手順を 1 つのスクリプトにし、GitHub でも手元でも同じ命令で動かす",
-   "choice": "2 回作って比べること、画面の検査、試作の頁は残した。",
+   "choice": "2 回作って比べること、画面の検査、試作の頁は残した。1 回の生成ごとの時間の上限（2,700 秒）は無くなり、手順全体の上限（110 分）だけになった。",
    "untouched": [
     "guarantee",
     "premise",
@@ -491,6 +545,14 @@
     "costly": {
      "is": false,
      "why": "後から変えられる"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "17.5 回目の指示の範囲で行い、反する決定を見つけていない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "確かめていないことは、文書と報告にそう書く"
     },
     "dropsCheck": {
      "is": false,
@@ -546,6 +608,14 @@
     "costly": {
      "is": false,
      "why": "後から変えられる"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "17.5 回目の指示の範囲で行い、反する決定を見つけていない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "確かめていないことは、文書と報告にそう書く"
     },
     "newPolicy": {
      "is": false,
@@ -614,6 +684,14 @@
     "costly": {
      "is": false,
      "why": "後から変えられる"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "17.5 回目の指示の範囲で行い、反する決定を見つけていない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "確かめていないことは、文書と報告にそう書く"
     }
    },
    "records": [],

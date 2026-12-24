@@ -56,17 +56,18 @@ def all : List Question :=
 theorem mem_all (q : Question) : q ∈ all := by cases q <;> decide
 
 def area : Question → Area
-  | losesGuarantee | overclaims => .guarantee
+  | losesGuarantee => .guarantee
   | narrowsRange | hidesFault => .premise
   | widensTrust => .trust
-  | changesRequirement | againstDecision | dropsForForm | neededChecked | mergesForProof => .requirement
+  | changesRequirement | dropsForForm | neededChecked | mergesForProof => .requirement
   | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed => .users
   | newPolicy | conflict | newPrinciple | approves => .policy
   | needsPermission | graveDanger | excluded | changesPublished => .operation
   | dropsCheck | roleCovered => .checks
   | addsMechanism | needNamed | addsLimit | limitGrounded | limitForSpeed => .mechanism
   | stopsOnDoubt | downgrades => .progress
-  | covered | determined | methodOnly | differs | userRisk | costly => .choice
+  -- asked of every matter: a decision or a claim can be about any area
+  | overclaims | againstDecision | covered | determined | methodOnly | differs | userRisk | costly => .choice
 
 /-- A yes to these needs a record that can be looked up: the decision on this very choice, or the
 words of the principle that settles the answer. -/
@@ -235,7 +236,8 @@ def Matter.stated (m : Matter) (q : Question) : Option Bool :=
   | a :: rest => if rest.all (·.value == a.value) then some a.value else none
 
 def Matter.recorded (m : Matter) (q : Question) : Bool :=
-  m.records.any fun r => r.found && r.question == q
+  (m.records.any fun r => r.found && r.question == q)
+    && m.records.all fun r => r.question != q || r.found  -- one that is not there leaves its point open
 
 /-- The facts the judgement uses. -/
 def Matter.facts (m : Matter) : Facts where

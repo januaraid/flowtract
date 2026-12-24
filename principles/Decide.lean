@@ -85,7 +85,8 @@ def main (args : List String) : IO UInt32 := do
     if args.contains "--json" then
       let row (m : Matter) : Json := Json.mkObj [("id", m.id), ("verdict", name (m.verdict rules)),
         ("rules", toJson (((m.findings rules).filter (·.state == some true)).map (·.rule.key))),
-        ("open", toJson ((m.missing rules).map questionName)), ("contradiction", m.contradicts)]
+        ("open", toJson ((m.missing rules).map questionName)), ("contradiction", m.contradicts),
+        ("urgent", (urgent [m]).length == 1)]
       IO.println (Json.mkObj [("format", "flowtract-decisions-output/1"), ("title", title),
         ("matters", toJson (ms.map row)), ("unclaimed", toJson unclaimed)]).pretty
     else IO.print (render title rules ms unclaimed (args.contains "--details"))

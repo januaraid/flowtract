@@ -85,7 +85,8 @@ def checks : List Check :=
         "viewer-program"], stages := [.work, .push, .phase], least := 100
       command := "python scripts/checks.py self", counted := count, ended := passed },
     { id := "decisions", confirms := "この工程の判断事項が、すべて判定を受け、記録の無い変化が残っていないこと",
-      reads := ["decisions", "principles"], stages := [.push, .phase], least := 1
+      -- every change can need a matter, so a pass holds for no other content of the repository
+      reads := parts.map (·.id), stages := [.push, .phase], least := 1
       command := "python principles/scripts/decide.py --current"
       counted := "全 (\\d+) 件", ended := "全事項を判定した" },
     { id := "rust", confirms := "ファイル・JSON・起動・資源の制限など、証明の無い Rust の部分",

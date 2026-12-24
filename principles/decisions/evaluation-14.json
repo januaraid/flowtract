@@ -40,6 +40,14 @@
     },
     "costly": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -94,6 +102,10 @@
     "changesRequirement": {
      "is": true,
      "why": "「報告が載せる」と述べる条件を変える"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -148,6 +160,10 @@
     "changesRequirement": {
      "is": true,
      "why": "矛盾を扱うと述べた条件を変える"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -202,6 +218,10 @@
     "changesRequirement": {
      "is": true,
      "why": "条件を外す"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -256,6 +276,10 @@
     "changesRequirement": {
      "is": true,
      "why": "条件の数と区切りが変わる"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -296,6 +320,14 @@
     },
     "costly": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -346,6 +378,14 @@
     },
     "costly": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -414,6 +454,10 @@
     },
     "changesRequirement": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [

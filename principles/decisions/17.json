@@ -94,35 +94,68 @@
     "formal/Flowtract/Pipeline/Inline.lean"
    ],
    "covers": [
-    "text removed or changed: REQ-07: 対応範囲の判定に使う内部の表現への変換は*",
-    "text removed or changed: REQ-07: 検証が扱う意味論は、変換された依存閉包*",
-    "text removed or changed: REQ-07: SQL を証明の対象である中間表現に変換しても*",
+    "text removed or changed: REQ-07: 対応範囲の判定に使う内部の表現への変換は、意味を保存する",
+    "text removed or changed: REQ-07: 検証が扱う意味論は、変換された依存閉包の意味論である",
+    "text removed or changed: REQ-07: SQL を証明の対象である中間表現に変換しても、SQL の意味と型が変わらない",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Examples.badLower_unsound",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Expr.exact_sem",
-    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Registry.*",
-    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.chain_*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Registry.apply_eager",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Registry.apply_form",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Registry.apply_total",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Registry.apply_typed",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.chain_premises",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.chain_sound",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.builtins_injective",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.convert_validOrders",
-    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.owner_example_*",
-    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.builtin*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.owner_example_convert",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.owner_example_request",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.builtinName_of_builtin",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.builtins_registered",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.SigSpec.exactFn_spec",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.conn_sem",
-    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.core_*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.core_consistent",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.core_includesCore",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.exact_sem",
-    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.lower*",
-    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.safe_*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.lowerCore_fails",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.lowerE_iff",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.lowerE_supported",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.lowerE_typeOf",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.lowerQ_fails",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.lowerQ_isSome_iff",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.lowerQ_sound",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.safe_abs_min",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.safe_arg_error",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.safe_no_caught_error",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.safe_success",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.safe_uncaught_remains",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.success_of_rowFun",
-    "proposition no longer listed: REQ-07: Flowtract.Pipeline.*",
-    "proposition no longer listed: REQ-07: Flowtract.endToEnd_*",
+    "proposition no longer listed: REQ-07: Flowtract.Pipeline.Example.reader_fails_on_dropped_row",
+    "proposition no longer listed: REQ-07: Flowtract.Pipeline.closureSem_asTables",
+    "proposition no longer listed: REQ-07: Flowtract.Pipeline.closureSem_views_exact",
+    "proposition no longer listed: REQ-07: Flowtract.Pipeline.dagLowering_sound",
+    "proposition no longer listed: REQ-07: Flowtract.Pipeline.exactView_read",
+    "proposition no longer listed: REQ-07: Flowtract.Pipeline.inlined_permitted",
+    "proposition no longer listed: REQ-07: Flowtract.Pipeline.stepExact_schema",
+    "proposition no longer listed: REQ-07: Flowtract.Pipeline.withViews_unread",
+    "proposition no longer listed: REQ-07: Flowtract.Pipeline.withViews_view_failure",
+    "proposition no longer listed: REQ-07: Flowtract.endToEnd_partial",
+    "proposition no longer listed: REQ-07: Flowtract.endToEnd_total",
     "proposition no longer listed: REQ-07: Flowtract.verify_semantics_lowered",
     "proposition no longer listed: REQ-07: Flowtract.verify_sound",
     "proposition no longer listed: REQ-07: Flowtract.Translate.run_translated",
-    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.lower*",
-    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Examples.*",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.lowerE_of_supported",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.lowerE_supported",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.lowerQ_isSome_iff",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.lowerQ_sound",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Examples.conflicting_signatures_rejected",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Examples.uncovered_signature_rejected",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Examples.unknown_function_rejected",
     "proposition no longer listed: REQ-31: Flowtract.GoogleSql.only",
     "proposition no longer listed: REQ-32: Flowtract.Pipeline.dagLowering_sound",
     "proposition no longer listed: REQ-32: Flowtract.verify_semantics_lowered",
-    "proposition no longer listed: REQ-32: Flowtract.GoogleSql.Examples.conn_*",
+    "proposition no longer listed: REQ-32: Flowtract.GoogleSql.Examples.conn_absorbs_error",
+    "proposition no longer listed: REQ-32: Flowtract.GoogleSql.Examples.conn_nondeciding_error",
+    "proposition no longer listed: REQ-32: Flowtract.GoogleSql.Examples.conn_null_error",
     "file removed (guarantee): formal/Flowtract/GoogleSql/*",
     "file removed (guarantee): formal/Flowtract/Translate/*",
     "file removed (guarantee): formal/Flowtract/Pipeline/*",
@@ -140,7 +173,10 @@
     "file changed (guarantee): formal/Flowtract/Schema/*",
     "file changed (guarantee): formal/Flowtract/Examples/*"
    ],
-   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を 1 つずつ読み比べ、名前が無くなったものは後継の定理を探した。証明ではない"
+   }
   },
   {
    "id": "D17-02",
@@ -215,11 +251,13 @@
     "formal/Flowtract/GoogleSql/Tree/*"
    ],
    "covers": [
-    "text removed or changed: REQ-07: 解析器が解決した問い合わせ文を形式モデルのクエリに*",
-    "text removed or changed: REQ-07: 変換の 1 段（Translate.step）が*",
+    "text removed or changed: REQ-07: 解析器が解決した問い合わせ文を形式モデルのクエリに変換しても、宣言に合うどの入力に対しても、許される実行結果は変わらない",
+    "text removed or changed: REQ-07: 変換の 1 段（Translate.step）が変換の結果を出したなら、宣言された入力のスキーマに合うどのデータベースに対しても、解決済みの文を依存の順に実行して対象を見た結果は、出した形式モデルの意味と同じである。テーブルと論理ビューは区別する",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.convert_preserves",
     "proposition no longer listed: REQ-07: Flowtract.Translate.step_sound",
-    "proposition no longer listed: REQ-07: Flowtract.Translate.translate_*",
+    "proposition no longer listed: REQ-07: Flowtract.Translate.translate_closure_sound",
+    "proposition no longer listed: REQ-07: Flowtract.Translate.translate_dag_sound",
+    "proposition no longer listed: REQ-07: Flowtract.Translate.translate_node_sound",
     "proposition no longer listed: REQ-07: Flowtract.Verify.step_statements_faithful"
    ]
   },
@@ -295,11 +333,12 @@
     "formal/Flowtract/GoogleSql/Exact.lean"
    ],
    "covers": [
-    "text removed or changed: REQ-32: 結果が厳密に決まる範囲のパイプライン*",
+    "text removed or changed: REQ-32: 結果が厳密に決まる範囲のパイプラインは、適合する入力に対して必ず正常終了し、行の順序を除いて結果が 1 つに決まる",
     "proposition no longer listed: REQ-32: Flowtract.GoogleSql.FnSem.deterministic_unique",
     "proposition no longer listed: REQ-32: Flowtract.GoogleSql.exact_deterministic",
     "proposition no longer listed: REQ-32: Flowtract.Pipeline.exactClosure_run_det",
-    "proposition no longer listed: REQ-32: Flowtract.Pipeline.exactDag_*"
+    "proposition no longer listed: REQ-32: Flowtract.Pipeline.exactDag_det",
+    "proposition no longer listed: REQ-32: Flowtract.Pipeline.exactDag_run"
    ]
   },
   {
@@ -382,9 +421,12 @@
     "formal/Flowtract/GoogleSql/Core/*"
    ],
    "covers": [
-    "text removed or changed: REQ-32: AND・OR の片方の項が失敗するとき*"
+    "text removed or changed: REQ-32: AND・OR の片方の項が失敗するとき、もう片方の値によって起こりうる結果のすべてを、許される結果とする"
    ],
-   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を 1 つずつ読み比べ、名前が無くなったものは後継の定理を探した。証明ではない"
+   }
   },
   {
    "id": "D17-05",
@@ -461,7 +503,8 @@
    "paths": [
     "formal/Flowtract/GoogleSql/Core/*",
     "formal/Flowtract/GoogleSql/Tree/*"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-06",
@@ -552,7 +595,10 @@
    "covers": [
     "statement changed: REQ-08: Flowtract.Verify.established_deliverable"
    ],
-   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を 1 つずつ読み比べ、名前が無くなったものは後継の定理を探した。証明ではない"
+   }
   },
   {
    "id": "D17-07",
@@ -628,11 +674,23 @@
     "formal/Flowtract/Verify/Counterexample.lean"
    ],
    "covers": [
-    "text removed or changed: REQ-11: *",
-    "proposition no longer listed: REQ-11: Flowtract.GoogleSql.*",
-    "proposition no longer listed: REQ-11: Flowtract.Verify.Counterexample.*",
+    "text removed or changed: REQ-11: 実行時エラーの反例が原因を述べるとき、確認される内容は、その原因（ノード、クエリの箇所、行、エラーの種類、述べていれば関数の呼び出しと引数の値）を含む",
+    "text removed or changed: REQ-11: 形式モデルでの反例の実行は、今回の実行の解決済みの文の実行でもある",
+    "proposition no longer listed: REQ-11: Flowtract.GoogleSql.Expr.run_sound",
+    "proposition no longer listed: REQ-11: Flowtract.GoogleSql.Expr.sem_error_of_callErr",
+    "proposition no longer listed: REQ-11: Flowtract.GoogleSql.Query.rowErr_of_partErr",
+    "proposition no longer listed: REQ-11: Flowtract.GoogleSql.Registry.core_propagates",
+    "proposition no longer listed: REQ-11: Flowtract.GoogleSql.srcSem_of_failsOn",
+    "proposition no longer listed: REQ-11: Flowtract.GoogleSql.srcSem_of_output",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.Counterexample.causeChecks_sound",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.Counterexample.caused_call",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.Counterexample.caused_fails",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.Counterexample.fails_sound",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.Counterexample.runs_of_parts",
     "proposition no longer listed: REQ-11: Flowtract.Verify.Model.run_sound",
-    "proposition no longer listed: REQ-11: Flowtract.Verify.runRefutes_of_*",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.runRefutes_of_cause",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.runRefutes_of_runs",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.runRefutes_of_select_error",
     "statement changed: REQ-11: Flowtract.Verify.confirmed_counterexample_realizable",
     "statement changed: REQ-11: Flowtract.Verify.counterexample_run",
     "statement changed: REQ-11: Flowtract.Verify.runRefutes_cause"
@@ -710,11 +768,20 @@
     "formal/Flowtract/GoogleSql/Tree/*"
    ],
    "covers": [
-    "text removed or changed: REQ-31: *",
+    "text removed or changed: REQ-31: クエリを変換できるのは、順序に依存する句が無く、すべての関数呼び出しに使用可能な定義がある場合、ちょうどその場合である",
+    "text removed or changed: REQ-31: ノードを対応済みと報告するのは、その定義を解決でき、更新方式に意味が定められており、どのクエリも変換できる場合、ちょうどその場合である。対応範囲に無い閉包では、原因のノードが理由つきで報告される",
     "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Expr.supported_iff",
-    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.FnSpec.*",
-    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Registry.*",
-    "proposition no longer listed: REQ-31: Flowtract.Translate.*",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.FnSpec.resolve_conflict",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.FnSpec.resolve_perm",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.FnSpec.resolve_unique",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Registry.apply_perm",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Registry.apply_reorder_sigs",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Registry.entry_perm",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Registry.entry_reorder_sigs",
+    "proposition no longer listed: REQ-31: Flowtract.GoogleSql.Registry.find_perm",
+    "proposition no longer listed: REQ-31: Flowtract.Translate.step_calls_defined",
+    "proposition no longer listed: REQ-31: Flowtract.Translate.step_closure_supported",
+    "proposition no longer listed: REQ-31: Flowtract.Translate.step_no_incremental",
     "proposition no longer listed: REQ-31: Flowtract.mem_unsupportedCalls",
     "proposition no longer listed: REQ-31: Flowtract.order_dependent_rejected",
     "proposition no longer listed: REQ-31: Flowtract.unlowerable_node_rejected",
@@ -813,8 +880,23 @@
     "formal/Flowtract/SelfDescription.lean"
    ],
    "covers": [
-    "text removed or changed: REQ-33: *",
-    "proposition no longer listed: REQ-33: *",
+    "text removed or changed: REQ-33: 実装が形式的に証明されていないものは、製品が対応済みとは表示しない",
+    "text removed or changed: REQ-33: 対応表は、形式仕様の関数レジストリに置いてカタログで示し、検証報告ごとには載せない。対象が対応範囲外のときは、表の代わりに、断ったときに箇所と理由を示す（REQ-31）",
+    "text removed or changed: REQ-33: 対応表は、登録されたすべての関数の、すべてのシグネチャの項目を載せる",
+    "text removed or changed: REQ-33: 関数とシグネチャごとの対応状況を、段階を分けた表として示し、根拠の無い「対応済み」を表示しない",
+    "text removed or changed: REQ-33: 関数を完全対応と表示するのは、シグネチャの一覧が完全であると宣言され、その宣言がレビューされ、すべてのシグネチャに完全な意味論がある場合、ちょうどその場合である",
+    "proposition no longer listed: REQ-33: Flowtract.GoogleSql.FnSpec.completeness_reviewed_iff",
+    "proposition no longer listed: REQ-33: Flowtract.GoogleSql.FnSpec.incomplete_not_full",
+    "proposition no longer listed: REQ-33: Flowtract.GoogleSql.FnSpec.level_full_iff",
+    "proposition no longer listed: REQ-33: Flowtract.GoogleSql.FnSpec.unreviewed_not_full",
+    "proposition no longer listed: REQ-33: Flowtract.GoogleSql.Registry.functionTable_full",
+    "proposition no longer listed: REQ-33: Flowtract.GoogleSql.Registry.functionTable_not_implemented",
+    "proposition no longer listed: REQ-33: Flowtract.GoogleSql.Registry.supportTable_complete",
+    "proposition no longer listed: REQ-33: Flowtract.GoogleSql.Registry.supportTable_not_implemented",
+    "proposition no longer listed: REQ-33: Flowtract.GoogleSql.SigSpec.support_full",
+    "proposition no longer listed: REQ-33: Flowtract.GoogleSql.SupportRecord.not_shown_without_proof",
+    "proposition no longer listed: REQ-33: Flowtract.Translate.step_calls_defined",
+    "proposition no longer listed: REQ-33: Flowtract.mkReport_support",
     "statement changed: REQ-01: Flowtract.Assist.package_current",
     "statement changed: REQ-33: Flowtract.Examples.ReportExample.established_support",
     "file changed (*): formal/Flowtract/SelfDescription.lean"
@@ -892,12 +974,13 @@
     "formal/Flowtract/GoogleSql/Tree/*"
    ],
    "covers": [
-    "text removed or changed: REQ-07: 型検査は健全で*",
-    "text removed or changed: REQ-07: 変換したノードの出力の列*",
-    "text removed or changed: REQ-07: 変換の結果を出すのは*",
-    "text removed or changed: REQ-07: 対応していない呼び出しは*",
-    "text removed or changed: REQ-07: 解析器の答えは、書き戻せる規則で読み*",
-    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Expr.type_*",
+    "text removed or changed: REQ-07: 型検査は健全で、変換は型を保つ",
+    "text removed or changed: REQ-07: 変換したノードの出力の列の型と名前は、解析器の木から導出し、型は変換後のクエリの型付けが与える出力の列の型と一致する",
+    "text removed or changed: REQ-07: 変換の結果を出すのは、全体が型付けでき、対象が対応している形で、各ノードの文が解析器の答えをそのまま読んだものであるときだけである",
+    "text removed or changed: REQ-07: 対応していない呼び出しは変換されない",
+    "text removed or changed: REQ-07: 解析器の答えは、書き戻せる規則で読み、受け付けた答えは、読み取った内容を規則が書き戻したものにちょうど一致する。規則の無い種類・項目・値を持つ答えは断り、同じ文として読まれる 2 つの答えは、決まった一覧の無視してよい情報でしか違わない",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Expr.type_progress",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Expr.type_sound",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.anonymous_output_refused",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.disagreeing_tree_refused",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.misstated_kind_refused",
@@ -906,9 +989,13 @@
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.read_timestamp_refused",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.Examples.unknown_type_refused",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.convert_values",
-    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.derived_*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.derived_names_eq",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.derived_names_ordinary",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.derived_types_eq",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.message_fields_allowed",
-    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.read_*",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.read_determines",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.read_refuses_unwritten",
+    "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.read_written",
     "proposition no longer listed: REQ-07: Flowtract.GoogleSql.Resolved.unread_irrelevant",
     "proposition no longer listed: REQ-07: Flowtract.Translate.srcSem_success_typed",
     "proposition no longer listed: REQ-07: Flowtract.Translate.static_responses",
@@ -917,7 +1004,10 @@
     "proposition no longer listed: REQ-07: Flowtract.Translate.step_request_of_compiled_sql",
     "proposition no longer listed: REQ-07: Flowtract.Translate.step_translated"
    ],
-   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を 1 つずつ読み比べ、名前が無くなったものは後継の定理を探した。証明ではない"
+   }
   },
   {
    "id": "D17-11",
@@ -989,11 +1079,22 @@
     "formal/Flowtract/Verify/ModelConditions.lean"
    ],
    "covers": [
-    "proposition no longer listed: REQ-06: *",
-    "proposition no longer listed: REQ-08: *",
-    "proposition no longer listed: REQ-16: *",
-    "text removed or changed: REQ-32: 正確に扱える範囲のクエリからなる*",
-    "proposition no longer listed: REQ-11: Flowtract.Verify.Example.*",
+    "proposition no longer listed: REQ-06: Flowtract.Translate.step_reading_delivered",
+    "proposition no longer listed: REQ-08: Flowtract.AssumptionDef.holds_congr",
+    "proposition no longer listed: REQ-08: Flowtract.Schema.Table.mem_modelRequired",
+    "proposition no longer listed: REQ-08: Flowtract.Verify.inputsConform_erase",
+    "proposition no longer listed: REQ-08: Flowtract.Verify.modelSem_asTables",
+    "proposition no longer listed: REQ-08: Flowtract.Verify.successGoal_run",
+    "proposition no longer listed: REQ-08: Flowtract.Verify.verified_normal_run",
+    "proposition no longer listed: REQ-16: Flowtract.AssumptionDef.about_iff",
+    "proposition no longer listed: REQ-16: Flowtract.AssumptionDef.initialState_absent",
+    "proposition no longer listed: REQ-16: Flowtract.AssumptionDef.otherInputs_any_prestate",
+    "proposition no longer listed: REQ-16: Flowtract.AssumptionDef.preState_scope_undetermined",
+    "proposition no longer listed: REQ-16: Flowtract.Schema.Table.mem_requiredNames",
+    "text removed or changed: REQ-32: 正確に扱える範囲のクエリからなる、型の付いた 1 つのノードの 1 回の実行では、その実行の入力がカタログに適合し、既にあるテーブルが期待するスキーマに合っていれば、その実行（初回の作成、全件更新、増分実行のどれでも）の後のテーブルも、同じスキーマに合っている",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.Example.guarded_refutes",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.Example.guarded_refutes_cause",
+    "proposition no longer listed: REQ-11: Flowtract.Verify.Example.guarded_run",
     "proposition no longer listed: REQ-11: Flowtract.Verify.counterexample_realizable",
     "proposition no longer listed: REQ-11: Flowtract.Verify.postRefutes_of_runs",
     "proposition no longer listed: REQ-32: Flowtract.Pipeline.exactNode_keeps_schema",
@@ -1117,11 +1218,15 @@
     "statement changed: REQ-49: Flowtract.Reading.nameAt_declared",
     "statement changed: REQ-50: Flowtract.Verify.verified_columns_agree",
     "statement changed: REQ-50: Flowtract.Verify.verified_output_columns",
-    "file added (guarantee): formal/Flowtract/Verify/*",
-    "file changed (guarantee): formal/Flowtract/Verify/*",
-    "file changed (guarantee): formal/Flowtract/*.lean"
+    "file changed (*): formal/Flowtract/Verify/EndToEnd.lean",
+    "file changed (*): formal/Flowtract/Verify/ModelConditions.lean",
+    "statement changed: REQ-16: Flowtract.Examples.Incremental.stated_prestate_assumption_listed",
+    "statement changed: REQ-32: Flowtract.Examples.Incremental.stated_prestate_assumption_listed"
    ],
-   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。 弱いと読んだ 28 件は D17-42〜46 などに分けた。独立レビューは、このうち 5 組だけを読んだ。"
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を 1 つずつ読み比べ、名前が無くなったものは後継の定理を探した。証明ではない"
+   }
   },
   {
    "id": "D17-12",
@@ -1216,7 +1321,7 @@
   {
    "id": "D17-13",
    "title": "入力の表の配列は NULL でなく、NULL の要素も持たない、という前提を加えた",
-   "choice": "宣言された入力テーブルの配列の列について、NULL の配列と NULL の要素が無いことを、証明目標と反例の検査の前提にした。",
+   "choice": "宣言された入力テーブルの配列の列について、NULL の配列と NULL の要素が無いことを、証明目標と反例の検査の前提にした。 容量に由来する前提だけを加えるという決定に反するかは、分かっていない。",
    "answers": {
     "losesGuarantee": {
      "is": false,
@@ -1233,10 +1338,6 @@
     "hidesFault": {
      "is": false,
      "why": "BigQuery が保存できない値だけを除く"
-    },
-    "againstDecision": {
-     "is": false,
-     "why": "容量に由来する前提だけを加えるという決定の文言には入らないが、スキーマから来る前提（REQUIRED と同じ種類）とも読める。どちらかを決めた記録を見つけていない"
     },
     "covered": {
      "is": false,
@@ -1292,7 +1393,10 @@
     "file changed (*): formal/Flowtract/Verify/InputPremises.lean",
     "statement changed: REQ-08: Flowtract.Verify.goals_input_premise"
    ],
-   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を 1 つずつ読み比べ、名前が無くなったものは後継の定理を探した。証明ではない"
+   }
   },
   {
    "id": "D17-14",
@@ -1441,7 +1545,10 @@
     "file added (*): testdata/shop/contracts/flowtract/lean-toolchain",
     "statement changed: REQ-07: Flowtract.Translate.step_schema_missing_refused"
    ],
-   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を 1 つずつ読み比べ、名前が無くなったものは後継の定理を探した。証明ではない"
+   }
   },
   {
    "id": "D17-15",
@@ -1515,6 +1622,10 @@
     "hidesFault": {
      "is": false,
      "why": "契約は新しい機能で、以前の保証は狭めていない。契約を前提とすることは D17-14 で扱う"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "契約の決定が禁じる 4 つ（要件を契約にする、証明できない部分を自動で置き換える、隠す、無関係な契約）に当たらない"
     }
    },
    "untouched": [
@@ -1528,7 +1639,8 @@
    "paths": [
     "formal/Flowtract/GoogleSql/Core/Contract.lean",
     "docs/external-contracts.md"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-16",
@@ -1843,7 +1955,8 @@
    "paths": [
     "docs/ui-functions.md",
     "formal/Flowtract/Viewer*"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-19",
@@ -1929,7 +2042,8 @@
    ],
    "paths": [
     "formal/Flowtract/Viewer*"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-20",
@@ -2056,7 +2170,10 @@
     "file changed (*): formal/Flowtract/Cli.lean",
     "file added (*): formal/Flowtract/Assess*"
    ],
-   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を 1 つずつ読み比べ、名前が無くなったものは後継の定理を探した。証明ではない"
+   }
   },
   {
    "id": "D17-21",
@@ -2135,7 +2252,8 @@
    ],
    "paths": [
     "formal/Flowtract/Assess*"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-22",
@@ -2230,7 +2348,8 @@
    "paths": [
     "formal/Flowtract/Translate/*",
     "CHANGELOG.md"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-23",
@@ -2322,7 +2441,8 @@
    ],
    "paths": [
     "formal/Flowtract/TrustBoundary.lean"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-24",
@@ -2504,7 +2624,8 @@
    ],
    "paths": [
     "docs/completion-plan.md"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-26",
@@ -2603,13 +2724,14 @@
    "records": [
     {
      "for": "covered",
-     "file": "CLAUDE.md",
-     "quote": "Incompatible changes are allowed in development versions with a new version of the format"
+     "file": "docs/completion-plan.md",
+     "quote": "開発版では、形式の版を上げたうえでの、互換性のない変更を認める"
     }
    ],
    "paths": [
     "CHANGELOG.md"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-27",
@@ -2793,7 +2915,8 @@
    ],
    "paths": [
     ".github/workflows/*"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-29",
@@ -2884,19 +3007,20 @@
    "records": [
     {
      "for": "covered",
-     "file": "CLAUDE.md",
-     "quote": "a minor finding that affects neither a guarantee nor a meaning may be closed with its answer"
+     "file": "docs/completion-plan.md",
+     "quote": "軽微な指摘で、保証にも意味にも関わらないものは、対応と、再レビューしていない範囲を記録して終えてよい"
     }
    ],
    "paths": [
     "docs/formal-review.md",
     "docs/completion-plan.md"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-30",
    "title": "製品の検査スクリプトを、新しいモデルに合わせて書き換えた",
-   "choice": "旧い意味論の出力を確かめていた期待値を外し、契約、容量の前提、アサーション、反例の新しい書き方の検査を加えた。",
+   "choice": "旧い意味論の出力を確かめていた期待値を外し、契約、容量の前提、アサーション、反例の新しい書き方の検査を加えた。 外した期待値のすべてについて、代わりがあるかを 1 つずつは確かめていない。",
    "answers": {
     "losesGuarantee": {
      "is": false,
@@ -2909,10 +3033,6 @@
     "dropsCheck": {
      "is": true,
      "why": "補助の評価器の出力（computedDetail、computedNote）と、評価器が失敗を計算しないという表示の検査が無くなった"
-    },
-    "roleCovered": {
-     "is": true,
-     "why": "その評価器は製品に無くなった。失敗の種類・場所・引数の値・行、評価の区別の検査が代わりに入っている（check_counterexample.py の差分）。すべての期待値を 1 つずつは確かめていない"
     },
     "againstDecision": {
      "is": false,
@@ -3158,6 +3278,10 @@
     "graveDanger": {
      "is": false,
      "why": "重大な危険は見つかっていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "検査の時間の上限について決めた記録は無い。検査を加える向きの変更である"
     }
    },
    "untouched": [
@@ -3262,7 +3386,8 @@
     "progress"
    ],
    "records": [],
-   "paths": []
+   "paths": [],
+   "covers": []
   },
   {
    "id": "D17-34",
@@ -3328,6 +3453,10 @@
     "graveDanger": {
      "is": false,
      "why": "重大な危険は見つかっていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "比較の相手は、呼び出す側が名指しするという決定に沿う"
     }
    },
    "untouched": [
@@ -3346,7 +3475,8 @@
      "quote": "`main` への push と、公開カタログの更新を許可した"
     }
    ],
-   "paths": []
+   "paths": [],
+   "covers": []
   },
   {
    "id": "D17-35",
@@ -3573,8 +3703,8 @@
   },
   {
    "id": "D17-37",
-   "title": "作業用のコピー、枝、ビルドの置き場を削除した",
-   "choice": "AI の作業用コピー 7 つ、手元の枝 12 本、WSL2 のビルド領域約 24 GB、証明の書き出し、Mac への受け渡しファイルを消した。引用した決定が名指しするのは、コピーと枝までである。ほかは、AI が作った一時ファイルとして原則 G-3 で消した。1 つのコピーは、道具の安全確認で止まり残した。",
+   "title": "作業用のコピーと枝を削除した",
+   "choice": "AI の作業用コピー 7 つと手元の枝 12 本を消した。1 つのコピーは、道具の安全確認で止まり残した。",
    "answers": {
     "needsPermission": {
      "is": true,
@@ -3590,7 +3720,7 @@
     },
     "covered": {
      "is": true,
-     "why": "CLAUDE.md が、作業の終わりに実装者が消してよいと決めている"
+     "why": "15 回目の決定が、作業の終わりに実装者が消してよいと決めている"
     },
     "determined": {
      "is": true,
@@ -3615,6 +3745,14 @@
     "graveDanger": {
      "is": false,
      "why": "重大な危険は見つかっていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "枝とコピーは、決定の条件（main に入っている、未保存のものが無い）を確かめたと報告に書いた"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "確かめていないことを確かめたとは書いていない"
     }
    },
    "untouched": [
@@ -3631,13 +3769,13 @@
    "records": [
     {
      "for": "needsPermission",
-     "file": "CLAUDE.md",
-     "quote": "Worktrees and local branches the AI made for development may be removed by the implementer"
+     "file": "docs/approvals.md",
+     "quote": "条件を満たす、AI が作った作業ツリーとローカルのブランチの削除"
     },
     {
      "for": "covered",
-     "file": "CLAUDE.md",
-     "quote": "Worktrees and local branches the AI made for development may be removed by the implementer"
+     "file": "docs/approvals.md",
+     "quote": "条件を満たす、AI が作った作業ツリーとローカルのブランチの削除"
     },
     {
      "for": "determined",
@@ -3645,7 +3783,8 @@
      "quote": "要らなくなった一時ファイルと作業用コピーは、作業全体の終わりを待たずに片付ける"
     }
    ],
-   "paths": []
+   "paths": [],
+   "covers": []
   },
   {
    "id": "D17-38",
@@ -3699,6 +3838,10 @@
     "graveDanger": {
      "is": false,
      "why": "重大な危険は見つかっていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "架空のデータだけを使い、費用の上限の中で行った"
     }
    },
    "untouched": [
@@ -3714,18 +3857,19 @@
    "records": [
     {
      "for": "needsPermission",
-     "file": "CLAUDE.md",
-     "quote": "the existing environment may be used under the rules so far"
+     "file": "docs/approvals.md",
+     "quote": "既存の開発用 BigQuery 環境は、これまでの利用規則に従って使用してよい"
     },
     {
      "for": "covered",
-     "file": "CLAUDE.md",
-     "quote": "From E2 on the comparison is made continuously"
+     "file": "docs/completion-plan.md",
+     "quote": "開発用の BigQuery 環境で、解析器・変換・形式意味論と実際の BigQuery の挙動を継続的に照合する"
     }
    ],
    "paths": [
     "research/googlesql-full/bigquery-d17/*"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-39",
@@ -3771,6 +3915,14 @@
     "graveDanger": {
      "is": false,
      "why": "重大な危険は見つかっていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "公開していない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "確かめていないことを確かめたとは書いていない"
     }
    },
    "untouched": [
@@ -3787,8 +3939,8 @@
    "records": [
     {
      "for": "covered",
-     "file": "CLAUDE.md",
-     "quote": "Preparing, building and checking archives and trying them locally is done"
+     "file": "docs/completion-plan.md",
+     "quote": "配布の準備、ビルド、書庫の生成、手元での導入の試験、ライセンスの表示の検査は行う"
     }
    ],
    "paths": [
@@ -3882,7 +4034,10 @@
    "covers": [
     "statement changed: REQ-06: Flowtract.Adapter.Dataform.table_read"
    ],
-   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
+   "compared": {
+    "who": "実装者の側の AI",
+    "how": "前と後の文を 1 つずつ読み比べ、名前が無くなったものは後継の定理を探した。証明ではない"
+   }
   },
   {
    "id": "D17-41",
@@ -3929,7 +4084,8 @@
     "mechanism",
     "progress"
    ],
-   "paths": []
+   "paths": [],
+   "covers": []
   },
   {
    "id": "D17-42",
@@ -4278,7 +4434,8 @@
     "formal/Flowtract/GoogleSql/Tree/*"
    ],
    "covers": [
-    "text removed or changed: REQ-07: 値の意味論が扱わない型の列*"
+    "text removed or changed: REQ-07: 値の意味論が扱わない型の列を式が読む文、そのような列を出力する文、名前の無い出力の列を持つ文、宣言と食い違う木は、変換しない",
+    "text removed or changed: REQ-07: 値の意味論が扱わない型の列（TIMESTAMP、STRING など）の中身は、変換が受け付けた文の結果に影響しない"
    ]
   },
   {
@@ -4345,7 +4502,8 @@
    ],
    "paths": [
     "formal/Flowtract/Traceability.lean"
-   ]
+   ],
+   "covers": []
   },
   {
    "id": "D17-48",
@@ -4353,31 +4511,40 @@
    "choice": "意味の識別値に入る起点を、新しいモデルの定義に付け替えた。契約の内容は別に識別する。REQ-52・53 を手段に結び付け、読み下しの義務 OBL-READ-001 の未解消の範囲を書き直した。説明文は前後を読み比べた（14 件は別の AI、9 件は実装者）。",
    "answers": {
     "overclaims": {
-     "is": false
+     "is": false,
+     "why": "古いまま残った文は D17-41 と D17-47 に分けた"
     },
     "againstDecision": {
-     "is": false
+     "is": false,
+     "why": "識別を機械的に計算するという決定を変えていない"
     },
     "dropsForForm": {
-     "is": false
+     "is": false,
+     "why": "要求を除いた条件は D17-09 に分けた"
     },
     "mergesForProof": {
-     "is": false
+     "is": false,
+     "why": "統合していない"
     },
     "covered": {
-     "is": false
+     "is": false,
+     "why": "個々の文を名指しした決定は無い"
     },
     "determined": {
-     "is": false
+     "is": false,
+     "why": "原則だけからは決まらない"
     },
     "methodOnly": {
-     "is": false
+     "is": false,
+     "why": "説明の文と、識別の起点の付け替えである"
     },
     "userRisk": {
-     "is": false
+     "is": false,
+     "why": "無い"
     },
     "costly": {
-     "is": false
+     "is": false,
+     "why": "直せる"
     },
     "losesGuarantee": {
      "is": false,
@@ -4396,14 +4563,16 @@
      "why": "報告から対応範囲の表を外したのは 15 回目の決定（C3-2）"
     },
     "userFlow": {
-     "is": false
+     "is": false,
+     "why": "作業の流れは変わらない"
     },
     "breaksCompat": {
      "is": false,
      "why": "形式の版は D17-26"
     },
     "differs": {
-     "is": false
+     "is": false,
+     "why": "同じ内容を新しいモデルの言葉で書いた"
     }
    },
    "untouched": [
@@ -4511,41 +4680,52 @@
    "choice": "Lean の実行部、wasi-libc、libc++ などが、生成するすべての頁に入る。その著作権表示を viewer/NOTICES.txt と配布用の一覧に加えた。",
    "answers": {
     "overclaims": {
-     "is": false
+     "is": false,
+     "why": "法的な確認をしたとは書いていない"
     },
     "againstDecision": {
-     "is": false
+     "is": false,
+     "why": "表示の決定に沿う"
     },
     "dropsForForm": {
-     "is": false
+     "is": false,
+     "why": "要求を除いていない"
     },
     "mergesForProof": {
-     "is": false
+     "is": false,
+     "why": "統合していない"
     },
     "covered": {
      "is": true,
      "why": "分かっている表示の義務を守ると決まっている"
     },
     "determined": {
-     "is": false
+     "is": false,
+     "why": "原則だけからは決まらない"
     },
     "methodOnly": {
-     "is": false
+     "is": false,
+     "why": "表示を加える選択で、作り方だけの話ではない"
     },
     "differs": {
-     "is": false
+     "is": false,
+     "why": "保証に関わらない"
     },
     "userRisk": {
-     "is": false
+     "is": false,
+     "why": "表示が増えるだけである"
     },
     "costly": {
-     "is": false
+     "is": false,
+     "why": "直せる"
     },
     "changesRequirement": {
-     "is": false
+     "is": false,
+     "why": "要件に関わらない"
     },
     "losesGuarantee": {
-     "is": false
+     "is": false,
+     "why": "証明に関わらない"
     },
     "needsPermission": {
      "is": false,
@@ -4578,8 +4758,8 @@
    "records": [
     {
      "for": "covered",
-     "file": "CLAUDE.md",
-     "quote": "Known licence duties and notices are observed"
+     "file": "docs/completion-plan.md",
+     "quote": "配布の構成、ライセンスの表記の整備は、実装者に委ねる"
     }
    ],
    "paths": [
@@ -4589,6 +4769,172 @@
    "covers": [
     "file changed (*): distribution/*"
    ]
+  },
+  {
+   "id": "D17-51",
+   "title": "文の変わらない定理の下で、定義が変わった仕様のファイル",
+   "choice": "新しい基礎のモデルに合わせて、定理の文に現れない定義も書き直した。文の変わった定理は読み比べたが、文の同じ定理が使う定義の変化は、1 つずつは読み比べていない。",
+   "untouched": [
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/*"
+   ],
+   "covers": [
+    "file added (guarantee): formal/Flowtract/Verify/*",
+    "file changed (guarantee): formal/Flowtract/Verify/*",
+    "file changed (guarantee): formal/Flowtract/*.lean"
+   ],
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "比べていないことを、ここに書いた"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "基礎のモデルを入れ替えるという 17 回目の決定に沿う"
+    },
+    "changesRequirement": {
+     "is": false,
+     "why": "条件の文の変化は、別の事項で挙げた"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "要求を除いていない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "要件を統合していない"
+    },
+    "covered": {
+     "is": false,
+     "why": "個々の定義を名指しした決定は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則からは決まらない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "定義の意味が変わりうる"
+    },
+    "differs": {
+     "is": false,
+     "why": "案を選んだのではなく、入れ替えに伴う変更である"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "個別の影響は、別の事項で挙げた"
+    },
+    "costly": {
+     "is": false,
+     "why": "直せる"
+    },
+    "narrowsRange": {
+     "is": false,
+     "why": "前提の追加は D17-12・13・14"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "同左"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "信頼境界の変化は D17-16・49"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "機能の変化は D17-18"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "流れの変化は D17-14・17"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "形式の変化は D17-26"
+    }
+   },
+   "records": []
+  },
+  {
+   "id": "D17-52",
+   "title": "作業用のコピーと枝のほかの、作業の置き場を削除した",
+   "choice": "WSL2 のビルド領域約 24 GB、証明の書き出し、Mac への受け渡しファイルを消した。AI が作ったものだが、削除を許した決定は、コピーと枝だけを名指ししている。",
+   "answers": {
+    "needsPermission": {
+     "is": true,
+     "why": "取り返しのつかない削除を含む"
+    },
+    "excluded": {
+     "is": false,
+     "why": "利用者の枝、リモートの枝、タグの削除は報告に見当たらない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "無い"
+    },
+    "covered": {
+     "is": false,
+     "why": "決定が名指しするのは、作業ツリーと枝だけである"
+    },
+    "determined": {
+     "is": true,
+     "why": "要らない一時ファイルと作業用コピーを片付ける原則 G-3"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "作業環境の整理"
+    },
+    "differs": {
+     "is": false,
+     "why": "製品に関係しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "消した各物に未保存のものが無かったことは、報告の記述のほかには確かめられない"
+    },
+    "costly": {
+     "is": false,
+     "why": "ビルドは作り直せる"
+    },
+    "graveDanger": {
+     "is": false,
+     "why": "重大な危険は見つかっていない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "消してはならないと決めた記録は無い"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "確かめていないことを確かめたとは書いていない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "要らなくなった一時ファイルと作業用コピーは、作業全体の終わりを待たずに片付ける"
+    }
+   ],
+   "paths": [],
+   "covers": []
   }
  ]
 }

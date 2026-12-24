@@ -14,7 +14,9 @@ namespace Principles.Decision
 def listOf (rs : List Rule) (ms : List Matter) (v : Verdict) : List Matter :=
   ms.filter fun m => m.verdict rs == v
 
-def urgent (ms : List Matter) : List Matter := ms.filter (·.urgent)
+/-- 意味: 直ちに知らせる事項。印を付けたものと、重大な危険があると答えたもの。 -/
+def urgent (ms : List Matter) : List Matter :=
+  ms.filter fun m => m.urgent || m.answers.any fun a => a.question == .graveDanger && a.value
 
 /-- 題名: どの判断事項も、判定に対応する一覧に載り、ほかの一覧には載らない -/
 theorem in_exactly_one_list (rs : List Rule) (ms : List Matter) (m : Matter) (h : m ∈ ms)
@@ -24,6 +26,12 @@ theorem in_exactly_one_list (rs : List Rule) (ms : List Matter) (m : Matter) (h 
 /-- 題名: 直ちに知らせる事項は、判定によらず、直ちに知らせる事項の一覧に載る -/
 theorem urgent_is_told (ms : List Matter) (m : Matter) (h : m ∈ ms) (hu : m.urgent = true) :
     m ∈ urgent ms := by simp [urgent, h, hu]
+
+/-- 題名: 重大な危険があると答えた事項は、印が無くても、直ちに知らせる事項の一覧に載る -/
+theorem danger_is_told (ms : List Matter) (m : Matter) (h : m ∈ ms) (a : Answer) (ha : a ∈ m.answers)
+    (hq : a.question = .graveDanger) (hv : a.value = true) : m ∈ urgent ms := by
+  simp only [urgent, List.mem_filter, Bool.or_eq_true, List.any_eq_true]
+  exact ⟨h, .inr ⟨a, ha, by simp [hq, hv]⟩⟩
 
 /-- The questions of the rules with this effect that hold the matter up. -/
 def Matter.missing (rs : List Rule) (m : Matter) : List Question :=
@@ -79,7 +87,8 @@ private def table (rs : List Rule) (ms : List Matter) (eff : Effect) (withMissin
       (if m.contradicts then ["述べたことどうし、または見えている変更と、食い違っている。"] else [])
     let last := if withMissing then " / ".intercalate open_
       else "、".intercalate cites.eraseDups
-    s!"| {m.id} | {m.title} | {m.choice} | {last} |\n"
+    let cell (x : String) := x.replace "|" "\\|"  -- no text of a matter makes a cell of its own
+    s!"| {m.id} | {cell m.title} | {cell m.choice} | {cell last} |\n"
   if ms.isEmpty then "無い。\n" else
     s!"| 番号 | 事項 | 内容 | {if withMissing then "足りないこと" else "原則（番号-条件）"} |\n|---|---|---|---|\n" ++
       String.join (ms.map row)

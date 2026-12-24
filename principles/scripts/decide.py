@@ -21,14 +21,15 @@ interpreting anything, and keeps it apart from what the author of the file state
 **This is not every change that needs a matter.** It sees text, not meaning: a statement that
 changed is reported as changed, never as weaker, and a changed definition or `variable` under an
 unchanged statement is seen only as a changed file. So a weakening whose author does not state it is
-judged like any other choice. What the verdict then rests on is printed in a list of its own: how the
-changed statements were compared, how many changes one line claims, and that nothing was changed.
+judged like any other choice. What the verdict then rests on is printed in a list of its own: who
+compared the changed statements, which files of the guarantee changed, what one line claims, which
+answers have no reason, and that nothing was changed.
 What a difference means is read by people and reviewers.
 
 A file is one object: {"title", "range": {"base", "head"}, "matters": [...]}. A matter has `id`,
 `title`, `choice`, `untouched` (areas), `answers` ({question: {"is": bool, "why": text}}), `paths`
 (what it changes; [] says: nothing), `compared` (needed when it claims changed statements,
-propositions or titles without saying that a guarantee gets weaker: who compared them, and how), and may have `records` ([{"for": question, "file", "quote"}]:
+propositions or titles without saying that a guarantee gets weaker: {"who", "how"}), and may have `records` ([{"for": question, "file", "quote"}]:
 the record decides this question and no other), `covers`, `urgent`. A question that asks what was
 done about another one (FOLLOW) needs an answer only when that one is a yes.
 An unusable file is no reason to wait: matters marked `urgent` or as a grave danger are printed all the same.
@@ -47,7 +48,8 @@ HERE = Path(__file__).resolve().parent.parent
 ROOT = HERE.parent
 TRACE = "formal/Flowtract/Traceability.lean"
 INDEX = "principles/Principles/Index.lean"
-DECISIONS = {"docs/approvals.md", "docs/completion-plan.md", "CLAUDE.md"}
+DECISIONS = {"docs/approvals.md", "docs/completion-plan.md"}  # CLAUDE.md retells them, mixed with judgements of the implementer
+NO_DECISION = re.compile("承認されていない|承認ではない|承認の記録ではない|未承認|実装者のもの|実装者の判断|してはいけない|許可されていない")
 AREAS = [  # what a changed path touches at least; one path can touch several
     ("guarantee", ["formal/Flowtract/*"]),
     ("trust", ["formal/Flowtract/TrustBoundary.lean", "formal/Flowtract/SemanticsDigest.lean",
@@ -63,7 +65,9 @@ AREAS = [  # what a changed path touches at least; one path can touch several
     ("checks", ["scripts/check*", "scripts/make_catalog.py", "formal/scripts/*", "principles/scripts/*",
                 "principles/Principles/Checks/*", ".github/workflows/*", "scripts/viewer_*"]),
 ]
-COMPARED = ("statement changed: ", "proposition no longer listed: ", "text removed or changed: ")
+COMPARED = ("statement changed: ", "proposition no longer listed: ", "proposition no longer under its condition: ",
+            "text removed or changed: ", "requirement removed: ")
+TRUSTED = re.compile(r"file (changed|removed) \([^)]*(guarantee|trust)")
 KINDS = {"requirement": "requirement", "text": "requirement", "other text": "requirement",
          "proposition": "requirement", "statement": "requirement", "principle": "policy"}
 GUARANTEE = ("statement ", "proposition ", "text ", "requirement removed")
@@ -93,23 +97,29 @@ def show(rev, path):
 
 
 def requirements(text):
-    """{requirement: (condition titles, names of propositions, all other strings)} as written."""
-    out, current = {}, None
-    for m in re.finditer(r'id\s*:=\s*"([A-Z]+-\d+)"|(title\s*:=\s*)?"((?:[^"\\]|\\.)*)"|``?([A-Za-z_][\w.\']*)', text):
+    """{requirement: (condition titles, names of propositions, all other strings, {(title, name)})} as written."""
+    out, current, title = {}, None, ""
+    for m in re.finditer(r'id\s*:=\s*"([A-Z]+-\d+)"|(theorems\s*:=)|(title\s*:=\s*)?"((?:[^"\\]|\\.)*)"|``?([A-Za-z_][\w.\']*)', text):
         if m[1]:
-            current = out.setdefault(m[1], (set(), set(), []))
+            current = out.setdefault(m[1], (set(), set(), [], set()))
+            title = ""
+        elif m[2]:
+            title = ""  # the list of all theorems of a requirement belongs to no condition
         elif current:
-            if m[4]:
-                current[1].add(m[4])
-            elif m[2]:
-                current[0].add(m[3])
+            if m[5]:
+                current[1].add(m[5])
+                current[3].add((title, m[5]))
+            elif m[3]:
+                title = m[4]
+                current[0].add(title)
             else:
-                current[2].append(m[3])
+                current[2].append(m[4])
     return out
 
 
 def statements(rev, names):
-    """{last part of a listed name: the statements written under it}, from `theorem` to the `:=` outside brackets."""
+    """{last part of a listed name: the statements written under it}, from `theorem` to the `:=` of the
+    proof: outside brackets, and not that of a `let` or `have` of the statement."""
     want = {n.split(".")[-1] for n in names}
     r = subprocess.run(["git", "-C", str(ROOT), "archive", rev, "formal/Flowtract"], capture_output=True)
     if r.returncode:
@@ -124,8 +134,14 @@ def statements(rev, names):
                 last = m[1].split(".")[-1]
                 if last not in want:
                     continue
-                depth, k = 0, m.end()
-                while k < len(text) and not (depth == 0 and text.startswith(":=", k)):
+                depth, k, bound = 0, m.end(), 0
+                while k < len(text):
+                    if depth == 0 and text.startswith(":=", k):
+                        if not bound:
+                            break
+                        bound -= 1
+                    elif depth == 0 and re.compile(r"\b(let|have|letI|haveI)\b").match(text, k):
+                        bound += 1
                     depth += (text[k] in "([{⟨") - (text[k] in ")]}⟩")
                     k += 1
                 out.setdefault(last, set()).add(squeeze(text[m.end():k]))
@@ -154,6 +170,9 @@ def signals(base, head):
             out.append(f"text removed or changed: {r}: {t}")
         for n in sorted(old[r][1] - new[r][1]):
             out.append(f"proposition no longer listed: {r}: {n}")
+        for t, n in sorted(old[r][3] - new[r][3]):  # a condition that lost a proposition another one still has
+            if t in new[r][0] and n in new[r][1]:
+                out.append(f"proposition no longer under its condition: {r}: {n}: {t}")
         if old[r][2] != new[r][2]:
             out.append(f"other text changed: {r}")
     kept = {(r, n) for r in old if r in new for n in old[r][1] & new[r][1]}
@@ -193,17 +212,18 @@ def signal_areas(s):
 
 
 def decided_part(path, text):
-    """What of a file states decisions of the owner. docs/approvals.md does as a whole. The plan holds
-    proposals and records of work beside them: only the parts of chapter 5 whose heading names a decision or a
-    directive. Of CLAUDE.md only the paragraphs that name the owner."""
+    """What of a file states decisions of the owner. The plan holds proposals and records of work beside them:
+    only the parts of chapter 5 whose heading names a decision or a directive, and the lines that give the
+    owner's answer to an item (`N 回目の指示での決定`). In both files not the lines that say
+    what is not approved or not to be done. Of the principles only the titles of the conditions."""
     if path == "docs/completion-plan.md":
         parts = re.split(r"^(?=#{2,3} )", text, flags=re.M)
-        return "".join(p for p in parts if re.match(r"### 5\.\d+ .*(決定|指示)", p) and "実装者の提案" not in p.split("\n", 1)[0])
-    if path == "CLAUDE.md":
-        return "\n".join(p for p in text.split("\n") if re.search(r"owner", p, re.I))
+        answered = [x for x in text.split("\n") if re.search(r"\*\*\d+ 回目の指示での決定", x)]
+        text = "".join(p for p in parts if re.match(r"### 5\.\d+ .*(決定|指示)", p) and "実装者の提案" not in p.split("\n", 1)[0]) + "\n".join(answered)
     if path == INDEX:
-        return re.sub(r'\{ id := "G-1".*?(?=\{ id := ")', "", text, flags=re.S)
-    return text
+        text = re.sub(r'\{ id := "G-1".*?(?=\{ id := ")', "", text, flags=re.S)
+        return "\n".join(re.findall(r'\{ title := "([^"]+)"', text))
+    return "\n".join(x for x in re.split(r"(?<=。)|\n| \| ", text) if not NO_DECISION.search(x))
 
 
 def once(pairs):
@@ -255,6 +275,8 @@ def prepare(doc):
                 raise Unusable(f"{m['id']}: {r['file']} records no decision")
             # a decision taken on the finished range is recorded after it: `at` names the commit
             at = r.get("at", head)
+            if at != head and git("merge-base", at, "HEAD").strip() != git("rev-parse", at + "^{commit}").strip():
+                raise Unusable(f"{m['id']}: {at} is not in the history of this work")
             text = texts.setdefault((at, r["file"]), squeeze(decided_part(r["file"], show(at, r["file"]))))
             if len(squeeze(r["quote"])) < 12:
                 raise Unusable(f"{m['id']}: the quoted text is too short to identify a record")
@@ -264,24 +286,32 @@ def prepare(doc):
             if q in m.get("answers", {}) and not m["answers"].get(FOLLOW[q], {}).get("is"):
                 raise Unusable(f"{m['id']}: {q} says what was done about {FOLLOW[q]}, which is no yes")
         areas = observed(base, head, paths) if paths else set()
-        notes, compared, compares = [], m.pop("compared", ""), 0
+        notes, compared, compares, files = [], m.pop("compared", None), 0, set()
         if not examples and not paths and not covers:
             notes.append("何も変えない、と述べている。範囲の変化とは照らしていない")
         for c in covers:
             if not re.match(r"[a-z ]+(\([^)]*\))?: [^*?]", c):
                 raise Unusable(f"{m['id']}: {c!r} would claim changes of any kind")
+            if "*" in c and c.startswith(COMPARED):
+                raise Unusable(f"{m['id']}: {c!r}: what was compared is named one by one")
             hit = {s for s in seen if fnmatch.fnmatchcase(s, c.replace("[", "[[]"))}
             if not hit:
                 raise Unusable(f"{m['id']}: nothing in the range matches {c!r}")
             if "*" in c and len(hit) > 1:
-                notes.append(f"1 行で {len(hit)} 件の変化を引き受けた: {c}")
+                notes.append(f"1 行で {len(hit)} 件の変化を引き受けた: {c}（{'、'.join(sorted(s.split(': ', 1)[1] for s in hit))}）")
+            files |= {s.split(": ", 1)[1] for s in hit if TRUSTED.match(s)}
             compares += sum(s.startswith(COMPARED) for s in hit)
             claimed |= hit
             areas |= {a for s in hit for a in signal_areas(s)}
         if compares and not m.get("answers", {}).get("losesGuarantee", {}).get("is"):
-            if not compared:
-                raise Unusable(f"{m['id']}: {compares} changed statements are claimed: say how they were compared (`compared`)")
-            notes.insert(0, f"変わった文・外れた定理 {compares} 件は、保証を弱めないと読んだ: {compared}")
+            if not (isinstance(compared, dict) and set(compared) == {"who", "how"} and all(isinstance(x, str) and x.strip() for x in compared.values())):
+                raise Unusable(f"{m['id']}: {compares} changed statements are claimed: say who compared them and how (`compared`: {{\"who\", \"how\"}})")
+            notes.insert(0, f"変わった文・外れた定理 {compares} 件は、保証を弱めないと読んだ: {compared['who']}。{compared['how']}")
+        if files and not m.get("answers", {}).get("losesGuarantee", {}).get("is"):
+            notes.append(f"保証か信頼する部分のファイル {len(files)} 件が変わった。文の変わらない定理の下の定義や前提の変化は、道具には見えない: {'、'.join(sorted(files))}")
+        bare = [q for q, a in m.get("answers", {}).items() if not str(a.get("why", "")).strip()]
+        if bare:
+            notes.append(f"理由を書いていない答え: {'、'.join(bare)}")
         m["notes"] = notes
         m["observed"] = sorted(areas)
         out.append(m)
@@ -328,6 +358,8 @@ def current(exe):
              if "range" in (d := read(p)) and d["range"]["head"] == "HEAD"]
     if not files:
         raise Unusable("no file in principles/decisions has a range that ends with HEAD")
+    if git("status", "--porcelain", "--", ".", ":!.claude").strip():
+        raise Unusable("the working directory has changes that are not committed, which the range up to HEAD does not show")
     worst, owner = 0, 0
     for p in files:
         doc = read(p)
@@ -353,11 +385,21 @@ def judge(exe, doc):
 
 def tell_urgent(files):
     """What must not wait, from files that cannot be used otherwise. Never fails."""
+    mark = re.compile(r'"urgent"\s*:\s*(true|"|1)|"graveDanger"\s*:\s*\{\s*"is"\s*:\s*true')
     for f in files:
         try:
-            for m in json.loads(Path(f).read_text(encoding="utf-8"))["matters"]:
-                if m.get("urgent") or m.get("answers", {}).get("graveDanger", {}).get("is"):
-                    print("直ちに知らせること: " + squeeze_lines(f"{m.get('id')} {m.get('title')}"), file=sys.stderr)
+            text = Path(f).read_text(encoding="utf-8-sig", errors="replace")
+            told = 0
+            try:
+                for m in json.loads(text)["matters"]:
+                    if mark.search(json.dumps(m)):
+                        told += 1
+                        m = m if isinstance(m, dict) else {}
+                        print("直ちに知らせること: " + squeeze_lines(f"{m.get('id')} {m.get('title')}"), file=sys.stderr)
+            except Exception:
+                pass
+            if not told and mark.search(text):  # not readable as a file of matters
+                print(f"直ちに知らせることが {Path(f).name} に書かれている。ファイルを開いて読む", file=sys.stderr)
         except Exception:  # this only adds a warning to an error that is reported anyway
             pass
 
@@ -391,8 +433,10 @@ def main(argv):
             return 0
         r = subprocess.run([str(exe), *flags], input=json.dumps(doc, ensure_ascii=False).encode(), stdout=subprocess.PIPE)
         sys.stdout.write(r.stdout.decode())
+        if r.returncode > 1:
+            raise Unusable("the judgement refused the file")
         return r.returncode
-    except (Unusable, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+    except (Unusable, subprocess.CalledProcessError, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         tell_urgent([a for a in argv if not a.startswith("--")] or (HERE / "decisions").glob("*.json") if argv != ["--questions"] else [])
         print(f"decide.py: {type(e).__name__}: {e}", file=sys.stderr)
         return 3

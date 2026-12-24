@@ -42,6 +42,14 @@
     },
     "costly": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -92,6 +100,14 @@
     },
     "costly": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -129,6 +145,14 @@
     },
     "costly": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -168,6 +192,14 @@
     },
     "userRisk": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -223,6 +255,10 @@
     },
     "changesRequirement": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -271,6 +307,10 @@
     },
     "changesRequirement": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -327,6 +367,10 @@
     },
     "changesRequirement": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -376,6 +420,14 @@
     },
     "costly": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -426,6 +478,14 @@
     "graveDanger": {
      "is": false,
      "why": "重大な危険は見つかっていない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -475,6 +535,10 @@
     },
     "changesRequirement": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -515,6 +579,14 @@
     },
     "costly": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -552,6 +624,14 @@
     },
     "costly": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -607,6 +687,14 @@
     "breaksCompat": {
      "is": false,
      "why": "形式は変わらない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -651,6 +739,14 @@
     },
     "costly": {
      "is": false
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [
@@ -697,6 +793,14 @@
     "hidesFault": {
      "is": false,
      "why": "知らせる情報を足すかどうかである"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "この領域に触れないと述べていたことを、そのまま答えにした"
     }
    },
    "untouched": [

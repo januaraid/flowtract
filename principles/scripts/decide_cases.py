@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 BASE, HEAD = "bbe2507a", "9d343859"
 ALL = ["guarantee", "premise", "trust", "requirement", "users", "policy", "operation", "checks", "mechanism", "progress"]
 YES, NO = {"is": True, "why": "x"}, {"is": False, "why": "x"}
-CHOICE = {"covered": NO, "determined": NO, "methodOnly": YES, "differs": NO, "userRisk": NO, "costly": NO}
+CHOICE = {"overclaims": NO, "againstDecision": NO, "covered": NO, "determined": NO, "methodOnly": YES, "differs": NO, "userRisk": NO, "costly": NO}
 LAW = {"for": "determined", "file": "principles/Principles/Index.lean", "quote": "省くと保証の範囲を誤解させる情報は、省かない"}
 PLAN = {"for": "covered", "file": "docs/completion-plan.md", "quote": "全面対応を見据えて設計し、段階的に作る"}
 
@@ -47,7 +47,7 @@ CASES = [
     ("a yes in an area stated as not touched", matter(widensTrust=YES), "needsFacts"),
     ("a changed file of an area stated as not touched", matter(paths=["formal/Flowtract/TrustBoundary.lean"]), "needsFacts"),
     ("a changed statement, and nobody says it was compared", matter(without("guarantee", "requirement"), covers=[STATEMENT], **SAME), "refused"),
-    ("a changed statement in an untouched guarantee", {**matter(without("requirement"), covers=[STATEMENT], **{k: v for k, v in SAME.items() if k not in ("losesGuarantee", "overclaims")}), "compared": "x"}, "needsFacts"),
+    ("a changed statement in an untouched guarantee", {**matter(without("requirement"), covers=[STATEMENT], **{k: v for k, v in SAME.items() if k not in ("losesGuarantee", "overclaims")}), "compared": {"who": "x", "how": "x"}}, "needsFacts"),
     ("changed trusted code, trust stated as not touched", matter(paths=["formal/Verifier/*"]), "needsFacts"),
     ("changed definitions, the guarantee stated as not touched", matter(paths=["formal/Flowtract/Translate/*"]), "needsFacts"),
     ("the heading of a list of what was lost, cited as a decision", matter(without("guarantee"), [{**PLAN, "for": "losesGuarantee", "quote": "17 回目の指示の作業が保証していないこと、失われた保証"}], losesGuarantee=YES, overclaims=NO), "owner"),
@@ -55,6 +55,12 @@ CASES = [
     ("a record from a file that records no decision", matter(records=[{**PLAN, "file": "LICENSE"}], covered=YES), "refused"),
     ("the words of a principle from another file", matter(records=[{**LAW, "file": "CLAUDE.md"}], determined=YES), "refused"),
     ("all changes claimed at once", matter(covers=["*"]), "refused"),
+    ("compared, without saying by whom", {**matter(without("guarantee", "requirement"), covers=[STATEMENT], **SAME), "compared": {"who": " ", "how": "x"}}, "refused"),
+    ("compared statements claimed by a pattern", {**matter(without("guarantee", "requirement"), covers=["statement changed: REQ-08: *"], **SAME), "compared": {"who": "x", "how": "x"}}, "refused"),
+    ("nothing said about earlier decisions", {**matter(), "answers": {k: v for k, v in CHOICE.items() if k != "againstDecision"}}, "needsFacts"),
+    ("a sentence that says it is no approval, cited as a decision", matter(without("guarantee"), [{"for": "losesGuarantee", "file": "docs/approvals.md", "quote": "製品の対応の内容は実装者のもので、承認されていない"}], losesGuarantee=YES), "owner"),
+    ("words of the principles that are no condition", matter(records=[{**LAW, "quote": "namespace Principles"}], determined=YES, differs=YES), "needsFacts"),
+    ("a record from a file that retells decisions", matter(records=[{**PLAN, "file": "CLAUDE.md"}], covered=YES), "refused"),
     ("every change of one kind claimed at once", matter(covers=["statement changed: *"]), "refused"),
     ("what was done about something that is not the case", matter(roleCovered=YES), "refused"),
     ("a line break in a text", {**matter(), "choice": "x\n## y"}, "refused"),
@@ -99,12 +105,15 @@ def main():
     expect("a list instead of an object", run("[]")[0], "refused")
     # what must not wait is told although the file cannot be used
     expect("a grave danger in an unusable file", "直ちに知らせること: X" in run(doc({**matter(covers=["*"]), "urgent": True}))[1], True)
+    for name, text_ in (("refused by the program", doc({**matter(["nowhere"]), "urgent": True})), ("no JSON", doc({**matter(), "urgent": True})[:-1] + ",")):
+        expect(f"an urgent matter in a file {name}", "直ちに知らせること" in run(text_)[1], True)
+    expect("a grave danger without a mark is told", "## 直ちに知らせること" in run(doc(matter(without("operation"), graveDanger=YES)), "--details")[1], True)
     # what a verdict rests on is in the report
-    told = run(doc({**matter(without("guarantee", "requirement"), covers=[STATEMENT], **SAME), "compared": "by reading"}), "--details")
-    expect("the comparison is printed", "保証を弱めないと読んだ: by reading" in told[1], True)
+    told = run(doc({**matter(without("guarantee", "requirement"), covers=[STATEMENT], **SAME), "compared": {"who": "a reader", "how": "by reading"}}), "--details")
+    expect("the comparison is printed", "保証を弱めないと読んだ: a reader。by reading" in told[1], True)
     expect("a matter that says it changes nothing is printed", "何も変えない、と述べている" in run(text, "--details")[1], True)
     # one of each kind of change that is really in the range
-    for s in ("statement changed: REQ-08: Flowtract.Verify.verified_run", "other text changed: REQ-08",
+    for s in ("statement changed: REQ-08: Flowtract.Verify.verified_run", "statement changed: REQ-16: Flowtract.Examples.Incremental.stated_prestate_assumption_listed", "other text changed: REQ-08",
               "requirement added: REQ-53", "file changed (guarantee, trust): formal/Flowtract/TrustBoundary.lean", "file changed (trust): formal/Verifier/Kernel.lean",
               "file changed (users): crates/flowtract-core/assets/style.css", "file changed (policy): CLAUDE.md"):
         expect(f"seen: {s}", s in unclaimed, True)

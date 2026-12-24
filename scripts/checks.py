@@ -103,6 +103,7 @@ class State:
         self.table = lean("table")
         self.checks = {c["id"]: c for c in self.table["checks"]}
         self.ids = tree()
+        self.tracked = set(git("ls-files", "-z").split("\0"))
         mods = modules(self.ids)
         self.found = {p["id"]: closure(mods, p["roots"]) for p in self.table["parts"] if p["roots"]}
         first = self.ask("work", [], {}, [])
@@ -114,7 +115,8 @@ class State:
 
     def subject(self, check):
         h = hashlib.sha256(json.dumps(self.checks[check], sort_keys=True, ensure_ascii=False).encode())
-        for p in sorted(self.files[check]):
+        # a tracked file of no part: its effect is not known, so it belongs to every check
+        for p in sorted({*self.files[check], *(p for p in self.unplaced if p in self.tracked)}):
             h.update(f"\n{self.ids[p]} {p}".encode())
         return h.hexdigest()
 
