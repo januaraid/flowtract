@@ -96,7 +96,7 @@ instance : Family LibFn where
     | .cast f => .mk "cast" [Family.ctor f]
     | .interval f => .mk "interval" [Family.ctor f]
     | .range f => .mk "range" [Family.ctor f]
-  forms_all {f} := by cases f <;> exact Family.forms_all
+  forms_all {f _ _ hn} := by cases f <;> exact Family.forms_all (_few := hn)
   code_inj {f g} h := by
     cases f <;> cases g <;> simp only [List.cons.injEq, true_and, reduceCtorEq, false_and, Nat.reduceEqDiff] at h
     all_goals first | rw [Family.code_inj h] | (revert h; simp)

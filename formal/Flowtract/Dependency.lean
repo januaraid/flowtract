@@ -99,7 +99,7 @@ structure Node where
   意味: 成果物がこのノードについて宣言している機能のうち、形式的な意味を定めていないものの一覧
   （機能の名前と、宣言されている内容。成果物に書かれたまま）。読み飛ばさずに運び、このノードを
   「対応範囲外」として退けるために持つ。
-  例: （`incremental_predicates`、`["DBT_INTERNAL_DEST.day > …"]`）、（`pre_operations`、`1 statement`）。 -/
+  例: （`partition_expiration_days`、`30`）、（`disabled`、`true`）。 -/
   declaredUnsupported : List (String × String) := []
   deriving DecidableEq, Repr
 

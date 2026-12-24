@@ -132,13 +132,19 @@ EXPECTED = {
     "dataform/empty-query.json": (INPUT, "", ""),
     "dataform/unknown-nested-key.json": (UNSUPPORTED, VALID_ORDERS, ""),
     "dataform/jit-compilation-mode.json": (UNSUPPORTED, VALID_ORDERS, ""),
-    "dataform/duplicate-key-columns.json": (UNSUPPORTED, ORDERS_CURRENT, ""),
+    "dataform/duplicate-key-columns.json": (DELIVERED, ORDERS_CURRENT, UNSUPPORTED),
+    "dataform/settings-accepted.json": (DELIVERED, VALID_ORDERS, ""),
+    "dataform/partition-expiration.json": (UNSUPPORTED, VALID_ORDERS, ""),
     "dbt/dangling-dependency/": (INPUT, "", ""),
     "dbt/node-not-compiled/": (INPUT, "", ""),
     "dbt/duplicate-relation/": (INPUT, "", ""),
     "dbt/dependency-cycle/": (INPUT, "", ""),
     "dbt/unknown-resource-type/": (UNSUPPORTED, VALID_ORDERS, ""),
     "dbt/unknown-materialization/": (UNSUPPORTED, VALID_ORDERS, ""),
+    "dbt/settings-accepted/": (DELIVERED, VALID_ORDERS, ""),
+    "dbt/hook-rendered-at-run-time/": (UNSUPPORTED, VALID_ORDERS, ""),
+    "dbt/own-config-key/": (DELIVERED, VALID_ORDERS, ""),
+    "dbt/own-config-key-unconfirmed-version/": (UNSUPPORTED, VALID_ORDERS, ""),
     "dbt/unknown-schema-version/": (INPUT, "", UNSUPPORTED),
     "dbt/other-adapter/": (INPUT, "", UNSUPPORTED),
     "dbt/source-and-model/": (INPUT, "", ""),
@@ -292,6 +298,17 @@ def df_nested_unknown_key(g):
     df_table(g, "mart", "valid_orders")["target"]["futureKey"] = "x"
 
 
+def df_settings(g):
+    t = df_table(g, "mart", "valid_orders")
+    t["tags"] = ["daily"]
+    t["bigquery"] = {"labels": {"team": "shop"}, "clusterBy": ["order_id"]}
+
+
+def df_expiration(g):
+    t = df_table(g, "mart", "valid_orders")
+    t["bigquery"] = {"partitionBy": "order_date", "partitionExpirationDays": 30}
+
+
 def df_jit(g):
     # The value is the one the real artifact has for mart.jit_event_summary; here it is
     # written on a table that also has a query.
@@ -372,6 +389,12 @@ def dataform_cases():
     df_case("duplicate-key-columns",
             "mart.orders_current has the uniqueKey `[order_id, order_id]`.",
             df_duplicate_key_columns)
+    df_case("settings-accepted",
+            "mart.valid_orders has tags, `bigquery.labels` and `bigquery.clusterBy`: settings with "
+            "no effect on the result, or with a fact to confirm outside.", df_settings)
+    df_case("partition-expiration",
+            "mart.valid_orders is partitioned and has `bigquery.partitionExpirationDays` 30: rows "
+            "disappear by age, which no statement of the artifact says.", df_expiration)
 
 
 # ---------------------------------------------------------------- dbt
@@ -460,6 +483,36 @@ def dbt_unknown_materialization(m):
     m["nodes"]["model.shop.valid_orders"]["config"]["materialized"] = "future_table"
 
 
+def dbt_settings(m):
+    n = m["nodes"]["model.shop.valid_orders"]
+    n["config"].update({
+        "tags": ["daily"], "labels": {"team": "shop"}, "cluster_by": ["order_id"],
+        "persist_docs": {"relation": True, "columns": True},
+        "sql_header": "CREATE TEMP FUNCTION one() AS (1);",
+        "contract": {"enforced": True, "alias_types": True}})
+    n["contract"] = {"enforced": True, "alias_types": True, "checksum": None}
+    for name, c in n["columns"].items():
+        c["data_type"] = {"order_id": "int64", "amount_cents": "int64"}.get(name, "string")
+    n["columns"]["order_id"]["constraints"] = [
+        {"type": "not_null", "name": None, "expression": None, "warn_unenforced": True,
+         "warn_unsupported": True, "to": None, "to_columns": []}]
+
+
+def dbt_hook_jinja(m):
+    m["nodes"]["model.shop.valid_orders"]["config"]["post-hook"] = [
+        {"sql": "INSERT INTO `flowtract-fixture`.mart.run_log (event) VALUES ('{{ invocation_id }}')",
+         "transaction": True, "index": None}]
+
+
+def dbt_own_key(m):
+    m["nodes"]["model.shop.valid_orders"]["config"]["shop_owner"] = "team-orders"
+
+
+def dbt_own_key_other_version(m):
+    dbt_own_key(m)
+    m["metadata"]["dbt_version"] = "1.11.0"
+
+
 def dbt_other_adapter(m):
     m["metadata"]["adapter_type"] = "snowflake"
 
@@ -506,6 +559,18 @@ def dbt_cases():
     dbt_both("unknown-materialization",
              "model.shop.valid_orders has the unknown materialization `future_table`.",
              dbt_unknown_materialization)
+    dbt_both("settings-accepted",
+             "model.shop.valid_orders has tags, labels, `cluster_by`, `persist_docs`, a `sql_header` "
+             "and an enforced contract with data types and a NOT NULL column.", dbt_settings)
+    dbt_both("hook-rendered-at-run-time",
+             "model.shop.valid_orders has a post-hook with `{{ invocation_id }}`: the text that is "
+             "sent is known only when the model runs.", dbt_hook_jinja)
+    dbt_both("own-config-key",
+             "model.shop.valid_orders has the config key `shop_owner`, which the project invented.",
+             dbt_own_key)
+    dbt_both("own-config-key-unconfirmed-version",
+             "The same key in artifacts of dbt 1.11.0, a version that was not examined: the key may be "
+             "a setting of that version.", dbt_own_key_other_version)
     dbt_both("unknown-schema-version",
              "metadata.dbt_schema_version is manifest/v99 (a format that is not known).",
              dbt_unknown_schema_version)

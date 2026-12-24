@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Builtin.Text
+import Flowtract.GoogleSql.Core.Builtin.Text.Examples
 import Flowtract.GoogleSql.Core.Builtin.Time
 
 /-!

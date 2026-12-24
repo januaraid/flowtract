@@ -283,6 +283,12 @@ def fixed : List (String × String) :=
     -- op.statement
     ("The statements that create and update the tables are the standard ones of the framework for the declared update (creation and full refresh replace the table by the result of the query; append inserts; merge by key updates and inserts). Flowtract verifies the compiled queries under this update model, not the statements the framework generates.",
      "表を作成・更新する文は、宣言された更新についてのフレームワークの標準のものである（作成と全件再作成は表を問合せの結果で置き換え、追加は挿入し、キーによるマージは更新と挿入を行う）。Flowtract はこの更新モデルのもとでコンパイルされた問合せを検証するのであり、フレームワークが生成する文を検証するのではない。"),
+    -- op.statement
+    ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
+     "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に、コンパイル結果と同じ変数、target、フラグで実行される。失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。"),
+    -- op.statement
+    ("Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts.",
+     "依存閉包の表とその行が、読まれる間に、古さによって消されることは無い。既存の表に設定された期限も、そのデータセットの既定の表・パーティションの期限も無い。こうした設定は、コンパイル済み成果物には無い。"),
     -- ne.requirementTitle
     ("normal execution: on every input that satisfies the stated assumptions, the pipeline runs successfully in the formal model",
      "明示された前提を満たすすべての入力について、形式モデル上でパイプラインが正常に実行される"),

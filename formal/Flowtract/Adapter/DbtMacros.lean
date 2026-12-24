@@ -206,28 +206,51 @@ theorem addMacro_idMap (kv : String × Json) (m : Json) : idMap (addMacro kv m) 
   rw [addMacro_entries kv m "nodes" (by decide), addMacro_entries kv m "sources" (by decide),
     addMacro_aux kv m fun _ es => es.map fun kv => (idOf kv.2, idOf kv.2)]
 
-theorem addMacro_modelNode (kv : String × Json) (map : List (String × String))
+theorem addMacro_otherEntry (kv : String × Json) (o : Option Json) (id : String) :
+    otherEntry (o.map (addMacro kv)) id = otherEntry o id := by
+  cases o with
+  | none => rfl
+  | some m => simp [otherEntry, addMacro_get?_other kv m "nodes" (by decide)]
+
+theorem addMacro_modelNode (kv : String × Json) (ctx : Context)
     (inc fr : Option Json) (e : Json) :
-    modelNode map (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = modelNode map inc fr e := by
+    modelNode ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = modelNode ctx inc fr e := by
   have hk : nodeKind (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = nodeKind inc fr e := by
     unfold nodeKind
     rw [Option.isNone_map, Option.isNone_map]
+  have hs : statementOf (inc.map (addMacro kv)) e = statementOf inc e := by
+    unfold statementOf
+    rw [addMacro_otherEntry]
   have hi : incrementalOf (inc.map (addMacro kv)) (fr.map (addMacro kv)) e =
       incrementalOf inc fr e := by
     unfold incrementalOf
-    rw [addMacro_incrementalCode, addMacro_incrementalCode]
+    rw [addMacro_incrementalCode, addMacro_incrementalCode, hs]
   have hf : flagDependence (inc.map (addMacro kv)) (fr.map (addMacro kv)) e =
       flagDependence inc fr e := by
     unfold flagDependence
-    rw [Option.isNone_map, addMacro_incrementalCode, addMacro_incrementalCode]
+    rw [Option.isNone_map, addMacro_incrementalCode, addMacro_incrementalCode, addMacro_otherEntry,
+      addMacro_otherEntry]
+  have hr : runsOf (fr.map (addMacro kv)) e = runsOf fr e := by
+    unfold runsOf
+    rw [addMacro_incrementalCode, addMacro_otherEntry]
   unfold modelNode
-  rw [hk, hi, hf]
+  rw [hk, hi, hf, hr, addMacro_otherEntry, addMacro_otherEntry]
+
+theorem addMacro_customAllowed (kv : String × Json) (m : Json) :
+    customAllowed (addMacro kv m) = customAllowed m := by
+  unfold customAllowed version
+  rw [addMacro_metadata]
+
+theorem addMacro_contextOf (kv : String × Json) (m : Json) : contextOf (addMacro kv m) = contextOf m := by
+  unfold contextOf
+  rw [addMacro_idMap, addMacro_entries kv m "nodes" (by decide),
+    addMacro_entries kv m "sources" (by decide), addMacro_customAllowed]
 
 theorem addMacro_nodes (kv : String × Json) (m : Json) (inc fr : Option Json) :
     nodes (addMacro kv m) (inc.map (addMacro kv)) (fr.map (addMacro kv)) = nodes m inc fr := by
   unfold nodes
-  simp only [addMacro_idMap, addMacro_modelNode, addMacro_entries kv m "nodes" (by decide)]
-  rw [addMacro_aux kv m fun sec es => es.map fun kv => auxNode (idMap m) sec kv.2]
+  simp only [addMacro_contextOf, addMacro_modelNode, addMacro_entries kv m "nodes" (by decide)]
+  rw [addMacro_aux kv m fun sec es => es.map fun kv => auxNode (contextOf m) sec kv.2]
 
 theorem sameFields_cons_right (x : String × Json) (a b : List (String × Json))
     (h : x.1 ∉ a.map (·.1)) : Json.sameFields a (x :: b) = Json.sameFields a b := by
@@ -406,7 +429,7 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
     rw [addMacro_metadata]
   have huns : unsupported (addMacro kv m) = unsupported m := by
     unfold unsupported
-    rw [addMacro_topClassify, addMacro_metadata, hs]
+    rw [addMacro_topClassify, addMacro_metadata]
   have hsb : ∀ o, sameBranches (addMacro kv m) (Option.map (addMacro kv) o) = sameBranches m o := by
     intro o
     unfold sameBranches
@@ -423,8 +446,8 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
   unfold read
   rw [hmal, hbind, hbind, hmc, hm]
   simp only [Option.getD_some]
-  rw [addMacro_nodes, hsrc, hver, addMacro_metadata, huns, hn, hsb, hnotes,
-    addMacro_aux kv m fun _ es => es.map fun kv => (⟨idOf kv.2, kv.1, none⟩ : NodeInfo)]
+  rw [addMacro_nodes, hsrc, hver, addMacro_metadata, huns, hn, hsb, hnotes, addMacro_customAllowed,
+    addMacro_aux kv m fun _ es => es.map fun kv => ({ name := idOf kv.2, id := kv.1, columns := none } : NodeInfo)]
 
 /-- 題名: 組み込み以外のパッケージのマクロを足しても、成果物の読み取りの判定は、どの呼び出しでも変わらない
 

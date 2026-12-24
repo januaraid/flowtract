@@ -105,7 +105,7 @@ def rawIncremental (kind : Dependency.NodeKind) (query : Option String) : Extrac
   ⟨.dbt, ("dbt", "1.0"),
     ⟨[{ name := "mart", kind := kind, aliases := [], declaredDeps := ["raw"],
         compiledSql := some "select * from raw",
-        incremental := some ⟨query, some "merge", .columns ["id"], .mergeByKey ["id"], .allowed, none⟩ }],
+        incremental := some { query, strategy := some "merge", uniqueKey := .columns ["id"], update := .mergeByKey ["id"], fullRefresh := .allowed } }],
       ["raw"]⟩⟩
 
 open Adapter in
@@ -146,31 +146,33 @@ open Adapter in
 
 **The mapping from a declared update to an update of the model.** Dataform: a unique
 key means update-and-insert by that key, no key means append, also when the strategy
-`MERGE` is written; another strategy has no formal meaning. dbt (BigQuery): a key written
-as a list of column names means update-and-insert by key; a key written as a string, and
-any strategy other than `merge`, have no formal meaning. -/
+`MERGE` is written. dbt (BigQuery): a key written as a list of column names means
+update-and-insert by key. The replacement of partitions and a dbt key written as a string are
+updates that only their statements describe; `microbatch` and unknown names are refused. -/
 theorem update_mapping :
     dataformUpdate none (.columns ["order_id"]) = .mergeByKey ["order_id"] ∧
     dataformUpdate (some "MERGE") .absent = .append ∧
-    dataformUpdate (some "INSERT_OVERWRITE") .absent = .other "INSERT_OVERWRITE" ∧
+    dataformUpdate (some "INSERT_OVERWRITE") .absent = .byStatement ∧
     dbtUpdate none (.columns ["order_id"]) = .mergeByKey ["order_id"] ∧
     dbtUpdate none .absent = .append ∧
-    dbtUpdate (some "insert_overwrite") (.columns ["order_id"]) = .other "insert_overwrite" ∧
-    (∃ reason, dbtUpdate (some "merge") (.text "order_id") = .other reason) := by
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, _, rfl⟩
+    dbtUpdate (some "insert_overwrite") (.columns ["order_id"]) = .byStatement ∧
+    dbtUpdate (some "merge") (.text "order_id") = .byStatement ∧
+    dbtUpdate (some "microbatch") .absent = .other "microbatch" := by
+  decide
 
 open Adapter in
-/-- 題名: 例: Dataform のノードの知らないキーと意味の無い機能のキーは、形式的な意味の無い機能の宣言として挙がる
+/-- 題名: 例: Dataform のノードの知らないキーと、対応していない機能のキーは、対応範囲外の理由として挙がり、前処理の文は挙がらない
 
-**An unknown key is reported, a feature at its default is not.** A Dataform table with
-`preOps` and with a key the rules do not know: both are reported; `disabled: false` is not. -/
+**An unknown key and a feature that is not supported are reported.** A Dataform table with
+`preOps`, disabled, and with a key the rules do not know: the last two are reported; `preOps` is not
+a reason, its text is delivered. -/
 theorem unknown_key_reported :
     (Dataform.tableNode (.obj
       [ ("type", .str "table"), ("enumType", .str "TABLE"),
         ("target", .obj [("database", .str "p"), ("schema", .str "mart"), ("name", .str "t")]),
-        ("query", .str "select 1"), ("disabled", .bool false),
+        ("query", .str "select 1"), ("disabled", .bool true),
         ("preOps", .arr [.str "DECLARE x INT64"]), ("newSetting", .bool true) ])).declaredUnsupported =
-      [("preOps", "[\"DECLARE x INT64\"]"), ("unknown key: newSetting", "true")] := by
+      [("disabled", "true"), ("unknown key: newSetting", "true")] := by
   decide
 
 open Adapter in
@@ -193,15 +195,15 @@ def readInput (framework : String) (extra : List (String × Json)) : ReadInput :
             ("query", .str "select * from `p.raw.s`") ] ++ extra)]) ]), ""⟩], []⟩] }
 
 open Adapter in
-/-- 題名: 例: 小さな Dataform 成果物の read は、そのままなら 0、dbt として指定すれば 3、対象に前処理の文があれば 4 で終わる
+/-- 題名: 例: 小さな Dataform 成果物の read は、そのままなら 0、dbt として指定すれば 3、対象に対応していない設定があれば 4 で終わる
 
 **The operation `read` on a small artifact.** Read as it is, the answer is delivered
-(exit code 0). Named as a dbt artifact it is unusable input (3). With statements run
-before the query in the table that is the target it is unsupported (4). -/
+(exit code 0). Named as a dbt artifact it is unusable input (3). When the table that is
+the target is disabled it is unsupported (4). -/
 theorem read_outcomes :
     exitCode (readAnswer (readInput "dataform" [])).outcome = 0 ∧
     exitCode (readAnswer (readInput "dbt" [])).outcome = 3 ∧
-    exitCode (readAnswer (readInput "dataform" [("preOps", .arr [.str "DECLARE x INT64"])])).outcome
+    exitCode (readAnswer (readInput "dataform" [("disabled", .bool true)])).outcome
       = 4 := by
   decide
 

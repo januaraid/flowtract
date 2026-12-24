@@ -32,6 +32,8 @@ inductive Topic where
   | compileState
   | refreshFlag
   | version
+  | execution
+  | expiration
   | contracts
   | capacity
   | other (text : String)
@@ -46,6 +48,8 @@ def Topic.nameJa : Topic → String
   | .compileState => "コンパイル時の状態"
   | .refreshFlag => "フルリフレッシュの指定"
   | .version => "ツールのバージョン"
+  | .execution => "ノードの実行"
+  | .expiration => "テーブルと行の期限"
   | .contracts => "外部の処理の契約"
   | .capacity => "実行環境の容量"
   | .other _ => "その他"
@@ -59,6 +63,8 @@ def Topic.textJa : Topic → String
   | .compileState => "渡したコンパイル結果がそれぞれ申告どおりの状態でコンパイルされたもので、SQL が実行時の変数や環境によって変わらないこと。"
   | .refreshFlag => "テーブルとビュー、再作成しないモデルの SQL が、フルリフレッシュの指定によって変わらないこと。"
   | .version => "使用したバージョンの成果物の形式と実行される文が、動作を確認したバージョンと同じであること。"
+  | .execution => "検証したテーブルを作る処理が、依存の順に、コンパイル時と同じ変数や指定で実行され、すべて成功すること。"
+  | .expiration => "既存のテーブルやデータセットに設定された期限によって、検証したテーブルやその行が消えないこと。"
   | .contracts => "外部の関数やモデルの実際の結果が、プロジェクトの宣言した契約を満たすこと。"
   | .capacity => "行や要素を数える処理の対象の数が、INT64 に収まること。"
   | .other t => t
@@ -79,7 +85,9 @@ def readingTopics : List (String × Topic) :=
     ("The statements that create and update the tables are the standard ones of the framework for the declared update (creation and full refresh replace the table by the result of the query; append inserts; merge by key updates and inserts). Flowtract verifies the compiled queries under this update model, not the statements the framework generates.", .update),
     ("dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).", .compileState),
     ("dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering).", .refreshFlag),
-    ("The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed.", .version) ]
+    ("The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed.", .version),
+    ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.", .execution),
+    ("Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts.", .expiration) ]
 
 /-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で、読み取りの前提は文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/
 def topicOf (e : Entry) : Topic :=
@@ -150,10 +158,12 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
   unfold Adapter.outsidePremises at h
   simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at h
   simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false]
-  rcases h with ((h | h | h) | h) | h
+  rcases h with ((h | h | h | h | h) | h) | h
   · exact .inl h
   · exact .inr (.inl h)
   · exact .inr (.inr (.inl h))
+  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))
+  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr h))))))
   · split at h
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with h | h
@@ -162,7 +172,7 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
     · cases h
   · split at h
     · cases h
-    · exact .inr (.inr (.inr (.inr (.inr (List.mem_singleton.1 h)))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inl (List.mem_singleton.1 h))))))
 
 /-- 意味: 保存した検証結果の外部の前提のうち、入力テーブルのスキーマ（画面の前提の表に出すもの）以外。 -/
 def entriesIn (content : Json) : List Entry :=
