@@ -152,14 +152,15 @@ fn search_path() -> Vec<PathBuf> {
 }
 
 /// The directory of Flowtract's own files for the user, where `flowtract setup` puts the toolchain: the
-/// environment variable `FLOWTRACT_HOME`, otherwise `flowtract` in the local application data of the user on
-/// Windows and `.local/share/flowtract` in the home directory elsewhere. `Err`: why there is none.
+/// environment variable `FLOWTRACT_HOME`, otherwise `.local/share/flowtract` in the home directory, on every system (not
+/// the local application data of Windows: a program from a packaged application writes there into a copy that
+/// other programs do not see). The install scripts use the same directory. `Err`: why there is none.
 pub(crate) fn flowtract_home() -> Result<PathBuf, String> {
     let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     if let Some(home) = set("FLOWTRACT_HOME") {
         return if home.is_absolute() { Ok(home) } else { Err("the environment variable FLOWTRACT_HOME does not name an absolute path".into()) };
     }
-    let base = if cfg!(windows) { set("LOCALAPPDATA") } else { std::env::home_dir().map(|h| h.join(".local").join("share")) };
+    let base = std::env::home_dir().map(|h| h.join(".local").join("share"));
     base.filter(|b| b.is_absolute()).map(|b| b.join("flowtract")).ok_or_else(|| "the environment names no home directory of the user".into())
 }
 

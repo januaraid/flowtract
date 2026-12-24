@@ -622,10 +622,10 @@ def doneText : String := "The Lean toolchain {toolchain} is there now: {found}. 
 def planText : String := "This is the plan of flowtract setup; nothing was fetched and nothing was written. Without --plan yes these steps are carried out."
 
 /-- What a user does next where the toolchain is Flowtract's own: `lake` is not on the search path. -/
-def nextOwn : String := "The commands of Flowtract find this toolchain themselves. For the commands you type yourself (`lake update`, `lake build`), put {bin} on the search path of the session."
+def nextOwn : String := "The commands of Flowtract find this toolchain themselves. For `lake`, where you call it yourself, put {bin} on the search path of the session."
 
 /-- What is said about Git, which `lake update` needs, where it was not found. -/
-def noGit : String := "git was not found: `lake update` needs it to fetch the Lean package of Flowtract. flowtract setup does not install it (Windows: `winget install --id Git.Git`; macOS: `xcode-select --install`; Linux: the package manager of the system)."
+def noGit : String := "git was not found: `lake` needs it to fetch the Lean package of Flowtract. flowtract setup does not install it (Windows: `winget install --id Git.Git`; macOS: `xcode-select --install`; Linux: the package manager of the system)."
 
 /-! ## The table for the shell -/
 

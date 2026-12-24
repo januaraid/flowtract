@@ -310,7 +310,8 @@ impl Setup {
                     fs::create_dir_all(&staging).map_err(|e| write(&shown(&staging), e))?;
                 }
                 "download" => {
-                    let mut cmd = Command::new(curl.ok_or(("noDownloader", String::new()))?);
+                    let curl = curl.ok_or(("noDownloader", String::new()))?;
+                    let mut cmd = Command::new(curl);
                     // no configuration file of the user (-q first); https only, also after a redirection
                     cmd.args(["-q", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--silent", "--show-error", "--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "60", "--output"]);
                     cmd.arg(&source).arg(of("url"));
@@ -349,7 +350,16 @@ impl Setup {
     }
 
     fn stopped_or(&self, name: &'static str, e: io::Error) -> Failure {
-        if e.kind() == io::ErrorKind::TimedOut { ("stopped", String::new()) } else { (name, e.to_string()) }
+        // the packages that unpack wrap the error of `Until`: past the deadline the deadline is the cause
+        if Instant::now() >= self.bounds.deadline {
+            return ("stopped", String::new());
+        }
+        let (mut said, mut cause) = (e.to_string(), e.get_ref().and_then(|c| c.source()));
+        while let Some(c) = cause {
+            said = format!("{}: {}", said, c);
+            cause = c.source();
+        }
+        (name, said)
     }
 
     /// The SHA-256 of the file, whose position is then the beginning again.

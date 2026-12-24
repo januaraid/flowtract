@@ -9,7 +9,8 @@ to do, with nothing of this checkout on the way (the work directory must lie out
 programs run are the ones of the archive, found through PATH):
 
   1. `flowtract --version` ends with 0 and names the tag of the archive; `flowtract` without arguments
-     ends with 2 (wrong use);
+     ends with 2 (wrong use); `flowtract --help` ends with 0; `flowtract setup` ends with 0 and leaves the toolchain there
+     (it has it fetched if it is not there), and a second one says that nothing was changed;
   2. the sample examples/shop is copied to a place of its own; in each of its two Lean projects
      `lake update` fetches the Flowtract Lean package the project requires and writes lake-manifest.json,
      and `lake build` compiles it and the project;
@@ -29,10 +30,9 @@ run on a developer's machine), the two lakefiles of the copied sample are rewrit
 revision given, and the script says so. What is then tested is the archive with another source of the same
 package, not the lakefile a user gets.
 
-Needs on PATH: `lake` and `lean` (elan; the toolchain the sample names is fetched by elan if it is not there)
-and `git`. Nothing names the shared libraries of the Lean toolchain: directories of PATH that hold them are taken off
+Needs on PATH: `lake` (elan) and `git`. Nothing names the shared libraries of the Lean toolchain: directories of PATH that hold them are taken off
 it, and so are the library path variables, because `flowtract` has to find them itself. Network: what `lake update` fetches (the repository named, from GitHub or from the address
-given) and what elan fetches. Exit code 0: every step was as expected; 1: a step was not; 2: wrong use.
+given) and what `flowtract setup` has fetched. Exit code 0: every step was as expected; 1: a step was not; 2: wrong use.
 
 A check of this repository, not a function of the product, and not a proof: one run on one machine.
 """
@@ -136,6 +136,11 @@ def main():
         if f"commit: {stated.get('commit')}\n" not in out:
             raise Failed("flowtract --version and VERSION name different commits")
         step("flowtract without arguments is wrong use", ["flowtract"], work, env, expect=2)
+        step("flowtract --help", ["flowtract", "--help"], work, env)
+        step("flowtract setup", ["flowtract", "setup"], work, env)
+        out, _ = step("flowtract setup, a second time", ["flowtract", "setup"], work, env)
+        if "Nothing was fetched and nothing was changed" not in out:
+            raise Failed("the second setup does not say that nothing was changed:\n" + out)
 
         # --- the sample, at a place of its own
         sample = work / "sample"

@@ -10,6 +10,13 @@ correctness or about an approval.
 
 ### Added
 
+- **`flowtract setup`**: run once after the installation. It has the Lean toolchain of the release fetched
+  if it is not there (by elan if you have it, otherwise by curl with a SHA-256 built into the release), and
+  changes no default toolchain, no start-up file and no project. `--plan yes` only shows what it would
+  do; `--archive <file>` works without a connection. elan is no longer required.
+- **Install scripts `install.sh` and `install.ps1`** on the release page: fetch the archive, compare its
+  SHA-256, unpack below `~/.local/share/flowtract`, change the version, uninstall. No administrator rights.
+- `flowtract --help` works before the Lean toolchain is there.
 - **`flowtract assess`**: diagnoses how far a compiled Dataform or dbt project lies within the
   supported range, without requirements, proofs or a Lean project. It lists every obstacle it finds,
   not the first one, and says what is missing. `--summary` prints a summary that can hold no name and
@@ -31,6 +38,12 @@ correctness or about an approval.
 - A counterexample says which evaluation it rests on (`reference`): the SQL evaluated as written, or
   an evaluation the documentation leaves to the engine. The report tells the two apart.
 - A rule for external AI about contracts: `contractSaysWhatIsKnown`.
+
+### Changed: the Lean toolchain is no longer fetched on the way
+
+- **`verify`, `check`, `instruct` and `translate` no longer have elan fetch the toolchain of Flowtract.** If it is not
+  there they end with exit code 5 and name `flowtract setup`. In CI, run `flowtract setup` as a step
+  before them.
 
 ### Changed: proofs and counterexamples have to be written again
 

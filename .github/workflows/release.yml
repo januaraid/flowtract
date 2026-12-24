@@ -74,10 +74,9 @@
 #   * the Lean programs use no socket or HTTP interface and, as `flowtract` starts them (with LEAN_SYSROOT), start no program (looked at in the sources of
 #     formal/Generator, Reader, Translator, Verifier and of the specification); the shared libraries of the
 #     Lean toolchain they use contain libuv, which they do not call for the network;
-#   * the command line starts the four Lean programs and `lake`. `lake`, run in the user's Lean project,
-#     fetches packages that project requires and are not there, and elan fetches a toolchain a project
-#     names; `verify`, `check`, `instruct` and `translate` also have elan fetch the toolchain these programs
-#     run with if it is not installed: the stated behaviour of those tools, and README.txt of the archive says it.
+#   * the command line starts the four Lean programs, `lake`, `git` (which only reads) and, for `flowtract setup`
+#     alone, elan or curl, which fetch the Lean toolchain; elan can also fetch a toolchain that a project
+#     names when it is started as `lake`: README.txt of the archive says it.
 #
 # State when this file was last changed (the Lean programs use the shared libraries of the toolchain): the changed
 # workflow had not run; packaging, check and smoke test had been run by hand on the three systems.
@@ -410,7 +409,7 @@ jobs:
           v="${TAG#v}"
           python3 scripts/release_check.py \
             "dist/flowtract-$v-linux-x86_64.tar.gz" "dist/flowtract-$v-windows-x86_64.zip" "dist/flowtract-$v-macos-arm64.tar.gz" \
-            --write-sums dist/SHA256SUMS --write-notes notes.md --package-commit "$PACKAGE_COMMIT"
+            --write-installers dist --write-sums dist/SHA256SUMS --write-notes notes.md --package-commit "$PACKAGE_COMMIT"
           grep -q "Built from commit \`$COMMIT\` (tag \`$TAG\`)" notes.md
           grep -q "package commit \`$PACKAGE_COMMIT\`" notes.md
           (cd dist && sha256sum -c SHA256SUMS)
@@ -436,6 +435,6 @@ jobs:
             "dist/flowtract-$v-linux-x86_64.tar.gz" "dist/flowtract-$v-linux-x86_64.tar.gz.sha256" \
             "dist/flowtract-$v-windows-x86_64.zip" "dist/flowtract-$v-windows-x86_64.zip.sha256" \
             "dist/flowtract-$v-macos-arm64.tar.gz" "dist/flowtract-$v-macos-arm64.tar.gz.sha256" \
-            dist/SHA256SUMS
+            dist/install.sh dist/install.ps1 dist/SHA256SUMS
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease,isDraft,tagName,assets \
             --jq '{tagName, isPrerelease, isDraft, assets: [.assets[].name]}'

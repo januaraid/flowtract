@@ -3,9 +3,9 @@ Flowtract @VERSION@ for @TARGET@
 
 This is a DEVELOPMENT BUILD (a pre-release) of Flowtract, built from the commit
 @COMMIT@ of @GIT@ (tag @TAG@).
-It is not a stable version. Flowtract is under development: the verification covers a
-very small fragment of SQL, and nothing here is a statement that the product is correct.
-What is and is not supported is in the README of the repository at that tag.
+It is not a stable version. Flowtract is under development: the verification covers a part of
+GoogleSQL, and nothing here is a statement that the product is correct. `flowtract describe`
+prints what is supported; `flowtract assess` says how far a project of yours lies within it.
 
 The executables are not code-signed (see "Unsigned executables" below).
 
@@ -30,28 +30,39 @@ What is in this directory
   licenses/                the licence texts of that software
 
 Keep the directory together: `flowtract` finds the other programs in its own directory and
-`flowtract-model` finds lib/lean beside bin/. Nothing is installed anywhere else, no
-administrator rights are needed, and removing the directory removes Flowtract.
+`flowtract-model` finds lib/lean beside bin/. No administrator rights are needed. This is all of
+Flowtract, except the Lean toolchain that `flowtract setup` fetches (next section).
+
+If the script install.sh or install.ps1 of the release put it here, run the script again to change to
+another version (--version, on Windows -Version) or to remove Flowtract (--uninstall, -Uninstall; with
+--all, -All, the toolchain too). If you unpacked the archive yourself, unpack a new version beside this
+one, and remove a directory to remove its version.
 
 
 What you need besides this directory
 ------------------------------------
 
-  * Git (the Lean build tool fetches the Flowtract Lean package with it).
-  * Lean, through its toolchain manager elan: https://github.com/leanprover/elan
-    The toolchain this build works with is @TOOLCHAIN@ ; a Lean project selects it in
-    its file `lean-toolchain`, and elan downloads it the first time it is used (about 3 GB
-    on disk). `flowtract verify` refuses a project that selects another toolchain.
-    The programs of Flowtract use the shared libraries of this toolchain. `flowtract` finds them
-    itself, whether the toolchain was installed by elan or its `lean` is on the search path:
-    there is nothing to set. If elan has not downloaded the toolchain yet, `verify`, `check`,
-    `instruct` and `translate` have elan do it. `read` and `docs` download nothing: without the
-    toolchain they end with exit code 5 and print the command that installs it,
-    `elan toolchain install @TOOLCHAIN@`.
+  * The Lean toolchain @TOOLCHAIN@ (about 3 GB on disk). Once, run
+
+        flowtract setup --plan yes      # only shows what would be fetched and written
+        flowtract setup
+
+    If the toolchain is there already, nothing happens. If elan, the toolchain manager of Lean, is
+    there, elan fetches it; otherwise the curl of the system fetches the archive of the Lean project
+    from GitHub, and its SHA-256 is compared with the one built into this release before it is
+    unpacked into `.local/share/flowtract/toolchains` in your home directory (or below the directory
+    the environment variable FLOWTRACT_HOME names). No default toolchain, no start-up file and no
+    project is changed. An interrupted setup is repeated by running it again. Without a connection:
+    fetch the archive the plan names in another way and give it with --archive <file>.
+    Every other operation fetches nothing: without the toolchain it ends with exit code 5 and names
+    `flowtract setup`. Only `flowtract --help` and `flowtract --version` work before it.
+  * For a Lean project (not for `flowtract assess`): Git, and the command `lake` of the toolchain. If you
+    have no elan, `flowtract setup` prints the directory to put on the search path for `lake`.
+    `flowtract verify` refuses a project whose file `lean-toolchain` names another toolchain.
   * To compile a pipeline of your own: Dataform or dbt. The sample comes with compiled artifacts.
 
 Not needed: Rust, a C or C++ compiler, Bazel, a WebAssembly toolchain, Docker, WSL, Python.
-Flowtract connects to nothing when it runs. The Lean build tool `lake`, which Flowtract starts
+Flowtract connects to nothing when it runs, except that `setup` starts elan or curl. The Lean build tool `lake`, which Flowtract starts
 in your Lean project, fetches the packages that project requires and are not there yet.
 
 
@@ -67,6 +78,9 @@ Linux and macOS (bash, zsh), for the current session:
 
     export PATH="<where you unpacked>/@TOP@/bin:$PATH"
     flowtract --version
+
+(After the script of the release the directory is `current/bin` below `.local/share/flowtract` in
+your home directory, or below FLOWTRACT_HOME; it stays the same when the version changes.)
 
 To keep it, add the same directory to the search path of your user account (Windows: "Edit
 environment variables for your account"; Linux and macOS: the start-up file of your shell).
@@ -107,8 +121,7 @@ Windows (PowerShell):
     cd "<where you unpacked>\@TOP@\examples\shop"
     cd dataform\flowtract
     lake update        # fetches the Flowtract Lean package at @PACKAGE_TAG@, writes lake-manifest.json
-    lake build         # compiles what the sample uses of it (under a minute; elan may first
-                       # download the Lean toolchain, which takes longer)
+    lake build         # compiles what the sample uses of it (under a minute)
     cd ..\..
     flowtract verify --framework dataform --dialect googlesql --engine bigquery `
       --project dataform\flowtract --compiled artifacts\dataform\compile.json `
@@ -211,8 +224,9 @@ The executables are not code-signed, and on macOS they are not notarized.
         curl -sSfLO @GIT@/releases/download/@TAG@/flowtract-@VERSION@-macos-arm64.tar.gz
         tar -xzf flowtract-@VERSION@-macos-arm64.tar.gz
 
-    If you downloaded with a browser, you can take the mark off this one directory, after you
-    have compared the checksum:  xattr -dr com.apple.quarantine "flowtract-@VERSION@-macos-arm64"
+    The script install.sh uses curl too. If you downloaded with a browser, you can take the mark off
+    this one directory, after you have compared the checksum:
+    xattr -dr com.apple.quarantine "flowtract-@VERSION@-macos-arm64"
     Do not switch Gatekeeper off for the whole system.
   * Windows: SmartScreen may warn about a program it does not know when a downloaded file is
     started from Explorer; programs started from a terminal are normally not stopped. A zip

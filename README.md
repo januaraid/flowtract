@@ -25,7 +25,6 @@ Supported: Windows x86_64, Linux x86_64, macOS arm64. No administrator rights, D
 C compiler. The builds are on the [Releases page](https://github.com/januaraid/flowtract/releases);
 this text is for `v0.1.0-dev.5`.
 
-<!-- MERGE-SETUP: exact script names, addresses and options of the two commands -->
 Windows (PowerShell):
 
 ```powershell
@@ -40,8 +39,9 @@ curl -sSfLO https://github.com/januaraid/flowtract/releases/download/v0.1.0-dev.
 sh install.sh
 ```
 
-<!-- MERGE-SETUP: what the script checks and where it installs -->
-The script downloads the archive of your system and compares its SHA-256 with the published one.
+The script downloads the archive of your system, compares its SHA-256 with the published one and unpacks
+it below `~/.local/share/flowtract` (or `FLOWTRACT_HOME`). It changes nothing else, and prints the line that
+puts `flowtract` on the search path; run that. The same script changes the version and uninstalls (`--help`).
 The executables are not code-signed: the checksum shows that the file is the published one, not who
 built it. Then prepare the environment, once:
 
@@ -49,10 +49,10 @@ built it. Then prepare the environment, once:
 flowtract setup
 ```
 
-<!-- MERGE-SETUP: what setup installs, asks and reports -->
-`setup` installs what Flowtract needs beside itself, the Lean toolchain (about 3 GB on disk). It uses
-the network; nothing after it does, except where you fetch Lean packages for a project. Check with
-`flowtract --version` and `flowtract --help`.
+`setup` has the one thing Flowtract needs beside itself fetched, the Lean toolchain (about 600 MB, 3 GB on
+disk), and does nothing if it is there; `flowtract setup --plan yes` only shows what it would do. It changes
+no project and no default toolchain. It uses the network; nothing after it does, except where you fetch Lean
+packages for a project. `flowtract --help` works before it.
 
 To see a whole verification, run [the sample](docs/reference.md#a-first-run-verify-the-sample) that comes
 with the release.

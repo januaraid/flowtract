@@ -1,4 +1,4 @@
-# Lean パッケージの配布方式の比較(調査と提案)
+# 配布方式の比較: Lean パッケージ(1〜7 章)と製品の配布(8 章)
 
 2026-12-17 時点の実装者の調査である。推奨は実装者の提案であり、承認されていない。何も公開していない。測定はすべて有限回の実行で、証明ではない。
 
@@ -180,3 +180,50 @@ Windows の長いパス: Lake は `git clone` のあとで `rev` に切り替え
 ### 7.5 作る時期
 
 第15指示で、Lean パッケージの配布用タグと `v0.1.0-dev.3` の公開が承認された。`lean-v0.1.0-dev.3` は `v0.1.0-dev.3` と同時に、7.4 の順序で作る。`v0.1.0-dev.4` と `lean-v0.1.0-dev.4` は、そのあとのオーナーの指示（2026-12-21、`docs/approvals.md`）による。
+
+## 8. 製品の配布と最初のセットアップの方式(18 回目の指示、2026-12-24)
+
+実装者の調査と提案であり、承認されていない。登録、新しいリポジトリの作成、公開は、何もしていない。2026-12-24 に一次資料を読んだ。資料は変わりうる。
+
+### 8.1 結論(提案)
+
+1. **いまは、GitHub Releases とインストールスクリプトだけにする。** `install.sh`(macOS arm64、Linux x86_64)と `install.ps1`(Windows x86_64)を、リリースの成果物に加える。3 つの OS で、操作は「スクリプトの取得、実行、検索パス、`flowtract setup`」の同じ形になる。新しいリポジトリ、登録、権限は要らない。
+2. **Homebrew の独自の tap は、次の候補として残す。** 使う人が増えたら、所有者の許可を得て `homebrew-` で始まる公開リポジトリを作る。
+3. **winget は、正式版を出すまで見送る。**
+
+### 8.2 比較
+
+| | GitHub Releases + スクリプト | Homebrew の独自の tap | winget |
+| --- | --- | --- | --- |
+| 対象 | 3 つの OS すべて | macOS(Linux も可) | Windows |
+| 利用者の操作 | 取得、実行、検索パスの 1 行 | `brew install <利用者>/<tap>/flowtract` の 1 行。検索パスは設定済み | `winget install` の 1 行 |
+| 作る側に要るもの | 無し | 公開リポジトリ 1 つ、リリースのたびに版と SHA-256 の更新。自動にするなら、別のリポジトリに書く認証情報 | Microsoft のリポジトリへの PR、CLA への同意、自動検査と、場合により人の審査。リリースのたびに PR |
+| 完全性 | 公開した `.sha256` と比べる。取得元と同じ場所にある値なので、完全に取得できたことは分かるが、誰が作ったかは分からない | 式に書いた SHA-256 と比べる。式は別のリポジトリにある | マニフェストの SHA-256 と、Microsoft の検査 |
+| 版の指定 | できる(`--version`)。版ごとのディレクトリに並ぶ | 原則として最新だけ。古い版は、名前を分けた式が要る | できる |
+| 更新、削除 | 同じスクリプト | `brew upgrade`、`brew uninstall` | `winget upgrade`、`winget uninstall` |
+| 開発版と正式版 | タグと `flowtract --version` で分かる | 式の名前を分ける(例: `flowtract-dev`) | 識別子を分ける |
+| 開発版の可否 | 可 | 自分の tap なら可。公式の `homebrew/core` は、安定版でないものを受け付けない | 可否を明記した箇所は、読んだ範囲では見つけていない |
+| 手間(実装者の見積もり。測っていない) | スクリプト 2 つ。リリースごとの作業は無い(版は `release_check.py --write-installers` が書き込む) | 式 1 つと更新の自動化、認証情報の管理 | リリースごとの PR と、検査で止まったときの対応 |
+
+補足:
+
+- Homebrew 6.0.0 から、公式でない tap は、利用者が明示して信頼したものだけが読み込まれる。`brew install <利用者>/<tap>/<式>` と完全な名前で入れれば、その式だけを信頼したことになる。利用者の操作は 1 つのままである。
+- winget のコミュニティリポジトリの説明は、対象を MSIX、MSI、APPX、exe のインストーラーとし、スクリプトのインストーラーを対象外としている。一方、マニフェストの仕様は、zip の中の実行ファイル(`NestedInstallerType: portable`)を定めている。いまの zip がそのまま受け付けられるかは、出してみなければ分からない。
+- **どの方式でも `flowtract setup` は要る。** Lean のツールチェーン(取得 約 600 MB、展開 約 3 GB)は配布物に入れないと決まっているからである。Homebrew には Lean の導入ツール(`elan-init`)の式があり、依存に指定できるが、ちょうどこのリリースの版のツールチェーンは入らない。
+- 利用者のディレクトリに入れる方式なので、管理者権限は要らない。シェルの起動ファイルや、アカウントの検索パスは、スクリプトは変えず、加える行を示すだけにした。
+
+### 8.3 インストールスクリプト
+
+- 置き場所は 1 つだけ: `FLOWTRACT_HOME`、無ければホームディレクトリの `.local/share/flowtract`(どの OS でも同じ)。`versions/<版>/`、使っている版を指すリンク `current`、`flowtract setup` の `toolchains/` が並ぶ。
+- Windows で `%LOCALAPPDATA%` を使わないのは、パッケージ化されたアプリ(デスクトップ版の AI エージェントなど)から書くと、そのアプリだけに見える写しに入り、利用者の端末から見えないことがあるためである。
+- SHA-256 が一致し、展開したプログラムがその計算機で起動したときだけ、版のディレクトリに移し、`current` を切り替える。途中で失敗すれば、使っていた版はそのまま残る。
+- macOS: 実行ファイルに、登録された開発者の署名は無い。`curl` で取得したファイルには隔離の印が付かないので、起動は妨げられない。ブラウザで取得した書庫には印が付く。スクリプトは印を外さず、理由を示して終わる。Developer ID による署名と公証には、Apple の有料の登録(所有者の判断)が要る。
+- 手で行う方法(外部 AI も使える): 書庫と `.sha256` を取得し、`shasum -a 256 -c`(Linux は `sha256sum -c`)で比べ、展開し、`bin` を検索パスに加え、`flowtract setup` を実行する。配布物の `README.txt` にある。
+
+### 8.4 所有者の許可が要るもの
+
+いずれも、いまは要らない。Homebrew: 新しい公開リポジトリと、更新を自動にするなら、そこに書く認証情報。winget: Microsoft の CLA への同意と、外部のリポジトリへの登録。署名: Apple、または Windows のコード署名の契約。
+
+### 8.5 一次資料
+
+[Homebrew: Taps](https://docs.brew.sh/Taps)、[Tap Trust](https://docs.brew.sh/Tap-Trust)、[How to Create and Maintain a Tap](https://docs.brew.sh/How-to-Create-and-Maintain-a-Tap)、[Acceptable Formulae](https://docs.brew.sh/Acceptable-Formulae)、[winget-pkgs の README](https://github.com/microsoft/winget-pkgs)、[winget のマニフェストの仕様](https://github.com/microsoft/winget-pkgs/tree/master/doc/manifest/schema)、[winget への提出](https://learn.microsoft.com/windows/package-manager/package/repository)。

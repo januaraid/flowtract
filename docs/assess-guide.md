@@ -12,7 +12,7 @@
 
 ## 1. 用意するもの
 
-1. **`assess` を含む Flowtract**（`v0.1.0-dev.5` 以降）。`README.md` の「Installation and a first run」のとおりにインストールし、`flowtract setup` を 1 回実行する。<!-- MERGE-SETUP -->
+1. **`assess` を含む Flowtract**（`v0.1.0-dev.5` 以降）。`README.md` の「Installation and a first run」のとおりにインストールし、`flowtract setup` を 1 回実行する（Lean のツールチェーンが無ければ取得する。`flowtract setup --plan yes` で、行うことだけを先に見られる）。
    ここまでが環境の準備で、ネットワークを使う。診断そのものは使わない。`flowtract assess --help` が、この文書の 1 章から 4 章に当たる手順とオプションを表示する。
 2. **コンパイル成果物。** `flowtract read` と同じものである。
    - Dataform: `dataform compile --json` の出力をそのまま保存する。PowerShell では `cmd /c "dataform compile --json > compiled.json"` とする（PowerShell 5.1 の `>` は UTF-16 で書き、成果物としては断られる）。

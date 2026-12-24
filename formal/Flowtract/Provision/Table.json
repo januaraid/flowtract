@@ -3,8 +3,8 @@
  {"ready": "The Lean toolchain {toolchain} is there: {found}. Nothing was fetched and nothing was changed.",
   "plan": "This is the plan of flowtract setup; nothing was fetched and nothing was written. Without --plan yes these steps are carried out.",
   "noGit":
-  "git was not found: `lake update` needs it to fetch the Lean package of Flowtract. flowtract setup does not install it (Windows: `winget install --id Git.Git`; macOS: `xcode-select --install`; Linux: the package manager of the system).",
-  "nextOwn": "The commands of Flowtract find this toolchain themselves. For the commands you type yourself (`lake update`, `lake build`), put {bin} on the search path of the session.",
+  "git was not found: `lake` needs it to fetch the Lean package of Flowtract. flowtract setup does not install it (Windows: `winget install --id Git.Git`; macOS: `xcode-select --install`; Linux: the package manager of the system).",
+  "nextOwn": "The commands of Flowtract find this toolchain themselves. For `lake`, where you call it yourself, put {bin} on the search path of the session.",
   "done": "The Lean toolchain {toolchain} is there now: {found}. No default toolchain, no start-up file of a shell and no project was changed."},
  "steps":
  {"unpack": "unpack the archive in the working directory (about 3 GB)",
