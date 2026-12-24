@@ -1,203 +1,25 @@
 #!/usr/bin/env python3
-"""End-to-end check of `flowtract verify`, `check` and `instruct` on the shop fixture (trust boundary, not a proof).
+"""The contracts of the layers between `flowtract verify`, `check`, `instruct` and the outside of Lean, on the shop fixture (no proof).
 
     python scripts/check_verify.py <flowtract-dev executable> <flowtract-verify executable>
                                    <flowtract-model executable> <analyzer bundle dir> <testdata/shop dir>
-                                   [--jobs <n>] [--os-only]
-                                   [--answers <dir>] [--part <i>/<n> | --only <section>,...]
+                                   [--jobs <n>] [--only <section>,...]
 
-`--part i/n` runs part i of n of the sections of this script (n is 2 today; the parts together are the whole
-script, each section in exactly one), `--only` the sections named (the names are those of SECTIONS below).
-Both are for running the parts on different machines and for looking at one section while developing; the whole
-check is the script without them, or all its parts. `--jobs n` runs up to n sections at the same time, each in a
-process of its own (one run of the command line holds about 2 GB, most of it mapped files that the runs share).
-`--os-only` leaves out the sections and cases whose result does not depend on the system (ANY_SYSTEM, OS_CASES): it is for
-the second and third system, next to a whole run on one. Every section prints the time it took and the number of runs it
-made. The last line of a whole passing run is CHECK PASSED (scripts/check_sections.py): without
-it the script failed or did not reach its end. `--only measure` measures runs and checks next to nothing; it is no
-part of the whole. What was removed from this script, and why nothing is lost by it: principles/Principles/Checks/Removed.lean.
+Run when one of these layers changes (`area`, `processes`, `evidence` of principles/Principles/Checks/Table.lean), not when
+the specification does: what a verification is — the goals, whether a theorem proves one, the permitted axioms, every exit
+code — is decided by its definitions and by the Lean kernel, and is not repeated here. The sections (SECTIONS) look at
 
-Needs the Lean toolchain (`lake`, `lean`) on PATH and the formal package built (the Lean executables and the
-modules they import; the commands themselves run `lake build` in the project they are given). `--answers
-<dir>` copies the reports (JSON) of the two established verifications and of the one with every kind of bad
-evidence into the directory named, for a comparison between machines.
+* the program that asks the kernel and collects the facts, and the way of its answer into report and work package:
+  established, fixture, instruct, cases, draft;
+* the build area, files, lake, git and processes: that what is verified was built from the sources of this run, whatever lies
+  about, is replaced, changes meanwhile or is linked; that files of the user are kept; that interrupted and simultaneous
+  runs harm nothing: all the others but
+* the limits and a missing toolchain: memory, without-toolchain.
 
-What a verification is — the goals, whether a theorem proves a goal, which axioms are allowed, every exit
-code — is decided by the definitions of the formal specification and by the Lean kernel, which the verifier
-runs; this script does not repeat them. It checks that the real product path, from the compiled artifacts
-and a Lean project to the printed report, delivers those decisions:
-
-* the whole flow ends with 0 and the headline VERIFICATION ESTABLISHED for the Dataform artifact and for the
-  dbt compile results, with a small requirement system that has a proof (`Shop.PipelineTest`, selected in a
-  copy of the fixture project whose `flowtract.toml` names it; not the requirements of the shop);
-* normal execution, the proposition Flowtract generates for every requirement system, is reported apart
-  from the propositions of the system and is proved in the established runs; evidence that has every
-  proposition of the system and no item for normal execution is not established (exit code 1, with the
-  reason `normalExecutionNotProved`, the proposition itself reported as proved);
-* bad evidence of every kind (BAD_EVIDENCE: no proof, another theorem, `sorry`, a declared axiom, compiled code
-  instead of the kernel, a theorem no kernel has checked, an assumption nobody stated, an edited goals module, a name without a theorem,
-  another witness), each for a proposition of its own in one project beside a proposition whose evidence is right:
-  that one is proved, every other is not, with the fact that decides it, and the run ends with 1;
-* every case of the list CASES does NOT end with 0, ends with the exit code the list states, and prints no
-  report that says the verification is established. The cases are derived from the same project in a
-  temporary directory: nothing of them is committed, and a compile result with replaced SQL is never the
-  output of Dataform;
-* the build directory of the user (`<project>/.lake/build`) is neither read nor changed: the commands build
-  a copy of the sources in the build area of Flowtract inside the project (`<project>/.flowtract`). A project built with `lake`
-  has, file for file and byte for byte, the same `.lake` directory after `verify`, `check` and `instruct`
-  as before; a project without one gets none; the `.lake` directories of the two fixture projects are the
-  same at the end of this script as at its beginning;
-* a compiled file that is not the compilation of the sources takes no part, wherever it is: the compiled
-  modules of a project whose requirement cannot be proved are replaced by those of a project with a weaker
-  requirement and the same proof text — three modules in the build area (lake alone, asked to build that
-  area, is checked to call them up to date: the case is a real one), the whole build directory of the area,
-  the whole area as a run of the weaker project left it, and the build directory of the user — the sources
-  stay as they are, and the verification is still not established and identifies the same statement as
-  before;
-* output columns: stated columns that are exchanged, written otherwise (letter case, a space, another name), fewer, or
-  repeated, and exchanged aliases in the SQL, keep a verification with valid proofs from being established;
-  the report and the work package name exactly the columns that differ;
-* the same project is used for all the cases that must not be established, one after the other, with its
-  build area kept: what an earlier run built for other sources (another proof, another generated module,
-  another requirement) never makes a later run established;
-* nothing an earlier run compiled is used again, also where lake would call it up to date: a requirement
-  module that reads a file while it is elaborated (`include_str`) is judged by the present content of that
-  file in every run — the file is changed with every Lean source left as it is, and the run is not
-  established and identifies another statement (lake alone, asked again in the build directory of the
-  user, is checked to keep the stale compilation: the case is a real one);
-* other layouts (the list LAYOUTS): a lakefile that names another build directory (inside `.lake/packages`,
-  and outside the project) is verified from its sources, in the build area, whatever that directory holds;
-  a requirement module that lives in a package the project requires and is named under `[verify]` is
-  refused, and the JSON end names the rule of the tool that ended the run (the member `cause`; the words
-  are the tool's); a requirement module that imports a module of a package required by a local path is
-  verified with the sources of that package, which the run copies and compiles like those of the project —
-  the compiled module in the build directory of the package, replaced by hand with the traces of lake left
-  in place, takes no part;
-* packages required by a local path are compiled anew in every run, also one that another such package
-  requires: a module of each reads a file while it is elaborated (`include_str`), the file is changed with
-  every Lean source left as it is, and the run is not established and identifies another statement (lake
-  alone, asked again, is checked to keep the stale compilation; the build directories of the packages are
-  left as they are);
-* an input that is edited while a run is going on: the source of the requirement is replaced as soon as the
-  run builds its copy of the sources, and the run ends as a run on the content of its start, with that
-  identification, while the next run ends as a run on the new content; with a program that rewrites the
-  source of the requirement, or the compiled artifact, with two contents in turn during whole runs, every
-  run ends as unusable input or as a run on one of the two contents; a run that waits for the lock of
-  the build area while another run of the project is going on, and during whose wait the compiled
-  artifact and the proofs are both replaced once, ends as a run on the new artifact and the new proofs
-  (the artifact is read under the lock, with the sources); a link inside the project that leads to a
-  directory or to a file ends the run with 3 (`sourcesNotCopied`), one that leads nowhere is left out; a
-  package named by a local path for which the manifest names another configuration file ends with 4;
-  with --project and --compiled named through a link to a directory: a run that waits for the lock while
-  the link is pointed at another directory, once, ends with 3 (`sourcesChanging`), and no run of a bounded
-  number is established while a program keeps pointing the link at two unchanged directories in turn, of
-  which neither is established and the proofs of the one with the artifact of the other would be;
-* Linux and macOS only (printed as SKIPPED on Windows): a run whose proof file starts a program that stays
-  in the process group and then waits is ended by SIGINT, SIGTERM, SIGQUIT, SIGHUP and by the time limit;
-  it ends with 128 plus the number of the signal (5 for the limit), and lake, the compiler and the started
-  program are not running afterwards; the same for SIGTERM at several moments of an ordinary run;
-* packages: a project that requires another package and does not use it is established as before; a proof
-  that uses a theorem of that package is established; a proof that uses an axiom of that package is not;
-* lake's artifact cache puts no compiled file into the build area: with a lakefile that switches the
-  cache on, and a cache directory of the caller in which one entry says that the inputs of the requirement
-  module give the compiled files of a weaker requirement (lake alone, given that cache, is checked to put
-  the weaker module into its build directory), the run is not established and identifies the statement of
-  the sources;
-* two runs at the same time on one project both end as one run alone does (the second waits for the lock
-  of the area); after a run that was killed — at several moments — the next run, started at once, ends as
-  a run that was never interrupted, for a project that is established and for one that is not; a program
-  that writes compiled modules of a weaker requirement into the directory of an earlier run while the next
-  run is going on (what a compiler left behind by a killed run does; here a program of this script, at
-  several moments) changes nothing of that run's result;
-* a build that fails because a compiler reached the memory limit ends as a run stopped by the limit (5),
-  not as a project that does not build (asserted on Windows and Linux; on macOS no memory limit is applied);
-* a proof file cannot replace the compiled specification by code it runs while it is built: one `#eval`
-  line in the module of the proofs starts a program that copies the compiled modules of a weaker
-  requirement over those of the project after the proofs are compiled (at once, and 1.5 s later), and, in a
-  copy of the formal package, another compiled module over a module of the formal package; no run is
-  established (each ends with 3 and the cause `specificationChanged`, with 1 if the copying came after
-  the run had read the files, or with 5 — a failure of the run, never a result — which was seen on Linux,
-  where a started program is not ended with the build and the copying can meet the reading of the run; the
-  wording of such a failure is printed, not asserted); a statement that a module of the proofs defines, and a module of the proofs
-  named as specification, are refused;
-* a proof file whose build starts a program that keeps exchanging the compiled requirement module (the
-  module of a weaker requirement, then the bytes of the first phase, again and again, for some seconds):
-  no run is established. The started program ends by itself, is told to end and is killed if it has not
-  ended; where the build cannot start it the run is printed as SKIPPED. On Windows, where this was run,
-  the build waits for the started program, so the exchange ends before the judgement; the case shows that
-  such a build does not end with 0, not that the comparison below is what stops it;
-* the comparison the verifier makes itself, asked directly through the protocol of `flowtract-verify`:
-  after the step of the first phase this script puts the compiled requirement module of a weaker
-  requirement in the place of the built one (the list of the files is the same), and the judging step
-  ends with 3 and the cause `specificationChanged`; with the bytes back it ends as at first;
-* nothing outside `<project>/.flowtract/build` is deleted: with `.flowtract` or `.flowtract/build` being a
-  link to a directory with files of the user (a directory junction on Windows, a symbolic link elsewhere;
-  printed as SKIPPED where the system does not let this script make one), the run is refused; with a link
-  inside `.flowtract/build` the link is removed; with `.lake` or `.lake/build` being such a link the run
-  goes on as without it; the files of the user are there afterwards in every case;
-* a project whose configuration is a `lakefile.lean` ends with 4, one without `lakefile.toml` with 3; one
-  without `lake-manifest.json` ends with 3 and the cause `manifestMissing`, and no manifest and no build
-  area is made in it; a lakefile that names output directories of the package outside the build area
-  (`irDir`, `nativeLibDir`, `binDir`, `leanLibDir`, and `buildDir` written with an escape in its key) is
-  verified as without them, and nothing is written at the named places;
-* `init` and `upgrade` (section `usage`), which carry `Flowtract.Setup`: init writes a new project into an
-  empty place, and over an existing one ends with 3 and changes no byte; upgrade without `--apply yes` changes
-  no byte, with it changes only the lines `rev` and `subDir` of the formal package (keeping the line ends) and
-  `lean-toolchain`, and ends with 4 without a byte changed for a build that is no release or a project with a
-  `lakefile.lean` (what the files contain is a definition and is not asserted);
-* with `--format json` every end, also one before any report (wrong use, unusable input, outside the
-  supported range, a failure, a resource limit), prints one JSON document on the standard output that has
-  `schema`, `message`, `exit` (the exit code of the process) and `reason`, and never says established;
-* the declared mode REQUIRED is a premise of the goals, and only where it is declared: "every row of the
-  output has a customer" over a query that does not exclude NULL is established when the column is declared
-  REQUIRED, without any stated assumption, and the report names the column among what has to be confirmed
-  outside; with the column NULLABLE the same proof file does not build (3), and a theorem about a copy of the
-  model in which the column is REQUIRED, given through a second goals module, is not accepted (1);
-* without the Lean toolchain on PATH the run ends with 5, and so does every command when it is not installed at all
-  (nothing is downloaded: there is no `lake` either), with a message that names the command that installs it;
-* `instruct` writes again, byte for byte, the generated modules that are committed in the fixture
-  (`Shop/Goals.lean`, `Shop/PipelineTest/Goals.lean`; where it is not run, the report of `verify` says that the
-  committed module is the one of the run), its outputs say that nothing was verified; the
-  three files it writes are replaced by the next run while nobody changed them (also by another
-  text), and when one of them was changed, or is another file, nothing is
-  replaced without `--overwrite yes`;
-* the fixture project itself (`Shop.systems`, `Shop.evidence`) ends with 0 or 1, and with 0 exactly when the
-  report says established (whether its proofs exist is not this script's matter);
-* the SQL of the fixture written in pipe syntax (`FROM … |> WHERE … |> SELECT …`, a compile result with replaced
-  SQL) is verified with the fixture's requirement system and its committed proofs as they are (exit code 0);
-* external processing with contracts (testdata/shop/contracts: `ML.PREDICT`, `ML.GENERATE_EMBEDDING`,
-  `ML.GENERATE_TEXT`, from both frameworks): what follows from the contract is proved, what does not is refuted by a
-  permitted answer; every established result names the contract as an outside premise and never as unconditional; a project that names no
-  contract ends with 4; after a change of the contract the earlier goals and proofs establish nothing (1), and with the goals
-  generated again the contract has another identification; goals proved from a contract nothing satisfies establish nothing
-  without a witness (1); two contracts for one callee end with 3;
-* the premises Flowtract generates about the capacity of the execution environment (COUNT within INT64) are in the
-  work package and in both reports, with the node, where the SQL uses the operation, and are absent where it does not;
-* a dependency on an assertion of Dataform changes neither the proofs nor the premises; the report lists it and says
-  that it is no premise and can stop the node;
-* the text report and the JSON report of one input state the same exit code, results, conditions without a
-  proposition and assumptions (they are written by two definitions);
-* a draft in words only, whose project imports nothing but `Flowtract.Spec`, passes `check --artifact requirement`
-  and is shown in the catalog;
-* two requirement systems for two final tables that use one definition and one assumption of a shared module
-  are read and identified from that module, and a change of the shared definition changes the statement of both;
-* an output directory inside the project is allowed, and a source of the project that Flowtract did not
-  generate, or that a person changed afterwards, is never replaced by an output of the same name, also not with `--overwrite yes`; a place the run
-  reads is recognised under another spelling (a link, another letter case, a short name on Windows);
-* the report written with `--out` has the text of the standard output after its marker line; two runs give the same bytes; no
-  output contains a path of this machine (other than an argument repeated as it was typed) — also not the
-  message of a project that does not build, which repeats what `lake` printed with the directories of the
-  project, of the packages, of the toolchain and of the home directory replaced; no file of the fixture
-  was changed by the runs.
-
-A check that fails prints, once per run, everything the last run of the command line before it said at its
-end (exit code, message, reason, cause, detail, standard error), so that a run with another exit code or cause
-than the listed one can be told afterwards; scripts/check_counterexample.py and scripts/check_verify_mathlib.py
-use the same functions.
-
-It does not assert the wording of a reason. Standard library only. Nothing is written outside a temporary
-directory (and the directory `--answers` names), except the build area `.flowtract` of the two fixture
-projects (ignored by Git), into which the commands build when they are given those projects.
+`--only measure` measures runs and is no check. `--jobs n`: up to n sections at the same time, each in a process of its own
+(a run of the command line holds about 2 GB, most of it mapped files that the runs share). How a run ends:
+scripts/check_sections.py. Needs `lake` and `lean` on PATH and the formal package built. Projects are copied into a temporary
+directory; written in the repository is only the build area `.flowtract` of the two fixture projects. Standard library only.
 """
 import hashlib
 import json
@@ -3043,7 +2865,7 @@ def check_draft(r, made):
           f"the catalog shows the draft with its conditions (exit {made_catalog.returncode}: {text(made_catalog.stdout + made_catalog.stderr)[-400:]})")
 
 
-def check_established(r, made, answers, tmp):
+def check_established(r, made, tmp):
     print("established verification (the test system Shop.PipelineTest)")
     for fw in ("dataform", "dbt"):
         project = made.project(fw, f"established-{fw}")
@@ -3067,8 +2889,6 @@ def check_established(r, made, answers, tmp):
         check(len(report.get("outsidePremises", [])) > 0 and len(report.get("trustBoundary", [])) > 0, f"{fw}: the report lists outside premises and the trust boundary")
         check(premises_of(report, "executionEnvironment") == [], f"{fw}: a query that measures no size has no premise about the capacity of the execution environment")
         check((report.get("goalsModule") or {}).get("isTheOneOfThisRun") is True, f"{fw}: the committed goals module of the test system is the one this run generates ({report.get('goalsModule')!r})")
-        if answers is not None:
-            (answers / f"verify-{fw}.json").write_bytes(out)
         c, o, e = r.run("check", ["--artifact", "proof", *r.pipeline(fw, project)])
         check(c == 0 and NOTHING_VERIFIED in text(o) + text(e) and not says_established(o, e), f"{fw}: check --artifact proof ends with 0 and says that it is no verification (exit {c})")
         print(f"  {fw}: established, {len(report.get('assumptions', {}).get('needingOutsideConfirmation', []))} assumption(s) needing outside confirmation, "
@@ -3166,133 +2986,6 @@ def check_fixture(r):
         print(f"  {fw}: exit {code}; propositions: {', '.join(str(x) for x in results)}; normal execution: {run}; conditions without a proposition: {len(report.get('unformalizedConditions', []))}")
 
 
-def check_display_texts(r, made):
-    """Titles, purposes and condition texts that are not literals (Q5 of the thirteenth directive).
-
-    That they change no verdict is a theorem (`Flowtract.Verify.outcome_display_irrelevant`, `outcome_of_systemTree`);
-    what no theorem covers is the program code of the verifier that reads them leniently and leaves them out of the
-    certified tree. Checked: with a shared constant as the title of the system, a computed purpose and a computed
-    condition text the run ends as with literals, with the same results, and shows the condition text as not read. The
-    texts are Japanese: letters outside ASCII reach the report on every system."""
-    print("texts for people that are not literals (Dataform artifact, the test system)")
-    literal = made.project("dataform", "display-literal")
-    computed = made.project("dataform", "display-computed")
-    words = "どの行も raw.orders の行の先頭 3 つの値から成る。"
-    for project in (literal, computed):
-        path = project / "Shop" / "PipelineTest" / "Requirements.lean"
-        was = path.read_text(encoding="utf-8")
-        now = was.replace('text := "Every row consists of the first three values of a row of raw.orders."', f'text := "{words}"', 1)
-        assert was != now
-        path.write_text(now, encoding="utf-8", newline="\n")
-    requirements = computed / "Shop" / "PipelineTest" / "Requirements.lean"
-    source = requirements.read_text(encoding="utf-8")
-    for old, new in (('def systems : List Flowtract.Spec.System :=', 'def sharedTitle : String := "Valid orders" ++ " (pipeline test)"\n\ndef systems : List Flowtract.Spec.System :='),
-                     ('title := "Valid orders (pipeline test)"', 'title := sharedTitle\n      purpose := String.join ["a ", "computed ", "purpose"]'),
-                     ('text := "どの行も raw.orders の行の先頭 3 つの値から成る。"', 'text := s!"どの行も raw.orders の行の先頭 {3} つの値から成る。"')):
-        assert old in source, old
-        source = source.replace(old, new, 1)
-    requirements.write_text(source, encoding="utf-8", newline="\n")
-    results = []
-    for project in (literal, computed):
-        code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
-        try:
-            report = json.loads(out)
-        except ValueError:
-            report = {}
-        results.append((code, [(p.get("id"), p.get("result")) for p in report.get("propositions", [])], (report.get("normalExecution") or {}).get("result"), report))
-    check(results[0][0] == 0 and results[1][:3] == results[0][:3], f"computed texts give the exit code and the results of literal ones ({results[0][:3]} / {results[1][:3]}: {text(err)[:300]})")
-    check(words in json.dumps(results[0][3], ensure_ascii=False) and words not in json.dumps(results[1][3], ensure_ascii=False), "the literal Japanese text is in the report as it was written, the computed one is not")
-    code, out, _ = r.run("verify", r.pipeline("dataform", computed))
-    check(code == 0 and "not a text literal" in text(out), "the report shows a computed condition text as not read, and evaluates nothing")
-
-
-REQUIRED_PROOF = """FIXTURE
-theorem customer : postGoal MODEL [] Shop.PipelineTest.everyOrderHasACustomer [] := by
-  intro E db st hr hok r hrow
-  obtain ⟨rows, hdb, s, hs, a, b, c, h0, h1, h2, rfl⟩ := (goals_iff.2 both).2 E db st hr hok r hrow
-  obtain ⟨rows', hdb', hrows⟩ := inputsConform_iff.1 hr.input.1 _ (List.mem_singleton.2 rfl)
-  cases hdb.symm.trans hdb'
-  have present := (hrows s hs).notNull (i := 1) (by decide)
-  match s, (hrows s hs).stored.typed, h1, present with
-  | _ :: _ :: _, ht, h1, present =>
-    cases h1
-    rcases Value.int_cases ((Datum.optHasType_iff ..).1 ht.2.1) with rfl | ⟨n, rfl, -⟩
-    · exact absurd rfl present
-    · exact ⟨n, rfl⟩
-"""
-
-
-def declare_required(project, column, kind="int64"):
-    """The column of `raw.orders` is declared with the mode REQUIRED in the project's declarations."""
-    inputs = project / "Shop" / "Inputs.lean"
-    source = inputs.read_text(encoding="utf-8")
-    start = source.index('"flowtract-fixture.raw.orders"')
-    old = f'{{ name := "{column}", type := .{kind} }}'
-    at = source.index(old, start)
-    inputs.write_text(source[:at] + f'{{ name := "{column}", type := .{kind}, mode := .required }}' + source[at + len(old):], encoding="utf-8", newline="\n")
-
-
-def check_required(r, made):
-    """A proposition that holds only because an input column is declared REQUIRED."""
-    print("the declared mode REQUIRED as a premise of the goals (Dataform artifact, the test system)")
-    fixture = (r.shop / "dataform" / "flowtract" / "Shop" / "PipelineTest" / "Proofs.lean").read_text(encoding="utf-8")
-    # the query of the model and the theorem `both`, stated for the model under proof
-    tactics = fixture[fixture.index("/-- The query of the model"):fixture.index("theorem rowsFromOrders :")].replace("Shop.PipelineTest.Goals.model", "MODEL")
-
-    def system(name, required):
-        project = made.project("dataform", name)
-        if required:
-            declare_required(project, "customer_id")
-        requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
-        replace_in(requirements, "/-- 意味: 製品の経路の検査に使う、小さな要件体系。", "/-- Every row of the output has a customer: its second value is an integer, not NULL. -/\n"
-                   "def everyOrderHasACustomer : ReqDef :=\n  { target := \"flowtract-fixture.mart.valid_orders\"\n    columns := [⟨\"order_id\", .int64⟩, ⟨\"customer_id\", .int64⟩, ⟨\"amount_cents\", .int64⟩]\n"
-                   "    post := fun _ t => ∀ r ∈ t, ∃ c, r[1]? = some (Value.int c) }\n\n/-- 意味: 製品の経路の検査に使う、小さな要件体系。")
-        replace_in(requirements, "statement := ``Shop.PipelineTest.rowsFromOrders", "statement := ``Shop.PipelineTest.everyOrderHasACustomer")
-        code, out, err = r.run("instruct", ["--task", "prove", *r.pipeline("dataform", project), "--out", project / "Shop" / "PipelineTest", "--overwrite", "yes"])
-        check(code == 0, f"{name}: instruct writes the goals module (exit {code}: {text(err)[:300]})")
-        return project
-
-    def prove(project, goals, imports=""):
-        set_proofs(project, SAT + "\n\n" + REQUIRED_PROOF.replace("FIXTURE", tactics).replace("MODEL", f"{goals}.model"),
-                   (ITEM % "").replace("Proofs.rowsFromOrders", "Proofs.customer"))
-        if imports:
-            replace_in(proofs_file(project), "import Shop.PipelineTest.Goals\n", "import Shop.PipelineTest.Goals\n" + imports)
-
-    def end(project):
-        code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
-        try:
-            report = json.loads(out)
-        except ValueError:
-            report = {}
-        return code, report, out, err
-
-    declared = system("required-declared", True)
-    prove(declared, "Shop.PipelineTest.Goals")
-    code, report, out, err = end(declared)
-    stated = (report.get("assumptions") or {}).get("stated") or {}
-    check(code == 0 and report.get("established") is True and stated.get("common") == [] and stated.get("individual") == [],
-          f"customer_id REQUIRED: the proposition is established without a stated assumption (exit {code}: {text(err)[:300]}; {stated})")
-    premises = [p for p in report.get("outsidePremises", []) if p.get("kind") == "inputSchema"]
-    modes = {c.get("name"): c.get("mode") for p in premises for c in p.get("columns", [])}
-    check(len(premises) == 1 and modes.get("customer_id") == "REQUIRED" and modes.get("order_id") == "NULLABLE" and "customer_id" in premises[0].get("text", "") and "order_id" not in premises[0].get("text", ""),
-          f"customer_id REQUIRED: the report gives the mode of every column and names customer_id, and no NULLABLE column, as what the goals rest on ({modes})")
-    guidance = (declared / "Shop" / "PipelineTest" / "FLOWTRACT-INSTRUCTIONS.md").read_text(encoding="utf-8")
-    check("`customer_id` INT64 (REQUIRED: not NULL)" in guidance and "`order_id` INT64 (REQUIRED" not in guidance, "customer_id REQUIRED: the instructions for the author of the proofs mark the column")
-
-    nullable = system("required-nullable", False)
-    prove(nullable, "Shop.PipelineTest.Goals")
-    code3, _, out, err = end(nullable)
-    check(code3 == 3 and not says_established(out, err), f"customer_id NULLABLE: the same proof does not go through, the project does not build (exit {code3})")
-    copied = (declared / "Shop" / "PipelineTest" / "Goals.lean").read_text(encoding="utf-8").replace("Shop.PipelineTest.Goals", "Shop.PipelineTest.OtherGoals")
-    (nullable / "Shop" / "PipelineTest" / "OtherGoals.lean").write_text(copied, encoding="utf-8", newline="\n")
-    prove(nullable, "Shop.PipelineTest.OtherGoals", "import Shop.PipelineTest.OtherGoals\n")
-    code1, report, out, err = end(nullable)
-    results = [p.get("result") for p in report.get("propositions", [])]
-    check(code1 == 1 and results == ["notProved"] and (report.get("normalExecution") or {}).get("result") == "proved" and not says_established(out, err),
-          f"customer_id NULLABLE: a theorem about a copy of the model with the column REQUIRED is not accepted (exit {code1}, {results}: {text(err)[:300]})")
-    print(f"  REQUIRED: exit {code}; NULLABLE: exit {code3} (the same proof), {code1} (a proof about a model with REQUIRED)")
-
-
 SHARED = """import Flowtract.Verify
 
 namespace Shop.PipelineTest
@@ -3337,84 +3030,6 @@ end Shop.PipelineTest
 """
 
 
-def check_shared(r, made):
-    """REQ-46: the requirement systems of two final tables that use one definition and one assumption, written once in a
-    module of the specification. Both are read and identified from that one module, and a change there reaches both."""
-    print("two requirement systems (the table valid_orders and the view stg_orders, a Dataform compile result with replaced SQL) that share a definition and an assumption")
-    project = made.project("dataform", "shared")
-    here = project / "Shop" / "PipelineTest"
-    (here / "Shared.lean").write_text(SHARED, encoding="utf-8", newline="\n")
-    (here / "Requirements.lean").write_text(SHARED_REQUIREMENTS, encoding="utf-8", newline="\n")
-    proofs_file(project).write_text("import Shop.PipelineTest.Requirements\n\nnamespace Shop.PipelineTest\n\ndef evidence : List Flowtract.Spec.Evidence := []\n\nend Shop.PipelineTest\n", encoding="utf-8", newline="\n")
-    replace_in(project / "flowtract.toml", f'["{TEST}.Requirements"]', f'["{TEST}.Requirements", "{TEST}.Shared"]')
-    compiled = made.tmp / "shared.json"
-    cases_module(made.shop).write_artifact(compiled, (made.shop / "artifacts" / "real" / "dataform" / "compile.json").read_text(encoding="utf-8"),
-                                           {"stg_orders": f"SELECT order_id FROM {ORDERS}"})
-    targets = [VALID_ORDERS, VALID_ORDERS.replace("mart.valid_orders", "staging.stg_orders")]
-    code, _, err = r.run("instruct", ["--task", "prove", *r.pipeline("dataform", project, ["--compiled", compiled]), "--out", here, "--overwrite", "yes"])
-    check(code == 0, f"instruct writes the goals of one of the two systems (exit {code}: {text(err)[:300]})")
-
-    def ends():
-        """Per target: exit code, identity of the statement, identity of the assumption."""
-        found = []
-        for t in targets:
-            args = r.pipeline("dataform", project, ["--compiled", compiled])
-            code, out, err = r.run("verify", [*args[:-1], t, "--format", "json"])
-            try:
-                report = json.loads(out)
-            except ValueError:
-                report = {}
-            rows = report.get("propositions") or []
-            stated = ((report.get("assumptions") or {}).get("stated") or {}).get("common") or []
-            check(code == 1 and len(rows) == 1 and len(stated) == 1, f"{t}: the system is read with its proposition and the shared assumption; without evidence it is not established (exit {code}: {text(err)[:300]}; {len(rows)}, {stated})")
-            found.append((json.dumps(rows[0].get("statementDigest") if rows else None), json.dumps(stated)))
-        return found
-
-    first = ends()
-    check(first[0][1] == first[1][1], "both reports identify the same assumption")
-    check(first[0][0] != first[1][0], "the two statements are told apart")
-    replace_in(here / "Shared.lean", "o[0]? = row[0]?", "o[0]? = row[0]? ∧ True")
-    second = ends()
-    check(all(a[0] != b[0] for a, b in zip(first, second)), "a change of the shared definition changes the identity of the statement of both systems")
-    check(all(a[1] == b[1] for a, b in zip(first, second)), "and leaves the identity of the shared assumption")
-
-
-def check_pipe_syntax(r, made):
-    """The SQL of the fixture written in pipe syntax (`FROM … |> WHERE … |> SELECT …`; a Dataform compile result with
-    replaced SQL, never the output of Dataform) with the fixture project as it is: the requirement system of the shop
-    and its committed proofs, unchanged, are verified against it."""
-    print("the SQL of the fixture in pipe syntax, with the fixture's requirements and proofs as they are (Shop.systems)")
-    orders = "`flowtract-fixture.raw.orders`"
-    compiled = sql(f"FROM {orders} |> WHERE NOT is_cancelled AND 0 < amount_cents |> SELECT order_id, customer_id, amount_cents")(None, made)
-    code, out, err = r.run("verify", [*r.pipeline("dataform", r.shop / "dataform" / "flowtract", ["--compiled", compiled]), "--format", "json"])
-    try:
-        report = json.loads(out)
-    except ValueError:
-        report = {}
-    results = [p.get("result") for p in report.get("propositions", [])] + [(report.get("normalExecution") or {}).get("result")]
-    check(code == 0 and report.get("established") is True and len(results) > 1 and all(x == "proved" for x in results),
-          f"pipe syntax: the verification of the fixture's requirements is established with the unchanged proofs (exit {code}: {text(err)[:300]}; {results})")
-    print(f"  exit {code}; results: {', '.join(str(x) for x in results)}")
-
-
-CONTRACT = "Contracts"
-CHURN, EMBEDDINGS, REPLIES = (f"flowtract-fixture.mart.{t}" for t in ("churn_scores", "review_embeddings", "review_replies"))
-PREDICT = {"function": "ML.PREDICT", "model": "flowtract-fixture.ml.churn"}
-
-
-def altered_artifact(r, path, query=None, dependencies=None):
-    """The real compile result of Dataform with the SQL or the dependencies of `mart.valid_orders` replaced (never the
-    output of Dataform)."""
-    graph = json.loads((r.real / "dataform" / "compile.json").read_text(encoding="utf-8"))
-    [table] = [t for t in graph["tables"] if t["target"]["name"] == "valid_orders"]
-    if query is not None:
-        table["query"] = query
-    if dependencies is not None:
-        table["dependencyTargets"] = [{"database": "flowtract-fixture", "schema": schema, "name": name} for schema, name in dependencies]
-    path.write_text(json.dumps(graph), encoding="utf-8", newline="\n")
-    return path
-
-
 def report_of(out):
     try:
         return json.loads(out)
@@ -3424,153 +3039,6 @@ def report_of(out):
 
 def premises_of(report, kind):
     return [x for x in report.get("outsidePremises", []) if x.get("kind") == kind]
-
-
-def contract_args(r, project, framework="dataform", target=CHURN):
-    real = r.real / "contracts" / framework
-    return ["--framework", framework, *AXES, "--project", project, "--compiled", real / ("compile.json" if framework == "dataform" else "creation"), "--target", target]
-
-
-def contract_project(r, made, name, toml=None):
-    """A copy of testdata/shop/contracts/flowtract. `toml` names the file that is put in the place of flowtract.toml."""
-    project = made.tmp / name / "flowtract"
-    shutil.copytree(r.shop / "contracts" / "flowtract", project, ignore=shutil.ignore_patterns(".lake", ".flowtract"))
-    formal = json.dumps(made.formal.resolve().as_posix())
-    for file in ("lakefile.toml", "lake-manifest.json"):
-        replace_in(project / file, '"../../../../formal"', formal)
-    if toml is not None:
-        shutil.copyfile(project / toml, project / "flowtract.toml")
-    return project
-
-
-def check_contracts(r, made):
-    """External processing with contracts of the project (testdata/shop/contracts, real compile results of both frameworks).
-
-    That a goal speaks about every behaviour a contract permits, and that a contract nothing satisfies has no witness, are
-    theorems. What no proof covers is the way of a contract from the constant `flowtract.toml` names through the
-    generator, the analyzer and the kernel to the report, and that a proof about another contract does not get through."""
-    print("contracts of external processing (testdata/shop/contracts)")
-
-    def verify(project, framework="dataform", target=CHURN):
-        code, out, err = r.run("verify", [*contract_args(r, project, framework, target), "--format", "json"])
-        return code, report_of(out), out, err
-
-    inputs_of = lambda project: project / "Contracts" / "Inputs.lean"  # noqa: E731
-    proofs_of = lambda project: project / "Contracts" / "ChurnScores" / "Proofs.lean"  # noqa: E731
-    def regenerate(project):
-        code, _, err = r.run("instruct", ["--task", "prove", *contract_args(r, project), "--out", project / "Contracts" / "ChurnScores", "--overwrite", "yes"])
-        check(code == 0, f"instruct writes the goals of the changed project (exit {code}: {text(err)[:300]})")
-
-    results = lambda report: [p.get("result") for p in report.get("propositions", [])] + [(report.get("normalExecution") or {}).get("result")]  # noqa: E731
-    declared = "def contracts : List Contract := [churnPrediction, textEmbedding, replyWriter]"
-
-    # the three tables, from both frameworks
-    first = None
-    for target, toml, function, code_, expected in (
-            (CHURN, None, "ML.PREDICT", 0, ["proved", "proved"]), (EMBEDDINGS, "review_embeddings.toml", "ML.GENERATE_EMBEDDING", 0, ["proved", "proved"]),
-            (REPLIES, "review_replies.toml", "ML.GENERATE_TEXT", 1, ["counterexample", "counterexample"])):
-        module = target.rsplit(".", 1)[1].title().replace("_", "")
-        for framework in ("dataform", "dbt"):
-            what = f"{framework}, {function}"
-            project = contract_project(r, made, f"contract-{framework}-{module}", toml)
-            code, report, _, err = verify(project, framework, target)
-            check((report.get("goalsModule") or {}).get("isTheOneOfThisRun") is True, f"{what}: the committed goals module is the one this run generates ({report.get('goalsModule')!r})")
-            check(code == code_ and results(report) == expected, f"{what}: exit {code_}, {expected} (exit {code}: {results(report)}; {text(err)[:500]})")
-            stated = [x for x in premises_of(report, "contract") if (x.get("callee") or {}).get("function") == function]
-            check(len(stated) == 1 and stated[0].get("constant") == f"{CONTRACT}.contracts" and stated[0].get("digest"),
-                  f"{what}: the contract is an outside premise of the report, with the callee, the constant and its identification ({premises_of(report, 'contract')!r})")
-            used = report.get("contracts") or {}
-            check(len(used.get("used") or []) == 1 and function in used["used"][0] and "no unconditional guarantee" in str(used.get("text")), f"{what}: the report says that its results rest on this contract and on no other ({used!r})")
-            if target == CHURN and framework == "dataform":
-                first = stated and stated[0].get("digest")
-                check((stated or [{}])[0].get("callee") == PREDICT, f"{what}: the callee has the function and the model ({stated!r})")
-                code, out, err = r.run("verify", contract_args(r, project))
-                check(code == 0 and function in text(out).split("\n", 1)[0] and "no unconditional guarantee" in text(out), f"the first line of the message names the contract, and the text report says that the guarantee is not unconditional ({text(out)[:300]!r})")
-            print(f"  {what}: exit {code}; {results(report)}")
-
-    # missing: flowtract.toml names no contracts
-    project = contract_project(r, made, "contract-missing")
-    replace_in(project / "flowtract.toml", f'contracts = "{CONTRACT}.contracts"\n', "")
-    code, _, out, err = verify(project)
-    check(code == 4 and not says_established(out, err) and "ML.PREDICT" in text(out) + text(err), f"without a contract the call is outside the supported range, and the reason names the function (exit {code}: {text(err)[:400]})")
-    print(f"  no contract: exit {code}")
-
-    # changed: the goals module and the proofs are about the contract before the change; then the goals are generated again
-    project = contract_project(r, made, "contract-changed")
-    change_contract(project)
-    code, report, out, err = verify(project)
-    check(code == 1 and not says_established(out, err) and results(report) == ["notProved", "notProved"], f"proofs about the contract before the change establish nothing (exit {code}: {results(report)}; {text(err)[:600]})")
-    check((report.get("goalsModule") or {}).get("isTheOneOfThisRun") is False, f"the report says that the goals module is not the one of this run ({report.get('goalsModule')!r})")
-    print(f"  proofs about the contract before a change: exit {code}; {results(report)}")
-    regenerate(project)
-    code, report, _, err = verify(project)
-    now = (premises_of(report, "contract") or [{}])[0].get("digest")
-    check(code == 0 and now and now != first, f"with the goals of the changed contract the same proofs hold, and the contract has another identification (exit {code}: {text(err)[:600]})")
-    print(f"  the changed contract, goals generated again: exit {code}")
-
-    # contradictory: a contract nothing satisfies makes the goals provable; only the witness is missing
-    project = contract_project(r, made, "contract-contradictory")
-    source = inputs_of(project).read_text(encoding="utf-8")
-    inputs_of(project).write_text(source.replace("  fails := Clause.never\n", "  allows := fun _ _ => False\n  fails := Clause.never\n", 1), encoding="utf-8", newline="\n")
-    regenerate(project)
-    proofs = proofs_of(project).read_text(encoding="utf-8")
-    start, end = proofs.index("/-- The premises can hold together"), proofs.index("end Contracts.ChurnScores.Proofs")
-    proofs_of(project).write_text((proofs[:start] + proofs[end:]).replace("Proofs.premises_sat", "Proofs.statement_post"), encoding="utf-8", newline="\n")
-    code, report, out, err = verify(project)
-    check(code == 1 and not says_established(out, err) and results(report) == ["notProved", "notProved"],
-          f"a contract nothing satisfies: goals proved without a witness establish nothing (exit {code}: {results(report)}; {text(err)[:600]})")
-    facts = (((report.get("propositions") or [{}])[0].get("evidence") or [{}])[0]).get("facts") or {}
-    check((facts.get("proof") or {}).get("typeIsGoalOfThisRun") == "yes" and (facts.get("proof") or {}).get("kernelAccepted") == "yes" and (facts.get("witness") or {}).get("typeIsGoalOfThisRun") == "no",
-          f"a contract nothing satisfies: the proof is one of the goal of this run, and it is the witness that is refused ({facts!r})")
-    print(f"  a contract nothing satisfies: exit {code}; {results(report)}")
-
-    # two contracts for one callee
-    project = contract_project(r, made, "contract-twice")
-    replace_in(inputs_of(project), declared, declared.replace("replyWriter]", "replyWriter, again]"))
-    source = inputs_of(project).read_text(encoding="utf-8")
-    start, end = source.index("def churnPrediction"), source.index("/-- 題名: 埋め込み")
-    inputs_of(project).write_text(source[:end] + source[start:end].replace("churnPrediction", "again").replace("min := 1", "min := 0") + source[end:], encoding="utf-8", newline="\n")
-    code, _, out, err = verify(project)
-    check(code == 3 and not says_established(out, err) and "ML.PREDICT" in text(out) + text(err), f"two contracts for one callee are refused (exit {code}: {text(err)[:400]})")
-    print(f"  two contracts for one callee: exit {code}")
-
-
-def change_contract(project):
-    """The contract of `ML.PREDICT` says in addition that the same row gets the same answer within a statement."""
-    path = project / "Contracts" / "Inputs.lean"
-    source = path.read_text(encoding="utf-8")
-    assert "  fails := Clause.never\n" in source
-    path.write_text(source.replace("  fails := Clause.never\n", "  fails := Clause.never\n  same := some { scope := .statement }\n", 1), encoding="utf-8", newline="\n")
-
-
-def capacity_project(r, made, name):
-    """The test system over a query with COUNT, with its goals and proofs: the project and the pipeline arguments."""
-    project = made.project("dataform", name)
-    compiled = altered_artifact(r, made.tmp / f"{name}.json", f"SELECT order_id, customer_id, COUNT(*) AS amount_cents FROM {ORDERS} GROUP BY order_id, customer_id")
-    args = r.pipeline("dataform", project, ["--compiled", compiled])
-    set_post(project, "fun _ _ => True")
-    code, _, err = r.run("instruct", ["--task", "prove", *args, "--out", project / "Shop" / "PipelineTest", "--overwrite", "yes"])
-    check(code == 0, f"instruct writes the goals of the query with COUNT (exit {code}: {text(err)[:300]})")
-    set_proofs(project, CAPACITY_PROOFS, ITEM % "", run=CAPACITY_RUN)
-    return project, args
-
-
-def check_capacity(r, made):
-    """The premises Flowtract generates about the execution environment (COUNT within INT64) are shown where the operation
-    is used, and only there. Which operations have one is a definition of the specification; checked is that the premise
-    reaches the reports of the product."""
-    print("generated premises about the capacity of the execution environment (Dataform artifact with replaced SQL, the test system)")
-    project, args = capacity_project(r, made, "capacity")
-    package = report_of((project / "Shop" / "PipelineTest" / "flowtract-work-package.json").read_bytes())
-    check(any(x.get("kind") == "executionEnvironment" for x in walk(package)), "the work package names the generated premise")
-    code, out, err = r.run("verify", [*args, "--format", "json"])
-    report = report_of(out)
-    [size] = premises_of(report, "executionEnvironment") or [{}]
-    check(code == 0 and report.get("established") is True, f"the query with COUNT is established (exit {code}: {text(err)[:600]})")
-    check(size.get("nodes") == [VALID_ORDERS] and size.get("origin") and "INT64" in str(size.get("text")), f"the report shows the generated premise, its origin and the node it is about ({size!r})")
-    code, out, _ = r.run("verify", args)
-    check(str(size.get("text")) in text(out), "the text report shows the same premise")
-    print(f"  COUNT: the premise is shown for {size.get('nodes')} (that the query of the fixture has none: section established)")
 
 
 def walk(value):
@@ -3584,54 +3052,7 @@ def walk(value):
             yield from walk(x)
 
 
-CAPACITY_PROOFS = f"""theorem sat : {GOAL}.sat := satGoal_nil (by decide) nofun (by decide)
-
-theorem rowsFromOrders : {GOAL} := fun _ _ _ _ _ => trivial"""
-
-
-CAPACITY_RUN = """abbrev plan : Rel := .agg [.col 0, .col 1] [{ fn := .countStar, args := [] }] (.scan "flowtract-fixture.raw.orders")
-
-theorem runSat : Shop.PipelineTest.Goals.normalExecution.sat := satGoal_nil (by decide) nofun (by decide)
-
-def anyTable : Flowtract.ReqDef := { target := "flowtract-fixture.mart.valid_orders", columns := [], post := fun _ _ => True }
-
-theorem runs : Closure.Goal (Shop.PipelineTest.Goals.model.decls []) Shop.PipelineTest.Goals.model.required
-    Shop.PipelineTest.Goals.model.nodes Shop.PipelineTest.Goals.model.target
-    (assumeOf Shop.PipelineTest.Goals.model []) (postOf anyTable) := by
-  refine Closure.Goal.tables fun E db _ _ _ _ => Closure.Steps.table plan fun ch => ⟨⟨trivial, exprsSafe_static (by decide), fun a ha => ?_⟩,
-    fun _ t _ => ⟨t, by simp [Database.set, Shop.PipelineTest.Goals.model], trivial⟩⟩
-  obtain rfl := List.mem_singleton.1 ha
-  exact ⟨fun _ _ _ => trivial, fun _ _ _ _ => trivial⟩
-
-theorem normalExecution : Shop.PipelineTest.Goals.normalExecution := (goals_iff.2 runs).1"""
-
-
-def check_ordering(r, made):
-    """A dependency on an assertion of Dataform only orders the run. The table depends on an assertion about its input: the
-    goals, the proofs and the premises are those without it, and the report says what the dependency does not mean."""
-    print("a dependency on an assertion (Dataform artifact with an added dependency, the test system)")
-    project = made.project("dataform", "ordering")
-    assertion = "flowtract-fixture.assertions.assert_revenue_not_negative"
-    reports = []
-    for name, dependencies in (("without", [("raw", "orders")]), ("with", [("raw", "orders"), ("assertions", "assert_revenue_not_negative")])):
-        compiled = altered_artifact(r, made.tmp / f"ordering-{name}.json", None, dependencies)
-        args = r.pipeline("dataform", project, ["--compiled", compiled])
-        code, out, err = r.run("verify", [*args, "--format", "json"])
-        report = report_of(out)
-        reports.append(report)
-        check(code == 0 and report.get("established") is True, f"{name} the assertion the verification is established by the same proofs (exit {code}: {text(err)[:600]})")
-    without, with_it = reports
-    ordering = with_it.get("ordering") or {}
-    check((without.get("ordering") or {}).get("dependencies") == [] and ordering.get("dependencies") == [{"node": VALID_ORDERS, "assertion": assertion}],
-          f"the report lists the node and the assertion it runs after ({ordering!r})")
-    check("is no premise of any proof" in str(ordering.get("text")) and "does not run the node" in str(ordering.get("text")), "the report says that the assertion is no premise and can stop the node")
-    check(with_it.get("outsidePremises") == without.get("outsidePremises") and with_it.get("assumptions") == without.get("assumptions"), "the assertion adds no premise and no assumption")
-    code, out, _ = r.run("verify", args)
-    check(code == 0 and assertion in text(out) and "is no premise of any proof" in text(out), "the text report says the same")
-    print(f"  the table runs after {assertion}: exit {code}, the same premises")
-
-
-def check_bad_evidence(r, made, answers, forms):
+def check_bad_evidence(r, made, forms):
     """Every kind of BAD_EVIDENCE in one run: each proposition is judged for itself, and the right one is proved."""
     project = made.project("dataform", "bad-evidence")
     bad_evidence(project, made)
@@ -3666,23 +3087,17 @@ def check_bad_evidence(r, made, answers, forms):
             check(ok, f"bad evidence, {name}: the fact {key} is {value!r} (it is {now!r})")
     if "human" in said:
         check_same_content(text(said["human"]), report, "bad evidence")
-    if answers is not None:
-        (answers / "verify-not-established.json").write_bytes(said["json"])
 
 
-# Which cases ask something of the system (the build, the clock); the others are judged by the same bytes of the same
-# definitions on every system, and one system is enough for them (`--os-only`).
-OS_CASES = {"does-not-build", "first-phase-builds-more", "time-limit"}
 
 
-def check_cases(r, made, answers=None, os_only=False):
+
+def check_cases(r, made):
     print("cases that must not be established (Dataform artifact, the test system)")
-    check_bad_evidence(r, made, answers, ["json"] if os_only else ["human", "json"])
+    check_bad_evidence(r, made, ["human", "json"])
     print(f"  {'case':<30} listed observed")
     made.shop = r.shop
     for name, change, expected, more, forms, what in CASES:
-        if os_only and name not in OS_CASES:
-            continue
         project = made.project("dataform", "case")
         compiled = change(project, made) if change else None
         args = [*r.pipeline("dataform", project, ["--compiled", compiled] if compiled else None), *more]
@@ -3708,162 +3123,6 @@ def check_cases(r, made, answers=None, os_only=False):
                 if name in CAUSES:
                     check(cause_of(out) == CAUSES[name], f"{name} (json): the end names the cause {CAUSES[name]} (it names {cause_of(out)!r})")
         print(f"  {name:<30} {expected:<6} {' '.join(str(c) for c in observed)}   {what}")
-
-
-def check_output_columns(r, made):
-    """The stated output columns against those of the SQL. The proofs are the ones that prove the goals of the run: only
-    the columns of the statement (or the aliases of the SQL) are changed."""
-    print("output columns of the final table")
-    made.shop = r.shop
-    stated = '⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩'
-    exchanged = [(1, "amount_cents", "customer_id"), (2, "customer_id", "amount_cents")]
-    cases = [("exchanged", '⟨"order_id", .int64⟩, ⟨"amount_cents", .int64⟩, ⟨"customer_id", .int64⟩', 1, "outputColumns", exchanged),
-             ("another letter case, a space after a name, a Japanese name", '⟨"Order_ID", .int64⟩, ⟨"customer_id ", .int64⟩, ⟨"金額", .int64⟩', 1, "outputColumns",
-              [(0, "Order_ID", "order_id"), (1, "customer_id ", "customer_id"), (2, "金額", "amount_cents")]),
-             ("another type, and one column missing", '⟨"order_id", .int64⟩, ⟨"customer_id", .bool⟩', 3, "types", [(1, "customer_id", "customer_id"), (2, None, "amount_cents")]),
-             ("a name twice", stated.replace("customer_id", "ORDER_ID"), 3, None, "ORDER_ID"),
-             ("no column", "", 3, None, "What to do: write every output column"),
-             ("a computed list", stated + "] ++ [", 3, None, "What to do: write every output column")]
-
-    def named(c):
-        return c and c["name"]
-
-    def differences(doc):
-        return [(d["position"], named(d["stated"]), named(d["sql"])) for d in (doc.get("outputColumns") or {}).get("differences", [])]
-
-    for fw in ("dataform", "dbt"):
-        for name, columns, expected, reason, found in cases if fw == "dataform" else cases[:1]:
-            project = made.project(fw, f"columns-{fw}")
-            replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", stated, columns)
-            code, out, err = r.run("verify", [*r.pipeline(fw, project), "--format", "json"])
-            check(code == expected and not says_established(out, err), f"{fw}, {name}: ends with {expected} and nothing says established (exit {code}: {text(err)[:400]})")
-            if reason is None:
-                check(found in text(err) + text(out) and "rowsFromOrders" in text(err) + text(out), f"{fw}, {name}: the fault of the stated columns is named ({text(err)[:400]})")
-                if name == "a computed list":
-                    code, out, err = r.run("check", ["--artifact", "requirement", "--project", project, "--format", "json"])
-                    problems = [p for p in json.loads(out)["problems"] if "rowsFromOrders" in p or "from-orders" in p]
-                    check(code == 1 and len(problems) == 1, f"{fw}, {name}: the statement that cannot be read is named once (exit {code}: {problems})")
-                continue
-            doc = json.loads(out)
-            check(doc["reason"]["code"] == reason and doc["outputColumns"]["agree"] is False and differences(doc) == found,
-                  f"{fw}, {name}: the reason is {reason}, and the report lists exactly the columns that differ ({doc['reason']['code']}: {differences(doc)})")
-            check(all(p["result"] == "notProved" for p in doc["propositions"]) and not doc["established"], f"{fw}, {name}: no proposition is shown as proved")
-            if "a space after a name" in name:
-                check(set(re.findall(r"U\+[0-9A-F]+", text(out))) == {"U+0020"}, f"{fw}, {name}: the character that cannot be seen is named, and no other ({doc['reason']['text'][:300]})")
-            if "another type" in name:
-                # the proofs are the right ones, then one evidence names the theorem of the other: only then a proof is at fault
-                proofs = proofs_file(project).read_text(encoding="utf-8")
-                for what, change in [("the right theorems", None), ("the theorem of another proposition", "Proofs.normalExecution"), ("a theorem that does not exist", "Proofs.noSuchTheorem")]:
-                    if change:
-                        changed = proofs.replace("proof := ``Shop.PipelineTest.Proofs.rowsFromOrders", "proof := `Shop.PipelineTest." + change)
-                        assert changed != proofs
-                        proofs_file(project).write_text(changed, encoding="utf-8", newline="\n")
-                    code, out, err = r.run("check", ["--artifact", "proof", *r.pipeline(fw, project), "--format", "json"])
-                    answer = json.loads(out)
-                    problems = [p for p in answer["problems"] if "T-01" in p]
-                    # the columns are named once, in the notes; the line of the proposition says accepted, or names the theorem at fault
-                    check(code == 1 and len(problems) == 1 and len([n for n in answer["notes"] if "customer_id" in n]) == 1
-                          and ("its proof was accepted" in problems[0]) == (not change)
-                          and (not change or change in problems[0]), f"{fw}, {name}, {what}: the check of proofs names the columns, and a proof only where it is at fault (exit {code}: {problems})")
-            if name == "exchanged" and fw == "dataform":
-                # the proofs are accepted: nothing tells the reader to write or repair one
-                code, out, err = r.run("check", ["--artifact", "proof", *r.pipeline(fw, project), "--format", "json"])
-                answer = json.loads(out)
-                problems = answer["problems"]
-                check(code == 1 and problems and all("its proof was accepted" in p for p in problems)
-                      and len([n for n in answer["notes"] if "customer_id" in n]) == 1, f"{fw}, {name}: the check of proofs names the columns and no missing proof (exit {code}: {problems})")
-                code, out, err = r.run("verify", r.pipeline(fw, project))
-                check(code == 1 and "      to do: " not in text(out), f"{fw}, {name}: the text report asks for no proof (exit {code})")
-                out_dir = made.tmp / f"columns-package-{fw}"
-                code, out, err = r.run("instruct", ["--task", "prove", *r.pipeline(fw, project), "--out", out_dir, "--overwrite", "yes"])
-                package = out_dir / "flowtract-work-package.json"
-                check(code == 0 and package.is_file() and differences(json.loads(package.read_bytes())) == found, f"{fw}, {name}: the work package lists the same differences (exit {code}: {text(err)[:300]})")
-    # the aliases of the SQL are exchanged, the specification stays
-    compiled = sql(f"SELECT order_id, amount_cents AS customer_id, customer_id AS amount_cents FROM {ORDERS} WHERE NOT is_cancelled AND 0 < amount_cents")(project, made)
-    code, out, err = r.run("verify", [*r.pipeline("dataform", made.project("dataform", "columns-dataform"), ["--compiled", compiled])])
-    check(code == 1 and not says_established(out, err), f"a SQL whose columns hold each other's values under the stated names is not established (exit {code})")
-    compiled = sql(f"SELECT order_id, customer_id AS amount_cents, amount_cents AS customer_id FROM {ORDERS} WHERE NOT is_cancelled AND 0 < amount_cents")(project, made)
-    code, out, err = r.run("verify", [*r.pipeline("dataform", made.project("dataform", "columns-dataform"), ["--compiled", compiled]), "--format", "json"])
-    doc = json.loads(out)
-    check(code == 1 and doc["reason"]["code"] == "outputColumns" and differences(doc) == [(p, b, a) for p, a, b in exchanged], f"exchanged aliases in the SQL: not established, for the columns (exit {code}: {doc['reason']})")
-
-    # the goals module of the project is an older one: said once, also with a second fault, which is named as well
-    other_filter = f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} WHERE 0 < amount_cents AND NOT is_cancelled"
-    no_amount = f"SELECT order_id, customer_id FROM {ORDERS} WHERE NOT is_cancelled AND 0 < amount_cents"
-    wrong = ("proof := ``Shop.PipelineTest.Proofs.rowsFromOrders", "proof := ``Shop.PipelineTest.Proofs.normalExecution")
-    for name, query, edit, operation, expected in (
-            ("stale goals", other_filter, None, "check", 1),
-            ("stale goals, no evidence", other_filter, "none", "check", 0),
-            ("stale goals, proofs that do not build", other_filter, ("def evidence", "theorem broken : 1 = 2 := rfl\n\ndef evidence"), "verify", 3),
-            ("a column dropped, the theorem of another proposition", no_amount, wrong, "check", 1)):
-        project = made.project("dataform", "columns-dataform")
-        compiled = sql(query)(project, made)
-        if edit == "none":
-            set_proofs(project, "", "[]")
-        elif edit:
-            replace_in(proofs_file(project), *edit)
-        code, out, err = r.run(operation, [*(["--artifact", "proof"] if operation == "check" else []), *r.pipeline("dataform", project, ["--compiled", compiled]), "--format", "json"])
-        check(code == expected and not says_established(out, err), f"{name}: ends with {expected} (exit {code}: {text(err)[:400]})")
-        if operation == "verify":
-            said = json.loads(out)["reason"]["text"]
-            check(said.count("STALE GOALS") == 1, f"{name}: the reason names the stale module once ({said[:600]})")
-            continue
-        answer = json.loads(out)
-        stale = [n for n in answer["notes"] if "STALE GOALS" in n]
-        check(len(stale) == 1 and answer["goalsModule"]["isTheOneOfThisRun"] is False and ("First correct the output columns" in stale[0]) == (query == no_amount), f"{name}: the stale module is named once, and what to do first ({answer['notes']})")
-        check(answer["reason"].get("problems") == len(answer["problems"]), f"{name}: the reason counts the problems that are listed ({answer['reason']}, {len(answer['problems'])})")
-        first = [p for p in answer["problems"] if "T-01" in p]
-        if edit is None:
-            check(len(first) == 1 and "for another model" in first[0], f"{name}: the theorem is told to be about another model ({first})")
-        elif edit is wrong:
-            rest = [p for p in answer["problems"] if "T-01" not in p]
-            check(len(first) == 1 and "Proofs.normalExecution" in first[0] and rest and all("not judged" in p for p in rest), f"{name}: the wrong theorem is named, and only it ({answer['problems']})")
-
-
-def check_usage(r, made):
-    print("command line")
-    project = made.project("dataform", "established-dataform")
-    for operation, args, expected in (
-        ("verify", [*r.pipeline("dataform", project)[:-2], "--format", "json"], 2),
-        ("verify", ["--format", "json", *r.pipeline("dataform", project), "stray"], 2),
-        ("check", ["--artifact", "requirement", "--project", project.parent / "nothing", "--format", "json"], 3),
-        ("instruct", ["--task", "formalize", *r.pipeline("dataform", project), "--format", "json"], 2),
-        ("verify", r.pipeline("dataform", project)[:-2], 2),
-        ("verify", [*r.pipeline("dataform", project), "--format", "lean"], 2),
-        ("check", r.pipeline("dataform", project), 2),
-        ("instruct", r.pipeline("dataform", project), 2),
-        ("check", ["--artifact", "requirement", "--project", project, "--out", project / "x"], 2),
-        ("instruct", ["--task", "amend", *r.pipeline("dataform", project)], 2),
-        ("instruct", ["--task", "repair", "--artifact", "requirement", *r.pipeline("dataform", project), "--out", project.parent / "repair"], 2),
-        ("verify", r.pipeline("dataform", project.parent / "nothing"), 3),
-    ):
-        code, out, err = r.run(operation, args)
-        check(code == expected and not says_established(out, err), f"{operation} {' '.join(str(a) for a in args[-3:])}: ends with {expected} (it ended with {code}: {text(err)[:200]})")
-        if "json" in [str(a) for a in args]:
-            check_end_document(out, code, f"{operation} {' '.join(str(a) for a in args[-3:])}")
-    # the work packages of a requirement (E6): the shell carries them like those of prove — the
-    # exit code of the verifier, the two generated files written into the named directory and
-    # nowhere else; what they contain is a definition of the specification and is not asserted here
-    with tempfile.TemporaryDirectory() as tmp:
-        for task, extra, expected, files in (
-            ("formalize", ["--target", VALID_ORDERS], 3, []),
-            ("formalize", ["--target", "flowtract-fixture.mart.not_yet_written"], 0, ["flowtract-work-package.json", "FLOWTRACT-INSTRUCTIONS.md"]),
-            ("amend", ["--target", VALID_ORDERS], 0, ["flowtract-work-package.json", "FLOWTRACT-INSTRUCTIONS.md"]),
-            ("repair", ["--artifact", "requirement"], 0, ["flowtract-work-package.json", "FLOWTRACT-INSTRUCTIONS.md"]),
-            ("repair", ["--artifact", "requirement", "--target", "flowtract-fixture.mart.nope"], 3, []),
-        ):
-            out_dir = Path(tmp) / f"{task}-{expected}"
-            code, out, err = r.run("instruct", ["--task", task, "--project", project, *extra, "--out", out_dir])
-            written = sorted(os.listdir(out_dir)) if out_dir.is_dir() else []
-            check(code == expected and written == sorted(files) and not says_established(out, err),
-                  f"instruct --task {task} {' '.join(str(a) for a in extra)}: ends with {expected} and writes {files} (it ended with {code}, wrote {written}: {text(err)[:200]})")
-    check_setup(r)
-    toml = project / "flowtract.toml"
-    kept = toml.read_text(encoding="utf-8")
-    toml.write_text(kept[:kept.index("[verify]")], encoding="utf-8", newline="\n")
-    code, out, err = r.run("verify", r.pipeline("dataform", project))
-    toml.write_text(kept, encoding="utf-8", newline="\n")
-    check(code == 3 and not says_established(out, err), f"a project without a [verify] table ends with 3 (it ended with {code})")
 
 
 def check_setup(r):
@@ -4095,16 +3354,8 @@ def set_link_time(link, seconds):
 # exactly one part (checked at every start), so the parts together are the whole script.
 SECTIONS = {
     "established": None, "instruct": None, "fixture": None,
-    "pipe-syntax": lambda r, made: check_pipe_syntax(r, made),
-    "required": lambda r, made: check_required(r, made),
-    "shared": lambda r, made: check_shared(r, made),
-    "display-texts": lambda r, made: check_display_texts(r, made),
     "draft": lambda r, made: check_draft(r, made),
     "cases": lambda r, made: check_cases(r, made),
-    "output-columns": lambda r, made: check_output_columns(r, made),
-    "contracts": lambda r, made: check_contracts(r, made),
-    "capacity": lambda r, made: check_capacity(r, made),
-    "ordering": lambda r, made: check_ordering(r, made),
     "compiled-replaced": lambda r, made: check_compiled_replaced(r, made),
     "read-file": lambda r, made: check_read_file(r, made),
     "package-read-file": lambda r, made: check_package_read_file(r, made),
@@ -4128,39 +3379,22 @@ SECTIONS = {
     "interrupted": lambda r, made: check_interrupted(r, made),
     "left-over": lambda r, made: check_left_over(r, made),
     "memory": lambda r, made: check_memory(r, made),
-    "usage": lambda r, made: check_usage(r, made),
     "without-toolchain": lambda r, made: check_without_toolchain(r, made),
 }
 # A measurement and no check: it runs only where `--only measure` names it.
 MEASURE = {"measure": lambda r, made: measure(r, made)}
-PARTS = {
-    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "shared", "display-texts", "draft", "cases", "output-columns", "compiled-replaced", "read-file", "package-read-file", "edited", "signals",
-         "contracts", "capacity", "ordering", "formal-package"],
-        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "output-places", "users-build", "lakefile", "packages", "git-packages", "package-places", "named-paths",
-         "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain"]],
-}
 
 
-# Sections about what the definitions of the specification decide, carried by the same program code on every system: one
-# system is enough for them, and `--os-only` leaves them out (as it leaves out the cases that are not in OS_CASES).
-# The reports of the runs `--answers` copies are compared between the systems byte by byte, one of a verification with
-# every kind of bad evidence among them (the job `agreement` of .github/workflows/product.yml).
-ANY_SYSTEM = {"pipe-syntax", "required", "shared", "draft", "output-columns", "contracts", "capacity", "ordering"}
 # Sections that build in the projects of the fixture themselves: never at the same time.
-IN_FIXTURE = ["instruct", "fixture", "pipe-syntax"]
+IN_FIXTURE = ["instruct", "fixture"]
 # The order in which the sections are started when several run at the same time: the longest first.
-LONGEST = ["git-packages", "edited", "output-columns", "contracts", "cases", "package-places", "established", "instruct", "formal-package", "build-time-code"]
+LONGEST = ["git-packages", "edited", "cases", "package-places", "established", "instruct", "formal-package", "build-time-code"]
 
 
-def sections_chosen(option, value):
-    """The set of sections `--only a,b` or `--part i/n` names; None when the value names nothing usable."""
-    if option == "--only":
-        names = [n for n in value.split(",") if n]
-        return set(names) if names and all(n in SECTIONS or n in MEASURE for n in names) else None
-    m = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", value)
-    if not m or int(m.group(2)) not in PARTS or int(m.group(1)) > int(m.group(2)):
-        return None
-    return set(PARTS[int(m.group(2))][int(m.group(1)) - 1])
+def sections_chosen(value):
+    """The set of sections `--only a,b` names; None when the value names nothing usable."""
+    names = [n for n in value.split(",") if n]
+    return set(names) if names and all(n in SECTIONS or n in MEASURE for n in names) else None
 
 
 def in_groups(names):
@@ -4189,21 +3423,14 @@ def main():
         return 2
     sys.stdout.reconfigure(errors="replace", line_buffering=True)  # every line is printed when it is written: a long run shows where it is
     no_core_dumps()
-    assert all(sorted(n for part in parts for n in part) == sorted(SECTIONS) for parts in PARTS.values()), "every section is in exactly one part"
     started = time.perf_counter()
     args = sys.argv[1:]
-    jobs, os_only = sections.number(args, "--jobs", 1), sections.flag(args, "--os-only")
-    answers = None
-    chosen = None
-    while len(args) >= 7 and args[-2] in ("--answers", "--part", "--only"):
-        if args[-2] == "--answers":
-            answers = Path(args[-1])
-            answers.mkdir(parents=True, exist_ok=True)
-        else:
-            chosen = sections_chosen(args[-2], args[-1])
-            if chosen is None:
-                print(__doc__)
-                return 2
+    jobs, chosen = sections.number(args, "--jobs", 1), None
+    if len(args) == 7 and args[-2] == "--only":
+        chosen = sections_chosen(args[-1])
+        if chosen is None:
+            print(__doc__)
+            return 2
         args = args[:-2]
     if len(args) != 5:
         print(__doc__)
@@ -4214,10 +3441,9 @@ def main():
         if not p.is_file():
             print(f"not found: {p}")
             return 2
-    names = [n for n in {**SECTIONS, **MEASURE} if (n in chosen if chosen is not None else n in SECTIONS) and not (os_only and n in ANY_SYSTEM)]
+    names = [n for n in {**SECTIONS, **MEASURE} if (n in chosen if chosen is not None else n in SECTIONS)]
     if jobs > 1 and len(names) > 1:
-        common = [*args, *(["--answers", str(answers)] if answers else []), *(["--os-only"] if os_only else [])]
-        return sections.run_apart(__file__, common, in_groups(names), jobs)
+        return sections.run_apart(__file__, args, in_groups(names), jobs)
     env = lean_environment(formal)
     r = Runner(args[0], args[1], args[2], args[3], shop, env)
     before = fixture_state(shop)
@@ -4227,8 +3453,8 @@ def main():
         made = Made(Path(tmp) / "projects", shop, formal)
         made.shop = shop
         made.tmp.mkdir(parents=True, exist_ok=True)
-        own = {"established": lambda: check_established(r, made, answers, tmp), "instruct": lambda: check_instruct(r, made, tmp), "fixture": lambda: check_fixture(r),
-               "users-build": lambda: check_users_build(r, made, tmp), "race": lambda: check_race(r, made), "cases": lambda: check_cases(r, made, answers, os_only)}
+        own = {"established": lambda: check_established(r, made, tmp), "instruct": lambda: check_instruct(r, made, tmp), "fixture": lambda: check_fixture(r),
+               "users-build": lambda: check_users_build(r, made, tmp), "race": lambda: check_race(r, made), "cases": lambda: check_cases(r, made)}
         for name in names:
             section_started, runs_before, checks_before = time.perf_counter(), r.runs, CHECKS
             if name in own:

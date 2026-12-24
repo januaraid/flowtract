@@ -5,7 +5,7 @@ import Lean.Data.Json
 # checks — the selection and the stages, run as they are
 
 `checks table` prints the table. `checks judge` reads what `scripts/checks.py` observed (paths,
-files of the modules, changes, identities, records) and prints, by the definitions of
+changes, identities, records) and prints, by the definitions of
 `Principles.Checks.Model`, the paths each check depends on, the checks a stage asks for and what is
 still open. Exit 0 answered, 3 the document cannot be read.
 -/
@@ -13,10 +13,13 @@ still open. Exit 0 answered, 3 the document cannot be read.
 open Lean Principles.Checks
 
 private def stageName : Stage → String
-  | .work => "work" | .push => "push" | .pushed => "pushed" | .phase => "phase" | .release => "release"
+  | .work => "work" | .phase => "phase" | .release => "release"
+
+private def kindName : Kind → String
+  | .proof => "proof" | .contract => "contract" | .unproved => "unproved" | .study => "study" | .distribution => "distribution"
 
 private def stage (s : String) : Except String Stage :=
-  match [Stage.work, .push, .pushed, .phase, .release].find? (stageName · == s) with
+  match [Stage.work, .phase, .release].find? (stageName · == s) with
   | some x => .ok x
   | none => .error s!"unknown stage {s}"
 
@@ -31,16 +34,14 @@ private def record (j : Json) : Except String Record := do
 private def tableJson : Json := Json.mkObj [
   ("supported", toJson supported),
   ("outside", toJson (outside.map fun (w, x) => s!"{w}: {x}")),
-  ("parts", toJson (parts.map fun p => Json.mkObj [("id", p.id), ("roots", toJson p.roots),
+  ("parts", toJson (parts.map fun p => Json.mkObj [("id", p.id),
     ("paths", toJson p.paths), ("uses", toJson p.uses), ("unread", p.unread)])),
-  ("checks", toJson (checks.map fun c => Json.mkObj [("id", c.id), ("confirms", c.confirms),
-    ("parts", toJson (table.subject c)), ("stages", toJson (c.stages.map stageName)), ("least", c.least),
-    ("command", c.command), ("runBy", c.runBy), ("within", c.within), ("counted", c.counted), ("ended", c.ended)]))]
+  ("checks", toJson (checks.map fun c => Json.mkObj [("id", c.id), ("kind", kindName c.kind), ("contract", c.contract),
+    ("parts", toJson (table.subject c)), ("stages", toJson (c.stages.map stageName)),
+    ("command", c.command), ("runBy", c.runBy), ("counted", c.counted), ("ended", c.ended)]))]
 
 private def judge (j : Json) : Except String Json := do
-  let found ← (← (← j.getObjVal? "found").getObj?).toList.mapM fun (k, v) => do
-    return (k, (← fromJson? v : Array String).toList)
-  let t := table.extend found
+  let t := table
   let changed ← strs j "changed"
   let s ← stage (← j.getObjValAs? String "stage")
   let subjects ← (← (← j.getObjVal? "subjects").getObj?).toList.mapM fun (k, v) => do return (k, ← v.getStr?)

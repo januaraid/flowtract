@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Checks the drawing of the catalog page in a real browser engine (a check of this repository, not a product function).
 
-    python scripts/check_viewer.py <flowtract-catalog.html> <catalogs dir> --native <flowtract-viewer executable> [--browser <chrome, chromium or edge executable>] [--jobs <n>]
+    python scripts/check_viewer.py contract|screen <flowtract-catalog.html> <catalogs dir> [--native <flowtract-viewer executable>] [--browser <chrome, chromium or edge executable>] [--jobs <n>]
 
-`scripts/check_catalog.py` checks the assembly of the page (policy, parts, digests, no markup from strings). This script
-checks what neither it nor a proof covers: the drawing by the page in a browser.
+`contract` (points 1, 7 and 8): what the short program beside the module and the browser have to do, whatever is on the page;
+run when that program, the module's build or the assembly of the page changes (`page` of principles/Principles/Checks/Table.lean).
+`screen` (points 2 to 6): content of the page that is made by Lean definitions and that no theorem states yet; run when
+formal/Flowtract/Viewer changes, until theorems replace it (`screen`). What the theorems of REQ-51 say is not looked for again.
 1. The script and the style name no requirement identifier and no stated proposition of the data, so that nothing on the
    page can branch on one.
 2. scripts/viewer_drawn.js, put into a copy of the page, reads the data the page carries by itself and opens the pages by
@@ -36,40 +38,15 @@ checks what neither it nor a proof covers: the drawing by the page in a browser.
    kept; the edge is not covered and nothing is wider than the window; in the narrow window there is no edge, the
    document has the whole width and the navigation opens as a drawer. The next visit is a real one: the page is loaded
    again in between.
-6. What the page has to show and to offer is compared with lists it had no part in (REQ-51). scripts/viewer_walk.js, put
-   into a copy of the page, walks it from outside with links, buttons and keys. In a wide window it does all that follows;
-   in a narrow one (at most 860 px) it opens every requirement page, the overview, the list, the difference and the pages
-   with a warning about a source, the drawer with the list and the explanations of terms: the purpose tree, the way back,
-   the stable addresses, the keyboard, linked marks and the two forms of a source difference are operated in the wide one
-   only. The width a window really has is printed. From
-   the catalog data (`wanted`): every condition of every requirement, with or without a proposition, is seen on the page
-   of its requirement and, where a purpose names the requirement, in the purpose tree, in its order, with its state; every
-   count of the tree is the number of the conditions drawn below it. The word of the state (written, or the label of the
-   sign) is compared with the data for every requirement in the list beside the page, every condition and every
-   proposition; of an old result the page has to say what is wrong, and its states stand there only as a record. The titles and states of the conditions, their scenes
-   and the reasons, confirmations and limits written for them, and every premise of their propositions, must be readable where they stand: drawn, of a size, not
-   transparent, moved or cut away, not in the colour of the background, not covered, without a filter (at one point of
-   every piece of text; what a transformation does to the letters is not seen). From KEPT below, one entry per condition of
-   REQ-51: the operations the condition names are offered and have their effect. A condition of REQ-51 without an entry, an entry
-   without a condition, and an operation that was looked at nowhere fail. That something is no longer there is found by
-   such a comparison only: a check, or a proof, about what is drawn says nothing about it.
-7. What the overview, the requirement pages and the difference have to say is one list of texts with their place, derived
-   from the data (scripts/viewer_facts.py) and compared with what is visible by one function (`facts`), in both windows:
-   first sentence, state of the target, conditions per state, what is not guaranteed, premises by class, declared schemas,
-   output columns, the record of the comparison; input, output or error and the confirmed violation or cause of every
-   counterexample; the rows, mark words and old and new sides of the difference. Pairs are compared as pairs: a title
-   with its state, a proposition with its title and its reading, an old text with the old side. A text that is lost,
-   exchanged between rows or moved to another section fails; a text that is there too much is found where the entries of
-   a place are counted. Not compared: general explanations, the folds of a counterexample that say more than its tables
-   (values and steps, ground of the check), and what no catalog of the two pages contains. The abnormal cases come from
-   the display samples, so both pages have to be checked.
-8. scripts/viewer_broken.js, put before the page's own script into copies of the page, makes something fail: a step of the
+5b. scripts/viewer_walk.js walks a copy of the page from outside with links, buttons and keys, in a wide and in a narrow
+   window, and compares what is offered and in sight with lists made from the catalog data (`wanted`).
+6. What the overview, the requirement pages and the difference have to say is one list of texts with their place, derived
+   from the data (scripts/viewer_facts.py) and compared with what is visible, in both windows. Pairs are compared as pairs.
+7. scripts/viewer_broken.js, put before the page's own script into copies of the page, makes something fail: a step of the
    module, the change of the page in the middle, the start, a part of the data, the function that expands it. After an
    error nothing of the former page may be left, at no later address; a part that cannot be read says so where it stands.
-   It counts calls into the module from inside a turn, and loads the page again to see the purpose tree as it was.
-9. With --native (`lake build flowtract-viewer` in formal/): scripts/check_viewer_module.py replay, the comparison of the
-   module, the shell and the page in the browser with the Lean definitions. Without it the conditions of REQ-51 that rest
-   on it fail as not looked at.
+8. With --native (`lake build flowtract-viewer` in formal/): scripts/check_viewer_module.py replay, the comparison of the
+   module, the shell and the page in the browser with the Lean definitions.
 It is a finite check of the drawing in one browser engine; it does not judge whether a reading, a title or a state is right.
 `--jobs n` lets up to n browsers work at the same time (up to four of them share the pages of point 2; each on a copy of the page and a profile of its own; the time inside a
 page is virtual, so that what is found does not depend on the load of the machine). How a run ends:
@@ -94,32 +71,6 @@ import check_sections as sections  # noqa: E402
 
 FAILS = []
 
-# The kept list: for every condition of REQ-51 the checks that have to run and pass, "side:*" of the page's own check of
-# the navigation (5.) and the others of viewer_walk.js. The words are those of the specification; a condition that is
-# reworded, added or removed there has to be looked at here.
-KEPT = {
-    "横の一覧の幅を、ポインターでもキーボードでも変えられる": ["side:wide"],
-    "変えた一覧の幅は、画面を移っても変わらず、選んでいる要件も失われない": ["side:wide"],
-    "プロジェクトの中のどの画面からも、横の一覧で、ほかの主な画面とすべての要件へ直接移れる": ["side", "narrow"],
-    "目的ツリーは、段ごとにも枝ごとにも開閉でき、要件のページから戻ったときに、開いた枝と位置が元のままである": ["tree", "levels", "branch", "reload"],
-    "要件のページは、結論になる文と状況を先に示し、構造・数式・Lean の原文・技術的な説明は、読む人が開いたときに示す": ["page", "seen", "disclosure", "pairs", "sources"],
-    "畳んで示したものは、どれもその場で開いて、省かずに読める": ["folded"],
-    "ブラウザーの「戻る」で、前の画面が、読んでいた位置と、開いていた内容のままに戻る": ["back", "overview", "takeover"],
-    "要件と条件には、それぞれを指す安定したアドレスがあり、開くとその要件または条件が表示される": ["address"],
-    "証明の状況の印はどの画面でも同じで、差分の印は記号か言葉で示し、どちらも、色が分からなくても区別できる": ["signs", "states", "list", "marks"],
-    "狭い画面でも、横にはみ出さずに要件を読め、一覧は、呼び出したときだけ本文の上に開く": ["side:narrow", "narrow"],
-    "変数を選ぶと、同じ変数の出現だけに印が付き、別の束縛による同じ名前の変数には付かない": ["variables"],
-    "命題の一部分を選ぶと、開いているほかの表示（読み下し、構造の表、数式、Lean の標準の表記）でも、対応する部分に同時に印が付く": ["linked"],
-    "用語と記号と定義の一覧があり、読んでいる文の中の語句からも、その一覧の画面からも、意味を調べられる": ["terms", "reference", "help"],
-    "読み下しは、キーボードだけでも、部分から部分へ移り、語句の説明を開いて、元の語へ戻れる": ["keyboard", "further"],
-    "変更された命題と定義の Lean の原文を、比較対象と現在とで左右に並べて、または 1 列で、違う部分に印を付けて読める": ["source", "unchanged"],
-    "複数のプロジェクトのカタログを 1 つのページにまとめて、プロジェクトの間を移れる": ["projects"],
-    "原文の違いが 2 か所以上あるとき、次の違いと前の違いへ、順に移れる": ["changes"],
-    "画面に出ているものは、いつも、その時点の状態から形式仕様の定義が作ったページで、出ている操作はどれも選べる": ["replayed", "pages", "wired", "parts", "nested", "title"],
-    "画面のプログラムが途中で止まったときは、古い内容を残さず、表示を終えたことだけを示す": ["broken"],
-}
-# The texts of 7. belong to no single condition of REQ-51; "inert" belongs to the condition of REQ-30 about foreign texts.
-ALWAYS = ["facts", "inert"]
 RAN = {}
 LOCK = threading.Lock()
 
@@ -353,21 +304,6 @@ def walk(html, want, exe, size):
             print(f"walk: window {res['width']} px, " + ", ".join(f"{k} {n}" for k, n in res["seen"].items()) + f"; {len(res['mismatches'])} failed")
 
 
-def kept(catalogs):
-    """REQ-51 and KEPT name the same conditions, and every check of KEPT looked at something."""
-    f = Path(catalogs) / "flowtract" / "catalog.json"
-    if not f.is_file():
-        return
-    parts = [c["title"] for r in json.loads(f.read_text(encoding="utf-8"))["requirements"] if r["item"]["id"] == "REQ-51" for c in r["item"]["parts"]]
-    for t in sorted(set(parts) ^ set(KEPT)):
-        check(False, ("a condition of REQ-51 has no entry in KEPT: " if t in parts else "an entry of KEPT is no condition of REQ-51: ") + t)
-    for n in ALWAYS:
-        check(RAN.get(n), f"nothing was looked at by the check {n}")
-    for t, names in KEPT.items():
-        for n in names:
-            check(RAN.get(n), f"nothing was looked at by the check {n} ({t})")
-
-
 def drawn(html, exe, only=None, share=(0, 1)):
     return visited(html, exe, "drawn", "--window-size=1280,900", only=only, share=share)
 
@@ -387,44 +323,40 @@ def judged(shares):
 
 
 def main(argv):
-    if len(argv) < 2:
+    if len(argv) < 3 or argv[0] not in ("contract", "screen"):
         print(__doc__)
         return 2
-    jobs = sections.number(argv, "--jobs", 1)
-    page, catalogs = argv[0], argv[1]
+    what, page, catalogs, jobs = argv[0], argv[1], argv[2], sections.number(argv, "--jobs", 1)
     exe = browser(argv[argv.index("--browser") + 1] if "--browser" in argv else None)
+    if not exe:
+        FAILS.append("no browser found for the check of the page (give --browser)")
+        return 1
     html = Path(page).read_text(encoding="utf-8")
     static(html, catalogs)
-    if exe:
-        want, res, shares = wanted(catalogs), [], min(jobs, 4)
-        # the longest first
-        parts = {f"drawn {i + 1}/{shares}": lambda i=i: res.append(drawn(html, exe, share=(i, shares))) for i in range(shares)} | {"walk, wide": lambda: walk(html, want, exe, 1280), "walk, narrow": lambda: walk(html, want, exe, 600)}
+    want, res, module, shares = wanted(catalogs), [], None, min(jobs, 4)
+    if what == "contract":
+        parts = {"when something fails": lambda: broken(html, want, exe)}
         if "--native" in argv:
             import check_viewer_module as module
             parts["replay"] = lambda: module.replay([page, argv[argv.index("--native") + 1], "--browser", exe])
-        parts |= {"when something fails": lambda: broken(html, want, exe), "navigation": lambda: navigation(html, exe)}
+    else:  # the longest first
+        parts = {f"drawn {i + 1}/{shares}": lambda i=i: res.append(drawn(html, exe, share=(i, shares))) for i in range(shares)}
+        parts |= {"walk, wide": lambda: walk(html, want, exe, 1280), "walk, narrow": lambda: walk(html, want, exe, 600), "navigation": lambda: navigation(html, exe)}
 
-        def timed(name):
-            began = time.perf_counter()
-            parts[name]()
-            return f"{name} {time.perf_counter() - began:.0f} s"
+    def timed(name):
+        began = time.perf_counter()
+        parts[name]()
+        return f"{name} {time.perf_counter() - began:.0f} s"
 
-        with ThreadPoolExecutor(max_workers=jobs) as pool:
-            took = list(pool.map(timed, parts))  # an exception in a part ends the script here
-        if "--native" in argv:
-            FAILS.extend(module.V.FAILS)
-            RAN.update(module.SEEN)
-        kept(catalogs)
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        took = list(pool.map(timed, parts))  # an exception in a part ends the script here
+    if module:
+        FAILS.extend(module.V.FAILS)
+        RAN.update(module.SEEN)
+    if what == "screen":
         res = judged(res)
-        print("parts: " + "; ".join(took) + (f"; up to {jobs} at the same time" if jobs > 1 else ""))
-        if res:
-            print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean, {res['words']} the word alone), {res['lines']} lines, "
-                  f"{res['varParts']} parts marked as variables; {res['overviews']} overviews; {res['pages']} requirement pages listing "
-                  f"{res['listed']} propositions, {res['pageReadings']} readings drawn on them; {res['tables']} structure tables; {res['panels']} term panels ({res['noWay']} propositions no declaration refers to); {res.get('states', 0)} drawn states and {res.get('counts', 0)} counts compared with the data; "
-                  f"{res['facts']} facts to confirm, {res['texts']} texts about requirements, {res['sql']} SQL texts beside counterexamples, {res['listedConditions']} conditions listed closed, {res['differences']} requirements in differences; "
-                  f"{len(res['mismatches'])} differences")
-    else:
-        FAILS.append("no browser found for the drawing check (give --browser)")
+        ran("drawn", res["readings"] if res else 0)
+    print("parts: " + "; ".join(took) + (f"; up to {jobs} at the same time" if jobs > 1 else ""))
     return 1 if FAILS else 0
 
 

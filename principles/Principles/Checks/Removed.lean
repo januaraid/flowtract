@@ -1,100 +1,87 @@
-import Flowtract
 import Principles.Checks.Table
+import Flowtract
 
 /-!
-# Principles.Checks.Removed — what was taken out of the checks, and what stands in its place
+# Principles.Checks.Removed — what became of the existing tests
 
-One entry for each kind of check that was removed, merged or restricted to some systems: the theorems
-that guarantee what it looked at, the checks that still look at what no theorem reaches, and the
-reason. A theorem that no longer exists breaks the build. That a theorem really covers what a
-removed check looked at is no part of this: people and reviewers read it (docs/check-inventory.md).
+The assessment of all tests from zero (owner decision 2026-12-24, 18th directive, chapter 6.5), one
+entry per group of tests that rest on the same ground. The six classes are `Fate`; which one a group
+is in is the implementer's judgement. What the groups looked at in detail is in the history of Git
+(docs/check-inventory.md and the scripts at aa3318b6).
 -/
 
 namespace Principles.Checks
 
-def removed : List Removed := [
-  { what := "check_verify, cases: a verify run of its own for each of 12 kinds of bad evidence (wrong proof, omitted proof, own assumption without proof in two forms, native code, unstated assumption stated or not, edited goals, missing theorem, wrong witness, no proof), each in two output forms"
-    provedBy := [``Flowtract.Verify.unaccepted_not_established, ``Flowtract.Verify.established_every_proposition]
-    checkedBy := ["verify"]
-    reason := "Merged, not dropped: every kind still goes through the build, the kernel and the report. That one accepted item cannot carry the others is the theorem. Still looked at: check_verify, cases: BAD_EVIDENCE, one project with 13 propositions, one per kind and one that is proved; the reason of each is read from the one report. A kind was added: a theorem put into the compiled module without a check of the kernel." },
-  { what := "check_verify and check_counterexample: a second run of the same request only to compare the text form with the JSON form, where nothing about the text is asserted"
-    provedBy := [``Flowtract.Verify.reports_same_items, ``Flowtract.Verify.result_forms_agree, ``Flowtract.Verify.reportJson_exit]
-    checkedBy := ["verify", "counterexample"]
-    reason := "Both forms are made from the same report by the same definitions; the connection (option, printing, exit code) is seen on every class of end. Still looked at: Both forms are run and compared in check_verify: established, bad evidence, sql-unsupported, does-not-build, time-limit; in check_counterexample: the committed counterexample, scene1, scene3, scene4, scene6, scene9, scene10." },
-  { what := "check_verify, cases: after the bad cases the right proof was put back and verified again"
-    provedBy := []
-    checkedBy := ["verify"]
-    reason := "Every case has a project of its own, so there is nothing to put back; that an earlier run leaves nothing behind is what left-over and edited check. Still looked at: check_verify, left-over (after an interrupted run) and edited (put back after a change); the proved proposition beside the bad ones in BAD_EVIDENCE." },
-  { what := "check_verify, cases: the listed case of a renamed output column; output-columns: separate runs for another name, letter case, a space in the name, Japanese name, another type and a missing column"
+def assessed : List Assessed := [
+  -- 1: guaranteed by proof
+  { what := "check_verify: contracts, capacity, ordering, pipe-syntax, required, shared — SQL と宣言の種類ごとに、証明目標と結果を製品で確かめる"
+    fate := .proved
+    provedBy := [``Flowtract.Verify.verified_run, ``Flowtract.Translate.step_preserved, ``Flowtract.Verify.goals_input_premise]
+    reason := "目標は、この実行の変換の結果と宣言から定義が作り、カーネルが項の一致を確かめる。種類ごとの例は、証明済みの判定の繰り返しである。宣言が届くことは evidence が見る。" },
+  { what := "check_verify: output-columns — 列の名前・型・順序の違いが報告に出る"
+    fate := .proved
     provedBy := [``Flowtract.mem_columnDifferences, ``Flowtract.columnDifferences_nil_iff, ``Flowtract.columns_differences_listed, ``Flowtract.established_columns]
-    checkedBy := ["verify"]
-    reason := "Merged: the differences are listed per position, so that one report shows them all. Still looked at: check_verify, output-columns: two runs with several differences each, every one looked for in the report; dbt once." },
-  { what := "check_verify, instruct: seven kinds of changed generated files with a run each, the whole for Dataform, for dbt and for the fixture"
-    provedBy := [``Flowtract.Effects.writeEffect_keeps_changes, ``Flowtract.Effects.unchanged_generated, ``Flowtract.Effects.writeEffect_input]
-    checkedBy := ["verify"]
-    reason := "Whether a file may be replaced is decided by one function of its content; that the shell asks it and obeys is seen on the kinds that are kept. Still looked at: check_verify, instruct: one kind of change for each of the three files (a line in the middle, another text under a generated first line, a file of the user) and --overwrite on the Dataform test system; the dbt fixture once with the committed Goals.lean as expectation." },
-  { what := "check_verify, established: for dbt again --out with its refusals, the comparison of two equal runs and check --artifact requirement"
-    provedBy := []
-    checkedBy := ["verify"]
-    reason := "Where an output is written and whether two runs agree does not depend on the framework: the framework is read by flowtract-read before. Still looked at: The same for Dataform; dbt: a verify in JSON whose report is compared between the systems." },
-  { what := "check_verify, contracts: six instruct runs that wrote Goals.lean to compare it with the committed one"
-    provedBy := []
-    checkedBy := ["verify"]
-    reason := "verify makes the goals again in every run and compares them; the separate run repeated that. Still looked at: check_verify, contracts: the member goalsModule of the report of verify, which says whether the module of the project is the one of this run; instruct itself: section instruct and one contract after a change." },
-  { what := "check_verify, capacity: a run to see that a query without COUNT gets no premise about the capacity"
-    provedBy := []
-    checkedBy := ["verify"]
-    reason := "The same fact is read from a report that is made anyway. Still looked at: check_verify, established: the reports of the test system have no such premise." },
-  { what := "check_verify, measure: ten measured runs as a part of the check"
-    provedBy := []
-    checkedBy := ["verify"]
-    reason := "A measurement is no check. Still looked at: --only measure; the times of all sections are printed and stand in the summary." },
-  { what := "check_counterexample, scene1: the two candidates verified one after the other, each alone"
-    provedBy := []
-    checkedBy := ["counterexample"]
-    reason := "Merged: every confirmed candidate has a row of its own. Still looked at: check_counterexample, scene1: one run with both candidates, each looked for in the report." },
-  { what := "check_counterexample, scene4: a run in which the violated condition stands alone"
-    provedBy := []
-    checkedBy := ["counterexample"]
-    reason := "Repeated the same confirmation with the same SQL. Still looked at: check_counterexample, scene4: the run with both conditions; scene2: a violated condition alone." },
-  { what := "check_counterexample, scene10: two projects with refused candidates"
-    provedBy := [``Flowtract.Verify.unconfirmed_not_counterexample]
-    checkedBy := ["counterexample"]
-    reason := "Merged. An item that is not confirmed never becomes a counterexample, whatever stands beside it. Still looked at: check_counterexample, scene10: one project with three candidates, the reason of each read from the report." },
-  { what := "check_counterexample, committed: for dbt the runs for the text form, instruct and check"
-    provedBy := []
-    checkedBy := ["counterexample"]
-    reason := "The candidate is checked against the translation, which is the same for both frameworks (check_translate compares them). Still looked at: The same for Dataform; dbt: one verify in JSON with goalsModule." },
-  { what := "check_saved_results: for dbt a run without --save-result and a second run that saves"
-    provedBy := []
-    checkedBy := ["saved-results"]
-    reason := "Neither depends on the framework. Still looked at: The same for Dataform; dbt: one run that saves, whose document is read back by docs." },
-  { what := "check_saved_results, refusals: three of the altered documents whose first line was computed again (another notice, another headline, another trust statement)"
-    provedBy := [``Flowtract.Verify.Saved.read_accepted, ``Flowtract.Verify.Saved.consistent_expected]
-    checkedBy := ["saved-results"]
-    reason := "All of them are refused by one comparison of the document with what its own content implies; which members it covers is the theorem. Still looked at: check_saved_results, refusals: a changed text, another format, an exit code that contradicts the rest, other SQL, another path of a source, no conditions, a member more, a key twice, no JSON, an earlier format, two files about one target." },
-  { what := "check_translate, valid-orders: for dbt the eleven runs about the place of the output (--out, --overwrite, places the run reads)"
-    provedBy := [``Flowtract.Effects.writeEffect_keeps_changes, ``Flowtract.Effects.writeEffect_input]
-    checkedBy := ["translate"]
-    reason := "Where a translation is written does not depend on the framework. Still looked at: check_translate, valid-orders: the same for Dataform." },
-  { what := "check_translate, cases: the first of the two runs that compare a failure of the tool with itself"
-    provedBy := []
-    checkedBy := ["translate"]
-    reason := "The case had been run already. Still looked at: The run of the listed case is the first one; one more run is compared with it." },
-  { what := "check_translate: ten measured runs as a part of the check"
-    provedBy := []
-    checkedBy := ["translate"]
-    reason := "A measurement is no check. Still looked at: --measure-runs <n>." },
-  { what := "check_assess: on GitHub Actions a run of translate for every table and view of both projects"
-    provedBy := []
-    checkedBy := ["translate", "assess"]
-    reason := "The same launches in two scripts of one job. Still looked at: check_translate, cases: the same runs of the same job, whose exit codes check_assess reads (--translated); without the option check_assess makes them itself." },
-  { what := "Windows and macOS on GitHub Actions: the sections and cases that check_verify, check_counterexample and check_saved_results leave out with --os-only"
-    provedBy := []
-    checkedBy := ["verify", "counterexample", "saved-results", "translate"]
-    reason := "What they look at is decided by definitions of the specification that are compiled from the same source for every system and get the same input; the interpretation of SQL is compared case by case (translate-cases.json). Still looked at: Linux on GitHub Actions and every developer machine run them; on every system: files, links, processes, limits, line ends, the build area, git packages, interruption, and the reports whose bytes the job agreement compares (among them the one with every kind of bad evidence, confirmed counterexamples and saved results)." } ]
+    reason := "違いを挙げる定義が、過不足なく挙げることを証明している。" },
+  { what := "check_verify: display-texts — 表示の文を変えても結果が変わらない"
+    fate := .proved, provedBy := [``Flowtract.Verify.outcome_display_irrelevant]
+    reason := "判定が表示の文に依らないことの定理である。" },
+  { what := "check_verify: usage — 誤った使い方の終了コード"
+    fate := .proved, provedBy := [``Flowtract.Verify.reportJson_exit]
+    reason := "引数の解釈と終了の区分は、仕様の定義（Flowtract.Cli）をそのまま動かす。" },
+  { what := "check_counterexample: scene1, 2, 5〜10 — 要件違反、欠けた行、版の取り違え、上流、複数の候補などの場面"
+    fate := .proved
+    provedBy := [``Flowtract.Verify.unconfirmed_not_counterexample, ``Flowtract.Verify.confirmed_printed]
+    reason := "確認されたものだけが反例になり、確認したとおりに報告されることの定理がある。場面の違いは、どれも同じ判定を通る。候補を読むプログラムは evidence が、断る場面（scene4）と値の両端（scene3）で見る。" },
+  { what := "check_saved_results: contract-change, records, reserved, counterexample, untitled, difference と、画面に出る列や題名の例"
+    fate := .proved
+    provedBy := [``Flowtract.Verify.Saved.read_accepted, ``Flowtract.Verify.Saved.consistent_expected, ``Flowtract.Verify.Saved.corresponds_iff, ``Flowtract.Verify.Saved.missing_not_corresponds]
+    reason := "受け入れと照合の判定は定義で、性質は定理である。識別を計算するファイルの部分は saving が見る。" },
+  { what := "check_assess: translate との全対象の比較、妨げの列挙、要約に名前が出ないこと"
+    fate := .proved
+    provedBy := [``Flowtract.Assess.result_inRange_translates, ``Flowtract.Assess.obstacle_class_listed, ``Flowtract.Assess.analysed_reasons, ``Flowtract.Assess.lines_fixed, ``Flowtract.Assess.toJson_fixed]
+    reason := "「範囲内」が変換の成功を意味すること、妨げを隠さないこと、要約に入りうる文が決まっていることは定理である。" },
+  { what := "check_verify, check_counterexample, check_saved_results: --os-only と、3 つの OS の答えの全件の比較（check_agreement）"
+    fate := .proved
+    provedBy := [``Flowtract.Translate.step_preserved, ``Flowtract.Verify.verified_run]
+    reason := "解釈と判定は、同じ定義と同じ解析器の部品が決め、OS を入力に持たない。コンパイルした Lean と WebAssembly の実行は、もとから信頼境界である。配布物では、各 OS でサンプルの検証まで動かす。" },
+  { what := "check_viewer: walk, drawn, facts, navigation のうち、REQ-51 の定理が述べる操作と内容"
+    fate := .proved
+    provedBy := [``Flowtract.Viewer.screen_follows, ``Flowtract.Viewer.screen_whole, ``Flowtract.Viewer.operation_runs, ``Flowtract.Viewer.moving_keeps, ``Flowtract.Viewer.back_restores,
+      ``Flowtract.Viewer.navigation_there, ``Flowtract.Viewer.conditions_there, ``Flowtract.Viewer.hidden_opens, ``Flowtract.Viewer.states_present]
+    reason := "画面は定義が作った頁であり、出ている操作が選べることは定理である。ブラウザーに運ぶ短いプログラムは page が見る。" },
+  -- 2: to be proved
+  { what := "check_viewer: 定理がまだ述べていない内容（読み下し・表・反例・差分の文が、データのとおりの場所に出ること）"
+    fate := .toProve, now := ["screen"]
+    reason := "作るのは Lean の定義なので、証明できる。画面は次の改善工程まで変えないので、それまで検査は動かない。その工程で定理を足し、検査を消す。信頼境界には移さない。" },
+  -- 3: contracts of the connecting layers
+  { what := "check_verify: ビルド領域の 21 節（置き換えられた、または古いコンパイル結果、キャッシュ、同時の実行、中断、リンク、パッケージ）"
+    fate := .contract, now := ["area"]
+    reason := "ファイル、lake、git、プロセスとの接続である。この部分か Lean の版が変わったときだけ動かす。" },
+  { what := "check_verify: memory, without-toolchain", fate := .contract, now := ["processes"]
+    reason := "OS のプロセスと上限との接続である。" },
+  { what := "check_verify: established, fixture, instruct, cases, draft、check_counterexample: committed, scene3, scene4"
+    fate := .contract, now := ["evidence"]
+    reason := "カーネルに尋ねるプログラムと、ファイルに書くプログラムの確認である。判定の規則は証明済みで、確かめるのは、事実が種類ごとに正しく集まることである。" },
+  { what := "check_saved_results: saving, writing, changes, directories, texts-read", fate := .contract, now := ["saving"]
+    reason := "識別を計算するファイル、時刻、改行、リンクとの接続である。" },
+  { what := "check_read", fate := .contract, now := ["reading"], reason := "ファイルと JSON から Lean への受け渡しである。" },
+  { what := "check_translate: valid-orders, catalog-record", fate := .contract, now := ["translation"], reason := "Rust、解析器、Lean の間の受け渡しである。" },
+  { what := "check_assess: 残り", fate := .contract, now := ["assessment"], reason := "診断の入力（文字の符号、メタデータ）と結果の受け渡しと、通信の有無である。" },
+  { what := "check_catalog, check_viewer_module, check_viewer: broken", fate := .contract, now := ["page", "words"]
+    reason := "頁の組み立て、WebAssembly の部品、ブラウザーとの接続である。全プロジェクトの頁を 2 回作ることはやめ、小さい頁で見る。" },
+  { what := "check_generator_work", fate := .contract, now := ["generation"], reason := "カーネルの計算を打ち切る部分の確認である。" },
+  { what := "cargo test", fate := .contract, now := ["rust"], reason := "Rust の部品ごとの約束である。Rust を変えたときだけ動かす。" },
+  { what := "check_no_network, check_no_compiler, check_no_local_paths, check_lean_programs", fate := .contract, now := ["linked", "release"]
+    reason := "つなぐ部品が変わったときと、配布物を作ったときに、実行ファイルを調べる。" },
+  -- 4: studies of what others made
+  { what := "check_translate_corpus（239 の文と、壊した答え）、check_translate: cases", fate := .study, now := ["analyzer-answers"]
+    reason := "公式の解析器が実際に返すものの調査である。解析器を替えたときに行う。変換の定義を変えただけでは行わない。" },
+  { what := "check_verify_mathlib", fate := .study, now := ["outside-package"], reason := "外部のパッケージと Lean の版の組み合わせの調査である。" },
+  { what := "check_verify: measure、check_translate: --measure-runs", fate := .study, reason := "測定であり、検査ではない。必要なときに動かす。" },
+  -- 5: what is handed out
+  { what := "release_check, release_smoke", fate := .distribution, now := ["release"], reason := "配布物だけで動くかは、配布物を作ったときに分かる。" } ]
 
-/-- 題名: 除いた検査のどれにも、理由と、代わりになる定理か、残っている検査が書かれている -/
-theorem removed_are_accounted : (removed.all (·.accounted table)) = true := by decide +kernel
+/-- 題名: 再評価したどの検査にも、理由と、区分に合う行き先（定理か、残る検査）が書かれている。恒久的な検査は無い -/
+theorem assessed_are_accounted : (assessed.all (·.accounted table)) = true := by decide +kernel
 
 end Principles.Checks

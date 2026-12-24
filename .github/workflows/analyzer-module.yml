@@ -1,6 +1,6 @@
 # Provides the analyzer module to the workflows that use it: Flowtract's own WebAssembly build of the official
-# GoogleSQL analyzer source (analyzer/). It is called by analyzer.yml ("Analyzer module") and by product.yml
-# ("Product checks") and starts on no event of its own.
+# GoogleSQL analyzer source (analyzer/). It is called by analyzer.yml ("Analyzer module") and by release.yml
+# and starts on no event of its own.
 #
 # This is a check of this repository, not a function of the product. It publishes and deploys nothing, uses no
 # secret, and its token can only read the repository.
@@ -21,7 +21,7 @@
 # What a restored module is, and what is not taken on trust: an entry of the cache is whatever an earlier run of
 # this job stored under the same key; the key says which inputs were built, not what the bytes are. So the
 # bytes are identified again in every run: here (the hashes above), in the job reproducibility of analyzer.yml
-# (always judged against analyzer/bundle.sha256) and in every job of product.yml that embeds the module (judged
+# (always judged against analyzer/bundle.sha256) and in the job of release.yml that embeds the module (judged
 # against analyzer/bundle.sha256 after the download, before anything is built with it). The command line built
 # with the module compares the SHA-256 of the module once more with the value pinned in the formal
 # specification (formal/Flowtract/GoogleSql/Analyzer/Pinned.lean) at every run of `translate`.

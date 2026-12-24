@@ -28,9 +28,6 @@
 # this workflow, and a push that changes a Markdown file and another file under analyzer/ does. A push that
 # changes only analyzer/bundle.sha256 starts it too (the comparison is then with the new hashes).
 #
-# The checks of the product that embed the module (cargo, the Lean executables, check_read.py,
-# check_translate.py, check_verify.py, the comparison between systems) were the jobs translate and
-# translate-agreement of this file and are now product.yml ("Product checks"); nothing of them was dropped.
 # macOS x86_64 (Intel) is no longer among the systems this workflow runs on (the supported systems are Windows
 # x86_64, Linux x86_64 and macOS arm64); nothing here forbids running Flowtract on an Intel Mac.
 #

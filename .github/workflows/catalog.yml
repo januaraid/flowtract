@@ -1,104 +1,18 @@
-# Requirement catalog of Flowtract's own specification, shared through GitHub Pages.
+# Publishes the requirement catalog of this repository on GitHub Pages: an operation of this repository, not a function of
+# the product (the command line has no network, upload or publishing function).
 #
-# This is an operation of this repository, not a function of the product: the Flowtract
-# command line neither uploads nor publishes anything. The workflow builds the catalog
-# (one self-contained HTML page) from the Lean specification of the pushed commit, checks
-# it, and hands it to GitHub Pages as index.html. The page is not committed.
+# Started by hand when the published page should follow the specification: after a phase, or when the owner is to look at
+# something new on it. No push starts it, and it is no check of the product: which checks a change needs is decided by
+# principles/Principles/Checks, and they run on our own computers (docs/check-inventory.md). What is looked at here is what
+# is published: that the page is the one of these data and loads nothing (check_catalog.py), and that its module is the one
+# built from this source (job viewer-module).
 #
-# It also builds the artifact reader (flowtract-read) and runs scripts/check_read.py on
-# the fictional projects of testdata/shop: a check of what no proof covers in the reading
-# of compiled Dataform and dbt artifacts. That check runs neither Dataform nor dbt, uses
-# only the artifacts in the repository and opens no connection to BigQuery.
-#
-# The development principles (principles/) are a project of their own on the page: they are no
-# requirements of the product and are not counted with them.
-#
-# Beside Flowtract's own specification and the sales sample, the page holds the fictional
-# review projects of scripts/review_projects.py: the shop fixture and variants of it, each
-# with a saved verification result committed in testdata/shop/review/results (written by
-# `flowtract verify --save-result` on a developer's machine). The workflow runs no `verify`
-# and no analyzer: `docs --results` compares each saved result with the present object, and
-# a saved result that no longer corresponds is shown as such.
-#
-# Publishing is off until the repository variable PUBLISH_CATALOG is set to "true"
-# (Settings > Secrets and variables > Actions > Variables) and Pages is set to the source
-# "GitHub Actions" (Settings > Pages). Until then the workflow only builds and checks.
-#
-# What it does not do: the phase verification (independent kernel replays,
-# formal/scripts/verify.sh phase) and the commit checks (audit) are separate steps of the
-# development process and are not repeated here.
-#
-# When it runs: by hand (workflow_dispatch), and on a push to main that changes something
-# a step of this workflow reads. That is, step by step: the Lean specification and its
-# generator, reader and settings (formal/: lakefile, toolchain, manifest, flowtract.toml,
-# every source, which the catalog also shows as text); the two sample projects (samples/);
-# the command line and the page's script and style sheet (crates/, Cargo.toml, Cargo.lock,
-# rust-toolchain.toml); the scripts the steps call (scripts/check_no_local_paths.py,
-# scripts/check_no_compiler.py, scripts/check_no_network.py, scripts/check_sections.py, scripts/checks.py, scripts/make_catalog.py, scripts/check_read.py, scripts/check_catalog.py, scripts/check_viewer.py with
-# scripts/check_viewer_module.py, scripts/viewer_*.js and viewer_facts.py, scripts/review_projects.py); the build of the page's module (viewer/); the fixture that check_read.py, `cargo test` and the review projects read
-# (testdata/shop/, with the saved results of testdata/shop/review/results); this file. Nothing else of the repository is read:
-# no step opens README.md, CLAUDE.md, docs/, research/, analyzer/ or the other workflows.
-# Markdown files are left out, because no step reads one, except the list of cases
-# testdata/shop/artifacts/ALTERED-CASES.md, which check_read.py reads as its expectations.
-# How GitHub reads the list `paths` (documentation of the workflow syntax,
-# "on.push.paths"): the patterns are applied in order to every changed file; a pattern
-# with `!` after a matching pattern excludes the file again, and a later matching pattern
-# without `!` includes it again; the workflow runs when at least one changed file is still
-# included at the end. So a push that changes only documents starts nothing here.
-#
-# What follows from that for the published page: it is generated from the last pushed
-# commit that changed one of these inputs, names that commit as its revision, and compares
-# with the commit before that push. After a push of documents only the page stays as it
-# is — its content would be the same, only the revision label and the comparison (then:
-# no difference) would be those of the later commit. A run started by hand regenerates it
-# from the commit it is started on. The path filter had not run on GitHub when it was
-# written; until it was added, every push to main started this workflow.
-#
-# The page's application is a WebAssembly module made from Lean definitions (formal/Flowtract/Viewer, viewer/build.py).
-# The module is committed (crates/flowtract-core/assets/viewer.wasm) and pinned with the identity of its inputs in
-# viewer/module.sha256, so that every system embeds the same bytes. The job `viewer-module` builds it again from this
-# source and fails if the bytes differ; it is skipped only when a run before it built the same inputs (cache). The job
-# has not run on GitHub yet when it was written.
+# The page is handed to Pages only while the repository variable PUBLISH_CATALOG is "true"; a failed step delivers nothing.
+# Everything on the page is public, folded parts included. The token can only read the repository; the job `deploy` alone may
+# write Pages. No secret, no connection to BigQuery.
 name: Requirement catalog
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "formal/**"
-      - "samples/**"
-      - "principles/**"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "scripts/checks.py"
-      - "scripts/make_catalog.py"
-      - "scripts/check_sections.py"
-      - "scripts/check_catalog.py"
-      - "scripts/check_generator_work.py"
-      - "research/readback/ReadbackCases/Work.lean"
-      - "scripts/check_read.py"
-      - "scripts/check_no_local_paths.py"
-      - "scripts/check_no_compiler.py"
-      - "scripts/check_no_network.py"
-      - "scripts/check_viewer.py"
-      - "scripts/check_viewer_module.py"
-      - "scripts/viewer_broken.js"
-      - "scripts/viewer_drawn.js"
-      - "scripts/viewer_facts.py"
-      - "scripts/viewer_replay.js"
-      - "scripts/viewer_walk.js"
-      - "viewer/**"
-      - "scripts/review_projects.py"
-      - "testdata/shop/**"
-      - "prototype/viewer-e5/**"
-      - "prototype/viewer-e5c1/**"
-      - ".github/workflows/catalog.yml"
-      # after the patterns above: no Markdown file starts this workflow ...
-      - "!**/*.md"
-      # ... except, after the exclusion, the list of cases check_read.py reads as its expectations
-      - "testdata/shop/artifacts/*.md"
   workflow_dispatch:
     inputs:
       baseline:
@@ -194,11 +108,8 @@ jobs:
         run: |
           lake build
           lake build flowtract-model
-          lake build flowtract-read
           # docs --results compares saved results with the present object through the verifier
           lake build flowtract-verify
-          # the page of the catalog as a native program, to compare the module in the browser with
-          lake build flowtract-viewer
 
       # a project of its own beside the product: its propositions are proved by theorems of formal/
       - name: Build and audit the development principles
@@ -212,29 +123,10 @@ jobs:
           (cd testdata/shop/dataform/flowtract && lake build)
           (cd testdata/shop/dbt/flowtract && lake build)
 
-      # a definition of a project must not keep the catalog from ending: the cases, with the generator built above
-      - name: Check that the work of the generator is bounded
-        timeout-minutes: 10
+      - name: Build the command line (Rust)
         run: |
-          (cd research/readback && lake build ReadbackCases.Work)
-          python3 scripts/checks.py record generator
-
-      - name: Build and test the command line (Rust)
-        run: |
-          # no path of the build machine in the executables: the workspace, the Cargo home and the rustup
-          # home are remapped to fixed names (scripts/check_no_local_paths.py says how), and the result is checked
           export CARGO_ENCODED_RUSTFLAGS="$(python3 scripts/check_no_local_paths.py --flags)"
-          cargo build --release
-          cargo test --release
-          python3 scripts/check_no_local_paths.py target/release/flowtract target/release/flowtract-dev
-          # no WebAssembly compiler in the executables (a search for the names of the compiler, not a proof)
-          python3 scripts/check_no_compiler.py target/release/flowtract target/release/flowtract-dev
-          # no network code in the sources and no new package (a search for names, not a proof)
-          python3 scripts/check_no_network.py
-
-      - name: Check the reading of compiled artifacts (fictional Dataform and dbt projects)
-        run: |
-          python3 scripts/check_read.py target/release/flowtract-dev formal/.lake/build/bin/flowtract-read testdata/shop
+          cargo build --release --locked
 
       - name: Choose the baseline
         id: baseline
@@ -279,18 +171,18 @@ jobs:
           cp -r formal/.lake "$RUNNER_TEMP/baseline/formal/.lake"
           (cd "$RUNNER_TEMP/baseline/formal" && lake build)
 
-      - name: Generate the catalog twice and check it
-        # Every project of the page (scripts/make_catalog.py: Flowtract's own specification, the development principles,
-        # the sales sample, the fictional review projects with their saved results) and the display samples, which are
-        # artificial and say so. The command is the one of the table of checks (principles/Principles/Checks/Table.lean),
-        # so that its record says the same here and on a developer's machine.
-        timeout-minutes: 110
+      # Every project of the page (Flowtract's own specification, the development principles, the sales sample, the fictional
+      # review projects with their saved results) and the display samples, which are artificial and say so.
+      - name: Generate the catalog
+        timeout-minutes: 60
         env:
           CATALOG_REVISION: ${{ github.sha }}
           CATALOG_BASELINE_DIR: ${{ steps.baseline.outputs.sha != '' && format('{0}/baseline/formal', runner.temp) || '' }}
           CATALOG_BASELINE_REVISION: ${{ steps.baseline.outputs.sha }}
           CATALOG_JOBS: "2"
-        run: python3 scripts/checks.py record catalog
+        run: |
+          python3 scripts/make_catalog.py --out out/catalog
+          python3 scripts/check_catalog.py out/catalog/page1/flowtract-catalog.html out/catalog/data1
 
       - name: The page for the publication, and the two prototypes
         run: |
@@ -299,47 +191,16 @@ jobs:
           # the display samples: a page of its own under a path of its own, never a result of the product
           mkdir -p site/display-samples
           cp out/catalog/samples-page/flowtract-catalog.html site/display-samples/index.html
-          # The screen prototype of the viewer (E5-B), for the owner's review of the screens: a page of its own
-          # under a separate path, built from the data committed in prototype/viewer-e5 (public data only; no
-          # product command and no Lean runs), built twice and compared. It is a prototype and says so on every
-          # screen; the catalog above (site/index.html) is unchanged by it.
+          # The prototypes of E5-B and E5-C1, kept for comparison under paths of their own; they say on every screen that
+          # they are prototypes, and they show no verification result.
           python3 prototype/viewer-e5/build.py --out site/prototype-e5/index.html
-          python3 prototype/viewer-e5/build.py --out out/prototype-second/index.html
-          cmp site/prototype-e5/index.html out/prototype-second/index.html
-          # The screen prototype of E5-C1 (readings of formal propositions), for the owner's operation of the screens: a
-          # page of its own under a separate path, built from catalog data that this run generates with the product's
-          # generator from this commit — Flowtract's own specification and the sales sample as made above, and the shop
-          # fixture — built twice and compared, then checked (scripts of prototype/viewer-e5c1; the drawing check runs the
-          # page headless in the Chrome of the runner). It is a prototype and says so; the catalog and the earlier
-          # prototype are unchanged by it.
           mkdir -p out/e5c1
           cp -r out/catalog/data1/flowtract out/catalog/data1/sales out/e5c1/
-          # the prototype draws no verification result: the catalogs of the review projects are not given to it
-          # the shop catalog is generated twice and the two compared (flowtract and sales are compared by check_catalog.py above)
-          for n in 1 2; do
-            ./target/release/flowtract-dev catalog --requirements testdata/shop/dataform/flowtract --out "out/e5c1-shop$n/shop" \
-              --generator formal/.lake/build/bin/flowtract-model --revision "$GITHUB_SHA"
-          done
-          diff -r out/e5c1-shop1/shop out/e5c1-shop2/shop
-          cp -r out/e5c1-shop1/shop out/e5c1/shop
-          for n in 1 2; do
-            python3 prototype/viewer-e5c1/build.py --catalogs out/e5c1 --out "out/prototype-e5c1-$n/index.html" \
-              --entry flowtract:REQ-01:1 --entry flowtract:REQ-08:5
-          done
-          cmp out/prototype-e5c1-1/index.html out/prototype-e5c1-2/index.html
-          python3 prototype/viewer-e5c1/check.py out/prototype-e5c1-1/index.html out/e5c1
-          mkdir -p site/prototype-e5c1
-          cp out/prototype-e5c1-1/index.html site/prototype-e5c1/index.html
+          ./target/release/flowtract-dev catalog --requirements testdata/shop/dataform/flowtract --out out/e5c1/shop \
+            --generator formal/.lake/build/bin/flowtract-model --revision "$GITHUB_SHA"
+          python3 prototype/viewer-e5c1/build.py --catalogs out/e5c1 --out site/prototype-e5c1/index.html \
+            --entry flowtract:REQ-01:1 --entry flowtract:REQ-08:5
           ls -lR site
-
-      - name: Keep the records of the checks
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: check-records-catalog
-          path: out/checks/records/*.json
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Hand the page to GitHub Pages
         if: vars.PUBLISH_CATALOG == 'true' && github.ref == 'refs/heads/main'

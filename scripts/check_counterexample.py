@@ -1,93 +1,22 @@
 #!/usr/bin/env python3
-"""End-to-end check of the checking of counterexamples by `flowtract verify` on the shop fixture (trust boundary, not a proof).
+"""The contract of the program that reads a candidate of a counterexample and asks the kernel about it, on the shop fixture (no proof).
 
     python scripts/check_counterexample.py <flowtract-dev executable> <flowtract-verify executable>
                                            <flowtract-model executable> <analyzer bundle dir> <testdata/shop dir>
-                                           [--jobs <n>] [--os-only]
-                                           [--samples <dir>] [--answers <dir>] [--only <scene>,...]
+                                           [--jobs <n>] [--samples <dir>] [--only <scene>,...]
 
-Needs the Lean toolchain (`lake`, `lean`) on PATH and the formal package built, as scripts/check_verify.py
-does, whose helpers this script uses. `--samples <dir>` copies the text and the JSON report of two scenes
-(a violated business requirement, a run-time error) into the directory named, `--answers <dir>` JSON reports for a
-comparison between systems. `--jobs n` runs up to n scenes at the same time, each in a process of its own; `--os-only` runs only
-the scenes that ask something of the system (OS_SCENES); `--only` the scenes named (committed, scene1, ...). How a run ends:
-scripts/check_sections.py. What was removed, and why nothing is lost by
-it: principles/Principles/Checks/Removed.lean.
+Run when that program changes (`evidence` of principles/Principles/Checks/Table.lean). What a counterexample is, is decided by
+the definitions of the specification and by the Lean kernel, and is not repeated here. The scenes:
 
-What a counterexample is — that the input conforms to the declared schemas and satisfies the stated
-assumptions, that the formal model permits the presented run, that the run violates the statement or is not
-a success, and that all of this is about the model of this run — is decided by the definitions of the
-formal specification (`Flowtract.Verify.postRefutes`, `runRefutes`, `Verify.Entry.refutes`) and by the Lean
-kernel, which the verifier runs; this script repeats none of it. It checks that the real product path, from
-compiled artifacts and a Lean project to the printed report, delivers those decisions, with fictional data:
+* committed: the counterexample of the fixture (`Shop.CounterexampleTest`) is confirmed from the real artifacts of Dataform and
+  dbt, with the same data in both reports, and `instruct` writes the committed goals again;
+* scene3: a run-time error at the bounds of INT64: kind, place and values of the cause arrive; the same data with another
+  cause are not confirmed; every INT64 value arrives as a text of its digits;
+* scene4: candidates that must not be confirmed: data outside the declared schema, a theorem about other data or by `sorry`,
+  data that are not written out, a stated assumption that does not hold.
 
-* the counterexample committed in the fixture (`Shop.CounterexampleTest`: a statement the SQL of the fixture
-  deliberately does not satisfy) is confirmed from the real Dataform artifact and from the real dbt compile
-  results: exit code 1, the result `counterexample`, the same data in both reports; the committed generated module of
-  that system is the one of the run, `instruct` writes it again byte for byte, and its instructions say how a
-  counterexample is written;
-* scene 1 — the filter is removed from the SQL (a Dataform compile result with replaced SQL, never the
-  output of Dataform): an order with the amount 0, and a cancelled order, are confirmed counterexamples of
-  requirements of the shop (`Shop.systems`); the report carries the rows;
-* scene 2 — a stricter filter: a valid order that is missing from the output is a confirmed counterexample of
-  the completeness requirement;
-* scene 3 — an input value causes a run-time error (`amount_cents + 1`, `ABS(amount_cents)` at the bounds of
-  INT64): a confirmed counterexample of normal execution; the data state the cause (node, select column, row,
-  kind of error), and the report carries it as confirmed by the kernel, with the text of the failing expression
-  and the values of the row; the same data with another cause, given with the theorem of the first, are not
-  confirmed (the cause is part of what the kernel is asked about); a column in a cause is named as the column of its
-  input table, also where a subquery in FROM gives two columns each other's name (how a column is named is display,
-  which no theorem covers);
-* transport of INT64 values: in every JSON report a value is an object with its type, an INT64 value is a
-  text of decimal digits and never a JSON number — checked with the smallest and the largest INT64 value
-  (scene 3) and with values around 2^53 (scene 1), digit by digit, and no report holds a JSON number at or
-  beyond 2^53;
-* scene 4 — candidates that are not confirmed and are never reported as a counterexample: data that do not
-  conform to the declared schema (with a theorem about other data, and with a theorem by `sorry`), data that
-  are not written out as a literal, and an input that does not satisfy a stated assumption (the theorem
-  holds only without the assumption); with the same stated assumption, an input that satisfies it is
-  confirmed;
-* scene 5 — a counterexample for the implementation before a change is not accepted after it: confirmed
-  against the changed SQL, the same Lean files are not confirmed against the SQL of the fixture (the
-  generated module left as it was), and next to the valid proofs of the test system the stale candidate
-  does not prevent an established verification (exit code 0) and is reported as not confirmed;
-* scene 6 — a limit of the model (review R7, M-1): `amount_cents + 1` overflows on a row that the filter
-  `amount_cents < 100` drops; the refutation of normal execution is confirmed, and the report says that a filter
-  does not exclude such an error in the model, that the run may rest on an earlier evaluation and that it need not reproduce on BigQuery; without
-  a stated cause the report says that no cause was confirmed; with the cause stated, the cause is confirmed;
-* scene 7 — a project that declares the constant the verifier reserves for the certificate of the model ends
-  with 5; a requirement system whose author uses the identifier of normal execution ends with 3; proofs
-  under a stated assumption that cannot hold, given without a satisfiability theorem, are not counted (1);
-* a note of the author with a line break begins no line of the text report (scene 3); data whose numeral was
-  given another value by a local instance are not confirmed (scene 4);
-* scene 8 — an identifier of a proposition with a line break (review R9, N-6): with a confirmed counterexample
-  for it, the first line that `verify` prints on the standard error (with `--format json` and with `--out`) is
-  one physical line, and no line of the text report, of that standard error or of the text answer of
-  `check --artifact proof` begins with the text after the line break; the JSON report carries the identifier
-  as written;
-* scene 9 — the two kinds of stated assumptions: `amount_cents + 1` with an assumption that excludes the
-  largest amount, stated as a common assumption of the requirement system and, in a second run, as an
-  individual assumption of the proposition: both runs are established with the same proofs (normal execution
-  is stated under all stated assumptions), the report says which kind the assumption is, and a failing run
-  whose input violates the assumption is not confirmed as a counterexample of normal execution;
-* scene 10 — the declared mode REQUIRED: an input row with NULL in the column `amount_cents` is confirmed as
-  a counterexample while the column is NULLABLE (the fixture as it is) and is never confirmed when the column
-  is declared REQUIRED: the computed check does not go through (the project does not build, 3), and with
-  another theorem the candidate is reported as not confirmed, with the column named; a theorem that really
-  refutes the goal of a copy of the model in which the column is NULLABLE, given through a second goals module,
-  does not confirm it (1); and a candidate without NULL is confirmed while the column is REQUIRED (the positive
-  control: the mode does not refuse every candidate);
-* the answer of `check --artifact proof --format json` is the format `flowtract-check-output/3` and writes the
-  values of a candidate with their types, an INT64 value as a text of decimal digits;
-* every report that does not confirm a counterexample has an empty list `counterexamples`, no proposition
-  with the result `counterexample` and another reason code; two runs give the same bytes; no output
-  contains a path of this machine; no file of the fixture is changed.
-
-That a valid proof and a confirmed counterexample of the same proposition end as an anomaly (5) is a
-theorem of the specification and has no case here: such a pair cannot be built with a sound kernel.
-
-It does not assert the wording of a reason. Standard library only. Nothing is written outside a temporary
-directory (and the directory `--samples` names); the commands run in copies of the fixture projects.
+`--samples <dir>` keeps the reports of the scenes. How a run ends: scripts/check_sections.py. The helpers and what has to be
+built before are those of scripts/check_verify.py. Standard library only.
 """
 import json
 import sys
@@ -196,12 +125,6 @@ AMOUNT_VIOLATED = """(by
     omega)"""
 
 
-def count_violated(name, rows, witness):
-    """The proof that a statement about counts of rows (`onlyQualifyingOrders`, `allQualifyingOrders`) fails."""
-    return (f"(by\n    rintro ⟨orders, hdb, h⟩\n    have hd : {name}.db Shop.ordersTable = some [" + ", ".join(order(r) for r in rows) + "] := by decide\n"
-            f"    rw [hd] at hdb\n    cases hdb\n    exact absurd (h [{', '.join(witness)}]) (by decide))")
-
-
 ZERO = [[i(7), i(3), i(0), F]]
 ZERO_ORDER = data("zeroOrder", ZERO, [[i(7), i(3), i(0)]], "An order with the amount 0 is put into the output.")
 
@@ -240,8 +163,8 @@ def write(path, content):
 
 
 class Scenes:
-    def __init__(self, r, made, samples, answers=None):
-        self.r, self.made, self.samples, self.answers = r, made, samples, answers
+    def __init__(self, r, made, samples):
+        self.r, self.made, self.samples = r, made, samples
         self.confirmed = self.refused = 0
 
     def project(self, framework, name, ns):
@@ -343,8 +266,6 @@ class Scenes:
             check(result.get("columns") == ["order_id", "customer_id", "amount_cents"], f"{what}: the rows of the result stand under the column names the specification states ({result.get('columns')!r})")
         if violates == "businessRequirement":
             check(all(isinstance(c.get(k), str) and c.get(k) for k in ("requirement", "condition", "statement")), f"{what}: it names the requirement, the condition and the statement")
-        if sample and self.answers:
-            (self.answers / f"counterexample-{sample}.json").write_bytes(jout)
         if sample and self.samples and out is not None:
             (self.samples / f"{sample}.txt").write_text(out, encoding="utf-8", newline="\n")
             (self.samples / f"{sample}.json").write_bytes(jout)
@@ -428,36 +349,6 @@ class Scenes:
                   f"{fw} committed: the JSON answer of check --artifact proof writes the values of the candidate with their types ({len(contents_of)} candidates)")
             print(f"  {fw}: check --artifact proof: exit {c}")
         check(contents[0] == contents[1], "the confirmed counterexample is the same from the Dataform artifact and from the dbt compile results")
-
-    def scene1(self):
-        print("scene 1: the filter is removed, invalid orders reach the output")
-        compiled = self.artifact("no-filter")
-        project = self.project("dataform", "scene1", "Shop")
-        self.instruct("scene 1", project, "Shop", compiled)
-        # identifiers around 2^53: 2^53 + 1 is the first integer a reader of floating point cannot keep
-        above, below, at = 2 ** 53 + 1, -(2 ** 53) - 1, 2 ** 53
-        cancelled = [[i(above), i(below), i(at), T]]
-        body = (ZERO_ORDER + "\n" + zero_theorem("Shop.Goals.model") + "\n"
-                + data("cancelledOrder", cancelled, [[i(above), i(below), i(at)]], "A cancelled order is put into the output.")
-                + "\ntheorem cancelledOrder_refutes : postRefutes Shop.Goals.model [] Shop.onlyQualifyingOrders [] cancelledOrder :=\n"
-                  f"  {POST_COMPUTED} " + count_violated("cancelledOrder", cancelled, [i(above), i(below), i(at)]) + "\n")
-        write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", "R-01.amounts-positive", "zeroOrder"), item("Shop", "R-02.only-qualifying", "cancelledOrder")]))
-        code, out, report, jout = self.verify("scene 1", project, compiled, both=True)
-        self.expect_confirmed("scene 1 (amount 0)", code, out, report, "R-01.amounts-positive", "businessRequirement", [[7, 3, 0, False]], [[7, 3, 0]], "scene1-filter-removed", jout, others=["R-02.only-qualifying"])
-        self.expect_confirmed("scene 1 (cancelled order)", code, out, report, "R-02.only-qualifying", "businessRequirement", [[above, below, at, True]], [[above, below, at]], jout=jout, others=["R-01.amounts-positive"])
-
-    def scene2(self):
-        print("scene 2: a stricter filter, a valid order is missing from the output")
-        compiled = self.artifact("stricter-filter")
-        project = self.project("dataform", "scene2", "Shop")
-        self.instruct("scene 2", project, "Shop", compiled)
-        small = [[i(1), i(10), i(50), F]]
-        body = (data("smallOrder", small, [], "A valid order of 50 cents is missing from the output.")
-                + "\ntheorem smallOrder_refutes : postRefutes Shop.Goals.model [] Shop.allQualifyingOrders [] smallOrder :=\n"
-                  f"  {POST_COMPUTED} " + count_violated("smallOrder", small, [i(1), i(10), i(50)]) + "\n")
-        write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", "R-03.all-qualifying", "smallOrder")]))
-        code, out, report, jout = self.verify("scene 2", project, compiled)
-        self.expect_confirmed("scene 2", code, out, report, "R-03.all-qualifying", "businessRequirement", [[1, 10, 50, False]], [])
 
     def scene3(self):
         print("scene 3: an input value causes a run-time error")
@@ -552,338 +443,8 @@ class Scenes:
         check([e.get("confirmed") for e in entries] == [False, True], f"scene 4b: of the two candidates the one that violates the assumption stays not confirmed ({[e.get('confirmed') for e in entries]})")
         self.refused += 1
 
-    def scene5(self):
-        print("scene 5: a counterexample for the implementation before a change")
-        compiled = self.artifact("swapped-columns")
-        project = self.project("dataform", "scene5", TEST)
-        self.instruct("scene 5", project, TEST, compiled)
-        swapped = [[i(1), i(2), i(3), F]]
-        def body(model):
-            return (data("swapped", swapped, [[i(2), i(1), i(3)]], "The first two columns are exchanged.")
-                    + f"\ntheorem swapped_refutes : postRefutes {model} [] Shop.PipelineTest.rowsFromOrders [] swapped :=\n"
-                      f"  {POST_COMPUTED} (by\n    intro h\n"
-                      "    obtain ⟨rows, hdb, s, hs, a, b, c, h0, h1, h2, hr⟩ := h _ (List.mem_singleton.2 rfl)\n"
-                      f"    have hd : swapped.db \"{ORDERS}\" = some [" + order(swapped[0]) + "] := by decide\n"
-                      "    rw [hd] at hdb\n    cases hdb\n    cases List.mem_singleton.1 hs\n    simp at h0 h1 h2\n    subst h0 h1 h2\n    exact absurd hr (by decide))\n")
-        stale = proofs_module(TEST, body(f"{TEST}.Goals.model"), [item(TEST, "T-01.from-orders", "swapped")])
-        original = module_path(project, TEST + ".Proofs").read_text(encoding="utf-8")
-        write(module_path(project, TEST + ".Proofs"), stale)
-        code, out, report, _ = self.verify("scene 5 (changed SQL)", project, compiled)
-        self.expect_confirmed("scene 5 (changed SQL)", code, out, report, "T-01.from-orders", "businessRequirement", [[1, 2, 3, False]], [[2, 1, 3]], differ=True)
-        # the SQL of the fixture; the Lean files, the generated module included, are left as they were
-        code, out, report, _ = self.verify("scene 5 (the fixture's SQL, files left)", project, None)
-        self.expect_none("scene 5 (the fixture's SQL, files left)", code, out, report, 1, "T-01.from-orders", 1)
-        # next to the valid proofs: the generated module of the earlier model is kept under another name
-        old = module_path(project, TEST + ".Goals").read_text(encoding="utf-8").replace(f"namespace {TEST}.Goals", f"namespace {TEST}.OldGoals").replace(f"end {TEST}.Goals", f"end {TEST}.OldGoals")
-        project = self.project("dataform", "scene5-proved", TEST)
-        write(module_path(project, TEST + ".OldGoals"), old)
-        write(module_path(project, TEST + ".Stale"),
-              f"import {TEST}.Proofs\nimport {TEST}.OldGoals\nimport Flowtract.Verify.Counterexample\n\nnamespace {TEST}.Cx\n\nopen Flowtract Flowtract.GoogleSql.Core Flowtract.Verify\n\n"
-              + body(f"{TEST}.OldGoals.model") + f"\nend {TEST}.Cx\n\nnamespace {TEST}\n\ndef staleEvidence : List Flowtract.Spec.Evidence :=\n  [ "
-              + ",\n    ".join(['{ proposition := "T-01.from-orders", proof := ``Shop.PipelineTest.Proofs.rowsFromOrders, witness := ``Shop.PipelineTest.Proofs.sat }', cv.RUN_ITEM,
-                               item(TEST, "T-01.from-orders", "swapped")]) + f" ]\n\nend {TEST}\n")
-        toml = project / "flowtract.toml"
-        replace_in(toml, f'"{TEST}.evidence"', f'"{TEST}.staleEvidence"')
-        replace_in(toml, f'["{TEST}.Proofs"]', f'["{TEST}.Proofs", "{TEST}.Stale"]')
-        assert original == module_path(project, TEST + ".Proofs").read_text(encoding="utf-8")
-        code, out, report, _ = self.verify("scene 5 (valid proofs and the stale candidate)", project, None)
-        self.expect_none("scene 5 (valid proofs and the stale candidate)", code, out, report, 0, "T-01.from-orders", 1)
-        check(self.rows(report, "T-01.from-orders").get("result") == "proved", "scene 5: next to the stale candidate the proposition is reported as proved")
-
-
-    def scene6(self):
-        print("scene 6: a failure of the select list on a row the filter drops (a limit of the model)")
-        # `amount_cents + 1` overflows on the row, and the filter `amount_cents < 100` drops the row. An evaluation that
-        # applies the filter first succeeds; the model permits the failure too (Flowtract.GoogleSql.Core.Rel.Fault), so the
-        # refutation of normal execution is confirmed. The report has to say that a condition does not exclude the error in
-        # the model and that such a counterexample need not reproduce on BigQuery (review R7, M-1).
-        compiled = self.artifact("guarded")
-        project = self.project("dataform", "scene6", "Shop")
-        self.instruct("scene 6", project, "Shop", compiled)
-        top = 9223372036854775807
-        row, note = [i(1), i(10), i(top), F], "The filter drops this order; the model permits the overflow of its amount + 1 all the same."
-        for what, sample, stated in (("scene 6", "scene6-row-the-filter-drops", None), ("scene 6 (cause stated)", "scene6-cause-stated", cause(2, row))):
-            body = data("droppedRow", [row], None, note, stated, early=True) + f"\ntheorem droppedRow_refutes : runRefutes Shop.Goals.model [] [] droppedRow :=\n  {RUN_COMPUTED}\n"
-            write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "droppedRow", kind=RUN_KIND)]))
-            code, out, report, jout = self.verify(what, project, compiled, both=not stated)
-            self.expect_confirmed(what, code, out, report, RUN_ID, "normalExecution", [[1, 10, top, False]], None, sample, jout)
-            check(all("WHERE guard does not exclude" in x and "need not reproduce on BigQuery" in x for x in [text(jout), *([] if out is None else [out])]),
-                  f"{what}: both reports say that the filter does not exclude the error in the model and that the counterexample need not reproduce")
-            content = (report.get("counterexamples") or [{}])[0].get("content") or {}
-            check((content.get("evaluation") or {}).get("reference") == "earlyEvaluation", f"{what}: the report says that the run may rest on an evaluation before the filter ({content.get('evaluation')!r})")
-            outcome = content.get("outcome", {})
-            if stated:
-                self.expect_cause(what, out, report, 2, "amount_cents", "+(orders.amount_cents, 1)", [1, 10, top, False])
-            else:
-                check(outcome.get("cause") is None and "NOT part of what the kernel confirmed" in str(outcome.get("causeText")) and "cause CONFIRMED" not in out,
-                      f"{what}: without a stated cause the report says that no cause was confirmed ({outcome.get('causeText')!r})")
-
-    def scene7(self):
-        print("scene 7: names and identifiers Flowtract reserves, and a vacuous proof of normal execution")
-        # a project that declares the constant the verifier adds for the certificate of the model
-        project = self.project("dataform", "scene7-certificate", TEST)
-        replace_in(module_path(project, TEST + ".Proofs"), f"end {TEST}.Proofs", f"theorem _root_._flowtract_run.modelCertificate : True := True.intro\n\nend {TEST}.Proofs")
-        code, out, err = self.r.run("verify", [*self.r.pipeline("dataform", project), "--format", "json"])
-        check(code == 5 and not says_established(out, err), f"scene 7: a project that declares _flowtract_run.modelCertificate ends with 5 (it ended with {code})")
-        check_end_document(out, code, "scene 7 (certificate name)")
-        print(f"  the certificate name declared by the project: exit {code}")
-        # a proposition of the author with the identifier of normal execution
-        project = self.project("dataform", "scene7-reserved", TEST)
-        replace_in(module_path(project, TEST + ".Requirements"), 'id := "T-01.from-orders"', f'id := "{RUN_ID}"')
-        replace_in(module_path(project, TEST + ".Proofs"), '{ proposition := "T-01.from-orders"', f'{{ proposition := "{RUN_ID}"')
-        for operation, args in (("verify", [*self.r.pipeline("dataform", project), "--format", "json"]), ("check", ["--artifact", "requirement", "--project", project, "--format", "json"])):
-            code, out, err = self.r.run(operation, args)
-            # verify: unusable input (3); the structural check lists it as a problem of the draft (1)
-            expected = 3 if operation == "verify" else 1
-            check(code == expected and not says_established(out, err) and RUN_ID in text(out), f"scene 7: {operation} of a requirement system whose author uses the identifier {RUN_ID} ends with {expected} and names the identifier (it ended with {code})")
-            check_end_document(out, code, f"scene 7 (reserved identifier, {operation})")
-            print(f"  the reserved identifier used by the author, {operation}: exit {code}")
-        # a requirement of the author with the identifier of the requirement Flowtract adds
-        project = self.project("dataform", "scene7-reserved-requirement", TEST)
-        replace_in(module_path(project, TEST + ".Requirements"), 'id := "T-01"', f'id := "{RUN_ID}"')
-        for operation, args in (("verify", [*self.r.pipeline("dataform", project), "--format", "json"]), ("check", ["--artifact", "requirement", "--project", project, "--format", "json"])):
-            code, out, err = self.r.run(operation, args)
-            expected = 3 if operation == "verify" else 1
-            check(code == expected and not says_established(out, err) and RUN_ID in text(out), f"scene 7: {operation} of a requirement system whose author writes a requirement {RUN_ID} ends with {expected} and names the identifier (it ended with {code})")
-        # proofs under a stated assumption that cannot hold, without a satisfiability theorem
-        project = self.project("dataform", "scene7-vacuous", TEST)
-        requirements = module_path(project, TEST + ".Requirements")
-        replace_in(requirements, "/-- 意味: 製品の経路の検査に使う、小さな要件体系。", 'def impossible : AssumptionDef :=\n  { tables := ["' + ORDERS + '"]\n    pred := fun _ => False }\n\n/-- 意味: 製品の経路の検査に使う、小さな要件体系。')
-        replace_in(requirements, "[ { id := \"T-01.from-orders\", statement := ``Shop.PipelineTest.rowsFromOrders } ]",
-                   "[ { id := \"T-01.from-orders\", statement := ``Shop.PipelineTest.rowsFromOrders },\n                      { id := \"T-02.vacuous\", statement := ``Shop.PipelineTest.rowsFromOrders, assumptions := [``Shop.PipelineTest.impossible] } ]")
-        impossible = "(hr.input.2 _ (List.mem_singleton.2 rfl)).2.elim"
-        write(module_path(project, TEST + ".Vacuous"),
-              f"import {TEST}.Proofs\n\nnamespace {TEST}.Proofs\n\nopen Flowtract Flowtract.GoogleSql.Core Flowtract.Verify\n\n"
-              f"theorem vacuousPost : postGoal {TEST}.Goals.model [] {TEST}.rowsFromOrders [{TEST}.impossible] :=\n  fun _ _ _ hr _ => {impossible}\n\n"
-              f"theorem vacuousRun : runGoal {TEST}.Goals.model [] [{TEST}.impossible] :=\n  fun _ _ _ hr => {impossible}\n\nend {TEST}.Proofs\n\nnamespace {TEST}\n\n"
-              "def vacuousEvidence : List Flowtract.Spec.Evidence :=\n  [ { proposition := \"T-01.from-orders\", proof := ``Shop.PipelineTest.Proofs.rowsFromOrders, witness := ``Shop.PipelineTest.Proofs.sat },\n"
-              f"    {{ proposition := \"T-02.vacuous\", proof := ``{TEST}.Proofs.vacuousPost, used := [``{TEST}.impossible] }},\n"
-              f"    {{ proposition := \"{RUN_ID}\", kind := .success, proof := ``{TEST}.Proofs.vacuousRun, used := [``{TEST}.impossible] }} ]\n\nend {TEST}\n")
-        toml = project / "flowtract.toml"
-        replace_in(toml, f'"{TEST}.evidence"', f'"{TEST}.vacuousEvidence"')
-        replace_in(toml, f'["{TEST}.Proofs"]', f'["{TEST}.Proofs", "{TEST}.Vacuous"]')
-        code, out, err = self.r.run("verify", [*self.r.pipeline("dataform", project), "--format", "json"])
-        try:
-            report = json.loads(out)
-        except ValueError:
-            report = {}
-        results = {p.get("id"): p.get("result") for p in report.get("propositions", []) + [report.get("normalExecution") or {}]}
-        check(code == 1 and not says_established(out, err), f"scene 7: proofs under an assumption that cannot hold, without a satisfiability theorem, end with 1 (it ended with {code}: {text(err)[:300]})")
-        check(results.get("T-01.from-orders") == "proved" and results.get("T-02.vacuous") == "notProved" and results.get(RUN_ID) == "notProved",
-              f"scene 7: the proposition proved without the assumption is proved; the vacuous proofs of the other proposition and of normal execution are not counted ({results})")
-        print(f"  vacuous proofs under an assumption that cannot hold: exit {code}")
-
-    def scene8(self):
-        print("scene 8: an identifier of a proposition with a line break, printed outside the text report")
-        forged = "REPORT LINE WRITTEN BY THE AUTHOR OF THE IDENTIFIER"
-        project = self.project("dataform", "scene8", CXT)
-        for m in ("Requirements", "Proofs"):
-            # the escape of a Lean string literal: the identifier itself contains the line break
-            replace_in(module_path(project, f"{CXT}.{m}"), '"X-01.at-least-100"', '"X-01.at-least-100\\n' + forged + '"')
-        identifier = "X-01.at-least-100\n" + forged
-        self.instruct("scene 8", project, CXT, None)
-        breaks = ("\n", "\r", "\x0b", "\x0c", "\u0085", "\u2028", "\u2029")
-
-        def one_line(printed):
-            return printed.endswith("\n") and not any(b in printed[:-1] for b in breaks)
-
-        def begins_no_line(printed):
-            return forged in printed and not any(line.lstrip(" -").startswith(forged) for line in printed.splitlines())
-
-        args = self.r.pipeline("dataform", project)
-        code, out, err = self.r.run("verify", args)
-        check(code == 1 and begins_no_line(text(out)), f"scene 8: the text report names the identifier, and its text after the line break begins no line (exit {code})")
-        code, out, err = self.r.run("verify", [*args, "--format", "json"])
-        try:
-            report = json.loads(out)
-        except ValueError:
-            report = {}
-        check(code == 1 and (report.get("reason") or {}).get("code") == "counterexample" and identifier in (report.get("reason") or {}).get("propositions", []),
-              f"scene 8: the counterexample is confirmed, and the JSON report carries the identifier as written, line break included (exit {code}, {report.get('reason')!r})")
-        check(one_line(text(err)) and forged in text(err), f"scene 8: the first line on the standard error (--format json) names the identifier and is one physical line ({text(err)[:300]!r})")
-        code, out, err = self.r.run("verify", [*args, "--out", self.made.tmp / "scene8-out"])
-        check(code == 1 and one_line(text(err)) and forged in text(err), f"scene 8: the first line on the standard error (--out) names the identifier and is one physical line (exit {code}: {text(err)[:300]!r})")
-        code, out, err = self.r.run("check", ["--artifact", "proof", *args])
-        check(code == 1 and begins_no_line(text(out)), f"scene 8: the text answer of check --artifact proof names the identifier, and its text after the line break begins no line (exit {code})")
-        self.confirmed += 1
-        print(f"  the identifier with a line break: verify exit 1 with one line on the standard error; check --artifact proof: exit {code}")
-
-    def scene9(self):
-        print("scene 9: a common assumption, and the same assumption as an individual one, used for normal execution")
-        compiled = self.artifact("plus-one")
-        name = f"{TEST}.amountBelowLargest"
-        top = 9223372036854775807
-        definitions = (
-            "/-- Every row of the final table has three values. -/\ndef threeValues : ReqDef :=\n"
-            f'  {{ target := "{cv.VALID_ORDERS}"\n    columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]\n    post := fun _ t => ∀ r ∈ t, r.length = 3 }}\n\n'
-            "/-- No order has the largest INT64 value as its amount. -/\ndef amountBelowLargest : AssumptionDef :=\n"
-            f'  {{ tables := ["{ORDERS}"]\n    pred := fun db => ∃ orders, db "{ORDERS}" = some orders ∧\n'
-            f"      ∀ order ∈ orders, order[2]? ≠ some (Value.int {top}) }}\n\n")
-        model = f"{TEST}.Goals.model"
-        row = [i(1), i(10), i(top), F]
-        body = SCENE9_PROOFS.replace("MODEL", model).replace("ASSUMED", name).replace("STATEMENT", f"{TEST}.threeValues").replace("ORDERS", ORDERS) + "\n" + (
-            data("largest", [row], None, "The largest amount overflows; this input violates the stated assumption.", cause(2, row))
-            + f"\ntheorem largest_refutes : runRefutes {model} [] [] largest :=\n  {RUN_COMPUTED}\n")
-        items = [f'{{ proposition := "T-01.from-orders", proof := ``{TEST}.Cx.threeValues_post, used := [``{name}], witness := ``{TEST}.Cx.sat }}',
-                 f'{{ proposition := "{RUN_ID}", kind := .success, proof := ``{TEST}.Cx.run, used := [``{name}], witness := ``{TEST}.Cx.sat }}',
-                 item(TEST, RUN_ID, "largest", kind=RUN_KIND)]
-        marker = "/-- 意味: 製品の経路の検査に使う、小さな要件体系。"
-        proposition = '{ id := "T-01.from-orders", statement := ``Shop.PipelineTest.rowsFromOrders }'
-        title = 'title := "Valid orders (pipeline test)"'
-        for kind in ("common", "individual"):
-            project = self.project("dataform", f"scene9-{kind}", TEST)
-            requirements = module_path(project, TEST + ".Requirements")
-            replace_in(requirements, marker, definitions + marker)
-            if kind == "common":
-                replace_in(requirements, title, title + f"\n      commonAssumptions := [``{name}]")
-                replace_in(requirements, proposition, f'{{ id := "T-01.from-orders", statement := ``{TEST}.threeValues }}')
-            else:
-                replace_in(requirements, proposition, f'{{ id := "T-01.from-orders", statement := ``{TEST}.threeValues, assumptions := [``{name}] }}')
-            self.instruct(f"scene 9 ({kind})", project, TEST, compiled)
-            write(module_path(project, TEST + ".Proofs"), proofs_module(TEST, body, items, extra_imports=("Flowtract.GoogleSql.Core.Several",)))
-            what = f"scene 9 ({kind})"
-            code, out, report, _ = self.verify(what, project, compiled, both=kind == "common")
-            # established although a failing run exists without the assumption: its candidate is not confirmed
-            self.expect_none(what, code, out, report, 0, RUN_ID, 1)
-            run, prop = report.get("normalExecution") or {}, self.rows(report, "T-01.from-orders")
-            common, individual = ([name], []) if kind == "common" else ([], [name])
-            check(run.get("result") == "proved" and prop.get("result") == "proved", f"{what}: the proposition and normal execution are proved under the stated assumption")
-            check(run.get("commonAssumptions") == common and run.get("individualAssumptions") == individual and prop.get("commonAssumptions") == common and prop.get("individualAssumptions") == individual,
-                  f"{what}: the report says for the proposition and for normal execution which assumptions are common and which individual ({run.get('commonAssumptions')}, {run.get('individualAssumptions')})")
-            rows = [a for a in (report.get("assumptions") or {}).get("needingOutsideConfirmation", []) if a.get("name") == name]
-            check(len(rows) == 1 and rows[0].get("scope") == kind and rows[0].get("statedForPropositions") == ([] if kind == "common" else ["T-01.from-orders"]),
-                  f"{what}: the assumption is reported as needing outside confirmation, as a {kind} assumption ({rows!r})")
-            stated = (report.get("assumptions") or {}).get("stated") or {}
-            check(stated.get("common") == common and [x.get("name") for x in stated.get("individual", [])] == individual, f"{what}: the list of the stated assumptions keeps the two kinds apart ({stated.get('common')}, {stated.get('individual')})")
-            check(out is None or f"common (the whole requirement system): {name}" in out, f"{what}: the text report lists the common assumptions")
-            print(f"  {kind}: exit {code}")
-
-
-SCENE9_PROOFS = """theorem sat : satGoal MODEL [] [ASSUMED] := by
-  refine satGoal_of_input (by decide) nofun (by decide) (fun n => if n = "ORDERS" then some [] else none)
-    ⟨inputsConform_iff.2 fun t ht => ?_, fun a ha => ?_⟩
-  · cases List.mem_singleton.1 ht
-    exact ⟨[], by simp, by simp⟩
-  · cases List.mem_singleton.1 ha
-    exact ⟨by simp [ASSUMED], [], by simp [restrictTo, ASSUMED], by simp⟩
-
-abbrev plusOne : Expr := .call .add [.col 2, .lit .int64 (Value.int 1)]
-
-abbrev plan : Rel :=
-  .project [.col 0, .col 1, plusOne]
-    (.filter (.conn false [.call .not [.col 3], .call .lt [.lit .int64 (Value.int 0), .col 2]]) (.scan "ORDERS"))
-
-/-- `amount_cents + 1` cannot overflow on a row whose amount is not the largest INT64 value. -/
-theorem plusOne_safe {env : Env} {a b c : Value} {rest : Row} (hc : c.HasType .int64) (hb : c ≠ Value.int 9223372036854775807) :
-    (plusOne.eval env (Row.full []) (Row.full (a :: b :: c :: rest))).errs = [] := by
-  rcases Value.int_cases hc with rfl | ⟨n, rfl, hn⟩
-  · rfl
-  have hne : n ≠ 9223372036854775807 := fun h => hb (by rw [h]; rfl)
-  have hr : InInt64 (n + 1) := by simp only [InInt64, int64Min, int64Max] at hn ⊢; omega
-  simp [Expr.eval, Expr.evalList, cellAt, Row.full, EDen.call, EDen.ofRes, EDen.pure, Fn.app, arith, strict2, int64?, Value.int, hr]
-
-/-- Normal execution and the statement under the assumption, as one proposition. -/
-theorem both : Closure.Goal ((MODEL).decls []) (MODEL).required (MODEL).nodes (MODEL).target (assumeOf MODEL [ASSUMED]) (postOf STATEMENT) := by
-  refine Closure.Goal.tables fun E db _ _ _ ha => ?_
-  obtain ⟨rows, hdb, hrows⟩ := inputsConform_iff.1 ha.1 _ (List.mem_singleton.2 rfl)
-  replace hdb : db "ORDERS" = some rows := hdb
-  obtain ⟨_, orders, ho, hbound⟩ := ha.2 _ (List.mem_singleton.2 rfl)
-  obtain rfl : rows = orders := by simpa [restrictTo, ASSUMED, hdb] using ho
-  refine Closure.Steps.table plan fun ch => ?_
-  refine ⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, ?_⟩, fun he t ht => ⟨t, by simp [Database.set, MODEL], fun r hr => ?_⟩⟩
-  · intro e hem hst c hc
-    obtain rfl : e = plusOne := by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hem
-      rcases hem with rfl | rfl | rfl
-      · exact absurd hst (by decide)
-      · exact absurd hst (by decide)
-      · rfl
-    obtain ⟨r, hr, rfl⟩ := Rel.scan_reach hdb (Rel.filter_reach hc)
-    match r, (hrows r hr).stored.typed, hbound r hr with
-    | _ :: _ :: c :: _, ht, hb =>
-      rw [plusOne_safe ((Datum.optHasType_iff ..).1 ht.2.2.1) fun h => hb (by rw [h]; rfl)]
-      exact nofun
-  · obtain ⟨he, h1⟩ := Rel.project_rows (o := []) he
-    have hr := ht.mem_iff.2 hr
-    rw [h1] at hr
-    obtain ⟨_, _, rfl⟩ := List.mem_map.1 hr
-    rfl
-
-theorem threeValues_post : postGoal MODEL [] STATEMENT [ASSUMED] := (goals_iff.2 both).2
-
-theorem run : runGoal MODEL [] [ASSUMED] := (goals_iff.2 both).1
-"""
-
-
-NULL_VIOLATED = """(by
-    intro h
-    obtain ⟨amount, ha, hlt⟩ := h _ (List.mem_singleton.2 rfl)
-    cases ha)"""
-
-
-def scene10(self):
-    print("scene 10: an input with NULL in a column declared REQUIRED is never confirmed")
-    compiled = self.artifact("no-filter")
-    null_data = data("requiredNull", [[i(7), i(3), "none", F]], [[i(7), i(3), "none"]], "An order whose amount is NULL is put into the output.")
-    computed = ("theorem requiredNull_refutes : postRefutes Shop.Goals.model [] Shop.amountsPositive [] requiredNull :=\n"
-                f"  {POST_COMPUTED} {NULL_VIOLATED}\n")
-    # the control: while the column is NULLABLE (the fixture as it is) the candidate is a confirmed counterexample
-    project = self.project("dataform", "scene10-nullable", "Shop")
-    self.instruct("scene 10 (NULLABLE)", project, "Shop", compiled)
-    write(module_path(project, "Shop.Proofs"), proofs_module("Shop", null_data + "\n" + computed, [item("Shop", "R-01.amounts-positive", "requiredNull")]))
-    code, out, report, jout = self.verify("scene 10 (NULLABLE)", project, compiled)
-    self.expect_confirmed("scene 10 (NULLABLE)", code, out, report, "R-01.amounts-positive", "businessRequirement", [[7, 3, None, False]], [[7, 3, None]], jout=jout)
-    # the column declared REQUIRED
-    project = self.project("dataform", "scene10-required", "Shop")
-    inputs = module_path(project, "Shop.Inputs")
-    declared = '{ name := "amount_cents", type := .int64 }'
-    source = inputs.read_text(encoding="utf-8")
-    if not check(source.count(declared) == 1, "scene 10: the fixture declares the column amount_cents once, without a mode"):
-        return
-    write(inputs, source.replace(declared, '{ name := "amount_cents", type := .int64, mode := .required }'))
-    self.instruct("scene 10 (REQUIRED)", project, "Shop", compiled)
-    # (a) with a theorem about other data, with a theorem by `sorry` and with (c): not confirmed, the column is named;
-    #     the computed check of data without NULL still goes through (zeroOrder)
-    body = (ZERO_ORDER + "\n" + zero_theorem("Shop.Goals.model") + "\n" + null_data
-            + "\ntheorem requiredNull_refutes : postRefutes Shop.Goals.model [] Shop.amountsPositive [] requiredNull := by\n  sorry\n")
-    # (c) the same check about a copy of the model without the mode: a second goals module, the one of the project
-    #     in which the column is NULLABLE. Lean accepts the theorem; it is about another model than that of the run
-    other = module_path(self.made.tmp / "scene10-nullable" / "flowtract", "Shop.Goals").read_text(encoding="utf-8").replace("Shop.Goals", "Shop.OtherGoals")
-    write(module_path(project, "Shop.OtherGoals"), other)
-    body += "\n" + computed.replace("Shop.Goals.model", "Shop.OtherGoals.model").replace("requiredNull_refutes", "aboutTheOtherModel")
-    write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [
-        item("Shop", "R-01.amounts-positive", "requiredNull", "zeroOrder_refutes"),
-        item("Shop", "R-01.amounts-positive", "requiredNull"),
-        item("Shop", "R-01.amounts-positive", "requiredNull", "aboutTheOtherModel")], extra_imports=("Shop.OtherGoals",)))
-    code1, out, report, _ = self.verify("scene 10 (REQUIRED, other theorem, sorry, the model without the mode)", project, compiled, both=True)
-    self.expect_none("scene 10 (REQUIRED, other theorem, sorry, the model without the mode)", code1, out, report, 1, "R-01.amounts-positive", 3)
-    entries = [e.get("counterexample") or {} for e in self.rows(report, "R-01.amounts-positive").get("evidence", [])]
-    named = {"table": ORDERS, "column": "amount_cents"}
-    check(len(entries) == 3 and all(e.get("unfitColumns") == [named] and any("REQUIRED" in p for p in e.get("problems", [])) for e in entries),
-          f"scene 10: the candidates that are not confirmed name the REQUIRED column that holds NULL ({[e.get('unfitColumns') for e in entries]})")
-    check("REQUIRED" in out and "amount_cents" in out, "scene 10: the text report names the REQUIRED column that holds NULL")
-    # (b) the computed check that confirmed the candidate while the column was NULLABLE does not go through
-    write(module_path(project, "Shop.Proofs"), proofs_module("Shop", null_data + "\n" + computed, [item("Shop", "R-01.amounts-positive", "requiredNull")]))
-    args = self.r.pipeline("dataform", project, ["--compiled", compiled])
-    code, out, err = self.r.run("verify", args)
-    check(code == 3 and "counterexample CONFIRMED" not in text(out) and not says_established(out, err),
-          f"scene 10: with the column REQUIRED the computed check of the input with NULL does not go through; the project does not build and nothing is confirmed (exit {code})")
-    self.refused += 1
-    # (d) the positive control: a candidate without NULL is confirmed while the column is REQUIRED
-    write(module_path(project, "Shop.Proofs"), proofs_module("Shop", ZERO_ORDER + "\n" + zero_theorem("Shop.Goals.model"), [item("Shop", "R-01.amounts-positive", "zeroOrder")]))
-    code2, out, report, jout = self.verify("scene 10 (REQUIRED, no NULL)", project, compiled)
-    self.expect_confirmed("scene 10 (REQUIRED, no NULL)", code2, out, report, "R-01.amounts-positive", "businessRequirement", [[7, 3, 0, False]], [[7, 3, 0]], jout=jout)
-    print(f"  NULLABLE: confirmed; REQUIRED: 3 candidates not confirmed, a theorem about the model without the mode among them (exit {code1}), the computed check refused by Lean (exit {code}), a candidate without NULL confirmed (exit {code2})")
-
-
-Scenes.scene10 = scene10
-
-SCENES = ["committed", *(f"scene{n}" for n in range(1, 11))]
-# What a counterexample is, is decided by the same bytes of the same definitions on every system. `--os-only` runs the
-# real artifacts of both frameworks and the scene with the bounds of INT64 (transport of values); their reports are compared
-# between the systems byte by byte (`--answers`, job `agreement` of .github/workflows/product.yml).
-OS_SCENES = {"committed", "scene3"}
-LONGEST = ["scene3", "scene10", "committed", "scene9"]
+SCENES = ["committed", "scene3", "scene4"]
+LONGEST = ["scene3", "committed"]
 
 
 def main():
@@ -893,19 +454,17 @@ def main():
     sys.stdout.reconfigure(errors="replace", line_buffering=True)  # every line is printed when it is written: a long run shows where it is
     started = time.perf_counter()
     args = sys.argv[1:]
-    jobs, os_only, samples, answers, names = sections.number(args, "--jobs", 1), sections.flag(args, "--os-only"), None, None, list(SCENES)
-    while len(args) >= 7 and args[-2] in ("--samples", "--answers", "--only"):
+    jobs, samples, names = sections.number(args, "--jobs", 1), None, list(SCENES)
+    while len(args) >= 7 and args[-2] in ("--samples", "--only"):
         if args[-2] == "--only":
             names = [n for n in SCENES if n in args[-1].split(",")]
             if set(names) != set(args[-1].split(",")):
                 print(__doc__)
                 return 2
         else:
-            directory = Path(args[-1])
-            directory.mkdir(parents=True, exist_ok=True)
-            samples, answers = (directory, answers) if args[-2] == "--samples" else (samples, directory)
+            samples = Path(args[-1])
+            samples.mkdir(parents=True, exist_ok=True)
         args = args[:-2]
-    names = [n for n in names if n in OS_SCENES or not os_only]
     if len(args) != 5:
         print(__doc__)
         return 2
@@ -916,13 +475,13 @@ def main():
             print(f"not found: {p}")
             return 2
     if jobs > 1 and len(names) > 1:
-        common = [*args, *(["--samples", str(samples)] if samples else []), *(["--answers", str(answers)] if answers else [])]
+        common = [*args, *(["--samples", str(samples)] if samples else [])]
         return sections.run_apart(__file__, common, [[n] for n in sorted(names, key=lambda n: LONGEST.index(n) if n in LONGEST else len(LONGEST))], jobs)
     env = lean_environment(formal)
     r = Runner(args[0], args[1], args[2], args[3], shop, env)
     before = fixture_state(shop)
     with tempfile.TemporaryDirectory(prefix="flowtract-check-counterexample-") as tmp:
-        s = Scenes(r, Made(Path(tmp) / "projects", shop, formal), samples, answers)
+        s = Scenes(r, Made(Path(tmp) / "projects", shop, formal), samples)
         # every scene prints the time it took and the runs it made (a measurement, no check depends on it)
         for name in names:
             scene_started, runs_before = time.perf_counter(), r.runs
