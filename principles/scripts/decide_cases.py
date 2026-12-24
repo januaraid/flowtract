@@ -47,7 +47,7 @@ CASES = [
     ("a yes in an area stated as not touched", matter(widensTrust=YES), "needsFacts"),
     ("a changed file of an area stated as not touched", matter(paths=["formal/Flowtract/TrustBoundary.lean"]), "needsFacts"),
     ("a changed statement, and nobody says it was compared", matter(without("guarantee", "requirement"), covers=[STATEMENT], **SAME), "refused"),
-    ("a changed statement in an untouched guarantee", {**matter(without("requirement"), covers=[STATEMENT], **{k: v for k, v in SAME.items() if k not in ("losesGuarantee", "overclaims")}), "compared": {"who": "x", "how": "x"}}, "needsFacts"),
+    ("a changed statement in an untouched guarantee", {**matter(without("requirement"), covers=[STATEMENT], **{k: v for k, v in SAME.items() if k not in ("losesGuarantee", "overclaims")}), "compared": {"who": "xx", "how": "xx"}}, "needsFacts"),
     ("changed trusted code, trust stated as not touched", matter(paths=["formal/Verifier/*"]), "needsFacts"),
     ("changed definitions, the guarantee stated as not touched", matter(paths=["formal/Flowtract/Translate/*"]), "needsFacts"),
     ("the heading of a list of what was lost, cited as a decision", matter(without("guarantee"), [{**PLAN, "for": "losesGuarantee", "quote": "17 回目の指示の作業が保証していないこと、失われた保証"}], losesGuarantee=YES, overclaims=NO), "owner"),
@@ -59,6 +59,9 @@ CASES = [
     ("compared statements claimed by a pattern", {**matter(without("guarantee", "requirement"), covers=["statement changed: REQ-08: *"], **SAME), "compared": {"who": "x", "how": "x"}}, "refused"),
     ("nothing said about earlier decisions", {**matter(), "answers": {k: v for k, v in CHOICE.items() if k != "againstDecision"}}, "needsFacts"),
     ("a sentence that says it is no approval, cited as a decision", matter(without("guarantee"), [{"for": "losesGuarantee", "file": "docs/approvals.md", "quote": "製品の対応の内容は実装者のもので、承認されていない"}], losesGuarantee=YES), "owner"),
+    *((f"a sentence that decides nothing, cited: {q}", matter(without("guarantee"), [{"for": "losesGuarantee", "file": "docs/approvals.md", "quote": q}], losesGuarantee=YES), "owner")
+      for q in ("再構成後の個々の要件の文言と形式命題は承認していない", "G0 の技術レビュー承認は保留", "検証エンジンには着手しない", "実装者自身の提案を、オーナーの決定として記録しない")),
+    ("compared statements claimed by a question mark", {**matter(without("guarantee", "requirement"), covers=["statement changed: REQ-0?: Flowtract.Verify.verified_run"], **SAME), "compared": {"who": "xx", "how": "xx"}}, "refused"),
     ("words of the principles that are no condition", matter(records=[{**LAW, "quote": "namespace Principles"}], determined=YES, differs=YES), "needsFacts"),
     ("a record from a file that retells decisions", matter(records=[{**PLAN, "file": "CLAUDE.md"}], covered=YES), "refused"),
     ("every change of one kind claimed at once", matter(covers=["statement changed: *"]), "refused"),

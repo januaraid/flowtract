@@ -1543,7 +1543,10 @@
     "requirement added: REQ-53",
     "file added (*): formal/Flowtract/GoogleSql/Core/Contract.lean",
     "file added (*): testdata/shop/contracts/flowtract/lean-toolchain",
-    "statement changed: REQ-07: Flowtract.Translate.step_schema_missing_refused"
+    "statement changed: REQ-07: Flowtract.Translate.step_schema_missing_refused",
+    "file added (trust): testdata/shop/contracts/flowtract/lake-manifest.json",
+    "file added (trust): testdata/shop/contracts/flowtract/lakefile.toml",
+    "file changed (users): skills/flowtract/SKILL.md"
    ],
    "compared": {
     "who": "実装者の側の AI",
@@ -1726,13 +1729,16 @@
     "graveDanger": {
      "is": false,
      "why": "重大な危険は見つかっていない"
+    },
+    "dropsCheck": {
+     "is": false,
+     "why": "自己検査の期待値は、接続コードの識別が変わった 1 行だけである"
     }
    },
    "untouched": [
     "premise",
     "users",
     "policy",
-    "checks",
     "progress"
    ],
    "paths": [
@@ -1827,13 +1833,16 @@
     "changesRequirement": {
      "is": false,
      "why": "要件は足した側"
+    },
+    "dropsCheck": {
+     "is": false,
+     "why": "画面の検査の作り直しは D17-31 に分けた"
     }
    },
    "untouched": [
     "premise",
     "policy",
     "operation",
-    "checks",
     "progress"
    ],
    "records": [
@@ -1863,7 +1872,14 @@
     "file added (*): crates/*",
     "file changed (*): crates/*",
     "file added (*): formal/Flowtract/Viewer/*",
-    "file added (*): formal/Flowtract/Viewer*"
+    "file added (*): formal/Flowtract/Viewer*",
+    "file added (trust): formal/ViewerMain.lean",
+    "file added (trust): viewer/build.py",
+    "file added (trust): viewer/compat.h",
+    "file added (trust): viewer/include/runtime/stack_overflow.h",
+    "file added (trust): viewer/module.sha256",
+    "file added (trust): viewer/pins.sh",
+    "file added (trust): viewer/shim.cpp"
    ]
   },
   {
@@ -3105,7 +3121,9 @@
     "file changed (*): scripts/check_verify.py",
     "file changed (*): scripts/check_verify_mathlib.py",
     "file changed (*): scripts/check_no_network.py",
-    "file changed (*): formal/scripts/DialectBoundary.lean"
+    "file changed (*): formal/scripts/DialectBoundary.lean",
+    "file changed (checks): scripts/translate-corpus-cases.txt",
+    "file changed (checks): testdata/shop/artifacts/TRANSLATE-CASES.md"
    ]
   },
   {
@@ -4671,7 +4689,8 @@
     "file changed (*): formal/Generator/*",
     "file added (*): formal/Generator/*",
     "file changed (*): crates/*/src/*",
-    "file added (*): crates/flowtract-cli/*"
+    "file added (*): crates/flowtract-cli/*",
+    "file changed (trust): formal/lakefile.toml"
    ]
   },
   {
@@ -4742,12 +4761,15 @@
     "changesPublished": {
      "is": false,
      "why": "公開した版は変えていない"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "表示の文だけである"
     }
    },
    "untouched": [
     "guarantee",
     "premise",
-    "trust",
     "requirement",
     "users",
     "policy",
@@ -4767,7 +4789,8 @@
     "distribution/*"
    ],
    "covers": [
-    "file changed (*): distribution/*"
+    "file changed (*): distribution/*",
+    "file added (trust): viewer/NOTICES.txt"
    ]
   },
   {

@@ -4,8 +4,9 @@ import Principles.Checks.Proofs
 # Principles.Checks.Table — the parts of this repository and its checks
 
 The one place that says which checks exist, what each reads, when it is asked for, on which systems,
-and how its result is read. `scripts/checks.py` runs from it. `scripts/checks.py self` compares
-`uses` with the imports of the Lean modules, and says which files belong to no part.
+and how its result is read. `scripts/checks.py` runs from it. `scripts/checks.py self` says
+which files belong to no part, which patterns and modules name nothing, and which scripts of a check
+it is not said to read. That `uses` names every dependency is read, not checked.
 What each check is kept for in detail, and which theorems stand beside it: docs/check-inventory.md.
 -/
 
@@ -18,7 +19,7 @@ does not contain the page (`page`), which only `docs-site` writes out. -/
 def parts : List Part :=
   [ { id := "lean", paths := ["formal/lean-toolchain", "formal/lakefile.toml", "formal/lake-manifest.json"] },
     { id := "spec", paths := ["formal/Flowtract/", "formal/Flowtract.lean"], uses := ["lean"] },
-    { id := "spec-audit", paths := ["formal/scripts/"], uses := ["lean", "spec"] },
+    { id := "spec-audit", paths := ["formal/scripts/", "scripts/check_viewer_module.py"], uses := ["lean", "spec"] },
     { id := "read-program", roots := ["Reader.Main"], uses := ["lean"] },
     { id := "translate-program", roots := ["Translator.Main"], uses := ["lean"] },
     { id := "verify-program", roots := ["Verifier.Main"], uses := ["lean"] },
@@ -81,7 +82,7 @@ def checks : List Check :=
       reads := ["principles"], stages := [.work, .push, .phase], least := 90
       command := "bash principles/scripts/verify.sh"
       counted := "conditions: (\\d+)", ended := "VERIFY principles: PASS" },
-    { id := "checks", confirms := "この表が、実際のファイルと import に合っていること",
+    { id := "checks", confirms := "この表が挙げるファイルとスクリプトが、実際のものに合い、検査の道具が失敗を記録に届けること",
       reads := ["check-scripts", "principles", "spec", "read-program", "translate-program", "verify-program", "model-program",
         "viewer-program"], stages := [.work, .push, .phase], least := 100
       command := "python scripts/checks.py self", counted := count, ended := passed },

@@ -167,7 +167,8 @@
    ],
    "covers": [
     "file added (*): principles/scripts/*",
-    "file changed (*): principles/scripts/*"
+    "file changed (*): principles/scripts/*",
+    "file added (checks): principles/Decide.lean"
    ]
   },
   {
@@ -272,7 +273,6 @@
    "untouched": [
     "guarantee",
     "premise",
-    "trust",
     "requirement",
     "users",
     "operation",
@@ -343,6 +343,10 @@
      "is": false,
      "why": "範囲を狭めない"
     },
+    "widensTrust": {
+     "is": false,
+     "why": "開発の道具のビルドの設定で、製品の信頼境界ではない"
+    },
     "needNamed": {
      "is": true,
      "why": "必要な検査が終わったかを、担当の記憶に頼らずに確かめる"
@@ -351,9 +355,12 @@
    "records": [],
    "paths": [
     "principles/Principles/Checks/*",
-    "scripts/checks.py"
+    "scripts/checks.py",
+    "principles/lakefile.toml"
    ],
    "covers": [
+    "file added (checks): principles/Checks.lean",
+    "file changed (trust): principles/lakefile.toml",
     "file added (*): principles/Principles/Checks/*",
     "file added (*): scripts/checks.py",
     "file added (checks): scripts/check_agreement.py",

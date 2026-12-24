@@ -36,7 +36,7 @@ theorem phase_needs_all (t : Table) (s : Stage) (h : s = .pushed ∨ s = .phase 
     c ∈ t.required s changed := by
   rcases h with rfl | rfl | rfl <;> simp [Table.required, Stage.asksAll, hc, hs]
 
-/-- 題名: 変わったものが無いという理由では、段階は終わらない -/
+/-- 題名: 担当者の検査と push の前では、変わったものが無ければ、段階は終わらない -/
 theorem no_change_is_not_over (t : Table) (s : Stage) (h : s.asksAll = false)
     (subject : Check → String) (records : List Record) : t.over s [] subject records = false := by
   simp [Table.over, h]
@@ -88,7 +88,7 @@ theorem over_means_passed (t : Table) (s : Stage) (changed : List String)
   obtain ⟨⟨sys, hsys, r, hr, hx⟩, _⟩ := hmet
   exact ⟨sys, hsys, r, (List.mem_filter.1 (List.mem_of_getLast? hr)).1, hx⟩
 
-/-- 題名: 環境に依存する検査は、push の後、工程の完了、公開の前では、対応するどの OS にも合格の記録が無ければ、段階を終えられない -/
+/-- 題名: 環境に依存する検査は、push の後、工程の完了、公開の前では、対応する OS のすべてに合格の記録がなければ、段階を終えられない -/
 theorem every_system_is_needed (t : Table) (s : Stage) (changed : List String)
     (subject : Check → String) (records : List Record)
     (h : t.over s changed subject records = true) (c : Check) (hc : c ∈ t.required s changed)

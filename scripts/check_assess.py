@@ -144,6 +144,7 @@ def unnamed_functions(root):
 
 
 def main(argv):
+    sys.stdout.reconfigure(errors="replace")  # a console of Windows has no letter for some of the texts
     write, skip = "--write" in argv, "--skip-translate" in argv
     args = [a for a in argv if a not in ("--write", "--skip-translate")]
     given = None

@@ -31,5 +31,12 @@ principles/.lake/
 # The build area of Flowtract inside a Lean project (verify, check, instruct build into it)
 .flowtract/
 
+# What the workflows put beside the checkout: files of no part would belong to every check (scripts/checks.py)
+/analyzer-out/
+/answers/
+/selftest-requests/
+/viewer-out/
+/site/
+
 # Python byte code of the check scripts
 __pycache__/

@@ -26,8 +26,8 @@ def main():
         print(__doc__)
         return 2
     root, systems, failures, items = Path(args[0]), args[1:], [], 0
-    if len(set(systems)) < 2:
-        failures.append(f"nothing to compare: {', '.join(systems)}")
+    if len(systems) < 2 or len(set(systems)) < len(systems):
+        failures.append(f"not two or more different systems: {', '.join(systems)}")
     read = lambda s, n: (root / s / n).read_bytes() if (root / s / n).is_file() else b""  # noqa: E731
     for name in ANSWERS:
         first = read(systems[0], name)

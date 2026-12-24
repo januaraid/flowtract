@@ -205,9 +205,13 @@ def expand(command):
 
 
 def table_program():
-    """The compiled table is the one of the sources. A job without Lean uses the one it was given."""
-    if shutil.which("lake"):
-        r = subprocess.run(["lake", "build", "checks"], cwd=ROOT / "principles", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    """The compiled table and rules of decision are the ones of the sources. A job of a workflow without Lean uses the
+    table it was given."""
+    there = "GITHUB_ACTIONS" in os.environ
+    if shutil.which("lake") or not there:
+        if not shutil.which("lake"):
+            sys.exit("lake is not on the PATH: whether the table is the present one cannot be known")
+        r = subprocess.run(["lake", "build", "checks", *([] if there else ["decide"])], cwd=ROOT / "principles", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if r.returncode:
             sys.exit("the table of the checks does not build:\n" + r.stdout.decode("utf-8", "replace")[-4000:])
 
@@ -244,6 +248,8 @@ def self_check(st):
             bad.append(text)
     for p in sorted(st.ids):
         ok(p not in st.unplaced, f"belongs to no part: {p}")
+    for p in ("analyzer-out", "answers", "selftest-requests", "viewer-out", "site", "out"):  # places of the workflows
+        ok(subprocess.run(["git", "-C", str(ROOT), "check-ignore", "-q", f"{p}/x"]).returncode == 0, f"{p}/ is not ignored: its files would belong to every check")
     for part in st.table["parts"]:
         for pat in part["paths"]:
             rx = re.escape(pat).replace(r"\*", ".*") + (".*" if pat.endswith("/") else "")
@@ -323,6 +329,8 @@ def main():
     if a.what == "record":
         if a.name not in st.checks or not st.checks[a.name]["command"]:
             ap.error("record needs the id of a check")
+        if "GITHUB_ACTIONS" not in os.environ:  # a workflow builds in steps of its own
+            build()
         commands = expand(st.checks[a.name]["command"])
         if {"--only", "--part", "--os-only", "--measure"} & set(shlex.split(a.more)):
             ap.error("--more does not make a run smaller")
@@ -330,6 +338,9 @@ def main():
         return 0 if carry_out(st, a.name, commands, a.part, a.more) else 1
     if not a.stage:
         ap.error("--stage is needed")
+    if a.what == "status" and a.stage != "work" and (dirty := git("status", "--porcelain", "--", ".", ":!.claude")):
+        print(f"NOT over: what would be published is the commit, and the working directory differs from it:\n{dirty}")
+        return 1
     changed, j = st.judge(a.stage, a.base)
     open_ = {}
     for n in j["outstanding"]:

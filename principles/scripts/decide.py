@@ -49,21 +49,24 @@ ROOT = HERE.parent
 TRACE = "formal/Flowtract/Traceability.lean"
 INDEX = "principles/Principles/Index.lean"
 DECISIONS = {"docs/approvals.md", "docs/completion-plan.md"}  # CLAUDE.md retells them, mixed with judgements of the implementer
-NO_DECISION = re.compile("承認されていない|承認ではない|承認の記録ではない|未承認|実装者のもの|実装者の判断|してはいけない|許可されていない")
+NO_DECISION = re.compile("(承認|許可|決定|判断|記録|着手|公開|開始)(は|も|を)?(し|され|でき|では|の記録では|示され)[^、。]{0,4}(ない|ません)|示されていない|未承認|未着手|保留|実装者のもの|実装者の判断|実装者自身|してはいけない")
 AREAS = [  # what a changed path touches at least; one path can touch several
     ("guarantee", ["formal/Flowtract/*"]),
     ("trust", ["formal/Flowtract/TrustBoundary.lean", "formal/Flowtract/SemanticsDigest.lean",
                "formal/Flowtract/GoogleSql/Analyzer/Pinned.lean", "analyzer/*", "*/lean-toolchain", "formal/Verifier*",
-               "formal/Translator*", "formal/Reader*", "formal/Generator*", "crates/*/src/*", "crates/*/build.rs"]),
+               "formal/Translator*", "formal/Reader*", "formal/Generator*", "formal/*Main.lean", "crates/*/src/*", "crates/*/build.rs",
+               "Cargo.*", "*/Cargo.toml", "*/lakefile.toml", "*/lake-manifest.json", "viewer/*"]),
     ("premise", ["formal/Flowtract/GoogleSql/Core/Premise.lean", "formal/Flowtract/GoogleSql/Core/Contract.lean",
                  "formal/Flowtract/Verify/InputPremises.lean"]),
     ("requirement", ["formal/Flowtract/Purposes.lean", "formal/Flowtract/Obligations.lean"]),
     ("users", ["formal/Flowtract/Cli.lean", "formal/Flowtract/Report.lean", "formal/Flowtract/SelfDescription.lean",
-               "formal/Flowtract/Viewer/*", "crates/*/assets/*"]),
+               "formal/Flowtract/Viewer/*", "crates/*/assets/*", "skills/*"]),
     ("policy", ["principles/Principles/*", "CLAUDE.md", "docs/approvals.md"]),
     ("operation", ["LICENSE", "NOTICE", ".github/workflows/release.yml", "scripts/release_*", "*THIRD*"]),
     ("checks", ["scripts/check*", "scripts/make_catalog.py", "formal/scripts/*", "principles/scripts/*",
-                "principles/Principles/Checks/*", ".github/workflows/*", "scripts/viewer_*"]),
+                "principles/Principles/Checks/*", ".github/workflows/*", "scripts/viewer_*", "crates/*/tests/*",
+                "scripts/translate-corpus-cases.txt", "testdata/shop/artifacts/*-CASES.md", "principles/Checks.lean",
+                "principles/Decide.lean", "research/readback/*", "analyzer/selftest/*"]),
 ]
 COMPARED = ("statement changed: ", "proposition no longer listed: ", "proposition no longer under its condition: ",
             "text removed or changed: ", "requirement removed: ")
@@ -96,10 +99,26 @@ def show(rev, path):
     return git("show", f"{rev}:{path}")
 
 
+def uncommented(text):
+    """Lean source without its comments: they can hold a `:=` and say nothing the kernel sees."""
+    out, k, depth = [], 0, 0
+    code, comment = re.compile(r'"(?:[^"\\]|\\.)*"|/-|--[^\n]*'), re.compile(r"/-|-/")
+    while m := (comment if depth else code).search(text, k):
+        if depth:
+            depth += 1 if m[0] == "/-" else -1
+        elif m[0][0] == '"':
+            out.append(text[k:m.end()])
+        else:
+            out.append(text[k:m.start()] + " ")
+            depth = m[0] == "/-"
+        k = m.end()
+    return "".join(out) + ("" if depth else text[k:])
+
+
 def requirements(text):
     """{requirement: (condition titles, names of propositions, all other strings, {(title, name)})} as written."""
-    out, current, title = {}, None, ""
-    for m in re.finditer(r'id\s*:=\s*"([A-Z]+-\d+)"|(theorems\s*:=)|(title\s*:=\s*)?"((?:[^"\\]|\\.)*)"|``?([A-Za-z_][\w.\']*)', text):
+    out, current, title, joined = {}, None, "", False
+    for m in re.finditer(r'id\s*:=\s*"([A-Z]+-\d+)"|(theorems\s*:=)|(title\s*:=\s*|\+\+\s*)?"((?:[^"\\]|\\.)*)"|``?([A-Za-z_][\w.\']*)', text):
         if m[1]:
             current = out.setdefault(m[1], (set(), set(), [], set()))
             title = ""
@@ -110,10 +129,20 @@ def requirements(text):
                 current[1].add(m[5])
                 current[3].add((title, m[5]))
             elif m[3]:
-                title = m[4]
+                if m[3][0] == "+" and joined:  # a title written in pieces
+                    current[0].discard(title)
+                    title += m[4]
+                elif m[3][0] == "+":
+                    current[2].append(m[4])
+                    continue
+                else:
+                    title = m[4]
                 current[0].add(title)
+                joined = True
+                continue
             else:
                 current[2].append(m[4])
+            joined = False
     return out
 
 
@@ -129,7 +158,7 @@ def statements(rev, names):
         for f in tar:
             if not f.name.endswith(".lean"):
                 continue
-            text = tar.extractfile(f).read().decode("utf-8")
+            text = uncommented(tar.extractfile(f).read().decode("utf-8"))
             for m in re.finditer(r"^(?:private |protected |@\[[^\]]*\]\s*)*(?:theorem|lemma|def|abbrev)\s+([\w.']+)", text, re.M):
                 last = m[1].split(".")[-1]
                 if last not in want:
@@ -292,7 +321,7 @@ def prepare(doc):
         for c in covers:
             if not re.match(r"[a-z ]+(\([^)]*\))?: [^*?]", c):
                 raise Unusable(f"{m['id']}: {c!r} would claim changes of any kind")
-            if "*" in c and c.startswith(COMPARED):
+            if ("*" in c or "?" in c and c not in seen) and c.startswith(COMPARED):
                 raise Unusable(f"{m['id']}: {c!r}: what was compared is named one by one")
             hit = {s for s in seen if fnmatch.fnmatchcase(s, c.replace("[", "[[]"))}
             if not hit:
@@ -304,7 +333,7 @@ def prepare(doc):
             claimed |= hit
             areas |= {a for s in hit for a in signal_areas(s)}
         if compares and not m.get("answers", {}).get("losesGuarantee", {}).get("is"):
-            if not (isinstance(compared, dict) and set(compared) == {"who", "how"} and all(isinstance(x, str) and x.strip() for x in compared.values())):
+            if not (isinstance(compared, dict) and set(compared) == {"who", "how"} and all(isinstance(x, str) and len(x.strip()) > 1 for x in compared.values())):
                 raise Unusable(f"{m['id']}: {compares} changed statements are claimed: say who compared them and how (`compared`: {{\"who\", \"how\"}})")
             notes.insert(0, f"変わった文・外れた定理 {compares} 件は、保証を弱めないと読んだ: {compared['who']}。{compared['how']}")
         if files and not m.get("answers", {}).get("losesGuarantee", {}).get("is"):
