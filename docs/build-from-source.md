@@ -190,15 +190,11 @@ The workflows of this repository are checks of the repository, not product funct
 none connects to BigQuery or publishes a binary. "Analyzer module" (`analyzer.yml`,
 with the called `analyzer-module.yml`) provides the module, compares its hash with the
 committed one and runs its self-test on Linux x86_64, Windows x86_64 and macOS arm64;
-it starts by hand and on a change under `analyzer/`. "Product checks" (`product.yml`)
-builds the command line with the module and runs `check_read.py`,
-`check_translate.py`, `check_verify.py` and `check_counterexample.py`: on a push that
-changes one of their inputs on Linux x86_64 only, and by hand on the three supported
-systems, where the answers of the systems are compared byte by byte and, on Linux
-x86_64, `check_verify_mathlib.py` runs as well. `catalog.yml` builds and checks the
-catalog page. **A push that changes only documents starts none of the three** (the lists of cases under
-`testdata/shop/artifacts/`, which the check scripts read as expectations, count as
-inputs). 
+it starts by hand and on a change under `analyzer/`. `catalog.yml` builds, checks and
+publishes the catalog page and starts by hand only. `release.yml` builds and tries the
+archives on the three systems. **No push starts a check of the product**: the checks of the
+product run on our own computers, when a change can lose what one of them guards
+(`python scripts/checks.py plan`; [docs/check-inventory.md](check-inventory.md), Japanese).
 
 Open `out/page/flowtract-catalog.html` in a browser. To compare with an earlier
 revision, check that revision out into another directory, build its `formal/` the same
@@ -269,10 +265,9 @@ comparison.
 | `docs/verify-guide.md`, `docs/translate-guide.md`, `docs/assess-guide.md` | User guides of the verification commands, of `translate` and of `assess` (Japanese). |
 | `docs/` | Requirements (`requirements.md`), the current plan (`completion-plan.md`), design notes, how the present product does it (`implementation-notes.md`, English), the feedback guide (`feedback-guide.md`) and approval records, mostly in Japanese. Earlier records are in the Git history. |
 | `.github/ISSUE_TEMPLATE/` | Issue templates: bug report, feature request, usability feedback. |
-| `.github/workflows/catalog.yml` | Builds, checks and delivers the catalog page; also builds the artifact reader and runs `scripts/check_read.py`. |
+| `.github/workflows/catalog.yml` | Builds, checks and delivers the catalog page. Started by hand. |
 | `.github/workflows/analyzer.yml` | Provides the analyzer module (restored from the cache, or built from its pins when an input of the build changed), compares its hash with the committed one, and runs its self-test on Linux x86_64, Windows x86_64 and macOS arm64. Runs by hand and on a change under `analyzer/` other than documents. Publishes nothing. |
 | `.github/workflows/analyzer-module.yml` | The part both workflows call: restores or builds the analyzer module and states the SHA-256 of what it provides. |
-| `.github/workflows/product.yml` | Builds the command line with the analyzer module, accepted only with the committed hash, and runs the check scripts of `read`, `translate`, `verify` and of the checking of counterexamples: on a push that changes one of their inputs on Linux x86_64, and by hand on Linux x86_64, Windows x86_64 and macOS arm64, where the answers of the systems are compared byte by byte. Publishes nothing. |
 | `skills/flowtract` | The Agent Skill of the release archives. |
 | `CHANGELOG.md` | What changes per build, and the steps of migration. |
 | `CLAUDE.md` | Development rules of this repository. |
