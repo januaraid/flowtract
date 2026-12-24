@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Core.Established
+import Flowtract.GoogleSql.Core.Within
 
 /-!
 # Flowtract.GoogleSql.Core.Paths — a pipeline whose tables may have a state before the run
@@ -101,89 +101,6 @@ def stateDecls (es : Stages) (p : String → Branch) (D : Decls) : Decls :=
       | none => D.tables n }
 
 end Stages
-
-/-! ## Types -/
-
-/-- 意味: `D` にある表が、`D'` にも同じ列で在り、契約が同じであること。 -/
-structure Decls.Within (D D' : Decls) : Prop where
-  tables : ∀ n ts, D.tables n = some ts → D'.tables n = some ts
-  contracts : D.contracts = D'.contracts
-
-section
-variable {D D' : Decls} (h : D.Within D')
-include h
-
-theorem Decls.Within.contract (f : Callee) : D.contract? f = D'.contract? f := by unfold Decls.contract?; rw [h.contracts]
-
-theorem Decls.Within.agg (a : AggFn) (ts : List SqlType) : a.type? D ts = a.type? D' ts := by
-  cases a <;> first | rfl | simp only [AggFn.type?, h.contract]
-
-theorem Decls.Within.win (f : WinFn) (ts : List SqlType) : f.type? D ts = f.type? D' ts := by
-  cases f <;> first | rfl | exact h.agg _ ts | simp only [WinFn.type?, h.contract]
-
-theorem Decls.Within.aggs (os ts : List SqlType) : ∀ l, aggTypes? D os ts l = aggTypes? D' os ts l
-  | [] => rfl
-  | a :: l => by simp only [aggTypes?, Decls.Within.aggs os ts l, h.agg]
-
-/-- 題名: 読める表が増えても、付いていた型は変わらない -/
-theorem Decls.Within.type : ∀ (q : Rel) (os : List SqlType) {us : List SqlType}, q.type? D os = some us → q.type? D' os = some us
-  | .scan n, _, _, e => h.tables n _ e
-  | .values .., _, _, e => e
-  | .filter p q, os, _, e | .project es q, os, _, e | .unnest e' o q, os, _, e | .distinct q, os, _, e | .limit o n q, os, _, e
-  | .agg keys aggs q, os, _, e | .window part order f args q, os, _, e
-  | .call f consts args q, os, _, e | .rowwise f consts is n q, os, _, e | .table f consts q, os, _, e => by
-    simp only [Rel.type?] at e ⊢
-    cases hq : q.type? D os with
-    | none => simp [hq] at e
-    | some ts =>
-      rw [Decls.Within.type q os hq]
-      first
-        | simpa only [hq] using e
-        | simpa only [hq, ← h.aggs] using e
-        | (simp only [hq] at e; rw [← show f.type? D = f.type? D' from funext (h.win f)]; exact e)
-        | (simp only [hq] at e; rw [← h.contract]; exact e)
-  | .join k a b on l r, os, _, e | .union l r, os, _, e => by
-    simp only [Rel.type?] at e ⊢
-    cases hl : l.type? D os with
-    | none => simp [hl] at e
-    | some ts =>
-      cases hr : r.type? D os with
-      | none => simp [hl, hr] at e
-      | some us => rw [Decls.Within.type l os hl, Decls.Within.type r os hr]; simpa only [hl, hr] using e
-  | .apply k n sub q, os, us, e => by
-    simp only [Rel.type?] at e ⊢
-    cases hq : q.type? D os with
-    | none => simp [hq] at e
-    | some ts =>
-      rw [Decls.Within.type q os hq]
-      simp only [hq] at e ⊢
-      split at e
-      · rename_i hn
-        rw [ite_eq_left hn]
-        cases hs : sub.type? D ts with
-        | none => simp [hs] at e
-        | some vs => rw [Decls.Within.type sub ts hs]; simpa only [hs] using e
-      · cases e
-
-theorem Decls.Within.set (n : String) (cols : List SqlType) : (D.set n cols).Within (D'.set n cols) where
-  tables m ts e := by
-    simp only [Decls.set] at e ⊢
-    split at e
-    · rename_i hm; simpa [hm] using e
-    · rename_i hm; simpa [hm] using h.tables m ts e
-  contracts := h.contracts
-
-end
-
-theorem Closure.typed_within : ∀ (nodes : Closure) {D D' : Decls} {vs : Views}, D.Within D' → Closure.typed D vs nodes = true →
-    Closure.typed D' vs nodes = true
-  | [], _, _, _, _, _ => rfl
-  | (n, .view q cols) :: rest, _, _, _, h, e => by
-    simp only [Closure.typed, Bool.and_eq_true, decide_eq_true_eq] at e ⊢
-    exact ⟨h.type _ _ e.1, typed_within rest h e.2⟩
-  | (n, .table q cols) :: rest, _, _, _, h, e => by
-    simp only [Closure.typed, Bool.and_eq_true, decide_eq_true_eq] at e ⊢
-    exact ⟨h.type _ _ e.1, typed_within rest (h.set n cols) e.2⟩
 
 /-! ## All cases at once -/
 
@@ -322,7 +239,7 @@ private theorem typed_segment {D D₀ D' : Decls} {vs : Views} {s : Segment} {ou
     Closure.typed D' vs (s.closure ++ rest) = true := by
   simp only [Segment.ok, Bool.and_eq_true, decide_eq_true_eq] at ok
   rw [Segment.typed_append, Bool.and_eq_true]
-  refine ⟨Closure.typed_within _ h0 ok.1.1, h ⟨fun m ts hm => ?_, hw.contracts.trans (Segment.decls_contracts _).symm⟩⟩
+  refine ⟨Closure.typed_within _ h0 ok.1.1, h ⟨fun m ts hm => ?_, fun f c e => by rw [Decls.contract?, Segment.decls_contracts]; exact hw.contracts f c e⟩⟩
   simp only [Decls.set] at hm
   split at hm
   · rename_i e; cases hm; rw [e]; exact Segment.decls_last ok.2
@@ -342,14 +259,14 @@ private theorem typed_closure : ∀ (es : Stages) {D D' : Decls} {vs : Views}, D
   | (n, .view q cols) :: rest, D, D', vs, hw, hs, hn, hf, h => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at h
     simp only [closure_cons, Stage.closure, List.cons_append, List.nil_append, Closure.typed, Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨hw.type _ _ h.1, typed_closure rest hw (fun m u hm => hs m u (List.mem_cons_of_mem _ hm)) (List.nodup_append.1 hn).2.1
+    exact ⟨Rel.type_within hw h.1, typed_closure rest hw (fun m u hm => hs m u (List.mem_cons_of_mem _ hm)) (List.nodup_append.1 hn).2.1
       (fun m hm => hf m (List.mem_append_right _ hm)) h.2⟩
   | (n, .table q cols) :: rest, D, D', vs, hw, hs, hn, hf, h => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at h
     simp only [closure_cons, Stage.closure, List.cons_append, List.nil_append, Closure.typed, Bool.and_eq_true, decide_eq_true_eq]
     obtain ⟨-, h2, h3⟩ := List.nodup_append.1 hn
     have ne : ∀ m ∈ (names rest), m ≠ n := fun m hm e => h3 n (by simp [Stage.names]) m hm e.symm
-    refine ⟨hw.type _ _ h.1, typed_closure rest (hw.set n cols) (fun m u hm hp => ?_) h2 (fun m hm => ?_) h.2⟩
+    refine ⟨Rel.type_within hw h.1, typed_closure rest (hw.set n cols) (fun m u hm hp => ?_) h2 (fun m hm => ?_) h.2⟩
     · simp only [Decls.set, ne m (state_mem_names hm), ↓reduceIte]
       exact hs m u (List.mem_cons_of_mem _ hm) hp
     · simp only [Decls.set, ne m hm, ↓reduceIte]
@@ -472,7 +389,7 @@ theorem lookup_closure {es : Stages} (hn : es.names.Nodup) {m : String} (hm : m 
 **One check covers every combination of the cases.** -/
 theorem WellTyped.closure {D : Decls} {es : Stages} (h : WellTyped D es) (p : String → Branch) :
     Closure.WellTyped (es.stateDecls p D) (es.closure p) := by
-  refine ⟨closure_nodup es h.names h.types, fun m hm => ?_, typed_closure es (D := D) ⟨fun n ts hn => ?_, rfl⟩ (fun n u hu hp => ?_) h.names h.inputs h.types, fun x hx => ?_⟩
+  refine ⟨closure_nodup es h.names h.types, fun m hm => ?_, typed_closure es (D := D) ⟨fun n ts hn => ?_, fun _ _ e => e⟩ (fun n u hu hp => ?_) h.names h.inputs h.types, fun x hx => ?_⟩
   · simp only [stateDecls, lookup_closure h.names hm]
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hm
     obtain ⟨z, hz, hy⟩ := List.mem_flatMap.1 hy

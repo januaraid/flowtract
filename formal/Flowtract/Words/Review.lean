@@ -12,8 +12,6 @@ import Flowtract.Reach
 import Flowtract.Table
 import Flowtract.Describe.Check
 import Flowtract.Notation
-import Flowtract.Examples.Incremental
-import Flowtract.Examples.Dml
 import Flowtract.ReviewModel
 
 /-!
