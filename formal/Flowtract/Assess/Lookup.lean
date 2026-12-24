@@ -328,9 +328,7 @@ def nodeOk (t : Names) (find : String → Option Node) (at_ : Std.HashMap String
         match t.resolve r with
         | some x => x == n || node.declaredDeps.contains x
         | none => false)) &&
-    node.declaredDeps.all (fun d =>
-      (t.isSource d || (match at_[d]?, at_[n]? with | some i, some j => decide (i < j) | _, _ => false)) &&
-      node.allRefs.any (fun r => t.resolve r == some d))
+    node.declaredDeps.all (fun d => t.isSource d || (match at_[d]?, at_[n]? with | some i, some j => decide (i < j) | _, _ => false))
 
 /-- 意味: `Dependency.checkClosure` と同じ検査を、表で行うもの（`checkClosure_eq`）。`find` は、名前からグラフのノードを引く。 -/
 def checkClosure (t : Names) (find : String → Option Node) (root : String) (S : List String) : Bool :=
@@ -361,7 +359,7 @@ theorem checkClosure_eq {t : Names} {g : Graph} (ht : t.For g) {find : String �
       congr 1
       apply List.all_congr rfl
       intro d
-      congr 2
+      congr 1
       rw [places_get, places_get, ite_eq_left hn']
       cases S.contains d <;> rfl
   have h3 : (S.all fun n => n == root || (setOf (S.flatMap fun m => ((find m).map (·.declaredDeps)).getD [])).contains n) =

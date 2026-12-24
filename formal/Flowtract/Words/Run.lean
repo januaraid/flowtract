@@ -128,6 +128,9 @@ reading_phrase vrResultWord (r : Result) : "文の報告で結果{r}を表す語
 reading_phrase vrResultName (r : Result) : "JSON の報告で結果{r}を表す名前" := Verify.resultName r
 reading_phrase vrItemProposition (row : ObligationRow) : "作成者の命題の行{row}からなる項目" := Verify.ReportItem.proposition row
 reading_phrase vrItemRun (row : ObligationRow) : "正常実行の行{row}からなる項目" := Verify.ReportItem.run row
+reading_noun vrKindUnread : "宣言されていて読まれない依存先という種別" := Verify.ItemKind.unreadDependencies
+reading_phrase vrItemUnread (n d : String) : "ノード{n}が宣言し、読みも呼びもしない依存先{d}という項目" := Verify.ReportItem.unread n d
+reading_names Flowtract.Verify.unread_reported : "n" => "変換済みのノード", "d" => "依存先", "c" => "呼ばれる外部の処理"
 reading_noun vrKindPremises : "外部で確認する前提という種別" := Verify.ItemKind.outsidePremises
 
 /-! ## Drafts of several requirement systems -/

@@ -256,10 +256,11 @@ def understood (D : GoogleSql.Tree.Decls) (node sql : String) (m : Msg) : M (Goo
         | none => .ok (s, cols, q)
 
 /-- Steps 7 and 8 for one node: skipped while a node it reads is not done; asked for when its answer is
-missing; otherwise read. -/
+missing; otherwise read. The analyzer is given the declared dependencies the SQL mentions; one that is declared and not
+read is no part of the request. -/
 def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (g : Dependency.Graph)
     (p : Progress) (x : Mentioned) : M Progress :=
-  let deps := x.node.declaredDeps.filter (¬ f.external.contains ·)
+  let deps := (x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains
   if !deps.all fun d => p.tables.any (·.table = d) then .ok p
   else
     let tables := deps.filterMap fun d => p.tables.find? (·.table = d)
@@ -275,15 +276,13 @@ def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List R
         | .ok (s, cols, q) =>
           if !q.tables.all ((x.names.filterMap g.resolve).contains ·) then
             stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-          else match x.node.declaredDeps.find? fun d => f.external.contains d && !q.callees.any (fun c => c.fn = d || c.model = some d) with
-            | some d => stopInput ("node " ++ x.node.name ++ " declares the dependency " ++ d ++ ", which its SQL does not call")
-            | none => .ok
-              { p with
-                decls := p.decls.add x.node.name (cols.map (·.1)) (cols.map (·.2))
-                tables := p.tables ++ [outputTable x.node.name cols]
-                done := p.done ++ [⟨x.node, x.sql, tables, s, cols.map (·.1), q.callees.eraseDups, q.tables.eraseDups⟩]
-                exchanges := p.exchanges ++
-                  [⟨x.request.id, x.request.entry.name, sha x.request.payload, sha x.payload⟩, ⟨r.id, r.entry.name, sha r.payload, sha payload⟩] }
+          else .ok
+            { p with
+              decls := p.decls.add x.node.name (cols.map (·.1)) (cols.map (·.2))
+              tables := p.tables ++ [outputTable x.node.name cols]
+              done := p.done ++ [⟨x.node, x.sql, tables, s, cols.map (·.1), q.callees.eraseDups, q.tables.eraseDups⟩]
+              exchanges := p.exchanges ++
+                [⟨x.request.id, x.request.entry.name, sha x.request.payload, sha x.payload⟩, ⟨r.id, r.entry.name, sha r.payload, sha payload⟩] }
 
 /-! ## The result -/
 
@@ -302,6 +301,7 @@ def coreNode (sha : ByteArray → String) (d : Done) (n : GoogleSql.Core.Node) :
     view := n.isView
     query := match n with | .view q _ | .table q _ => q
     columns := n.cols.zipIdx.map fun x => (d.columns[x.2]?.getD "", x.1)
+    dependencies := d.raw.declaredDeps
     reads := d.reads
     calls := d.calls
     stmt := d.stmt }

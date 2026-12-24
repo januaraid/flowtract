@@ -154,6 +154,7 @@ reading_noun coreNodeWord : "変換済みのノード"
 reading_phrase coreNodeName (n : Translate.CoreNode) : "{n}のもとの名前" := n.name
 reading_phrase coreNodeView (n : Translate.CoreNode) : "{n}がビューかどうか" := n.view
 reading_phrase coreNodeColumns (n : Translate.CoreNode) : "{n}の出力の列（名前と型の組）" := n.columns
+reading_phrase coreNodeDependencies (n : Translate.CoreNode) : "{n}の宣言された依存先の一覧（読まないものを含む）" := n.dependencies
 reading_phrase coreNodeReads (n : Translate.CoreNode) : "{n}が読むテーブルの名前の一覧" := n.reads
 reading_phrase coreNodeCalls (n : Translate.CoreNode) : "{n}が呼ぶ外部の処理の一覧" := n.calls
 reading_phrase coreNodeStmt (n : Translate.CoreNode) : "{n}のもとの解析木" := n.stmt

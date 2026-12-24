@@ -80,7 +80,7 @@ def Feature.cls : Feature → Class
   | .matter m =>
     match m with
     | .nodeKind | .incrementalUpdate | .updateMethod | .artifact | .unknownType | .conversion
-    | .orderOnlyDependency | .viewOverTable | .declaration | .externalTableColumns | .spelling | .constantForm
+    | .viewOverTable | .declaration | .externalTableColumns | .spelling | .constantForm
     | .typeOperation | .outputColumn | .nesting => .unsupported
     | .missingContract | .contractMismatch => .additionalDefinition
     | .missingSql | .duplicateNode | .undeclaredDependency | .nodeAndSource | .updateDeclaration
@@ -324,6 +324,8 @@ structure NodeReport where
   /-- The kind as the reading names it. -/
   kind : String
   deps : List String
+  /-- The declared dependencies no query of the node reads: they order the execution. -/
+  unread : List String := []
   parts : List PartReport
   /-- Obstacles that belong to no single query. -/
   own : List Obstacle
@@ -466,18 +468,14 @@ def refused (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : Stri
       "the statement could not be examined as a whole, only those expressions and subqueries in it that can be read on their own; other obstacles in it are not known"⟩]
     else []
 
-/-- 意味: 解析された文 1 つの診断。読み取りと変換は `translate` のもの（`Translate.understood`）そのものである。`external` は、宣言された
-依存先のうち、契約が名前を挙げるもの。作成のクエリがそれを呼ばなければ、変換は断る。 -/
-def analysed (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (external reads : List String)
+/-- 意味: 解析された文 1 つの診断。読み取りと変換は `translate` のもの（`Translate.understood`）そのものである。 -/
+def analysed (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (reads : List String)
     (m : Proto.Msg) : PartReport :=
   let used := Walk.features D m
   match Translate.understood D node sql m with
   | .ok (_, cols, q) =>
-    let uncalled := if part = .create then external.filter fun d => !q.callees.any fun c => c.fn = d || c.model = some d else []
     { part, used, basis := .analysis, reads, converted := true
-      obstacles := uncalled.map (fun d => ⟨.matter .orderOnlyDependency, some part, .conversion,
-          "the declared dependency on " ++ d ++ ", which an external contract names, is not called by the SQL"⟩) ++
-        if q.tables.all reads.contains then [] else [⟨.matter .toolFailure, some part, .conversion,
+      obstacles := if q.tables.all reads.contains then [] else [⟨.matter .toolFailure, some part, .conversion,
           "the converted query reads a table the analyzer did not list for the statement"⟩]
       columns := some (Translate.outputTable node cols)
       underContract := Walk.underContract D m }
@@ -495,14 +493,14 @@ stands, word for word, among the obstacles.
 
 変数:
 * `D` — 文から見えるテーブルと契約
-* `part`、`node`、`sql`、`external`、`reads` — 診断するクエリと、宣言された依存先のうち表でないもの、読むテーブル
+* `part`、`node`、`sql`、`reads` — 診断するクエリと、読むテーブル
 * `m` — 解析器の答えの木
 * `l` — 変換が断るときに述べる理由（ノード、見出し、理由の文）
 * `msg` — そのときの文 -/
-theorem analysed_reasons {D : GoogleSql.Tree.Decls} {part : Part} {node sql : String} {external reads : List String}
+theorem analysed_reasons {D : GoogleSql.Tree.Decls} {part : Part} {node sql : String} {reads : List String}
     {m : Proto.Msg} {l : List (String × String × String)} {msg : String}
     (h : Translate.understood D node sql m = .error (.stopped (.unsupported (.artifact l)) msg)) :
-    ∀ x ∈ l, ∃ o ∈ (analysed D part node sql external reads m).obstacles, o.detail = x.2.2 := by
+    ∀ x ∈ l, ∃ o ∈ (analysed D part node sql reads m).obstacles, o.detail = x.2.2 := by
   intro x hx
   have hr : ∃ o ∈ refused D part .analysis sql m, o.detail = x.2.2 := by
     rcases List.mem_append.1 (Walk.understood_listed h x hx) with h1 | h1
@@ -526,13 +524,13 @@ A statement that was not examined as a whole is never silent: the class "cannot 
 
 変数:
 * `D` — 文から見えるテーブルと契約
-* `part`、`node`、`sql`、`external`、`reads` — 診断するクエリと、宣言された依存先のうち表でないもの、読むテーブル
+* `part`、`node`、`sql`、`reads` — 診断するクエリと、読むテーブル
 * `m` — 解析器の答えの木
 * `stop` — 変換が渡されない理由 -/
-theorem unexamined_undetermined (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (external reads : List String)
+theorem unexamined_undetermined (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (reads : List String)
     (m : Proto.Msg) (stop : Stop)
     (h : Translate.understood D node sql m = .error stop) (hu : Walk.unexamined D sql m = true) :
-    .undetermined ∈ classesOf false (analysed D part node sql external reads m).obstacles := by
+    .undetermined ∈ classesOf false (analysed D part node sql reads m).obstacles := by
   have hm : ∃ o ∈ refused D part .analysis sql m, o.cls = .undetermined := by
     unfold refused
     rw [hu]
@@ -625,8 +623,8 @@ def lookBehind (p : Project) (pool : Pool) (node : String) (tables : List Schema
       (why ++ (tried.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail)))
 
 /-- **The diagnosis of one query.** The tables handed to the analyzer are, for a creation
-query whose dependencies are all known, those of `Translate.nodeTables`: the declared
-dependencies in their order.
+query whose tables are all known, those of `Translate.nodeStep`: the declared
+dependencies the SQL reads, in their order.
 
 意味: クエリ 1 つの診断。SQL が挙げるテーブルを解析器に聞き、その列がすべて分かれば解析を求め、分から
 なければ、分からないテーブルのすべてを挙げて、字面から分かることだけを答える。 -/
@@ -646,7 +644,6 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
         [⟨.matter .toolFailure, some part, .analysis, "the answer of the analyzer is not a list of table names"⟩])
     | some names =>
       let reads := (names.map fun r => (p.graph.resolve r).getD r).eraseDups
-      let external := p.externalsOf n
       let ordered := n.declaredDeps.eraseDups.filter reads.contains ++
         reads.filter (!n.declaredDeps.contains ·)
       let found := ordered.map fun t =>
@@ -669,7 +666,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
           | none => .done (unanalysed p.contracts part sql reads why)
           | some path => lookBehind p pool n.name tables part sql reads id why Provisional.attempts []
               (Provisional.next [] (some path))
-        | .ok (some (m, _)) => .done (analysed (Translate.treeDecls tables p.contracts) part n.name sql external reads m)
+        | .ok (some (m, _)) => .done (analysed (Translate.treeDecls tables p.contracts) part n.name sql reads m)
         | .ok none =>
           match Translate.ask GoogleSql.Analyzer.settings tables p.contracts sql with
           | .error l => .done (unanalysed p.contracts part sql reads (l.map (ofAskRefusal part)))
@@ -693,42 +690,37 @@ def artifactObstacles (n : RawNode) : List Obstacle :=
   (if n.compiledSql.isNone && Adapter.supportedNodeKind n.kind then
     [⟨.matter .missingSql, none, .artifact, "the artifact has no compiled SQL for this node"⟩] else [])
 
-/-- 意味: 宣言された依存先のうち、SQL が読まないもの。契約が名前を挙げるモデルとルーチンは含めない。SQL が読むテーブルが
-分からないときは、テストとアサーションだけを挙げる。Dataform のアサーションへの依存は、読み取りが別に分けており、妨げではない
-（`RawNode.ordering`）。 -/
-def orderOnly (p : Project) (n : RawNode) (parts : List PartReport) : List String :=
+/-- 意味: 宣言された依存先のうち、どのクエリも読まないもの。契約が名前を挙げるモデルとルーチンは含めない。妨げではない。クエリが
+読むテーブルが分からないときは空。 -/
+def unread (p : Project) (n : RawNode) (parts : List PartReport) : List String :=
   let reads := parts.flatMap (·.reads)
   let external := p.externalsOf n
-  if listed parts then n.declaredDeps.eraseDups.filter fun d => d != n.name && !reads.contains d && !external.contains d
-  else n.declaredDeps.eraseDups.filter fun d => (p.look d).any fun x => NodeSort.of x.kind == .test
+  if listed parts then n.declaredDeps.eraseDups.filter fun d => d != n.name && !reads.contains d && !external.contains d else []
 
-/-- 意味: 宣言された依存と、SQL が読むテーブルとの食い違い。SQL が読まない依存先は、「SQL が読まない
-依存」として挙げる。そのほかの食い違いの判定は、変換が使う検査（`Dependency.nodeOk`）そのもの。 -/
+/-- 意味: 宣言された依存についての妨げ。クエリが読まない外部の入力テーブルにも、変換はスキーマの宣言を求めるので、無ければ挙げる。
+クエリが読むテーブルとの食い違いの判定は、変換が使う検査（`Dependency.nodeOk`）そのもの。 -/
 def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : List Obstacle :=
-  let unread := orderOnly p n parts
-  let order := unread.map fun d =>
-    let what := if (p.look d).any fun x => NodeSort.of x.kind == .test then ", a test or assertion," else ""
-    (⟨.matter .orderOnlyDependency, none, .analysis,
-      "the dependency on " ++ d ++ what ++
-        " is declared and the SQL does not read it as a table. The conversion does not accept such a dependency. If it only orders the execution, nothing can be supplied for it in this version; if it is a model or a routine, an external contract has to name it"⟩ :
+  let bare := ((unread p n parts).filter fun d => (p.look d).isNone && (p.schemas[d]?).isNone && p.content.sources.contains d).map fun d =>
+    (⟨.matter .missingSchema, none, .artifact, "the schema of the external input table " ++ d ++
+      ", a declared dependency the SQL does not read, is not known: declare it in the Lean project (--project), give metadata of the table (--metadata), or remove the dependency"⟩ :
       Obstacle)
-  if !listed parts then order
+  if !listed parts then []
   else
     let readsOf (q : Part) : List String := ((parts.find? (·.part == q)).map (·.reads)).getD []
     let node := { Adapter.RawNode.toNode (fun _ => []) (fun _ => "") n with
-      declaredDeps := n.declaredDeps.filter fun d => !unread.contains d && !(p.externalsOf n).contains d
+      declaredDeps := n.declaredDeps.filter fun d => !(p.externalsOf n).contains d
       sqlRefs := readsOf .create ++ readsOf .fullRefresh
       incrementalRefs := (n.incremental.bind (·.query)).map fun _ => readsOf .incremental }
     let g := { p.graph with nodes := p.graph.nodes.map fun x => if x.name == n.name then node else x }
-    if Dependency.nodeOk g p.order n.name then order
-    else order ++ [⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
+    if Dependency.nodeOk g p.order n.name then bare
+    else bare ++ [⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
 
 /-- 意味: 診断したクエリから、ノードの診断を組み立てる。 -/
 def assemble (p : Project) (n : RawNode) (parts : List PartReport) : NodeReport :=
   let sort := NodeSort.of n.kind
   let found := artifactObstacles n ++ dependencyObstacles p n parts
   let derived := (parts.find? (·.part == .create)).bind (·.columns)
-  { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, parts
+  { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, parts
     own := found
     table := match derived.filter fun t => Schema.wellFormed [t] with
       | some t => some t

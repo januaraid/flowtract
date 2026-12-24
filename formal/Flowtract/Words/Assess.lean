@@ -244,15 +244,15 @@ reading_names Flowtract.Assess.defects_announced : "sha" => "SHA-256の計算", 
 reading_names Flowtract.Assess.split_blame : "e" => "成果物の内容", "x" => "ノードの名前"
 reading_names Flowtract.Assess.reachableNodes : "fuel" => "たどる段数の上限", "seen" => "着けた名前の集まり"
 reading_names Flowtract.Assess.answersFor : "pool" => "解析器の答え", "id" => "要求の識別名", "reply" => "答え"
-reading_phrase asAnalysed (D : GoogleSql.Tree.Decls) (p : Part) (n s : String) (ex rs : List String) (m : Proto.Msg) :
-  "解析の答え{m}から作る、{n}の{p}の診断（SQL は{s}、宣言は{D}、契約が名前を挙げる依存先は{ex}、読むテーブルは{rs}）" := analysed D p n s ex rs m
+reading_phrase asAnalysed (D : GoogleSql.Tree.Decls) (p : Part) (n s : String) (rs : List String) (m : Proto.Msg) :
+  "解析の答え{m}から作る、{n}の{p}の診断（SQL は{s}、宣言は{D}、読むテーブルは{rs}）" := analysed D p n s rs m
 reading_phrase asPartObstacles (q : PartReport) : "{q}が挙げる妨げの並び" := q.obstacles
 reading_phrase asObstacleDetail (o : Obstacle) : "{o}の説明の文" := o.detail
 reading_phrase asUnexamined (D : GoogleSql.Tree.Decls) (s : String) (m : Proto.Msg) :
   "解析の答え{m}に、全体としては調べられなかった部分があるかどうか（SQL は{s}、宣言は{D}）" := Walk.unexamined D s m
 reading_phrase asUndetermined : "判定できない" := Class.undetermined
-reading_names Flowtract.Assess.analysed_reasons : "D" => "変換の宣言", "part" => "どのクエリか", "node" => "ノードの名前", "sql" => "SQLの文", "external" => "契約のある依存先", "reads" => "読むテーブル", "m" => "解析器の答えの木", "l" => "断る理由の一覧", "msg" => "断る文", "x" => "理由", "o" => "妨げ"
-reading_names Flowtract.Assess.unexamined_undetermined : "D" => "変換の宣言", "part" => "どのクエリか", "node" => "ノードの名前", "sql" => "SQLの文", "external" => "契約のある依存先", "reads" => "読むテーブル", "m" => "解析器の答えの木", "stop" => "終わりの理由"
+reading_names Flowtract.Assess.analysed_reasons : "D" => "変換の宣言", "part" => "どのクエリか", "node" => "ノードの名前", "sql" => "SQLの文", "reads" => "読むテーブル", "m" => "解析器の答えの木", "l" => "断る理由の一覧", "msg" => "断る文", "x" => "理由", "o" => "妨げ"
+reading_names Flowtract.Assess.unexamined_undetermined : "D" => "変換の宣言", "part" => "どのクエリか", "node" => "ノードの名前", "sql" => "SQLの文", "reads" => "読むテーブル", "m" => "解析器の答えの木", "stop" => "終わりの理由"
 reading_phrase asUnderstood (D : GoogleSql.Tree.Decls) (n s : String) (m : Proto.Msg) :
   "解析の答え{m}を木として読んで変換した結果（ノードは{n}、SQL は{s}、宣言は{D}）" := Translate.understood D n s m
 reading_noun asStop : "変換が渡されない終わり方"

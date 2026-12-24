@@ -212,7 +212,7 @@ reading_phrase vdReqTypeValid (c : Checkers) (r : Flowtract.Request) (p : PropSp
     "{p}の文は、{c}のもとで{r}の対象テーブルとその列の型に合う" := ReqTypeValid c r p
 reading_phrase vdLegitimate (g : Dependency.Graph) (o : List String) (t : String) :
     "{t}は、{g}と依存閉包の並び{o}のもとで検証対象の正当な入力と判定される"
-  note "正当な入力は、閉包のどれかのノードが依存先に宣言しているソースと、閉包の増分更新のノード（その名前は更新前の状態を指す）。" :=
+  note "正当な入力は、閉包のどれかのノードが依存先に宣言し、SQL で読むソースと、閉包の増分更新のノード（その名前は更新前の状態を指す）。" :=
   legitimateInput g o t = true
 reading_phrase vdLegitimateValue (g : Dependency.Graph) (o : List String) (t : String) :
     "{t}が{g}と並び{o}のもとで検証対象の正当な入力かの判定値" := legitimateInput g o t

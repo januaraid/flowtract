@@ -1,6 +1,6 @@
 DIAGNOSIS DELIVERED; NOTHING WAS VERIFIED. A table "within the technical range" is one whose compiled SQL, with its dependency closure, flowtract translate converts into the formal model. This does not say that a requirement can be proved for it, nor that a verification will be established. Exit code 0 of assess is not a verification result.
 
-Read: dataform 3.2.1, 7 table, 3 view, 9 incremental table, 1 materialized view, 1 table compiled at run time, 2 operation, 3 test or assertion; 3 external input table(s), 3 read without a schema
+Read: dataform 3.2.1, 7 table, 3 view, 9 incremental table, 1 materialized view, 1 table compiled at run time, 2 operation, 3 test or assertion; 3 external input table(s), 3 without a schema that the conversion needs
 
 IN SHORT
 Final tables: 17 (tables and views no other table or view reads)
@@ -9,7 +9,7 @@ Final tables: 17 (tables and views no other table or view reads)
 All tables and views: 0 of 21 within the range
 
 WHAT TO DO NEXT (in the order in which one step can depend on another, not by importance)
-- The columns of these external input tables are not known, so the SQL that reads them could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>.
+- The columns of these external input tables are not known. The conversion needs them for every declared dependency, and the SQL that reads such a table could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>.
       flowtract-fixture.raw.customers
       flowtract-fixture.raw.order_events
       flowtract-fixture.raw.orders

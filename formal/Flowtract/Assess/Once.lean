@@ -271,7 +271,7 @@ theorem answered_says (once : String → Option (Once ds cs)) {look : String →
 def nodeStep {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) (look : String → Option Response)
     (responses : List Response) (f : Fixed) (resolve : String → Option String) (p : Partial ds cs) (x : Mentioned) : M (Partial ds cs) :=
   let k := keep x.node.name
-  let deps := x.node.declaredDeps.filter (¬ f.external.contains ·)
+  let deps := (x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap resolve).contains
   if !deps.all fun d => p.tables.any (·.table = d) then .ok p
   else
     let tables := deps.filterMap fun d => p.tables.find? (·.table = d)
@@ -284,9 +284,7 @@ def nodeStep {sha : ByteArray → String} (once : String → Option (Once ds cs)
       | .ok (some a) =>
           if !a.plan.tables.all ((x.names.filterMap resolve).contains ·) then
             Translate.stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-          else match x.node.declaredDeps.find? fun d => f.external.contains d && !a.plan.callees.any (fun c => c.fn = d || c.model = some d) with
-            | some d => Translate.stopInput ("node " ++ x.node.name ++ " declares the dependency " ++ d ++ ", which its SQL does not call")
-            | none => .ok
+          else .ok
               { visible := ((declared cs p.visible fun _ => true).add x.node.name (a.columns.map (·.1)) (a.columns.map (·.2))).tables
                 tables := p.tables ++ [Translate.outputTable x.node.name a.columns]
                 done := p.done ++ [⟨⟨x.node, x.sql, tables, a.stmt, a.columns.map (·.1), a.plan.callees.eraseDups, a.plan.tables.eraseDups⟩, a.once, a.same⟩]
@@ -306,7 +304,7 @@ theorem nodeStep_eq {sha : ByteArray → String} (once : String → Option (Once
   split
   · rename_i h; exact Eq.trans rfl (ite_eq_left h).symm
   · rename_i h; refine Eq.trans ?_ (ite_eq_right h).symm
-    cases Translate.request ds (List.filterMap (fun d => p.tables.find? (·.table = d)) (x.node.declaredDeps.filter (¬ f.external.contains ·))) cs x.node.name x.sql with
+    cases Translate.request ds (List.filterMap (fun d => p.tables.find? (·.table = d)) ((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains)) cs x.node.name x.sql with
     | error e => rfl
     | ok r =>
       dsimp only
@@ -325,13 +323,7 @@ theorem nodeStep_eq {sha : ByteArray → String} (once : String → Option (Once
           rw [h]; dsimp only; rw [h']; dsimp only
           split
           · rfl
-          · split
-            · rename_i h; split
-              · rename_i h1; cases h.symm.trans h1; rfl
-              · rename_i h1; cases h.symm.trans h1
-            · rename_i h; split
-              · rename_i h1; cases h.symm.trans h1
-              · simp only [Except.map, List.map_append, List.map_cons, List.map_nil]; rfl
+          · simp only [Except.map, List.map_append, List.map_cons, List.map_nil]; rfl
 
 theorem steps_eq {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) {look : String → Option Response}
     {responses : List Response} (hl : ∀ id, look id = responses.find? (·.id == id)) (f : Fixed) (hf : f.contracts = cs)

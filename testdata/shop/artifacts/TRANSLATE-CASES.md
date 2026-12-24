@@ -123,6 +123,8 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/system-time-as-of.json` | mart.valid_orders reads raw.orders FOR SYSTEM_TIME AS OF the current time. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/timestamp-literal-factory-zone.json` | The filter of mart.valid_orders asks whether a TIMESTAMP literal with the zone name Factory is NULL. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/undeclared-dependency.json` | mart.valid_orders reads raw.customers, which is not among its declared dependencies. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
+| `dataform/declared-not-read.json` | mart.customer_revenue reads staging.stg_customers only; mart.valid_orders stays among its declared dependencies. | `flowtract-fixture.mart.customer_revenue` | delivered (0) |
+| `dataform/declared-not-read-unsupported.json` | mart.daily_revenue reads no table; staging.stg_orders, which is outside the supported range, stays among its declared dependencies. | `flowtract-fixture.mart.daily_revenue` | unsupported (4) |
 | `dataform/unknown-table.json` | mart.valid_orders reads a table that is neither a node nor a declared source. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
 | `dataform/table-name-case.json` | mart.valid_orders names raw.orders in another letter case. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
 | `dataform/reads-itself.json` | mart.valid_orders reads its own table. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |

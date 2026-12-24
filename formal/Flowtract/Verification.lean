@@ -695,7 +695,7 @@ theorem outputColumnsOk_iff (c : Checkers) (r : Request) (p : PropSpec) :
 An assumption declares the tables it is about (`Premise.declared`), and its truth
 depends on those tables only (`Premise.holds_congr`). The verification checks that
 every declared table is a **legitimate input** of the dependency closure of the target: an
-ordinary input table that the closure reads, or the state before the run of an incremental
+ordinary input table that the SQL of the closure reads, or the state before the run of an incremental
 node of the closure. A table that the pipeline computes (the result of an upstream node)
 is not an input: an assumption about it would be an assumption about a derived table, and
 what holds of it is to be proved from the SQL. A name the closure does not read is not an
@@ -703,9 +703,10 @@ input either. -/
 
 /-- 意味: 名前 `t` が、依存グラフ `g` と依存閉包の並び `order` のもとで、検証対象の正当な入力で
 あるかを計算する。正当な入力は次の二つである。(1) 宣言されたソース（通常の入力テーブル）で、
-閉包のどれかのノードが依存先として宣言しているもの。(2) 閉包のノードで種別が増分更新のもの:
+閉包のどれかのノードが依存先として宣言し、そのノードの SQL が参照しているもの。(2) 閉包のノードで種別が増分更新のもの:
 その名前は、入力データベースでは、そのノードのテーブルの更新前の状態を指す。table・view の
-ノードの名前、閉包に無い名前、閉包のどのノードも依存していないソースは、正当な入力ではない。
+ノードの名前、閉包に無い名前、閉包のどのノードの SQL も読まないソース（依存先として宣言されているだけのものを含む）は、
+正当な入力ではない。
 
 例: `mart.sales`（増分更新）が `stg.orders`（view）に依存し、`stg.orders` がソース `raw.orders` に
 依存するとき、`raw.orders` と `mart.sales` は正当な入力。`stg.orders` は計算されるテーブルなので
@@ -713,7 +714,7 @@ input either. -/
 def legitimateInput (g : Dependency.Graph) (order : List String) (t : String) : Bool :=
   (g.sources.contains t && order.any fun n =>
     match g.find? n with
-    | some nd => nd.declaredDeps.contains t
+    | some nd => nd.declaredDeps.contains t && nd.allRefs.any fun ref => g.resolve ref == some t
     | none => false) ||
   (order.contains t &&
     match g.find? t with
@@ -721,16 +722,16 @@ def legitimateInput (g : Dependency.Graph) (order : List String) (t : String) : 
     | none => false)
 
 /-- 意味: 名前 `t` が検証対象の正当な入力である、という条件。(1) 宣言されたソースで、閉包の
-どれかのノードが依存先として宣言している。または (2) 閉包のノードで、種別が増分更新である（その
+どれかのノードが依存先として宣言し、そのノードの SQL の中に、それを指す参照がある。または (2) 閉包のノードで、種別が増分更新である（その
 名前は更新前の状態を指す）。`legitimateInput` が計算する内容と同じ。
 
-例: ソース `raw.orders` を閉包のノード `stg.orders` が依存先として宣言していれば、`raw.orders` は
+例: ソース `raw.orders` を閉包のノード `stg.orders` が依存先として宣言し、SQL で読んでいれば、`raw.orders` は
 正当な入力。 -/
 def LegitimateInput (g : Dependency.Graph) (order : List String) (t : String) : Prop :=
-  (t ∈ g.sources ∧ ∃ n ∈ order, Dependency.Edge g n t) ∨
+  (t ∈ g.sources ∧ ∃ n ∈ order, ∃ nd, g.find? n = some nd ∧ t ∈ nd.declaredDeps ∧ ∃ ref ∈ nd.allRefs, g.resolve ref = some t) ∨
   (t ∈ order ∧ ∃ nd, g.find? t = some nd ∧ nd.kind = .incremental)
 
-/-- 題名: テーブル名が正当な入力かの計算が真であることと、閉包が依存する宣言されたソースか閉包の増分更新ノードであることは同値
+/-- 題名: テーブル名が正当な入力かの計算が真であることと、閉包の SQL が読む宣言されたソースか閉包の増分更新ノードであることは同値
 
 変数:
 * `g` — コンパイル済み成果物から読んだ依存グラフ。例: stg.orders、mart.sales とソース raw.orders
@@ -738,14 +739,14 @@ def LegitimateInput (g : Dependency.Graph) (order : List String) (t : String) : 
 * `t` — テーブルの名前。例: raw.orders -/
 theorem legitimateInput_iff (g : Dependency.Graph) (order : List String) (t : String) :
     legitimateInput g order t = true ↔ LegitimateInput g order t := by
-  unfold legitimateInput LegitimateInput Dependency.Edge
+  unfold legitimateInput LegitimateInput
   simp only [Bool.or_eq_true, Bool.and_eq_true, List.contains_iff_mem, List.any_eq_true]
   constructor
   · rintro (⟨hs, n, hn, h⟩ | ⟨ho, h⟩)
     · cases hf : g.find? n with
       | none => simp [hf] at h
       | some nd =>
-        simp only [hf, List.contains_iff_mem] at h
+        simp only [hf, Bool.and_eq_true, List.contains_iff_mem, List.any_eq_true, beq_iff_eq] at h
         exact Or.inl ⟨hs, n, hn, nd, hf, h⟩
     · cases hf : g.find? t with
       | none => simp [hf] at h
@@ -753,7 +754,7 @@ theorem legitimateInput_iff (g : Dependency.Graph) (order : List String) (t : St
         simp only [hf, beq_iff_eq] at h
         exact Or.inr ⟨ho, nd, rfl, h⟩
   · rintro (⟨hs, n, hn, nd, hf, h⟩ | ⟨ho, nd, hf, h⟩)
-    · exact Or.inl ⟨hs, n, hn, by simp [hf, h]⟩
+    · exact Or.inl ⟨hs, n, hn, by simpa only [hf, Bool.and_eq_true, List.contains_iff_mem, List.any_eq_true, beq_iff_eq] using h⟩
     · exact Or.inr ⟨ho, by simp [hf, h]⟩
 
 /-- 意味: 仕様が明示した前提のどれについても、その前提が宣言したテーブル（内容を読むテーブルと、
@@ -2478,7 +2479,7 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
     rw [hf] at hf'
     cases hf'
     have hne : ∀ t ∈ node.declaredDeps, t ≠ n := fun t ht he => hself (he ▸ ht)
-    refine ⟨node, hf, fun t ht => ⟨hcreate t ht, hne t (hcreate t ht), (hdeps _ (hcreate t ht)).1⟩, fun hnone => ?_,
+    refine ⟨node, hf, fun t ht => ⟨hcreate t ht, hne t (hcreate t ht), hdeps _ (hcreate t ht)⟩, fun hnone => ?_,
       fun inc hsome => ?_⟩
     · have hnone' : P.incremental = none := hnone
       rw [hnone'] at hinc
@@ -2493,10 +2494,10 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
         · simp only [hs, ↓reduceIte, List.any_eq_true, beq_iff_eq] at hsrc
           exact Or.inl ⟨hs, hsrc⟩
         · simp only [hs, ↓reduceIte, List.contains_iff_mem] at hsrc
-          exact Or.inr ⟨hsrc, (hdeps _ hsrc).1⟩
+          exact Or.inr ⟨hsrc, hdeps _ hsrc⟩
       · have hq' : inc.refresh = some q := hq
         simp only [hq', List.all_eq_true, List.contains_iff_mem] at hrefresh
-        exact ⟨hrefresh t ht, hne t (hrefresh t ht), (hdeps _ (hrefresh t ht)).1⟩
+        exact ⟨hrefresh t ht, hne t (hrefresh t ht), hdeps _ (hrefresh t ht)⟩
 
 /-- 題名: 事後条件の証明目標が主張するのは、要件の文が定義されて対象テーブルが合い、その版の意味論があり、対象テーブルの更新前のどの状態についても、明示された前提が成り立てば、成功した実行の結果が要件の文の条件を満たすことである
 
@@ -2759,16 +2760,12 @@ theorem verify_assumptions_scoped (c : Checkers) (g : Request → Bool) (hg : Ve
   obtain ⟨g', hg', hsc⟩ := (hg r h).types.2.2
   rw [hgr] at hg'
   cases hg'
-  have F := Dependency.checkClosure_facts gr _ _ hck
   refine ⟨gr, hgr, fun a ha => ?_⟩
   obtain ⟨d, hd, hall⟩ := hsc a ha
   refine ⟨d, hd, fun t ht => ?_⟩
-  rcases hall t ht with ⟨hs, n, hn, node, hf, hdep⟩ | h2
-  · obtain ⟨node', hf', _, _, _, hdeps⟩ := F.inS n hn
-    rw [hf] at hf'
-    cases hf'
-    exact Or.inl ⟨hs, .step (Dependency.checkClosure_reachable gr _ _ hck n hn) ⟨node, hf, hdep⟩,
-      n, hn, node, hf, hdep, (hdeps t hdep).2⟩
+  rcases hall t ht with ⟨hs, n, hn, node, hf, hdep, href⟩ | h2
+  · exact Or.inl ⟨hs, .step (Dependency.checkClosure_reachable gr _ _ hck n hn) ⟨node, hf, hdep⟩,
+      n, hn, node, hf, hdep, href⟩
   · exact Or.inr h2
 
 /-- 題名: 正当な入力でないテーブルを宣言した前提を持つ依頼は、健全な判定では成立しない

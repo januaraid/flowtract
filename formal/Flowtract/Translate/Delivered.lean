@@ -214,6 +214,7 @@ theorem SameData.typed : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views
 /-- 意味: 閉包のノード 1 つ。
 * `query` — 書かれたとおりの問い合わせの実行計画。上流のビューは名前で読む。
 * `columns` — 出力の列の名前と型。書かれた順。
+* `dependencies` — 成果物が宣言した依存先の全部。問い合わせが読まないものも含む（順序だけの依存である `ordering` は含まない）。
 * `reads` — 問い合わせが読む表とビュー。
 * `calls` — 問い合わせが呼ぶ、契約のある相手。
 * `stmt` — 変換のもとになった解析木。答えの文書には書かない。 -/
@@ -224,6 +225,7 @@ structure CoreNode where
   view : Bool
   query : Rel
   columns : List (String × SqlType)
+  dependencies : List String
   reads : List String
   calls : List Callee
   stmt : GoogleSql.Tree.Stmt
@@ -231,7 +233,12 @@ structure CoreNode where
 def CoreNode.node (n : CoreNode) : String × GoogleSql.Core.Node :=
   (n.name, if n.view then .view n.query (n.columns.map (·.2)) else .table n.query (n.columns.map (·.2)))
 
-/-- 意味: 実行の順序だけを決める依存。Dataform のアサーションへの依存で、ノード `node` はその結果を読まない。アサーションが
+/-- 意味: 宣言された依存先のうち、問い合わせが読みも呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
+外部の入力なら、宣言されたスキーマが前提に入る。 -/
+def CoreNode.unread (n : CoreNode) : List String :=
+  n.dependencies.eraseDups.filter fun d => !n.reads.contains d && !n.calls.any fun c => c.fn = d || c.model = some d
+
+/-- 意味: 実行の順序だけを決める依存のうち、依存先の処理が形式モデルの外にあるもの。Dataform のアサーションへの依存で、ノード `node` はその結果を読まない。アサーションが
 成り立ったことは、前提にも結論にも使わない。 -/
 structure OrderingDependency where
   node : String
@@ -272,6 +279,9 @@ structure Delivered where
   notAnalysed : List (String × String × String)
 
 namespace Delivered
+
+/-- 意味: 宣言されていて、SQL が読みも呼びもしない依存先。ノードの名前と依存先の名前の組。閉包のノードの順。 -/
+def unread (d : Delivered) : List (String × String) := d.nodes.flatMap fun n => n.unread.map (n.name, ·)
 
 /-- The closure of the goals: the argument of `Core.Closure.Established`. -/
 def closure (d : Delivered) : Closure := d.nodes.map (·.node)

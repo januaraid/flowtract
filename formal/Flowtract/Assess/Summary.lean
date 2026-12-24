@@ -84,15 +84,15 @@ def externalInputs {sha : ByteArray → String} (b : Base sha) : List String :=
     ((b.nodes.flatMap (·.declaredDeps) ++ b.defective.flatMap (·.deps)).filter b.given.external).eraseDups
   else b.content.sources.filter b.given.external
 
-/-- 意味: クエリが読む（か、読まないとは分からない）テーブルの集まり。スキーマが要るのは、外部の入力の
-うち、ここにあるものだけである。 -/
+/-- 意味: クエリが読む（か、読まないとは分からない）テーブルの集まり。 -/
 def readTables (r : Result) : Std.HashSet String :=
   Lookup.setOf ((r.nodes.filter (·.sort != .test)).flatMap (·.reads))
 
-/-- 意味: スキーマが要るのに、宣言にもメタデータにも無い外部の入力テーブル。 -/
+/-- 意味: スキーマが要るのに、宣言にもメタデータにも無い外部の入力テーブル。変換は、読まれなくても、宣言された依存先なら
+スキーマを求める。 -/
 def withoutSchema {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
-  let read := readTables r
-  (externalInputs b).filter fun s => read.contains s && !b.project.schemas.contains s
+  let needed := Lookup.setOf ((r.nodes.filter (·.sort != .test)).flatMap fun n => n.reads ++ n.unread)
+  (externalInputs b).filter fun s => needed.contains s && !b.project.schemas.contains s
 
 /-- 意味: 診断の結果を集計する。テストとアサーションは、テーブルを作らないので、成果物の欠陥のほかは、妨げの件数に
 入れない。 -/
@@ -203,7 +203,7 @@ def Label.text : Label → String
   | .explanation => "meaning"
   | .counted => "counted"
   | .countedText =>
-    "nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. A name that is given to several nodes counts once there. tables: every table and view. finalTables: the tables and views no other table or view reads, or the one target. externalInputs, withoutSchema: declared inputs, and those a query reads and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure."
+    "nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. A name that is given to several nodes counts once there. tables: every table and view. finalTables: the tables and views no other table or view reads, or the one target. externalInputs, withoutSchema: declared inputs, and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure."
   | .defectiveNodes => "defectiveNodes"
   | .defects => "defects"
   | .defectsText =>

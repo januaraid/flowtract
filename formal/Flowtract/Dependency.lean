@@ -17,9 +17,9 @@ certificate and checks:
   as a dependency, the query that creates a table never refers to that table, and a node
   that is not incremental has no incremental query (legitimate reference to the state
   before the run vs cycle);
-* every declared dependency is referenced in SQL, and every non-self reference is
-  declared (no hidden / phantom dependency);
-* every declared dependency is a source or occurs **earlier** in `S` (cycles);
+* every non-self reference is declared (no hidden dependency). A declared dependency
+  that no SQL reads is accepted: it orders the execution (`unread_dependency_accepted`);
+* every declared dependency, read or not, is a source or occurs **earlier** in `S` (cycles);
 * every member of `S` other than the root is a declared dependency of a member of `S`
   (nothing added: a node the target does not depend on is not part of its closure).
 
@@ -179,8 +179,8 @@ inductive Reach (g : Graph) (root : String) : String → Prop
 /-- 意味: 一覧 `S` の中のノード `n` についての検査。作成のクエリの中の参照は、どれも一つに
 決まり、自分自身ではなく、宣言された依存先であること。増分クエリがあるのは種別が増分更新の
 ときで、かつそのときに限ること。増分クエリの中の参照は、どれも一つに決まり、自分自身（更新前の
-状態への参照）か、宣言された依存先であること。宣言された依存先は、どれもソースか `S` の中で
-より前にあり、どちらかのクエリが参照していること。
+状態への参照）か、宣言された依存先であること。宣言された依存先は、SQL が読むかどうかによらず、
+どれもソースか `S` の中でより前にあること。
 
 例: 種別が table のノードの SQL が自分自身を参照していれば不合格。種別が増分更新のノードの
 増分クエリが自分自身を参照するのは合格。 -/
@@ -198,9 +198,7 @@ def nodeOk (g : Graph) (S : List String) (n : String) : Bool :=
         match g.resolve r with
         | some x => x == n || node.declaredDeps.contains x
         | none => false)) &&
-    node.declaredDeps.all (fun d =>
-      (g.sources.contains d || (S.contains d && decide (S.idxOf d < S.idxOf n))) &&
-      node.allRefs.any (fun r => g.resolve r == some d))
+    node.declaredDeps.all (fun d => g.sources.contains d || (S.contains d && decide (S.idxOf d < S.idxOf n)))
 
 /-- 意味: 名前 `n` が、起点 `root` 自身であるか、一覧 `S` の中のどれかのノードが依存先として
 宣言している名前であること。最終テーブルが依存していないノードを一覧に混ぜていないかを
@@ -217,7 +215,7 @@ def neededIn (g : Graph) (root : String) (S : List String) (n : String) : Bool :
 /-- 意味: 最終テーブル `root` の依存先の一覧として出された `S`（依存先が先に来る順）を、
 グラフに照らして確かめる検査。ノード名と `S` に重複がないこと、`S` が `root` を含むこと、
 ソースの名前がノード名と重ならないこと、`S` の各ノードについて SQL の中の参照がすべて一つに
-決まり、宣言された依存と過不足なく対応し、依存先がソースか `S` の中でより前にあること
+決まり、宣言された依存先であること、宣言された依存先が、読まれないものも含めて、ソースか `S` の中でより前にあること
 （自分自身への参照は、増分更新のノードの増分クエリの中だけ。それは更新前の状態への参照で
 あり、依存ではない）、`S` の各ノードが `root` 自身か `S` の中のノードの
 依存先であること（`root` が依存していないノードを含まない）を確かめる。
@@ -243,8 +241,7 @@ structure Facts (g : Graph) (root : String) (S : List String) : Prop where
     (node.incrementalRefs = none → node.kind ≠ .incremental) ∧
     (∀ refs, node.incrementalRefs = some refs → node.kind = .incremental ∧
       ∀ r ∈ refs, ∃ x, g.resolve r = some x ∧ (x ≠ n → x ∈ node.declaredDeps)) ∧
-    (∀ d ∈ node.declaredDeps, (d ∈ g.sources ∨ (d ∈ S ∧ S.idxOf d < S.idxOf n)) ∧
-      ∃ r ∈ node.allRefs, g.resolve r = some d)
+    (∀ d ∈ node.declaredDeps, d ∈ g.sources ∨ (d ∈ S ∧ S.idxOf d < S.idxOf n))
   namesNodup : (g.nodes.map (·.name)).Nodup
   closureNodup : S.Nodup
 
@@ -268,8 +265,8 @@ theorem checkClosure_facts (g : Graph) (root : String) (S : List String)
   cases hf : g.find? n with
   | none => simp [nodeOk, hf] at hc
   | some node =>
-    simp only [nodeOk, hf, Bool.and_eq_true, List.all_eq_true, List.any_eq_true,
-      Bool.or_eq_true, List.contains_iff_mem, decide_eq_true_eq, beq_iff_eq] at hc
+    simp only [nodeOk, hf, Bool.and_eq_true, List.all_eq_true,
+      Bool.or_eq_true, List.contains_iff_mem, decide_eq_true_eq] at hc
     obtain ⟨⟨hrefs, hinc⟩, hdeps⟩ := hc
     refine ⟨node, rfl, fun r hr => ?_, fun hnone => ?_, fun refs hsome => ?_,
       fun d hd => hdeps d hd⟩
@@ -315,7 +312,7 @@ theorem edge_from_S {g : Graph} {root : String} {S : List String} (F : Facts g r
   obtain ⟨node', hf', _, _, _, hdeps⟩ := F.inS a ha
   rw [hf] at hf'
   cases hf'
-  exact (hdeps b hb).1
+  exact hdeps b hb
 
 theorem no_edge_from_source {g : Graph} {root : String} {S : List String} (F : Facts g root S)
     {a b : String} (ha : a ∈ g.sources) (he : Edge g a b) : False := by
@@ -450,7 +447,7 @@ theorem checkClosure_refs (g : Graph) (root : String) (S : List String)
   intro n hn
   obtain ⟨node, hf, hrefs, _, hinc, hdeps⟩ := F.inS n hn
   refine ⟨node, hf, fun hself => ?_, hrefs, hinc⟩
-  rcases (hdeps n hself).1 with hs | ⟨_, hlt⟩
+  rcases hdeps n hself with hs | ⟨_, hlt⟩
   · obtain ⟨hname, hmem⟩ := find?_name hf
     exact F.disjoint n hs node hmem hname
   · exact Nat.lt_irrefl _ hlt
@@ -586,6 +583,101 @@ theorem dependency_cycle_rejected (g : Graph) (root : String) (S : List String) 
 theorem checkClosure_unique_names (g : Graph) (root : String) (S : List String)
     (h : checkClosure g root S = true) : (g.nodes.map (·.name)).Nodup :=
   (checkClosure_facts g root S h).namesNodup
+
+theorem facts_checkClosure (g : Graph) (root : String) (S : List String) (F : Facts g root S) :
+    checkClosure g root S = true := by
+  simp only [checkClosure, Bool.and_eq_true, decide_eq_true_eq, List.contains_iff_mem,
+    List.all_eq_true, bne_iff_ne, ne_eq]
+  refine ⟨⟨⟨⟨⟨F.namesNodup, F.closureNodup⟩, F.root⟩, F.disjoint⟩, fun n hn => ?_⟩, fun n hn => ?_⟩
+  · obtain ⟨node, hf, hrefs, hnone, hsome, hdeps⟩ := F.inS n hn
+    simp only [nodeOk, hf, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, List.contains_iff_mem, decide_eq_true_eq]
+    refine ⟨⟨fun r hr => ?_, ?_⟩, hdeps⟩
+    · obtain ⟨x, hx, hne, hd⟩ := hrefs r hr
+      simp [hx, hne, hd]
+    · cases hi : node.incrementalRefs with
+      | none => simpa using hnone hi
+      | some refs =>
+        obtain ⟨hk, hr⟩ := hsome refs hi
+        simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true]
+        refine ⟨hk, fun r h => ?_⟩
+        obtain ⟨x, hx, hd⟩ := hr r h
+        by_cases he : x = n <;> simp_all
+  · simp only [neededIn, Bool.or_eq_true, beq_iff_eq, List.any_eq_true]
+    rcases F.needed n hn with h | ⟨m, hm, node, hf, hd⟩
+    · exact .inl h
+    · exact .inr ⟨m, hm, by simp [hf, hd]⟩
+
+/-- 意味: 依存グラフ `g` で、ノード `n` の依存先の宣言に `d` を加えたもの。SQL の中の参照は変えない。
+
+例: `mart.sales` に、SQL が読まない `ops.audit` への依存を書き足したグラフ。 -/
+def Graph.declare (g : Graph) (n d : String) : Graph :=
+  { g with nodes := g.nodes.map fun x => if x.name = n then { x with declaredDeps := d :: x.declaredDeps } else x }
+
+/-- 題名: 依存閉包の検査に通るなら、SQL が読まない依存先を宣言に加えても、それがソースか、閉包の中でそのノードより前にある限り、検査に通る
+
+**宣言だけして読まない依存先は、断る理由にならない。** 実行の順序のためだけに宣言した依存先を加えても、SQL の中の参照は
+変わらない。検査が宣言された依存先に求めるのは、ソースであるか、並びでそのノードより前にあることだけである。
+
+述べていないこと: 加えた依存先が閉包に無いとき。閉包は宣言された依存先のすべてを含むので、そのときは閉包のほうが変わる。
+
+変数:
+* `g` — 公式のコンパイル結果から得た依存グラフ。例: ノード `mart.sales`、`ops.audit` とソース `raw.orders` のグラフ
+* `root` — 検証の対象である最終テーブルの名前。例: `mart.sales`
+* `S` — 検査に合格した依存先の一覧（依存先が先に来る順）。例: `ops.audit`、`mart.sales`
+* `n` — 依存先の宣言を加えるノードの名前。例: `mart.sales`
+* `d` — 加える依存先の名前。例: `ops.audit` -/
+theorem unread_dependency_accepted (g : Graph) (root : String) (S : List String) (h : checkClosure g root S = true)
+    (n d : String) (hd : d ∈ g.sources ∨ (d ∈ S ∧ S.idxOf d < S.idxOf n)) :
+    checkClosure (g.declare n d) root S = true := by
+  have F := checkClosure_facts g root S h
+  let up (x : Node) : Node := if x.name = n then { x with declaredDeps := d :: x.declaredDeps } else x
+  have name (x : Node) : (up x).name = x.name := by simp only [up]; split <;> rfl
+  have grow (x : Node) : ∀ t ∈ x.declaredDeps, t ∈ (up x).declaredDeps := by
+    intro t ht; simp only [up]; split
+    · exact List.mem_cons_of_mem _ ht
+    · exact ht
+  have names : (g.declare n d).nodes.map (·.name) = g.nodes.map (·.name) := by
+    show (g.nodes.map up).map _ = _
+    rw [List.map_map]; exact List.map_congr_left fun x _ => name x
+  have find (m : String) : (g.declare n d).find? m = (g.find? m).map up := by
+    show (g.nodes.map up).find? _ = _
+    rw [List.find?_map]
+    simp only [Function.comp_def, name]; rfl
+  have resolve (r : String) : (g.declare n d).resolve r = g.resolve r := by
+    have : (g.declare n d).candidates r = g.candidates r := by
+      show ((g.nodes.map up).filter _).map _ ++ _ = _
+      rw [List.filter_map, List.map_map]
+      have e : ((fun nd : Node => nd.name == r || nd.aliases.contains r) ∘ up) = fun nd => nd.name == r || nd.aliases.contains r := by
+        funext x; simp only [Function.comp_apply, up]; split <;> rfl
+      rw [e]; exact congrArg (· ++ _) (List.map_congr_left fun x _ => name x)
+    unfold Graph.resolve; rw [this]
+  refine facts_checkClosure _ _ _ ⟨fun m hm => ?_, F.root, ?_, fun m hm => ?_, names ▸ F.namesNodup, F.closureNodup⟩
+  · rcases F.needed m hm with h | ⟨k, hk, node, hf, hx⟩
+    · exact .inl h
+    · exact .inr ⟨k, hk, up node, by rw [find, hf]; rfl, grow node _ hx⟩
+  · intro s hs nd hnd
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hnd
+    exact fun e => F.disjoint s hs x hx ((name x).symm.trans e)
+  · obtain ⟨node, hf, hrefs, hnone, hsome, hdeps⟩ := F.inS m hm
+    have hs : (up node).sqlRefs = node.sqlRefs ∧ (up node).incrementalRefs = node.incrementalRefs ∧ (up node).kind = node.kind := by
+      simp only [up]; split <;> exact ⟨rfl, rfl, rfl⟩
+    refine ⟨up node, by rw [find, hf]; rfl, ?_, ?_, ?_, ?_⟩
+    · rw [hs.1]; intro r hr
+      obtain ⟨x, h1, h2, h3⟩ := hrefs r hr
+      exact ⟨x, by rw [resolve, h1], h2, grow node x h3⟩
+    · rw [hs.2.1, hs.2.2]; exact hnone
+    · rw [hs.2.1, hs.2.2]; intro refs hr
+      refine ⟨(hsome refs hr).1, fun r h => ?_⟩
+      obtain ⟨x, h1, h2⟩ := (hsome refs hr).2 r h
+      exact ⟨x, by rw [resolve, h1], fun hx => grow node x (h2 hx)⟩
+    · intro t ht
+      simp only [up] at ht
+      split at ht
+      · rename_i hn
+        rcases List.mem_cons.1 ht with rfl | ht
+        · rwa [← hn, (find?_name hf).1] at hd
+        · exact hdeps t ht
+      · exact hdeps t ht
 
 /-! ### Examples
 

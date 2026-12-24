@@ -170,10 +170,9 @@ theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → (∀ n �
 structure NodeFacts (ds : Descriptors) (rs : List Response) (f : Fixed) (env : GoogleSql.Tree.Env) (g : Graph) (x : Mentioned) (d : Done) : Prop where
   raw : d.raw = x.node
   sql : d.sql = x.sql
-  tables : d.tables.map (·.table) = x.node.declaredDeps.filter (¬ f.external.contains ·)
+  tables : d.tables.map (·.table) = (x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains
   origin : Answers ds rs f.contracts env d.tables d.raw.name d.sql d.stmt
   reads : ∀ t ∈ d.reads, t ∈ x.names.filterMap g.resolve
-  called : ∀ n ∈ x.node.declaredDeps, n ∈ f.external → ∃ c ∈ d.calls, c.fn = n ∨ c.model = some n
   columns : d.columns = d.stmt.output.map (·.1)
   usable : nameFault? d.columns = none
 
@@ -237,25 +236,16 @@ theorem nodeStep_facts {ds : Descriptors} {rs : List Response} {f : Fixed} {g : 
           split at h
           · cases h
           · rename_i hreads
-            split at h
-            · cases h
-            · rename_i hcalled
-              cases h
-              refine ⟨env_add _ _ _ _, .inr ⟨_, rfl, rfl, rfl, ?_, ?_, ?_, ?_, (conv_columns h2).1, h3⟩⟩
-              · simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hdeps
-                exact found_tables _ hdeps
-              · obtain ⟨-, he⟩ := request_entry hr
-                obtain ⟨resp, hf, hrep, hd⟩ := answerOf_some hans
-                exact ⟨r, resp, payload, m, hr, hf, hrep, he ▸ hd, h1⟩
-              · intro t ht
-                simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hreads
-                simpa using hreads t (List.mem_eraseDups.1 ht)
-              · intro n hn hx
-                have := List.find?_eq_none.1 hcalled n hn
-                simp only [List.contains_iff_mem, hx, Bool.and_eq_true, true_and, Bool.not_eq_eq_eq_not, Bool.not_true, Bool.not_eq_false,
-                  List.any_eq_true, Bool.or_eq_true, decide_eq_true_eq] at this
-                obtain ⟨c, hc, h⟩ := this
-                exact ⟨c, List.mem_eraseDups.2 hc, h⟩
+            cases h
+            refine ⟨env_add _ _ _ _, .inr ⟨_, rfl, rfl, rfl, ?_, ?_, ?_, (conv_columns h2).1, h3⟩⟩
+            · simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hdeps
+              exact found_tables _ hdeps
+            · obtain ⟨-, he⟩ := request_entry hr
+              obtain ⟨resp, hf, hrep, hd⟩ := answerOf_some hans
+              exact ⟨r, resp, payload, m, hr, hf, hrep, he ▸ hd, h1⟩
+            · intro t ht
+              simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hreads
+              simpa using hreads t (List.mem_eraseDups.1 ht)
 
 theorem conv_nodes {D : GoogleSql.Tree.Decls} {nodes : List GoogleSql.Tree.Node} {target : String} {cl : Closure}
     (h : GoogleSql.Tree.Pipeline.conv D nodes target = .ok cl) : GoogleSql.Tree.nodesConv D D.core [] nodes = .ok cl := by
@@ -349,7 +339,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
       d.target = f.static.tr.name ∧ d.inputs = f.static.sources ∧ d.nodes.map (·.name) = f.static.tr.closure ∧
       d.Checked ∧ GoogleSql.Tree.Pipeline.conv (d.treeDecls f.contracts) d.trees d.target = .ok d.closure ∧
       ∀ n ∈ d.nodes, ∃ x ∈ mentioned, ∃ e : Done, NodeFacts ds i.responses f (d.treeDecls f.contracts).env (graphOf sha (checkedContent f) mentioned) x e ∧
-        n.name = e.raw.name ∧ n.view = (e.raw.kind == .view) ∧ n.kind = Adapter.kindName e.raw.kind ∧ n.stmt = e.stmt ∧ n.reads = e.reads ∧ n.calls = e.calls ∧
+        n.name = e.raw.name ∧ n.view = (e.raw.kind == .view) ∧ n.kind = Adapter.kindName e.raw.kind ∧ n.stmt = e.stmt ∧ n.dependencies = e.raw.declaredDeps ∧ n.reads = e.reads ∧ n.calls = e.calls ∧
           ∀ k, k < n.columns.length → (n.columns.map (·.1))[k]? = some (e.columns[k]?.getD "") := by
   unfold run at h
   split at h
@@ -414,7 +404,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         have := congrArg (fun l => (l[k]?).map (·.2)) (GoogleSql.Tree.nodesConv_names _ hconv').1
                         simpa [Done.node, hk, hlen'] using this
                       rw [List.getElem_zipWith]
-                      exact ⟨rfl, hv, rfl, rfl, rfl, rfl, fun j hj => coreNode_names j hj⟩
+                      exact ⟨rfl, hv, rfl, rfl, rfl, rfl, rfl, fun j hj => coreNode_names j hj⟩
                   · cases hfin
 
 /-- What a run delivers is put together from its phases. -/
@@ -601,7 +591,7 @@ theorem step_columns : ∀ n ∈ d.nodes, n.columns.map (·.1) = n.stmt.output.m
     n.stmt.output.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok (n.columns.map (·.2)) := by
   obtain ⟨f, ds, me, hf, -, -, -, -, -, -, -, hconv, hn⟩ := run_facts (step_done h)
   intro n hn'
-  obtain ⟨x, -, e, hN, -, -, -, e4, -, -, e7⟩ := hn n hn'
+  obtain ⟨x, -, e, hN, -, -, -, e4, -, -, -, e7⟩ := hn n hn'
   obtain ⟨k, hk⟩ := List.getElem?_of_mem hn'
   obtain ⟨y, cols, r, D', h1, h2, h3⟩ := nodesConv_columns (conv_nodes hconv) k ⟨n.name, n.view, n.stmt⟩ (by simp [Delivered.trees, hk])
   have hy : y = n.node := by simpa [Delivered.closure, hk, eq_comm] using h1
@@ -638,19 +628,21 @@ theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ isI
   rw [← hc] at h1 h2
   exact ⟨fun c hc => h1 _ (List.mem_map_of_mem hc), by simpa [List.map_map, Function.comp_def] using h2⟩
 
+/-- An external input, or a node before the node `n`. -/
+private def isPlaced (d : Delivered) (n t : String) : Prop :=
+  t ∈ d.inputs.map (·.table) ∨ (t ∈ d.nodes.map (·.name) ∧ (d.nodes.map (·.name)).idxOf t < (d.nodes.map (·.name)).idxOf n)
+
 /-- What is known of the node of the artifact a delivered node comes from. -/
 theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading.report = some rep ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ n.view = (raw.kind == .view) ∧
-      n.kind = Adapter.kindName raw.kind ∧ raw.incremental = none ∧ ∃ sql tables, raw.compiledSql = some sql ∧
+      n.kind = Adapter.kindName raw.kind ∧ raw.incremental = none ∧ n.dependencies = raw.declaredDeps ∧ ∃ sql tables, raw.compiledSql = some sql ∧
         Answers ds i.responses cs (d.treeDecls cs).env tables n.name sql n.stmt ∧
-        (∀ t ∈ n.reads, t ∈ tables.map (·.table)) ∧ ∀ t, (t ∈ tables.map (·.table) ↔ t ∈ raw.declaredDeps ∧
-          (t ∈ d.inputs.map (·.table) ∨ (t ∈ d.nodes.map (·.name) ∧ (d.nodes.map (·.name)).idxOf t < (d.nodes.map (·.name)).idxOf n.name))) ∧
-          (t ∈ raw.declaredDeps → t ≠ n.name ∧
-            (t ∈ tables.map (·.table) ∨ (isExternal cs t = true ∧ ∃ c ∈ n.calls, c.fn = t ∨ c.model = some t))) := by
+        (∀ t ∈ n.reads, t ∈ tables.map (·.table)) ∧ (∀ t ∈ tables.map (·.table), t ∈ raw.declaredDeps ∧ isPlaced d n.name t) ∧
+          ∀ t ∈ raw.declaredDeps, t ≠ n.name ∧ (isPlaced d n.name t ∨ isExternal cs t = true) := by
   obtain ⟨f, ds, me, hf, hds, hm, hc, h1, h2, h3, -, -, hn⟩ := run_facts (step_done h)
   refine ⟨_, ds, _, hf.delivered, hf.report, hds, hf.contracts, fun n hn' => ?_⟩
-  obtain ⟨x, hx, e, hN, e1, e2, e3, e4, e5, e6, -⟩ := hn n hn'
+  obtain ⟨x, hx, e, hN, e1, e2, e3, e4, e8, e5, -, -⟩ := hn n hn'
   obtain ⟨m1, m2, m3⟩ := hf.nodes (x.node, x.sql) (hm ▸ List.mem_map.2 ⟨x, hx, rfl⟩)
   dsimp only at m1 m2 m3
   obtain ⟨-, -, -, -, -, -, -, -, hcons, -, hcl, -, -, hsrc⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
@@ -669,18 +661,18 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
     rw [show f.static.tr.sources = Adapter.closureSources f.static.content f.static.tr.closure from hsrc]
     refine List.mem_eraseDups.2 (List.mem_filter.2 ⟨List.mem_flatMap.2 ⟨_, hnC, hdeps ▸ ht⟩, ?_⟩)
     simp [Adapter.Content.external, hs.1, hs.2]
-  have ext : ∀ t ∈ f.external, t ∉ f.static.tr.closure := by
-    intro t ht hC
-    have := (hf.external t ht).1
-    rw [show f.static.tr.sources = Adapter.closureSources f.static.content f.static.tr.closure from hsrc] at this
-    have := (List.mem_filter.1 (List.mem_eraseDups.1 this)).2
-    have hno : t ∉ f.static.content.names := by simp only [Adapter.Content.external, Bool.and_eq_true] at this; simpa using this.2
-    exact hno (c3 t hC).1
-  have htab : ∀ t, t ∈ e.tables.map (·.table) ↔ t ∈ x.node.declaredDeps ∧ t ∉ f.external := by simp [hN.tables]
-  refine ⟨x.node, m1, hname.symm, by rw [e2, hN.raw], by rw [e3, hN.raw], m3, x.sql, e.tables, m2, ?_, ?_, fun t => ⟨?_, ?_⟩⟩
+  have placed : ∀ t ∈ x.node.declaredDeps, t ∉ f.external → isPlaced d n.name t := by
+    intro t ht hx
+    unfold isPlaced
+    rw [h2, h3, hf.sources, hname]
+    rcases place t ht with hp | hp
+    · exact .inr hp
+    · exact .inl (List.mem_filter.2 ⟨source t ht hp, by simpa using hx⟩)
+  refine ⟨x.node, m1, hname.symm, by rw [e2, hN.raw], by rw [e3, hN.raw], m3, by rw [e8, hN.raw], x.sql, e.tables, m2, ?_, ?_, fun t ht => ?_, fun t ht => ⟨fun he => ?_, ?_⟩⟩
   · rw [e1, e4, ← hN.sql]; exact hN.origin
   · intro t ht
-    obtain ⟨r, hr, hrt⟩ := List.mem_filterMap.1 (hN.reads t (e5 ▸ ht))
+    have hread := hN.reads t (e5 ▸ ht)
+    obtain ⟨r, hr, hrt⟩ := List.mem_filterMap.1 hread
     obtain ⟨node, hg, hrefs, -⟩ := (Dependency.checkClosure_facts _ _ _ hc).inS _ hnC
     have hmeN : (me.map (·.node.name)).Nodup := by
       have : me.map (·.node.name) = f.static.tr.closure := by rw [← hf.names, ← hm]; simp
@@ -698,33 +690,22 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
     rw [hnode.2] at hrefs
     obtain ⟨y, hy, -, hyd⟩ := hrefs r hr
     rw [hy] at hrt; cases hrt
-    rw [hN.tables, ← hnode.1]; exact hyd
-  · rw [htab, h2, h3, hf.sources, hname]
-    constructor
-    · rintro ⟨ht, hx⟩
-      refine ⟨ht, ?_⟩
-      rcases place t ht with hp | hp
-      · exact .inr hp
-      · exact .inl (List.mem_filter.2 ⟨source t ht hp, by simpa using hx⟩)
-    · rintro ⟨ht, hp⟩
-      refine ⟨ht, fun hx => ?_⟩
-      rcases hp with hp | hp
-      · simpa [hx] using (List.mem_filter.1 hp).2
-      · exact ext t hx hp.1
-  · intro ht
-    refine ⟨fun he => ?_, ?_⟩
-    · rcases place t ht with hp | hp
-      · rw [he, hname] at hp; exact Nat.lt_irrefl _ hp.2
-      · exact hp.2 (he ▸ hname ▸ (c3 _ hnC).1)
-    by_cases hx : t ∈ f.external
-    · exact .inr ⟨(hf.external t hx).2, e6 ▸ hN.called t ht hx⟩
-    · exact .inl ((htab t).2 ⟨ht, hx⟩)
+    rw [hN.tables, ← hnode.1]; exact List.mem_filter.2 ⟨hyd, List.contains_iff_mem.2 hread⟩
+  · rw [hN.tables] at ht
+    have ht := List.mem_filter.1 (List.mem_filter.1 ht).1
+    exact ⟨ht.1, placed t ht.1 (by simpa using ht.2)⟩
+  · rcases place t ht with hp | hp
+    · rw [he, hname] at hp; exact Nat.lt_irrefl _ hp.2
+    · exact hp.2 (he ▸ hname ▸ (c3 _ hnC).1)
+  · by_cases hx : t ∈ f.external
+    · exact .inr (hf.external t hx).2
+    · exact .inl (placed t ht hx)
 
 /-- **Every tree is the reading of the answer to the request made of the compiled SQL of this run.**
 
 題名: 渡された変換のどのノードの解析木も、成果物にあるそのノードのコンパイル済み SQL から作った要求への答えを読んだものである
 
-要求は、その SQL と、宣言された依存先の表と、プロジェクトの契約とから作る。
+要求は、その SQL と、宣言された依存先の表のうち SQL が名前を挙げるものと、プロジェクトの契約とから作る。
 
 述べていないこと: 解析器の答えが、その SQL を正しく解決したものであること。
 
@@ -747,16 +728,16 @@ theorem step_origin : ∃ rep ds cs, i.reading.report = some rep ∧
         Answers ds i.responses cs (d.treeDecls cs).env tables n.name sql n.stmt := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
-  obtain ⟨raw, a1, a2, a3, -, -, sql, tables, a4, a5, -, a6⟩ := hn n hn'
-  exact ⟨raw, a1, a2, a3, sql, tables, a4, fun t ht => ((a6 _).1.1 (List.mem_map_of_mem ht)).1, a5⟩
+  obtain ⟨raw, a1, a2, a3, -, -, -, sql, tables, a4, a5, -, a6, -⟩ := hn n hn'
+  exact ⟨raw, a1, a2, a3, sql, tables, a4, fun t ht => (a6 _ (List.mem_map_of_mem ht)).1, a5⟩
 
-/-- 題名: 渡された変換のどのノードも、成果物が依存先と宣言した表だけを読み、宣言された依存先は、ノード自身ではなく、並びでそのノードより前にある
+/-- 題名: 渡された変換のどのノードも、成果物が依存先と宣言した表だけを読み、宣言された依存先は、読まないものも含めて変換に載り、ノード自身ではなく、並びでより前にあるか、外部の入力か、契約が名前を挙げる外部の処理である
 
-読む表は、どれも宣言されている。SQL が読むかどうかによらず、宣言された依存先は、外部の入力か、並びでより前にあるノードか、呼んでいる外部の処理のどれかである。外部の処理（モデルやルーチンのように表でないもの）は、
-契約が名前を挙げていて、そのノードの問い合わせが実際に呼んでいるものに限る。どのノードも、自分自身を依存先に持たず、自分自身を
+読む表は、どれも宣言されている。SQL が読むかどうかによらず、宣言された依存先は、外部の入力か、並びでより前にあるノードか、契約が名前を挙げる外部の処理（モデルやルーチンのように表でないもの）のどれかである。読まない依存先も
+変換の結果に載る（`Delivered.unread`）。どのノードも、自分自身を依存先に持たず、自分自身を
 読まない。
 
-述べていないこと: SQL の中の、解析器が答えに載せない参照。成果物の宣言が、実際のプロジェクトの依存を正しく表していること。順序だけの依存は、
+述べていないこと: SQL の中の、解析器が答えに載せない参照。問い合わせが、宣言された依存先を実際に読むか呼ぶこと。成果物の宣言が、実際のプロジェクトの依存を正しく表していること。順序だけの依存は、
 `ordering` に別に載る。更新前の自分の表を読む増分更新のノードは、変換が受け付けない（`step_closure`）。
 
 変数:
@@ -768,23 +749,18 @@ theorem step_origin : ∃ rep ds cs, i.reading.report = some rep ∧
 * `cs` — 渡された契約の全体
 * `n` — 変換したノード
 * `raw` — 成果物から読み取った、同じ名前のノード
-* `t` — 名前
-* `c` — ノードが呼ぶ、契約のある相手 -/
+* `t` — 名前 -/
 theorem step_reads_declared : ∃ rep cs, i.reading.report = some rep ∧ contractsOf sha i = .ok cs ∧
-    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
+    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ n.dependencies = raw.declaredDeps ∧
       (∀ t ∈ n.reads, t ∈ raw.declaredDeps ∧ (t ∈ d.inputs.map (·.table) ∨
         (t ∈ d.nodes.map (·.name) ∧ (d.nodes.map (·.name)).idxOf t < (d.nodes.map (·.name)).idxOf n.name))) ∧
       ∀ t ∈ raw.declaredDeps, t ≠ n.name ∧ (t ∈ d.inputs.map (·.table) ∨
         (t ∈ d.nodes.map (·.name) ∧ (d.nodes.map (·.name)).idxOf t < (d.nodes.map (·.name)).idxOf n.name) ∨
-        (isExternal cs t = true ∧ ∃ c ∈ n.calls, c.fn = t ∨ c.model = some t)) := by
+        isExternal cs t = true) := by
   obtain ⟨rep, ds, cs, -, h2, -, h4, hn⟩ := node_facts h
   refine ⟨rep, cs, h2, h4, fun n hn' => ?_⟩
-  obtain ⟨raw, a1, a2, -, -, -, sql, tables, -, -, a5, a6⟩ := hn n hn'
-  refine ⟨raw, a1, a2, fun t ht => (a6 t).1.1 (a5 t ht), fun t ht => ?_⟩
-  refine ⟨((a6 t).2 ht).1, ?_⟩
-  rcases ((a6 t).2 ht).2 with h | h
-  · exact ((a6 t).1.1 h).2.imp id .inl
-  · exact .inr (.inr h)
+  obtain ⟨raw, a1, a2, -, -, -, a7, sql, tables, -, -, a5, a6, a8⟩ := hn n hn'
+  exact ⟨raw, a1, a2, a7, fun t ht => a6 t (a5 t ht), fun t ht => ⟨(a8 t ht).1, or_assoc.1 (a8 t ht).2⟩⟩
 
 /-- 題名: 渡された変換の対象とノードは、成果物の読み取りが決めた対象とその依存閉包で、依存先が先に並び、どれも対応範囲の中にある
 

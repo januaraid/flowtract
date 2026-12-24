@@ -479,6 +479,7 @@ def jsonItems (doc : Json) : ItemKind → Option (List Json)
   | .outsidePremises => (doc.get? "outsidePremises").bind Json.items?
   | .unusedContracts => (doc.get? "contracts").bind fun a => (a.get? "notCalled").bind Json.items?
   | .ordering => (doc.get? "ordering").bind fun a => (a.get? "dependencies").bind Json.items?
+  | .unreadDependencies => (doc.get? "ordering").bind fun a => (a.get? "unread").bind Json.items?
 
 /-- The lines of a section appear in the text report one after another. -/
 theorem section_lines (i : Input) (g : Origin) (r : Report) (s : TextSection)
