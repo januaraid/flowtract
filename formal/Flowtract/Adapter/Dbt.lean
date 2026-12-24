@@ -80,8 +80,8 @@ model) or an operation can write a table it is not a declared dependency of; suc
 not analysed in E1. A target is not refused for that (owner decision 2026-12-13, seventh
 directive): that nothing outside the closure interferes is an outside premise
 (`Flowtract.Adapter.outsidePremises`), and for a named target the report lists, as
-information, every node outside the target's closure that is not a supported node
-(`Flowtract.Adapter.outsideUnanalysed`). The `on-run-start` / `on-run-end` hooks of a
+information, every node outside the target's closure that is not a supported node, and the SQL
+the supported ones run beside their query (`Flowtract.Adapter.outsideUnanalysed`). The `on-run-start` / `on-run-end` hooks of a
 project are treated as processing outside the closure, and that they do not interfere is
 an outside confirmation (owner decision 2026-12-13, eighth directive). A real artifact with `on-run-start` /
 `on-run-end` hooks was examined (dbt-core 1.12.8, Windows): the hooks are entries of

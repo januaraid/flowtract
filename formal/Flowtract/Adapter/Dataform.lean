@@ -50,8 +50,8 @@ document has no format version; the only identification of its form is
   the same whether the next run is a full refresh or not, and it holds both queries. A
   run with `--full-refresh` rebuilds an incremental table from `query` (the creation
   query); this is what the model takes as the full refresh. Statements run around the
-  query (`preOps`, `postOps`, …) make the table unsupported, so no SQL that only a full
-  refresh runs is left unread for a supported table.
+  query (`preOps`, `postOps`, …) are delivered per kind of run (`runsOf`): a full refresh sends
+  those of the creation.
 * **Unusable (exit code 3)**: the document is not an object, `graphErrors` is not empty
   (the compiler reported errors: the document does not describe a pipeline that compiles),
   a key that is read has an unexpected type or a required one is missing, `type` and `enumType` disagree, a name is missing, a `query` or
@@ -66,13 +66,14 @@ dependencies of each action's own definition. An operation, or a pre/post operat
 another table, can write a table it is not a declared dependency of; the SQL of such
 actions is not analysed in E1, so which tables they write is not known. For a named
 target the report lists every action outside the target's closure that is not a
-supported table (`Flowtract.Adapter.outsideUnanalysed`) as information; the target is not
+supported table, and the SQL the others run beside their query
+(`Flowtract.Adapter.outsideUnanalysed`), as information; the target is not
 refused for it. That nothing outside the closure writes the tables of the closure is an
 outside premise of every verification result (`Flowtract.TrustBoundary`). Statements that
 are part of the processing of a table of the closure itself (`preOps`, `postOps`,
-`incrementalPreOps`, `incrementalPostOps`) make that table — and so the target —
-unsupported (`table_unknown_or_feature_unsupported`,
-`Flowtract.Adapter.declared_unsupported_rejected`).
+`incrementalPreOps`, `incrementalPostOps`) are delivered with that table, word for word and in
+their order (`RawNode.runs`, `sends_written`); the translation refuses a node that sends more
+than its query (`Flowtract.Translate.checkKinds_queryOnly`), so they are never set aside.
 -/
 
 namespace Flowtract.Adapter.Dataform
@@ -836,11 +837,11 @@ key is reported — so no verification that has it in the closure is established
 成立しない。
 
 変数:
-* `t` — `tables` の要素。例: `preOps` を持つテーブル
-* `k` — そのキー。例: `preOps`
-* `v` — その値。例: `["DECLARE …"]`
-* `f` — キーの表にある、そのキーの定義（あれば）。例: 既定値 `[]` の機能
-* `defaults` — 機能が使われていないことを表す値の一覧。例: `[]` -/
+* `t` — `tables` の要素。例: 実行しないと宣言されたテーブル
+* `k` — そのキー。例: `disabled`
+* `v` — その値。例: `true`
+* `f` — キーの表にある、そのキーの定義（あれば）。例: 既定値 `false` の機能
+* `defaults` — 機能が使われていないことを表す値の一覧。例: `false` -/
 theorem table_unknown_or_feature_unsupported (t : Json) (k : String) (v : Json)
     (hkv : (k, v) ∈ t.fields)
     (h : findField (fieldsFor (kindOf t)) k = none ∨

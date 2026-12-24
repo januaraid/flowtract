@@ -371,7 +371,7 @@ def targetNotes (named : Bool) (t : Option TargetReport) : List String :=
     | some tr =>
       (if tr.outside.isEmpty then [] else
         [ "NOT ANALYSED: " ++ toString (tr.outside.map (·.1)).eraseDups.length ++
-          " node(s) outside the closure of the target are not supported nodes (operations, hooks, tests, nodes with declared features without formal meaning; listed in target.notAnalysed). Their SQL is not analysed: whether one of them writes a table of the closure is not known. This is information, not a rejection: that nothing outside the closure interferes with its tables is an outside premise (outsidePremises). The closure follows the declared dependencies of the tables' own definitions only." ]) ++
+          " node(s) outside the closure of the target are not supported nodes or run SQL beside their query (operations, hooks, tests, nodes with declared features without formal meaning, statements before and after a query; listed in target.notAnalysed). That SQL is not analysed: whether one of them writes a table of the closure is not known. This is information, not a rejection: that nothing outside the closure interferes with its tables is an outside premise (outsidePremises). The closure follows the declared dependencies of the tables' own definitions only." ]) ++
       (if tr.sameBranches.isEmpty then [] else
         [ "SAME COMPILED CODE IN BOTH COMPILE RESULTS: " ++ ", ".intercalate tr.sameBranches ++
           " (incremental model(s) in the closure of the target; listed in target.sameBranches). This is legitimate for a model without an is_incremental() branch. Otherwise the second compile result was not compiled in the incremental state, and the query read as the incremental query is not the one that runs; which compile result is of which state is the caller's statement and is not checked." ])
@@ -415,7 +415,7 @@ sees, what the exit code does not cover.
 ないこと。
 
 例: 対象を指定し、閉包の外に対応していないノードが 13 個あるとき、文は「…13 node(s) outside the
-closure of the target are not supported nodes and were NOT analysed…」を含む。 -/
+closure of the target are not supported nodes or run SQL beside their query, which was NOT analysed…」を含む。 -/
 def ReadReport.deliveredMessage (rep : ReadReport) : String :=
   readingOnlySentence ++
   (match rep.targetNamed, rep.target with
@@ -423,7 +423,7 @@ def ReadReport.deliveredMessage (rep : ReadReport) : String :=
       "The compiled artifacts were read; nothing the reading can see puts the closure of the target outside the supported range (the SQL was not analysed)." ++
       (if tr.outside.isEmpty then "" else
         " " ++ toString (tr.outside.map (·.1)).eraseDups.length ++
-        " node(s) outside the closure of the target are not supported nodes and were NOT analysed (target.notAnalysed): whether one of them writes a table of the closure is not known.") ++
+        " node(s) outside the closure of the target are not supported nodes or run SQL beside their query, which was NOT analysed (target.notAnalysed): whether one of them writes a table of the closure is not known.") ++
       (if tr.sameBranches.isEmpty then "" else
         " " ++ toString tr.sameBranches.length ++
         " incremental model(s) of the closure have the same compiled code in both compile results (target.sameBranches): legitimate for a model without an is_incremental() branch; otherwise the second compile result was not compiled in the incremental state, which is the caller's statement and is not checked.")

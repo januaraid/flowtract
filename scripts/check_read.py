@@ -167,6 +167,12 @@ def check_dataform(r, real):
         check(n["createSql"] == t["query"], f"dataform: createSql of {n['name']} is the artifact's query")
         check(n["createSqlSha256"] == hashlib.sha256(t["query"].encode("utf-8")).hexdigest(), f"dataform: createSqlSha256 of {n['name']}")
         check(sorted(n["declaredDeps"]) == sorted(name(d) for d in t.get("dependencyTargets", [])), f"dataform: declared dependencies of {n['name']}")
+        # the SQL around the query arrives as the file wrote it, in its order, for the run it belongs to
+        for state, before, after in (("create", "preOps", "postOps"), ("incremental", "incrementalPreOps", "incrementalPostOps")):
+            if "incrementalQuery" not in t and state == "incremental":
+                before, after = "preOps", "postOps"
+            texts = [p["text"] for job in n["runs"][state] for p in job if p["piece"] == "sql"]
+            check(texts == t.get(before, []) + t.get(after, []), f"dataform: the SQL around the query of {n['name']} ({state}) is the artifact's")
         if "incrementalQuery" in t:
             incremental += 1
             inc = n["incremental"] or {}
@@ -176,9 +182,9 @@ def check_dataform(r, real):
             check((written == "" and not key) or (written and json.loads(written) == key), f"dataform: unique key of {n['name']} as written")
         else:
             check(n["incremental"] is None, f"dataform: {n['name']} has no incremental part")
-    predicates = nodes.get(P + "mart.events_merge_predicates") or {}
-    check(predicates.get("kindSupported") is True and predicates.get("supported") is False,
-          "dataform: mart.events_merge_predicates has a supported kind and is not a supported node (incrementalPredicates)")
+    disabled = nodes.get(P + "mart.disabled_table") or {}
+    check(disabled.get("kindSupported") is True and disabled.get("supported") is False,
+          "dataform: mart.disabled_table has a supported kind and is not a supported node (disabled)")
     files = check_files("dataform", report, {"compiled": path})
     print(f"  {len(actions)} actions, {len(graph['tables'])} tables ({incremental} incremental), {files} artifact file(s) compared")
 
@@ -223,7 +229,15 @@ def check_dbt(r, real):
         n = by_id[uid]
         check(n["createSql"] == m.get("compiled_code"), f"dbt: createSql of {uid} is compiled_code of the creation manifest")
         # the naming rule: a node is named as the report names it, a source database.schema.identifier
-        deps = [sources[d] if d in sources else by_id[d]["name"] if d in by_id else d for d in m["depends_on"].get("nodes", [])]
+        # (an ephemeral model has no table: what it reads is read by the model that uses it)
+        def names(ids):
+            for d in ids:
+                e = mc["nodes"].get(d, {})
+                if e.get("config", {}).get("materialized") == "ephemeral":
+                    yield from names(e["depends_on"].get("nodes", []))
+                else:
+                    yield sources[d] if d in sources else by_id[d]["name"] if d in by_id else d
+        deps = list(dict.fromkeys(names(m["depends_on"].get("nodes", []))))
         check(sorted(n["declaredDeps"]) == sorted(deps), f"dbt: declared dependencies of {uid}")
         # member order: the declared columns arrive in the order of the file
         check([c["name"] for c in n["columns"]] == list(m.get("columns", {})), f"dbt: declared columns of {uid} in the order of the manifest")
@@ -270,13 +284,13 @@ def check_targets(r, real):
         t = (doc or {}).get("report", {}).get("target") if code == 0 else None
         check(t is not None and {P + "mart.customer_revenue", P + "mart.valid_orders", P + "staging.stg_customers"} == set(t["closure"]),
               f"{fw}: target mart.customer_revenue (a table over another final table) is delivered with its closure (got {code})")
-        for name, kind in [("staging.order_events_log", "append"), ("mart.orders_current", "mergeByKey")]:
+        for name, kind in [("staging.order_events_log", "append"), ("mart.orders_current", "mergeByKey"), ("mart.events_insert_overwrite", "byStatement")]:
             code, doc = target(P + name)
             node = [n for n in (doc or {}).get("report", {}).get("nodes", []) if n["name"] == P + name] if code == 0 else []
             check(len(node) == 1 and node[0]["incremental"] and node[0]["incremental"]["method"]["kind"] == kind,
                   f"{fw}: incremental target {name} is delivered as {kind} (got {code})")
-        code, doc = target(P + "mart.events_insert_overwrite")
-        check(code == 4 and doc and doc["outcome"] == "unsupported", f"{fw}: target mart.events_insert_overwrite is unsupported (got {code})")
+        code, doc = target(P + {"dataform": "mart.disabled_table", "dbt": "mart.events_microbatch"}[fw])
+        check(code == 4 and doc and doc["outcome"] == "unsupported", f"{fw}: a target with a setting outside the supported range is unsupported (got {code})")
         code, doc = target(P + "mart.no_such_table")
         check(code == 3, f"{fw}: an unknown target is unusable input (got {code})")
         code, doc = target("valid_orders")

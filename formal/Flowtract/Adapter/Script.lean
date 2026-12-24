@@ -20,8 +20,15 @@ writes the update statement as the tool does (`UpdateStatement.jobs`).
   the statements inside its script without the comparison and without `EXECUTE IMMEDIATE`.
 * **Names of intermediate tables** contain a random or time dependent part; the caller gives one.
 * That the tools send these texts is a trust boundary. They were read in the sources of Dataform
-  3.2.1 and of dbt-core 1.12.8 with dbt-bigquery 1.12.5 and compared, up to white space and
-  comments, with the statements these versions sent to a stand-in of the engine.
+  3.2.1 and of dbt-core 1.12.8 with dbt-bigquery 1.12.5. For the update methods, the schema change
+  policies, headers, contracts and hooks named above they were compared once with the statements
+  these versions sent, up to white space, comments, semicolons, the clauses between the table
+  name and `AS` of a creation, and `OPTIONS(...)`: with the script itself where the text is the
+  whole script, otherwise as parts that occur in it in this order. That is a finite comparison
+  and no proof (docs/implementation-notes.md, "Reading compiled artifacts"). Not in the texts,
+  and seen in that comparison: the statements by which dbt asks for the columns of a contract
+  (they return no row), its `GRANT` statements, and the view it writes under the unversioned name of the
+  latest version of a versioned model.
 -/
 
 namespace Flowtract.Adapter
