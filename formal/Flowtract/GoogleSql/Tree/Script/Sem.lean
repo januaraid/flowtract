@@ -42,6 +42,7 @@ def Limit.fits (l : Limit) (v : Value) : Bool :=
   !(l.required && v.isNone) && match l.length, v with
     | some n, some (.str s) => s.length ≤ n
     | some n, some (.bytes b) => b.length ≤ n
+    | some _, some _ => false
     | _, _ => true
 
 /-- 意味: 行のどの値も、列の制限に合うこと。制限が書かれていない列には、制限が無い。 -/
@@ -139,8 +140,8 @@ inductive Dml.Ev (t : Target) : Dml → Except Err (List (List Value)) → Prop
   | updateEarly {c sets ts vs r a p e} : Scan.Ev M x .empty t.scan (.ok ts) → Each (fun r v => Expr.Ev M x .empty r c (.ok v)) ts vs →
       r ∈ ts → some a ∈ (t.cols.zip sets).map (·.2) → Apart M a p → Expr.Ev M x .empty r p (.error e) → Dml.Ev t (.update c sets) (.error e)
   /-- A condition that is no BOOL: as for `Chosen.Ev.bad`. -/
-  | updateBad {c sets ts vs v a} : Scan.Ev M x .empty t.scan (.ok ts) → Each (fun r v => Expr.Ev M x .empty r c (.ok v)) ts vs →
-      v ∈ vs → v.isBoolish = false → some a ∈ (t.cols.zip sets).map (·.2) → Dml.Ev t (.update c sets) (.error .typeMismatch)
+  | updateBad {c sets ts vs v} : Scan.Ev M x .empty t.scan (.ok ts) → Each (fun r v => Expr.Ev M x .empty r c (.ok v)) ts vs →
+      v ∈ vs → v.isBoolish = false → Dml.Ev t (.update c sets) (.error .typeMismatch)
   | updateUnfit {c sets ts vs new r} : Scan.Ev M x .empty t.scan (.ok ts) → Each (fun r v => Expr.Ev M x .empty r c (.ok v)) ts vs →
       Each (fun p r => Each (NewValue M x p.1 p.2) (t.cols.zip sets) r) (ts.zip vs) new → (some (.bool true), r) ∈ vs.zip new →
       fitsAll t.limits r = false → Dml.Ev t (.update c sets) (.error .argument)
