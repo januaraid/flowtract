@@ -13,7 +13,7 @@ a comparison and has Lean read the Lean form of an answer in the project). `--an
 directory named, with the exit code and the SHA-256 of the answer of every listed case (translate-cases.json), for a comparison
 between machines. The sections are valid-orders, usage, catalog-record and cases; `--measure-runs <n>` adds measurements, which are
 no check. How a run ends: scripts/check_sections.py. What was removed, and why
-nothing is lost by it: scripts/removed-checks.json. `--jobs <n>` (default 1) lets up to n runs of the
+nothing is lost by it: principles/Principles/Checks/Removed.lean. `--jobs <n>` (default 1) lets up to n runs of the
 command line go on at the same time; see "Several runs at the same time" below.
 
 What a translation is — which SQL is inside the supported range, what the formal model of a query is, every

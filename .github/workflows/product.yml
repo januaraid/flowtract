@@ -50,8 +50,8 @@
 #                    check_saved_results.py run with --os-only: everything about files, links, processes,
 #                    limits, line ends, the build area and packages, and the runs whose answers are compared,
 #                    without the sections about what only the definitions of the specification decide (their
-#                    ANY_SYSTEM; scripts/removed-checks.json gives the reason). Every script writes a summary at
-#                    its real end, and the last step fails when one is missing, empty or not passed. The parts
+#                    ANY_SYSTEM; the reason: principles/Principles/Checks/Removed.lean). Every script ends with the
+#                    number of its checks and CHECK PASSED or CHECK FAILED; none at all is a failure. The parts
 #                    `translate`, `verify-1` and `counterexample` upload the answers that are compared.
 #   agreement        requires, of every system that was chosen, eleven answers — the translations of
 #                    mart.valid_orders from Dataform and from dbt, the exit code and the SHA-256 of the answer of

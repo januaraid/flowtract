@@ -53,11 +53,15 @@
     /* An error while the answer is put into the page: a part of it is already changed. */
     patch: async function () {
       await go(page(0)); await until(title(0), 'the first requirement');
-      var refused = 0, k = 0, f = Element.prototype.replaceWith;
-      Element.prototype.replaceWith = function () { if (k++ === 1 && ++refused) throw new Error('refused'); return f.apply(this, arguments); };
-      Text.prototype.replaceWith = Element.prototype.replaceWith;
-      var a = Node.prototype.appendChild, m = 0; Node.prototype.appendChild = function (c) { if (m++ === 12 && ++refused) throw new Error('refused'); return a.call(this, c); };
-      await go(page(1)); Element.prototype.replaceWith = f; Node.prototype.appendChild = a; ok(refused, 'nothing was made to fail'); gone('an error in the middle of a change');
+      // refused is the second change to what is in the page, of whatever kind it is: this depends on no size of a change
+      var refused = 0, changes = 0, undo = [];
+      function second(node) { if (!refused && $('#app').contains(node) && changes++ === 1) { refused = 1; throw new Error('refused'); } }
+      function refuse(o, n) { var f = o[n]; o[n] = function () { second(this); return f.apply(this, arguments); }; undo.push(function () { o[n] = f; }); }
+      [[Node, 'appendChild'], [Element, 'replaceWith'], [Element, 'remove'], [Element, 'setAttribute'], [Element, 'removeAttribute'], [CharacterData, 'replaceWith'], [CharacterData, 'remove']].forEach(function (x) { refuse(x[0].prototype, x[1]); });
+      var data = Object.getOwnPropertyDescriptor(CharacterData.prototype, 'data');
+      Object.defineProperty(CharacterData.prototype, 'data', { configurable: true, enumerable: data.enumerable, get: data.get, set: function (v) { second(this); data.set.call(this, v); } });
+      undo.push(function () { Object.defineProperty(CharacterData.prototype, 'data', data); });
+      await go(page(1)); undo.forEach(function (f) { f(); }); ok(refused, 'nothing was made to fail'); gone('an error in the middle of a change');
       await go(page(2)); gone('another address after it');
     },
     start: async function () { await until(function () { return $('#app [role=alert]'); }, 'a message'); gone('an error at the start'); ok($('#app').textContent.indexOf('読み込み直す') < 0, 'loading again is promised where nothing was ever shown'); },

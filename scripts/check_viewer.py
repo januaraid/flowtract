@@ -71,7 +71,7 @@ checks what neither it nor a proof covers: the drawing by the page in a browser.
    module, the shell and the page in the browser with the Lean definitions. Without it the conditions of REQ-51 that rest
    on it fail as not looked at.
 It is a finite check of the drawing in one browser engine; it does not judge whether a reading, a title or a state is right.
-`--jobs n` lets up to n browsers work at the same time (each on a copy of the page and a profile of its own; the time inside a
+`--jobs n` lets up to n browsers work at the same time (up to four of them share the pages of point 2; each on a copy of the page and a profile of its own; the time inside a
 page is virtual, so that what is found does not depend on the load of the machine). How a run ends:
 scripts/check_sections.py. Standard library only.
 """
@@ -222,9 +222,9 @@ def broken(html, want, exe):
             print(f"when something fails, {mode}: {res['seen']} looked at, {len(res['mismatches'])} failed")
 
 
-def visited(html, exe, mode, *options, only=None):
+def visited(html, exe, mode, *options, only=None, share=(0, 1)):
     """What scripts/viewer_drawn.js found in one of its two parts."""
-    code = f"var MODE = {json.dumps(mode)}, ONLY = {json.dumps(only)};\n" + (Path(__file__).resolve().parent / "viewer_drawn.js").read_text(encoding="utf-8")
+    code = f"var MODE = {json.dumps(mode)}, ONLY = {json.dumps(only)}, SHARE = {json.dumps(share)};\n" + (Path(__file__).resolve().parent / "viewer_drawn.js").read_text(encoding="utf-8")
     page = added(html, code)
     if not page:
         return None
@@ -368,10 +368,19 @@ def kept(catalogs):
             check(RAN.get(n), f"nothing was looked at by the check {n} ({t})")
 
 
-def drawn(html, exe, only=None):
-    res = visited(html, exe, "drawn", "--window-size=1280,900", only=only)
-    if not res:
+def drawn(html, exe, only=None, share=(0, 1)):
+    return visited(html, exe, "drawn", "--window-size=1280,900", only=only, share=share)
+
+
+def judged(shares):
+    """What the browsers found that shared the pages: together they opened everything the data has."""
+    if not shares or not all(shares):
+        check(False, "a browser that compares the drawn pages gave no result")
         return None
+    res = {k: v if k.startswith("all") else sum((s[k] for s in shares), type(v)()) for k, v in shares[0].items() if type(v) in (int, list)}
+    check(all(s[k] == res[k] for s in shares for k in res if k.startswith("all")), "every browser found the same data in the page")
+    for done, there, what in ((res["readings"], res["allReadings"], "readings"), (res["pages"], res["allPages"], "requirement pages"), (res["panels"] + res["noWay"], res["allPanels"], "listed propositions")):
+        check(done == there, f"{done} of {there} {what} were looked at")
     check(res["readings"] > 0 and res["pageReadings"] > 0, "readings were drawn")
     check(not res["mismatches"], f"{len(res['mismatches'])} drawn texts differ from the data: " + "; ".join(res["mismatches"][:5]))
     return res
@@ -387,9 +396,9 @@ def main(argv):
     html = Path(page).read_text(encoding="utf-8")
     static(html, catalogs)
     if exe:
-        want, res = wanted(catalogs), []
+        want, res, shares = wanted(catalogs), [], min(jobs, 4)
         # the longest first
-        parts = {"drawn": lambda: res.append(drawn(html, exe)), "walk, wide": lambda: walk(html, want, exe, 1280), "walk, narrow": lambda: walk(html, want, exe, 600)}
+        parts = {f"drawn {i + 1}/{shares}": lambda i=i: res.append(drawn(html, exe, share=(i, shares))) for i in range(shares)} | {"walk, wide": lambda: walk(html, want, exe, 1280), "walk, narrow": lambda: walk(html, want, exe, 600)}
         if "--native" in argv:
             import check_viewer_module as module
             parts["replay"] = lambda: module.replay([page, argv[argv.index("--native") + 1], "--browser", exe])
@@ -406,7 +415,7 @@ def main(argv):
             FAILS.extend(module.V.FAILS)
             RAN.update(module.SEEN)
         kept(catalogs)
-        res = res[0]
+        res = judged(res)
         print("parts: " + "; ".join(took) + (f"; up to {jobs} at the same time" if jobs > 1 else ""))
         if res:
             print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean, {res['words']} the word alone), {res['lines']} lines, "

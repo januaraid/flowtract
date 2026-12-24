@@ -210,6 +210,9 @@
     });
   }
 
+  /* Several browsers can share the work: this one opens every SHARE[1]-th page, reading and explanation, beginning with
+   * number SHARE[0]; the first one takes what a project has once. `all...` count what the data has, in every share. */
+  function mine(i) { return i % SHARE[1] === SHARE[0]; }
   async function project(id, bad, res) {
     var base = 'projects/' + id + '/', at = '#/p/' + id, P = await part(base + 'catalog.json'), diff = await part(base + 'diff.json');
     P.results = P.savedResults ? await part(base + P.savedResults) : []; P.results = P.results.results || P.results;
@@ -221,7 +224,10 @@
       delete cache[p];
     }
     // every reading, on the page of its declaration
-    for (var name of Object.keys(R).sort()) {
+    var all = Object.keys(R).sort(); res.allReadings += all.length; res.allPages += P.requirements.length;
+    for (var at0 = 0; at0 < all.length; at0++) {
+      if (!mine(at0)) continue;
+      var name = all[at0];
       res.readings++; if (R[name].extent === 'none') { res.none++; continue; } if (R[name].extent === 'part') res.part++;
       await go(at + '/d/' + encodeURIComponent(name)); var art = $('#main article.decl');
       $$('details', art).forEach(function (d) { if (/^Lean の標準の表記/.test(d.textContent)) d.open = true; }); await wait(5); await until(settled, 'the page of ' + name);
@@ -230,6 +236,7 @@
       await checkReading(art, R[name], id + ' ' + name, bad, res); res.lines += R[name].lines.length;
     }
     // the overview with every row of the tree opened, the list, the navigation, the difference, the reference
+    if (mine(0)) {
     await go(at); $$('.tbar .pbtn').forEach(function (b, i, all) { if (i === all.length - 2) b.click(); }); await wait(20); await openAll($('#main .otr') || $('#main')); await openAll($('#main')); res.overviews++;
     checkModel(P, $('#main'), id + ' overview', bad, res); var seen = checkStates(P, $('#main'), id + ' overview', bad, res);
     P.T.counts.forEach(function (v, k) { if (k.charAt(0) === 'g' && v !== '' && !seen.has(k)) bad.push(id + ' overview: the count of ' + k + ' is not drawn'); });
@@ -238,8 +245,10 @@
     P.T.counts.forEach(function (v, k) { if (k.charAt(0) === 'q' && v !== '' && !inList.has(k)) bad.push(id + ' list: the count of ' + k + ' is not drawn'); });
     if (diff) { await go(at + '/diff'); await openAll($('#main')); checkDiff(diff.diff, $('#main'), id + ' difference', bad, res); }
     await go(at + '/ref'); await go(at + '/ref/sym');
+    }
     // every requirement page, closed and with every block opened
     for (var n = 0; n < P.requirements.length; n++) {
+      if (!mine(n)) continue;
       var r = P.requirements[n], where = id + ' page ' + n, want = 0, avail = {}, direct = {}; await go(at + '/r/' + n); var root = $('#main'); res.pages++;
       checkClosed(r, root, where, bad, res); await openAll(root);
       r.statements.forEach(function (x) { avail[x.digest] = x.available && x.name; });
@@ -256,7 +265,9 @@
     }
     // the explanation of every listed proposition, opened from the page of a declaration it refers to
     var names = []; P.requirements.forEach(function (r) { r.statements.forEach(function (x) { if (x.available && x.name && names.indexOf(x.name) < 0) names.push(x.name); }); });
+    res.allPanels += names.length;
     for (var t of names) {
+      if (!mine(names.indexOf(t))) continue;
       if (!usedBy[t]) { res.noWay++; continue; }
       await go(at + '/d/' + encodeURIComponent(usedBy[t])); $$('#main details').forEach(function (d) { if (/^技術的な詳細/.test(d.textContent)) d.open = true; }); await wait(5);
       var b = $$('#main .refs button').filter(function (x) { return x.textContent === t; })[0]; if (!b) { bad.push(id + ': no way from ' + usedBy[t] + ' to ' + t); continue; }
@@ -266,7 +277,7 @@
     }
   }
   async function drawn() {
-    var res = { readings: 0, words: 0, lines: 0, none: 0, part: 0, pages: 0, pageReadings: 0, listed: 0, panels: 0, noWay: 0, tables: 0, varParts: 0, overviews: 0, states: 0, counts: 0, facts: 0, texts: 0, sql: 0, listedConditions: 0, differences: 0, mismatches: [] };
+    var res = { readings: 0, words: 0, lines: 0, none: 0, part: 0, pages: 0, pageReadings: 0, listed: 0, panels: 0, noWay: 0, tables: 0, varParts: 0, overviews: 0, states: 0, counts: 0, facts: 0, texts: 0, sql: 0, listedConditions: 0, differences: 0, allReadings: 0, allPages: 0, allPanels: 0, mismatches: [] };
     try { await firstPage(settled); for (var p of (await part('projects.json')).projects) if (ONLY === null || ONLY.indexOf(p.id) >= 0) await project(p.id, res.mismatches, res); } catch (e) { res.error = String(e && e.stack || e); }
     done(res);
   }

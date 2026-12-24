@@ -15,7 +15,7 @@ process of its own (one run of the command line holds about 2 GB, most of it map
 the second and third system, next to a whole run on one. Every section prints the time it took and the number of runs it
 made. The last line of a whole passing run is CHECK PASSED (scripts/check_sections.py): without
 it the script failed or did not reach its end. `--only measure` measures runs and checks next to nothing; it is no
-part of the whole. What was removed from this script, and why nothing is lost by it: scripts/removed-checks.json.
+part of the whole. What was removed from this script, and why nothing is lost by it: principles/Principles/Checks/Removed.lean.
 
 Needs the Lean toolchain (`lake`, `lean`) on PATH and the formal package built (the Lean executables and the
 modules they import; the commands themselves run `lake build` in the project they are given). `--answers
@@ -4125,9 +4125,10 @@ SECTIONS = {
 # A measurement and no check: it runs only where `--only measure` names it.
 MEASURE = {"measure": lambda r, made: measure(r, made)}
 PARTS = {
-    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "shared", "display-texts", "draft", "cases", "output-columns", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
-        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "output-places", "users-build", "lakefile", "packages", "git-packages", "formal-package", "package-places", "named-paths",
-         "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "contracts", "capacity", "ordering"]],
+    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "shared", "display-texts", "draft", "cases", "output-columns", "compiled-replaced", "read-file", "package-read-file", "edited", "signals",
+         "contracts", "capacity", "ordering", "formal-package"],
+        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "output-places", "users-build", "lakefile", "packages", "git-packages", "package-places", "named-paths",
+         "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain"]],
 }
 
 

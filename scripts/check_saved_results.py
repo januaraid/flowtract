@@ -11,7 +11,7 @@ Needs the Lean toolchain (`lake`, `lean`) on PATH and the formal package built, 
 section into the directory named, for a comparison between machines. `--jobs n` runs up to n sections at the same time, each in a
 process of its own; `--os-only` leaves out the sections whose result does not depend on the system (ANY_SYSTEM); `--only`
 runs the sections named. How a run ends: scripts/check_sections.py. What was
-removed, and why nothing is lost by it: scripts/removed-checks.json.
+removed, and why nothing is lost by it: principles/Principles/Checks/Removed.lean.
 
 What a saved result contains, when one is accepted, and what it has to do with the present object is decided by
 the definitions of `Flowtract.Verify.Saved`, and the theorems there say what those decisions mean; this script
@@ -157,9 +157,10 @@ def check_changes(x, project, results):
     changed.write_text(source.replace("0 < amount_cents", "1 < amount_cents"), encoding="utf-8", newline="\n")
     s = x.shown("dataform", project, results, ["--compiled", changed], "changed SQL")
     check(s["correspondence"] == "needsReverification" and different(s) == ["implementation"], f"another compiled SQL needs re-verification, for the implementation ({different(s)})")
-    # the proof text is replaced under the same names and statements
+    # one proof is replaced under the same name and statement, and everything it used is still used by another: only the
+    # body of the theorem tells the two apart
     before = proofs_file(project).read_text(encoding="utf-8")
-    cv.set_proofs(project, cv.SAT + f"\n\ntheorem rowsFromOrders : {cv.GOAL} := by sorry", cv.ITEM % "")
+    replace_in(proofs_file(project), ".post := (goals_iff.2 both).2\n", ".post := by sorry\n")
     lake(r, project)
     s = x.shown("dataform", project, results, what="changed proof")
     check(s["correspondence"] == "needsReverification" and different(s) == ["proofs"], f"a proof replaced by sorry needs re-verification, for the proofs ({different(s)})")
