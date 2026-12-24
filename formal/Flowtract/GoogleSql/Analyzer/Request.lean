@@ -56,7 +56,7 @@ that reads its table.** The owner's rule (eighth directive §4) is that the mere
 of a column whose values have no formal semantics does not refuse a target. That holds
 for the second class — a statement that selects an INT64 column under a BOOL condition
 is translated although its table also has TIMESTAMP, JSON or GEOGRAPHY columns
-(`Flowtract.GoogleSql.Tree.unread_irrelevant`) — and it does **not** hold for the third class. The reason:
+(`Flowtract.Translate.unread_irrelevant`) — and it does **not** hold for the third class. The reason:
 the only way to analyse without such a column is to leave it out of the catalog, and
 that is not safe as long as the use of the column cannot be seen. A reference to the
 column by name would be rejected by the analyzer (safe); but `SELECT *`, `SELECT * EXCEPT`

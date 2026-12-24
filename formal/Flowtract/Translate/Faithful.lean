@@ -99,6 +99,61 @@ theorem FullTables.ok {U : Type} {F : FullTables U} {ts : List Schema.Table} (h 
   · obtain ⟨v, h1, -, h2⟩ := kept_place (hm r hr) hp
     exact ⟨v, h1, h2⟩
 
+/-- Rows of a declared table with the same modelled columns look the same to the trees. -/
+theorem FullRow.stored_eq {U : Type} : ∀ {cs : List Schema.Column} {r r' : FullRow U}, r.Fits cs → r'.Fits cs → r.kept = r'.kept →
+    r.stored = r'.stored
+  | [], [], [], _, _, _ => rfl
+  | [], _ :: _, _, h, _, _ => h.elim
+  | [], [], _ :: _, _, h, _ => h.elim
+  | _ :: _, [], _, h, _, _ => h.elim
+  | _ :: _, _ :: _, [], _, h, _ => h.elim
+  | c :: cs, x :: r, x' :: r', ⟨h1, h2⟩, ⟨h1', h2'⟩, hk => by
+    have hx := h1.symm.trans h1'
+    cases x with
+    | inl v => cases x' with
+      | inl v' =>
+        simp only [FullRow.kept, List.filterMap_cons, Sum.getLeft?_inl, List.cons.injEq] at hk
+        have ih := FullRow.stored_eq h2 h2' hk.2
+        funext i
+        cases i with
+        | zero => simp [FullRow.stored, hk.1]
+        | succ i => simpa [FullRow.stored] using congrFun ih i
+      | inr => cases hx
+    | inr u => cases x' with
+      | inl => cases hx
+      | inr u' =>
+        simp only [FullRow.kept, List.filterMap_cons, Sum.getLeft?_inr] at hk
+        have ih := FullRow.stored_eq h2 h2' hk
+        funext i
+        cases i with
+        | zero => simp [FullRow.stored]
+        | succ i => simpa [FullRow.stored] using congrFun ih i
+
+theorem FullTables.stored_eq {U : Type} {F F' : FullTables U} {ts : List Schema.Table} (hF : F.Fits ts) (hF' : F'.Fits ts)
+    (hk : ∀ t ∈ ts, F.kept t.table = F'.kept t.table) (hn : ∀ n, n ∉ ts.map (·.table) → F n = F' n) : F.stored = F'.stored := by
+  have key : (fun n => some ((F n).map FullRow.stored)) = fun n => some ((F' n).map FullRow.stored) := by
+    funext n
+    by_cases h : n ∈ ts.map (·.table)
+    · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 h
+      have e : (F t.table).map FullRow.kept = (F' t.table).map FullRow.kept := Option.some.inj (hk t ht)
+      have rows : ∀ {l l' : List (FullRow U)}, (∀ r ∈ l, r.Fits t.columns) → (∀ r ∈ l', r.Fits t.columns) →
+          l.map FullRow.kept = l'.map FullRow.kept → l.map FullRow.stored = l'.map FullRow.stored := by
+        intro l
+        induction l with
+        | nil => intro l' _ _ h; cases l' with
+          | nil => rfl
+          | cons => cases h
+        | cons r l ih => intro l' h1 h2 h; cases l' with
+          | nil => cases h
+          | cons r' l' =>
+            simp only [List.map_cons, List.cons.injEq] at h ⊢
+            exact ⟨FullRow.stored_eq (h1 r (.head _)) (h2 r' (.head _)) h.1,
+              ih (fun r hr => h1 r (.tail _ hr)) (fun r hr => h2 r (.tail _ hr)) h.2⟩
+      rw [rows (hF t ht) (hF' t ht) e]
+    · rw [hn n h]
+  unfold FullTables.stored
+  rw [key]
+
 /-- Only the declared tables count. -/
 theorem _root_.Flowtract.GoogleSql.Tree.TablesOk.view {ts : List Schema.Table} {cs : List ContractDecl} {T : GoogleSql.Tree.Tables} {db db' : Database}
     (h : GoogleSql.Tree.TablesOk (treeDecls ts cs) T db) (hk : ∀ t ∈ ts, db t.table = db' t.table) : GoogleSql.Tree.TablesOk (treeDecls ts cs) T db' := by
@@ -163,6 +218,33 @@ theorem step_preserved (h : step sha i = .done format toFile d) {cs : List Contr
     (hv : GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E.at n) n) d.trees d.target res) :
     ∃ t, res = .ok t ∧ post t := by
   exact GoogleSql.Tree.Pipeline.preserved (step_converts h hc) (treeDecls_conforms ha hE cs) (treeDecls_fits hf cs) (FullTables.ok hF cs) H hv
+
+/-- **Columns without value semantics do not matter**: two inputs that differ in such columns only permit the same outcomes.
+
+題名: 値の意味を持たない型の列の中身だけが違う 2 つの入力では、渡された変換の SQL に許される結果は同じである
+
+2 つの入力は、どちらも宣言された列のとおりに並び、値の意味を持つ列の内容が、行の数と順序も含めて等しいとする。このとき、解析木の意味で
+許される結果は、成功して得られる行も、エラーも、ちょうど同じである。利用者が、使わない列ごとの前提を書く必要は無い。
+
+解析木の意味では、このような列に値が無く、読む式には許される結果が無い。変換が受け付けた SQL がこのような列を読まないことは、許される
+結果が必ずあること（`step_run`）と合わせて言える。
+
+述べていないこと: 解析木の意味が GoogleSQL の意味であること。解析器が知らない型の列。そのような列を持つ表を読む文は、変換が断る。
+
+変数:
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `E` — 日付と、外部の処理の答え
+* `U` — 値の意味を持たない列の値。例: `NUMERIC` の値
+* `F`、`F'` — すべての列を持つ入力テーブル。例: `raw.orders` の `NUMERIC` の列だけが違う 2 つの内容
+* `n` — 入力として宣言されていない名前
+* `res` — 解析木の意味で許される、対象の内容か、エラー -/
+theorem unread_irrelevant (d : Delivered) (cs : List ContractDecl) (E : RunWorld) {U : Type} {F F' : FullTables U}
+    (hF : F.Fits d.inputs) (hF' : F'.Fits d.inputs) (hk : ∀ t ∈ d.inputs, F.kept t.table = F'.kept t.table)
+    (hn : ∀ n, n ∉ d.inputs.map (·.table) → F n = F' n) (res : Except GoogleSql.Core.Err Table) :
+    GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E.at n) n) d.trees d.target res ↔
+      GoogleSql.Tree.Pipeline.Ev F'.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E.at n) n) d.trees d.target res := by
+  rw [FullTables.stored_eq hF hF' hk hn]
 
 /-- 題名: 宣言に合う完全な入力テーブルは、どれも読むことができる -/
 theorem FullTables.run {U : Type} {F : FullTables U} {ts : List Schema.Table} (h : F.Fits ts) (cs : List ContractDecl) :

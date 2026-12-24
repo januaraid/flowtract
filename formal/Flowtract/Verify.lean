@@ -3,6 +3,7 @@ import Flowtract.Obligation
 import Flowtract.Translate.Delivered
 import Flowtract.GoogleSql.Core.Established
 import Flowtract.GoogleSql.Core.WrittenRun
+import Flowtract.GoogleSql.Core.Exact
 
 /-!
 # Flowtract.Verify — the proof goals of a run
@@ -370,6 +371,45 @@ theorem satGoal_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc 
     (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : Admissible m as db) : satGoal m all as :=
   let ⟨E, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ fun _ => ⟨0, by decide⟩
   ⟨E, db, fun _ => {}, hE, ha, by simp [hs]⟩
+
+/-- 題名: 失敗しない形のパイプラインでは、正常実行の証明目標は、作成者の前提が無くても成り立つ
+
+**For a plan that cannot fail normal execution is a theorem of the form**, whatever the assumptions `as` are; `as := []` is the
+strongest case. Both hypotheses are computed: `by decide` proves them for a concrete model.
+
+述べていないこと: この形でない SQL が失敗すること。
+
+変数:
+* `ht` — 形式モデルの型が合うこと
+* `h` — 計画が失敗しない処理だけからなり、大きさを測らず、配列の列を書き込まないこと -/
+theorem runGoal_total (ht : Closure.WellTyped (m.decls all) m.nodes) (h : Closure.total m.nodes m.target = true) : runGoal m all as :=
+  fun _ _ st hr => (Closure.total_run ht h hr.world hr.input.1.fits st).1
+
+/-- 題名: 結果がエンジンの選択によらない形のパイプラインで、正常実行が証明されていれば、同じ日付と、行の順序を除いて同じ入力テーブルに対する 2 回の実行の結果は、行の順序を除いて同じである
+
+**The result of the pipeline is fixed up to the order of its rows.** The premises are only those of normal execution.
+
+述べていないこと: この形でない SQL の結果が、1 つに決まらないこと。ノードごとの日付が違う実行の結果が同じであること。
+
+変数:
+* `h` — 計画に、エンジンの選択によって結果の行が変わる処理が無いこと
+* `hg` — 正常実行の証明目標の証明
+* `hr`、`hr'` — 2 回の実行が、証明の対象になる実行であること
+* `hE` — 2 回の実行で、どのノードの日付も同じであること
+* `hd` — 2 回の実行の入力テーブルが、行の順序を除いて同じであること -/
+theorem run_unique {E' : RunWorld} {db' : Database} {st' : Nat → Step} (h : Closure.fixed m.nodes m.target = true) (hg : runGoal m all as)
+    (hr : Runs m all as E db st) (hr' : Runs m all as E' db' st') (hE : E.day = E'.day) (hd : db.BagEq db') :
+    (m.run E db st).rows.Perm (m.run E' db' st').rows :=
+  Closure.fixed_run h hE hd (hg _ _ _ hr) (hg _ _ _ hr')
+
+/-- 題名: 失敗しない形で、外部の処理を呼ばないパイプラインでは、前提の両立も、証明を書かなくても成り立つ
+
+**Nothing is left of the premises**: without contracts and assumptions, empty tables satisfy all of them. -/
+theorem satShown_total (h : Closure.total m.nodes m.target = true) (hc : m.contractsOf all = []) : satShown m all [] .empty := by
+  have hs : Closure.sizes m.nodes m.target = [] := by
+    simp only [Closure.total, Bool.and_eq_true, List.isEmpty_iff] at h; exact h.1.1.2
+  obtain ⟨E, -, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨by simp [Model.decls, hc], by simp [Model.decls, hc]⟩ fun _ => ⟨0, by decide⟩
+  exact ⟨E, fun _ => some [], fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t _ => ⟨[], rfl, nofun⟩, nofun⟩, by simp [hs]⟩, fun _ _ => rfl⟩
 
 end
 

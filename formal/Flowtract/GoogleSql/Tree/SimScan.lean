@@ -162,14 +162,13 @@ def TablesOk (D : Decls) (T : Tables) (db : Source) : Prop := ∀ n l, D.tables 
   ∃ t u, res = .ok t ∧ db.gives n ρo u ∧ Each (fun (r : Stored) (ρ : Row) => ρ.length = l.types.length ∧
     ∀ i p, l.pos[i]? = some (some p) → ∃ v, r i = some v ∧ ρ[p]? = some v) t u
 
-/-- 題名: 値の意味を持たない型の列の中身は、変換が受け入れた文の結果に影響しない
+/-- 題名: モデルに入らない列だけを変えた内容も、中核の側の同じ内容に対応する
 
-**Columns without value semantics do not matter**: a table that differs from another one only in such
-columns is, for the statements the conversion accepts, the same table. What they hold is not in the
-core at all, so nothing an accepted statement gives depends on it.
+**A table that differs from another one only in columns without value semantics stands for the same table of the core.**
 
-意味: 値の意味を持たない型の列の中身が何であっても、変換された問い合わせの結果に許される範囲は変わらない。 -/
-theorem unread_irrelevant {D : Decls} {T T' : Tables} (h : TablesOk D T db)
+意味: 表の内容 `T` が中核の側の `db` に対応し、`T'` が、モデルに入る列では `T` と同じなら、`T'` も同じ `db` に対応する。許される
+結果が変わらないことは、`Translate.unread_irrelevant` が述べる。 -/
+theorem TablesOk.unmodelled {D : Decls} {T T' : Tables} (h : TablesOk D T db)
     (hd : ∀ n l, D.tables n = some l → ∀ res', T' n res' → ∃ res, T n res ∧ match res, res' with
       | .ok t, .ok t' => Each (fun (r r' : Stored) => ∀ i p, l.pos[i]? = some (some p) → r i = r' i) t t'
       | .error e, .error e' => e = e'

@@ -8,6 +8,7 @@ import Flowtract.GoogleSql.Core.Cases.Undeclared
 import Flowtract.GoogleSql.Core.Established
 import Flowtract.GoogleSql.Core.Cause
 import Flowtract.GoogleSql.Core.Several
+import Flowtract.GoogleSql.Core.Exact
 import Flowtract.GoogleSql.Core.WrittenRun
 
 /-!
@@ -214,6 +215,16 @@ reading_phrase closureViews (vs : Views) (c : Closure) : "{vs}に、{c}の論理
 reading_phrase closureTyped (D : Core.Decls) (vs : Views) (c : Closure) : "{D}とビュー{vs}のもとで、{c}のどのノードにも、書かれたとおりの型が付くかどうか" := Closure.typed D vs c
 reading_phrase closureCalm (e : String → Bool) (c : Closure) (t : String) : "空のテーブルが{e}のとおりなら、{c}の対象{t}の計算で測る大きさがどれも上限を超えないかどうか" := Closure.calm e c t
 reading_phrase closureCalmGo (e : String → Bool) (vs : Views) (c : Closure) : "空のテーブルが{e}のとおりなら、ビュー{vs}を読む{c}のテーブルのノードで測る大きさがどれも上限を超えないかどうか" := Closure.calm.go e vs c
+reading_phrase closureTotal (c : Closure) (t : String) : "{c}の対象{t}が、どの実行でも失敗しない形かどうか"
+  note "失敗しない式と、WHERE、SELECT、結合、UNION ALL、DISTINCT だけからなり、大きさを測らず、配列の列を書き込まない。" := Closure.total c t
+reading_phrase closureFixed (c : Closure) (t : String) : "{c}の対象{t}の計算が、エンジンの選択によって結果の行が変わる処理を含まないかどうか"
+  note "LIMIT、ウィンドウ関数、UNNEST、式の中のサブクエリ、外部の処理の呼び出し、行を見る順序で値の変わりうる集計を含まない。" := Closure.fixed c t
+reading_phrase closurePlans (p : Rel → Bool) (c : Closure) (t : String) : "{c}の対象{t}を作るために評価するどの計画も{p}を満たすかどうか" := Closure.plans p c t
+reading_phrase closureEachPlan (p : Rel → Bool) (vs : Views) (c : Closure) : "ビュー{vs}を読む{c}のテーブルのどのノードの計画も{p}を満たすかどうか" := Closure.eachPlan p vs c
+reading_phrase relTotal (q : Rel) : "{q}が、失敗しない処理だけからなるかどうか" := Rel.total q
+reading_phrase relFixed (q : Rel) : "{q}が、エンジンの選択によって結果の行が変わる処理を含まないかどうか" := Rel.fixed q
+reading_phrase aggFixed (a : AggFn) : "集計関数{a}の値が、行を見る順序によって変わらないかどうか" := AggFn.fixed a
+reading_phrase databaseBagEq (a b : Database) : "{a}と{b}には同じテーブルがあり、どのテーブルの行も、順序を除いて同じである" := Database.BagEq a b
 reading_phrase closureRequired (r : String → List Nat) (db : Database) : "{db}のどのテーブルのどの行でも、{r}が挙げる位置の列は NULL でない" := Closure.Required r db
 reading_phrase closureSem (E : RunWorld) (c : Closure) (t : String) (db : Database) (o : Core.Outcome) :
     "{E}で入力{db}に対して{c}を実行したときの、対象{t}の結果の 1 つは{o}である" := Closure.Sem E c t db o
