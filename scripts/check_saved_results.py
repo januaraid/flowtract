@@ -446,7 +446,7 @@ def check_no_fetch(x, project, results):
             s = found[0] if code == 0 else {"comparisons": []}
             check(code == 0 and proxy.seen == 0, f"{toolchain.decode().strip()}: docs ends with 0 and nothing connected (exit {code}, {proxy.seen} connections: {text(said)[:300]})")
             check(missing(s) == COMPILED and different(s) == others, f"{toolchain.decode().strip()}: what comes from the compiled project cannot be confirmed ({missing(s)}, {different(s)})")
-        check(all("elan toolchain install" in c["whyNotAvailable"] for c in s["comparisons"] if c["result"] == "missing"), "the reason names the command that installs the toolchain")
+        check(all("v4.0.0-flowtract-none" in c["whyNotAvailable"] for c in s["comparisons"] if c["result"] == "missing"), "the reason names the toolchain the project states, which this version does not read")
     named.write_bytes(was)
     requirements.write_bytes(source)
 
