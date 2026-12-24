@@ -12,11 +12,8 @@
 
 ## 1. 用意するもの
 
-1. **`assess` を含む Flowtract の実行ファイル。** 公開済みの開発版（`v0.1.0-dev.4` まで）には、`assess` が入っていない。次の公開はまだ決まっていないので、いまは次のどちらかで用意する。
-   - **ソースからビルドする。** `README.md` の、ソースからのビルドの節に従う。必要なのは、このリポジトリの `assess` を含むコミット、Rust と Lean のツールチェーン、解析器の束（`FLOWTRACT_ANALYZER_BUNDLE`）である。できた 5 つの実行ファイル（`flowtract` と、`formal/.lake/build/bin` の `flowtract-model`、`flowtract-read`、`flowtract-translate`、`flowtract-verify`）を、1 つのディレクトリに置く。
-   - **手元で作った圧縮ファイルを使う。** 上のビルドを済ませた人が `scripts/release_package.py` で配布物と同じ形の圧縮ファイルを作り、`scripts/release_check.py` で中身を確かめて、同じ OS の端末に渡す。受け取った側は、展開して `bin` を PATH に加えるだけでよく、Rust も解析器の束も要らない。手順は 4 章の「圧縮ファイルを手元で作る」にある。これは公開された版ではないので、`.sha256` のファイルも作った人から直接受け取る。
-
-   `flowtract assess` と打つと、`assess` を含む版なら、使い方の誤りとして必要なオプションが示される。どちらの場合も、Lean のツールチェーンが要る（`README.md` の「Installation and a first run」。Lean のプログラムが、その共有ライブラリを使う）。ここまでが環境の準備で、ネットワークを使う。診断そのものは使わない。
+1. **`assess` を含む Flowtract**（`v0.1.0-dev.5` 以降）。`README.md` の「Installation and a first run」のとおりにインストールし、`flowtract setup` を 1 回実行する。<!-- MERGE-SETUP -->
+   ここまでが環境の準備で、ネットワークを使う。診断そのものは使わない。`flowtract assess --help` が、この文書の 1 章から 4 章に当たる手順とオプションを表示する。
 2. **コンパイル成果物。** `flowtract read` と同じものである。
    - Dataform: `dataform compile --json` の出力をそのまま保存する。PowerShell では `cmd /c "dataform compile --json > compiled.json"` とする（PowerShell 5.1 の `>` は UTF-16 で書き、成果物としては断られる）。
    - dbt: `dbt compile` の `target` ディレクトリ。増分更新のモデルがあれば、3 つの結果（初回作成、増分更新、`--full-refresh`）を別のディレクトリに取る。1 つだけでも診断は動くが、増分更新のモデルは「判定できない」（コンパイル結果が足りない）になる。`dbt compile` は、dbt が BigQuery に接続することがある。
@@ -70,7 +67,15 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
 
 ## 3. 結果を読む
 
-区分は 5 つある。「範囲内」のほかは、同時にいくつも当てはまり、どれも示される。
+文字の出力は、3 つの部分に分かれる。
+
+1. **`IN SHORT`**: 最終テーブルを、範囲内、契約があれば範囲内、範囲外、判定できない、成果物の欠陥のどれか 1 つに分けた数。妨げが 2 種類以上ある対象は、範囲外、成果物の欠陥、判定できない、契約の順で、先に当てはまるものに数える。
+2. **`WHAT TO DO NEXT`**: 次にできること。スキーマの分からない外部入力テーブルがあれば、そのすべての名前と、列の情報を取り出す問い合わせの文が出る（英数字と `_` と `-` 以外の文字を含む名前は、問い合わせには入らない）。Flowtract は、その問い合わせを実行しない。並ぶ順は、大切さの順ではない。
+3. **`DETAILS`**: 対象、妨げ、ノードごとの詳しい一覧。
+
+JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missingSchemas`・`metadataQuery` に当たる。名前の一覧は、文字の出力では長ければ途中で切り、JSON では切らない。
+
+詳しい一覧の区分は 5 つある。「範囲内」のほかは、同時にいくつも当てはまり、どれも示される。
 
 | 出力の語 | 意味 | 次にすること |
 |---|---|---|
@@ -118,36 +123,19 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
 実務の環境で、利用者（またはその指示を受けた人）が行う。Flowtract の開発者は、環境にも結果にも触れない。
 
 1. 組織の規則で、開発版のソフトウェアを動かしてよいこと、成果物とメタデータをその端末に置いてよいことを確かめる。
-2. `assess` を含む Flowtract を用意する（1 章）。圧縮ファイルを受け取ったときは、チェックサムを確かめる。`flowtract --version` の出力を控える。
+2. Flowtract を用意する（1 章）。`flowtract --version` の出力を控える。
 3. 作業用のディレクトリを、**リポジトリの外に**作る。以下のファイルはすべてそこに置く。
 4. 1 章のとおり、コンパイル成果物を取る。dbt の増分更新があれば 3 つとも取る。
-5. まずメタデータ無しで動かす。`External input tables without a schema` に、スキーマの要るテーブルが並ぶ。
+5. まずメタデータ無しで動かす。`WHAT TO DO NEXT` に、スキーマの要るテーブルの名前と、列の情報を取り出す問い合わせが並ぶ（JSON では `missingSchemas` と `metadataQuery`）。
 6. それらのデータセットのメタデータを取り、`--metadata` を付けて `diagnosis.txt` と `diagnosis.json`（`--format json`）を作る。**この 2 つは組織の中に留める。**
-7. `diagnosis.txt` の `Metadata that was not used` と `External input tables without a schema` が空に近いことを確かめる。多く残ると、件数は「判定できない」に偏り、優先順位を決める材料にならない。
+7. `diagnosis.txt` の `Metadata that was not used` が空に近く、`WHAT TO DO NEXT` にスキーマの足りないテーブルがほとんど残っていないことを確かめる。多く残ると、件数は「判定できない」に偏り、優先順位を決める材料にならない。
 8. 同じオプションに `--summary counts --format json` を加えて `summary.json` を作る。件数を出したくなければ、`presence` にする。
 9. `summary.json` を開いて、全体を読む。5 章の内容しか無いことを、自分の目で確かめる。
 10. 組織の規則に従って、`summary.json` を外に出してよいかを決める。
 
 終わったら、作業用のディレクトリを消す。
 
-### 圧縮ファイルを手元で作る
-
-ソースからのビルドができる端末で行う。できる圧縮ファイルは、その端末の OS 用のものである。
-
-```sh
-export FLOWTRACT_RELEASE_TAG=<v から始まる、公開していない開発版の名前。例: v0.1.0-dev.5>
-export FLOWTRACT_RELEASE_COMMIT=$(git rev-parse HEAD)
-export FLOWTRACT_ANALYZER_BUNDLE=<解析器の束のディレクトリ>
-(cd formal && lake build && lake build flowtract-model flowtract-read flowtract-translate flowtract-verify)
-export CARGO_ENCODED_RUSTFLAGS="$(python scripts/check_no_local_paths.py --flags)"
-cargo build --release
-python scripts/release_package.py --tag $FLOWTRACT_RELEASE_TAG --commit $FLOWTRACT_RELEASE_COMMIT --out <出力先>
-python scripts/release_check.py <出力先>/flowtract-*.zip      # Linux と macOS では .tar.gz
-```
-
-Windows では、`<出力先>` を短くする（例: `C:\ft`）。圧縮ファイルの中のファイルのパスが OS の上限（259 文字）を超えると、作れない。
-
-名前を付けても、Git のタグは作られず、何も公開されない。圧縮ファイルの中の見本（`examples/`）は、まだ存在しないタグの Lean パッケージを名指しするので、ビルドできない。`assess` は、`--project` を指定しない限り、Lean パッケージを使わない。
+外部の AI に任せるときは、次のことを、診断を頼んだだけでは許したことにしない: プロジェクトの変更、パイプラインの実行、利用者のアカウントでの倉庫への接続（`dbt compile` とメタデータの取得を含む）、テーブルの行の読み取り、認証情報の扱い、外への送信、管理者の権限の使用。AI はその都度、利用者に尋ねる。同じ一覧が `flowtract --help`、`flowtract describe`、Agent Skill にある。
 
 ### 開発者に知らせるとよいこと
 

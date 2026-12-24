@@ -14,7 +14,15 @@ correctness or about an approval.
   supported range, without requirements, proofs or a Lean project. It lists every obstacle it finds,
   not the first one, and says what is missing. `--summary` prints a summary that can hold no name and
   no SQL. With `--project` it uses the schemas and the external contracts declared there. It
-  verifies nothing (`docs/assess-guide.md`, in Japanese).
+  verifies nothing (`docs/assess-guide.md`, in Japanese). The output begins with the counts of the
+  final tables and with what to do next; external input tables whose columns are missing are listed by
+  name, with a query for their metadata that you can run yourself.
+- **`flowtract --help` and `flowtract <operation> --help`.** The help of `assess` has every step from an
+  existing project to the diagnosis, for Dataform and dbt, and what an AI must not do without asking
+  the user; `flowtract describe` prints the same (`applicability` in the JSON form).
+- The README is a short entry for people and external AI. The full account of the commands is
+  `docs/reference.md`, building from source is `docs/build-from-source.md`. The Agent Skill covers
+  installation and the diagnosis.
 - **SQL that calls processing Flowtract cannot look into** (models of BigQuery ML such as
   `ML.PREDICT`, `ML.GENERATE_TEXT`, `ML.GENERATE_EMBEDDING`) can be verified under a **contract** the
   project declares in Lean (`contracts` under `[catalog]` in `flowtract.toml`). A proof covers every

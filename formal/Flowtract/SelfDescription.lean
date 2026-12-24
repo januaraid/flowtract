@@ -1,3 +1,4 @@
+import Flowtract.Applicability
 import Flowtract.Assist
 import Flowtract.Translate.Document
 import Flowtract.GoogleSql.Tree.Sem
@@ -76,7 +77,8 @@ def usageMessage : Cli.UsageError → String
 /-- The aids of the command line that are no operation of the specification: they judge nothing
 about a pipeline or a project (`flowtract_cli::import_bq_schema`, `build_record`, `--version`). -/
 def aids : List (String × String) :=
-  [("flowtract --version", "Where this executable comes from (release tag, commit) and how a Lean project requires the formal package of this release. Provenance, not identification."),
+  [("flowtract --help", "The operations in one line each and the way from an installation to a diagnosis; flowtract <operation> --help: the options of one operation, and for assess every step and input."),
+   ("flowtract --version", "Where this executable comes from (release tag, commit) and how a Lean project requires the formal package of this release. Provenance, not identification."),
    ("flowtract import-bq-schema <Constant>", "Converts table metadata on the standard input into the Lean declaration of a declared schema on the standard output. The metadata is the whole table resource, the JSON of `bq show --format=json <project>:<dataset>.<table>` (or an array of several); the column list of `bq show --schema` is refused, because it names neither the table nor its kind. The table is named as the resource names it; column descriptions are not carried over. The output is a whole Lean module that declares `<Constant>`: with `<Module>.inputs` it can replace the file `<Module>/Inputs.lean` that `flowtract init` wrote. Connects to nothing; obtaining the metadata is done outside Flowtract, with the permission of the people who own the environment."),
    ("flowtract build-record", "What this executable was built from and for (the analyzer module, the machine code compiled from it, the target).")]
 
@@ -287,6 +289,9 @@ def json (d : Cli.Description) (w : WorkDescription) : Json :=
     ("supportedSql", strs supportedSql),
     ("functions", functionsJson (GoogleSql.Tree.supportTable ())),
     ("aids", .arr (aids.map fun (c, x) => .obj [("command", .str c), ("text", .str x)])),
+    ("applicability", .obj [
+      ("steps", .arr (Applicability.Step.all.map fun x => .obj [("step", .str (tag x)), ("text", .str x.text)])),
+      ("askTheUserBefore", .arr (Applicability.Permission.all.map fun x => .obj [("name", .str (tag x)), ("text", .str x.text)]))]),
     ("tasks", .arr (w.tasks.map fun t =>
       .obj [("task", .str (taskWord t.task)),
         ("products", strs (t.products.map productWord)),
@@ -314,6 +319,9 @@ def text (d : Cli.Description) (w : WorkDescription) : String :=
     ["", "Supported SQL (GoogleSQL; everything else is refused with exit code 4):"] ++ supportedSql.map ("  * " ++ ·) ++
     ["", "Notes:"] ++ d.notes.map ("  * " ++ ·) ++
     ["", "Aids (no operation of the specification):"] ++ aids.map (fun (c, x) => "  " ++ c ++ " — " ++ x) ++
+    ["", "Finding out whether Flowtract fits an existing project (no requirement and no proof needed):"] ++
+    Applicability.stepLines.map ("  " ++ ·) ++
+    ["", Applicability.permissionHeading] ++ Applicability.Permission.all.map (fun x => "  * [" ++ tag x ++ "] " ++ x.text) ++
     ["", "The work (an external AI or a person writes; Flowtract checks):"] ++
     w.workflow.zipIdx.map (fun ((_, _, x), k) => "  " ++ toString (k + 1) ++ ". " ++ x) ++
     w.tasks.flatMap (fun t =>

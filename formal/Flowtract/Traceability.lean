@@ -1,3 +1,4 @@
+import Flowtract.Help
 import Flowtract.Reading.Document
 import Flowtract.Reading.Template
 import Flowtract.Reading.Columns
@@ -4155,7 +4156,8 @@ def requirements : List Entry := [
       outOfScope := [.list [
         "要件が証明できるかどうか。範囲内であることは、変換ができることだけを意味し、検証の成立を意味しない。",
         "集計を組織の外へ出してよいかどうか。決めるのは利用者である。",
-        "対応していない機能の代わりの書き方の提案。"]]
+        "対応していない機能の代わりの書き方の提案。",
+        "どのテーブルや機能から始めるべきかの提案。フレームワークの推測、依存パッケージの取得、コンパイル、メタデータの取得。"]]
       limits := [.list [
         "解析器が受け付けない文は、字面から分かることだけを挙げる。ただし、行ごとの関数を知らないために断られた文は、その関数を診断のためだけに仮に宣言して解析し直し、まわりの妨げを挙げる。このとき、関数の結果の型に左右されることは分からない。テーブル関数を知らないときは、仮の宣言もできない。",
         "解析器が断った文が誤りなのか、スキーマが実際と違うのか、この解析器が知らない機能なのかは、区別できない。",
@@ -4265,7 +4267,37 @@ def requirements : List Entry := [
             wants := "その 1 つのために診断全体が失敗せず、直すべきテーブルと、ほかの数百のテーブルの状態の両方を知る" }
           limits := "何を欠陥とするかは、read の規則と同じである。成果物の全体が読めないときや、欠陥のあるノードを除いても欠陥が残るときは、診断を渡さない。" },
         statements := [``Flowtract.Assess.split_blame, ``Flowtract.Assess.split_complete, ``Flowtract.Assess.defective_not_inRange,
-          ``Flowtract.Assess.defects_announced] }],
+          ``Flowtract.Assess.defects_announced] },
+      { title := "診断の初めに、最終テーブルが、範囲内、契約があれば範囲内、範囲外、判定できない、成果物の欠陥のどれか 1 つに分けて数えられ、どれも抜けも重なりもしない",
+        description := {
+          summary := "「範囲内」に数えるのは、変換が渡された対象だけである。妨げが 2 種類以上ある対象は、範囲外を判定できないより先に数えるというように、決まった順で 1 つに入れる。どの妨げがあるかは、詳しい一覧に残る。"
+          scene := some {
+            who := "導入を検討している開発責任者"
+            situation := "外部の AI から診断を受け取り、詳しい一覧を読む前に全体の様子をつかもうとしている"
+            wants := "最終テーブルのうち、いま使えるものと、使えないものと、まだ分からないものの割合を、数え落としの無い数で知る" }
+          limits := "数は業務での大切さを表さない。どのテーブルから始めるかの提案はしない。" },
+        statements := [``Flowtract.Assess.standingCount_total, ``Flowtract.Assess.standing_within] },
+      { title := "クエリが読むのに列の分からない外部の入力テーブルは、すべて名前を挙げて示され、メタデータを取得して診断し直す手順につながる",
+        description := {
+          summary := "テーブルの名前の一覧と、列の情報だけを取り出す問い合わせの文を示す。Flowtract はその問い合わせを実行しない。"
+          scene := some {
+            who := "利用者に頼まれて診断を進めている外部の AI"
+            situation := "メタデータの無い 1 回目の診断を終えた"
+            wants := "どのテーブルの列を、どう取得すればよいかを知り、必要なものだけについて、利用者に許しを求める" }
+          confirm := [
+            { what := "示した問い合わせが BigQuery で動き、その出力が --metadata で読めること"
+              how := "利用者の環境で、利用者の許しを得て実行する" }]
+          limits := "問い合わせの文には、英数字と _ と - だけの名前を入れる。ほかの文字を含む名前のテーブルは、一覧には載るが、問い合わせには入らない。" },
+        statements := [``Flowtract.Assess.missing_schema_asked, ``Flowtract.Assess.missing_schema_shown] },
+      { title := "コマンドのヘルプだけで、Dataform と dbt のどちらについても、必要な入力、コンパイルから診断までの手順、利用者の許しの要る行為が分かる",
+        description := {
+          summary := "assess のヘルプは、受け付けるオプションをすべて説明し、手順と、許しの要る行為を並べる。describe も同じ定義の文を出力する。ほかの操作のヘルプも、操作の一覧も、構文の定義から作る。"
+          scene := some {
+            who := "Flowtract を知らない外部の AI"
+            situation := "利用者に「今のプロジェクトに適用できるか調べて」と頼まれ、インストールを終えた"
+            wants := "ほかの資料を探さずに正しい手順で診断し、利用者の許しなしにしてはならないことを知る" }
+          limits := "命題が述べるのは、オプション、手順、許しの要る行為が、ヘルプの出力に欠けずに載ることである。文が分かりやすく、手順が正しいことは、人と、手順を実際に試すことによって確かめる。ヘルプは Lean のプログラムが出力するので、Lean のツールチェーンを入れるまでは表示できない。" },
+        statements := [``Flowtract.Help.options_listed, ``Flowtract.Help.operations_listed, ``Flowtract.Help.assess_help_complete] }],
     theorems := [``Flowtract.Assess.inRange_translates, ``Flowtract.Assess.classesOf_ne_nil, ``Flowtract.Assess.Walk.understood_listed,
       ``Flowtract.Assess.split_clean, ``Flowtract.Assess.all_nodes_reported, ``Flowtract.GoogleSql.Tree.Expr.hoists_conv] },
   { id := "REQ-53",

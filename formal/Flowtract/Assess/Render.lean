@@ -1,4 +1,4 @@
-import Flowtract.Assess.Summary
+import Flowtract.Assess.Overview
 
 /-!
 # Flowtract.Assess.Render — the diagnosis as a document and as text
@@ -110,6 +110,10 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
     ("producer", .obj [("name", .str x.extraction.producer.1), ("version", .str x.extraction.producer.2),
       ("confirmed", .bool x.versionConfirmed)]),
     ("target", match b.target with | some t => .str t | none => .null),
+    ("overview", .obj [("finalTables", overviewJson (summarised b r)), ("allTables", overviewJson r.targets)]),
+    ("nextSteps", .arr ((nextSteps b r).map nextJson)),
+    ("missingSchemas", strs (withoutSchema b r)),
+    ("metadataQuery", match metadataQuery (withoutSchema b r) with | [] => .null | q => .str ("\n".intercalate q)),
     ("externalInputs", .arr ((externalInputs b).map fun s =>
       .obj [("table", .str s), ("schemaFrom", .str (schemaState b s)), ("read", .bool (read.contains s))])),
     ("metadataNotUsed", .obj [("unrelatedTables", nat b.schemaUse.unrelated),
@@ -189,20 +193,46 @@ def nodeLines {sha : ByteArray → String} (b : Base sha) (r : Result) (n : Node
     ["      depends on " ++ oneLine (", ".intercalate n.deps)]) ++
   n.counted.map fun o => "      " ++ line o
 
+/-- 意味: 件数の行。最終テーブルと、すべてのテーブルとビューについて。0 件の位置づけは書かない。 -/
+def overviewLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let finals := summarised b r
+  ["", "IN SHORT",
+    (if b.target.isSome then "The target:" else "Final tables: " ++ toString finals.length ++ " (tables and views no other table or view reads)")] ++
+  (Standing.all.filterMap fun s => match standingCount finals s with
+    | 0 => none
+    | n => some ("  " ++ toString n ++ "  " ++ s.text)) ++
+  (if b.target.isSome then [] else
+    ["All tables and views: " ++ toString (standingCount r.targets .within) ++ " of " ++ toString r.targets.length ++ " within the range"])
+
+/-- 意味: 次にできることを書く行。スキーマの分からないテーブルは、すべて挙げる。ほかの名前は、多ければ初めの 10 個だけを書く。 -/
+def nextLines (x : NextStep) : List String :=
+  ("- " ++ x.text) :: match x with
+    | .metadata ts => ts.map (fun s => "      " ++ oneLine s) ++
+      match metadataQuery ts with
+      | [] => []
+      | q => ["  One way: save this query as metadata.sql, outside the repository, and run",
+          "    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json",
+          "  (in PowerShell inside cmd /c \"…\"; the query can cost money; datasets in different locations need one query each,",
+          "  the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>"] ++
+          q.map ("    " ++ ·)
+    | _ => (x.names.take 10).map (fun s => "      " ++ oneLine s) ++
+      (if 10 < x.names.length then ["      … " ++ toString x.names.length ++ " in all; --format json lists them"] else [])
+
 def headLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   let s := summarise b r
   [deliveredMessage, "",
     "Read: " ++ frameworkName b.reading.extraction.framework ++ " " ++ oneLine b.reading.extraction.producer.2 ++ ", " ++
       ", ".intercalate (s.nodes.map fun p => countText p.2 p.1.name) ++ "; " ++
       countText (externalInputs b).length "external input table(s)" ++ ", " ++ countText (withoutSchema b r).length "read without a schema"] ++
-  (defectsNote b).map ("Note: " ++ ·) ++
-  ["",
+  (defectsNote b).map ("Note: " ++ ·) ++ overviewLines b r ++
+  ["", "WHAT TO DO NEXT (in the order in which one step can depend on another, not by importance)"] ++
+  (nextSteps b r).flatMap nextLines ++
+  ["", "DETAILS",
     (if b.target.isSome then "The target:" else "Final tables (" ++ toString (summarised b r).length ++ " of " ++ toString r.targets.length ++ " tables and views):")]
 
 def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   let s := summarise b r
   let finals := summarised b r
-  let missing := withoutSchema b r
   let blocking := s.features.filter fun c => 0 < c.blocked + c.finals
   let used := s.features.filter fun c => 0 < c.using_
   let nodesWith (f : Feature) : List String :=
@@ -210,9 +240,6 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
   (finals.flatMap fun t => t.own.map fun o => "    " ++ oneLine t.name ++ ": " ++ o.feature.name ++ ": " ++ oneLine o.detail) ++
   (if s.marks.isEmpty then [] else
     ["", "What these final tables rest on:"] ++ s.marks.map fun x => "  " ++ x.1.name ++ " — " ++ countText x.2 "final table(s). " ++ x.1.text) ++
-  (if missing.isEmpty then [] else
-    ["", "External input tables without a schema (give --metadata, or declare them in the Lean project):"] ++
-      missing.map fun x => "  " ++ oneLine x) ++
   (if b.schemaUse.refused.isEmpty then [] else
     ["", "Metadata that was not used:"] ++ b.schemaUse.refused.map fun p => "  " ++ oneLine (p.1 ++ ": " ++ p.2)) ++
   (if blocking.isEmpty then [] else
@@ -310,6 +337,27 @@ theorem blocked_not_inRange (t : TargetReport) (h : blockedAbove t ≠ []) : .in
     simp [blockedAbove, hb]
   · unfold withClosure
     simp only [List.isEmpty_eq_false_iff.2 h, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+
+/-- 題名: クエリが読むのにスキーマの分からない外部の入力テーブルは、文字の出力でも JSON の出力でも、1 つ残らず名前が挙がる
+
+**No output form leaves out a missing schema.** In the text form every name has a line of its own.
+
+変数:
+* `s` — テーブルの完全な名前。例: `my-project.raw.orders` -/
+theorem missing_schema_shown {sha : ByteArray → String} (b : Base sha) (r : Result) (s : String)
+    (h : s ∈ withoutSchema b r) :
+    ("      " ++ oneLine s) ∈ textLines b r ∧
+      ∃ fields, json b r = .obj fields ∧ ("missingSchemas", strs (withoutSchema b r)) ∈ fields := by
+  constructor
+  · obtain ⟨x, hx, ts, rfl, hs⟩ := (missing_schema_asked b r s).1 h
+    have hl : ("      " ++ oneLine s) ∈ (nextSteps b r).flatMap nextLines :=
+      List.mem_flatMap.2 ⟨_, hx, List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map.2 ⟨s, hs, rfl⟩))⟩
+    have hh : ("      " ++ oneLine s) ∈ headLines b r := by
+      unfold headLines
+      exact List.mem_append_left _ (List.mem_append_right _ hl)
+    simp only [textLines, List.mem_append]
+    exact .inl (.inl (.inl (.inl hh)))
+  · exact ⟨_, rfl, by simp⟩
 
 /-! ## The end of a run -/
 
