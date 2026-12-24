@@ -23,13 +23,13 @@ open Core (Value Datum Err SqlType)
 
 /-- 意味: 解析器での関数名と、引数のうち日付や時刻の部分（DAY など）の番号の組から、関数を決める表。 -/
 def ops : List ((String × List Int) × Op) :=
-  [(("GoogleSQL:$add", []), .fn .add),
-   (("GoogleSQL:$subtract", []), .fn .sub),
-   (("GoogleSQL:$multiply", []), .fn .mul),
-   (("GoogleSQL:$divide", []), .fn .fdiv),
+  [(("GoogleSQL:$add", []), timeOr 2 .plus .add),
+   (("GoogleSQL:$subtract", []), timeOr 2 .minus .sub),
+   (("GoogleSQL:$multiply", []), timeOr 2 .times .mul),
+   (("GoogleSQL:$divide", []), timeOr 2 .over .fdiv),
    (("GoogleSQL:div", []), .fn .div),
    (("GoogleSQL:mod", []), .fn .mod),
-   (("GoogleSQL:$unary_minus", []), .fn .neg),
+   (("GoogleSQL:$unary_minus", []), timeOr 1 .negate .neg),
    (("GoogleSQL:abs", []), .fn .abs),
    (("GoogleSQL:safe_add", []), .safe .add),
    (("GoogleSQL:safe_subtract", []), .safe .sub),
@@ -51,17 +51,9 @@ def ops : List ((String × List Int) × Op) :=
    (("GoogleSQL:nullif", []), .nullIf),
    (("GoogleSQL:concat", []), .concat),
    (("GoogleSQL:length", []), .fn .length),
-   (("GoogleSQL:current_date", []), .fn .currentDate),
    (("GoogleSQL:array_length", []), .fn .arrayLength),
    (("GoogleSQL:$array_at_offset", []), .fn .offset),
-   (("GoogleSQL:$safe_array_at_offset", []), .safe .offset),
-   (("GoogleSQL:date_add", [dayPart]), .fn .dateAdd),
-   (("GoogleSQL:date_sub", [dayPart]), .dateSub),
-   (("GoogleSQL:date_diff", [dayPart]), .fn .dateDiff),
-   (("GoogleSQL:$extract", [dayPart]), .fn (.extract .day)),
-   (("GoogleSQL:date_trunc", [monthPart]), .fn .dateTruncMonth),
-   (("GoogleSQL:$extract", [monthPart]), .fn (.extract .month)),
-   (("GoogleSQL:$extract", [yearPart]), .fn (.extract .year))] ++ textOps ++ timeOps ++ numberOps ++ arrOps
+   (("GoogleSQL:$safe_array_at_offset", []), .safe .offset)] ++ textOps ++ timeOps ++ numberOps ++ arrOps
 
 /-- 意味: 解析器での関数名と、引数のうち日付や時刻の部分の番号から、関数を決める。定めていないものは「なし」。 -/
 def opOf (name : String) (parts : List Int) : Option Op := ops.lookup (name, parts)

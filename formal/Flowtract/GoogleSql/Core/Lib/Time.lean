@@ -117,7 +117,7 @@ def table : TimeFn → List (List SqlType × SqlType)
   | .timeDiff p => if p.isTime then [([.time, .time], .int64)] else []
   | .timeTrunc p => if p.isTime then [([.time], .time)] else []
   | .dateOf => [([.date], .date), ([.datetime], .date), ([.timestamp], .date)]
-  | .datetimeOf => [([.date], .datetime), ([.datetime], .datetime), ([.timestamp], .datetime), ([.date, .time], .datetime)]
+  | .datetimeOf => [([.date], .datetime), ([.datetime], .datetime), ([.timestamp], .datetime)]
   | .timeOf => [([.time], .time), ([.datetime], .time), ([.timestamp], .time)]
   | .timestampOf => [([.date], .timestamp), ([.datetime], .timestamp), ([.timestamp], .timestamp)]
   | .dateOfParts => [([.int64, .int64, .int64], .date)]
@@ -164,7 +164,6 @@ def raw : TimeFn → List Datum → Except Fault Datum
   | .dateOf, [.datetime t] | .dateOf, [.timestamp t] => .ok (.date (t / dayMicros))
   | .datetimeOf, [.date d] => .ok (.datetime (d * dayMicros))
   | .datetimeOf, [.datetime t] | .datetimeOf, [.timestamp t] => .ok (.datetime t)
-  | .datetimeOf, [.date d, .time t] => .ok (.datetime (d * dayMicros + t))
   | .timeOf, [.time t] => .ok (.time t)
   | .timeOf, [.datetime t] | .timeOf, [.timestamp t] => .ok (.time (t % dayMicros))
   | .timestampOf, [.date d] => .ok (.timestamp (d * dayMicros))

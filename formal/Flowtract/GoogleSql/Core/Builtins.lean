@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Builtin.Text
+import Flowtract.GoogleSql.Core.Builtin.Time
 
 /-!
 # Flowtract.GoogleSql.Core.Builtins — all functions of which only some facts are known, and what a run fixes for them
@@ -9,26 +10,30 @@ namespace Flowtract.GoogleSql.Core
 /-- 意味: 値を定めきっていない組み込み関数。仲間ごとのファイルに、分かっていることを書いてある。 -/
 inductive BuiltinFn where
   | text (f : TextFact)
+  | time (f : TimeFact)
   deriving DecidableEq, Repr
 
 namespace BuiltinFn
 
 def entry : BuiltinFn → Entry
   | .text f => Partly.entry f
+  | .time f => Partly.entry f
 
 def code : BuiltinFn → List Nat
   | .text f => 0 :: Partly.code f
+  | .time f => 1 :: Partly.code f
 
 /-- 意味: 関数の、Lean での書き方。 -/
 def ctor : BuiltinFn → Ctor
   | .text f => .mk "text" [Partly.ctor f]
+  | .time f => .mk "time" [Partly.ctor f]
 
 /-- 意味: すべての関数。反例のデータの読み取りに使う。 -/
-def all : List BuiltinFn := (Partly.all : List TextFact).map .text
+def all : List BuiltinFn := (Partly.all : List TextFact).map .text ++ (Partly.all : List TimeFact).map .time
 
 theorem code_inj {f g : BuiltinFn} (h : code f = code g) : f = g := by
-  cases f <;> cases g <;> simp only [code, List.cons.injEq, true_and] at h
-  all_goals rw [Partly.code_inj h]
+  cases f <;> cases g <;> simp only [code, List.cons.injEq, true_and, reduceCtorEq, false_and] at h
+  all_goals first | rw [Partly.code_inj h] | exact absurd h.1 (by decide)
 
 theorem ok (f : BuiltinFn) : f.entry.Ok := by cases f <;> exact Partly.ok _
 

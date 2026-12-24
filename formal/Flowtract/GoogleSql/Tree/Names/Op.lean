@@ -47,9 +47,4 @@ def Op.at (t : Option SqlType) (n : Nat) : Op → Option Op
   | .byForm s l => (l.find? fun x => (x.type.isNone || x.type == t) && x.count == n).map (Form.op s)
   | o => some o
 
-/-- Numbers of `googlesql.functions.DateTimestampPart`. -/
-def yearPart : Int := 1
-def monthPart : Int := 2
-def dayPart : Int := 3
-
 end Flowtract.GoogleSql.Tree

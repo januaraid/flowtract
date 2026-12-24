@@ -671,7 +671,9 @@ def supportTable (_ : Unit) : List SupportedFunction :=
   (lazyNames ++ tableNames).map fun n => ⟨n, formWord n, signaturesOf n⟩
 
 def partWord (p : Int) : String :=
-  if p = dayPart then "DAY" else if p = monthPart then "MONTH" else if p = yearPart then "YEAR" else toString p
+  match Core.TimePart.all.find? fun q => (q.num : Int) == p with
+  | some q => q.text
+  | none => toString p
 
 /-- The signature as people read it: `(INT64, INT64) -> INT64`, `SAFE. (INT64) -> INT64`, `DISTINCT (STRING) -> INT64`. -/
 def Signature.text (s : Signature) : String :=
