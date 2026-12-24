@@ -52,7 +52,7 @@ theorem SqlType.someValue_hasType (t : SqlType) : t.someValue.HasType t := by
 /-- What is said about one function.
 
 意味: 値を定めきっていない組み込み関数について、分かっていること。
-* `sig` — 引数の型の並びから決まる結果の型。受け付けない並びでは「なし」。`forms` — そのうち、関数の一覧に載せる引数の型の並び。
+* `sig` — 引数の型の並びから決まる結果の型。受け付けない並びでは「なし」。`forms` — そのうち、関数の一覧に載せる引数の型の並びで、引数が 4 つまでのもの。
 * `ret` — 引数の値から見た結果の型。NULL でない引数については `sig` と同じ。
 * `known` — 値を定めている引数では、その値かエラー。ほかでは「なし」。
 * `strict` — 引数の 1 つでも NULL なら、結果も NULL。
@@ -92,7 +92,7 @@ value there is one.
 意味: 分かっていることに無理が無いこと。値を定めている引数では、その値が、ほかに述べたことに合う。値を定めていない引数でも、述べた
 ことに合う結果が少なくとも 1 つある。 -/
 structure Entry.Ok (e : Entry) : Prop where
-  forms : ∀ {ts u}, e.sig ts = some u → (∀ t ∈ ts, t ∈ listedTypes) → ts ∈ e.forms
+  forms : ∀ {ts u} {_few : ts.length ≤ 4}, e.sig ts = some u → (∀ t ∈ ts, t ∈ listedTypes) → ts ∈ e.forms
   ret : ∀ {ts u vs}, e.sig ts = some u → Row.Typed vs ts → (e.strict = true → none ∉ vs) → e.ret vs = u
   known : ∀ {ts u vs r}, e.sig ts = some u → Row.Typed vs ts → e.known vs = some r → e.Allows vs r
   knownError : ∀ {vs x}, e.known vs = some (.error x) → x = .argument

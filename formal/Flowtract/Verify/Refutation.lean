@@ -103,6 +103,8 @@ inductive Reference where
 
 意味: 反例のデータ。
 * `inputs` — 宣言された外部入力テーブルそれぞれの内容（モデルに入る列を、宣言の順に並べた行）。
+  実行の前の状態を持つテーブルが在る場合は、その行も書く。書かなければ、そのテーブルがまだ無い実行になる。
+* `refresh` — 全件更新を求めるノードの名前。全件更新が許されているノードだけを書ける。
 * `days` — ノードの実行日（1970-01-01 からの日数）。その日の始まり（UTC）に実行したとみなす。日付や時刻を使わないなら書かなくてよい。
 * `times` — ノードの実行が始まる時刻（1970-01-01 00:00:00 UTC からのマイクロ秒）。日の始まりでない時刻が要るときに、`days` の代わりに書く。
 * `builtins` — 値を定めきっていない組み込み関数の値として仮定したもの。分かっていること（`Entry`）に合う値だけを書ける。
@@ -126,6 +128,7 @@ structure Counterexample where
   reference : Reference := .written
   times : List (String × Int) := []
   builtins : List BuiltinValue := []
+  refresh : List String := []
   deriving DecidableEq
 
 /-- 意味: 反例のデータが表す入力のデータベース。名前で挙げたテーブルはその内容を持ち、挙げていない
@@ -287,14 +290,11 @@ first part of `Counterexample.Presents` (a confirmed input is `Admissible`), pro
 counterexamples speak about the same contents of the input tables.
 
 **証明目標が対象にするどの入力も、宣言された入力テーブルの内容は、反例のデータとして書ける。** `db` が
-証明目標の対象にする入力（`Admissible`）で、並べた前提がどれも、宣言された入力テーブルだけについての
-ものであるとする。このとき、宣言された入力テーブルをちょうど 1 回ずつ挙げ、`db` での内容を持つデータの
+証明目標の対象にする入力（`Admissible`）で、並べた前提がどれも、宣言された入力テーブルと、
+無いと述べられたテーブルだけについてのものであるとする。このとき、宣言された入力テーブルをちょうど 1 回ずつ挙げ、`db` での内容を持つデータの
 並びがあって、それが表すデータベースも証明目標の対象にする入力であり、宣言されたどの入力テーブルの内容も
 `db` と同じである。逆に、確認された反例の入力は証明目標の対象にする入力である（`Counterexample.Presents`）。
 したがって、証明と反例は、入力テーブルの同じ内容について述べている。
-
-述べていないこと: 宣言された入力でないテーブル（例: 実行前の、ノード自身のテーブル）の内容は、データには
-書けない。証明目標は、そのようなテーブルが在る入力についても述べる。
 
 変数:
 * `m` — 形式モデル。例: 入力が `raw.orders` のモデル
@@ -306,11 +306,12 @@ counterexamples speak about the same contents of the input tables.
 * `t` — 宣言された入力テーブル。例: `raw.orders` の宣言 -/
 theorem admissible_data {m : Model} {as : List AssumptionDef} {db : Database}
     (hadm : Admissible m as db)
-    (hdecl : ∀ a ∈ as, ∀ n ∈ a.declared, n ∈ m.inputs.map (·.table)) :
+    (habs : ∀ n ∈ m.absent, db n = none)
+    (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ m.inputs.map (·.table) ∨ n ∈ m.absent) :
     ∃ inputs : List (String × Table),
       (inputs.map (·.1)).Nodup ∧ (∀ x ∈ inputs, x.1 ∈ m.inputs.map (·.table)) ∧
       ∀ cx : Counterexample, cx.inputs = inputs →
-        Admissible m as cx.db ∧ ∀ t ∈ m.inputs, cx.db t.table = db t.table := by
+        Admissible m as cx.db ∧ (∀ n ∈ m.absent, cx.db n = none) ∧ ∀ t ∈ m.inputs, cx.db t.table = db t.table := by
   obtain ⟨names, hnd, hmem⟩ := exists_nodup_names (m.inputs.map (·.table))
   refine ⟨names.map fun n => (n, (db n).getD []), ?_, ?_, fun cx hcx => ?_⟩
   · simpa [Function.comp_def] using hnd
@@ -330,12 +331,21 @@ theorem admissible_data {m : Model} {as : List AssumptionDef} {db : Database}
         | some n => have := List.find?_some hx; simpa using this
       rw [hf]
       simp [hdb]
-    refine ⟨⟨inputsConform_iff.2 fun t ht => ?_, fun a ha => ?_⟩, hsame⟩
+    have hnone : ∀ n ∈ m.absent, cx.db n = none := by
+      intro n hn
+      simp only [Counterexample.db, hcx, Option.map_eq_none_iff, List.find?_eq_none, List.forall_mem_map, beq_iff_eq]
+      rintro n' hn' rfl
+      obtain ⟨t, ht, rfl⟩ := List.mem_map.1 ((hmem _).1 hn')
+      obtain ⟨rows, e, -⟩ := inputsConform_iff.1 hadm.1 t ht
+      rw [habs _ hn] at e; cases e
+    refine ⟨⟨inputsConform_iff.2 fun t ht => ?_, fun a ha => ?_⟩, hnone, hsame⟩
     · obtain ⟨rows, hdb, hrows⟩ := inputsConform_iff.1 hadm.1 t ht
       exact ⟨rows, (hsame t ht).trans hdb, hrows⟩
     · refine (a.toPremise.holds_congr plainWorld cx.db db fun n hn => ?_).2 (hadm.2 a ha)
-      obtain ⟨t, ht, rfl⟩ := List.mem_map.1 (hdecl a ha n hn)
-      exact hsame t ht
+      rcases hdecl a ha n hn with h | h
+      · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 h
+        exact hsame t ht
+      · rw [hnone n h, habs n h]
 
 /-! ## A counterexample refutes the goal -/
 
@@ -531,7 +541,7 @@ theorem Counterexample.Presents.answers {m : Model} {all : List GoogleSql.Core.C
 
 /-- 意味: 反例の候補について、計算で確かめられること。契約と作成者の前提は含まない。 -/
 def Counterexample.Checks (m : Model) (cx : Counterexample) (base : RunWorld) (st : Nat → Step) : Prop :=
-  cx.WellFormed m ∧ (∀ t ∈ m.inputs, ∃ rows, cx.db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r) ∧
+  cx.WellFormed m ∧ (∀ t ∈ m.inputs, ∃ rows, cx.db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r) ∧ (∀ n ∈ m.absent, cx.db n = none) ∧
     ∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits (cx.world base) m.nodes m.target cx.db st k
 
 instance {db : Database} {t : Schema.Table} : Decidable (∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r) :=
@@ -552,7 +562,7 @@ def Counterexample.showsB (m : Model) (cx : Counterexample) (st : Nat → Step) 
 theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx.Checks m base st)
     (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, a.holds cx.db)
     (hc : ∀ other, cx.showsB m st other = true) : cx.Presents m all as base st :=
-  ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2⟩,
+  ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2.1, h.2.2.2⟩,
     fun o => by have := hc o; simp only [showsB, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.1,
     fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2⟩⟩
 
@@ -708,7 +718,8 @@ theorem referenceTree_inj (a b : Reference) : referenceTree a = referenceTree b 
 def Counterexample.toTree (cx : Counterexample) : Tree :=
   .node [Tree.ofList (pairTree Tree.str rowsTree) cx.inputs, Tree.ofList (pairTree Tree.str Tree.ofInt) cx.days,
     Tree.ofList answerTree cx.answers, shownTree cx.shown, .str cx.note, Tree.ofOption causeTree cx.cause, referenceTree cx.reference,
-    Tree.ofList (pairTree Tree.str Tree.ofInt) cx.times, Tree.ofList builtinTree cx.builtins]
+    Tree.ofList (pairTree Tree.str Tree.ofInt) cx.times, Tree.ofList builtinTree cx.builtins,
+    Tree.ofList Tree.str cx.refresh]
 
 /-- 題名: 検査で使う木が同じ 2 つの反例のデータは、同じデータである
 
@@ -722,7 +733,109 @@ theorem Counterexample.toTree_injective {a b : Counterexample} (h : a.toTree = b
   simpa [Counterexample.toTree, Tree.ofList_inj (pairTree_inj (f := Tree.str) (by simp) rowsTree_inj),
     Tree.ofList_inj (pairTree_inj (f := Tree.str) (g := Tree.ofInt) (by simp) fun _ _ => Tree.ofInt_inj),
     Tree.ofList_inj answerTree_inj, shownTree_inj, Tree.ofOption_inj causeTree_inj,
-    referenceTree_inj, Tree.ofList_inj builtinTree_inj] using h
+    referenceTree_inj, Tree.ofList_inj builtinTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), and_assoc] using h
+
+/-! ## A counterexample to a pipeline -/
+
+/-- 意味: 反例の実行が、どの場合のものか。データに行のあるテーブルは在り、`refresh` に挙げたノードは全件更新である。 -/
+def Counterexample.case (cx : Counterexample) : Case := fun n => ⟨(cx.db n).isSome, cx.refresh.contains n⟩
+
+/-- 意味: 全件更新を求めるノードが、どれも、全件更新の許されたノードであること。 -/
+def Counterexample.RefreshOk (P : Program) (cx : Counterexample) : Prop :=
+  ∀ n ∈ cx.refresh, ((P.nodes.states.lookup n).any fun u => u.refresh.isSome) = true
+
+instance {P : Program} {cx : Counterexample} : Decidable (cx.RefreshOk P) := inferInstanceAs (Decidable (∀ _ ∈ _, _))
+
+/-- 意味: 反例が示す場合の形式モデル。 -/
+def Counterexample.model (P : Program) (cx : Counterexample) : Model := P.at cx.case
+
+/-- **A counterexample to a postcondition proposition of a pipeline**: a run of the case the data state — which tables with a state are
+there, which nodes are fully refreshed.
+
+意味: パイプラインの事後条件の命題への反例。データの示す場合（どのテーブルが既にあるか、どのノードが全件更新か）の実行が、成功して、要件の文の
+条件を満たさない。
+
+例: 既にある行と同じ注文 ID を持つ行を追加する増分更新で、「注文 ID は重複しない」に反する実行。 -/
+def Program.postRefutes (P : Program) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) (cx : Counterexample) : Prop :=
+  cx.RefreshOk P ∧ Verify.postRefutes (cx.model P) all rd as cx
+
+/-- 意味: パイプラインの正常実行（および成功の保証の命題）への反例。データの示す場合の実行で、エラーが起こりうる。 -/
+def Program.runRefutes (P : Program) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (cx : Counterexample) : Prop :=
+  cx.RefreshOk P ∧ Verify.runRefutes (cx.model P) all as cx
+
+section
+variable {P : Program} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as bs : List AssumptionDef} {cx : Counterexample} {m : Model}
+
+/-- 題名: パイプラインの事後条件の命題への反例があれば、その命題の証明目標は成り立たない
+
+**A counterexample to one case refutes the goal**, which is about every case.
+
+変数:
+* `P` — パイプラインの形式モデル。例: 行を追加する増分更新の `mart.sales` のモデル
+* `all` — プロジェクトの契約の定数。例: 契約なし
+* `rd` — 要件の文。例: 「注文 ID は重複しない」
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: 既にある 1 行と、同じ注文 ID を持つ新しい注文 1 件 -/
+theorem Program.postRefutes_not_goal (h : P.postRefutes all rd as cx) : ¬ P.postGoal all rd as :=
+  fun hg => Verify.postRefutes_not_goal h.2 (hg _)
+
+/-- 題名: パイプラインの正常実行への反例があれば、正常実行の証明目標は成り立たない -/
+theorem Program.runRefutes_not_goal (h : P.runRefutes all as cx) : ¬ P.runGoal all as :=
+  fun hg => Verify.runRefutes_not_goal h.2 (hg _)
+
+/-- 題名: パイプラインの正常実行への反例があれば、同じ前提の成功の保証の証明目標は、文が何であっても成り立たない -/
+theorem Program.runRefutes_not_success (h : P.runRefutes all as cx) : ¬ P.successGoal all rd as :=
+  fun hg => Program.runRefutes_not_goal h hg
+
+theorem Program.postRefutes_mono (hsub : ∀ a ∈ as, a ∈ bs) (h : P.postRefutes all rd bs cx) : P.postRefutes all rd as cx :=
+  ⟨h.1, Verify.postRefutes_mono hsub h.2⟩
+
+theorem Program.runRefutes_mono (hsub : ∀ a ∈ as, a ∈ bs) (h : P.runRefutes all bs cx) : P.runRefutes all as cx :=
+  ⟨h.1, Verify.runRefutes_mono hsub h.2⟩
+
+/-- 題名: 証明目標が対象にするどの入力も、入力テーブルと、実行の前の状態の内容は、反例のデータとして書ける
+
+**Proofs and counterexamples speak about the same inputs**, in every case: the tables that are there, with their content, and those that are not.
+
+変数:
+* `P` — パイプラインの形式モデル。例: 増分更新の `mart.sales` のモデル
+* `p` — 場合。例: `mart.sales` がまだ無い
+* `as` — 前提の並び。例: 「既にある注文 ID は重複しない」
+* `db` — 証明目標が対象にする入力。例: `raw.orders` に 3 行あるデータベース
+* `inputs` — 反例のデータに書く、テーブルごとの内容
+* `cx` — その内容を持つ、どの反例のデータでもよい -/
+theorem Program.admissible_data {p : Case} {db : Database} (hadm : Admissible (P.at p) as db) (habs : ∀ n ∈ (P.at p).absent, db n = none)
+    (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
+    ∃ inputs : List (String × Table), ∀ cx : Counterexample, cx.inputs = inputs →
+      Admissible (P.at p) as cx.db ∧ (∀ n ∈ (P.at p).absent, cx.db n = none) ∧ (∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table) ∧
+      P.Matches cx.case cx.db := by
+  obtain ⟨inputs, -, -, h⟩ := Verify.admissible_data hadm habs fun a ha n hn => by
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.1 (hdecl a ha n hn)
+    rcases List.mem_append.1 ht with ht | ht
+    · exact .inl (List.mem_map_of_mem (List.mem_append_left _ ht))
+    · cases hp : (p t.table).present with
+      | true => exact .inl (List.mem_map_of_mem (List.mem_append_right _ (List.mem_filter.2 ⟨ht, hp⟩)))
+      | false => exact .inr (List.mem_map_of_mem (List.mem_filter.2 ⟨ht, by simp [hp]⟩))
+  refine ⟨inputs, fun cx hcx => ?_⟩
+  obtain ⟨h1, h2, h3⟩ := h cx hcx
+  refine ⟨h1, h2, fun t ht => ?_, fun _ _ => rfl⟩
+  rcases List.mem_append.1 ht with ht | ht
+  · exact h3 t (List.mem_append_left _ ht)
+  · cases hp : (p t.table).present with
+    | true => exact h3 t (List.mem_append_right _ (List.mem_filter.2 ⟨ht, hp⟩))
+    | false =>
+      have hm : t.table ∈ (P.at p).absent := List.mem_map_of_mem (List.mem_filter.2 ⟨ht, by simp [hp]⟩)
+      rw [h2 _ hm, habs _ hm]
+
+theorem Model.program_postRefutes (h : m.absent = []) (hr : cx.refresh = []) (hp : Verify.postRefutes m all rd as cx) :
+    m.program.postRefutes all rd as cx :=
+  ⟨by simp [Counterexample.RefreshOk, hr], by rw [Counterexample.model, Model.program_at h]; exact hp⟩
+
+theorem Model.program_runRefutes (h : m.absent = []) (hr : cx.refresh = []) (hp : Verify.runRefutes m all as cx) :
+    m.program.runRefutes all as cx :=
+  ⟨by simp [Counterexample.RefreshOk, hr], by rw [Counterexample.model, Model.program_at h]; exact hp⟩
+
+end
 
 /-! ## The certified refutations -/
 
@@ -731,45 +844,45 @@ variable (all : List GoogleSql.Core.Contract)
 
 /-- 意味: モデルの木 `T` とデータの木 `C` で述べた、事後条件への反例。 -/
 def certPostRefutes (T : Tree) (rd : ReqDef) (as : List AssumptionDef) (C : Tree) : Prop :=
-  ∀ m : Model, m.toTree = T → ∀ cx : Counterexample, cx.toTree = C → postRefutes m all rd as cx
+  ∀ P : Program, P.toTree = T → ∀ cx : Counterexample, cx.toTree = C → P.postRefutes all rd as cx
 
 /-- 意味: モデルの木 `T` とデータの木 `C` で述べた、正常実行への反例。 -/
 def certRunRefutes (T : Tree) (as : List AssumptionDef) (C : Tree) : Prop :=
-  ∀ m : Model, m.toTree = T → ∀ cx : Counterexample, cx.toTree = C → runRefutes m all as cx
+  ∀ P : Program, P.toTree = T → ∀ cx : Counterexample, cx.toTree = C → P.runRefutes all as cx
 
-theorem certPostRefutes_intro (M : Model) (T : Tree) (rd : ReqDef) (as : List AssumptionDef)
-    (CX : Counterexample) (C : Tree) (h : M.toTree = T) (hc : CX.toTree = C)
-    (hp : postRefutes M all rd as CX) : certPostRefutes all T rd as C := by
-  intro m hm cx hcx
-  rw [Model.toTree_injective (hm.trans h.symm), Counterexample.toTree_injective (hcx.trans hc.symm)]
+theorem certPostRefutes_intro (P : Program) (T : Tree) (rd : ReqDef) (as : List AssumptionDef)
+    (CX : Counterexample) (C : Tree) (h : P.toTree = T) (hc : CX.toTree = C)
+    (hp : P.postRefutes all rd as CX) : certPostRefutes all T rd as C := by
+  refine Program.of_tree h fun cx hcx => ?_
+  rw [Counterexample.toTree_injective (hcx.trans hc.symm)]
   exact hp
 
-theorem certRunRefutes_intro (M : Model) (T : Tree) (as : List AssumptionDef)
-    (CX : Counterexample) (C : Tree) (h : M.toTree = T) (hc : CX.toTree = C)
-    (hp : runRefutes M all as CX) : certRunRefutes all T as C := by
-  intro m hm cx hcx
-  rw [Model.toTree_injective (hm.trans h.symm), Counterexample.toTree_injective (hcx.trans hc.symm)]
+theorem certRunRefutes_intro (P : Program) (T : Tree) (as : List AssumptionDef)
+    (CX : Counterexample) (C : Tree) (h : P.toTree = T) (hc : CX.toTree = C)
+    (hp : P.runRefutes all as CX) : certRunRefutes all T as C := by
+  refine Program.of_tree h fun cx hcx => ?_
+  rw [Counterexample.toTree_injective (hcx.trans hc.symm)]
   exact hp
 
 /-- 題名: モデルの木とデータの木で述べた事後条件への反例は、そのモデルとそのデータについての反例と同じである
 
-**The certified refutation for the trees of a model and of data is the refutation for
-that model and that data.**
+**The certified refutation for the trees of a program and of data is the refutation for
+that program and that data.**
 
 変数:
 * `all` — プロジェクトの契約の定数。例: 契約なし
-* `m` — 形式モデル。例: 今回の実行のモデル
+* `P` — 形式モデル。例: 今回の実行のモデル
 * `rd` — 要件の文。例: 「金額はすべて正」
 * `as` — 前提の並び。例: 前提なし
 * `cx` — 反例のデータ。例: 検査のプログラムが読み取った値 -/
-theorem certPostRefutes_iff (m : Model) (rd : ReqDef) (as : List AssumptionDef)
-    (cx : Counterexample) : certPostRefutes all m.toTree rd as cx.toTree ↔ postRefutes m all rd as cx :=
-  ⟨fun h => h m rfl cx rfl, certPostRefutes_intro all m _ rd as cx _ rfl rfl⟩
+theorem certPostRefutes_iff (P : Program) (rd : ReqDef) (as : List AssumptionDef)
+    (cx : Counterexample) : certPostRefutes all P.toTree rd as cx.toTree ↔ P.postRefutes all rd as cx :=
+  ⟨fun h => h P rfl cx rfl, certPostRefutes_intro all P _ rd as cx _ rfl rfl⟩
 
 /-- 題名: モデルの木とデータの木で述べた正常実行への反例は、そのモデルとそのデータについての反例と同じである -/
-theorem certRunRefutes_iff (m : Model) (as : List AssumptionDef) (cx : Counterexample) :
-    certRunRefutes all m.toTree as cx.toTree ↔ runRefutes m all as cx :=
-  ⟨fun h => h m rfl cx rfl, certRunRefutes_intro all m _ as cx _ rfl rfl⟩
+theorem certRunRefutes_iff (P : Program) (as : List AssumptionDef) (cx : Counterexample) :
+    certRunRefutes all P.toTree as cx.toTree ↔ P.runRefutes all as cx :=
+  ⟨fun h => h P rfl cx rfl, certRunRefutes_intro all P _ as cx _ rfl rfl⟩
 
 end
 

@@ -59,7 +59,7 @@ def Checkers.withLib (c : Checkers) (L : ReqLib) : Checkers := { c with lib := L
 @[simp] theorem Checkers.withLib_satRefutation (c : Checkers) (L : ReqLib) : (c.withLib L).satRefutation = c.satRefutation := rfl
 @[simp] theorem Checkers.withLib_resolve (c : Checkers) (L : ReqLib) : (c.withLib L).resolve = c.resolve := rfl
 @[simp] theorem Checkers.withLib_contracts (c : Checkers) (L : ReqLib) : (c.withLib L).contracts = c.contracts := rfl
-@[simp] theorem Checkers.withLib_typeOf (c : Checkers) (L : ReqLib) : (c.withLib L).typeOf = c.typeOf := rfl
+@[simp] theorem Checkers.withLib_decls (c : Checkers) (L : ReqLib) : (c.withLib L).decls = c.decls := rfl
 @[simp] theorem Checkers.withLib_catalog (c : Checkers) (L : ReqLib) : (c.withLib L).catalog = c.catalog := rfl
 @[simp] theorem Checkers.withLib_graph (c : Checkers) (L : ReqLib) : (c.withLib L).graph = c.graph := rfl
 @[simp] theorem Checkers.withLib_outputColumns (c : Checkers) (L : ReqLib) : (c.withLib L).outputColumns = c.outputColumns := rfl
@@ -74,9 +74,8 @@ def Checkers.withLib (c : Checkers) (L : ReqLib) : Checkers := { c with lib := L
 @[simp] theorem ReqDef.shape_columns (rd : ReqDef) : rd.shape.columns = rd.columns := rfl
 @[simp] theorem ReqDef.shape_schema (rd : ReqDef) : rd.shape.schema = rd.schema := rfl
 @[simp] theorem Premise.shape_tables (d : Premise) : d.shape.tables = d.tables := rfl
-@[simp] theorem Premise.shape_absent (d : Premise) : d.shape.absent = d.absent := rfl
+@[simp] theorem Premise.shape_presence (d : Premise) : d.shape.presence = d.presence := rfl
 @[simp] theorem Premise.shape_origin (d : Premise) : d.shape.origin = d.origin := rfl
-@[simp] theorem Premise.shape_declared (d : Premise) : d.shape.declared = d.declared := rfl
 @[simp] theorem Premise.shape_about (d : Premise) (t : String) : d.shape.about t = d.about t := rfl
 
 @[simp] theorem satResult_libShape (c : Checkers) :
@@ -105,7 +104,7 @@ def Checkers.withLib (c : Checkers) (L : ReqLib) : Checkers := { c with lib := L
 
 @[simp] theorem targetSchema_libShape (c : Checkers) :
     targetSchema (c.withLib c.lib.shape) = targetSchema c := by
-  funext x1 x2; unfold targetSchema; simp
+  rfl
 
 @[simp] theorem reqTypeOk_libShape (c : Checkers) :
     reqTypeOk (c.withLib c.lib.shape) = reqTypeOk c := by
@@ -155,7 +154,7 @@ def Checkers.withLib (c : Checkers) (L : ReqLib) : Checkers := { c with lib := L
 
 @[simp] theorem closureStatus_libShape (c : Checkers) :
     closureStatus (c.withLib c.lib.shape) = closureStatus c := by
-  funext x1; unfold closureStatus; simp
+  rfl
 
 @[simp] theorem propositionPrecheck_libShape (c : Checkers) :
     propositionPrecheck (c.withLib c.lib.shape) = propositionPrecheck c := by
@@ -297,7 +296,7 @@ library.**
 
 @[simp] theorem nodeSupport_libShape (c : Checkers) :
     nodeSupport (c.withLib c.lib.shape) = nodeSupport c := by
-  funext x1; unfold nodeSupport; simp
+  rfl
 
 @[simp] theorem closureTypeCulprit_libShape (c : Checkers) :
     closureTypeCulprit (c.withLib c.lib.shape) = closureTypeCulprit c := by
@@ -318,7 +317,7 @@ library.**
 
 @[simp] theorem closureExpectedTables_libShape (c : Checkers) :
     closureExpectedTables (c.withLib c.lib.shape) = closureExpectedTables c := by
-  funext x1; unfold closureExpectedTables; simp
+  rfl
 
 @[simp] theorem outsideWriters_libShape (c : Checkers) :
     outsideWriters (c.withLib c.lib.shape) = outsideWriters c := by

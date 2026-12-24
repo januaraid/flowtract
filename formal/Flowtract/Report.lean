@@ -711,11 +711,8 @@ theorem provedNoConflict_hasVerdict (c : Checkers) (r : Request) (p : PropSpec) 
 * それ以外は「未証明」で、理由は出された証拠それぞれの判定から決まる理由を並べたもの。
 
 例: 要件の事後条件に証明が一件だけ提出され、それが受理されたなら、結果は「証明済み」で
-理由は無い。時間切れの証拠が一件だけなら、結果は「未証明」で理由は「不明」。更新方式に意味が
-定められていない（例: `insert_overwrite`）増分更新のノードを含むパイプラインなら、証明が提出
-されていても「未証明」で、理由は「対応範囲外」。増分更新の宣言に不整合がある（増分クエリが
-自分のテーブルを読むのに依存グラフにその参照が無い、キーの無い「キーによる更新と追加」など）
-なら、定義と依存の照合に通らないので、理由は「入力が使えない」。 -/
+理由は無い。時間切れの証拠が一件だけなら、結果は「未証明」で理由は「不明」。型の付かない問い合わせを含むパイプラインなら、証明が提出
+されていても「未証明」で、理由は「対応範囲外」。更新の処理が自分のテーブルを読むのに依存グラフにその参照が無ければ、定義と依存の照合に通らないので、理由は「入力が使えない」。 -/
 def rowOutcome (c : Checkers) (r : Request) (p : PropSpec) : Result × List NotProvedReason :=
   match propositionPrecheck c r p with
   | some x => (.notProved, [x])
@@ -1005,8 +1002,7 @@ theorem rowOutcome_prechecked (c : Checkers) (r : Request) (p : PropSpec) (x : N
 
 **実行環境か依存閉包が対応範囲外なら、どの命題も「未証明」で、理由は「対応範囲外」である。**
 実装の版の入力は使えるが、書込みが不可分でない、対応していない種別のノードがある、方言や
-エンジンが違う、依存閉包が翻訳できない（意味の定められていない更新方式の増分更新のノードが
-ある場合を含む）、のいずれかの場合である。どんな証拠が出されていても、証明済みにも
+エンジンが違う、依存閉包が翻訳できない、のいずれかの場合である。どんな証拠が出されていても、証明済みにも
 反例ありにもならない。
 
 変数:
@@ -1347,10 +1343,10 @@ theorem assumptionUse_iff (c : Checkers) (r : Request) (a : String × Digest) :
       simp only [h1, ↓reduceIte, Bool.false_eq_true, reduceCtorEq, false_iff, true_iff]
       exact ⟨fun ⟨p, hp, hm⟩ => h1' p hp hm, fun h => h.2, h1', Bool.false_ne_true⟩
 
-/-- 意味: 明示された前提 `a` が、依頼の対象テーブルに対して何についての前提か（初期状態、更新前の
-状態、ほかの入力）。前提の定義の宣言から決まる（`Premise.about`）。定義が無ければ「なし」。
+/-- 意味: 明示された前提 `a` が、依頼の対象テーブルに対して何についての前提か（更新前の
+状態、このツールが置く前提、ほかの入力）。前提の定義から決まる（`Premise.about`）。定義が無ければ「なし」。
 
-例: 対象 `sales_daily` を内容を読むテーブルに宣言した前提は「更新前の状態」。 -/
+例: 対象 `sales_daily` を宣言した作成者の前提は「更新前の状態」。 -/
 def aboutOf (c : Checkers) (r : Request) (a : String × Digest) : Option AssumptionAbout :=
   (c.lib.assume a).map (·.about r.spec.target)
 
@@ -1383,28 +1379,26 @@ table (incremental run or, where allowed, full refresh) — as far as that follo
 **declarations** of the assumptions the accepted proofs use (`Premise.about`). The
 predicates of the assumptions are not read: where the answer depends on them, the report
 says so (`RunCoverage.underPreState`) and never claims more
-(`Premise.preState_scope_undetermined`). "Uses" is the conservative notion of this
+(`Premise.preState_created`). "Uses" is the conservative notion of this
 file: being a hypothesis of the goal an accepted proof proves; an assumption so used need
 not be logically necessary for the proposition, so a row may be reported as covering less
 than what is in fact true of the SQL — never more. -/
 
 /-- 意味: 増分更新の対象テーブルについて、命題の行の受理された証明が、ある種類の実行（テーブルが
 無い状態からの実行、またはテーブルが既にある実行）のどこまでに及ぶか。受理された証明が使う前提の
-宣言だけから決まり、前提の条件の中身は読まない。総合評価ではない。
+出どころと宣言だけから決まり、前提の条件の中身は読まない。総合評価ではない。
 
-例: 「ほかの入力」の前提だけを使う証明は、どちらの種類の実行についても「すべて」。 -/
+例: 作成者の前提が「ほかの入力」についてのものだけなら、どちらの種類の実行についても「すべて」。 -/
 inductive RunCoverage where
   /-- 意味: その種類の実行のすべてに及ぶ。受理された証明が使う前提（外部で確かめる前提）を満たす
   入力である限り、その種類のどの実行についても、命題が成り立つことが証明されている。 -/
   | every
-  /-- 意味: その種類の実行のうち、入力が、受理された証明が使う「更新前の状態」の前提を満たす
-  ものに限って及ぶ。その前提がどの状態で成り立つか（テーブルが無い状態で成り立つか、テーブルが
-  あるどの状態で成り立つか、成り立つ状態があるか）は、宣言からは決まらないので、ここでは述べ
-  ない。保存についての証明は、テーブルが既にある実行について、この形になる。 -/
+  /-- 意味: その種類の実行のうち、対象テーブルの更新前の内容が、受理された証明が使う「更新前の状態」の前提を満たす
+  ものに限って及ぶ。その前提がどの状態で成り立つかは、宣言からは決まらないので、ここでは述べない。保存についての証明は、
+  テーブルが既にある実行について、この形になる。 -/
   | underPreState
-  /-- 意味: この行は、その種類の実行について何も確立していない。結果が「証明済み」でないか、
-  受理された証明が使う「初期状態」の前提によって、証明がテーブルの無い状態からの実行に限られて
-  いる。その種類の実行で命題が成り立たない、という意味ではない。 -/
+  /-- 意味: この行は、その種類の実行について何も確立していない。結果が「証明済み」でない。その種類の実行で命題が成り立たない、という
+  意味ではない。 -/
   | nothing
   /-- 意味: 確定していない。受理された証明が使う前提に、定義が得られないものがあり、何についての
   前提かが分からない。 -/
@@ -1415,8 +1409,7 @@ inductive RunCoverage where
 無い状態からの実行（初回の作成）についてと、テーブルが既にある実行（増分実行と、許されていれば
 全件更新）についての二つ。
 
-例: 「初期状態」の前提に依る証明は、初期状態について「すべて」、既にある実行について「何も確立
-していない」。 -/
+例: 「更新前の状態」の前提に依る証明は、初回の作成について「すべて」、既にある実行について「その前提を満たすものに限る」。 -/
 structure PreStateCoverage where
   /-- 意味: 対象テーブルがまだ無い状態からの実行（初回の作成）について。 -/
   initial : RunCoverage
@@ -1429,83 +1422,51 @@ structure PreStateCoverage where
 
 * 結果が「証明済み」でなければ、どちらの種類の実行についても「何も確立していない」。
 * 区分が分からない前提があれば、どちらも「確定していない」。
-* 「初期状態」の前提があれば、既にある実行については「何も確立していない」。初期状態については、
-  「更新前の状態」の前提もあれば「その前提を満たすものに限る」、無ければ「すべて」。
-* 「初期状態」の前提が無く「更新前の状態」の前提があれば、どちらも「その前提を満たすものに限る」。
-* 「ほかの入力」の前提だけなら（前提が無い場合を含む）、どちらも「すべて」。
+* 「更新前の状態」の前提があれば、既にある実行については「その前提を満たすものに限る」、初回の作成については「すべて」。
+* 無ければ、どちらも「すべて」。
 
-例: 結果が「証明済み」で、使う前提が「ほかの入力」の A1 と「更新前の状態」の A2 なら、どちらの
-種類の実行についても「その前提を満たすものに限る」。 -/
+例: 結果が「証明済み」で、使う前提が「ほかの入力」の A1 と「更新前の状態」の A2 なら、初回の作成は「すべて」、既にある実行は
+「その前提を満たすものに限る」。 -/
 def coverageOf (result : Result) (abouts : List (Option AssumptionAbout)) : PreStateCoverage :=
   if result ≠ .proved then ⟨.nothing, .nothing⟩
   else if none ∈ abouts then ⟨.undetermined, .undetermined⟩
-  else if some .initialState ∈ abouts then
-    ⟨if some .preState ∈ abouts then .underPreState else .every, .nothing⟩
-  else if some .preState ∈ abouts then ⟨.underPreState, .underPreState⟩
+  else if some .preState ∈ abouts then ⟨.every, .underPreState⟩
   else ⟨.every, .every⟩
 
 /-- 題名: 証明が及ぶ実行の範囲の区分は、結果と、使う前提の区分から、次のとおり決まる
 
-**証明が及ぶ範囲の区分は、結果と、使う前提の区分に、次のとおり対応する。**
-
 (1) 結果が「証明済み」でなければ、どちらの種類の実行についても「何も確立していない」。
-(2) 既にある実行について「すべて」になるのは、結果が「証明済み」で、使う前提がどれも「ほかの
-入力」についてのものであるとき、かつそのときに限る。そのとき、初期状態についても「すべて」である。
-(3) 初期状態について「すべて」になるのは、結果が「証明済み」で、使う前提のどれも区分が分かり、
-「更新前の状態」についてのものが無いとき、かつそのときに限る。
-(4) 結果が「証明済み」のとき、既にある実行について「何も確立していない」になるのは、使う前提の
-どれも区分が分かり、「初期状態」についてのものがあるとき、かつそのときに限る。
+(2) 初回の作成について「すべて」になるのは、結果が「証明済み」で、使う前提のどれも区分が分かるとき、かつそのときに限る。
+(3) 既にある実行について「すべて」になるのは、それに加えて「更新前の状態」についての前提が無いとき、かつそのときに限る。
 
 変数:
 * `result` — 命題の結果。例: 「証明済み」
-* `abouts` — 受理された証明が使う前提それぞれの区分。例: 「ほかの入力」と「更新前の状態」
-* `u` — その区分の一つ。例: 「ほかの入力」 -/
+* `abouts` — 受理された証明が使う前提それぞれの区分。例: 「ほかの入力」と「更新前の状態」 -/
 theorem coverageOf_spec (result : Result) (abouts : List (Option AssumptionAbout)) :
     (result ≠ .proved → coverageOf result abouts = ⟨.nothing, .nothing⟩) ∧
-    ((coverageOf result abouts).update = .every ↔
-      result = .proved ∧ ∀ u ∈ abouts, u = some .otherInputs) ∧
-    ((coverageOf result abouts).update = .every → (coverageOf result abouts).initial = .every) ∧
-    ((coverageOf result abouts).initial = .every ↔
-      result = .proved ∧ none ∉ abouts ∧ some .preState ∉ abouts) ∧
-    (result = .proved → ((coverageOf result abouts).update = .nothing ↔
-      none ∉ abouts ∧ some .initialState ∈ abouts)) := by
-  have hall : none ∉ abouts → some AssumptionAbout.initialState ∉ abouts →
-      some AssumptionAbout.preState ∉ abouts → ∀ u ∈ abouts, u = some .otherInputs := by
-    intro h0 h1 h2 u hu
-    match u, hu with
-    | none, hu => exact absurd hu h0
-    | some .initialState, hu => exact absurd hu h1
-    | some .preState, hu => exact absurd hu h2
-    | some .otherInputs, _ => rfl
+    ((coverageOf result abouts).initial = .every ↔ result = .proved ∧ none ∉ abouts) ∧
+    ((coverageOf result abouts).update = .every ↔ result = .proved ∧ none ∉ abouts ∧ some .preState ∉ abouts) := by
   unfold coverageOf
   by_cases hr : result = .proved <;> by_cases h0 : none ∈ abouts <;>
-    by_cases h1 : some AssumptionAbout.initialState ∈ abouts <;>
-    by_cases h2 : some AssumptionAbout.preState ∈ abouts <;>
-    simp only [hr, h0, h1, h2, ne_eq, not_true_eq_false, not_false_eq_true, ↓reduceIte,
-      reduceCtorEq, false_iff, true_iff, false_and, true_and, and_true, and_false, imp_self,
-      false_imp_iff, and_self, iff_false] <;>
-    first
-      | exact hall h0 h1 h2
-      | exact fun h => by first | (have := h _ h0; cases this) | (have := h _ h1; cases this) | (have := h _ h2; cases this)
-      | trivial
+    by_cases h2 : some AssumptionAbout.preState ∈ abouts <;> simp [hr, h0, h2]
 
-/-- 意味: 依頼の対象テーブルが増分更新のノードかどうか。検証する実装の版の依存閉包の記録で、
-対象テーブルの名前を持つノードの定義を解決し、それが増分実行のための宣言を持てば真。対象の
+/-- 意味: 依頼の対象テーブルが、実行の前の状態を持つノードかどうか。検証する実装の版の依存閉包の記録で、
+対象テーブルの名前を持つノードの定義を解決し、それが実行の前の状態に応じた処理を持てば真。対象の
 ノードが依存閉包の記録に無いか、定義を解決できなければ偽（そのとき、どの命題も「証明済み」には
 ならない）。
 
-例: `sales_daily` の定義が、作成のクエリと、方式「追加」の増分クエリを持てば真。table や view なら偽。 -/
+例: `sales_daily` の定義が、作成の処理と更新の処理を持てば真。table や view なら偽。 -/
 def targetIncremental (c : Checkers) (r : Request) : Bool :=
   match (r.impl.version.closure.lookup r.spec.target).bind c.resolve with
-  | some P => P.incremental.isSome
+  | some x => x.state?.isSome
   | none => false
 
 /-- 意味: 命題 `p` の行に載る、受理された証明が及ぶ範囲。対象テーブルが増分更新のノードであれば、
 命題の結果と、受理された証明が使う前提の区分から決まる範囲（`coverageOf`）。増分更新のノードで
 なければ「なし」: 更新前の状態という考えが無いので、この項目そのものが無い。
 
-例: 増分更新の `sales_daily` について、「初期状態」の前提に依る証明済みの命題は、初期状態に
-ついて「すべて」、既にある実行について「何も確立していない」。 -/
+例: 増分更新の `sales_daily` について、「更新前の状態」の前提に依る証明済みの命題は、初回の作成に
+ついて「すべて」、既にある実行について「その前提を満たすものに限る」。 -/
 def rowCoverage (c : Checkers) (r : Request) (p : PropSpec) : Option PreStateCoverage :=
   if targetIncremental c r then
     some (coverageOf (rowResult c r p) ((rowUsed c r p).map (aboutOf c r)))
@@ -1542,13 +1503,10 @@ structure ObligationRow where
   with what it is about relative to the target table. Empty unless the result is "proved".
 
   意味: この命題の受理された証明が使う前提の一覧。前提それぞれに、対象テーブルに対して何についての
-  前提か（初期状態、更新前の状態、ほかの入力）を添える。結果が「証明済み」でなければ空。増分更新の
-  対象テーブルでは、ここから証明の種類が読める: 「初期状態」の前提に依る証明は、テーブルがまだ
-  無い状態からの実行だけについての証明。「更新前の状態」の前提に依る証明は、更新前の状態がその
-  前提を満たすときに限った証明（保存についての証明は、この形である）で、それだけでは過去のすべての
-  実行の後に性質が成り立つことの証明にはならない（`Pipeline.invariant_after_runs`、
-  `Pipeline.preservation_alone_insufficient`）。どちらの前提にも依らない証明は、どの更新前の状態に
-  ついても成り立つ。「ほかの入力」の前提は、外部で確かめる通常の前提である。 -/
+  前提か（更新前の状態、このツールが置く前提、ほかの入力）を添える。結果が「証明済み」でなければ空。「更新前の状態」の前提に
+  依る証明は、テーブルが既にある実行については、更新前の内容がその前提を満たすときに限った証明（保存についての証明は、この形
+  である）で、それだけでは過去のすべての実行の後に性質が成り立つことの証明にはならない（`Program.after_every_run` が要る関係を
+  述べる）。「ほかの入力」の前提は、外部で確かめる通常の前提である。 -/
   used : List UsedAssumption
   /-- For an incremental target: for which runs — from the absent table, on an existing
   table — the accepted proofs of the row establish the proposition, as far as the
@@ -1560,7 +1518,7 @@ structure ObligationRow where
   示す。使う前提の宣言だけから機械的に決まる。対象テーブルが増分更新のノードでなければ「なし」。
   「すべて」「限る」は、受理された証明が使う前提（`used`。外部で確かめる）のもとでのことである。
   どちらの種類の実行についても範囲が示されていても、それだけでは、繰り返し実行した後に性質が
-  成り立つことの証明にはならない（`goals_invariant_after_runs` が要る関係を述べる）。 -/
+  成り立つことの証明にはならない（`Program.after_every_run` が要る関係を述べる）。 -/
   coverage : Option PreStateCoverage
   deriving DecidableEq, Repr
 
@@ -1593,60 +1551,6 @@ theorem row_used_iff (c : Checkers) (r : Request) (p : PropSpec) (u : UsedAssump
   · rintro ⟨ha, hab, ho⟩
     exact ⟨u.assumption, ha, by cases u; simp_all⟩
 
-/-- 題名: （検査器が健全なら）使う前提がどれも「ほかの入力」についてなら、その前提が満たされるかは、対象テーブルの更新前の状態を差し替えても変わらない
-
-**（検査器が健全なとき）対象テーブルの更新前の状態についての前提に依らない証明は、どの更新前の状態にも及ぶ。**
-検査器が健全なとき: 命題の行の「受理された証明が使う前提」がどれも「ほかの入力」についての前提
-なら、その前提の一覧が満たされるかどうかは、入力データベースの対象テーブルの更新前の状態を
-どう差し替えても（テーブルが無い場合を含む）変わらない。その一覧を仮定に持つ証明目標は成り立つ
-（`rowUsed_sufficient`）ので、この証明は初回の実行にも、テーブルが既にある実行にも当てはまる。
-
-変数:
-* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
-* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
-* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
-* `p` — 仕様の命題。例: 要件 REQ-SALES-01 の事後条件
-* `u` — 行に載る前提一件。例: 前提 A1（ほかの入力について）
-* `w` — 実行の世界。例: ある日付と、外部の処理の答え
-* `db` — 入力データベース。例: `raw.orders` に 3 行、`sales_daily` に 2 行
-* `pre` — 差し替える更新前の状態。例: テーブルが無い -/
-theorem row_covers_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E c)
-    (r : Request) (p : PropSpec)
-    (h : ∀ u ∈ (obligationRow c r p).used, u.about = some .otherInputs)
-    (w : RunWorld) (db : Database) (pre : PreState) :
-    asDenote E (rowUsed c r p) w (withPre db r.spec.target pre) ↔ asDenote E (rowUsed c r p) w db := by
-  refine asDenote_any_prestate E _ _ (fun a ha d hd => ?_) w db pre
-  have := h ⟨a, aboutOf c r a, originOf c a⟩ ((row_used_iff c r p _).2 ⟨ha, rfl, rfl⟩)
-  simp only [aboutOf, hc.lib, hd, Option.map_some, Option.some.injEq] at this
-  exact this
-
-/-- 題名: （検査器が健全なら）使う前提に「初期状態」の前提があれば、使う前提をすべて満たすどの入力にも対象テーブルは無い
-
-**「初期状態」の前提に依る証明は、対象テーブルがまだ無い状態からの実行だけについての証明で
-ある。** 検査器が健全なとき: 命題の行の「受理された証明が使う前提」に「初期状態」の前提があれば、
-その前提の一覧を満たすどの入力でも、対象テーブルは存在しない。テーブルが既にある実行については、
-この証明は何も述べない。
-
-変数:
-* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
-* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
-* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
-* `p` — 仕様の命題。例: 要件 REQ-SALES-01 の事後条件
-* `u` — 行に載る「初期状態」の前提。例: `sales_daily` を存在しないと宣言した前提
-* `w` — 実行の世界。例: ある日付と、外部の処理の答え
-* `db` — 受理された証明が使う前提を満たす入力データベース。例: `sales_daily` が無い入力 -/
-theorem row_initial_state_only (E : Elab) (c : Checkers) (hc : CheckersSound E c)
-    (r : Request) (p : PropSpec) (u : UsedAssumption) (hu : u ∈ (obligationRow c r p).used)
-    (hi : u.about = some .initialState) (w : RunWorld) (db : Database) (h : asDenote E (rowUsed c r p) w db) :
-    db r.spec.target = none := by
-  obtain ⟨hm, hab, -⟩ := (row_used_iff c r p u).1 hu
-  rw [hi] at hab
-  cases hd : c.lib.assume u.assumption with
-  | none => simp [aboutOf, hd] at hab
-  | some d =>
-    simp only [aboutOf, hd, Option.map_some, Option.some.injEq] at hab
-    exact asDenote_initialState E _ _ u.assumption hm d (hc.lib ▸ hd) hab.symm w db h
-
 /-- 題名: 行の範囲がどちらかの種類の実行について「何も確立していない」以外なら、その命題は「証明済み」である
 
 **結果が「証明済み」でない命題の行は、どの種類の実行についても、何も確立していないと示す。**
@@ -1671,85 +1575,105 @@ theorem coverage_only_proved (c : Checkers) (r : Request) (p : PropSpec) (cv : P
     rcases hne with h | h <;> exact h rfl
   · cases h
 
-/-- 題名: （検査器が健全なら）既にある実行について「すべて」と示された事後条件の命題は、受理された証明が使う前提を満たす入力で、対象テーブルのどの更新前の状態からの成功した実行についても成り立つ
+/-- The premises an accepted proof uses hold of an input, one class after the other. -/
+private theorem used_hold {E : Elab} {c : Checkers} (hc : CheckersSound E c) {r : Request} {p : PropSpec} {w : RunWorld} {db : Database}
+    (hd : none ∉ (rowUsed c r p).map (aboutOf c r))
+    (h : ∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.holds w db) : asDenote E (rowUsed c r p) w db := by
+  intro a ha
+  cases he : E.lib.assume a with
+  | none => exact absurd (List.mem_map.2 ⟨a, ha, by simp [aboutOf, hc.lib, he]⟩) hd
+  | some d => exact ⟨d, rfl, h a ha d he⟩
 
-**既にある実行について「すべて」と示された事後条件の命題は、対象テーブルのどの更新前の状態
-から始まる実行についても成り立つ。** 検査器が健全なとき: 行の範囲が、既にある実行について
-「すべて」であれば、命題の文の定義と実装の版の意味が得られ、受理された証明が使う前提を満たす
-どの入力についても、その入力の対象テーブルの更新前の状態をどう差し替えても（テーブルが無い場合を
-含む）、成功した実行の結果は要件の条件を満たす。受理された証明が使う前提はどれも「ほかの入力」に
-ついてのもので、更新前の状態を差し替えても成否が変わらないからである。使う前提（外部で確かめる）の
-もとでのことであり、初回の作成、増分実行、許されていれば全件更新のどの実行にも当てはまる。
+/-- 題名: （検査器が健全なら）初回の作成について「すべて」と示された事後条件の命題は、対象テーブルが無いどの入力からの成功した実行についても成り立ち、更新前の状態についての前提を何も求めない
 
 変数:
 * `E` — 信頼される翻訳（コンパイル済み SQL と要件ライブラリが表す意味）。例: 要件の文の識別子を条件に対応づける翻訳
-* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 増分更新の対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 仕様の命題（事後条件）。例: 要件 REQ-SALES-01 の事後条件
+* `cv` — その命題の行に載る範囲。例: 初回の作成について「すべて」
+* `rd` — 命題の文の定義。例: `sales_daily` の「金額は負にならない」の定義
+* `w` — 任意の実行の世界。例: ある日付と、外部の処理の答え
+* `sem` — その世界での、実装の版の、対象テーブルについての意味。例: 依存閉包の定義が定める入力と結果の関係
+* `db` — 対象テーブルが無い入力データベース。例: `raw.orders` に 3 行ある入力
+* `t` — 成功した実行の結果のテーブル。例: 3 行
+* `a` — 受理された証明が使う前提。例: 前提 A1
+* `d` — その定義。例: `raw.orders` についての前提 -/
+theorem coverage_creation (E : Elab) (c : Checkers) (hc : CheckersSound E c)
+    (r : Request) (p : PropSpec) (hk : p.kind = .post) (cv : PreStateCoverage)
+    (h : rowCoverage c r p = some cv) (hi : cv.initial = .every) :
+    ∃ rd, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧ ∀ w, ∃ sem,
+      versionSem E w r.impl.version r.spec.target = some sem ∧
+      ∀ (db : Database) (t : Table), db r.spec.target = none →
+        (∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.about r.spec.target ≠ .preState → d.holds w db) →
+        sem db (.success t) → rd.post db t := by
+  have hpr := coverage_only_proved c r p cv h (Or.inl (by rw [hi]; decide))
+  unfold rowCoverage at h
+  split at h
+  · cases h
+    have hd := ((coverageOf_spec _ _).2.1.1 hi).2
+    have hg := rowUsed_sufficient E c hc r p hpr
+    simp only [Goal.denote, genGoal, hk] at hg
+    obtain ⟨rd, h1, h2, hg⟩ := hg
+    refine ⟨rd, h1, h2, fun w => ?_⟩
+    obtain ⟨sem, h3, hpc⟩ := hg w
+    refine ⟨sem, h3, fun db t hn ha hr => hpc _ _ (used_hold hc hd fun a hm d he => ?_) hr⟩
+    by_cases hp : d.about r.spec.target = .preState
+    · exact d.preState_created _ hp w db hn
+    · exact ha a hm d he hp
+  · cases h
+
+/-- 題名: （検査器が健全なら）既にある実行について「すべて」と示された事後条件の命題は、対象テーブルのどの更新前の状態からの成功した実行についても成り立つ。求められるのは、ほかの入力についての前提と、期待するスキーマと実行環境についての前提だけである
+
+検査器が健全なとき: 受理された証明が使う「ほかの入力」の前提を満たすどの入力についても、対象テーブルの更新前の状態をどう差し替えても
+（テーブルが無い場合を含む）、差し替えた入力がこのツールの置く前提（期待するスキーマと実行環境の容量）を満たす限り、成功した実行の
+結果は要件の条件を満たす。
+
+変数:
+* `E` — 信頼される翻訳（コンパイル済み SQL と要件ライブラリが表す意味）。例: 要件の文の識別子を条件に対応づける翻訳
+* `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 増分更新の対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 仕様の命題（事後条件）。例: 要件 REQ-SALES-01 の事後条件
 * `cv` — その命題の行に載る範囲。例: どちらの種類の実行についても「すべて」
 * `rd` — 命題の文の定義。例: `sales_daily` の「金額は負にならない」の定義
 * `w` — 任意の実行の世界。例: ある日付と、外部の処理の答え
 * `sem` — その世界での、実装の版の、対象テーブルについての意味。例: 依存閉包の定義が定める入力と結果の関係
-* `db` — 受理された証明が使う前提を満たす入力データベース。例: `raw.orders` に 3 行ある入力
+* `db` — 入力データベース。例: `raw.orders` に 3 行ある入力
 * `pre` — 差し替える、対象テーブルの更新前の状態。例: テーブルが無い、または 2 行ある
-* `t` — 成功した実行の結果のテーブル。例: 3 行 -/
+* `t` — 成功した実行の結果のテーブル。例: 3 行
+* `a` — 受理された証明が使う前提。例: 前提 A1
+* `d` — その定義。例: `raw.orders` についての前提 -/
 theorem coverage_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     (r : Request) (p : PropSpec) (hk : p.kind = .post) (cv : PreStateCoverage)
     (h : rowCoverage c r p = some cv) (hu : cv.update = .every) :
     ∃ rd, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧ ∀ w, ∃ sem,
       versionSem E w r.impl.version r.spec.target = some sem ∧
-      ∀ (db : Database) (pre : PreState) (t : Table), asDenote E (rowUsed c r p) w db →
+      ∀ (db : Database) (pre : PreState) (t : Table),
+        (∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.about r.spec.target = .otherInputs → d.holds w db) →
+        (∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.about r.spec.target = .generated → d.holds w (withPre db r.spec.target pre)) →
         sem (withPre db r.spec.target pre) (.success t) →
         rd.post (withPre db r.spec.target pre) t := by
   have hpr := coverage_only_proved c r p cv h (Or.inr (by rw [hu]; decide))
   unfold rowCoverage at h
   split at h
   · cases h
-    have hall := ((coverageOf_spec _ _).2.1.1 hu).2
+    obtain ⟨hd, hno⟩ := ((coverageOf_spec _ _).2.2.1 hu).2
     have hg := rowUsed_sufficient E c hc r p hpr
     simp only [Goal.denote, genGoal, hk] at hg
     obtain ⟨rd, h1, h2, hg⟩ := hg
     refine ⟨rd, h1, h2, fun w => ?_⟩
     obtain ⟨sem, h3, hpc⟩ := hg w
-    refine ⟨sem, h3, fun db pre t ha hr => hpc _ _ ?_ hr⟩
-    refine (row_covers_every_prestate E c hc r p (fun u hu' => ?_) w db pre).2 ha
-    obtain ⟨hm, hab, -⟩ := (row_used_iff c r p u).1 hu'
-    rw [hab]
-    exact hall _ (List.mem_map.2 ⟨_, hm, rfl⟩)
-  · cases h
-
-/-- 題名: （検査器が健全なら）証明済みで、既にある実行について「何も確立していない」行の証明は、対象テーブルが無い入力だけについて述べる
-
-**結果が「証明済み」で、既にある実行について「何も確立していない」と示された行の証明は、
-対象テーブルがまだ無い状態からの実行だけについての証明である。** 検査器が健全なとき:
-受理された証明が使う前提を満たすどの入力でも、対象テーブルは存在しない。テーブルが既にある実行
-（増分実行、全件更新）については、この行は何も述べていない。
-
-変数:
-* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
-* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
-* `r` — 検証の依頼。例: 増分更新の対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
-* `p` — 結果が「証明済み」の命題。例: 要件 REQ-SALES-01 の事後条件
-* `cv` — その命題の行に載る範囲。例: 初期状態について「すべて」、既にある実行について「何も確立していない」
-* `w` — 実行の世界。例: ある日付と、外部の処理の答え
-* `db` — 受理された証明が使う前提を満たす入力データベース。例: `sales_daily` が無い入力 -/
-theorem coverage_update_nothing (E : Elab) (c : Checkers) (hc : CheckersSound E c)
-    (r : Request) (p : PropSpec) (hpr : rowResult c r p = .proved) (cv : PreStateCoverage)
-    (h : rowCoverage c r p = some cv) (hu : cv.update = .nothing)
-    (w : RunWorld) (db : Database) (ha : asDenote E (rowUsed c r p) w db) : db r.spec.target = none := by
-  unfold rowCoverage at h
-  split at h
-  · cases h
-    obtain ⟨a, hm, hab⟩ := List.mem_map.1 (((coverageOf_spec _ _).2.2.2.2 hpr).1 hu).2
-    exact row_initial_state_only E c hc r p ⟨a, aboutOf c r a, originOf c a⟩
-      ((row_used_iff c r p _).2 ⟨hm, rfl, rfl⟩) hab w db ha
+    refine ⟨sem, h3, fun db pre t ho hgen hr => hpc _ _ (used_hold hc hd fun a hm d he => ?_) hr⟩
+    cases hp : d.about r.spec.target with
+    | preState => exact absurd (List.mem_map.2 ⟨a, hm, by simp [aboutOf, hc.lib, he, hp]⟩) hno
+    | generated => exact hgen a hm d he hp
+    | otherInputs => exact (d.otherInputs_any_prestate _ hp w db pre).2 (ho a hm d he hp)
   · cases h
 
 /-! ### An incremental target: the rows of one statement together
 
-The same statement may be given to several propositions of a specification: typically one
-proved under an assumption "the table does not exist" (the initial state) and one proved
-under an assumption about the state before the run (preservation). The summary below puts
+The same statement may be given to several propositions of a specification: for example one proved without an
+assumption about the state before the run and one proved under such an assumption (preservation). The summary below puts
 the rows of one statement and kind side by side: which rows establish it for the runs from
 the absent table, which for the runs on an existing table, and on which used assumptions
 each rests. It is derived from the rows, holds no judgement of its own and no rating, and
@@ -1809,7 +1733,7 @@ def coveringRows (rows : List ObligationRow) (st : Digest) (k : ObligationKind)
 ノードであるときの行）に現れる文と種類の組それぞれ（同じ組は一度だけ）について、まとめ一件を
 作る。行にある情報だけから決まる。範囲を持つ行が無ければ空。
 
-例: 同じ文を持つ命題が 2 件（初期状態についてと保存について）あれば、その文についてのまとめ一件。 -/
+例: 同じ文を持つ命題が 2 件あれば、その文についてのまとめ一件。 -/
 def statementCoverageOf (rows : List ObligationRow) : List StatementCoverage :=
   (((rows.filter (·.coverage.isSome)).map fun row => (row.statement, row.key.2)).eraseDups).map
     fun sk => ⟨sk.1, sk.2, coveringRows rows sk.1 sk.2 (·.initial),
@@ -2616,78 +2540,27 @@ theorem unused_listed (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositio
 /-! ## Support: the nodes of the closure -/
 
 inductive NodeSupport where
-  /-- 意味: このノードの定義は形式化の範囲内にある（解決でき、更新方式に意味が定められている）。文に型が付くかどうかは、
+  /-- 意味: このノードの定義を解決できる。文に型が付くかどうかは、
   前のノードにもよるので、ここでは述べない（`NodeRow.typeFault`）。 -/
   | supported
   /-- The compiled definition of the node does not resolve.
 
   意味: このノードのコンパイル済みの定義を解決できない（構文や参照を解釈できない）ため、範囲外。 -/
   | unresolved
-  /-- The update method of the incremental node has no formal meaning; `method` is the
-  name the artifact gives it.
-
-  意味: この増分更新のノードの更新方式に意味が定められていない（追加、キーによる更新と追加の
-  どちらでもない）ため、範囲外。成果物に書かれている方式の名前 `method` を持つ。
-  例: `insert_overwrite`。 -/
-  | unsupportedUpdate (method : String)
   deriving DecidableEq, Repr
 
-/-- 意味: パイプラインのノード一つ（コンパイル済みの定義）が形式化の範囲内かどうか、範囲外なら
-その理由を決める関数。定義を解決できなければ「未解決」、更新方式に意味が定められていなければ
-その方式の名前、どちらでもなければ「対応」。
+/-- 意味: パイプラインのノード一つ（コンパイル済みの定義）を解決できるかどうか。できなければ「未解決」、できれば「対応」。 -/
+def nodeSupport (c : Checkers) (sql : Digest) : NodeSupport := if (c.resolve sql).isSome then .supported else .unresolved
 
-例: 更新方式が `insert_overwrite` の増分更新のノードは「更新方式が対応範囲外（insert_overwrite）」。 -/
-def nodeSupport (c : Checkers) (sql : Digest) : NodeSupport :=
-  match c.resolve sql with
-  | none => .unresolved
-  | some P =>
-    match P.unsupportedMethod with
-    | some name => .unsupportedUpdate name
-    | none => .supported
-
-/-- 題名: ノードが対応済みと報告されるのは、その定義を解決でき、更新方式に意味があるとき、かつそのときに限る
-
-**The classification is total and exact.**
+/-- 題名: ノードが対応済みと報告されるのは、その定義を解決できるとき、かつそのときに限り、できなければ「未解決」と報告される
 
 変数:
 * `c` — 信頼する検査器一式（SQL の解決と外部の処理の契約を含む）。例: 製品に組み込まれた検査器
-* `sql` — ノードのコンパイル済みの定義を指す識別子（ダイジェスト）。例: ノード stg_orders の定義のダイジェスト
-* `P` — その定義を解決して得られたノードの定義。例: `SELECT order_id, amount FROM raw_orders` を解釈した文だけを持つ定義
--/
-theorem nodeSupport_supported_iff (c : Checkers) (sql : Digest) :
-    nodeSupport c sql = .supported ↔ ∃ P, c.resolve sql = some P ∧ P.methodSupported = true := by
+* `sql` — ノードのコンパイル済みの定義を指す識別子（ダイジェスト）。例: ノード stg_orders の定義のダイジェスト -/
+theorem nodeSupport_iff (c : Checkers) (sql : Digest) :
+    (nodeSupport c sql = .supported ↔ (c.resolve sql).isSome) ∧ (nodeSupport c sql = .unresolved ↔ c.resolve sql = none) := by
   unfold nodeSupport
-  cases c.resolve sql with
-  | none => simp
-  | some P => cases hm : P.unsupportedMethod <;> simp [NodeProgram.methodSupported, hm]
-
-/-- 題名: ノードが「解決できない」と報告されるのは、その SQL の定義を解決できないとき、かつそのときに限る -/
-
-theorem nodeSupport_unresolved_iff (c : Checkers) (sql : Digest) :
-    nodeSupport c sql = .unresolved ↔ c.resolve sql = none := by
-  unfold nodeSupport
-  cases c.resolve sql with
-  | none => simp
-  | some P => cases hm : P.unsupportedMethod <;> simp [hm]
-
-/-- 題名: ノードが「対応していない更新方式」と報告されるのは、その定義を解決でき、意味の定められていない更新方式を宣言しているとき、かつそのときに限る
-
-A node is reported with an unsupported update method exactly when its definition
-resolves and its update method has no formal meaning; the name is the one the artifact
-gives.
-
-変数:
-* `c` — 信頼する検査器一式（SQL の解決と外部の処理の契約を含む）。例: 製品に組み込まれた検査器
-* `sql` — ノードのコンパイル済みの定義を指す識別子（ダイジェスト）。例: ノード sales_daily の定義のダイジェスト
-* `name` — 成果物に書かれている更新方式の名前。例: "insert_overwrite"
-* `P` — その定義を解決して得られたノードの定義。例: 更新方式が `insert_overwrite` の増分更新のノードの定義 -/
-theorem nodeSupport_unsupportedUpdate_iff (c : Checkers) (sql : Digest) (name : String) :
-    nodeSupport c sql = .unsupportedUpdate name ↔
-      ∃ P, c.resolve sql = some P ∧ P.unsupportedMethod = some name := by
-  unfold nodeSupport
-  cases c.resolve sql with
-  | none => simp
-  | some P => cases hm : P.unsupportedMethod <;> simp [hm]
+  cases c.resolve sql <;> simp
 
 /-- 意味: 検証報告書の中で、パイプラインのノード一つを表す行。ノードの名前、コンパイル済みの
 定義の識別子、形式化の範囲内かどうか（範囲外ならその理由）を持つ。
@@ -2696,17 +2569,16 @@ theorem nodeSupport_unsupportedUpdate_iff (c : Checkers) (sql : Digest) (name : 
 structure NodeRow where
   name : String
   sql : Digest
-  /-- 意味: このノードが形式化の範囲内かどうか。範囲外なら、未解決・意味の定められていない
-  更新方式のどちらが理由か。 -/
+  /-- 意味: このノードの定義を解決できたかどうか。 -/
   support : NodeSupport
   /-- The reason why the typing of the closure fails at this node, if the closure is ill
   typed and this is the first node, in dependency order, at which typing fails.
 
   意味: 依存閉包の型が合わないとき、このノードが、依存の順で最初に型付けに失敗するノードであれば、
-  その理由（作成のクエリに型が付かない、増分クエリの出力の列が作成のクエリと違う、キーが列でない）。
+  その理由（問い合わせに型が付かない。作成・更新・全件更新のどの処理に型が付かないか、結果の列がテーブルの列と違うか）。
   そうでなければ「なし」。「なし」は、このノードの型が合っているという意味ではない: 原因のノード
   より後のノードは、型付けを行っていない。 -/
-  typeFault : Option TypeFault
+  typeFault : Option Stages.Fault
   /-- 意味: 成果物がこのノードについて宣言している機能のうち、形式的な意味を定めていないものの
   一覧（名前と内容）。一つでもあれば、このノードは対応範囲外である。依存グラフを読めない、または
   グラフにこのノードが無いときは空。 -/
@@ -2714,15 +2586,14 @@ structure NodeRow where
   deriving DecidableEq, Repr
 
 /-- 意味: 依存閉包の型が合わない（状態が「型が合わない」）とき、依存の順で最初に型付けに失敗する
-ノードの名前と、その理由。状態がそれ以外なら「なし」。ノードは、`typeDag` と同じ順、同じカタログの
-更新でたどる。
+ノードの名前と、その理由。状態がそれ以外なら「なし」。ノードは、型付けと同じ順にたどる。
 
-例: `stg.orders` は型が付き、`mart.sales` の増分クエリの列が作成のクエリと違えば、
-（`mart.sales`、「増分クエリ」）。 -/
-def closureTypeCulprit (c : Checkers) (v : VersionIdentity) : Option (String × TypeFault) :=
+例: `stg.orders` は型が付き、`mart.sales` の更新の処理の結果の列がテーブルの列と違えば、
+（`mart.sales`、「更新」）。 -/
+def closureTypeCulprit (c : Checkers) (v : VersionIdentity) : Option (String × Stages.Fault) :=
   if closureStatus c v = .illTyped then
     (pipelineNodes c.resolve v.closure).bind fun ns =>
-      typeCulprit c.typeOf (c.catalog v.compiledArtifact) ns
+      Stages.culprit (c.decls v) [] ns
   else none
 
 /-- 意味: 依存閉包の項目一つ（ノード名と定義の識別子）から、報告のノードの行を作る。
@@ -2812,64 +2683,41 @@ A supported closure has no node reported as unsupported.
 -/
 theorem closure_supported_nodes (c : Checkers) (v : VersionIdentity)
     (h : closureStatus c v = .supported) : ∀ row ∈ nodeRows c v, row.support = .supported := by
-  obtain ⟨ns, _, hns, _, hms⟩ := (closureStatus_supported_iff c v).1 h
+  obtain ⟨ns, hns, -⟩ := (closureStatus_supported_iff c v).1 h
   intro row hrow
   obtain ⟨nd, hnd, rfl⟩ := List.mem_map.1 hrow
-  obtain ⟨P, hq, hm⟩ := (pipelineNodes_some c.resolve v.closure ns hns).1 nd hnd
-  exact (nodeSupport_supported_iff c nd.2).2 ⟨P, hq, hms _ hm⟩
+  obtain ⟨P, hq, -⟩ := (pipelineNodes_some c.resolve v.closure ns hns).1 nd hnd
+  exact (nodeSupport_iff c nd.2).1.2 (by simp [hq])
 
-/-- 題名: 依存閉包が解決できない、更新方式に意味が無いという状態なら、それぞれ、その原因の種類を持つノードの行が報告にある
+/-- 題名: 依存閉包が解決できない状態なら、「未解決」のノードの行が報告にある
 
-**An unsupported closure is located**: if the closure does not resolve, a node is
-reported as unresolved; if an update method has no formal meaning, a node is reported with
-the name of that method. A statement without a type is located by `closure_illTyped_located`.
+**A closure that does not resolve is located.** A statement without a type is located by `closure_illTyped_located`.
 
 変数:
 * `c` — 信頼する検査器一式（SQL の解決と外部の処理の契約を含む）。例: 製品に組み込まれた検査器
-* `v` — 実装の版（コンパイル済み成果物と、最終テーブルが依存する全ノードの定義を特定するもの）。例: sales_daily の実装の版 v12
-* `row` — 「未解決」と報告されるノードの行。例: SQL を解釈できなかったノード stg_orders の行
-* `row#2` — 「更新方式が対応範囲外」と報告されるノードの行。例: 更新方式が `insert_overwrite` の増分更新のノード sales_daily の行
-* `name` — そのノードについて報告される、成果物に書かれた更新方式の名前。例: "insert_overwrite"
--/
-theorem closure_unsupported_located (c : Checkers) (v : VersionIdentity) :
-    (closureStatus c v = .unresolved → ∃ row ∈ nodeRows c v, row.support = .unresolved) ∧
-    (closureStatus c v = .unsupportedUpdate →
-      ∃ row ∈ nodeRows c v, ∃ name, row.support = .unsupportedUpdate name) := by
-  unfold closureStatus
+* `v` — 実装の版。例: sales_daily の実装の版 v12
+* `row` — 「未解決」と報告されるノードの行。例: SQL を解釈できなかったノード stg_orders の行 -/
+theorem closure_unsupported_located (c : Checkers) (v : VersionIdentity) (h : closureStatus c v = .unresolved) :
+    ∃ row ∈ nodeRows c v, row.support = .unresolved := by
+  unfold closureStatus at h
   cases hns : pipelineNodes c.resolve v.closure with
   | none =>
-    refine ⟨fun _ => ?_, fun h => (by cases h)⟩
     obtain ⟨nd, hnd, hq⟩ := pipelineNodes_none c.resolve v.closure hns
-    exact ⟨nodeRow c v nd, List.mem_map.2 ⟨nd, hnd, rfl⟩, by simp [nodeRow, nodeSupport, hq]⟩
-  | some ns =>
-    by_cases hm : ns.all (fun np => np.2.methodSupported) = false
-    · refine ⟨fun h => (by simp [hm] at h), fun _ => ?_⟩
-      obtain ⟨np, hnp, hf⟩ := List.all_eq_false.1 hm
-      obtain ⟨nd, hnd, _, hq⟩ := (pipelineNodes_some c.resolve v.closure ns hns).2 np hnp
-      cases hu : np.2.unsupportedMethod with
-      | none => simp [NodeProgram.methodSupported, hu] at hf
-      | some name =>
-        exact ⟨nodeRow c v nd, List.mem_map.2 ⟨nd, hnd, rfl⟩, name,
-          (nodeSupport_unsupportedUpdate_iff c nd.2 name).2 ⟨np.2, hq, hu⟩⟩
-    · have hm' : ns.all (fun np => np.2.methodSupported) = true := by simpa using hm
-      cases ht : typeDag c.typeOf (c.catalog v.compiledArtifact) ns <;> simp [hm', ht]
+    exact ⟨nodeRow c v nd, List.mem_map.2 ⟨nd, hnd, rfl⟩, (nodeSupport_iff c nd.2).2.2 hq⟩
+  | some ns => simp only [hns] at h; split at h <;> cases h
 
 /-- The closure is "ill typed" exactly when it resolves and its typing fails. -/
 theorem closureStatus_illTyped (c : Checkers) (v : VersionIdentity)
     (h : closureStatus c v = .illTyped) :
-    ∃ ns, pipelineNodes c.resolve v.closure = some ns ∧
-      typeDag c.typeOf (c.catalog v.compiledArtifact) ns = none := by
+    ∃ ns, pipelineNodes c.resolve v.closure = some ns ∧ Stages.typed (c.decls v) [] ns = false := by
   unfold closureStatus at h
   cases hns : pipelineNodes c.resolve v.closure with
   | none => simp [hns] at h
   | some ns =>
     simp only [hns] at h
-    split at h
-    · cases h
-    · split at h
-      · rename_i ht
-        exact ⟨ns, rfl, by simpa using ht⟩
-      · cases h
+    cases ht : Stages.typed (c.decls v) [] ns with
+    | false => exact ⟨ns, rfl, ht⟩
+    | true => simp [ht] at h
 
 /-- 題名: 依存閉包の型が合わないのは原因のノードがあるとき、かつそのときに限り、原因のノードとその型の誤りは、報告のノードの行のうち型の誤りを持つただ 1 つの行に示される
 
@@ -2887,35 +2735,35 @@ nodes before it.
 (2) 理由を持つ行は、その名前の行だけである。(3) 解決したノードの並びは「前のノード・原因の
 ノード・後のノード」に分けられ、前のノードは、コンパイル成果物のカタログから始めてすべて型が
 付き、原因のノードは、前のノードの出力の列を加えたカタログのもとで、その理由で型が付かない。
-理由は、作成のクエリに型が付かない、増分クエリの出力の列が作成のクエリと違う、キーが列でない、
-のいずれかである。原因のノードより後のノードについては何も述べない（型付けを行っていない）。
+理由は、問い合わせに型が付かない、または、作成・更新・全件更新のどれかの処理に型が付かないか、その結果の列がテーブルの列と違う、
+である。原因のノードより後のノードについては何も述べない（型付けを行っていない）。
 
 変数:
 * `c` — 信頼する検査器一式（SQL の解決、外部の処理の契約、カタログの読取りを含む）。例: 製品に組み込まれた検査器
 * `v` — 実装の版。例: sales_daily の実装の版 v12
-* `x` — 原因のノードの名前と理由の組。例: （`mart.sales`、「増分クエリ」）
+* `x` — 原因のノードの名前と理由の組。例: （`mart.sales`、「更新」）
 * `n` — 原因のノードの名前。例: `mart.sales`
-* `f` — 型付けに失敗した理由。例: 「増分クエリ」
+* `f` — 型付けに失敗した理由。例: 「更新」
 * `row` — 報告のノードの行。例: `mart.sales` の行
 * `ns` — 依存閉包を解決して得たノードの並び。例: `stg.orders`、`mart.sales` とそれぞれの定義
 * `pre` — 原因のノードより前のノードの並び。例: `stg.orders`
-* `P` — 原因のノードの定義。例: 作成のクエリと増分の宣言
-* `post` — 原因のノードより後のノードの並び。例: 空
-* `cat'` — 前のノードの出力の列を加えたカタログ。例: `stg.orders` の列を加えたカタログ -/
+* `y` — 原因のノードの定義。例: 作成と更新の処理
+* `post` — 原因のノードより後のノードの並び。例: 空 -/
 theorem closure_illTyped_located (c : Checkers) (v : VersionIdentity) :
     (closureStatus c v = .illTyped ↔ ∃ x, closureTypeCulprit c v = some x) ∧
     ∀ n f, closureTypeCulprit c v = some (n, f) →
       (∃ row ∈ nodeRows c v, row.name = n ∧ row.typeFault = some f) ∧
       (∀ row ∈ nodeRows c v, row.typeFault.isSome = true →
         row.name = n ∧ row.typeFault = some f) ∧
-      ∃ ns pre P post cat', pipelineNodes c.resolve v.closure = some ns ∧
-        ns = pre ++ (n, P) :: post ∧
-        typeDag c.typeOf (c.catalog v.compiledArtifact) pre = some cat' ∧
-        typeNode c.typeOf cat' n P = .error f := by
+      ∃ ns pre y post, pipelineNodes c.resolve v.closure = some ns ∧
+        ns = pre ++ (n, y) :: post ∧
+        Stages.typed (c.decls v) [] pre = true ∧
+        Stages.fault (Stages.reached (c.decls v) [] pre).1 (Stages.reached (c.decls v) [] pre).2 n y = some f := by
   refine ⟨⟨fun h => ?_, fun ⟨x, hx⟩ => ?_⟩, fun n f hc => ?_⟩
   · obtain ⟨ns, hns, ht⟩ := closureStatus_illTyped c v h
-    obtain ⟨x, hx⟩ := (typeDag_none_iff_culprit c.typeOf ns _).1 ht
-    exact ⟨x, by simp [closureTypeCulprit, h, hns, hx]⟩
+    cases hx : Stages.culprit (c.decls v) [] ns with
+    | none => rw [(Stages.typed_iff_culprit ns).2 hx] at ht; cases ht
+    | some x => exact ⟨x, by simp [closureTypeCulprit, h, hns, hx]⟩
   · unfold closureTypeCulprit at hx
     by_cases hs : closureStatus c v = .illTyped
     · exact hs
@@ -2925,14 +2773,13 @@ theorem closure_illTyped_located (c : Checkers) (v : VersionIdentity) :
       · exact hs
       · simp [closureTypeCulprit, hs] at hc
     obtain ⟨ns, hns, _⟩ := closureStatus_illTyped c v hs
-    have hcul : typeCulprit c.typeOf (c.catalog v.compiledArtifact) ns = some (n, f) := by
+    have hcul : Stages.culprit (c.decls v) [] ns = some (n, f) := by
       simpa [closureTypeCulprit, hs, hns] using hc
-    obtain ⟨pre, P, post, cat', hsplit, hpre, hfail⟩ :=
-      typeCulprit_spec c.typeOf ns _ n f hcul
+    obtain ⟨pre, P, post, hsplit, hpre, hfail⟩ := Stages.culprit_spec ns hcul
     have hmem : (n, P) ∈ ns := by rw [hsplit]; simp
     obtain ⟨nd, hnd, hname, _⟩ := (pipelineNodes_some c.resolve v.closure ns hns).2 (n, P) hmem
     refine ⟨⟨nodeRow c v nd, List.mem_map.2 ⟨nd, hnd, rfl⟩, hname, ?_⟩, fun row hrow hsome => ?_,
-      ns, pre, P, post, cat', hns, hsplit, hpre, hfail⟩
+      ns, pre, P, post, hns, hsplit, hpre, hfail⟩
     · have : nd.1 = n := hname
       simp [nodeRow, hc, this]
     · obtain ⟨nd', _, rfl⟩ := List.mem_map.1 hrow
@@ -2976,10 +2823,9 @@ theorem declared_unsupported_located (c : Checkers) (v : VersionIdentity) (g : D
 structure AssumptionRow where
   /-- 意味: 明示された前提（名前と定義の識別子）。 -/
   assumption : String × Digest
-  /-- 意味: その前提が対象として宣言したテーブルの名前の一覧（内容を読むテーブルと、存在しないと
-  述べるテーブル）。定義が無ければ空。 -/
+  /-- 意味: その前提が対象として宣言したテーブルの名前の一覧。定義が無ければ空。 -/
   declared : List String
-  /-- 意味: その前提が対象テーブルに対して何についての前提か（初期状態、更新前の状態、ほかの
+  /-- 意味: その前提が対象テーブルに対して何についての前提か（更新前の状態、このツールが置く前提、ほかの
   入力）。定義が無ければ「なし」。 -/
   about : Option AssumptionAbout
   /-- 意味: その前提の出どころ（作成者、入力のスキーマ、実行環境、外部の処理の契約）。定義が無ければ「なし」。 -/
@@ -2993,7 +2839,7 @@ structure AssumptionRow where
 
 例: 前提 A1 について、宣言したテーブル `raw.orders`、区分「ほかの入力」「外部確認が必要」の行。 -/
 def assumptionRow (c : Checkers) (r : Request) (a : String × Digest) : AssumptionRow :=
-  ⟨a, ((c.lib.assume a).map (·.declared)).getD [], aboutOf c r a, originOf c a, assumptionUse c r a⟩
+  ⟨a, ((c.lib.assume a).map (·.tables)).getD [], aboutOf c r a, originOf c a, assumptionUse c r a⟩
 
 /-- Something the report names as to be confirmed outside: about the world outside the
 verified closure or about the fidelity of the model. Flowtract cannot establish it. It is
@@ -3026,17 +2872,35 @@ inductive OutsidePremise where
   deriving DecidableEq, Repr
 
 /-- The expected tables of the closure of an implementation version: one for every
-incremental node, with the schema derived from its creation query. Not available (`none`)
-if the closure cannot be resolved or is not well typed. Column names are not provided until the SQL analysis delivers them.
+incremental node, with the types derived from what the node makes and the names from the output columns of its SQL. Not available (`none`)
+if the closure cannot be resolved or is not well typed.
 
 意味: 実装の版の依存閉包の、増分更新のノードそれぞれについて、既にあるテーブルに期待するスキーマの
 一覧（`Pipeline.expectedTables`）。閉包のノードを解決できないとき、型付けに失敗するノードがある
-ときは「提供できない」（`none`。途中までの一覧や空の一覧を、全部であるかのように返さない）。列の名前は、SQL の解析（E2）が
-与えるまで「提供されていない」とする（作らない）。 -/
+ときは「提供できない」（`none`。途中までの一覧や空の一覧を、全部であるかのように返さない）。列の名前は、ノードの SQL の出力の列から取る。 -/
 def closureExpectedTables (c : Checkers) (v : VersionIdentity) : Option (List ExpectedTable) :=
-  match pipelineNodes c.resolve v.closure with
-  | some ns => expectedTables c.typeOf (fun _ => none) (c.catalog v.compiledArtifact) ns
-  | none => none
+  (pipelineNodes c.resolve v.closure).bind fun ns => if Stages.typed (c.decls v) [] ns then
+    some (expectedTables (fun n => (c.outputColumns v.compiledArtifact n).map (·.map (·.name))) ns) else none
+
+/-- 題名: 期待するスキーマは、閉包を解決でき型が付くとき、かつそのときに限って提供され、増分更新のノードを過不足なく、そのノードが作る列の型とともに挙げる
+
+変数:
+* `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
+* `v` — 実装の版。例: sales_daily の実装の版 v12
+* `es` — 期待するスキーマの一覧。例: `mart.sales` の 2 列
+* `ns` — 依存閉包を解決して得たノードの並び。例: `stg.orders`、`mart.sales` とそれぞれの定義 -/
+theorem closureExpectedTables_complete (c : Checkers) (v : VersionIdentity) :
+    ((closureExpectedTables c v).isSome ↔ closureStatus c v = .supported) ∧
+    ∀ es, closureExpectedTables c v = some es → ∃ ns, pipelineNodes c.resolve v.closure = some ns ∧
+      es.map (fun e => (e.table, e.columns.map (·.type))) = (Stages.states ns).map fun x => (x.1, x.2.cols) := by
+  unfold closureExpectedTables closureStatus
+  cases pipelineNodes c.resolve v.closure with
+  | none => simp
+  | some ns =>
+    simp only [Option.bind_some]
+    cases h : Stages.typed (c.decls v) [] ns with
+    | false => simp
+    | true => simp only [↓reduceIte, Option.isSome_some, Option.some.injEq, true_and]; rintro es rfl; exact ⟨ns, rfl, expectedTables_complete _ ns⟩
 
 /-- The nodes of the graph outside the closure that are not supported nodes, each with its
 declared features without formal meaning. Information only.
@@ -3099,7 +2963,7 @@ structure Report where
   反例は、ここには並ばず、矛盾の診断にだけ現れる。 -/
   refutations : List Review.Refutation
   /-- 意味: 検証した実装の版のパイプライン全体（依存閉包）が形式化の範囲内かどうか。範囲外なら
-  未解決・更新方式に意味が無い・型が合わないのどれか。 -/
+  未解決・型が合わないのどちらか。 -/
   closure : ClosureStatus
   /-- 意味: 依存閉包のノードそれぞれの行（形式化の範囲内か、範囲外ならその理由）。 -/
   nodes : List NodeRow
@@ -3264,13 +3128,12 @@ def Report.assumptionConflicts (x : Report) : List AssumptionConflict :=
 既にある実行について確立している行を、それぞれの範囲と、受理された証明が使う前提とともに並べる。
 必要な証明が成立しているかを読み取るための並びであり、評価ではない: どちらの側にも行があっても、
 それだけでは、繰り返し実行した後に性質が成り立つことの証明にはならない（初期状態の証明が与える
-性質と、保存の証明が更新前の状態に仮定する性質が噛み合うことが要る。`goals_invariant_after_runs`）。
+性質と、保存の証明が更新前の状態に仮定する性質が噛み合うことが要る。`Program.after_every_run`）。
 報告書の行にある情報だけから決まり、別に保持する項目ではない。対象テーブルが増分更新のノードで
 なければ空で、この考えそのものが無い。
 
-例: 文「注文 ID は重複しない」について、初期状態の側に REQ-SALES-01 の行（使う前提は「`sales_daily`
-は存在しない」）、既にある実行の側に REQ-SALES-02 の行（使う前提は「更新前の `sales_daily` の注文
-ID は重複しない」と A1）。 -/
+例: 文「注文 ID は重複しない」について、初回の作成の側に「すべて」、既にある実行の側に「その前提を満たすものに限る」の行
+（使う前提は「更新前の `sales_daily` の注文 ID は重複しない」と A1）。 -/
 def Report.statementCoverage (x : Report) : List StatementCoverage :=
   statementCoverageOf x.obligations
 
@@ -3639,7 +3502,7 @@ theorem mkReport_assumptionRows (c : Checkers) (r : Request) :
     (mkReport c r).assumptionRows.map (·.assumption) = r.spec.allAssumptions ∧
     ∀ row ∈ (mkReport c r).assumptionRows,
       row.use = assumptionUse c r row.assumption ∧ row.about = aboutOf c r row.assumption ∧
-      ∀ d, c.lib.assume row.assumption = some d → row.declared = d.declared := by
+      ∀ d, c.lib.assume row.assumption = some d → row.declared = d.tables := by
   refine ⟨by simp [mkReport, assumptionRow, Function.comp_def], fun row hrow => ?_⟩
   obtain ⟨a, _, rfl⟩ := List.mem_map.1 hrow
   exact ⟨rfl, rfl, fun d hd => by
@@ -3836,7 +3699,7 @@ theorem report_ignores_unformalized (c : Checkers) (r : Request) (u : List Strin
   have hrow : assumptionRow { c with spec := read }
       { r with spec := { r.spec with unformalized := u } } = assumptionRow c r := by
     funext a
-    show (⟨a, ((c.lib.assume a).map (·.declared)).getD [], aboutOf c r a, originOf c a,
+    show (⟨a, ((c.lib.assume a).map (·.tables)).getD [], aboutOf c r a, originOf c a,
       if r.spec.propositions.any (fun p => (rowUsed c r p).contains a) then .needsConfirmation
       else if verify { c with spec := read } { r with spec := { r.spec with unformalized := u } }
         then .unused
