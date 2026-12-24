@@ -60,7 +60,8 @@ CASES = [
     ("nothing said about earlier decisions", {**matter(), "answers": {k: v for k, v in CHOICE.items() if k != "againstDecision"}}, "needsFacts"),
     ("a sentence that says it is no approval, cited as a decision", matter(without("guarantee"), [{"for": "losesGuarantee", "file": "docs/approvals.md", "quote": "製品の対応の内容は実装者のもので、承認されていない"}], losesGuarantee=YES), "owner"),
     *((f"a sentence that decides nothing, cited: {q}", matter(without("guarantee"), [{"for": "losesGuarantee", "file": "docs/approvals.md", "quote": q}], losesGuarantee=YES), "owner")
-      for q in ("再構成後の個々の要件の文言と形式命題は承認していない", "G0 の技術レビュー承認は保留", "検証エンジンには着手しない", "実装者自身の提案を、オーナーの決定として記録しない")),
+      for q in ("再構成後の個々の要件の文言と形式命題は承認していない", "G0 の技術レビュー承認は保留", "検証エンジンには着手しない", "実装者自身の提案を、オーナーの決定として記録しない",
+                "個々の形式命題の忠実性、証明の全内容、実装の正しさを、オーナーがすべて確かめたこと")),
     ("compared statements claimed by a question mark", {**matter(without("guarantee", "requirement"), covers=["statement changed: REQ-0?: Flowtract.Verify.verified_run"], **SAME), "compared": {"who": "xx", "how": "xx"}}, "refused"),
     ("words of the principles that are no condition", matter(records=[{**LAW, "quote": "namespace Principles"}], determined=YES, differs=YES), "needsFacts"),
     ("a record from a file that retells decisions", matter(records=[{**PLAN, "file": "CLAUDE.md"}], covered=YES), "refused"),

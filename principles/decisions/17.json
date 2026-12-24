@@ -3123,7 +3123,8 @@
     "file changed (*): scripts/check_no_network.py",
     "file changed (*): formal/scripts/DialectBoundary.lean",
     "file changed (checks): scripts/translate-corpus-cases.txt",
-    "file changed (checks): testdata/shop/artifacts/TRANSLATE-CASES.md"
+    "file changed (checks): testdata/shop/artifacts/TRANSLATE-CASES.md",
+    "file changed (checks): testdata/shop/tools/make_translate_cases.py"
    ]
   },
   {
@@ -3787,13 +3788,13 @@
    "records": [
     {
      "for": "needsPermission",
-     "file": "docs/approvals.md",
-     "quote": "条件を満たす、AI が作った作業ツリーとローカルのブランチの削除"
+     "file": "docs/completion-plan.md",
+     "quote": "AI が作った作業ツリーとローカルのブランチは、条件"
     },
     {
      "for": "covered",
-     "file": "docs/approvals.md",
-     "quote": "条件を満たす、AI が作った作業ツリーとローカルのブランチの削除"
+     "file": "docs/completion-plan.md",
+     "quote": "AI が作った作業ツリーとローカルのブランチは、条件"
     },
     {
      "for": "determined",

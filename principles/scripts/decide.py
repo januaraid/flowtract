@@ -53,7 +53,7 @@ NO_DECISION = re.compile("(承認|許可|決定|判断|記録|着手|公開|開�
 AREAS = [  # what a changed path touches at least; one path can touch several
     ("guarantee", ["formal/Flowtract/*"]),
     ("trust", ["formal/Flowtract/TrustBoundary.lean", "formal/Flowtract/SemanticsDigest.lean",
-               "formal/Flowtract/GoogleSql/Analyzer/Pinned.lean", "analyzer/*", "*/lean-toolchain", "formal/Verifier*",
+               "formal/Flowtract/GoogleSql/Analyzer/Pinned.lean", "analyzer/*", "*/lean-toolchain", "rust-toolchain.toml", "formal/Verifier*",
                "formal/Translator*", "formal/Reader*", "formal/Generator*", "formal/*Main.lean", "crates/*/src/*", "crates/*/build.rs",
                "Cargo.*", "*/Cargo.toml", "*/lakefile.toml", "*/lake-manifest.json", "viewer/*"]),
     ("premise", ["formal/Flowtract/GoogleSql/Core/Premise.lean", "formal/Flowtract/GoogleSql/Core/Contract.lean",
@@ -65,7 +65,7 @@ AREAS = [  # what a changed path touches at least; one path can touch several
     ("operation", ["LICENSE", "NOTICE", ".github/workflows/release.yml", "scripts/release_*", "*THIRD*"]),
     ("checks", ["scripts/check*", "scripts/make_catalog.py", "formal/scripts/*", "principles/scripts/*",
                 "principles/Principles/Checks/*", ".github/workflows/*", "scripts/viewer_*", "crates/*/tests/*",
-                "scripts/translate-corpus-cases.txt", "testdata/shop/artifacts/*-CASES.md", "principles/Checks.lean",
+                "scripts/translate-corpus-cases.txt", "testdata/shop/artifacts/*-CASES.md", "testdata/shop/tools/*", "principles/Checks.lean",
                 "principles/Decide.lean", "research/readback/*", "analyzer/selftest/*"]),
 ]
 COMPARED = ("statement changed: ", "proposition no longer listed: ", "proposition no longer under its condition: ",
@@ -102,11 +102,11 @@ def show(rev, path):
 def uncommented(text):
     """Lean source without its comments: they can hold a `:=` and say nothing the kernel sees."""
     out, k, depth = [], 0, 0
-    code, comment = re.compile(r'"(?:[^"\\]|\\.)*"|/-|--[^\n]*'), re.compile(r"/-|-/")
+    code, comment = re.compile(r"""'(?:\\[^\n]|[^\\'\n])'|\br(#*)".*?"\1|"(?:[^"\\]|\\.)*"|/-|--[^\n]*""", re.S), re.compile(r"/-|-/")
     while m := (comment if depth else code).search(text, k):
         if depth:
             depth += 1 if m[0] == "/-" else -1
-        elif m[0][0] == '"':
+        elif m[0][0] in "\"'r":
             out.append(text[k:m.end()])
         else:
             out.append(text[k:m.start()] + " ")
@@ -206,6 +206,8 @@ def signals(base, head):
             out.append(f"other text changed: {r}")
     kept = {(r, n) for r in old if r in new for n in old[r][1] & new[r][1]}
     was, now = (statements(x, {n for _, n in kept}) for x in (base, head))
+    if lost := sorted({n for _, n in kept if n.split(".")[-1] not in was and n.split(".")[-1] not in now}):
+        raise Unusable(f"no statement found in either version: {lost[:5]}")
     for r, n in sorted(kept):
         if was.get(n.split(".")[-1]) != now.get(n.split(".")[-1]):
             out.append(f"statement changed: {r}: {n}")
@@ -252,7 +254,9 @@ def decided_part(path, text):
     if path == INDEX:
         text = re.sub(r'\{ id := "G-1".*?(?=\{ id := ")', "", text, flags=re.S)
         return "\n".join(re.findall(r'\{ title := "([^"]+)"', text))
-    return "\n".join(x for x in re.split(r"(?<=。)|\n| \| ", text) if not NO_DECISION.search(x))
+    # what a list "this does not mean ..." holds reads as its opposite when it stands alone: dropped to its end
+    cells = (re.split(r"意味しない|保証しない|含まない|してはいけない", c)[0] for c in re.split(r"\n| \| ", text))
+    return "\n".join(x for c in cells for x in re.split(r"(?<=。)", c) if not NO_DECISION.search(x))
 
 
 def once(pairs):

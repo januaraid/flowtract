@@ -46,7 +46,7 @@ def parts : List Part :=
         "NOTICE", "CHANGELOG.md", "skills/", "docs/verify-guide.md", "docs/translate-guide.md", "docs/assess-guide.md",
         ".github/workflows/release.yml"] },
     { id := "check-common", paths := ["scripts/check_verify.py", "scripts/check_sections.py"], uses := ["check-translate"] },
-    { id := "check-scripts", paths := ["scripts/checks.py", ".github/workflows/product.yml", ".github/workflows/analyzer.yml",
+    { id := "check-scripts", paths := ["scripts/checks.py", ".gitignore", ".github/workflows/product.yml", ".github/workflows/analyzer.yml",
         ".github/workflows/analyzer-module.yml", ".github/workflows/catalog.yml", "docs/check-inventory.md"] },
     { id := "check-read", paths := ["scripts/check_sections.py", "scripts/check_read.py"] },
     { id := "check-translate", paths := ["scripts/check_sections.py", "scripts/check_translate.py"] },
