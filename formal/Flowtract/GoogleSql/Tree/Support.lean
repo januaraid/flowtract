@@ -603,9 +603,10 @@ def formWord (name : String) : String :=
 def supportTable (_ : Unit) : List SupportedFunction :=
   (lazyNames ++ tableNames).map fun n => ⟨n, formWord n, signaturesOf n⟩
 
-/-- 意味: 名前 `name` の関数の、番号で書かれた部分の、SQL での書き方。NORMALIZE では正規化の形、ほかでは日付の部分。 -/
+/-- 意味: 名前 `name` の関数の、番号で書かれた部分の、SQL での書き方。NORMALIZE では正規化の形、ROUND では丸め方、ほかでは日付の部分。 -/
 def partWord (name : String) (p : Int) : String :=
   if name = "GoogleSQL:normalize" ∨ name = "GoogleSQL:normalize_and_casefold" then ([(0, "NFC"), (1, "NFKC"), (2, "NFD"), (3, "NFKD")].lookup p).getD (toString p)
+  else if name = "GoogleSQL:round" then (if p = roundHalfEven then "ROUND_HALF_EVEN" else if p = roundHalfAway then "ROUND_HALF_AWAY_FROM_ZERO" else toString p)
   else if p = dayPart then "DAY" else if p = monthPart then "MONTH" else if p = yearPart then "YEAR" else toString p
 
 /-- The signature as people read it: `(INT64, INT64) -> INT64`, `SAFE. (INT64) -> INT64`, `DISTINCT (STRING) -> INT64`. -/
