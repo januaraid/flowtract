@@ -422,13 +422,17 @@ with their SHA-256, the sources, and for every node its full name
 digest of its definition; for an incremental node also the incremental query, the
 full-refresh query where there is a separate one (dbt), the strategy and key as written,
 the update method they map to (append, update-and-insert by key columns, or "other" with
-the reason) and whether the project allows a full refresh; a dependency order; and, with
+the reason) and whether the project allows a full refresh; the SQL the tool runs around
+the query, in the order it is sent (`runs`: one list of jobs each for a creation, a full
+refresh and an incremental run, with the piece `main` where the table is written); the
+settings the node uses, each with its class and reason (`settings`; every official setting
+of Dataform and dbt: [settings.md](settings.md)); a dependency order; and, with
 `--target`, the dependency closure of that node over the declared dependencies with
 everything in it that is outside the supported range. Every answer also carries
 `verification: none`, a list of warnings (kind, subject, what to confirm) and the list of
 premises that must be confirmed outside Flowtract; the warnings are about the whole
 artifact, not only about the closure of the target. `--target` takes the full node name.
-`--format` is `human` (default) or `json` (format name `flowtract-read-output/2`).
+`--format` is `human` (default) or `json` (format name `flowtract-read-output/3`).
 
 What it does not do: it analyses no SQL (so it cannot say whether the SQL is inside the
 supported fragment, nor which tables the SQL really reads), generates no proof goal and

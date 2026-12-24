@@ -81,7 +81,7 @@ reading_phrase elabLib (e : Elab) : "{e}が信頼する、要件の文と前提�
 reading_phrase elabMk (f : RunWorld → VersionIdentity → String → Option (Semantics Database Table)) (r : Digest → Option (Pipeline.NodeProgram Statement)) (l : ReqLib) :
     "実装の意味：{f}、ノードの定義：{r}、定義集：{l}からなる解釈" := Elab.mk f r l
 reading_phrase rawNodeOrdering (n : Adapter.RawNode) : "{n}の順序だけの依存先の一覧" note "Dataform のアサーション。SQL はその結果を読まない。前提にも結論にも使わない。" := n.ordering
-reading_phrase dataformAssertionNames (j : Adapter.Json) : "成果物{j}のアサーションの名前の一覧" := Adapter.Dataform.assertionNames j
+reading_phrase dataformOrderingNames (j : Adapter.Json) : "成果物{j}のアサーションと単体テストの名前の一覧" := Adapter.Dataform.orderingNames j
 reading_phrase readNodesWords : "変換が読む式と走査のノードの種類の一覧" := SelfDescription.readNodes
 reading_phrase ruleReadsExpr (e : GoogleSql.Tree.Env) (n : Nat) (m : Proto.Msg) : "{e}、残りの深さ{n}で、{m}を式として読んだ結果" := (GoogleSql.Tree.rules e n).1.parse m
 reading_phrase ruleReadsScan (e : GoogleSql.Tree.Env) (n : Nat) (m : Proto.Msg) : "{e}、残りの深さ{n}で、{m}を走査として読んだ結果" := (GoogleSql.Tree.rules e n).2.parse m
