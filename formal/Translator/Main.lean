@@ -1,6 +1,7 @@
 import Translator.Transport
 import Translator.Assess
 import Flowtract.SelfDescription
+import Flowtract.Help
 import Flowtract.Setup
 
 /-!
@@ -68,6 +69,9 @@ JSON array of pairs `[name, value]`), judges them with `Flowtract.Cli.parse` (st
 use) and prints `Flowtract.SelfDescription.text` or, with `--format json`, the document
 `Flowtract.SelfDescription.json` of `Flowtract.Cli.describe` and `Flowtract.Assist.workDescription`.
 
+`flowtract-translate --help` and `--help <operation>` print `Flowtract.Help.text`, run as it is: the
+answer to `flowtract --help` and `flowtract <operation> --help`. A word that is no operation: status 2.
+
 A fourth mode, `flowtract-translate --write-effects translate`, reads what is at the place
 of the file to write and answers what `Flowtract.Effects.writeEffect` decides
 (`Translator.writeEffects`; the document is described at `flowtract-verify`, which has the
@@ -132,6 +136,12 @@ def main (args : List String) : IO UInt32 := do
   let err ← IO.getStderr
   let out ← IO.getStdout
   if args == ["--assess"] then return ← Translator.assess (← IO.getStdin) out err
+  match args with
+  | "--help" :: words =>
+    match Help.text words.head? with
+    | some text => out.putStr text; out.flush; return 0
+    | none => err.putStrLn ("unknown operation: " ++ String.intercalate " " words ++ "; flowtract --help lists the operations"); return 2
+  | _ => pure ()
   let input ← Reader.readAll (← IO.getStdin) ByteArray.empty
   match args with
   | ["--import-bq-schema", constant] =>

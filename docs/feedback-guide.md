@@ -145,7 +145,7 @@ that issue.**
 
 Note what is a stated boundary and not a vulnerability: Flowtract does not sandbox the
 Lean code of a project it is given (see the
-[README](../README.md#trust-boundary-of-running-flowtract)).
+[reference](reference.md#trust-boundary-of-running-flowtract)).
 
 ## 8. If something was posted by mistake
 
@@ -294,7 +294,7 @@ Private vulnerability reporting で報告してください:
 公開 Issue を作成してください。**その Issue に問題の詳細を書かないでください。**
 
 なお、脆弱性ではなく明示された境界であるもの: Flowtract は、与えられたプロジェクトの Lean
-コードを隔離しません（[README](../README.md#trust-boundary-of-running-flowtract) 参照）。
+コードを隔離しません（[reference](reference.md#trust-boundary-of-running-flowtract) 参照）。
 
 ## 8. 誤って投稿してしまった場合
 

@@ -60,9 +60,21 @@ pub fn describe(args: &[String], translator: &Path) -> Outcome {
         Err(o) => return o,
     };
     let typed = Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect()).text();
+    printed(translator, &["--describe"], typed.into_bytes())
+}
+
+/// `flowtract --help` and `flowtract <operation> --help`: the definition `Flowtract.Help.text` run as it is, by
+/// the mode `--help` of `flowtract-translate`. Which words name something is decided there (2 for another word).
+pub fn help(word: Option<&str>, translator: &Path) -> Outcome {
+    let args: Vec<&str> = std::iter::once("--help").chain(word).collect();
+    printed(translator, &args, Vec::new())
+}
+
+/// The text a mode of `flowtract-translate` prints about the command line, with its exit class.
+fn printed(translator: &Path, args: &[&str], input: Vec<u8>) -> Outcome {
     let failed = |m: String| Outcome::Failed(format!("the describer flowtract-translate {}", m));
-    let cmd = bounded::command(translator, &["--describe"]);
-    match bounded::run_lean(cmd, typed.into_bytes(), Some(&DEFAULT_LIMITS.bounds(Instant::now()))) {
+    let cmd = bounded::command(translator, args);
+    match bounded::run_lean(cmd, input, Some(&DEFAULT_LIMITS.bounds(Instant::now()))) {
         Err(e) => failed(e.to_string()),
         Ok(Ended::Stopped(by)) => DEFAULT_LIMITS.interrupted(by, "nothing is printed"),
         Ok(Ended::Exited { status, stdout, stderr, .. }) => {

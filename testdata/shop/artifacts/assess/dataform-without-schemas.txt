@@ -2,6 +2,38 @@ DIAGNOSIS DELIVERED; NOTHING WAS VERIFIED. A table "within the technical range" 
 
 Read: dataform 3.2.1, 7 table, 3 view, 9 incremental table, 1 materialized view, 1 table compiled at run time, 2 operation, 3 test or assertion; 3 external input table(s), 3 read without a schema
 
+IN SHORT
+Final tables: 17 (tables and views no other table or view reads)
+  15  outside the range: a feature this version does not support
+  2  cannot be determined: information is missing, or the SQL could not be analysed
+All tables and views: 0 of 21 within the range
+
+WHAT TO DO NEXT (in the order in which one step can depend on another, not by importance)
+- The columns of these external input tables are not known, so the SQL that reads them could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>.
+      flowtract-fixture.raw.customers
+      flowtract-fixture.raw.order_events
+      flowtract-fixture.raw.orders
+  One way: save this query as metadata.sql, outside the repository, and run
+    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json
+  (in PowerShell inside cmd /c "…"; the query can cost money; datasets in different locations need one query each,
+  the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>
+    SELECT table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type
+    FROM `flowtract-fixture.raw.INFORMATION_SCHEMA.COLUMNS`
+    WHERE table_name IN ('customers', 'order_events', 'orders')
+- These nodes use a feature this version does not support; the details of each node say which. Report it. Do not rewrite the SQL only to get past it.
+      flowtract-fixture.mart.orders_current
+      flowtract-fixture.staging.order_events_log
+      flowtract-fixture.staging.stg_orders
+      flowtract-fixture.mart.daily_revenue_mv
+      flowtract-fixture.mart.disabled_table
+      flowtract-fixture.mart.events_incremental_ops
+      flowtract-fixture.mart.events_insert_overwrite
+      flowtract-fixture.mart.events_merge_predicates
+      flowtract-fixture.mart.events_partitioned
+      flowtract-fixture.mart.events_protected
+      … 17 in all; --format json lists them
+
+DETAILS
 Final tables (17 of 21 tables and views):
   flowtract-fixture.mart.orders_current — unsupported feature + cannot be determined [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.daily_revenue_mv — unsupported feature + cannot be determined [3 node(s) with obstacles, of 3 in its closure]
@@ -21,11 +53,6 @@ Final tables (17 of 21 tables and views):
   flowtract-fixture.mart.daily_revenue — unsupported feature + cannot be determined [2 node(s) with obstacles, of 2 in its closure]
   flowtract-fixture.mart.event_type_counts — unsupported feature + cannot be determined [2 node(s) with obstacles, of 2 in its closure]
     flowtract-fixture.mart.daily_revenue_ambiguous: logical view over a table: outside the supported range: flowtract-fixture.mart.daily_revenue_ambiguous: view over a table: the target is a logical view and its closure contains the table flowtract-fixture.mart.valid_orders: what such a view shows depends on the inputs at the time the table was last run and on the inputs at the time the view is read; this meaning over two input states is not supported
-
-External input tables without a schema (give --metadata, or declare them in the Lean project):
-  flowtract-fixture.raw.customers
-  flowtract-fixture.raw.order_events
-  flowtract-fixture.raw.orders
 
 What stands in the way (feature — class — nodes, final tables):
   schema of an external input table not given — cannot be determined — 14, 17
