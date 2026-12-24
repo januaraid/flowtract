@@ -253,6 +253,41 @@ example : bitValue .and [[some (.int 61441)], [none], [some (.int 161)]] = some 
     bitValue .xor [[some (.int 5678)], [some (.int 1234)]] = some (.int 4860) ∧ bitValue .and [[none]] = none ∧
     bitValue .and [[some (.int (-1))], [some (.int (-8))]] = some (.int (-8)) := by decide
 
+/-! ## COUNTIF -/
+
+/-- COUNTIF: the number of rows whose value is TRUE (aggregate_functions, "COUNTIF"). -/
+def countIfEntry : AggEntry where
+  text := "COUNTIF"
+  sig ts := if ts = [.bool] then some .int64 else none
+  run _ rows := sizeDen .count (rows.filter fun r => r.headD none = some (.bool true)).length
+  sizes := [.count]
+
+theorem countIfEntry_ok : countIfEntry.Ok where
+  typed {ts t v rows} hs _ := by
+    simp only [countIfEntry] at hs ⊢
+    split at hs <;> cases hs
+    unfold sizeDen; split
+    · exact ⟨hasType_some.2 ‹InInt64 _›, nofun⟩
+    · exact ⟨Value.null_hasType _, fun _ => rfl⟩
+  good v rows := by
+    simp only [countIfEntry, sizeDen]; split
+    · exact fun _ => rfl
+    · exact nofun
+  proper {ts t v rows} _ _ x hx := by
+    simp only [countIfEntry, sizeDen] at hx; split at hx
+    · cases hx
+    · rw [List.mem_singleton.1 hx]; rfl
+  sized v rows k hx := by
+    simp only [countIfEntry, sizeDen] at hx; split at hx
+    · cases hx
+    · cases List.mem_singleton.1 hx; exact .head _
+  empty v k hx := by
+    exact absurd hx (by simp [countIfEntry, sizeDen, EDen.pure, InInt64, int64Min, int64Max])
+  safe {ts t v rows rows'} _ _ _ _ x hx := by
+    simp only [countIfEntry, sizeDen] at hx; split at hx
+    · cases hx
+    · exact ⟨_, List.mem_singleton.1 hx⟩
+
 /-! ## MIN and MAX of the types in which different values are equal -/
 
 def Datum.isNaN : Datum → Bool

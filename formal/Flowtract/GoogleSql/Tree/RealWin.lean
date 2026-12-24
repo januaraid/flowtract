@@ -40,22 +40,22 @@ theorem vals_parts {R : Asn → Row → Prop} : ∀ {ws : List WinSpec} {ass : L
 
 /-! ## One function on one partition -/
 
-theorem winCall_none {f : Fn} {d : Bool} {es : List Core.Expr} {c : WinFn × List Core.Expr} (h : winCall D f d none es = .ok c) : d = false := by
+theorem winCall_none {f : Fn} {t : Ty} {d : Bool} {es : List Core.Expr} {c : WinFn × List Core.Expr} (h : winCall D f t d none es = .ok c) : d = false := by
   unfold winCall at h
   simp only at h
   split at h
   · simp at h
   · rename_i h'; simpa using fun e => h' (.inl e)
 
-theorem winArgs_row {f : Fn} {d : Bool} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
-    (h : winCall D f d fr es = .ok (fn, args)) {ρ : Row} (hf : OkRow w ρo ρ args) : OkRow w ρo ρ es := by
+theorem winArgs_row {f : Fn} {t : Ty} {d : Bool} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
+    (h : winCall D f t d fr es = .ok (fn, args)) {ρ : Row} (hf : OkRow w ρo ρ args) : OkRow w ρo ρ es := by
   rcases winCall_ok h with ⟨_, rfl, _⟩ | ⟨_, _, a, h1, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩
   · exact hf
   · exact aggArgs_row h1 hf
   · exact hf
 
 theorem winFn_real {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
-    (h : winCall D f d fr es = .ok (fn, args)) (hn : defaultNulls n = true) {R : Asn → Row → Prop} (hv : ValsAt (meaning D w node) x o w ρo R as es)
+    (h : winCall D f t d fr es = .ok (fn, args)) (hn : defaultNulls n = true) {R : Asn → Row → Prop} (hv : ValsAt (meaning D w node) x o w ρo R as es)
     {is : List OrderItem} {part : List Asn} {p : List Row} (hr : Each R part p) (hok : ∀ ρ ∈ p, OkRow w ρo ρ args) {vs : List Value}
     (hf : fn.Runs w node (argsOn w ρo args p) vs) : Win.Ev (meaning D w node) x o is (.mk f t as d n fr) part (.ok vs) := by
   have hl := Each.length hr
@@ -74,7 +74,7 @@ theorem winFn_real {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {f
       rfl
     · obtain ⟨i', hi', rfl⟩ := List.mem_map.1 (List.mem_of_getElem? hi)
       have hrun : a.fn.Runs w node (argsOn w ρo a.args p) (AggFn.run w s sh (argsOn w ρo a.args p) a.fn).val := ⟨s, sh, hs, h1 i' (List.mem_range.1 hi'), rfl⟩
-      obtain ⟨used, h2, h3⟩ := aggValue_real hc hok hn (t := t) hrun
+      obtain ⟨used, h2, h3⟩ := aggValue_real_by hn hc hok hrun
       refine ⟨List.range p.length, used, List.pairwise_lt_range, fun j => ?_, ?_, h3⟩
       · rw [List.mem_range, ← hl]; simp [frameRows, frameRows.low, frameRows.high]
       · rw [read_first (by simp), List.take_of_length_le (by simp)]; exact h2
@@ -84,10 +84,11 @@ theorem winFn_real {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {f
       have hv' : v = (Core.sumDen (Core.firstCol ((argsOn w ρo args p).take (i + 1)))).val := by
         have : (Core.sumDen (Core.firstCol ((argsOn w ρo args p).take (i + 1)))).val = v := by simpa [hi', WinFn.run] using hi
         exact this.symm
-      refine ⟨List.range (i + 1), _, List.pairwise_lt_range, fun j => ?_, by rw [read_first (by rw [hal]; omega)]; exact readBy_all hn, s, sh, hs, ?_⟩
+      refine ⟨List.range (i + 1), _, List.pairwise_lt_range, fun j => ?_, by rw [read_first (by rw [hal]; omega)]; exact ⟨_, .refl _, rfl⟩, s, sh, hs, ?_⟩
       · rw [List.mem_range, hl]; simp [frameRows, frameRows.low, frameRows.high]; omega
       · simp only [hk]
-        exact ⟨.sum, ho, .inr ⟨h1 i (by rw [hal]; exact hi'), congrArg Except.ok hv'⟩⟩
+        refine ⟨.sum, ho, .inr ?_⟩
+        rw [readBy_same hn]; exact ⟨h1 i (by rw [hal]; exact hi'), congrArg Except.ok hv'⟩
 
 /-! ## The partitions -/
 

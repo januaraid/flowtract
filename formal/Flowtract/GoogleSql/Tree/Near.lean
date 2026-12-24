@@ -35,6 +35,11 @@ theorem AggFn.run_near {D : Decls} (h : Near D w x') {f : AggFn} {ts : List SqlT
     rename_i he; subst he
     simp only [AggFn.run]
     rw [h.call hc ⟨hk, by rw [hform]; exact fun r hm => hr r (((sh.perm rows).mem_iff).1 hm), by simp [hform, Form.oneRow]⟩]
+  | of m a =>
+    simp only [AggFn.type?] at ht
+    split at ht; rotate_left; · cases ht
+    rename_i hm
+    exact AggFn.run_world (a := .of m a) hm.2
   | _ => rfl
 
 theorem WinFn.run_near {D : Decls} (h : Near D w x') {f : WinFn} {ts : List SqlType} {t : SqlType} (ht : f.type? D ts = some t) {rows : List Row}

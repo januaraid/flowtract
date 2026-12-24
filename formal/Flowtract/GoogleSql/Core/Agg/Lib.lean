@@ -13,6 +13,7 @@ namespace Flowtract.GoogleSql.Core
 
 /-- 意味: 集約関数の一覧。`exact` の付くものと並べ替え・連結の関数は値を定めてあり、`open` の付くものは、文書から分かることだけを定めてある。 -/
 inductive AggLib where
+  | countIf
   | exactSum (t : SqlType)
   | exactAvg (t : SqlType)
   | bits (o : BitOp)
@@ -32,6 +33,7 @@ inductive AggLib where
   deriving DecidableEq
 
 def AggLib.entry : AggLib → AggEntry
+  | .countIf => countIfEntry
   | .exactSum t => sumEntry t
   | .exactAvg t => avgEntry t
   | .bits o => bitEntry o
@@ -50,6 +52,7 @@ def AggLib.entry : AggLib → AggEntry
   | .sketch s => s.agg.entry
 
 theorem AggLib.ok : ∀ f : AggLib, f.entry.Ok
+  | .countIf => countIfEntry_ok
   | .exactSum t => sumEntry_ok t
   | .exactAvg t => avgEntry_ok t
   | .bits o => bitEntry_ok o
@@ -85,6 +88,7 @@ def AggLib.code : AggLib → List Nat × List SqlType
   | .approxTopCount t => ([13], [t])
   | .approxTopSum t w => ([14], [t, w])
   | .sketch s => ([15, s.ctorIdx], [])
+  | .countIf => ([16], [])
 
 theorem AggLib.code_inj {f g : AggLib} (h : f.code = g.code) : f = g := by
   have bool : ∀ a b : Bool, a.toNat = b.toNat → a = b := by decide

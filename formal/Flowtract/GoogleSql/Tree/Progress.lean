@@ -503,16 +503,14 @@ theorem Aggs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     ∀ (as : List (Col × Agg)) {gs : List Core.AggCall} {hs : List Hoist}, Aggs.conv D W O cur as = .ok (gs, hs) →
       ∀ a ∈ as, ∀ rows : List Asn, (∀ r ∈ rows, Filled cur r) → ∃ res, Agg.Ev (meaning D w node) x o a.2 rows res
   | [], _, _, _ => nofun
-  | (c, .mk f t as d n is l) :: rest, _, _, h => by
+  | (c, .mk f t as d n hv is l) :: rest, _, _, h => by
     simp only [Aggs.conv, bind_ok, refuse_else] at h
-    obtain ⟨h1, h2, h3, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
+    obtain ⟨m, h1, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
     obtain ⟨L, hl⟩ := Exprs.run hw hx hO as h4
     rw [valueArgs_all (by simpa [hl] using h5)] at L
-    obtain rfl : is = [] := by simpa using h2
-    obtain rfl : l = none := by simpa using h3
     intro a ha rows hr
     rcases List.mem_cons.1 ha with rfl | ha
-    · exact agg_run (by simpa using h1) (meaning_agg h6 t) fun r hr' b hb => L b hb r (hr r hr')
+    · exact agg_run h1 h6 fun r hr' b hb => L b hb r (hr r hr')
     · exact Aggs.run hw hx hO rest h7 a ha rows fun r hr' => (hr r hr').nones
 
 theorem Wins.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :

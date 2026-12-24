@@ -149,20 +149,17 @@ theorem Computed.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.cor
 theorem Aggs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} :
     ∀ (as : List (Col × Agg)) {gs : List Core.AggCall} {hs : List Hoist}, Aggs.conv D W O cur as = .ok (gs, hs) →
-      ∃ ys : List (List Core.Expr × Core.AggCall), gs = ys.map (·.2) ∧ AggsAs D as ys ∧ (∀ a ∈ as, PlainAgg a) ∧
+      ∃ ys : List (List Core.Expr × Core.AggCall), gs = ys.map (·.2) ∧ AggsAs D as ys ∧
         RLSim (meaning D w node) x o w G node ρo cur (as.flatMap aggArgs) (ys.flatMap (·.1)) hs
-  | [], _, _, h => by cases h; exact ⟨[], rfl, trivial, nofun, RLSim.nil⟩
-  | (c, .mk f t as d n is l) :: rest, _, _, h => by
+  | [], _, _, h => by cases h; exact ⟨[], rfl, trivial, RLSim.nil⟩
+  | (c, .mk f t as d n hv is l) :: rest, _, _, h => by
     simp only [Aggs.conv, bind_ok, refuse_else] at h
-    obtain ⟨h1, h2, h3, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
+    obtain ⟨m, h1, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
     cases h
     obtain ⟨L, hl⟩ := Exprs.real hk hG hx hO as h4
     rw [valueArgs_all (by simpa [hl] using h5)] at L
-    obtain ⟨ys, rfl, h8, h9, L'⟩ := Aggs.real hk hG hx hO rest h7
-    refine ⟨(es, g) :: ys, rfl, ⟨⟨c, f, t, as, d, n, is, l, rfl, by simpa using h1, by simpa using h5, h6⟩, h8⟩, fun a ha => ?_, L.append L'⟩
-    rcases List.mem_cons.1 ha with rfl | ha
-    · exact ⟨by simpa using h2, by simpa using h3⟩
-    · exact h9 a ha
+    obtain ⟨ys, rfl, h8, L'⟩ := Aggs.real hk hG hx hO rest h7
+    exact ⟨(es, g) :: ys, rfl, ⟨⟨c, f, t, as, d, n, hv, is, l, m, rfl, by simpa using h5, h1, h6⟩, h8⟩, L.append L'⟩
 
 theorem Wins.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} :
@@ -320,8 +317,8 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     obtain ⟨q, h1, ⟨ks, hs⟩, h2, ⟨gs, hs'⟩, h3, h4, P0, h5, h⟩ := h
     refine aggregate_real (Scan.real hk hG hx i h1) (by simpa using h4) (fun hO => ?_) h5 h
     obtain ⟨L, hl⟩ := Computed.real hk hG hx hO keys h2
-    obtain ⟨ys, h6, h7, h8, L'⟩ := Aggs.real hk hG hx hO as h3
-    exact ⟨hl, ys, h6, h7, h8, L.append L'⟩
+    obtain ⟨ys, h6, h7, L'⟩ := Aggs.real hk hG hx hO as h3
+    exact ⟨hl, ys, h6, h7, L.append L'⟩
   | .analytic hd i gs, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨q, h1, ⟨ass, hs⟩, h2, ⟨cur, r⟩, h3, P0, h4, h⟩ := h

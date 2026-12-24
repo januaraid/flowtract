@@ -352,7 +352,7 @@ theorem calleeTree_inj (a b : Callee) : calleeTree a = calleeTree b ↔ a = b :=
   cases a; cases b; simp [calleeTree, Tree.ofOption_inj (f := Tree.str) (by simp)]
 
 /-- 意味: 並べ替えの向きの木。降順かどうか。 -/
-def dirTree (d : Dir) : Tree := Tree.ofBool d.desc
+def dirTree (d : Dir) : Tree := .node [Tree.ofBool d.desc, Tree.ofBool d.farNulls]
 
 theorem dirTree_inj (a b : Dir) : dirTree a = dirTree b ↔ a = b := by
   cases a; cases b; simp [dirTree, Tree.ofBool_inj]

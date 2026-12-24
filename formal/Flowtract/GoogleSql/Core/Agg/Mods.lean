@@ -42,20 +42,20 @@ def kept (m : AggMods) (rows : List Row) : List Row :=
 
 /-- The rows in the order of the keys. -/
 def arranged (m : AggMods) (rows : List Row) : List Row :=
-  sortBy (fun a b => keysLe m.order (a.drop m.keysAt) (b.drop m.keysAt)) (m.kept rows)
+  sortBy (fun a b => keysLe m.order (a.drop m.keysAt) (b.drop m.keysAt)) rows
 
-/-- DISTINCT, IGNORE NULLS and LIMIT, on rows of values. -/
+/-- IGNORE NULLS, DISTINCT and LIMIT, on rows of values. -/
 def cut (distinct ignoreNulls : Bool) (limit : Option Nat) (rows : List Row) : List Row :=
-  let rows := if distinct then rows.eraseDups else rows
   let rows := if ignoreNulls then rows.filter fun r => (r.headD none).isSome else rows
+  let rows := if distinct then rows.eraseDups else rows
   match limit with
   | some n => rows.take n
   | none => rows
 
-/-- 意味: 関数に渡す引数の行の並び。グループの行から、`HAVING` に合う行を選び、`ORDER BY` の順に並べ、関数に渡す列だけを取り出し、重複を除き
-（`DISTINCT`）、NULL を除き（`IGNORE NULLS`）、先頭の `LIMIT` 個を取る。 -/
+/-- 意味: 関数に渡す引数の行の並び。グループの行を `ORDER BY` の順に並べ、`HAVING` に合う行を選び、関数に渡す列だけを取り出し、NULL を除き
+（`IGNORE NULLS`）、重複を除き（`DISTINCT`）、先頭の `LIMIT` 個を取る。 -/
 def apply (m : AggMods) (rows : List Row) : List Row :=
-  cut m.distinct m.ignoreNulls m.limit ((m.arranged rows).map (·.take m.args))
+  cut m.distinct m.ignoreNulls m.limit ((m.kept (m.arranged rows)).map (·.take m.args))
 
 /-- 意味: 引数の型が、指定に合うこと。`DISTINCT` では等しいかどうかを比べられる型、`HAVING` と `ORDER BY` では大小を比べられる型であること。 -/
 def Accepts (m : AggMods) (ts : List SqlType) : Prop :=
@@ -66,15 +66,17 @@ def Accepts (m : AggMods) (ts : List SqlType) : Prop :=
 instance {m : AggMods} {ts : List SqlType} : Decidable (m.Accepts ts) := by unfold Accepts; infer_instance
 
 theorem cut_mem {d i : Bool} {l : Option Nat} {rows : List Row} {r : Row} (h : r ∈ cut d i l rows) : r ∈ rows := by
-  have h1 : ∀ {rows : List Row}, r ∈ (if i then rows.filter fun r => (r.headD none).isSome else rows) → r ∈ rows := fun h => by
+  have h1 : r ∈ (if i then rows.filter fun r => (r.headD none).isSome else rows) → r ∈ rows := fun h => by
     split at h
     · exact (List.mem_filter.1 h).1
     · exact h
-  have h2 : r ∈ (if d then rows.eraseDups else rows) := by
-    unfold cut at h; simp only at h
+  refine h1 ?_
+  unfold cut at h; simp only at h
+  generalize (if i then rows.filter fun r => (r.headD none).isSome else rows) = u at h ⊢
+  have h2 : r ∈ (if d then u.eraseDups else u) := by
     split at h
-    · exact h1 (List.mem_of_mem_take h)
-    · exact h1 h
+    · exact List.mem_of_mem_take h
+    · exact h
   split at h2
   · exact List.mem_eraseDups.1 h2
   · exact h2
@@ -86,7 +88,7 @@ theorem kept_mem {m : AggMods} {rows : List Row} {r : Row} (h : r ∈ m.kept row
 
 theorem apply_mem {m : AggMods} {rows : List Row} {r : Row} (h : r ∈ m.apply rows) : ∃ r' ∈ rows, r = r'.take m.args := by
   obtain ⟨r', hr, rfl⟩ := List.mem_map.1 (cut_mem h)
-  exact ⟨r', kept_mem ((sortBy_perm _ _).mem_iff.1 hr), rfl⟩
+  exact ⟨r', (sortBy_perm _ _).mem_iff.1 (kept_mem hr), rfl⟩
 
 theorem Row.Typed.take : ∀ {r : Row} {ts : List SqlType} (n : Nat), r.Typed ts → Row.Typed (r.take n) (ts.take n)
   | [], [], _, _ => by simp [Row.Typed, Datum.FieldsHaveType]
@@ -106,7 +108,7 @@ theorem apply_typed {m : AggMods} {rows : List Row} {ts : List SqlType} (h : ∀
 end AggMods
 
 /-- `ARRAY_AGG(DISTINCT x IGNORE NULLS ORDER BY x DESC LIMIT 2)` of 3, NULL, 5, 3, 1. -/
-example : (AggMods.apply ⟨1, true, true, none, [⟨true⟩], some 2⟩
+example : (AggMods.apply ⟨1, true, true, none, [{ desc := true }], some 2⟩
     [[Value.int 3, Value.int 3], [none, none], [Value.int 5, Value.int 5], [Value.int 3, Value.int 3], [Value.int 1, Value.int 1]]) =
     [[Value.int 5], [Value.int 3]] := by decide
 

@@ -16,7 +16,7 @@ namespace Flowtract.GoogleSql.Core.Cases.OrderedAggregates
 /-- `order_id`, `updated_on`, `status`. -/
 def decls : Decls := { tables := fun n => if n = "t" then some [.int64, .date, .string] else none }
 def query : Rel := .agg [.col 0]
-  [⟨.arrayAggBy (some 1) [⟨true⟩], [.col 2, .col 1]⟩, ⟨.stringAgg ">" none [⟨false⟩], [.col 2, .col 1]⟩] (.scan "t")
+  [⟨.arrayAggBy (some 1) [{ desc := true }], [.col 2, .col 1]⟩, ⟨.stringAgg ">" none [{ desc := false }], [.col 2, .col 1]⟩] (.scan "t")
 
 example : query.type? decls [] = some [.int64, .array .string, .string] := by decide
 

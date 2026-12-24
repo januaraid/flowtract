@@ -211,9 +211,12 @@ inductive Expr where
   /-- A subquery as an expression. `kind` as the analyzer names it (SCALAR, EXISTS, IN, ARRAY). -/
   | subquery (type : Ty) (kind : String) (params : List (Col × Bool)) (input : Option Expr)
       (scan : Scan)
-/-- 意味: 集約関数の呼び出し。 -/
+/-- 意味: 集約関数の呼び出し。`args` は、グループの行ごとに計算する式の全部で、関数の引数、`HAVING MAX`・`HAVING MIN` の式（`having` があれば
+1 つ）、`ORDER BY` のキーの列の順に並ぶ。`having` は `MAX` か `MIN`。
+
+例: `ARRAY_AGG(x ORDER BY k LIMIT 3)` の `args` は `x` と `k`。 -/
 inductive Agg where
-  | mk (fn : Fn) (type : Ty) (args : List Expr) (distinct : Bool) (nulls : String)
+  | mk (fn : Fn) (type : Ty) (args : List Expr) (distinct : Bool) (nulls : String) (having : Option String)
       (order : List OrderItem) (limit : Option Expr)
 /-- 意味: 窓の範囲の端。`offset` は「何行前」などの数。 -/
 inductive Bound where

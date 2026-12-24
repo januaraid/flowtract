@@ -60,12 +60,17 @@ theorem Value.le_trans {a b c : Value} (h : a.le b = true) (h' : b.le c = true) 
   have : a.key.2.2 ≤ b.key.2.2 → b.key.2.2 ≤ c.key.2.2 → a.key.2.2 ≤ c.key.2.2 := Std.le_trans
   grind
 
-/-- One order key: descending or not. A larger value first means NULL last. -/
+/-- 意味: 並べ替えのキー 1 つの向き。`desc` は降順。NULL の位置は、昇順なら先頭、降順なら末尾で、`farNulls` ならその反対
+（昇順の `NULLS LAST`、降順の `NULLS FIRST`）。 -/
 structure Dir where
   desc : Bool
+  farNulls : Bool := false
   deriving DecidableEq, Repr
 
-def keyLe (d : Dir) (a b : Value) : Bool := if d.desc then b.le a else a.le b
+/-- `farNulls` exchanges NULL and the values, and leaves the order of the values. -/
+def keyLe (d : Dir) (a b : Value) : Bool :=
+  if d.farNulls && (a.isNone != b.isNone) then b.isNone != d.desc
+  else if d.desc then b.le a else a.le b
 
 /-- Lexicographic order of key lists; keys that are equal in the order go on to the next. -/
 def keysLe : List Dir → List Value → List Value → Bool
@@ -73,15 +78,20 @@ def keysLe : List Dir → List Value → List Value → Bool
   | _, _, _ => true
 
 theorem keyLe_total (d : Dir) (a b : Value) : keyLe d a b = true ∨ keyLe d b a = true := by
-  unfold keyLe; split
-  · exact Value.le_total b a
-  · exact Value.le_total a b
+  unfold keyLe
+  have h1 := Value.le_total b a
+  have h2 := Value.le_total a b
+  rcases d with ⟨_ | _, _ | _⟩ <;> cases a <;> cases b <;> simp_all
 
 theorem keyLe_trans {d : Dir} {a b c : Value} (h : keyLe d a b = true) (h' : keyLe d b c = true) :
     keyLe d a c = true := by
-  unfold keyLe at *; split
-  · rename_i hd; simp only [hd, ↓reduceIte] at h h'; exact Value.le_trans h' h
-  · rename_i hd; simp only [hd] at h h'; exact Value.le_trans h h'
+  unfold keyLe at *
+  have h1 := @Value.le_trans a b c
+  have h2 := @Value.le_trans c b a
+  have h3 : ∀ a b : Datum, Value.le (some a) none = false ∧ Value.le none (some b) = true := fun a b => by
+    cases a <;> cases b <;> simp [Value.le, Value.key]
+  have h4 : Value.le none none = true := by decide
+  rcases d with ⟨_ | _, _ | _⟩ <;> cases a <;> cases b <;> cases c <;> simp_all
 
 theorem keysLe_total : ∀ (ds : List Dir) (a b : List Value), keysLe ds a b = true ∨ keysLe ds b a = true
   | [], _, _ => by simp [keysLe]

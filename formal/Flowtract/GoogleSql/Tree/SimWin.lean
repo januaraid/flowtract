@@ -65,12 +65,12 @@ theorem read_first {vals : List (List Value)} {n : Nat} (h : n ≤ vals.length) 
     rw [List.range_succ, List.filterMap_append, ih (Nat.le_of_succ_le h), List.take_add_one]
     cases h' : vals[n]? <;> simp [h']
 
-theorem winCall_ok {f : Fn} {d : Bool} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
-    (h : winCall D f d fr es = .ok (fn, args)) :
+theorem winCall_ok {f : Fn} {t : Ty} {d : Bool} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
+    (h : winCall D f t d fr es = .ok (fn, args)) :
     (fr = none ∧ args = es ∧ ((∃ k, D.extern? f.name f.sig.context = some k ∧ fn = .ext k.callee []) ∨
       (D.extern? f.name f.sig.context = none ∧ ∃ op, winOf f.name = some op ∧ fn = match op with | .rowNumber => .rowNumber | .lag => .lag | .lead => .lead))) ∨
-    (∃ u, fr = some (u, .mk "UNBOUNDED_PRECEDING" none, .mk "UNBOUNDED_FOLLOWING" none) ∧ ∃ a, aggCall D f d es = .ok a ∧ fn = .whole a.fn ∧ args = a.args) ∨
-    (fr = some ("ROWS", .mk "UNBOUNDED_PRECEDING" none, .mk "CURRENT_ROW" none) ∧ aggOf f.name = some .sum ∧ d = false ∧
+    (∃ u, fr = some (u, .mk "UNBOUNDED_PRECEDING" none, .mk "UNBOUNDED_FOLLOWING" none) ∧ ∃ a, aggCall D f t d none es = .ok a ∧ fn = .whole a.fn ∧ args = a.args) ∨
+    (fr = some ("ROWS", .mk "UNBOUNDED_PRECEDING" none, .mk "CURRENT_ROW" none) ∧ t.sql?.bind (aggOf f.name) = some .sum ∧ d = false ∧
       D.extern? f.name f.sig.context = none ∧ fn = .sumRows ∧ args = es) := by
   unfold winCall at h
   split at h
@@ -103,8 +103,8 @@ theorem winCall_ok {f : Fn} {d : Bool} {fr : Option (String × Bound × Bound)} 
       · simp at h
   · simp at h
 
-theorem winArgs_fine {f : Fn} {d : Bool} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
-    (h : winCall D f d fr es = .ok (fn, args)) {ρ : Row} (hf : ∀ e ∈ args, Fine w.env ρo ρ e) : ∀ e ∈ es, Fine w.env ρo ρ e := by
+theorem winArgs_fine {f : Fn} {t : Ty} {d : Bool} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
+    (h : winCall D f t d fr es = .ok (fn, args)) {ρ : Row} (hf : ∀ e ∈ args, Fine w.env ρo ρ e) : ∀ e ∈ es, Fine w.env ρo ρ e := by
   rcases winCall_ok h with ⟨_, rfl, _⟩ | ⟨_, _, a, h1, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩
   · exact hf
   · exact aggArgs_fine h1 hf
@@ -112,12 +112,11 @@ theorem winArgs_fine {f : Fn} {d : Bool} {fr : Option (String × Bound × Bound)
 
 /-- The outcome of a window function in the tree is the column of the converted one. -/
 theorem win_value {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
-    (h : winCall D f d fr es = .ok (fn, args)) (hn : defaultNulls n = true) {is : List OrderItem} {part : List Asn} {p : List Row}
+    (h : winCall D f t d fr es = .ok (fn, args)) (hn : defaultNulls n = true) {is : List OrderItem} {part : List Asn} {p : List Row}
     (hl : part.length = p.length) (hf : ∀ ρ ∈ p, ∀ e ∈ args, Fine w.env ρo ρ e) {res : Except Err (List Value)}
     (hv : WinVal (meaning D w node) o is (.mk f t as d n fr) part (p.map fun ρ => es.map (valOf w.env ρo ρ)) res)
     (hc : ∀ (s : Site) (sh : Shuffle Row), s.node = node → ∀ i < p.length, (fn.run w s sh (argsOn w ρo args p) i).errs = []) :
     ∃ vs, res = .ok vs ∧ vs.length = p.length ∧ fn.Gives w node (argsOn w ρo args p) vs := by
-  have hn' : n ≠ "IGNORE_NULLS" := by rintro rfl; simp [defaultNulls] at hn
   rcases winCall_ok h with ⟨rfl, rfl, hfn⟩ | ⟨u, rfl, a, ha, rfl, rfl⟩ | ⟨rfl, hs, rfl, hk, rfl, rfl⟩
   · obtain ⟨_, s, sh, fn', hs, h1, h2⟩ := hv
     have : fn' = fn := by
@@ -149,13 +148,13 @@ theorem win_value {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {fr
         have h0 : 0 < out.length := by rw [h1, hl, hp]; exact Nat.succ_pos _
         obtain ⟨idx, used, h3, h4, h5, h6, h7⟩ := h2 0 out[0] (List.getElem?_eq_getElem h0)
         rw [all h3 h4] at h5
-        obtain ⟨v, hv, s, sh, hs, h8⟩ := agg_value ha (.refl p) hf hn h5 h6 (clean 0 (by rw [hp]; exact Nat.succ_pos _))
+        obtain ⟨v, hv, s, sh, hs, h8⟩ := agg_value_by hn ha hf h5 h6 (clean 0 (by rw [hp]; exact Nat.succ_pos _))
         cases hv
         refine ⟨s, sh, hs, ?_⟩
         simp only [WinFn.run, h8, argsOn, List.length_map, List.map_const', List.length_range]
         exact List.eq_replicate_iff.2 ⟨h1.trans hl, fun b hb => (h7 ⟨rfl, rfl⟩ b hb).symm⟩
     · rw [all h2 h3] at h4
-      obtain ⟨v, hv, _⟩ := agg_value ha (.refl p) hf hn h4 h5 (clean i (hl ▸ hi))
+      obtain ⟨v, hv, _⟩ := agg_value_by hn ha hf h4 h5 (clean i (hl ▸ hi))
       cases hv
   · obtain ⟨so, eo, rfl, rfl, hv⟩ := hv
     have upto : ∀ {i : Nat} {idx : List Nat} {used : List (List Value)}, i < p.length → idx.Pairwise (· < ·) →
@@ -164,12 +163,13 @@ theorem win_value {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {fr
         r = .ok (Core.sumDen (Core.firstCol ((argsOn w ρo args p).take (i + 1)))).val := fun {i idx used} hi h1 h2 h3 {r} h4 => by
       rw [idx_range (n := i + 1) h1 fun j => by rw [h2, hl]; simp [frameRows, frameRows.low, frameRows.high]; omega, read_first (by simp; omega)] at h3
       obtain ⟨u, hu, rfl⟩ := h3
-      simp only [Bool.false_eq_true, ↓reduceIte, hn'] at hu h4; subst hu
       obtain ⟨s, sh, hs', h4⟩ := h4
-      simp only [hk] at h4
-      obtain ⟨op, ho, h4⟩ := h4
-      rw [hs] at ho; cases ho
-      rw [← argsOn_eq] at h4
+      simp only [hk, hs, Option.some.injEq, exists_eq_left'] at h4
+      have e : AggFn.run w s sh.still (once false (withoutNulls n u)) .sum = WinFn.run w s sh (argsOn w ρo args p) i .sumRows := by
+        have hn' : n ≠ "IGNORE_NULLS" := by rintro rfl; simp [defaultNulls] at hn
+        simp only [once, withoutNulls, hn', Bool.false_eq_true, ↓reduceIte, AggFn.run, WinFn.run]
+        rw [argsOn_eq]; exact Core.sumDen_perm (Core.firstCol_perm hu)
+      rw [e] at h4
       exact out_ok h4 (hc s sh hs' i hi)
     rcases hv with ⟨out, rfl, h1, h2⟩ | ⟨i, idx, used, err, rfl, hi, h2, h3, h4, h5⟩
     · refine ⟨out, rfl, h1.trans hl, ⟨node, []⟩, default, rfl, List.ext_getElem? fun i => ?_⟩

@@ -41,8 +41,13 @@ theorem AggFn.type_within (h : D.Within D') {ts : List SqlType} {t : SqlType} : 
     split at ht
     · rename_i c hc; rw [h.contracts f c hc]; exact ht
     · cases ht
+  | .of m a, ht => by
+    simp only [AggFn.type?] at ht ⊢
+    split at ht
+    · rename_i hm; rw [ite_eq_left hm]; exact AggFn.type_within h ht
+    · cases ht
   | .countStar, ht | .count, ht | .countDistinct, ht | .sum, ht | .min, ht | .max, ht | .anyValue, ht | .arrayAgg, ht
-  | .arrayAggBy .., ht | .stringAgg .., ht => ht
+  | .arrayAggBy .., ht | .stringAgg .., ht | .lib _, ht => ht
 
 theorem WinFn.type_within (h : D.Within D') {ts : List SqlType} {t : SqlType} : ∀ {f : WinFn}, f.type? D ts = some t → f.type? D' ts = some t
   | .ext f consts, ht => by
@@ -211,7 +216,7 @@ theorem Computed.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer
   | (_, a) :: as => by simp only [Computed.conv]; steps
 theorem Aggs.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List (Col × Agg), Keeps (Aggs.conv D₁ W o cur es) (Aggs.conv D₂ W o cur es)
   | [] => by simp only [Aggs.conv]; exact .refl _
-  | (_, .mk f _ as d nulls order limit) :: rest => by simp only [Aggs.conv]; steps
+  | (_, .mk f _ as d nulls having order limit) :: rest => by simp only [Aggs.conv]; steps
 theorem Wins.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List (Col × Win), Keeps (Wins.conv D₁ W o cur es) (Wins.conv D₂ W o cur es)
   | [] => by simp only [Wins.conv]; exact .refl _
   | (_, .mk f _ as _ _ _) :: rest => by simp only [Wins.conv]; steps

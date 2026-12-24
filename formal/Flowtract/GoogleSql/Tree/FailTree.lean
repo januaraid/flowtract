@@ -150,9 +150,9 @@ theorem Aggs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     ∀ (as : List (Col × Agg)) {gs : List Core.AggCall} {hs : List Hoist}, Aggs.conv D W O cur as = .ok (gs, hs) →
       RLFail (meaning D w node) x o w G F node ρo cur (as.flatMap aggArgs) hs
   | [], _, _, h => by cases h; exact RLFail.nil
-  | (c, .mk f t as d n is l) :: rest, _, _, h => by
+  | (c, .mk f t as d n hv is l) :: rest, _, _, h => by
     simp only [Aggs.conv, bind_ok, refuse_else] at h
-    obtain ⟨h1, h2, h3, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
+    obtain ⟨m, h1, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
     cases h
     obtain ⟨_, hl⟩ := Exprs.real hk hG hx hO as h4
     have L := Exprs.fails hk hw hG hx hr hf hO as h4
@@ -277,8 +277,8 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     refine aggregate_fail (Scan.real hk hG hx i h1) (Scan.fails hk hw hG hx hr hf i h1) (fun hO => Computed.run hw hr hO keys h2) (fun hO => ?_)
       (fun hO => (Computed.fails hk hw hG hx hr hf hO keys h2).append (Aggs.fails hk hw hG hx hr hf hO as h3)) h5 h
     obtain ⟨L, hl⟩ := Computed.real hk hG hx hO keys h2
-    obtain ⟨ys, h6, h7, h8, L'⟩ := Aggs.real hk hG hx hO as h3
-    exact ⟨hl, ys, h6, h7, h8, L.append L'⟩
+    obtain ⟨ys, h6, h7, L'⟩ := Aggs.real hk hG hx hO as h3
+    exact ⟨hl, ys, h6, h7, L.append L'⟩
   | .analytic hd i gs, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨q, h1, ⟨ass, hs⟩, h2, ⟨cur, r⟩, h3, P0, h4, h⟩ := h

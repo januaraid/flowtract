@@ -209,7 +209,7 @@ inductive ArgVal where
 * `form` — 行ごとの関数のうち、引数のどれかがエラーでも、ほかの引数だけで結果が決まりうるもの。引数の値ではなく、引数の
   結果（値かエラー）の並びを受け取る。`scalar` の結果に加えて許される結果を述べる。
 * `cast` — 型変換。
-* `agg` — 集約関数。引数の値の並びを、行の並びとして受け取る。
+* `agg` — 集約関数。引数の値の並びを、行の並びとして、読む順に受け取る。
 * `win` — 窓関数（番号付けや前後の行）。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
 * `tvf` — テーブル関数。名前と、シグネチャの番号で決まる。3 つ目は、解析器が引数を述べたもので、渡された表の列の名前を持つ。
 * `apart` — 外部の処理が答える、行ごとの関数。式の中にあっても、式とは別に計算される。 -/
@@ -298,11 +298,33 @@ def lazyNames : List String :=
   ["GoogleSQL:$and", "GoogleSQL:$or", "GoogleSQL:if", "GoogleSQL:ifnull", "GoogleSQL:coalesce",
     "GoogleSQL:$case_no_value", "GoogleSQL:$case_with_value"]
 
-/-- The rows an aggregate function reads, after DISTINCT and IGNORE NULLS. `d` is some list of the
-different rows. -/
+/-- 意味: `IGNORE NULLS` なら、引数が NULL の行を除く。 -/
+def withoutNulls (nulls : String) (rows : List (List Value)) : List (List Value) :=
+  if nulls = "IGNORE_NULLS" then rows.filter fun r => (r.headD none).isSome else rows
+
+/-- 意味: `DISTINCT` なら、同じ引数の行を 1 つずつにする。最初に出てきたものを残す。 -/
+def once (distinct : Bool) (rows : List (List Value)) : List (List Value) := if distinct then rows.eraseDups else rows
+
+/-- The rows an aggregate function reads in a window, in any order, after IGNORE NULLS and DISTINCT. -/
 def ReadBy (distinct : Bool) (nulls : String) (rows used : List (List Value)) : Prop :=
-  ∃ d, (if distinct then d.Nodup ∧ ∀ r, r ∈ d ↔ r ∈ rows else d = rows) ∧
-    used = if nulls = "IGNORE_NULLS" then d.filter fun r => (r.headD none).isSome else d
+  ∃ rows', rows'.Perm rows ∧ used = once distinct (withoutNulls nulls rows')
+
+/-- 意味: `ORDER BY` のキーの値の並び `a` が、`b` より必ず前に来ること。 -/
+def KeysBefore : List OrderItem → List Value → List Value → Prop
+  | i :: is, a :: as, b :: bs => i.before a b = true ∨ (i.before a b = false ∧ i.before b a = false ∧ KeysBefore is as bs)
+  | _, _, _ => False
+
+/-- 意味: 位置 `k` の値が NULL でなく、行の並び `rows` の中で最大（`MAX`）または最小（`MIN`）であること。 -/
+def Extreme (kind : String) (k : Nat) (rows : List (List Value)) (r : List Value) : Prop :=
+  ∃ x, r[k]? = some (some x) ∧ ∀ r' ∈ rows, ∀ y, r'[k]? = some (some y) →
+    if kind = "MAX" then Core.Value.le (some y) (some x) = true else Core.Value.le (some x) (some y) = true
+
+open Classical in
+/-- 意味: `HAVING MAX`・`HAVING MIN` に合う行。指定が無ければ、すべての行。 -/
+noncomputable def chosenRows (having : Option String) (k : Nat) (rows : List (List Value)) : List (List Value) :=
+  match having with
+  | none => rows
+  | some kind => rows.filter fun r => Extreme kind k rows r
 
 /-! ## Parts of the rules that evaluate nothing -/
 
@@ -323,6 +345,24 @@ def CountOf : Option Expr → Option Nat → Prop
   | none, n => n = none
   | some (.lit _ (.int k) _ _), n => 0 ≤ k ∧ n = some k.toNat
   | some _, _ => False
+
+/-- **What an aggregate function reads of the rows of a group.** A row has `width` columns: the arguments, the value of HAVING, the
+order keys.
+
+意味: グループの行の値の並び `rows` から、集約関数 `f` が読む引数の並び `used`。行を、`ORDER BY` のキーの順（同順位は任意の順、キーが無ければ任意の
+順）に並べ、`HAVING MAX`・`HAVING MIN` に合う行を選び、引数の列だけを取り出し、`IGNORE NULLS`、`DISTINCT`、`LIMIT` の順に減らす。
+`RESPECT NULLS` は、それが既定である ARRAY_AGG にだけ、ここでの意味がある。 -/
+def ReadRows (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having : Option String) (order : List OrderItem)
+    (limit : Option Expr) (rows used : List (List Value)) : Prop :=
+  let k := width - order.length - having.toList.length
+  let keys (r : List Value) := r.drop (k + having.toList.length)
+  ∃ rows' n, CountOf limit n ∧ (nulls = "RESPECT_NULLS" → f.name = "GoogleSQL:array_agg") ∧
+    (∀ kind, having = some kind → kind = "MAX" ∨ kind = "MIN") ∧
+    rows'.Perm rows ∧ (rows'.Pairwise fun a b => ¬ KeysBefore order (keys b) (keys a)) ∧
+    let l := once distinct (withoutNulls nulls ((chosenRows having k rows').map (·.take k)))
+    used = match n with
+      | none => l
+      | some n => l.take n
 
 /-- The end of a frame as a kind and a constant. -/
 def BoundNum : Bound → String × Option Int → Prop
@@ -516,18 +556,12 @@ inductive ArgRows.Ev : Ctx → Asn → List Expr → List Asn → Except Err (Li
       ArgRows.Ev x o as (r :: rs) (.ok (v :: vs))
   | err {x o as r rs e} : r ∈ rs → Exprs.Ev x o r as (.error e) → ArgRows.Ev x o as rs (.error e)
 
-/-- 意味: 1 つのグループの行に対する集約関数の値。ORDER BY があればその順、無ければ任意の順に行を読む。
-LIMIT は、読む行の数の上限。 -/
+/-- 意味: 1 つのグループの行に対する集約関数の値。行ごとに引数と `HAVING`・`ORDER BY` の式を計算し、読む行（`ReadRows`）の並びに関数を適用する。 -/
 inductive Agg.Ev : Ctx → Asn → Agg → List Asn → Except Err Value → Prop
-  | mk {x o f t as d n is l rows rows' vs used res} : Arranged o is rows rows' →
-      ArgRows.Ev x o as rows' (.ok vs) → ReadBy d n vs used →
-      (match l with
-        | none => M.agg f t used res
-        | some (.lit _ (.int k) _ _) => 0 ≤ k ∧ M.agg f t (used.take k.toNat) res
-        | some _ => False) →
-      Agg.Ev x o (.mk f t as d n is l) rows res
-  | err {x o f t as d n is l rows e} : ArgRows.Ev x o as rows (.error e) →
-      Agg.Ev x o (.mk f t as d n is l) rows (.error e)
+  | mk {x o f t as d n hv is l rows vs used res} : ArgRows.Ev x o as rows (.ok vs) →
+      ReadRows f as.length d n hv is l vs used → M.agg f t used res → Agg.Ev x o (.mk f t as d n hv is l) rows res
+  | err {x o f t as d n hv is l rows e} : ArgRows.Ev x o as rows (.error e) →
+      Agg.Ev x o (.mk f t as d n hv is l) rows (.error e)
 
 /-- 意味: 1 つのグループの、集約の列の値の並び。 -/
 inductive Aggs.Ev : Ctx → Asn → List (Col × Agg) → List Asn → Except Err (List Value) → Prop

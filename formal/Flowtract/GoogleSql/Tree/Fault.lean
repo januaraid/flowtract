@@ -28,6 +28,9 @@ def aggText : Core.AggFn → String
   | .countStar | .count => "COUNT" | .countDistinct => "COUNT(DISTINCT …)" | .sum => "SUM" | .min => "MIN or LOGICAL_AND"
   | .max => "MAX or LOGICAL_OR" | .anyValue => "ANY_VALUE" | .arrayAgg | .arrayAggBy _ _ => "ARRAY_AGG" | .stringAgg _ _ _ => "STRING_AGG"
   | .ext f _ => f.fn
+  | .of m a => aggText a ++ (if m.distinct then " with DISTINCT" else "") ++ (if m.having.isSome then " with HAVING MAX or HAVING MIN" else "") ++
+      (if m.order.isEmpty then "" else " with ORDER BY")
+  | .lib f => f.entry.text
 
 def winText : Core.WinFn → String
   | .rowNumber => "ROW_NUMBER" | .lag => "LAG" | .lead => "LEAD" | .sumRows => "SUM over ROWS" | .whole a => aggText a ++ " over a partition"

@@ -211,7 +211,7 @@ theorem esim_in {t : Ty} {kind : String} (hk : kind = "IN") {ps : List (Col × B
     cases e1
     obtain rfl := one_column hl hcols h10 h6
     obtain ⟨h11, -, -⟩ := h3 _ h9
-    have hg : ∀ a : AggCall, ∃ v, a.fn.Gives w node (argRows w (ρ ++ [valOf w.env ρo ρ e]) a (vs.map fun v => [v])) v := fun a => ⟨_, ⟨node, []⟩, ⟨id, fun _ => .refl _⟩, rfl, rfl⟩
+    have hg : ∀ a : AggCall, ∃ v, a.fn.Gives w node (argRows w (ρ ++ [valOf w.env ρo ρ e]) a (vs.map fun v => [v])) v := fun a => ⟨_, ⟨node, []⟩, default, rfl, rfl⟩
     obtain ⟨m1, h12⟩ := hg ⟨.max, [inEq cur.length]⟩
     obtain ⟨m2, h13⟩ := hg ⟨.max, [.call .isNull [inEq cur.length]]⟩
     have hn : (ρ ++ [valOf w.env ρo ρ e])[cur.length]? = some (valOf w.env ρo ρ e) := by
@@ -243,10 +243,10 @@ theorem esim_array {t : Ty} {kind : String} (hk : kind = "ARRAY") {ty : Core.Sql
     cases e1
     obtain rfl := one_column hl hcols h10 h6
     obtain ⟨-, h11, -⟩ := h3 _ h9
-    have h12 := Core.AggFn.run_good w ⟨node, []⟩ ⟨id, fun _ => .refl _⟩ _ _ (h11 _ (.head _) ⟨node, []⟩ ⟨id, fun _ => .refl _⟩ rfl)
+    have h12 := Core.AggFn.run_good w ⟨node, []⟩ default _ _ (h11 _ (.head _) ⟨node, []⟩ default rfl)
     have h13 := arrayAgg_val h12
-    have h15 := over_doc (e := .ifNull (.col 0) (.lit ty (some (.arr [])))) h9 (aggs := [⟨.arrayAgg, [.col 0]⟩]) (vs := [_]) ⟨⟨⟨node, []⟩, ⟨id, fun _ => .refl _⟩, rfl, rfl⟩, trivial⟩
-    rw [arrPick.2, h13, arrArgs, show ∀ l : List Row, (⟨id, fun _ => .refl _⟩ : Shuffle Row).run l = l from fun _ => rfl, firstCol_ones] at h15
+    have h15 := over_doc (e := .ifNull (.col 0) (.lit ty (some (.arr [])))) h9 (aggs := [⟨.arrayAgg, [.col 0]⟩]) (vs := [_]) ⟨⟨⟨node, []⟩, default, rfl, rfl⟩, trivial⟩
+    rw [arrPick.2, h13, arrArgs, show ∀ l : List Row, (default : Shuffle Row).run l = l from fun _ => rfl, firstCol_ones] at h15
     have h16 : (arraySub ty P.rel).Doc w db node ρ [[some (.arr vs)]] := by
       cases vs <;> exact h15
     exact ⟨_, ⟨_, ⟨_, h16, rfl⟩, rfl⟩, fun tail => has_val fun _ =>
@@ -255,10 +255,10 @@ theorem esim_array {t : Ty} {kind : String} (hk : kind = "ARRAY") {ty : Core.Sql
     obtain ⟨l', t', e1, h9, h10, -⟩ := h _ _ _ (params_sees hr hc hp) h2 h5
     cases e1
     obtain ⟨-, h11, -⟩ := h3 _ h9
-    have h12 := Core.AggFn.run_good w ⟨node, []⟩ ⟨id, fun _ => .refl _⟩ _ _ (h11 _ (.head _) ⟨node, []⟩ ⟨id, fun _ => .refl _⟩ rfl)
+    have h12 := Core.AggFn.run_good w ⟨node, []⟩ default _ _ (h11 _ (.head _) ⟨node, []⟩ default rfl)
     have h13 : ¬ Core.InInt64 (Core.firstCol (argRows w ρ ⟨.arrayAgg, [.col 0]⟩ t')).length := by
       simpa [Core.firstCol, argRows, ← Each.length h10] using h6
-    simp only [Core.AggFn.run, id, h13, ↓reduceIte] at h12
+    simp only [Core.AggFn.run, show ∀ l : List Row, (default : Shuffle Row).run l = l from fun _ => rfl, h13, ↓reduceIte] at h12
     split at h12
     · rename_i h14
       exact absurd (by rw [List.isEmpty_iff.1 h14]; decide) h13

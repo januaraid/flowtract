@@ -182,7 +182,7 @@ def calleeSyn (f : Callee) : Syn := .tuple [("function", .str f.fn), ("model", o
 
 def rowSyn (r : Row) : Syn := .list (valueSyns r)
 
-def dirSyn (d : Dir) : Syn := .tuple [("descending", .bool d.desc)]
+def dirSyn (d : Dir) : Syn := .tuple [("descending", .bool d.desc), ("farNulls", .bool d.farNulls)]
 
 def aggFnSyn : AggFn → Syn
   | .countStar => .node "countStar" [] | .count => .node "count" [] | .countDistinct => .node "countDistinct" [] | .sum => .node "sum" []

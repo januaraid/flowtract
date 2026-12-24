@@ -433,15 +433,45 @@ def nonScalar {β : Type} [Erase β] [Plain β] (arm : String) (r : Rule Msg β)
     (oneArm "AnyResolvedFunctionCallBaseProto" "resolved_non_scalar_function_call_base_node"
       (oneArm "AnyResolvedNonScalarFunctionCallBaseProto" arm r))
 
-/-- 意味: 集約関数の呼び出しの規則。`HAVING MAX` などの修飾、複数段の集約には規則が無い。 -/
+/-- An order key as an expression. -/
+def OrderItem.expr (i : OrderItem) : Expr := .col i.col i.correlated
+
+/-- The expressions computed for every row: the arguments, the one of HAVING, the order keys. -/
+def Agg.join (as : List Expr) (h : Option (String × Expr)) (o : List OrderItem) : List Expr :=
+  as ++ (h.toList.map (·.2) ++ o.map OrderItem.expr)
+
+/-- The arguments and the expression of HAVING again. -/
+def Agg.split (as : List Expr) (h : Option String) (o : List OrderItem) : List Expr × Option (String × Expr) :=
+  let as := as.take (as.length - o.length)
+  match h with
+  | none => (as, none)
+  | some k => (as.dropLast, as.getLast?.map (k, ·))
+
+theorem Agg.split_join (as : List Expr) (h : Option (String × Expr)) (o : List OrderItem) :
+    Agg.split (Agg.join as h o) (h.map (·.1)) o = (as, h) := by
+  have : (Agg.join as h o).take ((Agg.join as h o).length - o.length) = as ++ h.toList.map (·.2) := by
+    unfold Agg.join
+    rw [← List.append_assoc, List.length_append, List.length_map, Nat.add_sub_cancel, List.take_left]
+  unfold Agg.split
+  simp only [this]
+  cases h with
+  | none => simp
+  | some h => obtain ⟨k, e⟩ := h; simp
+
+/-- 意味: `HAVING MAX`・`HAVING MIN` の規則。 -/
+def havingRule (e : Rule Msg Expr) : Rule Msg (String × Expr) :=
+  message "ResolvedAggregateHavingModifierProto" (fEnum _ "kind" ** fMsg _ "having_expr" e)
+
+/-- 意味: 集約関数の呼び出しの規則。条件（`where_expr`）や複数段の集約には規則が無い。 -/
 def aggRule (env : Env) (e : Rule Msg Expr) : Rule Msg Agg :=
   nonScalar "resolved_aggregate_function_call_node"
     ((message "ResolvedAggregateFunctionCallProto"
       (fMsg _ "parent" (nonScalarBase env .aggregate e) **
-        fMsgs _ "order_by_item_list" orderItem ** fMsg? _ "limit" e **
+        fMsgs _ "order_by_item_list" orderItem ** fMsg? _ "limit" e ** fMsg? _ "having_modifier" (havingRule e) **
         fOnly _ "function_call_info" (emptyMsg "ResolvedFunctionCallInfoProto"))).comp
-      (Rule.iso (fun (((f, t, as), d, n), o, l, _) => Agg.mk f t as d n o l)
-        (fun (.mk f t as d n o l) => (((f, t, as), d, n), o, l, ())) fun _ => rfl))
+      (Rule.iso (fun (((f, t, as), d, n), o, l, h, _) => Agg.mk f t (Agg.join as h o) d n (h.map (·.1)) o l)
+        (fun (.mk f t as d n h o l) => (((f, t, (Agg.split as h o).1), d, n), o, l, (Agg.split as h o).2, ()))
+        fun (((f, t, as), d, n), o, l, h, _) => by simp only [Agg.split_join]))
 
 /-- 意味: 窓の範囲の端の規則。 -/
 def boundRule (e : Rule Msg Expr) : Rule Msg Bound :=

@@ -39,18 +39,6 @@ def Op.Early (env : Core.Env) : Op → List Res → Res → Prop
   | .dateSub, [_, .ok n], res => ∃ e, Core.Fn.neg.app env [n] = .error e ∧ res = .error e
   | _, _, _ => False
 
-/-- 意味: 集約関数の値。COUNTIF は TRUE の行の数。LOGICAL_OR と LOGICAL_AND は、FALSE < TRUE の順での最大値と
-最小値。ほかは、中核の集約関数。 -/
-def AggOp.den (w : World) (s : Site) (sh : Core.Shuffle Core.Row) (rows : List (List Value)) : AggOp → EDen
-  | .countIf => Core.sizeDen .count (rows.filter fun r => r.headD none = some (.bool true)).length
-  | .countStar => AggFn.countStar.run w s sh rows
-  | .count => AggFn.count.run w s sh rows
-  | .sum => AggFn.sum.run w s sh rows
-  | .min | .all => AggFn.min.run w s sh rows
-  | .max | .any => AggFn.max.run w s sh rows
-  | .anyValue => AggFn.anyValue.run w s sh rows
-  | .arrayAgg => AggFn.arrayAgg.run w s sh rows
-
 /-- 意味: 宣言した契約と世界 `w` の下での、関数の意味。外部の関数の答えは、`node` の中のどこかの呼び出しの答え。 -/
 def meaning (D : Decls) (w : World) (node : String) : Meaning where
   scalar f parts _ vs res := match scalarCallee D f with
@@ -58,9 +46,9 @@ def meaning (D : Decls) (w : World) (node : String) : Meaning where
     | none => ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ res = op.value w.env vs
   form f parts rs res := scalarCallee D f = none ∧ ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ op.Early w.env rs res
   cast a t safe v res := if a = t then res = .ok v else ∃ f, castOf a t = some f ∧ res = (castOp safe f).value w.env [v]
-  agg f _ rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row), s.node = node ∧ match D.extern? f.name f.sig.context with
-    | some c => (AggFn.run w s sh rows (.ext c.callee [])).Out res
-    | none => ∃ op, aggOf f.name = some op ∧ (op.den w s sh rows).Out res
+  agg f t rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row), s.node = node ∧ match D.extern? f.name f.sig.context with
+    | some c => (AggFn.run w s sh.still rows (.ext c.callee [])).Out res
+    | none => ∃ a, t.sql?.bind (aggOf f.name) = some a ∧ (a.run w s sh.still rows).Out res
   win f _ rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row) (fn : WinFn), s.node = node ∧
     (match D.extern? f.name f.sig.context with
       | some c => fn = .ext c.callee []

@@ -111,7 +111,7 @@ example : nul.le (i int64Min) = true ∧ (i int64Min).le nul = false ∧ nul.le 
     (fl (.ofInt (-5))).le (fl (.ofInt 3)) = true ∧ (fl (.ofInt 3)).le (fl (.ofInt (-5))) = false ∧
     (b false).le (b true) = true ∧ (b true).le (b false) = false ∧ (s "a").le (s "b") = true ∧ (s "b").le (s "a") = false ∧
     (d 1).le (d 2) = true ∧ (d 2).le (d 1) = false := by decide
-example : keyLe ⟨true⟩ (i 1) nul = true ∧ keyLe ⟨true⟩ nul (i 1) = false ∧ keyLe ⟨true⟩ (i 2) (i 1) = true := by decide
+example : keyLe { desc := true } (i 1) nul = true ∧ keyLe { desc := true } nul (i 1) = false ∧ keyLe { desc := true } (i 2) (i 1) = true := by decide
 
 /-! ## Aggregates, windows and rows, on the plain choice of the engine -/
 
@@ -152,16 +152,16 @@ example : rows [[nul]] (.apply .exists 1 t t) = [[nul, b true]] ∧
     rows [[i 1]] (.apply .scalar 1 (.filter (.call .lt [.outer 0, .col 0]) t) t) = [[i 1, nul]] ∧
     rows [[i 1]] (.apply .scalar 1 t t) = [[i 1, i 1]] := by decide
 /-- STRING_AGG and ARRAY_AGG in an order. -/
-example : rows [[s "b"], [nul], [s "a"]] (.agg [] [⟨.stringAgg "," none [⟨false⟩], [.col 0, .col 0]⟩] t) = [[s "a,b"]] ∧
-    rows [[i 1], [i 3], [i 2]] (.agg [] [⟨.arrayAggBy (some 2) [⟨true⟩], [.col 0, .col 0]⟩] t) = [[arr [i 3, i 2]]] := by decide
+example : rows [[s "b"], [nul], [s "a"]] (.agg [] [⟨.stringAgg "," none [{ desc := false }], [.col 0, .col 0]⟩] t) = [[s "a,b"]] ∧
+    rows [[i 1], [i 3], [i 2]] (.agg [] [⟨.arrayAggBy (some 2) [{ desc := true }], [.col 0, .col 0]⟩] t) = [[arr [i 3, i 2]]] := by decide
 /-- LIMIT counts the values STRING_AGG joins, without the NULLs; ARRAY_AGG counts the NULLs too. -/
 example : rows [[nul, i 1], [s "a", i 2], [s "b", i 3], [s "c", i 4]]
-      (.agg [] [⟨.stringAgg "," (some 2) [⟨false⟩], [.col 0, .col 1]⟩, ⟨.arrayAggBy (some 2) [⟨false⟩], [.col 0, .col 1]⟩] t) =
+      (.agg [] [⟨.stringAgg "," (some 2) [{ desc := false }], [.col 0, .col 1]⟩, ⟨.arrayAggBy (some 2) [{ desc := false }], [.col 0, .col 1]⟩] t) =
     [[s "a,b", arr [nul, s "a"]]] := by decide
 /-- The two zeros are one value in an order: the next key decides. -/
 example : rows [[fl (.ofInt 0), i 2], [fl negZero, i 1]]
-      (.agg [] [⟨.arrayAggBy none [⟨false⟩, ⟨false⟩], [.col 1, .col 0, .col 1]⟩] t) = [[arr [i 1, i 2]]] ∧
+      (.agg [] [⟨.arrayAggBy none [{ desc := false }, { desc := false }], [.col 1, .col 0, .col 1]⟩] t) = [[arr [i 1, i 2]]] ∧
     rows [[fl negZero, i 2], [fl (.ofInt 0), i 1]]
-      (.agg [] [⟨.arrayAggBy none [⟨false⟩, ⟨false⟩], [.col 1, .col 0, .col 1]⟩] t) = [[arr [i 1, i 2]]] := by decide
+      (.agg [] [⟨.arrayAggBy none [{ desc := false }, { desc := false }], [.col 1, .col 0, .col 1]⟩] t) = [[arr [i 1, i 2]]] := by decide
 
 end Flowtract.GoogleSql.Core.Cases.Functions

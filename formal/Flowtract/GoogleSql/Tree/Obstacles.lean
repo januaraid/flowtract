@@ -75,8 +75,8 @@ def Expr.obstacles? (D : Decls) : Option Expr → List ReadRefusal
   | some e => e.obstacles D
 def Aggs.obstacles (D : Decls) (h : Head) (i : Scan) : List (Col × Agg) → List ReadRefusal
   | [] => []
-  | (c, .mk f t as d n o l) :: rest =>
-    scanReasons D [i] (.aggregate { h with all := [c] } (.withRef i.head stubName) [] [(c, .mk f t (as.map (·.stub)) d n o l)]) ++
+  | (c, .mk f t as d n h' o l) :: rest =>
+    scanReasons D [i] (.aggregate { h with all := [c] } (.withRef i.head stubName) [] [(c, .mk f t (as.map (·.stub)) d n h' o l)]) ++
       Expr.obstaclesAll D as ++ Aggs.obstacles D h i rest
 def Wins.obstacles (D : Decls) (h : Head) (i : Scan) (part : Option (List (Col × Bool))) (order : Option (List OrderItem)) :
     List (Col × Win) → List ReadRefusal
