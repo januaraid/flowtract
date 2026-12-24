@@ -225,10 +225,9 @@ structure RawNode where
   every key they do not know (`Flowtract.Adapter.Policy`).
 
   意味: 成果物がこのノードについて宣言している機能のうち、形式的な意味を定めていないものの一覧
-  （名前と、宣言されている内容。書かれたまま）。パーティションの置換、MERGE の追加の述語、更新列の
-  限定、スキーマ変更の扱い（無視以外）、クエリの前後に実行する文などと、読み取りの規則が知らない
-  キーが当たる。一つでもあれば、そのノードは「対応範囲外」になる。
-  例: （`on_schema_change`、`"append_new_columns"`）。 -/
+  （名前と、宣言されている内容。書かれたまま）。分割の期限、分割の複製、実行時にしか決まらないフック
+  などと、読み取りの規則が知らないキーが当たる。一つでもあれば、そのノードは「対応範囲外」になる。
+  例: （`partition_expiration_days`、`30`）。 -/
   declaredUnsupported : List (String × String) := []
   /-- 意味: 宣言された依存のうち、実行の順序だけを決めるもの（Dataform のアサーション）。このノードの SQL は、その結果を
   読まない。依存閉包には入らず、前提にも結論にも使わない。例: `p.checks.orders_unique`。 -/
@@ -1315,8 +1314,8 @@ the report names the node and the feature: `Flowtract.declared_unsupported_locat
 * `store` — コンパイル結果の置き場（識別値から読み取り結果を引く）。例: プロジェクトのコンパイル結果から読み取ったものを収めた置き場
 * `r` — 検証の依頼。例: 対象テーブル `sales_daily`、実装の版 v12 の検証の依頼
 * `e` — 置き場にある、依頼が指すコンパイル結果の読み取り結果。例: dbt のコンパイル結果から読み取ったもの
-* `n` — 読み取ったノードのうち、意味を定めていない機能が宣言されているもの。例: `incremental_predicates` を宣言した `mart.sales`
-* `f` — その機能の名前と内容。例: （`incremental_predicates`、述語の文） -/
+* `n` — 読み取ったノードのうち、意味を定めていない機能が宣言されているもの。例: `copy_partitions` を宣言した `mart.sales`
+* `f` — その機能の名前と内容。例: （`copy_partitions`、`true`） -/
 theorem declared_unsupported_rejected (c : Checkers) (refs : String → List String)
     (h : Definition → Digest)
     (store : Digest → Option Extraction) (r : Request) (e : Extraction)
