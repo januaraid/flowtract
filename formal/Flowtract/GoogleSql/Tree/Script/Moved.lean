@@ -253,7 +253,7 @@ theorem Dml.Ev.rename {t : Target} {d : Dml} {res} (h : Dml.Ev M x t d res) (ht 
     simp only [Dml.only, Bool.and_eq_true] at hn
     exact .updateUnfit (hs h1) (each_imp (fun _ _ _ _ h => h.rename hc hn.1) h2) (hnew hn.2 h3) h4 h5
   | mergeMany h1 h2 => exact .mergeMany (hs h1) h2
-  | mergeSource h1 => simp only [Dml.only, Bool.and_eq_true] at hn; exact .mergeSource (h1.rename hc hn.1.1)
+  | mergeSource h0 h1 => simp only [Dml.only, Bool.and_eq_true] at hn; exact .mergeSource (hs h0) (h1.rename hc hn.1.1)
   | mergeOn h1 h2 h3 h4 =>
     simp only [Dml.only, Bool.and_eq_true] at hn
     exact .mergeOn (hs h1) (h2.rename hc hn.1.1) h3 (h4.rename hc (by simpa using hn.1.2))

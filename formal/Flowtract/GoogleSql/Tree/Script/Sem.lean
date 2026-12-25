@@ -164,7 +164,7 @@ inductive Dml.Ev (t : Target) : Dml → Except Err (List (List Value)) → Prop
       Each (fun p v => Wrote M x cs p.1.row p.2 v) (js.zip ns) ws → ¬ Twice js ns → (∀ r ∈ ws.filterMap id, fitsAll t.limits r = true) →
       Each (fun r v => r.vals t.ids = some v) (untouched ts.zipIdx js ns) old → rows.Perm (old ++ ws.filterMap id) → Dml.Ev t (.merge s on cs) (.ok rows)
   | mergeMany {s on cs ts} : Scan.Ev M x .empty t.scan (.ok ts) → ¬ Core.InInt64 ts.length → Dml.Ev t (.merge s on cs) (.error (.size .rowNumber))
-  | mergeSource {s on cs e} : Scan.Ev M x .empty s (.error e) → Dml.Ev t (.merge s on cs) (.error e)
+  | mergeSource {s on cs ts e} : Scan.Ev M x .empty t.scan (.ok ts) → Scan.Ev M x .empty s (.error e) → Dml.Ev t (.merge s on cs) (.error e)
   | mergeOn {s on cs ts ss r e} : Scan.Ev M x .empty t.scan (.ok ts) → Source M x s ss → r ∈ ts →
       OnEach.Ev M x .empty (some on) r ss (.error e) → Dml.Ev t (.merge s on cs) (.error e)
   | mergeCond {s on cs ts ss hits j e} : Scan.Ev M x .empty t.scan (.ok ts) → Source M x s ss →
