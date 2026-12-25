@@ -146,33 +146,54 @@ theorem olds_same (as : List α) : olds (as.map fun a => .both a a) = as := by i
 omit [DecidableEq α] in
 theorem news_same (as : List α) : news (as.map fun a => .both a a) = as := by induction as <;> simp_all [Step.new?]
 
-theorem together_sides (as bs : List α) : olds (together fit as bs) = as ∧ news (together fit as bs) = bs := by
-  unfold together; dsimp only
+theorem split_spec (as bs : List α) :
+    (split as bs).1.1 ++ ((split as bs).2.1 ++ (split as bs).1.2.reverse) = as ∧
+    (split as bs).1.1 ++ ((split as bs).2.2 ++ (split as bs).1.2.reverse) = bs := by
   have h1 := common_spec as bs
-  generalize common as bs = x at h1 ⊢
-  obtain ⟨head, as', bs'⟩ := x
-  have h2 := common_spec as'.reverse bs'.reverse
-  dsimp only at h1 ⊢
-  generalize common as'.reverse bs'.reverse = y at h2 ⊢
-  obtain ⟨tail, as'', bs''⟩ := y
-  dsimp only at h2 ⊢
-  have g := beside_good fit as''.reverse bs''.reverse
-  simp only [olds_append, news_append, olds_same, news_same, g.olds, g.news, ← List.reverse_append, h2.1, h2.2, List.reverse_reverse, List.append_assoc]
+  have h2 := common_spec (common as bs).2.1.reverse (common as bs).2.2.reverse
+  unfold split; dsimp only
+  rw [← List.reverse_append, ← List.reverse_append, h2.1, h2.2, List.reverse_reverse, List.reverse_reverse]
   exact h1
+
+omit [DecidableEq α] in
+theorem all_old (as : List α) : olds (as.map Step.old) = as ∧ news (as.map Step.old) = [] := by induction as <;> simp_all [Step.old?, Step.new?]
+omit [DecidableEq α] in
+theorem all_new (as : List α) : olds (as.map Step.new) = [] ∧ news (as.map Step.new) = as := by induction as <;> simp_all [Step.old?, Step.new?]
+
+theorem together_sides (as bs : List α) : olds (together fit as bs) = as ∧ news (together fit as bs) = bs := by
+  have h := split_spec as bs
+  have g := beside_good fit (split as bs).2.1 (split as bs).2.2
+  unfold together; dsimp only
+  cases large as bs
+  · simp only [Bool.false_eq_true, ite_false, olds_append, news_append, olds_same, news_same, g.olds, g.news]; exact h
+  · simp only [ite_true, olds_append, news_append, olds_same, news_same, (all_old _).1, (all_old _).2, (all_new _).1, (all_new _).2,
+      List.append_nil, List.nil_append]; exact h
+
+/-- What stands beside each other is alike or fits. -/
+theorem together_fits (as bs : List α) (x y : α) (h : .both x y ∈ together fit as bs) : x = y ∨ 0 < fit x y := by
+  have g := beside_good fit (split as bs).2.1 (split as bs).2.2
+  unfold together at h; dsimp only at h
+  rcases List.mem_append.mp h with h | h
+  · obtain ⟨_, _, h⟩ := List.mem_map.mp h; cases h; exact .inl rfl
+  · rcases List.mem_append.mp h with h | h
+    · revert h
+      cases large as bs
+      · intro h; exact .inr (g.fits x y h)
+      · intro h
+        rcases List.mem_append.mp h with h | h <;> (obtain ⟨_, _, h⟩ := List.mem_map.mp h; cases h)
+    · obtain ⟨_, _, h⟩ := List.mem_map.mp h; cases h; exact .inl rfl
 
 /-- A list beside itself: every element beside itself. -/
 theorem together_self (as : List α) : together fit as as = as.map fun a => .both a a := by
-  simp [together, common_self, beside, ways, bare]
+  simp [together, large, split, common_self, beside, ways, bare]
 
 /-- Elements both lists have in the same order give a way that gains at least as many pairs. -/
 theorem sublists_way {l as : List α} (h : l.Sublist as) : ∀ bs : List α, l.Sublist bs →
     ∃ ss : List (Step α), olds ss = as ∧ news ss = bs ∧ l.length ≤ gain (fun a b => if a = b then 1 else 0) ss := by
-  have fill : ∀ bs : List α, olds (bs.map Step.new) = [] ∧ news (bs.map Step.new) = bs := by
-    intro bs; induction bs <;> simp_all [Step.old?, Step.new?]
   have more : ∀ (bs : List α) (ss : List (Step α)), gain (fun a b => if a = b then 1 else 0) (bs.map Step.new ++ ss) = gain (fun a b => if a = b then 1 else 0) ss := by
     intro bs ss; induction bs <;> simp_all [gain]
   induction h with
-  | slnil => intro bs _; exact ⟨bs.map .new, (fill bs).1, (fill bs).2, by simp⟩
+  | slnil => intro bs _; exact ⟨bs.map .new, (all_new bs).1, (all_new bs).2, by simp⟩
   | cons a _ ih =>
     intro bs hb
     obtain ⟨ss, h1, h2, h3⟩ := ih bs hb
@@ -183,9 +204,46 @@ theorem sublists_way {l as : List α} (h : l.Sublist as) : ∀ bs : List α, l.S
     obtain ⟨s, t, rfl⟩ := List.append_of_mem hm
     obtain ⟨ss, h1, h2, h3⟩ := ih r2 hs
     refine ⟨s.map .new ++ .both a a :: (t.map .new ++ ss), ?_, ?_, ?_⟩
-    · simp [olds_append, Step.old?, (fill s).1, (fill t).1, h1]
-    · simp [news_append, Step.new?, (fill s).2, (fill t).2, h2]
+    · simp [olds_append, Step.old?, (all_new s).1, (all_new t).1, h1]
+    · simp [news_append, Step.new?, (all_new s).2, (all_new t).2, h2]
     · simp only [more, gain, ite_true, List.length_cons]; omega
+
+/-- What two lists have in common is in what they begin with alike and in the rest. -/
+theorem common_most : ∀ (as bs l : List α), l.Sublist as → l.Sublist bs →
+    ∃ m : List α, m.Sublist (common as bs).2.1 ∧ m.Sublist (common as bs).2.2 ∧ l.length ≤ (common as bs).1.length + m.length
+  | [], bs, l, h1, h2 => ⟨l, by simpa [common] using h1, by simpa [common] using h2, Nat.le_add_left _ _⟩
+  | a :: as, [], l, h1, h2 => ⟨l, by simpa [common] using h1, by simpa [common] using h2, Nat.le_add_left _ _⟩
+  | a :: as, b :: bs, l, h1, h2 => by
+    unfold common; split
+    · obtain ⟨m, h3, h4, h5⟩ := common_most as bs l.tail h1.tail h2.tail
+      exact ⟨m, h3, h4, by simp only [List.length_tail] at h5; simp only [List.length_cons]; omega⟩
+    · exact ⟨l, h1, h2, Nat.le_add_left _ _⟩
+
+omit [DecidableEq α] in
+theorem gain_append (xs ys : List (Step α)) : gain fit (xs ++ ys) = gain fit xs + gain fit ys := by
+  induction xs with
+  | nil => simp [gain]
+  | cons x xs ih => cases x <;> simp [gain, ih, Nat.add_assoc]
+
+theorem gain_same (as : List α) : gain (fun a b => if a = b then 1 else 0) (as.map fun a => .both a a) = as.length := by
+  induction as with
+  | nil => rfl
+  | cons a as ih => simp only [List.map_cons, gain, ite_true, ih, List.length_cons]; omega
+
+/-- Where the middle is not too large, nothing both lists have in the same order is longer than what stands beside each other. -/
+theorem together_most {as bs l : List α} (h : large as bs = false) (h1 : l.Sublist as) (h2 : l.Sublist bs) :
+    l.length ≤ gain (fun a b => if a = b then 1 else 0) (together (fun a b => if a = b then 1 else 0) as bs) := by
+  obtain ⟨m, h3, h4, h5⟩ := common_most as bs l h1 h2
+  obtain ⟨n, h6, h7, h8⟩ := common_most _ _ m.reverse h3.reverse h4.reverse
+  obtain ⟨ss, ho, hn, hg⟩ := sublists_way h6.reverse _ h7.reverse
+  have g := beside_good (fun a b : α => if a = b then 1 else 0) (split as bs).2.1 (split as bs).2.2
+  have hb := g.best ss ho hn
+  unfold together; dsimp only
+  rw [h, gain_append, gain_append, gain_same, gain_same]
+  simp only [Bool.false_eq_true, ite_false, ← g.gain, List.length_reverse] at h8 hg ⊢
+  have e1 : (split as bs).1.1 = (common as bs).1 := rfl
+  have e2 : (split as bs).1.2 = (common (common as bs).2.1.reverse (common as bs).2.2.reverse).1 := rfl
+  rw [e1, e2]; omega
 
 end
 
@@ -211,13 +269,15 @@ theorem parts_of (ss : List (Step String)) (h : ∀ x y, .both x y ∈ ss → x 
     | new y => exact ⟨h1, congrArg (y :: ·) h2, h3, h4⟩
 
 theorem side_parts (a b : Line) : (oldParts a b).map (·.2) = a.parts ∧ (newParts a b).map (·.2) = b.parts ∧
-    unmarked (oldParts a b) = unmarked (newParts a b) ∧ (unmarked (oldParts a b)).length = (beside fitPart a.parts b.parts).1 := by
-  have g := beside_good fitPart a.parts b.parts
-  have := parts_of (beside fitPart a.parts b.parts).2 fun x y hm => by
-    have := g.fits x y hm; unfold fitPart at this; split at this
-    · assumption
-    · omega
-  rw [g.olds, g.news, ← g.gain] at this
+    unmarked (oldParts a b) = unmarked (newParts a b) ∧ (unmarked (oldParts a b)).length = gain fitPart (together fitPart a.parts b.parts) := by
+  have g := together_sides fitPart a.parts b.parts
+  have := parts_of (together fitPart a.parts b.parts) fun x y hm => by
+    rcases together_fits fitPart _ _ x y hm with h | h
+    · exact h
+    · unfold fitPart at h; split at h
+      · assumption
+      · omega
+  rw [g.1, g.2] at this
   exact this
 
 theorem runs_text : ∀ xs : List (Bool × String), String.join ((runs xs).map (·.2)) = String.join (xs.map (·.2)) ∧
@@ -325,7 +385,7 @@ theorem row_seen (s : Step Line) : Has (rowEl s) (rowEl s) := by
 theorem readings_beside (old new : List Line) :
     olds (rowsOf old new) = old ∧ news (rowsOf old new) = new ∧ ∀ s ∈ rowsOf old new, Has (readingDiff old new) (rowEl s) :=
   ⟨(together_sides _ _ _).1, (together_sides _ _ _).2, fun s hs =>
-    has_el (.tail _ (List.mem_map_of_mem hs)) (row_seen s)⟩
+    has_el (.tail _ (List.mem_append_right _ (List.mem_map_of_mem hs))) (row_seen s)⟩
 
 /-- 題名: 比較の行では、前後で文字の同じ行は印なしで 1 度だけ、違う行は、前は「−」、後は「＋」の付いた側に、文のとおりに示す
 
@@ -387,19 +447,32 @@ theorem differences_marked (a b : Line) (h : a.text ≠ b.text) :
 
 /-- 題名: 変わった行の中で、印の無い部分は、両方に同じ順で現れる部分を取れるだけ取ったものである
 
-意味: 前と後に同じ順で現れるどの部分の並びも、印の無い部分より多くはない。変わっていない所に、要らない印は付かない。
+意味: 前と後に同じ順で現れるどの部分の並びも、印の無い部分より多くはない。変わっていない所に、要らない印は付かない。違いのある範囲が大きすぎる行は除く。その行では、範囲をまとめて示し、そう書く。
 
 変数:
 * `a` — 比較対象の行
 * `b` — 並べて示した、現在の行
 * `l` — 両方の行に、この順で現れる部分の並び -/
-theorem marks_least (a b : Line) (l : List String) (h1 : l.Sublist a.parts) (h2 : l.Sublist b.parts) :
+theorem marks_least (a b : Line) (l : List String) (hs : large a.parts b.parts = false) (h1 : l.Sublist a.parts) (h2 : l.Sublist b.parts) :
     l.length ≤ (unmarked (oldParts a b)).length ∧ unmarked (oldParts a b) = unmarked (newParts a b) := by
   obtain ⟨_, _, h3, h4⟩ := side_parts a b
-  obtain ⟨ss, ho, hn, hg⟩ := sublists_way h1 b.parts h2
-  refine ⟨?_, h3⟩
-  rw [h4]
-  exact Nat.le_trans hg ((beside_good fitPart a.parts b.parts).best ss ho hn)
+  exact ⟨h4 ▸ together_most hs h1 h2, h3⟩
+
+/-- 題名: 違いのある範囲をまとめて示した行があれば、読み下しの比較にそう書く
+
+変数:
+* `old` — 比較対象の読み下しの行
+* `new` — 現在の読み下しの行
+* `a` — 比較対象の行
+* `b` — 並べて示した、現在の行 -/
+theorem coarse_said (old new : List Line) (a b : Line) (h : .both a b ∈ rowsOf old new) (ht : a.text ≠ b.text)
+    (hl : large a.parts b.parts = true) : Says (readingDiff old new) COARSE := by
+  have : (rowsOf old new).any coarse = true := List.any_eq_true.mpr ⟨_, h, by simp [coarse, ht, hl]⟩
+  have hk : el .p [.text COARSE] "fh" ∈ when ((rowsOf old new).any coarse) [el .p [.text COARSE] "fh"] := by
+    rw [this]; exact List.mem_cons_self
+  have ht : Has (el .p [.text COARSE] "fh") (.text COARSE) := has_el (.head _) (has_text _)
+  have hd : Has (readingDiff old new) (.text COARSE) := has_el (.tail _ (List.mem_append_left _ hk)) ht
+  exact hd
 
 /-- 題名: 同じ読み下しどうしを比べると、どの行にも印は付かない
 

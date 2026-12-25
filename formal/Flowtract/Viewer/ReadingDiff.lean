@@ -70,11 +70,24 @@ def common {α : Type} [DecidableEq α] : List α → List α → List α × Lis
   | a :: as, b :: bs => if a = b then let r := common as bs; (a :: r.1, r.2) else ([], a :: as, b :: bs)
   | as, bs => ([], as, bs)
 
-/-- Two lists beside each other: what they begin and end with alike, and between them the best way. -/
+/-- What two lists begin with alike, what they end with alike (from the end), and the middle of each. -/
+def split {α : Type} [DecidableEq α] (as bs : List α) : (List α × List α) × (List α × List α) :=
+  let x := common as bs
+  let y := common x.2.1.reverse x.2.2.reverse
+  ((x.1, y.1), (y.2.1.reverse, y.2.2.reverse))
+
+/-- The largest number of pairs for which the best way is looked for: the time grows with it, and the page stands still meanwhile. -/
+def PAIRS : Nat := 1000000
+
+/-- Whether the middle of two lists is too large for that. -/
+def large {α : Type} [DecidableEq α] (as bs : List α) : Bool := (split as bs).2.1.length * (split as bs).2.2.length > PAIRS
+
+/-- Two lists beside each other: what they begin and end with alike, and between them the best way, or, where the middle is too
+large, all of the old and all of the new. -/
 def together {α : Type} [DecidableEq α] (fit : α → α → Nat) (as bs : List α) : List (Step α) :=
-  let (head, as, bs) := common as bs
-  let (tail, as, bs) := common as.reverse bs.reverse
-  head.map (fun a => .both a a) ++ (beside fit as.reverse bs.reverse).2 ++ tail.reverse.map fun a => .both a a
+  let x := split as bs
+  x.1.1.map (fun a => .both a a)
+    ++ ((if large as bs then x.2.1.map .old ++ x.2.2.map .new else (beside fit x.2.1 x.2.2).2) ++ x.1.2.reverse.map fun a => .both a a)
 
 /-! ## The lines of a reading -/
 
@@ -94,7 +107,7 @@ def fitPart (a b : String) : Nat := if a = b then 1 else 0
 /-- Two lines fit as far as they have the same parts; a line with less than half in common is no changed line but another one. -/
 def fitLine (a b : Line) : Nat :=
   if a.text = b.text then 2 * max a.parts.length b.parts.length + 1 else
-  let n := (beside fitPart a.parts b.parts).1
+  let n := gain fitPart (together fitPart a.parts b.parts)
   if 2 * n < max a.parts.length b.parts.length then 0 else n
 
 /-- The rows of the comparison: the same line, a line with what became of it, a line only one side has. -/
@@ -103,9 +116,9 @@ def rowsOf (old new : List Line) : List (Step Line) := together fitLine old new
 /-! ## What is marked in a line -/
 
 /-- The parts of one side of two lines, each with whether the other side does not have it. -/
-def oldParts (a b : Line) : List (Bool × String) := (beside fitPart a.parts b.parts).2.filterMap fun
+def oldParts (a b : Line) : List (Bool × String) := (together fitPart a.parts b.parts).filterMap fun
   | .both x _ => some (false, x) | .old x => some (true, x) | .new _ => none
-def newParts (a b : Line) : List (Bool × String) := (beside fitPart a.parts b.parts).2.filterMap fun
+def newParts (a b : Line) : List (Bool × String) := (together fitPart a.parts b.parts).filterMap fun
   | .both _ y => some (false, y) | .old _ => none | .new y => some (true, y)
 
 /-- Parts that follow each other and are marked alike, as one. -/
@@ -136,9 +149,17 @@ def rowEl : Step Line → Node
   | .old a => el .div [el .div [loneLine .del OLDSIGN a] "o", el .div [] "non"] "rpair"
   | .new b => el .div [el .div [] "non", el .div [loneLine .ins NEWSIGN b] "nw"] "rpair"
 
+def COARSE : String := "長い行では、違いのある範囲をまとめて示しています。その範囲には、変わっていない所も含まれます。"
+
+/-- Whether the places of a changed line are shown as one stretch. -/
+def coarse : Step Line → Bool
+  | .both a b => a.text != b.text && large a.parts b.parts
+  | _ => false
+
 /-- The two readings as one text: what both have once, what differs side by side. -/
 def readingDiff (old new : List Line) : Node :=
-  el .div (el .div ["− 比較対象（旧）　＋ 現在（新）"] "fh" :: (rowsOf old new).map rowEl) "rdiff"
+  let rows := rowsOf old new
+  el .div (el .div ["− 比較対象（旧）　＋ 現在（新）"] "fh" :: (when (rows.any coarse) [el .p [.text COARSE] "fh"] ++ rows.map rowEl)) "rdiff"
 
 /-! ## What the comparison can tell -/
 
