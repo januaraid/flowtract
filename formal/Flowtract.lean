@@ -93,6 +93,8 @@ import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.Keeps
 import Flowtract.GoogleSql.Core.Merge.Newest
+import Flowtract.GoogleSql.Core.Merge.Partitions
+import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.SeveralTables
 import Flowtract.GoogleSql.Core.Cases.OrderedAggregates
