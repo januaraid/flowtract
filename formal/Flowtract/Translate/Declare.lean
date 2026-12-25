@@ -1,5 +1,5 @@
 import Flowtract.Translate.Delivered
-import Flowtract.Translate.OwnNames
+import Flowtract.GoogleSql.Analyzer.OwnNames
 import Flowtract.GoogleSql.Tree.Support
 import Flowtract.GoogleSql.Analyzer.Request
 
@@ -120,7 +120,7 @@ def aliases : List (String × String) :=
 def ownAnswered (fn : String) : String := "GoogleSQL:" ++ (aliases.lookup fn).getD (fold fn)
 
 /-- 意味: 解析器が既に持っていて、Flowtract が意味を与えていない関数。宣言は要らない。 -/
-def isOwn (fn : String) : Bool := decide (fn ∈ ownNames ∧ Tree.hasMeaning (ownAnswered fn) = false)
+def isOwn (fn : String) : Bool := decide (fn ∈ Analyzer.ownNames ∧ Tree.hasMeaning (ownAnswered fn) = false)
 
 /-- 意味: 呼び出しではなく構文である名前と、結果の値のほかに文の意味を変える関数の名前。契約の相手にならない。 -/
 def notCalls : List String :=
@@ -895,7 +895,7 @@ def callsFn (fn : String) : List Tree.Token → List Tree.Token → Bool
 /-- 意味: 文が呼ぶのに契約の無い関数のうち、解析器に聞く前に断るもの。解析器は、自分の持つ `VECTOR_SEARCH` を、省いた引数があると解決できず、
 内部の失敗で終わる。Flowtract はこの関数に意味を与えないので、契約が無ければ、どのみち断る。 -/
 def uncontracted (cs : List ContractDecl) (sql : String) : List AskRefusal :=
-  if callsFn vectorSearch [] ((Tree.tokens sql.toList.length sql.toList).getD []) && !cs.any (·.callee.fn = vectorSearch) then
+  if callsFn vectorSearch [] (Tree.tokensSeen sql.toList) && !cs.any (·.callee.fn = vectorSearch) then
     [.uncontracted vectorSearch] else []
 
 /-- 意味: 1 つの文を解析する要求。文が参照しうるテーブルと、契約から作った宣言を、カタログに載せる。どの節がどこに書かれて
@@ -912,7 +912,7 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
   let lang := Analyzer.languageOptions s
   let cat := catalogMsg 3 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
     ([("language_options", [.msg lang])] ++
-      (match (functions cs).flatMap excluded with | [] => [] | l => [("exclude_function_ids", l.map .enum)])))])] es
+      (match (functions cs).flatMap Analyzer.excluded with | [] => [] | l => [("exclude_function_ids", l.map .enum)])))])] es
   .ok (.mk "googlesql.local_service.AnalyzeRequest"
     [("options", [.msg (.mk "googlesql.AnalyzerOptionsProto"
       [("language_options", [.msg lang]), ("error_message_mode", [.enum s.errorMessageMode]),

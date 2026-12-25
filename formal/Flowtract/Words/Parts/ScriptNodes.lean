@@ -104,7 +104,7 @@ reading_phrase scriptCommandEmpty (n : String) (m : Tree.CreateMode) (b : Bool) 
 reading_phrase scriptCommandDrop (n : String) (b : Bool) : "テーブル{n}を消す文（IF EXISTS の指定：{b}）" := Tree.Command.drop n b
 reading_phrase scriptCommandSet (ns : List String) (q : Tree.Stmt) : "変数{ns}に、{q}が返す 1 行の値を順に入れる文" note "SET と DECLARE。" := Tree.Command.set ns q
 reading_phrase scriptCommandAssert (q : Tree.Stmt) : "{q}が返す値が TRUE であることを確かめる文（ASSERT）" note "FALSE か NULL ならエラー。" := Tree.Command.assert q
-reading_phrase scriptCommandQuery (q : Tree.Stmt) : "{q}を実行して結果を捨てる文" note "結果は誰も読まないが、エラーにはなりうる。" := Tree.Command.query q
+reading_phrase scriptCommandQuery (b : Bool) (q : Tree.Stmt) : "{q}を実行して結果を捨てる文（次の文の一部である計算か：{b}）" note "結果は誰も読まないが、エラーにはなりうる。次の文の一部である計算は、次の文と同じ時点の内容を読む。" := Tree.Command.query b q
 reading_phrase scriptCommandWrites (c : Tree.Command) : "{c}が内容を書くテーブルと変数の名前の並び" note "テーブルを消す文は含めず、名前は並ばない。" := c.writes
 
 /-! ## Script/Sem.lean — one statement that changes rows -/

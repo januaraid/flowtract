@@ -67,8 +67,8 @@ reading_phrase pcStartNames (moved deps : List String) :
 reading_phrase pcReading (moved : List String) (q : Rel) (s : Tree.Stmt) :
     "解析木{s}の中で、増分更新で内容の変わったノード{moved}を読む名前を、実行の後の内容の名前に替えたもの（その実行計画：{q}）"
   note "実行計画がそのどのノードも読まなければ、もとの解析木のまま。" := Translate.reading moved q s
-reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (e : Tree.Env) (ts : List Schema.Table) (n : String) :
-    "実行の種類ごとの、ノード{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
+reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (e : Tree.Env) (ts : List Schema.Table) (n : Adapter.RawNode) :
+    "実行の種類ごとの、{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
   := Translate.deskOf ds rs cs e ts n
 reading_phrase pcOrigin (snap : Bool) (desk : String → Translate.Desk) (ages ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
     "解析木での処理{s}は、{n}と、そのコンパイル済み SQL：{sql}から作った要求への、解析器の答えを読んだものである（読み取りの材料：{desk}、依存先のテーブル：{ts}、期限つきの宣言：{ages}、増分更新で内容の変わったノード：{moved}、論理ビューかマテリアライズドビューを読んだ時点のテーブルとして扱うか：{snap}）"
@@ -95,9 +95,9 @@ reading_phrase pcConvertedAll (n : String) (D : Tree.Decls) (ns : List Tree.Node
     "ノード{n}の文の並び{ns}を、宣言{D}のもとで順に変換した、文ごとの出力の列と実行計画の一覧（断る文があれば止まる理由）"
   note "後の文からは、前の文が作ったテーブルも見える。" := Translate.convertedAll n D ns
 reading_phrase pcScripted (sha : ByteArray → String) (moved : List String) (ts : List Schema.Table) (x : Translate.Mentioned) (s : Tree.Stage)
-    (parts : List (Tree.Decls × List Tree.Node)) (notes : List String) (ex : List Translate.Exchange) :
-    "スクリプトを読み終えたノード{x}の文を変換して得る、ノードを見た結果か、止まる理由（処理：{s}、実行の種類ごとの宣言と文の並び：{parts}、外部で確認すること：{notes}、やり取りの記録：{ex}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、識別値の計算：{sha}）"
-  note "出力の列は、作成の文のうち、ノードのテーブルを作るもので決まる。" := Translate.scripted sha moved ts x s parts notes ex
+    (parts : List (Tree.Decls × List Tree.Node)) (notes : List String) (ex : List Translate.Exchange) (pl : Option Rel) (fd : List String) (sc : List Tree.Scope) :
+    "スクリプトを読み終えたノード{x}の文を変換して得る、ノードを見た結果か、止まる理由（処理：{s}、実行の種類ごとの宣言と文の並び：{parts}、外部で確認すること：{notes}、やり取りの記録：{ex}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、書き加える前の問い合わせ：{pl}、分割の期限を設定したテーブル：{fd}、それぞれのスクリプトの後に見えるもの：{sc}、識別値の計算：{sha}）"
+  note "出力の列は、作成の文のうち、ノードのテーブルを作るもので決まる。" := Translate.scripted sha moved ts x s parts notes ex pl fd sc
 reading_phrase pcWaiting {α : Type} (l : List (List Translate.Request ⊕ α)) : "スクリプトの読み取りの結果{l}のうち、まだ要る要求をすべて並べたもの" := Translate.waiting l
 reading_phrase pcRefreshScripts (n : Adapter.RawNode) (s : Tree.Names) (own : Tree.ScopeTable) (created cs : List String) (inc : Adapter.RawIncremental) :
     "{n}の増分更新の宣言{inc}が全件更新を許すときの、全件更新のスクリプト（許さなければ空の一覧、ジョブを書けなければ止まる理由、前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}、テーブルの列：{cs}）"

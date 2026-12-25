@@ -33,6 +33,17 @@ reading_phrase rdHistory {U : Type} (d : Translate.Delivered) (p : String → Co
 reading_phrase rdSeparate (d : Translate.Delivered) (cs : List Translate.ContractDecl) : "{d}の読み取りの名前は、確かめたとおりに分けてある（契約は{cs}）" := Translate.Delivered.Separate d cs
 reading_phrase rdReads (d : Translate.Delivered) (p : String → Core.Branch) (k m : String) : "場合{p}に、{d}の文{k}が、テーブル{m}を読む"
   note "ビューを通して読むものも含む。" := d.Reads p k m
+reading_phrase rdStatementOf (k : String) : "ノードの名前{k}のうち、1 つの SQL の文に共通の部分" note "番号記号の前の部分。" := Tree.statementOf k
+reading_phrase rdSameStatement (es : Tree.Stages) (p : String → Core.Branch) (k k' : String) : "場合{p}に、{es}の問い合わせ{k}と問い合わせ{k'}は、1 つの SQL の文のもの"
+  note "1 つの文が、落とす行の上の計算を含め、いくつかの問い合わせになることがある。" := es.sameStatement p k k'
+reading_phrase rdTogether (cs : List Tree.Command) (ms : List String) : "スクリプトの文{cs}の計算をするノードの名前{ms}のうち、1 つの文に共通の部分が同じものは、書かれた同じ文のもの" := Tree.Script.together cs ms = true
+reading_phrase rdClosed (cs : List Tree.Command) : "スクリプトの文の並び{cs}は、次の文の一部である計算では終わらない" := Tree.Script.closed cs = true
+reading_phrase rdNumbers (i : Nat) (cs : List Tree.Command) : "スクリプトの文{cs}の、{i}から数えた、書かれた文としての番号の並び" note "次の文の一部である計算には、次の文と同じ番号が付く。" := Tree.Script.numbers i cs
+reading_phrase rdIsBeside (c : Tree.Command) : "{c}が、次の文の一部である計算かどうか" := c.isBeside
+reading_phrase rdGivenNames (i : Verify.Input) : "{i}のパイプラインに与えられるテーブルの名前の一覧" note "どれかの文が読む入力とその読み取り、実行の前の状態。" := Verify.givenNames i
+reading_phrase rdUnreadFault (hs ns : List String) : "前提の宣言{ns}のうち、与えられる名前{hs}に無いものの誤り（無ければ値なし）" := Verify.unreadFault? hs ns
+reading_phrase rdRefreshReads (rs : List String) (n : String) (ms : Core.ViewBases) (es : Core.Stages) :
+    "{es}のノード{n}の全件更新の文は、名前{rs}のうち、作成の文と同じものを読む（先のビューのもとのテーブルは{ms}）" := es.refreshReads rs n ms = true
 reading_phrase rdReaders (d : Translate.Delivered) : "{d}の文ごとの、読むものと、その名前" := d.readers
 reading_phrase rdRead (d : Translate.Delivered) : "{d}のパイプラインに、対象のビューを実行の後に読む文を加えたもの" note "対象がビューでなければ、パイプラインそのもの。" := d.read
 reading_phrase rdNameIn (es : Tree.Stages) (rs : Tree.Readers) (p : String → Core.Branch) (k m : String) : "場合{p}に、{es}の文{k}がテーブル{m}を読む名前（{rs}で決まる）" := es.nameIn rs p k m

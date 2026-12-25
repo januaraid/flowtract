@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Json
+import Flowtract.GoogleSql.Lex
 
 /-!
 # Flowtract.Adapter.Script — what a run of a node sends to the engine
@@ -133,59 +134,47 @@ def Runs.sqls (r : Runs) : List (Role × String) :=
     | .main => none
     | .sql role text => some (role, text)
 
+/-! ## Names of the texts, for a reader -/
+
+/-- 意味: もとの文字列の呼び名の、番号の前と後。役割の無いものは、Flowtract が書いた文のジョブ。 -/
+def placeWords : Option Role → String × String
+  | some .before => ("SQL text ", " the artifact gives to run before the query")
+  | some .after => ("SQL text ", " the artifact gives to run after the query")
+  | some .header => ("SQL header ", " the artifact gives for the query")
+  | some .declaration => ("declaration ", " the tool adds")
+  | some .operation => ("SQL text ", " of the operation in the artifact")
+  | some .library => ("SQL text ", " of the operations in the artifact that make the functions it calls")
+  | none => ("job ", " of the statements Flowtract writes for the query, which contain its sql_header, if it has one")
+
+/-- 意味: 実行の種類を、呼び名の終わりに付ける形で書いたもの。 -/
+def runWords : RunPath → String
+  | .create => ""
+  | .refresh => ", full refresh"
+  | .incremental => ", incremental run"
+
+/-- 意味: もとの文字列の呼び名。`k` は、同じ役割の中の番号。 -/
+def placeName (r : Option Role) (k : Nat) (run : String) : String := (placeWords r).1 ++ toString k ++ (placeWords r).2 ++ run
+
 /-! ## The end of a text -/
 
-/-- 意味: SQL の文字列を先頭から見ていくときの、いまいる場所。 -/
-inductive Lex where
-  /-- 意味: 注釈と引用符の外。 -/
-  | code
-  /-- 意味: 行末までの注釈の中。 -/
-  | line
-  /-- 意味: `/*` から `*/` までの注釈の中。 -/
-  | block
-  /-- 意味: 引用符 `q` の中。`triple` は三重の引用符。 -/
-  | quote (q : Char) (triple : Bool)
-  deriving DecidableEq, Repr
-
-/-- 意味: SQL の文字列の、注釈と空白を除いた最後の文字。`last` はそれまでに見た最後の文字。引用符か
-`/*` が閉じないまま終わる文字列では「なし」。注釈と空白だけの文字列では「最後の文字が無い」。
+/-- 意味: SQL の文字列の、注釈と空白を除いた最後の文字。引用符か `/*` が閉じないまま終わる文字列では「なし」。注釈と空白だけの
+文字列では「最後の文字が無い」。
 
 例: `SELECT 1; -- end` では `;`。`SELECT 'a` では「なし」。 -/
-def lastCode : Lex → Option Char → List Char → Option (Option Char)
-  | .code, last, [] => some last
-  | .line, last, [] => some last
-  | .block, _, [] => none
-  | .quote _ _, _, [] => none
-  | .line, last, c :: r => lastCode (if c == '\n' || c == '\r' then .code else .line) last r
-  | .block, last, '*' :: '/' :: r => lastCode .code last r
-  | .block, last, _ :: r => lastCode .block last r
-  | .quote _ _, _, '\\' :: [] => none
-  | .quote q t, last, '\\' :: _ :: r => lastCode (.quote q t) last r
-  | .quote q true, last, a :: b :: c :: r =>
-    if a == q && b == q && c == q then lastCode .code (some q) r
-    else lastCode (.quote q true) last (b :: c :: r)
-  | .quote q true, last, _ :: r => lastCode (.quote q true) last r
-  | .quote q false, last, c :: r =>
-    if c == q then lastCode .code (some q) r else lastCode (.quote q false) last r
-  | .code, last, '-' :: '-' :: r => lastCode .line last r
-  | .code, last, '#' :: r => lastCode .line last r
-  | .code, last, '/' :: '*' :: r => lastCode .block last r
-  | .code, last, '\'' :: '\'' :: '\'' :: r => lastCode (.quote '\'' true) last r
-  | .code, last, '"' :: '"' :: '"' :: r => lastCode (.quote '"' true) last r
-  | .code, last, c :: r =>
-    if c == '\'' || c == '"' || c == '`' then lastCode (.quote c false) last r
-    else lastCode .code (if c.isWhitespace then last else some c) r
+def lastCode (cs : List Char) : Option (Option Char) :=
+  let ps := GoogleSql.Lex.lex cs
+  if GoogleSql.Lex.isOpen ps then none else some ((GoogleSql.Lex.solid ps).getLast?.bind (·.chars.getLast?))
 
 /-- 意味: 文字列が、注釈・引用符・引用された名前の途中で終わっていないこと。途中で終わる文字列は、
 後ろに続く SQL を飲み込むので、部分に分けて扱えない。 -/
-def wholeText (s : String) : Bool := (lastCode .code none s.toList).isSome
+def wholeText (s : String) : Bool := (lastCode s.toList).isSome
 
 /-- 意味: 文字列の後ろにそのまま別の文を続けても、文の区切りが変わらないこと。すなわち、最後の文字が
 `;` であるか、注釈と空白だけである。
 
 例: `create temp function f() as (1);` は真。最後の `;` が無ければ偽。 -/
 def endsStatement (s : String) : Bool :=
-  match lastCode .code none s.toList with
+  match lastCode s.toList with
   | some none => true
   | some (some c) => c == ';'
   | none => false

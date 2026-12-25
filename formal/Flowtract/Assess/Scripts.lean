@@ -68,7 +68,7 @@ theorem jobs_more {t : Desk} {rs' : List Response} (h : More t.responses rs') :
       · exact absurd he stopReasons_ne
       · rename_i h3
         obtain ⟨b, h4, he⟩ := bind_ok he
-        have h3 : GoogleSql.Tree.Script.items (Desk.served { t with responses := rs' }) text _ = _ := h3
+        have h3 : GoogleSql.Tree.Script.items (Desk.served { t with responses := rs' }) (Desk.joined { t with responses := rs' } j) text _ = _ := h3
         simp only [h3]
         split at he
         · cases he
@@ -146,9 +146,9 @@ theorem startNames_congr (hm : SameMoved tables moved moved') :
   unfold startNames
   rw [show (tables.map (·.table)).filter moved.contains = (tables.map (·.table)).filter moved'.contains from List.filter_congr hm]
 
-theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {ex : List Exchange} {plain : Option GoogleSql.Core.Rel} {fading : List String} (ps : Paired)
+theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {ex : List Exchange} {plain : Option GoogleSql.Core.Rel} {fading : List String} {scopes : List GoogleSql.Tree.Scope} (ps : Paired)
     (hp : ∀ p ∈ ps, p.1.Within p.2.1) (hm : SameMoved tables moved moved') :
-    Keeps (scripted sha moved tables x source ps.first notes ex plain fading) (scripted sha moved' tables x source ps.second notes ex plain fading) := by
+    Keeps (scripted sha moved tables x source ps.first notes ex plain fading scopes) (scripted sha moved' tables x source ps.second notes ex plain fading scopes) := by
   have hf : ps.first.flatMap (·.2) = ps.second.flatMap (·.2) := by
     simp only [Paired.first, Paired.second, List.flatMap_map]
   have hd : ∀ read past : List String, ((tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d) =
@@ -305,7 +305,7 @@ theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a'
     (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) (hop : x.node.kind ≠ .operation) (hr : More rs rs') (hw : D.Within D') (he : D'.env = D.env)
     (hn : clash a'.names x.node = none) (hm : SameMoved tables moved moved') :
     scriptStep sha ds rs' cs a' D' moved' tables x = .ok (.done d cols ex) := by
-  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path⟩) rs' :=
+  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path, jobPlaces x.node path⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path, jobPlaces x.node path⟩) rs' :=
     ⟨fun _ => rfl, fun _ => hr⟩
   unfold scriptStep at h ⊢
   dsimp only at h ⊢

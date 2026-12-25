@@ -214,9 +214,11 @@ theorem takenAs_held (t : Ty) (v : Value) : takenAs t (heldAs t v) = v := by
   cases v <;> rfl
 
 /-- 意味: スクリプトの途中の、変数の値。 -/
-def State.values (τ : VarTypes) (st : State) : Values := fun n => match τ n, st.lookup n with
-  | some t, some (some [[h]]) => some (t, takenAs t h)
-  | _, _ => none
+def State.values (τ : VarTypes) (st : State) : Values where
+  value := fun n => match τ n, st.lookup n with
+    | some t, some (some [[h]]) => some (t, takenAs t h)
+    | _, _ => none
+  defs := τ.defs
 
 /-- 意味: どの変数のテーブルも、値を 1 つ、変数のテーブルでの形で持つこと。 -/
 def State.Held (τ : VarTypes) (st : State) : Prop := ∀ n t, τ n = some t → ∃ v, st.lookup n = some (some [[heldAs t v]])
@@ -226,15 +228,15 @@ theorem held_values {st : State} {n t v} (ht : τ n = some t) (hl : st.lookup n 
   simp [State.values, ht, hl, takenAs_held]
 
 theorem State.Held.typed {st : State} (h : st.Held τ) : Typed τ (st.values τ) := by
-  intro n
+  refine ⟨fun n => ?_, rfl⟩
   cases ht : τ n with
   | none => simp [State.values, ht]
   | some t => obtain ⟨v, hv⟩ := h n t ht; rw [held_values ht hv]; rfl
 
 theorem State.Held.keeps {st : State} (h : st.Held τ) (hw : τ Core.workName = none) (T : Tables) :
     Ctx.Keeps (st.values τ) (.mk (st.tables T) []) (.mk (st.tables T) []) := by
-  refine .mk (fun _ => .mk T []) (by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed, hw]) (fun _ _ _ h => h) (fun n x hx r => ?_) nofun nofun
-  have ht : τ n = some x.1 := by rw [h.typed n, hx]; rfl
+  refine .mk (fun _ => .mk T []) (by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed.1, hw]) (fun _ _ _ h => h) (fun n x hx r => ?_) nofun nofun
+  have ht : τ n = some x.1 := by rw [h.typed.1 n, hx]; rfl
   obtain ⟨v, hv⟩ := h n _ ht
   have := held_values ht hv
   rw [hx] at this
@@ -347,7 +349,7 @@ inductive Original.Reads (τ : VarTypes) : Original → Command → Prop
   | empty {n m p cs} : Original.Reads τ (.other (.empty n m p cs)) (.empty n m p cs)
   | drop {n quiet} : Original.Reads τ (.other (.drop n quiet)) (.drop n quiet)
   | assert {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.assert ⟨out, s, false⟩)) (.assert ⟨out, s', false⟩)
-  | query {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.query ⟨out, s, false⟩)) (.query ⟨out, s', false⟩)
+  | query {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.query false ⟨out, s, false⟩)) (.query false ⟨out, s', false⟩)
 
 /-- 意味: 文 `w` の後に変数 `τ'` が見えるとき、どれも、`w` が値を入れたものか、前から見えて、`w` が書きも消しもしないものであること。 -/
 def Original.Leaves (τ : VarTypes) (w : Original) (τ' : VarTypes) : Prop := ∀ n t, τ' n = some t → match w with
@@ -363,11 +365,11 @@ inductive Script.Reads : List (Meaning × VarTypes × Original) → List (Meanin
   | nil : Script.Reads [] []
   | cons {M τ w c ws cs} : Helpers M → τ Core.workName = none → Original.Reads τ w c →
       (∀ M' τ' w', ws.head? = some (M', τ', w') → w.Leaves τ τ') → Script.Reads ws cs → Script.Reads ((M, τ, w) :: ws) ((M, c) :: cs)
-  | beside {M q ws cs} : Script.Reads ws cs → Script.Reads ws ((M, .query q) :: cs)
+  | beside {M b q ws cs} : Script.Reads ws cs → Script.Reads ws ((M, .query b q) :: cs)
 
 /-- 意味: 書き直しが加えた問い合わせか、条件を付けた、行を変える文であること。 -/
 inductive Command.Made : Command → Prop
-  | query {q} : Command.Made (.query q)
+  | query {b q} : Command.Made (.query b q)
   | gated {t d f} : Command.Made (.dml t (Dml.gated t f d))
 
 /-- 意味: スクリプトが、結果を誰も読まない問い合わせか、条件を付けた行を変える文に着いて、それに、許される結果が 1 つも無いこと。変換が受け入れた問い合わせでは起きない
@@ -430,8 +432,8 @@ theorem Original.Step.reads {st : State} {E T w c res} (hP : Helpers M) (h : st.
       exact .fail trivial (.setErr ⟨_, h3, by show _ = stored _ _; simp [stored, writeAll, h2]⟩)
     | setErr h1 => exact .inl (.fail trivial (.setErr ⟨_, Assign.held_err hP hf (hq h1), rfl⟩))
   | @dml t d d' h1 h2 =>
-    have hn : st.values τ t.name = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed, h1]
-    have hv : st.values τ Core.workName = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed, hw]
+    have hn : st.values τ t.name = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed.1, h1]
+    have hv : st.values τ Core.workName = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed.1, hw]
     cases he with
     | other he =>
       cases he with
@@ -453,8 +455,8 @@ theorem Original.Step.reads {st : State} {E T w c res} (hP : Helpers M) (h : st.
           · cases h4; exact .inr (.inr (.inl ⟨_, rfl, _, _, .inl rfl, h5⟩))
       | there h3 | keep h3 => cases h3
   | @branch f t d d' h1 h2 h3 =>
-    have hn : st.values τ t.name = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed, h1]
-    have hv : st.values τ Core.workName = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed, hw]
+    have hn : st.values τ t.name = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed.1, h1]
+    have hv : st.values τ Core.workName = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed.1, hw]
     have none {r} (h : ∀ r, ¬ Dml.Ev M (.mk (st.tables T) []) t (d'.gated t f) r) : ¬ Step.Ev M E T st (.dml t (d'.gated t f)) r := fun h1 => by
       obtain ⟨r, h2, _⟩ := step h1; exact h r h2
     cases he with
@@ -621,10 +623,10 @@ theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} 
     Script.Ev E S st cs res ∨ (∃ st' e, Script.Ev E S st cs (st', some e)) ∨ Script.Stuck E S st cs ∨
       ∃ M τ w st' e, (M, τ, w) ∈ ws ∧ res = (st', some e) ∧ Original.Idle M τ (S M) st' w e
   | _, _, st, res, .nil, _, he => by cases he; exact .inl .done
-  | _, _, st, res, .beside (M := M) (q := q) (cs := cs) hr, hh, he => by
+  | _, _, st, res, .beside (M := M) (b := b) (q := q) (cs := cs) hr, hh, he => by
     by_cases hq : ∃ r, Stmt.Ev M (st.tables (S M)) q r
     case neg =>
-      refine .inr (.inr (.inl ⟨[], cs, M, .query q, st, rfl, .query, .done, fun r h => ?_⟩))
+      refine .inr (.inr (.inl ⟨[], cs, M, .query _ q, st, rfl, .query, .done, fun r h => ?_⟩))
       cases h with
       | run _ h => cases h with | query h => obtain ⟨r, h, _⟩ := h; exact hq ⟨r, h⟩
       | fail _ h => cases h with | queryErr h => obtain ⟨r, h, _⟩ := h; exact hq ⟨r, h⟩
@@ -635,7 +637,7 @@ theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} 
     | error e => rw [h2] at hp; exact .inr (.inl ⟨_, _, .stop (.fail trivial (.queryErr hp))⟩)
     | ok rows =>
       rw [h2] at hp
-      have h3 : Step.Ev M E (S M) st (.query q) (.ok st) := by simpa [Command.writes] using Step.Ev.run (E := E) (T := S M) (st := st) (c := .query q) trivial (.query hp)
+      have h3 : Step.Ev M E (S M) st (.query b q) (.ok st) := by simpa [Command.writes] using Step.Ev.run (E := E) (T := S M) (st := st) (c := .query b q) trivial (.query hp)
       rcases Original.Ev.reads hr hh he with h4 | ⟨st', e, h4⟩ | h4 | h4
       · exact .inl (.next h3 h4)
       · exact .inr (.inl ⟨_, _, .next h3 h4⟩)

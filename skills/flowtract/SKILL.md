@@ -48,7 +48,7 @@ For this no Lean project, no requirement and no proof is needed. `flowtract asse
 steps from the project to the report with every option; `flowtract describe` prints them too. If this
 file disagrees with them, they win.
 
-**Install** (skip it if `flowtract --version` answers and `flowtract --help` works):
+**Install** (skip it if `flowtract describe` answers; `--version` and `--help` answer before `flowtract setup`, too):
 
 1. Find the system: Windows x86_64, Linux x86_64 or macOS arm64. Others have no build; say so.
 2. Tell the user what will be installed and where, and that the Lean toolchain takes about 3 GB. Then use
@@ -112,7 +112,8 @@ file disagrees with them, they win.
   yourself where you need more (`instruct` takes none for this task). Ask the people
   who own the table what they need; the present SQL shows what the table does, not what it must do. The usual case is NULL (a row the
   `WHERE` drops because a column is NULL): ask what they want, and until then write it as a condition
-  without a proposition. Every condition gets a
+  without a proposition. Where several statements of a run
+  read one input, follow the rule `nameTheReading` (`describe` prints it). Every condition gets a
   usage scene (rule `describeByRole`). Then `flowtract check --artifact requirement --project <dir>
   --target <name>`, and `flowtract instruct --task repair --artifact requirement ...` if it reports
   problems.
@@ -138,8 +139,8 @@ file disagrees with them, they win.
   violation; `check --artifact proof` and `verify` check it. Say in `reference` whether it needs an early
   evaluation. Tell the user whether the SQL or the
   requirement looks wrong; they decide.
-- **Re-verify after a change of SQL**: compile again and run `flowtract verify`. Proofs that no
-  longer fit are reported; fix the proofs, never the requirement, unless its owner changes it.
+- **Re-verify after a change of SQL**: compile again, make the goals again (`flowtract instruct --task prove`
+  with the same `--out`), then run `flowtract verify`. Proofs that no longer fit are reported; fix the proofs, never the requirement, unless its owner changes it.
 - **Save and review**: `flowtract verify ... --save-result <directory outside the project>`, then
   `lake build` in the Lean project, `flowtract docs --requirements <the Lean project> --results <dir
   of saved results> <the pipeline options of

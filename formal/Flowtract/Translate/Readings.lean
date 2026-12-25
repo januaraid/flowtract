@@ -12,7 +12,7 @@ without a result where the check fails.
 
 namespace Flowtract.Translate
 
-open Flowtract.GoogleSql (Tree.Stages Tree.Stage Tree.Node Tree.Stmt Tree.Reader Tree.Readers)
+open Flowtract.GoogleSql (Tree.Stages Tree.Stage Tree.Node Tree.Stmt Tree.Reader Tree.Readers Tree.statementOf)
 
 /-- 意味: 問い合わせが、ビューを通してでも、読む名前。`vs` は、それまでのビューの読む名前。 -/
 def reachOf (vs : List (String × List String)) (s : Tree.Stmt) : List String :=
@@ -28,14 +28,11 @@ def caseWord : Nat → String
   | 1 => "update"
   | _ => "full refresh"
 
-/-- 意味: 文の名前のうち、1 つの SQL の文に共通の部分。MERGE は、`#` の後だけが違う 3 つの文になる。 -/
-def statementOf (k : String) : String := (k.splitOn "#").headD k
-
 /-- **The table a statement writes, as a person knows it.** The conversion gives every version of a table a name of its own: `n@after`, `n@3/tmp`.
 
 意味: ノード `n` の文 `x` の書くテーブルか変数の、人の知る名前。ASSERT では `assert`。 -/
 def writtenTable (n : String) (x : Tree.Node) : String :=
-  let k := statementOf x.name
+  let k := Tree.statementOf x.name
   if x.stmt.output.map (·.1) == ["guard"] then "assert"
   else if !k.startsWith (n ++ "@") then k
   else match k.splitOn "/" with
@@ -46,7 +43,7 @@ def writtenTable (n : String) (x : Tree.Node) : String :=
 structure Reading where
   stage : String
   branch : Nat
-  /-- The place among the statements of the case that make a table, from 0; the queries of one MERGE have one place. -/
+  /-- The place among the statements of the case that make a table, from 0; the queries of one SQL statement have one place. -/
   place : Nat
   node : Tree.Node
   reach : List String
@@ -55,8 +52,8 @@ structure Reading where
 def allReadings (es : Tree.Stages) : List Reading :=
   let vs := viewReach es
   es.flatMap fun e => (e.2.branches e.1).flatMap fun b => 
-    let ks := (b.2.map fun x => statementOf x.name).eraseDups
-    b.2.map fun x => ⟨e.1, b.1, ks.idxOf (statementOf x.name), x, reachOf vs x.stmt⟩
+    let ks := (b.2.map fun x => Tree.statementOf x.name).eraseDups
+    b.2.map fun x => ⟨e.1, b.1, ks.idxOf (Tree.statementOf x.name), x, reachOf vs x.stmt⟩
 
 /-- **The word for a node in the name of a reading.** Whoever reads a target that is a view, after the run, has the name of the target: a requirement
 speaks about the rows this reader finds, for a logical view and for a materialized one. The statement that computes a materialized target gets a longer name.
@@ -70,15 +67,15 @@ def wordOf (es : Tree.Stages) (target n : String) : String :=
   else if n == target && es.any (·.1 == GoogleSql.Tree.readerName) then target ++ "/refresh" else n
 
 /-- 意味: テーブルかビュー `t` を読む文を、ノードごとにまとめたもの。対象 `target` を実行の後に読む者も、1 つのノードに数える。その読み取りは、ノードの SQL の文ではないので、番号は 0。`lines` は、ノードと場合とテーブルについての、そのテーブルを書く文の最初の行の並び。数が合わなければ
-使わない。 -/
+使わない。1 つの SQL の文がいくつかの問い合わせになっていても、読み取りは 1 つである。 -/
 def nodeReads (lines : String → Nat → String → List String) (es : Tree.Stages) (target : String) (all : List Reading) (t : String) : List NodeReads :=
   es.filterMap fun e =>
-    let r : NodeReads := ⟨wordOf es target e.1, (e.2.branches e.1).map fun b => (caseWord b.1, (all.filter fun x => x.stage == e.1 && x.branch == b.1 && x.reach.contains t).map fun x =>
+    let r : NodeReads := ⟨wordOf es target e.1, (e.2.branches e.1).map fun b => (caseWord b.1, ((all.filter fun x => x.stage == e.1 && x.branch == b.1 && x.reach.contains t).map fun x =>
       if e.1 == GoogleSql.Tree.readerName then ⟨target, 0, ""⟩ else
       let w := writtenTable e.1 x.node
       let places := ((all.filter fun y => y.stage == e.1 && y.branch == b.1 && writtenTable e.1 y.node == w).map (·.place)).eraseDups
       let ls := lines e.1 b.1 w
-      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else ""⟩)⟩
+      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else ""⟩).eraseDups)⟩
     if r.reads then some r else none
 
 /-- **What may be another content for every statement**: an input, unless it is a version of a table at one fixed moment.
@@ -107,7 +104,7 @@ def namedReaders (inputs : List String) (es : Tree.Stages) (target : String) (lo
     { stage := x.stage, branch := x.branch, stmt := x.node.name, reach := (GoogleSql.Core.workName :: x.reach).eraseDups
       names := ((several.filter (x.reach.contains ·.1)).filterMap fun t => (labelOf es target t.2 x).map fun l => (t.1, t.1 ++ "@" ++ l)) ++
         (views.filter (x.reach.contains ·.1)).filterMap fun v =>
-          if long then some (v.1, v.1 ++ "@" ++ x.node.name ++ "#" ++ toString x.branch) else (labelOf es target v.2 x).map fun l => (v.1, v.1 ++ "@" ++ l) }
+          if long then some (v.1, v.1 ++ "@" ++ Tree.statementOf x.node.name ++ "#" ++ toString x.branch) else (labelOf es target v.2 x).map fun l => (v.1, v.1 ++ "@" ++ l) }
 
 /-- 意味: 入力のそれぞれの、読み取りの名前と、それが指す文。対象 `target` がビューなら、それを実行の後に読む者の読み取りも並べる。 -/
 def namesOf (lines : String → Nat → String → List String) (inputs : List String) (es : Tree.Stages) (target : String) : List InputNames :=

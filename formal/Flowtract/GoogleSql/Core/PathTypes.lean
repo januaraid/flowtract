@@ -121,20 +121,20 @@ theorem typedBy_eq : ∀ (es : Stages) {D : Decls} {vs : Views} {cs : ViewCols},
     rw [h1, h2, Segment.okBy_eq h, show (fun s : Segment => s.okBy D vs cs [(after n, u.cols)]) = fun s => s.ok D vs [(after n, u.cols)] from
       funext (Segment.okBy_eq h _)]
 
-/-- 意味: `Stages.typed` と同じ判定。先に作られたビューが無いときは、どのビューの列の型も 1 回だけ求める。 -/
-def typedRun (D : Decls) : Views → Stages → Bool
+/-- 意味: `Stages.typed` と同じ判定。前にビューが無ければ、どのビューの列の型も 1 回だけ求める。 -/
+def typedOnce (D : Decls) : Views → Stages → Bool
   | [], es => typedBy D [] [] es
-  | v :: vs, es => typed D (v :: vs) es
+  | vs, es => typed D vs es
 
-/-- 題名: 実行するときの、閉包に型が付くかの判定は、どのビューの列の型も 1 回だけ求めて得たものである
+/-- 題名: 実行するときの、どの問い合わせにも型が付くかの判定は、どのビューの列の型も 1 回だけ求めるものである
 
-**Compiled code finds the types of a view once, however often it is read.** Without it, views that read each other twice double the
-work of the report per level. -/
-@[csimp] theorem typed_run : @typed = @typedRun := by
+The report asks for the types of the closure several times. With the views in place, a view that reads the one below twice doubles the
+work at every level. -/
+@[csimp] theorem typed_run : @typed = @typedOnce := by
   funext D vs es
   cases vs with
   | nil => exact (typedBy_eq es .nil).symm
-  | cons v vs => rfl
+  | cons => rfl
 
 instance {D : Decls} {es : Stages} : Decidable (WellTyped D es) :=
   have := @List.nodupDecidable _ nameEq es.names

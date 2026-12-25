@@ -194,7 +194,7 @@ ones the author shows it once, for example by `Segment.Refines.of_answer`.
 * `ht` — 対象が、このノードのテーブルか、このノードが途中で使う名前でないこと
 * `hi` — 要件の文が、`n` の実行の前の内容によらないこと
 * `hn` — テーブル名だけの名前が、全件更新で起こる読み取りのどれかを指すなら、作成で起こる読み取りのどれかを指すこと。複数の文が読む入力が無いときと、全件更新の文が
-  作成の文と同じときは、書かなくてよい。文が違い、実行の前の内容を持つテーブルが 1 つなら、`Program.refresh_named` で示せる -/
+  作成の文と同じときは、書かなくてよい。文が違っても、このノードの全件更新と作成が入力の同じ読み取りをするなら、`Program.refresh_named` で示せる -/
 theorem Program.goals_without_refresh (hw : P.WellTyped all) {pre post : Stages} {n : String} {u : Update} {s : Segment}
     (he : P.nodes = pre ++ (n, .update u) :: post) (hs : u.refresh = some s)
     (hs' : ∀ p, s.Refines (Closure.views [] (Stages.closure pre p)) (after n) u.create)
@@ -403,6 +403,18 @@ example (hw : (program (.filter (.conn false []) (.scan "t@log/log"))).WellTyped
     (hg : ∀ p : Case, (p "log").refresh = false → Verify.runGoal ((program (.filter (.conn false []) (.scan "t@log/log"))).at p) [] as) :
     (program (.filter (.conn false []) (.scan "t@log/log"))).runGoal [] as :=
   (Program.goals_without_refresh (rd := rd) hw (pre := []) (post := []) rfl rfl hs (.inl rfl) (.inr (.inr (Program.refresh_named "log")))).2 hg
+
+/-- Two tables that keep their content, each read by its own names. The refresh of one is compared, whatever happens to the other. -/
+def pair : Program :=
+  let up (n r : String) (refresh : Rel) : String × Stage := (n, .update ⟨[.int64], [(after n, ⟨.scan r, [.int64]⟩)],
+    [(after n, ⟨.union (.scan n) (.scan r), [.int64]⟩)], some [(after n, ⟨refresh, [.int64]⟩)]⟩)
+  { target := "b", inputs := ["t", "t@a", "t@b"].map input, states := [input "a", input "b"], contracts := []
+    nodes := [up "a" "t@a" (.filter (.conn false []) (.scan "t@a")), up "b" "t@b" (.scan "t@a")], among := [("t", ["t@a", "t@b"])] }
+
+example : ∀ (p : Case) db, (p "a").refresh = true → NamedBy (pair.amongAt p) db → NamedBy (pair.amongAt fun m => if m = "a" then ⟨false, false⟩ else p m) db :=
+  Program.refresh_named "a"
+/-- The refresh of `b` reads another reading than its creation. -/
+example : pair.nodes.refreshReads (pair.among.flatMap (·.2)) "b" [] = false := by decide +kernel
 
 end SameRefresh
 

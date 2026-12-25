@@ -5,6 +5,7 @@ import Verifier.Facts
 import Verifier.Instructions
 import Flowtract.SelfDescription
 import Verifier.Authoring
+import Verifier.TextNames
 import Verifier.SavedResults
 import Generator.Formal
 import Generator.Contracts
@@ -40,9 +41,9 @@ judgement:
 
 * the operations it serves: `verify`; `check --artifact requirement` (structure only: no
   compiled artifact is read and no proof is looked at); `check --artifact proof`;
-  `instruct --task prove` for a pipeline. Another task of `instruct`, `instruct` without a
-  project or a pipeline, and the option `--requirements` (a specification outside the
-  project) end as outside the supported range (4);
+  `instruct --task prove` for a pipeline; `instruct --task formalize`, `amend` and
+  `repair --artifact requirement` for a project. `repair --artifact proof` and the option
+  `--requirements` (a specification outside the project) end as outside the supported range (4);
 * a project whose compiled modules cannot be loaded: failure of the tool (5); a constant
   of the requirement systems or of the evidence that is missing or not a literal: unusable
   input (3); no requirement system, or more than one, for the target: unusable input (3);

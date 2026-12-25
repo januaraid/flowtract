@@ -1,7 +1,7 @@
-import Flowtract.GoogleSql.Core.PathTypes
 import Flowtract.Columns
 import Flowtract.Obligation
 import Flowtract.GoogleSql.Core.Tables
+import Flowtract.GoogleSql.Core.PathTypes
 import Flowtract.Dependency
 
 /-!

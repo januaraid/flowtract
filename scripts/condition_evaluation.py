@@ -59,7 +59,9 @@ def remains(body, text):
     if named:
         return re.search(r"\bdef " + named.group(1) + r" : String :=\s*" + STRING, text).group(1).split("。")[0] + "。"
     for field in ("notFormal", "state", "limits"):
-        found = re.search(r"\b" + field + " := " + STRING, body)
+        # A text is one string, or a list of blocks (`.paragraph "…"`, `.list ["…", …]`); a heading says nothing by itself.
+        found = re.search(r"\b" + field + r" := (?:\[\s*)?(?:\.heading " + STRING.replace("((", "(?:(", 1) + r",\s*)*"
+                          r"(?:\.paragraph )?(?:\.list \[\s*)?" + STRING, body)
         if found:
             return found.group(1).split("。")[0] + "。"
     return ""

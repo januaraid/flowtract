@@ -231,9 +231,11 @@ def runResultsSchema : String := "https://schemas.getdbt.com/dbt/run-results/v6.
 def pointerPremise : String :=
   "The additional view that dbt writes under the name without the version is none of the tables of the verified closure."
 
-/-- 意味: 関数の権限の設定について、外で確認する事実。 -/
-def functionGrantPremise : String :=
-  "The account that runs the pipeline may change the rights on the function, and BigQuery accepts the statement that dbt sends for it."
+/-- What dbt sends for `grants` besides GRANT, and what a failure leaves. GRANT itself: `grantPremises`.
+
+意味: 権限の設定のために dbt が送る REVOKE と、失敗したときに残るものについて、外で確認する事実。 -/
+def revokePremise : String :=
+  "The account that runs the pipeline may change the rights on the table or view. dbt can also take away every right on it that the setting does not name, also one that a hook gave: no hook after that, no later model and no reader needs one of these. A failure happens after the table is written; what dbt sends after it, hooks among them, and the models that read the table are then skipped."
 
 /-- 意味: 関数の説明を書き込む設定について、外で確認する事実。 -/
 def functionDocsPremise : String :=
@@ -765,7 +767,7 @@ def configFields (k : NodeKind) : List Field :=
     { key := "packages", cls := .noEffect
       why := "read by a model in Python only, where the external contract of the table speaks about the program with this value" },
     { key := "persist_docs", cls := .noEffect
-      why := "writes descriptions to the table after the run" },
+      why := "writes descriptions to the table after the run, and policy tags where columns are described, which is a fact to confirm; the rows are unchanged" },
     { key := "column_types", cls := .noEffect
       why := "used only by seeds" },
     { key := "event_time", cls := .noEffect
@@ -822,12 +824,12 @@ def configFields (k : NodeKind) : List Field :=
         "The columns of the query have the names and the types of the contract; otherwise dbt stops before the table is written."
       why := if k = .materializedView then "not used: the model is a materialized view"
         else "the table gets the columns in the order of the contract, and a NULL in a column declared not_null makes the run fail" },
-    { key := "grants", cls := .premise [.obj []]
-        "The account that runs the pipeline may change the rights on the table. dbt can also take away every right on it that the setting does not name: no later model and no reader needs one of these. A failure happens after the table is written, and the models that read it are then skipped."
+    { key := "grants", cls := .premise [.obj []] revokePremise
       why := "changes who may read the table; the rows are unchanged" },
-    { key := "grant_access_to", cls := .premise [.arr []]
-        "The account that runs the pipeline may change the access list of the other dataset."
-      why := "changes the access list of another dataset; the rows are unchanged" },
+    { key := "grant_access_to", cls := if k = .view ∨ k = .materializedView then .premise [.arr []]
+          "The account that runs the pipeline may change the access list of the other dataset." else .noEffect
+      why := if k = .view ∨ k = .materializedView then "changes the access list of another dataset; the rows are unchanged"
+        else "not used: the model is no view" },
     { key := "kms_key_name", cls := .premise [.null]
         "The account that runs the pipeline may use the encryption key."
       why := "the rows are unchanged; without access to the key the job fails" },
@@ -1151,8 +1153,7 @@ def seedConfigFields : List Field :=
       why := "SQL sent before the load: the rows are not only those of the file" },
     { key := "post-hook", cls := .feature [.arr []]
       why := "SQL sent after the load: the rows are not only those of the file" },
-    { key := "grants", cls := .premise [.obj []]
-        "The account that runs the pipeline may change the rights on the table. dbt can also take away every right on it that the setting does not name: no later model and no reader needs one of these."
+    { key := "grants", cls := .premise [.obj []] revokePremise
       why := "changes who may read the table; the rows are unchanged" },
     { key := "kms_key_name", cls := .premise [.null]
         "The account that runs the pipeline may use the encryption key."
@@ -1181,7 +1182,7 @@ def seedConfigFields : List Field :=
     { key := "group", cls := .noEffect, why := "checked while parsing only" },
     { key := "access", cls := .noEffect, why := "checked while parsing only" },
     { key := "static_analysis", cls := .noEffect, why := "not used when the seed is loaded" },
-    { key := "persist_docs", cls := .noEffect, why := "writes descriptions to the table after the load" },
+    { key := "persist_docs", cls := .noEffect, why := "writes descriptions to the table after the load, and policy tags where columns are described, which is a fact to confirm; the rows are unchanged" },
     { key := "labels", cls := .noEffect, why := "labels attached to the table" },
     { key := "labels_from_meta", cls := .noEffect, why := "labels attached to the table" },
     { key := "resource_tags", cls := .premise [.null, .obj []]
@@ -1261,8 +1262,8 @@ def functionOwnFields : List Field :=
       why := "read by a function in Python only, which needs an external contract" },
     { key := "snowflake", cls := .noEffect
       why := "read by the adapter of Snowflake only" },
-    { key := "grants", cls := .premise [.null, .obj []] functionGrantPremise
-      why := "changes who may call the function; a failure happens after the function is made, and the models that call it are then skipped" },
+    { key := "grants", cls := .read
+      why := "changes who may call the function: a function with rights is refused, because the documentation of GRANT names no such type of resource" },
     { key := "persist_docs", cls := .premise [.null, .obj [], .obj [("relation", .bool false)], .obj [("columns", .bool false), ("relation", .bool false)]]
         functionDocsPremise
       why := "dbt writes descriptions after the function is made; a failure makes it skip the models that call it" } ]
@@ -1636,22 +1637,108 @@ def outsideHookProblems (e : Json) : List (String × String) :=
       ("hook with transaction: false, which dbt runs around a materialized view, after a statement `commit;`: config." ++ key, h.render))
   else []
 
-/-- dbt sends GRANT for every role in `grants` that names someone, so that the rule for that statement in a script holds here too
-(`GoogleSql.Tree.grantReason`). It also sends REVOKE for the rights on the table that `grants` does not name, which are not in the artifact:
-that is said in the premise about the setting.
+/-- 意味: 要素 `e` の `grants` のために dbt が送る GRANT の、対象の種類（dbt-bigquery 1.12.5 の `apply_grants.sql` は `on {{ relation.type }}` と書く）。 -/
+def grantKind (e : Json) : String :=
+  if e.getStr? "resource_type" = some "function" then "FUNCTION" else
+  match kindOf e with
+  | .view => "VIEW"
+  | .materializedView => "MATERIALIZED VIEW"
+  | _ => "TABLE"
 
-意味: 設定 `grants` のうち、断るもの。役割と、与える相手の一覧の組として読めないものと、見える行と値を変えないと分かっていない役割。 -/
+/-- 意味: `grants` の、1 つの役割に書かれた相手の一覧。文字列か、文字列の配列か、`null` でなければ「なし」。 -/
+def granteesOf (v : Json) : Option (List String) :=
+  match v with
+  | .null => some []
+  | .str s => some [s]
+  | .arr xs => xs.mapM Json.str?
+  | _ => none
+
+/-- **dbt writes the users of a role into its SQL as they are**, each between double quotation marks.
+
+意味: `grants` の相手の文字列に、引用符 `"` も `\` も制御文字も無いこと。 -/
+def granteePlain (s : String) : Bool := s.toList.all fun c => c != '"' && c != '\\' && 32 ≤ c.toNat && c.toNat != 127
+
+/-- 意味: 設定 `grants` の、役割と書かれた値の組。書かれていなければ空。 -/
+def grantsOf (e : Json) : List (String × Json) := (((configOf e).get? "grants").getD .null).fields
+
+/-- For a new table dbt sends one GRANT per role that names someone. For a table that is there it compares with the present rights, takes away what the setting
+does not name (`revokePremise`, also for a role without a name), and gives only what is missing. Which of these a run sends is not in the artifact, so that the rule for GRANT in
+a script (`GoogleSql.Tree.grantRefusal`) is asked for every role that names someone, and for the type of the resource whenever a role is written.
+
+意味: 設定 `grants` のうち、断るもの。役割と、与える相手の一覧の組として読めないもの、文書が対象として挙げない種類のもの、スクリプトの GRANT が断る役割。 -/
 def grantProblems (e : Json) : List (String × String) :=
   match (configOf e).get? "grants" with
   | none | some .null => []
   | some v =>
     if !v.isObj then [("config.grants is not a list of roles", v.render)] else
-    (v.fields.filter fun kv => !(kv.2.same (.arr []) || kv.2.same .null)).filterMap fun kv =>
-      (GoogleSql.Tree.grantReason [kv.1]).map (("config.grants", ·))
+    let kind := grantKind e
+    if !v.fields.isEmpty && !GoogleSql.Tree.grantKinds.contains kind then ((GoogleSql.Tree.grantRefusal kind []).toList.map fun r => ("config.grants", r.1)) else
+    v.fields.filterMap fun kv => match granteesOf kv.2 with
+      | none => some ("config.grants does not name the users of a role as texts", kv.2.render)
+      | some [] => (GoogleSql.Tree.roleNameReason kv.1).map fun r => ("config.grants", r)
+      | some who => match who.find? (!granteePlain ·) with
+        | some w => some ("config.grants names a user with a quotation mark, a backslash or a control character, which would change the SQL that dbt sends", w.quote)
+        | none => (GoogleSql.Tree.grantRefusal kind [kv.1]).map fun r => ("config.grants", r.1)
 
-/-- 意味: 設定 `grants` が与える、組織かプロジェクトが定義した役割について、外で確認する事実（`GoogleSql.Tree.rolesNotes`）。 -/
+/-- **What dbt puts into its GRANT cannot leave its quotation marks**, where nothing is refused.
+
+題名: 断る理由の無い `grants` では、相手のある役割の名前に逆引用符も空白も `;` も無く、相手の文字列に引用符も `\` も無い
+
+変数:
+* `e` — dbt のノードの要素
+* `kv` — 設定 `grants` の、役割と書かれた値の組
+* `who` — その役割を与える相手の一覧。例: `user:a@example.com` -/
+theorem grants_plain {e : Json} (h : grantProblems e = []) {kv : String × Json} (hkv : kv ∈ grantsOf e) {who : List String}
+    (hw : granteesOf kv.2 = some who) (ne : who ≠ []) :
+    ('`' ∉ kv.1.toList ∧ ' ' ∉ kv.1.toList ∧ ';' ∉ kv.1.toList) ∧ ∀ w ∈ who, '"' ∉ w.toList ∧ '\\' ∉ w.toList := by
+  unfold grantsOf at hkv
+  unfold grantProblems at h
+  split at h
+  · rename_i hg; rw [hg] at hkv; cases hkv
+  · rename_i hg; rw [hg] at hkv; cases hkv
+  · rename_i v _ hg
+    rw [hg] at hkv
+    dsimp only at h
+    split at h
+    · cases h
+    split at h
+    · rename_i hk
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hk
+      simp only [GoogleSql.Tree.grantRefusal, hk.2, Bool.not_false, ite_true] at h
+      cases h
+    have hx := List.filterMap_eq_nil_iff.1 h kv hkv
+    rw [hw] at hx
+    split at hx
+    · rename_i hc; cases hc
+    · rename_i hc; cases hc; exact absurd rfl ne
+    rename_i hc
+    cases hc
+    split at hx
+    · cases hx
+    rename_i hf
+    refine ⟨(GoogleSql.Tree.grantRefusal_plain (Option.map_eq_none_iff.1 hx) kv.1 (List.mem_singleton.2 rfl)).2, fun w hm => ?_⟩
+    have ok := List.find?_eq_none.1 hf w hm
+    simp only [Bool.not_eq_true', Bool.not_eq_false] at ok
+    have all := List.all_eq_true.1 ok
+    exact ⟨fun hq => absurd (all _ hq) (by decide), fun hq => absurd (all _ hq) (by decide)⟩
+
+/-- 意味: 設定 `grants` のために dbt が役割ごとに送る GRANT について、外で確認する事実。スクリプトの GRANT と同じ文（`GoogleSql.Tree.grantNotes`）。 -/
 def grantPremises (e : Json) : List (String × String) :=
-  (GoogleSql.Tree.rolesNotes (((((configOf e).get? "grants").getD .null).fields.filter fun kv => !(kv.2.same (.arr []) || kv.2.same .null)).map (·.1))).map ("config.grants", ·)
+  (grantsOf e).flatMap fun kv => match granteesOf kv.2 with
+    | none | some [] => []
+    | some who => (GoogleSql.Tree.grantNotes (some ("config.grants of " ++ nameOf "alias" e)) [kv.1] (fun all => who.map (GoogleSql.Tree.shownString all))
+        (grantKind e ++ " " ++ nameOf "alias" e)).map ("config.grants", ·)
+
+/-- `_update_column_dict` of dbt-bigquery 1.12.5 writes `policyTags` together with the description.
+
+意味: 列の説明とともに、dbt が列のポリシータグを書き込むことについて、外で確認する事実。 -/
+def columnDocsPremise : String :=
+  "After the table or view is written, dbt writes the descriptions of the documented columns and with them their policy tags: those that policy_tags names, and none where it names none. The stored rows are unchanged, but which values a reader sees can change. Confirm outside that BigQuery accepts this, and that the readers, the later models among them, can read the columns unmasked."
+
+/-- 意味: `persist_docs` が列の説明を書き込み、記述された列があるときの、外で確認する事実。 -/
+def columnDocsPremises (e : Json) : List (String × String) :=
+  if (((configOf e).get? "persist_docs").bind (·.get? "columns")).bind Json.bool? = some true ∧ !(columnEntries e).isEmpty then
+    [("config.persist_docs", columnDocsPremise)] else []
 
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
@@ -1671,7 +1758,7 @@ def microbatch (e : Json) : Bool :=
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn nodeFields "" e ++ premisesIn (configTable custom e) "config." (configOf e) ++
     (nestedObjects custom e).flatMap (fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
-    (grantPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
+    (grantPremises e ++ columnDocsPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
 
 /-! ## Macros that can replace the built-in ones -/
 
@@ -2009,33 +2096,13 @@ def flagDependence (inc fr : Option Json) (e : Json) : List (String × String) :
     [("compiled code under the full-refresh flag",
       "differs from the compiled code without the flag: the SQL of a table or view depends on the flag of a run")]
 
-/-- 意味: SQL の文字列から、注釈と文字列リテラルの中身を除いたもの。逆引用符で囲んだ名前は残す。`out` は、それまでに
-残した文字を逆順に並べたもの。見分け方は `lastCode` と同じ。
+/-- 意味: SQL の文字列から、注釈と文字列リテラルを除いたもの。除いた所には空白を置く。逆引用符で囲んだ名前は残す。閉じていない引用符か注釈から後ろも、
+見落とさないように、残す。
 
 例: ``select 'a' from `p.d.t` -- from `p.d.old` `` では、最後の名前が消える。 -/
-def uncommented : Lex → List Char → List Char → List Char
-  | _, out, [] => out.reverse
-  | .line, out, c :: r =>
-    if c == '\n' || c == '\r' then uncommented .code (c :: out) r else uncommented .line out r
-  | .block, out, '*' :: '/' :: r => uncommented .code (' ' :: out) r
-  | .block, out, _ :: r => uncommented .block out r
-  | .quote q t, out, '\\' :: c :: r => uncommented (.quote q t) (if q == '`' then c :: '\\' :: out else out) r
-  | .quote q true, out, a :: b :: c :: r =>
-    if a == q && b == q && c == q then uncommented .code (' ' :: out) r
-    else uncommented (.quote q true) out (b :: c :: r)
-  | .quote q true, out, _ :: r => uncommented (.quote q true) out r
-  | .quote q false, out, c :: r =>
-    if c == q then uncommented .code (if q == '`' then c :: out else ' ' :: out) r
-    else uncommented (.quote q false) (if q == '`' then c :: out else out) r
-  | .code, out, '-' :: '-' :: r => uncommented .line out r
-  | .code, out, '#' :: r => uncommented .line out r
-  | .code, out, '/' :: '*' :: r => uncommented .block out r
-  | .code, out, '\'' :: '\'' :: '\'' :: r => uncommented (.quote '\'' true) out r
-  | .code, out, '"' :: '"' :: '"' :: r => uncommented (.quote '"' true) out r
-  | .code, out, c :: r =>
-    if c == '\'' || c == '"' then uncommented (.quote c false) out r
-    else if c == '`' then uncommented (.quote c false) (c :: out) r
-    else uncommented .code (c :: out) r
+def uncommented (cs : List Char) : List Char :=
+  (GoogleSql.Lex.lex cs).flatMap fun p => if p.kind == .comment || p.kind == .text then [' '] else p.chars
+
 
 /-- **The declared sources that a rendering of an incremental model names.** dbt computes `depends_on` once, with the creation
 branch, so that a source used only in the incremental branch is not in it. A source is an external input and has nothing
@@ -2047,7 +2114,7 @@ count (`uncommented`): it would give the model the reasons of a source it does n
 def namedSources (ctx : Context) (inc fr : Option Json) (e : Json) : List String :=
   if kindOf e == .incremental then
     let codes := ((e.getStr? "compiled_code").toList ++ (incrementalCode inc (idOf e)).toList ++
-      (incrementalCode fr (idOf e)).toList).map fun s => String.ofList (uncommented .code [] s.toList)
+      (incrementalCode fr (idOf e)).toList).map fun s => String.ofList (uncommented s.toList)
     (ctx.sourceTexts.filter fun t => codes.any fun c => decide (1 < (c.splitOn t.1).length)).map (·.2)
   else []
 
@@ -2077,7 +2144,7 @@ def basesOf (ctx : Context) (e : Json) : List (String × Json) :=
 /-- 意味: フックか `sql_header` の SQL が、テーブルを消すか作り直すかもしれないこと。注釈と文字列の外にある語だけで見分けるので、
 一時的な関数を作る文なども当たる。 -/
 def mayReplace (sql : String) : Bool :=
-  let words := (String.ofList ((uncommented .code [] sql.toList).map fun c =>
+  let words := (String.ofList ((uncommented sql.toList).map fun c =>
     if c.isAlphanum || c == '_' then c.toUpper else ' ')).splitOn " "
   ["CREATE", "DROP", "RENAME", "EXECUTE", "CALL"].any words.contains
 
@@ -2158,7 +2225,7 @@ def namesThis (raw : String) : Bool :=
 意味: コードが、モデル自身のテーブルを読むかもしれないこと。注釈と文字列の外に、自分のテーブルの名前（大文字と小文字は区別しない）か、`_dbt_max_partition`、
 名前の中の逆斜線、ワイルドカード、テーブルの情報の一覧があれば、真。 -/
 def mayReadOwn (e : Json) (code : String) : Bool :=
-  let text := (String.ofList (uncommented .code [] code.toList)).toLower
+  let text := (String.ofList (uncommented code.toList)).toLower
   (((e.getStr? "alias").getD "").toLower :: ["_dbt_max_partition", "\\", "*`", "information_schema", "__tables__"]).any fun w =>
     (text.splitOn w).length > 1
 
@@ -2392,7 +2459,8 @@ def functionProblems (e : Json) : List (String × String) :=
   (if config.getStr? "materialized" == some "function" then []
   else [("a function that is not made in the standard way: config.materialized", ((config.get? "materialized").getD .null).render)]) ++
   (classify functionFields "" e ++ classifyAt functionConfigFields "" e "config" ++ classifyAt dependsOnFields "" e "depends_on").map
-    fun f => ("function: " ++ f.1, f.2)
+    (fun f => ("function: " ++ f.1, f.2)) ++
+  (grantProblems e).map fun f => ("function: " ++ f.1, f.2)
 
 /-- 意味: 関数の要素のうち、それを作る文とフックを決める部分。 -/
 def functionParts (e : Json) : List String :=
@@ -2661,7 +2729,7 @@ def snapshotFacts : List String :=
 def snapshotWarnings (m : Json) : List Warning :=
   ((entries m "nodes").filter fun kv => isSnapshot kv.2).flatMap fun kv =>
     settingWarnings (nameOf "alias" kv.2) (premisesIn nodeFields "" kv.2 ++ premisesIn snapshotFields "config." (configOf kv.2) ++
-      (grantPremises kv.2 ++ (nestedObjects false kv.2).flatMap fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2)) ++
+      (grantPremises kv.2 ++ columnDocsPremises kv.2 ++ (nestedObjects false kv.2).flatMap fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2)) ++
     snapshotFacts.map fun s => { code := "snapshot_run", subject := nameOf "alias" kv.2, confirm := s, node := nameOf "alias" kv.2 }
 
 /-- 意味: マニフェストの `metadata`。無ければ空のオブジェクト。 -/
@@ -2772,7 +2840,7 @@ def seedPremise (e : Json) : String :=
 /-- 意味: シードの設定と列の記述が伴う、外で確認する事実（場所と文）。 -/
 def seedPremises (e : Json) : List (String × String) :=
   premisesIn seedFields "" e ++ premisesIn seedConfigFields "config." (configOf e) ++
-    (grantPremises e ++ (columnEntries e).flatMap fun c => premisesIn columnFields ("columns." ++ c.1 ++ ".") c.2)
+    (grantPremises e ++ columnDocsPremises e ++ (columnEntries e).flatMap fun c => premisesIn columnFields ("columns." ++ c.1 ++ ".") c.2)
 
 /-- 意味: シードの読み込みについての警告。どのシードについても必ずある。 -/
 def seedLoad (e : Json) : Warning :=
@@ -3925,8 +3993,8 @@ theorem function_unknown_key (e : Json) (k : String) (v : Json)
   unfold functionProblems
   dsimp only
   rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
-  · exact ⟨_, List.mem_append_right _ (List.mem_map.2 ⟨_, List.mem_append_left _ (List.mem_append_left _ (classify_unknown _ _ _ k v h1 h2)), rfl⟩), rfl⟩
-  · refine ⟨_, List.mem_append_right _ (List.mem_map.2 ⟨("unknown key: " ++ "config." ++ k, v.render),
+  · exact ⟨_, List.mem_append_left _ <| List.mem_append_right _ (List.mem_map.2 ⟨_, List.mem_append_left _ (List.mem_append_left _ (classify_unknown _ _ _ k v h1 h2)), rfl⟩), rfl⟩
+  · refine ⟨_, List.mem_append_left _ <| List.mem_append_right _ (List.mem_map.2 ⟨("unknown key: " ++ "config." ++ k, v.render),
       List.mem_append_left _ (List.mem_append_right _ ?_), rfl⟩), rfl⟩
     unfold configOf at h1
     unfold classifyAt

@@ -42,10 +42,39 @@ def parseId (node path : String) (j : Nat) : String := "parse:" ++ node ++ ":" +
 /-- 意味: `j` 番目のジョブの、`k` 番目の文の解析を求める要求の名前。 -/
 def statementId (node path : String) (j k : Nat) : String := "statement:" ++ node ++ ":" ++ path ++ ":" ++ toString j ++ ":" ++ toString k
 
+/-- 意味: ジョブの部分のそれぞれの、つないだ後のバイト数と呼び名。`main` は「なし」。`seen` は、前にある部分の役割。2 つ目の結果は、後のジョブに渡す `seen`。 -/
+def placedPieces (run : String) : List Adapter.Role → List Adapter.Piece → List (Option (Nat × String)) × List Adapter.Role
+  | seen, [] => ([], seen)
+  | seen, .main :: ps =>
+    let x := placedPieces run seen ps
+    (none :: x.1, x.2)
+  | seen, .sql role s :: ps =>
+    let x := placedPieces run (role :: seen) ps
+    (some (if Adapter.blankText s then 0 else (Adapter.sentText s).utf8ByteSize, Adapter.placeName (some role) (seen.count role + 1) run) :: x.1, x.2)
+
+/-- 意味: ジョブの並びの、もとの文字列。`mains` は、`main` の場所に入る文のジョブの数。`Adapter.Piece.fill` と同じく、前の部分は最初の、後の部分は最後のジョブに入る。空白だけのジョブは送られない。 -/
+def placedJobs (mains : Nat) (run ofMain : String) : List Adapter.Role → List (List Adapter.Piece) → List GoogleSql.Tree.JobTexts
+  | _, [] => []
+  | seen, job :: jobs =>
+    let x := placedPieces run seen job
+    let before := (x.1.takeWhile (·.isSome)).filterMap id
+    let after := (x.1.dropWhile (·.isSome)).filterMap id
+    (if x.1.all (·.isSome) then if before.all (·.1 == 0) then [] else [⟨before, some (Adapter.placeName none 1 ofMain), []⟩]
+      else (List.range mains).map fun k => ⟨if k = 0 then before else [], some (Adapter.placeName none (k + 1) ofMain), if k + 1 = mains then after else []⟩) ++
+      placedJobs mains run ofMain x.2 jobs
+
+/-- The places are for a reader only; nothing is decided from them. How many jobs the statements of a run are does not depend on the columns of the table.
+
+意味: ノードの、実行の種類 `path`（`runPath`）で送るジョブの、もとの文字列の並び。作成の実行と同じ部分を送る実行では、同じ呼び名を使う。 -/
+def jobPlaces (n : Adapter.RawNode) (path : String) : List GoogleSql.Tree.JobTexts :=
+  let p : Adapter.RunPath := if path == "incremental" then .incremental else if path == "refresh" then .refresh else .create
+  let mains := ((n.mainJobs (n.destination []) p).map (·.length)).getD 1
+  placedJobs mains (if n.runs.on p == n.runs.create then "" else Adapter.runWords p) (Adapter.runWords p) [] (n.runs.on p)
+
 /-- What the replay of a script is given: the descriptors, the answers so far, the tables of the dependencies, the contracts and
 what the reading of a tree asks for outside of it.
 
-意味: スクリプトの読み取りに渡すもの。`tables` は、宣言された依存先のテーブル。 -/
+意味: スクリプトの読み取りに渡すもの。`tables` は、宣言された依存先のテーブル。`sources` は、ジョブごとの、もとの文字列の並び（`jobPlaces`）で、文の場所を書くためだけに使う。 -/
 structure Desk where
   ds : Descriptors
   responses : List Response
@@ -54,6 +83,10 @@ structure Desk where
   env : GoogleSql.Tree.Env
   node : String
   path : String
+  sources : List GoogleSql.Tree.JobTexts
+
+/-- 意味: `j` 番目のジョブの、もとの文字列の並び。 -/
+def Desk.joined (t : Desk) (j : Nat) : GoogleSql.Tree.JobTexts := t.sources.getD j {}
 
 /-- 意味: 契約が宣言した、スクリプトの外の処理の効果。 -/
 def Desk.served (t : Desk) : List GoogleSql.Tree.Served :=
@@ -126,7 +159,7 @@ def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay
     match ← answerOf t.ds t.responses t.node r with
     | none => .ok (.wait [r])
     | some (m, payload) =>
-      match GoogleSql.Tree.Script.items t.served text m with
+      match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
       | .error e => stopReasons t.node e
       | .ok its =>
         match ← t.items j 0 s its [] with
@@ -154,7 +187,7 @@ inductive Items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Scr
 inductive Jobs (t : Desk) : Nat → Scope → List String → List Command → Scope → Prop
   | nil {j s} : Jobs t j s [] [] s
   | cons {j s text texts r m its cs s' cs' s''} : t.parse j text = .ok r → Answered t.ds t.responses r m →
-      GoogleSql.Tree.Script.items t.served text m = .ok its → Items t j 0 s its cs s' → Jobs t (j + 1) s'.nextJob texts cs' s'' →
+      GoogleSql.Tree.Script.items t.served (t.joined j) text m = .ok its → Items t j 0 s its cs s' → Jobs t (j + 1) s'.nextJob texts cs' s'' →
       Jobs t j s (text :: texts) (cs ++ cs') s''
 
 theorem answered_of {ds : Descriptors} {rs : List Response} {n : String} {r : Request} {m : Msg} {payload : ByteArray}
@@ -224,7 +257,7 @@ def AsWritten (sql : String) (m : Msg) : Prop := ∀ c ∈ GoogleSql.Tree.tables
 /-- 意味: ジョブの文字列 `texts` のどれについても、切り出したどの文にも、要求への答えがあり、答えの挙げるどのテーブルの名前も、文に、大文字と小文字まで
 同じに書かれていること。`EXECUTE IMMEDIATE` の文字列、手続きの本体、繰り返しの中の文も、切り出した文に含まれる。 -/
 def Desk.AsWritten (t : Desk) (texts : List String) : Prop :=
-  ∀ text ∈ texts, ∃ j r m its, t.parse j text = .ok r ∧ Answered t.ds t.responses r m ∧ GoogleSql.Tree.Script.items t.served text m = .ok its ∧
+  ∀ text ∈ texts, ∃ j r m its, t.parse j text = .ok r ∧ Answered t.ds t.responses r m ∧ GoogleSql.Tree.Script.items t.served (t.joined j) text m = .ok its ∧
     ∀ it ∈ its, ∃ k s r m, t.statement j k s it = .ok r ∧ Answered t.ds t.responses r m ∧ Translate.AsWritten it.sql m
 
 theorem Items.asWritten {t : Desk} {j k : Nat} {s : Scope} {its : List GoogleSql.Tree.Script.Item} {cs : List Command} {s' : Scope} (h : Items t j k s its cs s') :
