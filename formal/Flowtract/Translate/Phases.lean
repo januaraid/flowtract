@@ -1,5 +1,6 @@
 import Flowtract.Translate.Delivered
 import Flowtract.Schema.Json
+import Flowtract.Schema.Import
 
 /-!
 # Flowtract.Translate.Phases — the parts of a step before a statement is read
@@ -486,6 +487,67 @@ def checkKinds (nodes : List RawNode) : M Unit :=
     stopUnsupported n.name "declaration on a view"
       "the artifact declares an update, or a column that is NOT NULL, for a logical view, which holds no rows of its own; this is not supported"
   | none => .ok ()
+
+/-- `Schema.typeOfName`, with the other names GoogleSQL has for INT64, NUMERIC and BIGNUMERIC, which people write in a dbt project.
+
+意味: 大文字で書かれた型の名前から、宣言の型。INT64、NUMERIC、BIGNUMERIC の別名も読む。 -/
+def aliasedType (t : String) : Schema.ColType :=
+  if ["INT", "SMALLINT", "BIGINT", "TINYINT", "BYTEINT"].contains t then .int64
+  else if t = "DECIMAL" then .numeric
+  else if t = "BIGDECIMAL" then .bignumeric
+  else Schema.typeOfName t
+
+/-- 意味: 型の引数から、書かなくても同じである位取り 0 を除く。例: 10、0 は、10 だけにする。 -/
+def withoutZeroScale : List Nat → List Nat
+  | [p, 0] => [p]
+  | ps => ps
+
+/-- The type a seed states for a column, with its parameters. dbt hands the text to BigQuery as it is, which does not
+distinguish letter case.
+
+意味: シードの `column_types` に書かれた型の名前から、宣言の型と、型の引数。知らない名前は `other` になり、どの既知の型とも等しくならない。
+
+例: `string` は STRING、`bigint` は INT64、`numeric(10, 2)` は NUMERIC と引数 10、2。 -/
+def seedType (s : String) : Schema.ColType × List Nat :=
+  match (s.toUpper.replace " " "").splitOn "(" with
+  | [t, ps] => (aliasedType t, withoutZeroScale (((ps.replace ")" "").splitOn ",").filterMap Schema.natOfText?))
+  | _ => (aliasedType (s.toUpper.replace " " ""), [])
+
+/-- Where the declared schema of a table that is loaded from a file contradicts the artifact. dbt loads a seed with every
+column NULLABLE, into a table without partitions, from a CSV file, which holds neither an array nor a STRUCT.
+
+意味: ファイルから読み込むテーブル（dbt のシード）の宣言が、成果物に書かれたことと合わないところ。NULL を許さない列、ファイルが持てない形の列、
+`column_types` に同じ名前で書かれた型と違う型の列を挙げる。無ければ「なし」。ファイルそのものは読まない。
+
+例: `column_types` に `code: string` とあるのに、列 `code` を INT64 と宣言していれば、その旨の文。 -/
+def seedFault? (f : Adapter.FileTable) (t : Schema.Table) : Option String :=
+  t.columns.findSome? fun c =>
+    let at_ := "the declared schema of the dbt seed " ++ f.name ++ " does not fit the artifact: column " ++ c.name
+    if c.mode == .required then
+      some (at_ ++ " is declared REQUIRED, but dbt loads every column of a seed as NULLABLE; declare it NULLABLE and state that it has no NULL as an assumption")
+    else if c.mode == .repeated || c.pseudo || (c.type matches .struct _) then
+      some (at_ ++ " is declared as an array, a STRUCT or a pseudo column, which the table of a seed does not have")
+    else (f.types.lookup c.name).bind fun s =>
+      if seedType s = (c.type, withoutZeroScale c.params) then none
+      else some (at_ ++ " is declared " ++ c.type.name ++
+        (if c.params.isEmpty then "" else "(" ++ ", ".intercalate (c.params.map toString) ++ ")") ++
+        ", and config.column_types of the seed says " ++ s)
+
+/-- 意味: 閉包が読むシードのどれかの宣言が、成果物に書かれたことと合わなければ、「入力が使えない」。 -/
+def checkSeeds (files : List Adapter.FileTable) (sources : List Schema.Table) : M Unit :=
+  match files.findSome? fun f => sources.findSome? fun t => if t.table = f.name then seedFault? f t else none with
+  | some d => stopInput d
+  | none => .ok ()
+
+theorem checkSeeds_ok {files : List Adapter.FileTable} {sources : List Schema.Table} (h : checkSeeds files sources = .ok ()) :
+    ∀ f ∈ files, ∀ t ∈ sources, t.table = f.name → seedFault? f t = none := by
+  intro f hf t ht he
+  unfold checkSeeds at h
+  split at h
+  · cases h
+  · rename_i hx
+    have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 hx f hf) t ht
+    simpa [he] using h1
 
 /-- The nodes with the compiled SQL the artifact has for them. -/
 def nodeSqls (nodes : List RawNode) : M (List (RawNode × String)) :=

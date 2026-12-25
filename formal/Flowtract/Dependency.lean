@@ -53,7 +53,7 @@ inductive NodeKind where
   意味: ノードの種別の一つ「その他」。テーブル、ビュー、増分更新、操作のどれでもない種別で、
   コンパイル結果に書かれている種別の名前をそのまま持つ。対応する種類として扱われることはない。
 
-  例: dbt の `snapshot` や `seed`、Dataform の `assertion`。 -/
+  例: dbt の `snapshot`、Dataform の `assertion`。 -/
   | other (name : String)
   deriving DecidableEq, Repr
 

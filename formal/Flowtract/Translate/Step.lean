@@ -37,6 +37,7 @@ checks it.
    them (5: our own program wrote them); a type nested too deeply is 4; declarations must be well formed,
    every external input needs one and no node of the project may have one (3).
    A wildcard table that a table of the closure belongs to is 4 (`checkWildcards`).
+   A dbt seed is an external input; a declaration that contradicts the artifact is 3 (`checkSeeds`).
 5. **The kinds of the nodes** (`checkKinds`): a logical view with an update or a column that is NOT NULL is 4. Other SQL beside the
    query of a view is judged in step 7 (`viewStep`): it is 4 unless it changes neither rows nor columns.
 6. **The tables each query mentions** (`roundA`): the declared dependencies and the tables the SQL mentions
@@ -150,6 +151,7 @@ def fixed (sha : ByteArray → String) (i : StepInput) : M Fixed := do
   let nodes ← closureNodes content tr.closure
   checkKinds nodes
   let sqls ← nodeSqls nodes
+  checkSeeds report.reading.fileTables sources
   pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
 
 /-- Step 6: round A, and the declared dependencies against the tables the SQL mentions. -/
@@ -612,6 +614,10 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     exchanges := p.exchanges
     warnings := (f.static.report.reading.warnings.filter fun w =>
         w.node.isEmpty || f.static.tr.closure.contains w.node || f.static.tr.sources.contains w.node) ++
+      (f.static.report.reading.fileTables.filter fun t =>
+        !f.static.sources.any (·.table == t.name) && f.static.sources.any (·.covers t.name)).map (fun t =>
+        ({ code := "wildcard_covers_seed", subject := t.name, node := t.name
+           confirm := "the name of this dbt seed, which the closure does not read by its name, matches a wildcard table the closure reads: confirm that the seed is not loaded while the closure runs, that no expiration, hook or other setting of the seed changes its rows meanwhile, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)) ++
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && f.static.sources.any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)

@@ -92,7 +92,7 @@ dbt flowtract-fixture.mart.orders_string_key 4
 dbt flowtract-fixture.mart.orders_via_ephemeral 4
 dbt flowtract-fixture.mart.orders_with_hooks 4
 dbt flowtract-fixture.mart.orders_snapshot 4
-dbt flowtract-fixture.raw.country_names 4
+dbt flowtract-fixture.raw.country_names 3
 dbt operation.shop.shop-on-run-start-0 4
 dbt operation.shop.shop-on-run-end-0 4
 dbt test.shop.unique_orders_merge_columns_order_id.2155999efe 4

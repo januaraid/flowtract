@@ -327,7 +327,7 @@ External obligations (not established by Lean):
     a table or view that has another one in any given result is outside the supported range
     (`Dbt.flagDependence`), and so is a model of a supported kind with another value of a setting
     that is not classified as without effect (`Dbt.changedSettings`). A difference between the results in the code of any other entry (a
-    test, a hook, a seed) is not reported; such entries are never supported nodes.
+    test, a hook) is not reported; such entries are never supported nodes. A seed has no code.
     **The flag reaches every model.** dbt passes `flags.FULL_REFRESH` to the body of
     every model, not only of incremental ones, and the formal model has one query for a
     table or view and no full-refresh run for a model declared never to be rebuilt. So
@@ -391,6 +391,13 @@ External obligations (not established by Lean):
     version number is not checked beyond that. That a Dataform
     document of a core version outside 3.2.x is treated the same way is the implementer's
     judgement, not approved;
+  - a dbt seed is an external input, not a node: dbt loads its rows from a CSV file, and Flowtract reads neither the
+    file nor the table. That the table holds the rows of the file, when it was loaded, and the types dbt inferred are
+    outside confirmations, listed for every seed (`Dbt.seedPremise`, `Dbt.seed_read`, `Translate.step_input_warned`).
+    A seed that is read only through a wildcard table its name matches is listed as well (`Translate.step_covered_seed_warned`).
+    Checked is only that the declared schema does not contradict the artifact (`Translate.step_seed_declared`). That dbt
+    loads every column as NULLABLE (a file without rows is not loaded: the table is created empty) and what each setting of a seed does (`Dbt.seedConfigFields`) were read in the
+    source of dbt-core 1.12.8 and dbt-bigquery 1.12.5;
   - for dbt: which compile result was compiled in the creation state and which in the
     incremental state is the caller's statement; the artifacts do not record the state of
     the warehouse. Two results given the wrong way round, or a second one that was

@@ -111,9 +111,10 @@ reading_phrase dbtShadowedBy (e : Adapter.Json) : "マクロ{e}が、フック�
 reading_phrase dbtRelationOf (e : Adapter.Json) : "dbt のモデル{e}のテーブルの名前（SQL に書く形）" := Adapter.Dbt.relationOf e
 reading_phrase dbtSettingProblems (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}の設定のうち、送られる SQL を成果物から正確に決められないものの一覧（文脈は{c}）" := Adapter.Dbt.settingProblems c e
 reading_phrase dbtContextSourceTexts (c : Adapter.Dbt.Context) : "{c}での、ソースの書き方と名前の一覧" := c.sourceTexts
+reading_phrase dbtContextBadSeeds (c : Adapter.Dbt.Context) : "{c}での、規則に合わないシードの名前と理由の一覧" := c.badSeeds
 reading_phrase dbtNamedSources (c : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) : "増分更新のモデル{e}のコードに書かれているソースの名前の一覧（文脈は{c}、増分の結果は{inc}、全件更新の結果は{fr}）" := Adapter.Dbt.namedSources c inc fr e
 reading_phrase dbtModelDeps (c : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) : "dbt のモデル{e}の依存先の一覧（文脈は{c}、増分の結果は{inc}、全件更新の結果は{fr}）" := Adapter.Dbt.modelDeps c inc fr e
-reading_phrase dbtSourceProblems (c : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) : "dbt のモデル{e}が依存するソースのうち規則に合わないものの理由の一覧（文脈は{c}、増分の結果は{inc}、全件更新の結果は{fr}）" := Adapter.Dbt.sourceProblems c inc fr e
+reading_phrase dbtSourceProblems (c : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) : "dbt のモデル{e}が依存するソースとシードのうち規則に合わないものの理由の一覧（文脈は{c}、増分の結果は{inc}、全件更新の結果は{fr}）" := Adapter.Dbt.sourceProblems c inc fr e
 reading_phrase dbtSentQuery (k : Dependency.NodeKind) (e : Adapter.Json) (code : String) : "種別{k}の dbt のモデル{e}の、コンパイル済みコード{code}から送られるクエリ"
   note "契約を強制するテーブルと増分更新のモデルでは、契約の列を選ぶ形に包む。" := Adapter.Dbt.sentQuery k e code
 reading_phrase dbtSentQueryFn (k : Dependency.NodeKind) (e : Adapter.Json) : "コンパイル済みコードを、種別{k}の dbt のモデル{e}が送るクエリにする関数" := Adapter.Dbt.sentQuery k e

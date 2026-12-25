@@ -111,6 +111,10 @@ is rendered or run (`run_query`, `{% call statement %}`), and `dbt run-operation
   has that kind. Everything else is carried as kind `other` with its resource type (and
   for a model its materialization and language) as written, with its name and
   dependencies, so that nothing a table depends on is dropped; it is never supported.
+* **Seeds.** A seed has no SQL: dbt loads its rows from a CSV file. It is no node but an external input
+  (`sources`, `isSeed`), with a fact to confirm about the load that is always listed (`seedPremise`). Its
+  settings are classified like those of a model; one that is not supported, hooks among them, is a reason
+  of every model that reads the seed (`problemsOfSeed`).
 * **Dependencies** are `depends_on.nodes`, mapped from `unique_id` to the names above. dbt
   computes this list once, with the creation branch: it is complete for `ref()`, can miss
   a `source()` used only in the incremental branch, and never contains the model's own
@@ -352,6 +356,9 @@ theorem other_strategy_not_table (e : Json) (name : String) (hi : (configOf e).g
 def auxSections : List String :=
   ["exposures", "metrics", "semantic_models", "saved_queries", "unit_tests", "functions"]
 
+/-- 意味: `nodes` の要素がシードであること。シードは、dbt が CSV のファイルから行を読み込むテーブルで、SQL を持たない。 -/
+def isSeed (e : Json) : Bool := e.getStr? "resource_type" == some "seed"
+
 /-- 意味: マニフェストの `nodes` の要素の名前の一覧。 -/
 def nodeNames (m : Json) : List String := (entries m "nodes").map fun kv => nameOf "alias" kv.2
 
@@ -388,6 +395,8 @@ structure Context where
   ephemeral : List (String × List String)
   /-- 意味: 規則に合わないソースの名前と、その理由。 -/
   badSources : List (String × List (String × String))
+  /-- 意味: 規則に合わないシードの名前と、その理由。 -/
+  badSeeds : List (String × List (String × String))
   /-- 意味: 規則が知らない設定を、確認する事実を付けて受け入れてよいか（`customAllowed`）。 -/
   custom : Bool
   /-- 意味: ノードの識別名と、フックの `ref` が指せるテーブルとしての記述。 -/
@@ -428,6 +437,13 @@ def isDependsOn (j : Json) : Bool :=
   match j.get? "nodes" with
   | some ns => isStrs ns
   | none => false
+
+/-- 意味: `depends_on` の形の検査（`nodes` があれば、文字列の配列）。対応していない種別の要素と
+シードには `nodes` が無いことがある。 -/
+def isDependsOnOpt (j : Json) : Bool :=
+  match j.get? "nodes" with
+  | some ns => isStrs ns
+  | none => true
 
 /-- Keys of a model of a supported kind.
 
@@ -792,10 +808,117 @@ def columnFields : List Field :=
         "The account that runs the pipeline may read the column unmasked: the policy tags of a column change what other queries are allowed to see, not the rows that are stored."
       why := "column access control: the stored rows are unchanged, a reader can be refused or see masked values" } ]
 
+/-- Keys of a seed.
+
+意味: シード（`nodes` の要素のうち、種類が `seed` のもの）のキーの表。`root_path` は利用者の計算機のパスなので、値を
+どこにも出さない。 -/
+def seedFields : List Field :=
+  [ { key := "unique_id", cls := .read, shape := isStr, required := true, record := true },
+    { key := "resource_type", cls := .read, shape := isStr, required := true, record := true },
+    { key := "database", cls := .read, shape := isStr, required := true, record := true },
+    { key := "schema", cls := .read, shape := isStr, required := true, record := true },
+    { key := "alias", cls := .read, shape := isStr, required := true, record := true },
+    { key := "relation_name", cls := .read, shape := isStr, required := true, record := true },
+    { key := "config", cls := .read, shape := Json.isObj, required := true, record := true },
+    { key := "depends_on", cls := .read, shape := isDependsOnOpt, record := true },
+    -- Descriptions, and the policy tags of the columns (`seedPremises`). dbt uses nothing else of a column when it loads a seed:
+    -- `data_type`, constraints and keys the project invented change neither the types nor the rows, so they are not classified.
+    { key := "columns", cls := .read, shape := Json.isObj, record := true },
+    -- The identification of the text of the file; part of the fact to confirm (`seedPremise`).
+    { key := "checksum", cls := .read, shape := Json.isObj, record := true },
+    { key := "name", cls := .noEffect, record := true }, { key := "package_name", cls := .noEffect, record := true },
+    { key := "path", cls := .noEffect, record := true }, { key := "original_file_path", cls := .noEffect, record := true },
+    { key := "root_path", cls := .noEffect, record := true }, { key := "fqn", cls := .noEffect, record := true },
+    { key := "raw_code", cls := .noEffect, record := true }, { key := "description", cls := .noEffect, record := true },
+    { key := "patch_path", cls := .noEffect, record := true }, { key := "build_path", cls := .noEffect, record := true },
+    { key := "unrendered_config", cls := .noEffect, record := true }, { key := "created_at", cls := .noEffect, record := true },
+    { key := "doc_blocks", cls := .noEffect, record := true }, { key := "tags", cls := .noEffect, record := true },
+    { key := "meta", cls := .noEffect, record := true }, { key := "group", cls := .noEffect, record := true },
+    { key := "docs", cls := .noEffect, record := true } ]
+
+/-- 意味: シードを読み込むときに dbt が使わない設定の定義。`initial` は、何も設定していないときに dbt が書く値。 -/
+def seedUnused (key : String) (initial : List Json := []) : Field :=
+  { key, cls := .noEffect, initial, why := "not used when a seed is loaded" }
+
+/-- 意味: シードの、Iceberg・BigLake のテーブルにする設定の定義。 -/
+def seedCatalog (key : String) : Field :=
+  { key, cls := .feature [.null], why := "an Iceberg or BigLake table: it depends on catalogs that are not in the compile result" }
+
+/-- Keys of the `config` of a seed. dbt loads a seed with a load job of BigQuery (every column NULLABLE, the
+table replaced as a whole) and then sets the options of the table; for a file without rows it creates the table with a
+statement instead, and the table is empty. Read from dbt-core 1.12.8 and dbt-bigquery 1.12.5.
+
+意味: シードの設定（`config`）のキーの表。表に無いキーは、どの版でも、知らないキーとして断る。 -/
+def seedConfigFields : List Field :=
+  [ { key := "materialized", cls := .feature [.str "seed"], shape := isStr, required := true
+      why := "another materialization runs other statements than the load of the file" },
+    { key := "enabled", cls := .feature [.bool true], why := "a disabled seed is not loaded" },
+    { key := "column_types", cls := .read, shape := fun j => j.isObj || j.isNull
+      why := "the types of the columns; compared with the declared schema" },
+    { key := "delimiter", cls := .noEffect, initial := [.str ","]
+      why := "how the file is cut into columns: part of the load, which is a fact to confirm" },
+    { key := "quote_columns", cls := .noEffect
+      why := "not used by the load job of BigQuery" },
+    { key := "pre-hook", cls := .feature [.arr []]
+      why := "SQL sent before the load: the rows are not only those of the file" },
+    { key := "post-hook", cls := .feature [.arr []]
+      why := "SQL sent after the load: the rows are not only those of the file" },
+    { key := "grants", cls := .premise [.obj []]
+        "The account that runs the pipeline may change the rights on the table."
+      why := "changes who may read the table; the rows are unchanged" },
+    { key := "kms_key_name", cls := .premise [.null]
+        "The account that runs the pipeline may use the encryption key."
+      why := "the rows are unchanged; without access to the key the job fails" },
+    { key := "hours_to_expiration", cls := .premise [.null]
+        "The table is read before the configured number of hours after its load has passed; then BigQuery deletes it."
+      why := "the rows are unchanged until the table is deleted as a whole" },
+    { key := "require_partition_filter", cls := .premise [.null, .bool false]
+        "The seed is loaded without an error although this option is set: a seed is loaded into a table without partitions."
+      why := "the rows are unchanged; the statement that sets the option can fail" },
+    { key := "partition_expiration_days", cls := .feature [.null]
+      why := "rows of partitions older than the limit disappear" },
+    { key := "on_error", cls := .premise [.null]
+        "The seed was loaded successfully before the models that read it; with on_error a model can be run although one it depends on failed, and then reads an old table."
+      why := "decides whether models are run after a failure" },
+    seedCatalog "catalog_name", seedCatalog "catalog", seedCatalog "storage_uri", seedCatalog "base_location_root",
+    seedCatalog "base_location_subpath", seedCatalog "file_format", seedCatalog "table_format",
+    { key := "alias", cls := .noEffect, why := "already in the name of the relation" },
+    { key := "schema", cls := .noEffect, why := "already in the name of the relation" },
+    { key := "database", cls := .noEffect, why := "already in the name of the relation" },
+    { key := "quoting", cls := .noEffect, why := "already in the name of the relation" },
+    { key := "tags", cls := .noEffect, why := "only selects what a run includes" },
+    { key := "meta", cls := .noEffect, why := "a text for documentation" },
+    { key := "docs", cls := .noEffect, initial := [.obj [("node_color", .null), ("show", .bool true)]]
+      why := "documentation only" },
+    { key := "group", cls := .noEffect, why := "checked while parsing only" },
+    { key := "access", cls := .noEffect, why := "checked while parsing only" },
+    { key := "static_analysis", cls := .noEffect, why := "not used when the seed is loaded" },
+    { key := "persist_docs", cls := .noEffect, why := "writes descriptions to the table after the load" },
+    { key := "labels", cls := .noEffect, why := "labels attached to the table" },
+    { key := "labels_from_meta", cls := .noEffect, why := "labels attached to the table" },
+    { key := "resource_tags", cls := .noEffect, why := "tags attached to the table" },
+    { key := "reservation", cls := .noEffect, why := "the slots the job uses" },
+    { key := "job_execution_timeout_seconds", cls := .noEffect
+      why := "a load that takes longer fails; the fact to confirm is about the last load that succeeded" },
+    { key := "enable_change_history", cls := .noEffect
+      why := "keeps a history of changes beside the table; its rows are unchanged" },
+    { key := "full_refresh", cls := .noEffect, why := "the table is replaced as a whole at every load" },
+    seedUnused "partition_by", seedUnused "cluster_by", seedUnused "sql_header",
+    seedUnused "contract" [.obj [("alias_types", .bool true), ("enforced", .bool false)]],
+    seedUnused "packages", seedUnused "event_time", seedUnused "batch_size", seedUnused "lookback" [.num "1"], seedUnused "begin",
+    seedUnused "concurrent_batches", seedUnused "on_configuration_change" [.str "apply"], seedUnused "on_schema_change" [.str "ignore"],
+    seedUnused "freshness", seedUnused "grant_access_to", seedUnused "latest_version_pointer",
+    seedUnused "incremental_strategy", seedUnused "unique_key", seedUnused "predicates", seedUnused "incremental_predicates",
+    seedUnused "partitions", seedUnused "merge_update_columns", seedUnused "merge_exclude_columns",
+    seedUnused "enable_refresh", seedUnused "refresh_interval_minutes", seedUnused "max_staleness",
+    seedUnused "copy_materialization", seedUnused "submission_method", seedUnused "enable_list_inference",
+    seedUnused "intermediate_format", seedUnused "notebook_template_id" ]
+
 /-- 意味: dbt の読み取りが使う、すべてのキーの表。 -/
 def allFields : List (List Field) :=
   [nodeFields, configFields .table, configFields .view, configFields .incremental, contractFields,
-    hookFields, partitionFields, topFields, metadataFields, sourceFields, dependsOnFields, columnFields]
+    hookFields, partitionFields, topFields, metadataFields, sourceFields, dependsOnFields, columnFields,
+    seedFields, seedConfigFields]
 
 /-- 題名: dbt のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
 
@@ -1093,13 +1216,6 @@ def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn (configTable custom e) "config." (configOf e) ++
     (nestedObjects custom e).flatMap fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2
-
-/-- 意味: `depends_on` の形の検査（`nodes` があれば、文字列の配列）。対応していない種別の要素
-（シードなど）には `nodes` が無いことがある。 -/
-def isDependsOnOpt (j : Json) : Bool :=
-  match j.get? "nodes" with
-  | some ns => isStrs ns
-  | none => true
 
 /-! ## Macros that can replace the built-in ones -/
 
@@ -1423,9 +1539,9 @@ def namedSources (ctx : Context) (inc fr : Option Json) (e : Json) : List String
 /-- 意味: モデルの依存先。書かれたもの（`depsOf`）と、コードに書かれているソース（`namedSources`）。 -/
 def modelDeps (ctx : Context) (inc fr : Option Json) (e : Json) : List String := (depsOf ctx e ++ namedSources ctx inc fr e).eraseDups
 
-/-- 意味: モデルが依存するソースのうち、規則に合わないものの理由。 -/
+/-- 意味: モデルが依存するソースとシードのうち、規則に合わないものの理由。 -/
 def sourceProblems (ctx : Context) (inc fr : Option Json) (e : Json) : List (String × String) :=
-  (modelDeps ctx inc fr e).flatMap fun name => (ctx.badSources.lookup name).getD []
+  (modelDeps ctx inc fr e).flatMap fun name => (ctx.badSources.lookup name).getD [] ++ (ctx.badSeeds.lookup name).getD []
 
 /-- 意味: テーブルを作る文が使うクエリ。契約を強制するテーブルと増分更新のモデルでは、コンパイル済みコードを、
 契約の列を選ぶ形に包む（`contractQuery`）。ほかはコンパイル済みコードのまま。 -/
@@ -1542,6 +1658,62 @@ def problemsOfSource (names : List String) (e : Json) : List (String × String) 
      else [])).map
     fun f => ("source " ++ nameOf "identifier" e ++ ": " ++ f.1, f.2)
 
+/-- 意味: シード一つについての、対応範囲の外にある理由。設定の表に無いキー、対応していない設定（読み込みの前後の SQL など）、
+関係の書き方の違いを挙げる。シードを読むモデルの理由になる。 -/
+def problemsOfSeed (e : Json) : List (String × String) :=
+  (classify seedFields "" e ++ classifyAt seedConfigFields "" e "config" ++
+    (if relationOk "alias" e then [] else
+      [("relation_name is not `database`.`schema`.`alias`", ((e.get? "relation_name").getD .null).render)])).map
+    fun f => ("seed " ++ nameOf "alias" e ++ ": " ++ f.1, f.2)
+
+/-- What the artifact says about the table of a seed. The checksum is taken only where it is one: of a file
+above 1 MiB dbt records the path of the file instead, which is neither an identification nor to be shown.
+
+意味: シードのテーブルについて、成果物に書かれていること。型は `config.column_types` に書かれたもの。識別値は、dbt が内容の
+SHA-256 を記録したときだけのもの（大きなファイルについて、dbt は内容の代わりにパスを記録する）。 -/
+def seedTable (e : Json) : FileTable :=
+  { name := nameOf "alias" e
+    types := (((configOf e).get? "column_types").getD .null).fields.map fun kv => (kv.1, (kv.2.str?).getD kv.2.render)
+    checksum := (e.get? "checksum").bind fun c => if c.getStr? "name" == some "sha256" then c.getStr? "checksum" else none }
+
+/-- 意味: マニフェストのシードの一覧（`seedTable`）。 -/
+def seedTables (m : Json) : List FileTable :=
+  ((entries m "nodes").filter fun kv => isSeed kv.2).map fun kv => seedTable kv.2
+
+/-- What has to be confirmed about the rows and the columns of a seed. It is listed for every seed.
+
+意味: シードを入力テーブルとして扱うときに、外で確認する事実の文。行がファイルのものであること、読み込みと実行の前後、dbt が推測した型を挙げる。
+ファイルの内容について要件が頼ることは、これとは別に、要件の前提として書く。 -/
+def seedPremise (e : Json) : String :=
+  let t := seedTable e
+  "The table holds the rows that the last successful dbt seed or dbt build, run without --empty, loaded from the CSV file of the seed" ++
+  (match t.checksum with
+    | some c => "; the text of that file has the checksum " ++ c ++ " (SHA-256 of the text as dbt normalises it, not the output of sha256sum)"
+    | none => "; dbt recorded no checksum of the file because of its size, so the artifacts do not show whether the file was changed") ++
+  ". The load ended before the first statement of the run that reads the table, or that reads a wildcard table its name matches, and nothing changes the table before the run has ended. Flowtract does not read the file: what a requirement needs of its rows is stated as an assumption. " ++
+  (if t.types.isEmpty then "The artifact states the type of no column; dbt inferred all of them from the values in the file."
+   else "The artifact states the types of these columns: " ++ ", ".intercalate (t.types.map (·.1)) ++
+    ". dbt inferred the types of the others from the values in the file, and it ignores a stated name that is not, letter case included, a column of the file.")
+
+/-- 意味: シードの設定と列の記述が伴う、外で確認する事実（場所と文）。 -/
+def seedPremises (e : Json) : List (String × String) :=
+  premisesIn seedFields "" e ++ premisesIn seedConfigFields "config." (configOf e) ++
+    (columnEntries e).flatMap fun c => premisesIn columnFields ("columns." ++ c.1 ++ ".") c.2
+
+/-- 意味: シードの読み込みについての警告。どのシードについても必ずある。 -/
+def seedLoad (e : Json) : Warning :=
+  { code := "seed_load", subject := nameOf "alias" e, confirm := seedPremise e, node := nameOf "alias" e }
+
+/-- The warnings about a seed. A seed is no node, so its hooks are in no list of nodes that were not analysed; the
+warning about them belongs to no node and is therefore handed on for every target.
+
+意味: シード一つについての警告。読み込みの前提、設定が伴う確認する事実、読み込みの前後に送られる SQL。 -/
+def seedWarnings (e : Json) : List Warning :=
+  seedLoad e :: (settingWarnings (nameOf "alias" e) (seedPremises e) ++
+    (["pre-hook", "post-hook"].flatMap fun key => (hooksOf key e).map fun h =>
+      { code := "seed_hook", subject := nameOf "alias" e ++ ": config." ++ key ++ " " ++ ((h.get? "sql").getD .null).render
+        confirm := "dbt sends this SQL when it loads the seed; it was not analysed. A model that reads the seed is outside the supported range. To be confirmed outside Flowtract for every other table: the SQL changes no table that the verified table is computed from." }))
+
 /-- 意味: マニフェストから作る、ノードを読むときの文脈。 -/
 def contextOf (m : Json) : Context :=
   let names := nodeNames m
@@ -1554,21 +1726,24 @@ def contextOf (m : Json) : Context :=
         fun kv => (idOf kv.2, dependsOn kv.2)
     badSources := ((entries m "sources").filter fun kv => !(problemsOfSource names kv.2).isEmpty).map
       fun kv => (sourceName names kv.2, problemsOfSource names kv.2)
+    badSeeds := ((entries m "nodes").filter fun kv => isSeed kv.2 && !(problemsOfSeed kv.2).isEmpty).map
+      fun kv => (nameOf "alias" kv.2, problemsOfSeed kv.2)
     custom := customAllowed m
     sourceTexts := (entries m "sources").filterMap fun kv =>
       if names.contains (nameOf "identifier" kv.2) then none
       else (kv.2.getStr? "relation_name").map (·, nameOf "identifier" kv.2) }
 
-/-- 意味: マニフェストから読み取ったノードの一覧。`nodes` の要素、補助の節の要素の順。 -/
+/-- 意味: マニフェストから読み取ったノードの一覧。シードを除く `nodes` の要素、補助の節の要素の順。シードは入力テーブルである（`sources`）。 -/
 def nodes (m : Json) (inc fr : Option Json) : List RawNode :=
   let ctx := contextOf m
-  (entries m "nodes").map (fun kv => modelNode ctx inc fr kv.2) ++
+  ((entries m "nodes").filter fun kv => !isSeed kv.2).map (fun kv => modelNode ctx inc fr kv.2) ++
     auxSections.flatMap fun sec => (entries m sec).map fun kv => auxNode ctx sec kv.2
 
-/-- 意味: マニフェストから読み取った、宣言されたソースの名前（`sourceName`）の一覧。 -/
+/-- 意味: マニフェストから読み取った入力テーブルの名前の一覧。宣言されたソース（`sourceName`）と、シード。 -/
 def sources (m : Json) : List String :=
   let names := nodeNames m
-  (entries m "sources").map fun kv => sourceName names kv.2
+  (entries m "sources").map (fun kv => sourceName names kv.2) ++
+    ((entries m "nodes").filter fun kv => isSeed kv.2).map fun kv => nameOf "alias" kv.2
 
 /-- The declared columns of a node, in the order in which the manifest lists them.
 
@@ -1610,6 +1785,9 @@ def manifestProblems (label : String) (m : Json) : List String :=
       shapeProblems (configFields (kindOf kv.2)) (label ++ " node " ++ kv.1 ++ " config")
         (configOf kv.2) ++
       blankCode label kv
+    else if isSeed kv.2 then
+      shapeProblems seedFields (label ++ " node " ++ kv.1) kv.2 ++
+      shapeProblems seedConfigFields (label ++ " node " ++ kv.1 ++ " config") (configOf kv.2)
     else
       shapeProblems
         [ { key := "unique_id", cls := .read, shape := isStr, required := true },
@@ -2002,13 +2180,14 @@ def modelWarnings (custom : Bool) (e : Json) : List Warning :=
       confirm := "dbt does not run a hook with transaction: false for a table, a view or an incremental model on BigQuery. To be confirmed outside Flowtract: nothing depends on this SQL having been run."
       node := nameOf "alias" e })
 
-/-- 意味: モデルとソースごとの警告。`rr` は、作成の状態の `run_results.json`。 -/
+/-- 意味: モデル、ソース、シードごとの警告。`rr` は、作成の状態の `run_results.json`。 -/
 def nodeWarnings (m : Json) (rr : Option Json) : List Warning :=
   ((entries m "nodes").filter fun kv => supportedNodeKind (kindOf kv.2)).flatMap
     (fun kv => modelWarnings (customAllowed m) kv.2) ++
-  (((entries m "sources").flatMap fun kv =>
+  ((((entries m "sources").flatMap fun kv =>
     settingWarnings (nameOf "identifier" kv.2) (premisesIn sourceFields "" kv.2)) ++
-  pointerWarnings m rr)
+  pointerWarnings m rr) ++
+  ((entries m "nodes").filter fun kv => isSeed kv.2).flatMap fun kv => seedWarnings kv.2)
 
 /-- 意味: この読み取りの警告。ツールの版が調べた版でないこと、組み込みのマクロに取って代わりうる
 マクロ（`macroWarnings`）、本文が全件更新の指定に依存しうること（`flagWarnings`）、設定が伴う確認する
@@ -2065,13 +2244,14 @@ def read (c : Compiled) (i f : Option Compiled) : Reading :=
     versionConfirmed := confirmedVersions.contains (version m)
     malformed := malformed c i f
     unsupported := unsupported m
-    info := (entries m "nodes").map (fun kv =>
+    info := ((entries m "nodes").filter fun kv => !isSeed kv.2).map (fun kv =>
         { name := nameOf "alias" kv.2, id := kv.1, columns := some (columnsOf kv.2)
           settings := if supportedNodeKind (kindOf kv.2) then modelSettings (customAllowed m) kv.2 else [] }) ++
       auxSections.flatMap fun sec => (entries m sec).map fun kv => { name := idOf kv.2, id := kv.1, columns := none }
     sameBranches := sameBranches m inc
     notes := notes m inc fr
-    warnings := warnings m fr c.runResults }
+    warnings := warnings m fr c.runResults
+    fileTables := seedTables m }
 
 /-! ## What the rule guarantees -/
 
@@ -2241,11 +2421,11 @@ theorem changed_config_unsupported (ctx : Context) (inc fr : Option Json) (e o :
       List.flatMap_eq_nil_iff.1 hdecl.1.2 o (by simp [ho])
     exact key _ (List.append_eq_nil_iff.1 h1).2
 
-/-- 題名: dbt のマニフェストのどのモデルも、作成のクエリ・依存先・増分クエリ・全件更新のクエリ・更新の宣言を、それぞれのコンパイル結果に書かれたとおりに持つノードとして読み取られる
+/-- 題名: dbt のマニフェストの、シードでないどの要素も、作成のクエリ・依存先・増分クエリ・全件更新のクエリ・更新の宣言を、それぞれのコンパイル結果に書かれたとおりに持つノードとして読み取られる
 
 **Every node of the manifest is read, and what is read is what is written** (with an enforced
 contract: inside the selection of the columns of the contract, as dbt sends it, `sentQuery`). For each
-entry of `nodes` of the creation compile result the reading has a node whose creation
+entry of `nodes` of the creation compile result that is no seed (`seed_read` is about the seeds) the reading has a node whose creation
 query is the entry's `compiled_code`, whose declared dependencies are its
 `depends_on.nodes` and the sources its code names (`modelDeps`), and — if it is carried as an incremental node — whose incremental
 query is the `compiled_code` of the same node in the compile result of the incremental
@@ -2254,7 +2434,7 @@ result of the explicit full refresh unless the model is declared never to be reb
 creation query is never used in the place of either), and whose update is what the mapping
 rule gives for `incremental_strategy` and `unique_key`.
 
-**作成の状態のマニフェストの `nodes` のどの要素についても、読み取り結果にノードがあり、その作成の
+**作成の状態のマニフェストの `nodes` の、シードでないどの要素についても、読み取り結果にノードがあり、その作成の
 クエリは要素の `compiled_code` そのもの（契約を強制するときは、それを契約の列を選ぶ形に包んだもの）、宣言された依存先は `depends_on.nodes` を名前に直した
 ものと、増分更新のモデルのコードに書かれているソース（`modelDeps`）である。** 種別は、要素が増分更新のモデルでなければ、要素が宣言する種別そのものである。増分
 更新のノードとして読み取られたなら、増分クエリは、増分の状態のコンパイル結果の同じノードの
@@ -2273,7 +2453,7 @@ rule gives for `incremental_strategy` and `unique_key`.
 * `n` — 対応する、読み取ったノード。例: 読み取った `flowtract-fixture.mart.orders_current`
 * `inc` — そのノードの増分更新の宣言。例: キー `order_id` の宣言 -/
 theorem node_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m)
-    (id : String) (e : Json) (he : (id, e) ∈ entries m "nodes") :
+    (id : String) (e : Json) (he : (id, e) ∈ entries m "nodes") (hs : isSeed e = false) :
     ∃ n ∈ (read c i f).extraction.content.nodes,
       n.name = nameOf "alias" e ∧
       n.kind = nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) e ∧
@@ -2293,7 +2473,7 @@ theorem node_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.mani
     fun hne => ?_, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
   · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest))
     rw [hm]
-    exact List.mem_append_left _ (List.mem_map.2 ⟨(id, e), he, rfl⟩)
+    exact List.mem_append_left _ (List.mem_map.2 ⟨(id, e), List.mem_filter.2 ⟨he, by simp [hs]⟩, rfl⟩)
   · show nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) e = kindOf e
     simp [nodeKind, hne]
   · have hk' : nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) e ≠ .incremental := hk
@@ -2465,12 +2645,12 @@ theorem flag_dependence_warned (c : Compiled) (i f : Option Compiled) (m : Json)
 /-- 題名: dbt のマニフェストの補助の節の要素は名前と依存先を保った対応範囲外のノードとして、ソースは宣言されたソースとして、どれも読み取られる
 
 **Every entry of the other sections and every source of the manifest is read.**
-Together with `node_read`: no entry of the sections the rules read is dropped.
+Together with `node_read` and `seed_read`: no entry of the sections the rules read is dropped.
 
 **作成の状態のマニフェストの補助の節（`exposures`、`unit_tests` など）のどの要素についても、
 読み取り結果に、その識別名と宣言された依存先を持つノードがあり（種別は「その他」で、対応している
 ノードになることはない）、`sources` のどの要素の名前（`sourceName`）も、宣言されたソースにある。** `node_read` と
-合わせて、規則が読む節のどの要素も落とさない。これら以外の節（規則が知らない最上位のキー）がある
+`seed_read` を合わせて、規則が読む節のどの要素も落とさない。これら以外の節（規則が知らない最上位のキー）がある
 マニフェストは、成果物の全体が対応範囲の外になる。
 
 変数:
@@ -2495,8 +2675,37 @@ theorem entries_read (c : Compiled) (i f : Option Compiled) (m : Json)
       (List.mem_flatMap.2 ⟨sec, hsec, List.mem_map.2 ⟨kv, hkv, rfl⟩⟩)
   · show _ ∈ sources (c.manifest.getD (.obj []))
     rw [hm]
-    show _ ∈ (entries m "sources").map fun kv => sourceName (nodeNames m) kv.2
-    exact List.mem_map.2 ⟨kv, hkv, rfl⟩
+    exact List.mem_append_left _ (List.mem_map.2 ⟨kv, hkv, rfl⟩)
+
+/-- 題名: dbt のどのシードも、宣言されたソースとして読み取られ、成果物に書かれた型とともに伝わり、読み込みについて外で確認する事実が必ず警告に挙がる
+
+**A seed is an input, never silently one.** Its name is among the external inputs, what the artifact says about its
+columns is handed on (`Translate.step_seed_declared` compares it with the declared schema), and the fact about its load is
+listed. The rows of the file are not read.
+
+変数:
+* `c` — 作成の状態のコンパイル結果。例: `--compiled` で指定したディレクトリの内容
+* `i`、`f` — 増分の状態のもの、全件更新のもの（あれば）。例: 無し
+* `m` — `c` のマニフェスト。例: `manifest.json` の値
+* `kv` — `nodes` の要素（識別名と値）。例: シード `country_names`
+* `w` — その警告。例: 種類 `seed_load` の警告 -/
+theorem seed_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m)
+    (kv : String × Json) (hkv : kv ∈ entries m "nodes") (hs : isSeed kv.2 = true) :
+    nameOf "alias" kv.2 ∈ (read c i f).extraction.content.sources ∧
+      seedTable kv.2 ∈ (read c i f).fileTables ∧ (seedTable kv.2).name = nameOf "alias" kv.2 ∧
+      ∃ w ∈ (read c i f).warnings, w.code = "seed_load" ∧ w.node = nameOf "alias" kv.2 ∧ w.confirm = seedPremise kv.2 := by
+  have hk : kv ∈ (entries m "nodes").filter fun kv => isSeed kv.2 := List.mem_filter.2 ⟨hkv, hs⟩
+  refine ⟨?_, ?_, rfl, seedLoad kv.2, ?_, rfl, rfl, rfl⟩
+  · show _ ∈ sources (c.manifest.getD (.obj []))
+    rw [hm]
+    exact List.mem_append_right _ (List.mem_map.2 ⟨kv, hk, rfl⟩)
+  · show _ ∈ seedTables (c.manifest.getD (.obj []))
+    rw [hm]
+    exact List.mem_map.2 ⟨kv, hk, rfl⟩
+  · show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
+    rw [hm]
+    exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
+      (List.mem_flatMap.2 ⟨kv, hk, List.mem_cons_self⟩)))
 
 /-- 題名: dbt の実行記録が --empty を偽と記録していない・compile の実行でない・マニフェストと別の実行のもの・確かめる引数に受け付けない値を持つ、のいずれかなら、その検査は欠陥を挙げる
 
@@ -2830,7 +3039,7 @@ theorem source_of_node_unsupported (m : Json) (inc fr : Option Json) (e s : Json
       ((entries m "sources").filter fun kv => !(problemsOfSource (nodeNames m) kv.2).isEmpty).map
         fun kv => (sourceName (nodeNames m) kv.2, problemsOfSource (nodeNames m) kv.2) := rfl
   have h1 : ((contextOf m).badSources.lookup (sourceName (nodeNames m) s)).getD [] = [] :=
-    List.flatMap_eq_nil_iff.1 hnil _ hd
+    (List.append_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 hnil _ hd)).1
   have hp : problemsOfSource (nodeNames m) s ≠ [] := by simp [problemsOfSource, hn]
   have hmem : (sourceName (nodeNames m) s, problemsOfSource (nodeNames m) s) ∈ (contextOf m).badSources := by
     rw [hb]
@@ -2840,6 +3049,38 @@ theorem source_of_node_unsupported (m : Json) (inc fr : Option Json) (e s : Json
   rw [hb] at hrm
   obtain ⟨kv, hkv, heq⟩ := List.mem_map.1 hrm
   have h2 : problemsOfSource (nodeNames m) kv.2 = r := congrArg Prod.snd heq
+  have h3 : r = [] := h1
+  have h4 := (List.mem_filter.1 hkv).2
+  simp [h2, h3] at h4
+
+/-- 題名: 規則に合わないシード（知らないキー、対応していない設定、読み込みの前後の SQL など）に依存する dbt のモデルは、対応範囲外の理由を持つ
+
+読まないモデルには影響せず、成果物の全体も拒否しない。
+
+変数:
+* `m` — 作成の状態のマニフェスト。例: `manifest.json` の値
+* `inc` — 増分の状態のマニフェスト（あれば）。例: 無し
+* `fr` — 全件更新のマニフェスト（あれば）。例: 無し
+* `e` — `nodes` の要素。例: `ref('country_names')` を読むモデル
+* `s` — シードの要素。例: `post-hook` を持つ `country_names`
+* `id` — その識別名。例: `seed.shop.country_names` -/
+theorem seed_problem_unsupported (m : Json) (inc fr : Option Json) (e s : Json) (id : String)
+    (hs : (id, s) ∈ entries m "nodes") (hk : isSeed s = true) (hp : problemsOfSeed s ≠ [])
+    (hd : nameOf "alias" s ∈ modelDeps (contextOf m) inc fr e) : (modelNode (contextOf m) inc fr e).unsupported ≠ [] := by
+  refine unwritable_setting_unsupported _ inc fr e (.inr fun hnil => ?_)
+  have hb : (contextOf m).badSeeds =
+      ((entries m "nodes").filter fun kv => isSeed kv.2 && !(problemsOfSeed kv.2).isEmpty).map
+        fun kv => (nameOf "alias" kv.2, problemsOfSeed kv.2) := rfl
+  have h1 : ((contextOf m).badSeeds.lookup (nameOf "alias" s)).getD [] = [] :=
+    (List.append_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 hnil _ hd)).2
+  have hmem : (nameOf "alias" s, problemsOfSeed s) ∈ (contextOf m).badSeeds := by
+    rw [hb]
+    exact List.mem_map.2 ⟨(id, s), List.mem_filter.2 ⟨hs, by simpa [hk] using hp⟩, rfl⟩
+  obtain ⟨r, hr, hrm⟩ := lookup_of_mem _ _ hmem
+  rw [hr] at h1
+  rw [hb] at hrm
+  obtain ⟨kv, hkv, heq⟩ := List.mem_map.1 hrm
+  have h2 : problemsOfSeed kv.2 = r := congrArg Prod.snd heq
   have h3 : r = [] := h1
   have h4 := (List.mem_filter.1 hkv).2
   simp [h2, h3] at h4

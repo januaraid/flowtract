@@ -803,7 +803,7 @@ def requirements : List Entry := [
             who := "上流のテーブルの定義を消したデータ開発者"
             situation := "下流のテーブルの宣言には、消したテーブルへの依存が残っている"
             wants := "無いはずの上流を抱えたまま検証に進まず、宣言を直す" }
-          outOfScope := "操作・シード・テストなど、それ以外の種別のノードには SQL を求めない。種別そのものが、対応範囲の外にある理由になる（REQ-31）。" }, statements := [``Flowtract.Adapter.missing_sql_rejected, ``Flowtract.Adapter.dangling_dependency_rejected] },
+          outOfScope := "操作・スナップショット・テストなど、それ以外の種別のノードには SQL を求めない。種別そのものが、対応範囲の外にある理由になる（REQ-31）。" }, statements := [``Flowtract.Adapter.missing_sql_rejected, ``Flowtract.Adapter.dangling_dependency_rejected] },
       { title := "依存閉包の検査に通ったなら、閉包は最終テーブルから到達できる上流とちょうど一致し（不足も余分も無い）、循環・曖昧さが無い",
         description := {
           summary := "検査に通った閉包は、最終テーブルが依存をたどって必要とするものを過不足なく含み、依存の循環も、どれを指すか曖昧な参照も、名前の重複も無い。"
@@ -897,7 +897,7 @@ def requirements : List Entry := [
             .heading "Dataform",
             "文書の tables のどの要素についてもノードがあり、作成のクエリは query、増分クエリは incrementalQuery そのものである。依存先は dependencyTargets からアサーションと単体テストを除いたもので、無効にされていないアサーションは、順序だけの依存として別に持つ（単体テストと無効にされたアサーションは、ふつうの実行で動かず、何も止めない）。何も送らない無効な操作（disabled が真で、hasOutput を宣言していないもの）はノードにせず、それに依存するアクションが、その依存先を引き継ぐ。ほかの operations と assertions のどの要素についても、名前と依存先を持つノードがあり（対応しているノードにはならない。操作の依存先も、順序だけのものを分ける）、notebooks・dataPreparations・propertyGraphs の、target から名前が決まる要素についても同じである。declarations のどの要素も宣言されたソースにある。増分テーブルは、全件更新のクエリを別に持たない（全件更新は作成のクエリを使う）。",
             .heading "dbt",
-            "作成の状態のマニフェストの nodes のどの要素についてもノードがあり、作成のクエリはその compiled_code（テーブルか増分更新のノードで、契約が強制されていれば、dbt と同じく、宣言された列をこの順で選ぶ問い合わせで包んだもの）、依存先は depends_on.nodes を名前に直したもの（一時的なモデルは、その依存先に置き換える）に、増分更新のモデルでは、どれかのコンパイル結果のコードに（注釈と文字列リテラルの外で）名前が書かれている、宣言されたソースを加えたもの、増分更新のノードとして読み取られたなら、増分クエリは増分の状態のマニフェストの同じノードの compiled_code そのものである。全件更新のクエリは、全件更新のコンパイル結果の同じノードの compiled_code を作成のクエリと同じに扱ったもので、作り直さないと宣言されたモデルでは「なし」である（node_read）。補助の節（exposures、unit_tests など）のどの要素についてもノードがあり、sources のどの要素も宣言されたソースにある。同じプロジェクトのノードが作るテーブルを指すソースは、そのノードと取り違えないように識別名（unique_id）で運び、それを読むモデルだけを対応範囲外とする。",
+            "作成の状態のマニフェストの nodes の、シードでないどの要素についてもノードがあり（シードは入力テーブルとして読む。この要件の別の条件）、作成のクエリはその compiled_code（テーブルか増分更新のノードで、契約が強制されていれば、dbt と同じく、宣言された列をこの順で選ぶ問い合わせで包んだもの）、依存先は depends_on.nodes を名前に直したもの（一時的なモデルは、その依存先に置き換える）に、増分更新のモデルでは、どれかのコンパイル結果のコードに（注釈と文字列リテラルの外で）名前が書かれている、宣言されたソースを加えたもの、増分更新のノードとして読み取られたなら、増分クエリは増分の状態のマニフェストの同じノードの compiled_code そのものである。全件更新のクエリは、全件更新のコンパイル結果の同じノードの compiled_code を作成のクエリと同じに扱ったもので、作り直さないと宣言されたモデルでは「なし」である（node_read）。補助の節（exposures、unit_tests など）のどの要素についてもノードがあり、sources のどの要素も宣言されたソースにある。同じプロジェクトのノードが作るテーブルを指すソースは、そのノードと取り違えないように識別名（unique_id）で運び、それを読むモデルだけを対応範囲外とする。",
             .heading "共通",
             "更新は、書かれた方式とキーに対応づけの規則（REQ-32）を当て、更新の文を変えるほかの設定を反映したものである。更新の文を書くのに要る宣言（方式、キー、条件、分割、更新する列）も、ノードに付ける。"]
           trust := "4 つの命題（table_read、actions_read、node_read、entries_read）は、読み取りの規則の定義が、成果物の JSON の値の要素ごとに何を読むかを述べる。成果物のキーの意味の取り方（どのキーが作成のクエリか、など）が正しいことの保証ではない（信頼境界）。" }, statements := [``Flowtract.Adapter.Dataform.table_read, ``Flowtract.Adapter.Dataform.actions_read, ``Flowtract.Adapter.Dataform.step_disabled, ``Flowtract.Adapter.Dataform.steps_handed_over, ``Flowtract.Adapter.Dbt.node_read, ``Flowtract.Adapter.Dbt.entries_read] },
@@ -1062,9 +1062,23 @@ def requirements : List Entry := [
             situation := "マニフェストの形式の版は同じで、dbt の版の番号だけが変わった"
             wants := "Flowtract の更新を待たずに、同じように読み取れる" }
           technical := "使えない理由が無く、対応している種別のモデルの設定と列の記述に知らないキーの無いコンパイル結果について、どのマニフェストの版の値も、数字を含むほかの同じ値に変えると、使えない理由は無いままで、対応範囲外のものも、読み取ったノードとソースも変わらない。コンパイル結果どうしの dbt の版が違うとき、形式の版（マニフェスト v12、run-results v6）が違うときは、番号の値とは別の理由で、使えないとする。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。調べた版では、それが dbt の設定でないと分かるので、名前を挙げた警告とともに受け入れる。調べていない版では、新しい設定かもしれず、成果物からは見分けられないので、そのノードを対応範囲外とする。知らないキーのあるモデルでも、版の値を変えて変わるのは、理由の一覧だけで、加わる理由はどれも知らないキーを場所と値とともに挙げる（version_changes_only_unknown_keys）。"
-          limits := "知らないキーが一つも無いときに読み取りの全体が変わらないことは、作成の状態のマニフェストにある、対応している種別のどのモデルにも知らないキーが無い場合についてだけ述べる。テストやシードなど、ほかの種別の要素のキーは問わない。知らないキーがある場合については、モデルごとに、断る理由に加わりうるのがそのキーだけであることを述べる。"
+          limits := "知らないキーが一つも無いときに読み取りの全体が変わらないことは、作成の状態のマニフェストにある、対応している種別のどのモデルにも知らないキーが無い場合についてだけ述べる。テストなど、ほかの種別の要素のキーは問わない。シードの知らないキーは、どの版でも、そのシードを読むモデルを断る理由になる。知らないキーがある場合については、モデルごとに、断る理由に加わりうるのがそのキーだけであることを述べる。"
           implementation := "確かめた版でなければ、警告が付く（この要件の別の条件）。" },
-        statements := [``Flowtract.Adapter.Dbt.version_alone_accepted, ``Flowtract.Adapter.Dbt.version_changes_only_unknown_keys] }],
+        statements := [``Flowtract.Adapter.Dbt.version_alone_accepted, ``Flowtract.Adapter.Dbt.version_changes_only_unknown_keys] },
+      { title := "dbt のシードは、スキーマを宣言する入力テーブルとして扱う。宣言が成果物と食い違えば変換を渡さず、行がファイルから読み込まれたものであることを、必ず、外で確認する事実として挙げる",
+        description := {
+          summary := "シードは、dbt が CSV のファイルから行を読み込むテーブルで、検証する SQL が無い。それを読むテーブルは、ソースを読むテーブルと同じように検証でき、ファイルの内容について頼ることは、要件の前提として書く。"
+          scene := some {
+            who := "国の名前の一覧をシードで管理しているデータ開発者"
+            situation := "売上のテーブルが、その一覧と結合している"
+            wants := "シードがあるために検証を諦めることも、ファイルの内容を確かめたと思い違いすることもなく、売上のテーブルを検証する" }
+          technical := [.list [
+            "どのシードも、宣言されたソースの一覧に名前があり、読み込みについての警告（種類は seed_load）がある（seed_read）。その警告は、シードを読む対象の変換に必ず載る（step_input_warned）。名前で読まず、ワイルドカードテーブルを通してだけ読むシードは、別の警告（wildcard_covers_seed）に必ず挙がる（step_covered_seed_warned）。",
+            "変換が渡されたなら、読むシードの宣言に、NULL を許さない列は無く、column_types に同じ名前で書かれた列の型は宣言の型と同じである（step_seed_declared）。",
+            "知らない設定や、読み込みの前後の SQL を持つシードに依存するモデルは、対応範囲外とする（seed_problem_unsupported）。"]]
+          limits := "ファイルは読まない。ファイルの行、dbt が推測した型、読み込んだ時期は、外で確認する。"
+          trust := "調べた版の dbt と dbt-bigquery の、シードの読み込み方と設定の効き方。" },
+        statements := [``Flowtract.Adapter.Dbt.seed_read, ``Flowtract.Translate.step_seed_declared, ``Flowtract.Translate.step_input_warned, ``Flowtract.Translate.step_covered_seed_warned, ``Flowtract.Adapter.Dbt.seed_problem_unsupported] }],
     theorems := [``Flowtract.versionOk_iff, ``Flowtract.Adapter.find_by_name, ``Flowtract.Examples.Interface.incremental_declaration_required, ``Flowtract.Examples.Interface.extraction_accepted, ``Flowtract.Adapter.problems_eq_nil_iff, ``Flowtract.Adapter.toGraph_edge, ``Flowtract.Adapter.candidates_toGraph, ``Flowtract.Adapter.combinationOutcome_kind, ``Flowtract.Adapter.judgeTarget_kind, ``Flowtract.Adapter.judge_kind, ``Flowtract.Adapter.readAnswer_kind, ``Flowtract.Examples.Interface.cycle_rejected, ``Flowtract.Examples.Interface.read_outcomes, ``Flowtract.Adapter.Dbt.nodeKind_supported, ``Flowtract.Adapter.Dbt.runProblems_ne_nil, ``Flowtract.Adapter.Dbt.flag_dependent_unsupported, ``Flowtract.Adapter.Dbt.changed_rendering_unsupported, ``Flowtract.Adapter.Dbt.changed_config_unsupported, ``Flowtract.Adapter.Dbt.source_of_node_unsupported, ``Flowtract.Adapter.Dbt.runProblems_flag, ``Flowtract.Adapter.Dbt.runProblems_noflag, ``Flowtract.Adapter.Dbt.flag_dependence_warned, ``Flowtract.verify_sound] },
   { id := "REQ-07",
     title := "SQL を証明の対象である形式モデルに変換しても、SQL の意味と型が変わらない",

@@ -33,7 +33,7 @@ This module is what is common to the frameworks:
   incremental one), a declaration of an update on a node that is not incremental, and
   declared dependencies that cannot be ordered — a dependency cycle (`normalize_ok_iff`,
   `incomplete_incremental_rejected`, `dependencyOrder_sound`, `normalize_acyclic`). A node
-  of another kind (an operation, a seed, a test, …) needs no SQL: it is carried so that
+  of another kind (an operation, a snapshot, a test, …) needs no SQL: it is carried so that
   nothing a table depends on is dropped, and is never supported.
 * The digest of a node covers its whole definition: its kind, the creation query, the
   declaration of the update with both the declaration as written and the mapped update,

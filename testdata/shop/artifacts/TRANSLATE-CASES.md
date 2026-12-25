@@ -67,7 +67,7 @@ of the framework (`dataform/flowtract`, `dbt/flowtract`) as `--project`.
 | `real/dbt` | `flowtract-fixture.mart.orders_via_ephemeral` | unsupported (4) |
 | `real/dbt` | `flowtract-fixture.mart.orders_with_hooks` | unsupported (4) |
 | `real/dbt` | `flowtract-fixture.mart.orders_snapshot` | unsupported (4) |
-| `real/dbt` | `flowtract-fixture.raw.country_names` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.raw.country_names` | unusable input (3) |
 | `real/dbt` | `operation.shop.shop-on-run-start-0` | unsupported (4) |
 | `real/dbt` | `operation.shop.shop-on-run-end-0` | unsupported (4) |
 | `real/dbt` | `test.shop.unique_orders_merge_columns_order_id.2155999efe` | unsupported (4) |

@@ -92,7 +92,7 @@ def judgeTarget (e : Content) (same : List String) (target : String) : Cli.Outco
   | .ok x =>
     match targetClosure t order x with
     | none =>
-      (.input (.artifact ("target " ++ x ++ " is a declared source, not a node of the pipeline")), none)
+      (.input (.artifact ("target " ++ x ++ " is an external input (a declared source, or a dbt seed, whose rows are loaded from a file), not a node of the pipeline: there is no SQL to verify. Name a table that reads it, and state what is needed of its rows as an assumption")), none)
     | some C =>
       match closureMissing t C with
       | m :: _ => (.input (.artifact (Adapter.missingResultMessage x m)), none)
@@ -282,6 +282,7 @@ def fixed (s : Shared) (i : StepInput) : M Fixed := do
   let nodes ← closureNodes s.nodes tr.closure
   Translate.checkKinds nodes
   let sqls ← Translate.nodeSqls nodes
+  Translate.checkSeeds report.reading.fileTables sources
   pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
 
 /-- 意味: 依存グラフのノードを名前で引く。SQL が挙げるテーブルは、表 `listed` から。定義の識別値は検査に要らないので、空にする。 -/

@@ -40,6 +40,8 @@ structure FixedFacts (sha : ByteArray → String) (i : StepInput) (f : Fixed) : 
   nodes : ∀ x ∈ f.static.sqls, x.1 ∈ f.static.content.nodes ∧ x.1.compiledSql = some x.2 ∧ (x.1.kind = .view → plainView x.1 = true)
   /-- No table of the closure is one of the tables a wildcard table of the closure stands for. -/
   apart : ∀ t ∈ f.static.sources, ∀ n ∈ f.static.tr.closure, t.covers n = false
+  /-- The declaration of a seed says nothing the artifact contradicts. -/
+  seeds : ∀ x ∈ f.static.report.reading.fileTables, ∀ t ∈ f.static.sources, t.table = x.name → seedFault? x t = none
 
 theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f := by
   unfold fixed at h
@@ -54,13 +56,14 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
   obtain ⟨nodes, hnodes, h⟩ := bind_ok h
   obtain ⟨⟨⟩, hkinds, h⟩ := bind_ok h
   obtain ⟨sqls, hsqls, h⟩ := bind_ok h
+  obtain ⟨⟨⟩, hseeds, h⟩ := bind_ok h
   cases h
   obtain ⟨h1, h2, h3⟩ := targetReading_ok hread
   have hfst : sqls.map (·.1) = nodes := by
     have := mapM_map_eq _ (fun n : RawNode => n) (fun x : RawNode × String => x.1)
       (fun x y hxy => by split at hxy <;> cases hxy; rfl) nodes sqls hsqls
     simpa using this
-  refine ⟨h1, h2, h3, hcs, fun n hn => ?_, ?_, ?_, ?_, checkWildcards_ok hwild⟩
+  refine ⟨h1, h2, h3, hcs, fun n hn => ?_, ?_, ?_, ?_, checkWildcards_ok hwild, checkSeeds_ok hseeds⟩
   · obtain ⟨h1, h2⟩ := List.mem_filter.1 hn
     simp only [Bool.and_eq_true] at h2
     exact ⟨h1, h2.1⟩
@@ -1369,6 +1372,79 @@ theorem step_reads_declared : ∃ rep cs, i.reading.report = some rep ∧ contra
   refine ⟨rep, cs, h2, h4, fun n hn' => ?_⟩
   obtain ⟨raw, a1, -, -, a2, -, -, -, a7, sql, tables, moved, -, -, a5, a6, a8⟩ := hn n hn'
   exact ⟨raw, a1, a2, a7, fun t ht => a6 t (a5 t ht), fun t ht => ⟨(a8 t ht).1, or_assoc.1 (a8 t ht).2⟩⟩
+
+/-- 題名: 変換が渡されたなら、読むシードの宣言は、成果物に書かれたことと食い違わない
+
+NULL を許さない列や、ファイルが持てない形の列は無く、`column_types` に同じ名前で書かれた列の型は、宣言の型と同じである。
+
+述べていないこと: ファイルの列や行。`column_types` に書かれていない列の型（dbt が推測する）。これらは、シードの読み込みについての警告が確認を求める
+（`Adapter.Dbt.seed_read`、`step_input_warned`）。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `x` — ファイルから読み込まれるテーブル。例: `raw.country_names`
+* `t` — 変換が使う、入力テーブルの宣言 -/
+theorem step_seed_declared : ∃ rep, i.reading.report = some rep ∧
+    ∀ x ∈ rep.reading.fileTables, ∀ t ∈ d.inputs, t.table = x.name → seedFault? x t = none := by
+  obtain ⟨f, ds, me, hf, -, -, -, -, h2, -⟩ := run_facts (step_done h)
+  exact ⟨_, hf.report, fun x hx t ht he => hf.seeds x hx t (by rw [← h2]; exact ht) he⟩
+
+/-- 題名: 読み取りの警告のうち、渡された変換の入力テーブルについてのものは、すべて変換に載る
+
+シードの読み込みについて外で確認する事実も、ここに含まれるので、シードを読む変換から落ちることは無い。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `w` — 読み取りの警告。例: シード `raw.country_names` の読み込みについてのもの -/
+theorem step_input_warned : ∃ rep, i.reading.report = some rep ∧
+    ∀ w ∈ rep.reading.warnings, w.node ∈ d.inputs.map (·.table) → w ∈ d.warnings := by
+  obtain ⟨f, p, cl, hfix, rfl, -⟩ := run_assembled (step_done h)
+  have hf := fixed_facts hfix
+  refine ⟨_, hf.report, fun w hw hn => ?_⟩
+  have hn' : w.node ∈ f.static.sources.map (·.table) := hn
+  rw [hf.sources] at hn'
+  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_filter.2 ⟨hw, ?_⟩))
+  simp [(List.mem_filter.1 hn').1]
+
+/-- 題名: 渡された変換が読むワイルドカードテーブルに名前の合うシードは、名前で読まないものも、すべて警告に挙がる
+
+ワイルドカードテーブルの行には、名前の合うシードの行も含まれるので、その読み込みの時期と行を、外で確認する。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `x` — ファイルから読み込まれるテーブル。例: `raw.events_old`
+* `t` — 変換が使う、入力テーブルの宣言。例: `raw.events_*`
+* `w` — その警告。例: 種類 `wildcard_covers_seed` の警告 -/
+theorem step_covered_seed_warned : ∃ rep, i.reading.report = some rep ∧
+    ∀ x ∈ rep.reading.fileTables, x.name ∉ d.inputs.map (·.table) → ∀ t ∈ d.inputs, t.covers x.name = true →
+      ∃ w ∈ d.warnings, w.code = "wildcard_covers_seed" ∧ w.node = x.name := by
+  obtain ⟨f, p, cl, hfix, rfl, -⟩ := run_assembled (step_done h)
+  have hf := fixed_facts hfix
+  refine ⟨_, hf.report, fun x hx hn t ht hc => ?_⟩
+  have hn' : x.name ∉ f.static.sources.map (·.table) := hn
+  have ht' : t ∈ f.static.sources := ht
+  have h1 : f.static.sources.any (fun s => s.table == x.name) = false := by
+    cases hb : f.static.sources.any (fun s => s.table == x.name) with
+    | false => rfl
+    | true =>
+      obtain ⟨s, hs, e⟩ := List.any_eq_true.1 hb
+      exact absurd (List.mem_map.2 ⟨s, hs, eq_of_beq e⟩) hn'
+  have h2 : f.static.sources.any (fun s => s.covers x.name) = true := List.any_eq_true.2 ⟨t, ht', hc⟩
+  refine ⟨_, List.mem_append_left _ (List.mem_append_right _
+    (List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, ?_⟩, rfl⟩)), rfl, rfl⟩
+  simp [h1, h2]
 
 /-- 題名: 渡された変換の対象とノードは、成果物の読み取りが決めた対象とその依存閉包で、依存先が先に並び、どれも対応範囲の中にある
 

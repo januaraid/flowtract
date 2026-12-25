@@ -171,6 +171,10 @@ reading_phrase coreNodeDependencies (n : Translate.CoreNode) : "{n}の宣言さ�
 reading_phrase coreNodeReads (n : Translate.CoreNode) : "{n}が読むテーブルの名前の一覧" := n.reads
 reading_phrase coreNodeCalls (n : Translate.CoreNode) : "{n}が呼ぶ外部の処理の一覧" := n.calls
 reading_phrase deliveredNodes (d : Translate.Delivered) : "{d}のノードの並び" := d.nodes
+reading_phrase deliveredWarnings (d : Translate.Delivered) : "{d}に載る、読み取りの警告の一覧" := d.warnings
+reading_phrase deliveredInputTables (d : Translate.Delivered) : "{d}が使う入力テーブルの宣言の一覧" := d.inputs
+reading_phrase tableCovers (t : Schema.Table) (n : String) : "{t}がワイルドカードテーブルで、テーブル{n}の行も表すかどうか" := t.covers n
+reading_phrase seedFaultOf (f : Adapter.FileTable) (t : Schema.Table) : "{f}の宣言{t}が成果物に書かれたことと合わないところ（無ければ値なし）" := Translate.seedFault? f t
 reading_phrase deliveredContracts (d : Translate.Delivered) : "{d}で使う契約の一覧" := d.contracts
 reading_phrase deliveredUnused (d : Translate.Delivered) : "{d}で使わない契約の一覧"
   note "プロジェクトにはあるが、閉包のどのノードも相手を呼んでいない契約。" := d.unusedContracts
@@ -238,6 +242,9 @@ reading_names Flowtract.Translate.step_converts : "sha" => "SHA-256の計算", "
 reading_names Flowtract.Translate.step_names : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_layout : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード"
 reading_names Flowtract.Translate.step_reads_declared : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "cs" => "契約の一覧", "raw" => "成果物のノード"
+reading_names Flowtract.Translate.step_seed_declared : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "x" => "ファイルから読み込まれるテーブル", "t" => "入力テーブルの宣言"
+reading_names Flowtract.Translate.step_input_warned : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "w" => "読み取りの警告"
+reading_names Flowtract.Translate.step_covered_seed_warned : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "x" => "ファイルから読み込まれるテーブル", "t" => "入力テーブルの宣言", "w" => "変換の警告"
 reading_names Flowtract.Translate.step_closure_exact : "refs" => "参照の一覧", "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "dg" => "ノードの識別値の計算"
 reading_names Flowtract.Translate.step_preserved : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "post" => "要件の条件", "E'" => "もう一つの実行の世界", "res" => "実行の結果", "t" => "結果のテーブル"
 reading_names Flowtract.Translate.unread_irrelevant : "d" => "渡された変換", "cs" => "契約の一覧", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "F'" => "もう一つの全列の入力テーブル", "res" => "実行の結果"

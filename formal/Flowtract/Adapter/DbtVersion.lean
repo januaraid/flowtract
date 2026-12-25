@@ -615,9 +615,9 @@ theorem version_alone_accepted (c : Compiled) (i f : Option Compiled) (v : Strin
       congr 1
       · refine List.map_congr_left fun kv hkv => ?_
         rw [node_eq]
-        exact custom_eq (contextOf m) _ _ _ kv.2 (hk kv hkv)
+        exact custom_eq (contextOf m) _ _ _ kv.2 (hk kv (List.mem_filter.1 hkv).1)
       · exact flatMap_congr fun sec hs => by rw [ha sec hs]; rfl
     rw [hn]
-    simp only [sources, names_eq, withVersion_entries m v "sources" (by decide)]
+    simp only [sources, names_eq, withVersion_entries m v "sources" (by decide), withVersion_entries m v "nodes" (by decide)]
 
 end Flowtract.Adapter.Dbt

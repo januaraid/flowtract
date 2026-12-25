@@ -53,6 +53,8 @@ reading_names Flowtract.Adapter.Dbt.flag_dependent_unsupported : "ctx" => "読�
 reading_names Flowtract.Adapter.Dbt.changed_rendering_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "o" => "増分実行のコンパイル結果の同じモデル"
 reading_names Flowtract.Adapter.Dbt.changed_config_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "o" => "ほかのコンパイル結果の同じモデル"
 reading_names Flowtract.Adapter.Dbt.source_of_node_unsupported : "m" => "マニフェスト", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "s" => "ソースの要素", "id" => "ソースの識別名"
+reading_names Flowtract.Adapter.Dbt.seed_problem_unsupported : "m" => "マニフェスト", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "s" => "シードの要素", "id" => "シードの識別名"
+reading_names Flowtract.Adapter.Dbt.seed_read : "kv" => "マニフェストのnodesの項目", "m" => "マニフェスト", "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果"
 reading_names Flowtract.Adapter.Dbt.flag_dependence_warned : "kv" => "マニフェストのnodesの項目"
 reading_names Flowtract.Adapter.Dbt.incremental_without_refresh_missing : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "e" => "モデルの要素"
 reading_names Flowtract.Adapter.Dbt.incremental_without_result_missing : "ctx" => "読み取りの文脈", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素"

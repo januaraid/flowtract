@@ -59,7 +59,7 @@
 
 ## 2. 外部入力テーブルのスキーマを Lean で宣言する
 
-パイプラインが読むが作らないテーブル（Dataform の declaration、dbt の source）のスキーマは、Lean で宣言する。Lean が正本であり、JSON などの別の管理の
+パイプラインが読むが作らないテーブル（Dataform の declaration、dbt の source と seed）のスキーマは、Lean で宣言する。Lean が正本であり、JSON などの別の管理の
 仕組みは無い。プロジェクトに、`List Flowtract.Schema.Table` 型の定数を 1 つ書く。`testdata/shop/dataform/flowtract/Shop/Inputs.lean` の例（抜粋）:
 
 ```lean
@@ -94,6 +94,9 @@ end Shop
 - 照合順序（collation）は列にだけ書ける。**STRUCT の中の項目には書く場所が無く、どの項目も照合順序を持たないことが、外部で確かめる前提になる。**
   照合順序つきの項目を持つテーブルは、メタデータからの変換が断る。手で書くときに、照合順序を落として STRING とだけ書いてはならない（検証の結果が、そのテーブルに当てはまらない）。
 - 1 つの宣言を、複数の要件体系から共有できる。
+- **dbt のシード**も、読むなら宣言する。どの列も REQUIRED と書かない（dbt は、どの列も NULL を許すテーブルに読み込む）。`column_types` に書いた型と違う宣言は
+  断られる（3）。Flowtract は CSV のファイルを読まないので、キーの一意性や NULL が無いことなど、行について頼ることは、要件の前提として書く。テーブルの行が
+  ファイルから読み込まれたものであること、dbt が推測した型などは、警告 `seed_load` が確認を求める。名前がワイルドカードテーブルに合うだけのシードは、警告 `wildcard_covers_seed` が挙げる。シードそのものを `--target` に指定することはできない（3）。
 
 `flowtract.toml` の `[catalog]` に、定数の名前を書く:
 

@@ -169,7 +169,7 @@ records the exit code, not by which refusal). The dbt project has no counterpart
 | `models/unsupported/orders_string_key` | a `unique_key` written as a string (`'order_id'`) instead of a list: how NULL keys match then depends on a project flag that no artifact records |
 | `models/unsupported/py_order_counts.py` | a Python model |
 | `models/unsupported/schema.yml` (`unit_tests`) | unit tests with `overrides: macros: is_incremental` |
-| `seeds/country_names.csv` | a seed |
+| `seeds/country_names.csv` | a seed (read as an external input table; it cannot be the target) |
 | `snapshots/orders_snapshot.sql` | a snapshot |
 | `tests/assert_revenue_not_negative.sql` | a singular data test |
 

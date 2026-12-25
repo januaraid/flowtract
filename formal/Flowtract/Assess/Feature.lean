@@ -46,14 +46,14 @@ inductive NodeSort where
   | materializedView
   /-- A Dataform table compiled at run time. -/
   | compiledAtRunTime
-  | snapshot | seed | ephemeral | pythonModel | operation | test | otherSort
+  | snapshot | ephemeral | pythonModel | operation | test | otherSort
   deriving DecidableEq, Repr
 
 namespace NodeSort
 
 def all : List NodeSort :=
   [.table, .view, .incremental, .incrementalIncomplete, .materializedView, .compiledAtRunTime,
-    .snapshot, .seed, .ephemeral, .pythonModel, .operation, .test, .otherSort]
+    .snapshot, .ephemeral, .pythonModel, .operation, .test, .otherSort]
 
 def name : NodeSort → String
   | .table => "table"
@@ -63,7 +63,6 @@ def name : NodeSort → String
   | .materializedView => "materialized view"
   | .compiledAtRunTime => "table compiled at run time"
   | .snapshot => "snapshot"
-  | .seed => "seed"
   | .ephemeral => "ephemeral model"
   | .pythonModel => "python model"
   | .operation => "operation"
@@ -82,7 +81,6 @@ def of (k : Dependency.NodeKind) : NodeSort :=
     else if s = Adapter.Dbt.materializedViewKind then .materializedView
     else if s = Adapter.Dataform.jitKind then .compiledAtRunTime
     else if s = "snapshot" then .snapshot
-    else if s = "seed" then .seed
     else if s = "model/ephemeral/sql" then .ephemeral
     else if s.startsWith "model/" && s.endsWith "/python" then .pythonModel
     else if s = "assertion" ∨ s = "test" ∨ s = "unit_tests" then .test

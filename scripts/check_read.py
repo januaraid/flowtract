@@ -220,10 +220,15 @@ def check_dbt(r, real):
     with_refresh = 0
     by_id = {n["id"]: n for n in report["nodes"]}
     unique = once(report, "id")
-    sources = {k: f"{s['database']}.{s['schema']}.{s['identifier']}" for k, s in mc["sources"].items()}
-    check(sorted(report["sources"]) == sorted(sources.values()), "dbt: sources are the sources of the manifest")
+    # a seed has no SQL: it is an external input, like a source
+    seeds = {k: f"{s['database']}.{s['schema']}.{s['alias']}" for k, s in mc["nodes"].items() if s["resource_type"] == "seed"}
+    sources = {k: f"{s['database']}.{s['schema']}.{s['identifier']}" for k, s in mc["sources"].items()} | seeds
+    check(sorted(report["sources"]) == sorted(sources.values()), "dbt: sources are the sources and the seeds of the manifest")
     with_incremental = 0
     for uid, m in mc["nodes"].items():
+        if uid in seeds:
+            check(uid not in by_id, f"dbt: the seed {uid} is no node of the report")
+            continue
         if not check(uid in unique, f"dbt: {uid} is in the report exactly once"):
             continue
         n = by_id[uid]
@@ -257,7 +262,7 @@ def check_dbt(r, real):
     check(len(hooks) >= 2 and all(h in by_id for h in hooks), "dbt: the on-run hooks of the real artifact arrive as nodes of the report")
     # member order: the nodes of the manifest arrive in the order of the file
     ids = [n["id"] for n in report["nodes"]]
-    check([i for i in ids if i in mc["nodes"]] == list(mc["nodes"]), "dbt: the nodes arrive in the order of the manifest")
+    check([i for i in ids if i in mc["nodes"]] == [i for i in mc["nodes"] if i not in seeds], "dbt: the nodes arrive in the order of the manifest")
     check(any(len(m.get("columns", {})) >= 2 and list(m["columns"]) != sorted(m["columns"]) for m in mc["nodes"].values()),
           "dbt: the fixture has a model whose declared columns are not in alphabetical order (the order check can fail)")
     well_formed_extras("dbt", doc)
