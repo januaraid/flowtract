@@ -102,7 +102,8 @@ end Den.Keeps
 
 /-- 意味: 集計関数が、どの値の上でも失敗しないこと。 -/
 def AggFn.quiet : AggFn → Bool
-  | .countStar | .count | .countDistinct | .min | .max => true
+  | .countStar | .count | .countDistinct | .min | .max | .arrayAgg => true
+  | .of _ a => a.quiet
   | _ => false
 
 /-- 意味: 失敗について示すことが残らない計画であること。式はどれも失敗せず、1 行を返すサブクエリは、形だけから高々 1 行と分かる。 -/
@@ -119,7 +120,8 @@ def Rel.quiet : Rel → Bool
   | _ => false
 
 theorem AggFn.quiet_safe {D : Decls} {rows : List Row} : ∀ {a : AggFn}, a.quiet = true → a.Safe D rows
-  | .countStar, _ | .count, _ | .countDistinct, _ | .min, _ | .max, _ => trivial
+  | .countStar, _ | .count, _ | .countDistinct, _ | .min, _ | .max, _ | .arrayAgg, _ => trivial
+  | .of _ a, h => fun _ _ => AggFn.quiet_safe (a := a) h
 
 /-- 題名: 失敗について示すことが残らないと形から分かる計画は、どの入力の上でも、残された失敗の可能性を持たない -/
 theorem Rel.quiet_risks {D : Decls} {w : World} {db : Database} : ∀ (q : Rel), q.quiet = true → ∀ (ch : Choice) (s : Site) (o : Cells),

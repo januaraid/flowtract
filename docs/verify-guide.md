@@ -670,11 +670,12 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 
 ### 5.3 増分更新のテーブルの要件を証明する
 
-要件の書き方は 3.2 節にある。ここでは、その証明に使える補題を挙げる。証明のそろった例が 2 つある（`testdata/shop/dataform/flowtract/Shop/`）。
+要件の書き方は 3.2 節にある。ここでは、その証明に使える補題を挙げる。証明のそろった例が 3 つある（`testdata/shop/dataform/flowtract/Shop/`）。
 
 - `IncrementalTest/`: 注文番号をキーとする MERGE。最終テーブルの注文番号は重複しない。
 - `AppendTest/`: 新しい出来事を足す更新。ログの行は元データの出来事で、同じ出来事は 2 度現れない。Dataform は INSERT を送り、dbt は ON FALSE の MERGE を送るので、dbt の証明は
   `testdata/shop/dbt/flowtract/Shop/AppendTest/` に別にある。
+- `OverwriteTest/`: 読んだ出来事の日のパーティションを入れ替える `insert_overwrite`。実行の時点から見て直近 2 日の出来事は、どれも出力に在る。要件の文が実行の時点を名指しする（3.3 節）。変数に入れる値が違うので、dbt の証明は別にある。
 
 **1. 場合に分ける。** 内容を保つテーブルが 1 つなら、`Program.goals_by_branch "<テーブル>"`（`Flowtract.Verify.Branches`）が、正常実行と要件の 2 つの目標を、まとめて場合ごとの目標に変える。
 作成と全件更新は、ふつうの、作り直すテーブルの証明である。問い合わせが同じなら、1 つの証明で済む。
@@ -687,10 +688,13 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 | キーで更新・追加する MERGE | `Merge.upsert` | キーがソースに無い、前からの行と、ソースのすべての行 |
 | INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
+| `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
 | ほかの MERGE | `Merge.steps` と、`Merge.Rules` の `insertOnly_rows`・`updateOnly_rows` | 補題の結論のとおり |
 
 ON FALSE の MERGE になるのは、パーティションを入れ替える `insert_overwrite` と、`unique_key` の無い dbt の増分更新（行を足すだけで、DELETE は無い）である。
-`insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。
+`insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。変数に一覧を入れる文は `Rel.setTo_rows` で進む（`Flowtract.GoogleSql.Core.Merge.Variable`）。
+BigQuery は NULL の要素を持つ配列を書き込めないので、一覧に NULL が無いことを示す（`Rel.arrayAgg_ignoreNulls`、`Rel.arrayAgg_rows`）。変数を読む文が失敗しないことは `Rel.reads_variable` で分かる。
+配列の列があるので、場合ごとの証明は `Goal.storedTables` で始める。例は `OverwriteTest/` にある。
 
 これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
 増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub` で示す。
