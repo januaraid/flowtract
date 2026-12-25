@@ -215,14 +215,14 @@ theorem order_real {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} (ho
     obtain ⟨t0, h7, h8⟩ := Each.perm h6.1.symm h5
     exact ⟨k, t0, h7.symm.trans (perm_of_order h3), Each.mono (fun _ _ h => h.1) h8, fun l' hd => .orderBy h4 h6 hd⟩
 
-theorem limit_real {c off : Option Expr} {n : Core.Span} (hc : spanOf c off = .ok n) (hu : i.head.ordered = false) (h1 : pick (slots q.cols) h.cols (.limit [] n q.rel) = .ok P0)
+theorem limit_real {c off : Option Expr} {n : Core.Span} (hc : limitSpan c off = .ok n) (hu : i.head.ordered = false) (h1 : pick (slots q.cols) h.cols (.limit [] n q.rel) = .ok P0)
     (h2 : checked D O P0 = .ok P) : RSSim M x w G node O (.limit h i c off) P :=
   picked_real rfl h1 h2 fun {o ρo u} hO hr => by
     obtain ⟨t, h3, -, p, h4, -, h5⟩ := hr
     obtain ⟨l, t', h6, h7, h8⟩ := hi.rows hO (h3.perm _ _ _ h4.symm)
     simp only [hu, Bool.false_eq_true, ↓reduceIte] at h6
     subst h6
-    obtain ⟨hm, m, hm', e⟩ := spanOf_run hc
+    obtain ⟨hm, m, hm', e⟩ := limitSpan_run hc
     exact ⟨_, _, h5, Each.cut n (Each.mono (fun _ _ h => h.1) h8), fun l' hd => .limit h7 hm hm' (by rw [e]; exact hd)⟩
 end
 

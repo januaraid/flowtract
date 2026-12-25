@@ -1,5 +1,7 @@
 import Flowtract.GoogleSql.Tree.PlainPivot
+import Flowtract.GoogleSql.Tree.PlainSample
 import Flowtract.GoogleSql.Tree.PlainSet
+import Flowtract.GoogleSql.Tree.PlainUnpivot
 import Flowtract.GoogleSql.Tree.Same
 
 /-!
@@ -75,7 +77,7 @@ theorem Scan.plain_same : ∀ (s : Scan) {x x' : Ctx}, Ctx.Same (meaning D w nod
   | .table hd n a is, _, _, h => table_same hd n a is h.1
   | .filter hd i p, _, _, h => filter_same hd (Scan.plain_same i h) (Expr.plain_same p h)
   | .project hd cs i, _, _, h => project_same hd (Scan.plain_same i h) (Computed.plain_same cs h)
-  | .join hd k l r on u, _, _, h => join_same hd k u (Scan.plain_same l h) (Scan.plain_same r h) (Expr.plain?_same on h)
+  | .join hd k l r on u, _, _, h => joined_same hd k u (Scan.plain_same l h) (Scan.plain_same r h) (Expr.plain?_same on h)
   | .aggregate hd i ks as, _, _, h => aggregate_same hd (Scan.plain_same i h) (Computed.plain_same ks h) (Aggs.plain_same as h)
   | .grouping hd i ks as gs cs b, _, _, h => grouping_same hd i ks as gs cs (Scan.plain_same b h)
   | .analytic hd i gs, _, _, h => analytic_same hd (Scan.plain_same i h) (Groups.plain_same gs h)
@@ -89,8 +91,12 @@ theorem Scan.plain_same : ∀ (s : Scan) {x x' : Ctx}, Ctx.Same (meaning D w nod
   | .pivot hd i ks calls t vs cs, _, _, h =>
     have h1 := pivot_same hd cs (Scan.plain_same i h) (Computed.plain_same ks h) (Calls.plain_same calls h) (Expr.plain_same t h) (Exprs.plain_same vs h)
     ⟨h1.head.trans (plainPivot_head _ hd _ _ _ _ _ cs).symm, fun o res => (h1.ev o res).trans (plainPivot_ev hd _ _ _ _ _ cs res)⟩
-  | .unpivot hd i vs c ls as ps n, _, _, h => unpivot_same hd vs c ls as n (Scan.plain_same i h) (Computed.plain_same ps h)
-  | .sample hd i m z u, _, _, h => sample_same hd m z u (Scan.plain_same i h)
+  | .unpivot hd i vs c ls as ps n, _, _, h =>
+    have h1 := unpivot_same hd vs c ls as n (Scan.plain_same i h) (Computed.plain_same ps h)
+    ⟨h1.head.trans (plainUnpivot_head _ hd _ vs c ls as _ n).symm, fun o res => (h1.ev o res).trans (plainUnpivot_ev hd _ vs c ls as _ n res)⟩
+  | .sample hd i m z u, _, _, h =>
+    have h1 := sample_same hd m z u (Scan.plain_same i h)
+    ⟨h1.head.trans (plainSample_head _ hd _ m z u).symm, fun o res => (h1.ev o res).trans (plainSample_ev hd _ m z u res)⟩
   | .orderBy hd i is, _, _, h => orderBy_same hd is (Scan.plain_same i h)
   | .limit hd i c d, _, _, h => limit_same hd c d (Scan.plain_same i h)
 end

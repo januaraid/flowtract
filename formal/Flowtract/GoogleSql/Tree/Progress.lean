@@ -1009,9 +1009,9 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     obtain ⟨k, h6⟩ := arranged_run h2 hO h5
     exact .of (fun l' => .orderBy h4 h6) fun r hr => pick_filled h3 (h5 r (h6.1.mem_iff.1 hr))
   | .limit hd i c off, P, hi => by
-    have rest : ∀ {n : Core.Span} {i : Scan} {q : Rel} {P0 : Plan}, SRun (meaning D w node) x o i → spanOf c off = .ok n →
+    have rest : ∀ {n : Core.Span} {i : Scan} {q : Rel} {P0 : Plan}, SRun (meaning D w node) x o i → limitSpan c off = .ok n →
         pick (slots i.head.cols) hd.cols q = .ok P0 → SRun (meaning D w node) x o (.limit hd i c off) := fun {n i q P0} h1 h3 h4 => by
-      obtain ⟨h3, m, h2, -⟩ := spanOf_run h3
+      obtain ⟨h3, m, h2, -⟩ := limitSpan_run h3
       refine .over (.head _) h1 fun l h5 h6 => .of (fun l' => .limit h5 h3 h2) fun r hr => pick_filled h4 (h6 r ?_)
       exact List.mem_of_mem_drop (List.mem_of_mem_take hr)
     match i, hi with
@@ -1053,7 +1053,7 @@ theorem Scan.sorted_run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D 
     cases res with
     | error e => exact ⟨_, .input (.head _) h3, nofun⟩
     | ok l =>
-      obtain ⟨hm, m, hm', -⟩ := spanOf_run h1
+      obtain ⟨hm, m, hm', -⟩ := limitSpan_run h1
       refine ⟨_, .limit h3 hm hm' (by rw [Delivered, ite_eq_left hh]), ?_⟩
       rintro _ ⟨⟩ r hr
       obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hr

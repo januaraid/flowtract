@@ -347,9 +347,9 @@ theorem countOf_ok {e : Expr} {n : Nat} {m : Option Nat} (h : countOf e = .ok n)
   · simp at h
 
 /-- The numbers of LIMIT and OFFSET as the meaning reads them are those of the range. -/
-theorem spanOf_ok {c d : Option Expr} {s : Core.Span} {n m : Option Nat} (h : spanOf c d = .ok s) (hc : CountOf c n) (hd : CountOf d m) :
+theorem limitSpan_ok {c d : Option Expr} {s : Core.Span} {n m : Option Nat} (h : limitSpan c d = .ok s) (hc : CountOf c n) (hd : CountOf d m) :
     n = some s.count ∧ m.getD 0 = s.skip := by
-  simp only [spanOf, bind_ok, orRefuse_ok] at h
+  simp only [limitSpan, bind_ok, orRefuse_ok] at h
   obtain ⟨k, ⟨e, rfl, h1⟩, h⟩ := h
   cases countOf_ok h1 hc
   cases d with
@@ -366,9 +366,9 @@ theorem countOf_run {c : Expr} {n : Nat} (h : countOf c = .ok n) : CountOf (some
     · simp at h
   · simp at h
 
-theorem spanOf_run {c d : Option Expr} {s : Core.Span} (h : spanOf c d = .ok s) :
+theorem limitSpan_run {c d : Option Expr} {s : Core.Span} (h : limitSpan c d = .ok s) :
     CountOf c (some s.count) ∧ ∃ m, CountOf d m ∧ m.getD 0 = s.skip := by
-  simp only [spanOf, bind_ok, orRefuse_ok] at h
+  simp only [limitSpan, bind_ok, orRefuse_ok] at h
   obtain ⟨k, ⟨e, rfl, h1⟩, h⟩ := h
   cases d with
   | none => cases h; exact ⟨countOf_run h1, none, rfl, rfl⟩

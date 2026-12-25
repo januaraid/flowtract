@@ -184,13 +184,13 @@ theorem order_node {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} (ho
       obtain rfl := List.mem_singleton.1 hm
       exact not_ok (hi.ok hO hc h3)
 
-theorem limit_node {c off : Option Expr} {n : Core.Span} (hn : spanOf c off = .ok n) (h1 : pick (slots q.cols) h.cols (.limit [] n q.rel) = .ok P0)
+theorem limit_node {c off : Option Expr} {n : Core.Span} (hn : limitSpan c off = .ok n) (h1 : pick (slots q.cols) h.cols (.limit [] n q.rel) = .ok P0)
     (h2 : checked D O P0 = .ok P) : SSim (meaning D w node) x w db node O (.limit h i c off) P :=
   picked_node h1 h2 fun hO hc hv => by
     cases hv with
     | limit h3 h4 h5 h6 =>
       obtain ⟨l, e', t, h7, h8, _⟩ := hi.ok hO hc.1 h3
-      cases e'; obtain ⟨rfl, e2⟩ := spanOf_ok hn h4 h5
+      cases e'; obtain ⟨rfl, e2⟩ := limitSpan_ok hn h4 h5
       rw [e2] at h6
       exact ⟨_, rfl, _, h6, _, limit_doc h7 (.refl _) (List.pairwise_of_forall fun _ _ => rfl), Each.cut n h8⟩
     | input hm h3 =>
@@ -198,7 +198,7 @@ theorem limit_node {c off : Option Expr} {n : Core.Span} (hn : spanOf c off = .o
       exact not_ok (hi.ok hO hc.1 h3)
 
 /-- LIMIT directly over ORDER BY: the first rows in that order. -/
-theorem first_node {h' : Head} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} {c off : Option Expr} {n : Core.Span} {p : Plan} (hn : spanOf c off = .ok n)
+theorem first_node {h' : Head} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} {c off : Option Expr} {n : Core.Span} {p : Plan} (hn : limitSpan c off = .ok n)
     (ho : orderExprs O (slots q.cols) is = .ok os) (hh : h'.ordered = true) (hp : pick (slots q.cols) h'.cols (.limit os n q.rel) = .ok p)
     (h1 : pick (slots p.cols) h.cols p.rel = .ok P0) (h2 : checked D O P0 = .ok P) :
     SSim (meaning D w node) x w db node O (.limit h (.orderBy h' i is) c off) P :=
@@ -207,7 +207,7 @@ theorem first_node {h' : Head} {is : List OrderItem} {os : List (Core.Expr × Co
     have hq := hcl hc
     cases hv with
     | limit h3 h4 h5 h6 =>
-      obtain ⟨rfl, e2⟩ := spanOf_ok hn h4 h5
+      obtain ⟨rfl, e2⟩ := limitSpan_ok hn h4 h5
       rw [e2] at h6
       cases h3 with
       | orderBy h3 h7 h8 =>

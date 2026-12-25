@@ -171,7 +171,7 @@ theorem sorted_order_ok {W : Withs} {O : Outer} {hd : Head} {i : Scan} {is : Lis
   exact ⟨by simpa using h1, q, h2, os, h3, rfl⟩
 
 theorem sorted_limit_ok {W : Withs} {O : Outer} {hd : Head} {i : Scan} {c off : Option Expr} {P : OrderedPlan} (h : (Scan.limit hd i c off).sorted D W O = .ok P) :
-    hd.ordered = true ∧ ∃ n r, spanOf c off = .ok n ∧ i.sorted D W O = .ok r ∧ P = ⟨shown hd.cols r.cur, .limit r.order n r.rel, r.order⟩ := by
+    hd.ordered = true ∧ ∃ n r, limitSpan c off = .ok n ∧ i.sorted D W O = .ok r ∧ P = ⟨shown hd.cols r.cur, .limit r.order n r.rel, r.order⟩ := by
   simp only [Scan.sorted, bind_ok, bad_else, Except.ok.injEq] at h
   obtain ⟨h1, n, h3, r, h4, rfl⟩ := h
   exact ⟨by simpa using h1, n, r, h3, h4, rfl⟩

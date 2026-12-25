@@ -111,13 +111,13 @@ theorem sorted_order {q : Plan} {is : List OrderItem} {os : List (Core.Expr × C
       obtain rfl := List.mem_singleton.1 hm
       exact not_ok (hi.ok hO hc h3)⟩
 
-theorem sorted_limit {P : OrderedPlan} {c off : Option Expr} {n : Core.Span} (hi : SortedSim M x w db node O i P) (hn : spanOf c off = .ok n) (hh : h.ordered = true) :
+theorem sorted_limit {P : OrderedPlan} {c off : Option Expr} {n : Core.Span} (hi : SortedSim M x w db node O i P) (hn : limitSpan c off = .ok n) (hh : h.ordered = true) :
     SortedSim M x w db node O (.limit h i c off) ⟨shown h.cols P.cur, .limit P.order n P.rel, P.order⟩ :=
   ⟨fun y hy => by simpa using hi.1 y hy, fun o ρo res hO hc hv => by
     cases hv with
     | limit h3 h4 h5 h6 =>
       obtain ⟨l, t, e', h7, h8, h9⟩ := hi.2 _ _ _ hO hc.1 h3
-      cases e'; obtain ⟨rfl, e2⟩ := spanOf_ok hn h4 h5
+      cases e'; obtain ⟨rfl, e2⟩ := limitSpan_ok hn h4 h5
       rw [e2, Delivered, ite_eq_left hh] at h6
       subst h6
       exact ⟨_, n.cut t, rfl, limit_doc h7 (.refl _) h9, rows_shown (h := h) (Each.cut n h8),

@@ -277,6 +277,7 @@ theorem union_ok {cs : List Col} {is : List (Scan × List Col)} {l : List Asn} :
       obtain ⟨rfl, _, rfl⟩ := Scan.setOp.inj hs
       obtain ⟨vss, h3, rfl⟩ := inputs_ok.1 h1; exact ⟨vss, h3, h2⟩
     | unionDistinct => simp at hs
+    | setRows _ _ h1 => obtain ⟨_, rfl, _⟩ := Scan.setOp.inj hs; exact h1.2.elim
     | _ => cases hs
   · rintro ⟨vss, h1, h2⟩
     exact .unionAll (inputs_ok.2 ⟨vss, h1, rfl⟩) h2

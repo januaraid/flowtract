@@ -62,7 +62,7 @@ theorem cut_again {α : Type} {n : Core.Span} {p t : List α} (h : t.Perm (n.cut
   · obtain rfl : t = [] := List.length_eq_zero_iff.1 (by omega)
     rw [List.drop_eq_nil_of_le (as := p) (by omega), List.drop_eq_nil_of_le (by simp; omega)]; simp
 
-theorem sorted_limit_real {P : OrderedPlan} {c off : Option Expr} {n : Core.Span} (hi : SortedReal M x w G node O i P) (hn : spanOf c off = .ok n) (hh : h.ordered = true) :
+theorem sorted_limit_real {P : OrderedPlan} {c off : Option Expr} {n : Core.Span} (hi : SortedReal M x w G node O i P) (hn : limitSpan c off = .ok n) (hh : h.ordered = true) :
     SortedReal M x w G node O (.limit h i c off) ⟨shown h.cols P.cur, .limit P.order n P.rel, P.order⟩ :=
   ⟨fun y hy => by simpa using hi.1 y hy, fun o ρo t hO hr hs => by
     obtain ⟨u, h1, -, p, h2, h3, h4⟩ := hr
@@ -79,7 +79,7 @@ theorem sorted_limit_real {P : OrderedPlan} {c off : Option Expr} {n : Core.Span
     obtain ⟨l, h7, h8⟩ := hi.2 _ _ _ hO (h1.perm _ _ _ h5.symm) h6
     have h10 := Each.cut n h8
     rw [cut_again h4.symm] at h10
-    obtain ⟨hm, m, hm', e2⟩ := spanOf_run hn
+    obtain ⟨hm, m, hm', e2⟩ := limitSpan_run hn
     exact ⟨_, .limit h7 hm hm' (by rw [e2, Delivered, ite_eq_left hh]; rfl), rows_shown h10⟩⟩
 
 theorem sorted_project_real {P : OrderedPlan} {cs : List (Col × Expr)} {es : List Core.Expr} {hs : List Hoist} (hi : SortedReal M x w G node O i P)

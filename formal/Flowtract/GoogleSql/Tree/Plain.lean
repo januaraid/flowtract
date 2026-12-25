@@ -189,8 +189,8 @@ def Scan.plain (E : List Extern) : Scan → Scan
   | .withRef h n => .withRef h n
   | .tvf h n a rs out as is sig => .tvf h n a rs out (TvfArgs.plain E as) is sig
   | .pivot h i ks calls t vs cs => plainPivot E h (i.plain E) (Computed.plain E ks) (Calls.plain E calls) (t.plain E) (Exprs.plain E vs) cs
-  | .unpivot h i vs c ls as ps n => .unpivot h (i.plain E) vs c ls as (Computed.plain E ps) n
-  | .sample h i m z u => .sample h (i.plain E) m z u
+  | .unpivot h i vs c ls as ps n => plainUnpivot E h (i.plain E) vs c ls as (Computed.plain E ps) n
+  | .sample h i m z u => plainSample E h (i.plain E) m z u
   | .orderBy h i is => .orderBy h (i.plain E) is
   | .limit h i c d => .limit h (i.plain E) c d
 end

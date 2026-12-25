@@ -132,7 +132,7 @@ theorem vals_congr {r r' : Asn} {ids : List ColId} (h : ∀ i ∈ ids, r i = r' 
     exact ⟨Each.mono_mem fun i hi v e => (h i hi) ▸ e, Each.mono_mem fun i hi v e => (h i hi).symm ▸ e⟩
   exact Option.ext this
 
-theorem vals_append {r : Asn} {as bs : List ColId} {us vs : List Value} (h : r.vals as = some us) (h' : r.vals bs = some vs) :
+theorem vals_app {r : Asn} {as bs : List ColId} {us vs : List Value} (h : r.vals as = some us) (h' : r.vals bs = some vs) :
     r.vals (as ++ bs) = some (us ++ vs) := by
   simp only [Asn.vals, List.mapM_append] at *; simp [h, h']
 
@@ -142,7 +142,7 @@ theorem vals_split {r : Asn} {as bs : List ColId} {u : List Value} (h : r.vals (
   obtain ⟨us, h1, vs, h2, rfl⟩ := h
   exact ⟨us, vs, rfl, h1, h2⟩
 
-theorem vals_length {r : Asn} {ids : List ColId} {vs : List Value} (h : r.vals ids = some vs) : vs.length = ids.length := (Each.length (vals_iff.1 h)).symm
+theorem vals_len {r : Asn} {ids : List ColId} {vs : List Value} (h : r.vals ids = some vs) : vs.length = ids.length := (Each.length (vals_iff.1 h)).symm
 
 theorem inputs_one {i : Scan × List Col} {res : Except Err (List (List Value))} : Inputs.Ev M x o [i] res ↔ match res with
     | .ok vs => ∃ l, Scan.Ev M x o i.1 (.ok l) ∧ l.mapM (Asn.vals · ((kept i.2).map (·.id))) = some vs
@@ -200,9 +200,9 @@ theorem flags_settled (r : Asn) (flags : List Bool) : ∀ fcs : List Col, fcs.le
     | nil => cases h
     | cons c cs => exact ⟨lit_settled rfl, ih cs (by simpa using h)⟩
 
-theorem zip_fst {α β γ : Type} {f : α → γ} : ∀ {l : List α} {m : List β}, l.length = m.length → (l.zip m).map (fun p => f p.1) = l.map f
+theorem zip_firsts {α β γ : Type} {f : α → γ} : ∀ {l : List α} {m : List β}, l.length = m.length → (l.zip m).map (fun p => f p.1) = l.map f
   | [], [], _ => rfl
-  | _ :: _, _ :: _, h => by simp [zip_fst (f := f) (by simpa using h)]
+  | _ :: _, _ :: _, h => by simp [zip_firsts (f := f) (by simpa using h)]
 
 /-- A row with its flags: the values of the row, then the flags. -/
 theorem flagged_vals {cs fcs : List Col} {flags : List Bool} (h : Apart' cs fcs) (hl : fcs.length = flags.length) (r : Asn) {hd : Head} (hh : hd.ids = (cs ++ fcs).map (·.id))
@@ -223,7 +223,7 @@ theorem flagged_vals {cs fcs : List Col} {flags : List Bool} (h : Apart' cs fcs)
     rw [e2] at h1; rw [e3] at h2; cases h2
     exact ⟨a, h1, rfl⟩
   · rintro ⟨v, h1, rfl⟩
-    exact vals_append (e2.trans h1) e3
+    exact vals_app (e2.trans h1) e3
 
 theorem flagged_ok {i : Scan × List Col} {fcs : List Col} {flags : List Bool} (hc : i.2.all (·.type.sql?.isSome) = true) (h : Apart' i.2 fcs) (hl : fcs.length = flags.length) :
     (∀ us, Inputs.Ev M x o [flagged fcs i flags] (.ok us) → ∃ vs, Inputs.Ev M x o [i] (.ok vs) ∧ us.Perm (vs.map (· ++ flags.map bv))) ∧
@@ -233,7 +233,7 @@ theorem flagged_ok {i : Scan × List Col} {fcs : List Col} {flags : List Bool} (
   dsimp only at hc h
   have hk := h.kept hc
   have hids : (⟨cs ++ fcs, false, []⟩ : Head).ids = (cs ++ fcs).map (·.id) := by simp only [Head.ids, Head.cols, hk]
-  have hz : (fcs.zip (flags.map boolLit)).map (·.1.id) = fcs.map (·.id) := zip_fst (f := fun c : Col => c.id) (by simpa using hl)
+  have hz : (fcs.zip (flags.map boolLit)).map (·.1.id) = fcs.map (·.id) := zip_firsts (f := fun c : Col => c.id) (by simpa using hl)
   have hp := fun res => project_settled (M := M) (x := x) (o := o) (h := ⟨cs ++ fcs, false, []⟩) (cs := fcs.zip (flags.map boolLit)) (i := s) (f := fun _ => flags.map bv)
     (fun l _ r _ => exprs_settled (flags_settled r flags fcs hl)) res
   simp only [hz] at hp
@@ -269,17 +269,17 @@ theorem flagged_ok {i : Scan × List Col} {fcs : List Col} {flags : List Bool} (
 abbrev Tagged := List Value × List Bool
 
 /-- 意味: 入力ごとの行に、その入力の真偽値を付けたものの全部。 -/
-def tagged : List (List (List Value)) → List (List Bool) → List Tagged
-  | vs :: vss, fl :: fls => vs.map (·, fl) ++ tagged vss fls
+def withFlags : List (List (List Value)) → List (List Bool) → List Tagged
+  | vs :: vss, fl :: fls => vs.map (·, fl) ++ withFlags vss fls
   | _, _ => []
 
 theorem mem_tagged {p : Tagged} : ∀ {vss : List (List (List Value))} {fls : List (List Bool)},
-    p ∈ tagged vss fls ↔ ∃ (j : Nat) (vs : List (List Value)), vss[j]? = some vs ∧ fls[j]? = some p.2 ∧ p.1 ∈ vs
-  | [], _ => by simp [tagged]
-  | _ :: _, [] => by simp [tagged]
+    p ∈ withFlags vss fls ↔ ∃ (j : Nat) (vs : List (List Value)), vss[j]? = some vs ∧ fls[j]? = some p.2 ∧ p.1 ∈ vs
+  | [], _ => by simp [withFlags]
+  | _ :: _, [] => by simp [withFlags]
   | vs :: vss, fl :: fls => by
     obtain ⟨v, b⟩ := p
-    simp only [tagged, List.mem_append, List.mem_map, Prod.mk.injEq, mem_tagged (vss := vss)]
+    simp only [withFlags, List.mem_append, List.mem_map, Prod.mk.injEq, mem_tagged (vss := vss)]
     constructor
     · rintro (⟨u, h, rfl, rfl⟩ | ⟨j, us, h1, h2, h3⟩)
       · exact ⟨0, vs, rfl, rfl, h⟩
@@ -313,8 +313,8 @@ abbrev Rowsets (M : Meaning) (x : Ctx) (o : Asn) (is : List (Scan × List Col)) 
 
 theorem all_flagged {fcs : List Col} : ∀ {is : List (Scan × List Col)} {fls : List (List Bool)}, is.length = fls.length →
     (∀ i ∈ is, i.2.all (·.type.sql?.isSome) = true ∧ Apart' i.2 fcs) → (∀ fl ∈ fls, fcs.length = fl.length) →
-    (∀ us, Inputs.Ev M x o (is.zipWith (flagged fcs) fls) (.ok us) → ∃ vss, Rowsets M x o is vss ∧ us.Perm ((tagged vss fls).map Tagged.vals)) ∧
-    (∀ vss, Rowsets M x o is vss → Inputs.Ev M x o (is.zipWith (flagged fcs) fls) (.ok ((tagged vss fls).map Tagged.vals))) ∧
+    (∀ us, Inputs.Ev M x o (is.zipWith (flagged fcs) fls) (.ok us) → ∃ vss, Rowsets M x o is vss ∧ us.Perm ((withFlags vss fls).map Tagged.vals)) ∧
+    (∀ vss, Rowsets M x o is vss → Inputs.Ev M x o (is.zipWith (flagged fcs) fls) (.ok ((withFlags vss fls).map Tagged.vals))) ∧
     ∀ e, Inputs.Ev M x o (is.zipWith (flagged fcs) fls) (.error e) ↔ Inputs.Ev M x o is (.error e)
   | [], [], _, _, _ => by
     refine ⟨fun us h => ?_, fun vss h => ?_, fun e => .rfl⟩
@@ -333,11 +333,11 @@ theorem all_flagged {fcs : List Col} : ∀ {is : List (Scan × List Col)} {fls :
       obtain ⟨vs, h6, h7⟩ := h1 _ h4
       obtain ⟨vss, h8, h9⟩ := k1 _ h5
       refine ⟨vs :: vss, ⟨h6, h8⟩, ?_⟩
-      simp only [tagged, List.map_append, e]; exact h7.append h9
+      simp only [withFlags, List.map_append, e]; exact h7.append h9
     · cases vss with
       | nil => exact h.elim
       | cons vs vss =>
-        simp only [tagged, List.map_append, e]
+        simp only [withFlags, List.map_append, e]
         exact inputs_cons.2 ⟨_, _, rfl, h2 _ h.1, k2 _ h.2⟩
     · rw [inputs_error, inputs_error]
       constructor
@@ -700,14 +700,14 @@ theorem kept_iff {g : List Bool → Bool} {m : Nat} {ps : List Tagged} {k : List
     Kept' g m ps k ↔ ∀ t < m, g ((ps.filter fun p => p.1 = k).map fun p => p.2.getD t false) = true := .rfl
 
 theorem intersect_rows {vss : List (List (List Value))} (hn : vss ≠ []) (k : List Value) :
-    k ∈ (tagged vss (sourceFlags "INTERSECT_DISTINCT" vss.length)).map (·.1) ∧
-      Kept' (·.any id) vss.length (tagged vss (sourceFlags "INTERSECT_DISTINCT" vss.length)) k ↔ ∀ vs ∈ vss, k ∈ vs := by
+    k ∈ (withFlags vss (sourceFlags "INTERSECT_DISTINCT" vss.length)).map (·.1) ∧
+      Kept' (·.any id) vss.length (withFlags vss (sourceFlags "INTERSECT_DISTINCT" vss.length)) k ↔ ∀ vs ∈ vss, k ∈ vs := by
   have fl : ∀ j b, (sourceFlags "INTERSECT_DISTINCT" vss.length)[j]? = some b ↔ j < vss.length ∧ b = (List.range vss.length).map (· == j) := fun j b => by
     simp only [sourceFlags, ↓reduceIte, List.getElem?_map, Option.map_eq_some_iff, List.getElem?_eq_some_iff, List.length_range, List.getElem_range]
     constructor
     · rintro ⟨a, ⟨h, rfl⟩, rfl⟩; exact ⟨h, rfl⟩
     · rintro ⟨h, rfl⟩; exact ⟨j, ⟨h, rfl⟩, rfl⟩
-  have key : Kept' (·.any id) vss.length (tagged vss (sourceFlags "INTERSECT_DISTINCT" vss.length)) k ↔ ∀ vs ∈ vss, k ∈ vs := by
+  have key : Kept' (·.any id) vss.length (withFlags vss (sourceFlags "INTERSECT_DISTINCT" vss.length)) k ↔ ∀ vs ∈ vss, k ∈ vs := by
     simp only [Kept', List.any_eq_true, List.mem_map, List.mem_filter, decide_eq_true_eq, mem_tagged, fl]
     constructor
     · intro h vs hv
@@ -728,15 +728,15 @@ theorem intersect_rows {vss : List (List (List Value))} (hn : vss ≠ []) (k : L
   exact List.mem_map.2 ⟨(k, _), mem_tagged.2 ⟨0, a, rfl, (fl 0 _).2 ⟨by simp, rfl⟩, h a (List.mem_cons_self ..)⟩, rfl⟩
 
 theorem except_rows {a : List (List Value)} {rest : List (List (List Value))} (k : List Value) :
-    k ∈ (tagged (a :: rest) (sourceFlags "EXCEPT_DISTINCT" (rest.length + 1))).map (·.1) ∧
-      Kept' (·.all id) 1 (tagged (a :: rest) (sourceFlags "EXCEPT_DISTINCT" (rest.length + 1))) k ↔ k ∈ a ∧ ∀ vs ∈ rest, k ∉ vs := by
+    k ∈ (withFlags (a :: rest) (sourceFlags "EXCEPT_DISTINCT" (rest.length + 1))).map (·.1) ∧
+      Kept' (·.all id) 1 (withFlags (a :: rest) (sourceFlags "EXCEPT_DISTINCT" (rest.length + 1))) k ↔ k ∈ a ∧ ∀ vs ∈ rest, k ∉ vs := by
   have fl : ∀ j b, (sourceFlags "EXCEPT_DISTINCT" (rest.length + 1))[j]? = some b ↔ j < rest.length + 1 ∧ b = [j == 0] := fun j b => by
     simp only [sourceFlags, show ("EXCEPT_DISTINCT" = "INTERSECT_DISTINCT") = False from by simp, ↓reduceIte, List.getElem?_map, Option.map_eq_some_iff,
       List.getElem?_eq_some_iff, List.length_range, List.getElem_range]
     constructor
     · rintro ⟨a, ⟨h, rfl⟩, rfl⟩; exact ⟨h, rfl⟩
     · rintro ⟨h, rfl⟩; exact ⟨j, ⟨h, rfl⟩, rfl⟩
-  have key : Kept' (·.all id) 1 (tagged (a :: rest) (sourceFlags "EXCEPT_DISTINCT" (rest.length + 1))) k ↔ ∀ vs ∈ rest, k ∉ vs := by
+  have key : Kept' (·.all id) 1 (withFlags (a :: rest) (sourceFlags "EXCEPT_DISTINCT" (rest.length + 1))) k ↔ ∀ vs ∈ rest, k ∉ vs := by
     simp only [Kept', List.all_eq_true, List.mem_map, List.mem_filter, decide_eq_true_eq, mem_tagged, fl]
     constructor
     · intro h vs hv hk
@@ -787,7 +787,7 @@ theorem rowsets_width {is : List (Scan × List Col)} {vss : List (List (List Val
   obtain ⟨l, -, h4⟩ := inputs_one.1 h2
   obtain ⟨j, hj⟩ := List.getElem?_of_mem hm
   obtain ⟨r, -, h5⟩ := Each.get (Each.flip (mapM_some.1 h4)) hj
-  have := vals_length h5
+  have := vals_len h5
   rw [kept_all h3.1] at this; simpa [h3.2] using this
 
 /-- **INTERSECT DISTINCT and EXCEPT DISTINCT are the grouping written for them**: the same outcomes, errors included. -/
@@ -812,7 +812,7 @@ theorem plainSet_ev {D : Decls} {w : World} {node : String} (h : Head) (kind : S
       rw [lf]; simp only [fls, sourceFlags, m] at hf ⊢
       split at hf <;> rename_i e <;> obtain ⟨_, -, rfl⟩ := List.mem_map.1 hf <;> simp [e]
     obtain ⟨g, hg, hrows⟩ : ∃ g, FlagAgg (meaning D w node) (sourceFn kind) g ∧ ∀ vss : List (List (List Value)), vss.length = is.length → ∀ ds : List (List Value),
-        SetRows kind vss ds ↔ ds.Nodup ∧ ∀ k, k ∈ ds ↔ k ∈ (tagged vss fls).map (·.1) ∧ Kept' g m (tagged vss fls) k := by
+        SetRows kind vss ds ↔ ds.Nodup ∧ ∀ k, k ∈ ds ↔ k ∈ (withFlags vss fls).map (·.1) ∧ Kept' g m (withFlags vss fls) k := by
       rcases hk with rfl | rfl
       · refine ⟨_, or_flags hl, fun vss hv ds => ?_⟩
         have hn : vss ≠ [] := by rintro rfl; exact h1 (List.length_eq_zero_iff.1 hv.symm)
@@ -828,7 +828,7 @@ theorem plainSet_ev {D : Decls} {w : World} {node : String} (h : Head) (kind : S
       simp only [Head.ids, Head.cols, a1.kept (List.all_eq_true.2 h4)]
     obtain ⟨G1, G2, G3⟩ := grouped_ev (x := x) (o := o) hg h2 (List.all_eq_true.2 h4) (distinct_nodup.1 h3) a1
       (U := .setOp ⟨h.all ++ fcs, false, []⟩ "UNION_ALL" (is.zipWith (flagged fcs) fls))
-      (P := fun ps => ∃ vss, Rowsets (meaning D w node) x o is vss ∧ ps = tagged vss fls)
+      (P := fun ps => ∃ vss, Rowsets (meaning D w node) x o is vss ∧ ps = withFlags vss fls)
       (by
         rintro _ ⟨vss, hv, rfl⟩ p hp
         obtain ⟨j, vs, h6, h7, h8⟩ := mem_tagged.1 hp

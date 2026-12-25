@@ -31,7 +31,7 @@ def intT : Ty := .simple "INT64"
 def new (i : ColId) (name : String) (t : Ty) : Col := ⟨i, "", name, t⟩
 
 /-- 意味: 翻訳が作る走査の先頭。行を、計算した順に渡す。 -/
-def hd (cs : List Col) : Head := ⟨cs, true, false⟩
+def hd (cs : List Col) : Head := ⟨cs, true, []⟩
 
 /-- 意味: 組み込み関数の名前から作る関数。 -/
 def fn (name : String) : Fn := ⟨name, ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩

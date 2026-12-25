@@ -476,17 +476,17 @@ theorem Unnest.Ev.same {a a' : Expr} {cs : List ColId} {on on' : Option Expr} {o
   | _, _, .err h1 h2 => .err h1 ((h.ev ..).1 h2)
   | _, _, .onErr h1 h2 h3 => .onErr h1 ((h.ev ..).1 h2) (h3.same hc)
 
-theorem OnEach.Ev.same : ∀ {on on' : Option Expr} {a : Asn} {rs : List Asn} {res}, OptSame (Expr.Same M x x') on on' → OnEach.Ev M x o on a rs res → OnEach.Ev M x' o on' a rs res
+theorem OnEach.Ev.alike : ∀ {on on' : Option Expr} {a : Asn} {rs : List Asn} {res}, OptSame (Expr.Same M x x') on on' → OnEach.Ev M x o on a rs res → OnEach.Ev M x' o on' a rs res
   | none, none, _, _, _, _, .cross => .cross
   | some _, some _, _, _, _, _, .nil => .nil
-  | some _, some _, _, _, _, h, .cons h1 h2 => .cons ((Expr.Same.ev h ..).1 h1) (OnEach.Ev.same h h2)
+  | some _, some _, _, _, _, h, .cons h1 h2 => .cons ((Expr.Same.ev h ..).1 h1) (OnEach.Ev.alike h h2)
   | some _, some _, _, _, _, h, .err h1 h2 => .err h1 ((Expr.Same.ev h ..).1 h2)
 
 theorem Pairs.Ev.same {on on' : Option Expr} {k : Bool} {n : Asn} (h : OptSame (Expr.Same M x x') on on') : ∀ {ls rs : List Asn} {res},
     Pairs.Ev M x o on k n ls rs res → Pairs.Ev M x' o on' k n ls rs res
   | _, _, _, .nil => .nil
-  | _, _, _, .cons h1 h2 => .cons (h1.same h) (Pairs.Ev.same h h2)
-  | _, _, _, .err h1 h2 => .err h1 (h2.same h)
+  | _, _, _, .cons h1 h2 => .cons (h1.alike h) (Pairs.Ev.same h h2)
+  | _, _, _, .err h1 h2 => .err h1 (h2.alike h)
 
 /-! ## Inputs -/
 
@@ -615,7 +615,7 @@ theorem project_same (h : Head) {i i' : Scan} {cs cs' : List (Col × Expr)} (hi 
     | input hm h1 => cases List.mem_singleton.1 hm; exact .input (List.mem_singleton_self _) ((hi.ev ..).1 h1)
   exact .of rfl (key hi hc) (key hi.symm hc.symm)
 
-theorem join_same (h : Head) (k : String) (u : Bool) {l l' r r' : Scan} {on on' : Option Expr} (hl : Scan.Same M x x' l l') (hr : Scan.Same M x x' r r') (hc : OptSame (Expr.Same M x x') on on') :
+theorem joined_same (h : Head) (k : String) (u : Bool) {l l' r r' : Scan} {on on' : Option Expr} (hl : Scan.Same M x x' l l') (hr : Scan.Same M x x' r r') (hc : OptSame (Expr.Same M x x') on on') :
     Scan.Same M x x' (.join h k l r on u) (.join h k l' r' on' u) := by
   have key : ∀ {x x' : Ctx} {l l' r r' : Scan} {on on' : Option Expr}, (Scan.Same M x x' l l') → (Scan.Same M x x' r r') → (OptSame (Expr.Same M x x') on on') →
       ∀ o res, Scan.Ev M x o (.join h k l r on u) res → Scan.Ev M x' o (.join h k l' r' on' u) res := by

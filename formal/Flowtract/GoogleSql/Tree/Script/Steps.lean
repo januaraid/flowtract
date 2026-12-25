@@ -404,7 +404,7 @@ theorem nth_ev {m : Meaning} {T : Tables} {h : String} {vs : Row} (hT : ∀ r, T
   have ht : (nth h ((n, name), k)).stmt.types = [ty] := by simp [nth, Stmt.types, hty]
   have hc : kept [name.2] = [name.2] := AllKept.kept (by simpa [AllKept] using (by simp [hty] : name.2.type.sql?.isSome = true))
   have hh : Head.ids ⟨[name.2], false, []⟩ = [name.2.id] := by simp only [Head.ids, Head.cols, hc, List.map_cons, List.map_nil]
-  have hat : (Head.mk [name.2] false false).at [k] = [k] := by simp [Head.at, hty]
+  have hat : (Head.mk [name.2] false []).at [k] = [k] := by simp [Head.at, hty]
   have hst : store vs k = some a := ha
   have hv : (Asn.of [name.2.id] [a]).vals [name.2.id] = some [a] := by simp [Asn.vals, Asn.of, List.mapM_cons]
   have hs : ∀ {res}, Stmt.Ev m T (nth h ((n, name), k)).stmt res ↔ res = .ok [[a]] := by

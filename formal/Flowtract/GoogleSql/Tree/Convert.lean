@@ -330,7 +330,7 @@ def countOf : Expr → V Nat
 /-- The rows LIMIT and OFFSET take.
 
 意味: `LIMIT` と `OFFSET` の数から、取り出す行の範囲。`OFFSET` が無ければ先頭から。 -/
-def spanOf (limit offset : Option Expr) : V Core.Span := do
+def limitSpan (limit offset : Option Expr) : V Core.Span := do
   let n ← orRefuse (.field "ResolvedLimitOffsetScan" "limit") limit >>= countOf
   match offset with
   | none => .ok { count := n }
@@ -748,7 +748,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let _ ← orderExprs o (slots q.cols) is
     checked D o (← pick (slots q.cols) h.cols q.rel)
   | .limit h i c off => do
-    let n ← spanOf c off
+    let n ← limitSpan c off
     match i with
     | .orderBy h' i' is => do
       let q ← i'.conv D W o
@@ -770,7 +770,7 @@ def Scan.sorted (D : Decls) (W : Withs) (o : Outer) : Scan → V OrderedPlan
     .ok ⟨shown h.cols (slots q.cols), q.rel, os⟩
   | .limit h i c off => do
     if !h.ordered then bad "ResolvedLimitOffsetScan" "not ordered"
-    let n ← spanOf c off
+    let n ← limitSpan c off
     let r ← i.sorted D W o
     .ok ⟨shown h.cols r.cur, .limit r.order n r.rel, r.order⟩
   | .project h cs i => do

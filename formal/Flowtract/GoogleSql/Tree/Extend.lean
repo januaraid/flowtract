@@ -155,7 +155,8 @@ theorem Scan.sorted_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) 
   | .orderBy .. => by simp only [Scan.sorted]; steps
   | .limit .. => by simp only [Scan.sorted]; steps
   | .project .. => by simp only [Scan.sorted]; steps
-  | .singleRow .. | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf .. => by
+  | .singleRow .. | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf ..
+  | .pivot .. | .unpivot .. | .sample .. => by
     simp only [Scan.sorted]; exact .refl _
 theorem On.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ e : Option Expr, Keeps (On.conv D₁ W o cur e) (On.conv D₂ W o cur e)
   | none => by simp only [On.conv]; exact .refl _
