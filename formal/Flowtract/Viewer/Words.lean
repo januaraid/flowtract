@@ -220,7 +220,7 @@ def kindWord (k : String) : String :=
 
 def diffWord : String → String
   | "added" => "追加" | "removed" => "削除" | "changed" => "変更" | "affected" => "影響の可能性" | "unconfirmed" => "影響未確認"
-  | "text" => "表示の文だけ" | m => m
+  | "text" => "表示の文だけ" | "wording" => "言い回しだけ" | m => m
 def diffCls : String → String
   | "added" => "ad" | "removed" => "rm" | "changed" => "ch" | _ => "af"
 /-- The compact signs of the navigation. -/

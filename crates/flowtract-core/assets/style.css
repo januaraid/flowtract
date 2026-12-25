@@ -309,6 +309,18 @@ table.d del { background: var(--del-hi); }
 .twoside .o { border-left: 3px solid var(--del); }
 .twoside .nw { border-left: 3px solid var(--add); }
 .twoside b { display: block; font-size: .76rem; color: var(--soft); font-weight: 400; }
+/* two readings: what both have once, what differs side by side (one below the other where it is narrow) */
+.rdiff { border: 1px solid var(--rule); border-radius: 3px; margin: .3rem 0 .8rem; padding-bottom: .3rem; font-size: 1rem; line-height: 1.8; }
+.rdiff .fh { background: var(--faint); border-bottom: 1px solid var(--rule); padding: .3rem .8rem; margin-bottom: .3rem; font-size: .82rem; }
+.rdiff .rsame { padding: 0 .8rem 0 2.2rem; }
+.rpair { display: grid; grid-template-columns: 1fr 1fr; }
+.rpair > div { min-width: 0; padding-right: .6rem; }
+.rpair .o { background: var(--del-bg); }
+.rpair .nw { background: var(--add-bg); }
+.rpair .non { background: var(--faint); }
+.rsg { flex: none; width: 1.4rem; margin-right: .8rem; text-align: center; color: var(--soft); user-select: none; }
+.rdiff del { background: var(--del-hi); }
+.rdiff ins { background: var(--add-hi); text-decoration: underline; font-weight: 600; }
 .cd { border-top: 1px solid var(--rule); padding: .4rem 0; }
 .cd .say { color: var(--soft); margin: .2rem 0; }
 
@@ -353,7 +365,8 @@ ul.projects li > a { font-size: 1.1rem; font-weight: 700; }
   h1 { font-size: 1.3rem; }
   dl.kv, dl.scene { grid-template-columns: 1fr; }
   dl.kv dt, dl.scene dt { margin-top: .3rem; }
-  .twoside { grid-template-columns: 1fr; }
+  .twoside, .rpair { grid-template-columns: 1fr; }
+  .rpair .non { display: none; }
   .gt details.tn { padding-left: .7rem; }
 }
 main:focus-visible, .cond:focus-visible, #panel h2:focus-visible { outline: none; }

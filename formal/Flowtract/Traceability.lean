@@ -61,6 +61,7 @@ import Flowtract.Viewer.Screen
 import Flowtract.Viewer.Results
 import Flowtract.Viewer.Operations
 import Flowtract.Viewer.EncodeSound
+import Flowtract.Viewer.ChangeSound
 
 /-!
 # Flowtract.Traceability — requirements, their conditions and the propositions that state them
@@ -4381,9 +4382,9 @@ def requirements : List Entry := [
     shape := .several,
     purpose := "変更のレビューで人が読むのは、変わった所である。差分が Lean の原文でしか示されないと、Lean を読まない人は、何が変わったかを確かめられない。読み下しの違いだけを示すと、読み下しに現れない変更を見落とす。",
     description := {
-      summary := "カタログの差分での読み下しの比較と、画面を絞って読むための操作。どれも、これから作る。"
+      summary := "カタログの差分での読み下しの比較と、画面を絞って読むための操作。"
       scope := [.list [
-        "オーナーが、作ることと、要件として登録することを決めたもの（2026-12-24）。いまの画面には無い。",
+        "オーナーが、作ることと、要件として登録することを決めたもの（2026-12-24）。まだ画面に無いものは、その条件に書いてある。",
         "横の一覧の折り畳み、ページの中の目次、差分だけの絞り込み、Lean の版の表示は、画面を書き直す前にあった機能を戻すものである。"]]
       outOfScope := [.list [
         "変更の判定そのもの（REQ-43）と、読み下しの作り方（REQ-49）。"]] },
@@ -4397,9 +4398,9 @@ def requirements : List Entry := [
             wants := "どの言葉がどう変わったかを、ふだん読む文の中で見る" }
           confirm := [
             { what := "変わった命題について、前と後の読み下しがどちらも読め、違う所が文の中に示されること。色だけで区別していないこと。Lean の原文の差分へ進めること"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "比較対象のあるカタログを作り、変わった要件の差分のページを、広い画面と狭い画面で読む。" }]
+          limits := "比較は、読み下しの行と、その中の区切りを単位とする。区切りは、辞書や型板の語句ごとのまとまりで、1 文字ずつではない。比較対象の読み下しを、いまのものと同じ方法で作ってデータに入れることは、カタログを作る処理が行い、命題に無い。" },
+        statements := [``Flowtract.Viewer.readings_beside, ``Flowtract.Viewer.row_whole, ``Flowtract.Viewer.differences_marked, ``Flowtract.Viewer.marks_least, ``Flowtract.Viewer.same_unmarked, ``Flowtract.Viewer.changed_compared] },
       { title := "差分では、読み下しの言い回しだけの変更と、形式命題の変更を区別する",
         description := {
           summary := "名前や型板だけが変わったときは、証明する内容は変わっていないと分かる。"
@@ -4409,9 +4410,9 @@ def requirements : List Entry := [
             wants := "証明する内容が変わったものだけを、丁寧に読む" }
           confirm := [
             { what := "命題が同じで読み下しだけが違うものと、命題が違うものが、別の印と言葉で示されること"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "型板だけを変えたカタログを比較し、変わった要件の差分のページを読む。" }]
+          limits := "命題が同じであることは、Lean の項の識別で決める。命題が参照する定義の中身の変更は、別の印（影響の可能性あり）で示す。命題も言葉も変わったとき、比較の印のどれが言葉だけの違いかは示さず、混じり得ることを文で断る。" },
+        statements := [``Flowtract.Viewer.reworded_said] },
       { title := "読み下しに現れない形式命題の変更も、変更があったことと、原文で確かめることを示す",
         description := {
           summary := "読み下しが前と同じ文でも、命題が変わっていれば、変わったと知らせる。読み下しを作れない命題も同じである。"
@@ -4421,9 +4422,9 @@ def requirements : List Entry := [
             wants := "変更が無いと思い込まずに、確かめる必要があると知る" }
           confirm := [
             { what := "命題が違い、読み下しが同じか作れないとき、その命題の所に、読み下しに現れない変更があると書かれ、原文の差分へ進めること"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "読み下しの同じ、変わった命題のある差分のページを読む。" }]
+          limits := "読み下しに違いが 1 つでも現れていれば、ほかに現れない違いがあるかは、判定しない。あり得ることだけを、差分のページに書く。" },
+        statements := [``Flowtract.Viewer.unseen_said] },
       { title := "目的ツリーの目標と手段にも、要件体系で定義された識別子が、題名より控えめに示される",
         description := {
           summary := "表示の順から作った番号ではない。"
@@ -4466,9 +4467,9 @@ def requirements : List Entry := [
             wants := "変わったものだけを順に読み、見終えたら全体に戻る" }
           confirm := [
             { what := "絞り込みが、差分の判定（REQ-43）と同じものだけを残すこと。隠している件数と、解除の方法が見えること"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "比較対象のあるカタログの要件一覧で、絞ってから戻す。" }]
+          limits := "絞るのは要件一覧のページで、横の一覧は絞らない。" },
+        statements := [``Flowtract.Viewer.marked_judged, ``Flowtract.Viewer.only_marked, ``Flowtract.Viewer.only_turns] },
       { title := "カタログを作ったときの Lean の版を、詳細な情報として見られる",
         description := {
           scene := some {

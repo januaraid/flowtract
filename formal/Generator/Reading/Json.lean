@@ -492,9 +492,10 @@ with the counts (full, part, none) of theorems and of definitions. A failure her
 absence of readings, never a failure of the catalog. `shown`: the constants the catalog is made
 from (requirements, purposes, targets, description of the project), which are not read. `systems`:
 the final tables with a requirement system, each with the assumptions it states; for each the goal
-of normal execution is read as the statement about its pipeline (`runStatement?`). -/
+of normal execution is read as the statement about its pipeline (`runStatement?`). `chosen`: the
+declarations to read; the vocabulary, and with it every name, is made from all that are given. -/
 def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) (shown : List Name := [])
-    (systems : List (String × List Name) := []) : IO All := do
+    (systems : List (String × List Name) := []) (chosen : String → Bool := fun _ => true) : IO All := do
   let cat ← match ← catalogOf basics env (names.map (·.2)) with
     | .ok c => pure c
     | .error e => return { counts := e }
@@ -504,7 +505,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
         let mut m := {}
         for h : i in [0:cat.vocabulary.entries.size] do m := m.insert cat.vocabulary.entries[i].name i
         return m }
-  let names := names.filter fun (_, n) => !(env.find? n).any givesWords
+  let names := names.filter fun (s, n) => chosen s && !(env.find? n).any givesWords
   let mut out : Std.HashMap String String := {}
   let mut facts : Std.HashMap String Flowtract.Reading.Quality.ReadingFacts := {}
   let mut counts := Array.replicate 9 0

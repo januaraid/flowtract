@@ -119,6 +119,8 @@ structure Delta where
   textChange : Table
   sameSource : HashMap String Unit
   text : Table
+  /-- The readings of the baseline: of what changed, and of propositions whose words alone read differently. -/
+  oldReading : Table
 
 def groupMark : String → String
   | "guarantee" => "changed" | "target" => "changed" | "unconfirmed" => "unconfirmed" | "affected" => "affected"
@@ -139,7 +141,11 @@ def Delta.of (d : Json) : Delta :=
     declMark := marks (marks (marks ∅ "added" "added") "changed" "changed") "removed" "removed"
     textChange := table (J.l d "textChanges") (J.s · "name") id
     sameSource := (J.strs (J.get df "sameSource")).foldl (fun m n => m.insert n ()) ∅
-    text := (J.get d "text").fields.foldl (fun m x => m.insert x.1 x.2) ∅ }
+    text := (J.get d "text").fields.foldl (fun m x => m.insert x.1 x.2) ∅
+    oldReading := (J.get df "oldReadings").fields.foldl (fun m x => m.insert x.1 x.2) ∅ }
+
+/-- Whether a proposition is the same and only its reading has other words. -/
+def Delta.reworded (D : Delta) (name : String) : Bool := D.declMark[name]? != some "changed" && D.oldReading.contains name
 
 /-- The vocabulary of the readings of a project. -/
 structure Vocabulary where

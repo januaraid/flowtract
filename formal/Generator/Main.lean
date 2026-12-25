@@ -464,6 +464,9 @@ structure Compared where
   shown : List String := []
   /-- The assumptions of the requirements with the tables they declare (`assumptionTables`). -/
   tables : List (String × Option (List String)) := []
+  /-- The readings of the old set, as the lines of `readingJ`: of the declarations whose content changed, and of the
+  propositions of requirements that are the same and read differently. -/
+  readings : List (String × String) := []
 
 /-- The constant at the head of a type, if it has one. -/
 def tmHead : Tm → Option String
@@ -642,7 +645,8 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
           ("title", opt q c.entry.title),
           ("written", bool (written c)),
           ("pp", cmp.printed[c.entry.name]?.getD "null")])
-      else none))]
+      else none)),
+    ("oldReadings", obj (cmp.readings.map fun (n, ls) => (n, obj [("lines", ls)])))]
 
 /-- The constants that write the requirements themselves: those the catalog was asked to read and
 the parts of requirement systems they name. What differs in them is told with the requirements, so
@@ -997,6 +1001,15 @@ def withColumns (env : Environment) (x : Extraction) : IO Extraction := do
                     columnProblems := (s.statementFaults consts).map (·.describeJa) }
   return { x with targets }
 
+/-- The lines of a reading in its data, and the text of each; nothing where there is no reading. -/
+def linesOf (reading : String) : Option (String × List String) := do
+  let ls ← ((Json.parse reading).toOption.bind fun j => (j.getObjVal? "lines").toOption)
+  let text ← (ls.getArr?.toOption).map fun xs => xs.toList.map fun l =>
+    String.join <| ((l.getArr?.toOption).getD #[]).toList.map fun p => match p with
+      | .arr ys => ((ys[0]?.bind (·.getStr?.toOption))).getD ""
+      | p => (p.getStr?.toOption).getD ""
+  return (ls.compress, text)
+
 unsafe def run (argv : List String) : IO UInt32 := do
   let a ← match parseArgs argv {} with
     | .ok a => pure a
@@ -1076,7 +1089,16 @@ unsafe def run (argv : List String) : IO UInt32 := do
       let schemas := match d.schemas with
         | some (.compared _) => a.inputSchemas.toList ++ a.baselineInputSchemas.toList
         | _ => []
-      pure (some ({ old := bx, printed := p, shown := (shown ++ schemas).map toString, tables := ← assumptionTables env x } : Compared))
+      -- the readings of the old set, made as the present ones are: with its own words, the same program and the same basic words
+      let listed : Std.HashSet String := Std.HashSet.ofList (x.index.flatMap (·.allStatements))
+      let changed : Std.HashSet String := Std.HashSet.ofList dc.changed
+      let old ← try Readings.all (← Readings.basics) (Readings.prepare core benv) (written bx bnames fun _ => true) shown
+          (chosen := fun n => changed.contains n || listed.contains n && !dc.added.contains n)
+        catch e => IO.eprintln s!"baseline readings: {e}"; pure {}
+      let readings := old.readings.toList.filterMap fun (n, j) => do
+        let (ls, text) ← linesOf j
+        if changed.contains n || ((readingOf[n]?).bind linesOf).any (·.2 != text) then some (n, ls) else none
+      pure (some ({ old := bx, printed := p, readings := readings.mergeSort (·.1 ≤ ·.1), shown := (shown ++ schemas).map toString, tables := ← assumptionTables env x } : Compared))
     | none => pure none
   let t4 ← IO.monoMsNow
   try

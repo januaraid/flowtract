@@ -88,7 +88,7 @@ def Ctx.content (c : Ctx) (pg : Page) : Tab × Node :=
   let P := c.P
   match pg with
   | .overview _ => (.overview, c.projectPage)
-  | .reqs => (.reqs, reqsPage P)
+  | .reqs => (.reqs, reqsPage P (c.kept ONLY))
   | .req n cond => match P.reqs[n]? with
     | some r => (.req n, c.reqPage r cond)
     | none => (.none, nowhere)

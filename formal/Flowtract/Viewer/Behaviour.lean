@@ -317,14 +317,27 @@ theorem overview_premises (c : Ctx) (h : c.premiseRows.1 ≠ []) : Has c.project
   iterate 4 refine List.mem_append_left _ ?_
   exact List.mem_append_right _ (by simp [when, h])
 
-/-- The list has every requirement, with a way to its page. -/
-theorem list_requirements (P : Project) (r : Req) (h : r ∈ P.reqs.toList) : Links (reqsPage P) (.project P.id (.req r.n none)) := by
+/-- The list has every requirement it is to show, with a way to its page. -/
+theorem list_shown (P : Project) (only : Bool) (r : Req) (h : r ∈ P.listed only) : Links (reqsPage P only) (.project P.id (.req r.n none)) := by
+  have hz : ∀ (xs : List Req) (f : Req → Option String) (p : Option String), r ∈ xs → ∃ q, (r, q) ∈ xs.zip (p :: xs.map f) := by
+    intro xs f
+    induction xs with
+    | nil => intro p h; cases h
+    | cons x xs ih =>
+      intro p h
+      rcases List.mem_cons.mp h with rfl | h
+      · exact ⟨p, .head _⟩
+      · obtain ⟨q, hq⟩ := ih (f x) h; exact ⟨q, .tail _ hq⟩
+  obtain ⟨q, hq⟩ := hz _ (fun q => some (J.s q.item "target")) none h
   unfold reqsPage; dsimp only
   refine .of (has_el (k := table' _ _ _) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_right _ (.head _)))) (.here _ rfl)) ?_
   unfold table'
   refine ⟨link (.project P.id (.req r.n none)) (if J.has r.item "title" then tx (J.s r.item "title") else ["（題名なし）"]), ?_, by simp [link, el, Node.attrs]⟩
-  refine has_el (.head _) (has_el (.tail _ (List.mem_flatMap.mpr ⟨r, h, List.mem_append_right _ (.head _)⟩)) ?_)
+  refine has_el (.head _) (has_el (.tail _ (List.mem_flatMap.mpr ⟨(r, q), hq, List.mem_append_right _ (.head _)⟩)) ?_)
   exact has_el (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (.tail _ (.head _))))) (has_el (.head _) has_self)
+
+theorem list_requirements (P : Project) (r : Req) (h : r ∈ P.reqs.toList) : Links (reqsPage P) (.project P.id (.req r.n none)) :=
+  list_shown P false r (by simpa [Project.listed] using h)
 
 /-! ## Variables -/
 

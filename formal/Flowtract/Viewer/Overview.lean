@@ -1,4 +1,4 @@
-import Flowtract.Viewer.Requirement
+import Flowtract.Viewer.Only
 
 /-!
 # Flowtract.Viewer.Overview — the projects, the overview of one with its purpose tree, the list of its requirements
@@ -259,13 +259,14 @@ def Ctx.projectPage (c : Ctx) : Node :=
 
 /-! ## The list of requirements -/
 
-def reqsPage (P : Project) : Node :=
+/-- The list; with `only`, of the requirements the difference names. -/
+def reqsPage (P : Project) (only : Bool := false) : Node :=
   let goals := !(J.l P.cat "goals").isEmpty
-  let line (r : Req) : H :=
+  let shown := P.listed only
+  let line (r : Req) (before : Option String) : H :=
     let it := r.item
     let here : Route := .project P.id (.req r.n none)
     let target := J.s it "target"
-    let before := if r.n == 0 then none else P.reqs[r.n - 1]?.map fun q => J.s q.item "target"
     let gs := goalsOf P r
     when (before != some target && target != "") [el .tr [el .td ([tn "検証対象 ", code target, " "] ++ staleMark P it) "" [.colspan 5]] "catrow"]
     ++ [el .tr ([el .td [if isCommon it then "共通" else link here [J.s it "id"]] "rid",
@@ -276,7 +277,8 @@ def reqsPage (P : Project) : Node :=
       ++ when P.delta.isSome [el .td (match P.mark? it with | some m => [markSpan m] | none => [])])]
   el .article (crumb P [" › 要件一覧"] :: el .h1 ["要件一覧"] :: legend (P.reqs.toList.map (reqCounts P))
     ++ (P.results.map (J.s · "target")).flatMap (contractNote P)
+    ++ onlyBar P only
     ++ [table' "st reqs" (["要件", "題名"] ++ (if goals then ["関連する目的・目標・手段"] else []) ++ ["条件"] ++ if P.delta.isSome then ["差分"] else [])
-      (P.reqs.toList.flatMap line)])
+      ((shown.zip (none :: shown.map fun q => some (J.s q.item "target"))).flatMap fun x => line x.1 x.2)])
 
 end Flowtract.Viewer
