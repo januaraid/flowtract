@@ -269,6 +269,7 @@ reading_names Flowtract.GoogleSql.Core.EDen.conn_decided : "abs" => "決め手�
 reading_names Flowtract.GoogleSql.Core.EDen.conn_null : "abs" => "決め手の値", "ds" => "オペランドの評価結果", "d" => "NULLのオペランド"
 reading_names Flowtract.GoogleSql.Core.EDen.conn_fails : "abs" => "決め手の値", "ds" => "オペランドの評価結果", "d" => "失敗するオペランド"
 reading_names Flowtract.GoogleSql.Tree.call_converted_iff : "D" => "宣言", "W" => "WITHの一覧", "o" => "外側の列", "cur" => "行の列", "f" => "関数", "t" => "解析器の型", "as" => "元の引数", "es" => "変換した引数", "hs" => "前出しの副問い合わせ", "hs'" => "変換後の副問い合わせ", "s" => "結果の型", "os" => "外側の型一覧", "us" => "行側の型一覧", "ts" => "引数の型"
+reading_names Flowtract.GoogleSql.Tree.fresh_converted_iff : "D" => "宣言", "W" => "WITHの一覧", "o" => "外側の列", "cur" => "行の列", "f" => "関数", "t" => "解析器の型", "as" => "元の引数", "es" => "変換した引数", "hs" => "前出しの演算", "hs'" => "変換後の演算", "s" => "結果の型", "ts" => "引数の型", "g" => "新しい値を返す関数"
 reading_names Flowtract.GoogleSql.Tree.aggregate_converted_iff : "D" => "宣言", "f" => "関数", "t" => "解析器の型", "d" => "重複除去の有無", "es" => "変換した引数", "s" => "結果の型", "os" => "外側の型一覧", "us" => "行側の型一覧", "ts" => "引数の型"
 reading_names Flowtract.GoogleSql.Tree.window_converted_iff : "D" => "宣言", "f" => "関数", "t" => "解析器の型", "d" => "重複除去の有無", "n" => "NULLの扱い", "is" => "元の順序", "fr" => "元の範囲", "g" => "変換した範囲", "es" => "変換した引数", "order" => "変換した順序", "s" => "結果の型", "os" => "外側の型一覧", "us" => "行側の型一覧", "ts" => "引数の型", "ks" => "キーの型"
 reading_names Flowtract.Report.assumptionsWith : "row" => "前提の行"
