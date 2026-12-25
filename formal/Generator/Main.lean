@@ -1092,8 +1092,8 @@ unsafe def run (argv : List String) : IO UInt32 := do
       -- the readings of the old set, made as the present ones are: with its own words, the same program and the same basic words
       let listed : Std.HashSet String := Std.HashSet.ofList (x.index.flatMap (·.allStatements))
       let changed : Std.HashSet String := Std.HashSet.ofList dc.changed
-      let old ← try Readings.all (← Readings.basics) (Readings.prepare core benv) (written bx bnames fun _ => true) shown
-          (chosen := fun n => changed.contains n || listed.contains n && !dc.added.contains n)
+      let chosen (n : String) : Bool := changed.contains n || listed.contains n && !dc.added.contains n
+      let old ← try Readings.all (← Readings.basics) (Readings.prepare core benv) (written bx bnames fun _ => true) shown (chosen := chosen)
         catch e => IO.eprintln s!"baseline readings: {e}"; pure {}
       let readings := old.readings.toList.filterMap fun (n, j) => do
         let (ls, text) ← linesOf j
