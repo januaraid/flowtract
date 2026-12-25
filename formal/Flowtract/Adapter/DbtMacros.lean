@@ -468,6 +468,10 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
   have hseeds : seedTables (addMacro kv m) = seedTables m := by
     unfold seedTables
     rw [hn]
+  have hptr : pointers (addMacro kv m) (c.addMacro kv).runResults = pointers m c.runResults := by
+    unfold pointers
+    rw [hn]
+    rfl
   have hver : version (addMacro kv m) = version m := by
     unfold version
     rw [addMacro_metadata]
@@ -492,7 +496,7 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
   have addMacro_nodes := addMacro_nodes kv hkv m (hc m hm)
   rw [hmal, hbind, hbind, hmc, hm]
   simp only [Option.getD_some]
-  rw [addMacro_nodes, hsrc, hseeds, hver, addMacro_metadata, huns, hn, hsb, hnotes, addMacro_customAllowed,
+  rw [addMacro_nodes, hsrc, hptr, hseeds, hver, addMacro_metadata, huns, hn, hsb, hnotes, addMacro_customAllowed,
     addMacro_aux kv m fun _ es => es.map fun kv => ({ name := idOf kv.2, id := kv.1, columns := none } : NodeInfo)]
 
 /-- 題名: 組み込み以外のパッケージのマクロを足しても、成果物の読み取りの判定は、どの呼び出しでも変わらない

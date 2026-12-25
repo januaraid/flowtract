@@ -3138,10 +3138,53 @@ def latestByDefault (e : Json) : Bool :=
     ((((configOf e).get? "latest_version_pointer").bind (·.get? "enabled")).getD .null).isNull
   | _, _ => false
 
+/-- 意味: 実行の指定 `latest_version_pointer_enabled_by_default` が有効であること。作成の状態の `run_results.json` の `args` による。 -/
+def pointerDefault (rr : Option Json) : Bool :=
+  (rr.bind fun r => (runArgs r).get? "latest_version_pointer_enabled_by_default").bind Json.bool? == some true
+
+/-- What dbt asks before it writes the view (`_should_create_latest_version_pointer`, dbt-core 1.12.8): a model with a version, the latest one,
+and the setting, or the flag of the run where the setting says nothing. It writes none for an ephemeral model, which it does not run. A
+value of another form counts as switched on.
+
+意味: dbt が、モデル `e` のほかに、版の付かない名前のビューを書くこと。`byDefault` は、設定に書かれていないときの、実行の指定。 -/
+def writesPointer (byDefault : Bool) (e : Json) : Bool :=
+  e.getStr? "resource_type" == some "model" && !isEphemeral e &&
+  match e.get? "version", e.get? "latest_version" with
+  | some v, some l => !v.isNull && v.same l &&
+    match (configOf e).get? "latest_version_pointer" with
+    | none | some .null => byDefault
+    | some (.bool b) => b
+    | some p => match p.get? "enabled" with
+      | none | some .null => byDefault
+      | some (.bool b) => b
+      | some _ => true
+  | _, _ => false
+
+/-- The database and the schema are those of the model; the name is the one the setting gives, or that of the model
+(`generate_latest_version_pointer_alias`). A macro of the project can choose another one (`pointerNamed`).
+
+意味: そのビューの名前。例: `p.mart.orders`（モデルのテーブルは `p.mart.orders_v2`）。 -/
+def pointerName (e : Json) : String :=
+  let given := (((((configOf e).get? "latest_version_pointer").bind (·.getStr? "alias")).getD "").trimAscii).toString
+  qualified ((e.getStr? "database").getD "") ((e.getStr? "schema").getD "") (if given.isEmpty then (e.getStr? "name").getD "" else given)
+
+/-- 意味: 最新の版のために dbt が書くビューの名前と、もとのモデルのテーブルの名前の一覧。 -/
+def pointers (m : Json) (rr : Option Json) : List (String × String) :=
+  ((entries m "nodes").filter fun kv => writesPointer (pointerDefault rr) kv.2).map fun kv => (pointerName kv.2, nameOf "alias" kv.2)
+
+/-- 意味: そのビューの名前を、プロジェクトかパッケージのマクロが決めうること。 -/
+def pointerNamed (m : Json) : Bool :=
+  (entries m "macros").any fun kv => !isBuiltinMacro kv.2 && (kv.2.getStr? "name").any fun n => dispatchBase n == "generate_latest_version_pointer_alias"
+
+/-- 意味: そのビューの名前を、プロジェクトのマクロが決めるときに、外で確認する事実。 -/
+def pointerNamePremise : String :=
+  "A macro of the project (generate_latest_version_pointer_alias) decides under which name dbt writes the additional view of this model, and Flowtract does not read it. To be confirmed outside Flowtract: the view has the name of no table that the verified closure makes or reads, and of no function that it calls."
+
 /-- 意味: 実行の指定 `latest_version_pointer_enabled_by_default` が有効なとき（作成の状態の `run_results.json` の `args`）の、最新の版の
-モデルについての警告。確認する事実は、モデルの設定で有効にしたときと同じ（`pointerPremise`）。 -/
+モデルについての警告。確認する事実は、モデルの設定で有効にしたときと同じ（`pointerPremise`）。マクロが名前を決めうるときは、そのことを、どの対象にも伝える。 -/
 def pointerWarnings (m : Json) (rr : Option Json) : List Warning :=
-  if (rr.bind fun r => (runArgs r).get? "latest_version_pointer_enabled_by_default").bind Json.bool? == some true then
+  (if pointerNamed m then (pointers m rr).map fun p => { code := "pointer_name_from_macro", subject := p.2, confirm := pointerNamePremise } else []) ++
+  if pointerDefault rr then
     ((entries m "nodes").filter fun kv => (supportedNodeKind (kindOf kv.2) || isProgramTable kv.2) && latestByDefault kv.2).flatMap fun kv =>
       settingWarnings (nameOf "alias" kv.2) [("args.latest_version_pointer_enabled_by_default", pointerPremise)]
   else []
@@ -3271,7 +3314,8 @@ def read (c : Compiled) (i f : Option Compiled) : Reading :=
     sameBranches := sameBranches m inc
     notes := notes m inc fr
     warnings := warnings m fr c.runResults
-    fileTables := seedTables m }
+    fileTables := seedTables m
+    pointers := pointers m c.runResults }
 
 /-! ## What the rule guarantees -/
 
@@ -3755,6 +3799,14 @@ theorem function_flag_warned (c : Compiled) (i f : Option Compiled) (m : Json) (
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm, hf]
   exact List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem hkv)))
+
+/-- 意味: 最新の版のために dbt がビューを書くモデルは、どれも、そのビューの名前とともに読み取られる。閉包の中にあるかどうかは問わない。 -/
+theorem pointer_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m) (kv : String × Json)
+    (hkv : kv ∈ entries m "nodes") (h : writesPointer (pointerDefault c.runResults) kv.2 = true) :
+    (pointerName kv.2, nameOf "alias" kv.2) ∈ (read c i f).pointers := by
+  show _ ∈ pointers (c.manifest.getD (.obj [])) c.runResults
+  rw [hm]
+  exact List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, h⟩, rfl⟩
 
 /-- 意味: 関数の、規則の知らないキーは、最上位にあっても設定の中にあっても、理由に挙がる。 -/
 theorem function_unknown_key (e : Json) (k : String) (v : Json)

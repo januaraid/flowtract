@@ -109,7 +109,7 @@
 | `job_execution_timeout_seconds` | 3 | 長くかかるジョブが失敗する | 前提: その時間の中に終わる |
 | `hours_to_expiration` | 3 | 行は、テーブルごと消えるまで変わらない | 前提: 消える前に読む |
 | `on_error` | 3 | 失敗の後に、続くモデルを実行するかを決める | 前提: 依存先のモデルが、同じ実行ですべて成功した |
-| `latest_version_pointer` | 3 | 版の付かない名前のビューを、もう一つ書く | 前提: その名前が、閉包のテーブルでない |
+| `latest_version_pointer` | 3 | 版の付かない名前のビューを、もう一つ書く | 前提: その名前が、閉包のテーブルでない。名前は、設定の `alias` か、モデルの名前から決まる。その名前のテーブルをプロジェクトのノードかシードが作るなら、そのノード（シードでは読む側）を断る。閉包のノードがその名前の入力テーブルを読むか、その名前の関数を呼ぶなら、閉包の外のモデルのものでも、名前を挙げて警告する（`pointer_elsewhere`）。名前を決めるマクロ `generate_latest_version_pointer_alias` をプロジェクトが持てば、名前は分からないので、どの対象にも警告する |
 | `enabled: false` | 4 | 実行されない | |
 | `catalog`、`catalog_name`、`table_format`、`file_format`、`storage_uri`、`base_location_root`、`base_location_subpath` | 4 | Iceberg・BigLake のテーブル。成果物に無いカタログに依る | |
 | `column_types` | 1 | 種（seed）だけが使う | |

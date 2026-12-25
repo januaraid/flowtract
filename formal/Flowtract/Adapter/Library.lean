@@ -195,6 +195,35 @@ def strayWarnings (nodes : List RawNode) : List Warning :=
   (nodes.filter fun n => supportedNodeKind n.kind).flatMap fun n => (strayFunctions nodes n).map fun x =>
     { code := "function_made_elsewhere", subject := n.name ++ ": " ++ x.1 ++ ", made by " ++ x.2.name, confirm := strayPremise, node := n.name }
 
+/-! ## Views written beside a node
+
+dbt can write one more view for the latest version of a model, under a name that belongs to no node (`Reading.pointers`). If a node of the project
+has that name, two processes write one table, and no order between them is declared: such a node is refused. If only an input or a function has it, the
+artifact does not say what the name stands for in the warehouse, and it is a fact to confirm. Whether a view can have the name of
+a function in BigQuery was not examined, so the names of functions count too. Letter case is ignored. -/
+
+/-- 意味: 名前が、大文字と小文字の違いを除いて同じであること。 -/
+def sameName (a b : String) : Bool := a.toLower == b.toLower
+
+/-- 意味: ノードを断る理由のうち、ノードのほかに書かれるビュー `pointers` が、ノードのテーブルか、ノードの読むファイルのテーブル `files` と同じ名前であること。 -/
+def pointerReasons (pointers : List (String × String)) (files : List String) (n : RawNode) : List (String × String) :=
+  (pointers.filter fun p => sameName p.1 n.name || n.declaredDeps.any fun d => files.contains d && sameName p.1 d).map fun p =>
+    ("latest_version_pointer: dbt writes the view " ++ p.1 ++ " for " ++ p.2 ++ ", and the project makes a table of that name too",
+      "which of the two is there when it is read depends on the order of the run; give the view another alias, or switch latest_version_pointer off")
+
+/-- 意味: ノードのほかに書かれるビューが、読むテーブルか、呼ぶ関数の名前であることについて、外で確認する事実。 -/
+def pointerElsewherePremise : String :=
+  "dbt writes, beside the named model, a view under the model's name without the version, and this node reads a table or calls a function of that name. To be confirmed outside Flowtract: what this node reads or calls is what was verified (the declared input, the definition in the dependency closure, or what the external contract states), and the view neither replaces it nor changes during the run."
+
+/-- 意味: ノードごとの、`Reading.pointers` のビューと同じ名前の入力テーブルを読むか、同じ名前の関数を呼ぶことについての警告。断るものは除く。 -/
+def pointerReads (pointers : List (String × String)) (inputs files : List String) (nodes : List RawNode) : List Warning :=
+  if pointers.isEmpty then [] else
+  nodes.flatMap fun n =>
+    let called := ((n.callers.flatMap calledNames).map (·.toLower)).eraseDups
+    (pointers.filter fun p => (n.declaredDeps.any fun d => inputs.contains d && !files.contains d && sameName p.1 d) ||
+      calledIn called p.1 && !n.defines.any (sameName p.1)).map fun p =>
+      { code := "pointer_elsewhere", subject := n.name ++ ": " ++ p.1 ++ ", written for " ++ p.2, confirm := pointerElsewherePremise, node := n.name }
+
 /-- **The definitions of the functions a node calls are put before its statements.** An operation that declares the function as its output
 (`hasOutput: true` with the name of the function) declares no table.
 

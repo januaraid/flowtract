@@ -51,6 +51,7 @@ reading_names Flowtract.Adapter.Dataform.table_read : "inc" => "増分更新の�
 reading_names Flowtract.Adapter.Dbt.ephemeral_problem_unsupported : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "読む側の要素", "b" => "一時的なモデルの要素", "id" => "書かれた識別名", "n" => "読み取ったノード"
 reading_names Flowtract.Adapter.Dbt.dependency_kept : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "sec" => "節の名前", "kv" => "節の要素", "n" => "読み取ったノード", "id" => "書かれた識別名", "x" => "たどり着く識別名", "y" => "残った一時的なモデル"
 reading_names Flowtract.Adapter.Dbt.function_problem_unsupported : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "関数の要素", "x" => "理由", "n" => "読み取ったノード"
+reading_names Flowtract.Adapter.pointer_taken_unsupported : "r" => "読み取り結果", "p" => "ツールの書くビュー", "n" => "読み取ったノード"
 reading_names Flowtract.Adapter.Dbt.entries_read : "sec" => "節の名前", "kv" => "節の要素", "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果"
 reading_names Flowtract.Adapter.Dbt.wrong_role_unusable : "cm" => "作成の状態のマニフェスト", "ic" => "増分の状態のコンパイル結果", "fc" => "全件更新のコンパイル結果", "xm" => "もう一方のマニフェスト", "ym" => "全件更新のマニフェスト", "id" => "実行の識別名", "rr" => "全件更新の実行結果", "rr#2" => "作成の状態の実行結果", "rr#3" => "増分の状態の実行結果", "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果"
 reading_names Flowtract.Adapter.Dbt.runProblems_flag : "label" => "結果の名前", "rr" => "実行結果の文書"
