@@ -6,6 +6,9 @@ import Flowtract.GoogleSql.Core.Recur
 import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Branches
 import Flowtract.GoogleSql.Core.Merge.Newest
+import Flowtract.GoogleSql.Core.Merge.Variable
+import Flowtract.GoogleSql.Core.Merge.Partitions
+import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.Spec
 import Verifier.Digest
 
@@ -114,10 +117,18 @@ def goalLemmas : List Name :=
 open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
 def stateLemmas : List Name :=
-  [``Program.goals_by_branch, ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.by_key, ``Merge.append_step, ``Merge.replace, ``Merge.steps, ``Merge.steps_of,
+  [``Program.goals_by_branch, ``Program.goals_by_node, ``Program.NodeShown, ``Program.Given, ``Stages.NodeSteps, ``Stages.Before, ``Closure.Steps.stored,
+    ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.by_key, ``Merge.append_step, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_of,
     ``Merge.Rules.upsert_rows,
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.overwrite_keyed,
-    ``keyed_append, ``Merge.each, ``Rel.newer_rows]
+    ``keyed_append, ``Merge.each, ``Rel.newer_rows,
+    -- a dbt microbatch, and partitions that are replaced
+    ``Closure.StoredSteps.plain, ``Batch.window_steps, ``Batch.source_rows, ``Batch.inWindow_some, ``Partitions.declared_step,
+    ``Partitions.replace_steps, ``Partitions.trunc_eval, ``Partitions.startOf_plain, ``Partitions.hit_of_mem,
+    ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
+    -- a dbt snapshot
+    ``Snapshot.changed_eval, ``Snapshot.isNew_iff, ``Snapshot.isNew_absent, ``Snapshot.isChanged_iff, ``Snapshot.noEnd_eval,
+    ``Merge.part_sublist, ``eq_alike]
 
 open Flowtract.GoogleSql.Core in
 /-- The lemmas about the current date and time, shown where a statement uses them. -/

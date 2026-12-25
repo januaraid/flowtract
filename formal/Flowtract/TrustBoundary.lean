@@ -702,14 +702,23 @@ formal model. What it rests on and does not establish:
   in the model only.
 * **Scripts.** Where a node sends more than one statement, the analyzer parses the text (`GoogleSql.Analyzer.scriptRequest`) and
   `GoogleSql.Tree.Script.items` cuts it at the places the analyzer states. Proved: the statements stand in the text in their order, and nothing but
-  white space, comments, `;` and the words of IF, CASE and blocks stands around them and the conditions (`GoogleSql.Tree.items_cover`); a script with IF, CASE, RAISE or
+  white space, comments, `;` and the words of IF, CASE, loops and blocks stands around them and the conditions (`GoogleSql.Tree.items_cover`; the rounds of a loop
+  behind the first one have no text of their own); a script with IF, CASE, RAISE or
   a handler that ends with RAISE and the list of statements written for it succeed in the same states and fail in the same cases
-  (`GoogleSql.Tree.Control.flat_ok`, for any statements and conditions). Trusted: that these places are the ends of
+  (`GoogleSql.Tree.Control.flat_ok`, for any statements and conditions); a loop is written out for a number of rounds computed from the script, and if what is written cannot
+  fail, no loop goes on for longer, the script cannot fail, and both succeed in the same states (`GoogleSql.Tree.Control.loops_ok`). No established verification rests on the number, because it needs the
+  proof that nothing fails; a counterexample, and a postcondition proved while normal execution is not, rest on it (`GoogleSql.Tree.withRounds`), and that it is right is trusted, and so is that FOR takes the elements of an array in their order. Trusted: that these places are the ends of
   the statements, that the kind of a node and the structure of the syntax tree are right, that BigQuery divides the text in the same way, and
-  that the queries written for a condition, for RAISE, and for a DECLARE, SET or DELETE under a condition mean what they stand for (`GoogleSql.Tree.Cut.item`).
+  that the queries written for a condition, for RAISE, for the variable of a FOR, and for a DECLARE, SET or DELETE under a condition mean what they stand for (`GoogleSql.Tree.Cut.item`).
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
   given to it as a query with a CAST to the type of the variable, and a call of a temporary function of the script is replaced by
-  its body: that this means the same is trusted. A script in which only CAST would convert
+  its body: that this means the same is trusted. So is, that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
+  that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write, that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
+  `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back the rows of the tables written since `BEGIN` and does nothing else
+  (`GoogleSql.Tree.undoPieces`). No established verification rests on how the text of an `EXECUTE IMMEDIATE` was computed: an `ASSERT` states it
+  (`GoogleSql.Tree.textPieces`), and normal execution is always a goal. A counterexample, and a postcondition proved while normal execution is not, rest on it, and there it is trusted. Where a parameter stands in that text is (`GoogleSql.Tree.Dynamic.lex`). Processing that is known only by contracts
+  (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), and processing without such a
+  contract is refused (`GoogleSql.Tree.undeclared_refused`). A script in which only CAST would convert
   is not valid in BigQuery, which falls under the premise on validity. Statements that change rights or descriptions only (`GRANT`,
   `REVOKE`, `ALTER … SET OPTIONS`) are passed over, and that they succeed is a stated premise (`Translate.Delivered.statementPremises`).
 * **Built-in functions.** Two kinds. Of some the specification gives the value for every argument (`GoogleSql.Core.Lib`): that BigQuery gives

@@ -177,6 +177,7 @@ structure WellTyped (D : Decls) (es : Stages) : Prop where
   columns : ∀ x ∈ es, x.2.written.all SqlType.exists = true
 
 instance {D : Decls} {es : Stages} : Decidable (WellTyped D es) :=
+  have := @List.nodupDecidable _ nameEq es.names
   decidable_of_iff (es.names.Nodup ∧ (∀ n ∈ es.names, D.tables n = none) ∧ typed D [] es = true ∧
     ∀ x ∈ es, x.2.written.all SqlType.exists = true) ⟨fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2⟩, fun h => ⟨h.1, h.2, h.3, h.4⟩⟩
 
@@ -599,7 +600,7 @@ def segmentSizes (vs : Views) (s : Segment) : List SizeKind := s.flatMap fun x =
 
 /-- 意味: どれかの場合に測りうる、大きさの種類。実行の前の状態を持つノードが無ければ、ただ 1 つの場合について `Closure.sizes` が挙げるもの。 -/
 def sizes (es : Stages) (target : String) : List SizeKind :=
-  if es.states = [] then Closure.sizes (es.closure fun _ => ⟨true, false⟩) target else (go [] es).eraseDups
+  if es.states = [] then Closure.sizes (es.closure fun _ => ⟨true, false⟩) target else SizeKind.among (go [] es)
 where go : Views → Stages → List SizeKind
   | _, [] => []
   | vs, (n, .view q _) :: rest => go ((n, vs.plan q) :: vs) rest
@@ -618,7 +619,7 @@ theorem closure_const : ∀ {es : Stages}, es.states = [] → ∀ p q : String �
     | update u => exact absurd (mem_states.2 (List.mem_cons_self (a := (n, Stage.update u)) (l := rest))) (by simp [h])
     | _ => rfl
 
-private theorem segment_go (vs : Views) (rest : Closure) : ∀ s : Segment,
+theorem segment_go (vs : Views) (rest : Closure) : ∀ s : Segment,
     Closure.sizes.go vs (s.closure ++ rest) = segmentSizes vs s ++ Closure.sizes.go vs rest
   | [] => rfl
   | x :: s => by
@@ -688,8 +689,8 @@ theorem sizes_all {D : Decls} {es : Stages} (h : WellTyped D es) (t t' : String)
   · rename_i he; rw [closure_const he _ p, ← ht he]; exact hk
   · rename_i he
     have hv := closure_not_views (p := p) h he
-    simp only [Closure.sizes, hv, Bool.false_eq_true, ↓reduceIte, List.mem_eraseDups] at hk
-    exact List.mem_eraseDups.2 (sizes_closure es [] k hk)
+    simp only [Closure.sizes, hv, Bool.false_eq_true, ↓reduceIte, SizeKind.mem_among] at hk
+    exact SizeKind.mem_among.2 (sizes_closure es [] k hk)
 
 /-! ## Which node has no type -/
 

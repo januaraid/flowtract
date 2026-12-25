@@ -14,7 +14,7 @@ discharged here from the checks of the conversion.
 namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Core (RunWorld Table)
-open Flowtract.GoogleSql.Tree (Work Piece Helpers)
+open Flowtract.GoogleSql.Tree (Work NodeWork Helpers)
 open Flowtract.Adapter (RawNode)
 
 /-! ## What a node sends in a case -/
@@ -305,7 +305,9 @@ def FromArtifact (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds 
 送る文とは、古い分割の行が期限で消えるテーブルを、ノードが読むか作るときは、行が消えることを書き加えた文である（`losing`、`Script.commands`）。
 
 述べていないこと: 起きるエラーの種類。解析木の意味が GoogleSQL の意味であること。枠組みが、実際にその文字列を送ること。行も列も変えないために
-読み飛ばした文が成功すること。変数と一時関数を、文を読むときに本体に置き換えることが、意味を変えないこと。
+読み飛ばした文が成功すること。変数と一時関数を、文を読むときに本体に置き換えることが、意味を変えないこと。文の並びは、制御文、`EXECUTE IMMEDIATE`、
+手続きの呼び出し、`ROLLBACK`、宣言された外部の処理を書き直した後のものである。その書き直しについては、分岐を `Control.flat_ok` が、繰り返しを
+`Control.loops_ok` が述べ、ほかは信頼する。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -356,7 +358,7 @@ theorem step_statements (h : step sha i = .done format toFile d) {cs : List Cont
   have key : ∀ (l : List CoreNode) (ws : List Work), (∀ n ∈ l, n ∈ d.nodes) → GoogleSql.Core.Each (fun n w => FromArtifact i d rep ds cs n (p n.name) w ∧
       (∀ f, w.final? = some f → f = d.trees.final n.name) ∧ ∀ T, (n.source.isUpdate = true → (p n.name).present = true → GoogleSql.Tree.Fits (n.columns.map (·.2)) (T n.name)) →
         GoogleSql.Tree.Turned T n.name (n.source.nodes n.name (p n.name)) w) l ws →
-      ∃ xs : List Piece, xs.map (·.work) = ws ∧ xs.flatMap (·.nodes) = l.flatMap (fun n => n.source.nodes n.name (p n.name)) ∧
+      ∃ xs : List NodeWork, xs.map (·.work) = ws ∧ xs.flatMap (·.nodes) = l.flatMap (fun n => n.source.nodes n.name (p n.name)) ∧
         xs.flatMap (·.names) = l.flatMap (fun n => n.source.names n.name) ∧ ∀ x ∈ xs, x.Apart F.stored d.trees.hides := by
     intro l
     induction l with

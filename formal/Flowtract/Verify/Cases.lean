@@ -165,7 +165,7 @@ private theorem lookup_states {ss : List Schema.Table} {us : List (String × Upd
 theorem Program.at_decls (h : P.WellTyped all) (p : Case) : (P.at p).decls all = P.nodes.stateDecls p (P.decls all) := by
   have : ((P.at p).decls all).tables = (P.nodes.stateDecls p (P.decls all)).tables := by
     funext n
-    simp only [Model.decls, Program.at, List.find?_append, Stages.stateDecls, Program.decls]
+    simp only [Model.decls, decide_nameEq, Program.at, List.find?_append, Stages.stateDecls, Program.decls]
     have := lookup_states h.states p n
     cases hf : P.inputs.find? (·.table = n) with
     | none =>
@@ -176,7 +176,7 @@ theorem Program.at_decls (h : P.WellTyped all) (p : Case) : (P.at p).decls all =
       | none => simp
       | some u =>
         have := h.nodes.inputs n (Stages.state_mem_names (Stages.lookup_state hl))
-        simp [Program.decls, Model.decls, hf] at this
+        simp [Program.decls, Model.decls, decide_nameEq, hf] at this
   calc (P.at p).decls all = ⟨((P.at p).decls all).tables, (P.at p).contractsOf all⟩ := rfl
     _ = P.nodes.stateDecls p (P.decls all) := by rw [this]; rfl
 
@@ -281,7 +281,7 @@ def stateSatisfies (n : String) (inv : Table → Prop) : AssumptionDef where
   tables := [n]
   pred db := ∀ t, db n = some t → inv t
 
-theorem stateSatisfies_holds [RunMoment] {n : String} {inv : Table → Prop} {db : Database} :
+theorem stateSatisfies_holds {_ : RunMoment} {n : String} {inv : Table → Prop} {db : Database} :
     (stateSatisfies n inv).holds db ↔ ∀ t, db n = some t → inv t := by
   simp only [stateSatisfies, AssumptionDef.holds, List.mem_singleton,
     forall_eq, restrictTo, ↓reduceIte]

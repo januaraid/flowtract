@@ -2,6 +2,7 @@ import Flowtract.Translate.Phases
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.GoogleSql.Tree.PipelineSim
+import Flowtract.GoogleSql.Tree.Mentions
 
 /-!
 # Flowtract.Translate.Step — the operation `translate`, one step at a time
@@ -253,7 +254,8 @@ theorem pastFault?_none {inputs : List Schema.Table} {nodes : List (String × Li
 
 /-! ## One node -/
 
-/-- 意味: 解析木を得たノード。`tables` は、解析のときに宣言した表。`source` は、ノードの処理の木。`notes` は、モデルの外で確かめることの文で、
+/-- 意味: 解析木を得たノード。`tables` は、解析のときに宣言した表。`reads` は、そのうち、文が名前で挙げるもの。参照されない WITH の中の表も含み、過去の時点の内容を読む表は、もとの名前で入る。
+`versions` は、文が名前で挙げる過去の版（`p.raw.orders@past`）。`source` は、ノードの処理の木。`notes` は、モデルの外で確かめることの文で、
 実行環境の全体についてのもの（`Tree.environmentPremises`）も含む。 -/
 structure Done where
   raw : RawNode
@@ -262,6 +264,7 @@ structure Done where
   source : GoogleSql.Tree.Stage
   calls : List Callee
   reads : List String
+  versions : List String
   notes : List String
 
 /-- 意味: ノードのクエリの結果を、テーブルに写し取るもの。 -/
@@ -293,6 +296,9 @@ def Progress.settled (p : Progress) (target : String) : Progress := { p with don
 
 /-- 意味: 後のノードが読む、テーブルの内容の名前。 -/
 def now (moved : List String) (n : String) : String := if moved.contains n then GoogleSql.Core.after n else n
+
+/-- 意味: 名前の並び `ns` のうち、過去の版の名前（`Tree.Past`）。 -/
+def versionsIn (ns : List String) : List String := (ns.filter fun n => GoogleSql.Tree.current n != n).eraseDups
 
 /-- The request for the analysis of one node. -/
 def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractDecl) (node sql : String) : M Request :=
@@ -388,9 +394,11 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
       match understood D x.node.name x.sql m with
       | .error e => .error e
       | .ok (s, cols, q) =>
-        if !q.tables.all fun n => (tables.map (·.table)).contains (GoogleSql.Tree.current n) then
+        let named := q.tables ++ s.scan.mentions
+        let reads := (named.map GoogleSql.Tree.current).eraseDups
+        if !reads.all ((tables.map (·.table)).contains ·) then
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q (losing x.node tables s)), q.callees.eraseDups, (q.tables.map GoogleSql.Tree.current).eraseDups, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
+        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q (losing x.node tables s)), q.callees.eraseDups, reads, versionsIn named, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
           [exchange sha x.request x.payload, exchange sha r payload])
 
 /-! ## A node of several statements -/
@@ -575,10 +583,11 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
   | none => stopFailed ("node " ++ x.node.name ++ ": a script without a statement that makes the table")
   | some (_, cols, _) =>
     let plans := conv.flatten.map (·.2)
-    let read := plans.flatMap (·.tables)
-    let past := (read.filter fun n => GoogleSql.Tree.current n != n).map GoogleSql.Tree.current
+    let read := plans.flatMap (·.tables) ++ (parts.flatMap (·.2)).flatMap (·.stmt.scan.mentions)
+    let versions := versionsIn read
+    let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
-    .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, notes.eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
+    .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, versions, notes.eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
@@ -749,9 +758,15 @@ def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List R
 /-- 意味: 閉包が呼ぶ契約。 -/
 def usedContracts (cs : List ContractDecl) (done : List Done) : List ContractDecl := cs.filter fun c => done.any (·.calls.contains c.callee)
 
-/-- 意味: 閉包の全体の変換が使う宣言。契約は、閉包が呼ぶものだけ。 -/
+/-- **The external input tables a premise is stated about.** A dependency may be declared only to order the execution; the pipeline then says
+nothing about its table, and a premise about it would be one about a table no SQL reads.
+
+意味: 閉包の文が名前で挙げる、外部の入力テーブルと、その過去の版。過去の版だけを読む文があれば、列を比べるもとのテーブルも入る。実行の順序のためだけに宣言されたものは入らない。 -/
+def usedInputs (f : Fixed) (done : List Done) : List Schema.Table := f.static.sources.filter fun t => done.any fun d => d.reads.contains t.table || d.versions.contains t.table && d.reads.contains (GoogleSql.Tree.current t.table)
+
+/-- 意味: 閉包の全体の変換が使う宣言。入力テーブルは、文が名前で挙げるものだけ、契約は、閉包が呼ぶものだけ。 -/
 def finalDecls (f : Fixed) (done : List Done) : GoogleSql.Tree.Decls :=
-  { treeDecls f.static.sources f.contracts with contracts := (usedContracts f.contracts done).map (·.contract) }
+  { treeDecls (usedInputs f done) f.contracts with contracts := (usedContracts f.contracts done).map (·.contract) }
 
 /-- One converted node with what is known of it. -/
 def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Converted) : CoreNode :=
@@ -762,27 +777,31 @@ def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Convert
     columns := x.cols
     dependencies := d.raw.declaredDeps
     reads := d.reads
+    versions := d.versions
     calls := d.calls
     source := d.source }
+
+/-- 意味: 読んだ成果物のファイル。渡したオプション、名前、内容の SHA-256。 -/
+def artifactsOf (r : Adapter.ReadInput) : List (String × String × String) :=
+  r.artifacts.flatMap fun a => a.files.map (fun x => (a.option, x.name, x.sha256)) ++ a.texts.map (fun t => (a.option, t.path, t.sha256))
 
 /-- The translation of a finished run, from the converted nodes `cs`. -/
 def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (cs : List GoogleSql.Tree.Converted) : Delivered :=
   { framework := i.framework
     target := f.static.tr.name
     nodes := List.zipWith (coreNode sha) p.done cs
-    inputs := f.static.sources
+    inputs := usedInputs f p.done
     contracts := usedContracts f.contracts p.done
     unusedContracts := f.contracts.filter fun c => !p.done.any (·.calls.contains c.callee)
     constants := ⟨i.schemasConstant, f.static.schemasDigest, i.contracts.map (·.1), i.contracts.map (·.2.2)⟩
     ordering := p.done.flatMap fun d => d.raw.ordering.map (⟨d.raw.name, ·⟩)
     bundle := i.bundle
     settings := GoogleSql.Analyzer.settings
-    artifacts := i.read.artifacts.flatMap fun a =>
-      a.files.map (fun x => (a.option, x.name, x.sha256)) ++ a.texts.map (fun t => (a.option, t.path, t.sha256))
+    artifacts := artifactsOf i.read
     exchanges := p.exchanges
     warnings := (f.static.report.reading.warnings.filter fun w =>
         w.node.isEmpty || f.static.tr.closure.contains w.node || f.static.tr.sources.contains w.node) ++
-      (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && f.static.sources.any (·.covers n.name)).map fun n =>
+      (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)
     statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t).map (d.raw.name, ·)
@@ -831,7 +850,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
     | .error r => stopReasons f.static.tr.name r
     | .ok cs =>
       match (cs.findSome? fun x => (outputFault? f x).map (x.name, ·)).or
-          (pastFault? f.static.sources (cs.map fun x => (x.name, x.cols, x.stage))) with
+          (pastFault? (usedInputs f p.done) (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
         let d := assembled sha i f p cs

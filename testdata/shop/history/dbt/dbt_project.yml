@@ -1,0 +1,21 @@
+# Fictional online shop. No real project, data or credentials.
+name: shop_history
+version: "1.0.0"
+config-version: 2
+profile: shop
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  shop_history:
+    mart:
+      +schema: mart
+
+snapshots:
+  shop_history:
+    +target_schema: mart

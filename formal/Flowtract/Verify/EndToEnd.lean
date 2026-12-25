@@ -45,6 +45,55 @@ theorem delivered_typed {T : Delivered} (h : step sha si = .done format toFile T
     (hc : T.ContractsOk all) (p : Case) : Closure.WellTyped (T.declsAt all p) (T.stages.closure p) :=
   Program.WellTyped.at (P := modelOf T) ⟨(step_checked h).wellTyped hc, (step_checked h).states⟩ p
 
+/-- **A premise the verification itself states about an input table is one the verdict accepts.** The schema of every input table is a premise of
+every goal; a declared table that no statement names is no input, so its declaration cannot stop a verification.
+
+題名: 今回の変換の外部の入力テーブルは、どれも、前提が宣言してよい正当な入力である
+
+だから、スキーマの前提が、前提の対象の検査に落ちることは無い。SQL の読まない依存先を宣言しても、検証は妨げられない。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換
+* `t` — 外部の入力テーブル。例: `raw.orders` -/
+theorem inputs_legitimate {T : Delivered} (h : step sha si = .done format toFile T) :
+    ∀ t ∈ T.inputs, legitimateInput (graphOf T) (T.nodes.map (·.name)) t.table = true := by
+  intro t ht
+  obtain ⟨h1, h2⟩ := step_apart h
+  obtain ⟨n, hn, h3⟩ := step_inputs_read h t ht
+  have named : ∀ l : List CoreNode, (l.map (·.name)).Nodup → n ∈ l → l.find? (·.name == n.name) = some n := by
+    intro l hl hm
+    induction l with
+    | nil => cases hm
+    | cons y ys ih =>
+      rw [List.map_cons, List.nodup_cons] at hl
+      rcases List.mem_cons.1 hm with rfl | hm
+      · simp
+      · have hne : (y.name == n.name) = false := by simpa using fun e : y.name = n.name => hl.1 (e ▸ List.mem_map_of_mem hm)
+        rw [List.find?_cons, hne]; exact ih hl.2 hm
+  have hs : t.table ∈ T.inputs.map (·.table) := List.mem_map_of_mem ht
+  have hres : (graphOf T).resolve t.table = some t.table := by
+    have c1 : ((graphOf T).nodes.filter fun nd => nd.name == t.table || nd.aliases.contains t.table) = [] := by
+      refine List.filter_eq_nil_iff.2 fun nd hnd => ?_
+      obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hnd
+      have : m.name ≠ t.table := fun e => h2 t ht (e ▸ List.mem_map_of_mem hm)
+      simp [this]
+    have c2 : (graphOf T).sources.filter (· == t.table) = [t.table] := by
+      show (T.inputs.map (·.table)).filter (· == t.table) = _
+      rw [List.filter_beq, (step_inputs h).count, ite_eq_left hs]; rfl
+    unfold Dependency.Graph.resolve Dependency.Graph.candidates
+    rw [c1, c2]; rfl
+  unfold legitimateInput
+  simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true]
+  refine .inl ⟨List.contains_iff_mem.2 hs, n.name, List.mem_map_of_mem hn, ?_⟩
+  rw [show (graphOf T).find? n.name = _ from (List.find?_map ..).trans (congrArg (Option.map _) (named _ h1 hn))]
+  simp only [Option.map_some, Bool.and_eq_true, List.any_eq_true, beq_iff_eq]
+  refine ⟨by
+    simp only [List.contains_iff_mem, List.mem_filter, Bool.or_eq_true, List.mem_append]
+    exact ⟨h3.imp (·.2) (·.1), .inl hs⟩, t.table, ?_, hres⟩
+  refine List.mem_append_left _ (List.mem_append.2 ?_ : t.table ∈ n.reads ++ n.versions.filter (T.inputs.map (·.table)).contains)
+  exact (h3.imp (·.1) fun h => List.mem_filter.2 ⟨h.1, List.contains_iff_mem.2 hs⟩)
+
 /-- 題名: 今回の変換のモデルの実行で起こりうるエラーは、どれも SQL の処理が起こす種類である
 
 **No run of a delivered model meets a fault of the plan** (an unknown column or table, values of the wrong types), for input tables of

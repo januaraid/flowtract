@@ -1,0 +1,16 @@
+# Nothing here is a verification result. One file per final table: `flowtract.toml` is the one the tools
+# read; the other is copied over it (README.md of ../).
+[catalog]
+title = "Shop: 日ごとのログと、注文の履歴（検証用の見本）"
+about = "架空のオンラインショップ。dbt の microbatch のモデルと snapshot の要件体系。"
+roots = ["ShopHistory"]
+lib = ".lake/build/lib/lean"
+src = "."
+schemas = "ShopHistory.inputs"
+
+[verify]
+systems = "ShopHistory.Orders.systems"
+evidence = "ShopHistory.Orders.evidence"
+specification = ["ShopHistory.Orders.Requirements"]
+proofs = ["ShopHistory.Orders.Proofs"]
+goals = "ShopHistory.Orders.Goals"

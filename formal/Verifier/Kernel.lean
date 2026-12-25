@@ -231,17 +231,19 @@ def refsOf (ci : ConstantInfo) : List Name :=
     | .recInfo v => v.all
     | _ => []
 
-/-- The declarations outside the distribution that the constants `work` reach. -/
-partial def closure (l : Loaded) (work : List Name) (acc : Std.HashMap Name ConstantInfo) :
+/-- The declarations outside the distribution that the constants `work` reach and that are not `known`: in the
+re-checked environment. What a declaration in it refers to is in it too, because the kernel accepted the declaration there; so
+the walk stops at it. A declaration that were missed would be a rejection of the kernel. -/
+partial def closure (l : Loaded) (known : Name → Bool) (work : List Name) (acc : Std.HashMap Name ConstantInfo) :
     Std.HashMap Name ConstantInfo :=
   match work with
   | [] => acc
   | n :: rest =>
-    if acc.contains n || !l.own n then closure l rest acc
+    if acc.contains n || !l.own n || known n then closure l known rest acc
     else
       match l.env.find? n with
-      | none => closure l rest acc
-      | some ci => closure l (refsOf ci ++ rest) (acc.insert n ci)
+      | none => closure l known rest acc
+      | some ci => closure l known (refsOf ci ++ rest) (acc.insert n ci)
 
 /-- The texts Lean gives for the four ways the kernel stops without an answer, rendered by
 the Lean this program runs with. -/

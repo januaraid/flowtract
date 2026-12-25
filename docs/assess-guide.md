@@ -116,29 +116,42 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
 2. **`WHAT TO DO NEXT`**: 次にできること。スキーマの分からない外部入力テーブルがあれば、そのすべての名前と、列の情報を取り出す問い合わせの文が出る（英数字と `_` と `-` 以外の文字を含む名前は、問い合わせには入らない）。Flowtract は、その問い合わせを実行しない。並ぶ順は、大切さの順ではない。
 3. **`DETAILS`**: 対象、妨げ、ノードごとの詳しい一覧。
 
-**契約の候補。** `DETAILS` の `Contracts that could be declared` と、JSON の `contractsNeeded` に、見つかった妨げのうち、契約があれば除けるはずのものがすべて並ぶ。1 つにつき、ノード（`node`）、クエリ（`query`）、理由の文（`detail`）、ノードにほかの妨げもあるか（`nodeHasOtherObstacles`）が付く。解析器が知らない、行ごとに値を返す関数では、`calls` に呼び出しごとの項目が付く。
+**契約の候補。** `DETAILS` の `Contracts that could be declared` と、JSON の `contractsNeeded` に、見つかった妨げのうち、契約があれば除けるはずのものがすべて並ぶ。1 つにつき、ノード（`node`）、クエリ（`query`）、理由の文（`detail`）、ノードにほかの妨げもあるか（`nodeHasOtherObstacles`）が付く。呼び出しごとに分かったことは、`calls` か `forms` のどちらかに入る。
+
+`calls`: 解析器が知らず、名前がデータセットから書かれている関数を、診断のために仮に宣言できたとき。
 
 | 項目 | 意味 |
 |---|---|
 | `function`、`written` | 関数の名前と、SQL に書かれている呼び出し |
-| `nameCanBeDeclared` | その名前のまま契約の相手にできるか。できない名前（`dataset.f` など）は、SQL でも `project.dataset.f` と書く必要がある |
+| `nameCanBeDeclared` | その名前のまま契約の相手にできるか。`dataset.f` と `project.dataset.f` は、どちらもできる |
 | `argumentTypes` | 引数の型 |
 | `argumentTypesRestOnAssumption` | 真なら、引数の型が、ほかの知らない関数の仮の型に左右されている可能性がある |
-| `resultType` | いつも `null`。結果の型は SQL からは分からない。関数の定義を見るか、管理している人に尋ねる |
+| `resultType` | `calls` では、いつも `null`。結果の型は SQL からは分からない。関数の定義を見るか、管理している人に尋ねる |
 | `analysedAsIfResultWere` | 解析が通ったときに仮定していた型。結果の型ではない |
 
-`calls` が空のことがある。`ML.PREDICT` のようなテーブル関数、モデル、集約として使った関数、ほかの理由で解析できない文、最後の部分が同じ名前の関数が 2 つある文がそうである。仮の宣言でも解析できない文では、知らない関数がほかにもあっても、名前が挙がるのは初めの 1 つだけのことがある。そのときは、コンパイル済みの SQL と、上流のノードの `columns` から、渡す列とその型を読む。契約があるのに呼び出しが合わないときは、`detail` が違いを述べる。
+`forms`: それ以外のとき。`ML.PREDICT` のようなテーブル関数、`SEARCH` のように Flowtract が意味を与えていない BigQuery の関数、集約として使った関数などである。
+
+| 項目 | 契約のどこに書くか |
+|---|---|
+| `function` | 関数の名前。`callee.fn` |
+| `form` | 呼び出しの形。`scalar`、`aggregate`、`window` か、字面だけから分かることを述べた英語の文。`form` |
+| `arguments` | 引数ごとの、名前（`name`）と型か種類（`type`）。分からなければ `null`。名前は、テーブル関数の定数の引数なら `options`、式の中の関数なら `inputs` に書く |
+| `resultType` | 結果の型。解析器が答えたときだけ入り、ほかは `null` |
+| `columnsRead` | 引数の中で読む列 |
+| `notKnown` | 分かっていないこと。関数の文書か、管理している人に確かめる |
+
+`calls` も `forms` も空のことがある（モデルだけが分からない呼び出しなど）。仮の宣言でも解析できない文では、知らない関数がほかにもあっても、名前が挙がるのは初めの 1 つだけのことがある。そのときと、型が `null` のときは、コンパイル済みの SQL と、上流のノードの `columns` から、渡す列とその型を読む。契約があるのに呼び出しが合わないときは、`detail` が違いを述べる。
 
 ここに出ることは、契約に書いてよいことの根拠ではない。結果の範囲、NULL を返さないこと、失敗しないこと、同じ引数に同じ結果を返すことは、関数を知っている人に確かめてから書く（`docs/external-contracts.md`）。`contractsNeeded` には SQL の一部が入るので、組織の外に出さない。
 
-JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missingSchemas`・`metadataQuery` に当たる。名前の一覧は、文字の出力では長ければ途中で切り、JSON では切らない。
+JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missingSchemas`・`metadataQuery` に当たる。名前の一覧は、文字の出力では長ければ途中で切り、JSON では切らない。`artifacts` は、読んだ成果物のファイルの SHA-256 である。2 つの診断でこれが同じなら、同じ成果物を診断している。
 
 詳しい一覧の区分は 5 つある。「範囲内」のほかは、同時にいくつも当てはまり、どれも示される。
 
 | 出力の語 | 意味 | 次にすること |
 |---|---|---|
 | `within the technical range` | 変換が実際に渡された。**無条件に証明できるという意味ではない**（下の「何に頼るか」） | 要件を書き始められる |
-| `additional definition needed` | 利用者が定義した関数、契約を宣言できる `ML.` と `AI.` の関数、契約の無いモデル、契約と合わない呼び出しがある。その意味を外部契約で与える必要がある | 処理に何を期待するかを整理し、契約を書く（`docs/external-contracts.md`） |
+| `additional definition needed` | 利用者が定義した関数、Flowtract が意味を与えていない BigQuery の関数（`ML.PREDICT`、`AI.GENERATE`、`SEARCH` など）、契約の無いモデル、契約と合わない呼び出しがある。その意味を外部契約で与える必要がある | 処理に何を期待するかを整理し、契約を書く（`docs/external-contracts.md`） |
 | `unsupported feature` | Flowtract がまだ意味を与えていない機能がある | どの機能かを見る。SQL を変えるか、対応を待つ |
 | `defective input` | コンパイル成果物の、そのノードに欠陥がある（SQL が空、宣言に無い依存先、名前の重複、依存の循環など）か、そのようなノードに依存している | プロジェクトを直し、コンパイルし直す。対応範囲の問題ではない |
 | `cannot be determined` | 情報が足りないか、解析できなかった | 足りないもの（スキーマ、コンパイル結果）を補い、もう一度診断する |
@@ -163,7 +176,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 - `analysis`: 解析器が文を解析した結果から分かった。変換が断る理由を、そのままの文で挙げている。一覧が完全だとは言えない（6 章）。
 - `artifact`: 成果物の記載から分かった（対応していない更新の方式、マテリアライズドビュー、足りないコンパイル結果など）。
 - `syntaxOnly`: 文を解析できなかったので、**SQL の字面だけから分かった**。関数の呼び出しと主な構文の語を拾い、変換の規則が無いものを妨げに挙げる。型や意味は見ていない。漏れも、利用者の関数との取り違えもありうる。
-- `provisional`: 解析器が知らない関数（利用者の関数など）を、この診断のためだけに、仮の型で宣言して解析し直した結果から分かった。行ごとに値を返す関数だけにできる（テーブル関数と、集約として使われている利用者の関数にはできず、その文は `syntaxOnly` になる）。その関数のまわりにある別の妨げを見つけるためのもので、これによって「範囲内」になることは無い。関数の結果の型に左右されること（出力の列を含む）は分からず、下流にも渡さない。
+- `provisional`: 解析器が知らない関数（利用者の関数など）を、この診断のためだけに、仮の型で宣言して解析し直した結果から分かった。行ごとに値を返す関数だけにできる（テーブル関数と、集約として使われている利用者の関数にはできず、その文は `syntaxOnly` になる。契約を宣言すれば、どちらも解析できる）。その関数のまわりにある別の妨げを見つけるためのもので、これによって「範囲内」になることは無い。関数の結果の型に左右されること（出力の列を含む）は分からず、下流にも渡さない。
 - `conversion`: 変換そのものが述べた理由である。
 
 読むときの注意:
@@ -172,7 +185,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 - **診断も 3 で終わる欠陥。** ノードに分けられないものである。JSON やファイルとして読めない成果物、ツールの版が書かれていない成果物、Dataform のコンパイラ自身が誤りを報告している成果物（`graphErrors` が空でない。`dataform compile` が誤りを報告しなくなるまで直す）、知っている形と違う項目、互いに合わない dbt のコンパイル結果。
 - **論理ビュー。** テーブルを読むビューも対象にできる。何を前提とするかは、上の表の `a logical view that is read after its tables were built` の行にある。クエリが失敗しうることは、妨げではない。
 - **SQL が読まない依存先**（文の出力の `declared and not read by the SQL`、JSON の `unreadDependencies`）。宣言したが SQL がテーブルとして読まないもので、それ自体は妨げではない。依存閉包には含まれるので、そのノードの妨げは対象の妨げになる。外部の入力テーブルなら、スキーマが要る。モデルやルーチンなら、それを名指しする外部契約が要る。契約が名前を挙げるものは、SQL が呼ばなくても、この一覧には出ない（`translate` と `verify` は挙げる）。クエリが読むテーブルを決められないノードでは、一覧は空になる。Dataform のアサーションへの依存は、妨げではない。
-- 解析器が断った文は、SQL の誤りか、スキーマが実際と違うのか、この解析器が知らない機能なのかを区別できない。メッセージを読んで判断する。`Function not found` は、「解析器が知らない関数」であり、利用者の関数とは限らない。`function neither the analyzer nor the public names know` は、名前に `.` の無い関数で、利用者が文の中で定義した関数か、一覧より新しい組み込み関数かを区別できない。
+- 解析器が断った文は、SQL の誤りか、スキーマが実際と違うのか、この解析器が知らない機能なのかを区別できない。メッセージを読んで判断する。`Function not found` は、「解析器が知らない関数」であり、利用者の関数とは限らない。書き間違いのこともある。`function neither the analyzer nor the public names know` は、名前に `.` の無い関数で、利用者が文の中で定義した関数か、一覧より新しい組み込み関数かを区別できない。
 - `WHERE` も `GROUP BY` も `HAVING` も無い `QUALIFY` を、この解析器は断る。そのような文は「解析器が断った文」として挙がる。BigQuery がどう扱うかについては、何も述べない。
 - **深すぎる文**（`statement nested deeper than the reader follows`）。`a + b + c + …` のような長い式は、項の数だけ深い木になり、100 項を超えるあたりから読めなくなる。SQL の誤りでも、道具の失敗でもなく、Flowtract が読む深さの限界である。`translate` は終了コード 4 で断る。さらに深く、解析器自身のスタックが尽きた文は、道具の失敗として終了コード 5 で終わる（どこでそうなるかは、文の形による）。括弧で部分ごとにまとめるか、前の問い合わせの列に分ける。
 - 解析できなかったノードの下流は、列が分からないので「判定できない」になる。上流の妨げを除くと、下流に別の妨げが見つかることがある。
@@ -216,22 +229,23 @@ SQL、テーブルの名前、`diagnosis.txt` の写し、画面の写真は、�
 `--summary` の出力は、詳しい診断から名前を消して作るのではない。出力の値の型に、文字を入れる場所が無い。現れうる文字は、固定の一覧（`Flowtract.Assess.fixedTexts`）と、件数と、決まった区切りだけであることを、JSON の形（`toJson_fixed`）と文字の形（`lines_fixed`）の両方について証明している。
 
 - 数え方: ノードの種類ごとの数だけは、テストとアサーションを含む。機能ごとのノードの数は、成果物の欠陥についてのほかは含まない。同じ名前のノードが 2 つ以上あるときは、機能ごとの数と欠陥のあるノードの数では 1 つと数える。`withoutSchema` は、クエリが読むか、ノードが依存先として宣言しているのに、スキーマの分からない入力テーブルの数である（変換は、読まれない依存先にもスキーマを求める）。契約が名前を挙げるモデルとルーチンは、入力テーブルに数えない。出力の `counted` に同じことが書いてある。
-- 入るもの: フレームワークの種類、ノードの種類ごとの数、欠陥のあるノードの数、外部入力テーブルの数とスキーマの無い数、区分ごとのテーブルの数、「範囲内」の最終テーブルが何に頼るか（`finalTablesRestOn`。印とテーブルの数）と、外部契約に頼るものの、呼び出す相手の数ごとのテーブルの数（`finalTablesByNumberOfContracts`）、一覧にある機能の名前（公開されている GoogleSQL の関数・構文・型と、妨げの種類）と、使っているノードの数・妨げられているノードと最終テーブルの数。外部契約が意味を与えている機能は、組み込みの意味で使うものと分けて数える（`nodesUsingUnderExternalContract`、`presence` では `underExternalContract`）。契約の相手の名前とモデルの名前は入らない（公開されている関数の名前は、機能の名前として入る）。
+- 入るもの: フレームワークの種類、ノードの種類ごとの数、欠陥のあるノードの数、外部入力テーブルの数とスキーマの無い数、区分ごとのテーブルの数、妨げがテーブル自身のノードにだけあるもの・上流にだけあるもの・両方にあるもの・妨げの無いものの数（`obstaclesFrom`）、「範囲内」の最終テーブルが何に頼るか（`finalTablesRestOn`。印とテーブルの数）と、外部契約に頼るものの、呼び出す相手の数ごとのテーブルの数（`finalTablesByNumberOfContracts`）、一覧にある機能の名前（公開されている GoogleSQL の関数・構文・型と、妨げの種類）と、使っているノードの数・妨げられているノードと最終テーブルの数。外部契約が意味を与えている機能は、組み込みの意味で使うものと分けて数える（`nodesUsingUnderExternalContract`、`presence` では `underExternalContract`）。契約の相手の名前とモデルの名前は入らない（公開されている関数の名前は、機能の名前として入る）。
 - 入らないもの: SQL、プロジェクト・データセット・テーブル・列・利用者の関数・モデルの名前、リテラル、コメント、ファイルのパス、解析器のメッセージ、ツールの版。解析器が知る関数の名前は、すべて一覧にある。一覧に無い関数は、名前を出さずに、利用者が定義した関数（`function defined by a user`）、解析器も公開の一覧も知らない関数、のどちらかとして数える。
 - `presence` には、件数も入らない。
 
 **`v0.1.0-dev.5` の集計と比べるとき。** 形式の名前（`flowtract-assess-summary/1`）、区分の語、`tables` と `finalTables` の形は同じである。同じ成果物とメタデータで両方の版を動かせば、区分ごとの数を並べて比べられる。次の違いは、対応範囲が広がったこととは別の理由で、数を変える。
 
 - `externalInputs` は、契約が名前を挙げるモデルとルーチンを数えない。
-- `EXTERNAL_QUERY`、`AI.IF`、`function neither the analyzer nor the public names know` の区分は、`additional definition needed` から `unsupported feature` に変わった。これらの契約は宣言できないからである。
+- 契約を宣言できる関数が増えた。`SEARCH` のように、Flowtract が意味を与えていない BigQuery の関数は、`unsupported feature` から `additional definition needed` に変わった。
+- `function neither the analyzer nor the public names know` の区分は、`additional definition needed` から `unsupported feature` に変わった。
 - 出力を宣言した Dataform の操作（`hasOutput: true`）を、テーブルに数える。`tables` の合計が増え、最終テーブルも入れ替わりうる。
 - `nodesUsingFromSyntaxOnly` は、同じノードの別のクエリの解析で見つかった機能を数えない。
 - 「何に頼るか」の印が増えた。新しい印は、前の版が述べていなかったことを述べる。印が増えただけでは、保証が弱くなったことを意味しない。
 - 機能の一覧から `logical view over a table` が無くなり、前後の文についての項目が加わった。
 
-情報か契約が足りない最終テーブルの数は、どちらの版の `--summary counts` からも、`blockingSets` で数えられる。`features` に `schema of an external input table not given`、`table that is neither a node nor a declared source`、`compile result not given` のどれかを含む組の `finalTables` を足すと、情報の足りないものの数になる。`features` に契約の要る機能（`function defined by a user`、`ML.` と `AI.` の関数、`model without an external contract`、`call that differs from its external contract` など、`features` の一覧で区分が `additional definition needed` のもの）を含む組についても、同じである。
+情報か契約が足りない最終テーブルの数は、どちらの版の `--summary counts` からも、`blockingSets` で数えられる。`features` に `schema of an external input table not given`、`table that is neither a node nor a declared source`、`compile result not given` のどれかを含む組の `finalTables` を足すと、情報の足りないものの数になる。`features` に契約の要る機能（`function defined by a user`、`ML.PREDICT` などの関数、`model without an external contract`、`call that differs from its external contract` など、`features` の一覧で区分が `additional definition needed` のもの）を含む組についても、同じである。
 
-詳しい診断の `overview` は、数え方そのものが変わったので、前の版の数とは比べない。前の版の `undetermined` は、`missingInformation`、`needsDefinition`（契約が無いために解析できなかっただけのもの）、`undetermined` に分かれ、契約を宣言できない名前の関数を使うものは `outside` に移った。
+詳しい診断の `overview` は、数え方そのものが変わったので、前の版の数とは比べない。前の版の `undetermined` は、`missingInformation`、`needsDefinition`（契約が無いために解析できなかっただけのもの）、`undetermined` に分かれ、解析器も公開の一覧も知らない 1 語の名前の関数を使うものは `outside` に移った。
 
 **外に出してよいかどうかを、Flowtract は判断しない。** 使っている機能の種類やテーブルの数が秘密に当たるかどうかは、組織が決める。
 
@@ -244,7 +258,7 @@ SQL、テーブルの名前、`diagnosis.txt` の写し、画面の写真は、�
 - 読めない部分のまわりの、全体を見て初めて分かる妨げ。診断は、読めない部分を仮の部品に置き換えた文と、部分ごとの式や副問い合わせに、変換と同じ規則を当てる。置き換えても読めない部分が残ったときは、`part of a statement that was not examined in full` という妨げを加え、「判定できない」にも区分する。
 - 実際のテーブルが、メタデータや宣言のとおりか。成果物が、本番で動くものと同じか。
 - 変数や日付によって違う SQL になるとき、渡していない成果物について。
-- 「追加の定義が必要」と区分するのは、契約を宣言できる名前だけである（`Feature.additional_declarable`。規則は、契約の宣言を受け付けるものと同じ）。利用者が定義した関数のうち、名前がプロジェクトから書かれていないものは、そのままの名前では宣言できない。契約の候補の `nameCanBeDeclared` がそれを示す。
+- 「追加の定義が必要」と区分するのは、契約を宣言できる名前だけである（`Feature.additional_declarable`。規則は、契約の宣言を受け付けるものと同じ）。契約の候補の `nameCanBeDeclared` も、同じ規則による。
 - 解析できなかった文の字面から妨げを挙げるとき、型の変換（`CAST`）と疑似列の扱いは手で書いている。誤っていれば、字面からの一覧が変わる。「範囲内」の判定には関わらない。
 - 契約の候補に示す引数の型と呼び出しの文は、解析器の答えから取り出したもので、正しいことは証明していない。契約を宣言した後の呼び出しとの照合は、変換が行う。
 - 妨げを漏れなく挙げることは、証明していない。漏れても、対象が「範囲内」と示されることは無い。変換が述べる理由がすべて挙がること（`analysed_reasons`）と、変換が断る対象が「範囲内」にならないことは、証明している（`result_inRange_translates`。欠陥のあるノードがある成果物では、それらを除いた成果物の変換について）。

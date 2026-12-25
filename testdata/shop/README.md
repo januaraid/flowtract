@@ -16,6 +16,7 @@ offline, without any warehouse (see "Offline artifacts and the later comparison"
     dbt/                 the dbt project (dbt-bigquery)
     contracts/           three tables that call BigQuery ML, as Dataform and dbt projects, with
                          external contracts  -> contracts/README.md
+    history/             a microbatch model and a snapshot of dbt, with proofs  -> history/README.md
     artifacts/real/      exact output of the official CLIs  -> PROVENANCE.md
     artifacts/altered/   negative cases derived by tools/make_altered.py; generated, not
                          committed  -> artifacts/ALTERED-CASES.md (the list; committed)
@@ -181,8 +182,8 @@ records the exit code, not by which refusal). The dbt project has no counterpart
 Both projects contain `flowtract/` (`flowtract.toml`, `lakefile.toml`, `lean-toolchain`,
 `lake-manifest.json`, the Lean modules under `Shop/`), the recommended place for the
 specification and proofs. The Lean files of the two projects are the same, byte for byte,
-the generated modules included, except `Shop/IncrementalTest/Goals.lean`, `Shop/AppendTest/Goals.lean` and
-`Shop/AppendTest/Proofs.lean`, because the two tools send other statements, and `Shop/LateOrderTest/`, which only the
+the generated modules included, except `Shop/IncrementalTest/Goals.lean`, `Shop/AppendTest/Goals.lean`,
+`Shop/AppendTest/Proofs.lean`, `Shop/OverwriteTest/Goals.lean` and `Shop/OverwriteTest/Proofs.lean`, because the two tools send other statements, and `Shop/LateOrderTest/`, which only the
 Dataform project has.
 
 * `Shop/Inputs.lean` declares the schemas of the external input tables (`raw.orders`,
@@ -242,13 +243,14 @@ Dataform project has.
   this system `verify` ends with 1 and reports the confirmed counterexample, which is what
   the directory is for. A
   counterexample is one in the formal model; nothing was run on BigQuery.
-* `Shop/IncrementalTest/`, `Shop/AppendTest/` and `Shop/LateOrderTest/` are **not requirements of the shop**
-  either. They are about tables that keep their content between runs. The first two are complete proofs, to read as
+* `Shop/IncrementalTest/`, `Shop/AppendTest/`, `Shop/OverwriteTest/` and `Shop/LateOrderTest/` are **not requirements of
+  the shop** either. They are about tables that keep their content between runs. The first three are complete proofs, to read as
   examples: after a run of `mart.orders_current` (a MERGE on `order_id`) every order occurs once; the log
-  `staging.order_events_log` (an INSERT of the newer events; dbt sends a MERGE ON FALSE) has events of the source only, each at most once. The
-  third has two statements that do not hold of `mart.orders_current`, each with a counterexample to an update: an
-  order that arrives late is never read, and a cancelled order stays in the table. `verify` of the first two is
-  established; of the third it ends with exit code 1 by design. The proofs were written by the AI that wrote the
+  `staging.order_events_log` (an INSERT of the newer events; dbt sends a MERGE ON FALSE) has events of the source only, each at most once;
+  `mart.events_insert_overwrite` (the days that were read are replaced) has every event of the two days before the run, a statement that names
+  the moment of the run and rests on the premise about it. The last has two statements that do not hold of `mart.orders_current`, each with a counterexample to an update: an
+  order that arrives late is never read, and a cancelled order stays in the table. `verify` of the first three is
+  established; of the last it ends with exit code 1 by design. The proofs were written by the AI that wrote the
   lemmas they use.
 * `flowtract.toml` names all of this under `[verify]`.
 

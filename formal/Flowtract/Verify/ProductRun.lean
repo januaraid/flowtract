@@ -259,6 +259,79 @@ theorem draftSetProblems_nil_iff (target : Option String)
 
 /-! ## The evidence of a run -/
 
+/-- 意味: 要件体系に、証拠が挙げる命題（識別子と種類）があるか。 -/
+def names (s : Spec.System) (e : Spec.Evidence) : Bool :=
+  s.allPropositions.any fun p => p.id == e.proposition && p.kind == e.kind
+
+/-- 意味: 証拠が、要件体系 `s` ではなく、一覧 `ss` のほかの対象の要件体系についてのものか。対象が書かれていれば、それによる。書かれていなければ、
+`s` に無くほかの対象の要件体系にある命題の証拠が、そうである。 -/
+def elsewhere (s : Spec.System) (ss : List Spec.System) (e : Spec.Evidence) : Bool :=
+  match e.target with
+  | some t => t != s.target
+  | none => !names s e && ss.any fun x => x.target != s.target && names x e
+
+/-- **The evidence a run is about.** The constant of the evidence can hold the evidence of several targets; what is about
+another one is left out. Evidence that names a target without a requirement system is an error.
+
+意味: 証拠の一覧 `es` のうち、要件体系 `s` の検証で使うもの。ほかの対象の要件体系についての証拠（`elsewhere`）は除く。挙げた対象の要件体系が
+無い証拠があれば、理由の文を返して断る。どの要件体系にも無い命題の証拠は残り、検証が断る（`Spec.evidenceProblems`）。 -/
+def evidenceFor (s : Spec.System) (ss : List Spec.System) (es : List Spec.Evidence) : Except String (List Spec.Evidence) :=
+  match es.find? fun e => e.target.any fun t => !ss.any (·.target == t) with
+  | some e => .error ("the evidence for " ++ e.proposition ++ " names the target " ++ e.target.getD "" ++ ", for which the project states no requirement system")
+  | none => .ok (es.filter (!elsewhere s ss ·))
+
+/-- 題名: 検証から除かれる証拠は、ほかの対象の要件体系についてのものだけである
+
+**Only evidence about another target is left out.** Left out is an item that names another target, or that names none and
+a proposition which this system does not have and the system of another target has.
+
+変数:
+* `s` — 検証する要件体系
+* `ss` — プロジェクトが挙げた要件体系。例: 最終テーブルごとに 1 つずつ
+* `es` — プロジェクトが挙げた証拠
+* `xs` — この検証で使う証拠
+* `e` — 除かれた証拠
+* `x` — その証拠が指す、ほかの対象の要件体系 -/
+theorem evidenceFor_left_out {s : Spec.System} {ss : List Spec.System} {es xs : List Spec.Evidence} (h : evidenceFor s ss es = .ok xs)
+    {e : Spec.Evidence} (he : e ∈ es) (hx : e ∉ xs) :
+    ∃ x ∈ ss, x.target ≠ s.target ∧ (e.target = some x.target ∨ e.target = none ∧ names x e = true ∧ names s e = false) := by
+  unfold evidenceFor at h
+  split at h
+  · cases h
+  rename_i hf
+  cases h
+  have hw : elsewhere s ss e = true := by simpa [he] using hx
+  unfold elsewhere at hw
+  split at hw
+  · rename_i t ht
+    have := List.find?_eq_none.1 hf e he
+    simp only [ht, Option.any_some, Bool.not_eq_true', Bool.not_eq_false, List.any_eq_true, beq_iff_eq] at this
+    obtain ⟨x, hm, rfl⟩ := this
+    exact ⟨x, hm, by simpa using hw, .inl ht⟩
+  · rename_i ht
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, bne_iff_ne] at hw
+    obtain ⟨h1, x, hm, h2, h3⟩ := hw
+    exact ⟨x, hm, h2, .inr ⟨ht, h3, h1⟩⟩
+
+/-- 題名: 検証で使う証拠は、プロジェクトの証拠であり、ほかの対象を挙げていない
+
+変数:
+* `s` — 検証する要件体系
+* `ss` — プロジェクトが挙げた要件体系
+* `es` — プロジェクトが挙げた証拠
+* `xs` — この検証で使う証拠
+* `e` — そのうちの 1 件
+* `t` — その証拠が挙げる対象 -/
+theorem evidenceFor_kept {s : Spec.System} {ss : List Spec.System} {es xs : List Spec.Evidence} (h : evidenceFor s ss es = .ok xs)
+    {e : Spec.Evidence} (he : e ∈ xs) : e ∈ es ∧ ∀ t, e.target = some t → t = s.target := by
+  unfold evidenceFor at h
+  split at h
+  · cases h
+  cases h
+  obtain ⟨h1, h2⟩ := List.mem_filter.1 he
+  refine ⟨h1, fun t ht => ?_⟩
+  simpa [elsewhere, ht] using h2
+
 /-- 題名: 検証が成立したなら、どの命題にも、今回の目標を証明し、依存する公理が propext・Classical.choice・Quot.sound だけの定理がある
 
 **Exit code 0 rests on proofs whose recorded axioms are the three allowed ones.**

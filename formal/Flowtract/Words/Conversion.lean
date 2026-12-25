@@ -178,6 +178,7 @@ reading_phrase coreNodeView (n : Translate.CoreNode) : "{n}がビューかどう
 reading_phrase coreNodeColumns (n : Translate.CoreNode) : "{n}の出力の列（名前と型の組）" := n.columns
 reading_phrase coreNodeDependencies (n : Translate.CoreNode) : "{n}の宣言された依存先の一覧（読まないものを含む）" := n.dependencies
 reading_phrase coreNodeReads (n : Translate.CoreNode) : "{n}が読むテーブルの名前の一覧" := n.reads
+reading_phrase coreNodeVersions (n : Translate.CoreNode) : "{n}の文が名前で挙げる過去の版の一覧" := n.versions
 reading_phrase coreNodeCalls (n : Translate.CoreNode) : "{n}が呼ぶ外部の処理の一覧" := n.calls
 reading_phrase deliveredNodes (d : Translate.Delivered) : "{d}のノードの並び" := d.nodes
 reading_phrase deliveredContracts (d : Translate.Delivered) : "{d}で使う契約の一覧" := d.contracts

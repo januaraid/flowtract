@@ -277,6 +277,7 @@ kernel.
 structure Aids where
   goals : Option GoalsOnDisk := none
   states : List (Lean.Name × GoalTerm) := []
+  elsewhere : Nat := 0
   deriving DecidableEq, Repr
 
 /-- **Everything a verification is decided from**, and `aids`, from which nothing is decided.
@@ -522,15 +523,15 @@ it, the node itself, which is its state before the run. `sqlRefs` never has the 
 
 意味: 変換の結果から作る、依存閉包の依存グラフ。各ノードは、成果物が宣言した依存先のうち、入力テーブルか閉包のノードで
 あるものを依存先に、変換したクエリが読むテーブルを参照に持つ。種別が増分更新のノードは、更新の処理の参照も持ち、更新の処理が自分のテーブルの
-実行の前の内容を読むときだけ、その中に自分自身を含む。宣言された外部入力テーブルがソース。（各クエリが読むテーブルと成果物の依存情報の照合は、
+実行の前の内容を読むときだけ、その中に自分自身を含む。文が名前で挙げる過去の版（`p.raw.orders@past`）は、入力テーブルなら、依存先にも参照にも入る。宣言された外部入力テーブルがソース。（各クエリが読むテーブルと成果物の依存情報の照合は、
 変換が済ませている。） -/
 def graphOf (t : Delivered) : Dependency.Graph :=
   { nodes := t.nodes.map fun n =>
       { name := n.name, kind := kindOf n.kind, aliases := [],
-        declaredDeps := (n.dependencies.filter fun d => (t.inputs.map (·.table)).contains d || (t.nodes.map (·.name)).contains d) ++ Translate.pastReads n.stage
-        sqlRefs := n.reads ++ Translate.pastReads n.stage, sqlDigest := n.definitionDigest
+        declaredDeps := (n.dependencies ++ n.versions).filter fun d => (t.inputs.map (·.table)).contains d || (t.nodes.map (·.name)).contains d
+        sqlRefs := n.reads ++ n.versions.filter (t.inputs.map (·.table)).contains, sqlDigest := n.definitionDigest
         incrementalRefs := if kindOf n.kind = .incremental then
-          some (n.reads ++ Translate.pastReads n.stage ++ (GoogleSql.Core.Stages.readsOnUpdate n.stage).filter (· = n.name)) else none }
+          some (n.reads ++ n.versions.filter (t.inputs.map (·.table)).contains ++ (GoogleSql.Core.Stages.readsOnUpdate n.stage).filter (· = n.name)) else none }
     sources := t.inputs.map (·.table) }
 
 /-- The output columns of a translated node, as the translation derived them from its resolved
