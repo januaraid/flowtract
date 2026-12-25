@@ -583,6 +583,7 @@ theorem run_proof : Shop.Goals.normalExecution := by
 
 **書き方の 1 つ。** `goals_iff` は、正常実行と事後条件を 1 つの命題 `Closure.Goal` にまとめる。`Closure.Goal.tables`（配列か FLOAT64 の列があれば `Closure.Goal.storedTables`）が、それを
 テーブルごとの段に分ける。1 つの段で示すことは 2 つである: エラーが起こりえないこと（`Rel.Risks`。式が列の参照や比較だけなら `exprsSafe_static (by decide)`）と、テーブルの行（`Rel.project_rows` などの補題）。
+結合の結果に届く行は `Rel.join_reach`、`LEFT JOIN` のどの行にも相手があることは `Rel.left_join_paired` が述べる。
 実行計画を書き出した骨組みは、`instruct` が作る説明の文章にある。証明の例は `testdata/shop/dataform/flowtract/Shop/Proofs.lean` と、形式パッケージの `Flowtract/Examples/TwoTables.lean` である。
 
 - **モジュールに `program` があるとき**（場合のある証明）。目標は、すべての場合 `p` についての命題で、`program.at p` がその場合のモデルである。
