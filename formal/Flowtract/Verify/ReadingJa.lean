@@ -16,7 +16,9 @@ open Flowtract.Adapter
 
 /-- 意味: 設定のキーが伴う、確認する事実の文とその訳。 -/
 def settingTexts : List (String × String) :=
-  [ ("The account that runs the pipeline may read the column unmasked: the policy tags of a column change what other queries are allowed to see, not the rows that are stored.",
+  [ ("Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables.",
+     "これらのタグによって権限が決まる場合に、パイプラインを実行するアカウントが、引き続きテーブルを読み書きできること。ワイルドカードテーブルへの問い合わせでは、対象のすべてのテーブルに同じタグが要る。"),
+    ("The account that runs the pipeline may read the column unmasked: the policy tags of a column change what other queries are allowed to see, not the rows that are stored.",
      "パイプラインを実行するアカウントが、マスクされていない値を読めること。列のポリシータグが変えるのは、ほかの問い合わせに見える値であり、保存される行ではない。"),
     ("The account that runs the pipeline may use the encryption key.",
      "パイプラインを実行するアカウントが、暗号鍵を使えること。"),
@@ -71,7 +73,9 @@ def settingTexts : List (String × String) :=
     ("The seed is loaded without an error although this option is set: a seed is loaded into a table without partitions.",
      "このオプションが在っても、シードが失敗せずに読み込まれること。シードは、パーティションの無い表に読み込まれる。"),
     ("The seed was loaded successfully before the models that read it; with on_error a model can be run although one it depends on failed, and then reads an old table.",
-     "シードが、それを読むモデルより前に、失敗せずに読み込まれていること。on_error が在ると、依存先が失敗してもモデルが実行されることがあり、そのときは古い表を読む。")]
+     "シードが、それを読むモデルより前に、失敗せずに読み込まれていること。on_error が在ると、依存先が失敗してもモデルが実行されることがあり、そのときは古い表を読む。"),
+    ("The account that runs the pipeline may change the rights on the table.",
+     "パイプラインを実行するアカウントが、この表の権限を変えられること。")]
 
 /-- 意味: キーの表に無い、読み取りの警告の文とその訳。 -/
 def warningTexts : List (String × String) :=

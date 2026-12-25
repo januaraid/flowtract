@@ -1,6 +1,7 @@
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.GoogleSql.Tree.Script.Loops
+import Flowtract.Verify.InputPremises
 
 /-!
 # Flowtract.Words.Parts.Scripts — words for texts, procedures, transactions and outside processing in a script
@@ -89,9 +90,28 @@ reading_phrase nmHas (n : Adapter.RawNode) (p : Adapter.RunPath) : "{n}に、{p}
 reading_names Flowtract.GoogleSql.Tree.read_tables : "sql" => "解析したSQL", "m" => "解析器の答え", "c" => "テーブルの場所"
 reading_names Flowtract.GoogleSql.Tree.item_tables : "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "c" => "テーブルの場所"
 reading_names Flowtract.Translate.step_names_written : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告",
-  "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "コンパイル済みのSQL", "tables" => "宣言した表", "columns" => "作成後の列",
+  "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "解析するSQL", "tables" => "宣言した表", "columns" => "作成後の列",
   "r" => "要求", "m" => "解析器の答え", "path" => "実行の種類", "texts" => "送る文字列", "key" => "実行の種類の名前"
 reading_names Flowtract.GoogleSql.Core.Stages.state_kept : "es" => "ノードの並び", "p" => "場合", "a" => "先のノード", "b" => "残りのノード",
   "x" => "状態のあるノード", "E" => "実行の世界", "vs" => "前のビュー", "st" => "エンジンの選択", "db" => "入力のデータベース"
+
+/-! ## Statements that are passed over (`GoogleSql.Tree.Script.Passed`) -/
+
+reading_phrase psIsPassed (t : String) : "文についての前提の文{t}が、読み飛ばした文についてのものかどうか" := Tree.isPassed t
+reading_phrase psPassing (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (cs : List (Option (Tree.Meaning × Tree.Command))) (r : Tree.State × Option Err) :
+    "状態{st}から、読み飛ばした文も含む文の並び{cs}を順に実行した結果として、{r}が許される（前に在るテーブル：{E}、その内容：{S}）"
+  note "読み飛ばした文は「値なし」と書く。何も変えずに終わるか、モデルの外の理由で失敗して、そこで終わる。" := Tree.Script.Passing E S st cs r
+reading_phrase psScriptEv (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (cs : List (Tree.Meaning × Tree.Command)) (r : Tree.State × Option Err) :
+    "状態{st}から、文の並び{cs}を順に実行した結果として、{r}が許される（前に在るテーブル：{E}、その内容：{S}）"
+  note "結果は、終わった後の状態と、エラーで終わったときのエラー。" := Tree.Script.Ev E S st cs r
+reading_phrase psPassedJson (p : String × String) : "読み飛ばした文{p}のJSON" := Verify.passedJson p
+reading_phrase psRunJson (i : Verify.Input) (r : ObligationRow) : "{i}の報告にある、正常実行の結果{r}のJSON" := Verify.normalExecutionJson i r
+
+reading_names Flowtract.GoogleSql.Tree.passOver_noted : "s" => "文の前の範囲", "s'" => "文の後の範囲", "what" => "文の種類", "name" => "対象", "effect" => "変えるもの",
+  "table" => "表かビューか", "quiet" => "欠けてよいか", "cs" => "残る文", "t" => "前提の文"
+reading_names Flowtract.GoogleSql.Tree.Script.Passing.done_exact : "E" => "前の有無", "S" => "前の内容", "st" => "始めの状態", "st'" => "終わりの状態", "cs" => "文の並び"
+reading_names Flowtract.GoogleSql.Tree.Script.Passing.failed_prefix : "E" => "前の有無", "S" => "前の内容", "st" => "始めの状態", "st'" => "失敗の状態",
+  "cs" => "文の並び", "e" => "エラー", "before" => "先の文", "failed" => "失敗した文", "after" => "残りの文"
+reading_names Flowtract.Verify.passed_beside_run : "i" => "検証の入力", "row" => "正常実行の結果", "l" => "読み飛ばした文の一覧", "p" => "文"
 
 end Flowtract.Words

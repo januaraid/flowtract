@@ -1,0 +1,154 @@
+import Flowtract.GoogleSql.Tree.Script.Sem
+
+/-!
+# Flowtract.GoogleSql.Tree.Script.Passed — statements that are passed over
+
+A statement that changes neither rows nor columns gives no command. It is passed over only if no later statement, no later node and no
+reader depends on what it changed; otherwise it is refused. This file is the one place where that is decided, per kind of statement
+and per option, from the public documentation of BigQuery (`settings`, `grantReason`, `revokeReason`).
+
+That a statement that is passed over succeeds is no part of normal execution. If one fails, BigQuery runs no later statement of the
+script, and the run is no successful run: `Script.Passing.done_exact` says that the successful runs are exactly those of the script
+without these statements, and `Script.Passing.failed_prefix` what a failed run leaves behind.
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+open Core (Err)
+
+/-! ## Which settings are passed over -/
+
+/-- 意味: テーブル、ビュー、列に付ける設定 1 つ。`later` は、その設定が、後の文か、後で読む人に何を及ぼすか。「なし」なら、行にも列にも後の文にも
+関わらないので、読み飛ばせる。 -/
+structure Setting where
+  name : String
+  later : Option String := none
+
+/-- **The options of tables, views and columns**, with what each does to later statements. An option that is not listed is refused as well.
+
+意味: 設定の一覧。読み飛ばすのは `later` の無いものだけである。 -/
+def settings : List Setting :=
+  [ { name := "description" },
+    { name := "friendly_name" },
+    { name := "labels" },
+    { name := "tags", later := some "rights can depend on tags, and a query over a wildcard table fails unless all its tables have the same tags" },
+    { name := "expiration_timestamp", later := some "the object is gone from that time on" },
+    { name := "partition_expiration_days", later := some "the rows of old partitions disappear" },
+    { name := "require_partition_filter", later := some "a later query without a filter on the partitioning column fails" },
+    { name := "max_staleness", later := some "a later reader may get an older state" },
+    { name := "default_rounding_mode", later := some "columns added later round the values written to them in another way" },
+    { name := "rounding_mode", later := some "the values written later are rounded in another way" },
+    { name := "data_policies", later := some "a later reader gets masked values, or none" },
+    { name := "data_governance_tags", later := some "a later reader gets masked values, or none" },
+    { name := "privacy_policy", later := some "a later query of the view is restricted" },
+    { name := "kms_key_name", later := some "a later statement needs the right to use the key" } ]
+
+/-- 意味: 書かれていても、テーブルの行と列にも、後の文の結果にも関わらない設定の名前。 -/
+def describingOptions : List String := (settings.filter (·.later.isNone)).map (·.name)
+
+/-- 意味: 設定 `n` を断るときに、受け付けるものとして挙げる文。`n` が後の文に何を及ぼすかも述べる。 -/
+def acceptedInstead (accepted : List String) (n : String) : String :=
+  ", ".intercalate accepted ++ " (" ++ n ++ ": " ++
+    ((settings.find? (·.name == n)).bind (·.later)).getD "what it does to later statements is not known here" ++ ")"
+
+/-! ## Rights -/
+
+/-- 意味: 与えると、読む人に見える行か値が変わる役割。行のアクセス制御で絞られた行を見せるものと、列の保護を通した値を見せるもの。 -/
+def seeingRoles : List String :=
+  ["roles/bigquery.filteredDataViewer", "roles/bigquerydatapolicy.maskedReader", "roles/bigquerydatapolicy.rawDataReader", "roles/datacatalog.categoryFineGrainedReader"]
+
+/-- 意味: GRANT を断る理由。あらかじめ用意された役割で、見える行と値を変えないものだけを受け付ける。独自の役割は、中身が分からないので断る。 -/
+def grantReason (roles : List String) : Option String :=
+  (roles.find? fun r => !"roles/".toList.isPrefixOf r.toList || seeingRoles.contains r).map fun r =>
+    r ++ ", which is no predefined role or changes which rows and values a reader gets"
+
+/-- 意味: REVOKE を断る理由。 -/
+def revokeReason : String := "rights that are taken away: a later statement, or a reader of a view, can lose the access it needs"
+
+/-! ## The sentence about a statement that is passed over -/
+
+/-- 意味: 読み飛ばした文についての前提の文の終わり。 -/
+def passedEnding : String :=
+  ", not rows or columns. Confirm outside that the statement succeeds: the object exists and the permission is given."
+
+/-- 意味: 読み飛ばした文 `what`（対象は `name`）についての前提の文。`effect` は、その文が変えるもの。 -/
+def passedNote (what name effect : String) : String := what ++ " on " ++ name ++ " " ++ effect ++ passedEnding
+
+/-- 意味: 文についての前提の文 `t` が、読み飛ばした文についてのものであること。 -/
+def isPassed (t : String) : Bool := passedEnding.toList.isSuffixOf t.toList
+
+theorem passedNote_isPassed (what name effect : String) : isPassed (passedNote what name effect) = true := by
+  simp only [isPassed, passedNote, String.toList_append, List.isSuffixOf_iff_suffix]
+  exact ⟨_, rfl⟩
+
+/-! ## What a failure of such a statement means -/
+
+/-- **A script with the places of the statements that are passed over** (`none`). Such a statement changes nothing the model has, or it
+fails for a reason outside the model and ends the script.
+
+意味: 読み飛ばした文の場所（「なし」）も持つスクリプトの結果。読み飛ばした文は、何も変えずに終わるか、モデルの外の理由で失敗してスクリプトを終わらせる。 -/
+inductive Script.Passing (E : String → Option Bool) (S : Meaning → Tables) : State → List (Option (Meaning × Command)) → State × Option Err → Prop
+  | done {st} : Script.Passing E S st [] (st, none)
+  | next {st M c st' cs res} : Step.Ev M E (S M) st c (.ok st') → Script.Passing E S st' cs res → Script.Passing E S st (some (M, c) :: cs) res
+  | stop {st M c cs e} : Step.Ev M E (S M) st c (.error e) → Script.Passing E S st (some (M, c) :: cs) (st, some e)
+  | passed {st cs res} : Script.Passing E S st cs res → Script.Passing E S st (none :: cs) res
+  | refused {st cs e} : Script.Passing E S st (none :: cs) (st, some e)
+
+/-- **The successful runs of a script are those of the script without the statements that are passed over.**
+
+題名: 読み飛ばした文を含めても、成功するスクリプトの実行は、それらの文を除いたスクリプトの成功する実行とちょうど同じである
+
+変数:
+* `E` — スクリプトの前に、どのテーブルが在るか
+* `S` — スクリプトの前のテーブルの内容
+* `st` — 始めの状態
+* `st'` — 終わりの状態
+* `cs` — 文の並び。読み飛ばした文は「なし」 -/
+theorem Script.Passing.done_exact {E : String → Option Bool} {S : Meaning → Tables} {st st' : State} {cs : List (Option (Meaning × Command))} :
+    Script.Passing E S st cs (st', none) ↔ Script.Ev E S st (cs.filterMap id) (st', none) := by
+  constructor
+  · intro h
+    generalize hr : (st', (none : Option Err)) = res at h
+    induction h with
+    | done => cases hr; exact .done
+    | next h1 _ ih => exact .next h1 (ih hr)
+    | stop _ => cases hr
+    | passed _ ih => exact ih hr
+    | refused => cases hr
+  · induction cs generalizing st with
+    | nil => intro h; cases h; exact .done
+    | cons c cs ih =>
+      cases c with
+      | none => exact fun h => .passed (ih h)
+      | some x =>
+        intro h
+        cases h with
+        | next h1 h2 => exact .next h1 (ih h2)
+
+/-- **A script that fails has done what its statements before the failure do**, and nothing after it.
+
+題名: 失敗したスクリプトは、失敗した文より前の文がしたことだけを残し、それより後の文は実行しない
+
+変数:
+* `E` — スクリプトの前に、どのテーブルが在るか
+* `S` — スクリプトの前のテーブルの内容
+* `st` — 始めの状態
+* `st'` — 失敗したときの状態
+* `cs` — 文の並び。読み飛ばした文は「なし」
+* `e` — エラー -/
+theorem Script.Passing.failed_prefix {E : String → Option Bool} {S : Meaning → Tables} {st st' : State} {cs : List (Option (Meaning × Command))} {e : Err}
+    (h : Script.Passing E S st cs (st', some e)) :
+    ∃ before failed after, cs = before ++ failed :: after ∧ Script.Ev E S st (before.filterMap id) (st', none) := by
+  generalize hr : (st', some e) = res at h
+  induction h with
+  | done => cases hr
+  | next h1 _ ih =>
+    obtain ⟨a, f, b, h2, h3⟩ := ih hr
+    exact ⟨some _ :: a, f, b, by rw [h2]; rfl, .next h1 h3⟩
+  | stop _ => cases hr; exact ⟨[], _, _, rfl, .done⟩
+  | passed _ ih =>
+    obtain ⟨a, f, b, h2, h3⟩ := ih hr
+    exact ⟨none :: a, f, b, by rw [h2]; rfl, h3⟩
+  | refused => cases hr; exact ⟨[], _, _, rfl, .done⟩
+
+end Flowtract.GoogleSql.Tree

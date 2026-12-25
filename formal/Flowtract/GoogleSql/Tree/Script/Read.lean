@@ -5,6 +5,7 @@ import Flowtract.GoogleSql.Tree.Script.Items
 import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Script.Nodes
 import Flowtract.GoogleSql.Core.Operands
+import Flowtract.GoogleSql.Tree.Script.Passed
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -33,10 +34,10 @@ What is read and not used, with the reason:
 * the options of a column of a new table in `describingOptions`, with a constant as the value; another one is refused, because a rounding
   mode changes the values that are written, and a policy what a reader gets.
 * `description` of an ASSERT — the text of the error.
-* GRANT and REVOKE, and an ALTER that only sets options in `describingOptions`: they change who may use an object, or what is written
-  about it, never its rows or columns. They give no command. That they succeed is a **premise** outside the model, written to
-  `Scope.notes`. Another option of an ALTER is refused: the expiry of a table or of its partitions takes rows away, a demanded filter
-  makes later queries fail, a rounding mode changes the values that are written, a policy changes what a reader gets.
+* GRANT of a predefined role, and an ALTER that only sets options in `describingOptions`: they give someone more rights, or change what
+  is written about an object, never its rows or columns, and no later statement depends on them. They give no command. That they
+  succeed is a **premise** outside the model, written to `Scope.notes`. REVOKE and every other option are refused: what each does to
+  later statements is in `Script/Passed.lean`.
 
 **Default values.** The analyzer never says what the default of a column is, neither at a DEFAULT nor at a column an INSERT leaves out.
 `Default` keeps what the statement creating or altering the table wrote; its value is computed by the statement that writes the row. BigQuery
@@ -151,10 +152,6 @@ def nowKinds (m : Msg) : List NowKind :=
     (y.type == "googlesql.ResolvedCastProto" && (y.get? "format").isSome && k = .unsaid) || y.type == "googlesql.FunctionRefProto" && match y.get? "name" with
       | some [.str n] => nowKind? n == some k
       | _ => false) m != 0
-
-/-- 意味: トランザクションについて、外で確かめること。 -/
-def transactionNote : String :=
-  "A part of the script runs in a transaction. The formal model runs its statements in order, like others. A run in which the transaction is aborted (for example by a conflict with other processing) fails and is outside the model. Where one of its statements uses the current time, the moment meant is the beginning of the transaction for CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME, and the beginning of the statement for CURRENT_DATETIME."
 
 /-- **What a statement of a script sees.**
 
@@ -1031,8 +1028,9 @@ def Scope.clauseOf (t : Target) (ds : List Default) (c : RawClause) : V Clause :
   | "INSERT", cols, some row, [], .source => do .ok ⟨side, cond, some (← Scope.rowOf t ds cols row)⟩
   | a, _, _, _, _ => refuse (.inconsistent "ResolvedMergeWhenProto" ("the action " ++ a ++ " does not fit the clause"))
 
-/-- 意味: テーブルの行と列に関わらないので、書かれていても使わないテーブルの設定。 -/
-def harmlessOptions : List String := ["description", "friendly_name", "labels", "require_partition_filter", "tags"]
+/-- 意味: 新しいテーブルに書かれていてもよい設定。行と列に関わらない設定と、パーティションの絞り込みの要求。要求は、後のクエリについての前提として述べる
+（`demandsFilter`）。 -/
+def harmlessOptions : List String := describingOptions ++ ["require_partition_filter"]
 
 /-- 意味: `TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL n HOUR)` を解析した式で、`n` が 1 以上であること。HOUR は、日付の部分の 7 番。 -/
 def hoursFromNow (e : Msg) : Bool :=
@@ -1058,7 +1056,7 @@ def demandsFilter (os : List RawOption) : Bool :=
 def optionReasons (isTarget : Bool) (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
     if harmlessOptions.contains n || (!isTarget && n == "expiration_timestamp" && hoursFromNow v.msg) then none
-    else some (.value "ResolvedOptionProto" "name" n (", ".intercalate harmlessOptions))
+    else some (.value "ResolvedOptionProto" "name" n (acceptedInstead harmlessOptions n))
 
 /-- 意味: 期限の付いた新しいテーブルについて、外部で確認する前提の文。期限までの時間は、文が書いたもの（`hoursFromNow` が読むもの）。 -/
 def expiryNotes (c : RawTable) : List String :=
@@ -1094,16 +1092,13 @@ def roundingNotes (name : String) (ls : List Limit) : List String :=
   if ls.any (·.digits.isSome) then ["The values written to the columns with a precision of " ++ name ++
     " are rounded with halves away from zero. Confirm outside that the dataset has no default rounding mode ROUND_HALF_EVEN."] else []
 
-/-- 意味: ALTER か、新しいテーブルの列で設定しても、テーブルの行と列にも、後の文の結果にも関わらない設定。説明の文字列と、管理のための札だけ。 -/
-def describingOptions : List String := ["description", "friendly_name", "labels", "tags"]
-
 /-- Whether a value is written as a constant. -/
 def Kept.isConstant (k : Kept) : Bool := (oneMsg k.msg "resolved_literal_node").isSome
 
 /-- 意味: ALTER の設定と、新しいテーブルの列の設定を断る理由。 -/
 def alterReasons (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
-    if !describingOptions.contains n then some (.value "ResolvedOptionProto" "name" n (", ".intercalate describingOptions))
+    if !describingOptions.contains n then some (.value "ResolvedOptionProto" "name" n (acceptedInstead describingOptions n))
     else if !v.isConstant then some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
     else none
 
@@ -1230,8 +1225,28 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
 def Scope.passOver (s : Scope) (what name effect : String) (table quiet : Bool) : V (List Command × Scope) :=
   if table && !quiet && (s.table? name).isNone && (name == s.target || (s.dropped ++ s.ended).contains name) then
     notCovered what ("the table " ++ name ++ ", which does not exist here") "an object that exists"
-  else .ok ([], { s with notes := s.notes ++ [what ++ " on " ++ name ++ " " ++ effect ++
-    ", not rows or columns. Confirm outside that the statement succeeds: the object exists and the permission is given."] })
+  else .ok ([], { s with notes := s.notes ++ [passedNote what name effect] })
+
+/-- **A statement that is passed over gives no command, and is noted.**
+
+題名: 読み飛ばした文は、実行する文を何も残さず、成功を外部で確認する文として必ず挙がる
+
+変数:
+* `s` — その文までに分かっていること
+* `what` — 文の種類。例: `GRANT`
+* `name` — 対象
+* `effect` — 変えるもの
+* `table` — 対象がテーブルかビューであること
+* `quiet` — 対象が無くてもよいこと
+* `cs` — 残る文
+* `s'` — その文の後に分かっていること -/
+theorem passOver_noted {s s' : Scope} {what name effect : String} {table quiet : Bool} {cs : List Command}
+    (h : s.passOver what name effect table quiet = .ok (cs, s')) : cs = [] ∧ ∃ t ∈ s'.notes, isPassed t = true := by
+  unfold Scope.passOver at h
+  split at h
+  · cases h
+  · cases h
+    exact ⟨rfl, _, List.mem_append_right _ List.mem_cons_self, passedNote_isPassed what name effect⟩
 
 /-! ## ALTER TABLE on columns -/
 
@@ -1470,10 +1485,12 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
   | .assert e _ =>
     let c : Col := ⟨0, "$query", "holds", e.type⟩
     .ok ([.assert ⟨[("holds", c)], .project ⟨[c], false, []⟩ [(c, e)] (.singleRow ⟨[], false, []⟩)⟩], s)
-  | .access revoke (_, object, path, who) =>
-    let what := if revoke then "REVOKE" else "GRANT"
+  | .access true _ => notCovered "REVOKE" revokeReason "GRANT"
+  | .access false (roles, object, path, who) =>
+    let what := "GRANT"
     let kind := (" ".intercalate object).map Char.toUpper
     if !["TABLE", "VIEW", "EXTERNAL TABLE", "SCHEMA", "PROJECT"].contains kind then notCovered what kind "TABLE, VIEW, EXTERNAL TABLE, SCHEMA and PROJECT"
+    else if let some r := grantReason roles then notCovered what r "predefined roles that leave open which rows and values a reader gets"
     else if !who.all Kept.isConstant then notCovered what "a user that is computed" "constants"
     else s.passOver what (pathName path) "changes who may use it" (["TABLE", "VIEW"].contains kind) false
   | .alter view (path, actions, quiet) =>

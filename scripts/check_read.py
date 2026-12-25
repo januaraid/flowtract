@@ -165,9 +165,9 @@ def check_dataform(r, real):
         if n is None:
             continue
         if "query" not in t:
-            # a table compiled at run time: the artifact has no SQL, and the report invents none
-            check("jitCode" in t and n["createSql"] is None and n["kindSupported"] is False,
-                  f"dataform: {n['name']} has no query in the artifact and none in the report")
+            # a table compiled at run time: the artifact has no SQL, and the report invents none; it identifies the program
+            check("jitCode" in t and n["createSql"] is None and n["externalSha256"],
+                  f"dataform: {n['name']} has no query in the artifact and none in the report, which identifies the program")
             continue
         check(n["createSql"] == t["query"], f"dataform: createSql of {n['name']} is the artifact's query")
         check(n["createSqlSha256"] == hashlib.sha256(t["query"].encode("utf-8")).hexdigest(), f"dataform: createSqlSha256 of {n['name']}")
@@ -236,6 +236,10 @@ def check_dbt(r, real):
         n = by_id[uid]
         # the first build of a snapshot puts the query into one that adds dbt's columns (written by the reading, as dbt sends it)
         code = m.get("compiled_code")
+        if m.get("language") == "python":
+            # the table is made by a program: its code is no query of the table; the report identifies it
+            check(n["createSql"] is None and n["externalSha256"], f"dbt: {uid} is made by a program; the report has no query, and identifies the program")
+            code = None
         same = code in n["createSql"] if m["resource_type"] == "snapshot" else n["createSql"] == code
         check(same, f"dbt: createSql of {uid} is (for a snapshot: contains) compiled_code of the creation manifest")
         # the naming rule: a node is named as the report names it, a source database.schema.identifier
@@ -304,7 +308,7 @@ def check_targets(r, real):
             node = [n for n in (doc or {}).get("report", {}).get("nodes", []) if n["name"] == P + name] if code == 0 else []
             check(len(node) == 1 and node[0]["incremental"] and node[0]["incremental"]["method"]["kind"] == kind,
                   f"{fw}: incremental target {name} is delivered as {kind} (got {code})")
-        code, doc = target(P + {"dataform": "mart.jit_event_summary", "dbt": "mart.py_order_counts"}[fw])
+        code, doc = target(P + {"dataform": "assertions.assert_revenue_not_negative", "dbt": "mart.orders_flag_table"}[fw])
         check(code == 4 and doc and doc["outcome"] == "unsupported", f"{fw}: a target with a setting outside the supported range is unsupported (got {code})")
         code, doc = target(P + "mart.no_such_table")
         check(code == 3, f"{fw}: an unknown target is unusable input (got {code})")

@@ -1668,6 +1668,10 @@ theorem transactions_closed {sql : String} : ∀ {cs : List Cut} {inside : Bool}
       · rw [List.filterMap_cons_none hb]
         exact transactions_closed h
 
+/-- 意味: トランザクションについて、外で確かめること。 -/
+def transactionNote : String :=
+  "A part of the script runs in a transaction. The formal model runs its statements in order, like others. A run in which the transaction is aborted (for example by a conflict with other processing) fails and is outside the model. Where one of its statements uses the current time, the moment meant is the beginning of the transaction for CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME, and the beginning of the statement for CURRENT_DATETIME."
+
 /-- Said once for every node with a part of a script that is not read. -/
 def skippedNote : String :=
   "A part of a script that runs only in a run that ends with an error (a branch that ends with RAISE, or the handler of a block) was not read: it changes nothing in a run that succeeds. What a failed run leaves in the tables is outside the model."
