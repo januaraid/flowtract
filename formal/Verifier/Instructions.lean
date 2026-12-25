@@ -254,7 +254,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       match n.2 with
       | .view q _ => ((n.1, acc.1.plan q) :: acc.1, acc.2)
       | .table q _ => (acc.1, acc.2 ++ [(n.1, (acc.1.plan q).push [])])).2
-  -- the target is a table: one step per table. `Closure.Goal.tables` if no table has an array column (the stored rows are
+  -- the target is a table: one step per table. `Closure.Goal.tables` if no table has an array or FLOAT64 column (the stored rows are
   -- those of the query), else `Closure.Goal.storedTables`
   let byTables := GoogleSql.Core.Closure.hasTable shape.nodes shape.target
   let asIs := shape.nodes.all fun n => n.2.cols.all GoogleSql.Core.SqlType.storedAsIs
@@ -322,7 +322,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     (["`goals_iff` says that normal execution and a postcondition under the same assumptions are one statement, `Closure.Goal`. " ++
         (if byTables then
           "`" ++ goalLemma ++ "` turns it into one step per table, in the order of the pipeline (`" ++ stepLemma ++ "`). At a table there are two things to show" ++
-            (if asIs then ":" else ", and because a table has an ARRAY column a third: that every row can be stored (an array with a NULL element cannot; `Datum.write_array`). The table then holds `rows.filterMap (·.write cols)`, in which a NULL array has become an empty one:")
+            (if asIs then ":" else ", and because a table has an ARRAY or FLOAT64 column a third: that every row can be stored (an array with a NULL element cannot; `Datum.write_array`, `Datum.write_floats`, `Row.write_cons_asIs`, `Row.write_cons_float`). The table then holds `rows.filterMap (·.write cols)`, in which a NULL array has become an empty one and a FLOAT64 -0.0 has become 0.0 (`Row.written_map` for the columns that do not change):")
          else
           "**The model of this run is not of the shape `Closure.Goal.tables` covers** (the target is a logical view): use `Closure.holds_view` or open `Closure.Holds`; the skeleton below only illustrates the lemmas."),
       "",

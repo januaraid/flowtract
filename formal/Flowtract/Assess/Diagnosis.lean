@@ -819,7 +819,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
           | .ok (.read _ s _) =>
             (s.table? n.name).bind fun own =>
               let cols := own.cols.map (·.1)
-              (unreadJob (desk "incremental") 0 (.start n.name (some (own.cols, own.limits))) (texts cols .incremental)).or
+              (unreadJob (desk "incremental") 0 (.start n.name (some own)) (texts cols .incremental)).or
                 (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
         let reasons := refusedStatement D stop found
@@ -839,7 +839,9 @@ def unread (p : Project) (n : RawNode) (parts : List PartReport) : List String :
 def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : List Obstacle :=
   let bare := ((unread p n parts).filter fun d => (p.look d).isNone && (p.schemas[d]?).isNone && p.content.sources.contains d).map fun d =>
     (⟨.matter .missingSchema, none, .artifact, "the schema of the external input table " ++ d ++
-      ", a declared dependency no query of the node reads, is not known: declare it in the Lean project (--project), give metadata of the table (--metadata), or remove the dependency"⟩ :
+      ", a declared dependency no query of the node reads, is not known: declare it in the Lean project (--project)" ++
+      (if n.runs.sqls.isEmpty then ", give metadata of the table (--metadata), or remove the dependency"
+        else " or give metadata of the table (--metadata). The SQL sent before or after the query was not examined and may read this table: do not remove the dependency on the ground of this message")⟩ :
       Obstacle)
   if !listed parts then []
   else

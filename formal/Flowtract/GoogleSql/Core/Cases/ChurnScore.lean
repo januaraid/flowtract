@@ -52,7 +52,7 @@ def EveryCustomerScored (_ : RunWorld) (db : Database) (out : Table) : Prop :=
 
 /-- 題名: NULL を直してから予測するパイプラインでは、どの顧客も入力と同じ回数だけ現れ、どのスコアも 0 以上 1 以下である -/
 theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" (fun _ _ => True) EveryCustomerScored := by
-  refine Closure.Goal.single (ts := [.int64, .int64, .float64]) (plan := query) (by decide) rfl fun E db hE hf _ _ ch => ?_
+  refine Closure.Goal.single_write (ts := [.int64, .int64, .float64]) (plan := query) (by decide) rfl fun E db hE hf _ _ ch => ?_
   obtain ⟨customers, hc, ht⟩ := hf.typed "customers" _ rfl
   constructor
   · -- the only risk: a NULL among the values the function reads
@@ -66,7 +66,7 @@ theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" 
         refine Option.some.inj (hr.symm.trans ?_)
         cases b <;> rfl
       simp [scoring, Clause.anyNull, he]
-  · intro he t hp
+  · intro he
     obtain ⟨he, hok, h1⟩ := Rel.rowwise_rows (o := []) he
     obtain ⟨-, h2⟩ := Rel.project_rows (o := []) he
     have hs := Rel.scan_rows (w := E.at "scores") (ch := (ch.kid 0).kid 0) (s := ((Site.at ⟨"scores", []⟩ 0).at 0))
@@ -100,9 +100,30 @@ theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" 
         have hr := htyped r List.mem_cons_self
         match r, hr with
         | [v], _ => cases hd; exact ⟨y, by rw [h]; rfl, h1, h2⟩
-    refine ⟨customers, hc, ?_, fun r hr => ?_⟩
-    · refine (hp.map _).symm.trans ?_
-      rw [h1, List.map_flatMap]
+    -- the rows of the query, and the same rows as they are stored
+    have shape : ∀ r ∈ rows.zipIdx.flatMap (fun x => (Den.outRows (extRun (E.at "scores") predict [] ⟨"scores", []⟩ x.2 [Den.argRow [0, 1] x.1])).map
+        (x.1 ++ ·)), ∃ (a b : Value) (y : Float.Model), r = [a, b, some (.float y)] ∧ zero.le y = true ∧ y.le one = true := fun r hr => by
+      obtain ⟨x, hx, hr⟩ := List.mem_flatMap.1 hr
+      obtain ⟨y, h, h3, h4⟩ := call x hx
+      obtain ⟨a, b, e, -⟩ := width x.1 (List.fst_mem_of_mem_zipIdx hx)
+      rw [h, e] at hr
+      cases List.mem_singleton.1 hr
+      exact ⟨a, b, y, rfl, h3, h4⟩
+    have stored : ∀ (a b : Value) (y : Float.Model), Row.write [a, b, some (.float y)] [.int64, .int64, .float64] = some [a, b, some (.float (plusZero y))] :=
+      fun a b y => Row.write_cons_asIs rfl (Row.write_cons_asIs rfl rfl)
+    have range : ∀ y : Float.Model, zero.le y = true → y.le one = true → zero.le (plusZero y) = true ∧ (plusZero y).le one = true := fun y h1 h2 => by
+      unfold plusZero
+      split
+      · exact ⟨by decide, by decide⟩
+      · exact ⟨h1, h2⟩
+    rw [h1]
+    refine ⟨fun r hr => ?_, fun t hp => ⟨customers, hc, ?_, fun r hr => ?_⟩⟩
+    · obtain ⟨a, b, y, rfl, -⟩ := shape r hr
+      rw [stored]; exact nofun
+    · refine (hp.map _).symm.trans (List.Perm.trans (List.Perm.of_eq (Row.written_map (f := fun r : Row => r[0]?) fun r hr => ?_)) ?_)
+      · obtain ⟨a, b, y, rfl, -⟩ := shape r hr
+        exact ⟨_, stored a b y, rfl⟩
+      rw [List.map_flatMap]
       have : rows.zipIdx.flatMap (fun x => ((Den.outRows (extRun (E.at "scores") predict [] ⟨"scores", []⟩ x.2 [Den.argRow [0, 1] x.1])).map
           (x.1 ++ ·)).map (·[0]?)) = rows.zipIdx.map fun x => x.1[0]? := by
         rw [List.map_eq_flatMap]
@@ -115,14 +136,10 @@ theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" 
       refine .trans (.of_eq (List.map_congr_left fun r hr => ?_)) (hs.map _)
       match r, ht r (hs.mem_iff.1 hr) with
       | [_, _], _ => rfl
-    · have hr := hp.mem_iff.2 hr
-      rw [h1] at hr
-      obtain ⟨x, hx, hr⟩ := List.mem_flatMap.1 hr
-      obtain ⟨y, h, h3, h4⟩ := call x hx
-      obtain ⟨a, b, e, -⟩ := width x.1 (List.fst_mem_of_mem_zipIdx hx)
-      rw [h, e] at hr
-      cases List.mem_singleton.1 hr
-      exact ⟨y, rfl, h3, h4⟩
+    · obtain ⟨r0, hr0, hw⟩ := List.mem_filterMap.1 (hp.mem_iff.2 hr)
+      obtain ⟨a, b, y, rfl, h3, h4⟩ := shape r0 hr0
+      cases (stored a b y).symm.trans hw
+      exact ⟨_, rfl, range y h3 h4⟩
 
 /-! ## Without IFNULL -/
 

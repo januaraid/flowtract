@@ -41,8 +41,8 @@ theorem Update.refresh_same {u : Update} (h : u.refresh = some u.create) (presen
 namespace Stages
 
 theorem typed_update : ∀ {es : Stages} {D : Decls} {vs : Views} {n : String} {u : Update}, typed D vs es = true → (n, .update u) ∈ es →
-    ∃ D' vs', u.create.ok D' vs' (after n) u.cols = true ∧ u.update.ok (D'.set n u.cols) vs' (after n) u.cols = true ∧
-      ∀ s, u.refresh = some s → s.ok D' vs' (after n) u.cols = true
+    ∃ D' vs', u.create.ok D' vs' [(after n, u.cols)] = true ∧ u.update.ok (D'.set n u.cols) vs' [(after n, u.cols)] = true ∧
+      ∀ s, u.refresh = some s → s.ok D' vs' [(after n, u.cols)] = true
   | [], _, _, _, _, _, hm => nomatch hm
   | (m, x) :: rest, D, vs, n, u, h, hm => by
     rcases List.mem_cons.1 hm with e | hr
@@ -59,13 +59,14 @@ theorem typed_update : ∀ {es : Stages} {D : Decls} {vs : Views} {n : String} {
 * `u` — その処理
 * `b` — 場合。例: テーブルがあり、全件更新は求められていない -/
 theorem same_columns {D : Decls} {es : Stages} (h : WellTyped D es) {n : String} {u : Update} (hm : (n, u) ∈ es.states) (b : Branch) :
-    (after n, u.cols) ∈ (u.segment b).map fun x => (x.1, x.2.2) := by
+    (after n, u.cols) ∈ (u.segment b).map fun x => (x.1, x.2.cols) := by
   obtain ⟨D', vs', h1, h2, h3⟩ := typed_update h.types (mem_states.1 hm)
-  simp only [Segment.ok, Bool.and_eq_true, decide_eq_true_eq] at h1 h2 h3
+  have key : ∀ {D₁ : Decls} {s : Segment}, s.ok D₁ vs' [(after n, u.cols)] = true → (after n, u.cols) ∈ s.map fun x => (x.1, x.2.cols) :=
+    fun ok => (Segment.ok_iff.1 ok).2 _ List.mem_cons_self
   rcases u.segment_cases b with e | ⟨-, e⟩ | ⟨s, hs, e⟩ <;> rw [e]
-  · exact h1.2
-  · exact h2.2
-  · exact (h3 s hs).2
+  · exact key h1
+  · exact key h2
+  · exact key (h3 s hs)
 
 end Stages
 
@@ -124,8 +125,8 @@ theorem Stages.keeps_schema {D : Decls} {es : Stages} (h : WellTyped D es) {n : 
   obtain ⟨x, hx, he⟩ := List.mem_map.1 (same_columns h hm (p n))
   simp only [Prod.mk.injEq] at he
   have hc := h.closure p
-  refine Closure.runNodes_fits (D := es.stateDecls p D) _ st db hE hf hc.types hc.names ok (after n) x.2.1 u.cols ?_
+  refine Closure.runNodes_fits (D := es.stateDecls p D) _ st db hE hf hc.types hc.names ok (after n) x.2.rel u.cols ?_
   refine List.mem_flatMap.2 ⟨_, mem_states.1 hm, List.mem_map.2 ⟨x, hx, ?_⟩⟩
-  rw [he.1, he.2]
+  simp only [Made.node, he.1, he.2]
 
 end Flowtract.GoogleSql.Core

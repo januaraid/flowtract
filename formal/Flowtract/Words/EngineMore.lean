@@ -172,6 +172,7 @@ reading_phrase dbtNodeNames (m : Adapter.Json) : "マニフェスト{m}の nodes
 reading_phrase dbtSourceName (names : List String) (e : Adapter.Json) : "dbt のソース{e}を運ぶ名前（ノードの名前の一覧{names}に同じ名前があれば識別名）" := Adapter.Dbt.sourceName names e
 reading_phrase dbtOtherEntry (o : Option Adapter.Json) (id : String) : "ほかのコンパイル結果のマニフェスト{o}にある、識別名{id}のノード（無ければ値なし）" := Adapter.Dbt.otherEntry o id
 reading_phrase dbtHeaderOf (e : Adapter.Json) : "dbt のモデル{e}の sql_header（無ければ値なし）" := Adapter.Dbt.headerOf e
+reading_phrase dbtChangedSettings (e o : Adapter.Json) : "dbt の同じモデルの、2 つのコンパイル結果の要素{e}と{o}で値が違う設定のキーの一覧（効果が無いキーと sql_header を除く）" := Adapter.Dbt.changedSettings e o
 reading_phrase dbtNeverRebuilt (e : Adapter.Json) : "dbt のモデル{e}が作り直さないと宣言されているかどうか（full_refresh が false）" := Adapter.Dbt.neverRebuilt e
 reading_phrase dbtMetadata (m : Adapter.Json) : "マニフェスト{m}の metadata" := Adapter.Dbt.metadata m
 reading_phrase dbtRunArgs (rr : Adapter.Json) : "run_results.json{rr}の args" := Adapter.Dbt.runArgs rr

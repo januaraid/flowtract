@@ -143,9 +143,9 @@ def requiredStatement (t : Schema.Table) : String :=
 /-- 意味: 疑似列とワイルドカードテーブルについて、宣言が述べていることの文。どちらも無ければ空。 -/
 def pseudoStatement (t : Schema.Table) : String :=
   (if t.columns.any (·.pseudo) then
-    " The columns marked as pseudo columns are those BigQuery itself gives the table: SELECT * leaves them out, and nothing is assumed of their values beyond the type and the mode." else "") ++
+    " The columns marked as pseudo columns are the exception: BigQuery itself gives them to the table, SELECT * leaves them out, and the schema of the real table does not list them. Confirm that the table has them, and that one with the mode REQUIRED here is never NULL, which is always so for _TABLE_SUFFIX of a wildcard table. Nothing else is assumed of their values beyond the type." else "") ++
   (if t.wildcard then
-    " The name ends with *: the table stands for all tables whose names begin with what is before it, at the moment a query reads it. Its rows are the rows of all of them, a column that one of them lacks is NULL there, and _TABLE_SUFFIX is the rest of the name of the table of the row. BigQuery takes the columns from the newest of these tables: confirm the columns listed here with that one, and that a column of the mode REQUIRED is in all of them." else "")
+    " The name ends with *: the table stands for all tables whose names begin with what is before it, at the moment a query reads it. Its rows are the rows of all of them, a column that one of them lacks is NULL there, and _TABLE_SUFFIX is the rest of the name of the table of the row. BigQuery takes the columns from the newest of these tables: confirm the columns listed here with that one, and that every column, and every field inside a STRUCT, of the mode REQUIRED here is in all of them with that mode." else "")
 
 /-- 意味: 入力テーブルのスキーマの前提のうち、列の照合順序についての文。 -/
 def noCollationText : String :=
@@ -194,7 +194,7 @@ def inputSchemaText (t : Schema.Table) : String :=
 
 意味: 内容を持ち越すテーブルに実行の前からある行について、モデルが何を許すかを述べる文。NOT NULL や長さの制限は、前からある行には置かれない。 -/
 def existingRowsText : String :=
-  "The model lets a row that is there before the run hold NULL in every column that is not an array, and a text or BYTES value of any length, also where the statements that write the table demand NOT NULL or a length. A proof that needs more of these rows needs it as a stated assumption about the table."
+  "The model lets a row that is there before the run hold NULL in every column that is not an array, and a text or BYTES value of any length, also where the statements that write the table demand NOT NULL or a length. An array of such a row is taken to be not NULL and to have no NULL element, as BigQuery documents it of stored tables. A proof that needs more of these rows needs it as a stated assumption about the table."
 
 /-- What is expected of the columns of an existing table beside their names and types.
 
@@ -235,7 +235,7 @@ def viewReadingPremise : String :=
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
 def stateSchemaStatement (t : Schema.Table) : String :=
   "If the table " ++ t.table ++
-    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns of the result of its own query. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. Its content is not assumed to satisfy anything the specification does not state." ++
+    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns of the result of its own query. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. Beyond these columns, and what is said next of arrays, its content is not assumed to satisfy anything the specification does not state." ++
     " " ++ existingRowsText ++ " Flowtract read no real table: the schema is derived from the SQL."
 
 /-- Why a declared column is not part of the model table.
@@ -338,14 +338,19 @@ theorem SameData.typed : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views
   | _, _, h, vs, (n, .view q cols) :: rest => by simp only [Closure.typed, h.type, SameData.typed h _ rest]
   | _, _, h, vs, (n, .table q cols) :: rest => by simp only [Closure.typed, h.type, SameData.typed (h.set n cols) vs rest]
 
-theorem SameData.segment {D D' : Core.Decls} (h : SameData D D') (vs : Views) (out : String) (cols : List SqlType) (s : Segment) :
-    s.ok D vs out cols = s.ok D' vs out cols := by simp only [Segment.ok, SameData.typed h]
+theorem SameData.segment {D D' : Core.Decls} (h : SameData D D') (vs : Views) (outs : List (String × List SqlType)) (s : Segment) :
+    s.ok D vs outs = s.ok D' vs outs := by simp only [Segment.ok, SameData.typed h]
+
+theorem SameData.sets : ∀ (outs : List (String × List SqlType)) {D D' : Core.Decls}, SameData D D' → SameData (D.sets outs) (D'.sets outs)
+  | [], _, _, h => h
+  | o :: outs, _, _, h => SameData.sets outs (h.set o.1 o.2)
 
 theorem SameData.stages : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views) (es : Stages), Stages.typed D vs es = Stages.typed D' vs es
   | _, _, _, _, [] => rfl
   | _, _, h, vs, (n, .view q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages h _ rest]
   | _, _, h, vs, (n, .table q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages (h.set n cols) vs rest]
-  | _, _, h, vs, (n, .script s cols) :: rest => by simp only [Stages.typed, h.segment, SameData.stages (h.set n cols) vs rest]
+  | _, _, h, vs, (n, .script s outs) :: rest => by
+    simp only [Stages.typed, h.segment, SameData.stages (SameData.sets (outs.map Core.Output.told) h) vs rest]
   | _, _, h, vs, (n, .update u) :: rest => by
     simp only [Stages.typed, h.segment, (h.set n u.cols).segment, SameData.stages (h.set (Core.after n) u.cols) vs rest]
 

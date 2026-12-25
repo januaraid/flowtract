@@ -32,13 +32,13 @@ reading_phrase datumFloat (x : Float.Model) : "FLOAT64 の値{x}"
 reading_phrase datumStr (s : String) : "NULL でない文字列{s}" := Datum.str s
 reading_phrase structType (fs : List (String × SqlType)) : "項目：{fs}の STRUCT" := SqlType.struct fs
 reading_phrase typeComparable (t : SqlType) : "{t}が比較できる型かどうか" note "= や < で比べられる型。配列、STRUCT、JSON は含まない。" := t.comparable
-reading_phrase typeStoredAsIs (t : SqlType) : "{t}が、書き込んでも値の変わらない型かどうか" note "配列を含まない型。NULL の配列は、書き込むと空の配列になる。" := t.storedAsIs
+reading_phrase typeStoredAsIs (t : SqlType) : "{t}が、書き込んでも値の変わらない型かどうか" note "配列も FLOAT64 も含まない型。書き込むと、NULL の配列は空の配列になり、FLOAT64 の -0 は 0 になる。" := t.storedAsIs
 reading_phrase typeStoredAsIsFn : "書き込んでも値の変わらない型かどうかの判定" := SqlType.storedAsIs
 reading_phrase valueBoolish (v : Value) : "{v}が真偽値か NULL かどうか" := v.isBoolish
 reading_phrase valueLe (a b : Value) : "昇順の並びで{a}が{b}より後にならないかどうか" note "NULL は最も小さい。" := Value.le a b
 reading_phrase int64MaxWords : "INT64 の最大値" := int64Max
 reading_phrase rowStored (r : Row) (ts : List SqlType) : "{r}は、列の型が{ts}のテーブルに入っていることのできる行である"
-  note "どの値も列の型を持ち、NULL の配列や、NULL の要素を持つ配列を、どの深さにも含まない。" := r.Stored ts
+  note "どの値も列の型を持ち、NULL の配列や、NULL の要素を持つ配列や、FLOAT64 の -0 を、どの深さにも含まない。" := r.Stored ts
 
 /-! ## Errors -/
 
@@ -233,7 +233,7 @@ reading_phrase closureTyped (D : Core.Decls) (vs : Views) (c : Closure) : "{D}�
 reading_phrase closureCalm (e : String → Bool) (c : Closure) (t : String) : "空のテーブルが{e}のとおりなら、{c}の対象{t}の計算で測る大きさがどれも上限を超えないかどうか" := Closure.calm e c t
 reading_phrase closureCalmGo (e : String → Bool) (vs : Views) (c : Closure) : "空のテーブルが{e}のとおりなら、ビュー{vs}を読む{c}のテーブルのノードで測る大きさがどれも上限を超えないかどうか" := Closure.calm.go e vs c
 reading_phrase closureTotal (c : Closure) (t : String) : "{c}の対象{t}が、どの実行でも失敗しない形かどうか"
-  note "失敗しない式と、WHERE、SELECT、結合、UNION ALL、DISTINCT だけからなり、大きさを測らず、配列の列を書き込まない。" := Closure.total c t
+  note "失敗しない式と、WHERE、SELECT、結合、UNION ALL、DISTINCT だけからなり、大きさを測らず、配列の列も FLOAT64 の列も書き込まない。" := Closure.total c t
 reading_phrase closureFixed (c : Closure) (t : String) : "{c}の対象{t}の計算が、エンジンの選択によって結果の行が変わる処理を含まないかどうか"
   note "LIMIT、ウィンドウ関数、UNNEST、式の中のサブクエリ、外部の処理の呼び出し、行を見る順序で値の変わりうる集計を含まない。" := Closure.fixed c t
 reading_phrase closurePlans (p : Rel → Bool) (c : Closure) (t : String) : "{c}の対象{t}を作るために評価するどの計画も{p}を満たすかどうか" := Closure.plans p c t

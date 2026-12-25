@@ -11,7 +11,7 @@ gives the reasons why it cannot. The rules below are the whole table of what is 
 What a name or a type needs in order to be usable is asked of `env` (`Env`), so that the table itself
 knows neither the function registry nor the contracts of a project.
 
-* `read_constants`: every constant of an accepted answer is written in one of the forms of `Tree.Constant`.
+* `read_constants`, `read_struct_constants`: every constant of an accepted answer is written in one of the forms of `Tree.Constant`.
 * `read_names`: every call of a declared function writes the declared name (`Tree.Named`).
 * `read_written`: an accepted answer is what `answerRule.write` writes from the tree, up to fields
   that hold their default (`defaults`).
@@ -408,11 +408,38 @@ def Agg.type : Agg → Ty
 def Win.type : Win → Ty
   | .mk _ t .. => t
 
+/-- BigQuery refuses such an argument before it reads a row, so also where there is none. The core looks at the arguments of the rows
+(`Core.numbersAt`, `Core.Sketch.paramsFit`) and sees nothing in a group without rows.
+
+意味: 定数で書く引数の範囲。関数の名前、引数の位置（0 から）、下限、上限、行ごとの値でもよいかどうか。 -/
+def argumentLimits : List (String × Nat × Int × Int × Bool) :=
+  [("GoogleSQL:approx_quantiles", 1, 1, 100000, false), ("GoogleSQL:approx_top_count", 1, 1, 10000, false),
+   ("GoogleSQL:approx_top_sum", 2, 1, 10000, false), ("GoogleSQL:hll_count.init", 1, 10, 24, false),
+   ("GoogleSQL:kll_quantiles.init_int64", 1, 1, 100000, false), ("GoogleSQL:kll_quantiles.init_int64", 2, 1, 2147483647, true),
+   ("GoogleSQL:kll_quantiles.init_float64", 1, 1, 100000, false), ("GoogleSQL:kll_quantiles.init_float64", 2, 1, 2147483647, true),
+   ("GoogleSQL:kll_quantiles.merge_int64", 1, 1, 100000, false), ("GoogleSQL:kll_quantiles.merge_float64", 1, 1, 100000, false),
+   ("GoogleSQL:kll_quantiles.merge_point_int64", 1, 0, 1, false), ("GoogleSQL:kll_quantiles.merge_point_float64", 1, 0, 1, false)]
+
+/-- 意味: 引数が、`lo` 以上 `hi` 以下の定数であること。定数でない引数は、行ごとの値でもよいときだけ受け入れる。 -/
+def argumentFits (lo hi : Int) (rowwise : Bool) : Expr → Bool
+  | .lit _ (.int n) _ _ => decide (lo ≤ n ∧ n ≤ hi)
+  | .lit _ (.double b) _ _ => (Float.Model.ofInt lo).le (.ofBits b) && (Float.Model.ofBits b).le (.ofInt hi)
+  | .lit .. => false
+  | _ => rowwise
+
+/-- 意味: 関数 `n` の呼び出しを断る理由。範囲の外にある定数の引数。書かれていない引数は、既定の値である。 -/
+def argumentReasons (n : String) (as : List Expr) : List ReadRefusal :=
+  argumentLimits.flatMap fun (m, i, lo, hi, rowwise) =>
+    if m = n ∧ (as[i]?).any (fun a => !argumentFits lo hi rowwise a) = true then
+      [.call n ("is called with an argument " ++ toString (i + 1) ++ " that is not a constant from " ++ toString lo ++ " to " ++ toString hi)]
+    else []
+
 /-- The parts common to aggregate and analytic function calls. -/
 def nonScalarBase (env : Env) (kind : CallKind) (e : Rule Msg Expr) :
     Rule Msg ((Fn × Ty × List Expr) × Bool × String) :=
-  message "ResolvedNonScalarFunctionCallBaseProto"
-    (fMsg _ "parent" (callBase env kind e) ** fBool _ "distinct" ** fEnum _ "null_handling_modifier")
+  (message "ResolvedNonScalarFunctionCallBaseProto"
+    (fMsg _ "parent" (callBase env kind e) ** fBool _ "distinct" ** fEnum _ "null_handling_modifier")).comp
+    (Rule.check fun d => argumentReasons d.1.1.name d.1.2.2)
 
 /-- A call of an aggregate or analytic function, in its three wrappers. -/
 def nonScalar {β : Type} [Erase β] [Plain β] (arm : String) (r : Rule Msg β) :
@@ -1199,6 +1226,16 @@ variable {env : Env} {sql sql' : String} {m m' : Msg} {s : Stmt}
 * `s` — 読んだ木 -/
 theorem read_constants (h : read env sql m = .ok s) : ∀ l ∈ literals m, PermittedConstant sql l :=
   constants_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
+
+/-- 題名: 読めた答えの中の `STRUCT(…)` の中の定数は、型が書かれていて、文に STRUCT の型も書かれているなら、文の全体が受け入れる書き方をしている
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `s` — 読んだ木 -/
+theorem read_struct_constants (h : read env sql m = .ok s) : ∀ l ∈ structLiterals m, StructConstant sql l :=
+  struct_constants_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
 
 /-- 題名: 読めた答えの中の、宣言した外部の関数の呼び出しは、どれも宣言したとおりの名前で書かれている
 

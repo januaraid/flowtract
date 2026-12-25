@@ -826,7 +826,7 @@ theorem Closure.Goal.single_write {D : Decls} {required : String → List Nat} {
 
 /-- **The goal of a pipeline of one table.** What is left: the type of the query (computed), its
 risks, and the statement about the rows of the plan in any order. `plan` is the query with its
-conditions in place; `hp` is `rfl`. `hc`: no column has an array (computed; otherwise
+conditions in place; `hp` is `rfl`. `hc`: no column has an array or a FLOAT64 (computed; otherwise
 `Goal.single_write`).
 
 **テーブル 1 つのパイプラインでは、示すことは 3 つに分かれる。問い合わせに型が付くこと（計算で分かる）、残された

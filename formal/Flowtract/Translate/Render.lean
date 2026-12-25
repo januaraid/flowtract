@@ -302,7 +302,11 @@ def contractStatement (constant : String) (c : ContractDecl) : String :=
 
 /-- 意味: 順に実行する文の並びを書いたもの。文ごとに、結果の名前、問い合わせ、列の型。 -/
 def segmentSyn (s : Segment) : Syn :=
-  .list (s.map fun x => .line (.tuple [("name", .str x.1), ("query", relSyn x.2.1), ("types", .list (x.2.2.map typeSyn))]))
+  .list (s.map fun x => .line (.tuple [("name", .str x.1), ("query", relSyn x.2.rel), ("types", .list (x.2.cols.map typeSyn))]))
+
+/-- 意味: スクリプトの後に読めるテーブルを書いたもの。テーブルの名前、最後の内容の名前、列の型。 -/
+def outputSyn (o : GoogleSql.Core.Output) : Syn :=
+  .tuple [("table", .str o.table), ("version", .str o.version), ("types", .list (o.cols.map typeSyn))]
 
 /-- 意味: 実行の前の状態に応じた処理を書いたもの。 -/
 def updateSyn (u : GoogleSql.Core.Update) : Syn :=
@@ -313,7 +317,7 @@ def updateSyn (u : GoogleSql.Core.Update) : Syn :=
 def stageSyn : Stage → Syn
   | .table q cols => .node "table" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
   | .view q cols => .node "view" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
-  | .script s cols => .node "script" [("statements", segmentSyn s), ("types", .line (.list (cols.map typeSyn)))]
+  | .script s outs => .node "script" [("statements", segmentSyn s), ("outputs", .line (.list (outs.map outputSyn)))]
   | .update u => .node "update" [("cases", .line (updateSyn u))]
 
 /-- 意味: 答えの中での、ノードの処理の項目。1 つの問い合わせは `query`、文の並びは `statements`、実行の前の状態に応じた処理は `cases` に書く。 -/
@@ -383,10 +387,15 @@ def Delivered.toJson (d : Delivered) : Json :=
           .obj [("kind", .str "inputSchema"), ("table", .str s.table),
             ("columns", .arr (s.columns.map Schema.Column.toJson)),
             ("text", .str (inputSchemaStatement s))]) ++
+        (if d.nodes.any (!·.view) && !d.inputs.isEmpty then
+          [.obj [("kind", .str "inputsUnchanged"), ("tables", strs (d.inputs.map (·.table))), ("text", .str inputsUnchangedText)]] else []) ++
         d.states.map (fun s =>
           .obj [("kind", .str "stateSchema"), ("table", .str s.table),
             ("columns", .arr (s.columns.map Schema.Column.toJson)),
             ("text", .str (stateSchemaStatement s))]) ++
+        (if d.nodes.any (!·.view) && !d.inputs.isEmpty then
+          [Json.obj [("kind", .str "inputsUnchanged"), ("tables", strs (d.inputs.map (·.table))), ("text", .str inputsUnchangedText)]]
+        else ([] : List Json)) ++
         d.contracts.map fun c =>
           .obj [("kind", .str "contract"), ("callee", (calleeSyn c.callee).json), ("text", .str (contractStatement d.contractsConstant c))])),
     ("trustBoundary", strs trustStatements),

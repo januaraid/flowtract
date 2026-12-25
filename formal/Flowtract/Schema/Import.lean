@@ -1,4 +1,5 @@
 import Flowtract.Schema.Json
+import Flowtract.Schema.Nested
 
 /-!
 # Flowtract.Schema.Import — from BigQuery table metadata to a Lean declaration
@@ -25,8 +26,8 @@ connects to anything**; who obtains the metadata, and how, is outside Flowtract.
 | every other member | refused, by name |
 
 **Wildcard tables.** `bq show` knows no wildcard. The resource of the newest of the tables, with a `tableId` that ends with `*` written into it, becomes
-the declaration of the wildcard table (`Table.forWildcard`): with the pseudo column `_TABLE_SUFFIX`, and with every REQUIRED column NULLABLE,
-because an older table can lack it.
+the declaration of the wildcard table (`Table.forWildcard`): with the pseudo column `_TABLE_SUFFIX`, and with every REQUIRED column, and every
+REQUIRED field inside a STRUCT, NULLABLE, because an older table can lack it or can have it without that mode.
 
 A view, a materialized view, an external table and a table with constraints carry
 members that are not in this table and are therefore refused: what they mean for the
@@ -205,13 +206,37 @@ def partitionColumns (j : Json) : Except String (List Column) :=
         if k = "DAY" then [{ name := "_PARTITIONDATE", type := .date, pseudo := true }] else [])
     | _, _ => .error "table metadata: timePartitioning: member type is missing, or type or field is not a text"
 
-/-- 意味: 名前が `*` で終わる宣言なら、ワイルドカードテーブルの宣言にする。どのテーブルの行かを表す疑似列 `_TABLE_SUFFIX` を加え、REQUIRED の列を
-NULLABLE にする。古いテーブルに無い列は、その行では NULL になるからである。 -/
+/-- 意味: 列の、REQUIRED のモードを、STRUCT の中のものも含めて、NULLABLE にしたもの。 -/
+def Column.optional (c : Column) : Column :=
+  { c with type := c.type.optional, mode := if c.mode = .required then .nullable else c.mode }
+
+/-- 意味: 名前が `*` で終わる宣言なら、ワイルドカードテーブルの宣言にする。どのテーブルの行かを表す疑似列 `_TABLE_SUFFIX` を加え、REQUIRED の列と
+STRUCT の中の REQUIRED の項目を NULLABLE にする。古いテーブルに無い列は、その行では NULL になり、古いテーブルでは REQUIRED でないこともあるからである。 -/
 def Table.forWildcard (t : Table) : Table :=
   if t.wildcard then
-    { t with columns := (t.columns.filter (·.name ≠ "_TABLE_SUFFIX")).map (fun c => if c.mode = .required then { c with mode := .nullable } else c) ++
+    { t with columns := (t.columns.filter (·.name ≠ "_TABLE_SUFFIX")).map Column.optional ++
         [{ name := "_TABLE_SUFFIX", type := .string, mode := .required, pseudo := true }] }
   else t
+
+/-- 題名: メタデータから作ったワイルドカードテーブルの宣言では、`_TABLE_SUFFIX` のほかに REQUIRED の列は無く、どの列の STRUCT の中にも、どの深さにも、REQUIRED の項目は無い
+
+変数:
+* `t` — メタデータのとおりの宣言。例: `p.raw.events_*`
+* `c` — 作った宣言の列。例: `address` -/
+theorem Table.forWildcard_required (t : Table) (h : t.wildcard = true) :
+    ∀ c ∈ t.forWildcard.columns, c.name ≠ "_TABLE_SUFFIX" → c.mode ≠ .required ∧ c.type.requiredPaths = [] := by
+  intro c hc hn
+  rw [Table.forWildcard, ite_eq_left h] at hc
+  rcases List.mem_append.1 hc with hc | hc
+  · obtain ⟨d, -, rfl⟩ := List.mem_map.1 hc
+    refine ⟨?_, d.type.optional_paths⟩
+    show (if d.mode = .required then Mode.nullable else d.mode) ≠ .required
+    split
+    · exact nofun
+    · assumption
+  · have he := List.mem_singleton.1 hc
+    subst he
+    exact absurd rfl hn
 
 /-- What the importer takes, said where something else was given. -/
 def expectedMetadata : String :=

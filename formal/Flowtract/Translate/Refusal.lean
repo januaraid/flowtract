@@ -626,8 +626,19 @@ theorem refuses_viewStep (sha : ByteArray → String) (desk : String → Desk) (
   split
   · exact refuses_ok _
   · split
-    · exact refuses_scripted _ _ _ _ _ _ _ _
     · exact refuses_unsupported _ _ _
+    · split
+      · exact refuses_scripted _ _ _ _ _ _ _ _
+      · exact refuses_unsupported _ _ _
+
+theorem refuses_checkScopes (n : RawNode) (ts : List Schema.Table) (own : Option GoogleSql.Tree.ScopeTable) (ss : List GoogleSql.Tree.Scope) :
+    Refuses k (checkScopes n ts own ss) := by
+  unfold checkScopes
+  split
+  · exact refuses_unsupported _ _ _
+  · split
+    · exact refuses_unsupported _ _ _
+    · exact refuses_ok _
 
 theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (names : List String) (D : GoogleSql.Tree.Decls)
     (moved : List String) (ts : List Schema.Table) (x : Mentioned) : Refuses k (scriptStep sha ds rs cs names D moved ts x) := by
@@ -641,7 +652,8 @@ theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs :
       · exact refuses_ok _
       · split
         · exact refuses_failed _
-        · refine refuses_bind (refuses_jobsOf _ _ _) fun _ => refuses_bind ?_ fun _ => refuses_bind (refuses_mapM (fun _ => refuses_read _ _ _) _) fun _ => ?_
+        · refine refuses_bind (refuses_jobsOf _ _ _) fun _ => refuses_bind ?_ fun _ => refuses_bind (refuses_mapM (fun _ => refuses_read _ _ _) _) fun _ =>
+            refuses_bind (refuses_checkScopes _ _ _ _) fun _ => ?_
           · unfold refreshScripts
             split
             · exact refuses_map (refuses_jobsOf _ _ _)
@@ -653,7 +665,7 @@ theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs :
       · refine refuses_bind (refuses_read _ _ _) fun _ => ?_
         split
         · exact refuses_ok _
-        · exact refuses_scripted _ _ _ _ _ _ _ _
+        · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_scripted _ _ _ _ _ _ _ _
 
 theorem refuses_nodeStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (f : Fixed) (g : Dependency.Graph)
     (p : Progress) (x : Mentioned) : Refuses rs.length (nodeStep sha ds rs f g p x) := by

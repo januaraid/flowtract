@@ -65,7 +65,7 @@ theorem Steps.table {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : V
   subst hp; exact h
 
 /-- **`Steps`, also for tables with array columns.** Such a column is not stored as the query gives it: a NULL
-array becomes an empty one, and an array with a NULL element makes the statement fail (`Row.write`).
+array becomes an empty one, and an array with a NULL element makes the statement fail (`Row.write`). A FLOAT64 column is one of these too: -0.0 becomes 0.0.
 
 意味: `Steps` を、配列の列を持つテーブルにも使える形にしたもの。テーブルごとに、結果のどの行も書き込めること（NULL の要素を持つ配列が
 無いこと）も示し、残りは、書き込んだあとの行について示す。 -/
@@ -166,8 +166,8 @@ theorem Goal.storedTables {D : Decls} {required : String → List Nat} {nodes : 
 
 **テーブルが複数あるパイプラインの証明は、テーブル 1 つずつの証明に分かれる。** 各テーブルで示すことは、残された失敗の可能性が
 起こらないことだけで、その行について分かったことを、後のテーブルで使う。最後に、対象のテーブルの行が要件を満たすことを示す。
-配列の列が無いパイプラインについて述べる。
-配列の列があれば `Goal.storedTables` を使う。 -/
+配列の列も FLOAT64 の列も無いパイプラインについて述べる。
+どちらかがあれば `Goal.storedTables` を使う。 -/
 theorem Goal.tables {D : Decls} {required : String → List Nat} {nodes : Closure} {target : String}
     {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
     (h : ∀ E db, E.Conforms D.contracts → D.Fits db → Required required db → assume E db →

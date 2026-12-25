@@ -214,7 +214,7 @@ def state : Schema.Table := ⟨"t", [{ name := "x", type := .int64 }]⟩
 
 /-- 意味: 1 つのテーブル `t` からなる例のパイプライン。`create` で作成し、`update` で書き直す。 -/
 def program (create update : Rel) : Program :=
-  ⟨"t", [], [state], [], [("t", .update ⟨[.int64], [(after "t", create, [.int64])], [(after "t", update, [.int64])], none⟩)]⟩
+  ⟨"t", [], [state], [], [("t", .update ⟨[.int64], [(after "t", ⟨create, [.int64]⟩)], [(after "t", ⟨update, [.int64]⟩)], none⟩)]⟩
 
 /-- 意味: 決まった 1 行を返す問い合わせ。 -/
 def row (i : Int) : Rel := .values [.int64] [[Value.int i]]
@@ -237,7 +237,7 @@ theorem run_at : ((program c u).at p).run E db st =
     simp [program, Stages.final, Stages.states, Stage.state?]
   have h2 : (program c u).nodes.closure p = [(after "t", .table (if (p "t").present then u else c) [.int64])] := by
     rcases e : p "t" with ⟨a, b⟩
-    cases a <;> cases b <;> simp [program, Stages.closure, Stage.closure, Update.segment, Segment.closure, e]
+    cases a <;> cases b <;> simp [program, Stages.closure, Stage.closure, Update.segment, Segment.closure, Made.node, e]
   change Closure.run E ((program c u).nodes.closure p) ((program c u).nodes.final (program c u).target) st db = _
   rw [h1, h2]
 

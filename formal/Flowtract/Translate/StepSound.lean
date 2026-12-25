@@ -170,7 +170,7 @@ theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → (∀ n �
 
 意味: ノード `n` のテーブルを作るときに送るジョブの文字列（契約の列は書かない）を、文に切り、文ごとの答えを読んで直した並びが、ただ 1 つの文 `stmt`
 であること。書く文、問い合わせ、宣言、代入、検査は、どれも並びに文を加えるので、ほかにあるのは、行も列も変えない文（権限、説明）と、呼び出しを本体に
-置き換えた一時関数と、作る前に消す文だけである。 -/
+置き換えた一時関数と、作る前に消す文だけである。変換は、このうち一時関数を作る文のあるビューを断る（`viewStep`）。 -/
 def OnlyQuery (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (stmt : GoogleSql.Tree.Stmt) : Prop :=
   ∃ texts c, jobsOf { n with contract := [] } [] .create = .ok texts ∧
     (tableScript n (startNames moved (tables.map (·.table))) texts).Gives desk [c] ∧ c.stmt = stmt
@@ -183,7 +183,7 @@ def OnlyQuery (desk : String → Desk) (tables : List Schema.Table) (moved : Lis
 * `query` — 1 つの問い合わせのノード。木は、コンパイル済み SQL から作った要求への答えを読んだもの。更新されるテーブルを読む名前は、
   その後の内容の名前に替わる（`reading`）。
 * `view` — ほかの文も実行する論理ビュー。文の並びに残るのは、ビューの問い合わせだけである（`OnlyQuery`）。
-* `script` — ほかの文も実行するテーブル。文の並びは、作成のときに送るジョブの文字列から来る。
+* `script` — ほかの文も実行するテーブル。文の並びは、作成のときに送るジョブの文字列から来る。後のノードが読めるのは、ノードのテーブルだけ。
 * `update` — 更新するテーブル。3 つの実行の種類のそれぞれの文の並びが、そのときに送るジョブの文字列から来る。全件更新は、宣言が許すときに限り
   在る。`own` は、作成のスクリプトが残すテーブル。更新も全件更新も、その列の制限を変えない（`Script.Ends`）。 -/
 inductive Origin (snap : Bool) (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (sql : String) : GoogleSql.Tree.Stage → Prop
@@ -193,7 +193,7 @@ inductive Origin (snap : Bool) (desk : String → Desk) (tables : List Schema.Ta
   | view {stmt} : queryOnly n = false → n.kind = .view → n.incremental = none → OnlyQuery desk tables moved n stmt →
       Origin snap desk tables moved n sql (.single (!snap) stmt)
   | script {texts ns} : queryOnly n = false → n.kind ≠ .view → n.incremental = none → jobsOf n [] .create = .ok texts →
-      (tableScript n (startNames moved (tables.map (·.table))) texts).Gives desk ns → Origin snap desk tables moved n sql (.script ns)
+      (tableScript n (startNames moved (tables.map (·.table))) texts).Gives desk ns → Origin snap desk tables moved n sql (.script ns [(n.name, n.name)])
   | update {inc creation c s own columns texts u refresh} : n.incremental = some inc → jobsOf n [] .create = .ok creation →
       (createScript n (startNames moved (tables.map (·.table))) creation).Ends desk c s → s.table? n.name = some own → jobsOf n columns .incremental = .ok texts →
       (updateScript n (startNames moved (tables.map (·.table))) own texts).Gives desk u → columns = own.cols.map (·.1) →
@@ -212,6 +212,13 @@ theorem Origin.isView {snap : Bool} {desk : String → Desk} {tables : List Sche
     cases hk : n.kind == .view with
     | false => simp [GoogleSql.Tree.Stage.isView]
     | true => have := hv (by simpa using hk); simp [plainView, hi] at this
+
+/-- Every node makes the table or the view of its own name. -/
+theorem Origin.own {snap : Bool} {desk : String → Desk} {tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {s : GoogleSql.Tree.Stage}
+    (h : Origin snap desk tables moved n sql s) : s.own? n.name = some (if s.isUpdate then GoogleSql.Core.after n.name else n.name) := by
+  cases h with
+  | script => simp [GoogleSql.Tree.Stage.own?, GoogleSql.Tree.Stage.isUpdate]
+  | _ => rfl
 
 /-- 意味: ノードの読み取りに渡すもの。 -/
 def deskOf (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table) (node : String) : String → Desk :=
@@ -358,6 +365,7 @@ theorem updateStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mov
       obtain ⟨texts, h2, h⟩ := bind_ok h
       obtain ⟨refresh, h3, h⟩ := bind_ok h
       obtain ⟨read, h4, h⟩ := bind_ok h
+      obtain ⟨_, -, h⟩ := bind_ok h
       split at h
       · cases h
       · split at h
@@ -407,12 +415,14 @@ theorem viewStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved
   split at h
   · cases h
   · split at h
-    · rename_i c
-      obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
-      refine ⟨e1, e2, e3, ?_, e5⟩
-      rw [e4]
-      exact .view (snap := false) hq hv hi ⟨texts, c, hc, Script.read_gives h1, rfl⟩
     · cases h
+    · split at h
+      · rename_i c
+        obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
+        refine ⟨e1, e2, e3, ?_, e5⟩
+        rw [e4]
+        exact .view (snap := false) hq hv hi ⟨texts, c, hc, Script.read_gives h1, rfl⟩
+      · cases h
 
 theorem scriptStep_done {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {names : List String} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (hq : queryOnly x.node = false) (h : scriptStep sha ds rs cs names D moved tables x = .ok (.done d cols ex)) :
@@ -433,7 +443,8 @@ theorem scriptStep_done {ds : Descriptors} {rs : List Response} {cs : List Contr
       obtain ⟨a, h1, h⟩ := bind_ok h
       split at h
       · cases h
-      · obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
+      · obtain ⟨_, -, h⟩ := bind_ok h
+        obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
         exact ⟨e1, e2, e3, e4 ▸ .script hq (by simpa using hv) hi hc (Script.read_gives h1), e5⟩
 
 theorem next_facts {p : Progress} {l : Looked} : (p.next l).decls.env = p.decls.env ∧
@@ -1033,8 +1044,11 @@ theorem step_inputs : (d.inputs.map (·.table)).Nodup :=
 * `p` — 場合。例: テーブルはまだ無い -/
 theorem step_outputs : ∀ n ∈ d.nodes, ∀ p, ∃ y ∈ d.trees.nodes p, y.name = d.trees.final n.name ∧ y.stmt.output.map (·.1) = n.columns.map (·.1) ∧
     y.stmt.output.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok (n.columns.map (·.2)) := by
-  obtain ⟨f, ds, me, -, -, -, -, -, -, -, -, ⟨L, hconv, hL⟩, -⟩ := run_facts (step_done h)
+  obtain ⟨f, ds, me, -, -, -, -, -, -, -, -, ⟨L, hconv, hL⟩, hns⟩ := run_facts (step_done h)
   intro n hn p
+  obtain ⟨_, _, e, _, _, hN, e1, _, _, e4, _⟩ := hns n hn
+  obtain ⟨_, ho⟩ := hN.origin
+  have ho : n.source.own? n.name = some (if n.source.isUpdate then GoogleSql.Core.after n.name else n.name) := by rw [e1, e4]; exact ho.own
   obtain ⟨hnd, -, -, hsc⟩ := GoogleSql.Tree.Stages.conv_ok hconv
   obtain ⟨k, hk⟩ := List.getElem?_of_mem hn
   have hx : d.trees[k]? = some (n.name, n.source) := by simp [Delivered.trees, hk]
@@ -1044,9 +1058,10 @@ theorem step_outputs : ∀ n ∈ d.nodes, ∀ p, ∃ y ∈ d.trees.nodes p, y.na
   | none => simp [hc] at this
   | some c =>
     simp only [hc, Option.map_some, Option.some.injEq, Prod.mk.injEq] at this
-    obtain ⟨y, hy, h1, h2, h3⟩ := GoogleSql.Tree.stagesConv_output p hsc k _ c hx hc
+    obtain ⟨y, hy, h1, h2, h3⟩ := GoogleSql.Tree.stagesConv_output p hsc k _ c hx hc _ ho
     have hm := List.mem_of_getElem? hx
-    exact ⟨y, List.mem_flatMap.2 ⟨_, hm, hy⟩, h1.trans (GoogleSql.Tree.final_of_mem hnd hsc hm).symm, by rw [h2, this.2.1], by rw [h3, this.2.1]; rfl⟩
+    have hf := GoogleSql.Tree.final_of_mem hnd hsc hm ho fun hu => by have hu : n.source.isUpdate = false := hu; simp [hu]
+    exact ⟨y, List.mem_flatMap.2 ⟨_, hm, hy⟩, h1.trans hf.symm, by rw [h2, this.2.1], by rw [h3, this.2.1]; rfl⟩
 
 /-- 題名: 1 つの問い合わせのノードの列は、名前・型・順序のとおり、その問い合わせの解析木の出力の列である
 

@@ -62,7 +62,8 @@ code of the third compile result, as written, also when it equals the creation c
 * A table or view whose code differs between the creation result and the third result
   depends on the flag as well and is outside the supported range (the same definition), and
   so is one whose code differs between the creation and the incremental result: its text
-  changes from compile to compile (`changed_rendering_unsupported`).
+  changes from compile to compile (`changed_rendering_unsupported`). The same holds of a table, a
+  view or an incremental model whose settings differ between the results (`changed_config_unsupported`).
   Without a third result nothing is compared and every table and view gets the warning
   `flag_dependence_not_checked` (`flagWarnings`, `flag_dependence_warned`); a third
   result is not required for a target whose closure has only tables and views
@@ -615,11 +616,11 @@ def configFields (k : NodeKind) : List Field :=
       { key := "enable_change_history", cls := .feature [.null, .bool false]
         why := "BigQuery has no such option for a view: the statement fails" } ]
   else
-    [ { key := "partition_by", cls := .premise [.null, .obj []]
-          "No reader uses the table while the run replaces it: when an existing table has another partitioning than declared here, dbt deletes it before it creates the new one. The number of partitions is within the limits of BigQuery."
+    [ { key := "partition_by", cls := .premise [.null]
+          "The query outputs the column named in field with exactly the declared data_type (date when none is written); otherwise every creation of the table fails. Flowtract does not compare them. No reader uses the table while the run replaces it: when an existing table has another partitioning than declared here, dbt deletes it before it creates the new one. The number of partitions is within the limits of BigQuery."
         why := "how the rows are laid out; with insert_overwrite it also decides which rows are replaced (part of the update statement)" },
-      { key := "cluster_by", cls := .premise [.null, .arr []]
-          "No reader uses the table while the run replaces it: when an existing table has another clustering than declared here, dbt deletes it before it creates the new one."
+      { key := "cluster_by", cls := .premise [.null]
+          "The query outputs the columns named here, with types BigQuery can cluster by; otherwise every creation of the table fails. Flowtract does not compare them. No reader uses the table while the run replaces it: when an existing table has another clustering than declared here, dbt deletes it before it creates the new one."
         why := "how the rows are laid out; the rows are unchanged" },
       { key := "require_partition_filter", cls := .premise [.null, .bool false]
           "Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."
@@ -1054,14 +1055,25 @@ def nestedUnsupported (custom : Bool) (e : Json) : List (String × String) :=
 statement as they are (`Flowtract.Adapter.clauseWords`); for a view it writes none of them.
 
 意味: テーブルを作る文にそのまま書かれる `cluster_by` と `partition_by` の値のうち、列の名前か、時間の単位として読めないもの。
+列を一つも挙げない `cluster_by`（空の一覧など）も挙げる。dbt は、`null` でなければ、列の無い `cluster by` を書き、文は失敗する。
+空の `partition_by` では、dbt 自身が失敗する。`date` の列は、時間ごとには分割できない。
 
-例: `cluster_by: "id options(…)"` は挙がる。`cluster_by: "a, b"` は挙がらない。 -/
+例: `cluster_by: "id options(…)"` と `cluster_by: []` は挙がる。`cluster_by: "a, b"` は挙がらない。 -/
 def clauseProblems (e : Json) : List (String × String) :=
   if kindOf e == .view then [] else
   clusterProblems "config.cluster_by" (clusterOf e) ++
+  (match (configOf e).get? "cluster_by" with
+    | none | some .null | some (.str _) => []
+    | some v => if (clusterOf e).isEmpty then
+        [("config.cluster_by is not a list with at least one column name: dbt writes a clause that BigQuery rejects", v.render)] else []) ++
+  (match (configOf e).get? "partition_by" with
+    | none | some .null => []
+    | some v => if unset v then [("config.partition_by is empty: dbt fails", v.render)] else []) ++
   match partitionOf e with
   | none => []
   | some p =>
+    (if p.dataType == "date" && p.granularity == "hour" then
+      [("config.partition_by: a column of type date cannot be partitioned by hour", Json.quote p.field)] else []) ++
     (if (clauseColumns p.field).any (·.length == 1) then [] else
       [("config.partition_by.field is not the name of one column", Json.quote p.field)]) ++
     (if p.dataType == "int64" || ["hour", "day", "month", "year"].contains p.granularity then [] else
@@ -1422,6 +1434,28 @@ def sentQuery (kind : NodeKind) (e : Json) (code : String) : String :=
   | .table | .incremental => contractQuery (contractOf e) code
   | _ => code
 
+/-- The settings in which another compile result differs. dbt renders the arguments of `config(…)` while it parses, so that a
+value made from `invocation_id` or `run_started_at` is another one in every compile. A setting without effect is
+left out, and so is `sql_header`, which is read from each compile result (`headerOf`).
+
+意味: 同じモデルの、2 つのコンパイル結果の要素 `e` と `o` で値が違う設定のキーの一覧。効果が無いと分類したキー（種別が両方で同じとき）と、
+コンパイル結果ごとに別に読む `sql_header` は挙げない。書かれていないことと `null` は同じとみなす。
+
+例: `post_hook` に `invocation_id` を埋め込んだモデルでは、`post-hook`。`labels` に埋め込んだだけなら、空。 -/
+def changedSettings (e o : Json) : List String :=
+  ((configOf e).keys ++ (configOf o).keys).eraseDups.filter fun k =>
+    k != "sql_header" &&
+    (match findField (configFields (kindOf e)) k with
+      | some { cls := .noEffect, .. } => kindOf e != kindOf o
+      | _ => true) &&
+    !(((configOf e).get? k).getD .null).same (((configOf o).get? k).getD .null)
+
+/-- 意味: `changedSettings` の設定を、対応範囲の外にある理由として書いたもの。`what` は、2 つ目のコンパイル結果の呼び名。 -/
+def changedProblems (what : String) (e o : Json) : List (String × String) :=
+  (changedSettings e o).map fun k =>
+    ("config." ++ k ++ what,
+      "differs from the one of the creation state: the value changes from compile to compile (invocation_id, run_started_at, the full-refresh flag)")
+
 /-- The node read from one entry of `nodes`.
 
 意味: `nodes` の要素一つから読み取ったノード。作成のクエリは、1 つ目のコンパイル結果の
@@ -1431,7 +1465,8 @@ def sentQuery (kind : NodeKind) (e : Json) (code : String) : String :=
 与えられていれば、全件更新の指定に依存するコード（`flagDependence`）も、対応範囲の外にある理由に
 加える。対応している種別のモデルでは、
 ノードのキー、設定のキー、中のオブジェクトのキーを表に照らし、関係の書き方、送られる SQL を決められること
-（`settingProblems`）、依存するソースも確かめて、対応範囲の外にある理由を挙げる。 -/
+（`settingProblems`）、設定がほかのコンパイル結果でも同じこと（`changedSettings`）、依存するソースも確かめて、
+対応範囲の外にある理由を挙げる。 -/
 def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
   let kind := nodeKind inc fr e
   { name := nameOf "alias" e, kind := kind, aliases := [], declaredDeps := modelDeps ctx inc fr e
@@ -1448,8 +1483,10 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
           [("relation_name is not `database`.`schema`.`alias`",
             ((e.get? "relation_name").getD .null).render)]) ++
         settingProblems ctx e ++
-        ((otherEntry inc (idOf e)).toList.flatMap (headerProblems " (incremental compile result)")) ++
-        ((otherEntry fr (idOf e)).toList.flatMap (headerProblems " (full-refresh compile result)")) ++
+        ((otherEntry inc (idOf e)).toList.flatMap fun o =>
+          headerProblems " (incremental compile result)" o ++ changedProblems " (incremental compile result)" e o) ++
+        ((otherEntry fr (idOf e)).toList.flatMap fun o =>
+          headerProblems " (full-refresh compile result)" o ++ changedProblems " (full-refresh compile result)" e o) ++
         sourceProblems ctx inc fr e
       else [] }
 
@@ -1719,9 +1756,13 @@ def textProblems (label : String) (m : Json) (texts : List (String × Option Str
 確かめる）と `root_path`（シードにだけ書かれる、プロジェクトの絶対パス）。`depends_on.macros` は、そのコンパイルで本文を展開
 したときに実際に呼ばれたマクロの一覧で、展開された分岐によって変わる（調べた版の実際の成果物で、
 全件更新の指定のもとで `is_incremental()` に達しない本文のモデルは、この一覧に `is_incremental`
-を持たなかった）。読み取りの規則は、この一覧を使わない（`dependsOnFields` で「効果が無い」）。 -/
+を持たなかった）。読み取りの規則は、この一覧を使わない（`dependsOnFields` で「効果が無い」）。
+対応している種別のモデルでは、設定（`config`）の全体と、その写し（`unrendered_config`、`tags`、`meta`。どれも読み取りに
+使わない）も取り除く。設定の違いは、モデルごとに判定する（`changedSettings`）。ほかの種別の要素の設定は、比べるために残す。
+種別が、一方でだけ対応しているものになるときも、残した設定の違いとして見つかる。 -/
 def withoutRendering (e : Json) : Json :=
-  match e.without ["created_at", "compiled_code", "compiled_path", "root_path", "extra_ctes"] with
+  match e.without (["created_at", "compiled_code", "compiled_path", "root_path", "extra_ctes"] ++
+      (if supportedNodeKind (kindOf e) then ["config", "unrendered_config", "tags", "meta"] else [])) with
   | .obj fs => .obj (fs.map fun kv =>
       if kv.1 == "depends_on" then (kv.1, kv.2.without ["macros"])
       else if kv.1 == "config" then (kv.1, kv.2.without ["sql_header"]) else kv)
@@ -1787,7 +1828,8 @@ difference of the compiled code is judged for the node (`flagDependence`), not f
 あるかどうかだけを比べる）、`metadata` のうち版・アダプタ・
 プロジェクト・引用の設定・環境が一致し、`run_results.json` の変数（`args.vars`）と、書かれていれば
 ターゲットとプロファイルの名前（`args.target`、`args.profile`。どちらにも無ければ一致とする）が
-一致すること。マクロの本文、ノードの設定・元のコード・依存、ソースも、この比較に含まれる。値の
+一致すること。マクロの本文、ノードの元のコード・依存、ソースも、この比較に含まれる（対応している種別のモデルの設定は、
+モデルごとに判定する。`changedSettings`）。値の
 比較はオブジェクトの組の順序に依らないので、宣言された列の並びは、`orderProblems` で別に比べる。`what` は、
 報告に書く、2 つ目のコンパイル結果の呼び名。 -/
 def pairProblems (what : String) (c i : Json) (crr irr : Json) : List String :=
@@ -2163,6 +2205,41 @@ theorem changed_rendering_unsupported (ctx : Context) (inc fr : Option Json) (e 
   unfold flagDependence
   rw [ite_eq_left h3]
   exact List.cons_ne_nil _ _
+
+/-- 題名: 結果に影響しうる設定が、与えられたコンパイル結果の間で違う dbt のモデルは、対応しているノードとして読み取られない
+
+**A model whose settings change from compile to compile is outside the supported range by itself.** What the update
+statement and the hooks say is then not known. The artifact stays usable, so that other targets are not affected.
+
+違いは、そのノードだけの理由になる。効果が無いと分類した設定（`labels` など）の違いは、理由にならない。
+
+変数:
+* `ctx` — ノードを読むときの文脈。例: マニフェストから作ったもの
+* `inc` — 増分の状態のマニフェスト（あれば）。例: 2 つ目の `manifest.json` の値
+* `fr` — 全件更新のマニフェスト（あれば）。例: 無し
+* `e` — `nodes` の要素。例: `post_hook` に `invocation_id` を埋め込んだモデル
+* `o` — ほかのコンパイル結果の、同じ識別名の要素。例: 別の `invocation_id` が書かれたもの -/
+theorem changed_config_unsupported (ctx : Context) (inc fr : Option Json) (e o : Json)
+    (ho : otherEntry inc (idOf e) = some o ∨ otherEntry fr (idOf e) = some o)
+    (hd : changedSettings e o ≠ []) : (modelNode ctx inc fr e).unsupported ≠ [] := by
+  intro hnil
+  simp only [RawNode.unsupported, List.append_eq_nil_iff] at hnil
+  obtain ⟨⟨hkind, hdecl⟩, -⟩ := hnil
+  have hs : supportedNodeKind (nodeKind inc fr e) = true := by
+    cases hsk : supportedNodeKind (nodeKind inc fr e) with
+    | true => rfl
+    | false => simp [modelNode, hsk] at hkind
+  simp only [modelNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
+  have key : ∀ what, changedProblems what e o ≠ [] := fun what h => hd (List.map_eq_nil_iff.1 h)
+  rcases ho with ho | ho
+  · have h1 : headerProblems " (incremental compile result)" o ++
+        changedProblems " (incremental compile result)" e o = [] :=
+      List.flatMap_eq_nil_iff.1 hdecl.1.1.2 o (by simp [ho])
+    exact key _ (List.append_eq_nil_iff.1 h1).2
+  · have h1 : headerProblems " (full-refresh compile result)" o ++
+        changedProblems " (full-refresh compile result)" e o = [] :=
+      List.flatMap_eq_nil_iff.1 hdecl.1.2 o (by simp [ho])
+    exact key _ (List.append_eq_nil_iff.1 h1).2
 
 /-- 題名: dbt のマニフェストのどのモデルも、作成のクエリ・依存先・増分クエリ・全件更新のクエリ・更新の宣言を、それぞれのコンパイル結果に書かれたとおりに持つノードとして読み取られる
 

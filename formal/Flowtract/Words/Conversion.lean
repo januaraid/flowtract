@@ -107,6 +107,11 @@ reading_phrase treeLiterals (m : Proto.Msg) : "{m}の中の定数の一覧（ど
 reading_phrase treePermitted (sql : String) (l : Proto.Msg) : "{l}は、SQL：{sql}の中で、受け付ける形に書かれた定数である"
   note "SQL の中のその場所の文字が、受け付ける書き方の一覧にある。場所を持たない定数は、日付や時刻を含まないものに限る。型が書かれた定数なら、SQL の全体が受け付ける書き方であることも求める。"
   := Tree.PermittedConstant sql l
+reading_phrase treeStructLiterals (m : Proto.Msg) : "{m}の中の、STRUCT(…) を作る式の中にある定数の一覧（どの深さにあるものも含む）" := Tree.structLiterals m
+reading_phrase treeStructConstant (sql : String) (l : Proto.Msg) :
+    "{l}に型が書かれていて、SQL：{sql}に STRUCT の型も書かれているなら、SQL の全体が、受け付ける定数の書き方をしている"
+  note "STRUCT の型の変換は欄ごとに計算され、途中の型が、定数の型にも、定数の場所の文字にも現れないため。"
+  := Tree.StructConstant sql l
 reading_phrase treeCalls (m : Proto.Msg) : "{m}の中の関数の呼び出しの一覧（どの深さにあるものも含む）" := Tree.callsOf m
 reading_phrase treeCasts (m : Proto.Msg) : "{m}の中の型の変換の一覧（どの深さにあるものも含む）" := Tree.castsOf m
 reading_phrase treeZonePremise : "既定のタイムゾーンが UTC であるという前提の文" := Tree.zonePremise
@@ -223,6 +228,7 @@ reading_names Flowtract.GoogleSql.Core.Expr.eval_typed : "os" => "外側の行�
 reading_names Flowtract.GoogleSql.Core.Rel.answer_typed : "D" => "型の宣言", "cols" => "出力の列の型", "node" => "ノードの名前"
 reading_names Flowtract.Translate.Delivered.Checked.wellTyped : "all" => "契約の定数"
 reading_names Flowtract.GoogleSql.Tree.read_constants : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
+reading_names Flowtract.GoogleSql.Tree.read_struct_constants : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
 reading_names Flowtract.GoogleSql.Tree.read_written : "sql" => "解析したSQL", "m" => "解析器の答え"
 reading_names Flowtract.GoogleSql.Tree.read_names : "sql" => "解析したSQL", "m" => "解析器の答え", "c" => "呼び出し"
 reading_names Flowtract.Translate.externs_not_builtin : "cs" => "契約の一覧", "e" => "契約の付いた関数", "s" => "組み込み関数の名前"

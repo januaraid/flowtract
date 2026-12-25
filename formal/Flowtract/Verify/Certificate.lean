@@ -496,23 +496,35 @@ theorem relTree_inj (a : Rel) : ∀ b : Rel, relTree a = relTree b ↔ a = b := 
 
 /-! ## The nodes of a pipeline -/
 
-/-- 意味: 1 つのノードの中で順に実行する文の並びの木。文ごとに、名前、問い合わせ、列の型。 -/
-def segmentTree : Segment → Tree := Tree.ofList (pairTree Tree.str (pairTree relTree (Tree.ofList sqlTypeTree)))
+/-- 意味: スクリプトの文 1 つが作るテーブルの木。問い合わせと、列の型。 -/
+def madeTree (m : Made) : Tree := .node [relTree m.rel, Tree.ofList sqlTypeTree m.cols]
+
+theorem madeTree_inj (a b : Made) : madeTree a = madeTree b ↔ a = b := by
+  cases a; cases b; simp [madeTree, relTree_inj, Tree.ofList_inj sqlTypeTree_inj]
+
+/-- 意味: 1 つのノードの中で順に実行する文の並びの木。文ごとに、名前と、作るテーブル。 -/
+def segmentTree : Segment → Tree := Tree.ofList (pairTree Tree.str madeTree)
 
 theorem segmentTree_inj (a b : Segment) : segmentTree a = segmentTree b ↔ a = b :=
-  Tree.ofList_inj (pairTree_inj (by simp) (pairTree_inj relTree_inj fun _ _ => Tree.ofList_inj sqlTypeTree_inj))
+  Tree.ofList_inj (pairTree_inj (by simp) madeTree_inj)
+
+/-- 意味: スクリプトの後に読めるテーブルの木。テーブルの名前、最後の内容の名前、列の型。 -/
+def outputTree (o : GoogleSql.Core.Output) : Tree := .node [.str o.table, .str o.version, Tree.ofList sqlTypeTree o.cols]
+
+theorem outputTree_inj (a b : GoogleSql.Core.Output) : outputTree a = outputTree b ↔ a = b := by
+  cases a; cases b; simp [outputTree, Tree.ofList_inj sqlTypeTree_inj]
 
 /-- 意味: パイプラインのノードの木。1 つの問い合わせのテーブルは 0、論理ビューは 1、複数の文は 2、実行の前の状態に応じて処理が変わるノードは 3 に、
-問い合わせと列の型を続ける。 -/
+問い合わせと列の型を続ける。複数の文には、文の並びと、後に読めるテーブルを続ける。 -/
 def stageTree : Stage → Tree
   | .table q cols => .node [.nat 0, relTree q, Tree.ofList sqlTypeTree cols]
   | .view q cols => .node [.nat 1, relTree q, Tree.ofList sqlTypeTree cols]
-  | .script s cols => .node [.nat 2, segmentTree s, Tree.ofList sqlTypeTree cols]
+  | .script s outs => .node [.nat 2, segmentTree s, Tree.ofList outputTree outs]
   | .update u => .node [.nat 3, Tree.ofList sqlTypeTree u.cols, segmentTree u.create, segmentTree u.update, Tree.ofOption segmentTree u.refresh]
 
 theorem stageTree_inj (a b : Stage) : stageTree a = stageTree b ↔ a = b := by
   cases a <;> cases b <;>
-    simp [stageTree, relTree_inj, segmentTree_inj, Tree.ofList_inj sqlTypeTree_inj, Tree.ofOption_inj segmentTree_inj]
+    simp [stageTree, relTree_inj, segmentTree_inj, Tree.ofList_inj sqlTypeTree_inj, Tree.ofList_inj outputTree_inj, Tree.ofOption_inj segmentTree_inj]
   rename_i u v; cases u; cases v
   simp
 

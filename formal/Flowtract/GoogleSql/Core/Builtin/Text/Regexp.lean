@@ -4,8 +4,9 @@
 BigQuery matches regular expressions with the library RE2. Two things are written here:
 
 * `Regexp.parse?` reads a part of the syntax of RE2 (`doc/syntax.txt` of its repository). **What it reads, RE2 accepts**; about a
-  pattern it does not read nothing is said, it may be valid or not. Not read, among others: named groups, `\Q…\E`, octal and long
-  hexadecimal codes, `(?i:…)`, and patterns whose repetitions, written out, have more than `sizeLimit` places.
+  pattern it does not read nothing is said, it may be valid or not. Not read, among others: `\Q…\E`, a `{` that begins no count, octal
+  and long hexadecimal codes, `(?<name>…)` without the `P`, flags that are switched off (`(?-i)`), and patterns whose repetitions,
+  written out, have more than `sizeLimit` places.
 * `Regexp.firstMatch` finds the match RE2 finds: the first place from the left, and there the first of the choices the
   pattern prefers. It is used only for patterns that are `simple`: without flags, `\b` or Unicode classes, and without a repetition
   of something that can be empty, where libraries differ.
@@ -49,6 +50,10 @@ inductive Token where
   | rep (atLeast : Nat) (atMost : Option Nat) (greedy : Bool)
   | bar
   | openGroup (capturing : Bool)
+  /-- `(?P<name>`: a capturing group. -/
+  | openNamed (name : List Char)
+  /-- `(?i:` and the like: a group without a number. -/
+  | openFlags
   | closeGroup
 
 def digits : List (Nat × Nat) := [(48, 57)]
@@ -199,10 +204,18 @@ def token : List Char → Option (Token × List Char)
   | ')' :: s => some (.closeGroup, s)
   | '(' :: '?' :: ':' :: s => some (.openGroup false, s)
   | '(' :: '?' :: s =>
-    let flags := s.takeWhile fun c => "imsU".toList.contains c
-    match s.drop flags.length with
-    | ')' :: rest => if flags ≠ [] then some (.one (.opaque 1) false, rest) else none
-    | _ => none
+    match s with
+    | 'P' :: '<' :: s =>
+      let name := s.takeWhile (· ≠ '>')
+      match s.drop name.length with
+      | _ :: rest => if name ≠ [] ∧ name.all (fun c => isAlnum c || c = '_') then some (.openNamed name, rest) else none
+      | [] => none
+    | _ =>
+      let flags := s.takeWhile fun c => "imsU".toList.contains c
+      match s.drop flags.length with
+      | ')' :: rest => if flags ≠ [] then some (.one (.opaque 1) false, rest) else none
+      | ':' :: rest => if flags ≠ [] then some (.openFlags, rest) else none
+      | _ => none
   | '(' :: s => some (.openGroup true, s)
   | '*' :: s => some (repetition 0 none s)
   | '+' :: s => some (repetition 1 none s)
@@ -259,6 +272,9 @@ def build (count : Nat) (level : Level) (outer : List Level) : List Token → Op
   | .bar :: ts => build count { level with before := some level.close, parts := [] } outer ts
   | .openGroup true :: ts => build (count + 1) { number := some (count + 1) } (level :: outer) ts
   | .openGroup false :: ts => build count { number := none } (level :: outer) ts
+  | .openNamed _ :: ts => build (count + 1) { number := some (count + 1) } (level :: outer) ts
+  -- what the flags change is left open, by a part that nothing is said about
+  | .openFlags :: ts => build count { number := none, parts := [(.opaque 1, false)] } (level :: outer) ts
   | .closeGroup :: ts => match outer with
     | [] => none
     | up :: outer =>
@@ -281,12 +297,18 @@ def size : Regexp → Nat
 bounds are far away. -/
 def sizeLimit : Nat := 1000
 
+/-- Whether every name of a group is given once. A pattern that gives one twice is not read. -/
+def namedOnce : List Token → Bool
+  | [] => true
+  | .openNamed n :: ts => !(ts.any fun | .openNamed m => m = n | _ => false) && namedOnce ts
+  | _ :: ts => namedOnce ts
+
 /-- 意味: 正規表現の文字列を読んだもの。式と、番号の付いた括弧の数。読めたパターンは、RE2 が受け付ける。読めなければ「なし」で、そのパターンが正しいかどうか
 については何も言わない。 -/
 def parse? (s : List Char) : Option (Regexp × Nat) :=
   match tokens s.length s with
   | none => none
-  | some ts => (build 0 { number := none } [] ts).filter fun r => r.1.size ≤ sizeLimit
+  | some ts => if namedOnce ts then (build 0 { number := none } [] ts).filter fun r => r.1.size ≤ sizeLimit else none
 
 /-! ## Matching -/
 

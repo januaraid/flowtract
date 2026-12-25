@@ -247,6 +247,31 @@ def Field.requiredPaths : List Field → List (List String)
     (if m = .required then [[n]] else []) ++ t.requiredPaths.map (n :: ·) ++ Field.requiredPaths fs
 end
 
+mutual
+/-- 意味: 型の中の REQUIRED の項目を、どの深さでも NULLABLE にしたもの。 -/
+def ColType.optional : ColType → ColType
+  | .struct fs => .struct (Field.optionalList fs)
+  | t => t
+/-- 意味: STRUCT の項目の並びの REQUIRED の項目を、どの深さでも NULLABLE にしたもの。 -/
+def Field.optionalList : List Field → List Field
+  | [] => []
+  | .mk n t m :: fs => .mk n t.optional (if m = .required then .nullable else m) :: Field.optionalList fs
+end
+
+mutual
+theorem ColType.optional_paths : ∀ t : ColType, t.optional.requiredPaths = []
+  | .struct fs => by
+    simp only [ColType.optional, ColType.requiredPaths]
+    exact Field.optionalList_paths fs
+  | .bool | .int64 | .float64 | .numeric | .bignumeric | .string | .bytes | .date | .time | .datetime | .timestamp | .interval
+  | .json | .geography | .range _ | .other _ => by simp [ColType.optional, ColType.requiredPaths]
+theorem Field.optionalList_paths : ∀ fs : List Field, Field.requiredPaths (Field.optionalList fs) = []
+  | [] => by simp [Field.optionalList, Field.requiredPaths]
+  | .mk n t m :: fs => by
+    simp only [Field.optionalList, Field.requiredPaths, ColType.optional_paths t, Field.optionalList_paths fs, List.map_nil, List.append_nil]
+    cases m <;> simp
+end
+
 theorem RequiredAt.cons {fs : List Field} {p : List String} (h : RequiredAt fs p) (f : Field) : RequiredAt (f :: fs) p := by
   cases h with
   | here h => exact .here (List.mem_cons_of_mem _ h)
