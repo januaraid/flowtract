@@ -144,6 +144,8 @@ mutual
 def ctorSyn : Ctor → Syn
   | .mk n as => .node n (ctorArgs as)
   | .nat n => .nat n
+  | .str s => .str s
+  | .type t => typeSyn t
 def ctorArgs : List Ctor → List (String × Syn)
   | [] => []
   | a :: as => ("function", ctorSyn a) :: ctorArgs as

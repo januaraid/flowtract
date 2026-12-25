@@ -17,12 +17,14 @@ Two kinds of function:
 
 namespace Flowtract.GoogleSql.Core
 
-/-- How Lean writes a function: a constructor with its arguments, which are again constructors or numbers.
+/-- How Lean writes a function: a constructor with its arguments, which are again constructors, numbers, names or types.
 
-意味: 関数の、Lean での書き方。構成子の名前と、その引数。引数は、また構成子か、自然数である。 -/
+意味: 関数の、Lean での書き方。構成子の名前と、その引数。引数は、また構成子か、自然数か、名前か、型である。 -/
 inductive Ctor where
   | mk (name : String) (args : List Ctor)
   | nat (n : Nat)
+  | str (s : String)
+  | type (t : SqlType)
 
 /-- **A family of functions with a rigorous meaning.** The fields before `code_inj` are the functions, the rest are
 proofs about them.
