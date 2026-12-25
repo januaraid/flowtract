@@ -122,10 +122,19 @@ def rows : List Row := [
   { principle := "B-5", number := 3, start := "前提を足したときは、保証の対", use := .byFacts,
     rules := [
       { key := "narrower-range", effect := .owner
-        applies := .undecided .narrowsRange
-        why := "保証が当てはまる範囲が狭くなり、それを認めた決定の記録が無い。" }] },
+        applies := .both (.undecided .narrowsRange) (.not .environmentPremise)
+        why := "保証が当てはまる範囲が狭くなり、それを認めた決定の記録が無く、条件 5 が製品に任せた前提でもない。" }] },
   { principle := "B-5", number := 4, start := "実行環境の公式の仕様が保証す", use := .judged
     why := "公式の仕様がその性質を保証しているかは、文書を読んで分かる。範囲が狭くなるかは、条件 3 の規則が問う。" },
+  { principle := "B-5", number := 5, start := "製品が自分で加える前提は、すべ", use := .byFacts,
+    rules := [
+      { key := "environment-premise", effect := .delegate
+        applies := .both (.is .narrowsRange) .environmentPremise
+        why := "加えるのは、すべての利用者に共通の実行環境についての前提で、根拠・弱さ・適用・示し方の条件をすべて満たす。" }] },
+  { principle := "B-5", number := 6, start := "検証の対象に含まれない処理が作", use := .judged
+    why := "作る処理が対象に含まれないのか、情報が欠けているのかは、成果物の中身を読んで分かる。範囲が狭くなるかは、条件 3 の規則が問う。" },
+  { principle := "B-5", number := 7, start := "検証の結果が依存する前提は、出", use := .judged
+    why := "依存する前提がすべて挙がっているかは、定理の仮定と報告を読み比べて分かる。" },
   { principle := "B-6", number := 1, start := "技術的な実現方式の変更と、利", use := .judged
     why := "文の違いが作り方だけのものかは、両方の意味を読み比べて分かる。" },
   { principle := "B-6", number := 2, start := "1 つの定理の文が弱くなるこ", use := .judged
@@ -151,6 +160,8 @@ def rows : List Row := [
     why := "起こる根拠があるかは、仕様と観測の解釈である。" },
   { principle := "C-1", number := 8, start := "起こりうるエラーや、保証を崩", use := .judged
     why := "心配が具体的かは、内容による。" },
+  { principle := "C-1", number := 9, start := "公式の仕様が複数の結果を許す動", use := .judged
+    why := "モデルが、許される結果をすべて含むかは、仕様の文と定義を読み比べて分かる。" },
   { principle := "C-2", number := 1, start := "確かでない情報を、確定した事", use := .byFacts,
     rules := [
       { key := "overclaim", effect := .forbid

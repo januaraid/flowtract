@@ -74,8 +74,10 @@ TRUSTED = re.compile(r"file (changed|removed) \([^)]*(guarantee|trust)")
 KINDS = {"requirement": "requirement", "text": "requirement", "other text": "requirement",
          "proposition": "requirement", "statement": "requirement", "principle": "policy"}
 GUARANTEE = ("statement ", "proposition ", "text ", "requirement removed")
+PREMISE = ("sharedEnvironment", "premiseGrounded", "premiseWeakest", "premiseWhereUsed", "premiseShown")  # `premiseFacts` of the rules
 FOLLOW = {"effectChecked": "removesFeature", "versionRenewed": "breaksCompat", "neededChecked": "changesRequirement",
-          "roleCovered": "dropsCheck", "needNamed": "addsMechanism", "limitGrounded": "addsLimit"}
+          "roleCovered": "dropsCheck", "needNamed": "addsMechanism", "limitGrounded": "addsLimit",
+          **dict.fromkeys(PREMISE, "narrowsRange")}
 
 
 class Unusable(Exception):
@@ -342,6 +344,8 @@ def prepare(doc):
             notes.insert(0, f"変わった文・外れた定理 {compares} 件は、保証を弱めないと読んだ: {compared['who']}。{compared['how']}")
         if files and not m.get("answers", {}).get("losesGuarantee", {}).get("is"):
             notes.append(f"保証か信頼する部分のファイル {len(files)} 件が変わった。文の変わらない定理の下の定義や前提の変化は、道具には見えない: {'、'.join(sorted(files))}")
+        if all(m.get("answers", {}).get(q, {}).get("is") for q in PREMISE) and not any(r["for"] == "narrowsRange" and r["found"] for r in records):
+            notes.append("共通の実行環境の前提として、記録なしで加える。5 つの条件への答えに拠る")
         bare = [q for q, a in m.get("answers", {}).items() if not str(a.get("why", "")).strip()]
         if bare:
             notes.append(f"理由を書いていない答え: {'、'.join(bare)}")

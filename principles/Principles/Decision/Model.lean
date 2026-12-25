@@ -32,6 +32,7 @@ inductive Area where
 inductive Question where
   | losesGuarantee | overclaims
   | narrowsRange | hidesFault
+  | sharedEnvironment | premiseGrounded | premiseWeakest | premiseWhereUsed | premiseShown
   | widensTrust
   | changesRequirement | againstDecision | dropsForForm | neededChecked | mergesForProof
   | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed
@@ -46,7 +47,8 @@ inductive Question where
 namespace Question
 
 def all : List Question :=
-  [losesGuarantee, overclaims, narrowsRange, hidesFault, widensTrust, changesRequirement,
+  [losesGuarantee, overclaims, narrowsRange, hidesFault, sharedEnvironment, premiseGrounded,
+   premiseWeakest, premiseWhereUsed, premiseShown, widensTrust, changesRequirement,
    againstDecision, dropsForForm, neededChecked, mergesForProof, removesFeature, effectChecked,
    userFlow, breaksCompat, versionRenewed, newPolicy, conflict, newPrinciple, approves,
    needsPermission, graveDanger, excluded, changesPublished, dropsCheck, roleCovered, keepsTest, trustsOwnLogic, addsMechanism,
@@ -57,7 +59,8 @@ theorem mem_all (q : Question) : q ∈ all := by cases q <;> decide
 
 def area : Question → Area
   | losesGuarantee => .guarantee
-  | narrowsRange | hidesFault => .premise
+  | narrowsRange | hidesFault | sharedEnvironment | premiseGrounded | premiseWeakest
+  | premiseWhereUsed | premiseShown => .premise
   | widensTrust => .trust
   | changesRequirement | dropsForForm | neededChecked | mergesForProof => .requirement
   | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed => .users
@@ -80,7 +83,12 @@ def text : Question → String
   | overclaims => "確かめていないことを、確かめたこととして示す"
   | narrowsRange => "前提や制限が増えるか強くなり、保証が当てはまる範囲が実質的に狭くなる（実行環境の公式の仕様が保証する性質を、根拠と範囲を書いて組み込むことは含まない）"
   | hidesFault => "実装や SQL の不備を、前提を足して見えなくする"
-  | widensTrust => "証明せずに信頼する重要な部分が、増えるか広がる"
+  | sharedEnvironment => "加える前提は、製品のすべての利用者に共通の実行環境についてのもので、入力データの中身や業務についてのものではない"
+  | premiseGrounded => "加える前提に、公式の仕様か、だれが見ても明らかな根拠がある"
+  | premiseWeakest => "加える前提は、保証に必要な範囲で、できるだけ弱い"
+  | premiseWhereUsed => "加える前提は、それが述べるものを SQL が使う場合にだけ適用する"
+  | premiseShown => "加える前提は、形式仕様の閉じた一覧にある 1 つの定義で、証明の目標と検証報告に、出どころとともに、外部で確かめるものとして示す"
+  | widensTrust => "証明せずに信頼する重要な部分が、増えるか広がる（BigQuery の公式の仕様が述べる動作を、いまある信頼境界の中で、根拠を書き、仕様が許す結果をすべて含めてモデルに入れることは含まない）"
   | changesRequirement => "いまある要件や条件の意味を変える（削除・弱体化を含む。承認を受けたかどうかによらない。要求と保証を保ったまま、作り方に合わせて文を述べ直すことは含まない）"
   | againstDecision => "オーナーのこれまでの決定と違うことをするか、その例外を作る"
   | dropsForForm => "形式化できないこと、または実装済みであることだけを理由に、要求を除くか記録を省く"
@@ -126,7 +134,18 @@ inductive Cond where
   /-- The answer is yes, and no record was cited that decides this point. -/
   | undecided (q : Question)
   | both (a b : Cond)
+  /-- The condition is known not to hold. -/
+  | not (a : Cond)
   deriving DecidableEq, Repr
+
+/-- The facts under which the product may add a premise by itself. -/
+def premiseFacts : List Question :=
+  [.sharedEnvironment, .premiseGrounded, .premiseWeakest, .premiseWhereUsed, .premiseShown]
+
+/-- 意味: 製品が自分で加えてよい、実行環境の前提の条件。5 つの事実がすべて「はい」のとき。 -/
+def Cond.environmentPremise : Cond :=
+  .both (.is .sharedEnvironment) (.both (.is .premiseGrounded) (.both (.is .premiseWeakest)
+    (.both (.is .premiseWhereUsed) (.is .premiseShown))))
 
 /-- 意味: 規則が当てはまったときに起きること。 -/
 inductive Effect where
@@ -160,10 +179,12 @@ def Cond.eval (f : Facts) : Cond → Option Bool
     | _, some false => some false
     | some true, some true => some true
     | _, _ => none
+  | .not a => (a.eval f).map (!·)
 
 def Cond.questions : Cond → List Question
   | .is q | .no q | .undecided q => [q]
   | .both a b => a.questions ++ b.questions
+  | .not a => a.questions
 
 /-- 意味: だれが決めるかの判定。 -/
 inductive Verdict where
