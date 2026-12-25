@@ -318,21 +318,35 @@ end
 theorem Row.write_typed {r r' : Row} {ts : List SqlType} (ht : r.Typed ts) (h : r.write ts = some r') : r'.Typed ts :=
   Datum.writeFields_typed r r' ts ht h
 
+/-- **The condition of a statement that a script runs on some paths only.**
+
+意味: 文を実行するかどうかを決める条件。
+* `flag` — 条件の値を持つ、1 行 1 列のテーブルの名前。スクリプトの中で、文より前に計算してある。
+* `before` — 文が書くテーブルの、その文の直前の版の名前。文を実行しなければ、テーブルの内容はこの版のままである。文の計算の途中の結果には、直前の版が無い。
+
+例: `IF n > 0 THEN INSERT …` の INSERT では、`flag` は `n > 0` の値を持つテーブル、`before` は INSERT の前の対象のテーブル。 -/
+structure Gate where
+  flag : String
+  before : Option String := none
+  deriving DecidableEq
+
 /-- 意味: 文の結果の行を、どう渡すか。`types` は、列の型。`asRead` が偽なら、テーブルに書き込む（`Row.write`）。真なら、論理ビューを読む別の問い合わせに
-見えるとおりに、値を変えずに渡す。列の型の並びだけを書けば、書き込むことを表す。 -/
+見えるとおりに、値を変えずに渡す。`gate` があれば、その条件が成り立つときだけ、
+文を実行する。列の型の並びだけを書けば、いつも実行して書き込むことを表す。 -/
 structure Delivery where
   types : List SqlType
   asRead : Bool := false
+  gate : Option Gate := none
   deriving DecidableEq
 
-instance : Coe (List SqlType) Delivery := ⟨fun ts => ⟨ts, false⟩⟩
+instance : Coe (List SqlType) Delivery := ⟨fun ts => { types := ts }⟩
 
 /-- 意味: 行を渡した結果。NULL の要素を持つ配列があれば、書き込むときも、読まれるだけのときも、渡せない（`none`）。 -/
 def Row.give (r : Row) : Delivery → Option Row
-  | ⟨ts, false⟩ => r.write ts
-  | ⟨ts, true⟩ => (r.write ts).map fun _ => r
+  | ⟨ts, false, _⟩ => r.write ts
+  | ⟨ts, true, _⟩ => (r.write ts).map fun _ => r
 
-@[simp] theorem Row.give_stored (r : Row) (ts : List SqlType) : r.give ⟨ts, false⟩ = r.write ts := rfl
+@[simp] theorem Row.give_stored (r : Row) (ts : List SqlType) (g : Option Gate) : r.give ⟨ts, false, g⟩ = r.write ts := rfl
 
 /-- 題名: 論理ビューの行は、読む問い合わせに、値を変えずに渡る
 
@@ -341,8 +355,9 @@ def Row.give (r : Row) : Delivery → Option Row
 変数:
 * `r` — ビューの問い合わせの結果の行。例: 注文 ID と、NULL の配列
 * `r'` — 渡された行
-* `ts` — 列の型 -/
-theorem Row.give_asRead {r r' : Row} {ts : List SqlType} (h : r.give ⟨ts, true⟩ = some r') : r' = r := by
+* `ts` — 列の型
+* `g` — 文を実行する条件。例: なし -/
+theorem Row.give_asRead {r r' : Row} {ts : List SqlType} {g : Option Gate} (h : r.give ⟨ts, true, g⟩ = some r') : r' = r := by
   obtain ⟨_, -, h⟩ := Option.map_eq_some_iff.1 h; exact h.symm
 
 theorem Row.give_none {r : Row} {d : Delivery} : r.give d = none ↔ r.write d.types = none := by
@@ -384,8 +399,12 @@ theorem Row.Stored.of_write {r r' : Row} {ts : List SqlType} (ht : r.Typed ts) (
 /-- 意味: `d` のとおりに渡された行。書き込んだ行なら、テーブルが持てる行（`Row.Stored`）。読まれるだけの行なら、列の型を持ち、NULL の要素を持つ配列が無い行。
 NULL の配列はありうる。 -/
 def Row.Delivered (r : Row) : Delivery → Prop
-  | ⟨ts, false⟩ => r.Stored ts
-  | ⟨ts, true⟩ => r.Typed ts ∧ r.write ts ≠ none
+  | ⟨ts, false, _⟩ => r.Stored ts
+  | ⟨ts, true, _⟩ => r.Typed ts ∧ r.write ts ≠ none
+
+/-- Whether a statement has a condition says nothing about the rows it delivers. -/
+theorem Row.Delivered.ungated {r : Row} {d : Delivery} {g : Option Gate} (h : r.Delivered { d with gate := g }) : r.Delivered d := by
+  obtain ⟨ts, _ | _⟩ := d <;> exact h
 
 theorem Row.Delivered.of_give {r r' : Row} {d : Delivery} (ht : r.Typed d.types) (h : r.give d = some r') : r'.Delivered d := by
   obtain ⟨ts, _ | _⟩ := d

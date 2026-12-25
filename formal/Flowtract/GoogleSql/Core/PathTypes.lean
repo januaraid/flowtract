@@ -20,7 +20,7 @@ def typedBy (D : Decls) (vs : Views) (cs : ViewCols) : Closure → Bool
   | [] => true
   | (n, .view q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
       if q.readsWork then typed D ((n, vs.plan q) :: vs) rest else typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest
-  | (n, .result q cols) :: rest => decide (q.type? (D.over cs) [] = some cols.types) &&
+  | (n, .result q cols) :: rest => decide (q.type? (D.over cs) [] = some cols.types) && cols.typed D &&
       if (D.tables n).isNone then typedBy (D.left n cols) vs cs rest else typed (D.left n cols) vs rest
 
 theorem typedBy_eq : ∀ (nodes : Closure) {D : Decls} {vs : Views} {cs : ViewCols}, vs.Typed D cs → typedBy D vs cs nodes = typed D vs nodes
@@ -69,7 +69,7 @@ def typedBy (D : Decls) (vs : Views) (cs : ViewCols) : Stages → Bool
   | [] => true
   | (n, .view q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
       if q.readsWork then typed D ((n, vs.plan q) :: vs) rest else typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest
-  | (n, .result q cols) :: rest => decide (q.type? (D.over cs) [] = some cols.types) &&
+  | (n, .result q cols) :: rest => decide (q.type? (D.over cs) [] = some cols.types) && cols.typed D &&
       if (D.tables n).isNone then typedBy (D.left n cols) vs cs rest else typed (D.left n cols) vs rest
   | (n, .cached q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
       if q.readsWork then typed D ((n, vs.plan q) :: vs) rest else typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest

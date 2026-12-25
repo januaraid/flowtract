@@ -36,10 +36,10 @@ inductive Node where
   | view (q : Rel) (cols : List SqlType)
 
 /-- 意味: 結果を保存するテーブル。 -/
-@[match_pattern] abbrev Node.table (q : Rel) (cols : List SqlType) : Node := .result q ⟨cols, false⟩
+@[match_pattern] abbrev Node.table (q : Rel) (cols : List SqlType) : Node := .result q ⟨cols, false, none⟩
 
 /-- 意味: 実行の後に読む問い合わせ。行は、保存されず、値を変えずに読まれる。対象が、テーブルの上の論理ビューであるときに使う。 -/
-@[match_pattern] abbrev Node.reading (q : Rel) (cols : List SqlType) : Node := .result q ⟨cols, true⟩
+@[match_pattern] abbrev Node.reading (q : Rel) (cols : List SqlType) : Node := .result q ⟨cols, true, none⟩
 
 def Node.isView : Node → Bool
   | .view .. => true
@@ -51,7 +51,7 @@ def Node.cols : Node → List SqlType
 
 /-- 意味: ノードの結果を、どう渡すか。論理ビューの行は、読まれるだけである。 -/
 def Node.delivery : Node → Delivery
-  | .view _ cols => ⟨cols, true⟩
+  | .view _ cols => ⟨cols, true, none⟩
   | .result _ d => d
 
 abbrev Closure := List (String × Node)
@@ -178,6 +178,52 @@ abbrev Views := List (String × Rel)
 
 def Views.plan (vs : Views) (q : Rel) : Rel := q.inline fun n => vs.lookup n
 
+/-- **What a statement leaves that is not run**: the table as it was just before it, or no rows for what the statement only computes on its way.
+
+意味: 文を実行しないときの、ノードの内容を表す問い合わせ。直前の版があれば、その行のまま。無ければ、行が無い。どの式も計算しない。 -/
+def Gate.idle (g : Gate) (cols : List SqlType) : Rel := match g.before with
+  | some b => .scan b
+  | none => .values cols []
+
+/-- 意味: 文を実行すること。条件のテーブルが、TRUE の値 1 つだけの 1 行であるとき、そのときに限る。FALSE と NULL のほか、行が 1 つでないときも、
+実行しない。 -/
+def Gate.open (g : Gate) (db : Database) : Bool := decide (db g.flag = some [[some (.bool true)]])
+
+/-- **What a node computes.** A node without a condition computes its query, whatever the tables hold.
+
+意味: ノードが実際に計算する問い合わせ。条件が無いか、条件が成り立てば、書かれた問い合わせ `q`。成り立たなければ、`q` のどの部分も計算せず、
+文の直前の内容（`Gate.idle`）を渡す。 -/
+def Delivery.pick (d : Delivery) (db : Database) (q : Rel) : Rel := match d.gate with
+  | none => q
+  | some g => if g.open db then q else g.idle d.types
+
+/-- 意味: 条件のために、ノードが読むテーブル。条件のテーブルと、文の直前の版。条件が成り立つかどうかによらない。 -/
+def Delivery.reads (d : Delivery) : List String := match d.gate with
+  | none => []
+  | some g => g.flag :: g.before.toList
+
+@[simp] theorem Delivery.pick_none {ts : List SqlType} {b : Bool} {db : Database} {q : Rel} : Delivery.pick ⟨ts, b, none⟩ db q = q := rfl
+
+/-- 題名: 条件の付いたノードが計算するのは、書かれた問い合わせか、文の直前の内容の、どちらかである -/
+theorem Delivery.pick_cases (d : Delivery) (db : Database) (q : Rel) :
+    d.pick db q = q ∨ ∃ g, d.gate = some g ∧ d.pick db q = g.idle d.types := by
+  unfold Delivery.pick
+  split
+  · exact .inl rfl
+  · split
+    · exact .inl rfl
+    · rename_i g h _; exact .inr ⟨g, h, rfl⟩
+
+theorem Delivery.picked {P : Rel → Prop} {d : Delivery} {db : Database} {q : Rel} (h : P q) (hg : ∀ g, d.gate = some g → P (g.idle d.types)) :
+    P (d.pick db q) := by
+  rcases d.pick_cases db q with e | ⟨g, h2, e⟩ <;> rw [e]
+  · exact h
+  · exact hg g h2
+
+/-- What a statement leaves that is not run measures nothing. -/
+theorem Gate.idle_sizes (g : Gate) (cols : List SqlType) : ((g.idle cols).push []).sizes = [] := by
+  obtain ⟨f, _ | b⟩ := g <;> rfl
+
 /-- 意味: 1 つのノードの実行でエンジンが選ぶこと。問い合わせの中の選択と、保存される行の順序。 -/
 structure Step where
   choice : Choice := .plain
@@ -266,12 +312,13 @@ structure State where
 
 /-- **Running the nodes in order.** `st i` are the choices at the `i`-th node.
 
-意味: ノードを順に実行する。ビューのノードでは何も評価しない。テーブルのノードが失敗したら、そこで終わる。 -/
+意味: ノードを順に実行する。ビューのノードでは何も評価しない。条件の付いたノードでは、条件が成り立つときだけ、問い合わせを計算する（`Delivery.pick`）。
+テーブルのノードが失敗したら、そこで終わる。 -/
 def runNodes (E : RunWorld) : Views → Closure → (Nat → Step) → Database → State
   | _, [], _, db => ⟨db, true, []⟩
   | vs, (n, .view q _) :: rest, st, db => runNodes E ((n, vs.plan q) :: vs) rest (fun i => st (i + 1)) db
   | vs, (n, .result q cols) :: rest, st, db =>
-    let d := (vs.plan q).answer cols (E.at n) db (st 0).choice n
+    let d := (cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n
     if d.ok then
       let r := runNodes E vs rest (fun i => st (i + 1)) (db.set n ((st 0).stored.run d.rows))
       ⟨r.db, r.ok, d.errs ++ r.errs⟩
@@ -287,7 +334,7 @@ def views : Views → Closure → Views
 def colsOf (nodes : Closure) (target : String) : List SqlType := ((nodes.lookup target).map Node.cols).getD []
 
 /-- 意味: 名前のノードの結果を、どう渡すか。 -/
-def deliveryOf (nodes : Closure) (target : String) : Delivery := ((nodes.lookup target).map Node.delivery).getD ⟨[], true⟩
+def deliveryOf (nodes : Closure) (target : String) : Delivery := ((nodes.lookup target).map Node.delivery).getD ⟨[], true, none⟩
 
 theorem deliveryOf_types {nodes : Closure} {target : String} : (nodes.deliveryOf target).types = nodes.colsOf target := by
   unfold deliveryOf colsOf
@@ -466,11 +513,11 @@ nodes reads.
 意味: テーブルのノードを 1 つ進める。そのノードにエラーが起こりえず、保存されるどの行の順序に対しても、残りの
 ノードがよいこと。 -/
 theorem good_table {inv : Database → Prop} : Good E vs ((n, .result q cols) :: rest) db inv ↔
-    ∀ ch, ((vs.plan q).answer cols (E.at n) db ch n).errs = [] ∧
-      ∀ t, ((vs.plan q).answer cols (E.at n) db ch n).rows.Perm t → Good E vs rest (db.set n t) inv := by
+    ∀ ch, ((cols.pick db (vs.plan q)).answer cols (E.at n) db ch n).errs = [] ∧
+      ∀ t, ((cols.pick db (vs.plan q)).answer cols (E.at n) db ch n).rows.Perm t → Good E vs rest (db.set n t) inv := by
   constructor
   · intro h ch
-    have key : ∀ st : Nat → Step, (st 0).choice = ch → ((vs.plan q).answer cols (E.at n) db ch n).errs = [] := by
+    have key : ∀ st : Nat → Step, (st 0).choice = ch → ((cols.pick db (vs.plan q)).answer cols (E.at n) db ch n).errs = [] := by
       intro st hs
       have := (h st).1
       unfold runNodes at this
@@ -480,7 +527,7 @@ theorem good_table {inv : Database → Prop} : Good E vs ((n, .result q cols) ::
       · exact (List.append_eq_nil_iff.1 this).1
       · exact this
     have he := key (fun _ => { choice := ch }) rfl
-    have hok : ((vs.plan q).answer cols (E.at n) db ch n).ok = true := Rel.answer_good he
+    have hok : ((cols.pick db (vs.plan q)).answer cols (E.at n) db ch n).ok = true := Rel.answer_good he
     refine ⟨he, fun t ht st => ?_⟩
     obtain ⟨sh, hsh⟩ := exists_shuffle ht
     have := h fun i => match i with
@@ -491,7 +538,7 @@ theorem good_table {inv : Database → Prop} : Good E vs ((n, .result q cols) ::
     exact ⟨this.1.2, this.2⟩
   · intro h st
     obtain ⟨he, hr⟩ := h (st 0).choice
-    have hok : ((vs.plan q).answer cols (E.at n) db (st 0).choice n).ok = true := Rel.answer_good he
+    have hok : ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).ok = true := Rel.answer_good he
     have := hr _ ((st 0).stored.perm _).symm fun i => st (i + 1)
     unfold runNodes
     simp only [hok, ↓reduceIte, he, List.nil_append]
@@ -499,8 +546,8 @@ theorem good_table {inv : Database → Prop} : Good E vs ((n, .result q cols) ::
 
 /-- The same for a table without an array. -/
 theorem good_plain {inv : Database → Prop} (hc : cols.types.all SqlType.storedAsIs = true) :
-    Good E vs ((n, .result q cols) :: rest) db inv ↔ ∀ ch, ((vs.plan q).run (E.at n) db ch n).errs = [] ∧
-      ∀ t, ((vs.plan q).run (E.at n) db ch n).rows.Perm t → Good E vs rest (db.set n t) inv := by
+    Good E vs ((n, .result q cols) :: rest) db inv ↔ ∀ ch, ((cols.pick db (vs.plan q)).run (E.at n) db ch n).errs = [] ∧
+      ∀ t, ((cols.pick db (vs.plan q)).run (E.at n) db ch n).rows.Perm t → Good E vs rest (db.set n t) inv := by
   simp only [good_table, Rel.answer_asIs hc]
 
 /-- The target is a table. -/
@@ -537,9 +584,11 @@ theorem holds_view_plain {plan : Rel} (hc : (nodes.colsOf target).all SqlType.st
   simp only [holds_view hv ht, Rel.answer_asIs (cols := nodes.deliveryOf target) (deliveryOf_types ▸ hc)]
 
 /-- A pipeline of one table. -/
-theorem holds_single : Holds E [(n, .result q cols)] n db post ↔ ∀ ch, ((Views.plan [] q).answer cols (E.at n) db ch n).errs = [] ∧
-    ∀ t, ((Views.plan [] q).answer cols (E.at n) db ch n).rows.Perm t → post t := by
+theorem holds_single {ts : List SqlType} {b : Bool} : Holds E [(n, .result q ⟨ts, b, none⟩)] n db post ↔
+    ∀ ch, ((Views.plan [] q).answer ⟨ts, b, none⟩ (E.at n) db ch n).errs = [] ∧
+    ∀ t, ((Views.plan [] q).answer ⟨ts, b, none⟩ (E.at n) db ch n).rows.Perm t → post t := by
   rw [holds_table (by simp [Node.isView]) (by simp [hasTable, Node.isView]), good_table]
+  simp only [Delivery.pick_none]
   refine forall_congr' fun ch => and_congr_right fun _ => forall_congr' fun t => imp_congr_right fun _ => ?_
   rw [good_nil]; simp [Database.set]
 
@@ -573,8 +622,12 @@ theorem runNodes_sized : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) 
   | [], _, _, _ => .nil
   | (_, .view ..) :: rest, _, _, _ => runNodes_sized rest _ _ _
   | (n, .result q cols) :: rest, vs, st, db => by
-    have h1 := (Rel.answer_sized (cols := cols) (((vs.plan q).push []).size_errs (E.at n) db (st 0).choice (.top n) [])).mono fun k hk =>
-      List.mem_append_left (sizes.go vs rest) hk
+    have h1 : Sized (((vs.plan q).push []).sizes ++ sizes.go vs rest) ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).errs :=
+      Delivery.picked (P := fun p => Sized _ (p.answer cols (E.at n) db (st 0).choice n).errs)
+        ((Rel.answer_sized (cols := cols) (((vs.plan q).push []).size_errs (E.at n) db (st 0).choice (.top n) [])).mono fun k hk =>
+          List.mem_append_left (sizes.go vs rest) hk)
+        fun g _ => (Rel.answer_sized (cols := cols) (((g.idle cols.types).push []).size_errs (E.at n) db (st 0).choice (.top n) [])).mono fun k hk => by
+          rw [Gate.idle_sizes] at hk; cases hk
     unfold runNodes sizes.go
     simp only
     split

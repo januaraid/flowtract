@@ -222,24 +222,24 @@ namespace Closure
 /-- **What is left to show, table by table.** The query of a table meets its risks; and for the rows it
 gives, stored in any order, the rest holds.
 
-意味: ノードを順に進めて示すこと。テーブルごとに、残された失敗の可能性（`Rel.Risks`）が起こらず、結果の行をどの順に保存しても、
+意味: ノードを順に進めて示すこと。条件の付いたノードでは、条件が成り立つかどうかで、計算する問い合わせが決まる（`Delivery.pick`）。テーブルごとに、残された失敗の可能性（`Rel.Risks`）が起こらず、結果の行をどの順に保存しても、
 残りのノードについて同じことが言え、最後の状態が `inv` を満たすこと。ビューのノードでは、定義を覚えて先へ進む。 -/
 def Steps (E : RunWorld) (inv : Database → Prop) : Decls → Views → Closure → Database → Prop
   | _, _, [], db => inv db
   | D, vs, (n, .view q _) :: rest, db => Steps E inv D ((n, vs.plan q) :: vs) rest db
   | D, vs, (n, .result q cols) :: rest, db => ∀ ch,
-    ((vs.plan q).push []).Risks D (E.at n) db ch (.top n) (Row.full []) ∧
-    ((((vs.plan q).push []).den (E.at n) db ch (.top n) (Row.full [])).errs = [] →
-      ∀ t, (((vs.plan q).push []).den (E.at n) db ch (.top n) (Row.full [])).rows.Perm t →
+    ((cols.pick db (vs.plan q)).push []).Risks D (E.at n) db ch (.top n) (Row.full []) ∧
+    ((((cols.pick db (vs.plan q)).push []).den (E.at n) db ch (.top n) (Row.full [])).errs = [] →
+      ∀ t, (((cols.pick db (vs.plan q)).push []).den (E.at n) db ch (.top n) (Row.full [])).rows.Perm t →
         Steps E inv (D.left n cols) vs rest (db.set n t))
 
 /-- **One table.** `plan` is the query with its conditions in place; `hp` is `rfl`. -/
-theorem Steps.table {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : Views} {n : String} {q : Rel} {cols : Delivery}
+theorem Steps.table {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : Views} {n : String} {q : Rel} {ts : List SqlType} {b : Bool}
     {rest : Closure} {db : Database} (plan : Rel)
     (h : ∀ ch, plan.Risks D (E.at n) db ch (.top n) (Row.full []) ∧
       ((plan.den (E.at n) db ch (.top n) (Row.full [])).errs = [] →
-        ∀ t, (plan.den (E.at n) db ch (.top n) (Row.full [])).rows.Perm t → Steps E inv (D.left n cols) vs rest (db.set n t)))
-    (hp : (vs.plan q).push [] = plan := by rfl) : Steps E inv D vs ((n, .result q cols) :: rest) db := by
+        ∀ t, (plan.den (E.at n) db ch (.top n) (Row.full [])).rows.Perm t → Steps E inv (D.left n ⟨ts, b, none⟩) vs rest (db.set n t)))
+    (hp : (vs.plan q).push [] = plan := by rfl) : Steps E inv D vs ((n, .result q ⟨ts, b, none⟩) :: rest) db := by
   subst hp; exact h
 
 /-- **`Steps`, also for tables with array columns.** Such a column is not stored as the query gives it: a NULL
@@ -251,10 +251,10 @@ def StoredSteps (E : RunWorld) (inv : Database → Prop) : Decls → Views → C
   | _, _, [], db => inv db
   | D, vs, (n, .view q _) :: rest, db => StoredSteps E inv D ((n, vs.plan q) :: vs) rest db
   | D, vs, (n, .result q cols) :: rest, db => ∀ ch,
-    ((vs.plan q).push []).Risks D (E.at n) db ch (.top n) (Row.full []) ∧
-    ((((vs.plan q).push []).den (E.at n) db ch (.top n) (Row.full [])).errs = [] →
-      (∀ r ∈ (((vs.plan q).push []).den (E.at n) db ch (.top n) (Row.full [])).rows, r.give cols ≠ none) ∧
-      ∀ t, ((((vs.plan q).push []).den (E.at n) db ch (.top n) (Row.full [])).rows.filterMap (·.give cols)).Perm t →
+    ((cols.pick db (vs.plan q)).push []).Risks D (E.at n) db ch (.top n) (Row.full []) ∧
+    ((((cols.pick db (vs.plan q)).push []).den (E.at n) db ch (.top n) (Row.full [])).errs = [] →
+      (∀ r ∈ (((cols.pick db (vs.plan q)).push []).den (E.at n) db ch (.top n) (Row.full [])).rows, r.give cols ≠ none) ∧
+      ∀ t, ((((cols.pick db (vs.plan q)).push []).den (E.at n) db ch (.top n) (Row.full [])).rows.filterMap (·.give cols)).Perm t →
         StoredSteps E inv (D.left n cols) vs rest (db.set n t))
 
 /-- **One table with array columns.** `plan` is the query with its conditions in place; `hp` is `rfl`. -/
@@ -268,6 +268,42 @@ theorem StoredSteps.table {E : RunWorld} {inv : Database → Prop} {D : Decls} {
     (hp : (vs.plan q).push [] = plan := by rfl) : StoredSteps E inv D vs ((n, .table q cols) :: rest) db := by
   subst hp; exact h
 
+/-- **One table of a statement that runs only where its condition holds.** Where it does not, nothing has to be shown about the query: the rows are those
+of the version before, or there are none.
+
+意味: 条件の付いた文のテーブル 1 つ分。条件が成り立つときと、成り立たないときに分けて示す。成り立たないときは、問い合わせについて何も示さなくてよい。
+`rows` は、文を実行しないときに残る行。文の直前の版の行か、直前の版が無ければ、空。 -/
+theorem StoredSteps.gated {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : Views} {n : String} {q : Rel} {cols : List SqlType} {g : Gate}
+    {rest : Closure} {db : Database} {rows : Table} (hr : g.before.elim (some []) db = some rows) (hw : ∀ r ∈ rows, r.write cols = some r)
+    (taken : g.open db = true → StoredSteps E inv D vs ((n, .table q cols) :: rest) db)
+    (idle : g.open db = false → ∀ t, rows.Perm t → StoredSteps E inv (D.set n cols) vs rest (db.set n t)) :
+    StoredSteps E inv D vs ((n, .result q ⟨cols, false, some g⟩) :: rest) db := by
+  cases ho : g.open db with
+  | true =>
+    have := taken ho
+    unfold StoredSteps at this ⊢
+    simpa only [Delivery.pick, ho, ↓reduceIte, Row.give_stored, Decls.left_stored] using this
+  | false =>
+    have hf : ∀ l : Table, (∀ r ∈ l, r.write cols = some r) → l.filterMap (·.write cols) = l := by
+      intro l hw
+      induction l with
+      | nil => rfl
+      | cons r l ih => rw [List.filterMap_cons, hw r List.mem_cons_self]; simp only [ih fun x hx => hw x (List.mem_cons_of_mem _ hx)]
+    unfold StoredSteps
+    simp only [Delivery.pick, ho, Bool.false_eq_true, ↓reduceIte, Row.give_stored]
+    intro ch
+    have hd : rows.Perm (((g.idle cols).push []).den (E.at n) db ch (.top n) (Row.full [])).rows ∧ ((g.idle cols).push []).Risks D (E.at n) db ch (.top n) (Row.full []) := by
+      obtain ⟨f, _ | b⟩ := g
+      · cases hr; exact ⟨.refl _, trivial⟩
+      · simp only [Option.elim_some] at hr
+        refine ⟨?_, trivial⟩
+        simp only [Gate.idle, Rel.push, Rel.where, Rel.den, hr]
+        exact ((Shuffle.perm _ _).symm)
+    refine ⟨hd.2, fun _ => ⟨fun r h => ?_, fun t ht => idle ho t ?_⟩⟩
+    · simp [hw r (hd.1.mem_iff.2 h)]
+    · rw [hf _ fun r h => hw r (hd.1.mem_iff.2 h)] at ht
+      exact hd.1.trans ht
+
 /-- **The reading of a target that is a logical view.** Nothing is stored: the rows are those of the query as they are. Only an array with a
 NULL element has to be excluded, because a query that returns the rows of the view fails for it.
 
@@ -277,18 +313,19 @@ theorem StoredSteps.reading {E : RunWorld} {inv : Database → Prop} {D : Decls}
     (h : ∀ ch, plan.Risks D (E.at n) db ch (.top n) (Row.full []) ∧
       ((plan.den (E.at n) db ch (.top n) (Row.full [])).errs = [] →
         (∀ r ∈ (plan.den (E.at n) db ch (.top n) (Row.full [])).rows, r.write cols ≠ none) ∧
-        ∀ t, (plan.den (E.at n) db ch (.top n) (Row.full [])).rows.Perm t → StoredSteps E inv (D.left n ⟨cols, true⟩) vs rest (db.set n t)))
+        ∀ t, (plan.den (E.at n) db ch (.top n) (Row.full [])).rows.Perm t → StoredSteps E inv (D.left n ⟨cols, true, none⟩) vs rest (db.set n t)))
     (hp : (vs.plan q).push [] = plan := by rfl) : StoredSteps E inv D vs ((n, .reading q cols) :: rest) db := by
   subst hp
   refine fun ch => ⟨(h ch).1, fun he => ⟨fun r hr => fun e => ((h ch).2 he).1 r hr (Row.give_none.1 e), fun t ht => ?_⟩⟩
   refine ((h ch).2 he).2 t (.trans (.of_eq ?_) ht)
   have hw := ((h ch).2 he).1
+  simp only [Delivery.pick_none]
   generalize (((vs.plan q).push []).den (E.at n) db ch (.top n) (Row.full [])).rows = rows at hw
   induction rows with
   | nil => rfl
   | cons r rows ih =>
     obtain ⟨r', e⟩ := Option.ne_none_iff_exists'.1 (hw r List.mem_cons_self)
-    rw [List.filterMap_cons, show r.give ⟨cols, true⟩ = some r by simp [Row.give, e], ← ih fun x hx => hw x (List.mem_cons_of_mem _ hx)]
+    rw [List.filterMap_cons, show r.give ⟨cols, true, none⟩ = some r by simp [Row.give, e], ← ih fun x hx => hw x (List.mem_cons_of_mem _ hx)]
 
 theorem Steps.stored {E : RunWorld} {inv : Database → Prop} : ∀ {nodes : Closure} {D : Decls} {vs : Views} {db : Database},
     (nodes.all fun x => x.2.cols.all SqlType.storedAsIs) = true → Steps E inv D vs nodes db → StoredSteps E inv D vs nodes db
@@ -314,20 +351,20 @@ theorem runNodes_steps {E : RunWorld} {inv : Database → Prop} : ∀ (nodes : C
   | (n, .result q cols) :: rest, D, vs, db, st, hE, hf, ht, h, hs => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
     obtain ⟨h1, h2⟩ := h (st 0).choice
-    have sub : ∀ k, .size k ∈ ((vs.plan q).run (E.at n) db (st 0).choice n).errs →
-        .size k ∈ ((vs.plan q).answer cols (E.at n) db (st 0).choice n).errs := fun k hk => List.mem_append_left _ hk
+    have sub : ∀ k, .size k ∈ ((cols.pick db (vs.plan q)).run (E.at n) db (st 0).choice n).errs →
+        .size k ∈ ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).errs := fun k hk => List.mem_append_left _ hk
     unfold runNodes at hs ⊢
-    have he : ((vs.plan q).run (E.at n) db (st 0).choice n).errs = [] := by
-      refine Rel.run_errs (hE n) hf ht.1 h1 fun k hk => ?_
+    have he : ((cols.pick db (vs.plan q)).run (E.at n) db (st 0).choice n).errs = [] := by
+      refine Rel.run_errs (hE n) hf (Delivery.pick_type ht.1.1 ht.1.2 db) h1 fun k hk => ?_
       dsimp only at hs
       split at hs
       · exact hs k (List.mem_append_left _ (sub k hk))
       · exact hs k (sub k hk)
     obtain ⟨hw, h2⟩ := h2 he
-    have ha : ((vs.plan q).answer cols (E.at n) db (st 0).choice n).errs = [] := Rel.answer_errs.2 ⟨he, hw⟩
+    have ha : ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).errs = [] := Rel.answer_errs.2 ⟨he, hw⟩
     have hok := Rel.answer_good ha
     simp only [hok, ↓reduceIte, ha, List.nil_append] at hs ⊢
-    refine runNodes_steps rest (D := D.left n cols) _ (by rwa [Decls.left_contracts]) (fits_left hf fun hd r hr => (Rel.answer_delivered (hE n) hf ht.1 r (((st 0).stored.perm _).mem_iff.1 hr)).stored hd) ht.2 (h2 _ ((st 0).stored.perm _).symm) hs
+    refine runNodes_steps rest (D := D.left n cols) _ (by rwa [Decls.left_contracts]) (fits_left hf fun hd r hr => (Rel.answer_delivered (hE n) hf (Delivery.pick_type ht.1.1 ht.1.2 db) r (((st 0).stored.perm _).mem_iff.1 hr)).stored hd) ht.2 (h2 _ ((st 0).stored.perm _).symm) hs
 
 /-- **The goal of a pipeline of several tables**, array columns included. `hw`, `ht` are computed. What is left is
 `StoredSteps`.

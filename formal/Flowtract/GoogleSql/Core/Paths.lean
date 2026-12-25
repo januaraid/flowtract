@@ -33,13 +33,23 @@ structure Branch where
   refresh : Bool
   deriving DecidableEq, Repr
 
-/-- 意味: スクリプトの文 1 つが作るテーブル。問い合わせと、結果の列の型の並び。論理ビューは作らない。 -/
+/-- 意味: スクリプトの文 1 つが作るテーブル。問い合わせと、結果の列の型の並び。論理ビューは作らない。`gate` があれば、その条件が成り立つときだけ、
+問い合わせを計算する。 -/
 structure Made where
   rel : Rel
   cols : List SqlType
+  gate : Option Gate := none
+
+/-- 意味: 文 1 つの結果の行を、どう渡すか。保存する。 -/
+def Made.delivery (m : Made) : Delivery := ⟨m.cols, false, m.gate⟩
+
+@[simp] theorem Decls.left_made {D : Decls} {n : String} {m : Made} : D.left n m.delivery = D.set n m.cols := rfl
+
+/-- 意味: 文 1 つが読むテーブルの名前。条件のために読むものを、条件が成り立つかどうかによらず、含む。 -/
+def Made.reads (m : Made) : List String := m.rel.tables ++ m.delivery.reads
 
 /-- 意味: 文 1 つが作るテーブルを、閉包のノードとして書いたもの。 -/
-def Made.node (m : Made) : Node := .table m.rel m.cols
+def Made.node (m : Made) : Node := .result m.rel m.delivery
 
 /-- 意味: 1 つのノードの中で順に実行する文。どの文も、新しい名前のテーブルを作る。名前と、作るテーブル。 -/
 abbrev Segment := List (String × Made)
@@ -84,10 +94,10 @@ inductive Stage where
   | cached (q : Rel) (cols : List SqlType)
 
 /-- 意味: 1 つの問い合わせで作り直すテーブル。 -/
-@[match_pattern] abbrev Stage.table (q : Rel) (cols : List SqlType) : Stage := .result q ⟨cols, false⟩
+@[match_pattern] abbrev Stage.table (q : Rel) (cols : List SqlType) : Stage := .result q ⟨cols, false, none⟩
 
 /-- 意味: 実行の後に読む、対象の論理ビュー。行は、保存されず、値を変えずに読まれる。 -/
-@[match_pattern] abbrev Stage.reading (q : Rel) (cols : List SqlType) : Stage := .result q ⟨cols, true⟩
+@[match_pattern] abbrev Stage.reading (q : Rel) (cols : List SqlType) : Stage := .result q ⟨cols, true, none⟩
 
 abbrev Stages := List (String × Stage)
 
@@ -182,7 +192,7 @@ def names (es : Stages) : List String := es.flatMap fun x => x.2.names x.1
 def typed (D : Decls) : Views → Stages → Bool
   | _, [] => true
   | vs, (n, .view q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed D ((n, vs.plan q) :: vs) rest
-  | vs, (n, .result q cols) :: rest => decide ((vs.plan q).type? D [] = some cols.types) && typed (D.left n cols) vs rest
+  | vs, (n, .result q cols) :: rest => decide ((vs.plan q).type? D [] = some cols.types) && cols.typed D && typed (D.left n cols) vs rest
   | vs, (n, .cached q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed D ((n, vs.plan q) :: vs) rest
   | vs, (_, .script s outs) :: rest => s.ok D vs (outs.map Output.told) && typed (D.sets (outs.map Output.told)) vs rest
   | vs, (n, .update u) :: rest =>
@@ -210,7 +220,7 @@ theorem Segment.typed_append : ∀ (s : Segment) {D : Decls} {vs : Views} {rest 
   | [], _, _, _ => rfl
   | x :: s, D, vs, rest => by
     have := Segment.typed_append s (D := D.set x.1 x.2.cols) (vs := vs) (rest := rest)
-    simp only [Segment.closure, Segment.decls, Made.node, List.map_cons, List.cons_append, Closure.typed, List.foldl_cons, Bool.and_assoc, Decls.left_stored] at this ⊢
+    simp only [Segment.closure, Segment.decls, Made.node, List.map_cons, List.cons_append, Closure.typed, List.foldl_cons, Bool.and_assoc, Decls.left_made] at this ⊢
     rw [this]
 
 theorem Decls.sets_other : ∀ (outs : List (String × List SqlType)) {D : Decls} {m : String}, m ∉ outs.map (·.1) →
@@ -338,7 +348,7 @@ private theorem typed_closure : ∀ (es : Stages) {D D' : Decls} {vs : Views}, D
     simp only [closure_cons, Stage.closure, List.cons_append, List.nil_append, Closure.typed, Bool.and_eq_true, decide_eq_true_eq]
     obtain ⟨-, h2, h3⟩ := List.nodup_append.1 hn
     have ne : ∀ m ∈ (names rest), m ≠ n := fun m hm e => h3 n (by simp [Stage.names]) m hm e.symm
-    refine ⟨Rel.type_within hw h.1, typed_closure rest (hw.left n cols) (fun m u hm hp => ?_) h2 (fun m hm => ?_) h.2⟩
+    refine ⟨⟨Rel.type_within hw h.1.1, Delivery.typed_within hw h.1.2⟩, typed_closure rest (hw.left n cols) (fun m u hm hp => ?_) h2 (fun m hm => ?_) h.2⟩
     · simp only [Decls.left_tables, ne m (state_mem_names hm), ↓reduceIte]
       exact hs m u (List.mem_cons_of_mem _ hm) hp
     · simp only [Decls.left_tables, ne m hm, ↓reduceIte]
@@ -353,7 +363,7 @@ private theorem typed_closure : ∀ (es : Stages) {D D' : Decls} {vs : Views}, D
       have ne : m ≠ refreshOf n := fun e => by rw [e, hk] at hm; cases hm
       simp only [Decls.set, ne, ↓reduceIte]; exact hw.tables m ts hm, hw.contracts⟩
     have ne : ∀ m ∈ names rest, m ≠ refreshOf n := fun m hm e => h3 (refreshOf n) (by simp [Stage.names]) m hm e.symm
-    refine ⟨Rel.type_within hw h.1, Rel.type_within hw' h.1, typed_closure rest hw' (fun m u hm hp => ?_) h2 (fun m hm => hf m (List.mem_append_right _ hm)) h.2⟩
+    refine ⟨⟨Rel.type_within hw h.1, rfl⟩, Rel.type_within hw' h.1, typed_closure rest hw' (fun m u hm hp => ?_) h2 (fun m hm => hf m (List.mem_append_right _ hm)) h.2⟩
     simp only [Decls.left_stored, Decls.set, ne m (state_mem_names hm), ↓reduceIte]
     exact hs m u (List.mem_cons_of_mem _ hm) hp
   | (n, .script s outs) :: rest, D, D', vs, hw, hs, hn, hf, h => by
@@ -602,11 +612,12 @@ theorem WellTyped.closure {D : Decls} {es : Stages} (h : WellTyped D es) (p : St
 /-- 意味: 文の並びが、外から読むテーブルの名前。前の文が作った表は含まない。 -/
 def reads : Segment → List String
   | [] => []
-  | x :: rest => x.2.rel.tables ++ (reads rest).filter (· ≠ x.1)
+  | x :: rest => x.2.reads ++ (reads rest).filter (· ≠ x.1)
 
 /-- 意味: ノードが、実行の前の状態によらない処理で読むテーブルの名前。作成と全件更新の処理を含み、更新の処理は含まない。 -/
 def readsOf : Stage → List String
-  | .result q _ | .view q _ | .cached q _ => q.tables
+  | .result q d => q.tables ++ d.reads
+  | .view q _ | .cached q _ => q.tables
   | .script s _ => reads s
   | .update u => reads u.create ++ reads (u.refresh.getD [])
 
@@ -792,7 +803,8 @@ inductive Fault where
 
 /-- 意味: 名前のノードに型が付かない理由。付けば「なし」。 -/
 def fault (D : Decls) (vs : Views) (n : String) : Stage → Option Fault
-  | .result q ⟨cols, _⟩ | .view q cols | .cached q cols => if (vs.plan q).type? D [] = some cols then none else some .query
+  | .result q d => if (vs.plan q).type? D [] = some d.types ∧ d.typed D = true then none else some .query
+  | .view q cols | .cached q cols => if (vs.plan q).type? D [] = some cols then none else some .query
   | .script s outs => if s.ok D vs (outs.map Output.told) then none else some .query
   | .update u =>
     if u.create.ok D vs [(after n, u.cols)] then

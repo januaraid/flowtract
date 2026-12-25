@@ -54,19 +54,19 @@ theorem joinSteps_split (k : Nat) (x : Nat → Step) : joinSteps k x (fun i => x
 section
 variable {E : RunWorld} {vs : Views} {n target : String} {q : Rel} {cols : Delivery} {rest nodes : Closure} {st : Nat → Step} {db : Database}
 
-theorem runNodes_ok (h : ((vs.plan q).answer cols (E.at n) db (st 0).choice n).ok = true) :
+theorem runNodes_ok (h : ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).ok = true) :
     runNodes E vs ((n, .result q cols) :: rest) st db =
       ⟨(runNodes E vs rest (fun i => st (i + 1))
-          (db.set n ((st 0).stored.run ((vs.plan q).answer cols (E.at n) db (st 0).choice n).rows))).db,
+          (db.set n ((st 0).stored.run ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).rows))).db,
         (runNodes E vs rest (fun i => st (i + 1))
-          (db.set n ((st 0).stored.run ((vs.plan q).answer cols (E.at n) db (st 0).choice n).rows))).ok,
-        ((vs.plan q).answer cols (E.at n) db (st 0).choice n).errs ++
+          (db.set n ((st 0).stored.run ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).rows))).ok,
+        ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).errs ++
           (runNodes E vs rest (fun i => st (i + 1))
-            (db.set n ((st 0).stored.run ((vs.plan q).answer cols (E.at n) db (st 0).choice n).rows))).errs⟩ := by
+            (db.set n ((st 0).stored.run ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).rows))).errs⟩ := by
   simp only [runNodes, h, ↓reduceIte]
 
-theorem runNodes_bad (h : ((vs.plan q).answer cols (E.at n) db (st 0).choice n).ok = false) :
-    runNodes E vs ((n, .result q cols) :: rest) st db = ⟨db, false, ((vs.plan q).answer cols (E.at n) db (st 0).choice n).errs⟩ := by
+theorem runNodes_bad (h : ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).ok = false) :
+    runNodes E vs ((n, .result q cols) :: rest) st db = ⟨db, false, ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).errs⟩ := by
   simp only [runNodes, h, Bool.false_eq_true, ↓reduceIte]
 
 /-- **Two pipelines one after the other**, with the choices of each. -/
@@ -83,15 +83,15 @@ theorem runNodes_join : ∀ (a b : Closure) (vs : Views) (x y : Nat → Step) (d
     have h0 : joinSteps (rest.length + 1) x y 0 = x 0 := by simp [joinSteps]
     change runNodes E vs ((n, .result q cols) :: (rest ++ b)) (joinSteps (rest.length + 1) x y) db =
       State.andThen (runNodes E vs ((n, .result q cols) :: rest) x db) fun d => runNodes E (views vs rest) b y d
-    cases hok : ((vs.plan q).answer cols (E.at n) db (x 0).choice n).ok with
+    cases hok : ((cols.pick db (vs.plan q)).answer cols (E.at n) db (x 0).choice n).ok with
     | true =>
-      have h1 : ((vs.plan q).answer cols (E.at n) db (joinSteps (rest.length + 1) x y 0).choice n).ok = true := by rw [h0]; exact hok
+      have h1 : ((cols.pick db (vs.plan q)).answer cols (E.at n) db (joinSteps (rest.length + 1) x y 0).choice n).ok = true := by rw [h0]; exact hok
       have ih := runNodes_join rest b vs (fun i => x (i + 1)) y
-        (db.set n ((x 0).stored.run ((vs.plan q).answer cols (E.at n) db (x 0).choice n).rows))
+        (db.set n ((x 0).stored.run ((cols.pick db (vs.plan q)).answer cols (E.at n) db (x 0).choice n).rows))
       rw [runNodes_ok (st := joinSteps (rest.length + 1) x y) h1, runNodes_ok (st := x) hok, joinSteps_succ, h0, ih]
       exact (State.andThen_errs _ _ _).symm
     | false =>
-      have h1 : ((vs.plan q).answer cols (E.at n) db (joinSteps (rest.length + 1) x y 0).choice n).ok = false := by rw [h0]; exact hok
+      have h1 : ((cols.pick db (vs.plan q)).answer cols (E.at n) db (joinSteps (rest.length + 1) x y 0).choice n).ok = false := by rw [h0]; exact hok
       rw [runNodes_bad (st := joinSteps (rest.length + 1) x y) h1, runNodes_bad (st := x) hok, h0]
       rfl
 
@@ -168,10 +168,10 @@ theorem Segment.Refines.refl {vs : Views} {out : String} (s : Segment) : s.Refin
 theorem Segment.Refines.of_answer {vs : Views} {out : String} {q q' : Rel} {cols : List SqlType}
     (h : ∀ (w : World) (db : Database) (ch : Choice) (node : String), ∃ ch',
       (vs.plan q).answer cols w db ch node = (vs.plan q').answer cols w db ch' node) :
-    Segment.Refines vs out [(out, ⟨q, cols⟩)] [(out, ⟨q', cols⟩)] := fun E db st => by
+    Segment.Refines vs out [(out, ⟨q, cols, none⟩)] [(out, ⟨q', cols, none⟩)] := fun E db st => by
   obtain ⟨ch', e⟩ := h (E.at out) db (st 0).choice out
   refine ⟨fun _ => ⟨ch', (st 0).stored⟩, ?_⟩
-  simp only [Segment.closure, Made.node, List.map_cons, List.map_nil, Closure.runNodes, e]
+  simp only [Segment.closure, Made.node, Made.delivery, Delivery.pick_none, List.map_cons, List.map_nil, Closure.runNodes, e]
   exact .refl _ _
 
 theorem Segment.closure_views : ∀ (s : Segment) (vs : Views), Closure.views vs s.closure = vs

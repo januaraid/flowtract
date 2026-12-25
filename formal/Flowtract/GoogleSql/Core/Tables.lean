@@ -54,16 +54,38 @@ theorem Rel.run_tables (w : World) {db db' : Database} (q : Rel) (h : ∀ n ∈ 
     q.run w db ch node = q.run w db' ch node :=
   Rel.den_tables w _ _ _ _ (by rw [Rel.push_tables]; exact h)
 
+theorem Delivery.pick_tables (d : Delivery) (db : Database) (q : Rel) : ∀ n ∈ (d.pick db q).tables, n ∈ q.tables ++ d.reads :=
+  Delivery.picked (P := fun p => ∀ n ∈ p.tables, n ∈ q.tables ++ d.reads) (fun _ h => List.mem_append_left _ h) fun g hg n hn => by
+    obtain ⟨f, _ | b⟩ := g
+    · cases hn
+    · exact List.mem_append_right _ (by simpa [Delivery.reads, hg] using .inr (List.mem_singleton.1 hn))
+
+/-- **Whether a node computes its query is decided by the tables it reads.** -/
+theorem Delivery.pick_congr {d : Delivery} {db db' : Database} (h : ∀ n ∈ d.reads, db n = db' n) (q : Rel) : d.pick db q = d.pick db' q := by
+  unfold Delivery.reads at h
+  unfold Delivery.pick
+  split
+  · rfl
+  · rename_i g hg
+    simp only [hg] at h
+    rw [show g.open db = g.open db' by unfold Gate.open; rw [h _ List.mem_cons_self]]
+
+theorem Delivery.answer_tables {d : Delivery} {db db' : Database} {q : Rel} (h : ∀ n ∈ q.tables ++ d.reads, db n = db' n) (w : World)
+    (ch : Choice) (node : String) : (d.pick db q).answer d w db ch node = (d.pick db' q).answer d w db' ch node := by
+  rw [← Delivery.pick_congr (fun n hn => h n (List.mem_append_right _ hn)) q]
+  exact Rel.answer_congr (Rel.run_tables w _ (fun n hn => h n (d.pick_tables db q n hn)) ch node)
+
 namespace Closure
 
 /-- **Every node reads tables that are there**: tables with a name in `S`, or written by a node
 before. A view is replaced by its query.
 
-意味: どのノードも、`S` にある名前のテーブルか、前のノードが作るテーブルだけを読むこと。 -/
+意味: どのノードも、`S` にある名前のテーブルか、前のノードが作るテーブルだけを読むこと。条件の付いたノードでは、条件が成り立つかどうかによらず、
+書かれた問い合わせが読むテーブルと、条件のために読むテーブルの、すべてについて言う。 -/
 def Reads : (String → Prop) → Views → Closure → Prop
   | _, _, [] => True
   | S, vs, (n, .view q _) :: rest => (∀ m ∈ (vs.plan q).tables, S m) ∧ Reads S ((n, vs.plan q) :: vs) rest
-  | S, vs, (n, .result q _) :: rest => (∀ m ∈ (vs.plan q).tables, S m) ∧ Reads (fun m => S m ∨ m = n) vs rest
+  | S, vs, (n, .result q d) :: rest => (∀ m ∈ (vs.plan q).tables ++ d.reads, S m) ∧ Reads (fun m => S m ∨ m = n) vs rest
 
 variable {E : RunWorld} {target : String} {post : Table → Prop}
 
@@ -81,7 +103,7 @@ theorem good_tables {inv : Database → Prop} : ∀ (nodes : Closure) {S : Strin
       · exact .inr ⟨x, hx, he, hv⟩
   | (n, .result q cols) :: rest, S, vs, db, db', hr, hd, hi, h => by
     refine good_table.2 fun ch => ?_
-    have he := Rel.answer_congr (cols := cols) (Rel.run_tables (E.at n) (vs.plan q) (fun m hm => hd m (hr.1 m hm)) ch n)
+    have he := Delivery.answer_tables (d := cols) (q := vs.plan q) (fun m hm => hd m (hr.1 m hm)) (E.at n) ch n
     obtain ⟨h1, h2⟩ := good_table.1 h ch
     rw [he] at h1 h2
     refine ⟨h1, fun t ht => good_tables rest hr.2 (fun m hm => ?_) (fun d d' hd' => hi d d' fun m hm => hd' m ?_) (h2 t ht)⟩
@@ -127,15 +149,15 @@ theorem runNodes_congr : ∀ (nodes : Closure) {S : String → Prop} {vs : Views
       · cases hv
       · exact .inr ⟨x, hx, he, hv⟩
   | (n, .result q cols) :: rest, S, vs, st, db, db', hr, hd => by
-    have he : (vs.plan q).answer cols (E.at n) db (st 0).choice n = (vs.plan q).answer cols (E.at n) db' (st 0).choice n :=
-      Rel.answer_congr (cols := cols) (Rel.run_tables (E.at n) (vs.plan q) (fun m hm => hd m (hr.1 m hm)) (st 0).choice n)
+    have he : (cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n = (cols.pick db' (vs.plan q)).answer cols (E.at n) db' (st 0).choice n :=
+      Delivery.answer_tables (d := cols) (q := vs.plan q) (fun m hm => hd m (hr.1 m hm)) (E.at n) (st 0).choice n
     unfold runNodes
     simp only [he]
     split
     · rename_i hok
       obtain ⟨h1, h2, h3⟩ := runNodes_congr rest (st := fun i => st (i + 1))
-        (db := db.set n ((st 0).stored.run ((vs.plan q).answer cols (E.at n) db' (st 0).choice n).rows))
-        (db' := db'.set n ((st 0).stored.run ((vs.plan q).answer cols (E.at n) db' (st 0).choice n).rows)) hr.2 fun m hm => by
+        (db := db.set n ((st 0).stored.run ((cols.pick db' (vs.plan q)).answer cols (E.at n) db' (st 0).choice n).rows))
+        (db' := db'.set n ((st 0).stored.run ((cols.pick db' (vs.plan q)).answer cols (E.at n) db' (st 0).choice n).rows)) hr.2 fun m hm => by
           by_cases hmn : m = n
           · simp [Database.set, hmn]
           · simpa [Database.set, hmn] using hd m (hm.resolve_right hmn)
