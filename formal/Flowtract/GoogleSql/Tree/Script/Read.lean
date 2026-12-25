@@ -1412,7 +1412,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
         else "the temporary functions " ++ g.name ++ " and " ++ name ++ "; BigQuery tells the two names apart, but the catalog of the SQL analyzer cannot hold both") "names that differ in more than letter case"
     -- the analyzer could not take the name into its catalog for the statements that follow
     if Analyzer.ownNames.any (sameName · name) then
-      notCovered "CREATE TEMP FUNCTION" ("the name " ++ name ++ ", which a built-in function has; BigQuery refused such a name when observed") "a name that no built-in function has"
+      notCovered "CREATE TEMP FUNCTION" ("the name " ++ name ++ ", which the SQL analyzer has as a function of its own, so that it cannot take yours; BigQuery itself refuses the names of its own built-in functions") "a name that the analyzer does not have"
   -- A function read before may call the one that is replaced; its body was put together with the old one.
   if lasting && s.functions.any (sameName · name) then
     notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
@@ -2203,16 +2203,28 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
 /-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/
 def Scope.momentsAfter (s : Scope) (m : Msg) : Option (List NowKind) := s.within.map fun l => (l ++ nowKinds (inlined s.funs m)).eraseDups
 
+/-- The documentation of BigQuery says that a persistent function cannot refer to a temporary one, which ends with the job.
+
+意味: 残る関数を作る文 `m` を、本体が一時的な関数を呼ぶために断る理由。呼ばれる関数ごとに 1 つ。
+例: 同じスクリプトの `CREATE TEMP FUNCTION f` の後の、本体が `f(x)` の `CREATE OR REPLACE FUNCTION p.d.g`。 -/
+def Scope.shortLived (s : Scope) (m : Msg) : List ReadRefusal :=
+  if makesFunction m && tally (fun _ => false) (fun x => x.get? "create_scope" == some [.enum "CREATE_TEMP"]) m == 0 then
+    let called := (callsOf m).filterMap fun c => (calledName c).map (·.1)
+    (s.funs.filter fun f => (lastingParts? f.name).isNone && f.answered.any called.contains).map fun f =>
+      .value "script" "CREATE FUNCTION" ("a call of the temporary function " ++ f.name ++ " in the body of a function that stays, which BigQuery does not allow")
+        "a body that calls functions that stay"
+  else []
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。`SET @@time_zone` の後では、タイムゾーンを書き入れて読むので、
 既定が UTC であるという前提は無く、書き入れられない所があれば断る。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。式の一部を変数の値によって計算したり
-しなかったりする文は、`unprotected` なら断る。`Script.Item.gate` のある文では、走査の外だけを見る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。
+しなかったりする文は、`unprotected` なら断る。`Script.Item.gate` のある文では、走査の外だけを見る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
-  withReasons (tableReasons it.sql m) <| if it.exposed (inlined s.funs (unplaced m)) then
+  withReasons (tableReasons it.sql m ++ s.shortLived m) <| if it.exposed (inlined s.funs (unplaced m)) then
     refuse (.value "script" "IF or CASE" "a subquery, or a call of a function defined elsewhere, in a statement or condition that is run on some paths only"
       "an expression without them; where the value can be computed on every path, compute it into a variable before the IF")
   else if hidesFlag m then
@@ -2318,7 +2330,7 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_tables {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∀ c ∈ tablesOf m, TableNamed it.sql c := tables_ok (withReasons_ok.1 h).1
+    ∀ c ∈ tablesOf m, TableNamed it.sql c := tables_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
 
 /-- 題名: 読めた文の答えは、場所、書き方だけを表す印、既定値の項目を除き、関数の呼び出しを本体に、変数を読む式をテーブルを読む式に置き換え、既定のタイムゾーンを書き入れれば、読んだものから書き戻したものと一致する
 

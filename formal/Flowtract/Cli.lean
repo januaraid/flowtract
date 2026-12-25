@@ -1958,13 +1958,12 @@ structure OperationDoc where
 def exitClasses : List ExitClass :=
   [.success, .notEstablished, .usage, .unusableInput, .unsupported, .failure]
 
-/-- What to say of an assertion that a table names among its dependencies: the refusal of `read` and the
-rule for external AI (`Assist.Directive.stayWithinSupport`) use this one text.
+/-- What to say of an assertion that a table names among its dependencies, for external AI (`Assist.Directive.stayWithinSupport`).
 
-意味: 依存先に挙げられたアサーションについての文。対象にするにはその依存を外すことになるが、外すと何が失われ、
-誰が決めるかを述べる。 -/
+意味: 依存先に挙げられたアサーションについての文。依存は実行の順序だけを決め、アサーションが成り立つことは証明の前提にならない。
+失敗したアサーションは後のテーブルを止めるので、検証のために依存を外してはならない。 -/
 def assertionDependency : String :=
-  "A table that depends on an assertion is outside the supported range; an assertion that no table names in its dependencies does not stand in the way. But a dependency on it is a protection: without it, a failing assertion no longer stops the tables after it. Whether to remove it is decided by the people who own the pipeline; never remove it only to get a verification"
+  "A table may depend on a Dataform assertion. The dependency decides the order of the run only: that the assertion holds is never a premise of a proof and replaces none. It is a protection, since a failing assertion stops the tables after it: never remove it to get a verification"
 
 /-- The notes of the self-description: what a user of the command line has to know that
 the tables do not say. Fixed sentences.
