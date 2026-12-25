@@ -108,7 +108,9 @@ schemas = "Shop.inputs"
 
 **外部の関数とモデルの契約。** `ML.PREDICT`、`SEARCH`、リモート関数、ユーザー定義関数など、Flowtract が厳密な意味論を持たない処理を SQL が呼ぶときは、
 その処理について分かっていることを `Contract` として宣言し、`List Flowtract.GoogleSql.Core.Contract` 型の定数にまとめて、`[catalog]` に `contracts` として書く。
-呼ばないプロジェクトには要らない。**書かなかったことは、何も約束しない。** 書き方と、写して使える例は `docs/verify-guide.md` 3.1 節、条項の一覧は `docs/external-contracts.md` 2 章にある。
+呼ばないプロジェクトには要らない。関数、モデル、手続きの名前は、`project.dataset.name` と書くのがよい。プロジェクトを省いた名前は、文を実行するプロジェクトのものを指すが、
+それは成果物から分からないので、`mart.f` と `my-project.mart.f` は同じものでありうるとして扱う。両方の名前の契約があれば断る（3）。依存閉包の文が定義し、Flowtract が本体を読む関数や
+手続きと同じでありうる名前の契約を使う呼び出しも断る（4）。定義のある関数は、定義に書いたとおりの名前で呼ぶ。**書かなかったことは、何も約束しない。** 書き方と、写して使える例は `docs/verify-guide.md` 3.1 節、条項の一覧は `docs/external-contracts.md` 2 章にある。
 
 ```lean
 import Flowtract.GoogleSql.Core.Contract

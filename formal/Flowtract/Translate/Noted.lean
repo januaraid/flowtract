@@ -573,7 +573,7 @@ theorem JobIn.does {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s t
 * 手続きの作成など、確認することだけを残す文（`noted`）の前提が、伝えてある -/
 def Spoken (env : GoogleSql.Tree.Env) (z : ReadItem) (told : String → Prop) : Prop :=
   (z.item.kind = .passed true → told GoogleSql.Tree.skippedNote) ∧ (∀ b, z.item.kind = .transaction b → told GoogleSql.Tree.transactionNote) ∧
-    (∀ n, z.item.kind = .noted n → GoogleSql.Tree.toConfirm n = true → told n) ∧
+    (∀ n ps, z.item.kind = .noted n ps → GoogleSql.Tree.toConfirm n = true → told n) ∧
       ∀ ddl, z.item.kind = .statement ddl → ∃ st joined, z.item.raw env z.before z.answer = .ok (st, joined) ∧ (∀ t ∈ st.passedNotes z.before z.item.place, told t) ∧
         (z.does.1 = [] → (∃ f, st = .function f) ∨ (st.silentNotes z.before z.item.place ≠ [] ∧ ∀ t ∈ st.silentNotes z.before z.item.place, told t))
 
@@ -622,7 +622,7 @@ theorem step_silent {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   have told := (ha path before texts hp).2 z hz
   have hr : z.item.read (d.treeDecls cs).env z.before z.answer = .ok z.does := hz.does
   refine ⟨fun hk => told _ (GoogleSql.Tree.item_unread hr hk) ?_, fun b hk => told _ (GoogleSql.Tree.item_transaction hr hk) ?_,
-    fun n hk => told n (GoogleSql.Tree.item_note hr hk), fun ddl hk => ?_⟩
+    fun n _ hk => told n (GoogleSql.Tree.item_note hr hk), fun ddl hk => ?_⟩
   · unfold GoogleSql.Tree.toConfirm; rw [GoogleSql.Tree.skippedNote_isPassed, Bool.true_or]
   · exact GoogleSql.Tree.transaction_toConfirm
   · obtain ⟨st, joined, e, h1, h2⟩ := GoogleSql.Tree.item_silent hr hk

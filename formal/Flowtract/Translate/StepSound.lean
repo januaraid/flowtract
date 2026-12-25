@@ -71,7 +71,7 @@ structure FixedFacts (sha : ByteArray → String) (i : StepInput) (f : Fixed) : 
   /-- The SQL is the compiled SQL of the node; for a table that a program makes it is the query written from its contract (`queryOf`). -/
   nodes : ∀ x ∈ f.static.sqls, x.1 ∈ f.static.content.nodes ∧ queryOf f.contracts x.1 = .ok x.2 ∧ (x.1.kind.computed = true → plainView x.1 = true)
   /-- A function that stays is defined by one node of the closure at most. -/
-  functions : (f.static.sqls.map (·.1)).Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, f.toLower ≠ g.toLower
+  functions : (f.static.sqls.map (·.1)).Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, GoogleSql.mayName f g = false
   /-- No table of the closure is one of the tables a wildcard table of the closure stands for. -/
   apart : ∀ t ∈ f.static.sources, ∀ n ∈ f.static.tr.closure, t.covers n = false
   /-- Metadata of BigQuery is read by one statement of the run. -/
@@ -1908,7 +1908,7 @@ theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ Sch
 * `f`、`g` — それぞれが定義する関数の名前。例: `p.d.f` -/
 theorem step_functions : ∃ rep tr, i.reading.report = some rep ∧ rep.target = some tr ∧
     ∃ nodes : List RawNode, (∀ n ∈ nodes, n ∈ rep.reading.extraction.content.nodes) ∧ nodes.map (·.name) = tr.closure ∧
-      nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, f.toLower ≠ g.toLower := by
+      nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, GoogleSql.mayName f g = false := by
   obtain ⟨f, _, _, hf, -⟩ := run_facts (step_done h)
   refine ⟨_, _, hf.report, hf.target, f.static.sqls.map (·.1), fun n hn => ?_, by rw [List.map_map]; exact hf.names, hf.functions⟩
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hn
