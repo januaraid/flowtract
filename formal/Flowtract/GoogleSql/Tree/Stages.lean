@@ -211,7 +211,7 @@ def stagesConv (D : Decls) (C : Core.Decls) (vs : Views) : Stages → V (List Co
 意味: パイプラインの形についての確認。対象は、自分の名前のテーブルかビューを作るノードの 1 つであること。ビューを対象にできるのは、ノードがすべてビューのときだけ。
 マテリアライズドビューは、読んだ時点のテーブルに直してから対象にする。名前は互いに異なり、入力テーブルの名前とも異なること。 -/
 def Stages.fits (D : Decls) (es : Stages) (target : String) : V Unit := do
-  if !decide es.names.Nodup then bad "pipeline" "two tables have the same name"
+  if !decide es.names.Nodup then refuse (.value "the pipeline" ("table " ++ (((es.names.zipIdx.find? fun x => (es.names.take x.2).contains x.1).map fun x => ((x.1.splitOn "@").head?).getD x.1).getD "")) "made by two nodes" "a table that one node makes")
   if es.names.any fun n => (D.tables n).isSome then bad "pipeline" "a node has the name of an input table"
   match es.find? (·.1 = target) with
   | none => bad "pipeline" s!"no node is {target}"
@@ -1116,7 +1116,7 @@ theorem Stages.conv_ok {D : Decls} {es : Stages} {target : String} {cs : List Co
         x.2.isCached = false ∧ (x.2.isView = true → ∀ y ∈ es, y.2.isView = true)) ∧ stagesConv D D.core [] es = .ok cs := by
   simp only [Stages.conv, bind_ok] at h
   obtain ⟨_, h, h3⟩ := h
-  simp only [Stages.fits, bad_else] at h
+  simp only [Stages.fits, refuse_else, bad_else] at h
   obtain ⟨h1, h2, h⟩ := h
   refine ⟨by simpa using h1, by simpa using h2, ?_, h3⟩
   split at h
