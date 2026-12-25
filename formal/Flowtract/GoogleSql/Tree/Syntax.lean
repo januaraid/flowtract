@@ -223,6 +223,9 @@ inductive Expr where
   /-- A subquery as an expression. `kind` as the analyzer names it (SCALAR, EXISTS, IN, ARRAY). -/
   | subquery (type : Ty) (kind : String) (params : List (Col × Bool)) (input : Option Expr)
       (scan : Scan)
+  /-- `WITH(a AS …, …, result)`: the variables in their order and the result. `body`: the same value written with a subquery (`withBody`);
+  the reader writes it, and it is what is given a meaning and converted. -/
+  | withExpr (type : Ty) (vars : List (Col × Expr)) (result : Expr) (body : Expr)
 /-- 意味: 集約関数の呼び出し。`args` は、グループの行ごとに計算する式の全部で、関数の引数、`HAVING MAX`・`HAVING MIN` の式（`having` があれば
 1 つ）、`ORDER BY` のキーの列の順に並ぶ。`having` は `MAX` か `MIN`。
 
@@ -307,6 +310,7 @@ def Expr.type : Expr → Ty
   | .makeStruct t _ => t
   | .getField t .. => t
   | .subquery t .. => t
+  | .withExpr t .. => t
 
 /-- 意味: 走査が上に渡す列。 -/
 def Scan.head : Scan → Head

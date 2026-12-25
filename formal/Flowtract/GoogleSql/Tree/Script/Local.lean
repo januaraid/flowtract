@@ -20,6 +20,7 @@ def Expr.reads : Expr → List ColId
   | .cast _ a _ => a.reads
   | .makeStruct _ as => Expr.readsAll as
   | .getField _ a _ => a.reads
+  | .withExpr _ _ _ b => b.reads
   | .subquery _ _ ps none _ => (ps.filter (!·.2)).map (·.1.id)
   | .subquery _ _ ps (some a) _ => (ps.filter (!·.2)).map (·.1.id) ++ a.reads
 def Expr.readsAll : List Expr → List ColId
@@ -65,7 +66,7 @@ theorem Apart.reads {a p : Expr} (h : Apart M a p) : ∀ i ∈ p.reads, i ∈ a.
   | sub | extern => exact fun _ h => h
   | operand _ _ ih => intro i hi; simp only [Expr.reads, List.mem_append]; exact .inr (ih i hi)
   | call hm _ ih => intro i hi; simp only [Expr.reads]; exact mem_readsAll.2 ⟨_, (List.mem_filter.1 hm).1, ih i hi⟩
-  | cast _ ih | getField _ ih => intro i hi; simp only [Expr.reads]; exact ih i hi
+  | cast _ ih | getField _ ih | withExpr _ ih => intro i hi; simp only [Expr.reads]; exact ih i hi
   | makeStruct hm _ ih => intro i hi; simp only [Expr.reads]; exact mem_readsAll.2 ⟨_, hm, ih i hi⟩
 
 theorem same_all {as : List Expr} (hr : Asn.Same (Expr.readsAll as) r r') : ∀ a ∈ as, Asn.Same a.reads r r' :=
@@ -109,6 +110,7 @@ theorem Expr.Ev.on {a : Expr} {res} (h : Expr.Ev M x o r a res) (hr : Asn.Same a
   | .makeStruct h1 => simp only [Expr.reads] at hr; exact .makeStruct (h1.on hr)
   | .makeErr h1 => simp only [Expr.reads] at hr; exact .makeErr (h1.on hr)
   | .getField h1 hi => simp only [Expr.reads] at hr; exact .getField (h1.on hr) hi
+  | .withExpr h1 => simp only [Expr.reads] at hr; exact .withExpr (h1.on hr)
   | .getNull h1 => simp only [Expr.reads] at hr; exact .getNull (h1.on hr)
   | .getBad h1 hi => simp only [Expr.reads] at hr; exact .getBad (h1.on hr) hi
   | .getErr h1 => simp only [Expr.reads] at hr; exact .getErr (h1.on hr)

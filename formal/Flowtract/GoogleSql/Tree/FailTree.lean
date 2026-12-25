@@ -119,6 +119,9 @@ theorem Expr.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
     cases h; exact (Expr.fails hk hw hG hx hr hf hO a h1).getField
+  | .withExpr t vs a b, _, _, h => by
+    simp only [Expr.conv] at h
+    exact fun ρ r hh h0 => by obtain ⟨p, e, h1, h2⟩ := Expr.fails hk hw hG hx hr hf hO b h ρ r hh h0; exact ⟨p, e, .withExpr h1, h2⟩
   | .subquery t kind ps (some a) s, _, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h

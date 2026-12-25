@@ -247,7 +247,7 @@ theorem const_run : ∀ {e : Expr} {v : Value}, constOf e = some v → ∀ r, Ex
     simp only [constOf, Option.map_eq_some_iff] at h
     obtain ⟨vs, h, rfl⟩ := h
     exact .makeStruct (consts_run h r)
-  | .col .., _, h, _ | .call .., _, h, _ | .cast .., _, h, _ | .getField .., _, h, _ | .subquery .., _, h, _ => by simp [constOf] at h
+  | .col .., _, h, _ | .call .., _, h, _ | .cast .., _, h, _ | .getField .., _, h, _ | .subquery .., _, h, _ | .withExpr .., _, h, _ => by simp [constOf] at h
 theorem consts_run : ∀ {as : List Expr} {vs : List Value}, constsOf as = some vs → ∀ r, Exprs.Ev M x o r as (.ok vs)
   | [], _, h, _ => by cases h; exact .nil
   | a :: as, _, h, r => by
@@ -464,6 +464,10 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
         obtain ⟨xs, rfl, h3⟩ := h3
         obtain ⟨v, h3⟩ := Option.ne_none_iff_exists'.1 h3
         exact ⟨_, .getField h2 h3⟩
+  | .withExpr t vs a b, _, _, h => fun r hr => by
+    simp only [Expr.conv] at h
+    obtain ⟨res, h1⟩ := Expr.run hw hx hO b h r hr
+    exact ⟨res, .withExpr h1⟩
   | .subquery t kind ps (some a) s, _, _, h => fun r hr => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h

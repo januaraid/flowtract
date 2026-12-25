@@ -211,6 +211,11 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
     obtain ⟨ih, Q⟩ := Expr.sim hx hO a h1
     cases h; exact ⟨esim_field ih, fun ρ hc r hr p e hp => by cases hp with | getField hp => exact Q ρ hc r hr p e hp⟩
+  | .withExpr t vs a b, _, _, h => by
+    simp only [Expr.conv] at h
+    obtain ⟨S, Q⟩ := Expr.sim hx hO b h
+    exact ⟨fun ρ hc r res hr hv => by cases hv with | withExpr hv => exact S ρ hc r res hr hv,
+      fun ρ hc r hr p e hp => by cases hp with | withExpr hp => exact Q ρ hc r hr p e hp⟩
   | .subquery t kind ps (some a) s, _, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h

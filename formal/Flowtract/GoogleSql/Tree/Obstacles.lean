@@ -71,6 +71,7 @@ def Expr.obstacles (D : Decls) : Expr → List ReadRefusal
   | .cast t a s => exprReasons D (.cast t a.stub s) ++ a.obstacles D
   | .makeStruct t fs => exprReasons D (.makeStruct t (fs.map (·.stub))) ++ Expr.obstaclesAll D fs
   | .getField t a i => exprReasons D (.getField t a.stub i) ++ a.obstacles D
+  | .withExpr _ _ _ b => b.obstacles D
   | .subquery t k ps none s =>
     if k = "ARRAY" ∧ s.head.ordered then
       ownReasons ((Expr.subquery t k ps none s.sortedStub).conv D [(stubName, stubPlan s.sortedInput)] {} (ps.map fun p => some p.1)) ++ s.sortedObstacles D

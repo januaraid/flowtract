@@ -112,6 +112,11 @@ theorem Expr.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
     cases h; exact rsim_field (Expr.real hk hG hx hO a h1)
+  | .withExpr t vs a b, _, _, h => by
+    simp only [Expr.conv] at h
+    intro ρ ρ1 r hh hr tail
+    obtain ⟨res, h1, h2⟩ := Expr.real hk hG hx hO b h ρ ρ1 r hh hr tail
+    exact ⟨res, h1, .withExpr h2⟩
   | .subquery t kind ps (some a) s, _, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h

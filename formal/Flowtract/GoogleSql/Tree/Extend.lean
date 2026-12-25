@@ -109,11 +109,12 @@ theorem Expr.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (c
   | .cast t a safe => by simp only [Expr.conv]; steps
   | .makeStruct t as => by simp only [Expr.conv]; steps
   | .getField _ a i => by simp only [Expr.conv]; steps
+  | .withExpr _ _ _ b => by simp only [Expr.conv]; exact Expr.conv_within h W o cur b
   | .subquery _ kind ps (some a) s => by simp only [Expr.conv]; steps
   | .subquery t kind ps none s => by
     by_cases hk : kind = "ARRAY"
     · subst hk; simp only [Expr.conv]; steps
-    · rw [Expr.conv.eq_9 _ _ _ _ _ _ _ _ hk, Expr.conv.eq_9 _ _ _ _ _ _ _ _ hk]; steps
+    · rw [Expr.conv.eq_10 _ _ _ _ _ _ _ _ hk, Expr.conv.eq_10 _ _ _ _ _ _ _ _ hk]; steps
 theorem Exprs.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List Expr, Keeps (Exprs.conv D₁ W o cur es) (Exprs.conv D₂ W o cur es)
   | [] => by simp only [Exprs.conv]; exact .refl _
   | a :: as => by simp only [Exprs.conv]; steps

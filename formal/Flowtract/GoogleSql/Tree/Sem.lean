@@ -484,6 +484,7 @@ inductive Apart : Expr → Expr → Prop
   | cast {t a s p} : Apart a p → Apart (.cast t a s) p
   | makeStruct {t as a p} : a ∈ as → Apart a p → Apart (.makeStruct t as) p
   | getField {t a i p} : Apart a p → Apart (.getField t a i) p
+  | withExpr {t vs a b p} : Apart b p → Apart (.withExpr t vs a b) p
 
 mutual
 
@@ -544,6 +545,8 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
   | getBad {x o r t a i d} : Expr.Ev x o r a (.ok (some d)) → (∀ xs, d = .struct xs → xs[i]? = none) →
       Expr.Ev x o r (.getField t a i) (.error .typeMismatch)
   | getErr {x o r t a i e} : Expr.Ev x o r a (.error e) → Expr.Ev x o r (.getField t a i) (.error e)
+  /-- `WITH(…)` means the subquery the reader wrote for it (`withBody`). -/
+  | withExpr {x o r t vs a b res} : Expr.Ev x o r b res → Expr.Ev x o r (.withExpr t vs a b) res
   /-- The subquery sees the columns handed to it, and no other of the rows around it. -/
   | exists {x o r t ps s l p} : Params o r ps p → Scan.Ev x p s (.ok l) →
       Expr.Ev x o r (.subquery t "EXISTS" ps none s) (.ok (some (.bool !l.isEmpty)))

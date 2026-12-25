@@ -23,6 +23,7 @@ def Expr.rename : Expr → Expr
   | .cast t a s => .cast t a.rename s
   | .makeStruct t as => .makeStruct t (Expr.renames as)
   | .getField t a i => .getField t a.rename i
+  | .withExpr t vs a b => .withExpr t (Expr.columns vs) a.rename b.rename
   | .subquery t k ps none s => .subquery t k ps none s.rename
   | .subquery t k ps (some a) s => .subquery t k ps (some a.rename) s.rename
 def Expr.renames : List Expr → List Expr
@@ -166,6 +167,7 @@ def Expr.only : Expr → Bool
   | .lit .. | .col .. => true
   | .call _ _ as | .makeStruct _ as => Expr.onlys as
   | .cast _ a _ | .getField _ a _ => a.only
+  | .withExpr _ vs a b => Expr.columnsOnly vs && a.only && b.only
   | .subquery _ _ _ none s => s.only
   | .subquery _ _ _ (some a) s => a.only && s.only
 def Expr.onlys : List Expr → Bool
@@ -274,6 +276,7 @@ theorem Apart.only {M : Meaning} {a e : Expr} (h : Apart M a e) : a.only p = tru
   | call hm _ ih => intro h; simp only [Expr.only] at h; exact ih (Expr.onlys_iff.1 h _ (List.mem_filter.1 hm).1)
   | makeStruct hm _ ih => intro h; simp only [Expr.only] at h; exact ih (Expr.onlys_iff.1 h _ hm)
   | cast _ ih | getField _ ih => intro h; simp only [Expr.only] at h; exact ih h
+  | withExpr _ ih => intro h; simp only [Expr.only, Bool.and_eq_true] at h; exact ih h.2
 
 end Only
 
@@ -343,6 +346,7 @@ theorem Apart.rename {a p : Expr} (h : Apart M a p) : Apart M (a.rename σ) (p.r
   | cast _ ih => simp only [Expr.rename]; exact .cast ih
   | makeStruct hm _ ih => simp only [Expr.rename]; exact .makeStruct (by rw [Expr.renames_eq]; exact List.mem_map_of_mem hm) ih
   | getField _ ih => simp only [Expr.rename]; exact .getField ih
+  | withExpr _ ih => simp only [Expr.rename]; exact .withExpr ih
 
 theorem columns_nil {cs : List (Col × Expr)} : Expr.columns σ cs = [] ↔ cs = [] := by rw [Expr.columns_eq]; exact List.map_eq_nil_iff
 
@@ -398,6 +402,7 @@ theorem Expr.Ev.rename {x y : Ctx} {o r a res} (h : Expr.Ev M x o r a res) (hc :
   | .makeStruct h1 => simp only [Expr.rename]; exact .makeStruct (h1.rename hc (by part hn))
   | .makeErr h1 => simp only [Expr.rename]; exact .makeErr (h1.rename hc (by part hn))
   | .getField h1 hi => simp only [Expr.rename]; exact .getField (h1.rename hc (by part hn)) hi
+  | .withExpr h1 => simp only [Expr.rename]; exact .withExpr (h1.rename hc (by part hn))
   | .getNull h1 => simp only [Expr.rename]; exact .getNull (h1.rename hc (by part hn))
   | .getBad h1 hi => simp only [Expr.rename]; exact .getBad (h1.rename hc (by part hn)) hi
   | .getErr h1 => simp only [Expr.rename]; exact .getErr (h1.rename hc (by part hn))
@@ -652,6 +657,9 @@ theorem Expr.rename_back : ∀ a : Expr, Expr.only p a = true → (a.rename σ).
   | .lit .., _ | .col .., _ => by simp only [Expr.rename]
   | .call _ _ as, h | .makeStruct _ as, h => by simp only [Expr.only] at h; simp only [Expr.rename, Expr.renames_back as (by grind)]
   | .cast _ a _, h | .getField _ a _, h => by simp only [Expr.only] at h; simp only [Expr.rename, Expr.rename_back a (by grind)]
+  | .withExpr _ vs a b, h => by
+    simp only [Expr.only, Bool.and_eq_true] at h
+    simp only [Expr.rename, Expr.columns_back vs (by grind), Expr.rename_back a (by grind), Expr.rename_back b (by grind)]
   | .subquery _ _ _ none s, h => by simp only [Expr.only] at h; simp only [Expr.rename, Scan.rename_back s (by grind)]
   | .subquery _ _ _ (some a) s, h => by
     simp only [Expr.only, Bool.and_eq_true] at h
@@ -754,6 +762,7 @@ theorem Expr.rename_id : ∀ a : Expr, a.rename id = a
   | .lit .. | .col .. => by simp only [Expr.rename]
   | .call _ _ as | .makeStruct _ as => by simp only [Expr.rename, Expr.renames_id as]
   | .cast _ a _ | .getField _ a _ => by simp only [Expr.rename, Expr.rename_id a]
+  | .withExpr _ vs a b => by simp only [Expr.rename, Expr.columns_id vs, Expr.rename_id a, Expr.rename_id b]
   | .subquery _ _ _ none s => by simp only [Expr.rename, Scan.rename_id s]
   | .subquery _ _ _ (some a) s => by
     simp only [Expr.rename, Expr.rename_id a, Scan.rename_id s]
@@ -847,6 +856,9 @@ theorem Expr.rename_only : ∀ a : Expr, Expr.only p a = true → Expr.only q (a
   | .cast _ a _, h | .getField _ a _, h => by
     simp only [Expr.only] at h
     simp only [Expr.rename, Expr.only, Expr.rename_only a (by grind)]
+  | .withExpr _ vs a b, h => by
+    simp only [Expr.only, Bool.and_eq_true] at h
+    simp only [Expr.rename, Expr.only, Bool.and_eq_true, Expr.columns_only vs (by grind), Expr.rename_only a (by grind), Expr.rename_only b (by grind), and_self]
   | .subquery _ _ _ none s, h => by
     simp only [Expr.only] at h
     simp only [Expr.rename, Expr.only, Scan.rename_only s (by grind)]

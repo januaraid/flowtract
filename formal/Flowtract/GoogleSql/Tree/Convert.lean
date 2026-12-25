@@ -578,6 +578,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
   | .getField _ a i => do
     let (e, hs) ← a.conv D W o cur
     .ok (.call (.field i) [e], hs)
+  | .withExpr _ _ _ b => b.conv D W o cur
   | .subquery _ kind ps (some a) s => do
     if ¬ Compares kind then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY, IN and EQ_ANY")
     let (e, hs) ← a.conv D W o cur

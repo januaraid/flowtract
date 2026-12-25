@@ -27,6 +27,7 @@ theorem apart_error {M : Meaning} {x : Ctx} {o r : Asn} {a p : Expr} (h : Apart 
   | cast _ ih => exact .castErr (ih hp)
   | makeStruct ha _ ih => exact .makeErr (.err ha (ih hp))
   | getField _ ih => exact .getErr (ih hp)
+  | withExpr _ ih => exact .withExpr (ih hp)
 
 section
 variable (w : World) (G : Core.Reading) (F : String → Row → Prop) (node : String) (ρo : Row)

@@ -197,6 +197,8 @@ reading_phrase treeSigMk (as : List Tree.SigArg) (r : Tree.SigArg) (n : Int) (o 
 reading_phrase treeFnMk (n : String) (s : Tree.Sig) (b : Bool) : "名前：{n}、シグネチャ：{s}、SAFE の指定：{b}からなる解析器の関数" := Tree.Fn.mk n s b
 reading_noun treeExprWord : "解析木の式" := Tree.Expr
 reading_phrase treeExprCall (f : Tree.Fn) (t : Tree.Ty) (as : List Tree.Expr) : "引数{as}についての{f}の呼び出し（解析器の答えた型：{t}）" := Tree.Expr.call f t as
+reading_phrase treeExprWith (t : Tree.Ty) (vs : List (Tree.Col × Tree.Expr)) (a b : Tree.Expr) :
+    "変数{vs}を順に計算してから{a}を計算する WITH 式（型：{t}、同じ値を副問い合わせで書いた式：{b}）" := Tree.Expr.withExpr t vs a b
 reading_phrase treeExprLit (t : Tree.Ty) (l : Tree.Lit) (b : Bool) (n : Int) : "型{t}の定数{l}（型の明示：{b}、浮動小数点数の番号：{n}）" := Tree.Expr.lit t l b n
 reading_phrase treeExprSubquery (t : Tree.Ty) (k : String) (ps : List (Tree.Col × Bool)) (i : Option Tree.Expr) (q : Tree.Scan) :
     "種別{k}の副問い合わせ{q}（型：{t}、外側から渡す列：{ps}、左辺：{i}）" := Tree.Expr.subquery t k ps i q

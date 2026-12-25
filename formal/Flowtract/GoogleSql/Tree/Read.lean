@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Grouping
+import Flowtract.GoogleSql.Tree.WithExpr
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Named
 
@@ -620,6 +621,7 @@ def exprTag : Expr → String
   | .makeStruct .. => "resolved_make_struct_node"
   | .getField .. => "resolved_get_struct_field_node"
   | .subquery .. => "resolved_subquery_expr_node"
+  | .withExpr .. => "resolved_with_expr_node"
 
 /-- 意味: 解析器では呼び出しでない式を、名前 `name` の呼び出しとして書いたもの。 -/
 def writtenCall (name : String) (t : Ty) (args : List Expr) (safe : Bool) : Expr :=
@@ -710,6 +712,11 @@ def exprArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Exp
           fOnly _ "field_expr_is_positional" (.bool false)))
       (fun (t, a, i, _) => .getField t a i)
       (fun | .getField t a i => some (t, a, i, ()) | _ => none) (fun _ => rfl),
+    arm "resolved_with_expr_node"
+      (message "ResolvedWithExprProto"
+        (fMsg _ "parent" (valueBase env) ** fMsgs _ "assignment_list" (computed Expr.type e) ** fMsg _ "expr" e))
+      (fun (t, vs, a) => .withExpr t vs a (withBody t vs a))
+      (fun | .withExpr t vs a _ => some (t, vs, a) | _ => none) (fun _ => rfl),
     arm "resolved_subquery_expr_node"
       (message "ResolvedSubqueryExprProto"
         (fMsg _ "parent" (valueBase env) ** fEnum _ "subquery_type" **

@@ -29,6 +29,7 @@ def Expr.hoists (D : Decls) : Expr → Bool
   | .call f _ as => Exprs.hoists D as || f.name ∉ lazyNames && (scalarCallee D f).isSome
   | .cast _ a _ | .getField _ a _ => a.hoists D
   | .subquery .. => true
+  | .withExpr _ _ _ b => b.hoists D
 def Exprs.hoists (D : Decls) : List Expr → Bool
   | [] => false
   | a :: as => (partOf a).isNone && a.hoists D || Exprs.hoists D as
@@ -77,6 +78,7 @@ theorem Expr.hoists_conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : ∀
       have := Expr.hoists_conv D W o cur a hy
       cases h
       exact this
+  | .withExpr _ _ _ b, _, h => by simp only [Expr.conv] at h; exact Expr.hoists_conv D W o cur b h
   | .subquery _ kind _ i s, _, h => by
     show true = _
     unfold Expr.conv at h
@@ -137,6 +139,7 @@ def Expr.unprotected (D : Decls) : Expr → Bool
   | .call f _ as => f.name ∈ lazyNames && Exprs.hoists D (as.drop 1) || Exprs.unprotected D as
   | .makeStruct _ as => Exprs.unprotected D as
   | .cast _ a _ | .getField _ a _ => a.unprotected D
+  | .withExpr _ _ _ b => b.unprotected D
   | .subquery _ _ _ none s => s.unprotected D
   | .subquery _ _ _ (some a) s => a.unprotected D || s.unprotected D
 def Exprs.unprotected (D : Decls) : List Expr → Bool
