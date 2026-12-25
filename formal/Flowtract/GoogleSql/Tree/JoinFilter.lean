@@ -123,8 +123,8 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     split at h
     · simp only [bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
-    · simp only [bind_ok, refuse_else] at h
-      obtain ⟨_, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
+    · split at h <;> simp only [bind_ok] at h
+      all_goals obtain ⟨_, _, _, h1, h⟩ := h; exact checked_pick h1 h
 
 /-! ## The columns of the rows of a scan -/
 

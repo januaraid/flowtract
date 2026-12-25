@@ -360,7 +360,7 @@ def Script.limitsText (w : Script) (s : GoogleSql.Tree.Scope) : String :=
   let said (t : Option GoogleSql.Tree.ScopeTable) : String :=
     let ls := (t.map (·.limitTexts)).getD []
     if ls.isEmpty then "none" else ", ".intercalate ls
-  "the run leaves the table with other NOT NULL columns or lengths (" ++ said (s.table? w.before.target) ++ ") than its creation (" ++ said w.own ++
+  "the run leaves the table with other NOT NULL columns, lengths or precisions (" ++ said (s.table? w.before.target) ++ ") than its creation (" ++ said w.own ++
     "), or without the table; write the same limits in the statements that create it"
 
 /-- 意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/

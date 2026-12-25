@@ -416,9 +416,9 @@ def throughEphemeral (ephemeral : List (String × List String)) : Nat → String
 
 /-- 意味: 要素の宣言された依存先の名前の一覧。`depends_on.nodes` の識別名を、一時的なモデルはその依存先に
 置き換えてから、対応表で名前に直したもの。対応表に無い識別名は、そのまま残す（どこにも無い依存先として、
-受け付けられない）。 -/
+受け付けられない）。プロジェクトが定義する関数は除く。関数はテーブルを作らず、その呼び出しは、宣言された契約が無ければ変換が断る。 -/
 def depsOf (ctx : Context) (e : Json) : List String :=
-  ((dependsOn e).flatMap (throughEphemeral ctx.ephemeral (ctx.ephemeral.length + 1))).eraseDups.map
+  (((dependsOn e).flatMap (throughEphemeral ctx.ephemeral (ctx.ephemeral.length + 1))).filter (!·.startsWith "function.")).eraseDups.map
     fun id => (ctx.names.lookup id).getD id
 
 /-! ## The tables of keys -/
@@ -473,8 +473,9 @@ def nodeFields : List Field :=
     { key := "metrics", cls := .noEffect, record := true }, { key := "time_spine", cls := .noEffect, record := true },
     { key := "version", cls := .noEffect, record := true }, { key := "latest_version", cls := .noEffect, record := true },
     { key := "deprecation_date", cls := .noEffect, record := true },
-    { key := "functions", cls := .feature [.arr []]
-      why := "the SQL calls a function that the project defines; its definition is not read" },
+    { key := "functions", cls := .premise [.arr []]
+        "the SQL calls functions that the project defines; their definitions are not read: confirm that they are there when the model runs and are what the contracts declared for them say"
+      why := "the SQL calls functions that the project defines; a call is converted under an external contract only" },
     -- The same as in `config`.
     { key := "tags", cls := .noEffect, record := true }, { key := "meta", cls := .noEffect, record := true },
     { key := "group", cls := .noEffect, record := true }, { key := "docs", cls := .noEffect, record := true },
@@ -962,17 +963,20 @@ def constraintOk (x : Json) : Bool :=
   | some t => ["primary_key", "foreign_key", "unique", "check"].contains t
   | none => false
 
-/-- 意味: 強制される契約のうち、送られる文を決められないもの。 -/
+/-- 意味: 強制される契約のうち、送られる文を決められないもの。ビューでは、dbt は契約をクエリの列と比べるだけで、送る文には書かないので、
+型の無い列だけを挙げる。 -/
 def contractProblems (e : Json) : List (String × String) :=
   if !enforced e then [] else
     (if (columnEntries e).isEmpty then [("enforced contract without columns", "")] else []) ++
     (columnEntries e).flatMap (fun kv =>
       let type := ((kv.2.getStr? "data_type").getD "").toLower
       (if blankText type then [("column of an enforced contract without data_type", kv.1)] else []) ++
+      if kindOf e == .view then [] else
       (if kv.1.contains '.' || (type.splitOn "struct").length > 1 || (type.splitOn "record").length > 1 then
         [("nested column in an enforced contract", kv.1 ++ " " ++ type)] else []) ++
       ((((kv.2.get? "constraints").bind Json.items?).getD []).filter (!constraintOk ·)).map fun x =>
         ("constraint in an enforced contract: columns." ++ kv.1, x.render)) ++
+    if kindOf e == .view then [] else
     ((((e.get? "constraints").bind Json.items?).getD []).filter (!constraintOk ·)).map fun x =>
       ("constraint in an enforced contract", x.render)
 

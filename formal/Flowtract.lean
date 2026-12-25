@@ -33,6 +33,7 @@ import Flowtract.Words.Rest
 import Flowtract.Words.Help
 import Flowtract.Words.Parts.Added
 import Flowtract.Words.Parts.Recursive
+import Flowtract.Words.Parts.Syntax
 import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Cases
@@ -141,6 +142,7 @@ import Flowtract.GoogleSql.Tree.DocClean
 import Flowtract.GoogleSql.Tree.Value
 import Flowtract.GoogleSql.Tree.Mean
 import Flowtract.GoogleSql.Tree.KeysMean
+import Flowtract.GoogleSql.Tree.ArrayOnMean
 import Flowtract.GoogleSql.Tree.Sim
 import Flowtract.GoogleSql.Tree.SimExpr
 import Flowtract.GoogleSql.Tree.SimRows

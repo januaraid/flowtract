@@ -474,8 +474,13 @@ def expiryTemplate : Template where
 
 /-- 意味: 前からあるテーブルの列の制限についての前提。入る名前は、テーブルと、制限の一覧。 -/
 def limitTemplate : Template where
-  en := ["If the table ", " is there before the run, its columns have no stricter limits than the statements creating it write: ", "; the other columns have none."]
-  ja := ["表 ", " が実行の前に在るなら、その列の制限は、表を作る文が書くもの（", "）より厳しくない。ほかの列には、制限が無い。"]
+  en := ["If the table ", " is there before the run, its columns have no stricter limits than the statements creating it write, and exactly the precisions they write: ", "; the other columns have none."]
+  ja := ["表 ", " が実行の前に在るなら、その列の制限は、表を作る文が書くもの（", "）より厳しくない。桁数の指定は、書かれたものと同じである。ほかの列には、制限が無い。"]
+
+/-- 意味: NUMERIC(P, S) の列を持つテーブルを作ることについての前提。入る名前は、テーブル。 -/
+def roundingTemplate : Template where
+  en := ["The values written to the columns with a precision of ", " are rounded with halves away from zero. Confirm outside that the dataset has no default rounding mode ROUND_HALF_EVEN."]
+  ja := ["表 ", " の桁数の指定がある列に書く値は、ちょうど中間なら 0 から遠いほうに丸められる。データセットの既定の丸め方が ROUND_HALF_EVEN でないことを、外部で確認する。"]
 
 /-- 意味: パーティションの条件を求めるテーブルについての前提。入る名前は、テーブル。 -/
 def partitionFilterTemplate : Template where
@@ -512,7 +517,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates "" "" ++ schemaTemplates pseudoEn pseudoJa ++ schemaTemplates wildcardEn wildcardJa ++
     schemaTemplates (pseudoEn ++ wildcardEn) (pseudoJa ++ wildcardJa) ++
-  [ existingSchemaTemplate, expiryTemplate, limitTemplate, partitionFilterTemplate,
+  [ existingSchemaTemplate, expiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
     contractTemplate "" "",
     contractTemplate (Translate.rowwiseStatement (some .before)) (rowwiseJa "新しい列は、表の列の前に来る。"),
     contractTemplate (Translate.rowwiseStatement (some .after)) (rowwiseJa "新しい列は、表の列の後に来る。"),

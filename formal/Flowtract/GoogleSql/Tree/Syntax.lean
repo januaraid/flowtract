@@ -268,7 +268,8 @@ inductive Scan where
   | grouping (head : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg))
       (sets : List GroupingSet) (calls : List (Col × Col)) (body : Scan)
   /-- An aggregate, a set operation with DISTINCT, a PIVOT or an analytic scan that groups by a column of which equal values may be different ones (FLOAT64, INTERVAL,
-  ARRAY, STRUCT). `written`: the scan as the analyzer writes it. `body`: the same table with a key that equal values share (`Tree.Keys`); the
+  ARRAY, STRUCT), or an UNNEST joined under a condition. `written`: the scan as the analyzer writes it. `body`: the same table with a key that equal values
+  share (`Tree.Keys`), or with the array of the elements that satisfy the condition (`Tree.ArrayOn`); the
   reader writes it, and it is what is given a meaning and converted. -/
   | keyed (head : Head) (written : Scan) (body : Scan)
   | analytic (head : Head) (input : Scan) (groups : List WinGroup)
