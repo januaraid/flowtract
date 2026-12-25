@@ -120,7 +120,7 @@ def Scan.sortedObstacles (D : Decls) : Scan → List ReadRefusal
   | _ => []
 /-- 意味: 走査の中の、変換が断る部分のすべて。 -/
 def Scan.obstacles (D : Decls) : Scan → List ReadRefusal
-  | .singleRow _ | .withRef _ _ => []
+  | .singleRow _ | .withRef _ _ | .recursiveRef _ => []
   | .table h n a is => scanReasons D [] (.table h n a is)
   | .filter h i p => scanReasons D [i] (.filter h i.stub p.stub) ++ i.obstacles D ++ p.obstacles D
   | .project h cs i => scanReasons D [i] (.project h (cs.map fun c => (c.1, c.2.stub)) i.stub) ++ i.obstacles D ++ Computed.obstacles D cs
@@ -136,6 +136,9 @@ def Scan.obstacles (D : Decls) : Scan → List ReadRefusal
   | .unpivot h i vs c ls as ps n => scanReasons D [] (.unpivot h i vs c ls as ps n) ++ i.obstacles D
   | .sample h i m z u => scanReasons D [] (.sample h i m z u) ++ i.obstacles D
   | .setOp h k is => is.flatMap (fun i => scanReasons D [i.1] (.setOp h k [(i.1.stub, i.2)])) ++ Inputs.obstacles D is
+  | .recursive h b st =>
+    let D' := D.bind ((h.cols.mapM fun c => sqlType c.type).toOption.getD [])
+    (b ++ st).flatMap (fun i => scanReasons D [i.1] (.recursive h [(i.1.stub, i.2)] [(i.1.stub, i.2)])) ++ Inputs.obstacles D b ++ Inputs.obstacles D' st
   | .array h i as cs off on outer =>
     (match i with
       | none => scanReasons D [] (.array h none (as.map (·.stub)) cs off (on.map (·.stub)) outer)

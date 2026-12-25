@@ -278,7 +278,7 @@ theorem Rel.rowsOf_reach {w : World} {db : Database} {out : Cells} : ∀ {q : Re
   | .values .., _, _, _, _, h, _ | .join .., _, _, _, _, h, _ | .union .., _, _, _, _, h, _ | .project .., _, _, _, _, h, _
   | .agg .., _, _, _, _, h, _ | .window .., _, _, _, _, h, _ | .unnest .., _, _, _, _, h, _ | .distinct .., _, _, _, _, h, _
   | .limit .., _, _, _, _, h, _ | .apply .., _, _, _, _, h, _ | .call .., _, _, _, _, h, _ | .rowwise .., _, _, _, _, h, _
-  | .table .., _, _, _, _, h, _ => nomatch h
+  | .table .., _, _, _, _, h, _ | .recur .., _, _, _, _, h, _ => nomatch h
 
 /-- **What a place with an expression is**, inside the query `q` whose own place is `rev` (in reverse).
 
@@ -354,6 +354,8 @@ theorem Rel.causes_places (out : Cells) (q : Rel) : ∀ (ch : Choice) (s : Site)
     exact allCauses_places (q := .rowwise f consts is n q) (fun c hc => (ih _ _ _ c hc).kid rfl) fun _ hn => nomatch hn
   case table f consts q ih =>
     exact allCauses_places (q := .table f consts q) (fun c hc => (ih _ _ _ c hc).kid rfl) fun _ hn => nomatch hn
+  case recur d b st ih _ =>
+    exact allCauses_places (q := .recur d b st) (fun c hc => (ih _ _ _ c hc).kid rfl) fun _ hn => nomatch hn
 
 end
 

@@ -36,6 +36,15 @@ theorem eraseDups_perm {α : Type} [BEq α] [LawfulBEq α] {l l' : List α} (h :
   (List.perm_ext_iff_of_nodup (nodup_eraseDups _ _ (Nat.le_refl _)) (nodup_eraseDups _ _ (Nat.le_refl _))).2 fun a => by
     rw [List.mem_eraseDups, List.mem_eraseDups]; exact h.mem_iff
 
+/-- The new rows of an iteration, for the same rows in another order. -/
+theorem _root_.Flowtract.GoogleSql.Core.Den.fresh_perm {d : Bool} {seen seen' new new' : List Row} (h : seen.Perm seen') (h' : new.Perm new') :
+    (Den.fresh d seen new).Perm (Den.fresh d seen' new') := by
+  unfold Den.fresh
+  split
+  · have e : (fun r => decide (r ∉ seen)) = fun r => decide (r ∉ seen') := funext fun r => by simp only [h.mem_iff]
+    rw [e]; exact (eraseDups_perm h').filter _
+  · exact h'
+
 theorem leftRows_perm {outer : Bool} {n : Nat} {a : Row} {l l' : List Row} (h : l.Perm l') :
     (Den.leftRows outer n a l).Perm (Den.leftRows outer n a l') := by
   unfold Den.leftRows
@@ -129,6 +138,13 @@ theorem clean_local {db : Database} : ∀ (q : Rel) {w w' : World} (ch : Choice)
     simp only [Rel.Clean, extRun_agree h, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
   | .table f consts q, _, _, ch, _, h, o => by
     simp only [Rel.Clean, tableRun, extRun_agree h, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
+  | .recur d b st, w, w', ch, s, h, o => by
+    have hb := b.den_agree db (ch.kid 0) (h.at 0) o.full
+    have hs := fun k t => st.den_agree (db.set workName t) (ch.kid (k + 1)) ((h.at 1).at k) o.full
+    have ht : ∀ i seen new, Rel.Turns w' db d b st ch s o.full i seen new ↔ Rel.Turns w db d b st ch s o.full i seen new := fun i seen new =>
+      ⟨fun a => a.agree hb.symm fun k _ t => (hs k t).symm, fun a => a.agree hb fun k _ t => hs k t⟩
+    have hc := fun i t => clean_local (db := db.set workName t) st (ch.kid (i + 1)) ((h.at 1).at i) o
+    simp only [Rel.Clean, clean_local b (ch.kid 0) (h.at 0), ht, hc]
 
 /-! ## The run -/
 
@@ -202,12 +218,107 @@ variable {w : World} {db : Database} {node : String}
 def Always (w : World) (db : Database) (q : Rel) (s : Site) (o : Row) : Prop :=
   ∀ w', w.Varies w' → ∀ ch, q.Clean w' db ch s o
 
+/-! ### The world of a recursion -/
+
+/-- The world `w1` for the base of a recursion at `s`, `g k` for its iteration `k`. -/
+def recWorld (w w1 : World) (s : Site) (g : Nat → World) : World := w.glue s fun j => if j = 0 then w1 else w.glue (s.at 1) g
+
+/-- The choices `c0` for the base, `c k` for the iteration `k`. -/
+def recChoice (c0 : Choice) (c : Nat → Choice) : Choice := .node {} fun j => match j with | 0 => c0 | j + 1 => c j
+
+theorem recWorld_parts {w w1 : World} {s : Site} {g : Nat → World} (h1 : w.Varies w1) (hg : ∀ k, w.Varies (g k)) :
+    ∀ j, w.Varies (if j = 0 then w1 else w.glue (s.at 1) g) := fun j => by
+  split
+  · exact h1
+  · exact World.glue_varies hg
+
+theorem recWorld_varies {w w1 : World} {s : Site} {g : Nat → World} (h1 : w.Varies w1) (hg : ∀ k, w.Varies (g k)) : w.Varies (recWorld w w1 s g) :=
+  World.glue_varies (recWorld_parts h1 hg)
+
+theorem recWorld_base {w w1 : World} {db : Database} {s : Site} {g : Nat → World} (h1 : w.Varies w1) (hg : ∀ k, w.Varies (g k)) (q : Rel) (ch : Choice) (o : Cells) :
+    q.den (recWorld w w1 s g) db ch (s.at 0) o = q.den w1 db ch (s.at 0) o := glue_den (recWorld_parts h1 hg) q 0 ch o
+
+theorem recWorld_agree {w w1 : World} {s : Site} {g : Nat → World} (hg : ∀ k, w.Varies (g k)) (k : Nat) :
+    (g k).Agree ((s.at 1).at k) (recWorld w w1 s g) := by
+  have a1 : (w.glue (s.at 1) g).Agree (s.at 1) (recWorld w w1 s g) :=
+    World.glue_agree (w := w) (s := s) (f := fun j => if j = 0 then w1 else w.glue (s.at 1) g) 1 (World.glue_varies hg).env
+  have a2 : (g k).Agree ((s.at 1).at k) (w.glue (s.at 1) g) := World.glue_agree k (hg k).env
+  exact ⟨(a1.at k).1.trans a2.1, fun t ht => ((a1.at k).2 t ht).trans (a2.2 t ht)⟩
+
+/-- The iterations, each in a world and with choices of its own. -/
+abbrev roundIn (st : Rel) (db : Database) (s : Site) (o : Row) (g : Nat → World) (c : Nat → Choice) : Nat → List Row → Den :=
+  fun k t => st.den (g k) (db.set workName t) (c k) ((s.at 1).at k) o.full
+
+/-- 意味: どの回をどの世界でどう選んで計算しても、到達するどの繰り返しも、上限より手前にあって、エラーに出会わないこと。 -/
+def Reached (w : World) (db : Database) (d : Bool) (b st : Rel) (s : Site) (o : Row) (w1 : World) (c0 : Choice) : Prop :=
+  ∀ g c i seen new, (∀ k, w.Varies (g k)) → Den.Turns d (b.den w1 db c0 (s.at 0) o.full) (roundIn st db s o g c) i seen new → new ≠ [] →
+    i + 2 < iterationLimit ∧ st.Clean (g i) (db.set workName new) (c i) ((s.at 1).at i) o
+
+/-- A state with a world of its own for each iteration is a state in one world. -/
+theorem turns_glued {w w1 : World} {db : Database} {d : Bool} {b st : Rel} {s : Site} {o : Row} {c0 : Choice} {g : Nat → World} {c : Nat → Choice}
+    (h1 : w.Varies w1) (hg : ∀ k, w.Varies (g k)) {i : Nat} {seen new : List Row}
+    (h : Den.Turns d (b.den w1 db c0 (s.at 0) o.full) (roundIn st db s o g c) i seen new) :
+    Rel.Turns (recWorld w w1 s g) db d b st (recChoice c0 c) s o.full i seen new :=
+  Den.Turns.agree h (recWorld_base h1 hg b c0 o.full) fun k _ t => st.den_agree (db.set workName t) (c k) (recWorld_agree hg k) o.full
+
+theorem reached_of_always {w w1 : World} {db : Database} {d : Bool} {b st : Rel} {s : Site} {o : Row} {c0 : Choice}
+    (H : Always w db (.recur d b st) s o) (h1 : w.Varies w1) : Reached w db d b st s o w1 c0 := fun _ c i seen new hg ht hn =>
+  have h := (H _ (recWorld_varies h1 hg) (recChoice c0 c)).2 i seen new (turns_glued h1 hg ht) hn
+  ⟨h.1, (clean_local st (c i) (recWorld_agree hg i) o).1 h.2⟩
+
+/-- `f` with another value at `i`. -/
+def upd {α : Type} (f : Nat → α) (i : Nat) (a : α) (k : Nat) : α := if k = i then a else f k
+
+theorem upd_varies {w w2 : World} {g : Nat → World} (hg : ∀ k, w.Varies (g k)) (h : w.Varies w2) (i : Nat) : ∀ k, w.Varies (upd g i w2 k) :=
+  fun k => by
+    unfold upd; split
+    · exact h
+    · exact hg k
+
+/-- Another world and other choices for iteration `i` do not change the state it starts with. -/
+theorem turns_upd {db : Database} {d : Bool} {st : Rel} {s : Site} {o : Row} {B : Den} {g : Nat → World} {c : Nat → Choice} {i : Nat}
+    {seen new : List Row} (h : Den.Turns d B (roundIn st db s o g c) i seen new) (w2 : World) (c2 : Choice) :
+    Den.Turns d B (roundIn st db s o (upd g i w2) (upd c i c2)) i seen new :=
+  h.agree rfl fun k hk t => by simp only [roundIn, upd, ite_eq_right (Nat.ne_of_lt hk)]
+
+theorem always_step {w w1 : World} {db : Database} {d : Bool} {b st : Rel} {s : Site} {o : Row} {c0 : Choice} (HR : Reached w db d b st s o w1 c0)
+    {g : Nat → World} {c : Nat → Choice} (hg : ∀ k, w.Varies (g k)) {i : Nat} {seen new : List Row}
+    (h : Den.Turns d (b.den w1 db c0 (s.at 0) o.full) (roundIn st db s o g c) i seen new) (hn : new ≠ []) :
+    Always w (db.set workName new) st ((s.at 1).at i) o := fun w2 hv c2 => by
+  have := (HR _ _ i seen new (upd_varies hg hv i) (turns_upd h w2 c2) hn).2
+  simpa only [upd, ↓reduceIte] using this
+
+/-- **Every state the documented iterations may reach is reached by a run**, up to the order of the rows. `IH`: the same for one
+iteration (`doc_run` for the recursive part). -/
+theorem loopAt_run {w w1 : World} {db : Database} {node : String} {d : Bool} {b st : Rel} {s : Site} {o : Row} {c0 : Choice}
+    (HR : Reached w db d b st s o w1 c0)
+    (IH : ∀ (i : Nat) (new : Table) (u : Table), Always w (db.set workName new) st ((s.at 1).at i) o →
+      st.Doc w (db.set workName new : Database) node o u →
+      ∃ w2 c2, w.Varies w2 ∧ (st.den w2 (db.set workName new) c2 ((s.at 1).at i) o.full).rows.Perm u)
+    {j i : Nat} {x y seen new : List Row} (h : Den.LoopAt d (fun a u => st.Doc w ((db : Source).bind a) node o u) j x y i seen new) :
+    ∀ {g : Nat → World} {c : Nat → Choice} {seen' new' : List Row}, (∀ k, w.Varies (g k)) → seen'.Perm seen → new'.Perm new →
+      Den.Turns d (b.den w1 db c0 (s.at 0) o.full) (roundIn st db s o g c) i seen' new' →
+      ∃ g' c' x' y', (∀ k, w.Varies (g' k)) ∧ x'.Perm x ∧ y'.Perm y ∧
+        Den.Turns d (b.den w1 db c0 (s.at 0) o.full) (roundIn st db s o g' c') j x' y' := by
+  induction h with
+  | here => exact fun hg h1 h2 ht => ⟨_, _, _, _, hg, h1, h2, ht⟩
+  | @next i seen new u hn hs _ ih =>
+    intro g c seen' new' hg h1 h2 ht
+    have hn' : new' ≠ [] := fun e => hn (by subst e; exact h2.symm.eq_nil)
+    have hA := always_step HR hg ht hn'
+    obtain ⟨w2, c2, hv, hp⟩ := IH i new' u hA ((Rel.doc_alike st (fun n _ => Source.set_gives h2 n) o u).2 hs)
+    have ht' := turns_upd ht w2 c2
+    have ho : (roundIn st db s o (upd g i w2) (upd c i c2) i new').ok = true := by
+      simpa only [roundIn, upd, ↓reduceIte] using st.clean_ok (hA w2 hv c2)
+    have hp' : (roundIn st db s o (upd g i w2) (upd c i c2) i new').rows.Perm u := by simpa only [roundIn, upd, ↓reduceIte] using hp
+    exact ih (upd_varies hg hv i) (h1.append (Den.fresh_perm h1 hp')) (Den.fresh_perm h1 hp') ⟨ht'.1, ht'.2.snoc hn' ho⟩
+
 /-- **Every table the documented evaluation permits is the result of a run of the core**, in a
 world that keeps the same contracts, if the query meets no error as it is written.
 
 意味: 書かれたとおりの評価が許すテーブルは、どれも、同じ契約に従うある世界での、中核の実行の結果である。中核の意味は、
 文書が許す結果を落としていない。 -/
-theorem doc_run : ∀ (q : Rel) {s : Site} {o : Row} {t : Table}, s.node = node →
+theorem doc_run {db : Database} : ∀ (q : Rel) {s : Site} {o : Row} {t : Table}, s.node = node →
     Always w db q s o → q.Doc w db node o t → ∃ w' ch, w.Varies w' ∧ (q.den w' db ch s o.full).rows.Perm t
   | .scan n, s, o, t, _, _, h => by
     obtain ⟨u, hu, hp⟩ := h
@@ -434,5 +545,18 @@ theorem doc_run : ∀ (q : Rel) {s : Site} {o : Row} {t : Table}, s.node = node 
     simp only [tableRun, extRun, glue_ext, Nat.one_ne_zero, ↓reduceIte, World.move_ext (σ := fun _ => s') (i := 0) (h3.trans hs.symm : s'.node = (s.at 1).node)]
     simp only [Choice.here, Choice.kid, e, h4]
     exact hp
+  | .recur d b st, s, o, t, hs, H, h => by
+    obtain ⟨u, hu, v, hl, hp⟩ := h
+    have Hb : Always w db b (s.at 0) o := fun w' hv ch => (H w' hv (.node {} fun _ => ch)).1
+    obtain ⟨w1, c0, hv1, h1⟩ := doc_run b (s := s.at 0) hs Hb hu
+    obtain ⟨j, hj⟩ := hl.last 0
+    obtain ⟨g, c, x, y, hg, hx, hy, hT⟩ := loopAt_run (reached_of_always (c0 := c0) H hv1)
+      (fun i new u hA hd => doc_run (db := db.set workName new) st (s := (s.at 1).at i) hs hA hd) hj (g := fun _ => w) (c := fun _ => .plain)
+      (fun _ => .refl w) (Den.fresh_perm (.refl []) h1) (Den.fresh_perm (.refl []) h1) ⟨b.clean_ok (Hb w1 hv1 c0), .here⟩
+    cases hy.eq_nil
+    have hk := (Rel.recur d b st).clean_ok (H _ (recWorld_varies (s := s) hv1 hg) (recChoice c0 c))
+    have e : ((Rel.recur d b st).den (recWorld w w1 s g) db (recChoice c0 c) s o.full).rows = x := by
+      rw [Rel.den] at hk ⊢; exact Den.recur_end hk (turns_glued hv1 hg hT)
+    exact ⟨_, _, recWorld_varies hv1 hg, by rw [e]; exact hx.trans hp⟩
 
 end Flowtract.GoogleSql.Tree

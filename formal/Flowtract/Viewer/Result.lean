@@ -110,7 +110,7 @@ def sqlDifferences (sr : Json) : List (Nat × Option (String × String × String
 def placeWord : String → String
   | "scan" => "テーブルの読み取り" | "values" => "書かれた行の並び" | "filter" => "行の条件（WHERE、HAVING、QUALIFY、または結合条件の片側についての部分）"
   | "project" => "SELECT の列の計算" | "join" => "結合の条件" | "aggregate" => "グループ化と集計" | "window" => "ウィンドウ関数" | "unnest" => "UNNEST"
-  | "union" => "UNION ALL" | "distinct" => "重複の除去（DISTINCT）" | "limit" => "ORDER BY と LIMIT" | "subquery" => "式の中の副問合せ"
+  | "union" => "UNION ALL" | "distinct" => "重複の除去（DISTINCT）" | "limit" => "ORDER BY と LIMIT" | "recursion" => "再帰の問い合わせ（WITH RECURSIVE）" | "subquery" => "式の中の副問合せ"
   | "externalCall" => "外部の処理の呼び出し" | w => w
 
 /-- The step of the SQL a cause names. -/

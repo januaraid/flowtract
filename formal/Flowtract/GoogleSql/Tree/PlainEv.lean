@@ -92,6 +92,8 @@ theorem Scan.plain_same : ∀ (s : Scan) {x x' : Ctx}, Ctx.Same (meaning D w nod
     ⟨h1.head, fun o res => (h1.ev o res).trans (plainOn_ev hd _ _ es off _ out res)⟩
   | .withs hd es q, _, _, h => withs_same hd fun o => Scan.plain_same q (Entries.plain_same es h o)
   | .withRef hd n, _, _, h => withRef_same hd n h
+  | .recursive hd b st, _, _, h => recursive_same hd (Inputs.plain_same b h) fun rows => Inputs.plain_same st (h.bind rows)
+  | .recursiveRef hd, _, _, h => recursiveRef_same hd h.1
   | .tvf hd n a rs out as is sig, _, _, h => tvf_same hd n a rs out is sig (TvfArgs.plain_same as h)
   | .pivot hd i ks calls t vs cs, _, _, h =>
     have h1 := pivot_same hd cs (Scan.plain_same i h) (Computed.plain_same ks h) (Calls.plain_same calls h) (Expr.plain_same t h) (Exprs.plain_same vs h)

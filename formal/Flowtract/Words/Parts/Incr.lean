@@ -45,7 +45,7 @@ reading_phrase incrStored {U : Type} (F : Translate.FullTables U) : "{F}を、�
 
 reading_phrase incrEvery (n : String) (x : Tree.Stage) : "ノード{n}の処理{x}の、どの場合の文も並べたもの" := Tree.Stage.every n x
 reading_phrase incrHides (es : Tree.Stages) (m : String) : "{es}のどれかのノードの途中の内容の名前が{m}であるかどうか" note "そのノードの結果の名前は、途中の内容の名前に含めない。" := Tree.Stages.hides es m
-reading_phrase incrApart (es : Tree.Stages) : "{es}のどの文も、ほかのノードの途中の内容を読まないかどうか" := Tree.Stages.apart es
+reading_phrase incrApart (es : Tree.Stages) : "{es}のどの文も、ほかのノードの途中の内容を読まず、再帰の作業テーブルの名前を持つ途中の内容も無いかどうか" := Tree.Stages.apart es
 reading_phrase incrMadeAs (n : String) (own : Tree.ScopeTable) (c : List Tree.Node) :
     "作成の文{c}がテーブル{n}を、{own}の列の型で作るかどうか" := Translate.madeAs n own c
 

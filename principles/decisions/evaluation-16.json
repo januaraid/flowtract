@@ -338,6 +338,10 @@
      "is": true,
      "why": "前提が 1 つ増える"
     },
+    "exemptsHard": {
+     "is": false,
+     "why": "検証対象の処理を、外部の入力や契約に変えるものではない（質問ができた後に、事項の文を読んで足した答え）"
+    },
     "hidesFault": {
      "is": false
     },
@@ -789,6 +793,10 @@
     "narrowsRange": {
      "is": false,
      "why": "前提は増えない"
+    },
+    "exemptsHard": {
+     "is": false,
+     "why": "検証対象の処理を、外部の入力や契約に変えるものではない（質問ができた後に、事項の文を読んで足した答え）"
     },
     "hidesFault": {
      "is": false,

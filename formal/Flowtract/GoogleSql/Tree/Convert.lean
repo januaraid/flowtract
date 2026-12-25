@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Tree.Table
 import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Tree.Read
@@ -54,12 +55,17 @@ structure Plan where
   cols : List Col
 
 /-- What the conversion knows about the project. `models`: the name and the number of a model in the answer, and
-the declared name of the model. -/
+the declared name of the model. `inner`: inside the recursive part of a query. -/
 structure Decls where
   tables : String → Option Layout
   externs : List Extern := []
   contracts : List Contract := []
   models : List (String × Int × String) := []
+  inner : Bool := false
+
+/-- 意味: 再帰する問い合わせの、自分自身を読む部分から見える宣言。作業テーブルが、型 `ts` の列を持つ表として加わる。 -/
+def Decls.bind (D : Decls) (ts : List SqlType) : Decls :=
+  { D with tables := fun n => if n = Core.workName then some ⟨[], ts, (List.range ts.length).map some⟩ else D.tables n, inner := true }
 
 def Decls.core (D : Decls) : Core.Decls := ⟨fun n => (D.tables n).map (·.types), D.contracts⟩
 
@@ -371,8 +377,8 @@ def orderExprs (o : Outer) (cur : Slots) (is : List OrderItem) : V (List (Core.E
 
 /-- A constant argument: of LIMIT, or an option of a table function. -/
 def countOf : Expr → V Nat
-  | .lit _ (.int k) _ _ => if 0 ≤ k then .ok k.toNat else refuse (.value "ResolvedLimitOffsetScan" "limit" "a negative number" "a constant")
-  | _ => refuse (.value "ResolvedLimitOffsetScan" "limit" "an expression" "a constant")
+  | .lit _ (.int k) _ _ => if 0 ≤ k then .ok k.toNat else refuse (.value "ResolvedLimitOffsetScan" "limit" "a negative number" "an integer literal; BigQuery itself accepts no other expression than a parameter there")
+  | _ => refuse (.value "ResolvedLimitOffsetScan" "limit" "an expression" "an integer literal; BigQuery itself accepts no other expression than a parameter there")
 
 /-- The rows LIMIT and OFFSET take.
 
@@ -771,7 +777,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
       let cur := (slots q.cols ++ hs.map fun _ => none) ++ [some c, off]
       let p ← Cond.conv D W o cur outer on
       checked D o (← pick cur h.cols (arrayRel e outer (hoist hs q.cols.length q.rel) p))
-    | _, _ => refuse (.value "ResolvedArrayScan" "array_expr_list" "several arrays" "one array")
+    | _, _ => refuse (.value "ResolvedArrayScan" "array_expr_list" "several arrays" "one array; BigQuery itself does not accept several")
   -- written with other scans, where that is possible (`Tree.Plain`)
   | .pivot .. => refuse (.value "ResolvedPivotScan" "pivot_expr_list" "a call or a column of this form" "calls without HAVING, over columns with value semantics")
   | .unpivot .. => refuse (.value "ResolvedUnpivotScan" "unpivot_arg_list" "columns of this form" "columns with value semantics")
@@ -786,6 +792,26 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let W' ← Entries.conv D W es
     let p ← q.conv D W' o
     if p.cols = h.cols then .ok p else bad "ResolvedWithScan" "other columns than its query"
+  | .recursive h b st => do
+    if D.inner then refuse (.value "ResolvedRecursiveScan" "recursive_term" "a recursion inside a recursion" "one recursion")
+    if W.any fun e => e.2.rel.tables.contains Core.workName then bad "ResolvedRecursiveScan" "a query of WITH that reads the working table"
+    if !distinctIds h.cols then bad "ResolvedRecursiveScan" "an id occurs twice"
+    if h.cols.length ≠ h.all.length then
+      refuse (.value "ResolvedRecursiveScan" "column_list" "a column of a type without value semantics" "columns with value semantics")
+    if (b ++ st).any fun i => (kept i.2).length ≠ h.cols.length then bad "ResolvedRecursiveScan" "a term with another number of columns"
+    let ts ← h.cols.mapM fun c => sqlType c.type
+    let p ← unionAll (← Inputs.conv D W o b)
+    let q ← unionAll (← Inputs.conv (D.bind ts) W o st)
+    checked D o ⟨.recur false p q, h.cols⟩
+  | .recursiveRef h => do
+    let l ← orRefuse (.inconsistent "ResolvedRecursiveRefScan" "outside of a recursive term") (D.tables Core.workName)
+    if !distinctIds h.cols then bad "ResolvedRecursiveRefScan" "an id occurs twice"
+    if h.cols.length ≠ (h.at (List.range h.all.length)).length then bad "ResolvedRecursiveRefScan" "column lists of different lengths"
+    if h.all.length ≠ l.types.length then bad "ResolvedRecursiveRefScan" "another number of columns than the recursive query"
+    let ps ← (h.at (List.range h.all.length)).mapM fun i => match l.pos[i]? with
+      | some (some p) => .ok p
+      | _ => bad "ResolvedRecursiveRefScan" "a column the recursive query does not have"
+    checked D o ⟨if ps = List.range l.types.length then .scan Core.workName else .project (ps.map .col) (.scan Core.workName), h.cols⟩
   | .withRef h n => do
     let p ← orRefuse (.inconsistent "ResolvedWithRefScan" s!"{n} is not defined") (W.lookup n)
     if !distinctIds h.cols then bad "ResolvedWithRefScan" "an id occurs twice"
@@ -817,7 +843,10 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
       let p ← pick (slots q.cols) h'.cols (.limit os n q.rel)
       checked D o (← pick (slots p.cols) h.cols p.rel)
     | i => do
-      if i.head.ordered then refuse (.value "ResolvedLimitOffsetScan" "input_scan" "an ordered scan" "ORDER BY directly below LIMIT")
+      if i.head.ordered then do
+        let r ← i.sorted D W o
+        checked D o (← pick r.cur h.cols (.limit r.order n r.rel))
+      else
       let q ← i.conv D W o
       checked D o (← pick (slots q.cols) h.cols (.limit [] n q.rel))
 
@@ -841,7 +870,7 @@ def Scan.sorted (D : Decls) (W : Withs) (o : Outer) : Scan → V OrderedPlan
     .ok ⟨shown h.cols (r.cur ++ slots (cs.map (·.1))),
       .project ((List.range r.cur.length).map .col ++ es) (hoist hs r.cur.length r.rel), r.order⟩
   | .singleRow _ | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .keyed .. | .pivot .. | .unpivot .. | .sample .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef ..
-  | .tvf .. =>
+  | .recursive .. | .recursiveRef _ | .tvf .. =>
     refuse (.value "ResolvedSubqueryExpr" "subquery" "an ordered query of another form" "ORDER BY, with LIMIT and computed columns above it")
 
 /-- The condition of a join, with what has to be evaluated before it. -/

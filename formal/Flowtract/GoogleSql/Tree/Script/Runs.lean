@@ -56,13 +56,13 @@ variable {T : Tables} {M : String → Meaning} {p q : String → Bool} {its its'
 
 theorem SameReads.symm (h : SameReads T p its its') : SameReads T p its' its := fun n hn => ⟨fun M r => ((h n hn).1 M r).symm, fun M r => ((h n hn).2 M r).symm⟩
 
-theorem SameReads.written (h : SameReads T p its its') {m : Meaning} {s : Stmt} (hs : s.scan.only p = true) {r} : Written T m its s r ↔ Written T m its' s r := by
+theorem SameReads.written (h : SameReads T p its its') (hw : p Core.workName = true) {m : Meaning} {s : Stmt} (hs : s.scan.only p = true) {r} : Written T m its s r ↔ Written T m its' s r := by
   have e : ∀ res, Stmt.Ev m (seen T m its) s res ↔ Stmt.Ev m (seen T m its') s res := fun res => by
-    have := Stmt.ev_rename (M := m) (σ := id) (τ := id) (res := res) (fun n hn r => (h n hn).1 m r) (fun _ _ => rfl) hs
+    have := Stmt.ev_rename (M := m) (σ := id) (τ := id) (res := res) ⟨fun n hn r => (h n hn).1 m r, hw, rfl⟩ (fun _ _ => rfl) hs
     simpa only [Stmt.rename, Scan.rename_id] using this
   simp only [Written, e]
 
-theorem SameReads.push (h : SameReads T p its its') {n : String} {i : Item} (hi : ∀ s, i = .view s → s.scan.only p = true) :
+theorem SameReads.push (h : SameReads T p its its') (hw : p Core.workName = true) {n : String} {i : Item} (hi : ∀ s, i = .view s → s.scan.only p = true) :
     SameReads T p ((n, i) :: its) ((n, i) :: its') := by
   intro m hm
   simp only [seen, Content]
@@ -71,8 +71,8 @@ theorem SameReads.push (h : SameReads T p its its') {n : String} {i : Item} (hi 
     cases i with
     | table => exact ⟨fun _ _ => .rfl, fun _ _ => .rfl⟩
     | view s =>
-      refine ⟨fun M r => exists_congr fun res => and_congr_left fun _ => ?_, fun M r => h.written (hi s rfl)⟩
-      have := Stmt.ev_rename (M := M) (σ := id) (τ := id) (res := res) (fun n hn r => (h n hn).1 M r) (fun _ _ => rfl) (hi s rfl)
+      refine ⟨fun M r => exists_congr fun res => and_congr_left fun _ => ?_, fun M r => h.written hw (hi s rfl)⟩
+      have := Stmt.ev_rename (M := M) (σ := id) (τ := id) (res := res) ⟨fun n hn r => (h n hn).1 M r, hw, rfl⟩ (fun _ _ => rfl) (hi s rfl)
       simpa only [Stmt.rename, Scan.rename_id] using this
   · simp only [ite_eq_right e]; exact h m hm
 
@@ -108,7 +108,7 @@ theorem SameReads.fresh (h : SameReads T p its its') (h1 : ∀ n, q n = true →
     exact ⟨fun M r => ((a M).1 r).trans ((b M).1 r).symm, fun M r => ((a M).2 r).trans ((b M).2 r).symm⟩
 
 /-- The same statements do the same on both, and add the same. -/
-theorem SameReads.nodes : ∀ {ns : List Node} {its its' : List (String × Item)} {res}, SameReads T p its its' → (∀ y ∈ ns, y.stmt.scan.only p = true) →
+theorem SameReads.nodes (hw : p Core.workName = true) : ∀ {ns : List Node} {its its' : List (String × Item)} {res}, SameReads T p its its' → (∀ y ∈ ns, y.stmt.scan.only p = true) →
     Nodes.Ev T M its ns res →
     (∀ i, res = .ok i → ∃ extra, i = extra ++ its ∧ Nodes.Ev T M its' ns (.ok (extra ++ its')) ∧ SameReads T p i (extra ++ its') ∧
       extra.map (·.1) = (ns.map (·.name)).reverse) ∧
@@ -123,14 +123,14 @@ theorem SameReads.nodes : ∀ {ns : List Node} {its its' : List (String × Item)
         (∀ i, res = .ok i → ∃ extra, i = extra ++ its ∧ Nodes.Ev T M its' (y :: ns) (.ok (extra ++ its')) ∧ SameReads T p i (extra ++ its') ∧
           extra.map (·.1) = ((y :: ns).map (·.name)).reverse) ∧ (∀ e, res = .error e → Nodes.Ev T M its' (y :: ns) (.error e)) := by
       intro i h2 h3 back
-      obtain ⟨a, b⟩ := SameReads.nodes h2 hs' h3
+      obtain ⟨a, b⟩ := SameReads.nodes hw h2 hs' h3
       refine ⟨fun j e => ?_, fun e he => back (b e he)⟩
       obtain ⟨extra, rfl, h4, h5, h6⟩ := a j e
       exact ⟨extra ++ [(y.name, i)], by simp, by simpa using back h4, by simpa using h5, by simp [h6]⟩
     cases h1 with
-    | view h2 => exact next (h.push fun s e => by cases e; exact hs _ List.mem_cons_self) h2 .view
-    | table h2 h3 => exact next (h.push fun _ e => by cases e) h3 (.table ((h.written (hs _ List.mem_cons_self)).1 h2))
-    | fail h2 => exact ⟨nofun, fun e he => by cases he; exact .fail ((h.written (hs _ List.mem_cons_self)).1 h2)⟩
+    | view h2 => exact next (h.push hw fun s e => by cases e; exact hs _ List.mem_cons_self) h2 .view
+    | table h2 h3 => exact next (h.push hw fun _ e => by cases e) h3 (.table ((h.written hw (hs _ List.mem_cons_self)).1 h2))
+    | fail h2 => exact ⟨nofun, fun e he => by cases he; exact .fail ((h.written hw (hs _ List.mem_cons_self)).1 h2)⟩
 
 end
 
@@ -165,7 +165,7 @@ structure Piece.Apart (T : Tables) (hidden : String → Bool) (x : Piece) : Prop
 variable {T : Tables} {M : String → Meaning} {hidden : String → Bool}
 
 /-- One step: the nodes on their state, the statements on theirs. -/
-theorem works_nodes_from (hP : ∀ n, Helpers (M n)) : ∀ {xs : List Piece} {its its' : List (String × Item)}, (∀ x ∈ xs, x.Apart T hidden) →
+theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName = false) : ∀ {xs : List Piece} {its its' : List (String × Item)}, (∀ x ∈ xs, x.Apart T hidden) →
     (xs.flatMap (·.names)).Nodup → (∀ n ∈ xs.flatMap (·.names), n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) → SameReads T (!hidden ·) its its' →
     (∀ i, Nodes.Ev T M its (xs.flatMap (·.nodes)) (.ok i) → ∃ i', Works.Ev T M its' (xs.map (·.work)) (.ok i') ∧ SameReads T (!hidden ·) i i') ∧
     (∀ i', Works.Ev T M its' (xs.map (·.work)) (.ok i') → ∃ i, Nodes.Ev T M its (xs.flatMap (·.nodes)) (.ok i) ∧ SameReads T (!hidden ·) i i') ∧
@@ -200,10 +200,11 @@ theorem works_nodes_from (hP : ∀ n, Helpers (M n)) : ∀ {xs : List Piece} {it
       fun h n hm => h n (by simp only [hm, Bool.true_or])
     have ih := fun {i1 i1' : List (String × Item)} (h1 : ∃ e, i1 = e ++ its ∧ ∀ n ∈ e.map (·.1), n ∈ names)
       (h2 : ∃ e, i1' = e ++ its' ∧ ∀ n ∈ e.map (·.1), n ∈ names) (h3 : SameReads T (!hidden ·) i1 i1') =>
-        works_nodes_from hP (fun y hy => hx y (List.mem_cons_of_mem _ hy)) hn2 (cons h1 h2) h3
+        works_nodes_from hP hw (fun y hy => hx y (List.mem_cons_of_mem _ hy)) hn2 (cons h1 h2) h3
     simp only [List.flatMap_cons, List.map_cons]
-    have forth := fun {res} => hq.nodes (M := M) (ns := ns) (res := res) hX.reads
-    have back := fun {res} => hq.symm.nodes (M := M) (ns := ns) (res := res) hX.reads
+    have hw' : (!hidden Core.workName || names.contains Core.workName) = true := by rw [hw]; rfl
+    have forth := fun {res} => SameReads.nodes hw' hq (M := M) (ns := ns) (res := res) hX.reads
+    have back := fun {res} => SameReads.nodes hw' hq.symm (M := M) (ns := ns) (res := res) hX.reads
     have hT : Turned T own ns w := hX.turned
     cases hT with
     | query =>
@@ -303,14 +304,14 @@ theorem works_nodes_from (hP : ∀ n, Helpers (M n)) : ∀ {xs : List Piece} {it
 変数:
 * `T` — 外部のテーブルの内容
 * `M` — 名前ごとの、関数の意味
-* `hidden` — スクリプトの途中の名前
+* `hidden` — スクリプトの途中の名前。再帰の作業テーブルの名前は、含まない
 * `xs` — ノードごとの、問い合わせかスクリプトと、それを直したノード
 * `target` — 対象の名前 -/
 theorem works_nodes (hP : ∀ n, Helpers (M n)) {xs : List Piece} (hx : ∀ x ∈ xs, x.Apart T hidden) (hn : (xs.flatMap (·.names)).Nodup) {target : String}
-    (ht : hidden target = false) :
+    (ht : hidden target = false) (hw : hidden Core.workName = false) :
     (∀ rows, Pipeline.Ev T M (xs.flatMap (·.nodes)) target (.ok rows) ↔ Works.Leaves T M (xs.map (·.work)) target (.ok rows)) ∧
     ((∃ e, Pipeline.Ev T M (xs.flatMap (·.nodes)) target (.error e)) ↔ ∃ e, Works.Leaves T M (xs.map (·.work)) target (.error e)) := by
-  obtain ⟨a, b, c⟩ := works_nodes_from hP (its := []) (its' := []) hx hn (fun _ _ => ⟨nofun, nofun⟩) (fun _ _ => ⟨fun _ _ => .rfl, fun _ _ => .rfl⟩)
+  obtain ⟨a, b, c⟩ := works_nodes_from hP hw (its := []) (its' := []) hx hn (fun _ _ => ⟨nofun, nofun⟩) (fun _ _ => ⟨fun _ _ => .rfl, fun _ _ => .rfl⟩)
   have ht : (!hidden target) = true := by rw [ht]; rfl
   have forth : ∀ {i r}, Nodes.Ev T M [] (xs.flatMap (·.nodes)) (.ok i) → Content T (M target) i target r → Works.Leaves T M (xs.map (·.work)) target r := fun h1 h2 =>
     let ⟨_, h3, h4⟩ := a _ h1

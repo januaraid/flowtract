@@ -26,13 +26,12 @@ reading_phrase constTokenQuoted (b : List Char) : "引用符の中身{b}" := Tre
 reading_phrase constTokenWordOf (w : String) : "大文字にした語{w}" note "逆引用符の中の名前も、語として扱う。" := Tree.Token.word w
 reading_phrase constTokenSign (c : Char) : "記号の 1 文字{c}" := Tree.Token.sign c
 reading_phrase constLettersOf (n : Nat) (s : List Char) : "文字の並び{s}の中の英字の語を、大文字にした一覧（調べる手数の上限：{n}）" := Tree.lettersOf n s
-reading_phrase constHarmless (b : List Char) : "引用符の中身{b}が、UTC のほかの時間帯の名前を含む日時ではありえないと見分けられるかどうか"
-  note "終わりの Etc/UTC は、除いて調べる。真になるのは、数字と日時の区切りのほかに T、Z、UTC、UNBOUNDED、NULL の語だけを使うとき、または、日付の始まり方をしていないとき。" := Tree.harmless b
+reading_phrase constHarmless (b : List Char) : "引用符の中身{b}が、UTC と 1952 年以後の Asia/Tokyo のほかの時間帯の名前を含む日時ではありえないと見分けられるかどうか"
+  note "終わりの Etc/UTC と、1952 年以後の年に付いた Asia/Tokyo は、除いて調べる。真になるのは、数字と日時の区切りのほかに T、Z、UTC、UNBOUNDED、NULL の語だけを使うとき、または、日付の始まり方をしていないとき。" := Tree.harmless b
 reading_phrase constTimeWords : "日付と時刻に関わる語の一覧（DATE、TIME、DATETIME、TIMESTAMP、RANGE、ZONE）" := Tree.timeWords
 reading_phrase constEnumsIn (m : Proto.Msg) : "{m}の中の選択肢の名前の一覧（どの深さにあるものも含む）" := Tree.enumsIn m
 reading_phrase constEnumsInFields (fs : List (String × List Proto.Val)) : "フィールドの並び{fs}の中の選択肢の名前の一覧（どの深さにあるものも含む）" := Tree.enumsInF fs
 reading_phrase constEnumsInValues (vs : List Proto.Val) : "フィールドの値の並び{vs}の中の選択肢の名前の一覧（どの深さにあるものも含む）" := Tree.enumsInV vs
-reading_phrase constDatetimeLiteral (l : Proto.Msg) : "定数{l}の型のどこかに DATETIME があるかどうか" := Tree.datetimeLiteral l
 
 /-! ## GoogleSql/Tree/Convert.lean -/
 
