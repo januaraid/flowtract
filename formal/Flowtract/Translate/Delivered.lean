@@ -2,7 +2,8 @@ import Flowtract.GoogleSql.Core.ClockUse
 import Flowtract.Adapter
 import Flowtract.Schema.Json
 import Flowtract.Schema.Nested
-import Flowtract.GoogleSql.Core.Paths
+import Flowtract.GoogleSql.Core.ViewSizes
+import Flowtract.GoogleSql.Tree.ConvViews
 import Flowtract.GoogleSql.Tree.Script.Apart
 import Flowtract.GoogleSql.Analyzer.Pinned
 import Flowtract.Translate.Document
@@ -330,7 +331,7 @@ theorem SameData.aggs (os ts : List SqlType) : ∀ l, Core.aggTypes? D os ts l =
 end
 
 theorem SameData.set {D D' : Core.Decls} (h : SameData D D') (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
-  ⟨by simp [Core.Decls.set, h.tables], h.contracts⟩
+  ⟨congrArg (fun (T : String → Option (List SqlType)) m => @ite _ (m = n) (Core.nameEq m n) (some cols) (T m)) h.tables, h.contracts⟩
 
 theorem SameData.type {D D' : Core.Decls} (h : SameData D D') : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
   | .scan n, _ => by simp [Rel.type?, h.tables]
@@ -493,7 +494,7 @@ def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract 
 
 /-- The declarations of the goals. `all`: the constant the project names for its contracts. -/
 def decls (d : Delivered) (all : List Core.Contract) : GoogleSql.Core.Decls where
-  tables n := (d.inputs.find? (·.table = n)).map fun t => (modelColumns t).map (·.2)
+  tables n := (d.inputs.find? (fun t => @decide (t.table = n) (Core.nameEq _ _))).map fun t => (modelColumns t).map (·.2)
   contracts := d.contractsOf all
 
 def required (d : Delivered) (n : String) : List Nat := ((d.inputs.find? (·.table = n)).map requiredColumns).getD []
@@ -590,6 +591,32 @@ def premises (d : Delivered) : List (SizeKind × List String) :=
 /-- 意味: 現在の日付か時刻を使う文を持つノード。1 つも無ければ、実行の時点についての前提は生成しない。 -/
 def clockNodes (d : Delivered) : List String := ((d.stages.clocked d.target).map (·.1)).eraseDups
 
+/-- `premises`, with every view looked at once (`Core.Stages.nodeKinds`). -/
+def premisesBy (d : Delivered) : List (SizeKind × List String) :=
+  let kinds := Stages.nodeKinds [] d.stages
+  (d.stages.sizesBy d.target).map fun k => (k, if d.onlyViews then [d.target] else (kinds.filter (·.2.contains k)).map (·.1))
+
+theorem measured_kinds (k : SizeKind) : ∀ (es : Stages) {vs : Views} {ks : Core.ViewKinds}, vs.Measure ks →
+    ((Stages.nodeKinds ks es).filter (·.2.contains k)).map (·.1) = ((measured vs es).filter (·.2.contains k)).map (·.1)
+  | [], _, _, _ => rfl
+  | (n, .view q _) :: rest, _, _, h => measured_kinds k rest (h.cons n q)
+  | (n, .table q _) :: rest, vs, ks, h => by
+    have he : ((q.kinds ks).contains k) = (((vs.plan q).push []).sizes.contains k) := by
+      rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]; exact (Core.Rel.placed_kinds h q).symm
+    simp only [Stages.nodeKinds, measured, List.filter_cons, he]
+    split <;> simp only [List.map_cons, measured_kinds k rest h]
+  | (n, .script s _) :: rest, vs, ks, h | (n, .update _) :: rest, vs, ks, h => by
+    simp only [Stages.nodeKinds, measured, List.filter_cons, Bool.eq_iff_iff.2 (List.contains_iff_mem.trans ((Stages.mem_segmentKinds h _ k).trans List.contains_iff_mem.symm))]
+    split <;> simp only [List.map_cons, measured_kinds k rest h]
+
+/-- 題名: どのビューも 1 回だけ調べて求めた、生成する前提の一覧は、定義どおりの一覧と同じである -/
+@[csimp] theorem premises_eq_by : @premises = @premisesBy := by
+  funext d
+  unfold premises premisesBy sizes
+  rw [Stages.sizes_eq_by]
+  dsimp only
+  simp only [measured_kinds _ d.stages .nil]
+
 /-- 題名: 挙げる環境の前提の種類は、証明の対象に入る前提の種類と同じである
 
 The premises listed are exactly those of the goal.
@@ -616,8 +643,8 @@ theorem premises_origin (d : Delivered) : ∀ p ∈ d.premises, p.2 ≠ [] := by
       · rename_i hs
         have hv : ((d.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)) = false := by simpa [onlyViews, hs] using h
         rw [Closure.sizes, hv] at hk
-        exact Stages.sizes_closure _ _ k (List.mem_eraseDups.1 hk)
-      · exact List.mem_eraseDups.1 hk
+        exact Stages.sizes_closure _ _ k (SizeKind.mem_among.1 hk)
+      · exact SizeKind.mem_among.1 hk
     rw [← measured_sizes, List.mem_flatMap] at hk
     obtain ⟨x, hx, hkx⟩ := hk
     have : x.1 ∈ ((measured [] d.stages).filter (·.2.contains k)).map (·.1) :=

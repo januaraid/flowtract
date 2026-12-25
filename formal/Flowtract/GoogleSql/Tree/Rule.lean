@@ -51,6 +51,8 @@ inductive ReadRefusal where
   | types (operation : String)
   /-- A call of a table function with other input columns or constant arguments than its contract. -/
   | arguments (name difference : String)
+  /-- With its common table expressions put where they are read, the statement is larger than Flowtract follows (`Tree.Stmt.span`). -/
+  | tooLarge (size limit : Nat)
   /-- The tree contradicts itself or the descriptors. -/
   | inconsistent (message detail : String)
   deriving DecidableEq, Repr
@@ -94,6 +96,9 @@ def ReadRefusal.describe : ReadRefusal → String
   | .call n form => "the function " ++ functionWord n ++ " (" ++ n ++ ") " ++ form
   | .types op => "no meaning is defined for " ++ op
   | .arguments n d => "the call of " ++ n ++ " differs from its contract: " ++ d
+  | .tooLarge n k => "with every common table expression put where it is read, and the input of grouping sets once per set, this statement has " ++ toString n ++
+      " operations and columns; the limit is " ++ toString k ++ " (a limit of Flowtract, not an error of the SQL). A common table expression that is read several times" ++
+      " counts once for every place. Make one that many others read a table or a view of its own"
   | .inconsistent m d => "the analyzer's answer is inconsistent: " ++ m ++ ": " ++ d
 
 /-- 意味: 断る理由の、空でない並び（木の順）。「理由なしに断る」ことは型の上であり得ない。 -/

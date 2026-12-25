@@ -33,6 +33,13 @@ structure FeatureCount where
   /-- Of the nodes that use it: those in which an external contract gives it its meaning. -/
   underContract : Nat
 
+/-- 意味: 対象を、妨げのある場所で分けた件数。自身のノードだけ、上流のノードだけ、その両方、どちらにも無い。閉包の全体についての妨げは、自身のものに数える。 -/
+structure Origins where
+  own : Nat
+  upstream : Nat
+  both : Nat
+  neither : Nat
+
 /-- The summary. No field can hold a text.
 
 意味: 診断の集計。件数と、決まった語彙の値だけからなる。 -/
@@ -56,6 +63,16 @@ structure Summary where
   features : List FeatureCount
   /-- The sets of features that stand in the way of a final table, with the number of tables. -/
   blockingSets : List (List Feature × Nat)
+  /-- Where the obstacles of the tables stand: of all tables, and of the final ones. -/
+  origins : Origins
+  finalOrigins : Origins
+
+/-- 意味: 妨げのある場所で分けた、対象の件数。どの対象も、ちょうど 1 つに数える。 -/
+def originsOf (ts : List TargetReport) : Origins :=
+  let own (t : TargetReport) : Bool := !t.own.isEmpty || t.below.any (·.1 == t.name)
+  let upstream (t : TargetReport) : Bool := t.below.any (·.1 != t.name)
+  ⟨ts.countP fun t => own t && !upstream t, ts.countP fun t => !own t && upstream t,
+    ts.countP fun t => own t && upstream t, ts.countP fun t => !own t && !upstream t⟩
 
 instance : Hashable Feature := ⟨fun f => hash f.name⟩
 
@@ -145,7 +162,9 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
     blockingSets :=
       let ordered := (sets.filter (!·.isEmpty)).map fun s => Feature.all.filter s.contains
       let counted := ordered.eraseDups.map fun s => (s, (ordered.filter (· == s)).length)
-      counted.mergeSort fun x y => y.2 ≤ x.2 }
+      counted.mergeSort fun x y => y.2 ≤ x.2
+    origins := originsOf r.targets
+    finalOrigins := originsOf finals }
 
 /-! ## What is printed -/
 
@@ -158,6 +177,7 @@ inductive Label where
   | features | feature | inSql | class_ | nodesUsing | nodesUsingSyntaxOnly | nodesBlocked | finalTablesBlocked
   | blockingSets | present | blocking
   | restsOn | premise | contracts | contractCounts | usesContract | nodesUsingUnderContract | explanation
+  | origins | ownOnly | upstreamOnly | ownAndUpstream | noObstacle
   | counted | countedText | defectiveNodes | defects | defectsText
   deriving DecidableEq
 
@@ -167,6 +187,7 @@ def Label.all : List Label :=
     .total, .withoutSchema, .tables, .finalTables, .classes, .features, .feature, .inSql, .class_,
     .nodesUsing, .nodesUsingSyntaxOnly, .nodesBlocked, .finalTablesBlocked, .blockingSets, .present, .blocking,
     .restsOn, .premise, .contracts, .contractCounts, .usesContract, .nodesUsingUnderContract, .explanation,
+    .origins, .ownOnly, .upstreamOnly, .ownAndUpstream, .noObstacle,
     .counted, .countedText, .defectiveNodes, .defects, .defectsText]
 
 theorem Label.mem_all (l : Label) : l ∈ Label.all := by cases l <;> decide
@@ -215,9 +236,14 @@ def Label.text : Label → String
   | .usesContract => "underExternalContract"
   | .nodesUsingUnderContract => "nodesUsingUnderExternalContract"
   | .explanation => "meaning"
+  | .origins => "obstaclesFrom"
+  | .ownOnly => "ownNodeOnly"
+  | .upstreamOnly => "upstreamNodesOnly"
+  | .ownAndUpstream => "ownAndUpstreamNodes"
+  | .noObstacle => "noObstacle"
   | .counted => "counted"
   | .countedText =>
-    "nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output. finalTables: the tables and views no other table or view reads, or the one target. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure."
+    "nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure."
   | .defectiveNodes => "defectiveNodes"
   | .defects => "defects"
   | .defectsText =>
@@ -279,6 +305,8 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
   | .counts =>
     let classes (xs : List (List Class × Nat)) : Doc := .arr (xs.map fun x =>
       .obj [(.classes, .arr (x.1.map fun c => .text (.cls c))), (.count, .count x.2)])
+    let origins (o : Origins) : Doc :=
+      .obj [(.ownOnly, .count o.own), (.upstreamOnly, .count o.upstream), (.ownAndUpstream, .count o.both), (.noObstacle, .count o.neither)]
     .obj (head ++
       [(.scope, l (if s.oneTarget then .oneTarget else .wholeProject)),
         (.counted, l .countedText),
@@ -286,6 +314,7 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
         (.defectiveNodes, .count s.defective),
         (.externalInputs, .obj [(.total, .count s.externalInputs), (.withoutSchema, .count s.externalInputsWithoutSchema)]),
         (.tables, classes s.targets), (.finalTables, classes s.finals),
+        (.origins, .obj [(.tables, origins s.origins), (.finalTables, origins s.finalOrigins)]),
         (.restsOn, .arr (s.marks.map fun x => .obj (mark x.1 ++ [(.finalTables, .count x.2)]))),
         (.contractCounts, .arr (s.byContracts.map fun x => .obj [(.contracts, .count x.1), (.finalTables, .count x.2)])),
         (.features, .arr (s.features.map fun c => .obj (feature c.feature ++ cls c ++

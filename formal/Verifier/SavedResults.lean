@@ -142,7 +142,7 @@ def proofsDigest (l : Kernel.Loaded) (evidenceConst : Name) (es : List Spec.Evid
   let roots := evidenceConst :: Facts.theoremNames es
   if roots.any fun n => !l.env.contains n then none
   else
-    let decls := (Kernel.closure l roots {}).toArray.map (fun x => (nameText x.1, x.1, x.2))
+    let decls := (Kernel.closure l (fun _ => false) roots {}).toArray.map (fun x => (nameText x.1, x.1, x.2))
     let sorted := decls.qsort fun a b => a.1 < b.1
     let (_, s) := (do for (_, n, ci) in sorted do declaration n ci : SerM Unit).run {}
     some ("sha256:" ++ sha ("Lean " ++ Lean.versionString ++ "\n" ++

@@ -152,9 +152,9 @@ def Scan.obstacles (D : Decls) : Scan → List ReadRefusal
   | .limit h i c off => scanReasons D [i] (.limit h i.stub c off) ++ i.obstacles D
 end
 
-/-- 意味: 文の変換が断った理由に、残りの部分だけを見て断る理由を加えたもの。同じ理由は 1 回だけ挙げる。 -/
+/-- 意味: 文の変換が断った理由に、残りの部分だけを見て断る理由を加えたもの。同じ理由は 1 回だけ挙げる。大きすぎて断った文には、理由を加えない。 -/
 def Stmt.reasons (D : Decls) (s : Stmt) (r : Refusals) : Refusals :=
-  ⟨r.first, ((r.more ++ (s.plain D.externs).scan.obstacles D).filter (· ≠ r.first)).eraseDups⟩
+  if spanLimit < s.span then r else ⟨r.first, ((r.more ++ (s.plain D.externs).scan.obstacles D).filter (· ≠ r.first)).eraseDups⟩
 
 /-- The function a reason is about. -/
 def ReadRefusal.about? : ReadRefusal → Option String

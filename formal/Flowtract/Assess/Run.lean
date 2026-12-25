@@ -526,9 +526,10 @@ def targetsOf {sha : ByteArray → String} (b : Base sha) : List RawNode :=
   | some t => (b.given.look t).toList
   | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter makesTable
 
-/-- 意味: 診断したノードの、作成のクエリを 1 回ずつ変換したもの。どの対象の変換にも使う。 -/
+/-- 意味: 診断したノードの、作成のクエリか、送る文のすべてを、1 回ずつ読んで変換したもの。どの対象の変換にも使う。 -/
 def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option (Converted sha b.shared) :=
-  Converted.of sha b.shared (b.project.schemas.toList.map (·.2)) (fun n => pool[Translate.namesId n]?) (fun n => pool[Translate.analyzeId n]?) b.nodes
+  Converted.of sha b.shared (b.project.schemas.toList.map (·.2)) (fun n => pool[Translate.namesId n]?) (fun n => pool[Translate.analyzeId n]?)
+    (scriptAnswers pool) b.nodes
 
 /-- 意味: ノードの診断がそろったあとの、結果。 -/
 def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool)
