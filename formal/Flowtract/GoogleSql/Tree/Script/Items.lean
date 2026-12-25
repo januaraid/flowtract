@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Constant
+import Flowtract.GoogleSql.Tree.Script.Flag
 import Flowtract.GoogleSql.Tree.Script.Loops
 import Flowtract.GoogleSql.Tree.Script.Dynamic
 import Flowtract.GoogleSql.Core.Contract
@@ -30,10 +31,9 @@ written that computes the value.
 * **IF, CASE, RAISE and blocks with a handler** become a list of statements by `Control.Flow.flat`, whose outcomes are proved to be those of the script
   (`Control.flat_ok`). A condition is written as `ASSERT (c) IS NOT TRUE` before a branch that ends with RAISE, and otherwise as two variables,
   `flowtract_if_<n>` for THEN and `flowtract_if_<n+1>` for ELSE. Under such a variable g, `SET x = e` becomes `SELECT IF(g, CAST(e AS T), x)`, the
-  value of a DECLARE and the `x` of `CASE x` become NULL where g is FALSE (nothing that is run there reads them), and
-  `DELETE … WHERE p` gets `WHERE IF(g, (p), FALSE)`. INSERT, UPDATE, MERGE and TRUNCATE keep their text; the condition is put into what was read (`Script.Item.gate`,
-  `Dml.under`). Every other statement is refused there, because errors of a query do not stay away behind an IF inside the SQL. A
-  column named like such a variable would hide it in a DELETE; `Script.Item.read` refuses that (`hidesFlag`). The message of RAISE is not computed: the script
+  value of a DECLARE and the `x` of `CASE x` become NULL where g is FALSE (nothing that is run there reads them). INSERT, UPDATE, DELETE, MERGE and TRUNCATE keep their text
+  and become commands under g (`Script.Item.gate`, `Command.gated`): where g is not TRUE, no part of them is computed. Every other statement is refused there. A
+  column named like such a variable would hide it in a value; `Script.Item.read` refuses that (`hidesFlag`). The message of RAISE is not computed: the script
   fails with it or without it.
 * `CASE x WHEN v THEN …` computes `x` once, into the variable `flowtract_case_<n>`, and then `v`, in the order of the clauses, as long as none was equal.
 * **A part that never belongs to a successful run is not read** (a branch or a handler that ends with RAISE): the text is an item without effect, and `skippedNote` says so.
@@ -135,8 +135,7 @@ structure ProcCall where
 
 /-- 意味: 文の種類。`declare` の `type` は書かれた型の場所、`value` は DEFAULT の式の場所。`fields` は `SET (a, b) = e`。
 
-* `remove` — WHERE のある DELETE。`condition` は、条件の式の場所
-* `change` — INSERT、UPDATE、MERGE、TRUNCATE
+* `change` — 行を変える文。INSERT、UPDATE、DELETE、MERGE、TRUNCATE
 * `other` — 読まない種類の文。`arm` は、構文木での種類
 * `leave` — 後ろに何も無い RETURN。何もしない
 * `subject` — `CASE x` の `x`。`value` は、式の場所
@@ -153,7 +152,6 @@ structure ProcCall where
 * `region` — 文の並びの全体 -/
 inductive Shape where
   | statement (ddl : Bool)
-  | remove (condition : Nat × Nat)
   | change
   | declare (names : List String) (type value : Option (Nat × Nat))
   | set (name : String) (value : Nat × Nat)
@@ -203,9 +201,9 @@ def plainStatements : List String :=
   ["ast_query_statement_node", "ast_ddl_statement_node", "ast_assert_statement_node", "ast_delete_statement_node", "ast_insert_statement_node",
     "ast_update_statement_node", "ast_truncate_statement_node", "ast_merge_statement_node", "ast_grant_statement_node", "ast_revoke_statement_node"]
 
-/-- 意味: `plainStatements` のうち、行だけを変え、条件を後から付けられる文（`Dml.under`）。 -/
+/-- 意味: `plainStatements` のうち、行だけを変える文。条件が付いていれば、文ごと行わないことにできる（`Command.gated`）。 -/
 def changingStatements : List String :=
-  ["ast_insert_statement_node", "ast_update_statement_node", "ast_truncate_statement_node", "ast_merge_statement_node"]
+  ["ast_insert_statement_node", "ast_update_statement_node", "ast_delete_statement_node", "ast_truncate_statement_node", "ast_merge_statement_node"]
 
 def identifier (m : Msg) : V String :=
   match m.get? "id_string" with
@@ -634,9 +632,7 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         match w.procedures.find? (·.start == p.1) with
         | some q => .ok (onePart (.defined q.name) p w.away)
         | none => refuse (.value "script" "CREATE PROCEDURE" "inside a block, a branch or another procedure" "CREATE OR REPLACE PROCEDURE as a statement of the script itself")
-      else match a, oneMsg x "where" with
-      | "ast_delete_statement_node", some e => .ok (onePart (.remove (← spanIn 8 e)) p w.away)
-      | _, _ => .ok (onePart (if changingStatements.contains a then .change else if plainStatements.contains a then .statement (a == "ast_ddl_statement_node") else .other a) p w.away)
+      else .ok (onePart (if changingStatements.contains a then .change else if plainStatements.contains a then .statement (a == "ast_ddl_statement_node") else .other a) p w.away)
 
 /-- 意味: スクリプトの構文木（`ft_parse_script` の答え）の表すスクリプト。 -/
 def scriptFlow (m : Msg) : V (Control.Prog Part) :=
@@ -692,7 +688,7 @@ def cutsOf : Control.Op Part → V (List Cut)
 /-- 意味: 扱わない種類の文と、条件によって実行されたりされなかったりする所では扱えない文を断る。 -/
 def Cut.allowed (c : Cut) : V Unit :=
   let needsChoice (what : String) : V Unit :=
-    refuse (.value "script" "IF or CASE" (what ++ " that is run on some paths only") "DECLARE, SET of one variable, INSERT, UPDATE, MERGE, TRUNCATE, DELETE with WHERE, RAISE, IF and CASE; or a branch that ends with RAISE")
+    refuse (.value "script" "IF or CASE" (what ++ " that is run on some paths only") "DECLARE, SET of one variable, INSERT, UPDATE, DELETE, MERGE, TRUNCATE, RAISE, IF and CASE; or a branch that ends with RAISE")
   match c.duty, c.gate with
   | .plain (.other arm), _ => refuse (.node "AnyASTStatementProto" arm)
   | .plain (.statement true), some _ => needsChoice "CREATE, DROP or ALTER"
@@ -755,8 +751,8 @@ structure Script.Item where
   sql : String
   guarded : Bool
   hides : List String
-  gate : Option String := none
-  place : Option String := none
+  gate : Option String
+  place : Option String
   deriving DecidableEq, Repr
 
 /-- 意味: 文の後に、見えるテーブルか変数が変わりうること。変わらない文が続く間は、同じ `Scope` で、まとめて解析を求めてよい。 -/
@@ -786,9 +782,6 @@ def spanText (sql : String) (p : Nat × Nat) : V String :=
   match textAt sql p with
   | some s => .ok s
   | none => refuse (.inconsistent "script" "a place that is not in the text")
-
-/-- 意味: 条件が成り立ったかどうかを持つ変数の名前。`k` は、`Control.Op.flag` の番号。 -/
-def openName (k : Nat) : String := "flowtract_if_" ++ toString k
 
 /-- 意味: `CASE x` の `x` の値を持つ変数の名前。`n` は、`x` の始まりのバイト。 -/
 def caseName (n : Nat) : String := "flowtract_case_" ++ toString n
@@ -834,14 +827,9 @@ def zoneText? (q : String) : Option String :=
 
 /-- 意味: 書かれた文 1 つの種類と、解析器に渡す文字列と、宣言された変数。`gate` は、文を実行するかどうかを決めるフラグ。フラグがあるときに書けない種類の文は、
 `Cut.allowed` が先に断る。 -/
-def itemOf (sql whole : String) (known : Declared) (gate : Option Nat) (span : Nat × Nat) : Shape → V (ItemKind × String × Declared)
+def itemOf (sql whole : String) (known : Declared) (gate : Option Nat) : Shape → V (ItemKind × String × Declared)
   | .statement ddl => .ok (.statement ddl, whole, known)
   | .change => .ok (.statement false, whole, known)
-  | .remove p =>
-    match gate with
-    | none => .ok (.statement false, whole, known)
-    | some _ => do
-      .ok (.statement false, (← spanText sql (span.1, p.1)) ++ whenOpen gate ("(" ++ (← spanText sql p) ++ ")") "FALSE" ++ (← spanText sql (p.2, span.2)), known)
   | .leave | .close _ => .ok (.passed false, "SELECT 1", known)
   | .execute _ | .call _ | .back _ | .outside .. | .defined _ | .transaction .. => refuse (.inconsistent "script" "a statement that is written as several ones")
   | .region => .ok (.passed true, "SELECT 1", known)
@@ -887,10 +875,10 @@ def itemOf (sql whole : String) (known : Declared) (gate : Option Nat) (span : N
       | none => do .ok (.fields names, "SELECT " ++ valueText none (← spanText sql v), known)
 
 /-- 意味: 切り出すもの 1 つの種類と、解析器に渡す文字列と、その後に宣言されている変数。 -/
-def Cut.item (sql whole : String) (known : Declared) (span : Nat × Nat) (c : Cut) : V (ItemKind × String × Declared) :=
+def Cut.item (sql whole : String) (known : Declared) (c : Cut) : V (ItemKind × String × Declared) :=
   c.allowed >>= fun _ =>
     match c.duty with
-    | .plain s => itemOf sql whole known c.gate span s
+    | .plain s => itemOf sql whole known c.gate s
     | .skip => .ok (.passed true, "SELECT 1", known)
     | .raise => .ok (.statement false, "ASSERT " ++ (match c.gate with
       | none => "FALSE"
@@ -1254,7 +1242,7 @@ def Shape.makesFunction : Shape → (whole : String) → Bool
   | _, _ => false
 
 /-- 意味: 切り出すもの 1 つから作る文。最初の文と、残りの文と、その後に覚えておくこと。`whole` は、書かれたままの文。 -/
-def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (span : Nat × Nat) (c : Cut) : V (Piece × List Piece × Cutting) :=
+def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : Cut) : V (Piece × List Piece × Cutting) :=
   c.allowed >>= fun _ =>
     match c.duty with
     | .plain (.execute x) => do
@@ -1283,18 +1271,18 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (span 
     | .plain (.zone _) => do
       if c.away || !st.frames.isEmpty then
         refuse (.value "script" "SET" "@@time_zone in a procedure" "SET @@time_zone in the script itself; the documents do not say which time zone holds after the CALL")
-      let y ← c.item sql whole st.known span
+      let y ← c.item sql whole st.known
       .ok (⟨y.1, y.2.1, st.hides⟩, [], { st with zoned := true })
     | .plain s => do
       if c.away && s.makesFunction whole then
         refuse (.value "script" "CREATE FUNCTION" "in a procedure" "a function made by the script itself; a temporary function made in a procedure ends with the procedure")
-      let y ← c.item sql whole st.known span
+      let y ← c.item sql whole st.known
       .ok (⟨y.1, y.2.1, st.hides⟩, [], (st.after sql c.gate s).typed y.2.2)
     | _ => do
-      let y ← c.item sql whole st.known span
+      let y ← c.item sql whole st.known
       .ok (⟨y.1, y.2.1, st.hides⟩, [], { st with known := y.2.2 })
 
-/-- 意味: 書かれたままの文を実行するかどうかを決める変数の名前。文字列に条件を書き入れた文と、いつも実行する文では「なし」。 -/
+/-- 意味: 書かれたままの文を実行するかどうかを決める変数の名前。ほかの文と、いつも実行する文では「なし」。 -/
 def Cut.flag? (c : Cut) : Option String :=
   match c.duty with
   | .plain .change => c.gate.map openName
@@ -1531,7 +1519,7 @@ def Cut.written (sql : String) (c : Cut) : V (List String) :=
     | none => refuse (.value "script" "ROLLBACK" "a statement before it whose table cannot be read from the text" "statements that name their table by a path")
   match c.duty with
   | .plain (.statement true) => refuse (.value "script" "ROLLBACK" "a transaction in which a table is made, changed or dropped" "statements that change rows, and queries")
-  | .plain (.statement false) | .plain (.remove _) | .plain .change => named
+  | .plain (.statement false) | .plain .change => named
   | .plain (.set ..) | .plain (.fields ..) | .plain (.back _) =>
     refuse (.value "script" "ROLLBACK" "a transaction in which a variable gets a value" "a transaction that changes rows only; the documents do not say which value the variable has behind ROLLBACK")
   | .plain (.zone _) =>
@@ -1574,7 +1562,7 @@ def cutItems (served : List Served) (w : JobTexts) (sql : String) (loops : Bool)
     | some names => cutItems served w sql loops (st.close names) pos cs rest
     | none =>
       if c.away || (loops && decide ((c.span.getD (pos, pos)).1 < pos) && decide ((c.span.getD (pos, pos)).2 ≤ pos)) then do
-        let y ← (spanText sql (c.span.getD (0, 0)) >>= fun t => c.pieces served sql t (st.again c.duty) (c.span.getD (0, 0)))
+        let y ← (spanText sql (c.span.getD (0, 0)) >>= fun t => c.pieces served sql t (st.again c.duty))
         let its ← cutItems served w sql loops y.2.2 pos cs rest
         .ok (c.items "" (c.span.bind fun s => linePlace w sql s.1) y.1 y.2.1 ++ its)
       else
@@ -1588,7 +1576,7 @@ def cutItems (served : List Served) (w : JobTexts) (sql : String) (loops : Bool)
             | none => refuse (.inconsistent "script" "a place that is not in the text")
             | some (whole, cs) => do
               let x := closing c.duty cs
-              let y ← c.pieces served sql (String.ofList whole) st span
+              let y ← c.pieces served sql (String.ofList whole) st
               let its ← cutItems served w sql loops y.2.2 (span.2 + x.1.length) x.2 rest
               .ok (c.items (String.ofList (whole ++ x.1)) (c.span.bind fun s => linePlace w sql s.1) y.1 y.2.1 ++ its)
 

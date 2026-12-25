@@ -121,7 +121,7 @@ example (cols : List SqlType) {assume : RunWorld → Database → Prop} {post : 
   fun h => by
     have := h.typed.types
     simp only [Closure.typed, Bool.and_eq_true, decide_eq_true_eq] at this
-    exact absurd (this.1.symm.trans (by decide : _ = none)) (by simp)
+    exact absurd (this.1.1.symm.trans (by decide : _ = none)) (by simp)
 
 /-! ## A table the pipeline writes is no input -/
 

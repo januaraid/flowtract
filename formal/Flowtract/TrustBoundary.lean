@@ -355,8 +355,8 @@ External obligations (not established by Lean):
     macros a rendering actually called; no reading rule uses it) — and the paths that name the
     place of the compile, `compiled_path` and `root_path`; for models of a supported kind also
     `config` with its copies `unrendered_config`, `tags` and `meta`; the content of the sections
-    `disabled`, `parent_map`, `child_map` and `group_map` (`Dbt.derivedSections`); and the order
-    of the entries. The compiled code and the header are compared for each model instead:
+    `disabled`, `parent_map`, `child_map` and `group_map` (`Dbt.derivedSections`); the order
+    of the entries; and the order of the dependencies, the `source` calls and the `ref` calls listed for a node (`Dbt.withoutListOrder`). The compiled code and the header are compared for each model instead:
     a table or view that has another one in any given result is outside the supported range
     (`Dbt.flagDependence`), and so is a model of a supported kind with another value of a setting
     that is not classified as without effect (`Dbt.changedSettings`). A difference between the results in the code of any other entry (a
@@ -548,9 +548,19 @@ External obligations (not established by Lean):
     run, per declaration, by rebuilding the Lean expression from the `Tm` and comparing
     it with the original; documentation comment, source position and module are read
     from the environment as Lean recorded them;
-  - that the compiled environment (`.olean`) belongs to the source text shown: the
-    build tool's record of the source it compiled is compared with the file; if that
+  - that a declaration shown by its name says only what its form (`Catalog.Form`) says of the definition it is
+    read off from, and that the source text of that definition says the rest: the extractor recognises the form by the kind
+    or the body of the declaration or by the name Lean gives to what it makes. A declaration with a place or a comment of its
+    own is never one, but a macro that makes several definitions at one place could give one of them such a name;
+  - that what Lean set apart without a place in the source (`Decl.compiled`) belongs to the definitions whose bodies refer
+    to it;
+  - that the pages link to a declaration by name only where it is a starting point (`Catalog.Extraction.starts`) or is
+    referred to by what they show;
+  - that the compiled environment (`.olean`) belongs to the source text shown, in the project and in the packages it
+    requires: the build tool's record of the source it compiled is compared with the file; if that
     cannot be confirmed the source is reported as unconfirmed;
+  - the body of a declaration without a source text, written by Lean's pretty printer (proofs as `⋯`): an aid beside the
+    complete form;
   - the Lean compiler and runtime that execute the definitions;
   - the serialization of the display model and its reading by the page (`Viewer.Bytes`: a Lean
     definition, not proved against the grammar of JSON; what the page's program writes as an answer
@@ -718,7 +728,8 @@ formal model. What it rests on and does not establish:
   `GoogleSql.Tree.read_determines` (an accepted answer is what the rules write back from the tree they read, up to fields
   that hold their default, places in the text and the two marks of `GoogleSql.Tree.notationFields`: two answers read as the same tree
   differ in these only); `GoogleSql.Tree.read_constants` (every constant with a place is written there in one of the accepted forms; one
-  without a place has a type without dates and times, and either no mark of a written type or a statement whose whole text has an accepted form); `GoogleSql.Tree.read_names` (a call of a declared function
+  without a place is a NULL without the mark of a written type, or has a type without dates and times and either no such mark or a statement whose whole text has an accepted form;
+  trusted: that a NULL without that mark is no result of a cast); `GoogleSql.Tree.read_names` (a call of a declared function
   names exactly the declared one); `GoogleSql.Tree.read_tables` and `GoogleSql.Tree.item_tables` (a table is written with the name the answer gives it,
   letter case included: the catalog of the analyzer ignores the case, BigQuery does not). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
   descriptor set describes the messages the module writes and declares every field that can change the meaning of a
@@ -749,12 +760,12 @@ formal model. What it rests on and does not establish:
   fail, no loop goes on for longer, the script cannot fail, and both succeed in the same states (`GoogleSql.Tree.Control.loops_ok`). No established verification rests on the number, because it needs the
   proof that nothing fails; a counterexample, and a postcondition proved while normal execution is not, rest on it (`GoogleSql.Tree.withRounds`), and that it is right is trusted, and so is that FOR takes the elements of an array in their order. Trusted: that these places are the ends of
   the statements, that the kind of a node and the structure of the syntax tree are right, that BigQuery divides the text in the same way, and
-  that the queries written for a condition, for RAISE, for the variable of a FOR, and for a DECLARE, SET or DELETE under a condition mean what they stand for (`GoogleSql.Tree.Cut.item`).
+  that the queries written for a condition, for RAISE, for the variable of a FOR, and for a DECLARE or SET under a condition mean what they stand for (`GoogleSql.Tree.Cut.item`).
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
   given to it as a query with a CAST to the type of the variable: that this means the same is trusted. A variable is read from a table of one row, and a call of a function
   that the script, or an operation before it, defines in SQL is replaced by its body. Proved: what a script permits whose variables are values and whose calls compute the arguments first
   and then the body on their values (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`, with its exceptions); a statement of a
-  branch gets the condition that the flag is TRUE (`GoogleSql.Tree.Dml.gated`), which these theorems contain; every statement is
+  branch that changes rows stands under its flag (`GoogleSql.Tree.Command.gated`), and nothing of it is computed where that is not TRUE, which these theorems contain; every statement is
   checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. So is, that BigQuery means this by a call, that the body stated for a call (`GoogleSql.Tree.CallSite`) is the one the script
   wrote, with the calls inside it replaced, new column numbers and the default time zone in force at the call written in (observed in a few calls; not documented), that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
   that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write, that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
@@ -1037,9 +1048,9 @@ formal model. What it rests on and does not establish:
   subquery or an external call inside them, nor the operand of `IN (SELECT …)`: the model computes these beside the row and permits
   their failure. The documentation does not exclude it; on BigQuery, IN, EXISTS and ARRAY subqueries failed so in a finite number of
   trials, while others (scalar subqueries) did not, which narrows nothing. A run in which such a subquery, call or operand fails
-  is therefore never reported as one of the evaluation as written (`Verify.Counterexample.WrittenShows`). A failure that only a statement of a branch of a script raises which that run does not
-  take is no counterexample at all (`Verify.runRefutes_taken`): BigQuery does not run it. The report says so in place
-  (`Verify.droppedRowLimit`).
+  is therefore never reported as one of the evaluation as written (`Verify.Counterexample.WrittenShows`). The report says so in place
+  (`Verify.droppedRowLimit`). The plain name of an input that several statements read has, in a counterexample, the rows of a reading whose statement
+  that run carries out, never of one in a branch that is not taken (`Verify.refutes_names`).
 * **The build of the user's Lean project (E3).** The requirement system, the statements,
   the assumptions, the evidence and the proofs are read from compiled modules, and
   nothing of what follows is a definition or a theorem of this specification: it is

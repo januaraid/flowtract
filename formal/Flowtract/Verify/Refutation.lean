@@ -1,6 +1,6 @@
 import Flowtract.Verify.Certificate
 import Flowtract.GoogleSql.Core.Fails
-import Flowtract.GoogleSql.Core.Taken
+import Flowtract.GoogleSql.Core.Carried
 
 /-!
 # Flowtract.Verify.Refutation — a counterexample as data and a Lean proposition
@@ -235,17 +235,24 @@ def Counterexample.WrittenShows (m : Model) (cx : Counterexample) (E : RunWorld)
 instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : Decidable (cx.WrittenShows m E st) := by
   unfold Counterexample.WrittenShows; split <;> infer_instance
 
-/-- 意味: 1 回の実行で、実行しない分岐（スクリプトの IF や CASE）の文が読むソースを計算しない形式モデル。 -/
-def Model.taken (m : Model) (E : RunWorld) (st : Nat → Step) (db : Database) : Model := { m with nodes := m.nodes.taken E st db }
+/-- **The plain name of an input has the rows of a reading that happens.**
 
-/-- 意味: データの示すことが、実行しない分岐の文が読むソースを計算しない形式モデルでも、同じ選択で示されること。述べた場所と、書かれた順で起こるという主張も、
-そのモデルで成り立つ。 -/
-def Counterexample.TakenShows (m : Model) (cx : Counterexample) (E : RunWorld) (st : Nat → Step) : Prop :=
-  cx.shown.Of ((m.taken E st cx.db).run E cx.db st) ∧ cx.CauseHolds (m.taken E st cx.db) E st ∧
-    (cx.reference = .written → cx.WrittenShows (m.taken E st cx.db) E st)
+意味: 複数の文が読む入力のどれについても、テーブル名だけの名前の行が、この実行で文が実際に読む内容の 1 つであること。この実行でその入力を読む文が 1 つも無ければ、
+何も求めない。実行しない分岐の文が読むはずだった内容を、名前が指していれば、これは成り立たない。
 
-instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : Decidable (cx.TakenShows m E st) :=
-  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
+例: `IF 1 = 2 THEN INSERT … SELECT … FROM raw.orders; END IF` の読み取りの行を、`raw.orders` という名前の行にしたデータは、これを満たさない。 -/
+def Counterexample.NamesHappen (m : Model) (cx : Counterexample) (E : RunWorld) (st : Nat → Step) : Prop :=
+  m.among = [] ∨ ∀ x ∈ m.among, (∀ r ∈ x.2, r ∉ Closure.carried E m.target [] [] m.nodes st cx.db) ∨
+    ∃ r ∈ x.2, r ∈ Closure.carried E m.target [] [] m.nodes st cx.db ∧ cx.db x.1 = cx.db r
+
+instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : Decidable (cx.NamesHappen m E st) :=
+  inferInstanceAs (Decidable (_ ∨ _))
+
+/-- Closes `Counterexample.NamesHappen` by computation, or says what is wrong with the data. -/
+macro "names_happen" : tactic => `(tactic| first
+  | exact Or.inl rfl
+  | decide +kernel
+  | fail "the plain name stands for a reading that does not happen in this run; name the reading (or give the plain name the rows of a reading whose statement this run carries out)")
 
 /-- **What is confirmed about every counterexample candidate.**
 
@@ -257,8 +264,7 @@ instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : 
   場所はそのエラーが起こりうる場所である。つまり、データは、違反が外部の何に頼るかを、すべて書いている。
 * `written` — データがそう主張するなら、どの条件も書かれた位置で評価する実行も、同じことを示す。示すエラーも、述べた場所も、その評価が
   結果を持たない原因の 1 つである。
-* `taken` — スクリプトの IF や CASE の分岐の文があるとき、データの示すエラーは、実行しない分岐の文が読むソースを計算しなくても起こりうる。
-  BigQuery は、実行しない分岐の文を実行しない。モデルはそのソースも計算するので、モデルだけで起こるエラーを、反例にしない。
+* `names` — 複数の文が読む入力の、テーブル名だけの名前の行は、この実行で起こる読み取りの内容である。
 
 例: `raw.orders` に、4 つの値をその型で持つ行が 1 つあり、モデルがその行から、書かれたテーブルを作る。 -/
 structure Counterexample.Presents (m : Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef)
@@ -267,7 +273,7 @@ structure Counterexample.Presents (m : Model) (all : List GoogleSql.Core.Contrac
   runs : Runs m all as (cx.world base) cx.db st
   shows : ∀ other, cx.shown.Of (m.run (cx.world other) cx.db st) ∧ cx.CauseHolds m (cx.world other) st
   written : cx.reference = .written → ∃ st', ∀ other, cx.WrittenShows m (cx.world other) st'
-  taken : cx.shown.fails = true → m.nodes.branched = true → ∃ st', ∀ other, cx.TakenShows m (cx.world other) st'
+  names : cx.NamesHappen m (cx.world base) st
 
 /-- **A counterexample to a postcondition proposition.**
 
@@ -425,7 +431,7 @@ theorem runRefutes_not_success (h : runRefutes m all as cx) : ¬ successGoal m a
 
 theorem Counterexample.Presents.mono (hsub : ∀ a ∈ as, a ∈ bs) {base : RunWorld} {st : Nat → Step}
     (h : cx.Presents m all bs base st) : cx.Presents m all as base st :=
-  ⟨h.wellFormed, h.runs.mono hsub, h.shows, h.written, h.taken⟩
+  ⟨h.wellFormed, h.runs.mono hsub, h.shows, h.written, h.names⟩
 
 /-- 題名: 「書かれたとおりの評価で起こる」と述べた事後条件の反例には、契約に従う世界での、書かれたとおりの評価が成功し、その結果が文を満たさない実行がある
 
@@ -476,23 +482,20 @@ theorem runRefutes_written {m : Model} {all : List GoogleSql.Core.Contract} {as 
   · have h5 := ((hp.shows base).2 c hc).1
     rw [he] at h5; cases h5; rfl
 
-/-- 題名: 確認された正常実行の反例が示すエラーは、実行しない分岐の文が読むソースを計算しなくても、契約に従う世界で起こりうる
+/-- 題名: 確認された反例のデータでは、複数の文が読む入力の名前だけの行は、同じ実行で実際に起こる読み取りの内容である
 
-**No confirmed failure comes only from a branch that is not taken.** A script with IF or CASE is turned into queries that read the source of every
-statement; the counterexample is confirmed for the pipeline that does not read it where the branch is not taken.
+**A confirmed counterexample rests on readings that happen.** If a statement of the run reads the input, the plain name has the rows of a reading whose
+statement the run carries out. A reading in a branch the run does not take is never the one.
 
 変数:
-* `m` — 今回のモデル。例: `IF n > 0 THEN INSERT … SELECT DIV(k, n) …; END IF` のあるスクリプト
+* `m` — 今回のモデル。例: `raw.orders` を、`INSERT` と、実行されない `IF` の枝の `INSERT` が読む更新
 * `all` — 宣言されたすべての契約。例: 契約なし
 * `as` — 前提の並び。例: 前提なし
-* `cx` — 反例のデータ。例: `n` が 2 になり、足し算が桁あふれする入力 -/
-theorem runRefutes_taken (h : runRefutes m all as cx) (hb : m.nodes.branched = true) :
-    ∃ e, cx.shown = .failure e ∧ ∃ E st, E.Conforms (m.contractsOf all) ∧ e ∈ ((m.taken E st cx.db).run E cx.db st).errs := by
-  obtain ⟨⟨base, st, hp⟩, e, he⟩ := h
-  obtain ⟨st', ht⟩ := hp.taken (by rw [he]; rfl) hb
-  have h1 := (ht base).1
-  rw [he] at h1
-  exact ⟨e, he, cx.world base, st', hp.runs.world, h1⟩
+* `rd` — 要件の文。例: 出力の行はどれも `raw.orders` に在る
+* `cx` — 反例のデータ。例: 枝の外の読み取りに注文が 1 件ある入力 -/
+theorem refutes_names (h : postRefutes m all rd as cx ∨ runRefutes m all as cx) :
+    ∃ E st, Runs m all as E cx.db st ∧ cx.shown.Of (m.run E cx.db st) ∧ cx.NamesHappen m E st := by
+  rcases h with ⟨⟨base, st, hp⟩, -⟩ | ⟨⟨base, st, hp⟩, -⟩ <;> exact ⟨cx.world base, st, hp.runs, (hp.shows base).1, hp.names⟩
 
 /-- 題名: 確認された反例が示すエラーには、同じ入力と答えの実行の中に、それを起こす場所があり、その種類は、SQL の処理が起こすものである
 
@@ -599,29 +602,20 @@ instance {E : RunWorld} : Decidable (m.ClockFits E) := inferInstanceAs (Decidabl
 
 instance {base : RunWorld} {st : Nat → Step} : Decidable (cx.Checks m base st) := inferInstanceAs (Decidable (_ ∧ _))
 
-/-- Computed only where the pipeline has a statement of a branch. -/
-def Counterexample.takenB (m : Model) (cx : Counterexample) (st : Nat → Step) (E : RunWorld) : Bool :=
-  !(cx.shown.fails && m.nodes.branched) || decide (cx.TakenShows m (cx.world E) st)
-
 /-- What the run shows, as a computation. -/
 def Counterexample.showsB (m : Model) (cx : Counterexample) (st : Nat → Step) (E : RunWorld) : Bool :=
   decide (cx.shown.Of (m.run (cx.world E) cx.db st)) && decide (cx.CauseHolds m (cx.world E) st) &&
     match cx.reference with
-    | .written => decide (cx.WrittenShows m (cx.world E) st) && cx.takenB m st E
-    | .early => cx.takenB m st E
+    | .written => decide (cx.WrittenShows m (cx.world E) st)
+    | .early => true
 
 /-- 題名: 計算で確かめた内容が、どの選択でも同じ実行を示すなら、反例のデータは実行を正しく示している -/
 theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx.Checks m base st)
     (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, @a.holds (m.moment (cx.world base)) cx.db)
-    (hc : ∀ other, cx.showsB m st other = true) : cx.Presents m all as base st :=
+    (hc : ∀ other, cx.showsB m st other = true) (hn : cx.NamesHappen m (cx.world base) st := by names_happen) : cx.Presents m all as base st :=
   ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩,
     fun o => by have := hc o; simp only [showsB, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.1,
-    fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2.1⟩,
-    fun hf hb => ⟨st, fun o => by
-      have := hc o
-      cases hr : cx.reference <;> simp only [showsB, hr, takenB, hf, hb, Bool.and_eq_true, Bool.and_self, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
-      · exact this.2.2
-      · exact this.2⟩⟩
+    fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2⟩, hn⟩
 
 /-- 題名: 計算で確かめた成功の結果が要件の文の条件を破るなら、事後条件への反例が成り立つ
 
@@ -631,15 +625,16 @@ names the moment of the run, the data have to give the moment of the target (`ti
 theorem postRefutes_of (base : RunWorld) (st : Nat → Step) {t : Table} (ht : cx.shown = .success t) (h : cx.Checks m base st)
     (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, @a.holds (m.moment (cx.world base)) cx.db)
     (hc : ∀ other, cx.showsB m st other = true) (hv : ¬ @rd.post (m.moment (cx.world base)) cx.db t)
-    (hm : ∀ other, @rd.post (m.moment (cx.world other)) cx.db t → @rd.post (m.moment (cx.world base)) cx.db t := by exact fun _ h => h) :
+    (hm : ∀ other, @rd.post (m.moment (cx.world other)) cx.db t → @rd.post (m.moment (cx.world base)) cx.db t := by exact fun _ h => h)
+    (hn : cx.NamesHappen m (cx.world base) st := by names_happen) :
     postRefutes m all rd as cx :=
-  ⟨⟨base, st, cx.presents_of h hw ha hc⟩, t, ht, fun other h => hv (hm other h)⟩
+  ⟨⟨base, st, cx.presents_of h hw ha hc hn⟩, t, ht, fun other h => hv (hm other h)⟩
 
 /-- 題名: 計算で確かめた失敗が契約と前提のもとで起こるなら、正常実行への反例が成り立つ -/
 theorem runRefutes_of (base : RunWorld) (st : Nat → Step) {e : Err} (he : cx.shown = .failure e) (h : cx.Checks m base st)
     (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, @a.holds (m.moment (cx.world base)) cx.db)
-    (hc : ∀ other, cx.showsB m st other = true) : runRefutes m all as cx :=
-  ⟨⟨base, st, cx.presents_of h hw ha hc⟩, e, he⟩
+    (hc : ∀ other, cx.showsB m st other = true) (hn : cx.NamesHappen m (cx.world base) st := by names_happen) : runRefutes m all as cx :=
+  ⟨⟨base, st, cx.presents_of h hw ha hc hn⟩, e, he⟩
 
 /-- `plainWorld` that prints every call it is asked, with its place and arguments: what an author has to
 list as `answers`. Use: `#eval (m.run (cx.world askWorld) cx.db st).errs`. -/
