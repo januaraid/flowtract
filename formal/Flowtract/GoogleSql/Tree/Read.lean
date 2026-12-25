@@ -72,7 +72,15 @@ theorem stripKind_some {k s : String} (h : stripKind k = some s) : "TYPE_" ++ s 
   · cases h
 
 /-- The parts of a type: kind, element type, fields, enum. -/
-abbrev TyData := String × Option Ty × Option (List (String × Ty)) × Option (String × String) × Option Ty
+abbrev TyData := String × Option Ty × Option (List (String × Ty)) × Option (String × String × Option Bool) × Option Ty
+
+/-- 意味: 列挙型のうち、解析器が「不透明」（`is_opaque`）と印を付けるもの。名前から決まるので、型の値には持たない。
+
+例: `ROUND(n, 2, 'ROUND_HALF_EVEN')` の丸め方の型。 -/
+def opaqueEnums : List String := ["googlesql.functions.RoundingMode"]
+
+/-- 意味: 列挙型の名前から決まる、不透明の印。 -/
+def opaqueMark (n : String) : Option Bool := if opaqueEnums.contains n then some true else none
 
 /-- 意味: 型の部品から型を作る。種類の名前と、書かれている中身が合わなければ不整合。 -/
 def tyOf : TyData → V Ty
@@ -80,8 +88,8 @@ def tyOf : TyData → V Ty
     if k = "TYPE_ARRAY" then .ok (.array e) else refuse (.inconsistent "TypeProto" "not an array")
   | (k, none, some fs, none, none) =>
     if k = "TYPE_STRUCT" then .ok (.struct fs) else refuse (.inconsistent "TypeProto" "not a struct")
-  | (k, none, none, some (n, f), none) =>
-    if k = "TYPE_ENUM" then .ok (.enum n f) else refuse (.inconsistent "TypeProto" "not an enum")
+  | (k, none, none, some (n, f, o), none) =>
+    if k = "TYPE_ENUM" ∧ o = opaqueMark n then .ok (.enum n f) else refuse (.inconsistent "TypeProto" "not an enum")
   | (k, none, none, none, some e) =>
     if k = "TYPE_RANGE" then .ok (.range e) else refuse (.inconsistent "TypeProto" "not a range")
   | (k, none, none, none, none) =>
@@ -95,7 +103,7 @@ def tyBack : Ty → TyData
   | .simple s => ("TYPE_" ++ s, none, none, none, none)
   | .array e => ("TYPE_ARRAY", some e, none, none, none)
   | .struct fs => ("TYPE_STRUCT", none, some fs, none, none)
-  | .enum n f => ("TYPE_ENUM", none, none, some (n, f), none)
+  | .enum n f => ("TYPE_ENUM", none, none, some (n, f, opaqueMark n), none)
   | .range e => ("TYPE_RANGE", none, none, none, some e)
 
 theorem tyOf_back (d : TyData) (t : Ty) (h : tyOf d = .ok t) : tyBack t = d := by
@@ -128,7 +136,8 @@ def tyRule : Nat → Rule Msg Ty
         fMsg? _ "struct_type" (message "StructTypeProto" (fMsgs _ "field"
           (message "StructFieldProto" (fStr _ "field_name" ** fMsg _ "field_type" (tyRule n))))) **
         fMsg? _ "enum_type" (message "EnumTypeProto"
-          (fStr _ "enum_name" ** fStr _ "enum_file_name")) **
+          (fStr _ "enum_name" ** fStr _ "enum_file_name" **
+            (fOpt _ "is_opaque").andThen (Rule.opt (vBool "EnumTypeProto" "is_opaque")))) **
         fMsg? _ "range_type" (message "RangeTypeProto" (fMsg _ "element_type" (tyRule n))))).comp
       (Rule.build tyOf tyBack tyOf_back)
 
@@ -307,11 +316,13 @@ def argOptions : List String :=
     "relation_input_schema", "argument_name", "argument_name_is_mandatory",
     "argument_collation_mode", "uses_array_element_for_collation", "must_support_grouping",
     "array_element_must_support_equality", "array_element_must_support_ordering",
-    "array_element_must_support_grouping", "named_argument_kind", "must_be_constant_expression"]
+    "array_element_must_support_grouping", "named_argument_kind", "must_be_constant_expression",
+    "constness_level"]
 
-/-- 意味: シグネチャの `options` に現れてよい項目（`argOptions` と同じ理由）。 -/
+/-- 意味: シグネチャの `options` に現れてよい項目（`argOptions` と同じ理由）。`rewrite_options` は、呼び出しを解析器がほかの式に
+書き換えるときの定義で、要求ではその書き換えを有効にしない。答えには呼び出しがそのまま残る。 -/
 def sigOptions : List String :=
-  ["is_deprecated", "required_language_feature", "is_aliased_signature", "propagates_collation",
+  ["rewrite_options", "is_deprecated", "required_language_feature", "is_aliased_signature", "propagates_collation",
     "uses_operation_collation", "rejects_collation"]
 
 /-- 意味: シグネチャの引数（`FunctionArgumentTypeProto`）の規則。 -/
