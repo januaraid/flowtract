@@ -69,15 +69,25 @@ end
 
 /-! ## Constants -/
 
-/-- 意味: TIMESTAMP の定数の、書かれた文字列。文字列 1 つだけの書き方（`'…'`、`TIMESTAMP '…'`、`CAST('…' AS TIMESTAMP)`）でなければ「なし」。 -/
-def stampText (sql : String) (l : Msg) : Option (List Char) := do
+/-- 意味: 文字列か日付の定数 1 つを TIMESTAMP にする書き方の、文字列と、失敗を NULL にする変換（`SAFE_CAST`）かどうか。日付の始まりは、同じ文字列を TIMESTAMP として読んだ時点である。 -/
+def stampTokens : List Token → Option (List Char × Bool)
+  | [.quoted b] | [.word "TIMESTAMP", .quoted b] => some (b, false)
+  | .word c :: .sign '(' :: rest =>
+    if c = "CAST" || c = "SAFE_CAST" then
+      match rest with
+      | [.quoted b, .word "AS", .word "TIMESTAMP", .sign ')'] | [.word "DATE", .quoted b, .word "AS", .word "TIMESTAMP", .sign ')']
+      | [.word "DATETIME", .quoted b, .word "AS", .word "TIMESTAMP", .sign ')'] => some (b, c = "SAFE_CAST")
+      | _ => none
+    else none
+  | _ => none
+
+/-- 意味: TIMESTAMP の定数の、書かれた文字列と、`SAFE_CAST` かどうか（`stampTokens`）。読めない書き方なら「なし」。 -/
+def stampText (sql : String) (l : Msg) : Option (List Char × Bool) := do
   let t ← (oneMsg l "value").bind (oneMsg · "type")
   guard (enumsIn t == ["TYPE_TIMESTAMP"])
   let s ← (placeOf l).bind (textAt sql)
-  let b ← match ← textTokens s.toList with
-    | [.quoted b] | [.word "TIMESTAMP", .quoted b] | [.word "CAST", .sign '(', .quoted b, .word "AS", .word "TIMESTAMP", .sign ')'] => some b
-    | _ => none
-  guard (!b.contains '\\')
+  let b ← stampTokens (← textTokens s.toList)
+  guard (!b.1.contains '\\')
   some b
 
 /-- **A constant that is computed by the model instead of the analyzer.** `free`: the zone is not UTC, or is not known here.
@@ -88,11 +98,11 @@ def statedExpr (sql : String) (free : Bool) (m : Msg) : Msg :=
   match m with
   | .mk "googlesql.AnyResolvedExprProto" [("resolved_literal_node", [.msg l])] =>
     match stampText sql l with
-    | some b =>
+    | some (b, safe) =>
       let t := simpleMsg "TIMESTAMP"
-      if free && !endsInZone b then callMsg "GoogleSQL:timestamp" [simpleMsg "STRING"] [textMsg (String.ofList b)] t false
+      if free && !endsInZone b then callMsg "GoogleSQL:timestamp" [simpleMsg "STRING"] [textMsg (String.ofList b)] t safe
       else if !harmless b && (Core.namedText (String.ofList b)).any (fun x => Core.isZone x.2) then
-        callMsg zonedText [simpleMsg "STRING", simpleMsg "STRING"] [textMsg (String.ofList b), textMsg "UTC"] t false
+        callMsg zonedText [simpleMsg "STRING", simpleMsg "STRING"] [textMsg (String.ofList b), textMsg "UTC"] t safe
       else m
     | none => m
   | .mk "googlesql.AnyResolvedExprProto" [("resolved_system_variable_node", _)] => if free then m else textMsg "UTC"

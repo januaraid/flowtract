@@ -59,8 +59,8 @@
      "why": "該当しない"
     },
     "userRisk": {
-     "is": true,
-     "why": "別の既定を設定した環境で、前提を確かめずに結果を使うと、日付が違いうる。前提は報告に必ず示される"
+     "is": false,
+     "why": "どちらの案でも、実行環境の既定が何であるかは外で確かめる前提として示され、確かめないときの危険は同じである"
     },
     "costly": {
      "is": false,
@@ -77,10 +77,7 @@
     "checks",
     "progress"
    ],
-   "paths": [
-    "docs/translate-guide.md",
-    "formal/Flowtract/GoogleSql/Tree/Zone.lean"
-   ]
+   "paths": []
   },
   {
    "id": "D19-Z2",
