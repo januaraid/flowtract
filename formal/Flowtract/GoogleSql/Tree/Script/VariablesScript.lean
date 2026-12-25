@@ -344,6 +344,9 @@ inductive Original.Reads (τ : VarTypes) : Original → Command → Prop
   | assert {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.assert ⟨out, s, false⟩)) (.assert ⟨out, s', false⟩)
   | query {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.query false ⟨out, s, false⟩)) (.query false ⟨out, s', false⟩)
 
+/-- 意味: `τ` に見える変数は、どれも `τ'` に、同じ型で見えること。 -/
+def VarTypes.Within (τ τ' : VarTypes) : Prop := ∀ n t, τ n = some t → τ' n = some t
+
 /-- 意味: 文 `w` の後に変数 `τ'` が見えるとき、どれも、`w` が値を入れたものか、前から見えて、`w` が書きも消しもしないものであること。 -/
 def Original.Leaves (τ : VarTypes) (w : Original) (τ' : VarTypes) : Prop := ∀ n t, τ' n = some t → match w with
   | .set a => (a.tables.zip (a.cols.map (·.type))).lookup n = some t ∨ (n ∉ a.tables ∧ τ n = some t)
@@ -358,15 +361,30 @@ inductive Command.Made : Command → Prop
 theorem Command.Made.stays {c : Command} (hc : c.Made) {M : Meaning} {E T} {st st' : State} (h : Step.Ev M E T st c (.ok st')) : st' = st := by
   cases hc <;> cases h <;> first | simp [Command.writes] | (rename_i h; cases h)
 
-/-- **A script, and the same over the tables of the variables.** `beside`: a query that the translation puts before a statement, for
+/-- **A script, and the same over the tables of the variables.** `σ`: the variables that have a value before the first statement. A statement may see less than these (`τ`): the body of a
+procedure does not see the variables of its caller, which keep their values meanwhile. `beside`: a query that the translation puts before a statement, for
 errors that the statement may meet on rows it drops.
 
 意味: 元のスクリプトと、変数をテーブルに置き換えたスクリプト。置き換えた方には、落とす行の上のエラーのための問い合わせが加わることがある。 -/
-inductive Script.Reads : List (Meaning × VarTypes × Original) → List (Meaning × Command) → Prop
-  | nil : Script.Reads [] []
-  | cons {M τ w c ws cs} : Helpers M → τ Core.workName = none → Original.Reads τ w c →
-      (∀ M' τ' w', ws.head? = some (M', τ', w') → w.Leaves τ τ') → Script.Reads ws cs → Script.Reads ((M, τ, w) :: ws) ((M, c) :: cs)
-  | beside {M c ws cs} : c.Made → Script.Reads ws cs → Script.Reads ws ((M, c) :: cs)
+inductive Script.Reads : (σ : VarTypes) → List (Meaning × VarTypes × Original) → List (Meaning × Command) → Prop
+  | nil {σ} : Script.Reads σ [] []
+  | cons {σ σ' M τ w c ws cs} : Helpers M → τ Core.workName = none → τ.Within σ → Original.Reads τ w c → w.Leaves σ σ' → Script.Reads σ' ws cs →
+      Script.Reads σ ((M, τ, w) :: ws) ((M, c) :: cs)
+  | beside {σ M c ws cs} : c.Made → Script.Reads σ ws cs → Script.Reads σ ws ((M, c) :: cs)
+
+/-- More variables may have a value. -/
+theorem Script.Reads.within {σ σ' : VarTypes} {ws cs} (h : Script.Reads σ ws cs) (hs : σ.Within σ') : Script.Reads σ' ws cs := by
+  induction h generalizing σ' with
+  | nil => exact .nil
+  | beside hc _ ih => exact .beside hc (ih hs)
+  | @cons _ _ _ _ w _ _ _ hP hw h1 h2 h3 h4 _ =>
+    refine .cons hP hw (fun n t hn => hs n t (h1 n t hn)) h2 (fun n t hn => ?_) h4
+    have := h3 n t hn
+    cases w with
+    | set => exact this.imp id fun h => ⟨h.1, hs n t h.2⟩
+    | other => exact ⟨this.1, this.2.1, hs n t this.2.2⟩
+
+theorem State.Held.within {st : State} {σ : VarTypes} (h : st.Held σ) (hs : τ.Within σ) : st.Held τ := fun n t hn => h n t (hs n t hn)
 
 /-- 意味: スクリプトが、結果を誰も読まない問い合わせに着いて、それに、許される結果が 1 つも無いこと。変換が受け入れた問い合わせでは起きない
 （`Tree.Progress`）が、ここでは、それを使わない。 -/
@@ -548,8 +566,8 @@ theorem lookup_set : ∀ {ns : List String} {ts : List Ty} {us : List Value} {n 
     · exact lookup_set (by simpa using hl) h
 
 /-- The variables still have values after a statement that ran. -/
-theorem Original.Step.held {st st' : State} {E T w c} (h : st.Held τ) (hr : Original.Reads τ w c) (he : Original.Step M τ E T st w (.ok st'))
-    (hk : w.Leaves τ τ') : st'.Held τ' := by
+theorem Original.Step.held {st st' : State} {σ : VarTypes} {E T w c} (h : st.Held σ) (hr : Original.Reads τ w c) (he : Original.Step M τ E T st w (.ok st'))
+    (hk : w.Leaves σ τ') : st'.Held τ' := by
   intro n t ht
   have hk := hk n t ht
   cases he with
@@ -599,6 +617,7 @@ theorem Original.Step.held {st st' : State} {E T w c} (h : st.Held τ) (hr : Ori
 * `S` — スクリプトの前のテーブルの内容
 * `ws` — 元のスクリプトの文
 * `cs` — 変数をテーブルに置き換えた文
+* `σ` — 最初の文の前に値を持つ変数
 * `st` — 始まりの状態
 * `res` — 終わりの状態と、エラーで終わったときはそのエラー
 * `M` — 関数の意味
@@ -608,11 +627,11 @@ theorem Original.Step.held {st st' : State} {E T w c} (h : st.Held τ) (hr : Ori
 * `st'` — エラーで終わったときの状態
 * `e` — エラー -/
 theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} : ∀ {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × Command)}
-    {st : State} {res : State × Option Err}, Script.Reads ws cs → (∀ M τ w, ws.head? = some (M, τ, w) → st.Held τ) → Original.Ev E S st ws res →
+    {σ : VarTypes} {st : State} {res : State × Option Err}, Script.Reads σ ws cs → st.Held σ → Original.Ev E S st ws res →
     Script.Ev E S st cs res ∨ (∃ st' e, Script.Ev E S st cs (st', some e)) ∨ Script.Stuck E S st cs ∨
       ∃ M τ w st' e, (M, τ, w) ∈ ws ∧ res = (st', some e) ∧ Original.Idle M τ (S M) st' w e
-  | _, _, st, res, .nil, _, he => by cases he; exact .inl .done
-  | _, _, st, res, .beside (M := M) (c := c) (cs := cs) hc hr, hh, he => by
+  | _, _, _, st, res, .nil, _, he => by cases he; exact .inl .done
+  | _, _, _, st, res, .beside (M := M) (c := c) (cs := cs) hc hr, hh, he => by
     by_cases hq : ∃ r, Step.Ev M E (S M) st c r
     case neg => exact .inr (.inr (.inl ⟨[], cs, M, c, st, rfl, hc, .done, fun r h => hq ⟨r, h⟩⟩))
     obtain ⟨r, h1⟩ := hq
@@ -625,12 +644,12 @@ theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} 
       · exact .inr (.inl ⟨_, _, .next h1 h4⟩)
       · exact .inr (.inr (.inl (h4.next h1)))
       · exact .inr (.inr (.inr h4))
-  | _, _, st, res, .cons hP hw h1 hk hr, hh, he => by
-    have h0 := hh _ _ _ rfl
+  | _, _, _, st, res, .cons hP hw hs h1 hk hr, hh, he => by
+    have h0 := hh.within hs
     cases he with
     | next h2 h3 =>
       rcases h2.reads hP h0 hw h1 with h4 | ⟨e, h4⟩ | ⟨e, h4, _⟩
-      · rcases Original.Ev.reads hr (fun M τ w h => h2.held h0 h1 (hk M τ w h)) h3 with h5 | ⟨st', e, h5⟩ | h5 | ⟨M, τ, w, st', e, h5, h6⟩
+      · rcases Original.Ev.reads hr (h2.held hh h1 hk) h3 with h5 | ⟨st', e, h5⟩ | h5 | ⟨M, τ, w, st', e, h5, h6⟩
         · exact .inl (.next h4 h5)
         · exact .inr (.inl ⟨_, _, .next h4 h5⟩)
         · exact .inr (.inr (.inl (h5.next h4)))

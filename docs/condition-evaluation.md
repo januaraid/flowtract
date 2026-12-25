@@ -151,10 +151,10 @@
 | REQ-07 の 34 | SQL が読むテーブルが、宣言された依存先に無いか、ノード自身であれば、変換は終了コード 3 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み | ここで言う SQL は、ノードのテーブルを作る問い合わせである。 | ＋`Translate.step_dependencies_refused` |
 | REQ-07 の 35 | 解析器が拒否した文があれば、変換は終了コード 4 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み | script_rejection_refused は、文を順に読む処理が、対応範囲の外として断ることを述べる。 | ＋`Translate.step_rejection_refused`、＋`Translate.script_rejection_refused` |
 | REQ-07 の 36 | スクリプトが呼び出す処理のうち、効果を宣言した契約が 1 つも無いものは、効果が無いとみなさずに断る | 無し | ― | 対応範囲を広げるために加えた | 証明済み | 命題は、効果を宣言した契約が 1 つも無い場合について、文を書き直す処理（effectPieces）が断ることを述べる。 | ＋`GoogleSql.Tree.undeclared_refused` |
-| REQ-07 の 37 | スクリプトのトランザクションは、始まりと終わりが交互に現れ、どれも同じスクリプトの中で終わるときだけ受け付ける | 無し | ― | 対応範囲を広げるために加えた | 証明済み | ROLLBACK は、始まりからそこまでの文が書いたテーブルの行を、始まりの時のものに戻す文として読む（undoPieces）。 | ＋`GoogleSql.Tree.transactions_closed` |
+| REQ-07 の 37 | スクリプトのトランザクションは、始まりと終わりが交互に現れ、どれも同じスクリプトの中で終わるときだけ受け付ける | 無し | ― | 対応範囲を広げるために加えた | 証明済み | ROLLBACK は、始まりからそこまでの文が書いたテーブルの行を、始まりの時に控えて元に戻す文として読む。 | ＋`GoogleSql.Tree.transactions_closed` ＋`Translate.WrittenItems.rollback` |
 | REQ-07 の 38 | 列の既定の値に書かれた CURRENT_TIMESTAMP の値は、NULL ではない TIMESTAMP の値とだけされ、同じ文の CURRENT_TIMESTAMP と等しいとはされない | 無し | ― | 新しい条件。列の既定の値の時刻を、文の時刻と区別した | 証明済み | 既定の値の中の呼び出しをこの関数に置き換えること（atWriting）は、定義であり、定理ではない。 | ＋`GoogleSql.Core.FreshFn.written_timestamp`、＋`GoogleSql.Core.FreshFn.written_differs` |
 | REQ-07 の 39 | 回数を計算して書き並べた繰り返しは、並べた文が失敗しえないなら、その回数を超えて続かず、同じ状態で成功する | 無し | ― | 対応範囲を広げるために加えた | 証明済み | 並べた文が失敗しうるときの結果については、何も述べない。 | ＋`GoogleSql.Tree.Control.loops_ok` |
-| REQ-07 の 40 | 文字列として実行する文は、スクリプトの変数が見えないものとして解析し、USING が無ければ、文字列を一字も変えない | 無し | ― | 対応範囲を広げるために加えた | 一部を証明済み | どの変数を見えないものにするかは、文を書き直す定義（textPieces、callPieces）が決め、それが BigQuery の決まりと同じであることは信頼する。 | ＋`GoogleSql.Tree.hidden_unseen`、＋`GoogleSql.Tree.Dynamic.fill_nil` |
+| REQ-07 の 40 | 文字列として実行する文は、スクリプトの変数が見えないものとして解析し、USING が無ければ、文字列を一字も変えない | 無し | ― | 対応範囲を広げるために加えた | 一部を証明済み | どの変数を見えないものにするかは、文を書き直す定義（textPieces、callPieces）が決め、それが BigQuery の決まりと同じであることは信頼する。 | ＋`GoogleSql.Tree.hidden_unseen`、＋`GoogleSql.Tree.visible_seen`、＋`GoogleSql.Tree.call_hides`、＋`GoogleSql.Tree.Dynamic.fill_nil` |
 | REQ-07 の 41 | 変換が断って終わるときの終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み | 理由の文の内容は、命題で述べない。 | ＋`Translate.step_stopped_exit`、＋`Translate.reading_refused_exit` |
 | REQ-07 の 42 | 書かれたとおりの実行が失敗する入力では、渡された SQL そのものにもエラーが許される | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | 解析木の意味で許されるエラーが、形式モデルで示されたものと同じ種類で、同じ場所にあるとは述べない。 | ＋`Translate.step_failed` |
 
