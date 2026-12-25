@@ -1428,7 +1428,7 @@ def orderingText : String :=
 
 /-- 意味: 宣言されていて SQL が読まない依存先について、検証が何を述べ、何を述べないかの文。そのような依存先があるときに書く。 -/
 def unreadText : String :=
-  "These declared dependencies are neither read nor called by the SQL of the node; they order the execution. They stay in the closure: a table is translated and its run belongs to normal execution, a logical view is translated and evaluated only where a node reads it, an external input table is stated with its schema, and what only an external contract names is listed here and nowhere else. Such a dependency alone establishes nothing about the content of what it names."
+  "These declared dependencies are neither read nor called by the SQL of the node; they order the execution. They stay in the closure: a table is translated and its run belongs to normal execution, a logical view is translated and evaluated only where a node reads it, an external input table is no input of the verification and no premise is stated about it, and what only an external contract names is listed here and nowhere else. Such a dependency alone establishes nothing about the content of what it names."
 
 /-- **The members of the report that hold its results**: the output columns, the conditions of an established
 verification, the result of every proposition and of normal execution, the confirmed

@@ -404,8 +404,8 @@ def CoreNode.view (n : CoreNode) : Bool := n.stage.isView
 /-- 意味: 実行の前の状態に応じて処理が変わるノードか。 -/
 def CoreNode.hasState (n : CoreNode) : Bool := n.stage.state?.isSome
 
-/-- 意味: 宣言された依存先のうち、問い合わせが読みも呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
-外部の入力なら、宣言されたスキーマが前提に入る。 -/
+/-- 意味: 宣言された依存先のうち、文が名前で挙げもせず、呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
+外部の入力なら、入力テーブルに入らず、それについての前提も無い。 -/
 def CoreNode.unread (n : CoreNode) : List String :=
   n.dependencies.eraseDups.filter fun d => !n.reads.contains d && !n.calls.any fun c => c.fn = d || c.model = some d
 
@@ -428,7 +428,7 @@ structure ProjectConstants where
 
 意味: 成功した変換の結果。
 * `nodes` — 依存の順に並べた閉包。
-* `inputs` — 閉包が読む、宣言された外部の入力テーブル。値の意味を持たない列も、宣言のまま残す。
+* `inputs` — 閉包の文が名前で挙げる、宣言された外部の入力テーブル。順序のためだけに宣言されたものは入らない。値の意味を持たない列も、宣言のまま残す。
 * `contracts` — 閉包が呼ぶ相手の契約。プロジェクトにあっても、閉包が呼ばないものは `unusedContracts` に入り、前提にならない。
 * `ordering` — 順序だけの依存。
 残りは、出所と識別、報告に載せる警告と外部の前提で、証明の対象には入らない。 -/

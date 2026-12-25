@@ -2,6 +2,7 @@ import Flowtract.Translate.Phases
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.GoogleSql.Tree.PipelineSim
+import Flowtract.GoogleSql.Tree.Mentions
 
 /-!
 # Flowtract.Translate.Step — the operation `translate`, one step at a time
@@ -184,7 +185,7 @@ def columnFault? (cols : List (String × SqlType)) : Option String :=
 
 /-! ## One node -/
 
-/-- 意味: 解析木を得たノード。`tables` は、解析のときに宣言した表。`source` は、ノードの処理の木。`notes` は、モデルの外で確かめることの文で、
+/-- 意味: 解析木を得たノード。`tables` は、解析のときに宣言した表。`reads` は、そのうち、文が名前で挙げるもの。参照されない WITH の中の表も含む。`source` は、ノードの処理の木。`notes` は、モデルの外で確かめることの文で、
 実行環境の全体についてのもの（`Tree.environmentPremises`）も含む。 -/
 structure Done where
   raw : RawNode
@@ -286,9 +287,10 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
       match understood D x.node.name x.sql m with
       | .error e => .error e
       | .ok (s, cols, q) =>
-        if !q.tables.all ((tables.map (·.table)).contains ·) then
+        let reads := (q.tables ++ s.scan.mentions).eraseDups
+        if !reads.all ((tables.map (·.table)).contains ·) then
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, q.tables.eraseDups, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
+        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, reads, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
           [exchange sha x.request x.payload, exchange sha r payload])
 
 /-! ## A node of several statements -/
@@ -427,7 +429,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
   | none => stopFailed ("node " ++ x.node.name ++ ": a script without a statement that makes the table")
   | some (_, cols, _) =>
     let plans := conv.flatten.map (·.2)
-    let read := plans.flatMap (·.tables)
+    let read := plans.flatMap (·.tables) ++ (parts.flatMap (·.2)).flatMap (·.stmt.scan.mentions)
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d)
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, notes.eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
 
@@ -579,9 +581,15 @@ def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List R
 /-- 意味: 閉包が呼ぶ契約。 -/
 def usedContracts (cs : List ContractDecl) (done : List Done) : List ContractDecl := cs.filter fun c => done.any (·.calls.contains c.callee)
 
-/-- 意味: 閉包の全体の変換が使う宣言。契約は、閉包が呼ぶものだけ。 -/
+/-- **The external input tables a premise is stated about.** A dependency may be declared only to order the execution; the pipeline then says
+nothing about its table, and a premise about it would be one about a table no SQL reads.
+
+意味: 閉包の文が名前で挙げる、外部の入力テーブル。実行の順序のためだけに宣言されたものは入らない。 -/
+def usedInputs (f : Fixed) (done : List Done) : List Schema.Table := f.static.sources.filter fun t => done.any (·.reads.contains t.table)
+
+/-- 意味: 閉包の全体の変換が使う宣言。入力テーブルは、文が名前で挙げるものだけ、契約は、閉包が呼ぶものだけ。 -/
 def finalDecls (f : Fixed) (done : List Done) : GoogleSql.Tree.Decls :=
-  { treeDecls f.static.sources f.contracts with contracts := (usedContracts f.contracts done).map (·.contract) }
+  { treeDecls (usedInputs f done) f.contracts with contracts := (usedContracts f.contracts done).map (·.contract) }
 
 /-- One converted node with what is known of it. -/
 def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Converted) : CoreNode :=
@@ -600,7 +608,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
   { framework := i.framework
     target := f.static.tr.name
     nodes := List.zipWith (coreNode sha) p.done cs
-    inputs := f.static.sources
+    inputs := usedInputs f p.done
     contracts := usedContracts f.contracts p.done
     unusedContracts := f.contracts.filter fun c => !p.done.any (·.calls.contains c.callee)
     constants := ⟨i.schemasConstant, f.static.schemasDigest, i.contracts.map (·.1), i.contracts.map (·.2.2)⟩
@@ -612,7 +620,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     exchanges := p.exchanges
     warnings := (f.static.report.reading.warnings.filter fun w =>
         w.node.isEmpty || f.static.tr.closure.contains w.node || f.static.tr.sources.contains w.node) ++
-      (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && f.static.sources.any (·.covers n.name)).map fun n =>
+      (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)
     statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t).map (d.raw.name, ·)
