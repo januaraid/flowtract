@@ -168,11 +168,20 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `a table that is there before the run has the columns its SQL makes` | 閉包に、実行の前の内容を持ち越すテーブル（増分更新のテーブルか、自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作ってから書く操作）がある。在るなら、その SQL が作る列と型をちょうど持つことが、目標の前提になる。実際のテーブルがそうであることは、外で確かめる。テーブルの名前も並ぶ |
 | `a cast with FORMAT may take the year or the month from the moment of the run` | 書式を指定した `CAST` に、文字列に無い年（の上の桁）や月を、実行した時点から補うものがある（`CAST('03' AS DATE FORMAT 'DD')` など）。モデルは、ノードごとにも、後の読み取りでも、違う値を許すので、同じ値であることを使う要件は証明できない |
 | `a result depends on who runs the statement (SESSION_USER)` | `SESSION_USER` は、文を実行した利用者である。モデルは、ノードごとにも、ビューを後で読むときにも、違う利用者を許す。結果が引数のほかに依るもののうち、印が付くのは、実行の時点、利用者、既定の時間帯だけである。印が無くても、名前で書いた時間帯の規則、鍵、BigQuery の版に依る関数があるかもしれない |
-| `the default time zone is UTC` | 時間帯を書かずに TIMESTAMP や現在の日付・時刻を使う（使うかもしれない）文がある。同じスクリプトの前の方に `SET @@time_zone` も無い。モデルは、公式文書の既定である UTC で計算する。プロジェクト、組織、ジョブが別の既定を設定していないことは、外で確かめる。対象がビューなら、ビューを読む側の既定も UTC であること。DATETIME を文字列で書いた文にも、`SET @@time_zone` の後のものを含めて出る。公式文書が、プロジェクトか組織の既定の影響を受けると述べるからである |
+| `the default time zone is UTC` | 時間帯を書かずに TIMESTAMP や現在の日付・時刻を使う（使うかもしれない）文がある。同じスクリプトの前の方に `SET @@time_zone` も無い。モデルは、公式文書の既定である UTC で計算する。プロジェクト、組織、ジョブが別の既定を設定していないことは、外で確かめる。対象がビューなら、ビューを読む側の既定も UTC であること。JSON では `defaultTimeZoneUtc` |
+| `a DATETIME written as text does not follow the option default_time_zone` | DATETIME を文字列で書いた文がある。公式文書は、プロジェクトか組織のオプション `default_time_zone` の影響を受けると述べ、どう受けるかは述べない。`SET @@time_zone` が影響を消すとも述べないので、`SET` の後の文にも出る。このオプションを設定していないか、設定していても値が変わらないことを、外で確かめる。JSON では `writesDatetimeAsText` |
 | `something to confirm outside about single statements` | 読み飛ばした `GRANT` が成功することなど、個々の文について外で確かめることがある。ノードの名前も並ぶ。文は、`translate` の `outsidePremises` にある |
 | `a table read at an earlier point in time` | 対象か、その上流のどこかが、テーブルを過去の時点の内容で読む（`FOR SYSTEM_TIME AS OF`）。過去の版は、Lean プロジェクトで別の入力テーブルとして宣言する（`docs/translate-guide.md` の 3 章）。時点がタイムトラベルの期間の中にあり、その時点のテーブルが宣言した列を持っていたことは、外で確かめる。宣言が無ければ印ではなく `unsupported feature` になり、足す名前が示される |
 
 **ノードの一覧（`Nodes`）の読み方。** 1 行に 2 つのことを分けて書く。初めは、そのノード自身のこと（`no obstacle of its own` か、自身の妨げの区分）、`with its closure:` のあとは、上流のすべてを含めた、テーブルとしての区分である。検証できるかどうかは、後のほうで決まる。上流に妨げがあれば、そのノードの名前が並ぶ。自身の妨げのほかに述べることが無ければ、後のほうは省く。JSON では、前者が `nodes` の `classes`、後者が `tables` の `classes` である。`nodes` の `queries` には、クエリごとの項目のほかに、更新の文とクエリの前後の文をまとめた `statements` の項目が並ぶことがある。前後の文を変換できなかったときは、その字面だけから使っている機能を挙げ（`syntaxOnly`）、宣言された依存先のすべてを読むとみなす。
+
+**BigQuery か dbt 自身が受け付けないもの。** 妨げのうち、Flowtract の対応を待っても動かないと規則で分かっているものには、文字の出力では `not accepted by BigQuery itself:` か `not accepted by dbt itself:` に続けて根拠が付く。JSON では、`refusedBy`（`BigQuery` か `dbt`）と `ground` である。プロジェクトの側を直す。区分は `unsupported feature` のままである。付くのは次のものだけである。
+
+- 設定: `merge_update_columns` と `merge_exclude_columns` の両方、列の無い `cluster_by`、空の `partition_by`、DATE の列の時間ごとの分割、`batch_size` と違う粒度の microbatch、ビューには無いオプション。
+- 作成のクエリの、テーブルの列にできない名前か型（名前の無い列、同じ名前の 2 つの列など）。
+- `INTERSECT ALL` と `EXCEPT ALL`。
+
+付いていないことは、BigQuery が受け付けるという意味ではない。解析器が断った文についても、BigQuery が断るかどうかは分からない。
 
 妨げごとに、分かった根拠（basis）が付く。
 

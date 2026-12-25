@@ -278,14 +278,16 @@ def statementKind? (text : String) : Option String :=
     if ws.isEmpty then none else some (" ".intercalate (ws.map String.toUpper))
   else none
 
-/-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。解析器の
+/-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。テーブルが見つからないときは、ありうる理由を挙げる。解析器の
 答えからは、そのどちらであるかは分からない。 -/
 def rejectedFeature (text : String) : String :=
   if let some k := statementKind? text then "the statement " ++ k ++ ", a kind of statement outside the supported range"
   else if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
-    "a function or a model that is not known here (external processing needs a contract in the Lean project; otherwise the name is unknown to this analyzer)"
+    "a function or a model that is not known here (external processing needs a contract in the Lean project, and so does a function of the project whose definition is not SQL or whose body contains a query; otherwise the name is unknown to this analyzer)"
   else if refusedColumns text then
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
+  else if text.startsWith "Table not found: " then
+    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: Flowtract reads a function only if its body is an expression of the parameters, without a query)"
   else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept)"
 
 /-- 意味: 解析器の答えの木が、読み取りの上限（`Proto.maxDepth`）より深いことの見出しと、その説明。SQL は正しくてよく、道具の失敗でもない。
@@ -518,6 +520,31 @@ def declaredSchemas (sha : ByteArray → String) (i : StepInput) (content : Cont
             "and declare the other tables under names that do not match the node")
         | none => .ok (declared, schemasDigest)
 
+/-- The declarations that are accepted are those of the document, each table once. -/
+theorem declaredSchemas_once {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
+    (h : declaredSchemas sha i content = .ok (declared, digest)) : Schema.ofJson i.schemas = .ok declared ∧ (declared.map (·.table)).Nodup := by
+  unfold declaredSchemas at h
+  split at h
+  · split at h <;> cases h
+  · rename_i ts hts
+    simp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · rename_i hw
+        have hn : (ts.map fun t => Schema.nameKey t.table).Nodup := by
+          have := Bool.not_eq_false _ ▸ (Bool.not_eq_true' _ ▸ hw)
+          simp only [Schema.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at this
+          exact this.2
+        have ho : (ts.map (·.table)).Nodup := by
+          rw [show (ts.map fun t => Schema.nameKey t.table) = (ts.map (·.table)).map Schema.nameKey by rw [List.map_map]; rfl] at hn
+          exact List.Pairwise.of_map Schema.nameKey (fun _ _ hne e => hne (congrArg _ e)) hn
+        split at h
+        · cases h
+        · split at h <;> cases h
+          exact ⟨hts, ho⟩
+
 /-- 題名: 受け付けた宣言では、行が期限で消えると宣言されたテーブルは、プロジェクトのノードのテーブルではなく、ワイルドカードテーブルとしてそれを含むことも、それに含まれることも無い
 
 変数:
@@ -644,21 +671,23 @@ theorem queryOnly_contract {n : RawNode} (h : queryOnly n = true) : n.contract =
 def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)
 
 /-- Step 5: a logical or materialized view that is declared like a table that is written is outside the supported range. Whether the SQL sent before and
-after its query can be passed over is judged when the statements are read (`viewStep`). -/
+after its query can be passed over is judged when the statements are read (`viewStep`). A function that stays and that two nodes define is refused too. -/
 def checkKinds (nodes : List RawNode) : M Unit :=
   match nodes.find? fun n => n.kind.computed && !plainView n with
   | some n =>
     stopUnsupported n.name "declaration on a view"
       "the artifact declares an update, or a column that is NOT NULL, for a view or a materialized view, into which no rows are written; this is not supported"
-  | none => .ok ()
+  | none =>
+    match Adapter.functionClash? nodes with
+    | some (f, a, b) =>
+      stopUnsupported b "CREATE FUNCTION" ("the function " ++ f ++ " is defined by " ++ a ++ " and by " ++ b ++ " (letter case ignored): which definition a call finds depends on the order of the run; define it in one place")
+    | none => .ok ()
 
 /-! ### Metadata as an input
 
-The model has one content per external input for the whole run. That is right for an input nobody writes during the run (a stated premise,
-`inputsUnchangedText`). It is not right for the metadata of BigQuery (`Schema.metadataName`), whose rows change with every table the run
-makes. Of such an input nothing is known and nothing is assumed: its rows are free. If exactly one statement of the run reads it, there is
-one moment of reading and one content, and the model is exact. With two statements it would say that both see the same rows, so that is
-refused. -/
+The rows of an external input may be other ones for every statement, and the readings then have names of their own (`Translate.Readings`). The metadata of
+BigQuery (`Schema.metadataName`) changes with every table the run makes, and nothing is assumed of its rows. It is accepted only where exactly one statement of
+the run reads it; more readers are still refused. -/
 
 /-- The nodes whose statements read one of the names `held`, a logical view being read by its readers.
 
@@ -723,8 +752,8 @@ def readsOnce (n : RawNode) : Bool :=
 def oneReading (target : String) (nodes : List RawNode) (t : Schema.Table) : Bool :=
   decide ((readersOf target [t.table] nodes).length ≤ 1) && (readersOf target [t.table] nodes).all readsOnce
 
-/-- 意味: BigQuery がテーブルやジョブについて答える情報（`Schema.metadataName`）を、2 つ以上の文が読むなら断る。その行は、パイプラインの実行によって変わる。モデルは、
-入力の内容を実行につき 1 つしか持たないので、2 つの文が同じ行を見ると言ってしまうからである。 -/
+/-- 意味: BigQuery がテーブルやジョブについて答える情報（`Schema.metadataName`）を、2 つ以上の文が読むなら断る。その行は、パイプラインの実行によって変わる。
+2 つ以上の文が読む場合は、まだ扱っていない。 -/
 def checkMetadata (target : String) (sources : List Schema.Table) (nodes : List RawNode) : M Unit :=
   match sources.find? fun t => Schema.metadataName t.table && !oneReading target nodes t with
   | some t =>
@@ -1006,6 +1035,20 @@ theorem checkKinds_ok {nodes : List RawNode}
   · rename_i hf
     intro n hn hv
     simpa [hv] using List.find?_eq_none.1 hf n hn
+
+/-- 題名: 変換する依存閉包では、残る関数のそれぞれを定義するノードは、多くても 1 つである
+
+変数:
+* `nodes` — 依存閉包のノード -/
+theorem checkKinds_functions {nodes : List RawNode} (h : checkKinds nodes = .ok ()) :
+    nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, f.toLower ≠ g.toLower := by
+  unfold checkKinds at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · rename_i hf
+      exact Adapter.functionClash_none hf
 
 theorem roundA_ok {ds : Descriptors} {responses : List Response}
     {sqls : List (RawNode × String)} {asked : List Request} {mentioned : List Mentioned}

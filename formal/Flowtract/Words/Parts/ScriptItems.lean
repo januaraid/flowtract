@@ -44,7 +44,7 @@ reading_phrase sxValueOf (n : Nat) (type e : Proto.Msg) (params : List Proto.Val
 
 reading_phrase sxSameName (a b : String) : "名前{a}と{b}が、大文字と小文字の違いを除いて一致するかどうか" := Tree.sameName a b
 reading_noun sxScopeFun : "スクリプトが作った関数"
-  note "CREATE TEMP FUNCTION で作った関数。名前、引数の名前と型、結果の型、本体の式を持つ。本体の中で呼ぶ、先に作られた関数は、すでに置き換えてある。" := Tree.ScopeFun
+  note "CREATE TEMP FUNCTION か CREATE OR REPLACE FUNCTION で作った関数。名前、引数の名前と型、結果の型、本体の式を持つ。本体の中で呼ぶ、先に作られた関数は、すでに置き換えてある。" := Tree.ScopeFun
 reading_phrase sxScopeFunName (f : Tree.ScopeFun) : "{f}に付けた名前" := f.name
 reading_phrase sxScopeFunParams (f : Tree.ScopeFun) : "{f}の引数の名前と型の並び" := f.params
 reading_phrase sxScopeFunType (f : Tree.ScopeFun) : "{f}が返す値の型" := f.type
@@ -52,6 +52,7 @@ reading_phrase sxScopeFunBody (f : Tree.ScopeFun) : "{f}の本体の式" := f.bo
 reading_phrase sxScopeFunMk (n : String) (ps : List (String × Tree.Ty)) (t : Tree.Ty) (b : Proto.Msg) :
     "名前：{n}、引数：{ps}、結果の型：{t}、本体：{b}からなる、スクリプトが作った関数" := Tree.ScopeFun.mk n ps t b
 reading_phrase sxScriptGroup : "スクリプトが作った関数を解析器に登録するときのグループ名" := Tree.scriptGroup
+reading_phrase sxLastingParts (n : String) : "関数の名前{n}の、プロジェクトとデータセットと名前の 3 つの部分（ジョブとともに無くなる関数の名前では値なし）" := Tree.lastingParts? n
 reading_phrase sxCallIn (fs : List Tree.ScopeFun) (m : Proto.Msg) : "式{m}が、{fs}のどれかを呼び出す、置き換えのできる形の式であるときの、その関数と引数（そうでなければ値なし）"
   note "SAFE. やヒントの付いた呼び出しと、引数の数か型が関数と合わない呼び出しでは、値なしになる。" := Tree.callIn? fs m
 reading_phrase sxIsStill (m : Proto.Msg) : "式{m}が、列、定数、変数、関数の引数のどれか 1 つを読むだけのものかどうか"

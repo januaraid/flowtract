@@ -190,6 +190,9 @@ def Command.step (may : List String) (s : Names) (version : String → String) (
       else noScript "CREATE TABLE" n "OR REPLACE, or a table that is known not to exist"
     | none => c.write may s version h
 
+/-- 意味: テーブルか変数 `n` の、ノード `node` の版の名前。 -/
+abbrev below (node n : String) : String := node ++ "/" ++ n
+
 /-- 意味: 文の並びの翻訳。`i` は最初の文の位置、`target` は対象の名前、`final` は、その最後の版の名前。文ごとの、式を計算する
 ノードの名前も返す。 -/
 def Script.steps (may : List String) (others : List (String × String)) (target final : String) : Nat → Names → List Command → V (List Node × List String × Names)
@@ -197,7 +200,7 @@ def Script.steps (may : List String) (others : List (String × String)) (target 
   | i, s, c :: cs => do
     let last (n : String) := !cs.any fun d => d.writes.contains n
     let (ns, m, s) ← c.step may s (fun n => if n = target then (if last n then final else s!"{n}@{i}") else
-      ((if last n then others.lookup n else none).getD s!"{final}@{i}/{n}")) s!"{final}@{i}"
+      ((if last n then others.lookup n else none).getD (below s!"{final}@{i}" n))) s!"{final}@{i}"
     let (ns', ms, s) ← Script.steps may others target final (i + 1) s cs
     .ok (ns ++ ns', m :: ms, s)
 

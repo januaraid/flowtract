@@ -18,24 +18,25 @@ namespace Flowtract.Verify
 * `t` — 外部入力テーブルの宣言。例: `raw.orders` の宣言
 * `l` — 報告の、外部で確認する前提の一覧。例: `raw.orders` のスキーマと、決まった前提の文 -/
 theorem inputSchema_listed (i : Input) (r : Report) (t : Schema.Table)
-    (h : t ∈ i.model.inputs) :
+    (h : t ∈ i.translation.inputs ++ i.unread) :
     ∃ l, itemsJson i r .outsidePremises = .arr l ∧ premiseJson (.inputSchema t) ∈ l := by
   refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.premise (.inputSchema t)), ?_, rfl⟩⟩
-  simp [reportItems, printedPremises, h]
+  simp only [reportItems, printedPremises, List.map_append, List.mem_append, List.mem_map] at h ⊢
+  simp [h]
 
-/-- 題名: テーブルを作り、外部の入力テーブルを持つ閉包の報告は、入力テーブルの行が 1 回の実行の間に変わらないことを、テーブルの名前とともに、外部で確認する前提として挙げる
+/-- 題名: 1 つの文が 2 度以上参照する外部の入力があれば、検証の報告は、その行が文の中で変わらないことを、入力の名前とともに、外部で確認する前提として挙げる
 
-閉包の操作が残すテーブルは、外部の入力ではないので、ここには現れない（`Translate.step_operations`）。
+文と文の間に入力の行が変わることは、モデルに含まれるので、前提ではない（`Translate.Delivered.Separate.covers`）。
 
 変数:
-* `i` — 検証の実行への入力。例: `raw.orders` から `mart.valid_orders` を作るパイプラインの検証
+* `i` — 検証の実行への入力。例: `raw.orders` を自分自身と結合する文を持つパイプラインの検証
 * `r` — 検証の報告の内容。例: その検証の報告 -/
-theorem inputsUnchanged_listed (i : Input) (r : Report) (hb : buildsTables i.translation = true) (h : i.translation.inputs.isEmpty = false) :
-    ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.inputsUnchanged (i.translation.inputs.map (·.table))).toJson ∈ l := by
-  have hm : PrintedPremise.inputsUnchanged (i.translation.inputs.map (·.table)) ∈ inputsUnchangedOf i := by
+theorem inputsUnchanged_listed (i : Input) (r : Report) (h : i.translation.repeated ≠ []) :
+    ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.inputsUnchanged i.translation.repeated).toJson ∈ l := by
+  have hm : PrintedPremise.inputsUnchanged i.translation.repeated ∈ inputsUnchangedOf i := by
     unfold inputsUnchangedOf
-    simp [hb, h]
-  refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.inputsUnchanged (i.translation.inputs.map (·.table))), ?_, rfl⟩⟩
+    simp [h]
+  refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.inputsUnchanged i.translation.repeated), ?_, rfl⟩⟩
   simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
   exact ⟨_, .inl (.inl (.inl (.inl (.inl (.inr (.inl hm)))))), rfl⟩
 
@@ -74,6 +75,42 @@ theorem declared_listed (i : Input) (r : Report) : ∃ l, itemsJson i r .outside
     exact ⟨_, .inl (.inl (.inr (List.mem_append_right _ (by simp [hc])))), rfl⟩
   · simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
     exact ⟨_, .inr ⟨p, hp, rfl⟩, rfl⟩
+
+/-- 題名: 検証の報告は、読み取りの前提の文をどれも挙げ、閉包の外からの干渉と標準の文についての前提は、種類の付いた 1 件だけにする
+
+**Every premise of the reading is printed, and none of the two that have a kind of their own a second time.** Both output forms print this list.
+
+変数:
+* `i` — 検証の実行への入力
+* `r` — 検証の報告の内容
+* `t` — 読み取りの前提の文
+* `x` — 報告に書く前提 1 件 -/
+theorem reading_listed (i : Input) (r : Report) :
+    (∀ t ∈ i.translation.readingPremises, ∃ x ∈ printedPremises i r, x.toJson.getStr? "text" = some t) ∧
+      ∀ t ∈ saidByKind r, PrintedPremise.reading t ∉ printedPremises i r := by
+  constructor
+  · intro t ht
+    by_cases hk : t ∈ saidByKind r
+    · obtain ⟨p, hp, e⟩ := List.mem_filterMap.1 hk
+      refine ⟨.premise p, ?_, ?_⟩
+      · simp only [printedPremises, List.mem_append]
+        exact .inl (.inl (.inl (.inl (.inl (.inl (List.mem_map_of_mem (List.mem_append_left _ hp)))))))
+      · cases p <;> cases e <;> rfl
+    · refine ⟨.reading t, ?_, rfl⟩
+      simp only [printedPremises, List.mem_append]
+      exact .inl (.inr (List.mem_map_of_mem (List.mem_filter.2 ⟨ht, by simpa using hk⟩)))
+  · intro t hk ht
+    simp only [printedPremises, generatedPremises, inputsUnchangedOf, rowsVisibleOf, List.mem_append, List.mem_map, List.mem_cons, List.mem_filter] at ht
+    rcases ht with (((((⟨_, -, e⟩ | h) | e) | ⟨_, -, e⟩) | h) | ⟨_, ⟨-, h⟩, e⟩) | ⟨_, -, e⟩
+    · cases e
+    · rcases h with h | h <;> split at h <;> simp at h
+    · simp at e
+    · cases e
+    · rcases h with ⟨_, -, e⟩ | h
+      · cases e
+      · split at h <;> simp at h
+    · cases e; simp [hk] at h
+    · cases e
 
 /-- 題名: 検証の報告は、正常実行の結果のところに、読み飛ばした文を、ノードとともにすべて挙げる
 

@@ -701,6 +701,10 @@ inductive Directive where
   possible: it is no requirement in another form, it is not made stronger because a proof needs
   it, and it stands for no processing that has a semantics of its own. -/
   | contractSaysWhatIsKnown
+  /-- An input that several statements read may change between them. A requirement that needs
+  the readings told apart names the one it is about (`Flowtract.Verify.ReadNames`); which one
+  that is, is a question to the person. -/
+  | nameTheReading
   /-- A change of the SQL (the implementation) and a change of the business requirement are
   kept apart; which of the two is at fault is put to the people who own them. -/
   | separateImplementationAndRequirement
@@ -753,6 +757,7 @@ def Directive.text : Directive → String
   | .investigateSatisfiability => "If the satisfiability goal of a set of assumptions cannot be proved, examine whether the assumptions contradict each other and whether the proof method is missing something. Report a contradiction only when you proved it in Lean; otherwise report that satisfiability is unproved, with the cause you suspect and what you tried. A failed proof of satisfiability is never a proved contradiction. Write the witness with at least one row in every table the assumptions speak about: empty tables satisfy most assumptions, and Flowtract accepts such a witness although it does not show that the assumptions can hold on data. If you find a witness with empty tables only, tell the user."
   | .justifyAddedPremise => "If a goal needs a premise the specification does not state, you may propose it and write a proof under it in a working copy; adding it to the specification is the owner's decision. For every premise you introduce, report (a) why the proof needs it; (b) the ground for believing it; (c) which inputs the guarantee no longer covers because of it: a premise can narrow what is guaranteed; (d) how it can be confirmed on the real data (a test or an assertion of the pipeline, for example; do not name a Dataform assertion in the `dependencies` of a table under verification, which puts the table outside the supported range: let it stand beside the table, and tell the user that their procedure has to stop the use of the table when it fails); (e) of which kind it is, naming every kind that applies: already guaranteed by the business; guaranteed by a schema or an external system; newly proposed by you for the proof; to be confirmed on real data or by an outside test; needing a judgement of the business, validity not confirmed. The first two kinds need a source you can name. That a proof succeeds under a premise confirms neither the premise nor that it is right for the business: leave that judgement to the people who own the requirement. State it no stronger than the proof needs: about the rows and columns concerned only, a bound no tighter than necessary, and nothing that follows from the schema, from the SQL or from another premise. What counts is how much it restricts the inputs, not how many premises there are. Never add or change a premise silently, or only to keep an existing proof passing."
   | .contractSaysWhatIsKnown => "A contract of external processing (a model, a remote or a user-defined function) is a premise about something Flowtract cannot look into. Write one only for processing the SQL calls and that has no semantics in the formal model; `flowtract translate` names it. State what its documentation promises and nothing because a proof would need it: not that equal inputs give equal results, that a value is not NULL, how many rows come back or that a call succeeds, unless there is a ground for it. It speaks about the arguments and the result of one call, never about what the final table has to satisfy: a requirement in the form of a contract proves nothing. For every clause report the ground (documentation, an observation, an agreement), what is no longer covered because of it and how it can be confirmed. If a proof fails for want of a clause, first look for a change of the SQL that handles the case (a NULL, a failure, a missing row); a stronger contract is a proposal to its owner. A contract that permits a failure of the statement makes normal execution unprovable, and that is the right result as long as the failure is possible."
+  | .nameTheReading => "An input table that several statements of a run read can change between them, so each reading has a name of its own, `<table>@<reader>`; `flowtract translate` lists the names with the statements they stand for (member `readings`); an input that is not listed there keeps its plain name. In a statement, look up one table at a time and write its name as a text, or as texts joined with `++`. Ask of every requirement whether it needs the readings told apart, not whether they are the same. If it holds whichever reading is meant (\"the order number is not NULL\"), no reading is named. If it depends on the reading (\"the sales add up to the order amounts\"), name the reading. Where the business text does not say which reading is meant, ask the person; never choose one, and never take the last one. Do not assume that a table stays unchanged during the run because a proof needs it: that is a premise like any other. State the weakest that suffices (`everyRead`, `fixedRows`, `rowsOnlyAdded`, `unchanged` in `Flowtract.Verify.Reads`) and what of the operation is its ground."
   | .separateImplementationAndRequirement => "Keep a change of the SQL (the implementation) apart from a change of the business requirement. When the two disagree, put the question which one is at fault to the people who own them."
   | .sqlIsNotTheRequirement => "To learn what an existing pipeline does, read its source code and compiled artifacts yourself. Do not take what the present SQL does as the business requirement: write the requirement from what the readers of the table need, not by copying the query. The usual case is NULL: that the query drops or keeps a row because a column is NULL (`WHERE NOT x` drops it when x is NULL), or gives NULL, is a fact of the SQL and not a decision of anyone. Ask what the readers want for NULL; until it is answered, write it as a condition without a proposition, with the open question as the reason, and not into the statement or its wording as if it were decided."
   | .smallCounterexamples => "A counterexample uses as few rows and as simple values as show the violation. No formal minimality is required."
@@ -770,23 +775,23 @@ def taskDirectives : Task → List Directive
     [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
      .stateWhatMustHold, .connectToPurpose, .explainAndCompare, .describeByRole,
      .makeReviewable, .sqlIsNotTheRequirement, .separateImplementationAndRequirement,
-     .justifyAddedPremise, .contractSaysWhatIsKnown, .listCompileConditions] ++ commonDirectives
+     .justifyAddedPremise, .contractSaysWhatIsKnown, .nameTheReading, .listCompileConditions] ++ commonDirectives
   | .amend =>
     [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
      .stateWhatMustHold, .connectToPurpose, .explainAndCompare, .describeByRole,
      .makeReviewable, .keepUnchangedRequirements, .sqlIsNotTheRequirement,
-     .separateImplementationAndRequirement, .justifyAddedPremise, .contractSaysWhatIsKnown,
+     .separateImplementationAndRequirement, .justifyAddedPremise, .contractSaysWhatIsKnown, .nameTheReading,
      .listCompileConditions] ++
       commonDirectives
   | .prove =>
     [.proveGivenGoal, .noProofShortcut, .useListedDefinitions, .stayWithinSupport,
      .unprovedIsNotViolation, .investigateSatisfiability, .justifyAddedPremise,
-     .contractSaysWhatIsKnown, .smallCounterexamples, .separateImplementationAndRequirement,
+     .contractSaysWhatIsKnown, .nameTheReading, .smallCounterexamples, .separateImplementationAndRequirement,
      .listCompileConditions] ++ commonDirectives
   | .repair =>
     [.noProofShortcut, .askWhenAmbiguous, .stayWithinSupport, .keepUnchangedRequirements,
      .unprovedIsNotViolation, .investigateSatisfiability, .justifyAddedPremise,
-     .contractSaysWhatIsKnown, .smallCounterexamples, .separateImplementationAndRequirement,
+     .contractSaysWhatIsKnown, .nameTheReading, .smallCounterexamples, .separateImplementationAndRequirement,
      .sqlIsNotTheRequirement] ++ commonDirectives
 
 /-- 題名: どの作業の規則にも、全作業に共通の規則（利用できない内容があれば止める、出力先にだけ書く、報告前に検査する、判断しない事項を報告する）がすべて含まれる

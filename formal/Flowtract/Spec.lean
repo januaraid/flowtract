@@ -417,6 +417,14 @@ structure ConstInfo where
 
   例: 「どの注文の日時も、実行の時点より後ではない」なら真。 -/
   moment : Bool := false
+  /-- The table names under which the condition of a statement looks up the database, where the definitions say them.
+
+  意味: 要件の文の条件が、テーブルの内容を引くために使う名前。定義をたどって文字列として読めたもの。
+
+  例: `db "p.raw.orders"` と書いた条件なら、`p.raw.orders`。 -/
+  tables : List String := []
+  /-- 意味: 条件が内容を引く名前のうちに、定義から文字列として読めなかったものがあるか。 -/
+  tablesOpen : Bool := false
   deriving DecidableEq, Repr
 
 /-- 意味: 名前から、読み取った定数の項目を引く。無ければ「なし」。 -/

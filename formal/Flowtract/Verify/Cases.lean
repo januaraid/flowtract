@@ -37,6 +37,7 @@ structure Program where
   states : List Schema.Table := []
   contracts : List ContractDecl := []
   nodes : Stages
+  among : List (String × List String) := []
 
 /-- 意味: 時点が問題になる文の、モデルの中での名前。現在の日付か時刻を求める文と、対象を作る文。どの場合の文も含む。求める文が 1 つも
 無ければ、一覧は空で、実行の時点については何も前提にしない。 -/
@@ -55,6 +56,33 @@ theorem Program.clocks_nil {P : Program} : P.clocks = [] ↔ P.nodes.clocked P.t
     have : P.nodes.final P.target ∈ ([] : List String) := e ▸ List.mem_eraseDups.2 (List.mem_append_right _ (.head _))
     cases this
 
+/-- 意味: 1 つの入力の読み取りの名前 `rs` のうち、`reads` にあるもの。1 つも無ければ、`rs` のすべて。 -/
+def readingsIn (reads rs : List String) : List String :=
+  if (rs.filter reads.contains).isEmpty then rs else rs.filter reads.contains
+
+/-- **The readings of one case**: the plain name of an input stands for a reading that happens in this case. Where no statement of the case reads the input,
+its rows do not matter to the run, and the plain name stands for any of the readings.
+
+意味: 場合 `p` の、複数の文が読む入力ごとの、その場合に起こる読み取りの名前。場合の無いパイプラインでは、どの読み取りも起こる。
+
+例: `mart.sales` の更新だけが `raw.orders` を 2 度読むなら、作成の場合の `raw.orders` は、作成の文が読んだ内容を指す。 -/
+def Program.amongAt (P : Program) (p : Case) : List (String × List String) :=
+  match P.nodes.states with
+  | [] => P.among
+  | _ :: _ => P.among.map fun x => (x.1, readingsIn (Closure.reads (P.nodes.final P.target) [] (P.nodes.closure p)) x.2)
+
+theorem Program.mem_amongAt {P : Program} {p : Case} {y : String × List String} (h : y ∈ P.amongAt p) :
+    ∃ x ∈ P.among, x.1 = y.1 ∧ (∀ r ∈ y.2, r ∈ x.2) ∧ (x.2 ≠ [] → y.2 ≠ []) := by
+  unfold Program.amongAt at h
+  split at h
+  · exact ⟨y, h, rfl, fun _ h => h, id⟩
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+    refine ⟨x, hx, rfl, ?_, ?_⟩ <;> dsimp only [readingsIn] <;> split
+    · exact fun _ h => h
+    · exact fun _ h => (List.mem_filter.1 h).1
+    · exact id
+    · rename_i he; exact fun _ e => he (List.isEmpty_iff.2 e)
+
 /-- **The model of one case.**
 
 意味: 1 つの場合の形式モデル。在るテーブルの、実行の前の状態は入力テーブルになり、無いテーブルは「無い」と述べる。対象は、実行の後の
@@ -67,12 +95,17 @@ def Program.at (P : Program) (p : Case) : Model where
   nodes := P.nodes.closure p
   clocks := P.clocks
   order := P.order
+  among := P.amongAt p
 
 /-- 意味: 要件の文と前提が名指しする時点。どの場合にも、対象を作る文を始める時点である。 -/
 @[reducible] def Program.moment (P : Program) (E : RunWorld) : RunMoment := ⟨E.day (P.nodes.final P.target)⟩
 
 /-- 意味: 入力のデータベースで、実行の前の状態を持つテーブルの有無が、場合 `p` のとおりであること。 -/
 def Program.Matches (P : Program) (p : Case) (db : Database) : Prop := ∀ t ∈ P.states, (p t.table).present = (db t.table).isSome
+
+/-- 意味: 入力のデータベースが、場合 `p` のものであること。実行の前の状態を持つテーブルの有無が `p` のとおりで、複数の文が読む入力の、テーブル名だけの
+名前は、その場合に起こる読み取りのどれか 1 つの内容を指す。 -/
+def Program.InCase (P : Program) (p : Case) (db : Database) : Prop := P.Matches p db ∧ NamedBy (P.amongAt p) db
 
 /-! ## The goals -/
 
@@ -121,13 +154,14 @@ def Program.decls (P : Program) (all : List GoogleSql.Core.Contract) : Decls :=
   Model.decls { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := [] } all
 
 /-- 意味: パイプラインの形が整っていること。どの場合の問い合わせにも型が付き、期待するスキーマの一覧は、実行の前の状態を持つノードと
-その列に、過不足なく対応する。 -/
+その列に、過不足なく対応する。複数の文が読む入力も、その読み取りも、宣言された入力で、読み取りは 1 つ以上ある。 -/
 structure Program.WellTyped (P : Program) (all : List GoogleSql.Core.Contract) : Prop where
   nodes : Stages.WellTyped (P.decls all) P.nodes
   states : P.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = P.nodes.states.map fun x => (x.1, x.2.cols)
+  among : ∀ x ∈ P.among, x.1 ∈ P.inputs.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ P.inputs.map (·.table)
 
 instance : Decidable (P.WellTyped all) :=
-  decidable_of_iff (_ ∧ _) ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.1, h.2⟩⟩
+  decidable_of_iff (_ ∧ _ ∧ _) ⟨fun h => ⟨h.1, h.2.1, h.2.2⟩, fun h => ⟨h.1, h.2, h.3⟩⟩
 
 private theorem lookup_states {ss : List Schema.Table} {us : List (String × Update)}
     (h : ss.map (fun t => (t.table, (modelColumns t).map (·.2))) = us.map fun x => (x.1, x.2.cols)) (p : Case) (n : String) :
@@ -180,6 +214,13 @@ theorem Program.at_decls (h : P.WellTyped all) (p : Case) : (P.at p).decls all =
   calc (P.at p).decls all = ⟨((P.at p).decls all).tables, (P.at p).contractsOf all⟩ := rfl
     _ = P.nodes.stateDecls p (P.decls all) := by rw [this]; rfl
 
+theorem Program.WellTyped.amongAt (h : P.WellTyped all) (p : Case) :
+    ∀ x ∈ P.amongAt p, x.1 ∈ P.inputs.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ P.inputs.map (·.table) := by
+  intro y hy
+  obtain ⟨x, hx, e, h1, h2⟩ := Program.mem_amongAt hy
+  obtain ⟨a, b, c⟩ := h.among x hx
+  exact ⟨e ▸ a, h2 b, fun r hr => c r (h1 r hr)⟩
+
 /-- 題名: 形の整ったパイプラインでは、どの場合の形式モデルも、型が付いている -/
 theorem Program.WellTyped.at (h : P.WellTyped all) (p : Case) : Closure.WellTyped ((P.at p).decls all) (P.at p).nodes :=
   P.at_decls h p ▸ h.nodes.closure p
@@ -215,7 +256,7 @@ def stageOf : Node → Stage
   | .view q cols => .view q cols
 
 /-- 意味: 1 つの処理だけを持つ形式モデルを、パイプラインとして見たもの。 -/
-def Model.program (m : Model) : Program := ⟨m.target, m.inputs, [], m.contracts, m.nodes.map fun x => (x.1, stageOf x.2)⟩
+def Model.program (m : Model) : Program := ⟨m.target, m.inputs, [], m.contracts, m.nodes.map fun x => (x.1, stageOf x.2), m.among⟩
 
 /-- 意味: 形式モデルが、場合の無いパイプラインの全体を表すこと。実行の前に無いテーブルは無く、時点の一覧は、文から計算したものである。 -/
 structure Model.Alone (m : Model) : Prop where
@@ -236,7 +277,7 @@ theorem Model.program_at {m : Model} (h : m.Alone) (p : Case) : m.program.at p =
   have h5 := h.order
   have h4 := h.absent
   cases m
-  simp only [Program.at, h2, h3, h5, Stages.final, h1, Model.mk.injEq]
+  simp only [Program.at, Program.amongAt, h2, h3, h5, Stages.final, h1, Model.mk.injEq]
   simp_all [Model.program]
 
 theorem Model.program_goals {m : Model} (h : m.Alone) :
@@ -304,7 +345,7 @@ theorem Program.after_every_run {n : String} {inv start : Table → Prop} (hs : 
   have step : ∀ {db t}, (∀ s, db n = some s → inv s) → P.Leaves all as db t → inv t := by
     rintro db _ hn ⟨p, E, st, -, hr, hok, rfl⟩
     letI : RunMoment := P.moment E
-    refine hi db _ (hg p E db st ⟨hr.world, ⟨hr.input.1, fun a ha => ?_⟩, hr.absent, hr.sizes, hr.clock⟩ hok)
+    refine hi db _ (hg p E db st ⟨hr.world, ⟨hr.input.1, fun a ha => ?_⟩, hr.absent, hr.sizes, hr.clock, hr.named⟩ hok)
     rcases List.mem_cons.1 ha with rfl | ha
     · exact stateSatisfies_holds.2 hn
     · exact hr.input.2 a ha

@@ -1,6 +1,6 @@
 import Flowtract.Translate.Stops
 import Flowtract.Translate.Declare
-import Flowtract.Adapter.Sent
+import Flowtract.Adapter.Library
 import Flowtract.GoogleSql.Tree.Stages
 import Flowtract.GoogleSql.Tree.Script
 
@@ -62,12 +62,27 @@ def Desk.served (t : Desk) : List GoogleSql.Tree.Served :=
       widths := if c.callee.model.isSome || !c.consts.isEmpty then none
         else match c.form with | .table is _ => some [is.length] | .tables is _ => some (is.map List.length) | _ => none }
 
+/-- 意味: 本体を読んだ、残る関数のうち、同じ関数の契約もあるもの。どちらに従うかを選ばないために断る。 -/
+def declaredTwice? (cs : List ContractDecl) (s : Scope) : Option String :=
+  (s.funs.find? fun f => cs.any fun c => fold c.callee.fn == fold f.name).map (·.name)
+
+/-- 意味: SQL が、見える関数 `f` を、`f` と大文字・小文字だけが違う名前で呼ぶとき、その書かれた名前と `f` の名前。BigQuery は関数の名前の大文字と
+小文字を区別するが、解析器は区別しない。一時的な関数は、違えば BigQuery が拒否するだけなので調べない。 -/
+def miswritten? (s : Scope) (sql : String) : Option (String × String) :=
+  let called := Adapter.calledNames sql
+  (s.funs.filter fun f => (GoogleSql.Tree.lastingParts? f.name).isSome).findSome? fun f =>
+    (called.find? fun c => fold c == fold f.name && c != f.name).map (·, f.name)
+
 def Desk.parse (t : Desk) (j : Nat) (text : String) : M Request :=
   encodeRequest t.ds (parseId t.node t.path j) .parseScript (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings text)
 
 /-- 意味: 文 1 つの解析の要求。スクリプトがそれまでに作ったテーブルは、同じ名前の依存先のテーブルに代わる。見えるテーブルどうしか、スクリプトが
 作った関数どうしに、大文字と小文字だけが違う名前があれば、解析器が区別できないので断る。 -/
 def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Script.Item) : M Request :=
+  match declaredTwice? t.contracts s, miswritten? s it.sql with
+  | some f, _ => stopUnsupported t.node "SQL" ("the function " ++ f ++ " has a definition that Flowtract reads, in an operation of the project, and an external contract too; remove the contract")
+  | none, some (c, f) => stopUnsupported t.node "SQL" ("the statement calls " ++ c ++ ", and the project defines " ++ f ++ ": BigQuery tells the names of functions apart by letter case; write the call as the function is defined")
+  | none, none =>
   match (GoogleSql.Tree.firstOnlyCase? (s.tables.map (·.name) ++ t.tables.map (·.table) ++
       (contractEntries t.contracts it.sql).map fun e => ".".intercalate e.path)).or (GoogleSql.Tree.firstOnlyCase? (s.funs.map (·.name))) with
   | some (a, b) => stopAsk t.node [.confused a b]
@@ -77,10 +92,16 @@ def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Scrip
 
 /-! ## The replay -/
 
+/-- 意味: 人に見せるための、文の最初の行。空の行とコメントの行を除く。長ければ切る。 -/
+def firstLine (sql : String) : String :=
+  let ls := (sql.splitOn "\n").map fun l => l.trimAscii.toString
+  let l := (ls.find? fun l => !(l.isEmpty || l.startsWith "--" || l.startsWith "#")).getD ""
+  if l.length ≤ 100 then l else String.ofList (l.toList.take 100) ++ "…"
+
 /-- 意味: スクリプトの読み取りの結果。`wait` は、まだ要る要求。`read` は、読んだ文と、最後の文の後に見えるもの。 -/
 inductive Replay where
   | wait (requests : List Request)
-  | read (commands : List Command) (scope : Scope) (exchanges : List (Request × ByteArray))
+  | read (commands : List Command) (scope : Scope) (exchanges : List (Request × ByteArray × List (String × String)))
 
 /-- 意味: ジョブの文を、順に読む。答えの無い文があれば、要求を集める。その文が、後の文に見えるものを変えるなら、そこで止まる。 -/
 def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List Request → M Replay
@@ -95,7 +116,7 @@ def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Scri
       | .ok (cs, s') =>
         match ← t.items j (k + 1) s' its needed with
         | .wait rs => .ok (.wait rs)
-        | .read cs' s'' ex => .ok (.read (cs ++ cs') s'' ((r, payload) :: ex))
+        | .read cs' s'' ex => .ok (.read (cs ++ cs') s'' ((r, payload, cs.flatMap fun c => c.writes.map (·, firstLine it.whole)) :: ex))
 
 /-- 意味: ジョブを、順に読む。 -/
 def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay
@@ -113,7 +134,7 @@ def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay
         | .read cs s' ex =>
           match ← t.jobs (j + 1) s'.nextJob texts with
           | .wait rs => .ok (.wait rs)
-          | .read cs' s'' ex' => .ok (.read (cs ++ cs') s'' ((r, payload) :: ex ++ ex'))
+          | .read cs' s'' ex' => .ok (.read (cs ++ cs') s'' ((r, payload, []) :: ex ++ ex'))
 
 /-! ## Where the commands come from -/
 

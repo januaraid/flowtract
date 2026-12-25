@@ -316,9 +316,9 @@ theorem fill_nil {s : String} {r : List Char} (h : fill [] .plain 0 (lex s.toLis
 
 /-! ## What a text may be -/
 
-/-- 意味: Flowtract が作る変数と一時テーブルの名前であること。`n` は、小文字にした名前。 -/
+/-- 意味: Flowtract が作る変数と一時テーブルの名前か、その名前を途中に含む名前であること。`n` は、小文字にした名前。 -/
 def isOwn (n : String) : Bool :=
-  ["flowtract_if_", "flowtract_case_", "flowtract_using_", "flowtract_arg_", "flowtract_into_", "flowtract_saved_"].any fun p => p.toList.isPrefixOf n.toList
+  ["flowtract_if_", "flowtract_case_", "flowtract_using_", "flowtract_arg_", "flowtract_into_", "flowtract_saved_"].any fun p => (n.splitOn p).length != 1
 
 /-- 意味: 括弧がすべて閉じていて、閉じ括弧が先に来ないこと。`n` は、開いている括弧の数。 -/
 def balanced : Nat → List Token → Bool

@@ -1,4 +1,5 @@
 import Flowtract.Assess.Overview
+import Flowtract.Assess.Refused
 
 /-!
 # Flowtract.Assess.Render — the diagnosis as a document and as text
@@ -37,6 +38,7 @@ def notes : List String :=
     "Basis provisional: " ++
       Basis.text .provisional ++ ". It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.",
     "A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.",
+    "Where an obstacle is \"not accepted by\" BigQuery or dbt itself (refusedBy in the JSON form), the pipeline cannot run as it is written, whatever Flowtract supports: repair it. Without these words nothing is said about whether BigQuery accepts it; above all, a statement the analyzer rejects is not known to be refused by BigQuery.",
     "Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.",
     "Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.",
     "The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read). An operation that declares an output (hasOutput) counts as a table; a table that another operation, a notebook or a data preparation writes is not known to be one and is not counted. Whether they are the ones that matter is for the people who own the pipeline." ]
@@ -45,12 +47,16 @@ def frameworkName : Cli.Framework → String
   | .dataform => "dataform"
   | .dbt => "dbt"
 
-def obstacleJson (o : Obstacle) : Json :=
+/-- 意味: 種別 `kind` のノードの妨げの内容。BigQuery かツール自身が受け付けないと分かっていれば、その相手と根拠も書く。 -/
+def obstacleJson (kind : String) (o : Obstacle) : Json :=
   .obj ([("feature", .str o.feature.name)] ++
     (match o.feature.words with | some w => [("inSql", .str w)] | none => []) ++
     [("class", .str o.cls.word)] ++
     (match o.part with | some p => [("query", .str p.word)] | none => []) ++
-    [("basis", .str o.basis.word), ("detail", .str o.detail)])
+    [("basis", .str o.basis.word), ("detail", .str o.detail)] ++
+    (match refusal? kind o with
+      | some x => [("refusedBy", .str x.by_.word), ("ground", .str x.ground)]
+      | none => []))
 
 def classesJson (cs : List Class) : Json := strs (cs.map Class.word)
 
@@ -71,7 +77,7 @@ def nodeJson (r : NodeReport) : Json :=
     ("columns", match r.table with
       | some t => .arr (t.columns.map columnJson)
       | none => .null),
-    ("obstacles", .arr (r.obstacles.map obstacleJson))]
+    ("obstacles", .arr (r.obstacles.map (obstacleJson r.kind)))]
 
 /-- 意味: 契約の相手の書き方。例: `ML.PREDICT with the model shop.churn`。 -/
 def calleeText (c : GoogleSql.Core.Callee) : String := c.fn ++ (match c.model with | some m => " with the model " ++ m | none => "") ++
@@ -86,13 +92,13 @@ def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
     ("datePartsFromTheMomentOfTheRun", strs r.moment), ("dependsOnWhoRuns", strs r.session),
     ("notProtectedByCondition", strs r.unprotected),
     ("failsForSomeData", .arr (r.limits.map fun p => .obj [("kind", .str (Mark.limit p.1).name), ("nodes", strs p.2)])), ("readAfterItsTablesWereBuilt", .bool r.laterRead),
-    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("statementsToConfirm", strs r.statements),
+    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("writesDatetimeAsText", .bool r.datetime), ("statementsToConfirm", strs r.statements),
     ("readsAnEarlierPointInTime", .bool r.earlier)]
 
 def targetJson (t : TargetReport) : Json :=
   .obj [("name", .str t.name), ("kind", .str t.sort.name), ("final", .bool t.final),
     ("classes", classesJson t.classes), ("restsOn", (t.rests.map (.obj <| restsFields t.marks ·)).getD .null), ("closure", strs t.closure), ("externalInputs", strs t.sources),
-    ("obstacles", .arr (t.own.map obstacleJson)),
+    ("obstacles", .arr (t.own.map (obstacleJson ""))),
     ("obstaclesOfNodes", .arr (((t.below.map (·.1)).eraseDups).map fun n =>
       .obj [("node", .str n), ("features", strs
         (((t.below.filter (·.1 == n)).map (·.2.feature.name)).eraseDups))]))]
@@ -111,6 +117,12 @@ def collationUnknown {sha : ByteArray → String} (b : Base sha) : List String :
 /-- 意味: 欠陥のあるノードがある成果物についての注意。無ければ空。 -/
 def defectsNote {sha : ByteArray → String} (b : Base sha) : List String :=
   if b.sound then [] else [Label.text .defectsText]
+
+/-- 意味: 診断した表のどれかに当たる、外部で確認する前提の一覧。`translate` と同じ規則で、診断した表の依存閉包の何にも当たらない全件更新の指定についての文は
+挙げない。期限についての文は、いつも、宣言した期限に頼る事項を含めて挙げる。操作の文が設定する期限を、診断の結果は持たないので、期限の宣言が無いとは言えない。 -/
+def premisesOf {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let closures : Std.HashSet String := r.targets.foldl (fun s t => s.insertMany t.closure) ∅
+  Adapter.closurePremises b.reading (b.content.nodes.filter fun n => closures.contains n.name) true
 
 /-- The document `flowtract-assess-output/1`. -/
 def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
@@ -136,9 +148,8 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
       ("refused", .arr (b.schemaUse.refused.map fun p => .obj [("table", .str p.1), ("reason", .str p.2)]))]),
     ("tables", .arr (r.targets.map targetJson)),
     ("nodes", .arr (r.nodes.map nodeJson)),
-    ("warnings", .arr (x.warnings.map fun w =>
-      .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
-    ("outsidePremises", strs (Adapter.outsidePremises x)),
+    ("warnings", .arr (x.warnings.map Translate.warningJson)),
+    ("outsidePremises", strs (premisesOf b r)),
     ("notes", strs (defectsNote b ++ notes))]
 
 /-! ## The text for people -/
@@ -163,7 +174,7 @@ def restsText (t : TargetReport) : List String :=
     | some r, .limit k => ": " ++ oneLine (", ".intercalate ((r.limits.filter (·.1 == k)).flatMap (·.2)))
     | some r, .state => ": " ++ oneLine (", ".intercalate r.states)
     | some r, .statements => ": " ++ oneLine (", ".intercalate r.statements)
-    | some _, .laterRead | some _, .zone | some _, .earlier => ""
+    | some _, .laterRead | some _, .zone | some _, .datetime | some _, .earlier => ""
     | none, _ => "")
 
 /-- 意味: 対象の行に書く区分。何かに頼る「範囲内」は、無条件ではないと、同じ行で述べる。`place` は、頼るものを書いた場所。 -/
@@ -207,7 +218,10 @@ def nodeLines {sha : ByteArray → String} (b : Base sha) (r : Result) (n : Node
   let first (t : TargetReport) : Bool := b.target.isSome || t.final
   let line (o : Obstacle) : String :=
     featureText o.feature ++ " — " ++ o.cls.name ++ " [" ++ o.basis.word ++
-      (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail
+      (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail ++
+      (match refusal? n.kind o with
+        | some x => " — not accepted by " ++ x.by_.word ++ " itself: " ++ x.ground
+        | none => "")
   ("  " ++ oneLine n.name ++ " (" ++ n.sort.name ++ ") — " ++ itself n ++
     (if targets.isEmpty then (if n.sort.buildsRelation && n.counted.isEmpty then "; its closure is not judged in this run" else "")
       else String.join (targets.map fun t => withClosure (first t) n t))) ::
@@ -318,21 +332,21 @@ def firstSentence (s : String) : String :=
   | _ => s
 
 /-- 意味: 成果物の読み取りについて、外で確認する前提の行。どの前提も 1 行ずつ、最初の文だけを書く。全文は JSON の `outsidePremises` にある。 -/
-def premiseLines (r : Adapter.Reading) : List String :=
-  ["", "To be confirmed outside Flowtract for every table (in short; in full in outsidePremises of --format json):"] ++
-    (Adapter.outsidePremises r).map fun p => "  " ++ oneLine (firstSentence p)
+def premiseLines (premises : List String) : List String :=
+  ["", "To be confirmed outside Flowtract, for all these tables together (translate and verify name those of one table; in short; in full in outsidePremises of --format json):"] ++
+    premises.map fun p => "  " ++ oneLine (firstSentence p)
 
-def tailLines {sha : ByteArray → String} (b : Base sha) : List String :=
+def tailLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   (if b.reading.warnings.isEmpty then [] else
     ["", "Warnings of the reading (to be confirmed outside Flowtract):"] ++
       b.reading.warnings.map fun w => "  " ++ oneLine (w.code ++ ": " ++ w.subject ++ ": " ++ w.confirm)) ++
-  premiseLines b.reading ++
+  premiseLines (premisesOf b r) ++
   ["", "How to read this:"] ++ notes.map ("  * " ++ ·) ++
   ["  * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence."]
 
 /-- 意味: 文字の出力の行の全体。 -/
 def textLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
-  headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b
+  headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b r
 
 def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
   String.join ((textLines b r).map (· ++ "\n"))
@@ -375,7 +389,7 @@ theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha
         · rename_i hb
           exact List.mem_filter.2 ⟨ht, by simpa [hb] using hs⟩
       refine ⟨finalLines t, .inl rfl, (infix_flatMap finalLines hin).trans ?_, l, List.mem_cons_of_mem _ hl, hmore⟩
-      exact ⟨headLines b r, middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b, by
+      exact ⟨headLines b r, middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b r, by
         simp only [textLines, List.append_assoc]⟩
     · have hnone : b.target = none := by
         cases hb : b.target with
@@ -383,7 +397,7 @@ theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha
         | some _ => simp [hb] at hs
       obtain ⟨n, hn, he⟩ := List.mem_map.1 (targets_reported b x h r hr hnone t ht)
       refine ⟨nodeLines b r n, .inr ⟨n, hn, he, rfl⟩, (infix_flatMap (nodeLines b r) hn).trans ?_, l, ?_, hmore⟩
-      · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b, rfl⟩
+      · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b r, rfl⟩
       · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨t, ?_, List.mem_append_left _ hl⟩)))
         exact List.mem_filter.2 ⟨List.mem_filter.2 ⟨ht, by simp [he]⟩, by simpa using hs⟩
 

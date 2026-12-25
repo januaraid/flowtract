@@ -480,7 +480,8 @@ once, with everything it is said of. -/
 def readingRows (sr : Json) : List PremiseRow :=
   let ws := J.l (resOf sr) "warnings"
   (ws.map (J.s · "confirm")).eraseDups.map fun t =>
-    { places := (ws.filter (J.s · "confirm" == t)).map fun w => (if J.s w "subject" = "" then "特定できない" else J.s w "subject", [none' "—"])
+    { places := (ws.filter (J.s · "confirm" == t)).map fun w => (if J.s w "subject" = "" then "特定できない" else J.s w "subject", [match J.get w "inClosure" with
+        | .bool true => "検証対象の依存閉包にある" | .bool false => "検証対象の依存閉包の外にある" | _ => none' "—"])
       what := [jaInline sr t], target := J.s sr "target", origin := "reading" }
 
 /-- What the report says beside an assumption: that it is about rows before the run, or about the moment of the run. -/

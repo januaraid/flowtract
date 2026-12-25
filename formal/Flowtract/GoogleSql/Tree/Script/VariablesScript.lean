@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Script.VariablesDml
+import Flowtract.GoogleSql.Tree.Script.GateShut
 import Flowtract.GoogleSql.Tree.Script.Limits
 import Flowtract.GoogleSql.Tree.Script.Stored
 import Flowtract.GoogleSql.Tree.Sim
@@ -305,15 +306,17 @@ theorem written_held : ∀ {ts : List Ty} {ss : List SqlType} {vs ws : List Valu
 
 /-! ## The script -/
 
-/-- 意味: 変数を置き換える前の、スクリプトの文。変数に値を入れる文か、ほかの文。 -/
+/-- 意味: 変数を置き換える前の、スクリプトの文。変数に値を入れる文か、変数 `f` が TRUE のときだけテーブル `t` の行を変える文か、ほかの文。 -/
 inductive Original where
   | set (a : Assign)
+  | branch (f : Flag) (t : Target) (d : Dml)
   | other (c : Command)
 
 /-- **One statement of a script with variables.** `τ`: the variables it may read, with their types.
 
 意味: 変数を置き換える前の文 1 つの後の状態か、エラー。変数を読む式の値は、そのときの変数の値である。変数に入れる値は、テーブルに書き込むときと同じ形になる
-（配列に NULL の要素があれば、エラー）。ただし NULL の配列は NULL のままである。 -/
+（配列に NULL の要素があれば、エラー）。ただし NULL の配列は NULL のままである。変数が TRUE のときだけ行を変える文は、そのほかでは、行を 1 つも消さない DELETE と
+同じである。文の読むものは、そのときには計算されない。 -/
 inductive Original.Step (M : Meaning) (τ : VarTypes) (E : String → Option Bool) (T : Tables) (st : State) : Original → Except Err State → Prop
   | set {a vs ws} : Stmt.Ev (M.reading (st.values τ)) (st.tables T) a.query (.ok [vs]) →
       Core.Row.write (List.zipWith heldAs (a.cols.map (·.type)) vs) a.held.types = some ws →
@@ -321,6 +324,10 @@ inductive Original.Step (M : Meaning) (τ : VarTypes) (E : String → Option Boo
   | unfit {a vs} : Stmt.Ev (M.reading (st.values τ)) (st.tables T) a.query (.ok [vs]) →
       Core.Row.write (List.zipWith heldAs (a.cols.map (·.type)) vs) a.held.types = none → Original.Step M τ E T st (.set a) (.error .nullElement)
   | setErr {a e} : Stmt.Ev (M.reading (st.values τ)) (st.tables T) a.query (.error e) → Original.Step M τ E T st (.set a) (.error e)
+  | taken {f t d res} : f.Holds (.mk (st.tables T) []) (some (.bool true)) → Step.Ev (M.reading (st.values τ)) E T st (.dml t d) res →
+      Original.Step M τ E T st (.branch f t d) res
+  | passed {f t d v res} : f.Holds (.mk (st.tables T) []) v → v ≠ some (.bool true) → Step.Ev M E T st (.dml t .nothing) res →
+      Original.Step M τ E T st (.branch f t d) res
   | other {c res} : Step.Ev (M.reading (st.values τ)) E T st c res → Original.Step M τ E T st (.other c) res
 
 /-- **A script with variables.**
@@ -331,11 +338,13 @@ inductive Original.Ev (E : String → Option Bool) (S : Meaning → Tables) : St
   | next {st M τ w st' ws res} : Original.Step M τ E (S M) st w (.ok st') → Original.Ev E S st' ws res → Original.Ev E S st ((M, τ, w) :: ws) res
   | stop {st M τ w ws e} : Original.Step M τ E (S M) st w (.error e) → Original.Ev E S st ((M, τ, w) :: ws) (st, some e)
 
-/-- 意味: 文 `c` が、元の文の変数を読む所を、変数のテーブルを使って書き直しただけのものであること。変数に値を入れる文では、値を変数のテーブルでの形にする。 -/
+/-- 意味: 文 `c` が、元の文の変数を読む所を、変数のテーブルを使って書き直しただけのものであること。変数に値を入れる文では、値を変数のテーブルでの形にする。
+変数が TRUE のときだけ行を変える文では、書き直した文に、その条件を付ける。 -/
 inductive Original.Reads (τ : VarTypes) : Original → Command → Prop
   | set {a b : Assign} : b.tables = a.tables → b.cols = a.cols → b.Fine → b.tables.length = b.cols.length →
       (∀ V, Typed τ V → Scan.Reads V a.query.scan b.query.scan) → Original.Reads τ (.set a) (.set b.tables b.held)
   | dml {t d d'} : τ t.name = none → (∀ V, Typed τ V → Dml.Reads V t d d') → Original.Reads τ (.other (.dml t d)) (.dml t d')
+  | branch {f t d d'} : τ t.name = none → (∀ V, Typed τ V → Dml.Reads V t d d') → d'.opens t f = true → Original.Reads τ (.branch f t d) (.dml t (d'.gated t f))
   | create {n m p out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.create n m p ⟨out, s, false⟩)) (.create n m p ⟨out, s', false⟩)
   | empty {n m p cs} : Original.Reads τ (.other (.empty n m p cs)) (.empty n m p cs)
   | drop {n quiet} : Original.Reads τ (.other (.drop n quiet)) (.drop n quiet)
@@ -345,6 +354,7 @@ inductive Original.Reads (τ : VarTypes) : Original → Command → Prop
 /-- 意味: 文 `w` の後に変数 `τ'` が見えるとき、どれも、`w` が値を入れたものか、前から見えて、`w` が書きも消しもしないものであること。 -/
 def Original.Leaves (τ : VarTypes) (w : Original) (τ' : VarTypes) : Prop := ∀ n t, τ' n = some t → match w with
   | .set a => (a.tables.zip (a.cols.map (·.type))).lookup n = some t ∨ (n ∉ a.tables ∧ τ n = some t)
+  | .branch _ u _ => n ≠ u.name ∧ τ n = some t
   | .other c => n ∉ c.writes ∧ n ∉ c.dropped ∧ τ n = some t
 
 /-- **A script, and the same over the tables of the variables.** `beside`: a query that the translation puts before a statement, for
@@ -357,14 +367,19 @@ inductive Script.Reads : List (Meaning × VarTypes × Original) → List (Meanin
       (∀ M' τ' w', ws.head? = some (M', τ', w') → w.Leaves τ τ') → Script.Reads ws cs → Script.Reads ((M, τ, w) :: ws) ((M, c) :: cs)
   | beside {M q ws cs} : Script.Reads ws cs → Script.Reads ws ((M, .query q) :: cs)
 
-/-- 意味: スクリプトが、結果を誰も読まない問い合わせ `q` に着いて、その問い合わせに、許される結果が 1 つも無いこと。変換が受け入れた問い合わせでは起きない
+/-- 意味: 書き直しが加えた問い合わせか、条件を付けた、行を変える文であること。 -/
+inductive Command.Made : Command → Prop
+  | query {q} : Command.Made (.query q)
+  | gated {t d f} : Command.Made (.dml t (Dml.gated t f d))
+
+/-- 意味: スクリプトが、結果を誰も読まない問い合わせか、条件を付けた行を変える文に着いて、それに、許される結果が 1 つも無いこと。変換が受け入れた問い合わせでは起きない
 （`Tree.Progress`）が、ここでは、それを使わない。 -/
 def Script.Stuck (E : String → Option Bool) (S : Meaning → Tables) (st : State) (cs : List (Meaning × Command)) : Prop :=
-  ∃ before after M q st', cs = before ++ (M, .query q) :: after ∧ Script.Ev E S st before (st', none) ∧ ∀ res, ¬ Stmt.Ev M (st'.tables (S M)) q res
+  ∃ before after M c st', cs = before ++ (M, c) :: after ∧ c.Made ∧ Script.Ev E S st before (st', none) ∧ ∀ res, ¬ Step.Ev M E (S M) st' c res
 
 theorem Script.Stuck.next {E S st st' M c cs} (h1 : Step.Ev M E (S M) st c (.ok st')) (h : Script.Stuck E S st' cs) : Script.Stuck E S st ((M, c) :: cs) := by
-  obtain ⟨b, a, M', q, st'', rfl, h2, h3⟩ := h
-  exact ⟨(M, c) :: b, a, M', q, st'', rfl, .next h1 h2, h3⟩
+  obtain ⟨b, a, M', q, st'', rfl, h0, h2, h3⟩ := h
+  exact ⟨(M, c) :: b, a, M', q, st'', rfl, h0, .next h1 h2, h3⟩
 
 theorem stmt_reads {st : State} (h : st.Held τ) (hw : τ Core.workName = none) {T : Tables} {out : List (String × Col)} {s s' : Scan} {res}
     (hr : ∀ V, Typed τ V → Scan.Reads V s s') (he : Stmt.Ev (M.reading (st.values τ)) (st.tables T) ⟨out, s, false⟩ res) :
@@ -375,12 +390,22 @@ theorem stmt_reads {st : State} (h : st.Held τ) (hw : τ Core.workName = none) 
 
 /-- 意味: 元の文が、`Dml.Idle` が述べるエラーで終わること。 -/
 def Original.Idle (M : Meaning) (τ : VarTypes) (T : Tables) (st : State) (w : Original) (e : Err) : Prop :=
-  ∃ t d, w = .other (.dml t d) ∧ Dml.Idle (M.reading (st.values τ)) (.mk (st.tables T) []) d e
+  ∃ t d, (w = .other (.dml t d) ∨ ∃ f, w = .branch f t d) ∧ Dml.Idle (M.reading (st.values τ)) (.mk (st.tables T) []) d e
 
 /-- One statement. -/
 theorem Original.Step.reads {st : State} {E T w c res} (hP : Helpers M) (h : st.Held τ) (hw : τ Core.workName = none) (hr : Original.Reads τ w c)
     (he : Original.Step M τ E T st w res) :
-    Step.Ev M E T st c res ∨ (∃ e, Step.Ev M E T st c (.error e)) ∨ ∃ e, res = .error e ∧ Original.Idle M τ T st w e := by
+    Step.Ev M E T st c res ∨ (∃ e, Step.Ev M E T st c (.error e)) ∨ (∃ e, res = .error e ∧ Original.Idle M τ T st w e) ∨
+      c.Made ∧ ∀ r, ¬ Step.Ev M E T st c r := by
+  -- a statement that changes rows: what is known of its outcomes, for the step of the script
+  have step {N : Meaning} {t : Target} {a : Dml} {res} (h : Step.Ev N E T st (.dml t a) res) : ∃ r, Dml.Ev N (.mk (st.tables T) []) t a r ∧
+      (∀ {N : Meaning} {b : Dml}, Dml.Ev N (.mk (st.tables T) []) t b r → Step.Ev N E T st (.dml t b) res) ∧ ∀ e, r = .error e → res = .error e := by
+    cases h with
+    | run _ h => cases h with | dml h => obtain ⟨r, h1, h2⟩ := h; exact ⟨r, h1, fun h => .run trivial (.dml ⟨_, h, h2⟩), fun e he => by subst he; cases h2⟩
+    | fail _ h => cases h with | dmlErr h => obtain ⟨r, h1, h2⟩ := h; exact ⟨r, h1, fun h => .fail trivial (.dmlErr ⟨_, h, h2⟩), fun e he => by subst he; cases h2; rfl⟩
+    | there h | keep h => cases h
+  have fails {t : Target} {b : Dml} {e : Err} (h : Dml.Ev M (.mk (st.tables T) []) t b (.error e)) : Step.Ev M E T st (.dml t b) (.error e) :=
+    .fail trivial (.dmlErr ⟨_, h, rfl⟩)
   have put {out s s' ts res} (hs : ∀ V, Typed τ V → Scan.Reads V s s') (hp : Put ts (Stmt.Ev (M.reading (st.values τ)) (st.tables T) ⟨out, s, false⟩) res) :
       Put ts (Stmt.Ev M (st.tables T) ⟨out, s', false⟩) res := by
     obtain ⟨r, h1, h2⟩ := hp; exact ⟨r, stmt_reads h hw hs h1, h2⟩
@@ -427,8 +452,34 @@ theorem Original.Step.reads {st : State} {E T w c res} (hP : Helpers M) (h : st.
           rcases h3.reads (h.keeps hw T) hn hv (h2 _ h.typed) with h5 | h5 | ⟨e, rfl, h5⟩
           · exact .inl (.fail trivial (.dmlErr ⟨_, h5, h4⟩))
           · exact .inr (.inl ⟨_, .fail trivial (.dmlErr ⟨_, h5, rfl⟩)⟩)
-          · cases h4; exact .inr (.inr ⟨_, rfl, _, _, rfl, h5⟩)
+          · cases h4; exact .inr (.inr (.inl ⟨_, rfl, _, _, .inl rfl, h5⟩))
       | there h3 | keep h3 => cases h3
+  | @branch f t d d' h1 h2 h3 =>
+    have hn : st.values τ t.name = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed.1, h1]
+    have hv : st.values τ Core.workName = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed.1, hw]
+    have none {r} (h : ∀ r, ¬ Dml.Ev M (.mk (st.tables T) []) t (d'.gated t f) r) : ¬ Step.Ev M E T st (.dml t (d'.gated t f)) r := fun h1 => by
+      obtain ⟨r, h2, _⟩ := step h1; exact h r h2
+    cases he with
+    | passed h4 h5 h6 =>
+      obtain ⟨r, h6, h7, _⟩ := step h6
+      rcases Dml.gated_none (d := d') h4 h5 h6 with h8 | ⟨e, h8⟩ | h8
+      · exact .inl (h7 h8)
+      · exact .inr (.inl ⟨e, fails h8⟩)
+      · exact .inr (.inr (.inr ⟨.gated, fun _ => none h8⟩))
+    | taken h4 h6 =>
+      obtain ⟨r, h6, h7, h10⟩ := step h6
+      have opened {r'} (h8 : Dml.Ev M (.mk (st.tables T) []) t d' r') (h9 : Dml.Ev M (.mk (st.tables T) []) t (d'.gated t f) r' →
+          Step.Ev M E T st (.dml t (d'.gated t f)) res ∨ ∃ e, Step.Ev M E T st (.dml t (d'.gated t f)) (.error e)) :
+          Step.Ev M E T st (.dml t (d'.gated t f)) res ∨ (∃ e, Step.Ev M E T st (.dml t (d'.gated t f)) (.error e)) ∨
+            (∃ e, res = .error e ∧ Original.Idle M τ T st (.branch f t d) e) ∨ Command.Made (.dml t (d'.gated t f)) ∧ ∀ r, ¬ Step.Ev M E T st (.dml t (d'.gated t f)) r := by
+        rcases Dml.gated_open hP h4 h3 h8 with h8 | ⟨e, h8⟩ | h8
+        · exact (h9 h8).imp_right .inl
+        · exact .inr (.inl ⟨e, fails h8⟩)
+        · exact .inr (.inr (.inr ⟨.gated, fun _ => none h8⟩))
+      rcases h6.reads (h.keeps hw T) hn hv (h2 _ h.typed) with h5 | h5 | ⟨e, rfl, h5⟩
+      · exact opened h5 fun h => .inl (h7 h)
+      · exact opened h5 fun h => .inr ⟨_, fails h⟩
+      · exact .inr (.inr (.inl ⟨e, h10 e rfl, t, d, .inr ⟨f, rfl⟩, h5⟩))
   | @create n m p out s s' h1 =>
     left
     cases he with
@@ -534,6 +585,13 @@ theorem Original.Step.held {st st' : State} {E T w c} (h : st.Held τ) (hr : Ori
       rcases hk with hk | ⟨hk, h4⟩
       · obtain ⟨v, hv⟩ := lookup_set h3 hk; exact ⟨v, by rw [hv]; rfl⟩
       · rw [lookup_miss hk]; exact h n t h4
+  | @taken f t d res _ he | @passed f t d v res _ _ he =>
+    obtain ⟨h1, h3⟩ := hk
+    obtain ⟨v, hv⟩ := h n _ h3
+    refine ⟨v, ?_⟩
+    cases he with
+    | run _ _ => rw [lookup_app, lookup_miss (by simpa [Command.writes] using h1)]; exact hv
+    | keep h => cases h
   | @other c res he =>
     obtain ⟨h1, h2, h3⟩ := hk
     obtain ⟨v, hv⟩ := h n t h3
@@ -545,7 +603,7 @@ theorem Original.Step.held {st st' : State} {E T w c} (h : st.Held τ) (hr : Ori
 
 /-- **The script over the tables of the variables permits what the script with variables permits**, or it permits an error.
 
-題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。元のスクリプトのエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、書き直しが加えた問い合わせに許される結果が無いときは除く
+題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。元のスクリプトのエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、書き直しが加えた問い合わせか分岐の条件を付けた文に許される結果が無いときは除く
 
 変数:
 * `E` — スクリプトの前にテーブルがあるか
@@ -567,7 +625,12 @@ theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} 
   | _, _, st, res, .nil, _, he => by cases he; exact .inl .done
   | _, _, st, res, .beside (M := M) (q := q) (cs := cs) hr, hh, he => by
     by_cases hq : ∃ r, Stmt.Ev M (st.tables (S M)) q r
-    case neg => exact .inr (.inr (.inl ⟨[], cs, M, q, st, rfl, .done, fun r h => hq ⟨r, h⟩⟩))
+    case neg =>
+      refine .inr (.inr (.inl ⟨[], cs, M, .query q, st, rfl, .query, .done, fun r h => ?_⟩))
+      cases h with
+      | run _ h => cases h with | query h => obtain ⟨r, h, _⟩ := h; exact hq ⟨r, h⟩
+      | fail _ h => cases h with | queryErr h => obtain ⟨r, h, _⟩ := h; exact hq ⟨r, h⟩
+      | there h | keep h => cases h
     obtain ⟨r, h1⟩ := hq
     have hp : Put q.types (Stmt.Ev M (st.tables (S M)) q) (r >>= stored q.types) := ⟨r, h1, rfl⟩
     cases h2 : r >>= stored q.types with
@@ -584,7 +647,7 @@ theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} 
     have h0 := hh _ _ _ rfl
     cases he with
     | next h2 h3 =>
-      rcases h2.reads hP h0 hw h1 with h4 | ⟨e, h4⟩ | ⟨e, h4, _⟩
+      rcases h2.reads hP h0 hw h1 with h4 | ⟨e, h4⟩ | ⟨e, h4, _⟩ | ⟨h4, h5⟩
       · rcases Original.Ev.reads hr (fun M τ w h => h2.held h0 h1 (hk M τ w h)) h3 with h5 | ⟨st', e, h5⟩ | h5 | ⟨M, τ, w, st', e, h5, h6⟩
         · exact .inl (.next h4 h5)
         · exact .inr (.inl ⟨_, _, .next h4 h5⟩)
@@ -592,10 +655,12 @@ theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} 
         · exact .inr (.inr (.inr ⟨M, τ, w, st', e, List.mem_cons_of_mem _ h5, h6⟩))
       · exact .inr (.inl ⟨_, _, .stop h4⟩)
       · cases h4
+      · exact .inr (.inr (.inl ⟨[], _, _, _, _, rfl, h4, .done, h5⟩))
     | stop h2 =>
-      rcases h2.reads hP h0 hw h1 with h4 | ⟨e, h4⟩ | ⟨e, h4, h5⟩
+      rcases h2.reads hP h0 hw h1 with h4 | ⟨e, h4⟩ | ⟨e, h4, h5⟩ | ⟨h4, h5⟩
       · exact .inl (.stop h4)
       · exact .inr (.inl ⟨_, _, .stop h4⟩)
       · cases h4; exact .inr (.inr (.inr ⟨_, _, _, _, _, List.mem_cons_self, rfl, h5⟩))
+      · exact .inr (.inr (.inl ⟨[], _, _, _, _, rfl, h4, .done, h5⟩))
 
 end Flowtract.GoogleSql.Tree

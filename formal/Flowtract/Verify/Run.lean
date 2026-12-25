@@ -4,6 +4,8 @@ import Flowtract.Verify.Certificate
 import Flowtract.Verify.Refutation
 import Flowtract.Verify.LibShape
 import Flowtract.Translate.Delivered
+import Flowtract.Verify.ReadNames
+import Flowtract.Translate.Phases
 
 /-!
 # Flowtract.Verify.Run — one verification, assembled from what was established
@@ -283,7 +285,7 @@ structure Aids where
 /-- **Everything a verification is decided from**, and `aids`, from which nothing is decided.
 
 意味: 1 回の検証を判定するための入力のすべて。今回の変換の結果、呼び出しが指定した方言とエンジン、
-プロジェクトから読んだ外部入力テーブルの宣言（`declared`）と要件体系と証拠、名前で挙げられた定数の識別値と形、要件体系の識別値、証拠と
+プロジェクトから読んだ外部入力テーブルの宣言（`declared`）と、そのうち要件の文が名前を挙げるのに SQL が読まないもの（`unread`）と、要件体系と証拠、名前で挙げられた定数の識別値と形、要件体系の識別値、証拠と
 同じ順に並べた事実（問いが無かった証拠は「なし」）、実行のデータの項についてのカーネルの答え
 （`certificates`）、プロジェクトの環境の意味論のダイジェスト、ツールの意味論のダイジェスト、ツールの版、
 ソースの版の識別子（任意）。 -/
@@ -292,6 +294,8 @@ structure Input where
   dialect : String
   engine : String
   declared : List Schema.Table
+  /-- Declared tables a statement of the requirement system looks up and no statement of the closure reads: inputs of the goals, too (`unreadOf`). -/
+  unread : List Schema.Table := []
   system : Spec.System
   evidence : List Spec.Evidence
   consts : List Spec.ConstInfo
@@ -309,13 +313,15 @@ structure Input where
 of the closure, the expected schemas of the tables that keep their content, and what every node runs in every case.
 
 意味: 変換の結果から作る形式モデル。対象、宣言された外部入力テーブル、実行の前の状態に期待するスキーマ、閉包が呼ぶ相手の契約、依存閉包の
-各ノードが、場合ごとに実行する処理。 -/
-def modelOf (t : Delivered) : Program :=
+各ノードが、場合ごとに実行する処理。文ごとに内容の違いうる入力は、読み取りの名前ごとに 1 つの入力になる（`Delivered.goal`）。`unread` は、要件の文だけが名前を挙げる、宣言されたテーブルで、これも入力になる。だから、読み忘れた
+テーブルに行がある場合も、目標と反例の対象に入る。 -/
+def modelOf (t : Delivered) (unread : List Schema.Table := []) : Program :=
   { target := t.target
-    inputs := t.inputs
-    states := t.states
-    contracts := t.goalContracts
-    nodes := t.stages }
+    inputs := t.goal.inputs ++ unread
+    states := t.goal.states
+    contracts := t.goal.goalContracts
+    nodes := t.goal.stages
+    among := t.among }
 
 /-- The reference of the schema premise of a declared input table: the name `schema:`
 followed by the table name, and the SHA-256 of the declared schemas of this run.
@@ -330,7 +336,10 @@ def schemaRef (schemasSha256 : String) (t : Schema.Table) : String × Digest :=
 namespace Input
 
 /-- 意味: 今回の実行の形式モデル。 -/
-def model (i : Input) : Program := modelOf i.translation
+def model (i : Input) : Program := modelOf i.translation i.unread
+
+/-- 意味: 依存閉包のノードの、プロジェクトの名前での定義。識別値が指すのは、これである。証明目標は、読み取りの名前を分けたもの（`model`）について述べる。 -/
+def stages (i : Input) : GoogleSql.Core.Stages := i.translation.stages
 
 /-- 意味: スキーマの前提の参照を決める対応。 -/
 def ref (i : Input) : Schema.Table → String × Digest := schemaRef i.translation.constants.schemasSha256
@@ -374,7 +383,7 @@ def impl (i : Input) : ImplIdentity :=
     toolVersions := i.toolVersions }
 
 /-- 意味: この実行の翻訳。識別値が何を意味するかを、モデルとプロジェクトの実際の定義で定める。 -/
-def «elab» (i : Input) (L : Project) : Elab := i.model.elab i.closure i.ref L
+def «elab» (i : Input) (L : Project) : Elab := i.model.elab (resolveOf i.closure i.stages) i.ref L
 
 /-- 意味: 証拠が「使う」と述べた前提の、検証での並び。実行が自分で置く前提、続いて挙げた前提。 -/
 def usedRefs (i : Input) (e : Spec.Evidence) : AssumptionSet :=
@@ -563,11 +572,13 @@ def checkers (i : Input) (L : Project) : Checkers :=
       en.goal == some g && en.proofDigest == w && en.refutes
     satWitness := fun as d => (entries i).any fun en => en.witnesses as d
     satRefutation := fun _ _ => false
-    resolve := resolveOf i.closure i.model
+    resolve := resolveOf i.closure i.stages
     lib := withPremises L.toReqLib (i.model.premises i.ref L.contracts)
     contracts := i.translation.data.contracts
     catalog := fun _ => i.translation.data.tables
     graph := fun d => if d = i.artifactId then some i.translation.graph else none
+    inputOf := inputOf i.translation.readings
+    unread := i.unread.map (·.table)
     outputColumns := fun d t => if d = i.artifactId then outputColumnsOf i.translation t else none
     /- Every write is atomic: the standard update statements replace a table as a whole.
     That the framework sends them is the outside premise `standardUpdate` of the report. -/
@@ -633,14 +644,36 @@ def premisesOk (i : Input) : Bool :=
   decide i.premises.Nodup &&
     ((i.system.assumptions ++ i.evidence.flatMap (·.used)).all fun n =>
       !i.premises.contains (Spec.refOf i.consts n)) &&
-    decide (pipelineNodes (resolveOf i.closure i.model) i.closure = some i.model.nodes)
+    decide (pipelineNodes (resolveOf i.closure i.stages) i.closure = some i.stages)
 
 /-- 意味: 変換が渡した外部入力テーブルの宣言が、プロジェクトの宣言どおりであること。どの入力テーブルについても、その名前の宣言が
-プロジェクトにちょうど 1 つあり、列の名前・型・モード・パラメータ・照合順序と順序まで、それと同じである。
+プロジェクトにちょうど 1 つあり、列の名前・型・モード・パラメータ・照合順序と順序まで、それと同じである。期限は、同じ行について述べるほかの宣言の
+ものを加えて比べる（`Translate.aged`）。変換と同じ規則である（`deliverable_of_step`）。
 
 例: プロジェクトが `amount` を NULLABLE と宣言しているのに、変換が REQUIRED としていれば、満たさない。 -/
 def declaredInputs (i : Input) : Bool :=
-  i.translation.inputs.all fun t => decide (i.declared.filter (·.table = t.table) = [t])
+  i.translation.inputs.all fun t => decide ((i.declared.filter (·.table = t.table)).map (Translate.aged (Translate.agesOf i.declared)) = [t])
+
+/-- 意味: `modelOf` の、SQL の読む入力だけのもの。要件の文だけが名前を挙げるテーブルは入らない。 -/
+def readModel (t : Delivered) : Program := { modelOf t with inputs := t.goal.inputs }
+
+/-- 意味: 要件体系の文が内容を引くテーブルの名前のうち、定義から読めたもの。 -/
+def lookedNames (s : Spec.System) (consts : List Spec.ConstInfo) : List String :=
+  s.statements.flatMap fun n => (Spec.lookup consts n).elim [] (·.tables)
+
+/-- 意味: 変換 `t` の閉包が作るテーブルの名前。操作が自分の名前のほかに残すテーブルも入る。 -/
+def madeNames (t : Delivered) : List String := t.nodes.flatMap fun n => n.name :: (n.source.others n.name).map (·.1)
+
+/-- **The declared tables a requirement speaks about and the SQL forgot.** They become inputs of the goals, so that a requirement about them is judged, and a
+counterexample shows rows of them.
+
+意味: 宣言されたテーブルのうち、要件の文が名前 `names` で内容を引くのに、閉包のどの文も読まず、閉包が作りもしないもの。期限は、読まれる入力と同じく、同じ行に
+ついて述べるほかの宣言のものを加える。
+
+例: 「返金済みの注文は出力に無い」が `raw.refunds` を引き、SQL が結合を忘れているなら、`raw.refunds` の宣言。 -/
+def unreadOf (t : Delivered) (declared : List Schema.Table) (names : List String) : List Schema.Table :=
+  (declared.filter fun d => names.contains d.table && !(t.goal.inputs ++ t.goal.states).any (·.table == d.table) && !(madeNames t).contains d.table).map
+    (Translate.aged (Translate.agesOf declared))
 
 /-- Whether the translation of the input passes the checks the conversion makes of its own result
 (`Delivered.Checked`: the closure is well typed with the written column types, the target is a node of the closure, a view as
@@ -650,8 +683,9 @@ repeated here so that no decision of this file is made for a translation the ste
 Its input tables have to be the declared ones, too (`declaredInputs`).
 
 意味: 入力の変換が、変換の段が自分の結果について確かめること（`Delivered.Checked`）を満たし、その入力テーブルがプロジェクトの宣言どおりか。変換が断ったはずのものについては何も
-判定しないように、ここでもう一度確かめる。 -/
-def deliverable (i : Input) : Bool := decide i.translation.Checked && declaredInputs i
+判定しないように、ここでもう一度確かめる。目標の入力に加えたテーブルが、要件の文の引く、読まれないもののちょうど全部であることも確かめる。 -/
+def deliverable (i : Input) : Bool :=
+  decide i.translation.Checked && declaredInputs i && decide (i.unread = unreadOf i.translation i.declared (lookedNames i.system i.consts))
 
 /-- 意味: 実行のデータの項についてのカーネルの答えのうち、「はい」でないものの説明（最初のもの）。
 すべて「はい」なら「なし」。 -/
@@ -667,12 +701,27 @@ def certificateFailure (c : Certificates) : Option String :=
     ofCheck "the contracts as they were read from the project, or the types of the queries under them" c.declared).orElse fun _ =>
     ofCheck "the schemas of the external input tables as they were read from the project" c.schemas
 
+/-- 意味: 証明目標のデータベースが内容を定める名前。入力とその読み取り、実行の前の状態。 -/
+def heldNames (i : Input) : List String := (i.model.inputs ++ i.model.states).map (·.table)
+
+/-- 意味: 要件体系の文のうち、内容を引くテーブルの名前に誤りのあるものと、その誤り。定義から読めた名前について調べる。 -/
+def lookedFaults (i : Input) : List (Lean.Name × NameFault) :=
+  i.system.statements.flatMap fun n => ((Spec.lookup i.consts n).elim [] (·.tables)).filterMap fun t =>
+    (lookedFault? i.translation.readings (heldNames i) (madeNames i.translation) i.translation.target t).map (n, ·)
+
+/-- 意味: 要件体系の前提のうち、宣言するテーブルの名前に誤りのあるものと、その誤り。 -/
+def nameFaults (i : Input) : List (Lean.Name × NameFault) :=
+  i.system.assumptions.filterMap fun n => ((Spec.lookup i.consts n).bind fun c => match c.shape with
+    | .assumption ts => declaredFault? i.translation.readings ts
+    | _ => none).map (n, ·)
+
 /-- 意味: 報告を作る前に実行を終わらせる事情。検査そのものが失敗した（処理の失敗、終了コード 5）、
 実行のデータの項（モデル、読み取った要件体系・証拠・契約・入力テーブルの宣言）をカーネルが確かめなかった（処理の失敗、
 終了コード 5）、入力の変換が `Translate.step` の渡すものでない（処理の失敗、終了コード 5。`step` の
 成功した値を渡す限り起こらない）、作成者の要件か命題が正常実行のための識別子を使っている（入力が
 使えない、終了コード 3）、要件の文を読み取れないか、仕様の述べる出力の列に問題がある（入力が使えない、終了コード 3。列が無い、名前が空、
-名前の重複、文どうしの違い）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
+名前の重複、文どうしの違い）、前提が、どの読み取りかの決まらない名前か、読み取りでない名前を宣言している（入力が使えない、終了コード 3）、要件の文が、入力でも
+実行の前の状態でもない名前の内容を引いている（入力が使えない、終了コード 3）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
 無ければ「なし」。 -/
 def fault (i : Input) : Option Cli.Outcome :=
   match checkFailure i with
@@ -689,6 +738,8 @@ def fault (i : Input) : Option Cli.Outcome :=
         some (.input (.artifact (Spec.Problem.describe .reservedRequirement)))
       else if (i.system.statementFaults i.consts).isEmpty = false then
         some (.input (.artifact ("; ".intercalate ((i.system.statementFaults i.consts).map Spec.Problem.describe))))
+      else if (nameFaults i ++ lookedFaults i).isEmpty = false then
+        some (.input (.artifact ("; ".intercalate ((nameFaults i ++ lookedFaults i).map fun x => x.1.toString ++ ": " ++ x.2.text))))
       else if premisesOk i then none
       else some (.input (.artifact
         "the declared input tables, the contracts, the named assumptions or the node definitions of the closure cannot be told apart by their identifications"))
@@ -772,7 +823,12 @@ theorem outcome_display_irrelevant (i : Input) :
       simp only [Spec.System.withoutDisplay, List.any_map]; rfl
     have hcp : i.system.withoutDisplay.statementFaults i.consts = i.system.statementFaults i.consts :=
       Spec.System.statementFaults_statements _ (by simp only [Spec.System.statements, hp])
-    simp only [fault, premisesOk, hp, ha, hr, hcp]
+    have hst : i.system.withoutDisplay.statements = i.system.statements := by simp only [Spec.System.statements, hp]
+    have hl : lookedFaults { i with system := i.system.withoutDisplay } = lookedFaults i := by
+      simp only [lookedFaults, hst]; rfl
+    have hd : deliverable { i with system := i.system.withoutDisplay } = deliverable i := by
+      simp only [deliverable, lookedNames, hst]; rfl
+    simp only [fault, hl, hd, nameFaults, premisesOk, hp, ha, hr, hcp]
     rfl
   simp only [outcome, outcomeWith, hreq, hchk, hfault]
 
@@ -831,7 +887,12 @@ theorem outcome_formalized (i : Input) :
   have hfault : fault { i with system := i.system.formalized } = fault i := by
     have hcp : i.system.formalized.statementFaults i.consts = i.system.statementFaults i.consts :=
       Spec.System.statementFaults_statements _ (by simp only [Spec.System.statements, hp])
-    simp only [fault, premisesOk, hp, ha, i.system.formalized_reserved, hcp]
+    have hst : i.system.formalized.statements = i.system.statements := by simp only [Spec.System.statements, hp]
+    have hl : lookedFaults { i with system := i.system.formalized } = lookedFaults i := by
+      simp only [lookedFaults, hst]; rfl
+    have hd : deliverable { i with system := i.system.formalized } = deliverable i := by
+      simp only [deliverable, lookedNames, hst]; rfl
+    simp only [fault, hl, hd, nameFaults, premisesOk, hp, ha, i.system.formalized_reserved, hcp]
     rfl
   have hno : ∀ o, fault i = some o → withoutUnformalized o = o := by
     intro o h
@@ -974,8 +1035,62 @@ theorem fault_none (i : Input) (h : fault i = none) :
   unfold fault at h
   repeat' split at h
   all_goals try cases h
-  rename_i hc hd _ _ _ hp
+  rename_i hc hd _ _ _ _ hp
   exact ⟨by simpa using hd, hp, hc⟩
+
+/-- 題名: 前提の宣言する名前に誤りがあれば、検証は判定に進まない
+
+変数:
+* `i` — 検証の入力。例: 2 つの文が読む `raw.orders` を、テーブル名だけで宣言した前提を持つもの -/
+theorem fault_none_names (i : Input) (h : fault i = none) : nameFaults i = [] ∧ lookedFaults i = [] := by
+  unfold fault at h
+  repeat' split at h
+  all_goals try cases h
+  rename_i hp _
+  simpa using hp
+
+/-- 題名: 検証が判定に進むなら、要件の文が内容を引く名前のうち、定義から読めたものは、どれも、入力か、その読み取りか、SQL の読まない宣言されたテーブルか、実行の前の状態である
+
+**A name that is read from a statement and stands for nothing ends the run.** What is read is program code: a name the program could not read is reported
+(`Render.openNames`).
+
+変数:
+* `i` — 検証の入力
+* `n` — 要件の文。例: `Shop.amountsAddUp`
+* `c` — その文について読み取った項目
+* `t` — 文が内容を引く名前。例: `raw.orders@mart.sales` -/
+theorem fault_none_looked (i : Input) (h : fault i = none) {n : Lean.Name} (hn : n ∈ i.system.statements) {c : Spec.ConstInfo}
+    (hc : Spec.lookup i.consts n = some c) {t : String} (ht : t ∈ c.tables) : t ∈ heldNames i := by
+  have h1 := List.flatMap_eq_nil_iff.1 (fault_none_names i h).2 n hn
+  rw [hc] at h1
+  exact lookedFault_none.1 (Option.map_eq_none_iff.1 (List.filterMap_eq_nil_iff.1 h1 t ht))
+
+/-- 題名: 要件の文が名前を挙げる、宣言されたテーブルは、SQL のどの文も読まなくても、証明目標の入力である
+
+**A table the SQL forgot is an input of the goals.** So a requirement about it is judged, its declared columns can be used in a proof, and a counterexample lists its
+rows (`Counterexample.Checks`). The tables the pipeline makes are no inputs.
+
+変数:
+* `i` — 検証の入力
+* `hu` — 目標の入力に加えたテーブルが、`unreadOf` の決めるとおりであること。判定に進む検証では、いつも成り立つ（`deliverable`）
+* `d` — テーブルの宣言。例: `raw.refunds` のもの -/
+theorem declared_held (i : Input) (hu : i.unread = unreadOf i.translation i.declared (lookedNames i.system i.consts)) {d : Schema.Table} (hd : d ∈ i.declared)
+    (hn : d.table ∈ lookedNames i.system i.consts) (hm : d.table ∉ madeNames i.translation) : d.table ∈ heldNames i := by
+  have key : (i.translation.goal.inputs ++ i.translation.goal.states).any (·.table == d.table) = true ∨ d.table ∈ i.unread.map (·.table) := by
+    cases h : (i.translation.goal.inputs ++ i.translation.goal.states).any (·.table == d.table) with
+    | true => exact .inl rfl
+    | false =>
+      refine .inr (hu ▸ List.mem_map.2 ⟨_, List.mem_map_of_mem (List.mem_filter.2 ⟨hd, ?_⟩), (Translate.aged_same _ d).1⟩)
+      simp only [h, Bool.not_false, Bool.and_true, Bool.and_eq_true, List.contains_iff_mem, Bool.not_eq_true']
+      exact ⟨hn, by simpa using hm⟩
+  simp only [heldNames, Input.model, modelOf, List.map_append, List.mem_append]
+  rcases key with h | h
+  · obtain ⟨t, ht, e⟩ := List.any_eq_true.1 h
+    have e : t.table = d.table := beq_iff_eq.1 e
+    rcases List.mem_append.1 ht with h | h
+    · exact .inl (.inl (e ▸ List.mem_map_of_mem h))
+    · exact .inr (e ▸ List.mem_map_of_mem h)
+  · exact .inl (.inr h)
 
 /-- 題名: 仕様の述べる出力の列に問題があれば、検証は判定に進まない
 
@@ -989,7 +1104,7 @@ theorem fault_none_columns (i : Input) (h : fault i = none) :
   unfold fault at h
   repeat' split at h
   all_goals try cases h
-  rename_i hp _
+  rename_i hp _ _
   simp only [Spec.System.statementFaults, List.isEmpty_iff, Bool.not_eq_false, List.append_eq_nil_iff] at hp
   exact hp.2
 
@@ -1006,7 +1121,7 @@ theorem fault_none_statements (i : Input) (h : fault i = none) (n : Lean.Name)
   unfold fault at h
   repeat' split at h
   all_goals try cases h
-  rename_i hp _
+  rename_i hp _ _
   simp only [Spec.System.statementFaults, List.isEmpty_iff, Bool.not_eq_false, List.append_eq_nil_iff,
     List.filterMap_eq_nil_iff] at hp
   have := hp.1 n (List.mem_eraseDups.2 hn)
@@ -1081,22 +1196,22 @@ theorem established_deliverable (i : Input) (L : Project) (h : Cli.exitCode (out
   | some o =>
     rw [hf] at h
     exact absurd h (fault_exit i o hf)
-  | none => exact of_decide_eq_true (Bool.and_eq_true_iff.1 (fault_none i hf).1).1
+  | none => exact of_decide_eq_true (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (fault_none i hf).1).1).1
 
-/-- 題名: 終了コード 0 のとき、変換が渡したどの外部入力テーブルの宣言も、プロジェクトから読み取った宣言の中の、そのテーブルのただ 1 つの宣言である
+/-- 題名: 終了コード 0 のとき、変換が渡したどの外部入力テーブルの宣言も、プロジェクトから読み取った宣言の中の、そのテーブルのただ 1 つの宣言に、ほかの宣言が同じ行について述べる期限を加えたものである
 
 変数:
 * `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
 * `L` — プロジェクトの定義。例: `libOf i.consts`
 * `t` — 閉包が読む外部入力テーブルの宣言。例: `raw.orders` の 6 列 -/
 theorem established_inputs (i : Input) (L : Project) (h : Cli.exitCode (outcomeWith i L) = 0) :
-    ∀ t ∈ i.translation.inputs, i.declared.filter (·.table = t.table) = [t] := by
+    ∀ t ∈ i.translation.inputs, (i.declared.filter (·.table = t.table)).map (Translate.aged (Translate.agesOf i.declared)) = [t] := by
   unfold outcomeWith at h
   cases hf : fault i with
   | some o =>
     rw [hf] at h
     exact absurd h (fault_exit i o hf)
-  | none => exact fun t ht => of_decide_eq_true (List.all_eq_true.1 (Bool.and_eq_true_iff.1 (fault_none i hf).1).2 t ht)
+  | none => exact fun t ht => of_decide_eq_true (List.all_eq_true.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (fault_none i hf).1).1).2 t ht)
 
 /-- **A proof the checkers accept is a theorem the fact table accepts.** If the kernel
 checker and the audit of a run accept the identity `prf` for the goal `g`, then some item
@@ -1239,7 +1354,7 @@ theorem reserved_identifier_not_established (i : Input) (L : Project)
   unfold fault at hf
   repeat' split at hf
   all_goals try cases hf
-  rename_i hp hr _ _
+  rename_i hp hr _ _ _
   rcases h with ⟨r, hr', he⟩ | ⟨p, hp', he⟩
   · exact hr (List.any_eq_true.2 ⟨r, hr', by simp [he]⟩)
   · exact hp (List.any_eq_true.2 ⟨p, hp', by simp [he]⟩)

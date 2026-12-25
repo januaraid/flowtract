@@ -41,6 +41,7 @@ inductive Topic where
   | viewReading
   | earlier
   | refreshedRows
+  | collation
   | other (text : String)
   deriving DecidableEq, Repr
 
@@ -57,31 +58,36 @@ def Topic.nameJa : Topic → String
   | .expiration => "テーブルと行の期限"
   | .timeZone => "既定のタイムゾーン"
   | .statements => "ノードが送る文の条件"
-  | .inputs => "実行中の入力テーブル"
+  | .inputs => "1 つの文が何度も参照する入力"
   | .visible => "行と値を隠す設定"
   | .viewReading => "ビューを読む時点"
   | .earlier => "過去の時点の内容"
   | .refreshedRows => "ビューが返す行の時点"
+  | .collation => "既定の照合順序"
   | .other _ => "その他"
 
-/-- 意味: 確認する内容を述べる文（日本語）。知らない文は、書かれていたまま。 -/
+/-- The sentences that say what somebody has to do or to check come first and leave no such condition of the full text out; a limit of what is
+verified follows them.
+
+意味: 確認する内容を述べる文（日本語）。人が確かめるか守ることは、もとの文にあるものをすべて、初めの方に書く。知らない文は、書かれていたまま。 -/
 def Topic.textJa : Topic → String
   | .artifacts => "検証した成果物が、実行するプロジェクトを実行時と同じ設定でコンパイルした、公式 CLI の出力そのものであること。"
-  | .interference => "検証対象に含まれない処理（ほかのジョブやフック、ほかのプロジェクト、手作業）が、検証したテーブルに書き込まないこと。"
-  | .update => "テーブルとビューを作成・更新するためにフレームワークが実際に送る文が、Flowtract が成果物から書いた文と、内容も順序も同じであること。"
-  | .validity => "SQL が、実行する BigQuery で構文や型のエラーにならないこと。権限、割り当て、資源の上限、基盤の障害による失敗は、検証の対象外であること。"
+  | .interference => "検証対象に含まれない処理（ほかのジョブやフック、ほかのプロジェクト、手作業）が、検証したテーブルに書き込まず、変更もしないこと（列のマスキングの設定も、変更に数える）。"
+  | .update => "テーブルとビューを作成・更新するためにフレームワークが実際に送る文が、Flowtract が成果物から書いた文と、内容も順序も、ジョブへの分け方も同じであること。途中で止まったジョブを、もう一度送らないこと（Dataform の `--action-retry-limit`、dbt の `job_retries`）。"
+  | .validity => "SQL が、実行する BigQuery で構文や型のエラーにならないこと。なお、権限、割り当て、資源の上限、基盤の障害による失敗は、検証の対象外である。"
   | .compileState => "渡したコンパイル結果がそれぞれ申告どおりの状態でコンパイルされたもので、SQL が実行時の変数や環境によって変わらないこと。"
-  | .refreshFlag => "テーブルとビュー、再作成しないモデルの SQL が、フルリフレッシュの指定によって変わらないこと。"
+  | .refreshFlag => "テーブル、ビュー、スナップショット、再作成しないモデルの SQL が、フルリフレッシュの指定によって変わらないこと。"
   | .version => "使用したバージョンの成果物の形式と実行される文が、動作を確認したバージョンと同じであること。"
-  | .execution => "検証したテーブルを作る処理が、依存の順に、コンパイル時と同じ変数や指定で実行され、すべて成功すること。"
-  | .expiration => "期限のあるテーブルは、その時刻より前に読むこと。宣言に無い分割の期限（入力テーブル、既存のテーブル、データセットの設定）によって、検証したテーブルや入力テーブルの行が消えないこと。"
-  | .timeZone => "SQL を実行する環境の既定のタイムゾーンが UTC であること（プロジェクト、組織、ジョブのどれにも、別の既定が設定されていないこと）。検証したビューが既定のタイムゾーンを使うなら、ビューを読むクエリでも同じであること。"
+  | .execution => "検証したテーブルを作る処理が、依存の順に実行され、すべて成功すること。"
+  | .expiration => "期限のあるテーブルやビューは、その時刻より前に読むこと。宣言に無い分割の期限（入力テーブル、既存のテーブル、データセットの設定）によって、検証したテーブルや入力テーブルの行が消えないこと。分割の期限を宣言したテーブルでは、分割が宣言どおりで、期限が宣言より短かったことが無く、文も結果の読み手も、24 時間以内に行を読み終えること。"
+  | .timeZone => "SQL を実行する環境の既定のタイムゾーンが UTC であること（プロジェクト、組織、ジョブのどれにも、別の既定が設定されていないこと）。検証したビューが既定のタイムゾーンを使うなら、ビューを読むクエリでも、マテリアライズドビューならこれまでの更新でも、同じであること。"
   | .statements => "ノードが送る文について、もとの文が挙げる条件が成り立つこと。例えば、権限や説明を設定する文が成功すること、期限の付いた途中のテーブルを、期限より前に読み終えること、前からあるテーブルの列の制限が、作成の文より厳しくないこと。"
-  | .inputs => "外部の入力テーブルの行が、1 回の実行の間に変わらないこと。変わると、パイプラインのテーブルが、違う時点の行から作られる。1 つの文だけが読む入力は、その文の中で同じであればよい。同じ入力を読む文は、ビューを読む人の文も含め、どれも同じ行と値を見ること（同じアカウントで実行するか、アクセスの設定が見えるものを違えない）。"
-  | .visible => "パイプラインを実行するアカウントに、行を次の実行に持ち越すテーブルの、すべての行が本当の値で見えること。行アクセスポリシーやデータマスキングが隠すと、後の文が、書かれたものと違う行や値を読む。"
-  | .viewReading => "ビューを読むとき、もとのテーブルが 1 回の実行の結果のままで、ビューが直接読む外部の入力テーブルも、その実行のときと同じ行を持つこと。INFORMATION_SCHEMA のビューと __TABLES__ は、ビューの 1 回の評価の中で同じであればよい。"
-  | .earlier => "SQL が過去の時点の内容で読むテーブルについて、時点が計算でき、NULL でも未来でもなく、テーブルのタイムトラベルの期間の中にあること。読まれるものが、その時点に、ビューではなくテーブルで、過去の版として宣言した列を持っていたこと。"
-  | .refreshedRows => "マテリアライズドビューは、もとのテーブルより古い行を返すことがある。1 回の答えのもとになった内容が、もとのテーブルごと、パーティションごとに時点が違っていても、書き込まれたばかりの行が欠けていても、宣言したスキーマと明示した前提を満たすこと。パイプラインのテーブルを読むなら、その内容は、いまの SQL の、最後まで終わった 1 回の実行が残したものであること。返る行が最新であることは、検証していない。"
+  | .inputs => "1 つの文が 2 度以上参照する外部の入力の行が、その文を実行する間は変わらないこと。BigQuery が保存するテーブルなら、成り立つ。ファイルの上の外部テーブルや、評価のたびに行が変わるビューでは、確かめる。文と文の間に変わることは、検証に含まれている。"
+  | .visible => "パイプラインを実行するアカウントに、行を次の実行に持ち越すテーブルの、すべての行が本当の値で見えること。作り直されるテーブルでも、プロジェクトの外で設定した列のポリシーやマスキングが残るなら、同じ。行アクセスポリシーやデータマスキングが隠すと、後の文が、書かれたものと違う行や値を読む。"
+  | .viewReading => "ビューを読むとき、もとのテーブルが 1 回の実行の結果のままであること。マテリアライズドビューでは、もとのテーブルが、ビューの作成の後に削除も置き換えもされていないこと（されると、作り直すまで読めない）。なお、ビューが直接読む外部の入力テーブルは、その実行のときと違う行を持っていてよい。ビューを絞り込んだり結合したりするクエリが失敗しないことは、検証していない。"
+  | .earlier => "SQL が過去の時点の内容で読むテーブルについて、時点が計算でき、NULL でも未来でもなく、テーブルのタイムトラベルの期間の中にあること。読まれるものが、その時点に、ビューではなくテーブルで、過去の版として宣言した列を持っていたこと。時点をタイムゾーンの無い文字列で書いているなら、プロジェクトにも組織にも `default_time_zone` を設定していないこと。その文字列は、スクリプトの前の方に `SET @@time_zone` が無ければ、米国太平洋時間として読まれる。"
+  | .refreshedRows => "マテリアライズドビューが返す行のもとになった内容が、宣言したスキーマと明示した前提を満たすこと。この内容は、もとのテーブルより古いことがあり、テーブルやパーティションごとに時点が違うことも、書き込まれたばかりの行が欠けることもある。1 行ごとの前提で、いつも成り立つものなら、それでも成り立つ。複数の行やテーブルにわたる前提（別のテーブルにキーがあること、合計など）があるなら、`max_staleness` を設定しないか、この結果に頼らないこと。パイプラインのテーブルを読むなら、その内容は、いまの SQL の、最後まで終わった 1 回の実行が残したものであること。もとのテーブルが、ビューの作成の後に削除も置き換えもされていないこと（されると、作り直すまで読めない）。3 日を超えて更新されていないビューを読むクエリは、失敗しうる。なお、返る行が最新であることと、ビューを絞り込んだり結合したりするクエリが失敗しないことは、検証していない。"
+  | .collation => "パイプラインがテーブルを作るどのデータセットにも、既定の照合順序（default collation）が設定されていないこと。設定があると、新しいテーブルの文字列の列がそれを受け継ぎ、比較、結合、グループ化、並べ替えで、大文字と小文字が区別されなくなる。"
   | .other t => t
 
 /-- 意味: 報告の外部の前提 1 件。種類の語、文、関わるテーブル。 -/
@@ -95,17 +101,19 @@ structure Entry where
 
 意味: 成果物と SQL の読み取りが挙げる前提の文と、それが述べる事実。 -/
 def readingTopics : List (String × Topic) :=
-  [ ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.", .artifacts),
+  [ (Adapter.unmodifiedPremise, .artifacts),
     (Adapter.noInterferencePremise, .interference),
     (Adapter.standardStatementsPremise, .update),
     ("dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).", .compileState),
-    ("dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering).", .refreshFlag),
+    (Adapter.fullRefreshPremise, .refreshFlag),
     ("The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed.", .version),
-    ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.", .execution),
-    ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table, neither an input nor one that the pipeline makes, has a partition expiration that is not declared, neither of its own nor from the default partition expiration of its dataset, which every new partitioned table takes. Such settings are not in the compiled artifacts. Where a declared expiration is used to tell which rows can be gone, the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began.", .expiration),
+    ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.", .execution),
+    (Adapter.expirationPremise, .expiration),
     (GoogleSql.Tree.zonePremise, .timeZone),
     (GoogleSql.Tree.datetimePremise, .timeZone),
-    (Translate.zoneReadingPremise, .timeZone) ]
+    (Translate.zoneReadingPremise, .timeZone),
+    (Adapter.undeclaredExpirationPremise, .expiration),
+    (Translate.defaultCollationPremise, .collation) ]
 
 /-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で、読み取りの前提と、ビューを読む時点の前提と、過去の時点の内容の前提は、文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/
 def topicOf (e : Entry) : Topic :=
@@ -198,6 +206,17 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
   · split at h
     · cases h
     · exact .inr (.inr (.inr (.inr (.inr (.inl (List.mem_singleton.1 h))))))
+
+/-- 題名: 閉包について挙げる前提にも、どれも、決まった事実が対応する（「その他」にならない） -/
+theorem closure_known (r : Adapter.Reading) (nodes : List Adapter.RawNode) (declared : Bool) (p : String)
+    (h : p ∈ Adapter.closurePremises r nodes declared) : p ∈ readingTopics.map (·.1) := by
+  obtain ⟨q, hq, h⟩ := List.mem_filterMap.1 h
+  unfold Adapter.premiseFor at h
+  split at h
+  · cases h
+  · split at h <;> cases h
+    · simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
+    · exact reading_known r p hq
 
 /-- 題名: 実行環境について挙げる前提には、どれも、決まった事実が対応する（「その他」にならない） -/
 theorem environment_known : ∀ t ∈ GoogleSql.Tree.environmentPremises, t ∈ readingTopics.map (·.1) := by
