@@ -76,8 +76,10 @@ KINDS = {"requirement": "requirement", "text": "requirement", "other text": "req
 GUARANTEE = ("statement ", "proposition ", "text ", "requirement removed")
 PREMISE = ("sharedEnvironment", "premiseGrounded", "premiseWeakest", "premiseWhereUsed", "premiseShown")  # `premiseFacts` of the rules
 EXTERNAL = ("madeOutside", "contractsStated", "contractsReported")  # `externalFacts` of the rules
+PART = ("partNeeded", "repeatsWithInput", "searches", "holdsMuch", "sharedByMany", "wasSlow", "costStated")  # with `costKinds` of the rules
 FOLLOW = {"effectChecked": "removesFeature", "versionRenewed": "breaksCompat", "neededChecked": "changesRequirement",
           "roleCovered": "dropsCheck", "needNamed": "addsMechanism", "limitGrounded": "addsLimit",
+          "repeatsCostProof": "keepsTest", **dict.fromkeys(PART, "changesPart"),
           **dict.fromkeys(PREMISE, "narrowsRange")}
 
 

@@ -263,6 +263,75 @@ theorem forbidden_matters {c : Bool} {f : Facts} :
     rw [heq]; simpa [Cond.eval, beq_iff_eq.1 hm] using hf
   · cases hm
 
+/-! ## What is built, and its cost -/
+
+theorem both_false {f : Facts} {a b : Cond} : (Cond.both a b).eval f = some false ↔
+    a.eval f = some false ∨ b.eval f = some false := by
+  simp only [Cond.eval]
+  rcases a.eval f with _ | _ | _ <;> rcases b.eval f with _ | _ | _ <;> simp
+
+theorem no_true {f : Facts} {q : Question} :
+    (Cond.no q).eval f = some true ↔ f.holds q = some false := by
+  simp only [Cond.eval]; rcases f.holds q with _ | _ | _ <;> simp
+
+theorem no_false {f : Facts} {q : Question} :
+    (Cond.no q).eval f = some false ↔ f.holds q = some true := by
+  simp only [Cond.eval]; rcases f.holds q with _ | _ | _ <;> simp
+
+theorem costSelected_false {f : Facts} :
+    Cond.costSelected.eval f = some false ↔ ∀ q ∈ costKinds, f.holds q = some false := by
+  have flip (a : Cond) : (Cond.not a).eval f = some false ↔ a.eval f = some true := by
+    simp only [Cond.eval]; rcases a.eval f with _ | _ | _ <;> simp
+  rw [Cond.costSelected, flip, both_true, both_true, both_true, both_true]
+  simp [costKinds, no_true]
+
+theorem cost_rule : ∃ r ∈ rules, r.key = "cost-statement" ∧ r.effect = .investigate ∧
+    r.applies = .both (.is .changesPart) (.both .costSelected (.no .costStated)) := by
+  decide +kernel
+
+/-- 題名: 作るものの部分を足すか変える選択は、それを必要とする要求か保証を示したと答えていなければ、実装者の判断にならない
+
+答えが正しいことは、この定理の外にある。 -/
+theorem changed_part_names_its_need {c : Bool} {f : Facts} (h : judge rules c f = .implementer)
+    (hp : f.holds .changesPart = some true) : f.holds .partNeeded = some true := by
+  obtain ⟨r, hr, he, ha⟩ : ∃ r ∈ rules, r.effect = .investigate ∧
+      r.applies = .both (.is .changesPart) (.no .partNeeded) := by
+    clear h; decide +kernel
+  have hs := rule_settled h r hr (by rw [he]; decide)
+  rw [ha, both_false, no_false] at hs
+  exact hs.resolve_left (by simp [Cond.eval, hp])
+
+/-- 題名: 部分を足すか変える選択は、5 つの種類のどれにも当たらないと分かっているか、計算量の保証（まだ無いなら、その理由と決める工程）があると答えていなければ、実装者の判断にならない
+
+種類の 1 つに答えていないだけでも、当たらないとは扱わない。 -/
+theorem selected_process_states_its_cost {c : Bool} {f : Facts}
+    (h : judge rules c f = .implementer) (hp : f.holds .changesPart = some true) :
+    (∀ q ∈ costKinds, f.holds q = some false) ∨ f.holds .costStated = some true := by
+  obtain ⟨r, hr, -, he, ha⟩ := cost_rule
+  have hs := rule_settled h r hr (by rw [he]; decide)
+  rw [ha, both_false, both_false, no_false, costSelected_false] at hs
+  exact hs.resolve_left (by simp [Cond.eval, hp])
+
+/-- 題名: 5 つの種類のどれにも当たらない処理には、計算量の保証について何も答えなくても、それを求める規則は当てはまらない -/
+theorem unselected_process_owes_no_cost {f : Facts}
+    (h : ∀ q ∈ costKinds, f.holds q = some false) :
+    ∀ r ∈ rules, r.key = "cost-statement" → r.applies.eval f = some false := by
+  have key : ∀ r ∈ rules, r.key = "cost-statement" →
+      r.applies = .both (.is .changesPart) (.both .costSelected (.no .costStated)) := by
+    clear h; decide +kernel
+  intro r hr hk
+  rw [key r hr hk, both_false, both_false]
+  exact .inr (.inl (costSelected_false.2 h))
+
+/-- 題名: 証明した計算量を重ねて確かめる恒久的なテストは、それを認めた記録があっても、禁止と判定する -/
+theorem test_of_proved_cost_is_forbidden {c : Bool} {f : Facts}
+    (h1 : f.holds .keepsTest = some true) (h2 : f.holds .repeatsCostProof = some true) :
+    judge rules c f = .forbidden := by
+  obtain ⟨r, hr, he, ha⟩ : ∃ r ∈ rules, r.effect = .forbid ∧
+      r.applies = .both (.is .keepsTest) (.is .repeatsCostProof) := by
+    clear h1 h2; decide +kernel
+  exact prohibition_wins hr he (by rw [ha]; exact both_true.2 ⟨h1, h2⟩)
+
 /-! ## More facts never overturn a judgement -/
 
 /-- `g` knows at least what `f` knows. -/
