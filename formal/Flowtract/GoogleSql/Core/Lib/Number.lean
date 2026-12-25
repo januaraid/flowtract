@@ -183,6 +183,7 @@ def on : NumberFn → List Datum → Except Err Value
     | [.numeric a, .numeric b] => numeric? (roundDiv (a * b) numericOne)
     | [.bignumeric a, .bignumeric b] => bignumeric? (roundDiv (a * b) bignumericOne)
     | _ => .error .typeMismatch
+  -- A zero divisor is an error for every dividend, infinities and NaN included (operators, "Divide by zero operations return an error"; `arithmetics.h` tests the divisor first).
   | .divide => fun
     | [.float a, .float b] => if b.beq (.ofInt 0) then .error .divByZero else float? a b (a / b)
     | [.numeric a, .numeric b] => if b = 0 then .error .divByZero else numeric? (roundDiv (a * numericOne) b)

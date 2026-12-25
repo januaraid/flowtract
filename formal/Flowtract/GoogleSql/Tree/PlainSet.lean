@@ -371,11 +371,12 @@ theorem flag_agg {f : Fn} {g : List Bool → Bool} (hf : FlagAgg M f g) {c : Col
     constructor
     · rintro ⟨rows', n, h1, -, -, h2, -, h3⟩
       cases h1
+      replace h2 := ReadFrom.bare.1 h2
       rw [e] at h2
       obtain ⟨bs, h4, rfl⟩ := perm_map h2
       exact ⟨bs, h4, by simpa [chosenRows, withoutNulls, hnr, once, take] using h3⟩
     · rintro ⟨bs, h1, rfl⟩
-      refine ⟨bs.map fun b => [bv b], none, rfl, by simp, by simp, e ▸ h1.map _, ?_, ?_⟩
+      refine ⟨bs.map fun b => [bv b], none, rfl, by simp, by simp, ReadFrom.bare.2 (e ▸ h1.map _), ?_, ?_⟩
       · exact List.pairwise_of_forall fun _ _ => id
       · simp [chosenRows, withoutNulls, hnr, once]
   constructor

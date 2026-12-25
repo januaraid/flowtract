@@ -177,7 +177,7 @@ External obligations (not established by Lean):
   confirmed outside, and is reported where a limit is written or a default value is used (`GoogleSql.Tree.Scope.notes`).
 * ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
   documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
-  the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths and default values. That a statement succeeds, and that a source
+  the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter and the expiry. That a statement succeeds, and that a source
   outside the script has no such limits or default values, is confirmed outside.
   Proved for a whole closure: a successful run leaves every such table with the column types it is expected to have, whichever
   case it is (`GoogleSql.Core.Stages.keeps_schema`), so the premise about the types holds again before the next run if nothing else changes the
@@ -752,6 +752,10 @@ formal model. What it rests on and does not establish:
   How deep a JSON in a text is nested is found by a reading of the text taken from that source (`GoogleSql.Core.jsonDepth`); that BigQuery reads it in the same way is trusted.
   A proof can rest on any of these facts, also the proof of normal execution (`total`, `fails`). Every translation and every report says so
   (`Translate.trustStatements`); neither says which of these functions a closure uses.
+* **Where the documentation is silent and the model is not open.** AVG of NUMERIC and BIGNUMERIC rounds half away from zero (`GoogleSql.Core.avgValue`; source and
+  observation); a range variable of the optional side of an outer join is a STRUCT of NULLs in a row without a partner (`GoogleSql.Tree.Expr.Ev.makeStruct`; one
+  observation); the value shown for a group is one of its values (`GoogleSql.Tree.keyedAggregate`; observations); a temporary SQL function computes an argument once for
+  a call (`GoogleSql.Tree.inlined`; neither source nor observation). Every translation and every report says so.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
@@ -779,10 +783,11 @@ formal model. What it rests on and does not establish:
   in a declaration and are premises only as stated assumptions. That a stored array is not NULL and has no NULL element is
   a premise too (`GoogleSql.Core.Row.Stored`): by the documentation of BigQuery a NULL array is stored as an
   empty one and an array with a NULL element is not stored. A table never holds a FLOAT64 -0.0 (documentation; that
-  0.0 is stored and the statement succeeds was observed for CREATE TABLE AS SELECT and INSERT, not for UPDATE and MERGE). The model keeps the
-  sign in the rows of a node and settles no value that depends on the sign of a zero argument (`Core/Stored.lean`). Not covered, and so
-  trusted: that no statement compares, joins or groups by an unsettled result of a stored zero and one of a computed zero, which are one value
-  in the model (the same holds for an external function with the clause `Contract.same`); and that no requirement, assumption or contract tells 0.0 and -0.0 apart. The premise on arrays is one about the external input tables and about the
+  0.0 is stored and the statement succeeds was observed for CREATE TABLE AS SELECT and INSERT, not for UPDATE and MERGE). The model does the same
+  with the rows of a table node (`GoogleSql.Core.Row.write`), and takes no row of an external input or of an existing table to hold -0.0
+  (`GoogleSql.Core.Row.Stored`). Trusted, therefore: that UPDATE and MERGE store 0.0 as well; that a reader of a target view does not tell the zeros
+  apart (the model gives 0.0 there too, though nothing is stored); that an external input that is a view holds no -0.0; and that no requirement,
+  assumption or contract tells 0.0 and -0.0 apart. A computed zero keeps its sign within a statement, and no value that depends on it is settled (`Core/Stored.lean`). The premise on arrays is one about the external input tables and about the
   rows that a table which keeps its content has before the run (`Verify.statePremise`), never
   about the result of an upstream node, a logical view or an intermediate value; that an external input with an
   array column is a stored table, or a view whose arrays are so, is an outside confirmation. By the documentation of
