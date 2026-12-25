@@ -314,7 +314,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
             cases h
             unfold finished at hfin
             split at hfin
-            · cases hfin
+            · exact absurd hfin stopNeed_ne
             · split at hfin
               · cases hfin
               · rename_i hlen
@@ -383,7 +383,7 @@ theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
             cases h
             unfold finished at hfin
             split at hfin
-            · cases hfin
+            · exact absurd hfin stopNeed_ne
             · split at hfin
               · cases hfin
               · split at hfin

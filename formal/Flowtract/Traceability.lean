@@ -1275,7 +1275,16 @@ def requirements : List Entry := [
             who := "形式仕様のレビュー担当者"
             situation := "解析器の正しさは証明されておらず、信頼しているものの 1 つである"
             wants := "解析器が誤った答えを返しても、どの成果物を調べ、最初に何を尋ねるかまでは影響が及ばないことを確かめる" }
-          limits := "2 回目以降の依頼が段のあいだで変わらないこと、段の数の上限が毎回小さくなることは、定理ではない。" }, statements := [``Flowtract.Translate.fixed_responses] },
+          limits := "2 回目以降の依頼が段のあいだで変わらないことは、定理ではない。" }, statements := [``Flowtract.Translate.fixed_responses] },
+      { title := "解析器とのやり取りの、残りの回数の上限は、答えが増えるたびに小さくなり、やり取りは必ず終わる",
+        description := {
+          summary := "何回尋ねる必要があるかは、スクリプトの文を読むまで分からない。それでも、各段が述べる上限は、渡された答えの数だけで決まり、答えが 1 つでも増えれば小さくなる。"
+          scene := some {
+            who := "変換が終わるのを待っているデータ開発者"
+            situation := "依存の深いパイプラインで、解析器への問い合わせが何度も繰り返されている"
+            wants := "問い合わせが終わらずに続くことは無いと確かめる" }
+          trust := "シェルが、尋ねた依頼のすべての答えを、次の段に渡すこと。" },
+        statements := [``Flowtract.Translate.step_need, ``Flowtract.Translate.rounds_fall] },
       { title := "コマンドラインの誤りと、読み取り（read）が断る成果物は、変換も同じ結果で断る",
         description := {
           summary := "コマンドラインの誤りは、ほかの何が誤っていても最初に報告する。読み取りが断る成果物では、読み取りの答えをそのまま返す。"
