@@ -2552,7 +2552,11 @@ theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
   have h8 := List.all_eq_true.1 h7 f (e ▸ hf)
   simp only [Bool.or_eq_true, decide_eq_true_eq] at h8
   cases h9 : functionBody? (s.withCalls env (unplaced (s.placed it.sql m))).1 with
-  | none => rw [h9] at h8; rcases h8 with h8 | h8 <;> [exact (hn h8).elim; cases h8]
+  | none =>
+    rw [h9] at h8
+    rcases h8 with h8 | h8
+    · exact (hn h8).elim
+    · cases h8
   | some b =>
     rw [h9] at h8
     exact ⟨b, rfl, ScopeFun.inner_permits (h8.resolve_left hn)⟩

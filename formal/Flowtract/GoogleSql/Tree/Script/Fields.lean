@@ -31,7 +31,7 @@ theorem literals_ev : ∀ {fs : List (String × Ty)} {ls : List Lit} {vs : List 
   | [], _ :: _, _, h, _ => by cases h
   | _ :: _, [], _, h, _ => by cases h
   | _ :: _, l :: ls, vs, hl, h => by
-    simp only [Lit.value?.all, Option.pure_def, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    simp only [Lit.value?.all, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
     obtain ⟨v, hv, ws, hw, rfl⟩ := h
     exact .cons (.lit hv) (literals_ev (Nat.succ.inj hl) hw)
 
@@ -78,18 +78,23 @@ theorem one_computed {h : Head} {c : Col} {e : Expr} {i : Scan} {a : Asn} {v : V
 
 /-- A projection of one row to new columns. -/
 theorem columns_ev {cols : List Col} {as : List Expr} {i : Scan} {a : Asn} {vs : List Value} (hl : as.length = cols.length) (hn : (cols.map (·.id)).Nodup)
+    (ht : ∀ c ∈ cols, c.type.sql?.isSome = true)
     (hi : Scan.Ev M (.mk T []) .empty i (.ok [a])) (he : Exprs.Ev M (.mk T []) .empty a as (.ok vs)) (hv : vs.length = cols.length) :
     Stmt.Ev M T ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.zip as) i, false⟩ (.ok [vs]) := by
   have h1 : (cols.zip as).map (·.2) = as := List.map_snd_zip (by omega)
   have h2 : (cols.zip as).map (·.1.id) = cols.map (·.id) := zip_firsts (f := Col.id) hl.symm
+  have hk : Head.ids ⟨cols, false, []⟩ = cols.map (·.id) := by
+    unfold Head.ids Head.cols
+    rw [kept_all (List.all_eq_true.2 ht)]
+  have hs : (cols.map (·.id)).length = vs.length := by simp [hv]
   refine .rows (.project hi (.cons (by rw [h1]; exact he) .nil) (delivered_self _ _)) (vs := [vs]) ?_ (.refl _)
   have h3 : (Asn.only (cols.map (·.id)) (a.with (.of (cols.map (·.id)) vs))).vals (cols.map (·.id)) = some vs := by
-    rw [← of_vals hn (by simp [hv])]
+    rw [← of_vals hn hs]
     refine vals_congr fun j hj => ?_
     obtain ⟨w, hw⟩ : ∃ w, Asn.of (cols.map (·.id)) vs j = some w :=
-      ((vals_iff.1 (of_vals hn (by simp [hv]))).flip.of_mem j hj).imp fun _ h => h.2
+      (Each.of_mem (Each.flip (vals_iff.1 (of_vals hn hs))) j hj).imp fun _ h => h.2
     simp [Asn.only, Asn.with, hj, hw]
-  simp only [h2, Head.ids, List.map_cons, List.map_nil, List.mapM_cons, List.mapM_nil, List.map_map, Function.comp_def, h3]
+  simp only [h2, hk, List.map_cons, List.map_nil, List.mapM_cons, List.mapM_nil, List.map_map, Function.comp_def, h3]
   rfl
 
 /-- **`SET (a, b) = e` gives every variable the field at its place.** The query with one column per field permits the fields of every STRUCT that `SELECT (e)` permits, and its errors. Where `e` is
@@ -103,20 +108,23 @@ NULL it gives NULL for every variable; the reading refuses the forms in which th
 * `p` — フィールドごとの列を返すように直した問い合わせ
 * `M` — 関数の意味
 * `T` — テーブルの中身 -/
-theorem fields_permits {s : Scope} {q p : Stmt} (h : s.fieldsQuery q = .ok p) :
+theorem fields_permits {s : Scope} {q p : Stmt} (h : s.fieldsQuery q = .ok p) (ht : ∀ c ∈ p.output, c.2.type.sql?.isSome = true) :
     (∀ vs, vs.length = p.output.length → Stmt.Ev M T q (.ok [[some (.struct vs)]]) → Stmt.Ev M T p (.ok [vs])) ∧
       (Stmt.Ev M T q (.ok [[none]]) → Stmt.Ev M T p (.ok [p.output.map fun _ => none])) ∧
       ∀ e, Stmt.Ev M T q (.error e) → Stmt.Ev M T p (.error e) := by
   have ids : ∀ (c : Col) (as : List Expr), ((as.zipIdx.map fun (a, k) => (⟨c.id + 1 + k, "$query", "field", a.type⟩ : Col)).map (·.id)).Nodup := by
     intro c as
     have : ((as.zipIdx.map fun (a, k) => (⟨c.id + 1 + k, "$query", "field", a.type⟩ : Col)).map (·.id)) = (as.zipIdx.map (·.2)).map (c.id + 1 + ·) := by
-      simp [Function.comp_def]
+      simp only [List.map_map]
+      refine List.map_congr_left fun x _ => ?_
+      cases x; rfl
+    have hr : (List.range' 0 as.length).Nodup := List.nodup_range'
     rw [this, List.zipIdx_map_snd]
-    exact List.Pairwise.map _ (fun a b hab => by omega) List.nodup_range'
+    exact List.Pairwise.map _ (fun a b (hab : a ≠ b) h => hab (Nat.add_left_cancel h)) hr
   unfold Scope.fieldsQuery at h
   dsimp only at h
   split at h
-  · rename_i n c c' e i hout hscan
+  · rename_i n c hd c' e i hout hscan
     split at h
     · cases h
     · rename_i hcc
@@ -177,7 +185,7 @@ theorem fields_permits {s : Scope} {q p : Stmt} (h : s.fieldsQuery q = .ok p) :
         refine ⟨fun vs hl hv => ?_, fun hv => ?_, fun err he => ?_⟩
         · obtain ⟨b, ws, h1, h2, h3⟩ := value hv
           cases h2
-          exact columns_ev (by simp) (ids c as) h1 h3 (by simpa using hl)
+          exact columns_ev (by simp) (ids c as) (fun k hk => ht (k.name, k) (List.mem_map.2 ⟨k, hk, rfl⟩)) h1 h3 (by simpa using hl)
         · obtain ⟨_, _, _, h2, _⟩ := value hv; cases h2
         · rcases fails err he with hi | ⟨l, hl, b, hb, hx⟩
           · exact low hi
@@ -187,12 +195,12 @@ theorem fields_permits {s : Scope} {q p : Stmt} (h : s.fieldsQuery q = .ok p) :
         refine ⟨fun vs hl hv => ?_, fun hv => ?_, fun err he => ?_⟩
         · obtain ⟨a, h1, h2⟩ := one_value hout hv
           simp only [List.length_map, List.length_zipIdx] at hl
-          refine columns_ev (by simp) (ids c _) h1 (exprs_get (by simp [hl]) fun k e v hk hw => ?_) (by simp [hl])
+          refine columns_ev (by simp) (ids c _) (fun k hk => ht (k.name, k) (List.mem_map.2 ⟨k, hk, rfl⟩)) h1 (exprs_get (by simp [hl]) fun k e v hk hw => ?_) (by simp [hl])
           simp only [List.getElem?_map, List.getElem?_zipIdx, Option.map_map, Option.map_eq_some_iff, Function.comp] at hk
           obtain ⟨f, _, rfl⟩ := hk
           exact .getField (.col h2) (by simpa using hw)
         · obtain ⟨a, h1, h2⟩ := one_value hout hv
-          refine columns_ev (by simp) (ids c _) h1 (exprs_get (by simp) fun k e v hk hw => ?_) (by simp)
+          refine columns_ev (by simp) (ids c _) (fun k hk => ht (k.name, k) (List.mem_map.2 ⟨k, hk, rfl⟩)) h1 (exprs_get (by simp) fun k e v hk hw => ?_) (by simp)
           simp only [List.getElem?_map, List.getElem?_zipIdx, Option.map_map, Option.map_eq_some_iff, Function.comp] at hk hw
           obtain ⟨f, _, rfl⟩ := hk
           obtain ⟨_, _, rfl⟩ := hw
@@ -210,9 +218,9 @@ theorem params_more {r' : Asn} (hr : ∀ i v, r i = some v → r' i = some v) {p
   refine ⟨vs, ?_, h2⟩
   rw [mapM_some] at h1 ⊢
   refine Each.mono (fun c v hv => ?_) h1
-  split at hv
-  · exact hv
-  · exact hr _ _ hv
+  by_cases hc : c.2 = true
+  · rw [ite_eq_left hc] at hv ⊢; exact hv
+  · rw [ite_eq_right hc] at hv ⊢; exact hr _ _ hv
 
 mutual
 
@@ -353,7 +361,7 @@ theorem layers_fail : ∀ {cs : List (Col × Expr)} {pre : List Col} {j : Scan} 
           have := hn.1
           rw [List.map_append, List.nodup_append] at this
           exact this.2.2 _ h _ (by simp) rfl) h1
-        exact layers_fail h3 h4 ht hn (fun c hc => hr c (List.mem_cons_of_mem _ hc)) ⟨d, hd, he⟩
+        exact layers_fail (cs := cs) (pre := pre ++ [c]) h3 h4 ht hn (fun c hc => hr c (List.mem_cons_of_mem _ hc)) ⟨d, hd, he⟩
 
 /-- **To compute the values one after the other changes nothing.** No expression sees the values before it, and what a subquery is handed stays the same.
 
@@ -369,9 +377,10 @@ theorem layered_permits {cs : List (Col × Expr)} {g : Head} (hn : (cs.map (·.1
     (∀ vs, Exprs.Ev M x o .empty (cs.map (·.2)) (.ok vs) → ∃ a, Scan.Ev M x o (layered (.singleRow g) cs) (.ok [a]) ∧ a.vals (cs.map (·.1.id)) = some vs) ∧
       ∀ e, (∀ c ∈ cs, ∃ res, Expr.Ev M x o .empty c.2 res) → Exprs.Ev M x o .empty (cs.map (·.2)) (.error e) → ∃ e', Scan.Ev M x o (layered (.singleRow g) cs) (.error e') := by
   have ht' : ∀ k ∈ [] ++ cs.map (·.1), k.type.sql?.isSome = true := fun k hk => by
-    obtain ⟨c, hc, rfl⟩ := List.mem_map.1 (by simpa using hk)
+    have hk : k ∈ cs.map (·.1) := by simpa only [List.nil_append] using hk
+    obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hk
     exact ht c hc
-  have hn' : (([] ++ cs.map (·.1)).map (·.id)).Nodup := by simpa [Function.comp_def] using hn
+  have hn' : (((([] : List Col) ++ cs.map (·.1))).map (·.id)).Nodup := by simpa [Function.comp_def] using hn
   refine ⟨fun vs h => ?_, fun e hr h => ?_⟩
   · obtain ⟨a, h1, h2⟩ := layers_ok (us := []) (.singleRow (h := g)) rfl ht' hn' h
     exact ⟨a, h1, by simpa [Function.comp_def] using h2⟩
@@ -499,7 +508,7 @@ theorem held_permits {q : Stmt} {p : Held} (h : q.picks (some p) = true) {rows :
     (rows = [] → Stmt.Ev M T q (.ok [[none]])) ∧ (∀ (r : Stored) v, rows = [r] → r p.k = some v → Stmt.Ev M T q (.ok [[v]])) ∧
       (1 < rows.length → Stmt.Ev M T q (.error .manyRows)) := by
   unfold Stmt.picks at h
-  obtain ⟨s, h1, h2⟩ := Option.any_eq_true.1 h
+  obtain ⟨s, h1, h2⟩ := (Option.any_eq_true _ _).1 h
   obtain ⟨l, h3, h4, h5⟩ := held_rows (M := M) (o := .empty) (by simpa using h2) hT hw
   obtain ⟨p1, p2, p3, -⟩ := picks_permits (M := M) (T := T) h1
   refine ⟨fun e => ?_, fun r v e hv => ?_, fun e => ?_⟩

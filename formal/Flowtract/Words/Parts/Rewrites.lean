@@ -53,7 +53,7 @@ reading_phrase rwAsking (env : Tree.Env) : "{env}に、変数と、残した呼�
 reading_phrase rwItemSql (it : Tree.Script.Item) : "{it}の、解析器に渡す SQL" := it.sql
 reading_phrase rwFunctionBody (m : Proto.Msg) : "関数を作る文の答え{m}の中の、本体の式（関数を作る文でなければ値なし）" := Tree.functionBody? m
 reading_phrase rwFollows (env kenv : Tree.Env) (f : Tree.ScopeFun) (b : Proto.Msg) (cs : List Tree.CallSite) :
-    "{f}の書かれた本体{b}に許される結果は、どれも、中の呼び出し{cs}を呼ばれる関数の本体に置き換えた後の{f}にも許される（読むときに尋ねること：{env}、書かれた本体では：{kenv}）"
+    "{f}の、中の呼び出し{cs}を呼ばれる関数の本体に置き換えた後の本体に、書かれた本体{b}に許される結果が、どれも許される（読むときに尋ねること：{env}、書かれた本体では：{kenv}）"
   note "呼び出しは、引数を計算してから、その値の上で、呼ばれる関数の本体を計算する。本体が読めない関数については、何も述べない。" := f.Follows env kenv b cs
 
 reading_names Flowtract.GoogleSql.Tree.item_inner : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果", "f" => "関数", "kept" => "書かれた本体"
@@ -98,8 +98,8 @@ reading_phrase rwInside (q : Tree.Stmt) : "{q}が、かっこの中の問い合�
 reading_phrase rwPicks (q : Tree.Stmt) (p : Option Tree.Held) : "{q}が、かっこの中の問い合わせのただ 1 つの行の値を返すだけのもので、場所{p}があればそこだけを読むかどうか" := q.picks p
 
 reading_names Flowtract.GoogleSql.Tree.fields_permits : "s" => "見えるもの", "q" => "元の問い合わせ", "p" => "直した問い合わせ", "M" => "関数の意味", "T" => "テーブルの中身", "vs" => "フィールドの値", "e" => "エラー"
-reading_names Flowtract.GoogleSql.Tree.layered_permits : "cs" => "列と値の式", "g" => "元の走査の列", "M" => "関数の意味", "x" => "テーブルの中身と名前", "o" => "外側の行", "vs" => "値の並び", "a" => "行", "e" => "エラー",
-  "e'" => "分けた後のエラー", "c" => "列と式の組", "res" => "結果"
+reading_names Flowtract.GoogleSql.Tree.layered_permits : "cs" => "列の式", "g" => "元の走査の列", "M" => "関数の意味", "x" => "テーブルの中身", "o" => "外側の行", "vs" => "値の並び", "a" => "行", "e" => "エラー",
+  "e'" => "分けた後のエラー", "c" => "列の組", "res" => "結果"
 reading_names Flowtract.GoogleSql.Tree.item_into : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "r" => "読んだ結果", "n" => "変数の名前", "p" => "読む場所", "q" => "読んだ問い合わせ",
   "joined" => "結合する変数"
 reading_names Flowtract.GoogleSql.Tree.picks_permits : "q" => "書いた文", "s" => "元の問い合わせの走査", "M" => "関数の意味", "T" => "テーブルの中身", "a" => "行", "b" => "後の行", "l" => "残りの行", "v" => "値", "e" => "エラー"
