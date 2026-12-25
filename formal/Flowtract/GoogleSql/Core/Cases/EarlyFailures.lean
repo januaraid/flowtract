@@ -9,7 +9,7 @@ meaning.
 
 **Refuted**, since a dropped row can cause the error — with the condition in ON and in WHERE
 alike: `DIV(100, SUM(x))` and a window sum over a join, `DIV(100, SUM(x))` over WHERE, a
-division by the value of a subquery that drops the 0.
+division by the value of a subquery that drops the 0, a sum over three tables that is too large in another order of the joins.
 
 **Proved**, since a reader takes them for safe and no plan is known in which they fail: the
 lookup by a unique key in a scalar subquery (`lookup`), and the sum over a join with a
@@ -53,6 +53,21 @@ def tooLarge : Database := two [[i 1, i int64Max], [i 1, i int64Max], [i 2, i 5]
 theorem running_refuted (post : Table → Prop) :
     ¬ Holds world (running onKey) tooLarge post ∧ ¬ Holds world (running whereKey) tooLarge post :=
   ⟨Rel.fails .plain (by decide), Rel.fails .plain (by decide)⟩
+
+/-! ## A sum over three tables -/
+
+/-- `SELECT SUM(u.x) FROM t JOIN u ON t.k = u.k JOIN v ON u.j = v.j`: `u` has the columns `k`, `j` and `x`. -/
+def three : Rel := .agg [] [⟨.sum, [.col 3]⟩] (.join .inner 4 1 (eq (.col 2) (.col 4))
+  (.join .inner 1 3 (eq (.col 0) (.col 1)) (.scan "t") (.scan "u")) (.scan "v"))
+/-- One row of `u`, which finds nothing in `t` and two rows in `v`. The result has no row to add up. -/
+def otherOrder : Database := fun n => if n = "t" then some [[i 1]] else if n = "u" then some [[i 2, i 5, i int64Max]] else if n = "v" then
+  some [[i 5], [i 5]] else none
+
+/-- 題名: 結合をほかの順にすると合計が桁あふれする入力では、書いた順では桁あふれしなくても、失敗が起こりうる
+
+**The joins are made in an order of the engine's choice**: with `u` and `v` joined and added up first, the sum is too large. -/
+theorem three_refuted (post : Table → Prop) : ¬ Holds world three otherOrder post :=
+  Rel.fails (.node {} fun _ => .node { joined := true } fun _ => .plain) (by decide)
 
 /-! ## A sum over WHERE -/
 

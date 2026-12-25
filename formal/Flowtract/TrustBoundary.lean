@@ -155,7 +155,7 @@ External obligations (not established by Lean):
   alone, and on a row of a side an outer join keeps, filled with NULL, if it has no partner or a condition or an inner join above the outer join or inside
   its other side can drop the partner first (alike for a subquery and LEFT JOIN UNNEST); an error of an aggregation or
   window computed before rows are dropped, over rows of one side of a join, each once, or over the rows two tables give
-  together before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
+  together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
   MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
   of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
   NULL although it has a partner; an expression the engine derives from an equality between columns; an expression over an input without rows;
