@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.Equiv
 import Flowtract.GoogleSql.Tree.Script.Read
+import Flowtract.GoogleSql.Tree.Script.Notes
 import Flowtract.GoogleSql.Tree.Script.Alter
 import Flowtract.GoogleSql.Tree.Script.Rounding
 import Flowtract.GoogleSql.Tree.Script.Fit
