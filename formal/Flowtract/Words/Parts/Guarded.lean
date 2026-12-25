@@ -34,6 +34,7 @@ reading_phrase gdGateOpen (g : Core.Gate) (db : Core.Database) : "{db}で{g}が�
 reading_phrase gdPick (d : Core.Delivery) (db : Core.Database) (q : Core.Rel) : "{db}で、{d}の条件に応じて実際に計算する問い合わせ（書かれた問い合わせは{q}）"
   note "条件が無いか成り立てば、書かれた問い合わせ。成り立たなければ、書かれた問い合わせのどの部分も計算せず、文の直前の内容を渡す。" := Core.Delivery.pick d db q
 reading_phrase gdDeliveryReads (d : Core.Delivery) : "{d}の条件のために読むテーブル" note "条件が成り立つかどうかによらない。" := Core.Delivery.reads d
+reading_phrase gdDeliveryReadsBy (d : Core.Delivery) (f : Core.Rel → List String) (q : Core.Rel) : "{q}の読む名前（{f}による）と、{d}の条件のために読むテーブル" note "条件が成り立つかどうかによらない。" := Core.Delivery.readsBy d f q
 reading_phrase gdDeliveryTyped (D : Core.Decls) (d : Core.Delivery) : "{D}のもとで、{d}の条件に型が付くかどうか" := Core.Delivery.typed D d
 reading_phrase gdDeliveryBare (d : Core.Delivery) (E : String → Bool) : "{d}の文を実行しないとき、残る行が無いかどうか（行の無いテーブルは{E}による）" := Core.Delivery.bare d E
 reading_phrase gdMadeGate (m : Core.Made) : "{m}を作る文を実行する条件（無ければ値なし）" := m.gate

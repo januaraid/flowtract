@@ -46,7 +46,7 @@ def Made.delivery (m : Made) : Delivery := ⟨m.cols, false, m.gate⟩
 @[simp] theorem Decls.left_made {D : Decls} {n : String} {m : Made} : D.left n m.delivery = D.set n m.cols := rfl
 
 /-- 意味: 文 1 つが読むテーブルの名前。条件のために読むものを、条件が成り立つかどうかによらず、含む。 -/
-def Made.reads (m : Made) : List String := m.rel.tables ++ m.delivery.reads
+def Made.reads (m : Made) : List String := m.delivery.readsBy Rel.tables m.rel
 
 /-- 意味: 文 1 つが作るテーブルを、閉包のノードとして書いたもの。 -/
 def Made.node (m : Made) : Node := .result m.rel m.delivery
@@ -616,7 +616,7 @@ def reads : Segment → List String
 
 /-- 意味: ノードが、実行の前の状態によらない処理で読むテーブルの名前。作成と全件更新の処理を含み、更新の処理は含まない。 -/
 def readsOf : Stage → List String
-  | .result q d => q.tables ++ d.reads
+  | .result q d => d.readsBy Rel.tables q
   | .view q _ | .cached q _ => q.tables
   | .script s _ => reads s
   | .update u => reads u.create ++ reads (u.refresh.getD [])
