@@ -6,7 +6,8 @@ import Flowtract.GoogleSql.Tree.Script.Notes
 
 A statement that is passed over leaves a note (`Tree.passOver_noted`). Reading the statements after it takes no note away (`Tree.item_noted`), nor does the next
 job, and a finished node has the notes of every script it was read from. `step_passed` is the path from such a note to the premises that are delivered, and
-`step_silent` starts from the statement: one that gives no command defines a function, or is named in a premise that is delivered.
+`step_silent` starts from the statement: what it asks to confirm because it, or a part of it, is passed over is delivered, in words made from what it says.
+That every statement of the text is among those it speaks about is `Tree.cutItems_cover`.
 Not proved here: which statements may be passed over.
 -/
 
@@ -459,7 +460,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
     ∃ f ds, FixedFacts sha i f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧
       ∀ n ∈ d.nodes, ∃ raw sql, (raw, sql) ∈ f.static.sqls ∧ raw.name = n.name ∧ (queryOnly raw = false →
         ∃ tables notes, AllNoted (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables raw.name) raw notes ∧
-          ∀ t ∈ notes, GoogleSql.Tree.isPassed t = true → (n.name, t) ∈ d.statementPremises) := by
+          ∀ t ∈ notes, GoogleSql.Tree.toConfirm t = true → (n.name, t) ∈ d.statementPremises) := by
   unfold run at h
   split at h
   · cases h
@@ -515,10 +516,10 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
 
 /-- **The premise of every statement that was passed over is delivered.**
 
-題名: 渡された変換では、ほかの SQL も送るノードは作成のスクリプトを、増分更新のノードは更新のスクリプトも送り、作成、更新、全件更新で送るどのスクリプトも最後まで読んであり、そのどの文が残した、読み飛ばした文についての前提も、ノードの名前とともに、外部で確認する前提に載っている
+題名: 渡された変換では、ほかの SQL も送るノードは作成のスクリプトを、増分更新のノードは更新のスクリプトも送り、作成、更新、全件更新で送るどのスクリプトも最後まで読んであり、そのどの文が残した、文ごとの前提も、ノードの名前とともに、外部で確認する前提に載っている
 
-文が残した前提とは、文を読んだ後に見えるもの（`ReadItem.does`）の記録のうち、読み飛ばした文か、読まなかった部分についてのもの（`Tree.isPassed`）である。文を読み飛ばせば
-その記録が加わることは `Tree.passOver_noted` が、それが文を読み終えた後にもあることは `Tree.item_passed` が述べる。
+文が残した前提とは、文を読んだ後に見えるもの（`ReadItem.does`）の記録のうち、実行環境の全体についての前提と、前提でない記録を除いたもの（`Tree.toConfirm`）である。読み飛ばした文についての前提は、
+どれもこれに入る（`Tree.silentNotes_toConfirm`）。文を読み飛ばせばその記録が加わることは `Tree.commands_passed` が、それが文を読み終えた後にもあることは `Tree.item_passed` が述べる。
 
 述べていないこと: どの文を読み飛ばしてよいかが正しいこと。問い合わせだけを送るノードについては、読み飛ばす文が無いので、何も述べない。
 
@@ -546,7 +547,7 @@ theorem step_passed {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
           ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) raw path before texts →
           (∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name path) 0 before texts commands s) ∧
             ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name path) 0 before texts z →
-              ∀ t ∈ z.does.2.notes, GoogleSql.Tree.isPassed t = true → (n.name, t) ∈ d.statementPremises) := by
+              ∀ t ∈ z.does.2.notes, GoogleSql.Tree.toConfirm t = true → (n.name, t) ∈ d.statementPremises) := by
   obtain ⟨f, ds, hf, hds, hn⟩ := run_noted (step_done h)
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn' => ?_⟩
   obtain ⟨raw, sql, hm, he, hq⟩ := hn n hn'
@@ -564,18 +565,28 @@ theorem JobIn.does {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s t
   | here _ _ _ h => exact h.does
   | later _ _ _ _ _ ih => exact ih
 
-/-- 意味: 文 `z` が、黙って読み飛ばされていないこと。`told` は、伝えてある文。実行する文を何も残さない文は、関数の定義か、その対象を挙げる文が伝えてある。`CREATE TABLE` に書いた
-説明や札と、読まなかった部分も、伝えてある。 -/
+/-- 意味: 文 `z` が、黙って読み飛ばされていないこと。`told` は、伝えてある文。
+
+* 読んだ文（`statement`）では、その文か、その一部を読み飛ばすことについての前提（`RawStmt.passedNotes`）が、すべて伝えてある。実行する文を何も残さないなら、関数の定義であるか、
+  その文が言うことと対象を挙げる前提（`RawStmt.silentNotes`）が 1 つ以上あり、すべて伝えてある
+* 読まなかった部分、トランザクションの始まりと終わりについての文が、伝えてある
+* 手続きの作成など、確認することだけを残す文（`noted`）の前提が、伝えてある -/
 def Spoken (env : GoogleSql.Tree.Env) (z : ReadItem) (told : String → Prop) : Prop :=
-  (z.item.kind = .passed true → told GoogleSql.Tree.skippedNote) ∧
-    ∀ ddl, z.item.kind = .statement ddl →
-      (z.does.1 = [] → ∃ st joined, z.item.raw env z.before z.answer = .ok (st, joined) ∧ ((∃ f, st = .function f) ∨
-        ∃ what name effect, st.subject = some name ∧ told (GoogleSql.Tree.passedNote what name effect))) ∧
-      ∀ c joined, z.item.raw env z.before z.answer = .ok (.create c, joined) → ∀ t ∈ GoogleSql.Tree.describedNotes c, told t
+  (z.item.kind = .passed true → told GoogleSql.Tree.skippedNote) ∧ (∀ b, z.item.kind = .transaction b → told GoogleSql.Tree.transactionNote) ∧
+    (∀ n, z.item.kind = .noted n → GoogleSql.Tree.toConfirm n = true → told n) ∧
+      ∀ ddl, z.item.kind = .statement ddl → ∃ st joined, z.item.raw env z.before z.answer = .ok (st, joined) ∧ (∀ t ∈ st.passedNotes, told t) ∧
+        (z.does.1 = [] → (∃ f, st = .function f) ∨ (st.silentNotes ≠ [] ∧ ∀ t ∈ st.silentNotes, told t))
 
 /-- **No statement is passed over in silence.**
 
-題名: 渡された変換では、ほかの SQL も送るノードのスクリプトの文のうち、実行する文を何も残さないものは、関数の定義か、外部で確認する前提がその対象を挙げるものであり、読まなかった部分と、テーブルの作成に書いた説明や札も、外部で確認する前提に載っている
+題名: 渡された変換では、ほかの SQL も送るノードのスクリプトの、読み飛ばした文と、文の読み飛ばした部分について、その文が言うことと対象を挙げる前提が、外部で確認する前提に載っている。読まなかった部分と、トランザクションがあることも載っている
+
+どの文の前提かは、文から作る言葉で分かる。GRANT では役割と相手と対象、ALTER と CREATE TABLE では対象と、設定の名前と値と、列の名前である。長い名前と値は縮め、7 つ目からは数だけを書くので、
+縮めた所だけが違う 2 つの文の前提は、同じになりうる。同じになった前提は、1 つにまとめる。
+
+`z` は、解析器が見つけた文を順に読んだものである。スクリプトの文字列のうち、文として取り出さなかった所には、空白と注釈と、スクリプトの構造を書く語しか無いことは、
+`Tree.cutItems_cover` が述べる。`SET @@time_zone` は、読み飛ばす文でなく、後の文の読み方を変える文なので、前提は無い。分岐や繰り返しから抜ける語にも、前提は無い。それらがすることは、
+どの文を実行するかとして読んである。
 
 述べていないこと: どの文を読み飛ばしてよいかが正しいこと。
 
@@ -610,13 +621,13 @@ theorem step_silent {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   refine ⟨tables, hs, fun path before texts hp z hz => ?_⟩
   have told := (ha path before texts hp).2 z hz
   have hr : z.item.read (d.treeDecls cs).env z.before z.answer = .ok z.does := hz.does
-  refine ⟨fun hk => told _ (GoogleSql.Tree.item_unread hr hk) GoogleSql.Tree.skippedNote_isPassed, fun ddl hk => ⟨fun h0 => ?_, fun c joined hc t ht => ?_⟩⟩
-  · obtain ⟨st, joined, e, h⟩ := GoogleSql.Tree.item_silent hr hk h0
-    exact ⟨st, joined, e, h.imp id fun ⟨what, name, effect, a, b⟩ => ⟨what, name, effect, a, told _ b (GoogleSql.Tree.passedNote_isPassed ..)⟩⟩
-  · refine told t (GoogleSql.Tree.item_described hr hk hc ht) ?_
-    unfold GoogleSql.Tree.describedNotes at ht
-    split at ht
-    · cases List.mem_singleton.1 ht; exact GoogleSql.Tree.passedNote_isPassed ..
-    · cases ht
+  refine ⟨fun hk => told _ (GoogleSql.Tree.item_unread hr hk) ?_, fun b hk => told _ (GoogleSql.Tree.item_transaction hr hk) ?_,
+    fun n hk => told n (GoogleSql.Tree.item_note hr hk), fun ddl hk => ?_⟩
+  · unfold GoogleSql.Tree.toConfirm; rw [GoogleSql.Tree.skippedNote_isPassed, Bool.true_or]
+  · decide +kernel
+  · obtain ⟨st, joined, e, h1, h2⟩ := GoogleSql.Tree.item_silent hr hk
+    have sure := GoogleSql.Tree.silentNotes_toConfirm (st := st)
+    exact ⟨st, joined, e, fun t ht => told t (h1 t ht) (sure t (List.mem_append_right _ ht)),
+      fun h0 => (h2 h0).imp id fun ⟨a, b⟩ => ⟨a, fun t ht => told t (b t ht) (sure t ht)⟩⟩
 
 end Flowtract.Translate

@@ -894,8 +894,8 @@ def configFields (k : NodeKind) : List Field :=
         why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
       { key := "partition_expiration_days", cls := .premise [.null] partitionExpiryPremise
         why := "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone" },
-      { key := "enable_change_history", cls := .noEffect
-        why := "keeps a history of changes beside the table; its rows are unchanged" } ]) ++
+      { key := "enable_change_history", cls := if k = .incremental then .premise [.null, .bool false] historyPremise else .noEffect
+        why := "keeps a history of changes beside the table; its rows are unchanged, but UPDATE, DELETE and MERGE over rows that were streamed recently fail" } ]) ++
   (if k = .incremental then
     [ { key := "incremental_strategy", cls := .read, shape := isStrOrNull, why := "the method of the update statement" },
       { key := "unique_key", cls := .read, why := "the key of the update statement" },
@@ -1208,7 +1208,9 @@ def seedConfigFields : List Field :=
 
 意味: `snapshot` の設定のキーのうち、モデルの設定と扱いが違うものの表。 -/
 def snapshotOwnFields : List Field :=
-  [ { key := "strategy", cls := .read, why := "how a changed row is recognised (part of the update statements)" },
+  [ { key := "enable_change_history", cls := .premise [.null, .bool false] historyPremise
+      why := "keeps a history of changes beside the table; its rows are unchanged, but the MERGE of the snapshot over rows that were streamed recently fails" },
+    { key := "strategy", cls := .read, why := "how a changed row is recognised (part of the update statements)" },
     { key := "unique_key", cls := .read, why := "the key by which records and rows of the query are joined" },
     { key := "updated_at", cls := .read, why := "the time written into a record, and with the strategy timestamp the sign of a change" },
     { key := "check_cols", cls := .read, why := "the columns the strategy check compares" },
@@ -1647,6 +1649,10 @@ def grantProblems (e : Json) : List (String × String) :=
     (v.fields.filter fun kv => !(kv.2.same (.arr []) || kv.2.same .null)).filterMap fun kv =>
       (GoogleSql.Tree.grantReason [kv.1]).map (("config.grants", ·))
 
+/-- 意味: 設定 `grants` が与える、組織かプロジェクトが定義した役割について、外で確認する事実（`GoogleSql.Tree.rolesNotes`）。 -/
+def grantPremises (e : Json) : List (String × String) :=
+  (GoogleSql.Tree.rolesNotes (((((configOf e).get? "grants").getD .null).fields.filter fun kv => !(kv.2.same (.arr []) || kv.2.same .null)).map (·.1))).map ("config.grants", ·)
+
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
@@ -1665,7 +1671,7 @@ def microbatch (e : Json) : Bool :=
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn nodeFields "" e ++ premisesIn (configTable custom e) "config." (configOf e) ++
     (nestedObjects custom e).flatMap (fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
-    if microbatch e then [("config.incremental_strategy", batchPremise)] else []
+    (grantPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
 
 /-! ## Macros that can replace the built-in ones -/
 
@@ -2655,7 +2661,7 @@ def snapshotFacts : List String :=
 def snapshotWarnings (m : Json) : List Warning :=
   ((entries m "nodes").filter fun kv => isSnapshot kv.2).flatMap fun kv =>
     settingWarnings (nameOf "alias" kv.2) (premisesIn nodeFields "" kv.2 ++ premisesIn snapshotFields "config." (configOf kv.2) ++
-      (nestedObjects false kv.2).flatMap fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
+      (grantPremises kv.2 ++ (nestedObjects false kv.2).flatMap fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2)) ++
     snapshotFacts.map fun s => { code := "snapshot_run", subject := nameOf "alias" kv.2, confirm := s, node := nameOf "alias" kv.2 }
 
 /-- 意味: マニフェストの `metadata`。無ければ空のオブジェクト。 -/
@@ -2766,7 +2772,7 @@ def seedPremise (e : Json) : String :=
 /-- 意味: シードの設定と列の記述が伴う、外で確認する事実（場所と文）。 -/
 def seedPremises (e : Json) : List (String × String) :=
   premisesIn seedFields "" e ++ premisesIn seedConfigFields "config." (configOf e) ++
-    (columnEntries e).flatMap fun c => premisesIn columnFields ("columns." ++ c.1 ++ ".") c.2
+    (grantPremises e ++ (columnEntries e).flatMap fun c => premisesIn columnFields ("columns." ++ c.1 ++ ".") c.2)
 
 /-- 意味: シードの読み込みについての警告。どのシードについても必ずある。 -/
 def seedLoad (e : Json) : Warning :=

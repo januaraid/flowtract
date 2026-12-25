@@ -152,6 +152,8 @@ structure InputNames where
   table : String
   names : List String
   standsFor : List (String × String) := []
+  /-- 意味: `standsFor` の行ごとの、文のノードと、実行の場合の番号（0 は作成、1 は更新、2 は全件更新）。 -/
+  places : List (String × Nat) := []
   deriving DecidableEq, Repr
 
 /-- 意味: 名前 `n` の指す入力テーブル。読み取りの名前なら、その入力テーブル。ほかの名前なら、そのもの。 -/
@@ -167,7 +169,7 @@ def readPlaceText (rs : List NodeReads) (p : ReadPlace) : String :=
 
 /-- 意味: 入力 `t` の、読み取りの名前と、それが指す文。 -/
 def inputNames (t : String) (rs : List NodeReads) : InputNames :=
-  ⟨t, readNames t rs, (namedReadings t rs).map fun x => (x.1, readPlaceText rs x.2)⟩
+  ⟨t, readNames t rs, (namedReadings t rs).map fun x => (x.1, readPlaceText rs x.2), (namedReadings t rs).map fun x => (x.2.node, x.2.case)⟩
 
 /-- 題名: どの読み取りの名前にも、それが指す文が添えられる
 
@@ -179,6 +181,10 @@ theorem names_shown {t : String} {rs : List NodeReads} {n : String} (h : n ∈ (
     ∃ s, (n, s) ∈ (inputNames t rs).standsFor := by
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 h)
   exact ⟨_, List.mem_map.2 ⟨x, hx, rfl⟩⟩
+
+/-- 意味: 名前 `n` が、場合 `branch` に指す文。`branch` は、ノードの場合の番号。その場合に、その名前で読む文が無ければ「なし」。 -/
+def InputNames.statement (x : InputNames) (branch : String → Nat) (n : String) : Option String :=
+  (x.standsFor.zip x.places).findSome? fun y => if y.1.1 = n ∧ branch y.2.1 = y.2.2 then some y.1.2 else none
 
 /-- 意味: どの読み取りかを、名前で言う必要がありうる入力。 -/
 def InputNames.several (x : InputNames) : Bool := !x.names.contains x.table

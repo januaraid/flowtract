@@ -211,11 +211,11 @@ def withClosure (first : Bool) (n : NodeReport) (t : TargetReport) : String :=
     (if above.isEmpty then "" else
       " (obstacles in " ++ oneLine (", ".intercalate (above.take 5)) ++ (if 5 < above.length then ", …)" else ")"))
 
-/-- 意味: 種類が `k` のノードの、妨げ 1 つについて書く行。機能、区分、何から分かったか、理由。BigQuery かフレームワーク自身が受け付けないものなら、そのことと根拠も書く。 -/
-def obstacleLine (k : String) (o : Obstacle) : String :=
+/-- 意味: 種類 `kind` のノードの妨げ 1 つについて書く行。機能、区分、何から分かったか、理由、BigQuery やフレームワーク自身が受け付けないものなら、その根拠。 -/
+def obstacleLine (kind : String) (o : Obstacle) : String :=
   "      " ++ (featureText o.feature ++ " — " ++ o.cls.name ++ " [" ++ o.basis.word ++
     (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail ++
-    (match refusal? k o with
+    (match refusal? kind o with
       | some x => " — not accepted by " ++ x.by_.word ++ " itself: " ++ x.ground
       | none => ""))
 

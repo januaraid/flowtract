@@ -113,7 +113,7 @@ def namedReaders (inputs : List String) (es : Tree.Stages) (target : String) (lo
 def namesOf (lines : String → Nat → String → List String) (inputs : List String) (es : Tree.Stages) (target : String) : List InputNames :=
   let es := es.withReader target
   let all := allReadings es
-  inputs.map fun t => if varies inputs t then inputNames t (nodeReads lines es target all t) else ⟨t, [t], []⟩
+  inputs.map fun t => if varies inputs t then inputNames t (nodeReads lines es target all t) else ⟨t, [t], [], []⟩
 
 /-- 意味: 変換の入力 `t` を読む文を、ノードごとにまとめたもの。対象がビューなら、それを実行の後に読む者も 1 つに数える。 -/
 def inputReaders (lines : String → Nat → String → List String) (es : Tree.Stages) (target t : String) : List NodeReads :=

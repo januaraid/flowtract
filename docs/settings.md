@@ -4,7 +4,7 @@
 
 - **正本は形式仕様の表**（`formal/Flowtract/Adapter/Dataform.lean`、`formal/Flowtract/Adapter/Dbt.lean` の `…Fields`）で、この文書はそれを日本語で説明したものである。違いがあれば表が正しい。`read` の答えは、ノードごとに、使っている設定（`settings`）を分類と理由とともに示す。
 - 分類と理由は、Dataform 3.2.1、dbt-core 1.12.8、dbt-bigquery 1.12.5 のソース、文書、実行時に送られた文の観測から、実装者が判断した。オーナーの承認は受けていない。
-- `read` が受け入れることと、検証できることは違う。`translate` と `verify` は、増分更新の文と、クエリの前後に送る SQL（前後の処理、フック、`sql_header`）を 1 文ずつ読み、扱えない文があれば断る（終了コード 4）。論理ビューの前後では、行も列も変えない文（`GRANT`、`REVOKE`、説明やラベルの `ALTER`）だけを扱う。
+- `read` が受け入れることと、検証できることは違う。`translate` と `verify` は、増分更新の文と、クエリの前後に送る SQL（前後の処理、フック、`sql_header`）を 1 文ずつ読み、扱えない文があれば断る（終了コード 4）。論理ビューの前後では、行も列も変えない文（`GRANT`、説明やラベルの `ALTER`）だけを扱う（`REVOKE` は断る）。
 
 ## 4 つの分類
 
@@ -62,7 +62,7 @@
 | 設定 | 分類 | 理由 | 扱い |
 | --- | --- | --- | --- |
 | `description`、`friendly_name`、`labels` | 1 | テーブルに付く文と名札 | |
-| `enable_change_history` | 1 | 変更の履歴を別に残す。行は変わらない | |
+| `enable_change_history` | 3（増分更新でなければ 1） | 変更の履歴を別に残す。行は変わらないが、最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE が失敗する | 前提: 実行がテーブルを変える直前に、ストリーミングで書き込まれた行が無い |
 | `kms_key_name` | 3 | 鍵を使えなければジョブが失敗する | 前提: 実行するアカウントが鍵を使える |
 | `require_partition_filter` | 3 | `requirePartitionFilter` と同じ | 同じ |
 | `expiration_timestamp` | 3 | 下の「期限」 | 前提: テーブルを、その時刻より前に読む |
@@ -104,7 +104,7 @@
 | `transaction: false` のフック | – | 表・ビュー・増分更新のモデルでは、dbt が実行しない。マテリアライズドビューでは実行する | `runs` に入れず、警告 `hook_not_run`。マテリアライズドビューでは断る |
 | `sql_header` | 2 | テーブルを書く文と同じジョブの先頭に送る | `runs`。`;` で終わっていなければ断る |
 | `contract`（強制） | 3 | 列が契約の順に並び、`not_null` の列に NULL があれば失敗する | 契約のあるテーブルは、クエリだけでなく、dbt が送る `CREATE TABLE` の文として読む。列の順序、契約の型への変換、`not_null`、`STRING(L)` と `BYTES(L)` の長さ、`NUMERIC(P, S)` と `BIGNUMERIC(P, S)` の桁数は、その文の意味になる。数は小数点以下 S 桁に丸められ、制限に合わない値があれば実行は失敗する。前提: 列の名前と型が契約と合う。入れ子の列と、読めない制約は断る |
-| `grants`（シードも同じ） | 3 | 読める人が変わる。行は変わらない | 前提: 実行するアカウントが権限を変えられる。dbt は、設定に無い権限を取り消すこともあり、後のモデルと読む人は、それを必要としない。スクリプトの `GRANT` が断る役割（docs/translate-guide.md）は、ここでも断る |
+| `grants`（シードも同じ） | 3 | 読める人が変わる。行は変わらない | 前提: 実行するアカウントが権限を変えられる。dbt は、設定に無い権限を取り消すこともあり、後のモデルと読む人は、それを必要としない。スクリプトの `GRANT` が断る役割（docs/translate-guide.md）は、ここでも断り、組織かプロジェクトが定義した役割については、`GRANT` と同じ前提を挙げる |
 | `grant_access_to` | 3 | 読める人が変わる。行は変わらない | 前提: 実行するアカウントが権限を変えられる |
 | `kms_key_name` | 3 | 鍵を使えなければ失敗する | 前提: 鍵を使える |
 | `job_execution_timeout_seconds` | 3 | 長くかかるジョブが失敗する | 前提: その時間の中に終わる |
@@ -129,7 +129,7 @@
 | `partition_by` の `copy_partitions` | 2 | 分割ごとの複製で、一括では置き換わらない。すべて成功すれば、残る行は、まとめて置き換えたときと同じ | まとめて置き換える文として扱う。`partitions` を書いたもの、`int64` の列、ほかの方式は断る。分割の値が NULL か 1000 年より前の行は、実行時エラーとして扱う。前提: 既存のテーブルの分割と列の並びが同じで、複製のジョブがすべて成功する。ジョブが途中で失敗した実行は、保証に含まない |
 | `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている |
 | `partition_expiration_days` | 3（ビューでは 1） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける。数でない値は 4 |
-| `enable_change_history` | 1（ビューでは 4） | 履歴を別に残す。ビューでは、dbt が文を送る前に止まる。マテリアライズドビューでは送られない | |
+| `enable_change_history` | 3（増分更新と snapshot でなければ 1、ビューでは 4） | 履歴を別に残す。最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE が失敗する。ビューでは、dbt が文を送る前に止まる。マテリアライズドビューでは送られない | 前提: 実行がテーブルを変える直前に、ストリーミングで書き込まれた行が無い |
 | `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。知らない方式は断る。`merge_exclude_columns` に、テーブルに無い列の名前を書いても、dbt は誤りにせず読み飛ばす（ほかの列はすべて更新される）。`É` のような、ASCII の外の、大文字と小文字のある文字を含む名前は断る |
 | `incremental_strategy: microbatch` | 2 | dbt は、期間ごとのバッチに分け、`event_time` の宣言されたテーブルを `ref` か `source` で読む位置に、期間の条件を加える。条件も、実行するバッチも、成果物に無い | 本文（`raw_code`）から条件を付けたクエリを組み立て、どの期間のバッチについても検証する。条件を除いたものが `compiled_code` と同じでなければ断る。ほかに断るもの: Jinja の文、`config`・`this`・`ref`・`source` のほかの呼び出し、列の名前でないか、引用符で囲むと宣言された（`quote`、`quoting.column`）`event_time`、フック、`sql_header`、`granularity` と違う `batch_size`（`granularity` を書かないものも）、自分のテーブルを読みうるのに `concurrent_batches: false` でないモデル。前提: 警告 `setting_premise` が挙げる 4 つの事実（すべてのバッチの成功など） |
 | 文字列の `unique_key` | 2 | NULL のキーどうしを等しいとみなすかが、成果物に無い設定で決まる | 両方の文を候補として持つ（`nullsMatchChoices`） |

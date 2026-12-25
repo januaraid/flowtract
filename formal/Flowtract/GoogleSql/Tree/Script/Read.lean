@@ -39,7 +39,7 @@ What is read and not used, with the reason:
 * the options of a column of a new table in `columnOptions`, with a constant as the value; another one is refused, because a rounding
   mode changes the values that are written, and a policy what a reader gets.
 * `description` of an ASSERT — the text of the error.
-* GRANT of a role in `plainRoles`, and an ALTER that only sets options in `describingOptions` (of a column: in `columnOptions`): they give someone more rights, or change what
+* GRANT of a role in `plainRoles` or of one the organisation defines (`rolesNotes`), and an ALTER that only sets options in `describingOptions` (of a column: in `columnOptions`): they give someone more rights, or change what
   is written about an object, never its rows or columns, and no later statement depends on them. They give no command. That they
   succeed is a **premise** outside the model, written to `Scope.notes`. REVOKE and every other option are refused: what each does to
   later statements is in `Script/Passed.lean`.
@@ -1132,10 +1132,59 @@ def expiryNotes (c : RawTable) : List String :=
       some ("The table " ++ pathName c.1.1.2.1 ++ " is created with an expiry of " ++ hours ++
         " hours after its creation. Confirm outside that the script ends before that time: every later statement, and every reader of the table, finds the table still there.")
 
-/-- 意味: 新しいテーブルかその列に、説明や札（`describingOptions`）が付いているとき、それについて外部で確認する前提の文。 -/
+/-! ### What a statement says, in one line
+
+A premise about a statement names it by what it says, so that a reader finds it in the SQL: every part is written, a long one shortened. -/
+
+mutual
+/-- 意味: 答えの一部に書かれた定数（文字列、整数、真偽）を、現れる順に並べたもの。 -/
+def constantsOf : Msg → List String
+  | .mk _ fs => constantsOfF fs
+def constantsOfF : List (String × List Val) → List String
+  | [] => []
+  | (n, vs) :: rest => constantsOfV (["string_value", "int64_value", "bool_value"].contains n) vs ++ constantsOfF rest
+def constantsOfV (value : Bool) : List Val → List String
+  | [] => []
+  | .msg m :: vs => constantsOf m ++ constantsOfV value vs
+  | .str s :: vs => (if value then [s] else []) ++ constantsOfV value vs
+  | .int i :: vs => (if value then [toString i] else []) ++ constantsOfV value vs
+  | .bool b :: vs => (if value then [toString b] else []) ++ constantsOfV value vs
+  | _ :: vs => constantsOfV value vs
+end
+
+/-- 意味: 1 行に書いた `s`。`n` 文字より長ければ、始めの `n` 文字と、全体の長さ。改行などの制御文字は、空白にする。 -/
+def clipped (n : Nat) (s : String) : String :=
+  let cs := s.toList.map fun c => if c.toNat < 32 then ' ' else c
+  if cs.length ≤ n then String.ofList cs else String.ofList (cs.take n) ++ "… (" ++ toString cs.length ++ " characters)"
+
+/-- 意味: `xs` を並べて書いたもの。6 つより多ければ、始めの 6 つと、残りの数。 -/
+def briefly (xs : List String) : String :=
+  ", ".intercalate (xs.take 6) ++ if xs.length ≤ 6 then "" else " and " ++ toString (xs.length - 6) ++ " more"
+
+/-- 意味: 設定 1 つを、名前と、定数で書いた値で書いたもの。 -/
+def optionText (o : RawOption) : String :=
+  match constantsOf o.2.2.1.msg with
+  | [] => o.2.1
+  | vs => o.2.1 ++ " = " ++ briefly (vs.map (clipped 40))
+
+/-- 意味: 設定 `os` を `OPTIONS` として書いたもの。 -/
+def optionsText (os : List RawOption) : String := "OPTIONS (" ++ briefly (os.map optionText) ++ ")"
+
+/-- 意味: 設定 `os` が、変更の履歴を残すと決めるとき、それについての前提の文。 -/
+def historyNotes (name : String) (os : List RawOption) : List String :=
+  if os.any fun o => o.2.1 == "enable_change_history" && constantsOf o.2.2.1.msg == ["true"] then [historyNote name] else []
+
+/-- 意味: 新しいテーブルかその列に、説明や札（`describingOptions`）が付いているとき、それについて外部で確認する前提の文。前からあるかもしれないテーブルが変更の履歴を
+残すなら、その前提も加える。 -/
 def describedNotes (c : RawTable) : List String :=
-  if ((c.1.2.1 ++ c.1.2.2.1.flatMap fun d => (d.2.2.1.map (·.2.1)).getD []).any fun o => describingOptions.contains o.2.1) then
-    [passedNote "The part of CREATE TABLE with descriptions and labels" (pathName c.1.1.2.1) "changes what is written about it"] else []
+  let describes (os : List RawOption) := os.filter fun o => describingOptions.contains o.2.1
+  let columns := c.1.2.2.1.filterMap fun d =>
+    let os := describes ((d.2.2.1.map (·.2.1)).getD [])
+    if os.isEmpty then none else some (clipped 120 d.1 ++ " " ++ optionsText os)
+  let table := describes c.1.2.1
+  let said := (if table.isEmpty then [] else [optionsText table]) ++ columns
+  (if said.isEmpty then [] else [passedNote ("CREATE TABLE with " ++ briefly said) (pathName c.1.1.2.1) optionEffect]) ++
+    if c.1.1.2.2.2 == "CREATE_OR_REPLACE" || c.1.1.2.2.1 == "CREATE_TEMP" then [] else historyNotes (pathName c.1.1.2.1) c.1.2.1
 
 /-- 意味: 新しい列の制限。`table` は、テーブルに書かれた既定の丸め方。列に書かれた丸め方が、それに優先する。 -/
 def columnLimit (table : Option Bool) (c : RawColumn) : V Limit :=
@@ -1391,43 +1440,34 @@ theorem functionOf_fits {s : Scope} {f : RawFunction} {x : List Command × Scope
 
 /-- **A statement that changes neither rows nor columns** gives no command.
 
-意味: 行も列も変えない文 `what` を、読み飛ばす。文が成功することを、外で確かめることとして残す。無いと分かっているテーブルについての文は、必ず
+意味: 行も列も変えない、種類が `what` の文を、読み飛ばす。文が成功することについての前提 `notes` を、外で確かめることとして残す。無いと分かっているテーブルについての文は、必ず
 失敗するので断る。`quiet` は、対象が無くてもよいこと（IF EXISTS）。`table` は、対象がテーブルかビューであること。 -/
-def Scope.passOver (s : Scope) (what name effect : String) (table quiet : Bool) : V (List Command × Scope) :=
+def Scope.passOver (s : Scope) (what name : String) (notes : List String) (table quiet : Bool) : V (List Command × Scope) :=
   if table && !quiet && (s.table? name).isNone && (name == s.target || (s.dropped ++ s.ended).contains name) then
     notCovered what ("the table " ++ name ++ ", which does not exist here") "an object that exists"
-  else .ok ([], { s with notes := s.notes ++ [passedNote what name effect] })
+  else .ok ([], { s with notes := s.notes ++ notes })
 
 /-- **A statement that is passed over gives no command, and is noted.**
 
-題名: 読み飛ばした文は、実行する文を何も残さず、その種類と対象と変えるものを述べる文が、外部で確認することに加わる
+題名: 読み飛ばした文は、実行する文を何も残さず、その文についての前提が、外部で確認することに加わる
 
 変数:
 * `s` — その文までに分かっていること
 * `what` — 文の種類。例: `GRANT`
 * `name` — 対象
-* `effect` — 変えるもの
+* `notes` — その文についての前提
 * `table` — 対象がテーブルかビューであること
 * `quiet` — 対象が無くてもよいこと
 * `cs` — 残る文
 * `s'` — その文の後に分かっていること -/
-theorem passOver_noted {s s' : Scope} {what name effect : String} {table quiet : Bool} {cs : List Command}
-    (h : s.passOver what name effect table quiet = .ok (cs, s')) :
-    cs = [] ∧ s'.notes = s.notes ++ [passedNote what name effect] := by
+theorem passOver_noted {s s' : Scope} {what name : String} {notes : List String} {table quiet : Bool} {cs : List Command}
+    (h : s.passOver what name notes table quiet = .ok (cs, s')) :
+    cs = [] ∧ s'.notes = s.notes ++ notes := by
   unfold Scope.passOver at h
   split at h
   · cases h
   · cases h
     exact ⟨rfl, rfl⟩
-
-/-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
-
-意味: テーブル `name`（`view` ならビュー）の設定 `os` だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。 -/
-def Scope.setOptions (s : Scope) (view : Bool) (name : String) (os : List RawOption) (quiet : Bool) : V (List Command × Scope) :=
-  let what := if view then "ALTER VIEW" else "ALTER TABLE"
-  if os.any expiresPartitions && !(s.table? name).any (fun t => t.made || t.name == s.target) then
-    notCovered what ("partition_expiration_days of " ++ name) "a table that a statement before made; of another table, set the expiration where the table is declared"
-  else withReasons (alterReasons (!view) (os.filter fun o => !(expiresPartitions o && o.2.2.1.isConstant))) ((s.fades name os).passOver what name "changes what is written about it" true quiet)
 
 /-! ## ALTER TABLE on columns -/
 
@@ -1550,10 +1590,44 @@ def ScopeTable.parts (t : ScopeTable) (cs : List AlteredColumn) : List (Col × E
 def ScopeTable.remake (t : ScopeTable) (cs : List AlteredColumn) : Stmt :=
   ⟨(t.parts cs).map fun x => (x.1.name, x.1), .project (Build.hd ((t.parts cs).map (·.1))) (t.parts cs) t.scan, false⟩
 
-/-- 意味: ALTER が成功することについて、外で確かめることの文。`cast` は、列の型を変えること。 -/
-def alterNote (name : String) (cast : Bool) : String :=
-  "ALTER TABLE on " ++ name ++ ": confirm outside that the statement succeeds. The permission is given, and no column that it drops, renames or converts is a partitioning, clustering or key column or is protected by a policy." ++
-    (if cast then " A converted column has the values that CAST gives." else "")
+/-- 意味: 設定だけを変える操作なら、その設定。 -/
+def RawAction.only? : RawAction → Option (List RawOption)
+  | .options os => some os
+  | .columnOptions _ _ os => some os
+  | _ => none
+
+/-- 意味: 列を変える操作 1 つを、列の名前とともに書いたもの。設定だけを変える操作では「なし」。 -/
+def RawAction.columnText : RawAction → Option String
+  | .options _ | .columnOptions .. => none
+  | .add _ c =>
+    let os := (c.2.2.1.map (·.2.1)).getD []
+    some ("ADD COLUMN " ++ clipped 120 c.1 ++ if os.isEmpty then "" else " " ++ optionsText os)
+  | .drop _ n => some ("DROP COLUMN " ++ clipped 120 n)
+  | .rename _ n m => some ("RENAME COLUMN " ++ clipped 120 n ++ " TO " ++ clipped 120 m)
+  | .retype _ n .. => some ("ALTER COLUMN " ++ clipped 120 n ++ " SET DATA TYPE")
+  | .dropRequired _ n => some ("ALTER COLUMN " ++ clipped 120 n ++ " DROP NOT NULL")
+  | .setDefault _ n _ => some ("ALTER COLUMN " ++ clipped 120 n ++ " SET DEFAULT")
+  | .dropDefault _ n => some ("ALTER COLUMN " ++ clipped 120 n ++ " DROP DEFAULT")
+
+/-- 意味: 操作 `a` が付ける設定のうち `keep` のものを書いたもの。無ければ「なし」。 -/
+def RawAction.optionText (keep : RawOption → Bool) (a : RawAction) : Option String :=
+  let os := (a.only?.getD []).filter keep
+  if os.isEmpty then none else some (match a with
+    | .columnOptions _ n _ => "ALTER COLUMN " ++ clipped 120 n ++ " SET " ++ optionsText os
+    | _ => "SET " ++ optionsText os)
+
+/-- 意味: 列を変える ALTER TABLE が言うこと。 -/
+def alterText (actions : List RawAction) : String := "ALTER TABLE " ++ briefly (actions.filterMap (·.columnText))
+
+/-- 意味: 列の名前も型も値も変えない ALTER TABLE についての前提の文。 -/
+def limitsNote (name : String) (actions : List RawAction) : String := passedNote (alterText actions) name alterEffect
+
+/-- 意味: 種類が `kind`、対象が `name` の ALTER が付ける設定についての前提の文。分割の期限と、変更の履歴には、それぞれの文がある。 -/
+def optionNotes (kind name : String) (actions : List RawAction) : List String :=
+  let fading := actions.filterMap (·.optionText expiresPartitions)
+  let others := actions.filterMap (·.optionText fun o => !expiresPartitions o)
+  (if others.isEmpty && !fading.isEmpty then [] else [passedNote (kind ++ " " ++ if others.isEmpty then "SET OPTIONS ()" else briefly others) name optionEffect]) ++
+    (if fading.isEmpty then [] else [fadeNote (kind ++ " " ++ briefly fading) name]) ++ historyNotes name (actions.flatMap (·.only?.getD []))
 
 /-- 意味: 操作が、列の名前を変えるものであること。 -/
 def RawAction.isRename : RawAction → Bool
@@ -1569,7 +1643,7 @@ again, because it is not in `tables`.
 def Scope.alterOf (s : Scope) (name : String) (quiet : Bool) (actions : List RawAction) : V (List Command × Scope) :=
   match s.table? name with
   | none =>
-    if quiet && (name == s.target || (s.dropped ++ s.ended).contains name) then .ok ([], { s with notes := s.notes ++ [passedNote "ALTER TABLE" name alterEffect] })
+    if quiet && (name == s.target || (s.dropped ++ s.ended).contains name) then .ok ([], { s with notes := s.notes ++ [limitsNote name actions] })
     else notCovered "ALTER TABLE" ("changes the columns of " ++ name) "the table of the pipeline, when it exists, or a table made before in the script"
   | some t => do
     let renames := (actions.filter (·.isRename)).length
@@ -1583,18 +1657,54 @@ def Scope.alterOf (s : Scope) (name : String) (quiet : Bool) (actions : List Raw
       | _ => false
     let temp := name != s.target && (Analyzer.nameParts? name).isNone
     .ok (if same then [] else [.create name .replace temp (t.remake cs)], { s.withTable after with
-      notes := s.notes ++ (if same then passedNote "ALTER TABLE" name alterEffect else alterNote name cast) :: roundingNotes name ((cs.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)) })
-
-/-- 意味: 設定だけを変える操作なら、その設定。 -/
-def RawAction.only? : RawAction → Option (List RawOption)
-  | .options os => some os
-  | .columnOptions _ _ os => some os
-  | _ => none
+      notes := s.notes ++ (if same then limitsNote name actions else alterNote (alterText actions) name cast) :: roundingNotes name ((cs.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)) })
 
 /-- 意味: 操作が列に付ける設定を断る理由。列の設定を変えない操作には無い。 -/
 def RawAction.columnReasons : RawAction → List ReadRefusal
   | .columnOptions _ _ os => columnOptionReasons os
   | _ => []
+
+/-- 意味: 設定を付ける列が、分かっているテーブル `t` に在ることの検査。 -/
+def ScopeTable.hasColumnOf (t : ScopeTable) : RawAction → V Unit
+  | .columnOptions q n _ => (onColumn q n t.altered .ok).map fun _ => ()
+  | _ => .ok ()
+
+/-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
+
+意味: テーブル `name`（`view` ならビュー）かその列の設定だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。列は、テーブルの列が分かっていれば、
+在ることを確かめる。 -/
+def Scope.setOptions (s : Scope) (view : Bool) (name : String) (actions : List RawAction) (quiet : Bool) : V (List Command × Scope) :=
+  let kind := if view then "ALTER VIEW" else "ALTER TABLE"
+  let os := actions.flatMap (·.only?.getD [])
+  if os.any expiresPartitions && !(s.table? name).any (fun t => t.made || t.name == s.target) then
+    notCovered kind ("partition_expiration_days of " ++ name) "a table that a statement before made; of another table, set the expiration where the table is declared"
+  else withReasons (actions.flatMap (·.columnReasons) ++ alterReasons (!view) (os.filter fun o => !(expiresPartitions o && o.2.2.1.isConstant))) do
+    let _ ← mapV (fun t => mapV t.hasColumnOf actions) (s.table? name).toList
+    (s.fades name os).passOver kind name (optionNotes kind name actions) true quiet
+
+/-- 意味: 文の対象の種類（大文字）と名前。 -/
+def grantObject (g : RawGrant) : String := (" ".intercalate g.2.1).map Char.toUpper ++ " " ++ pathName g.2.2.1
+
+/-- 意味: GRANT が言うこと。与える役割と、与える相手。 -/
+def grantText (g : RawGrant) : String :=
+  "GRANT " ++ briefly (g.1.map (clipped 120)) ++ " TO " ++ briefly ((g.2.2.2.flatMap fun k => constantsOf k.msg).map (clipped 120))
+
+/-- **What a statement asks to confirm because it, or a part of it, is passed over.**
+
+意味: 文か、その一部を読み飛ばすことについての前提の文。文が言うこと（役割と相手、設定、列）と対象を挙げる。読み飛ばすものが無い文では、空。 -/
+def RawStmt.passedNotes : RawStmt → List String
+  | .access false g => [passedNote (grantText g) (grantObject g) grantEffect]
+  | .alter view (path, actions, _) =>
+    if actions.all (·.only?.isSome) || actions.any (·.only?.isSome) then optionNotes (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) actions else []
+  | .options path os _ => optionNotes "ALTER TABLE" (pathName path) [.options os]
+  | .create c => describedNotes c
+  | _ => []
+
+/-- 意味: 文 `st` が、実行する文を何も残さないときの、それについての前提の文。 -/
+def RawStmt.silentNotes (st : RawStmt) : List String :=
+  (match st with
+    | .alter _ (path, actions, _) => if actions.all (·.only?.isSome) then [] else [limitsNote (pathName path) actions]
+    | _ => []) ++ st.passedNotes
 
 /-- 意味: 走査の行に、式を 1 つずつ加える走査。1 つの射影にサブクエリを 2 つ並べない。 -/
 def Scan.withEach (i : Scan) (cs : List (Col × Expr)) : Scan := cs.foldl (fun s c => s.plus [c]) i
@@ -1707,16 +1817,16 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
     let what := "GRANT"
     let kind := (" ".intercalate object).map Char.toUpper
     if !["TABLE", "VIEW", "EXTERNAL TABLE", "SCHEMA", "PROJECT"].contains kind then notCovered what kind "TABLE, VIEW, EXTERNAL TABLE, SCHEMA and PROJECT"
-    else if let some r := grantReason roles then notCovered what r (", ".intercalate plainRoles)
+    else if let some r := grantReason roles then notCovered what r (", ".intercalate plainRoles ++ ", and roles that the organisation or the project defines")
     else if !who.all Kept.isConstant then notCovered what "a user that is computed" "constants"
-    else s.passOver what (pathName path) "changes who may use it" (["TABLE", "VIEW"].contains kind) false
+    else (s.passOver what (pathName path) (RawStmt.access false (roles, object, path, who)).passedNotes (["TABLE", "VIEW"].contains kind) false).map fun r =>
+      (r.1, { r.2 with notes := r.2.notes ++ rolesNotes roles })
   | .alter view (path, actions, quiet) =>
-    match actions.mapM RawAction.only? with
-    | some os => withReasons (actions.flatMap (·.columnReasons)) (s.setOptions view (pathName path) os.flatten (quiet.getD false))
-    | none =>
-      if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"
-      else s.alterOf (pathName path) (quiet.getD false) actions
-  | .options path os quiet => s.setOptions false (pathName path) os (quiet.getD false)
+    if actions.all (·.only?.isSome) then s.setOptions view (pathName path) actions (quiet.getD false)
+    else if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"
+    else (s.alterOf (pathName path) (quiet.getD false) actions).map fun r =>
+      (r.1, { r.2 with notes := r.2.notes ++ (RawStmt.alter view (path, actions, quiet)).passedNotes })
+  | .options path os quiet => s.setOptions false (pathName path) [.options os] (quiet.getD false)
 
 /-! ## Variables -/
 
@@ -1968,6 +2078,10 @@ def underZone (t : String) : String := underZoneMark ++ t
 
 /-- 意味: 記録 `t` が `underZone` の形であること。 -/
 def isUnderZone (t : String) : Bool := underZoneMark.toList.isPrefixOf t.toList
+
+/-- 意味: 文の記録 `t` が、文ごとの前提として、ノードの名前とともに挙げるものであること。実行環境の全体についての前提（`environmentPremises`）は 1 回だけ別に挙げ、
+`underZone` の記録は前提ではない。 -/
+def toConfirm (t : String) : Bool := isPassed t || (!environmentPremises.contains t && !isUnderZone t)
 
 /-- 意味: 文 `m` が読むか書くテーブルについての、`underZone` の記録。`SET @@time_zone` の前の文には無い。 -/
 def Scope.underZones (s : Scope) (m : Msg) : List String := if s.zone.isSome then ((tablesOf m).filterMap tableNamed).map underZone else []
