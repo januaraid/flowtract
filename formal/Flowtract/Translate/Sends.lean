@@ -1,0 +1,417 @@
+import Flowtract.Translate.Faithful
+import Flowtract.GoogleSql.Tree.Script.Runs
+
+/-!
+# Flowtract.Translate.Sends — the nodes of a translation permit what the statements permit
+
+`step_preserved` speaks about the resolved trees of the delivered nodes. Where a node is a script or an update, these trees are not
+those of its statements: the statements were turned into queries (`Tree.Script.nodes`). `step_statements` closes the gap for the whole
+pipeline: in every case the delivered trees permit exactly the rows that the statements themselves permit, run one after the other,
+and an error exactly where the statements permit one. `Tree.script_nodes` is the comparison for one script; its hypotheses are
+discharged here from the checks of the conversion.
+-/
+
+namespace Flowtract.Translate
+
+open Flowtract.GoogleSql.Core (RunWorld Table)
+open Flowtract.GoogleSql.Tree (Work NodeWork Helpers)
+open Flowtract.Adapter (RawNode)
+
+/-! ## What a node sends in a case -/
+
+/-- 意味: 場合 `b` にノード `n` が実行するスクリプト `w`。`tables` は、宣言された依存先、`moved` は、更新した後の内容を読むノード。
+* `table` — 実行の前の状態に応じて変わらないノード。
+* `create` — テーブルが無いとき。全件更新を求められて、宣言が許すときを除く。
+* `update` — テーブルが在るとき。`own` は、作成のスクリプトが残すテーブル。全件更新を求められて、宣言が許すときを除く。
+* `refresh` — 全件更新を求められて、宣言が許すとき。 -/
+inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (b : GoogleSql.Core.Branch) : Script → Prop
+  | table {texts} : n.incremental = none → jobsOf n [] .create = .ok texts → Chosen desk tables moved n b (tableScript n (startNames moved (tables.map (·.table))) texts)
+  | create {inc texts} : n.incremental = some inc → ¬(b.refresh = true ∧ inc.fullRefresh = .allowed) → b.present = false → jobsOf n [] .create = .ok texts →
+      Chosen desk tables moved n b (createScript n (startNames moved (tables.map (·.table))) texts)
+  | update {inc creation c s own texts} : n.incremental = some inc → ¬(b.refresh = true ∧ inc.fullRefresh = .allowed) → b.present = true →
+      jobsOf n [] .create = .ok creation → (createScript n (startNames moved (tables.map (·.table))) creation).Ends desk c s → s.table? n.name = some own →
+      jobsOf n (own.cols.map (·.1)) .incremental = .ok texts → Chosen desk tables moved n b (updateScript n (startNames moved (tables.map (·.table))) own texts)
+  | refresh {inc creation c s own texts} : n.incremental = some inc → b.refresh = true → inc.fullRefresh = .allowed →
+      jobsOf n [] .create = .ok creation → (createScript n (startNames moved (tables.map (·.table))) creation).Ends desk c s → s.table? n.name = some own →
+      jobsOf n (own.cols.map (·.1)) .refresh = .ok texts → Chosen desk tables moved n b (refreshScript n (startNames moved (tables.map (·.table))) own creation texts)
+
+/-- 意味: 場合 `b` にノード `n` が実行するもの。
+* `query` — 1 つの問い合わせ `x`。これは、渡された木 `source` そのものである。
+* `script` — スクリプト `w` の文の並び `cs`。どの文も、送るジョブの文字列から切り出した文への答えを読んだものである（`Jobs`）。`ms` は、文ごとの、
+  使う関数の意味を決める名前。 -/
+inductive Sends (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (source : GoogleSql.Tree.Stage) (b : GoogleSql.Core.Branch) : Work → Prop
+  | query {v s} : source = .single v s → Sends desk tables moved n source b (.query ⟨n.name, v, s⟩)
+  | script {w cs ms s} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s → ms.length = cs.length →
+      Sends desk tables moved n source b (.script w.start w.before.target w.final cs ms)
+
+/-! ## The premises of the comparison -/
+
+theorem scriptNodes_length {helpers : List String} {start : GoogleSql.Tree.Names} {target final : String} {cs : List GoogleSql.Tree.Command}
+    {ns : List GoogleSql.Tree.Node} {ms : List String} (h : GoogleSql.Tree.Script.nodes helpers start target final cs = .ok (ns, ms)) : ms.length = cs.length := by
+  unfold GoogleSql.Tree.Script.nodes at h
+  simp only [bind, Except.bind, GoogleSql.Tree.noScript, GoogleSql.Tree.refuse] at h
+  repeat' split at h
+  all_goals first | (cases h; done) | skip
+  rename_i h2 _ _
+  cases h
+  exact GoogleSql.Tree.steps_names h2
+
+/-- The functions the conversion writes into its queries have a meaning of their own. -/
+theorem helpers_used : ∀ s ∈ GoogleSql.Tree.helperNames, GoogleSql.Tree.usesOf s ≠ [] := by decide +kernel
+
+/-- What the conversion writes into its queries are functions of GoogleSQL: no contract of the project is about them. -/
+theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (E : RunWorld) (n : String) :
+    Helpers (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) := by
+  refine GoogleSql.Tree.helpers_meaning fun e he hm => ?_
+  have he : e ∈ externs cs := he
+  have : ∃ s, e.name = "GoogleSQL:" ++ s := by
+    simp only [GoogleSql.Tree.helperNames, List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with h | h | h | h | h | h
+    · exact ⟨"row_number", h⟩
+    · exact ⟨"$is_null", h⟩
+    · exact ⟨"$greater", h⟩
+    · exact ⟨"length", h⟩
+    · exact ⟨"if", h⟩
+    · exact ⟨"$case_with_value", h⟩
+  obtain ⟨s, hs⟩ := this
+  exact helpers_used e.name hm (externs_not_builtin cs e he s hs).2
+
+theorem startNames_types (moved deps : List String) : (startNames moved deps).types = [] := rfl
+
+/-- The rows of a table that is there before the run are as they were stored. -/
+theorem fits_state {U : Type} {F : FullTables U} {n : String} {t : Table} {ts : List GoogleSql.Core.SqlType} (h : F.kept n = some t) (hs : ∀ r ∈ t, r.Stored ts)
+    (hf : ∀ rows, F n = some rows → ∀ r ∈ rows, r.stored = GoogleSql.Tree.store r.kept) : GoogleSql.Tree.Fits ts (F.stored n) := by
+  obtain ⟨rows, h1, rfl⟩ := Option.map_eq_some_iff.1 h
+  have key := GoogleSql.Tree.fits_stored (ts := ts) (rows := rows.map FullRow.kept) fun r hr => ⟨(hs r hr).typed.length, (hs r hr).asIs⟩
+  intro l hl
+  obtain ⟨_, h2, e⟩ := hl
+  cases e
+  obtain ⟨rows', h3, rfl⟩ := Option.map_eq_some_iff.1 h2
+  cases h1.symm.trans h3
+  refine key _ ?_
+  rw [List.map_map]
+  exact congrArg _ (List.map_congr_left fun r hr => hf rows h1 r hr)
+
+/-- A row of a table all of whose columns are in the model is its model. -/
+theorem stored_kept {U : Type} : ∀ {cs : List Schema.Column} {r : FullRow U}, r.Fits cs → (∀ c ∈ cs, (columnType? c).isSome = true) → r.stored = GoogleSql.Tree.store r.kept
+  | [], [], _, _ => by funext i; simp [FullRow.stored, FullRow.kept, GoogleSql.Tree.store]
+  | [], _ :: _, h, _ => h.elim
+  | _ :: _, [], h, _ => h.elim
+  | c :: cs, x :: r, ⟨h1, h2⟩, h3 => by
+    replace h1 : (columnType? c).isSome = x.isLeft := h1
+    rw [h3 c List.mem_cons_self] at h1
+    have ih := stored_kept h2 fun c hc => h3 c (List.mem_cons_of_mem _ hc)
+    cases x with
+    | inr => cases h1
+    | inl v =>
+      funext i
+      cases i with
+      | zero => simp [FullRow.stored, FullRow.kept, GoogleSql.Tree.store]
+      | succ i => simpa [FullRow.stored, FullRow.kept, GoogleSql.Tree.store] using congrFun ih i
+
+theorem types_of : ∀ {l : List (String × GoogleSql.Tree.Col)} {ts : List GoogleSql.Core.SqlType}, l.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok ts →
+    l.filterMap (·.2.type.sql?) = ts
+  | [], _, h => by cases h; rfl
+  | c :: l, ts, h => by
+    simp only [List.mapM_cons, GoogleSql.Tree.bind_ok] at h
+    obtain ⟨t, h1, us, h2, h3⟩ := h
+    cases h3
+    rw [List.filterMap_cons, GoogleSql.Tree.sqlType_ok h1, types_of h2]
+
+theorem owner_unique {α β : Type} {f : α → List β} : ∀ {l : List α}, (l.flatMap f).Nodup → ∀ {a b m}, a ∈ l → b ∈ l → m ∈ f a → m ∈ f b → a = b
+  | x :: l, h, a, b, m, ha, hb, h1, h2 => by
+    rw [List.flatMap_cons] at h
+    obtain ⟨-, h3, h4⟩ := List.nodup_append.1 h
+    rcases List.mem_cons.1 ha with e1 | ha <;> rcases List.mem_cons.1 hb with e2 | hb
+    · rw [e1, e2]
+    · exact absurd rfl (h4 m (e1 ▸ h1) m (List.mem_flatMap.2 ⟨b, hb, h2⟩))
+    · exact absurd rfl (h4 m (e2 ▸ h2) m (List.mem_flatMap.2 ⟨a, ha, h1⟩))
+    · exact owner_unique h3 ha hb h1 h2
+
+theorem all_some {α β : Type} {f : α → Option β} : ∀ {l : List α}, (l.filterMap f).length = l.length → ∀ a ∈ l, (f a).isSome = true
+  | x :: l, h, a, ha => by
+    have := List.length_filterMap_le f l
+    rw [List.filterMap_cons] at h
+    cases e : f x with
+    | none => rw [e] at h; simp only [List.length_cons] at h; omega
+    | some y =>
+      rw [e] at h
+      rcases List.mem_cons.1 ha with rfl | ha
+      · rw [e]; rfl
+      · exact all_some (by simpa using h) a ha
+
+theorem each_imp {α β : Type} {P Q : α → β → Prop} (h : ∀ {a b}, P a b → Q a b) : ∀ {l : List α} {l' : List β}, GoogleSql.Core.Each P l l' → GoogleSql.Core.Each Q l l'
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, ⟨h1, h2⟩ => ⟨h h1, each_imp h h2⟩
+
+theorem length_typed : ∀ l : List Schema.Column, (l.filterMap fun c => (columnType? c).map (c, ·)).length = (l.filterMap columnType?).length
+  | [] => rfl
+  | c :: l => by cases h : columnType? c <;> simp [h, length_typed l]
+
+section
+variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
+
+/-- The names of the nodes of a delivered translation are apart, and every node has its own name among them. -/
+theorem step_owns (h : step sha i = .done format toFile d) : d.trees.names.Nodup ∧ ∀ n ∈ d.nodes, n.name ∈ n.source.names n.name := by
+  obtain ⟨cs, hc, -⟩ := run_contracts (step_done h)
+  obtain ⟨L, hconv, -, -⟩ := step_stages h hc
+  obtain ⟨hnd, -, -, hsc⟩ := GoogleSql.Tree.Stages.conv_ok hconv
+  refine ⟨hnd, fun n hn => ?_⟩
+  cases hu : n.source.isUpdate with
+  | true =>
+    cases hs : n.source with
+    | update => exact List.mem_cons_self
+    | _ => rw [hs] at hu; cases hu
+  | false =>
+    obtain ⟨y, hy, hname, hf, -⟩ := step_made h n hn fun _ => ⟨true, false⟩
+    have e := hname.trans (hf.trans (by rw [hu]))
+    have := GoogleSql.Tree.Stage.made_names _ _ _ (GoogleSql.Tree.Stage.nodes_made n.name _ n.source _ (List.mem_map_of_mem hy))
+    rwa [show y.name = n.name from e] at this
+
+/-- A name belongs to one node. -/
+theorem step_owner (h : step sha i = .done format toFile d) {n m : CoreNode} (hn : n ∈ d.nodes) (hm : m ∈ d.nodes) (e : m.name = n.name) : m = n := by
+  obtain ⟨h1, h2⟩ := step_owns h
+  rw [Delivered.trees, GoogleSql.Tree.Stages.names, List.flatMap_map] at h1
+  exact owner_unique h1 hm hn (h2 m hm) (e ▸ h2 n hn)
+
+theorem step_state (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) {n : CoreNode} (hn : n ∈ d.nodes)
+    (hu : n.source.isUpdate = true) {p : String → GoogleSql.Core.Branch} (hp : (p n.name).present = true) :
+    ∃ t ∈ d.inputs ++ d.present p, t.table = n.name ∧ (d.caseDecls cs p).tables n.name = some (layout t) ∧ (layout t).types = n.columns.map (·.2) ∧
+      ∀ c ∈ t.columns, (columnType? c).isSome = true := by
+  obtain ⟨L, hconv, -, hcase⟩ := step_stages h hc
+  obtain ⟨hnd, -, -, hsc⟩ := GoogleSql.Tree.Stages.conv_ok hconv
+  obtain ⟨f, _, _, hf, _, _, _, _, _, _, _, ⟨L', hconv', hL⟩, _⟩ := run_facts (step_done h)
+  cases hf.contracts.symm.trans hc
+  cases hconv.symm.trans hconv'
+  -- the converted node of that name
+  have hs : n.name ∈ (L.filter (·.hasState)).map (·.name) := by
+    rw [GoogleSql.Tree.stagesConv_states hsc]
+    exact List.mem_map.2 ⟨(n.name, n.source), List.mem_filter.2 ⟨List.mem_map_of_mem hn, hu⟩, rfl⟩
+  cases hfind : L.find? fun x => x.name = n.name ∧ x.hasState with
+  | none =>
+    obtain ⟨x, hx, hx1⟩ := List.mem_map.1 hs
+    obtain ⟨hx, hx2⟩ := List.mem_filter.1 hx
+    have := List.find?_eq_none.1 hfind x hx
+    simp [hx1, hx2] at this
+  | some x =>
+    have hx := List.find?_some hfind
+    simp only [decide_eq_true_eq] at hx
+    have hm := List.mem_of_find?_eq_some hfind
+    have hcols : x.cols = n.columns := by
+      have : (x.name, x.cols, x.stage) ∈ d.nodes.map fun n => (n.name, n.columns, n.stage) := by rw [hL]; exact List.mem_map_of_mem hm
+      obtain ⟨m, hm', e⟩ := List.mem_map.1 this
+      simp only [Prod.mk.injEq] at e
+      rw [← step_owner h hn hm' (e.1.trans hx.1)]
+      exact e.2.1.symm
+    have ht : (d.caseDecls f.contracts p).tables n.name = some (GoogleSql.Tree.layoutOf x.cols) := by
+      rw [← hcase p]
+      simp only [GoogleSql.Tree.caseDecls, hfind, hp, ↓reduceIte]
+      rfl
+    have ht' := ht
+    simp only [Delivered.caseDecls, treeDecls] at ht'
+    obtain ⟨t, h1, h2⟩ := Option.map_eq_some_iff.1 ht'
+    refine ⟨t, List.mem_of_find?_eq_some h1, by simpa using List.find?_some h1, h2 ▸ ht, by rw [h2, hcols]; rfl, all_some ?_⟩
+    have a := congrArg (·.names.length) h2
+    have b := congrArg (·.types.length) h2
+    simp only [layout, GoogleSql.Tree.layoutOf, List.length_map, modelColumns] at a b
+    have := length_typed t.columns
+    omega
+
+/-- The rows of the table of an update, before a run in which it is there, are as they were stored. -/
+theorem step_fits (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) {n : CoreNode} (hn : n ∈ d.nodes)
+    (hu : n.source.isUpdate = true) {p : String → GoogleSql.Core.Branch} (hp : (p n.name).present = true) {all : List GoogleSql.Core.Contract}
+    {U : Type} {F : FullTables U} (hF : F.Fits (d.inputs ++ d.present p)) (hf : (d.declsAt all p).Fits F.kept) :
+    GoogleSql.Tree.Fits (n.columns.map (·.2)) (F.stored n.name) := by
+  obtain ⟨t, ht, e, h1, h2, h3⟩ := step_state h hc hn hu hp
+  obtain ⟨u, h4, h5⟩ := treeDecls_fits hf cs n.name _ (show (d.caseDecls cs p).core.tables n.name = some (layout t).types by
+    simp only [GoogleSql.Tree.Decls.core, h1, Option.map_some])
+  obtain ⟨rows, h6, h7⟩ := hF t ht
+  refine fits_state h4 (fun r hr => h2 ▸ h5 r hr) fun rows' h8 r hr => stored_kept (h7 r ?_) h3
+  rw [e, h8] at h6
+  cases h6; exact hr
+
+/-! ## The comparison -/
+
+/-- What a node sends in a case, and the nodes it was turned into. -/
+theorem node_piece (h : step sha i = .done format toFile d) {desk : String → Desk} {tables : List Schema.Table} {moved : List String} {raw : RawNode} {sql : String}
+    {snap : Bool} {n : CoreNode} (hn : n ∈ d.nodes) (hname : raw.name = n.name) (ho : Origin snap desk tables moved raw sql n.source) (b : GoogleSql.Core.Branch) :
+    ∃ w, Sends desk tables moved raw n.source b w ∧ (∀ f, w.final? = some f → f = d.trees.final n.name) ∧
+      ∀ T, (n.source.isUpdate = true → b.present = true → GoogleSql.Tree.Fits (n.columns.map (·.2)) (T n.name)) →
+        GoogleSql.Tree.Turned T n.name (n.source.nodes n.name b) w := by
+  obtain ⟨-, -, -, hfin, -⟩ := step_made h n hn fun _ => ⟨false, false⟩
+  have made := step_made h n hn fun _ => ⟨false, false⟩
+  rw [← hname] at hfin made ⊢
+  cases hs : n.source with
+  | single v s => exact ⟨_, .query rfl, fun _ e => (by cases e), fun T _ => .query⟩
+  | script ns outs =>
+    rw [hs] at ho hfin
+    cases ho with
+    | script hq hk hi hj hg =>
+      obtain ⟨s, cs, ms, h1, h2, -⟩ := hg
+      refine ⟨_, .script (.table hi hj) h1 (scriptNodes_length h2), fun f e => ?_, fun T _ => .script h2 fun its _ => GoogleSql.Tree.right_untyped rfl⟩
+      cases e; exact hfin.symm
+  | update c u rf =>
+    rw [hs] at ho hfin made
+    cases ho with
+    | @update inc creation c s own columns texts u rf hi hj hcr ho hm ht hu hcols hr hall =>
+      subst hcols
+      have hfin : d.trees.final raw.name = GoogleSql.Core.after raw.name := hfin
+      -- the columns that the update reads its table with are those of the node
+      have htypes : own.cols.filterMap (·.2.sql?) = n.columns.map (·.2) := by
+        obtain ⟨y, hy, h1, -, -, h3⟩ := made
+        have := List.all_eq_true.1 hm y hy
+        rw [h1, hfin] at this
+        simp only [bne_self_eq_false, Bool.false_or, beq_iff_eq] at this
+        rw [← this]; exact types_of h3
+      by_cases hrf : b.refresh = true ∧ inc.fullRefresh = .allowed
+      · obtain ⟨r, rfl⟩ := Option.isSome_iff_exists.1 (hall hrf.2)
+        obtain ⟨-, ts, h1, s3, cs, ms, h2, h3, -⟩ := hr r rfl
+        refine ⟨_, .script (.refresh hi hrf.1 hrf.2 hj hcr ho h1) h2 (scriptNodes_length h3), fun f e => (by cases e; exact hfin.symm), fun T _ => ?_⟩
+        simp only [GoogleSql.Tree.Stage.nodes, hrf.1, ↓reduceIte, Option.getD_some]
+        exact .script h3 fun its _ => GoogleSql.Tree.right_untyped rfl
+      · have hnodes : (GoogleSql.Tree.Stage.update c u rf).nodes raw.name b = if b.present then u else c := by
+          simp only [GoogleSql.Tree.Stage.nodes]
+          split
+          · rename_i hb
+            cases rf with
+            | none => rfl
+            | some r => exact absurd ⟨hb, (hr r rfl).1⟩ hrf
+          · rfl
+        rw [hnodes]
+        cases hb : b.present with
+        | true =>
+          obtain ⟨s2, cs, ms, h2, h3, -⟩ := hu
+          refine ⟨_, .script (.update hi hrf hb hj hcr ho ht) h2 (scriptNodes_length h3), fun f e => (by cases e; exact hfin.symm), fun T hT => ?_⟩
+          simp only [↓reduceIte]
+          refine .script h3 fun its hits => GoogleSql.Tree.right_stored (n := raw.name) (own := raw.name) (ts := own.cols.filterMap (·.2.sql?)) ?_ ?_ hits
+            (htypes ▸ hT rfl rfl)
+          · simp [updateScript, GoogleSql.Tree.Scope.names, GoogleSql.Tree.Scope.start, GoogleSql.Tree.Scope.table?, startNames]
+          · simp [updateScript, GoogleSql.Tree.Scope.names, GoogleSql.Tree.Scope.start, GoogleSql.Tree.Scope.table?]
+        | false =>
+          obtain ⟨cs, ms, h2, h3, -⟩ := hcr
+          refine ⟨_, .script (.create hi hrf hb hj) h2 (scriptNodes_length h3), fun f e => (by cases e; exact hfin.symm), fun T _ => ?_⟩
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          exact .script h3 fun its _ => GoogleSql.Tree.right_untyped rfl
+
+/-- 意味: 渡された変換のノード `n` が、場合 `b` に実行するものが `w` であること。成果物にあるそのノードの SQL と、枠組みが送るジョブの文字列から来る。 -/
+def FromArtifact (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds : Proto.Descriptors) (cs : List ContractDecl) (n : CoreNode) (b : GoogleSql.Core.Branch) (w : Work) : Prop :=
+  ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ tables moved,
+    Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) tables moved raw n.source b w
+
+/-- **The delivered trees permit what the statements of this run permit.**
+
+題名: 渡された変換のどのノードも、枠組みが送る文が許す結果を、ちょうど許す
+
+どの場合にも、閉包のノードを順に、文のまま実行したとき（`Works.Leaves`）に許される対象の行と、渡された変換の木が許す対象の行（`Delivered.Ev`）は、
+同じである。エラーが許されるのも、同じときである。文のままの実行では、スクリプトは文を 1 つずつ実行し、後のノードが読むのは、スクリプトの後の対象の
+内容だけである。`step_preserved` と合わせると、形式モデルで成り立つことは、送る文の許すどの実行でも成り立つ。
+
+述べていないこと: 起きるエラーの種類。解析木の意味が GoogleSQL の意味であること。枠組みが、実際にその文字列を送ること。行も列も変えないために
+読み飛ばした文が成功すること。変数と一時関数を、文を読むときに本体に置き換えることが、意味を変えないこと。文の並びは、制御文、`EXECUTE IMMEDIATE`、
+手続きの呼び出し、`ROLLBACK`、宣言された外部の処理を書き直した後のものである。その書き直しについては、分岐を `Control.flat_ok` が、繰り返しを
+`Control.loops_ok` が述べ、ほかは信頼する。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `p` — 場合。例: どのテーブルも既に在り、全件更新は求められていない
+* `rep` — 成果物の読み取りの報告
+* `ds` — 記述子
+* `ws` — ノードごとに実行するもの
+* `all` — プロジェクトの契約の定数
+* `E` — 日付と、外部の処理の答え
+* `U` — 値の意味を持たない列の値
+* `F` — すべての列を持つ、実行の前のテーブル -/
+theorem step_statements (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) :
+    ∃ rep ds ws, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧
+      GoogleSql.Core.Each (fun n w => FromArtifact i d rep ds cs n (p n.name) w) d.nodes ws ∧
+      ∀ (all : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt all p).Fits F.kept →
+        (∀ t, d.Ev cs p E F (.ok t) ↔ GoogleSql.Tree.Works.Leaves F.stored (fun n => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) ws (d.trees.final d.target) (.ok t)) ∧
+        ((∃ e, d.Ev cs p E F (.error e)) ↔ ∃ e, GoogleSql.Tree.Works.Leaves F.stored (fun n => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) ws (d.trees.final d.target) (.error e)) := by
+  obtain ⟨rep, ds, cs', -, hrep, hds, hc', hn⟩ := node_facts h
+  cases hc'.symm.trans hc
+  -- one node after the other
+  have pick : ∀ l : List CoreNode, (∀ n ∈ l, n ∈ d.nodes) → ∃ ws, GoogleSql.Core.Each (fun n w => FromArtifact i d rep ds cs n (p n.name) w ∧
+      (∀ f, w.final? = some f → f = d.trees.final n.name) ∧ ∀ T, (n.source.isUpdate = true → (p n.name).present = true → GoogleSql.Tree.Fits (n.columns.map (·.2)) (T n.name)) →
+        GoogleSql.Tree.Turned T n.name (n.source.nodes n.name (p n.name)) w) l ws := by
+    intro l
+    induction l with
+    | nil => exact fun _ => ⟨[], trivial⟩
+    | cons n l ih =>
+      intro hl
+      obtain ⟨ws, h1⟩ := ih fun m hm => hl m (List.mem_cons_of_mem _ hm)
+      have hnd := hl n List.mem_cons_self
+      obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, -, a5, -⟩ := hn n hnd
+      obtain ⟨w, b1, b2, b3⟩ := node_piece h hnd a2 a5 (p n.name)
+      exact ⟨w :: ws, ⟨⟨raw, a1, a2, tables, moved, b1⟩, b2, b3⟩, h1⟩
+  obtain ⟨ws, hws⟩ := pick d.nodes fun _ h => h
+  refine ⟨rep, ds, ws, hrep, hds, each_imp (fun h => h.1) hws, fun all E U F hF hf => ?_⟩
+  obtain ⟨hnd, hown⟩ := step_owns h
+  have hap := (step_checked h).apart
+  have self : ∀ n ∈ d.nodes, n.source.own? n.name = some (d.trees.final n.name) := by
+    intro n hnd
+    obtain ⟨raw, -, snap, -, a2, -, -, -, -, sql, tables, moved, -, a5, -⟩ := hn n hnd
+    obtain ⟨-, -, -, hf, -⟩ := step_made h n hnd p
+    rw [hf, ← a2]; exact a5.own
+  -- the pieces
+  have key : ∀ (l : List CoreNode) (ws : List Work), (∀ n ∈ l, n ∈ d.nodes) → GoogleSql.Core.Each (fun n w => FromArtifact i d rep ds cs n (p n.name) w ∧
+      (∀ f, w.final? = some f → f = d.trees.final n.name) ∧ ∀ T, (n.source.isUpdate = true → (p n.name).present = true → GoogleSql.Tree.Fits (n.columns.map (·.2)) (T n.name)) →
+        GoogleSql.Tree.Turned T n.name (n.source.nodes n.name (p n.name)) w) l ws →
+      ∃ xs : List NodeWork, xs.map (·.work) = ws ∧ xs.flatMap (·.nodes) = l.flatMap (fun n => n.source.nodes n.name (p n.name)) ∧
+        xs.flatMap (·.names) = l.flatMap (fun n => n.source.names n.name) ∧ ∀ x ∈ xs, x.Apart F.stored d.trees.hides := by
+    intro l
+    induction l with
+    | nil => intro ws _ he; cases ws with
+      | nil => exact ⟨[], rfl, rfl, rfl, nofun⟩
+      | cons => exact he.elim
+    | cons n l ih =>
+      intro ws hl he
+      cases ws with
+      | nil => exact he.elim
+      | cons w ws =>
+        obtain ⟨⟨-, hfin, hT⟩, he⟩ := he
+        obtain ⟨xs, e1, e2, e3, e4⟩ := ih ws (fun m hm => hl m (List.mem_cons_of_mem _ hm)) he
+        have hn := hl n List.mem_cons_self
+        refine ⟨⟨n.name, n.source.names n.name, n.source.nodes n.name (p n.name), w⟩ :: xs, by rw [List.map_cons, e1], by rw [List.flatMap_cons, List.flatMap_cons, e2],
+          by rw [List.flatMap_cons, List.flatMap_cons, e3], fun x hx => ?_⟩
+        rcases List.mem_cons.1 hx with rfl | hx
+        · have made := fun (y : GoogleSql.Tree.Node) (hy : y ∈ n.source.nodes n.name (p n.name)) => GoogleSql.Tree.Stage.nodes_made n.name (p n.name) n.source y.name (List.mem_map_of_mem hy)
+          obtain ⟨y, hy, hy1, hy2, -⟩ := step_made h n hn p
+          have hself := self n hn
+          refine ⟨hT _ fun hu hp => step_fits h hc hn hu hp hF hf, hown n hn, fun y hy => GoogleSql.Tree.Stage.made_names _ _ _ (made y hy), fun f e => ?_, fun f e y hy hne => ?_, fun y hy => ?_⟩
+          · rw [hfin f e, ← hy1]; exact GoogleSql.Tree.Stage.made_names _ _ _ (made y hy)
+          · refine List.any_eq_true.2 ⟨(n.name, n.source), List.mem_map_of_mem hn, ?_⟩
+            simp only [hself, Bool.and_eq_true, List.contains_iff_mem, bne_iff_ne, ne_eq, Option.some.injEq]
+            exact ⟨made y hy, fun e' => hne (e'.symm.trans (hfin f e).symm)⟩
+          · exact List.all_eq_true.1 (List.all_eq_true.1 hap (n.name, n.source) (List.mem_map_of_mem hn)) y (GoogleSql.Tree.Stage.nodes_every _ _ _ y hy)
+        · exact e4 x hx
+  obtain ⟨xs, e1, e2, e3, e4⟩ := key d.nodes ws (fun _ h => h) hws
+  have hnames : (xs.flatMap (·.names)).Nodup := by
+    rw [e3]; rw [Delivered.trees, GoogleSql.Tree.Stages.names, List.flatMap_map] at hnd; exact hnd
+  have hnodes : xs.flatMap (·.nodes) = d.trees.nodes p := by rw [e2, Delivered.trees, GoogleSql.Tree.Stages.nodes, List.flatMap_map]
+  -- the target is no inside name
+  have ht : d.trees.hides (d.trees.final d.target) = false := by
+    obtain ⟨n, hn, hnt⟩ := List.mem_map.1 (step_checked h).target
+    rw [← hnt]
+    refine Bool.eq_false_iff.2 fun hh => ?_
+    obtain ⟨x, hx, hx1⟩ := List.any_eq_true.1 hh
+    obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hx
+    simp only [Bool.and_eq_true, List.contains_iff_mem, bne_iff_ne] at hx1
+    obtain ⟨y, hy, hy1, hy2, -⟩ := step_made h n hn p
+    have h1 := GoogleSql.Tree.Stage.made_names _ _ _ (GoogleSql.Tree.Stage.nodes_made n.name _ n.source _ (List.mem_map_of_mem hy))
+    rw [hy1] at h1
+    have : m = n := by
+      rw [Delivered.trees, GoogleSql.Tree.Stages.names, List.flatMap_map] at hnd
+      exact owner_unique hnd hm hn (GoogleSql.Tree.Stage.made_names _ _ _ hx1.1) h1
+    subst this
+    exact hx1.2 (self m hn)
+  have := GoogleSql.Tree.works_nodes (M := fun n => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) (fun n => case_helpers d cs p E n) e4 hnames ht
+  rw [hnodes, e1] at this
+  exact this
+
+end
+
+end Flowtract.Translate
