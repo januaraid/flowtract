@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Constant
+import Flowtract.GoogleSql.Tree.ByName
 
 /-!
 # Flowtract.GoogleSql.Tree.Named — a call names exactly the function and the model that were declared
@@ -12,16 +12,21 @@ at the place of the call.
 else but quotes and white space; if a model is handed over, `MODEL` and its declared name are the first
 argument. Anything else (a comment in between, an escape in a quoted name) is refused. The names of
 the functions in a namespace (`ML.PREDICT`) have no letter case in BigQuery, so there it is ignored.
+
+A call whose contract leaves the order of the output columns open is accepted only in a statement that reads the
+result by the names of its columns (`orderReasons`, `Tree.ByName`).
 -/
 
 namespace Flowtract.GoogleSql.Tree
 
 open Flowtract.Proto (Msg Val)
 
-/-- 意味: 宣言した外部の関数の、文での名前。`cased` は、大文字と小文字を区別するか。 -/
+/-- 意味: 宣言した外部の関数の、文での名前。`cased` は、大文字と小文字を区別するか。`placed` は、結果の列の順序が決まっているか。決まっていなければ、
+文は結果の列を名前で読まなければならない。 -/
 structure Spelling where
   name : String
   cased : Bool
+  placed : Bool := true
   deriving DecidableEq, Repr
 
 /-- 意味: 答えの中の名前と番号から、宣言した名前を得る対応。関数についてと、モデルについて。 -/
@@ -84,8 +89,19 @@ def nameReason (spelling : Spellings) (sql : String) (c : Msg) : List ReadRefusa
     | some t => if writtenAs s (modelsOf spelling c) t then [] else [.spelled s.name (modelsOf spelling c)]
     | none => [.spelled s.name (modelsOf spelling c)]
 
+/-- 意味: 文の、結果の列の順序が決まっていない呼び出しと、その関数の名前。 -/
+def unplacedCalls (spelling : Spellings) (m : Msg) : List (String × Msg) := (callsOf m).filterMap fun c =>
+  match (calledName c).bind fun x => spelling.fn x.1 x.2 with
+  | some s => if s.placed then none else some (s.name, c)
+  | none => none
+
+/-- 意味: 結果の列の順序が決まっていない呼び出しを、文がその順序に依りうるために断る理由（`Tree.ByName`）。 -/
+def orderReasons (spelling : Spellings) (sql : String) (m : Msg) : List ReadRefusal :=
+  let cs := unplacedCalls spelling m
+  if byName (cs.map (·.1)) cs.length sql && !cs.any (fun c => wholeRow m c.2) || cs.isEmpty then [] else (cs.map (·.1)).eraseDups.map .ordered
+
 def nameReasons (spelling : Spellings) (sql : String) (m : Msg) : List ReadRefusal :=
-  (callsOf m).flatMap (nameReason spelling sql)
+  (callsOf m).flatMap (nameReason spelling sql) ++ orderReasons spelling sql m
 
 /-- 題名: 断る理由が無ければ、宣言した関数のどの呼び出しも、宣言したとおりの名前で書かれている
 
@@ -97,7 +113,7 @@ def nameReasons (spelling : Spellings) (sql : String) (m : Msg) : List ReadRefus
 theorem names_ok {spelling : Spellings} {sql : String} {m : Msg} (h : nameReasons spelling sql m = []) :
     ∀ c ∈ callsOf m, Named spelling sql c := by
   intro c hc n k s h1 h2
-  have h := List.flatMap_eq_nil_iff.1 h c hc
+  have h := List.flatMap_eq_nil_iff.1 (List.append_eq_nil_iff.1 h).1 c hc
   unfold nameReason at h
   rw [h1, Option.bind_some, h2] at h
   cases hp : placeOf c with
@@ -107,14 +123,37 @@ theorem names_ok {spelling : Spellings} {sql : String} {m : Msg} (h : nameReason
     | none => simp [hp, ht] at h
     | some t => exact ⟨p, t, rfl, ht, by simpa [hp, ht] using h⟩
 
+/-- 題名: 断る理由が無ければ、列の順序の決まっていないどの呼び出しの結果も、文は列の名前だけで読み、1 行の全体を値にすることも無い
+
+変数:
+* `spelling` — 答えの中の名前と番号から、宣言した名前を得る対応
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `c` — 列の順序の決まっていない関数の名前と、その呼び出し -/
+theorem order_ok {spelling : Spellings} {sql : String} {m : Msg} (h : nameReasons spelling sql m = []) :
+    ∀ c ∈ unplacedCalls spelling m,
+      byName ((unplacedCalls spelling m).map (·.1)) (unplacedCalls spelling m).length sql = true ∧ wholeRow m c.2 = false := by
+  intro c hc
+  have h := (List.append_eq_nil_iff.1 h).2
+  unfold orderReasons at h
+  have hn : (unplacedCalls spelling m).isEmpty = false := List.isEmpty_eq_false_iff_exists_mem.2 ⟨c, hc⟩
+  simp only [hn, Bool.or_false] at h
+  split at h
+  · next hb =>
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false, Bool.not_eq_true] at hb
+    exact ⟨hb.1, hb.2 c hc⟩
+  · have h1 := List.map_eq_nil_iff.1 h
+    have h2 : (c.1 : String) ∈ ((unplacedCalls spelling m).map (·.1)).eraseDups := List.mem_eraseDups.2 (List.mem_map_of_mem hc)
+    rw [h1] at h2; cases h2
+
 /-! ## Cases -/
 
-example : writtenAs ⟨"p.d.f", true⟩ [] "`p.d.f`(x)" = true := by decide +kernel
-example : writtenAs ⟨"p.d.f", true⟩ [] "p.`d`.f (x)" = true := by decide +kernel
-example : writtenAs ⟨"p.d.f", true⟩ [] "`p.d.F`(x)" = false := by decide +kernel
-example : writtenAs ⟨"p.d.f", true⟩ [] "p.d /* f( */ .F(x)" = false := by decide +kernel
-example : writtenAs ⟨"ML.PREDICT", false⟩ ["p.d.m"] "ml.predict(MODEL `p.d.m`, TABLE t)" = true := by decide +kernel
-example : writtenAs ⟨"ML.PREDICT", false⟩ ["p.d.m"] "ML.PREDICT(MODEL `p.d.M`, TABLE t)" = false := by decide +kernel
-example : writtenAs ⟨"ML.PREDICT", false⟩ ["p.d.m"] "ML.PREDICT(MODEL `p.d.M` /* `p.d.m`, */, TABLE t)" = false := by decide +kernel
+example : writtenAs ⟨"p.d.f", true, true⟩ [] "`p.d.f`(x)" = true := by decide +kernel
+example : writtenAs ⟨"p.d.f", true, true⟩ [] "p.`d`.f (x)" = true := by decide +kernel
+example : writtenAs ⟨"p.d.f", true, true⟩ [] "`p.d.F`(x)" = false := by decide +kernel
+example : writtenAs ⟨"p.d.f", true, true⟩ [] "p.d /* f( */ .F(x)" = false := by decide +kernel
+example : writtenAs ⟨"ML.PREDICT", false, true⟩ ["p.d.m"] "ml.predict(MODEL `p.d.m`, TABLE t)" = true := by decide +kernel
+example : writtenAs ⟨"ML.PREDICT", false, true⟩ ["p.d.m"] "ML.PREDICT(MODEL `p.d.M`, TABLE t)" = false := by decide +kernel
+example : writtenAs ⟨"ML.PREDICT", false, true⟩ ["p.d.m"] "ML.PREDICT(MODEL `p.d.M` /* `p.d.m`, */, TABLE t)" = false := by decide +kernel
 
 end Flowtract.GoogleSql.Tree

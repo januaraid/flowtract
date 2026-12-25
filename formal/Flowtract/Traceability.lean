@@ -1171,20 +1171,21 @@ def requirements : List Entry := [
             "渡された変換は、契約が無ければ型の付かない外部の呼び出しを含めて、全体に型が付いている（step_checked）。",
             "渡された変換が呼ぶどの外部の処理にも契約があり、契約のうち呼ばれないものは、前提に入らずに分けて挙げられる（step_contracts）。"]] },
         statements := [``Flowtract.Translate.step_checked, ``Flowtract.Translate.step_contracts] },
-      { title := "宣言した外部の処理の契約は、その関数の呼び出しにだけ使われ、GoogleSQL の関数や、別の宣言と取り違えられない",
+      { title := "宣言した外部の処理の契約は、その関数の呼び出しにだけ使われ、Flowtract が意味を与えている GoogleSQL の関数や、別の宣言と取り違えられない",
         description := {
-          summary := "契約は、宣言した名前、番号、使うモデルが一致する呼び出しだけに結びつく。GoogleSQL の関数と同じものとして扱われる宣言は作れない。"
+          summary := "契約は、宣言した名前、番号、使うモデルが一致する呼び出しだけに結びつく。Flowtract が意味を与えている関数の契約は断られる。解析器が知っていて Flowtract が意味を与えていない関数（地理の関数など）の契約は、名前と引数の型が一致する呼び出しに結びつく。結果の列の順序を述べていない契約の呼び出しは、文が列の名前だけで結果を読むときに限る。"
           scene := some {
             who := "機械学習の予測を使う SQL を検証するデータ開発者"
             situation := "2 つのモデルについて、別々の契約を宣言した"
             wants := "片方のモデルについての約束が、もう片方の予測の前提に使われないことを確かめる" }
           technical := [.list [
-            "解析器の答えの呼び出しに対して見つかる契約は、答えが述べた番号で登録した関数の契約である（extern_registered）。登録の番号は、すべて異なる（context_unique）。",
-            "宣言した関数の、答えの中での名前は、GoogleSQL の関数の名前と一致することが無い（externs_not_builtin）。",
-            "SQL の中の呼び出しは、宣言したとおりの名前で書かれたものに限る（read_names）。"]]
-          limits := "名前の書き方についての定理（read_names）は、問い合わせ 1 つで作るノードの文についてのものである。前後に実行する文と増分更新の文にも同じ検査を行うが、それを述べた定理は無い。"
+            "解析器の答えの呼び出しに対して見つかる契約は、答えが述べた関数の契約である（extern_registered、表関数は tvf_registered）。登録の番号は、すべて異なる（context_unique）。",
+            "契約が結び付くのは、宣言した外部の関数か、意味を与えていない GoogleSQL の関数だけである（externs_not_builtin）。",
+            "SQL の中の呼び出しは、宣言したとおりの名前で書かれたものに限る（read_names）。",
+            "列の順序を述べていない契約の呼び出しの結果は、列の名前だけで読まれ、1 行の全体が値になることも無い（order_ok）。"]]
+          limits := "名前の書き方についての定理（read_names、order_ok）は、問い合わせ 1 つで作るノードの文についてのものである。前後に実行する文と増分更新の文にも同じ検査を行うが、それを述べた定理は無い。"
           trust := "解析器が、登録した番号を、その登録に解決した呼び出しにだけ付けること。" },
-        statements := [``Flowtract.Translate.extern_registered, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.read_names] },
+        statements := [``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names] },
       { title := "Flowtract が加える前提は、証明の対象に入るものと過不足なく同じで、どれも、もとになったノードとともに示される",
         description := {
           summary := "行数や、文字列と配列の長さが INT64 に収まるという前提は、それを測る処理を使うときだけ加わる。加えた前提を隠すことも、使わない前提を挙げることも無い。増分更新のテーブルがあるときは、どれかの場合に測るものをすべて挙げる。"
@@ -4528,7 +4529,7 @@ def requirements : List Entry := [
       summary := "コマンド assess が渡す診断。1 つの対象とその依存閉包、またはプロジェクトの全体について、ノード、依存、使っている機能、妨げ、足りない情報を挙げ、対象ごとに区分を示す。"
       scope := [.list [
         "Dataform と dbt のコンパイル成果物だけから始める。要件、証明、BigQuery への接続は要らない。外部入力テーブルのスキーマは、Lean の宣言か、テーブルのメタデータのファイルがあれば使う。外部の処理の契約は、Lean の宣言があれば使う。",
-        "区分は 5 つで、「範囲内」（変換が渡される）、「追加の定義が必要」（意味を外部契約で与える必要がある関数とモデル、契約と合わない呼び出し）、「未対応の機能」、「成果物の欠陥」（SQL の無いテーブル、宣言に無い依存先、名前の重複、依存の循環など）、「判定できない」（情報が足りないか、解析できない）である。「範囲内」のほかは、同時にいくつも当てはまりうる。"]]
+        "区分は 5 つで、「範囲内」（変換が渡される）、「追加の定義が必要」（意味を外部契約で与えれば使える関数とモデル、契約と合わない呼び出し）、「未対応の機能」、「成果物の欠陥」（SQL の無いテーブル、宣言に無い依存先、名前の重複、依存の循環など）、「判定できない」（情報が足りないか、解析できない）である。「範囲内」のほかは、同時にいくつも当てはまりうる。"]]
       outOfScope := [.list [
         "要件が証明できるかどうか。範囲内であることは、変換ができることだけを意味し、検証の成立を意味しない。",
         "集計を組織の外へ出してよいかどうか。決めるのは利用者である。",

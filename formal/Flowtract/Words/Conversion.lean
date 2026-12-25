@@ -39,7 +39,8 @@ reading_noun calleeWord : "外部の処理の呼び出し先"
   note "関数の名前と、モデルを受け取る関数ではモデルの名前。" := Callee
 reading_phrase calleeFn (c : Callee) : "{c}の関数の名前" := c.fn
 reading_phrase calleeModel (c : Callee) : "{c}のモデルの名前（モデルを受け取る関数だけが持つ）" := c.model
-reading_phrase calleeMk (f : String) (m : Option String) : "関数：{f}とモデル：{m}からなる呼び出し先" := Callee.mk f m
+reading_phrase calleeVariant (c : Callee) : "{c}の契約の目印（契約が 1 つなら空）" := c.variant
+reading_phrase calleeMk (f : String) (m : Option String) (v : String) : "関数：{f}、モデル：{m}、契約の目印：{v}からなる呼び出し先" := Callee.mk f m v
 reading_phrase contractCallee (c : Core.Contract) : "{c}の相手" := c.callee
 reading_phrase contractTypedArgs (c : Core.Contract) (a : Core.Args) : "{a}は、{c}が定める型と行数に合う" := c.TypedArgs a
 reading_noun coreDeclsWord : "実行計画の宣言"
@@ -124,10 +125,16 @@ reading_noun treeDeclsWord : "解析木の宣言"
   note "読めるテーブルの列の配置と、契約の相手として登録した関数とモデル。" := Tree.Decls
 reading_phrase treeDeclsExterns (d : Tree.Decls) : "{d}に登録された外部の関数の一覧" := d.externs
 reading_phrase treeDeclsEnv (d : Tree.Decls) : "{d}から決まる読み取りの設定" := d.env
-reading_phrase treeDeclsExtern (d : Tree.Decls) (n : String) (k : Int) (m : Option String) :
-    "{d}で、解析器が名前{n}と文脈番号{k}で答え、モデルが{m}である呼び出しの契約（無ければ値なし）" := d.extern? n k m
+reading_noun sigWord : "解析器が答えたシグネチャ" note "文脈番号と、引数と結果の型。" := Tree.Sig
+reading_phrase treeDeclsExtern (d : Tree.Decls) (n : String) (g : Tree.Sig) :
+    "{d}で、解析器が名前{n}とシグネチャ{g}で答えた、表関数でない呼び出しの契約（無ければ値なし）" := d.extern? n g
+reading_phrase treeDeclsTvf (d : Tree.Decls) (n : String) (g : Tree.Sig) (m : Option String) (rs : List Tree.Kept) (vs : Row) :
+    "{d}で、解析器が名前{n}とシグネチャ{g}で答え、モデルが{m}、渡した引数の形が{rs}、定数が{vs}である表関数の呼び出しの契約（無ければ値なし）" := d.tvf? n g m rs vs
+reading_phrase treeNamesFit (c : Core.Contract) (rs : List Tree.Kept) : "渡した引数の形{rs}の表の列の名前が、{c}の述べるとおりかどうかの判定値" := Tree.namesFit c rs
 reading_noun externWord : "登録した外部の関数" := Tree.Extern
 reading_phrase externName (e : Tree.Extern) : "{e}の、解析器の答えでの名前" := e.name
+reading_phrase externContext (e : Tree.Extern) : "{e}の宣言の文脈番号（解析器が初めから持つ関数なら値なし）" := e.context
+reading_phrase treeUsesOf (n : String) : "Flowtract が答えの名前{n}の関数に意味を与えている使い方の一覧" := Tree.usesOf n
 reading_noun meaningWord : "解析木の意味"
   note "解析木の文が、読むテーブルの内容ごとに許す結果を定めたもの。" := Tree.Meaning
 reading_phrase meaningOf (d : Tree.Decls) (w : World) (n : String) : "{d}と{w}のもとでの、ノード{n}の解析木の意味" := Tree.meaning d w n
@@ -150,7 +157,9 @@ reading_noun contractDeclWord : "読み取った契約"
 reading_phrase contractDeclCallee (c : Translate.ContractDecl) : "{c}の呼び出し先" := c.callee
 reading_phrase contractDeclContract (c : Translate.ContractDecl) : "{c}のデータだけを持ち、結果について何も約束しない契約" := c.contract
 reading_noun registrationWord : "解析器への登録"
-  note "契約の相手の関数 1 つを解析器に登録する内容。関数の名前、登録する場所、文脈番号。" := Translate.Registration
+  note "契約の相手の関数を解析器に登録する内容。関数の名前、登録する場所、その契約、文脈番号。" := Translate.Registration
+reading_phrase isCallOf (cs : List Translate.ContractDecl) (n : String) (g : Tree.Sig) (d : Translate.ContractDecl) :
+    "契約：{cs}のもとで、解析器が名前{n}とシグネチャ{g}で答えた呼び出しは、{d}の関数の呼び出しである" := Translate.IsCallOf cs n g d
 reading_phrase registrationFn (r : Translate.Registration) : "{r}で登録する関数の名前" := r.fn
 reading_phrase registrationContext (r : Translate.Registration) : "{r}の文脈番号" := r.context
 reading_phrase registrationAnswered (r : Translate.Registration) : "{r}の関数を、解析器が答えの中で呼ぶ名前" := r.answered
@@ -226,9 +235,10 @@ reading_names Flowtract.GoogleSql.Tree.read_constants : "sql" => "解析したSQ
 reading_names Flowtract.GoogleSql.Tree.read_struct_constants : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
 reading_names Flowtract.GoogleSql.Tree.read_written : "sql" => "解析したSQL", "m" => "解析器の答え"
 reading_names Flowtract.GoogleSql.Tree.read_names : "sql" => "解析したSQL", "m" => "解析器の答え", "c" => "呼び出し"
-reading_names Flowtract.Translate.externs_not_builtin : "cs" => "契約の一覧", "s" => "組み込み関数の名前"
+reading_names Flowtract.Translate.externs_not_builtin : "cs" => "契約の一覧", "e" => "契約の付いた関数", "s" => "組み込み関数の名前"
 reading_names Flowtract.Translate.context_unique : "cs" => "契約の一覧"
-reading_names Flowtract.Translate.extern_registered : "cs" => "契約の一覧", "n" => "答えの中の名前", "k" => "文脈番号", "m" => "モデルの名前", "d" => "由来の契約"
+reading_names Flowtract.Translate.extern_registered : "cs" => "契約の一覧", "n" => "答えの中の名前", "g" => "シグネチャ", "d" => "由来の契約"
+reading_names Flowtract.Translate.tvf_registered : "cs" => "契約の一覧", "n" => "答えの中の名前", "g" => "シグネチャ", "m" => "モデルの名前", "rs" => "渡した引数の形", "vs" => "渡した定数", "d" => "由来の契約"
 reading_names Flowtract.Translate.step_origin : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "ノードのSQL", "tables" => "解析用のテーブル宣言", "t" => "宣言されたテーブル"
 reading_names Flowtract.Translate.step_view_statements : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "解析用のテーブル宣言", "moved" => "更新された依存先", "v" => "論理ビューのまま載るか", "stmt" => "残った問い合わせ"
 reading_names Flowtract.Translate.step_materialized : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード", "s" => "ノードの問い合わせ"

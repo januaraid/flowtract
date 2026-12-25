@@ -157,7 +157,7 @@ theorem Scan.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : 
   | .pivot .. | .unpivot .. | .sample .. => by simp only [Scan.conv]; exact .refl _
   | .withRef .. => by simp only [Scan.conv]; steps
   | .tvf .. => by
-    simp only [Scan.conv, show Decls.callFits D₂ = Decls.callFits D₁ from rfl, show Decls.difference D₂ = Decls.difference D₁ from rfl]
+    simp only [Scan.conv, show Decls.tvf? D₂ = Decls.tvf? D₁ from rfl, show Decls.noTvf D₂ = Decls.noTvf D₁ from rfl]
     steps
   | .orderBy .. => by simp only [Scan.conv]; steps
   | .limit _ (.orderBy ..) _ _ => by simp only [Scan.conv]; steps

@@ -37,6 +37,7 @@ import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Cases
 import Flowtract.Words.Parts.Clauses
 import Flowtract.Words.Parts.Conversions
+import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Words.Parts.ScriptNodes
 import Flowtract.Words.Parts.ScriptRead
@@ -84,6 +85,7 @@ import Flowtract.GoogleSql.Core.Established
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.Inputs
+import Flowtract.GoogleSql.Core.SeveralTables
 import Flowtract.GoogleSql.Core.Cases.OrderedAggregates
 import Flowtract.GoogleSql.Core.Cases.ExceptDistinct
 import Flowtract.GoogleSql.Core.Together

@@ -3,7 +3,7 @@ import Flowtract.GoogleSql.Core.Builtin.Text
 /-!
 # Flowtract.GoogleSql.Core.Builtin.Text.Examples — values of the documentation
 
-The values the entries of `Core.Builtin.Text` define, for the examples of the pages "String functions" and "Hash functions" of the
+The values the entries of `Core.Builtin.Text` define, for the examples of the page "String functions" of the
 GoogleSQL reference and for a few ends of the ranges; and what is left open. The
 proofs are by `decide +kernel`: on these functions `decide` alone, which reduces without sharing, does not come to an end.
 -/

@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.SimWin
+import Flowtract.GoogleSql.Tree.TablesSim
 
 /-!
 # Flowtract.GoogleSql.Tree.SimJoin — joins and table functions
@@ -159,16 +160,21 @@ theorem select_vals {t rows : Table} {is : List Nat} (h : t.mapM (fun r => is.ma
   Each.eq_map (Each.mono (fun _ _ h => at_eq (mapM_some.1 h)) (mapM_some.1 h))
 
 /-- A call of a table function with a contract: what the function answers in the tree is what the plan reads. -/
-theorem tvf_sim {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kept} {nout m : Nat} {q r : Rel} {ags : List ArgVal} {t0 : Table} {res : Except Err Table}
-    (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs rs nout q m = some r) (hq : q.Doc w db node ρo t0) (hm : ∀ ρ ∈ t0, ρ.length = m) (hc : r.DocClean w db node ρo)
-    (ha : meaning.Given D ags = some (vs, c.callee.model, some t0)) (hv : (meaning D w node).tvf n k rs ags res) :
+theorem tvf_sim {n : String} {k : Sig} {c : Contract} {vs : Row} {rs : List Kept} {nout m : Nat} {q r : Rel} {ags : List ArgVal} {us : List Table} {t0 : Table} {res : Except Err Table}
+    (he : D.tvf? n k c.callee.model rs vs = some c) (hr : tvfRel c (givenOf vs) rs nout q m = some r) (hu : c.form.handed us = some t0) (hq : q.Doc w db node ρo t0) (hm : ∀ ρ ∈ t0, ρ.length = m) (hc : r.DocClean w db node ρo)
+    (ha : meaning.Given D ags = some (vs, c.callee.model, us)) (hv : (meaning D w node).tvf n k rs ags res) :
     ∃ t, res = .ok t ∧ ((∀ v ∈ t, v.length = nout) → r.Doc w db node ρo t) := by
-  obtain ⟨s, c', consts, rows, hs, h1, h2, h3⟩ := hv
+  obtain ⟨s, c', consts, us', rows, hs, h1, h2, ⟨t1, h0, hp0⟩, h3⟩ := hv
   have h2' := h2
   rw [ha, Option.some.injEq, Prod.mk.injEq, Prod.mk.injEq] at h2'
   obtain ⟨rfl, hmo, e⟩ := h2'
   cases e
   rw [← hmo, he] at h1; cases h1
+  rw [hu] at h0; cases h0
+  replace hq := hq.perm _ _ _ hp0.symm
+  replace hm : ∀ ρ ∈ rows, ρ.length = m := fun ρ hρ => hm ρ (hp0.mem_iff.1 hρ)
+  clear hu hp0
+  generalize rows = t0 at hq hm h3
   unfold tvfRel at hr
   split at hr
   · rename_i ti to hform
@@ -210,15 +216,19 @@ theorem tvf_sim {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kept
             obtain ⟨s', h7, h8⟩ := h4.1
             exact ⟨⟨t, ⟨s', h7, h8.symm⟩, rfl⟩, ih _ h4.2⟩
     · simp at hr
-  · rename_i ti to hform
-    split at hr
-    · cases hr
-      simp only [hform] at h3
-      obtain ⟨t, ht⟩ := hc.2 t0 hq s hs
-      rw [ht] at h3
-      exact ⟨t, h3, fun _ => ⟨t0, hq, t, ⟨s, hs, ht⟩, .refl _⟩⟩
+  · split at hr
+    · rename_i hne _ ti to hform
+      split at hr
+      · cases hr
+        obtain ⟨t, ht⟩ := hc.2 t0 hq s hs
+        have h3 : res = (w.ext s c.callee ⟨givenOf vs, t0⟩).mapError fun _ => .external := by
+          split at h3
+          · rename_i e; exact absurd e (hne _ _)
+          · exact h3.2
+        rw [ht] at h3
+        exact ⟨t, h3, fun _ => ⟨t0, hq, t, ⟨s, hs, ht⟩, .refl _⟩⟩
+      · simp at hr
     · simp at hr
-  · simp at hr
 
 /-! ## Window functions, one after the other -/
 

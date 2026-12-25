@@ -8,6 +8,7 @@ import Flowtract.Words.Parts.Texts
 import Flowtract.Words.Parts.Clauses
 import Flowtract.Words.Parts.TimesArrays
 import Flowtract.Words.Parts.Aggregates
+import Flowtract.Words.Parts.Funcs
 import Flowtract.GoogleSql.Tree.WithDirect
 import Flowtract.GoogleSql.Tree.Forms
 import Flowtract.GoogleSql.Tree.Zone

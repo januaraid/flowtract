@@ -73,9 +73,9 @@ theorem frameConv_ok {is : List OrderItem} {fr : Option (String × Bound × Boun
 /-- The three ways a window function is written. -/
 theorem winCall_ok {f : Fn} {t : Ty} {d : Bool} {n : String} {is : List OrderItem} {fr : Option (String × Bound × Bound)} {es : List Core.Expr}
     {order : List (Core.Expr × Dir)} {c : WinFn × List Core.Expr} (h : winCall D f t d n is fr es order = .ok c) :
-    (∃ k, D.extern? f.name f.sig.context = some k ∧ fr = none ∧ d = false ∧ c = (.ext k.callee [], es)) ∨
-    (D.extern? f.name f.sig.context = none ∧ ∃ p g, t.sql?.bind (posOf f.name · n) = some p ∧ d = false ∧ FrameRead is fr g ∧ c = posCall p es order g) ∨
-    (D.extern? f.name f.sig.context = none ∧ t.sql?.bind (posOf f.name · n) = none ∧ ∃ fr' g m a, fr = some fr' ∧ windowFrame is fr' = some g ∧
+    (∃ k, D.extern? f.name f.sig = some k ∧ fr = none ∧ d = false ∧ c = (.ext k.callee [], es)) ∨
+    (D.extern? f.name f.sig = none ∧ ∃ p g, t.sql?.bind (posOf f.name · n) = some p ∧ d = false ∧ FrameRead is fr g ∧ c = posCall p es order g) ∨
+    (D.extern? f.name f.sig = none ∧ t.sql?.bind (posOf f.name · n) = none ∧ ∃ fr' g m a, fr = some fr' ∧ windowFrame is fr' = some g ∧
       aggMods f es.length d n none [] none = .ok m ∧ aggCall D f t d m es = .ok a ∧ c = frameCall a order g) := by
   unfold winCall at h
   split at h
@@ -262,7 +262,7 @@ end
 /-! ## A converted function -/
 
 theorem aggCall_known {f : Fn} {t : Ty} {d : Bool} {m : Option AggMods} {es : List Core.Expr} {c : AggCall} (h : aggCall D f t d m es = .ok c)
-    (hk : D.extern? f.name f.sig.context = none) : c.fn.external = false := by
+    (hk : D.extern? f.name f.sig = none) : c.fn.external = false := by
   rcases aggCall_ok h with ⟨k, h1, _⟩ | ⟨_, a, ha, ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, a, rfl, rfl⟩ | ⟨_, _, _, a, rfl, rfl⟩⟩
   · rw [hk] at h1; cases h1
   · exact (aggOf_known ha : a.external = false)
@@ -276,7 +276,7 @@ variable {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {is : List O
 
 /-- The outcome of a function of a place, for one row. -/
 theorem pos_row (h2 : orderExprs O cur is = .ok order) (hO : Sees O o ρo) (hr : Each (Reads cur) part p) {f' : PosFn} {g : Option Frame}
-    (hk : D.extern? f.name f.sig.context = none) (hp : t.sql?.bind (posOf f.name · n) = some f') (hg : FrameRead is fr g) {i : Nat} (hi : i < part.length) {r : Res} :
+    (hk : D.extern? f.name f.sig = none) (hp : t.sql?.bind (posOf f.name · n) = some f') (hg : FrameRead is fr g) {i : Nat} (hi : i < part.length) {r : Res} :
     (∃ s, SpotAt o is part (argsOn w ρo es p) g i s ∧ (meaning D w node).pos f t n s r) ↔
       ∃ (s : Site) (sh : Shuffle Row), s.node = node ∧ ((posCall f' es order g).1.run w s sh (argsOn w ρo (posCall f' es order g).2 p) i).Out r := by
   have hl := Each.length hr
@@ -298,7 +298,7 @@ theorem pos_row (h2 : orderExprs O cur is = .ok order) (hO : Sees O o ρo) (hr :
 
 /-- The outcome of an aggregate function over a frame, for one row. -/
 theorem frame_row (h2 : orderExprs O cur is = .ok order) (hO : Sees O o ρo) (hr : Each (Reads cur) part p) {fr' : String × Bound × Bound} {g : Frame} {m : Option AggMods} {a : AggCall}
-    (hk : D.extern? f.name f.sig.context = none) (hg : windowFrame is fr' = some g) (hm : aggMods f es.length d n none [] none = .ok m) (ha : aggCall D f t d m es = .ok a)
+    (hk : D.extern? f.name f.sig = none) (hg : windowFrame is fr' = some g) (hm : aggMods f es.length d n none [] none = .ok m) (ha : aggCall D f t d m es = .ok a)
     (hf : ∀ ρ ∈ p, ∀ e ∈ a.args, (e.eval w.env ρo.full ρ.full).ok = true) {i : Nat} (hi : i < part.length) {r : Res} :
     (∃ (idx : List Nat) (used : List (List Value)), Lists idx (InFrame o is part g i) ∧ ReadBy d n (idx.filterMap ((argsOn w ρo es p)[·]?)) used ∧ (meaning D w node).agg f t used r) ↔
       ∃ (s : Site) (sh : Shuffle Row), s.node = node ∧ ((frameCall a order g).1.run w s sh (argsOn w ρo (frameCall a order g).2 p) i).Out r := by
@@ -346,7 +346,7 @@ theorem win_sound (h : winCall D f t d n is fr es order = .ok (fn, args)) (h2 : 
     ∃ (s : Site) (sh : Shuffle Row), s.node = node ∧ Outcome w s sh fn (argsOn w ρo args p) res := by
   have hn : 0 < part.length := List.length_pos_iff.2 hne
   have hl : ∀ es, (argsOn w ρo es p).length = part.length := fun _ => by rw [argsOn_length, Each.length hr]
-  have hvw : ∀ {res}, (meaning D w node).win f t (argsOn w ρo es p) res → ∃ c, D.extern? f.name f.sig.context = some c := fun ⟨_, _, _, _, ⟨c, h, _⟩, _⟩ => ⟨c, h⟩
+  have hvw : ∀ {res}, (meaning D w node).win f t (argsOn w ρo es p) res → ∃ c, D.extern? f.name f.sig = some c := fun ⟨_, _, _, _, ⟨c, h, _⟩, _⟩ => ⟨c, h⟩
   rcases winCall_ok h with ⟨k, hk, rfl, rfl, e⟩ | ⟨hk, f', g, hp, rfl, hg, e⟩ | ⟨hk, hp, fr', g, m, a, rfl, hg, hm, ha, e⟩
   · cases e
     rcases hv with ⟨_, _, s, sh, _, hs, ⟨c, hc, rfl⟩, h3⟩ | ⟨_, _, _, h3⟩ | ⟨_, _, h3, _⟩
