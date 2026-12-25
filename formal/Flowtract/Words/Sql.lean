@@ -136,17 +136,21 @@ reading_noun outputColumn : "最終テーブルの列" note "最終テーブル�
 reading_phrase outputColumnName (c : OutputColumn) : "{c}に付いた名前" := c.name
 reading_phrase outputColumnType (c : OutputColumn) : "{c}の型" := c.type
 reading_phrase reqSchema (d : ReqDef) : "{d}の列の型" := d.schema
-reading_phrase reqCondition (d : ReqDef) : "{d}の条件" := d.post
-reading_phrase reqPost (d : ReqDef) (db : Database) (t : Table) : "{d}の条件は、{db}と{t}の組について成り立つ" := d.post db t
+reading_noun runMoment : "最終テーブルを作る文を始める時点" note "ビューなら、それを読む文を始める時点。要件の文と作成者の前提が名指しできる。" := RunMoment
+reading_phrase runMomentNow [RunMoment] : "最終テーブルを作る文を始める時点" note "1970-01-01 00:00:00 UTC からのマイクロ秒で、TIMESTAMP の値と同じ数え方。ビューなら、それを読む文を始める時点。" := RunMoment.now
+reading_phrase runMomentToday [RunMoment] : "最終テーブルを作る文を始める時点の、UTC での日付" note "1970-01-01 からの日数で、DATE の値と同じ数え方。ビューなら、それを読む文を始める時点。" := RunMoment.today
+reading_phrase runMomentMk (c : GoogleSql.Core.Clock) : "時点{c}" := RunMoment.mk c
+reading_phrase reqCondition (d : ReqDef) (m : RunMoment) : "{m}を実行の時点とする、{d}の条件" := @ReqDef.post d m
+reading_phrase reqPost (d : ReqDef) (m : RunMoment) (db : Database) (t : Table) : "{d}の条件は、{m}を実行の時点として、{db}と{t}の組について成り立つ" := @ReqDef.post d m db t
 reading_noun assumptionSet : "前提の参照一覧" note "前提を、名前と識別値の組で指したもののリスト。" := AssumptionSet
 reading_noun premise : "証明対象の前提" note "作成者の前提、入力のスキーマ、実行環境の容量、外部の処理の契約の、どれかから来る。" := Premise
-reading_phrase premiseHolds (d : Premise) (w : RunWorld) (db : Database) : "{d}が、{w}と{db}で成り立つ" := d.holds w db
+reading_phrase premiseHolds (m : RunMoment) (d : Premise) (w : RunWorld) (db : Database) : "{d}が、{m}を実行の時点として、{w}と{db}で成り立つ" := @Premise.holds m d w db
 reading_noun assumptionDef : "前提の定義" := AssumptionDef
 reading_phrase assumptionTables (d : AssumptionDef) : "{d}の対象テーブル名一覧" := d.tables
-reading_phrase assumptionCondition (d : AssumptionDef) : "{d}の条件" := d.pred
-reading_phrase assumptionPred (d : AssumptionDef) (db : Database) : "{d}の条件は、{db}で成り立つ" := d.pred db
-reading_phrase assumptionHolds (d : AssumptionDef) (db : Database) : "{d}が、{db}で成り立つ"
-  note "前提が「存在しない」と述べるテーブルが入力に無く、前提が挙げたテーブルだけを残した入力が、前提の条件を満たすこと。" := d.holds db
+reading_phrase assumptionCondition (d : AssumptionDef) (m : RunMoment) : "{m}を実行の時点とする、{d}の条件" := @AssumptionDef.pred d m
+reading_phrase assumptionPred (d : AssumptionDef) (m : RunMoment) (db : Database) : "{d}の条件は、{m}を実行の時点として、{db}で成り立つ" := @AssumptionDef.pred d m db
+reading_phrase assumptionHolds (m : RunMoment) (d : AssumptionDef) (db : Database) : "{d}が、{m}を実行の時点として、{db}で成り立つ"
+  note "前提が「存在しない」と述べるテーブルが入力に無く、前提が挙げたテーブルだけを残した入力が、前提の条件を満たすこと。" := @AssumptionDef.holds m d db
 reading_noun reqLib : "定義集" note "要件の文と前提の定義を、識別値から引く表。" := ReqLib
 reading_phrase reqLookup (l : ReqLib) (d : Digest) (r : ReqDef) : "{l}には{d}の定義があり、それは{r}である" := l.req d = some r
 reading_phrase assumeLookup (l : ReqLib) (us : AssumptionSet) (ds : List Premise) :

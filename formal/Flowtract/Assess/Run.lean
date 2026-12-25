@@ -590,17 +590,19 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       attempt sha b.shared (b.once pool) b.wantInc b.wantFr (targetInput b pool t.name t.closure) = .ok (format, toFile, T) ∧
       (∀ n ∈ T.nodes, ∀ f ∈ n.calls, .contract ∈ t.marks ∧ ∃ r, t.rests = some r ∧ f ∈ r.contracts) ∧
       (∀ p ∈ T.premises, .size p.1 ∈ t.marks) ∧
+      (T.clockNodes ≠ [] → .clock ∈ t.marks) ∧
       (∀ n ∈ T.nodes, n.source.unprotected (Translate.treeDecls [] b.project.contracts) = true → .unprotected ∈ t.marks) ∧
       (Translate.viewReadingPremise ∈ T.readingPremises → .laterRead ∈ t.marks) ∧
       (∀ u ∈ T.states, .state ∈ t.marks) ∧
       (GoogleSql.Tree.zonePremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
       (∀ q ∈ T.statementPremises, .statements ∈ t.marks) := by
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
-  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun n hn hu => ?_, fun hv => ?_,
+  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun hc => ?_, fun n hn hu => ?_, fun hv => ?_,
     fun u hu => ?_, fun hz => ?_, fun q hq => ?_⟩
   · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩
     exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
+  · rw [TargetReport.marks, hr]; exact Rests.clock_marked hc
   · rw [TargetReport.marks, hr]; exact Rests.unprotected_marked hn hu
   · rw [TargetReport.marks, hr]; exact Rests.laterRead_marked hv
   · rw [TargetReport.marks, hr]; exact Rests.state_marked hu

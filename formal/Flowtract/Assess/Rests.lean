@@ -214,6 +214,7 @@ open Flowtract.GoogleSql.Core (Callee SizeKind)
 意味: 変換された対象について、証明が何に頼ることになるか。
 * `contracts` — 閉包のどこかのノードが呼ぶ、契約のある相手。上流だけが呼ぶものも入る。
 * `premises` — Flowtract が生成する、実行環境の容量についての前提の種類と、もとになったノード。
+* `clock` — 現在の日付や時刻を使うノード。1 つでもあれば、実行の時点についての前提を Flowtract が生成する。
 * `unprotected` — `IF` などの条件が、副問い合わせか外部の呼び出しを守らない式を持つノード。モデルは、その失敗を許す。
 * `laterRead` — 対象が、パイプラインのテーブルを読む論理ビューで、テーブルができた後に読むことを前提とするか（`Translate.viewReadingPremise`）。
 * `states` — 実行の前の内容を持ち越すテーブル。在るなら期待する列を持つことが、目標の前提になる（`Translate.Delivered.states`）。
@@ -222,6 +223,7 @@ open Flowtract.GoogleSql.Core (Callee SizeKind)
 structure Rests where
   contracts : List Callee
   premises : List (SizeKind × List String)
+  clock : List String
   unprotected : List String
   laterRead : Bool
   states : List String
@@ -232,6 +234,7 @@ structure Rests where
 def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rests :=
   { contracts := (T.nodes.flatMap (·.calls)).eraseDups
     premises := T.premises
+    clock := T.clockNodes
     unprotected := (T.nodes.filter fun n => n.source.unprotected (Translate.treeDecls [] cs)).map (·.name)
     laterRead := T.readingPremises.contains Translate.viewReadingPremise
     states := T.states.map (·.table)
@@ -249,6 +252,7 @@ theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.De
 inductive Mark where
   | contract
   | size (k : SizeKind)
+  | clock
   | unprotected
   | laterRead
   | state
@@ -258,7 +262,7 @@ inductive Mark where
 
 namespace Mark
 
-def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .unprotected, .laterRead, .state, .zone, .statements]
+def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .clock, .unprotected, .laterRead, .state, .zone, .statements]
 
 theorem mem_all (m : Mark) : m ∈ all := by
   cases m with
@@ -271,6 +275,7 @@ def name : Mark → String
   | .size .count => "premise added by Flowtract: COUNT within INT64"
   | .size .rowNumber => "premise added by Flowtract: ROW_NUMBER within INT64"
   | .size .length => "premise added by Flowtract: length of a string or an array within INT64"
+  | .clock => "premise added by Flowtract: the current time is from 2000-01-01 on and before 2100-01-01 (UTC)"
   | .unprotected => "a condition that does not protect a subquery or an external call"
   | .laterRead => "a logical view that is read after its tables were built"
   | .state => "a table that is there before the run has the columns its SQL makes"
@@ -282,6 +287,7 @@ def text : Mark → String
   | .contract =>
     "What is proved for the table holds only as far as the external processing it calls, itself or in a table upstream, behaves as the contract in the Lean project says. That it does is confirmed outside Flowtract."
   | .size k => Translate.sizeStatement k ++ " Flowtract adds this premise about the capacity of the execution environment by itself, and shows it in the goals and the report."
+  | .clock => Translate.clockStatement ++ " Flowtract adds this premise about the moment of the run by itself, and shows it in the goals and the report. It says nothing about dates and times in the input data."
   | .unprotected =>
     "A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it."
   | .laterRead =>
@@ -300,6 +306,7 @@ def Rests.marks (r : Rests) : List Mark :=
   Mark.all.filter fun
     | .contract => !r.contracts.isEmpty
     | .size k => r.premises.any (·.1 == k)
+    | .clock => !r.clock.isEmpty
     | .unprotected => !r.unprotected.isEmpty
     | .laterRead => r.laterRead
     | .state => !r.states.isEmpty
@@ -313,6 +320,10 @@ theorem Rests.contract_marked {r : Rests} {f : Callee} (h : f ∈ r.contracts) :
 
 theorem Rests.size_marked {r : Rests} {p : SizeKind × List String} (h : p ∈ r.premises) : .size p.1 ∈ r.marks :=
   List.mem_filter.2 ⟨Mark.mem_all _, List.any_eq_true.2 ⟨p, h, by simp⟩⟩
+
+theorem Rests.clock_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} (h : T.clockNodes ≠ []) :
+    .clock ∈ (Rests.of cs T).marks :=
+  List.mem_filter.2 ⟨Mark.mem_all _, by simpa [Rests.of] using h⟩
 
 theorem Rests.unprotected_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {n} (hn : n ∈ T.nodes)
     (h : n.source.unprotected (Translate.treeDecls [] cs) = true) : .unprotected ∈ (Rests.of cs T).marks := by

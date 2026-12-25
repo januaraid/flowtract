@@ -884,18 +884,18 @@ verifier turns a theorem about it into one about `Model.program` before it asks 
 section
 variable {m : Model} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as : List AssumptionDef}
 
-theorem Model.program_post (h : m.absent = []) (hp : Verify.postGoal m all rd as) : m.program.postGoal all rd as := (Model.program_goals h).1.2 hp
+theorem Model.program_post (h : m.Alone) (hp : Verify.postGoal m all rd as) : m.program.postGoal all rd as := (Model.program_goals h).1.2 hp
 
-theorem Model.program_success (h : m.absent = []) (hp : Verify.successGoal m all rd as) : m.program.successGoal all rd as :=
+theorem Model.program_success (h : m.Alone) (hp : Verify.successGoal m all rd as) : m.program.successGoal all rd as :=
   (Model.program_goals h).2.1.2 hp
 
-theorem Model.program_run (h : m.absent = []) (hp : Verify.runGoal m all as) : m.program.runGoal all as :=
+theorem Model.program_run (h : m.Alone) (hp : Verify.runGoal m all as) : m.program.runGoal all as :=
   (Model.program_goals (rd := ⟨"", [], fun _ _ => True⟩) h).2.2.1.2 hp
 
-theorem Model.program_sat (h : m.absent = []) (hp : Verify.satGoal m all as) : m.program.satGoal all as :=
+theorem Model.program_sat (h : m.Alone) (hp : Verify.satGoal m all as) : m.program.satGoal all as :=
   (Model.program_goals (rd := ⟨"", [], fun _ _ => True⟩) h).2.2.2.1.2 hp
 
-theorem Model.program_shown (h : m.absent = []) (k : WitnessRows) (hp : Verify.satShown m all as k) : m.program.satShown all as k :=
+theorem Model.program_shown (h : m.Alone) (k : WitnessRows) (hp : Verify.satShown m all as k) : m.program.satShown all as k :=
   ((Model.program_goals (rd := ⟨"", [], fun _ _ => True⟩) h).2.2.2.2 k).2 hp
 
 /-- 意味: 1 つの問い合わせで作り直すテーブルか論理ビューなら、その閉包のノード。 -/
@@ -919,15 +919,15 @@ theorem plainNodes_spec : ∀ {es : Stages} {ns : Closure}, plainNodes es = some
 
 /-- 意味: パイプラインが、1 つの問い合わせで作り直すテーブルと論理ビューだけからなるときの、その形式モデル。ほかのノードがあれば「なし」。 -/
 def Program.plain? (P : Program) : Option Model :=
-  if P.states = [] then (plainNodes P.nodes).map fun ns => { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := ns }
+  if P.states = [] then (plainNodes P.nodes).map fun ns => { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := ns, clocks := P.clocks, order := P.order }
   else none
 
 /-- 題名: 1 つの問い合わせのノードだけからなるパイプラインの形式モデルは、もとのパイプラインと同じものを表す -/
-theorem Program.plain_program {P : Program} {m : Model} (h : P.plain? = some m) : m.program = P ∧ m.absent = [] := by
+theorem Program.plain_program {P : Program} {m : Model} (h : P.plain? = some m) : m.program = P ∧ m.Alone := by
   obtain ⟨target, inputs, states, contracts, nodes⟩ := P
   simp only [Program.plain?, Option.ite_none_right_eq_some, Option.map_eq_some_iff] at h
   obtain ⟨rfl, ns, hn, rfl⟩ := h
-  exact ⟨by simp only [Model.program, plainNodes_spec hn], rfl⟩
+  exact ⟨by simp only [Model.program, plainNodes_spec hn], rfl, by simp only [Model.program, plainNodes_spec hn], by simp only [Model.program, plainNodes_spec hn]⟩
 
 end
 

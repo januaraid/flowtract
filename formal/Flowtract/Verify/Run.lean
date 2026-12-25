@@ -1672,7 +1672,7 @@ theorem confirmed_counterexample (i : Input) (L : Project) (en : Entry) (hen : e
       cx.RefreshOk i.model ∧ (∃ base st, cx.Presents (cx.model i.model) L.contracts ds base st) ∧
       match sp.kind with
       | .post => ∃ rd, L.req (Spec.refOf i.consts sp.statement).2 = some rd ∧
-          (∃ t, cx.shown = .success t ∧ ¬ rd.post cx.db t) ∧ ¬ i.model.postGoal L.contracts rd ds
+          (∃ t, cx.shown = .success t ∧ ∀ base, ¬ @rd.post (i.model.moment (cx.world base)) cx.db t) ∧ ¬ i.model.postGoal L.contracts rd ds
       | .success => (∃ e, cx.shown = .failure e) ∧ ¬ i.model.runGoal L.contracts ds := by
   obtain ⟨x, cx, hx, hfact, href⟩ := hh
   simp only [entries, List.mem_map] at hen

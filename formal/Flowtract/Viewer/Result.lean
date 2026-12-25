@@ -368,7 +368,7 @@ structure PremiseRow where
 /-- Where a premise comes from: who has to answer for it. -/
 def originWord : String → String
   | "author" => "要件の作成者" | "inputSchema" => "入力テーブルのスキーマの宣言" | "externalContract" => "外部の処理の契約"
-  | "existingSchema" => "SQL から決まる、既にあるテーブルの列" | "executionEnvironment" => "実行環境の容量" | _ => "記録なし"
+  | "existingSchema" => "SQL から決まる、既にあるテーブルの列" | "executionEnvironment" => "実行環境の容量" | "currentTime" => "実行の時点" | _ => "記録なし"
 
 /-- Whether a premise of a report is one an author stated, or one whose origin is not recorded: the others have rows of their own. -/
 def authored (p : Json) : Bool := ["author", ""].contains (J.s p "origin")
@@ -433,6 +433,11 @@ def capacityRow (sr p : Json) : PremiseRow :=
   { places := (J.strs (J.get p "nodes")).map fun n => (n, [.text (sizeWord (J.s p "size"))]), target := J.s sr "target", origin := "executionEnvironment",
     what := [jaInline sr (J.s p "text")] }
 
+/-- The premise about the moment of the run, which Flowtract added because the SQL uses the current date or time. -/
+def clockRow (sr p : Json) : PremiseRow :=
+  { places := (J.strs (J.get p "nodes")).map fun n => (n, ["現在の日付と時刻"]), target := J.s sr "target", origin := "currentTime",
+    what := [jaInline sr (J.s p "text")] }
+
 /-- The premises of the present results: those to confirm outside, and those no proof used. -/
 def Ctx.premiseRows (c : Ctx) : List PremiseRow × List PremiseRow :=
   let present := presentResults c.P
@@ -445,7 +450,8 @@ def Ctx.premiseRows (c : Ctx) : List PremiseRow × List PremiseRow :=
       ++ (outside sr "inputSchema").map (c.schemaRow sr)
       ++ (stated sr "needingOutsideConfirmation").map (row sr "")
       ++ (stated sr "undetermined").map (row sr "証明に使われたかどうかを確定できない")
-      ++ (outside sr "executionEnvironment").map (capacityRow sr),
+      ++ (outside sr "executionEnvironment").map (capacityRow sr)
+      ++ (outside sr "currentTime").map (clockRow sr),
     present.flatMap fun sr => (stated sr "unusedInThisRun").map (row sr "")
       ++ (J.l (J.get (resOf sr) "contracts") "notCalled").map fun p =>
         { places := [(J.s p "name", ["この検証対象の SQL は呼び出さない"])], what := ["宣言した契約"], target := J.s sr "target", origin := "externalContract" })

@@ -298,6 +298,7 @@ reading_phrase vwAuthored (x : Adapter.Json) : "前提{x}が、作成者の書�
 reading_phrase vwContractRow (c : Ctx) (r x : Adapter.Json) : "{c}で作った、検証結果{r}の契約{x}の行" := c.contractRow r x
 reading_phrase vwSchemaRow (c : Ctx) (r x : Adapter.Json) : "{c}で作った、検証結果{r}のスキーマの宣言{x}の行" := c.schemaRow r x
 reading_phrase vwCapacityRow (r x : Adapter.Json) : "検証結果{r}の、実行環境の容量についての前提{x}の行" := capacityRow r x
+reading_phrase vwClockRow (r x : Adapter.Json) : "検証結果{r}の、実行の時点についての前提{x}の行" := clockRow r x
 reading_phrase vwRefPage (c : Ctx) (p : Page) : "{c}で作った、{p}の内容" := c.refPage p
 reading_noun vwFunctionsKey : "対応する関数の一覧の塊の名前" := functionsKey
 reading_phrase vwStrong (t : String) : "文{t}の、強調を含む表示" := strong t

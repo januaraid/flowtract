@@ -74,6 +74,26 @@ def Clock.ofDay (d : Int) (h : dateMin ≤ d ∧ d ≤ dateMax) : Clock where
   now := d * dayMicros
   now_ok := by simp only [dayMicros, timestampMin, timestampMax, dateMin, dateMax] at *; omega
 
+/-- 2000-01-01 00:00:00 UTC, the first moment of `Clock.InService`. -/
+def serviceStart : Int := 10957 * dayMicros
+
+/-- 2100-01-01 00:00:00 UTC, the first moment after those of `Clock.InService`. -/
+def serviceEnd : Int := 47482 * dayMicros
+
+/-- **The premise about the current time**: the one definition every goal, the report and the counterexamples use. It is about the clock of a
+run alone, and says nothing about a date or a time in the data.
+
+意味: 実行が現在の日付や時刻を求める時点が、UTC で 2000-01-01 以後、2100-01-01 より前であること。入力データの中の日付や時刻については、
+何も述べない。例: 2026-12-25 の実行は満たす。1970-01-01 の実行と、ちょうど 2100-01-01 00:00:00 の実行は満たさない。 -/
+def Clock.InService (c : Clock) : Prop := serviceStart ≤ c.now ∧ c.now < serviceEnd
+
+instance (c : Clock) : Decidable c.InService := inferInstanceAs (Decidable (_ ∧ _))
+
+/-- A clock that satisfies the premise, 2000-01-01 00:00:00 UTC: what worlds that show that premises can hold together use. -/
+def Clock.sample : Clock := .ofDay 10957 (by decide)
+
+theorem Clock.sample_inService : Clock.sample.InService := by decide
+
 /-- What a run fixes for the functions above: the moment the statement begins, and the values of the functions of which
 only some facts are known.
 
