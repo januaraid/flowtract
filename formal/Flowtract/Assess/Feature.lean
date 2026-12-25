@@ -142,8 +142,6 @@ inductive Matter where
   | conversion
   /-- The conversion finds the input of the target unusable. -/
   | unusableInput
-  /-- The target is a logical view and its closure contains a table. -/
-  | viewOverTable
   /-- A model that no external contract of the project names. -/
   | missingContract
   /-- A call that differs from the external contract of its function. -/
@@ -174,7 +172,7 @@ def all : List Matter :=
   [.missingSchema, .unknownTable, .upstreamColumns, .missingCompileResult, .missingSql, .rejected,
     .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency,
     .dependencies, .nodeKind, .incrementalUpdate, .surroundingSql, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
-    .viewOverTable, .missingContract, .contractMismatch, .declaration, .externalTableColumns, .spelling, .constantForm,
+    .missingContract, .contractMismatch, .declaration, .externalTableColumns, .spelling, .constantForm,
     .typeOperation, .outputColumn, .nesting, .notExamined, .toolFailure]
 
 def name : Matter → String
@@ -199,7 +197,6 @@ def name : Matter → String
   | .unknownType => "column type unknown to the analyzer"
   | .conversion => "refused by the conversion as a whole"
   | .unusableInput => "input found unusable by the conversion"
-  | .viewOverTable => "logical view over a table"
   | .missingContract => "model without an external contract"
   | .contractMismatch => "call that differs from its external contract"
   | .declaration => "declaration the analyzer cannot be given"

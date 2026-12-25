@@ -178,7 +178,7 @@ def nodeForms : List (String × String × List RawNode) :=
 
 /-- 意味: パイプラインの形のうち、ノードの種類を調べる 2 つの判定（`supportedNodeKind` と `checkKinds`）が通すもの（`yes` が真）、または断るもの。 -/
 def nodeWords (yes : Bool) : List String :=
-  (nodeForms.filter fun (_, t, ns) => (ns.all (supportedNodeKind ·.kind) && (checkKinds t ns matches .ok _)) == yes).map (·.1)
+  (nodeForms.filter fun (_, _, ns) => (ns.all (supportedNodeKind ·.kind) && (checkKinds ns matches .ok _)) == yes).map (·.1)
 
 /-- What SQL this version can translate and verify, for a reader who has not run it yet. What is
 listed is computed from what the reader and the conversion do: the kinds of nodes of a query

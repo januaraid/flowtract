@@ -347,18 +347,6 @@ def targetInput {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : S
     read := { b.template.read with options := translateOptions b.inv t }
     responses := answersFor pool C }
 
-/-- **The checks of the conversion on the closure as a whole**, as far as they need no converted
-query: a logical view over a table. They are made for every target, whatever else is in the way.
-
-意味: 閉包全体についての変換の確認のうち、変換した結果が要らないもの（`Translate.checkKinds`）による
-妨げ。ほかの妨げがあっても必ず調べる。増分更新は、それぞれのノードの妨げとして別に挙がるので、ここでは
-見ない。テーブルを作らないノード（アサーションなど）も見ない。 -/
-def closureObstacles (target : String) (nodes : List RawNode) : List Obstacle :=
-  match Translate.checkKinds target ((nodes.filter fun n =>
-      (NodeSort.of n.kind).buildsRelation).map fun n => { n with incremental := none, runs := {}, contract := [] }) with
-  | .ok _ => []
-  | .error e => [{ ofStop none e with feature := .matter .viewOverTable }]
-
 /-- 意味: 閉包のノードの妨げ。テストとアサーションに依存していれば、それも閉包のノードなので、挙げる。 -/
 def closureBelow (reports : Std.HashMap String NodeReport) (C : List String) : List (String × Obstacle) :=
   C.flatMap fun x =>
@@ -410,17 +398,16 @@ def judgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Convert
   let artifact := b.reading.unsupported.map fun u =>
     (⟨if u.2.1 = "node kind" then .matter .nodeKind else Feature.ofSetting u.2.1, none, .artifact,
       (if u.1 = "" then "" else u.1 ++ ": ") ++ u.2.1 ++ " = " ++ u.2.2⟩ : Obstacle)
-  let kinds := closureObstacles n.name (closureRawNodes b n.name)
   match targetClosure b.shared.nodes b.shared.order n.name with
   | none =>
     -- the target has a defect, or depends on a node with one: whatever can be reached is reported
     let C := reachableNodes b.given b.content n.name
     { name := n.name, sort := NodeSort.of n.kind, final, closure := C
       sources := (C.flatMap fun x => (((b.given.look x).map (·.declaredDeps)).getD []).filter b.given.external).eraseDups
-      own := artifact ++ kinds, below := closureBelow reports C
+      own := artifact, below := closureBelow reports C
       rests := none }
   | some C =>
-    let own := artifact ++ kinds
+    let own := artifact
     let below := closureBelow reports C
     let tried := tryTarget b once asked pool n.name C (!own.isEmpty || !below.isEmpty)
     { name := n.name, sort := NodeSort.of n.kind, final, closure := C
@@ -505,26 +492,6 @@ theorem below_listed {sha : ByteArray → String} (b : Base sha) (once : Option 
     simp [ho]
   exact ⟨hm, obstacle_class_listed _ _ o
     (List.mem_append_right _ (List.mem_map.2 ⟨(x, o), hm, rfl⟩))⟩
-
-/-- 題名: 閉包の種別についての変換の確認による妨げは、ほかの妨げがあっても、必ず対象の妨げに現れる
-
-**The check of the kinds of a closure is never skipped.** What `Translate.checkKinds` refuses — a
-logical view over a table — is listed for the target, whatever else stands in its way.
-
-変数:
-* `b`、`once`、`asked`、`pool`、`reports`、`final` — 診断の途中で決まったもの
-* `n` — 対象のノード
-* `o` — その確認による妨げ -/
-theorem closure_checked {sha : ByteArray → String} (b : Base sha) (once : Option (Converted sha b.shared)) (asked : Std.HashMap String String)
-    (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
-    (n : RawNode) (o : Obstacle)
-    (ho : o ∈ closureObstacles n.name (closureRawNodes b n.name)) :
-    o ∈ (judgeOne b once asked pool reports final n).obstacles := by
-  unfold judgeOne
-  dsimp only
-  split
-  · exact List.mem_append_left _ (List.mem_append_right _ ho)
-  · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ho))
 
 /-! ## The whole result -/
 

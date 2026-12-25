@@ -454,11 +454,11 @@ report whose target is a view (`viewTarget`).
 def viewScope : String :=
   "The target is a logical view. What is verified is the view's own query: the rows it yields at a moment of reference, for every input database that satisfies the premises at that moment. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
 
-/-- Whether the target of a model is a logical view.
+/-- Whether the target is a logical view, also where the model has the rows it shows as a last table (`Translate.settled`).
 
-意味: モデルの最終成果物が論理ビューであるか。 -/
-def viewTarget (P : Program) : Bool :=
-  P.nodes.any fun x => x.1 == P.target && x.2.isView
+意味: 最終成果物が論理ビューであるか。 -/
+def viewTarget (d : Translate.Delivered) : Bool :=
+  d.nodes.any fun n => n.name == d.target && n.kind == Adapter.kindName .view
 
 /-- **Where the requirement system of a run was read from**: facts of the invocation and of
 the project that the report repeats so that a reader can find what was verified. They take
@@ -1431,7 +1431,7 @@ def reportJson (i : Input) (g : Origin) (o : Cli.Outcome) : Json :=
      ("exit", nat (Cli.exitCode o)),
      ("reason", reasonJson o),
      ("identity", identityJson i g)] ++
-    (if viewTarget i.model then [("targetScope", .str viewScope)] else [])
+    (if viewTarget i.translation then [("targetScope", .str viewScope)] else [])
   let body : List (String × Json) :=
     match o with
     | .verified r =>
@@ -2005,7 +2005,7 @@ def reportLines (i : Input) (g : Origin) (o : Cli.Outcome) : List String :=
     [headline t.target o, "",
      "Exit code: " ++ toString (Cli.exitCode o), "",
      "Target: " ++ t.target] ++
-    (if viewTarget i.model then ["Scope of a view target: " ++ viewScope] else []) ++
+    (if viewTarget i.translation then ["Scope of a view target: " ++ viewScope] else []) ++
     ["Requirement systems: the constant " ++ g.systems ++ inModule g.systemsModule ++
        "; evidence: the constant " ++ g.evidence ++ inModule g.evidenceModule,
      "Specification (identification of the requirement system as compiled in this run): " ++ i.specDigest,

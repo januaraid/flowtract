@@ -59,9 +59,6 @@ reading_phrase asWithoutDefects (i : Adapter.ReadInput) (r : Adapter.Reading) : 
 reading_phrase asContentOf (r : Except String Adapter.Reading) : "{r}から取り出した成果物の中身" := contentOf r
 reading_phrase asAsAsked (asked : Std.HashMap String String) (xs : List Translate.Exchange) :
   "{xs}の要求がどれも、実際に送った要求{asked}と同じかどうか" := asAsked asked xs
-reading_phrase asClosureObstacles (t : String) (ns : List Adapter.RawNode) :
-  "対象{t}の閉包{ns}について、ノードの種別だけから分かる妨げの一覧"
-  note "論理ビューが対象で、閉包にテーブルがあること。" := closureObstacles t ns
 reading_phrase asClosureRawNodes {sha : ByteArray → String} (b : Base sha) (x : String) : "{x}の依存閉包のノードの一覧（始まりは{b}）" := closureRawNodes b x
 reading_noun asSplit : "欠陥のあるノードと、それ以外に分けた内容" := Split
 reading_phrase asSplitOf (c : Adapter.Content) : "{c}を、欠陥のあるノードと、それ以外に分けたもの"
@@ -231,7 +228,6 @@ reading_names Flowtract.Assess.obstacle_class_listed : "converted" => "変換の
 reading_names Flowtract.Assess.classesOf_ne_nil : "converted" => "変換の成否", "os" => "妨げの一覧"
 reading_names Flowtract.Assess.below_listed : "sha" => "SHA-256の計算", "b" => "診断の始まり", "once" => "使い回す変換", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "x" => "依存先の名前", "r" => "そのノードの診断", "o" => "妨げ"
 reading_names Flowtract.Assess.all_nodes_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "n" => "ノード"
-reading_names Flowtract.Assess.closure_checked : "sha" => "SHA-256の計算", "b" => "診断の始まり", "once" => "使い回す変換", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "o" => "妨げ"
 reading_names Flowtract.Assess.split_complete : "e" => "成果物の内容", "n" => "ノード"
 reading_names Flowtract.Assess.defective_not_inRange : "contracts" => "契約の一覧", "metadata" => "メタデータ", "x" => "欠陥のあるノード"
 reading_names Flowtract.Assess.lines_fixed : "d" => "出力の内容", "indent" => "字下げ", "line" => "行"
