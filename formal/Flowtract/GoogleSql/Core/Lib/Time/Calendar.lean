@@ -123,7 +123,8 @@ def shiftDate (p : TimePart) (d n : Int) : Int :=
   | .year => addMonths d (12 * n)
   | _ => d + n
 
-/-- Every element is counted from the one before it: 31 January, 29 February, 29 March. `k` bounds the number of elements; `monthSteps_enough` says
+/-- Every element is counted from the one before it: 31 January, 29 February, 29 March (`public/functions/generate_array.h`). The documentation does
+not say so, and the conversion permits counting from the first one as well (`TwofoldFact.dates`). `k` bounds the number of elements; `monthSteps_enough` says
 which bound changes nothing.
 
 意味: `a` から `b` まで（両端を含む）、`n` か月おきの日の並び。次の日は、すぐ前の日に `n` か月を足した日。向きが合わなければ空。`k` は個数の上限。
