@@ -96,7 +96,7 @@ theorem reading_listed (i : Input) (r : Report) :
       refine ⟨.premise p, ?_, ?_⟩
       · simp only [printedPremises, List.mem_append]
         exact .inl (.inl (.inl (.inl (.inl (.inl (List.mem_map_of_mem (List.mem_append_left _ hp)))))))
-      · cases p <;> cases e <;> rfl
+      · cases p <;> first | (rw [← Option.some.inj e]; rfl) | cases e
     · refine ⟨.reading t (i.translation.concerning t), ?_, rfl⟩
       simp only [printedPremises, List.mem_append]
       exact .inl (.inr (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by simpa using hk⟩, rfl⟩))

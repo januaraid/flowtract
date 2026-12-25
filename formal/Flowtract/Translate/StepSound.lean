@@ -1008,7 +1008,7 @@ theorem assembled_concerned {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree
     (q : String) (h2 : q ∈ Adapter.outsidePremises f.static.report.reading) (h1 : e.raw.concerned q = true) :
     q ∈ (assembled sha i f p cs).readingPremises ∧ e.raw.name ∈ (assembled sha i f p cs).concerning q := by
   obtain ⟨x, hx, hxq, hn⟩ := Adapter.concernedNodes_mem (List.mem_map_of_mem he) h2 h1
-  refine ⟨?_, List.mem_flatMap.2 ⟨x, List.mem_filter.2 ⟨hx, beq_iff_eq.2 hxq⟩, hn⟩⟩
+  refine ⟨?_, List.mem_flatMap.2 ⟨x, List.mem_filter.2 ⟨List.mem_append_left _ hx, beq_iff_eq.2 hxq⟩, hn⟩⟩
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ ?_))
   rcases Adapter.closurePremises_spec _ (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) _ h2 with h | ⟨-, h, -⟩ | ⟨h, -⟩
   · exact h

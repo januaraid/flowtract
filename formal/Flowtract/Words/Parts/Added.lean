@@ -332,17 +332,26 @@ reading_phrase nwInputTables {sha : ByteArray → String} (b : Assess.Base sha) 
 
 /-! ## The delivered translation -/
 
-reading_noun nwRequiredText : "REQUIRED の列が NULL を持たないという前提の、共通の文" := Translate.requiredText
-reading_noun nwNestedRequiredText : "STRUCT の中の REQUIRED の項目を挙げたときに加える文" := Translate.nestedRequiredText
-reading_noun nwNoCollationText : "照合順序を宣言していない列には照合順序が無いという、前提の文" := Translate.noCollationText
-reading_noun nwStructText : "STRUCT の中の項目についての、前提の文" := Translate.structText
+reading_noun nwAsk : "確認するよう求めること" := Ask
+reading_phrase nwAskEn (a : Ask) : "{a}の文（英語）" := a.en
+reading_phrase nwAskJa (a : Ask) : "{a}の文（日本語）" := a.ja
+reading_phrase nwAskMore (a : Ask) : "{a}に添える説明（英語）" := a.more
+reading_phrase nwAskMoreJa (a : Ask) : "{a}に添える説明（日本語）" := a.moreJa
+reading_phrase nwAskText (a : Ask) : "{a}の文に、説明を続けたもの" := a.text
+reading_phrase nwAskFull (as : List Ask) : "確認するよう求めること{as}を、説明とともに並べた全文" := Ask.full as
+reading_noun nwColumnsAsks : "どの入力テーブルについても確認すること（列と照合順序）" := Translate.columnsAsks
+reading_phrase nwSchemaAsks (t : Schema.Table) : "{t}について外部で確認すること" := Translate.schemaAsks t
+reading_phrase nwSpecialAsks (t : Schema.Table) : "{t}の疑似列、名前の * 、行の期限について確認すること" := Translate.specialAsks t
+reading_phrase nwSchemaLead (s : String) : "表{s}のスキーマの前提の書き出し" := Translate.schemaLead s
+reading_phrase nwExistingLead (s c : String) : "前からある表{s}（列は{c}）についての前提の書き出し" := Translate.existingLead s c
+reading_noun nwExistingAsks : "前からあるテーブルの列について確認すること" := Translate.existingAsks
 reading_phrase nwHasStruct (t : Schema.Table) : "{t}に、STRUCT かその配列の列があるかどうか" := Translate.hasStruct t
-reading_noun nwSchemaEndText : "BigQuery が強制しない制約についての文と、実際のテーブルを読んでいないという文" := Translate.schemaEndText
-reading_phrase nwSchemaRest (t : Schema.Table) : "{t}について、列の一覧のほかに外部で確認することの文" := Translate.schemaRest t
-reading_noun nwSchemaListedText : "列を別の項目に並べるときの、入力テーブルの前提の文の続き" := Translate.schemaListedText
-reading_phrase nwInputSchemaText (t : Schema.Table) : "{t}について外部で確認する前提を、列を書き出して述べた文" := Translate.inputSchemaText t
+reading_phrase nwViewDiffers (t : SqlType) : "{t}が、配列か FLOAT64 を含むかどうか" := t.viewDiffers
 reading_noun nwExistingRowsText : "実行の前からある行についてモデルが何を許すかを述べる文" := Translate.existingRowsText
-reading_noun nwExistingColumnsText : "前からあるテーブルの列について、名前と型のほかに確認することの文" := Translate.existingColumnsText
+reading_phrase nwContractAsks (h : String) (r : Option String) (c : Translate.ContractDecl) : "{c}について外部で確認すること（一覧の定数は{h}、実行の後に読むビューは{r}）" := Translate.contractAsks h r c
+reading_phrase nwSizeAsk (k : SizeKind) : "{k}について確認すること" := Translate.sizeAsk k
+reading_phrase nwAsksOf (t : String) : "前提の文{t}が確認するよう求めること" := Verify.asksOf t
+reading_noun nwKnownAsks : "名前の入らない前提の文のそれぞれについて、確認することの一覧" := Verify.knownAsks
 reading_noun nwInputsUnchangedText : "1 つの文が何度も参照する入力の行が、その文の中で変わらないという、前提の文" := Translate.inputsUnchangedText
 reading_noun nwRowsVisibleText : "行を持ち越すテーブルの行と値が、実行するアカウントから隠されていないという、前提の文" := Translate.rowsVisibleText
 reading_noun nwStateBeforeRunText : "実行の前からある行についての前提に添える文" := Translate.stateBeforeRunText
@@ -377,9 +386,6 @@ reading_phrase nwCoveringJson (a : List (String × Digest)) (x : CoveringRow) : 
 reading_phrase nwRunsCoveredJson (i : Verify.Input) (r : Report) : "文ごとに、テーブルが無い実行と在る実行について確立している命題を並べた文書（入力：{i}、報告：{r}）" := Verify.runsCoveredJson i r
 reading_phrase nwInputsUnchangedOf (i : Verify.Input) : "{i}に要る、1 つの文が何度も参照する入力の行がその文の中で変わらないという前提（要らなければ空）" := Verify.inputsUnchangedOf i
 reading_phrase nwRowsVisibleOf (d : Translate.Delivered) : "{d}に要る、行と値が隠されていないという前提（要らなければ空）" := Verify.rowsVisibleOf d
-reading_noun nwJaNestedRequired : "STRUCT の中の REQUIRED の項目についての文の日本語" := Verify.ReportJa.nestedRequiredJa
-reading_noun nwJaStruct : "STRUCT の中の項目についての前提の文の日本語" := Verify.ReportJa.structJa
-reading_noun nwJaExistingRows : "実行の前からある行についての文の日本語" := Verify.ReportJa.existingRowsJa
 reading_noun nwJaExistingSchema : "前からあるテーブルの期待する列についての、日英の定型文" := Verify.ReportJa.existingSchemaTemplate
 reading_noun nwJaExpiry : "期限の付いたテーブルについての、日英の定型文" := Verify.ReportJa.expiryTemplate
 reading_noun nwJaExpiredRows : "期限で消える行がある実行の文脈についての、日英の定型文" := Verify.ReportJa.expiredRowsTemplate

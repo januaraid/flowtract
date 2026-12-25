@@ -134,6 +134,11 @@ To move a project from `v0.1.0-dev.5`, in this order:
 - **Premises to confirm outside** are listed by `translate` and `verify` only where the closure is concerned (the full-refresh request of dbt,
   declared partition expirations), and the report has each of them once. `read` can list more, and says so. In the JSON of `read`, `translate` and `verify` a warning about
   the full-refresh request has a new member `inClosure` (`true` or `false`): whether the model lies in the closure of the target.
+- **The text report of `verify` is shorter.** Of the premises to confirm outside it has only what somebody has to confirm, once, first what
+  concerns this pipeline; the reasons stand in the JSON report, and how to confirm each is a table in `docs/verify-guide.md` 6.2. What a result rests
+  on is listed by title, first what people of the project can look at or decide.
+- **Input tables that are views:** where a declared input has an array or a `FLOAT64` column, you are now asked to confirm that, if it is a view, it shows no
+  NULL array, no array with a NULL element and no -0.0. This was said before only among what a result rests on.
 - **The current date and time:** a goal now has the premise that the statements of a run that use them begin from 2000 to
   2099 (UTC), and in the order of the run. A counterexample with a day before 2000 is refused if the SQL uses the date. It can name
   a time (`times`) and a run that is a full refresh (`refresh`), and it states the value it assumes for a function whose

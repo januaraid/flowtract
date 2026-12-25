@@ -1114,12 +1114,12 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 
 ### 6.2 外部の前提を、何で確かめるか
 
-文の報告は、同じ事実を 1 度だけ、短い文で書く。その項目の名前（かっこの中は、カタログでの名前）から引く。並ぶのは、このパイプラインに当たるものだけである。もとの文の全文は、JSON の `outsidePremises` にある。確かめるのは Flowtract の外で、Flowtract は結果を受け取らない。
+文の報告は、確認することだけを、同じことは 1 度だけ書く。その項目の名前（かっこの中は、カタログでの名前）から引く。並ぶのは、このパイプラインに当たるものだけである。理由などの説明を含む全文は、JSON の `outsidePremises` にある。確かめるのは Flowtract の外で、Flowtract は結果を受け取らない。
 「個別」は、このパイプラインのテーブルや設定を見るもの。「共通」は、実行のしかたを一度決めれば、どのパイプラインでも同じもの。
 
 | 項目 | 確かめること | 確かめ方 | |
 |---|---|---|---|
-| `Input tables`（外部入力テーブルのスキーマ） | 列の名前、型、順序、`REQUIRED`、照合順序が、宣言のとおり。強制されない制約（主キーなど）を付けているなら、データが破っていない | `bq show --format=prettyjson <テーブル>` の出力を宣言と見比べるか、`flowtract import-bq-schema` で作り直して差分を見る。主キーは dbt の `unique`・`not_null`、Dataform の `uniqueKey`・`nonNull` のテスト | 個別 |
+| `Input tables`（外部入力テーブルのスキーマ） | 列の名前、型、順序、`REQUIRED`、照合順序が、宣言のとおり。強制されない制約（主キーなど）を付けているなら、データが破っていない。`REQUIRED` の列が、実行するアカウントに NULL と見えない。**入力がビューなら**、配列が NULL でも NULL の要素を持つものでもなく、`FLOAT64` に -0.0 が無い | `bq show --format=prettyjson <テーブル>` の出力を宣言と見比べるか、`flowtract import-bq-schema` で作り直して差分を見る。主キーは dbt の `unique`・`not_null`、Dataform の `uniqueKey`・`nonNull` のテスト。`type` が `VIEW` なら、ビューの SQL を見る（配列は `IFNULL(列, [])` と `ARRAY_AGG(… IGNORE NULLS)`、-0.0 は `列 + 0.0` で除ける）。`REQUIRED` の列の `policyTags` に、NULL に見せるマスキングが無いことを見る | 個別 |
 | `Existing tables`（既にあるテーブルのスキーマ） | 増分更新のテーブルが、報告に並ぶ列を持ち、作成の文に無い制限を持たない | 同じ `bq show`。最後に作り直した後で、SQL の列や設定を変えていないかを、Git の履歴で見る | 個別 |
 | `Contracts`（外部の処理の契約） | モデルや関数が、契約の条項を守る | 契約に書いた根拠（公式文書の箇所など）を見直す。根拠が文書に無い条項は、そのモデルや関数の管理者に聞く | 個別 |
 | 作成者が明示した前提 | 前提の文のとおり | dbt のテスト、Dataform のアサーション、または 1 回の集計クエリ。データで分からないものは、元のシステムの担当者に聞く | 個別 |
@@ -1141,7 +1141,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | `Tool version`（ツールのバージョン） | 調べていない版でも、形式と送る文が同じ | 報告の警告に出る版の変更履歴を見るか、調べた版を使う | 共通 |
 | `Other writers`（ほかの処理からの書き込み） | 検証したテーブルに、ほかの何も書き込まない | 報告が挙げる、閉包の外のノードの SQL を見る。ほかのプロジェクトや手作業は、テーブルに書ける人とサービスアカウントの一覧と、ジョブの履歴（`INFORMATION_SCHEMA.JOBS` の `destination_table`）で見る | 共通 |
 | `The run`（ノードの実行） | SQL が BigQuery で有効で、全部のノードが、依存の順に成功する。並ぶ `GRANT` などの文も成功する | 前もってなら、ドライラン（`dataform run --dry-run`、`bq query --dry_run`）。後なら、実行の記録 | 共通 |
-| `Statements of the framework`（作成・更新の処理） | フレームワークが送る文が、Flowtract の書いた文と同じ | 信頼するもの。疑うときだけ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 共通 |
+| `Statements of the framework`（作成・更新の処理） | フレームワークが送る文が、Flowtract の書いた文と同じ | ふだんは信頼するもの。**プロジェクトか、使うパッケージに、マテリアライゼーションや、dbt の組み込みのマクロを置き換えるマクロがあるときは、確かめる**（警告 `macro_may_replace_builtin` が挙げるものと、ほかの名前のもの）。ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 個別 |
 
 ## 7. 終了コードと、断られる場合
 

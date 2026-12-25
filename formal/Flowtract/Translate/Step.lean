@@ -1537,7 +1537,10 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
       if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []
-    premiseNodes := Adapter.concernedNodes f.static.report.reading (p.done.map (·.raw))
+    premiseNodes := Adapter.concernedNodes f.static.report.reading (p.done.map (·.raw)) ++
+      match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
+      | [] => []
+      | ns => [(versionPremise, ns)]
 
     notAnalysed := f.static.tr.outside
     fading := p.done.flatMap (·.fading) }

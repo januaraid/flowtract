@@ -122,82 +122,128 @@ theorem mem_requiredNames (t : Schema.Table) (p : List String) : p ∈ requiredN
     · exact .here (t := x.1.type) (List.mem_map.2 ⟨x, List.mem_of_getElem? hx, by simp [hm]⟩)
     · exact .inside (m := x.1.mode) (List.mem_map.2 ⟨x, hx, by simp [ht]⟩) hq
 
-/-- 意味: REQUIRED の場所についての文の、名前と「NULL を持たない」の後に続く部分。 -/
-def requiredText : String :=
-  " is a premise of every proof goal Flowtract generates from this model, taken from the declared mode REQUIRED: confirm that the column of the real table has the mode REQUIRED (an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise), and that no data masking shows the account of the run a NULL in it."
-
-/-- 意味: STRUCT の中の REQUIRED の項目を挙げたときに加える文。 -/
-def nestedRequiredText : String :=
-  " A name with a dot is a field inside a STRUCT, written after the names of the column and of the fields around it: it holds no NULL in any STRUCT that is there, also where the STRUCT is an element of an array; where the STRUCT itself is NULL, nothing is asked of it. Confirm that such a field of the real table has the mode REQUIRED."
-
-/-- What the mode REQUIRED of the declared columns and of the fields inside a STRUCT means for the proofs, in words; empty for
-a table without one in the value model.
-
-意味: 宣言のモード REQUIRED が証明の前提になっている列と STRUCT の中の項目（値のモデルに残るもの）を挙げ、実際のテーブルが
-そのモードを持つことを外部で確認する必要があることを述べた文。そのようなものが無ければ空。 -/
-def requiredStatement (t : Schema.Table) : String :=
-  let names := requiredNames t
-  if names.isEmpty then "" else
-    " That " ++ ", ".intercalate (names.map (".".intercalate ·)) ++
-      (if names.length == 1 then " holds" else " hold") ++ " no NULL" ++ requiredText ++
-      (if names.any (·.length > 1) then nestedRequiredText else "")
-
-/-- 意味: 疑似列、ワイルドカードテーブル、行が期限で消えるテーブルについて、宣言が述べていることの文。どれも無ければ空。 -/
-def pseudoStatement (t : Schema.Table) : String :=
-  (if t.columns.any (·.pseudo) then
-    " The columns marked as pseudo columns are the exception: BigQuery itself gives them to the table, SELECT * leaves them out, and the schema of the real table does not list them. Confirm that the table has them, and that one with the mode REQUIRED here is never NULL, which is always so for _TABLE_SUFFIX of a wildcard table. Nothing else is assumed of their values beyond the type." else "") ++
-  (if t.wildcard then
-    " The name ends with *: the table stands for all tables whose names begin with what is before it, at the moment a query reads it. Its rows are the rows of all of them, a column that one of them lacks is NULL there, and _TABLE_SUFFIX is the rest of the name of the table of the row. BigQuery takes the columns from the newest of these tables: confirm the columns listed here with that one, and that every column, and every field inside a STRUCT, of the mode REQUIRED here is in all of them with that mode. Confirm as well that a column has the same type in every one of these tables that has it, that every REPEATED column listed here is in all of them (the model has no NULL array in the rows of an input), that no view has such a name, and that the tables may be read together with their partitioning and clustering. BigQuery reads all of them for this, also those that a condition on _TABLE_SUFFIX leaves out, and otherwise the query can fail or give NULL for an array." else "") ++
-  match t.expires with
-  | .never => ""
-  | .anyRow =>
-    " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read. Where this table is declared without an expiration, or with a narrower one, the expiration is that of another declaration of the same rows: a wildcard table that stands for this table, or a table that this wildcard table stands for."
-  | .partitions c u ms =>
-    " The table loses rows by age: BigQuery deletes the rows of old partitions, at a time that is not known. Declared is that the table is partitioned by the column " ++ c ++ " by " ++ u.name ++
-      ", in UTC, and that a partition expires " ++ toString ms ++ " milliseconds after its start, the earlier of the two readings of the documentation. The formal model allows that the rows whose partition can have reached that age are gone, also the rows without a value in that column and those outside the years 1960 to 2159, for every place that reads the table different ones; if the declared column is no DATE, DATETIME or TIMESTAMP column of the table, any rows. Confirm that the table has this partitioning, and that its expiration is and was never shorter."
-
-/-- 意味: 入力テーブルのスキーマの前提のうち、列の照合順序についての文。 -/
-def noCollationText : String :=
-  " A column listed without a collation has none, also not through a default collation of its table or dataset."
-
-/-- 意味: STRUCT の列があるときに加える文。項目の名前、型、モード、順序が挙げたとおりであることと、項目に照合順序が無いこと。項目の照合順序は、
-宣言に書く場所が無いので、無いことが前提になる。 -/
-def structText : String :=
-  " The fields inside a STRUCT, at any depth, are exactly the ones listed with it, in this order, with these types and modes. No field inside a STRUCT has a collation, through a default or of its own: a declaration has no place to state one there, and the model compares such texts by their characters."
+mutual
+/-- 意味: 型が、配列か FLOAT64 か、要素か項目にそれを持つこと。保存されたテーブルとビューとで、読める値が違いうる型である。 -/
+def _root_.Flowtract.GoogleSql.Core.SqlType.viewDiffers : SqlType → Bool
+  | .float64 | .array _ => true
+  | .struct fs => anyViewDiffers fs
+  | _ => false
+/-- 意味: STRUCT の項目 `fs` のどれかの型が、`viewDiffers` であること。 -/
+def anyViewDiffers : List (String × SqlType) → Bool
+  | [] => false
+  | f :: fs => f.2.viewDiffers || anyViewDiffers fs
+end
 
 /-- 意味: 宣言に、STRUCT の列（STRUCT の配列を含む）があるか。 -/
 def hasStruct (t : Schema.Table) : Bool :=
   t.columns.any fun c => match c.type with | .struct _ => true | _ => false
 
-/-- 意味: 入力テーブルのスキーマの前提のうち、BigQuery が強制しない制約についての文と、実際のテーブルを読んでいないという文。 -/
-def schemaEndText : String :=
-  " If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them: by the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model. Flowtract read no real table: the schema is the one declared in Lean."
+/-- 意味: どの入力テーブルについても確認すること。列の一覧と、列の照合順序。 -/
+def columnsAsks : List Ask :=
+  [
+    { en := "The table has exactly the columns listed here, in this order, with these types and modes."
+      ja := "表は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。" },
+    { en := "A column listed without a collation has none, also not through a default collation of its table or dataset."
+      ja := "照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" } ]
 
-/-- **What the premise about an input table says beside its columns.** Both forms of it end with this value, so that neither
-can leave out a part of the premise.
+/-- 意味: STRUCT の列があるときに確認すること。 -/
+def structAsk : Ask :=
+  { en := "The fields inside a STRUCT, at any depth, are exactly the ones listed with it, in this order, with these types and modes, and none of them has a collation, through a default or of its own."
+    ja := "STRUCT の中の項目は、どの深さでも、その STRUCT とともに挙げた項目とちょうど同じで、順序、型、モードも挙げたとおりである。どの項目も照合順序を持たない。既定によって付くことも無い。"
+    more := "A declaration has no place to state a collation there, and the model compares such texts by their characters."
+    moreJa := "宣言には、そこに照合順序を書く場所が無く、モデルはその文字列を文字のとおりに比べる。" }
 
-意味: 外部入力テーブルの前提のうち、列の一覧のほかに確認すること。列を別の項目に並べる文（`inputSchemaStatement`）も、列を書き出す文
-（`inputSchemaText`）も、これで終わる。 -/
-def schemaRest (t : Schema.Table) : String :=
-  noCollationText ++ (if hasStruct t then structText else "") ++ requiredStatement t ++ pseudoStatement t ++ schemaEndText
+/-- 意味: REQUIRED の列か項目があるときに確認すること。`names` は、その名前の一覧。 -/
+def requiredAsk (names : String) : Ask :=
+  { en := "What is listed with the mode REQUIRED has this mode in the real table, and holds no NULL, also as the account of the run sees it: no data masking shows it a NULL."
+    ja := "モードを REQUIRED と挙げたものは、実際の表でもそのモードであり、NULL を持たない。実行するアカウントに見えるものとしても、そうである（データマスキングが、NULL に見せない）。"
+    more := "This is a premise of every proof goal Flowtract generates from this model, for: " ++ names ++ ". REQUIRED is an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise."
+    moreJa := "これは、Flowtract がこのモデルから生成するどの証明目標にも入る前提である。対象：" ++ names ++ "。REQUIRED は BigQuery が強制する制約である。PRIMARY KEY のような、強制されない制約は、この前提にならない。" }
 
-/-- 意味: 列を別の項目に並べる文で、テーブルの名前の後に続く部分。 -/
-def schemaListedText : String :=
-  " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes."
+/-- 意味: STRUCT の中に REQUIRED の項目があるときに、加えて確認すること。 -/
+def nestedRequiredAsk : Ask :=
+  { en := "A REQUIRED field inside a STRUCT holds no NULL in any STRUCT that is there, also where the STRUCT is an element of an array; where the STRUCT itself is NULL, nothing is asked of the field."
+    ja := "STRUCT の中の REQUIRED の項目は、存在するどの STRUCT でも NULL を持たない。配列の要素の STRUCT でも同じである。STRUCT そのものが NULL の場合、その項目については何も求めない。"
+    more := "Its name is written after the names of the column and of the fields around it, with dots."
+    moreJa := "その名前は、それを囲む列と項目の名前の後に、点でつないで書いている。" }
 
-/-- The premise stated for one external input table, where a document lists the columns beside it.
+/-- A stored table cannot hold these values; a view can show them, and the proofs take the rows of every input to have none.
+
+意味: 配列か FLOAT64 の列があるときに確認すること。保存されたテーブルでは、いつも成り立つ。 -/
+def viewInputAsk : Ask :=
+  { en := "If the table is in fact a view, no array in its rows is NULL or has a NULL element, and no FLOAT64 value in them is -0.0."
+    ja := "表が実際にはビューであるなら、その行のどの配列も、NULL でなく、NULL の要素を持たない。また、どの FLOAT64 の値も -0.0 でない。"
+    more := "The proofs use this of every input. BigQuery stores none of these in a table, so of a table nothing has to be looked at."
+    moreJa := "証明は、どの入力についてもこれを使う。BigQuery は、テーブルにこれらを保存しない。だから、テーブルなら、何も確かめなくてよい。" }
+
+/-- 意味: 疑似列があるときに確認すること。 -/
+def pseudoAsk : Ask :=
+  { en := "The table has the columns marked as pseudo columns, though the schema of the real table does not list them, and one with the mode REQUIRED is never NULL (which is always so for _TABLE_SUFFIX of a wildcard table)."
+    ja := "疑似列と書いた列は、実際の表のスキーマには載っていないが、その表はそれらの列を持つ。モードが REQUIRED のものは NULL にならない（ワイルドカードテーブルの _TABLE_SUFFIX は、常に NULL にならない）。"
+    more := "BigQuery itself gives them to the table, and SELECT * leaves them out. Nothing else is assumed of their values beyond the type."
+    moreJa := "BigQuery 自身が表に与える列で、SELECT * には現れない。その値については、型のほかに何も仮定していない。" }
+
+/-- 意味: ワイルドカードテーブルについて確認すること。 -/
+def wildcardAsks : List Ask :=
+  [
+    { en := "Where the name ends with *: the columns listed are those of the newest of the tables whose names begin with what is before it, and every column, and every field inside a STRUCT, of the mode REQUIRED is in all of these tables with that mode."
+      ja := "名前が * で終わるなら、ここに挙げた列は、* の前の部分で名前が始まる表のうち、最も新しいものの列である。モードが REQUIRED の列と、STRUCT の中の REQUIRED の項目は、すべての表に同じモードで有る。"
+      more := "The table stands for all of these tables, at the moment a query reads it. Its rows are the rows of all of them, a column that one of them lacks is NULL there, and _TABLE_SUFFIX is the rest of the name of the table of the row. BigQuery takes the columns from the newest one."
+      moreJa := "この表は、問い合わせが読む時点での、これらの表のすべてを表す。行はそのすべての表の行であり、ある表に無い列は、その表の行では NULL である。_TABLE_SUFFIX は、行のある表の名前の残りの部分である。BigQuery は、列をそのうち最も新しい表から取る。" },
+    { en := "Where the name ends with *: a column has the same type in every one of these tables that has it, every REPEATED column is in all of them, no view has such a name, and the tables may be read together with their partitioning and clustering."
+      ja := "名前が * で終わるなら、列の型は、その列を持つどの表でも同じであり、REPEATED の列はすべての表に有り、そのような名前のビューは無く、表の分割とクラスタリングは、一緒に読めるものである。"
+      more := "BigQuery reads all of them for this, also those that a condition on _TABLE_SUFFIX leaves out, and otherwise the query can fail or give NULL for an array, which the model has in no row of an input."
+      moreJa := "BigQuery は、_TABLE_SUFFIX の条件で外れる表も含めて、これを見る。そうでなければ、問い合わせが失敗したり、配列が NULL になったりすることがある。モデルでは、入力の行に NULL の配列は無い。" } ]
+
+/-- 意味: どの行が期限で消えていてもよいと宣言したテーブルについて確認すること。 -/
+def anyRowAsk : Ask :=
+  { en := "Where the name of a table that loses rows by age ends with *, at least one of the tables is there at every read."
+    ja := "期限で行の消える表の名前が * で終わるなら、どの読み取りの時点にも、名前の合う表が少なくとも 1 つ有る。"
+    more := "BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of the rows of this table are gone, for every place that reads the table different ones; nothing is assumed of the number of days. Where this table is declared without an expiration, or with a narrower one, the expiration is that of another declaration of the same rows: a wildcard table that stands for this table, or a table that this wildcard table stands for."
+    moreJa := "BigQuery は、古いパーティションの行を、名前が * で終わるなら名前の合う古い表も、いつとは分からない時点で消す。形式モデルは、この表のどの行が消えていることも許し、消えている行は、表を読む場所ごとに違ってよい。日数については何も仮定していない。この表の宣言に期限が無いか、もっと狭い期限が書かれているなら、期限は、同じ行についての別の宣言のものである。別の宣言とは、この表を含むワイルドカードテーブルか、このワイルドカードテーブルが含む表である。" }
+
+/-- 意味: 分割の列と期限を宣言したテーブルについて確認すること。`table` は表、`column` は分割の列、`unit` は単位、`ms` は期限のミリ秒の数。 -/
+def agingAsk (table column unit ms : String) : Ask :=
+  { en := "The table " ++ table ++ " is partitioned by the column " ++ column ++ " by " ++ unit ++ ", in UTC, and its partition expiration is and was never shorter than " ++ ms ++ " milliseconds."
+    ja := "表 " ++ table ++ " は、列 " ++ column ++ " の値を UTC の " ++ unit ++ " で区切って分割され、パーティションの期限は、これまでも今も " ++ ms ++ " ミリ秒より短くない。"
+    more := "BigQuery deletes the rows of old partitions, at a time that is not known; a partition is taken to expire that long after its start, the earlier of the two readings of the documentation. The formal model allows that the rows whose partition can have reached that age are gone, also the rows without a value in that column and those outside the years 1960 to 2159, for every place that reads the table different ones; if the declared column is no DATE, DATETIME or TIMESTAMP column of the table, any rows."
+    moreJa := "BigQuery は、古いパーティションの行を、いつとは分からない時点で消す。パーティションは、始まりからその時間で期限が切れるものとする（公式の文書の 2 通りの読み方のうち、早いほう）。形式モデルは、パーティションがその古さに達しうる行と、その列に値の無い行と、1960 年から 2159 年までの外の行が消えていることを許し、消えている行は、表を読む場所ごとに違ってよい。宣言した列が、この表の DATE、DATETIME、TIMESTAMP の列でなければ、どの行が消えていることも許す。" }
+
+/-- 意味: BigQuery が強制しない制約について確認すること。 -/
+def unenforcedAsk : Ask :=
+  { en := "If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them."
+    ja := "実際の表が BigQuery の強制しない制約（PRIMARY KEY、FOREIGN KEY）を宣言している場合、そのデータはそれらに違反しない。"
+    more := "By the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model. Flowtract read no real table: the schema is the one declared in Lean."
+    moreJa := "BigQuery の文書によれば、それらに違反するデータに対する問合せは誤った結果を返し得るが、それは形式モデルの外である。Flowtract は実際の表を読んでいない。スキーマは Lean で宣言されたものである。" }
+
+/-- 意味: 疑似列、ワイルドカードテーブル、行が期限で消えるテーブルについて、確認すること。どれも無ければ空。 -/
+def specialAsks (t : Schema.Table) : List Ask :=
+  (if t.columns.any (·.pseudo) then [pseudoAsk] else []) ++ (if t.wildcard then wildcardAsks else []) ++
+  match t.expires with
+  | .never => []
+  | .anyRow => [anyRowAsk]
+  | .partitions c u ms => [agingAsk t.table c u.name (toString ms)]
+
+/-- **What has to be confirmed of one external input table**, beside its columns.
+
+意味: 外部入力テーブル 1 つについて、外部で確認すること。列の一覧は、文書の別の項目に並ぶ。REQUIRED についてのことは、証明の前提になっている列と項目
+（`requiredNames`）があるときに、ビューについてのことは、モデルの列に配列か FLOAT64 があるときに挙げる。 -/
+def schemaAsks (t : Schema.Table) : List Ask :=
+  let names := requiredNames t
+  columnsAsks ++ (if hasStruct t then [structAsk] else []) ++
+    (if names.isEmpty then [] else requiredAsk (", ".intercalate (names.map (".".intercalate ·))) :: (if names.any (·.length > 1) then [nestedRequiredAsk] else [])) ++
+    (if (modelColumns t).any (·.2.viewDiffers) then [viewInputAsk] else []) ++ specialAsks t ++ [unenforcedAsk]
+
+/-- 意味: 入力テーブルの前提の文の、書き出し。 -/
+def schemaLead (table : String) : String := "The table " ++ table ++ " of the environment in which the pipeline runs: "
+
+/-- 意味: `schemaLead` の日本語。 -/
+def schemaLeadJa (table : String) : String := "パイプラインが実行される環境の表 " ++ table ++ " について。"
+
+/-- The premise stated for one external input table. A document lists the columns beside it.
 
 意味: 外部入力テーブル 1 つについての、外部で確認する前提の文。列は、文書の別の項目に並ぶ。 -/
-def inputSchemaStatement (t : Schema.Table) : String := "The table " ++ t.table ++ schemaListedText ++ schemaRest t
-
-/-- The same premise with the columns written out, for a report that is only text.
-
-意味: 外部入力テーブル 1 つについての、外部で確認する前提を、列を書き出して述べた文。どの列が何であると期待しているかを、
-名前、型（STRUCT の中の項目とそのモードまで）、モード、照合順序で並べる。 -/
-def inputSchemaText (t : Schema.Table) : String :=
-  "The table " ++ t.table ++
-    " of the environment in which the pipeline runs has exactly these columns, in this order: " ++
-    ", ".intercalate (t.columns.map (·.text)) ++ "." ++ schemaRest t
+def inputSchemaStatement (t : Schema.Table) : String := schemaLead t.table ++ Ask.full (schemaAsks t)
 
 /-- What the model lets the rows of an existing table hold; the statements that write the table may be stricter.
 
@@ -205,18 +251,57 @@ def inputSchemaText (t : Schema.Table) : String :=
 def existingRowsText : String :=
   "The model lets a row that is there before the run hold NULL in every column that is not an array, and a text or BYTES value of any length, also where the statements that write the table demand NOT NULL or a length. An array of such a row is taken to be not NULL and to have no NULL element, as BigQuery documents it of stored tables. A proof that needs more of these rows needs it as a stated assumption about the table."
 
-/-- What is expected of the columns of an existing table beside their names and types.
+/-- 意味: `existingRowsText` の日本語。 -/
+def existingRowsJa : String :=
+  "モデルは、実行の前からある行について、配列でないどの列にも NULL を、文字列と BYTES の値にはどんな長さも許す。表に書き込む文が NOT NULL や長さを求めるところでも、そうである。そのような行の配列は、NULL でなく、NULL の要素も持たないものとする。保存された表について BigQuery の文書が述べるとおりである。これらの行についてそれより多くを必要とする証明には、その表についての前提を明示する必要がある。"
 
-意味: 前からあるテーブルの列について、名前と型のほかに確かめることを述べる文。 -/
-def existingColumnsText : String :=
-  "This is what the SQL of the node makes; the real table was not looked at. Every column is NULLABLE, and an array is REPEATED; no column has a length, a precision or a scale of its own. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more. Excepted are the limits that the statements creating the table write: where there are any, a further premise of this report lists them. " ++ existingRowsText
+/-- 意味: 実行の前からあるテーブルの列について、外部で確認すること。 -/
+def existingAsks : List Ask :=
+  [
+    { en := "If the table is there before the run, it is a table with exactly the columns listed here, in this order."
+      ja := "表が実行の前に在るなら、それは、ちょうどここに挙げた列を、この順序で持つ表である。"
+      more := "This is what the SQL of the node makes; the real table was not looked at."
+      moreJa := "これは、ノードの SQL が作る列である。実際の表は見ていない。" },
+    { en := "Every column of it is NULLABLE, an array is REPEATED, and no column has a length, a precision or a scale of its own, except for the limits that the statements creating the table write."
+      ja := "その列はどれも NULL を許し（NULLABLE）、配列の列は REPEATED である。長さ、精度、位取りの制限を持つ列は無い。ただし、表を作る文が書く制限は除く。"
+      more := "Where there are such limits, a further premise of this report lists them. " ++ existingRowsText
+      moreJa := "そのような制限があれば、この報告の別の前提が挙げる。" ++ existingRowsJa },
+    { en := "No column of it, and no field inside a STRUCT, has a collation."
+      ja := "その列にも、STRUCT の中の項目にも、照合順序（collation）を持つものは無い。"
+      more := "A table keeps the one it was made with, also when its dataset has no default collation any more."
+      moreJa := "表は、データセットの既定の照合順序が後で外されても、作られたときの照合順序を持ち続ける。" } ]
+
+/-- 意味: 前からあるテーブルの前提の文の、書き出し。`columns` は、期待する列の一覧。 -/
+def existingLead (table columns : String) : String := "The table " ++ table ++ ", with the columns " ++ columns ++ ": "
+
+/-- 意味: `existingLead` の日本語。 -/
+def existingLeadJa (table columns : String) : String := "表 " ++ table ++ "（列は " ++ columns ++ "）について。"
+
+/-- 意味: `inputsUnchangedText` が、外部で確認するよう求めること。 -/
+def inputsUnchangedAsks : List Ask :=
+  [
+    { en := "Each input listed here is a table BigQuery stores, or at least does not change while one statement runs (an external table over files can, and so can a view whose rows differ from one evaluation to the next)."
+      ja := "ここに挙げた入力は、どれも、BigQuery が保存するテーブルであるか、少なくとも 1 つの文を実行する間は変わらない（ファイルの上の外部テーブルや、評価のたびに行が変わるビューは、変わることがある）。"
+      more := "One statement refers to each of them more than once, a view of the pipeline counted with what it refers to, and the model gives all references of one statement the same rows. Between two statements of a run the rows may change; the model covers that, and nothing is asked here."
+      moreJa := "1 つの文が、そのどれも 2 度以上参照する。パイプラインのビューは、それが参照するものを数える。モデルでは、1 つの文のどの参照にも、同じ行が見える。実行の文と文の間では、行が変わってよい。モデルはその場合を含むので、ここでは何も求めない。" } ]
 
 /-- The premise about an input that one statement refers to several times. Between two statements the content may be another one; inside one statement the model has
 one content. BigQuery reads a table it stores as of one moment; of an external table the documents do not say so. Whether an input is one, the artifact does not say.
 
 意味: 1 つの文が何度も参照する外部の入力の行が、その文の中では同じであるという、外部で確認する前提の文。文と文の間では、変わってよい。 -/
-def inputsUnchangedText : String :=
-  "One statement refers to each external input listed here more than once, a view of the pipeline counted with what it refers to. The model gives all references of one statement the same rows, as BigQuery does for a table it stores. Confirm that each of them is such a table, or at least does not change while one statement runs: the references of one statement can find different rows in an external table over files, and in a view whose rows differ from one evaluation to the next. Between two statements of a run the rows may change; the model covers that, and nothing is asked here."
+def inputsUnchangedText : String := Ask.full inputsUnchangedAsks
+
+/-- 意味: `rowsVisibleText` が、外部で確認するよう求めること。 -/
+def rowsVisibleAsks : List Ask :=
+  [
+    { en := "The account that runs the pipeline sees every row of each table listed here with its real values: no row access policy hides a row of it from this account, and no data masking changes a value."
+      ja := "パイプラインを実行するアカウントに、ここに挙げたどのテーブルも、すべての行が、本当の値で見える。行アクセスポリシーがこのアカウントから行を隠すことも、データマスキングが値を変えることも無い。"
+      more := "These tables keep their rows between runs, so such a rule can be on them, while a table that is replaced loses its row access policies. A later statement that reads the table would silently work on fewer rows or on other values than the pipeline wrote."
+      moreJa := "これらのテーブルは、行を次の実行に持ち越すので、そのような規則が付いていることがある（作り直されるテーブルからは、行アクセスポリシーが外れる）。規則があると、テーブルを後から読む文は、エラーにならずに、パイプラインが書いたものより少ない行や、違う値の上で働く。" },
+    { en := "The same holds of a table of the pipeline that is replaced, if a policy or masking of its columns set outside the project stays on it."
+      ja := "作り直されるパイプラインのテーブルに、プロジェクトの外で列のポリシーかマスキングを設定していて、それが残るなら、そのテーブルについても同じである。"
+      more := "Of an external input the model has what this account gets to see, which may be other rows for every statement. What a reader of the target table with fewer rights sees is no subject of this report."
+      moreJa := "外部の入力テーブルの、モデルでの内容は、このアカウントに見えるものであり、文ごとに違う行であってよい。権限の少ない利用者が対象のテーブルを読んだときに何が見えるかは、この報告の対象ではない。" } ]
 
 /-- **What the content of a table is, where access rules hide rows or values.** In the model it is what the account of the run gets to see. For
 an external input this is a matter of meaning and needs no premise. For a table the pipeline itself wrote it is one: the model gives a later
@@ -224,8 +309,7 @@ statement the rows that were written. BigQuery drops the row access policies of 
 
 意味: 行を持ち越すテーブルの行と値が、実行するアカウントから隠されていないという、外部で確認する前提の文。モデルでは、テーブルの内容は、実行するアカウントに見えるものである。
 後の文は、パイプラインが書いた行をそのまま読む。 -/
-def rowsVisibleText : String :=
-  "The account that runs the pipeline sees every row of each table listed here, with its real values: no row access policy hides a row of it from this account, and no data masking changes a value. These tables keep their rows between runs, so such a rule can be on them, while a table that is replaced loses its row access policies. A policy or masking of columns, set outside the project on a table that is replaced, is meant too, if it stays. A later statement that reads the table would silently work on fewer rows or on other values than the pipeline wrote. Of an external input the model has what this account gets to see, which may be other rows for every statement. What a reader of the target table with fewer rights sees is no subject of this report."
+def rowsVisibleText : String := Ask.full rowsVisibleAsks
 
 /-- What an assumption about a table that keeps its content is about.
 
@@ -261,43 +345,113 @@ def viewRowsText : String :=
 def settledViewScope : String :=
   "The target is a logical view over tables of the pipeline, or a materialized view. What is verified is the view's own query, evaluated once after one run of the dependency closure built the tables of the pipeline it reads: the rows it yields then, for every input that satisfies the premises. That the view is read so is listed as an outside premise; the external inputs it reads itself may have changed since that run; for a materialized view that may answer with older rows, the premise is about the contents of the base tables one answer rests on, whatever their moments. Who reads it, and when, may differ from the run: a value such as SESSION_USER in the view is that of the reader. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops, and expressions of the view on rows that a filter or a join of the reader drops, for example on a row of a LEFT JOIN filled with NULL although it has a partner). Not verified either: what the view shows while the tables are being rebuilt, and that the rows of a materialized view are the latest." ++ viewRowsText
 
+/-- 意味: `viewReadingPremise` が、外部で確認するよう求めること。 -/
+def viewReadingAsks : List Ask :=
+  [
+    { en := "The view is read after the tables of the pipeline it depends on were built, while they hold what one run of the dependency closure left."
+      ja := "ビューは、それが依存するパイプラインの表が作られた後、その表が、依存閉包の 1 回の実行が残した内容を持つ間に読まれる。"
+      more := "An external input that the view itself reads may hold other rows than during that run: the reading by the reader of the view is one of the readings listed in this report, and has the plain name only where no other statement reads the input. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run - all but the default time zone, which a premise of its own fixes where the view uses it -, and so may the result of an external function."
+      moreJa := "ビュー自身が読む外部の入力テーブルは、その実行の間と違う行を持っていてよい。ビューを読む側の読み取りも、この報告が並べる読み取りの 1 つであり、テーブル名だけの名前を持つのは、ほかにその入力を読む文が無いときに限る。読む時刻、読む利用者、そのほか、結果が引数だけで決まらないもの（SESSION_USER、名前で指定したタイムゾーンの規則、Cloud KMS の鍵など）は、読むときのものであり、実行のときと違ってよい。外部の関数の結果も同じである。ただし、既定のタイムゾーンは別で、ビューがそれを使うときは、別の前提が UTC と定める。" } ]
+
 /-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
-def viewReadingPremise : String :=
-  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left. An external input that the view itself reads may hold other rows than during that run: the reading by the reader of the view is one of the readings listed in this report, and has the plain name only where no other statement reads the input. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run - all but the default time zone, which a premise of its own fixes where the view uses it -, and so may the result of an external function."
+def viewReadingPremise : String := Ask.full viewReadingAsks
+
+/-- 意味: `materializedReadingPremise` が、外部で確認するよう求めること。 -/
+def materializedReadingAsks : List Ask :=
+  [
+    { en := "The view is read after the tables of the pipeline it depends on were built, while they hold what one run of the dependency closure left."
+      ja := "ビューは、それが依存するパイプラインの表が作られた後、その表が、依存閉包の 1 回の実行が残した内容を持つ間に読まれる。"
+      more := "The target is a materialized view; what is verified are the rows of its query at that reading. An external input it reads itself may hold other rows than during that run. The time of reading, the user who reads and the results of external functions may differ from the run."
+      moreJa := "対象はマテリアライズドビューであり、検証するのは、そのように読んだときの、問い合わせの結果の行である。このビューが直接読む外部の入力の表は、その実行の間と違う行を持っていてよい。読む時刻、読む利用者、外部の関数の結果は、実行のときと違ってよい。" },
+    { en := "No table the view reads was deleted or replaced since the view was created, by whoever writes it."
+      ja := "このビューが読むどの表も、ビューを作った後に、書くのが誰であっても、消されても置き換えられてもいない。"
+      more := "BigQuery then refuses every read until the view is created again."
+      moreJa := "そうなると BigQuery は、ビューが作り直されるまで、どの読み取りも断る。" } ]
 
 /-- 意味: 対象が、いつも最新の行を返すマテリアライズドビューであるとき、外部で確認する前提の文。 -/
-def materializedReadingPremise : String :=
-  "The target is a materialized view. What is verified are the rows of its query when it is read after a run: the tables of the pipeline it depends on then hold what one run of the dependency closure left. An external input it reads itself may hold other rows than during that run. The time of reading, the user who reads and the results of external functions may differ from the run. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again."
+def materializedReadingPremise : String := Ask.full materializedReadingAsks
+
+/-- 意味: `staleReadingPremise` が、外部で確認するよう求めること。 -/
+def staleReadingAsks : List Ask :=
+  [
+    { en := "The contents one answer of the view rests on have the declared schemas and satisfy the stated assumptions, also where they are older than the base tables, come from different moments or lack rows just streamed in."
+      ja := "ビューの 1 回の答えのもとになった内容は、もとの表より古くても、違う時点のものを含んでいても、書き込まれたばかりの行が欠けていても、宣言したスキーマと明示した前提を満たす。"
+      more := "By the documentation of BigQuery an answer is what a refresh stored, or that combined with later changes, and either may lag behind the base tables within the declared interval. It need not show the base tables as they were at one moment: several base tables, and the partitions of a partitioned view, can contribute contents of different moments, and rows streamed into a base table can be missing. What is verified are the rows of the query on the contents one answer rests on, whichever these are. The time of reading, the user who reads and the results of external functions may differ from the run."
+      moreJa := "BigQuery の文書によれば、答えは、更新が保存した行か、それに後の変更を合わせたもので、どちらも、宣言した期間の範囲で、もとの表より遅れることがある。ある 1 つの時点のもとの表を示すとは限らない。もとの表が複数あれば表ごとに、ビューが分割されていればパーティションごとに、違う時点の内容から作られることがあり、ストリーミングで書き込まれた行が欠けることがある。検証するのは、1 回の答えのもとになった内容が何であれ、その内容での問い合わせの結果の行である。読む時刻、読む利用者、外部の関数の結果は、実行のときと違ってよい。" },
+    { en := "Where an assumption about several rows or tables is stated (a key that exists in another table, a total), the view has no max_staleness, or nobody relies on this result: such an assumption can fail on contents of different moments."
+      ja := "複数の行やテーブルにわたる前提（別のテーブルにキーがあること、合計など）が明示されているなら、max_staleness を設定しないか、この結果に頼らない。そのような前提は、違う時点の内容では成り立たないことがある。"
+      more := "An assumption about single rows that is true at every moment holds of such contents."
+      moreJa := "1 行ごとの前提で、どの時点でも成り立つものは、この内容についても成り立つ。" },
+    { en := "Where the view reads a table of the pipeline, its content was left by a complete run of the present SQL on inputs that satisfy the stated premises (after a change of the SQL: once no answer can rest on an earlier content)."
+      ja := "ビューがパイプラインの表を読むなら、その内容は、明示した前提を満たす入力での、いまの SQL の、最後まで終わった 1 回の実行が残したものである（SQL を変えた後は、それより前の内容にもとづく答えがもう無くなってからのこと）。" },
+    { en := "The view does not stay without a refresh for more than three days: a query on it can then fail."
+      ja := "ビューが、3 日を超えて更新されないままにならない。そうなると、問い合わせが失敗することがある。" },
+    { en := "No table the view reads was deleted or replaced since the view was created, by whoever writes it."
+      ja := "このビューが読むどの表も、ビューを作った後に、書くのが誰であっても、消されても置き換えられてもいない。"
+      more := "BigQuery then refuses every read until the view is created again."
+      moreJa := "そうなると BigQuery は、ビューが作り直されるまで、どの読み取りも断る。" } ]
 
 /-- What the documentation of BigQuery permits for `max_staleness` is wider than "the result of the last refresh", and the premise covers all of it.
 
 意味: 対象が、もとのテーブルより古い行を返してよいマテリアライズドビューであるとき、外部で確認する前提の文。1 回の答えは、公式文書が許すどの内容にもとづいてもよい。 -/
-def staleReadingPremise : String :=
-  "The materialized view may answer with rows older than its base tables. By the documentation of BigQuery an answer is what a refresh stored, or that combined with later changes, and either may lag behind the base tables within the declared interval. It need not show the base tables as they were at one moment: several base tables, and the partitions of a partitioned view, can contribute contents of different moments, and rows streamed into a base table can be missing. What is verified are the rows of the query on the contents one answer rests on, whichever these are. The time of reading, the user who reads and the results of external functions may differ from the run. To be confirmed: these contents have the declared schemas and satisfy the stated assumptions, also where they come from different moments or lack streamed rows; and where the view reads a table of the pipeline, its content was left by a complete run of the present SQL on inputs that satisfy the stated premises (after a change of the SQL: once no answer can rest on an earlier content). An assumption about single rows that is true at every moment holds of such contents. An assumption about several rows or tables (a key that exists in another table, a total) can fail on contents of different moments: where one is stated, set no max_staleness, or do not rely on this result. A view that was not refreshed for more than three days can make a query on it fail. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again."
+def staleReadingPremise : String := Ask.full staleReadingAsks
+
+/-- 意味: `zoneReadingPremise` が、外部で確認するよう求めること。 -/
+def zoneReadingAsks : List Ask :=
+  [
+    { en := "Every query that reads the target view, and for a materialized view every refresh whose rows an answer can rest on, earlier ones included, runs or ran with the default time zone UTC as well: neither the project it runs in nor its organization has the option default_time_zone with another zone, and nobody sets another one for its job, session or script (SET @@time_zone)."
+      ja := "対象のビューを読むどのクエリも、マテリアライズドビューでは、答えのもとになりうる行を保存したどの更新も（前に行われたものを含む）、既定のタイムゾーンが UTC の環境で実行する。つまり、それを実行するプロジェクトにも組織にも別の既定（オプション default_time_zone）が無く、そのジョブ、セッション、スクリプトでも、別の既定を設定しない（SET @@time_zone）。"
+      more := "The value of the view depends, or may depend, on the default time zone, and that default is the one of the statement that reads the view, not of the statement that created it. For a reader with another default nothing is proved. A view whose SQL names the time zone needs no such premise."
+      moreJa := "ビューの値は、既定のタイムゾーンによるか、よりうる。その既定は、ビューを作った文のものではなく、ビューを読む文のものである。別の既定で読む人については、何も証明していない。SQL がタイムゾーンを書いているビューには、この前提は要らない。" } ]
 
 /-- The reader of a view runs a statement of their own, possibly in another project and with a session of their own. What default time zone it has cannot be
 known from the artifacts, and the model evaluates the view in UTC.
 
 意味: 対象のビューの値が既定のタイムゾーンによりうるとき、ビューを読む側について、外部で確認する前提の文。 -/
-def zoneReadingPremise : String :=
-  "The target is a view, and its value depends, or may depend, on the default time zone. That default is the one of the statement that reads the view, not of the statement that created it. Every query that reads the view, and for a materialized view every refresh whose rows an answer can rest on, earlier ones included, runs or ran with the default time zone UTC as well: neither the project it runs in nor its organization has the option default_time_zone with another zone, and nobody sets another one for its job, session or script (SET @@time_zone). For a reader with another default nothing is proved. A view whose SQL names the time zone needs no such premise."
+def zoneReadingPremise : String := Ask.full zoneReadingAsks
 
 /-- 意味: 対象のビューを読む時点についての前提の文のすべて。`targetPremise` は、このどれかを答える。 -/
 def readingTexts : List String := [viewReadingPremise, materializedReadingPremise, staleReadingPremise]
 
+/-- 意味: `operationPremise` が、外部で確認するよう求めること。 -/
+def operationAsks : List Ask :=
+  [
+    { en := "The framework sends the SQL of this operation as it stands in the artifact, as one job."
+      ja := "フレームワークは、この操作の、成果物にある SQL を、そのまま 1 つのジョブとして送る。" },
+    { en := "Under the name of a table that the operation creates or drops there is no logical view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop."
+      ja := "操作が作るか消す表の名前に、論理ビューや、CREATE OR REPLACE TABLE で置き換えられず、DROP TABLE で消せないほかのものが無い。" },
+    { en := "No view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation."
+      ja := "依存閉包が読むビュー、外部テーブル、宣言されたほかの入力が、操作の書く表の行を見せない（操作を待ってから読むものを除く）。"
+      more := "Flowtract compares only names and wildcards."
+      moreJa := "Flowtract が比べるのは、名前とワイルドカードだけである。" },
+    { en := "A table that the operation leaves with an expiration time (expiration_timestamp) is still there when the last node of the closure that depends on it reads it."
+      ja := "操作がテーブルの期限（expiration_timestamp）を付けて残す表が、それに依存する閉包の最後のノードが読むときまで残っている。"
+      more := "An expiration of partitions that the statements set is no such premise: in the model any row of that table can be gone, wherever it is read. Of a declared table that the operation leaves beside a table of its own name nothing is assumed for the time before the run: it is no input of the model, its declared columns were compared with the columns that the operation makes, by name, type and order, and no node of the closure reads what it held before."
+      moreJa := "文が設定する分割の期限は、この前提に入らない。モデルでは、その表のどの行も、読むどの場所でも、消えていてよい。操作が自分の名前のほかに残す、宣言された表については、実行の前のことを何も仮定しない。モデルの入力ではなく、宣言した列は、操作が作る列と、名前・型・順序を比べてある。前にあった内容を読むノードは、閉包に無い。" } ]
+
 /-- The premise stated for the SQL of an operation of the closure.
 
 意味: 閉包の中の操作について、外部で確認する前提の文。 -/
-def operationPremise : String :=
-  "The SQL of this operation is part of the model. Four things about it are not checked. First: the framework sends the SQL as it stands in the artifact, as one job. Second: under the name of a table that the operation creates or drops there is no logical view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop. Third: no view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation; Flowtract compares only names and wildcards. Fourth: a table that the operation leaves with an expiration time (expiration_timestamp) is still there when the last node of the closure that depends on it reads it. An expiration of partitions that the statements set is no such premise: in the model any row of that table can be gone, wherever it is read. Of a declared table that the operation leaves beside a table of its own name nothing is assumed for the time before the run: it is no input of the model, its declared columns were compared with the columns that the operation makes, by name, type and order, and no node of the closure reads what it held before."
+def operationPremise : String := Ask.full operationAsks
 
-/-- 意味: `operationPremise` のうち、人が確かめることだけを、短く述べた文。文の報告が使う。 -/
-def operationShort : String :=
-  "the framework sends the SQL of this operation as it stands in the artifact, as one job; under the name of a table it creates or drops there is no view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop; no view, external table or declared input the closure reads shows rows of a table it writes, unless the reader waits for the operation; a table it leaves with an expiration_timestamp is still there when the last node of the closure that depends on it reads it."
+/-- 意味: `versionPremise` が、外部で確認するよう求めること。 -/
+def versionAsks : List Ask :=
+  [
+    { en := "The point in time of FOR SYSTEM_TIME AS OF can be computed, is not NULL, does not lie in the future and lies inside the time travel window of the table."
+      ja := "FOR SYSTEM_TIME AS OF の時点は、計算でき、NULL でも未来でもなく、テーブルのタイムトラベルの期間の中にある。"
+      more := "The SQL reads a table as it was at that time. In the model such a version is an input table of its own, named after the table with @past, and with the microseconds since 1970-01-01 00:00:00 UTC where the point in time is written as a constant that the model can compute. The rows of a version named with @past only are those of the moment at which the one statement of the run that reads it is run."
+      moreJa := "SQL は、テーブルを、その時点の内容で読む。モデルでは、そのような版を、別の入力テーブルとする。名前は、テーブルの名前に @past を付けたもので、時点が、モデルが計算できる定数で書かれていれば、1970-01-01 00:00:00 UTC からのマイクロ秒も付く。@past だけが付いた版の行は、それを読むただ 1 つの文を実行する時点のものである。" },
+    { en := "What is read was a table at that time, not a view, with the columns declared for the version."
+      ja := "読まれるものは、その時点に、ビューではなくテーブルであり、版について宣言した列を持っていた。"
+      more := "The model states no relation between the rows of a version and the rows the table holds during the run, and nothing that is assumed of the table is assumed of a version of it."
+      moreJa := "版の行と、実行の間のテーブルの行との関係は、モデルは何も述べない。テーブルについての前提は、その版の前提にはならない。" },
+    { en := "Where the point in time is a text without a time zone (a time of America/Los_Angeles, unless SET @@time_zone stands before it in the script), neither the project nor its organization has the option default_time_zone set."
+      ja := "時点がタイムゾーンの無い文字列で書かれているなら（スクリプトのその前に SET @@time_zone が無ければ、America/Los_Angeles の時刻になる）、プロジェクトにも組織にも、オプション default_time_zone が設定されていない。"
+      more := "The documentation does not say whether this option changes the default of this clause too."
+      moreJa := "このオプションがこの句の既定も変えるかどうかを、文書は述べていない。" } ]
 
 /-- 意味: SQL がテーブルを過去の時点の内容で読むときの、外部で確認する前提の文。 -/
-def versionPremise : String :=
-  "The SQL reads a table as it was at an earlier point in time (FOR SYSTEM_TIME AS OF). In the model such a version is an input table of its own, named after the table with @past, and with the microseconds since 1970-01-01 00:00:00 UTC where the point in time is written as a constant that the model can compute. The point in time is the one BigQuery computes: in this clause a text without a time zone is a time of America/Los_Angeles, not of UTC, unless SET @@time_zone stands before it in the script. The documentation does not say whether the option default_time_zone changes this default too: where the point in time is such a text, neither the project nor the organization has this option set. To be confirmed outside: the point in time can be computed, is not NULL, does not lie in the future and lies inside the time travel window of the table; and what is read was a table at that time, not a view, with the columns declared for the version. The model states no relation between the rows of a version and the rows the table holds during the run, and nothing that is assumed of the table is assumed of a version of it. The rows of a version named with @past only are those of the moment at which the one statement of the run that reads it is run."
+def versionPremise : String := Ask.full versionAsks
 
 mutual
 /-- 意味: 型が STRING か、要素か項目に STRING を持つこと。 -/
@@ -312,14 +466,21 @@ def anyText : List (String × GoogleSql.Core.SqlType) → Bool
   | f :: fs => f.2.hasText || anyText fs
 end
 
+/-- 意味: `defaultCollationPremise` が、外部で確認するよう求めること。 -/
+def defaultCollationAsks : List Ask :=
+  [
+    { en := "No dataset in which the pipeline creates a table has a default collation (DEFAULT COLLATE)."
+      ja := "パイプラインが表を作るデータセットのどれにも、既定の照合順序（default collation）が無い。"
+      more := "A new table takes it over for every STRING column that is written without one: comparisons, joins, groups and orders of these columns then ignore letter case, which the formal model does not. A clustering column cannot have a collation at all."
+      moreJa := "あると、新しい表は、照合順序の書かれていない STRING の列のすべてにそれを引き継ぎ、その列の比較、結合、グループ化、並べ替えは、大文字と小文字を区別しなくなる。形式モデルは、区別する。照合順序のある列は、クラスタ化にも使えない。" } ]
+
 /-- **Only the warehouse knows the default collation of a dataset.** A new table takes it over for each of its STRING columns ("ALTER
 SCHEMA SET DEFAULT COLLATE" in the reference of the definition language), and what reads these columns then compares without letter case.
 Nothing in an artifact says that a dataset has one.
 
 意味: パイプラインが、文字列の列を持つテーブルを作るときに、外部で確認する前提の文。後で消すテーブルについても述べる。テンポラリテーブルが作られるデータセットに
 既定の照合順序がありうるかは、公式文書に書かれていないので、除かない。 -/
-def defaultCollationPremise : String :=
-  "No dataset in which the pipeline creates a table has a default collation (DEFAULT COLLATE). A new table takes it over for every STRING column that is written without one: comparisons, joins, groups and orders of these columns then ignore letter case, which the formal model does not. A clustering column cannot have a collation at all."
+def defaultCollationPremise : String := Ask.full defaultCollationAsks
 
 /-- The premise stated for the table of a node that keeps its content between the runs.
 

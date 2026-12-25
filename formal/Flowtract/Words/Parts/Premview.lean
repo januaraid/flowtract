@@ -22,18 +22,27 @@ reading_phrase pvOrigin (r : PremiseRow) : "{r}の、出どころの名前" := r
 reading_phrase pvSaidByKind (r : Report) : "{r}が、種類を付けて挙げる前提の文の一覧" := Verify.saidByKind r
 
 reading_phrase pvPremiseTopic (p : Verify.PrintedPremise) : "前提{p}が述べる事実" := p.topic
-reading_phrase pvPremiseDetail (p : Verify.PrintedPremise) : "前提{p}が、事実の文のほかに述べる行の一覧" := p.detail
+reading_phrase pvPremiseAsks (p : Verify.PrintedPremise) : "前提{p}が確認するよう求めること" := p.asks
+reading_phrase pvPremiseLead (p : Verify.PrintedPremise) : "前提{p}の文の書き出し" := p.lead
+reading_phrase pvPremiseOwn (p : Verify.PrintedPremise) : "前提{p}の、確認することより前に書く行" := p.own
+reading_phrase pvPremiseLinesOf (p : Verify.PrintedPremise) : "前提{p}の、文の報告での行" := p.lines
+reading_phrase pvAskLine (p : Verify.PrintedPremise) (a : Ask) : "前提{p}が確認するよう求めること{a}の、文の報告での行" := p.askLine a
+reading_phrase pvPremiseNames (p : Verify.PrintedPremise) : "前提{p}が、パイプラインの何かを名指しているかどうか" := p.names
+reading_phrase pvGroupHead (g : Verify.ModelConditions.Topic × List Verify.PrintedPremise) : "事実と前提の組{g}の、文の報告での見出し" := Verify.groupHead g
+reading_phrase pvGroupPlace (m : Bool) (g : Verify.ModelConditions.Topic × List Verify.PrintedPremise) : "事実と前提の組{g}を文の報告で挙げる場所（置き換えうるマクロの有無は{m}）" := Verify.groupPlace m g
+reading_noun pvTrustOfProject : "信頼していることのうち、プロジェクトの人が確かめたり決めたりできることの題名" := Verify.trustOfProject
+reading_phrase pvTrustPart (s : String) (b : Bool) : "信頼していることの、文の報告での 1 つの部分（見出しは{s}、プロジェクトの人が確かめることかどうかは{b}）" := Verify.trustPart s b
 reading_phrase pvPremiseTables (p : Verify.PrintedPremise) : "前提{p}が名前を挙げるテーブル" := p.tables
 reading_phrase pvPremiseGroups (ps : List Verify.PrintedPremise) : "前提の一覧{ps}を事実ごとにまとめたもの" := Verify.premiseGroups ps
 reading_phrase pvGroupLines (g : Verify.ModelConditions.Topic × List Verify.PrintedPremise) : "事実と前提の組{g}の、文の報告での行" := Verify.groupLines g
-reading_phrase pvPremiseLines (ps : List Verify.PrintedPremise) : "前提の一覧{ps}の、文の報告での行" := Verify.premiseLines ps
+reading_phrase pvPremiseLines (m : Bool) (ps : List Verify.PrintedPremise) : "前提の一覧{ps}の、文の報告での行（置き換えうるマクロの有無は{m}）" := Verify.premiseLines m ps
 reading_noun pvPremiseHeads : "文の報告で外部の前提を分ける見出し" := Verify.premiseHeads
 reading_noun pvTrustTitled : "検証が信頼していることの、題名と全文の組の一覧" := Verify.trustTitled
 reading_noun pvTranslateTrustTitled : "変換が信頼していることの、題名と全文の組の一覧" := Translate.trustTitled
 reading_noun pvTrustHead : "信頼していることの題名の前に書く行" := Verify.trustHead
 reading_noun pvTrustLines : "信頼していることの、文の報告での行" := Verify.trustLines
 reading_names Flowtract.Verify.trust_titles_printed : g => "出どころの記録", o => "検証の結果", n => "番号", t => "題名つき全文", before => "前の行"
-reading_names Flowtract.Verify.reports_same_premises : g => "出どころの記録", p => "報告の前提", x => "文の報告の項目", t => "テーブル", l => "行", before => "前の行", after => "後の行"
+reading_names Flowtract.Verify.reports_same_premises : g => "出どころの記録", p => "報告の前提", a => "確認事項", x => "文の報告の項目", t => "テーブル", l => "行", u => "項目の行", m => "マクロの有無", pre => "行の前の部分", post => "行の後の部分", before => "前の行", after => "後の行"
 reading_names Flowtract.Verify.reading_listed : t => "前提の文", ns => "当たるノード", x => "報告の前提"
 reading_names Flowtract.Verify.ModelConditions.closure_known : r => "読み取りの結果", nodes => "閉包のノード", declared => "期限の宣言の有無", p => "前提の文"
 reading_names Flowtract.Viewer.row_drawn : r => "前提の行", n => "表の行", x => "対象"

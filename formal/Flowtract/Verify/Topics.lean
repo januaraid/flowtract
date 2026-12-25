@@ -1,14 +1,15 @@
 import Flowtract.Translate.Step
+import Flowtract.Verify.Asks
 
 /-!
 # Flowtract.Verify.Topics — the fact an outside premise is about
 
-Several premises of a report say the same fact, or a part of it. This module names the facts, gives each a short text in English and
-Japanese, and puts the premises of one fact together. The text report (`premiseLines`) and the catalog (`ModelConditions.json`) use it.
-That a short text says what the full texts say is not proved; the full texts stay in the JSON report, in saved results and in the catalog.
+Several premises of a report say the same fact, or a part of it. This module names the facts and puts the premises of one fact together.
+The text report (`premiseLines`) and the catalog (`ModelConditions.json`) use it. What somebody has to confirm is told by the asks the
+premises are built from (`Flowtract.Ask`); no fact has a text of its own beside them.
 
-意味: 外部の前提を、同じ事実ごとに 1 つにまとめる。文の報告とカタログが、同じまとめ方を使う。短い文が、もとの文と同じことを言うことは、
-証明していない（人向けの文として、レビューの対象である）。もとの文は、JSON の報告と保存した結果とカタログに残る。
+意味: 外部の前提を、同じ事実ごとに 1 つにまとめる。文の報告とカタログが、同じまとめ方を使う。
+確認することは、前提の文を組み立てている一覧（`Flowtract.Ask`）から書き、事実ごとの文を別には持たない。
 -/
 
 namespace Flowtract.Verify.ModelConditions
@@ -103,69 +104,22 @@ inductive Place where
   | trusted
   deriving DecidableEq, Repr
 
-/-- 意味: 文の報告で、事実を挙げる場所。知らない文は、このパイプラインについてのものとして挙げる。 -/
+/-- 意味: 文の報告で、事実を挙げる場所（`Verify.groupPlace` が、名前を挙げる項目などを、このパイプラインのところに移す）。知らない文は、このパイプラインについてのものとして挙げる。 -/
 def Topic.place : Topic → Place
   | .artifacts | .interference | .retry | .compileState | .version | .execution | .capacity | .moment => .everyRun
   | .update => .trusted
   | _ => .pipeline
 
-/-- What only some entries of a fact ask for stands with the entry (`PrintedPremise.detail`).
+/-- 意味: 一覧から引けない文についての項目に書く文。文ごとに違う条件はもとの文が挙げるので、そのことを述べる。ほかの知らない文は、書かれていたまま。 -/
+def Topic.leadJa : Topic → List String
+  | .statements => ["ノードが送る文について、もとの文が挙げる条件が成り立つこと。例えば、期限の付いた途中のテーブルを、期限より前に読み終えること、前からあるテーブルの列の制限が、作成の文より厳しくないこと。"]
+  | .other t => [t]
+  | _ => []
 
-意味: 確認する内容を述べる文（英語）。人が確かめるか守ることは、もとの文にあるものをすべて書く。一部の前提だけが求めることは、その前提の行に書く。
-知らない文は、書かれていたまま。 -/
-def Topic.textEn : Topic → String
-  | .artifacts => "They are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run (Dataform: the settings of the project and every override; dbt: variables, target and flags, except the full-refresh flag of --compiled-full-refresh)."
-  | .interference => "Nothing outside the closure (another action, hook or operation, another project, somebody by hand) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces or drops a function the SQL of the closure calls. Flowtract did not look at what the nodes outside the closure write."
-  | .update => "The framework sends exactly the statements Flowtract writes for the declared settings: the same texts, order and division into jobs. The artifacts do not hold them; this was compared with a finite number of runs, not proved."
-  | .retry => "When a job of one of these nodes stops part way, it is not sent again: the statements already carried out would be carried out twice. Dataform can send it again with --action-retry-limit and after an internal error of BigQuery, dbt with job_retries."
-  | .compileState => "The SQL does not depend on anything that differs between compile and run (variables, target, environment, time, the tables that exist, results of queries during rendering)."
-  | .refreshFlag => "The SQL of these nodes does not depend on whether a run asks for a full refresh (flags.FULL_REFRESH). Warnings name the nodes for which nothing, or one rendering only, was compared."
-  | .version => "The tool is not of the examined version: the format of its artifacts and the statements it sends are the same as with that version."
-  | .execution => "BigQuery accepts the SQL of every node without an error of syntax or types, and the nodes of the closure run in the order of their dependencies and all succeed. After a failure, a run of a part or a run in another order, the tables are not those that were verified."
-  | .expiration => "Nothing removes rows or tables by age before they are read. Every table or view with an expiration, also one from a default of its dataset, is read before that time. No input table and no table of the pipeline has a partition expiration that is not declared, neither of its own nor from the default of its dataset."
-  | .timeZone => "The default time zone is UTC where the statements run: neither the project nor its organization has the option default_time_zone with another zone."
-  | .statements => "The following holds of the statements these nodes send."
-  | .inputs => "Each is a table BigQuery stores, or at least does not change while one statement runs (an external table over files can, and so can a view whose rows differ from one evaluation to the next). A change between two statements is covered."
-  | .visible => "The account that runs the pipeline sees every row of these tables with its real values: no row access policy and no data masking hides any. On a table that is replaced, no policy or masking of columns set outside the project stays that would."
-  | .viewReading => "The view is read when the tables of the pipeline it depends on hold what one run of the closure left. The external inputs it reads itself, the time and the user may differ from the run."
-  | .earlier => "The point in time of FOR SYSTEM_TIME AS OF can be computed, is not NULL, not in the future and inside the time travel window; what is read was then a table, not a view, with the columns declared for the version. Where the point in time is a text without a time zone (a time of America/Los_Angeles, unless SET @@time_zone stands before it in the script), neither the project nor its organization has the option default_time_zone set."
-  | .refreshedRows => "An answer may rest on contents older than the base tables, of different moments per table or partition, and without rows just streamed in. Whatever it rests on has the declared schemas and satisfies the stated assumptions. An assumption about single rows that is true at every moment holds of it; one about several rows or tables (a key in another table, a total) can fail: where one is stated, set no max_staleness, or do not rely on this result. Where the view reads a table of the pipeline, a complete run of the present SQL, on inputs that satisfy the premises, left that content. No table the view reads was deleted or replaced since the view was created. A query on a view that was not refreshed for more than three days can fail."
-  | .collation => "No dataset in which the pipeline creates a table has a default collation (DEFAULT COLLATE): new STRING columns would take it over and ignore letter case in comparisons, joins, groups and orders."
-  | .inputSchema => "Each table has exactly these columns, in this order, with these types and modes, the fields inside a STRUCT included. A column listed without a collation has none, also not through a default, and no field inside a STRUCT has one. What is REQUIRED holds no NULL. If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them."
-  | .existingSchema => "Where one of these exists before the run, it is a table with exactly these columns, in this order (what the SQL makes). Every column is NULLABLE, an array REPEATED; none has a length, a precision, a scale or a collation of its own, and no field inside a STRUCT has a collation. Excepted are limits the statements creating the table write; they are listed with the statements."
-  | .contracts => "The external processing satisfies its contract."
-  | .capacity => "The numbers of this run stay within INT64."
-  | .moment => "Every statement that uses the current date or time, and the one that makes the target, begins from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC). These statements begin in the order of the run: none before an earlier one of its node, or before one of a node that its node reads, directly or through others."
-  | .other t => t
-
-/-- The sentences that say what somebody has to do or to check come first and leave no such condition of the full text out; a limit of what is
-verified follows them.
-
-意味: 確認する内容を述べる文（日本語）。人が確かめるか守ることは、もとの文にあるものをすべて、初めの方に書く。知らない文は、書かれていたまま。 -/
-def Topic.textJa : Topic → String
-  | .artifacts => "検証した成果物が、実行するプロジェクトを実行時と同じ設定でコンパイルした、公式 CLI の出力そのものであること。"
-  | .interference => "検証対象に含まれない処理（ほかのジョブやフック、ほかのプロジェクト、手作業）が、検証したテーブルに書き込まず、変更もしないこと（列のマスキングの設定も、変更に数える）。検証した SQL が呼ぶ関数を、作ったり、置き換えたり、消したりもしないこと。"
-  | .update => "テーブルとビューを作成・更新するためにフレームワークが実際に送る文が、Flowtract が成果物から書いた文と、内容も順序も、ジョブへの分け方も同じであること。"
-  | .retry => "対象のノードで、途中で止まったジョブを、自動でもう一度送らないこと（Dataform は `--action-retry-limit` と BigQuery の内部エラーの後に、dbt は `job_retries` で、送り直すことがある）。途中までの文が、2 度実行される。"
-  | .compileState => "SQL が、コンパイルと実行の間で違いうるもの（変数、対象、環境、時刻、在るテーブル、コンパイル中のクエリの結果）によって変わらないこと。増分更新のモデルがあるときは、渡したコンパイル結果がそれぞれ、申告どおりの状態でコンパイルされたものであること。"
-  | .refreshFlag => "テーブル、ビュー、スナップショット、再作成しないモデルの SQL が、フルリフレッシュの指定によって変わらないこと。"
-  | .version => "使用したバージョンの成果物の形式と実行される文が、動作を確認したバージョンと同じであること。"
-  | .execution => "検証したテーブルを作る SQL が、実行する BigQuery で構文や型のエラーにならず、処理が依存の順に実行され、すべて成功すること。対象に挙げたテーブルでは、権限や説明などを設定する文も成功すること。"
-  | .expiration => "期限のあるテーブルやビューは、その時刻より前に読むこと。宣言に無い分割の期限（入力テーブル、既存のテーブル、データセットの設定）によって、検証したテーブルや入力テーブルの行が消えないこと。分割の期限を宣言したテーブルでは、分割が宣言どおりで、期限が宣言より短かったことが無く、文も結果の読み手も、24 時間以内に行を読み終えること。"
-  | .timeZone => "SQL を実行する環境の既定のタイムゾーンが UTC であること（プロジェクト、組織、ジョブのどれにも、別の既定が設定されていないこと）。検証したビューが既定のタイムゾーンを使うなら、ビューを読むクエリでも、マテリアライズドビューならこれまでの更新でも、同じであること。"
-  | .statements => "ノードが送る文について、もとの文が挙げる条件が成り立つこと。例えば、期限の付いた途中のテーブルを、期限より前に読み終えること、前からあるテーブルの列の制限が、作成の文より厳しくないこと。"
-  | .inputs => "1 つの文が 2 度以上参照する外部の入力の行が、その文を実行する間は変わらないこと。BigQuery が保存するテーブルなら、成り立つ。ファイルの上の外部テーブルや、評価のたびに行が変わるビューでは、確かめる。文と文の間に変わることは、検証に含まれている。"
-  | .visible => "パイプラインを実行するアカウントに、行を次の実行に持ち越すテーブルの、すべての行が本当の値で見えること。作り直されるテーブルでも、プロジェクトの外で設定した列のポリシーやマスキングが残るなら、同じ。行アクセスポリシーやデータマスキングが隠すと、後の文が、書かれたものと違う行や値を読む。"
-  | .viewReading => "ビューを読むとき、もとのテーブルが 1 回の実行の結果のままであること。マテリアライズドビューでは、もとのテーブルが、ビューの作成の後に削除も置き換えもされていないこと（されると、作り直すまで読めない）。なお、ビューが直接読む外部の入力テーブルは、その実行のときと違う行を持っていてよい。"
-  | .earlier => "SQL が過去の時点の内容で読むテーブルについて、時点が計算でき、NULL でも未来でもなく、テーブルのタイムトラベルの期間の中にあること。読まれるものが、その時点に、ビューではなくテーブルで、過去の版として宣言した列を持っていたこと。時点をタイムゾーンの無い文字列で書いているなら、プロジェクトにも組織にも `default_time_zone` を設定していないこと。その文字列は、スクリプトの前の方に `SET @@time_zone` が無ければ、米国太平洋時間として読まれる。"
-  | .refreshedRows => "マテリアライズドビューが返す行のもとになった内容が、宣言したスキーマと明示した前提を満たすこと。この内容は、もとのテーブルより古いことがあり、テーブルやパーティションごとに時点が違うことも、書き込まれたばかりの行が欠けることもある。1 行ごとの前提で、いつも成り立つものなら、それでも成り立つ。複数の行やテーブルにわたる前提（別のテーブルにキーがあること、合計など）があるなら、`max_staleness` を設定しないか、この結果に頼らないこと。パイプラインのテーブルを読むなら、その内容は、いまの SQL の、最後まで終わった 1 回の実行が残したものであること。もとのテーブルが、ビューの作成の後に削除も置き換えもされていないこと（されると、作り直すまで読めない）。3 日を超えて更新されていないビューを読むクエリは、失敗しうる。"
-  | .collation => "パイプラインがテーブルを作るどのデータセットにも、既定の照合順序（default collation）が設定されていないこと。設定があると、新しいテーブルの文字列の列がそれを受け継ぎ、比較、結合、グループ化、並べ替えで、大文字と小文字が区別されなくなる。"
-  | .inputSchema => "外部入力テーブルが、宣言のとおりの列を持つこと。"
-  | .existingSchema => "増分更新のテーブルなどが実行の前に在るなら、作成の文が作るとおりの列を持つこと。"
-  | .contracts => "外部の処理が、契約を守ること。"
-  | .capacity => "実行の中の件数や長さが、INT64 に収まること。"
-  | .moment => "現在の日付や時刻を使う文と、対象を作る文が、2000 年から 2099 年までに、実行の順に始まること。"
-  | .other t => t
+/-- 意味: 前提の文 `t` が確認するよう求めることの、日本語。行も列も変えない文についての前提は、まとめて 1 つの文にする。 -/
+def asksJa (t : String) : List String :=
+  if GoogleSql.Tree.isPassed t then ["対象に挙げたテーブルでは、権限や説明などを設定する文も成功すること。"]
+  else ((asksOf t).map (·.ja)).filter (· != "")
 
 /-- 意味: 報告の外部の前提 1 件。種類の語、文、関わるテーブル。 -/
 structure Entry where
@@ -229,6 +183,11 @@ structure Item where
   sources : List String
   deriving DecidableEq, Repr
 
+/-- The ask lists of the texts, each once; the entries of the item stand beside it with their full texts.
+
+意味: 項目について確認すること（日本語）。もとの前提の文を組み立てている一覧から、同じものを 1 度ずつ書く。 -/
+def Item.textJa (i : Item) : String := String.join (i.topic.leadJa ++ (i.sources.flatMap asksJa).eraseDups)
+
 /-- 意味: 一覧 `xs` を、事実 `f` ごとにまとめたもの。事実は、最初に現れた順に並ぶ。カタログ（`itemsOf`）と文の報告（`premiseGroups`）が使う。 -/
 def grouped {α : Type} (f : α → Topic) (xs : List α) : List (Topic × List α) :=
   (xs.map f).eraseDups.map fun t => (t, xs.filter (f · = t))
@@ -274,6 +233,10 @@ theorem itemsOf_covers (es : List Entry) :
     obtain ⟨h1, h2⟩ := ((grouped_covers topicOf es).2 g hg).2 e he
     exact ⟨e, h1, h2, rfl⟩
 
+/- The constants are compared by their names: unfolding the texts would be slow. -/
+local macro "in_topics" : tactic =>
+  `(tactic| (simp only [readingTopics, List.map_cons, List.map_nil]; repeat (first | with_reducible exact List.mem_cons_self | with_reducible apply List.mem_cons_of_mem)))
+
 /-- 題名: 成果物の読み取りが挙げる前提には、どれも、決まった事実が対応する（「その他」にならない）
 
 **Every premise the reading lists is about a known fact.** So a changed wording of the reading
@@ -288,16 +251,15 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
     p ∈ readingTopics.map (·.1) := by
   unfold Adapter.outsidePremises at h
   simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at h
-  simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false]
   rcases h with ((h | h | h | h | h | h) | h) | h
-  iterate 6 simp only [h, true_or, or_true]
+  iterate 6 (rw [h]; in_topics)
   · split at h
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-      rcases h with h | h <;> simp only [h, true_or, or_true]
+      rcases h with h | h <;> (rw [h]; in_topics)
     · cases h
   · split at h
     · cases h
-    · simp only [List.mem_singleton.1 h, true_or, or_true]
+    · (rw [List.mem_singleton.1 h]; in_topics)
 
 /-- 題名: 閉包について挙げる前提にも、どれも、決まった事実が対応する（「その他」にならない） -/
 theorem closure_known (r : Adapter.Reading) (nodes : List Adapter.RawNode) (declared : Bool) (p : String)
@@ -306,15 +268,15 @@ theorem closure_known (r : Adapter.Reading) (nodes : List Adapter.RawNode) (decl
   unfold Adapter.premiseFor at h
   split at h
   · split at h <;> cases h
-    simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
+    in_topics
   · split at h <;> cases h
-    · simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
+    · in_topics
     · exact reading_known r p hq
 
 /-- 題名: 実行環境について挙げる前提には、どれも、決まった事実が対応する（「その他」にならない） -/
 theorem environment_known : ∀ t ∈ GoogleSql.Tree.environmentPremises, t ∈ readingTopics.map (·.1) := by
   intro t ht
   simp only [GoogleSql.Tree.environmentPremises, List.mem_cons, List.not_mem_nil, or_false] at ht
-  rcases ht with rfl | rfl <;> simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
+  rcases ht with h | h <;> (rw [h]; in_topics)
 
 end Flowtract.Verify.ModelConditions
