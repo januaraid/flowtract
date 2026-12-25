@@ -244,8 +244,8 @@ def fixed : List (String × String) :=
     ("Every number of rows that a COUNT gives in this run is within INT64.",
      "この実行で COUNT が返すどの行数も、INT64 に収まる。"),
     -- size
-    ("Every number that ROW_NUMBER gives in this run is within INT64.",
-     "この実行で ROW_NUMBER が返すどの番号も、INT64 に収まる。"),
+    ("Every number that ROW_NUMBER, RANK, DENSE_RANK or NTILE gives in this run is within INT64, and so is every number that the formal model gives to the rows of a table to follow them through a statement such as MERGE.",
+     "この実行で ROW_NUMBER、RANK、DENSE_RANK、NTILE が返すどの番号も、INT64 に収まる。MERGE のような文の前後で行を対応させるために、形式モデルが表の行に付ける番号も同じである。"),
     -- size
     ("Every length of a string or an array that this run measures or builds is within INT64.",
      "この実行で測る、または作る文字列や配列のどの長さも、INT64 に収まる。"),
@@ -356,20 +356,20 @@ def fixed : List (String × String) :=
     ("That the compiled SQL is valid in BigQuery does not include that it runs without an error that depends on the input data (an overflow, a failing function call): that is not a premise but the proposition of normal execution, which is proved or reported as not proved in this report, under the stated assumptions and within the formal SQL semantics. Not covered by that proposition and not confirmed by Flowtract: failures the formal semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job).",
      "コンパイルされた SQL が BigQuery で有効であることは、それが入力データに依存するエラー（オーバーフロー、失敗する関数呼び出し）なしに実行されることを含まない。それは前提ではなく正常実行の命題であり、この報告で、明示された前提のもとで、形式的な SQL 意味論の範囲内で、証明されるか、証明されていないと報告される。その命題が覆わず、Flowtract が確認しないもの：形式的な意味論に無い失敗（クォータ、資源の制限、権限、フレームワークやジョブの失敗）。"),
     -- op.statement
-    ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.",
-     "コンパイル済み成果物は、実行されるプロジェクトについての公式 CLI の無改変の出力であり、実行の設定でコンパイルされている。"),
+    ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run (variables, target, flags).",
+     "コンパイル済み成果物は、実行されるプロジェクトについての公式 CLI の無改変の出力であり、実行の設定（変数、target、フラグ）でコンパイルされている。"),
     -- op.statement
     (Adapter.noInterferencePremise,
-     "検証される表の依存閉包の外からの干渉が無いこと。依存閉包の外のアクション、フック、操作、ほかのプロジェクト、手作業の変更のいずれも、依存閉包の表に書き込んだり、それを変えたりしない（そのようなノードがプロジェクトに在ることは、対象を断る理由にはならない。そのどれかがこれらの表に書き込むかどうかは、調べていない）。"),
+     "検証される表の依存閉包の外からの干渉が無いこと。依存閉包の外のアクション、フック、操作、ほかのプロジェクト、手作業の変更のいずれも、依存閉包の表に書き込んだり、それを変えたりしない。プロジェクトの、依存閉包の外のノードがこれらの表に書き込むかどうかを、Flowtract は調べていない。"),
     -- op.statement
     (Adapter.standardStatementsPremise,
      "フレームワークは、宣言された設定について Flowtract が書く文で、ちょうどそのとおりに表を作成・更新する。文の内容、順序、ジョブへの分け方が同じで、ノードの問合せの前後の文も含む。複数の文からなるジョブが途中で止まったとき、同じジョブを送り直すことは無い。途中までの文がすでに実行されていて、二度実行されることになるからである（Dataform は、BigQuery の内部エラーの後と --action-retry-limit で、表のスクリプトを送り直すことがある。dbt は、job_retries でジョブを送り直すことがある）。コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。"),
     -- op.statement
-    ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
-     "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に、コンパイル結果と同じ変数、target、フラグで実行される。失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。"),
+    ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
+     "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に実行される。失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。"),
     -- op.statement
-    ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table has a partition expiration that is not declared, neither of its own nor from a default of its dataset. Such settings are not in the compiled artifacts. Where a declared expiration is used to tell which rows can be gone, the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began.",
-     "依存閉包の表とその行が、読まれる間に、プロジェクトが宣言した行の消失（ノードの設定のパーティションの期限と、入力の表の宣言の expires）のほかに、古さによって消されることは無い。期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。宣言に無いパーティションの期限は、表そのものの設定にも、データセットの既定にも無い。こうした設定は、コンパイル済み成果物には無い。宣言された期限を使って、消えうる行を決めるところでは、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。"),
+    ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table). (1) Every table or view with an expiration, also one that comes from a default of its dataset, is read before that time. (2) No table has a partition expiration that is not declared, neither of its own nor from a default of its dataset. Such settings are not in the compiled artifacts. (3) Only where a declared partition expiration is used to tell which rows can be gone: the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began.",
+     "依存閉包の表とその行が、読まれる間に、プロジェクトが宣言した行の消失（ノードの設定のパーティションの期限と、入力の表の宣言の expires）のほかに、古さによって消されることは無い。(1) 期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。(2) 宣言に無いパーティションの期限は、表そのものの設定にも、データセットの既定にも無い。こうした設定は、コンパイル済み成果物には無い。(3) 宣言されたパーティションの期限を使って、消えうる行を決めるところに限り、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。"),
     -- op.statement
     (GoogleSql.Tree.zonePremise,
      "文が実行されるときの既定のタイムゾーンは UTC である。プロジェクトにも組織にも別の既定（オプション default_time_zone）は無く、ジョブやセッションにも設定されていない。SQL は、タイムゾーンを書かずに TIMESTAMP か今の日付や時刻を使っており、そこでは、形式モデルも、解析のときに計算された定数も、UTC を使っている。"),
@@ -401,8 +401,8 @@ def fixed : List (String × String) :=
     ("dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).",
      "dbt：各コンパイル結果は、オプションが名指す状態でコンパイルされている（--compiled：増分の表は存在しない。--compiled-incremental：それらは存在する。--compiled-full-refresh：全件再作成のフラグ付き）。そして SQL は、コンパイルと実行の間で異なるほかの何物（変数、target、環境、時刻、レンダリング中の問合せの結果）にも依存しない。"),
     -- op.statement
-    ("dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering).",
-     "dbt：どの表、どのビュー、決して作り直さないと宣言されたどのモデル（full_refresh: false）の SQL も、実行の全件再作成の要求に依存しない（flags.FULL_REFRESH はすべてのモデルの本体に届く。形式モデルは、表やビューについては 1 つの問合せを持ち、決して作り直されないモデルについては全件再作成の実行を持たない）。--compiled-full-refresh が無ければ、何も比べられていない。それがあれば、フラグのもとでの 1 つのレンダリングが比べられた。関係するモデルは警告（flag_dependence_not_checked、flag_dependence_one_rendering）で名指される。"),
+    ("dbt: the SQL of the tables, of the views and of the models declared never to be rebuilt (full_refresh: false) does not depend on whether a run asks for a full refresh (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering).",
+     "dbt：表、ビュー、作り直さないと宣言されたモデル（full_refresh: false）の SQL は、実行が全件再作成を求めるかどうかに依存しない（flags.FULL_REFRESH はすべてのモデルの本体に届く。形式モデルは、表やビューについては 1 つの問合せを持ち、決して作り直されないモデルについては全件再作成の実行を持たない）。--compiled-full-refresh が無ければ、何も比べられていない。それがあれば、フラグのもとでの 1 つのレンダリングが比べられた。関係するモデルは警告（flag_dependence_not_checked、flag_dependence_one_rendering）で名指される。"),
     -- reason of a proposition that is not proved
     ("no evidence was given for this proposition",
      "この命題には証拠が与えられていない"),
@@ -559,7 +559,7 @@ def roundingTemplate : Template where
 
 /-- 意味: パーティションの条件を求めるテーブルについての前提。入る名前は、テーブル。 -/
 def partitionFilterTemplate : Template where
-  en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."]
+  en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."]
   ja := ["表 ", " は、パーティションの条件を求める設定で作られる。この表を読むどの問合せも、パーティションの列だけについての条件を持つこと。条件の無い問合せは失敗する。"]
 
 /-- 意味: 元のテーブルの期限を引き継ぐテーブルについての前提。入る名前は、文の種類、元のテーブル、作るテーブル、元のテーブル。 -/
@@ -616,7 +616,7 @@ def passedOverTemplate (en ja : String) : Template where
 
 /-- 意味: スクリプトが作るテーブルが、パーティションの絞り込みを要求するときの前提の文。入る名前は、テーブル。 -/
 def filterTemplate : Template where
-  en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."]
+  en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."]
   ja := ["CREATE TABLE で作る表 ", " は、パーティションの絞り込みを要求する。この表を読むどのクエリも、パーティションの列だけによる条件で絞り込んでいること。そうでないクエリは失敗する。"]
 
 /-- **The texts with places for names**: the outside premise of the schema of an input table, that of a contract, that of a

@@ -1561,7 +1561,7 @@ Japanese, the build stops here. -/
   | .ok (_, after) => !after.notes.isEmpty && after.notes.all fun n => (ReportJa.ja n).isSome
   | .error _ => false
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++
-  " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails.")).isSome
+  " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails.")).isSome
 
 /-- **A saved result as the catalog carries it**: the state and every comparison beside the
 document, so that no result is given without what it was matched to.

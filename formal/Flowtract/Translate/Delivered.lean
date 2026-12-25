@@ -294,14 +294,14 @@ Nothing in an artifact says that a dataset has one.
 意味: パイプラインが、文字列の列を持つテーブルを作るときに、外部で確認する前提の文。後で消すテーブルについても述べる。テンポラリテーブルが作られるデータセットに
 既定の照合順序がありうるかは、公式文書に書かれていないので、除かない。 -/
 def defaultCollationPremise : String :=
-  "No dataset in which the pipeline creates a table has a default collation. A new table takes it over for every STRING column that is written without one: comparisons, joins, groups and orders of these columns then ignore letter case, which the formal model does not. A clustering column cannot have a collation at all."
+  "No dataset in which the pipeline creates a table has a default collation (DEFAULT COLLATE). A new table takes it over for every STRING column that is written without one: comparisons, joins, groups and orders of these columns then ignore letter case, which the formal model does not. A clustering column cannot have a collation at all."
 
 /-- The premise stated for the table of a node that keeps its content between the runs.
 
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
 def stateSchemaStatement (t : Schema.Table) : String :=
   "If the table " ++ t.table ++
-    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more. Beyond these columns, and what is said next of arrays, its content is not assumed to satisfy anything the specification does not state." ++
+    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more." ++
     " " ++ existingRowsText ++ " Flowtract read no real table: the schema is derived from the SQL."
 
 /-- Why a declared column is not part of the model table.

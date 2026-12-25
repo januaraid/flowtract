@@ -537,7 +537,7 @@ structure Warning where
 
 /-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
 def filterPremise : String :=
-  "Every query that reads this table filters on the partitioning column alone, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."
+  "Every query that reads this table has a condition that refers to the partitioning column only, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."
 
 /-- 意味: 絞り込みを要求するテーブルについて、検証するノードがどれも絞っていると分かったときに、残る事実。 -/
 def filterOutside : String :=
@@ -546,7 +546,7 @@ def filterOutside : String :=
 /-- 意味: ノード `a` が、絞り込みを要求するテーブル `d` を読むことについての警告。 -/
 def filterReader (a d : String) : Warning :=
   { code := "setting_premise", subject := a ++ ": reads " ++ d
-    confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
+    confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it has a condition that refers to the partitioning column only; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
     node := a }
 
 /-- 意味: ノードの設定が伴う、外で確認する事実を、警告にしたもの。

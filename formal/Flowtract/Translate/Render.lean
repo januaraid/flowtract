@@ -281,7 +281,7 @@ def sizeName : SizeKind → String
 
 def sizeStatement : SizeKind → String
   | .count => "Every number of rows that a COUNT gives in this run is within INT64."
-  | .rowNumber => "Every number that ROW_NUMBER gives in this run is within INT64."
+  | .rowNumber => "Every number that ROW_NUMBER, RANK, DENSE_RANK or NTILE gives in this run is within INT64, and so is every number that the formal model gives to the rows of a table to follow them through a statement such as MERGE."
   | .length => "Every length of a string or an array that this run measures or builds is within INT64."
 
 /-- 意味: Flowtract が生成する、実行の時点についての前提の文。 -/
