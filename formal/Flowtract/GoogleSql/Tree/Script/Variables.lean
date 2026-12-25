@@ -64,13 +64,13 @@ def heldRow (x : Ty × Value) : Stored := fun i => [heldAs x.1 x.2][i]?
 def heldScan (c : Col) (n : String) : Scan := .table ⟨[c], false, []⟩ n "" [0]
 
 /-- 意味: 結合した変数の列の番号と、その変数。 -/
-abbrev Joined := List (ColId × String)
+abbrev HeldCols := List (ColId × String)
 
 /-- 意味: 列 `c` が、型 `t` の変数のテーブルの列であること。 -/
 def Holds (c : Col) (t : Ty) : Prop := c.type = heldIn t ∧ (heldIn t).sql?.isSome = true
 
 /-- 意味: 副問い合わせに渡る列が、どれも元の文にもある列であること。`J` は、外の行が元の文と違うこと。 -/
-def Passed (N : Joined) (J : Bool) (ps : List (Col × Bool)) : Prop := ∀ c ∈ ps, J = false ∧ (c.2 = false → N.lookup c.1.id = none)
+def Passed (N : HeldCols) (J : Bool) (ps : List (Col × Bool)) : Prop := ∀ c ∈ ps, J = false ∧ (c.2 = false → N.lookup c.1.id = none)
 
 /-- 意味: 走査の行が値を持ちうる列。 -/
 def Scan.outIds : Scan → List ColId
@@ -86,7 +86,7 @@ mutual
 /-- **An expression, and the same written with the tables of the variables.** `N`: the columns of variables joined to the rows.
 
 意味: 元の式と、変数を読む所を、変数のテーブルのサブクエリか、結合した列に置き換えた式。ほかの所は同じである。 -/
-inductive Expr.Reads (V : Values) : Joined → Bool → Expr → Expr → Prop
+inductive Expr.Reads (V : Values) : HeldCols → Bool → Expr → Expr → Prop
   | sub {N J f n t v c} : f.variable? = some n → V n = some (t, v) → Holds c t →
       Expr.Reads V N J (.call f t []) (takenFrom t (.subquery (heldIn t) "SCALAR" [] none (heldScan c n)))
   | ref {N J f n t v} {c : Col} : f.variable? = some n → V n = some (t, v) → Holds c t → N.lookup c.id = some n →
@@ -103,23 +103,23 @@ inductive Expr.Reads (V : Values) : Joined → Bool → Expr → Expr → Prop
   | operand {N J t k ps a a' s s'} : Passed N J ps → Expr.Reads V N J a a' → Scan.Reads V s s' →
       Expr.Reads V N J (.subquery t k ps (some a) s) (.subquery t k ps (some a') s')
 
-inductive Exprs.Reads (V : Values) : Joined → Bool → List Expr → List Expr → Prop
+inductive Exprs.Reads (V : Values) : HeldCols → Bool → List Expr → List Expr → Prop
   | nil {N J} : Exprs.Reads V N J [] []
   | cons {N J a b as bs} : Expr.Reads V N J a b → Exprs.Reads V N J as bs → Exprs.Reads V N J (a :: as) (b :: bs)
 
 /-- Columns that are computed. `own`: an expression that reads no column, computed on a row of its own to which the variables are joined.
 
 意味: 行ごとに計算する列。`own` は、列を読まない式を、変数のテーブルを結合した 1 行の上で計算するサブクエリにしたもの。 -/
-inductive Columns.Reads (V : Values) : Joined → List (Col × Expr) → List (Col × Expr) → Prop
+inductive Columns.Reads (V : Values) : HeldCols → List (Col × Expr) → List (Col × Expr) → Prop
   | nil {N} : Columns.Reads V N [] []
   | cons {N c a b as bs} : Expr.Reads V N false a b → Columns.Reads V N as bs → Columns.Reads V N ((c, a) :: as) ((c, b) :: bs)
   | own {N c a b as bs t N' j d hd} : Expr.Reads V N' true a b → Tower V N' (.singleRow hd) j → d.type.sql?.isSome = true →
       Columns.Reads V N as bs → Columns.Reads V N ((c, a) :: as) ((c, .subquery t "SCALAR" [] none (.project ⟨[d], false, []⟩ [(d, b)] j)) :: bs)
 
-inductive Agg.Reads (V : Values) : Joined → Agg → Agg → Prop
+inductive Agg.Reads (V : Values) : HeldCols → Agg → Agg → Prop
   | mk {N f t as bs d n hv is l} : Exprs.Reads V N false as bs → Agg.Reads V N (.mk f t as d n hv is l) (.mk f t bs d n hv is l)
 
-inductive Aggs.Reads (V : Values) : Joined → List (Col × Agg) → List (Col × Agg) → Prop
+inductive Aggs.Reads (V : Values) : HeldCols → List (Col × Agg) → List (Col × Agg) → Prop
   | nil {N} : Aggs.Reads V N [] []
   | cons {N c a b as bs} : Agg.Reads V N a b → Aggs.Reads V N as bs → Aggs.Reads V N ((c, a) :: as) ((c, b) :: bs)
 
@@ -145,7 +145,7 @@ inductive TvfArgs.Reads (V : Values) : List TvfArg → List TvfArg → Prop
   | model {n i as bs} : TvfArgs.Reads V as bs → TvfArgs.Reads V (.model n i :: as) (.model n i :: bs)
 
 /-- A condition that may be missing. -/
-inductive On.Reads (V : Values) : Joined → Option Expr → Option Expr → Prop
+inductive On.Reads (V : Values) : HeldCols → Option Expr → Option Expr → Prop
   | none {N} : On.Reads V N none none
   | some {N a b} : Expr.Reads V N false a b → On.Reads V N (some a) (some b)
 
@@ -157,7 +157,7 @@ inductive From.Reads (V : Values) : Option Scan → Option Scan → Prop
 /-- **A scan with the tables of variables joined to it.** Every such table has one row, so the rows stay, each with more columns.
 
 意味: 走査 `b` に、変数のテーブルを 1 つずつ結合したもの。`N` は、増えた列とその変数。 -/
-inductive Tower (V : Values) : Joined → Scan → Scan → Prop
+inductive Tower (V : Values) : HeldCols → Scan → Scan → Prop
   | base {b} : Tower V [] b b
   | join {N b j h n t v u} {c : Col} : Tower V N b j → V n = some (t, v) → Holds c t → h.ordered = false → c.id ∈ h.ids →
       (∀ i ∈ j.outIds, i ∈ h.ids) → Tower V ((c.id, n) :: N) b (.join h "INNER" j (heldScan c n) none u)
@@ -204,12 +204,12 @@ end
 variable {M : Meaning} {V : Values}
 
 /-- 意味: 行 `r` に、変数の列 `N` を足したもの。 -/
-def widened (V : Values) (N : Joined) (r : Asn) : Asn := fun i => match N.lookup i with
+def widened (V : Values) (N : HeldCols) (r : Asn) : Asn := fun i => match N.lookup i with
   | some n => (V n).map fun x => heldAs x.1 x.2
   | none => r i
 
 /-- 意味: 書き直した式を計算する行が、元の式を計算する行に、変数の列を足したものであること。`J` のときは、変数の列だけについて述べる。 -/
-def RowsAgree (V : Values) (N : Joined) (J : Bool) (o r o' r' : Asn) : Prop :=
+def RowsAgree (V : Values) (N : HeldCols) (J : Bool) (o r o' r' : Asn) : Prop :=
   (J = false → o' = o ∧ ∀ i, N.lookup i = none → r' i = r i) ∧
     ∀ i n x, N.lookup i = some n → V n = some x → r' i = some (heldAs x.1 x.2)
 
@@ -219,13 +219,13 @@ theorem map_widened_nil (l : List Asn) : l.map (widened V []) = l := List.map_id
 
 theorem RowsAgree.refl (o r : Asn) : RowsAgree V [] false o r o r := ⟨fun _ => ⟨rfl, fun _ _ => rfl⟩, fun _ _ _ h => by cases h⟩
 
-theorem agree_widened (N : Joined) (o r : Asn) : RowsAgree V N false o r o (widened V N r) :=
+theorem agree_widened (N : HeldCols) (o r : Asn) : RowsAgree V N false o r o (widened V N r) :=
   ⟨fun _ => ⟨rfl, fun i hi => by simp only [widened, hi]⟩, fun i n x hi hx => by simp only [widened, hi, hx, Option.map_some]⟩
 
-theorem agree_alone (N : Joined) (o r o' s : Asn) : RowsAgree V N true o r o' (widened V N s) :=
+theorem agree_alone (N : HeldCols) (o r o' s : Asn) : RowsAgree V N true o r o' (widened V N s) :=
   ⟨nofun, (agree_widened N o' s).2⟩
 
-theorem widened_with {N : Joined} (a b : Asn) (hb : ∀ i n, N.lookup i = some n → b i = none) :
+theorem widened_with {N : HeldCols} (a b : Asn) (hb : ∀ i n, N.lookup i = some n → b i = none) :
     (widened V N a).with b = widened V N (a.with b) := by
   funext i
   simp only [widened, Asn.with]
@@ -233,7 +233,7 @@ theorem widened_with {N : Joined} (a b : Asn) (hb : ∀ i n, N.lookup i = some n
   · rename_i n hi; simp only [hb i n hi, Option.none_or]
   · rfl
 
-theorem only_widened {N : Joined} {is : List ColId} (h : ∀ i ∈ is, N.lookup i = none) (r : Asn) : (widened V N r).only is = r.only is := by
+theorem only_widened {N : HeldCols} {is : List ColId} (h : ∀ i ∈ is, N.lookup i = none) (r : Asn) : (widened V N r).only is = r.only is := by
   funext i
   simp only [Asn.only]
   split
@@ -243,7 +243,7 @@ theorem only_widened {N : Joined} {is : List ColId} (h : ∀ i ∈ is, N.lookup 
 theorem Delivered.congr {h : Head} {l m l' : List Asn} (hd : Delivered h l l') (e : m.map (Asn.only h.ids) = l.map (Asn.only h.ids)) : Delivered h m l' := by
   unfold Delivered at hd ⊢; rwa [e]
 
-theorem Delivered.widened {N : Joined} {h : Head} {l l' : List Asn} (hd : Delivered h l l') (hn : ∀ i ∈ h.ids, N.lookup i = none) :
+theorem Delivered.widened {N : HeldCols} {h : Head} {l l' : List Asn} (hd : Delivered h l l') (hn : ∀ i ∈ h.ids, N.lookup i = none) :
     Delivered h (l.map (widened V N)) l' := by
   have e : (l.map (Tree.widened V N)).map (Asn.only h.ids) = l.map (Asn.only h.ids) := by
     rw [List.map_map]; exact List.map_congr_left fun r _ => only_widened hn r
@@ -252,7 +252,7 @@ theorem Delivered.widened {N : Joined} {h : Head} {l l' : List Asn} (hd : Delive
 
 /-! ### Which columns a row has -/
 
-theorem of_none {is : List ColId} {vs : List Value} {i : ColId} (h : i ∉ is) : Asn.of is vs i = none := by
+theorem of_missing {is : List ColId} {vs : List Value} {i : ColId} (h : i ∉ is) : Asn.of is vs i = none := by
   induction is generalizing vs with
   | nil => simp [Asn.of, Asn.empty]
   | cons j is ih =>
@@ -278,7 +278,7 @@ theorem Scan.Ev.outIds {x : Ctx} {o s l} (h : Scan.Ev M x o s (.ok l)) : ∀ r �
   have ofIds {h : Head} {rows : List (List Value)} {l : List Asn} (hp : l.Perm (rows.map (Asn.of h.ids))) : ∀ r ∈ l, ∀ i, i ∉ h.ids → r i = none := by
     intro r hr i hi
     obtain ⟨v, _, rfl⟩ := List.mem_map.1 (hp.mem_iff.1 hr)
-    exact of_none hi
+    exact of_missing hi
   match h with
   | .singleRow => intro r hr i _; cases List.mem_singleton.1 hr; rfl
   | .table _ _ h3 => exact ofIds h3
@@ -528,7 +528,7 @@ theorem Scan.Reads.input {s s' i : Scan} (h : Scan.Reads V s s') (hi : i ∈ s.i
     | some h1 => cases List.mem_singleton.1 hi; exact ⟨_, _, _, h1, .base, by simp [Scan.inputs]⟩
   case analytic h1 _ | orderBy h1 | limit h1 => subst hi; exact ⟨_, _, _, h1, .base, by simp [Scan.inputs]⟩
 
-theorem Apart.reads {a p : Expr} {N J} (h : Apart (M.reading V) a p) : ∀ {b}, Expr.Reads V N J a b → ∃ q, Apart M b q ∧ Expr.Reads V N J p q := by
+theorem Apart.withTables {a p : Expr} {N J} (h : Apart (M.reading V) a p) : ∀ {b}, Expr.Reads V N J a b → ∃ q, Apart M b q ∧ Expr.Reads V N J p q := by
   induction h with
   | sub => intro b hr; cases hr with
     | subquery h1 h2 => exact ⟨_, .sub, .subquery h1 h2⟩
@@ -583,14 +583,14 @@ theorem own_ev (hc : Ctx.Keeps V x y) {N j hd b t} {d : Col} {o r res} (ht : Tow
     refine .scalarOne hp (.project (h1 _) (.cons (.cons (hb _) .nil) .nil) (by simp only [Delivered, Bool.false_eq_true, ite_false]; exact .refl _)) ?_
     simp [Scan.head, hi, Asn.vals, Asn.only, Asn.with, Asn.of]
 
-theorem filter_widened {N : Joined} (rows : List (Asn × List Value)) (k : List Value) :
+theorem filter_widened {N : HeldCols} (rows : List (Asn × List Value)) (k : List Value) :
     ((rows.map fun r => (widened V N r.1, r.2)).filter fun r => r.2 = k).map (·.1) = ((rows.filter fun r => r.2 = k).map (·.1)).map (widened V N) := by
   rw [List.filter_map, List.map_map, List.map_map]; rfl
 
 /-! ## Every outcome stays an outcome -/
 
 /-- 意味: 結果の行に、変数の列 `N` を足したもの。エラーは変わらない。 -/
-def resWidened (V : Values) (N : Joined) : Except Err (List Asn) → Except Err (List Asn)
+def resWidened (V : Values) (N : HeldCols) : Except Err (List Asn) → Except Err (List Asn)
   | .ok l => .ok (l.map (widened V N))
   | .error e => .error e
 
@@ -696,7 +696,7 @@ theorem Expr.Ev.reads {x y : Ctx} {o r o' r' a b res N J} (h : Expr.Ev (M.readin
     have hf := hnv _ _ _ rfl
     obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
     obtain ⟨c, hc', r1⟩ := hs.values.mem hm
-    obtain ⟨q, hq, r2⟩ := hp.reads r1
+    obtain ⟨q, hq, r2⟩ := hp.withTables r1
     exact .early hn hc' hq (h1.reads hc r2 ha)
   | .cast h1 hm => cases hr with | cast r1 => exact .cast (h1.reads hc r1 ha) (by rw [r1.type]; exact hm)
   | .castErr h1 => cases hr with | cast r1 => exact .castErr (h1.reads hc r1 ha)
@@ -793,7 +793,7 @@ theorem Computed.Ev.reads {x y : Ctx} {o cs ds l res N} (h : Computed.Ev (M.read
   | .nil => exact .nil
   | .cons (r := r) h1 h2 =>
     have h3 := Computed.Ev.cons (h1.readsColumns hc rfl hr (agree_widened _ _ _)) (h2.reads hc hr hn)
-    rw [hr.ids, widened_with _ _ fun i n hi => of_none fun hm => by
+    rw [hr.ids, widened_with _ _ fun i n hi => of_missing fun hm => by
       obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hm
       rw [hn c hc] at hi; cases hi] at h3
     exact h3
