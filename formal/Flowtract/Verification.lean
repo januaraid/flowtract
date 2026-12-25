@@ -462,7 +462,7 @@ close to it.
 * `g` — コンパイル済み成果物から読んだ依存グラフ。例: stg_orders、sales_daily とその依存関係
 * `n` — グラフのノードの名前。例: sales_daily
 * `nd` — グラフの中でその名前を持つノード。例: 述語つきの MERGE を宣言した増分更新のノード
-* `f` — 宣言されている、意味を定めていない機能。例: （`copy_partitions`、`true`） -/
+* `f` — 宣言されている、意味を定めていない機能。例: （`max_staleness`、`INTERVAL 4 HOUR`） -/
 theorem declared_unsupported_kind (g : Dependency.Graph) (n : String) (nd : Dependency.Node)
     (f : String × String) (hf : g.find? n = some nd) (hd : f ∈ nd.declaredUnsupported) :
     supportedKind g n = false := by
