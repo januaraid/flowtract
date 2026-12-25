@@ -9,7 +9,7 @@ import Flowtract.Verify.SavedIdentity
 
 A user who wants to keep a result of `verify` beside the specification, the implementation
 and the proofs names a directory (`--save-result`); without it nothing is saved. What is
-written is one document, `flowtract-saved-result/5`, meant to be kept in a version control
+written is one document, `flowtract-saved-result/6`, meant to be kept in a version control
 system and to be read in a review. This module defines
 
 * the document (`document`, `fileText`): the results of the report with the same members
@@ -101,7 +101,7 @@ open Flowtract.Adapter (Json)
 open Flowtract.Translate (renderJson quote strs nat)
 
 /-- 意味: 保存する検証結果の文書の形式の名前と版。読めなくなる変更をするときは、版を上げる。 -/
-def format : String := "flowtract-saved-result/5"
+def format : String := "flowtract-saved-result/6"
 
 /-! ## The identifications that are compared -/
 
@@ -392,7 +392,8 @@ comparing a saved one with the present artifacts use this same function. `error`
 there is none.
 
 意味: 成果物から読み取った、対象の実装。`read` の読み取りだけから作る。SQL の解析も、証明の検査もしない。
-検証結果を保存するときと、保存した結果を現在の成果物と比べるときに、この同じ定義を使う。 -/
+検証結果を保存するときと、保存した結果を現在の成果物と比べるときに、この同じ定義を使う。プログラムが作るテーブルでは、SQL の代わりに、
+プログラムと、その入力の設定を書いた JSON を載せる。 -/
 def implementationOf (sha : String → String) (i : Adapter.ReadInput) :
     Except String Implementation :=
   let answer := Adapter.readAnswer i
@@ -402,7 +403,7 @@ def implementationOf (sha : String → String) (i : Adapter.ReadInput) :
       match r.reading.extraction.content.nodes.find? (·.name == n) with
       | none => Except.error ("the node " ++ n ++ " of the closure is not in the artifacts")
       | some x =>
-        match x.compiledSql with
+        match x.compiledSql.orElse fun _ => x.external with
         | none => Except.error ("the node " ++ n ++ " has no compiled SQL")
         | some sql => Except.ok
             { name := x.name, kind := Adapter.kindName x.kind, dependencies := x.declaredDeps
@@ -1553,7 +1554,7 @@ def leftOutJson (content : Json) : Json :=
 
 /-! The English texts below stand in two places, where they are printed and in `ReportJa`. If one of them is changed without its
 Japanese, the build stops here. -/
-#guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.viewReadingPremise]).all fun s => (ReportJa.ja s).isSome
+#guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.operationPremise, GoogleSql.Tree.keyPremise] ++ Translate.readingTexts ++ Translate.externalTexts).all fun s => (ReportJa.ja s).isSome
 #guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1
 #guard ["changes who may use it", "changes what is written about it"].all fun s =>
   match GoogleSql.Tree.Scope.passOver { target := "" } "GRANT" "p.d.t" s false true with

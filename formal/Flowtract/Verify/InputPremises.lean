@@ -25,15 +25,17 @@ theorem inputSchema_listed (i : Input) (r : Report) (t : Schema.Table)
 
 /-- 題名: テーブルを作り、外部の入力テーブルを持つ閉包の報告は、入力テーブルの行が 1 回の実行の間に変わらないことを、テーブルの名前とともに、外部で確認する前提として挙げる
 
+閉包の操作が残すテーブルは、外部の入力ではないので、ここには現れない（`Translate.step_operations`）。
+
 変数:
 * `i` — 検証の実行への入力。例: `raw.orders` から `mart.valid_orders` を作るパイプラインの検証
 * `r` — 検証の報告の内容。例: その検証の報告 -/
-theorem inputsUnchanged_listed (i : Input) (r : Report) (hb : buildsTables i.translation = true) (h : i.model.inputs.isEmpty = false) :
-    ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.inputsUnchanged (i.model.inputs.map (·.table))).toJson ∈ l := by
-  have hm : PrintedPremise.inputsUnchanged (i.model.inputs.map (·.table)) ∈ inputsUnchangedOf i := by
+theorem inputsUnchanged_listed (i : Input) (r : Report) (hb : buildsTables i.translation = true) (h : i.translation.inputs.isEmpty = false) :
+    ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.inputsUnchanged (i.translation.inputs.map (·.table))).toJson ∈ l := by
+  have hm : PrintedPremise.inputsUnchanged (i.translation.inputs.map (·.table)) ∈ inputsUnchangedOf i := by
     unfold inputsUnchangedOf
     simp [hb, h]
-  refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.inputsUnchanged (i.model.inputs.map (·.table))), ?_, rfl⟩⟩
+  refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.inputsUnchanged (i.translation.inputs.map (·.table))), ?_, rfl⟩⟩
   simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
   exact ⟨_, .inl (.inl (.inl (.inl (.inl (.inr hm))))), rfl⟩
 
@@ -45,11 +47,11 @@ theorem inputsUnchanged_listed (i : Input) (r : Report) (hb : buildsTables i.tra
 * `i` — 検証の実行への入力。例: `ML.PREDICT` を呼ぶパイプラインの検証
 * `r` — 検証の報告の内容。例: その検証の報告 -/
 theorem declared_listed (i : Input) (r : Report) : ∃ l, itemsJson i r .outsidePremises = .arr l ∧
-    (∀ c ∈ i.translation.contracts, (PrintedPremise.contract i.contractsTerm c).toJson ∈ l) ∧
+    (∀ c ∈ i.translation.contracts, (PrintedPremise.contract i.contractsTerm i.translation.reader c).toJson ∈ l) ∧
     (∀ p ∈ i.translation.premises, (PrintedPremise.environment p.1 p.2).toJson ∈ l) ∧
     (i.translation.clockNodes ≠ [] → (PrintedPremise.clock i.translation.clockNodes).toJson ∈ l) ∧
     ∀ p ∈ i.translation.statementPremises, (PrintedPremise.statementSuccess p.1 p.2).toJson ∈ l := by
-  refine ⟨_, rfl, fun c hc => List.mem_map.2 ⟨.premise (.contract i.contractsTerm c), ?_, rfl⟩,
+  refine ⟨_, rfl, fun c hc => List.mem_map.2 ⟨.premise (.contract i.contractsTerm i.translation.reader c), ?_, rfl⟩,
     fun p hp => List.mem_map.2 ⟨.premise (.environment p.1 p.2), ?_, rfl⟩,
     fun hc => List.mem_map.2 ⟨.premise (.clock i.translation.clockNodes), ?_, rfl⟩,
     fun p hp => List.mem_map.2 ⟨.premise (.statementSuccess p.1 p.2), ?_, rfl⟩⟩

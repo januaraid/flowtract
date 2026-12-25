@@ -57,6 +57,7 @@ reading_phrase rawName (n : Adapter.RawNode) : "{n}の成果物上の名前" := 
 reading_phrase rawKind (n : Adapter.RawNode) : "{n}の読み取った種別" := n.kind
 reading_phrase rawDeclaredDeps (n : Adapter.RawNode) : "{n}の成果物上の依存先の一覧" := n.declaredDeps
 reading_phrase rawCompiledSql (n : Adapter.RawNode) : "{n}の作成のクエリのコンパイル済みSQL" := n.compiledSql
+reading_phrase rawExternal (n : Adapter.RawNode) : "{n}のテーブルを作るプログラム（SQL から作るなら値なし）" := n.external
 reading_phrase rawIncremental (n : Adapter.RawNode) : "{n}の読み取った増分更新の宣言" := n.incremental
 reading_phrase rawDeclaredUnsupported (n : Adapter.RawNode) : "{n}の意味未定義の宣言済み機能の一覧" := n.declaredUnsupported
 reading_phrase rawUnsupported (n : Adapter.RawNode) : "{n}が、読み取りの時点で対応範囲の外にある理由の一覧"
@@ -79,11 +80,13 @@ reading_phrase jsonBool (b : Bool) : "JSON の真偽値{b}" := Adapter.Json.bool
 
 reading_phrase kindTable : "テーブルの種別" := Dependency.NodeKind.table
 reading_phrase kindView : "ビューの種別" := Dependency.NodeKind.view
+reading_phrase kindMaterializedView : "マテリアライズドビューの種別" := Dependency.NodeKind.materializedView
+reading_phrase kindComputed (k : Dependency.NodeKind) : "{k}が、論理ビューかマテリアライズドビューの種別かどうか" := k.computed
 reading_phrase kindIncremental : "増分更新の種別"
   note "テーブルが既にあるとき、作り直さずに、増分クエリの結果を既にある内容に適用して更新するテーブル。" := Dependency.NodeKind.incremental
 reading_phrase kindOperation : "操作の種別" := Dependency.NodeKind.operation
 reading_phrase kindOther (name : String) : "成果物での名前が{name}の、その他の種別"
-  note "テーブル、ビュー、増分更新、操作のどれでもない種別。対応する種類として扱われることはない。" := Dependency.NodeKind.other name
+  note "テーブル、ビュー、マテリアライズドビュー、増分更新、操作のどれでもない種別。対応する種類として扱われることはない。" := Dependency.NodeKind.other name
 reading_noun graphNode : "依存グラフのノード" := Dependency.Node
 reading_phrase nodeName (n : Dependency.Node) : "{n}のノード名" := n.name
 reading_phrase nodeKind (n : Dependency.Node) : "{n}の種別" := n.kind
@@ -94,6 +97,8 @@ reading_phrase graphFind (g : Dependency.Graph) (n : String) : "{g}の中の、�
 reading_phrase graphResolve (g : Dependency.Graph) (ref : String) : "{g}で参照{ref}が指す名前（ちょうど 1 つに決まらなければ値なし）" := g.resolve ref
 reading_phrase graphNodes (g : Dependency.Graph) : "{g}のノードの一覧" := g.nodes
 reading_phrase graphSources (g : Dependency.Graph) : "{g}のソース名の一覧" := g.sources
+reading_phrase nodeLeftDeps (n : Dependency.Node) : "{n}が依存先に挙げる、操作が自分の名前のほかに残すテーブルと、その操作の一覧" := n.leftDeps
+reading_phrase nodeStandIns (n : Dependency.Node) : "{n}の依存先のうち、残すテーブルの代わりに入っているだけで、自分の名前では挙げられていない操作の一覧" := n.standIns
 reading_phrase closureChecked (g : Dependency.Graph) (root : String) (S : List String) :
     "{S}は、{g}の中の{root}の依存閉包として検査に通る"
   note "名前に重複が無く、起点を含み、どのノードの SQL の参照も宣言された依存と過不足なく対応し、依存先がソースか並びの前にあり、起点が依存しないノードを含まないこと。" := Dependency.checkClosure g root S = true

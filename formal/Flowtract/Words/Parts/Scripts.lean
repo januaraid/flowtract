@@ -64,4 +64,34 @@ reading_names Flowtract.GoogleSql.Tree.Control.unroll_ok : "W" => "文の働き"
 reading_names Flowtract.GoogleSql.Tree.Control.unroll_exact : "W" => "文の働き", "p" => "スクリプト", "s" => "始まりの状態", "o" => "結果"
 reading_names Flowtract.GoogleSql.Tree.Control.loops_ok : "W" => "文の働き", "p" => "スクリプト", "ops" => "文の並び", "n" => "フラグの番号", "s" => "始まりの状態", "f" => "始まりのフラグの値"
 
+/-! ## Names as they are written (`GoogleSql.Tree.Named`) -/
+
+reading_phrase nmTables (m : Proto.Msg) : "{m}の中の、テーブルを名前で挙げる所の一覧（どの深さにあるものも含む）"
+  note "読むテーブルも、行を変える文が書くテーブルも、CREATE TABLE LIKE の元のテーブルも含む。" := Tree.tablesOf m
+reading_phrase nmTable (c : Proto.Msg) : "{c}で、解析器が見つけたテーブルの名前（読めなければ値なし）" := Tree.tableNamed c
+reading_phrase nmText (sql : String) (c : Proto.Msg) : "SQL：{sql}の中の{c}の場所に書かれた、テーブルの名前（場所が分からなければ値なし）"
+  note "引用符と空白は除く。大文字と小文字は書かれたままである。" := Tree.tableWritten sql c
+reading_phrase nmTableNamed (sql : String) (c : Proto.Msg) : "SQL：{sql}の中の{c}の場所には、解析器が見つけたテーブルの名前が、大文字と小文字まで同じに書かれている"
+  := Tree.TableNamed sql c
+reading_phrase nmLike (t : String) : "新しいテーブルの名前に続く文字{t}から読んだ、LIKE の元のテーブルの名前（無ければ値なし）" := Tree.likeSource t
+reading_phrase nmAsWritten (sql : String) (m : Proto.Msg) : "答え{m}の挙げるどのテーブルの名前も、文{sql}に、大文字と小文字まで同じに書かれている"
+  := Translate.AsWritten sql m
+reading_phrase nmDeskAsWritten (t : Translate.Desk) (ts : List String) :
+    "{t}で、ジョブの文字列{ts}のどの文にも解析器の答えがあり、答えの挙げるどのテーブルの名前も、文に、大文字と小文字まで同じに書かれている"
+  note "EXECUTE IMMEDIATE の文字列、手続きの本体、繰り返しの中の文も含む。" := t.AsWritten ts
+reading_phrase nmAnswered (ds : Proto.Descriptors) (rs : List Translate.Response) (r : Translate.Request) (m : Proto.Msg) :
+    "答え{rs}の中に、要求{r}への答えがあり、{ds}で復号した内容は{m}である" := Translate.Answered ds rs r m
+reading_phrase nmItems (d : List Tree.Served) (t : String) (m : Proto.Msg) : "ジョブの文字列{t}を、構文木の答え{m}と契約の効果{d}によって文に切ったもの（切れなければ断る理由）"
+  := Tree.Script.items d t m
+reading_phrase nmHas (n : Adapter.RawNode) (p : Adapter.RunPath) : "{n}に、{p}の実行がある"
+  note "作成は、どのノードにもある。増分更新は、更新の宣言があるとき、全件更新は、その宣言が許すときである。" := Translate.Has n p
+
+reading_names Flowtract.GoogleSql.Tree.read_tables : "sql" => "解析したSQL", "m" => "解析器の答え", "c" => "テーブルの場所"
+reading_names Flowtract.GoogleSql.Tree.item_tables : "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "c" => "テーブルの場所"
+reading_names Flowtract.Translate.step_names_written : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告",
+  "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "解析するSQL", "tables" => "宣言した表", "columns" => "作成後の列",
+  "r" => "要求", "m" => "解析器の答え", "path" => "実行の種類", "texts" => "送る文字列", "key" => "実行の種類の名前"
+reading_names Flowtract.GoogleSql.Core.Stages.state_kept : "es" => "ノードの並び", "p" => "場合", "a" => "先のノード", "b" => "残りのノード",
+  "x" => "状態のあるノード", "E" => "実行の世界", "vs" => "前のビュー", "st" => "エンジンの選択", "db" => "入力のデータベース"
+
 end Flowtract.Words

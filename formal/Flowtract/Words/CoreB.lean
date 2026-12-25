@@ -168,7 +168,7 @@ reading_noun vdEngine : "対応している実行エンジンの名前（bigquer
   note "実行設定がこのエンジンを指定しているときだけ検証が成立しうる。" := supportedEngine
 reading_phrase vdSupportedKind (g : Dependency.Graph) (n : String) :
     "{n}は、{g}にある対応する種類のノードで、意味を定めていない機能を宣言していないと判定される"
-  note "対応する種類は table、view、incremental。グラフに無いノードは偽。" := supportedKind g n = true
+  note "対応する種類は table、view、incremental、operation。グラフに無いノードは偽。" := supportedKind g n = true
 reading_phrase vdSupportedKindValue (g : Dependency.Graph) (n : String) : "{n}が{g}にある対応する種類のノードかの判定値" := supportedKind g n
 reading_phrase vdSupportedKindFor (g : Dependency.Graph) : "{g}について、対応する種類のノードかをノードごとに決める判定" := supportedKind g
 

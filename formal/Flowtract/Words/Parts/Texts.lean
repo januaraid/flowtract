@@ -250,6 +250,6 @@ reading_phrase tfDateText (d : Int) : "1970-01-01 の{d}日後の日付を、年
 reading_phrase tfPieceText (p : Format.Piece) (v : Value) : "{p}が、引数{v}について書く文字の並び（定めていなければ値なし）"
   note "定めているのは、精度の無い指定子の、%d と %i の整数、%s の文字列、%t の整数、文字列、日付と、%t と %T の NULL。%d と %i のほかは、フラグが無いか - だけのときに限る。番号 0 の文字を含む文字列については定めない。" := Format.Piece.text? p v
 reading_phrase tfText (ps : List Format.Piece) (vs : List Value) : "書式の部品{ps}が、引数{vs}について書く文字の並びの全体（定めていなければ値なし）"
-  note "どの部品の書く文字列も定めているときだけ定める。" := Format.text? ps vs
+  note "どの部品の書く文字列も定めていて、書式に番号 0 の文字が無いときだけ定める。" := Format.text? ps vs
 
 end Flowtract.Words

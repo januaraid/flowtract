@@ -26,6 +26,9 @@ To move a project from `v0.1.0-dev.5`, in this order:
      in a run in which the table is not there, and every such run is a case of the goals.
    - **Declared columns** whose name BigQuery reserves (`_PARTITIONTIME`, `_TABLE_SUFFIX`, …) are refused (3) unless they are
      marked `pseudo := true` (`docs/translate-guide.md` chapter 3).
+   - **Targets that were refused before** and read a dbt seed, a disabled Dataform table, a materialized view or a table that an operation
+     makes: declare the columns of a seed or a disabled table like those of a source. A table that an operation of the pipeline makes is
+     no input, so an assumption about it is refused: its rows follow from the statements of the operation.
 4. `flowtract instruct --task prove` for every target, with the same options and the same `--out` as before.
 5. Correct the proofs; `lake build` shows what is left.
    - The premise about the input tables: `inputsConform_iff.1 ha.1` becomes `inputsConform_iff.1 ha.1.1`.
@@ -42,10 +45,13 @@ To move a project from `v0.1.0-dev.5`, in this order:
      show that every row can be written (`Row.write_cons_float`, `Row.write_cons_asIs`), and speaks of the
      written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`.
      A finished example is `testdata/shop/contracts/flowtract/Contracts/ChurnScores/Proofs.lean`.
-   - A run written out as `⟨day, answers⟩` (`RunWorld`) has the values of built-in functions between the two:
-     `⟨fun _ => .ofDay 0 (by decide), .plain, answers⟩`.
-6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the semantics digest changed, so the
-   earlier ones ask for a new verification.
+   - A run written out as `⟨day, answers⟩` (`RunWorld`) has the values of built-in functions between the two, and at the end those that
+     may differ from node to node: `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩`.
+   - A materialized view inside the pipeline is two nodes of the model; `Closure.Steps.kept` takes them together. A table that an operation makes
+     under another name than its own is `<table>@after` in the model, and a counterexample gives no rows for it.
+6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the format is
+   `flowtract-saved-result/6` now. A result saved by `v0.1.0-dev.5` (`/5`) is not read: the catalog lists the file as unusable,
+   with the reason, and shows the others.
 
 ### Added
 
@@ -61,6 +67,11 @@ To move a project from `v0.1.0-dev.5`, in this order:
 - **More of the query language:** window functions with frames, `INTERSECT` and `EXCEPT`, `OFFSET`, `WITH RECURSIVE`, `PIVOT`, `UNPIVOT`,
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
 - **A view that reads tables of the project** can be the target.
+- **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
+- **Materialized views**, upstream and as the target. A view that dbt keeps while a run replaces a table below it is refused: BigQuery cannot read it then.
+- **dbt seeds and disabled Dataform tables** as input tables whose columns you declare; their rows are to be confirmed outside.
+- **Tables that a program makes** (a dbt model in Python or with a materialization of the project, a Dataform table compiled at run time) under a contract
+  for the table.
 - **Contracts for every function Flowtract gives no meaning**, not only for `ML.` and `AI.`: BigQuery functions such as `SEARCH`, your own
   functions, table functions of several tables or of none (`tables`), named arguments (`inputs`, `options`), several
   contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.

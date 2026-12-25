@@ -24,7 +24,7 @@ open Flowtract.GoogleSql.Tree (DataLimit)
 * `clock` — 現在の日付や時刻を使うノード。1 つでもあれば、実行の時点についての前提を Flowtract が生成する。
 * `unprotected` — `IF` などの条件が、副問い合わせか外部の呼び出しを守らない式を持つノード。モデルは、その失敗を許す。
 * `limits` — データによっては BigQuery の上限を超えて失敗する呼び出しの種類と、それを持つノード。
-* `laterRead` — 対象が、パイプラインのテーブルを読む論理ビューで、テーブルができた後に読むことを前提とするか（`Translate.viewReadingPremise`）。
+* `laterRead` — 対象が、パイプラインのテーブルを読む論理ビューかマテリアライズドビューで、テーブルができた後に読むことを前提とするか（`Translate.readingTexts`）。
 * `states` — 実行の前の内容を持ち越すテーブル。在るなら期待する列を持つことが、目標の前提になる（`Translate.Delivered.states`）。
 * `statements` — 文について外で確かめることのあるノード（`Translate.Delivered.statementPremises`）。
 * `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`）。 -/
@@ -46,7 +46,7 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     clock := T.clockNodes
     unprotected := (T.nodes.filter fun n => n.source.unprotected (Translate.treeDecls [] cs)).map (·.name)
     limits := DataLimit.nodes (Translate.treeDecls [] cs) T.trees
-    laterRead := T.readingPremises.contains Translate.viewReadingPremise
+    laterRead := Translate.readingTexts.any T.readingPremises.contains
     states := T.states.map (·.table)
     statements := (T.statementPremises.map (·.1)).eraseDups
     zone := T.readingPremises.contains GoogleSql.Tree.zonePremise }
@@ -57,8 +57,8 @@ theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.De
 
 /-- One thing the result about a target rests on. Closed: no constructor carries a text.
 
-意味: 「範囲内」の対象に付ける印。外部契約に頼ること、Flowtract が生成する前提の種類、条件に守られない式があること、データによる上限のある呼び出し、テーブルを読む論理ビュー
-であること、実行の前からあるテーブルの列、既定のタイムゾーン、文について外で確かめること。 -/
+意味: 「範囲内」の対象に付ける印。外部契約に頼ること、Flowtract が生成する前提の種類、条件に守られない式があること、データによる上限のある呼び出し、テーブルを読む論理ビューか
+マテリアライズドビューであること、実行の前からあるテーブルの列、既定のタイムゾーン、文について外で確かめること。 -/
 inductive Mark where
   | contract
   | size (k : SizeKind)
@@ -92,7 +92,7 @@ def name : Mark → String
   | .limit .jsonText => "fails for some data: a JSON in a STRING nested more than 1,000 deep"
   | .limit .jsonValue => "fails for some data: a JSON value nested more than 500 deep"
   | .limit .pattern => "fails for some data: a very long LIKE pattern"
-  | .laterRead => "a logical view that is read after its tables were built"
+  | .laterRead => "a logical or materialized view that is read after its tables were built"
   | .state => "a table that is there before the run has the columns its SQL makes"
   | .zone => "the default time zone is UTC"
   | .statements => "something to confirm outside about single statements"
@@ -107,9 +107,9 @@ def text : Mark → String
     "A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it."
   | .limit k => k.text
   | .laterRead =>
-    "The table is a logical view over tables of the project. What is proved for it holds of a reading after one run built these tables, with the external input tables it reads itself unchanged since that run. What it shows at other times is not part of the model."
+    "The table is a logical view over tables of the project, or a materialized view. What is proved for it holds of a reading after one run built these tables, with the external input tables it reads itself unchanged since that run. Who reads it, when, and what an external function then answers may differ from the run. What it shows at other times is not part of the model. Of a materialized view that may answer with older rows it holds of the contents one answer rests on, which can be of different moments; that the rows are the latest is not verified."
   | .state =>
-    "A table of the closure keeps its content between the runs (an incremental table). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract."
+    "A table of the closure keeps its content between the runs (an incremental table, or an operation that makes its table with CREATE TABLE IF NOT EXISTS and writes it). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract."
   | .zone =>
     "A statement of the closure uses, or may use, a TIMESTAMP or the current date or time without naming a time zone. The model computes in UTC there. That neither the project nor the organization sets another default time zone is confirmed outside Flowtract."
   | .statements =>
@@ -158,11 +158,11 @@ theorem Rests.dataLimit_marked {cs : List Translate.ContractDecl} {T : Translate
   obtain ⟨ns, hm⟩ := GoogleSql.Tree.DataLimit.mem_nodes (es := T.trees) (List.mem_map.2 ⟨n, hn, rfl⟩) h
   exact Rests.limit_marked (r := Rests.of cs T) hm
 
-theorem Rests.laterRead_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
-    (h : Translate.viewReadingPremise ∈ T.readingPremises) : .laterRead ∈ (Rests.of cs T).marks := by
+theorem Rests.laterRead_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {p : String}
+    (hp : p ∈ Translate.readingTexts) (h : p ∈ T.readingPremises) : .laterRead ∈ (Rests.of cs T).marks := by
   refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
-  show T.readingPremises.contains Translate.viewReadingPremise = true
-  exact List.contains_iff_mem.2 h
+  show Translate.readingTexts.any T.readingPremises.contains = true
+  exact List.any_eq_true.2 ⟨p, hp, List.contains_iff_mem.2 h⟩
 
 theorem Rests.zone_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
     (h : GoogleSql.Tree.zonePremise ∈ T.readingPremises) : .zone ∈ (Rests.of cs T).marks := by

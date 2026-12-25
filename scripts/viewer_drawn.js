@@ -143,18 +143,18 @@
   /* ----- texts that must stand on a page ----- */
   function hasText(e, t) { return !!e && e.textContent.replace(/[\s`]+/g, '').indexOf(String(t).replace(/[\s`]+/g, '')) >= 0; }
   function textOf(x) { return typeof x === 'string' ? x : x && (x.text || x.name || x.id) || JSON.stringify(x); }
+  // the kinds of premises that are put together per fact; the others have rows of their own (viewer_facts.py)
+  var MODEL = ['noInterference', 'standardUpdate', 'sqlValidity', 'sqlValidityScope', 'statement', 'statementSuccess', 'inputsUnchanged'];
   function checkModel(P, ov, where, bad, res) {
     P.results.forEach(function (sr, k) {
       var ts = P.byTarget[sr.target], box = $('#mc' + k, ov), ms = ts.modelConditions;
       if (!present(ts)) { if (box) bad.push(where + ': the environment is asked about for a result that is not present'); return; }
-      var all = ((sr.result || {}).outsidePremises || []).filter(function (p) { return p.kind !== 'inputSchema'; }), src = ms.reduce(function (a, m) { return a.concat(m.sources); }, []);
+      var all = ((sr.result || {}).outsidePremises || []).filter(function (p) { return MODEL.indexOf(p.kind) >= 0; }), src = ms.reduce(function (a, m) { return a.concat(m.sources); }, []);
       all.forEach(function (p) { if (src.indexOf(textOf(p)) < 0) bad.push(where + ': an outside premise is in no item: ' + textOf(p).slice(0, 60)); });
       if (!ms.length) return;
       if (!box) { bad.push(where + ': the facts to confirm of the environment are not drawn'); return; }
       ms.forEach(function (m) {
         res.facts++;
-        // a contract and a capacity stand in the table of the premises, under this name as their origin (the rows themselves: viewer_facts.py)
-        if (m.name === '外部の処理の契約' || m.name === '実行環境の容量') { if (!$$('td:last-child', ov).some(function (d) { return d.textContent.trim() === m.name; })) bad.push(where + ': not among the premises to confirm: ' + m.name); return; }
         if (!hasText(box, m.known ? m.textJa : m.name) || !hasText(box.closest('dl.sum'), m.name)) bad.push(where + ': not told to confirm: ' + m.name);
       });
     });

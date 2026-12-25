@@ -17,16 +17,16 @@ namespace Flowtract.Words
 /-! ## A run of queries and scripts -/
 
 reading_noun incrWork : "ノードが 1 つの場合に実行するもの" note "1 つの問い合わせか、文を順に実行するスクリプト。" := Tree.Work
-reading_phrase incrWorkQuery (n : Tree.Node) : "1 つの問い合わせ{n}" := Tree.Work.query n
-reading_phrase incrWorkScript (s : Tree.Names) (t f : String) (cs : List Tree.Command) (ms : List String) :
-    "文{cs}を順に実行するスクリプト（前もって分かっていること：{s}、文の中での対象の名前：{t}、後のノードが読む対象の内容の名前：{f}、文ごとの関数の意味を決めるノード：{ms}）"
-  := Tree.Work.script s t f cs ms
+reading_phrase incrWorkQuery (ns : List Tree.Node) : "順に実行する問い合わせ{ns}" := Tree.Work.query ns
+reading_phrase incrWorkScript (s : Tree.Names) (outs : List (String × String)) (cs : List Tree.Command) (ms : List String) :
+    "文{cs}を順に実行するスクリプト（前もって分かっていること：{s}、残るテーブルの、文の中での名前と後のノードが読む名前：{outs}、文ごとの関数の意味を決めるノード：{ms}）"
+  := Tree.Work.script s outs cs ms
 reading_phrase incrWorksEv (T : Tree.Tables) (M : String → Tree.Meaning) (its : List (String × Tree.Item)) (ws : List Tree.Work) (r : Except Core.Err (List (String × Tree.Item))) :
     "{T}と、前のノードが作った内容{its}の上で、{ws}を、ノードごとの解析木の意味{M}で順に実行した結果として、{r}が許される"
-  note "スクリプトは文を 1 つずつ実行する。後のノードが読むのは、スクリプトが成功した後の対象の内容だけ。" := Tree.Works.Ev T M its ws r
+  note "スクリプトは文を 1 つずつ実行する。後のノードが読むのは、スクリプトが成功した後に残るテーブルの内容だけ。" := Tree.Works.Ev T M its ws r
 reading_phrase incrWorksLeaves (T : Tree.Tables) (M : String → Tree.Meaning) (ws : List Tree.Work) (t : String) (r : Except Core.Err (List (List Value))) :
     "{T}のもとで{ws}を、ノードごとの解析木の意味{M}で、文のまま順に実行すると、対象{t}の結果として{r}が許される"
-  note "スクリプトは文を 1 つずつ実行する。後のノードが読むのは、スクリプトが成功した後の対象の内容だけ。" := Tree.Works.Leaves T M ws t r
+  note "スクリプトは文を 1 つずつ実行する。後のノードが読むのは、スクリプトが成功した後に残るテーブルの内容だけ。" := Tree.Works.Leaves T M ws t r
 
 /-! ## What a node of a translation sends -/
 
@@ -46,7 +46,8 @@ reading_phrase incrStored {U : Type} (F : Translate.FullTables U) : "{F}を、�
 /-! ## The checks behind the comparison -/
 
 reading_phrase incrEvery (n : String) (x : Tree.Stage) : "ノード{n}の処理{x}の、どの場合の文も並べたもの" := Tree.Stage.every n x
-reading_phrase incrHides (es : Tree.Stages) (m : String) : "{es}のどれかのノードの途中の内容の名前が{m}であるかどうか" note "そのノードの結果の名前は、途中の内容の名前に含めない。" := Tree.Stages.hides es m
+reading_phrase incrLeft (n : String) (x : Tree.Stage) : "ノード{n}の処理{x}が残すテーブルかビューの、後のノードが読む名前の並び" := Tree.Stage.left n x
+reading_phrase incrHides (es : Tree.Stages) (m : String) : "{es}のどれかのノードの途中の内容の名前が{m}であるかどうか" note "後のノードが読める、残るテーブルの名前は、途中の内容の名前に含めない。" := Tree.Stages.hides es m
 reading_phrase incrApart (es : Tree.Stages) : "{es}のどの文も、ほかのノードの途中の内容を読まず、再帰の作業テーブルの名前を持つ途中の内容も無いかどうか" := Tree.Stages.apart es
 reading_phrase incrMadeAs (n : String) (own : Tree.ScopeTable) (c : List Tree.Node) :
     "作成の文{c}がテーブル{n}を、{own}の列の型で作るかどうか" := Translate.madeAs n own c
@@ -88,7 +89,6 @@ reading_noun clockStatementText : "実行の時点についての前提の文" :
 reading_phrase clockGenerated (d : Translate.Delivered) : "{d}のために Flowtract が生成した、実行環境についての前提の一覧" note "容量についてのものと、実行の時点についてのもの。"
   := Verify.generatedPremises d
 reading_phrase clockPrinted (ns : List String) : "ノード{ns}のための、実行の時点についての前提" := Verify.PrintedPremise.clock ns
-reading_noun clockTopic : "現在の日付と時刻についての確認事項" := Verify.ModelConditions.Topic.currentTime
 reading_phrase clockMark : "実行の時点についての前提に頼ることを示す印" := Assess.Mark.clock
 reading_phrase clockRests (r : Assess.Rests) : "{r}のうち、現在の日付や時刻を使うノードの一覧" := r.clock
 

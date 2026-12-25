@@ -463,7 +463,7 @@ more digits (a limit of the reader, not of JSON), a target whose dependency clos
 contains an incremental dbt model for which a required compile result was not given);
 4 something outside the supported range in the artifact as a
 whole or in the closure of the target (an unknown key, a node kind other than table,
-view or incremental, a Dataform table compiled at run time (JiT), a declared feature
+view, incremental or operation, a Dataform table compiled at run time (JiT), a declared feature
 without a formal meaning such as hooks or partition settings, an update method other
 than append or merge by key columns, a dbt model whose compiled code depends on the full-refresh flag
 in a way the model cannot express); 5 a failure of the processing itself (the reader
@@ -560,7 +560,8 @@ apply:
 - actions outside the dependency closure of the target that may write its tables
   (Dataform operations, dbt hooks) are not analysed and do not refuse the target: that
   nothing outside the closure interferes is a premise to confirm outside. With `--target`
-  the report lists the nodes outside the closure that are not supported nodes, in its
+  the report lists the nodes outside the closure that are not supported nodes, and the SQL that
+  the others run beside a query, operations included, in its
   message and in `target.notAnalysed`, and the code stays 0. dbt `on-run-start` /
   `on-run-end` hooks are treated as processing outside the closure (owner decision).
   Statements a model runs through `run_query` or `statement` calls, and
@@ -628,7 +629,13 @@ A table keeps the result of its query from the moment its node ran; a view keeps
 the query, which is evaluated when something reads the view, so a failure of the view's
 query is a failure of its reader. A target is a table or a view. A view over tables of
 the project is taken as read after one run built them; that is a premise to confirm
-outside, stated in the answer. Materialized views are refused. An expression may fail on a row a filter drops: the
+outside, stated in the answer. A materialized view shows the rows of its query on the present
+tables, as a view does, and creating and refreshing it is part of the run, so a failure of its query is a failure even if
+nothing reads it. As the target it is read after one run. If its declaration permits older rows (`max_staleness`,
+`allow_non_incremental_definition`), the answer states what has to be confirmed about the contents an answer rests on, which can be of different moments per
+base table and partition; it is refused where tables of the pipeline could be mixed so that no single run leaves the combination. Between other nodes a materialized view
+is refused when it has a column with an array or a FLOAT64 value, uses the current time, a function of which only facts are known or an external function,
+or when its declaration permits older rows. An expression may fail on a row a filter drops: the
 engine may evaluate the expressions of a statement in another order, and the model
 permits that failure.
 
@@ -727,7 +734,7 @@ That the real table has that mode is listed in the report as a premise to confir
 outside. (The report of `verify` is `flowtract-verify-output/5`, the work package `flowtract-work-package/4`, the answer of `check` `flowtract-check-output/3`.)
 
 **Saving the result.** With `--save-result <dir>`, `verify` also writes a deterministic
-document of the result (`flowtract-saved-result/5`) for review in Git, outside the Lean
+document of the result (`flowtract-saved-result/6`) for review in Git, outside the Lean
 project and outside its local-path packages — for example in a directory
 `flowtract-results/` beside `flowtract/` (see
 [Recommended layout](#recommended-layout-of-a-users-repository)); `flowtract docs

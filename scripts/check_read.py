@@ -150,19 +150,24 @@ def check_dataform(r, real):
     nodes = {n["name"]: n for n in report["nodes"]}
     unique = once(report)
     actions = graph.get("tables", []) + graph.get("operations", []) + graph.get("assertions", [])
+    # a disabled table is written by no run: it is an external input, like a declaration
+    resting = [t for t in graph["tables"] if t.get("disabled") and t["type"] in ("table", "incremental")]
+    check(len(resting) >= 1, "dataform: the fixture has a disabled table")
+    actions = [a for a in actions if a not in resting]
     for a in actions:
         check(name(a["target"]) in unique, f"dataform: {name(a['target'])} is in the report exactly once")
     check(len(report["nodes"]) == len(actions), "dataform: the report has no node that the artifact does not have")
-    check(sorted(report["sources"]) == sorted(name(d["target"]) for d in graph.get("declarations", [])), "dataform: sources are the declarations")
+    check(sorted(report["sources"]) == sorted(name(d["target"]) for d in graph.get("declarations", []) + resting),
+          "dataform: sources are the declarations and the disabled tables")
     incremental = 0
     for t in graph["tables"]:
         n = nodes.get(name(t["target"]))
         if n is None:
             continue
         if "query" not in t:
-            # a table compiled at run time: the artifact has no SQL, and the report invents none
-            check("jitCode" in t and n["createSql"] is None and n["kindSupported"] is False,
-                  f"dataform: {n['name']} has no query in the artifact and none in the report")
+            # a table compiled at run time: the artifact has no SQL, and the report invents none; it identifies the program
+            check("jitCode" in t and n["createSql"] is None and n["externalSha256"],
+                  f"dataform: {n['name']} has no query in the artifact and none in the report, which identifies the program")
             continue
         check(n["createSql"] == t["query"], f"dataform: createSql of {n['name']} is the artifact's query")
         check(n["createSqlSha256"] == hashlib.sha256(t["query"].encode("utf-8")).hexdigest(), f"dataform: createSqlSha256 of {n['name']}")
@@ -182,9 +187,6 @@ def check_dataform(r, real):
             check((written == "" and not key) or (written and json.loads(written) == key), f"dataform: unique key of {n['name']} as written")
         else:
             check(n["incremental"] is None, f"dataform: {n['name']} has no incremental part")
-    disabled = nodes.get(P + "mart.disabled_table") or {}
-    check(disabled.get("kindSupported") is True and disabled.get("supported") is False,
-          "dataform: mart.disabled_table has a supported kind and is not a supported node (disabled)")
     files = check_files("dataform", report, {"compiled": path})
     print(f"  {len(actions)} actions, {len(graph['tables'])} tables ({incremental} incremental), {files} artifact file(s) compared")
 
@@ -220,14 +222,26 @@ def check_dbt(r, real):
     with_refresh = 0
     by_id = {n["id"]: n for n in report["nodes"]}
     unique = once(report, "id")
-    sources = {k: f"{s['database']}.{s['schema']}.{s['identifier']}" for k, s in mc["sources"].items()}
-    check(sorted(report["sources"]) == sorted(sources.values()), "dbt: sources are the sources of the manifest")
+    # a seed has no SQL: it is an external input, like a source
+    seeds = {k: f"{s['database']}.{s['schema']}.{s['alias']}" for k, s in mc["nodes"].items() if s["resource_type"] == "seed"}
+    sources = {k: f"{s['database']}.{s['schema']}.{s['identifier']}" for k, s in mc["sources"].items()} | seeds
+    check(sorted(report["sources"]) == sorted(sources.values()), "dbt: sources are the sources and the seeds of the manifest")
     with_incremental = 0
     for uid, m in mc["nodes"].items():
+        if uid in seeds:
+            check(uid not in by_id, f"dbt: the seed {uid} is no node of the report")
+            continue
         if not check(uid in unique, f"dbt: {uid} is in the report exactly once"):
             continue
         n = by_id[uid]
-        check(n["createSql"] == m.get("compiled_code"), f"dbt: createSql of {uid} is compiled_code of the creation manifest")
+        # the first build of a snapshot puts the query into one that adds dbt's columns (written by the reading, as dbt sends it)
+        code = m.get("compiled_code")
+        if m.get("language") == "python":
+            # the table is made by a program: its code is no query of the table; the report identifies it
+            check(n["createSql"] is None and n["externalSha256"], f"dbt: {uid} is made by a program; the report has no query, and identifies the program")
+            code = None
+        same = code in n["createSql"] if m["resource_type"] == "snapshot" else n["createSql"] == code
+        check(same, f"dbt: createSql of {uid} is (for a snapshot: contains) compiled_code of the creation manifest")
         # the naming rule: a node is named as the report names it, a source database.schema.identifier
         # (an ephemeral model has no table: what it reads is read by the model that uses it)
         def names(ids):
@@ -238,7 +252,12 @@ def check_dbt(r, real):
                 else:
                     yield sources[d] if d in sources else by_id[d]["name"] if d in by_id else d
         deps = list(dict.fromkeys(names(m["depends_on"].get("nodes", []))))
-        check(sorted(n["declaredDeps"]) == sorted(deps), f"dbt: declared dependencies of {uid}")
+        # depends_on of an incremental model lacks a source that only one rendering of its SQL reads (observed: a source inside
+        # is_incremental()). The reading adds it, so that no branch loses a dependency; it has to stand in one of the compiled codes.
+        codes = [c for x in (mc, mi, mf) if (c := x["nodes"].get(uid, {}).get("compiled_code"))]
+        read_only_there = {sources[k] for k, s in mc["sources"].items() if any(s["relation_name"] in c for c in codes)} if n["incremental"] is not None else set()
+        got = set(n["declaredDeps"])
+        check(len(got) == len(n["declaredDeps"]) and set(deps) <= got <= set(deps) | read_only_there, f"dbt: declared dependencies of {uid}")
         # member order: the declared columns arrive in the order of the file
         check([c["name"] for c in n["columns"]] == list(m.get("columns", {})), f"dbt: declared columns of {uid} in the order of the manifest")
         if n["incremental"] is not None:
@@ -257,7 +276,7 @@ def check_dbt(r, real):
     check(len(hooks) >= 2 and all(h in by_id for h in hooks), "dbt: the on-run hooks of the real artifact arrive as nodes of the report")
     # member order: the nodes of the manifest arrive in the order of the file
     ids = [n["id"] for n in report["nodes"]]
-    check([i for i in ids if i in mc["nodes"]] == list(mc["nodes"]), "dbt: the nodes arrive in the order of the manifest")
+    check([i for i in ids if i in mc["nodes"]] == [i for i in mc["nodes"] if i not in seeds], "dbt: the nodes arrive in the order of the manifest")
     check(any(len(m.get("columns", {})) >= 2 and list(m["columns"]) != sorted(m["columns"]) for m in mc["nodes"].values()),
           "dbt: the fixture has a model whose declared columns are not in alphabetical order (the order check can fail)")
     well_formed_extras("dbt", doc)
@@ -289,7 +308,7 @@ def check_targets(r, real):
             node = [n for n in (doc or {}).get("report", {}).get("nodes", []) if n["name"] == P + name] if code == 0 else []
             check(len(node) == 1 and node[0]["incremental"] and node[0]["incremental"]["method"]["kind"] == kind,
                   f"{fw}: incremental target {name} is delivered as {kind} (got {code})")
-        code, doc = target(P + {"dataform": "mart.disabled_table", "dbt": "mart.py_order_counts"}[fw])
+        code, doc = target(P + {"dataform": "assertions.assert_revenue_not_negative", "dbt": "mart.orders_flag_table"}[fw])
         check(code == 4 and doc and doc["outcome"] == "unsupported", f"{fw}: a target with a setting outside the supported range is unsupported (got {code})")
         code, doc = target(P + "mart.no_such_table")
         check(code == 3, f"{fw}: an unknown target is unusable input (got {code})")

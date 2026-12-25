@@ -109,9 +109,9 @@ theorem request_eq (k : Option (Kept sha ds cs)) (tables : List Schema.Table) (n
 def namesRequests (keep : String → Option (Kept sha ds cs)) (sqls : List (RawNode × String)) : M (List Translate.Request) :=
   sqls.mapM fun x =>
     let plain := fun _ : Unit => Translate.encodeRequest ds (Translate.namesId x.1.name) .extractTableNames
-      (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings x.2)
+      (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings (Translate.namesText x))
     match keep x.1.name with
-    | some k => if k.node = x.1.name ∧ k.sql = x.2 then .ok k.asked else plain ()
+    | some k => if k.node = x.1.name ∧ k.sql = Translate.namesText x then .ok k.asked else plain ()
     | none => plain ()
 
 theorem namesRequests_eq (keep : String → Option (Kept sha ds cs)) (sqls : List (RawNode × String)) :

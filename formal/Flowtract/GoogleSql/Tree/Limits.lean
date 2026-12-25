@@ -201,7 +201,7 @@ def Scan.unprotected (D : Decls) (s : Scan) : Bool := s.anyCall (unprotectedCall
 
 意味: ノードの、どれかの場合の、どれかの文の走査が、`p` に当たるか。 -/
 def Stage.anyScan (D : Decls) (p : Scan → Bool) : Stage → Bool
-  | .single _ s => of s
+  | .single _ s | .cached s => of s
   | .script s _ => s.any (of ·.stmt)
   | .update c u r => (c ++ u ++ r.getD []).any (of ·.stmt)
 where

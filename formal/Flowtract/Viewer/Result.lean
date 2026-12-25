@@ -143,9 +143,11 @@ def isBefore (ct t : Json) : Bool := (caseTables ct).any fun s => J.s s "table" 
 
 /-- What the run does with a table that keeps its content. -/
 def caseWord (s : Json) : String :=
-  let present := J.s s "beforeTheRun" == "present"
-  (if J.has s "fullRefresh" then "全件更新で作り直す" else if present then "既に在るテーブルを更新する" else "初回の作成")
-    ++ if present then "" else "（実行の前に、このテーブルは無い）"
+  let refresh := J.has s "fullRefresh"
+  match J.s s "beforeTheRun" with
+  | "present" => if refresh then "全件更新で作り直す" else "既に在るテーブルを更新する"
+  | "absent" => (if refresh then "全件更新で作り直す" else "初回の作成") ++ "（実行の前に、このテーブルは無い）"
+  | _ => (if refresh then "全件更新で作り直す" else "") ++ "（実行の前にこのテーブルが在ったかどうかの記録が無い）"
 
 /-- The case of the run, and the moments and values of functions a counterexample assumes. -/
 def caseView (ct : Json) : H :=
@@ -302,7 +304,8 @@ def Ctx.propResult (c : Ctx) (k : String) (condition : Node) (sr : Json) (id : S
   let qs := (J.l x "propositions" ++ if J.some? ne then [ne] else []).filter fun q => J.s q "id" == id
   el .div (qs.flatMap fun q =>
     let rs := J.l q "reasons"
-    when (!rs.isEmpty) [el .div ["証明されていない理由", el .ul (rs.map fun t => el .li [jaInline sr (textOf t)])]]
+    when (J.has q "momentOfRun") [el .p [jaInline sr (J.s q "momentOfRun")] "meta"]
+      ++ when (!rs.isEmpty) [el .div ["証明されていない理由", el .ul (rs.map fun t => el .li [jaInline sr (textOf t)])]]
       ++ (counterexamples sr fun y => J.s y "proposition" == id).map fun (y, i) => c.cxView s!"{k}/cx{i}" condition y sr i) "pres"
 
 /-! ## The record of a saved result -/
@@ -365,13 +368,11 @@ structure PremiseRow where
   /-- Where the premise comes from, by the name the report gives it (`Flowtract.Verify.originName`). -/
   origin : String
 
-/-- Where a premise comes from: who has to answer for it. -/
+/-- Where a premise comes from: who has to answer for it. An origin this page has no word for is shown by its recorded name. -/
 def originWord : String → String
   | "author" => "要件の作成者" | "inputSchema" => "入力テーブルのスキーマの宣言" | "externalContract" => "外部の処理の契約"
-  | "existingSchema" => "SQL から決まる、既にあるテーブルの列" | "executionEnvironment" => "実行環境の容量" | "currentTime" => "実行の時点" | _ => "記録なし"
-
-/-- Whether a premise of a report is one an author stated, or one whose origin is not recorded: the others have rows of their own. -/
-def authored (p : Json) : Bool := ["author", ""].contains (J.s p "origin")
+  | "existingSchema" => "SQL から決まる、既にあるテーブルの列" | "executionEnvironment" => "実行環境の容量" | "currentTime" => "実行の時点"
+  | "reading" => "成果物の読み取り" | "" => "記録なし" | w => "この画面が知らない出どころ: " ++ w
 
 def sizeWord : String → String
   | "count" => "行数" | "rowNumber" => "行の番号" | "length" => "文字列や配列の長さ" | w => w
@@ -400,10 +401,13 @@ def placesOf (P : Project) (p : Json) : List (String × H) :=
       [if (J.at' c 0).isNull then "位置 " ++ J.ats c 1 ++ "（先頭が 0）" else code (J.ats c 0)]))
   | none => (match J.strs (J.get p "tables") with | [] => ["特定できない"] | ts => ts).map fun t => (t, all)
 
+/-- The places a row is drawn with: a premise that names none is drawn all the same. -/
+def PremiseRow.drawn (r : PremiseRow) : List (String × H) := if r.places.isEmpty then [("特定できない", [none' "—"])] else r.places
+
 def premiseTable (rows : List PremiseRow) : Node :=
-  table' "st prem" ["対象", "対象カラム", "確認内容", "前提の出どころ"] (rows.flatMap fun r => r.places.zipIdx.map fun (x, i) =>
-    el .tr ([el .td [if x.1 == "特定できない" then x.1 else code x.1], el .td x.2] ++ when (i == 0) [el .td r.what "" [.rowspan r.places.length],
-      el .td [originWord r.origin] "meta" [.rowspan r.places.length]]))
+  table' "st prem" ["対象", "対象カラム", "確認内容", "前提の出どころ"] (rows.flatMap fun r => r.drawn.zipIdx.map fun (x, i) =>
+    el .tr ([el .td [if x.1 == "特定できない" then x.1 else code x.1], el .td x.2] ++ when (i == 0) [el .td r.what "" [.rowspan r.drawn.length],
+      el .td [originWord r.origin] "meta" [.rowspan r.drawn.length]]))
 
 /-- The results shown as present ones. -/
 def presentResults (P : Project) : List Json := P.results.filter fun sr => isPresent P.targetStatus[J.s sr "target"]?
@@ -438,21 +442,68 @@ def clockRow (sr p : Json) : PremiseRow :=
   { places := (J.strs (J.get p "nodes")).map fun n => (n, ["現在の日付と時刻"]), target := J.s sr "target", origin := "currentTime",
     what := [jaInline sr (J.s p "text")] }
 
+/-- The columns a table that keeps its content has, where it is there before the run. -/
+def Ctx.existingRow (c : Ctx) (sr p : Json) : PremiseRow :=
+  let cs := J.l p "columns"
+  let t := J.s p "table"
+  { places := [(t, whole)], target := J.s sr "target", origin := "existingSchema",
+    what := ["実行の前からあるなら、期待するカラムを、その順序と型で持つ", c.fold s!"existing|{J.s sr "target"}|{t}" [s!"期待するカラム（{cs.length}）"] (fun _ =>
+      columnsTable (cs.map fun x => (J.s x "name", typeWord 32 (J.get x "type"), "")) :: jaText sr (J.s p "text")) "sm"] }
+
+/-- A premise of a kind this page has no form for: its sentence, or the whole record where it has none, the tables, nodes and columns it
+names, and the kind as it is recorded. -/
+def otherRow (sr p : Json) : PremiseRow :=
+  let cs := J.l p "columns"
+  let columns : H := if cs.isEmpty then [none' "—"] else commas (cs.map fun x => [code (textOf x)])
+  { places := ((J.strs (J.get p "tables") ++ J.s p "table" :: J.strs (J.get p "nodes") ++ [J.s p "node"]).filter (· != "")).eraseDups.map (·, columns)
+    target := J.s sr "target", origin := J.s p "origin",
+    what := [jaInline sr (textOf p), el .div [.text (if J.s p "kind" = "" then "種類の記録が無い前提" else "この画面が知らない種類の前提: " ++ J.s p "kind")] "meta"] }
+
+/-- The row of an outside premise, whatever its kind. -/
+def Ctx.outsideRow (c : Ctx) (sr p : Json) : PremiseRow :=
+  match J.s p "kind" with
+  | "contract" => c.contractRow sr p
+  | "inputSchema" => c.schemaRow sr p
+  | "existingSchema" => c.existingRow sr p
+  | "executionEnvironment" => capacityRow sr p
+  | "currentTime" => clockRow sr p
+  | _ => otherRow sr p
+
+/-- The outside premises that have a row each: all but the conditions of the model as a whole, which `environment` puts together. -/
+def rowed (sr : Json) : List Json := (J.l (resOf sr) "outsidePremises").filter fun p => !Verify.ModelConditions.general p
+
+/-- What the reading of the artifacts asks to confirm (macros, settings, versions, input tables that something else fills): each sentence
+once, with everything it is said of. -/
+def readingRows (sr : Json) : List PremiseRow :=
+  let ws := J.l (resOf sr) "warnings"
+  (ws.map (J.s · "confirm")).eraseDups.map fun t =>
+    { places := (ws.filter (J.s · "confirm" == t)).map fun w => (if J.s w "subject" = "" then "特定できない" else J.s w "subject", [none' "—"])
+      what := [jaInline sr t], target := J.s sr "target", origin := "reading" }
+
+/-- What the report says beside an assumption: that it is about rows before the run, or about the moment of the run. -/
+def saidOf (p : Json) : List String := [J.s (J.get p "stateBeforeRun") "text", J.s p "momentOfRun"].filter (· != "")
+
+/-- Whether an assumption of a report stands in the table already, as an outside premise of the same origin. -/
+def Ctx.placed (c : Ctx) (sr p : Json) : Bool :=
+  !["author", ""].contains (J.s p "origin") && (rowed sr).any fun q => (c.outsideRow sr q).origin == J.s p "origin"
+
+/-- The row of an assumption of a report, with what the report says beside it. -/
+def Ctx.statedRow (c : Ctx) (sr : Json) (note : String) (p : Json) : PremiseRow :=
+  { places := placesOf c.P p, target := J.s sr "target", origin := J.s p "origin"
+    what := c.premiseTitle (textOf p) :: when (note != "") [el .span ["　" ++ note] "meta"] ++ (saidOf p).map fun t => el .div [jaInline sr t] "meta" }
+
 /-- The premises of the present results: those to confirm outside, and those no proof used. -/
 def Ctx.premiseRows (c : Ctx) : List PremiseRow × List PremiseRow :=
   let present := presentResults c.P
-  let row (sr : Json) (note : String) (p : Json) : PremiseRow :=
-    { places := placesOf c.P p, what := c.premiseTitle (textOf p) :: when (note != "") [el .span ["　" ++ note] "meta"], target := J.s sr "target", origin := J.s p "origin" }
-  let outside (sr : Json) (k : String) := (J.l (resOf sr) "outsidePremises").filter fun p => J.s p "kind" == k
-  let stated (sr : Json) (k : String) := (J.l (J.get (resOf sr) "assumptions") k).filter authored
+  let outside (sr : Json) (f : String → Bool) := ((rowed sr).filter fun p => f (J.s p "kind")).map (c.outsideRow sr)
+  let stated (sr : Json) (k : String) := (J.l (J.get (resOf sr) "assumptions") k).filter fun p => !c.placed sr p
   (present.flatMap fun sr =>
-      (outside sr "contract").map (c.contractRow sr)
-      ++ (outside sr "inputSchema").map (c.schemaRow sr)
-      ++ (stated sr "needingOutsideConfirmation").map (row sr "")
-      ++ (stated sr "undetermined").map (row sr "証明に使われたかどうかを確定できない")
-      ++ (outside sr "executionEnvironment").map (capacityRow sr)
-      ++ (outside sr "currentTime").map (clockRow sr),
-    present.flatMap fun sr => (stated sr "unusedInThisRun").map (row sr "")
+      outside sr (· == "contract") ++ outside sr (· == "inputSchema")
+      ++ (stated sr "needingOutsideConfirmation").map (c.statedRow sr "")
+      ++ (stated sr "undetermined").map (c.statedRow sr "証明に使われたかどうかを確定できない")
+      ++ outside sr (fun k => !(k == "contract" || k == "inputSchema"))
+      ++ readingRows sr,
+    present.flatMap fun sr => (stated sr "unusedInThisRun").map (c.statedRow sr "")
       ++ (J.l (J.get (resOf sr) "contracts") "notCalled").map fun p =>
         { places := [(J.s p "name", ["この検証対象の SQL は呼び出さない"])], what := ["宣言した契約"], target := J.s sr "target", origin := "externalContract" })
 
@@ -478,13 +529,9 @@ def contractNote (P : Project) (target : String) : H :=
   when (isPresent P.targetStatus[target]? && !cs.isEmpty && provedAny sr) [el .p (Node.text "「証明済み」は、外部の処理の契約のもとでの保証です。実際の処理が契約を満たすことは、外部で確認します。契約: "
     :: commas (cs.map fun n => [code n])) "" [.mark .role "contracts"]]
 
-/-- The facts to confirm of the real environment, without those that have rows among the premises. -/
-def environmentOf (ts : Json) : List Json :=
-  (J.l ts "modelConditions").filter fun m => J.s m "name" != Verify.ModelConditions.Topic.contracts.nameJa && J.s m "name" != Verify.ModelConditions.Topic.capacity.nameJa
-
 /-- What has to be confirmed of the real environment, each fact once (`Flowtract.Verify.ModelConditions`). -/
 def Ctx.modelView (c : Ctx) (k : String) (ts sr : Json) : H :=
-  let ms := environmentOf ts
+  let ms := J.l ts "modelConditions"
   [el .ul (ms.map fun m =>
     let tables := J.strs (J.get m "tables")
     let cand := J.strs (J.get m "candidates")
