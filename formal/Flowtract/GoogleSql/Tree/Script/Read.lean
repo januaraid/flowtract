@@ -1416,7 +1416,7 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
   | .assert e _ =>
     let c : Col := ⟨0, "$query", "holds", e.type⟩
     .ok ([.assert ⟨[("holds", c)], .project ⟨[c], false, []⟩ [(c, e)] (.singleRow ⟨[], false, []⟩)⟩], s)
-  | .access true _ => notCovered "script" revokeReason "GRANT"
+  | .access true _ => notCovered "REVOKE" revokeReason "GRANT"
   | .access false (roles, object, path, who) =>
     let what := "GRANT"
     let kind := (" ".intercalate object).map Char.toUpper
