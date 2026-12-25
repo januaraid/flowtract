@@ -47,7 +47,7 @@ theorem each_comp {R : α → β → Prop} {S : β → γ → Prop} : ∀ {l : L
       obtain ⟨m, h4, h5⟩ := each_comp.2 h3
       exact ⟨b :: m, ⟨h1, h4⟩, h2, h5⟩
 
-theorem each_choose {Q : α → β → γ → Prop} {l : List α} {m : List γ} : Each (fun a c => ∃ b, Q a b c) l m →
+theorem each_pick {Q : α → β → γ → Prop} {l : List α} {m : List γ} : Each (fun a c => ∃ b, Q a b c) l m →
     ∃ zs : List (α × β), zs.map (·.1) = l ∧ Each (fun z c => Q z.1 z.2 c) zs m := by
   induction l generalizing m with
   | nil => intro h; cases m with
@@ -315,7 +315,7 @@ theorem acts_agree (hP : Helpers M) (hd3 : Apart3 t s b) (ht : t.Sound) {old : S
       obtain ⟨zs, _, h2, rfl⟩ := (hP2 l).1 hl'
       obtain ⟨z, hz, rfl⟩ := List.mem_map.1 hr'
       exact ⟨⟨_, writes_is hFa⟩, _, hFv (h2 z hz)⟩)
-  have hfine : ∀ {z : Act}, z.Is M x cs → (Fine M x .empty (writesExpr k cs) k.vals t.limits (F z) ↔ z.Fits t) := fun {z} h => by
+  have hfine : ∀ {z : Act}, z.Is M x cs → (Fitting M x .empty (writesExpr k cs) k.vals t.limits (F z) ↔ z.Fits t) := fun {z} h => by
     rw [fine_iff (writes_is hFa) (hFv h), ← h.2.isSome]
     unfold Act.Fits
     cases z.2.2 <;> simp [Target.line]
@@ -359,7 +359,7 @@ theorem acts_agree (hP : Helpers M) (hd3 : Apart3 t s b) (ht : t.Sound) {old : S
             rintro j _ r1 _ ⟨r, h8, v, h9, rfl⟩
             obtain ⟨n, h10, rfl⟩ := (hact h8 v).1 h9
             exact ⟨n, h10, r, h8, rfl⟩) (each_comp.1 ⟨l, hst h6, h5⟩)
-          obtain ⟨ps', rfl, h8⟩ := each_choose h7
+          obtain ⟨ps', rfl, h8⟩ := each_pick h7
           obtain ⟨p, h9, h10, r, h11, rfl⟩ := each_left h8 r1 h2
           rw [hp1] at h3
           exact .inr (.inr (.inr (.inl ⟨ps', (hjs _).2 ⟨l, h6⟩, fun p hp => by obtain ⟨_, _, _, h, _⟩ := each_mem h8 p hp; exact h, p, h9,

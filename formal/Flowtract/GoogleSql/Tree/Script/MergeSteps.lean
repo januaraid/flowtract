@@ -28,7 +28,7 @@ theorem Target.Sound.has {ts : List Asn} (h : Scan.Ev M x .empty t.scan (.ok ts)
 theorem write_row {ts : List Asn} (h : Scan.Ev M x .empty t.scan (.ok ts)) (hk : t.Settled M x) : ∀ q ∈ ts.zipIdx, Row.write (t.row q) (t.types ++ [.int64]) = some (t.row q) := by
   intro q hq
   have h1 := ht.has h q hq
-  have h2 : (t.val q.1).length = t.types.length := by rw [h1.length, Target.types, types_length ht.types]; simp [Target.ids]
+  have h2 : (t.val q.1).length = t.types.length := by rw [h1.length, Target.types, allKept_types ht.types]; simp [Target.ids]
   unfold Target.row
   rw [write_append h2, hk ts h _ (List.fst_mem_of_mem_zipIdx hq)]
   have h3 := write_int (i := some ((q.2 : Int) + 1)) (v := []) (ts := [])
@@ -147,7 +147,7 @@ theorem step_acts (hP : Helpers M) {b : ColId} (hd3 : Apart3 t s b) {T1 : Tables
     constructor
     · rintro ⟨res, h4, h5⟩
       obtain ⟨zs, h6, h7, h8, h9⟩ := (hback res).1 h4
-      obtain ⟨m, h10, h11⟩ := mapM_perm h9 h5
+      obtain ⟨m, h10, h11⟩ := mapM_shuffle h9 h5
       have h12 := hst h10
       cases (lines_ok h12).symm.trans h10
       exact ⟨zs, h6, h7, h8, h12, h11⟩
@@ -213,7 +213,7 @@ theorem step_last (hP : Helpers M) {b : ColId} (hb : ∀ i ∈ t.ids, i < b) {T2
     obtain ⟨v, h1⟩ := Option.isSome_iff_exists.1 ((line_stored).1 hs z hm)
     show (put t (t.line z.2.2)).length = _
     simp only [put, h1, Option.getD_some]
-    rw [write_length h1, hlen z hm]
+    rw [written_len h1, hlen z hm]
   have h1 := last_agree (M := M) (T := T2) hP ht hb (ht.has hts) hR hO (cs := cs) hl hA hT
   have hbad : (∃ a ∈ zs.map (Act.toLine t), Line.Bad (zs.map (Act.toLine t)) a) ↔ Many zs := by
     have : (∃ a ∈ zs.map (Act.toLine t), Line.Bad (zs.map (Act.toLine t)) a) ↔ ∃ z ∈ zs, Line.Bad (zs.map (Act.toLine t)) (z.toLine t) :=
@@ -326,7 +326,7 @@ theorem merge_put (hk : t.Settled M x) {rows : List (List Value)} : Dml.Put M x 
   constructor
   · rintro ⟨res, h1, h2⟩
     obtain ⟨ts, ss, hits, zs, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := (merge_ok ht).1 h1
-    obtain ⟨m, h12, h13⟩ := mapM_perm h11 h2
+    obtain ⟨m, h12, h13⟩ := mapM_shuffle h11 h2
     have hs : Storable t zs := storable_of h12
     cases (final_put hk h3 hs).symm.trans h12
     exact ⟨ts, zs, h3, h4, ⟨_, ss, hits, .refl _, h5, h6, h7⟩, h8, h10, hs, h9, h13⟩

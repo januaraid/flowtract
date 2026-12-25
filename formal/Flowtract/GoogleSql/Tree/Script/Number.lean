@@ -121,7 +121,7 @@ theorem precedes_nil {o : Asn} {p : List Asn} {i j : Nat} : ¬ Precedes o [] p i
   rintro ⟨_, _, _, _, h⟩; simp [Before] at h
 
 /-- Every row of a partition without an order has a place. -/
-theorem spot_exists {o : Asn} {p : List Asn} {vs : List (List Value)} (i : Nat) : ∃ s, SpotAt o [] p vs none i s := by
+theorem spot_there {o : Asn} {p : List Asn} {vs : List (List Value)} (i : Nat) : ∃ s, SpotAt o [] p vs none i s := by
   have h0 : ∀ q : Nat → Prop, (∀ j, ¬ q j) → ∃ l, Lists l q := fun q h => ⟨[], .nil, fun j => by simp [h j]⟩
   have h1 : ∀ (q : Nat → Prop), ∀ n, ∃ l, Lists l (fun j => j < n ∧ q j) := fun q n => by
     classical
@@ -190,7 +190,7 @@ theorem rowNumber_ev (hP : Helpers M) {x : Ctx} {p : List Asn} {res} :
       refine .place hargs rfl (by simp) fun i v hi => ?_
       obtain ⟨hl, hi⟩ := List.getElem?_eq_some_iff.1 hi
       simp only [List.length_map, List.length_range] at hl
-      obtain ⟨s, hs⟩ := spot_exists (o := .empty) (p := p) (vs := p.map fun _ => []) i
+      obtain ⟨s, hs⟩ := spot_there (o := .empty) (p := p) (vs := p.map fun _ => []) i
       obtain ⟨hr, hc⟩ := hsp hargs hs
       refine ⟨s, hs, (hP.rowNumber s _ hc).2 ?_⟩
       rw [hr, ite_eq_left (hin hl hn), ← hi]
@@ -198,7 +198,7 @@ theorem rowNumber_ev (hP : Helpers M) {x : Ctx} {p : List Asn} {res} :
     · rename_i hn
       subst h
       have h0 : 0 < p.length := Nat.pos_of_ne_zero fun h => hn (by rw [h]; decide)
-      obtain ⟨s, hs⟩ := spot_exists (o := .empty) (p := p) (vs := p.map fun _ => []) (p.length - 1)
+      obtain ⟨s, hs⟩ := spot_there (o := .empty) (p := p) (vs := p.map fun _ => []) (p.length - 1)
       obtain ⟨hr, hc⟩ := hsp hargs hs
       refine .placeErr hargs rfl (by omega) hs ((hP.rowNumber s _ hc).2 ?_)
       rw [hr, show p.length - 1 + 1 = p.length by omega, ite_eq_right hn]

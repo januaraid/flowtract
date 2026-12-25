@@ -61,7 +61,7 @@ theorem held_map {f : δ → α} {w : δ → Value} : ∀ {ps : List δ}, held (
     unfold held at ih ⊢
     by_cases h : w p = some (.bool true) <;> simp [h, ih]
 
-theorem perm_map' {f : δ → α} {l m : List α} (h : m.Perm l) : ∀ {ps : List δ}, ps.map f = m → ∃ qs : List δ, qs.Perm ps ∧ l = qs.map f := by
+theorem shuffle_map' {f : δ → α} {l m : List α} (h : m.Perm l) : ∀ {ps : List δ}, ps.map f = m → ∃ qs : List δ, qs.Perm ps ∧ l = qs.map f := by
   induction h with
   | nil => intro ps h; exact ⟨ps, .refl _, h.symm⟩
   | cons a _ ih =>
@@ -84,8 +84,8 @@ theorem perm_map' {f : δ → α} {l m : List α} (h : m.Perm l) : ∀ {ps : Lis
     obtain ⟨qs', h5, h6⟩ := ih2 h4.symm
     exact ⟨qs', h5.trans h3, h6⟩
 
-/-- Rows in another order come from the same things in another order. -/
-theorem perm_map {f : δ → α} {l : List α} {ps : List δ} (h : l.Perm (ps.map f)) : ∃ qs : List δ, qs.Perm ps ∧ l = qs.map f := perm_map' h.symm rfl
+/-- RowsRun in another order come from the same things in another order. -/
+theorem shuffle_map {f : δ → α} {l : List α} {ps : List δ} (h : l.Perm (ps.map f)) : ∃ qs : List δ, qs.Perm ps ∧ l = qs.map f := shuffle_map' h.symm rfl
 
 theorem each_one {R : α → β → Prop} {a : α} {b : β} (h : R a b) : Each R [a] [b] := ⟨h, trivial⟩
 theorem each_two {R : α → β → Prop} {a a' : α} {b b' : β} (h : R a b) (h' : R a' b') : Each R [a, a'] [b, b'] := ⟨h, h', trivial⟩
@@ -158,7 +158,7 @@ structure Helpers (M : Meaning) : Prop where
   apart : ∀ n, n ∈ ["GoogleSQL:$is_null", "GoogleSQL:$greater", "GoogleSQL:length", "GoogleSQL:if", "GoogleSQL:$case_with_value"] → ¬ M.apart (fn n)
 
 /-- 意味: 特別な形でない関数の呼び出しに許される結果。引数の値からの結果か、引数のエラー。 -/
-theorem call_iff {n : String} {t : Ty} {as : List Expr} {r : Asn} (hn : n ∉ lazyNames) (hf : ∀ ps rs res, ¬ M.form (fn n) ps rs res)
+theorem callEv_iff {n : String} {t : Ty} {as : List Expr} {r : Asn} (hn : n ∉ lazyNames) (hf : ∀ ps rs res, ¬ M.form (fn n) ps rs res)
     (ha : ∀ a ∈ as, partOf a = none) {res} : Expr.Ev M x o r (.call (fn n) t as) res ↔
       (∃ vs, Exprs.Ev M x o r as (.ok vs) ∧ M.scalar (fn n) [] t vs res) ∨ ∃ e, Exprs.Ev M x o r as (.error e) ∧ res = .error e := by
   have h1 : valueArgs as = as := List.filter_eq_self.2 fun a h => by simp [ha a h]
@@ -203,24 +203,24 @@ theorem exprs_is {r : Asn} : ∀ {as : List Expr} {vs : List Value}, Each (Is M 
 theorem call_is {n : String} {t : Ty} {as : List Expr} {vs : List Value} {r : Asn} (hn : n ∉ lazyNames) (hf : ∀ ps rs res, ¬ M.form (fn n) ps rs res)
     (ha : ∀ a ∈ as, partOf a = none) (hv : Each (Is M x o r) as vs) {res} :
     Expr.Ev M x o r (.call (fn n) t as) res ↔ M.scalar (fn n) [] t vs res := by
-  rw [call_iff hn hf ha]
+  rw [callEv_iff hn hf ha]
   simp [exprs_is hv]
 
 /-! ## A value that does not fit -/
 
 /-- 意味: 列の値が制限に合えば FALSE、合わなければ TRUE かエラーになること。 -/
-def Tells (M : Meaning) (x : Ctx) (o r : Asn) (e : Expr) (fits : Bool) : Prop :=
+def Told (M : Meaning) (x : Ctx) (o r : Asn) (e : Expr) (fits : Bool) : Prop :=
   if fits then Is M x o r e (some (.bool false)) else
     (∀ res, Expr.Ev M x o r e res → res = .ok (some (.bool true)) ∨ ∃ e, res = .error e) ∧ ∃ res, Expr.Ev M x o r e res
 
-theorem tells_yes {r : Asn} {e : Expr} (h : Is M x o r e (some (.bool true))) : Tells M x o r e false :=
+theorem tells_yes {r : Asn} {e : Expr} (h : Is M x o r e (some (.bool true))) : Told M x o r e false :=
   ⟨fun res hr => .inl ((h res).1 hr), _, (h _).2 rfl⟩
 
-theorem tells_if {t : Ty} {r : Asn} {c a b : Expr} {v : Value} {f : Bool} (hc : Is M x o r c v) (hv : v.isBoolish = true) (hq : ∀ a' ∈ [c, a, b], Quiet M a')
-    (h : Tells M x o r (if v = some (.bool true) then a else b) f) : Tells M x o r (ifE t c a b) f := by
+theorem tells_if {t : Ty} {r : Asn} {c a b : Expr} {v : Value} {f : Bool} (hc : Is M x o r c v) (hv : v.isBoolish = true) (hq : ∀ a' ∈ [c, a, b], Calm M a')
+    (h : Told M x o r (if v = some (.bool true) then a else b) f) : Told M x o r (ifE t c a b) f := by
   have he : ∀ res, Expr.Ev M x o r (ifE t c a b) res ↔ Expr.Ev M x o r (if v = some (.bool true) then a else b) res := fun res => by
     rw [if_known hc]; simp [hv, quiet_early hq]
-  unfold Tells Is at *
+  unfold Told Is at *
   simpa only [he] using h
 
 theorem partOf_at {c : Col} : partOf (at_ c) = none := rfl
@@ -229,19 +229,19 @@ theorem partOf_num {n : Nat} : partOf (num n) = none := rfl
 variable (hP : Helpers M)
 include hP
 
-theorem quiet_if {t : Ty} {as : List Expr} (h : ∀ a ∈ as, Quiet M a) : Quiet M (.call (fn "GoogleSQL:if") t as) := quiet_call (hP.apart _ (by simp)) h
+theorem quiet_if {t : Ty} {as : List Expr} (h : ∀ a ∈ as, Calm M a) : Calm M (.call (fn "GoogleSQL:if") t as) := quiet_call (hP.apart _ (by simp)) h
 
-theorem misfit_quiet : ∀ cs, Quiet M (misfit cs)
+theorem misfit_quiet : ∀ cs, Calm M (misfit cs)
   | [] => quiet_lit
   | (c, l) :: cs => by
     have ih := misfit_quiet cs
-    have h1 : ∀ n, Quiet M (ifE boolT (.call (fn "GoogleSQL:$greater") boolT [.call (fn "GoogleSQL:length") intT [at_ c], num n]) yes (misfit cs)) := fun n =>
+    have h1 : ∀ n, Calm M (ifE boolT (.call (fn "GoogleSQL:$greater") boolT [.call (fn "GoogleSQL:length") intT [at_ c], num n]) yes (misfit cs)) := fun n =>
       quiet_if hP (by
         simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
         refine ⟨quiet_call (hP.apart _ (by simp)) ?_, quiet_lit, ih⟩
         simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
         exact ⟨quiet_call (hP.apart _ (by simp)) (by simpa [at_] using quiet_col), quiet_lit⟩)
-    have h2 : ∀ rest, Quiet M rest → Quiet M (ifE boolT (.call (fn "GoogleSQL:$is_null") boolT [at_ c]) yes rest) := fun rest hr =>
+    have h2 : ∀ rest, Calm M rest → Calm M (ifE boolT (.call (fn "GoogleSQL:$is_null") boolT [at_ c]) yes rest) := fun rest hr =>
       quiet_if hP (by
         simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
         exact ⟨quiet_call (hP.apart _ (by simp)) (by simpa [at_] using quiet_col), quiet_lit, hr⟩)
@@ -265,7 +265,7 @@ theorem long_iff {r : Asn} {c : Col} {v : Value} {n : Nat} (h : r c.id = some v)
     subst he; exact call_is (vs := [u, some (.int n)]) (by decide) (fun _ _ _ => hP.form _ _ _ _ (by simp)) (by simp [partOf_num]; rfl) (each_two (fun res => by rw [hl, hu]) (is_num n))
   have bad : ∀ err, lengthOf v = .error err → ∀ res, Expr.Ev M x o r e res ↔ res = .error err := fun err hu res => by
     subst he
-    refine (call_iff (by decide) (fun _ _ _ => hP.form _ _ _ _ (by simp)) (by simp [partOf_num]; rfl)).trans ⟨?_, ?_⟩
+    refine (callEv_iff (by decide) (fun _ _ _ => hP.form _ _ _ _ (by simp)) (by simp [partOf_num]; rfl)).trans ⟨?_, ?_⟩
     · rintro (⟨vs, h3, _⟩ | ⟨e', h3, rfl⟩)
       · have := exprs_ok.1 h3
         cases vs with
@@ -294,7 +294,7 @@ theorem long_iff {r : Asn} {c : Col} {v : Value} {n : Nat} (h : r c.id = some v)
     | exact size _ rfl (by simp [Limit.fits])
 
 theorem misfit_tells {r : Asn} : ∀ {vs : List Col} {ls : List Limit} {us : List Value}, r.vals (vs.map (·.id)) = some us →
-    (∀ l ∈ ls, ((l.length.getD 0 : Nat) : Int) ≤ Core.int64Max) → Tells M x o r (misfit (vs.zip ls)) (fitsAll ls us)
+    (∀ l ∈ ls, ((l.length.getD 0 : Nat) : Int) ≤ Core.int64Max) → Told M x o r (misfit (vs.zip ls)) (fitsAll ls us)
   | [], ls, us, h, _ => by
     cases h; cases ls <;> exact is_no
   | _ :: _, [], us, h, _ => by cases us <;> exact is_no
@@ -305,11 +305,11 @@ theorem misfit_tells {r : Asn} : ∀ {vs : List Col} {ls : List Limit} {us : Lis
     cases h
     have ih := misfit_tells (vs := vs) (ls := ls) (us := us') h2 fun l h => hl l (List.mem_cons_of_mem _ h)
     have q := misfit_quiet hP (vs.zip ls)
-    have rest : Tells M x o r (tooLong c (misfit (vs.zip ls)) l.length) ((Limit.mk false l.length).fits u && fitsAll ls us') := by
+    have rest : Told M x o r (tooLong c (misfit (vs.zip ls)) l.length) ((Limit.mk false l.length).fits u && fitsAll ls us') := by
       cases hn : l.length with
       | none => simpa [Limit.fits, tooLong] using ih
       | some n =>
-        have hql : ∀ a ∈ [Expr.call (fn "GoogleSQL:$greater") boolT [.call (fn "GoogleSQL:length") intT [at_ c], num n], yes, misfit (vs.zip ls)], Quiet M a := by
+        have hql : ∀ a ∈ [Expr.call (fn "GoogleSQL:$greater") boolT [.call (fn "GoogleSQL:length") intT [at_ c], num n], yes, misfit (vs.zip ls)], Calm M a := by
           simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
           refine ⟨quiet_call (hP.apart _ (by simp)) ?_, quiet_lit, q⟩
           simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
@@ -490,7 +490,7 @@ structure Judged (M : Meaning) (x : Ctx) (o r : Asn) (e : Expr) (okay odd : Prop
   odd : odd → ∃ err, Expr.Ev M x o r e (.error err)
   some : ∃ res, Expr.Ev M x o r e res
 
-theorem judged_of {r : Asn} {e : Expr} {okay : Prop} {f : Bool} (hf : f = true ↔ okay) (h : Tells M x o r e f) : Judged M x o r e okay False := by
+theorem judged_of {r : Asn} {e : Expr} {okay : Prop} {f : Bool} (hf : f = true ↔ okay) (h : Told M x o r e f) : Judged M x o r e okay False := by
   cases f with
   | true =>
     have hk := hf.1 rfl
@@ -617,7 +617,7 @@ theorem fits_none : ∀ {ls : List Limit} {us : List Value}, ls.all (· = {}) = 
     simp [Limit.fits]
 
 /-- 意味: 走査 `s` の行 `r` が、書いてよい行であること。`when_` が TRUE なら、列 `vs` の値が制限に合う。 -/
-def Fine (M : Meaning) (x : Ctx) (o : Asn) (when_ : Expr) (vs : List Col) (ls : List Limit) (r : Asn) : Prop :=
+def Fitting (M : Meaning) (x : Ctx) (o : Asn) (when_ : Expr) (vs : List Col) (ls : List Limit) (r : Asn) : Prop :=
   Expr.Ev M x o r when_ (.ok (some (.bool true))) → ∀ us, r.vals (vs.map (·.id)) = some us → fitsAll ls us = true
 
 /-- 意味: `when_` の値が真偽値でも NULL でもない行。受け付けられた SQL では起こらない。 -/
@@ -625,39 +625,39 @@ def Odd (M : Meaning) (x : Ctx) (o : Asn) (when_ : Expr) (r : Asn) : Prop := ∃
 
 /-- 意味: `Scan.limited` は、書く行がどれも制限に合えば、行の列の値を変えずに渡し、合わない行があればエラーになる。`is` は、走査の列のどれか。 -/
 theorem limited_all (hP : Helpers M) {s : Scan} {b : ColId} {when_ : Expr} {vs : List Col} {ls : List Limit}
-    (hb : ∀ c ∈ s.head.all, c.id < b) (hq : Quiet M when_)
+    (hb : ∀ c ∈ s.head.all, c.id < b) (hq : Calm M when_)
     (hl : ∀ l ∈ ls, ((l.length.getD 0 : Nat) : Int) ≤ Core.int64Max)
     (h : ∀ l, Scan.Ev M x o s (.ok l) → ∀ r ∈ l, (∃ v : Value, Is M x o r when_ v) ∧ ∃ us, r.vals (vs.map (·.id)) = some us) :
     (∀ is : List ColId, (∀ i ∈ is, i ∈ s.head.ids) → ∀ us, (∃ l, Scan.Ev M x o (s.limited b when_ vs ls) (.ok l) ∧ l.mapM (Asn.vals · is) = some us) ↔
-      ∃ l, Scan.Ev M x o s (.ok l) ∧ (∀ r ∈ l, Fine M x o when_ vs ls r) ∧ l.mapM (Asn.vals · is) = some us) ∧
+      ∃ l, Scan.Ev M x o s (.ok l) ∧ (∀ r ∈ l, Fitting M x o when_ vs ls r) ∧ l.mapM (Asn.vals · is) = some us) ∧
     ((∃ err, Scan.Ev M x o (s.limited b when_ vs ls) (.error err)) → (∃ err, Scan.Ev M x o s (.error err)) ∨
-      ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fine M x o when_ vs ls r ∨ Odd M x o when_ r) ∧
-    (((∃ err, Scan.Ev M x o s (.error err)) ∨ ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fine M x o when_ vs ls r) →
+      ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fitting M x o when_ vs ls r ∨ Odd M x o when_ r) ∧
+    (((∃ err, Scan.Ev M x o s (.error err)) ∨ ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fitting M x o when_ vs ls r) →
       ∃ err, Scan.Ev M x o (s.limited b when_ vs ls) (.error err)) := by
   by_cases hn : ls.all (· = {}) = true
-  · have hf : ∀ r, Fine M x o when_ vs ls r := fun r _ us _ => fits_none hn
+  · have hf : ∀ r, Fitting M x o when_ vs ls r := fun r _ us _ => fits_none hn
     have he : s.limited b when_ vs ls = s := by simp only [Scan.limited, hn, ite_true]
     rw [he]
     refine ⟨fun _ _ us => by simp only [hf, implies_true, true_and], .inl, ?_⟩
     rintro (h | ⟨_, _, r, _, h⟩)
     · exact h
     · exact absurd (hf r) h
-  · have hg := guarded_ev (M := M) (x := x) (o := o) (s := s) (b := b) (e := ifE boolT when_ (misfit (vs.zip ls)) no) (okay := Fine M x o when_ vs ls)
+  · have hg := guarded_ev (M := M) (x := x) (o := o) (s := s) (b := b) (e := ifE boolT when_ (misfit (vs.zip ls)) no) (okay := Fitting M x o when_ vs ls)
       (odd := Odd M x o when_) (by
       intro l h1 r hr
       obtain ⟨⟨v, h3⟩, us, h4⟩ := h l h1 r hr
       have h3' : ∀ res, Expr.Ev M x o r when_ res ↔ res = .ok v := h3
-      have hq' : ∀ a ∈ [when_, misfit (vs.zip ls), no], Quiet M a := by
+      have hq' : ∀ a ∈ [when_, misfit (vs.zip ls), no], Calm M a := by
         simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
         exact ⟨hq, misfit_quiet hP _, quiet_lit⟩
       have ho : Odd M x o when_ r ↔ v.isBoolish = false :=
         ⟨fun ⟨u, hu, hu'⟩ => by cases (h3' _).1 hu; exact hu', fun hv => ⟨v, (h3' _).2 rfl, hv⟩⟩
       by_cases ht : v = some (.bool true)
-      · have := judged_of (okay := Fine M x o when_ vs ls r) (f := fitsAll ls us) (by simp only [Fine, h3', ht, h4, Option.some.injEq, forall_eq', forall_const])
+      · have := judged_of (okay := Fitting M x o when_ vs ls r) (f := fitsAll ls us) (by simp only [Fitting, h3', ht, h4, Option.some.injEq, forall_eq', forall_const])
           (tells_if (t := boolT) h3 (by rw [ht]; rfl) hq' (by simpa [ht] using misfit_tells hP h4 hl))
         exact ⟨this.ok, this.yes, fun err he => (this.err err he).imp id False.elim, fun hx => (by rw [ho, ht] at hx; cases hx), this.some⟩
-      · have hf : Fine M x o when_ vs ls r := by
-          simp only [Fine, h3', Except.ok.injEq]
+      · have hf : Fitting M x o when_ vs ls r := by
+          simp only [Fitting, h3', Except.ok.injEq]
           exact fun h => absurd h.symm ht
         have hk := fun res => if_known (t := boolT) (a := misfit (vs.zip ls)) (b := no) (res := res) h3
         have hno : ∀ res, Expr.Ev M x o r no res ↔ res = .ok (some (.bool false)) := is_no
@@ -683,14 +683,14 @@ theorem limited_all (hP : Helpers M) {s : Scan} {b : ColId} {when_ : Expr} {vs :
 
 /-- 意味: `Scan.limited` が渡す、列 `vs` の値。書く行がどれも制限に合えば、行の列の値を変えずに渡し、合わない行があればエラーになる。 -/
 theorem limited_ev (hP : Helpers M) {s : Scan} {b : ColId} {when_ : Expr} {vs : List Col} {ls : List Limit}
-    (hb : ∀ c ∈ s.head.all, c.id < b) (hs : ∀ c ∈ vs, c.id ∈ s.head.ids) (hq : Quiet M when_)
+    (hb : ∀ c ∈ s.head.all, c.id < b) (hs : ∀ c ∈ vs, c.id ∈ s.head.ids) (hq : Calm M when_)
     (hl : ∀ l ∈ ls, ((l.length.getD 0 : Nat) : Int) ≤ Core.int64Max)
     (h : ∀ l, Scan.Ev M x o s (.ok l) → ∀ r ∈ l, (∃ v : Value, Is M x o r when_ v) ∧ ∃ us, r.vals (vs.map (·.id)) = some us) :
     (∀ us, (∃ l, Scan.Ev M x o (s.limited b when_ vs ls) (.ok l) ∧ l.mapM (Asn.vals · (vs.map (·.id))) = some us) ↔
-      ∃ l, Scan.Ev M x o s (.ok l) ∧ (∀ r ∈ l, Fine M x o when_ vs ls r) ∧ l.mapM (Asn.vals · (vs.map (·.id))) = some us) ∧
+      ∃ l, Scan.Ev M x o s (.ok l) ∧ (∀ r ∈ l, Fitting M x o when_ vs ls r) ∧ l.mapM (Asn.vals · (vs.map (·.id))) = some us) ∧
     ((∃ err, Scan.Ev M x o (s.limited b when_ vs ls) (.error err)) → (∃ err, Scan.Ev M x o s (.error err)) ∨
-      ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fine M x o when_ vs ls r ∨ Odd M x o when_ r) ∧
-    (((∃ err, Scan.Ev M x o s (.error err)) ∨ ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fine M x o when_ vs ls r) →
+      ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fitting M x o when_ vs ls r ∨ Odd M x o when_ r) ∧
+    (((∃ err, Scan.Ev M x o s (.error err)) ∨ ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fitting M x o when_ vs ls r) →
       ∃ err, Scan.Ev M x o (s.limited b when_ vs ls) (.error err)) :=
   have h1 := limited_all hP hb hq hl h
   ⟨h1.1 _ (by simpa using hs), h1.2⟩

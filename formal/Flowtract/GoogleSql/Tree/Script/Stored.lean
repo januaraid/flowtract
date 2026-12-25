@@ -13,13 +13,13 @@ open Core (Value Err Each Row SqlType Datum)
 section
 variable {α β δ : Type} {f : α → Option β}
 
-theorem mapM_perm {l l' : List α} (h : l'.Perm l) {m : List β} (hm : l'.mapM f = some m) : ∃ m', l.mapM f = some m' ∧ m.Perm m' := by
+theorem mapM_shuffle {l l' : List α} (h : l'.Perm l) {m : List β} (hm : l'.mapM f = some m) : ∃ m', l.mapM f = some m' ∧ m.Perm m' := by
   have h1 := each_mapM.1 hm
   rw [← List.map_id l'] at h1
   obtain ⟨qs, h2, h3, rfl⟩ := each_pairs.1 h1
   rw [List.map_id] at h1
   subst h2
-  obtain ⟨qs', h4, rfl⟩ := perm_map h.symm
+  obtain ⟨qs', h4, rfl⟩ := shuffle_map h.symm
   refine ⟨qs'.map (·.2), each_mapM.2 (each_maps (f := fun q => q.1) fun q hq => h3 q (h4.mem_iff.1 hq)), (h4.map _).symm⟩
 
 theorem mapM_none {l : List α} : l.mapM f = none ↔ ∃ a ∈ l, f a = none := by
@@ -43,13 +43,13 @@ theorem mapM_none {l : List α} : l.mapM f = none ↔ ∃ a ∈ l, f a = none :=
 /-- 意味: 並べ替えてから 1 つずつ変えることと、変えてから並べ替えることは同じである。 -/
 theorem perm_mapM {l : List α} {m : List β} : (∃ l' : List α, l'.Perm l ∧ l'.mapM f = some m) ↔ ∃ m', l.mapM f = some m' ∧ m.Perm m' := by
   constructor
-  · rintro ⟨l', h1, h2⟩; exact mapM_perm h1 h2
+  · rintro ⟨l', h1, h2⟩; exact mapM_shuffle h1 h2
   · rintro ⟨m', h1, h2⟩
     have h3 := each_mapM.1 h1
     rw [← List.map_id l] at h3
     obtain ⟨qs, h4, h5, rfl⟩ := each_pairs.1 h3
     subst h4
-    obtain ⟨qs', h6, rfl⟩ := perm_map h2
+    obtain ⟨qs', h6, rfl⟩ := shuffle_map h2
     exact ⟨qs'.map (·.1), h6.map _, each_mapM.2 (each_maps fun q hq => h5 q (h6.mem_iff.1 hq))⟩
 
 theorem mapM_append' {l m : List α} {n : List β} : (l ++ m).mapM f = some n ↔ ∃ a b, l.mapM f = some a ∧ m.mapM f = some b ∧ n = a ++ b := by
@@ -100,18 +100,18 @@ theorem write_nulls : ∀ {n : Nat} {ts : List SqlType}, ∃ v, Row.write (List.
     unfold Row.write at h ⊢
     exact ⟨_, by rw [List.replicate_succ, Datum.writeFields, h]; rfl⟩
 
-theorem write_length : ∀ {a a' : Row} {ts : List SqlType}, Row.write a ts = some a' → a'.length = a.length
+theorem written_len : ∀ {a a' : Row} {ts : List SqlType}, Row.write a ts = some a' → a'.length = a.length
   | [], a', ts, h => by unfold Row.write at h; rw [Datum.writeFields] at h; cases h; rfl
   | none :: a, a', [], h => by unfold Row.write at h; rw [Datum.writeFields] at h; cases h; rfl
   | some _ :: a, a', [], h => by unfold Row.write at h; rw [Datum.writeFields] at h; cases h; rfl
   | none :: a, a', t :: ts, h => by
     unfold Row.write at h; rw [Datum.writeFields] at h
     obtain ⟨b, h1, rfl⟩ := Option.map_eq_some_iff.1 h
-    simp [write_length (ts := ts) h1]
+    simp [written_len (ts := ts) h1]
   | some d :: a, a', t :: ts, h => by
     unfold Row.write at h; rw [Datum.writeFields] at h
     split at h
-    · rename_i h1; cases h; simp [write_length (ts := ts) h1]
+    · rename_i h1; cases h; simp [written_len (ts := ts) h1]
     · cases h
 
 /-! ## The join under other labels -/

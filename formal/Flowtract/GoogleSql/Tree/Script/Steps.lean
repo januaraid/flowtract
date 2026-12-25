@@ -164,11 +164,11 @@ theorem clauses_ok {t : Target} {s : Scan} {on : Expr} {cs : List Clause} (h : (
     simp only [Option.map_some, Option.getD_some, Bool.and_eq_true, beq_iff_eq] at h4
     exact h4.1
 
-theorem dml_put {m : Meaning} {T : Tables} {t : Target} {d : Dml} {q : Stmt} (hq : q.types = t.types) (h : Agree (Stmt.Ev m T q) (Dml.Ev m (.mk T []) t d)) :
-    Agree (Put q.types (Stmt.Ev m T q)) (Dml.Put m (.mk T []) t d) := by rw [hq]; exact h.put
+theorem dml_put {m : Meaning} {T : Tables} {t : Target} {d : Dml} {q : Stmt} (hq : q.types = t.types) (h : Alike (Stmt.Ev m T q) (Dml.Ev m (.mk T []) t d)) :
+    Alike (Put q.types (Stmt.Ev m T q)) (Dml.Put m (.mk T []) t d) := by rw [hq]; exact h.put
 
 theorem carries_put {n : String} {q : Stmt} {t : Target} {d : Dml}
-    (h : Agree (Put q.types (Stmt.Ev (M n) (seen T (M n) its) q)) (Dml.Put (M n) (.mk (seen T (M n) its) []) t d)) :
+    (h : Alike (Put q.types (Stmt.Ev (M n) (seen T (M n) its) q)) (Dml.Put (M n) (.mk (seen T (M n) its) []) t d)) :
     Carries T M its [⟨n, false, q⟩] [n] (Command.Ev (M n) (seen T (M n) its) (.dml t d)) := by
   refine carries_one (.inl rfl) (fun rows => [rows]) (fun rows h1 => ⟨.dml ((h.1 _).1 h1), fun _ => rfl⟩) (fun rs h1 => ?_) ?_
   · cases h1 with | dml h1 => exact ⟨_, (h.1 _).2 h1, fun _ => rfl⟩
@@ -300,7 +300,7 @@ theorem single_length {m : Meaning} {x : Ctx} {o : Asn} : ∀ {s : Scan} {l}, s.
       · subst h3; simp
       · simpa using h3.length_eq
 
-theorem mapM_length {α β : Type} {f : α → Option β} : ∀ {l : List α} {m : List β}, l.mapM f = some m → m.length = l.length := by
+theorem mapM_len {α β : Type} {f : α → Option β} : ∀ {l : List α} {m : List β}, l.mapM f = some m → m.length = l.length := by
   intro l m h
   exact (each_mapM.1 h).length.symm
 
@@ -311,7 +311,7 @@ theorem stmt_single {m : Meaning} {T : Tables} {q : Stmt} (hs : q.scan.single = 
     have h4 := single_length hs h1
     match l, h4 with
     | [r], _ =>
-      obtain ⟨v, h5⟩ : ∃ v, vs = [v] := List.length_eq_one_iff.1 (mapM_length h2)
+      obtain ⟨v, h5⟩ : ∃ v, vs = [v] := List.length_eq_one_iff.1 (mapM_len h2)
       subst h5
       cases List.perm_singleton.1 h3
       refine ⟨v, rfl, ?_⟩
@@ -319,7 +319,7 @@ theorem stmt_single {m : Meaning} {T : Tables} {q : Stmt} (hs : q.scan.single = 
         cases h7 : r.vals (q.output.map (·.2.id)) with
         | none => simp [List.mapM_cons, h7] at h2
         | some w => simpa [List.mapM_cons, h7] using h2
-      rw [mapM_length h6, List.length_map]
+      rw [mapM_len h6, List.length_map]
 
 theorem put_single {m : Meaning} {T : Tables} {q : Stmt} (hs : q.scan.single = true) {rows} (h : Put q.types (Stmt.Ev m T q) (.ok rows)) :
     ∃ v, rows = [v] ∧ v.length = q.output.length ∧ Row.write v q.types = some v := by
@@ -328,7 +328,7 @@ theorem put_single {m : Meaning} {T : Tables} {q : Stmt} (hs : q.scan.single = t
   simp only [writeAll, List.mapM_cons, List.mapM_nil, Option.pure_def, Option.bind_eq_bind, Option.bind_eq_some_iff] at h2
   obtain ⟨w, h4, _, h5, h6⟩ := h2
   cases h5; cases h6
-  exact ⟨w, rfl, (write_length h4).trans h3, Core.Row.write_again h4⟩
+  exact ⟨w, rfl, (written_len h4).trans h3, Core.Row.write_again h4⟩
 
 /-! ## The other statements -/
 
@@ -384,7 +384,7 @@ theorem write_cons {a : Value} {v : Row} {ty : SqlType} {ts : List SqlType} (h :
   rw [h1] at h
   obtain ⟨a', h2, h3⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨b', h4, h5⟩ := Option.map_eq_some_iff.1 h3
-  obtain ⟨c, rfl⟩ := List.length_eq_one_iff.1 (write_length h2)
+  obtain ⟨c, rfl⟩ := List.length_eq_one_iff.1 (written_len h2)
   cases h5
   exact ⟨h2, h4⟩
 
@@ -820,7 +820,7 @@ theorem settled_of {m : Meaning} {T : Tables} {t : Target} (ht : t.Sound) (h : F
   have hat : Head.at ⟨t.cols, false, false⟩ (List.range t.cols.length) = List.range t.cols.length := by
     simp only [Head.at]
     rw [List.filter_eq_self.2 fun p hp => ht.types _ (List.of_mem_zip hp).1, List.map_snd_zip (by simp)]
-  have hlen : t.types.length = t.cols.length := types_length ht.types
+  have hlen : t.types.length = t.cols.length := allKept_types ht.types
   have hv := ht.vals h1 hr
   unfold Target.scan at h1
   cases h1 with
@@ -828,7 +828,7 @@ theorem settled_of {m : Meaning} {T : Tables} {t : Target} (ht : t.Sound) (h : F
     obtain ⟨vs, h5, rfl⟩ := List.mem_map.1 (h4.mem_iff.1 hr)
     obtain ⟨s, h6, h7⟩ := mapM_from h3 h5
     rw [hat] at h7
-    have h8 : vs.length = t.cols.length := by simpa using mapM_length h7
+    have h8 : vs.length = t.cols.length := by simpa using mapM_len h7
     have h9 : t.val (Asn.of (Head.ids ⟨t.cols, false, false⟩) vs) = vs := by
       rw [hids] at hv ⊢
       have := vals_of ht.nodup (vs := vs) (by simp [Target.ids, h8])

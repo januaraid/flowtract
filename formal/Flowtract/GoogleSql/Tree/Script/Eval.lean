@@ -85,15 +85,15 @@ theorem only_of {is : List ColId} {r : Asn} {i : ColId} (h : i ∈ is) : r.only 
 
 theorem only_same {is js : List ColId} {r : Asn} (h : ∀ i ∈ js, i ∈ is) : Asn.Same js (r.only is) r := fun _ hi => only_of (h _ hi)
 
-theorem of_none : ∀ {is : List ColId} {vs : List Value} {i : ColId}, i ∉ is → Asn.of is vs i = none
+theorem of_absent : ∀ {is : List ColId} {vs : List Value} {i : ColId}, i ∉ is → Asn.of is vs i = none
   | [], _, _, _ => by simp [Asn.of, Asn.empty]
   | _ :: _, [], _, _ => by simp [Asn.of, Asn.empty]
   | c :: cs, v :: vs, i, h => by
     simp only [List.mem_cons, not_or] at h
-    simp only [Asn.of, ite_eq_right h.1, of_none h.2]
+    simp only [Asn.of, ite_eq_right h.1, of_absent h.2]
 
 theorem with_other {r : Asn} {is : List ColId} {vs : List Value} {i : ColId} (h : i ∉ is) : r.with (.of is vs) i = r i := by
-  simp only [Asn.with, of_none h, Option.none_or]
+  simp only [Asn.with, of_absent h, Option.none_or]
 
 theorem of_some : ∀ {is : List ColId} {vs : List Value}, is.length = vs.length → ∀ {i}, i ∈ is → ∃ v, Asn.of is vs i = some v
   | c :: cs, v :: vs, hl, i, h => by
@@ -305,7 +305,7 @@ theorem single_ok {h : Head} {res} : Scan.Ev M x o (.singleRow h) res ↔ res = 
 def Is (M : Meaning) (x : Ctx) (o r : Asn) (e : Expr) (v : Value) : Prop := ∀ res, Expr.Ev M x o r e res ↔ res = .ok v
 
 /-- 意味: 式の中に、式とは別に計算される部分が無いこと。 -/
-def Quiet (M : Meaning) (e : Expr) : Prop := ∀ p, ¬ Apart M e p
+def Calm (M : Meaning) (e : Expr) : Prop := ∀ p, ¬ Apart M e p
 
 variable {r : Asn}
 
@@ -332,8 +332,8 @@ theorem is_no : Is M x o r no (some (.bool false)) := is_lit rfl
 theorem is_num (n : Nat) : Is M x o r (num n) (some (.int n)) := is_lit rfl
 theorem is_null (c : Col) : Is M x o r (nullOf c) none := is_lit rfl
 
-theorem quiet_lit {t : Ty} {l : Lit} {b : Bool} {f : Int} : Quiet M (.lit t l b f) := fun _ h => by cases h
-theorem quiet_col {c : Col} {k : Bool} : Quiet M (.col c k) := fun _ h => by cases h
+theorem quiet_lit {t : Ty} {l : Lit} {b : Bool} {f : Int} : Calm M (.lit t l b f) := fun _ h => by cases h
+theorem quiet_col {c : Col} {k : Bool} : Calm M (.col c k) := fun _ h => by cases h
 
 theorem Apart.value {a p : Expr} (h : Apart M a p) : (partOf a).isNone = true := by cases h <;> rfl
 
@@ -389,10 +389,10 @@ theorem if_known {t : Ty} {c a b : Expr} {v : Value} {res} (hc : Is M x o r c v)
   · subst h; simp [Core.Value.isBoolish]
   · simp only [ite_false, eq_comm (b := v), h, false_and, false_or, ne_eq, not_false_eq_true, true_and]
 
-theorem quiet_early {as : List Expr} (h : ∀ a ∈ as, Quiet M a) {res} : ¬ EarlyErr M x o r as res :=
+theorem quiet_early {as : List Expr} (h : ∀ a ∈ as, Calm M a) {res} : ¬ EarlyErr M x o r as res :=
   fun ⟨a, h1, p, _, h2, _⟩ => h a h1 p h2
 
-theorem is_if {t : Ty} {c a b : Expr} {v u : Value} (hc : Is M x o r c v) (hv : v.isBoolish = true) (hq : ∀ a' ∈ [c, a, b], Quiet M a')
+theorem is_if {t : Ty} {c a b : Expr} {v u : Value} (hc : Is M x o r c v) (hv : v.isBoolish = true) (hq : ∀ a' ∈ [c, a, b], Calm M a')
     (h : Is M x o r (if v = some (.bool true) then a else b) u) : Is M x o r (ifE t c a b) u := by
   intro res
   rw [if_known hc, h]
@@ -442,8 +442,8 @@ theorem case_inv {t : Ty} {a : Expr} {as : List Expr} {res} (h : Expr.Ev M x o r
   | early _ h1 h2 h3 => exact .inr (.inr ⟨_, (List.mem_filter.1 h1).1, _, _, h2, h3, rfl⟩)
 
 /-- 意味: 比べる値がどれも決まっている CASE に許される結果。 -/
-theorem case_iff {t : Ty} {a d : Expr} {v : Value} (hx : Is M x o r a v) (hv : Whole v) (ha : Quiet M a) (hd : Quiet M d) {ws : List (Expr × Value × Expr)}
-    (hw : ∀ w ∈ ws, Is M x o r w.1 w.2.1 ∧ Whole w.2.1 ∧ Quiet M w.1) {res} :
+theorem case_iff {t : Ty} {a d : Expr} {v : Value} (hx : Is M x o r a v) (hv : Whole v) (ha : Calm M a) (hd : Calm M d) {ws : List (Expr × Value × Expr)}
+    (hw : ∀ w ∈ ws, Is M x o r w.1 w.2.1 ∧ Whole w.2.1 ∧ Calm M w.1) {res} :
     Expr.Ev M x o r (caseE t a (ws.map fun w => (w.1, w.2.2)) d) res ↔ Expr.Ev M x o r (branch v (ws.map (·.2)) d) res ∨ EarlyErr M x o r (ws.map (·.2.2)) res := by
   have hb := fun res => case_branch (d := d) hv (fun w h => ⟨(hw w h).1, (hw w h).2.1⟩) (res := res)
   cases ws with
@@ -470,14 +470,14 @@ theorem case_iff {t : Ty} {a d : Expr} {v : Value} (hx : Is M x o r a v) (hv : W
         simp only [List.mem_cons, List.mem_append, List.mem_flatMap]
         exact .inr (.inl ⟨w, hm, by simp⟩)
 
-theorem is_case {t : Ty} {a d : Expr} {v u : Value} (hx : Is M x o r a v) (hv : Whole v) (ha : Quiet M a) (hd : Quiet M d) {ws : List (Expr × Value × Expr)}
-    (hw : ∀ w ∈ ws, Is M x o r w.1 w.2.1 ∧ Whole w.2.1 ∧ Quiet M w.1) (hq : ∀ w ∈ ws, Quiet M w.2.2)
+theorem is_case {t : Ty} {a d : Expr} {v u : Value} (hx : Is M x o r a v) (hv : Whole v) (ha : Calm M a) (hd : Calm M d) {ws : List (Expr × Value × Expr)}
+    (hw : ∀ w ∈ ws, Is M x o r w.1 w.2.1 ∧ Whole w.2.1 ∧ Calm M w.1) (hq : ∀ w ∈ ws, Calm M w.2.2)
     (h : Is M x o r (branch v (ws.map (·.2)) d) u) : Is M x o r (caseE t a (ws.map fun w => (w.1, w.2.2)) d) u := by
   intro res
   rw [case_iff hx hv ha hd hw, h]
   exact or_iff_left (quiet_early fun a ha => by obtain ⟨w, h1, rfl⟩ := List.mem_map.1 ha; exact hq w h1)
 
-theorem quiet_call {f : Fn} {t : Ty} {as : List Expr} (hf : ¬ M.apart f) (h : ∀ a ∈ as, Quiet M a) : Quiet M (.call f t as) := by
+theorem quiet_call {f : Fn} {t : Ty} {as : List Expr} (hf : ¬ M.apart f) (h : ∀ a ∈ as, Calm M a) : Calm M (.call f t as) := by
   intro p hp
   obtain ⟨a, h1, h2⟩ := (apart_call hf).1 hp
   exact h a h1 p h2
