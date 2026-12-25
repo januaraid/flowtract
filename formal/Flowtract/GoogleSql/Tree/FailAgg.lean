@@ -65,11 +65,10 @@ theorem aggArgs_breaks {f : Fn} {t : Ty} {d : Bool} {m : Option Core.AggMods} {e
 theorem aggValue_fail {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr} {m : Option Core.AggMods}
     {es : List Core.Expr} {c : AggCall} (hm : aggMods f es.length d n hv is l = .ok m) (h : aggCall D f t d m es = .ok c) {g : List Row}
     (hf : ∀ ρ ∈ g, OkRow w ρo ρ c.args) (hr : c.fn.Breaks w node (argsOn w ρo c.args g)) :
-    ∃ used e, ReadRows f es.length d n hv is l (argsOn w ρo es g) used ∧ (meaning D w node).agg f t used (.error e) := by
+    ∃ e, Called (meaning D w node) f t es.length d n hv is l (argsOn w ρo es g) (.error e) := by
   obtain ⟨s, sh, hs, h1⟩ := hr
   obtain ⟨e, he⟩ := bad_errs (agg_good _ _ _ _ _) h1
-  obtain ⟨used, h2, h3⟩ := (call_iff hm h hf).2 ⟨s, sh, hs, .inl ⟨e, he, rfl⟩⟩
-  exact ⟨used, e, h2, h3⟩
+  exact ⟨e, (call_iff hm h hf).2 ⟨s, sh, hs, .inl ⟨e, he, rfl⟩⟩⟩
 
 /-- One function of a group without a value. -/
 theorem aggs_fail {R : Asn → Row → Prop} : ∀ {aggs : List (Col × Agg)} {ys : List (List Core.Expr × AggCall)}, AggsAs D aggs ys →
@@ -92,11 +91,11 @@ theorem aggs_fail {R : Asn → Row → Prop} : ∀ {aggs : List (Col × Agg)} {y
     obtain ⟨h5, h6⟩ := valsAt_split hl hv' (fun ρ => OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args))) hall
     have h2' : Each (fun r ρ => R r ρ ∧ OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args))) l' g := Each.mono (fun _ _ h => ⟨h.1, h3 _ h.2⟩) (Each.with_mem h2)
     rcases List.mem_cons.1 hm with rfl | hm
-    · obtain ⟨used, e, h7, h8⟩ := aggValue_fail (by rw [hl]; exact hm') ha (fun ρ hρ e he => h3 ρ hρ e (List.mem_append.2 (.inl he))) h4
+    · obtain ⟨e, h7⟩ := aggValue_fail (by rw [hl]; exact hm') ha (fun ρ hρ e he => h3 ρ hρ e (List.mem_append.2 (.inl he))) h4
       rw [hl] at h7
       obtain ⟨g2, hg2, h2g⟩ := Each.perm h1 h2'
       exact ⟨e, .err (.head _) (.mk (argRows_real (fun r ρ h => h5 ⟨h, h.2⟩) h2g fun ρ hρ e he =>
-        hall ρ (h3 ρ (hg2.mem_iff.2 hρ)) e (List.mem_append.2 (.inl he))) (h7.perm (hg2.map _)) h8)⟩
+        hall ρ (h3 ρ (hg2.mem_iff.2 hρ)) e (List.mem_append.2 (.inl he))) (h7.perm (hg2.map _)))⟩
     · obtain ⟨e, h7⟩ := aggs_fail (R := fun r ρ => R r ρ ∧ OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args))) hy.2
         (fun r ρ h => h6 ⟨h.1, h.1.2⟩) h1 h2' (fun ρ hρ e he => h3 ρ hρ e (List.mem_append.2 (.inr he))) ⟨y, hm, h4⟩
       cases h7 with

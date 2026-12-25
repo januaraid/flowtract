@@ -60,9 +60,9 @@ reading_phrase srdScopeFuns (s : Tree.Scope) : "{s}のスクリプトの関数�
 reading_phrase srdScopeJob (s : Tree.Scope) : "{s}のジョブの番号" := s.job
 reading_phrase srdScopeNotes (s : Tree.Scope) : "{s}の外部で確認する事項" note "行も列も変えないので読み飛ばした文が成功することなど。" := s.notes
 reading_phrase srdScopeCopied (s : Tree.Scope) : "{s}の、LIKE、COPY、CLONE の元になった、スクリプトの外のテーブルの名前の一覧" := s.copied
-reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs fd : List String) :
-    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、文が分割の期限を設定したテーブル：{fd}からなる、文から見える範囲"
-  := Tree.Scope.mk t ts ds vs fs gs j ns es cs fd
+reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs fd : List String) (z : Option Tree.ZoneSet) (us : List String) :
+    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}からなる、文から見える範囲"
+  := Tree.Scope.mk t ts ds vs fs gs j ns es cs fd z us
 reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) :
     "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}）" := Tree.Scope.start t o
 reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、スクリプトの関数、一時テーブルは無くなり、ほかのテーブルは残る。" := s.nextJob
@@ -259,11 +259,12 @@ reading_phrase srdCommands (s : Tree.Scope) (vs : List (Tree.Col × String)) (r 
 reading_phrase srdOneRow (s : Tree.Scope) (q : Tree.Scan) : "{q}がいつもちょうど 1 行を渡すと、{s}の変数と走査の形から分かるかどうか"
   note "FROM の無いもの、GROUP BY の無い集計と、それらに変数のテーブルを結合したものや、それらから式を計算したもの。" := s.oneRow q
 reading_phrase srdLayered (q : Tree.Scan) (cs : List (Tree.Col × Tree.Expr)) : "{q}の行ごとに、式{cs}を 1 つずつ別の段で計算する走査" note "渡す列は、計算した列だけ。元の走査の列は渡さない。式が無ければ、元の走査のまま。" := Tree.layered q cs
-reading_phrase srdStructFields (s : Tree.Scope) (e : Tree.Expr) : "{s}のもとで、形から NULL にならないと分かる STRUCT の式{e}の、フィールドごとの式（そう分からなければ値なし）" := s.structFields e
+reading_phrase srdStructFields (e : Tree.Expr) : "STRUCT を並べて書いた式か定数{e}の、フィールドごとの式（ほかの形なら値なし）" := Tree.structFields e
+
+reading_phrase srdOneStruct (s : Tree.Scope) (e : Tree.Expr) : "{s}のもとで、{e}がいつもちょうど 1 行を渡す SELECT AS STRUCT のサブクエリかどうか" := s.oneStruct e
 reading_phrase srdFieldsQuery (s : Tree.Scope) (q : Tree.Stmt) : "{s}のもとで、STRUCT を 1 つ返す{q}を、そのフィールドを 1 列ずつ返す問い合わせに直した結果（受け付けなければ断る理由）"
   note "SET (a, b) = 式 のためのもの。式が NULL の STRUCT になりうるときは断る。" := s.fieldsQuery q
-reading_phrase srdNamedQuery (ns : List String) (ts : List Tree.Ty) (q : Tree.Stmt) : "{q}の出力の列に、順に変数の名前{ns}と、変数のテーブルでの型を付けた問い合わせ（変数の型：{ts}）"
-  note "配列の変数の値は、テーブルでは、欄が 1 つの STRUCT に入れて持つ。" := Tree.namedQuery ns ts q
+reading_phrase srdAssignOf (bs ns : List String) (ts : List Tree.Ty) (q : Tree.Stmt) : "{q}の値を、変数{ns}のテーブル{bs}に順に入れる文（変数の型：{ts}）" := Tree.assignOf bs ns ts q
 reading_phrase srdSetOf (s : Tree.Scope) (b : Bool) (ns : List String) (q : Tree.Stmt) :
     "{s}のもとで、変数{ns}に{q}の値を入れるモデルの文と、次の文から見える範囲（宣言か：{b}、受け付けなければ断る理由）"
   note "変数と値の数が同じであることを確かめる。宣言なら変数を加える。宣言でなければ、値を変数の型に変える。暗黙の変換の無い型は断る。" := s.setOf b ns q

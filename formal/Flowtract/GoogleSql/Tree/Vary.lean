@@ -46,6 +46,9 @@ def World.Agree (s : Site) (w w' : World) : Prop := w'.env = w.env ∧ ∀ t : S
 theorem World.Agree.at {s : Site} {w w' : World} (h : w.Agree s w') (i : Nat) : w.Agree (s.at i) w' :=
   ⟨h.1, fun t ht => h.2 t ht.of_at⟩
 
+/-- What stands above a place changes no call there. -/
+theorem World.Agree.under {s : Site} {w w' : World} (h : w.Agree s w') (b : Bool) : w.Agree (s.under b) w' := h
+
 theorem World.Agree.here {s : Site} {w w' : World} (h : w.Agree s w') : w'.ext s = w.ext s := h.2 s (.refl s)
 
 /-- The step taken below a place, on the way to a place under it. -/
@@ -87,7 +90,7 @@ theorem World.move_ext {w : World} {s : Site} {σ : Nat → Site} {i : Nat} (h :
 theorem AggFn.run_agree {w w' : World} {s : Site} (h : w.Agree s w') (ord : Shuffle Row) (rows : List Row) :
     ∀ f : AggFn, f.run w' s ord rows = f.run w s ord rows
   | .ext f consts => by simp only [AggFn.run, h.here]
-  | .of m a => by simp only [AggFn.run]; rw [AggFn.run_agree h _ _ a]
+  | .of m a => by simp only [AggFn.run, AggFn.run_agree h _ _ a]
   | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ | .lib _ => rfl
 
 theorem WinFn.run_agree {w w' : World} {s : Site} (h : w.Agree s w') (ord : Shuffle Row) (rows : List Row) (i : Nat) :

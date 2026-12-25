@@ -238,14 +238,14 @@ theorem tvf_errs {n : String} {k : Sig} {c : Contract} {vs : Row} {rs : List Kep
       obtain ⟨hn, hr⟩ := hr
       rcases select_fails hr.symm h with h | ⟨u, h1, ρ, hρ, e, ⟨s, h2, h3⟩⟩
       · exact .inl h
-      · refine .inr ⟨u, h1, fun ags us rows hg h6 h7 => ⟨⟨node, []⟩, c, vs, us, u, rfl, he, hg, ⟨_, h6, h7⟩, ?_⟩⟩
+      · refine .inr ⟨u, h1, fun ags us rows hg h6 h7 => ⟨(.top node), c, vs, us, u, rfl, he, hg, ⟨_, h6, h7⟩, ?_⟩⟩
         simp only [hform]
         obtain ⟨i, hi⟩ := List.getElem?_of_mem hρ
-        refine ⟨p, is, hp, his, u.map fun r => if r = ρ then .error e else w.ext ⟨node, []⟩ c.callee ⟨givenOf vs, [Core.Den.argRow is r]⟩,
+        refine ⟨p, is, hp, his, u.map fun r => if r = ρ then .error e else w.ext (.top node) c.callee ⟨givenOf vs, [Core.Den.argRow is r]⟩,
           Each.map_right.1 (Each.same fun r _ => ?_), .inl ⟨e, List.mem_map.2 ⟨ρ, hρ, ite_eq_left rfl⟩, trivial⟩⟩
         by_cases e' : r = ρ
         · subst e'; exact ⟨s, h2, by simp [h3]⟩
-        · exact ⟨⟨node, []⟩, rfl, by simp [e']⟩
+        · exact ⟨(.top node), rfl, by simp [e']⟩
     · cases hr
   · split at hr
     · rename_i ti to hform

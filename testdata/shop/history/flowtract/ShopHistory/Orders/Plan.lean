@@ -89,8 +89,8 @@ theorem open_rows (K : Known orders old) (hT : db histT = some old) (h : (openPa
     ((openPart.den w db ch s (Row.full [])).rows.map (·[7]?)).Nodup ∧ ((openPart.den w db ch s (Row.full [])).rows.map (·[3]?)).Nodup := by
   obtain ⟨h1, r1⟩ := Rel.project_rows (o := []) h
   obtain ⟨-, r2⟩ := Rel.filter_rows (o := []) h1
-  have hp := Rel.scan_rows (w := w) (ch := (ch.kid 0).kid 0) (s := s.at 0) (out := Row.full []) hT
-  have hp : (((Rel.scan histT).den w db ((ch.kid 0).kid 0) (s.at 0) (Row.full [])).rows.filter fun r =>
+  have hp := Rel.scan_rows (w := w) (ch := (ch.kid 0).kid 0) (s := (s.at 0).under (Expr.conn false [nul (.col 6)]).drops) (out := Row.full []) hT
+  have hp : (((Rel.scan histT).den w db ((ch.kid 0).kid 0) ((s.at 0).under (Expr.conn false [nul (.col 6)]).drops) (Row.full [])).rows.filter fun r =>
       ((Expr.conn false [nul (.col 6)]).eval w.env (Row.full []) r.full).val.isTrue).Perm (old.filter isOpen) :=
     (hp.filter _).trans (.of_eq (List.filter_congr fun r hr => by
       obtain ⟨n, u, m, s, f, v, rfl, -, -, hv⟩ := K.records r hr

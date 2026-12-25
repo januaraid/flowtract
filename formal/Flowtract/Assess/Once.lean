@@ -34,6 +34,10 @@ def tableOf (l : List (String × Layout)) (n : String) : Option Layout := l.look
 def declared (cs : List ContractDecl) (tables : String → Option Layout) (uses : Callee → Bool) : GoogleSql.Tree.Decls :=
   { Translate.treeDecls [] cs with tables, contracts := (cs.filter fun c => uses c.callee).map (·.contract) }
 
+/-- 意味: 文 1 つの答え `m` について、外部で確認する前提の文。`translate` が加えるものと同じ。 -/
+def notesOf (cs : List ContractDecl) (sql : String) (m : Proto.Msg) : List String :=
+  GoogleSql.Tree.environmentNotes sql m ++ (Translate.treeDecls [] cs).env.claims m
+
 theorem declared_contract (cs : List ContractDecl) (tables : String → Option Layout) (uses : Callee → Bool) (f : Callee) :
     (declared cs tables uses).core.contract? f = if uses f then (cs.map (·.contract)).find? (·.callee = f) else none := by
   unfold declared GoogleSql.Tree.Decls.core GoogleSql.Core.Decls.contract?
@@ -62,7 +66,7 @@ structure Once (ds : Proto.Descriptors) (cs : List ContractDecl) where
   plan : Rel
   layouts : List (String × Layout)
   notes : List String
-  noted : notes = GoogleSql.Tree.environmentNotes sql tree
+  noted : notes = notesOf cs sql tree
   decoded : Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok tree
   understood : ∀ node, Translate.understood (declared cs (tableOf layouts) plan.callees.contains) node sql tree = .ok (stmt, columns, plan)
   converted : stmt.conv (declared cs (tableOf layouts) plan.callees.contains) = .ok (columns, plan)
@@ -105,6 +109,7 @@ theorem understood_of {D D' : GoogleSql.Tree.Decls} {node sql : String} {m : Pro
   intro node'
   unfold Translate.understood at h ⊢
   rw [he]
+  dsimp only at h ⊢
   split at h
   · unfold Translate.stopReasons at h; dsimp only at h; split at h <;> cases h
   · rename_i s hs
@@ -125,6 +130,7 @@ theorem understood_eq {o : Once ds cs} {tables : String → Option Layout} {uses
 theorem converted_of {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {x : Stmt × List (String × SqlType) × Rel}
     (h : Translate.understood D node sql m = .ok x) : x.1.conv D = .ok x.2 := by
   unfold Translate.understood at h
+  dsimp only at h
   split at h
   · unfold Translate.stopReasons at h; dsimp only at h; split at h <;> cases h
   · split at h
@@ -152,7 +158,7 @@ def of (ds : Proto.Descriptors) (cs : List ContractDecl) (sql : String) (payload
           rw [converted_of hu] at this
           cases this; rfl
         some { sql, payload, tree := m, stmt := s, columns := cols, plan := q, layouts := tables
-               notes := GoogleSql.Tree.environmentNotes sql m
+               notes := notesOf cs sql m
                noted := rfl, decoded := hd
                understood := understood_of (D := declared cs (tableOf tables) fun _ => true) rfl hu (hx ▸ hc), converted := hx ▸ hc }
 
@@ -259,7 +265,7 @@ variable {ds : Proto.Descriptors} {cs : List ContractDecl}
 structure Ready (ds : Proto.Descriptors) (cs : List ContractDecl) where
   done : Done
   once : Option (Once ds cs)
-  same : ∀ o ∈ once, done.source = .single done.source.isView o.stmt ∨ done.source = .cached o.stmt
+  same : ∀ o ∈ once, (∃ v k, done.source = .single v { o.stmt with asRead := k }) ∨ done.source = .cached o.stmt
 
 /-- `Translate.Progress` with what was converted once. -/
 structure Partial (ds : Proto.Descriptors) (cs : List ContractDecl) where
@@ -279,15 +285,11 @@ def Ready.atReading (y : Ready ds cs) : Ready ds cs :=
     have := y.same o ho
     unfold Translate.Done.atReading
     generalize hs : y.done.source = s at this ⊢
-    rcases this with this | this
-    · cases s with
-      | single v s =>
-        cases this
-        cases v with
-        | true => exact .inl rfl
-        | false => dsimp only; rw [hs]; exact .inl rfl
-      | script | update | cached => cases this
-    · cases this; exact .inl rfl⟩
+    rcases this with ⟨v, k, rfl⟩ | rfl
+    · cases v with
+      | true => exact .inl ⟨_, true, rfl⟩
+      | false => dsimp only; rw [hs]; exact .inl ⟨_, k, rfl⟩
+    · exact .inl ⟨_, o.stmt.asRead, rfl⟩⟩
 
 /-- `Translate.Progress.settled`. -/
 def Partial.settled (p : Partial ds cs) (target : String) : Partial ds cs :=
@@ -322,7 +324,7 @@ def plainly (responses : List Response) (visible : String → Option Layout) (no
   | .ok (some (m, payload)) =>
     match Translate.understood (declared cs visible fun _ => true) node sql m with
     | .error e => .error e
-    | .ok (s, cols, q) => .ok (some ⟨payload, s, cols, q, GoogleSql.Tree.environmentNotes sql m, none, by simp⟩)
+    | .ok (s, cols, q) => .ok (some ⟨payload, s, cols, q, notesOf cs sql m, none, by simp⟩)
 
 /-- 意味: ノードについて 1 回だけ行った変換が、同じ SQL と同じ答えについてのもので、いま見えるテーブルに合うなら、それを使う。そうでなければ、
 `translate` の関数で読んで変換する。 -/
@@ -370,7 +372,7 @@ theorem answered_says (once : String → Option (Once ds cs)) {look : String →
     | .ok none => Translate.answerOf ds responses node r = .ok none
     | .ok (some a) => ∃ m, Translate.answerOf ds responses node r = .ok (some (m, a.payload)) ∧
         Translate.understood (declared cs visible fun _ => true) node sql m = .ok (a.stmt, a.columns, a.plan) ∧
-        a.notes = GoogleSql.Tree.environmentNotes sql m := by
+        a.notes = notesOf cs sql m := by
   have key := answered_eq once hl visible node sql r
   revert key
   generalize answered once look responses visible node sql r = y
@@ -454,8 +456,8 @@ def Answered.kept (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Sche
   if a.plan.tables.any moved.contains then none else if Translate.loses n tables then none else a.once
 
 theorem Answered.kept_same (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) (k : Dependency.NodeKind) :
-    ∀ o ∈ a.kept n tables moved, Translate.queryStage k (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) =
-        .single (Translate.queryStage k (Translate.reading moved a.plan (Translate.losing n tables a.stmt))).isView o.stmt ∨
+    ∀ o ∈ a.kept n tables moved, (∃ v r, Translate.queryStage k (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) =
+        .single v { o.stmt with asRead := r }) ∨
       Translate.queryStage k (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) = .cached o.stmt := by
   intro o ho
   unfold Answered.kept at ho
@@ -468,7 +470,7 @@ theorem Answered.kept_same (a : Answered ds cs) (n : Adapter.RawNode) (tables : 
       have e : Translate.reading moved a.plan (Translate.losing n tables a.stmt) = o.stmt := by
         rw [a.same o ho, Translate.losing_same (Bool.eq_false_iff.2 hl)]; unfold Translate.reading; rw [ite_eq_right h]
       rw [e]
-      cases k <;> first | exact .inl rfl | exact .inr rfl
+      cases k <;> first | exact .inl ⟨_, o.stmt.asRead, rfl⟩ | exact .inr rfl
 
 /-- `Translate.queryStep`, with the statements that were converted once. -/
 def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) (look : String → Option Response)
@@ -518,7 +520,7 @@ theorem queryStep_eq {sha : ByteArray → String} (once : String → Option (Onc
       | none => intro h; rw [show Translate.answerOf ds responses x.node.name r = .ok none from h]; rfl
       | some a =>
         rintro ⟨m, h, h', hn⟩
-        rw [h]; dsimp only; rw [h']; dsimp only; rw [← hn]
+        rw [h]; dsimp only; rw [h']; dsimp only; rw [hn]
         split <;> rfl
 
 /-- `Translate.scriptStep`, with the scripts that were read once. -/
@@ -596,8 +598,8 @@ theorem steps_eq {sha : ByteArray → String} (once : String → Option (Once ds
 
 /-! ### The conversion of the whole pipeline -/
 
-/-- 意味: 1 つの問い合わせのノードの変換。`cols` と `r` は、その文の変換の結果。 -/
-def singleConv (C : GoogleSql.Core.Decls) (vs : Views) (taken : Bool) (n : String) (v : Bool) (names : List String) (found : List (String × SqlType)) (r : Rel) :
+/-- 意味: 1 つの問い合わせのノードの変換。`found` と `r` は、その文の変換の結果。`v` は、論理ビューか、`k` は、行を値を変えずに渡すか。 -/
+def singleConv (C : GoogleSql.Core.Decls) (vs : Views) (taken : Bool) (n : String) (v k : Bool) (names : List String) (found : List (String × SqlType)) (r : Rel) :
     GoogleSql.Tree.V GoogleSql.Tree.Converted := do
   if taken then GoogleSql.Tree.bad "pipeline" s!"two tables have the name {n}"
   let ts := found.map (·.2)
@@ -606,7 +608,7 @@ def singleConv (C : GoogleSql.Core.Decls) (vs : Views) (taken : Bool) (n : Strin
   if !plan.tables.all fun n => decide (n ≠ GoogleSql.Core.workName) && (C.tables n).isSome then GoogleSql.Tree.bad "pipeline" s!"{n} reads a table that is not there"
   let cols := names.zip ts
   if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ names then GoogleSql.Tree.bad "pipeline" s!"the columns of {n}"
-  .ok ⟨n, cols, [(n, cols)], if v then .view r ts else .table r ts⟩
+  .ok ⟨n, cols, [(n, cols)], if v then .view r ts else .result r ⟨ts, k⟩⟩
 
 /-- 意味: 1 つのノードの変換。 -/
 def stageConv (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (vs : Views) (x : String × GoogleSql.Tree.Stage) : GoogleSql.Tree.V GoogleSql.Tree.Converted :=
@@ -620,7 +622,7 @@ def readyConv (uses : Callee → Bool) (visible : String → Option Layout) (C :
   match y.once with
   | some o =>
     if o.fits visible uses && !y.done.source.isCached then
-      singleConv C vs (visible y.done.raw.name).isSome y.done.raw.name y.done.source.isView (o.stmt.output.map (·.1)) o.columns o.plan
+      singleConv C vs (visible y.done.raw.name).isSome y.done.raw.name y.done.source.isView y.done.source.asRead (o.stmt.output.map (·.1)) o.columns o.plan
     else stageConv (declared cs visible uses) C vs (y.done.raw.name, y.done.source)
   | none => stageConv (declared cs visible uses) C vs (y.done.raw.name, y.done.source)
 
@@ -633,10 +635,11 @@ def stagesConv (uses : Callee → Bool) (visible : String → Option Layout) (C 
     let visible' := ((declared cs visible uses).grow c.outs).tables
     match c.stage with
     | .view r _ | .cached r _ => .ok (c :: (← stagesConv uses visible' C ((c.name, vs.plan r) :: vs) rest))
+    | .result _ ⟨_, true⟩ => .ok (c :: (← stagesConv uses visible' C vs rest))
     | _ => .ok (c :: (← stagesConv uses visible' (GoogleSql.Tree.growTables C c.outs) vs rest))
 
 theorem stageConv_single {D : GoogleSql.Tree.Decls} {C : GoogleSql.Core.Decls} {vs : Views} {n : String} {v : Bool} {s : Stmt} {found r}
-    (h : s.conv D = .ok (found, r)) : stageConv D C vs (n, .single v s) = singleConv C vs (D.tables n).isSome n v (s.output.map (·.1)) found r := by
+    (h : s.conv D = .ok (found, r)) : stageConv D C vs (n, .single v s) = singleConv C vs (D.tables n).isSome n v s.asRead (s.output.map (·.1)) found r := by
   unfold stageConv singleConv
   simp only [GoogleSql.Tree.stagesConv, GoogleSql.Tree.nodesConv, h]
   by_cases h1 : (D.tables n).isSome = true
@@ -660,9 +663,8 @@ theorem readyConv_eq (uses : Callee → Bool) (visible : String → Option Layou
     split
     · rename_i h
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-      rcases y.same o ho with e | e
-      · conv => rhs; rw [e]
-        rw [stageConv_single (Once.conv_eq h.1)]; rfl
+      rcases y.same o ho with ⟨v, k, e⟩ | e
+      · rw [e, stageConv_single (s := { o.stmt with asRead := k }) (Once.conv_eq h.1)]; rfl
       · rw [e] at h; cases h.2
     · rfl
   · rfl
@@ -672,6 +674,7 @@ theorem stagesConv_cons (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (v
     GoogleSql.Tree.stagesConv D C vs (x :: rest) = stageConv D C vs x >>= fun c =>
       match c.stage with
       | .view r _ | .cached r _ => GoogleSql.Tree.stagesConv (D.grow c.outs) C ((c.name, vs.plan r) :: vs) rest >>= fun l => .ok (c :: l)
+      | .result _ ⟨_, true⟩ => GoogleSql.Tree.stagesConv (D.grow c.outs) C vs rest >>= fun l => .ok (c :: l)
       | _ => GoogleSql.Tree.stagesConv (D.grow c.outs) (GoogleSql.Tree.growTables C c.outs) vs rest >>= fun l => .ok (c :: l) := by
   obtain ⟨n, x⟩ := x
   unfold stageConv
@@ -686,10 +689,13 @@ theorem stagesConv_cons (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (v
       · split <;> rfl
       · split
         · rfl
-        · rename_i h
+        · rename_i r ts k h
           have h := Decidable.not_not.1 (not_or.1 h).1
-          simp only [GoogleSql.Tree.growTables, List.foldl_cons, List.foldl_nil]
-          rw [h]; rfl
+          cases k with
+          | true => rfl
+          | false =>
+            simp only [GoogleSql.Tree.growTables, List.foldl_cons, List.foldl_nil, GoogleSql.Tree.leaveTable_stored]
+            rw [h]; rfl
       · rfl
   | cached s =>
     simp only [GoogleSql.Tree.stagesConv]
@@ -736,18 +742,18 @@ theorem stagesConv_eq (uses : Callee → Bool) : ∀ (ys : List (Ready ds cs)) (
 /-! #### With the types of the views found once -/
 
 /-- `singleConv`, with the columns `ks` of the views. -/
-def singleBy (C : GoogleSql.Core.Decls) (vs : Views) (ks : GoogleSql.Core.ViewCols) (taken : Bool) (n : String) (v : Bool) (names : List String)
+def singleBy (C : GoogleSql.Core.Decls) (vs : Views) (ks : GoogleSql.Core.ViewCols) (taken : Bool) (n : String) (v k : Bool) (names : List String)
     (found : List (String × SqlType)) (r : Rel) : GoogleSql.Tree.V GoogleSql.Tree.Converted :=
-  if r.readsWork then singleConv C vs taken n v names found r else do
+  if r.readsWork then singleConv C vs taken n v k names found r else do
   if taken then GoogleSql.Tree.bad "pipeline" s!"two tables have the name {n}"
   let ts := found.map (·.2)
   if r.type? (C.over ks) [] ≠ some ts then GoogleSql.Tree.bad "pipeline" s!"the types of {n} differ with the views in place"
   let cols := names.zip ts
   if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ names then GoogleSql.Tree.bad "pipeline" s!"the columns of {n}"
-  .ok ⟨n, cols, [(n, cols)], if v then .view r ts else .table r ts⟩
+  .ok ⟨n, cols, [(n, cols)], if v then .view r ts else .result r ⟨ts, k⟩⟩
 
-theorem singleBy_eq {C : GoogleSql.Core.Decls} {vs : Views} {ks : GoogleSql.Core.ViewCols} (h : vs.Typed C ks) (taken : Bool) (n : String) (v : Bool)
-    (names : List String) (found : List (String × SqlType)) (r : Rel) : singleBy C vs ks taken n v names found r = singleConv C vs taken n v names found r := by
+theorem singleBy_eq {C : GoogleSql.Core.Decls} {vs : Views} {ks : GoogleSql.Core.ViewCols} (h : vs.Typed C ks) (taken : Bool) (n : String) (v k : Bool)
+    (names : List String) (found : List (String × SqlType)) (r : Rel) : singleBy C vs ks taken n v k names found r = singleConv C vs taken n v k names found r := by
   unfold singleBy
   split
   · rfl
@@ -776,7 +782,7 @@ def readyBy (uses : Callee → Bool) (visible : String → Option Layout) (C : G
   match y.once with
   | some o =>
     if o.fits visible uses && !y.done.source.isCached then
-      singleBy C vs ks (visible y.done.raw.name).isSome y.done.raw.name y.done.source.isView (o.stmt.output.map (·.1)) o.columns o.plan
+      singleBy C vs ks (visible y.done.raw.name).isSome y.done.raw.name y.done.source.isView y.done.source.asRead (o.stmt.output.map (·.1)) o.columns o.plan
     else stageBy (declared cs visible uses) C vs ks (y.done.raw.name, y.done.source)
   | none => stageBy (declared cs visible uses) C vs ks (y.done.raw.name, y.done.source)
 
@@ -796,6 +802,7 @@ def stagesOnce (uses : Callee → Bool) (visible : String → Option Layout) (C 
     | .view r ts | .cached r ts =>
       if r.type? (C.over ks) [] = some ts ∧ r.readsWork = false then .ok (c :: (← stagesOnce uses visible' C ((c.name, vs.plan r) :: vs) ((c.name, ts) :: ks) rest))
       else .ok (c :: (← stagesConv uses visible' C ((c.name, vs.plan r) :: vs) rest))
+    | .result _ ⟨_, true⟩ => .ok (c :: (← stagesOnce uses visible' C vs ks rest))
     | _ =>
       if GoogleSql.Tree.newTables C c.outs then .ok (c :: (← stagesOnce uses visible' (GoogleSql.Tree.growTables C c.outs) vs ks rest))
       else .ok (c :: (← stagesConv uses visible' (GoogleSql.Tree.growTables C c.outs) vs rest))
@@ -812,6 +819,7 @@ theorem stagesOnce_eq (uses : Callee → Bool) : ∀ (ys : List (Ready ds cs)) (
       · split
         · rename_i ht; rw [stagesOnce_eq uses ys _ (h.cons ht.2 ((Rel.type_plan h _ _).trans ht.1))]
         · rfl
+    · rw [stagesOnce_eq uses ys _ h]
     · split
       · rename_i hn; rw [stagesOnce_eq uses ys _ (h.within (GoogleSql.Tree.newTables_within hn))]
       · rfl
@@ -836,7 +844,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Parti
           (Translate.pastFault? (Translate.usedInputs f p.plain.done ++ p.plain.done.flatMap fun d => Translate.leftTables d.raw.name d.source) (cl.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => Translate.stopUnsupported n "SQL" t
       | none =>
-        match Translate.cachedFault? (f.static.sources.map (·.table)) p.plain.done cl with
+        match (Translate.cachedFault? (f.static.sources.map (·.table)) p.plain.done cl).or (Translate.zoneFault? p.plain.done) with
         | some (n, c, t) => Translate.stopUnsupported n c t
         | none =>
           let d := Translate.assembled sha i f p.plain cl

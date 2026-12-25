@@ -37,7 +37,19 @@ theorem inputsUnchanged_listed (i : Input) (r : Report) (hb : buildsTables i.tra
     simp [hb, h]
   refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.inputsUnchanged (i.translation.inputs.map (·.table))), ?_, rfl⟩⟩
   simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
-  exact ⟨_, .inl (.inl (.inl (.inl (.inl (.inr hm))))), rfl⟩
+  exact ⟨_, .inl (.inl (.inl (.inl (.inl (.inr (.inl hm)))))), rfl⟩
+
+/-- 題名: 行を次の実行に持ち越すテーブルがある閉包の報告は、実行するアカウントにその行と値が隠されていないことを、テーブルの名前とともに、外部で確認する前提として挙げる
+
+変数:
+* `i` — 検証の実行への入力。例: 日々の行を `mart.sales` に加えるパイプラインの検証
+* `r` — 検証の報告の内容。例: その検証の報告 -/
+theorem rowsVisible_listed (i : Input) (r : Report) (h : i.translation.states.isEmpty = false) :
+    ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.rowsVisible (i.translation.states.map (·.table))).toJson ∈ l := by
+  have hm : PrintedPremise.rowsVisible (i.translation.states.map (·.table)) ∈ rowsVisibleOf i.translation := by simp [rowsVisibleOf, h]
+  refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.rowsVisible (i.translation.states.map (·.table))), ?_, rfl⟩⟩
+  simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
+  exact ⟨_, .inl (.inl (.inl (.inl (.inl (.inr (.inr hm)))))), rfl⟩
 
 /-- 題名: 検証の報告は、宣言されたどの契約も、Flowtract が加えたどの容量の前提も、実行の時点の前提も、読み飛ばした文が成功するという前提も、外部で確認する前提として、出どころとともに挙げる
 
@@ -62,6 +74,42 @@ theorem declared_listed (i : Input) (r : Report) : ∃ l, itemsJson i r .outside
     exact ⟨_, .inl (.inl (.inr (List.mem_append_right _ (by simp [hc])))), rfl⟩
   · simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
     exact ⟨_, .inr ⟨p, hp, rfl⟩, rfl⟩
+
+/-- 題名: 検証の報告は、読み取りの前提の文をどれも挙げ、閉包の外からの干渉と標準の文についての前提は、種類の付いた 1 件だけにする
+
+**Every premise of the reading is printed, and none of the two that have a kind of their own a second time.** Both output forms print this list.
+
+変数:
+* `i` — 検証の実行への入力
+* `r` — 検証の報告の内容
+* `t` — 読み取りの前提の文
+* `x` — 報告に書く前提 1 件 -/
+theorem reading_listed (i : Input) (r : Report) :
+    (∀ t ∈ i.translation.readingPremises, ∃ x ∈ printedPremises i r, x.toJson.getStr? "text" = some t) ∧
+      ∀ t ∈ saidByKind r, PrintedPremise.reading t ∉ printedPremises i r := by
+  constructor
+  · intro t ht
+    by_cases hk : t ∈ saidByKind r
+    · obtain ⟨p, hp, e⟩ := List.mem_filterMap.1 hk
+      refine ⟨.premise p, ?_, ?_⟩
+      · simp only [printedPremises, List.mem_append]
+        exact .inl (.inl (.inl (.inl (.inl (.inl (List.mem_map_of_mem (List.mem_append_left _ hp)))))))
+      · cases p <;> cases e <;> rfl
+    · refine ⟨.reading t, ?_, rfl⟩
+      simp only [printedPremises, List.mem_append]
+      exact .inl (.inr (List.mem_map_of_mem (List.mem_filter.2 ⟨ht, by simpa using hk⟩)))
+  · intro t hk ht
+    simp only [printedPremises, generatedPremises, inputsUnchangedOf, rowsVisibleOf, List.mem_append, List.mem_map, List.mem_cons, List.mem_filter] at ht
+    rcases ht with (((((⟨_, -, e⟩ | h) | e) | ⟨_, -, e⟩) | h) | ⟨_, ⟨-, h⟩, e⟩) | ⟨_, -, e⟩
+    · cases e
+    · rcases h with h | h <;> split at h <;> simp at h
+    · simp at e
+    · cases e
+    · rcases h with ⟨_, -, e⟩ | h
+      · cases e
+      · split at h <;> simp at h
+    · cases e; simp [hk] at h
+    · cases e
 
 /-- 題名: 検証の報告は、正常実行の結果のところに、読み飛ばした文を、ノードとともにすべて挙げる
 

@@ -285,7 +285,7 @@ normal execution and in the trust statements.
 意味: 形式モデルが、WHERE などの条件が落とす行の上でも式の失敗を許すこと、したがって、そのような行での失敗が反例として確認されうる
 こと、そのような反例は実際の BigQuery では再現しないかもしれないことを述べた文。正常実行への反例の報告と、信頼境界の文に書く。 -/
 def droppedRowLimit : String :=
-  "The formal model permits the error of an expression also on a row that a condition such as WHERE drops (Flowtract.GoogleSql.Core.Rel.Fault: no order is assumed between a condition and the expressions computed from the same rows). So a WHERE guard does not exclude a run-time error in the model, and an error on such a row is a confirmable counterexample to normal execution although an evaluation that applies the condition first succeeds; it need not reproduce on BigQuery. Ways out: IF or CASE around the expression, the SAFE. form of the function, or a stated assumption on the input. IF, CASE, COALESCE, AND and OR do not protect a subquery or a call of an external function inside them: the formal model permits that these are computed, with the operand of IN (SELECT …), although the value is not needed (the documentation does not exclude it, and BigQuery was observed to fail so with IN, EXISTS and ARRAY subqueries). There the condition belongs inside the operand, as in IF(x = 0, NULL, DIV(10, x)) IN (SELECT …), or around the expression that can fail inside the subquery."
+  "The formal model permits the error of an expression also on a row that a condition such as WHERE drops (Flowtract.GoogleSql.Core.Rel.Fault: no order is assumed between a condition and the expressions computed from the same rows). So a WHERE guard does not exclude a run-time error in the model, and an error on such a row is a confirmable counterexample to normal execution although an evaluation that applies the condition first succeeds; it need not reproduce on BigQuery. Ways out: IF or CASE around the expression, the SAFE. form of the function, or a stated assumption on the input. A guard on a column of the other side of an outer join does not hold for this: a row of the side the join keeps can be met with NULL in those columns although it has a partner, because a condition may have dropped the partner first; write the guard so that it also excludes the error where they are NULL, or on a column of the same side. IF, CASE, COALESCE, AND and OR do not protect a subquery or a call of an external function inside them: the formal model permits that these are computed, with the operand of IN (SELECT …), although the value is not needed (the documentation does not exclude it, and BigQuery was observed to fail so with IN, EXISTS and ARRAY subqueries). There the condition belongs inside the operand, as in IF(x = 0, NULL, DIV(10, x)) IN (SELECT …), or around the expression that can fail inside the subquery."
 
 /-- 意味: 反例が確認された報告の、最初の行に書く理由。 -/
 def counterexampleHeadline (s : Summary) : String :=
@@ -407,10 +407,10 @@ def headline (target : String) (o : Cli.Outcome) : String :=
 (`Counterexample.inSqlText`) and in the trust boundary. -/
 
 /-- A result of the evaluation as written (`counterexample_run`). -/
-def inSqlSuccess : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them."
+def inSqlSuccess : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them. Where a node sends a script, these are the statements made from it; that they permit nothing more than the script as it is written is not proved."
 
 /-- A run-time error of the evaluation as written (`counterexample_run_failed`). -/
-def inSqlFailure : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit a run-time error on such complete tables, not only the formal model made from them. That it is of the kind and at the place shown is confirmed for the formal model only: there the evaluation in the order of the analyzed query has no result, and the error shown is a reason of it. The order is that of the analyzed query, which is not always the order of the text: the select list of a SELECT with HAVING, QUALIFY or LIMIT is computed before that condition, so also for a group or row the condition drops (with HAVING, except the window functions of the list and what is computed from their values, which come after it; aggregates in the arguments of such a function still come before it). An expression in the select list of an outer query is computed after the conditions of the subquery it reads and after the WHERE of that outer query."
+def inSqlFailure : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit a run-time error on such complete tables, not only the formal model made from them. That it is of the kind and at the place shown is confirmed for the formal model only: there the evaluation in the order of the analyzed query has no result, and the error shown is a reason of it. The order is that of the analyzed query, which is not always the order of the text: the select list of a SELECT with HAVING, QUALIFY or LIMIT is computed before that condition, so also for a group or row the condition drops (with HAVING, except the window functions of the list and what is computed from their values, which come after it; aggregates in the arguments of such a function still come before it). An expression in the select list of an outer query is computed after the conditions of the subquery it reads and after the WHERE of that outer query. Where a node sends a script, these are the statements made from it; that they permit nothing more than the script as it is written is not proved."
 
 /-- A run that may rest on an earlier evaluation. -/
 def inSqlEarly : String := "The run is one of the formal model. That the resolved statements of the SQL permit it is proved only for a run in the written order, not for one that may rest on an earlier evaluation: the formal model drops no run that they permit, and may permit more."
@@ -459,7 +459,7 @@ report whose target is a view and whose closure has only views (`viewScopeOf`).
 モデルが述べるのは、参照の時点でのビュー自身のクエリの結果であり、依存閉包の外でそのビューを読む
 クエリ（利用者のクエリ、他のプロジェクト）は、モデルに含まれない。 -/
 def viewScope : String :=
-  "The target is a logical view. What is verified is the view's own query: the rows it yields at a moment of reference, for every input database that satisfies the premises at that moment. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
+  "The target is a logical view. What is verified is the view's own query: the rows it yields at a moment of reference, for every input database that satisfies the premises at that moment. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)." ++ Translate.viewRowsText
 
 /-- Whether the target is a logical or a materialized view, also where the model has the rows it shows as a last table (`Translate.settled`).
 
@@ -1161,10 +1161,10 @@ def existingSchemaText (e : Pipeline.ExpectedTable) : String :=
 def premiseJson : OutsidePremise → Json
   | .noInterference tables =>
     .obj [("kind", .str "noInterference"), ("tables", strs tables),
-      ("text", .str "Nothing outside the dependency closure (other actions, hooks, other projects, manual changes) writes these tables between the statements of the run.")]
+      ("text", .str Adapter.noInterferencePremise)]
   | .standardUpdate =>
     .obj [("kind", .str "standardUpdate"),
-      ("text", .str "The framework creates and updates each table with its standard statements: the table of a node is replaced as a whole by the result of its query, a table that keeps its content is updated by the statements shown for its case, and a logical or materialized view is created with the query of its node.")]
+      ("text", .str Adapter.standardStatementsPremise)]
   | .existingSchema e =>
     .obj [("kind", .str "existingSchema"), ("table", .str e.table),
       ("columns", .arr (e.columns.map fun c => .obj [("name", optStr c.name), ("type", .str c.type.text)])),
@@ -1195,6 +1195,7 @@ inductive PrintedPremise where
   | reading (text : String)
   | statementSuccess (node text : String)
   | inputsUnchanged (tables : List String)
+  | rowsVisible (tables : List String)
 
 /-- 意味: Flowtract が生成した、実行環境についての前提。容量についてのものと、現在の日付や時刻を使う文があれば、実行の時点についてのもの。 -/
 def generatedPremises (T : Translate.Delivered) : List PrintedPremise :=
@@ -1208,6 +1209,17 @@ it builds a table. A closure of views is evaluated by one statement.
 def inputsUnchangedOf (i : Input) : List PrintedPremise :=
   if buildsTables i.translation && !i.translation.inputs.isEmpty then [.inputsUnchanged (i.translation.inputs.map (·.table))] else []
 
+/-- 意味: 行を次の実行に持ち越すテーブルの行と値が、実行するアカウントから隠されていないという前提。そのようなテーブルが閉包にあるときだけある。 -/
+def rowsVisibleOf (d : Translate.Delivered) : List PrintedPremise :=
+  if d.states.isEmpty then [] else [.rowsVisible (d.states.map (·.table))]
+
+/-- 意味: 報告が、種類を付けて挙げる前提の文。読み取りも同じ文を挙げるので、その文は、種類の付いた 1 件だけを書く。 -/
+def saidByKind (r : Report) : List String :=
+  r.outsidePremises.filterMap fun
+    | .noInterference _ => some Adapter.noInterferencePremise
+    | .standardUpdate => some Adapter.standardStatementsPremise
+    | _ => none
+
 /-- The outside premises of a run: those of the report, the concrete schema of every
 declared input table (which column of which table is expected to be what), that these tables hold still during the run, the contracts of the external
 processing the closure calls, the premises on the execution environment, and the premises of the reading. The text report and the JSON report print this list.
@@ -1215,9 +1227,9 @@ processing the closure calls, the premises on the execution environment, and the
 意味: 実行の外部の前提の一覧。報告の前提、宣言された外部入力テーブルごとの具体的なスキーマ（どのテーブルの
 どの列が何であると期待しているか）、読み取りの前提。実際の環境は参照していない。 -/
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
-  (r.outsidePremises ++ i.model.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ inputsUnchangedOf i ++
+  (r.outsidePremises ++ i.model.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
     [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
-    generatedPremises i.translation ++ i.translation.readingPremises.map PrintedPremise.reading ++
+    generatedPremises i.translation ++ (i.translation.readingPremises.filter fun t => !(saidByKind r).contains t).map PrintedPremise.reading ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
 
 def PrintedPremise.toJson : PrintedPremise → Json
@@ -1233,6 +1245,7 @@ def PrintedPremise.toJson : PrintedPremise → Json
   | .reading p => .obj [("kind", .str "statement"), ("text", .str p)]
   | .statementSuccess node p => .obj [("kind", .str "statementSuccess"), ("table", .str node), ("text", .str p)]
   | .inputsUnchanged ts => .obj [("kind", .str "inputsUnchanged"), ("tables", strs ts), ("text", .str Translate.inputsUnchangedText)]
+  | .rowsVisible ts => .obj [("kind", .str "rowsVisible"), ("tables", strs ts), ("text", .str Translate.rowsVisibleText)]
 
 def identityJson (i : Input) (g : Origin) : Json :=
   let t := i.translation
@@ -1989,10 +2002,8 @@ def inWords (s : String) : String :=
     " (outsidePremises)" " (listed under the outside premises)"
 
 def premiseText : OutsidePremise → String
-  | .noInterference _ =>
-    "Nothing outside the dependency closure writes the tables of the closure during the run."
-  | .standardUpdate =>
-    "The framework replaces the table of each node as a whole by the result of its query, updates a table that keeps its content by the statements shown for its case, and creates a logical or materialized view with the query of its node."
+  | .noInterference _ => Adapter.noInterferencePremise
+  | .standardUpdate => Adapter.standardStatementsPremise
   | .existingSchema e => existingSchemaText e
   | .inputSchema t => Translate.inputSchemaText t
 
@@ -2006,6 +2017,7 @@ def PrintedPremise.text : PrintedPremise → String
   | .reading p => inWords p
   | .statementSuccess node p => node ++ ": " ++ p
   | .inputsUnchanged ts => ", ".intercalate ts ++ ": " ++ Translate.inputsUnchangedText
+  | .rowsVisible ts => ", ".intercalate ts ++ ": " ++ Translate.rowsVisibleText
 
 /-- 意味: 報告の項目 1 件を、文の報告の行にしたもの。対応範囲内で、宣言された未対応の機能も無いノードは、
 行を持たない。 -/
@@ -2196,6 +2208,7 @@ def Model.lean (m : Model) : String :=
     let (kind, q, cols) := match n.2 with
       | .view q cols => (".view", q, cols)
       | .table q cols => (".table", q, cols)
+      | .reading q cols => (".reading", q, cols)
     "  (" ++ leanStr n.1 ++ ", " ++ kind ++ "\n      " ++ (relSyn q).lean "      " ++ "\n      [" ++
       ", ".intercalate (cols.map fun t => (typeSyn t).lean "") ++ "])") ++
   (if m.clocks.isEmpty then "" else "\n    clocks := [" ++ ", ".intercalate (m.clocks.map leanStr) ++ "]") ++
@@ -2343,7 +2356,7 @@ def contextOf (i : Input) (imports : List String) (library : List Digest)
     limit := limit
     lowered := fun d => (i.translation.nodes.find? (·.definitionDigest == d)).map fun n =>
       match n.stage with
-        | .table q _ | .view q _ => (relSyn q).lean ""
+        | .result q _ | .view q _ => (relSyn q).lean ""
         | x => (stageSyn x).lean ""
     goalText := fun g => (i.spec.propositions.zip i.system.allPropositions).findSome? fun (ps, p) =>
       if genGoal i.spec i.impl.version ps (i.spec.statedFor ps) = g then

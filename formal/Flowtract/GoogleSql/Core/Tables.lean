@@ -63,7 +63,7 @@ before. A view is replaced by its query.
 def Reads : (String → Prop) → Views → Closure → Prop
   | _, _, [] => True
   | S, vs, (n, .view q _) :: rest => (∀ m ∈ (vs.plan q).tables, S m) ∧ Reads S ((n, vs.plan q) :: vs) rest
-  | S, vs, (n, .table q _) :: rest => (∀ m ∈ (vs.plan q).tables, S m) ∧ Reads (fun m => S m ∨ m = n) vs rest
+  | S, vs, (n, .result q _) :: rest => (∀ m ∈ (vs.plan q).tables, S m) ∧ Reads (fun m => S m ∨ m = n) vs rest
 
 variable {E : RunWorld} {target : String} {post : Table → Prop}
 
@@ -79,7 +79,7 @@ theorem good_tables {inv : Database → Prop} : ∀ (nodes : Closure) {S : Strin
     · rcases List.mem_cons.1 hx with rfl | hx
       · cases hv
       · exact .inr ⟨x, hx, he, hv⟩
-  | (n, .table q cols) :: rest, S, vs, db, db', hr, hd, hi, h => by
+  | (n, .result q cols) :: rest, S, vs, db, db', hr, hd, hi, h => by
     refine good_table.2 fun ch => ?_
     have he := Rel.answer_congr (cols := cols) (Rel.run_tables (E.at n) (vs.plan q) (fun m hm => hd m (hr.1 m hm)) ch n)
     obtain ⟨h1, h2⟩ := good_table.1 h ch
@@ -98,7 +98,7 @@ theorem views_tables {S : String → Prop} {plan : Rel} : ∀ (nodes : Closure) 
     Reads S vs nodes → (∀ m p, vs.lookup m = some p → ∀ t ∈ p.tables, S t) →
     (views vs nodes).lookup target = some plan → ∀ t ∈ plan.tables, S t
   | [], _, _, _, hv, h => hv _ _ h
-  | (_, .table ..) :: _, _, ha, _, _, _ => by simp [Node.isView] at ha
+  | (_, .result ..) :: _, _, ha, _, _, _ => by simp [Node.isView] at ha
   | (n, .view q _) :: rest, vs, ha, hr, hv, h => by
     simp only [List.all_cons, Bool.and_eq_true] at ha
     refine views_tables rest ha.2 hr.2 (fun m p hp => ?_) h
@@ -126,7 +126,7 @@ theorem runNodes_congr : ∀ (nodes : Closure) {S : String → Prop} {vs : Views
     · rcases List.mem_cons.1 hx with rfl | hx
       · cases hv
       · exact .inr ⟨x, hx, he, hv⟩
-  | (n, .table q cols) :: rest, S, vs, st, db, db', hr, hd => by
+  | (n, .result q cols) :: rest, S, vs, st, db, db', hr, hd => by
     have he : (vs.plan q).answer cols (E.at n) db (st 0).choice n = (vs.plan q).answer cols (E.at n) db' (st 0).choice n :=
       Rel.answer_congr (cols := cols) (Rel.run_tables (E.at n) (vs.plan q) (fun m hm => hd m (hr.1 m hm)) (st 0).choice n)
     unfold runNodes
@@ -191,7 +191,7 @@ theorem run_congr {nodes : Closure} {S : String → Prop} {st : Nat → Step} {d
   split
   · split
     · rename_i hv _ q hq
-      rw [Rel.answer_congr (cols := nodes.colsOf target)
+      rw [Rel.answer_congr (cols := nodes.deliveryOf target)
         (Rel.run_tables (E.at target) q (fun m hm => hd m (views_tables nodes hv hr nofun hq m hm)) (st 0).choice target)]
     · rfl
   · rename_i hv
@@ -222,7 +222,7 @@ theorem sizeFits_congr {nodes : Closure} {S : String → Prop} {st : Nat → Ste
     split
     · rename_i q hq
       simp only [hq] at h
-      rwa [Rel.answer_congr (cols := nodes.colsOf target)
+      rwa [Rel.answer_congr (cols := nodes.deliveryOf target)
         (Rel.run_tables (E.at target) q (fun m hm => hd m (views_tables nodes hv hr nofun hq m hm)) (st 0).choice target)]
     · simp [noRun]
   · rename_i hv

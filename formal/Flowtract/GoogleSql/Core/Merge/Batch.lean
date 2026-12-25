@@ -15,9 +15,9 @@ namespace Flowtract.GoogleSql.Core
 /-- **One table without array columns, in a pipeline that has some elsewhere.** As `Closure.Steps.table`, and the rest is still `StoredSteps`. -/
 theorem Closure.StoredSteps.plain {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : Views} {n : String} {q : Rel} {cols : List SqlType}
     {rest : Closure} {db : Database} (plan : Rel)
-    (h : ∀ ch, plan.Risks D (E.at n) db ch ⟨n, []⟩ (Row.full []) ∧
-      ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).errs = [] →
-        ∀ t, (plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows.Perm t → StoredSteps E inv (D.set n cols) vs rest (db.set n t)))
+    (h : ∀ ch, plan.Risks D (E.at n) db ch (.top n) (Row.full []) ∧
+      ((plan.den (E.at n) db ch (.top n) (Row.full [])).errs = [] →
+        ∀ t, (plan.den (E.at n) db ch (.top n) (Row.full [])).rows.Perm t → StoredSteps E inv (D.set n cols) vs rest (db.set n t)))
     (hc : cols.all SqlType.storedAsIs = true := by decide) (hp : (vs.plan q).push [] = plan := by rfl) :
     StoredSteps E inv D vs ((n, .table q cols) :: rest) db :=
   Closure.StoredSteps.table plan (fun ch => ⟨(h ch).1, fun he => ⟨fun r _ => by simp [Row.write_asIs hc], fun t ht => (h ch).2 he t (by
@@ -141,6 +141,7 @@ theorem known_trunc_utc {p : TimePart} {t : Int} (hp : p.truncTotal = true) (h :
   have a : TimeFact.answer (.truncAt p) [.timestamp t, .str "UTC"] = some (some (.timestamp (truncMicros p t))) := by
     simp only [TimeFn.InMicros] at h
     simp [TimeFact.answer, TimeFact.answer.local?, zone_utc, Zone.toLocal, Zone.minutes, Zone.toUtc, h]
+    exact fun _ => by omega
   have k : (BuiltinFn.time (.truncAt p)).entry.known [some (.timestamp t), some (.str "UTC")] = some (.ok (some (.timestamp (truncMicros p t)))) := by
     have : (BuiltinFn.time (.truncAt p)).entry.known = TimeFact.known (.truncAt p) := rfl
     rw [this]
@@ -564,12 +565,12 @@ theorem from_start {env : Env} {o c : Cells} {T : Expr} {k : Nat} {v : Value} {b
 /-- A join with a table of one row keeps the rows on which the condition is TRUE. -/
 theorem _root_.Flowtract.GoogleSql.Core.Rel.join_one {wl wr : Nat} {on : Expr} {l : Rel} {V : String} {x : Row} (hV : db V = some [x])
     (h : ((Rel.join .inner wl wr on l (.scan V)).den w db ch s (Row.full [])).errs = []) :
-    (l.den w db (ch.kid 0) (s.at 0) (Row.full [])).errs = [] ∧ ((Rel.join .inner wl wr on l (.scan V)).den w db ch s (Row.full [])).rows =
-      ((l.den w db (ch.kid 0) (s.at 0) (Row.full [])).rows.filter fun a => (on.eval w.env [] (a ++ x).full).val.isTrue).map (· ++ x) := by
+    (l.den w db (ch.kid 0) (s.left .inner) (Row.full [])).errs = [] ∧ ((Rel.join .inner wl wr on l (.scan V)).den w db ch s (Row.full [])).rows =
+      ((l.den w db (ch.kid 0) (s.left .inner) (Row.full [])).rows.filter fun a => (on.eval w.env [] (a ++ x).full).val.isTrue).map (· ++ x) := by
   obtain ⟨h1, -, h3⟩ := Rel.join_rows h
   refine ⟨h1, h3.trans ?_⟩
   rw [Rel.scan_one hV]
-  generalize (l.den w db (ch.kid 0) (s.at 0) (Row.full [])).rows = rows
+  generalize (l.den w db (ch.kid 0) (s.left .inner) (Row.full [])).rows = rows
   induction rows with
   | nil => rfl
   | cons a rows ih =>
@@ -591,7 +592,7 @@ theorem source_rows {n : Nat} {T : Expr} {src N B : String} {events : Table} {b 
       ((events.filter fun r => inWindow b e (T.eval w.env [] r.full).val).map (· ++ [some (.timestamp e), some (.timestamp b)])) := by
   obtain ⟨h1, h2⟩ := Rel.join_one hB h
   obtain ⟨-, h3⟩ := Rel.join_one hN h1
-  have sc := Rel.scan_rows (w := w) (ch := (ch.kid 0).kid 0) (s := (s.at 0).at 0) (out := Row.full []) hs
+  have sc := Rel.scan_rows (w := w) (ch := (ch.kid 0).kid 0) (s := (s.left .inner).left .inner) (out := Row.full []) hs
   rw [show (sourcePlan n T src N B) = .join .. from rfl, h2, h3]
   refine (((sc.filter _).map _).filter _).map _ |>.trans (.of_eq ?_)
   rw [List.filter_map, List.map_map, List.filter_filter]

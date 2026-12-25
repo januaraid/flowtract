@@ -21,7 +21,8 @@ To move a project from `v0.1.0-dev.5`, in this order:
 3. Change your statements, assumptions, contracts and declared tables:
    - **Contracts:** a callee written `⟨"ML.PREDICT", some "p.d.m"⟩` no longer compiles. Write
      `{ fn := "ML.PREDICT", model := some "p.d.m" }`. A contract without `placement` can be used now, as long as the SQL
-     reads the new columns by name.
+     reads the new columns by name. If a contract of the form `rowwise` promises equal results (`same`) and the SQL hands over columns that `inputs`
+     does not name, `translate` and `verify` now list them: the promise says that the result does not depend on them. If it does, add them to `inputs`.
    - **Assumptions:** the field `absent` of `AssumptionDef` is gone. Delete it: an assumption about a table says nothing
      in a run in which the table is not there, and every such run is a case of the goals.
    - **Declared columns** whose name BigQuery reserves (`_PARTITIONTIME`, `_TABLE_SUFFIX`, …) are refused (3) unless they are
@@ -49,8 +50,10 @@ To move a project from `v0.1.0-dev.5`, in this order:
      show that every row can be written (`Row.write_cons_float`, `Row.write_cons_asIs`), and speaks of the
      written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`.
      A finished example is `testdata/shop/contracts/flowtract/Contracts/ChurnScores/Proofs.lean`.
-   - A run written out as `⟨day, answers⟩` (`RunWorld`) has the values of built-in functions between the two, and at the end those that
-     may differ from node to node: `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩`.
+   - A run written out, in a witness or a counterexample (`RunWorld`): `⟨fun _ => ⟨0, by decide⟩, answers⟩` becomes
+     `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩`. The new parts are the values of the built-in functions that the
+     documentation leaves open: those that are the same in the whole run, and those that may differ from node to node.
+   - A counterexample whose SQL reads the current date: a day before 2000 in `days` is refused. Take a later one.
    - A materialized view inside the pipeline is two nodes of the model; `Closure.Steps.kept` takes them together. A table that an operation makes
      under another name than its own is `<table>@after` in the model, and a counterexample gives no rows for it.
 6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the format is
@@ -59,6 +62,12 @@ To move a project from `v0.1.0-dev.5`, in this order:
 
 ### Added
 
+- **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
+  type of its place and is a run-time error, so a proof has to show that it is not reached.
+- **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
+  (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it. That the default is UTC is
+  an outside premise only where neither the SQL nor the script says a time zone, and for a view that is the target a second premise says
+  the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
 - **Incremental tables**, as the target and upstream: append, MERGE by key and replaced partitions in Dataform; `merge`,
   `insert_overwrite`, `microbatch` and snapshots in dbt, which needs up to three compile results
   (`docs/translate-guide.md`). A goal speaks about every run the project permits: the first
@@ -70,17 +79,20 @@ To move a project from `v0.1.0-dev.5`, in this order:
   is computed from the conversion.
 - **More of the query language:** window functions with frames, `INTERSECT` and `EXCEPT`, `OFFSET`, `WITH RECURSIVE`, `PIVOT`, `UNPIVOT`,
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
-- **A view that reads tables of the project** can be the target.
+- **A view that reads tables of the project** can be the target. The rows of a target that is a logical view are the values another SQL reads
+  from it: a NULL array is NULL there, not `[]`.
 - **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables, read by one statement
   of a run (`docs/translate-guide.md` chapter 3).
 - **`FOR SYSTEM_TIME AS OF`**: a table at an earlier time is an input table of its own, declared as `p.raw.orders@past`, or
-  `p.raw.orders@past:<microseconds>` for a constant time, with the columns of the table. All that a proof knows of its rows is what you state.
+  `p.raw.orders@past:<microseconds>` for a constant time, with the columns of the table. A constant without a time zone is a time of
+  America/Los_Angeles there, or of the zone the script set. All that a proof knows of its rows is what you state.
 - **Partitions that expire** (`partitionExpirationDays`, `partition_expiration_days`, `expires` of a declared table): the rows that can be old enough
   may be missing wherever the table is read, also in incremental tables and scripts, and the requirement is proved for all these runs. What is
   not old enough is there. Where the statements of an operation set the expiration, any row of the table may be missing. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.
 - Examples of the last three, with proofs: `testdata/shop/storage/`.
 - **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
 - **Materialized views**, upstream and as the target. A view that dbt keeps while a run replaces a table below it is refused: BigQuery cannot read it then.
+  So is one with an ARRAY or a FLOAT64 column.
 - **dbt seeds and disabled Dataform tables** as input tables whose columns you declare; their rows are to be confirmed outside.
 - **Tables that a program makes** (a dbt model in Python or with a materialization of the project, a Dataform table compiled at run time) under a contract
   for the table.
@@ -95,10 +107,13 @@ To move a project from `v0.1.0-dev.5`, in this order:
 
 ### Changed
 
+- **Premises to confirm outside** are listed by `translate` and `verify` only where the closure is concerned (the full-refresh request of dbt,
+  declared partition expirations), and the report has each of them once. The warnings about the full-refresh request say whether the model
+  lies in the closure of the target.
 - **The current date and time:** a goal now has the premise that the statements of a run that use them begin from 2000 to
   2099 (UTC), and in the order of the run. A counterexample with a day before 2000 is refused if the SQL uses the date. It can name
   a time (`times`) and a run that is a full refresh (`refresh`), and it states the value it assumes for a function whose
-  value the documentation leaves open (`builtins`).
+  value the documentation leaves open (`builtins`; with the `node`, if the value can differ from node to node: `docs/verify-guide.md` 5.1).
 - **Rounding, partitioning, clustering:** a rounding mode written for a column or its table is followed, and you are asked about the
   dataset only where none is written. A table whose output has no column for its `PARTITION BY` or `CLUSTER BY`, or one of a type these
   do not take, is refused (4), also for dbt. New to confirm: a dataset in which the pipeline creates a table with STRING columns has no

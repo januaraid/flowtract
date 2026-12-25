@@ -3,6 +3,7 @@ import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Script.Loops
 import Flowtract.GoogleSql.Tree.Script.Dynamic
 import Flowtract.GoogleSql.Core.Contract
+import Flowtract.GoogleSql.Core.Builtin.Time.Zone
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Items — the statements of a script, one by one
@@ -18,9 +19,13 @@ written that computes the value.
 * A length, a precision or a scale in T limits every value that is assigned: a value that is too long or too large is an error, and decimals are
   rounded. CAST to T does the same. BigQuery takes no such type in a CAST, but the analyzer does, and this SELECT is made for the
   analyzer. `SET (a, b) = e` is computed without a CAST and is refused for such a variable.
+* `SET @@time_zone = e` changes the default time zone for the statements behind it (`Script.Zoned`). Written as one text that is certainly a name it is read from the text;
+  every other `e` is computed by a SELECT into a variable of Flowtract, and NULL fails there. An EXECUTE IMMEDIATE whose text is such a SET is read as this SET. It is refused in a procedure, and so is a CALL of a procedure of the script behind it: the
+  documents do not say which zone holds inside and afterwards. Every other system variable is refused.
 * `DECLARE x T` gives NULL; the SELECT is asked for the type only.
 * `DECLARE x, y T DEFAULT e` computes `e` once for every variable. The documents do not say how often it is computed; for an
-  expression with an open value (RAND) this permits also different values, which is the safe side.
+  expression with an open value (RAND) this permits also different values, which is the safe side for proofs. BigQuery was seen to give one value to
+  all (a finite observation), so a counterexample that needs different ones may not happen there.
 * **IF, CASE, RAISE and blocks with a handler** become a list of statements by `Control.Flow.flat`, whose outcomes are proved to be those of the script
   (`Control.flat_ok`). A condition is written as `ASSERT (c) IS NOT TRUE` before a branch that ends with RAISE, and otherwise as two variables,
   `flowtract_if_<n>` for THEN and `flowtract_if_<n+1>` for ELSE. Under such a variable g, `SET x = e` becomes `SELECT IF(g, CAST(e AS T), x)`, the
@@ -141,6 +146,7 @@ structure ProcCall where
 * `defined` — 手続きを作る文。何もしない
 * `transaction` — `BEGIN TRANSACTION`（`begins` が真）か、`COMMIT` か `ROLLBACK`。`undone` は、`ROLLBACK` で終わるトランザクションで、元に戻すテーブル。`COMMIT` で終わるなら
   「なし」。構文木から取り出すときは、`ROLLBACK` だけを空の並びとし、`undoneTransactions` がテーブルを書き入れる
+* `zone` — `SET @@time_zone = e`。`value` は、式 `e` の場所
 * `region` — 文の並びの全体 -/
 inductive Shape where
   | statement (ddl : Bool)
@@ -160,6 +166,7 @@ inductive Shape where
   | outside (name : String) (args : List (Nat × Nat)) (start : Nat)
   | defined (name : String)
   | transaction (begins : Bool) (undone : Option (List String))
+  | zone (value : Nat × Nat)
   | region
 
 /-- 意味: 構文木から取り出した部分 1 つ。`span` は、文の全体の場所。条件では、IF、ELSEIF、WHEN の語から条件の式の終わりまで。
@@ -608,6 +615,13 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
       else if a = "ast_begin_statement_node" then .ok (onePart (.transaction true none) p w.away)
       else if a = "ast_commit_statement_node" then .ok (onePart (.transaction false none) p w.away)
       else if a = "ast_rollback_statement_node" then .ok (onePart (.transaction false (some [])) p w.away)
+      else if a = "ast_system_variable_assignment_node" then
+        match oneMsg x "system_variable", oneMsg x "expression" with
+        | some v, some e => do
+          let name ← pathText (oneMsg v "path")
+          if name.map Char.toLower ≠ "time_zone" then refuse (.value "script" "SET" ("the system variable @@" ++ name) "@@time_zone")
+          else .ok (onePart (.zone (← spanIn 8 e)) p w.away)
+        | _, _ => refuse (.inconsistent x.type "no variable or no expression")
       else if (procedureNode x).isSome then
         match w.procedures.find? (·.start == p.1) with
         | some q => .ok (onePart (.defined q.name) p w.away)
@@ -724,7 +738,7 @@ def silent (cs : List Char) : Bool :=
 
 /-- 意味: スクリプトの文 1 つの種類。`statement` の `ddl` は、テーブルを作るか消す文かどうか。`declare` の `value` は、DEFAULT があるかどうか。`passed` は、
 何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。`noted` は、何もしないが、
-モデルの外で確かめることがある文。 -/
+モデルの外で確かめることがある文。`zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。 -/
 inductive ItemKind where
   | statement (ddl : Bool)
   | declare (names : List String) (value : Bool)
@@ -732,6 +746,7 @@ inductive ItemKind where
   | fields (names : List String)
   | passed (unread : Bool)
   | noted (note : String)
+  | zone (name : Option String)
   deriving DecidableEq, Repr
 
 /-- **One statement of a script.**
@@ -751,7 +766,7 @@ structure Script.Item where
 def Script.Item.changesScope (it : Script.Item) : Bool :=
   match it.kind with
   | .statement ddl => ddl
-  | .declare .. => true
+  | .declare .. | .zone _ => true
   | .set _ | .fields _ | .passed _ | .noted _ => false
 
 /-- 意味: 変数の名前は、大文字と小文字を区別しない。 -/
@@ -798,6 +813,27 @@ def Declared.withOwn (known : Declared) (name : String) (type : Option String) :
   if (known.lookup (variableKey name)).isSome then refuse (.value "script" "DECLARE" ("the variable " ++ name) "another name; Flowtract uses this one for a condition, or a FOR declares it")
   else .ok ((variableKey name, type) :: known)
 
+/-- 意味: 式 `e` が、文字列の定数 1 つで、確かにタイムゾーンの名前なら、その名前。 -/
+def writtenZone (e : String) : Option String :=
+  match textTokens e.toList with
+  | some [.quoted b] => if !b.contains '\\' && Core.isZoneName (String.ofList b) then some (String.ofList b) else none
+  | _ => none
+
+/-- 意味: `@@time_zone` に式 `e` の値を入れる文の、種類と、解析器に渡す文字列。確かな名前の定数でなければ、NULL を断るエラーを式に添える。 -/
+def zoneItem (gate : Option Nat) (e : String) : ItemKind × String :=
+  match gate, writtenZone e with
+  | none, some z => (.zone (some z), "SELECT " ++ e)
+  | _, _ => (.zone none, "SELECT IFNULL(" ++ whenOpen gate ("(" ++ e ++ ")") "@@time_zone" ++ ", ERROR('@@time_zone is set to NULL'))")
+
+/-- 意味: 文の文字列が `SET @@time_zone = 式` なら、その式の文字列。コメントを挟んだものは読まない。 -/
+def zoneText? (q : String) : Option String :=
+  let trim (cs : List Char) := cs.dropWhile Char.isWhitespace
+  let cs := trim q.toList
+  let rest := trim (cs.drop 3)
+  match trim (rest.drop 11) with
+  | '=' :: e => if (cs.take 3).map Char.toUpper = "SET".toList && (rest.take 11).map Char.toLower = "@@time_zone".toList then some (String.ofList e) else none
+  | _ => none
+
 /-- 意味: 書かれた文 1 つの種類と、解析器に渡す文字列と、宣言された変数。`gate` は、文を実行するかどうかを決めるフラグ。フラグがあるときに書けない種類の文は、
 `Cut.allowed` が先に断る。 -/
 def itemOf (sql whole : String) (known : Declared) (gate : Option Nat) (span : Nat × Nat) : Shape → V (ItemKind × String × Declared)
@@ -810,6 +846,9 @@ def itemOf (sql whole : String) (known : Declared) (gate : Option Nat) (span : N
   | .leave | .close _ => .ok (.passed false, "SELECT 1", known)
   | .execute _ | .call _ | .back _ | .outside .. | .defined _ | .transaction .. => refuse (.inconsistent "script" "a statement that is written as several ones")
   | .region => .ok (.passed true, "SELECT 1", known)
+  | .zone v => do
+    let x := zoneItem gate (← spanText sql v)
+    .ok (x.1, x.2, known)
   | .subject v => do
     .ok (.declare [caseName v.1] true, "SELECT " ++ whenOpen gate ("(" ++ (← spanText sql v) ++ ")") "NULL", ← known.withOwn (caseName v.1) none)
   | .row name fields => do
@@ -905,11 +944,13 @@ structure Served where
 
 * `known` — 宣言された変数。見えないものも含む
 * `texts` — 値がスクリプトに書かれている変数と、その値の推測
-* `frames` — 手続きの本体を読んでいるとき、呼び出しの前の `known` と `texts`。いちばん内側の呼び出しが先頭 -/
+* `frames` — 手続きの本体を読んでいるとき、呼び出しの前の `known` と `texts`。いちばん内側の呼び出しが先頭
+* `zoned` — ここまでに `SET @@time_zone` があったこと -/
 structure Cutting where
   known : Declared := []
   texts : Dynamic.Texts := []
   frames : List (Declared × Dynamic.Texts) := []
+  zoned : Bool := false
 
 /-- 意味: 1 つの文の代わりに書く文 1 つ。`hides` は、`Script.Item` と同じ。 -/
 structure Piece where
@@ -1047,12 +1088,14 @@ def textPieces (sql : String) (st : Cutting) (x : Execute) (e t : String) : V (P
       let q := String.ofList q
       -- the text sees none of the variables that were there before its values
       let hides := st.known.map (·.1)
-      let body ← if x.into.isEmpty then .ok [(⟨.statement true, q, hides⟩ : Piece)]
+      let zone := if x.into.isEmpty then zoneText? q else none
+      let body ← if let some v := zone then let y := zoneItem none v; .ok [(⟨y.1, y.2, hides⟩ : Piece)]
+        else if x.into.isEmpty then .ok [(⟨.statement true, q, hides⟩ : Piece)]
         else if !Dynamic.balanced 0 ts || Dynamic.givesValue (Dynamic.solid ts) then
           refuse (.value "script" "EXECUTE IMMEDIATE" "INTO with a text that is no query of columns" "a query without AS STRUCT and AS VALUE")
         else intoPieces st hides x.start q x.into
       .ok (⟨.statement false, "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t, st.hides⟩, h.1 ++ body ++ [⟨.noted (textNote t), "SELECT 1", []⟩],
-        { st.forget x.into with known := h.2 })
+        { st.forget x.into with known := h.2, zoned := st.zoned || zone.isSome })
 
 /-! ### Processing that is known by a contract -/
 
@@ -1179,7 +1222,7 @@ def callPieces (sql : String) (st : Cutting) (gate : Option Nat) (c : ProcCall) 
   distinctTargets "CALL" (outs.map (·.2))
   let r ← paramPieces sql st.hides gate st.known ps
   let texts := ps.filterMap fun x => if x.1.mode = .out then none else (guessText st.texts x.2).map (variableKey x.1.name, ·)
-  .ok (idle, r.1, (⟨r.2, texts, (st.known, st.texts) :: st.frames⟩ : Cutting).typed r.2)
+  .ok (idle, r.1, (⟨r.2, texts, (st.known, st.texts) :: st.frames, false⟩ : Cutting).typed r.2)
 
 /-- 意味: 手続きの呼び出しの終わり。OUT と INOUT の引数の値を、呼び出し側の変数に入れ、手続きの変数を終わらせる。 -/
 def backPieces (sql : String) (st : Cutting) (gate : Option Nat) (c : ProcCall) : V (Piece × List Piece × Cutting) :=
@@ -1187,7 +1230,7 @@ def backPieces (sql : String) (st : Cutting) (gate : Option Nat) (c : ProcCall) 
   | [] => refuse (.inconsistent "script" "the end of a CALL without its start")
   | (known, texts) :: frames => do
     let outs ← outsOf (← c.pairs sql)
-    let before : Cutting := ⟨known, texts, frames⟩
+    let before : Cutting := ⟨known, texts, frames, false⟩
     .ok (idle, outs.map fun o => ⟨.set o.2, "SELECT " ++ whenOpen gate ("`" ++ variableKey o.1.name ++ "`") ("`" ++ variableKey o.2 ++ "`"), before.hides⟩,
       before.forget (outs.map (·.2)))
 
@@ -1222,7 +1265,10 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (span 
     | .plain (.execute x) => do
       let e ← spanText sql x.text
       match guessText st.texts e with
-      | some t => textPieces sql st x e t
+      | some t =>
+        if (zoneText? t).isSome && (c.away || !st.frames.isEmpty) then
+          refuse (.value "script" "SET" "@@time_zone in a procedure" "SET @@time_zone in the script itself; the documents do not say which time zone holds after the CALL")
+        else textPieces sql st x e t
       | none => do
         let es ← mapV (fun u => spanText sql u.1) x.values
         let y ← effectPieces served st "EXECUTE IMMEDIATE" whole es (x.into[·]?) (some x.into) x.start
@@ -1231,12 +1277,19 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (span 
     | .plain (.outside name args start) => do
       let es ← mapV (spanText sql) args
       effectPieces served st "CALL" name es (fun i => (es[i]?).bind variableOf) none start
-    | .plain (.call p) => callPieces sql st c.gate p
+    | .plain (.call p) =>
+      if st.zoned then refuse (.value "script" "CALL" (p.name ++ ", behind SET @@time_zone") "the CALL before the SET; the documents do not say which time zone holds in the procedure")
+      else callPieces sql st c.gate p
     | .plain (.back p) => backPieces sql st c.gate p
     | .plain (.defined name) => .ok (⟨.noted (procedureNote name), "SELECT 1", []⟩, [], st)
     | .plain (.transaction begins undone) => do
       let ps ← mapV (undoPieces begins) (undone.getD []).zipIdx
       .ok (⟨.noted transactionNote, "SELECT 1", []⟩, ps.flatten, st)
+    | .plain (.zone _) => do
+      if c.away || !st.frames.isEmpty then
+        refuse (.value "script" "SET" "@@time_zone in a procedure" "SET @@time_zone in the script itself; the documents do not say which time zone holds after the CALL")
+      let y ← c.item sql whole st.known span
+      .ok (⟨y.1, y.2.1, st.hides⟩, [], { st with zoned := true })
     | .plain s => do
       if c.away && s.makesFunction whole then
         refuse (.value "script" "CREATE FUNCTION" "in a procedure" "a function made by the script itself; a temporary function made in a procedure ends with the procedure")
@@ -1456,6 +1509,8 @@ def Cut.written (sql : String) (c : Cut) : V (List String) :=
   | .plain (.statement false) | .plain (.remove _) => named
   | .plain (.set ..) | .plain (.fields ..) | .plain (.back _) =>
     refuse (.value "script" "ROLLBACK" "a transaction in which a variable gets a value" "a transaction that changes rows only; the documents do not say which value the variable has behind ROLLBACK")
+  | .plain (.zone _) =>
+    refuse (.value "script" "ROLLBACK" "a transaction in which @@time_zone is set" "SET @@time_zone before the transaction; the documents do not say which time zone holds behind ROLLBACK")
   | _ => .ok []
 
 /-- 意味: 並びの最初のトランザクションの終わりまでに書かれるテーブル。`ROLLBACK` で終わらなければ「なし」。 -/
@@ -1670,9 +1725,5 @@ theorem transactions_closed {sql : String} : ∀ {cs : List Cut} {inside : Bool}
       · cases h
       · rw [List.filterMap_cons_none hb]
         exact transactions_closed h
-
-/-- Said once for every node with a part of a script that is not read. -/
-def skippedNote : String :=
-  "A part of a script that runs only in a run that ends with an error (a branch that ends with RAISE, or the handler of a block) was not read: it changes nothing in a run that succeeds. What a failed run leaves in the tables is outside the model."
 
 end Flowtract.GoogleSql.Tree

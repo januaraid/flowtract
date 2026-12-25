@@ -139,8 +139,8 @@ reading_phrase declsSet (D : Core.Decls) (n : String) (ts : List SqlType) : "列
 reading_phrase relTables (q : Rel) : "実行計画{q}が読むテーブルの名前一覧" := q.tables
 reading_phrase relPush (cs : List Core.Expr) (q : Rel) : "条件{cs}を、必要な列がそろう最も下の場所に置いた{q}" note "条件を早く評価する実行計画。結果の行は変わらないが、起こりうるエラーは変わりうる。" := Rel.push cs q
 reading_phrase relCalm (e : String → Bool) (q : Rel) : "空のテーブルが{e}のとおりなら、{q}が測る大きさの入力がどれも空かどうか" := Rel.calm e q
-reading_phrase relAnswerCauses (ts : List SqlType) (w : World) (db : Database) (ch : Choice) (n : String) (q : Rel) :
-    "{w}、選択{ch}で、ノード{n}の問い合わせ{q}（列の型{ts}）を入力{db}に対して実行したときの、エラーが起こりうる場所の一覧" := Rel.answerCauses ts w db ch n q
+reading_phrase relAnswerCauses (ts : Core.Delivery) (w : World) (db : Database) (ch : Choice) (n : String) (q : Rel) :
+    "{w}、選択{ch}で、ノード{n}の問い合わせ{q}（行の渡し方：{ts}）を入力{db}に対して実行したときの、エラーが起こりうる場所の一覧" := Rel.answerCauses ts w db ch n q
 reading_phrase relCalls (w : World) (db : Database) (q : Rel) (ch : Choice) (s : Site) (o : Cells) (t : Site) (f : Callee) (a : Core.Args) :
     "{w}、入力{db}、選択{ch}、外側の行{o}で{q}を場所{s}で実行するとき、エンジンは場所{t}で{f}を引数{a}で呼ぶかもしれない"
   note "結果に必要な呼び出しのほか、あとで条件が落とす行についての早い呼び出しも含む。" := Rel.Calls w db q ch s o t f a
@@ -185,7 +185,10 @@ reading_phrase worldAnswer (w : World) (s : Site) (f : Callee) (a : Core.Args) (
     "場所{s}で{f}を引数{a}で呼んだ答えだけを{o}に替えた{w}" := w.answer s f a o
 reading_phrase siteNode (s : Site) : "{s}のノード名" := s.node
 reading_phrase sitePlace (s : Site) : "{s}の計画の中の位置" := s.place
-reading_phrase siteMk (n : String) (p : List Nat) : "ノード{n}の中の位置{p}" := Site.mk n p
+reading_phrase siteAbove (s : Site) : "{s}より上に、行を落としうる条件や結合があるかどうか" := s.above
+reading_phrase siteUnder (s : Site) (b : Bool) : "{s}（上に、行を落としうるものが加わるかどうか：{b}）" := s.under b
+reading_phrase siteMk (n : String) (p : List Nat) (b : Bool) : "ノード{n}の中の位置{p}（上に、行を落としうるものがあるかどうか：{b}）" := Site.mk n p b
+reading_phrase siteTop (n : String) : "ノード{n}の計画の根" := Site.top n
 reading_phrase argsConsts (a : Core.Args) : "{a}の定数の引数" := a.consts
 reading_phrase argsRows (a : Core.Args) : "{a}の引数の行" := a.rows
 reading_phrase argsMk (c : Row) (t : Table) : "定数{c}と行{t}からなる引数" := Args.mk c t

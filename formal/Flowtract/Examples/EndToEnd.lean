@@ -102,8 +102,8 @@ theorem pipeline_goal : Closure.Goal decls (fun _ => []) closure "mart.sales" (f
   refine Closure.Steps.table stgPlan fun ch => ?_
   refine ⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩, fun he s hs => ?_⟩
   obtain ⟨he, h1⟩ := Rel.project_rows (o := []) he
-  have hscan := Rel.scan_rows (w := E.at "stg.orders") (ch := (ch.kid 0).kid 0) (s := ((Site.at ⟨"stg.orders", []⟩ 0)))
-    (out := Row.full []) hrows
+  have hscan := Rel.scan_rows (w := E.at "stg.orders") (ch := (ch.kid 0).kid 0)
+    (s := (Site.at (.top "stg.orders") 0).under (Expr.conn false [.call .not [.call .isNull [.col 0]]]).drops) (out := Row.full []) hrows
   have p1 : rows.Perm s := by
     rw [h1, (Rel.filter_rows (o := []) he).2, List.filter_eq_self.2 fun r hr =>
       let h := hnn r (hscan.mem_iff.1 hr); stg_row h.1 h.2] at hs
@@ -112,7 +112,7 @@ theorem pipeline_goal : Closure.Goal decls (fun _ => []) closure "mart.sales" (f
   refine Closure.Steps.table martPlan fun ch => ?_
   refine ⟨⟨trivial, exprsSafe_static (by decide)⟩, fun he t ht => ⟨t, by simp [Database.set], rows, hrows, ?_⟩⟩
   have hscan := Rel.scan_rows (n := "stg.orders") (w := E.at "mart.sales") (db := db.set "stg.orders" s) (t := s) (ch := ch.kid 0)
-    (s := ((Site.at ⟨"mart.sales", []⟩ 0))) (out := Row.full []) (by simp [Database.set])
+    (s := ((Site.at (.top "mart.sales") 0))) (out := Row.full []) (by simp [Database.set])
   rw [(Rel.project_rows (o := []) he).2] at ht
   refine p1.trans (hscan.symm.trans (.trans (.of_eq ?_) ht))
   exact (List.map_id _).symm.trans (List.map_congr_left fun r hr =>

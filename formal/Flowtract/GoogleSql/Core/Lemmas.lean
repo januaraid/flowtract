@@ -27,7 +27,7 @@ the query as written.
 
 **型の付いた問い合わせは、残された項目（`Rel.Risks`）が満たされ、環境の大きさの上限を超えなければ、エラーにならない。** -/
 theorem Rel.run_errs {D : Decls} (hw : w.Conforms D.contracts) (hdb : D.Fits db) {q : Rel} {ts : List SqlType}
-    (hq : q.type? D [] = some ts) {node : String} (hr : (q.push []).Risks D w db ch ⟨node, []⟩ [])
+    (hq : q.type? D [] = some ts) {node : String} (hr : (q.push []).Risks D w db ch (.top node) [])
     (hn : NoSize (q.run w db ch node).errs) : (q.run w db ch node).errs = [] :=
   (q.push []).no_errors hw hdb (q.push_type hq nofun) ch _ (o := []) trivial hr hn
 
@@ -55,10 +55,10 @@ theorem Rel.scan_rows {n : String} {t : Table} (h : db n = some t) {out : Cells}
   rw [he]; exact ht
 
 theorem Rel.filter_rows {p : Expr} {q : Rel} (h : ((Rel.filter p q).den w db ch s o.full).errs = []) :
-    (q.den w db (ch.kid 0) s o.full).errs = [] ∧ ((Rel.filter p q).den w db ch s o.full).rows =
-      (q.den w db (ch.kid 0) s o.full).rows.filter fun r => (p.eval w.env o.full r.full).val.isTrue := by
+    (q.den w db (ch.kid 0) (s.under p.drops) o.full).errs = [] ∧ ((Rel.filter p q).den w db ch s o.full).rows =
+      (q.den w db (ch.kid 0) (s.under p.drops) o.full).rows.filter fun r => (p.eval w.env o.full r.full).val.isTrue := by
   simp only [Rel.den, Den.filter, Den.settle_errs, List.append_eq_nil_iff] at h ⊢
-  have hr := Den.ready_of (q.den_good w db (ch.kid 0) s o) (fs := [p.eval w.env o.full])
+  have hr := Den.ready_of (q.den_good w db (ch.kid 0) (s.under p.drops) o) (fs := [p.eval w.env o.full])
     (fun f hf r => by rw [List.mem_singleton.1 hf]; exact p.eval_good w.env o r) h.1 h.2
   exact ⟨h.1, by simp only [Den.settle_rows, hr, ↓reduceIte]⟩
 
@@ -72,10 +72,10 @@ theorem Rel.project_rows {es : List Expr} {q : Rel} (h : ((Rel.project es q).den
 /-- The rows of an inner join. -/
 theorem Rel.join_rows {wl wr : Nat} {on : Expr} {l r : Rel}
     (h : ((Rel.join .inner wl wr on l r).den w db ch s o.full).errs = []) :
-    (l.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧ (r.den w db (ch.kid 1) (s.at 1) o.full).errs = [] ∧
+    (l.den w db (ch.kid 0) (s.left .inner) o.full).errs = [] ∧ (r.den w db (ch.kid 1) (s.right .inner) o.full).errs = [] ∧
       ((Rel.join .inner wl wr on l r).den w db ch s o.full).rows =
-        (l.den w db (ch.kid 0) (s.at 0) o.full).rows.flatMap fun a =>
-          (Den.matched (on.eval w.env o.full) a (r.den w db (ch.kid 1) (s.at 1) o.full).rows).map (a ++ ·) := by
+        (l.den w db (ch.kid 0) (s.left .inner) o.full).rows.flatMap fun a =>
+          (Den.matched (on.eval w.env o.full) a (r.den w db (ch.kid 1) (s.right .inner) o.full).rows).map (a ++ ·) := by
   have hg := Rel.den_good w db (.join .inner wl wr on l r) ch s o h
   simp only [Rel.den, Den.join, List.append_eq_nil_iff] at h hg ⊢
   refine ⟨h.1.1, h.1.2, ?_⟩
@@ -317,10 +317,10 @@ theorem Rel.scan_adds {n : String} {t : Table} (h : db n = some t) :
     · exact ih.cons _
     · exact ih.cons_cons _
 
-theorem Rel.filter_adds {p : Expr} {q : Rel} (h : (q.den w db (ch.kid 0) s out).Adds f vs) :
+theorem Rel.filter_adds {p : Expr} {q : Rel} (h : (q.den w db (ch.kid 0) (s.under p.drops) out).Adds f vs) :
     ((Rel.filter p q).den w db ch s out).Adds f vs := by
   simp only [Rel.den, Den.filter, Den.Adds]
-  generalize hd : (q.den w db (ch.kid 0) s out).settle _ _ = d
+  generalize hd : (q.den w db (ch.kid 0) (s.under p.drops) out).settle _ _ = d
   have h : d.Adds f vs := hd ▸ h.settle _ _
   refine .trans (.filterMap _ ?_) h
   refine (Below.of_sublist ((List.Sublist.refl _).append ((ch.here.part 0).sub _))).trans (.of_perm ?_)
@@ -399,62 +399,171 @@ theorem Den.matched_unique {β : Type} {on : CellFn} {a : Row} {ys : List Row} {
     have := (List.nodup_cons.1 h1).1
     exact absurd (List.mem_cons.2 (.inl ((h2 x (by simp)).trans (h2 y (by simp)).symm))) this
 
+/-- The values of rows that all start with a row whose value is `v`, if there is at most one of them. -/
+theorem adds_one {ps : List Cells} {v : Cell} (h : ∀ c ∈ ps, (f c).cell = v) (one : ps.length ≤ 1) :
+    (ps.filterMap fun c => (f c).cell).Sublist v.toList := by
+  match ps, one with
+  | [], _ => exact List.nil_sublist _
+  | [c], _ => rw [List.filterMap_cons, h c List.mem_cons_self]; cases v <;> exact .refl _
+  | _ :: _ :: _, h => simp at h
+
+theorem adds_each {α : Type} {xs : List α} {G : α → List Cells} {v : α → Cell}
+    (h : ∀ a ∈ xs, ((G a).filterMap fun c => (f c).cell).Sublist (v a).toList) :
+    ((xs.flatMap G).filterMap fun c => (f c).cell).Sublist (xs.filterMap v) := by
+  induction xs with
+  | nil => exact .refl _
+  | cons a xs ih =>
+    have e : (a :: xs).filterMap v = (v a).toList ++ xs.filterMap v := by rw [List.filterMap_cons]; cases v a <;> rfl
+    rw [e, List.flatMap_cons, List.filterMap_append]
+    exact (h a List.mem_cons_self).append (ih fun a ha => h a (List.mem_cons_of_mem _ ha))
+
+theorem filterMap_lists {α : Type} {xs : List α} {v : α → Cell} : xs.filterMap v = xs.flatMap fun a => (v a).toList := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih => rw [List.filterMap_cons, List.flatMap_cons, ← ih]; cases v a <;> rfl
+
+theorem Den.partners_append {on : CellFn} {a : Cells} {xs ys : List Cells} :
+    Den.partners on a (xs ++ ys) = Den.partners on a xs ++ Den.partners on a ys := by simp only [Den.partners, List.map_append, List.filter_append]
+
+/-- The rows of the right side that a row of the left side may be joined to, in this join or when this join is made before another: the result of the
+right side, and for an inner join also its early rows. -/
+def Den.others (k : JoinKind) (r : Den) : List Cells := r.rows.map Row.full ++ if k.outerLeft then [] else r.late
+
+theorem Den.partners_rows {on : CellFn} {a : Row} {ys : List Row} :
+    Den.partners on a.full (ys.map Row.full) = (Den.matched on a ys).map fun b => (a ++ b : Row).full := by
+  have full : ∀ b : Row, a.full ++ b.full = (a ++ b : Row).full := fun b => by simp [Row.full]
+  simp only [Den.partners, Den.matched, List.map_map, List.filter_map, Function.comp_def, full]
+
+/-- Without early rows the partners are those of the result. A scan has none (`Rel.scan_late`). -/
+theorem Den.others_rows {k : JoinKind} {r : Den} (h : r.late = []) : r.others k = r.rows.map Row.full := by
+  rw [Den.others, h, ite_self, List.append_nil]
+
+@[simp] theorem Rel.scan_late {n : String} : ((Rel.scan n).den w db ch s out).late = [] := by unfold Rel.den; split <;> rfl
+
 /-- **A join that finds at most one partner for a row multiplies nothing**: an expression over
 the left side can be added up above the join as in the left side. `hf`, `h0`: `f` reads
-columns of the left side, and has no value without them.
+columns of the left side, and has no value without them. `one`: a row finds at most one partner, among the rows of the right side and, for an inner
+join, those something in the right side drops: this join may be made first.
 
 **相手が高々 1 つの結合（ディメンションの結合）は、左の行を増やさない。左の列の合計は、結合の上でも、早く計算される
 場合も、元のテーブルの合計の一部である。** -/
 theorem Rel.join_adds {k : JoinKind} {wl wr : Nat} {on : Expr} {l r : Rel} (hk : k.outerRight = false)
-    (hl : (l.den w db (ch.kid 0) (s.at 0) out).Adds f vs)
-    (hf : ∀ a ∈ (l.den w db (ch.kid 0) (s.at 0) out).rows.map Row.full ++ (l.den w db (ch.kid 0) (s.at 0) out).late,
+    (hl : (l.den w db (ch.kid 0) (s.left k) out).Adds f vs)
+    (hf : ∀ a ∈ (l.den w db (ch.kid 0) (s.left k) out).rows.map Row.full ++ (l.den w db (ch.kid 0) (s.left k) out).late,
       ∀ b : Cells, (f (a ++ b)).cell = (f a).cell)
     (h0 : ∀ b : Cells, (f (absent wl ++ b)).cell = none)
-    (one : ∀ a ∈ (l.den w db (ch.kid 0) (s.at 0) out).rows,
-      (Den.matched (on.eval w.env out) a (r.den w db (ch.kid 1) (s.at 1) out).rows).length ≤ 1) :
+    (one : ∀ a ∈ (l.den w db (ch.kid 0) (s.left k) out).rows.map Row.full ++ (l.den w db (ch.kid 0) (s.left k) out).late,
+      (Den.partners (on.eval w.env out) a ((r.den w db (ch.kid 1) (s.right k) out).others k)).length ≤ 1) :
     ((Rel.join k wl wr on l r).den w db ch s out).Adds f vs := by
   simp only [Rel.den, Den.join, Den.Adds, hk, Bool.false_eq_true, ↓reduceIte, List.append_nil]
-  generalize l.den w db (ch.kid 0) (s.at 0) out = l₀ at *
-  generalize r.den w db (ch.kid 1) (s.at 1) out = r₀ at *
+  generalize l.den w db (ch.kid 0) (s.left k) out = l₀ at *
+  generalize r.den w db (ch.kid 1) (s.right k) out = r₀ at *
   generalize (l₀.ok && r₀.ok && _) = ready
-  have one' : ∀ a ∈ (l₀.settle ready (ch.here.part 1)).rows,
-      (Den.matched (on.eval w.env out) a (r₀.settle ready (ch.here.part 2)).rows).length ≤ 1 := by
-    cases ready
-    · intro a ha; cases ha
-    · exact one
-  have hmem : ∀ a ∈ (l₀.settle ready (ch.here.part 1)).rows.map Row.full ++ (l₀.settle ready (ch.here.part 1)).late,
-      a ∈ l₀.rows.map Row.full ++ l₀.late := by
-    cases ready
-    · intro a ha; exact ((ch.here.part 1).sub _).subset (by simpa [Den.settle] using ha)
-    · exact fun _ h => h
-  have hl' := hl.settle ready (ch.here.part 1)
-  generalize l₀.settle ready (ch.here.part 1) = L at *
-  generalize r₀.settle ready (ch.here.part 2) = R at *
-  refine .trans (.filterMap _ (.append (.refl _) (.of_sublist ((ch.here.part 0).sub _)))) (.trans ?_ hl')
-  have hr : ∀ xs : List Cells, (Den.besideR wl xs).filterMap (fun c => (f c).cell) = [] := fun xs => by
-    simp [Den.besideR, List.filterMap_map, Function.comp_def, h0]
-  have hb : ∀ xs : List Cells, (∀ a ∈ xs, a ∈ L.rows.map Row.full ++ L.late) →
-      (Den.besideL wr xs).filterMap (fun c => (f c).cell) = xs.filterMap fun c => (f c).cell := fun xs h => by
-    rw [Den.besideL, List.filterMap_map]
-    induction xs with
-    | nil => rfl
-    | cons a xs ih =>
-      rw [List.filterMap_cons, List.filterMap_cons, ih fun a ha => h a (List.mem_cons_of_mem _ ha), Function.comp_apply,
-        hf a (hmem a (h a List.mem_cons_self))]
-  simp only [List.filterMap_append, hr, List.append_nil]
-  rw [hb _ (by
-    intro a ha
-    rcases List.mem_append.1 ha with ha | ha
-    · split at ha
-      · cases ha
-      · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha
-        exact List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.1 hx).1)
-    · exact List.mem_append_right _ ha)]
-  have := adds_left (outer := k.outerLeft) (wr := wr) (f := f) (m := fun a => Den.matched (on.eval w.env out) a R.rows)
-    (fun a ha b => hf _ (hmem _ (List.mem_append_left _ (List.mem_map_of_mem ha))) b) one'
-  rw [List.filterMap_append, ← List.append_assoc]
-  refine .append ?_ (.refl _)
-  cases hko : k.outerLeft <;> simpa [hko] using this
+  have few : ∀ a ∈ l₀.rows, (Den.matched (on.eval w.env out) a r₀.rows).length ≤ 1 := fun a ha => by
+    have h := one _ (List.mem_append_left _ (List.mem_map_of_mem ha))
+    simp only [Den.others, Den.partners, List.map_append, List.filter_append, List.length_append] at h
+    have e := congrArg List.length (Den.partners_rows (on := on.eval w.env out) (a := a) (ys := r₀.rows))
+    simp only [Den.partners, List.length_map] at e
+    omega
+  cases hj : ch.here.joined
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    have one' : ∀ a ∈ (l₀.settle ready (ch.here.part 1)).rows,
+        (Den.matched (on.eval w.env out) a (r₀.settle ready (ch.here.part 2)).rows).length ≤ 1 := by
+      cases ready
+      · intro a ha; cases ha
+      · exact few
+    have hmem : ∀ a ∈ (l₀.settle ready (ch.here.part 1)).rows.map Row.full ++ (l₀.settle ready (ch.here.part 1)).late,
+        a ∈ l₀.rows.map Row.full ++ l₀.late := by
+      cases ready
+      · intro a ha; exact ((ch.here.part 1).sub _).subset (by simpa [Den.settle] using ha)
+      · exact fun _ h => h
+    have hl' := hl.settle ready (ch.here.part 1)
+    generalize l₀.settle ready (ch.here.part 1) = L at *
+    generalize r₀.settle ready (ch.here.part 2) = R at *
+    refine .trans (.filterMap _ (.append (.refl _) (.of_sublist ((ch.here.part 0).sub _)))) (.trans ?_ hl')
+    have hr : ∀ (on : CellFn) (rows : List Row) (xs : List Cells),
+        (xs.map (Den.fillR false wl on rows)).filterMap (fun c => (f c).cell) = [] := fun on rows xs => by
+      simp [Den.fillR, List.filterMap_map, Function.comp_def, h0]
+    have hb : ∀ (keep : Bool) (on : CellFn) (rows : List Row) (xs : List Cells), (∀ a ∈ xs, a ∈ L.rows.map Row.full ++ L.late) →
+        (xs.map (Den.fillL keep wr on rows)).filterMap (fun c => (f c).cell) = xs.filterMap fun c => (f c).cell := fun keep on rows xs h => by
+      rw [List.filterMap_map]
+      induction xs with
+      | nil => rfl
+      | cons a xs ih =>
+        rw [List.filterMap_cons, List.filterMap_cons, ih fun a ha => h a (List.mem_cons_of_mem _ ha), Function.comp_apply, Den.fillL,
+          hf a (hmem a (h a List.mem_cons_self))]
+    simp only [List.filterMap_append, hr, List.append_nil]
+    rw [hb _ _ _ _ (by
+      intro a ha
+      rcases List.mem_append.1 ha with ha | ha
+      · split at ha
+        · cases ha
+        · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha
+          exact List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.1 hx).1)
+      · exact List.mem_append_right _ ha)]
+    have := adds_left (outer := k.outerLeft) (wr := wr) (f := f) (m := fun a => Den.matched (on.eval w.env out) a R.rows)
+      (fun a ha b => hf _ (hmem _ (List.mem_append_left _ (List.mem_map_of_mem ha))) b) one'
+    rw [List.filterMap_append, ← List.append_assoc]
+    refine .append ?_ (.refl _)
+    cases hko : k.outerLeft <;> simpa [hko] using this
+  · -- this join made before another one
+    simp only [↓reduceIte]
+    refine .trans ?_ hl
+    have hp : ∀ a ∈ l₀.rows.map Row.full ++ l₀.late, ∀ bs, ∀ c ∈ Den.partners (on.eval w.env out) a bs, (f c).cell = (f a).cell := fun a ha bs c hc => by
+      obtain ⟨b, -, rfl⟩ := List.mem_map.1 (List.mem_filter.1 hc).1; exact hf a ha b
+    have hr : Below ((((l₀.settle ready (ch.here.part 1)).rows.flatMap fun a => Den.leftRows k.outerLeft wr a
+          (Den.matched (on.eval w.env out) a (r₀.settle ready (ch.here.part 2)).rows)).map Row.full).filterMap (fun c => (f c).cell))
+        (((l₀.rows.flatMap fun a => Den.leftRows k.outerLeft wr a (Den.matched (on.eval w.env out) a r₀.rows)).map Row.full).filterMap fun c => (f c).cell) := by
+      cases ready
+      · exact .of_sublist (List.nil_sublist _)
+      · exact .refl _
+    rw [List.filterMap_append]
+    refine .trans (.append hr (.of_sublist (((ch.here.part 0).sub _).filterMap _))) ?_
+    rw [List.map_flatMap, List.filterMap_append, List.filterMap_map]
+    have hw : ∀ a ∈ l₀.rows, ∀ c ∈ (Den.leftRows k.outerLeft wr a (Den.matched (on.eval w.env out) a r₀.rows)).map Row.full,
+        (f c).cell = (f a.full).cell := fun a ha c hc => by
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
+      obtain ⟨b, rfl⟩ : ∃ b, x = a ++ b := by
+        unfold Den.leftRows at hx; split at hx
+        · exact ⟨_, List.mem_singleton.1 hx⟩
+        · obtain ⟨b, -, rfl⟩ := List.mem_map.1 hx; exact ⟨b, rfl⟩
+      rw [show (a ++ b : Row).full = a.full ++ b.full from List.map_append]
+      exact hf _ (List.mem_append_left _ (List.mem_map_of_mem ha)) _
+    have inL : ∀ {a}, a ∈ l₀.rows → a.full ∈ l₀.rows.map Row.full ++ l₀.late := fun ha => List.mem_append_left _ (List.mem_map_of_mem ha)
+    cases k with
+    | full => cases hk
+    | inner =>
+      simp only [Den.reordered, List.flatMap_map, List.filterMap_append, Den.others, JoinKind.outerLeft, Bool.false_eq_true, ↓reduceIte] at one hw ⊢
+      rw [← List.append_assoc]
+      refine .append ?_ (.of_sublist (adds_each fun x hx => adds_one (hp x (List.mem_append_right _ hx) _) (one x (List.mem_append_right _ hx))))
+      rw [List.filterMap_flatMap, List.filterMap_flatMap, filterMap_lists]
+      refine Below.flatMap_both fun a ha => ?_
+      rw [← List.filterMap_append]
+      refine .of_sublist (adds_one (fun c hc => (List.mem_append.1 hc).elim (hw a ha c) (hp _ (inL ha) _ c)) ?_)
+      have := one _ (inL ha)
+      rw [Den.partners_append, Den.partners_rows, List.length_append, List.length_map] at this
+      simpa [Den.leftRows] using this
+    | left =>
+      simp only [Den.reordered, Den.others, JoinKind.outerLeft, ↓reduceIte, List.append_nil] at one hw ⊢
+      refine .of_sublist (.append (adds_each fun a ha => adds_one (hw a ha) ?_) (adds_each fun x hx => adds_one (fun c hc => ?_) ?_))
+      · have := few a ha
+        unfold Den.leftRows; split <;> simp only [List.map_cons, List.map_nil, List.length_cons, List.length_nil, List.length_map] <;> omega
+      · rcases List.mem_append.1 hc with hc | hc
+        · exact hp x (List.mem_append_right _ hx) _ c hc
+        · split at hc
+          · rw [List.mem_singleton.1 hc]; exact hf x (List.mem_append_right _ hx) _
+          · cases hc
+      · have := one x (List.mem_append_right _ hx)
+        split
+        · rename_i hu
+          have : Den.partners (on.eval w.env out) x (r₀.rows.map Row.full) = [] := by
+            refine List.filter_eq_nil_iff.2 fun c hc => ?_
+            simp only [Den.unmatched, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hu
+            obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hc
+            obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hb
+            rw [(hu.2 _ (List.mem_map_of_mem hy)).2]; exact Bool.false_ne_true
+          simp [this]
+        · simpa using this
 
 end
 
@@ -707,10 +816,10 @@ theorem Rel.first_rows {w : World} {db : Database} {ch : Choice} {s : Site} {o :
     {order : List (Expr × Dir)} {q : Rel} {n : Nat}
     (h : ((Rel.filter (.conn false [.call .eq [.col n, .lit .int64 (Value.int 1)]])
       (.window part order .rowNumber [] q)).den w db ch s o.full).errs = [])
-    (hn : ∀ r ∈ (q.den w db ((ch.kid 0).kid 0) (s.at 0) o.full).rows, r.length = n) :
-    let rows := (q.den w db ((ch.kid 0).kid 0) (s.at 0) o.full).rows
+    (hn : ∀ r ∈ (q.den w db ((ch.kid 0).kid 0) ((s.under true).at 0) o.full).rows, r.length = n) :
+    let rows := (q.den w db ((ch.kid 0).kid 0) ((s.under true).at 0) o.full).rows
     let key := rowOf (exprsOf w.env o.full part)
-    (q.den w db ((ch.kid 0).kid 0) (s.at 0) o.full).errs = [] ∧
+    (q.den w db ((ch.kid 0).kid 0) ((s.under true).at 0) o.full).errs = [] ∧
     ∃ kept : Table, ((Rel.filter (.conn false [.call .eq [.col n, .lit .int64 (Value.int 1)]])
         (.window part order .rowNumber [] q)).den w db ch s o.full).rows = kept.map (· ++ [some (.int 1)]) ∧
       (kept.map key).Nodup ∧ (∀ r ∈ rows, ∃ k ∈ kept, key k = key r) ∧
@@ -787,11 +896,11 @@ theorem Rel.inline_none : ∀ q : Rel, q.inline (fun _ => none) = q
   | .recur _ b st => by simp only [Rel.inline, ite_self, Rel.inline_none b, Rel.inline_none st]
 
 /-- A run of a pipeline of one table. -/
-theorem Closure.run_single {E : RunWorld} {n : String} {q : Rel} {cols : List SqlType} {db : Database} (st : Nat → Step) :
-    ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs ⊆ (Closure.run E [(n, .table q cols)] n st db).errs ∧
+theorem Closure.run_single {E : RunWorld} {n : String} {q : Rel} {cols : Delivery} {db : Database} (st : Nat → Step) :
+    ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs ⊆ (Closure.run E [(n, .result q cols)] n st db).errs ∧
     (((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs = [] →
-      (Closure.run E [(n, .table q cols)] n st db).errs = [] ∧
-      ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).rows.Perm (Closure.run E [(n, .table q cols)] n st db).rows) := by
+      (Closure.run E [(n, .result q cols)] n st db).errs = [] ∧
+      ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).rows.Perm (Closure.run E [(n, .result q cols)] n st db).rows) := by
   have hg : ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs = [] →
       ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).ok = true := Rel.answer_good
   simp only [Closure.run, List.all_cons, Node.isView, List.all_nil, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
@@ -812,11 +921,11 @@ theorem Closure.Goal.single_write {D : Decls} {required : String → List Nat} {
     {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
     (hq : q.type? D [] = some ts) (hp : q.push [] = plan)
     (h : ∀ E db, E.Conforms D.contracts → D.Fits db → Required required db → assume E db → ∀ ch,
-      plan.Risks D (E.at n) db ch ⟨n, []⟩ (Row.full []) ∧
-      ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).errs = [] →
-        (∀ r ∈ (plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows, r.write ts ≠ none) ∧
-        ∀ t, ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows.filterMap (·.write ts)).Perm t → post E db t)) :
-    Closure.Goal D required [(n, .table q ts)] n assume post := by
+      plan.Risks D (E.at n) db ch (.top n) (Row.full []) ∧
+      ((plan.den (E.at n) db ch (.top n) (Row.full [])).errs = [] →
+        (∀ r ∈ (plan.den (E.at n) db ch (.top n) (Row.full [])).rows, r.write ts ≠ none) ∧
+        ∀ t, ((plan.den (E.at n) db ch (.top n) (Row.full [])).rows.filterMap (·.write ts)).Perm t → post E db t)) :
+    Closure.Goal D required [(n, .result q ts)] n assume post := by
   intro E db hE hf hr ha st hs
   have hi : Views.plan [] q = q := by unfold Views.plan; simpa using q.inline_none
   have hsize := Closure.sizes_enough.1 hs
@@ -841,11 +950,11 @@ theorem Closure.Goal.single {D : Decls} {required : String → List Nat} {n : St
     {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
     (hq : q.type? D [] = some ts) (hp : q.push [] = plan)
     (h : ∀ E db, E.Conforms D.contracts → D.Fits db → Required required db → assume E db → ∀ ch,
-      plan.Risks D (E.at n) db ch ⟨n, []⟩ (Row.full []) ∧
-      ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).errs = [] →
-        ∀ t, (plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows.Perm t → post E db t))
+      plan.Risks D (E.at n) db ch (.top n) (Row.full []) ∧
+      ((plan.den (E.at n) db ch (.top n) (Row.full [])).errs = [] →
+        ∀ t, (plan.den (E.at n) db ch (.top n) (Row.full [])).rows.Perm t → post E db t))
     (hc : ts.all SqlType.storedAsIs = true := by decide) :
-    Closure.Goal D required [(n, .table q ts)] n assume post := by
+    Closure.Goal D required [(n, .result q ts)] n assume post := by
   refine Closure.Goal.single_write hq hp fun E db h1 h2 h3 h4 ch => ?_
   obtain ⟨h5, h6⟩ := h E db h1 h2 h3 h4 ch
   refine ⟨h5, fun he => ⟨fun r _ => by simp [Row.write_asIs hc], fun t ht => h6 he t ?_⟩⟩

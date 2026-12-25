@@ -642,11 +642,14 @@ end JsonFact
 
 instance : Partly JsonFact where
   entry := JsonFact.entry
-  -- a number of a JSON value as a FLOAT64, or as a text, is rounded
+  -- a number of a JSON value is rounded, and its text is in no page; a text that is given is read as it stands, but PARSE_JSON makes a JSON of it
   rests
     | .toFloat | .laxFloat | .laxText => .always [.engine]
     | .toText => .when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]
-    | _ => .when (Datum.anyHolds (·.isFloat)) [.engine]
+    | .jsonType | .toBool | .keys => []
+    | .parseJson => .when (fun vs => match vs with | some (.str s) :: _ => wideNumber 0 s.toList | _ => false) [.engine]
+    | .toJson | .array | .object | .set | .arrayAppend | .arrayInsert => .when (Datum.anyHolds (·.isWide)) [.engine]
+    | _ => .when (Datum.anyHolds (·.isApprox)) [.engine]
   code := JsonFact.code
   ctor := JsonFact.ctor
   all := JsonFact.all

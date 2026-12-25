@@ -368,6 +368,7 @@ def Registration.extern (r : Registration) (c : ContractDecl) : Tree.Extern wher
   contract := c.contract
   given := if r.kind.isTable then givenBy c (declaredOptions r.fn r.decls) else []
   spelling := some ⟨r.fn, groupOf r.place = "routine", kindOf c.form ≠ .rowwise || c.placement.isSome⟩
+  repeats := c.same.isSome
 
 /-- 意味: 解析器が初めから持つ関数についての契約 `c` の対応。名前と、引数と結果の型で見分ける。 -/
 def ownExtern (c : ContractDecl) : Tree.Extern where
@@ -896,7 +897,7 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
     [("options", [.msg (.mk "googlesql.AnalyzerOptionsProto"
       [("language_options", [.msg lang]), ("error_message_mode", [.enum s.errorMessageMode]),
        ("default_timezone", [.str s.defaultTimeZone]), ("prune_unused_columns", [.bool s.pruneUnusedColumns]),
-       ("preserve_column_aliases", [.bool s.preserveColumnAliases]),
+       ("preserve_column_aliases", [.bool s.preserveColumnAliases]), Analyzer.systemVariables,
        ("parse_location_record_type", [.enum "PARSE_LOCATION_RECORD_FULL_NODE_SCOPE"])])]),
      ("simple_catalog", [.msg cat]), ("sql_statement", [.str sql])])
 

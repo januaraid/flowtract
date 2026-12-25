@@ -103,17 +103,17 @@ theorem goal_absent : GoalOf ⟨false, false⟩ := by
   have K : Known orders [] := ⟨fun o h => order_form (hr o h).stored.typed (a₁.1 o h), a₁.2, nofun, .nil, .nil, fun _ _ _ h => (nomatch h), by
     rw [List.filterMap_nil, List.append_nil]; exact a₂⟩
   refine Closure.Steps.table creation fun ch => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun he t hp => ⟨t, rfl, ?_⟩⟩
-  refine History.perm (t := (creation.den (E.at "flowtract-fixture.mart.orders_check@after") db ch ⟨"flowtract-fixture.mart.orders_check@after", []⟩ (Row.full [])).rows) ?_ hp.symm
+  refine History.perm (t := (creation.den (E.at "flowtract-fixture.mart.orders_check@after") db ch (.top "flowtract-fixture.mart.orders_check@after") (Row.full [])).rows) ?_ hp.symm
   obtain ⟨h1, r1⟩ := Rel.project_rows (o := []) he
   obtain ⟨L, hL⟩ := order_rows K hO (fun n u m => [int n, m, at' u, str (recordId n u), at' u, at' u, none]) (fun n u m => ⟨new_row n u m, rfl⟩) h1
-  have form : ∀ r ∈ (creation.den (E.at "flowtract-fixture.mart.orders_check@after") db ch ⟨"flowtract-fixture.mart.orders_check@after", []⟩ (Row.full [])).rows,
+  have form : ∀ r ∈ (creation.den (E.at "flowtract-fixture.mart.orders_check@after") db ch (.top "flowtract-fixture.mart.orders_check@after") (Row.full [])).rows,
       ∃ n u m, Order orders n u m ∧ Dated u ∧ r = [int n, m, at' u, str (recordId n u), at' u, at' u, none] := by
     intro b hb
     rw [r1] at hb
     obtain ⟨r, hr', rfl⟩ := List.mem_map.1 hb
     obtain ⟨n, u, m, c, x, d, ho, hu, -, rfl⟩ := (L r).1 hr'
     exact ⟨n, u, m, ⟨c, x, d, ho⟩, hu, rfl⟩
-  have keyed : ((creation.den (E.at "flowtract-fixture.mart.orders_check@after") db ch ⟨"flowtract-fixture.mart.orders_check@after", []⟩ (Row.full [])).rows.map (·[0]?)).Nodup := by
+  have keyed : ((creation.den (E.at "flowtract-fixture.mart.orders_check@after") db ch (.top "flowtract-fixture.mart.orders_check@after") (Row.full [])).rows.map (·[0]?)).Nodup := by
     rw [r1, List.map_map, List.map_congr_left (g := (·[0]?)) fun r hr => ?_]
     · exact hL
     · obtain ⟨n, u, m, c, x, d, -, -, -, rfl⟩ := (L r).1 hr; rfl

@@ -66,12 +66,12 @@ theorem plan_docs {C : Core.Decls} {q : Rel} {ts : List SqlType} (hw : w.Conform
     q.DocClean w db node [] ∧ ∀ t, q.Doc w db node [] t →
       (∀ r ∈ t, r.Typed ts) ∧ ∃ w' ch, w.Varies w' ∧ (q.run w' db ch node).rows.Perm t := by
   have ht : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
-  have ha : Always w db q ⟨node, []⟩ [] := fun w' hv ch => q.clean (hv.conforms hw) hf [] hq _ ht (he w' hv) ch
-  refine ⟨docClean_of_always (s := ⟨node, []⟩) q rfl ha, fun t hd => ?_⟩
+  have ha : Always w db q (.top node) [] := fun w' hv ch => q.clean (hv.conforms hw) hf (cs := []) nofun hq _ ht (he w' hv) ch
+  refine ⟨docClean_of_always (s := (.top node)) q rfl ha, fun t hd => ?_⟩
   obtain ⟨w', ch, hv, hp⟩ := doc_run q rfl ha hd
   refine ⟨fun r hr => (q.den_typed (hv.conforms hw) hf hq ch _ (Core.cellsTyped_full.2 ht)).rows r (hp.mem_iff.2 hr), ?_⟩
-  obtain ⟨ch', m⟩ := (q.push_placed (hv.conforms hw) hf [] hq ⟨node, []⟩ ht (he w' hv)).1 ch
-  have := (Prod.mk.inj m.core).1
+  obtain ⟨ch', m⟩ := (q.push_placed (hv.conforms hw) hf (cs := []) nofun hq (.top node) ht (he w' hv)).1 ch
+  have : (q.den w' db ch (.top node) (Core.Row.full [])).rows = _ := (Prod.mk.inj m.core).1
   exact ⟨w', ch', hv, by rw [this] at hp; exact hp⟩
 
 /-! ## Worlds with the same answers -/
@@ -100,7 +100,7 @@ theorem patch_varies {n : String} (h : E.Varies E') (hw : (E.at n).Varies w) : E
 
 theorem run_local {n : String} (hd : E.env n = E'.env n) (hx : ∀ s : Site, s.node = n → E.ext s = E'.ext s) (q : Rel) (ch : Choice) :
     q.run (E.at n) db ch n = q.run (E'.at n) db ch n :=
-  Core.Rel.den_agree db _ ch (s := ⟨n, []⟩) ⟨hd, fun t ht => hx t ht.1⟩ _
+  Core.Rel.den_agree db _ ch (s := (.top n)) ⟨hd, fun t ht => hx t ht.1⟩ _
 
 /-- **The nodes that follow ask the world at their own places only.** -/
 theorem good_local {inv : Database → Prop} : ∀ (nodes : Closure) {vs : Views} {db : Database},
@@ -109,7 +109,7 @@ theorem good_local {inv : Database → Prop} : ∀ (nodes : Closure) {vs : Views
   | [], _, _, _, h => Closure.good_nil.2 (Closure.good_nil.1 h)
   | (n, .view q _) :: rest, _, _, hx, h =>
     Closure.good_view.2 (good_local rest (fun x hm => hx x (.tail _ hm)) (Closure.good_view.1 h))
-  | (n, .table q _) :: rest, _, _, hx, h => Closure.good_table.2 fun ch => by
+  | (n, .result q _) :: rest, _, _, hx, h => Closure.good_table.2 fun ch => by
     have h1 := hx _ (.head _)
     obtain ⟨h2, h3⟩ := Closure.good_table.1 h ch
     simp only [Rel.answer, run_local h1.1 h1.2] at h2 h3
@@ -265,10 +265,23 @@ theorem Agree.view (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) {
     · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at hm
       exact h.tables m rows hm
 
-/-- A table more: the names so far keep their content. -/
-theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ns : List String} {ts : List SqlType} {rows : Table}
-    (hn : D.tables n = none) (hr : ∀ r ∈ rows, r.Stored ts) :
-    Agree D0 (D.add n ns ts) (addTable C n ts) T ((n, .table rows) :: its) vs db0 (db.set n rows) := by
+theorem leaveTable_stored {C : Core.Decls} {n : String} {ts : List SqlType} : leaveTable C n ⟨ts, false⟩ = addTable C n ts := rfl
+
+theorem leaveTable_tables {C : Core.Decls} {n m : String} {d : Core.Delivery} :
+    (leaveTable C n d).tables m = if m = n then (if d.asRead then C.tables n else some d.types) else C.tables m := by
+  obtain ⟨ts, _ | _⟩ := d
+  · simp [leaveTable, addTable]
+  · simp only [leaveTable, ↓reduceIte]; split
+    · rename_i e; rw [e]
+    · rfl
+
+theorem leaveTable_contracts {C : Core.Decls} {n : String} {d : Core.Delivery} : (leaveTable C n d).contracts = C.contracts := by
+  obtain ⟨ts, _ | _⟩ := d <;> rfl
+
+/-- A table more: the names so far keep their content. A result that is not stored has rows of its types only (`Row.Delivered`). -/
+theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ns : List String} {d : Core.Delivery} {rows : Table}
+    (hn : D.tables n = none) (hr : ∀ r ∈ rows, r.Delivered d) :
+    Agree D0 (D.add n ns d.types) (leaveTable C n d) T ((n, .table rows) :: its) vs db0 (db.set n rows) := by
   obtain ⟨f1, f2, f3⟩ := h.fresh hn
   have same : ∀ (w : World) (node m : String), m ≠ n → (Source.over w node vs db).SameAt (.over w node vs (db.set n rows)) m := by
     intro w node m e
@@ -279,12 +292,16 @@ theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ns : List S
       | none => rw [hv] at hk; exact e (List.mem_singleton.1 hk).symm
       | some p => rw [hv] at hk; have := (h.views m p hv).2 _ hk; simp [f3] at this
     exact ⟨fun _ _ => by simp [Database.set, hk], fun _ => by simp [Database.set, hk]⟩
-  refine ⟨h.externs, h.contracts, fun m us hm => ?_, fun m hm => ?_, fun m p hm => ?_, fun m hm => ?_, fun m hm => ?_, fun m rs hm => ?_⟩
-  · simp only [addTable, Database.set] at hm ⊢
+  refine ⟨h.externs, leaveTable_contracts.trans h.contracts, fun m us hm => ?_, fun m hm => ?_, fun m p hm => ?_, fun m hm => ?_, fun m hm => ?_, fun m rs hm => ?_⟩
+  · simp only [leaveTable_tables, Database.set] at hm ⊢
     split at hm
-    · cases hm; rename_i e; exact ⟨rows, by simp [e], hr⟩
+    · rename_i e
+      split at hm
+      · rw [f3] at hm; cases hm
+      · rename_i hd; cases hm; exact ⟨rows, by simp [e], fun r hr' => (hr r hr').stored (Bool.eq_false_iff.2 hd)⟩
     · rename_i e; simp only [e, ↓reduceIte]; exact h.fits m us hm
-  · simp only [addTable, Decls.add] at hm ⊢
+  · simp only [leaveTable_tables] at hm
+    simp only [Decls.add]
     split at hm
     · rename_i e; simp [e]
     · rename_i e; simp only [e, ↓reduceIte]; exact h.known m hm
@@ -294,16 +311,17 @@ theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ns : List S
       · rfl
       · exact h1
     · refine ⟨(h2 k hk).1, ?_⟩
-      simp only [addTable]; split
-      · rfl
-      · exact (h2 k hk).2
+      have hk := (h2 k hk).2
+      simp only [leaveTable_tables]; split
+      · rename_i e; subst e; rw [f3] at hk; cases hk
+      · exact hk
   · by_cases e : m = n
     · subst e; simp at hm
     · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at hm
       simp only [Decls.add, Database.set, e, ↓reduceIte]; exact h.old m hm
   · by_cases e : m = n
     · subst e
-      refine ⟨ns, ts, by simp [Decls.add, whole], fun w node ρo hc r' hr' => ?_⟩
+      refine ⟨ns, d.types, by simp [Decls.add, whole], fun w node ρo hc r' hr' => ?_⟩
       simp only [Raw, ↓reduceIte] at hr'
       refine ⟨rows, hr', ?_, fun ρ hρ => by simpa [Core.Row.full] using (Core.cellsTyped_full.2 (hr ρ hρ).typed).length⟩
       simp only [Source.over, f2, Option.getD_none, Core.Rel.Doc]
@@ -359,18 +377,18 @@ theorem mapM_filterMap {α β : Type} {f : α → Option β} : ∀ {l : List α}
     simp [List.mapM_cons, hy, mapM_filterMap fun z hz => h z (.tail _ hz)]
 
 /-- **What a statement delivers is what some run of its plan delivers.** -/
-theorem answered {q : Rel} {ts : List SqlType} (hw : w.Conforms C.contracts) (hf : C.Fits db)
-    (hq : q.type? C [] = some ts) (he : ∀ w', w.Varies w' → ∀ ch, (q.answer ts w' db ch node).errs = []) :
-    q.DocClean w db node [] ∧ ∀ t, q.Doc w db node [] t → ∀ s : Stmt, s.types = ts →
-      ∃ t' : Table, s.written t = .ok t' ∧ (∀ r ∈ t', r.Stored ts) ∧ ∃ w' ch, w.Varies w' ∧ (q.answer ts w' db ch node).rows.Perm t' := by
+theorem answered {q : Rel} {d : Core.Delivery} (hw : w.Conforms C.contracts) (hf : C.Fits db)
+    (hq : q.type? C [] = some d.types) (he : ∀ w', w.Varies w' → ∀ ch, (q.answer d w' db ch node).errs = []) :
+    q.DocClean w db node [] ∧ ∀ t, q.Doc w db node [] t → ∀ s : Stmt, s.delivery = d →
+      ∃ t' : Table, s.written t = .ok t' ∧ (∀ r ∈ t', r.Delivered d) ∧ ∃ w' ch, w.Varies w' ∧ (q.answer d w' db ch node).rows.Perm t' := by
   obtain ⟨h1, h2⟩ := plan_docs hw hf hq fun w' hv ch => (Rel.answer_errs.1 (he w' hv ch)).1
   refine ⟨h1, fun t ht s hs => ?_⟩
   obtain ⟨h3, w', ch, hv, hp⟩ := h2 t ht
-  have hn : ∀ r ∈ t, Core.Row.write r ts ≠ none := fun r hr => (Rel.answer_errs.1 (he w' hv ch)).2 r (hp.mem_iff.2 hr)
-  refine ⟨t.filterMap (Core.Row.write · ts), ?_, fun r hr => ?_, w', ch, hv, hp.filterMap _⟩
+  have hn : ∀ r ∈ t, Core.Row.give r d ≠ none := fun r hr => (Rel.answer_errs.1 (he w' hv ch)).2 r (hp.mem_iff.2 hr)
+  refine ⟨t.filterMap (Core.Row.give · d), ?_, fun r hr => ?_, w', ch, hv, hp.filterMap _⟩
   · simp only [Stmt.written, hs, mapM_filterMap hn]
   · obtain ⟨r0, h4, h5⟩ := List.mem_filterMap.1 hr
-    exact .of_write (h3 r0 h4) h5
+    exact .of_give (h3 r0 h4) h5
 
 /-! ## The nodes one after the other -/
 
@@ -379,8 +397,8 @@ theorem nodesConv_cons {x : Node} {rest : List Node} {cl : Closure} : nodesConv 
       (∀ m ∈ (vs.plan r).tables, m ≠ Core.workName ∧ (C.tables m).isSome) ∧
       ((x.isView = true ∧ nodesConv (D.add x.name (cols.map (·.1)) (cols.map (·.2))) C ((x.name, vs.plan r) :: vs) rest = .ok cl' ∧
           cl = (x.name, .view r (cols.map (·.2))) :: cl') ∨
-        (x.isView = false ∧ nodesConv (D.add x.name (cols.map (·.1)) (cols.map (·.2))) (addTable C x.name (cols.map (·.2))) vs rest = .ok cl' ∧
-          cl = (x.name, .table r (cols.map (·.2))) :: cl')) := by
+        (x.isView = false ∧ nodesConv (D.add x.name (cols.map (·.1)) (cols.map (·.2))) (leaveTable C x.name ⟨cols.map (·.2), x.stmt.asRead⟩) vs rest = .ok cl' ∧
+          cl = (x.name, .result r ⟨cols.map (·.2), x.stmt.asRead⟩) :: cl')) := by
   intro h
   simp only [nodesConv, bind_ok, bad_else] at h
   obtain ⟨h1, ⟨cols, r⟩, h2, h3, h4, h⟩ := h
@@ -440,7 +458,7 @@ theorem Nodes.sim (hT : TablesOk D0 T db0) (hE : E.Conforms D0.core.contracts) {
         exact this
       | table => cases hx
       | fail => cases hx
-    · have key := answered (w := E.at n) (node := n) (hA.contracts ▸ hE n) hA.fits h3 fun w' hw ch => by
+    · have key := answered (w := E.at n) (node := n) (d := ⟨cols.map (·.2), st.asRead⟩) (hA.contracts ▸ hE n) hA.fits h3 fun w' hw ch => by
         obtain ⟨hv1, hv2⟩ := varies_of hw
         have := (Closure.good_table.1 (H _ hv1) ch).1
         rwa [hv2] at this
@@ -448,12 +466,12 @@ theorem Nodes.sim (hT : TablesOk D0 T db0) (hE : E.Conforms D0.core.contracts) {
       have hT' := hA.tables_ok hT (E.at n) n
       rw [← meaning_externs hA.externs] at hT'
       have one : ∀ {out}, Written T (meaning D0 (E.at n) n) its st out →
-          ∃ t' : Table, out = .ok t' ∧ (∀ r ∈ t', r.Stored (cols.map (·.2))) ∧
-            ∃ w' ch, (E.at n).Varies w' ∧ ((vs.plan r).answer (cols.map (·.2)) w' db ch n).rows.Perm t' := by
+          ∃ t' : Table, out = .ok t' ∧ (∀ r ∈ t', r.Delivered ⟨cols.map (·.2), st.asRead⟩) ∧
+            ∃ w' ch, (E.at n).Varies w' ∧ ((vs.plan r).answer ⟨cols.map (·.2), st.asRead⟩ w' db ch n).rows.Perm t' := by
         rintro _ ⟨res0, h6, rfl⟩
         rw [← meaning_externs hA.externs] at h6
         obtain ⟨t, rfl, h7, -⟩ := Stmt.sim h2 hT' ((hd.2 []).2 key.1) h6
-        obtain ⟨t', h8, h9⟩ := key.2 t ((hd.1 [] t).1 h7) st (Stmt.conv_types h2)
+        obtain ⟨t', h8, h9⟩ := key.2 t ((hd.1 [] t).1 h7) st (by rw [Stmt.delivery, Stmt.conv_types h2])
         exact ⟨t', h8, h9⟩
       cases hv with
       | view => cases hx
@@ -506,12 +524,12 @@ theorem Nodes.Ev.items {M : String → Meaning} : ∀ {nodes : List Node} {its i
         · exact h2 hd.2 y hy
 
 theorem content_view {M : Meaning} {n : String} {r} {s : Stmt} : ∀ {its : List (String × Item)}, its.lookup n = some (.view s) →
-    Content T M its n r → ∃ res, Raw T M its n res ∧ r = res >>= s.written
+    Content T M its n r → ∃ res, Raw T M its n res ∧ r = res >>= s.read.written
   | (m, i) :: its, hl, h => by
     unfold Content at h; unfold Raw
     by_cases e : n = m
     · subst e; simp only [List.lookup_cons, beq_self_eq_true, Option.some.injEq] at hl; subst hl
-      simpa [Written] using h
+      simpa [Written, Stmt.ev_read] using h
     · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at hl
       rw [ite_eq_right e] at h; simp only [e, ↓reduceIte]
       exact content_view hl h
@@ -520,13 +538,13 @@ theorem content_view {M : Meaning} {n : String} {r} {s : Stmt} : ∀ {its : List
 theorem views_good : ∀ (cl : Closure) {vs : Views}, cl.all (·.2.isView) = true → Closure.Good E vs cl db (· = db)
   | [], _, _ => Closure.good_nil.2 rfl
   | (_, .view ..) :: rest, _, h => Closure.good_view.2 (views_good rest h)
-  | (_, .table ..) :: _, _, h => by simp [Core.Node.isView] at h
+  | (_, .result ..) :: _, _, h => by simp [Core.Node.isView] at h
 
 /-- The plan of a view in a closure of views. -/
 theorem nodesConv_view : ∀ (nodes : List Node) {D : Decls} {vs : Views} {cl : Closure}, nodesConv D C vs nodes = .ok cl →
     (∀ x ∈ nodes, x.isView = true) →
     (∀ n ∉ nodes.map (·.name), (Closure.views vs cl).lookup n = vs.lookup n) ∧
-    ∀ x ∈ nodes, ∃ plan, (Closure.views vs cl).lookup x.name = some plan ∧ plan.type? C [] = some x.stmt.types ∧ cl.colsOf x.name = x.stmt.types
+    ∀ x ∈ nodes, ∃ plan, (Closure.views vs cl).lookup x.name = some plan ∧ plan.type? C [] = some x.stmt.types ∧ cl.deliveryOf x.name = x.stmt.read.delivery
   | [], _, _, _, h, _ => by cases h; exact ⟨fun _ _ => rfl, nofun⟩
   | x :: rest, D, vs, cl, h, hv => by
     have hnd := (nodesConv_names _ h).2.2
@@ -538,10 +556,10 @@ theorem nodesConv_view : ∀ (nodes : List Node) {D : Decls} {vs : Views} {cl : 
       · simp only [List.map_cons, List.mem_cons, not_or] at hn
         exact (i1 n hn.2).trans (by rw [List.lookup_cons, beq_eq_false_iff_ne.2 hn.1])
       · rcases List.mem_cons.1 hy with rfl | hy
-        · exact ⟨_, (i1 _ hnd.1).trans (by simp), Stmt.conv_types h2 ▸ h3, by simp [Closure.colsOf, Core.Node.cols, Stmt.conv_types h2]⟩
+        · exact ⟨_, (i1 _ hnd.1).trans (by simp), Stmt.conv_types h2 ▸ h3, by simp [Closure.deliveryOf, Core.Node.delivery, Stmt.delivery, Stmt.read, Stmt.types, ← Stmt.conv_types h2]⟩
         · obtain ⟨p, h6, h7, h8⟩ := i2 y hy
           have e : y.name ≠ x.name := fun e => hnd.1 (e ▸ List.mem_map_of_mem hy)
-          exact ⟨p, h6, h7, by simpa [Closure.colsOf, List.lookup_cons, beq_eq_false_iff_ne.2 e] using h8⟩
+          exact ⟨p, h6, h7, by simpa [Closure.deliveryOf, List.lookup_cons, beq_eq_false_iff_ne.2 e] using h8⟩
     · simp [hv x (.head _)] at hx
 
 /-- 題名: 変換した形式モデルで成り立つことは、解析器の木が表すパイプラインのどの実行でも成り立つ
@@ -617,13 +635,13 @@ theorem Pipeline.preserved {D : Decls} {nodes : List Node} {target : String} {cl
         have hi := (Nodes.Ev.items hv).2 n3 x hmem
         simp only [hb, ↓reduceIte] at hi
         obtain ⟨res0, h4, rfl⟩ := content_view hi hc
-        have key := answered (w := E.at x.name) (node := x.name) (hE x.name) hf h2 fun w' hw ch => by
+        have key := answered (w := E.at x.name) (node := x.name) (d := x.stmt.read.delivery) (hE x.name) hf h2 fun w' hw ch => by
           obtain ⟨hv1, hv2⟩ := varies_of hw
           have := (H' _ hv1 ch).1
           rwa [hv2] at this
         obtain ⟨_, ts, -, h5⟩ := a.new x.name (by simp [hi])
         obtain ⟨t, rfl, h6, -⟩ := h5 (E.at x.name) x.name [] (by simpa only [Source.over, h1, Option.getD_some] using key.1) _ h4
-        obtain ⟨t', h7, -, w', ch, h8, h9⟩ := key.2 t (by simpa only [Source.over, h1, Option.getD_some] using h6) x.stmt rfl
+        obtain ⟨t', h7, -, w', ch, h8, h9⟩ := key.2 t (by simpa only [Source.over, h1, Option.getD_some] using h6) x.stmt.read rfl
         obtain ⟨hv1, hv2⟩ := varies_of h8
         exact ⟨t', h7, (H' _ hv1 ch).2 t' (by rw [hv2]; exact h9)⟩
 

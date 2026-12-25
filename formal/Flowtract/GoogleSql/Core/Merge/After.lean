@@ -236,7 +236,7 @@ theorem written_rows {x : Shape} {A : String} {X : List (Option Int × Int × Ro
   obtain ⟨h1, r1⟩ := Rel.project_rows h
   obtain ⟨h2, r2⟩ := Rel.filter_rows h1
   obtain ⟨Y, hY, e⟩ := perm_map_inv (Rel.scan_rows (w := w) (ch := (((((ch.kid 0).kid 0).kid 0).kid 0).kid 0).kid 0)
-    (s := (((((s.at 0)).at 0).at 0).at 0).at 0) (out := o.full) hA).symm X rfl
+    (s := ((((((s.at 0).under (Expr.conn false [writesE x.ws]).drops).at 0).at 0).at 0).at 0)) (out := o.full) hA).symm X rfl
   have wid' : ∀ y ∈ Y, y.2.2.length = x.n := fun y hy => wid y (hY.mem_iff.1 hy)
   have hb := Behind.project (n := x.n) (k := 1) wid' h2 fun h3 => Behind.apply h3 fun h4 => Behind.project (n := x.n) (k := 0) wid' h4 fun h5 =>
     Behind.apply h5 fun _ => ⟨Y.map fun y => (y, []), by simp [Function.comp_def], by simp, by rw [← e]; simp [Function.comp_def]⟩
@@ -260,7 +260,7 @@ theorem kept_rows {x : Shape} {O A : String} {L : List (Row × Int)} {X : List (
   obtain ⟨h2, r2⟩ := Rel.filter_rows h1
   obtain ⟨h3, r3⟩ := Rel.project_rows h2
   obtain ⟨-, h4, r4⟩ := Rel.apply_rows h3
-  have hp := Rel.scan_rows (w := w) (ch := ((((ch.kid 0).kid 0)).kid 0).kid 0) (s := (((s.at 0)).at 0).at 0) (out := o.full) hO
+  have hp := Rel.scan_rows (w := w) (ch := ((((ch.kid 0).kid 0)).kid 0).kid 0) (s := (((s.at 0).under (Expr.conn false [(Expr.col (x.n + 1)).ite no yes]).drops).at 0).at 0) (out := o.full) hO
   obtain ⟨M, hM, e⟩ := perm_map_inv hp.symm L rfl
   have wid' : ∀ y ∈ M, y.1.length = x.n := fun y hy => wid y (hM.mem_iff.1 hy)
   rw [show ((x.keptPlan O A).den w db ch s o.full).rows = _ from r1, r2, r3, r4]
@@ -268,7 +268,7 @@ theorem kept_rows {x : Shape} {O A : String} {L : List (Row × Int)} {X : List (
   rw [List.zipIdx_map] at h4 ⊢
   refine .trans (.of_eq ?_) ((hM.filter _).map _)
   have step : (M.zipIdx.map (Prod.map numbered id)).map (fun y => y.1 ++ [(Den.subVal .exists ((touching x.n A).den w db
-      ((((ch.kid 0).kid 0).kid 0).kid (y.2 + 1 + 1)) ((((s.at 0).at 0).at 1).at (y.2 + 1)) y.1.full)).val]) =
+      ((((ch.kid 0).kid 0).kid 0).kid (y.2 + 1 + 1)) (((((s.at 0).under (Expr.conn false [(Expr.col (x.n + 1)).ite no yes]).drops).at 0).at 1).at (y.2 + 1)) y.1.full)).val]) =
       M.map fun y => numbered y ++ [some (.bool (X.any fun z => z.1 == some y.2 && z.2.1 != 0))] := by
     rw [List.map_map]
     refine .trans (List.map_congr_left fun y hy => ?_)

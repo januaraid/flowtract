@@ -140,6 +140,7 @@ reading_phrase printedContract (s : String) (r : Option String) (c : Translate.C
 reading_phrase printedEnvironment (k : SizeKind) (ns : List String) : "ノード{ns}での{k}についての前提" := Verify.PrintedPremise.environment k ns
 reading_phrase printedPremiseWords (p : OutsidePremise) : "検証の報告の前提{p}" := Verify.PrintedPremise.premise p
 reading_phrase printedInputs (ts : List String) : "入力テーブル{ts}の行が 1 回の実行の間に変わらないという前提" := Verify.PrintedPremise.inputsUnchanged ts
+reading_phrase printedVisible (ts : List String) : "テーブル{ts}の行と値が、実行するアカウントから隠されていないという前提" := Verify.PrintedPremise.rowsVisible ts
 reading_phrase buildsTablesOf (d : Translate.Delivered) : "{d}の閉包が、テーブルを作るか" := Verify.buildsTables d
 reading_phrase printedReading (s : String) : "成果物の読み取りについての前提{s}" := Verify.PrintedPremise.reading s
 reading_phrase printedStatement (n s : String) : "ノード{n}が送る文についての前提{s}" := Verify.PrintedPremise.statementSuccess n s

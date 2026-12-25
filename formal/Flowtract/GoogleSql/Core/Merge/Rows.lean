@@ -21,11 +21,11 @@ theorem Rel.union_rows {l r : Rel} (h : ((Rel.union l r).den w db ch s o.full).e
 
 /-- The rows of a FULL JOIN. -/
 theorem Rel.full_rows {wl wr : Nat} {on : Expr} {l r : Rel} (h : ((Rel.join .full wl wr on l r).den w db ch s o.full).errs = []) :
-    (l.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧ (r.den w db (ch.kid 1) (s.at 1) o.full).errs = [] ∧
+    (l.den w db (ch.kid 0) (s.left .full) o.full).errs = [] ∧ (r.den w db (ch.kid 1) (s.right .full) o.full).errs = [] ∧
       ((Rel.join .full wl wr on l r).den w db ch s o.full).rows =
-        ((l.den w db (ch.kid 0) (s.at 0) o.full).rows.flatMap fun a =>
-          Den.leftRows true wr a (Den.matched (on.eval w.env o.full) a (r.den w db (ch.kid 1) (s.at 1) o.full).rows)) ++
-        ((r.den w db (ch.kid 1) (s.at 1) o.full).rows.filter fun b => (l.den w db (ch.kid 0) (s.at 0) o.full).rows.all fun a =>
+        ((l.den w db (ch.kid 0) (s.left .full) o.full).rows.flatMap fun a =>
+          Den.leftRows true wr a (Den.matched (on.eval w.env o.full) a (r.den w db (ch.kid 1) (s.right .full) o.full).rows)) ++
+        ((r.den w db (ch.kid 1) (s.right .full) o.full).rows.filter fun b => (l.den w db (ch.kid 0) (s.left .full) o.full).rows.all fun a =>
           !(on.eval w.env o.full (Row.full (a ++ b))).val.isTrue).map (nulls wl ++ ·) := by
   have hg := Rel.den_good w db (.join .full wl wr on l r) ch s o h
   simp only [Rel.den, Den.join, List.append_eq_nil_iff] at h hg ⊢
@@ -34,10 +34,10 @@ theorem Rel.full_rows {wl wr : Nat} {on : Expr} {l r : Rel} (h : ((Rel.join .ful
 
 /-- The rows of a LEFT JOIN. -/
 theorem Rel.left_rows {wl wr : Nat} {on : Expr} {l r : Rel} (h : ((Rel.join .left wl wr on l r).den w db ch s o.full).errs = []) :
-    (l.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧ (r.den w db (ch.kid 1) (s.at 1) o.full).errs = [] ∧
+    (l.den w db (ch.kid 0) (s.left .left) o.full).errs = [] ∧ (r.den w db (ch.kid 1) (s.right .left) o.full).errs = [] ∧
       ((Rel.join .left wl wr on l r).den w db ch s o.full).rows =
-        (l.den w db (ch.kid 0) (s.at 0) o.full).rows.flatMap fun a =>
-          Den.leftRows true wr a (Den.matched (on.eval w.env o.full) a (r.den w db (ch.kid 1) (s.at 1) o.full).rows) := by
+        (l.den w db (ch.kid 0) (s.left .left) o.full).rows.flatMap fun a =>
+          Den.leftRows true wr a (Den.matched (on.eval w.env o.full) a (r.den w db (ch.kid 1) (s.right .left) o.full).rows) := by
   have hg := Rel.den_good w db (.join .left wl wr on l r) ch s o h
   simp only [Rel.den, Den.join, List.append_eq_nil_iff] at h hg ⊢
   refine ⟨h.1.1, h.1.2, ?_⟩
@@ -51,7 +51,7 @@ theorem Rel.project_clean {es : List Expr} {q : Rel} (h : ((Rel.project es q).de
 
 /-- For any outer cells, missing ones too, a filter keeps only rows on which the condition is TRUE. -/
 theorem Rel.filter_sub {p : Expr} {q : Rel} {out : Cells} : ((Rel.filter p q).den w db ch s out).rows.Sublist
-    ((q.den w db (ch.kid 0) s out).rows.filter fun r => (p.eval w.env out r.full).val.isTrue) := by
+    ((q.den w db (ch.kid 0) (s.under p.drops) out).rows.filter fun r => (p.eval w.env out r.full).val.isTrue) := by
   simp only [Rel.den, Den.filter, Den.settle_rows]
   split
   · exact .refl _
@@ -294,7 +294,7 @@ theorem acts_rows {x : Shape} {O : String} {SRC : Rel} {L : List (Row × Int)} {
   obtain ⟨-, r5⟩ := Rel.project_rows (o := []) h4
   obtain ⟨h6, r6⟩ := Rel.project_rows (o := []) h5
   have hS := hS _ _ h6
-  have hp := Rel.scan_rows (w := w) (ch := (ch₂.kid 0).kid 0) (s := (s₂.at 0).at 0) (out := Row.full []) hO
+  have hp := Rel.scan_rows (w := w) (ch := (ch₂.kid 0).kid 0) (s := (s₂.left .full).at 0) (out := Row.full []) hO
   obtain ⟨L', hL', e⟩ := perm_map_inv hp.symm L rfl
   refine ⟨_, _, L', hL', h6, ?_⟩
   have wid : ∀ y ∈ L', y.1.length = x.n := fun y hy => wid y (hL'.mem_iff.1 hy)

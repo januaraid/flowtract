@@ -126,10 +126,11 @@ def main():
             check(axioms <= permitted, f"every axiom the report names is one of the three permitted ones ({sorted(axioms)})")
             check(not (project / ".lake" / "build").exists() and (cv.copy_dir(project) / ".lake" / "build" / "lib" / "lean").is_dir(), "no .lake/build was made in the project; the modules of the project are in the build area, compiled from the copy of the sources")
             again = r.measured("verify", pipeline)
+            check(again[2] == 0, f"the run after it, with nothing changed, is established too (exit {again[2]})")
             with open(project / "ShopMath" / "Proofs.lean", "a", encoding="utf-8", newline="\n") as f:
                 f.write("\n-- a line added to the proofs\n")
             edited = r.measured("verify", pipeline)
-            check(again[2] == 0 and edited[2] == 0, "the runs after it are established too")
+            check(edited[2] == 0, f"the run after a change of the proof file is established too (exit {edited[2]})")
             size = sum(f.stat().st_size for f in (project / cv.AREA).rglob("*") if f.is_file())
             peaks = [p for _, p, _ in (first, again, edited) if p]
             # every run compiles the modules of the project again; the compiled modules of Mathlib are taken as they are

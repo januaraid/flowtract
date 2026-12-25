@@ -77,6 +77,31 @@ theorem extremal_eq {kind : String} {max : Bool} (h : havingOf (some kind) = .ok
       have := h2 r' hr' y hy
       rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simpa using this
 
+theorem havingOf_some {kind : String} {max : Bool} (h : havingOf (some kind) = .ok (some max)) : kind = "MAX" ∨ kind = "MIN" := by
+  simp only [havingOf] at h
+  split at h
+  · exact .inl ‹_›
+  · split at h
+    · exact .inr ‹_›
+    · simp at h
+
+theorem havingOf_none {hv : Option String} (h : havingOf hv = .ok none) : hv = none := by
+  cases hv with
+  | none => rfl
+  | some kind => simp only [havingOf] at h; (repeat' split at h) <;> simp at h
+
+/-- The rows with the value of a row, as the tree and as the core choose them. -/
+theorem rowsWith_eq (k : Nat) (x : Core.Datum) (rows : List Row) :
+    rowsWith k x rows = rows.filter fun r' => Core.Value.le ((r'[k]?).getD none) (some x) && Core.Value.le (some x) ((r'[k]?).getD none) := by
+  classical
+  unfold rowsWith
+  refine List.filter_congr fun r _ => ?_
+  have le_none : Core.Value.le (some x) none = false := by cases x <;> simp [Core.Value.le, Core.Value.key]
+  rw [Bool.eq_iff_iff, decide_eq_true_iff, Bool.and_eq_true]
+  match r[k]? with
+  | none | some none => simp [le_none]
+  | some (some y) => simp
+
 theorem kept_eq {hv : Option String} {max : Option Bool} (h : havingOf hv = .ok max) {m : AggMods} (hm : m.having = max) (rows : List Row) :
     m.kept rows = chosenRows hv m.args rows := by
   subst hm
@@ -155,6 +180,14 @@ theorem apply_plain {k : Nat} {d : Bool} {rows : List Row} (h : ∀ r ∈ rows, 
 theorem ReadFrom.mem {f : Fn} {hv : Option String} {k : Nat} {rows rows' : List Row} (h : ReadFrom f hv k rows rows') {r : Row} (hr : r ∈ rows') : r ∈ rows :=
   h.elim (·.mem_iff.1 hr) fun h => (List.mem_filter.1 (h.2.2.mem_iff.1 hr)).1
 
+/-- Any order of the rows read. -/
+theorem ReadFrom.sorted {f : Fn} {hv : Option String} {k : Nat} {rows a b : List Row} (hp : a.Perm b) (h : ReadFrom f hv k rows b) : ReadFrom f hv k rows a :=
+  h.imp hp.trans fun h => ⟨h.1, h.2.1, hp.trans h.2.2⟩
+
+/-- Any order of the rows of the group. -/
+theorem ReadFrom.group {f : Fn} {hv : Option String} {k : Nat} {rows rows' a : List Row} (h : ReadFrom f hv k rows a) (hp : rows.Perm rows') : ReadFrom f hv k rows' a :=
+  h.imp (·.trans hp) fun h => ⟨h.1, h.2.1, h.2.2.trans (hp.filter _)⟩
+
 /-- The table has no other name for `ANY_VALUE`. -/
 theorem aggOf_anyValue {name : String} {t : Core.SqlType} : aggOf name t = some .anyValue ↔ name = anyValueName := by
   constructor
@@ -202,7 +235,8 @@ theorem given_from {f : Fn} {hv : Option String} {m : AggMods} {t : Core.SqlType
 theorem readRows_iff {f : Fn} {width : Nat} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr} {m : Option AggMods}
     (h : aggMods f width d n hv is l = .ok m) :
     ∃ m0 : AggMods, (m = none → m0 = { args := width, distinct := d }) ∧ (∀ m', m = some m' → m0 = m') ∧ m0.having.isSome = hv.isSome ∧
-      ∀ {rows used : List Row}, (∀ r ∈ rows, r.length = width) → (ReadRows f width d n hv is l rows used ↔ ∃ rows', ReadFrom f hv m0.args rows rows' ∧ used = m0.apply rows') := by
+      (∀ {rows used : List Row}, (∀ r ∈ rows, r.length = width) → (ReadRows f width d n hv is l rows used ↔ ∃ rows', ReadFrom f hv m0.args rows rows' ∧ used = m0.apply rows')) ∧
+      ∀ {rows used : List Row}, (∀ r ∈ rows, r.length = width) → (ReadBefore f width d n hv is l rows used ↔ ∃ rows', ReadFrom f hv m0.args rows rows' ∧ used ∈ m0.tried rows') := by
   unfold aggMods at h
   simp only [bind_ok] at h
   obtain ⟨_, h1, max, h2, ds, h3, lim, h4, h⟩ := h
@@ -210,7 +244,33 @@ theorem readRows_iff {f : Fn} {width : Nat} {d : Bool} {n : String} {hv : Option
   generalize hi : decide (nullsRead f n l = "IGNORE_NULLS") = i at h
   obtain ⟨hk, hs⟩ := havingOf_ok h2
   have hds := mapM_ok h3
-  refine ⟨⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩, ?_, ?_, hs, ?_⟩
+  have key : ∀ (choose : List Row → List Row) {From : List Row → Prop} {used : List Row}, (∀ {a b : List Row}, a.Perm b → From b → From a) →
+      (∀ {rows'}, From rows' → ∀ r ∈ rows', r.length = width) → (ReadOf choose From f width d n hv is l used ↔ ∃ rows', From rows' ∧ used = AggMods.cut d i lim
+        ((choose (AggMods.arranged ⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ rows')).map (·.take (width - is.length - hv.toList.length)))) := by
+    intro choose From used hp hlen
+    have hat : (⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ : AggMods).keysAt = width - is.length - hv.toList.length + hv.toList.length := by
+      unfold AggMods.keysAt; cases hv <;> cases max <;> first | rfl | cases hs
+    have hle : ∀ a b : Row, ¬ KeysBefore is b a ↔ Core.keysLe ds a b = true := fun a b => by
+      rw [keysBefore_iff hds]; simp
+    simp only [cut_eq _ _ _ (nullsRead f n l) hi.symm]
+    unfold ReadOf
+    constructor
+    · rintro ⟨rows', n', h5, -, -, h6, h7, h8⟩
+      obtain rfl := (limitOf_iff h4).1 h5
+      refine ⟨rows', h6, ?_⟩
+      have : AggMods.arranged ⟨width - is.length - hv.toList.length, d, i, max, ds, n'⟩ rows' = rows' := by
+        unfold AggMods.arranged; rw [hat]
+        exact sortBy_id (h7.imp fun {a b} h => (hle _ _).1 h)
+      rw [this, h8]; cases n' <;> rfl
+    · rintro ⟨rows', h5, rfl⟩
+      refine ⟨AggMods.arranged ⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ rows', lim, (limitOf_iff h4).2 rfl, h1', hk,
+        hp (Core.sortBy_perm _ _) h5, ?_, ?_⟩
+      · unfold AggMods.arranged; rw [hat]
+        exact (Core.sortBy_sorted (le := fun a b : Row => Core.keysLe ds (a.drop (width - is.length - hv.toList.length + hv.toList.length))
+          (b.drop (width - is.length - hv.toList.length + hv.toList.length))) (fun r : Row => r.length = width) (fun _ _ => Core.keysLe_total _ _ _)
+          (fun _ _ _ h h' h'' => keysLe_trans' (by simp [h, h']) (by simp [h', h''])) fun r hr => hlen h5 r hr).imp fun {a b} h => (hle _ _).2 h
+      · cases lim <;> rfl
+  refine ⟨⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩, ?_, ?_, hs, fun {rows used} hlen => ?_, fun {rows used} hlen => ?_⟩
   · rintro rfl
     split at h
     · rename_i e; obtain ⟨rfl, rfl, rfl, rfl⟩ := e
@@ -221,39 +281,40 @@ theorem readRows_iff {f : Fn} {width : Nat} {d : Bool} {n : String} {hv : Option
     split at h
     · cases h
     · cases h; rfl
-  intro rows used hlen
-  have hat : (⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ : AggMods).keysAt = width - is.length - hv.toList.length + hv.toList.length := by
-    unfold AggMods.keysAt; cases hv <;> cases max <;> first | rfl | cases hs
-  have hle : ∀ a b : Row, ¬ KeysBefore is b a ↔ Core.keysLe ds a b = true := fun a b => by
-    rw [keysBefore_iff hds]; simp
-  have hap : ∀ rows : List Row, AggMods.apply ⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ rows =
-      match (generalizing := false) lim with
-      | none => once d (withoutNulls (nullsRead f n l) ((chosenRows hv (width - is.length - hv.toList.length) (AggMods.arranged ⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ rows)).map (·.take (width - is.length - hv.toList.length))))
-      | some k => (once d (withoutNulls (nullsRead f n l) ((chosenRows hv (width - is.length - hv.toList.length) (AggMods.arranged ⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ rows)).map (·.take (width - is.length - hv.toList.length))))).take k := fun rows => by
-    unfold AggMods.apply; rw [kept_eq h2 rfl, cut_eq _ _ _ (nullsRead f n l) hi.symm]
-  unfold ReadRows
-  constructor
-  · rintro ⟨rows', n', h5, -, -, h6, h7, h8⟩
-    obtain rfl := (limitOf_iff h4).1 h5
-    refine ⟨rows', h6, ?_⟩
-    have : AggMods.arranged ⟨width - is.length - hv.toList.length, d, i, max, ds, n'⟩ rows' = rows' := by
-      unfold AggMods.arranged; rw [hat]
-      exact sortBy_id (h7.imp fun {a b} h => (hle _ _).1 h)
-    rw [hap, this, h8]; cases n' <;> rfl
-  · rintro ⟨rows', h5, rfl⟩
-    refine ⟨AggMods.arranged ⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ rows', lim, (limitOf_iff h4).2 rfl, h1', hk,
-      h5.imp (Core.sortBy_perm _ _).trans fun h => ⟨h.1, h.2.1, (Core.sortBy_perm _ _).trans h.2.2⟩, ?_, ?_⟩
-    · unfold AggMods.arranged; rw [hat]
-      exact (Core.sortBy_sorted (le := fun a b : Row => Core.keysLe ds (a.drop (width - is.length - hv.toList.length + hv.toList.length))
-        (b.drop (width - is.length - hv.toList.length + hv.toList.length))) (fun r : Row => r.length = width) (fun _ _ => Core.keysLe_total _ _ _)
-        (fun _ _ _ h h' h'' => keysLe_trans' (by simp [h, h']) (by simp [h', h''])) fun r hr => hlen r (h5.mem hr)).imp fun {a b} h => (hle _ _).2 h
-    · rw [hap]; cases lim <;> rfl
+  · unfold ReadRows; rw [key _ ReadFrom.sorted fun h r hr => hlen r (h.mem hr)]
+    simp only [AggMods.apply, kept_eq h2 (m := ⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩) rfl]
+  · unfold ReadBefore
+    have keyB : ∀ x : Core.Datum, _ := fun x => key (rowsWith (width - is.length - hv.toList.length) x) (From := fun rows' =>
+        ReadFrom f hv (width - is.length - hv.toList.length) rows rows' ∧ ∃ r ∈ rows', r[width - is.length - hv.toList.length]? = some (some x)) (used := used)
+      (fun hp h => ⟨ReadFrom.sorted hp h.1, h.2.imp fun r h => ⟨hp.mem_iff.2 h.1, h.2⟩⟩) (fun h r hr => hlen r (h.1.mem hr))
+    simp only [keyB, rowsWith_eq]
+    cases max with
+    | none =>
+      obtain rfl := havingOf_none h2
+      simp [AggMods.tried]
+    | some b =>
+      cases hv with
+      | none => cases hs
+      | some kind =>
+        have hk' : some kind = some "MAX" ∨ some kind = some "MIN" := (havingOf_some h2).imp (congrArg _) (congrArg _)
+        simp only [AggMods.tried, Option.isSome_some, ↓reduceIte, List.mem_map, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true']
+        constructor
+        · rintro ⟨-, x, h6, rows', ⟨hp, r, hr, h5⟩, rfl⟩
+          exact ⟨rows', hp, r, ⟨hr, by rw [h5]; exact ⟨rfl, h6⟩⟩, by simp only [h5, Option.getD_some]⟩
+        · rintro ⟨rows', hp, r, ⟨hr, h5, h6⟩, rfl⟩
+          match e : r[width - is.length - (some kind).toList.length]?, h5 with
+          | some (some x), _ => rw [e] at h6; exact ⟨hk', x, h6, rows', ⟨hp, r, hr, e⟩, by simp only [Option.getD_some]⟩
 
 /-- The order in which the rows are given does not matter. -/
-theorem ReadRows.perm {f : Fn} {width : Nat} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr} {rows rows' used : List Row}
-    (hp : rows.Perm rows') (h : ReadRows f width d n hv is l rows used) : ReadRows f width d n hv is l rows' used := by
+theorem ReadOf.imp {choose : List Row → List Row} {From From' : List Row → Prop} {f : Fn} {width : Nat} {d : Bool} {n : String} {hv : Option String}
+    {is : List OrderItem} {l : Option Expr} {used : List Row} (hp : ∀ {r}, From r → From' r) (h : ReadOf choose From f width d n hv is l used) :
+    ReadOf choose From' f width d n hv is l used := by
   obtain ⟨r, k, h1, h2, h3, h4, h5⟩ := h
-  exact ⟨r, k, h1, h2, h3, h4.imp (·.trans hp) fun h => ⟨h.1, h.2.1, h.2.2.trans (hp.filter _)⟩, h5⟩
+  exact ⟨r, k, h1, h2, h3, hp h4, h5⟩
+
+theorem ReadRows.perm {f : Fn} {width : Nat} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr} {rows rows' used : List Row}
+    (hp : rows.Perm rows') (h : ReadRows f width d n hv is l rows used) : ReadRows f width d n hv is l rows' used :=
+  ReadOf.imp (·.group hp) h
 
 /-! ## A converted call -/
 
@@ -362,20 +423,58 @@ theorem AggFn.run_ran {s : Site} {rows : List Row} (a : AggFn) (ord : Shuffle Ro
   case arrayAgg | arrayAggBy => rw [h.isEmpty_eq]; rfl
   case of => rfl
 
-theorem AggFn.run_of {s : Site} {rows : List Row} {a : AggFn} (h : a.external = false) (m : AggMods) (ord : Shuffle Row) :
-    (AggFn.of m a).run w s ord rows = a.run w s ord.still (m.apply (a.given m (ord.free []) (ord.run rows))) := by
-  simp only [AggFn.run, h, Bool.false_eq_true, ↓reduceIte]
+theorem AggFn.run_of {s : Site} {rows : List Row} {a : AggFn} (h : a.external = false) (m : AggMods) (ord : Shuffle Row) {res : Res} :
+    ((AggFn.of m a).run w s ord rows).Out res ↔ (a.run w s ord.still (m.apply (a.given m (ord.free []) (ord.run rows)))).Out res ∨
+      ∃ g ∈ m.tried (a.given m (ord.free []) (ord.run rows)), ∃ e, res = .error e ∧ (a.run w s ord.still g).Out (.error e) := by
+  simp only [AggFn.run, h, Bool.false_eq_true, ↓reduceIte, Core.EDen.Out, List.mem_append, List.mem_flatMap, Except.error.injEq]
+  constructor
+  · rintro (⟨e, h1 | ⟨g, hg, h1⟩, rfl⟩ | h1)
+    · exact .inl (.inl ⟨e, h1, rfl⟩)
+    · exact .inr ⟨g, hg, e, rfl, .inl ⟨e, h1, rfl⟩⟩
+    · exact .inl (.inr h1)
+  · rintro ((⟨e, h1, rfl⟩ | h1) | ⟨g, hg, e, rfl, ⟨e', h1, rfl⟩ | ⟨-, h1⟩⟩)
+    · exact .inl ⟨e, .inl h1, rfl⟩
+    · exact .inr h1
+    · exact .inl ⟨e, .inr ⟨g, hg, h1⟩, rfl⟩
+    · cases h1
+
+/-- An engine can begin with any rows the tree lets the function read. -/
+theorem AggFn.given_run {s : Site} {f : Fn} {hv : Option String} {m : AggMods} {t : Core.SqlType} {a : AggFn} (ha : aggOf f.name t = some a)
+    (hm : m.having.isSome = hv.isSome) {rows rows' : List Row} (h : ReadFrom f hv m.args rows rows') (sh : Shuffle Row) :
+    ∃ sh' : Shuffle Row, a.given m (sh'.free []) (sh'.run rows) = rows' ∧ ∀ l, a.run w s sh'.still l = a.run w s sh.still l := by
+  obtain ⟨r, v, hr, rfl⟩ := (given_from ha hm).1 h
+  by_cases ea : a = .anyValue
+  · subst ea
+    refine ⟨{ fixed sh r with free := fun _ => v }, ?_, fun _ => rfl⟩
+    show AggFn.given m v ((fixed sh r).run _) .anyValue = _
+    rw [fixed_run hr.symm]
+  · have e : ∀ v' l, a.given m v' l = l := fun _ _ => by unfold Core.AggFn.given; split <;> first | exact absurd rfl ea | rfl
+    exact ⟨fixed sh r, by rw [fixed_run hr.symm, e, e], fun _ => rfl⟩
+
+/-- Without HAVING, the results are those of the function on the rows it reads. -/
+theorem called_plain {M : Meaning} {f : Fn} {t : Ty} {width : Nat} {d : Bool} {n : String} {is : List OrderItem} {l : Option Expr} {rows : List Row} {res : Res} :
+    Called M f t width d n none is l rows res ↔ ∃ used, ReadRows f width d n none is l rows used ∧ M.agg f t used res := by
+  simp [Called, ReadBefore]
+
+/-- The order in which the rows are given does not matter. -/
+theorem Called.perm {M : Meaning} {f : Fn} {t : Ty} {width : Nat} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr}
+    {rows rows' : List Row} {res : Res} (hp : rows.Perm rows') (h : Called M f t width d n hv is l rows res) : Called M f t width d n hv is l rows' res := by
+  rcases h with ⟨used, h1, h2⟩ | ⟨used, e, he, ⟨h1, x, h3, h4⟩, h5⟩
+  · exact .inl ⟨used, h1.perm hp, h2⟩
+  · exact .inr ⟨used, e, he, ⟨h1, x, h3, h4.imp fun h => ⟨h.1.group hp, h.2⟩⟩, h5⟩
 
 /-- **A converted call has the results the tree permits, and no others.** `g` are the rows of the group. -/
 theorem call_iff {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr} {m : Option AggMods}
     {es : List Core.Expr} {c : AggCall} (hm : aggMods f es.length d n hv is l = .ok m) (hc : aggCall D f t d m es = .ok c) {g : List Row}
     (hf : ∀ ρ ∈ g, ∀ e ∈ c.args, (e.eval w.env ρo.full ρ.full).ok = true) {res : Res} :
-    (∃ used, ReadRows f es.length d n hv is l (argsOn w ρo es g) used ∧ (meaning D w node).agg f t used res) ↔
+    Called (meaning D w node) f t es.length d n hv is l (argsOn w ρo es g) res ↔
       ∃ (s : Site) (sh : Shuffle Row), s.node = node ∧ (c.fn.run w s sh (argsOn w ρo c.args g)).Out res := by
-  obtain ⟨m0, h1, h2, h4, h3⟩ := readRows_iff hm
+  obtain ⟨m0, h1, h2, h4, h3, h3'⟩ := readRows_iff hm
   have hl : ∀ r ∈ argsOn w ρo es g, r.length = es.length := fun r hr => by
     rw [argsOn_eq] at hr; obtain ⟨_, _, rfl⟩ := List.mem_map.1 hr; simp
-  simp only [h3 hl]
+  unfold Called
+  simp only [h3 hl, h3' hl]
+  have still : m = none → ∀ {rows' : List Row}, m0.tried rows' = [] := fun e => by rw [h1 e]; exact AggMods.tried_none rfl _
   have plain : m = none → ∀ {rows'}, rows'.Perm (argsOn w ρo es g) → m0.apply rows' = once d rows' := fun e rows' hp => by
     rw [h1 e]; exact apply_plain fun r hr => hl r (hp.mem_iff.1 hr)
   have bare : m = none → hv = none := fun e => by
@@ -388,6 +487,7 @@ theorem call_iff {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} 
       fun ⟨s, sh, hs, h⟩ => ⟨s, sh, sh.run rows, sh.perm rows, hs, by rw [AggFn.run_ran]; exact h⟩⟩
   rcases aggCall_ok hc with ⟨k, hk, rfl, e, rfl⟩ | ⟨hk, a, ha, ⟨m', hm', rfl⟩ | ⟨e, rfl, rfl⟩ | ⟨e, rfl, rfl, x, rfl, rfl⟩ | ⟨e, rfl, rfl, x, rfl, rfl⟩⟩
   · obtain rfl := bare e
+    simp only [still e, List.not_mem_nil, and_false, false_and, exists_false, or_false]
     simp only [meaning, hk, ReadFrom.bare]
     rw [← one]
     constructor
@@ -404,19 +504,16 @@ theorem call_iff {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} 
     simp only [AggFn.run_of (aggOf_known ha)]
     obtain ⟨_, -, ha'⟩ := Option.bind_eq_some_iff.1 ha
     constructor
-    · rintro ⟨_, ⟨rows', hp, rfl⟩, s, sh, hs, h⟩
-      obtain ⟨r, v, hr, rfl⟩ := (given_from ha' h4).1 hp
-      by_cases ea : a = .anyValue
-      · subst ea
-        refine ⟨s, { fixed sh r with free := fun _ => v }, hs, ?_⟩
-        show (AggFn.run w s _ (m0.apply (AggFn.given m0 v ((fixed sh r).run _) .anyValue)) .anyValue).Out res
-        rw [fixed_run hr.symm]; exact h
-      · have e : ∀ v' l, a.given m0 v' l = l := fun _ _ => by unfold Core.AggFn.given; split <;> first | exact absurd rfl ea | rfl
-        refine ⟨s, fixed sh r, hs, ?_⟩
-        rw [fixed_run hr.symm, e]; rw [e] at h; exact h
-    · rintro ⟨s, sh, hs, h⟩
-      exact ⟨_, ⟨_, (given_from ha' h4).2 ⟨_, _, sh.perm _, rfl⟩, rfl⟩, s, sh, hs, h⟩
+    · rintro (⟨_, ⟨rows', hp, rfl⟩, s, sh, hs, h⟩ | ⟨used, e, rfl, ⟨rows', hp, hu⟩, s, sh, hs, h⟩)
+      · obtain ⟨sh', e1, e2⟩ := AggFn.given_run (w := w) (s := s) ha' h4 hp sh
+        exact ⟨s, sh', hs, .inl (by rw [e1, e2]; exact h)⟩
+      · obtain ⟨sh', e1, e2⟩ := AggFn.given_run (w := w) (s := s) ha' h4 hp sh
+        exact ⟨s, sh', hs, .inr ⟨used, by rw [e1]; exact hu, e, rfl, by rw [e2]; exact h⟩⟩
+    · rintro ⟨s, sh, hs, h | ⟨used, hu, e, rfl, h⟩⟩
+      · exact .inl ⟨_, ⟨_, (given_from ha' h4).2 ⟨_, _, sh.perm _, rfl⟩, rfl⟩, s, sh, hs, h⟩
+      · exact .inr ⟨used, e, rfl, ⟨_, (given_from ha' h4).2 ⟨_, _, sh.perm _, rfl⟩, hu⟩, s, sh, hs, h⟩
   · obtain rfl := bare e
+    simp only [still e, List.not_mem_nil, and_false, false_and, exists_false, or_false]
     simp only [ReadFrom.bare]
     rw [← one]
     constructor
@@ -424,7 +521,8 @@ theorem call_iff {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} 
       rw [plain e hp] at h; exact ⟨s, sh, rows', hp, hs, h⟩
     · rintro ⟨s, sh, rows', hp, hs, h⟩
       exact ⟨_, ⟨rows', hp, rfl⟩, s, sh, hs, by rw [plain e hp]; exact h⟩
-  · have key : ∀ {rows' : List Row}, rows'.Perm (argsOn w ρo [x] g) → ∀ (s : Site) (sh sh' : Shuffle Row),
+  · simp only [still e, List.not_mem_nil, and_false, exists_false, false_and, or_false]
+    have key : ∀ {rows' : List Row}, rows'.Perm (argsOn w ρo [x] g) → ∀ (s : Site) (sh sh' : Shuffle Row),
         AggFn.run w s sh (Core.distinctRows rows') .count = AggFn.run w s sh' (argsOn w ρo [x] g) .countDistinct := fun {rows'} hp s sh sh' => by
       simp only [AggFn.run]
       rw [count_distinct hp hl]
@@ -435,7 +533,8 @@ theorem call_iff {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} 
       rw [plain e hp] at h; exact ⟨s, sh, hs, by rw [← key hp s sh.still]; exact h⟩
     · rintro ⟨s, sh, hs, h⟩
       exact ⟨_, ⟨_, .refl _, rfl⟩, s, sh, hs, by rw [plain e (.refl _)]; exact (key (.refl _) s sh.still sh).symm ▸ h⟩
-  · have key : ∀ {rows' : List Row}, rows'.Perm (argsOn w ρo [x] g) → ∀ (s : Site) (sh sh' : Shuffle Row),
+  · simp only [still e, List.not_mem_nil, and_false, exists_false, false_and, or_false]
+    have key : ∀ {rows' : List Row}, rows'.Perm (argsOn w ρo [x] g) → ∀ (s : Site) (sh sh' : Shuffle Row),
         AggFn.run w s sh.still rows' (.lib .countIf) =
           AggFn.run w s sh' (argsOn w ρo [.ite x (.lit .int64 (Value.int 1)) (.lit .int64 none)] g) .count := fun {rows'} hp s sh sh' => by
       simp only [AggFn.run, Shuffle.still_run]
@@ -462,7 +561,7 @@ theorem readBy_iff {f : Fn} {k : Nat} {d : Bool} {n : String} {m : Option AggMod
   have same : ∀ {rows' : List Row}, rows'.Perm rows → rows'.map (·.take k) = rows' := fun {rows'} hp => by
     conv => rhs; rw [← List.map_id rows']
     exact List.map_congr_left fun r h => by rw [← hl r (hp.mem_iff.1 h)]; exact List.take_length
-  unfold ReadBy ReadRows
+  unfold ReadBy ReadRows ReadOf
   constructor
   · rintro ⟨rows', hp, rfl⟩
     refine ⟨rows', none, rfl, hr, nofun, .inl hp, List.pairwise_of_forall fun _ _ h => h.elim, ?_⟩
@@ -478,7 +577,7 @@ theorem call_iff_by {f : Fn} {t : Ty} {d : Bool} {n : String} {es : List Core.Ex
     (hc : aggCall D f t d m es = .ok c) {g : List Row} (hf : ∀ ρ ∈ g, ∀ e ∈ c.args, (e.eval w.env ρo.full ρ.full).ok = true) {res : Res} :
     (∃ used, ReadBy d n (argsOn w ρo es g) used ∧ (meaning D w node).agg f t used res) ↔
       ∃ (s : Site) (sh : Shuffle Row), s.node = node ∧ (c.fn.run w s sh (argsOn w ρo c.args g)).Out res := by
-  rw [← call_iff hm hc hf]
+  rw [← call_iff hm hc hf, called_plain]
   simp only [readBy_iff hm (rows := argsOn w ρo es g) fun r hr => by
     rw [argsOn_eq] at hr; obtain ⟨_, _, rfl⟩ := List.mem_map.1 hr; simp]
 
