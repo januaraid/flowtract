@@ -193,7 +193,7 @@ theorem each_choose {α β γ : Type} [Nonempty γ] {R : α → β → Prop} {P 
 theorem AggFn.run_ext {w w' : World} {s s' : Site} (h : w'.ext s' = w.ext s) (ord : Shuffle Row) (rows : List Row) :
     ∀ f : AggFn, f.run w' s' ord rows = f.run w s ord rows
   | .ext f consts => by simp only [AggFn.run, h]
-  | .of m a => by simp only [AggFn.run]; rw [AggFn.run_ext h _ _ a]
+  | .of m a => by simp only [AggFn.run, AggFn.run_ext h _ _ a]
   | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ | .lib _ => rfl
 
 theorem WinFn.run_ext {w w' : World} {s s' : Site} (h : w'.ext s' = w.ext s) (ord : Shuffle Row) (rows : List Row) (i : Nat) :

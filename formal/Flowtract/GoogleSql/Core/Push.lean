@@ -567,8 +567,8 @@ theorem Placed.innerJoin {wl wr : Nat} {on : Expr} {l l' r r' : Rel} {cs : List 
       refine ⟨Den.lone_reach ?_, fun e hm => (hs a ha b (List.mem_filter.1 hb).1).2 e (List.mem_append_right _ hm)⟩
       simp only [Rel.den, Den.join]
       rw [show Row.full (a ++ b) = a.full ++ b.full by simp [Row.full]]
-      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2
-        ⟨_, Den.settle_reach (ml.sound a ha).1, List.mem_map_of_mem (Den.settle_reach (mr.sound b (List.mem_filter.1 hb).1).1)⟩))
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2
+        ⟨_, Den.settle_reach (ml.sound a ha).1, List.mem_map_of_mem (Den.settle_reach (mr.sound b (List.mem_filter.1 hb).1).1)⟩)))
   constructor
   · intro ch'
     obtain ⟨a, m⟩ := (hl hpl).1 (ch'.kid 0)

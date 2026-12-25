@@ -719,11 +719,35 @@ theorem onCells_typed {xs ys : List Cells} {ts us : List SqlType} (hx : ∀ c �
   · exact besideL_typed us hx c hc
   · exact besideR_typed ts hy c hc
 
+theorem cellsTyped_nulls (ts : List SqlType) : CellsTyped (nulls ts.length).full ts := cellsTyped_full.2 (nulls_typed ts)
+
+theorem fillL_typed {keep : Bool} {on : CellFn} {ys : List Row} {c : Cells} {ts : List SqlType} (us : List SqlType) (h : CellsTyped c ts) :
+    CellsTyped (fillL keep us.length on ys c) (ts ++ us) := by
+  unfold fillL; split
+  · exact h.append (cellsTyped_nulls us)
+  · exact h.append (cellsTyped_absent us)
+
+theorem fillR_typed {keep : Bool} {on : CellFn} {xs : List Row} {c : Cells} {us : List SqlType} (ts : List SqlType) (h : CellsTyped c us) :
+    CellsTyped (fillR keep ts.length on xs c) (ts ++ us) := by
+  unfold fillR; split
+  · exact (cellsTyped_nulls ts).append h
+  · exact (cellsTyped_absent ts).append h
+
+theorem padded_typed {k : JoinKind} {xs ys : List Cells} {ts us : List SqlType} (hx : ∀ c ∈ xs, CellsTyped c ts)
+    (hy : ∀ c ∈ ys, CellsTyped c us) : ∀ c ∈ padded k ts.length us.length xs ys, CellsTyped c (ts ++ us) := by
+  intro c hc
+  rcases List.mem_append.1 hc with hc | hc <;> split at hc
+  · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hc; exact (hx a ha).append (cellsTyped_nulls us)
+  · cases hc
+  · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hc; exact (cellsTyped_nulls ts).append (hy b hb)
+  · cases hc
+
 theorem Typed.join {k : JoinKind} {on : CellFn} {part : Nat → Part} {l r : Den} {ts us : List SqlType} (hl : l.Typed ts)
     (hr : r.Typed us) : (join k ts.length us.length on part l r).Typed (ts ++ us) := by
   have hl := hl.settle (l.ok && r.ok && (pairs l.rows r.rows).all fun x => (on (Row.full x)).ok) (part 1)
   have hr := hr.settle (l.ok && r.ok && (pairs l.rows r.rows).all fun x => (on (Row.full x)).ok) (part 2)
-  refine typed_iff.2 ⟨fun x hx => ?_, fun c hc => ?_, fun c hc => onCells_typed hl hr c hc⟩
+  refine typed_iff.2 ⟨fun x hx => ?_, fun c hc => ?_,
+    fun c hc => (List.mem_append.1 hc).elim (onCells_typed hl hr c) (padded_typed hl hr c)⟩
   · simp only [Den.join, List.mem_append, List.mem_flatMap] at hx
     rcases hx with ⟨a, ha, hx⟩ | hx
     · unfold leftRows at hx
@@ -737,14 +761,16 @@ theorem Typed.join {k : JoinKind} {on : CellFn} {part : Nat → Part} {l r : Den
       · cases hx
   · have hc := ((part 0).sub _).subset hc
     rcases List.mem_append.1 hc with hc | hc
-    · refine besideL_typed us (fun x hx => ?_) c hc
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
+      refine fillL_typed us ?_
       rcases List.mem_append.1 hx with hx | hx
       · split at hx
         · cases hx
         · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hx
           exact cellsTyped_full.2 (hl.rows a (List.mem_filter.1 ha).1)
       · exact hl.late x hx
-    · refine besideR_typed ts (fun x hx => ?_) c hc
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
+      refine fillR_typed ts ?_
       rcases List.mem_append.1 hx with hx | hx
       · split at hx
         · cases hx
@@ -1064,7 +1090,8 @@ theorem AggFn.run_typed (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
     split at ha
     · rename_i hm
       simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
-      exact ih ha _ (AggMods.apply_typed ho)
+      have h1 := ih ha ord.still (AggMods.apply_typed ho)
+      exact ⟨h1.1, h1.2⟩
     · cases ha
   case lib f => exact ⟨(f.ok.typed ha ho).1, (f.ok.typed ha ho).2⟩
   case ext f consts =>
@@ -1438,13 +1465,19 @@ theorem Rel.den_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
 /-- What is left to prove about one aggregate over the argument rows of a group.
 
 意味: 集計が失敗しないために示すこと。SUM は、足す順序によらず桁あふれしないこと。外部の集計は、行をどの
-順序で渡しても、契約の `fails` に当たらないこと。ほかの集計には無い。 -/
+順序で渡しても、契約の `fails` に当たらないこと。`HAVING MAX`、`HAVING MIN` の付いた集計では、最後に選ばれる行に加えて、値ごとの行の
+どの組でも失敗しないこと。ほかの集計には無い。 -/
 def AggFn.Safe (D : Decls) (rows : List Row) : AggFn → Prop
   | .sum => InInt64 (posSum (nonNull (firstCol rows))) ∧ InInt64 (negSum (nonNull (firstCol rows)))
   | .ext f consts => ∀ c, D.contract? f = some c → ∀ rows' : List Row, rows'.Perm rows → ¬ c.fails ⟨consts, rows'⟩
-  | .of m a => ∀ rows' : List Row, rows'.Perm rows → a.Safe D (m.apply rows')
+  | .of m a => ∀ rows' : List Row, rows'.Perm rows → a.Safe D (m.apply rows') ∧ ∀ g ∈ m.tried rows', a.Safe D g
   | .lib f => f.entry.safe rows
   | _ => True
+
+/-- What is left to prove of a function with modifiers but without `HAVING MAX` or `HAVING MIN`: the function on the rows they leave. -/
+theorem AggFn.safe_free {D : Decls} {rows : List Row} {m : AggMods} {a : AggFn} (h : m.having = none)
+    (hs : ∀ rows' : List Row, rows'.Perm rows → a.Safe D (m.apply rows')) : (AggFn.of m a).Safe D rows := fun rows' hp =>
+  ⟨hs rows' hp, by rw [AggMods.tried_none h]; exact nofun⟩
 
 /-- 意味: ウィンドウ関数が失敗しないために、区画の引数の行について示すこと。 -/
 def WinFn.Safe (D : Decls) (rows : List Row) : WinFn → Prop
@@ -1609,7 +1642,9 @@ theorem AggFn.Safe.errs (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
     split at ha
     · rename_i hm
       simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
-      exact ih ha _ (AggMods.apply_typed fun r hr => h r ((ord.perm rows).mem_iff.1 hr)) (hs _ (ord.perm rows))
+      have ht : ∀ r ∈ ord.run rows, r.Typed ts := fun r hr => h r ((ord.perm rows).mem_iff.1 hr)
+      have hs := hs _ (ord.perm rows)
+      exact .append (ih ha _ (AggMods.apply_typed ht) hs.1) (.flatMap fun g hg => ih ha _ (AggMods.tried_typed ht hg) (hs.2 g hg))
     · cases ha
   case lib f => exact f.ok.safe ha h hs (ord.perm rows)
   case ext f consts =>

@@ -87,7 +87,7 @@ theorem World.move_ext {w : World} {s : Site} {σ : Nat → Site} {i : Nat} (h :
 theorem AggFn.run_agree {w w' : World} {s : Site} (h : w.Agree s w') (ord : Shuffle Row) (rows : List Row) :
     ∀ f : AggFn, f.run w' s ord rows = f.run w s ord rows
   | .ext f consts => by simp only [AggFn.run, h.here]
-  | .of m a => by simp only [AggFn.run]; rw [AggFn.run_agree h _ _ a]
+  | .of m a => by simp only [AggFn.run, AggFn.run_agree h _ _ a]
   | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ | .lib _ => rfl
 
 theorem WinFn.run_agree {w w' : World} {s : Site} (h : w.Agree s w') (ord : Shuffle Row) (rows : List Row) (i : Nat) :

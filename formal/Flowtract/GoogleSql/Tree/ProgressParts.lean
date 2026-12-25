@@ -385,9 +385,9 @@ theorem agg_run {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {hv :
   cases res with
   | error e => exact ⟨_, .err h1⟩
   | ok vs =>
-    obtain ⟨m0, _, _, h3⟩ := readRows_iff hm
+    obtain ⟨m0, _, _, h3, _⟩ := readRows_iff hm
     obtain ⟨res, h4⟩ := meaning_agg (w := w) (node := node) hc (m0.apply vs)
-    exact ⟨res, .mk h1 ((h3 (h2 vs rfl).2).2 ⟨vs, .refl _, rfl⟩) h4⟩
+    exact ⟨res, .mk h1 (.inl ⟨_, (h3 (h2 vs rfl).2).2 ⟨vs, .refl _, rfl⟩, h4⟩)⟩
 
 theorem aggs_run {M : Meaning} : ∀ {as : List (Col × Agg)} {rows : List Asn}, (∀ a ∈ as, ∃ res, Agg.Ev M x o a.2 rows res) →
     ∃ res, Aggs.Ev M x o as rows res ∧ ∀ vs, res = .ok vs → vs.length = as.length

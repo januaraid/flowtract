@@ -197,7 +197,7 @@ theorem AggFn.run_good (w : World) (s : Site) (ord : Shuffle Row) (rows : List R
     simp only [AggFn.run]
     split
     · exact fun h => by simp at h
-    · exact ih _ _
+    · exact fun h => ih _ _ (List.append_eq_nil_iff.1 h).1
   case lib f => exact f.ok.good _ _
   case arrayAgg | arrayAggBy =>
     simp only [AggFn.run]

@@ -431,18 +431,19 @@ theorem Rel.join_adds {k : JoinKind} {wl wr : Nat} {on : Expr} {l r : Rel} (hk :
   generalize l₀.settle ready (ch.here.part 1) = L at *
   generalize r₀.settle ready (ch.here.part 2) = R at *
   refine .trans (.filterMap _ (.append (.refl _) (.of_sublist ((ch.here.part 0).sub _)))) (.trans ?_ hl')
-  have hr : ∀ xs : List Cells, (Den.besideR wl xs).filterMap (fun c => (f c).cell) = [] := fun xs => by
-    simp [Den.besideR, List.filterMap_map, Function.comp_def, h0]
-  have hb : ∀ xs : List Cells, (∀ a ∈ xs, a ∈ L.rows.map Row.full ++ L.late) →
-      (Den.besideL wr xs).filterMap (fun c => (f c).cell) = xs.filterMap fun c => (f c).cell := fun xs h => by
-    rw [Den.besideL, List.filterMap_map]
+  have hr : ∀ (on : CellFn) (rows : List Row) (xs : List Cells),
+      (xs.map (Den.fillR false wl on rows)).filterMap (fun c => (f c).cell) = [] := fun on rows xs => by
+    simp [Den.fillR, List.filterMap_map, Function.comp_def, h0]
+  have hb : ∀ (keep : Bool) (on : CellFn) (rows : List Row) (xs : List Cells), (∀ a ∈ xs, a ∈ L.rows.map Row.full ++ L.late) →
+      (xs.map (Den.fillL keep wr on rows)).filterMap (fun c => (f c).cell) = xs.filterMap fun c => (f c).cell := fun keep on rows xs h => by
+    rw [List.filterMap_map]
     induction xs with
     | nil => rfl
     | cons a xs ih =>
-      rw [List.filterMap_cons, List.filterMap_cons, ih fun a ha => h a (List.mem_cons_of_mem _ ha), Function.comp_apply,
+      rw [List.filterMap_cons, List.filterMap_cons, ih fun a ha => h a (List.mem_cons_of_mem _ ha), Function.comp_apply, Den.fillL,
         hf a (hmem a (h a List.mem_cons_self))]
   simp only [List.filterMap_append, hr, List.append_nil]
-  rw [hb _ (by
+  rw [hb _ _ _ _ (by
     intro a ha
     rcases List.mem_append.1 ha with ha | ha
     · split at ha

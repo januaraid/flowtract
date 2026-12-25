@@ -195,7 +195,7 @@ theorem Rel.den_bare (hdb : db.EmptyAt E) : ∀ (q : Rel), q.bare E = true → �
   | .table .., h, _, _, _ => nomatch h
 
 theorem AggFn.size_none (w : World) (s : Site) (ord : Shuffle Row) (a : AggFn) : Sized [] (a.run w s ord []).errs := by
-  induction a generalizing ord <;> simp only [AggFn.run, Shuffle.run_nil, AggMods.apply_nil]
+  induction a generalizing ord <;> simp only [AggFn.run, Shuffle.run_nil, AggMods.apply_nil, AggMods.tried_nil, List.flatMap_nil, List.append_nil]
   case of m a ih =>
     split
     · exact .single nofun

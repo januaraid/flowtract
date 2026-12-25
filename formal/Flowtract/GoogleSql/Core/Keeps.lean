@@ -164,7 +164,7 @@ def Rel.quiet : Rel → Bool
 
 theorem AggFn.quiet_safe {D : Decls} {rows : List Row} : ∀ {a : AggFn}, a.quiet = true → a.Safe D rows
   | .countStar, _ | .count, _ | .countDistinct, _ | .min, _ | .max, _ | .arrayAgg, _ => trivial
-  | .of _ a, h => fun _ _ => AggFn.quiet_safe (a := a) h
+  | .of _ a, h => fun _ _ => ⟨AggFn.quiet_safe (a := a) h, fun _ _ => AggFn.quiet_safe (a := a) h⟩
 
 /-- 題名: 失敗について示すことが残らないと形から分かる計画は、どの入力の上でも、残された失敗の可能性を持たない -/
 theorem Rel.quiet_risks {D : Decls} {w : World} {db : Database} : ∀ (q : Rel), q.quiet = true → ∀ (ch : Choice) (s : Site) (o : Cells),

@@ -325,6 +325,11 @@ noncomputable def chosenRows (having : Option String) (k : Nat) (rows : List (Li
   | none => rows
   | some kind => rows.filter fun r => if kind = "WHERE" then r[k]? = some (some (.bool true)) else Extreme kind k rows r
 
+open Classical in
+/-- 意味: 位置 `k` の値が NULL でなく、`x` と SQL の `=` で等しい行。 -/
+noncomputable def rowsWith (k : Nat) (x : Core.Datum) (rows : List (List Value)) : List (List Value) :=
+  rows.filter fun r => ∃ y, r[k]? = some (some y) ∧ Core.Value.le (some y) (some x) = true ∧ Core.Value.le (some x) (some y) = true
+
 /-! ## Parts of the rules that evaluate nothing -/
 
 /-- 意味: サブクエリに渡る列の値からなる行。 -/
@@ -345,6 +350,20 @@ def CountOf : Option Expr → Option Nat → Prop
   | some (.lit _ (.int k) _ _), n => 0 ≤ k ∧ n = some k.toNat
   | some _, _ => False
 
+/-- 意味: グループの行の値の並び `rows` から、集約関数 `f` が読む引数の並び `used`。行を、`ORDER BY` のキーの順（同順位は任意の順、キーが無ければ任意の
+順）に並べ、`choose` が選ぶ行を残し、引数の列だけを取り出し、`IGNORE NULLS`、`DISTINCT`、`LIMIT` の順に減らす。 -/
+def ReadOf (choose : List (List Value) → List (List Value)) (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having : Option String)
+    (order : List OrderItem) (limit : Option Expr) (rows used : List (List Value)) : Prop :=
+  let k := width - order.length - having.toList.length
+  let keys (r : List Value) := r.drop (k + having.toList.length)
+  ∃ rows' n, CountOf limit n ∧ (nulls = "RESPECT_NULLS" → f.respectsNulls = true) ∧
+    (∀ kind, having = some kind → kind = "MAX" ∨ kind = "MIN" ∨ kind = "WHERE") ∧
+    rows'.Perm rows ∧ (rows'.Pairwise fun a b => ¬ KeysBefore order (keys b) (keys a)) ∧
+    let l := once distinct (withoutNulls (nullsRead f nulls limit) ((choose rows').map (·.take k)))
+    used = match n with
+      | none => l
+      | some n => l.take n
+
 /-- **What an aggregate function reads of the rows of a group.** A row has `width` columns: the arguments, the value of HAVING, the
 order keys.
 
@@ -354,15 +373,27 @@ order keys.
 `RESPECT NULLS` は、ARRAY_AGG と APPROX_QUANTILES にだけ、ここでの意味がある（`Fn.respectsNulls`）。 -/
 def ReadRows (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having : Option String) (order : List OrderItem)
     (limit : Option Expr) (rows used : List (List Value)) : Prop :=
+  ReadOf (chosenRows having (width - order.length - having.toList.length)) f width distinct nulls having order limit rows used
+
+/-- **What an aggregate function with HAVING MAX or HAVING MIN may have read before the greatest or least value came.** Neither the documents nor
+the engine fix the order in which the rows of a group are read; the reference implementation (`HavingExtremalValueAccumulator`,
+googlesql/reference_impl/aggregate_op.cc) lets the function read the rows with the greatest value so far, and says of an error there that an
+engine may fail the statement with it.
+
+意味: `HAVING MAX`、`HAVING MIN` の付いた集約関数が、最大（最小）の値の行に出会う前に読んだかもしれない引数の並び `used`。グループのどれかの行の、NULL でも NaN でも
+ない `HAVING` の値について、その値の行だけを選ぶ。ほかは `ReadRows` と同じ。 -/
+def ReadBefore (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having : Option String) (order : List OrderItem)
+    (limit : Option Expr) (rows used : List (List Value)) : Prop :=
   let k := width - order.length - having.toList.length
-  let keys (r : List Value) := r.drop (k + having.toList.length)
-  ∃ rows' n, CountOf limit n ∧ (nulls = "RESPECT_NULLS" → f.respectsNulls = true) ∧
-    (∀ kind, having = some kind → kind = "MAX" ∨ kind = "MIN" ∨ kind = "WHERE") ∧
-    rows'.Perm rows ∧ (rows'.Pairwise fun a b => ¬ KeysBefore order (keys b) (keys a)) ∧
-    let l := once distinct (withoutNulls (nullsRead f nulls limit) ((chosenRows having k rows').map (·.take k)))
-    used = match n with
-      | none => l
-      | some n => l.take n
+  (having = some "MAX" ∨ having = some "MIN") ∧ ∃ r ∈ rows, ∃ x, r[k]? = some (some x) ∧ Core.Value.isNaN (some x) = false ∧
+    ReadOf (rowsWith k x) f width distinct nulls having order limit rows used
+
+/-- 意味: グループの行の値の並び `rows` に対する、集約関数の結果。読む行（`ReadRows`）の並びに関数を適用した結果か、`HAVING MAX`、`HAVING MIN` で
+最後には選ばれない行を先に読んだ（`ReadBefore`）ときの、関数のエラー。 -/
+def Called (M : Meaning) (f : Fn) (t : Ty) (width : Nat) (distinct : Bool) (nulls : String) (having : Option String) (order : List OrderItem)
+    (limit : Option Expr) (rows : List (List Value)) (res : Except Err Value) : Prop :=
+  (∃ used, ReadRows f width distinct nulls having order limit rows used ∧ M.agg f t used res) ∨
+    ∃ used e, res = .error e ∧ ReadBefore f width distinct nulls having order limit rows used ∧ M.agg f t used (.error e)
 
 /-- 意味: `INTERSECT DISTINCT` と `EXCEPT DISTINCT` の行。`vss` は、入力ごとの行の並び。
 
@@ -681,10 +712,10 @@ inductive ArgRows.Ev : Ctx → Asn → List Expr → List Asn → Except Err (Li
       ArgRows.Ev x o as (r :: rs) (.ok (v :: vs))
   | err {x o as r rs e} : r ∈ rs → Exprs.Ev x o r as (.error e) → ArgRows.Ev x o as rs (.error e)
 
-/-- 意味: 1 つのグループの行に対する集約関数の値。行ごとに引数と `HAVING`・`ORDER BY` の式を計算し、読む行（`ReadRows`）の並びに関数を適用する。 -/
+/-- 意味: 1 つのグループの行に対する集約関数の値。行ごとに引数と `HAVING`・`ORDER BY` の式を計算し、読む行の並びに関数を適用する（`Called`）。 -/
 inductive Agg.Ev : Ctx → Asn → Agg → List Asn → Except Err Value → Prop
-  | mk {x o f t as d n hv is l rows vs used res} : ArgRows.Ev x o as rows (.ok vs) →
-      ReadRows f as.length d n hv is l vs used → M.agg f t used res → Agg.Ev x o (.mk f t as d n hv is l) rows res
+  | mk {x o f t as d n hv is l rows vs res} : ArgRows.Ev x o as rows (.ok vs) →
+      Called M f t as.length d n hv is l vs res → Agg.Ev x o (.mk f t as d n hv is l) rows res
   | err {x o f t as d n hv is l rows e} : ArgRows.Ev x o as rows (.error e) →
       Agg.Ev x o (.mk f t as d n hv is l) rows (.error e)
 

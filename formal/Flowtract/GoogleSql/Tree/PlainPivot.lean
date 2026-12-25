@@ -184,8 +184,9 @@ theorem chosen_mark (k : Nat) (rows : List (List Value)) : chosenRows (some "MAX
       · cases h2
   simp only [Function.comp, ↓reduceIte, show ("MAX" = "WHERE") = False by simp, e]
 
-theorem readRows_mark {f : Fn} {k : Nat} {d : Bool} {n : String} {is : List OrderItem} {l : Option Expr} {w : Nat} (hw : w - is.length - 1 = k) {rows used : List (List Value)} :
-    ReadRows f w d n (some "MAX") is l (rows.map (markAt k)) used ↔ ReadRows f w d n (some "WHERE") is l rows used := by
+theorem readOf_mark {choose choose' : List (List Value) → List (List Value)} {f : Fn} {k : Nat} {d : Bool} {n : String} {is : List OrderItem} {l : Option Expr} {w : Nat}
+    (hw : w - is.length - 1 = k) (hch : ∀ rows, choose (rows.map (markAt k)) = (choose' rows).map (markAt k)) {rows used : List (List Value)} :
+    ReadOf choose f w d n (some "MAX") is l (rows.map (markAt k)) used ↔ ReadOf choose' f w d n (some "WHERE") is l rows used := by
   have hd : ∀ r : List Value, (markAt k r).drop (k + 1) = r.drop (k + 1) := fun r => by
     refine List.ext_getElem? fun i => ?_
     simp only [markAt, List.getElem?_drop, List.getElem?_modify]
@@ -198,9 +199,9 @@ theorem readRows_mark {f : Fn} {k : Nat} {d : Bool} {n : String} {is : List Orde
     · have : k ≠ i := by omega
       simp [this]
     · rfl
-  have hc : ∀ rows : List (List Value), (chosenRows (some "MAX") k (rows.map (markAt k))).map (·.take k) = (chosenRows (some "WHERE") k rows).map (·.take k) := fun rows => by
-    rw [chosen_mark, List.map_map]; exact List.map_congr_left fun r _ => ht r
-  unfold ReadRows
+  have hc : ∀ rows : List (List Value), (choose (rows.map (markAt k))).map (·.take k) = (choose' rows).map (·.take k) := fun rows => by
+    rw [hch, List.map_map]; exact List.map_congr_left fun r _ => ht r
+  unfold ReadOf
   simp only [Option.toList_some, List.length_singleton, hw]
   constructor
   · rintro ⟨rows', m, h1, h2, -, h4, h5, h6⟩
@@ -209,6 +210,52 @@ theorem readRows_mark {f : Fn} {k : Nat} {d : Bool} {n : String} {is : List Orde
     exact (List.pairwise_map.1 h5).imp fun {a b} h => by simpa only [hd] using h
   · rintro ⟨g, m, h1, h2, -, h4, h5, h6⟩
     refine ⟨g.map (markAt k), m, h1, h2, by simp, h4.map _, List.pairwise_map.2 (h5.imp fun {a b} h => by simpa only [hd] using h), by rw [hc]; exact h6⟩
+
+theorem readRows_mark {f : Fn} {k : Nat} {d : Bool} {n : String} {is : List OrderItem} {l : Option Expr} {w : Nat} (hw : w - is.length - 1 = k) {rows used : List (List Value)} :
+    ReadRows f w d n (some "MAX") is l (rows.map (markAt k)) used ↔ ReadRows f w d n (some "WHERE") is l rows used := by
+  unfold ReadRows
+  simp only [Option.toList_some, List.length_singleton, hw]
+  exact readOf_mark hw (chosen_mark k)
+
+/-- The rows with the mark TRUE are the rows where the condition is TRUE; there is no other mark besides NULL. -/
+theorem rowsWith_mark (k : Nat) (rows : List (List Value)) :
+    rowsWith k (.bool true) (rows.map (markAt k)) = (chosenRows (some "WHERE") k rows).map (markAt k) := by
+  have get : ∀ r : List Value, (markAt k r)[k]? = r[k]?.map markOf := fun r => by simp [markAt]
+  simp only [rowsWith, chosenRows, List.filter_map]
+  congr 1
+  refine List.filter_congr fun r hr => ?_
+  have e : (∃ y, (markAt k r)[k]? = some (some y) ∧ Core.Value.le (some y) (some (.bool true)) = true ∧
+      Core.Value.le (some (.bool true)) (some y) = true) ↔ r[k]? = some (some (.bool true)) := by
+    rw [get]
+    constructor
+    · rintro ⟨v, h, -⟩
+      obtain ⟨u, h1, h2⟩ := Option.map_eq_some_iff.1 h
+      unfold markOf at h2; split at h2
+      · rename_i e; rw [h1, e]
+      · cases h2
+    · intro h; exact ⟨.bool true, by rw [h]; rfl, rfl, rfl⟩
+  simp only [Function.comp, ↓reduceIte, e]
+
+/-- The marked call has the results of the call with the condition: the only mark an engine can meet before the greatest is the greatest. -/
+theorem called_mark {M : Meaning} {f : Fn} {t : Ty} {k : Nat} {d : Bool} {n : String} {is : List OrderItem} {l : Option Expr} {w : Nat} (hw : w - is.length - 1 = k)
+    {rows : List (List Value)} {res : Except Err Value} :
+    Called M f t w d n (some "MAX") is l (rows.map (markAt k)) res ↔ Called M f t w d n (some "WHERE") is l rows res := by
+  constructor
+  · rintro (⟨used, h1, h2⟩ | ⟨used, e, rfl, ⟨-, r, hr, x, h1, -, h2⟩, h3⟩)
+    · exact .inl ⟨used, (readRows_mark hw).1 h1, h2⟩
+    · simp only [Option.toList_some, List.length_singleton, hw] at h1 h2
+      obtain ⟨r', -, rfl⟩ := List.mem_map.1 hr
+      have hx : x = .bool true := by
+        obtain ⟨u, -, h⟩ := Option.map_eq_some_iff.1 (show r'[k]?.map markOf = some (some x) by simpa [markAt] using h1)
+        unfold markOf at h; split at h <;> cases h; rfl
+      subst hx
+      refine .inl ⟨used, ?_, h3⟩
+      unfold ReadRows
+      simp only [Option.toList_some, List.length_singleton, hw]
+      exact (readOf_mark hw (rowsWith_mark k)).1 h2
+  · rintro (⟨used, h1, h2⟩ | ⟨_, _, _, ⟨h, _⟩, _⟩)
+    · exact .inl ⟨used, (readRows_mark hw).2 h1, h2⟩
+    · simp at h
 
 /-- 意味: 条件の値が真偽値か NULL なら、条件の行だけを読む集約と、印で書いた集約は、同じ結果を許す。 -/
 theorem marked_same {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {is : List OrderItem} {l : Option Expr} {p : Expr}
@@ -219,14 +266,14 @@ theorem marked_same {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {
   constructor
   · intro hv
     cases hv with
-    | mk h1 h2 h3 =>
-      exact .mk ((argRows_mark h hp).2 (.inl ⟨_, rfl, h1⟩)) (by rw [List.length_modify]; exact (readRows_mark rfl).2 h2) h3
+    | mk h1 h2 =>
+      exact .mk ((argRows_mark h hp).2 (.inl ⟨_, rfl, h1⟩)) (by rw [List.length_modify]; exact (called_mark rfl).2 h2)
     | err h1 => exact .err ((argRows_mark h hp).2 (.inr ⟨_, rfl, h1⟩))
   · intro hv
     cases hv with
-    | mk h1 h2 h3 =>
+    | mk h1 h2 =>
       rcases (argRows_mark h hp).1 h1 with ⟨vs, e, h4⟩ | ⟨e, h, _⟩
-      · cases e; rw [List.length_modify] at h2; exact .mk h4 ((readRows_mark rfl).1 h2) h3
+      · cases e; rw [List.length_modify] at h2; exact .mk h4 ((called_mark rfl).1 h2)
       · cases h
     | err h1 =>
       rcases (argRows_mark h hp).1 h1 with ⟨vs, e, _⟩ | ⟨e, he, h1⟩

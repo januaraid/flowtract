@@ -18,10 +18,11 @@ and one series of choices of the engine is computed (`Rel.den`) and has these pa
   compute early;
 * `late` — a table the engine may have computed early here, **apart from the result**: rows a
   condition drops (WHERE, ON, HAVING, QUALIFY, LIMIT), while they are not dropped yet. An
-  aggregation or a window may be computed on it. Which part of the dropped rows it is, is a
+  aggregation or a window may be computed on it. Of a join these are rows of one side; those of a side the join keeps are filled with NULL if
+  they have no partner. Which part of the dropped rows it is, is a
   choice of the engine;
 * `lone` — rows on which only expressions may be evaluated early: a pair a join does not
-  match, a row before its join, aggregation, window or subquery.
+  match, a row before its join, aggregation, window or subquery, a row of a side an outer join keeps, filled with NULL.
 
 **What is trusted of the engine** (the reading of the documentation chosen for errors): the
 result is the one the query means, and a value in it is computed from its documented input.
@@ -459,8 +460,34 @@ def besideR (wl : Nat) (cs : List Cells) : List Cells := cs.map (absent wl ++ ·
 side alone. -/
 def onCells (wl wr : Nat) (xs ys : List Cells) : List Cells := pairs xs ys ++ besideL wr xs ++ besideR wl ys
 
-/-- A join. `late`: rows of one side, each once — those without a partner, unless the join
-keeps them, and those an input has early. -/
+/-- An early row of the left side of a join, whose right side delivers `ys`. If the join keeps the rows of the left side and none of `ys` is a
+partner, it is filled with NULL, as the join does it; otherwise the columns of the other side do not exist yet.
+
+意味: 結合の左側の、早い行。結合が左の行を残し、右側の行 `ys` に相手が無ければ、右の列を NULL で埋めた行。そうでなければ、右の列は
+まだ無い。 -/
+def fillL (keep : Bool) (wr : Nat) (on : CellFn) (ys : List Row) (c : Cells) : Cells :=
+  c ++ if keep && ys.all fun b => !(on (c ++ b.full)).val.isTrue then (nulls wr).full else absent wr
+
+/-- 意味: 結合の右側の、早い行。結合が右の行を残し、左側の行 `xs` に相手が無ければ、左の列を NULL で埋めた行。そうでなければ、左の列は
+まだ無い。 -/
+def fillR (keep : Bool) (wl : Nat) (on : CellFn) (xs : List Row) (c : Cells) : Cells :=
+  (if keep && xs.all fun a => !(on (a.full ++ c)).val.isTrue then (nulls wl).full else absent wl) ++ c
+
+/-- The rows of the sides an outer join keeps, filled with NULL. An expression above may meet every one of them: a condition on the other
+side may already have dropped the partner there.
+
+意味: 外部結合が残す側の行を、もう一方の側の列を NULL で埋めて並べたもの。 -/
+def padded (k : JoinKind) (wl wr : Nat) (xs ys : List Cells) : List Cells :=
+  (if k.outerLeft then xs.map (· ++ (nulls wr).full) else []) ++ if k.outerRight then ys.map ((nulls wl).full ++ ·) else []
+
+@[simp] theorem padded_nil (k : JoinKind) (wl wr : Nat) : padded k wl wr [] [] = [] := by simp [padded]
+
+/-- An inner join fills nothing with NULL. -/
+@[simp] theorem padded_inner (wl wr : Nat) (xs ys : List Cells) : padded .inner wl wr xs ys = [] := rfl
+
+/-- A join. `late`: rows of one side, each once — those without a partner, unless the join keeps them, and those an input has early; of a side
+the join keeps, filled with NULL where there is no partner, because the join may be computed before a condition or a join below it. `lone`: every
+pair, every row of one side alone, and of a side the join keeps also filled with NULL. -/
 def join (k : JoinKind) (wl wr : Nat) (on : CellFn) (part : Nat → Part) (l₀ r₀ : Den) : Den :=
   let ready := l₀.ok && r₀.ok && (pairs l₀.rows r₀.rows).all fun x => (on (Row.full x)).ok
   let l := l₀.settle ready (part 1)
@@ -471,9 +498,9 @@ def join (k : JoinKind) (wl wr : Nat) (on : CellFn) (part : Nat → Part) (l₀ 
       (if k.outerRight then freeR.map (nulls wl ++ ·) else [])
     ok := ready
     errs := l₀.errs ++ r₀.errs ++ errsOn [on] (onCells wl wr l₀.reach r₀.reach)
-    late := (part 0).run (besideL wr ((if k.outerLeft then [] else freeL.map Row.full) ++ l.late) ++
-      besideR wl ((if k.outerRight then [] else freeR.map Row.full) ++ r.late))
-    lone := onCells wl wr l.reach r.reach }
+    late := (part 0).run (((if k.outerLeft then [] else freeL.map Row.full) ++ l.late).map (fillL k.outerLeft wr on r₀.rows) ++
+      ((if k.outerRight then [] else freeR.map Row.full) ++ r.late).map (fillR k.outerRight wl on l₀.rows))
+    lone := onCells wl wr l.reach r.reach ++ padded k wl wr l.reach r.reach }
 
 /-- The distinct keys, each once. NULL is a key like any other. -/
 def keysOf {α β : Type} [DecidableEq β] (key : α → β) (rows : List α) : List β := (rows.map key).eraseDups
@@ -496,9 +523,12 @@ def oneValue : Except Err Table → EDen
   | .error _ => ⟨none, false, [.external]⟩
 
 /-- 意味: 集計関数の値。引数の行の集まりに対して 1 つの値を返す。行の順序で値が変わりうる関数は、エンジンの選ぶ
-順序 `ord` で行を見る。 -/
+順序 `ord` で行を見る。`HAVING MAX`、`HAVING MIN` の付いた呼び出しでは、最後に選ばれる値だけでなく、行を読む途中で最大（最小）だった値の行に
+対するエラーも起こりうる。 -/
 def AggFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) : AggFn → EDen
-  | .of m a => if a.external then ⟨none, false, [.typeMismatch]⟩ else a.run w s ord.still (m.apply (ord.run rows))
+  | .of m a => if a.external then ⟨none, false, [.typeMismatch]⟩ else
+      let r := a.run w s ord.still (m.apply (ord.run rows))
+      { r with errs := r.errs ++ (m.tried (ord.run rows)).flatMap fun g => (a.run w s ord.still g).errs }
   | .lib f => f.entry.run (ord.free (ord.run rows)) (ord.run rows)
   | .countStar => sizeDen .count rows.length
   | .count => sizeDen .count (nonNull (firstCol rows)).length
@@ -524,10 +554,16 @@ theorem AggFn.run_world {w w' : World} {s s' : Site} : ∀ {a : AggFn} {ord : Sh
   | .of m a, ord, rows, h => by
     simp only [AggFn.external] at h
     simp only [AggFn.run, h, Bool.false_eq_true, ↓reduceIte]
-    exact AggFn.run_world h
+    have e : ∀ rows, a.run w s ord.still rows = a.run w' s' ord.still rows := fun _ => AggFn.run_world h
+    simp only [e]
   | .ext .., _, _, h => nomatch h
   | .countStar, _, _, _ | .count, _, _, _ | .countDistinct, _, _, _ | .sum, _, _, _ | .min, _, _, _ | .max, _, _, _ | .anyValue, _, _, _
   | .arrayAgg, _, _, _ | .arrayAggBy .., _, _, _ | .stringAgg .., _, _, _ | .lib _, _, _, _ => rfl
+
+/-- Without `HAVING MAX` or `HAVING MIN`, a function with modifiers does what the function does on the rows they leave. -/
+theorem AggFn.run_free {w : World} {s : Site} {ord : Shuffle Row} {rows : List Row} {m : AggMods} {a : AggFn} (h : m.having = none)
+    (he : a.external = false) : (AggFn.of m a).run w s ord rows = a.run w s ord.still (m.apply (ord.run rows)) := by
+  simp only [AggFn.run, he, Bool.false_eq_true, ↓reduceIte, AggMods.tried_none h, List.flatMap_nil, List.append_nil]
 
 /-- The value depends on the world only through the answers at the site. -/
 theorem AggFn.run_same {w w' : World} {s : Site} (h : w'.ext s = w.ext s) {a : AggFn} {ord : Shuffle Row} {rows : List Row} :

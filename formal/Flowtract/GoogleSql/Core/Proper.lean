@@ -197,7 +197,8 @@ theorem AggFn.run_proper (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sq
     split at ha
     · rename_i hm
       simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
-      exact ih ha _ (AggMods.apply_typed fun r hr => h r ((ord.perm rows).mem_iff.1 hr))
+      have ht : ∀ r ∈ ord.run rows, r.Typed ts := fun r hr => h r ((ord.perm rows).mem_iff.1 hr)
+      exact .append (ih ha _ (AggMods.apply_typed ht)) (.flatMap fun g hg => ih ha _ (AggMods.tried_typed ht hg))
     · cases ha
   case lib f =>
     simp only [AggFn.type?] at ha

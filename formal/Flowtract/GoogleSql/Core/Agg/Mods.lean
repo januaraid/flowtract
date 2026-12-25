@@ -65,6 +65,21 @@ is greatest.
 def apply (m : AggMods) (rows : List Row) : List Row :=
   cut m.distinct m.ignoreNulls m.limit ((m.kept (m.arranged rows)).map (·.take m.args))
 
+/-- The argument rows an engine may have given to the function under HAVING MAX (MIN) before it met the greatest (least) value: for every value of
+the HAVING expression, the rows with it. The documents do not say in which order the rows are read; in the reference implementation
+(`HavingExtremalValueAccumulator`, googlesql/reference_impl/aggregate_op.cc) the function reads the rows with the extreme value so far, and "an
+engine that encountered this error may have failed the statement eagerly".
+
+意味: `HAVING MAX` か `HAVING MIN` の値のそれぞれについて、その値を持つ行から作った、関数に渡す引数の行の並び。値が NULL か NaN の行は、どの並びにも
+入らない。`HAVING` が無ければ空。 -/
+def tried (m : AggMods) (rows : List Row) : List (List Row) :=
+  let at_ (r : Row) : Value := (r[m.args]?).getD none
+  if m.having.isSome then
+    (rows.filter fun r => (at_ r).isSome && !(at_ r).isNaN).map fun r =>
+      cut m.distinct m.ignoreNulls m.limit
+        (((m.arranged rows).filter fun r' => (at_ r').le (at_ r) && (at_ r).le (at_ r')).map (·.take m.args))
+  else []
+
 /-- 意味: 引数の型が、指定に合うこと。`DISTINCT` では等しいかどうかを比べられる型、`HAVING` と `ORDER BY` では大小を比べられる型であること。 -/
 def Accepts (m : AggMods) (ts : List SqlType) : Prop :=
   m.args ≤ ts.length ∧ (m.distinct = true → (ts.take m.args).all SqlType.comparable = true) ∧
@@ -98,6 +113,19 @@ theorem apply_mem {m : AggMods} {rows : List Row} {r : Row} (h : r ∈ m.apply r
   obtain ⟨r', hr, rfl⟩ := List.mem_map.1 (cut_mem h)
   exact ⟨r', (sortBy_perm _ _).mem_iff.1 (kept_mem hr), rfl⟩
 
+/-- Without HAVING there is nothing besides the rows the function is given. -/
+@[simp] theorem tried_none {m : AggMods} (h : m.having = none) (rows : List Row) : m.tried rows = [] := by simp [tried, h]
+
+@[simp] theorem tried_nil (m : AggMods) : m.tried [] = [] := by simp [tried]
+
+theorem tried_mem {m : AggMods} {rows g : List Row} (hg : g ∈ m.tried rows) {r : Row} (h : r ∈ g) : ∃ r' ∈ rows, r = r'.take m.args := by
+  unfold tried at hg
+  split at hg
+  · obtain ⟨x, -, rfl⟩ := List.mem_map.1 hg
+    obtain ⟨r', hr, rfl⟩ := List.mem_map.1 (cut_mem h)
+    exact ⟨r', (sortBy_perm _ _).mem_iff.1 (List.mem_filter.1 hr).1, rfl⟩
+  · cases hg
+
 theorem Row.Typed.take : ∀ {r : Row} {ts : List SqlType} (n : Nat), r.Typed ts → Row.Typed (r.take n) (ts.take n)
   | [], [], _, _ => by simp [Row.Typed, Datum.FieldsHaveType]
   | [], _ :: _, _, h | _ :: _, [], _, h => h.elim
@@ -107,6 +135,11 @@ theorem Row.Typed.take : ∀ {r : Row} {ts : List SqlType} (n : Nat), r.Typed ts
 theorem apply_typed {m : AggMods} {rows : List Row} {ts : List SqlType} (h : ∀ r ∈ rows, r.Typed ts) :
     ∀ r ∈ m.apply rows, r.Typed (ts.take m.args) := fun r hr => by
   obtain ⟨r', hr', rfl⟩ := apply_mem hr
+  exact Row.Typed.take _ (h r' hr')
+
+theorem tried_typed {m : AggMods} {rows g : List Row} {ts : List SqlType} (h : ∀ r ∈ rows, r.Typed ts) (hg : g ∈ m.tried rows) :
+    ∀ r ∈ g, r.Typed (ts.take m.args) := fun r hr => by
+  obtain ⟨r', hr', rfl⟩ := tried_mem hg hr
   exact Row.Typed.take _ (h r' hr')
 
 @[simp] theorem apply_nil (m : AggMods) : m.apply [] = [] := by

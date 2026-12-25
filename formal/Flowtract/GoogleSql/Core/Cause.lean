@@ -164,19 +164,6 @@ structure Cause where
   err : Err
   deriving DecidableEq
 
-/-- The expressions of an operator, in the order `Cause.expr` counts them. The arguments of all
-aggregates follow the keys. -/
-def Rel.exprs : Rel → List Expr
-  | .filter p _ => [p]
-  | .project es _ => es
-  | .join _ _ _ on _ _ => [on]
-  | .agg keys aggs _ => keys ++ aggs.flatMap (·.args)
-  | .window part order _ args _ => part ++ order.map (·.1) ++ args
-  | .unnest e _ _ => [e]
-  | .limit order _ _ => order.map (·.1)
-  | .call _ _ args _ => args
-  | _ => []
-
 /-- The inputs of an operator (without the subquery of `apply`). -/
 def Rel.kids : Rel → List Rel
   | .scan _ | .values .. => []

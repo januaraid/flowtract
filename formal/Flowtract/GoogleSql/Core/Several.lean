@@ -39,6 +39,77 @@ theorem Rel.filter_reach {w : World} {db : Database} {ch : Choice} {s : Site} {o
     · exact early h
     · exact Den.settle_reach_mem (Den.mem_reach.2 (.inr (.inr h)))
 
+/-- **What an expression above a join has to be shown safe on**: a pair of rows of the two sides, whatever the condition of the join says of it; a
+row of one side while the columns of the other are not there yet; and, of a side the join keeps, a row filled with NULL, also when it has a
+partner. Every row below may be one that a condition or another join drops.
+
+結合の上の式が評価されうる行は、次のどれか。両側の行の組（結合の条件が成り立つとは限らない）、もう一方の側の列がまだ無い片側の行、外部結合が残す側の行に
+NULL を補ったもの（相手のある行も含む）。 -/
+theorem Rel.join_reach {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} {k : JoinKind} {wl wr : Nat} {on : Expr} {l r : Rel} {c : Cells}
+    (h : c ∈ ((Rel.join k wl wr on l r).den w db ch s out).reach) :
+    (∃ a ∈ (l.den w db (ch.kid 0) (s.at 0) out).reach, (∃ b ∈ (r.den w db (ch.kid 1) (s.at 1) out).reach, c = a ++ b) ∨ c = a ++ absent wr ∨
+        (k.outerLeft = true ∧ c = a ++ (nulls wr).full)) ∨
+      ∃ b ∈ (r.den w db (ch.kid 1) (s.at 1) out).reach, c = absent wl ++ b ∨ (k.outerRight = true ∧ c = (nulls wl).full ++ b) := by
+  simp only [Rel.den, Den.join] at h
+  generalize l.den w db (ch.kid 0) (s.at 0) out = L at h ⊢
+  generalize r.den w db (ch.kid 1) (s.at 1) out = R at h ⊢
+  generalize (L.ok && R.ok && _) = ready at h
+  have hl : ∀ {c}, c ∈ (L.settle ready (ch.here.part 1)).reach → c ∈ L.reach := Den.settle_reach_mem
+  have hr : ∀ {c}, c ∈ (R.settle ready (ch.here.part 2)).reach → c ∈ R.reach := Den.settle_reach_mem
+  generalize L.settle ready (ch.here.part 1) = L' at h hl
+  generalize R.settle ready (ch.here.part 2) = R' at h hr
+  have full : ∀ (a b : Row), (a ++ b : Row).full = a.full ++ b.full := fun a b => List.map_append
+  rcases Den.mem_reach.1 h with ⟨x, hx, rfl⟩ | h | h
+  · rcases List.mem_append.1 hx with hx | hx
+    · obtain ⟨a, ha, hx⟩ := List.mem_flatMap.1 hx
+      refine .inl ⟨a.full, hl (Den.rows_reach ha), ?_⟩
+      unfold Den.leftRows at hx
+      split at hx
+      · rename_i hk; cases List.mem_singleton.1 hx; exact .inr (.inr ⟨(Bool.and_eq_true _ _ ▸ hk).2, full _ _⟩)
+      · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hx
+        exact .inl ⟨b.full, hr (Den.rows_reach (List.mem_filter.1 hb).1), full _ _⟩
+    · split at hx
+      · rename_i hk
+        obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hx
+        exact .inr ⟨b.full, hr (Den.rows_reach (List.mem_filter.1 hb).1), .inr ⟨hk, full _ _⟩⟩
+      · cases hx
+  · rcases List.mem_append.1 (((ch.here.part 0).sub _).subset h) with h | h
+    · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 h
+      refine .inl ⟨a, hl ?_, ?_⟩
+      · rcases List.mem_append.1 ha with ha | ha
+        · split at ha
+          · cases ha
+          · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha; exact Den.rows_reach (List.mem_filter.1 hx).1
+        · exact Den.mem_reach.2 (.inr (.inl ha))
+      · unfold Den.fillL; split
+        · rename_i hk; simp only [Bool.and_eq_true] at hk; exact .inr (.inr ⟨hk.1, rfl⟩)
+        · exact .inr (.inl rfl)
+    · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 h
+      refine .inr ⟨b, hr ?_, ?_⟩
+      · rcases List.mem_append.1 hb with hb | hb
+        · split at hb
+          · cases hb
+          · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hb; exact Den.rows_reach (List.mem_filter.1 hx).1
+        · exact Den.mem_reach.2 (.inr (.inl hb))
+      · unfold Den.fillR; split
+        · rename_i hk; simp only [Bool.and_eq_true] at hk; exact .inr ⟨hk.1, rfl⟩
+        · exact .inl rfl
+  · rcases List.mem_append.1 h with h | h
+    · rcases List.mem_append.1 h with h | h
+      · rcases List.mem_append.1 h with h | h
+        · obtain ⟨a, ha, h⟩ := List.mem_flatMap.1 h
+          obtain ⟨b, hb, rfl⟩ := List.mem_map.1 h
+          exact .inl ⟨a, hl ha, .inl ⟨b, hr hb, rfl⟩⟩
+        · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 h; exact .inl ⟨a, hl ha, .inr (.inl rfl)⟩
+      · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 h; exact .inr ⟨b, hr hb, .inl rfl⟩
+    · rcases List.mem_append.1 h with h | h
+      · split at h
+        · rename_i hk; obtain ⟨a, ha, rfl⟩ := List.mem_map.1 h; exact .inl ⟨a, hl ha, .inr (.inr ⟨hk, rfl⟩)⟩
+        · cases h
+      · split at h
+        · rename_i hk; obtain ⟨b, hb, rfl⟩ := List.mem_map.1 h; exact .inr ⟨b, hr hb, .inr ⟨hk, rfl⟩⟩
+        · cases h
+
 namespace Closure
 
 /-- **What is left to show, table by table.** The query of a table meets its risks; and for the rows it
