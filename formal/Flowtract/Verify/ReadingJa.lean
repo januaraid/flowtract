@@ -22,7 +22,7 @@ def settingTexts : List (String × String) :=
      "パイプラインを実行するアカウントが、マスクされていない値を読めること。列のポリシータグが変えるのは、ほかの問い合わせに見える値であり、保存される行ではない。"),
     ("The account that runs the pipeline may use the encryption key.",
      "パイプラインを実行するアカウントが、暗号鍵を使えること。"),
-    ("Every query that reads this table filters on the partitioning column alone, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails.",
+    ("Every query that reads this table has a condition that refers to the partitioning column only, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails.",
      "この表を読むどの問い合わせも、パーティションの列だけによる条件で絞り込んでいること。表自身の増分のクエリ、表を更新する文、その前後に送る SQL も含む。この条件の無い問い合わせは失敗する。"),
     ("An existing table of this name has the same partitioning as declared here: BigQuery refuses to replace a table by one with another partitioning, and the run fails.",
      "同じ名前の表が既に在るなら、そのパーティションの分け方が、ここでの宣言と同じであること。分け方の違う表への置き換えは BigQuery が断り、実行は失敗する。"),
@@ -81,7 +81,7 @@ def settingTexts : List (String × String) :=
 def warningTexts : List (String × String) :=
   [ ("The queries of the verified nodes that read this table filter on the partitioning column. Every other query that reads it has to do so as well; without such a filter it fails. For BigQuery this includes a query on a view or a materialized view that reads this table.",
      "検証の対象のノードがこの表を読む問い合わせは、どれも、パーティションの列で絞り込んでいる。ほかにこの表を読む問い合わせも、すべてそうしていること。この条件の無い問い合わせは失敗する。このテーブルを読むビューやマテリアライズドビューへの問い合わせにも、BigQuery は同じ条件を求める。"),
-    ("The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view.",
+    ("The table that is read requires a partition filter. Where the SQL of this node reads it, it has a condition that refers to the partitioning column only; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view.",
      "読まれる表は、パーティションの絞り込みを要求する。このノードの SQL がその表を読むところでは、パーティションの列だけによる条件で絞り込んでいること。そうでないと問い合わせは失敗する。絞り込まずに読む論理ビューは、絞り込みを、そのビューを読むすべての問い合わせに任せている。"),
     ("The document has the structure the reading rules know (every key classified), but this Dataform core version is not the examined one (3.2.1). To be confirmed outside Flowtract: this version writes the compile result with the same meaning and runs the same statements as the examined version.",
      "文書の構造は、読み取りの規則が知っているものである（どのキーも分類済み）。ただし、この Dataform core の版は、調べた版（3.2.1）ではない。Flowtract の外で確認すること：この版が、コンパイル結果を同じ意味で書き、調べた版と同じ文を実行すること。"),

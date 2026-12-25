@@ -415,7 +415,7 @@ example : ["[('2024-01-01', '1st campaign'), ('2024-02-01', '10%')]", "('2024-01
   decide +kernel
 
 /-- What stands in several strings, or behind an escape. -/
-example : ["TIMESTAMP '2045-01-01 00:00:00 ' 'America/New_York'", "TIMESTAMP '1950-01-0' -- first\n '1 00:00:00 Asia/Tokyo'", "'2\\x3020-01-01 Factory'",
+example : ["TIMESTAMP '2045-01-01 00:00:00 ' 'America/New_York'", "TIMESTAMP '1950-07-0' -- first\n '1 00:00:00 Asia/Tokyo'", "'2\\x3020-01-01 Factory'",
     "'2020\\x2d01-01 Factory'"].all (!isWritten true ·) := by
   decide +kernel
 

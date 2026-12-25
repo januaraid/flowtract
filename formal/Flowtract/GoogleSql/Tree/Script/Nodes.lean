@@ -172,8 +172,8 @@ def Command.write (may : List String) (s : Names) (version : String → String) 
   let new := ns.1.map (·.name)
   if !c.allowed may s then noScript "statement" ("writes " ++ ", ".intercalate c.writes) "the table of the pipeline, or a temporary one"
   if !c.fits s then noScript "statement" ("changes " ++ ", ".intercalate c.writes) "a table whose columns are known, with their types"
-  if !c'.sound then noScript "statement" "a shape that is not known" "one expression for every column, on the columns of the statement"
-  if !(c.only (s.reads new) && s.reads new Core.workName && s.now Core.workName == Core.workName) then noScript "statement" "reads a table that was dropped, or a name used here" "a table"
+  if !c'.sound then noScript "statement" "has a shape that is not known" "one expression for every column, on the columns of the statement"
+  if !(c.only (s.reads new) && s.reads new Core.workName && s.now Core.workName == Core.workName) then noScript "statement" "reads a table that was dropped, or a name used here" "a table that is there"
   if !(decide new.Nodup && decide vers.Nodup && decide c.writes.Nodup && new.all (!s.used.contains ·) && vers.all new.contains) then noScript "name" (", ".intercalate new) "unused names"
   .ok (ns.1, ns.2, s.after c vers new)
 

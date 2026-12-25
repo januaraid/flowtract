@@ -1,4 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.VariablesDml
+import Flowtract.GoogleSql.Tree.Script.VariablesWith
+import Flowtract.GoogleSql.Tree.Equal
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.VariablesCheck — the check that a statement was rewritten as the theorems say
@@ -14,59 +16,7 @@ open Core (Value Err)
 
 variable {τ : VarTypes} {V : Values}
 
-theorem Typed.some (h : Typed τ V) {n t} (ht : τ n = .some t) : ∃ v, V n = .some (t, v) := by
-  rw [h n] at ht
-  cases hv : V n with
-  | none => simp [hv] at ht
-  | some x => simp only [hv, Option.map_some, Option.some.injEq] at ht; exact ⟨x.2, by rw [← ht]⟩
-
-theorem Typed.none (h : Typed τ V) {n} (ht : τ n = .none) : V n = .none := by
-  rw [h n] at ht; simpa using ht
-
 /-! ## Constants -/
-
-mutual
-/-- 意味: 2 つの定数が同じ書き方であることの検査。 -/
-def Lit.same : Nat → Lit → Lit → Bool
-  | 0, _, _ => false
-  | _ + 1, .null, .null => true
-  | _ + 1, .bool a, .bool b => a = b
-  | _ + 1, .int a, .int b => a = b
-  | _ + 1, .double a, .double b => a = b
-  | _ + 1, .string a, .string b => a = b
-  | _ + 1, .date a, .date b => a = b
-  | _ + 1, .json a, .json b => a = b
-  | _ + 1, .enum a, .enum b => a = b
-  | _ + 1, .encoded a, .encoded b => a = b
-  | n + 1, .range a b, .range c d => Lit.same n a c && Lit.same n b d
-  | n + 1, .array as, .array bs => Lit.sameAll n as bs
-  | n + 1, .struct as, .struct bs => Lit.sameAll n as bs
-  | _ + 1, _, _ => false
-
-def Lit.sameAll : Nat → List Lit → List Lit → Bool
-  | 0, _, _ => false
-  | _ + 1, [], [] => true
-  | n + 1, a :: as, b :: bs => Lit.same n a b && Lit.sameAll n as bs
-  | _ + 1, _, _ => false
-end
-
-mutual
-theorem Lit.same_eq : ∀ (n : Nat) (a b : Lit), Lit.same n a b = true → a = b
-  | 0, _, _, h => by simp [Lit.same] at h
-  | n + 1, a, b, h => by
-    unfold Lit.same at h
-    split at h <;> try (first | contradiction | rfl | (rw [Lit.sameAll_eq _ _ _ h]) | (rw [decide_eq_true_eq] at h; subst h; rfl))
-    rw [Bool.and_eq_true] at h
-    rw [Lit.same_eq _ _ _ h.1, Lit.same_eq _ _ _ h.2]
-
-theorem Lit.sameAll_eq : ∀ (n : Nat) (a b : List Lit), Lit.sameAll n a b = true → a = b
-  | 0, _, _, h => by simp [Lit.sameAll] at h
-  | n + 1, a, b, h => by
-    unfold Lit.sameAll at h
-    split at h <;> simp only [Bool.and_eq_true, Bool.false_eq_true] at h
-    · rfl
-    · rw [Lit.same_eq _ _ _ h.1, Lit.sameAll_eq _ _ _ h.2]
-end
 
 /-- 意味: 2 つの式が、同じ定数であることの検査。 -/
 def Expr.sameLit (n : Nat) : Expr → Expr → Bool
@@ -124,12 +74,6 @@ theorem sameFrame_eq {n : Nat} {a b : Option (String × Bound × Bound)} (h : sa
   · cases h
 
 /-! ## The tables of the variables -/
-
-/-- 意味: 列が、型 `t` の変数のテーブルの列であることの検査。 -/
-def holdsB (c : Col) (t : Ty) : Bool := c.type = heldIn t && (heldIn t).sql?.isSome
-
-theorem holdsB_ok {c t} (h : holdsB c t = true) : Holds c t := by
-  simp only [holdsB, Bool.and_eq_true, decide_eq_true_eq] at h; exact h
 
 /-- 意味: 走査が、変数のテーブル 1 つの走査なら、その列と、変数と、変数の型。 -/
 def heldTable? (τ : VarTypes) : Scan → Option (Col × String × Ty)
@@ -277,7 +221,9 @@ def Expr.readsB (τ : VarTypes) : Nat → HeldCols → Bool → Expr → Expr �
   | n + 1, N, J, .cast t a s, .cast u b q => t = u && s = q && Expr.readsB τ n N J a b
   | n + 1, N, J, .makeStruct t as, .makeStruct u bs => t = u && Exprs.readsB τ n N J as bs
   | n + 1, N, J, .getField t a i, .getField u b k => t = u && i = k && Expr.readsB τ n N J a b
-  | n + 1, N, J, .withExpr t _ _ a, .withExpr u _ _ b => t = u && Expr.readsB τ n N J a b
+  | n + 1, N, J, .withExpr t _ _ a, .withExpr u _ _ b => t = u && (Expr.readsB τ n N J a b || match a with
+    | .subquery _ _ ps none _ => b.joinedB τ N ps && Expr.readsB τ n N J a (b.unjoined N ps)
+    | _ => false)
   | n + 1, N, J, .subquery t k ps none s, .subquery u l qs none q => t = u && k = l && ps = qs && passedB N J ps && Scan.readsB τ n s q
   | n + 1, N, J, .subquery t k ps (some a) s, .subquery u l qs (some b) q =>
     t = u && k = l && ps = qs && passedB N J ps && Expr.readsB τ n N J a b && Scan.readsB τ n s q
@@ -425,7 +371,13 @@ theorem Expr.readsB_sound (hV : Typed τ V) : ∀ (n : Nat) {N J a b}, Expr.read
     · obtain ⟨⟨rfl, rfl⟩, h3⟩ := h; exact .cast (Expr.readsB_sound hV _ h3)
     · obtain ⟨rfl, h3⟩ := h; exact .makeStruct (Exprs.readsB_sound hV _ h3)
     · obtain ⟨⟨rfl, rfl⟩, h3⟩ := h; exact .getField (Expr.readsB_sound hV _ h3)
-    · obtain ⟨rfl, h3⟩ := h; exact .withExpr (Expr.readsB_sound hV _ h3)
+    · obtain ⟨rfl, h3⟩ := h
+      rw [Bool.or_eq_true] at h3
+      rcases h3 with h3 | h3
+      · exact .withExpr (Expr.readsB_sound hV _ h3) .refl
+      · split at h3
+        · rw [Bool.and_eq_true] at h3; exact .withExpr (Expr.readsB_sound hV _ h3.2) (unjoined_into hV h3.1)
+        · cases h3
     · obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, h4⟩, h5⟩ := h; exact .subquery (passedB_ok h4) (Scan.readsB_sound hV _ h5)
     · obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, h4⟩, h5⟩, h6⟩ := h; exact .operand (passedB_ok h4) (Expr.readsB_sound hV _ h5) (Scan.readsB_sound hV _ h6)
     · cases h

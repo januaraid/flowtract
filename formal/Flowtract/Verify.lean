@@ -3,7 +3,7 @@ import Flowtract.Obligation
 import Flowtract.Translate.Delivered
 import Flowtract.GoogleSql.Core.Established
 import Flowtract.GoogleSql.Core.WrittenRun
-import Flowtract.GoogleSql.Core.ClockUse
+import Flowtract.GoogleSql.Core.ViewReads
 import Flowtract.GoogleSql.Core.SeveralTables
 
 /-!

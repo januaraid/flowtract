@@ -48,6 +48,7 @@ open Flowtract.GoogleSql.Tree (DataLimit)
 * `states` — 実行の前の内容を持ち越すテーブル。在るなら期待する列を持つことが、目標の前提になる（`Translate.Delivered.states`）。
 * `statements` — 文について外で確かめることのあるノード（`Translate.Delivered.statementPremises`）。
 * `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`）。
+* `datetime` — 文字列で書いた DATETIME が、オプション `default_time_zone` の影響を受けないことを前提とするか（`Tree.datetimePremise`）。`SET @@time_zone` の後でもありうる。
 * `earlier` — 閉包のどこかで、テーブルを過去の時点の内容で読むか（`Translate.versionPremise`）。 -/
 structure Rests where
   contracts : List Callee
@@ -61,6 +62,7 @@ structure Rests where
   states : List String
   statements : List String
   zone : Bool
+  datetime : Bool
   earlier : Bool
 
 /-- 意味: 変換の結果から取り出す。`cs` はプロジェクトの契約。 -/
@@ -76,6 +78,7 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     states := T.states.map (·.table)
     statements := (T.statementPremises.map (·.1)).eraseDups
     zone := T.readingPremises.contains GoogleSql.Tree.zonePremise
+    datetime := T.readingPremises.contains GoogleSql.Tree.datetimePremise
     earlier := T.readingPremises.contains Translate.versionPremise }
 
 theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.Delivered} {f : Callee} :
@@ -85,7 +88,7 @@ theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.De
 /-- One thing the result about a target rests on. Closed: no constructor carries a text.
 
 意味: 「範囲内」の対象に付ける印。外部契約に頼ること、Flowtract が生成する前提の種類、条件に守られない式があること、データによる上限のある呼び出し、テーブルを読む論理ビューか
-マテリアライズドビューであること、実行の前からあるテーブルの列、既定のタイムゾーン、文について外で確かめること、テーブルを過去の時点の内容で読むこと。 -/
+マテリアライズドビューであること、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、文について外で確かめること、テーブルを過去の時点の内容で読むこと。 -/
 inductive Mark where
   | contract
   | size (k : SizeKind)
@@ -97,13 +100,14 @@ inductive Mark where
   | laterRead
   | state
   | zone
+  | datetime
   | statements
   | earlier
   deriving DecidableEq
 
 namespace Mark
 
-def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .clock, .moment, .session, .unprotected, .limit .jsonText, .limit .jsonValue, .limit .pattern, .laterRead, .state, .zone, .statements, .earlier]
+def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .clock, .moment, .session, .unprotected, .limit .jsonText, .limit .jsonValue, .limit .pattern, .laterRead, .state, .zone, .datetime, .statements, .earlier]
 
 theorem mem_all (m : Mark) : m ∈ all := by
   cases m with
@@ -128,6 +132,7 @@ def name : Mark → String
   | .earlier => "a table read at an earlier point in time"
   | .state => "a table that is there before the run has the columns its SQL makes"
   | .zone => "the default time zone is UTC"
+  | .datetime => "a DATETIME written as text does not follow the option default_time_zone"
   | .statements => "something to confirm outside about single statements"
 
 /-- 意味: 印の説明。どの診断にも同じ文を使う。 -/
@@ -151,6 +156,8 @@ def text : Mark → String
     "A table of the closure keeps its content between the runs (an incremental table, or an operation that makes its table with CREATE TABLE IF NOT EXISTS and writes it). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract."
   | .zone =>
     "A statement of the closure uses, or may use, a TIMESTAMP or the current date or time without naming a time zone. The model computes in UTC there. That neither the project nor the organization sets another default time zone, and that the readers of a view that is the table have the same default, is confirmed outside Flowtract."
+  | .datetime =>
+    "A statement of the closure writes a DATETIME as text. The documentation of the option default_time_zone of a project or an organization names such queries as affected and does not say how; nor does it say that SET @@time_zone ends the effect. The model takes the DATETIME as it is written. That the option is not set where the statements run, and where a view that is the table is read, or that it does not change these values, is confirmed outside Flowtract."
   | .statements =>
     "The conversion states something about single statements that is confirmed outside Flowtract, for example that a GRANT it passes over succeeds, or that a table that is there before the run has no stricter limits than the statements creating it write. flowtract translate lists the sentences (outsidePremises, kind statementSuccess)."
 
@@ -170,6 +177,7 @@ def Rests.marks (r : Rests) : List Mark :=
     | .earlier => r.earlier
     | .state => !r.states.isEmpty
     | .zone => r.zone
+    | .datetime => r.datetime
     | .statements => !r.statements.isEmpty
 
 theorem Rests.contract_marked {r : Rests} {f : Callee} (h : f ∈ r.contracts) : .contract ∈ r.marks :=
@@ -232,6 +240,12 @@ theorem Rests.zone_marked {cs : List Translate.ContractDecl} {T : Translate.Deli
     (h : GoogleSql.Tree.zonePremise ∈ T.readingPremises) : .zone ∈ (Rests.of cs T).marks := by
   refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
   show T.readingPremises.contains GoogleSql.Tree.zonePremise = true
+  exact List.contains_iff_mem.2 h
+
+theorem Rests.datetime_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
+    (h : GoogleSql.Tree.datetimePremise ∈ T.readingPremises) : .datetime ∈ (Rests.of cs T).marks := by
+  refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
+  show T.readingPremises.contains GoogleSql.Tree.datetimePremise = true
   exact List.contains_iff_mem.2 h
 
 theorem Rests.state_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {x : Schema.Table}

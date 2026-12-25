@@ -87,7 +87,7 @@ reading_phrase asLabelRestsOn : "最終テーブルが何に頼るかを集計�
 reading_phrase asLabelPremise : "頼るものの名前を書く項目の名前" := Label.premise
 reading_phrase asDocArr (xs : List Doc) : "出力の配列（要素は{xs}）" := Doc.arr xs
 reading_noun asMark : "何に頼るかの印"
-  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、テーブルを過去の時点の内容で読むこと、文について外で確かめること、のどれか。" := Mark
+  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、テーブルを過去の時点の内容で読むこと、文について外で確かめること、のどれか。" := Mark
 reading_phrase asMarkContract : "外部契約に頼ることを示す印" := Mark.contract
 reading_phrase asMarkSize (k : GoogleSql.Core.SizeKind) : "{k}についての前提に頼ることを示す印" := Mark.size k
 reading_phrase asMarkMoment : "書式を指定した CAST の結果が実行の時点に依りうることを示す印" := Mark.moment
@@ -97,6 +97,7 @@ reading_phrase asMarkLimit (k : GoogleSql.Tree.DataLimit) : "データによる�
 reading_phrase asMarkLaterRead : "テーブルができた後に読む論理ビューかマテリアライズドビューであることを示す印" := Mark.laterRead
 reading_phrase asMarkState : "実行の前からあるテーブルの列に頼ることを示す印" := Mark.state
 reading_phrase asMarkZone : "既定のタイムゾーンが UTC であることに頼ることを示す印" := Mark.zone
+reading_phrase asMarkDatetime : "文字列で書いた DATETIME が、オプション default_time_zone の影響を受けないことに頼ることを示す印" := Mark.datetime
 reading_phrase asMarkStatements : "文について外で確かめることがあると示す印" := Mark.statements
 reading_phrase asDeliveredStates (d : Translate.Delivered) : "{d}の、実行の前の内容を持ち越すテーブルの、期待するスキーマの一覧" := d.states
 reading_phrase asViewReadingPremise : "テーブルを読む論理ビューを、テーブルができた後に読むという前提の文" := Translate.viewReadingPremise
@@ -107,7 +108,7 @@ reading_phrase asMarkName (m : Mark) : "{m}を述べる決まった文" := m.nam
 reading_phrase asAtomMark (m : Mark) : "{m}の決まった文を表す文字列" := Atom.mark m
 reading_phrase asMarkNameFn : "印ごとの決まった文を引く関数" := Mark.name
 reading_noun asRests : "証明が頼ることになるもの"
-  note "変換された対象について、呼び出す契約の相手、生成する前提、条件に守られない式を持つノード、テーブルを読む論理ビューかどうか、実行の前からあるテーブル、文について外で確かめることのあるノード、既定のタイムゾーンに頼るかどうか、テーブルを過去の時点の内容で読むかどうか。" := Rests
+  note "変換された対象について、呼び出す契約の相手、生成する前提、条件に守られない式を持つノード、テーブルを読む論理ビューかどうか、実行の前からあるテーブル、文について外で確かめることのあるノード、既定のタイムゾーンに頼るかどうか、DATETIME を文字列で書いているかどうか、テーブルを過去の時点の内容で読むかどうか。" := Rests
 reading_phrase asRestsOf (cs : List Translate.ContractDecl) (T : Translate.Delivered) : "変換{T}が頼るもの（プロジェクトの契約は{cs}）" := Rests.of cs T
 reading_phrase asRestsContracts (r : Rests) : "{r}の契約の相手の一覧" := r.contracts
 reading_phrase asTargetRests (t : TargetReport) : "{t}の、証明が頼ることになるもの" := t.rests
@@ -277,5 +278,16 @@ reading_phrase asWalkReasons (D : GoogleSql.Tree.Decls) (s : String) (m : Proto.
 reading_phrase asOutputFaults (D : GoogleSql.Tree.Decls) (s : String) (m : Proto.Msg) :
   "解析の答え{m}について、出力の列の名前と型を断る文の一覧（SQL は{s}、宣言は{D}）" := Walk.outputFaults D s m
 reading_names Flowtract.Assess.Walk.understood_listed : "D" => "変換の宣言", "node" => "ノードの名前", "sql" => "SQLの文", "m" => "解析器の答えの木", "l" => "断る理由の一覧", "msg" => "断る文", "x" => "理由"
+
+/-! ## What a contract does not help, statements of other kinds, tables an operation makes -/
+
+reading_phrase asSafeNames (before ts : List GoogleSql.Tree.Token) : "読んだ語が{before}（後ろから）のとき、続く語{ts}の中で、直前に SAFE. の付いた、契約でしか意味を与えられない関数の名前の一覧" := Wanted.safeNames before ts
+reading_phrase asSafeObstacles (p : Part) (s : String) : "{p}の SQL {s}の中で、契約でしか意味を与えられない関数の前に SAFE. を書いた呼び出しによる妨げの一覧" := safeObstacles p s
+reading_phrase asStatementKind (t : String) : "解析器のメッセージ{t}が述べる、対応していない文の種類（述べていなければ値なし）" := Translate.statementKind? t
+reading_phrase asUncontracted (cs : List Translate.ContractDecl) (s : String) : "SQL {s}が呼ぶのに契約{cs}の中に無く、解析器に聞く前に断る関数の一覧" := Translate.uncontracted cs s
+reading_phrase asMakerOf (p : Project) (done : Std.HashMap String NodeReport) (t : String) : "{p}の、診断の済んだ操作{done}の中で、テーブル{t}を作るもの（無ければ値なし）" := makerOf? p done t
+reading_phrase asWrittenElsewhere (n : Adapter.RawNode) (o : Obstacle) : "{o}が、{n}の文がほかのテーブルへ書くことによるものなら、そのとおりに述べ直したもの" := writtenElsewhere n o
+reading_phrase asOwnMaterialization (m : Adapter.Json) (n : Option String) : "{m}の中のマクロ{n}が定める、組み込みのどれでもないマテリアライゼーションの名前（無ければ値なし）" := Adapter.Dbt.ownMaterialization m n
+reading_phrase asMacroPremise (m : Adapter.Json) (n : Option String) : "{m}の中のマクロ{n}について、外で確認すること" := Adapter.Dbt.macroPremise m n
 
 end Flowtract.Words

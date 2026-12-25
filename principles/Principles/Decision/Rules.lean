@@ -238,6 +238,8 @@ def rows : List Row := [
       { key := "limit-ground", effect := .investigate
         applies := .both (.is .addsLimit) (.no .limitGrounded)
         why := "制限の目的と根拠が書かれていない。" }] },
+  { principle := "F-1", number := 5, start := "処理を速くしたり、メモリを減らし", use := .judged
+    why := "結果を使う人か処理があるかは、使い道をたどって分かる。" },
   { principle := "G-1", number := 1, start := "今ある判断原則から 1 通り", use := .byFacts,
     rules := [
       { key := "determined", effect := .delegate

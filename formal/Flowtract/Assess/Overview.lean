@@ -248,6 +248,8 @@ inductive NextStep where
   | compileResults (nodes : List String)
   /-- The columns of these external input tables are not known. -/
   | metadata (tables : List String)
+  /-- The columns of these external input tables are not known, and an operation of the project makes the tables. -/
+  | declareMade (tables : List String)
   /-- Tables the SQL reads without the project declaring them. -/
   | declareSource (nodes : List String)
   | contract (nodes : List String)
@@ -258,13 +260,14 @@ def NextStep.word : NextStep → String
   | .repair _ => "repairProject"
   | .compileResults _ => "addCompileResults"
   | .metadata _ => "getMetadata"
+  | .declareMade _ => "declareMadeTables"
   | .declareSource _ => "declareSource"
   | .contract _ => "declareContract"
   | .unsupported _ => "reportUnsupported"
   | .formalize _ => "canFormalize"
 
 def NextStep.names : NextStep → List String
-  | .repair ns | .compileResults ns | .metadata ns | .declareSource ns | .contract ns | .unsupported ns | .formalize ns => ns
+  | .repair ns | .compileResults ns | .metadata ns | .declareMade ns | .declareSource ns | .contract ns | .unsupported ns | .formalize ns => ns
 
 /-- 意味: 未対応の機能を報告する先と、そこに書いてはならないこと。送るのは利用者であり、許しなく送らないことは `Applicability.Permission.sendOut` が述べる。 -/
 def reportPlace : String :=
@@ -274,7 +277,8 @@ def NextStep.text : NextStep → String
   | .repair _ => "The compiled project has nodes with a defect. Show them to the user; after the repair, compile again. Until then translate and verify refuse the whole project."
   | .compileResults _ => "These incremental models need the other compile results of dbt (--compiled-incremental, --compiled-full-refresh)."
   | .metadata _ => "The columns of these external input tables are not known. The conversion needs them for every declared dependency, and the SQL that reads such a table could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>. This can settle what is not determined yet; a table counted as outside the range has a feature that metadata does not make supported."
-  | .declareSource _ => "The SQL of these nodes reads a table that is neither built nor declared by the project. The details of the node name it; ask the user whether the declaration is missing."
+  | .declareMade _ => "The columns of these external input tables are not known either, but an operation of the project itself makes the tables, so they need not exist yet and metadata of them can be missing or old. Take the columns from the statement that makes the table (the details of the node that reads it name the operation) and declare them in the Lean project; flowtract translate compares the declaration with that statement."
+  | .declareSource _ => "The SQL of these nodes reads or writes a table that is neither built nor declared by the project. The details of the node name it; ask the user whether the declaration is missing."
   | .contract _ => "These nodes call a function or a model whose meaning is not known to Flowtract. Find out with the user what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown). What the SQL shows about each call stands under DETAILS (contractsNeeded in the JSON form); the type of a result is known from it only for a built-in function the analyzer knows."
   | .unsupported _ => "These nodes use a feature this version does not support; the details of each node say which. The user can report it: " ++ reportPlace ++ " Do not rewrite the SQL only to get past it."
   | .formalize _ => "For these final tables requirements can be written now: flowtract init, then flowtract instruct --task formalize. Whether a requirement can be proved is not known yet."
@@ -291,36 +295,56 @@ def Feature.switchedOff : Feature → Bool
 /-- 意味: 未対応の機能として報告するとよい妨げか。止めてあることは、区分は「対応していない機能」のままだが、報告するものには数えない。 -/
 def Obstacle.reportable (o : Obstacle) : Bool := o.cls == .unsupported && !o.feature.switchedOff
 
+/-- 意味: ある操作が、自分のテーブルのほかに作るテーブルか。 -/
+def Result.makes (r : Result) (s : String) : Bool := r.nodes.any fun n => n.parts.any (·.makes.contains s)
+
+/-- 意味: スキーマの分からない外部の入力テーブルのうち、プロジェクトの操作が作るのではないもの。メタデータを求めるのは、これだけである。 -/
+def toFetch {sha : ByteArray → String} (b : Base sha) (r : Result) : List String := (withoutSchema b r).filter fun s => !r.makes s
+
 /-- 意味: 次にできることの一覧。当てはまるものだけを挙げる。未対応の機能も使うノードには、契約を求めない。契約だけでは範囲に入らないからである。 -/
 def nextSteps {sha : ByteArray → String} (b : Base sha) (r : Result) : List NextStep :=
   let matter (ms : List Matter) (o : Obstacle) : Bool := ms.any fun m => o.feature == .matter m
   let unsupported := nodesWhere r (·.cls == .unsupported)
   [NextStep.repair (nodesWhere r fun o => o.cls == .defectiveInput && !matter [.defectiveDependency] o),
     .compileResults (nodesWhere r (matter [.missingCompileResult])),
-    .metadata (withoutSchema b r),
+    .metadata (toFetch b r),
+    .declareMade ((withoutSchema b r).filter r.makes),
     .declareSource (nodesWhere r (matter [.unknownTable])),
     .contract ((nodesWhere r (·.cls == .additionalDefinition)).filter fun n => !unsupported.contains n),
     .unsupported (nodesWhere r (·.reportable)),
     .formalize (((summarised b r).filter (·.classes.contains .inRange)).map (·.name))].filter (!·.names.isEmpty)
 
-/-- 題名: クエリが読むか依存先に宣言されているのに、スキーマの分からない外部の入力テーブルがあれば、そのすべての名前を挙げて、メタデータを求める手順が示される
+/-- 題名: クエリが読むか依存先に宣言されているのに、スキーマの分からない外部の入力テーブルがあれば、そのすべての名前を挙げて、メタデータを求めるか、作る文から宣言する手順が示される
 
-**A missing schema always leads to a next step that names it.**
+**A missing schema always leads to a next step that names it**: to get metadata, or, where an operation of the project makes the table,
+to declare its columns from that statement.
 
 変数:
 * `s` — テーブルの完全な名前。例: `my-project.raw.orders` -/
 theorem missing_schema_asked {sha : ByteArray → String} (b : Base sha) (r : Result) (s : String) :
-    s ∈ withoutSchema b r ↔ ∃ x ∈ nextSteps b r, ∃ ts, x = .metadata ts ∧ s ∈ ts := by
+    s ∈ withoutSchema b r ↔ ∃ x ∈ nextSteps b r, ∃ ts, x = (if r.makes s then .declareMade ts else .metadata ts) ∧ s ∈ ts := by
   constructor
   · intro h
-    refine ⟨.metadata (withoutSchema b r), ?_, _, rfl, h⟩
-    refine List.mem_filter.2 ⟨by simp, ?_⟩
-    have : withoutSchema b r ≠ [] := List.ne_nil_of_mem h
-    simpa [NextStep.names] using this
+    cases hm : r.makes s with
+    | false =>
+      have hs : s ∈ toFetch b r := List.mem_filter.2 ⟨h, by simp [hm]⟩
+      refine ⟨.metadata (toFetch b r), List.mem_filter.2 ⟨by simp, ?_⟩, _, by simp, hs⟩
+      have : toFetch b r ≠ [] := List.ne_nil_of_mem hs
+      simpa [NextStep.names] using this
+    | true =>
+      have hs : s ∈ (withoutSchema b r).filter r.makes := List.mem_filter.2 ⟨h, hm⟩
+      refine ⟨.declareMade ((withoutSchema b r).filter r.makes), List.mem_filter.2 ⟨by simp, ?_⟩, _, by simp, hs⟩
+      have : (withoutSchema b r).filter r.makes ≠ [] := List.ne_nil_of_mem hs
+      simpa only [NextStep.names, Bool.not_eq_true', List.isEmpty_eq_false_iff] using this
   · rintro ⟨x, hx, ts, rfl, hs⟩
     have := (List.mem_filter.1 hx).1
-    simp only [List.mem_cons, reduceCtorEq, NextStep.metadata.injEq, false_or, List.not_mem_nil, or_false] at this
-    exact this ▸ hs
+    cases hm : r.makes s with
+    | false =>
+      simp only [hm, Bool.false_eq_true, ↓reduceIte, List.mem_cons, reduceCtorEq, NextStep.metadata.injEq, false_or, List.not_mem_nil, or_false] at this
+      exact (List.mem_filter.1 (this ▸ hs)).1
+    | true =>
+      simp only [hm, ↓reduceIte, List.mem_cons, reduceCtorEq, NextStep.declareMade.injEq, false_or, List.not_mem_nil, or_false] at this
+      exact (List.mem_filter.1 (this ▸ hs)).1
 
 /-- 題名: 止めてあること以外に未対応の機能が 1 つでもあるノードは、報告できるノードとして挙がる
 
@@ -341,7 +365,8 @@ theorem unsupported_reported {sha : ByteArray → String} (b : Base sha) (r : Re
 
 /-! ## Contracts that could be declared -/
 
-/-- 意味: 外部契約を宣言すれば除けるはずの妨げ 1 つと、契約の案を作るために分かっていること。ノード、妨げ、呼び出し、ノードにほかの妨げもあるか。 -/
+/-- 意味: 外部契約を宣言すれば除けるはずの妨げ 1 つと、契約の案を作るために分かっていること。ノード、妨げ、呼び出し、ノードに、契約が無いことの結果ではない
+ほかの妨げ（`Obstacle.follows`）もあるか。 -/
 structure ContractNeed where
   node : String
   obstacle : Obstacle
@@ -362,10 +387,31 @@ def formsFor (n : NodeReport) (o : Obstacle) : List Wanted :=
   let named := ws.filter fun w => ((Feature.upper o.detail).splitOn (Feature.upper w.function)).length > 1
   if named.isEmpty then ws else named
 
+/-- 意味: ノードに、契約では除けない妨げがあるか。冒頭の件数（`standing`）と同じく、契約が無いことの結果にすぎないもの（`Obstacle.follows`）は数えない。 -/
+def NodeReport.beyondContract (n : NodeReport) : Bool := n.counted.any fun o => o.cls != .additionalDefinition && !o.follows
+
 /-- 意味: 「追加の定義が必要」に区分された、ノードの妨げのすべて。 -/
 def contractsNeeded (r : Result) : List ContractNeed :=
   r.nodes.flatMap fun n => (n.counted.filter (·.cls == .additionalDefinition)).map fun o =>
-    ⟨n.name, o, callsFor n o, if (callsFor n o).isEmpty then formsFor n o else [], n.counted.any (·.cls != .additionalDefinition)⟩
+    ⟨n.name, o, callsFor n o, if (callsFor n o).isEmpty then formsFor n o else [], n.beyondContract⟩
+
+/-- 題名: 契約の候補に「契約では除けない妨げもある」と書かれるノードは、「契約があれば範囲内」に数えられる対象の依存閉包には無い
+
+**The list of contracts and the counts at the top say the same**: a table that is counted as waiting only for a contract has no node
+of which the list says that a contract does not remove its other obstacles.
+
+変数:
+* `t` — 診断の対象
+* `n` — その依存閉包のノードの診断。妨げは、どれも対象の妨げに入っている
+* `h` — その対象が「契約があれば範囲内」に数えられること -/
+theorem beyondContract_counted (t : TargetReport) (n : NodeReport) (hn : ∀ o ∈ n.counted, o ∈ t.obstacles) (h : t.standing = .needsDefinition) :
+    n.beyondContract = false := by
+  unfold NodeReport.beyondContract
+  rw [List.any_eq_false]
+  intro o ho
+  rcases (needs_definition t h).2 o (hn o ho) with hc | ⟨_, hf⟩
+  · simp [hc]
+  · simp [hf]
 
 /-- 題名: 外部契約が要るという妨げは、どのノードのものも、契約の候補の一覧に必ず載る
 
@@ -377,7 +423,7 @@ def contractsNeeded (r : Result) : List ContractNeed :=
 * `o` — その妨げ。例: 契約の無い関数の呼び出し -/
 theorem contract_need_listed (r : Result) (n : NodeReport) (hn : n ∈ r.nodes) (o : Obstacle) (ho : o ∈ n.counted)
     (hc : o.cls = .additionalDefinition) : ∃ x ∈ contractsNeeded r, x.node = n.name ∧ x.obstacle = o := by
-  refine ⟨⟨n.name, o, callsFor n o, if (callsFor n o).isEmpty then formsFor n o else [], n.counted.any (·.cls != .additionalDefinition)⟩, ?_, rfl, rfl⟩
+  refine ⟨⟨n.name, o, callsFor n o, if (callsFor n o).isEmpty then formsFor n o else [], n.beyondContract⟩, ?_, rfl, rfl⟩
   exact List.mem_flatMap.2 ⟨n, hn, List.mem_map.2 ⟨o, List.mem_filter.2 ⟨ho, by simp [hc]⟩, rfl⟩⟩
 
 /-- 意味: 関数の名前が、契約を宣言できる形か（`contractible`）。 -/

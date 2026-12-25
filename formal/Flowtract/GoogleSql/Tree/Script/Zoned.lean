@@ -12,7 +12,7 @@ rewritten before the rules read it:
   `FOR SYSTEM_TIME AS OF` is always written so, because this clause has a default of its own (`pastZone`);
 * `inZone z` writes the zone `z` into every call and every cast that names none and depends on it, and in the place of `@@time_zone`.
 
-What still depends on the default after this (`leftOpen`) is refused: a TIMESTAMP inside FORMAT, a cast of a STRUCT with a TIMESTAMP, an array of constants.
+What still depends on the default after this (`leftOpen`) is refused: a function for which it is not known how it uses the zone, a cast of a STRUCT with a TIMESTAMP, an array of constants.
 With no `SET` before it a statement keeps the short forms, which the model reads in UTC, and the premise `zonePremise` is shown.
 
 A temporary function uses the zone at its call and not the one at its definition (observed; the documents do not say it), so its body is stored without a zone and
@@ -116,19 +116,24 @@ def kindOf (t : Option Msg) : String := match t.map enumsIn with
   | some [k] => k
   | _ => ""
 
-/-- 意味: 組み込みの関数の呼び出し `c` に、最後の引数としてタイムゾーン `z` を加えたもの。知らない項目があれば、そのまま。 -/
+/-- 意味: タイムゾーン `z` での 1950-01-01 の始まり。`TIMESTAMP_BUCKET` が、起点を省いたときに使う時点である。 -/
+def originIn (z : Msg) : Msg :=
+  callMsg zonedText [simpleMsg "STRING", simpleMsg "STRING"] [textMsg "1950-01-01 00:00:00", z] (simpleMsg "TIMESTAMP") false
+
+/-- 意味: 組み込みの関数の呼び出し `c` に、最後の引数としてタイムゾーン `z` を加えたもの。起点を省いた `TIMESTAMP_BUCKET` には、`z` での起点（`originIn`）を加える。
+知らない項目があれば、そのまま。 -/
 def callIn (z : Msg) (c : Msg) : Msg :=
   match c, calledName c with
   | .mk t fs, some (n, _) =>
-    if (zoneForms.lookup n).isSome && callDepends c && fs.all (fun x => ["parent", "function", "signature", "argument_list", "error_mode"].contains x.1) then
+    if ((zoneForms.lookup n).isSome || n == bucketName) && callDepends c && fs.all (fun x => ["parent", "function", "signature", "argument_list", "error_mode"].contains x.1) then
       let text := n == "GoogleSQL:timestamp" && (argumentTypes c).map enumsIn == [["TYPE_STRING"]]
       let field (f : String) : List (String × List Val) := (c.get? f).toList.map (f, ·)
       let sig : List (String × List Val) := match oneMsg c "signature" with
-        | some (.mk u gs) => [("signature", [.msg (.mk u (("argument", (((Msg.mk u gs).get? "argument").getD []) ++ [argumentMsg (simpleMsg "STRING")]) ::
+        | some (.mk u gs) => [("signature", [.msg (.mk u (("argument", (((Msg.mk u gs).get? "argument").getD []) ++ [argumentMsg (simpleMsg (if n = bucketName then "TIMESTAMP" else "STRING"))]) ::
             gs.filter (·.1 != "argument")))])]
         | none => []
       .mk t (field "parent" ++ (if text then [("function", [.msg (.mk "googlesql.FunctionRefProto" [("name", [.str zonedText])])])] else field "function") ++ sig ++
-        [("argument_list", ((c.get? "argument_list").getD []) ++ [.msg z])] ++ field "error_mode")
+        [("argument_list", ((c.get? "argument_list").getD []) ++ [.msg (if n = bucketName then originIn z else z)])] ++ field "error_mode")
     else c
   | _, none => c
 
@@ -306,17 +311,20 @@ theorem inZone_unnoted {sql : String} {m : Msg} (h : zonePremise ∉ environment
   simp only [Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true]
   exact ⟨⟨h1, h2⟩, h3⟩
 
-/-- 題名: タイムゾーンを書き入れた関数の呼び出しでは、それが最後の引数になり、ほかの引数は変わらない
+/-- 題名: タイムゾーンを書き入れた関数の呼び出しでは、それか、それでの 1950-01-01 の始まりが最後の引数になり、ほかの引数は変わらない
 
 変数:
 * `z` — 書き入れるタイムゾーンの式
 * `c` — 関数の呼び出し -/
-theorem callIn_last (z c : Msg) : callIn z c = c ∨ (callIn z c).get? "argument_list" = some (((c.get? "argument_list").getD []) ++ [.msg z]) := by
+theorem callIn_last (z c : Msg) : callIn z c = c ∨ ∃ x, (x = z ∨ x = originIn z) ∧ (callIn z c).get? "argument_list" = some (((c.get? "argument_list").getD []) ++ [.msg x]) := by
   unfold callIn
   split
-  · dsimp only
+  · rename_i t fs n _ _
+    dsimp only
     split
     · right
+      refine ⟨if n = bucketName then originIn z else z, by split <;> simp, ?_⟩
+      generalize (if n = bucketName then originIn z else z) = x
       cases Msg.get? _ "parent" <;> cases Msg.get? _ "error_mode" <;> cases Msg.get? _ "function" <;> (repeat' split) <;>
         simp_all [Msg.get?, Msg.fields, List.lookup_cons]
     · exact .inl rfl

@@ -232,7 +232,7 @@ theorem State.Held.typed {st : State} (h : st.Held τ) : Typed τ (st.values τ)
 
 theorem State.Held.keeps {st : State} (h : st.Held τ) (hw : τ Core.workName = none) (T : Tables) :
     Ctx.Keeps (st.values τ) (.mk (st.tables T) []) (.mk (st.tables T) []) := by
-  refine .mk (fun _ => .mk T []) (by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed, hw]) (fun _ _ _ h => h) (fun n x hx => ?_) nofun nofun
+  refine .mk (fun _ => .mk T []) (by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed, hw]) (fun _ _ _ h => h) (fun n x hx r => ?_) nofun nofun
   have ht : τ n = some x.1 := by rw [h.typed n, hx]; rfl
   obtain ⟨v, hv⟩ := h n _ ht
   have := held_values ht hv
@@ -240,7 +240,7 @@ theorem State.Held.keeps {st : State} (h : st.Held τ) (hw : τ Core.workName = 
   have e : x = (x.1, v) := Option.some.inj this
   simp only [State.tables, hv]
   rw [e]
-  rfl
+  exact Iff.rfl
 
 /-- What is written of a variable's value is a variable's value again. -/
 theorem written_held : ∀ {ts : List Ty} {ss : List SqlType} {vs ws : List Value}, vs.length = ts.length → ts.mapM Ty.sql? = some ss →

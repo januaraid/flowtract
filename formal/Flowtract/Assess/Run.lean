@@ -601,11 +601,12 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       (∀ p ∈ Translate.readingTexts, p ∈ T.readingPremises → .laterRead ∈ t.marks) ∧
       (∀ u ∈ T.states, .state ∈ t.marks) ∧
       (GoogleSql.Tree.zonePremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
+      (GoogleSql.Tree.datetimePremise ∈ T.readingPremises → .datetime ∈ t.marks) ∧
       (∀ q ∈ T.statementPremises, .statements ∈ t.marks) ∧
       (Translate.versionPremise ∈ T.readingPremises → .earlier ∈ t.marks) := by
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
   refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun hc => ?_, fun x hx q hq => ?_, fun n hn hu => ?_, fun n hn k hk => ?_, fun p hp hv => ?_,
-    fun u hu => ?_, fun hz => ?_, fun q hq => ?_, fun he => ?_⟩
+    fun u hu => ?_, fun hz => ?_, fun hd => ?_, fun q hq => ?_, fun he => ?_⟩
   · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩
     exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
@@ -616,6 +617,7 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
   · rw [TargetReport.marks, hr]; exact Rests.laterRead_marked hp hv
   · rw [TargetReport.marks, hr]; exact Rests.state_marked hu
   · rw [TargetReport.marks, hr]; exact Rests.zone_marked hz
+  · rw [TargetReport.marks, hr]; exact Rests.datetime_marked hd
   · rw [TargetReport.marks, hr]; exact Rests.statements_marked hq
   · rw [TargetReport.marks, hr]; exact Rests.earlier_marked he
 

@@ -87,6 +87,15 @@ def calledNames : List Token → List Token → List String
     (if n = "" || Tokens.notCalls.contains n then [] else [n]) ++ calledNames (.sign '(' :: before) ts
   | before, t :: ts => calledNames (t :: before) ts
 
+/-- 意味: 直前に `SAFE.` の付いた呼び出しのうち、契約でしか意味を与えられない関数の名前（大文字）。`before` は、読んだ語（後ろから）。 -/
+def safeNames : List Token → List Token → List String
+  | _, [] => []
+  | before, .sign '(' :: ts =>
+    (match Feature.after? "SAFE." (GoogleSql.Tree.nameBefore before) with
+    | some n => if contractible n then [n] else []
+    | none => []) ++ safeNames (.sign '(' :: before) ts
+  | before, t :: ts => safeNames (t :: before) ts
+
 /-- 意味: 名前 `n`（大文字）が、文にどう書かれているか。引用符は除き、プロジェクトの名前の中の `-` も含める。見つからなければ `n`。 -/
 def writtenIn (sql : List Char) (n : String) : String :=
   let inName (c : Char) : Bool := c.isAlphanum || c = '_' || c = '.' || c = '-'

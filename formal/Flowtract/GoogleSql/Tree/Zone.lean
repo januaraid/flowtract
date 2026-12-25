@@ -15,8 +15,12 @@ script sets itself with `SET @@time_zone` (`Script.Zoned`). The premise is shown
 * a read of `@@time_zone`;
 * a constant that may have been computed from a text without a zone (`textDepends`).
 
-The test may answer "depends" where nothing does: a function that is missing in `zoneFree` counts as dependent. That each of these lists
-is right is a matter of review, not of proof.
+The test may answer "depends" where nothing does: a function for which `zoneGrounds` states no reason counts as dependent. That the reasons are right is a
+matter of review, not of proof.
+
+A DATETIME has no time zone. The page on the default configuration nevertheless names queries with a DATETIME written as text, and `PARSE_DATETIME`, as affected by the
+option of a project or an organization, without saying how. `SET @@time_zone` was observed to change nothing there. So the option has a premise of its own
+(`datetimePremise`), and a `SET` needs nothing.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -27,10 +31,14 @@ open Flowtract.Proto (Msg Val)
 def zonePremise : String :=
   "Nothing outside the SQL sets another default time zone than UTC: neither the project nor the organization has the option default_time_zone with another zone, and the tool that sends the statements sets none for the job or the session. The SQL uses a TIMESTAMP or the current date or time without naming a time zone, and no SET @@time_zone stands before it in the same script; BigQuery then uses the default, which is UTC unless it is set there."
 
+/-- 意味: 文字列で書いた DATETIME について、外部で確認する前提の文。 -/
+def datetimePremise : String :=
+  "The SQL writes a DATETIME as text (a DATETIME literal, a text converted to a DATETIME, or PARSE_DATETIME), and the formal model reads it as it is written. The documentation of BigQuery on the default configuration names such queries as affected by the option default_time_zone of a project or an organization, without saying how. To be confirmed outside: neither the project the statements run in nor its organization has this option with another zone than UTC."
+
 /-- The premises that concern the whole environment. They are shown once and not per node.
 
 意味: ノードごとではなく、実行環境の全体について 1 回だけ述べる前提の文。 -/
-def environmentPremises : List String := [zonePremise]
+def environmentPremises : List String := [zonePremise, datetimePremise]
 
 mutual
 /-- 意味: 答えの中の、どの深さにあるものも含めた、すべての型の変換。 -/
@@ -64,19 +72,52 @@ def castStamped (c : Msg) : Bool :=
   | some t, some u => (hasTimestamp t || hasTimestamp u) && !(enumsIn t == ["TYPE_TIMESTAMP"] && enumsIn u == ["TYPE_TIMESTAMP"])
   | _, _ => hasTimestamp c
 
-/-- The functions of TIMESTAMP values that no time zone enters. A name that is missing here only shows a premise that is not needed.
+/-- **Why the default time zone does not enter a function of TIMESTAMP values.** A function without a reason here counts as dependent.
 
-意味: TIMESTAMP を扱うが、タイムゾーンによらない関数。JSON への変換は、いつも UTC で書く（公式文書「JSON encodings」）。 -/
-def zoneFree : List String :=
-  ["$equal", "$not_equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal", "$between", "$in", "$in_array", "$is_null",
-    "$is_distinct_from", "$is_not_distinct_from", "$case_no_value", "$case_with_value", "$make_array", "if", "ifnull", "nullif", "coalesce",
-    "count", "min", "max", "any_value", "max_by", "min_by", "array_agg", "least", "greatest", "lag", "lead", "first_value", "last_value", "nth_value",
-    "array_concat_agg", "array_first", "array_last", "array_slice", "approx_count_distinct", "approx_quantiles", "approx_top_count", "percentile_disc", "range_bucket", "error",
-    "unix_seconds", "unix_millis", "unix_micros", "timestamp_seconds", "timestamp_millis", "timestamp_micros",
-    "current_timestamp", "timestamp_add", "timestamp_sub", "timestamp_diff", "timestamp_bucket", "generate_timestamp_array",
-    "array_length", "array_concat", "array_reverse", "$array_at_offset", "$array_at_ordinal", "$safe_array_at_offset", "$safe_array_at_ordinal",
-    "range", "range_contains", "range_overlaps", "range_intersect", "range_start", "range_end", "range_is_start_unbounded", "range_is_end_unbounded",
-    "generate_range_array", "to_json", "to_json_string", "json_object", "json_array"].map ("GoogleSQL:" ++ ·)
+意味: TIMESTAMP を扱う関数の結果が、既定のタイムゾーンによらない理由。
+
+* `sameMoment` — 時点を比べるか、並べるか、数えるか、そのまま渡すだけである
+* `fromEpoch` — 1970-01-01 00:00:00 UTC からの長さと時点とを直すだけか、今の時点を返す
+* `fixedLength` — 決まった長さを足し引きする。TIMESTAMP の関数の DAY は、いつも 24 時間である
+* `writtenInUtc` — いつも UTC で書く（公式文書「JSON encodings」。`FORMAT` は公式の実装 public/types/simple_type.cc）
+* `fails` — 値を返さない
+* `given n` — 省くと既定のタイムゾーンによる引数があり、引数が `n` 個以上なら、それが書かれている -/
+inductive ZoneGround where
+  | sameMoment
+  | fromEpoch
+  | fixedLength
+  | writtenInUtc
+  | fails
+  | given (n : Nat)
+  deriving DecidableEq, Repr
+
+/-- 意味: 理由が、引数が `k` 個の呼び出しに当てはまること。 -/
+def ZoneGround.holds (k : Nat) : ZoneGround → Bool
+  | .given n => decide (n ≤ k)
+  | _ => true
+
+/-- `TIMESTAMP_BUCKET` counts from 1950-01-01 00:00:00 in the default time zone if no origin is given (observed; `reference_impl/function.cc`).
+
+意味: 起点を省くと、既定のタイムゾーンでの 1950-01-01 の始まりから区切る関数。 -/
+def bucketName : String := "GoogleSQL:timestamp_bucket"
+
+/-- 意味: TIMESTAMP を扱うが、既定のタイムゾーンによらない関数と、その理由。 -/
+def zoneGrounds : List (ZoneGround × List String) :=
+  [(.sameMoment, ["$equal", "$not_equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal", "$between", "$in", "$in_array", "$is_null",
+      "$is_distinct_from", "$is_not_distinct_from", "$case_no_value", "$case_with_value", "$make_array", "if", "ifnull", "nullif", "coalesce",
+      "count", "min", "max", "any_value", "max_by", "min_by", "array_agg", "least", "greatest", "lag", "lead", "first_value", "last_value", "nth_value",
+      "array_concat_agg", "array_first", "array_last", "array_slice", "approx_count_distinct", "approx_quantiles", "approx_top_count", "percentile_disc",
+      "range_bucket", "array_length", "array_concat", "array_reverse", "$array_at_offset", "$array_at_ordinal", "$safe_array_at_offset",
+      "$safe_array_at_ordinal", "range", "range_contains", "range_overlaps", "range_intersect", "range_start", "range_end", "range_is_start_unbounded",
+      "range_is_end_unbounded"]),
+    (.fromEpoch, ["unix_seconds", "unix_millis", "unix_micros", "timestamp_seconds", "timestamp_millis", "timestamp_micros", "current_timestamp"]),
+    (.fixedLength, ["timestamp_add", "timestamp_sub", "timestamp_diff", "generate_timestamp_array", "generate_range_array"]),
+    (.writtenInUtc, ["to_json", "to_json_string", "json_object", "json_array", "format"]),
+    (.fails, ["error"]),
+    (.given 3, ["timestamp_bucket"])].map fun g => (g.1, g.2.map ("GoogleSQL:" ++ ·))
+
+/-- 意味: 関数 `n` の、引数が `k` 個の呼び出しに、既定のタイムゾーンによらない理由が述べてあること。 -/
+def zoneFree (n : String) (k : Nat) : Bool := zoneGrounds.any fun g => g.1.holds k && g.2.contains n
 
 /-- 意味: 今の日付や時刻を、タイムゾーンに従って返す関数。引数の型に TIMESTAMP は現れない。 -/
 def zonedNow : List String := ["GoogleSQL:current_date", "GoogleSQL:current_datetime", "GoogleSQL:current_time"]
@@ -125,7 +166,7 @@ def keepsStamp (n : String) (ts : List Msg) : Bool :=
 def callDepends (c : Msg) : Bool :=
   let stamped := (oneMsg c "signature").any hasTimestamp
   match calledName c with
-  | some (n, _) => (zonedNow.contains n || (stamped && !zoneFree.contains n)) && !namesZone n (argumentTypes c) &&
+  | some (n, _) => (zonedNow.contains n || (stamped && !zoneFree n (argumentTypes c).length)) && !namesZone n (argumentTypes c) &&
       !keepsStamp n (argumentTypes c)
   | none => stamped
 
@@ -176,6 +217,21 @@ end
 /-- 意味: 文の答えの、定数のほかのところが、既定のタイムゾーンによりうること。 -/
 def codeDepends (m : Msg) : Bool := (callsOf m).any callDepends || (castsOf m).any castDepends || readsZone m
 
+/-- 意味: 答えの中の定数 `l` が、DATETIME か、`DATETIME` の語を書いた定数であること。 -/
+def literalDatetime (sql : String) (l : Msg) : Bool :=
+  ((oneMsg l "value").bind (oneMsg · "type")).any (fun t => (enumsIn t).contains "TYPE_DATETIME") ||
+    ((placeOf l).bind (textAt sql)).any fun t => ((tokens t.toList.length t.toList).getD []).contains (.word "DATETIME")
+
+/-- 意味: 文が、DATETIME を文字列で書いていること。定数、文字列からの変換、`PARSE_DATETIME`。 -/
+def writesDatetime (sql : String) (m : Msg) : Bool :=
+  (literals m).any (literalDatetime sql) || (callsOf m).any (fun c => (calledName c).any (·.1 = "GoogleSQL:parse_datetime")) ||
+    (castsOf m).any fun c => match (oneMsg c "parent").bind (oneMsg · "type"), (oneMsg c "expr").bind (typeOf 8) with
+      | some t, some u => (enumsIn t).contains "TYPE_DATETIME" && (enumsIn u).contains "TYPE_STRING"
+      | _, _ => (enumsIn c).contains "TYPE_DATETIME"
+
+/-- 意味: 文 1 つのために、文字列で書いた DATETIME について確認する前提の文。 -/
+def datetimeNotes (sql : String) (m : Msg) : List String := if writesDatetime sql m then [datetimePremise] else []
+
 /-! ## Keys of Cloud KMS under `SAFE.`
 
 `SAFE.` gives NULL for the errors that come from the value of the arguments; internal and system errors may still occur (documentation:
@@ -207,7 +263,7 @@ def keyNotes (m : Msg) : List String := if (callsOf m).any usesKeySafely then [k
 
 意味: 文 1 つのために、実行環境について確認する前提の文。 -/
 def environmentNotes (sql : String) (m : Msg) : List String :=
-  (if codeDepends m || (literals m).any (literalDepends sql) then [zonePremise] else []) ++ keyNotes m
+  (if codeDepends m || (literals m).any (literalDepends sql) then [zonePremise] else []) ++ datetimeNotes sql m ++ keyNotes m
 
 /-- 題名: 既定のタイムゾーンの前提が挙がらない文では、どの関数の呼び出しも、型の変換も、定数も、既定のタイムゾーンによりうるものに当たらない
 
@@ -220,12 +276,14 @@ theorem unnoted {sql : String} {m : Msg} (h : zonePremise ∉ environmentNotes s
   have h : (codeDepends m || (literals m).any (literalDepends sql)) = false := by
     cases hc : codeDepends m || (literals m).any (literalDepends sql) with
     | false => rfl
-    | true => unfold environmentNotes at h; rw [hc] at h; exact absurd (List.mem_append_left _ (List.mem_singleton.2 rfl)) h
+    | true => unfold environmentNotes at h; rw [hc] at h; exact absurd (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl))) h
   unfold codeDepends at h
   simp only [Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
 /-! ## Cases -/
+
+example : zoneFree bucketName 2 = false ∧ zoneFree bucketName 3 = true ∧ zoneFree "GoogleSQL:date" 1 = false ∧ zoneFree "GoogleSQL:$equal" 2 = true := by decide +kernel
 
 example : ["TIMESTAMP '2024-01-31 00:00:00+09'", "TIMESTAMP '2024-01-31 00:00:00 UTC'", "'2024-01-31T00:00:00Z'"].all (!textDepends true ·) ∧
     ["TIMESTAMP '2024-01-31'", "'2024-01-31 00:00:00'", "DATE '2024-01-31'", "[TIMESTAMP '2024-01-31 00:00:00+00', '2024-02-01']"].all
