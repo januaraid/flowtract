@@ -113,12 +113,17 @@ theorem Expr.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
     cases h; exact rsim_field (Expr.real hk hG hx hO a h1)
+  | .withExpr t vs a b, _, _, h => by
+    simp only [Expr.conv] at h
+    intro ρ ρ1 r hh hr tail
+    obtain ⟨res, h1, h2⟩ := Expr.real hk hG hx hO b h ρ ρ1 r hh hr tail
+    exact ⟨res, h1, .withExpr h2⟩
   | .subquery t kind ps (some a) s, _, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h
     cases h
-    obtain rfl : kind = "IN" := by simpa using h1
-    exact rsim_in (Expr.real hk hG hx hO a h2) (by simpa using h6) (conv_cols h5) (handed_ok h4 hO) (Scan.real hk hG hx s h5)
+    have hc : Compares kind := Decidable.not_not.1 h1
+    exact rsim_in hc (Expr.real hk hG hx hO a h2) (by simpa using h6) (conv_cols h5) (handed_ok h4 hO) (Scan.real hk hG hx s h5)
   | .subquery t kind ps none s, _, _, h => by
     rcases subquery_ok h with ⟨rfl, ho, ⟨cols, outs⟩, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨rfl, ⟨cols, outs⟩, h1, types, ty, P, c, j, h2, h3, h4, rfl, rfl⟩ | ⟨k, hk', ⟨cols, outs⟩, h1, types, P, h2, h3, rfl, rfl⟩
     · exact rsim_array ho h3 (conv_cols h2) (handed_ok h1 hO) (Scan.real hk hG hx s h2)
@@ -203,13 +208,9 @@ theorem Groups.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.
 
 theorem On.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} :
-    ∀ (on : Option Expr) {e : Core.Expr}, On.conv D W O cur on = .ok e → OnReal (meaning D w node) x o w ρo cur on e
+    ∀ (on : Option Expr) {e : Core.Expr}, On.conv D W O cur on = .ok (e, []) → OnReal (meaning D w node) x o w ρo cur on e
   | none, _, h => by cases h; exact .inl ⟨rfl, rfl⟩
-  | some p, _, h => by
-    simp only [On.conv, bind_ok] at h
-    obtain ⟨⟨e, hs⟩, h1, _, h2, h⟩ := h
-    cases h; cases noHoist_ok h2
-    exact .inr ⟨p, rfl, (Expr.real hk hG hx hO p h1).plain⟩
+  | some p, _, h => .inr ⟨p, rfl, (Expr.real hk hG hx hO p h).plain⟩
 
 theorem Cond.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} {outer : Bool} :
@@ -319,12 +320,24 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
       (fun c hc => by simpa using List.all_eq_true.1 h5 c hc) h6 h
   | .join hd k l r on u, _, h => by
     simp only [Scan.conv, bind_ok, both_ok, bad_else] at h
-    obtain ⟨⟨p, q⟩, ⟨h1, h2⟩, j, h3, h4, c, h5, P0, h6, h⟩ := h
+    obtain ⟨⟨p, q⟩, ⟨h1, h2⟩, j, h3, h4, ⟨c, hs⟩, h5, hj⟩ := h
     have il := Scan.real hk hG hx l h1
     have ir := Scan.real hk hG hx r h2
-    rcases joinOf_ok h3 with ⟨jk, rfl, hj⟩ | ⟨rfl, rfl⟩
-    · exact join_real il ir (conv_cols h1) (conv_cols h2) hj (by simpa using h4) (fun hO => On.real hk hG hx hO on h5) h6 h
-    · exact join_right_real il ir (conv_cols h1) (conv_cols h2) (by simpa using h4) (fun hO => On.real hk hG hx hO on h5) h6 h
+    rcases joinPlan_ok hj with ⟨rfl, P0, h6, h⟩ | ⟨hne, rfl, P1, u', P0, h6, h7, h8, h⟩
+    · rcases joinOf_ok h3 with ⟨jk, rfl, hi⟩ | ⟨rfl, rfl⟩
+      · exact join_real il ir (conv_cols h1) (conv_cols h2) hi (by simpa using h4) (fun hO => On.real hk hG hx hO on h5) h6 h
+      · exact join_right_real il ir (conv_cols h1) (conv_cols h2) (by simpa using h4) (fun hO => On.real hk hG hx hO on h5) h6 h
+    · cases h3
+      match on, h5 with
+      | none, h5 => cases h5; exact absurd rfl hne
+      | some a, h5 =>
+        have e : (pairHead hd l r).cols = p.cols ++ q.cols := by rw [pairHead_cols, conv_cols h1, conv_cols h2]
+        have cross := join_real (h := pairHead hd l r) (u := u) il ir (conv_cols h1) (conv_cols h2) (.inl ⟨rfl, rfl⟩) (by simpa using h4)
+          (fun _ => .inl ⟨rfl, rfl⟩) (by rw [e]; exact h6) h7
+        have := filter_real cross (fun hO => Expr.real hk hG hx hO a (by rw [checked_pick h6 h7]; exact h5)) h8 h
+        exact fun o ρo t hO hr => by
+          obtain ⟨l', t', h9, h10, h11⟩ := this o ρo t hO hr
+          exact ⟨l', t', h9, (join_iff_filter (fun _ => Scan.rows_within l h1) (fun _ => Scan.rows_within r h2)).2 h10, h11⟩
   | .aggregate hd i keys as, _, h => by
     simp only [Scan.conv, bind_ok, bad_else] at h
     obtain ⟨q, h1, ⟨ks, hs⟩, h2, ⟨gs, hs'⟩, h3, h4, P0, h5, h⟩ := h

@@ -77,6 +77,17 @@ theorem orRefuse_within {β : Type} {r r' : ReadRefusal} {x y : Option β} (h : 
   | none => cases hb
   | some a => rw [h a rfl]; exact hb
 
+theorem joinPlan_within (h : Decls.Within D₁ D₂) (o : Outer) (hd : Head) (k : String) (j : Core.JoinKind × Plan × Plan) (c : Core.Expr) :
+    ∀ hs : List Hoist, Keeps (joinPlan D₁ o hd k j c hs) (joinPlan D₂ o hd k j c hs)
+  | [] => by simp only [joinPlan]; exact .bind (.refl _) fun _ => checked_within h _ _
+  | _ :: _ => by
+    simp only [joinPlan]
+    repeat' first
+      | exact .refl _
+      | exact checked_within h _ _
+      | apply Keeps.ite
+      | refine .bind ?_ fun _ => ?_
+
 set_option hygiene false in
 /-- One case: the same steps on both sides, the parts by the statements for them. -/
 local macro "steps" : tactic => `(tactic| repeat' first
@@ -86,6 +97,7 @@ local macro "steps" : tactic => `(tactic| repeat' first
   | with_reducible apply Groups.conv_within h | with_reducible apply Scan.conv_within h | with_reducible apply Scan.sorted_within h | with_reducible apply On.conv_within h | with_reducible apply Input.conv_within h | with_reducible apply Cond.conv_within h
   | with_reducible apply Entries.conv_within h | with_reducible apply Inputs.conv_within h | with_reducible apply TvfArgs.conv_within h
   | with_reducible apply both_within
+  | with_reducible apply joinPlan_within h
   | with_reducible apply Keeps.ite
   | with_reducible refine .bind ?_ fun _ => ?_
   | exact .refl _
@@ -98,11 +110,12 @@ theorem Expr.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (c
   | .cast t a safe => by simp only [Expr.conv]; steps
   | .makeStruct t as => by simp only [Expr.conv]; steps
   | .getField _ a i => by simp only [Expr.conv]; steps
+  | .withExpr _ _ _ b => by simp only [Expr.conv]; exact Expr.conv_within h W o cur b
   | .subquery _ kind ps (some a) s => by simp only [Expr.conv]; steps
   | .subquery t kind ps none s => by
     by_cases hk : kind = "ARRAY"
     · subst hk; simp only [Expr.conv]; steps
-    · rw [Expr.conv.eq_9 _ _ _ _ _ _ _ _ hk, Expr.conv.eq_9 _ _ _ _ _ _ _ _ hk]; steps
+    · rw [Expr.conv.eq_10 _ _ _ _ _ _ _ _ hk, Expr.conv.eq_10 _ _ _ _ _ _ _ _ hk]; steps
 theorem Exprs.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ es : List Expr, Keeps (Exprs.conv D₁ W o cur es) (Exprs.conv D₂ W o cur es)
   | [] => by simp only [Exprs.conv]; exact .refl _
   | a :: as => by simp only [Exprs.conv]; steps

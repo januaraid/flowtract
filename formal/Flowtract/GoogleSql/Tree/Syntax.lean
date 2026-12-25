@@ -224,6 +224,9 @@ inductive Expr where
   /-- A subquery as an expression. `kind` as the analyzer names it (SCALAR, EXISTS, IN, ARRAY). -/
   | subquery (type : Ty) (kind : String) (params : List (Col × Bool)) (input : Option Expr)
       (scan : Scan)
+  /-- `WITH(a AS …, …, result)`: the variables in their order and the result. `body`: the same value written with a subquery (`withBody`);
+  the reader writes it, and it is what is given a meaning and converted. -/
+  | withExpr (type : Ty) (vars : List (Col × Expr)) (result : Expr) (body : Expr)
 /-- 意味: 集約関数の呼び出し。`args` は、グループの行ごとに計算する式の全部で、関数の引数、`HAVING MAX`・`HAVING MIN` の式（`having` があれば
 1 つ）、`ORDER BY` のキーの列の順に並ぶ。`having` は `MAX` か `MIN`。`PIVOT` の意味を述べるところでは `WHERE` で、式の値が TRUE の行だけを読む。
 
@@ -301,6 +304,13 @@ structure Stmt where
   output : List (String × Col)
   scan : Scan
 
+/-- 意味: 解析器では関数の呼び出しでない式を、この木で呼び出しとして書くときの名前。書式を指定した `CAST`（`$cast_format`）、`STRING(L)` と `BYTES(L)`
+への `CAST` の長さの制限（`$type_length`）、`NUMERIC(P, S)` と `BIGNUMERIC(P, S)` への `CAST` の桁数の制限（`$type_digits`）、JSON の欄の参照（`$json_field`）。 -/
+def castFormatName : String := "GoogleSQL:$cast_format"
+def typeLengthName : String := "GoogleSQL:$type_length"
+def typeDigitsName : String := "GoogleSQL:$type_digits"
+def jsonFieldName : String := "GoogleSQL:$json_field"
+
 /-- 意味: 式の型。 -/
 def Expr.type : Expr → Ty
   | .lit t .. => t
@@ -310,6 +320,7 @@ def Expr.type : Expr → Ty
   | .makeStruct t _ => t
   | .getField t .. => t
   | .subquery t .. => t
+  | .withExpr t .. => t
 
 /-- 意味: 走査が上に渡す列。 -/
 def Scan.head : Scan → Head
@@ -328,5 +339,28 @@ where
   showFields : List (String × Ty) → List String
     | [] => []
     | (n, t) :: rest => (if n = "" then t.show else n ++ " " ++ t.show) :: showFields rest
+
+/-- The types of `n` rounds of the arguments that are repeated together. -/
+def rounds (n : Nat) (group : List (Option Ty)) : List (Option Ty) :=
+  (List.replicate n group).flatten
+
+/-- True if the options of the argument say that it can occur any number of times. -/
+def SigArg.repeated (a : SigArg) : Bool :=
+  match a.options with
+  | some o => o.msg.fields.lookup "cardinality" == some [.enum "REPEATED"]
+  | none => false
+
+/-- 意味: シグネチャが述べる、実際の引数の型の並び。続けて並ぶ繰り返しの引数は、組にして繰り返す
+（`CASE WHEN a THEN x WHEN b THEN y` の引数は、条件、値、条件、値の順）。`group` は、組にしている
+途中の引数。 -/
+def expand : List SigArg → (group : List SigArg) → List (Option Ty)
+  | [], g => flush g
+  | a :: as, g =>
+    if a.repeated then expand as (g ++ [a])
+    else flush g ++ rounds a.count.toNat [a.type] ++ expand as []
+where
+  flush : List SigArg → List (Option Ty)
+    | [] => []
+    | g@(a :: _) => rounds a.count.toNat (g.map (·.type))
 
 end Flowtract.GoogleSql.Tree

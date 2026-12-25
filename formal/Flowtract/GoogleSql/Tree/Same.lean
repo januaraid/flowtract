@@ -226,6 +226,15 @@ theorem getField_to (t : Ty) {a a' : Expr} (i : Nat) (h : Expr.To M x o r x' o' 
     cases h1 with
     | getField h1 => obtain ⟨p', h5, h6⟩ := h.apart ⟨p, h1, h2⟩; exact ⟨p', .getField h5, h6⟩
 
+theorem withExpr_to (t : Ty) (vs : List (Col × Expr)) (a : Expr) {b b' : Expr} (h : Expr.To M x o r x' o' r' b b') :
+    Expr.To M x o r x' o' r' (.withExpr t vs a b) (.withExpr t vs a b') := by
+  refine ⟨rfl, rfl, fun hv => ?_, ?_⟩
+  · cases hv with
+    | withExpr h1 => exact .withExpr (h.ev h1)
+  · rintro e ⟨p, h1, h2⟩
+    cases h1 with
+    | withExpr h1 => obtain ⟨p', h5, h6⟩ := h.apart ⟨p, h1, h2⟩; exact ⟨p', .withExpr h5, h6⟩
+
 theorem makeStruct_to (t : Ty) {as as' : List Expr} (h : Each (Expr.To M x o r x' o' r') as as') : Expr.To M x o r x' o' r' (.makeStruct t as) (.makeStruct t as') := by
   refine ⟨rfl, rfl, fun hv => ?_, ?_⟩
   · cases hv with
@@ -275,6 +284,10 @@ theorem cast_same (t : Ty) {a a' : Expr} (s : Bool) (h : Expr.Same M x x' a a') 
 theorem getField_same (t : Ty) {a a' : Expr} (i : Nat) (h : Expr.Same M x x' a a') : Expr.Same M x x' (.getField t a i) (.getField t a' i) :=
   .of_to (fun o r => getField_to t i (h.to o r)) fun o r => getField_to t i (h.symm.to o r)
 
+theorem withExpr_same (t : Ty) (vs : List (Col × Expr)) (a : Expr) {b b' : Expr} (h : Expr.Same M x x' b b') :
+    Expr.Same M x x' (.withExpr t vs a b) (.withExpr t vs a b') :=
+  .of_to (fun o r => withExpr_to t vs a (h.to o r)) fun o r => withExpr_to t vs a (h.symm.to o r)
+
 theorem makeStruct_same (t : Ty) {as as' : List Expr} (h : Each (Expr.Same M x x') as as') : Expr.Same M x x' (.makeStruct t as) (.makeStruct t as') :=
   .of_to (fun o r => makeStruct_to t (same_to h o r)) fun o r => makeStruct_to t (same_to (Each.symm (fun _ _ => Expr.Same.symm) h) o r)
 
@@ -305,14 +318,14 @@ theorem subquery_same (t : Ty) (k : String) (ps : List (Col × Bool)) {i i' : Op
     | arrayMany h1 h2 h3 => cases i' with
       | none => exact .arrayMany h1 ((hs.ev ..).1 h2) h3
       | some _ => exact hi.elim
-    | «in» h0 h1 h2 h3 => cases i' with
-      | some _ => exact .in ((Expr.Same.ev hi ..).1 h0) h1 ((hs.ev ..).1 h2) (hh ▸ h3)
+    | «in» hk h0 h1 h2 h3 => cases i' with
+      | some _ => exact .in hk ((Expr.Same.ev hi ..).1 h0) h1 ((hs.ev ..).1 h2) (hh ▸ h3)
       | none => exact hi.elim
-    | inNone h0 h1 h2 => cases i' with
-      | some _ => exact .inNone ((Expr.Same.ev hi ..).1 h0) h1 ((hs.ev ..).1 h2)
+    | inNone hk h0 h1 h2 => cases i' with
+      | some _ => exact .inNone hk ((Expr.Same.ev hi ..).1 h0) h1 ((hs.ev ..).1 h2)
       | none => exact hi.elim
-    | inErr h0 => cases i' with
-      | some _ => exact .inErr ((Expr.Same.ev hi ..).1 h0)
+    | inErr hk h0 => cases i' with
+      | some _ => exact .inErr hk ((Expr.Same.ev hi ..).1 h0)
       | none => exact hi.elim
     | subErr h1 h2 => exact .subErr h1 ((hs.ev ..).1 h2)
   have key' : ∀ {x x' : Ctx} {i i' : Option Expr} {s s' : Scan}, OptSame (Expr.Same M x x') i i' → Scan.Same M x x' s s' →

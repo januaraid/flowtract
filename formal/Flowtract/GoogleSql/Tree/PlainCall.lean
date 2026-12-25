@@ -22,6 +22,7 @@ theorem each_self {α : Type} {R : α → α → Prop} : ∀ {l : List α}, (∀
 /-- 意味: 関数 `f` の呼び出しが、いつも `op` を計算すること。契約の名前が重ならず、引数に日付の部分を取らない。 -/
 structure Leaf (D : Decls) (f : Fn) (op : Core.Fn) : Prop where
   free : scalarCallee D f = none
+  untyped : typedOf f = none
   eager : f.name ∉ lazyNames
   fixed : freshOf f.name = none
   safe : f.safe = false
@@ -35,19 +36,19 @@ theorem leaf_of {f : Fn} (h : Extern.leaves D.externs f = true) : scalarCallee D
 set_option maxRecDepth 8000 in
 theorem Leaf.same (h : Extern.leaves D.externs (builtin "$is_not_distinct_from") = true) :
     Leaf D (builtin "$is_not_distinct_from") (.lib (.other (.distinct true))) :=
-  ⟨leaf_of h, by decide, by decide +kernel, rfl, by decide +kernel, by rfl⟩
+  ⟨leaf_of h, by rfl, by decide, by decide +kernel, rfl, by decide +kernel, by rfl⟩
 
 set_option maxRecDepth 8000 in
 theorem Leaf.isNull (h : Extern.leaves D.externs (builtin "$is_null") = true) : Leaf D (builtin "$is_null") .isNull :=
-  ⟨leaf_of h, by decide, by decide +kernel, rfl, by decide +kernel, by rfl⟩
+  ⟨leaf_of h, by rfl, by decide, by decide +kernel, rfl, by decide +kernel, by rfl⟩
 
 set_option maxRecDepth 8000 in
 theorem Leaf.less (h : Extern.leaves D.externs (builtin "$less") = true) : Leaf D (builtin "$less") .lt :=
-  ⟨leaf_of h, by decide, by decide +kernel, rfl, by decide +kernel, by rfl⟩
+  ⟨leaf_of h, by rfl, by decide, by decide +kernel, rfl, by decide +kernel, by rfl⟩
 
 set_option maxRecDepth 8000 in
 theorem Leaf.makeArray (h : Extern.leaves D.externs (builtin "$make_array") = true) : Leaf D (builtin "$make_array") (.lib (.arr .make)) :=
-  ⟨leaf_of h, by decide, by decide +kernel, rfl, by decide +kernel, by rfl⟩
+  ⟨leaf_of h, by rfl, by decide, by decide +kernel, rfl, by decide +kernel, by rfl⟩
 
 theorem leaf_ev {f : Fn} {op : Core.Fn} (k : Leaf D f op) {t : Ty} {as : List Expr} {res} (h : Expr.Ev (meaning D w node) x o r (.call f t as) res) :
     (∃ vs, Exprs.Ev (meaning D w node) x o r (valueArgs as) (.ok vs) ∧ res = op.app w.env vs) ∨
@@ -56,7 +57,7 @@ theorem leaf_ev {f : Fn} {op : Core.Fn} (k : Leaf D f op) {t : Ty} {as : List Ex
   | call _ h1 h2 =>
     simp only [meaning, k.free, k.fixed] at h2
     obtain ⟨op', h3, h4⟩ := h2
-    unfold calledOp at h3
+    simp only [calledFor, k.untyped, calledOp] at h3
     obtain ⟨o1, h5, h6⟩ := Option.bind_eq_some_iff.1 h3
     obtain ⟨o2, h7, h8⟩ := Option.bind_eq_some_iff.1 h5
     have hp := mem_partsOf.2 (show (opOf f.name (as.filterMap partOf)).isSome = true by rw [h7]; rfl)
@@ -69,7 +70,7 @@ theorem leaf_ev {f : Fn} {op : Core.Fn} (k : Leaf D f op) {t : Ty} {as : List Ex
     exact .inl ⟨_, h1, h4⟩
   | callErr _ h1 => exact .inr ⟨_, rfl, h1⟩
   | callForm _ _ h2 =>
-    obtain ⟨-, -, op', h3, h4⟩ := h2
+    obtain ⟨-, -, -, op', h3, h4⟩ := h2
     obtain ⟨o2, h7, h8⟩ := Option.bind_eq_some_iff.1 h3
     have hp := mem_partsOf.2 (show (opOf f.name (as.filterMap partOf)).isSome = true by rw [h7]; rfl)
     rw [k.parts, List.mem_singleton] at hp
@@ -88,6 +89,6 @@ theorem leaf_ok {f : Fn} {op : Core.Fn} (k : Leaf D f op) {t : Ty} {as : List Ex
     (h : Exprs.Ev (meaning D w node) x o r (valueArgs as) (.ok vs)) : Expr.Ev (meaning D w node) x o r (.call f t as) (op.app w.env vs) := by
   refine .call k.eager h ?_
   simp only [meaning, k.free, k.fixed, hp]
-  exact ⟨.fn op, by unfold calledOp; rw [k.op, k.safe]; rfl, rfl⟩
+  exact ⟨.fn op, by simp only [calledFor, k.untyped, calledOp]; rw [k.op, k.safe]; rfl, rfl⟩
 
 end Flowtract.GoogleSql.Tree

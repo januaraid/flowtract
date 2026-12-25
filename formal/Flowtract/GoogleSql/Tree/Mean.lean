@@ -59,6 +59,20 @@ theorem called_early {env : Core.Env} {name : String} {parts : List Int} {safe :
   rw [h', Option.bind_some] at h
   cases op' <;> first | exact he.elim | exact Option.some.inj h
 
+theorem calledFor_early {env : Core.Env} {f : Fn} {parts : List Int} {t : Option Core.SqlType} {n : Nat} {op : Op}
+    {rs : List Res} {res : Res} (h : calledFor f parts t n = some op) (he : op.Early env rs res) :
+    typedOf f = none ∧ (opOf f.name parts).bind (·.withSafe f.safe) = some op := by
+  unfold calledFor at h
+  split at h
+  · cases h; unfold castOp at he; split at he <;> exact he.elim
+  · exact ⟨‹_›, early_called h he⟩
+
+theorem called_early_for {env : Core.Env} {f : Fn} {parts : List Int} {t : Option Core.SqlType} {n : Nat} {op op' : Op}
+    {rs : List Res} {res : Res} (h : calledFor f parts t n = some op) (hn : typedOf f = none)
+    (h' : (opOf f.name parts).bind (·.withSafe f.safe) = some op') (he : op'.Early env rs res) : op' = op := by
+  simp only [calledFor, hn] at h
+  exact called_early h h' he
+
 /-- 意味: 宣言した契約と世界 `w` の下での、関数の意味。外部の関数の答えは、`node` の中のどこかの呼び出しの答え。
 呼び出すたびに新しい値を返す関数の答えは、返しうる値のどれか。 -/
 def meaning (D : Decls) (w : World) (node : String) : Meaning where
@@ -66,8 +80,8 @@ def meaning (D : Decls) (w : World) (node : String) : Meaning where
     | some c => ∃ s : Site, s.node = node ∧ res = oneRes (w.ext s c ⟨[], [vs]⟩)
     | none => match freshOf f.name with
       | some g => ∃ v, g.Allows v = true ∧ res = .ok v
-      | none => ∃ op, calledOp f.name parts f.safe t.sql? vs.length = some op ∧ res = op.value w.env vs
-  form f parts rs res := scalarCallee D f = none ∧ freshOf f.name = none ∧ ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ op.Early w.env rs res
+      | none => ∃ op, calledFor f parts t.sql? vs.length = some op ∧ res = op.value w.env vs
+  form f parts rs res := scalarCallee D f = none ∧ freshOf f.name = none ∧ typedOf f = none ∧ ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ op.Early w.env rs res
   cast a t safe v res := if a = t then res = .ok v else ∃ f, castOf a t = some f ∧ res = (castOp safe f).value w.env [v]
   agg f t rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row), s.node = node ∧ match D.extern? f.name f.sig with
     | some c => (AggFn.run w s sh.still rows (.ext c.callee [])).Out res

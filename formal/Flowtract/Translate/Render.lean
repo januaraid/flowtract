@@ -144,6 +144,9 @@ mutual
 def ctorSyn : Ctor → Syn
   | .mk n as => .node n (ctorArgs as)
   | .nat n => .nat n
+  | .str s => .str s
+  | .type t => typeSyn t
+  | .types ts => .list (ts.map typeSyn)
 def ctorArgs : List Ctor → List (String × Syn)
   | [] => []
   | a :: as => ("function", ctorSyn a) :: ctorArgs as
@@ -259,7 +262,7 @@ def relSyn : Rel → Syn
   | .unnest e o q => .node "unnest" [("array", exprSyn e), ("outer", .bool o), ("input", .line (relSyn q))]
   | .union l r => .node "union" [("left", .line (relSyn l)), ("right", .line (relSyn r))]
   | .distinct q => .node "distinct" [("input", .line (relSyn q))]
-  | .limit order n q => .node "limit" [("order", orderSyn order), ("skip", .nat n.skip), ("count", .nat n.count), ("input", .line (relSyn q))]
+  | .limit order n q => .node "limit" [("order", orderSyn order), ("rows", .tuple [("count", .nat n.count), ("skip", .nat n.skip)]), ("input", .line (relSyn q))]
   | .apply k n sub q => .node "apply" [("subquery", .node (match k with | .exists => "exists" | .scalar => "scalar") []), ("inputColumns", .nat n),
       ("query", .line (relSyn sub)), ("input", .line (relSyn q))]
   | .call f consts args q => .node "call" [("callee", calleeSyn f), ("constants", rowSyn consts), ("arguments", .list (exprSyns args)),

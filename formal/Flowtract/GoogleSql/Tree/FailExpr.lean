@@ -18,7 +18,7 @@ theorem apart_error {M : Meaning} {x : Ctx} {o r : Asn} {a p : Expr} (h : Apart 
     Expr.Ev M x o r a (.error e) := by
   induction h with
   | sub | extern _ => exact hp
-  | operand hk _ ih => subst hk; exact .inErr (ih hp)
+  | operand hk _ ih => exact .inErr hk (ih hp)
   | call ha h ih =>
     rename_i f _ _ _ _
     by_cases hf : f.name ∈ lazyNames
@@ -27,6 +27,7 @@ theorem apart_error {M : Meaning} {x : Ctx} {o r : Asn} {a p : Expr} (h : Apart 
   | cast _ ih => exact .castErr (ih hp)
   | makeStruct ha _ ih => exact .makeErr (.err ha (ih hp))
   | getField _ ih => exact .getErr (ih hp)
+  | withExpr _ ih => exact .withExpr (ih hp)
 
 section
 variable (w : World) (G : Core.Reading) (F : String → Row → Prop) (node : String) (ρo : Row)
@@ -243,20 +244,20 @@ theorem over_one {e : Core.Expr} {aggs : List AggCall} {q : Rel} {t : Table} (h 
     (Core.Den.subVal .scalar ⟨t, true, [], [], []⟩).ok = true := by
   obtain ⟨_, _, _, _, _, rfl⟩ := over_runs h; rfl
 
-theorem rfail_in {t : Ty} {ps : List (Col × Bool)} {a : Expr} {e : Core.Expr} {s : Scan} {cols : List (Col × Nat)} {types : List Core.SqlType} {P : Plan}
+theorem rfail_in {t : Ty} {kind : String} (hk : Compares kind) {ps : List (Col × Bool)} {a : Expr} {e : Core.Expr} {s : Scan} {cols : List (Col × Nat)} {types : List Core.SqlType} {P : Plan}
     {hs outs : List Hoist} (ha : RSim M x o w G node ρo cur a e hs) (hf : RFail M x o w G F node ρo cur a hs)
     (hc : Handing o ρo cur (cur.length + hs.length + 1) ps cols outs)
     (h' : RSFail M x w G F node ⟨cols, types⟩ s P) :
-    RFail M x o w G F node ρo cur (.subquery t "IN" ps (some a) s) (hs ++ .value e :: outs ++ [.sub .scalar (inSub (cur.length + hs.length) P.rel)]) := by
+    RFail M x o w G F node ρo cur (.subquery t kind ps (some a) s) (hs ++ .value e :: outs ++ [.sub .scalar (inSub (cur.length + hs.length) P.rel)]) := by
   intro ρ r hh hr
   rw [List.append_assoc] at hh
   rcases hh.split with hh | ⟨ρ1, h01, hh | ⟨v, ⟨_, rfl⟩, hh⟩⟩
   · obtain ⟨p, e, h1, h2⟩ := hf ρ r hh hr
-    exact ⟨p, e, .operand rfl h1, h2⟩
+    exact ⟨p, e, .operand hk h1, h2⟩
   · obtain ⟨res, h1, h2⟩ := ha ρ ρ1 r h01 hr []
     rw [List.append_nil] at h1
     match res, h1, h2 with
-    | .error e, _, h2 => exact ⟨_, e, .sub, .inErr h2⟩
+    | .error e, _, h2 => exact ⟨_, e, .sub, .inErr hk h2⟩
     | .ok _, h1, _ => exact absurd h1.ok.1 (by rw [show (evalAt w.env ρo ρ1 e).ok = false from hh]; exact Bool.false_ne_true)
   obtain ⟨ext, rfl, hx⟩ := h01.ext
   obtain ⟨ρ2, hands, (hh | ⟨t1, h1, h2⟩) | ⟨_, _, hh⟩⟩ := hc.fails (ext := ext ++ [valOf w.env ρo (ρ ++ ext) e]) hr (by simp [hr.1, hx]; omega)

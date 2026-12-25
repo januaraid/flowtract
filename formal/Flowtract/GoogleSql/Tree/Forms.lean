@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Tree.Plain
 import Flowtract.GoogleSql.Tree.Support
 import Flowtract.GoogleSql.Tree.Constant
+import Flowtract.GoogleSql.Tree.WithExpr
 
 /-!
 # Flowtract.GoogleSql.Tree.Forms — which forms of a part of a query are converted
@@ -101,14 +102,16 @@ def forms : List Form :=
    ⟨"INTERSECT DISTINCT", setOp "INTERSECT_DISTINCT"⟩, ⟨"EXCEPT DISTINCT", setOp "EXCEPT_DISTINCT"⟩,
    ⟨"INNER JOIN", join "INNER" (some yes)⟩, ⟨"CROSS JOIN", join "INNER" none⟩, ⟨"LEFT JOIN", join "LEFT" (some yes)⟩,
    ⟨"RIGHT JOIN", join "RIGHT" (some yes)⟩, ⟨"FULL JOIN", join "FULL" (some yes)⟩,
-   ⟨"a subquery in the ON of a JOIN", join "INNER" (some (sub "EXISTS" (.simple "BOOL")))⟩,
+   ⟨"a subquery in the ON of an INNER JOIN", join "INNER" (some (sub "EXISTS" (.simple "BOOL")))⟩,
+   ⟨"a subquery in the ON of an outer JOIN", join "LEFT" (some (sub "EXISTS" (.simple "BOOL")))⟩,
    ⟨"ORDER BY", sorted [by_ x]⟩, ⟨"ORDER BY … DESC", sorted [by_ x true]⟩,
    ⟨"ORDER BY … NULLS LAST, or ORDER BY … DESC NULLS FIRST", sorted [by_ x false "NULLS_LAST"]⟩,
    ⟨"LIMIT", .limit (hd [x]) t (some (num 5)) none⟩,
    ⟨"ORDER BY … LIMIT", .limit (hd [x]) (sorted [by_ x]) (some (num 5)) none⟩,
    ⟨"LIMIT … OFFSET", .limit (hd [x]) t (some (num 5)) (some (num 2))⟩,
    ⟨"a scalar subquery", select [sub "SCALAR" int]⟩, ⟨"EXISTS (SELECT …)", select [sub "EXISTS" (.simple "BOOL")]⟩,
-   ⟨"IN (SELECT …)", select [sub "IN" (.simple "BOOL") (some (.col x false))]⟩,
+   ⟨"WITH(variable AS …, …)", select [.withExpr int [(new 8, num 1)] (.col (new 8) false) (withBody int [(new 8, num 1)] (.col (new 8) false))]⟩,
+   ⟨"= ANY (SELECT …)", select [sub "EQ_ANY" (.simple "BOOL") (some (.col x false))]⟩, ⟨"IN (SELECT …)", select [sub "IN" (.simple "BOOL") (some (.col x false))]⟩,
    ⟨"ARRAY(SELECT …)", select [sub "ARRAY" (.array int)]⟩,
    ⟨"ARRAY(SELECT … ORDER BY …)", select [sub "ARRAY" (.array int) none (.orderBy (hd [u] true) other [by_ u])]⟩,
    ⟨"two subqueries in one SELECT list or condition", select [sub "SCALAR" int, sub "SCALAR" int]⟩,

@@ -482,6 +482,22 @@ def winCall (D : Decls) (f : Fn) (t : Ty) (distinct : Bool) (nulls : String) (is
 /-- The plans of the queries named by WITH. -/
 abbrev Withs := List (String × Plan)
 
+/-- The condition that is always TRUE. -/
+abbrev yesExpr : Core.Expr := .lit .bool (Value.bool true)
+
+/-- The join of two plans. A condition with a subquery or an external call becomes the filter over all pairs of rows; for an outer join it is
+refused. `hs` has to be evaluated before the condition `c`. -/
+def joinPlan (D : Decls) (o : Outer) (h : Head) (kind : String) (j : Core.JoinKind × Plan × Plan) (c : Core.Expr) (hs : List Hoist) : V Plan :=
+  let cols := j.2.1.cols ++ j.2.2.cols
+  let pairs := fun c => Rel.join j.1 j.2.1.cols.length j.2.2.cols.length c j.2.1.rel j.2.2.rel
+  match hs with
+  | [] => do checked D o (← pick (slots cols) h.cols (pairs c))
+  | _ :: _ => do
+    if kind ≠ "INNER" then
+      refuse (.value "ResolvedJoinScan" "expression" "a subquery or an external call in the condition of an outer join" "an expression without one")
+    let q ← checked D o (← pick (slots cols) cols (pairs yesExpr))
+    checked D o (← pick (slots q.cols ++ hs.map fun _ => none) h.cols (.filter c (hoist hs q.cols.length q.rel)))
+
 abbrev noHoist (n : Nat) (hs : List Hoist) (where_ : String) : V Unit :=
   if n = 0 ∧ hs.isEmpty then .ok () else refuse (.value where_ "expression" "a subquery or an external call" "an expression without one")
 
@@ -528,7 +544,7 @@ def joinOf (kind : String) (p q : Plan) : V (Core.JoinKind × Plan × Plan) :=
 
 def subKind (kind : String) : V Core.SubKind :=
   if kind = "SCALAR" then .ok .scalar else if kind = "EXISTS" then .ok .exists
-  else refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY and IN")
+  else refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY, IN and EQ_ANY")
 
 /-- The columns handed to a subquery, with their positions in the row in which it is evaluated. A column of a query two levels out is not
 in that row; it is computed as one more column first, the next of which has the position `n`. -/
@@ -593,7 +609,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
         if as.length ≠ 0 ∨ f.safe ∨ g.type ≠ s then refuse (bareFn f)
         .ok (.col (cur.length + hs.length), hs ++ [.fresh g])
       | none =>
-        let e ← orRefuse (bareFn f) ((calledOp f.name (as.filterMap partOf) f.safe (some s) es.length).bind (·.expr s es))
+        let e ← orRefuse (bareFn f) ((calledFor f (as.filterMap partOf) (some s) es.length).bind (·.expr s es))
         .ok (e, hs)
   | .cast t a safe => do
     let (e, hs) ← a.conv D W o cur
@@ -610,8 +626,9 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
   | .getField _ a i => do
     let (e, hs) ← a.conv D W o cur
     .ok (.call (.field i) [e], hs)
+  | .withExpr _ _ _ b => b.conv D W o cur
   | .subquery _ kind ps (some a) s => do
-    if kind ≠ "IN" then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY and IN")
+    if ¬ Compares kind then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY, IN and EQ_ANY")
     let (e, hs) ← a.conv D W o cur
     let r ← handed o cur (cur.length + hs.length + 1) ps
     let types ← rowTypes (cur ++ hs.map fun _ => none)
@@ -719,8 +736,8 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let lr ← both (l.conv D W o) (r.conv D W o)
     let j ← joinOf kind lr.1 lr.2
     if !separateIds j.2.1.cols j.2.2.cols then bad "ResolvedJoinScan" "both sides have a column of one id"
-    let c ← On.conv D W o (slots (j.2.1.cols ++ j.2.2.cols)) on
-    checked D o (← pick (slots (j.2.1.cols ++ j.2.2.cols)) h.cols (.join j.1 j.2.1.cols.length j.2.2.cols.length c j.2.1.rel j.2.2.rel))
+    let (c, hs) ← On.conv D W o (slots (j.2.1.cols ++ j.2.2.cols)) on
+    joinPlan D o h kind j c hs
   | .aggregate h i keys as => do
     let q ← i.conv D W o
     let (ks, hs) ← Computed.conv D W o (slots q.cols) keys
@@ -827,13 +844,10 @@ def Scan.sorted (D : Decls) (W : Withs) (o : Outer) : Scan → V OrderedPlan
   | .tvf .. =>
     refuse (.value "ResolvedSubqueryExpr" "subquery" "an ordered query of another form" "ORDER BY, with LIMIT and computed columns above it")
 
-/-- The condition of a join. -/
-def On.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Option Expr → V Core.Expr
-  | none => .ok (.lit .bool (Value.bool true))
-  | some e => do
-    let (c, hs) ← e.conv D W o cur
-    noHoist 0 hs "ResolvedJoinScan"
-    .ok c
+/-- The condition of a join, with what has to be evaluated before it. -/
+def On.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Option Expr → V (Core.Expr × List Hoist)
+  | none => .ok (yesExpr, [])
+  | some e => e.conv D W o cur
 
 /-- The rows UNNEST expands; without an input one row without columns. -/
 def Input.conv (D : Decls) (W : Withs) (o : Outer) : Option Scan → V Plan
@@ -891,7 +905,7 @@ end
 def Decls.callReasons (D : Decls) (kind : CallKind) (name : String) (sig : Sig) : List ReadRefusal :=
   if D.externs.any fun e => decide (e.name = name) && e.answers sig then [] else
   let known := match kind with
-    | .scalar => name ∈ lazyNames || ops.any (·.1.1 == name) || (freshOf name).isSome
+    | .scalar => name ∈ lazyNames || ops.any (·.1.1 == name) || (freshOf name).isSome || name == "GoogleSQL:typeof"
     | .aggregate => isAgg name
     | .window => isPos name || isAgg name
     | .table => false

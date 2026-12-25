@@ -136,6 +136,7 @@ def Expr.plain (E : List Extern) : Expr → Expr
   | .cast t a s => .cast t (a.plain E) s
   | .makeStruct t as => .makeStruct t (Exprs.plain E as)
   | .getField t a i => .getField t (a.plain E) i
+  | .withExpr t vs a b => .withExpr t vs a (b.plain E)
   | .subquery t k ps none s => .subquery t k ps none (s.plain E)
   | .subquery t k ps (some a) s => .subquery t k ps (some (a.plain E)) (s.plain E)
 def Exprs.plain (E : List Extern) : List Expr → List Expr

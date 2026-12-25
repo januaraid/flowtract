@@ -508,6 +508,9 @@ def Scan.inputs : Scan → List Scan
 
 variable (M : Meaning)
 
+/-- 意味: `x IN (SELECT …)` と、同じ意味の `x = ANY (SELECT …)` の、解析器での種類の名前。 -/
+abbrev Compares (kind : String) : Prop := kind = "IN" ∨ kind = "EQ_ANY"
+
 /-- **The parts of an expression that are computed apart from it**: its subqueries and its external calls.
 
 意味: 式 `a` の中の、式とは別に計算される部分 `s`。副問い合わせ（`IN` の左の式を含む）と、外部の処理の呼び出し。副問い合わせの
@@ -516,12 +519,13 @@ variable (M : Meaning)
 例: `IF(x = 0, FALSE, DIV(10, x) IN (SELECT y FROM u))` の中の、`DIV(10, x) IN (SELECT y FROM u)`。 -/
 inductive Apart : Expr → Expr → Prop
   | sub {t k ps i s} : Apart (.subquery t k ps i s) (.subquery t k ps i s)
-  | operand {t k ps a s p} : k = "IN" → Apart a p → Apart (.subquery t k ps (some a) s) p
+  | operand {t k ps a s p} : Compares k → Apart a p → Apart (.subquery t k ps (some a) s) p
   | extern {f t as} : M.apart f → Apart (.call f t as) (.call f t as)
   | call {f t as a p} : a ∈ valueArgs as → Apart a p → Apart (.call f t as) p
   | cast {t a s p} : Apart a p → Apart (.cast t a s) p
   | makeStruct {t as a p} : a ∈ as → Apart a p → Apart (.makeStruct t as) p
   | getField {t a i p} : Apart a p → Apart (.getField t a i) p
+  | withExpr {t vs a b p} : Apart b p → Apart (.withExpr t vs a b) p
 
 mutual
 
@@ -582,6 +586,8 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
   | getBad {x o r t a i d} : Expr.Ev x o r a (.ok (some d)) → (∀ xs, d = .struct xs → xs[i]? = none) →
       Expr.Ev x o r (.getField t a i) (.error .typeMismatch)
   | getErr {x o r t a i e} : Expr.Ev x o r a (.error e) → Expr.Ev x o r (.getField t a i) (.error e)
+  /-- `WITH(…)` means the subquery the reader wrote for it (`withBody`). -/
+  | withExpr {x o r t vs a b res} : Expr.Ev x o r b res → Expr.Ev x o r (.withExpr t vs a b) res
   /-- The subquery sees the columns handed to it, and no other of the rows around it. -/
   | exists {x o r t ps s l p} : Params o r ps p → Scan.Ev x p s (.ok l) →
       Expr.Ev x o r (.subquery t "EXISTS" ps none s) (.ok (some (.bool !l.isEmpty)))
@@ -597,14 +603,14 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
   /-- More rows than INT64 can count: a limit of the execution environment, as for the aggregate functions. -/
   | arrayMany {x o r t ps s p l} : Params o r ps p → Scan.Ev x p s (.ok l) → ¬ Core.InInt64 l.length →
       Expr.Ev x o r (.subquery t "ARRAY" ps none s) (.error (.size .length))
-  | in {x o r t ps a s p l v vs} : Expr.Ev x o r a (.ok v) → Params o r ps p → Scan.Ev x p s (.ok l) →
+  | in {x o r t k ps a s p l v vs} : Compares k → Expr.Ev x o r a (.ok v) → Params o r ps p → Scan.Ev x p s (.ok l) →
       l.mapM (Asn.vals · s.head.ids) = some (vs.map fun v => [v]) →
-      Expr.Ev x o r (.subquery t "IN" ps (some a) s) (.ok (inValue v vs))
+      Expr.Ev x o r (.subquery t k ps (some a) s) (.ok (inValue v vs))
   /-- With no row to compare with, the operand need not be evaluated. -/
-  | inNone {x o r t ps a s p e} : Expr.Ev x o r a (.error e) → Params o r ps p → Scan.Ev x p s (.ok []) →
-      Expr.Ev x o r (.subquery t "IN" ps (some a) s) (.ok (some (.bool false)))
-  | inErr {x o r t ps a s e} : Expr.Ev x o r a (.error e) →
-      Expr.Ev x o r (.subquery t "IN" ps (some a) s) (.error e)
+  | inNone {x o r t k ps a s p e} : Compares k → Expr.Ev x o r a (.error e) → Params o r ps p → Scan.Ev x p s (.ok []) →
+      Expr.Ev x o r (.subquery t k ps (some a) s) (.ok (some (.bool false)))
+  | inErr {x o r t k ps a s e} : Compares k → Expr.Ev x o r a (.error e) →
+      Expr.Ev x o r (.subquery t k ps (some a) s) (.error e)
   | subErr {x o r t k ps i s p e} : Params o r ps p → Scan.Ev x p s (.error e) →
       Expr.Ev x o r (.subquery t k ps i s) (.error e)
 

@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Grouping
+import Flowtract.GoogleSql.Tree.WithExpr
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Named
 
@@ -346,29 +347,6 @@ def sigRule : Rule Msg Sig :=
     (Rule.iso (fun (a, r, c, o) => (⟨a, r, c, o⟩ : Sig))
       (fun s => (s.args, s.ret, s.context, s.options)) fun _ => rfl)
 
-/-- The types of `n` rounds of the arguments that are repeated together. -/
-def rounds (n : Nat) (group : List (Option Ty)) : List (Option Ty) :=
-  (List.replicate n group).flatten
-
-/-- True if the options of the argument say that it can occur any number of times. -/
-def SigArg.repeated (a : SigArg) : Bool :=
-  match a.options with
-  | some o => o.msg.fields.lookup "cardinality" == some [.enum "REPEATED"]
-  | none => false
-
-/-- 意味: シグネチャが述べる、実際の引数の型の並び。続けて並ぶ繰り返しの引数は、組にして繰り返す
-（`CASE WHEN a THEN x WHEN b THEN y` の引数は、条件、値、条件、値の順）。`group` は、組にしている
-途中の引数。 -/
-def expand : List SigArg → (group : List SigArg) → List (Option Ty)
-  | [], g => flush g
-  | a :: as, g =>
-    if a.repeated then expand as (g ++ [a])
-    else flush g ++ rounds a.count.toNat [a.type] ++ expand as []
-where
-  flush : List SigArg → List (Option Ty)
-    | [] => []
-    | g@(a :: _) => rounds a.count.toNat (g.map (·.type))
-
 /-- The parts of a call. -/
 abbrev CallData := Ty × (String × Sig) × List Expr × String
 
@@ -671,11 +649,67 @@ end
 def exprTag : Expr → String
   | .lit .. => "resolved_literal_node"
   | .col .. => "resolved_column_ref_node"
-  | .call .. => "resolved_function_call_base_node"
+  | .call f .. =>
+    if f.name = castFormatName ∨ f.name = typeLengthName ∨ f.name = typeDigitsName then "resolved_cast_node"
+    else if f.name = jsonFieldName then "resolved_get_json_field_node"
+    else "resolved_function_call_base_node"
   | .cast .. => "resolved_cast_node"
   | .makeStruct .. => "resolved_make_struct_node"
   | .getField .. => "resolved_get_struct_field_node"
   | .subquery .. => "resolved_subquery_expr_node"
+  | .withExpr .. => "resolved_with_expr_node"
+
+/-- 意味: 解析器では呼び出しでない式を、名前 `name` の呼び出しとして書いたもの。 -/
+def writtenCall (name : String) (t : Ty) (args : List Expr) (safe : Bool) : Expr :=
+  .call ⟨name, ⟨args.map fun a => ⟨"", some a.type, 1, none⟩, ⟨"", some t, 1, none⟩, 0, none⟩, safe⟩ t args
+
+/-- The numbers written with a type: the length of STRING and BYTES, or the precision and the scale of NUMERIC and BIGNUMERIC. -/
+abbrev TypeNumbers := Option Int × Option (Int × Option Int)
+
+def modifiersRule : Rule Msg (Option TypeNumbers) :=
+  (message "TypeModifiersProto"
+    (fMsg? _ "type_parameters" (message "TypeParametersProto"
+      (fMsg? _ "string_type_parameters" (message "StringTypeParametersProto" (fInt _ "max_length")) **
+        fMsg? _ "numeric_type_parameters" (message "NumericTypeParametersProto"
+          (fInt _ "precision" ** (fOpt "NumericTypeParametersProto" "scale").andThen (Rule.opt (vInt "NumericTypeParametersProto" "scale")))))) **
+      fOnly _ "collation" (emptyMsg "CollationProto"))).comp (Rule.iso (·.1) (·, ()) fun _ => rfl)
+
+/-- The parts of a cast. -/
+abbrev CastData := Ty × Expr × Bool × Option Expr × Option Expr × Option TypeNumbers
+
+/-- A number written with a type, as an argument. -/
+def typeNumber (n : Int) : Expr := .lit (.simple "INT64") (.int n) false 0
+
+/-- 意味: 型変換の部品から作る式。書式も型の引数も無ければ、ふつうの `CAST`。型の引数があれば、変換した値に制限を当てはめる呼び出し。 -/
+def castExpr : CastData → V Expr
+  | (t, a, safe, none, none, none) => .ok (.cast t a safe)
+  | (t, a, safe, some f, none, none) => .ok (writtenCall castFormatName t [a, f] safe)
+  | (t, a, safe, some f, some z, none) => .ok (writtenCall castFormatName t [a, f, z] safe)
+  | (t, a, safe, none, none, some (some n, none)) => .ok (writtenCall typeLengthName t [.cast t a safe, typeNumber n] safe)
+  | (t, a, safe, none, none, some (none, some (p, none))) => .ok (writtenCall typeDigitsName t [.cast t a safe, typeNumber p] safe)
+  | (t, a, safe, none, none, some (none, some (p, some s))) =>
+    .ok (writtenCall typeDigitsName t [.cast t a safe, typeNumber p, typeNumber s] safe)
+  | _ => refuse (.inconsistent "ResolvedCastProto" "a time zone without a format, or a format with the parameters of a type")
+
+def castParts : Expr → CastData
+  | .cast t a safe => (t, a, safe, none, none, none)
+  | .call f t as =>
+    if f.name = castFormatName then
+      match as with
+      | [a, m] => (t, a, f.safe, some m, none, none)
+      | [a, m, z] => (t, a, f.safe, some m, some z, none)
+      | _ => default
+    else
+      match as with
+      | [.cast _ a safe, .lit _ (.int n) _ _] =>
+        (t, a, safe, none, none, some (if f.name = typeLengthName then (some n, none) else (none, some (n, none))))
+      | [.cast _ a safe, .lit _ (.int p) _ _, .lit _ (.int s) _ _] => (t, a, safe, none, none, some (none, some (p, some s)))
+      | _ => default
+  | _ => default
+
+theorem castParts_eq (c : CastData) (e : Expr) (h : castExpr c = .ok e) : castParts e = c := by
+  unfold castExpr at h
+  split at h <;> cases h <;> rfl
 
 /-- 意味: 式の種類の表。`e` と `s` は、中にある式と走査の規則。 -/
 def exprArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Expr) :=
@@ -692,11 +726,17 @@ def exprArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Exp
       (fun (f, t, as) => .call f t as)
       (fun | .call f t as => some (f, t, as) | _ => none) (fun _ => rfl),
     arm "resolved_cast_node"
-      (message "ResolvedCastProto"
+      ((message "ResolvedCastProto"
         (fMsg _ "parent" (valueBase env) ** fMsg _ "expr" e ** fBool _ "return_null_on_error" **
-          fOnly _ "type_modifiers" (emptyMsg "TypeModifiersProto")))
-      (fun (t, a, b, _) => .cast t a b)
-      (fun | .cast t a b => some (t, a, b, ()) | _ => none) (fun _ => rfl),
+          fMsg? _ "format" e ** fMsg? _ "time_zone" e **
+          (fDef "ResolvedCastProto" "type_modifiers" (emptyMsg "TypeModifiersProto") rfl rfl).andThen ((vMsg "ResolvedCastProto" "type_modifiers").comp modifiersRule)))
+      |>.comp (Rule.build castExpr castParts castParts_eq))
+      id some (fun _ => rfl),
+    arm "resolved_get_json_field_node"
+      (message "ResolvedGetJsonFieldProto"
+        (fMsg _ "parent" (valueBase env) ** fMsg _ "expr" e ** fStr _ "field_name"))
+      (fun (t, a, n) => writtenCall jsonFieldName t [a, .lit (.simple "STRING") (.string n) false 0] false)
+      (fun | .call _ t [a, .lit _ (.string n) _ _] => some (t, a, n) | _ => none) (fun _ => rfl),
     arm "resolved_make_struct_node"
       (message "ResolvedMakeStructProto"
         (fMsg _ "parent" (valueBase env) ** fMsgs _ "field_list" e))
@@ -708,6 +748,11 @@ def exprArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Exp
           fOnly _ "field_expr_is_positional" (.bool false)))
       (fun (t, a, i, _) => .getField t a i)
       (fun | .getField t a i => some (t, a, i, ()) | _ => none) (fun _ => rfl),
+    arm "resolved_with_expr_node"
+      (message "ResolvedWithExprProto"
+        (fMsg _ "parent" (valueBase env) ** fMsgs _ "assignment_list" (computed Expr.type e) ** fMsg _ "expr" e))
+      (fun (t, vs, a) => .withExpr t vs a (withBody t vs a))
+      (fun | .withExpr t vs a _ => some (t, vs, a) | _ => none) (fun _ => rfl),
     arm "resolved_subquery_expr_node"
       (message "ResolvedSubqueryExprProto"
         (fMsg _ "parent" (valueBase env) ** fEnum _ "subquery_type" **

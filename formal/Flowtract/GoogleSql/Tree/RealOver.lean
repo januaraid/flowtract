@@ -45,11 +45,11 @@ theorem one_values {P : Plan} {l : List Asn} {t : Table} {s : Scan} (hl : P.cols
 theorem runs_gives {rows : List Row} {v : Value} {f : Core.AggFn} (h : f.Runs w node rows v) : f.Gives w node rows v :=
   let ⟨s, sh, h1, _, h3⟩ := h; ⟨s, sh, h1, h3⟩
 
-theorem rsim_in {t : Ty} {ps : List (Col × Bool)} {a : Expr} {e : Core.Expr} {s : Scan} {cols : List (Col × Nat)} {types : List Core.SqlType} {P : Plan}
+theorem rsim_in {t : Ty} {kind : String} (hk : Compares kind) {ps : List (Col × Bool)} {a : Expr} {e : Core.Expr} {s : Scan} {cols : List (Col × Nat)} {types : List Core.SqlType} {P : Plan}
     {hs outs : List Hoist} (ha : RSim M x to w G node ρo cur a e hs) (hl : P.cols.length = 1) (hcols : P.cols = s.head.cols)
     (hc : Handing to ρo cur (cur.length + hs.length + 1) ps cols outs)
     (h : RSSim M x w G node ⟨cols, types⟩ s P) :
-    RSim M x to w G node ρo cur (.subquery t "IN" ps (some a) s) (.col (cur.length + (hs ++ .value e :: outs).length))
+    RSim M x to w G node ρo cur (.subquery t kind ps (some a) s) (.col (cur.length + (hs ++ .value e :: outs).length))
       (hs ++ .value e :: outs ++ [.sub .scalar (inSub (cur.length + hs.length) P.rel)]) := by
   intro ρ _ r hh hr tail
   obtain ⟨ρ2, h0, _, ⟨_, h2, -, rfl⟩, rfl⟩ := hh.split
@@ -73,7 +73,7 @@ theorem rsim_in {t : Ty} {ps : List (Col × Bool)} {a : Expr} {e : Core.Expr} {s
     obtain ⟨res, h11, h12⟩ := ha ρ ρ1 r h01 hr []
     rw [List.append_nil] at h11
     rw [h11.of_ok (h1 ρ1 (.head _) e (.head _))] at h12
-    refine ⟨.ok (inValue (valOf w.env ρo ρ1 e) vs), ?_, .in h12 hp h7 h9⟩
+    refine ⟨.ok (inValue (valOf w.env ρo ρ1 e) vs), ?_, .in hk h12 hp h7 h9⟩
     rw [← h10]
     exact tells_last hr.1 h0 _ tail
 
