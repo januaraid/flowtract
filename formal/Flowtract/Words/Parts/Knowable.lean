@@ -48,12 +48,14 @@ reading_phrase knFilterSettled (ds : List Translate.Done) (w : Adapter.Warning) 
 
 reading_noun knExpirationText : "閉包のテーブルが古さによって消えないという前提の文（宣言した期限に頼る事項を含む）" := Adapter.expirationPremise
 reading_noun knUndeclaredText : "閉包のテーブルが古さによって消えないという前提の文（期限の宣言が無いときのもの）" := Adapter.undeclaredExpirationPremise
+reading_phrase knWarningAbout (w : Adapter.Warning) : "{w}の対象の名前（依存閉包の中か外かが分かれば、それを添えたもの）" := w.about
+reading_phrase knWarningJson (w : Adapter.Warning) : "{w}の種類、対象、確認する文、依存閉包の中か外かの JSON の値" := Translate.warningJson w
 reading_noun knFullRefreshText : "SQL が全件更新の指定に依存しないという前提の文" := Adapter.fullRefreshPremise
 reading_phrase knRefreshMatters (n : Adapter.RawNode) : "{n}の SQL が全件更新の指定に依存しないことを、外で確認しなければならないかどうか"
   note "作り直しが許された増分更新のノードでだけ、要らない。" := n.refreshMatters
 reading_phrase knClosurePremises (r : Adapter.Reading) (ns : List Adapter.RawNode) (b : Bool) : "{r}についての、閉包のノード{ns}に当たる前提の一覧（分割の期限の宣言の有無：{b}）" := Adapter.closurePremises r ns b
 
-reading_names Flowtract.Translate.step_premises_kept : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "p" => "前提の文", "n" => "変換したノード", "raw" => "成果物のノード", "t" => "入力テーブル"
+reading_names Flowtract.Translate.step_premises_kept : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "p" => "前提の文", "ds" => "メッセージの型の表", "cs" => "契約の一覧", "n" => "変換したノード", "raw" => "成果物のノード", "snap" => "読んだ結果の写し取り", "sql" => "解析したSQL", "tables" => "依存先テーブル", "moved" => "更新されたノードの一覧", "t" => "入力テーブル"
 reading_names Flowtract.Translate.Script.Ends.laid : cs => "スクリプトの文の並び", c => "文", cols => "文の結果の列", l => "分割の句の列", x => "作られる列", t => "列の型", ns => "変換後の文の並び", s => "最後の文の後の範囲"
 reading_names Flowtract.Translate.step_filter : sha => "SHA-256の計算", format => "出力の形式", toFile => "ファイルへ書くかどうか", rep => "読み取りの報告", a => "読むノードの名前", t => "絞り込み必須のテーブルの名前", n => "変換したノード", c => "分割の列"
 reading_names Flowtract.GoogleSql.Tree.Scan.pruned_filter : t => "テーブルの名前", p => "分割の列", h => "条件の後の列", g => "テーブルの列", a => "別名", is => "列の位置", e => "条件", c => "絞られる列"

@@ -353,8 +353,8 @@ def fixed : List (String × String) :=
     ("That the compiled SQL is valid in BigQuery does not include that it runs without an error that depends on the input data (an overflow, a failing function call): that is not a premise but the proposition of normal execution, which is proved or reported as not proved in this report, under the stated assumptions and within the formal SQL semantics. Not covered by that proposition and not confirmed by Flowtract: failures the formal semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job).",
      "コンパイルされた SQL が BigQuery で有効であることは、それが入力データに依存するエラー（オーバーフロー、失敗する関数呼び出し）なしに実行されることを含まない。それは前提ではなく正常実行の命題であり、この報告で、明示された前提のもとで、形式的な SQL 意味論の範囲内で、証明されるか、証明されていないと報告される。その命題が覆わず、Flowtract が確認しないもの：形式的な意味論に無い失敗（クォータ、資源の制限、権限、フレームワークやジョブの失敗）。"),
     -- op.statement
-    ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run (variables, target, flags).",
-     "コンパイル済み成果物は、実行されるプロジェクトについての公式 CLI の無改変の出力であり、実行の設定（変数、target、フラグ）でコンパイルされている。"),
+    (Adapter.unmodifiedPremise,
+     "コンパイル済み成果物は、実行されるプロジェクトについての公式 CLI の無改変の出力であり、実行と同じ設定でコンパイルされている（Dataform では、プロジェクトの設定と、コンパイル変数などの上書きのすべて。dbt では、変数、target、フラグ。ただし、--compiled-full-refresh で渡す結果は、全件更新のフラグを付けてコンパイルしたものである）。"),
     -- op.statement
     (Adapter.noInterferencePremise,
      "検証される表の依存閉包の外からの干渉が無いこと。依存閉包の外のアクション、フック、操作、ほかのプロジェクト、手作業の変更のいずれも、依存閉包の表に書き込んだり、それを変えたりしない。プロジェクトの、依存閉包の外のノードがこれらの表に書き込むかどうかを、Flowtract は調べていない。これらの表のどれかに、プロジェクトの外で設定した列のマスキングも、そのような変更に当たる。後の文が、書かれたものと違う値を読むからである。"),
@@ -366,7 +366,7 @@ def fixed : List (String × String) :=
      "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に実行される。失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。"),
     -- op.statement
     (Adapter.undeclaredExpirationPremise,
-     "依存閉包の表とその行が、読まれる間に、古さによって消されることは無い。(1) 期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。(2) パーティションの期限は、入力の表にも、パイプラインが作る表にも無い。表そのものの設定にも無く、新しいパーティション分割テーブルのすべてに付くデータセットの既定の期限にも無い。依存閉包のノードにも、宣言した入力の表にも、期限は書かれておらず、ほかの場所での設定は、コンパイル済み成果物からは分からない。"),
+     "依存閉包の表とその行が、読まれる間に、古さによって消されることは無い。(1) 期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。(2) パーティションの期限は、入力の表にも、パイプラインが作る表にも無い。表そのものの設定にも無く、新しいパーティション分割テーブルのすべてに付くデータセットの既定の期限にも無い。依存閉包のノードにも、依存閉包の入力の表にも、期限は書かれておらず、ほかの場所での設定は、コンパイル済み成果物からは分からない。"),
     -- op.statement
     (Adapter.expirationPremise,
      "依存閉包の表とその行が、読まれる間に、プロジェクトが宣言した行の消失（ノードの設定のパーティションの期限と、入力の表の宣言の expires）のほかに、古さによって消されることは無い。(1) 期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。(2) 宣言に無いパーティションの期限は、入力の表にも、パイプラインが作る表にも無い。表そのものの設定にも無く、新しいパーティション分割テーブルのすべてに付くデータセットの既定の期限にも無い。こうした設定は、コンパイル済み成果物には無い。(3) 宣言されたパーティションの期限を使って、消えうる行を決めるところに限り、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。"),
@@ -405,7 +405,7 @@ def fixed : List (String × String) :=
      "dbt：各コンパイル結果は、オプションが名指す状態でコンパイルされている（--compiled：増分の表は存在しない。--compiled-incremental：それらは存在する。--compiled-full-refresh：全件再作成のフラグ付き）。そして SQL は、コンパイルと実行の間で異なるほかの何物（変数、target、環境、時刻、レンダリング中の問合せの結果）にも依存しない。"),
     -- op.statement
     (Adapter.fullRefreshPremise,
-     "dbt：表、ビュー、作り直さないと宣言されたモデル（full_refresh: false）の SQL は、実行が全件再作成を求めるかどうかに依存しない（flags.FULL_REFRESH はすべてのモデルの本体に届く。形式モデルは、表やビューについては 1 つの問合せを持ち、決して作り直されないモデルについては全件再作成の実行を持たない）。--compiled-full-refresh が無ければ、何も比べられていない。それがあれば、フラグのもとでの 1 つのレンダリングが比べられた。関係するモデルは警告（flag_dependence_not_checked、flag_dependence_one_rendering）で名指される。"),
+     "dbt：表、ビュー、スナップショット、作り直さないと宣言されたモデル（full_refresh: false）の SQL は、実行が全件再作成を求めるかどうかに依存しない（flags.FULL_REFRESH はすべてのモデルの本体に届く。形式モデルは、表やビューについては 1 つの問合せを持ち、スナップショットと、決して作り直されないモデルについては全件再作成の実行を持たない）。--compiled-full-refresh が無ければ、何も比べられていない。それがあれば、フラグのもとでの 1 つのレンダリングが比べられていて、それが違う表やビューは断られる。警告が名指しするのは、何も比べられていないモデル（flag_dependence_not_checked）と、作り直されないモデルのうち 1 つのレンダリングが比べられたもの（flag_dependence_one_rendering）である。スナップショットと、比べられた表やビューには、この 2 つの警告は付かない。"),
     -- reason of a proposition that is not proved
     ("no evidence was given for this proposition",
      "この命題には証拠が与えられていない"),

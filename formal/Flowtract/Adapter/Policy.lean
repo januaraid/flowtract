@@ -557,7 +557,16 @@ structure Warning where
   confirm : String
   /-- 意味: 一つのノードだけについての警告なら、そのノードの名前。成果物の全体についての警告では空。 -/
   node : String := ""
+  /-- 意味: 警告が一つのノードの SQL についてのもので、対象が決まっているときの、そのノードが対象の依存閉包にあるかどうか。そのほかの警告では、値なし。 -/
+  inClosure : Option Bool := none
   deriving DecidableEq, Repr
+
+/-- 意味: 警告の対象の名前。対象の依存閉包にあるかどうかが分かっていれば、それを書き添える。人が読む文に使う。 -/
+def Warning.about (w : Warning) : String :=
+  w.subject ++ match w.inClosure with
+    | none => ""
+    | some true => " (in the dependency closure of the target)"
+    | some false => " (outside the dependency closure of the target)"
 
 /-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
 def filterPremise : String :=

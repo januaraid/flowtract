@@ -412,8 +412,7 @@ def Delivered.toJson (d : Delivered) : Json :=
         d.contracts.map fun c =>
           .obj [("kind", .str "contract"), ("callee", (calleeSyn c.callee).json), ("text", .str (contractStatement d.contractsConstant d.reader c))])),
     ("trustBoundary", strs trustStatements),
-    ("warnings", .arr (d.warnings.map fun w =>
-      .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
+    ("warnings", .arr (d.warnings.map warningJson)),
     ("notAnalysed", .arr (d.notAnalysed.map fun f =>
       .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))]
 
@@ -430,7 +429,7 @@ def leanLines (xs : List String) : String := "[" ++ (if xs.isEmpty then "" else 
 JSON の答えでは `outsidePremises` と `warnings` にある。スキーマと契約についての文は、別に書く。 -/
 def Delivered.toConfirm (d : Delivered) : List String :=
   d.readingPremises ++ d.statementPremises.map (fun p => p.1 ++ ": " ++ p.2) ++ [sqlValidityStatement] ++
-    d.warnings.map fun w => w.subject ++ ": " ++ w.confirm
+    d.warnings.map fun w => w.about ++ ": " ++ w.confirm
 
 /-- 意味: 成功した変換の結果を、形式パッケージを読み込む Lean のモジュールのソースとして書いたもの。対象の名前、外部入力テーブルの宣言、依存の順に
 並べたノードとその実行計画、出力の列の名前、呼び出す外部の処理、変換に関わったものの識別を、名前空間 `Translated` の定義として書く。冒頭の注記は、
@@ -499,7 +498,7 @@ def Delivered.render (d : Delivered) : String :=
 * `d` — 成功した変換の結果
 * `w` — 読み取りの警告 -/
 theorem render_warns (d : Delivered) (w : Adapter.Warning) (h : w ∈ d.warnings) :
-    ∃ before after, d.render = before ++ ("* " ++ commentSafe (w.subject ++ ": " ++ w.confirm) ++ "\n") ++ after := by
+    ∃ before after, d.render = before ++ ("* " ++ commentSafe (w.about ++ ": " ++ w.confirm) ++ "\n") ++ after := by
   have hj : ∀ (l : List String) (x : String), x ∈ l → ∃ a b, String.join l = a ++ x ++ b := by
     intro l x hx
     obtain ⟨u, v, rfl⟩ := List.append_of_mem hx
@@ -509,7 +508,7 @@ theorem render_warns (d : Delivered) (w : Adapter.Warning) (h : w ∈ d.warnings
   have right : ∀ (x u t : String), (∃ a b, t = a ++ x ++ b) → ∃ a b, t ++ u = a ++ x ++ b := by
     rintro x u t ⟨a, b, rfl⟩; exact ⟨a, b ++ u, by simp only [String.append_assoc]⟩
   have here := hj (d.toConfirm.map fun x => "* " ++ commentSafe x ++ "\n") _
-    (List.mem_map_of_mem (List.mem_append_right _ (List.mem_map_of_mem (f := fun w : Adapter.Warning => w.subject ++ ": " ++ w.confirm) h)))
+    (List.mem_map_of_mem (List.mem_append_right _ (List.mem_map_of_mem (f := fun w : Adapter.Warning => w.about ++ ": " ++ w.confirm) h)))
   unfold Delivered.render
   repeat (first | with_reducible exact left _ _ _ here | apply right)
 
