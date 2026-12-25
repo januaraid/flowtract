@@ -400,8 +400,6 @@ theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
   replace h := (withReasons_ok.1 h).2
   split at h
   · cases h
-  split at h
-  · cases h
   · split at h
     · cases h
     · split at h
@@ -413,6 +411,8 @@ theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
           obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
           obtain ⟨os, -, h6⟩ := bind_ok.1 h4
           dsimp only at h6
+          split at h6
+          · cases h6
           have e : y.2 = z.2 := by
             cases h7 : s.rewritten z.2 os.2 os.1 z.1 with
             | false => rw [h7] at h6; cases h6
@@ -475,8 +475,6 @@ theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {
   replace h := (withReasons_ok.1 h).2
   split at h
   · cases h
-  split at h
-  · cases h
   · split at h
     · cases h
     · split at h
@@ -488,6 +486,8 @@ theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {
           obtain ⟨⟨os, x⟩, h3, h4⟩ := bind_ok.1 h1
           obtain ⟨_, -, h6⟩ := bind_ok.1 h4
           dsimp only at h6
+          split at h6
+          · cases h6
           split at h6
           · cases h6
           split at h6
