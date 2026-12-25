@@ -83,8 +83,8 @@ def Op.withSafe : Bool → Op → Option Op
 def calledOp (name : String) (parts : List Int) (safe : Bool) (t : Option SqlType) (n : Nat) : Option Op :=
   ((opOf name parts).bind (·.withSafe safe)).bind (·.at t n)
 
-/-- 意味: 意味が、引数の型によって変わる関数。STRUCT を含む値（欄の名前が要る）や RANGE を渡した JSON の関数と `FORMAT`、種類の違う値を並べた
-`JSON_ARRAY` と `JSON_OBJECT`、`TYPEOF`。および、解析器では関数の呼び出しでない式で、読み取りが、次の名前の呼び出しとして書くもの。
+/-- 意味: 意味が、引数の型によって変わる関数。`FORMAT`（NULL の引数で失敗するかどうかが型による）、STRUCT を含む値（欄の名前が要る）や RANGE を渡した
+JSON の関数、種類の違う値を並べた `JSON_ARRAY` と `JSON_OBJECT`、`TYPEOF`。および、解析器では関数の呼び出しでない式で、読み取りが、次の名前の呼び出しとして書くもの。
 * `$cast_format` — 書式を指定した `CAST`。引数は、値、書式、あればタイムゾーン。
 * `$type_length`、`$type_digits` — `STRING(L)`、`NUMERIC(P, S)` などの引数付きの型への `CAST` の、制限の部分。引数は、変換した値と、その数。
 * `$json_field` — JSON の欄の参照 `j.name`。引数は、JSON と、欄の名前。
@@ -111,7 +111,10 @@ def typedOf (f : Fn) : Option Core.Fn := do
   | "GoogleSQL:to_json_string" => beyond (.json .toJsonString) .toJsonString
   | "GoogleSQL:json_array" => beyond (.json .array) .jsonArray
   | "GoogleSQL:json_object" => beyond (.json .object) .jsonObject
-  | "GoogleSQL:format" => beyond (.text .format) .format
+  | "GoogleSQL:json_set" => beyond (.json .set) .jsonSet
+  | "GoogleSQL:json_array_append" => beyond (.json .arrayAppend) .jsonArrayAppend
+  | "GoogleSQL:json_array_insert" => beyond (.json .arrayInsert) .jsonArrayInsert
+  | "GoogleSQL:format" => typed .format
   | _ => none
 
 /-- 意味: 関数 `f` の、日付や時刻の部分の番号 `parts`、結果の型 `t`、引数の数 `n` での意味。引数の型によって意味の変わる関数では、その関数。 -/

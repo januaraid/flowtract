@@ -135,6 +135,35 @@ def operandsText (cause : Json) : H :=
 /-- The external processing something is about: its function and the model it is given. -/
 def calleeText (f : Json) : String := J.s f "function" ++ if J.has f "model" then "（モデル " ++ J.s f "model" ++ "）" else ""
 
+/-- The tables of a counterexample that keep their content between the runs, each with the case of the run. -/
+def caseTables (ct : Json) : List Json := J.l (J.get ct "case") "tablesThatKeepTheirContent"
+
+/-- Whether the rows listed for a table are its content before the run, and not an input of the run. -/
+def isBefore (ct t : Json) : Bool := (caseTables ct).any fun s => J.s s "table" == J.s t "table"
+
+/-- What the run does with a table that keeps its content. -/
+def caseWord (s : Json) : String :=
+  let present := J.s s "beforeTheRun" == "present"
+  (if J.has s "fullRefresh" then "全件更新で作り直す" else if present then "既に在るテーブルを更新する" else "初回の作成")
+    ++ if present then "" else "（実行の前に、このテーブルは無い）"
+
+/-- The case of the run, and the moments and values of functions a counterexample assumes. -/
+def caseView (ct : Json) : H :=
+  let times := J.l ct "times"
+  let values := J.l (J.get ct "assumedFunctionValues") "values"
+  when (!(caseTables ct).isEmpty) [h5 "実行の種類", el .ul ((caseTables ct).map fun s => el .li [code (J.s s "table"), .text ("　" ++ caseWord s)]) "plain"]
+    ++ when (!times.isEmpty) [h5 "仮定した実行の開始時刻", el .ul (times.map fun d => el .li [code (J.s d "node"), .text (" " ++ J.s d "time")]) "plain"]
+    ++ when (!values.isEmpty) [h5 "仮定した関数の値", el .p ["観測した値ではありません。Flowtract が値を定めていない関数について、分かっていることに合う値を仮定したものです。"],
+      el .ul (values.map fun d => el .li [code (J.s d "text")]) "plain"]
+
+/-- What the run did to the rows of the final table, where the result records it. -/
+def changeView (sr out : Json) : H :=
+  let ch := J.get out "change"
+  let part (rows : List Json) : Node := if rows.isEmpty then el .p ["なし"] else rowsTable (J.l out "columns") (J.l out "columnTypes") rows none
+  when (J.some? ch) (h5 "この実行で変わった行"
+    :: el .div [.text s!"現れた行（ほかに、残った行が {J.n ch "keptRows"} 行）"] "meta" :: part (J.l ch "added")
+    :: el .div [.text "無くなった行"] "meta" :: part (J.l ch "removed") :: jaText sr (J.s ch "text"))
+
 /-- What a counterexample assumes about the run: the day, and the answers of external processing, which nobody observed. -/
 def assumedView (ct : Json) : H :=
   let days := J.l ct "days"
@@ -157,8 +186,10 @@ def assumedFailure (cause : Json) : Bool := J.s (J.get cause "error") "code" == 
 def rowMarked (ct cause : Json) : Bool :=
   (J.l ct "inputs").any fun t => J.s t "table" == J.s cause "sourceTable" && (J.l t "rows").any fun r => rowKey r == rowKey (causeRow cause)
 
-/-- Whether a counterexample assumes something about the run that its input does not fix: an answer of external processing, or a day. -/
+/-- Whether a counterexample assumes something about the run that its input does not fix: an answer of external processing, a day, a
+moment, or the value of a function. -/
 def assumesRun (ct : Json) : Bool := !(J.l (J.get ct "assumedAnswers") "answers").isEmpty || !(J.l ct "days").isEmpty
+  || !(J.l ct "times").isEmpty || !(J.l (J.get ct "assumedFunctionValues") "values").isEmpty
 
 /-- What the confirmed cause of an error in the order of the analyzed query does not say about BigQuery; shown beside the cause. -/
 def orderNote : String := "これは、SQL を解析した結果の順に計算した場合です。HAVING、QUALIFY、LIMIT などが除く行やグループについては、BigQuery がこの計算をせず、エラーにならないことがあります。"
@@ -226,13 +257,13 @@ def Ctx.cxView (c : Ctx) (k : String) (condition : Node) (x sr : Json) (i : Nat)
   let groundTexts := [J.s x "scopeText", J.s (J.get x "realizability") "text", J.s x "reason", J.s x "expected", J.s holds "text"]
   el .div ([el .p [el .b ["反例"], "　形式モデル上の反例で、本番のデータではありません。"] "cxh",
       h5 "違反した条件", el .p [condition], h5 "入力データ"]
-    ++ (J.l ct "inputs").flatMap (fun t => [el .div [code (J.s t "table")] "meta",
+    ++ (J.l ct "inputs").flatMap (fun t => [el .div (code (J.s t "table") :: when (isBefore ct t) [.text "（実行の前の内容）"]) "meta",
         rowsTable (J.l t "columns") (J.l t "columnTypes") (J.l t "rows") (if has && source == J.s t "table" then marked else none)])
-    ++ assumedView ct
+    ++ (caseView ct ++ assumedView ct)
     ++ (if kind == "success" then
           [h5 "出力データ", el .div [code (J.s out "table")] "meta"]
           ++ when (!ds.isEmpty) [el .p ["列の名前は仕様のものです。SQL の出力の列は、次の位置で仕様と違います。"], columnDifferences ds "仕様" "SQL"]
-          ++ [rowsTable (J.l out "columns") (J.l out "columnTypes") (J.l out "rows") none]
+          ++ [rowsTable (J.l out "columns") (J.l out "columnTypes") (J.l out "rows") none] ++ changeView sr out
         else [h5 "実行時エラー", el .p [if known && J.some? error then jaInline sr (J.s error "text")
           else if kind == "failure" then "許される実行の 1 つが失敗し、その実行の結果は書かれません。" else jaInline sr (if J.has out "text" then J.s out "text" else kind)]])
     ++ causeView ct early
@@ -259,7 +290,7 @@ def Ctx.cxView (c : Ctx) (k : String) (condition : Node) (x sr : Json) (i : Nat)
       c.fold (k ++ "/ground") ["確認の根拠"] (fun _ =>
         when (J.some? confirmed) [dl [("確認した定理", [code (J.s confirmed "theorem")]), ("示したこと", [code (J.s confirmed "proves")]),
           ("確認", [jaInline sr (J.s confirmed "by")])]]
-        ++ groundTexts.flatMap (jaText sr) ++ c.originals (k ++ "/ground") sr (detailTexts ++ J.s cause "namesText" :: groundTexts)) "sm"]) "cxb"
+        ++ groundTexts.flatMap (jaText sr) ++ c.originals (k ++ "/ground") sr (detailTexts ++ J.s cause "namesText" :: J.s (J.get out "change") "text" :: groundTexts)) "sm"]) "cxb"
 
 /-- The counterexamples of a saved result that satisfy a test, each with its place in the result. -/
 def counterexamples (sr : Json) (f : Json → Bool) : List (Json × Nat) := (J.l (resOf sr) "counterexamples").zipIdx.filter fun x => f x.1
@@ -337,7 +368,7 @@ structure PremiseRow where
 /-- Where a premise comes from: who has to answer for it. -/
 def originWord : String → String
   | "author" => "要件の作成者" | "inputSchema" => "入力テーブルのスキーマの宣言" | "externalContract" => "外部の処理の契約"
-  | "executionEnvironment" => "実行環境の容量" | _ => "記録なし"
+  | "existingSchema" => "SQL から決まる、既にあるテーブルの列" | "executionEnvironment" => "実行環境の容量" | _ => "記録なし"
 
 /-- Whether a premise of a report is one an author stated, or one whose origin is not recorded: the others have rows of their own. -/
 def authored (p : Json) : Bool := ["author", ""].contains (J.s p "origin")
@@ -386,7 +417,9 @@ def Ctx.schemaRow (c : Ctx) (sr p : Json) : PremiseRow :=
   let t := J.s p "table"
   { places := [(t, whole)], target := J.s sr "target", origin := "inputSchema",
     what := ["宣言したスキーマと一致する", c.fold s!"schema|{J.s sr "target"}|{t}" [s!"期待するカラム（{cs.length}）"] (fun _ =>
-      [columnsTable (cs.map fun x => (J.s x "name", typeWord 32 (J.get x "type"), J.s x "mode"))]) "sm"] }
+      [columnsTable (cs.map fun x => (J.s x "name", typeWord 32 (J.get x "type") ++
+          (if J.s x "collation" = "" then "" else " COLLATE '" ++ J.s x "collation" ++ "'"), J.s x "mode"))]
+        ++ jaText sr (J.s p "text")) "sm"] }
 
 /-- A contract of external processing as something to confirm: the real processing has to do what the project declared. -/
 def Ctx.contractRow (c : Ctx) (sr p : Json) : PremiseRow :=

@@ -38,13 +38,13 @@ def joined (d : Datum) (ds : List Datum) : Except Err Value :=
   | .bytes b => .ok (some (.bytes (List.intercalate b (ds.map fun | .bytes x => x | _ => []))))
   | _ => .error .typeMismatch
 
-/-- 意味: `x` と等しい要素があれば TRUE、無くて NULL の要素があるか `x` が NULL なら NULL、どちらでもなければ FALSE。空の配列では、`x` が NULL でも FALSE。 -/
+/-- The comparison is that of `=`, so a STRUCT is compared field by field.
+
+意味: `x` と等しい（`=` が TRUE になる）要素があれば TRUE、無くて、`=` の結果が NULL になる要素があれば NULL、どちらでもなければ FALSE。空の配列では、
+`x` が NULL でも FALSE。 -/
 def inArray (x : Value) (xs : List Value) : Value :=
-  match x with
-  | none => if xs = [] then some (.bool false) else none
-  | some a =>
-    if xs.any (fun | some b => eqD a b == some true | none => false) then some (.bool true)
-    else if none ∈ xs then none else some (.bool false)
+  if xs.any (fun v => equal? x v == some true) then some (.bool true)
+  else if xs.any (fun v => (equal? x v).isNone) then none else some (.bool false)
 
 /-- 意味: 配列の関数。 -/
 inductive ArrFn where
@@ -71,7 +71,7 @@ def sig : ArrFn → List SqlType → Option SqlType
   | .slice, [.array t, .int64, .int64] => some (.array t)
   | .first, [.array t] | .last, [.array t] => some t
   | .ordinal, [.array t, .int64] => some t
-  | .inArray, [t, .array a] => if t = a ∧ t.comparable = true then some .bool else none
+  | .inArray, [t, .array a] => if t = a ∧ t.equatable = true then some .bool else none
   | _, _ => none
 
 /-- 意味: 引数がどれも NULL でないときの値かエラー。NULL の引数を特別に扱う `make` と `inArray` は、ここには無い。 -/
@@ -356,26 +356,16 @@ instance : Family ArrFn where
 
 /-! ## For proofs, and values the documentation gives -/
 
-/-- 題名: `x IN UNNEST(a)` が TRUE になるのは、`x` が NULL でなく、`x` と等しい要素が配列にあるとき、かつそのときに限る -/
-theorem inArray_true {x : Value} {xs : List Value} :
-    inArray x xs = some (.bool true) ↔ ∃ a b, x = some a ∧ some b ∈ xs ∧ eqD a b = some true := by
+/-- 題名: `x IN UNNEST(a)` が TRUE になるのは、`x` と等しい要素が配列にあるとき、かつそのときに限る -/
+theorem inArray_true {x : Value} {xs : List Value} : inArray x xs = some (.bool true) ↔ ∃ v ∈ xs, equal? x v = some true := by
   unfold inArray
-  cases x with
-  | none => simp only; split <;> simp
-  | some a =>
-    simp only
-    split
-    · rename_i h
-      obtain ⟨v, hv, h⟩ := List.any_eq_true.1 h
-      cases v with
-      | none => cases h
-      | some b => exact ⟨fun _ => ⟨a, b, rfl, hv, by simpa using h⟩, fun _ => rfl⟩
-    · rename_i h
-      refine ⟨fun h' => ?_, ?_⟩
-      · split at h' <;> cases h'
-      · rintro ⟨a', b, e, hb, hab⟩
-        cases e
-        exact absurd (List.any_eq_true.2 ⟨some b, hb, by simpa using hab⟩) h
+  split
+  · rename_i h
+    obtain ⟨v, hv, h⟩ := List.any_eq_true.1 h
+    exact ⟨fun _ => ⟨v, hv, by simpa using h⟩, fun _ => rfl⟩
+  · rename_i h
+    refine ⟨fun h' => ?_, fun ⟨v, hv, e⟩ => absurd (List.any_eq_true.2 ⟨v, hv, by simpa using e⟩) h⟩
+    split at h' <;> cases h'
 
 section Examples
 open ArrFn
@@ -399,6 +389,10 @@ example : app .first [strs ["a", "b"]] = .ok (some (.str "a")) ∧ app .last [st
     app .ordinal [ints [7, 8], some (.int 0)] = .error .outOfRange := ⟨rfl, rfl, rfl, rfl, rfl⟩
 example : app .inArray [some (.int 1), some (.arr [none, some (.int 1)])] = .ok (some (.bool true)) ∧ app .inArray [some (.int 1), ints [2, 3]] = .ok (some (.bool false)) ∧
     app .inArray [some (.int 1), some (.arr [none])] = .ok none ∧ app .inArray [none, ints []] = .ok (some (.bool false)) := ⟨rfl, rfl, rfl, rfl⟩
+-- A STRUCT is compared as `=` does it: `(NULL, 1) IN UNNEST([(NULL, 1)])` is NULL, `(NULL, 2) IN UNNEST([(NULL, 1)])` FALSE.
+example : app .inArray [some (.struct [some (.int 2), some (.int 1)]), some (.arr [some (.struct [some (.int 2), some (.int 1)])])] = .ok (some (.bool true)) ∧
+    app .inArray [some (.struct [none, some (.int 1)]), some (.arr [some (.struct [none, some (.int 1)])])] = .ok none ∧
+    app .inArray [some (.struct [none, some (.int 2)]), some (.arr [some (.struct [none, some (.int 1)])])] = .ok (some (.bool false)) := ⟨rfl, rfl, rfl⟩
 
 end Examples
 

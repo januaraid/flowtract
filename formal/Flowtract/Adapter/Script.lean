@@ -17,7 +17,9 @@ writes the update statement as the tool does (`UpdateStatement.jobs`).
   of the other kind before a creation. (3) With a schema change policy other than "ignore" the
   tools first compare the columns of the query with those of the existing table. The texts are
   those sent when the two agree, which is a stated premise of the reading; for Dataform they are
-  the statements inside its script without the comparison and without `EXECUTE IMMEDIATE`.
+  the statements inside its script without the comparison and without `EXECUTE IMMEDIATE`. A
+  statement sent through it sees no variable of the script but those it is given: an update that
+  reads another one is refused (`RawNode.dynamicSource`, `Translate.Script.leaks`).
 * **Names of intermediate tables** contain a random or time dependent part; the caller gives one.
 * That the tools send these texts is a trust boundary. They were read in the sources of Dataform
   3.2.1 and of dbt-core 1.12.8 with dbt-bigquery 1.12.5. For the update methods, the schema change
@@ -223,7 +225,7 @@ structure DataformUpdate where
   /-- 意味: 更新先を絞る追加の条件（`incrementalPredicates`）。空白だけのものは送られない。 -/
   predicates : List String := []
   /-- 意味: 列の違いを確かめてから更新するか（`onSchemaChange` が `IGNORE` 以外）。真のとき、クエリの
-  結果をいったん中間テーブルに置く。 -/
+  結果をいったん中間テーブルに置き、既存のテーブルを変える文を `EXECUTE IMMEDIATE` で実行する。 -/
   compared : Bool := false
   deriving DecidableEq, Repr
 

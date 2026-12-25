@@ -90,7 +90,10 @@ and whether the column is never NULL. -/
 def modelRowLine (t : Schema.Table) : String :=
   let kept := (modelColumns t).zipIdx.map fun (c, k) =>
     toString k ++ " `" ++ c.1.name ++ "` " ++ c.2.text ++
-      (if c.1.mode == .required then " (REQUIRED: not NULL)" else if c.1.mode == .repeated then " (REPEATED: not NULL, no NULL element)" else "")
+      (if c.1.mode == .required then " (REQUIRED: not NULL)" else if c.1.mode == .repeated then " (REPEATED: not NULL, no NULL element)" else "") ++
+      (match c.1.type.requiredPaths with
+        | [] => ""
+        | ps => " (REQUIRED inside it, not NULL in a STRUCT that is there: " ++ ", ".intercalate (ps.map (".".intercalate ·)) ++ ")")
   let dropped := (leftOut t).map fun c => "`" ++ c.name ++ "`"
   "* `" ++ t.table ++ "` — a row is the list of these values, by position: " ++
     (if kept.isEmpty then "(no column with value semantics)" else ", ".intercalate kept) ++
@@ -178,7 +181,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
             i.goalLean (.sat (runStated i.system)) ++ "`",
         "* If the pipeline can fail on an admissible input, this goal is false: do not force a proof (see \"Rules\"). An assumption about the input data that excludes the failure is a change of the requirement system.",
         "* **A WHERE filter does not make a failing select-list expression safe.** " ++ droppedRowLimit ++ " So for a query like `SELECT x + 1 … WHERE x < 100` normal execution is not provable without an assumption that bounds `x` on every row of the input (not only on the rows the filter keeps).",
-        "* Rows of the input tables in the model (the columns a proof addresses by position; `inputsConform_iff` gives `h : InputRow t r` for a row `r` of the declared table `t`: `h.stored.typed : r.Typed <the types in this order>`, `h.notNull : i ∈ requiredColumns t → r[i]? ≠ some none`). That a column marked REQUIRED holds no NULL, and that there is no NULL array and no array with a NULL element, is a premise of every goal, generated from the declared schema; it is not listed among the stated assumptions and need not be stated. `Value.int_cases` and `Value.bool_cases` give the value of a typed column. Every other column, and every column of the target and of an intermediate table, may hold NULL:"] ++
+        "* Rows of the input tables in the model (the columns a proof addresses by position; `inputsConform_iff` gives `h : InputRow t r` for a row `r` of the declared table `t`: `h.stored.typed : r.Typed <the types in this order>`, `h.notNull : i ∈ requiredColumns t → r[i]? ≠ some none`, and `h.modes` is the check of all declared modes, the REQUIRED fields inside a STRUCT included). That a column marked REQUIRED holds no NULL, and that there is no NULL array and no array with a NULL element, is a premise of every goal, generated from the declared schema; it is not listed among the stated assumptions and need not be stated. `Value.int_cases` and `Value.bool_cases` give the value of a typed column. Every other column, and every column of the target and of an intermediate table, may hold NULL:"] ++
         i.model.inputs.map (fun t => "  " ++ modelRowLine t) ++
         (if i.model.states.isEmpty then [] else
           ["* Tables that keep their content between runs, with the columns they have where they exist before the run:"] ++

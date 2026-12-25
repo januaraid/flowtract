@@ -140,9 +140,9 @@ def raw : IntervalFn → List Datum → Except Fault Datum
   | .bucket, [.timestamp x, .interval m d u, .timestamp o] => timestampBucket x o m d u
   | _, _ => .error .shape
 where
-  /-- A width in hours is none for a DATE. -/
+  /-- A width with hours is none for a DATE. Hours below 0 beside months or days are passed over, as `DateBucketizer` of GoogleSQL does. -/
   dateBucket (x o m d u : Int) : Except Fault Datum :=
-    if u ≠ 0 then .error .argument else (civilBucket (x * dayMicros) (o * dayMicros) m d 0).map fun t => .date (t / dayMicros)
+    if 0 < u then .error .argument else (civilBucket (x * dayMicros) (o * dayMicros) m d 0).map fun t => .date (t / dayMicros)
   /-- A width in months is none for a TIMESTAMP. -/
   timestampBucket (x o m d u : Int) : Except Fault Datum :=
     if m ≠ 0 then .error .argument else (civilBucket x o 0 d u).map .timestamp
@@ -290,6 +290,9 @@ example : of .bucket [.date 11314, .interval 0 7 0, .date 11315] = .ok (some (.d
 -- months: 2024-02-29 lies in the bucket that begins there where the origin is 2024-01-31
 example : of .bucket [.date 19782, .interval 1 0 0, .date 19753] = .ok (some (.date 19782)) := rfl
 example : of .bucket [.date 0, .interval 1 1 0] = .error .argument := rfl
+-- an hour below 0 beside 2 days changes nothing, an hour above 0 is refused
+example : of .bucket [.date 19858, .interval 0 2 (-3600000000)] = .ok (some (.date 19857)) := rfl
+example : of .bucket [.date 19858, .interval 0 2 3600000000] = .error .argument := rfl
 
 end IntervalFn
 end Flowtract.GoogleSql.Core

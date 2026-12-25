@@ -4,23 +4,23 @@ import Flowtract.GoogleSql.Core.Builtin.Time.Format
 /-!
 # Flowtract.GoogleSql.Core.Builtin.Time — functions of dates and times that need a time zone, a format or the reading of a text
 
-Sources: the pages "Date functions", "Datetime functions", "Time functions", "Timestamp functions", "Array functions" and "Format elements" of the
+Sources: the pages "Date functions", "Datetime functions", "Time functions", "Timestamp functions" and "Format elements" of the
 documentation. The value is known for the time zones of `zoneOf`, the format elements of `Moment.format` and the texts of `scan`, `readDatetime` and `instantOf`.
-Elsewhere only this is said: NULL gives NULL, the type of the result, that the clocks of two time zones differ by less than a day, and the
-range of a part (an hour lies between 0 and 23). Whether such a function fails is open: a time zone may be unknown to BigQuery, a text may not fit.
+Elsewhere only this is said: NULL gives NULL, the type of the result, that the clock of a time zone differs from UTC by less than a day, and the
+range of a part (an hour lies between 0 and 23). Whether such a function fails is open where a time zone may be unknown to BigQuery, a text may
+not fit or the result may leave the range; it does not fail for a zone of `isZone` and an instant away from the ends of the range, nor does
+writing by a format of `steady` (`fails`).
 -/
 
 namespace Flowtract.GoogleSql.Core
 
 /-- 意味: 値を定めきっていない日付と時刻の関数。`…At` は、最後の引数のタイムゾーンでの日付や時刻を求めるもの（`datetimeAt` は、日付と時刻を合わせる DATETIME(日付, 時刻) も兼ねる）。`timestampAt` は逆に、日付、日付と時刻、
-文字列と、タイムゾーンから TIMESTAMP を求める。`toTimestamp` は引数 1 つの TIMESTAMP(…)。`format…` は FORMAT_…、`parse…` は PARSE_…。`months p` は、月、
-四半期、年おきの GENERATE_DATE_ARRAY。 -/
+文字列と、タイムゾーンから TIMESTAMP を求める。`toTimestamp` は引数 1 つの TIMESTAMP(…)。`format…` は FORMAT_…、`parse…` は PARSE_…。 -/
 inductive TimeFact where
   | dateAt | datetimeAt | timeAt | extractAt (p : TimePart) | truncAt (p : TimePart) | textAt
   | timestampAt | toTimestamp
   | formatDate | formatDatetime | formatTime
   | parseDate | parseDatetime | parseTime | parseTimestamp
-  | months (p : TimePart)
   deriving DecidableEq, Repr
 
 namespace TimeFact
@@ -37,7 +37,6 @@ def forms : TimeFact → List (List SqlType)
   | .formatTime => [[.string, .time]]
   | .parseDate | .parseDatetime | .parseTime => [[.string, .string]]
   | .parseTimestamp => [[.string, .string], [.string, .string, .string]]
-  | .months p => if p = .month ∨ p = .quarter ∨ p = .year then [[.date, .date, .int64]] else []
 
 /-- 意味: 関数の結果の型。 -/
 def result : TimeFact → SqlType
@@ -47,20 +46,6 @@ def result : TimeFact → SqlType
   | .extractAt _ => .int64
   | .truncAt _ | .timestampAt | .toTimestamp | .parseTimestamp => .timestamp
   | .textAt | .formatDate | .formatDatetime | .formatTime => .string
-  | .months _ => .array .date
-
-/-- 意味: 単位 `p` に当たる月の数。 -/
-def monthsOf : TimePart → Int
-  | .quarter => 3 | .year => 12 | _ => 1
-
-/-- The dates `n` months apart. Known where the day of the start is in every month, so that it does not matter whether a step begins at the start or at
-the date before.
-
-意味: `a` から `b` まで（両端を含む）、`n` か月おきの日付の並び。 -/
-def monthly (a b n : Int) : List Int :=
-  if a = b then [a]
-  else ((List.range (((monthNo b - monthNo a) / n).toNat + 1)).map fun k : Nat => addMonths a (n * k)).filter fun d =>
-    if a < b then decide (0 < n ∧ d ≤ b) else decide (n < 0 ∧ b ≤ d)
 
 /-- 意味: 値が分かっている引数での、結果。`some none` は、失敗することが分かっている引数。 -/
 def answer : TimeFact → List Datum → Option (Option Datum)
@@ -106,10 +91,7 @@ def answer : TimeFact → List Datum → Option (Option Datum)
   | .parseTimestamp, [.str f, .str s, .str z] => do
     let x ← parsed f s
     some (some (.timestamp (← (← zoneOf z).toUtc ((← x.date?) * dayMicros + (← x.time?)))))
-  | .months p, [.date a, .date b, .int n] =>
-    if n = 0 then some none
-    else if (civil a).2.2 ≤ 28 then some (some (.arr ((monthly a b (n * monthsOf p)).map fun d => some (.date d))))
-    else none
+
   | _, _ => none
 where
   /-- The local time, where it is a time of the years 1 to 9999. -/
@@ -149,10 +131,23 @@ def sample : TimeFact → List Value → Datum
   | .extractAt _, _ => .int 1
   | f, _ => f.result.someValue
 
-/-- 意味: 失敗しうる引数。引数 1 つの TIMESTAMP(…) は、文字列だけが失敗しうる。日付と時刻から作る DATETIME は失敗しない。 -/
+/-- With a time zone that is one, only an instant near the ends of the range makes a conversion fail: the source of GoogleSQL
+(`date_time_util.cc`) fails for a result outside the years 1 to 9999 and for nothing else, and the documentation gives the skipped and the
+repeated hour of a change of the clocks a value.
+
+意味: 失敗しうる引数。引数 1 つの TIMESTAMP(…) は、文字列だけが失敗しうる。日付と時刻から作る DATETIME は失敗しない。確かな
+タイムゾーンでの変換は、範囲の端に近い時刻でだけ失敗しうる。文字列を読む関数は、いつも失敗しうる。書式の関数は、書式が確か（`steady`）なら、失敗しない。 -/
 def fails : TimeFact → List Value → Bool
   | .toTimestamp, [some (.str _)] => true
   | .toTimestamp, _ | .datetimeAt, [some (.date _), _] => false
+  | .dateAt, [some (.timestamp t), some (.str z)] | .datetimeAt, [some (.timestamp t), some (.str z)]
+  | .timeAt, [some (.timestamp t), some (.str z)] | .extractAt _, [some (.timestamp t), some (.str z)]
+  | .truncAt _, [some (.timestamp t), some (.str z)] | .textAt, [some (.timestamp t), some (.str z)]
+  | .timestampAt, [some (.datetime t), some (.str z)] => !(isZone z && inner t)
+  | .timestampAt, [some (.date d), some (.str z)] => !(isZone z && inner (d * dayMicros))
+  | .formatDate, [some (.str f), some _] | .formatDatetime, [some (.str f), some _] | .formatTime, [some (.str f), some _] => !steady f
+  | .formatDate, [some (.str f), some (.timestamp t), some (.str z)]
+  | .formatDatetime, [some (.str f), some (.timestamp t), some (.str z)] => !(steady f && isZone z && inner t)
   | _, _ => true
 
 /-- A value is taken from `answer` only if it has the type and the facts: a result beyond the range of the type stays open. -/
@@ -170,7 +165,6 @@ def name : TimeFact → String
   | .textAt => "STRING AT TIME ZONE" | .timestampAt => "TIMESTAMP AT TIME ZONE" | .toTimestamp => "TIMESTAMP"
   | .formatDate => "FORMAT_DATE" | .formatDatetime => "FORMAT_DATETIME or FORMAT_TIMESTAMP" | .formatTime => "FORMAT_TIME"
   | .parseDate => "PARSE_DATE" | .parseDatetime => "PARSE_DATETIME" | .parseTime => "PARSE_TIME" | .parseTimestamp => "PARSE_TIMESTAMP"
-  | .months p => "GENERATE_DATE_ARRAY " ++ p.text
 
 def entry (f : TimeFact) : Entry where
   text := f.name
@@ -250,7 +244,7 @@ theorem entry_ok (f : TimeFact) : f.entry.Ok where
   sample h ht hn := by simp only [entry, Option.ite_none_right_eq_some] at h; exact sample_ok h.1 ht hn
 
 def part? : TimeFact → Option TimePart
-  | .extractAt p | .truncAt p | .months p => some p
+  | .extractAt p | .truncAt p => some p
   | _ => none
 
 def code (f : TimeFact) : List Nat := f.ctorIdx :: f.part?.toList.map TimePart.num
@@ -268,7 +262,7 @@ def ctor (f : TimeFact) : Ctor :=
     | .dateAt => "dateAt" | .datetimeAt => "datetimeAt" | .timeAt => "timeAt" | .extractAt _ => "extractAt" | .truncAt _ => "truncAt"
     | .textAt => "textAt" | .timestampAt => "timestampAt" | .toTimestamp => "toTimestamp" | .formatDate => "formatDate"
     | .formatDatetime => "formatDatetime" | .formatTime => "formatTime" | .parseDate => "parseDate" | .parseDatetime => "parseDatetime"
-    | .parseTime => "parseTime" | .parseTimestamp => "parseTimestamp" | .months _ => "months") (f.part?.toList.map TimeFn.partCtor)
+    | .parseTime => "parseTime" | .parseTimestamp => "parseTimestamp") (f.part?.toList.map TimeFn.partCtor)
 
 end TimeFact
 
@@ -277,7 +271,7 @@ instance : Partly TimeFact where
   code := TimeFact.code
   ctor := TimeFact.ctor
   all := [.dateAt, .datetimeAt, .timeAt, .textAt, .timestampAt, .toTimestamp, .formatDate, .formatDatetime, .formatTime, .parseDate,
-      .parseDatetime, .parseTime, .parseTimestamp] ++ TimePart.all.flatMap fun p => [.extractAt p, .truncAt p, .months p]
+      .parseDatetime, .parseTime, .parseTimestamp] ++ TimePart.all.flatMap fun p => [.extractAt p, .truncAt p]
   code_inj := TimeFact.code_inj
   ok := TimeFact.entry_ok
 
@@ -331,6 +325,8 @@ example : of .formatDate [.str "%F|%G-%V|%j|%U|%W|%u|%w|%e|%Q|%y|%D|%A|%B", .dat
     some (some (.str "2008-12-25|2008-52|360|51|51|4|4|25|4|08|12/25/08|Thursday|December")) := by decide +kernel
 example : of .formatDatetime [.str "%I:%M %p|%l|%k|%Z|%z|%s|%E3S", christmas, .str "+9:00"] =
     some (some (.str "12:30 AM|12| 0|UTC+9|+0900|1230219000|00.000")) := by decide +kernel
+-- The century of the year 5 is left open: the page and BigQuery differ.
+example : of .formatDate [.str "%C", .date 14238] = some (some (.str "20")) ∧ of .formatDate [.str "%C", .date (-717544)] = none := by decide +kernel
 -- The year 5, without and with leading zeros; an element of a time in the format of a DATE is left open.
 example : of .formatDate [.str "%Y %E4Y", .date (-717700)] = some (some (.str "5 0005")) ∧ of .formatDate [.str "%H", .date 0] = none := by decide +kernel
 example : of .parseDate [.str "%Y%m%d", .str "20081225"] = some (some (.date 14238)) ∧
@@ -346,13 +342,17 @@ example : of .toTimestamp [.str "2008-12-25 15:30:00+00"] = some (some christmas
     of .timestampAt [.str "2008-12-25 15:30:00", .str "America/Los_Angeles"] = none := by decide +kernel
 example : of .textAt [christmas, .str "Asia/Tokyo"] = some (some (.str "2008-12-26 00:30:00+09")) := by decide +kernel
 example : of .dateAt [christmas, .str "Asia/Tokyo"] = some (some (.date 14239)) := by decide +kernel
+-- A fraction that is cut: the value is open, a failure is not permitted. `%J` may fail.
+example : of .formatDatetime [.str "%E3S", .timestamp 1999999] = none ∧ fails .formatDatetime [some (.str "%E3S"), some (.timestamp 1999999)] = false ∧
+    fails .formatDate [some (.str "%J"), some (.date 0)] = true := by decide +kernel
 -- The day in Tokyo begins at 15:00 UTC.
 example : of (.truncAt .day) [christmas, .str "Asia/Tokyo"] = some (some (.timestamp 1230217200000000)) := by decide +kernel
 example : of (.extractAt .hour) [christmas, .str "Asia/Tokyo"] = some (some (.int 0)) := by decide +kernel
--- GENERATE_DATE_ARRAY('2016-01-01', '2016-12-31', INTERVAL 2 MONTH)
-example : of (.months .month) [.date 16801, .date 17166, .int 2] =
-    some (some (.arr ([16801, 16861, 16922, 16983, 17045, 17106].map fun d => some (.date d)))) := by decide +kernel
-example : known (.months .year) [some (.date 0), some (.date 1), some (.int 0)] = some (.error .argument) := by rfl
+-- The value in New York is open, a failure is not permitted; at the first instant of the range it is.
+example : of .dateAt [christmas, .str "America/New_York"] = none ∧ fails .dateAt [some christmas, some (.str "America/New_York")] = false ∧
+    fails .dateAt [some (.timestamp timestampMin), some (.str "America/New_York")] = true ∧
+    fails .dateAt [some christmas, some (.str "Asia/Nowhere")] = true := by decide +kernel
+
 
 end TimeFact
 end Flowtract.GoogleSql.Core

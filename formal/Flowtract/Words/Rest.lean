@@ -1,6 +1,7 @@
 import Flowtract.Words.Trees
 import Flowtract.SelfDescription
 import Flowtract.Verify.EndToEnd
+import Flowtract.Verify.CaseParts
 import Flowtract.Verify.Render
 import Flowtract.Verify.Saved
 import Flowtract.Examples.Fixtures
@@ -49,6 +50,7 @@ reading_phrase checkersContracts (c : Checkers) : "{c}の外部の処理の契�
 reading_phrase elabLib (e : Elab) : "{e}が信頼する、要件の文と前提の定義集" := e.lib
 reading_phrase rawNodeOrdering (n : Adapter.RawNode) : "{n}の順序だけの依存先の一覧" note "Dataform のアサーション。SQL はその結果を読まない。前提にも結論にも使わない。" := n.ordering
 reading_phrase dataformOrderingNames (j : Adapter.Json) : "成果物{j}のアサーションと単体テストの名前の一覧" := Adapter.Dataform.orderingNames j
+reading_phrase dataformStoppingNames (j : Adapter.Json) : "成果物{j}のアサーションのうち、無効にされていないものの名前の一覧" := Adapter.Dataform.stoppingNames j
 reading_phrase readNodesWords : "変換が読む式と走査のノードの種類の一覧" := SelfDescription.readNodes
 reading_phrase ruleReadsExpr (e : GoogleSql.Tree.Env) (n : Nat) (m : Proto.Msg) : "{e}、残りの深さ{n}で、{m}を式として読んだ結果" := (GoogleSql.Tree.rules e n).1.parse m
 reading_phrase ruleReadsScan (e : GoogleSql.Tree.Env) (n : Nat) (m : Proto.Msg) : "{e}、残りの深さ{n}で、{m}を走査として読んだ結果" := (GoogleSql.Tree.rules e n).2.parse m
@@ -61,7 +63,7 @@ reading_phrase hasMeaningWords (n : String) : "解析器が{n}と呼ぶ関数に
 reading_phrase columnTypeWords (c : Schema.Column) : "{c}の値の意味の型（意味を扱わない列なら値なし）" := Translate.columnType? c
 reading_phrase modelColumnsWords (t : Schema.Table) : "{t}の列のうち、値の意味を扱う列と型の並び" := Translate.modelColumns t
 reading_phrase requiredColumnsWords (t : Schema.Table) : "{t}の列のうち、NULL にならないと宣言された列の、モデルの行での位置" := Translate.requiredColumns t
-reading_phrase requiredNamesWords (t : Schema.Table) : "{t}の列のうち、NULL にならないと宣言された列の名前" := Translate.requiredNames t
+reading_phrase requiredNamesWords (t : Schema.Table) : "{t}の列と、列の STRUCT の中の項目のうち、NULL にならないと宣言されたものの、列からの名前の並びの一覧" := Translate.requiredNames t
 reading_phrase fullRowKept {U : Type} (r : Translate.FullRow U) : "{r}から、値の意味を扱う列だけを残した行" := r.kept
 reading_phrase fullRowKeptFn {U : Type} : "値の意味を扱う列だけを残す関数" := (Translate.FullRow.kept : Translate.FullRow U → Core.Row)
 reading_phrase contractDeclIndex (c : Translate.ContractDecl) : "{c}の契約の定数の中の位置" := c.index
@@ -82,7 +84,7 @@ reading_phrase contractsJsonWords (cs : List Translate.ContractDecl) : "契約{c
 reading_phrase contractsOfJsonWords (j : Adapter.Json) : "受け渡しの文書{j}から契約の並びを読んだ結果" := Translate.contractsOfJson j
 reading_phrase exampleContractsWords : "例に使う契約の並び" := Translate.exampleContracts
 reading_phrase deliveredConstants (d : Translate.Delivered) : "{d}の使うプロジェクトの定数" := d.constants
-reading_phrase deliveredStatements (d : Translate.Delivered) : "{d}の、行も列も変えない文が成功するという前提" := d.statementPremises
+reading_phrase deliveredStatements (d : Translate.Delivered) : "{d}の文について、モデルの外で確かめる前提" := d.statementPremises
 reading_phrase deliveredReading (d : Translate.Delivered) : "{d}の読み取りの前提" := d.readingPremises
 reading_phrase constantsContracts (c : Translate.ProjectConstants) : "{c}の契約の定数の名前" := c.contracts
 reading_noun placeWord : "関数の登録の場所" note "名前空間の並びと、その中での名前。" := Translate.Place
@@ -126,8 +128,10 @@ reading_phrase printedToJson (p : Verify.PrintedPremise) : "前提{p}を書い�
 reading_phrase printedContract (s : String) (c : Translate.ContractDecl) : "{c}についての前提（文は{s}）" := Verify.PrintedPremise.contract s c
 reading_phrase printedEnvironment (k : SizeKind) (ns : List String) : "ノード{ns}での{k}についての前提" := Verify.PrintedPremise.environment k ns
 reading_phrase printedPremiseWords (p : OutsidePremise) : "検証の報告の前提{p}" := Verify.PrintedPremise.premise p
+reading_phrase printedInputs (ts : List String) : "入力テーブル{ts}の行が 1 回の実行の間に変わらないという前提" := Verify.PrintedPremise.inputsUnchanged ts
+reading_phrase buildsTablesOf (d : Translate.Delivered) : "{d}の閉包が、テーブルを作るか" := Verify.buildsTables d
 reading_phrase printedReading (s : String) : "成果物の読み取りについての前提{s}" := Verify.PrintedPremise.reading s
-reading_phrase printedStatement (n s : String) : "ノード{n}が送る、行も列も変えない文についての前提{s}" := Verify.PrintedPremise.statementSuccess n s
+reading_phrase printedStatement (n s : String) : "ノード{n}が送る文についての前提{s}" := Verify.PrintedPremise.statementSuccess n s
 reading_phrase printedValidity : "SQL が BigQuery で有効であるという前提" := Verify.PrintedPremise.sqlValidity
 reading_phrase printedValidityScope : "SQL の有効性の前提に含まれないことの断り" := Verify.PrintedPremise.sqlValidityScope
 reading_phrase savedKindContracts : "契約の全体という比較の項目" := Verify.Saved.Kind.contracts
@@ -215,6 +219,32 @@ reading_names Flowtract.GoogleSql.Core.Closure.plans : "target" => "対象テー
 reading_names Flowtract.GoogleSql.Core.Closure.total_run : "target" => "対象テーブル名", "st" => "各ノードの選択"
 reading_names Flowtract.GoogleSql.Core.Closure.fixed_run : db => "入力データベース", "target" => "対象テーブル名", "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
 reading_names Flowtract.Verify.run_unique : db => "入力データベース", all => "契約の一覧", as => "前提の一覧", "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
+reading_phrase relUses (p : Core.Fn → Bool) (q : Rel) : "{q}のどこかの式が、条件{p}に合う関数を呼び出すかどうか" := Rel.uses p q
+reading_phrase fnVariesInDay (f : Core.Fn) : "{f}の値が、同じ日の中でも変わりうるかどうか"
+  note "現在の時刻と、値を定めきっていない組み込み関数。" := Verify.variesInDay f
+reading_phrase segmentRefines (vs : Views) (n : String) (s s' : Segment) :
+    "ビュー{vs}のもとで、文の並び{s}のどの実行にも、成功したかどうか、起こりうるエラー、テーブル{n}の行が同じである、文の並び{s'}の実行がある"
+  note "途中で作る表は違ってよい。" := Segment.Refines vs n s s'
+reading_phrase stateAndThen (s : Closure.State) (f : Database → Closure.State) : "{s}の後に{f}を続けた状態（前の状態が失敗していれば、そのまま）" := Closure.State.andThen s f
+reading_phrase stateSame (N : String → Prop) (a b : Closure.State) :
+    "{a}と{b}は、成功したかどうかと起こりうるエラーの種類が同じで、成功していれば、名前が{N}を満たすテーブルの内容も同じである" := Closure.State.Same N a b
+reading_phrase stepsJoined (k : Nat) (x y : Nat → Step) (i : Nat) : "初めの{k}個のノードで{x}、その後で{y}を選ぶときの、{i}番目のノードの選択" := Closure.joinSteps k x y i
+reading_phrase databaseWithout (n : String) (db : Database) : "{db}から、テーブル{n}を除いたもの" := Verify.without n db
+reading_phrase halvesProgram (c u : Rel) : "テーブル t を、無ければ{c}で作成し、あれば{u}で書き直すパイプライン" := Verify.Halves.program c u
+reading_phrase halvesRow (i : Int) : "値が{i}の 1 行を返す問い合わせ" := Verify.Halves.row i
+reading_phrase halvesOnes (t : Table) : "{t}のどの行の値も 1 である" := Verify.Halves.Ones t
+reading_names Flowtract.GoogleSql.Core.Closure.run_uses : "p" => "値の違いうる関数", "target" => "対象テーブル名", "st" => "各ノードの選択", "db" => "入力データ", "E'" => "もう一方の実行の環境"
+reading_names Flowtract.Verify.run_unique_same : "p" => "値の違いうる関数", "db" => "入力データベース", "all" => "契約の一覧", "as" => "前提の一覧", "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
+reading_names Flowtract.Verify.run_unique_anytime : "db" => "入力データベース", "all" => "契約の一覧", "as" => "前提の一覧", "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
+reading_names Flowtract.Verify.run_unique_sameDay : "db" => "入力データベース", "all" => "契約の一覧", "as" => "前提の一覧", "st" => "一回目の各ノードの選択", "st'" => "二回目の各ノードの選択", "db'" => "二回目の入力データ", "E'" => "二回目の実行の環境"
+reading_names Flowtract.GoogleSql.Core.Stages.run_refresh : "pre" => "前のノード", "post" => "後のノード", "n" => "ノード名", "u" => "ノードの処理", "s" => "全件更新の文", "p" => "全件更新の場合", "q" => "作成の場合", "target" => "対象テーブル名", "db" => "入力データ", "db'" => "更新前の内容の無い入力データ", "st" => "各ノードの選択"
+reading_names Flowtract.Verify.Program.postGoal_parts : "n" => "ノード名", "all" => "契約の一覧", "as" => "前提の一覧"
+reading_names Flowtract.Verify.Program.runGoal_parts : "n" => "ノード名", "all" => "契約の一覧", "as" => "前提の一覧"
+reading_names Flowtract.Verify.Program.after_every_run_parts : "n" => "ノード名", "inv" => "保たれる性質", "start" => "最初の内容の条件", "rd₁" => "作成の要件の文", "rd₂" => "既存のテーブルへの実行の要件の文", "all" => "契約の一覧", "as" => "前提の一覧"
+reading_names Flowtract.Verify.Program.refresh_covered : "pre" => "前のノード", "post" => "後のノード", "n" => "ノード名", "u" => "ノードの処理", "s" => "全件更新の文", "p" => "全件更新の場合", "q" => "作成の場合", "all" => "契約の一覧", "as" => "前提の一覧"
+reading_names Flowtract.Verify.Program.goals_without_refresh : "pre" => "前のノード", "post" => "後のノード", "n" => "ノード名", "u" => "ノードの処理", "s" => "全件更新の文", "all" => "契約の一覧", "as" => "前提の一覧"
+reading_names Flowtract.Verify.Halves.creation_alone_insufficient : "n" => "ノード名", "inv" => "保たれる性質"
+reading_names Flowtract.Verify.Halves.preservation_alone_insufficient : "n" => "ノード名", "inv" => "保たれる性質"
 reading_names Flowtract.GoogleSql.Core.Closure.calm : "target" => "対象テーブル名"
 reading_names Flowtract.Examples.EndToEnd.semOf : "ns" => "ノードの並び", "target" => "対象テーブル名", "db" => "入力データ"
 reading_names Flowtract.TotalSuccess : "run" => "意味"

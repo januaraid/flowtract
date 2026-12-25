@@ -9,7 +9,7 @@ as the engine receives it, up to what `Adapter.Script` lists as left out.
 
 * The statement that creates a table is written `create or replace table <name> (<columns of the contract>) as (<query>)`. The
   clauses that say how the table is stored (partitions, clusters, options) are not in the text: they do not change its rows, and those
-  that do (an expiry) are refused by the reading.
+  that do (an expiry) are refused by the reading, also where they are written inside the text of another clause (`Dataform.clauseProblems`).
 * A text that ends inside a comment or a quotation is refused by the reading; one whose last statement has no semicolon gets one
   on a line of its own, because the text may end with a comment.
 -/
@@ -70,12 +70,26 @@ def RawNode.jobs (n : RawNode) (t : Destination) (path : RunPath) : Option (List
 
 /-! ## The intermediate table -/
 
+/-- 意味: Dataform の更新の途中のテーブルの、Flowtract が決めた名前。 -/
+def dataformStaging : String := "flowtract_staging"
+
+/-- 意味: `EXECUTE IMMEDIATE` で実行する分割の置き換えの文に、Dataform が渡す変数の名前（置き換える分割の一覧）。 -/
+def dataformPassed : String := "dataform_partitions_for_replacement"
+
+/-- Beside the variable that is passed, the script that compares the columns declares some whose names begin with one of these.
+It is an error to declare a second variable with the name of one of an outer block, so an operation of the author that declares one
+makes every such update fail; these declarations are not in the texts.
+
+意味: Dataform がスクリプトの中で宣言する変数の名前か、その初めの部分。 -/
+def dataformDeclared : List String :=
+  [dataformPassed, "dataform_columns", "dataform_temp_table_columns", "dataform_invalid_removed_columns"]
+
 /-- 意味: 更新の途中で使うテーブルの名前。実際の名前は実行ごとに決まるので、Flowtract が決める。1 つ目は、SQL に書く形。2 つ目は、dbt のように
 データセットの中に作る場合の、完全な名前。Dataform では、ジョブの中だけの一時テーブルなので「なし」。 -/
 def RawNode.intermediate (n : RawNode) : String × Option String :=
   match (n.incremental.map (·.statement) : Option UpdateStatement) with
   | some (.dbt _) => (suffixed n.relation "__dbt_tmp", some (n.name ++ "__dbt_tmp"))
-  | _ => (backquoted "flowtract_staging", none)
+  | _ => (backquoted dataformStaging, none)
 
 /-- 意味: 更新の文を書くのに要る名前。`columns` は、既存のテーブルの列。 -/
 def RawNode.destination (n : RawNode) (columns : List String) : Destination := ⟨n.relation, n.intermediate.1, columns, none⟩
@@ -83,10 +97,26 @@ def RawNode.destination (n : RawNode) (columns : List String) : Destination := �
 /-- 意味: 対象のほかに、ノードのスクリプトが書いてよいテーブル。 -/
 def RawNode.helpers (n : RawNode) : List String := n.intermediate.2.toList
 
-/-- 意味: 作者の書いた SQL の中にある、Flowtract が文に書き加える名前。あれば、取り違えるので断る。 -/
+/-- With a schema change policy other than `IGNORE` Dataform sends the statement that changes the table as a text to
+`EXECUTE IMMEDIATE`, which sees no variable of the script but those it is given.
+
+意味: 更新の文が `EXECUTE IMMEDIATE` で実行されるときの、その文が読む途中のテーブルの名前。そうでなければ「なし」。
+Dataform で、列の違いを確かめてから更新するとき（`onSchemaChange` が `IGNORE` 以外）だけである。 -/
+def RawNode.dynamicSource (n : RawNode) : Option String :=
+  match (n.incremental.map (·.statement) : Option UpdateStatement) with
+  | some (.dataform d) => if d.compared then some dataformStaging else none
+  | _ => none
+
+/-- 意味: Dataform の更新の文に書き込まれる、作者の書いた条件。 -/
+def RawNode.conditions (n : RawNode) : List String :=
+  match (n.incremental.map (·.statement) : Option UpdateStatement) with
+  | some (.dataform d) => d.partitionFilter.toList ++ d.predicates
+  | _ => []
+
+/-- 意味: 作者の書いた SQL の中にある、ツールか Flowtract が文に書き加える名前。あれば、取り違えるので断る。大文字と小文字は区別しない。 -/
 def RawNode.taken? (n : RawNode) : Option String :=
-  let texts := n.compiledSql.toList ++ (n.incremental.map fun i => i.query.toList ++ i.refresh.toList).getD [] ++ n.runs.sqls.map (·.2)
-  ["__dbt_tmp", "flowtract_staging", nullsFlag].find? fun t => texts.any fun s => (s.splitOn t).length > 1
+  let texts := n.compiledSql.toList ++ (n.incremental.map fun i => i.query.toList ++ i.refresh.toList).getD [] ++ n.runs.sqls.map (·.2) ++ n.conditions
+  (["__dbt_tmp", dataformStaging, nullsFlag] ++ dataformDeclared).find? fun t => texts.any fun s => (s.toLower.splitOn t.toLower).length > 1
 
 /-! ## What the texts keep -/
 

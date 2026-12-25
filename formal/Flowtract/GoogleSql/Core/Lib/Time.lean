@@ -6,8 +6,10 @@ import Flowtract.GoogleSql.Core.Lib.Time.Checked
 
 Sources: the pages "Date functions", "Datetime functions", "Time functions", "Timestamp functions" and "Array functions"
 (`GENERATE_DATE_ARRAY`, `GENERATE_TIMESTAMP_ARRAY`) of the documentation; `date_time_util.cc` and `generate_array.h` of
-GoogleSQL where these say nothing: second 60, the week that begins before the first day. A function follows the types of its arguments, whatever its
-name: `DATE_ADD` of a TIMESTAMP is `TIMESTAMP_ADD`. Without a time zone a TIMESTAMP is seen in UTC. The forms with a time
+GoogleSQL where these say nothing: second 60, the week that begins before the first day, the steps of months in an array; `reference_impl/function.cc` for
+numbers beyond 32 bits in `DATE`, `TIME` and `DATETIME`. A function follows the types of its arguments, whatever its
+name: `DATE_ADD` of a TIMESTAMP is `TIMESTAMP_ADD`. Without a time zone a TIMESTAMP is seen in UTC; that UTC is the default is
+an outside premise (`Tree.zonePremise`). The forms with a time
 zone, and those that read a text, are in `Core.Builtin.Time`; INTERVAL is in `Core.Lib.Time.Interval`.
 -/
 
@@ -38,6 +40,11 @@ def TimePart.shifts : TimePart → Bool
 def TimePart.isDate : TimePart → Bool
   | .dayofweek | .dayofyear => false
   | p => !p.isTime
+
+/-- 意味: 単位に当たる月の数。月で数えない単位では「なし」。 -/
+def TimePart.months? : TimePart → Option Int
+  | .month => some 1 | .quarter => some 3 | .year => some 12
+  | _ => none
 
 /-- 意味: INTERVAL から取り出せる部分であること。 -/
 def TimePart.ofInterval : TimePart → Bool
@@ -71,6 +78,18 @@ def isDay (y m d : Int) : Prop := (1 ≤ y ∧ y ≤ 9999) ∧ (1 ≤ m ∧ m �
 
 instance (y m d : Int) : Decidable (isDay y m d) := by unfold isDay; infer_instance
 
+/-- What `DATE`, `TIME` and `DATETIME` read from a number: GoogleSQL hands their INT64 arguments to parameters of 32 bits without a check.
+BigQuery was seen to do so for the year and the hour.
+
+意味: 数 `n` の下位 32 ビットを、符号付きの数とみたもの。−2,147,483,648 から 2,147,483,647 までの数は変わらない。
+
+例: 4294969320 は 2024 になる。 -/
+def int32 (n : Int) : Int := (n + 2147483648) % 4294967296 - 2147483648
+
+/-- 題名: 32 ビットに収まる数は、下位 32 ビットを取っても変わらない -/
+theorem int32_eq {n : Int} (h : -2147483648 ≤ n ∧ n ≤ 2147483647) : int32 n = n := by
+  simp only [int32]; omega
+
 /-- The largest array BigQuery makes this way. -/
 def arrayMax : Int := 1048576
 
@@ -85,6 +104,14 @@ def steps (a b n : Int) : Except Fault (List Int) :=
     if arrayMax ≤ (b - a).tdiv n then .error .argument
     else .ok ((List.range ((b - a).tdiv n).toNat.succ).map fun k : Nat => a + n * k)
   else .ok []
+
+/-- With steps of months an array never becomes too large: the years 1 to 9999 have fewer than 120,000 months.
+
+意味: `a` から `b` まで（両端を含む）、単位 `p` の `n` 個おきの日の並び。`n` が 0 のときと、1,048,576 個を超えるときはエラー。 -/
+def dateSteps (p : TimePart) (a b n : Int) : Except Fault (List Int) :=
+  match p.months? with
+  | some m => if n = 0 then .error .argument else .ok (monthSteps a b (m * n) ((b - a).natAbs + 1))
+  | none => steps a b (if p = .day then n else 7 * n)
 
 namespace TimeFn
 
@@ -124,7 +151,7 @@ def table : TimeFn → List (List SqlType × SqlType)
   | .timeOfParts => [([.int64, .int64, .int64], .time)]
   | .dates p =>
     if p = .day then [([.date, .date], .array .date), ([.date, .date, .int64], .array .date)]
-    else if p = .week .sunday then [([.date, .date, .int64], .array .date)] else []
+    else if p = .week .sunday ∨ p.months?.isSome then [([.date, .date, .int64], .array .date)] else []
   | .timestamps p => if p.isTime || p = .day then [([.timestamp, .timestamp, .int64], .array .timestamp)] else []
 
 /-- 意味: 関数の計算。結果が型の範囲に収まるかどうかは、ここでは見ない。 -/
@@ -167,17 +194,19 @@ def raw : TimeFn → List Datum → Except Fault Datum
   | .timestampOf, [.date d] => .ok (.timestamp (d * dayMicros))
   | .timestampOf, [.datetime t] | .timestampOf, [.timestamp t] => .ok (.timestamp t)
   | .dateOfParts, [.int y, .int m, .int d] =>
+    let y := int32 y; let m := int32 m; let d := int32 d
     if isDay y m d then .ok (.date (daysFromCivil y m d)) else .error .argument
   | .datetimeOfParts, [.int y, .int m, .int d, .int h, .int mi, .int s] =>
+    let y := int32 y; let m := int32 m; let d := int32 d; let h := int32 h; let mi := int32 mi; let s := int32 s
     if isDay y m d ∧ isClock h mi s then
       let t := daysFromCivil y m d * dayMicros + clockMicros h mi s
       if t ≤ timestampMax then .ok (.datetime t) else .error .argument
     else .error .argument
   | .timeOfParts, [.int h, .int m, .int s] =>
+    let h := int32 h; let m := int32 m; let s := int32 s
     if isClock h m s then .ok (.time (clockMicros h m s % dayMicros)) else .error .argument
   | .dates _, [.date a, .date b] => (steps a b 1).map fun l => .arr (l.map fun d => some (.date d))
-  | .dates p, [.date a, .date b, .int n] =>
-    (steps a b (if p = .day then n else 7 * n)).map fun l => .arr (l.map fun d => some (.date d))
+  | .dates p, [.date a, .date b, .int n] => (dateSteps p a b n).map fun l => .arr (l.map fun d => some (.date d))
   | .timestamps p, [.timestamp a, .timestamp b, .int n] =>
     (steps a b (n * p.micros)).map fun l => .arr (l.map fun t => some (.timestamp t))
   | _, _ => .error .shape
@@ -272,6 +301,13 @@ theorem steps_shape {a b n : Int} {g : Int → Datum} {t : SqlType} :
     Calculated false t ((steps a b n).map fun l => .arr (l.map fun d => some (g d))) := by
   unfold steps
   (repeat' split) <;> first | exact ⟨rfl, nofun⟩ | exact nofun
+
+theorem dateSteps_shape {p : TimePart} {a b n : Int} {g : Int → Datum} {t : SqlType} :
+    Calculated false t ((dateSteps p a b n).map fun l => .arr (l.map fun d => some (g d))) := by
+  unfold dateSteps
+  split
+  · split <;> first | exact ⟨rfl, nofun⟩ | exact nofun
+  · exact steps_shape
 
 theorem int_head {ds : List Datum} {ts : List SqlType} (h : Row.Typed (ds.map some) (.int64 :: ts)) :
     ∃ n rest, ds = .int n :: rest ∧ InInt64 n ∧ Row.Typed (rest.map some) ts := by
@@ -383,6 +419,7 @@ theorem good {f : TimeFn} {ts : List SqlType} {u : SqlType} {ds : List Datum} (h
   all_goals simp only [raw]
   all_goals first
     | exact steps_shape
+    | exact dateSteps_shape
     | (split <;> first | exact ⟨rfl, nofun⟩ | (intro h; cases h; done))
     | (intro h; cases h; done)
     | exact fun _ => trivial
@@ -425,6 +462,31 @@ namespace TimeFn
 /-- What a function gives for arguments that are not NULL. -/
 def of (f : TimeFn) (ds : List Datum) : Except Err Value := Family.app f (ds.map some)
 
+/-- 題名: 月、四半期、年おきの日付の配列（GENERATE_DATE_ARRAY）は、間隔が 0 でなければ失敗しない -/
+theorem dates_by_months {p : TimePart} {m a b n : Int} (hp : p.months? = some m) (ha : dateMin ≤ a ∧ a ≤ dateMax)
+    (hb : dateMin ≤ b ∧ b ≤ dateMax) (hn : InInt64 n) (h0 : n ≠ 0) :
+    of (.dates p) [.date a, .date b, .int n] =
+      .ok (some (.arr ((monthSteps a b (m * n) ((b - a).natAbs + 1)).map fun d => some (.date d)))) := by
+  have hs : Checked.sig (TimeFn.dates p) [.date, .date, .int64] = some (.array .date) := by
+    cases p <;> first | (cases hp; done) | rfl | decide +kernel
+  have ht : Row.Typed ([Datum.date a, .date b, .int n].map some) [.date, .date, .int64] := ⟨ha, hb, hn, trivial⟩
+  have hty : (Datum.arr ((monthSteps a b (m * n) ((b - a).natAbs + 1)).map fun d => some (.date d))).HasType (.array .date) := by
+    refine ⟨?_, allHaveType_iff.2 fun v hv => ?_⟩
+    · have h1 := monthSteps_length (b := b) (n := m * n) ((b - a).natAbs + 1) a
+      simp only [dateMin, dateMax] at ha hb
+      simp only [List.length_map, InInt64, int64Min, int64Max]
+      omega
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hv
+      have h1 := monthSteps_between _ _ x hx
+      exact hasType_some.2 (show dateMin ≤ x ∧ x ≤ dateMax by omega)
+  have h1 : of (.dates p) [.date a, .date b, .int n] = Checked.on (TimeFn.dates p) [.date a, .date b, .int n] := rfl
+  have h2 : Checked.raw (TimeFn.dates p) [.date a, .date b, .int n] =
+      .ok (.arr ((monthSteps a b (m * n) ((b - a).natAbs + 1)).map fun d => some (.date d))) := by
+    show raw (.dates p) [.date a, .date b, .int n] = _
+    simp only [raw, dateSteps, hp, h0, ↓reduceIte, Except.map]
+  rw [h1, Checked.on_eq hs ht, h2]
+  exact ite_eq_left hty
+
 /-! ### Values of the documentation
 
 2008-12-25 is the day 14238; 2017-10-14 a Saturday, 17453; 2017-12-18 17518; 2016-02-29 16860. -/
@@ -443,6 +505,7 @@ example : of .ofSeconds [.int 1230219000] = .ok (some (.timestamp 12302190000000
 example : of .timestampSeconds [.timestamp (-1)] = .ok (some (.int (-1))) := rfl
 example : of .dateOfParts [.int 2016, .int 12, .int 25] = .ok (some (.date 17160)) := rfl
 example : of .dateOfParts [.int 2015, .int 2, .int 29] = .error .argument := rfl
+example : of .dateOfParts [.int 4294969320, .int 1, .int 1] = .ok (some (.date 19723)) := rfl
 example : of .timeOfParts [.int 15, .int 30, .int 0] = .ok (some (.time 55800000000)) := rfl
 example : of (.timeShift .hour) [.time 84600000000, .int 1] = .ok (some (.time 1800000000)) := rfl
 example : of (.timeUnshift .hour) [.time 1800000000, .int 1] = .ok (some (.time 84600000000)) := rfl
@@ -450,6 +513,7 @@ example : of (.dates .day) [.date 17079, .date 17082] =
     .ok (some (.arr [some (.date 17079), some (.date 17080), some (.date 17081), some (.date 17082)])) := rfl
 example : of (.dates .day) [.date 17079, .date 17086, .int (-3)] = .ok (some (.arr [])) := rfl
 example : of (.dates .day) [.date 17079, .date 17086, .int 0] = .error .argument := rfl
+example : of (.dates .year) [.date 0, .date 1, .int 0] = .error .argument := rfl
 example : of (.timestamps .day) [.timestamp 0, .timestamp 0, .int 1] = .ok (some (.arr [some (.timestamp 0)])) := rfl
 
 end TimeFn

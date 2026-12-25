@@ -167,8 +167,12 @@ def charClass (s : List Char) : Option (Regexp × List Char) :=
     else some (.opaque ((p :: ps).map fun | .item i => i.ranges.length + 1 | .unicode => 100).sum, rest)
   | _ => none
 
+/-- A number of a repetition. With a 0 before another digit it is none for RE2, which then takes the braces for ordinary characters;
+such a pattern is not read here. -/
 def number? (s : List Char) : Option Nat :=
-  if s ≠ [] ∧ s.length ≤ 4 ∧ s.all (fun c => 48 ≤ c.toNat && c.toNat ≤ 57) then some (s.foldl (fun n c => 10 * n + (c.toNat - 48)) 0) else none
+  if s ≠ [] ∧ s.length ≤ 4 ∧ s.all (fun c => 48 ≤ c.toNat && c.toNat ≤ 57) ∧ (s.length = 1 ∨ s.head? ≠ some '0') then
+    some (s.foldl (fun n c => 10 * n + (c.toNat - 48)) 0)
+  else none
 
 /-- `n`, `n,` or `n,m` between braces; no number is above 1000. -/
 def counts (s : List Char) : Option (Nat × Option Nat) :=
@@ -376,7 +380,7 @@ def Match.span (m : Match) (k : Nat) : Option (Nat × Nat) := if k = 0 then some
 example : ["", "a|", "(a)|b", "^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.([a-zA-Z0-9-.]+$)", "^([\\p{L}\\x27-]+)\\s+([\\p{L}\\x27-]+)$", "(?i)abc", "a{2,}?",
     "\\bfoo\\b", "[^[:space:]]{1,64}", "(?:a*)*", "[a\\]]", "[-a]", "`(.+?)`", "()"].all (fun s => (parse? s.toList).isSome) = true := by decide
 example : ["(", ")", "(a", "a)", "[a-z", "[z-a]", "*a", "a**", "a+*", "a{2,1}", "x{1001}", "(((x{7}){11}){13})", "\\", "\\q", "[a-\\d]", "(?=a)",
-    "(?P<name", "[[:foo:]]", "\\p{Foo}", "]", "a{,2}", "\\1", "|*", "(*a)", "(?)"].all (fun s => (parse? s.toList).isNone) = true := by decide
+    "(?P<name", "[[:foo:]]", "\\p{Foo}", "]", "a{,2}", "a{02}", "a{1,02}", "\\1", "|*", "(*a)", "(?)"].all (fun s => (parse? s.toList).isNone) = true := by decide
 
 end Regexp
 

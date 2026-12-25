@@ -66,12 +66,16 @@ def stepOk (r : RangeOf) (m d u : Int) : Bool :=
     | .datetime => m == 0 || (d == 0 && u == 0)
     | .timestamp => m == 0
 
-/-- 意味: 範囲（`a` から `b` の前まで）を、`a` から一定の幅ずつに区切った並び。最後の半端な部分は、`last` のときだけ含む。 -/
+/-- The page names no largest array. BigQuery makes 1,048,576 parts and refuses 1,048,577 (observed), the limit the documentation gives for the other
+functions that generate arrays. Only the parts of the result count: the generators of `range.h` hand out no last part that is left out. For steps of months the
+count here is too high, but never near the limit.
+
+意味: 範囲（`a` から `b` の前まで）を、`a` から一定の幅ずつに区切った並び。最後の半端な部分は、`last` のときだけ含む。1,048,576 個を超えるときはエラー。 -/
 def parts (r : RangeOf) (a b m d u : Int) (last : Bool) : Except Fault (List (Int × Int)) :=
   if !stepOk r m d u then .error .argument
   else
     let width := match r with | .date => if m = 0 then d else 28 * m | _ => if m = 0 then d * dayMicros + u else 28 * dayMicros * m
-    if arrayMax * width < b - a then .error .argument
+    if arrayMax < (if last then b - a + width - 1 else b - a) / width then .error .argument
     else .ok ((List.range ((b - a) / width).toNat.succ).filterMap fun k =>
       let x := stepped r a m d u k
       let y := stepped r a m d u (k + 1)

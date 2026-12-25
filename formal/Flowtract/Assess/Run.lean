@@ -98,6 +98,8 @@ structure SchemaUse where
   refused : List (String × String) := []
   /-- Tables of the metadata that no node of the project reads as an external input. -/
   unrelated : Nat := 0
+  /-- Tables of the metadata, used or not, of which the collation of a column is not known. -/
+  collationUnknown : List String := []
 
 /-- 意味: 欠陥のあるノードを除いた読み取り。欠陥が無ければ、読み取りそのもの。成果物が使えない理由のうち、
 除いたノードの空の SQL についてのもの（`emptySqlMessages`）も除く。 -/
@@ -174,7 +176,7 @@ def addMetadata (content : Content) (declared : List Schema.Table) (m : Metadata
         if u = t then acc
         else (used, nodes, { use with refused := use.refused ++ [(t.table, "the table is given twice with different columns; the first is used")] })
       | none => (used ++ [t], nodes, { use with metadata := use.metadata ++ [t.table] })
-  m.tables.foldl step ([], ∅, { declared := declaredNames, refused := m.refused })
+  m.tables.foldl step ([], ∅, { declared := declaredNames, refused := m.refused, collationUnknown := m.collationUnknown })
 
 /-- 意味: スキーマの文書と、その識別値（`translate` が確かめるもの）。 -/
 def schemaDocument (sha : ByteArray → String) (tables : List Schema.Table) : Json × String :=
@@ -563,11 +565,12 @@ theorem result_inRange_translates {sha : ByteArray → String} (b : Base sha)
   rw [(hname _).1, (hname _).2]
   exact ⟨f, tf, T, hT, hs, hr, he⟩
 
-/-- 題名: 「範囲内」の対象の依存閉包のどこかで、契約のある外部の処理が呼ばれるか、条件に守られない式があるなら、その対象には必ずその印が付く
+/-- 題名: 「範囲内」の対象の依存閉包のどこかで、契約のある外部の処理が呼ばれるか、条件に守られない式があるか、対象がテーブルを読む論理ビューなら、その対象には必ずその印が付く
 
 **A target that rests on an external contract is never shown without the mark**, also when only a table upstream makes the
 call. The same holds for every kind of premise Flowtract generates for the target, and for every statement of the closure with a subquery or an
-external call that a condition does not protect (`Scan.unprotected`). The marks are what the JSON form, the text form
+external call that a condition does not protect (`Scan.unprotected`), and for a view that is read after its tables were built
+(`Translate.viewReadingPremise`). The marks are what the JSON form, the text form
 and the summary show.
 
 変数:
@@ -582,13 +585,15 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       attempt sha b.shared (b.once pool) b.wantInc b.wantFr (targetInput b pool t.name t.closure) = .ok (format, toFile, T) ∧
       (∀ n ∈ T.nodes, ∀ f ∈ n.calls, .contract ∈ t.marks ∧ ∃ r, t.rests = some r ∧ f ∈ r.contracts) ∧
       (∀ p ∈ T.premises, .size p.1 ∈ t.marks) ∧
-      ∀ n ∈ T.nodes, n.source.unprotected (Translate.treeDecls [] b.project.contracts) = true → .unprotected ∈ t.marks := by
+      (∀ n ∈ T.nodes, n.source.unprotected (Translate.treeDecls [] b.project.contracts) = true → .unprotected ∈ t.marks) ∧
+      (Translate.viewReadingPremise ∈ T.readingPremises → .laterRead ∈ t.marks) := by
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
-  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun n hn hu => ?_⟩
+  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun n hn hu => ?_, fun hv => ?_⟩
   · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩
     exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
   · rw [TargetReport.marks, hr]; exact Rests.unprotected_marked hn hu
+  · rw [TargetReport.marks, hr]; exact Rests.laterRead_marked hv
 
 /-! ## The session -/
 

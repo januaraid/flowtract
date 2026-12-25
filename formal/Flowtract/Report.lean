@@ -78,17 +78,16 @@ What the report keeps apart:
   (`report_ignores_unformalized`).
 * **Outside premises** — `outsidePremises`, `expectedTables`, `outsideWriters`: what the
   report names as to be confirmed outside, about the world outside the verified closure
-  and about the fidelity of the model, and that Flowtract cannot establish. They are
-  report content: none of them is a hypothesis of a generated proof goal today
-  (`Verification.genGoal` does not mention them), so the report does not say that a proof
-  used them; it says that the results describe the real pipeline only if they hold. They
-  are: that nothing outside the dependency closure (an action or
+  and about the fidelity of the model, and that Flowtract cannot establish: the results describe the real pipeline only
+  if they hold. They are: that nothing outside the dependency closure (an action or
   hook outside it, another project, a manual change) interferes with the tables of the
   closure; that the statements which create and update the tables are the standard ones
   of the framework for the declared update; and, for every incremental table of the
   closure, that the table that already exists has the expected schema — the report names
-  the table and the concrete schema, derived from the creation query (`expectedTables`,
-  `Pipeline.expectedTables_derived`); if the closure is not well typed the expected tables
+  the table and the concrete schema, derived from what the node makes (`expectedTables`,
+  `Pipeline.expectedTables_complete`). The first two are no hypothesis of a proof goal, and the report does not say that a
+  proof used them. The last one is: every goal takes the shape of the rows of such a table as a premise
+  (`Verify.statePremise`). If the closure is not well typed the expected tables
   are "not available" (`none`), never a partial list, and no schema premise is listed.
   They are premises, not results: no condition reads
   them, they change no verdict and no exit class (`Report.established` and
@@ -101,11 +100,11 @@ What the report keeps apart:
   processing of a node of the closure itself is different: it makes that node, and with
   it the verification, unsupported (`Adapter.declared_unsupported_rejected`,
   `Adapter.unsupported_node_rejected`). What the product prints of this: the report of `verify`
-  (`Flowtract.Verify.Render`) gives the declared schema of every external input table, the
+  (`Flowtract.Verify.Render`) gives the declared schema of every external input table, the expected schema of every existing
+  table that keeps its content, the
   premise that nothing outside the closure writes its tables, and the nodes outside the
-  closure that were not analysed. The lists `expectedTables` and `outsideWriters` of this
-  model are printed by no operation (an expected table exists only for an incremental node,
-  and the product refuses a closure with one); the viewer is E5.
+  closure that were not analysed (these from the translation; the list `outsideWriters` of this
+  model is printed by no operation).
 
 **The exit class.** A report that is not established says which kind of failure it is,
 by the first condition that fails in a fixed order (`Report.exitClass`,
@@ -157,7 +156,7 @@ assumptions", changes no exit class and no result (`unstated_evidence_no_anomaly
 (`evidence_accounted`). A shown contradiction of assumptions without a valid witness for
 that set or a set containing it anywhere is not an anomaly: the proposition is not proved
 (1), `assumption_contradiction_not_conflict`. A contradiction of a set next to a witness
-of a strict subset of it is not an anomaly either. owner. A report that ends as (5) is, as a whole, the report of a technical failure: under
+of a strict subset of it is not an anomaly either. A report that ends as (5) is, as a whole, the report of a technical failure: under
 an anomaly the checkers are not sound (`hasAnomaly_unsound`), so no row of that report —
 including a row shown as "proved" — is a result to rely on.) "Not established for lack of proof" is reported
 only when the evidence is consistent, the input is usable and the pipeline is inside the
@@ -1365,7 +1364,7 @@ structure UsedAssumption where
   assumption : String × Digest
   /-- 意味: その前提が対象テーブルに対して何についての前提か。定義が無ければ「なし」。 -/
   about : Option AssumptionAbout
-  /-- 意味: その前提の出どころ（作成者、入力のスキーマ、実行環境、外部の処理の契約）。定義が無ければ「なし」。 -/
+  /-- 意味: その前提の出どころ（作成者、入力のスキーマ、内容を持ち越すテーブルの列、実行環境、外部の処理の契約）。定義が無ければ「なし」。 -/
   origin : Option PremiseOrigin := none
   deriving DecidableEq, Repr
 
@@ -2828,7 +2827,7 @@ structure AssumptionRow where
   /-- 意味: その前提が対象テーブルに対して何についての前提か（更新前の状態、このツールが置く前提、ほかの
   入力）。定義が無ければ「なし」。 -/
   about : Option AssumptionAbout
-  /-- 意味: その前提の出どころ（作成者、入力のスキーマ、実行環境、外部の処理の契約）。定義が無ければ「なし」。 -/
+  /-- 意味: その前提の出どころ（作成者、入力のスキーマ、内容を持ち越すテーブルの列、実行環境、外部の処理の契約）。定義が無ければ「なし」。 -/
   origin : Option PremiseOrigin := none
   /-- 意味: 今回の検証での使用の区分（外部確認が必要、今回の証明では未使用、使用状況が確定して
   いない）。 -/
@@ -2842,23 +2841,21 @@ def assumptionRow (c : Checkers) (r : Request) (a : String × Digest) : Assumpti
   ⟨a, ((c.lib.assume a).map (·.tables)).getD [], aboutOf c r a, originOf c a, assumptionUse c r a⟩
 
 /-- Something the report names as to be confirmed outside: about the world outside the
-verified closure or about the fidelity of the model. Flowtract cannot establish it. It is
-report content, not a hypothesis of a generated proof goal.
+verified closure or about the fidelity of the model. Flowtract cannot establish it. Of the
+schemas (`existingSchema`, `inputSchema`) the shape of the rows is a hypothesis of the generated proof goals; all else is report content only.
 
 意味: 報告書が外部で確認する事項として挙げる、検証した依存閉包の外の世界、またはモデルの忠実性に
 ついての事項。Flowtract は確かめられない。仕様が明示する前提（`assumptions`）とは別のもので、
-利用者が書くのではなく、報告書が常に挙げる。生成される証明目標の仮定ではない（証明がこれを
-使うことは無い）。結果が実際のパイプラインについて述べていると言えるための条件である。
+利用者が書くのではなく、報告書が常に挙げる。証明目標の仮定に入るのは、スキーマについての
+2 つ（`existingSchema`、`inputSchema`）の、行の形についての部分だけである。ほかは仮定に入らず、証明がこれを使うことは無い。結果が実際のパイプラインについて述べていると言えるための条件である。
 
 例: 「`mart.orders_current` の既にあるテーブルは、列（INT64、INT64）のテーブルである」。 -/
 inductive OutsidePremise where
   /-- 意味: 依存閉包の外の処理（閉包の外のアクションやフック、ほかのプロジェクト、手作業の変更）が、
   挙げたテーブル（依存閉包のノード）に書き込まず、変更しないこと。 -/
   | noInterference (tables : List String)
-  /-- 意味: テーブルを作る・更新する処理が、宣言された更新方式についての、枠組みの標準のもので
-  あること（作成と全件更新はクエリの結果での置換、追加は挿入、キーによる更新と追加は MERGE）。
-  Flowtract が検証するのは、この更新のモデルのもとでのコンパイル済みのクエリであり、枠組みが
-  生成する文そのものではない。 -/
+  /-- 意味: 枠組みが、宣言された設定について Flowtract が書く文（作成、更新、クエリの前後の文）を、そのとおりに送ること。Flowtract は、
+  これらの文が行うことを検証する。枠組みが実際に送った文は、読まない。 -/
   | standardUpdate
   /-- 意味: 増分更新のノードの既にあるテーブルが、期待するスキーマ（どのテーブルか、種別、列の
   並び）に合っていること。実際のテーブルのスキーマは、Flowtract は読まない。 -/

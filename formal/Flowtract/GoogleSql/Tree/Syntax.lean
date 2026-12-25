@@ -224,7 +224,7 @@ inductive Expr where
   /-- A subquery as an expression. `kind` as the analyzer names it (SCALAR, EXISTS, IN, ARRAY). -/
   | subquery (type : Ty) (kind : String) (params : List (Col × Bool)) (input : Option Expr)
       (scan : Scan)
-  /-- `WITH(a AS …, …, result)`: the variables in their order and the result. `body`: the same value written with a subquery (`withBody`);
+  /-- `WITH(a AS …, …, result)`: the variables in their order and the result. `body`: the same value written without variables, or with a subquery (`withBody`);
   the reader writes it, and it is what is given a meaning and converted. -/
   | withExpr (type : Ty) (vars : List (Col × Expr)) (result : Expr) (body : Expr)
 /-- 意味: 集約関数の呼び出し。`args` は、グループの行ごとに計算する式の全部で、関数の引数、`HAVING MAX`・`HAVING MIN` の式（`having` があれば
@@ -267,7 +267,7 @@ inductive Scan where
   given a meaning and converted. -/
   | grouping (head : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg))
       (sets : List GroupingSet) (calls : List (Col × Col)) (body : Scan)
-  /-- An aggregate, UNION DISTINCT or analytic scan that groups by a column of which equal values may be different ones (FLOAT64, INTERVAL,
+  /-- An aggregate, a set operation with DISTINCT, a PIVOT or an analytic scan that groups by a column of which equal values may be different ones (FLOAT64, INTERVAL,
   ARRAY, STRUCT). `written`: the scan as the analyzer writes it. `body`: the same table with a key that equal values share (`Tree.Keys`); the
   reader writes it, and it is what is given a meaning and converted. -/
   | keyed (head : Head) (written : Scan) (body : Scan)

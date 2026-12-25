@@ -9,6 +9,9 @@ is written to a table or returned, and there two rules of BigQuery apply, at eve
 * an array with a NULL element is a **run-time error**;
 * a NULL array becomes an **empty array**.
 
+A third rule is not modelled: by the page "Data types" a FLOAT64 -0.0 cannot be stored in a table. Whether it becomes 0.0 or is an
+error was not observed. Here it stays as it is and is no error, and the trust statements say so (`Translate.trustStatements`).
+
 `Row.write` is this one rule: the row that arrives, or `none` for the error. It needs the types,
 because a NULL does not say that it is an array. `Core.Closure` applies it to the result of
 every table node and of a target that is a view, and to nothing else.

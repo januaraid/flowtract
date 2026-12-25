@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.Script.Equiv
 import Flowtract.GoogleSql.Tree.Script.Read
 import Flowtract.GoogleSql.Tree.Script.Fit
 import Flowtract.GoogleSql.Tree.Script.Updates
+import Flowtract.GoogleSql.Tree.Script.Keyed
 
 /-!
 # Flowtract.GoogleSql.Tree.Script — statements that change tables, and scripts
@@ -14,4 +15,5 @@ import Flowtract.GoogleSql.Tree.Script.Updates
 * `Script.Read` — what the analyzer's answer for one of them says (`Script.Item.read`)
 * `Script.Fit` — when a script may start as the pipeline starts it
 * `Script.Updates` — what INSERT, MERGE and CREATE OR REPLACE do to a table, and that their nodes do the same (`one_statement`)
+* `Script.Keyed` — a MERGE by key keeps the key unique (`merge_keeps_key`), and a MERGE that only inserts appends (`merge_appends`)
 -/

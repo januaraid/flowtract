@@ -69,8 +69,7 @@ runs `step` itself on the hand-over of this run and never reads a rendered trans
 What `step` refuses therefore never reaches this file. So that this does not rest on the
 caller alone, `fault` repeats the last checks of `step` (`Delivered.Checked`) on the
 translation it is given and ends with a failure of the tool when they do not pass
-(`established_deliverable`); the types of `Delivered` leave no room for an incremental
-node. What exit code 0 then says about the resolved statements of the run is
+(`established_deliverable`). A node that updates its table is in the model with all its cases (`Program`). What exit code 0 then says about the resolved statements of the run is
 `Flowtract.Verify.verified_run` (`Flowtract.Verify.EndToEnd`).
 
 The checkers contain a requirement library. The product builds it from the **shapes** of
@@ -1609,7 +1608,7 @@ system, the program read data `cx`, the assumptions stated for `sp` are defined 
 
 * the candidate is confirmed for the case it is about (`Counterexample.model`: a table that keeps its content is there if the
   data list it, and a full refresh is asked for where the data say so and the project allows it), with `Counterexample.Presents`: the
-  data name declared input tables only, each once; the input conforms to the declared
+  data name declared input tables, and tables that keep their content between runs, only, each once; the input conforms to the declared
   schemas and satisfies every assumption stated for the proposition; the assumed answers of external calls
   keep the contracts; and the presented result or error is one of a run the model permits on that input, whatever
   the external calls answer that the data do not list;
@@ -1628,7 +1627,7 @@ by the injectivity of `Program.toTree` and `Counterexample.toTree`.
 する。このとき、その証拠は要件体系の命題 `sp` を指し、プログラムはデータ `cx` を読み取っており、`sp` に
 明示された前提の `L` での定義を `ds` として、(1) 候補は、それが示す場合（状態を持つテーブルは、データが挙げていれば在る。全件更新は、データが求め、プロジェクトが許すとき）の、
 今回の実行のモデルについて確かめられている
-（`Counterexample.Presents`: データは宣言された入力テーブルだけを重複なく挙げ、入力は宣言された
+（`Counterexample.Presents`: データは宣言された入力テーブルと、実行の間で内容を保つテーブルだけを重複なく挙げ、入力は宣言された
 スキーマに合い、命題に明示された前提をすべて満たし、仮定した外部の処理の答えは契約に従い、提示した結果やエラーは、モデルがその入力に許す
 実行のものである。データに無い外部の答えが何であっても、これは変わらない）。
 (2) 事後条件の命題なら、提示した結果は成功で、そのテーブルは命題の文 `rd` の条件を満たさず、今回の実行の

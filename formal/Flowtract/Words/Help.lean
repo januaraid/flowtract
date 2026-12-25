@@ -60,11 +60,16 @@ reading_phrase ovOverviewJson (ts : List TargetReport) : "{ts}の位置づけご
 reading_noun ovNextJson : "次にできること 1 つの JSON を作る関数" := nextJson
 reading_noun ovNodeJson : "ノードの診断の JSON を作る関数" := nodeJson
 reading_noun ovTargetJson : "対象の診断の JSON を作る関数" := targetJson
-reading_phrase ovReadTables (r : _root_.Flowtract.Assess.Result) : "{r}で、クエリが読むテーブルの集まり" := readTables r
-reading_phrase ovSchemaState {sha : ByteArray → String} (b : Base sha) (s : String) : "{b}で、{s}のスキーマがどこから来たかを述べる語" := schemaState b s
+reading_phrase ovReadTables (r : _root_.Flowtract.Assess.Result) : "{r}で、クエリの入力テーブルの集まり" := readTables r
+reading_phrase ovContractedInputs {sha : ByteArray → String} (b : Base sha) (r : _root_.Flowtract.Assess.Result) :
+    "{b}と{r}で、契約が名前を挙げるモデルとルーチンの一覧" := contractedInputs b r
+reading_phrase ovSchemaState {sha : ByteArray → String} (b : Base sha) (cs : List String) (s : String) :
+    "{b}で、{s}のスキーマがどこから来たかを述べる語（契約の対象名は{cs}）" := schemaState b cs s
 reading_phrase ovSchemaUse {sha : ByteArray → String} (b : Base sha) : "{b}で、渡されたスキーマの情報をどう使ったか" := b.schemaUse
 reading_phrase ovRefused (u : SchemaUse) : "{u}のうち、使えなかった項目とその理由" := u.refused
 reading_phrase ovUnrelated (u : SchemaUse) : "{u}のうち、このプロジェクトに関わらない項目の数" := u.unrelated
+reading_phrase ovCollationUnknown {sha : ByteArray → String} (b : Base sha) :
+    "{b}で、文字の照合順序がメタデータからは分からないテーブルの一覧" := collationUnknown b
 reading_phrase ovDefectsNote {sha : ByteArray → String} (b : Base sha) : "{b}の、欠陥についての注記" := defectsNote b
 reading_noun ovNotes : "どの診断にも付く注記" := notes
 reading_noun ovDelivered : "診断が届いたことを述べる文" := deliveredMessage
@@ -80,11 +85,11 @@ end
 reading_names Flowtract.Assess.standing : cs => "区分の一覧"
 reading_names Flowtract.Assess.standingCount : ts => "対象の一覧"
 reading_names Flowtract.Assess.standingCount_total : ts => "対象の一覧"
-reading_names Flowtract.Assess.withoutSchema : sha => "識別値の計算", needed => "要るテーブルの集まり"
+reading_names Flowtract.Assess.withoutSchema : sha => "識別値の計算", nodes => "テスト以外のノードの診断", needed => "要るテーブルの集まり", named => "クエリの入力テーブルの集まり"
 reading_names Flowtract.Assess.nextSteps : sha => "識別値の計算", matter => "種類の判定", ms => "種類の一覧", unsupported => "未対応のノード"
 reading_names Flowtract.Assess.missing_schema_asked : sha => "識別値の計算", ts => "手順のテーブル"
 reading_names Flowtract.Assess.missing_schema_shown : sha => "識別値の計算", fields => "JSONの項目"
-reading_names Flowtract.Assess.json : sha => "識別値の計算", read => "読まれるテーブル"
+reading_names Flowtract.Assess.json : sha => "識別値の計算", read => "読まれるテーブル", contracted => "契約の対象名"
 
 /-! ## The help and the steps to a diagnosis -/
 

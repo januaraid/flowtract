@@ -20,8 +20,9 @@ record: the results are different invocations of dbt (`invocationProblems`), the
 records `args.full_refresh: true` in its `run_results.json` and the other two do not
 (`runProblems`, `wrong_role_unusable`; the examined version writes the key only when the
 flag was given), and they agree in everything but times, invocation and what a rendering
-determines — the compiled code and `depends_on.macros`, the list of the macros that
-rendering called (`pairProblems`, `withoutRendering`). A creation and an incremental result given the wrong way round cannot
+determines — the compiled code and its path, the CTEs of ephemeral models in it, `sql_header`
+and `depends_on.macros`, the list of the macros that rendering called (`pairProblems`,
+`withoutRendering`). A creation and an incremental result given the wrong way round cannot
 be told from the artifacts.
 
 **Without the second compile result** the incremental query of an incremental model is
@@ -59,14 +60,18 @@ code of the third compile result, as written, also when it equals the creation c
   not recorded, and the rendering under the flag of such a model depends on that state.
   Implementer's judgement, not approved.
 * A table or view whose code differs between the creation result and the third result
-  depends on the flag as well and is outside the supported range (the same definition).
+  depends on the flag as well and is outside the supported range (the same definition), and
+  so is one whose code differs between the creation and the incremental result: its text
+  changes from compile to compile (`changed_rendering_unsupported`).
   Without a third result nothing is compared and every table and view gets the warning
   `flag_dependence_not_checked` (`flagWarnings`, `flag_dependence_warned`); a third
   result is not required for a target whose closure has only tables and views
   (implementer's judgement, not approved).
 * `full_refresh: true` (rebuilt at every run, the incremental query never runs) is read as
-  a table (`kindOf`). Its code in the incremental state must be the one of the creation
-  state (`flagDependence`). Implementer's judgement, not approved.
+  a table (`kindOf`) if the strategy is none, `merge` or `insert_overwrite` (`alwaysRebuilt`):
+  `microbatch` runs one job per time span whatever this setting says. The code in the
+  incremental state must be the one of the creation state (`flagDependence`). Implementer's
+  judgement, not approved.
 
 Not checked, because no artifact records it: the state of the warehouse of each compile;
 a full-refresh request that a project reads through a macro of its own,
@@ -124,9 +129,8 @@ is rendered or run (`run_query`, `{% call statement %}`), and `dbt run-operation
   without `introspect`, with `sample` or a selection (the table below), or with a node
   that did not succeed; a compiled text that is missing or differs from `compiled_code` (compared after
   removing a carriage return before a line feed); two compile results of the same
-  invocation, or that differ in anything but the times, the invocation and the compiled
-  code (of incremental models between the creation and the incremental result; of any
-  node against the full-refresh result, where a difference is then judged per node)
+  invocation, or that differ in anything but the times, the invocation and what a rendering
+  determines (a difference of the compiled code is judged per node, `flagDependence`)
   (`invocationProblems`, `pairProblems`); a key that is read
   with an unexpected type; compiled code of a supported model that is empty or only white
   space (treated as missing SQL).
@@ -211,6 +215,10 @@ def manifestSchema : String := "https://schemas.getdbt.com/dbt/manifest/v12.json
 意味: 読み取る `run_results.json` の形式の版。これ以外の版は「使えない」。 -/
 def runResultsSchema : String := "https://schemas.getdbt.com/dbt/run-results/v6.json"
 
+/-- 意味: dbt が、版の付かない名前のビューをもう一つ書くときに、外で確認する事実。 -/
+def pointerPremise : String :=
+  "The additional view that dbt writes under the name without the version is none of the tables of the verified closure."
+
 /-- The dbt-core versions whose artifacts were examined when the rules were written.
 
 意味: 読み取りの規則を作るときに、実際の成果物を調べた dbt-core の版の一覧。これ以外の版は
@@ -273,6 +281,20 @@ def configOf (e : Json) : Json := (e.get? "config").getD (.obj [])
 /-- 意味: マテリアライズドビューの種別の名前。利用者に見せる拒否の理由に、そのまま出る。 -/
 def materializedViewKind : String := "materialized view"
 
+/-- An incremental model that dbt replaces at every run from one query. `full_refresh: true` alone does
+not say so: the strategy `microbatch` runs one job per time span whatever this setting says, and for a strategy
+it does not know dbt stops before it writes.
+
+意味: 増分更新のモデルが、どの実行でも、作成のクエリの結果で作り直されること。設定 `full_refresh` が `true` で、更新の方式が、
+書かれていないか、`merge` か `insert_overwrite` のとき。`microbatch` は、この設定があっても、期間ごとに分けて実行する。
+
+例: `full_refresh: true` で方式が `merge` のモデルは真、`microbatch` のモデルは偽。 -/
+def alwaysRebuilt (e : Json) : Bool :=
+  ((configOf e).get? "full_refresh").bind Json.bool? == some true &&
+    match dbtUpdate ((configOf e).getStr? "incremental_strategy") .absent with
+    | .other _ => false
+    | _ => true
+
 /-- The kind of an entry of `nodes`.
 
 A model materialized as `materialized_view` is carried as the kind `materialized view`
@@ -288,8 +310,9 @@ after phase E7 (owner decision of the ninth directive), and until then it is ref
 理由つきで断る）。それ以外は「その他」とし、書かれたままのリソースの種類（モデルでは
 `model/materialized/言語`）を名前にする。 
 
-`full_refresh: true` を宣言した増分更新のモデルは、どの実行でも、作成のクエリの結果で作り直される（dbt の `should_full_refresh` は常に真で、
-`is_incremental()` は常に偽）。だから、テーブルである。 -/
+`full_refresh: true` を宣言した増分更新のモデルは、方式が書かれていないか `merge` か `insert_overwrite` なら、どの実行でも、作成のクエリの
+結果で作り直される（dbt の `should_full_refresh` は常に真で、`is_incremental()` は常に偽）。だから、テーブルである。ほかの方式（`microbatch` など）では、
+増分更新のままとし、対応範囲外になる（`alwaysRebuilt`）。 -/
 def kindOf (e : Json) : NodeKind :=
   let rt := (e.getStr? "resource_type").getD "unknown"
   if rt = "model" then
@@ -299,11 +322,28 @@ def kindOf (e : Json) : NodeKind :=
       if mat = "table" then .table
       else if mat = "view" then .view
       else if mat = "incremental" then
-        if ((configOf e).get? "full_refresh").bind Json.bool? == some true then .table else .incremental
+        if alwaysRebuilt e then .table else .incremental
       else if mat = "materialized_view" then .other materializedViewKind
       else .other ("model/" ++ mat ++ "/" ++ lang)
     else .other ("model/" ++ mat ++ "/" ++ lang)
   else .other rt
+
+/-- 題名: merge でも insert_overwrite でもない方式を書いた dbt の増分更新のモデルは、full_refresh が true でも、テーブルとして読み取られない
+
+**`microbatch` のモデルは、作り直すと宣言されていても、期間ごとに分けて実行されるので、一つのクエリで作るテーブルとは読まない。**
+方式の名前が分からないモデルも同じである。
+
+変数:
+* `e` — `nodes` の要素。例: 方式が `microbatch` で `full_refresh: true` のモデル
+* `name` — その方式の名前。例: `microbatch` -/
+theorem other_strategy_not_table (e : Json) (name : String) (hi : (configOf e).getStr? "materialized" = some "incremental")
+    (hs : (configOf e).getStr? "incremental_strategy" = some name) (hm : name ≠ "merge") (ho : name ≠ "insert_overwrite") :
+    kindOf e ≠ .table := by
+  have hr : alwaysRebuilt e = false := by simp [alwaysRebuilt, hs, dbtUpdate_unknown name .absent hm ho]
+  unfold kindOf
+  simp only [hi, hr, Option.getD_some]
+  repeat' split
+  all_goals simp_all
 
 /-- The sections of the manifest whose entries are carried as nodes of kind `other`.
 
@@ -311,10 +351,24 @@ def kindOf (e : Json) : NodeKind :=
 def auxSections : List String :=
   ["exposures", "metrics", "semantic_models", "saved_queries", "unit_tests", "functions"]
 
+/-- 意味: マニフェストの `nodes` の要素の名前の一覧。 -/
+def nodeNames (m : Json) : List String := (entries m "nodes").map fun kv => nameOf "alias" kv.2
+
+/-- The name under which a source is carried: its relation, but its `unique_id` if a node of the project has that name. dbt accepts
+such a project and does not order the run by it, so the source is not the node.
+
+意味: ソースの要素 `e` を運ぶ名前。データベース・スキーマ・テーブル名をつないだ名前。ただし、`names`（ノードの名前の一覧）に同じ名前があれば、
+識別名（`unique_id`）とする。dbt は、そうしたプロジェクトも受け付けるが、そのノードを先に実行するとは限らないので、ノードと同じものとは扱わない。
+
+例: モデルが作る `p.mart.customers` をソース `source.shop.mart.customers` としても宣言していれば、後者の名前は識別名のまま。 -/
+def sourceName (names : List String) (e : Json) : String :=
+  if names.contains (nameOf "identifier" e) then idOf e else nameOf "identifier" e
+
 /-- 意味: 識別名（`unique_id`）から名前への対応表。ノード、ソース、補助の節の要素について作る。 -/
 def idMap (m : Json) : List (String × String) :=
+  let names := nodeNames m
   (entries m "nodes").map (fun kv => (idOf kv.2, nameOf "alias" kv.2)) ++
-  (entries m "sources").map (fun kv => (idOf kv.2, nameOf "identifier" kv.2)) ++
+  (entries m "sources").map (fun kv => (idOf kv.2, sourceName names kv.2)) ++
   auxSections.flatMap fun sec => (entries m sec).map fun kv => (idOf kv.2, idOf kv.2)
 
 /-- 意味: 要素の `depends_on.nodes` に書かれた識別名の一覧。 -/
@@ -333,10 +387,10 @@ structure Context where
   ephemeral : List (String × List String)
   /-- 意味: 規則に合わないソースの名前と、その理由。 -/
   badSources : List (String × List (String × String))
-  /-- 意味: 規則が知らない設定を、コンパイル済みの SQL のほかには影響しないものとして受け入れてよいか
-  （`customAllowed`）。 -/
+  /-- 意味: 規則が知らない設定を、確認する事実を付けて受け入れてよいか（`customAllowed`）。 -/
   custom : Bool
-  /-- 意味: ソースの、SQL の中での書き方（`relation_name`）と名前。 -/
+  /-- 意味: ソースの、SQL の中での書き方（`relation_name`）と名前。同じプロジェクトのノードが作るテーブルを指すソースは
+  入れない（`ref()` で読む SQL と、書き方が同じだから）。 -/
   sourceTexts : List (String × String)
 
 /-- The dependencies of an entry behind its ephemeral models.
@@ -526,7 +580,7 @@ def configFields (k : NodeKind) : List Field :=
       why := "decides whether models are run after a failure" },
     { key := "latest_version_pointer"
       cls := .premise [.obj [("alias", .null), ("enabled", .null)], .obj [("alias", .null), ("enabled", .bool false)]]
-        "The additional view that dbt writes under the name without the version is none of the tables of the verified closure."
+        pointerPremise
       why := "writes one more view that selects everything from this table" },
     { key := "catalog_name", cls := .feature [.null]
       why := "an Iceberg or BigLake table: it depends on catalogs that are not in the compile result" },
@@ -582,9 +636,9 @@ def configFields (k : NodeKind) : List Field :=
           "The columns of the existing table are those of the query. Otherwise dbt fails (fail) or changes the columns of the table (append_new_columns, sync_all_columns), and the state after the run is another one."
         why := "without a difference of the columns the update is the same as with ignore" },
       -- `false`: the table is never rebuilt (read). A model with `true` is read as a table
-      -- (`kindOf`) and is not looked up in this table.
+      -- (`kindOf`) and is not looked up in this table, unless its strategy is another one (`alwaysRebuilt`).
       { key := "full_refresh", cls := .feature [.null, .bool false], shape := isBoolOrNull
-        why := "with true the table is rebuilt at every run and the incremental query never runs" } ]
+        why := "with true dbt rebuilds the table at every run only for the strategies merge and insert_overwrite" } ]
   else
     [
       { key := "incremental_strategy", cls := .noEffect
@@ -747,16 +801,71 @@ theorem settings_classified : ∀ table ∈ allFields,
     (table.map (·.key)).Nodup ∧ ∀ f ∈ table, f.record = true ∨ f.why ≠ "" := by
   decide +kernel
 
+/-- What has to be confirmed about a key that no rule knows.
+
+意味: 規則の知らないキーを受け入れるときに、外で確認する事実の文。成果物は dbt-bigquery の版を記録しない。 -/
+def customKeyPremise : String :=
+  "Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) do not read it for a table, a view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it."
+
+/-- 意味: 規則の知らないキー `k` を、確認する事実を付けて受け入れる定義。例: 設定 `my_key` のもの。 -/
+def customField (k : String) : Field :=
+  { key := k, cls := .premise [] customKeyPremise
+    why := "a key the reading rules do not know: the examined versions of dbt and dbt-bigquery do not read it for this model" }
+
 /-- The table with the keys of `obj` that no rule knows, accepted when `custom` allows it.
 
-意味: `custom` が真のとき、オブジェクトに書かれた、表に無いキーを、影響しないものとして加えた表。偽のときは
-もとの表。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。 -/
+意味: `custom` が真のとき、オブジェクトに書かれた、表に無いキーを、確認する事実を伴うもの（`customField`）として
+加えた表。偽のときはもとの表。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。 -/
 def withCustom (custom : Bool) (table : List Field) (obj : Json) : List Field :=
-  if custom then
-    table ++ (obj.keys.filter fun k => (findField table k).isNone).map fun k =>
-      { key := k, cls := .noEffect
-        why := "a key of the project: neither dbt nor dbt-bigquery reads it, so only the compiled SQL can depend on it" }
+  if custom then table ++ (obj.keys.filter fun k => (findField table k).isNone).map customField
   else table
+
+/-- What a definition found in the widened table is: the one of the table, or the premise. -/
+theorem withCustom_field {custom : Bool} {table : List Field} {obj : Json} {k : String} {g : Field}
+    (hg : findField (withCustom custom table obj) k = some g) :
+    findField table k = some g ∨ (findField table k = none ∧ g.cls = .premise [] customKeyPremise) := by
+  cases custom with
+  | false => exact .inl hg
+  | true =>
+    have hg' : (table ++ (obj.keys.filter fun k => (findField table k).isNone).map customField).find?
+        (·.key == k) = some g := hg
+    rw [List.find?_append] at hg'
+    cases ht : findField table k with
+    | some f =>
+      have ht' : table.find? (·.key == k) = some f := ht
+      rw [ht', Option.some_or] at hg'
+      exact .inl hg'
+    | none =>
+      have ht' : table.find? (·.key == k) = none := ht
+      rw [ht', Option.none_or] at hg'
+      have hm : g ∈ (obj.keys.filter fun k => (findField table k).isNone).map customField :=
+        List.mem_of_find?_eq_some (p := (·.key == k)) hg'
+      obtain ⟨k', -, rfl⟩ := List.mem_map.1 hm
+      exact .inr ⟨rfl, rfl⟩
+
+/-- A definition of the table is found in the widened table. -/
+theorem withCustom_some {table : List Field} {k : String} {f : Field} (custom : Bool) (obj : Json)
+    (h : findField table k = some f) : findField (withCustom custom table obj) k = some f := by
+  cases custom with
+  | false => exact h
+  | true =>
+    have ht : table.find? (·.key == k) = some f := h
+    show (table ++ (obj.keys.filter fun k => (findField table k).isNone).map customField).find?
+        (·.key == k) = some f
+    rw [List.find?_append, ht, Option.some_or]
+
+/-- Every key of the object is in the widened table. -/
+theorem withCustom_key {table : List Field} {obj : Json} {k : String} (hk : k ∈ obj.keys) :
+    findField (withCustom true table obj) k ≠ none := by
+  intro hn
+  cases ht : findField table k with
+  | some f => rw [withCustom_some true obj ht] at hn; cases hn
+  | none =>
+    have hn' : (table ++ (obj.keys.filter fun k => (findField table k).isNone).map customField).find?
+        (·.key == k) = none := hn
+    refine List.find?_eq_none.1 hn' (customField k) (List.mem_append_right _ (List.mem_map.2
+      ⟨k, List.mem_filter.2 ⟨hk, by simp [ht]⟩, rfl⟩)) ?_
+    simp [customField]
 
 /-- 意味: モデルの設定のキーの表。 -/
 def configTable (custom : Bool) (e : Json) : List Field :=
@@ -919,10 +1028,27 @@ def nestedObjects (custom : Bool) (e : Json) : List (List Field × String × Jso
 def nestedUnsupported (custom : Bool) (e : Json) : List (String × String) :=
   (nestedObjects custom e).flatMap fun x => classifyObject x.1 x.2.1 x.2.2
 
+/-- dbt writes the cluster columns, the partition column and its granularity into the creating
+statement as they are (`Flowtract.Adapter.clauseWords`); for a view it writes none of them.
+
+意味: テーブルを作る文にそのまま書かれる `cluster_by` と `partition_by` の値のうち、列の名前か、時間の単位として読めないもの。
+
+例: `cluster_by: "id options(…)"` は挙がる。`cluster_by: "a, b"` は挙がらない。 -/
+def clauseProblems (e : Json) : List (String × String) :=
+  if kindOf e == .view then [] else
+  clusterProblems "config.cluster_by" (clusterOf e) ++
+  match partitionOf e with
+  | none => []
+  | some p =>
+    (if (clauseColumns p.field).any (·.length == 1) then [] else
+      [("config.partition_by.field is not the name of one column", Json.quote p.field)]) ++
+    (if p.dataType == "int64" || ["hour", "day", "month", "year"].contains p.granularity then [] else
+      [("config.partition_by.granularity is none of hour, day, month and year", Json.quote p.granularity)])
+
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないもの。 -/
 def settingProblems (e : Json) : List (String × String) :=
   hookProblems "pre-hook" e ++ hookProblems "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
-    partitionProblems e ++ listProblems e
+    partitionProblems e ++ listProblems e ++ clauseProblems e
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
 def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
@@ -1111,9 +1237,9 @@ def incrementalOf (inc fr : Option Json) (e : Json) : RawIncremental :=
     statement := statementOf inc e }
 
 /-- 意味: テーブルを作る文を含むジョブ。`sql_header` があれば、同じジョブの先頭に置く。クエリ `code` が
-`_dbt_max_partition` を使う増分更新のモデルでは、dbt が加える変数の宣言が、その前に付く。 -/
+`_dbt_max_partition` を含む増分更新のモデルでは、dbt が加える変数の宣言が、その前に付く。常に作り直すモデル（`alwaysRebuilt`）でも付く。 -/
 def creationJob (e : Json) (header code : Option String) : List Piece :=
-  (if kindOf e == .incremental then
+  (if (configOf e).getStr? "materialized" == some "incremental" then
     (maxPartition (partitionOf e) (relationOf e) (code.getD "")).toList.map fun s => .sql .declaration (s ++ ";")
   else []) ++ header.toList.map (.sql .header) ++ [.main]
 
@@ -1179,9 +1305,11 @@ full-refresh run.
 しか無い）。(2) 作り直さないと宣言された（`full_refresh: false`）増分更新のモデルのコンパイル済み
 コードが、全件更新の指定のもとで、作成のクエリとも増分クエリとも違う（dbt は、この宣言があっても、
 指定が付いた実行では本文を指定つきで展開する。そのクエリは、指定なしのどのコンパイル結果にも
-無い）。(3) 常に作り直すと宣言された（`full_refresh: true`）増分更新のモデルは、テーブルとして読むので、コンパイル済み
-コードか `sql_header` が、増分の状態のコンパイル結果で作成の状態と違えば、表せない。どれも、そのノードを対応範囲の外にする。全件更新のコンパイル結果が与えられていなければ、
-何も挙げない（見分けられない。そのときは、テーブル・ビュー・作り直さないと宣言された増分更新の
+無い）。(3) テーブル・ビューとして読むモデル（常に作り直す増分更新のモデルを含む）のコンパイル済みコードか `sql_header` が、
+増分の状態のコンパイル結果で作成の状態と違う。本文がコンパイルのたびに変わる（`invocation_id`、`run_started_at`、問い合わせの
+結果、倉庫の状態などに依る）ので、どちらの SQL が実行されるとも言えない。どれも、そのノードを対応範囲の外にする。
+全件更新のコンパイル結果が与えられていなければ、(1) と (2) は
+挙げない（見分けられない。そのときは、テーブル・ビュー・作り直さないと宣言された増分更新の
 モデルのすべてに、警告 `flag_dependence_not_checked` を出す。`flagWarnings`）。全件更新が許されている
 増分更新のモデルでは挙げない（そのコードは、全件更新のクエリとして読む）。
 
@@ -1192,11 +1320,10 @@ full-refresh run.
 一方の状態での指定つきの展開がモデルのクエリと同じであることは分からない。そのため、そうしたモデル
 には、全件更新のコンパイル結果が与えられていても、警告 `flag_dependence_one_rendering` を出す。 -/
 def flagDependence (inc fr : Option Json) (e : Json) : List (String × String) :=
-  if isIncrementalModel e && kindOf e == .table &&
-      ((incrementalCode inc (idOf e)).any (some · != e.getStr? "compiled_code") ||
-        (otherEntry inc (idOf e)).any (headerOf · != headerOf e)) then
+  if kindOf e != .incremental && (otherEntry inc (idOf e)).any (fun o =>
+      o.getStr? "compiled_code" != e.getStr? "compiled_code" || headerOf o != headerOf e) then
     [("compiled code in the incremental state",
-      "differs from the one of the creation state although full_refresh is true: the SQL depends on the state of the warehouse")]
+      "differs from the one of the creation state: the SQL of a table or view changes from compile to compile (invocation_id, run_started_at, the result of a query, the state of the warehouse)")]
   else if fr.isNone then []
   else if kindOf e == .incremental then
     if neverRebuilt e &&
@@ -1217,14 +1344,45 @@ def flagDependence (inc fr : Option Json) (e : Json) : List (String × String) :
     [("compiled code under the full-refresh flag",
       "differs from the compiled code without the flag: the SQL of a table or view depends on the flag of a run")]
 
+/-- 意味: SQL の文字列から、注釈と文字列リテラルの中身を除いたもの。逆引用符で囲んだ名前は残す。`out` は、それまでに
+残した文字を逆順に並べたもの。見分け方は `lastCode` と同じ。
+
+例: ``select 'a' from `p.d.t` -- from `p.d.old` `` では、最後の名前が消える。 -/
+def uncommented : Lex → List Char → List Char → List Char
+  | _, out, [] => out.reverse
+  | .line, out, c :: r =>
+    if c == '\n' || c == '\r' then uncommented .code (c :: out) r else uncommented .line out r
+  | .block, out, '*' :: '/' :: r => uncommented .code (' ' :: out) r
+  | .block, out, _ :: r => uncommented .block out r
+  | .quote q t, out, '\\' :: c :: r => uncommented (.quote q t) (if q == '`' then c :: '\\' :: out else out) r
+  | .quote q true, out, a :: b :: c :: r =>
+    if a == q && b == q && c == q then uncommented .code (' ' :: out) r
+    else uncommented (.quote q true) out (b :: c :: r)
+  | .quote q true, out, _ :: r => uncommented (.quote q true) out r
+  | .quote q false, out, c :: r =>
+    if c == q then uncommented .code (if q == '`' then c :: out else ' ' :: out) r
+    else uncommented (.quote q false) (if q == '`' then c :: out else out) r
+  | .code, out, '-' :: '-' :: r => uncommented .line out r
+  | .code, out, '#' :: r => uncommented .line out r
+  | .code, out, '/' :: '*' :: r => uncommented .block out r
+  | .code, out, '\'' :: '\'' :: '\'' :: r => uncommented (.quote '\'' true) out r
+  | .code, out, '"' :: '"' :: '"' :: r => uncommented (.quote '"' true) out r
+  | .code, out, c :: r =>
+    if c == '\'' || c == '"' then uncommented (.quote c false) out r
+    else if c == '`' then uncommented (.quote c false) (c :: out) r
+    else uncommented .code (c :: out) r
+
 /-- **The declared sources that a rendering of an incremental model names.** dbt computes `depends_on` once, with the creation
 branch, so that a source used only in the incremental branch is not in it. A source is an external input and has nothing
-upstream; what is named without being read is only a dependency too many.
+upstream; what is named without being read is only a dependency too many. A name in a comment or a string literal does not
+count (`uncommented`): it would give the model the reasons of a source it does not read.
 
-意味: 増分更新のモデルの、どれかのコンパイル結果のコードに書かれているソースの名前の一覧。ほかのモデルでは、無い。 -/
+意味: 増分更新のモデルの、どれかのコンパイル結果のコードに、注釈と文字列リテラルの外で書かれているソースの名前の一覧。
+ほかのモデルでは、無い。 -/
 def namedSources (ctx : Context) (inc fr : Option Json) (e : Json) : List String :=
   if kindOf e == .incremental then
-    let codes := (e.getStr? "compiled_code").toList ++ (incrementalCode inc (idOf e)).toList ++ (incrementalCode fr (idOf e)).toList
+    let codes := ((e.getStr? "compiled_code").toList ++ (incrementalCode inc (idOf e)).toList ++
+      (incrementalCode fr (idOf e)).toList).map fun s => String.ofList (uncommented .code [] s.toList)
     (ctx.sourceTexts.filter fun t => codes.any fun c => decide (1 < (c.splitOn t.1).length)).map (·.2)
   else []
 
@@ -1285,30 +1443,42 @@ def metadata (m : Json) : Json := (m.get? "metadata").getD (.obj [])
 /-- 意味: マニフェストに書かれた dbt の版。 -/
 def version (m : Json) : String := ((metadata m).getStr? "dbt_version").getD ""
 
-/-- 意味: 規則が知らない設定を、コンパイル済みの SQL のほかには影響しないものとして受け入れてよいか。組み込みの
-マクロが読む設定は規則の表がすべて挙げているので、調べた版であれば、それ以外の設定を読むのはプロジェクトの
-マクロとモデルの本文だけで、その結果はコンパイル済みの SQL にある。組み込みのマクロに取って代わりうる
+/-- Whether a key that no rule knows is accepted with a fact to confirm. The artifacts do not tell a key of the
+project from a key the adapter reads: `config` holds both in the same form, and the adapter reads
+most of its options in its program, not in a macro. Only for the examined version is the list of
+the keys that are read known.
+
+意味: 規則が知らない設定を、確認する事実（`customKeyPremise`）を付けて受け入れてよいか。調べた版では、dbt と、
+調べた dbt-bigquery がテーブル・ビュー・増分更新のモデルについて読む設定を、規則の表がすべて挙げている。調べていない
+版では、利用者が決めたキーか、新しい設定かを、成果物から見分けられないので、受け入れない。組み込みのマクロに取って代わりうる
 マクロが、作成・更新の文を変えないことは、そのマクロについての警告が確認を求める（`macroWarnings`）。 -/
 def customAllowed (m : Json) : Bool := confirmedVersions.contains (version m)
 
-/-- 意味: ソース一つについての、対応範囲の外にある理由。 -/
-def problemsOfSource (e : Json) : List (String × String) :=
+/-- 意味: ソース一つについての、対応範囲の外にある理由。`names`（ノードの名前の一覧）に同じ名前があることも、理由になる。 -/
+def problemsOfSource (names : List String) (e : Json) : List (String × String) :=
   (classify sourceFields "" e ++
     (if relationOk "identifier" e then [] else
       [("relation_name is not `database`.`schema`.`identifier`",
-        ((e.get? "relation_name").getD .null).render)])).map
+        ((e.get? "relation_name").getD .null).render)]) ++
+    (if names.contains (nameOf "identifier" e) then
+      [("the declared source is a table that a node of this project builds",
+        "dbt does not order the run by it; use ref() instead of source()")]
+     else [])).map
     fun f => ("source " ++ nameOf "identifier" e ++ ": " ++ f.1, f.2)
 
 /-- 意味: マニフェストから作る、ノードを読むときの文脈。 -/
 def contextOf (m : Json) : Context :=
+  let names := nodeNames m
   { names := idMap m
     ephemeral := ((entries m "nodes").filter fun kv =>
       kv.2.getStr? "resource_type" == some "model" && (configOf kv.2).getStr? "materialized" == some "ephemeral").map
         fun kv => (idOf kv.2, dependsOn kv.2)
-    badSources := ((entries m "sources").filter fun kv => !(problemsOfSource kv.2).isEmpty).map
-      fun kv => (nameOf "identifier" kv.2, problemsOfSource kv.2)
+    badSources := ((entries m "sources").filter fun kv => !(problemsOfSource names kv.2).isEmpty).map
+      fun kv => (sourceName names kv.2, problemsOfSource names kv.2)
     custom := customAllowed m
-    sourceTexts := (entries m "sources").filterMap fun kv => (kv.2.getStr? "relation_name").map (·, nameOf "identifier" kv.2) }
+    sourceTexts := (entries m "sources").filterMap fun kv =>
+      if names.contains (nameOf "identifier" kv.2) then none
+      else (kv.2.getStr? "relation_name").map (·, nameOf "identifier" kv.2) }
 
 /-- 意味: マニフェストから読み取ったノードの一覧。`nodes` の要素、補助の節の要素の順。 -/
 def nodes (m : Json) (inc fr : Option Json) : List RawNode :=
@@ -1316,8 +1486,10 @@ def nodes (m : Json) (inc fr : Option Json) : List RawNode :=
   (entries m "nodes").map (fun kv => modelNode ctx inc fr kv.2) ++
     auxSections.flatMap fun sec => (entries m sec).map fun kv => auxNode ctx sec kv.2
 
-/-- 意味: マニフェストから読み取った、宣言されたソースの名前の一覧。 -/
-def sources (m : Json) : List String := (entries m "sources").map fun kv => nameOf "identifier" kv.2
+/-- 意味: マニフェストから読み取った、宣言されたソースの名前（`sourceName`）の一覧。 -/
+def sources (m : Json) : List String :=
+  let names := nodeNames m
+  (entries m "sources").map fun kv => sourceName names kv.2
 
 /-- The declared columns of a node, in the order in which the manifest lists them.
 
@@ -1499,29 +1671,36 @@ def textProblems (label : String) (m : Json) (texts : List (String × Option Str
           else [label ++ ": the compiled file of node " ++ kv.1 ++
             " differs from compiled_code in the manifest"]
 
-/-- 意味: ノードの値から、コンパイルのたびに展開の結果として決まる部分を取り除いたもの:
-`compiled_code` と、`depends_on` の `macros` と、設定の `sql_header`（コンパイル結果ごとに別に読む）。`depends_on.macros` は、そのコンパイルで本文を展開
+/-- 意味: ノードの値から、コンパイルのたびに決まる部分を取り除いたもの: 作成時刻と、展開の結果である `compiled_code`、`extra_ctes`（使った
+一時的なモデルの展開済みの SQL。`compiled_code` に含まれている）、`depends_on` の `macros`、設定の `sql_header`（コンパイル結果ごとに別に
+読む）と、コンパイルした場所を含む `compiled_path`（ファイルとの対応は、コンパイル結果ごとに `textProblems` が
+確かめる）と `root_path`（シードにだけ書かれる、プロジェクトの絶対パス）。`depends_on.macros` は、そのコンパイルで本文を展開
 したときに実際に呼ばれたマクロの一覧で、展開された分岐によって変わる（調べた版の実際の成果物で、
 全件更新の指定のもとで `is_incremental()` に達しない本文のモデルは、この一覧に `is_incremental`
 を持たなかった）。読み取りの規則は、この一覧を使わない（`dependsOnFields` で「効果が無い」）。 -/
 def withoutRendering (e : Json) : Json :=
-  match e.without ["created_at", "compiled_code"] with
+  match e.without ["created_at", "compiled_code", "compiled_path", "root_path", "extra_ctes"] with
   | .obj fs => .obj (fs.map fun kv =>
       if kv.1 == "depends_on" then (kv.1, kv.2.without ["macros"])
       else if kv.1 == "config" then (kv.1, kv.2.without ["sql_header"]) else kv)
   | j => j
 
-/-- 意味: 2 つのコンパイル結果を比べる前に、節の値から、比べない部分を取り除いたもの。どの要素
-からも作成時刻（`created_at`）を除く。`nodes` からは、増分更新のモデルの、展開の結果として決まる
-部分（`withoutRendering`: `compiled_code` と `depends_on.macros`）を除き、`allCode` が真のとき
-（全件更新のコンパイル結果と比べるとき）は、どのノードについても除く（全件更新の指定でコードが
-変わるノードは、「使えない」ではなく、ノードごとに判定する。`flagDependence`）。 -/
-def comparable (allCode : Bool) (sec : String) (v : Json) : Json :=
-  match v with
+/-- The sections whose content is not compared between two compile results: `disabled` has no effect on what is
+read, and its entries are lists with times of their own; the other three are computed by dbt from sections that are compared.
+
+意味: 2 つのコンパイル結果の間で、内容を比べない節の一覧。`disabled` は読み取りに影響せず、要素ごとに作成時刻を持つ。ほかの 3 つは、
+dbt が、比べる節（ノードの依存先など）から計算したものである。 -/
+def derivedSections : List String := ["disabled", "parent_map", "child_map", "group_map"]
+
+/-- 意味: 2 つのコンパイル結果を比べる前に、節の値から、比べない部分を取り除いたもの。`nodes` と `functions` の要素からは、
+コンパイルのたびに決まる部分（`withoutRendering`）を、ほかの節の要素からは作成時刻（`created_at`）を除く。
+コンパイル済みコードの違いは、「使えない」ではなく、ノードごとに判定する（`flagDependence`）。内容を比べない節
+（`derivedSections`）は、節があるかどうかだけを残す。 -/
+def comparable (sec : String) (v : Json) : Json :=
+  if derivedSections.contains sec then .null
+  else match v with
   | .obj es => .obj (es.map fun kv =>
-      (kv.1,
-        if sec == "nodes" && (allCode || isIncrementalModel kv.2) then withoutRendering kv.2
-        else kv.2.without ["created_at"]))
+      (kv.1, if sec == "nodes" || sec == "functions" then withoutRendering kv.2 else kv.2.without ["created_at"]))
   | j => j
 
 /-- The keys of `metadata` that two compile results of one project state must share.
@@ -1538,23 +1717,18 @@ def sameOpt (a b : Option Json) : Bool :=
   | some x, some y => x.same y
   | _, _ => false
 
-/-- The order of the members of the objects from which the reading takes an order.
+/-- The order of the declared columns.
 
-意味: 2 つのコンパイル結果の間で、読み取りが順序を読むオブジェクトの組の順序が同じであることを
-確かめる検査。値どうしの比較（`Json.same`）はオブジェクトの組の順序に依らないので、順序は別に
-比べる。比べるのは、(1) `metadata` 以外の最上位の節それぞれの、要素のキーの並び（ノード、ソース、
-補助の節、マクロの順。読み取りは、ノードとソースをこの順に並べ、警告をこの順に出す）、(2) `nodes` の
-要素それぞれの、宣言された列（`columns`）のキーの並び。違えば、成果物は「使えない」。(1) は、キーの並びそのものを比べるので、一方にしか無い要素があるときも違いになる（理由の文は、順序が違うとは言わず、「同じ要素を同じ順に挙げていない」と言う）。列は作成の
-状態のマニフェストから読むので、ほかのコンパイル結果で列の順が違うと、どちらが正しいか分からない。
-同じプロジェクトの同じ状態から作った dbt のコンパイル結果で、これらの順が違うことは、調べた版の
-実際の成果物では無かった（有限の確認）。
+意味: 2 つのコンパイル結果の間で、`nodes` の要素それぞれの、宣言された列（`columns`）のキーの並びが同じであることを
+確かめる検査。値どうしの比較（`Json.same`）はオブジェクトの組の順序に依らないので、順序に意味のある列の並びは別に
+比べる。違えば、成果物は「使えない」。列は作成の状態のマニフェストから読むので、ほかのコンパイル結果で列の順が違うと、
+どちらが正しいか分からない。**節の要素の並びは比べない。** dbt は、変わったファイルだけを読み直すとき、その要素を節の
+最後に移すので、同じプロジェクトでも並びは違いうる。ノードとソースの順は作成の状態のものを使い、ほかのコンパイル結果の
+要素は識別名で引く。一方にしか無い要素は、`pairProblems` が見つける。
 
 例: 増分の状態のマニフェストで、あるモデルの列が `customer_id`、`order_id` の順、作成の状態では
 `order_id`、`customer_id` の順なら、欠陥として挙げる。 -/
 def orderProblems (what : String) (c i : Json) : List String :=
-  ((c.keys.filter (· != "metadata")).filter fun k =>
-      (c.get? k).map Json.keys != (i.get? k).map Json.keys).map
-    (fun k => "--compiled and " ++ what ++ ": the two compile results do not list the same entries of " ++ k ++ " in the same order (an entry is in only one of them, or the order differs)") ++
   ((entries c "nodes").filter fun kv =>
       ((entries i "nodes").lookup kv.1).map (fun e => ((e.get? "columns").getD .null).keys) !=
         some ((kv.2.get? "columns").getD .null).keys &&
@@ -1562,26 +1736,24 @@ def orderProblems (what : String) (c i : Json) : List String :=
     (fun kv => "--compiled and " ++ what ++ ": the two compile results do not list the same declared columns of node " ++ kv.1 ++ " in the same order (a column is in only one of them, or the order differs)")
 
 /-- **Two compile results must be of the same project in the same state.** They may differ
-only in the times, the invocation, and the compiled code of incremental models (when the
-second is the compile result of the explicit full refresh: the compiled code of any node).
+only in the times, the invocation, and what a rendering determines (`withoutRendering`). A
+difference of the compiled code is judged for the node (`flagDependence`), not for the artifact.
 
 意味: 2 つのコンパイル結果（作成の状態のものと、増分の状態のもの、または全件更新のもの）が、同じ
 プロジェクトの同じ状態から作られたものであることを確かめる検査。`metadata` 以外のすべての節が、
-作成時刻と、増分更新のモデルの `compiled_code`（`allCode` が真の、全件更新のコンパイル結果との
-比較では、どのノードの `compiled_code` も）を除いて一致し、`metadata` のうち版・アダプタ・
+作成時刻と、コンパイルのたびに決まる部分（`withoutRendering`）を除いて一致し（`derivedSections` の節は、
+あるかどうかだけを比べる）、`metadata` のうち版・アダプタ・
 プロジェクト・引用の設定・環境が一致し、`run_results.json` の変数（`args.vars`）と、書かれていれば
 ターゲットとプロファイルの名前（`args.target`、`args.profile`。どちらにも無ければ一致とする）が
 一致すること。マクロの本文、ノードの設定・元のコード・依存、ソースも、この比較に含まれる。値の
-比較はオブジェクトの組の順序に依らないので、読み取りが順序を読むところ（節の要素の並び、
-宣言された列の並び）は、`orderProblems` で別に比べる。`what` は、
+比較はオブジェクトの組の順序に依らないので、宣言された列の並びは、`orderProblems` で別に比べる。`what` は、
 報告に書く、2 つ目のコンパイル結果の呼び名。 -/
-def pairProblems (allCode : Bool) (what : String) (c i : Json) (crr irr : Json) : List String :=
+def pairProblems (what : String) (c i : Json) (crr irr : Json) : List String :=
   orderProblems what c i ++
   (((c.keys ++ i.keys).eraseDups.filter (· != "metadata")).filter fun k =>
-      !sameOpt ((c.get? k).map (comparable allCode k)) ((i.get? k).map (comparable allCode k))).map
+      !sameOpt ((c.get? k).map (comparable k)) ((i.get? k).map (comparable k))).map
     (fun k => "--compiled and " ++ what ++ ": the two compile results differ in " ++ k ++
-      (if allCode then " (apart from times and compiled code)"
-       else " (apart from times and the compiled code of incremental models)")) ++
+      " (apart from times and from what each compile renders anew)") ++
   (sharedMetadata.filter fun k => !sameOpt ((metadata c).get? k) ((metadata i).get? k)).map
     (fun k => "--compiled and " ++ what ++ ": the two compile results differ in metadata." ++ k) ++
   (["vars", "target", "profile"].filter fun k =>
@@ -1627,14 +1799,14 @@ def compiledProblems (wantFlag : Bool) (c : Compiled) : List String :=
 
 /-- 意味: 作成の状態のコンパイル結果 `c` と、もう一つのコンパイル結果 `x`（増分の状態のもの、
 または全件更新のもの）の組についての、使えない理由。同じ実行のものであること、`x` 自身の欠陥、
-2 つが食い違う点。`wantFlag`・`allCode` は、`x` が全件更新のコンパイル結果のとき真。 -/
+2 つが食い違う点。`wantFlag` は、`x` が全件更新のコンパイル結果のとき真。 -/
 def secondProblems (wantFlag : Bool) (c x : Compiled) : List String :=
   (match c.manifest, x.manifest with
     | some cm, some xm => invocationProblems c.label x.label cm xm
     | _, _ => []) ++
   compiledProblems wantFlag x ++
   match c.manifest, x.manifest, c.runResults, x.runResults with
-  | some cm, some xm, some crr, some xrr => pairProblems wantFlag x.label cm xm crr xrr
+  | some cm, some xm, some crr, some xrr => pairProblems x.label cm xm crr xrr
   | _, _, _, _ => []
 
 /-- The reasons for which the artifacts are unusable.
@@ -1680,7 +1852,7 @@ def sameBranches (m : Json) (inc : Option Json) : List String :=
 
 /-- 意味: 全件更新が許されている増分更新のモデルのうち、全件更新のコンパイル結果のコンパイル済み
 コードが、作成の状態のものと同じものの名前。全件更新の指定で分岐しないモデルではそうなる。こうした
-ノードでは、全件更新のための証明を別に書く必要が無い（`Pipeline.nodeSem_refresh_same`）。 -/
+ノードでは、全件更新のための証明を別に書く必要が無い（`Verify.Program.goals_without_refresh`）。 -/
 def sameRefresh (m : Json) (fr : Option Json) : List String :=
   ((entries m "nodes").filter fun kv =>
     isIncrementalModel kv.2 && !neverRebuilt kv.2 && fr.isSome &&
@@ -1722,6 +1894,22 @@ def flagWarnings (m : Json) (fr : Option Json) : List Warning :=
              confirm := "The model is declared never to be rebuilt (full_refresh: false). Its compiled code was compared with ONE rendering under the full-refresh flag only; the state of the warehouse in which that compile result was made is not recorded, and for such a model the rendering under the flag also depends on whether its table exists. To be confirmed outside Flowtract: the SQL of this model does not depend on the full-refresh request of a run, in either state." }
     else none
 
+/-- 意味: バージョンのあるモデルの最新の版で、設定 `latest_version_pointer.enabled` が書かれていないこと。dbt は、このとき、
+版の付かない名前のビューを書くかどうかを、実行の指定から決める。 -/
+def latestByDefault (e : Json) : Bool :=
+  match e.get? "version", e.get? "latest_version" with
+  | some v, some l => !v.isNull && v.same l &&
+    ((((configOf e).get? "latest_version_pointer").bind (·.get? "enabled")).getD .null).isNull
+  | _, _ => false
+
+/-- 意味: 実行の指定 `latest_version_pointer_enabled_by_default` が有効なとき（作成の状態の `run_results.json` の `args`）の、最新の版の
+モデルについての警告。確認する事実は、モデルの設定で有効にしたときと同じ（`pointerPremise`）。 -/
+def pointerWarnings (m : Json) (rr : Option Json) : List Warning :=
+  if (rr.bind fun r => (runArgs r).get? "latest_version_pointer_enabled_by_default").bind Json.bool? == some true then
+    ((entries m "nodes").filter fun kv => supportedNodeKind (kindOf kv.2) && latestByDefault kv.2).flatMap fun kv =>
+      settingWarnings (nameOf "alias" kv.2) [("args.latest_version_pointer_enabled_by_default", pointerPremise)]
+  else []
+
 /-- 意味: モデル一つについての警告。設定が伴う確認する事実と、実行されないフック。 -/
 def modelWarnings (custom : Bool) (e : Json) : List Warning :=
   settingWarnings (nameOf "alias" e) (modelPremises custom e) ++
@@ -1730,23 +1918,24 @@ def modelWarnings (custom : Bool) (e : Json) : List Warning :=
       confirm := "dbt does not run a hook with transaction: false for a table, a view or an incremental model on BigQuery. To be confirmed outside Flowtract: nothing depends on this SQL having been run."
       node := nameOf "alias" e })
 
-/-- 意味: モデルとソースごとの警告。 -/
-def nodeWarnings (m : Json) : List Warning :=
+/-- 意味: モデルとソースごとの警告。`rr` は、作成の状態の `run_results.json`。 -/
+def nodeWarnings (m : Json) (rr : Option Json) : List Warning :=
   ((entries m "nodes").filter fun kv => supportedNodeKind (kindOf kv.2)).flatMap
     (fun kv => modelWarnings (customAllowed m) kv.2) ++
-  (entries m "sources").flatMap fun kv =>
-    settingWarnings (nameOf "identifier" kv.2) (premisesIn sourceFields "" kv.2)
+  (((entries m "sources").flatMap fun kv =>
+    settingWarnings (nameOf "identifier" kv.2) (premisesIn sourceFields "" kv.2)) ++
+  pointerWarnings m rr)
 
 /-- 意味: この読み取りの警告。ツールの版が調べた版でないこと、組み込みのマクロに取って代わりうる
 マクロ（`macroWarnings`）、本文が全件更新の指定に依存しうること（`flagWarnings`）、設定が伴う確認する
 事実（`nodeWarnings`）。 -/
-def warnings (m : Json) (fr : Option Json) : List Warning :=
+def warnings (m : Json) (fr rr : Option Json) : List Warning :=
   (if confirmedVersions.contains (version m) then [] else
     [ { code := "version_not_confirmed", subject := "dbt " ++ version m
         confirm := "The artifacts have the structure the reading rules know (manifest v12, run-results v6, every key classified), but this dbt-core version is not the examined one (1.12.8). To be confirmed outside Flowtract: this version writes the artifacts with the same meaning and runs the same statements as the examined one." } ]) ++
   macroWarnings m ++
   flagWarnings m fr ++
-  nodeWarnings m
+  nodeWarnings m rr
 
 /-- 意味: この読み取りに当てはまる注記。 -/
 def notes (m : Json) (inc fr : Option Json) : List String :=
@@ -1754,7 +1943,7 @@ def notes (m : Json) (inc fr : Option Json) : List String :=
     "Three compile results cover three renderings of each model: first creation, incremental run, explicit full refresh. They do not cover every branch a project can write in Jinja (a branch on a variable, on the target, on the time, on the result of a query against the warehouse, ...): only the SQL that was compiled is read.",
     "Declared dependencies are `depends_on.nodes` as written. dbt computes them with the creation branch: a source used only in the incremental branch is not among them, so the declared sources that the compiled code of an incremental model names are added; the model's own table is never among them. That every table the SQL reads is among them is checked when the SQL is analysed, not here.",
     "Columns are the ones the project describes; that the SQL produces them is not checked.",
-    "Not visible in the artifacts and not checked: environment variables, the profile and target unless given on the command line (then args.target / args.profile are compared between the compile results), results of macros that query the warehouse during compilation, the version of dbt-bigquery and its behaviour flags, a dispatch configuration of the project. Of the arguments of the invocation only which, empty, full_refresh, defer, favor_state, introspect, sample, select, exclude, selector, vars, target and profile are examined.",
+    "Not visible in the artifacts and not checked: environment variables, the profile and target unless given on the command line (then args.target / args.profile are compared between the compile results), results of macros that query the warehouse during compilation, the version of dbt-bigquery and its behaviour flags, a dispatch configuration of the project. Of the arguments of the invocation only which, empty, full_refresh, defer, favor_state, introspect, sample, select, exclude, selector, vars, target, profile and latest_version_pointer_enabled_by_default are examined.",
     "Macros: a macro of a package other than dbt / dbt_bigquery whose name, without a leading default__ / bigquery__, is the name (without such a prefix) of a built-in macro, or whose name starts with materialization_, is reported as a warning (except generate_schema_name, generate_alias_name, generate_database_name). Macro bodies are not read. That the statements which create and update the tables are the standard ones of dbt-bigquery is an outside premise of every later verification result, with or without such a warning; the built-in macros themselves are not compared with the released packages.",
     "Full refresh: for an incremental model whose full refresh is allowed, the query of an explicit full refresh is the compiled code of the compile result made with --full-refresh. A model declared never to be rebuilt (full_refresh: false) needs none; dbt still renders its body with the flag set when a run is given the flag; with --compiled-full-refresh one such rendering is compared (the state of the warehouse of that compile is not recorded), without it nothing is compared, and in both cases a warning names the model. Without --compiled-full-refresh the same holds for every table and view (flags.FULL_REFRESH reaches the body of every model): each gets the warning flag_dependence_not_checked. A model with full_refresh: true is rebuilt at every run and is read as a table. A full-refresh request read through a project macro, invocation_args_dict or a setting of dbt_project.yml was not examined.",
     "Hooks and operations (on-run-start, on-run-end, pre-hook and post-hook of other models) appear as nodes that are not supported nodes; their SQL is not analysed here (pre-hook and post-hook of a model are delivered with it). They are not part of a table's closure unless declared as its dependency. That nothing outside the closure of a verified table (such a hook, another project, a manual change) writes the tables of the closure is an outside premise, not checked. Statements a macro executes while a model is rendered or run (run_query, statement) and dbt run-operation are in no list of nodes." ] ++
@@ -1798,7 +1987,7 @@ def read (c : Compiled) (i f : Option Compiled) : Reading :=
       auxSections.flatMap fun sec => (entries m sec).map fun kv => { name := idOf kv.2, id := kv.1, columns := none }
     sameBranches := sameBranches m inc
     notes := notes m inc fr
-    warnings := warnings m fr }
+    warnings := warnings m fr c.runResults }
 
 /-! ## What the rule guarantees -/
 
@@ -1874,16 +2063,17 @@ theorem incremental_without_refresh_missing (ctx : Context) (inc : Json)
   refine ⟨hk, by simp [modelNode, hk], ?_⟩
   simp [RawNode.unsupported, modelNode, hk, supportedNodeKind]
 
-/-- 題名: 全件更新のコンパイル結果との比較で本文が全件更新の指定に依存すると分かった dbt のモデルは、対応しているノードとして読み取られない
+/-- 題名: コンパイル結果どうしの比較で本文が全件更新の指定やコンパイルごとに変わると分かった dbt のモデルは、対応しているノードとして読み取られない
 
 **A table or view whose compiled code changes under the full-refresh flag, and a model
 declared never to be rebuilt whose compiled code under the flag is neither its creation
 nor its incremental code, are never read as supported.**
 
-**全件更新のコンパイル結果が与えられていて、全件更新の指定に依存するコード（`flagDependence`:
-指定の有無でコードが変わるテーブル・ビュー、作り直さないと宣言されているのに指定のもとでの
+**与えられたコンパイル結果どうしで、形式モデルが表せないコードの違い（`flagDependence`:
+全件更新の指定の有無でコードが変わるテーブル・ビュー、増分の状態のコンパイル結果でコードが違うテーブル・ビュー、作り直さないと
+宣言されているのに指定のもとでの
 コードが作成のクエリとも増分クエリとも違う増分更新のモデル）が見つかったモデルは、対応している
-ノードとして読み取られることはない。** 全件更新のコンパイル結果が与えられていないときは、この
+ノードとして読み取られることはない。** 全件更新のコンパイル結果が与えられていないときは、指定への
 依存は見分けられない（信頼境界）。
 
 変数:
@@ -1902,6 +2092,35 @@ theorem flag_dependent_unsupported (ctx : Context) (inc fr : Option Json)
     | false => simp [modelNode, hsk] at hkind
   simp only [modelNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
   exact h hdecl.1.1.1.1.1.2
+
+/-- 題名: 増分の状態のコンパイル結果でコードか sql_header が作成の状態と違う、増分更新でない dbt のモデルは、対応しているノードとして読み取られない
+
+**A table or view whose text changes from compile to compile is outside the supported range by itself.** The
+artifact stays usable, so that other targets are not affected.
+
+違いは、そのノードだけの理由になる。成果物の全体を「使えない」とはしない。
+
+変数:
+* `ctx` — ノードを読むときの文脈。例: マニフェストから作ったもの
+* `inc` — 増分の状態のマニフェスト（あれば）。例: 2 つ目の `manifest.json` の値
+* `fr` — 全件更新のマニフェスト（あれば）。例: 無し
+* `e` — `nodes` の要素。例: `'{{ invocation_id }}' as dbt_run_id` を選ぶテーブルのモデル
+* `o` — 増分の状態のマニフェストの、同じ識別名の要素。例: 別の `invocation_id` が書かれたもの -/
+theorem changed_rendering_unsupported (ctx : Context) (inc fr : Option Json) (e o : Json)
+    (hk : kindOf e ≠ .incremental) (ho : otherEntry inc (idOf e) = some o)
+    (hd : o.getStr? "compiled_code" ≠ e.getStr? "compiled_code" ∨ headerOf o ≠ headerOf e) :
+    (modelNode ctx inc fr e).unsupported ≠ [] := by
+  refine flag_dependent_unsupported ctx inc fr e ?_
+  have h1 : (kindOf e != .incremental) = true := by simpa using hk
+  have h2 : (o.getStr? "compiled_code" != e.getStr? "compiled_code" || headerOf o != headerOf e) = true := by
+    rcases hd with h | h <;> simp [h]
+  have h3 : (kindOf e != .incremental && (otherEntry inc (idOf e)).any (fun o =>
+      o.getStr? "compiled_code" != e.getStr? "compiled_code" || headerOf o != headerOf e)) = true := by
+    rw [h1, ho]
+    exact h2
+  unfold flagDependence
+  rw [ite_eq_left h3]
+  exact List.cons_ne_nil _ _
 
 /-- 題名: dbt のマニフェストのどのモデルも、作成のクエリ・依存先・増分クエリ・全件更新のクエリ・更新の宣言を、それぞれのコンパイル結果に書かれたとおりに持つノードとして読み取られる
 
@@ -2069,7 +2288,7 @@ theorem macro_replacement_warned (c : Compiled) (i f : Option Compiled) (m : Jso
     ⟨_, List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hb, hr]⟩, rfl⟩, rfl, rfl⟩
   obtain ⟨w, hw, hcode, hsubject⟩ := hw
   refine ⟨w, ?_, hcode, hsubject⟩
-  show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest))
+  show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hw))
 
@@ -2120,7 +2339,7 @@ theorem flag_dependence_warned (c : Compiled) (i f : Option Compiled) (m : Json)
         rfl, Or.inr rfl⟩
   obtain ⟨w, hw, hsubject, hcode⟩ := hw
   refine ⟨w, ?_, hsubject, hcode⟩
-  show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest))
+  show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   exact List.mem_append_left _ (List.mem_append_right _ hw)
 
@@ -2131,7 +2350,7 @@ Together with `node_read`: no entry of the sections the rules read is dropped.
 
 **作成の状態のマニフェストの補助の節（`exposures`、`unit_tests` など）のどの要素についても、
 読み取り結果に、その識別名と宣言された依存先を持つノードがあり（種別は「その他」で、対応している
-ノードになることはない）、`sources` のどの要素の名前も、宣言されたソースにある。** `node_read` と
+ノードになることはない）、`sources` のどの要素の名前（`sourceName`）も、宣言されたソースにある。** `node_read` と
 合わせて、規則が読む節のどの要素も落とさない。これら以外の節（規則が知らない最上位のキー）がある
 マニフェストは、成果物の全体が対応範囲の外になる。
 
@@ -2148,7 +2367,7 @@ theorem entries_read (c : Compiled) (i f : Option Compiled) (m : Json)
     (∀ sec ∈ auxSections, ∀ kv ∈ entries m sec, ∃ n ∈ (read c i f).extraction.content.nodes,
       n.name = idOf kv.2 ∧ n.kind = .other sec ∧ n.declaredDeps = depsOf (contextOf m) kv.2) ∧
     ∀ kv ∈ entries m "sources",
-      nameOf "identifier" kv.2 ∈ (read c i f).extraction.content.sources := by
+      sourceName (nodeNames m) kv.2 ∈ (read c i f).extraction.content.sources := by
   refine ⟨fun sec hsec kv hkv => ⟨auxNode (contextOf m) sec kv.2, ?_, rfl, rfl, rfl⟩,
     fun kv hkv => ?_⟩
   · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest))
@@ -2157,6 +2376,7 @@ theorem entries_read (c : Compiled) (i f : Option Compiled) (m : Json)
       (List.mem_flatMap.2 ⟨sec, hsec, List.mem_map.2 ⟨kv, hkv, rfl⟩⟩)
   · show _ ∈ sources (c.manifest.getD (.obj []))
     rw [hm]
+    show _ ∈ (entries m "sources").map fun kv => sourceName (nodeNames m) kv.2
     exact List.mem_map.2 ⟨kv, hkv, rfl⟩
 
 /-- 題名: dbt の実行記録が --empty を偽と記録していない・compile の実行でない・マニフェストと別の実行のもの・確かめる引数に受け付けない値を持つ、のいずれかなら、その検査は欠陥を挙げる
@@ -2413,7 +2633,8 @@ theorem model_nested_key_unsupported (ctx : Context) (inc fr : Option Json)
 
 /-- 題名: 調べていない版の成果物では、規則が知らない設定を持つ dbt のモデルは対応範囲外の理由を持つ
 
-新しい版が加えた設定かもしれないからである。調べた版では、dbt が読まない、プロジェクトのキーである。
+新しい版が加えた設定かもしれず、成果物からは見分けられないからである。調べた版では、名前を挙げた警告とともに
+受け入れる（`custom_key_warned`）。
 
 変数:
 * `ctx` — ノードを読むときの文脈。例: 版が `1.13.0` のマニフェストから作ったもの
@@ -2451,6 +2672,58 @@ theorem unwritable_setting_unsupported (ctx : Context) (inc fr : Option Json) (e
   rcases h with h | h
   · exact h hdecl.1.1.1.2
   · exact h hdecl.2
+
+private theorem lookup_of_mem {β : Type} {a : String} :
+    ∀ (l : List (String × β)) (b : β), (a, b) ∈ l → ∃ c, l.lookup a = some c ∧ (a, c) ∈ l
+  | [], _, h => by cases h
+  | (k, v) :: l, b, h => by
+    simp only [List.lookup_cons]
+    cases hk : a == k with
+    | true =>
+      have hak : a = k := by simpa using hk
+      subst hak
+      exact ⟨v, rfl, List.mem_cons_self⟩
+    | false =>
+      have hne : a ≠ k := by simpa using hk
+      rcases List.mem_cons.1 h with h | h
+      · cases h
+        exact absurd rfl hne
+      · obtain ⟨c, h1, h2⟩ := lookup_of_mem l b h
+        exact ⟨c, h1, List.mem_cons_of_mem _ h2⟩
+
+/-- 題名: 同じプロジェクトのノードが作るテーブルを指すソースに依存する dbt のモデルは、対応範囲外の理由を持つ
+
+dbt は、そのノードを先に実行するとは限らないので、読む内容が決まらない。読まないモデルには影響せず、成果物の全体も拒否しない。
+
+変数:
+* `m` — 作成の状態のマニフェスト。例: `manifest.json` の値
+* `inc` — 増分の状態のマニフェスト（あれば）。例: 無し
+* `fr` — 全件更新のマニフェスト（あれば）。例: 無し
+* `e` — `nodes` の要素。例: `source('mart', 'customers')` を読むモデル
+* `s` — `sources` の要素。例: モデル `customers` が作るテーブルを指すもの
+* `id` — その識別名。例: `source.shop.mart.customers` -/
+theorem source_of_node_unsupported (m : Json) (inc fr : Option Json) (e s : Json) (id : String)
+    (hs : (id, s) ∈ entries m "sources") (hn : nameOf "identifier" s ∈ nodeNames m)
+    (hd : sourceName (nodeNames m) s ∈ modelDeps (contextOf m) inc fr e) :
+    (modelNode (contextOf m) inc fr e).unsupported ≠ [] := by
+  refine unwritable_setting_unsupported _ inc fr e (.inr fun hnil => ?_)
+  have hb : (contextOf m).badSources =
+      ((entries m "sources").filter fun kv => !(problemsOfSource (nodeNames m) kv.2).isEmpty).map
+        fun kv => (sourceName (nodeNames m) kv.2, problemsOfSource (nodeNames m) kv.2) := rfl
+  have h1 : ((contextOf m).badSources.lookup (sourceName (nodeNames m) s)).getD [] = [] :=
+    List.flatMap_eq_nil_iff.1 hnil _ hd
+  have hp : problemsOfSource (nodeNames m) s ≠ [] := by simp [problemsOfSource, hn]
+  have hmem : (sourceName (nodeNames m) s, problemsOfSource (nodeNames m) s) ∈ (contextOf m).badSources := by
+    rw [hb]
+    exact List.mem_map.2 ⟨(id, s), List.mem_filter.2 ⟨hs, by simpa using hp⟩, rfl⟩
+  obtain ⟨r, hr, hrm⟩ := lookup_of_mem _ _ hmem
+  rw [hr] at h1
+  rw [hb] at hrm
+  obtain ⟨kv, hkv, heq⟩ := List.mem_map.1 hrm
+  have h2 : problemsOfSource (nodeNames m) kv.2 = r := congrArg Prod.snd heq
+  have h3 : r = [] := h1
+  have h4 := (List.mem_filter.1 hkv).2
+  simp [h2, h3] at h4
 
 /-- 題名: dbt のモデルが送る SQL は、書かれた順のフックを一つずつ別のジョブで、本体の文の前後に置いたもので、`sql_header` は本体と同じジョブの先頭に置かれる
 
@@ -2499,11 +2772,56 @@ theorem sends_written (fr : Option Json) (e : Json) :
 theorem premise_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m)
     (kv : String × Json) (hkv : kv ∈ entries m "nodes") (hs : supportedNodeKind (kindOf kv.2) = true)
     (x : String × String) (hx : x ∈ modelPremises (customAllowed m) kv.2) :
-    ∃ w ∈ (read c i f).warnings, w.node = nameOf "alias" kv.2 ∧ w.confirm = x.2 := by
-  refine ⟨{ code := "setting_premise", subject := nameOf "alias" kv.2 ++ ": " ++ x.1, confirm := x.2, node := nameOf "alias" kv.2 }, ?_, rfl, rfl⟩
-  show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest))
+    ∃ w ∈ (read c i f).warnings, w.node = nameOf "alias" kv.2 ∧
+      w.subject = nameOf "alias" kv.2 ++ ": " ++ x.1 ∧ w.confirm = x.2 := by
+  refine ⟨{ code := "setting_premise", subject := nameOf "alias" kv.2 ++ ": " ++ x.1, confirm := x.2, node := nameOf "alias" kv.2 }, ?_, rfl, rfl, rfl⟩
+  show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   refine List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨kv, List.mem_filter.2 ⟨hkv, hs⟩, ?_⟩))
   exact List.mem_append_left _ (List.mem_map.2 ⟨x, hx, rfl⟩)
+
+private theorem custom_premise {custom : Bool} {table : List Field} {pre : String} {obj : Json} {k : String}
+    {v : Json} (hc : custom = true) (hkv : (k, v) ∈ obj.fields) (h : findField table k = none) :
+    (pre ++ k, customKeyPremise) ∈ premisesIn (withCustom custom table obj) pre obj := by
+  subst hc
+  cases hf : findField (withCustom true table obj) k with
+  | none => exact absurd hf (withCustom_key (List.mem_map.2 ⟨(k, v), hkv, rfl⟩))
+  | some g =>
+    rcases withCustom_field hf with h1 | ⟨-, h1⟩
+    · rw [h] at h1; cases h1
+    · exact premise_listed _ pre _ k v hkv g hf [] _ h1 rfl
+
+/-- 題名: 調べた版の成果物で受け入れる、規則の知らないキーは、どれも、モデルとキーの名前を挙げた警告になる
+
+**A key that no rule knows is never accepted silently.** The warning names the model and the place of
+the key, in the configuration or in the description of a column.
+
+変数:
+* `c` — 作成の状態のコンパイル結果。例: `--compiled` で指定したディレクトリの内容
+* `i`、`f` — 増分の状態のもの、全件更新のもの（あれば）。例: 無し
+* `m` — `c` のマニフェスト。例: 版が `1.12.8` のもの
+* `kv` — `nodes` の要素（識別名と値）。例: 設定 `my_key` を持つモデル
+* `k` — 規則の知らないキー。例: `my_key`
+* `v` — その値。例: `"zzz"`
+* `place` — キーの場所。例: `config.my_key`
+* `d` — 列の記述（名前と値）。例: `order_id` のもの
+* `w` — その警告。例: 種類 `setting_premise` の警告 -/
+theorem custom_key_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m)
+    (hc : customAllowed m = true) (kv : String × Json) (hkv : kv ∈ entries m "nodes")
+    (hs : supportedNodeKind (kindOf kv.2) = true) (k : String) (v : Json) (place : String)
+    (h : ((k, v) ∈ (configOf kv.2).fields ∧ findField (configFields (kindOf kv.2)) k = none ∧
+        place = "config." ++ k) ∨
+      ∃ d ∈ columnEntries kv.2, (k, v) ∈ d.2.fields ∧ findField columnFields k = none ∧
+        place = "columns." ++ d.1 ++ "." ++ k) :
+    ∃ w ∈ (read c i f).warnings, w.node = nameOf "alias" kv.2 ∧
+      w.subject = nameOf "alias" kv.2 ++ ": " ++ place ∧ w.confirm = customKeyPremise := by
+  rcases h with ⟨h1, h2, rfl⟩ | ⟨d, hd, h1, h2, rfl⟩
+  · refine premise_warned c i f m hm kv hkv hs ("config." ++ k, customKeyPremise) ?_
+    exact List.mem_append_left _ (custom_premise hc h1 h2)
+  · refine premise_warned c i f m hm kv hkv hs ("columns." ++ d.1 ++ "." ++ k, customKeyPremise) ?_
+    refine List.mem_append_right _ (List.mem_flatMap.2
+      ⟨(withCustom (customAllowed m) columnFields d.2, "columns." ++ d.1, d.2), ?_, custom_premise hc h1 h2⟩)
+    simp only [nestedObjects, List.mem_append]
+    exact .inl (.inl (.inl (.inl (.inr (List.mem_map.2 ⟨d, hd, rfl⟩)))))
 
 end Flowtract.Adapter.Dbt

@@ -66,10 +66,13 @@ def double : Ty := .simple "DOUBLE"
 /-- `SELECT e, SUM(x) FROM t GROUP BY e` -/
 def groupBy (e : Expr) : Scan :=
   readAggregate (hd [new 9 e.type, new 10]) t [(new 9 e.type, e)] [(new 10, .mk (fn "sum") int [.col x false] false "" none [] none)]
-/-- `UNION DISTINCT` of two inputs of `e` from `t`. -/
-def unionOf (e : Expr) : Scan :=
+/-- A set operation of two inputs of `e` from `t`. -/
+def setOf (kind : String) (e : Expr) : Scan :=
   let one (i : Nat) : Scan × List Col := (.project (hd [new i e.type]) [(new i e.type, e)] t, [new i e.type])
-  readSetOp (hd [new 9 e.type]) "UNION_DISTINCT" [one 20, one 21]
+  readSetOp (hd [new 9 e.type]) kind [one 20, one 21]
+/-- `SELECT * FROM (SELECT e, x, y FROM t) PIVOT(SUM(x) FOR y IN (1))` -/
+def pivotBy (e : Expr) : Scan :=
+  readPivot (hd [new 9 e.type, new 10]) t [(new 9 e.type, e)] [.mk (fn "sum") int [.col x false] false "" none [] none] (.col y false) [num 1] [(new 10, 0, 0)]
 /-- `ROW_NUMBER() OVER (PARTITION BY e ORDER BY x)` -/
 def partitionBy (e : Expr) : Scan :=
   readAnalytic (hd [new 9]) (.project (hd [x, new 8 e.type]) [(new 8 e.type, e)] t)
@@ -139,7 +142,10 @@ def forms : List Form :=
    ⟨"GROUP BY or SELECT DISTINCT of a STRUCT", groupBy (.makeStruct record [.col x false])⟩,
    ⟨"GROUP BY or SELECT DISTINCT of a STRUCT with a FLOAT64 field", groupBy (.lit (.struct [("a", double)]) .null false 0)⟩,
    ⟨"GROUP BY or SELECT DISTINCT of JSON", groupBy (.lit (.simple "JSON") .null false 0)⟩,
-   ⟨"UNION DISTINCT of FLOAT64", unionOf (.cast double (.col x false) false)⟩,
+   ⟨"UNION DISTINCT of FLOAT64", setOf "UNION_DISTINCT" (.cast double (.col x false) false)⟩,
+   ⟨"INTERSECT DISTINCT of FLOAT64", setOf "INTERSECT_DISTINCT" (.cast double (.col x false) false)⟩,
+   ⟨"EXCEPT DISTINCT of FLOAT64", setOf "EXCEPT_DISTINCT" (.cast double (.col x false) false)⟩,
+   ⟨"PIVOT with a FLOAT64 column among the grouping columns", pivotBy (.cast double (.col x false) false)⟩,
    ⟨"PARTITION BY of INTERVAL", partitionBy (.lit (.simple "INTERVAL") .null false 0)⟩,
    ⟨"GROUP BY GROUPING SETS (…), with GROUPING(…)", grouping [.set [new 9], .set [new 9, new 10]]⟩,
    ⟨"GROUP BY ROLLUP(…)", grouping [.rollup [[new 9], [new 10]]]⟩, ⟨"GROUP BY CUBE(…)", grouping [.cube [[new 9], [new 10]]]⟩,

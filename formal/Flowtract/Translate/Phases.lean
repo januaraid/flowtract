@@ -461,12 +461,16 @@ def closureNodes (content : Content) (closure : List String) : M (List RawNode) 
 SQL も、NULL を許さない列の宣言も無い。そうでないノードは、送るジョブを文ごとに読む（`Translate.Scripts`）。 -/
 def queryOnly (n : RawNode) : Bool := n.incremental.isNone && n.runs.onlyMain && n.contract.all (!·.notNull)
 
-/-- Step 5: a logical view with other SQL beside its query is outside the supported range. -/
+/-- 意味: ノードの宣言に、更新も、NULL を許さない列も無いこと。論理ビューは行を持たないので、どちらの宣言も扱わない。 -/
+def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)
+
+/-- Step 5: a logical view that is declared like a table that holds rows is outside the supported range. Whether the SQL sent before and
+after its query can be passed over is judged when the statements are read (`viewStep`). -/
 def checkKinds (nodes : List RawNode) : M Unit :=
-  match nodes.find? fun n => n.kind == .view && !queryOnly n with
+  match nodes.find? fun n => n.kind == .view && !plainView n with
   | some n =>
-    stopUnsupported n.name "statements around a view"
-      "what a view shows is computed when it is read, and the SQL sent before and after it is run when it is created; this is not supported"
+    stopUnsupported n.name "declaration on a view"
+      "the artifact declares an update, or a column that is NOT NULL, for a logical view, which holds no rows of its own; this is not supported"
   | none => .ok ()
 
 /-- The nodes with the compiled SQL the artifact has for them. -/
@@ -485,6 +489,11 @@ structure Mentioned where
   request : Request
   names : List String
   payload : ByteArray
+
+/-- 意味: 宣言された依存と照合する名前。前後に文を実行するノードと更新するノードでは、部分が 1 つだけの名前を除く。その名前のテーブルは、
+スクリプトの前の文が作る一時テーブルでしかありえず、作っていなければ、文を読むときに解析器が拒否する（`scriptStep`）。 -/
+def Mentioned.refs (x : Mentioned) : List String :=
+  if queryOnly x.node then x.names else x.names.filter (·.toList.contains '.')
 
 /-- Answers must belong to requests of this run. -/
 def checkResponses (nodes : List RawNode) (responses : List Response) : M Unit := do
@@ -523,11 +532,12 @@ def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode 
 
 /-- The dependency graph of the project with, for the nodes of the closure, the table
 names the analyzer listed (looked up by the name of the node; a node outside the closure
-was not asked for and has none: the check reads only the closure). -/
+was not asked for and has none: the check reads only the closure). A temporary table that the statements
+of a node make is no name of the graph (`Mentioned.refs`). -/
 def graphOf (sha : ByteArray → String) (content : Content) (mentioned : List Mentioned) :
     Dependency.Graph :=
   let refsOf (node : String) : String → List String := fun _ =>
-    ((mentioned.find? fun x => x.node.name == node).map (·.names)).getD []
+    ((mentioned.find? fun x => x.node.name == node).map (·.refs)).getD []
   { nodes := content.nodes.map fun n =>
       Adapter.RawNode.toNode (refsOf n.name) (fun d => sha d.canonical.toUTF8) n
     sources := content.sources }
@@ -613,14 +623,14 @@ theorem targetReading_ok {i : StepInput} {rep : ReadReport} {tr : TargetReport}
     · cases h
   · cases h
 
-/-- 題名: 変換が扱う論理ビューの実行は、どれも、1 つの問い合わせだけからなる
+/-- 題名: 変換が扱う論理ビューには、どれも、更新の宣言も、NULL を許さない列の宣言も無い
 
 変数:
 * `target` — 対象
 * `nodes` — 依存閉包のノード
 * `n` — そのうちの 1 つ -/
 theorem checkKinds_ok {nodes : List RawNode}
-    (h : checkKinds nodes = .ok ()) : ∀ n ∈ nodes, n.kind = .view → queryOnly n = true := by
+    (h : checkKinds nodes = .ok ()) : ∀ n ∈ nodes, n.kind = .view → plainView n = true := by
   unfold checkKinds at h
   split at h
   · cases h

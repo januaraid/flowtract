@@ -15,7 +15,7 @@ difference: these are read from the data. How the page sorts and shortens is not
 """
 import json
 
-ORIGIN = {"author": "要件の作成者", "inputSchema": "入力テーブルのスキーマの宣言", "externalContract": "外部の処理の契約", "executionEnvironment": "実行環境の容量"}
+ORIGIN = {"author": "要件の作成者", "inputSchema": "入力テーブルのスキーマの宣言", "existingSchema": "SQL から決まる、既にあるテーブルの列", "externalContract": "外部の処理の契約", "executionEnvironment": "実行環境の容量"}
 SIZE = {"count": "行数", "rowNumber": "行の番号", "length": "文字列や配列の長さ"}
 CONTRACTS = "「証明済み」は、外部の処理の契約のもとでの保証です。"
 PLACED = ("外部の処理の契約", "実行環境の容量")

@@ -4,13 +4,16 @@ import Flowtract.GoogleSql.Tree.Extend
 import Flowtract.Assess.Kept
 
 /-!
-# Flowtract.Assess.Once — every statement is read and converted once per run
+# Flowtract.Assess.Once — the query of a node is read and converted once per run
 
 A node stands in the closure of many targets, and `Translate.run` reads and converts it for each of them. Within
 one run nothing about it differs: the SQL, the answer of the analyzer, the contracts, the columns of what it reads.
 `Once` holds what the statement of a node became, with the proof that the functions `translate` runs give the same;
 `nodeStep` and `finished` are those of `Translate` with this result put in where it fits (`nodeStep_eq`,
 `finished_eq`). Nothing is kept from one run to the next.
+
+What is kept is the processing of a node that is one query. The scripts of a node with an update or with SQL beside its query are read again
+for every target whose closure has the node (`Translate.scriptStep`), and so is a query that reads a table with a state before the run.
 -/
 
 namespace Flowtract.Assess
@@ -55,6 +58,8 @@ structure Once (ds : Proto.Descriptors) (cs : List ContractDecl) where
   columns : List (String × SqlType)
   plan : Rel
   layouts : List (String × Layout)
+  notes : List String
+  noted : notes = GoogleSql.Tree.environmentNotes sql tree
   decoded : Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok tree
   understood : ∀ node, Translate.understood (declared cs (tableOf layouts) plan.callees.contains) node sql tree = .ok (stmt, columns, plan)
   converted : stmt.conv (declared cs (tableOf layouts) plan.callees.contains) = .ok (columns, plan)
@@ -143,7 +148,9 @@ def of (ds : Proto.Descriptors) (cs : List ContractDecl) (sql : String) (payload
           have := GoogleSql.Tree.Stmt.conv_within (within_of (fun _ _ h => h) fun _ _ => rfl) s x hc
           rw [converted_of hu] at this
           cases this; rfl
-        some { sql, payload, tree := m, stmt := s, columns := cols, plan := q, layouts := tables, decoded := hd
+        some { sql, payload, tree := m, stmt := s, columns := cols, plan := q, layouts := tables
+               notes := GoogleSql.Tree.environmentNotes sql m
+               noted := rfl, decoded := hd
                understood := understood_of (D := declared cs (tableOf tables) fun _ => true) rfl hu (hx ▸ hc), converted := hx ▸ hc }
 
 end Once
@@ -206,6 +213,7 @@ structure Answered (ds : Proto.Descriptors) (cs : List ContractDecl) where
   stmt : Stmt
   columns : List (String × SqlType)
   plan : Rel
+  notes : List String
   once : Option (Once ds cs)
   same : ∀ o ∈ once, o.stmt = stmt
 
@@ -217,7 +225,7 @@ def plainly (responses : List Response) (visible : String → Option Layout) (no
   | .ok (some (m, payload)) =>
     match Translate.understood (declared cs visible fun _ => true) node sql m with
     | .error e => .error e
-    | .ok (s, cols, q) => .ok (some ⟨payload, s, cols, q, none, by simp⟩)
+    | .ok (s, cols, q) => .ok (some ⟨payload, s, cols, q, GoogleSql.Tree.environmentNotes sql m, none, by simp⟩)
 
 /-- 意味: ノードについて 1 回だけ行った変換が、同じ SQL と同じ答えについてのもので、いま見えるテーブルに合うなら、それを使う。そうでなければ、
 `translate` の関数で読んで変換する。 -/
@@ -226,12 +234,13 @@ def answered (once : String → Option (Once ds cs)) (look : String → Option R
   match once node, look r.id with
   | some o, some ⟨_, .answer 0 payload⟩ =>
     if sameBytes o.payload payload = true ∧ o.sql = sql ∧ r.entry = .analyze ∧ o.fits visible (fun _ => true) = true then
-      .ok (some ⟨o.payload, o.stmt, o.columns, o.plan, some o, by simp⟩)
+      .ok (some ⟨o.payload, o.stmt, o.columns, o.plan, o.notes, some o, by simp⟩)
     else plainly responses visible node sql r
   | _, _ => plainly responses visible node sql r
 
 /-- What of an answer the conversion uses. -/
-def Answered.said (a : Answered ds cs) : ByteArray × Stmt × List (String × SqlType) × Rel := (a.payload, a.stmt, a.columns, a.plan)
+def Answered.said (a : Answered ds cs) : ByteArray × Stmt × List (String × SqlType) × Rel × List String :=
+  (a.payload, a.stmt, a.columns, a.plan, a.notes)
 
 theorem answered_eq (once : String → Option (Once ds cs)) {look : String → Option Response} {responses : List Response}
     (hl : ∀ id, look id = responses.find? (·.id == id)) (visible : String → Option Layout) (node sql : String) (r : Translate.Request) :
@@ -249,7 +258,9 @@ theorem answered_eq (once : String → Option (Once ds cs)) {look : String → O
         answerOf_ok (h1 ▸ hr) (by rw [h3]; exact o.decoded)
       unfold plainly
       rw [this]; dsimp only
-      rw [← h2, Once.understood_eq h4]; rfl
+      rw [← h2, Once.understood_eq h4]
+      exact congrArg (fun n => (.ok (some (o.payload, o.stmt, o.columns, o.plan, n)) :
+        M (Option (ByteArray × Stmt × List (String × SqlType) × Rel × List String)))) o.noted
     · rfl
   · rfl
 
@@ -261,7 +272,8 @@ theorem answered_says (once : String → Option (Once ds cs)) {look : String →
         Translate.answerOf ds responses node r = .ok (some (m, payload)) ∧ Translate.understood (declared cs visible fun _ => true) node sql m = .error e
     | .ok none => Translate.answerOf ds responses node r = .ok none
     | .ok (some a) => ∃ m, Translate.answerOf ds responses node r = .ok (some (m, a.payload)) ∧
-        Translate.understood (declared cs visible fun _ => true) node sql m = .ok (a.stmt, a.columns, a.plan) := by
+        Translate.understood (declared cs visible fun _ => true) node sql m = .ok (a.stmt, a.columns, a.plan) ∧
+        a.notes = GoogleSql.Tree.environmentNotes sql m := by
   have key := answered_eq once hl visible node sql r
   revert key
   generalize answered once look responses visible node sql r = y
@@ -291,8 +303,8 @@ theorem answered_says (once : String → Option (Once ds cs)) {look : String →
         | .ok (some a) =>
           intro key
           simp only [Except.map, Option.map, Answered.said, Except.ok.injEq, Option.some.injEq, Prod.mk.injEq] at key
-          obtain ⟨h1, h2, h3, h4⟩ := key
-          exact ⟨m, by rw [h1], by rw [h', h2, h3, h4]⟩
+          obtain ⟨h1, h2, h3, h4, h5⟩ := key
+          exact ⟨m, by rw [h1], by rw [h', h2, h3, h4], h5⟩
 
 /-- `Translate.Looked`, with the conversion that was used. -/
 inductive Seen (ds : Proto.Descriptors) (cs : List ContractDecl) where
@@ -353,7 +365,7 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
         if !a.plan.tables.all ((tables.map (·.table)).contains ·) then
           Translate.stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done
-            ⟨⟨x.node, x.sql, tables, .single (x.node.kind == .view) (Translate.reading p.moved a.plan a.stmt), a.plan.callees.eraseDups, a.plan.tables.eraseDups, []⟩,
+            ⟨⟨x.node, x.sql, tables, .single (x.node.kind == .view) (Translate.reading p.moved a.plan a.stmt), a.plan.callees.eraseDups, a.plan.tables.eraseDups, a.notes⟩,
               a.kept p.moved, a.kept_same p.moved _⟩ a.columns
             [⟨x.request.id, x.request.entry.name, digest sha (k.map (·.askedDigest)) x.request.payload, digest sha (k.map (·.answerDigest)) x.payload⟩, 
               ⟨r.id, r.entry.name, digest sha (k.map (·.requestDigest)) r.payload, digest sha (k.map (·.replyDigest)) a.payload⟩])
@@ -381,8 +393,8 @@ theorem queryStep_eq {sha : ByteArray → String} (once : String → Option (Onc
       cases y with
       | none => intro h; rw [show Translate.answerOf ds responses x.node.name r = .ok none from h]; rfl
       | some a =>
-        rintro ⟨m, h, h'⟩
-        rw [h]; dsimp only; rw [h']; dsimp only
+        rintro ⟨m, h, h', hn⟩
+        rw [h]; dsimp only; rw [h']; dsimp only; rw [← hn]
         split <;> rfl
 
 /-- `Translate.nodeStep`, with the statements that were converted once. -/

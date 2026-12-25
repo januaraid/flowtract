@@ -109,7 +109,7 @@ theorem cut_eq (d i : Bool) (n : Option Nat) (nulls : String) (h : i = decide (n
   by_cases e : nulls = "IGNORE_NULLS" <;> cases n <;> simp [e]
 
 theorem ignoreOf_ok {f : Fn} {nulls : String} {i : Bool} (h : ignoreOf f nulls = .ok i) :
-    i = decide (nulls = "IGNORE_NULLS") ∧ (nulls = "RESPECT_NULLS" → f.name = "GoogleSQL:array_agg") := by
+    i = decide (nulls = "IGNORE_NULLS") ∧ (nulls = "RESPECT_NULLS" → f.respectsNulls = true) := by
   unfold ignoreOf at h
   split at h
   · rename_i e; cases h

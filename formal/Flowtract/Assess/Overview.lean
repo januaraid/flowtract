@@ -115,7 +115,7 @@ def metadataQuery (tables : List String) : List String :=
   let sets := (known.map (·.1)).eraseDups
   sets.zipIdx.flatMap fun (d, k) =>
     (if k = 0 then [] else ["UNION ALL"]) ++
-      ["SELECT table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type",
+      ["SELECT table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type, collation_name",
        "FROM `" ++ d ++ ".INFORMATION_SCHEMA.COLUMNS`",
        "WHERE table_name IN (" ++ ", ".intercalate ((known.filter (·.1 == d)).map fun x => "'" ++ x.2 ++ "'") ++ ")"]
 

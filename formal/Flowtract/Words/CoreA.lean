@@ -125,9 +125,10 @@ reading_phrase vcExecMk (a : Bool) (d e : String) : "書込みの不可分さ：
 reading_phrase vcPremiseOrigin (d : Premise) : "{d}の出どころ" := d.origin
 reading_phrase vcPremiseTables (d : Premise) : "{d}が内容を読むテーブルの名前の一覧" := d.tables
 reading_phrase vcToPremise (d : AssumptionDef) : "作成者の前提{d}を、共通の形で見たもの" := d.toPremise
-reading_noun vcOrigin : "前提の出どころ" note "要件の作成者、入力テーブルのスキーマ、実行環境の容量、外部の処理の契約の 4 つ。" := PremiseOrigin
+reading_noun vcOrigin : "前提の出どころ" note "要件の作成者、入力テーブルのスキーマ、SQL から決まる既にあるテーブルの列、実行環境の容量、外部の処理の契約の 5 つ。" := PremiseOrigin
 reading_noun vcOriginAuthor : "要件の作成者" := PremiseOrigin.author
 reading_noun vcOriginSchema : "入力テーブルのスキーマ" := PremiseOrigin.inputSchema
+reading_noun vcOriginState : "SQL から決まる、既にあるテーブルの列" := PremiseOrigin.stateSchema
 reading_noun vcOriginEnvironment : "実行環境の容量" := PremiseOrigin.environment
 reading_noun vcOriginContract : "外部の処理の契約からの前提" := PremiseOrigin.contract
 reading_phrase vcAssumptionAboutOf (d : Premise) (target : String) : "{d}が{target}に対して何についての前提かの区分"

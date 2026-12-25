@@ -154,10 +154,13 @@ def logAt (x y : F) : Option (Option F) :=
   else if isNeg y || !zero.lt x || x.isInf then none
   else some (some .nan)
 
-/-- 意味: `ATAN2(x, y)` の、分かっている結果。 -/
+/-- For two zeros the signs matter: `atan2` of C gives π for (0.0, -0.0). The documentation has a row for 0.0 and 0.0 only, so
+the test is `=` and not `==`, for which -0.0 is a 0.0.
+
+意味: `ATAN2(x, y)` の、分かっている結果。`-0` を含む 2 つの 0 については、決まっていないものとする。 -/
 def atan2At (x y : F) : Option (Option F) :=
   if x.isNaN || y.isNaN then some (some .nan)
-  else if x == zero && y == zero then some (some zero)
+  else if x = zero ∧ y = zero then some (some zero)
   else if x.isFinite && zero.lt x && y == .inf then some (some zero)
   else none
 
@@ -207,15 +210,36 @@ def total : NumberFact → Bool
   | .greatest | .least | .trunc | .cbrt | .cos | .sin | .tanh | .asinh | .atan | .atan2 | .sech => true
   | _ => false
 
-/-- 意味: 結果が分かっていない引数のうち、失敗しうるもの。対数と平方根と逆関数は、文書が挙げる引数のほかでは失敗しない。`EXP` は、桁あふれしうる大きな引数でだけ失敗しうる。 -/
+/-- `POW` of NUMERIC and BIGNUMERIC, `o` being one: the power exists and is at most 1, or at most (10⁹)³.
+
+意味: `x` の `y` 乗があり、桁あふれしないことが、大きさだけから分かること。`o` は、その型での 1。 -/
+def powFits (o x y : Int) : Bool :=
+  decide ((0 ≤ x ∨ y % o = 0) ∧ ((o ≤ (x.natAbs : Int) ∧ y ≤ 0) ∨ ((x.natAbs : Int) ≤ o ∧ 0 ≤ y) ∨
+    ((x.natAbs : Int) ≤ 10 ^ 9 * o ∧ 0 ≤ y ∧ y ≤ 3 * o)))
+
+/-- 意味: 結果が分かっていない引数のうち、失敗しうるもの。対数と平方根と逆関数は、文書が挙げる引数のほかでは失敗しない。`ROUND`、`EXP`、`SINH`、`COSH`、`POW` は、
+桁あふれしうる大きな引数でだけ失敗しうる（`POW` は、文書が挙げる引数でも）。`CSCH` と `COTH` は、0 に近い引数でだけ失敗しうる。`ROUND` は、小数点以下の桁数が 0 以上なら失敗しない。 -/
 def fails : NumberFact → List Datum → Bool
+  -- the result is at most |x| + 1/2 for 0 ≤ n, and 0 or at most 2 |x| for n < 0
+  | .round, [.float x, .int n] => decide (n < 0) && !x.abs.le (.ofInt (10 ^ 100))
   | .sqrt, [x] => !notNegative x
   | .ln, [x] | .log, [x] | .log10, [x] => isLeZero x
   | .log, [.float x, .float y] => !(x.isFinite && y.isFinite && zero.lt x && zero.lt y && !y.beq one)
+  -- the errors of the documentation are known (`val`); a base near 1 can make a BIGNUMERIC too large
+  | .log, [.numeric _, .numeric _] => false
+  | .log, [.bignumeric _, .bignumeric y] => decide (bignumericOne < 2 * y ∧ y < 2 * bignumericOne)
+  | .pow, [.numeric x, .numeric y] => !powFits numericOne x y
+  | .pow, [.bignumeric x, .bignumeric y] => !powFits bignumericOne x y
+  | .pow, [.float x, .float y] => x.isFinite && y.isFinite &&
+      !(one.le x.abs && y.le zero || x.abs.le one && zero.le y || x.abs.le (.ofInt (10 ^ 15)) && zero.le y && y.le (.ofInt 20))
   -- e^66 < 10^29, e^88 < 2^255 / 10^38, e^700 < 2^1023
   | .exp, [.numeric x] => decide (66 * numericOne < x)
   | .exp, [.bignumeric x] => decide (88 * bignumericOne < x)
   | .exp, [.float x] => !x.le (.ofInt 700)
+  | .sinh, [.float x] => !x.abs.le (.ofInt 700)
+  | .cosh, [.float x] => !x.abs.le (.ofInt 700)
+  -- at most 1 / |x| and 1 + 1 / |x|
+  | .csch, [.float x] | .coth, [.float x] => x.isFinite && !(Float.Model.ofScientific 1 (-100)).le x.abs
   | .acos, [.float x] | .asin, [.float x] => !x.abs.le one
   | .atanh, [.float x] => !x.abs.lt one
   | .acosh, [.float x] => !one.le x
@@ -544,8 +568,15 @@ example : val .pow [fl 1, .float .nan] = some (some (fl 1)) ∧ val .pow [.float
 example : val .log [.float .inf, fl 5 1] = some (some (.float (-.inf))) ∧ val .log [.float .inf, fl 2] = some (some (.float .inf)) ∧
     val .log [.float (-.inf), fl 2] = some (some (.float .nan)) ∧ val .log [fl 2, .float .inf] = some (some (.float .nan)) ∧
     val .log [fl 2, fl 1] = some none ∧ val .log [fl 100, fl 10] = none := by decide
+-- arguments whose value is open, and whether the function may fail there
+example : fails .round [fl 2675 3, .int 2] = false ∧ fails .round [fl 1237 1, .int (-1)] = false ∧ fails .pow [fl 10, fl 2] = false ∧
+    fails .pow [fl 10, fl 400] = true ∧ fails .pow [num 2, num (-1)] = false ∧ fails .pow [num 10, num 29] = true ∧
+    fails .pow [num (-2), num 5 1] = true ∧ fails .pow [num 0, num (-1)] = true ∧ fails .log [num 100, num 10] = false ∧
+    fails .csch [.float (-.inf)] = false ∧ fails .csch [fl (-1)] = false ∧ fails .coth [fl 5 1] = false ∧ fails .csch [fl 0] = true := by decide +kernel
 example : val .tanh [.float (-.inf)] = some (some (fl (-1))) ∧ val .acos [fl 2] = some none ∧ val .acos [.float .inf] = some (some (.float .nan)) ∧
     val .acosh [fl 5 1] = some none ∧ val .cot [fl 0] = some none ∧ val .sin [.float .inf] = some (some (.float .nan)) := by decide
+example : val .atan2 [fl 0, fl 0] = some (some (fl 0)) ∧ val .atan2 [fl 0, .float (-Float.Model.ofInt 0)] = none ∧
+    val .atan2 [.float (-Float.Model.ofInt 0), fl 0] = none := by decide +kernel
 
 end Examples
 

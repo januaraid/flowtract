@@ -123,6 +123,16 @@ def shiftDate (p : TimePart) (d n : Int) : Int :=
   | .year => addMonths d (12 * n)
   | _ => d + n
 
+/-- Every element is counted from the one before it: 31 January, 29 February, 29 March. `k` bounds the number of elements; `monthSteps_enough` says
+which bound changes nothing.
+
+意味: `a` から `b` まで（両端を含む）、`n` か月おきの日の並び。次の日は、すぐ前の日に `n` か月を足した日。向きが合わなければ空。`k` は個数の上限。
+
+例: 2024-01-31 から 1 か月おきなら、2024-01-31、2024-02-29、2024-03-29 と続く。 -/
+def monthSteps (a b n : Int) : Nat → List Int
+  | 0 => []
+  | k + 1 => if 0 < n ∧ a ≤ b ∨ n < 0 ∧ b ≤ a then a :: monthSteps (addMonths a n) b n k else []
+
 /-- 意味: 日 `d` を、単位 `p` の始まりの日に切り捨てたもの。 -/
 def truncDate (p : TimePart) (d : Int) : Int :=
   match p with
@@ -294,7 +304,7 @@ theorem monthStart_next (y : Int) : monthStart (y * 12 + 12) = daysFromCivil (y 
 /-- The months of a year after its first day, and the first day of the next year. -/
 theorem monthStart_year (y r : Int) (h : 0 ≤ r ∧ r < 12) :
     monthStart (y * 12) + 28 * r ≤ monthStart (y * 12 + r) ∧ monthStart (y * 12 + r) ≤ monthStart (y * 12) + 31 * r ∧
-      monthStart (y * 12 + r) < monthStart (y * 12 + r + 1) ∧ monthStart (y * 12 + r + 1) ≤ monthStart (y * 12 + r) + 31 := by
+      monthStart (y * 12 + r) + 16 ≤ monthStart (y * 12 + r + 1) ∧ monthStart (y * 12 + r + 1) ≤ monthStart (y * 12 + r) + 31 := by
   have h0 := monthStart_at y 0 (by omega)
   rw [Int.add_zero] at h0
   have hr : r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 3 ∨ r = 4 ∨ r = 5 ∨ r = 6 ∨ r = 7 ∨ r = 8 ∨ r = 9 ∨ r = 10 ∨ r = 11 := by omega
@@ -308,10 +318,81 @@ theorem monthStart_year (y r : Int) (h : 0 ≤ r ∧ r < 12) :
       Int.add_sub_cancel]
     refine ⟨?_, ?_, ?_, ?_⟩ <;> omega
 
-/-- The start of the next month is later, by at most 31 days. -/
-theorem monthStart_succ (n : Int) : monthStart n < monthStart (n + 1) ∧ monthStart (n + 1) ≤ monthStart n + 31 := by
+/-- The start of the next month is later, by at most 31 days. The lower bound is loose. -/
+theorem monthStart_succ (n : Int) : monthStart n + 16 ≤ monthStart (n + 1) ∧ monthStart (n + 1) ≤ monthStart n + 31 := by
   have h := (monthStart_year (n / 12) (n % 12) (by omega)).2.2
   rwa [show n / 12 * 12 + n % 12 = n by omega] at h
+
+theorem monthStart_mono {m n : Int} (h : m ≤ n) : monthStart m ≤ monthStart n := by
+  have key : ∀ k : Nat, monthStart m ≤ monthStart (m + k) := by
+    intro k
+    induction k with
+    | zero => exact Int.le_of_eq (congrArg monthStart (by omega))
+    | succ k ih =>
+      have h1 := (monthStart_succ (m + k)).1
+      rw [show m + ((k + 1 : Nat) : Int) = m + k + 1 by omega]
+      omega
+  have h1 := key (n - m).toNat
+  rwa [show m + ((n - m).toNat : Int) = n by omega] at h1
+
+/-- Adding months moves a day, in the direction of the sign. -/
+theorem addMonths_moves (d n : Int) : (0 < n → d < addMonths d n) ∧ (n < 0 → addMonths d n < d) := by
+  have h1 := monthStart_monthNo d
+  have h2 := civil_day (d := d)
+  simp only [truncMonth] at h1
+  have h3 := (monthStart_succ (monthNo d)).1
+  have h4 := (monthStart_succ (monthNo d + 1)).1
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have h5 := monthStart_mono (show monthNo d + 1 ≤ monthNo d + n by omega)
+    have h6 := monthStart_mono (show monthNo d + 1 + 1 ≤ monthNo d + n + 1 by omega)
+    simp only [addMonths]; omega
+  · have h5 := monthStart_mono (show monthNo d + n + 1 ≤ monthNo d by omega)
+    simp only [addMonths]; omega
+
+/-- 題名: 月おきの日の並びの要素は、どれも始まりと終わりの間にある -/
+theorem monthSteps_between {b n : Int} : ∀ (k : Nat) (a x : Int), x ∈ monthSteps a b n k →
+    (0 < n ∧ a ≤ x ∧ x ≤ b) ∨ (n < 0 ∧ b ≤ x ∧ x ≤ a)
+  | 0, _, _, h => by simp only [monthSteps] at h; cases h
+  | k + 1, a, x, h => by
+    simp only [monthSteps] at h
+    split at h
+    · rename_i hc
+      rcases List.mem_cons.1 h with rfl | h
+      · omega
+      · have h1 := monthSteps_between k _ x h
+        rcases hc with hc | hc
+        · have h2 := (addMonths_moves a n).1 hc.1; omega
+        · have h2 := (addMonths_moves a n).2 hc.1; omega
+    · cases h
+
+theorem monthSteps_length {b n : Int} : ∀ (k : Nat) (a : Int), (monthSteps a b n k).length ≤ k
+  | 0, _ => Nat.le_refl 0
+  | k + 1, a => by
+    simp only [monthSteps]
+    split
+    · exact Nat.succ_le_succ (monthSteps_length k _)
+    · exact Nat.zero_le _
+
+theorem monthSteps_nil {a b n : Int} (h : ¬ (0 < n ∧ a ≤ b ∨ n < 0 ∧ b ≤ a)) : ∀ k : Nat, monthSteps a b n k = []
+  | 0 => rfl
+  | k + 1 => by rw [monthSteps, ite_eq_right h]
+
+/-- 題名: 月おきの日の並びは、個数の上限が始まりと終わりの間の日数より多ければ、上限によらない -/
+theorem monthSteps_enough {b n : Int} : ∀ (k j : Nat) (a : Int), (b - a).natAbs < k → monthSteps a b n (k + j) = monthSteps a b n k
+  | 0, _, _, h => absurd h (Nat.not_lt_zero _)
+  | k + 1, j, a, h => by
+    rw [show k + 1 + j = k + j + 1 by omega]
+    simp only [monthSteps]
+    by_cases hc : 0 < n ∧ a ≤ b ∨ n < 0 ∧ b ≤ a
+    · rw [ite_eq_left hc, ite_eq_left hc]
+      by_cases hd : 0 < n ∧ addMonths a n ≤ b ∨ n < 0 ∧ b ≤ addMonths a n
+      · have h1 : (b - addMonths a n).natAbs < k := by
+          rcases hc with hc | hc
+          · have h2 := (addMonths_moves a n).1 hc.1; omega
+          · have h2 := (addMonths_moves a n).2 hc.1; omega
+        rw [monthSteps_enough k j (addMonths a n) h1]
+      · rw [monthSteps_nil hd (k + j), monthSteps_nil hd k]
+    · rw [ite_eq_right hc, ite_eq_right hc]
 
 /-- A day lies in its year. The upper bound is loose: it is enough for the ranges below. -/
 theorem yearStart_spec (d : Int) : yearStart d ≤ truncMonth d ∧ yearStart d ≤ d ∧ d ≤ yearStart d + 371 := by
@@ -435,6 +516,9 @@ example : let d := daysFromCivil 2016 1 1
 
 example : addMonths (daysFromCivil 2016 1 31) 1 = daysFromCivil 2016 2 29 ∧ addMonths (daysFromCivil 2016 1 31) (-2) = daysFromCivil 2015 11 30 := by
   decide
+
+/-- One month at a time from 2024-01-31: the day 29 of February stays. -/
+example : monthSteps 19753 19904 1 152 = [19753, 19782, 19811, 19842, 19872, 19903] := by decide +kernel
 
 /-- `LAST_DAY` of 2008-11-10 for the parts of the documentation. -/
 example : let d := daysFromCivil 2008 11 10

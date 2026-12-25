@@ -201,9 +201,13 @@ theorem addMacro_incrementalCode (kv : String × Json) (o : Option Json) (id : S
   | none => rfl
   | some m => simp [incrementalCode, addMacro_get?_other kv m "nodes" (by decide)]
 
+theorem addMacro_nodeNames (kv : String × Json) (m : Json) : nodeNames (addMacro kv m) = nodeNames m := by
+  unfold nodeNames
+  rw [addMacro_entries kv m "nodes" (by decide)]
+
 theorem addMacro_idMap (kv : String × Json) (m : Json) : idMap (addMacro kv m) = idMap m := by
   unfold idMap
-  rw [addMacro_entries kv m "nodes" (by decide), addMacro_entries kv m "sources" (by decide),
+  rw [addMacro_nodeNames, addMacro_entries kv m "nodes" (by decide), addMacro_entries kv m "sources" (by decide),
     addMacro_aux kv m fun _ es => es.map fun kv => (idOf kv.2, idOf kv.2)]
 
 theorem addMacro_otherEntry (kv : String × Json) (o : Option Json) (id : String) :
@@ -246,7 +250,7 @@ theorem addMacro_customAllowed (kv : String × Json) (m : Json) :
 
 theorem addMacro_contextOf (kv : String × Json) (m : Json) : contextOf (addMacro kv m) = contextOf m := by
   unfold contextOf
-  rw [addMacro_idMap, addMacro_entries kv m "nodes" (by decide),
+  rw [addMacro_idMap, addMacro_nodeNames, addMacro_entries kv m "nodes" (by decide),
     addMacro_entries kv m "sources" (by decide), addMacro_customAllowed]
 
 theorem addMacro_nodes (kv : String × Json) (m : Json) (inc fr : Option Json) :
@@ -268,13 +272,18 @@ theorem sameFields_cons_right (x : String × Json) (a b : List (String × Json))
       simp only [List.lookup_cons, hk]
     rw [Json.sameFields, Json.sameFields, hl, ih h.2]
 
-theorem addMacro_comparable (kv : String × Json) (hkv : ForeignMacro kv) (allCode : Bool)
+theorem addMacro_comparable (kv : String × Json) (hkv : ForeignMacro kv)
     (a b : List (String × Json)) (h : kv.1 ∉ a.map (·.1)) :
-    (comparable allCode "macros" (.obj (kv :: a))).same
-        (comparable allCode "macros" (.obj (kv :: b))) =
-      (comparable allCode "macros" (.obj a)).same (comparable allCode "macros" (.obj b)) := by
-  have hn : ("macros" == "nodes") = false := by decide
-  simp only [comparable, hn, Bool.false_and, Bool.false_eq_true, ↓reduceIte, List.map_cons,
+    (comparable "macros" (.obj (kv :: a))).same (comparable "macros" (.obj (kv :: b))) =
+      (comparable "macros" (.obj a)).same (comparable "macros" (.obj b)) := by
+  have h0 : derivedSections.contains "macros" = false := by decide
+  have h1 : ("macros" == "nodes") = false := by decide
+  have h2 : ("macros" == "functions") = false := by decide
+  have hc : ∀ es : List (String × Json), comparable "macros" (.obj es) =
+      .obj (es.map fun kv => (kv.1, kv.2.without ["created_at"])) := by
+    intro es
+    simp only [comparable, h0, h1, h2, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  simp only [hc, List.map_cons,
     Json.same, Json.sameFields, List.lookup_cons, beq_self_eq_true, hkv.plain, Bool.true_and,
     List.length_cons]
   rw [sameFields_cons_right _ _ _ (by simpa [List.map_map, Function.comp_def] using h)]
@@ -284,30 +293,17 @@ theorem addMacro_comparable (kv : String × Json) (hkv : ForeignMacro kv) (allCo
     simp
   rw [hlen]
 
-theorem addMacro_orderProblems (kv : String × Json) (what : String) (c i : Json)
-    (hc : MacroFree kv.1 c) (hi : MacroFree kv.1 i) :
+theorem addMacro_orderProblems (kv : String × Json) (what : String) (c i : Json) :
     orderProblems what (addMacro kv c) (addMacro kv i) = orderProblems what c i := by
-  obtain ⟨ec, hec, -⟩ := hc
-  obtain ⟨ei, hei, -⟩ := hi
   unfold orderProblems
-  rw [addMacro_keys, addMacro_entries kv c "nodes" (by decide),
-    addMacro_entries kv i "nodes" (by decide)]
-  congr 2
-  apply List.filter_congr
-  intro k _
-  by_cases hk : k = "macros"
-  · subst hk
-    rw [addMacro_get?_macros kv c ec hec, addMacro_get?_macros kv i ei hei, hec, hei]
-    rw [Bool.eq_iff_iff]
-    simp [Json.keys, Json.fields]
-  · rw [addMacro_get?_other kv c k hk, addMacro_get?_other kv i k hk]
+  rw [addMacro_entries kv c "nodes" (by decide), addMacro_entries kv i "nodes" (by decide)]
 
-theorem addMacro_pairProblems (kv : String × Json) (hkv : ForeignMacro kv) (allCode : Bool)
+theorem addMacro_pairProblems (kv : String × Json) (hkv : ForeignMacro kv)
     (what : String) (c i crr irr : Json) (hc : MacroFree kv.1 c) (hi : MacroFree kv.1 i) :
-    pairProblems allCode what (addMacro kv c) (addMacro kv i) crr irr =
-      pairProblems allCode what c i crr irr := by
+    pairProblems what (addMacro kv c) (addMacro kv i) crr irr =
+      pairProblems what c i crr irr := by
   unfold pairProblems
-  rw [addMacro_orderProblems kv what c i hc hi, addMacro_keys, addMacro_keys, addMacro_metadata,
+  rw [addMacro_orderProblems kv what c i, addMacro_keys, addMacro_keys, addMacro_metadata,
     addMacro_metadata]
   obtain ⟨ec, hec, hfree⟩ := hc
   obtain ⟨ei, hei, -⟩ := hi
@@ -318,7 +314,7 @@ theorem addMacro_pairProblems (kv : String × Json) (hkv : ForeignMacro kv) (all
   by_cases hk : k = "macros"
   · subst hk
     rw [addMacro_get?_macros kv c ec hec, addMacro_get?_macros kv i ei hei, hec, hei]
-    simp only [Option.map_some, sameOpt, addMacro_comparable kv hkv allCode ec ei hfree]
+    simp only [Option.map_some, sameOpt, addMacro_comparable kv hkv ec ei hfree]
   · rw [addMacro_get?_other kv c k hk, addMacro_get?_other kv i k hk]
 
 /-- Every manifest that was given is free for the key.
@@ -352,7 +348,7 @@ theorem addMacro_secondProblems (kv : String × Json) (hkv : ForeignMacro kv) (f
     | some m' =>
       simp only [Option.map_some, invocationProblems, addMacro_metadata]
       cases c.runResults <;> cases x.runResults <;>
-        simp only [addMacro_pairProblems kv hkv flag x.label m m' _ _ (hc m h) (hx m' h')]
+        simp only [addMacro_pairProblems kv hkv x.label m m' _ _ (hc m h) (hx m' h')]
 
 theorem addMacro_malformed (kv : String × Json) (hkv : ForeignMacro kv) (c : Compiled)
     (i f : Option Compiled) (hc : c.MacroFree kv.1) (hi : ∀ x, i = some x → x.MacroFree kv.1)
@@ -426,7 +422,7 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
   have hmc : (c.addMacro kv).manifest = some (addMacro kv m) := by simp [Compiled.addMacro, hm]
   have hsrc : sources (addMacro kv m) = sources m := by
     unfold sources
-    rw [hs]
+    rw [addMacro_nodeNames, hs]
   have hver : version (addMacro kv m) = version m := by
     unfold version
     rw [addMacro_metadata]

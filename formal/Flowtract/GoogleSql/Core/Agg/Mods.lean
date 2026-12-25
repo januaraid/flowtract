@@ -56,7 +56,11 @@ def cut (distinct ignoreNulls : Bool) (limit : Option Nat) (rows : List Row) : L
   | some n => rows.take n
   | none => rows
 
-/-- 意味: 関数に渡す引数の行の並び。グループの行を `ORDER BY` の順に並べ、`HAVING` に合う行を選び、関数に渡す列だけを取り出し、NULL を除き
+/-- HAVING comes before the NULLs are left out, as "Aggregate function calls" lists the clauses. The page of ANY_VALUE can be read the other way ("rows for
+which expression is NULL aren't considered"); the reference implementation and BigQuery follow the list: ANY_VALUE(x HAVING MAX y) is NULL if x is NULL where y
+is greatest.
+
+意味: 関数に渡す引数の行の並び。グループの行を `ORDER BY` の順に並べ、`HAVING` に合う行を選び、関数に渡す列だけを取り出し、NULL を除き
 （`IGNORE NULLS`）、重複を除き（`DISTINCT`）、先頭の `LIMIT` 個を取る。 -/
 def apply (m : AggMods) (rows : List Row) : List Row :=
   cut m.distinct m.ignoreNulls m.limit ((m.kept (m.arranged rows)).map (·.take m.args))

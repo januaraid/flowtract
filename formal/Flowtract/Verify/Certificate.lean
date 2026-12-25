@@ -11,25 +11,25 @@ and the evidence the program reads from the compiled project — a second form t
 trivial to write down as a term, and proves that the second form determines the first:
 
 * `Tree` — numbers, texts and lists, nothing else.
-* `Model.toTree`, `Spec.systemsTree`, `Spec.evidenceTree` — the tree of a model, of a
+* `Program.toTree`, `Spec.systemsTree`, `Spec.evidenceTree` — the tree of a model with all its cases (`Program`), of a
   list of requirement systems, of a list of evidence items. Every field of every value
   they contain is in the tree — except the display data of a requirement system (titles,
   purposes, the words of conditions and the descriptions, `Flowtract.Describe`), which the
   verifier does not certify —, and every constructor of a
   type with several constructors has its own number. The functions are structural
   recursions: the Lean kernel computes them on closed terms by unfolding definitions.
-* `Model.toTree_injective`, `Spec.evidenceTree_injective` — **the tree determines the
+* `Program.toTree_injective`, `Spec.evidenceTree_injective` — **the tree determines the
   value**: two values with the same tree are equal; `Spec.systemsTree_injective` — the
   same up to the display data: titles, purposes, words of conditions, descriptions
   (`System.withoutDisplay`).
 * `certPost all T rd as`, `certSuccess all T rd as`, `certRun all T as`, `certSat all T as`, `certDeclared all T` — the
   **certified goals** (`all`: the project's constant of contracts): the goal for every model whose tree is `T`. By injectivity there is
-  at most one such model, so `certPost all m.toTree rd as` says exactly `postGoal m all rd as`
+  at most one such model, so `certPost all P.toTree rd as` says exactly `P.postGoal all rd as`
   (`certPost_iff`, and likewise for the others).
 
 How the verifier uses this (program code, `Verifier.Certificate`): it writes the tree `T`
 of the model of the run as a literal (numbers, texts, list constructors and the three
-constructors of `Tree`), has the kernel accept one theorem `Model.toTree M = T` for the
+constructors of `Tree`), has the kernel accept one theorem `Program.toTree M = T` for the
 model term `M` it built, and then asks the kernel for every theorem `t` the evidence
 names whether `certPost_intro M T _ _ ‹that theorem› t` is a proof of
 `certPost T s [as…]`. What the kernel answers is therefore about a proposition whose only

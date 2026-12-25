@@ -108,7 +108,8 @@ theorem AggEntry.Ok.settled {text : String} {sig : List SqlType → Option SqlTy
 /-! ## Open functions -/
 
 /-- 意味: 値を定めきっていない集約関数について、文書から分かっていること。
-* `null` — 結果が NULL になる並び。ほかの並びでは NULL でない。
+* `null` — 結果が NULL になる並び。
+* `mayNull` — 結果が NULL のことも、NULL でないこともありうる並び。どちらでもない並びでは NULL でない。
 * `fails` — 起こりうるエラー。空なら失敗しない。
 * `fact` — 並びと、NULL でない結果との間に、いつも成り立つこと。
 * `sample` — `fact` に合う結果の 1 つ。述べたことに無理が無いことを示す。 -/
@@ -117,6 +118,7 @@ structure OpenAgg where
   sig : List SqlType → Option SqlType
   ret : SqlType
   null : List Row → Bool
+  mayNull : List Row → Bool := fun _ => false
   fails : List Row → List Err := fun _ => []
   fact : List Row → Datum → Bool := fun _ _ => true
   sample : List Row → Datum := fun _ => ret.someValue
@@ -132,9 +134,10 @@ def OpenAgg.pick (o : OpenAgg) (v : Value) (rows : List Row) : Option Datum :=
   | some d => some d
   | none => if o.Fits rows (o.sample rows) then some (o.sample rows) else none
 
-/-- 意味: 分かっていることだけから作る集約関数。NULL になる並びでは NULL、ほかでは、エンジンの選んだ、分かっていることに合う値。 -/
+/-- 意味: 分かっていることだけから作る集約関数。NULL になる並びでは NULL、ほかでは、エンジンの選んだ、分かっていることに合う値。NULL もありうる並びでは、
+エンジンは NULL も選べる。 -/
 def OpenAgg.value (o : OpenAgg) (v : Value) (rows : List Row) : Except Err Value :=
-  if o.null rows then .ok none else
+  if o.null rows || (o.mayNull rows && v.isNone) then .ok none else
     match o.pick v rows with
     | some d => .ok (some d)
     | none => .error .argument
@@ -190,7 +193,7 @@ theorem OpenAgg.Ok.entry {o : OpenAgg} (ok : o.Ok) : o.entry.Ok := by
       split at he
       · cases he
       · rename_i hpick
-        have := ok.sample hs (fun r hr => ht r (hp.mem_iff.1 hr)) (Bool.eq_false_iff.2 hn) (ok.perm hp hsafe)
+        have := ok.sample hs (fun r hr => ht r (hp.mem_iff.1 hr)) (Bool.or_eq_false_iff.1 (Bool.eq_false_iff.2 hn)).1 (ok.perm hp hsafe)
         simp only [OpenAgg.pick] at hpick
         split at hpick
         · cases hpick
@@ -200,7 +203,7 @@ theorem OpenAgg.Ok.entry {o : OpenAgg} (ok : o.Ok) : o.entry.Ok := by
 
 What a proof learns from an open function: NULL where it is NULL, and a value with the facts elsewhere. -/
 theorem OpenAgg.Ok.known {o : OpenAgg} (ok : o.Ok) {ts : List SqlType} {t : SqlType} {rows : List Row} (hs : o.sig ts = some t)
-    (ht : ∀ r ∈ rows, Row.Typed r ts) (hf : o.fails rows = []) (hn : o.null rows = false) (v : Value) :
+    (ht : ∀ r ∈ rows, Row.Typed r ts) (hf : o.fails rows = []) (hn : o.null rows = false) (hm : o.mayNull rows = false) (v : Value) :
     ∃ d, o.entry.run v rows = .pure (some d) ∧ o.Fits rows d := by
   have hs' := ok.sample hs ht hn hf
   have : ∃ d, o.pick v rows = some d := by
@@ -208,6 +211,6 @@ theorem OpenAgg.Ok.known {o : OpenAgg} (ok : o.Ok) {ts : List SqlType} {t : SqlT
     · exact ⟨_, rfl⟩
     · exact ⟨_, ite_eq_left hs'⟩
   obtain ⟨d, hd⟩ := this
-  exact ⟨d, by simp [OpenAgg.entry, OpenAgg.value, settled, hn, hd, hf, EDen.pure], OpenAgg.pick_fits hd⟩
+  exact ⟨d, by simp [OpenAgg.entry, OpenAgg.value, settled, hn, hm, hd, hf, EDen.pure], OpenAgg.pick_fits hd⟩
 
 end Flowtract.GoogleSql.Core

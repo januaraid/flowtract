@@ -52,7 +52,15 @@ reading_phrase fieldRecordOf (f : Adapter.Field) : "{f}がツールの記録（�
 reading_phrase fieldWhyOf (f : Adapter.Field) : "{f}の分類の理由" := f.why
 reading_phrase fieldSettingOf (f : Adapter.Field) : "{f}の分類（影響なし・結果・実行・拒否のどれか）" := f.setting
 reading_phrase dataformTablePremises (t : Adapter.Json) : "Dataform のテーブル{t}の設定が伴う、確認する事実の一覧（設定と文）" := Adapter.Dataform.tablePremises t
+reading_phrase dataformOperationPremises (a : Adapter.Json) : "Dataform の操作{a}の設定が伴う、確認する事実の一覧（設定と文）" := Adapter.Dataform.operationPremises a
+reading_phrase dataformDeclarationPremises (d : Adapter.Json) : "Dataform のソースの宣言{d}の設定が伴う、確認する事実の一覧（設定と文）" := Adapter.Dataform.declarationPremises d
+reading_phrase dataformRequiresFilter (t : Adapter.Json) : "Dataform のテーブル{t}を読むクエリに、パーティションの列での絞り込みが必須かどうか" := Adapter.Dataform.requiresFilter t
+reading_phrase dataformBigqueryOf (t : Adapter.Json) : "Dataform のテーブル{t}の bigquery の設定（無ければ空）" := Adapter.Dataform.bigqueryOf t
+reading_phrase dataformPartitionColumn (s : String) : "分割の式{s}が分割に使う列の名前（決まった形で読めなければ値なし）" := Adapter.Dataform.partitionColumn s
+reading_phrase adapterClauseColumns (s : String) : "句の文字列{s}が並べる列の名前の一覧（列の名前の並びとして読めなければ値なし）" := Adapter.clauseColumns s
+reading_phrase dataformUsesUpdateOperations (v : String) : "Dataform Core の版{v}の文書で、更新の前後に、更新用の前後の処理を実行するかどうか" := Adapter.Dataform.usesUpdateOperations v
 reading_phrase dbtModelPremises (custom : Bool) (e : Adapter.Json) : "dbt のモデル{e}の設定が伴う、確認する事実の一覧（設定と文、規則が知らないキーを受け入れるか：{custom}）" := Adapter.Dbt.modelPremises custom e
+reading_noun dbtCustomKeyPremise : "規則の知らないキーについて確認を求める文" := Adapter.Dbt.customKeyPremise
 reading_phrase dbtCustomAllowed (m : Adapter.Json) : "マニフェスト{m}で、規則が知らない設定を受け入れてよいか" := Adapter.Dbt.customAllowed m
 reading_phrase dbtContextCustom (c : Adapter.Dbt.Context) : "{c}で、規則が知らない設定を受け入れてよいか" := c.custom
 reading_phrase dbtContextOf (m : Adapter.Json) : "マニフェスト{m}から作った、ノードを読むときの文脈" := Adapter.Dbt.contextOf m
@@ -100,6 +108,8 @@ reading_phrase dbtConfigTable (custom : Bool) (e : Adapter.Json) : "dbt のモ�
 reading_phrase dbtColumnEntries (e : Adapter.Json) : "dbt のモデル{e}の列の記述の一覧" := Adapter.Dbt.columnEntries e
 reading_noun dbtColumnFields : "dbt の列の記述のキーの表" := Adapter.Dbt.columnFields
 reading_phrase dbtKeysKnown (e : Adapter.Json) : "dbt のモデル{e}の設定と列の記述に、規則の知らないキーが無い" := Adapter.Dbt.KeysKnown e
+reading_phrase dbtUnknownKeyReason (e : Adapter.Json) (x : String × String) : "{x}は、dbt のモデル{e}の設定か列の記述にある、規則の知らないキーを挙げる理由である" := Adapter.Dbt.UnknownKeyReason e x
+reading_phrase dbtManifestWithVersion (m : Adapter.Json) (v : String) : "マニフェスト{m}の dbt の版の値だけを{v}に置き換えたもの" := Adapter.Dbt.withVersion m v
 reading_phrase dbtStatementOf (inc : Option Adapter.Json) (e : Adapter.Json) : "dbt のモデル{e}の、更新の文を書くもとになる宣言（増分の状態のマニフェストは{inc}）" := Adapter.Dbt.statementOf inc e
 reading_phrase dataformStatementOf (t : Adapter.Json) : "Dataform のテーブル{t}の、更新の文を書くもとになる宣言" := Adapter.Dataform.statementOf t
 reading_phrase rawIncrementalStatement (i : Adapter.RawIncremental) : "{i}の、更新の文を書くもとになる宣言" := i.statement
@@ -138,8 +148,12 @@ reading_names Flowtract.Adapter.Dataform.settings_classified : "table" => "キ�
 reading_names Flowtract.Adapter.Dataform.declaration_unsupported : "j" => "文書", "d" => "ソースの宣言", "t" => "テーブルの要素", "n" => "読み取ったノード"
 reading_names Flowtract.Adapter.Dataform.sends_written : "t" => "テーブルの要素", "a" => "操作の要素", "path" => "実行の種類"
 reading_names Flowtract.Adapter.Dataform.premise_warned : "j" => "文書", "t" => "テーブルの要素", "x" => "確認する事実", "w" => "警告"
+reading_names Flowtract.Adapter.Dataform.action_premise_warned : "j" => "文書", "a" => "操作か宣言の要素", "x" => "確認する事実", "w" => "警告"
+reading_names Flowtract.Adapter.Dataform.filter_reader_warned : "j" => "文書", "t" => "絞り込み必須のテーブルの要素", "a" => "依存元の要素", "w" => "警告"
+reading_names Flowtract.Adapter.Dataform.clause_text_unsupported : "t" => "テーブルの要素", "s" => "書かれた文字列"
 reading_names Flowtract.Adapter.Dbt.settings_classified : "table" => "キーの表", "f" => "キーの定義"
 reading_names Flowtract.Adapter.Dbt.custom_key_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "k" => "キーの名前", "v" => "書かれた値"
+reading_names Flowtract.Adapter.Dbt.custom_key_warned : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "マニフェストのnodesの項目", "k" => "キーの名前", "v" => "書かれた値", "place" => "キーの場所", "d" => "列の記述", "w" => "警告"
 reading_names Flowtract.Adapter.Dbt.unwritable_setting_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素"
 reading_names Flowtract.Adapter.Dbt.sends_written : "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "path" => "実行の種類", "job" => "ジョブ", "key" => "フックのキー", "s" => "送る文", "h" => "フックの要素", "raw" => "書かれたフックの文"
 reading_names Flowtract.Adapter.Dbt.premise_warned : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "マニフェストのnodesの項目", "x" => "確認する事実", "w" => "警告"

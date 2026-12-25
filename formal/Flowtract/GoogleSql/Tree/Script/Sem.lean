@@ -21,12 +21,20 @@ The meaning of the statements that are no queries, on the rows of the tables. Ex
 
 **What was chosen where the reference is not explicit.** Every choice permits an error that the engine may not have, and never
 leaves out a result without saying that an error is possible; so a proof that nothing fails covers both readings.
-* "Several source rows" is read as in the text: the row matches several source rows, and at least one of these pairs has a clause that
-  updates or deletes. It is an error also if every such clause deletes, or if only one of the pairs has a clause.
+* "Several source rows": the reference names the error for a statement with a clause that updates, when several source rows match a
+  row the statement tries to update or delete. It is certain here where the row is updated and a clause applies to a second pair of it
+  (`Clash`). Where a clause applies to one of the pairs only, or every clause that applies deletes, the text can be read both ways:
+  the error (`Twice`) and the outcome without it are permitted.
 * A subquery or an external call in a condition or in a new value may fail on a row that does not need it, as inside IF and
   CASE of a query (`Expr.Ev.early`): the engine gives no promise.
+* A new value, or the condition of a clause, may be evaluated on a row that does not need it, as in the SELECT list of a query with WHERE.
+  These errors are not among the outcomes below: the reader puts a query beside the statement that permits them (`Target.beside`).
 * More rows in the table of a MERGE than INT64 can count are an error: a limit of the environment, as for ROW_NUMBER.
-* A variable holds an array as a table does: a NULL array becomes empty, a NULL element is an error.
+* A variable is a table with one row. That a table holds an empty array for a NULL one does not hold for a variable: the reader puts
+  an array into a STRUCT with one field (`heldIn`), so that a NULL array stays NULL.
+* An array with a NULL element is an error in a variable as in a table. The reference states this for tables, and BigQuery can keep such
+  an array inside a query; so a script may succeed where only the error is permitted here. Nothing is established wrongly by this, because
+  a proof has to exclude the error; a counterexample that rests on it need not happen in BigQuery.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -115,6 +123,14 @@ def Wrote (cs : List Clause) (r : Asn) (n : Nat) (v : Option (List Value)) : Pro
 def Twice {ι : Type} [DecidableEq ι] (js : List (Joined ι)) (ns : List Nat) : Prop :=
   ∃ i, (∃ p ∈ js.zip ns, p.1.target = some i ∧ p.2 ≠ 0) ∧ 2 ≤ (js.filter (·.target = some i)).length
 
+/-- **The error of several source rows that is certain.** `Twice` says where it is possible.
+
+意味: 更新されるテーブルの行に、句が当てはまる組が 2 つ以上あること。このときは必ずエラーになる。組が複数あっても、句が当てはまる組が
+1 つだけのときと、当てはまる句がどれも削除のときは、公式の文章からは決まらないので、エラーも、エラーでない結果も許す。 -/
+def Clash {ι : Type} [DecidableEq ι] (cs : List Clause) (js : List (Joined ι)) (ns : List Nat) : Prop :=
+  ∃ i, (∃ p ∈ js.zip ns, p.1.target = some i ∧ (written cs p.2).isSome = true) ∧
+    2 ≤ ((js.zip ns).filter fun p => decide (p.1.target = some i) && decide (p.2 ≠ 0)).length
+
 /-- 意味: どの句も当てはまらなかったテーブルの行。 -/
 def untouched {ι : Type} [DecidableEq ι] (ts : List (Asn × ι)) (js : List (Joined ι)) (ns : List Nat) : List Asn :=
   (ts.filter fun t => (js.zip ns).all fun p => decide (p.1.target = some t.2 → p.2 = 0)).map (·.1)
@@ -161,7 +177,7 @@ inductive Dml.Ev (t : Target) : Dml → Except Err (List (List Value)) → Prop
       Each (fun r bs => OnEach.Ev M x .empty (some on) r ss (.ok bs)) ts hits →
       js = joined t.scan.head s.head ts.zipIdx ss hits →
       Each (fun j n => Chosen.Ev M x j.row (clausesFor j.side cs) (.ok n)) js ns →
-      Each (fun p v => Wrote M x cs p.1.row p.2 v) (js.zip ns) ws → ¬ Twice js ns → (∀ r ∈ ws.filterMap id, fitsAll t.limits r = true) →
+      Each (fun p v => Wrote M x cs p.1.row p.2 v) (js.zip ns) ws → ¬ Clash cs js ns → (∀ r ∈ ws.filterMap id, fitsAll t.limits r = true) →
       Each (fun r v => r.vals t.ids = some v) (untouched ts.zipIdx js ns) old → rows.Perm (old ++ ws.filterMap id) → Dml.Ev t (.merge s on cs) (.ok rows)
   | mergeMany {s on cs ts} : Scan.Ev M x .empty t.scan (.ok ts) → ¬ Core.InInt64 ts.length → Dml.Ev t (.merge s on cs) (.error (.size .rowNumber))
   | mergeSource {s on cs ts e} : Scan.Ev M x .empty t.scan (.ok ts) → Scan.Ev M x .empty s (.error e) → Dml.Ev t (.merge s on cs) (.error e)
@@ -185,7 +201,8 @@ inductive Dml.Ev (t : Target) : Dml → Except Err (List (List Value)) → Prop
       js = joined t.scan.head s.head ts.zipIdx ss hits →
       Each (fun j n => Chosen.Ev M x j.row (clausesFor j.side cs) (.ok n)) js ns → j ∈ js → c ∈ cs → a ∈ c.values → Apart M a p →
       Expr.Ev M x .empty j.row p (.error e) → Dml.Ev t (.merge s on cs) (.error e)
-  /-- The row matches several source rows, or a written row does not fit the columns. -/
+  /-- A row the statement changes matches several source rows, or a written row does not fit the columns. The first does not exclude
+  the outcome of `merge`; only `Clash` does. -/
   | mergeUnfit {s on cs ts ss hits js ns ws e} : Scan.Ev M x .empty t.scan (.ok ts) → Source M x s ss →
       Each (fun r bs => OnEach.Ev M x .empty (some on) r ss (.ok bs)) ts hits →
       js = joined t.scan.head s.head ts.zipIdx ss hits →

@@ -24,6 +24,10 @@ Lean kernel checks the proof; nobody but Flowtract writes the proposition.
   the one to normal execution. The choices of the engine (`st`: the order in which rows are seen,
   the rows computed early) are part of the proof, not of the data: some permitted run is enough.
 
+* `Counterexample.case`, `Counterexample.change` — for a pipeline with tables that keep their content: which case the run is (created,
+  updated, fully refreshed) and which rows of the final table stayed, appeared or are gone. Both are computed from the data
+  (`Program.case_data`, `Program.postRefutes_change`). Which rows violate the statement is not determined.
+
 `postRefutes_not_goal`, `runRefutes_not_goal`, `runRefutes_not_success`: **a counterexample refutes
 the goal.** A goal and its refutation cannot both be theorems; evidence in which the kernel accepted
 both is a contradiction of the checkers, which the verification reports as a failure
@@ -749,6 +753,64 @@ instance {P : Program} {cx : Counterexample} : Decidable (cx.RefreshOk P) := inf
 /-- 意味: 反例が示す場合の形式モデル。 -/
 def Counterexample.model (P : Program) (cx : Counterexample) : Model := P.at cx.case
 
+/-- 意味: 1 つのテーブルの、実行の前と後の内容の違い。同じ行が何回あるかも数える。
+* `kept` — 前にも後にも在る行。
+* `added` — 後にだけ在る行。
+* `removed` — 前にだけ在る行。
+
+例: 前が `(1, 5)`、後が `(1, 5)` と `(1, 7)` なら、残った行は `(1, 5)`、現れた行は `(1, 7)`、無くなった行は無い。値を 1 つ書き換えた行は、
+無くなった 1 行と、現れた 1 行になる。 -/
+structure RowChange where
+  kept : Table
+  added : Table
+  removed : Table
+  deriving DecidableEq, Repr
+
+/-- **The rows that stayed, appeared and are gone**, computed from the two contents. Rows are the same when all their values are the same.
+
+意味: 前の内容と後の内容から計算した、行の違い。前の行を順に見て、後の内容に同じ行が残っていれば 1 つずつ対応させる。行が同じとは、
+どの列の値も同じことである。消してから同じ値で書き直した行（全件更新など）も、残った行になる。 -/
+def rowChange : Table → Table → RowChange
+  | [], new => ⟨[], new, []⟩
+  | r :: old, new =>
+    if r ∈ new then let c := rowChange old (new.erase r); ⟨r :: c.kept, c.added, c.removed⟩
+    else let c := rowChange old new; ⟨c.kept, c.added, r :: c.removed⟩
+
+/-- 題名: 前の内容は残った行と無くなった行を、後の内容は残った行と現れた行を合わせたものであり、無くなり、かつ現れた行は無い
+
+**The change is exactly the difference of the two contents**, repetitions included.
+
+変数:
+* `old` — 前の内容。例: `(1, 5)` の 1 行
+* `new` — 後の内容。例: `(1, 5)` と `(1, 7)` の 2 行 -/
+theorem rowChange_split : ∀ old new : Table,
+    List.Perm old ((rowChange old new).kept ++ (rowChange old new).removed) ∧
+      List.Perm new ((rowChange old new).kept ++ (rowChange old new).added) ∧
+      ∀ r ∈ (rowChange old new).removed, r ∉ (rowChange old new).added
+  | [], new => by simp [rowChange]
+  | r :: old, new => by
+    by_cases h : r ∈ new
+    · obtain ⟨h1, h2, h3⟩ := rowChange_split old (new.erase r)
+      rw [rowChange, ite_eq_left h]
+      exact ⟨h1.cons r, (List.perm_cons_erase h).trans (h2.cons r), h3⟩
+    · obtain ⟨h1, h2, h3⟩ := rowChange_split old new
+      rw [rowChange, ite_eq_right h]
+      refine ⟨(h1.cons r).trans List.perm_middle.symm, h2, fun x hx => ?_⟩
+      have hx : x ∈ r :: (rowChange old new).removed := hx
+      rcases List.mem_cons.1 hx with e | hx
+      · exact fun hm => h (h2.mem_iff.2 (List.mem_append_right _ (e ▸ hm)))
+      · exact h3 x hx
+
+/-- **What the run did to the rows of the final table**, where the table was there before the run and the run succeeds. It is
+computed from the data, not stated by the author.
+
+意味: 反例の実行が、最終テーブルの行に何をしたか。実行の前から在るテーブルで、実行が成功するときに限る。データの述べる前の内容と
+後の内容から計算したもので、作成者が述べるものではない。どの行が要件の文に反するかは述べない。 -/
+def Counterexample.change (P : Program) (cx : Counterexample) : Option RowChange :=
+  match cx.db P.target, cx.shown with
+  | some before, .success t => some (rowChange before t)
+  | _, _ => none
+
 /-- **A counterexample to a postcondition proposition of a pipeline**: a run of the case the data state — which tables with a state are
 there, which nodes are fully refreshed.
 
@@ -778,6 +840,38 @@ variable {P : Program} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as bs
 * `cx` — 反例のデータ。例: 既にある 1 行と、同じ注文 ID を持つ新しい注文 1 件 -/
 theorem Program.postRefutes_not_goal (h : P.postRefutes all rd as cx) : ¬ P.postGoal all rd as :=
   fun hg => Verify.postRefutes_not_goal h.2 (hg _)
+
+/-- 題名: 確認された反例が示す行の違いは、許された 1 回の実行の、前と後の最終テーブルの違いであり、その後の内容は要件の文を満たさない
+
+**The change shown with a confirmed counterexample is a fact about its run**: the content before is a state the run starts from, the
+content after is what the run leaves, and that content violates the statement.
+
+述べていないこと: 現れた行が、要件の文に反する行であること。文は、テーブル全体について述べる。
+
+変数:
+* `P` — パイプラインの形式モデル。例: 行を追加する増分更新の `mart.sales` のモデル
+* `all` — プロジェクトの契約の定数。例: 契約なし
+* `rd` — 要件の文。例: 「注文 ID は重複しない」
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: 既にある 1 行と、同じ注文 ID を持つ新しい注文 1 件
+* `c` — 行の違い。例: 残った 1 行と、現れた 1 行
+* `before` — 実行の前の内容
+* `t` — 実行の後の内容 -/
+theorem Program.postRefutes_change {c : RowChange} (h : P.postRefutes all rd as cx) (hc : cx.change P = some c) :
+    ∃ before t E st, cx.db P.target = some before ∧ Runs (cx.model P) all as E cx.db st ∧
+      ((cx.model P).run E cx.db st).ok = true ∧ ((cx.model P).run E cx.db st).rows = t ∧ ¬ rd.post cx.db t ∧
+      List.Perm before (c.kept ++ c.removed) ∧ List.Perm t (c.kept ++ c.added) ∧ ∀ r ∈ c.removed, r ∉ c.added := by
+  obtain ⟨-, ⟨base, st, hp⟩, t, ht, hv⟩ := h
+  obtain ⟨hok, he⟩ : ((cx.model P).run (cx.world base) cx.db st).ok = true ∧ ((cx.model P).run (cx.world base) cx.db st).rows = t := by
+    simpa [ht, Shown.Of] using (hp.shows base).1
+  obtain ⟨before, hb, rfl⟩ : ∃ before, cx.db P.target = some before ∧ rowChange before t = c := by
+    unfold Counterexample.change at hc
+    rw [ht] at hc
+    cases hb : cx.db P.target with
+    | none => rw [hb] at hc; exact absurd hc (by simp)
+    | some before => rw [hb] at hc; exact ⟨before, rfl, Option.some.inj hc⟩
+  obtain ⟨h1, h2, h3⟩ := rowChange_split before t
+  exact ⟨before, t, cx.world base, st, hb, hp.runs, hok, he, hv, h1, h2, h3⟩
 
 /-- 題名: パイプラインの正常実行への反例があれば、正常実行の証明目標は成り立たない -/
 theorem Program.runRefutes_not_goal (h : P.runRefutes all as cx) : ¬ P.runGoal all as :=
@@ -826,6 +920,83 @@ theorem Program.admissible_data {p : Case} {db : Database} (hadm : Admissible (P
     | false =>
       have hm : t.table ∈ (P.at p).absent := List.mem_map_of_mem (List.mem_filter.2 ⟨ht, by simp [hp]⟩)
       rw [h2 _ hm, habs _ hm]
+
+/-- 題名: 証明目標が対象にするどの場合のどの入力も、全件更新を求める場合を含めて、反例のデータとして書ける
+
+**Every case and every input a goal speaks about can be stated by data**: which tables with a state are there, with what content, and
+which nodes are fully refreshed. The model of the data is the model of that case. A full refresh asked for where the project permits none
+is not written, because the run is then the ordinary one.
+
+変数:
+* `P` — パイプラインの形式モデル。例: 増分更新の `mart.sales` のモデル
+* `all` — プロジェクトの契約の定数。例: 契約なし
+* `p` — 場合。例: `mart.sales` が在り、全件更新が求められている
+* `as` — 前提の並び。例: 「既にある注文 ID は重複しない」
+* `db` — 証明目標が対象にする入力。例: `raw.orders` に 3 行あるデータベース
+* `inputs` — 反例のデータに書く、テーブルごとの内容
+* `refresh` — 反例のデータに書く、全件更新を求めるノード
+* `cx` — その内容を持つ、どの反例のデータでもよい -/
+theorem Program.case_data {p : Case} {db : Database} (ht : P.WellTyped all) (hadm : Admissible (P.at p) as db)
+    (habs : ∀ n ∈ (P.at p).absent, db n = none) (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
+    ∃ (inputs : List (String × Table)) (refresh : List String), ∀ cx : Counterexample, cx.inputs = inputs → cx.refresh = refresh →
+      cx.RefreshOk P ∧ cx.model P = P.at p ∧ Admissible (cx.model P) as cx.db ∧ (∀ n ∈ (cx.model P).absent, cx.db n = none) ∧
+      ∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table := by
+  obtain ⟨inputs, hin⟩ := Program.admissible_data hadm habs hdecl
+  refine ⟨inputs, (P.nodes.states.filter fun x => (p x.1).refresh && x.2.refresh.isSome).map (·.1), fun cx e1 e2 => ?_⟩
+  obtain ⟨ha, hb, hc, -⟩ := hin cx e1
+  -- the tables that are there are those of the case
+  have hp : ∀ t ∈ P.states, (cx.db t.table).isSome = (p t.table).present := fun t hm => by
+    cases hq : (p t.table).present with
+    | true =>
+      obtain ⟨rows, e, -⟩ := inputsConform_iff.1 ha.1 t (List.mem_append_right _ (List.mem_filter.2 ⟨hm, hq⟩))
+      simp [e]
+    | false => simp [hb t.table (List.mem_map_of_mem (List.mem_filter.2 ⟨hm, by simp [hq]⟩))]
+  have hs : ∀ n u, (n, Stage.update u) ∈ P.nodes → (cx.db n).isSome = (p n).present := fun n u hm => by
+    have h1 : (n, u.cols) ∈ P.nodes.states.map fun x => (x.1, x.2.cols) := List.mem_map.2 ⟨(n, u), Stages.mem_states.2 hm, rfl⟩
+    rw [← ht.states] at h1
+    obtain ⟨t, h2, h3⟩ := List.mem_map.1 h1
+    have h4 : t.table = n := congrArg Prod.fst h3
+    rw [← h4]; exact hp t h2
+  -- so every node with a state runs the same statements
+  have hr : ∀ n u, (n, Stage.update u) ∈ P.nodes → u.segment (cx.case n) = u.segment (p n) := fun n u hm => by
+    have h3 := hs n u hm
+    show u.segment ⟨(cx.db n).isSome, cx.refresh.contains n⟩ = u.segment ⟨(p n).present, (p n).refresh⟩
+    cases hu : u.refresh with
+    | none => rw [h3]; simp [Update.segment, hu]
+    | some s =>
+      have h4 : cx.refresh.contains n = (p n).refresh := by
+        rw [e2, Bool.eq_iff_iff]
+        simp only [List.contains_iff_mem, List.mem_map, List.mem_filter, Bool.and_eq_true]
+        constructor
+        · rintro ⟨x, ⟨-, hx, -⟩, rfl⟩; exact hx
+        · exact fun hx => ⟨(n, u), ⟨Stages.mem_states.2 hm, hx, by simp [hu]⟩, rfl⟩
+      rw [h3, h4]
+  have he : cx.model P = P.at p := by
+    have h5 : (P.states.filter fun t => (cx.case t.table).present) = P.states.filter fun t => (p t.table).present :=
+      List.filter_congr fun t hm => hp t hm
+    have h6 : (P.states.filter fun t => !(cx.case t.table).present) = P.states.filter fun t => !(p t.table).present :=
+      List.filter_congr fun t hm => congrArg (! ·) (hp t hm)
+    have h7 : P.nodes.closure cx.case = P.nodes.closure p := by
+      simp only [Stages.closure, List.flatMap_def]
+      refine congrArg List.flatten (List.map_congr_left ?_)
+      rintro ⟨n, x⟩ hx
+      cases x with
+      | update u => exact congrArg Segment.closure (hr n u hx)
+      | table | view | script => rfl
+    show P.at cx.case = P.at p
+    unfold Program.at
+    rw [h5, h6, h7]
+  have hk : cx.RefreshOk P := by
+    intro n hn
+    rw [e2] at hn
+    obtain ⟨⟨m, u⟩, hx, rfl⟩ := List.mem_map.1 hn
+    obtain ⟨hx, hy⟩ := List.mem_filter.1 hx
+    have hy : ((p m).refresh && u.refresh.isSome) = true := hy
+    rw [Bool.and_eq_true] at hy
+    show ((P.nodes.states.lookup m).any fun u => u.refresh.isSome) = true
+    rw [Stages.lookup_of_mem ht.nodes.names (Stages.mem_states.1 hx)]
+    exact hy.2
+  exact ⟨hk, he, by rw [he]; exact ha, by rw [he]; exact hb, hc⟩
 
 theorem Model.program_postRefutes (h : m.absent = []) (hr : cx.refresh = []) (hp : Verify.postRefutes m all rd as cx) :
     m.program.postRefutes all rd as cx :=

@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Lib.Family
+import Flowtract.GoogleSql.Core.Lib.Text.Seq
 
 /-!
 # Flowtract.GoogleSql.Core.Lib.Text.Rule — how a function on STRING and BYTES is written
@@ -118,6 +119,28 @@ theorem arr?_size {xs : List Value} {k : SizeKind} (h : arr? xs = .error (.size 
 theorem size?_size {n : Nat} {k : SizeKind} (h : size? .length n = .error (.size k)) : k = .length := by
   unfold size? at h; split at h <;> cases h; rfl
 
+/-- The largest result, in bytes, of the functions the published source of GoogleSQL limits (`kMaxOutputSize`) and for which BigQuery
+was seen to have the same limit.
+
+意味: `REPEAT`、`LPAD`、`RPAD`、`TRANSLATE` の結果の大きさの上限。1048576 バイト（1 MB）。 -/
+def maxTextBytes : Nat := 1048576
+
+/-- 意味: 文字の並びを STRING の値にしたもの。UTF-8 で表して `maxTextBytes` バイトを超えるなら、エラー。 -/
+def shortStr? (s : List Char) : Except Err Value := if maxTextBytes < (Txt.utf8 s).length then .error .argument else .ok (strV s)
+
+theorem shortStr?_gives {s : List Char} : TextRule.Gives true (shortStr? s) .string := by
+  unfold shortStr?; split
+  · exact .inr ⟨rfl, rfl⟩
+  · exact hasType_some.2 trivial
+
+theorem shortStr?_size {s : List Char} {k : SizeKind} : shortStr? s ≠ .error (.size k) := by
+  intro h; unfold shortStr? at h; split at h <;> cases h
+
+/-- 題名: 文字の数の 4 倍が上限を超えない文字列は、大きさのためにエラーになることがない -/
+theorem shortStr?_ok {s : List Char} (h : 4 * s.length ≤ maxTextBytes) : shortStr? s = .ok (strV s) := by
+  unfold shortStr?
+  exact ite_eq_right (by have := Txt.utf8_length_le s; omega)
+
 /-- Proves `TextRule.Ok` for `TextRule.strict text forms run`, where `run` is defined by the cases of its arguments; what needs
 a reason of its own is left to the tactics after `with`. -/
 macro "text_rule" f:ident " with " t:tacticSeq : tactic => `(tactic| (
@@ -125,6 +148,7 @@ macro "text_rule" f:ident " with " t:tacticSeq : tactic => `(tactic| (
   · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, all_cons, all_nil, all_str, all_bytes, all_int, all_arr]
     (repeat' apply And.intro) <;> intros <;> simp only [$f:ident] <;> (repeat' split) <;>
       first
+        | exact shortStr?_gives
         | exact size?_gives
         | exact hasType_some.2 trivial
         | exact Value.null_hasType _
@@ -133,7 +157,13 @@ macro "text_rule" f:ident " with " t:tacticSeq : tactic => `(tactic| (
         | ($t)
   · intro ds k h
     unfold $f at h
-    (repeat' split at h) <;> first | (cases h; done) | exact ⟨rfl, size?_size h⟩ | exact ⟨rfl, arr?_size h⟩ | ($t)))
+    (repeat' split at h) <;>
+      first
+        | exact absurd h shortStr?_size
+        | (cases h; done)
+        | exact ⟨rfl, size?_size h⟩
+        | exact ⟨rfl, arr?_size h⟩
+        | ($t)))
 
 macro "text_rule" f:ident : tactic => `(tactic| text_rule $f with fail "text_rule: a case is open")
 

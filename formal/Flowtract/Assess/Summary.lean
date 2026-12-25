@@ -89,10 +89,23 @@ def readTables (r : Result) : Std.HashSet String :=
   Lookup.setOf ((r.nodes.filter (·.sort != .test)).flatMap (·.reads))
 
 /-- 意味: スキーマが要るのに、宣言にもメタデータにも無い外部の入力テーブル。変換は、読まれなくても、宣言された依存先なら
-スキーマを求める。 -/
+スキーマを求める。契約が名前を挙げるモデルとルーチンには求めない（クエリがテーブルとして読むと分かっているときは求める）。 -/
 def withoutSchema {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
-  let needed := Lookup.setOf ((r.nodes.filter (·.sort != .test)).flatMap fun n => n.reads ++ n.unread)
-  (externalInputs b).filter fun s => needed.contains s && !b.project.schemas.contains s
+  let nodes := r.nodes.filter (·.sort != .test)
+  let needed := Lookup.setOf (nodes.flatMap fun n => n.reads ++ n.unread)
+  let named := Lookup.setOf (nodes.flatMap fun n => n.parts.flatMap (·.reads))
+  (externalInputs b).filter fun s => needed.contains s && !b.project.schemas.contains s &&
+    (named.contains s || !Translate.isExternal b.project.contracts s)
+
+/-- 意味: 外部の入力として宣言されたもののうち、テーブルではなく、契約が名前を挙げるモデルかルーチンであるもの。 -/
+def contractedInputs {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let missing := Lookup.setOf (withoutSchema b r)
+  (externalInputs b).filter fun s => Translate.isExternal b.project.contracts s && !b.project.schemas.contains s && !missing.contains s
+
+/-- 意味: 外部の入力テーブル。契約が名前を挙げるモデルとルーチンは含めない。 -/
+def inputTables {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let named := Lookup.setOf (contractedInputs b r)
+  (externalInputs b).filter fun s => !named.contains s
 
 /-- 意味: 診断の結果を集計する。テストとアサーションは、テーブルを作らないので、成果物の欠陥のほかは、妨げの件数に
 入れない。 -/
@@ -101,11 +114,12 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
   let finals := summarised b r
   let used := tally (nodes.flatMap (·.used))
   let syn := tally (nodes.flatMap fun n =>
-    ((n.parts.filter (·.basis == .syntaxOnly)).flatMap (·.used)).eraseDups)
+    let found := (n.parts.filter (·.basis != .syntaxOnly)).flatMap (·.used)
+    ((n.parts.filter (·.basis == .syntaxOnly)).flatMap (·.used)).eraseDups.filter (!found.contains ·))
   let blocked := tally (r.nodes.flatMap fun n => (n.counted.map (·.feature)).eraseDups)
   let sets := finals.map fun t => (t.obstacles.map (·.feature)).eraseDups
   let blockedFinals := tally sets.flatten
-  let inputs := externalInputs b
+  let inputs := inputTables b r
   let contracted := tally (nodes.flatMap (·.underContract))
   let calls := (finals.filterMap fun t => t.rests.map (·.contracts.length)).filter (0 < ·)
   { framework := b.reading.extraction.framework
@@ -127,7 +141,7 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
     byContracts := (calls.eraseDups.mergeSort (· ≤ ·)).map fun n => (n, calls.count n)
     features := Feature.all.filterMap fun f =>
       let c : FeatureCount := ⟨f, used.getD f 0, syn.getD f 0, blocked.getD f 0, blockedFinals.getD f 0, contracted.getD f 0⟩
-      if c.using_ + c.blocked + c.finals = 0 then none else some c
+      if c.using_ + c.blocked + c.finals + c.underContract = 0 then none else some c
     blockingSets :=
       let ordered := (sets.filter (!·.isEmpty)).map fun s => Feature.all.filter s.contains
       let counted := ordered.eraseDups.map fun s => (s, (ordered.filter (· == s)).length)
@@ -203,7 +217,7 @@ def Label.text : Label → String
   | .explanation => "meaning"
   | .counted => "counted"
   | .countedText =>
-    "nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. A name that is given to several nodes counts once there. tables: every table and view. finalTables: the tables and views no other table or view reads, or the one target. externalInputs, withoutSchema: declared inputs, and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure."
+    "nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. A name that is given to several nodes counts once there. tables: every table and view. finalTables: the tables and views no other table or view reads, or the one target. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure."
   | .defectiveNodes => "defectiveNodes"
   | .defects => "defects"
   | .defectsText =>

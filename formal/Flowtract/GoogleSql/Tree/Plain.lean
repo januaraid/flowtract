@@ -18,73 +18,18 @@ namespace Flowtract.GoogleSql.Tree
 
 open Core (SqlType)
 
-/-- 意味: 列の並びのどれよりも大きい識別番号。 -/
-def freshId (cs : List Col) : ColId := (cs.map (·.id)).foldr max 0 + 1
-
-/-- A function of GoogleSQL, for the calls written here. -/
-def builtin (n : String) : Fn := ⟨"GoogleSQL:" ++ n, ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩
-
 /-- 意味: 名前が、登録された外部の関数のものでないこと。 -/
 def Extern.leaves (E : List Extern) (f : Fn) : Bool := E.all (·.name ≠ f.name)
 
-def boolTy : Ty := .simple "BOOL"
-
-/-- A constant BOOL. -/
-def boolLit (b : Bool) : Expr := .lit boolTy (.bool b) false 0
-
 /-! ## INTERSECT DISTINCT, EXCEPT DISTINCT -/
-
-/-- 意味: 入力の行に、入力ごとに決まった真偽値の列を足す。 -/
-def flagged (fcs : List Col) (i : Scan × List Col) (flags : List Bool) : Scan × List Col :=
-  (.project ⟨i.2 ++ fcs, false, []⟩ (fcs.zip (flags.map boolLit)) i.1, i.2 ++ fcs)
-
-/-- 意味: 列の値がすべて TRUE である行。 -/
-def allOf (h : Head) : List Col → Scan → Scan
-  | [], s => s
-  | c :: cs, s => allOf h cs (.filter h s (.col c false))
-
-/-- **INTERSECT and EXCEPT as a grouping.** Every row says from which input it comes; the rows of all inputs are grouped by their
-values, and a group stays if its flags say so.
-
-意味: 入力 `is` の行を、真偽値の列 `fcs`（入力ごとに `flags`）とともに集め、値の等しい行をまとめ、どの真偽値の列についても、集約関数 `f` の値が
-TRUE である組だけを残したもの。 -/
-def bySource (h : Head) (f : Fn) (fcs : List Col) (is : List (Scan × List Col)) (flags : List (List Bool)) : Scan :=
-  let wide : Head := ⟨h.all ++ fcs, false, []⟩
-  .project h [] (allOf wide fcs (.aggregate wide (.setOp wide "UNION_ALL" (is.zipWith (flagged fcs) flags))
-    (h.all.map fun c => (c, .col c false)) (fcs.map fun c => (c, .mk f boolTy [.col c false] false "" none [] none))))
-
-/-- 意味: `INTERSECT DISTINCT` では、入力ごとに 1 列、その入力の行であるか。`EXCEPT DISTINCT` では 1 列だけ、最初の入力の行であるか。 -/
-def sourceFlags (kind : String) (n : Nat) : List (List Bool) :=
-  if kind = "INTERSECT_DISTINCT" then (List.range n).map fun i => (List.range n).map (· == i)
-  else (List.range n).map fun i => [i == 0]
-
-/-- The function over the flags of a group: some row comes from the input, or every row comes from the first. -/
-def sourceFn (kind : String) : Fn := if kind = "INTERSECT_DISTINCT" then builtin "logical_or" else builtin "logical_and"
-
-/-- 意味: 書き直してよい入力。列の数がそろい、どの列の型にも値の意味がある。 -/
-def setFits (h : Head) (is : List (Scan × List Col)) : Bool :=
-  !is.isEmpty && !h.all.isEmpty && distinctIds h.all && h.all.all (·.type.sql?.isSome) &&
-    is.all fun i => i.2.all (·.type.sql?.isSome) && i.2.length == h.all.length
 
 /-- 意味: 集合演算。`INTERSECT DISTINCT` と `EXCEPT DISTINCT` は、グループ化で書く。 -/
 def plainSet (E : List Extern) (h : Head) (kind : String) (is : List (Scan × List Col)) : Scan :=
   if (kind = "INTERSECT_DISTINCT" ∨ kind = "EXCEPT_DISTINCT") ∧ setFits h is ∧ Extern.leaves E (sourceFn kind) then
-    let base := freshId (h.all ++ is.flatMap (·.2))
-    let fcs := (List.range (if kind = "INTERSECT_DISTINCT" then is.length else 1)).map fun j => (⟨base + j, "$set", s!"in_{j}", boolTy⟩ : Col)
-    bySource h (sourceFn kind) fcs is (sourceFlags kind is.length)
+    bySource h (sourceFn kind) (sourceCols h kind is) is (sourceFlags kind is.length)
   else .setOp h kind is
 
 /-! ## PIVOT, UNPIVOT, TABLESAMPLE -/
-
-/-- 意味: 条件が TRUE なら TRUE、ほかは NULL。 -/
-def mark (p : Expr) : Expr := .call (builtin "if") boolTy [p, boolLit true, .lit boolTy .null false 0]
-
-/-- **The rows where a condition holds are those with the greatest mark.**
-
-意味: 条件が TRUE の行だけを読む集約を、`HAVING MAX` で書いたもの。印は TRUE か NULL なので、最大の印を持つ行は、条件が TRUE の行である。 -/
-def Agg.marked : Agg → Agg
-  | .mk f t as d n h is l =>
-    if h = some "WHERE" then .mk f t (as.modify (as.length - is.length - 1) mark) d n (some "MAX") is l else .mk f t as d n h is l
 
 /-- 意味: `PIVOT`。キーでのグループ化と、値ごとの集約で書く。 -/
 def plainPivot (E : List Extern) (h : Head) (i : Scan) (ks : List (Col × Expr)) (calls : List Agg) (t : Expr) (vs : List Expr) (cs : List (Col × Int × Int)) : Scan :=

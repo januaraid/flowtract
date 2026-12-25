@@ -5,8 +5,8 @@ import Flowtract.GoogleSql.Core.Lib.Cast.Read
 # Flowtract.GoogleSql.Core.Builtin.Time.Format — texts of dates and times by a format, and the reading of texts
 
 Source: the page "Format elements" of the documentation. An element is here only if that page says exactly what it writes for the value at
-hand. The others are left open: `%J`, `%E*S`, elements of a time in the format of a DATE, fractions that would be cut, the elements `%G` and `%c`
-in years below 1000. Written after the source of GoogleSQL, because the page only gives an example: `%Z` for an offset from UTC (`UTC+9`, `UTC+0530`).
+hand. The others are left open: `%J`, `%E*S`, elements of a time in the format of a DATE, fractions that would be cut, the elements `%C`, `%G` and `%c`
+in years below 1000 (for `%C` the page says 00 to 99; BigQuery was seen to write `0` for the year 5). Written after the source of GoogleSQL, because the page only gives an example: `%Z` for an offset from UTC (`UTC+9`, `UTC+0530`).
 
 The reading (`PARSE_DATE` and the functions beside it) is known for texts with exactly the digits the format asks for.
 -/
@@ -40,7 +40,7 @@ def dayElement (d : Int) (c : Char) : Option (List Char) :=
   | 'a' => some ((name weekdayNames (weekdayNo d)).take 3)
   | 'B' => some (name monthNames (m - 1))
   | 'b' | 'h' => some ((name monthNames (m - 1)).take 3)
-  | 'C' => some (two (y / 100))
+  | 'C' => if 1000 ≤ y then some (two (y / 100)) else none
   | 'D' | 'x' => some (two m ++ '/' :: two k ++ '/' :: two (y % 100))
   | 'd' => some (two k)
   | 'e' => some (spaced k)
@@ -121,6 +121,23 @@ def Moment.format (x : Moment) : List Char → Option (List Char)
   | '%' :: 'E' :: n :: 'S' :: r => do some ((← secondsWith (← x.time) n) ++ (← x.format r))
   | '%' :: c :: r => do some ((← x.element c) ++ (← x.format r))
   | c :: r => if c = '%' ∨ c = '\x00' then none else (x.format r).map (c :: ·)
+
+/-- 意味: 文字がどれも、書式の要素の表にある書き方の一部か、要素でない文字であること。`%J` は除く（GoogleSQL の参照実装は、これを断る。BigQuery が書いた例はある）。 -/
+def listedFormat : List Char → Bool
+  | [] => true
+  | '%' :: 'E' :: '4' :: 'Y' :: r | '%' :: 'E' :: 'z' :: r | '%' :: 'E' :: '*' :: 'S' :: r => listedFormat r
+  | '%' :: 'E' :: n :: 'S' :: r => ['1', '2', '3', '4', '5', '6'].contains n && listedFormat r
+  | '%' :: c :: r => "%AaBbCcDdeFGgHhIjklMmnPpQRSsTtUuVWwXxYyZz".toList.contains c && listedFormat r
+  | c :: r => c != '%' && c != '\x00' && listedFormat r
+
+/-- Writing a date or a time by such a format does not fail. The page names no error, and the source of GoogleSQL (`date_time_util.cc`) has
+none for these elements but one for an engine's own largest size of a format, which the page does not state; hence the 100 characters.
+
+意味: この書式で書くことは、失敗しない。 -/
+def steady (f : String) : Bool := decide (f.toList.length ≤ 100) && listedFormat f.toList
+
+example : steady "%Y-%m-%dT%H:%M:%E3S%Ez" ∧ steady "100%% %E*S" ∧ steady "%J" = false ∧ steady "%" = false ∧ steady "%E" = false ∧
+    steady "%q" = false := by decide +kernel
 
 /-! ## Reading -/
 

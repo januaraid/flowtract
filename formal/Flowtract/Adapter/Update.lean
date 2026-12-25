@@ -3,34 +3,22 @@ import Flowtract.Adapter.Json
 import Flowtract.Adapter.Script
 
 /-!
-# Flowtract.Adapter.Update — from the declared update of a framework to the update of the model
+# Flowtract.Adapter.Update — from the declared update of a framework to the statement it sends
 
 An incremental node declares, in the compiled artifact, how the result of its incremental
 query is applied to the existing table: a strategy, a unique key, and whether the table may
-be rebuilt. This module is the **rule** that maps such a declaration to the update method
-of the formal model (`Pipeline.UpdateMethod`: append, merge by key) — or to "no formal
+be rebuilt. This module is the **rule** that maps such a declaration to the kind of update it means
+(`DeclaredUpdate`: append, update and insert by key, an update only its statement describes) and to the declaration from which the
+statement is written (`UpdateStatement`, `UpdateStatement.jobs`) — or to "no formal
 meaning", with the reason. The rule is a definition and is run as it is; no second
 implementation exists.
 
 The result keeps the key **column names** as written (`DeclaredUpdate.mergeByKey`),
-including their upper and lower case. The formal model identifies key columns by position;
-the positions are found when the SQL is analysed (phase E2), against the output columns of
-the query. `DeclaredUpdate.Agrees` is the relation that analysis has to establish between
-the mapped update and the update method of the model; it is the stated prerequisite of E2
-and nothing in E1 proves it. BigQuery column names are case-insensitive, so `Order_ID` and
-`order_id` name the same column: resolving a written name to a column — and rejecting a
-name that denotes no column or more than one — belongs to that step, not to this rule. A
-key list that names the same column twice **as written** is not mapped (it has no formal
-meaning here); two entries that differ only in case are not recognised as the same column
-by this rule and must be rejected by E2. Nothing is lost here and nothing is resolved by a
-guess.
-
-**Columns by name, not by position.** The statements both tools generate (`INSERT`,
-`MERGE`) match the columns of the incremental query to the columns of the existing table
-**by name**. The formal model (`Pipeline.merge`) applies the rows of the query to the
-table by position. The two agree only if the output columns of the incremental query are
-the columns of the table in the same order; this is not checked in E1 (no SQL is analysed)
-and is a condition E2 has to check (REQ-06, REQ-32 limits).
+including their upper and lower case. Nothing is resolved here: the statement contains the names as the tool writes them, and it is
+analysed against the columns of the existing table and converted like any other statement of the node
+(`GoogleSql.Tree.Script`). So the columns of the incremental query are matched to those of the table **by name**, as the statement
+says, and a name that denotes no column is refused there. A key list that names the same column twice **as written** is no
+"update and insert by key" for this rule; the statement decides what it does.
 
 **What the rule rests on.** For the examined versions — Dataform core 3.2.1, dbt-core
 1.12.8 with dbt-bigquery 1.12.5 — the statements the rule assumes were read in the tools'
@@ -133,8 +121,8 @@ as written, or no formal meaning.
 
 意味: 宣言が表す更新。「追加」、「キーによる更新と追加」（キーの列名を、成果物に書かれたまま持つ）、
 「文による更新」（形式モデルの更新方式には当たらないが、ツールが送る文を正確に書ける）、または
-「形式的な意味を定めていない」（理由つき）。キーの列の位置は、SQL を解析するとき（E2）に、
-クエリの出力の列に照らして決める。
+「形式的な意味を定めていない」（理由つき）。キーがどの列かは、更新の文を解析するときに、
+テーブルとクエリの列に照らして決まる。
 
 例: Dataform の `uniqueKey: ["order_id"]` は、列 `order_id` をキーとする「キーによる更新と追加」。 -/
 inductive DeclaredUpdate where
@@ -172,7 +160,7 @@ def dataformKeyed : List String := ["INCREMENTAL_STRATEGY_UNSPECIFIED", "MERGE"]
 /-- 意味: Dataform で、方式がキーの有無で決まるときの更新。キーの宣言が無いか空なら「追加」、
 列名だけの、同じ名前の重複が無い一覧なら「キーによる更新と追加」、ほかの一覧（同じ列名を 2 回
 挙げたもの、式を含むもの）は「文による更新」、一覧でないものは意味を定めていない。列名の大文字・
-小文字は書かれたまま持つ（列への解決は E2）。 -/
+小文字は書かれたまま持つ（列への解決は、更新の文の解析で行う）。 -/
 def dataformByKey : DeclaredKey → DeclaredUpdate
   | .absent => .append
   | .columns [] => .append
@@ -211,7 +199,7 @@ def dataformFullRefresh (protectedFlag : Option Bool) : FullRefresh :=
 「追加」（空の一覧も同じ）、列名だけの、同じ名前の重複が無い空でない一覧なら「キーによる更新と
 追加」、文字列で書かれたキー・列名でない要素を含む一覧・同じ列名を 2 回挙げた一覧は「文による
 更新」、文字列でも一覧でもないものは意味を定めていない。
-列名の大文字・小文字は書かれたまま持つ（列への解決は E2）。 -/
+列名の大文字・小文字は書かれたまま持つ（列への解決は、更新の文の解析で行う）。 -/
 def dbtByKey : DeclaredKey → DeclaredUpdate
   | .absent => .append
   | .columns [] => .append
@@ -239,7 +227,7 @@ def dbtUpdate (strategy : Option String) (key : DeclaredKey) : DeclaredUpdate :=
 
 /-- 意味: dbt の `full_refresh` の設定から、全件更新を許すかどうかを決める。`false` のときだけ
 「作り直さない」。設定が無い（`null`）なら「許される」。`true`（常に作り直す）のモデルは、テーブルとして
-読む（`Dbt.kindOf`）ので、ここには来ない。 -/
+読むか（`Dbt.kindOf`）、方式がほかのもの（`microbatch` など）なら、対応範囲外である。 -/
 def dbtFullRefresh (fullRefresh : Option Bool) : FullRefresh :=
   if fullRefresh = some false then .never else .allowed
 

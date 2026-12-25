@@ -57,7 +57,7 @@ reading_phrase treeTextOps : "文字列の関数の表" := Tree.textOps
 reading_phrase treeTimeOps : "日付と時刻の関数の表" := Tree.timeOps
 reading_phrase treeNumberOps : "数の関数の表" := Tree.numberOps
 reading_phrase treeArrOps : "配列の関数の表" := Tree.arrOps
-reading_phrase treeCasts : "型変換の表" := Tree.casts
+reading_phrase treeCastTable : "型変換の表" := Tree.casts
 reading_phrase treeCastOf (a t : Tree.Ty) : "型{a}から型{t}への変換を計算する関数" := Tree.castOf a t
 reading_phrase treeCastOp (s : Bool) (f : Core.Fn) : "関数{f}による変換（SAFE_CAST かどうか：{s}）" := Tree.castOp s f
 reading_phrase treePartsOf (n : String) : "名前{n}の関数が取る、日付の部分の番号の並びの一覧" := Tree.partsOf n
@@ -198,7 +198,7 @@ reading_phrase treeFnMk (n : String) (s : Tree.Sig) (b : Bool) : "名前：{n}�
 reading_noun treeExprWord : "解析木の式" := Tree.Expr
 reading_phrase treeExprCall (f : Tree.Fn) (t : Tree.Ty) (as : List Tree.Expr) : "引数{as}についての{f}の呼び出し（解析器の答えた型：{t}）" := Tree.Expr.call f t as
 reading_phrase treeExprWith (t : Tree.Ty) (vs : List (Tree.Col × Tree.Expr)) (a b : Tree.Expr) :
-    "変数{vs}を順に計算してから{a}を計算する WITH 式（型：{t}、同じ値を副問い合わせで書いた式：{b}）" := Tree.Expr.withExpr t vs a b
+    "変数{vs}を順に計算してから{a}を計算する WITH 式（型：{t}、同じ値を変数なしか副問い合わせで書いた式：{b}）" := Tree.Expr.withExpr t vs a b
 reading_phrase treeExprLit (t : Tree.Ty) (l : Tree.Lit) (b : Bool) (n : Int) : "型{t}の定数{l}（型の明示：{b}、浮動小数点数の番号：{n}）" := Tree.Expr.lit t l b n
 reading_phrase treeExprSubquery (t : Tree.Ty) (k : String) (ps : List (Tree.Col × Bool)) (i : Option Tree.Expr) (q : Tree.Scan) :
     "種別{k}の副問い合わせ{q}（型：{t}、外側から渡す列：{ps}、左辺：{i}）" := Tree.Expr.subquery t k ps i q
@@ -244,6 +244,7 @@ reading_phrase datumSameGroup (a b : Value) : "{a}と{b}が GROUP BY で同じ�
 reading_phrase valueStandard (v : Value) : "{v}と等しい値を代表する値" note "NaN どうし、0 と -0、長さの等しい INTERVAL どうしは、同じ代表を持つ。配列は要素ごと、STRUCT は欄ごと。" := v.standard
 reading_phrase rowStandard (r : Row) : "行{r}の各列を、等しい値を代表する値にした行" := Row.standard r
 reading_phrase rowsDistinct (rs : List Row) : "行{rs}から、等しい行を 1 つずつにした並び" := distinctRows rs
+reading_phrase treeRespectsNulls (f : Tree.Fn) : "{f}に RESPECT NULLS と書いてよいかどうか" note "書いてよいのは、NULL を除かずに渡す ARRAY_AGG と APPROX_QUANTILES。" := f.respectsNulls
 reading_phrase treeNullsRead (f : Tree.Fn) (n : String) (l : Option Tree.Expr) : "書き方{n}と上限{l}のある{f}の呼び出しでの、NULL の扱い" := Tree.nullsRead f n l
 reading_phrase typeIsArray (t : SqlType) : "{t}が配列の型かどうか" := t.isArray
 reading_phrase declsContract (d : Core.Decls) (f : Callee) : "{d}での{f}の契約（登録がなければ値なし）" := d.contract? f

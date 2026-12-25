@@ -147,7 +147,7 @@ EXPECTED = {
     "dbt/own-config-key-unconfirmed-version/": (UNSUPPORTED, VALID_ORDERS, ""),
     "dbt/unknown-schema-version/": (INPUT, "", UNSUPPORTED),
     "dbt/other-adapter/": (INPUT, "", UNSUPPORTED),
-    "dbt/source-and-model/": (INPUT, "", ""),
+    "dbt/source-and-model/": (UNSUPPORTED, VALID_ORDERS, ""),
     "dbt/empty-compiled-code/": (INPUT, "", ""),
     "dbt/macro-override-merge/": (DELIVERED, "", UNSUPPORTED),
     "dbt/is-incremental-override/": (DELIVERED, "", UNSUPPORTED),

@@ -39,7 +39,9 @@ document has no format version; the only identification of its form is
 * **Versions.** No version is refused for its number alone. The document has no format
   version, so what guards the reading is the classification of every key: a document of
   another core version is read when every key is known and well-formed, with the warning
-  "compatibility assumed, not confirmed" (`warnings`); anything the rules do not know is
+  "compatibility assumed, not confirmed" (`warnings`). One rule of the tool depends on the version: up to
+  1.4.8 it runs `preOps` and `postOps` around an update as well; an incremental table of such a document
+  whose two pairs of lists differ is refused (`operationsByVersion`). Anything the rules do not know is
   unsupported or unusable as for the examined version. Confirmed with a real artifact is
   3.2.1 only. (That the number alone decides nothing is the owner's decision; that a
   document of another major version is treated like one of another patch version is the
@@ -72,8 +74,8 @@ refused for it. That nothing outside the closure writes the tables of the closur
 outside premise of every verification result (`Flowtract.TrustBoundary`). Statements that
 are part of the processing of a table of the closure itself (`preOps`, `postOps`,
 `incrementalPreOps`, `incrementalPostOps`) are delivered with that table, word for word and in
-their order (`RawNode.runs`, `sends_written`); the translation refuses a node that sends more
-than its query (`Flowtract.Translate.checkKinds_queryOnly`), so they are never set aside.
+their order (`RawNode.runs`, `sends_written`). The translation converts them with the query, as one script; a statement it does not
+support, or one around a logical view, makes the target unsupported (`Flowtract.Translate.checkKinds`). None is set aside silently.
 -/
 
 namespace Flowtract.Adapter.Dataform
@@ -98,8 +100,21 @@ def targetName (t : Json) : Option String :=
 def badParts (t : Json) : List String :=
   (["database", "schema", "name"].filterMap t.getStr?).filter (!partOk ·)
 
-/-- 意味: `target` の形のオブジェクトであること（型の検査）。 -/
-def isTarget (t : Json) : Bool := (targetName t).isSome
+/-- A target without a project. The tool writes it when the project names no default project; the
+run then uses the project of the credentials, which the artifact does not say.
+
+意味: `target` の形のオブジェクトが、プロジェクト（`database`）だけを欠くとき、残りの 2 つの部分をつないだ名前。
+そうでなければ「なし」。
+
+例: `{"schema": "mart", "name": "t"}` では `mart.t`。 -/
+def nameWithoutProject (t : Json) : Option String :=
+  match (t.get? "database").getD .null, t.getStr? "schema", t.getStr? "name" with
+  | .null, some s, some n => some (s ++ "." ++ n)
+  | _, _, _ => none
+
+/-- 意味: `target` の形のオブジェクトであること（型の検査）。プロジェクトだけを欠くものも通し、そのことは、
+理由を述べて別に報告する（`projectProblems`）。 -/
+def isTarget (t : Json) : Bool := (targetName t).isSome || (nameWithoutProject t).isSome
 
 /-- 意味: `target` の形のオブジェクトの配列であること（型の検査）。 -/
 def isTargets (j : Json) : Bool :=
@@ -155,7 +170,12 @@ def descriptorFields : List Field :=
       why := "with compilation at run time the compile result has no SQL" },
     { key := "reservation", cls := .noEffect
       why := "the slots the job uses; that the job can start is an outside premise of every run" },
-    { key := "jobLabels", cls := .noEffect, why := "labels attached to the job" } ]
+    { key := "jobLabels", cls := .noEffect
+      why := "labels attached to the job; more than the 64 BigQuery allows are refused" } ]
+
+/-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
+def filterPremise : String :=
+  "Every query that reads this table filters on the partitioning column alone, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."
 
 /-- Options of `bigquery.additionalOptions`, which are copied into the `OPTIONS` of the statement
 that creates the table.
@@ -170,8 +190,7 @@ def optionFields : List Field :=
     { key := "kms_key_name", cls := .premise []
         "The account that runs the pipeline may use the encryption key."
       why := "the rows are unchanged; without access to the key the job fails" },
-    { key := "require_partition_filter", cls := .premise [.str "false"]
-        "Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."
+    { key := "require_partition_filter", cls := .premise [.str "false"] filterPremise
       why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
     { key := "expiration_timestamp", cls := .feature []
       why := "the table disappears at that time" },
@@ -188,11 +207,12 @@ def optionFields : List Field :=
 絞り込みの必須化は、`partitionBy` があるときだけツールが送る。 -/
 def bigqueryFields (partitioned : Bool) : List Field :=
   [ { key := "partitionBy", cls := .premise [.str ""]
-        "An existing table of this name has the same partitioning as declared here: BigQuery refuses to replace a table by one with another partitioning, and the run fails."
+        "The query outputs the column named here, with a type BigQuery can partition by; otherwise every creation of the table fails. An existing table of this name has the same partitioning as declared here: BigQuery refuses to replace a table by one with another partitioning, and the run fails."
       shape := isStr
       why := "how the rows are laid out; with INSERT_OVERWRITE it also decides which rows are replaced (part of the update statement)" },
     { key := "clusterBy", cls := .premise [.arr []]
-        "An existing table of this name has the same clustering as declared here; otherwise replacing it can fail."
+        "The query outputs the columns named here, with types BigQuery can cluster by; otherwise every creation of the table fails. An existing table of this name has the same clustering as declared here; otherwise replacing it can fail."
+      shape := isStrs
       why := "how the rows are laid out; the rows are unchanged" },
     { key := "updatePartitionFilter", cls := .read, shape := isStr
       why := "part of the update statement: a row of the table outside the filter is not matched" },
@@ -202,9 +222,7 @@ def bigqueryFields (partitioned : Bool) : List Field :=
       why := if partitioned then
           "rows of partitions older than the limit disappear, also those the run itself writes: the table is not the result of the query"
         else "not sent: the table declares no partitioning" },
-    { key := "requirePartitionFilter", cls := if partitioned then .premise [.bool false]
-          "Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."
-        else .noEffect
+    { key := "requirePartitionFilter", cls := if partitioned then .premise [.bool false] filterPremise else .noEffect
       why := if partitioned then "the rows are unchanged; a reader without a filter on the partitioning column fails"
         else "not sent: the table declares no partitioning" },
     { key := "additionalOptions", cls := .read, shape := Json.isObj, record := true },
@@ -315,7 +333,7 @@ def incrementalFields : List Field :=
     { key := "onSchemaChange", cls := .premise [.str "IGNORE"]
         "The columns of the existing table are those of the query. Otherwise the tool fails (FAIL) or adds and removes columns of the table (EXTEND, SYNCHRONIZE), and the state after the run is another one."
       shape := isStr
-      why := "without a difference of the columns the update is the same as with IGNORE" },
+      why := "without a difference of the columns the update is the same as with IGNORE, except that its conditions see no variable of the script" },
     { key := "incrementalPreOps", cls := .read, shape := isStrs
       why := "SQL sent before the update statement, in the same script" },
     { key := "incrementalPostOps", cls := .read, shape := isStrs
@@ -549,6 +567,92 @@ def runsOf (t : Json) : Runs :=
 def openTexts (r : Runs) : List (String × String) :=
   (r.sqls.filter (!wholeText ·.2)).map fun x => ("SQL with an unterminated comment or quotation: " ++ x.1.name, Json.quote x.2)
 
+/-! ### What is written into the statements of the tool
+
+`partitionBy` and the entries of `clusterBy` are written into the creating statement as they are
+(`Flowtract.Adapter.clauseWords`). -/
+
+/-- 意味: 負の数の符号を、後の数とつないだもの。 -/
+def signedWords : List String → List String
+  | "-" :: n :: r => ("-" ++ n) :: signedWords r
+  | w :: r => w :: signedWords r
+  | [] => []
+
+/-- 意味: 語が、整数であること（符号は先頭に一つまで）。 -/
+def isInteger (word : String) : Bool :=
+  let digits := match word.toList with
+    | '-' :: r => r
+    | l => l
+  !digits.isEmpty && digits.all Char.isDigit
+
+/-- 意味: `GENERATE_ARRAY(` の後が、2 つか 3 つの整数と、2 つの閉じ括弧だけであること。 -/
+def isRange (words : List String) : Bool :=
+  match signedWords words with
+  | [a, ",", b, ")", ")"] => isInteger a && isInteger b
+  | [a, ",", b, ",", i, ")", ")"] => isInteger a && isInteger b && isInteger i
+  | _ => false
+
+/-- The column by which a text of `partitionBy` partitions, if the text is one of the documented
+forms: a column, `DATE(c)`, `DATE_TRUNC(c, MONTH | YEAR)`, `DATETIME_TRUNC` / `TIMESTAMP_TRUNC(c, HOUR | DAY | MONTH | YEAR)`,
+`RANGE_BUCKET(c, GENERATE_ARRAY(start, end[, interval]))`.
+
+意味: `partitionBy` の文字列が、BigQuery の文書にある分割の式の形のどれかなら、分割に使う列の名前。そうでなければ「なし」。
+
+例: `DATE(ts)` は `ts`。`DATE(ts) OPTIONS(partition_expiration_days=30)` は「なし」。 -/
+def partitionColumn (text : String) : Option String :=
+  match clauseWords false [] text.toList with
+  | some [c] => clauseColumn c
+  | some [f, "(", c, ")"] => if f.toLower == "date" then clauseColumn c else none
+  | some [f, "(", c, ",", u, ")"] =>
+    if (f.toLower == "date_trunc" && ["month", "year"].contains u.toLower) ||
+        (["datetime_trunc", "timestamp_trunc"].contains f.toLower && ["hour", "day", "month", "year"].contains u.toLower) then
+      clauseColumn c
+    else none
+  | some (f :: "(" :: c :: "," :: g :: "(" :: rest) =>
+    if f.toLower == "range_bucket" && g.toLower == "generate_array" && isRange rest then clauseColumn c else none
+  | _ => none
+
+/-- 意味: テーブルを作る文に書かれる句のうち、決まった形で読めないもの。 -/
+def clauseProblems (t : Json) : List (String × String) :=
+  (((bigqueryOf t).getStr? "partitionBy").toList.filter fun s => s != "" && (partitionColumn s).isNone).map
+    (("bigquery.partitionBy is none of the partition expressions of BigQuery for a table made from a query", Json.quote ·)) ++
+  clusterProblems "bigquery.clusterBy" (textsOf (bigqueryOf t) "clusterBy")
+
+/-- 意味: テーブルを読むクエリに、パーティションの列での絞り込みが必須であること。 -/
+def requiresFilter (t : Json) : Bool :=
+  (premisesIn (bigqueryFields (partitioned t)) "" (bigqueryOf t)).any (·.1 == "requirePartitionFilter") ||
+  (premisesIn optionFields "" (((bigqueryOf t).get? "additionalOptions").getD (.obj []))).any (·.1 == "require_partition_filter")
+
+/-- The `MERGE` of the tool compares the keys only; unlike dbt it adds no condition on the partitions.
+On a table that requires a filter the author has to give one.
+
+意味: 絞り込みが必須の増分テーブルを、パーティションの条件を書かずに `MERGE` で更新する宣言についての報告。ツールの文は
+既存のテーブルを絞らずに読むので、既存のテーブルの更新は失敗する。 -/
+def filterProblems (t : Json) : List (String × String) :=
+  if kindOf t = .incremental then
+    match statementOf t with
+    | .dataform { method := .merge keys, partitionFilter := none, predicates, .. } =>
+      if requiresFilter t && predicates.all blankText then
+        [("a partition filter is required, and the MERGE of the tool has none: set bigquery.updatePartitionFilter or bigquery.incrementalPredicates",
+          ", ".intercalate keys)]
+      else []
+    | _ => []
+  else []
+
+/-- 意味: 一つのジョブに付けられる名札の数の上限（BigQuery）。 -/
+def jobLabelLimit : Nat := 64
+
+/-- 意味: アクションのジョブに付く名札が上限を超えること。ツールは、`jobLabels` が空なら `bigqueryLabels` を付け、上限を超えるアクションが
+あれば実行を始めない。 -/
+def labelProblems (a : Json) : List (String × String) :=
+  let labels (key : String) := (((a.get? "actionDescriptor").bind (·.get? key)).getD (.obj [])).fields
+  let sent := if (labels "jobLabels").isEmpty then labels "bigqueryLabels" else labels "jobLabels"
+  if sent.length ≤ jobLabelLimit then []
+  else [("more labels on a job than the 64 BigQuery allows (actionDescriptor)", toString sent.length)]
+
+/-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるもの。 -/
+def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ filterProblems t ++ labelProblems t
+
 /-- 意味: 名前の部分に、そのままつなげない文字列を持つアクションについての報告。 -/
 def namePartProblems (a : Json) : List (String × String) :=
   let own := (a.get? "target").map badParts |>.getD []
@@ -571,7 +675,7 @@ def tableNode (t : Json) : RawNode :=
     runs := if supportedNodeKind kind then runsOf t else {}
     declaredUnsupported :=
       if supportedNodeKind kind then
-        classify (fieldsFor kind) "" t ++ nestedUnsupported t ++ openTexts (runsOf t) ++ namePartProblems t
+        classify (fieldsFor kind) "" t ++ nestedUnsupported t ++ openTexts (runsOf t) ++ (namePartProblems t ++ valueProblems t)
       else [] }
 
 /-- 意味: 操作（`operations` の要素）から読み取ったノード。種別は「操作」で、SQL は一つのジョブとして
@@ -585,7 +689,7 @@ def operationNode (a : Json) : RawNode :=
     relation := if (a.get? "hasOutput").bind Json.bool? = some true then backquoted (nameOf a) else ""
     runs := runs
     declaredUnsupported :=
-      classify operationFields "" a ++ nestedUnsupported a ++ openTexts runs ++ namePartProblems a }
+      classify operationFields "" a ++ nestedUnsupported a ++ openTexts runs ++ namePartProblems a ++ labelProblems a }
 
 /-- 意味: アサーション（`assertions` の要素）から読み取ったノード。名前と依存先だけを持ち、種別は
 「その他（assertion）」。 -/
@@ -610,9 +714,17 @@ def otherNodes (kind : String) (a : Json) : List RawNode :=
 /-- 意味: 文書の、名前 `k` の配列の要素（無ければ空）。 -/
 def entries (j : Json) (k : String) : List Json := ((j.get? k).bind Json.items?).getD []
 
-/-- 意味: 実行の順序だけを決める依存先の名前の一覧。アサーションと単体テスト（コンパイル結果に含める設定の
-とき、テストされるアクションの依存先に書かれる）。どちらも、テーブルを作らない。 -/
+/-- 意味: テーブルを作らない依存先の名前の一覧。アサーションと単体テスト（コンパイル結果に含める設定の
+とき、テストされるアクションの依存先に書かれる）。 -/
 def orderingNames (j : Json) : List String := (entries j "assertions" ++ entries j "tests").map nameOf
+
+/-- An ordinary run runs no unit test and waits for none; a disabled assertion has nothing to run and
+counts as a success.
+
+意味: 失敗すると、依存するアクションが実行されないアサーションの名前の一覧。無効にされたアサーションと単体テストは、
+ふつうの実行で動かず、何も止めないので、含まない。 -/
+def stoppingNames (j : Json) : List String :=
+  ((entries j "assertions").filter fun a => !((a.get? "disabled").getD .null).same (.bool true)).map nameOf
 
 /-- 意味: 宣言（ソース）一つについての、対応範囲の外にある理由。 -/
 def declarationProblems (d : Json) : List (String × String) :=
@@ -623,36 +735,93 @@ def declarationProblems (d : Json) : List (String × String) :=
 def sourceProblems (j a : Json) : List (String × String) :=
   ((entries j "declarations").filter fun d => (depsOf a).contains (nameOf d)).flatMap declarationProblems
 
+/-- 意味: 文書に書かれたツールの版。 -/
+def version (j : Json) : String := (j.getStr? "dataformCoreVersion").getD ""
+
+/-- 意味: 文字列の先頭にある、点で区切られた数の並び。`n` は読みかけの数。
+
+例: `1.4.9-beta` は 1、4、9。 -/
+def leadingNumbers (n : Nat) : List Char → List Nat
+  | [] => [n]
+  | c :: r =>
+    if c.isDigit then leadingNumbers (10 * n + (c.toNat - 48)) r
+    else if c == '.' then n :: leadingNumbers 0 r else [n]
+
+/-- Whether the tool runs `incrementalPreOps` and `incrementalPostOps` for a document of this core
+version. Up to 1.4.8 it runs `preOps` and `postOps` around an update as well.
+
+意味: この版の文書について、既存のテーブルの更新の前後に `incrementalPreOps` と `incrementalPostOps` を実行すること。1.4.8 までの
+版では、更新の前後にも `preOps` と `postOps` を実行する。版が数として読めなければ偽。 -/
+def usesUpdateOperations (v : String) : Bool :=
+  match leadingNumbers 0 v.toList with
+  | a :: b :: c :: _ => decide (1 < a) || (a == 1 && (decide (4 < b) || (b == 4 && decide (8 < c))))
+  | _ => false
+
+/-- 意味: 更新の前後に `preOps` と `postOps` を実行する版の文書で、増分テーブルに、それと違う `incrementalPreOps` か
+`incrementalPostOps` が書かれていることの報告。版だけを理由にはしない。2 つの一覧が同じなら、読み取った内容が正しい。 -/
+def operationsByVersion (j t : Json) : List (String × String) :=
+  if kindOf t != .incremental || usesUpdateOperations (version j) ||
+      (sent (textsOf t "preOps") == sent (textsOf t "incrementalPreOps") &&
+        sent (textsOf t "postOps") == sent (textsOf t "incrementalPostOps")) then []
+  else [("incrementalPreOps, incrementalPostOps: for a document of core version 1.4.8 or older the tool runs preOps and postOps around an update instead",
+    ((t.get? "incrementalPreOps").getD .null).render ++ " " ++ ((t.get? "incrementalPostOps").getD .null).render)]
+
 /-- 意味: 文書から読み取ったノードの一覧。テーブル、操作、アサーション、そのほかの節の順。テーブルと操作は、
-アサーションと単体テストへの依存を順序だけの依存として分け、依存する宣言の欠陥を理由に加える。 -/
+アサーションと単体テストを読む依存から除き、失敗すると止まるアサーションを順序だけの依存として持つ。依存する宣言の欠陥と、
+版によって前後に送る SQL が違うことを、理由に加える。 -/
 def nodes (j : Json) : List RawNode :=
-  (entries j "tables").map (fun t => ((tableNode t).orderedBy (orderingNames j)).withReasons (sourceProblems j t)) ++
-    (entries j "operations").map (fun a => ((operationNode a).orderedBy (orderingNames j)).withReasons (sourceProblems j a)) ++
+  (entries j "tables").map (fun t => ((tableNode t).orderedBy (orderingNames j) (stoppingNames j)).withReasons
+      (sourceProblems j t ++ operationsByVersion j t)) ++
+    (entries j "operations").map (fun a => ((operationNode a).orderedBy (orderingNames j) (stoppingNames j)).withReasons
+      (sourceProblems j a)) ++
     (entries j "assertions").map assertionNode ++
     otherSections.flatMap fun s => (entries j s.1).flatMap (otherNodes s.2)
 
-/-- 意味: テーブル一つに宣言された設定の一覧。 -/
-def tableSettings (t : Json) : List DeclaredSetting :=
-  settingsIn (fieldsFor (kindOf t)) "" t ++
+/-- 意味: アクション一つに宣言された設定の一覧。`fields` は、アクションの種類に応じたキーの表。 -/
+def actionSettings (fields : List Field) (t : Json) : List DeclaredSetting :=
+  settingsIn fields "" t ++
   settingsIn (bigqueryFields (partitioned t)) "bigquery." (bigqueryOf t) ++
   settingsIn optionFields "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj [])) ++
   settingsIn descriptorFields "actionDescriptor." ((t.get? "actionDescriptor").getD (.obj [])) ++
   ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).flatMap
     (settingsIn columnFields "actionDescriptor.columns.")
 
-/-- 意味: テーブル一つの設定が伴う、外で確認する事実の一覧。 -/
-def tablePremises (t : Json) : List (String × String) :=
-  premisesIn (fieldsFor (kindOf t)) "" t ++
+/-- 意味: 名前 `name` のテーブルか操作に宣言された設定の一覧。ほかの種類のアクションでは空。 -/
+def settingsOf (j : Json) (name : String) : List DeclaredSetting :=
+  match (entries j "tables").find? (nameOf · == name) with
+  | some t => actionSettings (fieldsFor (kindOf t)) t
+  | none => (((entries j "operations").find? (nameOf · == name)).map (actionSettings operationFields)).getD []
+
+/-- 意味: アクション一つの設定が伴う、外で確認する事実の一覧。`fields` は、アクションの種類に応じたキーの表。 -/
+def actionPremises (fields : List Field) (t : Json) : List (String × String) :=
+  premisesIn fields "" t ++
   premisesIn (bigqueryFields (partitioned t)) "bigquery." (bigqueryOf t) ++
   premisesIn optionFields "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj [])) ++
   ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).flatMap
     (premisesIn columnFields "actionDescriptor.columns.")
 
+/-- 意味: テーブル一つの設定が伴う、外で確認する事実の一覧。 -/
+def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsFor (kindOf t)) t
+
+/-- 意味: 操作一つの設定が伴う、外で確認する事実の一覧。 -/
+def operationPremises (a : Json) : List (String × String) := actionPremises operationFields a
+
+/-- 意味: 宣言（ソース）一つの設定が伴う、外で確認する事実の一覧。 -/
+def declarationPremises (d : Json) : List (String × String) := actionPremises declarationFields d
+
 /-- 意味: 文書から読み取った、宣言されたソースの名前の一覧（`declarations` から）。 -/
 def sources (j : Json) : List String := (entries j "declarations").map nameOf
 
-/-- 意味: 文書に書かれたツールの版。 -/
-def version (j : Json) : String := (j.getStr? "dataformCoreVersion").getD ""
+/-- 意味: 読むクエリに絞り込みが必須であるテーブルの名前の一覧。 -/
+def filteredTables (j : Json) : List String := ((entries j "tables").filter requiresFilter).map nameOf
+
+/-- 意味: 絞り込みが必須のテーブルに依存するテーブルと操作の、一つずつについての警告。 -/
+def filterWarnings (j : Json) : List Warning :=
+  (entries j "tables" ++ entries j "operations").flatMap fun a =>
+    ((depsOf a).filter (filteredTables j).contains).map fun d =>
+      { code := "setting_premise", subject := nameOf a ++ ": reads " ++ d
+        confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
+        node := nameOf a }
 
 /-- 意味: アクション一つの、名前と依存先についての形の欠陥。 -/
 def actionProblems (label : String) (a : Json) : List String :=
@@ -698,10 +867,23 @@ def blankSql (t : Json) (key : String) : List String :=
   | some s => if blank s then ["table " ++ nameOf t ++ ": " ++ key ++ " is empty"] else []
   | none => []
 
+/-- 意味: アクションの `target` と `dependencyTargets` のうち、プロジェクトを欠くものの名前の一覧。 -/
+def withoutProject (j : Json) : List String :=
+  (entries j "tables" ++ entries j "operations" ++ entries j "assertions" ++ entries j "declarations").flatMap fun a =>
+    ((a.get? "target").toList ++ ((a.get? "dependencyTargets").bind Json.items?).getD []).filterMap nameWithoutProject
+
+/-- 意味: プロジェクトを欠く名前があることの報告。文書全体で一つ。最初の名前と、直し方を述べる。 -/
+def projectProblems (j : Json) : List String :=
+  match withoutProject j with
+  | [] => []
+  | n :: _ =>
+    ["the compile result names no project for " ++ n ++
+      " (and for every other target without `database`): the run would take the project of the credentials, which the compile result does not say. Set defaultProject in workflow_settings.yaml (defaultDatabase in dataform.json), compile again, and give the new result"]
+
 /-- The reasons for which the document is unusable.
 
 意味: 文書が「使えない」理由の一覧。文書がオブジェクトでない、`graphErrors` が空でない
-（コンパイラが誤りを報告している）、読み取るキーの型が違う・必須の
+（コンパイラが誤りを報告している）、名前にプロジェクトが無い、読み取るキーの型が違う・必須の
 キーが無い、`type` と `enumType` が食い違う、対応している種別のテーブルのクエリ（`query`、
 `incrementalQuery`）が空か空白だけである（SQL が無いものとして扱う）。 -/
 def malformed (j : Json) : List String :=
@@ -725,8 +907,9 @@ def malformed (j : Json) : List String :=
   (entries j "operations").flatMap (fun a =>
     actionProblems "operation" a ++ shapeProblems operationFields ("operation " ++ nameOf a) a) ++
   (entries j "assertions").flatMap (actionProblems "assertion") ++
-  (entries j "declarations").flatMap fun d =>
-    shapeProblems declarationFields ("declaration " ++ nameOf d) d
+  ((entries j "declarations").flatMap fun d =>
+    shapeProblems declarationFields ("declaration " ++ nameOf d) d) ++
+  projectProblems j
 
 /-- What the document declares, outside the actions, that is refused.
 
@@ -749,12 +932,15 @@ def notes (j : Json) : List String :=
   (if confirmedVersions.contains (version j) then [] else
     [ "VERSION NOT CONFIRMED: tool version " ++ version j ++ " is not the examined version (3.2.1). The compile result was read on the assumption that it has the same form and meaning; this was not checked." ])
 
-/-- 意味: この読み取りの警告。ツールの版が調べた版でないことと、テーブルの設定が伴う、外で確認する事実。 -/
+/-- 意味: この読み取りの警告。ツールの版が調べた版でないことと、テーブル・操作・宣言の設定が伴う、外で確認する事実。 -/
 def warnings (j : Json) : List Warning :=
   (if confirmedVersions.contains (version j) then [] else
     [ { code := "version_not_confirmed", subject := "dataform " ++ version j
         confirm := "The document has the structure the reading rules know (every key classified), but this Dataform core version is not the examined one (3.2.1). To be confirmed outside Flowtract: this version writes the compile result with the same meaning and runs the same statements as the examined version." } ]) ++
-  (entries j "tables").flatMap fun t => settingWarnings (nameOf t) (tablePremises t)
+  (((entries j "tables").flatMap fun t => settingWarnings (nameOf t) (tablePremises t)) ++
+    (((entries j "operations").flatMap fun a => settingWarnings (nameOf a) (operationPremises a)) ++
+      (((entries j "declarations").flatMap fun d => settingWarnings (nameOf d) (declarationPremises d)) ++
+        filterWarnings j)))
 
 /-- The reading of a Dataform compile result.
 
@@ -772,7 +958,7 @@ def read (j : Json) : Reading :=
     unsupported := unsupported j
     info := (nodes j).map fun n =>
       { name := n.name, id := n.name, columns := none
-        settings := (((entries j "tables").find? (nameOf · == n.name)).map tableSettings).getD [] }
+        settings := settingsOf j n.name }
     sameBranches := []
     notes := notes j
     warnings := warnings j }
@@ -783,15 +969,16 @@ def read (j : Json) : Reading :=
 
 **Every table of the document is read, and what is read is what is written.** For each
 entry of `tables` the reading has a node whose creation query is the entry's `query`,
-whose declared dependencies are its `dependencyTargets` (the assertions among them apart: they fix
-the order of the run only), and — if it is incremental —
+whose declared dependencies are its `dependencyTargets` without assertions and unit tests (the
+assertions that can stop it are kept apart: they fix the order of the run only), and — if it is incremental —
 whose incremental query is its `incrementalQuery` and whose update is what the mapping
 rule gives for its `incrementalStrategy`, `uniqueKey` and the other parts of its update
 statement (`statementOf`). No query is taken from another
 key, and the creation query is never used as the incremental one.
 
 **文書の `tables` のどの要素についても、読み取り結果にノードがあり、その作成のクエリは要素の
-`query` そのもの、宣言された依存先は `dependencyTargets` そのものである（そのうちアサーションは、順序だけの依存として別に持つ）。** 増分テーブルなら、
+`query` そのもの、宣言された依存先は `dependencyTargets` からアサーションと単体テストを除いたものである（除いたもののうち、無効にされて
+いないアサーションは、順序だけの依存として別に持つ）。** 増分テーブルなら、
 増分クエリは `incrementalQuery` そのもの、更新は、書かれた `incrementalStrategy` と `uniqueKey` に
 対応づけの規則を当て、更新の文のほかの宣言を反映したもの、全件更新を許すかどうかは `protected` から決めたものである。全件更新の
 クエリは別に持たない（Dataform の全件更新は、作成のクエリを使う）。ほかの
@@ -806,7 +993,7 @@ theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
     ∃ n ∈ (read j).extraction.content.nodes,
       n.name = nameOf t ∧ n.kind = kindOf t ∧ n.compiledSql = t.getStr? "query" ∧
       n.declaredDeps = (depsOf t).filter (¬ (orderingNames j).contains ·) ∧
-      n.ordering = (depsOf t).filter (orderingNames j).contains ∧
+      n.ordering = (depsOf t).filter (stoppingNames j).contains ∧
       (n.kind ≠ .incremental → n.incremental = none) ∧
       (n.kind = .incremental → ∃ inc, n.incremental = some inc ∧
         inc.query = t.getStr? "incrementalQuery" ∧
@@ -816,7 +1003,8 @@ theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
         inc.statement = statementOf t ∧
         inc.fullRefresh = dataformFullRefresh ((t.get? "protected").bind Json.bool?) ∧
         inc.refresh = none) := by
-  refine ⟨((tableNode t).orderedBy (orderingNames j)).withReasons (sourceProblems j t), ?_, rfl, rfl, rfl, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
+  refine ⟨((tableNode t).orderedBy (orderingNames j) (stoppingNames j)).withReasons (sourceProblems j t ++ operationsByVersion j t),
+    ?_, rfl, rfl, rfl, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
   · show _ ∈ nodes j
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨t, ht, rfl⟩)))
   · have hk' : kindOf t ≠ .incremental := hk
@@ -891,6 +1079,40 @@ theorem table_nested_unsupported (t : Json) (h : nestedUnsupported t ≠ []) :
     | false => simp [tableNode, hsk] at hkind
   simp only [tableNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
   exact h hdecl.1.1.2
+
+/-- 補助定理: 書かれた値についての報告（`valueProblems`）が一つでもあるテーブルは、対応範囲外の理由を持つ。 -/
+theorem table_value_unsupported (t : Json) (h : valueProblems t ≠ []) : (tableNode t).unsupported ≠ [] := by
+  intro hnil
+  simp only [RawNode.unsupported, List.append_eq_nil_iff] at hnil
+  obtain ⟨⟨hkind, hdecl⟩, -⟩ := hnil
+  have hs : supportedNodeKind (kindOf t) = true := by
+    cases hsk : supportedNodeKind (kindOf t) with
+    | true => rfl
+    | false => simp [tableNode, hsk] at hkind
+  simp only [tableNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
+  exact h hdecl.2.2
+
+/-- 題名: 分割の式か列の名前の並びとして読めない文字列を `partitionBy` か `clusterBy` に持つ Dataform のテーブルは、対応範囲外の理由を持つ
+
+**What is written into the creating statement is read, or the table is refused.** The tool writes both texts into
+`CREATE OR REPLACE TABLE` as they are; a text with more than the expression could set an option there, or replace the query.
+
+**`partitionBy` が BigQuery の文書にある分割の式の形でないか、`clusterBy` の要素が列の名前（`,` で区切った並びを含む）でないテーブルは、対応している
+ノードとして読み取られない。** ツールは、どちらの文字列も、テーブルを作る文にそのまま書き込む。
+
+変数:
+* `t` — `tables` の要素。例: 分割のあるテーブル
+* `s` — 書かれた文字列。例: `DATE(ts) OPTIONS(partition_expiration_days=30)` -/
+theorem clause_text_unsupported (t : Json) (s : String)
+    (h : ((bigqueryOf t).getStr? "partitionBy" = some s ∧ s ≠ "" ∧ partitionColumn s = none) ∨
+      (s ∈ textsOf (bigqueryOf t) "clusterBy" ∧ clauseColumns s = none)) :
+    (tableNode t).unsupported ≠ [] := by
+  refine table_value_unsupported t fun hnil => ?_
+  simp only [valueProblems, clauseProblems, clusterProblems, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at hnil
+  obtain ⟨⟨⟨hp, hc, -⟩, -⟩, -⟩ := hnil
+  rcases h with ⟨h1, h2, h3⟩ | ⟨h1, h2⟩
+  · exact hp s (by simp [h1]) (by simp [h2, h3])
+  · exact hc s h1 (by simp [h2])
 
 /-- 意味: テーブルの中の、規則がキーを調べるオブジェクトの一覧（キーの表と値の組）。`target`、
 `canonicalTarget`、`dependencyTargets` の要素、`actionDescriptor`、その `columns` の要素。
@@ -967,7 +1189,7 @@ dropped.
 
 **文書の `operations`・`assertions`・`notebooks`・`dataPreparations`・`propertyGraphs` のどの要素に
 ついても、読み取り結果に、その名前のノードがあり、`declarations` のどの要素の名前も、宣言された
-ソースにある。** 操作は、アサーションと単体テストへの依存を順序だけの依存として別に持つ。どのノードの種別も、
+ソースにある。** 操作の依存先からは、アサーションと単体テストを除き、無効にされていないアサーションを、順序だけの依存として別に持つ。どのノードの種別も、
 対応している種別ではない。単体テスト（`tests`）は、ふつうの実行では実行されないので、ノードにならない。
 
 変数:
@@ -980,13 +1202,13 @@ theorem actions_read (j : Json) :
     (∀ a ∈ entries j "operations", ∃ n ∈ (read j).extraction.content.nodes,
       n.name = nameOf a ∧ n.kind = .operation ∧
       n.declaredDeps = (depsOf a).filter (¬ (orderingNames j).contains ·) ∧
-      n.ordering = (depsOf a).filter (orderingNames j).contains) ∧
+      n.ordering = (depsOf a).filter (stoppingNames j).contains) ∧
     (∀ a ∈ entries j "assertions", ∃ n ∈ (read j).extraction.content.nodes,
       n.name = nameOf a ∧ n.kind = .other "assertion" ∧ n.declaredDeps = depsOf a) ∧
     (∀ s ∈ otherSections, ∀ a ∈ entries j s.1, ∀ x ∈ (a.get? "target").toList, ∀ name, targetName x = some name →
       ∃ n ∈ (read j).extraction.content.nodes, n.name = name ∧ n.kind = .other s.2 ∧ n.declaredDeps = depsOf a) ∧
     ∀ a ∈ entries j "declarations", nameOf a ∈ (read j).extraction.content.sources := by
-  refine ⟨fun a ha => ⟨((operationNode a).orderedBy (orderingNames j)).withReasons (sourceProblems j a),
+  refine ⟨fun a ha => ⟨((operationNode a).orderedBy (orderingNames j) (stoppingNames j)).withReasons (sourceProblems j a),
       ?_, rfl, rfl, rfl, rfl⟩,
     fun a ha => ⟨assertionNode a, ?_, rfl, rfl, rfl⟩, fun s hs a ha x hx name hn => ?_, fun a ha => ?_⟩
   · show _ ∈ nodes j
@@ -1057,7 +1279,38 @@ theorem sends_written (t a : Json) (ht : supportedNodeKind (kindOf t) = true) :
 * `w` — その警告。例: 種類 `setting_premise` の警告 -/
 theorem premise_warned (j t : Json) (ht : t ∈ entries j "tables") (x : String × String) (hx : x ∈ tablePremises t) :
     ∃ w ∈ (read j).warnings, w.node = nameOf t ∧ w.confirm = x.2 := by
-  refine ⟨_, List.mem_append_right _ (List.mem_flatMap.2 ⟨t, ht, List.mem_map.2 ⟨x, hx, rfl⟩⟩), rfl, rfl⟩
+  refine ⟨_, List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨t, ht, List.mem_map.2 ⟨x, hx, rfl⟩⟩)), rfl, rfl⟩
+
+/-- 題名: 確認する事実を伴う Dataform の操作と宣言の設定は、必ず、その操作か宣言についての警告になる
+
+変数:
+* `j` — コンパイル結果の文書。例: `dataform compile --json` の出力
+* `a` — `operations` か `declarations` の要素。例: 列にポリシータグの付いたソースの宣言
+* `x` — 設定のキーと、確認する事実。例: `actionDescriptor.columns.bigqueryPolicyTags` と、列をそのまま読めること
+* `w` — その警告。例: 種類 `setting_premise` の警告 -/
+theorem action_premise_warned (j a : Json) (x : String × String)
+    (h : (a ∈ entries j "operations" ∧ x ∈ operationPremises a) ∨ (a ∈ entries j "declarations" ∧ x ∈ declarationPremises a)) :
+    ∃ w ∈ (read j).warnings, w.node = nameOf a ∧ w.confirm = x.2 := by
+  rcases h with ⟨ha, hx⟩ | ⟨ha, hx⟩
+  · exact ⟨_, List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _
+      (List.mem_flatMap.2 ⟨a, ha, List.mem_map.2 ⟨x, hx, rfl⟩⟩))), rfl, rfl⟩
+  · exact ⟨_, List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _
+      (List.mem_flatMap.2 ⟨a, ha, List.mem_map.2 ⟨x, hx, rfl⟩⟩)))), rfl, rfl⟩
+
+/-- 題名: 絞り込みが必須の Dataform のテーブルに依存するテーブルと操作には、どれを読むかを述べた警告が必ず付く
+
+変数:
+* `j` — コンパイル結果の文書。例: `dataform compile --json` の出力
+* `t` — 絞り込みが必須のテーブル。例: `requirePartitionFilter` を持つ `mart.events`
+* `a` — それに依存するテーブルか操作。例: `mart.daily`
+* `w` — その警告。例: 対象が `p.mart.daily: reads p.mart.events` の警告 -/
+theorem filter_reader_warned (j t a : Json) (ht : t ∈ entries j "tables") (hr : requiresFilter t = true)
+    (ha : a ∈ entries j "tables" ∨ a ∈ entries j "operations") (hd : nameOf t ∈ depsOf a) :
+    ∃ w ∈ (read j).warnings, w.node = nameOf a ∧ w.subject = nameOf a ++ ": reads " ++ nameOf t := by
+  have hf : (filteredTables j).contains (nameOf t) = true :=
+    List.contains_iff_mem.2 (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, hr⟩, rfl⟩)
+  exact ⟨_, List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
+    (List.mem_flatMap.2 ⟨a, List.mem_append.2 ha, List.mem_map.2 ⟨nameOf t, List.mem_filter.2 ⟨hd, hf⟩, rfl⟩⟩)))), rfl, rfl⟩
 
 /-- 題名: コンパイラが誤りを報告している Dataform の文書は、使えないとされる
 
@@ -1075,6 +1328,21 @@ theorem graph_errors_unusable (j : Json) (g : Json) (hg : j.get? "graphErrors" =
   split
   · simp
   · simp [hg, hne]
+
+/-- 題名: 名前にプロジェクトの無い Dataform の文書は、使えないとされる
+
+変数:
+* `j` — コンパイル結果の文書。例: 既定のプロジェクトを設定していないプロジェクトの出力 -/
+theorem project_missing_unusable (j : Json) (h : withoutProject j ≠ []) : (read j).malformed ≠ [] := by
+  show malformed j ≠ []
+  unfold malformed
+  split
+  · simp
+  · intro hnil
+    have hp : projectProblems j = [] := (List.append_eq_nil_iff.1 hnil).2
+    cases hw : withoutProject j with
+    | nil => exact h hw
+    | cons n ns => simp [projectProblems, hw] at hp
 
 /-- 題名: 調べた版でない Dataform の文書の読み取りは、版を確認したとは報告されず、版が未確認であることの警告が必ず付く
 
@@ -1170,11 +1438,23 @@ theorem withVersion_classify (j : Json) (v : String) :
     · simp [hk]
   | _ => rfl
 
-/-- 題名: 受け付けられる Dataform の文書は、ツールの版の値だけを、数字を含むほかの値に変えても、同じ内容として受け付けられる
+theorem version_named (j : Json) (h : malformed j = []) : namesVersion (version j) = true := by
+  cases hn : namesVersion (version j) with
+  | true => rfl
+  | false => cases hj : j.isObj <;> simp [malformed, hj, hn] at h
+
+theorem withVersion_version (j : Json) (v : String) (hn : namesVersion (version j) = true) :
+    version (withVersion j v) = v := by
+  cases hg : j.get? "dataformCoreVersion" with
+  | none => simp [version, Json.getStr?, hg, namesVersion] at hn
+  | some x => simp [version, Json.getStr?, withVersion_get, hg, Json.str?]
+
+/-- 題名: 受け付けられる Dataform の文書は、ツールの版の値だけを、数字を含むほかの値に変えても受け付けられ、ツールが更新の前後に送る SQL の選び方が同じ版の間では、読み取る内容も変わらない
 
 **使えない理由の無い文書のツールの版の値を、数字を含むほかのどの値に変えても、使えない理由は無いまま
-で、成果物の全体について対応範囲外のものも、読み取ったノードとソースも変わらない。** 版の番号の値
-だけを理由に文書を拒否することは無い。版が確かめたものでなければ、警告が付く
+で、成果物の全体について対応範囲外のものも変わらない。読み取ったノードとソースも、2 つの版がどちらも 1.4.8 より後か、どちらもそうでなければ、
+変わらない。** 1.4.8 までの版では、ツールが更新の前後に `preOps` と `postOps` を送る。その境をまたぐと、2 組の一覧が違う増分テーブルに、
+対応範囲外の理由が付くか、無くなる（`operationsByVersion`）。版の番号の値だけを理由に文書を拒否することは無い。版が確かめたものでなければ、警告が付く
 （`unconfirmed_version_warned`）。
 
 変数:
@@ -1184,7 +1464,8 @@ theorem version_alone_accepted (j : Json) (v : String) (hv : namesVersion v = tr
     (h : (read j).malformed = []) :
     (read (withVersion j v)).malformed = [] ∧
       (read (withVersion j v)).unsupported = (read j).unsupported ∧
-      (read (withVersion j v)).extraction.content = (read j).extraction.content := by
+      (usesUpdateOperations v = usesUpdateOperations (version j) →
+        (read (withVersion j v)).extraction.content = (read j).extraction.content) := by
   have e1 := withVersion_entries j v "tables" (by decide)
   have e2 := withVersion_entries j v "operations" (by decide)
   have e3 := withVersion_entries j v "assertions" (by decide)
@@ -1193,6 +1474,8 @@ theorem version_alone_accepted (j : Json) (v : String) (hv : namesVersion v = tr
   have e6 := withVersion_entries j v "notebooks" (by decide)
   have e7 := withVersion_entries j v "dataPreparations" (by decide)
   have e8 := withVersion_entries j v "propertyGraphs" (by decide)
+  have e9 : projectProblems (withVersion j v) = projectProblems j := by
+    simp only [projectProblems, withoutProject, e1, e2, e3, e4]
   have g1 : (withVersion j v).get? "projectConfig" = j.get? "projectConfig" := by
     simp [withVersion_get]
   have g2 : (withVersion j v).get? "graphErrors" = j.get? "graphErrors" := by
@@ -1208,9 +1491,9 @@ theorem version_alone_accepted (j : Json) (v : String) (hv : namesVersion v = tr
       cases j <;> simp_all [Json.isObj, withVersion]
     unfold malformed at h ⊢
     simp only [ho, ho', Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.append_eq_nil_iff,
-      e1, e2, e3, e4, g1, g2] at h ⊢
-    obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
-    refine ⟨⟨⟨⟨⟨⟨⟨?_, ?_⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩
+      e1, e2, e3, e4, e9, g1, g2] at h ⊢
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
+    refine ⟨⟨⟨⟨⟨⟨⟨⟨?_, ?_⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩
     · simp only [shapeProblems, List.flatMap_eq_nil_iff] at h1 ⊢
       intro f hf
       have := h1 f hf
@@ -1236,8 +1519,12 @@ theorem version_alone_accepted (j : Json) (v : String) (hv : namesVersion v = tr
       simp [hver, hv]
   · show unsupported (withVersion j v) = unsupported j
     simp only [unsupported, withVersion_classify, g1]
-  · show (⟨nodes (withVersion j v), sources (withVersion j v)⟩ : Content) = ⟨nodes j, sources j⟩
-    simp only [nodes, sources, orderingNames, sourceProblems, otherSections, List.flatMap_cons, List.flatMap_nil,
+  · intro hu
+    have hv' : version (withVersion j v) = v := withVersion_version j v (version_named j h)
+    have e0 : ∀ t, operationsByVersion (withVersion j v) t = operationsByVersion j t := fun t => by
+      simp only [operationsByVersion, hv', hu]
+    show (⟨nodes (withVersion j v), sources (withVersion j v)⟩ : Content) = ⟨nodes j, sources j⟩
+    simp only [nodes, sources, orderingNames, stoppingNames, sourceProblems, e0, otherSections, List.flatMap_cons, List.flatMap_nil,
       e1, e2, e3, e4, e5, e6, e7, e8]
 
 end Flowtract.Adapter.Dataform

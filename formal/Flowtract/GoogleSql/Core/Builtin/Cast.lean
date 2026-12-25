@@ -30,13 +30,14 @@ inductive CastFact where
   deriving DecidableEq, Repr
 
 /-- FLOAT64 as a text: whole numbers of up to 15 digits, which every way of writing the shortest or the first 15 digits
-writes alike. A zero has no sign.
+writes alike. The text of -0.0 is open: the documentation says that a zero has no sign, and BigQuery was seen to write `-0`
+for a computed value and `0` for a constant. So the test is `=` and not `beq`, for which the two zeros are equal.
 
-意味: FLOAT64 の値の書き方。絶対値が 10¹⁵ より小さい整数は、整数として書く。0 に符号は付けない。ほかの値は、決まっていないものとする。 -/
+意味: FLOAT64 の値の書き方。絶対値が 10¹⁵ より小さい整数は、整数として書く。`-0` と、ほかの値は、決まっていないものとする。 -/
 def writeFloat (x : Float.Model) : TextRead :=
   match floatScaled? 1 x with
   | some n =>
-    if n.natAbs < 10 ^ 15 ∧ (Float.Model.ofInt n).beq x = true then .value (.str (String.ofList (intChars n))) else .unsettled
+    if n.natAbs < 10 ^ 15 ∧ Float.Model.ofInt n = x then .value (.str (String.ofList (intChars n))) else .unsettled
   | none => .unsettled
 
 namespace CastFact
@@ -187,7 +188,8 @@ private def bad (r : Option (Except Err Value)) : Bool := match r with
   | some (.error _) => true
   | _ => false
 
-example : is (one .floatToString (.float (.ofInt 1))) (some (.str "1")) ∧ is (one .floatToString (.float (.neg (.ofInt 0)))) (some (.str "0")) ∧
+example : is (one .floatToString (.float (.ofInt 1))) (some (.str "1")) ∧ is (one .floatToString (.float (.ofInt 0))) (some (.str "0")) ∧
+    (one .floatToString (.float (.neg (.ofInt 0)))).isNone ∧
     is (one .floatToString (.float (.ofInt (-120)))) (some (.str "-120")) ∧ (one .floatToString (.float (.ofScientific 5 (-1)))).isNone ∧
     (one .floatToString (.float .nan)).isNone ∧ (one .floatToString (.float (.ofScientific 1 15))).isNone := by decide +kernel
 example : bad (one .stringToInt (.str "apple")) ∧ is (one .stringToInt (.str "0x123")) (some (.int 291)) := by decide +kernel

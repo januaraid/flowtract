@@ -636,8 +636,15 @@ theorem agg_forms {D : Core.Decls} {a : AggFn} (ha : plainAgg a = true) {r : Sql
   | lib f =>
     simp only [Core.AggFn.type?] at h
     cases f with
-    | countIf | exactSum | exactAvg | bits | extreme | openSum | openAvgInterval =>
-      dsimp only [Core.AggLib.entry, Core.OpenAgg.entry, Core.countIfEntry, Core.sumEntry, Core.avgEntry, Core.bitEntry, Core.extremeEntry, Core.sumFloat,
+    | bits =>
+      dsimp only [Core.AggLib.entry, Core.bitEntry] at h
+      split at h
+      · exact forms_one hm ‹_›
+      · split at h
+        · exact forms_one hm ‹_›
+        · cases h
+    | countIf | exactSum | exactAvg | extreme | openSum | openAvgInterval =>
+      dsimp only [Core.AggLib.entry, Core.OpenAgg.entry, Core.countIfEntry, Core.sumEntry, Core.avgEntry, Core.extremeEntry, Core.sumFloat,
         Core.avgInterval] at h
       split at h
       · rename_i q; first | exact forms_one hm q | exact forms_one hm q.1

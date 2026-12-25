@@ -1,0 +1,140 @@
+import Flowtract.GoogleSql.Tree.Named
+
+/-!
+# Flowtract.GoogleSql.Tree.Zone — does a statement depend on the default time zone?
+
+A project or an organization can set a default time zone (documentation: "Data definition language", option `default_time_zone`).
+Functions, casts and constants that name no time zone then use it. The formal model and the constants the analyzer computes use UTC.
+That the default is UTC is an outside premise (`zonePremise`). It is shown when the analyzer's answer for a statement has
+
+* a function call with a TIMESTAMP among its arguments or as its result, or one of `CURRENT_DATE`, `CURRENT_DATETIME` and
+  `CURRENT_TIME`, unless the call names a zone or the function is known not to use one (`zoneFree`);
+* a cast with a TIMESTAMP in it;
+* a constant that may have been computed from a text without a zone (`textDepends`).
+
+The test may answer "depends" where nothing does: a function that is missing in `zoneFree` counts as dependent. That each of these lists
+is right is a matter of review, not of proof.
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+open Flowtract.Proto (Msg Val)
+
+/-- 意味: 既定のタイムゾーンについて、外部で確認する前提の文。 -/
+def zonePremise : String :=
+  "The default time zone in which the statements run is UTC: neither the project nor the organization sets another one (option default_time_zone), and none is set for the job or the session. The SQL uses a TIMESTAMP or the current date or time without naming a time zone; the formal model and the constants computed during the analysis use UTC there."
+
+/-- The premises that concern the whole environment. They are shown once and not per node.
+
+意味: ノードごとではなく、実行環境の全体について 1 回だけ述べる前提の文。 -/
+def environmentPremises : List String := [zonePremise]
+
+mutual
+/-- 意味: 答えの中の、どの深さにあるものも含めた、すべての型の変換。 -/
+def castsOf : Msg → List Msg
+  | .mk t fs => (if t = "googlesql.ResolvedCastProto" then [.mk t fs] else []) ++ castsOfF fs
+def castsOfF : List (String × List Val) → List Msg
+  | [] => []
+  | (_, vs) :: rest => castsOfV vs ++ castsOfF rest
+def castsOfV : List Val → List Msg
+  | [] => []
+  | .msg m :: vs => castsOf m ++ castsOfV vs
+  | _ :: vs => castsOfV vs
+end
+
+/-- 意味: 答えの一部の、どこかの型に TIMESTAMP があること。 -/
+def hasTimestamp (m : Msg) : Bool := (enumsIn m).any (· ∈ ["TYPE_TIMESTAMP", "TYPE_TIMESTAMP_PICOS"])
+
+/-- The functions of TIMESTAMP values that no time zone enters. A name that is missing here only shows a premise that is not needed.
+
+意味: TIMESTAMP を扱うが、タイムゾーンによらない関数。 -/
+def zoneFree : List String :=
+  ["$equal", "$not_equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal", "$between", "$in", "$in_array", "$is_null",
+    "$is_distinct_from", "$is_not_distinct_from", "$case_no_value", "$case_with_value", "$make_array", "if", "ifnull", "nullif", "coalesce",
+    "count", "min", "max", "any_value", "array_agg", "least", "greatest", "lag", "lead", "first_value", "last_value", "nth_value",
+    "unix_seconds", "unix_millis", "unix_micros", "timestamp_seconds", "timestamp_millis", "timestamp_micros",
+    "current_timestamp", "timestamp_add", "timestamp_sub", "timestamp_diff"].map ("GoogleSQL:" ++ ·)
+
+/-- 意味: 今の日付や時刻を、タイムゾーンに従って返す関数。引数の型に TIMESTAMP は現れない。 -/
+def zonedNow : List String := ["GoogleSQL:current_date", "GoogleSQL:current_datetime", "GoogleSQL:current_time"]
+
+/-- The functions of which the last argument is a time zone if there are at least so many arguments; the part of a date counts as one.
+
+意味: タイムゾーンを最後の引数に取れる関数と、タイムゾーンがあるときの引数の数。 -/
+def zoneForms : List (String × Nat) :=
+  [("GoogleSQL:current_date", 1), ("GoogleSQL:current_datetime", 1), ("GoogleSQL:current_time", 1), ("GoogleSQL:date", 2),
+    ("GoogleSQL:datetime", 2), ("GoogleSQL:time", 2), ("GoogleSQL:timestamp", 2), ("GoogleSQL:string", 2),
+    ("GoogleSQL:$extract_date", 2), ("GoogleSQL:$extract_time", 2), ("GoogleSQL:$extract_datetime", 2), ("GoogleSQL:$extract", 3),
+    ("GoogleSQL:timestamp_trunc", 3), ("GoogleSQL:format_date", 3), ("GoogleSQL:format_datetime", 3), ("GoogleSQL:format_timestamp", 3),
+    ("GoogleSQL:parse_timestamp", 3)]
+
+/-- An argument that a call leaves out stays in the signature of the answer, with the number of occurrences 0: `DATE(ts)` has a second
+argument of type STRING there. It must not count, or the call would seem to name a zone.
+
+意味: シグネチャの引数 `a` が、呼び出しに実際に書かれていること。 -/
+def isGiven (a : Msg) : Bool :=
+  match a.get? "num_occurrences" with
+  | some [.int n] => decide (1 ≤ n)
+  | _ => false
+
+/-- 意味: 呼び出しに実際に書かれた引数の型の並び。省かれた引数は数えない。 -/
+def argumentTypes (c : Msg) : List Msg :=
+  (((oneMsg c "signature").bind (·.get? "argument")).getD []).filterMap fun
+    | .msg a => if isGiven a then oneMsg a "type" else none
+    | _ => none
+
+/-- 意味: 関数 `n` の、引数の型が `ts` の呼び出しが、タイムゾーンを引数に持つこと。 -/
+def namesZone (n : String) (ts : List Msg) : Bool :=
+  match zoneForms.lookup n, ts.getLast? with
+  | some k, some t => decide (k ≤ ts.length) && enumsIn t == ["TYPE_STRING"]
+  | _, _ => false
+
+/-- 意味: 呼び出しの結果が、既定のタイムゾーンによりうること。名前の読めない呼び出しは、TIMESTAMP があれば、よりうるものとする。 -/
+def callDepends (c : Msg) : Bool :=
+  let stamped := (oneMsg c "signature").any hasTimestamp
+  match calledName c with
+  | some (n, _) => (zonedNow.contains n || (stamped && !zoneFree.contains n)) && !namesZone n (argumentTypes c)
+  | none => stamped
+
+/-- 意味: 日付で始まる文字列が、日付の後ろで、UTC との差か UTC を名指していること。日付は 10 文字以内なので、その後ろだけを見る。 -/
+def endsInZone (body : List Char) : Bool :=
+  body.head?.any Char.isDigit && (body.drop 10).any (· ∈ ['+', '-', 'Z', 'z', 'U', 'u'])
+
+/-- **May a constant written as `t` depend on the default time zone?** `stamped`: a TIMESTAMP occurs in its type. If it does, every text in
+quotes has to end in a zone, and no cast is written. If it does not, a TIMESTAMP may still have been on the way to the value.
+
+意味: `t` と書かれた定数の値が、既定のタイムゾーンによりうること。 -/
+def textDepends (stamped : Bool) (t : String) : Bool :=
+  match tokens t.toList.length t.toList with
+  | none => true
+  | some ts =>
+    if stamped then ts.any fun
+      | .quoted b => !endsInZone b
+      | .word w => w == "CAST" || w == "SAFE_CAST"
+      | .sign _ => false
+    else ts.contains (.word "TIMESTAMP")
+
+/-- 意味: 答えの中の定数 `l` の値が、既定のタイムゾーンによりうること。 -/
+def literalDepends (sql : String) (l : Msg) : Bool :=
+  let stamped := ((oneMsg l "value").bind (oneMsg · "type")).any hasTimestamp
+  match (placeOf l).bind (textAt sql) with
+  | some t => textDepends stamped t
+  | none => stamped
+
+/-- **What has to be confirmed of the environment for one statement.** `m` is the analyzer's answer for `sql`, with the places.
+
+意味: 文 1 つのために、実行環境について確認する前提の文。 -/
+def environmentNotes (sql : String) (m : Msg) : List String :=
+  if (callsOf m).any callDepends || (castsOf m).any hasTimestamp || (literals m).any (literalDepends sql) then [zonePremise] else []
+
+/-! ## Cases -/
+
+example : ["TIMESTAMP '2024-01-31 00:00:00+09'", "TIMESTAMP '2024-01-31 00:00:00 UTC'", "'2024-01-31T00:00:00Z'"].all (!textDepends true ·) ∧
+    ["TIMESTAMP '2024-01-31'", "'2024-01-31 00:00:00'", "DATE '2024-01-31'", "[TIMESTAMP '2024-01-31 00:00:00+00', '2024-02-01']"].all
+      (textDepends true) := by
+  decide +kernel
+
+example : textDepends false "DATE '2024-01-31'" = false ∧ textDepends false "CAST(TIMESTAMP '2024-01-31 00:00:00+00' AS STRING)" = true := by
+  decide +kernel
+
+end Flowtract.GoogleSql.Tree

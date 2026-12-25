@@ -9,7 +9,8 @@ grouping of the additions; an approximate function promises no value at all. So 
 below, and each evaluation may give another one.
 
 A fact stands here only if the reference says it, or if it holds for every order and grouping of the additions of IEEE 754
-(the signs of sums). What the reference leaves open is left open: that an overflow is an error is said for SUM and AVG only.
+(the signs of sums). What the reference leaves open is left open. An overflow is an error in general ("Floating point semantics", data-types: a finite
+input whose output would not be finite). BigQuery was seen to return infinity for STDDEV_POP, VAR_POP and COVAR_POP instead; both are permitted here.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -21,9 +22,14 @@ def Datum.finite : Datum → Bool
   | .float x => !x.isNaN && !x.isInf
   | _ => true
 
-/-- 意味: 絶対値が 2 の 400 乗より小さいか、有限でないこと。2 の 53 乗個まで、2 乗したものを足しても、FLOAT64 の範囲を出ない。 -/
-def Datum.small : Datum → Bool
-  | .float x => x.isNaN || x.isInf || decide (-6408622269748215808 < floatKey x ∧ floatKey x < 6408622269748215808)
+/-- The values of the exact types are bounded by their types: even their squares stay below 2^256, so no number of rows that can exist makes a sum of
+them leave FLOAT64. "AVG() should never overflow" (reference_impl/function.cc).
+
+意味: `n` 個の値を足すとき、桁あふれを起こしえない値であること。FLOAT64 では、有限でないか、絶対値が 2 の 400 乗より小さく、`n` が 2 の 53 乗より小さいこと
+（2 乗したものを足しても、FLOAT64 の範囲を出ない）。ほかの型の値は、型の範囲が狭いので、いつも当てはまる。 -/
+def Datum.small (n : Nat) : Datum → Bool
+  | .float x => x.isNaN || x.isInf ||
+      decide (-6408622269748215808 < floatKey x ∧ floatKey x < 6408622269748215808 ∧ n < 9007199254740992)
   | _ => true
 
 def floatZero : Datum := .float (.ofInt 0)
@@ -40,7 +46,8 @@ def Datum.nonPos : Datum → Bool
   | .interval m d u => decide (m ≤ 0 ∧ d ≤ 0 ∧ u ≤ 0)
   | _ => false
 
-example : (Datum.small (.float (.ofBits 6408622269748215807))) = true ∧ (Datum.small (.float (.ofBits 6408622269748215808))) = false ∧
+example : (Datum.small 1 (.float (.ofBits 6408622269748215807))) = true ∧ (Datum.small 1 (.float (.ofBits 6408622269748215808))) = false ∧
+    Datum.small 9007199254740992 floatZero = false ∧ Datum.small 9007199254740992 (.int 1) = true ∧
     Datum.nonNeg floatZero = true ∧ Datum.nonPos floatZero = true := by decide
 
 /-- What holds of a sum of numbers in FLOAT64, in whatever order and grouping they are added, and of their mean.
@@ -70,11 +77,22 @@ theorem sumSample_fits (ds : List Datum) : (sumSample ds).HasType .float64 ∧ s
       have h3 : Datum.nonPos floatZero = true := by decide
       simp [h1, h2, h3]
 
-/-- 意味: 足す途中で桁あふれしえないこと。値の絶対値がどれも 2 の 400 乗より小さく、行の数が 2 の 53 乗より少ない。 -/
-def allSmall (rows : List Row) : Bool := (datums rows).all Datum.small && decide (rows.length < 9007199254740992)
+/-- 意味: 足す途中で桁あふれしえないこと。どの値も、この行数では桁あふれを起こしえない（`Datum.small`）。FLOAT64 でない値なら、いつも成り立つ。 -/
+def allSmall (rows : List Row) : Bool := (datums rows).all (Datum.small rows.length)
 
 theorem allSmall_perm {rows rows' : List Row} (hp : rows'.Perm rows) (h : allSmall rows = true) : allSmall rows' = true := by
   simp only [allSmall, (datums_perm hp).all_eq, hp.length_eq] at h ⊢; exact h
+
+/-- 題名: INT64、NUMERIC、BIGNUMERIC の平均と統計は、何行あっても桁あふれしない
+
+What a proof needs for `AggFn.Safe` of AVG, STDDEV and VAR over a column of an exact type. -/
+theorem allSmall_exact {t : SqlType} {rows : List Row} (ht : t = .int64 ∨ t = .numeric ∨ t = .bignumeric) (h : ∀ r ∈ rows, r.Typed [t]) :
+    allSmall rows = true := by
+  refine List.all_eq_true.2 fun d hd => ?_
+  have hd := datums_typed h d hd
+  cases d with
+  | float x => rcases ht with rfl | rfl | rfl <;> exact hd.elim
+  | _ => rfl
 
 def errUnless (b : Bool) (e : Err) : List Err := if b then [] else [e]
 
@@ -108,7 +126,7 @@ theorem sumFloat_ok : sumFloat.Ok where
   perm hp h := errUnless_nil.2 (allSmall_perm hp (errUnless_nil.1 h))
   sample _ _ _ _ := sumSample_fits _
 
-/-- 意味: INT64 と FLOAT64 の AVG。結果は FLOAT64 で、足す順序によって変わりうる。INT64 の平均は桁あふれしない。 -/
+/-- 意味: INT64 と FLOAT64 の AVG。結果は FLOAT64 で、足す順序によって変わりうる。INT64 の平均は、何行あっても桁あふれしない（`allSmall_exact`）。 -/
 def avgFloat : OpenAgg where
   text := "AVG"
   sig ts := if ts = [.int64] ∨ ts = [.float64] then some .float64 else none
@@ -157,8 +175,8 @@ def Stat.least : Stat → Nat
   | .varPop | .stddevPop => 1
   | .varSamp | .stddevSamp => 2
 
-/-- What is an error of a statistical function is not documented; an overflow is taken as possible where the squares of the
-values may be too large.
+/-- An overflow is taken as possible where the squares of the values may be too large; BigQuery was seen to return infinity there, which `fact` permits too.
+For a single infinite value the page says both 0 ("a single non-NULL input") and NaN ("any input value is positive infinity"); the source and BigQuery give NaN.
 
 意味: 分散と標準偏差。NULL でない値が足りなければ NULL。有限でない値があれば NaN。母集団についての値は、値が 1 つなら 0。ほかでは、0 以上。 -/
 def statAgg (s : Stat) : OpenAgg where
@@ -210,7 +228,7 @@ def pairAgg (s : PairStat) : OpenAgg where
     | _ => none
   ret := .float64
   null rows := decide ((pairsOf rows).length < s.least)
-  fails rows := errUnless ((pairsOf rows).all (fun p => p.1.small && p.2.small) && decide (rows.length < 9007199254740992)) .overflow
+  fails rows := errUnless ((pairsOf rows).all fun p => p.1.small rows.length && p.2.small rows.length) .overflow
   fact rows d :=
     if (pairsOf rows).any (fun p => !p.1.finite || !p.2.finite) then d.isNaN
     else !decide (s = .covarPop ∧ (pairsOf rows).length = 1) || (d.nonNeg && d.nonPos)
@@ -239,7 +257,7 @@ theorem pairAgg_ok (s : PairStat) : (pairAgg s).Ok where
 
 /-! ## Approximate functions -/
 
-/-- 意味: APPROX_COUNT_DISTINCT。近似の値で、0 以上であること、NULL でない値が無ければ 0 であることだけが分かっている。 -/
+/-- 意味: APPROX_COUNT_DISTINCT。近似の値で、0 以上であることだけが分かっている。NULL でない値が無いときの値は、文書に書かれていない。 -/
 def approxCount : OpenAgg where
   text := "APPROX_COUNT_DISTINCT"
   sig
@@ -247,14 +265,14 @@ def approxCount : OpenAgg where
     | _ => none
   ret := .int64
   null _ := false
-  fact rows d := d.nonNeg && (!noValue rows || d.nonPos)
+  fact _ d := d.nonNeg
   sample _ := .int 0
 
 theorem approxCount_ok : approxCount.Ok where
   ret {ts t} h := by simp only [approxCount] at h ⊢; split at h <;> cases h; rfl
   fails _ _ := nofun
   perm _ _ := rfl
-  sample _ _ _ _ := ⟨show InInt64 0 by decide, by simp [approxCount, Datum.nonNeg, Datum.nonPos]⟩
+  sample _ _ _ _ := ⟨show InInt64 0 by decide, by simp [approxCount, Datum.nonNeg]⟩
 
 /-- 意味: 個数の引数。どの行でも同じ値で、位置 `i` の列にある。1 以上、INT64 の最大より小さい数でなければ、使えない。 -/
 def numberAt (i : Nat) (rows : List Row) : Option Nat :=
@@ -264,10 +282,14 @@ def numberAt (i : Nat) (rows : List Row) : Option Nat :=
     | some (some (.int n)) => if 1 ≤ n ∧ n < int64Max then some n.toNat else none
     | _ => none
 
-/-- 意味: どの行も、位置 `i` の列に、使える個数を持つこと。 -/
-def numbersAt (i : Nat) (rows : List Row) : Bool := rows.all fun r => (numberAt i [r]).isSome
+/-- The largest number is not in the reference. BigQuery refuses more than 100,000 in APPROX_QUANTILES and more than 10,000 in APPROX_TOP_COUNT and
+APPROX_TOP_SUM.
 
-theorem numbersAt_perm {i : Nat} {rows rows' : List Row} (hp : rows'.Perm rows) (h : numbersAt i rows = true) : numbersAt i rows' = true := by
+意味: どの行も、位置 `i` の列に、使える個数を持ち、それが `most` 以下であること。 -/
+def numbersAt (i most : Nat) (rows : List Row) : Bool :=
+  rows.all fun r => (numberAt i [r]).isSome && decide ((numberAt i [r]).getD 0 ≤ most)
+
+theorem numbersAt_perm {i most : Nat} {rows rows' : List Row} (hp : rows'.Perm rows) (h : numbersAt i most rows = true) : numbersAt i most rows' = true := by
   rwa [numbersAt, hp.all_eq]
 
 theorem numberAt_cons {i : Nat} {r : Row} {rs : List Row} : numberAt i (r :: rs) = numberAt i [r] := rfl
@@ -292,14 +314,17 @@ theorem ascending_replicate (n : Nat) (v : Value) : inOrder (List.replicate n v)
   | succ n ih => simp only [List.replicate_succ, inOrder, ih, Bool.and_true, List.all_eq_true]
                  intro w hw; rw [(List.mem_replicate.1 hw).2]; exact self
 
-/-- 意味: APPROX_QUANTILES。個数に 1 を足した数の要素を持つ配列で、NULL でない要素は昇順に並ぶ。NULL の値を渡していなければ、NULL の要素は無い。
-どの値になるかは分からない。 -/
+/-- Over rows whose values are all NULL the page says NULL; under RESPECT NULLS BigQuery was seen to return an array of NULLs. Both are permitted.
+
+意味: APPROX_QUANTILES。個数に 1 を足した数の要素を持つ配列で、NULL でない要素は昇順に並ぶ。NULL の値を渡していなければ、NULL の要素は無い。
+どの値になるかは分からない。行が無ければ NULL。どの値も NULL なら、NULL か、NULL の要素を持ちうる配列。 -/
 def approxQuantiles (t : SqlType) : OpenAgg where
   text := "APPROX_QUANTILES"
   sig ts := if ts = [t, .int64] ∧ t.isArray = false then some (.array t) else none
   ret := .array t
-  null := noValue
-  fails rows := errUnless (numbersAt 1 rows) .argument
+  null := List.isEmpty
+  mayNull := noValue
+  fails rows := errUnless (numbersAt 1 100000 rows) .argument
   fact rows
     | .arr xs => decide (some xs.length = (numberAt 1 rows).map (· + 1)) && inOrder (nonNull xs) &&
         (rows.any (fun r => (r.headD none).isNone) || xs.all (·.isSome))
@@ -316,7 +341,7 @@ theorem approxQuantiles_ok (t : SqlType) : (approxQuantiles t).Ok where
     | nil => cases hn
     | cons r rs =>
       simp only [numbersAt, List.all_cons, Bool.and_eq_true] at hf
-      obtain ⟨n, h⟩ := Option.isSome_iff_exists.1 hf.1
+      obtain ⟨n, h⟩ := Option.isSome_iff_exists.1 hf.1.1
       have hr := numberAt_range h
       rw [← numberAt_cons (rs := rs)] at h
       simp only [OpenAgg.Fits, approxQuantiles, h, Option.getD_some, List.length_replicate, Option.map_some, decide_true, Bool.true_and]
@@ -328,20 +353,21 @@ theorem approxQuantiles_ok (t : SqlType) : (approxQuantiles t).Ok where
         simp only [this, ascending_replicate, Bool.true_and, Bool.or_eq_true, List.all_eq_true]
         exact .inr fun v hv => by rw [(List.mem_replicate.1 hv).2]; rfl
 
-/-- 意味: 要素がどれも、値と数の組で、数の降順に並び、数は 0 以上であること。 -/
-def ranked (xs : List Value) : Bool :=
-  xs.all (fun | some (.struct [_, some n]) => n.nonNeg | _ => false) &&
-    inOrder (xs.reverse.map fun | some (.struct [_, n]) => n | _ => none)
+/-- 意味: 要素がどれも、値と数の組で、数が 0 以上であること。 -/
+def counted (xs : List Value) : Bool := xs.all fun | some (.struct [_, some n]) => n.nonNeg | _ => false
 
-/-- 意味: APPROX_TOP_COUNT。多い順に並べた、値と回数の組の配列。要素の数は、指定した個数以下。どの値が入り、回数がいくつかは、近似である。 -/
+/-- The page states no order of the elements: they are descending in its examples and were so in BigQuery.
+
+意味: APPROX_TOP_COUNT。値と回数の組の配列。要素の数は、指定した個数以下。どの値が入り、回数がいくつかは、近似である。並ぶ順序は、文書に書かれていないので、
+何も述べない。 -/
 def approxTopCount (t : SqlType) : OpenAgg where
   text := "APPROX_TOP_COUNT"
   sig ts := if ts = [t, .int64] ∧ t.isArray = false then some (.array (.struct [("value", t), ("count", .int64)])) else none
   ret := .array (.struct [("value", t), ("count", .int64)])
   null := List.isEmpty
-  fails rows := errUnless (numbersAt 1 rows) .argument
+  fails rows := errUnless (numbersAt 1 10000 rows) .argument
   fact rows
-    | .arr xs => decide (xs.length ≤ (numberAt 1 rows).getD 0) && ranked xs
+    | .arr xs => decide (xs.length ≤ (numberAt 1 rows).getD 0) && counted xs
     | _ => false
   sample _ := .arr []
 
@@ -349,7 +375,7 @@ theorem approxTopCount_ok (t : SqlType) : (approxTopCount t).Ok where
   ret h := sig_ret h
   fails _ _ hx := errUnless_kind (.inr rfl) hx
   perm hp h := errUnless_nil.2 (numbersAt_perm hp (errUnless_nil.1 h))
-  sample _ _ _ _ := ⟨⟨by decide, trivial⟩, by simp [approxTopCount, ranked, inOrder]⟩
+  sample _ _ _ _ := ⟨⟨by decide, trivial⟩, by simp [approxTopCount, counted]⟩
 
 def weightsOf (rows : List Row) : List Datum := rows.filterMap fun r => (r[1]?).getD none
 
@@ -362,7 +388,7 @@ def totalFits (w : SqlType) (int : Int) (parts : Int × Int × Int) : Bool :=
 
 /-- 意味: APPROX_TOP_SUM の重みが使えること。負でも NaN でもない。合計は、`SUM` と同じ条件で桁あふれしない。 -/
 def weightsFit (w : SqlType) (rows : List Row) : Bool :=
-  (weightsOf rows).all Datum.nonNeg && (weightsOf rows).all Datum.small && decide (rows.length < 9007199254740992) &&
+  (weightsOf rows).all Datum.nonNeg && (weightsOf rows).all (Datum.small rows.length) &&
     totalFits w ((weightsOf rows).map fun | .int i => i | _ => 0).sum (sumParts id (weightsOf rows))
 
 private theorem sum_perm_int {l l' : List Int} (h : l.Perm l') : l.sum = l'.sum := by
@@ -377,14 +403,14 @@ theorem weightsFit_perm {w : SqlType} {rows rows' : List Row} (hp : rows'.Perm r
   rw [← h]
   simp only [weightsFit, sumParts, hw.all_eq, hp.length_eq, sum_perm_int (hw.map _)]
 
-/-- 意味: APPROX_TOP_SUM。重みの合計の大きい順に並べた、値と合計の組の配列。要素の数は、指定した個数以下。 -/
+/-- 意味: APPROX_TOP_SUM。値と、重みの合計の組の配列。要素の数は、指定した個数以下。大きい順に並ぶと文書にあるが、合計は近似なので、ここでは述べない。 -/
 def approxTopSum (t w : SqlType) : OpenAgg where
   text := "APPROX_TOP_SUM"
   sig ts := if ts = [t, w, .int64] ∧ t.isArray = false ∧ (w = .int64 ∨ w = .numeric ∨ w = .bignumeric ∨ w = .float64) then
     some (.array (.struct [("value", t), ("sum", w)])) else none
   ret := .array (.struct [("value", t), ("sum", w)])
   null := List.isEmpty
-  fails rows := errUnless (numbersAt 2 rows && weightsFit w rows) .argument
+  fails rows := errUnless (numbersAt 2 10000 rows && weightsFit w rows) .argument
   fact rows
     | .arr xs => decide (xs.length ≤ (numberAt 2 rows).getD 0)
     | _ => false
@@ -446,23 +472,39 @@ def makes : Sketch → Bool
   | hllInit | kllInitInt | kllInitFloat => true
   | _ => false
 
-/-- 意味: 精度と重みの引数が、文書にある範囲にあること。書かれていなければ、既定の値である。 -/
+/-- 意味: スケッチのほかの引数（精度、重み、分位の個数、分位の位置）が、文書にある範囲にあること。書かれていなければ、既定の値である。 -/
 def paramsFit : Sketch → Row → Bool
   | hllInit, r => within r[1]? 10 24
+  | kllPointInt, r | kllPointFloat, r => match (r[1]? : Option Value) with
+    | some (some (.float x)) => (Float.Model.ofInt 0).le x && x.le (.ofInt 1)
+    | _ => false
   | _, r => within r[1]? 1 100000 && within r[2]? 1 2147483647
 where within : Option Value → Int → Int → Bool
   | none, _, _ => true
   | some (some (.int n)), lo, hi => decide (lo ≤ n ∧ n ≤ hi)
   | _, _, _ => false
 
-/-- 意味: 失敗しえないこと。スケッチを作る関数では、精度と重みが範囲にある。スケッチを読む関数では、NULL でないスケッチが無い。 -/
-def safe (s : Sketch) (rows : List Row) : Bool := if s.makes then rows.all s.paramsFit else noValue rows
+/-- The pages do not say that an argument outside its range is accepted where there is no sketch.
 
+意味: 失敗しえないこと。ほかの引数がどの行でも範囲にあり、スケッチを読む関数では、さらに、NULL でないスケッチが無い。 -/
+def safe (s : Sketch) (rows : List Row) : Bool := (s.makes || noValue rows) && rows.all s.paramsFit
+
+/-- HLL_COUNT.INIT: "If the input is NULL, this function returns NULL"; nothing is said about no rows at all.
+
+意味: NULL でない値が 1 つも無い並びについて、結果が NULL になると文書が述べていること。`HLL_COUNT.INIT` では、行が 1 つはあるとき。 -/
+def nullTold : Sketch → List Row → Bool
+  | hllInit, rows => !rows.isEmpty
+  | hllMergePartial, _ | kllMergePartial, _ => true
+  | _, _ => false
+
+/-- 意味: スケッチの集約関数。NULL でない値が 1 つも無いとき、`HLL_COUNT.MERGE` は 0。文書が NULL になると述べている関数は NULL。ほかの関数については、文書に
+書かれていないので、NULL も、NULL でない値もありうる。 -/
 def agg (s : Sketch) : OpenAgg where
   text := s.text
   sig ts := if s.takes ts = true then some s.ret else none
   ret := s.ret
-  null rows := decide (s ≠ hllMerge) && noValue rows
+  null rows := s.nullTold rows && noValue rows
+  mayNull rows := decide (s ≠ hllMerge) && noValue rows
   fails rows := errUnless (s.safe rows) .argument
   fact rows d := !decide (s = hllMerge) || (d.nonNeg && (!noValue rows || d.nonPos))
   sample _ := s.ret.someValue
@@ -472,9 +514,8 @@ theorem agg_ok (s : Sketch) : s.agg.Ok where
   fails _ _ hx := errUnless_kind (.inr rfl) hx
   perm {rows rows'} hp h := errUnless_nil.2 (by
     have h := errUnless_nil.1 h
-    cases hm : s.makes <;> simp only [safe, hm, Bool.false_eq_true, ↓reduceIte, noValue] at h ⊢
-    · rwa [(datums_perm hp).isEmpty_eq]
-    · rwa [hp.all_eq])
+    simp only [safe, Bool.and_eq_true, Bool.or_eq_true, noValue] at h ⊢
+    exact ⟨h.1.imp_right fun e => by rwa [(datums_perm hp).isEmpty_eq], by rw [hp.all_eq]; exact h.2⟩)
   sample _ _ _ _ := ⟨SqlType.someValue_hasType _, by
     cases s <;> simp [agg, ret, SqlType.someValue, Datum.nonNeg, Datum.nonPos]⟩
 

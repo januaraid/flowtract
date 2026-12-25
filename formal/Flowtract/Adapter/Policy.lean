@@ -416,6 +416,66 @@ def partOk (s : String) : Bool :=
 つないだもの。例: `flowtract-fixture.mart.valid_orders`。 -/
 def qualified (database schema name : String) : String := database ++ "." ++ schema ++ "." ++ name
 
+/-! ## The clauses of the statement that creates a table
+
+Both frameworks write the partition and the cluster columns into the statement as they are, between the
+name of the table and `OPTIONS`. A text that holds more than the expression could set an option or
+replace the query. Only the forms that BigQuery documents for a table made from a query are read;
+every other text is refused. -/
+
+/-- 意味: 読みかけの語（逆順の文字の並び）を、語の並びの先頭に加えたもの。空なら何もしない。 -/
+def withWord (word : List Char) (rest : List String) : List String :=
+  if word.isEmpty then rest else String.ofList word.reverse :: rest
+
+/-- The words of a clause: names and numbers, names in backquotes, and `( ) , -`.
+
+意味: 句の文字列を、語の並びに分けたもの。英数字と `_` の並び、逆引用符で囲んだ名前、`(`、`)`、`,`、`-` だけを読む。
+ほかの文字（引用符、`;`、`=`、`/` など）があれば「なし」。`quoted` は逆引用符の中かどうか、`word` は読みかけの語。
+
+例: `DATE(ts)` は `DATE`、`(`、`ts`、`)`。`d; drop table x` は「なし」。 -/
+def clauseWords (quoted : Bool) (word : List Char) : List Char → Option (List String)
+  | [] => if quoted then none else some (withWord word [])
+  | c :: r =>
+    if quoted then
+      if c == '`' then
+        if word.isEmpty then none
+        else (clauseWords false [] r).map (String.ofList ('`' :: (word.reverse ++ ['`'])) :: ·)
+      else if c == '\\' || c == '\n' || c == '\r' then none
+      else clauseWords true (c :: word) r
+    else if c.isAlphanum || c == '_' then clauseWords false (c :: word) r
+    else if c.isWhitespace then (clauseWords false [] r).map (withWord word)
+    else if c == '`' then if word.isEmpty then clauseWords true [] r else none
+    else if c == '(' || c == ')' || c == ',' || c == '-' then
+      (clauseWords false [] r).map fun ws => withWord word (String.ofList [c] :: ws)
+    else none
+
+/-- 意味: 語が列の名前なら、その名前（逆引用符を除く）。取り込みの時刻の疑似列（`_PARTITIONTIME`、`_PARTITIONDATE`）は、
+クエリから作るテーブルの分割には使えないので「なし」。 -/
+def clauseColumn (word : String) : Option String :=
+  let name : Option String := match word.toList with
+    | '`' :: r => some (String.ofList r.dropLast)
+    | c :: _ => if c.isAlpha || c == '_' then some word else none
+    | [] => none
+  name.filter fun n => !["_partitiontime", "_partitiondate"].contains n.toLower
+
+/-- 意味: 語の並びが、列の名前を `,` で区切って並べたものなら、その名前の一覧。そうでなければ「なし」。 -/
+def namesInWords : List String → Option (List String)
+  | [c] => (clauseColumn c).map fun n => [n]
+  | c :: "," :: r => (clauseColumn c).bind fun n => (namesInWords r).map (n :: ·)
+  | _ => none
+
+/-- 意味: 句の文字列が、列の名前を `,` で区切って並べたものなら、その名前の一覧。そうでなければ「なし」。
+
+例: `id` は `id` だけの一覧。`id OPTIONS(default_rounding_mode='ROUND_HALF_EVEN')` は「なし」。 -/
+def clauseColumns (text : String) : Option (List String) := (clauseWords false [] text.toList).bind namesInWords
+
+/-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` についての報告。列の名前の並びとして読めないものと、BigQuery の上限（4 つ）を
+超える列。`loc` は、書かれた設定の名前。 -/
+def clusterProblems (loc : String) (texts : List String) : List (String × String) :=
+  (texts.filter fun s => (clauseColumns s).isNone).map ((loc ++ " is not a list of column names", Json.quote ·)) ++
+  (if (texts.flatMap fun s => (clauseColumns s).getD []).length ≤ 4 then [] else
+    [(loc ++ " names more than the 4 columns BigQuery allows", ", ".intercalate texts)])
+
 /-! ## What a reader delivers -/
 
 /-- 意味: ノードについて、検証の対象になる内容のほかに読み取ったこと。成果物の中での識別名、

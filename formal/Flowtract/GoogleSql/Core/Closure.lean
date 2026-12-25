@@ -46,8 +46,8 @@ abbrev Closure := List (String × Node)
 run — nodes may be run before and after midnight —, the values of the functions of which only some facts are known, and the
 outcome of every external call.
 
-意味: パイプラインの実行の環境と、すべての外部呼び出しの結果。時刻はノードごとに異なりうる。同じ日だと言えるのは、
-作成者がそれを前提として書いたときだけである。値を定めきっていない組み込み関数（`fns`）は、どのノードでも同じ関数である。 -/
+意味: パイプラインの実行の環境と、すべての外部呼び出しの結果。時刻はノードごとに異なりうる。作成者の前提はデータベースについてだけ述べるので、
+2 つのノードが同じ日に実行されることは、前提にできない。値を定めきっていない組み込み関数（`fns`）は、どのノードでも同じ関数である。 -/
 structure RunWorld where
   day : String → Clock
   fns : Fns

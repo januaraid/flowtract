@@ -30,7 +30,7 @@ def schemaPremise (t : Schema.Table) : Premise := ⟨.inputSchema, [t.table], .t
 
 /-- 意味: 実行の前の状態についての、スキーマの前提。テーブルが在るなら、どの行も、期待する列の型に合う。どの行があるか、重複が無いか、
 値がどの範囲にあるかは、何も述べない。 -/
-def statePremise (t : Schema.Table) : Premise := ⟨.inputSchema, [t.table], .ifThere, fun _ => schemaHolds t⟩
+def statePremise (t : Schema.Table) : Premise := ⟨.stateSchema, [t.table], .ifThere, fun _ => schemaHolds t⟩
 
 /-- The premise that external processing behaves as one contract says.
 

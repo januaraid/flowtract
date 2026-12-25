@@ -178,6 +178,15 @@ def isWhiteSpace (c : Char) : Bool :=
 /-- 意味: 文字の並びを UTF-8 で表したバイトの並び。 -/
 def utf8 (s : List Char) : List UInt8 := s.flatMap String.utf8EncodeChar
 
+/-- 題名: UTF-8 で表したバイトの数は、文字の数の 4 倍を超えない -/
+theorem utf8_length_le : ∀ s : List Char, (utf8 s).length ≤ 4 * s.length
+  | [] => by simp [utf8]
+  | c :: s => by
+    have h1 := c.utf8Size_le_four
+    have h2 := utf8_length_le s
+    simp only [utf8, List.flatMap_cons, List.length_append, String.length_utf8EncodeChar, List.length_cons] at h2 ⊢
+    omega
+
 /-! ## Bytes as text -/
 
 def hexDigits : List Char := "0123456789abcdef".toList

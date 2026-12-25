@@ -43,14 +43,14 @@ s_tokens() {
 s_audit() { lake env lean scripts/Audit.lean | tee "$OUT/audit.txt"; return "${PIPESTATUS[0]}"; }
 s_dialect_boundary() {
   lake env lean scripts/DialectBoundary.lean || return 1
-  # The check is not formally verified: a copy with the exception removed must be rejected,
-  # and must report it.
-  awk '/^    \[\(`Flowtract\.GoogleSql\.DmlEquiv/ {print "    []"; next} {print}' \
+  # The check is not formally verified: a copy that does not allow Flowtract.Proto, which the area imports, must be
+  # rejected, and must report it.
+  sed 's/ || (`Flowtract\.Proto)\.isPrefixOf m//' \
     scripts/DialectBoundary.lean > "$OUT/NegBoundary.lean"
   if lake env lean "$OUT/NegBoundary.lean" > "$OUT/negboundary.txt" 2>&1; then echo "NOT REJECTED"; return 1; fi
-  local w="Flowtract.GoogleSql.DmlEquiv imports Flowtract.Pipeline"
+  local w="imports Flowtract.Proto"
   grep -q "$w" "$OUT/negboundary.txt" || { echo "not reported: $w"; return 1; }
-  echo "without the exception: rejected and reported (expected)"
+  echo "without Flowtract.Proto among the allowed: rejected and reported (expected)"
 }
 s_audit_selftest() {
   # The audit is not formally verified: check that it rejects sorry, native_decide and a

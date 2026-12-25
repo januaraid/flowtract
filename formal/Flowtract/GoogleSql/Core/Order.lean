@@ -17,7 +17,9 @@ a row in that list. Three facts say so:
 
 A contract speaks about its arguments as a list. For an aggregate or a table function every
 order of the list occurs, so a clause that looks at the order has to hold for all of them. An
-ORDER BY inside an aggregate call has no form in `AggCall`; it is not supported here.
+ORDER BY inside the call of an aggregate function of the model is part of the function
+(`AggFn.arrayAggBy`, `AggFn.stringAgg`, `AggMods.order`); what it fixes is `orderedCol_fixed`
+below. A call of an external aggregate with ORDER BY is refused by the conversion.
 -/
 
 namespace Flowtract.GoogleSql.Core
