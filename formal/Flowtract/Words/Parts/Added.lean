@@ -364,6 +364,7 @@ reading_noun nwTopicTimeZone : "既定のタイムゾーンについての確認
 reading_noun nwTopicVisible : "行と値を隠す設定についての確認事項" := Verify.ModelConditions.Topic.visible
 reading_noun nwTopicInputs : "実行中の入力テーブルについての確認事項" := Verify.ModelConditions.Topic.inputs
 reading_noun nwTopicViewReading : "ビューを読む時点についての確認事項" := Verify.ModelConditions.Topic.viewReading
+reading_noun nwTopicCollation : "既定の照合順序についての確認事項" := Verify.ModelConditions.Topic.collation
 reading_phrase nwViewScopeOf (d : Translate.Delivered) : "対象がビューである変換{d}の報告に添える、いつの行について述べるかの文" := Verify.viewScopeOf d
 reading_noun nwChangeText : "反例の実行が加えた行と除いた行の表示に添える文" := Verify.changeText
 reading_phrase nwChangeJson (i : Verify.Input) (c : Verify.Counterexample) : "{c}の実行が最終テーブルの行に何をしたかの文書（入力：{i}、テーブルが前に無いか、実行が失敗するなら空）" := Verify.changeJson i c

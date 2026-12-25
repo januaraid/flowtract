@@ -433,8 +433,8 @@ External obligations (not established by Lean):
     document of a core version outside 3.2.x is treated the same way is the implementer's
     judgement, not approved;
   - a disabled Dataform table (or incremental table) is an external input, not a node: a run sends nothing for it, and its
-    readers read the rows that are there. That the object is a table with the declared schema and that nothing writes it during the
-    run are outside confirmations, listed for each one (`Dataform.resting_read`, `Translate.step_input_warned`); its query is not used. Where an
+    readers read the rows that are there. That the object is a table with the declared schema, and that its rows satisfy what is assumed of them
+    whenever a statement reads them, are outside confirmations, listed for each one (`Dataform.resting_read`, `Translate.step_input_warned`); its query is not used. Where an
     operation of the closure makes the table, it is no input and is what the operation leaves. That the tool
     sends nothing for a disabled action was read in the source of the Dataform command line 3.2.1; the managed service was not examined;
   - a dbt seed is an external input, not a node: dbt loads its rows from a CSV file, and Flowtract reads neither the
@@ -471,7 +471,7 @@ External obligations (not established by Lean):
     outside the model;
   - the batches of a dbt `microbatch` model (`Adapter.batchCode`, `Adapter.windowDeclarations`): the filter that dbt puts around
     a table with `event_time`, and which batches run, are in no artifact. The filter was written from the source of dbt-core 1.12.8. Verified is
-    one batch, for every aligned time span; that dbt adds this filter and nothing else, that every batch succeeds, that the tables read stay the same during the run, and
+    one batch, for every aligned time span; that dbt adds this filter and nothing else, that every batch succeeds, and
     that parallel batches act as if one after another is confirmed outside (`Dbt.batchPremise`);
   - declared dependencies: they are what the artifact lists. dbt computes them with the
     creation branch (they can miss a `source()` used only in the incremental branch and
@@ -731,6 +731,11 @@ formal model. What it rests on and does not establish:
   real warehouse; it is not proved. Its errors are those of the documented evaluation and those of a subquery or an external call
   inside a conditional expression that does not need it (`GoogleSql.Tree.Expr.Ev.early`); the other errors of an early evaluation are
   in the model only.
+  The expression `WITH(a AS …, …, result)` has the meaning of the expression written for it: the result with the variables put in their places, or a
+  subquery that computes them in order (`GoogleSql.Tree.withBody`). Proved: the first form permits every result of computing the variables in order
+  (`GoogleSql.Tree.withExpr_direct`), and so does the second where the types have values, every variable has a column number of its own that no column
+  around the expression has, and the columns read from around it have one value each (`GoogleSql.Tree.withExpr_sound`). That the analyzer numbers the
+  columns so is trusted and not checked.
 * **Scripts.** Where a node sends more than one statement, the analyzer parses the text (`GoogleSql.Analyzer.scriptRequest`) and
   `GoogleSql.Tree.Script.items` cuts it at the places the analyzer states. Proved: the statements stand in the text in their order, and nothing but
   white space, comments, `;` and the words of IF, CASE, loops and blocks stands around them and the conditions (`GoogleSql.Tree.items_cover`; the rounds of a loop
@@ -1139,8 +1144,9 @@ formal model. What it rests on and does not establish:
     mapping it from the file (it asks the runtime whether a part is memory-mapped and
     goes no further if one is); `Verifier.Facts.identity` computes the identification
     and `Verifier.Facts.uncovered` looks for a constant of the goal terms outside it;
-    `Verifier.Main.identityRoots` says where the identification starts. They were run on
-    Windows only. On Linux and macOS there is no job object: the shell starts every
+    `Verifier.Main.identityRoots` says where the identification starts. They run in every
+    verification; the check scripts ran them on Windows, on Linux and on macOS arm64, a finite
+    number of times. On Linux and macOS there is no job object: the shell starts every
     program in a process group of its own and kills the group at a resource limit, at the
     end of the program and at a signal of the terminal or of the session (SIGINT,
     SIGQUIT, SIGTERM, SIGHUP), which a program that left the group survives, and nothing

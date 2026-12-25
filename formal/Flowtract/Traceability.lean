@@ -1099,7 +1099,7 @@ def requirements : List Entry := [
           limits := "ファイルは読まない。ファイルの行、dbt が推測した型、読み込んだ時期は、外で確認する。"
           trust := "調べた版の dbt と dbt-bigquery の、シードの読み込み方と設定の効き方。" },
         statements := [``Flowtract.Adapter.Dbt.seed_read, ``Flowtract.Translate.step_seed_declared, ``Flowtract.Translate.step_input_warned, ``Flowtract.Translate.step_covered_input_warned, ``Flowtract.Adapter.Dbt.seed_problem_unsupported, ``Flowtract.Adapter.Dbt.snapshot_seed_unsupported] },
-      { title := "Dataform の無効なテーブルは、スキーマを宣言する入力テーブルとして扱い、行が実行の前からあるものであることを、必ず、外で確認する事実として挙げる。成果物にあるそのクエリは使わない",
+      { title := "Dataform の無効なテーブルは、スキーマを宣言する入力テーブルとして扱い、外で確認する事実を、必ず挙げる。成果物にあるそのクエリは使わない",
         description := {
           summary := "無効にされたアクションについて、実行は何も送らない。それを読むテーブルは、前からある行を読む。行について頼ることは、要件の前提として書く。無効なビューと、出力を持つ無効な操作は、断る。実行の前からある行が、実行で変わるテーブルから計算されうるからである。"
           scene := some {
@@ -1110,7 +1110,7 @@ def requirements : List Entry := [
             "入力として読むのは、disabled が真のテーブルか増分テーブルのうち、キーと名前についてほかに断る理由が無いものだけである。その名前は宣言されたソースの一覧にあり、警告（種類は disabled_table_is_input）が必ずあり、その名前のノードは無い（resting_read）。",
             "分割の期限の設定が、オプションか、クエリの前後に送る SQL に書かれていれば、入力とは読まず、期限のことを理由に挙げて断る。以前の実行が設定した期限で、行が消え続けうるからである（resting_expiry_refused）。",
             "その警告は、テーブルを読む対象の変換に必ず載る（step_input_warned）。ワイルドカードテーブルを通してだけ読むものは、別の警告（wildcard_covers_input）に必ず挙がる（step_covered_input_warned）。"]]
-          limits := "テーブルが在ること、ビューでないこと、スキーマ、行、実行の間に書き込まれないことは、外で確認する。"
+          limits := "テーブルが在ること、ビューでないこと、スキーマと、どの文が読むときにも行が前提を満たすことは、外で確認する。"
           trust := "調べた版の Dataform の、無効なアクションの扱い。" },
         statements := [``Flowtract.Adapter.Dataform.resting_read, ``Flowtract.Adapter.Dataform.resting_expiry_refused, ``Flowtract.Translate.step_input_warned, ``Flowtract.Translate.step_covered_input_warned] }],
     theorems := [``Flowtract.versionOk_iff, ``Flowtract.Adapter.find_by_name, ``Flowtract.Examples.Interface.incremental_declaration_required, ``Flowtract.Examples.Interface.extraction_accepted, ``Flowtract.Adapter.problems_eq_nil_iff, ``Flowtract.Adapter.toGraph_edge, ``Flowtract.Adapter.candidates_toGraph, ``Flowtract.Adapter.combinationOutcome_kind, ``Flowtract.Adapter.judgeTarget_kind, ``Flowtract.Adapter.judge_kind, ``Flowtract.Adapter.readAnswer_kind, ``Flowtract.Examples.Interface.cycle_rejected, ``Flowtract.Examples.Interface.read_outcomes, ``Flowtract.Adapter.Dbt.nodeKind_supported, ``Flowtract.Adapter.Dbt.runProblems_ne_nil, ``Flowtract.Adapter.Dbt.flag_dependent_unsupported, ``Flowtract.Adapter.Dbt.changed_rendering_unsupported, ``Flowtract.Adapter.Dbt.changed_config_unsupported, ``Flowtract.Adapter.Dbt.source_of_node_unsupported, ``Flowtract.Adapter.Dbt.runProblems_flag, ``Flowtract.Adapter.Dbt.runProblems_noflag, ``Flowtract.Adapter.Dbt.flag_dependence_warned, ``Flowtract.verify_sound] },
@@ -1500,7 +1500,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_moments] },
       { title := "変換の結果を出すのは、INFORMATION_SCHEMA のビューや __TABLES__ に直接に依存するテーブルが依存閉包に多くとも 1 つで、それを読む文が 1 つだけのときである",
         description := {
-          summary := "これらの行は、パイプラインがテーブルを書くと変わる。形式モデルは、入力の内容を実行につき 1 つしか持たないので、2 つの文が読むパイプラインでは、実際には違う行を見る 2 つの文が、同じ行を見ることになってしまう。"
+          summary := "これらの行は、パイプラインがテーブルを書くと変わる。2 つの文が読めば、違う行を見ることがある。その場合は、まだ扱っていないので、断る。"
           technical := "行の内容については何も仮定しない。前後に SQL を送るテーブルが読むときは、その SQL にテーブルを読む語が無く、クエリに `;` が無いことも要る（readsOnce）。"
           limits := "論理ビューを通して読むテーブルも数に入れて断るが、そのことは定義（readersOf）であり、命題では述べない。断るときの終了コードが 4 であることも述べない。"
           trust := "語だけから、前後の SQL がテーブルを読まないと決める規則が、GoogleSQL のすべての書き方を尽くしていること。1 つの文が、これらのビューの 1 つの状態を見ること。"
@@ -3594,7 +3594,7 @@ def requirements : List Entry := [
             wants := "条件の無い SQL でなく、どの日のバッチについても、要件が満たされることを確かめる" }
           confirm := [
             { what := "microbatch の実行についての前提（警告 setting_premise が挙げる 4 つの事実）"
-              how := "すべてのバッチが成功したことは dbt の実行結果で、読むテーブルが実行の途中で変わらないことは運用の順序で、get_incremental_microbatch_sql を定義していないことはプロジェクトのマクロで確かめる" }]
+              how := "すべてのバッチが成功したことは dbt の実行結果で、同時に動くバッチがあるかどうかは concurrent_batches の設定で、get_incremental_microbatch_sql を定義していないことはプロジェクトのマクロで確かめる" }]
           technical := "組み立てたものが、本文の部分を順に置き換えたもので、条件を除けばコンパイル結果と同じことは batchCode_written、変わるのが条件だけであることは batched_value、組み立てられないモデルに理由が付くことは batch_text_derived、期間の始まりを決める数に漏れが無いことは every_hour_reached が述べる。その数から期間の変数を作る宣言の文（windowDeclarations）が、そのとおりに計算することは、定理でなく、文を読んで確かめる。"
           limits := "検証するのは、バッチ一つの実行である。更新前の内容についての前提は、前のバッチが残した内容についても成り立たなければならない。必要な期間がすべて実行されたこと（begin から今までの行がそろっていること）は述べない。Jinja の文、マクロの呼び出し、フック、sql_header を持つモデルと、同時に動くバッチが自分のテーブルを読みうるモデルは断る。9999 年に始まる期間は扱わない。"
           trust := "dbt が、組み立てたとおりの条件を加え、バッチごとに同じ形の文を送ること。" },

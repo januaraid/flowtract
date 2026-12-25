@@ -106,7 +106,7 @@
 | REQ-06 の 22 | Dataform の成果物は、ツールの版の番号の値だけを理由に拒否しない | 18 | ― | 分けてできた条件 | 証明済み | 数字を 1 つも含まない値は、版が書かれていないものとして扱い、使えないとする。 | ＋`Adapter.Dataform.version_alone_accepted` |
 | REQ-06 の 23 | dbt の成果物は、dbt の版の番号の値だけを理由に拒否せず、版の番号を変えて加わる拒否の理由は、規則の知らないキーだけである | 18 | ― | 分けてできた条件。dbt でも、版の番号だけでは断らないことを証明した。19 回目の指示の作業で、条件の文を書き直した | 証明済み | 知らないキーが一つも無いときに読み取りの全体が変わらないことは、作成の状態のマニフェストにある、対応している種別のどのモデルにも知らないキーが無い場合についてだけ述べる。 | ＋`Adapter.Dbt.version_alone_accepted`、＋`Adapter.Dbt.version_changes_only_unknown_keys` |
 | REQ-06 の 24 | dbt のシードは、スキーマを宣言する入力テーブルとして扱う。宣言が成果物と食い違えば変換を渡さず、行がファイルから読み込まれたものであることを、必ず、外で確認する事実として挙げる | 無し | ― | 対応範囲を広げるために加えた | 証明済み | ファイルは読まない。 | ＋`Adapter.Dbt.seed_read`、＋`Translate.step_seed_declared`、＋`Translate.step_input_warned`、＋`Translate.step_covered_input_warned`、＋`Adapter.Dbt.seed_problem_unsupported`、＋`Adapter.Dbt.snapshot_seed_unsupported` |
-| REQ-06 の 25 | Dataform の無効なテーブルは、スキーマを宣言する入力テーブルとして扱い、行が実行の前からあるものであることを、必ず、外で確認する事実として挙げる。成果物にあるそのクエリは使わない | 無し | ― | 対応範囲を広げるために加えた | 証明済み | テーブルが在ること、ビューでないこと、スキーマ、行、実行の間に書き込まれないことは、外で確認する。 | ＋`Adapter.Dataform.resting_read`、＋`Translate.step_input_warned`、＋`Translate.step_covered_input_warned` |
+| REQ-06 の 25 | Dataform の無効なテーブルは、スキーマを宣言する入力テーブルとして扱い、外で確認する事実を、必ず挙げる。成果物にあるそのクエリは使わない | 無し | ― | 対応範囲を広げるために加えた | 証明済み | テーブルが在ること、ビューでないこと、スキーマと、どの文が読むときにも行が前提を満たすことは、外で確認する。 | ＋`Adapter.Dataform.resting_read`、＋`Translate.step_input_warned`、＋`Translate.step_covered_input_warned` |
 
 ### REQ-07
 

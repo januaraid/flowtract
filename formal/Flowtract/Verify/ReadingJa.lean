@@ -50,8 +50,8 @@ def settingTexts : List (String × String) :=
      "実行が表を置き換えている間に、表を読むものが無いこと。既に在る表のクラスタ化がここでの宣言と違うとき、dbt は、新しい表を作る前にそれを削除する。"),
     ("The columns of the existing table are those of the query. Otherwise dbt fails (fail) or changes the columns of the table (append_new_columns, sync_all_columns), and the state after the run is another one.",
      "既に在る表の列が、クエリの列と同じであること。違うと、dbt は失敗するか（fail）、表の列を変え（append_new_columns、sync_all_columns）、実行の後の状態は別のものになる。"),
-    ("The source is an external table: its rows are read from files or another system at the moment of the query and stay the same during the run.",
-     "このソースは外部テーブルである。その行は、問い合わせの時点で、ファイルかほかのシステムから読まれる。実行の間、行が変わらないこと。"),
+    ("The source is an external table: its rows are read from files or another system at the moment of the query and stay the same while one statement runs.",
+     "このソースは外部テーブルである。その行は、問い合わせの時点で、ファイルかほかのシステムから読まれる。1 つの文を実行する間は、行が変わらないこと。"),
     ("The table has a column with the name in field and exactly the declared data_type (date when none is written), among the columns of the query or those dbt adds; otherwise the creation of the table and of the intermediate table of every update fails. Flowtract does not compare them.",
      "表に、field に書かれた名前で、宣言された data_type とちょうど同じ型（書かれていなければ date）の列が在ること。クエリの列でも、dbt が足す列でもよい。そうでないと、表の作成と、更新のたびの途中の表の作成が失敗する。Flowtract は、これらを比べていない。"),
     ("The table has the columns named here, among the columns of the query or those dbt adds, with types BigQuery can cluster by; otherwise the creation of the table and of the intermediate table of every update fails. Flowtract does not compare them.",
@@ -105,10 +105,10 @@ def warningTexts : List (String × String) :=
      "dbt は、BigQuery では、表、ビュー、増分のモデルについて、transaction: false のフックを実行しない。Flowtract の外で確認すること：この SQL が実行されたことに、何も依存していないこと。"),
     ("The artifacts have the structure the reading rules know (manifest v12, run-results v6, every key classified), but this dbt-core version is not the examined one (1.12.8). To be confirmed outside Flowtract: this version writes the artifacts with the same meaning and runs the same statements as the examined one.",
      "成果物の構造は、読み取りの規則が知っているものである（manifest v12、run-results v6、どのキーも分類済み）。ただし、この dbt-core の版は、調べた版（1.12.8）ではない。Flowtract の外で確認すること：この版が、成果物を同じ意味で書き、調べた版と同じ文を実行すること。"),
-    ("the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises",
-     "プロジェクトのこのノードは依存閉包の外にあるが、その名前が、閉包の読むワイルドカードテーブルに当てはまる。閉包の実行の間に、このノードが自分の表に書き込まないことと、この表を含めたワイルドカードテーブルの行が、明示された前提を満たすことを確認する。"),
+    ("the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change",
+     "プロジェクトのこのノードは依存閉包の外にあるが、その名前が、閉包の読むワイルドカードテーブルに当てはまる。この表を含めたワイルドカードテーブルの行が、閉包のどの文が読むときにも、明示された前提を満たすことを確認する。文と文の間では、行が変わってよい。"),
     (Dbt.batchPremise,
-     "成果物には、バッチが読む表に dbt が付ける event_time の絞り込みも、1 回の実行にどのバッチがあるか（begin、lookback、時計、--event-time-start、--event-time-end、dbt retry による）も、書かれていない。検証したのは 1 つのバッチで、長さが batch_size で、UTC で区切りがそろい、9999-01-01 より前に始まるどの期間についても、dbt 1.12 が書くとおりの絞り込みを付けたものである。Flowtract の外で確認すること：(1) プロジェクトに、独自のマクロ get_incremental_microbatch_sql が無く、dbt が、event_time を宣言した表を指すどの ref と source にもこの絞り込みを付け、バッチごとに SQL のほかの部分を変えないこと。(2) 実行のどのバッチも成功したこと（dbt は、失敗したバッチの後も続け、一部の成功と報告する）。(3) モデルが読む表が、1 回の実行のバッチの間で変わらず、同時に動くバッチが、1 つずつ順に動いたときと同じ表を残すこと。(4) 実行の前のこの表について仕様が仮定することが、どのバッチの前にも、つまり前のバッチが残した内容についても、成り立つこと。検証していないこと：実行したバッチが、すべてのデータを含むこと（event_time が NULL の行は、どのバッチにも入らない）。") ]
+     "成果物には、バッチが読む表に dbt が付ける event_time の絞り込みも、1 回の実行にどのバッチがあるか（begin、lookback、時計、--event-time-start、--event-time-end、dbt retry による）も、書かれていない。検証したのは 1 つのバッチで、長さが batch_size で、UTC で区切りがそろい、9999-01-01 より前に始まるどの期間についても、dbt 1.12 が書くとおりの絞り込みを付けたものである。Flowtract の外で確認すること：(1) プロジェクトに、独自のマクロ get_incremental_microbatch_sql が無く、dbt が、event_time を宣言した表を指すどの ref と source にもこの絞り込みを付け、バッチごとに SQL のほかの部分を変えないこと。(2) 実行のどのバッチも成功したこと（dbt は、失敗したバッチの後も続け、一部の成功と報告する）。(3) 同時に動くバッチが、1 つずつ順に動いたときと同じ表を残すこと。モデルが読む外部の入力は、バッチとバッチの間で変わってよい。変わるなら、入力とこの表の関係について証明したことは、1 つのバッチと、そのバッチが読んだ内容についてのものであり、表の全体と、入力の 1 つの内容との関係ではない。(4) 実行の前のこの表について仕様が仮定することが、どのバッチの前にも、つまり前のバッチが残した内容についても、成り立つこと。検証していないこと：実行したバッチが、すべてのデータを含むこと（event_time が NULL の行は、どのバッチにも入らない）。") ]
 
 /-- 意味: 成果物の読み取りが確認を求める文とその訳のすべて。 -/
 def readingTexts : List (String × String) := settingTexts ++ warningTexts

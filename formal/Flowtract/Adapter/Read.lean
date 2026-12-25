@@ -89,8 +89,8 @@ dependencies of the tables' own definitions. Nodes outside it that are not suppo
 nodes — operations, hooks, tests, tables with statements run before or after their query
 — may write a table of the closure; their SQL is not analysed. The target report lists
 them (`TargetReport.outside`) and a note says so whenever the list is not empty. They do
-not change the outcome: whether such a project is to be rejected, or the statements
-analysed, is not decided (E2).
+not change the outcome: that nothing outside the closure interferes is an outside premise.
+An operation inside the closure is part of the model.
 
 Rule for unusable (3) against unsupported (4): unusable is an artifact that does not
 describe one well-formed pipeline in the form the reading rules read (broken, incomplete,
