@@ -56,6 +56,7 @@ def Scan.rename : Scan → Scan
   | .join h k l r (some p) u => .join h k l.rename r.rename (some p.rename) u
   | .aggregate h i ks as => .aggregate h i.rename (Expr.columns ks) (Agg.columns as)
   | .grouping h i ks as gs cs b => .grouping h i.rename (Expr.columns ks) (Agg.columns as) gs cs b.rename
+  | .keyed h s b => .keyed h s.rename b.rename
   | .analytic h i gs => .analytic h i.rename (WinGroup.renames gs)
   | .setOp h k is => .setOp h k (Scan.sides is)
   | .array h none as es off none out => .array h none (Expr.renames as) es off none out
@@ -197,6 +198,7 @@ def Scan.only : Scan → Bool
   | .join _ _ l r (some a) _ => l.only && r.only && a.only
   | .aggregate _ i ks as => i.only && Expr.columnsOnly ks && Agg.columnsOnly as
   | .grouping _ i ks as _ _ b => i.only && Expr.columnsOnly ks && Agg.columnsOnly as && b.only
+  | .keyed _ s b => s.only && b.only
   | .analytic _ i gs => i.only && WinGroup.onlys gs
   | .setOp _ _ is => Scan.sidesOnly is
   | .array _ none as _ _ none _ => Expr.onlys as
@@ -613,6 +615,8 @@ theorem Scan.Ev.rename {x y : Ctx} {o s res} (h : Scan.Ev M x o s res) (hc : Ctx
   | .withs h1 h2 => simp only [Scan.rename]; exact .withs (h1.rename (hc.addAll _ _ (by part hn)) (by part hn)) h2
   | .grouping h1 h2 => simp only [Scan.rename]; exact .grouping (h1.rename hc (by part hn)) h2
   | .groupingErr h1 => simp only [Scan.rename]; exact .groupingErr (h1.rename hc (by part hn))
+  | .keyed h1 h2 => simp only [Scan.rename]; exact .keyed (h1.rename hc (by part hn)) h2
+  | .keyedErr h1 => simp only [Scan.rename]; exact .keyedErr (h1.rename hc (by part hn))
   | .withsErr h1 => simp only [Scan.rename]; exact .withsErr (h1.rename (hc.addAll _ _ (by part hn)) (by part hn))
   | .withRef h1 h2 h3 h4 =>
     simp only [Scan.rename]
@@ -699,6 +703,9 @@ theorem Scan.rename_back : ∀ s : Scan, Scan.only p s = true → (s.rename σ).
   | .grouping _ i ks as _ _ b, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
     simp only [Scan.rename, Scan.rename_back i (by grind), Expr.columns_back ks (by grind), Agg.columns_back as (by grind), Scan.rename_back b (by grind)]
+  | .keyed _ s b, h => by
+    simp only [Scan.only, Bool.and_eq_true] at h
+    simp only [Scan.rename, Scan.rename_back s (by grind), Scan.rename_back b (by grind)]
   | .analytic _ i gs, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
     simp only [Scan.rename, Scan.rename_back i (by grind), WinGroup.renames_back gs (by grind)]
@@ -788,6 +795,8 @@ theorem Scan.rename_id : ∀ s : Scan, s.rename id = s
     simp only [Scan.rename, Scan.rename_id i, Expr.columns_id ks, Agg.columns_id as]
   | .grouping _ i ks as _ _ b => by
     simp only [Scan.rename, Scan.rename_id i, Expr.columns_id ks, Agg.columns_id as, Scan.rename_id b]
+  | .keyed _ s b => by
+    simp only [Scan.rename, Scan.rename_id s, Scan.rename_id b]
   | .analytic _ i gs => by
     simp only [Scan.rename, Scan.rename_id i, WinGroup.renames_id gs]
   | .setOp _ _ is => by simp only [Scan.rename, Scan.sides_id is]
@@ -904,6 +913,9 @@ theorem Scan.rename_only : ∀ s : Scan, Scan.only p s = true → Scan.only q (s
     simp only [Scan.only, Bool.and_eq_true] at h
     simp only [Scan.rename, Scan.only, Bool.and_eq_true, Scan.rename_only i (by grind), Expr.columns_only ks (by grind), Agg.columns_only as (by grind),
       Scan.rename_only b (by grind), and_self]
+  | .keyed _ s b, h => by
+    simp only [Scan.only, Bool.and_eq_true] at h
+    simp only [Scan.rename, Scan.only, Bool.and_eq_true, Scan.rename_only s (by grind), Scan.rename_only b (by grind), and_self]
   | .analytic _ i gs, h => by
     simp only [Scan.only, Bool.and_eq_true] at h
     simp only [Scan.rename, Scan.only, Bool.and_eq_true, Scan.rename_only i (by grind), WinGroup.renames_only gs (by grind), and_self]

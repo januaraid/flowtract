@@ -357,6 +357,19 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
       · obtain ⟨l', h7, h8⟩ := perm_back h5 h3
         exact ⟨l', t, by simp [Scan.head, ho], .grouping h4 (by simpa [ho] using h7), h8, fun r hr => h6 r (h7.mem_iff.1 hr)⟩
     · simp at h
+  | .keyed hd s b, _, h => by
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨p, h2, h⟩ := h
+    split at h
+    · cases h
+      intro o ρo t hO hr
+      obtain ⟨l, t', h3, h4, h5, h6⟩ := Scan.real hk hG hx b h2 o ρo t hO hr
+      have h3 := perm_of_order h3
+      by_cases ho : hd.ordered = true
+      · exact ⟨l, t', by simpa [Scan.head, ho] using h3, .keyed h4 (by simp [ho]), h5, h6⟩
+      · obtain ⟨l', h7, h8⟩ := perm_back h5 h3
+        exact ⟨l', t, by simp [Scan.head, ho], .keyed h4 (by simpa [ho] using h7), h8, fun r hr => h6 r (h7.mem_iff.1 hr)⟩
+    · simp at h
   | .withs hd es q, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨W', h1, p, h2, h⟩ := h
@@ -397,7 +410,7 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
       cases h2
       obtain rfl : off = none := by simpa using h1
       exact top_real (Scan.real hk hG hx i h4) h3 h5 (by simpa using h6) h7 h8 h
-    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .analytic .., h | .setOp .., h
+    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
       simp only [bind_ok, refuse_else, orRefuse_ok] at h

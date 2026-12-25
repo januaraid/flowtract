@@ -663,6 +663,9 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
   | .grouping h _ _ _ _ _ b => do
     let p ← b.conv D W o
     if p.cols = h.cols then .ok p else bad "ResolvedAggregateScan" "other columns than its grouping sets"
+  | .keyed h _ b => do
+    let p ← b.conv D W o
+    if p.cols = h.cols then .ok p else bad "ResolvedAggregateScan" "other columns than the same scan by the keys of the groups"
   | .withs h es q => do
     let W' ← Entries.conv D W es
     let p ← q.conv D W' o

@@ -276,4 +276,10 @@ theorem posOf_agg {name : String} {t : Option Core.SqlType} {n : String} {p : Po
 def tableNames : List String :=
   (ops.map (·.1.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ freshNames.map (·.1)).eraseDups
 
+/-- 意味: `tableNames` のうち、SQL の文に現れうるもの。読み取りが `GROUP BY` のキーに付け加える関数（`groupKeyName`）を除く。 -/
+def sqlNames : List String := tableNames.filter (· ≠ groupKeyName)
+
+theorem mem_tableNames {n : String} (h : n ∈ tableNames) (hk : n ≠ groupKeyName) : n ∈ sqlNames :=
+  List.mem_filter.2 ⟨h, by simpa using hk⟩
+
 end Flowtract.GoogleSql.Tree

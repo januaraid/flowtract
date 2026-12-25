@@ -106,6 +106,12 @@ theorem conv_type {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D 
     split at h
     · cases h; exact conv_type b h1
     · simp at h
+  | _, .keyed hd s b, _, h => by
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨_, h1, h⟩ := h
+    split at h
+    · cases h; exact conv_type b h1
+    · simp at h
   | _, .withs hd es q, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, h1, h⟩ := h
@@ -883,6 +889,19 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       · have := h4 l e r hr
         rwa [← conv_cols h2, hc] at this
     · simp at h
+  | .keyed hd s b, _, h => by
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨p, h2, h⟩ := h
+    split at h
+    · rename_i hc
+      obtain ⟨res, h3, h4⟩ := Scan.run hw hx hO b h2
+      refine ⟨res, ?_, fun l e r hr => ?_⟩
+      · cases res with
+        | error => exact .keyedErr h3
+        | ok => exact .keyed h3 (by split <;> first | rfl | exact .refl _)
+      · have := h4 l e r hr
+        rwa [← conv_cols h2, hc] at this
+    · simp at h
   | .withs hd es q, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨W', h1, p, h2, h⟩ := h
@@ -1001,7 +1020,7 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       refine rest (.over (.head _) (Scan.run hw hx hO i h4) fun l h9 h10 => ?_) (by simpa using h1) (count h3) h8
       obtain ⟨k, h11⟩ := arranged_run h5 hO h10
       exact .of (fun l' => .orderBy h9 h11) fun r hr => pick_filled h7 (h10 r (h11.1.mem_iff.1 hr))
-    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .analytic .., h | .setOp .., h
+    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
       simp only [bind_ok, refuse_else, orRefuse_ok] at h

@@ -572,7 +572,7 @@ def groupOnly (name : String) : Bool :=
 
 例: `IFNULL` を引数 2 つで使うシグネチャは書けるが、3 つでは書けない。 -/
 def Signature.inSql (s : Signature) : Bool :=
-  (if s.name = "GoogleSQL:$and" ∨ s.name = "GoogleSQL:$or" ∨ s.name = "GoogleSQL:$case_no_value" then 2 ≤ s.args.length
+  s.name != groupKeyName && (if s.name = "GoogleSQL:$and" ∨ s.name = "GoogleSQL:$or" ∨ s.name = "GoogleSQL:$case_no_value" then 2 ≤ s.args.length
    else if s.name = "GoogleSQL:ifnull" then s.args.length = 2
    else if s.name = "GoogleSQL:logical_and" ∨ s.name = "GoogleSQL:logical_or" then s.args.all (· == .bool)
    else if s.name = "GoogleSQL:concat" then s.args.length ≠ 1 ∨ s.args = [.string] ∨ s.args = [.bytes]
@@ -1000,11 +1000,11 @@ def formWord (name : String) : String :=
   else functionWord name
 
 -- No two entries of the table look alike.
-#guard ((lazyNames ++ tableNames).map formWord).eraseDups.length = (lazyNames ++ tableNames).length
+#guard ((lazyNames ++ sqlNames).map formWord).eraseDups.length = (lazyNames ++ sqlNames).length
 
-/-- 意味: 対応している関数とシグネチャの表。変換が意味を引く表の名前のそれぞれについて、変換を実行して作る。 -/
+/-- 意味: 対応している関数とシグネチャの表。変換が意味を引く表の、SQL の文に現れうる名前のそれぞれについて、変換を実行して作る。 -/
 def supportTable (_ : Unit) : List SupportedFunction :=
-  (lazyNames ++ tableNames).map fun n => ⟨n, formWord n, signaturesOf n⟩
+  (lazyNames ++ sqlNames).map fun n => ⟨n, formWord n, signaturesOf n⟩
 
 /-- 意味: 名前 `name` の関数の、番号で書かれた部分の、SQL での書き方。NORMALIZE では正規化の形、ROUND では丸め方、ほかでは日付や時刻の部分。 -/
 def partWord (name : String) (p : Int) : String :=
@@ -1093,6 +1093,8 @@ theorem supportTable_iff (s : Signature) :
     obtain ⟨-, hc, h⟩ := (mem_convertedOf s n).1 h
     exact ⟨hc, hw, h⟩
   · rintro ⟨hc, hw, h⟩
-    exact ⟨_, ⟨s.name, usesOf_name (use_mem hc), rfl⟩, List.mem_filter.2 ⟨(mem_convertedOf s s.name).2 ⟨rfl, hc, h⟩, hw⟩⟩
+    have hk : s.name ≠ groupKeyName := fun e => by simp [Signature.inSql, e] at hw
+    have hn := (List.mem_append.1 (usesOf_name (use_mem hc))).elim (List.mem_append_left _) fun h => List.mem_append_right _ (mem_tableNames h hk)
+    exact ⟨_, ⟨s.name, hn, rfl⟩, List.mem_filter.2 ⟨(mem_convertedOf s s.name).2 ⟨rfl, hc, h⟩, hw⟩⟩
 
 end Flowtract.GoogleSql.Tree
