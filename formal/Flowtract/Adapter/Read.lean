@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
+import Flowtract.Adapter.Library
 
 /-!
 # Flowtract.Adapter.Read — the operation `read`
@@ -153,6 +154,10 @@ def compiledOf (a : ArtifactIn) : Dbt.Compiled :=
     texts := a.texts.map fun t => (t.path, t.text)
     problems := problem "manifest.json" ++ problem "run_results.json" }
 
+/-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加えたもの（`linkFunctions`）。 -/
+def Reading.linked (r : Reading) : Reading :=
+  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := linkFunctions r.extraction.content.nodes } } }
+
 /-- Recognise the artifact and apply the reading rule of its framework. The framework is
 recognised from the artifact, never from the option.
 
@@ -181,7 +186,7 @@ def recognise (i : ReadInput) (wantIncremental wantFullRefresh : Bool) : Except 
         match f.json with
         | none => .error ("--compiled: the file could not be read as JSON: " ++ f.error)
         | some j =>
-          if (j.get? "dataformCoreVersion").isSome then .ok (Dataform.read j)
+          if (j.get? "dataformCoreVersion").isSome then .ok (Dataform.read j).linked
           else .error "--compiled: the file is not recognised as a Dataform compile result (no dataformCoreVersion); a dbt compile result is given as a directory"
       | _ => .error "--compiled: exactly one file is expected"
     else if a.kind == "directory" then
@@ -192,7 +197,7 @@ def recognise (i : ReadInput) (wantIncremental wantFullRefresh : Bool) : Except 
             second wantFullRefresh "compiled-full-refresh" with
         | .error msg, _ => .error msg
         | .ok _, .error msg => .error msg
-        | .ok inc, .ok fr => .ok (Dbt.read (compiledOf a) inc fr)
+        | .ok inc, .ok fr => .ok (Dbt.read (compiledOf a) inc fr).linked
     else .error ("--compiled: cannot be read (" ++ a.kind ++
       (if a.detail == "" then "" else ": " ++ a.detail) ++ ")")
 

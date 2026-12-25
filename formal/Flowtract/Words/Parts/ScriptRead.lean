@@ -60,7 +60,7 @@ reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List St
   := Tree.Scope.mk t ts ds vs fs gs j ns es cs
 reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) :
     "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}）" := Tree.Scope.start t o
-reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、スクリプトの関数、一時テーブルは無くなり、ほかのテーブルは残る。" := s.nextJob
+reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、一時的な関数、一時テーブルは無くなり、ほかのテーブルと関数は残る。" := s.nextJob
 reading_phrase srdTableOf (s : Tree.Scope) (n : String) : "{s}にある、名前{n}の書き込み可能なテーブル（無ければ値なし）" := s.table? n
 reading_phrase srdVarOf (s : Tree.Scope) (n : String) : "{s}にある、名前{n}の変数（無ければ値なし）" note "大文字と小文字は区別しない。" := s.var? n
 reading_phrase srdVarTable (s : Tree.Scope) (n : String) : "{s}のジョブで、変数{n}の値を持たせるテーブルの名前" note "@ で始まり、ジョブの番号を含む。実際のテーブルの名前とは重ならない。" := s.varTable n
@@ -74,7 +74,7 @@ reading_phrase srdKinds : "スクリプトの解析で許す文の種類の一�
 reading_phrase srdSettings (c : Analyzer.Settings) : "{c}の、許す文の種類だけをスクリプト用に替えた解析の設定" := Tree.scriptSettings c
 reading_phrase srdAddField (f : String) (vs : List Proto.Val) (fs : List (String × List Proto.Val)) : "メッセージの項目の並び{fs}の、項目{f}の値の後ろに{vs}を加えたもの"
   note "その項目が無ければ、最後に作る。加える値も無ければ、元のまま。" := Tree.addField f vs fs
-reading_phrase srdCatalogWith (t : Proto.Msg) (p : List String) (c : Proto.Msg) : "カタログ{c}の中の、場所{p}にテーブル{t}を加えたもの" note "その場所のカタログが無ければ作る。" := Tree.catalogWith t p c
+reading_phrase srdCatalogWith (f : String) (t : Proto.Msg) (p : List String) (c : Proto.Msg) : "カタログ{c}の中の、場所{p}の項目{f}に{t}を加えたもの" note "その場所のカタログが無ければ作る。" := Tree.catalogWith f t p c
 reading_phrase srdCatalog (s : Tree.Scope) (c : Proto.Msg) : "カタログ{c}に、{s}のテーブルと変数とスクリプトの関数を加えたもの" := s.catalog c
 reading_phrase srdExtend (s : Tree.Scope) (m : Proto.Msg) : "解析の要求{m}のカタログに、{s}のテーブルと変数とスクリプトの関数を加えた要求" := s.extend m
 

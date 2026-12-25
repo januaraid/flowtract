@@ -1,8 +1,9 @@
+import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Script.Items
 
 /-!
-# Flowtract.GoogleSql.Tree.Script.Inline — the calls of temporary functions
+# Flowtract.GoogleSql.Tree.Script.Inline — the calls of functions a script defines
 
 A function that a script makes with `CREATE TEMP FUNCTION f(x T) AS (body)` is an abbreviation: a call of it is replaced by the body with
 the arguments in the places of the parameters, before the rules read the answer (`inlined`). What an evaluation of the arguments may
@@ -16,6 +17,8 @@ do has to stay possible, whether the body needs them or not. So:
 * the other arguments become the variables of a `WITH` expression around the body: `WITH(x AS argument, …, body)`. Its meaning
   (`Tree.WithDirect`) computes every argument once and keeps its errors, whether the body needs it or not; and a guard around the call protects
   arguments and body as it protects a `WITH` expression. An argument may contain subqueries and other calls.
+
+A function that stays after the script (`CREATE OR REPLACE FUNCTION p.d.f`) is replaced in the same way (`ScopeFun.lasting?`).
 
 A call stays as it is, and is then refused as an unknown function, if it is written with SAFE or with a hint. The body may contain no query: its
 scans carry lists of column numbers of their own.
@@ -149,7 +152,7 @@ def valueOf (n : Nat) (type e : Msg) (params : List Val) (input : Msg) : Msg :=
 /-- 意味: 変数や関数の引数の名前は、大文字と小文字を区別しない。 -/
 def sameName (a b : String) : Bool := a.map Char.toLower == b.map Char.toLower
 
-/-- **A temporary function of a script.**
+/-- **A function of a script.**
 
 意味: スクリプトが作った関数。`body` は、解析器の答えの中の、本体の式。中で呼ぶ関数は、もう置き換えてある。 -/
 structure ScopeFun where
@@ -161,11 +164,21 @@ structure ScopeFun where
 /-- The group of these functions in the catalog. It is part of the name in the answer, so no other function has such a name. -/
 def scriptGroup : String := "FlowtractScript"
 
-/-- A function for the catalog of a request. -/
-def ScopeFun.msg (f : ScopeFun) : Msg :=
+/-- 意味: ジョブの後にも残る関数の、名前の 3 つの部分。一時的な関数では「なし」。例: `p.d.f` では `p`、`d`、`f`。 -/
+def lastingParts? (name : String) : Option (String × String × String) := if ':' ∈ name.toList then none else GoogleSql.Analyzer.nameParts? name
+
+/-- 意味: 残る関数を、パスの形（`p.d.f`）で引ける場所に登録するときのグループ名。 -/
+def routineGroup (project dataset : String) : String := "FlowtractRoutine:" ++ project ++ "." ++ dataset
+
+/-- 意味: 解析器の答えの中での、関数の名前。残る関数には、1 つの引用符で囲んだ形の呼び出しと、パスの形の呼び出しの 2 つがある。 -/
+def ScopeFun.answered (f : ScopeFun) : List String :=
+  (scriptGroup ++ ":" ++ f.name) :: ((lastingParts? f.name).map fun (p, d, n) => routineGroup p d ++ ":" ++ n).toList
+
+/-- A function for the catalog of a request, under the name `name` and the group `group`. -/
+def ScopeFun.msg (f : ScopeFun) (name : String := f.name) (group : String := scriptGroup) : Msg :=
   let arg (t : Ty) : Msg := .mk "googlesql.FunctionArgumentTypeProto"
     [("kind", [.enum "ARG_KIND_EXPR_FIXED"]), ("type", [.msg (ty.write t)]), ("num_occurrences", [.int 1])]
-  .mk "googlesql.FunctionProto" [("name_path", [.str f.name]), ("group", [.str scriptGroup]), ("mode", [.enum "SCALAR"]),
+  .mk "googlesql.FunctionProto" [("name_path", [.str name]), ("group", [.str group]), ("mode", [.enum "SCALAR"]),
     ("signature", [.msg (.mk "googlesql.FunctionSignatureProto"
       ((if f.params.isEmpty then [] else [("argument", f.params.map fun p => .msg (arg p.2))]) ++
         [("return_type", [.msg (arg f.type)]), ("context_id", [.int 0])]))])]
@@ -176,7 +189,7 @@ def callIn? (fs : List ScopeFun) (m : Msg) : Option (ScopeFun × List Msg) :=
   | .mk "googlesql.AnyResolvedExprProto" [("resolved_function_call_base_node", [.msg (.mk _ [("resolved_function_call_node", [.msg (.mk _ outer)])])])] => do
     let call ← oneMsg (.mk "" outer) "parent"
     let name ← (← oneMsg call "function").get? "name"
-    let f ← fs.find? fun f => name == [.str (scriptGroup ++ ":" ++ f.name)]
+    let f ← fs.find? fun f => f.answered.any fun a => name == [.str a]
     let args := ((call.get? "argument_list").getD []).filterMap fun | .msg a => some a | _ => none
     let plain := outer.all (fun x => ["parent", "function_call_info"].contains x.1) &&
       (match call with | .mk _ gs => gs.all fun x => ["parent", "function", "signature", "argument_list", "error_mode"].contains x.1) &&

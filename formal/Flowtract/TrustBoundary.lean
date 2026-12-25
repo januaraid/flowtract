@@ -40,7 +40,9 @@ comparisons with real runs.
 
 **User-defined functions of BigQuery** (same directive) are a different thing from the
 macros that generate SQL. A temporary function written in SQL inside a script of the closure is replaced by its body
-(`GoogleSql.Tree.Script.Inline`). The definition of any other function is not read: a call of one, like a call of a machine
+(`GoogleSql.Tree.Script.Inline`), and so is a function that stays, if an operation of the project that the caller waits for defines it with
+`CREATE OR REPLACE FUNCTION` (`Adapter.linkFunctions`). That no processing outside the closure defines the same function anew belongs to the
+outside premise that nothing outside interferes. The definition of any other function is not read: a call of one, like a call of a machine
 learning, AI or remote function, is an **external call** (`GoogleSql.Core.Contract`): it is accepted
 only if the project declares an external contract for it, and nothing is known about it but what that
 contract says. Its meaning is never guessed; without a contract no verification is established.
@@ -721,7 +723,7 @@ formal model. What it rests on and does not establish:
   the statements, that the kind of a node and the structure of the syntax tree are right, that BigQuery divides the text in the same way, and
   that the queries written for a condition, for RAISE, for the variable of a FOR, and for a DECLARE, SET or DELETE under a condition mean what they stand for (`GoogleSql.Tree.Cut.item`).
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
-  given to it as a query with a CAST to the type of the variable, and a call of a temporary function of the script is replaced by
+  given to it as a query with a CAST to the type of the variable, and a call of a function that the script, or an operation before it, defines in SQL is replaced by
   its body: that this means the same is trusted. So is, that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
   that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write, that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
   `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back the rows of the tables written since `BEGIN` and does nothing else

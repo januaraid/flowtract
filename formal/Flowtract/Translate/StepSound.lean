@@ -39,6 +39,8 @@ structure FixedFacts (sha : ByteArray → String) (i : StepInput) (f : Fixed) : 
   names : f.static.sqls.map (·.1.name) = f.static.tr.closure
   /-- The SQL is the compiled SQL of the node; for a table that a program makes it is the query written from its contract (`queryOf`). -/
   nodes : ∀ x ∈ f.static.sqls, x.1 ∈ f.static.content.nodes ∧ queryOf f.contracts x.1 = .ok x.2 ∧ (x.1.kind.computed = true → plainView x.1 = true)
+  /-- A function that stays is defined by one node of the closure at most. -/
+  functions : (f.static.sqls.map (·.1)).Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, f.toLower ≠ g.toLower
   /-- No table of the closure is one of the tables a wildcard table of the closure stands for. -/
   apart : ∀ t ∈ f.static.sources, ∀ n ∈ f.static.tr.closure, t.covers n = false
   /-- The declaration of a seed says nothing the artifact contradicts. -/
@@ -79,7 +81,7 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
     have := mapM_map_eq _ (fun n : RawNode => n) (fun x : RawNode × String => x.1)
       (fun x y hxy => by split at hxy <;> cases hxy; rfl) nodes sqls hsqls
     simpa using this
-  refine ⟨h1, h2, h3, hcs, fun n hn => ?_, ?_, ?_, ?_, checkWildcards_ok hwild, checkSeeds_ok hseeds, declared, digest, hdecl, fun t ht hin => ?_⟩
+  refine ⟨h1, h2, h3, hcs, fun n hn => ?_, ?_, ?_, ?_, hfst ▸ checkKinds_functions hkinds, checkWildcards_ok hwild, checkSeeds_ok hseeds, declared, digest, hdecl, fun t ht hin => ?_⟩
   · obtain ⟨h1, h2⟩ := List.mem_filter.1 hn
     simp only [Bool.and_eq_true] at h2
     exact ⟨h1, h2.1⟩
@@ -534,12 +536,14 @@ theorem viewStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved
   · split at h
     · cases h
     · split at h
-      · rename_i c
-        obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
-        refine ⟨e1, e2, e3, ?_, e5⟩
-        rw [e4]
-        exact .view (snap := false) hq hv hi ⟨texts, c, hc, Script.read_gives h1, rfl⟩
       · cases h
+      · split at h
+        · rename_i c
+          obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
+          refine ⟨e1, e2, e3, ?_, e5⟩
+          rw [e4]
+          exact .view (snap := false) hq hv hi ⟨texts, c, hc, Script.read_gives h1, rfl⟩
+        · cases h
 
 theorem operated_done {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table} {x : Mentioned} {ns outs notes ex d cols ex'}
     (h : operated sha D moved tables x ns outs notes ex = .ok (.done d cols ex')) :
@@ -1435,6 +1439,30 @@ theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ Sch
     · assumption
   obtain ⟨h1, h2⟩ := nameFault_none hf
   exact ⟨fun c hc => h1 _ (List.mem_map_of_mem hc), by simpa [List.map_map, Function.comp_def] using h2⟩
+
+/-- 題名: 変換が渡されたとき、ジョブの後にも残る関数のそれぞれを、対象の依存閉包の中で定義するノードは、多くても 1 つである
+
+関数の名前は、大文字と小文字を区別せずに比べる。定義は、ノードの送る文字列から見つける（`RawNode.defines`）。
+
+述べていないこと: 見つけた定義に漏れが無いこと（スクリプトが定義した関数については `checkScopes_functions` が述べる）。閉包の外の処理が、同じ関数を定義しないこと。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `tr` — 対象と、その依存閉包
+* `nodes` — 依存閉包のノード
+* `n`、`m` — 違う場所にある 2 つのノード
+* `f`、`g` — それぞれが定義する関数の名前。例: `p.d.f` -/
+theorem step_functions : ∃ rep tr, i.reading.report = some rep ∧ rep.target = some tr ∧
+    ∃ nodes : List RawNode, (∀ n ∈ nodes, n ∈ rep.reading.extraction.content.nodes) ∧ nodes.map (·.name) = tr.closure ∧
+      nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, f.toLower ≠ g.toLower := by
+  obtain ⟨f, _, _, hf, -⟩ := run_facts (step_done h)
+  refine ⟨_, _, hf.report, hf.target, f.static.sqls.map (·.1), fun n hn => ?_, by rw [List.map_map]; exact hf.names, hf.functions⟩
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hn
+  exact (hf.nodes x hx).1
 
 /-- 題名: 渡された変換のどのノードの列にも、テーブルを作る文の分割とクラスタ化の句が挙げる列が、どれも在る
 

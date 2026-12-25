@@ -348,7 +348,8 @@ theorem other_strategy_not_table (e : Json) (name : String) (hi : (configOf e).g
 
 /-- The sections of the manifest whose entries are carried as nodes of kind `other`.
 
-意味: マニフェストの節のうち、その要素を種別「その他」のノードとして運ぶものの名前の一覧。 -/
+意味: マニフェストの節のうち、その要素を種別「その他」のノードとして運ぶものの名前の一覧。`functions` の要素のうち、定義を SQL として読める
+もの（`functionText?`）は、「操作」として運ぶ。 -/
 def auxSections : List String :=
   ["exposures", "metrics", "semantic_models", "saved_queries", "unit_tests", "functions"]
 
@@ -374,6 +375,26 @@ def idMap (m : Json) : List (String × String) :=
   (entries m "nodes").map (fun kv => (idOf kv.2, nameOf "alias" kv.2)) ++
   (entries m "sources").map (fun kv => (idOf kv.2, sourceName names kv.2)) ++
   auxSections.flatMap fun sec => (entries m sec).map fun kv => (idOf kv.2, idOf kv.2)
+
+/-- The statement dbt sends for a function of the project written in SQL (`scalar_function_sql` of dbt-bigquery 1.12.5). dbt adds nothing for `volatility`; it warns that
+BigQuery has no such setting.
+
+意味: 節 `functions` の要素が、SQL で書いた、行ごとの値を返す関数であるとき、dbt がその関数を作るために送る文。ほかの言語の関数、集約関数、
+多重定義のある関数、フックのある関数では「なし」（本体を読まないので、呼び出しには契約が要る）。
+
+例: `` CREATE OR REPLACE FUNCTION `p`.`d`.`f` (x INT64) RETURNS INT64 AS (x + 1); `` -/
+def functionText? (e : Json) : Option String := do
+  let config := (e.get? "config").getD (.obj [])
+  let none? (j : Json) (k : String) : Bool := match j.get? k with
+    | none | some .null | some (.arr []) => true
+    | _ => false
+  if e.getStr? "language" != some "sql" || config.getStr? "type" != some "scalar" || config.getStr? "materialized" != some "function" ||
+    !none? e "overloads" || !none? config "pre-hook" || !none? config "post-hook" then none else
+  let relation ← e.getStr? "relation_name"
+  let returns ← (← e.get? "returns").getStr? "data_type"
+  let arguments ← (← (← e.get? "arguments").items?).mapM fun a => do pure ((← a.getStr? "name") ++ " " ++ (← a.getStr? "data_type"))
+  let code ← e.getStr? "compiled_code"
+  pure ("CREATE OR REPLACE FUNCTION " ++ relation ++ " (" ++ ", ".intercalate arguments ++ ")\nRETURNS " ++ returns ++ "\nAS\n(\n" ++ code ++ "\n);")
 
 /-- 意味: 要素の `depends_on.nodes` に書かれた識別名の一覧。 -/
 def dependsOn (e : Json) : List String :=
@@ -408,6 +429,8 @@ structure Context where
   views : List (String × List String)
   /-- 意味: テーブルを作るモデルと `snapshot` の、識別名と要素。 -/
   tables : List (String × Json)
+  /-- 意味: プロジェクトが定義する関数のうち、定義を SQL として読めるものの識別名（`functionText?`）。 -/
+  functions : List String
 
 /-- The dependencies of an entry behind its ephemeral models.
 
@@ -425,9 +448,9 @@ def throughEphemeral (ephemeral : List (String × List String)) : Nat → String
 
 /-- 意味: 要素の宣言された依存先の名前の一覧。`depends_on.nodes` の識別名を、一時的なモデルはその依存先に
 置き換えてから、対応表で名前に直したもの。対応表に無い識別名は、そのまま残す（どこにも無い依存先として、
-受け付けられない）。プロジェクトが定義する関数は除く。関数はテーブルを作らず、その呼び出しは、宣言された契約が無ければ変換が断る。 -/
+受け付けられない）。プロジェクトが定義する関数のうち、定義を SQL として読めないものは除く。その呼び出しは、宣言された契約が無ければ変換が断る。 -/
 def depsOf (ctx : Context) (e : Json) : List String :=
-  (((dependsOn e).flatMap (throughEphemeral ctx.ephemeral (ctx.ephemeral.length + 1))).filter (!·.startsWith "function.")).eraseDups.map
+  (((dependsOn e).flatMap (throughEphemeral ctx.ephemeral (ctx.ephemeral.length + 1))).filter fun d => !d.startsWith "function." || ctx.functions.contains d).eraseDups.map
     fun id => (ctx.names.lookup id).getD id
 
 /-! ## The tables of keys -/
@@ -490,8 +513,8 @@ def nodeFields : List Field :=
     { key := "version", cls := .noEffect, record := true }, { key := "latest_version", cls := .noEffect, record := true },
     { key := "deprecation_date", cls := .noEffect, record := true },
     { key := "functions", cls := .premise [.arr []]
-        "the SQL calls functions that the project defines; their definitions are not read: confirm that they are there when the model runs and are what the contracts declared for them say"
-      why := "the SQL calls functions that the project defines; a call is converted under an external contract only" },
+        "the SQL calls functions that the project defines; confirm that they were built from this state of the project before the model runs (`dbt build` builds them, `dbt run` does not), and, where a contract is declared for one, that it is what the contract says"
+      why := "the SQL calls functions that the project defines; a call is converted by the definition, where it is written in SQL, and otherwise under an external contract only" },
     -- The same as in `config`.
     { key := "tags", cls := .noEffect, record := true }, { key := "meta", cls := .noEffect, record := true },
     { key := "group", cls := .noEffect, record := true }, { key := "docs", cls := .noEffect, record := true },
@@ -2004,11 +2027,23 @@ theorem program_key_unsupported (ctx : Context) (inc fr : Option Json) (e : Json
     rw [hdef defaults hcls] at hany
     cases hany
 
+/-- 意味: 関数の定義が、ほかのコンパイル結果で違うこと。 -/
+def functionVaries (other : Option Json) (e : Json) : Bool :=
+  other.any fun m => (entries m "functions").any fun kv => idOf kv.2 == idOf e && functionText? kv.2 != functionText? e
+
 /-- 意味: 補助の節（`exposures`、`unit_tests` など）の要素から読み取ったノード。名前（識別名）と
-依存先だけを持ち、種別は「その他（節の名前）」。 -/
-def auxNode (ctx : Context) (sec : String) (e : Json) : RawNode :=
-  { name := idOf e, kind := .other sec, aliases := [], declaredDeps := depsOf ctx e
-    compiledSql := none }
+依存先だけを持ち、種別は「その他（節の名前）」。定義を SQL として読める関数は、それを作る文を送る「操作」とする。 -/
+def auxNode (ctx : Context) (inc fr : Option Json) (sec : String) (e : Json) : RawNode :=
+  let n : RawNode := { name := idOf e, kind := .other sec, aliases := [], declaredDeps := depsOf ctx e, compiledSql := none }
+  if sec = "functions" then
+    match functionText? e with
+    | some text =>
+      { n with
+        kind := .operation, compiledSql := some text, runs := Runs.always [[.sql .operation text]]
+        declaredUnsupported := if functionVaries inc e || functionVaries fr e then
+          [("function", "the definition of the function is not the same in the compile results")] else [] }
+    | none => n
+  else n
 
 /-! ### Snapshots -/
 
@@ -2392,13 +2427,14 @@ def contextOf (m : Json) : Context :=
       if names.contains (nameOf "identifier" kv.2) then none
       else (kv.2.getStr? "relation_name").map (·, nameOf "identifier" kv.2)
     views := ((entries m "nodes").filter fun kv => kindOf kv.2 == .view).map fun kv => (idOf kv.2, dependsOn kv.2)
-    tables := ((entries m "nodes").filter fun kv => !isSeed kv.2 && kindOf kv.2 != .view).map fun kv => (idOf kv.2, kv.2) }
+    tables := ((entries m "nodes").filter fun kv => !isSeed kv.2 && kindOf kv.2 != .view).map fun kv => (idOf kv.2, kv.2)
+    functions := ((entries m "functions").filter fun kv => (functionText? kv.2).isSome).map fun kv => idOf kv.2 }
 
 /-- 意味: マニフェストから読み取ったノードの一覧。シードを除く `nodes` の要素、補助の節の要素の順。シードは入力テーブルである（`sources`）。 -/
 def nodes (m : Json) (inc fr : Option Json) : List RawNode :=
   let ctx := contextOf m
   ((entries m "nodes").filter fun kv => !isSeed kv.2).map (fun kv => programAt ctx inc fr kv.2 (entryNode ctx inc fr kv.2)) ++
-    auxSections.flatMap fun sec => (entries m sec).map fun kv => auxNode ctx sec kv.2
+    auxSections.flatMap fun sec => (entries m sec).map fun kv => auxNode ctx inc fr sec kv.2
 
 /-- 意味: マニフェストから読み取った入力テーブルの名前の一覧。宣言されたソース（`sourceName`）と、シード。 -/
 def sources (m : Json) : List String :=
@@ -3404,8 +3440,7 @@ theorem flag_dependence_warned (c : Compiled) (i f : Option Compiled) (m : Json)
 Together with `node_read` and `seed_read`: no entry of the sections the rules read is dropped.
 
 **作成の状態のマニフェストの補助の節（`exposures`、`unit_tests` など）のどの要素についても、
-読み取り結果に、その識別名と宣言された依存先を持つノードがあり（種別は「その他」で、対応している
-ノードになることはない）、`sources` のどの要素の名前（`sourceName`）も、宣言されたソースにある。** `node_read` と
+読み取り結果に、その識別名と宣言された依存先を持つノードがあり（種別は「その他」。定義を SQL として読める関数だけは「操作」）、`sources` のどの要素の名前（`sourceName`）も、宣言されたソースにある。** `node_read` と
 `seed_read` を合わせて、規則が読む節のどの要素も落とさない。これら以外の節（規則が知らない最上位のキー）がある
 マニフェストは、成果物の全体が対応範囲の外になる。
 
@@ -3420,15 +3455,25 @@ Together with `node_read` and `seed_read`: no entry of the sections the rules re
 theorem entries_read (c : Compiled) (i f : Option Compiled) (m : Json)
     (hm : c.manifest = some m) :
     (∀ sec ∈ auxSections, ∀ kv ∈ entries m sec, ∃ n ∈ (read c i f).extraction.content.nodes,
-      n.name = idOf kv.2 ∧ n.kind = .other sec ∧ n.declaredDeps = depsOf (contextOf m) kv.2) ∧
+      n.name = idOf kv.2 ∧ (n.kind = .other sec ∨ sec = "functions" ∧ (functionText? kv.2).isSome ∧ n.kind = .operation) ∧ n.declaredDeps = depsOf (contextOf m) kv.2) ∧
     ∀ kv ∈ entries m "sources",
       sourceName (nodeNames m) kv.2 ∈ (read c i f).extraction.content.sources := by
-  refine ⟨fun sec hsec kv hkv => ⟨auxNode (contextOf m) sec kv.2, ?_, rfl, rfl, rfl⟩,
+  refine ⟨fun sec hsec kv hkv => ⟨auxNode (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) sec kv.2, ?_, ?_, ?_, ?_⟩,
     fun kv hkv => ?_⟩
   · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest))
     rw [hm]
     exact List.mem_append_right _
       (List.mem_flatMap.2 ⟨sec, hsec, List.mem_map.2 ⟨kv, hkv, rfl⟩⟩)
+  · unfold auxNode; dsimp only; repeat' split
+    all_goals rfl
+  · unfold auxNode; dsimp only
+    split
+    · split
+      · next hs _ _ ht => exact .inr ⟨hs, by rw [ht]; rfl, rfl⟩
+      · exact .inl rfl
+    · exact .inl rfl
+  · unfold auxNode; dsimp only; repeat' split
+    all_goals rfl
   · show _ ∈ sources (c.manifest.getD (.obj []))
     rw [hm]
     exact List.mem_append_left _ (List.mem_map.2 ⟨kv, hkv, rfl⟩)

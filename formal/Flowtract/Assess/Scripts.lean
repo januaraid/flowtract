@@ -255,13 +255,13 @@ theorem viewStep_keeps (h : viewStep sha desk D moved tables x start = .ok (.don
   · cases h
   · split at h
     · cases h
-    · rename_i hf
-      split at h
-      · refine bind_ok_iff.2 ⟨texts, h1, bind_ok_iff.2 ⟨_, read_more h2 hk, ?_⟩⟩
-        dsimp only
-        rw [ite_eq_right hf]
-        exact scripted_within [(D, D', _)] (one_part hw _) hm _ h
+    · split at h
       · cases h
+      · split at h
+        · refine bind_ok_iff.2 ⟨texts, h1, bind_ok_iff.2 ⟨_, read_more h2 hk, ?_⟩⟩
+          simp only [*]
+          exact scripted_within [(D, D', _)] (one_part hw _) hm _ h
+        · cases h
 
 /-- 題名: 読み終えたスクリプトのノードは、答えと宣言が増えても、同じ結果になる
 

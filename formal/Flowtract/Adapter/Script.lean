@@ -71,6 +71,8 @@ inductive Role where
   | declaration
   /-- 意味: 操作のノードの SQL。 -/
   | operation
+  /-- 意味: ノードが呼ぶ、残る関数を定義する、別の操作の SQL。ノードが送るものではなく、読むために前に置く（`Adapter.Library`）。 -/
+  | library
   deriving DecidableEq, Repr
 
 /-- 意味: 役割を、報告のために文字にしたもの。 -/
@@ -80,6 +82,7 @@ def Role.name : Role → String
   | .header => "header"
   | .declaration => "declaration"
   | .operation => "operation"
+  | .library => "library"
 
 /-- One text sent to the engine.
 

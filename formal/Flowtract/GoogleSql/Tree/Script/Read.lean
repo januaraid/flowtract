@@ -122,7 +122,7 @@ structure ScopeVar where
 * `tables` — いま有る、文が書いてよいテーブル。最初は、対象が既にあるときの対象だけ
 * `dropped` — スクリプトが消したテーブル
 * `vars` — いまのジョブの変数
-* `funs` — いまのジョブの、スクリプトが作った関数
+* `funs` — スクリプトが作った関数のうち、いま使えるもの。一時的な関数は、作ったジョブの中だけ
 * `functions` — ここまでのすべてのジョブで、スクリプトが作った関数の名前
 * `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
 * `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など
@@ -143,11 +143,11 @@ structure Scope where
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
   { target, tables := (existing.map fun x => { x with name := target, made := false }).toList }
 
-/-- 意味: 次のジョブの前に見えるもの。変数と関数と一時テーブルはジョブとともに終わり、ほかのテーブルは残る。一時テーブルは、名前の部分が
+/-- 意味: 次のジョブの前に見えるもの。変数と一時的な関数と一時テーブルはジョブとともに終わり、ほかのテーブルと関数は残る。一時テーブルは、名前の部分が
 1 つだけのテーブルである（`Scope.createOf`）。 -/
 def Scope.nextJob (s : Scope) : Scope :=
   let stays (t : ScopeTable) : Bool := t.name == s.target || (Analyzer.nameParts? t.name).isSome
-  { s with vars := [], funs := [], job := s.job + 1, tables := s.tables.filter stays,
+  { s with vars := [], funs := s.funs.filter fun f => (lastingParts? f.name).isSome, job := s.job + 1, tables := s.tables.filter stays,
            ended := s.ended ++ (s.tables.filter fun t => !stays t).map (·.name) }
 
 /-- 意味: 制限のある列の名前と、その制限。列の順。 -/
@@ -224,9 +224,9 @@ def addField (f : String) (vs : List Val) : List (String × List Val) → List (
   | [] => if vs.isEmpty then [] else [(f, vs)]
   | (g, ws) :: rest => if g = f then (g, ws ++ vs) :: rest else (g, ws) :: addField f vs rest
 
-/-- 意味: カタログの、`path` の中のカタログに、テーブルを加える。無いカタログは作る。 -/
-def catalogWith (table : Msg) : (path : List String) → Msg → Msg
-  | [], .mk t fs => .mk t (addField "table" [.msg table] fs)
+/-- 意味: カタログの、`path` の中のカタログの項目 `field` に、`entry` を加える。無いカタログは作る。 -/
+def catalogWith (field : String) (entry : Msg) : (path : List String) → Msg → Msg
+  | [], .mk t fs => .mk t (addField field [.msg entry] fs)
   | p :: ps, .mk t fs =>
     let subs := ((Msg.mk t fs).get? "catalog").getD []
     let here (v : Val) : Bool := match v with
@@ -234,9 +234,9 @@ def catalogWith (table : Msg) : (path : List String) → Msg → Msg
       | _ => false
     if subs.any here then
       .mk t (fs.map fun (f, vs) => if f = "catalog" then (f, vs.map fun v => match v with
-        | .msg c => if here (.msg c) then .msg (catalogWith table ps c) else v
+        | .msg c => if here (.msg c) then .msg (catalogWith field entry ps c) else v
         | _ => v) else (f, vs))
-    else .mk t (addField "catalog" [.msg (catalogWith table ps (.mk "googlesql.SimpleCatalogProto" [("name", [.str p])]))] fs)
+    else .mk t (addField "catalog" [.msg (catalogWith field entry ps (.mk "googlesql.SimpleCatalogProto" [("name", [.str p])]))] fs)
 
 /-- A table for the catalog, named `inCatalog` there. -/
 def ScopeTable.msg (t : ScopeTable) (inCatalog : String) : Msg :=
@@ -250,12 +250,16 @@ def ScopeTable.msg (t : ScopeTable) (inCatalog : String) : Msg :=
 def ScopeVar.msg (v : ScopeVar) : Msg :=
   .mk "googlesql.SimpleConstantProto" [("name_path", [.str v.name]), ("type", [.msg (ty.write v.type)])]
 
-/-- 意味: カタログに、見えるテーブルと変数と関数を加える。名前が 3 つの部分から成るテーブルは、`Analyzer.catalog` と同じ 2 つの書き方で引ける。 -/
+/-- 意味: カタログに、見えるテーブルと変数と関数を加える。名前が 3 つの部分から成るテーブルと関数は、`Analyzer.catalog` と同じ 2 つの書き方で引ける。 -/
 def Scope.catalog (s : Scope) (cat : Msg) : Msg :=
   let cat := s.tables.foldl (fun c t =>
-    let c := catalogWith (t.msg t.name) [] c
+    let c := catalogWith "table" (t.msg t.name) [] c
     match Analyzer.nameParts? t.name with
-    | some (p, d, n) => catalogWith (t.msg n) [p, d] c
+    | some (p, d, n) => catalogWith "table" (t.msg n) [p, d] c
+    | none => c) cat
+  let cat := s.funs.foldl (fun c f =>
+    match lastingParts? f.name with
+    | some (p, d, n) => catalogWith "custom_function" (f.msg n (routineGroup p d)) [p, d] c
     | none => c) cat
   match cat with
   | .mk t fs => .mk t (addField "custom_function" (s.funs.map fun f => .msg f.msg) (addField "constant" (s.vars.map fun v => .msg v.msg) fs))
@@ -1125,15 +1129,44 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
       else if !scan.only (· != name) then notCovered "CREATE TABLE" ("reads the table " ++ name ++ " that it replaces, with NOT NULL, a length or a precision") "another table"
       else .ok (before ++ [.empty name mode temp cols, .dml ⟨name, cols, limits⟩ (.insert [(scan, (out.zip limits).map fun (o, l) => l.rounded o.2.type (.col o.2 false))])], after)
 
-/-- 意味: CREATE TEMP FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
+/-- 意味: 関数を定義する文が、本体を読めない理由。無ければ「なし」。 -/
+def opaqueFunction? (language : String) (signature : Msg) (body : Option Kept) : Option (String × String) :=
+  if language ≠ "SQL" then some ("the language " ++ language, "SQL")
+  else if !((signature.get? "argument").getD []).all (fun
+    | .msg a => match a.get? "kind", oneMsg a "type" with
+      | some [.enum "ARG_KIND_EXPR_FIXED"], some _ => true
+      | _, _ => false
+    | _ => false) then some ("a parameter without a type", "parameters with a type")
+  else match body with
+    | none => some ("no resolved body", "a body whose type is known")
+    | some e => if queryFree e.msg then none else some ("a query or a variable in the body", "an expression of the parameters")
+
+/-- **CREATE FUNCTION.** A temporary function lives as long as the job. A function that stays (`CREATE OR REPLACE FUNCTION p.d.f`) is seen by the later jobs too, and by other
+nodes, before whose statements this one is put (`Adapter.linkFunctions`). If the body of such a function cannot be read, the statement is passed over, because it changes no
+row: a call then needs an external contract. A temporary function has none, so its statement is refused.
+
+`CREATE FUNCTION` without `OR REPLACE` fails when the function is there, so at every run but the first; with `IF NOT EXISTS` the function may be an older one.
+
+意味: CREATE FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
 def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) := do
   let ((_, path, scope, mode), _, type, names, signature, _, language, _, body, _) := f
   let name := pathName path
-  if scope ≠ "CREATE_TEMP" then notCovered "CREATE FUNCTION" "a function that stays after the script" "CREATE TEMP FUNCTION"
+  let lasting := scope != "CREATE_TEMP"
+  if lasting && (scope != "CREATE_DEFAULT_SCOPE" || (lastingParts? name).isNone) then
+    notCovered "CREATE FUNCTION" ("the function " ++ name) "CREATE TEMP FUNCTION, or a function named project.dataset.name"
+  if !lasting && (lastingParts? name).isSome then notCovered "CREATE TEMP FUNCTION" ("the name " ++ name) "a name without a project and a dataset"
+  if lasting && mode != "CREATE_OR_REPLACE" then
+    notCovered "CREATE FUNCTION" ("the function " ++ name ++ ", which stays after the script, without OR REPLACE") "CREATE OR REPLACE FUNCTION, so that every run leaves this definition"
   if mode = "CREATE_IF_NOT_EXISTS" then notCovered "CREATE FUNCTION" "IF NOT EXISTS" "CREATE TEMP FUNCTION and CREATE OR REPLACE TEMP FUNCTION"
+  -- A function read before may call the one that is replaced; its body was put together with the old one.
+  if lasting && s.functions.any (sameName · name) then
+    notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
   -- BigQuery tells names apart by letter case, the catalog of the analyzer does not, so it cannot hold both functions
   if s.funs.any (fun g => sameName g.name name && (g.name != name || mode != "CREATE_OR_REPLACE")) then
     notCovered "CREATE FUNCTION" ("a second function " ++ name) "names that differ in more than letter case; CREATE OR REPLACE replaces a function of exactly the same name"
+  if let (true, some why) := (lasting, opaqueFunction? language signature.msg body) then
+    return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
+                         notes := s.notes ++ ["CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why.1 ++ "), not rows or columns. Confirm outside that the statement succeeds."] })
   if language ≠ "SQL" then
     notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL; what other code does can be declared for a function project.dataset.name only"
   let types ← mapV (fun

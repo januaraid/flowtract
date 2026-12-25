@@ -480,13 +480,17 @@ theorem queryOnly_contract {n : RawNode} (h : queryOnly n = true) : n.contract =
 def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)
 
 /-- Step 5: a logical or materialized view that is declared like a table that is written is outside the supported range. Whether the SQL sent before and
-after its query can be passed over is judged when the statements are read (`viewStep`). -/
+after its query can be passed over is judged when the statements are read (`viewStep`). A function that stays and that two nodes define is refused too. -/
 def checkKinds (nodes : List RawNode) : M Unit :=
   match nodes.find? fun n => n.kind.computed && !plainView n with
   | some n =>
     stopUnsupported n.name "declaration on a view"
       "the artifact declares an update, or a column that is NOT NULL, for a view or a materialized view, into which no rows are written; this is not supported"
-  | none => .ok ()
+  | none =>
+    match Adapter.functionClash? nodes with
+    | some (f, a, b) =>
+      stopUnsupported b "CREATE FUNCTION" ("the function " ++ f ++ " is defined by " ++ a ++ " and by " ++ b ++ " (letter case ignored): which definition a call finds depends on the order of the run; define it in one place")
+    | none => .ok ()
 
 /-- `Schema.typeOfName`, with the other names GoogleSQL has for INT64, NUMERIC and BIGNUMERIC, which people write in a dbt project.
 
@@ -710,6 +714,20 @@ theorem checkKinds_ok {nodes : List RawNode}
   · rename_i hf
     intro n hn hv
     simpa [hv] using List.find?_eq_none.1 hf n hn
+
+/-- 題名: 変換する依存閉包では、残る関数のそれぞれを定義するノードは、多くても 1 つである
+
+変数:
+* `nodes` — 依存閉包のノード -/
+theorem checkKinds_functions {nodes : List RawNode} (h : checkKinds nodes = .ok ()) :
+    nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, f.toLower ≠ g.toLower := by
+  unfold checkKinds at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · rename_i hf
+      exact Adapter.functionClash_none hf
 
 theorem roundA_ok {ds : Descriptors} {responses : List Response}
     {sqls : List (RawNode × String)} {asked : List Request} {mentioned : List Mentioned}

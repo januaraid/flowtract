@@ -573,8 +573,11 @@ theorem refuses_items (t : Desk) (j : Nat) : ∀ (its : List GoogleSql.Tree.Scri
     refine refuses_bind ?_ fun r => refuses_bind (refuses_answerOf _ _ _ _) fun a => ?_
     · unfold Desk.statement
       split
-      · exact refuses_encode _ _ _ _
-      · exact refuses_ask _ _
+      · exact refuses_unsupported _ _ _
+      · exact refuses_unsupported _ _ _
+      · split
+        · exact refuses_encode _ _ _ _
+        · exact refuses_ask _ _
     · split
       · split
         · exact refuses_ok _
@@ -634,22 +637,14 @@ theorem refuses_viewStep (sha : ByteArray → String) (desk : String → Desk) (
     (x : Mentioned) (start : GoogleSql.Tree.Names) : Refuses k (viewStep sha desk D moved ts x start) := by
   unfold viewStep
   refine refuses_bind (refuses_jobsOf _ _ _) fun _ => refuses_bind (refuses_read _ _ _) fun _ => ?_
-  split
-  · exact refuses_ok _
-  · split
-    · exact refuses_unsupported _ _ _
-    · split
-      · exact refuses_scripted _ _ _ _ _ _ _ _
-      · exact refuses_unsupported _ _ _
+  repeat' split
+  all_goals first | exact refuses_ok _ | exact refuses_unsupported _ _ _ | exact refuses_scripted _ _ _ _ _ _ _ _
 
 theorem refuses_checkScopes (n : RawNode) (ts : List Schema.Table) (own : Option GoogleSql.Tree.ScopeTable) (ss : List GoogleSql.Tree.Scope) :
     Refuses k (checkScopes n ts own ss) := by
   unfold checkScopes
-  split
-  · exact refuses_unsupported _ _ _
-  · split
-    · exact refuses_unsupported _ _ _
-    · exact refuses_ok _
+  repeat' split
+  all_goals first | exact refuses_unsupported _ _ _ | exact refuses_ok _
 
 theorem refuses_operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Mentioned) (ns outs notes ex) :
     Refuses k (operated sha D moved ts x ns outs notes ex) := by
