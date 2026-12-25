@@ -709,7 +709,12 @@ theorem verified_schemas (i : Input) (L : Project) (hf : FactsHold i L) (h : Cli
 /-- 題名: 変換が渡したものは、検証が最初に確かめ直すことを、いつも満たす
 
 **What the conversion delivers is never refused as something it would not deliver** (`deliverable`), whatever the project declares. The verification reads the
-declarations again; `hd` says that it read what the conversion was given, which is compared by digest.
+declarations again; `hd` says that it read what the conversion was given.
+
+**`hd` is not proved of the program.** The program compares the SHA-256 of the documents written from the two lists (`Schema.toJson`, `Json.render`). That
+equal digests mean equal documents is the assumption about SHA-256; that equal documents mean equal declarations is proved nowhere. If it failed, this
+check could refuse a right translation (exit code 5). It could establish nothing wrongly: the schemas of an established verification are compared with
+the constant of the project itself (`verified_schemas`).
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装

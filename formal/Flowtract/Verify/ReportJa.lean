@@ -503,11 +503,11 @@ def wildcardJa : String :=
 
 /-- 意味: 行が期限で消えるテーブルについての文。 -/
 def expiryEn : String :=
-  " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read."
+  " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read. Where this table is declared without an expiration, or with a narrower one, the expiration is that of another declaration of the same rows: a wildcard table that stands for this table, or a table that this wildcard table stands for."
 
 /-- 意味: `expiryEn` の日本語。 -/
 def expiryJa : String :=
-  "この表の行は、期限で消える。BigQuery は、古いパーティションの行を、名前が * で終わるなら名前の合う古い表も、いつとは分からない時点で消す。形式モデルは、表のどの行が消えていることも許し、消えている行は、表を読む場所ごとに違ってよい。日数については何も仮定していない。名前が * で終わるなら、どの読み取りの時点にも、名前の合う表が少なくとも 1 つ有ることを確認する。"
+  "この表の行は、期限で消える。BigQuery は、古いパーティションの行を、名前が * で終わるなら名前の合う古い表も、いつとは分からない時点で消す。形式モデルは、表のどの行が消えていることも許し、消えている行は、表を読む場所ごとに違ってよい。日数については何も仮定していない。名前が * で終わるなら、どの読み取りの時点にも、名前の合う表が少なくとも 1 つ有ることを確認する。この表の宣言に期限が無いか、もっと狭い期限が書かれているなら、期限は、同じ行についての別の宣言のものである。別の宣言とは、この表を含むワイルドカードテーブルか、このワイルドカードテーブルが含む表である。"
 
 /-- 意味: 分割の列と期限の分かっているテーブルについての文。入るのは、分割の列、単位、期限のミリ秒の数。 -/
 def agingEn : List String :=

@@ -679,7 +679,7 @@ COUNT の結果が INT64 に収まることのように、実行環境から来�
 
 1. **データ**: 型 `Flowtract.Verify.Counterexample` の定数。欄は次のとおり。
    - `inputs`: 宣言した外部入力テーブルごとの行。行は、値のモデルの列の値を、宣言の順に、**過不足なく**並べたものである。
-     `Value.int 7`、`Value.int (-3)`、`Value.bool true`、`Value.str "a"`、NULL は `none` と書く。
+     `Value.int 7`、`Value.int (-3)`、`Value.bool true`、`Value.str "a"`、NULL は `none` と書く。ほかの型は、`some (.date 0)`、`some (.float (.ofBits 0))`（64 ビットの並びを数で）、`some (.bytes [1, 2])` のように書く。列ごとの見本は、作業パッケージにある。
      内容を保つテーブル（増分更新）が実行の前から在る場合は、**その前の内容も `inputs` に書く**（行が無くても `("mart.sales", [])` と書く）。書かなければ、そのテーブルがまだ無い、初回の作成の反例になる。
    - `refresh`: 全件更新を求めるノードの名前。プロジェクトが全件更新を許しているノードだけを書ける。
    - `shown`: 実行が示すもの。成功なら `.success [行…]` で対象テーブルの行、実行時エラーなら `.failure <エラーの種類>`。

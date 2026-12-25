@@ -215,6 +215,7 @@ reading_phrase fdFound (p : String → Bool) (f : String → String) (es : List 
 reading_names Flowtract.Translate.step_metadata_once : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "t" => "情報の入力テーブル", "n" => "一つ目のノード", "m" => "もう一つのノード"
 reading_names Flowtract.Adapter.Dbt.expiry_carried : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "識別名つきの要素", "n" => "読み取ったノード", "s" => "対応外の種別の名前"
 reading_names Flowtract.Adapter.Dataform.expiry_carried : "j" => "文書", "t" => "テーブルの要素", "n" => "読み取ったノード"
+reading_names Flowtract.Translate.aged_lost : "ages" => "期限のある宣言", "t" => "入力テーブル", "cols" => "列の並び", "now" => "文の始まり", "rows" => "行の並び", "left" => "残った行"
 reading_names Flowtract.Translate.step_inputs_declared : "sha" => "ハッシュの計算", "i" => "渡された入力", "format" => "出力の形式", "toFile" => "ファイル出力", "d" => "渡された変換", "declared" => "宣言の一覧", "t" => "入力テーブル"
 reading_names Flowtract.Adapter.Dataform.resting_expiry_refused : "j" => "文書", "t" => "テーブルの要素", "n" => "読み取ったノード", "x" => "理由"
 reading_names Flowtract.Translate.step_ages : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "メッセージの型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "snap" => "読んだ結果の写し取り", "tables" => "依存先テーブル", "moved" => "更新されたノードの一覧", "t" => "依存先テーブルの一つ"
