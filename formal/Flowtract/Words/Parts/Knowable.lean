@@ -50,6 +50,8 @@ reading_phrase knAssumed (d : Translate.Done) : "{d}のスクリプトが、引�
 reading_phrase knKinds (d : Translate.Done) : "{d}のスクリプトが読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた種類の並び" := d.kinds
 reading_phrase knKindOf (ns : List Adapter.RawNode) (ds : List Translate.Done) (s : String) : "プロジェクトのノード{ns}と、変換したノード{ds}から分かる、{s}の種類（テーブル、ビュー、マテリアライズドビュー）" note "分からなければ値なし。" := Translate.kindOf? ns ds s
 reading_phrase knKindFault (ns : List Adapter.RawNode) (ds : List Translate.Done) : "ノード{ds}のどれかが、対象を、プロジェクトのノード{ns}から分かる種類と違う種類で呼ぶ GRANT か ALTER を持つときの、断る理由" note "無ければ値なし。" := Translate.kindFault? ns ds
+reading_phrase knRounds (n : Adapter.RawNode) : "{n}のテーブルに、設定が既定の丸め方を付けるかどうか" := n.rounds
+reading_phrase knRoundsFault (ds : List Translate.Done) : "ノード{ds}のどれかが、設定が既定の丸め方を付けるテーブルに、桁数の指定のある列を加えるときの、断る理由" note "無ければ値なし。" := Translate.roundsFault? ds
 reading_phrase knLeaves (d : Translate.Done) : "{d}のスクリプトの後に見えるテーブルと、その制限と既定の値の一覧" := d.leaves
 reading_phrase knMakes (d : Translate.Done) (s : String) : "{d}が、テーブル{s}を作るかどうか" := d.makes s
 reading_phrase knHandsOn (d : Translate.Done) (s : String) (w : Bool) : "{d}の作るテーブル{s}から、LIKE、COPY、CLONE で作るテーブルが引き継ぐもの（文が既定の丸め方を自分で書くか：{w}）" note "無いか、そのノードが作らないテーブルなら、値なし。" := d.handsOn s w
