@@ -350,4 +350,30 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   unfold crossFault? at hc
   exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx hk
 
+/-- 題名: 渡された変換では、契約が答えた関数と、契約の効果で置き換えた手続きは、既定のプロジェクトが何であっても、変換を作ったどのノードが定義するものとも違う
+
+述べていないこと: 本体を読めない関数。計算できない文字列の EXECUTE IMMEDIATE の中の呼び出し。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — 定義するノード
+* `g` — 定義される名前。例: `p.mart.load`
+* `p`、`q` — それぞれの文を実行するプロジェクト -/
+theorem step_answered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ g ∈ e.made, ∀ p q,
+        (∀ c ∈ f.contracts, ∀ e' ∈ done, c.callee ∈ e'.calls → GoogleSql.resolved p c.callee.fn ≠ GoogleSql.resolved q g) ∧
+        ∀ e' ∈ done, ∀ n ∈ e'.answered, GoogleSql.resolved p n ≠ GoogleSql.resolved q g := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he g hg p q => ?_⟩
+  obtain ⟨_, hc⟩ := hd.fits
+  unfold crossFault? at hc
+  exact contract_apart (Option.or_eq_none_iff.1 hc).2 he hg p q
+
 end Flowtract.Translate

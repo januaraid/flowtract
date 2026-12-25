@@ -466,6 +466,13 @@ def procedureTemplate : Template where
     ", which stays after the run. The calls in this script were read with the body written here. Confirm outside that no other processing changes the procedure during the run."]
   ja := ["スクリプトは、手続き ", " を作るか置き換え、それは実行の後も残る。このスクリプトの中の呼び出しは、ここに書かれた本体で読んだ。実行の間に、ほかの処理がこの手続きを変えないことを、外部で確認する。"]
 
+/-- 意味: 計算できない文字列の EXECUTE IMMEDIATE に契約が答えるときの前提（`Translate.textCallsNote`）。入るのは、パイプラインが作る関数と手続きの一覧。 -/
+def textCallsTemplate : Template where
+  en := ["The text of an EXECUTE IMMEDIATE that this node runs is not known, and a contract states what it does. The pipeline makes these functions and procedures itself: [",
+    "]. Confirm outside that the text calls none of them, or that the contract is right although it does."]
+  ja := ["このノードが実行する EXECUTE IMMEDIATE の文字列は分からず、することは契約が述べている。パイプラインは、次の関数と手続きを自分で作る：[",
+    "]。この文字列がそのどれも呼ばないこと、または、呼んでも契約のとおりであることを、外部で確認する。"]
+
 /-- 意味: 契約が宣言した、スクリプトの外の処理の効果についての前提（`GoogleSql.Tree.effectNote`）。入る名前は、処理、書かれるテーブル、値を受け取る変数。 -/
 def effectTemplate : Template where
   en := ["The outside processing ", " has only the effects that the contracts of the project declare for it, each under the name of a function of the project: it writes the tables [",
@@ -590,7 +597,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates ++
   [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate, takenTemplate, takenOwnTemplate,
-    historyTemplate, filterTemplate, rolesTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate, unreadTemplate ] ++ passedTemplates ++ contractTemplates
+    historyTemplate, filterTemplate, rolesTemplate, textTemplate, procedureTemplate, effectTemplate, textCallsTemplate, unnamedTemplate, unreadTemplate ] ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.

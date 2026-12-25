@@ -494,6 +494,7 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
             { done := { raw := x.node, sql := x.sql, tables
                         source := Translate.queryStage x.node.kind (Translate.reading p.moved a.plan (Translate.losing x.node tables a.stmt))
                         calls := a.plan.callees.eraseDups, reads, versions := Translate.versionsIn named, notes := a.notes ++ Translate.externalNotes x.node
+                        made := [], answered := []
                         plain := if Translate.rewrites x.node tables a.stmt then some a.plan else none }
               once := a.kept x.node tables p.moved, same := a.kept_same x.node tables p.moved } a.columns
             [⟨x.request.id, x.request.entry.name, digest sha (k.map (·.askedDigest)) x.request.payload, digest sha (k.map (·.answerDigest)) x.payload, []⟩, 
