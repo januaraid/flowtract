@@ -376,12 +376,11 @@ dbt では、関数を作るのは `dbt build` で、`dbt run` は作らない�
 - それ以外の手続きの `CALL` と、計算できない文字列の `EXECUTE IMMEDIATE` は、その**効果のすべて**を契約で宣言したときだけ扱う（`docs/external-contracts.md` 2.1 節）。
   宣言が無ければ、欠けている契約として断る（4）。
 
-**スクリプトの `IF` と `CASE`。** 条件しだいで実行されたりされなかったりする分岐には、`DECLARE`、変数 1 つの `SET`、`INSERT`、`UPDATE`、`MERGE`、`TRUNCATE`、`WHERE` のある `DELETE`、`RAISE`、入れ子の `IF` と `CASE` を書ける。
-分岐を通らなければ、テーブルの行は変わらない。`CREATE`、`DROP`、`EXECUTE IMMEDIATE`、契約で扱う `CALL` などと、条件や新しい値の中のサブクエリと外部の関数は断る（4）。
-
-`INSERT` と `MERGE` のソース（`FROM` のある `UPDATE` では、その表）を計算するときのエラーは、分岐を通らない実行でも起こりうるものとして扱う。BigQuery は通らない分岐の文を実行しないので、これは実際より厳しい。
-`IF n > 0 THEN INSERT … SELECT DIV(k, n) …; END IF` のように、`IF` だけがエラーを防いでいるときは、正常実行を証明できない。ソースの式を `SAFE_DIVIDE` などで守れば証明できる。このエラーだけに依る反例は、確認されない。
-ソースに、テーブル関数の呼び出し、`GROUP BY` の無い外部の集約関数、行をまとめるキーの無い `PIVOT`、定数でない `LIMIT` など、行が来ないときの結果が分からないものがあれば断る（4）。その問い合わせを、`IF` の前に一時テーブルに入れれば書ける。
+**スクリプトの `IF` と `CASE`。** 条件しだいで実行されたりされなかったりする分岐には、`DECLARE`、変数 1 つの `SET`、`INSERT`、`UPDATE`、`MERGE`、`DELETE`、`TRUNCATE`、`RAISE`、入れ子の `IF` と `CASE` を書ける。
+分岐を通らなければ、行を変える文はどの部分も計算されず、テーブルの行は変わらない。条件が NULL のときも、`ELSE` の側だけを通る。条件の計算が失敗すれば、実行が失敗する。
+だから、`IF n > 0 THEN INSERT … SELECT DIV(k, n) …; END IF` のように、`IF` でエラーを防ぐ書き方のままで、正常実行を証明できる。
+答えでは、分岐の中の文に `condition` が付く（`runsOnlyIfTrue`: 条件の値を持つテーブル、`otherwiseKeeps`: 実行しないときに残る、文の直前の内容）。どの条件のことかは、ノードの `conditions` が、スクリプトの中の番号で述べる。
+`CREATE`、`DROP`、`EXECUTE IMMEDIATE`、契約で扱う `CALL` などは断る（4）。
 
 **一方の分岐が必ず `RAISE` に行き着く** `IF` では、この制限が無い。正常に終わる実行では、もう一方の分岐だけが実行されるので、そちらには、`IF` の外と同じ文を書ける。条件がその分岐を選ぶことは、正常実行の証明の対象になる。
 
@@ -393,7 +392,7 @@ ELSE
 END IF;
 ```
 
-ソースのエラーを `IF` で防いでいるときは、`INSERT … SELECT … WHERE 条件` に変えても防げない。式そのものを守る。
+分岐の中の文を `INSERT … SELECT … WHERE 条件` に書き換えると、同じにはならない。`WHERE` が落とす行の上のエラーは、起こりうるものとして扱う。
 
 **スクリプトの繰り返し。** 回数がスクリプトに書かれている繰り返しを扱う。1 回ごとに文を並べて書くので、中にはどの文も書ける。
 
@@ -410,10 +409,11 @@ END IF;
   既定の値の `CURRENT_TIMESTAMP()` など、現在の時刻は、行を書く時に計算される。そこで、NULL ではないその型の値とだけ分かるものとし、同じ文の `CURRENT_TIMESTAMP()` と等しいとはしない。
   実行の前からあるテーブルでは、既定の値が作成の文のとおりであることが、外部で確認する前提になる。更新が既定の値を作成と違うものに変えるノードは断る（4）。
 - `CREATE OR REPLACE TABLE` で、スクリプトがそれまでに作ったテーブルを、分割やクラスタ化の違うテーブルに置き換える文は断る（4）。BigQuery は、分割の種類が違う置き換えを拒む。先に `DROP TABLE` を書く。
+  分割かクラスタ化に使われた列を、`ALTER TABLE` で消す文、名前を変える文、別の型にする文も断る（4）。
   実行の前からあるテーブルについては、分割とクラスタ化が同じであることが、外部で確認する前提になる。
-- `LIKE`、`COPY`、`CLONE` の文に書いた `default_rounding_mode` は、元のテーブルの設定に優先し、後から加える列に効く。`LIKE` と `CLONE` で `ROUND_HALF_EVEN` を書き、元に、桁数の指定があって丸め方の書かれていない列があれば断る（4）。
+- `LIKE`、`COPY`、`CLONE` の文に書いた `default_rounding_mode` は、元のテーブルの設定に優先し、後から加える列に効く。`CLONE` で `ROUND_HALF_EVEN` を書き、元に、桁数の指定があって丸め方の書かれていない列があれば断る（4）。
   Dataform のノードの `additionalOptions` に `default_rounding_mode` があるとき、そのテーブルに桁数の指定のある列を加える文と、そのテーブルの設定を引き継ぐ `LIKE`、`COPY`、`CLONE` も断る。
-- 読み飛ばす `GRANT` と `ALTER … SET OPTIONS` が、対象を、プロジェクトの作るものと違う種類で呼ぶなら断る（4）。たとえば、テーブルのノードへの `ALTER VIEW` である。種類が分からない対象では、種類が合うことが前提になる。
+- 読み飛ばす `GRANT` と `ALTER … SET OPTIONS` が、対象を、プロジェクトの作るものと違う種類で呼ぶなら断る（4）。たとえば、テーブルのノードへの `ALTER VIEW` である。種類が分からない対象では、種類が合うことが前提になる。対象の名前は `project.dataset.name` の形で書く。プロジェクトを省いた名前は、プロジェクトの作るものと比べられないので断る（4）。`DROP TABLE` でも同じである。
 - `ALTER TABLE` の `ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`ALTER COLUMN` の `DROP NOT NULL`・`SET DEFAULT`・`DROP DEFAULT`・`SET DATA TYPE`
   （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。文が成功することは、外部で確認する前提になる。
   増分更新が列を変えるときは、同じ変更を作成にも書く。更新の後の列は、作成の後の列と同じでなければならない。

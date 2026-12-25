@@ -141,8 +141,9 @@ theorem holdZone_noted {s : Scope} {q : Stmt} : Retains s.notes (s.holdZone q) :
   · exact retains_refuse
 
 /-- The scope of a CREATE TABLE before its columns are looked at. -/
-theorem begun_noted (s : Scope) (n : String) (os : List RawOption) :
-    s.notes ⊆ (if demandsFilter os then { s.fades n os with notes := (s.fades n os).notes ++ [filterNote n] } else s.fades n os).notes := by
+theorem began_noted (s : Scope) (n : String) (os : List RawOption) : s.notes ⊆ (s.began n os).notes := by
+  unfold Scope.began
+  dsimp only
   split
   · rw [fades_noted]; exact List.subset_append_left _ _
   · rw [fades_noted]; exact fun _ h => h
@@ -155,11 +156,11 @@ theorem createOf_noted {s : Scope} {c : RawTable} : Retains s.notes (s.createOf 
     | with_reducible exact retains_refuse
     | with_reducible exact retains_uncovered
     | with_reducible exact retains_refused
-    | with_reducible exact Retains.mono (begun_noted s _ _) inherited_noted
+    | with_reducible exact Retains.mono (began_noted s _ _) inherited_noted
     | with_reducible refine retains_ok ?_
     | assumption
-    | exact fun _ h => begun_noted s _ _ h
-    | exact fun _ h => List.mem_append_left _ (begun_noted s _ _ h)
+    | exact fun _ h => began_noted s _ _ h
+    | exact fun _ h => List.mem_append_left _ (began_noted s _ _ h)
     | with_reducible refine retains_ite ?_ ?_
     | with_reducible refine retains_next ?_ fun _ _ => ?_
     | with_reducible refine retains_bind fun _ _ => ?_
@@ -196,7 +197,7 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
 /-- The condition of a branch is written into the commands; what follows sees the same. -/
 theorem retains_gate {s s' : Scope} {gate : Option String} {cs : List Command} {ns : List String} (hn : ns ⊆ s'.notes) :
     Retains ns (match gate with
-      | some n => do .ok (← s.branch n cs, s')
+      | some n => do .ok ((← s.branch n cs).map Original.other, s')
       | none => .ok (cs.map Original.other, s') : V (List Original × Scope)) := by
   split
   · exact retains_bind fun _ _ => retains_ok hn
@@ -254,7 +255,8 @@ theorem alterOf_silent {s s' : Scope} {place : Option String} {name : String} {q
   · split at h
     · cases h; exact List.mem_append_right _ (List.mem_cons_self ..)
     · cases h
-  · dsimp only at h
+  · obtain ⟨_, -, h⟩ := bind_ok.1 h
+    dsimp only at h
     split at h
     · cases h
     · obtain ⟨_, -, h⟩ := bind_ok.1 h
@@ -410,10 +412,9 @@ theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
         · cases h2
           obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
           obtain ⟨os, -, h6⟩ := bind_ok.1 h4
-          obtain ⟨bs, -, h6⟩ := bind_ok.1 h6
           dsimp only at h6
           have e : y.2 = z.2 := by
-            cases h7 : s.rewritten z.2 os.2 os.1 bs.flatten with
+            cases h7 : s.rewritten z.2 os.2 os.1 z.1 with
             | false => rw [h7] at h6; cases h6
             | true =>
               rw [h7] at h6
@@ -468,25 +469,6 @@ theorem item_passed {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {
     · cases h1; rfl
   exact fun t ht => h2 (e ▸ ht)
 
-theorem gated_acts {o : Original} {os : List Original} (h : o.gated = .ok os) : os ≠ [] := by
-  unfold Original.gated at h
-  split at h
-  · dsimp only at h
-    split at h
-    · cases h
-    · cases h; exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)
-  · cases h; exact List.cons_ne_nil _ _
-
-theorem gated_silent {os : List Original} {bs : List (List Original)} (h : os.mapM Original.gated = .ok bs) (h0 : bs.flatten = []) : os = [] := by
-  cases os with
-  | nil => rfl
-  | cons o os =>
-    rw [List.mapM_cons] at h
-    obtain ⟨b, h1, h⟩ := bind_ok.1 h
-    obtain ⟨_, -, h⟩ := bind_ok.1 h
-    cases h
-    exact absurd (List.append_eq_nil_iff.1 h0).1 (gated_acts h1)
-
 theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (h0 : r.1 = []) :
     ∃ x, it.steps s m (it.raw env s) = .ok ([], x) := by
   unfold Script.Item.read at h
@@ -505,14 +487,13 @@ theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {
         · cases h2
           obtain ⟨⟨os, x⟩, h3, h4⟩ := bind_ok.1 h1
           obtain ⟨_, -, h6⟩ := bind_ok.1 h4
-          obtain ⟨bs, h5, h6⟩ := bind_ok.1 h6
           dsimp only at h6
           split at h6
           · cases h6
           split at h6
           · cases h6
           · cases h6
-            cases gated_silent h5 (List.map_eq_nil_iff.1 h0)
+            cases List.map_eq_nil_iff.1 h0
             exact ⟨x, h3⟩
 
 /-- **A statement of a script that gives no command defines a function, or is named among what has to be confirmed outside.**
@@ -546,10 +527,14 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   have e : cs = [] := by
     split at h1
     · obtain ⟨os, hb, h1⟩ := bind_ok.1 h1
-      cases h1
+      cases List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
       unfold Scope.branch at hb
       split at hb
-      · split at hb <;> cases hb
+      · split at hb
+        · cases hb
+        · split at hb
+          · exact List.map_eq_nil_iff.1 (Except.ok.inj hb)
+          · cases hb
       · cases hb
     · exact List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
   subst e

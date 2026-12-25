@@ -813,6 +813,17 @@ theorem interrupted_names_limit (k k' : Cli.LimitKind)
     (h : reasonJson (.interrupted k) = reasonJson (.interrupted k')) : k = k' := by
   cases k <;> cases k' <;> first | rfl | (simp [reasonJson] at h)
 
+/-- 題名: 使えない入力で終わる検証の、文の報告には、その理由が書かれている
+
+変数:
+* `i` — 検証の入力
+* `g` — 要件体系と証拠の出どころ
+* `d` — 入力が使えない理由 -/
+theorem input_reason_printed (i : Input) (g : Origin) (d : String) :
+    oneLine ("Reason: " ++ d) ∈ reportLines i g (.input (.artifact d)) := by
+  unfold reportLines
+  exact List.mem_map_of_mem (List.mem_append_left _ (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+
 /-- 題名: 文の報告は、信頼していることのどれもを、JSON の報告が全文を挙げる番号とともに題名で挙げ、ほかには見出しだけを書く
 
 題名が全文を言い尽くすことは、証明していない。全文は JSON の報告にある。

@@ -149,6 +149,20 @@ def caseWord (s : Json) : String :=
   | "absent" => (if refresh then "全件更新で作り直す" else "初回の作成") ++ "（実行の前に、このテーブルは無い）"
   | _ => (if refresh then "全件更新で作り直す" else "") ++ "（実行の前にこのテーブルが在ったかどうかの記録が無い）"
 
+/-- Whether the statements of a script that stand under a condition were run, where the result records it. -/
+def branchView (ct : Json) : H :=
+  let bs := J.l (J.get ct "branches") "conditions"
+  let word (b : Json) : String :=
+    let other := J.has b "otherSide"
+    "　スクリプトの条件 " ++ toString (J.n b "condition") ++ (if other then " の ELSE の側：" else "：") ++
+      if J.null? b "taken" then "実行がここまで進まなかった"
+      else if J.has b "taken" then (if other then "文を実行した（条件は FALSE か NULL）" else "文を実行した（条件は TRUE）")
+      else if other then "文を実行しなかった（条件が TRUE か、囲む分岐が選ばれなかった）" else "文を実行しなかった（条件が FALSE か NULL か、囲む分岐が選ばれなかった）"
+  when (J.some? (J.get ct "branches")) (h5 "スクリプトの分岐"
+    :: (if bs.isEmpty then [el .p ["どの分岐が選ばれたかは分かりません。"]] else
+      [el .p ["Flowtract がデータから計算したもので、カーネルが確認した事実ではありません。条件は、文を実行するかどうかを決める IF、ELSEIF、WHEN を、書かれた順に数えます。"] "meta",
+        el .ul (bs.map fun b => el .li [code (J.s b "node"), .text (word b)]) "plain"]))
+
 /-- The case of the run, and the moments and values of functions a counterexample assumes. -/
 def caseView (ct : Json) : H :=
   let times := J.l ct "times"
@@ -157,6 +171,7 @@ def caseView (ct : Json) : H :=
     ++ when (!times.isEmpty) [h5 "仮定した実行の開始時刻", el .ul (times.map fun d => el .li [code (J.s d "node"), .text (" " ++ J.s d "time")]) "plain"]
     ++ when (!values.isEmpty) [h5 "仮定した関数の値", el .p ["観測した値ではありません。Flowtract が値を定めていない関数について、分かっていることに合う値を仮定したものです。"],
       el .ul (values.map fun d => el .li [code (J.s d "text")]) "plain"]
+    ++ branchView ct
 
 /-- What the run did to the rows of the final table, where the result records it. -/
 def changeView (sr out : Json) : H :=

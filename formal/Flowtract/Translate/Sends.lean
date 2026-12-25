@@ -55,8 +55,8 @@ inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : 
 * `operation` — 操作の文の並び `cs`。`ws` は、自分の名前のほかに書くテーブル。残るのは `source` の挙げるもので、宣言した自分のテーブルと `ws` のうち、
   文が書いた最後の版が残っているもの（`GoogleSql.Tree.Names.kept`）である。期限で行が消えることは、ここでも書き加える（`operationCommands`）。 -/
 inductive Sends (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (source : GoogleSql.Tree.Stage) (b : GoogleSql.Core.Branch) : Work → Prop
-  | query {v s} : source = .single v s → Sends desk ages tables moved n source b (.query [⟨n.name, v, s⟩])
-  | cached {s} : source = .cached s → Sends desk ages tables moved n source b (.query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved⟩, ⟨n.name, true, s⟩])
+  | query {v s} : source = .single v s → Sends desk ages tables moved n source b (.query [⟨n.name, v, s, none⟩])
+  | cached {s} : source = .cached s → Sends desk ages tables moved n source b (.query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved, none⟩, ⟨n.name, true, s, none⟩])
   | script {w cs ms s} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s → ms.length = (w.commands (desk w.path) cs).length →
       GoogleSql.Tree.Script.together (w.commands (desk w.path) cs) ms = true →
       Sends desk ages tables moved n source b (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) cs) ms)

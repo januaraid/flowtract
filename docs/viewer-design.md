@@ -55,7 +55,7 @@ JavaScript で実装し直して「一致する義務」を負うことはしな
 | 仕事 | 担当 | 根拠 |
 |---|---|---|
 | 項から構造へ（`ofTm`）、量化と前提の列（`telescope`）、宣言の表示（`declView`） | Lean の定義を実行 | 定理（`toTm_ofTm`、`ofTm_injective`、`close_telescope`、`declView_faithful`、`declView_complete`） |
-| 参照の解決、推移的な依存、診断、差分、表示モデルの全体 | Lean の定義を実行 | 定理（`projectOf_library` ほか、`declView_faithful`、`diagnostics_complete`、`declChanges_complete`、`display_complete`、`Reach.reach_covers`） |
+| 参照の解決、何を内容まで示すか、診断、差分、表示モデルの全体 | Lean の定義を実行 | 定理（`projectOf_library` ほか、`declView_faithful`、`diagnostics_complete`、`declChanges_complete`、`display_complete`、`display_reached`、`view_through`） |
 | Lean の `Expr` から `Tm` への読み取り | 生成器（Lean、形式仕様の外） | 証明なし。宣言ごとに `Tm` から `Expr` を組み立て直して元と比べる往復検査。通らなければ、その宣言を表示できなかったものとして示す |
 | 表示モデルの直列化と読み取り、部品への分割 | 生成器と Rust | 証明なし。Rust は欠落や型の違いを補わず、拒否する |
 | ページの組み立て | Rust | 証明なし。`scripts/check_catalog.py` の機械検査（7 章） |
@@ -247,7 +247,7 @@ flowtract docs-site --catalogs <dir> --out <dir>
 ## 7. 確認のしかた
 
 **機械的に確認すること**: `python scripts/check_catalog.py <page.html> <catalogs dir> [<2 回目のページ>]`。
-部品が一覧どおりに存在し識別子が合うこと、要件の命題・目的の参照・推移的な依存が指すものがカタログにあること、ページに内蔵したデータが
+部品が一覧どおりに存在し識別子が合うこと、要件の命題・目的の参照・宣言の参照が指すものがカタログにあること、ページに内蔵したデータが
 カタログデータと一致すること（別の実装で展開して比べる）、ページが外から何も読み込まないこと、アプリケーションがマークアップの代入を
 使わず外部のアドレスを含まないこと、2 回の生成が同じバイト列になること。これらは検査であり、証明ではない。
 

@@ -566,13 +566,15 @@ assumptions (`libOf i.consts` in the product).
 定義はモデルのもの、ライブラリは `L` に実行が自分で置く前提を加えたもの、契約は変換が読み取ったデータ、カタログは宣言された入力
 テーブルのもの、依存グラフと実行設定は変換の結果のもの。 -/
 def checkers (i : Input) (L : Project) : Checkers :=
-  { kernel := fun g prf => (entries i).any fun en =>
+  -- decided once, not at every question a check asks
+  let items := entries i
+  { kernel := fun g prf => items.any fun en =>
       en.goal == some g && en.proofDigest == prf && en.proofAccepted
-    audit := fun prf => (entries i).any (fun en => en.proofDigest == prf) &&
-      (entries i).all fun en => en.proofDigest != prf || en.proofClean
-    counterexample := fun g w => (entries i).any fun en =>
+    audit := fun prf => items.any (fun en => en.proofDigest == prf) &&
+      items.all fun en => en.proofDigest != prf || en.proofClean
+    counterexample := fun g w => items.any fun en =>
       en.goal == some g && en.proofDigest == w && en.refutes
-    satWitness := fun as d => (entries i).any fun en => en.witnesses as d
+    satWitness := fun as d => items.any fun en => en.witnesses as d
     satRefutation := fun _ _ => false
     resolve := resolveOf i.closure i.stages
     lib := withPremises L.toReqLib (i.model.premises i.ref L.contracts)

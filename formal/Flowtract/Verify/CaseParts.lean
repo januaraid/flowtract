@@ -242,7 +242,7 @@ def state : Schema.Table := { table := "t", columns := [{ name := "x", type := .
 
 /-- 意味: 1 つのテーブル `t` からなる例のパイプライン。`create` で作成し、`update` で書き直す。 -/
 def program (create update : Rel) : Program :=
-  ⟨"t", [], [state], [], [("t", .update ⟨[.int64], [(after "t", ⟨create, [.int64]⟩)], [(after "t", ⟨update, [.int64]⟩)], none⟩)], []⟩
+  ⟨"t", [], [state], [], [("t", .update ⟨[.int64], [(after "t", ⟨create, [.int64], none⟩)], [(after "t", ⟨update, [.int64], none⟩)], none⟩)], []⟩
 
 /-- 意味: 決まった 1 行を返す問い合わせ。 -/
 def row (i : Int) : Rel := .values [.int64] [[Value.int i]]
@@ -265,26 +265,26 @@ theorem run_at : ((program c u).at p).run E db st =
     simp [program, Stages.final, Stages.states, Stage.state?]
   have h2 : (program c u).nodes.closure p = [(after "t", .table (if (p "t").present then u else c) [.int64])] := by
     rcases e : p "t" with ⟨a, b⟩
-    cases a <;> cases b <;> simp [program, Stages.closure, Stage.closure, Update.segment, Segment.closure, Made.node, e]
+    cases a <;> cases b <;> simp [program, Stages.closure, Stage.closure, Update.segment, Segment.closure, Made.node, Made.delivery, e]
   change Closure.run E ((program c u).nodes.closure p) ((program c u).nodes.final (program c u).target) st db = _
   rw [h1, h2]
 
 /-- One table, whose query has the answer `t`. -/
 theorem run_answer {q : Rel} {t : Table} {n : String}
-    (h : (Views.plan [] q).answer ⟨[.int64], false⟩ (E.at n) db (st 0).choice n = ⟨t, true, []⟩) :
+    (h : (Views.plan [] q).answer ⟨[.int64], false, none⟩ (E.at n) db (st 0).choice n = ⟨t, true, []⟩) :
     (Closure.run E [(n, .table q [.int64])] n st db).errs = [] ∧ t.Perm (Closure.run E [(n, .table q [.int64])] n st db).rows := by
-  have := (Closure.run_single (E := E) (n := n) (q := q) (cols := ⟨[.int64], false⟩) (db := db) st).2
+  have := (Closure.run_single (E := E) (n := n) (q := q) (ts := [.int64]) (b := false) (db := db) st).2
   rw [h] at this
   exact this rfl
 
 theorem row_answer (i : Int) (n : String) (ch : Choice) :
-    (Views.plan [] (row i)).answer ⟨[.int64], false⟩ (E.at n) db ch n = ⟨[[Value.int i]], true, []⟩ := by
-  rw [Rel.answer_asIs (cols := ⟨[.int64], false⟩) (by decide)]
+    (Views.plan [] (row i)).answer ⟨[.int64], false, none⟩ (E.at n) db ch n = ⟨[[Value.int i]], true, []⟩ := by
+  rw [Rel.answer_asIs (cols := ⟨[.int64], false, none⟩) (by decide)]
   rfl
 
 theorem scan_answer {t : Table} (h : db "t" = some t) (n : String) (ch : Choice) :
-    (Views.plan [] (.scan "t")).answer ⟨[.int64], false⟩ (E.at n) db ch n = ⟨(ch.here.order 0).run t, true, []⟩ := by
-  rw [Rel.answer_asIs (cols := ⟨[.int64], false⟩) (by decide)]
+    (Views.plan [] (.scan "t")).answer ⟨[.int64], false, none⟩ (E.at n) db ch n = ⟨(ch.here.order 0).run t, true, []⟩ := by
+  rw [Rel.answer_asIs (cols := ⟨[.int64], false, none⟩) (by decide)]
   have : (Views.plan [] (.scan "t")).run (E.at n) db ch n = ⟨(ch.here.order 0).run t, true, [], [], []⟩ := by
     change (Rel.scan "t").den (E.at n) db ch (.top n) [] = _
     unfold Rel.den
@@ -382,9 +382,9 @@ def input (n : String) : Schema.Table := { table := n, columns := [{ name := "x"
 /-- 意味: 入力 `t` を、作成では 1 度、更新では 2 度読むテーブル `log` の例。全件更新の文は `refresh`。 -/
 def program (refresh : Rel) : Program :=
   { target := "log", inputs := ["t", "t@log/log", "t@log/log(1/2)", "t@log/log(2/2)"].map input, states := [input "log"], contracts := []
-    nodes := [("log", .update ⟨[.int64], [(after "log", ⟨.scan "t@log/log", [.int64]⟩)],
-      [("log@1", ⟨.union (.scan "log") (.scan "t@log/log(1/2)"), [.int64]⟩), (after "log", ⟨.union (.scan "log@1") (.scan "t@log/log(2/2)"), [.int64]⟩)],
-      some [(after "log", ⟨refresh, [.int64]⟩)]⟩)]
+    nodes := [("log", .update ⟨[.int64], [(after "log", ⟨.scan "t@log/log", [.int64], none⟩)],
+      [("log@1", ⟨.union (.scan "log") (.scan "t@log/log(1/2)"), [.int64], none⟩), (after "log", ⟨.union (.scan "log@1") (.scan "t@log/log(2/2)"), [.int64], none⟩)],
+      some [(after "log", ⟨refresh, [.int64], none⟩)]⟩)]
     among := [("t", ["t@log/log", "t@log/log(1/2)", "t@log/log(2/2)"])] }
 
 /-- In the creation the plain name stands for the one reading of the creation. -/
@@ -398,16 +398,16 @@ example (hw : (program (.scan "t@log/log")).WellTyped []) (rd : ReqDef) (as : Li
 
 /-- The refresh has another query that reads the same: the names are compared for a table that is there and for one that is not. -/
 example (hw : (program (.filter (.conn false []) (.scan "t@log/log"))).WellTyped []) (rd : ReqDef) (as : List AssumptionDef)
-    (hs : ∀ p : Case, Segment.Refines (s := [(after "log", ⟨.filter (.conn false []) (.scan "t@log/log"), [.int64]⟩)])
-      (Closure.views [] (Stages.closure [] p)) (after "log") [(after "log", ⟨.scan "t@log/log", [.int64]⟩)])
+    (hs : ∀ p : Case, Segment.Refines (s := [(after "log", ⟨.filter (.conn false []) (.scan "t@log/log"), [.int64], none⟩)])
+      (Closure.views [] (Stages.closure [] p)) (after "log") [(after "log", ⟨.scan "t@log/log", [.int64], none⟩)])
     (hg : ∀ p : Case, (p "log").refresh = false → Verify.runGoal ((program (.filter (.conn false []) (.scan "t@log/log"))).at p) [] as) :
     (program (.filter (.conn false []) (.scan "t@log/log"))).runGoal [] as :=
   (Program.goals_without_refresh (rd := rd) hw (pre := []) (post := []) rfl rfl hs (.inl rfl) (.inr (.inr (Program.refresh_named "log")))).2 hg
 
 /-- Two tables that keep their content, each read by its own names. The refresh of one is compared, whatever happens to the other. -/
 def pair : Program :=
-  let up (n r : String) (refresh : Rel) : String × Stage := (n, .update ⟨[.int64], [(after n, ⟨.scan r, [.int64]⟩)],
-    [(after n, ⟨.union (.scan n) (.scan r), [.int64]⟩)], some [(after n, ⟨refresh, [.int64]⟩)]⟩)
+  let up (n r : String) (refresh : Rel) : String × Stage := (n, .update ⟨[.int64], [(after n, ⟨.scan r, [.int64], none⟩)],
+    [(after n, ⟨.union (.scan n) (.scan r), [.int64], none⟩)], some [(after n, ⟨refresh, [.int64], none⟩)]⟩)
   { target := "b", inputs := ["t", "t@a", "t@b"].map input, states := [input "a", input "b"], contracts := []
     nodes := [up "a" "t@a" (.filter (.conn false []) (.scan "t@a")), up "b" "t@b" (.scan "t@a")], among := [("t", ["t@a", "t@b"])] }
 

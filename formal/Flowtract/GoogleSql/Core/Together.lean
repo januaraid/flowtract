@@ -391,10 +391,14 @@ end
 
 namespace Closure
 
+/-- 意味: 文を実行しないときに残る行が無いこと。条件の無いノードでは、いつも成り立つ。 -/
+def _root_.Flowtract.GoogleSql.Core.Delivery.bare (d : Delivery) (E : String → Bool) : Bool := d.gate.all fun g => g.before.all E
+
 /-- **The computation that decides it for a pipeline.** A table is empty after its node if its
 query keeps no row on what is empty (`Rel.bare`).
 
-意味: 入力のテーブルがすべて空のとき、パイプラインのどの問い合わせも、上限を超える大きさを測らないこと。 -/
+意味: 入力のテーブルがすべて空のとき、パイプラインのどの問い合わせも、上限を超える大きさを測らないこと。条件の付いたノードのテーブルが空であるとは、
+条件が成り立っても、成り立たなくても、空であることである。 -/
 def calm (E : String → Bool) (nodes : Closure) (target : String) : Bool :=
   if nodes.all (·.2.isView) then
     match (views [] nodes).lookup target with
@@ -404,8 +408,8 @@ def calm (E : String → Bool) (nodes : Closure) (target : String) : Bool :=
 where go : (String → Bool) → Views → Closure → Bool
   | _, _, [] => true
   | E, vs, (n, .view q _) :: rest => go E ((n, vs.plan q) :: vs) rest
-  | E, vs, (n, .result q _) :: rest => ((vs.plan q).push []).calm E &&
-      go (fun m => if m = n then ((vs.plan q).push []).bare E else E m) vs rest
+  | E, vs, (n, .result q d) :: rest => ((vs.plan q).push []).calm E &&
+      go (fun m => if m = n then ((vs.plan q).push []).bare E && d.bare E else E m) vs rest
 
 theorem runNodes_calm {W : RunWorld} : ∀ (nodes : Closure) (E : String → Bool) (vs : Views) (st : Nat → Step) (db : Database),
     db.EmptyAt E → calm.go E vs nodes = true → Sized [] (runNodes W vs nodes st db).errs
@@ -413,14 +417,21 @@ theorem runNodes_calm {W : RunWorld} : ∀ (nodes : Closure) (E : String → Boo
   | (_, .view ..) :: rest, _, _, _, _, hdb, h => runNodes_calm rest _ _ _ _ hdb h
   | (n, .result q cols) :: rest, E, vs, st, db, hdb, h => by
     simp only [calm.go, Bool.and_eq_true] at h
-    have h1 := Rel.answer_sized (cols := cols) (Rel.calm_errs (w := W.at n) hdb _ h.1 (st 0).choice (.top n) [])
+    have h1 : Sized [] ((cols.pick db (vs.plan q)).answer cols (W.at n) db (st 0).choice n).errs :=
+      Delivery.picked (P := fun p => Sized [] (p.answer cols (W.at n) db (st 0).choice n).errs)
+        (Rel.answer_sized (Rel.calm_errs (w := W.at n) hdb _ h.1 _ (.top n) []))
+        fun g _ => Rel.answer_sized (Rel.calm_errs (w := W.at n) hdb _ (by obtain ⟨f, _ | b⟩ := g <;> rfl) _ (.top n) [])
     unfold runNodes
     simp only
     split
     · refine h1.append (runNodes_calm rest _ _ _ _ (fun m hm => ?_) h.2)
       by_cases he : m = n
-      · simp only [he, ↓reduceIte] at hm
-        have : ((vs.plan q).run (W.at n) db (st 0).choice n).rows = [] := Rel.den_bare hdb _ hm _ _ _
+      · simp only [he, ↓reduceIte, Bool.and_eq_true] at hm
+        have : ((cols.pick db (vs.plan q)).run (W.at n) db (st 0).choice n).rows = [] :=
+          Delivery.picked (P := fun p => (p.run (W.at n) db (st 0).choice n).rows = []) (Rel.den_bare hdb _ hm.1 _ _ _) fun g hg => by
+            have h3 := hm.2
+            simp only [Delivery.bare, hg, Option.all_some] at h3
+            exact Rel.den_bare hdb _ (by obtain ⟨f, _ | b⟩ := g <;> first | rfl | exact h3) _ _ _
         simp [Database.set, he, Rel.answer, this]
       · simp only [he, ↓reduceIte] at hm
         simpa [Database.set, he] using hdb m hm

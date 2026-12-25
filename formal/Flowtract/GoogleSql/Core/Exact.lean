@@ -350,7 +350,7 @@ theorem runNodes_fixed (hE : E.env = E'.env) : ∀ (nodes : Closure) (vs : Views
   | (n, .result q cols) :: rest, vs, st, st', db, db', hf, hd, h, h' => by
     simp only [eachPlan, Bool.and_eq_true] at hf
     have first : ∀ {E : RunWorld} {st : Nat → Step} {db : Database}, (runNodes E vs ((n, .result q cols) :: rest) st db).errs = [] →
-        ((vs.plan q).answer cols (E.at n) db (st 0).choice n).errs = [] := by
+        ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).errs = [] := by
       intro E st db h
       unfold runNodes at h
       simp only at h
@@ -359,9 +359,13 @@ theorem runNodes_fixed (hE : E.env = E'.env) : ∀ (nodes : Closure) (vs : Views
       · exact h
     have h1 := first h
     have h1' := first h'
-    have p := Rel.fixed_answer (w := E.at n) (w' := E'.at n) (congrFun hE n) hd hf.1 h1 h1'
+    have hq : ((cols.pick db (vs.plan q)).push []).fixed = true :=
+      Delivery.picked (P := fun p => (p.push []).fixed = true) hf.1 fun g _ => by obtain ⟨f, _ | b⟩ := g <;> rfl
+    have e := Delivery.pick_bag hd cols (vs.plan q)
+    rw [e] at h1 hq
+    have p := Rel.fixed_answer (w := E.at n) (w' := E'.at n) (congrFun hE n) hd hq h1 h1'
     unfold runNodes at h h' ⊢
-    simp only [Rel.answer_good h1, Rel.answer_good h1', h1, h1', ↓reduceIte, List.nil_append] at h h' ⊢
+    simp only [e, Rel.answer_good h1, Rel.answer_good h1', h1, h1', ↓reduceIte, List.nil_append] at h h' ⊢
     exact runNodes_fixed hE rest vs _ _ hf.2
       (hd.set_perm n ((((st 0).stored.perm _).trans p).trans ((st' 0).stored.perm _).symm)) h h'
 
@@ -421,7 +425,9 @@ theorem runNodes_uses (H : ∀ (n : String) (f : Fn), p f = false → f.app (E.e
   | (n, .result q cols) :: rest, vs, st, db, h => by
     simp only [eachPlan, Bool.and_eq_true, Bool.not_eq_true'] at h
     have ih := fun (st : Nat → Step) (db : Database) => runNodes_uses H hx rest vs st db h.2
-    simp only [runNodes, Rel.answer_uses H hx h.1, ih]
+    have hq : ((cols.pick db (vs.plan q)).push []).uses p = false :=
+      Delivery.picked (P := fun x => (x.push []).uses p = false) h.1 fun g _ => by obtain ⟨f, _ | b⟩ := g <;> rfl
+    simp only [runNodes, Rel.answer_uses H hx hq, ih]
 
 /-- 題名: 値の違いうる関数をどの計画も呼び出さないなら、環境の違う 2 回の実行は、同じ入力と同じ選択のもとで、まったく同じ結果になる
 
@@ -456,7 +462,8 @@ theorem steps_total : ∀ (nodes : Closure) {D : Decls} {vs : Views} {db : Datab
   | (_, .view ..) :: rest, _, _, _, h => steps_total rest h
   | (_, .result ..) :: rest, _, _, _, h => by
     simp only [eachPlan, Bool.and_eq_true] at h
-    exact fun ch => ⟨Rel.total_risks _ h.1 _ _ _, fun _ t _ => steps_total rest h.2⟩
+    exact fun ch => ⟨Delivery.picked (P := fun p => (p.push []).Risks _ _ _ ch _ _) (Rel.total_risks _ h.1 _ _ _)
+      fun g _ => by obtain ⟨f, _ | b⟩ := g <;> exact trivial, fun _ t _ => steps_total rest h.2⟩
 
 /-- 題名: 失敗しない形のパイプラインは、宣言どおりの型の入力なら、どの実行でもエラーが起こりえず、必ず成功する
 

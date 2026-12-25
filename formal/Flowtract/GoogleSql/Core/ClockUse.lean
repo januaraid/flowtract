@@ -145,9 +145,10 @@ def Stage.gives (n : String) : Stage → List String
 
 /-- 意味: ノードの、どれかの文が読むテーブルの名前。 -/
 def Stage.reads : Stage → List String
-  | .result q _ | .view q _ | .cached q _ => q.tables
-  | .script s _ => s.flatMap (·.2.rel.tables)
-  | .update u => (u.create ++ u.update ++ u.refresh.getD []).flatMap (·.2.rel.tables)
+  | .result q d => q.tables ++ d.reads
+  | .view q _ | .cached q _ => q.tables
+  | .script s _ => s.flatMap (·.2.reads)
+  | .update u => (u.create ++ u.update ++ u.refresh.getD []).flatMap (·.2.reads)
 
 namespace Stages
 

@@ -633,9 +633,9 @@ def nodeFailures (E : RunWorld) : Views → Closure → (Nat → Step) → Datab
   | _, [], _, _ => []
   | vs, (n, .view q _) :: rest, st, db => nodeFailures E ((n, vs.plan q) :: vs) rest (fun i => st (i + 1)) db
   | vs, (n, .result q cols) :: rest, st, db =>
-    let d := (vs.plan q).writtenAnswer cols (E.at n) db (st 0).choice n
+    let d := (cols.pick db (vs.plan q)).writtenAnswer cols (E.at n) db (st 0).choice n
     if d.ok then nodeFailures E vs rest (fun i => st (i + 1)) (db.set n ((st 0).stored.run d.rows))
-    else (vs.plan q).answerFailures cols (E.at n) db (st 0).choice n
+    else (cols.pick db (vs.plan q)).answerFailures cols (E.at n) db (st 0).choice n
 
 /-- **Why a run as written fails.**
 
@@ -695,11 +695,11 @@ theorem nodeFailures_told {E : RunWorld} : ∀ (nodes : Closure) (vs : Views) (s
   | (n, .view q _) :: rest, vs, st, db => nodeFailures_told rest _ _ _
   | (n, .result q cols) :: rest, vs, st, db => by
     unfold writtenNodes nodeFailures partsDoneNodes
-    have h := Rel.answer_told (cols := cols) (w := E.at n) (db := db) (ch := (st 0).choice) (node := n) (q := vs.plan q)
-    cases hd : ((vs.plan q).writtenAnswer cols (E.at n) db (st 0).choice n).ok with
+    have h := Rel.answer_told (cols := cols) (w := E.at n) (db := db) (ch := (st 0).choice) (node := n) (q := cols.pick db (vs.plan q))
+    cases hd : ((cols.pick db (vs.plan q)).writtenAnswer cols (E.at n) db (st 0).choice n).ok with
     | true =>
       have ih := nodeFailures_told (E := E) rest vs (fun i => st (i + 1))
-        (db.set n ((st 0).stored.run ((vs.plan q).writtenAnswer cols (E.at n) db (st 0).choice n).rows))
+        (db.set n ((st 0).stored.run ((cols.pick db (vs.plan q)).writtenAnswer cols (E.at n) db (st 0).choice n).rows))
       simp only [hd, ↓reduceIte, Bool.and_eq_true]
       exact ⟨ih.1, fun h1 h2 => ih.2 h1 h2.2⟩
     | false =>
@@ -774,6 +774,25 @@ theorem answerFailures_at {cols : Delivery} {db : Database} {ch : Choice} {node 
     · cases List.mem_singleton.1 hx; exact fun i hi => nomatch hi
     · cases hx
 
+/-- A statement that is not run computes no expression, so none is named. -/
+theorem pickFailures_at {cols : Delivery} {db : Database} {ch : Choice} {node : String} {q : Rel} :
+    ∀ c ∈ (cols.pick db q).answerFailures cols (E.at node) db ch node, c.node = node ∧ q.FailsAt (E.at node) db [] [] c.at_ :=
+  Delivery.picked (P := fun p => ∀ c ∈ p.answerFailures cols (E.at node) db ch node, c.node = node ∧ q.FailsAt (E.at node) db [] [] c.at_)
+    answerFailures_at fun g _ c hc => by
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
+      refine ⟨rfl, fun i hi => ?_⟩
+      have : x.expr = none := by
+        rcases List.mem_append.1 hx with hx | hx
+        · obtain ⟨f, _ | b⟩ := g
+          · cases hx
+          · simp only [Gate.idle, Rel.failures, Rel.failsHere, Rel.inputRows, exprFails, List.flatMap_nil, List.mem_map] at hx
+            obtain ⟨e, -, rfl⟩ := hx; rfl
+        · simp only at hx
+          split at hx
+          · cases List.mem_singleton.1 hx; rfl
+          · cases hx
+      exact nomatch this.symm.trans hi
+
 theorem nodeFailures_at : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), (nodes.map (·.1)).Nodup →
     ∀ c ∈ nodeFailures E vs nodes st db, c.node ∈ nodes.map (·.1) ∧ ∃ p db', writtenPlan.go c.node vs nodes = some p ∧
       p.FailsAt (E.at c.node) db' [] [] c.at_ ∧ ∀ n, n ∉ nodes.map (·.1) → db' n = db n
@@ -795,7 +814,7 @@ theorem nodeFailures_at : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step)
       rw [h3 m fun h => hm (List.mem_cons_of_mem _ h)]
       have : m ≠ n := fun e => hm (e ▸ List.mem_cons_self)
       simp [Database.set, this]
-    · obtain ⟨e, h⟩ := answerFailures_at c hc
+    · obtain ⟨e, h⟩ := pickFailures_at c hc
       exact ⟨by simp [e], _, db, by unfold writtenPlan.go; rw [ite_eq_left e.symm], e.symm ▸ h, fun _ _ => rfl⟩
 
 /-- 意味: 行 `c` の上で式 `e` を評価するとき、位置 `sub` の部分式がエラー `err` を起こしうること。 -/
