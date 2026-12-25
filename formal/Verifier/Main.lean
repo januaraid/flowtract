@@ -614,7 +614,17 @@ structure Texts where
   those dependencies. -/
   gaps : List (Name × List Name)
 
-/-- Reads, for the named constants and the constants of the project they reach, the
+/-- The place of the source of a module of a package, from the place of its compiled file in the search path of the run
+(`LEAN_PATH`): `lake` writes `<package>/.lake/build/lib/lean/A/B.olean` for `<package>/A/B.lean`. A package that arranges its
+sources otherwise has no file there, and its text is then reported as not readable. -/
+def packageSource (m : Name) : IO System.FilePath := do
+  for lib in ← addSearchPathFromEnv [] do
+    if ← (modToFilePath lib m "olean").pathExists then
+      if let some package := (((lib.parent).bind (·.parent)).bind (·.parent)).bind (·.parent) then
+        return modToFilePath package m "lean"
+  throw (IO.userError "no compiled file of this module in the search path")
+
+/-- Reads, for the named constants, the constants of the project they reach and the contracts it takes from a package, the
 content identity, the source text of the defining module and the direct dependencies
 inside the project. What a declaration depends on is what its content identity covers
 (`Generator.readDecl`): the constants of its type, those of its body where the body is part
@@ -625,9 +635,16 @@ well-founded recursion) refers in its proof to constants that nothing else reach
 def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (named : List Name)
     (schemas : Digest) (schemasText : String) : IO Texts := do
   let roots := projectRoots p
+  -- the modules of packages from which the project takes a contract into its list: a proof is written from the text of a contract
+  let shared : List Name := match p.contractsConst.bind l.env.find? with
+    | some (.defnInfo v) => ((v.value.getUsedConstantsAsSet.toList.filter fun c =>
+        match l.env.find? c with
+        | some ci => ci.type.isConstOf ``GoogleSql.Core.Contract && l.own c
+        | none => false).filterMap (Kernel.moduleOf l.env)).eraseDups.filter fun m => !roots.contains m.getRoot
+    | _ => []
   let ownProject (n : Name) : Bool :=
     match Kernel.moduleOf l.env n with
-    | some m => roots.contains m.getRoot
+    | some m => roots.contains m.getRoot || shared.contains m
     | none => false
   -- what a constant refers to, the proof of a theorem left out (used for both lists below)
   let direct (n : Name) : List Name :=
@@ -667,15 +684,16 @@ def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (n
     let source ← match sources[m]? with
       | some s => pure s
       | none =>
-        let file := modToFilePath p.src m "lean"
         let s ← try
+            let file ← if roots.contains m.getRoot then pure (modToFilePath p.src m "lean") else packageSource m
             let t ← IO.FS.readFile file
             pure (some (t.replace "\r\n" "\n"))
           catch _ => pure none
         sources := sources.insert m s
         pure s
     texts := (d, source.map fun s =>
-      "-- Source of the project module " ++ m.toString ++ ".\n" ++ s) :: texts
+      (if shared.contains m then "-- Source of the module " ++ m.toString ++ " of a package the project uses.\n"
+        else "-- Source of the project module " ++ m.toString ++ ".\n") ++ s) :: texts
     deps := (d, (refs n).mapM digestOf) :: deps
     names := (d, n) :: names
     let unread := (refs n).filter fun r => (digestOf r).isNone
