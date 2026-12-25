@@ -510,23 +510,27 @@ def groupRule (env : Env) (e : Rule Msg Expr) : Rule Msg WinGroup :=
       fMsgs _ "analytic_function_list" (computedCall Win.type (winRule env e)))).comp
     (Rule.iso (fun (p, o, f) => WinGroup.mk p o f) (fun (.mk p o f) => (p, o, f)) fun _ => rfl)
 
+/-- The values of `node_source` that say how a scan was written and nothing about its rows: the argument `TABLE t` of a table
+function, and the scan by which the analyzer brings the columns of an input of BY NAME or CORRESPONDING into order. -/
+def sources : List String := ["table_clause", "resolver_set_operation_corresponding"]
+
 /-- 意味: 走査に共通の部分（`ResolvedScanProto`）の規則。 -/
 def headRule : Rule Msg Head :=
   (message "ResolvedScanProto"
     (fMsgs _ "column_list" colRule ** fBool _ "is_ordered" ** fText _ "node_source")).comp
     (Rule.build
       (fun (c, o, s) =>
-        if s = "" then .ok (⟨c, o, false⟩ : Head)
-        else if s = "table_clause" then .ok ⟨c, o, true⟩
-        else refuse (.value "ResolvedScanProto" "node_source" s "\"\" and \"table_clause\""))
-      (fun h => (h.all, h.ordered, if h.tableClause then "table_clause" else ""))
+        if s = "" then .ok (⟨c, o, []⟩ : Head)
+        else if s ∈ sources then .ok ⟨c, o, [s]⟩
+        else refuse (.value "ResolvedScanProto" "node_source" s "\"\", \"table_clause\" and \"resolver_set_operation_corresponding\""))
+      (fun h => (h.all, h.ordered, h.notes.headD ""))
       (by
         intro ⟨c, o, s⟩ h hp
         dsimp only at hp
         split at hp
         · rename_i hs; cases hp; simp [hs]
         · split at hp
-          · rename_i hs; cases hp; simp [hs]
+          · cases hp; simp
           · cases hp))
 
 /-- A reference to a table or model by a name that is written twice, with a number. -/
@@ -580,6 +584,26 @@ def tvfArg (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg TvfArg :=
         split at h <;> cases h <;> rfl))
 
 /-! ### The kinds of expressions -/
+
+/-- As `arm`, for a constructor that not every content fits. -/
+def armIf {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (name : String) (r : Rule Msg γ)
+    (mk : γ → V β) (un : β → Option γ) (h : ∀ c b, mk c = .ok b → un b = some c) : Arm β where
+  name := name
+  rule :=
+    { parse := fun m => r.parse m >>= mk
+      write := fun b => match un b with
+        | some c => r.write c
+        | none => default
+      sound := by
+        intro m b hp
+        obtain ⟨c, hc, hb⟩ := bind_ok.mp hp
+        rw [r.sound m c hc, Plain.eq b, h c b hb, Plain.eq c] }
+
+/-- 意味: 集合演算の走査と、列の対応の付け方の注記。注記は、位置による対応のときは無い。 -/
+def matched : Head × String × List (Scan × List Col) × String × String → V Scan
+  | (h, k, is, m, p) =>
+    if h.notes ≠ [] then refuse (.value "ResolvedSetOperationScanProto" "parent" "a node_source" "none")
+    else .ok (.setOp { h with notes := if (m, p) = ("BY_POSITION", "STRICT") then [] else [m, p] } k is)
 
 /-- 意味: 種類が 1 つの構成子に当たるノードの規則を、`choice` の 1 つにする。`un` は構成子の中身を
 取り出す。 -/
@@ -802,15 +826,28 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
           fMsgs _ "function_group_list" (groupRule env e)))
       (fun (h, i, g) => .analytic h i g)
       (fun | .analytic h i g => some (h, i, g) | _ => none) (fun _ => rfl),
-    arm "resolved_set_operation_scan_node"
+    -- `output_column_list` gives the columns by position in every mode; the analyzer has reordered them and filled in NULL already
+    armIf "resolved_set_operation_scan_node"
       (message "ResolvedSetOperationScanProto"
         (fMsg _ "parent" headRule ** fEnum _ "op_type" **
           fMsgs _ "input_item_list" (message "ResolvedSetOperationItemProto"
             (fMsg _ "scan" s ** fMsgs _ "output_column_list" colRule)) **
-          fIs _ "column_match_mode" (.enum "BY_POSITION") **
-          fIs _ "column_propagation_mode" (.enum "STRICT")))
-      (fun (h, k, is, _, _) => .setOp h k is)
-      (fun | .setOp h k is => some (h, k, is, (), ()) | _ => none) (fun _ => rfl),
+          fEnum _ "column_match_mode" ** fEnum _ "column_propagation_mode"))
+      matched
+      (fun
+        | .setOp ⟨c, o, []⟩ k is => some (⟨c, o, []⟩, k, is, "BY_POSITION", "STRICT")
+        | .setOp ⟨c, o, [m, p]⟩ k is => some (⟨c, o, []⟩, k, is, m, p)
+        | _ => none)
+      (by
+        rintro ⟨⟨c, o, n⟩, k, is, m, p⟩ b hb
+        simp only [matched] at hb
+        split at hb
+        · cases hb
+        · rename_i hn
+          obtain rfl : n = [] := by simpa using hn
+          by_cases e : (m, p) = ("BY_POSITION", "STRICT")
+          · cases e; cases hb; rfl
+          · rw [ite_eq_right e] at hb; cases hb; rfl),
     arm "resolved_array_scan_node"
       (message "ResolvedArrayScanProto"
         (fMsg _ "parent" headRule ** fMsg? _ "input_scan" s ** fMsgs _ "array_expr_list" e **

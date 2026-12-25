@@ -93,12 +93,12 @@ reading_phrase treeScanGrouping (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree
     (gs : List Tree.GroupingSet) (cs : List (Tree.Col × Tree.Col)) (b : Tree.Scan) :
     "{h}を渡す、{s}の行のキー{ks}のグループ化の集合{gs}ごとの集計{as}（GROUPING の列：{cs}、同じ表を集合ごとの集計の和で書いた走査：{b}）" := Tree.Scan.grouping h s ks as gs cs b
 reading_noun treeGroupingSetWord : "グループ化の集合の指定" note "GROUPING SETS・ROLLUP・CUBE の 1 項目。" := Tree.GroupingSet
-reading_noun treeHeadWord : "走査が渡す列" note "列の一覧と、行の順序に意味があるかどうか、テーブルの書き方に由来するかどうか。" := Tree.Head
+reading_noun treeHeadWord : "走査が渡す列" note "列の一覧と、行の順序に意味があるかどうか、SQL での書き方の注記。" := Tree.Head
 reading_phrase treeHeadAll (h : Tree.Head) : "{h}の列の全体" := h.all
 reading_phrase treeHeadCols (h : Tree.Head) : "{h}の意味の定まった列" := h.cols
 reading_phrase treeHeadOrdered (h : Tree.Head) : "{h}の行の順序の有無" := h.ordered
-reading_phrase treeHeadTableClause (h : Tree.Head) : "{h}のテーブルの節への由来の有無" := h.tableClause
-reading_phrase treeHeadMk (cs : List Tree.Col) (a b : Bool) : "列：{cs}、順序の有無：{a}、テーブルの節か：{b}からなる、渡す列の宣言" := Tree.Head.mk cs a b
+reading_phrase treeHeadNotes (h : Tree.Head) : "{h}の書き方の注記" := h.notes
+reading_phrase treeHeadMk (cs : List Tree.Col) (a : Bool) (ns : List String) : "列：{cs}、順序の有無：{a}、書き方の注記：{ns}からなる、渡す列の宣言" := Tree.Head.mk cs a ns
 reading_noun treeCtx : "問い合わせの評価の場所" note "読めるテーブルの内容と、WITH で名付けた問い合わせ。" := Tree.Ctx
 reading_phrase treeCtxTables (x : Tree.Ctx) : "{x}の読めるテーブルの内容" := x.tables
 reading_phrase treeCtxWiths (x : Tree.Ctx) : "{x}の名付けた問い合わせ" := x.withs

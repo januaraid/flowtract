@@ -1,10 +1,11 @@
+import Flowtract.GoogleSql.Tree.Plain
 import Flowtract.GoogleSql.Tree.Support
 import Flowtract.GoogleSql.Tree.Constant
 
 /-!
 # Flowtract.GoogleSql.Tree.Forms — which forms of a part of a query are converted
 
-Some parts of a query are read in one form and refused in another (UNION, but not INTERSECT). A list of the refused forms kept by
+Some parts of a query are read in one form and refused in another (ORDER BY, but not NULLS LAST). A list of the refused forms kept by
 hand would not follow the conversion. Here every form is a small tree as the analyzer writes it, and whether it is supported is
 **computed by running the conversion on it** (`Form.supported`). What is written by hand is the choice of the forms and their
 names: a form that is missing here is said nowhere, and the refusal of the conversion decides.
@@ -23,7 +24,7 @@ def y : Col := ⟨2, "t", "y", int⟩
 def xs : Col := ⟨3, "t", "xs", .array int⟩
 def u : Col := ⟨4, "u", "u", int⟩
 def new (i : Nat) (t : Ty := int) : Col := ⟨i, "", "c", t⟩
-def hd (cs : List Col) (ordered : Bool := false) : Head := ⟨cs, ordered, false⟩
+def hd (cs : List Col) (ordered : Bool := false) : Head := ⟨cs, ordered, []⟩
 def t : Scan := .table (hd [x, y, xs]) "t" "" [0, 1, 2]
 /-- A second table with one column. -/
 def other : Scan := .table (hd [u]) "u" "" [0]
@@ -74,12 +75,12 @@ structure Form where
   tree : Scan
 
 /-- 意味: 変換がこの書き方の例を受け付けること。変換そのものを実行して決める。 -/
-def Form.supported (f : Form) : Bool := match f.tree.conv Forms.decls [] {} with
+def Form.supported (f : Form) : Bool := match (f.tree.plain []).conv Forms.decls [] {} with
   | .ok _ => true
   | .error _ => false
 
 /-- 意味: 書き方の例が、解析器の答えとして整っていること。断られるなら、どの理由も「対応範囲の外」である。 -/
-def Form.sound (f : Form) : Bool := (V.reasons (f.tree.conv Forms.decls [] {})).all (·.kind = .unsupported)
+def Form.sound (f : Form) : Bool := (V.reasons ((f.tree.plain []).conv Forms.decls [] {})).all (·.kind = .unsupported)
 
 open Forms in
 /-- 意味: 部分のうち、書き方によって受け付けたり断ったりするものの、書き方の一覧。 -/

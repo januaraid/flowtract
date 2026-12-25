@@ -195,7 +195,7 @@ def Parts.of (D : Decls) : Parts :=
 private def anyExpr : String := "googlesql.AnyResolvedExprProto"
 private def anyScan : String := "googlesql.AnyResolvedScanProto"
 
-private def nothing : GoogleSql.Tree.Scan := .singleRow ⟨[], false, false⟩
+private def nothing : GoogleSql.Tree.Scan := .singleRow ⟨[], false, []⟩
 
 /-! ### A statement with the unreadable parts taken out -/
 

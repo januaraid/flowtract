@@ -648,7 +648,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let q ← unionAll (← Inputs.conv D W o is)
     if kind = "UNION_ALL" then checked D o ⟨q, h.cols⟩
     else if kind = "UNION_DISTINCT" then checked D o ⟨.distinct q, h.cols⟩
-    else refuse (.value "ResolvedSetOperationScan" "op_type" kind "UNION ALL and UNION DISTINCT")
+    else refuse (.value "ResolvedSetOperationScan" "op_type" kind "UNION ALL, UNION DISTINCT, INTERSECT DISTINCT and EXCEPT DISTINCT, of columns with value semantics")
   | .array h input arrays elems off on outer => do
     let q ← Input.conv D W o input
     match arrays, elems with
@@ -782,8 +782,8 @@ def Decls.env (D : Decls) : Env where
     | _ => false
   spelling := ⟨fun n k => (D.externs.find? fun e => decide (e.name = n ∧ e.context = k)).map (·.spelling), D.model?⟩
 
-/-- 意味: 問い合わせ文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。 -/
-def Stmt.conv (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do
+/-- 意味: 書き直した文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。文の変換は `Stmt.conv`。 -/
+def Stmt.convPlain (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do
   let q ← s.scan.conv D [] {}
   let ts ← s.output.mapM fun c => sqlType c.2.type
   let ps ← s.output.mapM fun c => place (slots q.cols) c.2

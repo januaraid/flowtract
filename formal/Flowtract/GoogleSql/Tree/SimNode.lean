@@ -342,6 +342,7 @@ theorem union_node {h : Head} {kind : String} {is : List (Scan × List Col)} {qs
       cases e
       obtain rfl : r = q := by simpa using hk
       exact ⟨_, rfl, meets_of hd (hu.2 h5) (fun v hv => by obtain ⟨i, hi, e⟩ := h6 v hv; rw [e, hl i hi]) h4⟩
+    | setRows _ _ h3 => rcases hk with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> exact h3.2.elim
     | unionDistinct h3 h4 h5 =>
       obtain ⟨ts, e, h6, h7⟩ := key h3
       cases e

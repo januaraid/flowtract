@@ -344,6 +344,19 @@ def ReadRows (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having :
       | none => l
       | some n => l.take n
 
+/-- 意味: `INTERSECT DISTINCT` と `EXCEPT DISTINCT` の行。`vss` は、入力ごとの行の並び。
+
+* `INTERSECT DISTINCT` — すべての入力に現れる行を、1 つずつ。
+* `EXCEPT DISTINCT` — 最初の入力に現れ、残りのどの入力にも現れない行を、1 つずつ。`a EXCEPT DISTINCT b EXCEPT DISTINCT c` は、左から順に除く
+  ことなので、`b` か `c` に現れる行を除くことと同じ。
+
+行が同じとは、すべての列の値が同じこと。NULL どうしは同じ値とする。 -/
+def SetRows (kind : String) (vss : List (List (List Value))) (ds : List (List Value)) : Prop :=
+  ds.Nodup ∧ match kind, vss with
+    | "INTERSECT_DISTINCT", a :: rest => ∀ v, v ∈ ds ↔ v ∈ a ∧ ∀ vs ∈ rest, v ∈ vs
+    | "EXCEPT_DISTINCT", a :: rest => ∀ v, v ∈ ds ↔ v ∈ a ∧ ∀ vs ∈ rest, v ∉ vs
+    | _, _ => False
+
 /-! ### Window frames -/
 
 /-- 意味: 範囲の端に書かれた数。ROWS では 0 以上の INT64 の定数で、行の数。RANGE では、ただ 1 つの `ORDER BY` のキーと同じ型の、0 以上の数の定数。
@@ -781,6 +794,10 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
       Scan.Ev x o (.setOp h "UNION_ALL" is) (.ok l)
   | unionDistinct {x o h is vs} {ds : List (List Value)} : Inputs.Ev x o is (.ok vs) → ds.Nodup → (∀ v, v ∈ ds ↔ v ∈ vs) →
       Scan.Ev x o (.setOp h "UNION_DISTINCT" is) (.ok (ds.map (Asn.of h.ids)))
+  /-- INTERSECT and EXCEPT: the rows of every input on its own. -/
+  | setRows {x o h k is} {vss ds : List (List _)} : vss.length = is.length →
+      (∀ (j : Nat) i vs, is[j]? = some i → vss[j]? = some vs → Inputs.Ev x o [i] (.ok vs)) → SetRows k vss ds →
+      Scan.Ev x o (.setOp h k is) (.ok (ds.map (Asn.of h.ids)))
   | unionErr {x o h k is e} : Inputs.Ev x o is (.error e) → Scan.Ev x o (.setOp h k is) (.error e)
   | array {x o h i a c off on out l k l'} : InputOf.Ev x o i (.ok l) →
       Unnest.Ev x o a (c.id :: (off.map (·.id)).toList) on out l (.ok k) → Delivered h k l' →

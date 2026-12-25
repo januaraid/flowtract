@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Plain
 import Flowtract.GoogleSql.Tree.Pipeline
 import Flowtract.GoogleSql.Core.Within
 
@@ -182,7 +183,7 @@ theorem Stmt.conv_within {D D' : Decls} (h : D.Within D') (s : Stmt) : Keeps (s.
   obtain ⟨T', E', C', M'⟩ := D'
   obtain rfl : E' = E := h.externs
   obtain rfl : M' = M := h.models
-  unfold Stmt.conv
+  unfold Stmt.conv Stmt.convPlain
   refine .bind (Scan.conv_within h _ _ _) fun q => .bind (.refl _) fun ts => .bind (.refl _) fun ps x hx => ?_
   dsimp only at hx ⊢
   generalize (if ps = List.range q.cols.length then q.rel else Core.Rel.project (ps.map .col) q.rel) = r at hx ⊢

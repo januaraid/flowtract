@@ -19,9 +19,11 @@ theorem exprArms_names (env env' : Env) (e e' : Rule Msg Expr) (s s' : Rule Msg 
 
 theorem arm_name {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (n : String) (r : Rule Msg γ) (mk : γ → β) (un) (h) : (arm n r mk un h).name = n := rfl
 
+theorem armIf_name {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (n : String) (r : Rule Msg γ) (mk : γ → V β) (un) (h) : (armIf n r mk un h).name = n := rfl
+
 theorem scanArms_names (env env' : Env) (e e' : Rule Msg Expr) (s s' : Rule Msg Scan) :
     (scanArms env e s).map (·.name) = (scanArms env' e' s').map (·.name) := by
-  simp only [scanArms, List.map_cons, List.map_nil, arm_name]
+  simp only [scanArms, List.map_cons, List.map_nil, arm_name, armIf_name]
 
 theorem choice_mem {β : Type} [Erase β] [Plain β] {t : String} {arms : List (Arm β)} {tag : β → String} {inner} {nd} {m : Msg} {b : β}
     (h : (choice t arms tag inner nd).parse m = .ok b) : ∃ x, armOf t m = .ok (tag b, x) ∧ tag b ∈ arms.map (·.name) := by

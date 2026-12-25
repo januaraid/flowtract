@@ -170,12 +170,13 @@ where
 /-- 意味: 列の並びのうち、型に値の意味があるもの。 -/
 def kept (cs : List Col) : List Col := cs.filter (·.type.sql?.isSome)
 
-/-- 意味: 走査が上に渡す列の並び（`all`。答えのとおり）と、行の順序に意味があると解析器が述べているか。`tableClause` は、
-テーブル関数の引数に `TABLE t` と書かれた走査か（`(SELECT * FROM t)` と同じ行を渡す。意味は変わらない）。 -/
+/-- 意味: 走査が上に渡す列の並び（`all`。答えのとおり）と、行の順序に意味があると解析器が述べているか。`notes` は、SQL での
+書き方についての解析器の注記で、行は変わらない。テーブル関数の引数に `TABLE t` と書かれた走査（`(SELECT * FROM t)` と同じ行を渡す）や、
+集合演算の列の対応の付け方（`BY NAME`・`CORRESPONDING`。解析器が列を並べ替え済みなので、対応は位置による）を記す。 -/
 structure Head where
   all : List Col
   ordered : Bool
-  tableClause : Bool := false
+  notes : List String := []
   deriving DecidableEq
 
 /-- **The columns of the rows of a scan**: a column of a type without value semantics is no part of
@@ -277,7 +278,7 @@ inductive Scan where
 end
 
 instance : Inhabited Expr := ⟨.lit default .null false 0⟩
-instance : Inhabited Scan := ⟨.singleRow ⟨[], false, false⟩⟩
+instance : Inhabited Scan := ⟨.singleRow ⟨[], false, []⟩⟩
 
 /-- 意味: 解析を終えた問い合わせ文 1 つ。出力する列（名前と、走査の列）と走査の木。 -/
 structure Stmt where
