@@ -910,7 +910,8 @@ def candidateProblems (i : Input) (en : Entry) : List String :=
   | some c, some f =>
     let name := "`" ++ f.proof.name.toString ++ "`"
     (if f.counterexample.isSome then [] else
-      ["the data constant `" ++ c.toString ++ "` is not in the compiled project, is not of type Flowtract.Verify.Counterexample, or is not written as a literal (tables, rows, answers and values written out)"]) ++
+      ["the data constant `" ++ c.toString ++ "` is not in the compiled project, is not of type Flowtract.Verify.Counterexample, or is not written as a literal (tables, rows, answers and values written out)" ++
+        (if f.unread.isEmpty then "" else ". What could not be read: " ++ f.unread)]) ++
     (match f.counterexample.map (unfitColumns i.model) with
       | some (x :: xs) => [unfitText ++ " Columns: " ++
           ", ".intercalate ((x :: xs).map fun y => y.1 ++ "." ++ y.2)]
