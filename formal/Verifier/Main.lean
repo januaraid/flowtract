@@ -1150,7 +1150,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
     let terms := Facts.termsOf (Verify.modelOf t) cfg.contractsConst
     if let some c := Facts.uncovered l identity terms then
       return failed p.shape ("the constant " ++ c.toString ++ ", which the proof goals of this run refer to, is not inside the identification of the specification; nothing was verified")
-    let r ← Facts.read l systemsConst s evidence
+    let r ← Facts.read l systemsConst s evidence identity.read
     let allNamed := (s.statements ++ s.assumptions).all l.env.contains
     let specDigest ← match r.specDigest with
       | some d => pure d

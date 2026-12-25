@@ -75,13 +75,13 @@ structure Read where
   projectSemantics : Option Digest
   extraction : Catalog.Extraction
 
-/-- Reads the declarations the run identifies and computes the identities. -/
-def read (l : Kernel.Loaded) (systemsConst : Name) (s : Spec.System) (es : List Spec.Evidence) :
+/-- Reads the declarations the run identifies and computes the identities. `before`: what was already read from the same loaded
+project for the identification of the specification. -/
+def read (l : Kernel.Loaded) (systemsConst : Name) (s : Spec.System) (es : List Spec.Evidence) (before : Digest.Gathered := {}) :
     IO Read := do
   let named := (namedConstants s es).filter l.env.contains
   let theorems := (theoremNames es).filter l.env.contains
-  let x ← Digest.extraction l.env l.own {}
-    (SemanticsDigest.roots ++ systemsConst :: named ++ theorems)
+  let x := (← Digest.extended l.env l.own {} before (SemanticsDigest.roots ++ systemsConst :: named ++ theorems)).extraction
   let consts := named.filterMap fun n => do
     let digest ← Digest.closureDigest x [n]
     let shape ← Project.shapeOfConst l.env n
@@ -104,14 +104,17 @@ the Lean distribution by name, kind and type. -/
 structure Identity where
   value : Digest
   covered : Std.HashSet String
+  /-- What was read for it. -/
+  read : Digest.Gathered
 
 /-- Computes the identification (`Identity`). `none`: a root is not in the environment or a
 declaration the roots reach could not be read. -/
 def identity (l : Kernel.Loaded) (systemsConst : Name) (contracts schemas : Option Name) (named : List Name) : IO (Option Identity) := do
   let roots := SemanticsDigest.roots ++ systemsConst :: contracts.toList ++ schemas.toList ++ named
-  let x ← Digest.extraction l.env l.own {} roots
+  let read ← Digest.extended l.env l.own {} {} roots
+  let x := read.extraction
   return (Digest.closureDigest x roots).map fun value =>
-    { value, covered := Std.HashSet.ofList (x.decls.map (·.entry.name)) }
+    { value, read, covered := Std.HashSet.ofList (x.decls.map (·.entry.name)) }
 
 /-- **Is every constant of the goal terms inside the identification?** The goal terms of a
 run are built from the constant of the contracts, the model term, the tree literal, the goal definitions and their
