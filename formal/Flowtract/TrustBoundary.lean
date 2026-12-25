@@ -1038,7 +1038,8 @@ formal model. What it rests on and does not establish:
   their failure. The documentation does not exclude it; on BigQuery, IN, EXISTS and ARRAY subqueries failed so in a finite number of
   trials, while others (scalar subqueries) did not, which narrows nothing. A run in which such a subquery, call or operand fails
   is therefore never reported as one of the evaluation as written (`Verify.Counterexample.WrittenShows`). The report says so in place
-  (`Verify.droppedRowLimit`).
+  (`Verify.droppedRowLimit`). The plain name of an input that several statements read has, in a counterexample, the rows of a reading whose statement
+  that run carries out, never of one in a branch that is not taken (`Verify.refutes_names`).
 * **The build of the user's Lean project (E3).** The requirement system, the statements,
   the assumptions, the evidence and the proofs are read from compiled modules, and
   nothing of what follows is a definition or a theorem of this specification: it is

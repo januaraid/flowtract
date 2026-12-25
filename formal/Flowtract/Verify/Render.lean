@@ -1007,7 +1007,7 @@ def readBy (i : Input) (c : Case) (n : String) : Option String :=
     if x.table = n && x.several then
       let happen := ((i.model.amongAt c).lookup n).getD x.names |>.filter fun r => (x.statement branch r).isSome
       some (if happen.isEmpty then "the plain name; no statement of this case reads the table, so a requirement with this name has to hold for any rows that fit the declaration"
-        else "the plain name; its rows are those of one of the readings of this case: " ++ ", ".intercalate happen)
+        else "the plain name; its rows are those of a reading whose statement this run carries out (a statement in a branch that is not taken is none; if none of them is carried out, the rows are free). The readings of this case: " ++ ", ".intercalate happen)
     else if x.names.contains n then some ((x.statement branch n).getD "no statement of this case reads the table under this name, so its rows have no influence on the run") else none
 
 /-- 意味: 前提の行に書くテーブル。入力のスキーマの前提は、その入力だけを書く。複数の文が読む入力では、名前の定めがほかのテーブルにもよるが、確認することではない。 -/
@@ -2418,6 +2418,7 @@ def reportLines (i : Input) (g : Origin) (o : Cli.Outcome) : List String :=
   let body :=
     match o with
     | .verified r => (textSections i r).flatMap (·.lines i r)
+    | .input (.artifact d) => ["No proposition was judged.", "Reason: " ++ d, ""]
     | _ => ["No proposition was judged.", ""]
   (head ++ body ++ (trustHead :: trustLines)).map oneLine
 
