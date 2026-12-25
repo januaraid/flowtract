@@ -125,7 +125,7 @@ def builtForms : List String :=
    "setup: [--plan yes] [--archive <file>] [--time-limit <seconds>]. Run it once after unpacking Flowtract, on a computer without the Lean toolchain; of the other commands only --help and --version work before it."]
 
 /-- The functions and operators the reader accepts, in the words of SQL: the names of the
-tables the conversion uses (`GoogleSql.Tree.lazyNames`, `GoogleSql.Tree.tableNames`), without the one the reader adds (`GoogleSql.Tree.sqlNames`).
+tables the conversion uses (`GoogleSql.Tree.lazyNames`, `GoogleSql.Tree.tableNames`), without those the reader adds (`GoogleSql.Tree.sqlNames`).
 
 意味: 対応している関数と演算子。解析器の答えを読むのに使う表そのものから作る。 -/
 def supportedFunctions : List String :=

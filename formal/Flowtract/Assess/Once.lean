@@ -105,6 +105,7 @@ theorem understood_of {D D' : GoogleSql.Tree.Decls} {node sql : String} {m : Pro
   intro node'
   unfold Translate.understood at h ⊢
   rw [he]
+  dsimp only at h ⊢
   split at h
   · unfold Translate.stopReasons at h; dsimp only at h; split at h <;> cases h
   · rename_i s hs
@@ -125,6 +126,7 @@ theorem understood_eq {o : Once ds cs} {tables : String → Option Layout} {uses
 theorem converted_of {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {x : Stmt × List (String × SqlType) × Rel}
     (h : Translate.understood D node sql m = .ok x) : x.1.conv D = .ok x.2 := by
   unfold Translate.understood at h
+  dsimp only at h
   split at h
   · unfold Translate.stopReasons at h; dsimp only at h; split at h <;> cases h
   · split at h
@@ -838,7 +840,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Parti
           (Translate.pastFault? (Translate.usedInputs f p.plain.done ++ p.plain.done.flatMap fun d => Translate.leftTables d.raw.name d.source) (cl.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => Translate.stopUnsupported n "SQL" t
       | none =>
-        match Translate.cachedFault? (f.static.sources.map (·.table)) p.plain.done cl with
+        match (Translate.cachedFault? (f.static.sources.map (·.table)) p.plain.done cl).or (Translate.zoneFault? p.plain.done) with
         | some (n, c, t) => Translate.stopUnsupported n c t
         | none =>
           let d := Translate.assembled sha i f p.plain cl

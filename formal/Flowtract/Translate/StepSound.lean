@@ -184,7 +184,7 @@ theorem prepared_ok {ds : Descriptors} {rs : List Response} {f : Fixed} {mg : Li
 def Answers (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table)
     (node sql : String) (stmt : GoogleSql.Tree.Stmt) : Prop :=
   ∃ r resp payload m, request ds tables cs node sql = .ok r ∧ rs.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
-    Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok m ∧ GoogleSql.Tree.read env sql m = .ok stmt
+    Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok m ∧ GoogleSql.Tree.read env sql (GoogleSql.Tree.stated sql false m) = .ok stmt
 
 theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List ContractDecl} {node sql : String} {r : Request}
     (h : request ds tables cs node sql = .ok r) : r.id = analyzeId node ∧ r.entry = .analyze := by
@@ -197,8 +197,9 @@ theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List
 
 theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {s : GoogleSql.Tree.Stmt}
     {cols : List (String × GoogleSql.Core.SqlType)} {q : GoogleSql.Core.Rel} (h : understood D node sql m = .ok (s, cols, q)) :
-    GoogleSql.Tree.read D.env sql m = .ok s ∧ s.conv D = .ok (cols, q) ∧ columnFault? cols = none := by
+    GoogleSql.Tree.read D.env sql (GoogleSql.Tree.stated sql false m) = .ok s ∧ s.conv D = .ok (cols, q) ∧ columnFault? cols = none := by
   unfold understood at h
+  dsimp only at h
   split at h
   · exact absurd h stopReasons_ne
   · rename_i s' h1
@@ -875,6 +876,19 @@ theorem assembled_environment {f : Fixed} {p : Progress} {cs : List GoogleSql.Tr
     (ht : t ∈ GoogleSql.Tree.environmentPremises) (hn : t ∈ e.notes) : t ∈ (assembled sha i f p cs).readingPremises :=
   List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_filter.2 ⟨ht, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hn⟩⟩))))
 
+/-- 題名: 対象のビューの値が既定のタイムゾーンによりうるなら、読む側の既定も UTC であるという前提が、渡される変換の前提に必ず載る -/
+theorem assembled_reader {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} (he : e ∈ p.done)
+    (hn : e.raw.name = f.static.tr.name) (hk : e.raw.kind = .view ∨ e.raw.kind = .materializedView)
+    (hz : GoogleSql.Tree.zonePremise ∈ e.notes ∨ ∃ v ∈ e.reads, v ∈ zonedViews p.done) :
+    zoneReadingPremise ∈ (assembled sha i f p cs).readingPremises := by
+  have h : readInZone f.static.tr.name p.done = true := by
+    refine List.any_eq_true.2 ⟨e, he, ?_⟩
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem, List.any_eq_true]
+    exact ⟨⟨hn, hk⟩, hz⟩
+  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ ?_))))
+  rw [h]
+  exact List.mem_singleton.2 rfl
+
 /-- 補助定理: プログラムが作るテーブルについて外部で確認する文は、渡される変換の前提に、ノードの名前とともに必ず載る。 -/
 theorem assembled_external {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
     (ht : t ∈ externalTexts) (hn : t ∈ e.notes) : (e.raw.name, t) ∈ (assembled sha i f p cs).statementPremises :=
@@ -1072,7 +1086,7 @@ theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
                   have hnames : cs.map (·.name) = (p.settled f.static.tr.name).done.map (·.raw.name) := by
                     simpa [treesOf, Function.comp_def] using congrArg (List.map (·.1)) hshape
                   refine ⟨f, p.settled f.static.tr.name, cs, hf, rfl, by simpa [treesOf] using congrArg List.length hshape, hnames,
-                    fun x hx => by simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 x hx, ⟨hcached, hdecl⟩, ?_⟩
+                    fun x hx => by simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 x hx, ⟨(Option.or_eq_none_iff.1 hcached).1, hdecl⟩, ?_⟩
                   rw [(assembled_nodes (sha := sha) (i := i) hnames).1]
                   exact (Option.or_eq_none_iff.1 hfault).2
 
@@ -2139,7 +2153,7 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
   cases a5 with
   | query hq ha =>
     obtain ⟨r, resp, payload, m, b1, b2, b3, b4, b5⟩ := ha
-    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun _ => ⟨r, m, b1, ⟨resp, payload, b2, b3, ?_⟩, GoogleSql.Tree.read_tables b5⟩, fun e => absurd (hq.symm.trans e) (by decide),
+    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun _ => ⟨r, m, b1, ⟨resp, payload, b2, b3, ?_⟩, GoogleSql.Tree.stated_tables (GoogleSql.Tree.read_tables b5)⟩, fun e => absurd (hq.symm.trans e) (by decide),
       fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' | e' <;> rw [e'] at e <;> cases e⟩
     rw [(request_entry b1).2]; exact b4
   | view hq hk hi ho =>

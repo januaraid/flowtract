@@ -7,14 +7,15 @@ import Flowtract.GoogleSql.Tree.Zone
 `FROM t FOR SYSTEM_TIME AS OF e` reads the rows `t` held at the time `e` ("FOR SYSTEM_TIME AS OF", query-syntax). `e` is a constant expression: no
 column, no subquery. The reader takes such a version for an input table of its own, under a name made of the name of `t`:
 
-* `t@past:<n>` where `e` is a constant written with its type, TIMESTAMP, `n` microseconds after 1970-01-01 00:00:00 UTC. What a table held at a fixed moment that has passed
+* `t@past:<n>` where `e` is a text or a constant of type TIMESTAMP, `n` microseconds after 1970-01-01 00:00:00 UTC. What a table held at a fixed moment that has passed
   does not change, so every statement that reads it reads the same rows;
-* `t@past` otherwise (`CURRENT_TIMESTAMP()` minus an interval, or a plain string). The moment depends on when the statement runs, so at most one statement of a
+* `t@past` otherwise (`CURRENT_TIMESTAMP()` minus an interval, or a text in a time zone without known rules at that time). The moment depends on when the statement runs, so at most one statement of a
   run may read it (`Translate.pastFault?`).
 
 In this clause a text without a time zone is a time of America/Los_Angeles, although the default for TIMESTAMP constants is UTC (query-syntax, "FOR SYSTEM_TIME
-AS OF"). The analyzer reads it in UTC, so the value it computes would name another moment. A constant whose value goes into a name therefore has to be written with
-its zone (`timeReasons`, `times_ok`); the value of any other expression is not used.
+AS OF"), unless `SET @@time_zone` stands before it. The analyzer reads it in UTC, so the value it computes would name another moment. Before the rules read the answer,
+the constant is therefore replaced by a call with the text and this zone (`stated`, `pastExpr`), and the model computes the moment. A constant that could not be
+replaced has to be written with its zone (`timeReasons`, `times_ok`); the value of any other expression is not used.
 
 The name of a BigQuery table has no `@`, so no table has such a name. The project declares the version like any input table, and nothing
 relates its rows to those of `t`: a proof that needs a property of them states it.
@@ -37,15 +38,20 @@ def beforeMark : List Char → List Char
 例: `p.raw.orders@past` からは `p.raw.orders`。 -/
 def current (n : String) : String := String.ofList (beforeMark n.toList)
 
-/-- 意味: 式が、型を書いた TIMESTAMP の定数のとき、1970-01-01 00:00:00 UTC からのマイクロ秒。文字列だけの定数は「なし」。タイムゾーンが書かれていることは、
-`timeReasons` が確かめる。 -/
+/-- 意味: 式が、文字列をあるタイムゾーンで TIMESTAMP として読む呼び出し（`zonedText`）で、モデルが値を定めているときと、型を書いた TIMESTAMP の定数のときの、
+1970-01-01 00:00:00 UTC からのマイクロ秒。定数にタイムゾーンが書かれていることは、`timeReasons` が確かめる。 -/
 def momentOf : Expr → Option Int
   | .lit _ (.encoded e) true _ => match e.datum? with
     | some (.timestamp us) => some us
     | _ => none
+  | .call f _ [.lit _ (.string s) _ _, .lit _ (.string z) _ _] =>
+    if f.name = zonedText then match Core.TimeFact.known .timestampIn [some (.str s), some (.str z)] with
+      | some (.ok (some (.timestamp us))) => some us
+      | _ => none
+    else none
   | _ => none
 
-/-- 意味: テーブル `n` の、式 `e` の表す時点の版の名前。時点が、型を書いた TIMESTAMP の定数なら、時点が名前に入る。
+/-- 意味: テーブル `n` の、式 `e` の表す時点の版の名前。時点が、文字列か TIMESTAMP の定数で、値が決まるなら、時点が名前に入る。
 
 例: `p.raw.orders@past`、`p.raw.orders@past:1704067200000000`。 -/
 def versionName (n : String) (e : Expr) : String := match momentOf e with
@@ -147,8 +153,8 @@ end
 
 /-- 意味: 時点の定数 `l` を断る理由。タイムゾーンの書かれていないもの、型の変換で書かれたもの、書かれた場所の分からないもの。 -/
 def timeReason (sql : String) (l : Msg) : List ReadRefusal :=
-  let refusal : ReadRefusal := .value "ResolvedTableScanProto" "for_system_time_expr" "a TIMESTAMP constant without its time zone"
-    "a constant that ends in its time zone, as TIMESTAMP '2024-01-01 00:00:00+00' does (without one, BigQuery reads the time in America/Los_Angeles here),"
+  let refusal : ReadRefusal := .value "ResolvedTableScanProto" "for_system_time_expr" "a TIMESTAMP constant whose time zone cannot be read from the SQL"
+    "a constant that ends in its time zone, as TIMESTAMP '2024-01-01 00:00:00+00' does,"
   match (placeOf l).bind (textAt sql) with
   | some t => if textDepends true t then [refusal] else []
   | none => [refusal]
@@ -156,7 +162,7 @@ def timeReason (sql : String) (l : Msg) : List ReadRefusal :=
 /-- 意味: 答えの中の、時点の定数を断る理由のすべて。 -/
 def timeReasons (sql : String) (m : Msg) : List ReadRefusal := (fixedTimes m).flatMap (timeReason sql)
 
-/-- 題名: 断る理由が無ければ、時点が名前に入る定数は、どれも、SQL にタイムゾーンとともに書かれている
+/-- 題名: 断る理由が無ければ、時点として定数のまま残ったものは、どれも、SQL にタイムゾーンとともに書かれている
 
 変数:
 * `sql` — 解析した文

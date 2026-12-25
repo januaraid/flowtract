@@ -59,6 +59,12 @@ To move a project from `v0.1.0-dev.5`, in this order:
 
 ### Added
 
+- **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
+  type of its place and is a run-time error, so a proof has to show that it is not reached.
+- **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
+  (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it. That the default is UTC is
+  an outside premise only where neither the SQL nor the script says a time zone, and for a view that is the target a second premise says
+  the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
 - **Incremental tables**, as the target and upstream: append, MERGE by key and replaced partitions in Dataform; `merge`,
   `insert_overwrite`, `microbatch` and snapshots in dbt, which needs up to three compile results
   (`docs/translate-guide.md`). A goal speaks about every run the project permits: the first
@@ -75,7 +81,8 @@ To move a project from `v0.1.0-dev.5`, in this order:
 - **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables, read by one statement
   of a run (`docs/translate-guide.md` chapter 3).
 - **`FOR SYSTEM_TIME AS OF`**: a table at an earlier time is an input table of its own, declared as `p.raw.orders@past`, or
-  `p.raw.orders@past:<microseconds>` for a constant time, with the columns of the table. All that a proof knows of its rows is what you state.
+  `p.raw.orders@past:<microseconds>` for a constant time, with the columns of the table. A constant without a time zone is a time of
+  America/Los_Angeles there, or of the zone the script set. All that a proof knows of its rows is what you state.
 - **Partitions that expire** (`partitionExpirationDays`, `partition_expiration_days`, `expires` of a declared table): the rows that can be old enough
   may be missing wherever the table is read, also in incremental tables and scripts, and the requirement is proved for all these runs. What is
   not old enough is there. Where the statements of an operation set the expiration, any row of the table may be missing. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.

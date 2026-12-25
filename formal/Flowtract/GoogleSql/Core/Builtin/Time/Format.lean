@@ -201,16 +201,29 @@ def Fields.noTime (x : Fields) : Bool := x.hour.isNone && x.minute.isNone && x.s
 /-- 意味: 書式 `f` で文字列 `s` を読んだもの。 -/
 def parsed (f s : String) : Option Fields := scan (spelledOut f.toList) s.toList {}
 
+/-- 意味: 文字列を、最後の空白の前と後ろに分けたもの。空白が無ければ「なし」。 -/
+def atLastBlank (s : List Char) : Option (List Char × List Char) :=
+  match s.reverse.dropWhile (· ≠ ' ') with
+  | [] => none
+  | _ :: r => some (r.reverse, (s.reverse.takeWhile (· ≠ ' ')).reverse)
+
+/-- 意味: 名前のあるタイムゾーンを終わりに書いた、日付か日付と時刻の文字列を、日付と時刻と、名前に分けたもの。 -/
+def namedText (s : String) : Option (Int × String) :=
+  match atLastBlank s.toList with
+  | some (l, name) => if (offsetMinutes name).isSome then none else match readDatetime l with
+    | .value (.datetime l) => some (l, String.ofList name)
+    | _ => none
+  | none => none
+
 /-- The text of a TIMESTAMP: as `CAST` reads it (`readTimestamp`), and with a name of `zoneOf` at the end.
 
 意味: 文字列に書かれた時刻。タイムゾーンが書かれていなければ、UTC の時刻とみる。読み方がここでは決まらなければ「なし」。 -/
 def instantOf (s : String) : Option Int :=
-  match readTimestamp s.toList, splitChars ' ' s.toList with
-  | .value (.timestamp t), _ => some t
-  | .unsettled, [day, clock, name] => if (offsetMinutes name).isSome then none else
-      match readDatetime (day ++ ' ' :: clock), zoneOf (String.ofList name) with
-      | .value (.datetime l), some z => z.toUtc l
-      | _, _ => none
-  | _, _ => none
+  match readTimestamp s.toList with
+  | .value (.timestamp t) => some t
+  | .unsettled => do
+    let (l, name) ← namedText s
+    (← zoneOf name).toUtc l
+  | _ => none
 
 end Flowtract.GoogleSql.Core

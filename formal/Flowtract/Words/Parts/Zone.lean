@@ -1,0 +1,53 @@
+import Flowtract.Words.Parts.ScriptRead
+
+/-! # Flowtract.Words.Parts.Zone — words for time zones by name and for `@@time_zone` in a script -/
+
+open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
+
+namespace Flowtract.Words
+
+/-! ## Clocks of the named zones -/
+
+reading_noun znRules : "時計の進み方" note "UTC との差が、いつ、何分に変わるか。述べる期間の始まりと終わりを持つ。" := ClockRules
+reading_phrase znRuled (r : ClockRules) : "時計が{r}に従うタイムゾーン" := Core.Zone.ruled r
+reading_phrase znStart (r : ClockRules) : "{r}の述べる期間の始まり（1970-01-01 0 時からの分の数）" := r.start
+reading_phrase znStop (r : ClockRules) : "{r}の述べる期間の終わり（1970-01-01 0 時からの分の数）" := r.stop
+reading_phrase znFirst (r : ClockRules) : "{r}の述べる期間の始まりでの、分で数えた UTC との差" := r.first
+reading_phrase znChanges (r : ClockRules) : "{r}の、変わり目の時刻と、その後の差の並び" := r.changes
+reading_phrase znMinutes (r : ClockRules) (t : Int) : "{r}での、時刻{t}の、分で数えた UTC との差（述べる期間の外なら値なし）" := r.minutes t
+reading_phrase znRulesToUtc (r : ClockRules) (l : Int) : "{r}での日付と時刻{l}が表す時刻（分からなければ値なし）"
+  note "2 度ある日付と時刻は、先のほう。時計が飛ばす日付と時刻は、1 時間後を指す時刻。" := r.toUtc l
+reading_phrase znSpaced (a m : Int) (cs : List (Int × Int)) : "差{m}から始まる変わり目{cs}が、時刻{a}より後に、2 日以上あけて並び、どの差も 15 時間以内かどうか" := ClockRules.spaced a m cs
+reading_phrase znIsZoneName (z : String) : "{z}が、タイムゾーンの名前であることの確かな文字列かどうか" note "+09:00 のような差は、名前ではない。" := isZoneName z
+reading_noun znFactTimestampIn : "タイムゾーンを書いていてもよい文字列の、時点への変換（TIMESTAMP）" note "2 番目の引数は、文字列にタイムゾーンが無いときに使うもの。" := TimeFact.timestampIn
+reading_noun znFactZoneName : "タイムゾーンの名前の検査（SET @@time_zone）" note "名前ならそのまま返し、名前でなければエラーになる。" := TimeFact.zoneName
+
+/-! ## What depends on the default -/
+
+reading_phrase znCastStamped (c : Proto.Msg) : "型の変換{c}の、前か後の型に TIMESTAMP があるかどうか" note "TIMESTAMP から TIMESTAMP への変換は数えない。" := Tree.castStamped c
+reading_phrase znCastDepends (c : Proto.Msg) : "型の変換{c}の結果が、既定のタイムゾーンによりうるかどうか" := Tree.castDepends c
+reading_phrase znReadsZone (m : Proto.Msg) : "{m}のどこかで @@time_zone を読むかどうか" := Tree.readsZone m
+reading_phrase znCodeDepends (m : Proto.Msg) : "{m}の、定数のほかのところが、既定のタイムゾーンによりうるかどうか" := Tree.codeDepends m
+
+/-! ## `@@time_zone` in a script -/
+
+reading_phrase znSystemVariables : "解析器に知らせるシステム変数の項目（@@time_zone だけ）" := Analyzer.systemVariables
+
+reading_noun znZoneSet : "スクリプトが決めた、既定のタイムゾーン" note "SQL に書かれた名前か、実行のときに変数が持つ値。" := Tree.ZoneSet
+reading_phrase znNamed (z : String) : "名前{z}で決めたタイムゾーン" := Tree.ZoneSet.named z
+reading_noun znHeld : "変数 @@time_zone の値が示すタイムゾーン" note "SET の式が定数でないとき。名前は、SQL からは分からない。" := Tree.ZoneSet.held
+reading_phrase znSetMsg (z : Tree.ZoneSet) : "{z}を表す式の、解析器の答えの形" := z.msg
+reading_phrase znScopeZone (s : Tree.Scope) : "{s}の、スクリプトが決めた既定のタイムゾーン（決めていなければ値なし）" := s.zone
+reading_phrase znScopeFolded (s : Tree.Scope) : "{s}の関数のうち、UTC で計算した定数が本体に残るものの名前の一覧" := s.folded
+reading_phrase znStated (sql : String) (b : Bool) (m : Proto.Msg) : "SQL：{sql}についての答え{m}の、値の確かでない日時の定数と、過去の版の時点の定数を、元の文字列の変換に戻したもの（タイムゾーンの書かれていないものも戻すか：{b}）" := Tree.stated sql b m
+reading_phrase znInZone (z m : Proto.Msg) : "{m}の、タイムゾーンを書いていないところに{z}を書き入れたもの"
+  note "既定のタイムゾーンに従う関数の呼び出しと型の変換には、それを最後の引数か AT TIME ZONE として加え、@@time_zone は、それに置き換える。列の既定の値と設定（OPTIONS）は、そのまま。" := Tree.inZone z m
+reading_phrase znCallIn (z c : Proto.Msg) : "関数の呼び出し{c}が既定のタイムゾーンに従うなら、{z}を最後の引数に加えたもの（従わなければ、そのまま）" := Tree.callIn z c
+reading_phrase znNowOnly (m : Proto.Msg) : "{m}から、列の既定の値と設定（OPTIONS）を除いたもの" := Tree.nowOnly m
+reading_phrase znIsBuiltIn (c : Proto.Msg) : "{c}が、組み込みの関数の呼び出しかどうか" := Tree.isBuiltIn c
+reading_phrase znMakesFunction (m : Proto.Msg) : "{m}が、関数を作る文かどうか" := Tree.makesFunction m
+reading_phrase znPlaced (s : Tree.Scope) (sql : String) (m : Proto.Msg) : "{s}のもとで、SQL：{sql}についての答え{m}の、値の確かでない日時の定数を、元の文字列の変換に戻したもの" := s.placed sql m
+reading_phrase znZoned (s : Tree.Scope) (m : Proto.Msg) : "{m}の関数の呼び出しを本体に置き換え、{s}の決めた既定のタイムゾーンがあれば、書き入れたもの" := s.zoned m
+reading_phrase znEnvironment (s : Tree.Scope) (sql : String) (m : Proto.Msg) : "{s}のもとで、SQL：{sql}についての答え{m}のために、実行環境について確認する前提の文" := s.environment sql m
+
+end Flowtract.Words
