@@ -21,7 +21,7 @@ def fnText : Core.Fn → String
   | .not => "NOT" | .isNull => "IS NULL" | .is true => "IS TRUE" | .is false => "IS FALSE"
   | .concat => "CONCAT" | .length => "LENGTH" | .dateAdd => "DATE_ADD or DATE_SUB" | .dateDiff => "DATE_DIFF"
   | .dateTruncMonth => "DATE_TRUNC" | .extract _ => "EXTRACT" | .currentDate => "CURRENT_DATE"
-  | .toFloat => "a cast to FLOAT64" | .field _ => "a field of a STRUCT" | .arrayLength => "ARRAY_LENGTH" | .offset => "an element of an array"
+  | .toFloat => "a cast to FLOAT64" | .field _ => "a field of a STRUCT" | .struct _ => "STRUCT(…)" | .arrayLength => "ARRAY_LENGTH" | .offset => "an element of an array"
   | .now => "CURRENT_TIMESTAMP" | .lib f => Core.Family.text f | .builtin f => f.entry.text
 
 def aggText : Core.AggFn → String

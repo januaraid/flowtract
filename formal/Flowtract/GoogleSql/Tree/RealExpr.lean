@@ -876,6 +876,18 @@ theorem rsim_field {t : Ty} {a : Expr} {i : Nat} {e : Core.Expr} {hs : List Hois
           | none => rfl
           | some y => exact absurd ⟨xs, y, e, hy⟩ hx
 
+theorem rsim_struct {t : Ty} {as : List Expr} {names : List String} {es : List Core.Expr} {hs : List Hoist} (hl : names.length = es.length)
+    (L : RLSim M x o w G node ρo cur as es hs) : RSim M x o w G node ρo cur (.makeStruct t as) (.call (.struct names) es) hs := by
+  intro ρ ρ' r hh hr tail
+  obtain ⟨rs, h1, h2⟩ := L ρ ρ' r hh hr tail
+  rcases tells_all (Each.map_left.1 h1) with ⟨h3, rfl⟩ | ⟨⟨d, hd, h3⟩, e, he⟩
+  · have h4 := call_all (env := w.env) (o := ρo) (r := ρ' ++ tail) (f := .struct names) (as := es) (by simpa using h3)
+    simp only [Core.Fn.app, List.length_map, hl, ↓reduceIte] at h4
+    refine ⟨_, h4, .makeStruct (operands_vals ?_)⟩
+    rw [List.map_map] at h2 ⊢; exact h2
+  · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hd
+    exact ⟨.error e, tells_error (call_not ⟨a, ha, h3⟩), .makeErr (operands_error h2 he)⟩
+
 /-! ## Subqueries -/
 
 theorem params_exist {ps : List (Col × Bool)} {cols : List (Col × Nat)} {r : Asn} {ρ : Row} (hr : Reads cur r ρ)

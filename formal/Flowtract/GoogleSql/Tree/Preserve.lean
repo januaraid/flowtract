@@ -239,7 +239,13 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     · split at h
       · cases h; exact ⟨esim_cast (by assumption) (by assumption) ih, fun ρ hc r hr p e hp => by cases hp with | cast hp => exact Q ρ hc r hr p e hp⟩
       · simp at h
-  | .makeStruct .., _, _, h => by simp [Expr.conv] at h
+  | .makeStruct t as, _, _, h => by
+    simp only [Expr.conv, bind_ok, bad_else] at h
+    obtain ⟨⟨es, hs⟩, h1, h2, names, _, _, h⟩ := h
+    obtain ⟨L, hl, Q⟩ := Exprs.sim hx hO as h1
+    rw [valueArgs_all (by simpa [hl] using h2)] at L Q
+    cases h
+    exact ⟨esim_struct L, fun ρ hc r hr p e hp => by cases hp with | makeStruct ha hp => exact Q ρ hc r hr _ ha p e hp⟩
   | .getField t a i, _, _, h => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h

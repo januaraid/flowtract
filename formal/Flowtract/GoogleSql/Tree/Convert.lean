@@ -473,6 +473,12 @@ def handed (cur : Slots) (ps : List (Col × Bool)) : V (List (Col × Nat)) :=
     if p.2 then refuse (.value "ResolvedSubqueryExpr" "parameter_list" "a column of a query two levels out" "columns of the query around it")
     .ok (p.1, ← place cur p.1)
 
+/-- The names of the fields of a STRUCT type. -/
+def structNames (t : Ty) : V (List String) := do
+  match ← sqlType t with
+  | .struct fs => .ok (fs.map (·.1))
+  | _ => bad "ResolvedMakeStruct" "a type that is no STRUCT"
+
 /-- The types of a row in which a subquery is evaluated. -/
 def rowTypes (cur : Slots) : V (List SqlType) :=
   cur.mapM fun c => match c with
@@ -517,7 +523,12 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
     else match castOf a.type t with
       | some f => .ok (if safe then .safe f [e] else .call f [e], hs)
       | none => refuse (.value "ResolvedCast" "type" (a.type.show ++ " to " ++ t.show ++ if safe then " (SAFE_CAST)" else "") castsText)
-  | .makeStruct .. => refuse (.node "expression" "ResolvedMakeStruct")
+  | .makeStruct t as => do
+    let (es, hs) ← Exprs.conv D W o cur as
+    if es.length ≠ as.length then bad "ResolvedMakeStruct" "a field without a value"
+    let names ← structNames t
+    if names.length ≠ es.length then bad "ResolvedMakeStruct" "the type has another number of fields"
+    .ok (.call (.struct names) es, hs)
   | .getField _ a i => do
     let (e, hs) ← a.conv D W o cur
     .ok (.call (.field i) [e], hs)

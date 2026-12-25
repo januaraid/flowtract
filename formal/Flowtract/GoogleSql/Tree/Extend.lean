@@ -95,7 +95,7 @@ theorem Expr.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (c
   | .lit .. | .col .. => by simp only [Expr.conv]; exact .refl _
   | .call f t as => by simp only [Expr.conv]; steps
   | .cast t a safe => by simp only [Expr.conv]; steps
-  | .makeStruct .. => by simp only [Expr.conv]; exact .refl _
+  | .makeStruct t as => by simp only [Expr.conv]; steps
   | .getField _ a i => by simp only [Expr.conv]; steps
   | .subquery _ kind ps (some a) s => by simp only [Expr.conv]; steps
   | .subquery t kind ps none s => by

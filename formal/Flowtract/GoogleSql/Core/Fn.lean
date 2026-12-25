@@ -44,6 +44,8 @@ inductive Fn where
   | toFloat
   /-- Access of the field at a position of a struct. -/
   | field (i : Nat)
+  /-- `STRUCT(a, b)`: the value of a struct with fields of these names. -/
+  | struct (names : List String)
   | arrayLength
   | offset
   /-- CURRENT_TIMESTAMP: one value for the whole statement. -/
@@ -147,6 +149,7 @@ def Fn.app (env : Env) : Fn → List Value → Except Err Value
       | some v => .ok v
       | none => .error .typeMismatch
     | _ => .error .typeMismatch
+  | .struct names => fun vs => if vs.length = names.length then .ok (some (.struct vs)) else .error .typeMismatch
   | .arrayLength => strict1 fun
     | .arr xs => size? .length xs.length
     | _ => .error .typeMismatch
@@ -185,6 +188,7 @@ def Fn.sig : Fn → List SqlType → Option SqlType
   | .now, [] => some .timestamp
   | .concat, [.bytes, .bytes] => some .bytes
   | .length, [.bytes] => some .int64
+  | .struct names, ts => if names.length = ts.length then some (.struct (names.zip ts)) else none
   | .lib f, ts => Family.sig f ts
   | .builtin f, ts => f.sig ts
   | _, _ => none
@@ -196,7 +200,7 @@ def Fn.total : Fn → Bool
   | .builtin f => f.entry.total
   | .now
   | .eq | .lt | .le | .not | .isNull | .is _ | .concat | .dateDiff | .dateTruncMonth | .extract _
-  | .currentDate | .toFloat | .field _ => true
+  | .currentDate | .toFloat | .field _ | .struct _ => true
   | _ => false
 
 theorem builtin_sound {env : Env} {f : BuiltinFn} {ts : List SqlType} {u : SqlType} {vs : List Value} (hs : f.sig ts = some u)
@@ -225,6 +229,15 @@ theorem Fn.app_typed (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
     simp only at hw
     split at hw <;> cases hw
     exact fieldsHaveType_get hx hs ‹_›
+  case h_34 names ts =>
+    split at hs <;> cases hs
+    rename_i hn
+    have hl := ht.length
+    simp only [Fn.app, hl, hn, ↓reduceIte] at h
+    cases h
+    refine hasType_some.2 ?_
+    unfold Datum.HasType
+    rwa [List.map_snd_zip (Nat.le_of_eq hn.symm)]
   all_goals first
     | exact Family.typed hs ht h
     | (have := (builtin_sound (env := env) hs ht).2
@@ -281,6 +294,10 @@ theorem Fn.app_total (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
     · cases x <;> simp only [Datum.HasType] at hx
       obtain ⟨w, hw, -⟩ := Row.Typed.get hx hs
       exact ⟨w, by simp [Fn.app, strict1, hw]⟩
+  case h_34 names ts =>
+    split at hs <;> cases hs
+    rename_i hn
+    exact ⟨some (.struct vs), by simp only [Fn.app, ht.length, hn, ↓reduceIte]⟩
   all_goals first
     | exact Family.totals hs ht hf
     | exact (builtin_sound (env := env) hs ht).1.value hf

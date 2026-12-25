@@ -574,6 +574,26 @@ theorem esim_field {t : Ty} {a : Expr} {i : Nat} {e : Core.Expr} {hs : List Hois
     obtain ⟨ρ', h2, h3⟩ := h ρ hcl r _ hr ha
     exact ⟨ρ', h2, fun tail hf => by cases h3 tail ((fine_call hf).1 e (.head _))⟩
 
+/-- `STRUCT(a, b)`: every field is computed, and NULL is a value of a field. -/
+theorem esim_struct {t : Ty} {as : List Expr} {names : List String} {es : List Core.Expr} {hs : List Hoist}
+    (L : LSim M x o w db node ρo cur as es hs) : ESim M x o w db node ρo cur (.makeStruct t as) (.call (.struct names) es) hs := by
+  intro ρ hcl r res hr hv
+  cases hv with
+  | makeStruct ha =>
+    obtain ⟨ρ', h1, h2⟩ := L ρ hcl hr.1 _ (picks_ok hr ha)
+    refine ⟨ρ', h1, fun tail hf => ?_⟩
+    obtain ⟨h3, h4⟩ := fine_call hf
+    rw [got_ok (h2 tail) h3, ← h4]
+    simp only [Core.Fn.app] at h4 ⊢
+    split at h4
+    · rename_i hl; rw [ite_eq_left hl]
+    · cases h4
+  | makeErr ha =>
+    obtain ⟨a, hm, hv⟩ := exprs_error ha
+    obtain ⟨ps, h3, h4⟩ := picks_one hr hm hv
+    obtain ⟨ρ', h1, h2⟩ := L ρ hcl hr.1 _ h3
+    exact ⟨ρ', h1, fun tail hf => (got_error (h2 tail) h4 (fine_call hf).1).elim⟩
+
 /-! ## Subqueries -/
 
 theorem of_lookup {r : Asn} : ∀ {ids : List ColId} {vs : List Value} {c : ColId}, Each (fun i v => r i = some v) ids vs → c ∈ ids →

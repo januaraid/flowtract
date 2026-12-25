@@ -100,7 +100,13 @@ theorem Expr.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     · split at h
       · cases h; exact rsim_cast (by assumption) (by assumption) ih
       · simp at h
-  | .makeStruct .., _, _, h => by simp [Expr.conv] at h
+  | .makeStruct t as, _, _, h => by
+    simp only [Expr.conv, bind_ok, bad_else] at h
+    obtain ⟨⟨es, hs⟩, h1, h2, names, _, h3, h⟩ := h
+    obtain ⟨L, hl⟩ := Exprs.real hk hG hx hO as h1
+    rw [valueArgs_all (by simpa [hl] using h2)] at L
+    cases h
+    exact rsim_struct (by simpa using h3) L
   | .getField t a i, _, _, h => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h

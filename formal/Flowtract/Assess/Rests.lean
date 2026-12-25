@@ -24,7 +24,8 @@ def Hoist.canFail : Hoist → Bool
 mutual
 /-- 意味: 式の変換が、式の前に計算しておくもののうち、失敗しうるもの（副問い合わせと、契約のある関数の呼び出し）を持つか。 -/
 def Expr.hoists (D : Decls) : Expr → Bool
-  | .lit .. | .col .. | .makeStruct .. => false
+  | .lit .. | .col .. => false
+  | .makeStruct _ as => Exprs.hoists D as
   | .call f _ as => Exprs.hoists D as || f.name ∉ lazyNames && (scalarCallee D f).isSome
   | .cast _ a _ | .getField _ a _ => a.hoists D
   | .subquery .. => true
@@ -52,7 +53,14 @@ theorem Expr.hoists_conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : ∀
     simp only [Expr.conv, bind, Except.bind] at h
     split at h <;> cases h
     rfl
-  | .makeStruct .., _, h => by simp [Expr.conv, refuse] at h
+  | .makeStruct _ as, _, h => by
+    simp only [Expr.conv, bind, Except.bind] at h
+    split at h
+    · cases h
+    · rename_i hy
+      have := Exprs.hoists_conv D W o cur as hy
+      repeat' split at h
+      all_goals first | (cases h; done) | (cases h; exact this)
   | .cast _ a _, _, h => by
     simp only [Expr.conv, bind, Except.bind] at h
     split at h

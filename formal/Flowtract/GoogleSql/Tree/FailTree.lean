@@ -22,6 +22,12 @@ theorem RLFail.call {f : Fn} {t : Ty} {as : List Expr} {hs : List Hoist} (L : RL
 theorem RFail.cast {t : Ty} {a : Expr} {s : Bool} {hs : List Hoist} (h : RFail M x o w G F node ρo cur a hs) : RFail M x o w G F node ρo cur (.cast t a s) hs :=
   fun ρ r hh hr => by obtain ⟨p, e, h1, h2⟩ := h ρ r hh hr; exact ⟨p, e, .cast h1, h2⟩
 
+theorem RLFail.makeStruct {t : Ty} {as : List Expr} {hs : List Hoist} (L : RLFail M x o w G F node ρo cur as hs) :
+    RFail M x o w G F node ρo cur (.makeStruct t as) hs := fun ρ r hh hr => by
+  obtain ⟨a, ha, H⟩ := L ρ hh
+  obtain ⟨p, e, h1, h2⟩ := H r hr
+  exact ⟨p, e, .makeStruct ha h1, h2⟩
+
 theorem RFail.getField {t : Ty} {a : Expr} {i : Nat} {hs : List Hoist} (h : RFail M x o w G F node ρo cur a hs) : RFail M x o w G F node ρo cur (.getField t a i) hs :=
   fun ρ r hh hr => by obtain ⟨p, e, h1, h2⟩ := h ρ r hh hr; exact ⟨p, e, .getField h1, h2⟩
 
@@ -104,7 +110,13 @@ theorem Expr.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     · split at h
       · cases h; exact ih.cast
       · simp at h
-  | .makeStruct .., _, _, h => by simp [Expr.conv] at h
+  | .makeStruct t as, _, _, h => by
+    simp only [Expr.conv, bind_ok, bad_else] at h
+    obtain ⟨⟨es, hs⟩, h1, h2, names, _, _, h⟩ := h
+    have L := Exprs.fails hk hw hG hx hr hf hO as h1
+    rw [valueArgs_all (by simpa [(Exprs.real hk hG hx hO as h1).2] using h2)] at L
+    cases h
+    exact L.makeStruct
   | .getField t a i, _, _, h => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h

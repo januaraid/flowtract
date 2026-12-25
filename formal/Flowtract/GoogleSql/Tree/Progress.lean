@@ -415,7 +415,15 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
         split at h
         · rename_i h4; exact ⟨_, .cast h2 (by simp only [meaning, h3, ↓reduceIte]; exact ⟨_, h4, rfl⟩)⟩
         · simp at h
-  | .makeStruct .., _, _, h => by simp [Expr.conv] at h
+  | .makeStruct t as, _, _, h => fun r hr => by
+    simp only [Expr.conv, bind_ok, bad_else] at h
+    obtain ⟨⟨es, hs⟩, h1, h2, _⟩ := h
+    obtain ⟨L, hl⟩ := Exprs.run hw hx hO as h1
+    rw [valueArgs_all (by simpa [hl] using h2)] at L
+    obtain ⟨res, h5, h6⟩ := exprs_run fun a ha => L a ha r hr
+    cases res with
+    | error e => exact ⟨_, .makeErr h5⟩
+    | ok vs => exact ⟨_, .makeStruct h5⟩
   | .getField t a i, _, _, h => fun r hr => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
