@@ -1576,7 +1576,7 @@ theorem coverage_only_proved (c : Checkers) (r : Request) (p : PropSpec) (cv : P
   · cases h
 
 /-- The premises an accepted proof uses hold of an input, one class after the other. -/
-private theorem used_hold {E : Elab} {c : Checkers} (hc : CheckersSound E c) {r : Request} {p : PropSpec} {w : RunWorld} {db : Database}
+theorem used_hold {E : Elab} {c : Checkers} (hc : CheckersSound E c) {r : Request} {p : PropSpec} {w : RunWorld} {db : Database}
     (hd : none ∉ (rowUsed c r p).map (aboutOf c r))
     (h : ∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.holds w db) : asDenote E (rowUsed c r p) w db := by
   intro a ha

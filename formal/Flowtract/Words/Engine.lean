@@ -37,44 +37,14 @@ reading_noun columnCatalog : "テーブルごとの列の型"
   note "テーブル名から、そのテーブルの列の型の並びを引く。無いテーブルは「値なし」。" := Pipeline.Catalog
 reading_noun preState : "対象テーブルの状態"
   note "ノードのテーブルの、ある時点での有無と内容。更新前の状態にも、実行を重ねた後の状態にも使う。「値なし」はテーブルがまだ無いこと、「値あり」はあること（0 行でも「値あり」）。" := PreState
-reading_noun updateMethod : "更新方式" := UpdateMethod
-reading_phrase appendMethod : "追加の更新方式"
-  note "増分クエリの結果の行を、既にある行にそのまま足す。重複は調べない。" := UpdateMethod.append
-reading_phrase mergeMethod (keys : List Nat) : "{keys}の位置の列をキーとする、キーによる更新と追加の方式"
-  note "既にある行のうちキーが一致するものを結果の行で置き換え、一致しない結果の行を足す。既にある 1 行に 2 行以上の結果の行が一致すれば実行時エラー。" := UpdateMethod.mergeByKey keys
 reading_noun fullRefreshDecl : "全件更新の宣言" := FullRefresh
 reading_phrase refreshAllowed : "全件更新を許す宣言"
   note "テーブルが既にあるときの実行は、全件更新にも増分実行にもなりうるので、両方を検証の対象にする。" := FullRefresh.allowed
 reading_phrase refreshNever : "全件更新を禁じる宣言" := FullRefresh.never
-reading_phrase programCreate {α : Type} (P : NodeProgram α) : "{P}の作成のクエリ"
-  note "table・view ではこれが唯一のクエリ。増分更新のノードでは初回の作成と全件更新に使う。" := P.create
-reading_phrase incQuery {α : Type} (inc : Incremental α) : "{inc}の増分クエリ" := inc.query
-reading_phrase incMethod {α : Type} (inc : Incremental α) : "{inc}の更新方式" := inc.method
-reading_phrase incFullRefresh {α : Type} (inc : Incremental α) : "{inc}の全件更新の宣言" := inc.fullRefresh
-reading_phrase incRefresh {α : Type} (inc : Incremental α) : "{inc}の全件更新専用クエリ" := inc.refresh
-reading_phrase refreshQuery {α : Type} (P : NodeProgram α) (inc : Incremental α) :
-    "{inc}のもとで{P}が全件更新のときに評価するクエリ"
-  note "全件更新専用のクエリがあればそれ、無ければ作成のクエリ。" := P.refreshQuery inc
-reading_phrase methodSupported {α : Type} (P : NodeProgram α) : "{P}の更新方式には意味が定められている"
-  note "増分の宣言が無いノードと、方式が「追加」か「キーによる更新と追加」のノード。" := P.methodSupported = true
-reading_phrase nodeMeaningBy {α : Type} (sem : α → Semantics Database Table) :
-    "{sem}でクエリを解釈したときの、ノードの実行の意味"
-  note "ノードの名前と定義を受け取り、そのノードを実行したときに許される結果を定める。増分更新のノードでは、許されるどの実行（増分実行と、許されるなら全件更新）の結果も許される。" := nodeSem sem
-reading_phrase dropTable' (db : Database) (n : String) : "{db}の{n}を、まだ無いテーブルにした入力" := dropTable db n
 reading_phrase withPreState (db : Database) (n : String) (pre : PreState) :
     "{db}の{n}の更新前の状態だけを{pre}に差し替えた入力" := withPre db n pre
-reading_phrase mergeRows' (keys : List Nat) (pre src : Table) :
-    "{pre}を、{keys}の位置の列をキーとして{src}で更新し、一致しなかった結果の行を足した行" := mergeRows keys pre src
-reading_phrase updatedBy (m : UpdateMethod) (pre q : Table) (o : Outcome Table) :
-    "{o}は、{pre}に{q}を{m}で適用したときに許される結果である" := Updated m pre q o
-reading_phrase updateRun (run : Outcome Table → Prop) (m : UpdateMethod) (pre : Table) (o : Outcome Table) :
-    "{o}は、{pre}に対する増分実行として許される結果である（増分クエリの結果として{run}が許すもののうち、成功ならそれを{m}で適用した結果、失敗か停止しない実行ならそのまま）"
-  note "増分クエリが失敗するか終わらないときは、更新方式を適用せず、その失敗・停止しないことがそのまま実行の結果になる。" := UpdateRun run m pre o
-reading_phrase dagMeaning {α : Type} (sem : String → α → Semantics Database Table) (nodes : List (String × α)) (target : String) :
-    "{sem}で解釈した{nodes}を順に実行したあとの、{target}の結果の意味" := dagSem sem nodes target
 reading_phrase pipelineNodesOf {α : Type} (resolve : Digest → Option α) (closure : List (String × Digest)) :
     "{closure}の各ノードを{resolve}で定義に置き換えた並び（一部の定義を引けなければ値なし）" := pipelineNodes resolve closure
-reading_phrase conformsTo (cat : Pipeline.Catalog) (db : Database) : "{db}は{cat}の各テーブルを持ち、その各行は列の型に合う" := Conforms cat db
 
 /-! ## The reading of compiled artifacts -/
 
@@ -135,23 +105,9 @@ reading_noun protoMessage : "メッセージ"
 
 /-! ## Fully applied meanings: one run with its input and its result -/
 
-reading_phrase nodeRuns {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) (db : Database) (o : Outcome Table) :
-    "{o}は、{sem}でクエリを解釈したとき、名前{n}のノード{P}を{db}に対して実行した結果として許される"
-  note "増分更新のノードでは、許されるどの実行（増分実行と、許されるなら全件更新）の結果も許される。" := nodeSem sem n P db o
-reading_phrase dagRuns {α : Type} (sem : String → α → Semantics Database Table) (nodes : List (String × α)) (target : String) (db : Database) (o : Outcome Table) :
-    "{o}は、{sem}で解釈した{nodes}を{db}に対して順に実行したときの、{target}について許される結果である" := dagSem sem nodes target db o
-reading_phrase stmtRuns {α : Type} (sem : α → Semantics Database Table) (s : Dml.Stmt α) (db : Database) (O : Outcome Database) :
-    "{O}は、{sem}でクエリを解釈して、文{s}を{db}に対して実行したときに許される結果である" := Dml.Stmt.Sem sem s db O
-reading_phrase writtenTo (db : Database) (n : String) (o : Outcome Table) :
-    "{o}を{db}の{n}に書き込んだ、データベースについての結果" := Dml.written db n o
 
 /-! ## More of the pipeline and of the reading -/
 
-reading_phrase keyMatches (keys : List Nat) (t s : Row) : "{t}と{s}は、{keys}の位置の列のキーで一致する"
-  note "キーのどの列でも、両方の値が NULL でなく等しい。NULL は何とも一致しない。" := matchesKey keys t s = true
-reading_phrase mergeConflicts (keys : List Nat) (pre src : Table) : "{pre}の中に、{keys}の位置の列のキーで{src}の 2 行以上と一致する行がある"
-  note "キーによる更新と追加が実行時エラーになる場合。" := mergeConflict keys pre src = true
-reading_phrase tablesOf {α : Type} (nodes : List (String × α)) : "{nodes}の各クエリを、増分の宣言の無いノードの定義にした並び" := tables nodes
 reading_noun declaredUpdate : "宣言が表す更新"
   note "追加、キーによる更新と追加（キーの列名は成果物に書かれたまま）、形式的な意味が未定義の更新（理由つき）のどれか。" := Adapter.DeclaredUpdate
 reading_phrase declaredAppend : "宣言が表す追加の更新" := Adapter.DeclaredUpdate.append
@@ -173,8 +129,6 @@ reading_noun protoDescriptors : "メッセージ型と列挙型の表"
 reading_phrase closureFails (g : Dependency.Graph) (root : String) (S : List String) :
     "{S}は、{g}の中の{root}の依存閉包としての検査に落ちる" := Dependency.checkClosure g root S = false
 reading_phrase reachOf (g : Dependency.Graph) (root n : String) : "{g}で、{root}から{n}へ宣言された依存を 0 回以上たどって届く" := Dependency.Reach g root n
-reading_phrase programOfQuery {α : Type} (q : α) : "{q}だけを作成のクエリとする、増分の宣言の無いノードの定義" := NodeProgram.table q
-reading_phrase programMk {α : Type} (c : α) (inc : Option (Incremental α)) : "作成のクエリ：{c}と増分実行の宣言：{inc}からなるノードの定義" := NodeProgram.mk c inc
 reading_phrase jsonObj (fs : List (String × Adapter.Json)) : "キーと値の組：{fs}からなる JSON のオブジェクト" := Adapter.Json.obj fs
 reading_phrase jsonArr (items : List Adapter.Json) : "要素：{items}からなる JSON の配列" := Adapter.Json.arr items
 reading_phrase jsonStr (s : String) : "JSON の文字列{s}" := Adapter.Json.str s

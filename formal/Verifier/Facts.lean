@@ -15,9 +15,9 @@ boundary.
 
 **The certificates of a run** (`certify`), before any theorem is looked at:
 
-* `model`: the kernel accepted the theorem `Model.toTree M = T` (`Kernel.certificate`),
+* `model`: the kernel accepted the theorem `Program.toTree M = T` (`Kernel.certificate`),
   where `M` is the model term (`toExpr`, not trusted) and `T` the tree literal
-  (`quoteTree (Model.toTree m)`, trusted), added to the re-checked environment after the
+  (`quoteTree (Program.toTree m)`, trusted), added to the re-checked environment after the
   declarations they reach.
 * `systems`, `evidence`, `schemas`: the kernel found `Spec.systemsTree ‹the constant of the project›`
   (`Spec.evidenceTree …`; for the declared schemas `Verify.schemasTree …`) definitionally equal to the tree literal of the value the
@@ -47,7 +47,7 @@ A certificate that is not `yes` ends the run as a failure of the tool
 4. `axioms`: collected from the re-checked environment (from the project environment when
    the kernel did not accept the theorem; the theorem is then not accepted anyway).
    A satisfiability theorem may state more than the goal (`Verify.satShown`); it is then passed through
-   `Verify.satGoal_of_shown`, and what it states about the rows of the input tables is one more question
+   `Verify.Program.satGoal_of_shown`, and what it states about the rows of the input tables is one more question
    (`Kernel.shownExprs`), recorded for the report only.
 5. `digest`: the closure digest of the theorem's declaration. When it cannot be computed,
    `replayed` is `failed`: nothing is established with a theorem that has no identity.
@@ -126,7 +126,9 @@ def uncovered (l : Kernel.Loaded) (i : Identity) (t : Kernel.Terms) : Option Nam
   (t.contracts.getUsedConstantsAsSet.toList ++ t.model.getUsedConstantsAsSet.toList ++ t.tree.getUsedConstantsAsSet.toList ++
     [``Verify.postGoal, ``Verify.successGoal, ``Verify.runGoal, ``Verify.satGoal, ``Verify.satShown,
       ``Verify.certPost, ``Verify.certSuccess, ``Verify.certRun, ``Verify.certSat, ``Verify.certShown, ``Verify.certDeclared, ``Verify.schemasTree,
-      ``Verify.Model.toTree, ``Spec.systemsTree, ``Spec.evidenceTree, ``AssumptionDef,
+      ``Verify.Program.toTree, ``Spec.systemsTree, ``Spec.evidenceTree, ``AssumptionDef,
+      ``Verify.Program.postGoal, ``Verify.Program.successGoal, ``Verify.Program.runGoal, ``Verify.Program.satGoal, ``Verify.Program.satShown,
+      ``Verify.Program.postRefutes, ``Verify.Program.runRefutes,
       ``Verify.postRefutes, ``Verify.runRefutes, ``Verify.certPostRefutes, ``Verify.certRunRefutes,
       ``Verify.Counterexample.toTree]).find? fun n =>
       l.own n && !i.covered.contains n.toString
@@ -151,11 +153,11 @@ partial def statedGoal (l : Kernel.Loaded) (e : Expr) (fuel : Nat := 16) : Optio
       | _, _ => none
     | _, _ => none
   match e.getAppFn.constName?, args with
-  | some ``Verify.postGoal, #[_, _, s, as] => do pure (.post (← name s) (← names as 8), .unstated)
-  | some ``Verify.successGoal, #[_, _, s, as] => do pure (.success (← name s) (← names as 8), .unstated)
-  | some ``Verify.runGoal, #[_, _, as] => do pure (.run (← names as 8), .unstated)
-  | some ``Verify.satGoal, #[_, _, as] => do pure (.sat (← names as 8), .unstated)
-  | some ``Verify.satShown, #[_, _, as, k] => do
+  | some ``Verify.postGoal, #[_, _, s, as] | some ``Verify.Program.postGoal, #[_, _, s, as] => do pure (.post (← name s) (← names as 8), .unstated)
+  | some ``Verify.successGoal, #[_, _, s, as] | some ``Verify.Program.successGoal, #[_, _, s, as] => do pure (.success (← name s) (← names as 8), .unstated)
+  | some ``Verify.runGoal, #[_, _, as] | some ``Verify.Program.runGoal, #[_, _, as] => do pure (.run (← names as 8), .unstated)
+  | some ``Verify.satGoal, #[_, _, as] | some ``Verify.Program.satGoal, #[_, _, as] => do pure (.sat (← names as 8), .unstated)
+  | some ``Verify.satShown, #[_, _, as, k] | some ``Verify.Program.satShown, #[_, _, as, k] => do
     let k ← match name k with
       | some ``Verify.WitnessRows.unstated => some .unstated
       | some ``Verify.WitnessRows.empty => some .empty
@@ -206,10 +208,14 @@ def extend (l : Kernel.Loaded) (names : List Name) (extra : List ConstantInfo) :
     else return .no
 
 /-- The terms of the model of a run, under the project's constant of contracts. -/
-def termsOf (m : Verify.Model) (contracts : Option Name) : Kernel.Terms :=
-  { contracts := Kernel.contractsExpr contracts, model := toExpr m, tree := quoteTree m.toTree }
+def termsOf (P : Verify.Program) (contracts : Option Name) : Kernel.Terms :=
+  let plain := P.plain?.map toExpr
+  { contracts := Kernel.contractsExpr contracts, plain, tree := quoteTree P.toTree
+    model := match plain with
+      | some m => .app (.const ``Verify.Model.program []) m
+      | none => toExpr P }
 
-/-- **The certificate of the model term**: the theorem `Model.toTree M = T` is added to the
+/-- **The certificate of the model term**: the theorem `Program.toTree M = T` is added to the
 re-checked environment through the kernel (`Kernel.certificate`). `no`: the kernel rejected
 it, or a declaration it reaches — the model term is not a term whose tree is the tree of
 the model of this run. -/
