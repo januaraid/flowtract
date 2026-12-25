@@ -735,8 +735,10 @@ formal model. What it rests on and does not establish:
   the same value is trusted, from the documentation and a finite number of comparisons. Of the others it gives only **facts**
   (`GoogleSql.Core.Entry`, `GoogleSql.Core.BuiltinFn`; aggregates: `GoogleSql.Core.Agg.Open`): the types; for some arguments the value or the error; whether NULL gives NULL
   (`strict`); that it never fails (`total`), or for which arguments it can (`fails`); whether the result can be NULL (`nonNull`); a property of the
-  result (`fact`). Of a function that is no aggregate also: the same argument values give the same value wherever it is called in one run,
-  in every node. An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
+  result (`fact`). Of a function that is no aggregate also: the same argument values give the same value within one node, and in every node of a run and
+  at the later reading of a view target if the result rests on the arguments alone. Which functions do is written down per function (`GoogleSql.Core.BuiltinFn.lasting`)
+  and trusted; it includes that the version of Unicode and of the libraries behind a function does not change between the nodes. It is not taken of `SESSION_USER`,
+  `NET.PUBLIC_SUFFIX`, `NET.REG_DOMAIN`, `ZSTD_COMPRESS`, of functions with a named time zone and of encryption with a key in Cloud KMS: these may differ from node to node (`GoogleSql.Core.RunWorld.own`). An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
   A goal speaks about every function with these facts (`GoogleSql.Core.Fns`), and there is one (`GoogleSql.Core.Fns.plain`), so no goal is
   true for want of one. **Trusted, and never proved: that the function of BigQuery has each of these facts.** They were read in the
   official documentation. A proof can rest on any of them, also the proof of normal execution (`total`, `fails`). Every translation and every report says so
@@ -818,7 +820,8 @@ formal model. What it rests on and does not establish:
   expression of the reader may be evaluated on a row the view drops, and two references to a view are two evaluations. That
   BigQuery evaluates a reader so is assumed; a finite number of cases was observed. A view target over
   tables of the closure is evaluated once, after the run built them (`Translate.settled`); that it is read so, with the external
-  inputs it reads itself unchanged, is an outside premise (`Translate.viewReadingPremise`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
+  inputs it reads itself unchanged, is an outside premise (`Translate.viewReadingPremise`). Its moment, its user and whatever else a result does not take from its
+  arguments alone are its own and not those of the run (`GoogleSql.Core.RunWorld.own_free`); the promise of a contract about a whole run (`Scope.run`) does not reach this reading (`GoogleSql.Core.RunWorld.reading_free`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes.
 * **Materialized views.** One inside the closure stands in it twice (`GoogleSql.Core.Stage.cached`): as a table nobody reads, whose errors are
   those of creating and refreshing it, and as a view, which gives a reader the rows of the query on the present tables. Proved: nothing is lost of the

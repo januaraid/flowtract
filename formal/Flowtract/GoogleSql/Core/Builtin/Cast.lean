@@ -112,6 +112,12 @@ def sample : CastFact → Datum
   | .floatToString => .str "0"
   | f => f.target.someValue
 
+/-- 意味: 結果が、変換する値だけで決まり、いつ実行しても同じであること。TIMESTAMP として読む文字列は、規則の変わりうるタイムゾーンの名前を含みうるので、そうでない。 -/
+def lasting : CastFact → Bool
+  | .stringToTimestamp | .stringToTimestampRange => false
+  | .stringToInt | .stringToNumeric | .stringToBignumeric | .stringToFloat | .stringToTime | .stringToDatetime | .stringToInterval
+  | .stringToDateRange | .stringToDatetimeRange | .floatToString | .parseNumeric | .parseBignumeric => true
+
 def entry (f : CastFact) : Entry :=
   { Entry.of f.text [[f.source]] f.target with
     known := f.known, total := decide (f = .floatToString), fact := f.fact, sample := fun _ => f.sample }
@@ -199,6 +205,7 @@ end CastFact
 
 instance : Partly CastFact where
   entry := CastFact.entry
+  lasting f _ := f.lasting
   code f := [f.ctorIdx]
   ctor f := .mk f.name []
   all := CastFact.all

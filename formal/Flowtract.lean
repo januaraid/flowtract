@@ -226,6 +226,7 @@ import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Run
+import Flowtract.Verify.Accepted
 import Flowtract.Verify.Origin
 import Flowtract.Verify.Shown
 import Flowtract.Verify.CauseFacts

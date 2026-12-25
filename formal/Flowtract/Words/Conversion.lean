@@ -72,7 +72,7 @@ reading_phrase runWorldAt (w : RunWorld) (n : String) : "{w}のうち、ノー�
 reading_phrase runWorldDay (w : RunWorld) : "{w}での、各ノードの実行が始まる時刻" := w.day
 reading_phrase runWorldDayAt (w : RunWorld) (n : String) : "{w}での、ノード{n}の実行が始まる時刻" := w.day n
 reading_phrase runWorldEnv (w : RunWorld) : "{w}での、各ノードの実行の環境" := w.env
-reading_phrase runWorldFns (w : RunWorld) : "{w}での、値を定めきっていない組み込み関数の値" := w.fns
+reading_phrase runWorldFns (w : RunWorld) : "{w}での、値を定めきっていない組み込み関数のうち、結果が引数だけで決まるものの値" := w.fns
 reading_phrase runWorldExt (w : RunWorld) (s : Site) (f : Callee) (a : Core.Args) :
     "{w}で、{s}からの{f}の{a}についての呼び出しへの答え" := w.ext s f a
 reading_phrase runWorldVaries (w w' : RunWorld) : "{w'}は、{w}の外部の処理の答えを、同じノードの中の呼び出しの間で入れ替えたものである"
@@ -134,7 +134,7 @@ reading_phrase treeNamesFit (c : Core.Contract) (rs : List Tree.Kept) : "渡し�
 reading_noun externWord : "登録した外部の関数" := Tree.Extern
 reading_phrase externName (e : Tree.Extern) : "{e}の、解析器の答えでの名前" := e.name
 reading_phrase externContext (e : Tree.Extern) : "{e}の宣言の文脈番号（解析器が初めから持つ関数なら値なし）" := e.context
-reading_phrase treeUsesOf (n : String) : "Flowtract が答えの名前{n}の関数に意味を与えている使い方の一覧" := Tree.usesOf n
+reading_phrase treeUsesOf (n : String) : "変換を表引きで調べる、答えの名前{n}の関数の使い方の一覧" := Tree.usesOf n
 reading_noun meaningWord : "解析木の意味"
   note "解析木の文が、読むテーブルの内容ごとに許す結果を定めたもの。" := Tree.Meaning
 reading_phrase meaningOf (d : Tree.Decls) (w : World) (n : String) : "{d}と{w}のもとでの、ノード{n}の解析木の意味" := Tree.meaning d w n
@@ -192,7 +192,7 @@ reading_phrase deliveredDecls (d : Translate.Delivered) (all : List Core.Contrac
 reading_phrase deliveredPremises (d : Translate.Delivered) : "{d}について Flowtract が加える、実行環境の容量の前提の一覧"
   note "容量の種類と、そのもとになったノードの名前の組。" := d.premises
 reading_phrase deliveredChecked (d : Translate.Delivered) : "{d}は、変換が自分の結果について行う検査に通る"
-  note "形式モデルに型が付き、対象が閉包のノードであり、対象がビューなら閉包にテーブルのノードが無く、契約の相手が互いに異なり、操作が残すテーブルを、それを依存先に宣言するノードが操作の後に読み、どの文もほかのノードの途中の内容を読まない。" := d.Checked
+  note "形式モデルに型が付き、対象が閉包のノードであり、対象がビューなら閉包にテーブルのノードが無く、契約の相手が互いに異なり、操作が残すテーブルを、それを依存先に宣言するノードが操作の後に読み、どの文もほかのノードの途中の内容を読まず、どのノードも宣言された依存先だけを読む。" := d.Checked
 reading_phrase deliveredContractsOk (d : Translate.Delivered) (all : List Core.Contract) :
     "{d}で使う契約のデータは、プロジェクトの契約の定数{all}にあるものと同じである" := d.ContractsOk all
 reading_phrase deliveredTreeDecls (d : Translate.Delivered) (cs : List Translate.ContractDecl) :

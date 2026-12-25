@@ -72,7 +72,7 @@ FT_STATE=exists dbt compile --full-refresh && cp -r target ../out/full-refresh
   - PowerShell が書いた UTF-16 のファイルも読む。
 - `--project <ディレクトリ>`: スキーマを宣言した Lean のプロジェクト（`docs/translate-guide.md` 2 章）。外部の処理（`ML.PREDICT`、利用者の関数など）の契約を宣言していれば（`flowtract.toml` の `[catalog]` の `contracts`。`docs/external-contracts.md`）、診断はそれも使う。契約が名前を挙げるモデルやルーチンには、スキーマは要らない（JSON の `externalInputs` では `schemaFrom` が `contract` になり、入力テーブルの数には入らない）。契約はメタデータのファイルでは渡せない。契約の無い外部の処理は、「追加の定義が必要」として挙がる。
 
-メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（`flowtract import-bq-schema` で作れる）。
+メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（同じファイルを `flowtract import-bq-schema` に渡して作れる。`docs/translate-guide.md` 3 章）。
 
 ## 2. 実行する
 
@@ -150,9 +150,9 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 
 | 出力の語 | 意味 | 次にすること |
 |---|---|---|
-| `within the technical range` | 変換が実際に渡された。**無条件に証明できるという意味ではない**（下の「何に頼るか」） | 要件を書き始められる |
+| `within the range` | 変換が実際に渡された。**無条件に証明できるという意味ではない**（下の「何に頼るか」） | 要件を書き始められる |
 | `additional definition needed` | 利用者が定義した関数、Flowtract が意味を与えていない BigQuery の関数（`ML.PREDICT`、`AI.GENERATE`、`SEARCH` など）、契約の無いモデル、契約と合わない呼び出しがある。その意味を外部契約で与える必要がある | 処理に何を期待するかを整理し、契約を書く（`docs/external-contracts.md`） |
-| `unsupported feature` | Flowtract がまだ意味を与えていない機能がある | どの機能かを見る。SQL を変えるか、対応を待つ |
+| `unsupported feature` | Flowtract がまだ意味を与えていない機能がある | どの機能かを見る。SQL を変えるか、対応を待つ。報告は、公開の [Issue](https://github.com/januaraid/flowtract/issues/new?template=feature_request.yml) に、機能の名前と作り物の例だけで書く。SQL、テーブルやプロジェクトの名前、診断の中身など、機密は書かない（`docs/feedback-guide.md`） |
 | `defective input` | コンパイル成果物の、そのノードに欠陥がある（SQL が空、宣言に無い依存先、名前の重複、依存の循環など）か、そのようなノードに依存している | プロジェクトを直し、コンパイルし直す。対応範囲の問題ではない |
 | `cannot be determined` | 情報が足りないか、解析できなかった | 足りないもの（スキーマ、コンパイル結果）を補い、もう一度診断する |
 

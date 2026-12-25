@@ -1,3 +1,4 @@
+import Flowtract.Translate.Graph
 import Flowtract.Verify.Run
 import Flowtract.Translate.Faithful
 import Flowtract.GoogleSql.Core.Proper
@@ -57,43 +58,21 @@ every goal; a declared table that no statement names is no input, so its declara
 * `T` — 渡された変換
 * `t` — 外部の入力テーブル。例: `raw.orders` -/
 theorem inputs_legitimate {T : Delivered} (h : step sha si = .done format toFile T) :
-    ∀ t ∈ T.inputs, legitimateInput (graphOf T) (T.nodes.map (·.name)) t.table = true := by
+    ∀ t ∈ T.inputs, legitimateInput T.graph (T.nodes.map (·.name)) t.table = true := by
   intro t ht
   obtain ⟨h1, h2⟩ := step_apart h
   obtain ⟨n, hn, h3, h4⟩ := step_inputs_read h t ht
-  have named : ∀ l : List CoreNode, (l.map (·.name)).Nodup → n ∈ l → l.find? (·.name == n.name) = some n := by
-    intro l hl hm
-    induction l with
-    | nil => cases hm
-    | cons y ys ih =>
-      rw [List.map_cons, List.nodup_cons] at hl
-      rcases List.mem_cons.1 hm with rfl | hm
-      · simp
-      · have hne : (y.name == n.name) = false := by simpa using fun e : y.name = n.name => hl.1 (e ▸ List.mem_map_of_mem hm)
-        rw [List.find?_cons, hne]; exact ih hl.2 hm
   have hs : t.table ∈ T.inputs.map (·.table) := List.mem_map_of_mem ht
-  have hres : (graphOf T).resolve t.table = some t.table := by
-    have c1 : ((graphOf T).nodes.filter fun nd => nd.name == t.table || nd.aliases.contains t.table) = [] := by
-      refine List.filter_eq_nil_iff.2 fun nd hnd => ?_
-      obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hnd
-      have : m.name ≠ t.table := fun e => h2 t ht (e ▸ List.mem_map_of_mem hm)
-      simp [this]
-    have c2 : (graphOf T).sources.filter (· == t.table) = [t.table] := by
-      show (T.inputs.map (·.table)).filter (· == t.table) = _
-      rw [List.filter_beq, (step_inputs h).count, ite_eq_left hs]; rfl
-    unfold Dependency.Graph.resolve Dependency.Graph.candidates
-    rw [c1, c2]; rfl
+  have hres := Delivered.graph_resolve (step_names_apart h) (List.mem_append_right _ hs)
   -- no operation of the closure leaves an input
-  have hmk : T.maker t.table = t.table := by
-    unfold Delivered.maker
-    rw [List.find?_eq_none.2 fun m hm hw => ((step_operations h m hm _ (List.contains_iff_mem.1 hw)).2.2.2.2 t ht).1 rfl]; rfl
+  have hmk := Delivered.maker_input (step_checked h).ordered hs
   have hne : t.table ≠ n.name := fun e => h2 t ht (e ▸ List.mem_map_of_mem hn)
   unfold legitimateInput
   simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true]
   refine .inl ⟨List.contains_iff_mem.2 hs, n.name, List.mem_map_of_mem hn, ?_⟩
-  rw [show (graphOf T).find? n.name = _ from (List.find?_map ..).trans (congrArg (Option.map _) (named _ h1 hn))]
-  simp only [Option.map_some, Bool.and_eq_true, List.any_eq_true, beq_iff_eq]
-  exact ⟨by simp only [List.contains_iff_mem, List.mem_filter, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne]
+  rw [Delivered.graph_find h1 hn]
+  simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq]
+  exact ⟨by simp only [Delivered.graphNode]; simp only [List.contains_iff_mem, List.mem_filter, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne]
             exact ⟨List.mem_map.2 ⟨t.table, h4, hmk⟩, hne, .inl hs⟩, t.table, List.mem_append_left _ (List.mem_map.2 ⟨t.table, h3, hmk⟩), hres⟩
 
 /-- 題名: 今回の変換のモデルの実行で起こりうるエラーは、どれも SQL の処理が起こす種類である
@@ -707,7 +686,7 @@ theorem toPremise_inj {a b : AssumptionDef} (h : a.toPremise = b.toPremise) : a 
   obtain ⟨rfl, h⟩ := h
   have e : @p = @q := by
     funext m
-    exact congrFun (congrFun h m) ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external⟩
+    exact congrFun (congrFun h m) ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
   subst e
   rfl
 

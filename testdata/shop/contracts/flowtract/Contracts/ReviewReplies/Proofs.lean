@@ -34,7 +34,7 @@ def refused : Counterexample where
   note := "The contract does not say that the function never fails."
 
 /-- Everything outside the listed answers: no reply either. -/
-abbrev silent : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .ok [[none, none]]⟩
+abbrev silent : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .ok [[none, none]], fun _ => .plain⟩
 
 /-- An answer of one row with a missing reply is permitted. -/
 theorem permits_missing (status : Value) (h : Row.Typed [none, status] [.string, .string]) (a : Args) :

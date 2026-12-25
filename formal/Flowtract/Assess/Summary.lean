@@ -197,7 +197,7 @@ def Label.text : Label → String
   | .schemaValue => "flowtract-assess-summary/1"
   | .message => "message"
   | .messageText =>
-    "SUMMARY OF A DIAGNOSIS; NOTHING WAS VERIFIED. \"within the technical range\" means that the conversion into the formal model delivers; it does not mean that a requirement can be proved."
+    "SUMMARY OF A DIAGNOSIS; NOTHING WAS VERIFIED. \"" ++ Class.inRange.name ++ "\" means that the conversion into the formal model delivers; it does not mean that a requirement can be proved."
   | .decision => "decision"
   | .decisionText =>
     "This summary is built from a fixed vocabulary and numbers only: no SQL, name, literal, comment, path or message can be in it. Whether it may leave your organisation is decided by you, not by Flowtract."

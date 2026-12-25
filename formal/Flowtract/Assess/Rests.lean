@@ -3,7 +3,7 @@ import Flowtract.Translate
 /-!
 # Flowtract.Assess.Rests — what the result about a target that converts rests on
 
-"Within the technical range" says that a table converts. What can then be proved for it can still rest on
+"Within the range" says that a table converts. What can then be proved for it can still rest on
 something outside: on external contracts, on the premises Flowtract generates about the capacity of the
 execution environment, on failures that the model permits although the SQL seems to avoid them, on the columns of a table that is
 there before the run, on the default time zone, and on facts about single statements. All of these are taken

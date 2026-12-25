@@ -548,6 +548,7 @@ end NumberFact
 
 instance : Partly NumberFact where
   entry f := f.spec.entry
+  lasting _ _ := true
   code
     | .roundMode e => [3, e.toNat]
     | f => [f.ctorIdx]

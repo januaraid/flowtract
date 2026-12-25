@@ -718,13 +718,15 @@ def causeJson (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSq
       else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact.")), ("namesText", .str namesScope)])
 
 def builtinValueLine (x : GoogleSql.Core.BuiltinValue) : String :=
-  x.fn.entry.text ++ "(" ++ ", ".intercalate (x.args.map valueText) ++ ") = " ++
+  (match x.node with
+    | some n => "in node " ++ n ++ ": "
+    | none => "") ++ x.fn.entry.text ++ "(" ++ ", ".intercalate (x.args.map valueText) ++ ") = " ++
     match x.result with
     | .ok v => valueText v
     | .error e => "failure: " ++ errorText e
 
 def builtinValueJson (x : GoogleSql.Core.BuiltinValue) : Json :=
-  .obj [("function", .str x.fn.entry.text), ("arguments", .arr (x.args.map valueJson)), ("text", .str (builtinValueLine x))]
+  .obj [("function", .str x.fn.entry.text), ("arguments", .arr (x.args.map valueJson)), ("node", optStr x.node), ("text", .str (builtinValueLine x))]
 
 /-- 意味: 反例が仮定した、外部の処理の答え 1 つの文書。答えが失敗なら `failure`。 -/
 def answerJson (x : ExternalAnswer) : Json :=
@@ -2163,7 +2165,7 @@ def contractLean (c : ContractDecl) : String :=
     ", rows := ⟨" ++ toString c.rows.min ++ ", " ++ optNat c.rows.max ++ "⟩, same := " ++
     (match c.same with
       | none => "none"
-      | some x => "some ⟨" ++ (match x.scope with | .statement => ".statement" | .run => ".run") ++ ", " ++
+      | some x => "some ⟨" ++ (match x.scope with | .statement => ".statement" | .run => ".run" | .apart n => "(.apart " ++ leanStr n ++ ")") ++ ", " ++
           (match x.columns with
             | some l => "some " ++ list (l.map toString)
             | none => "none") ++ "⟩") ++

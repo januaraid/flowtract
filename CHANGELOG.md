@@ -35,14 +35,18 @@ To move a project from `v0.1.0-dev.5`, in this order:
    - A callee, as in step 3, also in the plan of a proof and in the `answers` of a counterexample.
    - `post` and `pred` can read the moment of the run. A lemma with `s.post db t` or `a.holds db` for a requirement `s` or
      an assumption `a` it does not name ends with "failed to synthesize RunMoment". Take the moment as an implicit
-     argument: `(h : ∀ {_ : RunMoment} db t, … → s.post db t)`, `theorem … {_ : RunMoment} …`.
+     argument: `(h : ∀ {_ : RunMoment} db t, … → s.post db t)`, `theorem … {_ : RunMoment} …`. With `[RunMoment]` instead, the use of
+     the lemma fails with the same message.
+   - That an assumption holds (`a.holds db`, in a witness or a counterexample, or as a premise) was a pair whose first half was
+     about `absent`. It is a function now, from "the declared tables are there": `⟨by simp [a], proof⟩` becomes `fun _ => proof`,
+     and `h.2` becomes `h there`.
    - A target with a FLOAT64 or ARRAY column: `Closure.Goal.storedTables` and `Closure.StoredSteps.table` take the place of
      `Closure.Goal.tables` and `Closure.Steps.table`, because such a value can change or fail when it is stored. The proof also has to
      show that every row can be written (`Row.write_cons_float`, `Row.write_cons_asIs`), and speaks of the
      written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`.
      A finished example is `testdata/shop/contracts/flowtract/Contracts/ChurnScores/Proofs.lean`.
-   - A run written out as `⟨day, answers⟩` (`RunWorld`) has the values of built-in functions between the two:
-     `⟨fun _ => .ofDay 0 (by decide), .plain, answers⟩`.
+   - A run written out as `⟨day, answers⟩` (`RunWorld`) has the values of built-in functions between the two, and at the end those that
+     may differ from node to node: `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩`.
    - A materialized view inside the pipeline is two nodes of the model; `Closure.Steps.kept` takes them together. A table that an operation makes
      under another name than its own is `<table>@after` in the model, and a counterexample gives no rows for it.
 6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the semantics digest changed, so the

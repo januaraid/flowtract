@@ -119,8 +119,8 @@ reading_phrase pcScriptStep (sha : ByteArray → String) (ds : Proto.Descriptors
 
 /-! ## What a node reads (`Flowtract.Verification`) -/
 
-reading_phrase pcDependencyNames (g : Dependency.Graph) (d : String) : "{g}にある依存先{d}について、形式モデルの問い合わせが読んでよい名前の一覧"
-  note "増分更新のノードなら、実行の後のテーブルの名前。ほかの依存先なら、もとの名前のまま。操作なら、自分の名前のほかに残すテーブルの、実行の後の名前も入る。" := dependencyNames g d
+reading_phrase pcDependencyNames (g : Dependency.Graph) (nd : Dependency.Node) (d : String) : "{g}のノード{nd}の処理が、依存先{d}について読んでよい名前の一覧"
+  note "増分更新のノードなら、実行の後のテーブルの名前。ほかの依存先なら、もとの名前のまま。操作なら、自分のテーブルの名前は、このノードが操作をその名前で挙げるときだけ入る。また、それが自分の名前のほかに残すテーブルのうち、このノードも依存先に挙げるものの、実行の後の名前も入る。" := dependencyNames g nd d
 reading_phrase pcReadsDeclared (g : Dependency.Graph) (r : Digest → Option Core.Stage) (n : String) :
     "ノード{n}の読むテーブルと、実行の前の状態の扱いが、{g}の記録に合うかの判定値（識別値からノードの処理を引く対応：{r}）"
   note "読むのは宣言された依存先だけで、増分更新の依存先については実行の後の内容を読む。自分のテーブルの、実行の前の内容を読んでよいのは、依存グラフがその参照を記録している更新の処理だけ。実行の前の状態に応じて処理が変わるのは、記録の種別が増分更新のノードだけであることも確かめる。記録に無いノードは偽、記録にあって処理が見つからないノードは真になる。" := readsDeclared g r n
@@ -229,7 +229,7 @@ reading_phrase pcProgramPostRefutes (P : Verify.Program) (all : List Core.Contra
 reading_phrase pcProgramRunRefutes (P : Verify.Program) (all : List Core.Contract) (as : List AssumptionDef) (cx : Verify.Counterexample) :
     "{cx}は、契約{all}と前提{as}のもとで、自分が示す場合の{P}の実行でエラーが起こりうることを示す"
   note "全件更新を求めるノードがどれも、全件更新を許されていることも含む。" := P.runRefutes all as cx
-reading_phrase pcBuiltinTree (x : BuiltinValue) : "{x}の木" note "関数、引数の値、結果の値かエラーを順に並べたもの。" := Verify.builtinTree x
+reading_phrase pcBuiltinTree (x : BuiltinValue) : "{x}の木" note "関数、引数の値、結果の値かエラー、ノードを順に並べたもの。" := Verify.builtinTree x
 
 /-! ## The trees the kernel compares (`Flowtract.Verify.Certificate`) -/
 

@@ -140,15 +140,27 @@ end Form
 /-- Where equal arguments give equal results.
 
 意味: 引数が同じなら結果も同じだと言える範囲。1 つの文（ノード）の中か、1 回の実行の全体か。別の実行との間は、
-どちらでも言わない。 -/
+どちらでも言わない。対象が、テーブルを読むビューであるとき、実行の後にそのビューを読むことは、実行に含まれない。
+
+* `apart` — `run` の約束から、実行の後の読み取りを除いたもの。ノード `reader` がその読み取りであり、約束は、ほかのノードの全体の中と、読み取りの中とで、
+  別々に成り立つ。契約を書く人は使わない。対象がそのようなビューのとき、変換が、契約の `run` の代わりに証明目標に置く（`Same.apart`）。 -/
 inductive Scope where
   | statement
   | run
+  | apart (reader : String)
   deriving DecidableEq, Repr
 
 def Scope.Covers : Scope → Site → Site → Prop
   | .statement, a, b => a.node = b.node
   | .run, _, _ => True
+  | .apart n, a, b => a.node = n ↔ b.node = n
+
+/-- The clause speaks of the nodes of two calls, not of their places in the plan. -/
+theorem Scope.Covers.of_node {k : Scope} {s s' t t' : Site} (h : k.Covers s s') (e : t.node = s.node) (e' : t'.node = s'.node) : k.Covers t t' := by
+  cases k with
+  | statement => exact e.trans (Eq.trans h e'.symm)
+  | run => trivial
+  | apart n => show t.node = n ↔ t'.node = n; rw [e, e']; exact h
 
 /-- The clause "same result for equal arguments". `columns`: the positions of the argument
 columns that decide it (none: all of them). -/
@@ -156,6 +168,15 @@ structure Same where
   scope : Scope
   columns : Option (List Nat) := none
   deriving DecidableEq, Repr
+
+/-- **The clause where the node `n` is a reading after the run**: a promise about the run says nothing about that reading and the run together.
+
+意味: ノード `n` が、実行の後の読み取りであるときの約束。1 つの文の中の約束は、そのままである。 -/
+def Same.apart (n : String) (s : Same) : Same :=
+  { s with scope := match s.scope with | .statement => .statement | .run | .apart _ => .apart n }
+
+/-- The clause as the author wrote it. -/
+def Same.declared (s : Same) : Same := { s with scope := match s.scope with | .apart _ => .run | k => k }
 
 /-- 意味: 結果の行数の範囲。`max` が無ければ上限は無い。 -/
 structure RowCount where
@@ -320,6 +341,9 @@ structure Weaker (c' c : Contract) : Prop where
   same : ∀ k, c'.same = some k → c.same = some k ∧ c'.form = c.form
 
 end Contract
+
+/-- 意味: 契約 `c` のうち、1 回の実行の全体についての約束から、実行の後の読み取りであるノード `n` を除いたもの。ほかの条項は、そのままである。 -/
+def Contract.apart (n : String) (c : Contract) : Contract := { c with same := c.same.map (·.apart n) }
 
 /-- 意味: 世界が、宣言されたすべての契約に従うこと。 -/
 def World.Conforms (w : World) (cs : List Contract) : Prop := ∀ c ∈ cs, c.Holds w

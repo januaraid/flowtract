@@ -99,7 +99,7 @@ reading_phrase rangeOfDatetime : "DATETIME" := RangeOf.datetime
 reading_phrase rangeOfTimestamp : "TIMESTAMP" := RangeOf.timestamp
 reading_phrase arrayType (t : SqlType) : "{t}の ARRAY" := SqlType.array t
 reading_noun runWorld : "実行の世界"
-  note "入力テーブル以外で、実行の結果を左右するもの。ノードごとの実行日と、外部の処理の答え。" := RunWorld
+  note "入力テーブル以外で、実行の結果を左右するもの。ノードごとの実行の時刻、値を定めきっていない組み込み関数の値、外部の処理の答え。" := RunWorld
 
 /-! ## Results of a run -/
 

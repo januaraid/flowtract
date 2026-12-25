@@ -43,10 +43,10 @@ reading_phrase nodeAllRefs (nd : Dependency.Node) : "{nd}の SQL の中の参照
 reading_phrase nodeDeclaredUnsupported (nd : Dependency.Node) : "{nd}の未定義の宣言機能の一覧" := nd.declaredUnsupported
 reading_phrase nodeAliases (nd : Dependency.Node) : "{nd}のノードの別名の一覧" := nd.aliases
 reading_noun nodeKindWord : "ノードの種別" := Dependency.NodeKind
-reading_phrase graphMk (ns : List Dependency.Node) (ss : List String) (ws : List (String × String)) : "ノード：{ns}、ソース名：{ss}、操作が自分の名前のほかに残すテーブルと、その操作の組：{ws}からなる依存グラフ" := Dependency.Graph.mk ns ss ws
-reading_phrase depNodeMk (name : String) (k : Dependency.NodeKind) (al deps refs : List String) (dg : String) (inc : Option (List String)) (du : List (String × String)) :
-    "名前：{name}、種別：{k}、別名：{al}、宣言された依存先：{deps}、作成のクエリ（と、別に持つ全件更新のクエリ）の参照：{refs}、実装の識別値：{dg}、増分クエリの参照：{inc}、未定義の宣言機能：{du}の依存グラフのノード" :=
-  Dependency.Node.mk name k al deps refs dg inc du
+reading_phrase graphMk (ns : List Dependency.Node) (ss : List String) : "ノード：{ns}、ソース名：{ss}からなる依存グラフ" := Dependency.Graph.mk ns ss
+reading_phrase depNodeMk (name : String) (k : Dependency.NodeKind) (al deps refs : List String) (dg : String) (inc : Option (List String)) (du ld : List (String × String)) (si : List String) :
+    "名前：{name}、種別：{k}、別名：{al}、宣言された依存先：{deps}、作成のクエリ（と、別に持つ全件更新のクエリ）の参照：{refs}、実装の識別値：{dg}、増分クエリの参照：{inc}、未定義の宣言機能：{du}、依存先に挙げる、操作が残すテーブルとその操作の組：{ld}、そのテーブルの代わりに入っているだけの操作：{si}の依存グラフのノード" :=
+  Dependency.Node.mk name k al deps refs dg inc du ld si
 reading_phrase nodeSqlDigest (nd : Dependency.Node) : "{nd}の実装の識別値" := nd.sqlDigest
 reading_phrase graphCandidates (g : Dependency.Graph) (ref : String) : "{g}で参照{ref}が指しうる名前の一覧" := g.candidates ref
 reading_phrase closureIdentityOf (g : Dependency.Graph) (S : List String) :

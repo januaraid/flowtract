@@ -241,6 +241,7 @@ end ArrFact
 
 instance : Partly ArrFact where
   entry f := f.spec.entry
+  lasting _ _ := true
   code f := [f.ctorIdx]
   ctor
     | .generateArray => .mk "generateArray" []

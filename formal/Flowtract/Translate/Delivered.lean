@@ -238,21 +238,21 @@ def runsCoveredText : String :=
 
 意味: 対象が、パイプラインのテーブルを読む論理ビューか、マテリアライズドビューであるとき、検証が何を述べ、何を述べないか。 -/
 def settledViewScope : String :=
-  "The target is a logical view over tables of the pipeline, or a materialized view. What is verified is the view's own query, evaluated once after one run of the dependency closure built the tables of the pipeline it reads: the rows it yields then, for every input that satisfies the premises. That the view is read so, with the external inputs it reads itself unchanged since that run, is listed as an outside premise; for a materialized view that may answer with older rows, the premise is about the contents of the base tables one answer rests on, whatever their moments. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
+  "The target is a logical view over tables of the pipeline, or a materialized view. What is verified is the view's own query, evaluated once after one run of the dependency closure built the tables of the pipeline it reads: the rows it yields then, for every input that satisfies the premises. That the view is read so, with the external inputs it reads itself unchanged since that run, is listed as an outside premise; for a materialized view that may answer with older rows, the premise is about the contents of the base tables one answer rests on, whatever their moments. Who reads it, and when, may differ from the run: a value such as SESSION_USER in the view is that of the reader. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
 
 /-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
 def viewReadingPremise : String :=
-  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
+  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run, and so may the result of an external function, also where its contract promises equal results for equal arguments in the whole run: that promise holds within the run and within the reading, not between them. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
 
 /-- 意味: 対象が、いつも最新の行を返すマテリアライズドビューであるとき、外部で確認する前提の文。 -/
 def materializedReadingPremise : String :=
-  "The target is a materialized view. What is verified are the rows of its query when it is read after a run: the tables of the pipeline it depends on then hold what one run of the dependency closure left, and the external input tables it reads itself hold the rows they held during that run. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again. What it shows while tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
+  "The target is a materialized view. What is verified are the rows of its query when it is read after a run: the tables of the pipeline it depends on then hold what one run of the dependency closure left, and the external input tables it reads itself hold the rows they held during that run. The time of reading, the user who reads and the results of external functions may differ from the run. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again. What it shows while tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
 
 /-- What the documentation of BigQuery permits for `max_staleness` is wider than "the result of the last refresh", and the premise covers all of it.
 
 意味: 対象が、もとのテーブルより古い行を返してよいマテリアライズドビューであるとき、外部で確認する前提の文。1 回の答えは、公式文書が許すどの内容にもとづいてもよい。 -/
 def staleReadingPremise : String :=
-  "The materialized view may answer with rows older than its base tables. By the documentation of BigQuery an answer is what a refresh stored, or that combined with later changes, and either may lag behind the base tables within the declared interval. It need not show the base tables as they were at one moment: several base tables, and the partitions of a partitioned view, can contribute contents of different moments, and rows streamed into a base table can be missing. What is verified are the rows of the query on the contents one answer rests on, whichever these are; that they are the latest is not verified. To be confirmed: these contents have the declared schemas and satisfy the stated assumptions, also where they come from different moments or lack streamed rows; and where the view reads a table of the pipeline, its content was left by a complete run of the present SQL on inputs that satisfy the stated premises (after a change of the SQL: once no answer can rest on an earlier content). A view that was not refreshed for more than three days can make a query on it fail. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again."
+  "The materialized view may answer with rows older than its base tables. By the documentation of BigQuery an answer is what a refresh stored, or that combined with later changes, and either may lag behind the base tables within the declared interval. It need not show the base tables as they were at one moment: several base tables, and the partitions of a partitioned view, can contribute contents of different moments, and rows streamed into a base table can be missing. What is verified are the rows of the query on the contents one answer rests on, whichever these are; that they are the latest is not verified. The time of reading, the user who reads and the results of external functions may differ from the run. To be confirmed: these contents have the declared schemas and satisfy the stated assumptions, also where they come from different moments or lack streamed rows; and where the view reads a table of the pipeline, its content was left by a complete run of the present SQL on inputs that satisfy the stated premises (after a change of the SQL: once no answer can rest on an earlier content). A view that was not refreshed for more than three days can make a query on it fail. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again."
 
 /-- 意味: 対象のビューを読む時点についての前提の文のすべて。`targetPremise` は、このどれかを答える。 -/
 def readingTexts : List String := [viewReadingPremise, materializedReadingPremise, staleReadingPremise]
@@ -305,13 +305,32 @@ structure ContractDecl where
 
 /-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
 def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
-  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same ∧ c.effect = d.effect
+  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same.map Same.declared ∧ c.effect = d.effect
 
 instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
 def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
-  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, same := d.same, effect := d.effect }
+  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, effect := d.effect }
+
+/-- 意味: 契約 `c` のデータを、ノード `reader` が実行の後の読み取りである証明目標に置く形にしたもの。そのようなノードが無ければ、そのまま。 -/
+def ContractDecl.apart (reader : Option String) (c : ContractDecl) : ContractDecl :=
+  match reader with
+  | none => c
+  | some n => { c with same := c.same.map (·.apart n) }
+
+/-- **The contract a goal speaks about**: the one of the project, whose promise about a whole run does not reach a reading after the run.
+
+意味: プロジェクトの契約 `x` を、証明目標に置く形にしたもの。対象が、テーブルを読むビューでなければ、`x` のまま。そうであれば、1 回の実行の全体に
+ついての約束だけが、実行の後の読み取りを除いたものになる（`Scope.apart`）。 -/
+def ContractDecl.seen (d : ContractDecl) (x : Core.Contract) : Core.Contract :=
+  match d.same with
+  | some ⟨.apart n, _⟩ => x.apart n
+  | _ => x
+
+theorem ContractDecl.seen_data (d : ContractDecl) (x : Core.Contract) : (d.seen x).callee = x.callee ∧ (d.seen x).form = x.form ∧ (d.seen x).consts = x.consts ∧
+    (d.seen x).rows = x.rows ∧ (d.seen x).allows = x.allows ∧ (d.seen x).fails = x.fails := by
+  unfold ContractDecl.seen; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ### The types of a plan depend on the data of the contracts only -/
 
@@ -539,6 +558,25 @@ structure Delivered where
   statementPremises : List (String × String)
   notAnalysed : List (String × String × String)
 
+/-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table`、`view`、`incremental`、`materialized view`、`operation` 以外は
+「その他」（対応する種類として扱われない）。 -/
+def kindOfName (kind : String) : Dependency.NodeKind :=
+  if kind = "table" then .table else if kind = "view" then .view else if kind = "incremental" then .incremental else
+    if kind = "materialized view" then .materializedView else if kind = "operation" then .operation else .other kind
+
+/-- 題名: 対応している種別（テーブル、ビュー、マテリアライズドビュー、増分更新、操作）は、報告に書く名前を経ても、同じ種別に戻る
+
+変数:
+* `k` — ノードの種別。例: 増分更新 -/
+theorem kindOfName_kindName {k : Dependency.NodeKind} (h : Adapter.supportedNodeKind k = true) : kindOfName (Adapter.kindName k) = k := by
+  cases k with
+  | table => simp [kindOfName, Adapter.kindName]
+  | view => simp [kindOfName, Adapter.kindName]
+  | incremental => simp [kindOfName, Adapter.kindName]
+  | materializedView => simp [kindOfName, Adapter.kindName]
+  | operation => simp [kindOfName, Adapter.kindName]
+  | other n => simp [Adapter.supportedNodeKind] at h
+
 namespace Delivered
 
 /-- 意味: 宣言されていて、SQL が読みも呼びもしない依存先。ノードの名前と依存先の名前の組。閉包のノードの順。 -/
@@ -558,12 +596,52 @@ def states (d : Delivered) : List Schema.Table := (d.nodes.filter (·.hasState))
 /-- 意味: 場合 `p` に、実行の前に在るテーブル。 -/
 def present (d : Delivered) (p : String → Branch) : List Schema.Table := d.states.filter fun t => (p t.table).present
 
-/-- 意味: 契約の定数 `all` のうち、閉包が呼ぶ相手の契約。 -/
-def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.contracts.filterMap (all[·.index]?)
+/-- 意味: 対象が、パイプラインのテーブルを読む論理ビューか、マテリアライズドビューであるときの、その名前。実行の後に読むノードである（`Translate.settled`）。 -/
+def reader (d : Delivered) : Option String :=
+  if d.nodes.any fun n => n.name = d.target && (n.kind = Adapter.kindName .view || n.kind = Adapter.kindName .materializedView) && !n.view then some d.target else none
+
+/-- 意味: 閉包が呼ぶ相手の契約のデータを、証明目標に置く形にしたもの。 -/
+def goalContracts (d : Delivered) : List ContractDecl := d.contracts.map (·.apart d.reader)
+
+/-- 意味: 契約の定数 `all` のうち、閉包が呼ぶ相手の契約を、証明目標に置く形にしたもの。 -/
+def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.goalContracts.filterMap fun c => (all[c.index]?).map c.seen
 
 /-- 意味: 名前 `t` のテーブルを作るノード。閉包の操作が、自分の名前のほかに `t` を残すなら、その操作。ほかの名前は、そのまま。 -/
 def maker (d : Delivered) (t : String) : String :=
   ((d.nodes.find? fun n => ((n.source.others n.name).map (·.1)).contains t).map (·.name)).getD t
+
+/-- 意味: 変換したノードの、依存グラフでの種別。実行の前の内容を持ち越すノードは、成果物での種別が操作でも、増分更新とする。検証が問うのは、実行の前の自分の
+テーブルを読んでよいかどうかと、後のノードがどちらの内容を読むかで、どちらも処理から決まるからである。 -/
+def _root_.Flowtract.Translate.CoreNode.graphKind (n : CoreNode) : Dependency.NodeKind := if n.source.isUpdate then .incremental else kindOfName n.kind
+
+/-- A node of the dependency graph: its declared dependencies that are tables or views, the tables its translated query reads as its
+references (`Translate.step` has already compared what each query reads with the dependency information of the
+artifact). A node that keeps its content (`CoreNode.graphKind`) also has the references of its update: the tables the node reads and, if a statement of the update reads
+it, the node itself, which is its state before the run. A table an operation leaves beside its own stands for this operation wherever a
+node depends on it or reads it (`maker`), also where the project declares the table; `leftDeps` keeps which of these tables the node itself
+declares, `standIns` which operations stand there only for such a table. `sqlRefs` never has the node itself, so a creation that reads the own table is refused.
+
+意味: 変換したノード `n` の、依存グラフでの記録。成果物が宣言した依存先のうち、入力テーブルか閉包のノードで
+あるものを依存先に、変換したクエリが読むテーブルを参照に持つ。実行の前の内容を持ち越すノード（`CoreNode.graphKind`）は、更新の処理の参照も持ち、更新の処理が自分のテーブルの
+実行の前の内容を読むときだけ、その中に自分自身を含む。操作が自分の名前のほかに残すテーブルは、依存先と参照では、それを残す操作に置き換え
+（プロジェクトが宣言しているテーブルでも同じ）、どのテーブルを依存先に挙げたかは、別に残す（`leftDeps`）。操作そのものを挙げていないことも残す（`standIns`）。 -/
+def graphNode (d : Delivered) (n : CoreNode) : Dependency.Node :=
+  { name := n.name, kind := n.graphKind, aliases := [],
+    declaredDeps := (n.dependencies.map d.maker).filter fun t => t != n.name && ((d.inputs.map (·.table)).contains t || (d.nodes.map (·.name)).contains t)
+    sqlRefs := n.reads.map d.maker, sqlDigest := n.definitionDigest
+    incrementalRefs := if n.graphKind = .incremental then
+      some (n.reads.map d.maker ++ (Stages.readsOnUpdate n.stage).filter (· = n.name)) else none
+    leftDeps := (n.dependencies.filter fun t => d.maker t != t).map fun t => (t, d.maker t)
+    standIns := (n.dependencies.map d.maker).filter fun t => !n.dependencies.contains t }
+
+/-- 意味: 変換の結果から作る、依存閉包の依存グラフ。閉包のノードと、ソースとしての、宣言された外部入力テーブル。 -/
+def graph (d : Delivered) : Dependency.Graph := { nodes := d.nodes.map d.graphNode, sources := d.inputs.map (·.table) }
+
+/-- 意味: どのノードの処理も、依存グラフでのそのノードの記録と合っていること（`stageDeclared`）。宣言された依存先だけを、決まった時点の内容で読み、
+自分のテーブルの、実行の前の内容を読むのは、更新の処理だけである。 -/
+def readsAgree (d : Delivered) : Bool :=
+  let g := d.graph
+  d.nodes.all fun n => (g.find? n.name).any fun nd => stageDeclared g nd n.stage
 
 /-- The declarations of the goals. `all`: the constant the project names for its contracts. -/
 def decls (d : Delivered) (all : List Core.Contract) : GoogleSql.Core.Decls where
@@ -574,7 +652,7 @@ def required (d : Delivered) (n : String) : List Nat := ((d.inputs.find? (·.tab
 
 /-- 意味: 読み取った契約が、プロジェクトの定数にある契約と同じであること。 -/
 def ContractsOk (d : Delivered) (all : List Core.Contract) : Prop :=
-  ∀ c ∈ d.contracts, ∃ x, all[c.index]? = some x ∧ c.Describes x
+  ∀ c ∈ d.goalContracts, ∃ x, all[c.index]? = some x ∧ c.Describes x
 
 /-- The declarations with contracts that promise nothing: what a run of the tool can compute with. -/
 def data (d : Delivered) : Core.Decls := { d.decls [] with contracts := d.contracts.map (·.contract) }
@@ -601,7 +679,8 @@ instance (d : Delivered) : Decidable d.Ordered := by unfold Ordered; infer_insta
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
 操作が残すテーブルを、それを依存先に宣言するノードが早すぎる時点で読むことは無く、残す操作はほかに無い（`Ordered`）。
-どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。 -/
+どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。検証は、解決し直した
+定義について、同じことをもう一度確かめる。 -/
 structure Checked (d : Delivered) : Prop where
   typed : Stages.WellTyped d.data d.stages
   target : d.target ∈ d.nodes.map (·.name)
@@ -610,11 +689,12 @@ structure Checked (d : Delivered) : Prop where
   states : d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = d.stages.states.map fun x => (x.1, x.2.cols)
   ordered : d.Ordered
   apart : d.trees.apart = true
+  reads : d.readsAgree = true
 
 theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
     (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
-    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true :=
-  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩⟩
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2⟩⟩
 
 instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff.symm
 
@@ -622,20 +702,62 @@ section
 variable {d : Delivered} {all : List Core.Contract}
 
 private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, all[c.index]? = some x ∧ c.Describes x) →
-    (l.filterMap (all[·.index]?)).map (·.callee) = l.map (·.callee) ∧
-    ∀ f, ((l.filterMap (all[·.index]?)).find? fun c => c.callee = f).map (fun c => (c.form, c.consts)) =
+    (l.filterMap fun c => (all[c.index]?).map c.seen).map (·.callee) = l.map (·.callee) ∧
+    ∀ f, ((l.filterMap fun c => (all[c.index]?).map c.seen).find? fun c => c.callee = f).map (fun c => (c.form, c.consts)) =
       ((l.map (·.contract)).find? fun c => c.callee = f).map fun c => (c.form, c.consts)
   | [], _ => ⟨rfl, fun _ => rfl⟩
   | c :: l, hl => by
     obtain ⟨x, h1, h2, h3, -, -, h4, -⟩ := hl c List.mem_cons_self
     obtain ⟨i1, i2⟩ := describes (l := l) fun c hc => hl c (List.mem_cons_of_mem _ hc)
-    refine ⟨by simp [h1, h2, i1], fun f => ?_⟩
-    simp only [List.filterMap_cons, h1, List.map_cons, List.find?_cons, ContractDecl.contract, h2]
+    obtain ⟨e1, e2, e3, -⟩ := c.seen_data x
+    refine ⟨by simp [h1, h2, i1, e1], fun f => ?_⟩
+    simp only [List.filterMap_cons, h1, Option.map_some, List.map_cons, List.find?_cons, ContractDecl.contract, e1, h2]
     by_cases e : c.callee = f
-    · simp [e, h3, h4]
+    · simp [e, e2, e3, h3, h4]
     · simpa [e, ContractDecl.contract, Function.comp_def] using i2 f
 
-theorem sameData (hc : d.ContractsOk all) : SameData d.data (d.decls all) := ⟨rfl, fun f => ((describes hc).2 f).symm⟩
+/-- 題名: 対象が、テーブルを読むビューであるとき、証明目標の契約では、実行の全体についての約束が、そのビューを後で読むことに及ばない
+
+**The contracts of the goals of a view over tables**: each is one of the project, with the reading apart (`Core.RunWorld.reading_free`).
+
+変数:
+* `all` — プロジェクトの契約の定数
+* `n` — 対象のビュー -/
+theorem reader_contracts (ha : d.ContractsOk all) {n : String} (hr : d.reader = some n) : ∀ c ∈ d.contractsOf all, ∃ x ∈ all, c = x.apart n := by
+  intro c hc
+  obtain ⟨z, hz, h1⟩ := List.mem_filterMap.1 hc
+  obtain ⟨x, h2, rfl⟩ := Option.map_eq_some_iff.1 h1
+  refine ⟨x, List.mem_of_getElem? h2, ?_⟩
+  obtain ⟨x', h3, h4⟩ := ha z hz
+  obtain rfl : x = x' := Option.some.inj (h2.symm.trans h3)
+  obtain ⟨y, -, rfl⟩ := List.mem_map.1 hz
+  have h5 := h4.2.2.2.2.2.2.2.1
+  rw [hr] at h5 ⊢
+  simp only [ContractDecl.apart, ContractDecl.seen] at h5 ⊢
+  cases hs : y.same with
+  | none => rw [hs] at h5; simp only [Option.map_none] at h5 ⊢; cases x; simp_all [Core.Contract.apart]
+  | some k =>
+    obtain ⟨sc, cols⟩ := k
+    rw [hs] at h5
+    cases sc with
+    | statement => cases x; simp_all [Core.Contract.apart, Same.apart, Same.declared]
+    | run => rfl
+    | apart _ => rfl
+
+theorem goalContracts_contract (d : Delivered) : d.goalContracts.map (·.contract) = d.contracts.map (·.contract) := by
+  simp only [goalContracts, List.map_map]
+  refine List.map_congr_left fun c _ => ?_
+  simp only [Function.comp, ContractDecl.apart]; split <;> rfl
+
+theorem goalContracts_callee (d : Delivered) : d.goalContracts.map (·.callee) = d.contracts.map (·.callee) := by
+  simp only [goalContracts, List.map_map]
+  refine List.map_congr_left fun c _ => ?_
+  simp only [Function.comp, ContractDecl.apart]; split <;> rfl
+
+theorem sameData (hc : d.ContractsOk all) : SameData d.data (d.decls all) := ⟨rfl, fun f => by
+  have h := ((describes hc).2 f).symm
+  rw [d.goalContracts_contract] at h
+  exact h⟩
 
 /-- 題名: 変換が確かめた型は、証明の対象でもそのまま成り立つ
 
@@ -647,8 +769,9 @@ theorem Checked.wellTyped (h : d.Checked) (hc : d.ContractsOk all) : Stages.Well
 
 /-- The part `distinct` of the declarations being sound. -/
 theorem Checked.contracts_distinct (h : d.Checked) (hc : d.ContractsOk all) : ((d.decls all).contracts.map (·.callee)).Nodup := by
-  show ((d.contracts.filterMap (all[·.index]?)).map (·.callee)).Nodup
-  rw [(describes hc).1]; exact h.distinct
+  show ((d.contractsOf all).map (·.callee)).Nodup
+  unfold contractsOf
+  rw [(describes hc).1, d.goalContracts_callee]; exact h.distinct
 
 end
 

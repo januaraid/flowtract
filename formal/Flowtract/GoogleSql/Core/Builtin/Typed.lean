@@ -390,6 +390,15 @@ def entry (f : TypedFact) : Entry :=
   | .groups t => .sure { base "REGEXP_EXTRACT_GROUPS" with
       strict := false, nonNull := false, fails := fun vs => decide (vs[1]? = some none), fact := groupsFact } (knownGroups (groupCount t))
 
+/-- 意味: 結果が引数だけで決まり、いつ実行しても同じであること。タイムゾーンを指定した型の変換と、欄にタイムゾーンの名前を含む文字列がありうる STRUCT の変換は、
+タイムゾーンの規則が変わりうるので、そうでない。 -/
+def lasting (f : TypedFact) (vs : List Value) : Bool :=
+  match f.kind with
+  | .castTo _ => decide (vs.length ≤ 2)
+  | .castNested _ => false
+  | .toJson | .toJsonString | .jsonArray | .jsonObject | .format | .typeName | .date | .jsonSet | .jsonArrayAppend | .jsonArrayInsert | .contains
+  | .groups _ => true
+
 theorem entry_ok (f : TypedFact) : f.entry.Ok := by
   obtain ⟨k, ts⟩ := f
   cases k <;> dsimp only [entry]
@@ -453,6 +462,7 @@ end TypedFact
 
 instance : Partly TypedFact where
   entry := TypedFact.entry
+  lasting := TypedFact.lasting
   code f := TypedFact.kindCode f.kind ++ typesCode f.types
   ctor f := .mk "mk" [TypedFact.kindCtor f.kind, .types f.types]
   -- one for every list of types; there is no list of them

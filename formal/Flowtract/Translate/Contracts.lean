@@ -82,7 +82,7 @@ def ContractDecl.toJson (c : ContractDecl) : Json :=
     ("rows", .obj [("min", .num (toString c.rows.min)), ("max", optNat c.rows.max)]),
     ("same", match c.same with
       | none => .null
-      | some s => .obj [("scope", .str (match s.scope with | .statement => "statement" | .run => "run")),
+      | some s => .obj [("scope", .str (match s.scope with | .statement => "statement" | .run => "run" | .apart n => "run, apart from the later reading of " ++ n)),
           ("columns", (s.columns.map fun l => .arr (l.map fun n => .num (toString n))).getD .null)]),
     ("digest", .str c.digest)] ++ effectJson c.effect)
 

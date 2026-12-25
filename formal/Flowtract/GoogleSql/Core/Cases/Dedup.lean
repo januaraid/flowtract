@@ -67,7 +67,7 @@ theorem one_latest : Closure.Goal decls (fun _ => []) nodes "latest" (fun _ _ =>
 /-! ## The status of the kept row is not determined -/
 
 /-- A world without external calls. -/
-def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external⟩
+def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
 /-- Two versions of order 1 with the same date. -/
 def tied : Database := fun n => if n = "orders" then
   some [[Value.int 1, some (.date 5), some (.str "new")], [Value.int 1, some (.date 5), some (.str "paid")]] else none

@@ -63,8 +63,9 @@ namespace Class
 
 def all : List Class := [.inRange, .additionalDefinition, .unsupported, .defectiveInput, .undetermined]
 
+/-- The words of the outputs for people; `Standing.text` and the texts around them are made from these. -/
 def name : Class → String
-  | .inRange => "within the technical range"
+  | .inRange => "within the range"
   | .additionalDefinition => "additional definition needed"
   | .unsupported => "unsupported feature"
   | .defectiveInput => "defective input"
@@ -89,7 +90,7 @@ end Class
 契約の無いモデル、契約と違う呼び出しは、その意味を外部契約で与えられるので「追加の定義が要る」。それ以外は「対応していない機能」。解析器も公開の
 一覧も知らない 1 語の名前も、ここに入る。
 
-どの名前の契約を宣言できるかは、契約の宣言を受け付ける規則（`Translate.names`、`Translate.notCalls`、`Translate.ownNames`）で決める。診断は自分の一覧を持たない。 -/
+どの名前の契約を宣言できるかは、契約の宣言を受け付ける規則（`Translate.names`、`Translate.notCalls`、`Tree.hasMeaning`）で決める。診断は自分の一覧を持たない。 -/
 def Feature.cls : Feature → Class
   | .matter m =>
     match m with

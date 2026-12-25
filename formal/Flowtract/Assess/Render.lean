@@ -20,7 +20,7 @@ def format : String := "flowtract-assess-output/1"
 意味: どの診断の答えも、最初に述べる文。診断を渡したこと、検証は何もしていないこと、「範囲内」が
 要件の証明可能性を意味しないこと。 -/
 def deliveredMessage : String :=
-  "DIAGNOSIS DELIVERED; NOTHING WAS VERIFIED. A table \"within the technical range\" is one whose compiled SQL, with its dependency closure, flowtract translate converts into the formal model. This does not say that a requirement can be proved for it, nor that a verification will be established. Exit code 0 of assess is not a verification result."
+  "DIAGNOSIS DELIVERED; NOTHING WAS VERIFIED. A table \"" ++ Class.inRange.name ++ "\" is one whose compiled SQL, with its dependency closure, flowtract translate converts into the formal model. This does not say that a requirement can be proved for it, nor that a verification will be established. Exit code 0 of assess is not a verification result."
 
 /-- 意味: 診断の限界と読み方。どの答えにも付ける、決まった文。 -/
 def notes : List String :=
@@ -29,7 +29,7 @@ def notes : List String :=
       " — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says what is known about it; " ++ Class.defectiveInput.name ++
       " — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; " ++ Class.undetermined.name ++
       " — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.",
-    "\"" ++ Class.inRange.name ++ "\" is not \"unconditional\": what a proof for the table will rest on is listed with the table (in the lines below it; restsOn in the JSON form): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, the nodes in which a condition does not protect a subquery or an external call, for a logical view over tables, that it is read after they were built, the tables whose content is there before the run, the default time zone, and the nodes with something to confirm about single statements. Not listed, because they hold for every table: that the external input tables have the declared schemas, and the outside premises of the reading (outsidePremises and warnings in the JSON form). " ++ Mark.text .unprotected,
+    "\"" ++ Class.inRange.name ++ "\" is not \"unconditional\": what a proof for the table will rest on is listed with the table (in the lines below it; restsOn in the JSON form): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, the nodes in which a condition does not protect a subquery or an external call, for a logical view over tables, that it is read after they were built, the tables whose content is there before the run, the default time zone, and the nodes with something to confirm about single statements. Not listed, because they hold for every table: that the external input tables have the declared schemas, and the outside premises and the warnings of the reading (in the text form before these notes; outsidePremises and warnings in the JSON form). " ++ Mark.text .unprotected,
     "In the list of the nodes, \"no obstacle of its own\" speaks of the node alone; what its closure makes of it stands beside it. In the JSON form the classes under nodes are those of the node alone, and those of the table with its closure are under tables.",
     "The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where an analysed statement could not be examined as a whole, that is an obstacle of its own (" ++
       Matter.name .notExamined ++ ") and the table counts as " ++ Class.undetermined.name ++ " too. Where a statement was not analysed (basis syntaxOnly), " ++
@@ -229,7 +229,7 @@ def overviewLines {sha : ByteArray → String} (b : Base sha) (r : Result) : Lis
           "; " ++ toString (withinUnderContract finals).length ++ " of them only as far as the external processing keeps to the declared contracts"
         else ""))) ++
   (if b.target.isSome then [] else
-    ["All tables and views: " ++ toString (standingCount r.targets .within) ++ " of " ++ toString r.targets.length ++ " within the range"])
+    ["All tables and views: " ++ toString (standingCount r.targets .within) ++ " of " ++ toString r.targets.length ++ " " ++ Class.inRange.name])
 
 /-- 意味: 次にできることを書く行。スキーマの分からないテーブルは、すべて挙げる。ほかの名前は、多ければ初めの 10 個だけを書く。 -/
 def nextLines (x : NextStep) : List String :=
@@ -304,10 +304,22 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
     (if c.underContract = 0 then "" else " (" ++ toString c.underContract ++ " under an external contract)")) ++
   ["", "Nodes (first the node itself, then the table with everything in its closure):"]
 
+/-- 意味: 前提の文の、最初の文。文の途中では切らない。 -/
+def firstSentence (s : String) : String :=
+  match s.splitOn ". " with
+  | x :: _ :: _ => x ++ "."
+  | _ => s
+
+/-- 意味: 成果物の読み取りについて、外で確認する前提の行。どの前提も 1 行ずつ、最初の文だけを書く。全文は JSON の `outsidePremises` にある。 -/
+def premiseLines (r : Adapter.Reading) : List String :=
+  ["", "To be confirmed outside Flowtract for every table (in short; in full in outsidePremises of --format json):"] ++
+    (Adapter.outsidePremises r).map fun p => "  " ++ oneLine (firstSentence p)
+
 def tailLines {sha : ByteArray → String} (b : Base sha) : List String :=
   (if b.reading.warnings.isEmpty then [] else
     ["", "Warnings of the reading (to be confirmed outside Flowtract):"] ++
       b.reading.warnings.map fun w => "  " ++ oneLine (w.code ++ ": " ++ w.subject ++ ": " ++ w.confirm)) ++
+  premiseLines b.reading ++
   ["", "How to read this:"] ++ notes.map ("  * " ++ ·) ++
   ["  * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence."]
 
@@ -370,7 +382,7 @@ theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha
 
 /-- 題名: 閉包のほかのノードに妨げがある対象は、文字の出力のノードの一覧で「範囲内」と書かれない
 
-**A table that something upstream blocks is never called "within the technical range"** in the list of the nodes: what is
+**A table that something upstream blocks is never called "within the range"** in the list of the nodes: what is
 written about it with its closure starts with other classes.
 
 変数:
