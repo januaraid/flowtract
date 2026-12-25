@@ -110,7 +110,7 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
         let table = v.get("table").map_or(false, |t| !t.is_null() && t.get("none").is_none());
         (has("tree") as usize) | ((table as usize) << 1) | ((has("fields") as usize) << 2)
     };
-    let mut entry = |d: &Value, module: i64, part: usize, index: &mut Vec<Value>| {
+    let entry = |d: &Value, module: i64, part: usize, index: &mut Vec<Value>| {
         let name = d.get("name").and_then(Value::str).unwrap_or("").to_string();
         index.push(Value::Arr(vec![
             Value::Str(name),
