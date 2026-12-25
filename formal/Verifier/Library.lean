@@ -10,7 +10,7 @@ import Flowtract.GoogleSql.Core.Merge.Variable
 import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.Spec
-import Verifier.Digest
+import Verifier.Closure
 
 /-!
 # Verifier.Library — the declarations of the formal package a work package shows
