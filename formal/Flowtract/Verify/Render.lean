@@ -1972,11 +1972,8 @@ to members of those documents put in words (the text report has no such members)
 意味: `read` と `translate` の文書と共有している文を、文の報告用に、文書の項目名への参照を言葉に
 置き換えたもの（文の報告には、その項目名が無い）。文の内容は変えない。 -/
 def inWords (s : String) : String :=
-  ((((s.replace " (identity.analyzer)" " (identified under \"Analyzer module\" above)").replace
-    " (outsidePremises)" " (listed under the outside premises)").replace
-    "(target.notAnalysed)" "(listed under \"Nodes outside the dependency closure\")").replace
-    "in target.notAnalysed" "under \"Nodes outside the dependency closure\"").replace
-    "target.notAnalysed" "the list \"Nodes outside the dependency closure\""
+  (s.replace " (identity.analyzer)" " (identified under \"Analyzer module\" above)").replace
+    " (outsidePremises)" " (listed under the outside premises)"
 
 def premiseText : OutsidePremise → String
   | .noInterference _ =>
