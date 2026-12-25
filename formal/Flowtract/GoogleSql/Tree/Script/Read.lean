@@ -25,6 +25,10 @@ What is read and not used, with the reason:
   `expiration_timestamp` is accepted for a table that is not the target, if it is a number of hours after the current time: dbt writes
   it for its intermediate tables. That the script ends before that time is a **premise** outside the model.
 * `description` of an ASSERT — the text of the error.
+* GRANT and REVOKE, and an ALTER that only sets options in `describingOptions`: they change who may use an object, or what is written
+  about it, never its rows or columns. They give no command. That they succeed is a **premise** outside the model, written to
+  `Scope.notes`. Another option of an ALTER is refused: the expiry of a table or of its partitions takes rows away, a demanded filter
+  makes later queries fail, a rounding mode changes the values that are written, a policy changes what a reader gets.
 
 Refused: DEFAULT as a value, an INSERT that leaves out columns of a table the script did not make (the default value of a column
 is not known), the UPDATE of a field of a STRUCT, nested changes of arrays, THEN RETURN, ON CONFLICT, ASSERT_ROWS_MODIFIED,
@@ -59,13 +63,15 @@ structure ScopeVar where
 * `tables` — いま有る、文が書いてよいテーブル。最初は、対象が既にあるときの対象だけ
 * `dropped` — スクリプトが消したテーブル
 * `vars` — いまのジョブの変数
-* `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする -/
+* `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
+* `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
   dropped : List String := []
   vars : List ScopeVar := []
   job : Nat := 0
+  notes : List String := []
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、宣言の順の列と、列ごとの制限。 -/
 def Scope.start (target : String) (existing : Option (List (String × Ty) × List Limit)) : Scope :=
@@ -101,7 +107,8 @@ def Scope.names (s : Scope) (base : String) : Names :=
 /-- 意味: 要求が許す文の種類。 -/
 def scriptKinds : List String :=
   ["RESOLVED_QUERY_STMT", "RESOLVED_INSERT_STMT", "RESOLVED_UPDATE_STMT", "RESOLVED_DELETE_STMT", "RESOLVED_MERGE_STMT", "RESOLVED_TRUNCATE_STMT",
-    "RESOLVED_CREATE_TABLE_STMT", "RESOLVED_CREATE_TABLE_AS_SELECT_STMT", "RESOLVED_DROP_STMT", "RESOLVED_ASSERT_STMT"]
+    "RESOLVED_CREATE_TABLE_STMT", "RESOLVED_CREATE_TABLE_AS_SELECT_STMT", "RESOLVED_DROP_STMT", "RESOLVED_ASSERT_STMT",
+    "RESOLVED_GRANT_STMT", "RESOLVED_REVOKE_STMT", "RESOLVED_ALTER_TABLE_SET_OPTIONS_STMT", "RESOLVED_ALTER_TABLE_STMT", "RESOLVED_ALTER_VIEW_STMT"]
 
 /-- 意味: スクリプトの文を解析するときの設定。許す文の種類だけが違う。 -/
 def scriptSettings (s : Analyzer.Settings) : Analyzer.Settings := { s with statementKinds := scriptKinds }
@@ -464,6 +471,37 @@ def optionRule : Rule Msg RawOption :=
   message "ResolvedOptionProto"
     (fIdle _ "qualifier" (.str "") ** fStr _ "name" ** fMsg _ "value" keepAll ** fIdle _ "assignment_op" (.enum "DEFAULT_ASSIGN"))
 
+/-- What an ALTER does: it sets options, of the object or of one column. -/
+abbrev RawAction := Option (Option Bool × String) × List RawOption
+
+def actionRule : Rule Msg RawAction :=
+  choice "AnyResolvedAlterActionProto"
+    [arm "resolved_set_options_action_node" (message "ResolvedSetOptionsActionProto" (fMsgs _ "option_list" optionRule))
+      (fun os => (none, os)) (fun | (none, os) => some os | _ => none) (fun _ => rfl),
+     arm "resolved_alter_column_action_node"
+      (oneArm "AnyResolvedAlterColumnActionProto" "resolved_alter_column_options_action_node"
+        (message "ResolvedAlterColumnOptionsActionProto"
+          (fMsg _ "parent" (message "ResolvedAlterColumnActionProto"
+            ((fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterColumnActionProto" "is_if_exists")) ** fStr _ "column")) **
+            fMsgs _ "option_list" optionRule)))
+      (fun (c, os) => (some c, os)) (fun | (some c, os) => some (c, os) | _ => none) (fun _ => rfl)]
+    (fun a => if a.1.isSome then "resolved_alter_column_action_node" else "resolved_set_options_action_node") (fun _ => [])
+
+/-- The parts of an ALTER: the name, the actions, IF EXISTS. -/
+abbrev RawAlter := List String × List RawAction × Option Bool
+
+def alterRule : Rule Msg RawAlter :=
+  message "ResolvedAlterObjectStmtProto" (fTexts _ "name_path" ** fMsgs _ "alter_action_list" actionRule **
+    (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterObjectStmtProto" "is_if_exists")))
+
+/-- The parts of a GRANT or REVOKE: the roles, the kind of the object, its name, whom it is about. -/
+abbrev RawGrant := List String × List String × List String × List Kept
+
+def grantRule : Rule Msg RawGrant :=
+  message "ResolvedGrantOrRevokeStmtProto"
+    (fMsgs _ "privilege_list" (message "ResolvedPrivilegeProto" (fStr _ "action_type")) ** fTexts _ "object_type_list" ** fTexts _ "name_path" **
+      fMsgs _ "grantee_expr_list" keepAll)
+
 /-- The length of a STRING or BYTES column. -/
 abbrev RawParameters := Option Int
 
@@ -511,6 +549,9 @@ inductive RawStmt where
   | create (c : RawTable)
   | drop (object : String) (quiet : Option Bool) (path : List String) (mode : Option Unit)
   | assert (e : Expr) (description : Option String)
+  | access (revoke : Bool) (g : RawGrant)
+  | alter (view : Bool) (a : RawAlter)
+  | options (path : List String) (options : List RawOption) (quiet : Option Bool)
 
 def rawTag : RawStmt → String
   | .query _ => "resolved_query_stmt_node"
@@ -522,6 +563,23 @@ def rawTag : RawStmt → String
   | .create _ => "resolved_create_statement_node"
   | .drop .. => "resolved_drop_stmt_node"
   | .assert .. => "resolved_assert_stmt_node"
+  | .access .. => "resolved_grant_or_revoke_stmt_node"
+  | .alter .. => "resolved_alter_object_stmt_node"
+  | .options .. => "resolved_alter_table_set_options_stmt_node"
+
+/-- A GRANT, or a REVOKE (`true`). -/
+def accessRule : Rule Msg (Bool × RawGrant) :=
+  choice "AnyResolvedGrantOrRevokeStmtProto"
+    [arm "resolved_grant_stmt_node" (message "ResolvedGrantStmtProto" (fMsg _ "parent" grantRule)) (fun v => (false, v)) (fun | (false, v) => some v | _ => none) (fun _ => rfl),
+     arm "resolved_revoke_stmt_node" (message "ResolvedRevokeStmtProto" (fMsg _ "parent" grantRule)) (fun v => (true, v)) (fun | (true, v) => some v | _ => none) (fun _ => rfl)]
+    (fun v => if v.1 then "resolved_revoke_stmt_node" else "resolved_grant_stmt_node") (fun _ => [])
+
+/-- An ALTER of a table, or of a view (`true`). -/
+def alterObject : Rule Msg (Bool × RawAlter) :=
+  choice "AnyResolvedAlterObjectStmtProto"
+    [arm "resolved_alter_table_stmt_node" (message "ResolvedAlterTableStmtProto" (fMsg _ "parent" alterRule)) (fun v => (false, v)) (fun | (false, v) => some v | _ => none) (fun _ => rfl),
+     arm "resolved_alter_view_stmt_node" (message "ResolvedAlterViewStmtProto" (fMsg _ "parent" alterRule)) (fun v => (true, v)) (fun | (true, v) => some v | _ => none) (fun _ => rfl)]
+    (fun v => if v.1 then "resolved_alter_view_stmt_node" else "resolved_alter_table_stmt_node") (fun _ => [])
 
 def createStatement (s : Rule Msg Scan) : Rule Msg RawTable :=
   oneArm "AnyResolvedCreateStatementProto" "resolved_create_table_stmt_base_node"
@@ -585,7 +643,17 @@ where
       arm "resolved_assert_stmt_node"
         (message "ResolvedAssertStmtProto"
           (fMsg _ "expression" e ** (fOpt _ "description").andThen (Rule.opt (vStr "ResolvedAssertStmtProto" "description"))))
-        (fun (x, d) => .assert x d) (fun | .assert x d => some (x, d) | _ => none) (fun _ => rfl)]
+        (fun (x, d) => .assert x d) (fun | .assert x d => some (x, d) | _ => none) (fun _ => rfl),
+      arm "resolved_grant_or_revoke_stmt_node"
+        accessRule
+        (fun (r, g) => .access r g) (fun | .access r g => some (r, g) | _ => none) (fun _ => rfl),
+      arm "resolved_alter_object_stmt_node"
+        alterObject
+        (fun (v, a) => .alter v a) (fun | .alter v a => some (v, a) | _ => none) (fun _ => rfl),
+      arm "resolved_alter_table_set_options_stmt_node"
+        (message "ResolvedAlterTableSetOptionsStmtProto" (fTexts _ "name_path" ** fMsgs _ "option_list" optionRule **
+          (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterTableSetOptionsStmtProto" "is_if_exists"))))
+        (fun (p, o, q) => .options p o q) (fun | .options p o q => some (p, o, q) | _ => none) (fun _ => rfl)]
       rawTag (inside (reasonsOf env e s))))
 
 /-! ## The commands -/
@@ -720,6 +788,29 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
     else if !scan.only (· != name) then notCovered "CREATE TABLE" ("reads the table " ++ name ++ " that it replaces, with NOT NULL or a length") "another table"
     else .ok ([.empty name mode temp cols, .dml ⟨name, cols, limits⟩ (.insert [(scan, out.map fun o => .col o.2 false)])], after)
 
+/-- 意味: ALTER で設定しても、テーブルの行と列にも、後の文の結果にも関わらない設定。説明の文字列と、管理のための札だけ。 -/
+def describingOptions : List String := ["description", "friendly_name", "labels", "tags"]
+
+/-- Whether a value is written as a constant. -/
+def Kept.isConstant (k : Kept) : Bool := (oneMsg k.msg "resolved_literal_node").isSome
+
+/-- 意味: ALTER の設定を断る理由。 -/
+def alterReasons (os : List RawOption) : List ReadRefusal :=
+  os.filterMap fun (_, n, v, _) =>
+    if !describingOptions.contains n then some (.value "ResolvedOptionProto" "name" n (", ".intercalate describingOptions))
+    else if !v.isConstant then some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
+    else none
+
+/-- **A statement that changes neither rows nor columns** gives no command.
+
+意味: 行も列も変えない文 `what` を、読み飛ばす。文が成功することを、外で確かめることとして残す。無いと分かっているテーブルについての文は、必ず
+失敗するので断る。`quiet` は、対象が無くてもよいこと（IF EXISTS）。`table` は、対象がテーブルかビューであること。 -/
+def Scope.passOver (s : Scope) (what name effect : String) (table quiet : Bool) : V (List Command × Scope) :=
+  if table && !quiet && (s.table? name).isNone && (name == s.target || s.dropped.contains name) then
+    notCovered what ("the table " ++ name ++ ", which does not exist here") "an object that exists"
+  else .ok ([], { s with notes := s.notes ++ [what ++ " on " ++ name ++ " " ++ effect ++
+    ", not rows or columns. Confirm outside that the statement succeeds: the object exists and the permission is given."] })
+
 /-- **The commands of a statement**, and what the next one sees.
 
 意味: 読んだ文を、`Command` の並びにする。`joined` は、ソースに結合する変数のテーブル。ソースの無い UPDATE と DELETE では、変数の行だけをソースに
@@ -762,6 +853,17 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
   | .assert e _ =>
     let c : Col := ⟨0, "$query", "holds", e.type⟩
     .ok ([.assert ⟨[("holds", c)], .project ⟨[c], false, false⟩ [(c, e)] (.singleRow ⟨[], false, false⟩)⟩], s)
+  | .access revoke (_, object, path, who) =>
+    let what := if revoke then "REVOKE" else "GRANT"
+    let kind := (" ".intercalate object).map Char.toUpper
+    if !["TABLE", "VIEW", "EXTERNAL TABLE", "SCHEMA", "PROJECT"].contains kind then notCovered what kind "TABLE, VIEW, EXTERNAL TABLE, SCHEMA and PROJECT"
+    else if !who.all Kept.isConstant then notCovered what "a user that is computed" "constants"
+    else s.passOver what (pathName path) "changes who may use it" (["TABLE", "VIEW"].contains kind) false
+  | .alter view (path, actions, quiet) =>
+    withReasons (alterReasons (actions.flatMap (·.2)))
+      (s.passOver (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) "changes what is written about it" true (quiet.getD false))
+  | .options path os quiet =>
+    withReasons (alterReasons os) (s.passOver "ALTER TABLE" (pathName path) "changes what is written about it" true (quiet.getD false))
 
 /-! ## Variables -/
 
