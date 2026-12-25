@@ -112,6 +112,7 @@
 | REQ-06 の 28 | dbt の成果物は、dbt の版の番号の値だけを理由に拒否せず、版の番号を変えて加わる拒否の理由は、規則の知らないキーだけである | 18 | ― | 分けてできた条件。dbt でも、版の番号だけでは断らないことを証明した。19 回目の指示の作業で、条件の文を書き直した | 証明済み | 知らないキーが一つも無いときに読み取りの全体が変わらないことは、作成の状態のマニフェストにある、対応している種別のどのモデルにも知らないキーが無い場合についてだけ述べる。 | ＋`Adapter.Dbt.version_alone_accepted`、＋`Adapter.Dbt.version_changes_only_unknown_keys` |
 | REQ-06 の 29 | dbt のシードは、スキーマを宣言する入力テーブルとして扱う。宣言が成果物と食い違えば変換を渡さず、行がファイルから読み込まれたものであることを、必ず、外で確認する事実として挙げる | 無し | ― | 対応範囲を広げるために加えた | 証明済み | ファイルは読まない。 | ＋`Adapter.Dbt.seed_read`、＋`Translate.step_seed_declared`、＋`Translate.step_input_warned`、＋`Translate.step_covered_input_warned`、＋`Adapter.Dbt.seed_problem_unsupported`、＋`Adapter.Dbt.snapshot_seed_unsupported` |
 | REQ-06 の 30 | Dataform の無効なテーブルは、スキーマを宣言する入力テーブルとして扱い、外で確認する事実を、必ず挙げる。成果物にあるそのクエリは使わない | 無し | ― | 対応範囲を広げるために加えた | 証明済み | 無効なビューと、出力を持つ無効な操作は断る。 | ＋`Adapter.Dataform.resting_read`、＋`Adapter.Dataform.resting_expiry_refused`、＋`Translate.step_input_warned`、＋`Translate.step_covered_input_warned` |
+| REQ-06 の 31 | dbt の増分モデルと snapshot の更新の文は、dbt が pre-hook の後に読む、対象のテーブルの列で書く。その列が、作成の後のテーブルの列と違えば、変換は断る | 無し | ― | 新しい条件。独立レビューが見つけた誤った受け入れ（pre-hook が列を変える増分モデル）を断るようにした | 証明済み | 比べるのは列の名前だけである。違うときは、文を書き直さずに断る。 | ＋`Translate.step_columns_read`、＋`Adapter.jobs_earlier` |
 
 ### REQ-07
 

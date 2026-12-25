@@ -239,6 +239,10 @@ reading_phrase rawNodeIntermediate (n : Adapter.RawNode) : "{n}の更新の途�
   note "1 つ目は SQL に書く形。2 つ目はデータセットの中に作られる場合の完全な名前で、ジョブの中だけの一時テーブルなら値なし。実際の名前は実行ごとに決まるので、Flowtract が決めた名前を使う。" := n.intermediate
 reading_phrase rawNodeDestination (n : Adapter.RawNode) (columns : List String) : "{n}の更新の文の書き込み先（既存のテーブルの列は{columns}）" := n.destination columns
 reading_phrase rawNodeHelpers (n : Adapter.RawNode) : "{n}のスクリプトが、対象のほかに書いてよいテーブルの一覧" := n.helpers
+reading_phrase rawNodeEarlier (n : Adapter.RawNode) (path : Adapter.RunPath) : "{n}について{path}の実行で、本体のジョブより前に送るジョブの文字列の一覧"
+  note "dbt では、pre-hook のジョブ。空白だけのものは送らない。" := n.earlier path
+reading_phrase rawNodeAsked (n : Adapter.RawNode) (path : Adapter.RunPath) : "{n}について{path}の実行で、ツールが対象の列を途中で読むまでに送るジョブの数（途中で読まなければ値なし）"
+  note "dbt の増分モデルと snapshot の更新では、本体より前のジョブの数。snapshot の作成では、テーブルを作るジョブまでの数。Dataform は、実行の前に読む。" := n.asked path
 reading_phrase rawNodeStaging (n : Adapter.RawNode) : "{n}の更新の前に、ツールが既存のテーブルと列を比べる途中のテーブルの名前と、型も比べるかどうかの組（比べない設定なら値なし）"
   note "Dataform は名前だけ、dbt は名前と型を比べる。" := n.staging?
 reading_phrase rawNodeWritten (n : Adapter.RawNode) : "{n}の作者が書いた、問い合わせと、更新の文に書き込まれる条件や式"
