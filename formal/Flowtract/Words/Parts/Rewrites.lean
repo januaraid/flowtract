@@ -87,4 +87,22 @@ reading_names Flowtract.GoogleSql.Tree.guarded_open : "M" => "関数の意味", 
 reading_names Flowtract.GoogleSql.Tree.guarded_shut : "M" => "関数の意味", "τ" => "変数の型", "E" => "前からあるか", "T" => "前の内容", "st" => "文の前の状態", "g" => "条件の変数", "n" => "代入先の変数",
   "w" => "条件の付いた文", "w'" => "条件の無い文", "t" => "型", "v" => "前の値"
 
+/-! ## Several variables at once (`GoogleSql.Tree.Script.Fields`) -/
+
+reading_noun rwHeld : "控えたテーブルの場所" note "問い合わせの結果を控えたテーブルの、1 つの列。" := Tree.Held
+reading_phrase rwHeldTable (p : Tree.Held) : "{p}のテーブル" := p.table
+reading_phrase rwHeldPlace (p : Tree.Held) : "{p}の列の番号（先頭が 0）" := p.k
+reading_phrase rwHeldWidth (p : Tree.Held) : "{p}のテーブルの列の数" := p.width
+reading_phrase rwInto (n : String) (p : Option Tree.Held) : "問い合わせのただ 1 つの行の値を変数{n}に入れる文という種類（読む場所：{p}、値なしなら元の問い合わせ）" := Tree.ItemKind.into n p
+reading_phrase rwInside (q : Tree.Stmt) : "{q}が、かっこの中の問い合わせのただ 1 つの行の値を返すだけのものなら、かっこの中の走査（違う形なら値なし）" := q.inside?
+reading_phrase rwPicks (q : Tree.Stmt) (p : Option Tree.Held) : "{q}が、かっこの中の問い合わせのただ 1 つの行の値を返すだけのもので、場所{p}があればそこだけを読むかどうか" := q.picks p
+
+reading_names Flowtract.GoogleSql.Tree.fields_permits : "s" => "見えるもの", "q" => "元の問い合わせ", "p" => "直した問い合わせ", "M" => "関数の意味", "T" => "テーブルの中身", "vs" => "フィールドの値", "e" => "エラー"
+reading_names Flowtract.GoogleSql.Tree.layered_permits : "cs" => "列と値の式", "g" => "元の走査の列", "M" => "関数の意味", "x" => "テーブルの中身と名前", "o" => "外側の行", "vs" => "値の並び", "a" => "行", "e" => "エラー",
+  "e'" => "分けた後のエラー", "c" => "列と式の組", "res" => "結果"
+reading_names Flowtract.GoogleSql.Tree.item_into : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "r" => "読んだ結果", "n" => "変数の名前", "p" => "読む場所", "q" => "読んだ問い合わせ",
+  "joined" => "結合する変数"
+reading_names Flowtract.GoogleSql.Tree.picks_permits : "q" => "書いた文", "s" => "元の問い合わせの走査", "M" => "関数の意味", "T" => "テーブルの中身", "a" => "行", "b" => "後の行", "l" => "残りの行", "v" => "値", "e" => "エラー"
+reading_names Flowtract.GoogleSql.Tree.held_permits : "q" => "書いた文", "p" => "読む場所", "rows" => "控えたテーブルの行", "M" => "関数の意味", "T" => "テーブルの中身", "r" => "行", "v" => "値", "j" => "列の番号"
+
 end Flowtract.Words

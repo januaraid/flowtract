@@ -388,6 +388,10 @@ theorem steps_noted {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (
   · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
   · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
   · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
+  · refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
+    split
+    · exact setOf_noted
+    · exact retains_notCovered
 
 /-- What a statement notes, and what was noted before it, is there after it.
 

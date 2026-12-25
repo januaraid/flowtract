@@ -724,10 +724,18 @@ def structureWords : List String := ["BEGIN", "END", "IF", "THEN", "ELSE", "CASE
 def silent (cs : List Char) : Bool :=
   (Lex.lex cs).all fun p => p.isGap || p.is ';' || structureWords.contains p.upper
 
+/-- 意味: 結果を控えた、幅 `width` のテーブル `table` の、`k` 番目の列（先頭が 0）。 -/
+structure Held where
+  table : String
+  k : Nat
+  width : Nat
+  deriving DecidableEq, Repr
+
 /-- 意味: スクリプトの文 1 つの種類。`statement` の `ddl` は、テーブルを作るか消す文かどうか。`declare` の `value` は、DEFAULT があるかどうか。`passed` は、
 何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。`noted` は、何もしないが、
 モデルの外で確かめることがある文。`transaction` は、トランザクションの始まり（真）か終わり（偽）で、`undone` は、`ROLLBACK` で終わるトランザクションなら、元に戻すテーブル。
-`zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。 -/
+`zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。`into` は、問い合わせのただ 1 つの行の値を変数に入れる、Flowtract が書いた文。
+`place` があれば、その場所を読む。 -/
 inductive ItemKind where
   | statement (ddl : Bool)
   | declare (names : List String) (value : Bool)
@@ -737,6 +745,7 @@ inductive ItemKind where
   | noted (note : String)
   | transaction (begins : Bool) (undone : Option (List String))
   | zone (name : Option String)
+  | into (name : String) (place : Option Held)
   deriving DecidableEq, Repr
 
 /-- 意味: Flowtract が、スクリプトの条件か RAISE のために書いた文の役目。変数は、名前か、変数のテーブルの名前で書く。`gate` は、文を実行するかどうかを決める変数。「なし」なら、いつも実行する。
@@ -776,7 +785,7 @@ def Script.Item.changesScope (it : Script.Item) : Bool :=
   match it.kind with
   | .statement ddl => ddl
   | .declare .. | .zone _ => true
-  | .set _ | .fields _ | .passed _ | .noted _ | .transaction .. => false
+  | .set _ | .fields _ | .into .. | .passed _ | .noted _ | .transaction .. => false
 
 /-- 意味: 変数の名前は、大文字と小文字を区別しない。 -/
 def variableKey (n : String) : String := n.map Char.toLower
@@ -1063,15 +1072,16 @@ def intoPieces (st : Cutting) (hides : List String) (start : Nat) (q : String) (
   let _ ← mapV (st.target "EXECUTE IMMEDIATE") names
   distinctTargets "EXECUTE IMMEDIATE" names
   match names with
-  | [n] => .ok [⟨.set n, "SELECT (\n" ++ q ++ "\n)", hides⟩]
+  | [n] => .ok [⟨.into n none, "SELECT (\n" ++ q ++ "\n)", hides⟩]
   | _ => do
     let types ← mapV (fun n => match (st.known.lookup (variableKey n)).bind id with
       | some t => if ((Lex.lex t.toList).any (·.upper == "ARRAY")) then refuse (.value "script" "EXECUTE IMMEDIATE" ("INTO with the array " ++ n ++ " and other variables") "INTO this variable alone") else .ok t
       | none => refuse (.value "script" "EXECUTE IMMEDIATE" ("INTO with several variables, one of them " ++ n ++ ", which was declared without a type") "DECLARE with a type")) names
-    let table := "`flowtract_into_" ++ toString start ++ "`"
+    let name := "flowtract_into_" ++ toString start
+    let table := "`" ++ name ++ "`"
     let columns := types.zipIdx.map fun (t, i) => "c" ++ toString (i + 1) ++ " " ++ t
     .ok (⟨.statement true, "CREATE OR REPLACE TEMP TABLE " ++ table ++ " (" ++ ", ".intercalate columns ++ ") AS (\n" ++ q ++ "\n)", hides⟩ ::
-      names.zipIdx.map fun (n, i) => ⟨.set n, "SELECT (SELECT c" ++ toString (i + 1) ++ " FROM " ++ table ++ ")", hides⟩)
+      names.zipIdx.map fun (n, i) => ⟨.into n (some ⟨name, i, names.length⟩), "SELECT (SELECT c" ++ toString (i + 1) ++ " FROM " ++ table ++ ")", hides⟩)
 
 /-- **EXECUTE IMMEDIATE with a text that was computed.** The first statement asserts that the text is `t`, so no established verification rests on how `t` was found.
 

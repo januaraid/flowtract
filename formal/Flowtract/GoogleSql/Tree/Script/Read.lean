@@ -1977,6 +1977,28 @@ def Scope.fieldsQuery (s : Scope) (q : Stmt) : V Stmt :=
       | _, _, _ => notCovered "SET" "several variables from a STRUCT that can be NULL" "STRUCT(…), (…, …), or (SELECT AS STRUCT …) that always gives one row"
   | _, _ => notCovered "SET" "several variables from an expression of this form" "STRUCT(…), (…, …), or (SELECT AS STRUCT …) that always gives one row"
 
+/-- 意味: `SELECT (問い合わせ)` だけの問い合わせの、かっこの中の走査。ほかの形では「なし」。 -/
+def Stmt.inside? (q : Stmt) : Option Scan :=
+  match q.output, q.scan with
+  | [(_, c)], .project h [(c', .subquery _ "SCALAR" [] none s)] (.singleRow _) => if c = c' ∧ h.ids = [c.id] then some s else none
+  | _, _ => none
+
+/-- No name of a column is trusted for this: only the place in the table counts.
+
+意味: 走査 `s` が、`p` のテーブルを読み、その場所の列だけを渡すこと。 -/
+def Scan.isHeld (s : Scan) (p : Held) : Bool :=
+  let shows (h g : Head) (n : String) (is : List Nat) : Bool :=
+    n == p.table && (g.at is).all (· < p.width) && (match h.ids with
+      | [i] => (g.ids.zip (g.at is)).lookup i == some p.k
+      | _ => false)
+  match s with
+  | .project h [] (.table g n _ is) => shows h g n is
+  | .table g n _ is => shows g g n is
+  | _ => false
+
+/-- 意味: 問い合わせが、かっこの中の問い合わせのただ 1 つの行の値を返すだけのものであること。`p` があれば、かっこの中は、その場所を読むだけのものであること。 -/
+def Stmt.picks (q : Stmt) (p : Option Held) : Bool := q.inside?.any fun s => p.all s.isHeld
+
 /-- 意味: `SET` で、型 `a` の値を型 `t` の変数に入れるときに、暗黙に行われる変換があること。公式の変換の表の「Coerce to」の欄による。 -/
 def coerces (a t : Ty) : Bool := match a.sql?, t.sql? with
   | some .int64, some .numeric | some .int64, some .bignumeric | some .int64, some .float64 | some .numeric, some .bignumeric
@@ -2232,6 +2254,10 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
   | .declare names true => do s.setOf true names (← (← read m).1.asQuery)
   | .set name => do s.setOf false [name] (← (← read m).1.asQuery)
   | .fields names => do s.setOf false names (← s.fieldsQuery (← (← read m).1.asQuery))
+  | .into name place => do
+    let q ← (← read m).1.asQuery
+    if q.picks place then s.setOf false [name] q else
+      notCovered "EXECUTE IMMEDIATE" "INTO with a value of a type without values in the formal model, or a query that was read in another form than the one that was written" "a query whose columns have other types"
 
 /-- 意味: 文の並びから、行を変える文の前に置いた、落とす行の上の計算（`Target.beside`）を除いたもの。 -/
 def withoutBeside (os : List Original) : List Original :=
