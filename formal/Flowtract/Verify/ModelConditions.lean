@@ -28,6 +28,7 @@ inductive Topic where
   | artifacts
   | interference
   | update
+  | retry
   | validity
   | compileState
   | refreshFlag
@@ -50,6 +51,7 @@ def Topic.nameJa : Topic → String
   | .artifacts => "成果物"
   | .interference => "ほかの処理からの書き込み"
   | .update => "作成・更新の処理"
+  | .retry => "ジョブの送り直し"
   | .validity => "SQL の有効性"
   | .compileState => "コンパイル時の状態"
   | .refreshFlag => "フルリフレッシュの指定"
@@ -73,9 +75,10 @@ verified follows them.
 def Topic.textJa : Topic → String
   | .artifacts => "検証した成果物が、実行するプロジェクトを実行時と同じ設定でコンパイルした、公式 CLI の出力そのものであること。"
   | .interference => "検証対象に含まれない処理（ほかのジョブやフック、ほかのプロジェクト、手作業）が、検証したテーブルに書き込まず、変更もしないこと（列のマスキングの設定も、変更に数える）。"
-  | .update => "テーブルとビューを作成・更新するためにフレームワークが実際に送る文が、Flowtract が成果物から書いた文と、内容も順序も、ジョブへの分け方も同じであること。途中で止まったジョブを、もう一度送らないこと（Dataform の `--action-retry-limit`、dbt の `job_retries`）。"
+  | .update => "テーブルとビューを作成・更新するためにフレームワークが実際に送る文が、Flowtract が成果物から書いた文と、内容も順序も、ジョブへの分け方も同じであること。"
+  | .retry => "対象のノードで、途中で止まったジョブを、自動でもう一度送らないこと（Dataform の `--action-retry-limit`、dbt の `job_retries`）。途中までの文が、2 度実行される。"
   | .validity => "SQL が、実行する BigQuery で構文や型のエラーにならないこと。"
-  | .compileState => "渡したコンパイル結果がそれぞれ申告どおりの状態でコンパイルされたもので、SQL が実行時の変数や環境によって変わらないこと。"
+  | .compileState => "SQL が、コンパイルと実行の間で違いうるもの（変数、対象、環境、時刻、在るテーブル、コンパイル中のクエリの結果）によって変わらないこと。増分更新のモデルがあるときは、渡したコンパイル結果がそれぞれ、申告どおりの状態でコンパイルされたものであること。"
   | .refreshFlag => "テーブル、ビュー、スナップショット、再作成しないモデルの SQL が、フルリフレッシュの指定によって変わらないこと。"
   | .version => "使用したバージョンの成果物の形式と実行される文が、動作を確認したバージョンと同じであること。"
   | .execution => "検証したテーブルを作る処理が、依存の順に実行され、すべて成功すること。"
@@ -104,10 +107,12 @@ def readingTopics : List (String × Topic) :=
   [ (Adapter.unmodifiedPremise, .artifacts),
     (Adapter.noInterferencePremise, .interference),
     (Adapter.standardStatementsPremise, .update),
-    ("dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).", .compileState),
+    (Adapter.retryPremise, .retry),
+    (Adapter.compileStatePremise, .compileState),
+    (Adapter.compileSamePremise, .compileState),
     (Adapter.fullRefreshPremise, .refreshFlag),
-    ("The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed.", .version),
-    ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.", .execution),
+    (Adapter.versionPremise, .version),
+    (Adapter.completeRunPremise, .execution),
     (Adapter.expirationPremise, .expiration),
     (GoogleSql.Tree.zonePremise, .timeZone),
     (GoogleSql.Tree.datetimePremise, .timeZone),
@@ -191,21 +196,15 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
   unfold Adapter.outsidePremises at h
   simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at h
   simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false]
-  rcases h with ((h | h | h | h | h) | h) | h
-  · exact .inl h
-  · exact .inr (.inl h)
-  · exact .inr (.inr (.inl h))
-  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))
-  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))
+  rcases h with ((h | h | h | h | h | h) | h) | h
+  iterate 6 simp only [h, true_or, or_true]
   · split at h
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-      rcases h with h | h
-      · exact .inr (.inr (.inr (.inl h)))
-      · exact .inr (.inr (.inr (.inr (.inl h))))
+      rcases h with h | h <;> simp only [h, true_or, or_true]
     · cases h
   · split at h
     · cases h
-    · exact .inr (.inr (.inr (.inr (.inr (.inl (List.mem_singleton.1 h))))))
+    · simp only [List.mem_singleton.1 h, true_or, or_true]
 
 /-- 題名: 閉包について挙げる前提にも、どれも、決まった事実が対応する（「その他」にならない） -/
 theorem closure_known (r : Adapter.Reading) (nodes : List Adapter.RawNode) (declared : Bool) (p : String)
@@ -213,7 +212,8 @@ theorem closure_known (r : Adapter.Reading) (nodes : List Adapter.RawNode) (decl
   obtain ⟨q, hq, h⟩ := List.mem_filterMap.1 h
   unfold Adapter.premiseFor at h
   split at h
-  · cases h
+  · split at h <;> cases h
+    simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
   · split at h <;> cases h
     · simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
     · exact reading_known r p hq

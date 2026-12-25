@@ -51,6 +51,12 @@ reading_noun knUndeclaredText : "閉包のテーブルが古さによって消�
 reading_phrase knWarningAbout (w : Adapter.Warning) : "{w}の対象の名前（依存閉包の中か外かが分かれば、それを添えたもの）" := w.about
 reading_phrase knWarningJson (w : Adapter.Warning) : "{w}の種類、対象、確認する文、依存閉包の中か外かの JSON の値" := Translate.warningJson w
 reading_noun knFullRefreshText : "SQL が全件更新の指定に依存しないという前提の文" := Adapter.fullRefreshPremise
+reading_noun knRetryText : "途中で止まったジョブが送り直されないという前提の文" := Adapter.retryPremise
+reading_noun knCompileStateText : "コンパイル結果が申告した状態のものであるという前提の文" := Adapter.compileStatePremise
+reading_noun knCompileSameText : "SQL がコンパイルと実行の間で変わらないという前提の文" := Adapter.compileSamePremise
+reading_noun knNodePremises : "一部のノードにだけ当たる前提の文の一覧" := Adapter.nodePremises
+reading_phrase knConcerned (n : Adapter.RawNode) (p : String) : "前提の文{p}が{n}に当たるかどうか" := n.concerned p
+reading_phrase knConcerning (d : Translate.Delivered) (p : String) : "{d}で前提の文{p}が当たるノードの名前の一覧" := d.concerning p
 reading_phrase knRefreshMatters (n : Adapter.RawNode) : "{n}の SQL が全件更新の指定に依存しないことを、外で確認しなければならないかどうか"
   note "作り直しが許された増分更新のノードでだけ、要らない。" := n.refreshMatters
 reading_phrase knClosurePremises (r : Adapter.Reading) (ns : List Adapter.RawNode) (b : Bool) : "{r}についての、閉包のノード{ns}に当たる前提の一覧（分割の期限の宣言の有無：{b}）" := Adapter.closurePremises r ns b

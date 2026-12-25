@@ -409,7 +409,7 @@ def Delivered.toJson (d : Delivered) : Json :=
          .obj [("id", .str x.id), ("entry", .str x.entry), ("requestSha256", .str x.requestSha256),
            ("responseSha256", .str x.responseSha256)]))]),
     ("outsidePremises", .arr
-      (d.readingPremises.map (fun p => .obj [("kind", .str "statement"), ("text", .str p)]) ++
+      (d.readingPremises.map (fun p => .obj ([("kind", .str "statement"), ("text", .str p)] ++ nodesMember (d.concerning p))) ++
         d.statementPremises.map (fun p => .obj [("kind", .str "statementSuccess"), ("table", .str p.1), ("text", .str p.2)]) ++
         [.obj [("kind", .str "sqlValidity"), ("text", .str sqlValidityStatement)]] ++
         d.inputs.map (fun s =>
@@ -439,7 +439,7 @@ def leanLines (xs : List String) : String := "[" ++ (if xs.isEmpty then "" else 
 /-- 意味: 変換した SQL と成果物が、外で確認するよう求めることの一覧。成果物の読み取りの前提、文が成功するという前提、SQL の有効性、読み取りの警告。
 JSON の答えでは `outsidePremises` と `warnings` にある。スキーマと契約についての文は、別に書く。 -/
 def Delivered.toConfirm (d : Delivered) : List String :=
-  d.readingPremises ++ d.statementPremises.map (fun p => p.1 ++ ": " ++ p.2) ++ [sqlValidityStatement] ++
+  d.readingPremises.map (fun p => (if (d.concerning p).isEmpty then "" else ", ".intercalate (d.concerning p) ++ ": ") ++ p) ++ d.statementPremises.map (fun p => p.1 ++ ": " ++ p.2) ++ [sqlValidityStatement] ++
     d.warnings.map fun w => w.about ++ ": " ++ w.confirm
 
 /-- 意味: 成功した変換の結果を、形式パッケージを読み込む Lean のモジュールのソースとして書いたもの。対象の名前、外部入力テーブルの宣言、依存の順に

@@ -1217,7 +1217,7 @@ inductive PrintedPremise where
   | contract (constant : String) (reader : Option String) (c : ContractDecl)
   | environment (k : SizeKind) (nodes : List String)
   | clock (nodes : List String)
-  | reading (text : String)
+  | reading (text : String) (nodes : List String)
   | statementSuccess (node text : String)
   | inputsUnchanged (tables : List String)
   | rowsVisible (tables : List String)
@@ -1252,7 +1252,7 @@ processing the closure calls, the premises on the execution environment, and the
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
   (r.outsidePremises ++ i.translation.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
     [.sqlValidity] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
-    generatedPremises i.translation ++ (i.translation.readingPremises.filter fun t => !(saidByKind r).contains t).map PrintedPremise.reading ++
+    generatedPremises i.translation ++ (i.translation.readingPremises.filter fun t => !(saidByKind r).contains t).map (fun t => PrintedPremise.reading t (i.translation.concerning t)) ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
 
 def PrintedPremise.toJson : PrintedPremise → Json
@@ -1264,7 +1264,7 @@ def PrintedPremise.toJson : PrintedPremise → Json
   | .environment k nodes => .obj [("kind", .str "executionEnvironment"), ("origin", .str (originName .environment)), ("size", .str (Translate.sizeName k)),
       ("nodes", strs nodes), ("text", .str (sizeStatement k))]
   | .clock nodes => .obj [("kind", .str "currentTime"), ("origin", .str (originName .clock)), ("nodes", strs nodes), ("text", .str Translate.clockStatement)]
-  | .reading p => .obj [("kind", .str "statement"), ("text", .str p)]
+  | .reading p ns => .obj ([("kind", .str "statement"), ("text", .str p)] ++ Translate.nodesMember ns)
   | .statementSuccess node p => .obj [("kind", .str "statementSuccess"), ("table", .str node), ("text", .str p)]
   | .inputsUnchanged ts => .obj [("kind", .str "inputsUnchanged"), ("tables", strs ts), ("text", .str Translate.inputsUnchangedText)]
   | .rowsVisible ts => .obj [("kind", .str "rowsVisible"), ("tables", strs ts), ("text", .str Translate.rowsVisibleText)]
@@ -2044,7 +2044,7 @@ def PrintedPremise.text : PrintedPremise → String
   | .contract constant reader c => contractStatement constant reader c ++ " Digest of the contract: " ++ c.digest ++ "."
   | .environment k nodes => sizeStatement k ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
   | .clock nodes => Translate.clockStatement ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
-  | .reading p => inWords p
+  | .reading p ns => (if ns.isEmpty then "" else ", ".intercalate ns ++ ": ") ++ inWords p
   | .statementSuccess node p => node ++ ": " ++ p
   | .inputsUnchanged ts => ", ".intercalate ts ++ ": " ++ Translate.inputsUnchangedText
   | .rowsVisible ts => ", ".intercalate ts ++ ": " ++ Translate.rowsVisibleText

@@ -184,6 +184,9 @@ def strs (xs : List String) : Json := .arr (xs.map Json.str)
 
 def nat (n : Nat) : Json := .num (toString n)
 
+/-- 意味: 前提が当たるノードの名前を書く項目 `tables`。閉包の全体についての前提では、無い。 -/
+def nodesMember (ns : List String) : List (String × Json) := if ns.isEmpty then [] else [("tables", .arr (ns.map .str))]
+
 /-- 意味: 読み取りの警告を JSON の値にしたもの。`inClosure` は、対象の依存閉包にあるかどうかが分かっている警告にだけある。 -/
 def warningJson (w : Adapter.Warning) : Json :=
   .obj ([("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)] ++ (w.inClosure.map fun c => ("inClosure", Json.bool c)).toList)

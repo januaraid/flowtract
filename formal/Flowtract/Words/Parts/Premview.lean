@@ -21,7 +21,7 @@ reading_phrase pvOrigin (r : PremiseRow) : "{r}の、出どころの名前" := r
 
 reading_phrase pvSaidByKind (r : Report) : "{r}が、種類を付けて挙げる前提の文の一覧" := Verify.saidByKind r
 
-reading_names Flowtract.Verify.reading_listed : t => "前提の文", x => "報告の前提"
+reading_names Flowtract.Verify.reading_listed : t => "前提の文", ns => "当たるノード", x => "報告の前提"
 reading_names Flowtract.Verify.ModelConditions.closure_known : r => "読み取りの結果", nodes => "閉包のノード", declared => "期限の宣言の有無", p => "前提の文"
 reading_names Flowtract.Viewer.row_drawn : r => "前提の行", n => "表の行", x => "対象"
 reading_names Flowtract.Viewer.stated_there : sr => "検証結果", p => "前提のデータ", r => "前提の行", t => "添えた文"

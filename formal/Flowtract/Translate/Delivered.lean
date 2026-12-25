@@ -289,7 +289,7 @@ def readingTexts : List String := [viewReadingPremise, materializedReadingPremis
 
 意味: 閉包の中の操作について、外部で確認する前提の文。 -/
 def operationPremise : String :=
-  "The SQL of this operation is part of the model. Five things about it are not checked. First: the framework sends the SQL as it stands in the artifact, as one job. Second: the job is not sent again after a run of it that stopped part way; a part of the statements may have been carried out then. Third: under the name of a table that the operation creates or drops there is no logical view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop. Fourth: no view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation; Flowtract compares only names and wildcards. Fifth: a table that the operation leaves with an expiration time (expiration_timestamp) is still there when the last node of the closure that depends on it reads it. An expiration of partitions that the statements set is no such premise: in the model any row of that table can be gone, wherever it is read. Of a declared table that the operation leaves beside a table of its own name nothing is assumed for the time before the run: it is no input of the model, its declared columns were compared with the columns that the operation makes, by name, type and order, and no node of the closure reads what it held before."
+  "The SQL of this operation is part of the model. Four things about it are not checked. First: the framework sends the SQL as it stands in the artifact, as one job. Second: under the name of a table that the operation creates or drops there is no logical view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop. Third: no view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation; Flowtract compares only names and wildcards. Fourth: a table that the operation leaves with an expiration time (expiration_timestamp) is still there when the last node of the closure that depends on it reads it. An expiration of partitions that the statements set is no such premise: in the model any row of that table can be gone, wherever it is read. Of a declared table that the operation leaves beside a table of its own name nothing is assumed for the time before the run: it is no input of the model, its declared columns were compared with the columns that the operation makes, by name, type and order, and no node of the closure reads what it held before."
 
 /-- 意味: SQL がテーブルを過去の時点の内容で読むときの、外部で確認する前提の文。 -/
 def versionPremise : String :=
@@ -640,6 +640,8 @@ structure Delivered where
   exchanges : List Exchange
   warnings : List Adapter.Warning
   readingPremises : List String
+  /-- Of the premises that speak about some nodes only: the text and the nodes. -/
+  premiseNodes : List (String × List String) := []
   /-- The statements that were passed over, as they change neither rows nor columns: the node, and what to confirm. -/
   statementPremises : List (String × String)
   notAnalysed : List (String × String × String)
@@ -681,6 +683,9 @@ def goal (d : Delivered) : Delivered := match d.apart with
 theorem goal_same (d : Delivered) : d.goal.target = d.target ∧ d.goal.contracts = d.contracts ∧ d.goal.constants = d.constants ∧ d.goal.bundle = d.bundle ∧
     d.goal.artifacts = d.artifacts ∧ d.goal.framework = d.framework := by
   unfold goal; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 意味: 読み取りの前提の文 `p` が、一部のノードだけについてのものなら、そのノードの名前。閉包の全体についてのものでは、空。 -/
+def concerning (d : Delivered) (p : String) : List String := (d.premiseNodes.filter (·.1 == p)).flatMap (·.2)
 
 /-- 意味: 宣言されていて、SQL が読みも呼びもしない依存先。ノードの名前と依存先の名前の組。閉包のノードの順。 -/
 def unread (d : Delivered) : List (String × String) := d.nodes.flatMap fun n => n.unread.map (n.name, ·)

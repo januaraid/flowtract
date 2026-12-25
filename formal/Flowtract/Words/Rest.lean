@@ -142,7 +142,7 @@ reading_phrase printedPremiseWords (p : OutsidePremise) : "検証の報告の前
 reading_phrase printedInputs (ts : List String) : "1 つの文が何度も参照する入力{ts}の行が、その文の中で変わらないという前提" := Verify.PrintedPremise.inputsUnchanged ts
 reading_phrase printedVisible (ts : List String) : "テーブル{ts}の行と値が、実行するアカウントから隠されていないという前提" := Verify.PrintedPremise.rowsVisible ts
 reading_phrase buildsTablesOf (d : Translate.Delivered) : "{d}の閉包が、テーブルを作るか" := Verify.buildsTables d
-reading_phrase printedReading (s : String) : "成果物の読み取りについての前提{s}" := Verify.PrintedPremise.reading s
+reading_phrase printedReading (s : String) (ns : List String) : "成果物の読み取りについての前提{s}（当たるノード：{ns}）" := Verify.PrintedPremise.reading s ns
 reading_phrase printedStatement (n s : String) : "ノード{n}が送る文についての前提{s}" := Verify.PrintedPremise.statementSuccess n s
 reading_phrase printedValidity : "SQL が BigQuery で有効であるという前提" := Verify.PrintedPremise.sqlValidity
 reading_phrase savedKindContracts : "契約の全体という比較の項目" := Verify.Saved.Kind.contracts
