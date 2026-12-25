@@ -750,7 +750,7 @@ formal model. What it rests on and does not establish:
   `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back the rows of the tables written since `BEGIN` and does nothing else
   (`GoogleSql.Tree.undoPieces`). No established verification rests on how the text of an `EXECUTE IMMEDIATE` was computed: an `ASSERT` states it
   (`GoogleSql.Tree.textPieces`), and normal execution is always a goal. A counterexample, and a postcondition proved while normal execution is not, rest on it, and there it is trusted. Where a parameter stands in that text is (`GoogleSql.Tree.Dynamic.lex`). Processing that is known only by contracts
-  (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), and processing without such a
+  (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), which also says that the promise holds although a table the processing reads changes while it runs (the model gives it one content), and processing without such a
   contract is refused (`GoogleSql.Tree.undeclared_refused`). A script in which only CAST would convert
   is not valid in BigQuery, which falls under the premise on validity. Statements that no later statement depends on
   (`GRANT` of a role in `GoogleSql.Tree.plainRoles`, `ALTER … SET OPTIONS` of descriptions and labels) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
@@ -861,7 +861,11 @@ formal model. What it rests on and does not establish:
   expression of the reader may be evaluated on a row the view drops, and two references to a view are two evaluations. That
   BigQuery evaluates a reader so is assumed; a finite number of cases was observed. A view target over
   tables of the closure is evaluated once, after the run built them (`Translate.settled`); that it is read so is an outside premise (`Translate.viewReadingPremise`). An external input may have another content for every
-  statement and for the reader of a view (`Translate.Delivered.Separate.covers`). Inside one statement it has one: where the statement refers to it more than once, this is an outside premise (`Translate.inputsUnchangedText`). Metadata of BigQuery
+  statement and for the reader of a view (`Translate.Delivered.Separate.covers`). Inside one statement it has one: where the statement refers to it more than once, this is an outside premise (`Translate.inputsUnchangedText`). That a statement finds one content
+  of a table BigQuery stores is taken from its documentation (read 2026-12-26): the guide for migrating from Teradata, section on consistency guarantees and transaction isolation, says that a query
+  reads the data committed before it starts, and the blog post "DML without limits, now in BigQuery" that one snapshot time is determined for the tables of a query when its job starts.
+  The reference pages on queries and on DML do not say it; the page on transactions says it of a transaction. None of the pages found speaks of external tables, of the tables behind a
+  wildcard, of a logical view outside the pipeline, or of whether two references of one statement find the same rows of a table into which rows are being streamed. Metadata of BigQuery
   (`Schema.metadataName`) changes with the run: it is accepted only where one statement reads it (`Translate.checkMetadata`,
   `Translate.step_metadata_once`), and its rows are free. What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its
   arguments alone are its own and not those of the run (`GoogleSql.Core.RunWorld.own_free`); the promise of a contract about a whole run (`Scope.run`) does not reach this reading (`GoogleSql.Core.RunWorld.reading_free`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing

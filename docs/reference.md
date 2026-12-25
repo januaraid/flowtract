@@ -277,7 +277,13 @@ into the proof goals, rejects proofs that use an unstated assumption, and report
 assumptions that have to be confirmed outside. Writing an assumption never makes an
 unsupported SQL feature verifiable. Within one pipeline project the upstream tables are
 part of the formal model; a table supplied by another project is an external input.
-«time: what holds when an input table changes during a run or between runs, and how a statement names one reading of it»
+An input table may change during a run and between runs, and Flowtract does not assume otherwise.
+Where several statements of a run read one input, each may find other rows, and every such
+reading has a name, `raw.orders@mart.sales`; `flowtract translate` lists them. A requirement that
+writes the plain `raw.orders` is proved only if it holds whichever reading is meant. One that depends on the
+reading names it, or states a premise about how the readings are related. A table that the
+project declares, a requirement looks up and the SQL does not read is an input of the
+goals too: the requirement is judged, and the report asks whether a join is missing.
 
 **Incremental updates** are modelled with the table state before the update as part of
 the input, without a verification method of their own. The state before the update is

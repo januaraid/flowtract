@@ -149,7 +149,7 @@ theorem inputsConform_read {T : Delivered} {ts : List Schema.Table} {p : Case} {
 * `world` — 外部の処理は、宣言された契約に従う。
 * `sizes` — 測られる大きさは、どの実行でも INT64 に収まる。`E'` は、同じ呼び出しに、`E` と同じノードのどこかでの答えを返す世界。
 * `clock` — 現在の日付や時刻を使う文を始める時点は、2000 年から 2099 年まで（UTC）にある。
-* `named` — 複数の文が読む入力の、テーブル名だけの名前は、読み取りのどれか 1 つの内容を指す。どれを指すようにも選べる（`Delivered.Separate.named_any`）。 -/
+* `named` — 複数の文が読む入力の、テーブル名だけの名前は、読み取りのどれか、`p` に起こるものの内容を指す。どれを指すようにも選べる（`Delivered.Separate.named_any`）。 -/
 structure Setting (T : Delivered) (ts : List Schema.Table) (all : List GoogleSql.Core.Contract) (p : Case) (E : RunWorld) (F : FullTables U) : Prop where
   matching : (modelOf T ts).Matches p F.kept
   rows : F.Fits (T.goal.inputs ++ T.goal.present p)
@@ -157,7 +157,7 @@ structure Setting (T : Delivered) (ts : List Schema.Table) (all : List GoogleSql
   world : E.Conforms (((modelOf T ts).at p).contractsOf all)
   sizes : ∀ E', E.Varies E' → ∀ st, ((modelOf T ts).at p).Fits E' F.kept st
   clock : ((modelOf T ts).at p).ClockFits E
-  named : NamedBy T.among F.kept
+  named : NamedBy ((modelOf T ts).amongAt p) F.kept
 
 /-- A table the case says is not there is not in the input. -/
 theorem Setting.absent {T : Delivered} {ts : List Schema.Table} {all : List GoogleSql.Core.Contract} {p : Case} {E : RunWorld} {F : FullTables U} (hs : Setting T ts all p E F) :
@@ -248,6 +248,29 @@ theorem goals_run {T : Delivered} {ts : List Schema.Table} (h : step sha si = .d
     {H : String → FullTables U} (hH : T.Holds p H F) (ha : ∀ a ∈ as, @a.holds ((modelOf T ts).moment E) F.kept) (hb : ∀ b ∈ bs, @b.holds ((modelOf T ts).moment E) F.kept) {res : Except Err Table} (hv : SqlRun sha si T p E H res) :
     ∃ t, res = .ok t ∧ @rd.post ((modelOf T ts).moment E) F.kept t :=
   postGoal_run h hc hp hs hH ha (runGoal_errorFree hr hs hb) hv
+
+/-- 題名: 今回の変換では、テーブル名だけの名前が指す読み取りを、入力ごとに自由に選べる
+
+**`named_any` for what the conversion delivered.** What is left of its hypotheses speaks about the database only: it holds what the statements find, fits the declared
+schemas, and has the tables that keep their content exactly in the cases that say so.
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数
+* `si` — 変換に渡したもの
+* `T` — 渡された変換。例: `mart.sales` の変換
+* `p` — 場合
+* `H` — 文ごとに、その見つける内容
+* `F` — 証明目標の語るデータベース
+* `chosen` — 入力ごとに選んだ読み取り。例: `raw.orders` に `raw.orders@mart.sales`
+* `F'` — テーブル名だけの名前が、選んだ読み取りの内容を持つデータベース
+* `U` — 値の意味を持たない列の値 -/
+theorem plain_names_any {T : Delivered} (h : step sha si = .done format toFile T) {p : Case} {H : String → FullTables U} {F : FullTables U} (hH : T.Holds p H F)
+    (hF : F.Fits (T.goal.inputs ++ T.goal.present p)) (ha : ∀ t ∈ T.goal.states, (p t.table).present = (F t.table).isSome)
+    (chosen : String → String) (hc : ∀ x ∈ T.among, chosen x.1 ∈ x.2) :
+    ∃ F' : FullTables U, T.Holds p H F' ∧ F'.Fits (T.goal.inputs ++ T.goal.present p) ∧ (∀ t ∈ T.goal.states, (p t.table).present = (F' t.table).isSome) ∧
+      (∀ x ∈ T.among, F' x.1 = F (chosen x.1)) ∧ ∀ n, n ∉ T.among.map (·.1) → F' n = F n :=
+  have ⟨_, hcs, _⟩ := step_contracts h
+  (step_separate h hcs).named_any (step_tables h) hH hF ha chosen hc
 
 /-! ## The input of a counterexample -/
 

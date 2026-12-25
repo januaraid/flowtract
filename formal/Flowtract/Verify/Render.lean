@@ -126,7 +126,7 @@ def conditionText : VerifyCondition → String
   | .implementation => "the dependency closure does not check against the compiled artifacts"
   | .environment => "the execution environment is outside the supported range (the semantics digest of the project is not the one of this tool, or the dialect, the engine or a node kind is not supported). When the two semantics digests of the identification differ, the Flowtract Lean package the project is built against is not the one of this tool: make the revision the project requires (the entry flowtract-formal of its lakefile.toml) the release this tool comes from, which `flowtract --version` names. " ++ renewPackages
   | .support => "the dependency closure is outside the supported range"
-  | .types => "a statement does not fit the target and its columns, an assumption is not defined, or an assumption is about a table that is not a legitimate input"
+  | .types => "a statement does not fit the target and its columns, an assumption is not defined, or an assumption is about a table that is not a legitimate input. Is it a declared table that no statement of the SQL reads? Then a join may be missing in the SQL"
   | .outputColumns => "the SQL does not give the final table the output columns the specification states (their names, types and order; letter case counts)"
   | .nonempty => "the requirement system has no proposition: there is nothing to verify"
   | .obligations => "a proposition is not proved"
@@ -925,10 +925,14 @@ def unreadNote (i : Input) (n : Option String) : Option String :=
   let ts := n.elim [] (unreadNames i)
   if ts.isEmpty then none else some (unreadNamesText ts)
 
-/-- 意味: 名前 `n` で書いた入力の内容が、どの文が読んだものか。文ごとに読み取りの名前を分けた入力についてだけ、値がある。 -/
-def readBy (i : Input) (n : String) : Option String :=
+/-- 意味: 要件の文が、SQL の読まないテーブルを引く命題ごとの、`unreadNamesText` の文。`check` が添える。 -/
+def unreadNotes (i : Input) : List String :=
+  i.system.propositions.filterMap fun p => (unreadNote i (some p.statement.toString)).map ("table not read, " ++ p.id ++ ": " ++ ·)
+
+/-- 意味: 名前 `n` で書いた入力の内容が、どの文が読んだものか。文ごとに読み取りの名前を分けた入力についてだけ、値がある。`among` は、その場合に起こる読み取り。 -/
+def readBy (i : Input) (among : List (String × List String)) (n : String) : Option String :=
   (i.translation.readings.filter (·.apart)).findSome? fun x =>
-    if x.table = n && x.several then some ("the plain name; its rows are those of one of the readings: " ++ ", ".intercalate x.names) else x.standsFor.lookup n
+    if x.table = n && x.several then some ("the plain name; its rows are those of one of the readings of this case: " ++ ", ".intercalate ((among.lookup n).getD x.names)) else x.standsFor.lookup n
 
 /-- **A confirmed counterexample in the report**: what is violated (requirement, condition,
 formal proposition), the final table and the tables upstream, the concrete input, the
@@ -951,7 +955,7 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
     ("statement", if run then .null else optStr (t.map (·.proposition.statement.toString))),
     ("tableNames", if (t.map (·.proposition.statement.toString)).any (openNames i) then .str openNamesText else .null),
     ("unreadTables", optStr (unreadNote i (t.map (·.proposition.statement.toString)))),
-    ("inputsReadBy", .arr (i.model.inputs.filterMap fun x => (readBy i x.table).map fun y => .obj [("name", .str x.table), ("statement", .str y)])),
+    ("inputsReadBy", .arr (i.model.inputs.filterMap fun x => (readBy i (((en.fact.bind (·.counterexample)).map fun cx => i.model.amongAt cx.case).getD i.model.among) x.table).map fun y => .obj [("name", .str x.table), ("statement", .str y)])),
     ("refutedGoal", optStr (en.expected.map fun x => match x.proof with
       | .postRefutes s as _ => i.goalLean (.post s as)
       | .runRefutes as _ => i.goalLean (.run as)
@@ -1866,7 +1870,7 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
       (if (cx.case t.table).refresh then ", full refresh" else ""))]) ++
   cx.inputs.flatMap (fun x =>
     ["        " ++ (if i.model.states.any (·.table == x.1) then "table before the run " else "input table ") ++ x.1 ++ " (the columns of the value model, in declared order):"] ++
-      ((readBy i x.1).map ("          read by: " ++ ·)).toList ++
+      ((readBy i (i.model.amongAt cx.case) x.1).map ("          read by: " ++ ·)).toList ++
       tableLines "          " (((i.before x.1).map keptNames).getD []) x.2) ++
   cx.days.map (fun d => "        day of the run of " ++ d.1 ++ ": " ++ dateText d.2) ++
   cx.times.map (fun d => "        beginning of the run of " ++ d.1 ++ ": " ++ timestampText d.2) ++
@@ -2586,6 +2590,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
         ("requirement", .str t.requirement), ("title", .str t.title),
         ("conditionLabel", .str t.label), ("condition", .str t.condition),
         ("statement", .str t.proposition.statement.toString),
+        ("unreadTables", optStr (unreadNote i (some t.proposition.statement.toString))),
         ("statedAssumptions", strs (stated.map (·.toString))),
         ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),
         ("individualAssumptions", strs (t.proposition.assumptions.map (·.toString))),

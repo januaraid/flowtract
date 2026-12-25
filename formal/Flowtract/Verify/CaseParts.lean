@@ -92,7 +92,7 @@ theorem without_self {n : String} {db : Database} : without n db n = none := by 
 /-- A run that meets the premises still meets them as a creation, on the input without the content before the run. -/
 theorem runs_creation (hw : P.WellTyped all) {n : String} {u : Update} (hm : (n, .update u) ∈ P.nodes) {p q : Case}
     (hq : q n = ⟨false, false⟩) (hpq : ∀ m, m ≠ n → q m = p m) {E : RunWorld} {db : Database} {st st' : Nat → Step}
-    (hr : Runs (P.at p) all as E db st) (hs : NoSize (Closure.run E (P.at q).nodes (P.at q).target st' (without n db)).errs) :
+    (hr : Runs (P.at p) all as E db st) (hnam : ∀ db, NamedBy (P.amongAt p) db → NamedBy (P.amongAt q) db) (hs : NoSize (Closure.run E (P.at q).nodes (P.at q).target st' (without n db)).errs) :
     Runs (P.at q) all as E (without n db) st' := by
   refine ⟨hr.world, ⟨fun t ht => ?_, fun a ha => ?_⟩, fun m hx => ?_, Closure.sizes_enough.2 hs, hr.clock, fun x hx => ?_⟩
   · have key : t.table ≠ n ∧ t ∈ (P.at p).inputs := by
@@ -138,8 +138,8 @@ theorem runs_creation (hw : P.WellTyped all) {n : String} {u : Update} (hm : (n,
       have h1 := hw.nodes.inputs _ (Stages.state_mem_names hm)
       simp only [Program.decls, Model.decls, Option.map_eq_none_iff, List.find?_eq_none] at h1
       exact h1 t ht (by simp [e])
-    obtain ⟨r, h1, h2⟩ := hr.named x hx
-    obtain ⟨k1, -, k2⟩ := hw.among x hx
+    obtain ⟨r, h1, h2⟩ := hnam _ hr.named x hx
+    obtain ⟨k1, -, k2⟩ := hw.amongAt q x hx
     exact ⟨r, h1, by rw [without_other (input _ k1), without_other (input _ (k2 r h1)), h2]⟩
 
 /-- 題名: 全件更新の文が作成の文と同じ結果を与えるなら、作成の場合の証明目標から、全件更新の場合の証明目標が出る
@@ -153,12 +153,14 @@ theorem runs_creation (hw : P.WellTyped all) {n : String} {u : Update} (hm : (n,
 * `q` — 同じノードの作成の場合。ほかのノードの場合は `p` と同じ
 * `hs'` — 全件更新のどの実行にも、結果の同じ、作成の実行があること。作成者が示す。同じ文なら `Segment.Refines.refl`
 * `ht` — 対象が、このノードのテーブルか、このノードが途中で使う名前でないこと。具体的なパイプラインでは計算で決まる
-* `hi` — 要件の文が、`n` の実行の前の内容を取り除いて成り立てば、取り除かなくても成り立つこと。その内容について述べない文なら自明 -/
+* `hi` — 要件の文が、`n` の実行の前の内容を取り除いて成り立てば、取り除かなくても成り立つこと。その内容について述べない文なら自明
+* `hn` — 全件更新で起こる読み取りのどれかを指すテーブル名は、作成で起こる読み取りのどれかを指すこと。どちらの文も入力を 1 度だけ読むなら、名前が同じなので自明 -/
 theorem Program.refresh_covered (hw : P.WellTyped all) {pre post : Stages} {n : String} {u : Update} {s : Segment}
     (he : P.nodes = pre ++ (n, .update u) :: post) (hs : u.refresh = some s) {p q : Case} (hp : (p n).refresh = true)
     (hq : q n = ⟨false, false⟩) (hpq : ∀ m, m ≠ n → q m = p m)
     (hs' : s.Refines (Closure.views [] (Stages.closure pre p)) (after n) u.create)
-    (ht : P.nodes.final P.target = after n ∨ P.nodes.final P.target ∉ Stage.names n (.update u)) :
+    (ht : P.nodes.final P.target = after n ∨ P.nodes.final P.target ∉ Stage.names n (.update u))
+    (hn : ∀ db, NamedBy (P.amongAt p) db → NamedBy (P.amongAt q) db) :
     ((∀ [RunMoment] db t, rd.post (without n db) t → rd.post db t) → Verify.postGoal (P.at q) all rd as → Verify.postGoal (P.at p) all rd as) ∧
     (Verify.runGoal (P.at q) all as → Verify.runGoal (P.at p) all as) := by
   have hm : (n, Stage.update u) ∈ P.nodes := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
@@ -169,7 +171,7 @@ theorem Program.refresh_covered (hw : P.WellTyped all) {pre post : Stages} {n : 
     intro E db st hr
     obtain ⟨st', h1, h2, h3⟩ := Stages.run_refresh (E := E) (db := db) (db' := without n db) hw.nodes he hs hp hq hpq hs' ht
       (fun _ hx => without_other hx) st
-    exact ⟨st', runs_creation hw hm hq hpq hr fun k hk => Closure.sizes_enough.1 hr.sizes k ((h2 _).2 hk), h1, h2, h3⟩
+    exact ⟨st', runs_creation hw hm hq hpq hr hn fun k hk => Closure.sizes_enough.1 hr.sizes k ((h2 _).2 hk), h1, h2, h3⟩
   refine ⟨fun hi hg E db st hr ok => ?_, fun hg E db st hr => ?_⟩
   · obtain ⟨st', h, h1, -, h3⟩ := key hr
     rw [h3 ok]
@@ -190,11 +192,14 @@ ones the author shows it once, for example by `Segment.Refines.of_answer`.
 * `s` — 全件更新の文の並び。作成の文と違ってよい
 * `hs'` — 全件更新のどの実行にも、結果の同じ、作成の実行があること
 * `ht` — 対象が、このノードのテーブルか、このノードが途中で使う名前でないこと
-* `hi` — 要件の文が、`n` の実行の前の内容によらないこと -/
+* `hi` — 要件の文が、`n` の実行の前の内容によらないこと
+* `hn` — テーブル名だけの名前が、全件更新で起こる読み取りのどれかを指すなら、作成で起こる読み取りのどれかを指すこと。名前が同じなら自明 -/
 theorem Program.goals_without_refresh (hw : P.WellTyped all) {pre post : Stages} {n : String} {u : Update} {s : Segment}
     (he : P.nodes = pre ++ (n, .update u) :: post) (hs : u.refresh = some s)
     (hs' : ∀ p, s.Refines (Closure.views [] (Stages.closure pre p)) (after n) u.create)
-    (ht : P.nodes.final P.target = after n ∨ P.nodes.final P.target ∉ Stage.names n (.update u)) :
+    (ht : P.nodes.final P.target = after n ∨ P.nodes.final P.target ∉ Stage.names n (.update u))
+    (hn : ∀ (p : Case) db, NamedBy (P.amongAt p) db → NamedBy (P.amongAt fun m => if m = n then ⟨false, false⟩ else p m) db := by
+      first | exact fun _ _ h => h | exact fun _ _ _ => named_nil rfl) :
     ((∀ [RunMoment] db t, rd.post (without n db) t → rd.post db t) →
       (∀ p : Case, (p n).refresh = false → Verify.postGoal (P.at p) all rd as) → P.postGoal all rd as) ∧
     ((∀ p : Case, (p n).refresh = false → Verify.runGoal (P.at p) all as) → P.runGoal all as) := by
@@ -203,7 +208,7 @@ theorem Program.goals_without_refresh (hw : P.WellTyped all) {pre post : Stages}
       (Verify.runGoal (P.at q) all as → Verify.runGoal (P.at p) all as) := fun p hp => by
     have hq : (fun m => if m = n then (⟨false, false⟩ : Branch) else p m) n = ⟨false, false⟩ := by simp only [↓reduceIte]
     refine ⟨fun m => if m = n then ⟨false, false⟩ else p m, congrArg Branch.refresh hq, ?_⟩
-    exact Program.refresh_covered hw he hs hp hq (fun m hm => by simp only [hm, ↓reduceIte]) (hs' p) ht
+    exact Program.refresh_covered hw he hs hp hq (fun m hm => by simp only [hm, ↓reduceIte]) (hs' p) ht (hn p)
   constructor
   · intro hi hg p
     cases hp : (p n).refresh with

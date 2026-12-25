@@ -39,7 +39,9 @@ To move a project from `v0.1.0-dev.5`, in this order:
      An assumption with the plain name is refused (3), and the message lists the names (`docs/verify-guide.md` 3.5); it may use the plain name beside all
      the readings. `flowtract translate` lists the names (`readings`). A target view counts the query that reads it as one more reader, and a materialized
      view its refresh (`raw.orders@mart.view/refresh`).
-     In a counterexample and in a witness, give rows for every reading and for the plain name; those of the plain name equal the rows of one reading.
+     In a counterexample and in a witness, give rows for every reading and for the plain name; those of the plain name equal the rows of one reading
+     that happens in the case. A proof that names the plan of a statement has to write the reading, `.scan "raw.orders@mart.sales"`. The goals of a target that is
+     a view of tables change in any case: their last node is a `.reading`, the query that reads the view.
    - **A statement that looks up a table under a name** that is neither an input, nor declared, nor there before the run ends the verification with 3. Under
      such a name it said nothing about the pipeline. A declared table that no statement of the SQL reads is an input of the goals now: the requirement is
      judged, and a counterexample lists the rows of this table. The report has the members `tableNames` and `unreadTables` for these cases.

@@ -987,13 +987,13 @@ theorem Program.runRefutes_mono (hsub : ∀ a ∈ as, a ∈ bs) (h : P.runRefute
 * `inputs` — 反例のデータに書く、テーブルごとの内容
 * `cx` — その内容を持つ、どの反例のデータでもよい -/
 theorem Program.admissible_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyped all) (hadm : Admissible (P.at p) as db)
-    (habs : ∀ n ∈ (P.at p).absent, db n = none) (hnam : NamedBy P.among db)
+    (habs : ∀ n ∈ (P.at p).absent, db n = none) (hnam : NamedBy (P.amongAt p) db)
     (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
     ∃ inputs : List (String × Table), ∀ cx : Counterexample, cx.inputs = inputs →
-      Admissible (P.at p) as cx.db ∧ (∀ n ∈ (P.at p).absent, cx.db n = none) ∧ NamedBy P.among cx.db ∧ (∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table) ∧
+      Admissible (P.at p) as cx.db ∧ (∀ n ∈ (P.at p).absent, cx.db n = none) ∧ NamedBy (P.amongAt p) cx.db ∧ (∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table) ∧
       P.Matches cx.case cx.db := by
   have hin : ∀ n ∈ P.inputs.map (·.table), n ∈ (P.at p).inputs.map (·.table) := fun n hn => List.map_append ▸ List.mem_append_left _ hn
-  obtain ⟨inputs, -, -, h⟩ := Verify.admissible_data hadm habs hnam (fun x hx => ⟨hin _ (ht.among x hx).1, fun r hr => hin r ((ht.among x hx).2.2 r hr)⟩) fun a ha n hn => by
+  obtain ⟨inputs, -, -, h⟩ := Verify.admissible_data hadm habs hnam (fun x hx => ⟨hin _ (ht.amongAt p x hx).1, fun r hr => hin r ((ht.amongAt p x hx).2.2 r hr)⟩) fun a ha n hn => by
     obtain ⟨t, ht, rfl⟩ := List.mem_map.1 (hdecl a ha n hn)
     rcases List.mem_append.1 ht with ht | ht
     · exact .inl (List.mem_map_of_mem (List.mem_append_left _ ht))
@@ -1027,9 +1027,9 @@ is not written, because the run is then the ordinary one.
 * `refresh` — 反例のデータに書く、全件更新を求めるノード
 * `cx` — その内容を持つ、どの反例のデータでもよい -/
 theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyped all) (hadm : Admissible (P.at p) as db)
-    (habs : ∀ n ∈ (P.at p).absent, db n = none) (hnam : NamedBy P.among db) (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
+    (habs : ∀ n ∈ (P.at p).absent, db n = none) (hnam : NamedBy (P.amongAt p) db) (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
     ∃ (inputs : List (String × Table)) (refresh : List String), ∀ cx : Counterexample, cx.inputs = inputs → cx.refresh = refresh →
-      cx.RefreshOk P ∧ cx.model P = P.at p ∧ Admissible (cx.model P) as cx.db ∧ (∀ n ∈ (cx.model P).absent, cx.db n = none) ∧ NamedBy P.among cx.db ∧
+      cx.RefreshOk P ∧ cx.model P = P.at p ∧ Admissible (cx.model P) as cx.db ∧ (∀ n ∈ (cx.model P).absent, cx.db n = none) ∧ NamedBy (cx.model P).among cx.db ∧
       ∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table := by
   obtain ⟨inputs, hin⟩ := Program.admissible_data ht hadm habs hnam hdecl
   refine ⟨inputs, (P.nodes.states.filter fun x => (p x.1).refresh && x.2.refresh.isSome).map (·.1), fun cx e1 e2 => ?_⟩
@@ -1074,7 +1074,7 @@ theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyp
       | update u => exact congrArg Segment.closure (hr n u hx)
       | result | view | script | cached => rfl
     show P.at cx.case = P.at p
-    unfold Program.at
+    unfold Program.at Program.amongAt
     rw [h5, h6, h7]
   have hk : cx.RefreshOk P := by
     intro n hn
@@ -1086,7 +1086,7 @@ theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyp
     show ((P.nodes.states.lookup m).any fun u => u.refresh.isSome) = true
     rw [Stages.lookup_of_mem ht.nodes.names (Stages.mem_states.1 hx)]
     exact hy.2
-  exact ⟨hk, he, by rw [he]; exact ha, by rw [he]; exact hb, hd, hc⟩
+  exact ⟨hk, he, by rw [he]; exact ha, by rw [he]; exact hb, by rw [he]; exact hd, hc⟩
 
 theorem Model.program_postRefutes (h : m.Alone) (hr : cx.refresh = []) (hp : Verify.postRefutes m all rd as cx) :
     m.program.postRefutes all rd as cx :=

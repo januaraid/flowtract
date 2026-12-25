@@ -181,10 +181,15 @@ reading_phrase pcStateSatisfies (n : String) (inv : Table → Prop) : "テーブ
 
 /-! ## The premises a run states itself (`Flowtract.Verify.Bridge`) -/
 
-reading_phrase pcSchemaPremise (m : List (String × List String)) (t : Schema.Table) :
-    "外部の入力テーブルがあり、どの行も宣言{t}に合うという前提（文ごとの読み取りの名前は{m}）"
-  note "複数の文が読む入力の、テーブル名だけの名前は、読み取りのどれか 1 つの内容を指す。" := Verify.schemaPremise m t
-reading_phrase pcReadingsOf (m : List (String × List String)) (t : String) : "入力{t}の、読み取りの名前の一覧（{m}から引く、複数の文が読む入力でなければ空）" := Verify.readingsOf m t
+reading_phrase pcSchemaPremise (P : Verify.Program) (t : Schema.Table) :
+    "{P}の外部の入力テーブルがあり、どの行も宣言{t}に合うという前提"
+  note "複数の文が読む入力の、テーブル名だけの名前は、どれかの場合に起こる読み取りの内容を指す。" := Verify.schemaPremise P t
+reading_phrase pcSeverally (P : Verify.Program) (t : String) : "{t}が、{P}の複数の文が読む入力かどうか" := P.severally t
+reading_phrase pcReadingsIn (reads rs : List String) : "読み取りの名前{rs}のうち{reads}にあるもの（1 つも無ければ全部）" := Verify.readingsIn reads rs
+reading_phrase pcAmongAt (P : Verify.Program) (p : Verify.Case) : "{P}の、複数の文が読む入力と、場合{p}に起こる読み取りの名前の一覧" := P.amongAt p
+reading_phrase pcInCase (P : Verify.Program) (p : Verify.Case) (db : Database) : "{db}は、{P}の場合{p}のものである"
+  note "実行の前の状態を持つテーブルの有無が、その場合のとおりで、複数の文が読む入力の、テーブル名だけの名前は、その場合に起こる読み取りのどれか 1 つの内容を指す。" := P.InCase p db
+reading_phrase pcClosureReads (t : String) (vs : Core.Views) (c : Core.Closure) : "{c}のどれかの処理が読むテーブルの名前の一覧（ビュー{vs}と対象{t}を通して）" := Core.Closure.reads t vs c
 reading_phrase pcNamedBy (m : List (String × List String)) (db : Database) : "{db}で、複数の文が読む入力（{m}）のテーブル名だけの名前は、読み取りのどれか 1 つの内容を指す" := Verify.NamedBy m db
 reading_phrase pcAmongDeclared (m : Verify.Model) : "{m}の、複数の文が読む入力も、その読み取りも、宣言された入力であるかどうか" := m.amongDeclared
 reading_phrase pcModelAmong (m : Verify.Model) : "{m}の、複数の文が読む入力と、その読み取りの名前の一覧" := m.among
