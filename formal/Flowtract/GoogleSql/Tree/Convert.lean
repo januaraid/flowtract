@@ -764,12 +764,12 @@ def Groups.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : List WinGrou
 def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
   | .singleRow h => if h.cols = [] then .ok ⟨.values [] [[]], []⟩ else bad "ResolvedSingleRowScan" "a column"
   | .table h n _ is => do
-    let l ← orRefuse (.inconsistent "ResolvedTableScan" s!"table {n} is not declared") (D.tables n)
+    let l ← orRefuse (undeclared n) (D.tables n)
     if h.all.length ≠ is.length then bad "ResolvedTableScan" "column lists of different lengths"
     if h.cols.length ≠ (h.at is).length then bad "ResolvedTableScan" "column lists of different lengths"
     if !distinctIds h.cols then bad "ResolvedTableScan" "an id occurs twice"
     if !(h.cols.zip (h.at is)).all fun x => l.names[x.2]? == some x.1.name then
-      bad "ResolvedTableScan" s!"a column of {n} has another name than the declared column at its position"
+      refuse (misnamed n)
     let ps ← (h.cols.zip (h.at is)).mapM fun x => match l.pos[x.2]? with
       | some (some p) => .ok p
       | some none => refuse (.noValueRead n x.1.name x.1.type.show)

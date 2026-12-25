@@ -180,14 +180,15 @@ def repeated : List Row → Option Nat
   | _ => none
 
 /-- 意味: 1 つのテーブルの行を、位置の順の列にする。位置は順序だけを述べる。番号が抜けていてもよい。BigQuery は、
-列を消したあとも残りの列の番号を詰めないからである。同じ位置が 2 度あれば、別のものが混ざっているので使わない。 -/
+列を消したあとも残りの列の番号を詰めないからである。同じ位置が 2 度あれば、別のものが混ざっているので使わない。`INFORMATION_SCHEMA.COLUMNS` は、分割の期限を
+述べないので、期限の無い宣言になる。期限があっても、変わるのは証明する内容で、変換できるかどうかは、LIKE、COPY、CLONE の元にするときのほかは変わらない。 -/
 def ofGroup (g : String × List Row) : Except String Table :=
   let rows := g.2.foldl (fun acc r => insertRow r acc) []
   match repeated rows with
   | some p => .error ("ordinal_position " ++ toString p ++ " is given twice for this table")
   | none =>
     match rows.mapM (·.column) with
-    | .ok cs => .ok (Table.forWildcard ⟨g.1, cs⟩)
+    | .ok cs => .ok (Table.forWildcard { table := g.1, columns := cs })
     | .error e => .error e
 
 /-- 意味: `INFORMATION_SCHEMA.COLUMNS` の行のうち、位置を持たず、`row?` も読まないもの。`_PARTITIONTIME`・`_PARTITIONDATE` のほかの隠れた

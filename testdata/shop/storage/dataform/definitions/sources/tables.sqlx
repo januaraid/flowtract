@@ -1,0 +1,1 @@
+config { type: "declaration", schema: "raw.INFORMATION_SCHEMA", name: "TABLES" }

@@ -274,6 +274,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                 let project : Project :=
                   { content, look := shared.nodes.look, order, descriptors
                     schemas := tables.foldl (fun h t => h.insert t.table t) ∅
+                    versions := tables.filter fun t => GoogleSql.Tree.current t.table != t.table
                     contracts
                     nodeMetadata
                     graph := { nodes := content.nodes.map (Adapter.RawNode.toNode (fun _ => []) fun _ => "")
@@ -570,13 +571,14 @@ theorem result_inRange_translates {sha : ByteArray → String} (b : Base sha)
   rw [(hname _).1, (hname _).2]
   exact ⟨f, tf, T, hT, hs, hr, he⟩
 
-/-- 題名: 「範囲内」の対象の依存閉包のどこかで、契約のある外部の処理が呼ばれるか、条件に守られない式があるか、データによって上限を超えうる呼び出しがあるか、対象がテーブルを読む論理ビューかマテリアライズドビューであるか、実行の前からあるテーブルの列、既定のタイムゾーン、文について外で確かめることに頼るなら、その対象には必ずその印が付く
+/-- 題名: 「範囲内」の対象の依存閉包のどこかで、契約のある外部の処理が呼ばれるか、条件に守られない式があるか、データによって上限を超えうる呼び出しがあるか、対象がテーブルを読む論理ビューかマテリアライズドビューであるか、実行の前からあるテーブルの列、既定のタイムゾーン、テーブルの過去の時点の内容、文について外で確かめることに頼るなら、その対象には必ずその印が付く
 
 **A target that rests on an external contract is never shown without the mark**, also when only a table upstream makes the
 call. The same holds for every kind of premise Flowtract generates for the target, and for every statement of the closure with a subquery or an
 external call that a condition does not protect (`Scan.unprotected`), for a call that fails for data beyond a limit of BigQuery (`DataLimit`), and for a view that is read after its tables were built
 (each text of `Translate.readingTexts`). It holds also for a table whose content is there before the run (`Translate.Delivered.states`), for the
-default time zone (`GoogleSql.Tree.zonePremise`), and for what the conversion states about single statements. The marks are what the JSON form, the text form
+default time zone (`GoogleSql.Tree.zonePremise`), for a table that is read at an earlier point in time (`Translate.versionPremise`), and for what the
+conversion states about single statements. The marks are what the JSON form, the text form
 and the summary show.
 
 変数:
@@ -597,10 +599,11 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       (∀ p ∈ Translate.readingTexts, p ∈ T.readingPremises → .laterRead ∈ t.marks) ∧
       (∀ u ∈ T.states, .state ∈ t.marks) ∧
       (GoogleSql.Tree.zonePremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
-      (∀ q ∈ T.statementPremises, .statements ∈ t.marks) := by
+      (∀ q ∈ T.statementPremises, .statements ∈ t.marks) ∧
+      (Translate.versionPremise ∈ T.readingPremises → .earlier ∈ t.marks) := by
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
   refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun hc => ?_, fun n hn hu => ?_, fun n hn k hk => ?_, fun p hp hv => ?_,
-    fun u hu => ?_, fun hz => ?_, fun q hq => ?_⟩
+    fun u hu => ?_, fun hz => ?_, fun q hq => ?_, fun he => ?_⟩
   · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩
     exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
@@ -611,6 +614,7 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
   · rw [TargetReport.marks, hr]; exact Rests.state_marked hu
   · rw [TargetReport.marks, hr]; exact Rests.zone_marked hz
   · rw [TargetReport.marks, hr]; exact Rests.statements_marked hq
+  · rw [TargetReport.marks, hr]; exact Rests.earlier_marked he
 
 /-! ## The session -/
 

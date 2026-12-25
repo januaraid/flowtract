@@ -1,0 +1,4 @@
+config { type: "table", schema: "mart", description: "The orders as they were one day before the run." }
+
+SELECT order_id, amount
+FROM ${ref("raw", "orders")} FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)

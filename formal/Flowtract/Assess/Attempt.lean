@@ -281,7 +281,9 @@ def fixed (s : Shared) (i : StepInput) : M Fixed := do
   Translate.checkWildcards sources tr.closure
   let nodes ← closureNodes s.nodes tr.closure
   Translate.checkKinds nodes
+  Translate.checkMetadata tr.name sources nodes
   let sqls ← Translate.nodeSqls cs nodes
+  let sources := sources ++ Translate.versionsOf declared tr.sources tr.closure
   Translate.checkSeeds report.reading.fileTables sources
   pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
 

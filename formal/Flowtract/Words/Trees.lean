@@ -100,7 +100,8 @@ reading_phrase treeScanGrouping (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree
     (gs : List Tree.GroupingSet) (cs : List (Tree.Col × Tree.Col)) (b : Tree.Scan) :
     "{h}を渡す、{s}の行のキー{ks}のグループ化の集合{gs}ごとの集計{as}（GROUPING の列：{cs}、同じ表を集合ごとの集計の和で書いた走査：{b}）" := Tree.Scan.grouping h s ks as gs cs b
 reading_phrase treeScanKeyed (h : Tree.Head) (s b : Tree.Scan) :
-    "{h}を渡す、{s}（同じ表を、組を表す文字列をキーにして書いた走査：{b}）" := Tree.Scan.keyed h s b
+    "{h}を渡す、{s}（同じ表を、ほかの形で書いた走査：{b}）"
+  note "ほかの形は、組を表す文字列をキーにしたものか、過去の時点の内容を、別の名前のテーブルとして読むもの。意味を与えて変換するのは、この形のほうである。" := Tree.Scan.keyed h s b
 reading_noun treeGroupingSetWord : "グループ化の集合の指定" note "GROUPING SETS・ROLLUP・CUBE の 1 項目。" := Tree.GroupingSet
 reading_noun treeHeadWord : "走査が渡す列" note "列の一覧と、行の順序に意味があるかどうか、SQL での書き方の注記。" := Tree.Head
 reading_phrase treeHeadAll (h : Tree.Head) : "{h}の列の全体" := h.all

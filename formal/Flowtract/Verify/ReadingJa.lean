@@ -40,8 +40,6 @@ def settingTexts : List (String × String) :=
      "パイプラインを実行するアカウントが、もう一方のデータセットのアクセスの一覧を変えられること。"),
     ("The jobs of the model end within the configured time.",
      "モデルのジョブが、設定した時間の中で終わること。"),
-    ("The table or view is read before the configured number of hours after its creation has passed; then BigQuery deletes it. An incremental run does not extend the time, and the run after the deletion creates the table again.",
-     "表かビューが、作成から、設定した時間が過ぎる前に読まれること。過ぎると BigQuery が削除する。増分の実行は期限を延ばさず、削除の後の実行は、表を最初から作る。"),
     ("Every model this one reads, directly or through others, was built successfully in the same run; with on_error a model can be run although one it depends on failed, and then reads an old table.",
      "このモデルが直接または間接に読むどのモデルも、同じ実行の中で作成に成功していること。on_error があると、依存先のモデルが失敗してもこのモデルが実行されることがあり、そのとき古い表を読む。"),
     ("The additional view that dbt writes under the name without the version is none of the tables of the verified closure.",
@@ -75,7 +73,11 @@ def settingTexts : List (String × String) :=
     ("The seed was loaded successfully before the models that read it; with on_error a model can be run although one it depends on failed, and then reads an old table.",
      "シードが、それを読むモデルより前に、失敗せずに読み込まれていること。on_error が在ると、依存先が失敗してもモデルが実行されることがあり、そのときは古い表を読む。"),
     ("The account that runs the pipeline may change the rights on the table.",
-     "パイプラインを実行するアカウントが、この表の権限を変えられること。")]
+     "パイプラインを実行するアカウントが、この表の権限を変えられること。"),
+    ("BigQuery accepts the partition expiration written here for this table; otherwise every creation of the table fails. The loss of rows itself is part of the formal model: rows can be gone after any statement, for each reader different ones. If the partitioning by a date or time column and the number of days are understood, these are the rows whose partition can have reached that age, the rows without a value in that column, and those outside the years 1960 to 2159; otherwise any rows.",
+     "ここに書かれたパーティションの有効期限を、BigQuery がこの表について受け付けること。そうでないと、表の作成は毎回失敗する。行が消えることは、形式モデルに含まれている。どの文の後でも行が消えていることがあり、消えている行は読むものごとに違う。日付か時刻の列による分け方と日数が分かるときに消えうるのは、パーティションがその日数に達しうる行、その列に値の無い行、1960 年から 2159 年までの外の行である。分からないときは、どの行も消えうる。"),
+    ("Every query of the pipeline and every reader of the results reads the table or view before its expiration; at that time BigQuery deletes it as a whole. The time therefore lies after the end of the run that writes the table. An incremental run does not extend it.",
+     "パイプラインのどの問い合わせも、結果を読むどの利用者も、表かビューを、その有効期限より前に読むこと。期限が来ると、BigQuery は、その全体を削除する。したがって、期限は、表に書き込む実行が終わるより後である。増分の実行は、期限を延ばさない。")]
 
 /-- 意味: キーの表に無い、読み取りの警告の文とその訳。 -/
 def warningTexts : List (String × String) :=

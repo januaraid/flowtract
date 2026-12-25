@@ -681,13 +681,24 @@ theorem columnTree_inj (a b : Schema.Column) : columnTree a = columnTree b ↔ a
   simp [columnTree, colTypeTree_inj, modeTree_inj, Tree.ofList_inj (f := Tree.nat) (by simp),
     Tree.ofOption_inj (f := Tree.str) (by simp), hb]
 
-/-- 意味: 宣言されたテーブルの木。名前と、列の並び。 -/
+/-- 意味: 期限で消えうる行の木。 -/
+def expiryTree : Schema.Expiry → Tree
+  | .never => .nat 0
+  | .anyRow => .nat 1
+  | .partitions c u ms => .node [.str c, .nat (match u with | .hour => 0 | .day => 1 | .month => 2 | .year => 3), .nat ms]
+
+theorem expiryTree_inj (a b : Schema.Expiry) : expiryTree a = expiryTree b ↔ a = b := by
+  have hu : ∀ p q : Schema.PartitionUnit, ((match p with | .hour => 0 | .day => 1 | .month => 2 | .year => 3 : Nat) =
+      match q with | .hour => 0 | .day => 1 | .month => 2 | .year => 3) ↔ p = q := by intro p q; cases p <;> cases q <;> decide
+  cases a <;> cases b <;> simp [expiryTree, hu]
+
+/-- 意味: 宣言されたテーブルの木。名前と、列の並びと、期限で消えうる行。 -/
 def tableTree (t : Schema.Table) : Tree :=
-  .node [.str t.table, Tree.ofList columnTree t.columns]
+  .node [.str t.table, Tree.ofList columnTree t.columns, expiryTree t.expires]
 
 theorem tableTree_inj (a b : Schema.Table) : tableTree a = tableTree b ↔ a = b := by
   cases a; cases b
-  simp [tableTree, Tree.ofList_inj columnTree_inj]
+  simp [tableTree, Tree.ofList_inj columnTree_inj, expiryTree_inj]
 
 /-- 意味: 宣言された外部入力テーブルの一覧の木。検査のプログラムは、プロジェクトの定数の木が、そこから読み取った一覧の木のリテラルと
 等しいことを、カーネルに確かめさせる。

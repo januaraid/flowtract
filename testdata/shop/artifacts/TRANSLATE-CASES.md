@@ -120,7 +120,7 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/folded-cast-chain-to-int64.json` | mart.valid_orders outputs an INT64 made by a chain of SAFE_CASTs through TIMESTAMP and STRING, with a host-style time zone name. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-cast-to-bool.json` | The filter of mart.valid_orders is an explicit cast of a text to BOOL, which the analyzer folds to a literal: one cast of a plain constant, a form that is accepted. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/cast-format-time-zone.json` | mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
-| `dataform/system-time-as-of.json` | mart.valid_orders reads raw.orders FOR SYSTEM_TIME AS OF the current time. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/system-time-as-of.json` | mart.valid_orders reads raw.orders FOR SYSTEM_TIME AS OF the current time; the project declares no such version. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/timestamp-literal-factory-zone.json` | The filter of mart.valid_orders asks whether a TIMESTAMP literal with the zone name Factory is NULL. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/undeclared-dependency.json` | mart.valid_orders reads raw.customers, which is not among its declared dependencies. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
 | `dataform/declared-not-read.json` | mart.customer_revenue reads staging.stg_customers only; mart.valid_orders stays among its declared dependencies. | `flowtract-fixture.mart.customer_revenue` | delivered (0) |
