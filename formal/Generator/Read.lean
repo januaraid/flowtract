@@ -24,6 +24,8 @@ namespace Generator
 structure St where
   /-- The Lean name each text stands for; needed to rebuild expressions. -/
   names : Std.HashMap String Name := {}
+  /-- The text of a name, where it is the only name with this text so far. -/
+  texts : Std.HashMap Name String := {}
   problems : Array Problem := #[]
   /-- The axioms each constant depends on, as far as computed. -/
   axioms : Std.HashMap Name NameSet := {}
@@ -38,10 +40,11 @@ def problem (kind subject detail : String) : ConvM Unit :=
 
 /-- The text of a name. Two different names with the same text are reported. -/
 def nameStr (n : Name) : ConvM String := do
+  if let some s := (← get).texts[n]? then return s
   let s := n.toString (escape := true)
   match (← get).names[s]? with
   | some m => if m != n then problem "name-clash" s "two different Lean names have this text"
-  | none => modify fun st => { st with names := st.names.insert s n }
+  | none => modify fun st => { st with names := st.names.insert s n, texts := st.texts.insert n s }
   return s
 
 partial def lvl : Level → ConvM Lvl
@@ -200,6 +203,44 @@ def tokBytes (acc : ByteArray) : Tok → ByteArray
   | .str s => ((acc.push 2).append (toString s.utf8ByteSize).toUTF8 |>.push 58).append s.toUTF8
   | .nat n => (acc.push 3).append (toString n).toUTF8 |>.push 0
 
+/-! The bytes of the complete form, written without the list of its words, **proved equal** (`pushTm_eq`, `digestOf_eq`). -/
+
+def pushLvl (acc : ByteArray) : Lvl → ByteArray
+  | .zero => tokBytes acc (.sym "zero")
+  | .succ l => pushLvl (tokBytes acc (.sym "succ")) l
+  | .max a b => pushLvl (pushLvl (tokBytes acc (.sym "max")) a) b
+  | .imax a b => pushLvl (pushLvl (tokBytes acc (.sym "imax")) a) b
+  | .param n => tokBytes (tokBytes acc (.sym "param")) (.str n)
+  | .other t => tokBytes (tokBytes acc (.sym "level")) (.str t)
+
+def pushLvls (acc : ByteArray) : List Lvl → ByteArray
+  | [] => tokBytes acc (.sym "nil")
+  | l :: r => pushLvls (pushLvl (tokBytes acc (.sym "cons")) l) r
+
+def pushTm (acc : ByteArray) : Tm → ByteArray
+  | .var i n => tokBytes (tokBytes (tokBytes acc (.sym "var")) (.nat i)) (.str n)
+  | .const n ls => pushLvls (tokBytes (tokBytes acc (.sym "const")) (.str n)) ls
+  | .lit l => l.tokens.foldl tokBytes (tokBytes acc (.sym "lit"))
+  | .sort l => pushLvl (tokBytes acc (.sym "sort")) l
+  | .app f a => pushTm (pushTm (tokBytes acc (.sym "app")) f) a
+  | .lam x k ty b => pushTm (pushTm (tokBytes (tokBytes (tokBytes acc (.sym "fun")) (.str x)) k.tok) ty) b
+  | .all x k p ty b =>
+    pushTm (pushTm (tokBytes (tokBytes (tokBytes (tokBytes acc (.sym "forall")) (.str x)) k.tok) (boolTok p)) ty) b
+  | .bind x ty v b nd =>
+    pushTm (pushTm (pushTm (tokBytes (tokBytes (tokBytes acc (.sym "let")) (.str x)) (boolTok nd)) ty) v) b
+  | .proj s i e => pushTm (tokBytes (tokBytes (tokBytes acc (.sym "proj")) (.str s)) (.nat i)) e
+  | .mdata t e => pushTm (tokBytes (tokBytes acc (.sym "annotation")) (.str t)) e
+  | .other t => tokBytes (tokBytes acc (.sym "other")) (.str t)
+
+theorem pushLvl_eq (l : Lvl) : ∀ acc, pushLvl acc l = l.tokens.foldl tokBytes acc := by
+  induction l <;> intro acc <;> simp_all [pushLvl, Lvl.tokens, List.foldl_append]
+
+theorem pushLvls_eq (ls : List Lvl) : ∀ acc, pushLvls acc ls = (lvlsTokens ls).foldl tokBytes acc := by
+  induction ls <;> intro acc <;> simp_all [pushLvls, lvlsTokens, List.foldl_append, pushLvl_eq]
+
+theorem pushTm_eq (t : Tm) : ∀ acc, pushTm acc t = t.tokens.foldl tokBytes acc := by
+  induction t <;> intro acc <;> simp_all [pushTm, Tm.tokens, List.foldl_append, pushLvl_eq, pushLvls_eq]
+
 def kindWord : DeclKind → String
   | .thm => "theorem" | .defn => "definition" | .ind => "inductive" | .struct => "structure"
   | .ctor => "constructor" | .ax => "axiom" | .opaque => "opaque" | .recursor => "recursor"
@@ -219,6 +260,22 @@ def digestOf (e : Entry) (origin : Option String) : String :=
       | some o => [.sym "library", .str o]
       | none => [])
   "sha256:" ++ Sha256.hex (toks.foldl tokBytes ByteArray.empty)
+
+/-- `digestOf` as it is run. -/
+def digestRun (e : Entry) (origin : Option String) : String :=
+  let acc := pushTm ([.sym "declaration", .str e.name, .sym (kindWord e.kind)].foldl tokBytes ByteArray.empty) e.type
+  let acc := match e.value with
+    | some v => pushTm (tokBytes acc (.sym "body")) v
+    | none => tokBytes acc (.sym "no-body")
+  let acc := e.members.foldl (fun a m => tokBytes a (.str m)) (tokBytes acc (.sym "members"))
+  "sha256:" ++ Sha256.hex (match origin with
+    | some o => tokBytes (tokBytes acc (.sym "library")) (.str o)
+    | none => acc)
+
+@[csimp] theorem digestOf_eq : @digestOf = @digestRun := by
+  funext e origin
+  cases h : e.value <;> cases origin <;>
+    simp [digestOf, digestRun, h, pushTm_eq, List.foldl_append, List.foldl_map]
 
 /-! ## Declarations -/
 
@@ -263,6 +320,8 @@ structure Target where
   source : Source
   /-- What a declaration from outside is identified with, besides its type. -/
   origin : String
+  /-- Whether the axioms of a theorem are collected (`Decl.axioms`). The content identity does not hold them. -/
+  axioms : Bool := true
 
 def moduleOf (env : Environment) (n : Name) : Option Name :=
   (env.getModuleIdxFor? n).map fun i => env.header.moduleNames[i.toNat]!
@@ -310,7 +369,7 @@ def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option 
   let parent ← match candidate with
     | some p => if own.isNone || own == rangeOf p then pure (some (← nameStr p)) else pure none
     | none => pure none
-  let axioms ← if external then pure [] else
+  let axioms ← if external || !t.axioms then pure [] else
     match ci with
     | .thmInfo _ => do
       let as ← axiomsOf env n

@@ -316,22 +316,31 @@ def replay (baseEnv : Environment) (consts : Std.HashMap Name ConstantInfo) :
     return .ok (.ofKernelEnv k)
   catch e => return .error (toString e)
 
-/-- The axioms the constant reaches in `env`, sorted. -/
-partial def axiomsOf (env : Environment) (n : Name) : List Name :=
-  let rec go (work : List Name) (seen : NameSet) (acc : Array Name) : Array Name :=
+/-- Of the constants looked at in an environment: whether it is an axiom, and what it refers to. A declaration of an environment
+never changes when others are added, so this stays right while the environment grows. -/
+abbrev Refs := Std.HashMap Name (Bool × List Name)
+
+/-- The axioms the constant reaches in `env`, sorted. `refs`: what is known of `env` from earlier walks; every walk is a whole
+one, only the terms of a declaration are not searched again. -/
+partial def axiomsOf (env : Environment) (n : Name) (refs : Refs := {}) : List Name × Refs :=
+  let rec go (work : List Name) (seen : Std.HashSet Name) (refs : Refs) (acc : Array Name) : Array Name × Refs :=
     match work with
-    | [] => acc
+    | [] => (acc, refs)
     | n :: rest =>
-      if seen.contains n then go rest seen acc
+      if seen.contains n then go rest seen refs acc
       else
-        match env.find? n with
-        | none => go rest (seen.insert n) acc
-        | some ci =>
-          let acc := match ci with
-            | .axiomInfo _ => acc.push n
-            | _ => acc
-          go (refsOf ci ++ rest) (seen.insert n) acc
-  ((go [n] {} #[]).qsort Name.lt).toList
+        let seen := seen.insert n
+        match refs[n]? with
+        | some (isAxiom, rs) => go (rs ++ rest) seen refs (if isAxiom then acc.push n else acc)
+        | none =>
+          match env.find? n with
+          | none => go rest seen refs acc
+          | some ci =>
+            let rs := refsOf ci
+            let isAxiom := ci matches .axiomInfo _
+            go (rs ++ rest) seen (refs.insert n (isAxiom, rs)) (if isAxiom then acc.push n else acc)
+  let (found, refs) := go [n] {} refs #[]
+  ((found.qsort Name.lt).toList, refs)
 
 /-- The list of the assumption constants named, as a term. -/
 def assumptionsExpr (as : List Name) : Expr :=
