@@ -375,12 +375,12 @@ theorem tvf_run {n : String} {k : Sig} {c : Contract} {vs : Row} {rs : List Kept
       · split at ht
         · cases ht
           refine ⟨by rw [(hu (by simp [hm])).2, placing_length, hn], ?_⟩
-          let out := rows.map fun r => w.ext ⟨node, []⟩ c.callee ⟨givenOf vs, [Core.Den.argRow is r]⟩
+          let out := rows.map fun r => w.ext (.top node) c.callee ⟨givenOf vs, [Core.Den.argRow is r]⟩
           have hE : Each (fun r a => ∃ s' : Site, s'.node = node ∧ a = w.ext s' c.callee ⟨givenOf vs, [Core.Den.argRow is r]⟩) rows out :=
             Each.map_right.1 (Each.self (fun r => ⟨_, rfl, rfl⟩) rows)
           by_cases h2 : ∃ e, Except.error e ∈ out
           · obtain ⟨e, h2⟩ := h2
-            exact ⟨.error .external, ⟨⟨node, []⟩, c, vs, us', rows, rfl, he, ha, ⟨_, h0, .refl _⟩, by simp only [hform]; exact ⟨p, is, hp, his, out, hE, .inl ⟨e, h2, trivial⟩⟩⟩, nofun⟩
+            exact ⟨.error .external, ⟨(.top node), c, vs, us', rows, rfl, he, ha, ⟨_, h0, .refl _⟩, by simp only [hform]; exact ⟨p, is, hp, his, out, hE, .inl ⟨e, h2, trivial⟩⟩⟩, nofun⟩
           · have h3 : ∀ l : List (Except Err Table), (¬ ∃ e, Except.error e ∈ l) → ∃ ts : List Table, l = ts.map .ok := by
               intro l h
               induction l with
@@ -391,7 +391,7 @@ theorem tvf_run {n : String} {k : Sig} {c : Contract} {vs : Row} {rs : List Kept
                 | error e => exact absurd ⟨e, .head _⟩ h
                 | ok t => exact ⟨t :: ts, rfl⟩
             obtain ⟨tts, h3⟩ := h3 out h2
-            refine ⟨_, ⟨⟨node, []⟩, c, vs, us', rows, rfl, he, ha, ⟨_, h0, .refl _⟩, by simp only [hform]; exact ⟨p, is, hp, his, out, hE, .inr ⟨tts, h3, rfl⟩⟩⟩, ?_⟩
+            refine ⟨_, ⟨(.top node), c, vs, us', rows, rfl, he, ha, ⟨_, h0, .refl _⟩, by simp only [hform]; exact ⟨p, is, hp, his, out, hE, .inr ⟨tts, h3, rfl⟩⟩⟩, ?_⟩
             intro t e r hr
             cases e
             obtain ⟨l, hl', hr⟩ := List.mem_flatten.1 hr
@@ -401,7 +401,7 @@ theorem tvf_run {n : String} {k : Sig} {c : Contract} {vs : Row} {rs : List Kept
             · rename_i a t h4 h5
               cases hi
               obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hr
-              have h6 : w.ext ⟨node, []⟩ c.callee ⟨givenOf vs, [Core.Den.argRow is a]⟩ = .ok t := by
+              have h6 : w.ext (.top node) c.callee ⟨givenOf vs, [Core.Den.argRow is a]⟩ = .ok t := by
                 have : out[i]? = some (.ok t) := by rw [h3, List.getElem?_map, h5]; rfl
                 simpa [out, List.getElem?_map, h4] using this
               have h7 := hwd _ _ _ h6 b hb
@@ -426,11 +426,11 @@ theorem tvf_run {n : String} {k : Sig} {c : Contract} {vs : Row} {rs : List Kept
         split at ht
         · split at ht
           · cases ht
-            refine ⟨by simp [hn], (w.ext ⟨node, []⟩ c.callee ⟨givenOf vs, rows⟩).mapError fun _ => .external, ⟨⟨node, []⟩, c, vs, us', rows, rfl, he, ha, ⟨_, h0, .refl _⟩, by
+            refine ⟨by simp [hn], (w.ext (.top node) c.callee ⟨givenOf vs, rows⟩).mapError fun _ => .external, ⟨(.top node), c, vs, us', rows, rfl, he, ha, ⟨_, h0, .refl _⟩, by
               split
               · rename_i e; rw [e] at hform; cases hform
               · exact ⟨by simp [hform], rfl⟩⟩, fun t h r hr => ?_⟩
-            cases h1 : w.ext ⟨node, []⟩ c.callee ⟨givenOf vs, rows⟩ with
+            cases h1 : w.ext (.top node) c.callee ⟨givenOf vs, rows⟩ with
             | error e => rw [h1] at h; cases h
             | ok t' =>
               rw [h1] at h; cases h
@@ -530,7 +530,7 @@ theorem Expr.run {D : Decls} (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxR
       | ok vs =>
         split at h
         · rename_i c hc
-          exact ⟨_, .call hn h5 (by simp only [meaning, hc]; exact ⟨⟨node, []⟩, rfl, rfl⟩)⟩
+          exact ⟨_, .call hn h5 (by simp only [meaning, hc]; exact ⟨(.top node), rfl, rfl⟩)⟩
         · rename_i hc
           split at h
           · rename_i g hg

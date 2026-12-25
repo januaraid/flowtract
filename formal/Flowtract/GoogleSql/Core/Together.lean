@@ -212,12 +212,13 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
     Sized [] (q.den w db ch s out).errs := by
   have void : ∀ {q : Rel} {ch s out}, q.den w db ch s out = .void → Sized [] (q.den w db ch s out).errs := fun h => by
     rw [h]; exact .nil
-  have one : ∀ (q : Rel) {q' : Rel}, (∀ s, q.inputs s = [(q', 0, s.at 0)] ∨ q.inputs s = [(q', 0, s)]) →
+  have one : ∀ (q : Rel) {q' : Rel}, (∀ s, ∃ s', q.inputs s = [(q', 0, s')]) →
       (∀ sub db', ¬ Rel.Inner db q sub db') → (∀ ch s out, Sized [] (q'.den w db ch s out).errs) →
       q.ownSizes.isEmpty = true → ∀ ch s out, Sized [] (q.den w db ch s out).errs := by
     intro q q' hi hn hq hS ch s out
     refine Rel.size_step q (fun x hx => ?_) (fun sub db' e => absurd e (hn sub db')) (by simp [List.isEmpty_iff.1 hS])
-    rcases hi s with h | h <;> (rw [h] at hx; cases List.mem_singleton.1 hx; exact hq _ _ _)
+    obtain ⟨s', h⟩ := hi s
+    rw [h] at hx; cases List.mem_singleton.1 hx; exact hq _ _ _
   intro q
   induction q with
   | scan n => intro _ ch s out; exact Rel.size_step _ nofun nofun nofun
@@ -228,10 +229,10 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
     simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
     rcases h.2 with hd | hS
     · refine void (Rel.den_dry hdb _ ?_ _ _ _); exact hd
-    · refine one _ (fun s => by simp [Rel.inputs]) (fun _ _ e => by cases e) (ih h.1) ?_ ch s out; exact hS
+    · refine one _ (fun s => ⟨_, rfl⟩) (fun _ _ e => by cases e) (ih h.1) ?_ ch s out; exact hS
   | distinct q ih | rowwise f consts is m q ih | table f consts q ih =>
     intro h ch s out
-    exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ e => by cases e) (ih h) rfl ch s out
+    exact one _ (fun s => ⟨_, rfl⟩) (fun _ _ e => by cases e) (ih h) rfl ch s out
   | join k wl wr on l r hl hr =>
     intro h ch s out
     simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
@@ -282,7 +283,7 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
           List.zipIdx_cons, List.zipIdx_nil, List.map_cons, List.flatMap_cons, List.eraseDups_nil]
         exact .flatMap fun d hd => by
           obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hd; exact hr a ha _
-    · exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ e => by cases e) (ih h.1) hS ch s out
+    · exact one _ (fun s => ⟨_, rfl⟩) (fun _ _ e => by cases e) (ih h.1) hS ch s out
 
 end
 
@@ -312,7 +313,7 @@ theorem runNodes_calm {W : RunWorld} : ∀ (nodes : Closure) (E : String → Boo
   | (_, .view ..) :: rest, _, _, _, _, hdb, h => runNodes_calm rest _ _ _ _ hdb h
   | (n, .table q cols) :: rest, E, vs, st, db, hdb, h => by
     simp only [calm.go, Bool.and_eq_true] at h
-    have h1 := Rel.answer_sized (cols := cols) (Rel.calm_errs (w := W.at n) hdb _ h.1 (st 0).choice ⟨n, []⟩ [])
+    have h1 := Rel.answer_sized (cols := cols) (Rel.calm_errs (w := W.at n) hdb _ h.1 (st 0).choice (.top n) [])
     unfold runNodes
     simp only
     split

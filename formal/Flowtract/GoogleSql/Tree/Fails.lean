@@ -178,11 +178,11 @@ theorem Rel.den_fails_given {D : Decls} {db : Database} (hw : w.Conforms D.contr
     split at ht; rotate_left; · cases ht
     rename_i hp
     simp only [Rel.den, Den.filter, Den.settle_ok] at h
-    cases hd : (q.den w db (ch.kid 0) s o.full).ok with
-    | false => exact .inl (q.den_fails_given hw hx' hdb hq ho hs hd)
+    cases hd : (q.den w db (ch.kid 0) (s.under p.drops) o.full).ok with
+    | false => exact .inl (q.den_fails_given hw hx' hdb (s := s.under p.drops) hq ho hs hd)
     | true =>
       rw [hd, Bool.and_true] at h
-      exact .inr ⟨_, q.den_runs_near_given hw hx' hdb hq ho hs hd, breaks_of_ready (w := ⟨w.env, x'⟩) (es := [p]) ho (q.den_given hw hdb hq _ _ (cellsTyped_full.2 ho)).rows (types_one hp) hd h⟩
+      exact .inr ⟨_, q.den_runs_near_given hw hx' hdb (s := s.under p.drops) hq ho hs hd, breaks_of_ready (w := ⟨w.env, x'⟩) (es := [p]) ho (q.den_given hw hdb hq _ _ (cellsTyped_full.2 ho)).rows (types_one hp) hd h⟩
   | .project es q, _, _, ch, s, o, ht, ho, hs, h => by
     kid ht with ts hq
     simp only [Rel.den, Den.project, Den.settle_ok] at h
@@ -225,15 +225,15 @@ theorem Rel.den_fails_given {D : Decls} {db : Database} (hw : w.Conforms D.contr
     split at ht; rotate_left; · cases ht
     rename_i hp
     simp only [Rel.den, Den.join] at h
-    cases hd : (l.den w db (ch.kid 0) (s.at 0) o.full).ok with
-    | false => exact .inl (l.den_fails_given hw hx' hdb (s := s.at 0) hl ho hs hd)
+    cases hd : (l.den w db (ch.kid 0) (s.left k) o.full).ok with
+    | false => exact .inl (l.den_fails_given hw hx' hdb (s := s.left k) hl ho hs hd)
     | true =>
-      cases hd' : (r.den w db (ch.kid 1) (s.at 1) o.full).ok with
-      | false => exact .inr (.inl (r.den_fails_given hw hx' hdb (s := s.at 1) hr ho hs hd'))
+      cases hd' : (r.den w db (ch.kid 1) (s.right k) o.full).ok with
+      | false => exact .inr (.inl (r.den_fails_given hw hx' hdb (s := s.right k) hr ho hs hd'))
       | true =>
         rw [hd, hd', Bool.and_self, Bool.true_and] at h
         obtain ⟨ρ, hρ, h⟩ := any_false h
-        refine .inr (.inr ⟨_, _, l.den_runs_near_given hw hx' hdb (s := s.at 0) hl ho hs hd, r.den_runs_near_given hw hx' hdb (s := s.at 1) hr ho hs hd',
+        refine .inr (.inr ⟨_, _, l.den_runs_near_given hw hx' hdb (s := s.left k) hl ho hs hd, r.den_runs_near_given hw hx' hdb (s := s.right k) hr ho hs hd',
           ⟨_, _, _, ho, fun ρ hρ => ?_, types_one hp.2.2⟩, ρ, hρ, on, .head _, h⟩)
         simp only [Den.pairs, List.mem_flatMap, List.mem_map] at hρ
         obtain ⟨a, ha, b, hb, rfl⟩ := hρ

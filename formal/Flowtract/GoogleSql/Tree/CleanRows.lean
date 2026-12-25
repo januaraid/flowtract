@@ -123,7 +123,7 @@ section
 variable {q l r : Rel}
 
 theorem clean_filter {p : Expr} (h : (Rel.filter p q).Clean w db ch s o) : ((Rel.filter p q).den w db ch s o.full).rows =
-    (q.den w db (ch.kid 0) s o.full).rows.filter fun r => (p.eval w.env o.full r.full).val.isTrue := by
+    (q.den w db (ch.kid 0) (s.under p.drops) o.full).rows.filter fun r => (p.eval w.env o.full r.full).val.isTrue := by
   simp only [Rel.den, Den.filter, Den.settle_rows, ready_one (q.clean_ok h.1) fun r hr => (h.2 r hr).1, ↓reduceIte]
 
 theorem clean_project {es : List Expr} (h : (Rel.project es q).Clean w db ch s o) :
@@ -133,7 +133,7 @@ theorem clean_project {es : List Expr} (h : (Rel.project es q).Clean w db ch s o
 
 theorem clean_join {k : JoinKind} {wl wr : Nat} {on : Expr} (h : (Rel.join k wl wr on l r).Clean w db ch s o) :
     ((Rel.join k wl wr on l r).den w db ch s o.full).rows = joinRows k wl wr (on.eval w.env o.full)
-      (l.den w db (ch.kid 0) (s.at 0) o.full).rows (r.den w db (ch.kid 1) (s.at 1) o.full).rows := by
+      (l.den w db (ch.kid 0) (s.left k) o.full).rows (r.den w db (ch.kid 1) (s.right k) o.full).rows := by
   have hk := (Rel.join k wl wr on l r).clean_ok h
   simp only [Rel.den, Den.join] at hk ⊢
   simp only [Den.settle_rows, hk, ↓reduceIte, joinRows]

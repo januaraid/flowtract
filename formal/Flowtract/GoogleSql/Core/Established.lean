@@ -57,7 +57,7 @@ theorem Rel.answer_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) (hq : q
     ∀ r ∈ (q.answer cols w db ch node).rows, r.Typed cols := by
   intro r hr
   obtain ⟨r', h1, h2⟩ := List.mem_filterMap.1 hr
-  exact Row.write_typed (((q.push []).den_typed hw hdb (q.push_type hq nofun) ch ⟨node, []⟩ (o := [])
+  exact Row.write_typed (((q.push []).den_typed hw hdb (q.push_type hq nofun) ch (.top node) (o := [])
     (show CellsTyped [] [] from trivial)).rows r' h1) h2
 
 theorem Rel.answer_stored : ∀ r ∈ (q.answer cols w db ch node).rows, r.write cols = some r := by
@@ -371,7 +371,7 @@ def Faultless (E : RunWorld) : Views → Closure → Database → Prop
   | _, [], _ => True
   | vs, (n, .view q _) :: rest, db => Faultless E ((n, vs.plan q) :: vs) rest db
   | vs, (n, .table q cols) :: rest, db => ∀ ch,
-    ¬ ((vs.plan q).push []).Fault (E.at n) db ch ⟨n, []⟩ [] ∧
+    ¬ ((vs.plan q).push []).Fault (E.at n) db ch (.top n) [] ∧
       ∀ t, ((vs.plan q).answer cols (E.at n) db ch n).rows.Perm t → Faultless E vs rest (db.set n t)
 
 theorem Good.faultless {inv : Database → Prop} : ∀ (nodes : Closure) {vs : Views} {db : Database}, Good E vs nodes db inv →
@@ -389,7 +389,7 @@ theorem Good.faultless {inv : Database → Prop} : ∀ (nodes : Closure) {vs : V
 target that is a view, in its plan. -/
 theorem Holds.no_fault {nodes : Closure} {post : Table → Prop} (h : Holds E nodes target db post) :
     if nodes.all (·.2.isView) then
-      ∀ plan, (views [] nodes).lookup target = some plan → ∀ ch, ¬ (plan.push []).Fault (E.at target) db ch ⟨target, []⟩ []
+      ∀ plan, (views [] nodes).lookup target = some plan → ∀ ch, ¬ (plan.push []).Fault (E.at target) db ch (.top target) []
     else Faultless E [] nodes db := by
   split
   · rename_i hv
@@ -459,7 +459,7 @@ call as its contract permits. -/
 theorem Established.answered (h : Established D required nodes target assume post) :
     ∀ c ∈ D.contracts, ∀ a, c.TypedArgs a → ∃ o, c.Permits a o :=
   let ⟨_, _, _, hE, _⟩ := h.witness
-  fun c hc a ha => ⟨_, (hE target c hc).permits ⟨target, []⟩ a ha⟩
+  fun c hc a ha => ⟨_, (hE target c hc).permits (.top target) a ha⟩
 
 /-- A witness from an input, for a pipeline that measures no size. The world comes from the
 contracts, so nothing has to be said about it, unless the author's premise speaks about it. -/

@@ -112,12 +112,14 @@ theorem extRun_agree {w w' : World} {s : Site} (h : w.Agree s w') (f : Callee) (
 theorem clean_local {db : Database} : ∀ (q : Rel) {w w' : World} (ch : Choice) {s : Site} (_ : w.Agree s w') (o : Row),
     q.Clean w' db ch s o ↔ q.Clean w db ch s o
   | .scan _, _, _, _, _, _, _ | .values _ _, _, _, _, _, _, _ => .rfl
-  | .filter p q, _, _, ch, _, h, o => by simp only [Rel.Clean, h.1, q.den_agree db (ch.kid 0) h, clean_local q (ch.kid 0) h]
+  | .filter p q, _, _, ch, _, h, o => by simp only [Rel.Clean, h.1, q.den_agree db (ch.kid 0) (h.under p.drops), clean_local q (ch.kid 0) (h.under p.drops)]
   | .project es q, _, _, ch, _, h, o => by
     simp only [Rel.Clean, h.1, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
-  | .join k wl wr on l r, _, _, ch, _, h, o => by
-    simp only [Rel.Clean, h.1, l.den_agree db (ch.kid 0) (h.at 0), r.den_agree db (ch.kid 1) (h.at 1),
-      clean_local l (ch.kid 0) (h.at 0), clean_local r (ch.kid 1) (h.at 1)]
+  | .join k wl wr on l r, w, w', ch, s, h, o => by
+    have hl : w.Agree (s.left k) w' := (h.at 0).under _
+    have hr : w.Agree (s.right k) w' := (h.at 1).under _
+    simp only [Rel.Clean, h.1, l.den_agree db (ch.kid 0) hl, r.den_agree db (ch.kid 1) hr,
+      clean_local l (ch.kid 0) hl, clean_local r (ch.kid 1) hr]
   | .agg keys aggs q, _, _, ch, _, h, o => by
     simp only [Rel.Clean, h.1, aggSpec_agree h, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
   | .window part order f args q, _, _, ch, _, h, o => by
@@ -152,6 +154,10 @@ theorem clean_local {db : Database} : ∀ (q : Rel) {w w' : World} (ch : Choice)
 theorem glue_den {w : World} {db : Database} {s : Site} {f : Nat → World} (hf : ∀ i, w.Varies (f i)) (q : Rel) (i : Nat)
     (ch : Choice) (o : Cells) : q.den (w.glue s f) db ch (s.at i) o = q.den (f i) db ch (s.at i) o :=
   q.den_agree db ch (World.glue_agree i (hf i).env) o
+
+theorem glue_den_under {w : World} {db : Database} {s : Site} {f : Nat → World} (hf : ∀ i, w.Varies (f i)) (q : Rel) (i : Nat) (b : Bool)
+    (ch : Choice) (o : Cells) : q.den (w.glue s f) db ch ((s.at i).under b) o = q.den (f i) db ch ((s.at i).under b) o :=
+  q.den_agree db ch ((World.glue_agree i (hf i).env).under b) o
 
 theorem glue_ext {w : World} {s : Site} {f : Nat → World} (i j : Nat) :
     (w.glue s f).ext ((s.at i).at j) = (f i).ext ((s.at i).at j) := by
@@ -209,7 +215,7 @@ theorem zip_values {α β : Type} (f : Row → α → β) (g : Nat → α) : ∀
   | r :: p, n => by
     rw [List.zipIdx_cons, List.map_cons, zip_values f g p (n + 1), List.length_cons, List.range'_succ, List.map_cons, List.zipWith_cons_cons]
 
-instance : Nonempty Site := ⟨⟨"", []⟩⟩
+instance : Nonempty Site := ⟨(.top "")⟩
 instance : Nonempty Choice := ⟨.plain⟩
 
 variable {w : World} {db : Database} {node : String}
@@ -326,7 +332,7 @@ theorem doc_run {db : Database} : ∀ (q : Rel) {s : Site} {o : Row} {t : Table}
     exact ⟨w, .plain, .refl w, by rw [e]; exact h1.trans hp⟩
   | .values _ rows, _, _, _, _, _, h => ⟨w, .plain, .refl w, by unfold Rel.den; exact h⟩
   | .filter p q, s, o, t, hs, H, ⟨u, hu, hp⟩ => by
-    obtain ⟨w1, c, hv, hr⟩ := doc_run q hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).1) hu
+    obtain ⟨w1, c, hv, hr⟩ := doc_run q (s := s.under p.drops) hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).1) hu
     refine ⟨w1, .node {} fun _ => c, hv, ?_⟩
     rw [clean_filter (H w1 hv _), hv.env]; exact (hr.filter _).trans hp
   | .project es q, s, o, t, hs, H, ⟨u, hu, hp⟩ => by
@@ -347,11 +353,11 @@ theorem doc_run {db : Database} : ∀ (q : Rel) {s : Site} {o : Row} {t : Table}
     rw [clean_limit (H w1 hv _), hv.env]
     exact (List.Perm.of_eq (congrArg n.cut e)).trans hp
   | .join k wl wr on l r, s, o, t, hs, H, ⟨a, b, ha, hb, hp⟩ => by
-    obtain ⟨w1, c1, hv1, h1⟩ := doc_run l (s := s.at 0) hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).1) ha
-    obtain ⟨w2, c2, hv2, h2⟩ := doc_run r (s := s.at 1) hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).2.1) hb
+    obtain ⟨w1, c1, hv1, h1⟩ := doc_run l (s := s.left k) hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).1) ha
+    obtain ⟨w2, c2, hv2, h2⟩ := doc_run r (s := s.right k) hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).2.1) hb
     have hf : ∀ i, w.Varies (if i = 0 then w1 else w2) := fun i => by split <;> assumption
     refine ⟨w.glue s fun i => if i = 0 then w1 else w2, .node {} fun i => if i = 0 then c1 else c2, World.glue_varies hf, ?_⟩
-    rw [clean_join (H _ (World.glue_varies hf) _), glue_den hf l 0, glue_den hf r 1]
+    rw [clean_join (H _ (World.glue_varies hf) _), Site.left, Site.right, glue_den_under hf l 0, glue_den_under hf r 1]
     exact (joinRows_perm h1 h2).trans hp
   | .union l r, s, o, t, hs, H, ⟨a, b, ha, hb, hp⟩ => by
     obtain ⟨w1, c1, hv1, h1⟩ := doc_run l (s := s.at 0) hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).1) ha
@@ -370,7 +376,7 @@ theorem doc_run {db : Database} : ∀ (q : Rel) {s : Site} {o : Row} {t : Table}
         (∀ a, (σ a).1.node = node) ∧ r = g.1 ++ aggs.zipIdx.map fun a =>
           (a.1.fn.run w (σ a.2).1 (σ a.2).2 (g.2.map (rowOf (exprsOf w.env o.full a.1.args)))).val) (Each.comp hg2 h2) (by
       rintro i g r _ ⟨x, ⟨hk, hx⟩, vs, rfl, hvs⟩
-      have : Nonempty {x : Site × Shuffle Row // x.1.node = node} := ⟨⟨(⟨node, []⟩, default), rfl⟩⟩
+      have : Nonempty {x : Site × Shuffle Row // x.1.node = node} := ⟨⟨((.top node), default), rfl⟩⟩
       obtain ⟨τ, hτ⟩ := each_choose (γ := {x : Site × Shuffle Row // x.1.node = node}) (P := fun _ (a : AggCall) v τ =>
           (a.fn.run w τ.1.1 τ.1.2 (g.2.map (rowOf (exprsOf w.env o.full a.args)))).val = v) hvs (by
         rintro j a v _ ⟨s', sh, h3, h4⟩

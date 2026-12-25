@@ -114,7 +114,7 @@ theorem lookup_found : Closure.Goal decls (fun _ => []) nodes "looked_up" KeyUni
       let d := (Rel.filter (.conn false [.call .eq [.col 0, .outer 0]]) (.scan "u")).den (E.at "looked_up") db ch s r.full
       d.errs = [] → r.Typed [.int64] → d.rows.length ≤ 1 ∧ ∀ b ∈ u, b[0]? ≠ some none → b[0]? = r[0]? → b ∈ d.rows := by
     intro ch s r d he hr
-    have hs := Rel.scan_rows (w := E.at "looked_up") (ch := ch.kid 0) (s := s) (out := r.full) hu
+    have hs := fun p => Rel.scan_rows (w := E.at "looked_up") (ch := ch.kid 0) (s := p) (out := r.full) hu
     have h1 := (Rel.filter_rows he).2
     simp only [d, h1]
     match r, hr with
@@ -128,8 +128,9 @@ theorem lookup_found : Closure.Goal decls (fun _ => []) nodes "looked_up" KeyUni
           refine (on_iff (d := d) hr.1 h.1).trans ?_
           simp
       constructor
-      · have hn := ((hs.map (·[0]?)).nodup_iff.2 hk)
-        generalize (Rel.den (E.at "looked_up") db (.scan "u") (ch.kid 0) s (Row.full [a])).rows = rows at hs hn
+      · have hs := hs (s.under (Expr.conn false [.call .eq [.col 0, .outer 0]]).drops)
+        have hn := ((hs.map (·[0]?)).nodup_iff.2 hk)
+        generalize (Rel.den (E.at "looked_up") db (.scan "u") (ch.kid 0) _ (Row.full [a])).rows = rows at hs hn ⊢
         have h2 : ((rows.filter fun b => ((Expr.conn false [.call .eq [.col 0, .outer 0]]).eval (E.at "looked_up").env
             (Row.full [a]) b.full).val.isTrue).map (·[0]?)).Nodup := (List.filter_sublist.map _).nodup hn
         have h3 : ∀ b ∈ rows.filter fun b => ((Expr.conn false [.call .eq [.col 0, .outer 0]]).eval (E.at "looked_up").env
@@ -140,7 +141,7 @@ theorem lookup_found : Closure.Goal decls (fun _ => []) nodes "looked_up" KeyUni
         | [] | [_] => simp
         | x :: y :: l =>
           exact absurd (List.mem_cons.2 (.inl ((h3 x (by simp)).trans (h3 y (by simp)).symm))) (List.nodup_cons.1 h2).1
-      · exact fun b hb h4 h5 => List.mem_filter.2 ⟨hs.mem_iff.2 hb, (hon b hb).2 ⟨h4, h5⟩⟩
+      · exact fun b hb h4 h5 => List.mem_filter.2 ⟨(hs _).mem_iff.2 hb, (hon b hb).2 ⟨h4, h5⟩⟩
   have clean : ∀ (ch : Choice) (s : Site) (r : Row), r.Typed [.int64] →
       ((Rel.project [.col 1] (.filter (.conn false [.call .eq [.col 0, .outer 0]]) (.scan "u"))).den (E.at "looked_up") db ch s
         r.full).errs = [] := fun ch s r hr =>
@@ -164,14 +165,14 @@ theorem lookup_found : Closure.Goal decls (fun _ => []) nodes "looked_up" KeyUni
     obtain ⟨x, j⟩ := x
     match x, htt x hx' with
     | [a], hty =>
-      have hc := clean (ch.kid (j + 1 + 1)) ((Site.at ⟨"looked_up", []⟩ 1).at (j + 1)) [a] hty
+      have hc := clean (ch.kid (j + 1 + 1)) ((Site.at (.top "looked_up") 1).at (j + 1)) [a] hty
       obtain ⟨he, h2⟩ := Rel.project_rows hc
       obtain ⟨h3, h4⟩ := sub _ _ _ he hty
       have h4 := h4 b hb hn hkey
       have hok := Rel.den_good _ _ _ _ _ [a] hc
       change (([a] : Row) ++ [(Den.subVal .scalar (Rel.den (E.at "looked_up") db (.project [.col 1]
         (.filter (.conn false [.call .eq [.col 0, .outer 0]]) (.scan "u"))) (ch.kid (j + 1 + 1))
-        ((Site.at ⟨"looked_up", []⟩ 1).at (j + 1)) (Row.full [a]))).val])[1]? = _
+        ((Site.at (.top "looked_up") 1).at (j + 1)) (Row.full [a]))).val])[1]? = _
       generalize Rel.den _ _ (.filter _ _) _ _ _ = d at h2 h3 h4
       generalize Rel.den _ _ (.project [.col 1] _) _ _ _ = d' at h2 hok ⊢
       match hd : d.rows, h3, h4 with

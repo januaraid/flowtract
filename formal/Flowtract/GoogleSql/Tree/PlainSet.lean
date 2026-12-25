@@ -87,7 +87,7 @@ theorem flagAgg_of {D : Decls} {w : World} {node : String} {f : Fn} {a : Core.Ag
       · cases h
       · exact h
     · rintro rfl
-      refine ⟨⟨node, []⟩, default, rfl, a, ha, ?_⟩
+      refine ⟨(.top node), default, rfl, a, ha, ?_⟩
       rw [hr _ _ bs hb]; exact .inr ⟨rfl, rfl⟩
 
 theorem firstCol_flags (bs : List Bool) : Core.firstCol (bs.map fun b => [bv b]) = bs.map bv := by simp [Core.firstCol]

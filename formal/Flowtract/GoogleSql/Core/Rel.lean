@@ -330,6 +330,36 @@ def onRight (wl : Nat) (cs : List Expr) : List Expr :=
 def onBoth (wl : Nat) (cs : List Expr) : List Expr :=
   cs.filter fun c => !c.colsAll (· < wl) && !c.colsAll (wl ≤ ·)
 
+/-- A condition that drops something: every one but TRUE.
+
+意味: 行を落としうる条件であること。いつも TRUE の条件は、何も落とさない。 -/
+def Expr.drops (p : Expr) : Bool := !p.conjs.isEmpty
+
+/-- 意味: 結合の左側の場所。内部結合は、左の行を落としうる。左の行を残す結合の条件は、左の行も、その中の結合の相手も落とさない。 -/
+def Site.left (s : Site) (k : JoinKind) : Site := (s.at 0).under (!k.outerLeft)
+/-- 意味: 結合の右側の場所。右の行を残さない結合は、右の行を落としうる。 -/
+def Site.right (s : Site) (k : JoinKind) : Site := (s.at 1).under (!k.outerRight)
+
+@[simp] theorem Site.left_node (s : Site) (k : JoinKind) : (s.left k).node = s.node := rfl
+@[simp] theorem Site.right_node (s : Site) (k : JoinKind) : (s.right k).node = s.node := rfl
+
+/-- **Something inside `q` can drop rows**: a condition or an inner join. A subquery that adds a column drops none.
+
+意味: `q` の中に、行を落としうる条件か内部結合があること。列を足すだけのサブクエリは、行を落とさない。 -/
+def Rel.drops : Rel → Bool
+  | .scan _ | .values .. => false
+  | .filter p q => p.drops || q.drops
+  | .join k _ _ _ l r => k == .inner || l.drops || r.drops
+  | .union l r | .recur _ l r => l.drops || r.drops
+  | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q | .apply _ _ _ q
+  | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => q.drops
+
+/-- 意味: サブクエリの中に、外側の行と結び付ける条件のほかに、行を落としうるものがあること。サブクエリを外部結合に直すとき、いちばん上の条件は、その結合の条件になる。 -/
+def Rel.dropsIn : Rel → Bool
+  | .filter _ q => q.drops
+  | .project _ q | .agg _ _ q | .window _ _ _ _ q | .distinct q | .limit _ _ q => q.dropsIn
+  | q => q.drops
+
 /-- 意味: 条件をまとめて `q` に適用する。 -/
 def Rel.where (cs : List Expr) (q : Rel) : Rel :=
   match cs with
@@ -460,35 +490,49 @@ def besideR (wl : Nat) (cs : List Cells) : List Cells := cs.map (absent wl ++ ·
 side alone. -/
 def onCells (wl wr : Nat) (xs ys : List Cells) : List Cells := pairs xs ys ++ besideL wr xs ++ besideR wl ys
 
+/-- **None of the pairs `cs` is one the join makes**, and that is known: the condition has a value on each of them. While a column it needs is
+not there yet, no plan can say that a row has no partner. `c` is the row itself filled with NULL: that the condition has a value or an error on it
+says that the columns it reads of the row are there, also where there is no pair at all.
+
+意味: 行の組 `cs` のどれでも、結合の条件に値があり、TRUE でないこと。`c` はその行に NULL を補ったもので、条件が読むこの行の列がそろっていることを、
+組が 1 つも無いときにも求める。条件の列がまだ無いうちは、相手が無いとは言えない。 -/
+def unmatched (on : CellFn) (c : Cells) (cs : List Cells) : Bool :=
+  ((on c).ok || !(on c).errs.isEmpty) && cs.all fun c => (on c).ok && !(on c).val.isTrue
+
 /-- An early row of the left side of a join, whose right side delivers `ys`. If the join keeps the rows of the left side and none of `ys` is a
 partner, it is filled with NULL, as the join does it; otherwise the columns of the other side do not exist yet.
 
 意味: 結合の左側の、早い行。結合が左の行を残し、右側の行 `ys` に相手が無ければ、右の列を NULL で埋めた行。そうでなければ、右の列は
 まだ無い。 -/
 def fillL (keep : Bool) (wr : Nat) (on : CellFn) (ys : List Row) (c : Cells) : Cells :=
-  c ++ if keep && ys.all fun b => !(on (c ++ b.full)).val.isTrue then (nulls wr).full else absent wr
+  c ++ if keep && unmatched on (c ++ (nulls wr).full) (ys.map (c ++ ·.full)) then (nulls wr).full else absent wr
 
 /-- 意味: 結合の右側の、早い行。結合が右の行を残し、左側の行 `xs` に相手が無ければ、左の列を NULL で埋めた行。そうでなければ、左の列は
 まだ無い。 -/
 def fillR (keep : Bool) (wl : Nat) (on : CellFn) (xs : List Row) (c : Cells) : Cells :=
-  (if keep && xs.all fun a => !(on (a.full ++ c)).val.isTrue then (nulls wl).full else absent wl) ++ c
+  (if keep && unmatched on ((nulls wl).full ++ c) (xs.map (·.full ++ c)) then (nulls wl).full else absent wl) ++ c
 
-/-- The rows of the sides an outer join keeps, filled with NULL. An expression above may meet every one of them: a condition on the other
-side may already have dropped the partner there.
+/-- The rows of the sides an outer join keeps, filled with NULL, where an expression above may meet them so: those without a partner, and **every**
+row if something can drop the partner first (`goneL`: rows of the left side, `goneR`: of the right side).
 
-意味: 外部結合が残す側の行を、もう一方の側の列を NULL で埋めて並べたもの。 -/
-def padded (k : JoinKind) (wl wr : Nat) (xs ys : List Cells) : List Cells :=
-  (if k.outerLeft then xs.map (· ++ (nulls wr).full) else []) ++ if k.outerRight then ys.map ((nulls wl).full ++ ·) else []
+意味: 外部結合が残す側の行を、もう一方の側の列を NULL で埋めて並べたもの。相手の無い行と、相手が先に落ちうるときは（`goneL` は左の行、`goneR` は右の行について）、
+すべての行。`l` と `r` は、結合の両側の結果の行。 -/
+def padded (k : JoinKind) (wl wr : Nat) (on : CellFn) (goneL goneR : Bool) (l r : List Row) (xs ys : List Cells) : List Cells :=
+  (if k.outerLeft then (xs.filter fun c => goneR || unmatched on (c ++ (nulls wr).full) (r.map (c ++ ·.full))).map (· ++ (nulls wr).full) else []) ++
+    if k.outerRight then (ys.filter fun c => goneL || unmatched on ((nulls wl).full ++ c) (l.map (·.full ++ c))).map ((nulls wl).full ++ ·) else []
 
-@[simp] theorem padded_nil (k : JoinKind) (wl wr : Nat) : padded k wl wr [] [] = [] := by simp [padded]
+@[simp] theorem padded_nil (k : JoinKind) (wl wr : Nat) (on : CellFn) (a b : Bool) (l r : List Row) : padded k wl wr on a b l r [] [] = [] := by
+  simp [padded]
 
 /-- An inner join fills nothing with NULL. -/
-@[simp] theorem padded_inner (wl wr : Nat) (xs ys : List Cells) : padded .inner wl wr xs ys = [] := rfl
+@[simp] theorem padded_inner (wl wr : Nat) (on : CellFn) (a b : Bool) (l r : List Row) (xs ys : List Cells) :
+    padded .inner wl wr on a b l r xs ys = [] := rfl
 
 /-- A join. `late`: rows of one side, each once — those without a partner, unless the join keeps them, and those an input has early; of a side
 the join keeps, filled with NULL where there is no partner, because the join may be computed before a condition or a join below it. `lone`: every
-pair, every row of one side alone, and of a side the join keeps also filled with NULL. -/
-def join (k : JoinKind) (wl wr : Nat) (on : CellFn) (part : Nat → Part) (l₀ r₀ : Den) : Den :=
+pair, every row of one side alone, and rows of a side the join keeps filled with NULL (`padded`); `goneL`, `goneR`: something can drop rows of the
+left or right side before the join is made. -/
+def join (k : JoinKind) (wl wr : Nat) (on : CellFn) (goneL goneR : Bool) (part : Nat → Part) (l₀ r₀ : Den) : Den :=
   let ready := l₀.ok && r₀.ok && (pairs l₀.rows r₀.rows).all fun x => (on (Row.full x)).ok
   let l := l₀.settle ready (part 1)
   let r := r₀.settle ready (part 2)
@@ -500,7 +544,7 @@ def join (k : JoinKind) (wl wr : Nat) (on : CellFn) (part : Nat → Part) (l₀ 
     errs := l₀.errs ++ r₀.errs ++ errsOn [on] (onCells wl wr l₀.reach r₀.reach)
     late := (part 0).run (((if k.outerLeft then [] else freeL.map Row.full) ++ l.late).map (fillL k.outerLeft wr on r₀.rows) ++
       ((if k.outerRight then [] else freeR.map Row.full) ++ r.late).map (fillR k.outerRight wl on l₀.rows))
-    lone := onCells wl wr l.reach r.reach ++ padded k wl wr l.reach r.reach }
+    lone := onCells wl wr l.reach r.reach ++ padded k wl wr on goneL goneR l₀.rows r₀.rows l.reach r.reach }
 
 /-- The distinct keys, each once. NULL is a key like any other. -/
 def keysOf {α β : Type} [DecidableEq β] (key : α → β) (rows : List α) : List β := (rows.map key).eraseDups
@@ -690,13 +734,16 @@ def unnestRow (e : CellFn) (outer : Bool) (r : Row) : List Row := leftRows outer
 def unnestCells (e : CellFn) (outer : Bool) (c : Cells) : List Cells :=
   if (e c).ok then (leftRows outer 2 [] (elems (e c).val)).map fun x => c ++ x.full else []
 
-def unnest (e : CellFn) (outer : Bool) (part : Nat → Part) (d₀ : Den) : Den :=
+/-- The elements of an array beside their rows. With LEFT JOIN, a row is also met filled with NULL if something above can drop its elements first
+(`gone`). -/
+def unnest (e : CellFn) (outer gone : Bool) (part : Nat → Part) (d₀ : Den) : Den :=
   let d := d₀.settle (d₀.ready [e]) (part 1)
   { rows := d.rows.flatMap (unnestRow e outer)
     ok := d.ok
     errs := d.errs ++ errsOn [e] d₀.reach
     late := d.late.flatMap (unnestCells e outer)
-    lone := (d.late ++ d.lone).flatMap (unnestCells e outer) ++ d.reach.map (· ++ absent 2) }
+    lone := (d.late ++ d.lone).flatMap (unnestCells e outer) ++ d.reach.map (· ++ absent 2) ++
+      if outer && gone then d.reach.map (· ++ (nulls 2).full) else [] }
 
 def union (l r : Den) : Den :=
   { rows := l.rows ++ r.rows, ok := l.ok && r.ok, errs := l.errs ++ r.errs,
@@ -748,13 +795,25 @@ def subMore : SubKind → Den → List Cell
   | .exists, _ => []
   | .scalar, s => s.reach.map fun c => c.headD none
 
+/-- **What stands for a subquery all of whose rows are dropped**, where `cs` are the rows it gives over nothing: no row for EXISTS is FALSE, for a
+value NULL. An aggregation without keys has a row over nothing (COUNT is 0).
+
+意味: 行がすべて落ちたサブクエリの値。`cs` は、何も読まないときにサブクエリが返す行。EXISTS は、行が無ければ FALSE。値を返すサブクエリは、行が無ければ NULL で、
+キーの無い集約なら、何も読まない集約の値（COUNT なら 0）。 -/
+def goneCell (k : SubKind) (cs : List Cells) : Cell :=
+  match k, cs with
+  | .exists, cs => some (some (.bool !cs.isEmpty))
+  | .scalar, [] => some none
+  | .scalar, c :: _ => c.headD none
+
 /-- A subquery per row. It may also be started without a row outside (`n` columns that do not
 exist yet), and then everything in it counts, "more than one row" included. A condition that
 uses the outer row cannot be computed there and keeps no row, so this is an error of
-subqueries that need no outer row for their rows. -/
-def apply (k : SubKind) (n : Nat) (sub : Nat → Cells → Den) (part : Nat → Part) (place : Nat → Nat)
+subqueries that need no outer row for their rows. `gone`: what an expression above may meet instead if the rows of
+the subquery are dropped first (`goneCell`), or nothing. -/
+def apply (k : SubKind) (n : Nat) (sub : Nat → Cells → Den) (gone : Nat → Cells → List Cell) (part : Nat → Part) (place : Nat → Nat)
     (d : Den) : Den :=
-  let a := append (fun i c => subVal k (sub (i + 1) c)) (fun i c => subMore k (sub (i + 1) c)) part place d
+  let a := append (fun i c => subVal k (sub (i + 1) c)) (fun i c => subMore k (sub (i + 1) c) ++ gone (i + 1) c) part place d
   let s := sub 0 (absent n)
   { a with errs := a.errs ++ (subVal k s).errs, lone := a.lone ++ (subMore k s).map fun v => absent n ++ [v] }
 
@@ -868,6 +927,24 @@ def extRun (w : World) (f : Callee) (consts : Row) (s : Site) (i : Nat) (rows : 
 def tableRun (w : World) (f : Callee) (consts : Row) (ch : Choice) (s : Site) (i : Nat) (rows : List Row) : Except Err Table :=
   extRun w f consts s i ((ch.here.order i).run rows)
 
+/-- **What a subquery gives over no row at all**: nothing, except where an aggregation without keys stands above. The value of such an aggregate
+has a number of its own, like everything computed early. What an external function makes of it is not followed.
+
+意味: 読む行が 1 行も無いときに、サブクエリが返す行。キーの無い集約だけが 1 行を返す。その行から外部の処理が作るものは、ここでは追わない。 -/
+def Rel.hollow (w : World) : Rel → Choice → Site → Cells → List Cells
+  | .agg [] aggs q, ch, s, out => [((aggSpec w aggs ch s out).early 1 (q.hollow w (ch.kid 0) (s.at 0) out)).map (·.cell)]
+  | .union l r, ch, s, out => l.hollow w (ch.kid 0) (s.at 0) out ++ r.hollow w (ch.kid 1) (s.at 1) out
+  | .project es q, ch, s, out => (q.hollow w (ch.kid 0) (s.at 0) out).map (cellsOf (exprsOf w.env out es))
+  | .filter p q, ch, s, out => (q.hollow w (ch.kid 0) (s.under p.drops) out).filter fun c => (p.eval w.env out c).val.isTrue
+  | .distinct q, ch, s, out => q.hollow w (ch.kid 0) (s.at 0) out
+  | .limit _ m q, ch, s, out => m.cut (q.hollow w (ch.kid 0) (s.at 0) out)
+  | _, _, _, _ => []
+
+/-- 意味: サブクエリの行が先に落ちうるときに、その値の代わりに上の式が出会いうる値。落ちうるのは、上に条件や結合があるときと、サブクエリの中に行を落とす
+ものがあるときである。サブクエリを外部結合に直したときの、NULL で埋めた行に当たる。 -/
+def subGone (w : World) (k : SubKind) (sub : Rel) (ch : Choice) (s : Site) (out : Cells) : List Cell :=
+  if s.above || sub.dropsIn then [Den.goneCell k (sub.hollow w ch s out)] else []
+
 /-- **The meaning of a plan**: tables from `db`, choices from `ch`, `s` its place, `out` the
 row of the query outside.
 
@@ -877,10 +954,11 @@ def Rel.den (w : World) (db : Database) : Rel → Choice → Site → Cells → 
     | some t => ⟨(ch.here.order 0).run t, true, [], [], []⟩
     | none => ⟨[], false, [.unknownTable], [], []⟩
   | .values _ rows, _, _, _ => ⟨rows, true, [], [], []⟩
-  | .filter p q, ch, s, out => .filter (p.eval w.env out) ch.here.part (q.den w db (ch.kid 0) s out)
+  | .filter p q, ch, s, out => .filter (p.eval w.env out) ch.here.part (q.den w db (ch.kid 0) (s.under p.drops) out)
   | .project es q, ch, s, out => .project (exprsOf w.env out es) ch.here.part (q.den w db (ch.kid 0) (s.at 0) out)
   | .join k wl wr on l r, ch, s, out =>
-    .join k wl wr (on.eval w.env out) ch.here.part (l.den w db (ch.kid 0) (s.at 0) out) (r.den w db (ch.kid 1) (s.at 1) out)
+    .join k wl wr (on.eval w.env out) (s.above || l.drops) (s.above || r.drops) ch.here.part
+      (l.den w db (ch.kid 0) (s.left k) out) (r.den w db (ch.kid 1) (s.right k) out)
   | .agg keys aggs q, ch, s, out => .agg (exprsOf w.env out keys) (aggSpec w aggs ch s out)
       ch.here.part ch.here.place (q.den w db (ch.kid 0) (s.at 0) out)
   | .window part order f args q, ch, s, out =>
@@ -888,14 +966,15 @@ def Rel.den (w : World) (db : Database) : Rel → Choice → Site → Cells → 
       (exprsOf w.env out args) (winRun w f ch s)
       (fun j => ch.here.order (2 * j)) ch.here.early ch.here.part ch.here.place (q.den w db (ch.kid 0) (s.at 0) out)
   | .unnest e outer q, ch, s, out =>
-    .unnest (e.eval w.env out) outer ch.here.part (q.den w db (ch.kid 0) (s.at 0) out)
+    .unnest (e.eval w.env out) outer s.above ch.here.part (q.den w db (ch.kid 0) (s.at 0) out)
   | .union l r, ch, s, out => .union (l.den w db (ch.kid 0) (s.at 0) out) (r.den w db (ch.kid 1) (s.at 1) out)
   | .distinct q, ch, s, out => .distinct (ch.here.part 0) (q.den w db (ch.kid 0) (s.at 0) out)
   | .limit order n q, ch, s, out =>
     .limit (exprsOf w.env out (order.map (·.1))) (order.map (·.2)) n (ch.here.order 0) ch.here.part
       (q.den w db (ch.kid 0) (s.at 0) out)
   | .apply k n sub q, ch, s, out =>
-    .apply k n (fun i c => sub.den w db (ch.kid (i + 1)) ((s.at 1).at i) c) ch.here.part ch.here.place
+    .apply k n (fun i c => sub.den w db (ch.kid (i + 1)) ((s.at 1).at i) c)
+      (fun i c => subGone w k sub (ch.kid (i + 1)) ((s.at 1).at i) c) ch.here.part ch.here.place
       (q.den w db (ch.kid 0) (s.at 0) out)
   | .call f consts args q, ch, s, out =>
     .call (exprsOf w.env out args) (fun i r => oneValue (extRun w f consts s i [r])) ch.here.part ch.here.place
@@ -910,7 +989,7 @@ def Rel.den (w : World) (db : Database) : Rel → Choice → Site → Cells → 
 /-- **The meaning of a query** at the top of the node `node`: of its plan with every condition
 at its place. -/
 abbrev Rel.run (w : World) (db : Database) (q : Rel) (ch : Choice) (node : String := "") : Den :=
-  (q.push []).den w db ch ⟨node, []⟩ []
+  (q.push []).den w db ch (.top node) []
 
 /-- 意味: 1 回の実行の結果。成功してテーブルができるか、失敗するか。 -/
 inductive Outcome where

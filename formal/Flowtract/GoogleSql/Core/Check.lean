@@ -733,17 +733,17 @@ theorem fillR_typed {keep : Bool} {on : CellFn} {xs : List Row} {c : Cells} {us 
   · exact (cellsTyped_nulls ts).append h
   · exact (cellsTyped_absent ts).append h
 
-theorem padded_typed {k : JoinKind} {xs ys : List Cells} {ts us : List SqlType} (hx : ∀ c ∈ xs, CellsTyped c ts)
-    (hy : ∀ c ∈ ys, CellsTyped c us) : ∀ c ∈ padded k ts.length us.length xs ys, CellsTyped c (ts ++ us) := by
+theorem padded_typed {k : JoinKind} {on : CellFn} {gl gr : Bool} {l r : List Row} {xs ys : List Cells} {ts us : List SqlType} (hx : ∀ c ∈ xs, CellsTyped c ts)
+    (hy : ∀ c ∈ ys, CellsTyped c us) : ∀ c ∈ padded k ts.length us.length on gl gr l r xs ys, CellsTyped c (ts ++ us) := by
   intro c hc
   rcases List.mem_append.1 hc with hc | hc <;> split at hc
-  · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hc; exact (hx a ha).append (cellsTyped_nulls us)
+  · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hc; exact (hx a (List.mem_filter.1 ha).1).append (cellsTyped_nulls us)
   · cases hc
-  · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hc; exact (cellsTyped_nulls ts).append (hy b hb)
+  · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hc; exact (cellsTyped_nulls ts).append (hy b (List.mem_filter.1 hb).1)
   · cases hc
 
-theorem Typed.join {k : JoinKind} {on : CellFn} {part : Nat → Part} {l r : Den} {ts us : List SqlType} (hl : l.Typed ts)
-    (hr : r.Typed us) : (join k ts.length us.length on part l r).Typed (ts ++ us) := by
+theorem Typed.join {k : JoinKind} {on : CellFn} {gl gr : Bool} {part : Nat → Part} {l r : Den} {ts us : List SqlType} (hl : l.Typed ts)
+    (hr : r.Typed us) : (join k ts.length us.length on gl gr part l r).Typed (ts ++ us) := by
   have hl := hl.settle (l.ok && r.ok && (pairs l.rows r.rows).all fun x => (on (Row.full x)).ok) (part 1)
   have hr := hr.settle (l.ok && r.ok && (pairs l.rows r.rows).all fun x => (on (Row.full x)).ok) (part 2)
   refine typed_iff.2 ⟨fun x hx => ?_, fun c hc => ?_,
@@ -866,8 +866,8 @@ theorem leftRows_typed {outer : Bool} {a : Row} {ts us : List SqlType} {bs : Lis
   · obtain ⟨b, hm, rfl⟩ := List.mem_map.1 hr; exact ha.append (hb b hm)
 
 theorem Typed.unnest {env : Env} {o : Cells} {os ts : List SqlType} {t : SqlType} (ho : CellsTyped o os) {d : Den}
-    (h : d.Typed ts) {e : Expr} (he : e.type? os ts = some (.array t)) (outer : Bool) (part : Nat → Part) :
-    (unnest (e.eval env o) outer part d).Typed (ts ++ [t, .int64]) := by
+    (h : d.Typed ts) {e : Expr} (he : e.type? os ts = some (.array t)) (outer gone : Bool) (part : Nat → Part) :
+    (unnest (e.eval env o) outer gone part d).Typed (ts ++ [t, .int64]) := by
   have hs := h.settle (d.ready [e.eval env o]) (part 1)
   have hc : ∀ c, CellsTyped c ts → ∀ x ∈ unnestCells (e.eval env o) outer c, CellsTyped x (ts ++ [t, .int64]) := by
     intro c hc x hx
@@ -883,9 +883,14 @@ theorem Typed.unnest {env : Env} {o : Cells} {os ts : List SqlType} {t : SqlType
       (elems_typed (e.eval_typed env ho (cellsTyped_full.2 (hs.rows x hx)) he).val) r hr
   · obtain ⟨x, hx, hm⟩ := List.mem_flatMap.1 hm; exact hc x (hs.late x hx) c hm
   · rcases List.mem_append.1 hm with hm | hm
-    · obtain ⟨x, hx, hm⟩ := List.mem_flatMap.1 hm
-      exact hc x ((List.mem_append.1 hx).elim (hs.late x) (hs.lone x)) c hm
-    · exact hs.apart [t, .int64] c hm
+    · rcases List.mem_append.1 hm with hm | hm
+      · obtain ⟨x, hx, hm⟩ := List.mem_flatMap.1 hm
+        exact hc x ((List.mem_append.1 hx).elim (hs.late x) (hs.lone x)) c hm
+      · exact hs.apart [t, .int64] c hm
+    · split at hm
+      · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hm
+        exact (hs x hx).append (cellsTyped_nulls [t, .int64])
+      · cases hm
 
 theorem Typed.agg {env : Env} {o : Cells} {os ts ks us : List SqlType} (ho : CellsTyped o os) {d : Den} (h : d.Typed ts)
     {keys : List Expr} (hk : Expr.types? os ts keys = some ks) {aggs : AggSpec} (hl : aggs.length = us.length)
@@ -1268,6 +1273,86 @@ theorem aggTypes?_length {os ts : List SqlType} : ∀ {aggs : List AggCall} {us 
     · rename_i hr; cases h; simp [aggTypes?_length hr]
     · cases h
 
+/-- What a query gives over no row has the types of the query. -/
+theorem Rel.hollow_typed {w : World} (hw : w.Conforms D.contracts) : ∀ (q : Rel) {os ts : List SqlType}, q.type? D os = some ts →
+    ∀ (ch : Choice) (s : Site) {o : Cells}, CellsTyped o os → ∀ c ∈ q.hollow w ch s o, CellsTyped c ts
+  | .filter p q, os, ts, h, ch, s, o, ho, c, hc => by
+    simp only [Rel.type?] at h
+    split at h
+    · rename_i hq
+      split at h <;> cases h
+      exact q.hollow_typed hw hq _ _ ho c (List.mem_filter.1 hc).1
+    · cases h
+  | .project es q, os, ts, h, ch, s, o, ho, c, hc => by
+    simp only [Rel.type?] at h
+    split at h
+    · rename_i hq
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
+      exact cellsOf_typed ho (q.hollow_typed hw hq _ _ ho x hx) h
+    · cases h
+  | .agg [] aggs q, os, ts, h, ch, s, o, ho, c, hc => by
+    simp only [Rel.type?] at h
+    split at h
+    · rename_i hq
+      split at h
+      · rename_i ks us hk ha
+        cases hk
+        split at h <;> cases h
+        rw [Rel.hollow] at hc
+        cases List.mem_singleton.1 hc
+        have := (aggSpec_typed hw ho ch s ha 0 aggs.length 1).2 _ (q.hollow_typed hw hq (ch.kid 0) (s.at 0) ho)
+        simp only [Den.AggSpec.early, aggSpec, List.map_map] at this ⊢; exact this
+      · cases h
+    · cases h
+  | .distinct q, os, ts, h, ch, s, o, ho, c, hc => by
+    simp only [Rel.type?] at h
+    split at h
+    · rename_i hq
+      split at h <;> cases h
+      exact q.hollow_typed hw hq _ _ ho c hc
+    · cases h
+  | .limit order m q, os, ts, h, ch, s, o, ho, c, hc => by
+    simp only [Rel.type?] at h
+    split at h
+    · rename_i hq
+      split at h
+      · split at h <;> cases h
+        exact q.hollow_typed hw hq _ _ ho c (Span.mem_cut hc)
+      · cases h
+    · cases h
+  | .union l r, os, ts, h, ch, s, o, ho, c, hc => by
+    simp only [Rel.type?] at h
+    split at h
+    · rename_i hl hr
+      split at h <;> cases h
+      rename_i he; subst he
+      exact (List.mem_append.1 hc).elim (l.hollow_typed hw hl _ _ ho c) (r.hollow_typed hw hr _ _ ho c)
+    · cases h
+  | .agg (_ :: _) _ _, _, _, _, _, _, _, _, _, hc | .scan _, _, _, _, _, _, _, _, _, hc | .values _ _, _, _, _, _, _, _, _, _, hc
+  | .join _ _ _ _ _ _, _, _, _, _, _, _, _, _, hc | .window _ _ _ _ _, _, _, _, _, _, _, _, _, hc | .unnest _ _ _, _, _, _, _, _, _, _, _, hc
+  | .apply _ _ _ _, _, _, _, _, _, _, _, _, hc | .call _ _ _ _, _, _, _, _, _, _, _, _, hc | .rowwise _ _ _ _ _, _, _, _, _, _, _, _, _, hc
+  | .table _ _ _, _, _, _, _, _, _, _, _, hc | .recur _ _ _, _, _, _, _, _, _, _, _, hc => by simp [Rel.hollow] at hc
+
+theorem subGone_typed {w : World} (hw : w.Conforms D.contracts) {k : SubKind} {sub : Rel} {os us : List SqlType} {t : SqlType}
+    (h : sub.type? D os = some us) (hk : (k = .exists ∧ t = .bool) ∨ (k = .scalar ∧ us = [t])) {ch : Choice} {s : Site} {o : Cells}
+    (ho : CellsTyped o os) : ∀ v ∈ subGone w k sub ch s o, ∀ x, v = some x → x.HasType t := by
+  intro v hv x hx
+  unfold subGone at hv
+  split at hv
+  · have hv := List.mem_singleton.1 hv
+    subst hv
+    have hh := sub.hollow_typed hw h ch s ho
+    generalize sub.hollow w ch s o = rows at hx hh
+    rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · cases rows <;> cases hx <;> exact hasType_some.2 trivial
+    · cases rows with
+      | nil => cases hx; exact Value.null_hasType _
+      | cons c rows =>
+        have := hh c List.mem_cons_self
+        match c, this with
+        | [y], this => exact this.1 x hx
+  · cases hv
+
 /-- `Rel.den_typed` for tables of which the rows are typed only, such as the working table of a recursion. -/
 theorem Rel.den_given {D : Decls} {w : World} {db : Database} (hw : w.Conforms D.contracts) (hdb : D.Given db) : ∀ (q : Rel) {os ts : List SqlType},
     q.type? D os = some ts → ∀ (ch : Choice) (s : Site) {o : Cells}, CellsTyped o os → (q.den w db ch s o).Typed ts
@@ -1335,7 +1420,7 @@ theorem Rel.den_given {D : Decls} {w : World} {db : Database} (hw : w.Conforms D
     split at h
     · rename_i hq
       split at h <;> cases h
-      exact (q.den_given hw hdb hq _ _ ho).unnest ho ‹_› _ _
+      exact (q.den_given hw hdb hq _ _ ho).unnest ho ‹_› _ _ _
     · cases h
   | .union l r, os, ts, h, ch, s, o, ho => by
     simp only [Rel.type?] at h
@@ -1373,7 +1458,10 @@ theorem Rel.den_given {D : Decls} {w : World} {db : Database} (hw : w.Conforms D
           intro vs t hs hk
           have hsub := fun i c (hc : CellsTyped c us) => sub.den_given hw hdb hs (ch.kid (i + 1)) ((s.at 1).at i) hc
           have ha := (q.den_given hw hdb hq (ch.kid 0) (s.at 0) ho).append (fun i c hc => (hsub (i + 1) c hc).subVal hk)
-            (fun i c hc => (hsub (i + 1) c hc).subMore hk) ch.here.part ch.here.place
+            (more := fun i c => Den.subMore k (sub.den w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c) ++
+              subGone w k sub (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c)
+            (fun i c hc v hv => (List.mem_append.1 hv).elim ((hsub (i + 1) c hc).subMore hk v) (subGone_typed hw hs hk hc v))
+            ch.here.part ch.here.place
           refine Den.typed_iff.2 ⟨ha.rows, ha.late, fun c hc => ?_⟩
           rcases List.mem_append.1 hc with hc | hc
           · exact ha.lone c hc
@@ -1548,13 +1636,13 @@ def Rel.waits : Rel → Bool
 桁あふれや 0 除算が起こりうる式、合計、2 行以上になりうるスカラーサブクエリ、失敗しうる外部呼び出しだけが残る。 -/
 def Rel.Risks (D : Decls) (w : World) (db : Database) : Rel → Choice → Site → Cells → Prop
   | .scan _, _, _, _ | .values _ _, _, _, _ => True
-  | .filter p q, ch, s, out => q.Risks D w db (ch.kid 0) s out ∧ ExprsSafe w.env out [p] (q.den w db (ch.kid 0) s out).reach
+  | .filter p q, ch, s, out => q.Risks D w db (ch.kid 0) (s.under p.drops) out ∧ ExprsSafe w.env out [p] (q.den w db (ch.kid 0) (s.under p.drops) out).reach
   | .project es q, ch, s, out =>
     q.Risks D w db (ch.kid 0) (s.at 0) out ∧ ExprsSafe w.env out es (q.den w db (ch.kid 0) (s.at 0) out).reach
-  | .join _ wl wr on l r, ch, s, out =>
-    l.Risks D w db (ch.kid 0) (s.at 0) out ∧ r.Risks D w db (ch.kid 1) (s.at 1) out ∧
-      ExprsSafe w.env out [on] (Den.onCells wl wr (l.den w db (ch.kid 0) (s.at 0) out).reach
-        (r.den w db (ch.kid 1) (s.at 1) out).reach)
+  | .join k wl wr on l r, ch, s, out =>
+    l.Risks D w db (ch.kid 0) (s.left k) out ∧ r.Risks D w db (ch.kid 1) (s.right k) out ∧
+      ExprsSafe w.env out [on] (Den.onCells wl wr (l.den w db (ch.kid 0) (s.left k) out).reach
+        (r.den w db (ch.kid 1) (s.right k) out).reach)
   | .agg keys aggs q, ch, s, out =>
     let d := q.den w db (ch.kid 0) (s.at 0) out
     let fs := exprsOf w.env out (keys ++ aggs.flatMap (·.args))
@@ -1815,7 +1903,7 @@ theorem Rel.single_rows : ∀ {q : Rel} {ch : Choice} {s : Site} {out : Cells}, 
       · omega
       · simp
   | .filter p q, ch, s, out, h => by
-    have := q.single_rows (ch := ch.kid 0) (s := s) (out := out) h
+    have := q.single_rows (ch := ch.kid 0) (s := s.under p.drops) (out := out) h
     simp only [Rel.den, Den.filter, Den.settle_rows]
     refine Nat.le_trans (List.length_filter_le _ _) ?_
     split <;> simp [this]
@@ -2067,7 +2155,7 @@ theorem Rel.no_errors_given {D : Decls} {w : World} {db : Database} (hw : w.Conf
       split at h <;> cases h
       rename_i hp
       simp only [Rel.den, Den.filter, Den.settle_errs, List.append_eq_nil_iff] at hn ⊢
-      have hd := q.den_given hw hdb hq (ch.kid 0) s ho
+      have hd := q.den_given hw hdb hq (ch.kid 0) (s.under p.drops) ho
       exact ⟨q.no_errors_given hw hdb hq _ _ ho hr.1 hn.left,
         hr.2.nil ho (es := [p]) (us := [.bool]) (by simp [Expr.types?, hp]) hd hn.right⟩
     · cases h

@@ -66,15 +66,15 @@ theorem open_orders : Closure.Goal decls (fun _ => []) nodes "open_orders" (fun 
   · intro he t hp
     obtain ⟨he, hrun⟩ := Rel.table_rows (o := []) he
     let a : Args := ⟨[], (ch.here.order 0).run ((Rel.both [.int64] [.int64] (.scan "orders") (.scan "cancelled")).den
-      (E.at "open_orders") db (ch.kid 0) (Site.at ⟨"open_orders", []⟩ 0) (Row.full [])).rows⟩
+      (E.at "open_orders") db (ch.kid 0) (Site.at (.top "open_orders") 0) (Row.full [])).rows⟩
     have typed : contract.TypedArgs a := ⟨trivial, fun r hr => Den.Typed.rows (Rel.den_typed (D := decls) (hE _) hf
       (.both [.int64] [.int64] (.scan "orders") (.scan "cancelled")) (os := []) (by decide) _ _ (show CellsTyped (Row.full []) [] from trivial)) r
       (((ch.here.order 0).perm _).mem_iff.1 hr), nofun⟩
-    have hans := (hE "open_orders" contract List.mem_cons_self).permits ((Site.at ⟨"open_orders", []⟩ 1).at 0) a typed
+    have hans := (hE "open_orders" contract List.mem_cons_self).permits ((Site.at (.top "open_orders") 1).at 0) a typed
     obtain ⟨h1, h2⟩ := Rel.both_rows (D := decls) (os := []) (o := []) (hE _) hf rfl rfl (show Row.Typed [] [] from trivial) he (a := a) ((ch.here.order 0).perm _)
     have h1 := h1.trans (Rel.scan_rows ho)
     have h2 := h2.trans (Rel.scan_rows hc)
-    rw [show (E.at "open_orders").ext ((Site.at ⟨"open_orders", []⟩ 1).at 0) contract.callee a = _ from hrun] at hans
+    rw [show (E.at "open_orders").ext ((Site.at (.top "open_orders") 1).at 0) contract.callee a = _ from hrun] at hans
     obtain ⟨-, hn, hm⟩ := hans
     refine ⟨orders, cancelled, ho, hc, hp.nodup_iff.1 hn, fun r => ?_⟩
     exact hp.mem_iff.symm.trans ((hm r).trans (and_congr h1.mem_iff (not_congr h2.mem_iff)))

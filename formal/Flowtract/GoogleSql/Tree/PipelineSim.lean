@@ -66,12 +66,12 @@ theorem plan_docs {C : Core.Decls} {q : Rel} {ts : List SqlType} (hw : w.Conform
     q.DocClean w db node [] ∧ ∀ t, q.Doc w db node [] t →
       (∀ r ∈ t, r.Typed ts) ∧ ∃ w' ch, w.Varies w' ∧ (q.run w' db ch node).rows.Perm t := by
   have ht : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
-  have ha : Always w db q ⟨node, []⟩ [] := fun w' hv ch => q.clean (hv.conforms hw) hf [] hq _ ht (he w' hv) ch
-  refine ⟨docClean_of_always (s := ⟨node, []⟩) q rfl ha, fun t hd => ?_⟩
+  have ha : Always w db q (.top node) [] := fun w' hv ch => q.clean (hv.conforms hw) hf (cs := []) nofun hq _ ht (he w' hv) ch
+  refine ⟨docClean_of_always (s := (.top node)) q rfl ha, fun t hd => ?_⟩
   obtain ⟨w', ch, hv, hp⟩ := doc_run q rfl ha hd
   refine ⟨fun r hr => (q.den_typed (hv.conforms hw) hf hq ch _ (Core.cellsTyped_full.2 ht)).rows r (hp.mem_iff.2 hr), ?_⟩
-  obtain ⟨ch', m⟩ := (q.push_placed (hv.conforms hw) hf [] hq ⟨node, []⟩ ht (he w' hv)).1 ch
-  have := (Prod.mk.inj m.core).1
+  obtain ⟨ch', m⟩ := (q.push_placed (hv.conforms hw) hf (cs := []) nofun hq (.top node) ht (he w' hv)).1 ch
+  have : (q.den w' db ch (.top node) (Core.Row.full [])).rows = _ := (Prod.mk.inj m.core).1
   exact ⟨w', ch', hv, by rw [this] at hp; exact hp⟩
 
 /-! ## Worlds with the same answers -/
@@ -100,7 +100,7 @@ theorem patch_varies {n : String} (h : E.Varies E') (hw : (E.at n).Varies w) : E
 
 theorem run_local {n : String} (hd : E.env n = E'.env n) (hx : ∀ s : Site, s.node = n → E.ext s = E'.ext s) (q : Rel) (ch : Choice) :
     q.run (E.at n) db ch n = q.run (E'.at n) db ch n :=
-  Core.Rel.den_agree db _ ch (s := ⟨n, []⟩) ⟨hd, fun t ht => hx t ht.1⟩ _
+  Core.Rel.den_agree db _ ch (s := (.top n)) ⟨hd, fun t ht => hx t ht.1⟩ _
 
 /-- **The nodes that follow ask the world at their own places only.** -/
 theorem good_local {inv : Database → Prop} : ∀ (nodes : Closure) {vs : Views} {db : Database},

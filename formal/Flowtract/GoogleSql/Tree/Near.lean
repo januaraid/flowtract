@@ -104,7 +104,7 @@ theorem Rel.den_runs_near_given {D : Decls} {db : Database} (hw : w.Conforms D.c
     kid ht with ts hq
     simp only [Rel.den, Den.filter, Den.settle_ok, Den.settle_rows, Bool.and_eq_true] at h ⊢
     simp only [h.1, ↓reduceIte]
-    exact ⟨_, q.den_runs_near_given hw hx' hdb (s := s) hq ho hs h.2, okOn_of_ready (es := [p]) h.1, .refl _⟩
+    exact ⟨_, q.den_runs_near_given hw hx' hdb (s := s.under p.drops) hq ho hs h.2, okOn_of_ready (es := [p]) h.1, .refl _⟩
   | .project es q, _, _, _, s, _, ht, ho, hs, h => by
     kid ht with ts hq
     simp only [Rel.den, Den.project, Den.settle_ok, Den.settle_rows, Bool.and_eq_true] at h ⊢
@@ -135,7 +135,7 @@ theorem Rel.den_runs_near_given {D : Decls} {db : Database} (hw : w.Conforms D.c
     simp only [Rel.den, Den.join] at h ⊢
     simp only [Den.settle_rows, h, ↓reduceIte]
     simp only [Bool.and_eq_true, List.all_eq_true, Den.pairs, List.mem_flatMap, List.mem_map] at h
-    exact ⟨_, _, l.den_runs_near_given hw hx' hdb (s := s.at 0) hl ho hs h.1.1, r.den_runs_near_given hw hx' hdb (s := s.at 1) hr ho hs h.1.2, fun x hx y hy => h.2 _ ⟨x, hx, y, hy, rfl⟩, .refl _⟩
+    exact ⟨_, _, l.den_runs_near_given hw hx' hdb (s := s.left k) hl ho hs h.1.1, r.den_runs_near_given hw hx' hdb (s := s.right k) hr ho hs h.1.2, fun x hx y hy => h.2 _ ⟨x, hx, y, hy, rfl⟩, .refl _⟩
   | .agg keys aggs q, _, _, ch, s, o, ht, ho, hs, h => by
     kid ht with ts hq
     split at ht; rotate_left; · cases ht

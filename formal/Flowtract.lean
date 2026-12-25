@@ -86,6 +86,7 @@ import Flowtract.GoogleSql.Core.Cases.SalesByRegion
 import Flowtract.GoogleSql.Core.Cases.ChurnScore
 import Flowtract.GoogleSql.Core.Cases.Undeclared
 import Flowtract.GoogleSql.Core.Cases.EarlyFailures
+import Flowtract.GoogleSql.Core.Cases.MissingPartner
 import Flowtract.GoogleSql.Core.Permitted
 import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Core.Stored

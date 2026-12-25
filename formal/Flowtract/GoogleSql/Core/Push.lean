@@ -386,55 +386,103 @@ theorem Rel.push_type {D : Decls} : ∀ (q : Rel) {cs : List Expr} {os ts : List
 section
 variable {w : World} {db : Database}
 
-/-- The results of the written plan `q` and of the placed plan `p`, which applies the
+mutual
+theorem Expr.conjs_drops : ∀ e : Expr, ∀ c ∈ e.conjs, c.drops = true
+  | .conn false es, c, h => by simp only [Expr.conjs] at h; exact Expr.conjsAll_drops es c h
+  | .conn true es, c, h => by simp only [Expr.conjs, List.mem_singleton] at h; subst h; rfl
+  | .col _, c, h | .outer _, c, h | .call _ _, c, h | .safe _ _, c, h | .ite _ _ _, c, h | .ifNull _ _, c, h => by
+    simp only [Expr.conjs, List.mem_singleton] at h; subst h; rfl
+  | .lit t v, c, h => by
+    unfold Expr.conjs at h
+    split at h
+    · contradiction
+    · cases h
+    · rename_i h1 h2
+      cases List.mem_singleton.1 h
+      unfold Expr.drops Expr.conjs
+      split
+      · exact absurd ‹_› (h1 _)
+      · exact absurd ‹_› h2
+      · rfl
+theorem Expr.conjsAll_drops : ∀ es : List Expr, ∀ c ∈ Expr.conjsAll es, c.drops = true
+  | [], _, h => by cases h
+  | e :: es, c, h => by
+    simp only [Expr.conjsAll, List.mem_append] at h
+    exact h.elim (e.conjs_drops c) (Expr.conjsAll_drops es c)
+end
+
+theorem isEmpty_append {α : Type} {l r : List α} : (l ++ r).isEmpty = (l.isEmpty && r.isEmpty) := by cases l <;> rfl
+
+theorem Expr.conjsAll_empty : ∀ {es : List Expr}, (∀ e ∈ es, e.drops = true) → (Expr.conjsAll es).isEmpty = es.isEmpty
+  | [], _ => rfl
+  | e :: es, h => by
+    have := h e List.mem_cons_self
+    simp only [Expr.drops, Bool.not_eq_true'] at this
+    simp only [Expr.conjsAll, isEmpty_append, this, Bool.false_and, List.isEmpty_cons]
+
+mutual
+/-- A condition over the columns of the right side drops something if it did before. -/
+theorem Expr.drops_drop (n : Nat) : ∀ e : Expr, (e.drop n).conjs.isEmpty = e.conjs.isEmpty
+  | .conn false es => by simp only [Expr.drop, Expr.conjs]; exact Expr.dropsAll_drop n es
+  | .conn true _ | .col _ | .outer _ | .call _ _ | .safe _ _ | .ite _ _ _ | .ifNull _ _ => by simp only [Expr.drop, Expr.conjs, List.isEmpty_cons]
+  | .lit t v => by simp only [Expr.drop]
+theorem Expr.dropsAll_drop (n : Nat) : ∀ es : List Expr, (Expr.conjsAll (Expr.dropList n es)).isEmpty = (Expr.conjsAll es).isEmpty
+  | [] => rfl
+  | e :: es => by simp only [Expr.dropList, Expr.conjsAll, isEmpty_append, e.drops_drop n, Expr.dropsAll_drop n es]
+end
+
+/-- The results of the written plan `q`, at the place `s'`, and of the placed plan `p` at `s`, which applies the
 conditions `cs` in addition: `p` keeps exactly the rows of `q` on which they are TRUE. -/
-structure Matches (w : World) (db : Database) (q p : Rel) (cs : List Expr) (s : Site) (o : Row) (ch' ch : Choice) : Prop where
-  ok : (q.den w db ch' s o.full).ok = true
+structure Matches (w : World) (db : Database) (q p : Rel) (cs : List Expr) (s' s : Site) (o : Row) (ch' ch : Choice) : Prop where
+  ok : (q.den w db ch' s' o.full).ok = true
   ok' : (p.den w db ch s o.full).ok = true
   rows : (p.den w db ch s o.full).rows =
-    (q.den w db ch' s o.full).rows.filter fun r => cs.all (holdsOn w.env o.full r.full)
-  sound : ∀ r ∈ (q.den w db ch' s o.full).rows, r.full ∈ (p.den w db ch s o.full).reach ∧
+    (q.den w db ch' s' o.full).rows.filter fun r => cs.all (holdsOn w.env o.full r.full)
+  sound : ∀ r ∈ (q.den w db ch' s' o.full).rows, r.full ∈ (p.den w db ch s o.full).reach ∧
     ∀ c ∈ cs, Sound w.env o.full r.full c
 
 /-- Without a possible error in `p`, every run of the one is a run of the other. -/
-def Placed (w : World) (db : Database) (q p : Rel) (cs : List Expr) (s : Site) (o : Row) : Prop :=
+def Placed (w : World) (db : Database) (q p : Rel) (cs : List Expr) (s' s : Site) (o : Row) : Prop :=
   (∀ ch, (p.den w db ch s o.full).errs = []) →
-    (∀ ch', ∃ ch, Matches w db q p cs s o ch' ch) ∧ ∀ ch, ∃ ch', Matches w db q p cs s o ch' ch
+    (∀ ch', ∃ ch, Matches w db q p cs s' s o ch' ch) ∧ ∀ ch, ∃ ch', Matches w db q p cs s' s o ch' ch
 
-theorem Matches.of_core {q p : Rel} {s : Site} {o : Row} {ch' ch : Choice} (he : (p.den w db ch s o.full).errs = [])
-    (h : (q.den w db ch' s o.full).core = (p.den w db ch s o.full).core) : Matches w db q p [] s o ch' ch := by
+theorem Matches.of_core {q p : Rel} {s' s : Site} {o : Row} {ch' ch : Choice} (he : (p.den w db ch s o.full).errs = [])
+    (h : (q.den w db ch' s' o.full).core = (p.den w db ch s o.full).core) : Matches w db q p [] s' s o ch' ch := by
   simp only [Den.core, Prod.mk.injEq] at h
   have hk := p.den_good w db ch s o he
   exact ⟨h.2.trans hk, hk, by rw [h.1]; exact (List.filter_eq_self.2 fun _ _ => rfl).symm, fun r hr => ⟨Den.rows_reach (h.1 ▸ hr), nofun⟩⟩
 
-theorem Matches.core {q p : Rel} {s : Site} {o : Row} {ch' ch : Choice} (h : Matches w db q p [] s o ch' ch) :
-    (q.den w db ch' s o.full).core = (p.den w db ch s o.full).core := by
-  have : (p.den w db ch s o.full).rows = (q.den w db ch' s o.full).rows :=
+theorem Matches.core {q p : Rel} {s' s : Site} {o : Row} {ch' ch : Choice} (h : Matches w db q p [] s' s o ch' ch) :
+    (q.den w db ch' s' o.full).core = (p.den w db ch s o.full).core := by
+  have : (p.den w db ch s o.full).rows = (q.den w db ch' s' o.full).rows :=
     h.rows.trans (List.filter_eq_self.2 fun _ _ => rfl)
   simp only [Den.core, h.ok, h.ok', this]
 
-theorem Placed.where {q p : Rel} {s : Site} {o : Row} (h : Placed w db q p [] s o) :
-    ∀ cs, Placed w db q (.where cs p) cs s o
-  | [] => h
-  | c :: cs => by
+theorem Placed.where {q p : Rel} {s : Site} {o : Row} : ∀ {cs : List Expr}, (∀ c ∈ cs, c.drops = true) →
+    Placed w db q p [] (s.under !cs.isEmpty) (s.under !cs.isEmpty) o → Placed w db q (.where cs p) cs (s.under !cs.isEmpty) s o
+  | [], _, h => h
+  | c :: cs, hc, h => by
+    have hd : (Expr.conn false (c :: cs)).drops = !(c :: cs).isEmpty := by
+      simp only [Expr.drops, Expr.conjs, Expr.conjsAll_empty hc]
+    generalize ht : s.under (!(c :: cs).isEmpty) = t at h ⊢
     intro he
-    have hp : ∀ ch, (p.den w db ch s o.full).errs = [] := fun ch => by
+    have hp : ∀ ch, (p.den w db ch t o.full).errs = [] := fun ch => by
       have := he (.node {} fun _ => ch)
-      simp only [Rel.where, Rel.den, Den.filter, Den.settle_errs, List.append_eq_nil_iff] at this
+      simp only [Rel.where, Rel.den, hd, ht, Den.filter, Den.settle_errs, List.append_eq_nil_iff] at this
       exact this.1
-    have key : ∀ ch ch', Matches w db q p [] s o ch' (ch.kid 0) → Matches w db q (.where (c :: cs) p) (c :: cs) s o ch' ch := by
+    have key : ∀ ch ch', Matches w db q p [] t t o ch' (ch.kid 0) → Matches w db q (.where (c :: cs) p) (c :: cs) t s o ch' ch := by
       intro ch ch' m
       have h1 := he ch
-      have hrows : (p.den w db (ch.kid 0) s o.full).rows = (q.den w db ch' s o.full).rows := (Prod.mk.inj m.core).1.symm
-      simp only [Rel.where, Rel.den, Den.filter, Den.settle_errs, List.append_eq_nil_iff] at h1
-      have hs : ∀ r ∈ (p.den w db (ch.kid 0) s o.full).rows, ∀ e ∈ c :: cs, Sound w.env o.full r.full e := fun r hr =>
+      have hrows : (p.den w db (ch.kid 0) t o.full).rows = (q.den w db ch' t o.full).rows := (Prod.mk.inj m.core).1.symm
+      simp only [Rel.where, Rel.den, hd, ht, Den.filter, Den.settle_errs, List.append_eq_nil_iff] at h1
+      have hs : ∀ r ∈ (p.den w db (ch.kid 0) t o.full).rows, ∀ e ∈ c :: cs, Sound w.env o.full r.full e := fun r hr =>
         sound_of_conn (errsOn_nil.1 h1.2 _ (Den.rows_reach hr) _ (List.mem_singleton.2 rfl))
-      have hr : (p.den w db (ch.kid 0) s o.full).ready [(Expr.conn false (c :: cs)).eval w.env o.full] = true := by
+      have hr : (p.den w db (ch.kid 0) t o.full).ready [(Expr.conn false (c :: cs)).eval w.env o.full] = true := by
         simp only [Den.ready, m.ok', Bool.true_and, List.all_eq_true, rowOk, List.mem_singleton, forall_eq]
         exact fun r hr => (sound_conn (hs r hr)).1.2.1
-      refine ⟨m.ok, ?_, ?_, fun r hm => ⟨Den.filter_reach (Den.rows_reach (hrows ▸ hm)), hs r (hrows ▸ hm)⟩⟩
-      · simp only [Rel.where, Rel.den, Den.filter, Den.settle_ok, hr, m.ok', Bool.and_self]
-      · simp only [Rel.where, Rel.den, Den.filter, Den.settle_rows, hr, ↓reduceIte]
+      refine ⟨m.ok, ?_, ?_, fun r hm => ⟨Den.filter_reach (Den.rows_reach (by rw [hd, ht, hrows]; exact hm)), hs r (hrows ▸ hm)⟩⟩
+      · simp only [Rel.where, Rel.den, hd, ht, Den.filter, Den.settle_ok, hr, m.ok', Bool.and_self]
+      · simp only [Rel.where, Rel.den, hd, ht, Den.filter, Den.settle_rows, hr, ↓reduceIte]
         rw [← hrows]
         exact List.filter_congr fun r hm => (sound_conn (hs r hm)).2
     constructor
@@ -446,11 +494,11 @@ theorem Placed.where {q p : Rel} {s : Site} {o : Row} (h : Placed w db q p [] s 
       exact ⟨ch', key _ _ m⟩
 
 /-- An operator with one input. -/
-theorem Placed.unary {q p : Rel} {F : Rel → Rel} {s : Site} {o : Row} (h : Placed w db q p [] (s.at 0) o)
+theorem Placed.unary {q p : Rel} {F : Rel → Rel} {s : Site} {o : Row} (h : Placed w db q p [] (s.at 0) (s.at 0) o)
     (hin : (p, 0, s.at 0) ∈ (F p).inputs s)
     (hF : ∀ {ch ch' : Choice}, ch'.here.order = ch.here.order →
       (q.den w db (ch'.kid 0) (s.at 0) o.full).core = (p.den w db (ch.kid 0) (s.at 0) o.full).core →
-      ((F q).den w db ch' s o.full).core = ((F p).den w db ch s o.full).core) : Placed w db (F q) (F p) [] s o := by
+      ((F q).den w db ch' s o.full).core = ((F p).den w db ch s o.full).core) : Placed w db (F q) (F p) [] s s o := by
   intro he
   have hp : ∀ ch, (p.den w db ch (s.at 0) o.full).errs = [] := fun ch =>
     Classical.byContradiction fun hn => Rel.errs_input (ch := .node {} fun _ => ch) hin hn (he _)
@@ -463,15 +511,15 @@ theorem Placed.unary {q p : Rel} {F : Rel → Rel} {s : Site} {o : Row} (h : Pla
     exact ⟨.node ch.here fun _ => ch', .of_core (he _) (hF rfl m.core)⟩
 
 /-- An operator with two inputs. -/
-theorem Placed.binary {l l' r r' : Rel} {F : Rel → Rel → Rel} {s : Site} {o : Row} (hl : Placed w db l l' [] (s.at 0) o)
-    (hr : Placed w db r r' [] (s.at 1) o) (hin : (F l' r').inputs s = [(l', 0, s.at 0), (r', 1, s.at 1)])
-    (hF : ∀ {ch ch' : Choice}, (l.den w db (ch'.kid 0) (s.at 0) o.full).core = (l'.den w db (ch.kid 0) (s.at 0) o.full).core →
-      (r.den w db (ch'.kid 1) (s.at 1) o.full).core = (r'.den w db (ch.kid 1) (s.at 1) o.full).core →
-      ((F l r).den w db ch' s o.full).core = ((F l' r').den w db ch s o.full).core) : Placed w db (F l r) (F l' r') [] s o := by
+theorem Placed.binary {l l' r r' : Rel} {F : Rel → Rel → Rel} {s s₀ s₁ : Site} {o : Row} (hl : Placed w db l l' [] (s₀) (s₀) o)
+    (hr : Placed w db r r' [] (s₁) (s₁) o) (hin : (F l' r').inputs s = [(l', 0, s₀), (r', 1, s₁)])
+    (hF : ∀ {ch ch' : Choice}, (l.den w db (ch'.kid 0) (s₀) o.full).core = (l'.den w db (ch.kid 0) (s₀) o.full).core →
+      (r.den w db (ch'.kid 1) (s₁) o.full).core = (r'.den w db (ch.kid 1) (s₁) o.full).core →
+      ((F l r).den w db ch' s o.full).core = ((F l' r').den w db ch s o.full).core) : Placed w db (F l r) (F l' r') [] s s o := by
   intro he
-  have hpl : ∀ ch, (l'.den w db ch (s.at 0) o.full).errs = [] := fun ch =>
+  have hpl : ∀ ch, (l'.den w db ch (s₀) o.full).errs = [] := fun ch =>
     Classical.byContradiction fun hn => Rel.errs_input (i := 0) (ch := .node {} fun _ => ch) (by rw [hin]; simp) hn (he _)
-  have hpr : ∀ ch, (r'.den w db ch (s.at 1) o.full).errs = [] := fun ch =>
+  have hpr : ∀ ch, (r'.den w db ch (s₁) o.full).errs = [] := fun ch =>
     Classical.byContradiction fun hn => Rel.errs_input (i := 1) (ch := .node {} fun _ => ch) (by rw [hin]; simp) hn (he _)
   constructor
   · intro ch'
@@ -488,21 +536,22 @@ theorem mem_onRight {wl : Nat} {cs : List Expr} {c : Expr} (h : c ∈ cs) (h1 : 
   List.mem_map_of_mem (List.mem_filter.2 ⟨h, by simp [h1, h2]⟩)
 
 /-- The conditions of an inner join, each on the side that has its columns. -/
-theorem Placed.innerJoin {wl wr : Nat} {on : Expr} {l l' r r' : Rel} {cs : List Expr} {s : Site} {o : Row}
-    (hl : Placed w db l l' (onLeft wl (on.conjs ++ cs)) (s.at 0) o)
-    (hr : Placed w db r r' (onRight wl (on.conjs ++ cs)) (s.at 1) o)
-    (hw : ∀ ch, ∀ a ∈ (l.den w db ch (s.at 0) o.full).rows, a.length = wl) :
-    Placed w db (.join .inner wl wr on l r) (.join .inner wl wr (.conn false (onBoth wl (on.conjs ++ cs))) l' r') cs s o := by
+theorem Placed.innerJoin {wl wr : Nat} {on : Expr} {l l' r r' : Rel} {cs : List Expr} {s' s : Site} {o : Row}
+    (hs' : s'.left .inner = s.left .inner ∧ s'.right .inner = s.right .inner)
+    (hl : Placed w db l l' (onLeft wl (on.conjs ++ cs)) (s.left .inner) (s.left .inner) o)
+    (hr : Placed w db r r' (onRight wl (on.conjs ++ cs)) (s.right .inner) (s.right .inner) o)
+    (hw : ∀ ch, ∀ a ∈ (l.den w db ch (s.left .inner) o.full).rows, a.length = wl) :
+    Placed w db (.join .inner wl wr on l r) (.join .inner wl wr (.conn false (onBoth wl (on.conjs ++ cs))) l' r') cs s' s o := by
   intro he
-  have hpl : ∀ ch, (l'.den w db ch (s.at 0) o.full).errs = [] := fun ch =>
+  have hpl : ∀ ch, (l'.den w db ch (s.left .inner) o.full).errs = [] := fun ch =>
     Classical.byContradiction fun hn => Rel.errs_input (i := 0) (ch := .node {} fun _ => ch) (by simp [Rel.inputs]) hn (he _)
-  have hpr : ∀ ch, (r'.den w db ch (s.at 1) o.full).errs = [] := fun ch =>
+  have hpr : ∀ ch, (r'.den w db ch (s.right .inner) o.full).errs = [] := fun ch =>
     Classical.byContradiction fun hn => Rel.errs_input (i := 1) (ch := .node {} fun _ => ch) (by simp [Rel.inputs]) hn (he _)
-  have key : ∀ ch ch', Matches w db l l' (onLeft wl (on.conjs ++ cs)) (s.at 0) o (ch'.kid 0) (ch.kid 0) →
-      Matches w db r r' (onRight wl (on.conjs ++ cs)) (s.at 1) o (ch'.kid 1) (ch.kid 1) →
-      Matches w db (.join .inner wl wr on l r) (.join .inner wl wr (.conn false (onBoth wl (on.conjs ++ cs))) l' r') cs s o ch' ch := by
+  have key : ∀ ch ch', Matches w db l l' (onLeft wl (on.conjs ++ cs)) (s.left .inner) (s.left .inner) o (ch'.kid 0) (ch.kid 0) →
+      Matches w db r r' (onRight wl (on.conjs ++ cs)) (s.right .inner) (s.right .inner) o (ch'.kid 1) (ch.kid 1) →
+      Matches w db (.join .inner wl wr on l r) (.join .inner wl wr (.conn false (onBoth wl (on.conjs ++ cs))) l' r') cs s' s o ch' ch := by
     intro ch ch' ml mr
-    have hs : ∀ a ∈ (l.den w db (ch'.kid 0) (s.at 0) o.full).rows, ∀ b ∈ (r.den w db (ch'.kid 1) (s.at 1) o.full).rows,
+    have hs : ∀ a ∈ (l.den w db (ch'.kid 0) (s.left .inner) o.full).rows, ∀ b ∈ (r.den w db (ch'.kid 1) (s.right .inner) o.full).rows,
         (∀ e ∈ onBoth wl (on.conjs ++ cs), Sound w.env o.full (Row.full (a ++ b)) e) ∧
           ∀ e ∈ on.conjs ++ cs, Sound w.env o.full (Row.full (a ++ b)) e := by
       intro a ha b hb
@@ -525,12 +574,12 @@ theorem Placed.innerJoin {wl wr : Nat} {on : Expr} {l l' r r' : Rel} {cs : List 
           unfold Sound at this ⊢
           rw [hsplit, ← e.eval_right _ _ _ _ (by rw [hlen]; exact h2), hlen]; exact this
         · exact hboth e (List.mem_filter.2 ⟨hm, by simp [h1, h2]⟩)
-    have hon : ∀ a ∈ (l.den w db (ch'.kid 0) (s.at 0) o.full).rows, ∀ b ∈ (r.den w db (ch'.kid 1) (s.at 1) o.full).rows,
+    have hon : ∀ a ∈ (l.den w db (ch'.kid 0) (s.left .inner) o.full).rows, ∀ b ∈ (r.den w db (ch'.kid 1) (s.right .inner) o.full).rows,
         Sound w.env o.full (Row.full (a ++ b)) on ∧ holdsOn w.env o.full (Row.full (a ++ b)) on =
           on.conjs.all (holdsOn w.env o.full (Row.full (a ++ b))) := fun a ha b hb =>
       on.conjs_spec _ _ _ fun e hm => (hs a ha b hb).2 e (List.mem_append_left _ hm)
-    have hready : ((l.den w db (ch'.kid 0) (s.at 0) o.full).ok && (r.den w db (ch'.kid 1) (s.at 1) o.full).ok &&
-        (Den.pairs (l.den w db (ch'.kid 0) (s.at 0) o.full).rows (r.den w db (ch'.kid 1) (s.at 1) o.full).rows).all fun x =>
+    have hready : ((l.den w db (ch'.kid 0) (s.left .inner) o.full).ok && (r.den w db (ch'.kid 1) (s.right .inner) o.full).ok &&
+        (Den.pairs (l.den w db (ch'.kid 0) (s.left .inner) o.full).rows (r.den w db (ch'.kid 1) (s.right .inner) o.full).rows).all fun x =>
           (on.eval w.env o.full (Row.full x)).ok) = true := by
       simp only [ml.ok, mr.ok, Bool.true_and, List.all_eq_true, Den.pairs, List.mem_flatMap, List.mem_map]
       rintro x ⟨a, ha, b, hb, rfl⟩
@@ -538,8 +587,8 @@ theorem Placed.innerJoin {wl wr : Nat} {on : Expr} {l l' r r' : Rel} {cs : List 
     have hready' := Rel.den_good w db _ ch s o (he ch)
     simp only [Rel.den, Den.join] at hready'
     refine ⟨?_, Rel.den_good w db _ ch s o (he ch), ?_, ?_⟩
-    · simp only [Rel.den, Den.join]; exact hready
-    · simp only [Rel.den, Den.join, Den.settle_rows, hready, hready', ↓reduceIte, JoinKind.outerLeft, JoinKind.outerRight,
+    · simp only [Rel.den, Den.join, hs'.1, hs'.2]; exact hready
+    · simp only [Rel.den, Den.join, hs'.1, hs'.2, Den.settle_rows, hready, hready', ↓reduceIte, JoinKind.outerLeft, JoinKind.outerRight,
         Den.leftRows, Bool.and_false, Bool.false_eq_true, List.append_nil, Den.matched]
       rw [ml.rows, mr.rows]
       refine filter_pairs fun a ha b hb => ?_
@@ -561,7 +610,7 @@ theorem Placed.innerJoin {wl wr : Nat} {on : Expr} {l l' r r' : Rel} {cs : List 
         unfold holdsOn
         rw [hsplit, ← e.eval_right _ _ _ _ (by rw [hlen]; exact this.2), hlen]; rfl
     · intro x hx
-      simp only [Rel.den, Den.join, Den.settle_rows, hready, ↓reduceIte, JoinKind.outerLeft, JoinKind.outerRight,
+      simp only [Rel.den, Den.join, hs'.1, hs'.2, Den.settle_rows, hready, ↓reduceIte, JoinKind.outerLeft, JoinKind.outerRight,
         Den.leftRows, Bool.and_false, Bool.false_eq_true, List.append_nil, Den.matched, List.mem_flatMap, List.mem_map] at hx
       obtain ⟨a, ha, b, hb, rfl⟩ := hx
       refine ⟨Den.lone_reach ?_, fun e hm => (hs a ha b (List.mem_filter.1 hb).1).2 e (List.mem_append_right _ hm)⟩
@@ -580,19 +629,19 @@ theorem Placed.innerJoin {wl wr : Nat} {on : Expr} {l l' r r' : Rel} {cs : List 
     exact ⟨.node ch.here fun i => if i = 0 then a else b, key _ _ m m'⟩
 
 /-- A condition at its written place. -/
-theorem Placed.filter {q p : Rel} {e : Expr} {cs : List Expr} {s : Site} {o : Row}
-    (h : Placed w db q p (e.conjs ++ cs) s o) : Placed w db (.filter e q) p cs s o := by
+theorem Placed.filter {q p : Rel} {e : Expr} {cs : List Expr} {s' s : Site} {o : Row}
+    (h : Placed w db q p (e.conjs ++ cs) (s'.under e.drops) s o) : Placed w db (.filter e q) p cs s' s o := by
   intro he
-  have key : ∀ ch ch', Matches w db q p (e.conjs ++ cs) s o (ch'.kid 0) ch → Matches w db (.filter e q) p cs s o ch' ch := by
+  have key : ∀ ch ch', Matches w db q p (e.conjs ++ cs) (s'.under e.drops) s o (ch'.kid 0) ch → Matches w db (.filter e q) p cs s' s o ch' ch := by
     intro ch ch' m
-    have hs : ∀ r ∈ (q.den w db (ch'.kid 0) s o.full).rows, Sound w.env o.full r.full e ∧
+    have hs : ∀ r ∈ (q.den w db (ch'.kid 0) (s'.under e.drops) o.full).rows, Sound w.env o.full r.full e ∧
         holdsOn w.env o.full r.full e = e.conjs.all (holdsOn w.env o.full r.full) := fun r hr =>
       e.conjs_spec _ _ _ fun x hx => (m.sound r hr).2 x (List.mem_append_left _ hx)
-    have hr : (q.den w db (ch'.kid 0) s o.full).ready [e.eval w.env o.full] = true := by
+    have hr : (q.den w db (ch'.kid 0) (s'.under e.drops) o.full).ready [e.eval w.env o.full] = true := by
       simp only [Den.ready, m.ok, Bool.true_and, List.all_eq_true, rowOk, List.mem_singleton, forall_eq]
       exact fun r hr => (hs r hr).1.2.1
-    have hrows : ((Rel.filter e q).den w db ch' s o.full).rows =
-        (q.den w db (ch'.kid 0) s o.full).rows.filter fun r => holdsOn w.env o.full r.full e := by
+    have hrows : ((Rel.filter e q).den w db ch' s' o.full).rows =
+        (q.den w db (ch'.kid 0) (s'.under e.drops) o.full).rows.filter fun r => holdsOn w.env o.full r.full e := by
       simp only [Rel.den, Den.filter, Den.settle_rows, hr, ↓reduceIte]; rfl
     refine ⟨?_, m.ok', ?_, fun r hm => ?_⟩
     · simp only [Rel.den, Den.filter, Den.settle_ok, hr, m.ok, Bool.and_self]
@@ -636,9 +685,9 @@ theorem subVal_errs {k : SubKind} {d : Den} (h : (Den.subVal k d).errs = []) : d
 
 /-- A subquery per row. -/
 theorem Placed.apply {k : SubKind} {n : Nat} {sub sub' q p : Rel} {s : Site} {o : Row}
-    (h : Placed w db q p [] (s.at 0) o)
-    (hsub : ∀ ch, ∀ r ∈ (p.den w db ch (s.at 0) o.full).rows, ∀ s', Placed w db sub sub' [] s' r) :
-    Placed w db (.apply k n sub q) (.apply k n sub' p) [] s o := by
+    (h : Placed w db q p [] (s.at 0) (s.at 0) o)
+    (hsub : ∀ ch, ∀ r ∈ (p.den w db ch (s.at 0) o.full).rows, ∀ s', Placed w db sub sub' [] s' s' r) :
+    Placed w db (.apply k n sub q) (.apply k n sub' p) [] s s o := by
   intro he
   have hp : ∀ ch, (p.den w db ch (s.at 0) o.full).errs = [] := fun ch =>
     Classical.byContradiction fun hn => Rel.errs_input (i := 0) (ch := .node {} fun _ => ch) (by simp [Rel.inputs]) hn (he _)
@@ -765,11 +814,11 @@ theorem Den.rounds_match {α : Type} {d : Bool} {S S' : Nat → α → List Row 
       exact ⟨fun j => if j = i then c' else g' j, hg⟩
 
 /-- A recursion of which the base and the iterations are placed. -/
-theorem Placed.recur {d : Bool} {b b' st st' : Rel} {ts : List SqlType} {s : Site} {o : Row} (hb : Placed w db b b' [] (s.at 0) o)
+theorem Placed.recur {d : Bool} {b b' st st' : Rel} {ts : List SqlType} {s : Site} {o : Row} (hb : Placed w db b b' [] (s.at 0) (s.at 0) o)
     (hbt : ∀ ch, ∀ r ∈ (b.den w db ch (s.at 0) o.full).rows, r.Typed ts)
-    (hst : ∀ t : Table, (∀ r ∈ t, r.Typed ts) → ∀ s', Placed w (db.set workName t) st st' [] s' o)
+    (hst : ∀ t : Table, (∀ r ∈ t, r.Typed ts) → ∀ s', Placed w (db.set workName t) st st' [] s' s' o)
     (htt : ∀ t : Table, (∀ r ∈ t, r.Typed ts) → ∀ ch s', ∀ r ∈ (st.den w (db.set workName t) ch s' o.full).rows, r.Typed ts) :
-    Placed w db (.recur d b st) (.recur d b' st') [] s o := by
+    Placed w db (.recur d b st) (.recur d b' st') [] s s o := by
   intro he
   have hp : ∀ ch, (b'.den w db ch (s.at 0) o.full).errs = [] := fun ch =>
     Classical.byContradiction fun hn => Rel.errs_input (i := 0) (ch := .node {} fun _ => ch) (by simp [Rel.inputs]) hn (he _)
@@ -811,24 +860,28 @@ theorem Placed.recur {d : Bool} {b b' st st' : Rel} {ts : List SqlType} {s : Sit
     exact ⟨.node {} fun j => match j with | 0 => c' | j + 1 => g' j, .of_core (he _) (by rw [Rel.den, Rel.den]; exact hg)⟩
 
 /-- `Rel.push_placed` for tables of which the rows are typed only, such as the working table of a recursion. -/
-theorem Rel.push_placed_given {D : Decls} {w : World} {db : Database} (hw : w.Conforms D.contracts) (hdb : D.Given db) : ∀ (q : Rel) (cs : List Expr)
-    {os ts : List SqlType}, q.type? D os = some ts → ∀ (s : Site) {o : Row}, o.Typed os → Placed w db q (q.push cs) cs s o
-  | .scan _, cs, _, _, _, _, _, _ => by
-    unfold Rel.push; exact Placed.where (fun he => ⟨fun c => ⟨c, .of_core (he _) rfl⟩, fun c => ⟨c, .of_core (he _) rfl⟩⟩) cs
-  | .values _ _, cs, _, _, _, _, _, _ => by
-    unfold Rel.push; exact Placed.where (fun he => ⟨fun c => ⟨c, .of_core (he _) rfl⟩, fun c => ⟨c, .of_core (he _) rfl⟩⟩) cs
-  | .filter p q, cs, os, ts, h, s, o, ho => by
-    simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
-    unfold Rel.push; exact Placed.filter (q.push_placed_given hw hdb _ ‹_› s ho)
-  | .project es q, cs, os, ts, h, s, o, ho => by
+theorem Rel.push_placed_given {D : Decls} {w : World} {db : Database} (hw : w.Conforms D.contracts) (hdb : D.Given db) : ∀ (q : Rel)
+    {cs : List Expr}, (∀ c ∈ cs, c.drops = true) → ∀ {os ts : List SqlType}, q.type? D os = some ts → ∀ (s : Site) {o : Row}, o.Typed os →
+    Placed w db q (q.push cs) cs (s.under !cs.isEmpty) s o
+  | .scan _, cs, hc, _, _, _, _, _, _ => by
+    unfold Rel.push; exact Placed.where hc (fun he => ⟨fun c => ⟨c, .of_core (he _) rfl⟩, fun c => ⟨c, .of_core (he _) rfl⟩⟩)
+  | .values _ _, cs, hc, _, _, _, _, _, _ => by
+    unfold Rel.push; exact Placed.where hc (fun he => ⟨fun c => ⟨c, .of_core (he _) rfl⟩, fun c => ⟨c, .of_core (he _) rfl⟩⟩)
+  | .filter p q, cs, hc, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push
-    refine Placed.where (Placed.unary (F := .project es) (q.push_placed_given hw hdb _ ‹_› _ ho) (by simp [Rel.inputs]) ?_) cs
+    have := q.push_placed_given hw hdb (cs := p.conjs ++ cs) (fun c h => (List.mem_append.1 h).elim (p.conjs_drops c) (hc c)) ‹_› s ho
+    refine Placed.filter ?_
+    rwa [isEmpty_append, Bool.not_and, ← Expr.drops, ← Site.under_under] at this
+  | .project es q, cs, hc, os, ts, h, s, o, ho => by
+    simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
+    unfold Rel.push
+    refine Placed.where hc (Placed.unary (F := .project es) (q.push_placed_given hw hdb (cs := []) nofun ‹_› _ ho) (by simp [Rel.inputs]) ?_)
     intro ch ch' _ ih
     have hs := fun b => Den.settle_core (b := b) (p := ch'.here.part 1) (p' := ch.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.project, Den.ready_core ih, (hs _).1, (hs _).2]
-  | .join k wl wr on l r, cs, os, ts, h, s, o, ho => by
+  | .join k wl wr on l r, cs, hd, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     rename_i us vs hl hr
     split at h; rotate_left; · contradiction
@@ -836,67 +889,74 @@ theorem Rel.push_placed_given {D : Decls} {w : World} {db : Database} (hw : w.Co
     cases k with
     | inner =>
       unfold Rel.push
-      refine Placed.innerJoin (l.push_placed_given hw hdb _ hl _ ho) (r.push_placed_given hw hdb _ hr _ ho) fun ch a ha => ?_
+      have hall : ∀ c ∈ on.conjs ++ cs, c.drops = true := fun c h => (List.mem_append.1 h).elim (on.conjs_drops c) (hd c)
+      have h1 := l.push_placed_given hw hdb (cs := onLeft wl (on.conjs ++ cs)) (fun c h => hall c (List.mem_filter.1 h).1) hl (s.left .inner) ho
+      have h2 := r.push_placed_given hw hdb (cs := onRight wl (on.conjs ++ cs)) (fun c h => by
+        obtain ⟨c, h', rfl⟩ := List.mem_map.1 h
+        have := hall c (List.mem_filter.1 h').1
+        unfold Expr.drops at this ⊢; rw [c.drops_drop]; exact this) hr (s.right .inner) ho
+      rw [Site.under_of_above (by rfl)] at h1 h2
+      refine Placed.innerJoin ⟨rfl, rfl⟩ h1 h2 fun ch a ha => ?_
       have := (cellsTyped_full.2 ((l.den_given hw hdb hl ch _ (cellsTyped_full.2 ho)).rows a ha)).length
       simpa [Row.full, hc.1] using this
     | left | full =>
       unfold Rel.push
-      refine Placed.where (Placed.binary (F := .join _ wl wr on) (l.push_placed_given hw hdb _ hl _ ho) (r.push_placed_given hw hdb _ hr _ ho)
-        rfl ?_) cs
+      refine Placed.where hd (Placed.binary (F := .join _ wl wr on) (l.push_placed_given hw hdb (cs := []) nofun hl _ ho) (r.push_placed_given hw hdb (cs := []) nofun hr _ ho)
+        rfl ?_)
       intro ch ch' il ir
       simp only [Den.core, Prod.mk.injEq] at il ir
       simp only [Den.core, Rel.den, Den.join, Den.settle_rows, il.1, il.2, ir.1, ir.2]
-  | .agg keys aggs q, cs, os, ts, h, s, o, ho => by
+  | .agg keys aggs q, cs, hc, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push
-    refine Placed.where (Placed.unary (F := .agg keys aggs) (q.push_placed_given hw hdb _ ‹_› _ ho) (by simp [Rel.inputs]) ?_) cs
+    refine Placed.where hc (Placed.unary (F := .agg keys aggs) (q.push_placed_given hw hdb (cs := []) nofun ‹_› _ ho) (by simp [Rel.inputs]) ?_)
     intro ch ch' e ih
     have hs := fun b => Den.settle_core (b := b) (p := ch'.here.part 1) (p' := ch.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
-    have ha : aggSpec w aggs ch' s o.full = aggSpec w aggs ch s o.full := by unfold aggSpec; rw [e]
+    have ha : ∀ s, aggSpec w aggs ch' s o.full = aggSpec w aggs ch s o.full := fun s => by unfold aggSpec; rw [e]
     simp only [Den.core, Rel.den, Den.agg, ha, Den.ready_core ih, (hs _).1, (hs _).2]
-  | .window part order f args q, cs, os, ts, h, s, o, ho => by
+  | .window part order f args q, cs, hc, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push
-    refine Placed.where (Placed.unary (F := .window part order f args) (q.push_placed_given hw hdb _ ‹_› _ ho) (by simp [Rel.inputs]) ?_) cs
+    refine Placed.where hc (Placed.unary (F := .window part order f args) (q.push_placed_given hw hdb (cs := []) nofun ‹_› _ ho) (by simp [Rel.inputs]) ?_)
     intro ch ch' e ih
     have hs := fun b => Den.settle_core (b := b) (p := ch'.here.part 1) (p' := ch.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
-    have hw' : winRun w f ch' s = winRun w f ch s := by unfold winRun; rw [e]
+    have hw' : ∀ s, winRun w f ch' s = winRun w f ch s := fun s => by unfold winRun; rw [e]
     simp only [Den.core, Rel.den, Den.window, hw', e, Den.ready_core ih, (hs _).1, (hs _).2]
-  | .unnest e outer q, cs, os, ts, h, s, o, ho => by
+  | .unnest e outer q, cs, hc, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push
-    refine Placed.where (Placed.unary (F := .unnest e outer) (q.push_placed_given hw hdb _ ‹_› _ ho) (by simp [Rel.inputs]) ?_) cs
+    refine Placed.where hc (Placed.unary (F := .unnest e outer) (q.push_placed_given hw hdb (cs := []) nofun ‹_› _ ho) (by simp [Rel.inputs]) ?_)
     intro ch ch' _ ih
     have hs := fun b => Den.settle_core (b := b) (p := ch'.here.part 1) (p' := ch.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.unnest, Den.ready_core ih, (hs _).1, (hs _).2]
-  | .union l r, cs, os, ts, h, s, o, ho => by
+  | .union l r, cs, hc, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     rename_i us vs hl hr
     unfold Rel.push
-    refine Placed.where (Placed.binary (F := .union) (l.push_placed_given hw hdb _ hl _ ho) (r.push_placed_given hw hdb _ hr _ ho)
-      rfl ?_) cs
+    refine Placed.where hc (Placed.binary (F := .union) (l.push_placed_given hw hdb (cs := []) nofun hl _ ho) (r.push_placed_given hw hdb (cs := []) nofun hr _ ho)
+      rfl ?_)
     intro ch ch' il ir
     simp only [Den.core, Prod.mk.injEq] at il ir
     simp only [Den.core, Rel.den, Den.union, il.1, il.2, ir.1, ir.2]
-  | .distinct q, cs, os, ts, h, s, o, ho => by
+  | .distinct q, cs, hc, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push
-    refine Placed.where (Placed.unary (F := .distinct) (q.push_placed_given hw hdb _ ‹_› _ ho) (by simp [Rel.inputs]) ?_) cs
+    refine Placed.where hc (Placed.unary (F := .distinct) (q.push_placed_given hw hdb (cs := []) nofun ‹_› _ ho) (by simp [Rel.inputs]) ?_)
     intro ch ch' _ ih
     simp only [Den.core, Prod.mk.injEq] at ih
     simp only [Den.core, Rel.den, Den.distinct, ih.1, ih.2]
-  | .limit order n q, cs, os, ts, h, s, o, ho => by
+  | .limit order n q, cs, hc, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push
-    refine Placed.where (Placed.unary (F := .limit order n) (q.push_placed_given hw hdb _ ‹_› _ ho) (by simp [Rel.inputs]) ?_) cs
+    refine Placed.where hc (Placed.unary (F := .limit order n) (q.push_placed_given hw hdb (cs := []) nofun ‹_› _ ho) (by simp [Rel.inputs]) ?_)
     intro ch ch' e ih
     have hs := fun b => Den.settle_core (b := b) (p := ch'.here.part 1) (p' := ch.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.limit, e, Den.ready_core ih, (hs _).1, (hs _).2]
-  | .apply k n sub q, cs, os, ts, h, s, o, ho => by
+  | .apply k n sub q, cs, hc, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     rename_i us hq
     split at h; rotate_left; · contradiction
@@ -906,46 +966,46 @@ theorem Rel.push_placed_given {D : Decls} {w : World} {db : Database} (hw : w.Co
       · exact ⟨_, ‹_›⟩
       · contradiction
     unfold Rel.push
-    have ih := q.push_placed_given hw hdb [] hq (s.at 0) ho
-    refine Placed.where (fun he => Placed.apply ih (fun ch r hr s' => sub.push_placed_given hw hdb [] hv s' ?_) he) cs
-    have hp : ∀ ch, ((q.push []).den w db ch (s.at 0) o.full).errs = [] := fun ch =>
+    have ih : Placed w db q (q.push []) [] ((s.under !cs.isEmpty).at 0) ((s.under !cs.isEmpty).at 0) o := q.push_placed_given hw hdb (cs := []) nofun hq ((s.under !cs.isEmpty).at 0) ho
+    refine Placed.where hc (fun he => Placed.apply ih (fun ch r hr s' => sub.push_placed_given hw hdb (cs := []) nofun hv s' ?_) he)
+    have hp : ∀ ch, ((q.push []).den w db ch ((s.under !cs.isEmpty).at 0) o.full).errs = [] := fun ch =>
       Classical.byContradiction fun hn => Rel.errs_input (i := 0) (ch := .node {} fun _ => ch) (by simp [Rel.inputs]) hn (he _)
     obtain ⟨ch', m⟩ := (ih hp).2 ch
-    have ht := (q.den_given hw hdb hq ch' (s.at 0) (cellsTyped_full.2 ho)).rows
+    have ht := (q.den_given hw hdb hq ch' ((s.under !cs.isEmpty).at 0) (cellsTyped_full.2 ho)).rows
     rw [(Prod.mk.inj m.core).1] at ht
     exact ht r hr
-  | .call f consts args q, cs, os, ts, h, s, o, ho => by
+  | .call f consts args q, cs, hc, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push
-    refine Placed.where (Placed.unary (F := .call f consts args) (q.push_placed_given hw hdb _ ‹_› _ ho) (by simp [Rel.inputs]) ?_) cs
+    refine Placed.where hc (Placed.unary (F := .call f consts args) (q.push_placed_given hw hdb (cs := []) nofun ‹_› _ ho) (by simp [Rel.inputs]) ?_)
     intro ch ch' _ ih
     unfold Rel.den
-    have e := append_core_on (one := callAt w f consts (exprsOf w.env o.full args) s)
-      (one' := callAt w f consts (exprsOf w.env o.full args) s) (more := fun _ _ => []) (more' := fun _ _ => [])
+    have e := append_core_on (one := callAt w f consts (exprsOf w.env o.full args) (s.under !cs.isEmpty))
+      (one' := callAt w f consts (exprsOf w.env o.full args) (s.under !cs.isEmpty)) (more := fun _ _ => []) (more' := fun _ _ => [])
       (part := ch'.here.part) (part' := ch.here.part) (place := id) (place' := id) ih fun _ _ => ⟨rfl, rfl⟩
     exact e
-  | .rowwise f consts is n q, cs, os, ts, h, s, o, ho => by
+  | .rowwise f consts is n q, cs, hc, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push
-    refine Placed.where (Placed.unary (F := .rowwise f consts is n) (q.push_placed_given hw hdb _ ‹_› _ ho) (by simp [Rel.inputs]) ?_) cs
+    refine Placed.where hc (Placed.unary (F := .rowwise f consts is n) (q.push_placed_given hw hdb (cs := []) nofun ‹_› _ ho) (by simp [Rel.inputs]) ?_)
     intro ch ch' _ ih
     simp only [Den.core, Prod.mk.injEq] at ih
     simp only [Den.core, Rel.den, Den.rowwise, ih.1, ih.2]
-  | .table f consts q, cs, os, ts, h, s, o, ho => by
+  | .table f consts q, cs, hc, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push
-    refine Placed.where (Placed.unary (F := .table f consts) (q.push_placed_given hw hdb _ ‹_› _ ho) (by simp [Rel.inputs]) ?_) cs
+    refine Placed.where hc (Placed.unary (F := .table f consts) (q.push_placed_given hw hdb (cs := []) nofun ‹_› _ ho) (by simp [Rel.inputs]) ?_)
     intro ch ch' e ih
     simp only [Den.core, Prod.mk.injEq] at ih
-    have ha : tableRun w f consts ch' s = tableRun w f consts ch s := by unfold tableRun; rw [e]
+    have ha : ∀ s, tableRun w f consts ch' s = tableRun w f consts ch s := fun s => by unfold tableRun; rw [e]
     simp only [Den.core, Rel.den, Den.table, ha, ih.1, ih.2]
-  | .recur d b st, cs, os, ts, h, s, o, ho => by
+  | .recur d b st, cs, hc, os, ts, h, s, o, ho => by
     obtain ⟨hb, hs, -⟩ := Rel.type?_recur h
     have ho' := cellsTyped_full.2 ho
     unfold Rel.push
-    exact Placed.where (Placed.recur (ts := ts) (b.push_placed_given hw hdb [] hb _ ho) (fun ch => (b.den_given hw hdb hb ch _ ho').rows)
-      (fun t ht s' => st.push_placed_given (D := D.set workName ts) hw (hdb.set ht) [] hs s' ho)
-      fun t ht ch s' => (st.den_given (D := D.set workName ts) hw (hdb.set ht) hs ch s' ho').rows) cs
+    exact Placed.where hc (Placed.recur (ts := ts) (b.push_placed_given hw hdb (cs := []) nofun hb _ ho) (fun ch => (b.den_given hw hdb hb ch _ ho').rows)
+      (fun t ht s' => st.push_placed_given (D := D.set workName ts) hw (hdb.set ht) (cs := []) nofun hs s' ho)
+      fun t ht ch s' => (st.den_given (D := D.set workName ts) hw (hdb.set ht) hs ch s' ho').rows)
 
 /-- **Placing the conditions keeps the documented rows.** `q` is the query as it is written,
 with every condition where it stands; `q.push cs` is the plan the core computes. If no error
@@ -953,9 +1013,9 @@ is possible in the plan, both have the same runs: whatever the engine chooses, t
 query succeeds, and the plan keeps exactly its rows on which `cs` are TRUE.
 
 意味: 条件を置き直した実行計画と、書かれたとおりの問い合わせは、起こりうるエラーが無ければ、同じ行を返す。 -/
-theorem Rel.push_placed {D : Decls} (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q : Rel) (cs : List Expr)
-    {os ts : List SqlType}, q.type? D os = some ts → ∀ (s : Site) {o : Row}, o.Typed os → Placed w db q (q.push cs) cs s o := by
-  intro q cs os ts h s o ho; exact q.push_placed_given hw hdb.given cs h s ho
+theorem Rel.push_placed {D : Decls} (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q : Rel)
+    {cs : List Expr}, (∀ c ∈ cs, c.drops = true) → ∀ {os ts : List SqlType}, q.type? D os = some ts → ∀ (s : Site) {o : Row}, o.Typed os →
+    Placed w db q (q.push cs) cs (s.under !cs.isEmpty) s o := fun q _ hc _ _ h s _ ho => q.push_placed_given hw hdb.given hc h s ho
 
 /-- **An established verification speaks about the query as written**: with every condition
 where the author wrote it, and whatever order the engine takes the rows in, the query
@@ -964,10 +1024,10 @@ succeeds and its rows satisfy the statement.
 **検証が成立すれば、書かれたとおりの問い合わせ（条件を置き直さないもの）も成功し、その行は要求を満たす。** -/
 theorem Holds.documented {D : Decls} (hw : w.Conforms D.contracts) (hdb : D.Fits db) {q : Rel} {ts : List SqlType}
     (hq : q.type? D [] = some ts) {post : Table → Prop} {node : String} (h : Holds w q db post node) (ch : Choice) :
-    (q.den w db ch ⟨node, []⟩ []).ok = true ∧ ∀ t, (q.den w db ch ⟨node, []⟩ []).rows.Perm t → post t := by
+    (q.den w db ch (.top node) []).ok = true ∧ ∀ t, (q.den w db ch (.top node) []).rows.Perm t → post t := by
   have he : ∀ ch, (q.run w db ch node).errs = [] := fun ch =>
     Classical.byContradiction fun he => h.noFailure ⟨ch, he⟩
-  obtain ⟨ch', m⟩ := (q.push_placed hw hdb [] hq ⟨node, []⟩ (o := []) trivial he).1 ch
+  obtain ⟨ch', m⟩ := (q.push_placed hw hdb (cs := []) nofun hq (.top node) (o := []) trivial he).1 ch
   have hc := m.core
   simp only [Den.core, Prod.mk.injEq] at hc
   exact ⟨m.ok, fun t ht => h.post t ⟨ch', m.ok', hc.1 ▸ ht⟩⟩

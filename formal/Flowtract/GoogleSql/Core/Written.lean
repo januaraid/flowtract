@@ -28,7 +28,7 @@ theorem Rel.answer_deliver {q : Rel} {cols : List SqlType} {w : World} {db : Dat
 
 /-- 意味: 書かれたとおりの位置に条件を置いて評価した、文の結果。 -/
 def Rel.writtenAnswer (cols : List SqlType) (w : World) (db : Database) (ch : Choice) (node : String) (q : Rel) : Run :=
-  (q.den w db ch ⟨node, []⟩ []).deliver cols
+  (q.den w db ch (.top node) []).deliver cols
 
 /-- 意味: 問い合わせの式の中に、式とは別に計算される部分（副問い合わせか、行ごとの外部の処理）があること。そのような部分は、それを囲む
 IF などが必要としない行でも計算される。
@@ -70,12 +70,12 @@ def Rel.partsDone (w : World) (db : Database) : Rel → Choice → Site → Cell
   | .call f cs args q, ch, s, out => q.partsDone w db (ch.kid 0) (s.at 0) out &&
       (!q.beforePart w db (ch.kid 0) (s.at 0) out || ((Rel.call f cs args q).den w db ch s out).ok)
   | .scan _, _, _, _ | .values .., _, _, _ => true
-  | .filter _ q, ch, s, out => q.partsDone w db (ch.kid 0) s out
+  | .filter p q, ch, s, out => q.partsDone w db (ch.kid 0) (s.under p.drops) out
   | .project _ q, ch, s, out | .agg _ _ q, ch, s, out | .window _ _ _ _ q, ch, s, out | .unnest _ _ q, ch, s, out
   | .distinct q, ch, s, out | .limit _ _ q, ch, s, out | .rowwise _ _ _ _ q, ch, s, out | .table _ _ q, ch, s, out =>
     q.partsDone w db (ch.kid 0) (s.at 0) out
-  | .join _ _ _ _ l r, ch, s, out | .union l r, ch, s, out =>
-    l.partsDone w db (ch.kid 0) (s.at 0) out && r.partsDone w db (ch.kid 1) (s.at 1) out
+  | .join k _ _ _ l r, ch, s, out => l.partsDone w db (ch.kid 0) (s.left k) out && r.partsDone w db (ch.kid 1) (s.right k) out
+  | .union l r, ch, s, out => l.partsDone w db (ch.kid 0) (s.at 0) out && r.partsDone w db (ch.kid 1) (s.at 1) out
   | .recur d b st, ch, s, out => b.partsDone w db (ch.kid 0) (s.at 0) out &&
       (!st.apart || !(b.den w db (ch.kid 0) (s.at 0) out).ok || ((Rel.recur d b st).den w db ch s out).ok)
 
@@ -143,7 +143,7 @@ def partsDoneNodes (E : RunWorld) : Views → Closure → (Nat → Step) → Dat
   | _, [], _, _ => true
   | vs, (n, .view q _) :: rest, st, db => partsDoneNodes E ((n, vs.plan q) :: vs) rest (fun i => st (i + 1)) db
   | vs, (n, .table q cols) :: rest, st, db =>
-    (!(vs.plan q).apart || (vs.plan q).partsDone (E.at n) db (st 0).choice ⟨n, []⟩ []) &&
+    (!(vs.plan q).apart || (vs.plan q).partsDone (E.at n) db (st 0).choice (.top n) []) &&
       let d := (vs.plan q).writtenAnswer cols (E.at n) db (st 0).choice n
       if d.ok then partsDoneNodes E vs rest (fun i => st (i + 1)) (db.set n ((st 0).stored.run d.rows)) else true
 
@@ -155,7 +155,7 @@ fails where the query itself, in its order, computes a value.
 def partsDone (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Step) (db : Database) : Bool :=
   if nodes.all (·.2.isView) then
     match (views [] nodes).lookup target with
-    | some q => !q.apart || q.partsDone (E.at target) db (st 0).choice ⟨target, []⟩ []
+    | some q => !q.apart || q.partsDone (E.at target) db (st 0).choice (.top target) []
     | none => true
   else partsDoneNodes E [] nodes st db
 

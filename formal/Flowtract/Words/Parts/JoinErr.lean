@@ -1,5 +1,6 @@
 import Flowtract.Words.Trees
 import Flowtract.GoogleSql.Core.Early
+import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Tree.Sem
 
 /-! # Flowtract.Words.Parts.JoinErr — words for the rows an expression may meet, and for what HAVING MAX reads on the way -/
@@ -13,9 +14,25 @@ reading_phrase jeCombine (xs : Nat → Option Cells) (q : Rel) : "入力ごと�
   note "結合では、両側の行を並べたもの。行がまだ無い側の列は、まだ無い。条件が成り立つかどうかは問わない。" := q.combine xs
 reading_phrase jePasses (e : Env) (o : Cells) (xs : Nat → Option Cells) (q : Rel) :
     "環境{e}と外側の行{o}のもとで、入力ごとの行{xs}から{q}が上の式に渡しうる行"
-  note "外部結合が残す側の行は、もう一方の側の列を NULL で埋めた行としても渡される。演算自身の計算の結果の列は、まだ無い。" := q.passes e o xs
-reading_phrase jePadded (k : JoinKind) (l r : Nat) (xs ys : List Cells) : "結合の種類{k}が残す側の行を、もう一方の側の列を NULL で埋めて並べたもの（左の行：{xs}、左の列の数：{l}、右の行：{ys}、右の列の数：{r}）"
-  := Den.padded k l r xs ys
+  note "演算自身の計算の結果の列は、まだ無い。外部結合が NULL で埋めた行と、配列の要素の行は、含まない。" := q.passes e o xs
+reading_phrase jeNonePasses (on : CellFn) (c : Cells) (cs : List Cells) : "行{cs}のどの上でも、条件{on}に値があり、TRUE でない（条件が読む列は、行{c}にそろっている）"
+  := NonePasses on c cs
+reading_phrase jeUnpaired (on : CellFn) (rows : List Row) (a c : Cells) (cs : List Cells) :
+    "結果{rows}の側の行{a}には、条件{on}を満たす相手が、組{cs}の中に無い（NULL を補った行：{c}）" := Unpaired on rows a c cs
+reading_phrase jeBeside (k : Bool) (n : Nat) (on : CellFn) (c : Cells) (cs : List Cells) :
+    "結合の片側の行に並べる、もう一方の側の{n}列（行を残すか：{k}、条件：{on}、NULL を補った行：{c}、組：{cs}）"
+  note "行を残す結合で、条件を満たす組が無ければ NULL。そうでなければ、まだ無い。" := beside k n on c cs
+reading_phrase jeElements (e : CellFn) (k : Bool) (c : Cells) : "行{c}に配列{e}の要素とその番号を並べた行（要素が無いとき行を残すか：{k}）" := elements e k c
+reading_phrase jeHollow (w : World) (q : Rel) (ch : Choice) (s : Site) (o : Cells) :
+    "{w}で、場所{s}の{q}が、読む行が 1 行も無いときに返す行（エンジンの選択：{ch}、外側の行：{o}）" := q.hollow w ch s o
+reading_phrase jeDrops (q : Rel) : "{q}の中に、行を落としうる条件か内部結合があるかどうか" := q.drops
+reading_phrase jeDropsIn (q : Rel) : "サブクエリ{q}の中に、外側の行と結び付ける条件のほかに、行を落としうるものがあるかどうか" := q.dropsIn
+reading_phrase jeExprDrops (p : Core.Expr) : "条件{p}が行を落としうるかどうか" note "いつも TRUE の条件は、何も落とさない。" := p.drops
+reading_phrase jeLeft (s : Site) (k : JoinKind) : "場所{s}にある結合（{k}）の、左側の場所" := s.left k
+reading_phrase jeRight (s : Site) (k : JoinKind) : "場所{s}にある結合（{k}）の、右側の場所" := s.right k
+reading_phrase jeRestricts (q : Rel) (i : Nat) : "{q}の演算が、入力{i}の行を落としうるかどうか" note "入力は 0 から数える。" := q.restricts i
+reading_phrase jeWithin (q : Rel) (s : Site) (p : Rel) (t : Site) (b : Bool) :
+    "場所{s}にある{q}の中の、場所{t}に{p}がある（途中に、行を落としうる演算があるか：{b}）" := Rel.Within q s p t b
 reading_phrase jeTried (m : AggMods) (rows : List Row) : "行{rows}について、指定{m}の HAVING の値ごとに、その値の行から作った引数の行の並びの一覧"
   note "値が NULL か NaN の行は入らない。HAVING が無ければ空。" := m.tried rows
 reading_phrase jeRowsWith (k : Nat) (x : Datum) (rows : List (List Value)) : "行{rows}のうち、位置{k}の値が{x}と等しいもの"

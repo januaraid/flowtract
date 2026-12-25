@@ -210,11 +210,11 @@ def allCauses (path : List Nat) (env : Env) (out : Cells) (below : List Cause) (
 def Rel.causes (w : World) (db : Database) : Rel → Choice → Site → Cells → List Nat → List Cause
   | .scan n, ch, s, out, rev => ownCauses rev.reverse ((Rel.scan n).den w db ch s out).errs []
   | .values ts rows, ch, s, out, rev => ownCauses rev.reverse ((Rel.values ts rows).den w db ch s out).errs []
-  | .filter p q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) s out (0 :: rev)) [p]
-      (q.den w db (ch.kid 0) s out).reach ((Rel.filter p q).den w db ch s out).errs
+  | .filter p q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.under p.drops) out (0 :: rev)) [p]
+      (q.den w db (ch.kid 0) (s.under p.drops) out).reach ((Rel.filter p q).den w db ch s out).errs
   | .join k wl wr on l r, ch, s, out, rev => allCauses rev.reverse w.env out
-      (l.causes w db (ch.kid 0) (s.at 0) out (0 :: rev) ++ r.causes w db (ch.kid 1) (s.at 1) out (1 :: rev)) [on]
-      (Den.onCells wl wr (l.den w db (ch.kid 0) (s.at 0) out).reach (r.den w db (ch.kid 1) (s.at 1) out).reach)
+      (l.causes w db (ch.kid 0) (s.left k) out (0 :: rev) ++ r.causes w db (ch.kid 1) (s.right k) out (1 :: rev)) [on]
+      (Den.onCells wl wr (l.den w db (ch.kid 0) (s.left k) out).reach (r.den w db (ch.kid 1) (s.right k) out).reach)
       ((Rel.join k wl wr on l r).den w db ch s out).errs
   | .union l r, ch, s, out, rev => allCauses rev.reverse w.env out
       (l.causes w db (ch.kid 0) (s.at 0) out (0 :: rev) ++ r.causes w db (ch.kid 1) (s.at 1) out (1 :: rev)) [] []
@@ -314,7 +314,7 @@ structure NodeCause where
 
 /-- The errors of a statement, with the one of writing its result. -/
 def Rel.answerCauses (cols : List SqlType) (w : World) (db : Database) (ch : Choice) (node : String) (q : Rel) : List NodeCause :=
-  let known := (q.push []).causes w db ch ⟨node, []⟩ [] []
+  let known := (q.push []).causes w db ch (.top node) [] []
   (known ++ ownCauses [] (q.answer cols w db ch node).errs known).map (⟨node, ·⟩)
 
 namespace Closure

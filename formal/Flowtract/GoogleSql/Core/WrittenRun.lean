@@ -20,8 +20,8 @@ theorem Rel.writtenAnswer_clean (hw : w.Conforms D.contracts) (hdb : D.Fits db) 
     ∃ ch', (q.writtenAnswer cols w db ch node).ok = (q.answer cols w db ch' node).ok ∧
       (q.writtenAnswer cols w db ch node).rows = (q.answer cols w db ch' node).rows := by
   have hr : ∀ ch, (q.run w db ch node).errs = [] := fun ch => (List.append_eq_nil_iff.1 (he ch)).1
-  obtain ⟨ch', m⟩ := (q.push_placed hw hdb [] hq ⟨node, []⟩ (o := []) trivial hr).1 ch
-  have hc := m.core
+  obtain ⟨ch', m⟩ := (q.push_placed hw hdb (cs := []) nofun hq (.top node) (o := []) trivial hr).1 ch
+  have hc : (q.den w db ch (.top node) (Row.full [])).core = _ := m.core
   simp only [Den.core, Prod.mk.injEq, show Row.full [] = [] from rfl] at hc
   refine ⟨ch', ?_, ?_⟩ <;> simp only [Rel.answer_deliver, Rel.writtenAnswer, Den.deliver, Rel.run, hc.1, hc.2]
 

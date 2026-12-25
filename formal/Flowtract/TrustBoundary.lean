@@ -152,7 +152,8 @@ External obligations (not established by Lean):
   counts as possible: an error of any argument of an ordinary call; an error of an operand of AND and OR, although
   the run may also succeed when another operand decides the result or is NULL; an error of an expression on a row
   that a condition (WHERE, ON, HAVING, QUALIFY) or LIMIT drops, on any combination of rows of the inputs of a join, on one side of a join
-  alone, and on a row of a side an outer join keeps, filled with NULL, whether or not it has a partner; an error of an aggregation or
+  alone, and on a row of a side an outer join keeps, filled with NULL, if it has no partner or a condition or an inner join above the outer join or inside
+  its other side can drop the partner first (alike for a subquery and LEFT JOIN UNNEST); an error of an aggregation or
   window computed before rows are dropped, over rows of one side of a join, each once; and an error of an aggregate with HAVING MAX or HAVING
   MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
   of a join that a condition above drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with

@@ -54,10 +54,10 @@ theorem written_fail {C : Core.Decls} {db : Database} {vs : Views} (hun : ∀ n 
     ∃ res e, Stmt.Ev (meaning D ⟨w.env, x'⟩ node) T s res ∧ .error e = res >>= s.written := by
   have ho : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
   rcases undelivered hok with h1 | ⟨h1, ρ, hρ, h2⟩
-  · have h4 := (Core.Rel.fails_inline hun r _).1 (Core.Rel.den_fails hw hx hf (vs.plan r) (s := ⟨node, []⟩) ht ho rfl h1)
+  · have h4 := (Core.Rel.fails_inline hun r _).1 (Core.Rel.den_fails hw hx hf (vs.plan r) (s := (.top node)) ht ho rfl h1)
     obtain ⟨e, h5⟩ := Stmt.fails hw' hc hT hR hF h h4
     exact ⟨_, e, h5, rfl⟩
-  · have h4 := (Core.Rel.runs_inline hun r _ _).1 (Core.Rel.den_runs_near hw hx hf (vs.plan r) (s := ⟨node, []⟩) ht ho rfl h1)
+  · have h4 := (Core.Rel.runs_inline hun r _ _).1 (Core.Rel.den_runs_near hw hx hf (vs.plan r) (s := (.top node)) ht ho rfl h1)
     refine ⟨_, .nullElement, (Stmt.real hw'.known hc hT h h4).1, ?_⟩
     change _ = s.written _
     unfold Stmt.written
@@ -292,10 +292,10 @@ theorem Pipeline.fails {nodes : List Node} {target : String} {cl : Closure} (h :
       have hne : its'.lookup x.name ≠ none := by simp [hi]
       have ho : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
       rcases undelivered hok with k1 | ⟨k1, ρ, hρ, k2⟩
-      · have h8 := Core.Rel.den_fails (hE x.name) (hx x.name) hf plan (s := ⟨x.name, []⟩) h2 ho rfl k1
+      · have h8 := Core.Rel.den_fails (hE x.name) (hx x.name) hf plan (s := (.top x.name)) h2 ho rfl k1
         obtain ⟨e, h9⟩ := h5 x.name hne ⟨(E.at x.name).env, x'⟩ x.name [] (hw _) (by simpa only [Core.Decls.failsOver, h1, Option.getD_some] using h8)
         exact ⟨e, .content h4 (raw_content hi h9)⟩
-      · have h8 := Core.Rel.den_runs_near (hE x.name) (hx x.name) hf plan (s := ⟨x.name, []⟩) h2 ho rfl k1
+      · have h8 := Core.Rel.den_runs_near (hE x.name) (hx x.name) hf plan (s := (.top x.name)) h2 ho rfl k1
         obtain ⟨t', h9, h10, -⟩ := h6 x.name hne ⟨(E.at x.name).env, x'⟩ x.name [] _ (by simpa only [Core.Decls.runsOver, h1, Option.getD_some] using h8)
         have h11 := raw_content hi h10
         refine ⟨.nullElement, .content h4 ?_⟩

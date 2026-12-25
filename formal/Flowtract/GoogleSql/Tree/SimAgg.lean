@@ -217,7 +217,7 @@ theorem chosen_values {aggs : List (Col × Agg)} {ys : List (List Core.Expr × A
         (Each.map_left.1 (Each.mono (fun _ _ h => h.2) hsplit))
       cases out with
       | none =>
-        exact ⟨_ :: vs, ⟨⟨⟨node, []⟩, default, rfl, rfl⟩, h3⟩, nofun, h4⟩
+        exact ⟨_ :: vs, ⟨⟨(.top node), default, rfl, rfl⟩, h3⟩, nofun, h4⟩
       | some res =>
         obtain ⟨vals, h5, h7⟩ := h1 res rfl
         have hvs : vals = g.map fun ρ => es.map (valOf w.env ρo ρ) := by

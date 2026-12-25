@@ -69,12 +69,12 @@ theorem written_real_near {C : Core.Decls} {db : Database} {vs : Views} (hun : �
     (∃ t, Stmt.Ev (meaning D ⟨w.env, x'⟩ node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Stored (cols.map (·.2)) := by
   obtain ⟨h1, h2, h3⟩ := delivers hok
   have ho : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
-  have h4 := (Core.Rel.runs_inline hun r _ _).1 (Core.Rel.den_runs_near hw hx hf (vs.plan r) (s := ⟨node, []⟩) ht ho rfl h1)
-  have h5 := (Core.Rel.den_typed hw hf _ ht ch ⟨node, []⟩ (Core.cellsTyped_full.2 ho)).rows
-  change r.Runs _ _ node [] ((vs.plan r).den w db ch ⟨node, []⟩ []).rows at h4
-  change ∀ ρ ∈ ((vs.plan r).den w db ch ⟨node, []⟩ []).rows, _ at h5
-  rw [show (vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node = ((vs.plan r).den w db ch ⟨node, []⟩ []).deliver (cols.map (·.2)) from rfl, h3] at hp
-  generalize ((vs.plan r).den w db ch ⟨node, []⟩ []).rows = t at h2 h4 h5 hp
+  have h4 := (Core.Rel.runs_inline hun r _ _).1 (Core.Rel.den_runs_near hw hx hf (vs.plan r) (s := (.top node)) ht ho rfl h1)
+  have h5 := (Core.Rel.den_typed hw hf _ ht ch (.top node) (Core.cellsTyped_full.2 ho)).rows
+  change r.Runs _ _ node [] ((vs.plan r).den w db ch (.top node) []).rows at h4
+  change ∀ ρ ∈ ((vs.plan r).den w db ch (.top node) []).rows, _ at h5
+  rw [show (vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node = ((vs.plan r).den w db ch (.top node) []).deliver (cols.map (·.2)) from rfl, h3] at hp
+  generalize ((vs.plan r).den w db ch (.top node) []).rows = t at h2 h4 h5 hp
   obtain ⟨t', h6, h7⟩ := perm_back (mapM_some.1 (mapM_filterMap h2)) hp.symm
   refine ⟨⟨t', (Stmt.real hk hc hT h (h4.perm _ _ _ h6.symm)).1, ?_⟩, fun r hr => ?_⟩
   · simp only [Stmt.written, Stmt.conv_types h, mapM_some.2 h7]
@@ -368,16 +368,16 @@ theorem Pipeline.realized {nodes : List Node} {target : String} {cl : Closure} (
       simp only [hb, ↓reduceIte] at hi
       obtain ⟨k1, k2, k3⟩ := delivers hok
       have ho : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
-      have h8 := Core.Rel.den_runs (hE x.name) hf plan (s := ⟨x.name, []⟩) h2 ho rfl k1
-      change plan.Runs _ _ x.name [] (plan.den (E.at x.name) db (st 0).choice ⟨x.name, []⟩ []).rows at h8
-      have hg : (C'.runsOver (E.at x.name) x.name (Closure.views [] cl) db).gives x.name [] (plan.den (E.at x.name) db (st 0).choice ⟨x.name, []⟩ []).rows := by
+      have h8 := Core.Rel.den_runs (hE x.name) hf plan (s := (.top x.name)) h2 ho rfl k1
+      change plan.Runs _ _ x.name [] (plan.den (E.at x.name) db (st 0).choice (.top x.name) []).rows at h8
+      have hg : (C'.runsOver (E.at x.name) x.name (Closure.views [] cl) db).gives x.name [] (plan.den (E.at x.name) db (st 0).choice (.top x.name) []).rows := by
         simp only [Core.Decls.runsOver, h1, Option.getD_some]
         refine (Core.Rel.runs_same (G := D.core.reading db) (G' := C'.reading db) ?_ plan (fun _ _ _ _ => .rfl) _ _).1 h8
         funext f; simp only [Core.Decls.reading, Core.Decls.width, Core.Decls.contract?]; rw [h7]; rfl
       obtain ⟨t', h9, h10, -⟩ := h6 x.name (by simp [hi]) (E.at x.name) x.name [] _ hg
       have hp := ((st 0).stored.perm (plan.writtenAnswer x.stmt.types (E.at x.name) db (st 0).choice x.name).rows)
       rw [show plan.writtenAnswer x.stmt.types (E.at x.name) db (st 0).choice x.name =
-        (plan.den (E.at x.name) db (st 0).choice ⟨x.name, []⟩ []).deliver x.stmt.types from rfl, k3] at hp
+        (plan.den (E.at x.name) db (st 0).choice (.top x.name) []).deliver x.stmt.types from rfl, k3] at hp
       have hw : t'.mapM (Core.Row.write · x.stmt.types) = some (t'.filterMap (Core.Row.write · x.stmt.types)) :=
         mapM_filterMap fun r hr => k2 r (h9.mem_iff.1 hr)
       have h11 := raw_content hi h10
