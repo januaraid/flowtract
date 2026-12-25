@@ -121,6 +121,34 @@ def sampleValue : GoogleSql.Core.SqlType → String
 
 def sampleRow (t : Schema.Table) : String := "[" ++ ", ".intercalate ((modelColumns t).map (sampleValue ·.2)) ++ "]"
 
+/-- What stands in a plan at the place of a view that is written once, under the name `name`. -/
+def placeOf (name : String) : String := "flowtract:" ++ name
+
+/-- Whether conditions from above stay above the plan (`Rel.push`): then the plan is the same wherever it is read. -/
+def keepsConditionsOut : GoogleSql.Core.Rel → Bool
+  | .filter .. | .join .inner .. | .scan _ => false
+  | _ => true
+
+/-- **The plans of the tables, with every view written once**: the views that get a name (node, name, plan), then the tables. The plan of a
+view that conditions from above would enter is written out where it is read. A text only: Lean compares what is written with the model. -/
+def namedPlans (nodes : GoogleSql.Core.Closure) : List (String × String × GoogleSql.Core.Rel) × List (String × GoogleSql.Core.Rel) :=
+  let step := fun (acc : GoogleSql.Core.Views × List (String × String × GoogleSql.Core.Rel) × List (String × GoogleSql.Core.Rel)) (n : String × GoogleSql.Core.Node) =>
+    match n.2 with
+    | .view q _ =>
+      let plan := acc.1.plan q
+      if keepsConditionsOut plan then
+        let name := "view" ++ toString (acc.2.1.length + 1)
+        ((n.1, .scan (placeOf name)) :: acc.1, acc.2.1 ++ [(n.1, name, plan.push [])], acc.2.2)
+      else ((n.1, plan) :: acc.1, acc.2)
+    | .result q _ => (acc.1, acc.2.1, acc.2.2 ++ [(n.1, (acc.1.plan q).push [])])
+  (nodes.foldl step ([], [], [])).2
+
+/-- A plan as Lean source, with the names of the views it reads. -/
+def planText (views : List (String × String × GoogleSql.Core.Rel)) (q : GoogleSql.Core.Rel) : String :=
+  views.foldl (init := (relSyn q).lean "  ") fun s v =>
+    let scan := ".scan \"" ++ placeOf v.2.1 ++ "\""
+    (s.replace ("(" ++ scan ++ ")") v.2.1).replace scan v.2.1
+
 /-- **The instruction text.** -/
 def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) : String :=
   let ns := info.goalsNamespace.toString
@@ -255,11 +283,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       ""] ++ shownItems "lemma")
   -- the plans of the tables as the core runs them (views in place, conditions pushed), for `Closure.Steps.table`
   let shape : Flowtract.Verify.Model := i.model.plain?.getD (i.model.at fun _ => ⟨true, false⟩)
-  let plans : List (String × GoogleSql.Core.Rel) :=
-    (shape.nodes.foldl (init := (([], []) : GoogleSql.Core.Views × List (String × GoogleSql.Core.Rel))) fun acc n =>
-      match n.2 with
-      | .view q _ => ((n.1, acc.1.plan q) :: acc.1, acc.2)
-      | .result q _ => (acc.1, acc.2 ++ [(n.1, (acc.1.plan q).push [])])).2
+  let (views, plans) := namedPlans shape.nodes
   -- the target is a table: one step per table. `Closure.Goal.tables` if no table has an array or FLOAT64 column (the stored rows are
   -- those of the query), else `Closure.Goal.storedTables`
   let byTables := GoogleSql.Core.Closure.hasTable shape.nodes shape.target
@@ -338,7 +362,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "1. **No error is possible**: the plan's `Rel.Risks`. It asks, operator by operator, that every expression is safe on every row the operator reads — also on the rows a condition drops. `exprsSafe_static (by decide)` settles expressions that cannot fail (columns, literals, comparisons, IS NULL, AND/OR/NOT). What is left is arithmetic from bounds, SUM (`SumFits`), scalar subqueries and external calls.",
       "2. **The rows**: `he` says that no error is possible, and then the rows of an operator are the documented ones: `Rel.project_rows he`, `Rel.filter_rows`, `Rel.scan_rows`, `Rel.join_rows`, `Rel.agg_rows`, `Rel.first_rows` (the first row per key by ROW_NUMBER), `Rel.call_rows`, `Rel.rowwise_rows`. For a recursive query (`Rel.recur`; `import Flowtract.GoogleSql.Core.Recur`) use induction, never the iterations themselves: `Rel.recur_all` (a property of the base rows that one iteration keeps holds for every row), `Rel.recur_mem`, `Rel.recur_base`, `Rel.recur_step`, and `Rel.recur_risks` for its risks (a level that stays below the iteration limit), `Rel.recur_ends` for the absence of errors. The working table is the table `workName`. State what you need of the rows of a table before you go on to the next one.",
       "",
-      "The plan of a table is written out below as `Closure.Steps.table` needs it: the query with its views in place and its conditions as lists. Lean compares it with the model (`rfl`), so nothing has to be trusted about the copy.",
+      "The plan of a table is written out below as `Closure.Steps.table` needs it: the query with its views in place and its conditions as lists. A view is written once, as `view1`, `view2` and so on, and named where it is read. Lean compares it with the model (`rfl`), so nothing has to be trusted about the copy.",
       "",
       "**A worked example** (two tables, an assumption, a sum, all theorems) is in the formal package your project has fetched: `.lake/packages/flowtract-formal/Flowtract/Examples/TwoTables.lean`. Read it before you start. Aggregates, joins, windows and external functions: `Flowtract/GoogleSql/Core/Cases/` (`SalesByRegion.lean`, `Dedup.lean`, `ChurnScore.lean`).",
       ""] ++
@@ -352,8 +376,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
        ("import " ++ ns ++ "\nimport Flowtract.GoogleSql.Core.Several\nimport Flowtract.Verify.Counterexample   -- to write a counterexample\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
         "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++
+        String.join (views.map fun n => "/-- " ++ inComment n.1 ++ " (a view) -/\nabbrev " ++ n.2.1 ++ " : Rel :=\n  " ++ planText views n.2.2 ++ "\n\n") ++
         String.join (plans.zipIdx.map fun (n, k) =>
-          "/-- " ++ inComment n.1 ++ " -/\nabbrev plan" ++ toString (k + 1) ++ " : Rel :=\n  " ++ (relSyn n.2).lean "  " ++ "\n\n") ++
+          "/-- " ++ inComment n.1 ++ " -/\nabbrev plan" ++ toString (k + 1) ++ " : Rel :=\n  " ++ planText views n.2 ++ "\n\n") ++
         "-- The assumptions are all that are stated for the proposition. If the proof needs fewer, state it under\n" ++
         "-- exactly those, and list the same ones in `used` of the evidence.\n" ++
         "theorem both : Closure.Goal (" ++ ns ++ ".model.decls " ++ all ++ ") " ++ ns ++ ".model.required " ++ ns ++ ".model.nodes " ++ ns ++ ".model.target\n" ++
