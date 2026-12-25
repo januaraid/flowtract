@@ -41,7 +41,7 @@ def storedCol (c : Col) : Option Expr :=
   let zero : Expr := .lit (.simple "DOUBLE") (.double 0) false 0
   match c.type.sql? with
   | some .float64 => some (.call (builtin "if") c.type [.call (builtin "$equal") boolTy [.col c false, zero], zero, .col c false])
-  | some (.array _) => some (.call (builtin "ifnull") c.type [.col c false, .call (builtin "$make_array") c.type []])
+  | some (.array _) => some (.call (builtin "ifnull") c.type [.col c false, .lit c.type (.array []) false 0])
   | _ => none
 
 /-- 意味: 保存した値と、計算し直した値の、どちらを読んだかが決まらない列を、`storedCol` で書けること。型が、保存しても変わらないか、FLOAT64 か、
@@ -87,7 +87,7 @@ def Stmt.answered (s : Stmt) : Stmt :=
 theorem Stmt.answered_same {s : Stmt} (h : s.steady = true) : s.answered = s := ite_eq_left h
 
 /-- 意味: `eitherCol` の使う関数の名前。 -/
-def answerNames : List String := ["$equal", "ifnull", "$make_array", "if", "$less", "rand"]
+def answerNames : List String := ["$equal", "ifnull", "if", "$less", "rand"]
 
 variable {D : Decls} {w : Core.World} {node : String} {x : Ctx} {o r : Asn}
 
@@ -181,15 +181,8 @@ theorem eitherCol_ev {c : Col} {t : SqlType} {v : Value} {e : Expr} (ht : c.type
         · exact two (a := .lit (.simple "DOUBLE") (.double 0) false 0) nofun stillCol q hq
     · rename_i u h2
       cases h2; cases h1
-      have hm : ∀ res, Expr.Ev (meaning D w node) x o r (.call (builtin "$make_array") c.type []) res ↔ res = .ok (some (.arr [])) := fun res => by
-        constructor
-        · intro hv
-          obtain ⟨vs, g1, g2⟩ | ⟨er, -, g1⟩ := leaf_ev (Leaf.makeArray (h "$make_array" (by decide))) hv
-          · cases (exprs_settled (es := []) (vs := []) trivial _).1 g1; exact g2
-          · cases (exprs_settled (es := []) (vs := []) trivial _).1 g1
-        · rintro rfl
-          exact leaf_ok (Leaf.makeArray (h "$make_array" (by decide))) (vs := []) (by rfl) .nil
-      have stillAll := two stillCol (still h "$make_array" (by decide) (t := c.type) (as := []) (by intro q hq; cases hq))
+      have hm : Settled (meaning D w node) x o r (.lit c.type (.array []) false 0) (some (.arr [])) := lit_settled (by rfl)
+      have stillAll := two stillCol (b := .lit c.type (.array []) false 0) nofun
       have kept : keptAs (.array u) v = v.or (some (.arr [])) := by
         cases v with
         | none => rfl

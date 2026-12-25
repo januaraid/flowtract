@@ -1656,6 +1656,9 @@ def Delivered.lines (d : Delivered) (n : String) (branch : Nat) (w : String) : L
     | _ => if (of "refresh").isEmpty then of "create" else of "refresh"
   (ws.filter (·.1 == w)).map (·.2)
 
+/-- 意味: 証明目標に置く入力テーブルの名前が、どれも、渡された変換の入力テーブルを指すこと。 -/
+def Delivered.named (d : Delivered) : Bool := d.goal.inputs.all fun t => (d.inputs.map (·.table)).contains (inputNamed d.readings t.table)
+
 /-- **The names of the readings, and the goals with them.** Where every input is read by one statement, nothing is converted again.
 
 意味: 確かめた変換 `d` に、読み取りの名前と、名前を分けたノードと入力を加えたもの。書き直したパイプラインを、同じ変換で、もう一度変換する。 -/
@@ -1664,13 +1667,15 @@ def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
   match readers? names d.trees d.target with
   | none => stopUnsupported d.target "SQL" readingsUnclear
   | some rs =>
-    if rs.added.isEmpty then .ok { d with readings := namesOf d.lines names d.trees d.target }
+    if rs.added.isEmpty then
+      let d' := { d with readings := namesOf d.lines names d.trees d.target }
+      if d'.named then .ok d' else stopFailed "a name of a reading stands for no input"
     else
       match (d.trees.split rs).conv (({ d with inputs := d.goalInputs rs } : Delivered).treeDecls cs) d.target with
       | .error r => stopReasons d.target r
       | .ok L =>
         let d' := { d with readings := namesOf d.lines names d.trees d.target, apart := some (d.goalNodes rs L, d.goalInputs rs) }
-        if d'.goal.Fit ∧ ((d'.goal.inputs ++ d'.goal.states).map (·.table)).Nodup ∧ d'.goal.states = d.states ∧ ∀ a ∈ rs.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
+        if d'.named ∧ d'.goal.Fit ∧ ((d'.goal.inputs ++ d'.goal.states).map (·.table)).Nodup ∧ d'.goal.states = d.states ∧ ∀ a ∈ rs.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
               (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies names a.1 = true) then .ok d'
         else stopFailed "the pipeline with the names of the readings does not pass its own checks"
 

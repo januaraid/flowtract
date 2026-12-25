@@ -962,6 +962,7 @@ structure Delivered.Separate (d : Delivered) (cs : List ContractDecl) : Prop whe
       d.goal.trees = d.trees.split d.readers ∧ d.goal.inputs = d.goalInputs d.readers ∧ d.goal.Fit ∧ ((d.goal.inputs ++ d.goal.states).map (·.table)).Nodup ∧ d.goal.states = d.states ∧
         ∀ a ∈ d.readers.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
           (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies (d.inputs.map (·.table)) a.1 = true))
+  named : d.named = true
 
 theorem goalNodes_trees (d : Delivered) (rs : GoogleSql.Tree.Readers) : (d.nodes.flatMap fun n => (n.source.split rs n.name).map fun e => (n, e)).map (·.2) = d.trees.split rs := by
   unfold Delivered.trees GoogleSql.Tree.Stages.split
@@ -983,8 +984,11 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
       show (readers? (d.inputs.map (·.table)) d.trees d.target).getD [] = rs; rw [hrs]; rfl
     split at h
     · rename_i ha
+      split at h
+      case isFalse => cases h
+      rename_i hm
       cases h
-      refine ⟨_, d.apart, rfl, fun hn => ⟨?_, ?_, .inl ⟨?_, by unfold Delivered.goal; rw [show ({ d with readings := _ } : Delivered).apart = none from hn]⟩⟩⟩ <;> rw [hd]
+      refine ⟨_, d.apart, rfl, fun hn => ⟨?_, ?_, .inl ⟨?_, by unfold Delivered.goal; rw [show ({ d with readings := _ } : Delivered).apart = none from hn]⟩, hm⟩⟩ <;> rw [hd]
       · exact hg
       · exact hs
       · exact List.isEmpty_iff.1 ha
@@ -994,7 +998,7 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
         split at h
         · rename_i hf
           cases h
-          refine ⟨_, _, rfl, fun _ => ⟨by rw [hd]; exact hg, by rw [hd]; exact hs, .inr ?_⟩⟩
+          refine ⟨_, _, rfl, fun _ => ⟨by rw [hd]; exact hg, by rw [hd]; exact hs, .inr ?_, hf.1⟩⟩
           rw [hd]
           obtain ⟨-, -, -, hsc⟩ := GoogleSql.Tree.Stages.conv_ok hL
           have hshape := GoogleSql.Tree.stagesConv_shape hsc
@@ -1022,7 +1026,7 @@ theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separat
           have hlen2 : L.length = (d.nodes.flatMap fun n => (n.source.split rs n.name).map fun e => (n, e)).length := by
             rw [hlen, ← ht, List.length_map]
           obtain ⟨k1, k2⟩ := key _ L hlen2 (by rw [hnm, ← ht, List.map_map]; rfl)
-          exact ⟨⟨L, hL, k1⟩, k2.trans ht, rfl, hf.1, hf.2.1, hf.2.2.1, hf.2.2.2⟩
+          exact ⟨⟨L, hL, k1⟩, k2.trans ht, rfl, hf.2.1, hf.2.2.1, hf.2.2.2.1, hf.2.2.2.2⟩
         · cases h
 
 /-- Everything a run says that ends with a translation. -/

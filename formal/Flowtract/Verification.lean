@@ -102,9 +102,9 @@ structure Checkers where
   catalog : Digest → Catalog
   /-- 意味: コンパイル済み成果物の識別子から、ノードの依存グラフを読む読取り器。読めなければ結果は無い。 -/
   graph : Digest → Option Dependency.Graph
-  /-- 意味: 前提の宣言する名前の全体と、そのうちの 1 つとから、それが指す入力テーブル。入力の読み取りには、それぞれの名前がある（`raw.orders@mart.sales` は `raw.orders` を指す）。
-  宣言の中に、どの読み取りかが決まらない名前か、読み取りでない名前があれば、無い。 -/
-  inputOf : List String → String → Option String := fun _ n => some n
+  /-- 意味: 前提の出どころと、宣言する名前の全体と、そのうちの 1 つとから、それが指す入力テーブル。入力の読み取りには、それぞれの名前がある（`raw.orders@mart.sales` は `raw.orders` を指す）。
+  作成者の前提の宣言の中に、どの読み取りかが決まらない名前か、読み取りでない名前があれば、無い。 -/
+  inputOf : PremiseOrigin → List String → String → Option String := fun _ _ n => some n
   /-- 意味: コンパイル済み成果物の識別子とノードの名前から、そのノードの出力の列の名前と型を、SQL の出力の順に読む読取り器。読めなければ結果は無い。 -/
   outputColumns : Digest → String → Option (List OutputColumn)
   /-- 意味: 実行設定の識別子から、実行設定（書込みが不可分か、方言、エンジン）を読む読取り器。読めなければ結果は無い。 -/
@@ -762,7 +762,7 @@ def assumptionsScopedOk (c : Checkers) (r : Request) : Bool :=
   match c.graph r.impl.version.compiledArtifact with
   | some g => r.spec.allAssumptions.all fun a =>
       match c.lib.assume a with
-      | some d => d.tables.all fun t => (c.inputOf d.tables t).any (legitimateInput g r.closureOrder)
+      | some d => d.tables.all fun t => (c.inputOf d.origin d.tables t).any (legitimateInput g r.closureOrder)
       | none => false
   | none => false
 
@@ -773,7 +773,7 @@ def assumptionsScopedOk (c : Checkers) (r : Request) : Bool :=
 def AssumptionsScoped (c : Checkers) (r : Request) : Prop :=
   ∃ g, c.graph r.impl.version.compiledArtifact = some g ∧
     ∀ a ∈ r.spec.allAssumptions, ∃ d, c.lib.assume a = some d ∧
-      ∀ t ∈ d.tables, ∃ s, c.inputOf d.tables t = some s ∧ LegitimateInput g r.closureOrder s
+      ∀ t ∈ d.tables, ∃ s, c.inputOf d.origin d.tables t = some s ∧ LegitimateInput g r.closureOrder s
 
 /-- 題名: 明示された前提が宣言するテーブルがすべて正当な入力かの計算が真であることと、その条件が成り立つことは同値
 
@@ -809,7 +809,7 @@ def assumptionScopeViolations (c : Checkers) (r : Request) : List ((String × Di
   match c.graph r.impl.version.compiledArtifact with
   | some g => r.spec.allAssumptions.flatMap fun a =>
       match c.lib.assume a with
-      | some d => (d.tables.filter fun t => !(c.inputOf d.tables t).any (legitimateInput g r.closureOrder)).map fun t => (a, t)
+      | some d => (d.tables.filter fun t => !(c.inputOf d.origin d.tables t).any (legitimateInput g r.closureOrder)).map fun t => (a, t)
       | none => []
   | none => []
 
@@ -2569,7 +2569,7 @@ theorem verify_assumptions_scoped (c : Checkers) (g : Request → Bool) (hg : Ve
     (r : Request) (h : g r = true) :
     ∃ gr, c.graph r.impl.compiledArtifact = some gr ∧
       ∀ a ∈ r.spec.allAssumptions, ∃ d, c.lib.assume a = some d ∧
-        ∀ t ∈ d.tables, ∃ s, c.inputOf d.tables t = some s ∧
+        ∀ t ∈ d.tables, ∃ s, c.inputOf d.origin d.tables t = some s ∧
           ((s ∈ gr.sources ∧ Dependency.Reach gr r.spec.target s ∧
             ∃ n ∈ r.closureOrder, ∃ node, gr.find? n = some node ∧ s ∈ node.declaredDeps ∧
               ∃ ref ∈ node.allRefs, gr.resolve ref = some s) ∨
@@ -2605,7 +2605,7 @@ theorem assumption_outside_inputs_rejected (c : Checkers) (g : Request → Bool)
     (hg : VerifySound c g) (r : Request) (gr : Dependency.Graph)
     (hgr : c.graph r.impl.compiledArtifact = some gr) (a : String × Digest)
     (ha : a ∈ r.spec.allAssumptions) (d : Premise) (hd : c.lib.assume a = some d)
-    (t : String) (ht : t ∈ d.tables) (hbad : ∀ s, c.inputOf d.tables t = some s → ¬ LegitimateInput gr r.closureOrder s) :
+    (t : String) (ht : t ∈ d.tables) (hbad : ∀ s, c.inputOf d.origin d.tables t = some s → ¬ LegitimateInput gr r.closureOrder s) :
     g r ≠ true := by
   intro hp
   obtain ⟨g', hg', hsc⟩ := (hg r hp).types.2.2
@@ -2638,12 +2638,13 @@ theorem assumption_outside_inputs_rejected (c : Checkers) (g : Request → Bool)
 * `db'` — もう一方の入力データベース。例: `raw.orders` は同じ 3 行、`raw.customers` は 0 行
 * `t` — 正当な入力を指す名前。例: `raw.orders@mart.sales`
 * `s` — その入力テーブル。例: `raw.orders`
-* `ts` — その名前を宣言する前提の、名前の全体。例: `raw.orders@mart.sales` だけの並び -/
+* `o` — その名前を宣言する前提の出どころ。例: 作成者
+* `ts` — その前提の、名前の全体。例: `raw.orders@mart.sales` だけの並び -/
 theorem verify_assumptions_inputs_only (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     (g : Request → Bool) (hg : VerifySound c g) (r : Request) (h : g r = true) :
     ∃ gr, c.graph r.impl.compiledArtifact = some gr ∧
       ∀ p ∈ r.spec.propositions, ∀ (w : RunWorld) (db db' : Database),
-        (∀ t s ts, c.inputOf ts t = some s → LegitimateInput gr r.closureOrder s → db t = db' t) →
+        (∀ t s o ts, c.inputOf o ts t = some s → LegitimateInput gr r.closureOrder s → db t = db' t) →
         (asDenote E (r.spec.statedFor p) w db ↔ asDenote E (r.spec.statedFor p) w db') := by
   obtain ⟨gr, hgr, hsc⟩ := (hg r h).types.2.2
   refine ⟨gr, hgr, fun p hp w db db' hagree => ?_⟩
@@ -2652,7 +2653,7 @@ theorem verify_assumptions_inputs_only (E : Elab) (c : Checkers) (hc : CheckersS
   rw [hc.lib, hd] at hd'
   cases hd'
   obtain ⟨s, h1, h2⟩ := hall t ht
-  exact hagree t s _ h1 h2
+  exact hagree t s _ _ h1 h2
 
 /-! ### Rejection theorems (hold for every sound verification) -/
 

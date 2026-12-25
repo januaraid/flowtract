@@ -166,6 +166,9 @@ structure InputNames where
   standsFor : List (String × String) := []
   deriving DecidableEq, Repr
 
+/-- 意味: 名前 `n` の指す入力テーブル。読み取りの名前なら、その入力テーブル。ほかの名前なら、そのもの。 -/
+def inputNamed (inputs : List InputNames) (n : String) : String := ((inputs.find? fun x => x.names.contains n).map (·.table)).getD n
+
 /-- The statement a reading stands for: its place and its first line. -/
 def readPlaceText (rs : List NodeReads) (p : ReadPlace) : String :=
   let r := rs.find? (·.node == p.node)

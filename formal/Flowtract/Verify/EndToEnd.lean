@@ -91,6 +91,24 @@ theorem inputs_legitimate {T : Delivered} (h : step sha si = .done format toFile
   simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, List.contains_iff_mem]
   exact ⟨hne, .inl hs⟩
 
+/-- 題名: 今回の証明目標の入力テーブルは、読み取りの名前のものも含めて、どれも、スキーマの前提の対象として受け付けられる
+
+読み取りの名前は、その入力テーブルを指すものとして見る。テーブル名だけの内容も、読み取りごとの内容も、宣言のとおりのスキーマを持つことが、目標の前提である。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換
+* `cs` — 渡された契約の全体
+* `t` — 目標の入力テーブル。例: `raw.orders@mart.sales` -/
+theorem readings_legitimate {T : Delivered} (h : step sha si = .done format toFile T) {cs : List ContractDecl} (hc : contractsOf sha si = .ok cs) :
+    ∀ t ∈ T.goal.inputs, (inputOf T.readings .inputSchema [t.table] t.table).any (legitimateInput T.graph (T.nodes.map (·.name))) = true := by
+  intro t ht
+  have h1 := List.all_eq_true.1 (step_separate h hc).named t ht
+  obtain ⟨u, hu, e⟩ := List.mem_map.1 (List.contains_iff_mem.1 h1)
+  unfold inputOf
+  rw [ite_eq_right (by simp), ← e]
+  exact inputs_legitimate h u hu
+
 /-- 題名: 今回の変換のモデルの実行で起こりうるエラーは、どれも SQL の処理が起こす種類である
 
 **No run of a delivered model meets a fault of the plan** (an unknown column or table, values of the wrong types), for input tables of

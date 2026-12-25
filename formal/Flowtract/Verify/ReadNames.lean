@@ -1,3 +1,4 @@
+import Flowtract.Obligation
 import Flowtract.Translate.ReadNames
 
 /-!
@@ -68,18 +69,19 @@ theorem declaredFault_none {inputs : List InputNames} {declared : List String} (
           rw [Bool.and_eq_true]
           exact ⟨List.isPrefixOf_iff_prefix.2 hp, by simpa using hd⟩) hc
 
-/-- 意味: 名前 `n` の指す入力テーブル。読み取りの名前なら、その入力テーブル。ほかの名前なら、そのもの。同じ前提の宣言する名前 `declared` に誤りがあれば、無い。 -/
-def inputOf (inputs : List InputNames) (declared : List String) (n : String) : Option String :=
-  if (declaredFault? inputs declared).isSome then none
-  else some (((inputs.find? fun x => x.names.contains n).map (·.table)).getD n)
+/-- 意味: 名前 `n` の指す入力テーブル。読み取りの名前なら、その入力テーブル。ほかの名前なら、そのもの。作成者の前提（出どころ `o`）で、宣言する名前 `declared` に
+誤りがあれば、無い。Flowtract が置くスキーマの前提は、テーブル名だけの内容についても、それぞれの読み取りの内容についても、1 つずつ述べるので、テーブル名だけでも誤りでない。 -/
+def inputOf (inputs : List InputNames) (o : PremiseOrigin) (declared : List String) (n : String) : Option String :=
+  if o = .author ∧ (declaredFault? inputs declared).isSome then none
+  else some (Translate.inputNamed inputs n)
 
-/-- 題名: 読み取りを取り違えうる名前を宣言する前提は、受け付けられない
+/-- 題名: 読み取りを取り違えうる名前を宣言する、作成者の前提は、受け付けられない
 
 変数:
 * `inputs` — 入力と、その読み取りの名前
 * `declared` — 前提の宣言するテーブルの名前
 * `n`、`t` — そのうちの名前と、それが指す入力テーブル -/
-theorem inputOf_ok {inputs : List InputNames} {declared : List String} {n t : String} (h : inputOf inputs declared n = some t) :
+theorem inputOf_ok {inputs : List InputNames} {declared : List String} {n t : String} (h : inputOf inputs .author declared n = some t) :
     declaredFault? inputs declared = none := by
   unfold inputOf at h
   split at h
