@@ -163,8 +163,13 @@ reading_phrase rawNodeExpires (n : Adapter.RawNode) : "{n}が、自分のテー�
 reading_phrase definitionExpires (d : Adapter.Definition) : "{d}が設定する期限で、どの行が消えうるか" := d.expires
 reading_phrase tableExpiryPremiseText : "テーブルの期限について、外で確認する事実の文" := Adapter.tableExpiryPremise
 reading_phrase partitionExpiryPremiseText : "分割の期限について、外で確認する事実の文" := Adapter.partitionExpiryPremise
-reading_phrase dbtGrantPremises (e : Adapter.Json) : "dbt の要素{e}の grants が与える、組織かプロジェクトが定義した役割について、外で確認する事実" := Adapter.Dbt.grantPremises e
-reading_phrase dbtGrantProblems (e : Adapter.Json) : "dbt の要素{e}の grants が与える役割のうち、見える行と値を変えないと分かっていないもの" := Adapter.Dbt.grantProblems e
+reading_phrase dbtGrantPremises (e : Adapter.Json) : "dbt の要素{e}の grants のために dbt が送る GRANT について、外で確認する事実（役割、相手、対象を挙げる）" := Adapter.Dbt.grantPremises e
+reading_phrase dbtGranteePlain (s : String) : "grants の相手の文字列{s}に、引用符も逆斜線も制御文字も無いかどうか" := Adapter.Dbt.granteePlain s
+reading_phrase dbtGranteesOf (v : Adapter.Json) : "grants の 1 つの役割に書かれた値{v}が挙げる相手の一覧（読めなければ値なし）" := Adapter.Dbt.granteesOf v
+reading_phrase dbtGrantsOf (e : Adapter.Json) : "dbt の要素{e}の grants の、役割と値の組の一覧" := Adapter.Dbt.grantsOf e
+reading_phrase dbtGrantKind (e : Adapter.Json) : "dbt の要素{e}の grants のために送る GRANT の、対象の種類" := Adapter.Dbt.grantKind e
+reading_phrase dbtColumnDocsPremises (e : Adapter.Json) : "dbt が要素{e}の列の説明とポリシータグを書き込むことについて、外で確認する事実" := Adapter.Dbt.columnDocsPremises e
+reading_phrase dbtGrantProblems (e : Adapter.Json) : "dbt の要素{e}の grants のうち、断るもの（読めない値、受け付けない役割、文書が挙げない対象の種類）" := Adapter.Dbt.grantProblems e
 reading_phrase dbtExpiryProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_expiration_days の値のうち、数でないもの" := Adapter.Dbt.expiryProblems e
 reading_phrase dataformExpirationDays (t : Adapter.Json) : "Dataform のテーブル{t}を作る文に書かれる、分割の期限の日数の並び" := Adapter.Dataform.expirationDays t
 reading_phrase dataformExpiryOf (t : Adapter.Json) : "Dataform のテーブル{t}を作る文が設定する期限で、どの行が消えうるか" := Adapter.Dataform.expiryOf t

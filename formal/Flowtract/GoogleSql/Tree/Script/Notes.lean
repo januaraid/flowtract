@@ -68,24 +68,28 @@ theorem fades_noted (s : Scope) (n : String) (os : List RawOption) : (s.fades n 
 
 theorem unzoned_noted (s : Scope) : s.unzoned.notes = s.notes := by unfold Scope.unzoned; split <;> rfl
 
-theorem inherited_noted {s : Scope} {what name source : String} {cols : List (String × Ty)} : Retains s.notes (s.inherited what name source cols) := by
+theorem inherited_noted {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} :
+    Retains s.notes (s.inherited what name source cols os) := by
   unfold Scope.inherited
+  dsimp only
   split
   · exact retains_notCovered
   · split
     · split
-      · refine retains_ok fun t h => ?_
-        simp only [List.mem_append]
-        exact .inl (.inl (.inl (relies_noted s _ _ h)))
-      · exact retains_refuse
+      · exact retains_notCovered
+      · split
+        · refine retains_ok fun t h => ?_
+          simp only [List.mem_append]
+          exact .inl (.inl (.inl (relies_noted s _ _ h)))
+        · exact retains_refuse
     · split
       · exact retains_notCovered
       · split
         · exact retains_notCovered
         · exact retains_ok (List.Subset.refl _)
 
-theorem passOver_retains {s : Scope} {what name : String} {notes : List String} {table quiet : Bool} :
-    Retains s.notes (s.passOver what name notes table quiet) := fun r h => by
+theorem passOver_retains {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} :
+    Retains s.notes (s.passOver what name notes kind quiet) := fun r h => by
   rw [(passOver_noted (s' := r.2) (cs := r.1) h).2]
   exact List.subset_append_left _ _
 
@@ -173,10 +177,7 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
   case h_12 =>
     dsimp only
     retains
-    all_goals
-      intro r h
-      obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-      exact fun t ht => List.mem_append_left _ (passOver_retains b h1 ht)
+    all_goals exact passOver_retains
   case h_13 =>
     split
     · exact setOptions_noted
@@ -289,11 +290,7 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
     · cases h
     · split at h
       · cases h
-      · split at h
-        · cases h
-        · obtain ⟨b, h1, h2⟩ := map_ok.1 h
-          cases h2
-          exact List.mem_append_left _ ((passOver_noted (s' := b.2) (cs := b.1) h1).2 ▸ List.mem_append_right _ ht)
+      · exact (passOver_noted h).2 ▸ List.mem_append_right _ ht
   case h_13 view path actions quiet =>
     split at h
     · rename_i ha
@@ -649,7 +646,16 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
     · cases ht
   · unfold RawStmt.passedNotes at ht
     split at ht
-    · cases List.mem_singleton.1 ht; exact passed ..
+    · rcases List.mem_cons.1 ht with rfl | ht
+      · exact passed ..
+      · unfold rolesNotes at ht
+        split at ht
+        · cases ht
+        · cases List.mem_singleton.1 ht
+          simp only [String.append_assoc]
+          rw [show "On the roles [" = "On " ++ "the roles [" from rfl]
+          simp only [String.append_assoc]
+          exact on_toConfirm _
     · split at ht
       · exact optionNotes_toConfirm t ht
       · cases ht
