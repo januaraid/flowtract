@@ -1001,7 +1001,7 @@ def requirements : List Entry := [
           limits := "載らないフックは、空白だけのものと、dbt が実行しないものである。dbt の本体のジョブについて述べるのは、最後が本体の文であることだけである。"
           trust := "フレームワークが、成果物に書かれたものをこの順で送ること。" },
         statements := [``Flowtract.Adapter.Dataform.sends_written, ``Flowtract.Translate.step_layout, ``Flowtract.Adapter.Dbt.sends_written, ``Flowtract.Adapter.Dbt.hooks_kept, ``Flowtract.Adapter.jobs_texts, ``Flowtract.Translate.step_passed, ``Flowtract.Adapter.hookText_verbatim, ``Flowtract.Adapter.hookText_rendered, ``Flowtract.Adapter.Dbt.hook_names_dependency, ``Flowtract.Adapter.Dbt.unwritable_setting_unsupported] },
-      { title := "ツールが自分の文にそのまま書き込む設定の文字列は、書き込まれた場所で一つの式、値、名前になっている。そうでなければ、そのノードは対応範囲外になる",
+      { title := "ツールが自分の文にそのまま書き込む設定の文字列は、前後の括弧や引用符を閉じず、新しい文を始めない。そうでなければ、そのノードは対応範囲外になる",
         description := {
           summary := "分割の式、更新の条件、キー、`OPTIONS` の値、契約の列の型と制約、権限を与える相手などは、プロジェクトに書かれた文字列のまま、ツールの作る文の途中に入る。その文字列が括弧や引用符を閉じて文を終わらせると、ツールは、Flowtract が読んだものと違うテーブルを作りうる。そうなりうる文字列は受け付けない。"
           scene := some {
@@ -1009,22 +1009,24 @@ def requirements : List Entry := [
             situation := "有効期限や暗号鍵などの設定の値を、変数やマクロの結果から組み立てていて、値に何が入るかを一つずつは見ていない"
             wants := "設定の値のせいで、検証したクエリと違うものが実行されることが無いと分かる。値がおかしければ、どの設定かを知る" }
           technical := [
-            "場所を終わらせないとは、空でなく、`;` が無く、引用符、注釈、括弧が文字列の中で閉じていることである（Lex.standsAlone）。そのとき、文全体の部分（語、文字列、記号など）は、前の部分、文字列の部分、後の部分をこの順につないだものになる（stands_alone）。前後の文字が、文字列の端の部分とつながって一つの部分にならないことを仮定する。",
-            "モデルの文にも同じ文字列が入る場所（更新の条件、キーなど）では、これだけを求める。モデルの文に入れない場所（`OPTIONS`、契約、権限）では、一つの値、型、名前、参照先であることも求める。",
+            "この条件が求めるのは、空でなく、`;` が無く、引用符、注釈、括弧が文字列の中で閉じていることである（Lex.standsAlone）。そのとき、文全体の部分（語、文字列、記号など）は、前の部分、文字列の部分、後の部分をこの順につないだものになる（stands_alone）。前後の文字が、文字列の端の部分とつながって一つの部分にならないことを仮定する。",
+            "モデルの文にも同じ文字列が入る場所（更新の条件、キーなど）では、これだけを求める。括弧に囲まれていない場所では、`x when matched then delete` のように、書き込まれた場所より先まで効く文字列もありうるが、モデルの文も同じ文字列を持つ。モデルの文に入れない場所（`OPTIONS`、契約、権限）では、一つの値、型、名前、参照先であることも求める。",
             .heading "Dataform", "uniqueKey、where、updatePartitionFilter、incrementalPredicates、partitionBy、clusterBy、additionalOptions。where と updatePartitionFilter は、ツールが直後に書く改行と合わせて調べるので、末尾に注釈があってもよい。",
-            .heading "dbt", "unique_key、predicates、incremental_predicates、partitions、merge_update_columns、OPTIONS に書かれる 8 つの設定、強制される契約の列の名前と型と制約、grants の役割と相手。契約の名前と型は、ビューでも調べる。dbt が、確認の問い合わせに書くからである。"]
+            .heading "dbt", "unique_key、predicates、incremental_predicates、partitions、merge_update_columns、OPTIONS に書かれる 8 つの設定、強制される契約の列の名前と型と制約、grants の役割と相手、関数の引数の名前と型・結果の型・本体・Python の関数の設定（契約だけで扱う関数でも）。契約の名前と型は、ビューでも調べる。dbt が、確認の問い合わせに書くからである。"]
           limits := [.list [
             "次のものは、読み取りの定義が調べるが、この条件の命題は述べない。dbt の分割、クラスタリング、パーティションの有効期限、スナップショットの式、シードの設定、sql_header とフック、Dataform のパーティションの有効期限と絞り込みの必須化。",
+            "stands_alone は、二つの仮定（前後の文字が、文字列の端の部分とつながらないこと）のもとで、どの前後の文についても述べる。ツールのひな形の、書き込まれる場所の前後の文字がこの仮定を満たすことは、調べた版のひな形を読んで確かめたもので、証明していない。",
             "grants についての命題は、断る理由が無いときに役割と相手の文字列に含まれない文字を述べる。GRANT の文の部分については述べない。",
             "正しく動く文字列でも、ツールの括弧を閉じて開き直すもの（`false) or (true` など）は断る。"]]
           trust := [.list [
-            "ツールが、ここに挙げた設定を、調べた版のとおりの場所にそのまま書くこと。ほかの設定を、文にそのまま書かないこと。",
+            "ツールが、ここに挙げた設定を、調べた版のとおりの場所にそのまま書くこと。ほかの設定を、文にそのまま書かないこと。対応する種別（supported_kinds）のそれぞれについて、ひな形を読んで確かめた。",
             "dbt が、説明、ラベル、リソースタグを、自分で引用符と逆斜線を付けて書くこと。Dataform が、ラベルと説明を SQL に書かないこと。",
             "公式の解析器が、文を、Lex.lex と同じ部分に分けること。"]] },
         statements := [``Flowtract.GoogleSql.Lex.stands_alone, ``Flowtract.Adapter.accepted_texts_alone, ``Flowtract.Adapter.quoted_once,
           ``Flowtract.Adapter.Dataform.written_text_unsupported, ``Flowtract.Adapter.Dataform.clause_text_unsupported, ``Flowtract.Adapter.Dataform.option_text_unsupported,
           ``Flowtract.Adapter.Dbt.written_text_unsupported, ``Flowtract.Adapter.Dbt.option_unsupported, ``Flowtract.Adapter.Dbt.contract_text_unsupported,
-          ``Flowtract.Adapter.Dbt.constraint_unsupported, ``Flowtract.Adapter.Dbt.grants_plain, ``Flowtract.GoogleSql.Tree.grantRefusal_plain] },
+          ``Flowtract.Adapter.Dbt.constraint_unsupported, ``Flowtract.Adapter.quoted_body, ``Flowtract.Adapter.Dbt.function_texts_alone, ``Flowtract.Adapter.Dbt.function_problem_unsupported, ``Flowtract.Adapter.Dbt.grants_plain, ``Flowtract.GoogleSql.Tree.grantRefusal_plain,
+          ``Flowtract.Adapter.Dbt.supported_kinds, ``Flowtract.Adapter.Dataform.supported_kinds] },
       { title := "結果は変えないが、成果物の外の事実に依る設定があれば、そのノードの名前と確認する事実を、警告として挙げる",
         description := {
           summary := "分割、列の違いの扱い、ポリシータグなど、実行の成否や読める範囲が実際のテーブルや環境に依る設定は、それだけを理由に断らず、何を確かめればよいかを知らせる。"
