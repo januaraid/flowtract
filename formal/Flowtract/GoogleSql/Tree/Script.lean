@@ -18,6 +18,9 @@ import Flowtract.GoogleSql.Tree.Script.Apart
 * `Script.Dynamic` — the pieces of a text of SQL, for EXECUTE IMMEDIATE
 * `Script.Items` — the statements of a script text, one by one (`Script.items`); CALL, EXECUTE IMMEDIATE and transactions
 * `Script.Inline` — a call of a temporary function is replaced by the function's body
+* `Script.Variables`, `Script.VariablesDml`, `Script.VariablesScript` — a script whose variables are values, and the same over the tables of
+  the variables: the second permits what the first permits (`Original.Ev.reads`)
+* `Script.VariablesCheck`, `Script.VariablesCommand` — the check that a statement was rewritten in this way (`Originals.readsB_sound`)
 * `Script.Read` — what the analyzer's answer for one of them says (`Script.Item.read`)
 * `Script.Alter` — default values that a row gets, and what ALTER TABLE does to rows and columns
 * `Script.Fit` — when a script may start as the pipeline starts it

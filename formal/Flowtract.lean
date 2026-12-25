@@ -48,6 +48,7 @@ import Flowtract.Words.Parts.ScriptNodes
 import Flowtract.Words.Parts.Scale
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Words.Parts.Scripts
+import Flowtract.Words.Parts.ScriptVariables
 import Flowtract.Words.Parts.Settings
 import Flowtract.Words.Parts.StatesOrder
 import Flowtract.Words.Parts.TextTime
@@ -207,6 +208,7 @@ import Flowtract.Translate.Render
 import Flowtract.Translate.Refusal
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
+import Flowtract.Translate.Variables
 import Flowtract.Reach
 import Flowtract.Assist
 import Flowtract.Applicability

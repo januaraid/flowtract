@@ -45,7 +45,8 @@ def Expr.isCol : Expr → Bool
 def keyedAggregate (h : Head) (i : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) : Scan :=
   let inexact := keys.filter (·.1.inexact)
   if inexact.isEmpty then .aggregate h i keys aggs else
-  let first := maxId (h.all ++ i.head.all ++ keys.map (·.1) ++ aggs.map (·.1)) + 1
+  -- columns of the result only: a result has none of the input's, and the numbers do not change when a table is joined to the input
+  let first := maxId (h.all ++ keys.map (·.1) ++ aggs.map (·.1)) + 1
   let once := inexact.filter fun k => !k.2.isCol
   let arg (k : Col × Expr) : Expr := if k.2.isCol then k.2 else .col k.1 false
   .aggregate h (if once.isEmpty then i else .project ⟨i.head.all ++ once.map (·.1), false, []⟩ once i)
