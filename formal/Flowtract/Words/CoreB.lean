@@ -295,6 +295,12 @@ reading_phrase vdAssumptionUse (c : Checkers) (r : Flowtract.Request) (a : Strin
     "{c}で検査した{r}での、前提{a}の使用の区分"
   note "受理された証明のどれかが使えば外部確認が必要、そうでなく検証が成立していれば今回の証明では未使用、それ以外は確定していない。" :=
   assumptionUse c r a
+reading_phrase vdUseAmong (used : List AssumptionSet) (established : Bool) (a : String × Digest) :
+    "命題ごとの受理された証明が使う前提{used}と、検証が成立しているか{established}から決まる、前提{a}の使用の区分"
+  note "どれかの一覧にあれば外部確認が必要、無くて成立していれば今回の証明では未使用、それ以外は確定していない。" :=
+  useAmong used established a
+reading_phrase vdAssumptionRowsOf (c : Checkers) (r : Flowtract.Request) :
+    "{c}で検査した{r}の、明示された前提ごとの報告の行の一覧" := assumptionRowsOf c r
 reading_phrase vdAboutOf (c : Checkers) (r : Flowtract.Request) (a : String × Digest) :
     "{c}のもとで、前提{a}が{r}の対象テーブルに対して何についての前提か（定義が無ければ値なし）"
   note "初期状態、更新前の状態、ほかの入力のどれか。前提の宣言だけから決まる。" := aboutOf c r a

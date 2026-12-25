@@ -519,9 +519,10 @@ def depth : Nat → List Piece → Option Nat
       | m + 1 => depth m ps
     else depth n ps
 
-/-- **A text that cannot end the place it is written into.**
+/-- **A text that closes nothing the tool opened and starts no statement of its own.** It may still end a place no bracket stands around: `x when matched then delete` in the
+condition of a MERGE. That is no fault where the model has the same text at the same place.
 
-意味: 文の途中にそのまま書かれても、その場所を終わらせない文字列であること。空白と注釈のほかに何かがあり、引用符・注釈・括弧が中で閉じ、`;` が無い。
+意味: 文の途中にそのまま書かれても、前にある括弧や引用符を閉じず、新しい文を始めない文字列であること。空白と注釈のほかに何かがあり、引用符・注釈・括弧が中で閉じ、`;` が無い。
 
 例: `"a)"` と `f(x) -- 注\n` は真。`a) or (b`、`x; select 1`、`"""a"b""") as select 2 --"`、改行の無い `x -- 注` は偽。 -/
 def standsAlone (s : String) : Bool :=

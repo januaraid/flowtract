@@ -1,6 +1,7 @@
 import Lean
 import Flowtract.Spec
 import Flowtract.Verify.Counterexample
+import Flowtract.Verify.Records
 import Flowtract.Verify.Reads
 import Generator.Describe
 import Generator.Schemas
@@ -509,7 +510,7 @@ def texts (e : Expr) : Option (List String) :=
 /-- The definitions of the formal package that write an assumption: about the content before the run, and about the readings of an input. -/
 def assumptionForms : List Name :=
   [``Flowtract.Verify.stateSatisfies, ``Flowtract.Verify.everyRead, ``Flowtract.Verify.fixedRows, ``Flowtract.Verify.rowsOnlyAdded,
-    ``Flowtract.Verify.unchanged]
+    ``Flowtract.Verify.unchanged, ``Flowtract.Verify.recordsBefore]
 
 /-- The value `e` of a constant; an application of one of the `assumptionForms` is replaced by the body of that definition, as the
 loaded formal package has it. They are the forms in which the work package asks for these assumptions. -/
@@ -563,7 +564,8 @@ structure LookedUp where
   isOpen : Bool := false
   seen : Std.HashSet Expr := {}
 
-/-- Walks `e`, in which the free variable `db` stands for the database. Where the database is handed to a definition, the walk goes on in the
+/-- Walks `e`, in which the free variable `db` stands for the database, or for the moments of the run: a statement is named as an argument of either
+(`RunMoment.begins`), and the moment of the final table (`RunMoment.clock`) has no name. Where the database is handed to a definition, the walk goes on in the
 body of that definition; so a condition two statements share, with the name of the table as an argument, is read for each of them. Where the
 database goes somewhere the walk cannot follow, some name could not be read (`isOpen`). -/
 partial def walkNames (env : Environment) (db : FVarId) (e : Expr) : StateM LookedUp Unit := do
@@ -589,6 +591,13 @@ partial def walkNames (env : Environment) (db : FVarId) (e : Expr) : StateM Look
         | none => modify fun s => { s with isOpen := true }
       args.forM (walkNames env db)
     | .const f us =>
+      if f == ``RunMoment.clock && args.any isDb then return
+      if f == ``RunMoment.begins && args[0]?.any isDb then
+        match args[1]?.bind (textValue env ·) with
+        | some n => modify fun s => if s.names.contains n then s else { s with names := s.names ++ [n] }
+        | none => modify fun s => { s with isOpen := true }
+        (args.extract 1 args.size).forM (walkNames env db)
+        return
       match env.find? f, args.any isDb with
       | some (.defnInfo d), true => walkNames env db ((d.value.instantiateLevelParams d.levelParams us).beta args)
       | _, _ => args.forM (walkNames env db)
@@ -604,6 +613,18 @@ def lookedUp (env : Environment) (n : Name) : List String × Bool := (do
   let post ← args.back?
   let db : FVarId := ⟨`database⟩
   let ((), s) := (walkNames env db (mkAppN post #[.fvar ⟨`moment⟩, .fvar db, .fvar ⟨`output⟩])).run {}
+  return (s.names, s.isOpen) : Option (List String × Bool)).getD ([], false)
+
+/-- **The statements of the run whose moments the condition of a statement or an assumption names** (`Spec.ConstInfo.moments`), and whether some
+name could not be read. -/
+def momentsNamed (env : Environment) (n : Name) : List String × Bool := (do
+  let ci ← env.find? n
+  let .const t _ := peel ci.type | none
+  if t != ``ReqDef && t != ``AssumptionDef then none
+  let (_, args) ← ci.value?.bind fun v => ctorApp (stateOpened env v)
+  let m : FVarId := ⟨`moment⟩
+  let others : Array Expr := if t == ``ReqDef then #[.fvar ⟨`database⟩, .fvar ⟨`output⟩] else #[.fvar ⟨`database⟩]
+  let ((), s) := (walkNames env m (mkAppN (← args.back?) (#[.fvar m] ++ others))).run {}
   return (s.names, s.isOpen) : Option (List String × Bool)).getD ([], false)
 
 /-- **What a named constant is** (`Flowtract.Spec.ConstShape`), read from its type and from

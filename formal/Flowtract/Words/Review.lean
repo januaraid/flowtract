@@ -109,16 +109,37 @@ reading_phrase ofTmWords (t : Catalog.Tm) : "{t}を論理構造に分けたも�
 
 /-! ## What the catalog shows of a statement or a declaration -/
 
-reading_noun statementShown : "文の表示" note "要件のページが文ごとに持つもの。内容識別子、宣言が手に入るかどうか、直接・間接の依存先。" := Catalog.StatementView
-reading_phrase statementViewWords (n : Nat) (p : Catalog.Project) (d : Digest) : "{p}で内容識別子{d}の文の表示（依存をたどる歩数の上限は{n}）" := statementView n p d
-reading_noun declShown : "宣言の表示" note "宣言の型と本体の論理構造、型と本体の完全形、参照の一覧。" := Catalog.DeclView
-reading_phrase declViewWords (f : String → Option Catalog.Decl) (u : List String) (x : Catalog.Extraction) (c : Catalog.Decl) :
-    "{x}での{c}の表示（名前の引き方は{f}、参照元は{u}）" := declView f u x c
+reading_noun statementShown : "文の表示" note "要件のページが文ごとに持つもの。内容識別子と、宣言が手に入るかどうか。" := Catalog.StatementView
+reading_phrase statementViewWords (p : Catalog.Project) (d : Digest) : "{p}で内容識別子{d}の文の表示" := statementView p d
+reading_noun declShown : "宣言の内容の表示" note "宣言の型の論理構造、型と本体の完全形、参照の一覧。" := Catalog.DeclView
+reading_phrase declViewWords (f : String → Option Catalog.Decl) (t : Option (List String)) (u g : List String) (c : Catalog.Decl) :
+    "{c}の内容の表示（名前の引き方は{f}、名前だけを示す宣言を経た参照は{t}、参照元は{u}、元になって作られた宣言は{g}）" := declView f t u g c
+reading_noun shownWord : "宣言について示すもの" note "内容、人の書いた文、名前とその理由のいずれか。" := Catalog.Shown
+reading_phrase shownContent (v : Catalog.DeclView) : "内容まで（{v}）" := Catalog.Shown.content v
+reading_phrase shownTexts (c : Catalog.Decl) (g : List String) : "{c}の題名・説明・場所・原文と、それを元に Lean が作った宣言の名前{g}" := Catalog.Shown.texts c g
+reading_phrase shownNamed (c : Catalog.Decl) (r : Catalog.Reason) : "{c}の名前だけ（理由は{r}）" := Catalog.Shown.named c r
+reading_noun reasonWord : "名前だけを示す理由" := Catalog.Reason
+reading_phrase reasonApart (o : String) : "要件からは届かず、Lean が{o}を元に作ったこと" := Catalog.Reason.apart o
+reading_phrase reasonReadOff (f : Catalog.Form) (o : String) : "{o}という名前の定義から、{f}として読み取れること" := Catalog.Reason.readOff f o
+reading_noun readOffForm : "読み取り方の決まった形" note "構成子、フィールドの取り出し、場合分けの規則など。元の定義を読めば、宣言の述べることが分かる。" := Catalog.Form
+reading_phrase declForm (c : Catalog.Decl) : "{c}の、読み取り方の決まった形と元の定義の名前"
+  note "決まった形の宣言でなければ「値なし」。" := c.form
+reading_phrase displayReadOff (d : Catalog.Display) (x : Catalog.Extraction) (c : Catalog.Decl) (f : Catalog.Form) (o : Catalog.Decl) :
+    "{x}を示す{d}で、{c}は、名前だけを示し、内容と原文まで示した{o}から、{f}として読み取れる" := d.ReadOff x c f o
+reading_phrase relationsReached (x : Catalog.Extraction) (n : String) : "{x}で、要件が{n}という名前の宣言に届くか、届くかどうかを決められないか" := (Catalog.relationsOf x).reached n
+reading_phrase relationsNamed (x : Catalog.Extraction) (n : String) : "{x}で、{n}という名前の宣言を名前だけで示すか" := (Catalog.relationsOf x).named n
+reading_phrase extractionPasses (x : Catalog.Extraction) (c : Catalog.Decl) (n : String) : "{x}で、{c}の参照から、名前だけで示す宣言だけを通って、{n}という名前に届く" := Catalog.Passes x.find (Catalog.relationsOf x).named c n
+reading_phrase extractionSteps (x : Catalog.Extraction) (n : String) : "{x}で、{n}という名前の宣言が参照する名前の一覧"
+  note "カタログの対象外の宣言と、宣言の無い名前では、空。" := Catalog.stepsOf x.find n
+reading_phrase extractionShown (x : Catalog.Extraction) (c : Catalog.Decl) : "{x}の中の{c}について示すもの" := x.shown c
+reading_phrase displayHas (d : Catalog.Display) (s : Catalog.Shown) : "{d}は、モジュールの中か、どのモジュールにも属さないものの中に、{s}を示す" := d.Has s
+reading_phrase extractionLeads (x : Catalog.Extraction) (a b : Catalog.Decl) : "{x}で、{a}から参照を 0 回以上たどって{b}に届く"
+  note "途中の宣言は、Lean が作ったものでもよい。再帰を書き直した本体からは、それを使う定義にも届く。カタログの対象外の宣言から先はたどらない。" := x.Leads a b
+reading_phrase generatedForWords (x : Catalog.Extraction) (n : String) : "{x}の中で、{n}という名前の宣言を元に Lean が作った宣言の名前の一覧" := (Catalog.relationsOf x).generatedFor n
 reading_phrase declViewTypeForm (v : Catalog.DeclView) : "{v}に示す宣言の型の完全形" := v.typeForm
 reading_phrase declViewValueForm (v : Catalog.DeclView) : "{v}に示す宣言の本体の完全形"
   note "本体の無い宣言では「値なし」。" := v.valueForm
 reading_phrase declViewSignature (v : Catalog.DeclView) : "{v}に示す宣言の型の構造" := v.signature
-reading_phrase declViewBody (v : Catalog.DeclView) : "{v}に示す宣言の本体の構造" := v.body
 
 /-! ## The display model -/
 
@@ -371,11 +392,6 @@ reading_phrase outlineProblemsWords (p : Catalog.Project) : "{p}の目的のツ�
 
 reading_phrase statementViewDigest (v : Catalog.StatementView) : "{v}の内容識別子" := v.digest
 reading_phrase statementViewAvailable (v : Catalog.StatementView) : "{v}の宣言が手に入るかどうかの判定値" := v.available
-reading_phrase statementViewClosure (v : Catalog.StatementView) : "{v}に示す推移的な依存（取得できなければ値なし）"
-  note "下にあるすべての項目と、それぞれの直接の依存。" := v.closure
-
-/-! ### The display model -/
-
 reading_noun moduleViewWord : "モジュールの表示" := Catalog.ModuleView
 reading_phrase moduleViewDecls (m : Catalog.ModuleView) : "{m}の宣言の表示の一覧" := m.decls
 reading_phrase displayModules (d : Catalog.Display) : "{d}のモジュールごとの表示" := d.modules
@@ -554,7 +570,7 @@ reading_phrase changeOf (α : Type) : "{α}の追加と削除の一覧の組" :=
 reading_phrase partMk (t a : String) (ss : List Digest) (d : Describe.Description) (ps : List Catalog.PropositionInfo) :
     "題名：{t}、説明文：{a}、文の内容識別子：{ss}、役割別の説明：{d}、形式命題の情報：{ps}からなるカタログの条件" := Catalog.Part.mk t a ss d ps
 reading_phrase itemRefNamesFn (r : Catalog.ItemRef) : "要件ごとに{r}が指すかを判定する関数" := r.names
-reading_phrase statementViewFn (n : Nat) (p : Catalog.Project) : "{p}で内容識別子から文の表示を作る関数（依存をたどる歩数の上限は{n}）" := statementView n p
+reading_phrase statementViewFn (p : Catalog.Project) : "{p}で内容識別子から文の表示を作る関数" := Catalog.statementView p
 reading_phrase extractionViewWords (x : Catalog.Extraction) (c : Catalog.Decl) : "{x}での宣言{c}の表示"
   note "参照元の一覧つき。" := x.view c
 reading_noun nodeToTmFn : "論理構造の木を式に戻す関数" := Catalog.Node.toTm
@@ -627,12 +643,13 @@ reading_phrase extractionProblems (x : Catalog.Extraction) : "{x}の抽出器の
 reading_phrase extractionByDigest (x : Catalog.Extraction) (d : Digest) : "{x}で内容識別子{d}の宣言（無ければ値なし）" := x.byDigest d
 reading_phrase indexItemStatements (i : Catalog.IndexItem) : "{i}の文の名前の一覧" := i.statements
 reading_phrase entryMembers (e : Catalog.Entry) : "{e}の構成要素の名前の一覧" note "帰納型の構成子、構造体の項目など、その意味をなすもの。" := e.members
+reading_phrase declViewThrough (v : Catalog.DeclView) : "{v}の、名前だけで示す宣言を通した参照の一覧" note "名前ごとの解決の結果つき。すべてはたどれないときは「値なし」。" := v.through
 reading_phrase declViewReferences (v : Catalog.DeclView) : "{v}の参照の一覧" note "名前ごとの解決の結果つき。" := v.references
 reading_phrase depsOfWords (f : String → Option Catalog.Decl) (c : Catalog.Decl) : "名前の引き方{f}で求めた{c}の直接の依存（手に入らなければ値なし）"
   note "外部の宣言は依存の無い葉。参照する宣言のどれかが抽出されていなければ値なし。" := Catalog.depsOf f c
 reading_phrase nameTableWords (x : Catalog.Extraction) : "{x}の名前から宣言を引く表" := Catalog.nameTable x
 reading_phrase tableOfWords {α β : Type} (k : α → String) (v : α → β) (l : List α) : "{l}の要素を{k}で表引きし、最初の要素の{v}を値とする表" := Catalog.tableOf k v l
-reading_phrase usersWords (x : Catalog.Extraction) : "{x}で名前ごとにそれを参照する宣言を引く表" := Catalog.users x
+reading_phrase usersWords (x : Catalog.Extraction) (p : String → Bool) (t : Catalog.Decl → List String) : "{x}で名前ごとに、それを参照する宣言を引く表（名前だけを示すものは{p}、それを経た参照は{t}）" := Catalog.users x p t
 reading_noun declChangeConclusionUnconfirmed : "結論を比べられないという変化" note "2 つの文の変数と前提の数が違い、結論の変数を名前で対応づけられない。同じとも違うとも言わない。" := Catalog.DeclChange.conclusionUnconfirmed
 reading_phrase declChangesAdded (d : Catalog.DeclChanges) : "{d}の追加された宣言" := d.added
 reading_phrase declChangesChanged (d : Catalog.DeclChanges) : "{d}の変更された宣言" := d.changed
@@ -716,6 +733,7 @@ reading_phrase premiseMoveRemoved (m : Catalog.PremiseMove) : "{m}から外れ�
 reading_phrase extractionSchemas (x : Catalog.Extraction) : "{x}の入力スキーマの宣言" := x.schemas
 reading_phrase displaySchemas (d : Catalog.Display) : "{d}の入力スキーマの違い（比較の相手が無ければ値なし）" := d.schemas
 reading_phrase extractionContracts (x : Catalog.Extraction) : "{x}の、外部の処理の契約の宣言" := x.contracts
+reading_phrase extractionConstants (x : Catalog.Extraction) : "{x}の、契約とスキーマを並べた定数の名前" := x.constants
 reading_phrase displayContracts (d : Catalog.Display) : "{d}の契約の違い（比較の相手が無ければ値なし）" := d.contracts
 reading_noun declaredContractsWord : "契約の宣言" := DeclaredContracts.Declared
 reading_noun contractEntryWord : "宣言した契約" := DeclaredContracts.Entry

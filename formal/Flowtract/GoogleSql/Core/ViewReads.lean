@@ -138,7 +138,7 @@ end
 def Closure.sources (target : String) : ViewBases → Closure → List String
   | ms, [] => (ms.lookup target).getD []
   | ms, (n, .view q _) :: rest => sources target ((n, q.bases ms) :: ms) rest
-  | ms, (_, .result q d) :: rest => q.bases ms ++ d.reads ++ sources target ms rest
+  | ms, (_, .result q d) :: rest => d.readsBy (·.bases ms) q ++ sources target ms rest
 
 theorem Closure.mem_sources {target t : String} : ∀ (nodes : Closure) {vs : Views} {ms : ViewBases}, vs.RestOn ms →
     (t ∈ sources target ms nodes ↔ t ∈ reads target vs nodes)
@@ -316,7 +316,7 @@ def clockedOver : ViewMarks → Stages → List (String × String)
   | us, (n, .result q _) :: rest => own us n [(n, q)] ++ clockedOver us rest
   | us, (n, .cached q _) :: rest => own us n [(refreshOf n, q)] ++ clockedOver ((n, q.usesOver Fn.readsClock us) :: us) rest
   | us, (n, .script s _) :: rest => own us n (s.map fun x => (x.1, x.2.rel)) ++ clockedOver us rest
-  | us, (n, .update u) :: rest => own us n ((u.create ++ u.update ++ u.refresh.getD []).map fun x => (x.1, x.2.rel)) ++ clockedOver us rest
+  | us, (n, .update u) :: rest => own us n (u.every.map fun x => (x.1, x.2.rel)) ++ clockedOver us rest
 where own (us : ViewMarks) (n : String) (qs : List (String × Rel)) : List (String × String) :=
   (qs.filter fun x => x.2.usesOver Fn.readsClock us).map fun x => (n, x.1)
 
@@ -382,7 +382,7 @@ private theorem clockViews_marked (p : String → Branch) : ∀ (es : Stages) {v
 /-! ## What a full refresh reads, against the creation -/
 
 /-- 意味: 文の並びと、文の条件が読むテーブルの名前。`ms` は、ビューのもとのテーブルの名前。 -/
-def segmentReads (ms : ViewBases) (s : Segment) : List String := s.flatMap fun x => x.2.rel.bases ms ++ x.2.delivery.reads
+def segmentReads (ms : ViewBases) (s : Segment) : List String := s.flatMap fun x => x.2.delivery.readsBy (·.bases ms) x.2.rel
 
 /-- 意味: ノード `n` の全件更新の文が、名前 `rs` のうち、作成の文と同じものを読むこと。テーブルが前にあってもなくてもである。ほかのノードの文は見ない。`ms` は、
 前のビューのもとのテーブルの名前。 -/

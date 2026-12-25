@@ -141,8 +141,9 @@ theorem holdZone_noted {s : Scope} {q : Stmt} : Retains s.notes (s.holdZone q) :
   · exact retains_refuse
 
 /-- The scope of a CREATE TABLE before its columns are looked at. -/
-theorem begun_noted (s : Scope) (n : String) (os : List RawOption) :
-    s.notes ⊆ (if demandsFilter os then { s.fades n os with notes := (s.fades n os).notes ++ [filterNote n] } else s.fades n os).notes := by
+theorem began_noted (s : Scope) (n : String) (os : List RawOption) : s.notes ⊆ (s.began n os).notes := by
+  unfold Scope.began
+  dsimp only
   split
   · rw [fades_noted]; exact List.subset_append_left _ _
   · rw [fades_noted]; exact fun _ h => h
@@ -155,11 +156,11 @@ theorem createOf_noted {s : Scope} {c : RawTable} : Retains s.notes (s.createOf 
     | with_reducible exact retains_refuse
     | with_reducible exact retains_uncovered
     | with_reducible exact retains_refused
-    | with_reducible exact Retains.mono (begun_noted s _ _) inherited_noted
+    | with_reducible exact Retains.mono (began_noted s _ _) inherited_noted
     | with_reducible refine retains_ok ?_
     | assumption
-    | exact fun _ h => begun_noted s _ _ h
-    | exact fun _ h => List.mem_append_left _ (begun_noted s _ _ h)
+    | exact fun _ h => began_noted s _ _ h
+    | exact fun _ h => List.mem_append_left _ (began_noted s _ _ h)
     | with_reducible refine retains_ite ?_ ?_
     | with_reducible refine retains_next ?_ fun _ _ => ?_
     | with_reducible refine retains_bind fun _ _ => ?_
@@ -254,7 +255,8 @@ theorem alterOf_silent {s s' : Scope} {place : Option String} {name : String} {q
   · split at h
     · cases h; exact List.mem_append_right _ (List.mem_cons_self ..)
     · cases h
-  · dsimp only at h
+  · obtain ⟨_, -, h⟩ := bind_ok.1 h
+    dsimp only at h
     split at h
     · cases h
     · obtain ⟨_, -, h⟩ := bind_ok.1 h

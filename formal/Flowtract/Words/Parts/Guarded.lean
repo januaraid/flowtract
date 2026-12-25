@@ -34,6 +34,10 @@ reading_phrase gdGateOpen (g : Core.Gate) (db : Core.Database) : "{db}で{g}が�
 reading_phrase gdPick (d : Core.Delivery) (db : Core.Database) (q : Core.Rel) : "{db}で、{d}の条件に応じて実際に計算する問い合わせ（書かれた問い合わせは{q}）"
   note "条件が無いか成り立てば、書かれた問い合わせ。成り立たなければ、書かれた問い合わせのどの部分も計算せず、文の直前の内容を渡す。" := Core.Delivery.pick d db q
 reading_phrase gdDeliveryReads (d : Core.Delivery) : "{d}の条件のために読むテーブル" note "条件が成り立つかどうかによらない。" := Core.Delivery.reads d
+reading_phrase gdDeliveryReadsBy (d : Core.Delivery) (f : Core.Rel → List String) (q : Core.Rel) : "{q}の読む名前（{f}による）と、{d}の条件のために読むテーブル" note "条件が成り立つかどうかによらない。" := Core.Delivery.readsBy d f q
+reading_phrase gdUpdateEvery (u : Core.Update) : "{u}の、どの場合の文も並べたもの" := u.every
+reading_phrase gdEveryCase (c u : List Tree.Node) (r : Option (List Tree.Node)) :
+    "作成の文{c}、更新の文{u}、全件更新の文{r}を並べたもの" note "全件更新が無ければ、作成と更新だけ。" := Tree.everyCase c u r
 reading_phrase gdDeliveryTyped (D : Core.Decls) (d : Core.Delivery) : "{D}のもとで、{d}の条件に型が付くかどうか" := Core.Delivery.typed D d
 reading_phrase gdDeliveryBare (d : Core.Delivery) (E : String → Bool) : "{d}の文を実行しないとき、残る行が無いかどうか（行の無いテーブルは{E}による）" := Core.Delivery.bare d E
 reading_phrase gdMadeGate (m : Core.Made) : "{m}を作る文を実行する条件（無ければ値なし）" := m.gate
@@ -50,5 +54,15 @@ reading_phrase gdNodeGated (D : Tree.Decls) (C : Core.Decls) (vs : Core.Views) (
     "{x}の条件が読むものが、列の型{ts}に合ってそろっているかどうか（解析木の宣言は{D}、形式モデルの宣言は{C}、ビューは{vs}）" := Tree.Node.gated D C vs x ts
 reading_phrase gdNodeOnly (p : String → Bool) (x : Tree.Node) : "{x}が、{p}を満たす名前のテーブルだけを読むかどうか" note "条件の変数のテーブルと、文の直前の内容も、読むものに数える。" := Tree.Node.only p x
 reading_phrase gdChanges (c : Tree.Command) : "{c}が行を変えるテーブルの、文の直前の内容の名前（行を変えない文なら値なし）" := Tree.Command.changes c
+
+open Core Verify in
+reading_phrase gdNamesHappen (m : Model) (cx : Counterexample) (E : RunWorld) (st : Nat → Step) :
+    "{cx}での、複数の文が読む入力のテーブル名だけの名前は、世界{E}と選択{st}による{m}の実行で起こる読み取りの内容である"
+  note "実行しない分岐の文の読み取りは、起こる読み取りではない。その入力を読む文が 1 つも実行されなければ、何も求めない。" := cx.NamesHappen m E st
+open Core in
+reading_phrase gdCarried (E : RunWorld) (t : String) (vs : Views) (ms : ViewBases) (c : Closure) (st : Nat → Step) (db : Database) :
+    "{c}（対象{t}、ビュー{vs}、もとのテーブル{ms}）を、{E}、選択{st}で、{db}から実行するときに文が読むテーブルの名前の並び" := Closure.carried E t vs ms c st db
+
+reading_names Flowtract.Verify.refutes_names : "all" => "契約の一覧", "as" => "前提の定義一覧", "st" => "各ノードの選択"
 
 end Flowtract.Words

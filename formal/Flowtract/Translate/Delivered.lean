@@ -321,13 +321,13 @@ def stateBeforeRunText : String :=
 
 意味: 実行の時点を名指しする前提に、必ず添える文。前提は入力と時点の両方についてのもので、時点の範囲を狭めることがある。 -/
 def momentAssumptionText : String :=
-  "This assumption names the moment at which the statement that makes the final table begins (of a view: the statement that reads it). It has to hold of the input data together with that moment, in every run the result is used for. It may restrict the moment itself: a proof that uses it says nothing about a run that begins at a moment for which it does not hold. This report sees that the definition mentions the moment, not in which way it depends on it."
+  "This assumption names the moment of the run: that at which the statement that makes the final table begins (of a view: the statement that reads it), or that of another statement of the run, which is then listed. It has to hold of the input data together with that moment, in every run the result is used for. It may restrict the moment itself: a proof that uses it says nothing about a run that begins at a moment for which it does not hold. This report sees that the definition mentions the moment, not in which way it depends on it."
 
 /-- What a statement that names the moment of the run is about.
 
 意味: 実行の時点を名指しする要件の文に添える文。文が、どの時点を基準にするかを述べる。 -/
 def momentStatementText : String :=
-  "This statement names the moment at which the statement that makes the final table begins (of a view: the statement that reads it). What it says is relative to that moment of each run; as time passes afterwards, nothing is said."
+  "This statement names the moment of the run: that at which the statement that makes the final table begins (of a view: the statement that reads it), or that of another statement of the run, which is then listed. What it says is relative to that moment of each run; as time passes afterwards, nothing is said."
 
 /-- How the summary of the runs a proof covers is to be read.
 
@@ -428,8 +428,8 @@ def operationAsks : List Ask :=
       ja := "操作が作るか消す表の名前に、論理ビューや、CREATE OR REPLACE TABLE で置き換えられず、DROP TABLE で消せないほかのものが無い。" },
     { en := "Where the operation replaces a table with CREATE OR REPLACE TABLE, a table of that name that is there before the run has the partitioning and the clustering that the statement writes."
       ja := "操作が CREATE OR REPLACE TABLE で表を置き換えるところでは、その名前の表が実行の前からあれば、その分割とクラスタ化が、文に書かれたものと同じである。"
-      more := "BigQuery refuses to replace a table with one that is partitioned in another way. Inside the script of the operation Flowtract compares them itself; a table that the script drops before is not concerned."
-      moreJa := "BigQuery は、分割の違うテーブルへの置き換えを拒む。操作のスクリプトの中のことは、Flowtract が自分で比べる。スクリプトがその前に消す表は、当たらない。" },
+      more := "BigQuery refuses to replace a table with one that is partitioned in another way. Inside the script of the operation, and between what the script leaves and what its next run replaces, Flowtract compares them itself; a table that the script drops before is not concerned."
+      moreJa := "BigQuery は、分割の違うテーブルへの置き換えを拒む。操作のスクリプトの中のことと、スクリプトが残す表を次の実行が置き換えられることは、Flowtract が自分で比べる。スクリプトがその前に消す表は、当たらない。" },
     { en := "No view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation."
       ja := "依存閉包が読むビュー、外部テーブル、宣言されたほかの入力が、操作の書く表の行を見せない（操作を待ってから読むものを除く）。"
       more := "Flowtract compares only names and wildcards."
@@ -897,7 +897,7 @@ def stages (d : Delivered) : Stages := d.nodes.map fun n => (n.name, n.stage)
 def plansOf : Stage → List Rel
   | .result q _ | .view q _ | .cached q _ => [q]
   | .script s _ => s.map (·.2.rel)
-  | .update u => (u.create ++ u.update ++ u.refresh.getD []).map (·.2.rel)
+  | .update u => u.every.map (·.2.rel)
 
 /-- 意味: 計画が参照するテーブルの名前。参照するたびに並ぶ。ビュー `vs` は、それが参照するものに開く。 -/
 def refers (vs : List (String × List String)) (q : Rel) : List String := q.tables.flatMap fun n => (vs.lookup n).getD [n]
@@ -1134,7 +1134,7 @@ def measured : Views → Stages → List (String × List SizeKind)
   | vs, (n, .result q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured vs rest
   | vs, (n, .cached q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured ((n, vs.plan q) :: vs) rest
   | vs, (n, .script s _) :: rest => (n, Stages.segmentSizes vs s) :: measured vs rest
-  | vs, (n, .update u) :: rest => (n, Stages.segmentSizes vs (u.create ++ u.update ++ u.refresh.getD [])) :: measured vs rest
+  | vs, (n, .update u) :: rest => (n, Stages.segmentSizes vs u.every) :: measured vs rest
 
 /-- 意味: 生成する前提の、大きさの種類。 -/
 def sizes (d : Delivered) : List SizeKind := d.stages.sizes d.target

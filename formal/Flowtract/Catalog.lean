@@ -108,6 +108,41 @@ inductive DeclKind where
   | quot
   deriving DecidableEq, Repr
 
+/-- What a declaration made by a fixed rule of Lean says of the definition it is made from. The rule is the same for
+every definition, so whoever reads the definition and knows the form knows what the declaration says.
+
+意味: Lean が決まった規則で作る宣言の形。元の定義を読めば、その宣言が何を述べるかが分かるもの。
+
+例: 構造体 `Order` のフィールド `amount` の取り出し。 -/
+inductive Form where
+  | constructor | projection | cases | index | distinct | injective | size | branches | equation
+  deriving DecidableEq, Repr
+
+def Form.all : List Form :=
+  [.constructor, .projection, .cases, .index, .distinct, .injective, .size, .branches, .equation]
+
+/-- 意味: 出力の中での、形の名前。 -/
+def Form.key : Form → String
+  | .constructor => "constructor" | .projection => "projection" | .cases => "cases" | .index => "index"
+  | .distinct => "distinct" | .injective => "injective" | .size => "size" | .branches => "branches"
+  | .equation => "equation"
+
+/-- What the form says, in words for the reader; the definition is named beside it. -/
+def Form.says : Form → String
+  | .constructor => "元の定義に書かれたとおりの中身から、その型の値を作るもの。"
+  | .projection => "元の定義に書かれた、その名前のフィールドの値を取り出すもの。"
+  | .cases => "元の定義の型の値を、作り方（構成子）ごとに分けて扱うための、Lean の決まった規則。"
+  | .index => "元の定義の型の値が、書かれた順で何番目の作り方（構成子）によるかを表す番号（先頭が 0）。"
+  | .distinct => "元の定義の型について、作り方（構成子）の違う値は等しくないこと、作り方の同じ値が等しければ中身も等しいことを述べる、Lean の決まった規則。"
+  | .injective => "元の定義の型について、同じ作り方（構成子）による 2 つの値が等しければ、中身も等しいことを述べる定理。"
+  | .size => "元の定義の型の値の大きさを数えるもの。再帰が止まることを示すために使う。"
+  | .branches => "元の宣言の中に書かれた場合分けを、Lean が取り出したもの。どの場合があるかは、下の型に、場合ごとに 1 つの引数として書かれている。"
+  | .equation => "元の定義が定める値を、等式として述べる定理。"
+
+theorem Form.key_injective : ∀ a b : Form, a.key = b.key → a = b := by intro a b; cases a <;> cases b <;> simp [Form.key]
+
+theorem Form.mem_all (f : Form) : f ∈ Form.all := by cases f <;> decide
+
 /-- An entry of the Lean library of the project: one declaration.
 
 意味: プロジェクトの Lean ライブラリに書かれた宣言 1 件。名前、種類、書かれたままの原文、説明コメント、型、本体などを持ち、カタログが要件の文や定義を表示するときの元になる。
@@ -496,36 +531,17 @@ def bareGoals (p : Project) : List Purpose :=
 text, documentation comment, title, structure, references — is shown as the declaration with
 this content identity (`Flowtract.Catalog.DeclView`), which is written once, in its module.
 
-意味: 要件の文 1 つについて、要件のページが持つもの。内容識別子、宣言が手に入るかどうか、直接または
-間接の依存先。原文・説明コメント・構造・参照は、同じ内容識別子を持つ宣言の表示が示す。 -/
+意味: 要件の文 1 つについて、要件のページが持つもの。内容識別子と、宣言が手に入るかどうか。
+原文・説明コメント・構造・参照は、同じ内容識別子を持つ宣言の表示が示す。 -/
 structure StatementView where
   digest : Digest
   /-- The library has an entry for it. -/
   available : Bool
-  /-- Everything below it, each entry with its direct dependencies; `none`: cannot be
-  determined (`Reach.reach`) — shown as such, not as "no dependencies". -/
-  closure : Option (List (Digest × List Digest))
   deriving DecidableEq, Repr
 
-/-- 意味: 内容識別子 `d` の文について、要件のページが持つものを作る。依存先は、たどり切れたときだけ持つ。 -/
-def statementView (limit : Nat) (p : Project) (d : Digest) : StatementView :=
-  { digest := d, available := (p.library d).isSome, closure := reach p.deps limit [d] [] }
-
-/-- 題名: 文に添える依存先の一覧は、その文と、直接または間接の依存先のすべてを、それぞれの直接の依存先とともに持つ
-
-**The dependencies shown with a statement are complete**: if a list is shown, it contains the
-statement and everything it depends on, at any depth, each with its direct dependencies
-(`Reach.Covers`). If one of them has no dependency information, no list is shown.
-
-変数:
-* `limit` — 依存をたどる歩数の上限。例: 10000
-* `p` — カタログの対象のプロジェクト。例: 売上パイプラインの要件一式と Lean ライブラリ
-* `d` — 要件の文の内容識別子。例: 定理 `sales_total_nonneg` の内容識別子
-* `r` — 文に添える依存先の一覧。例: 文、定義 `totalAmount` と、それぞれの依存先 -/
-theorem statementView_closure (limit : Nat) (p : Project) (d : Digest)
-    (r : List (Digest × List Digest)) (h : (statementView limit p d).closure = some r) :
-    Covers p.deps [d] r :=
-  reach_covers _ _ _ _ h
+/-- 意味: 内容識別子 `d` の文について、要件のページが持つものを作る。 -/
+def statementView (p : Project) (d : Digest) : StatementView :=
+  { digest := d, available := (p.library d).isSome }
 
 structure GeneralPage where
   item : GeneralItem
@@ -2132,7 +2148,7 @@ written beside it (`Flowtract.Verify.Status`) and changes no page.
 
 例: 基準なしで作った、要件だけを示すカタログ。 -/
 def catalog (limit : Nat) (p : Project) (baseline : Option Project) : Catalog :=
-  { general := p.general.map fun g => ⟨g, g.statements.map (statementView limit p)⟩
+  { general := p.general.map fun g => ⟨g, g.statements.map (statementView p)⟩
     diff := baseline.map fun old => diff limit old p }
 
 end Flowtract.Catalog

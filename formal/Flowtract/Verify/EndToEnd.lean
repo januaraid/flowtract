@@ -178,7 +178,8 @@ def ErrorFree (m : Model) (E : RunWorld) (db : Database) : Prop := ∀ E', E.Var
 
 /-- Worlds that give the answers of external calls at other places of the same nodes begin the statements at the same moments. -/
 theorem moment_varies {P : Program} {E E' : RunWorld} (h : E.Varies E') : P.moment E' = P.moment E :=
-  congrArg (fun e : Env => (⟨e.toClock⟩ : RunMoment)) (congrFun h.1 _)
+  by
+  rw [Program.moment, Program.moment, show E'.day = E.day from funext fun n => congrArg Env.toClock (congrFun h.1 n)]
 
 /-- 題名: 事後条件が証明されていれば、その証明が使う前提を満たし、形式モデルでエラーが起こりえない入力では、この実行の SQL のどの実行も成功し、対象は要件の文の条件を満たす
 

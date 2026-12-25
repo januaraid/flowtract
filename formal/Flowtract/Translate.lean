@@ -5,6 +5,7 @@ import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Refusal
 import Flowtract.Translate.Noted
+import Flowtract.Translate.Followed
 
 /-!
 # Flowtract.Translate — the operation `translate`

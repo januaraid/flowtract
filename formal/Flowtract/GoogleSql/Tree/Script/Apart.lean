@@ -19,7 +19,7 @@ def Stage.every (n : String) : Stage → List Node
   | .single v s => [⟨n, v, s, none⟩]
   | .cached s => [⟨Core.refreshOf n, false, s.saved, none⟩, ⟨n, true, s, none⟩]
   | .script s _ => s
-  | .update c u r => c ++ u ++ r.getD []
+  | .update c u r => everyCase c u r
 
 /-- 意味: ノードの処理が残すテーブルかビューの、後のノードが読む名前。操作では、いくつもあることも、無いこともある。 -/
 def Stage.left (n : String) : Stage → List String
