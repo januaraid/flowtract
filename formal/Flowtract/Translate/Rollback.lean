@@ -18,8 +18,6 @@ theorem read_undoing {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} 
   · cases h
   split at h
   · cases h
-  split at h
-  · cases h
   · obtain ⟨y, _, h2⟩ := bind_ok.1 h
     split at h2
     · cases h2
