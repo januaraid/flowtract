@@ -1,4 +1,4 @@
-import Lean
+import Cost.Runs
 
 /-!
 # A cost function made from the definition
@@ -25,13 +25,6 @@ initialize costs : SimplePersistentEnvExtension (Name × Name) (NameMap Name) �
   registerSimplePersistentEnvExtension {
     addEntryFn := fun m (f, c) => m.insert f c
     addImportedFn := fun ess => ess.foldl (fun m es => es.foldl (fun m (f, c) => m.insert f c) m) {} }
-
-/-- What the program runs in the place of `f`. -/
-def replacedBy? (f : Name) : CoreM (Option Name) := do
-  let env ← getEnv
-  if let some g := Compiler.getImplementedBy? env f then return some g
-  let us := (← getConstInfo f).levelParams.map mkLevelParam
-  return (← Compiler.CSimp.replaceConstant? env (.const f us)).bind (·.constName?)
 
 def add (a b : Expr) : Expr :=
   if a == mkNatLit 0 then b else if b == mkNatLit 0 then a else mkNatAdd a b
@@ -98,8 +91,7 @@ elab "cost_of " f:ident " := " c:term : command => do
 
 elab "derive_cost " id:ident : command => do
   let f ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo id
-  if let some g ← liftCoreM (replacedBy? f) then throwError "derive_cost {f}: the program runs {g} instead"
-  if isExtern (← getEnv) f then throwError "derive_cost {f}: the program runs code of another language instead"
+  liftCoreM (runs f)
   let n ← nameFor id
   liftTermElabM do
     let info ← getConstInfoDefn f

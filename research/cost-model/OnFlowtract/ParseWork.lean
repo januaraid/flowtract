@@ -1,3 +1,4 @@
+import Cost.Runs
 import OnFlowtract.Splits
 
 /-!
@@ -113,5 +114,7 @@ and a comparison of its whole text. The bounds above are about the parts entered
 theorem parse_hit (ix : Index G) (fuel : Nat) {scope : List Txt} {c : Cat} {cs : Txt} {tab : Tab G} {f}
     (h : tab.find? scope c cs = some f) : (parse ix (fuel + 1) scope c cs tab).2 = tab := by
   rw [parse, h]
+
+#runs Flowtract.Reading.parse
 
 end OnFlowtract

@@ -1,3 +1,4 @@
+import Cost.Runs
 import Flowtract.Reading.Parse
 
 /-!
@@ -146,7 +147,7 @@ theorem splits_last {recK : RecK G []} (hW : RecAdds μ cs.length W rec) (hK : R
 end
 
 /-- **A list of branches costs two searches for a part at every branch**: the branch, and the branches behind it. This is
-the function of the product on the holes of the rule `moreBranches` (`moreBranches_holes`). -/
+the function of the product on the holes of the rule `moreBranches` (`OnFlowtract.Branches`). -/
 theorem branches_two {μ : Tab G → Nat} {rec : Rec G} {n W : Nat} (hG : G.apart.1 = true) (hW : RecAdds μ n W rec) :
     RecKAdds μ n (W + W) (places rec [(.branch, ['／']), (.branches, [])]) := by
   intro scope cs tab hn
@@ -159,5 +160,7 @@ theorem branches_two {μ : Tab G → Nat} {rec : Rec G} {n W : Nat} (hG : G.apar
   have := splits_once (c := .branch) (scope := scope) (hlook := rfl) (more := []) (by simp [plainKind, hG])
     (fun s c x t h => hW s c x t (Nat.le_trans h hn)) hK cs 0 (Nat.zero_le _) rfl 0 (0, .out) ⟨rfl, fun _ => rfl⟩ tab
   exact Nat.add_assoc .. ▸ this
+
+#runs Flowtract.Reading.splits Flowtract.Reading.atSplit Flowtract.Reading.places
 
 end OnFlowtract

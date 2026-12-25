@@ -1,3 +1,4 @@
+import Cost.Runs
 import Init.Internal.Order.While
 import Cost.Count
 import Generator.Sha256
@@ -100,5 +101,7 @@ theorem hex_blocks (data : ByteArray) :
   unfold hexWith counted
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Count.val_bind, Count.val_forIn, Count.val_pure]
   rfl
+
+#runs Generator.Sha256.hex
 
 end OnFlowtract.Blocks
