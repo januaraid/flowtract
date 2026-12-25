@@ -1261,7 +1261,7 @@ theorem delayed_eq {α β : Type} [Erase α] [Erase β] (r : Rule α β) : delay
           (fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto"
               (fStr _ "name" ** fMsg _ "column" colRule)) **
             fOnly _ "is_value_table" (.bool false) ** fMsg _ "query" s)).comp
-          (Rule.iso (fun (o, _, q) => (⟨o, q⟩ : Stmt)) (fun t => (t.output, (), t.scan))
+          (Rule.iso (fun (o, _, q) => (⟨o, q, false⟩ : Stmt)) (fun t => (t.output, (), t.scan))
             fun _ => rfl)⟩]
       (fun _ => "resolved_query_stmt_node") (inside (reasonsOf env e s))))
 

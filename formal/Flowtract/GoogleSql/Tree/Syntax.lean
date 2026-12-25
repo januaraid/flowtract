@@ -305,10 +305,12 @@ end
 instance : Inhabited Expr := ⟨.lit default .null false 0⟩
 instance : Inhabited Scan := ⟨.singleRow ⟨[], false, []⟩⟩
 
-/-- 意味: 解析を終えた問い合わせ文 1 つ。出力する列（名前と、走査の列）と走査の木。 -/
+/-- 意味: 解析を終えた問い合わせ文 1 つ。出力する列（名前と、走査の列）と走査の木。`asRead` は、結果を保存も返しもせず、別の問い合わせがビューとして読むこと。
+解析器の答えには無く、対象が論理ビューのときに `Translate.settled` が付ける。 -/
 structure Stmt where
   output : List (String × Col)
   scan : Scan
+  asRead : Bool := false
 
 /-- 意味: 解析器では関数の呼び出しでない式を、この木で呼び出しとして書くときの名前。書式を指定した `CAST`（`$cast_format`）、`STRING(L)` と `BYTES(L)`
 への `CAST` の長さの制限（`$type_length`）、`NUMERIC(P, S)` と `BIGNUMERIC(P, S)` への `CAST` の桁数の制限（`$type_digits`）、JSON の欄の参照（`$json_field`）。 -/

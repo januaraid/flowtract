@@ -72,11 +72,11 @@ end Stages
 
 namespace Closure
 
-/-- Every table a run stores has rows of the types of its columns. -/
+/-- Every table a run stores has rows of its columns, as they are delivered. -/
 theorem runNodes_fits {E : RunWorld} : ∀ (nodes : Closure) {D : Decls} {vs : Views} (st : Nat → Step) (db : Database),
     E.Conforms D.contracts → D.Fits db → typed D vs nodes = true → (nodes.map (·.1)).Nodup →
-    (runNodes E vs nodes st db).ok = true → ∀ n q cols, (n, Node.table q cols) ∈ nodes →
-    ∃ t, (runNodes E vs nodes st db).db n = some t ∧ ∀ r ∈ t, r.Stored cols
+    (runNodes E vs nodes st db).ok = true → ∀ n q cols, (n, Node.result q cols) ∈ nodes →
+    ∃ t, (runNodes E vs nodes st db).db n = some t ∧ ∀ r ∈ t, r.Delivered cols
   | [], _, _, _, _, _, _, _, _, _, _, _, _, h => nomatch h
   | (m, .view p cs) :: rest, D, vs, st, db, hE, hf, ht, hn, ok, n, q, cols, h => by
     simp only [typed, Bool.and_eq_true] at ht
@@ -84,12 +84,11 @@ theorem runNodes_fits {E : RunWorld} : ∀ (nodes : Closure) {D : Decls} {vs : V
     rcases List.mem_cons.1 h with h | h
     · cases h
     · exact h
-  | (m, .table p cs) :: rest, D, vs, st, db, hE, hf, ht, hn, ok, n, q, cols, h => by
+  | (m, .result p cs) :: rest, D, vs, st, db, hE, hf, ht, hn, ok, n, q, cols, h => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
     obtain ⟨h1, h2⟩ := List.nodup_cons.1 hn
-    have hst : ∀ r ∈ (st 0).stored.run ((vs.plan p).answer cs (E.at m) db (st 0).choice m).rows, r.Stored cs := fun r hr => by
-      have hr := ((st 0).stored.perm _).mem_iff.1 hr
-      exact ⟨Rel.answer_typed (hE m) hf ht.1 r hr, Rel.answer_stored r hr⟩
+    have hst : ∀ r ∈ (st 0).stored.run ((vs.plan p).answer cs (E.at m) db (st 0).choice m).rows, r.Delivered cs := fun r hr =>
+      Rel.answer_delivered (hE m) hf ht.1 r (((st 0).stored.perm _).mem_iff.1 hr)
     unfold runNodes at ok ⊢
     simp only at ok ⊢
     split at ok
@@ -98,7 +97,7 @@ theorem runNodes_fits {E : RunWorld} : ∀ (nodes : Closure) {D : Decls} {vs : V
       rcases List.mem_cons.1 h with h | h
       · cases h
         exact ⟨_, (runNodes_other rest _ _ _ h1).trans (by simp [Database.set]), hst⟩
-      · exact runNodes_fits rest (D := D.set m cs) _ _ hE (fits_set hf hst) ht.2 h2 ok n q cols h
+      · exact runNodes_fits rest (D := D.left m cs) _ _ (by rwa [Decls.left_contracts]) (fits_left hf fun hd r hr => (hst r hr).stored hd) ht.2 h2 ok n q cols h
     · cases ok
 
 end Closure

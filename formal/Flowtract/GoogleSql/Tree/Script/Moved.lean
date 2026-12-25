@@ -17,7 +17,7 @@ variable {M : Meaning} {p q : String → Bool} {σ τ : String → String}
 /-! ## Queries -/
 
 /-- 意味: 問い合わせ文が読むテーブルの名前を、`σ` で置き換えたもの。 -/
-def Stmt.rename (σ : String → String) (s : Stmt) : Stmt := ⟨s.output, s.scan.rename σ⟩
+def Stmt.rename (σ : String → String) (s : Stmt) : Stmt := { s with scan := s.scan.rename σ }
 
 /-- 意味: 名前 `n`（`p` を満たすもの）の、`T` での内容と、名前 `σ n` の、`T'` での内容が、同じであること。再帰の作業テーブルの名前は、
 変わらない。 -/

@@ -1,0 +1,106 @@
+{
+    "tables": [
+        {
+            "type": "view",
+            "target": {
+                "schema": "mart",
+                "name": "customer_coupons",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT customer_id, CAST(NULL AS ARRAY<INT64>) AS coupon_ids\nFROM `flowtract-fixture.mart.customers`\n",
+            "disabled": false,
+            "fileName": "definitions/mart/customer_coupons.sqlx",
+            "actionDescriptor": {
+                "description": "The coupons of every customer. They are not recorded yet, and the column says so with NULL."
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "mart",
+                    "name": "customers",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "customer_coupons",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "VIEW"
+        },
+        {
+            "type": "table",
+            "target": {
+                "schema": "mart",
+                "name": "customers",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT customer_id\nFROM `flowtract-fixture.raw.customers`\n",
+            "disabled": false,
+            "fileName": "definitions/mart/customers.sqlx",
+            "actionDescriptor": {
+                "description": "The customers. The view customer_coupons reads this table."
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "raw",
+                    "name": "customers",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "customers",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "TABLE"
+        }
+    ],
+    "projectConfig": {
+        "warehouse": "bigquery",
+        "defaultSchema": "staging",
+        "assertionSchema": "assertions",
+        "defaultDatabase": "flowtract-fixture",
+        "defaultLocation": "US"
+    },
+    "graphErrors": {},
+    "declarations": [
+        {
+            "target": {
+                "schema": "raw",
+                "name": "customers",
+                "database": "flowtract-fixture"
+            },
+            "actionDescriptor": {
+                "description": "External input: one row per customer (fictional)."
+            },
+            "fileName": "definitions/sources/raw_customers.sqlx",
+            "canonicalTarget": {
+                "schema": "raw",
+                "name": "customers",
+                "database": "flowtract-fixture"
+            }
+        }
+    ],
+    "dataformCoreVersion": "3.2.1",
+    "targets": [
+        {
+            "schema": "mart",
+            "name": "customer_coupons",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "customers",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "raw",
+            "name": "customers",
+            "database": "flowtract-fixture"
+        }
+    ],
+    "jitData": {}
+}
+

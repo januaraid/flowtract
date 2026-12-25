@@ -17,7 +17,7 @@ open Flowtract.GoogleSql.Core (Views)
 /-- 意味: ノードの処理の、どの場合の文も並べたもの。 -/
 def Stage.every (n : String) : Stage → List Node
   | .single v s => [⟨n, v, s⟩]
-  | .cached s => [⟨Core.refreshOf n, false, s⟩, ⟨n, true, s⟩]
+  | .cached s => [⟨Core.refreshOf n, false, s.saved⟩, ⟨n, true, s⟩]
   | .script s _ => s
   | .update c u r => c ++ u ++ r.getD []
 

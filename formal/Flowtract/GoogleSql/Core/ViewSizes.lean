@@ -176,7 +176,7 @@ theorem mem_segmentKinds {vs : Views} {ks : ViewKinds} (h : vs.Measure ks) (s : 
 def nodeKinds : ViewKinds → Stages → List (String × List SizeKind)
   | _, [] => []
   | ks, (n, .view q _) :: rest => nodeKinds ((n, q.kinds ks) :: ks) rest
-  | ks, (n, .table q _) :: rest => (n, q.kinds ks) :: nodeKinds ks rest
+  | ks, (n, .result q _) :: rest => (n, q.kinds ks) :: nodeKinds ks rest
   | ks, (n, .cached q _) :: rest => (n, q.kinds ks) :: nodeKinds ((n, q.kinds ks) :: ks) rest
   | ks, (n, .script s _) :: rest => (n, segmentKinds ks s) :: nodeKinds ks rest
   | ks, (n, .update u) :: rest => (n, segmentKinds ks (u.create ++ u.update ++ u.refresh.getD [])) :: nodeKinds ks rest
@@ -185,7 +185,7 @@ theorem mem_nodeKinds {k : SizeKind} : ∀ (es : Stages) {vs : Views} {ks : View
     (k ∈ (nodeKinds ks es).flatMap (·.2) ↔ k ∈ sizes.go vs es)
   | [], _, _, _ => Iff.rfl
   | (n, .view q _) :: rest, _, _, h => mem_nodeKinds rest (h.cons n q)
-  | (n, .table q _) :: rest, _, _, h => by
+  | (n, .result q _) :: rest, _, _, h => by
     simp only [nodeKinds, List.flatMap_cons, List.mem_append, sizes.go, mem_nodeKinds rest h, Rel.placed_kinds h]
   | (n, .cached q _) :: rest, _, _, h => by
     simp only [nodeKinds, List.flatMap_cons, List.mem_append, sizes.go, mem_nodeKinds rest (h.cons n q), Rel.placed_kinds h]
@@ -206,7 +206,7 @@ theorem viewKinds_measure (p : String → Branch) : ∀ (es : Stages) {vs : View
     (Closure.views vs (es.closure p)).Measure (viewKinds ks es)
   | [], _, _, h => h
   | (n, .view q _) :: rest, _, _, h | (n, .cached q _) :: rest, _, _, h => viewKinds_measure p rest (h.cons n q)
-  | (n, .table q _) :: rest, _, _, h => viewKinds_measure p rest h
+  | (n, .result q _) :: rest, _, _, h => viewKinds_measure p rest h
   | (n, .script s _) :: rest, vs, _, h => by
     rw [closure_cons]
     show (Closure.views vs (s.closure ++ closure rest p)).Measure _
@@ -225,7 +225,7 @@ private theorem go_const (p : String → Branch) {k : SizeKind} : ∀ (es : Stag
     rw [closure_cons]
     cases x with
     | view q cols => exact go_const p rest hr
-    | table q cols | cached q cols =>
+    | result q cols | cached q cols =>
       simp only [Stage.closure, List.cons_append, List.nil_append, Closure.sizes.go, sizes.go, List.mem_append, go_const p rest hr]
     | script s outs => simp only [Stage.closure, segment_go, sizes.go, List.mem_append, go_const p rest hr]
     | update u => exact absurd (mem_states.2 (List.mem_cons_self (a := (n, Stage.update u)) (l := rest))) (by simp [h])

@@ -66,9 +66,11 @@ To move a project from `v0.1.0-dev.5`, in this order:
   is computed from the conversion.
 - **More of the query language:** window functions with frames, `INTERSECT` and `EXCEPT`, `OFFSET`, `WITH RECURSIVE`, `PIVOT`, `UNPIVOT`,
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
-- **A view that reads tables of the project** can be the target.
+- **A view that reads tables of the project** can be the target. The rows of a target that is a logical view are the values another SQL reads
+  from it: a NULL array is NULL there, not `[]`.
 - **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
 - **Materialized views**, upstream and as the target. A view that dbt keeps while a run replaces a table below it is refused: BigQuery cannot read it then.
+  So is one with an ARRAY or a FLOAT64 column.
 - **dbt seeds and disabled Dataform tables** as input tables whose columns you declare; their rows are to be confirmed outside.
 - **Tables that a program makes** (a dbt model in Python or with a materialization of the project, a Dataform table compiled at run time) under a contract
   for the table.
