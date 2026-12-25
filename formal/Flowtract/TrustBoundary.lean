@@ -355,8 +355,8 @@ External obligations (not established by Lean):
     macros a rendering actually called; no reading rule uses it) — and the paths that name the
     place of the compile, `compiled_path` and `root_path`; for models of a supported kind also
     `config` with its copies `unrendered_config`, `tags` and `meta`; the content of the sections
-    `disabled`, `parent_map`, `child_map` and `group_map` (`Dbt.derivedSections`); and the order
-    of the entries. The compiled code and the header are compared for each model instead:
+    `disabled`, `parent_map`, `child_map` and `group_map` (`Dbt.derivedSections`); the order
+    of the entries; and the order of the dependencies, the `source` calls and the `ref` calls listed for a node (`Dbt.withoutListOrder`). The compiled code and the header are compared for each model instead:
     a table or view that has another one in any given result is outside the supported range
     (`Dbt.flagDependence`), and so is a model of a supported kind with another value of a setting
     that is not classified as without effect (`Dbt.changedSettings`). A difference between the results in the code of any other entry (a
@@ -718,7 +718,8 @@ formal model. What it rests on and does not establish:
   `GoogleSql.Tree.read_determines` (an accepted answer is what the rules write back from the tree they read, up to fields
   that hold their default, places in the text and the two marks of `GoogleSql.Tree.notationFields`: two answers read as the same tree
   differ in these only); `GoogleSql.Tree.read_constants` (every constant with a place is written there in one of the accepted forms; one
-  without a place has a type without dates and times, and either no mark of a written type or a statement whose whole text has an accepted form); `GoogleSql.Tree.read_names` (a call of a declared function
+  without a place is a NULL without the mark of a written type, or has a type without dates and times and either no such mark or a statement whose whole text has an accepted form;
+  trusted: that a NULL without that mark is no result of a cast); `GoogleSql.Tree.read_names` (a call of a declared function
   names exactly the declared one); `GoogleSql.Tree.read_tables` and `GoogleSql.Tree.item_tables` (a table is written with the name the answer gives it,
   letter case included: the catalog of the analyzer ignores the case, BigQuery does not). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
   descriptor set describes the messages the module writes and declares every field that can change the meaning of a
