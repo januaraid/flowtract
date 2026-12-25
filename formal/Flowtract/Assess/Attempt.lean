@@ -338,7 +338,7 @@ def attempt (sha : ByteArray → String) (s : Shared) (c : Option (Converted sha
         | .error e => .error e
         | .ok mg =>
           match mg.1.foldlM (nodeStep (c.stock.once[·]?) (c.stock.kept[·]?) (responses[·]?) i.responses f mg.2)
-              (⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], []⟩ : Partial c.ds c.cs) with
+              (⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], [], []⟩ : Partial c.ds c.cs) with
           | .error e => .error e
           | .ok p =>
             match finished sha i f p with
@@ -559,9 +559,9 @@ theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantF
       | ok mg =>
         dsimp only [Except.map]
         have hs := steps_eq (c.stock.once[·]?) (c.stock.kept[·]?) hr f hf mg.2 mg.1
-          ⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], []⟩
-        have h0 : (⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], []⟩ : Partial c.ds c.cs).plain =
-            ⟨Translate.treeDecls f.static.sources f.contracts, f.static.sources, [], [], []⟩ := by
+          ⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], [], []⟩
+        have h0 : (⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], [], []⟩ : Partial c.ds c.cs).plain =
+            ⟨Translate.treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ := by
           rw [hf, ← declared_all]; rfl
         rw [h0] at hs
         rw [← hs]

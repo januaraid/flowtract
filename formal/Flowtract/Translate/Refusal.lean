@@ -71,17 +71,17 @@ def NamesReached (sha : ByteArray → String) (i : StepInput) (node : String) (r
     namesRequests ds f.static.sqls = .ok asked ∧ f.static.sqls.zip asked = pre ++ ((n, sql), r) :: post ∧
     (∀ y ∈ pre, ∃ a, namesAnswer ds i.responses y = .ok a) ∧ n.name = node
 
-/-- 意味: 判定が、ノード `node` の SQL の解析を求めた要求 `r` への答えを見るところに至ったこと。依存との照合
+/-- 意味: 判定が、1 つの問い合わせだけを実行するノード `node` の SQL の解析を求めた要求 `r` への答えを見るところに至ったこと。依存との照合
 を含む、それより前の判定はすべて通り、依存の順でそれより前のノードの変換にも誤りが無い。 -/
 def AnalysisReached (sha : ByteArray → String) (i : StepInput) (node : String) (r : Request) : Prop :=
   ∃ f ds mentioned g pre x post p, fixed sha i = .ok f ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧
     prepared sha ds i.responses f = .ok (mentioned, g) ∧ mentioned = pre ++ x :: post ∧
     pre.foldlM (nodeStep sha ds i.responses f g)
-      ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], []⟩ = .ok p ∧
+      ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ = .ok p ∧
     (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).all fun d => p.tables.any (·.table = d)) = true ∧
     request ds (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).filterMap fun d => p.tables.find? (·.table = d))
-      f.contracts x.node.name x.sql = .ok r ∧ x.node.name = node
+      f.contracts x.node.name x.sql = .ok r ∧ x.node.name = node ∧ queryOnly x.node = true
 
 /-! ## Supporting lemmas -/
 
@@ -235,7 +235,7 @@ theorem step_schema_missing_refused (sha : ByteArray → String) (i : StepInput)
       rw [he, error_bind]
     exact ⟨_, _, run_static_error (key _ hm'), rfl⟩
 
-/-- 題名: 必要なスキーマの宣言がそろい、依存閉包に増分更新のノードがあるとき、終了コード 4 で断る
+/-- 題名: 必要なスキーマの宣言がそろい、依存閉包に、前後に SQL を実行する論理ビューがあるとき、終了コード 4 で断る
 
 変数:
 * `sha` — SHA-256 の計算
@@ -244,19 +244,19 @@ theorem step_schema_missing_refused (sha : ByteArray → String) (i : StepInput)
 * `tr` — 対象の報告
 * `declared` — プロジェクトが宣言したテーブル
 * `cs` — プロジェクトの契約
-* `n` — 依存閉包の、増分更新のノード
+* `n` — 依存閉包の、問い合わせのほかにも SQL を実行する論理ビュー
 * `s` — 依存閉包が読む外部テーブルの名前
 * `t` — 宣言されたテーブル
 * `m` — 依存閉包のノード名
 * `raw` — 成果物のノード -/
-theorem step_incremental_refused (sha : ByteArray → String) (i : StepInput) (rep : ReadReport)
+theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput) (rep : ReadReport)
     (tr : TargetReport) (declared : List Schema.Table) (cs : List ContractDecl) (hr : SchemasRead sha i rep tr declared cs)
     (hs : ∀ s ∈ tr.sources, ∃ t ∈ declared, t.table = s)
     (hc : ∀ m ∈ tr.closure, ∃ raw,
       rep.reading.extraction.content.nodes.find? (·.name == m) = some raw)
     (n : RawNode) (hn : n.name ∈ tr.closure)
     (hf : rep.reading.extraction.content.nodes.find? (·.name == n.name) = some n)
-    (hi : n.incremental.isSome) : (step sha i).EndsWith 4 := by
+    (hv : n.kind = .view) (hi : queryOnly n = false) : (step sha i).EndsWith 4 := by
   obtain ⟨hr, hb, ⟨dg, hd⟩, hcs⟩ := hr
   have ht := targetReading_of hr
   obtain ⟨⟨inv, h1, h2⟩, -⟩ := hr
@@ -275,15 +275,13 @@ theorem step_incremental_refused (sha : ByteArray → String) (i : StepInput) (r
     obtain ⟨y, hy, he⟩ := mapM_ok_reach _ _ _ hno _ hn
     simp only [hf] at he
     cases he; exact hy
-  have hk : ∃ m, checkKinds tr.name nodes = stopUnsupported m "incremental update"
-      "conversion of incremental updates not established" := by
+  have hk : ∃ m t, checkKinds tr.name nodes = stopUnsupported m "statements around a view" t := by
     unfold checkKinds
-    cases hx : nodes.find? (·.incremental.isSome) with
-    | some m => exact ⟨m.name, rfl⟩
-    | none => exact absurd hi (List.find?_eq_none.1 hx n hmem)
-  obtain ⟨m, hk⟩ := hk
-  have hst : fixed sha i = stopUnsupported m "incremental update"
-      "conversion of incremental updates not established" := by
+    cases hx : nodes.find? fun n => n.kind == .view && !queryOnly n with
+    | some m => exact ⟨m.name, _, rfl⟩
+    | none => exact absurd (by simp [hv, hi]) (List.find?_eq_none.1 hx n hmem)
+  obtain ⟨m, t, hk⟩ := hk
+  have hst : fixed sha i = stopUnsupported m "statements around a view" t := by
     simp only [fixed, h1, h2, ht, hb, hd, hcs, hso, hno, hk, ok_bind, stopUnsupported, error_bind]
   exact ⟨_, _, run_static_error hst, rfl⟩
 where
@@ -330,7 +328,9 @@ theorem answerOf_rejected {ds : Descriptors} {rs : List Response} {node : String
       (payloadText payload) := by
   simp only [answerOf, hf, ha]
 
-/-- 題名: 解析器が文を拒否した答えを見たとき、終了コード 4 で断る。拒否がテーブル名の取り出しで起きても、文の解析で起きても同じである
+/-- 題名: 解析器がノードの問い合わせを拒否した答えを見たとき、終了コード 4 で断る。拒否がテーブル名の取り出しで起きても、文の解析で起きても同じである
+
+スクリプトの中の文が拒否された場合は `script_rejection_refused` が述べる。
 
 変数:
 * `sha` — SHA-256 の計算
@@ -344,7 +344,7 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
     (hf : i.responses.find? (·.id == r.id) = some a) (payload : ByteArray)
     (ha : a.reply = .answer 1 payload) : (step sha i).EndsWith 4 := by
   rcases hr with ⟨f, ds, asked, pre, n, sql, post, h1, h2, h3, h4, h5, h6, rfl⟩ |
-    ⟨f, ds, mentioned, g, pre, x, post, p, h1, h2, h3, rfl, h4, h5, h6, rfl⟩
+    ⟨f, ds, mentioned, g, pre, x, post, p, h1, h2, h3, rfl, h4, h5, h6, rfl, hq⟩
   · have hx : namesAnswer ds i.responses ((n, sql), r) = stopUnsupported n.name
         (rejectedFeature (payloadText payload))
         (payloadText payload) := by
@@ -369,14 +369,42 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
         stopUnsupported x.node.name
           (rejectedFeature (payloadText payload))
           (payloadText payload) := by
-      simp only [nodeStep, h5, h6, answerOf_rejected hf ha]; rfl
+      simp only [nodeStep, hq, ite_true, h5, queryStep, h6, answerOf_rejected hf ha]; rfl
     have hF : (pre ++ x :: post).foldlM
-        (nodeStep sha ds i.responses f g) ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], []⟩ =
+        (nodeStep sha ds i.responses f g) ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ =
         stopUnsupported x.node.name
           (rejectedFeature (payloadText payload))
           (payloadText payload) := by
       rw [List.foldlM_append, h4, ok_bind, List.foldlM_cons, hB]; rfl
     exact ⟨_, _, by simp only [step, run, h1, h2, h3, hF]; rfl, rfl⟩
+
+/-- 題名: スクリプトの中の文を解析器が拒否した答えを見たとき、対応範囲の外として断る
+
+それより前の文は、読み終えているとする。
+
+変数:
+* `t` — スクリプトの読み取りに渡すもの
+* `j`、`k` — ジョブの番号と、最初の文の番号
+* `pre`、`it`、`post` — 前の文、拒否された文、後の文
+* `cs` — 前の文を読んだもの
+* `s`、`s'` — 前の文の前と、拒否された文の前に見えるもの
+* `r` — 拒否された文についての要求
+* `a`、`payload` — その答えと、解析器が返した内容
+* `needed` — 既に集めた要求 -/
+theorem script_rejection_refused {t : Desk} {j k : Nat} {s s' : GoogleSql.Tree.Scope} {pre post : List GoogleSql.Tree.Script.Item} {cs}
+    (h : Items t j k s pre cs s') {it : GoogleSql.Tree.Script.Item} {r : Request} (hr : t.statement j (k + pre.length) s' it = .ok r) {a : Response}
+    {payload : ByteArray} (hf : t.responses.find? (·.id == r.id) = some a) (ha : a.reply = .answer 1 payload) (needed : List Request) :
+    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedFeature (payloadText payload)) (payloadText payload) := by
+  induction h with
+  | nil =>
+    simp only [List.nil_append, Desk.items]
+    have hr : t.statement j _ _ it = .ok r := hr
+    simp only [List.length_nil, Nat.add_zero] at hr
+    rw [hr, ok_bind, answerOf_rejected hf ha]; rfl
+  | cons h1 h2 h3 _ ih =>
+    have ih := ih (by rw [Nat.add_right_comm, Nat.add_assoc]; exact hr)
+    obtain ⟨resp, payload', g1, g2, g3⟩ := h2
+    simp only [List.cons_append, Desk.items, h1, ok_bind, answerOf, g1, g2, g3, h3, ih]; rfl
 
 /-! ## No refusal looks like a success -/
 
@@ -492,25 +520,121 @@ theorem refuses_prepared (sha : ByteArray → String) (ds : Descriptors) (rs : L
 theorem refuses_understood (D : GoogleSql.Tree.Decls) (n sql : String) (m : Proto.Msg) : Refuses k (understood D n sql m) := by
   unfold understood; refuses
 
-theorem refuses_nodeStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (f : Fixed) (g : Dependency.Graph)
-    (p : Progress) (x : Mentioned) : Refuses rs.length (nodeStep sha ds rs f g p x) := by
-  have pass : ∀ {α β : Type} {m : M α} {e : Stop}, Refuses rs.length m → m = .error e →
-      Refuses rs.length (.error e : M β) := fun hm he _ h => by cases h; exact hm _ he
-  unfold nodeStep; dsimp only
+theorem refuses_map {α β : Type} {m : M α} {f : α → β} (h : Refuses k m) : Refuses k (m.map f) := by
+  cases m with
+  | ok a => exact refuses_ok _
+  | error e => intro _ h'; cases h'; exact h _ rfl
+
+theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (f : Fixed) (D : GoogleSql.Tree.Decls)
+    (moved : List String) (ts : List Schema.Table) (x : Mentioned) : Refuses k (queryStep sha ds rs f D moved ts x) := by
+  have pass : ∀ {α β : Type} {m : M α} {e : Stop}, Refuses k m → m = .error e →
+      Refuses k (.error e : M β) := fun hm he _ h => by cases h; exact hm _ he
+  unfold queryStep
   split
-  · exact refuses_ok _
+  · refine pass ?_ ‹_›
+    unfold request
+    split
+    · exact refuses_encode _ _ _ _
+    · exact refuses_ask _ _
   · split
-    · refine pass ?_ ‹_›
-      unfold request
+    · exact pass (refuses_answerOf _ _ _ _) ‹_›
+    · exact refuses_ok _
+    · split
+      · exact pass (refuses_understood _ _ _ _) ‹_›
+      · refuses
+
+theorem refuses_items (t : Desk) (j : Nat) : ∀ (its : List GoogleSql.Tree.Script.Item) (n : Nat) (s : GoogleSql.Tree.Scope) (needed : List Request),
+    Refuses k (t.items j n s its needed)
+  | [], _, _, _ => refuses_ok _
+  | it :: its, n, s, needed => by
+    unfold Desk.items
+    refine refuses_bind ?_ fun r => refuses_bind (refuses_answerOf _ _ _ _) fun a => ?_
+    · unfold Desk.statement
       split
       · exact refuses_encode _ _ _ _
       · exact refuses_ask _ _
     · split
-      · exact pass (refuses_answerOf _ _ _ _) ‹_›
+      · split
+        · exact refuses_ok _
+        · exact refuses_items t j its _ _ _
+      · split
+        · exact refuses_reasons _ _ _
+        · refine refuses_bind (refuses_items t j its _ _ _) fun _ => ?_
+          split <;> exact refuses_ok _
+
+theorem refuses_jobs (t : Desk) : ∀ (texts : List String) (j : Nat) (s : GoogleSql.Tree.Scope), Refuses k (t.jobs j s texts)
+  | [], _, _ => refuses_ok _
+  | text :: texts, j, s => by
+    unfold Desk.jobs
+    refine refuses_bind (refuses_encode _ _ _ _) fun r => refuses_bind (refuses_answerOf _ _ _ _) fun a => ?_
+    split
+    · exact refuses_ok _
+    · split
+      · exact refuses_reasons _ _ _
+      · refine refuses_bind (refuses_items _ _ _ _ _ _) fun _ => ?_
+        split
+        · exact refuses_ok _
+        · refine refuses_bind (refuses_jobs t texts _ _) fun _ => ?_
+          split <;> exact refuses_ok _
+
+theorem refuses_read (w : Script) (desk : String → Desk) (sha : ByteArray → String) : Refuses k (w.read desk sha) := by
+  unfold Script.read
+  refine refuses_bind (refuses_jobs _ _ _ _) fun _ => ?_
+  refuses
+
+theorem refuses_jobsOf (n : RawNode) (cols : List String) (path : Adapter.RunPath) : Refuses k (jobsOf n cols path) := by
+  unfold jobsOf; refuses
+
+theorem refuses_scripted (sha : ByteArray → String) (moved : List String) (ts : List Schema.Table) (x : Mentioned) (source parts ex) :
+    Refuses k (scripted sha moved ts x source parts ex) := by
+  have all : ∀ (n : String) (l : List GoogleSql.Tree.Node) (D : GoogleSql.Tree.Decls), Refuses k (convertedAll n D l) := by
+    intro n l
+    induction l with
+    | nil => intro _; exact refuses_ok _
+    | cons a l ih =>
+      intro D
+      unfold convertedAll
+      split
+      · exact refuses_reasons _ _ _
+      · split
+        · rename_i he; intro e h; cases h; exact ih _ _ he
+        · exact refuses_ok _
+  unfold scripted
+  refine refuses_bind (refuses_mapM (fun _ => all _ _ _) _) fun _ => ?_
+  refuses
+
+theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (names : List String) (D : GoogleSql.Tree.Decls)
+    (moved : List String) (ts : List Schema.Table) (x : Mentioned) : Refuses k (scriptStep sha ds rs cs names D moved ts x) := by
+  unfold scriptStep; dsimp only
+  refine refuses_bind ?_ fun _ => refuses_bind (refuses_jobsOf _ _ _) fun _ => ?_
+  · unfold namesFree; refuses
+  · split
+    · unfold updateStep; dsimp only
+      refine refuses_bind (refuses_read _ _ _) fun _ => ?_
+      split
       · exact refuses_ok _
       · split
-        · exact pass (refuses_understood _ _ _ _) ‹_›
-        · refuses
+        · exact refuses_failed _
+        · refine refuses_bind (refuses_jobsOf _ _ _) fun _ => refuses_bind ?_ fun _ => refuses_bind (refuses_mapM (fun _ => refuses_read _ _ _) _) fun _ => ?_
+          · unfold refreshScripts
+            split
+            · exact refuses_map (refuses_jobsOf _ _ _)
+            · exact refuses_ok _
+          · repeat first
+              | exact refuses_ok _ | exact refuses_failed _ | exact refuses_scripted _ _ _ _ _ _ _ | split
+    · refine refuses_bind (refuses_read _ _ _) fun _ => ?_
+      split
+      · exact refuses_ok _
+      · exact refuses_scripted _ _ _ _ _ _ _
+
+theorem refuses_nodeStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (f : Fixed) (g : Dependency.Graph)
+    (p : Progress) (x : Mentioned) : Refuses rs.length (nodeStep sha ds rs f g p x) := by
+  unfold nodeStep; dsimp only
+  split <;> split
+  · exact refuses_ok _
+  · exact refuses_map (refuses_queryStep _ _ _ _ _ _ _ _)
+  · exact refuses_ok _
+  · exact refuses_map (refuses_scriptStep _ _ _ _ _ _ _ _ _)
 
 theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : Refuses i.responses.length (finished sha i f p) := by
   unfold finished; dsimp only; refuses

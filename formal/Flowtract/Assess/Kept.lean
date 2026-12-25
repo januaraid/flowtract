@@ -207,7 +207,8 @@ theorem roundA_eq (keep : String → Option (Kept sha ds cs)) {look : String →
 /-- `Translate.checkResponses`, by tables. -/
 def checkResponses (nodes : List RawNode) (responses : List Response) : M Unit := do
   let known := Lookup.setOf (nodes.flatMap fun n => [Translate.namesId n.name, Translate.analyzeId n.name])
-  if let some r := responses.find? fun r => !known.contains r.id then
+  let scripts := (nodes.filter (!Translate.queryOnly ·)).flatMap fun n => ["parse:" ++ n.name ++ ":", "statement:" ++ n.name ++ ":"]
+  if let some r := responses.find? fun r => !known.contains r.id && !scripts.any (r.id.startsWith ·) then
     Translate.stopFailed ("an answer to the request " ++ r.id ++ ", which was not asked")
   if !Lookup.distinct (responses.map (·.id)) then Translate.stopFailed "two answers to one request"
 
