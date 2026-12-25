@@ -2059,7 +2059,7 @@ def itemLines (i : Input) : ReportItem → List String
         "why it is not formalized (the author's words): " ++ x.reason)]
   | .assumption a => ["  - " ++ (match a.use with
       | .needsConfirmation => a.assumption.1 ++ (if a.declared.isEmpty then "" else " (tables: " ++ ", ".intercalate a.declared ++ ")") ++
-          ((a.origin.map fun o => ": " ++ originText o).getD "") ++
+          ((a.origin.map fun o => ": " ++ originText o ++ (if o = .author then "" else " (what to confirm: under the outside premises)")).getD "") ++
           (if (stateTables i a).isEmpty then "" else
             ". About the rows of " ++ ", ".intercalate (stateTables i a) ++ " before the run: " ++ Translate.stateBeforeRunText) ++
           (if namesMoment i a.assumption.1 then ". " ++ Translate.momentAssumptionText else "")

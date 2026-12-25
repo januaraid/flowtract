@@ -1926,7 +1926,7 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
   refine ⟨_, hf.report, fun a t hw ha hne => ?_⟩
   have hc : f.static.tr.closure.contains a = true := by rw [List.contains_eq_mem, decide_eq_true_eq, ← et, ← hcl]; exact ha
   have hw' : Adapter.filterReader a t ∈ f.static.report.reading.warnings.filter fun w =>
-      (w.node.isEmpty || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
+      (w.node.isEmpty && !(Adapter.flagCodes.contains w.code && !f.static.tr.closure.contains w.subject) || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
         !(w.code == "disabled_table_is_input" && (treesOf p.done).leaves.contains w.node) := List.mem_filter.2 ⟨hw, by simp [Adapter.filterReader, List.contains_iff_mem.1 hc]⟩
   by_cases hin : (usedInputs f p.done).any (·.table == a) = true
   · exact .inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by simp only [Adapter.filterReader, hin, ite_true]⟩)))
@@ -2689,6 +2689,60 @@ theorem step_seed_declared : ∃ rep, i.reading.report = some rep ∧
     ∀ x ∈ rep.reading.fileTables, ∀ t ∈ d.inputs, t.table = x.name → seedFault? x t = none := by
   obtain ⟨f, ds, me, hf, -, -, -, -, h2, -⟩ := run_facts (step_done h)
   exact ⟨_, hf.report, fun x hx t ht he => hf.seeds x hx t (h2.1.subset ht) he⟩
+
+/-- 題名: SQL が全件更新の指定に依存しうることについての警告は、渡された変換のノードについてのものなら、必ず変換に載る
+
+載らないのは、依存閉包に無いモデルについてのものだけである。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `w` — 読み取りの警告。例: `mart.valid_orders` のモデルについての `flag_dependence_not_checked`
+* `x` — 渡された変換の警告 -/
+theorem step_flag_warned : ∃ rep, i.reading.report = some rep ∧
+    ∀ w ∈ rep.reading.warnings, w.node = "" → w.code ∈ Adapter.flagCodes → w.subject ∈ d.nodes.map (·.name) →
+      ∃ x ∈ d.warnings, x.code = w.code ∧ x.subject = w.subject ∧ (x.confirm = w.confirm ∨ w.confirm = Adapter.filterPremise) := by
+  obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, hlen, -⟩ := run_assembled (step_done h)
+  have hf := fixed_facts hok
+  have er := Option.some.inj (hf'.report.symm.trans hf.report)
+  have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
+  refine ⟨_, hf.report, fun w hw hn hc hs => ?_⟩
+  have hs' : f.static.tr.closure.contains w.subject = true := by rw [List.contains_eq_mem, decide_eq_true_eq, ← et, ← hcl]; exact hs
+  have hd : (w.code == "disabled_table_is_input") = false := by
+    simp only [Adapter.flagCodes, List.mem_cons, List.not_mem_nil, or_false] at hc
+    rcases hc with e | e <;> rw [e] <;> decide +kernel
+  have mem : ∀ {x}, (if (usedInputs f p.done).any (·.table == w.node) then some w else (filterSettled p.done w).map (·.placed f.static.tr.closure)) = some x →
+      x ∈ (assembled sha i f p cl).warnings := fun hx => List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨w, List.mem_filter.2 ⟨hw, by
+        rw [hs', hd, hn]; simp⟩, hx⟩))
+  by_cases hin : (usedInputs f p.done).any (·.table == w.node) = true
+  · exact ⟨w, mem (by rw [hin]; rfl), rfl, rfl, .inl rfl⟩
+  · have placed : ∀ v : Adapter.Warning, (v.placed f.static.tr.closure).code = v.code ∧ (v.placed f.static.tr.closure).subject = v.subject ∧
+        (v.placed f.static.tr.closure).confirm = v.confirm := fun v => by unfold Adapter.Warning.placed; split <;> exact ⟨rfl, rfl, rfl⟩
+    cases hv : filterSettled p.done w with
+    | none =>
+      obtain ⟨y, -, -, ew, -⟩ := filterSettled_none hv
+      have : w.code = "setting_premise" := by rw [ew]; rfl
+      rw [this] at hc
+      simp [Adapter.flagCodes] at hc
+    | some v =>
+      have e : v.code = w.code ∧ v.subject = w.subject ∧ (v.confirm = w.confirm ∨ w.confirm = Adapter.filterPremise) := by
+        unfold filterSettled at hv
+        split at hv
+        · cases hv; exact ⟨rfl, rfl, .inl rfl⟩
+        · split at hv
+          · rename_i hp
+            split at hv
+            · split at hv <;> cases hv <;> exact ⟨rfl, rfl, .inr hp⟩
+            · cases hv; exact ⟨rfl, rfl, .inl rfl⟩
+          · split at hv
+            · cases hv
+            · cases hv; exact ⟨rfl, rfl, .inl rfl⟩
+      obtain ⟨p1, p2, p3⟩ := placed v
+      exact ⟨_, mem (by rw [ite_eq_right hin, hv]; rfl), p1.trans e.1, p2.trans e.2.1, by rw [p3]; exact e.2.2⟩
 
 /-- 題名: 読み取りの警告のうち、渡された変換の入力テーブルについてのものは、すべて変換に載る
 
