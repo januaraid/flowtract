@@ -185,8 +185,9 @@ External obligations (not established by Lean):
   confirmed outside, and is reported where a limit is written or a default value is used (`GoogleSql.Tree.Scope.notes`).
 * ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
   documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
-  the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter and the expiry. That a statement succeeds, and that a source
-  outside the script has no such limits or default values, is confirmed outside.
+  the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter, the expiry
+  and the expiration of partitions. A source that is declared with an expiration of partitions is refused. That a statement succeeds, and that
+  a source outside the script has no such limits or default values, no expiry and no expiration that is not declared, is confirmed outside.
   Proved for a whole closure: a successful run leaves every such table with the column types it is expected to have, whichever
   case it is (`GoogleSql.Core.Stages.keeps_schema`), so the premise about the types holds again before the next run if nothing else changes the
   table. The names are not part of that theorem. If the closure is not well typed the expected tables are "not available", never a partial
@@ -393,6 +394,14 @@ External obligations (not established by Lean):
     sees no variable of the script but the one it is given; an update that reads another one is refused
     (`Translate.Script.leaks`), and that nothing else differs there is taken from the documents. The texts were compared with a finite number of runs of the examined
     versions (`Flowtract.Adapter.Script`);
+  - tables that lose rows by age: that a partition expiration removes rows of the table and changes
+    nothing else, that a statement that changes rows still finds in its target every row that a query
+    inside it reads from the same table, and
+    that every other scan of such a table delivers the rows of the state the last run left, but for rows whose partition can have reached
+    the declared age 24 hours after the statement began (`Tree.Aging.stays`; any rows where partition or age are not known). That these scans cover every run of a
+    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`); that BigQuery counts the age from the end of the partition in UTC is
+    taken from the documents. That an input table without the member `expires` has no such
+    setting is an outside confirmation;
   - the tables of keys: that every setting is in the right class with a true reason
     (`Field.setting`, `Field.why`), that a key classified as "no effect" does not change what a
     node does, that the fact named for a setting is all that has to be confirmed, and that the
@@ -746,10 +755,11 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Core.Entry`, `GoogleSql.Core.BuiltinFn`; aggregates: `GoogleSql.Core.Agg.Open`): the types; for some arguments the value or the error; whether NULL gives NULL
   (`strict`); that it never fails (`total`), or for which arguments it can (`fails`); whether the result can be NULL (`nonNull`); a property of the
   result (`fact`). Of a function that is no aggregate also: the same argument values give the same value within one node, and in every node of a run and
-  at the later reading of a view target if the result rests on the arguments alone. Which functions do is written down per function (`GoogleSql.Core.BuiltinFn.lasting`)
-  and trusted; it includes that the version of Unicode and of the libraries behind a function does not change between the nodes. It is not taken of `SESSION_USER`,
-  `NET.PUBLIC_SUFFIX`, `NET.REG_DOMAIN`, `ZSTD_COMPRESS`, of functions with a named time zone, of encryption with a key in Cloud KMS, and of `CAST(text AS DATE, DATETIME or TIMESTAMP FORMAT …)` unless it certainly takes
-  no year or month from the current time (`GoogleSql.Core.CastFormat.lasting`): these may differ from node to node (`GoogleSql.Core.RunWorld.own`). An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
+  at the later reading of a view target if the result rests on the arguments alone. What else a result rests on is written down per function and
+  arguments, from the closed list `GoogleSql.Core.Rest`: the moment of the run, the default time zone, the rules of a named time zone, the user, a key in Cloud KMS, the version of the
+  engine, or unknown, which stands where nothing was written (`GoogleSql.Core.BuiltinFn.restsOn`). **That these lists are complete is trusted.** Only the default time zone is the same in every
+  node and, for a view target, at the later reading, each by an outside premise (`GoogleSql.Tree.zonePremise`, `Translate.zoneReadingPremise`); a result that rests on anything else may differ from node to node (`GoogleSql.Core.BuiltinFn.lasting_iff`, `GoogleSql.Core.RunWorld.own`). It is taken
+  that the version of Unicode does not change between the nodes. An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
   A goal speaks about every function with these facts (`GoogleSql.Core.Fns`), and there is one (`GoogleSql.Core.Fns.plain`), so no goal is
   true for want of one. **Trusted, and never proved: that the function of BigQuery has each of these facts.** They were read in the
   official documentation. **That a function does not fail beyond the cases the model names is trusted on reasonable grounds**, for the functions with a
@@ -766,15 +776,18 @@ formal model. What it rests on and does not establish:
   a call (`GoogleSql.Tree.inlined`; one observation). Every translation and every report says so.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
-  zone could depend on them; the reader therefore accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
+  zone could depend on them; the reader therefore writes a constant of type TIMESTAMP with such a name back as the conversion of its text, and accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
   STRUCT may have been cast, by how the whole statement is written, `GoogleSql.Tree.struct_constants_ok`; that no other cast is missing in the text of a constant is trusted), and no
-  accepted form names a zone other than UTC (also as `Etc/UTC`), an offset, or Asia/Tokyo in a year from 1952 on, where every edition of
-  the data has 9 hours. The core states by itself, and it is trusted that BigQuery
+  accepted form names a zone other than UTC (also as `Etc/UTC`), an offset, or a zone of which the core states the rule at that time. The core states by itself, and it is trusted that BigQuery
   agrees: the documented form of an offset; that Asia/Tokyo is 9 hours ahead of UTC from 1888 to 1947 and since 1952
-  (`GoogleSql.Core.tokyoSure`); that the names of `GoogleSql.Core.zoneNames` are time zones, of which no rule is stated; that a conversion
-  with a valid zone fails only for a result outside the years 1 to 9999. Where the SQL names no time zone, UTC is used. That it is the
+  (`GoogleSql.Core.tokyoSure`); the clocks of the names of `GoogleSql.Core.zoneRows` from 1970 on, for each up to a stated year, at most 2026 (copied by
+  scripts/make_time_zones.py from the tz database, where four of its editions agree: which edition BigQuery uses is not documented); that the names of
+  `GoogleSql.Core.zoneNames` are time zones, of which no rule is stated; that a conversion
+  with a valid zone fails only for a result outside the years 1 to 9999. Where neither the SQL names a time zone nor the script sets one, UTC is used. That it is the
   default is no trust but an outside premise, listed when a statement may depend on it (`GoogleSql.Tree.zonePremise`); which functions do
-  not depend on it is a written list (`GoogleSql.Tree.zoneFree`).
+  not depend on it is a written list (`GoogleSql.Tree.zoneFree`). After `SET @@time_zone` the zone is written into the analyzer's answer
+  (`GoogleSql.Tree.inZone`); trusted is that a call with the zone as its argument means what the call without it means under that default, and that the
+  setting lasts from the statement to the end of the script.
 * **Declared schemas of the input tables.** The schemas of the external input tables are
   declarations in Lean (`Schema.Table`), read as literals from the user's project by the
   model generator. That the real tables have these columns, in this order, with these
@@ -842,9 +855,20 @@ formal model. What it rests on and does not establish:
   expression of the reader may be evaluated on a row the view drops, and two references to a view are two evaluations. That
   BigQuery evaluates a reader so is assumed; a finite number of cases was observed. A view target over
   tables of the closure is evaluated once, after the run built them (`Translate.settled`); that it is read so, with the external
-  inputs it reads itself unchanged, is an outside premise (`Translate.viewReadingPremise`). Its moment, its user and whatever else a result does not take from its
+  inputs it reads itself unchanged, is an outside premise (`Translate.viewReadingPremise`). An external input has one content for the
+  whole run; that every statement finds the same rows in it is an outside premise (`Translate.inputsUnchangedText`). Metadata of BigQuery
+  (`Schema.metadataName`) changes with the run: it is accepted only where one statement reads it (`Translate.checkMetadata`,
+  `Translate.step_metadata_once`), and its rows are free. What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its
   arguments alone are its own and not those of the run (`GoogleSql.Core.RunWorld.own_free`); the promise of a contract about a whole run (`Scope.run`) does not reach this reading (`GoogleSql.Core.RunWorld.reading_free`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes.
+* **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
+  Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
+  and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`). Where an operation of the closure writes the table,
+  nothing relates the rows of the version to those the operation finds or leaves.
+  An outside premise: the moment can be computed and lies inside the time travel window, and what is read was a table then, no view, with these columns
+  (`Translate.versionPremise`). Trusted, from the documentation: that one statement reads a table at one point in time only (BigQuery refuses others), that a text without a time zone is a time of America/Los_Angeles
+  in this clause unless the script set another zone (this zone is written into the time before it is read: `GoogleSql.Tree.pastExpr`; what stays a constant is written with its zone: `GoogleSql.Tree.read_times`), and that what a table
+  held at a fixed moment that has passed does not change.
 * **Materialized views.** One inside the closure stands in it twice (`GoogleSql.Core.Stage.cached`): as a table nobody reads, whose errors are
   those of creating and refreshing it, and as a view, which gives a reader the rows of the query on the present tables. Proved: nothing is lost of the
   first (`GoogleSql.Core.Stages.kept_never_fails`), and no materialized view is taken for a table or a logical view (`Translate.step_materialized`). Assumed,
@@ -853,7 +877,8 @@ formal model. What it rests on and does not establish:
   option concerns only a query that names the view, so a reader that does not name it never gets older rows. This rests on the pages of the BigQuery
   documentation on materialized views (introduction, create, use, manage; read 2026-12-25). Refused inside a closure is a view that may answer with
   older rows, and, because stored and computed rows differ in the model: a column with an array or a FLOAT64 value, the clock, a function of which only facts are
-  known, an external call (`Translate.cachedFault?`). A target is read once after the run; what that takes for granted is an outside premise
+  known, an external call (`Translate.cachedFault?`). This is judged on the query as the SQL has it: where rows of a base table expire with their partitions, every
+  reading of the view, and its refresh, may lack the rows that can be gone or have them, each by itself (`Translate.Done.asWritten`). A target is read once after the run; what that takes for granted is an outside premise
   (`Translate.targetPremise`), and where its declaration permits older rows the premise covers what the same pages permit: stored rows, or stored rows combined with later
   changes, from contents that differ in age between base tables and between partitions, possibly without streamed rows. Such a target is accepted only
   where every such answer is the result on some admissible input (`Translate.cachedFault?_stale`). That dbt's existing object was created from the

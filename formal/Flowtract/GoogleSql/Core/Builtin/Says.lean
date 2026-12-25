@@ -12,14 +12,15 @@ namespace Flowtract.GoogleSql.Core
 /-- 意味: 関数について文書が述べていること。
 * `text` — SQL での名前。`forms` — 引数の型の並び。`long` — 引数が 5 つ以上の並び。`ret` — 結果の型。
 * `strict` — 引数の 1 つでも NULL なら、結果も NULL。`nonNull` — どの引数も NULL でなければ、結果も NULL でない。
-* `fails` — 失敗しうる引数。`fact` — NULL でない結果について、いつも言えること。`sample` — それに合う値の 1 つ。`known` — 分かっている値。 -/
+* `fails` — 失敗しうる引数。`fact` — NULL でない結果について、いつも言えること。`sample` — それに合う値の 1 つ。`known` — 分かっている値。
+書かなかった欄は、何も述べない（どの引数でも、失敗も NULL も許す）。 -/
 structure Says where
   text : String
   forms : List (List SqlType)
   long : List SqlType := []
   ret : SqlType
-  strict : Bool := true
-  nonNull : Bool := true
+  strict : Bool := false
+  nonNull : Bool := false
   fails : List Value → Bool := fun _ => true
   fact : Datum → Bool := fun _ => true
   sample : Datum := ret.someValue

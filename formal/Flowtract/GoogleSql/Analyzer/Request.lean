@@ -84,11 +84,11 @@ open Flowtract.Proto (Msg Val)
 open Flowtract.Schema (ColType Field Mode Column)
 
 /-- 意味: 要求を作れない理由。解析器に見せるカタログに載せられない型の列がある（テーブル、列、型の
-名前つき）、またはテーブル名が `project.dataset.table` の形でない。 -/
+名前つき）、またはテーブル名が `project.dataset.table` の形でも、4 つの部分のメタデータのビューの名前でもない。 -/
 inductive RequestRefusal where
   /-- A column of a type unknown to the analyzer. -/
   | unknownType (table column type : String)
-  /-- A table name that is not `project.dataset.table`. -/
+  /-- A table name that is neither `project.dataset.table` nor the name of a metadata view of four parts. -/
   | tableName (table : String)
   deriving DecidableEq, Repr
 
@@ -98,7 +98,7 @@ def RequestRefusal.describe : RequestRefusal → String
     "table " ++ t ++ ", column " ++ c ++ ": the type " ++ ty ++
       " is unknown to the analyzer (it cannot be put into the catalog the analyzer is given); unused columns of types unknown to the analyzer are not yet supported, so no statement that reads this table can be analysed, also one that does not use the column"
   | .tableName t =>
-    "table " ++ t ++ ": the name is not of the form project.dataset.table"
+    "table " ++ t ++ ": the name is not of the form project.dataset.table (or project.dataset.INFORMATION_SCHEMA.view)"
 
 /-! ## Types -/
 
@@ -184,6 +184,28 @@ def nameParts? (table : String) : Option (String × String × String) :=
   | [p, d, t] => if p ≠ "" ∧ d ≠ "" ∧ t ≠ "" then some (p, d, t) else none
   | _ => none
 
+/-- The places of a table below the root of the catalog: the path of catalogs and the last name. BigQuery reads the parts of a name the same
+way, however they are quoted, and the analyzer looks a name up quoted part by quoted part: `` `p.raw`.orders `` asks for a catalog named
+`p.raw`. The whole name in one pair of quotes stands at the root itself.
+
+意味: カタログの根の下で、テーブルを登録する場所（カタログの並びと、最後の名前）。プロジェクトとデータセット、データセットと `INFORMATION_SCHEMA` は、1 組の
+引用符の中にも書けるので、それぞれの書き方に 1 つずつある。名前がその形でなければ「なし」。
+
+例: `p.raw.orders` は、`p`・`raw` の中と、`p.raw` の中の、`orders`。 -/
+def placesOf? (table : String) : Option (List (List String × String)) :=
+  match nameParts? table with
+  | some (p, d, t) => some [([p, d], t), ([p ++ "." ++ d], t)]
+  | none =>
+    match table.splitOn "." with
+    | [p, d, s, t] =>
+      if Schema.metadataNameOk table then some [([p, d, s], t), ([p, d ++ "." ++ s], t), ([p ++ "." ++ d, s], t)] else none
+    | _ => none
+
+#guard placesOf? "p.raw.orders" == some [(["p", "raw"], "orders"), (["p.raw"], "orders")]
+#guard placesOf? "p.raw.INFORMATION_SCHEMA.TABLES" ==
+  some [(["p", "raw", "INFORMATION_SCHEMA"], "TABLES"), (["p", "raw.INFORMATION_SCHEMA"], "TABLES"), (["p.raw", "INFORMATION_SCHEMA"], "TABLES")]
+#guard placesOf? "p.raw.x.orders" == none
+
 /-- One table as `googlesql.SimpleTableProto`, under the name `nameInCatalog`. `name` and
 `full_name` are the full name in both registrations, so that the resolved statement
 names the table by its full name whichever way the SQL wrote it. -/
@@ -268,6 +290,13 @@ def Entry.responseType : Entry → String
   | .extractTableNames => "googlesql.local_service.ExtractTableNamesFromStatementResponse"
   | .parseScript => "googlesql.local_service.ParseResponse"
 
+/-- The only system variable the conversion gives a meaning. The analyzer knows none by itself.
+
+意味: 解析器に知らせるシステム変数。`@@time_zone` だけで、型は文字列。 -/
+def systemVariables : String × List Val :=
+  ("system_variables", [.msg (.mk "googlesql.AnalyzerOptionsProto.SystemVariableProto"
+    [("name_path", [.str "time_zone"]), ("type", [.msg (.mk "googlesql.TypeProto" [("type_kind", [.enum "TYPE_STRING"])])])])])
+
 /-- The analyzer options of the settings, as `googlesql.AnalyzerOptionsProto`. -/
 def analyzerOptions (s : Settings) : Msg :=
   .mk "googlesql.AnalyzerOptionsProto"
@@ -275,7 +304,8 @@ def analyzerOptions (s : Settings) : Msg :=
      ("error_message_mode", [.enum s.errorMessageMode]),
      ("default_timezone", [.str s.defaultTimeZone]),
      ("prune_unused_columns", [.bool s.pruneUnusedColumns]),
-     ("preserve_column_aliases", [.bool s.preserveColumnAliases])]
+     ("preserve_column_aliases", [.bool s.preserveColumnAliases]),
+     systemVariables]
 
 /-- 意味: 1 つの文を解析する要求（`googlesql.local_service.AnalyzeRequest`）。設定、カタログ、SQL の
 文からなる。カタログに載せられないテーブルがあれば、理由を返す。 -/

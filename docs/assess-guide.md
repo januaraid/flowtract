@@ -166,8 +166,11 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `fails for some data: …` | データによっては BigQuery の上限を超えて失敗する呼び出しがある。STRING に書いた JSON を読むこと（入れ子が 1,000 段を超える文字列）、JSON を含みうる値から JSON を作ることや定数でない場所を書き換えること（500 段を超える結果）、定数でないパターンの `LIKE`（非常に長いパターン）の 3 種類である。正常実行の証明では、列についての前提などで除く必要がある。ノードの名前も並ぶ。例は `docs/translate-guide.md` の 5 章「深い JSON と長いパターンについて」 |
 | `a logical or materialized view that is read after its tables were built` | 対象が、プロジェクトのテーブルを読む論理ビューか、マテリアライズドビューである。証明は、1 回の実行でテーブルができた後、ビューが直接読む外部の入力も変わらないうちに読んだときのことを述べる。それ以外の時点に何が見えるかは、述べない |
 | `a table that is there before the run has the columns its SQL makes` | 閉包に、実行の前の内容を持ち越すテーブル（増分更新のテーブルか、自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作ってから書く操作）がある。在るなら、その SQL が作る列と型をちょうど持つことが、目標の前提になる。実際のテーブルがそうであることは、外で確かめる。テーブルの名前も並ぶ |
-| `the default time zone is UTC` | 時間帯を書かずに TIMESTAMP や現在の日付・時刻を使う（使うかもしれない）文がある。モデルは UTC で計算する。プロジェクトや組織が別の既定を設定していないことは、外で確かめる |
+| `a cast with FORMAT may take the year or the month from the moment of the run` | 書式を指定した `CAST` に、文字列に無い年（の上の桁）や月を、実行した時点から補うものがある（`CAST('03' AS DATE FORMAT 'DD')` など）。モデルは、ノードごとにも、後の読み取りでも、違う値を許すので、同じ値であることを使う要件は証明できない |
+| `a result depends on who runs the statement (SESSION_USER)` | `SESSION_USER` は、文を実行した利用者である。モデルは、ノードごとにも、ビューを後で読むときにも、違う利用者を許す |
+| `the default time zone is UTC` | 時間帯を書かずに TIMESTAMP や現在の日付・時刻を使う（使うかもしれない）文がある。同じスクリプトの前の方に `SET @@time_zone` も無い。モデルは、公式文書の既定である UTC で計算する。プロジェクト、組織、ジョブが別の既定を設定していないことは、外で確かめる。対象がビューなら、ビューを読む側の既定も UTC であること |
 | `something to confirm outside about single statements` | 読み飛ばした `GRANT` が成功することなど、個々の文について外で確かめることがある。ノードの名前も並ぶ。文は、`translate` の `outsidePremises` にある |
+| `a table read at an earlier point in time` | 対象か、その上流のどこかが、テーブルを過去の時点の内容で読む（`FOR SYSTEM_TIME AS OF`）。過去の版は、Lean プロジェクトで別の入力テーブルとして宣言する（`docs/translate-guide.md` の 3 章）。時点がタイムトラベルの期間の中にあり、その時点のテーブルが宣言した列を持っていたことは、外で確かめる。宣言が無ければ印ではなく `unsupported feature` になり、足す名前が示される |
 
 **ノードの一覧（`Nodes`）の読み方。** 1 行に 2 つのことを分けて書く。初めは、そのノード自身のこと（`no obstacle of its own` か、自身の妨げの区分）、`with its closure:` のあとは、上流のすべてを含めた、テーブルとしての区分である。検証できるかどうかは、後のほうで決まる。上流に妨げがあれば、そのノードの名前が並ぶ。自身の妨げのほかに述べることが無ければ、後のほうは省く。JSON では、前者が `nodes` の `classes`、後者が `tables` の `classes` である。`nodes` の `queries` には、クエリごとの項目のほかに、更新の文とクエリの前後の文をまとめた `statements` の項目が並ぶことがある。前後の文を変換できなかったときは、その字面だけから使っている機能を挙げ（`syntaxOnly`）、宣言された依存先のすべてを読むとみなす。
 

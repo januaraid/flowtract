@@ -117,7 +117,7 @@ theorem step_graph : checkClosure d.graph d.target (d.nodes.map (·.name)) = tru
   have dep : ∀ {n : CoreNode} {t : String}, t ∈ n.dependencies → d.maker t ≠ n.name → d.maker t ∈ d.nodes.map (·.name) ++ d.inputs.map (·.table) →
       d.maker t ∈ (d.graphNode n).declaredDeps := by
     intro n t h1 h2 h3
-    refine List.mem_filter.2 ⟨List.mem_map_of_mem h1, ?_⟩
+    refine List.mem_append_left _ (List.mem_filter.2 ⟨List.mem_map_of_mem h1, ?_⟩)
     simpa [h2, Or.comm] using List.mem_append.1 h3
   have reads : ∀ n ∈ d.nodes, ∀ t ∈ n.reads, d.graph.resolve (d.maker t) = some (d.maker t) ∧ d.maker t ≠ n.name ∧
       d.maker t ∈ (d.graphNode n).declaredDeps := by
@@ -133,6 +133,11 @@ theorem step_graph : checkClosure d.graph d.target (d.nodes.map (·.name)) = tru
       · rw [Delivered.maker_left ho hm h2]
         exact ⟨fun e => by rw [e] at h3; exact Nat.lt_irrefl _ h3, List.mem_append_left _ (List.mem_map_of_mem hm)⟩
     exact ⟨self key.2, key.1, dep (hd ▸ h1) key.1 key.2⟩
+  -- a version of a table at an earlier time is an input
+  have past : ∀ n ∈ d.nodes, ∀ t ∈ d.versionsOf n, d.graph.resolve t = some t ∧ t ≠ n.name ∧ t ∈ (d.graphNode n).declaredDeps ∧ t ∈ d.inputs.map (·.table) := by
+    intro n hn t ht
+    have hi : t ∈ d.inputs.map (·.table) := by simpa using (List.mem_filter.1 ht).2
+    exact ⟨self (List.mem_append_right _ hi), fun e => hdis _ (List.mem_map_of_mem hn) _ hi e.symm, List.mem_append_right _ ht, hi⟩
   apply facts_checkClosure
   refine ⟨?_, hck.target, ?_, ?_, by rw [Delivered.names_eq]; exact hnd, hnd⟩
   · intro x hx
@@ -149,8 +154,11 @@ theorem step_graph : checkClosure d.graph d.target (d.nodes.map (·.name)) = tru
     obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hx
     refine ⟨_, find hn, ?_, ?_, ?_, ?_⟩
     · intro r hr
-      obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hr
-      exact ⟨_, reads n hn t ht⟩
+      rcases List.mem_append.1 hr with hr | hr
+      · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hr
+        exact ⟨_, reads n hn t ht⟩
+      · obtain ⟨h1, h2, h3, -⟩ := past n hn r hr
+        exact ⟨_, h1, h2, h3⟩
     · intro e hk
       simp only [Delivered.graphNode] at e hk
       rw [ite_eq_left hk] at e; cases e
@@ -161,13 +169,19 @@ theorem step_graph : checkClosure d.graph d.target (d.nodes.map (·.name)) = tru
         cases e
         refine ⟨hk, fun r hr => ?_⟩
         rcases List.mem_append.1 hr with hr | hr
-        · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hr
+        · rcases List.mem_append.1 hr with hr | hr
+          case inr =>
+            obtain ⟨h1, -, h2, -⟩ := past n hn r hr
+            exact ⟨_, h1, fun _ => h2⟩
+          obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hr
           obtain ⟨h1, -, h2⟩ := reads n hn t ht
           exact ⟨_, h1, fun _ => h2⟩
         · obtain rfl : r = n.name := by simpa using (List.mem_filter.1 hr).2
           exact ⟨_, self (List.mem_append_left _ (List.mem_map_of_mem hn)), fun h => absurd rfl h⟩
       · cases e
     · intro t ht
+      rcases List.mem_append.1 ht with ht | ht
+      case inr => exact .inl (past n hn t ht).2.2.2
       obtain ⟨ht, hq⟩ := List.mem_filter.1 ht
       obtain ⟨t, ht', rfl⟩ := List.mem_map.1 ht
       replace ht := ht'

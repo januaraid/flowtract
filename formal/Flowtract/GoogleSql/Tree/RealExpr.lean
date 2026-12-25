@@ -813,7 +813,7 @@ theorem rsim_lazy {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
 /-! ## One operand -/
 
 theorem rsim_cast {t : Ty} {a : Expr} {s : Bool} {e : Core.Expr} {f : Core.Fn} {hs : List Hoist}
-    (h1 : ¬ a.type = t) (hf : castOf a.type t = some f)
+    (h1 : ¬ a.type = t) (hf : castOf a.type t s = some f)
     (h : RSim (meaning D w node) x o w G node ρo cur a e hs) :
     RSim (meaning D w node) x o w G node ρo cur (.cast t a s) (if s then .safe f [e] else .call f [e]) hs := by
   intro ρ ρ' r hh hr tail

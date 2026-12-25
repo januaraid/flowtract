@@ -25,8 +25,9 @@ reading_phrase srdScopeTableCols (t : Tree.ScopeTable) : "{t}の列名と型の�
 reading_phrase srdScopeTableLimits (t : Tree.ScopeTable) : "{t}の列ごとの制限" note "NULL を受け付けるか、文字列やバイト列の長さの上限。" := t.limits
 reading_phrase srdScopeTableMade (t : Tree.ScopeTable) : "{t}のテーブルがスクリプトの中で作られたかどうか" := t.made
 reading_phrase srdScopeTableDefaults (t : Tree.ScopeTable) : "{t}の列ごとの既定の値" note "並びに無い列の既定の値は、分からない。" := t.defaults
-reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) (f x : Bool) :
-    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}、パーティションの条件を求める設定か：{f}、期限があるか：{x}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds f x
+reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) (e : Option Bool) (f x : Bool) :
+    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}、書かれた既定の丸め方が偶数の側へのものか：{e}、パーティションの条件を求める設定か：{f}、期限があるか：{x}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds e f x
+reading_phrase srdScopeTableEven (t : Tree.ScopeTable) : "{t}に書かれた既定の丸め方が、ちょうど中間の値を偶数の側へ丸めるものかどうか" note "書かれていなければ値なし。" := t.even
 reading_phrase srdScopeTableFiltered (t : Tree.ScopeTable) : "{t}のテーブルが、パーティションの条件を求める設定で作られたかどうか" := t.filtered
 reading_phrase srdScopeTableExpires (t : Tree.ScopeTable) : "{t}のテーブルが、期限を付けて作られたかどうか" := t.expires
 reading_phrase srdFilterNote (n : String) : "テーブル{n}がパーティションの条件を求めることについて、外部で確認する文章" := Tree.filterNote n
@@ -59,9 +60,9 @@ reading_phrase srdScopeFuns (s : Tree.Scope) : "{s}のスクリプトの関数�
 reading_phrase srdScopeJob (s : Tree.Scope) : "{s}のジョブの番号" := s.job
 reading_phrase srdScopeNotes (s : Tree.Scope) : "{s}の外部で確認する事項" note "行も列も変えないので読み飛ばした文が成功することなど。" := s.notes
 reading_phrase srdScopeCopied (s : Tree.Scope) : "{s}の、LIKE、COPY、CLONE の元になった、スクリプトの外のテーブルの名前の一覧" := s.copied
-reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) :
-    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}からなる、文から見える範囲"
-  := Tree.Scope.mk t ts ds vs fs gs j ns es cs
+reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs fd : List String) (z : Option Tree.ZoneSet) (us : List String) :
+    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}からなる、文から見える範囲"
+  := Tree.Scope.mk t ts ds vs fs gs j ns es cs fd z us
 reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) :
     "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}）" := Tree.Scope.start t o
 reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、スクリプトの関数、一時テーブルは無くなり、ほかのテーブルは残る。" := s.nextJob
@@ -198,12 +199,16 @@ reading_phrase srdClauseOf (t : Tree.Target) (ds : List Tree.Default) (c : Tree.
     "{t}への{c}を、モデルの MERGE の句にした結果（列の順の既定の値：{ds}、受け付けなければ断る理由）" := Tree.Scope.clauseOf t ds c
 reading_phrase srdHarmlessOptions : "新しいテーブルに書かれていても、行と列に関わらない設定の名前の一覧" := Tree.harmlessOptions
 reading_phrase srdHoursFromNow (m : Proto.Msg) : "式{m}が、現在の時刻に定数の 1 時間以上を足す TIMESTAMP_ADD かどうか" := Tree.hoursFromNow m
-reading_phrase srdOptionReasons (b : Bool) (os : List Tree.RawOption) : "新しいテーブルの設定{os}を断る理由の一覧（対象のテーブルか：{b}）"
-  note "対象でないテーブルでは、いまから 1 時間以上後の有効期限も受け付ける。" := Tree.optionReasons b os
-reading_phrase srdColumnLimit (c : Tree.RawColumn) : "{c}の NOT NULL と長さの指定から決まる、列に書ける値の制限（受け付けなければ断る理由）" := Tree.columnLimit c
+reading_phrase srdOptionReasons (os : List Tree.RawOption) : "新しいテーブルの設定{os}を断る理由の一覧"
+  note "いまから 1 時間以上後の有効期限も受け付ける。" := Tree.optionReasons os
+reading_phrase srdExpiresPartitions (o : Tree.RawOption) : "{o}が、分割の期限の設定かどうか" := Tree.expiresPartitions o
+reading_phrase srdFades (s : Tree.Scope) (n : String) (os : List Tree.RawOption) : "文が、テーブル{n}に{os}を設定した後の、{s}（分割の期限があれば、それを書き加える）" := s.fades n os
+reading_phrase srdSetOptions (s : Tree.Scope) (w n : String) (os : List Tree.RawOption) (q : Bool) :
+    "{s}のもとで、{w}がテーブル{n}に{os}を設定する文を読んだ、モデルの文の並びと、次の文から見える範囲（IF EXISTS の有無：{q}、受け付けなければ断る理由）"
+  note "分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。" := s.setOptions w n os q
+reading_phrase srdColumnLimit (e : Option Bool) (c : Tree.RawColumn) : "{c}の NOT NULL と長さと桁数と丸め方の指定から決まる、列に書ける値の制限（受け付けなければ断る理由、テーブルの既定の丸め方が偶数の側へのものか：{e}）" := Tree.columnLimit e c
 reading_phrase srdCreateOf (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、{c}から作るモデルの文の並びと、次の文から見える範囲（受け付けなければ断る理由）"
   note "制限のある列を持つ CREATE TABLE AS は、空のテーブルを作る文と、行を加える文の 2 つになる。COPY と CLONE は、元のテーブルのすべての列を読む問い合わせから作る。" := s.createOf c
-reading_phrase srdPseudoName (n : String) : "{n}が、BigQuery が疑似列のために予約している名前かどうか" := Tree.isPseudoName n
 reading_phrase srdInherited (s : Tree.Scope) (w n o : String) (cs : List (String × Tree.Ty)) :
     "{s}のもとで、{w}が列{cs}のテーブル{o}から作るテーブル{n}について分かっていることと、次の文から見える範囲（受け付けなければ断る理由）"
   note "元のテーブルがスクリプトの外にあるときは、NOT NULL、長さ、既定の値が無いことを、外部で確認する事項に加える。" := s.inherited w n o cs
@@ -229,8 +234,8 @@ reading_phrase srdOnColumn (q : Option Bool) (n : String) (cs : List Tree.Altere
     "列{cs}のうち名前が{n}の列だけを{f}で変えた結果（IF EXISTS：{q}、受け付けなければ断る理由）" note "名前は、大文字と小文字を区別しない。" := Tree.onColumn q n cs f
 reading_phrase srdWidening : "SET DATA TYPE で変えられる、別の型の組の一覧" := Tree.widening
 reading_phrase srdRetyped (c : Tree.AlteredColumn) (t : Tree.Ty) (n : Option Nat) : "{c}の型を{t}、長さの上限を{n}に変えた列（受け付けなければ断る理由）" := c.retyped t n
-reading_phrase srdAlterStep (x : List Tree.AlteredColumn × List String) (a : Tree.RawAction) :
-    "列と、文がここまでに消した列の名前の組{x}に、{a}を当てはめた結果（受け付けなければ断る理由）" := Tree.alterStep x a
+reading_phrase srdAlterStep (e : Option Bool) (x : List Tree.AlteredColumn × List String) (a : Tree.RawAction) :
+    "列と、文がここまでに消した列の名前の組{x}に、{a}を当てはめた結果（受け付けなければ断る理由、テーブルの既定の丸め方が偶数の側へのものか：{e}）" := Tree.alterStep e x a
 reading_phrase srdTableCol (t : Tree.ScopeTable) (i : Nat) : "{t}を読む走査の、位置 {i}（先頭が位置 0）の列" := t.col i
 reading_phrase srdTableScan (t : Tree.ScopeTable) : "{t}のすべての列を読む走査" := t.scan
 reading_phrase srdAlteredValue (t : Tree.ScopeTable) (c : Tree.AlteredColumn) : "{t}の前の行から{c}の値を計算する式" := c.value t

@@ -67,8 +67,8 @@ theorem mem_partsOf {name : String} {parts : List Int} : parts ∈ partsOf name 
   rw [opOf, lookup_mem]
   simp [partsOf]
 
-/-- 意味: 解析器での型 `a` から `t` への変換を計算する関数。定めていないものは「なし」。 -/
-def castOf (a t : Ty) : Option Core.Fn := do castFn (← a.sql?) (← t.sql?)
+/-- 意味: 解析器での型 `a` から `t` への変換を計算する関数。`safe` は `SAFE_CAST` であること。定めていないものは「なし」。 -/
+def castOf (a t : Ty) (safe : Bool) : Option Core.Fn := do castFn (← a.sql?) (← t.sql?) safe
 
 /-- 意味: 関数 `f` で行う変換。`SAFE_CAST`（`safe`）では、変換のエラーが NULL になる。 -/
 def castOp (safe : Bool) (f : Core.Fn) : Op := if safe then .safe f else .fn f
@@ -89,7 +89,7 @@ def calledOp (name : String) (parts : List Int) (safe : Bool) (t : Option SqlTyp
   ((opOf name parts).bind (·.withSafe safe)).bind (·.at t n)
 
 /-- 意味: 意味が、引数の型によって変わる関数。`FORMAT`（NULL の引数で失敗するかどうかが型による）、STRUCT を含む値（欄の名前が要る）や RANGE を渡した
-JSON の関数、種類の違う値を並べた `JSON_ARRAY` と `JSON_OBJECT`、`TYPEOF`、`CONTAINS_SUBSTR`、`REGEXP_EXTRACT_GROUPS`、一部の引数での結果が文書だけでは決まらない `ARRAY_SLICE` と `RANGE_BUCKET`。および、解析器では関数の呼び出しでない式で、読み取りが、次の名前の呼び出しとして書くもの。
+JSON の関数、種類の違う値を並べた `JSON_ARRAY` と `JSON_OBJECT`、`TYPEOF`、`CONTAINS_SUBSTR`、`REGEXP_EXTRACT_GROUPS`、一部の引数での結果が文書だけでは決まらない `ARRAY_SLICE` と `RANGE_BUCKET`、INT64 のほかの型の場所に書かれた `ERROR`。および、解析器では関数の呼び出しでない式で、読み取りが、次の名前の呼び出しとして書くもの。
 * `$cast_format` — 書式を指定した `CAST`。引数は、値、書式、あればタイムゾーン。
 * `$type_length`、`$type_digits` — `STRING(L)`、`NUMERIC(P, S)` などの引数付きの型への `CAST` の、制限の部分。引数は、変換した値と、その数。
 * `$json_field` — JSON の欄の参照 `j.name`。引数は、JSON と、欄の名前。
@@ -112,6 +112,7 @@ def typedOf (f : Fn) : Option Core.Fn := do
     | _ => none
   | "GoogleSQL:$json_field" => some (.builtin (.json .subscript))
   | "GoogleSQL:typeof" => typed .typeName
+  | "GoogleSQL:error" => if t = .int64 then none else typed (.raiseAs t)
   | "GoogleSQL:date" => typed .date
   | "GoogleSQL:to_json" => beyond (.json .toJson) .toJson
   | "GoogleSQL:to_json_string" => beyond (.json .toJsonString) .toJsonString
@@ -138,7 +139,7 @@ def typedNames : List String := ["GoogleSQL:typeof", "GoogleSQL:contains_substr"
 def typedAll : List String :=
   typedNames ++ [castFormatName, typeLengthName, typeDigitsName, jsonFieldName, "GoogleSQL:date", "GoogleSQL:to_json", "GoogleSQL:to_json_string", "GoogleSQL:json_array",
     "GoogleSQL:json_object", "GoogleSQL:json_set", "GoogleSQL:json_array_append", "GoogleSQL:json_array_insert", "GoogleSQL:format",
-    "GoogleSQL:array_slice", "GoogleSQL:range_bucket"]
+    "GoogleSQL:array_slice", "GoogleSQL:range_bucket", "GoogleSQL:error"]
 
 theorem typedOf_name {f : Fn} {g : Core.Fn} (h : typedOf f = some g) : f.name ∈ typedAll := by
   simp only [typedOf, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
@@ -351,10 +352,13 @@ theorem posOf_agg {name : String} {t : Option Core.SqlType} {n : String} {p : Po
 def tableNames : List String :=
   (ops.map (·.1.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ freshNames.map (·.1)).eraseDups
 
-/-- 意味: `tableNames` のうち、SQL の文に現れうるもの。読み取りが `GROUP BY` のキーに付け加える関数（`groupKeyName`）を除く。 -/
-def sqlNames : List String := tableNames.filter (· ≠ groupKeyName)
+/-- 意味: 解析器の答えには現れず、読み取りだけが書く関数の名前。`GROUP BY` のキー、タイムゾーンを決めた後の TIMESTAMP の文字列、`SET @@time_zone` の値に付け加える。 -/
+def readerNames : List String := [groupKeyName, "GoogleSQL:$timestamp_in", "GoogleSQL:$zone_name"]
 
-theorem mem_tableNames {n : String} (h : n ∈ tableNames) (hk : n ≠ groupKeyName) : n ∈ sqlNames :=
+/-- 意味: `tableNames` のうち、SQL の文に現れうるもの。読み取りだけが書くもの（`readerNames`）を除く。 -/
+def sqlNames : List String := tableNames.filter (· ∉ readerNames)
+
+theorem mem_tableNames {n : String} (h : n ∈ tableNames) (hk : n ∉ readerNames) : n ∈ sqlNames :=
   List.mem_filter.2 ⟨h, by simpa using hk⟩
 
 end Flowtract.GoogleSql.Tree

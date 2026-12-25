@@ -32,7 +32,9 @@ The classes:
 * **premise** — the key does not change the result of a run that succeeds, but whether it
   succeeds, or what holds of the table, rests on a fact outside the artifact (the existing table
   has the declared partitioning, the readers may see the column); the node is read, and the fact
-  is reported as a warning of that node (`settingWarnings`);
+  is reported as a warning of that node (`settingWarnings`). A partition expiration is in this class too: it does change
+  the table, the node carries it (`RawNode.expires`) and the model allows the loss of the rows it can concern, and what is left to
+  confirm is that BigQuery accepts the value;
 * **feature** — the key declares something that has no formal meaning, or whose effect cannot be
   determined from the artifacts. With one of the
   listed default values (the values the tool writes when the feature is not used) nothing
@@ -65,7 +67,7 @@ namespace Flowtract.Adapter
 /-- 意味: 成果物のオブジェクトのキーの扱い。読み取る、効果が無い、意味を定めていない機能
 （既定値の一覧つき）、外で確認する事実を伴うもの、のいずれか。 -/
 inductive FieldClass where
-  /-- 意味: 成功した実行の結果は変えないが、実行の成否などが成果物の外の事実に依るキー。値が `defaults` の
+  /-- 意味: 成功した実行の結果は変えないか、変えることを形式モデルが許していて、そのほかに、成果物の外の事実に依ることがあるキー。値が `defaults` の
   どれかなら何も宣言されていない。それ以外の値なら受け入れて、確認すべき事実 `confirm` を挙げる。 -/
   | premise (defaults : List Json) (confirm : String)
   /-- 意味: 読み取って、読み取り結果に入れるキー。 -/
@@ -75,6 +77,14 @@ inductive FieldClass where
   /-- 意味: 形式的な意味を定めていない機能を宣言するキー。値が `defaults` のどれかなら、その機能は
   使われていない。それ以外の値なら、対応範囲の外。 -/
   | feature (defaults : List Json)
+
+/-- 意味: テーブルの期限が伴う、外で確認する事実。 -/
+def tableExpiryPremise : String :=
+  "Every query of the pipeline and every reader of the results reads the table or view before its expiration; at that time BigQuery deletes it as a whole. The time therefore lies after the end of the run that writes the table. An incremental run does not extend it."
+
+/-- 意味: 分割（パーティション）の期限が伴う、外で確認する事実と、形式モデルがその期限をどう扱うか。 -/
+def partitionExpiryPremise : String :=
+  "BigQuery accepts the partition expiration written here for this table; otherwise every creation of the table fails. The loss of rows itself is part of the formal model: rows can be gone after any statement, for each reader different ones. If the partitioning by a date or time column and the number of days are understood, these are the rows whose partition can have reached that age, the rows without a value in that column, and those outside the years 1960 to 2159; otherwise any rows."
 
 /-- The classes of a setting.
 
@@ -469,6 +479,16 @@ def namesInWords : List String → Option (List String)
 例: `id` は `id` だけの一覧。`id OPTIONS(default_rounding_mode='ROUND_HALF_EVEN')` は「なし」。 -/
 def clauseColumns (text : String) : Option (List String) := (clauseWords false [] text.toList).bind namesInWords
 
+/-- The types of a clustering column, from the page "Introduction to clustered tables".
+
+意味: `CLUSTER BY` に書ける列の型。 -/
+def clusterTypes : List String :=
+  ["BIGNUMERIC", "BOOL", "DATE", "DATETIME", "GEOGRAPHY", "INT64", "NUMERIC", "RANGE", "STRING", "TIMESTAMP"]
+
+/-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` が挙げる列。 -/
+def clusterColumns (texts : List String) : List LayoutColumn :=
+  (texts.flatMap fun s => (clauseColumns s).getD []).map (⟨·, clusterTypes⟩)
+
 /-- 意味: `CLUSTER BY` に書かれる文字列の一覧 `texts` についての報告。列の名前の並びとして読めないものと、BigQuery の上限（4 つ）を
 超える列。`loc` は、書かれた設定の名前。 -/
 def clusterProblems (loc : String) (texts : List String) : List (String × String) :=
@@ -514,6 +534,20 @@ structure Warning where
   /-- 意味: 一つのノードだけについての警告なら、そのノードの名前。成果物の全体についての警告では空。 -/
   node : String := ""
   deriving DecidableEq, Repr
+
+/-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
+def filterPremise : String :=
+  "Every query that reads this table filters on the partitioning column alone, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."
+
+/-- 意味: 絞り込みを要求するテーブルについて、検証するノードがどれも絞っていると分かったときに、残る事実。 -/
+def filterOutside : String :=
+  "The queries of the verified nodes that read this table filter on the partitioning column. Every other query that reads it has to do so as well; without such a filter it fails. For BigQuery this includes a query on a view or a materialized view that reads this table."
+
+/-- 意味: ノード `a` が、絞り込みを要求するテーブル `d` を読むことについての警告。 -/
+def filterReader (a d : String) : Warning :=
+  { code := "setting_premise", subject := a ++ ": reads " ++ d
+    confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
+    node := a }
 
 /-- 意味: ノードの設定が伴う、外で確認する事実を、警告にしたもの。
 

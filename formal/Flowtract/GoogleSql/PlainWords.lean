@@ -99,7 +99,9 @@ def plainWords : List (String × String) :=
     ("GoogleSQL:$cast_format", "CAST(… AS … FORMAT …)"),
     ("GoogleSQL:$type_length", "CAST(… AS STRING(L) or BYTES(L))"),
     ("GoogleSQL:$type_digits", "CAST(… AS NUMERIC(P, S) or BIGNUMERIC(P, S))"),
-    ("GoogleSQL:$json_field", "json.field") ]
+    ("GoogleSQL:$json_field", "json.field"),
+    ("GoogleSQL:$timestamp_in", "a text taken for a TIMESTAMP"),
+    ("GoogleSQL:$zone_name", "SET @@time_zone") ]
 
 /-- 意味: 関数の、SQL での書き方。表に言葉があればそれ、無ければ、接頭辞の無い名前を大文字にしたもの（`GoogleSQL:safe_divide` は
 `SAFE_DIVIDE`）。 -/

@@ -300,7 +300,8 @@ reading_phrase columnMk (n : String) (t : Schema.ColType) (m : Schema.Mode) (ps 
     "名前：{n}、型：{t}、モード：{m}、型の引数：{ps}、照合順序：{co}、疑似列であるか：{p}の宣言された列" := Schema.Column.mk n t m ps co p
 reading_phrase columnPseudo (c : Schema.Column) : "{c}が疑似列であるか" := c.pseudo
 reading_phrase tableWildcard (t : Schema.Table) : "{t}がワイルドカードテーブルの宣言であるか" := t.wildcard
-reading_phrase tableMk (n : String) (cs : List Schema.Column) : "名前：{n}、列：{cs}の入力テーブル宣言" := Schema.Table.mk n cs
+reading_phrase tableMk (n : String) (cs : List Schema.Column) (x : Schema.Expiry) : "名前：{n}、列：{cs}、期限で消えうる行：{x}の入力テーブル宣言" := Schema.Table.mk n cs x
+reading_phrase tableExpires (t : Schema.Table) : "{t}の、期限で消えうる行" := t.expires
 reading_noun valueShapeWord : "値の形" note "NULL、値、STRUCT、配列のどれか。" := Schema.Shape
 reading_phrase shapeNull : "NULL の形" := Schema.Shape.null
 reading_phrase shapeStruct (fs : List Schema.Shape) : "項目の値の形が{fs}の STRUCT の形" := Schema.Shape.struct fs

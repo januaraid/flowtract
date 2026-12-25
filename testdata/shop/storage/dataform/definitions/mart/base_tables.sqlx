@@ -1,0 +1,5 @@
+config { type: "table", schema: "mart", description: "The tables of the data set raw, from the metadata of BigQuery." }
+
+SELECT table_name, creation_time
+FROM ${ref("raw.INFORMATION_SCHEMA", "TABLES")}
+WHERE table_type = 'BASE TABLE'

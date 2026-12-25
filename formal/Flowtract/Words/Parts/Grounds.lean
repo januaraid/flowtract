@@ -74,4 +74,36 @@ reading_names Flowtract.GoogleSql.Core.JsonFact.valueDeep_typed : "vs" => "引�
 reading_names Flowtract.GoogleSql.Core.JsonFact.changeDeep_one : "grows" => "要素追加", "j" => "変更前のJSON", "v" => "書き込む値", "p" => "場所", "n" => "値の深さの上限", "rest" => "残りの引数"
 reading_names Flowtract.GoogleSql.Core.TextFact.like_succeeds : "r" => "LIKEの計算", "vs" => "引数", "v" => "結果"
 
+/-! ## NULL -/
+
+reading_phrase grStates (p : String) : "公式文書のページ{p}に、そのまま書かれていること" := Ground.states p
+reading_noun grCallRule : "公式文書の、NULL の引数には NULL を返すという、すべての関数に共通の規則" := Ground.callRule
+reading_phrase grStrictTextFact (f : TextFact) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullTextFact (f : TextFact) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_phrase grStrictNumberFact (f : NumberFact) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullNumberFact (f : NumberFact) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_phrase grStrictArrFact (f : ArrFact) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullArrFact (f : ArrFact) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_phrase grStrictTimeFact (f : TimeFact) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullTimeFact (f : TimeFact) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_phrase grStrictCastFact (f : CastFact) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullCastFact (f : CastFact) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_phrase grStrictJsonFact (f : JsonFact) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullJsonFact (f : JsonFact) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_phrase grStrictOtherFact (f : OtherFact) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullOtherFact (f : OtherFact) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_phrase grStrictTypedKind (f : TypedKind) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullTypedKind (f : TypedKind) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_phrase grStrictGeoFact (f : GeoFact) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullGeoFact (f : GeoFact) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_phrase grStrictCryptFact (f : CryptFact) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullCryptFact (f : CryptFact) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_phrase grStrictSketchFact (f : SketchFact) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullSketchFact (f : SketchFact) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_phrase grStrictTwofoldFact (f : TwofoldFact) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullTwofoldFact (f : TwofoldFact) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_phrase grStrictBuiltinFn (f : BuiltinFn) : "{f}が NULL の引数に NULL を返すとみなす根拠の一覧" := f.strictGrounds
+reading_phrase grNonNullBuiltinFn (f : BuiltinFn) : "{f}が NULL でない引数に NULL を返さないとみなす根拠の一覧" := f.nonNullGrounds
+reading_names Flowtract.GoogleSql.Core.BuiltinFn.nulls_grounded : "f" => "組み込み関数"
+
 end Flowtract.Words
