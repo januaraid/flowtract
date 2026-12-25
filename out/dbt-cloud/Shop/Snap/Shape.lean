@@ -21,13 +21,11 @@ abbrev shape : Merge.Shape :=
 
 theorem closed_act {env : Env} {r : Row} {v k : _} (h8 : r[8]? = some (some (.bool true))) (h18 : r[18]? = some (some (.bool true)))
     (h6 : r[6]? = some (at' v)) (h9 : r[9]? = some (str k)) : actE.eval env [] r.full = .pure (int 0) := by
-  have e : ∀ s, Fn.app env .eq [str k, str s] = .ok (some (.bool (decide (k = s)))) := fun s => by simp [Fn.app, cmp, strict2, eqD]
+  have e : ∀ s, Fn.app env .eq [str k, str s] = .ok (some (.bool (decide (k = s)))) := fun s => by
+    rw [show Fn.app env .eq [str k, str s] = equal [str k, str s] from rfl, equal_alike rfl]; simp
   simp only [Expr.eval, Expr.evalList, cellAt_full h8, cellAt_full h18, cellAt_full h6, cellAt_full h9, EDen.pure, EDen.call, EDen.ofRes,
     List.all_cons, List.all_nil, Bool.and_self, ↓reduceIte, List.map_cons, List.map_nil, e]
   by_cases h1 : k = "update" <;> by_cases h2 : k = "delete" <;> simp only [h1, h2, decide_true, decide_false] <;> rfl
-
-theorem str_eq {env : Env} (k s : String) : Fn.app env .eq [str k, str s] = .ok (some (.bool (decide (k = s)))) := by
-  simp [Fn.app, cmp, strict2, eqD]
 
 theorem closed_cell {env : Env} {n m s i u f c1 c2 c3 c4 c5 c6 c7 j : Value} {t : Int} {k : String} :
     ((shape.rules env).both [n, m, s, i, u, f, at' t] [str k, c1, c2, c3, c4, c5, c6, c7, j]).1 = 0 := by

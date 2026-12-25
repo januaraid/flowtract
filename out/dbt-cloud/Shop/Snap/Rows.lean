@@ -1,6 +1,6 @@
 import Shop.Snap.Requirements
 import Flowtract.GoogleSql.Core.Builtin.CastLaws
-import Flowtract.GoogleSql.Core.Merge.Forms
+import Flowtract.GoogleSql.Core.Merge.Snapshot
 
 /-!
 # Shop.Snap.Rows — what the MERGE of the snapshot does to the history, as lists of rows
@@ -145,19 +145,6 @@ theorem born_cases (R : Rule M) (H : Staged orders old src) {b : Row} (hb : b �
   · refine .inr ⟨?_, by simp [Merge.Rules.born, Merge.Rules.written, R.skip _ _ _ _ _ _ _ _ _ hk, R.writes]⟩
     rcases hk with rfl | rfl <;> simp
 
-/-- What stays open of the old rows, and what is added, seen by the order number. -/
-theorem open_sublist {f : Row → List Row} {g : Row → Bool} {k k' : Row → Option Value} : ∀ {l : List Row},
-    (∀ a ∈ l, (((f a).filter isOpen).map k).Sublist (if g a then [k' a] else [])) →
-      (((l.flatMap f).filter isOpen).map k).Sublist ((l.filter g).map k')
-  | [], _ => .slnil
-  | a :: l, h => by
-    have ih := open_sublist fun x hx => h x (List.mem_cons_of_mem _ hx)
-    have h1 := h a List.mem_cons_self
-    rw [List.flatMap_cons, List.filter_append, List.map_append, List.filter_cons]
-    split <;> rename_i hg <;> simp only [hg, ↓reduceIte, Bool.false_eq_true] at h1
-    · exact h1.append ih
-    · exact h1.append ih
-
 theorem history_after (R : Rule M) (J : On M old src) (K : Known orders old) (H : Staged orders old src) : History (M.result old src) := by
   refine ⟨?_, ?_, ?_⟩
   · refine Merge.Rules.result_forall (fun a ha r hr => ?_) fun b hb r hr => ?_
@@ -179,8 +166,8 @@ theorem history_after (R : Rule M) (J : On M old src) (K : Known orders old) (H 
       · exact List.nil_sublist _
   · unfold Merge.Rules.result
     rw [List.filter_append, List.map_append]
-    refine List.nodup_append.2 ⟨(open_sublist (g := isOpen) (k' := (·[0]?)) fun a ha => ?_).nodup K.opens,
-      (open_sublist (g := fun b => decide (b[0]? = some (str "insert"))) (k' := (·[1]?)) fun b hb => ?_).nodup
+    refine List.nodup_append.2 ⟨(Merge.part_sublist (g := isOpen) (k' := (·[0]?)) fun a ha => ?_).nodup K.opens,
+      (Merge.part_sublist (g := fun b => decide (b[0]? = some (str "insert"))) (k' := (·[1]?)) fun b hb => ?_).nodup
         (((List.filter_sublist.filter _).map _).nodup H.once), ?_⟩
     · rcases fate_cases R J K H ha with ⟨h, -⟩ | ⟨n', m', s', i, u', f', t, rfl, h⟩ <;> rw [h]
       · cases ho : isOpen a <;> simp [ho]

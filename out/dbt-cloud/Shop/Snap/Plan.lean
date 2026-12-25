@@ -1,6 +1,6 @@
 import Shop.Snap.Rows
 import Shop.Snap.Goals
-import Flowtract.GoogleSql.Core.Keeps
+import Flowtract.GoogleSql.Core.Merge.Snapshot
 
 /-!
 # Shop.Snap.Plan — the rows dbt stages for a snapshot
@@ -14,17 +14,13 @@ namespace Shop.Snap.ProofAux
 open Flowtract Flowtract.GoogleSql.Core
 
 abbrev nul : Expr → Expr := fun e => .call .isNull [e]
-abbrev non : Expr → Expr := fun e => .call .not [e]
 abbrev eq' (a b : Nat) : Expr := .call .eq [.col a, .col b]
 abbrev lit (s : String) : Expr := .lit .string (some (.str s))
-/-- `a` and `b` are distinct, as dbt writes it. -/
-abbrev changed (a b : Nat) : Expr :=
-  .conn true [non (eq' a b), .conn true [.conn false [nul (.col a), non (nul (.col b))], .conn false [non (nul (.col a)), nul (.col b)]]]
 abbrev idOf (n u : Nat) : Expr :=
   .call (.lib (.text .toHex)) [.call (.lib (.hash .md5)) [.call .concat [.call .concat [
     .ifNull (.call (.lib (.cast .intToString)) [.col n]) (lit ""), lit "|"], .ifNull (.call (.lib (.cast .timestampToString)) [.col u]) (lit "")]]]
-/-- NULLIF(t, t) and what dbt adds: always NULL. -/
-abbrev noEnd (u : Nat) : Expr := .ifNull (.ite (eq' u u) (.lit .timestamp none) (.col u)) (.lit .timestamp none)
+
+open Snapshot (noEnd isNew isChanged)
 
 abbrev rawT := "flowtract-fixture.raw.orders"
 abbrev histT := "flowtract-fixture.mart.orders_check"
@@ -35,11 +31,10 @@ abbrev openPart : Rel := .project [.col 0, .col 1, .col 2, .col 3, .col 4, .col 
 abbrev insSel1 : List Expr := [lit "insert", .col 3, .col 1, .col 5, .col 3, .col 5, .col 5, .col 6, .col 7]
 abbrev insJoin : Rel := .join .left 8 8 (eq' 15 3)
   (.project [.col 0, .col 1, .col 2, .col 0, .col 2, .col 2, noEnd 2, idOf 0 2] query) openPart
-abbrev insCond : Expr := .conn false [.conn true [nul (.col 15), .conn false [non (nul (.col 15)), changed 9 1]]]
 abbrev insPart : Rel :=
   .project [.col 0, .col 1, .col 2, .col 3, .col 1, .col 3, .col 3, .col 7, .col 8]
-    (.project [.col 0, .col 4, .col 2, .col 6, .col 4, .col 6, .col 6, .col 7, .col 8] (.project insSel1 (.filter insCond insJoin)))
-abbrev updJoin : Rel := .join .inner 7 8 (.conn false [eq' 14 3, changed 8 1])
+    (.project [.col 0, .col 4, .col 2, .col 6, .col 4, .col 6, .col 6, .col 7, .col 8] (.project insSel1 (.filter (isNew 15 9 1) insJoin)))
+abbrev updJoin : Rel := .join .inner 7 8 (isChanged 14 3 8 1)
   (.project [.col 0, .col 1, .col 2, .col 0, .col 2, .col 2, .col 2] query) openPart
 abbrev updPart : Rel :=
   .project [.col 0, .col 1, .col 2, .col 3, .col 1, .col 3, .col 3, .col 3, .col 8]
@@ -120,73 +115,22 @@ theorem open_rows (K : Known orders old) (hT : db histT = some old) (h : (openPa
     refine ((List.Perm.of_eq (List.map_congr_left (g := (·[3]?)) fun r hr => ?_)).trans (hp.map _)).nodup_iff.2 ((List.filter_sublist.map _).nodup K.scds)
     obtain ⟨n, u, m, s, f, rfl, -⟩ := form (hp.mem_iff.1 hr); rfl
 
-theorem equal_int {env : Env} (a b : Int) : Fn.app env .eq [int a, int b] = .ok (some (.bool (decide (a = b)))) := by
-  by_cases h : a = b <;> simp [Fn.app, cmp, strict2, eqD, h]
-
-/-- The conditions that ask for a change are true exactly of distinct amounts. -/
-theorem changed_iff {env : Env} {out : Cells} {i j : Nat} {r : Row} {a b : Value} (ha : Amount a) (hb : Amount b)
-    (hi : r[i]? = some a) (hj : r[j]? = some b) :
-    (changed i j).eval env out r.full = .pure (some (.bool (decide (a ≠ b)))) ∨
-      (a = b ∧ (changed i j).eval env out r.full = .pure none) := by
-  have ei := cellAt_full hi
-  have ej := cellAt_full hj
-  rcases ha with rfl | ⟨a, rfl⟩ <;> rcases hb with rfl | ⟨b, rfl⟩ <;>
-    simp only [Expr.eval, Expr.evalList, ei, ej]
-  · exact .inr ⟨trivial, rfl⟩
-  · exact .inl rfl
-  · exact .inl rfl
-  · refine .inl ?_
-    simp only [EDen.pure, EDen.call, EDen.ofRes, List.all_cons, List.all_nil, Bool.and_self, ↓reduceIte, List.map_cons, List.map_nil, equal_int]
-    by_cases h : a = b
-    · subst h; simp; rfl
-    · simp only [h, decide_false, ne_eq, Option.some.injEq, Datum.int.injEq, not_false_eq_true, decide_true]; rfl
-
-theorem eq_eval {env : Env} {out : Cells} {i j : Nat} {r : Row} {a b : Int} (hi : r[i]? = some (int a)) (hj : r[j]? = some (int b)) :
-    (eq' i j).eval env out r.full = .pure (some (.bool (decide (a = b)))) := by
-  simp only [Expr.eval, Expr.evalList, cellAt_full hi, cellAt_full hj, EDen.pure, EDen.call, EDen.ofRes, List.all_cons, List.all_nil, Bool.and_self,
-    ↓reduceIte, List.map_cons, List.map_nil, equal_int]
-  rfl
-
-theorem eq_eval_ts {env : Env} {out : Cells} {i : Nat} {r : Row} {a : Int} (hi : r[i]? = some (at' a)) :
-    (eq' i i).eval env out r.full = .pure (some (.bool true)) := by
-  simp only [Expr.eval, Expr.evalList, cellAt_full hi, EDen.pure, EDen.call, EDen.ofRes, List.all_cons, List.all_nil, Bool.and_self,
-    ↓reduceIte, List.map_cons, List.map_nil, show Fn.app env .eq [at' a, at' a] = .ok (some (.bool (decide (a = a)))) from rfl, decide_true]
-  rfl
+theorem Amount.alike {a b : Value} (ha : Amount a) (hb : Amount b) (h : (a.isSome && b.isSome) = true) : a.alike b = true := by
+  rcases ha with rfl | ⟨a, rfl⟩ <;> rcases hb with rfl | ⟨b, rfl⟩ <;> first | rfl | cases h
 
 theorem ins_iff {env : Env} {n u n' u' : Int} {m m' s f : Value} (hm : Amount m) (hm' : Amount m') :
-    (insCond.eval env (Row.full []) (Row.full (leftRow n u m ++ openRow n' u' m' s f))).val.isTrue = true ↔ m' ≠ m := by
-  have h := changed_iff (env := env) (out := Row.full []) (i := 9) (j := 1) (r := leftRow n u m ++ openRow n' u' m' s f) hm' hm rfl rfl
-  have e : insCond.eval env (Row.full []) (Row.full (leftRow n u m ++ openRow n' u' m' s f)) =
-    .conn false [.conn true [.pure (some (.bool false)), .conn false [.pure (some (.bool true)),
-      (changed 9 1).eval env (Row.full []) (Row.full (leftRow n u m ++ openRow n' u' m' s f))]]] := rfl
-  rw [e]
-  rcases h with h | ⟨rfl, h⟩ <;> rw [h]
-  · by_cases g : m' = m <;> simp only [g, ne_eq, not_true_eq_false, not_false_eq_true, decide_true, decide_false, iff_true, iff_false] <;>
-      first | rfl | (intro h; cases h)
-  · exact ⟨fun h => (by cases h), fun h => absurd rfl h⟩
+    ((isNew 15 9 1).eval env (Row.full []) (Row.full (leftRow n u m ++ openRow n' u' m' s f))).val.isTrue = true ↔ m' ≠ m :=
+  Snapshot.isNew_iff (c := int n') rfl nofun rfl rfl (hm'.alike hm)
 
 abbrev leftUpd (n u : Int) (m : Value) : Row := [int n, m, at' u, int n, at' u, at' u, at' u]
 
 theorem upd_iff {env : Env} {n u n' u' : Int} {m m' s f : Value} (hm : Amount m) (hm' : Amount m') :
-    ((Expr.conn false [eq' 14 3, changed 8 1]).eval env (Row.full []) (Row.full (leftUpd n u m ++ openRow n' u' m' s f))).val.isTrue = true ↔
-      n' = n ∧ m' ≠ m := by
-  have h := changed_iff (env := env) (out := Row.full []) (i := 8) (j := 1) (r := leftUpd n u m ++ openRow n' u' m' s f) hm' hm rfl rfl
-  have g := eq_eval (env := env) (out := Row.full []) (i := 14) (j := 3) (r := leftUpd n u m ++ openRow n' u' m' s f) (a := n') (b := n) rfl rfl
-  have e : (Expr.conn false [eq' 14 3, changed 8 1]).eval env (Row.full []) (Row.full (leftUpd n u m ++ openRow n' u' m' s f)) =
-    .conn false [(eq' 14 3).eval env (Row.full []) (Row.full (leftUpd n u m ++ openRow n' u' m' s f)),
-      (changed 8 1).eval env (Row.full []) (Row.full (leftUpd n u m ++ openRow n' u' m' s f))] := rfl
-  rw [e, g]
-  rcases h with h | ⟨rfl, h⟩ <;> rw [h] <;> by_cases k : n' = n
-  · by_cases g : m' = m <;> simp only [k, g, ne_eq, not_true_eq_false, not_false_eq_true, decide_true, decide_false, and_true, and_false, iff_true,
-      iff_false] <;> first | rfl | (intro h; cases h)
-  · by_cases g : m' = m <;> simp only [k, g, ne_eq, not_true_eq_false, not_false_eq_true, decide_true, decide_false, false_and, iff_false] <;>
-      (intro h; cases h)
-  · simp only [k, ne_eq, not_true_eq_false, decide_true, and_false, iff_false]; intro h; cases h
-  · simp only [k, ne_eq, decide_false, false_and, iff_false]; intro h; cases h
+    ((isChanged 14 3 8 1).eval env (Row.full []) (Row.full (leftUpd n u m ++ openRow n' u' m' s f))).val.isTrue = true ↔ n' = n ∧ m' ≠ m :=
+  (Snapshot.isChanged_iff (c := int n') (d := int n) rfl rfl rfl rfl rfl (hm'.alike hm)).trans (by simp)
 
 theorem eq_iff {env : Env} {out : Cells} {i j : Nat} {r : Row} {a b : Int} (hi : r[i]? = some (int a)) (hj : r[j]? = some (int b)) :
     ((eq' i j).eval env out r.full).val.isTrue = true ↔ a = b := by
-  rw [eq_eval hi hj]; by_cases h : a = b <;> simp [h, EDen.pure, Value.isTrue]
+  rw [eq_cols hi hj rfl rfl]; simp
 
 /-- An open record. -/
 def Open (old : Table) (n u : Int) (m s f : Value) : Prop := [int n, m, s, str (recordId n u), at' u, f, none] ∈ old
@@ -202,13 +146,9 @@ theorem ins_row {env : Env} (n u : Int) (m : Value) :
     rowOf (exprsOf env (Row.full []) [.col 0, .col 1, .col 2, .col 0, .col 2, .col 2, noEnd 2, idOf 0 2]) [int n, m, at' u] = leftRow n u m ∧
       (leftRow n u m)[0]? = some (int n) := by
   refine ⟨?_, rfl⟩
-  have h := eq_eval_ts (env := env) (out := Row.full []) (i := 2) (r := [int n, m, at' u]) rfl
-  have e : (noEnd 2).eval env (Row.full []) (Row.full [int n, m, at' u]) = .ifNull (.ite ((eq' 2 2).eval env (Row.full [])
-    (Row.full [int n, m, at' u])) (.pure none) (.pure (at' u))) (.pure none) := rfl
-  rw [h] at e
-  have g : rowOf (exprsOf env (Row.full []) [.col 0, .col 1, .col 2, .col 0, .col 2, .col 2, noEnd 2, idOf 0 2]) [int n, m, at' u] =
-    [int n, m, at' u, int n, at' u, at' u, ((noEnd 2).eval env (Row.full []) (Row.full [int n, m, at' u])).val, str (recordId n u)] := rfl
-  rw [g, e]
+  have h : (Snapshot.noEnd 2).eval env [] [some (int n), some m, some (at' u)] = .pure none :=
+    Snapshot.noEnd_eval (r := [int n, m, at' u]) rfl rfl
+  simp only [rowOf, exprsOf, List.map_cons, List.map_nil, h]
   rfl
 
 theorem ins_facts (K : Known orders old) (hO : db rawT = some orders) (hT : db histT = some old)

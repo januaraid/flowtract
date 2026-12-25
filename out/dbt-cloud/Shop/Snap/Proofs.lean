@@ -9,6 +9,7 @@ import Flowtract.Verify.Branches
 namespace Shop.Snap
 
 open Flowtract Flowtract.GoogleSql.Core Flowtract.Verify Shop.Snap.Goals
+open Snapshot (noEnd)
 
 namespace ProofAux
 
@@ -88,13 +89,9 @@ abbrev creation : Rel := .project [.col 0, .col 1, .col 2, .col 3, .col 2, .col 
 theorem new_row {env : Env} (n u : Int) (m : Value) :
     rowOf (exprsOf env (Row.full []) [.col 0, .col 1, .col 2, idOf 0 2, .col 2, .col 2, noEnd 2]) [int n, m, at' u] =
       [int n, m, at' u, str (recordId n u), at' u, at' u, none] := by
-  have h := eq_eval_ts (env := env) (out := Row.full []) (i := 2) (r := [int n, m, at' u]) rfl
-  have e : (noEnd 2).eval env (Row.full []) (Row.full [int n, m, at' u]) = .ifNull (.ite ((eq' 2 2).eval env (Row.full [])
-    (Row.full [int n, m, at' u])) (.pure none) (.pure (at' u))) (.pure none) := rfl
-  rw [h] at e
-  have g : rowOf (exprsOf env (Row.full []) [.col 0, .col 1, .col 2, idOf 0 2, .col 2, .col 2, noEnd 2]) [int n, m, at' u] =
-    [int n, m, at' u, str (recordId n u), at' u, at' u, ((noEnd 2).eval env (Row.full []) (Row.full [int n, m, at' u])).val] := rfl
-  rw [g, e]
+  have h : (Snapshot.noEnd 2).eval env [] [some (int n), some m, some (at' u)] = .pure none :=
+    Snapshot.noEnd_eval (r := [int n, m, at' u]) rfl rfl
+  simp only [rowOf, exprsOf, List.map_cons, List.map_nil, h]
   rfl
 
 /-- The snapshot is not there: every order is a record. -/
