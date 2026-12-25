@@ -30,6 +30,7 @@ reading_noun fxTypedAll : "引数の型から意味を定める関数の名前�
 reading_names Flowtract.GoogleSql.Core.RunWorld.own_free : "cs" => "契約の一覧", "n" => "対象ノード", "F" => "置換後の関数の値", "m" => "ほかのノード", "f" => "関数", "vs" => "引数"
 reading_names Flowtract.GoogleSql.Core.RunWorld.reading_free : "R" => "読む時点の世界", "cs" => "契約の一覧", "n" => "実行後のノード", "s" => "呼び出しの場所"
 reading_names Flowtract.Translate.Delivered.reader_contracts : "all" => "契約の定数", "n" => "対象のビュー", "c" => "証明目標の契約", "x" => "プロジェクトの契約"
+reading_names Flowtract.Verify.Counterexample.world_conforms_of_base : "cs" => "契約の一覧", "x" => "仮定した答え"
 reading_names Flowtract.GoogleSql.Core.RunWorld.shared : "n" => "一つ目のノード", "m" => "二つ目のノード", "f" => "関数", "vs" => "引数"
 reading_names Flowtract.Translate.meant_no_contract : "tables" => "宣言されたテーブル", "cs" => "契約の一覧", "f" => "呼び出された関数"
 reading_names Flowtract.GoogleSql.Tree.Fn.Meant.known : "f" => "呼び出された関数"

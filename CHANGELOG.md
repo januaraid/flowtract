@@ -49,8 +49,9 @@ To move a project from `v0.1.0-dev.5`, in this order:
      may differ from node to node: `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩`.
    - A materialized view inside the pipeline is two nodes of the model; `Closure.Steps.kept` takes them together. A table that an operation makes
      under another name than its own is `<table>@after` in the model, and a counterexample gives no rows for it.
-6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the semantics digest changed, so the
-   earlier ones ask for a new verification.
+6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the format is
+   `flowtract-saved-result/6` now. A result saved by `v0.1.0-dev.5` (`/5`) is not read: the catalog lists the file as unusable,
+   with the reason, and shows the others.
 
 ### Added
 

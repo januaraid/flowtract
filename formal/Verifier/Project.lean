@@ -417,9 +417,9 @@ where
 /-- The value a counterexample assumes for a function of which only some facts are known. -/
 def builtinValue (what : String) (e : Expr) : Except String GoogleSql.Core.BuiltinValue :=
   match ctorApp e with
-  | some (``GoogleSql.Core.BuiltinValue.mk, #[f, as, r]) => do
+  | some (``GoogleSql.Core.BuiltinValue.mk, #[f, as, r, n]) => do
     let fn ← builtinFn what f
-    return { fn, args := ← row what as
+    return { fn, args := ← row what as, node := ← option (what ++ ": the name of a node, for a function whose result does not rest on its arguments alone") (text what) n
              result := ← (match ctorApp r with
                | some (``Except.ok, #[_, _, v]) => return .ok (← value what v)
                | some (``Except.error, #[_, _, y]) => return .error (← err what y)

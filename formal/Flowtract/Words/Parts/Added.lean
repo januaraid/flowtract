@@ -140,6 +140,8 @@ reading_phrase nwCfWrites (t : SqlType) (f : String) : "型{t}の日付や時刻
 reading_phrase nwCfUpper (f : String) : "CAST の書式{f}の英小文字を大文字に変えたもの" := CastFormat.upper f
 reading_phrase nwCfSteady (a t : SqlType) (f : String) : "型{a}から型{t}への、書式{f}での変換が、どの値でも失敗しないと分かっているかどうか" := CastFormat.steady a t f
 reading_phrase nwCfFails (a t : SqlType) (vs : List Value) : "型{a}から型{t}への、書式つきの変換が、引数{vs}で失敗しうるかどうか" note "引数は、値、書式、あればタイムゾーン。真でも、失敗するとは限らない。" := CastFormat.fails a t vs
+reading_phrase nwCfLasting (t : SqlType) (vs : List Value) : "型{t}への、書式つきの変換の、引数{vs}での結果が、いつ実行しても同じかどうか"
+  note "引数は、値、書式、あればタイムゾーン。文字列に無い年や月を実行の時点から補いうるなら、偽。" := CastFormat.lasting t vs
 reading_noun nwCfDayDigits : "CAST の書式の日付を数字で書く要素と、同じものを書く FORMAT_DATE の要素の対応" := CastFormat.dayDigits
 reading_noun nwCfDayNames : "CAST の書式の月と曜日の名前を書く要素と、同じものを書く FORMAT_DATE の要素の対応" := CastFormat.dayNames
 reading_noun nwCfTimeDigits : "CAST の書式の時刻を数字で書く要素と、同じものを書く FORMAT_TIME の要素の対応" := CastFormat.timeDigits
@@ -349,7 +351,6 @@ reading_noun nwHalvesState : "例：更新前の状態を持つテーブル t �
 reading_noun nwHalvesOnes : "例：結果のどの行の値も 1 であるという要件の文" := Verify.Halves.ones
 reading_noun nwHalvesWorld : "例：外部の処理の無い実行環境" := Verify.Halves.world
 reading_noun nwTopicTimeZone : "既定のタイムゾーンについての確認事項" := Verify.ModelConditions.Topic.timeZone
-reading_noun nwTopicExistingSchema : "実行の前からあるテーブルの列についての確認事項" := Verify.ModelConditions.Topic.existingSchema
 reading_noun nwTopicInputs : "実行中の入力テーブルについての確認事項" := Verify.ModelConditions.Topic.inputs
 reading_noun nwTopicViewReading : "ビューを読む時点についての確認事項" := Verify.ModelConditions.Topic.viewReading
 reading_phrase nwViewScopeOf (d : Translate.Delivered) : "対象がビューである変換{d}の報告に添える、いつの行について述べるかの文" := Verify.viewScopeOf d
