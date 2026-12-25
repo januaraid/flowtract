@@ -103,7 +103,7 @@ def goalLemmas : List Name :=
     ``Rel.rowwise_once, ``Rel.rowwise_once_map,
     -- no failure, and what a query keeps of the rows it reads
     ``Rel.quiet_risks, ``Den.Keeps.scan, ``Den.Keeps.filter, ``Den.Keeps.project, ``Den.Keeps.apply, ``Den.Keeps.window, ``Den.Keeps.join,
-    ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key,
+    ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key, ``Den.mem_join, ``Den.matched_one,
     -- counterexamples
     ``postRefutes_of, ``runRefutes_of, ``conforms_nil, ``Counterexample.world_conforms, ``plainWorld, ``askWorld,
     ``runRefutes_cause, ``postRefutes_not_goal, ``runRefutes_not_goal ]
@@ -111,7 +111,7 @@ def goalLemmas : List Name :=
 open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
 def stateLemmas : List Name :=
-  [``Program.goals_by_branch, ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.append_step, ``Merge.replace, ``Merge.steps, ``Merge.steps_of,
+  [``Program.goals_by_branch, ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.by_key, ``Merge.append_step, ``Merge.replace, ``Merge.steps, ``Merge.steps_of,
     ``Merge.Rules.upsert_rows,
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows]
@@ -243,14 +243,24 @@ def collect (roots : List Name) (withLemmas : Bool) : TermElabM (List Item) := d
         text }
   return items.toList
 
+/-- 64 items at a time. The compiler of Lean goes through a definition as deep as it is long, and has a limit on that; so each part is a
+definition of its own. -/
+partial def parts (l : List Item) : List (List Item) := if l.isEmpty then [] else l.take 64 :: parts (l.drop 64)
+
 open Lean Elab Term Meta in
-elab "library_items%" : term => do return toExpr (← collect goalRoots true)
+elab "library_items%" : term => do
+  let type := toTypeExpr (List Item)
+  let names ← (parts (← collect goalRoots true)).mapM fun part => do
+    let name ← mkAuxDeclName `part
+    addAndCompile (.defnDecl { name, levelParams := [], type, value := toExpr part, hints := .abbrev, safety := .safe })
+    return Lean.mkConst name
+  mkListLit type names
 
 open Lean Elab Term Meta in
 elab "author_items%" : term => do return toExpr (← collect authorRoots false)
 
 /-- **The declarations of the formal package a work package shows.** -/
-def items : List Item := library_items%
+def items : List Item := library_items%.flatten
 
 /-- **The declarations of the formal package the work package of a requirement shows**
 (`instruct --task formalize` and `amend`): what the roots of an author reach (`authorRoots`),

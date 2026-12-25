@@ -17,11 +17,12 @@ open Core (Value Err SqlType Row)
 /-! ## The meaning -/
 
 /-- 意味: パイプラインの 1 つのノードが、1 つの場合に実行するもの。
-* `query` — 1 つの問い合わせ。
+* `query` — 渡された木のままの問い合わせの並び `ns`。テーブルと論理ビューでは 1 つ、マテリアライズドビューでは、作成と更新の計算と、読む文に見える
+  問い合わせの 2 つ。
 * `script` — 文の並び `cs`。`start` は、文の前に分かっている名前、`target` は、文の中での対象の名前、`final` は、後のノードが読む、対象の
   その後の内容の名前。`ms` は、文ごとの、使う関数の意味を決める名前。 -/
 inductive Work where
-  | query (n : Node)
+  | query (ns : List Node)
   | script (start : Names) (target final : String) (cs : List Command) (ms : List String)
 
 /-- **A run of queries and scripts, said on the statements.** No node that a script was turned into occurs here.
@@ -30,8 +31,8 @@ inductive Work where
 ものが読めるのは、スクリプトが成功した後の対象の内容だけである。対象のテーブルが残らないスクリプトは、翻訳が断る。 -/
 inductive Works.Ev (T : Tables) (M : String → Meaning) : List (String × Item) → List Work → Except Err (List (String × Item)) → Prop
   | nil {its} : Works.Ev T M its [] (.ok its)
-  | query {its n its' rest res} : Nodes.Ev T M its [n] (.ok its') → Works.Ev T M its' rest res → Works.Ev T M its (.query n :: rest) res
-  | queryErr {its n rest e} : Nodes.Ev T M its [n] (.error e) → Works.Ev T M its (.query n :: rest) (.error e)
+  | query {its ns its' rest res} : Nodes.Ev T M its ns (.ok its') → Works.Ev T M its' rest res → Works.Ev T M its (.query ns :: rest) res
+  | queryErr {its ns rest e} : Nodes.Ev T M its ns (.error e) → Works.Ev T M its (.query ns :: rest) (.error e)
   | script {its start target final cs ms st rows rest res} :
       Script.Ev (start.has.lookup ·) (before T its start) [] (withMeaning M ms cs) (st, none) → st.lookup target = some (some rows) →
       Works.Ev T M ((final, .table rows) :: its) rest res → Works.Ev T M its (.script start target final cs ms :: rest) res
@@ -137,7 +138,7 @@ end
 
 /-- 意味: 問い合わせかスクリプト `w` と、それを直したノード `ns`。スクリプトは、対象の前の内容 `own` を前のノードが作っていなければ始められる。 -/
 inductive Turned (T : Tables) (own : String) : List Node → Work → Prop
-  | query {n} : Turned T own [n] (.query n)
+  | query {ns} : Turned T own ns (.query ns)
   | script {helpers start target final cs ns ms} : Script.nodes helpers start target final cs = .ok (ns, ms) →
       (∀ its : List (String × Item), its.lookup own = none → start.Right T its) → Turned T own ns (.script start target final cs ms)
 
@@ -203,8 +204,9 @@ theorem works_nodes_from (hP : ∀ n, Helpers (M n)) : ∀ {xs : List Piece} {it
     simp only [List.flatMap_cons, List.map_cons]
     have forth := fun {res} => hq.nodes (M := M) (ns := ns) (res := res) hX.reads
     have back := fun {res} => hq.symm.nodes (M := M) (ns := ns) (res := res) hX.reads
-    cases hX.turned with
-    | @query n =>
+    have hT : Turned T own ns w := hX.turned
+    cases hT with
+    | query =>
       refine ⟨fun i h => ?_, fun i' h => ?_, fun ⟨e, h⟩ => ?_, fun ⟨e, h⟩ => ?_⟩
       · rcases nodes_append.1 h with ⟨i1, h1, h2⟩ | ⟨_, _, h2⟩
         · obtain ⟨e, rfl, h3, h4, h5⟩ := (forth h1).1 _ rfl

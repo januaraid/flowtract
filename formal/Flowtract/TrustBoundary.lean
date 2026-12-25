@@ -186,7 +186,7 @@ External obligations (not established by Lean):
   and are run as they are. Lean establishes that every entry of the sections the rules
   read is read, a table / node with its queries, its declared dependencies and its
   declaration of the update as written (`Dataform.table_read`, `Dataform.actions_read`,
-  `Dbt.node_read`, `Dbt.entries_read`; a disabled Dataform operation that sends nothing is no
+  `Dbt.node_read`, `Dbt.snapshot_read`, `Dbt.entries_read`; a disabled Dataform operation that sends nothing is no
   node, and its dependencies are handed on: `Dataform.step_disabled`,
   `Dataform.steps_handed_over`), that an unknown key and a used feature without
   formal meaning — also inside the objects of a node — are reported and make the node
@@ -271,6 +271,15 @@ External obligations (not established by Lean):
     is written with a `.` segment, which the comparison with the compiled files
     normalises (`Dbt.normalPath`: separators and `.` segments only; `..` is never
     resolved). The form of that path on Linux or macOS was not examined;
+  - **dbt snapshots** (implementer's work, not approved): the statements of the creation and of the update
+    (`SnapshotUpdate.creation`, `SnapshotUpdate.jobs`) were written from the macros of dbt-core 1.12.8 and dbt-bigquery
+    1.12.5. Those of the strategy `check` with all columns, one key, `dbt_valid_to_current` and `hard_deletes: invalidate`
+    were also compared with the statements of one run; those of the strategy `timestamp`, of a list of keys and of
+    `hard_deletes: new_record` were read in the macros only. That the existing table has the columns of the creation, the place of the
+    snapshot in the order of a run, and that no macro replaces the standard ones are listed as warnings (`Dbt.snapshotFacts`). Whether
+    two NULLs are equal in the comparisons is a project flag that is not recorded: both are permitted runs. The identifier
+    of a record is the MD5 as RFC 1321 defines it. That no two texts collide is false and never assumed: an author who needs that the
+    identifiers of the records of a table differ states it as an assumption about that table (`Hash.NoCollision`);
   - **dbt macros that replace the built-in ones** (owner decision 2026-12-13, seventh
     directive). The compiled code is the SELECT only; the statements that create and
     update a table come from the materialization and strategy macros, and the mapping of
@@ -427,6 +436,10 @@ External obligations (not established by Lean):
     analyzer resolves these names against the table; a name that denotes no column of it is refused. A run that overrides the declaration (Dataform `--override-protected`;
     `--full-refresh` on a `protected` table still runs the incremental statement) is
     outside the model;
+  - the batches of a dbt `microbatch` model (`Adapter.batchCode`, `Adapter.windowDeclarations`): the filter that dbt puts around
+    a table with `event_time`, and which batches run, are in no artifact. The filter was written from the source of dbt-core 1.12.8. Verified is
+    one batch, for every aligned time span; that dbt adds this filter and nothing else, that every batch succeeds, that the tables read stay the same during the run, and
+    that parallel batches act as if one after another is confirmed outside (`Dbt.batchPremise`);
   - declared dependencies: they are what the artifact lists. dbt computes them with the
     creation branch (they can miss a `source()` used only in the incremental branch and
     never contain the model's own table). The declared sources that the code of an incremental model names are added

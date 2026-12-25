@@ -36,11 +36,13 @@ inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : 
       jobsOf n (own.cols.map (·.1)) .refresh = .ok texts → Chosen desk tables moved n b (refreshScript n (startNames moved (tables.map (·.table))) own creation texts)
 
 /-- 意味: 場合 `b` にノード `n` が実行するもの。
-* `query` — 1 つの問い合わせ `x`。これは、渡された木 `source` そのものである。
+* `query` — 1 つの問い合わせ。これは、渡された木 `source` そのものである。
+* `cached` — マテリアライズドビュー。同じ問い合わせを、作成と更新の計算としてと、読む文に見えるものとして、順に置く。
 * `script` — スクリプト `w` の文の並び `cs`。どの文も、送るジョブの文字列から切り出した文への答えを読んだものである（`Jobs`）。`ms` は、文ごとの、
   使う関数の意味を決める名前。 -/
 inductive Sends (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (source : GoogleSql.Tree.Stage) (b : GoogleSql.Core.Branch) : Work → Prop
-  | query {v s} : source = .single v s → Sends desk tables moved n source b (.query ⟨n.name, v, s⟩)
+  | query {v s} : source = .single v s → Sends desk tables moved n source b (.query [⟨n.name, v, s⟩])
+  | cached {s} : source = .cached s → Sends desk tables moved n source b (.query [⟨GoogleSql.Core.refreshOf n.name, false, s⟩, ⟨n.name, true, s⟩])
   | script {w cs ms s} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s → ms.length = cs.length →
       Sends desk tables moved n source b (.script w.start w.before.target w.final cs ms)
 
@@ -56,7 +58,10 @@ theorem scriptNodes_length {helpers : List String} {start : GoogleSql.Tree.Names
   cases h
   exact GoogleSql.Tree.steps_names h2
 
-/-- What the conversion writes into its queries are functions of GoogleSQL: no contract of the project has their names. -/
+/-- The functions the conversion writes have a meaning, so no contract stands for them. -/
+theorem helper_uses : ∀ m ∈ GoogleSql.Tree.helperNames, GoogleSql.Tree.usesOf m ≠ [] := by decide +kernel
+
+/-- What the conversion writes into its queries are functions of GoogleSQL with a meaning: no contract of the project has their names. -/
 theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (E : RunWorld) (n : String) :
     Helpers (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) := by
   refine GoogleSql.Tree.helpers_meaning fun e he hm => ?_
@@ -71,7 +76,7 @@ theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → Go
     · exact ⟨"if", h⟩
     · exact ⟨"$case_with_value", h⟩
   obtain ⟨s, hs⟩ := this
-  exact externs_not_builtin cs e he s hs
+  exact helper_uses e.name hm (externs_not_builtin cs e he s hs).2
 
 theorem startNames_types (moved deps : List String) : (startNames moved deps).types = [] := rfl
 
@@ -240,17 +245,26 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
   rw [← hname] at hfin made ⊢
   cases hs : n.source with
   | single v s => exact ⟨_, .query rfl, fun _ e => (by cases e), fun T _ => .query⟩
+  | cached s => exact ⟨_, .cached rfl, fun _ e => (by cases e), fun T _ => .query⟩
   | script ns outs =>
     rw [hs] at ho hfin
+    generalize hS : GoogleSql.Tree.Stage.script ns outs = S at ho
     cases ho with
+    | query | view => rcases stageOf_forms snap raw.kind _ with e | e <;> cases hS.trans e
+    | update => cases hS
     | script hq hk hi hj hg =>
+      obtain ⟨rfl, -⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
       obtain ⟨s, cs, ms, h1, h2, -⟩ := hg
       refine ⟨_, .script (.table hi hj) h1 (scriptNodes_length h2), fun f e => ?_, fun T _ => .script h2 fun its _ => GoogleSql.Tree.right_untyped rfl⟩
       cases e; exact hfin.symm
   | update c u rf =>
     rw [hs] at ho hfin made
+    generalize hS : GoogleSql.Tree.Stage.update c u rf = S at ho
     cases ho with
+    | query | view => rcases stageOf_forms snap raw.kind _ with e | e <;> cases hS.trans e
+    | script => cases hS
     | @update inc creation c s own columns texts u rf hi hj hcr ho hm ht hu hcols hr hall =>
+      obtain ⟨rfl, rfl, rfl⟩ := GoogleSql.Tree.Stage.update.inj hS.symm
       subst hcols
       have hfin : d.trees.final raw.name = GoogleSql.Core.after raw.name := hfin
       -- the columns that the update reads its table with are those of the node

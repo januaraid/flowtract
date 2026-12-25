@@ -81,7 +81,7 @@ dbt flowtract-fixture.staging.stg_orders 4
 dbt model.shop.eph_recent_orders 4
 dbt flowtract-fixture.mart.events_always_rebuilt 4
 dbt flowtract-fixture.mart.events_insert_overwrite 4
-dbt flowtract-fixture.mart.events_microbatch 4
+dbt flowtract-fixture.mart.events_microbatch 0
 dbt flowtract-fixture.mart.events_partitioned 4
 dbt flowtract-fixture.mart.events_protected 4
 dbt flowtract-fixture.mart.events_protected_flag_branch 4
@@ -91,7 +91,7 @@ dbt flowtract-fixture.mart.orders_merge_columns 4
 dbt flowtract-fixture.mart.orders_string_key 4
 dbt flowtract-fixture.mart.orders_via_ephemeral 4
 dbt flowtract-fixture.mart.orders_with_hooks 4
-dbt flowtract-fixture.mart.orders_snapshot 4
+dbt flowtract-fixture.mart.orders_snapshot 0
 dbt flowtract-fixture.raw.country_names 3
 dbt operation.shop.shop-on-run-start-0 4
 dbt operation.shop.shop-on-run-end-0 4

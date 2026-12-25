@@ -15,6 +15,7 @@ namespace Flowtract.GoogleSql.Tree
 /-- 意味: ノードの処理の、どの場合の文も並べたもの。 -/
 def Stage.every (n : String) : Stage → List Node
   | .single v s => [⟨n, v, s⟩]
+  | .cached s => [⟨Core.refreshOf n, false, s⟩, ⟨n, true, s⟩]
   | .script s _ => s
   | .update c u r => c ++ u ++ r.getD []
 
@@ -29,6 +30,7 @@ def Stages.apart (es : Stages) : Bool :=
 theorem Stage.nodes_every (n : String) (b : Core.Branch) (x : Stage) : ∀ y ∈ x.nodes n b, y ∈ x.every n := by
   cases x with
   | single => exact fun _ h => h
+  | cached => exact fun _ h => h
   | script => exact fun _ h => h
   | update c u r =>
     intro y hy

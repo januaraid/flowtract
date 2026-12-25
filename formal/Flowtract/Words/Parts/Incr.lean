@@ -15,7 +15,7 @@ namespace Flowtract.Words
 /-! ## A run of queries and scripts -/
 
 reading_noun incrWork : "ノードが 1 つの場合に実行するもの" note "1 つの問い合わせか、文を順に実行するスクリプト。" := Tree.Work
-reading_phrase incrWorkQuery (n : Tree.Node) : "1 つの問い合わせ{n}" := Tree.Work.query n
+reading_phrase incrWorkQuery (ns : List Tree.Node) : "順に実行する問い合わせ{ns}" := Tree.Work.query ns
 reading_phrase incrWorkScript (s : Tree.Names) (t f : String) (cs : List Tree.Command) (ms : List String) :
     "文{cs}を順に実行するスクリプト（前もって分かっていること：{s}、文の中での対象の名前：{t}、後のノードが読む対象の内容の名前：{f}、文ごとの関数の意味を決めるノード：{ms}）"
   := Tree.Work.script s t f cs ms

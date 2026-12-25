@@ -1,4 +1,5 @@
 import Flowtract.Words.EngineNames
+import Flowtract.Translate.BatchWindow
 
 /-!
 # Flowtract.Words.EngineArtifact — words for the propositions that tie a translation to its artifact
@@ -107,7 +108,19 @@ reading_noun hookPieceWord : "フックの SQL の部分" note "そのまま送�
 reading_phrase hookPieceWritten (p : Adapter.HookPiece) : "部分{p}の、フックに書かれた形の文字の並び" := p.written
 reading_phrase hookPieceSent (n : Adapter.HookNames) (p : Adapter.HookPiece) : "部分{p}の代わりに送る文字列（名前の値は{n}、決まらなければ値なし）" := p.sent n
 reading_phrase hookPiecesOf (n : Nat) (cs : List Char) : "フックの文字の並び{cs}を部分に分けたもの（繰り返しは{n}回まで、読めなければ値なし）" := Adapter.hookPieces n cs
-reading_phrase dbtShadowedBy (e : Adapter.Json) : "マクロ{e}が、フックの中で取って代わる語（this、ref、source のうち）の一覧" := Adapter.Dbt.shadowedBy e
+reading_phrase hookPieceTableName (p : Adapter.HookPiece) : "部分{p}が指すテーブルの名前（読めなければ値なし）" := p.tableName
+reading_phrase hookPieceBatched (n : Adapter.HookNames) (p : Adapter.HookPiece) : "部分{p}の、コンパイル結果での文字列とバッチごとの展開での文字列の組（名前の値は{n}、決まらなければ値なし）" := p.batched n
+reading_phrase hookNamesEventTime (n : Adapter.HookNames) (x : Adapter.HookName) : "{n}での、{x}が指すテーブルの event_time の書き方（宣言が無ければ値なし）" := n.eventTime x
+reading_phrase dbtBatchFilter (t f : String) : "テーブル{t}を、列{f}の時刻がバッチの期間にある行だけに絞る問い合わせ" note "期間の始まりを含み、終わりを含まない。" := Adapter.batchFilter t f
+reading_phrase dbtBatchCode (n : Adapter.HookNames) (raw code : String) : "microbatch のモデルの本文{raw}の、バッチごとの展開（名前の値は{n}、コンパイル結果のコードは{code}、決められなければ値なし）" := Adapter.batchCode n raw code
+reading_phrase dbtLineFeeds (cs : List Char) : "改行の書き方を LF にそろえた文字の並び{cs}" := Adapter.lineFeeds cs
+reading_phrase dbtTrimSpace (cs : List Char) : "両端の空白を除いた文字の並び{cs}" := Adapter.trimSpace cs
+reading_phrase dbtMicrobatch (e : Adapter.Json) : "dbt のモデル{e}が、期間ごとに分けて実行される（方式が microbatch の）増分更新のモデルであるかどうか" := Adapter.Dbt.microbatch e
+reading_phrase dbtBatchedQuery (c : Adapter.Dbt.Context) (e : Adapter.Json) (code : String) : "dbt のモデル{e}のコンパイル済みコード{code}に、バッチの期間の条件を付けたもの（文脈は{c}）" note "microbatch でないモデルでは、何も付けない。" := Adapter.Dbt.batchedQuery c e code
+reading_phrase dbtBatchedQueryFn (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}のコンパイル済みコードに、バッチの期間の条件を付ける関数（文脈は{c}、microbatch でなければ何も付けない）" := Adapter.Dbt.batchedQuery c e
+reading_phrase dbtBatchProblems (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}について、期間の条件を付けられない理由の一覧（文脈は{c}）" := Adapter.Dbt.batchProblems c e
+reading_phrase hexNumber (cs : List Char) : "文字の並び{cs}が 16 進法で表す数（読めなければ値なし）" := hexOf? cs
+reading_phrase dbtShadowedBy (e : Adapter.Json) : "マクロ{e}が、フックと本文の中で取って代わる語（this、ref、source、config のうち）の一覧" := Adapter.Dbt.shadowedBy e
 reading_phrase dbtRelationOf (e : Adapter.Json) : "dbt のモデル{e}のテーブルの名前（SQL に書く形）" := Adapter.Dbt.relationOf e
 reading_phrase dbtSettingProblems (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}の設定のうち、送られる SQL を成果物から正確に決められないものの一覧（文脈は{c}）" := Adapter.Dbt.settingProblems c e
 reading_phrase dbtContextSourceTexts (c : Adapter.Dbt.Context) : "{c}での、ソースの書き方と名前の一覧" := c.sourceTexts
@@ -157,6 +170,11 @@ reading_names Flowtract.Adapter.Dataform.table_nested_key_unsupported : "table" 
 reading_names Flowtract.Adapter.Dbt.model_nested_key_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "table" => "キーの表", "e" => "モデルの要素", "v" => "中のオブジェクト"
 reading_names Flowtract.Adapter.one_class : "table" => "キーの表", "f" => "キーの定義", "g" => "同じ表のキーの定義"
 reading_names Flowtract.Adapter.premise_listed : "table" => "キーの表", "pre" => "場所の名前", "obj" => "設定の並び", "k" => "キーの名前", "v" => "書かれた値", "f" => "キーの定義", "defaults" => "既定値の一覧", "confirm" => "確認事項の文"
+reading_names Flowtract.Adapter.batchCode_written : "n" => "使える名前", "raw" => "書かれた本文", "compiled" => "コンパイル結果のコード", "s" => "バッチの展開", "parts" => "二通りの展開つき部分の並び", "x" => "二通りの展開つき部分"
+reading_names Flowtract.Adapter.HookPiece.batched_value : "n" => "使える名前", "p" => "書かれた部分", "a" => "コンパイル結果の文字列", "b" => "バッチの文字列", "x" => "指す名前", "f" => "時刻の列"
+reading_names Flowtract.Adapter.Dbt.batchedQuery_other : "ctx" => "読み取りの文脈", "e" => "モデルの要素", "code" => "コンパイル済みコード"
+reading_names Flowtract.Adapter.Dbt.batch_text_derived : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "code" => "コンパイル済みコード"
+reading_names Flowtract.Translate.every_hour_reached : "n" => "時間数", "s" => "UUIDの文字列"
 reading_names Flowtract.Adapter.hookText_verbatim : "n" => "使える名前", "raw" => "書かれたフックの文"
 reading_names Flowtract.Adapter.hookText_rendered : "n" => "使える名前", "raw" => "書かれたフックの文", "s" => "送る文", "parts" => "送信文字列つき部分の並び", "x" => "送信文字列つき部分"
 reading_names Flowtract.Adapter.hookPieces_written : "n" => "繰り返しの上限", "raw" => "書かれた文字の並び", "ps" => "分けた部分の並び"
