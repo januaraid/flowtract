@@ -1936,21 +1936,31 @@ def zoneFault? (done : List Done) : Option (String × String × String) :=
     (d.raw.name, "SQL", "the script sets @@time_zone and then reads the view " ++ (read d).getD "" ++
       ", whose value depends on the default time zone: in its query, in a function that it calls, or in a view that it reads. The documents do not say whether a view uses the time zone that the script sets. Write the time zone in every constant with a time, and in a logical view, or in the body of the function, in every conversion. A materialized view is refused with a conversion that names a zone: let it keep the TIMESTAMP and compute the value in the statement that reads it, or make it a logical view")
 
+/-- 意味: 関数の値が、文の実行が始まる時刻によりうること。値を定めきっていない関数では、分かっている事実がそう述べること（年を書かない `CAST … FORMAT` など）。 -/
+def atMoment : GoogleSql.Core.Fn → Bool
+  | .builtin b => b.restsOn.any (·.1 == .moment)
+  | f => f.readsClock
+
+/-- 意味: 読み終えたノードのうちのビューごとの、値が実行の時刻によりうるか。読んでいるビューの分も含む。どのビューも 1 回だけ調べる。`us` は、前のビューについての答え。 -/
+def momentViews : GoogleSql.Core.ViewMarks → List Done → List GoogleSql.Tree.Converted → GoogleSql.Core.ViewMarks
+  | us, d :: ds, x :: xs => match x.stage with
+    | .view q _ | .cached q _ => momentViews ((x.name, (d.asWritten q).usesOver atMoment us) :: us) ds xs
+    | _ => momentViews us ds xs
+  | us, _, _ => us
+
 /-- **A view that uses the current time is read in no transaction.** In a transaction CURRENT_TIMESTAMP gives the time at which the transaction began and CURRENT_DATETIME
 the time at which the statement begins (`GoogleSql.Tree.NowKind`), and what a view uses is not seen where the script is read.
 
-意味: 現在の時刻を使う論理ビューを読むノードのうち、SQL がトランザクションを開くものを断る理由（ノード、見出し、文）。時刻を使うかは、ビューの SQL に `current_` か、`cast` と
-`format` が書かれているかだけで見る。そのようなビューを読むビューも含む。無ければ「なし」。 -/
-def clockFault? (done : List Done) : Option (String × String × String) :=
-  let writes (d : Done) (w : String) : Bool := ((fold d.raw.identityText).splitOn w).length > 1
-  let vs := done.foldl (fun vs d => if d.raw.kind == .view && (writes d "current_" || (writes d "cast" && writes d "format") || d.reads.any vs.contains) then
-    vs ++ [d.raw.name] else vs) []
+意味: 現在の時刻を使うビューを読むノードのうち、SQL がトランザクションを開くものを断る理由（ノード、見出し、文）。時刻を使うかは、ビューの SQL の文字列ではなく、変換した計画が
+述べる（`momentViews`）。無ければ「なし」。`cs` は、変換したノード。 -/
+def clockFault? (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
+  let vs := (momentViews [] done cs).filterMap fun x => if x.2 then some x.1 else none
   (done.find? fun d => d.notes.contains GoogleSql.Tree.transactionNote && d.reads.any vs.contains).map fun d =>
     (d.raw.name, "SQL", "the script opens a transaction and reads the view " ++ ((d.reads.find? vs.contains).getD "") ++
       ", whose query may use the current time. In a transaction some functions give the time at which it began and others the time at which the statement begins; compute the time in the script, or read the view outside the transaction")
 
 /-- 意味: スクリプトがビューを読むために、変換を断る理由。無ければ「なし」。 -/
-def viewFault? (done : List Done) : Option (String × String × String) := (zoneFault? done).or (clockFault? done)
+def viewFault? (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) := (zoneFault? done).or (clockFault? done cs)
 
 /-! ### The kind of an object that GRANT or ALTER names
 
@@ -2003,8 +2013,8 @@ def roundsFault? (done : List Done) : Option (String × String × String) :=
     (d.raw.name, "ALTER TABLE", "a column with a precision in a table whose settings have default_rounding_mode: write the table with CREATE TABLE … OPTIONS (default_rounding_mode = …) in an operation, or leave the precision out")
 
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`nodes` は、プロジェクトのノード。無ければ「なし」。 -/
-def crossFault? (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
-  (((viewFault? done).or (takenFault? done)).or (kindFault? nodes done)).or (roundsFault? done)
+def crossFault? (nodes : List RawNode) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
+  (((viewFault? done cs).or (takenFault? done)).or (kindFault? nodes done)).or (roundsFault? done)
 
 /-! ### Readings of an input at different moments
 
@@ -2085,7 +2095,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
           (pastFault? (usedInputs f p.done ++ p.done.flatMap fun d => leftTables d.raw.name d.source) (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (crossFault? f.static.content.nodes p.done) with
+        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (crossFault? f.static.content.nodes p.done cs) with
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs
