@@ -50,11 +50,11 @@ def meaning (D : Decls) (w : World) (node : String) : Meaning where
     | some c => (AggFn.run w s sh.still rows (.ext c.callee [])).Out res
     | none => ∃ a, t.sql?.bind (aggOf f.name) = some a ∧ (a.run w s sh.still rows).Out res
   win f _ rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row) (fn : WinFn), s.node = node ∧
-    (match D.extern? f.name f.sig.context with
-      | some c => fn = .ext c.callee []
-      | none => ∃ op, winOf f.name = some op ∧ fn = match op with | .rowNumber => .rowNumber | .lag => .lag | .lead => .lead) ∧
+    (∃ c, D.extern? f.name f.sig.context = some c ∧ fn = .ext c.callee []) ∧
     ((∃ i < rows.length, ∃ e ∈ (fn.run w s sh rows i).errs, res = .error e) ∨
       ((∀ i < rows.length, (fn.run w s sh rows i).ok = true) ∧ res = .ok ((List.range rows.length).map fun i => (fn.run w s sh rows i).val)))
+  pos f t nulls s res := D.extern? f.name f.sig.context = none ∧
+    ∃ (p : Core.PosFn) (v : Value), t.sql?.bind (posOf f.name · nulls) = some p ∧ (p.run v s).Out res
   apart f := f.name ∉ lazyNames ∧ (scalarCallee D f).isSome = true
   tvf n context resolved args res := ∃ (s : Site) (c : Contract) (consts : Core.Row) (rows : List (List Value)),
     s.node = node ∧ D.extern? n context c.callee.model = some c ∧ Given D args = some (consts, c.callee.model, some rows) ∧

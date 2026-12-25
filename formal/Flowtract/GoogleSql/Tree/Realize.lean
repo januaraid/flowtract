@@ -183,8 +183,8 @@ theorem AggFn.run_ext {w w' : World} {s s' : Site} (h : w'.ext s' = w.ext s) (or
 theorem WinFn.run_ext {w w' : World} {s s' : Site} (h : w'.ext s' = w.ext s) (ord : Shuffle Row) (rows : List Row) (i : Nat) :
     ∀ f : WinFn, f.run w' s' ord rows i = f.run w s ord rows i
   | .ext f consts => by simp only [WinFn.run, h]
-  | .whole a => by simp only [WinFn.run, AggFn.run_ext h]
-  | .rowNumber | .lag | .lead | .sumRows => rfl
+  | .whole a | .frame a .. => by simp only [WinFn.run, AggFn.run_ext h]
+  | .rowNumber | .lag | .lead | .sumRows | .pos .. => rfl
 
 /-- A partition with its values, row by row. -/
 theorem zip_values {α β : Type} (f : Row → α → β) (g : Nat → α) : ∀ (p : List Row) (n : Nat),

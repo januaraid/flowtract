@@ -398,6 +398,33 @@ def WinFn.type? (D : Decls) (ts : List SqlType) : WinFn → Option SqlType
         | _ => none
       else none
     | none => none
+  | .frame a args fr dirs =>
+    if args + dirs.length = ts.length ∧ fr.fits (ts.drop args) = true ∧ a.external = false then a.type? D (ts.take args) else none
+  | .pos f args fr dirs =>
+    if args + dirs.length = ts.length ∧ fr.all (·.fits (ts.drop args)) = true ∧ fr.isSome = f.framed then f.type? (ts.take args) else none
+
+theorem WinFn.frame_type {D : Decls} {ts : List SqlType} {a : AggFn} {args : Nat} {fr : Frame} {dirs : List Dir} {t : SqlType}
+    (h : (WinFn.frame a args fr dirs).type? D ts = some t) :
+    args + dirs.length = ts.length ∧ a.external = false ∧ a.type? D (ts.take args) = some t := by
+  simp only [WinFn.type?] at h
+  split at h
+  · rename_i h'; exact ⟨h'.1, h'.2.2, h⟩
+  · cases h
+
+theorem WinFn.pos_type {D : Decls} {ts : List SqlType} {f : PosFn} {args : Nat} {fr : Option Frame} {dirs : List Dir} {t : SqlType}
+    (h : (WinFn.pos f args fr dirs).type? D ts = some t) : args + dirs.length = ts.length ∧ f.type? (ts.take args) = some t := by
+  simp only [WinFn.type?] at h
+  split at h
+  · rename_i h'; exact ⟨h'.1, h⟩
+  · cases h
+
+theorem winArgs_typed {args : Nat} {rows : List Row} {ts : List SqlType} (h : ∀ r ∈ rows, r.Typed ts) : ∀ r ∈ winArgs args rows, r.Typed (ts.take args) :=
+  fun r hr => by obtain ⟨r', hr', rfl⟩ := List.mem_map.1 hr; exact AggMods.Row.Typed.take _ (h r' hr')
+
+theorem frameOf_typed {args : Nat} {fr : Frame} {dirs : List Dir} {rows : List Row} {i : Nat} {ts : List SqlType} (h : ∀ r ∈ rows, r.Typed ts) :
+    ∀ r ∈ frameOf args fr dirs rows i, r.Typed (ts.take args) := fun r hr => by
+  obtain ⟨j, _, hj⟩ := List.mem_filterMap.1 hr
+  exact winArgs_typed h r (List.mem_of_getElem? hj)
 
 def aggTypes? (D : Decls) (os ts : List SqlType) : List AggCall → Option (List SqlType)
   | [] => some []
@@ -1059,7 +1086,19 @@ theorem WinFn.run_typed (hw : w.Conforms D.contracts) {f : WinFn} {ts : List Sql
     (s : Site) (ord : Shuffle Row) {rows : List Row} (h : ∀ r ∈ rows, r.Typed ts) (i : Nat) :
     (f.run w s ord rows i).Typed t := by
   cases f <;> simp only [WinFn.type?] at hf
-  case whole a => exact a.run_typed hw hf s ord h
+  case whole a => exact a.run_typed hw hf s _ h
+  case frame a args fr dirs => exact a.run_typed hw (WinFn.frame_type (D := D) hf).2.2 s _ (frameOf_typed h)
+  case pos f args fr dirs =>
+    refine ⟨?_, PosFn.run_ran⟩
+    have hf := (WinFn.pos_type (D := D) hf).2
+    simp only [WinFn.run, PosFn.run]
+    split
+    · split
+      · rename_i n hn
+        cases PosFn.number_int hf hn
+        exact (sizeDen_typed _ _).1
+      · exact PosFn.value_typed hf (winArgs_typed h) _ ‹_›
+    · exact Value.null_hasType _
   case ext f consts =>
     split at hf
     · rename_i c hc
@@ -1360,6 +1399,8 @@ def WinFn.Safe (D : Decls) (rows : List Row) : WinFn → Prop
   | .sumRows => InInt64 (posSum (nonNull (firstCol rows))) ∧ InInt64 (negSum (nonNull (firstCol rows)))
   | .whole a => a.Safe D rows
   | .ext f consts => ∀ c, D.contract? f = some c → ¬ c.fails ⟨consts, rows⟩
+  | .frame a args fr dirs => ∀ i < rows.length, a.Safe D (frameOf args fr dirs rows i)
+  | .pos f args _ _ => ∀ r ∈ rows, f.fits (r.take args) = true
 
 /-- What is left to prove about expressions: only those that can fail on some values, on every
 row they may be evaluated on.
@@ -1579,7 +1620,14 @@ theorem WinFn.Safe.errs (hw : w.Conforms D.contracts) {f : WinFn} {ts : List Sql
     refine AggFn.Safe.errs hw (a := .sum) (ts := ts) (t := t) hf s ord (rows := rows.take (i + 1))
       (fun r hr => h r (List.mem_of_mem_take hr)) ?_
     exact sum_safe_sublist (((List.take_sublist _ _).map _).filter _) hs
-  | whole a => exact AggFn.Safe.errs hw hf s ord h hs
+  | whole a => exact AggFn.Safe.errs hw hf s _ h hs
+  | frame a args fr dirs => exact AggFn.Safe.errs hw (WinFn.frame_type hf).2.2 s _ (frameOf_typed h) (hs i hi)
+  | pos f args fr dirs =>
+    intro x hx
+    rcases PosFn.run_errs hx with ⟨_, h1⟩ | ⟨rfl, _⟩
+    · have : ((winArgs args rows)[i]?).getD [] = rows[i].take args := by simp [winArgs, hi]
+      simp only [spotOf, this, hs _ (List.getElem_mem hi), Bool.true_eq_false] at h1
+    · exact ⟨_, rfl⟩
   | ext f consts =>
     simp only [WinFn.type?] at hf
     split at hf

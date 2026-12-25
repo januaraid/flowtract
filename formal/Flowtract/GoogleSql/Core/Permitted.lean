@@ -83,7 +83,7 @@ theorem Rel.den_local {w w' : World} (he : w'.env = w.env) (db : Database) : ∀
       funext j rows i
       unfold winRun
       cases f with
-      | whole a => exact AggFn.run_same (h _ (s.under_at _ _))
+      | whole a | frame a => exact AggFn.run_same (h _ (s.under_at _ _))
       | _ => simp only [WinFn.run, h _ (s.under_at _ _)]
     simp only [Rel.den, he, ha, ih _ (s.at 0) _ fun t ht => h t ht.at]
   | apply k n sub q ihs ih =>
@@ -246,7 +246,7 @@ theorem Rel.Needs.fails {w : World} {db : Database} {q : Rel} {ch : Choice} {s t
     have henv : w'.env = w.env := by rw [← hw]; rfl
     simp only [henv, hr, Den.settle_true] at hn
     refine Den.windowOf_errs hx (fun i => ?_) hn.1.2
-    simp only [winRun, WinFn.run, AggFn.run, id]
+    simp only [winRun, WinFn.run, AggFn.run, AggFn.external, ↓reduceIte, id]
     rw [← hw, ans]; simp [oneValue]
   | @sub k m sub q ch s out t f a x hx hs ih =>
     refine Den.apply_errs (Den.append_kept_errs (x := x) ?_ (Den.subVal_errs ih))
@@ -441,7 +441,7 @@ theorem Rel.Calls.fails {w : World} {db : Database} {q : Rel} {ch : Choice} {s t
       rw [← hw]; exact same q _ s out 1 _ _ _ Nat.one_ne_zero
     have he : w'.env = w.env := by rw [← hw]; rfl
     obtain ⟨ch', h, hf⟩ := windowEarly_errs (f := .whole (.ext f consts)) (args := args) (order := order) hq he hi hx (fun l => by
-      simp only [Den.onCellRows, hr, winRun, WinFn.run, AggFn.run]
+      simp only [Den.onCellRows, hr, winRun, WinFn.run, AggFn.run, AggFn.external, ↓reduceIte]
       rw [← hw, ans]; simp [oneValue])
     exact ⟨ch', h, hf⟩
   | @sub k m sub q ch s out t f a x hx hs ih =>

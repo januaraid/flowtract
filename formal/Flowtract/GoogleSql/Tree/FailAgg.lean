@@ -71,15 +71,6 @@ theorem aggValue_fail {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option Str
   obtain ⟨used, h2, h3⟩ := (call_iff hm h hf).2 ⟨s, sh, hs, .inl ⟨e, he, rfl⟩⟩
   exact ⟨used, e, h2, h3⟩
 
-/-- The same for the rows of a window. -/
-theorem aggValue_fail_by {f : Fn} {t : Ty} {d : Bool} {n : String} (hn : defaultNulls n = true) {es : List Core.Expr} {c : AggCall}
-    (h : aggCall D f t d none es = .ok c) {g : List Row} (hf : ∀ ρ ∈ g, OkRow w ρo ρ c.args) (hr : c.fn.Breaks w node (argsOn w ρo c.args g)) :
-    ∃ used e, ReadBy d n (argsOn w ρo es g) used ∧ (meaning D w node).agg f t used (.error e) := by
-  obtain ⟨s, sh, hs, h1⟩ := hr
-  obtain ⟨e, he⟩ := bad_errs (agg_good _ _ _ _ _) h1
-  obtain ⟨used, h2, h3⟩ := (call_iff_by hn h hf).2 ⟨s, sh, hs, .inl ⟨e, he, rfl⟩⟩
-  exact ⟨used, e, h2, h3⟩
-
 /-- One function of a group without a value. -/
 theorem aggs_fail {R : Asn → Row → Prop} : ∀ {aggs : List (Col × Agg)} {ys : List (List Core.Expr × AggCall)}, AggsAs D aggs ys →
     ValsAt (meaning D w node) x o w ρo (fun r ρ => R r ρ ∧ OkRow w ρo ρ (ys.flatMap (·.2.args))) (aggs.flatMap aggArgs) (ys.flatMap (·.1)) →

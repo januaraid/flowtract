@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.SimAgg
+import Flowtract.GoogleSql.Tree.WinRead
 
 /-!
 # Flowtract.GoogleSql.Tree.SimWin — window functions
@@ -28,173 +28,32 @@ variable {D : Decls} {w : World} {db : Source} {node : String} {ρo : Row} {M : 
 
 /-! ## One function on one partition -/
 
-/-- 意味: 引数の値 `vals` が決まった後の、窓関数の結果。`Win.Ev` から引数の評価を除いたもの。 -/
-def WinVal (M : Meaning) (o : Asn) (is : List OrderItem) : Win → List Asn → List (List Value) → Except Err (List Value) → Prop
-  | .mk f t _ d _ none, _, vals, res => d = false ∧ M.win f t vals res
-  | .mk f t _ d n (some (u, s, e)), part, vals, res => ∃ so eo, BoundNum s so ∧ BoundNum e eo ∧
-      ((∃ out, res = .ok out ∧ out.length = part.length ∧ ∀ i v, out[i]? = some v → ∃ (idx : List Nat) (used : List (List Value)),
-          idx.Pairwise (· < ·) ∧ (∀ j, j ∈ idx ↔ frameRows (Peers o is part) u so eo part.length i j) ∧
-          ReadBy d n (idx.filterMap (vals[·]?)) used ∧ M.agg f t used (.ok v) ∧ (WholeFrame so eo → ∀ v' ∈ out, v = v')) ∨
-        ∃ (i : Nat) (idx : List Nat) (used : List (List Value)) (err : Err), res = .error err ∧ i < part.length ∧ idx.Pairwise (· < ·) ∧
-          (∀ j, j ∈ idx ↔ frameRows (Peers o is part) u so eo part.length i j) ∧
-          ReadBy d n (idx.filterMap (vals[·]?)) used ∧ M.agg f t used (.error err))
-
-def Win.args : Win → List Expr
-  | .mk _ _ as _ _ _ => as
-
-theorem win_split {is : List OrderItem} {f : Win} {part : List Asn} {res : Except Err (List Value)} (h : Win.Ev M x o is f part res) :
-    (∃ e, res = .error e ∧ ArgRows.Ev M x o f.args part (.error e)) ∨ ∃ vals, ArgRows.Ev M x o f.args part (.ok vals) ∧ WinVal M o is f part vals res := by
-  cases h with
-  | whole h1 h2 => exact .inr ⟨_, h1, rfl, h2⟩
-  | frame h1 h2 h3 h4 h5 h6 =>
-    refine .inr ⟨_, h1, _, _, h2, h3, .inl ⟨_, rfl, h4, fun i v hv => ?_⟩⟩
-    obtain ⟨idx, used, h7, h8, h9, h10⟩ := h6 i v hv
-    exact ⟨idx, used, h7, h8, h9, h10, fun hw v' hv' => h5 hw v (List.mem_of_getElem? hv) v' hv'⟩
-  | frameErr h1 h2 h3 h4 h5 h6 h7 h8 => exact .inr ⟨_, h1, _, _, h2, h3, .inr ⟨_, _, _, _, rfl, h4, h5, h6, h7, h8⟩⟩
-  | err h => exact .inl ⟨_, rfl, h⟩
-
-/-- A list of increasing numbers with the members of `range n`. -/
-theorem idx_range {idx : List Nat} {n : Nat} (h : idx.Pairwise (· < ·)) (hm : ∀ j, j ∈ idx ↔ j < n) : idx = List.range n := by
-  refine List.Perm.eq_of_pairwise (le := (· < ·)) (fun a b _ _ h1 h2 => absurd (Nat.lt_trans h1 h2) (Nat.lt_irrefl _)) h List.pairwise_lt_range ?_
-  exact (List.perm_ext_iff_of_nodup (h.imp Nat.ne_of_lt) List.nodup_range).2 fun j => by rw [hm, List.mem_range]
-
-theorem read_first {vals : List (List Value)} {n : Nat} (h : n ≤ vals.length) : (List.range n).filterMap (vals[·]?) = vals.take n := by
-  induction n with
-  | zero => simp
-  | succ n ih =>
-    rw [List.range_succ, List.filterMap_append, ih (Nat.le_of_succ_le h), List.take_add_one]
-    cases h' : vals[n]? <;> simp [h']
-
-theorem winCall_ok {f : Fn} {t : Ty} {d : Bool} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
-    (h : winCall D f t d fr es = .ok (fn, args)) :
-    (fr = none ∧ args = es ∧ ((∃ k, D.extern? f.name f.sig.context = some k ∧ fn = .ext k.callee []) ∨
-      (D.extern? f.name f.sig.context = none ∧ ∃ op, winOf f.name = some op ∧ fn = match op with | .rowNumber => .rowNumber | .lag => .lag | .lead => .lead))) ∨
-    (∃ u, fr = some (u, .mk "UNBOUNDED_PRECEDING" none, .mk "UNBOUNDED_FOLLOWING" none) ∧ ∃ a, aggCall D f t d none es = .ok a ∧ fn = .whole a.fn ∧ args = a.args) ∨
-    (fr = some ("ROWS", .mk "UNBOUNDED_PRECEDING" none, .mk "CURRENT_ROW" none) ∧ t.sql?.bind (aggOf f.name) = some .sum ∧ d = false ∧
-      D.extern? f.name f.sig.context = none ∧ fn = .sumRows ∧ args = es) := by
-  unfold winCall at h
-  split at h
-  · split at h
-    · simp at h
-    · refine .inl ⟨rfl, ?_⟩
-      split at h
-      · rename_i k hk
-        split at h
-        · split at h
-          · cases h; exact ⟨rfl, .inl ⟨k, hk, rfl⟩⟩
-          · simp at h
-        · simp at h
-      · rename_i hk
-        split at h <;> first
-          | (rename_i ho; cases h; exact ⟨rfl, .inr ⟨hk, _, ho, rfl⟩⟩)
-          | simp at h
-  · rename_i u s e
-    split at h
-    · rename_i hs; obtain ⟨rfl, rfl⟩ := hs
-      simp only [bind_ok] at h
-      obtain ⟨a, h1, h⟩ := h
-      split at h
-      · cases h; exact .inr (.inl ⟨u, rfl, a, h1, rfl, rfl⟩)
-      · simp at h
-    · split at h
-      · rename_i hs; obtain ⟨rfl, rfl, rfl, h1, h2, _, h4⟩ := hs
-        cases h
-        exact .inr (.inr ⟨rfl, h1, by simpa using h2, by simpa using h4, rfl, rfl⟩)
-      · simp at h
-  · simp at h
-
-theorem winArgs_fine {f : Fn} {t : Ty} {d : Bool} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
-    (h : winCall D f t d fr es = .ok (fn, args)) {ρ : Row} (hf : ∀ e ∈ args, Fine w.env ρo ρ e) : ∀ e ∈ es, Fine w.env ρo ρ e := by
-  rcases winCall_ok h with ⟨_, rfl, _⟩ | ⟨_, _, a, h1, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩
-  · exact hf
-  · exact aggArgs_fine h1 hf
-  · exact hf
-
 /-- The outcome of a window function in the tree is the column of the converted one. -/
-theorem win_value {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
-    (h : winCall D f t d fr es = .ok (fn, args)) (hn : defaultNulls n = true) {is : List OrderItem} {part : List Asn} {p : List Row}
-    (hl : part.length = p.length) (hf : ∀ ρ ∈ p, ∀ e ∈ args, Fine w.env ρo ρ e) {res : Except Err (List Value)}
+theorem win_value {O : Outer} {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr}
+    {order : List (Core.Expr × Core.Dir)} {fn : WinFn} {is : List OrderItem} (h : winCall D f t d n is fr es order = .ok (fn, args))
+    (h2 : orderExprs O cur is = .ok order) (hO : Sees O o ρo) {part : List Asn} {p : List Row} (hr : Each (Reads cur) part p) (hne : part ≠ [])
+    (hf : ∀ ρ ∈ p, ∀ e ∈ args, Fine w.env ρo ρ e) {res : Except Err (List Value)}
     (hv : WinVal (meaning D w node) o is (.mk f t as d n fr) part (p.map fun ρ => es.map (valOf w.env ρo ρ)) res)
     (hc : ∀ (s : Site) (sh : Shuffle Row), s.node = node → ∀ i < p.length, (fn.run w s sh (argsOn w ρo args p) i).errs = []) :
     ∃ vs, res = .ok vs ∧ vs.length = p.length ∧ fn.Gives w node (argsOn w ρo args p) vs := by
-  rcases winCall_ok h with ⟨rfl, rfl, hfn⟩ | ⟨u, rfl, a, ha, rfl, rfl⟩ | ⟨rfl, hs, rfl, hk, rfl, rfl⟩
-  · obtain ⟨_, s, sh, fn', hs, h1, h2⟩ := hv
-    have : fn' = fn := by
-      rcases hfn with ⟨k, hk, rfl⟩ | ⟨hk, op, ho, rfl⟩
-      · simpa [hk] using h1
-      · simp only [hk] at h1
-        obtain ⟨op', ho', rfl⟩ := h1
-        rw [ho] at ho'; cases ho'; rfl
-    subst this
-    rw [← argsOn_eq] at h2
-    simp only [argsOn, List.length_map] at h2 hc ⊢
-    rcases h2 with ⟨i, hi, e, he, _⟩ | ⟨_, h2⟩
-    · rw [hc s sh hs i hi] at he; cases he
-    · exact ⟨_, h2, by simp, s, sh, hs, by simp⟩
-  · obtain ⟨so, eo, rfl, rfl, hv⟩ := hv
-    have all : ∀ {i : Nat} {idx : List Nat}, idx.Pairwise (· < ·) → (∀ j, j ∈ idx ↔ frameRows (Peers o is part) u ("UNBOUNDED_PRECEDING", none) ("UNBOUNDED_FOLLOWING", none) part.length i j) →
-        idx.filterMap ((p.map fun ρ => es.map (valOf w.env ρo ρ))[·]?) = p.map fun ρ => es.map (valOf w.env ρo ρ) := fun h1 h2 => by
-      rw [idx_range (n := p.length) h1 fun j => by rw [h2, ← hl]; simp [frameRows, frameRows.low, frameRows.high], read_first (by simp), List.take_of_length_le (by simp)]
-    have clean : ∀ i < p.length, ∀ (s : Site) (sh : Shuffle Row), s.node = node → (a.fn.run w s sh (argsOn w ρo a.args p)).errs = [] := fun i hi s sh hs => hc s sh hs i hi
-    rcases hv with ⟨out, rfl, h1, h2⟩ | ⟨i, idx, used, err, rfl, hi, h2, h3, h4, h5⟩
-    · refine ⟨out, rfl, h1.trans hl, ?_⟩
-      cases hp : p with
-      | nil =>
-        subst hp
-        have : out = [] := List.eq_nil_of_length_eq_zero (h1.trans hl)
-        exact ⟨⟨node, []⟩, default, rfl, by simp [this]⟩
-      | cons ρ p' =>
-        rw [← hp]
-        have h0 : 0 < out.length := by rw [h1, hl, hp]; exact Nat.succ_pos _
-        obtain ⟨idx, used, h3, h4, h5, h6, h7⟩ := h2 0 out[0] (List.getElem?_eq_getElem h0)
-        rw [all h3 h4] at h5
-        obtain ⟨v, hv, s, sh, hs, h8⟩ := agg_value_by hn ha hf h5 h6 (clean 0 (by rw [hp]; exact Nat.succ_pos _))
-        cases hv
-        refine ⟨s, sh, hs, ?_⟩
-        simp only [WinFn.run, h8, argsOn, List.length_map, List.map_const', List.length_range]
-        exact List.eq_replicate_iff.2 ⟨h1.trans hl, fun b hb => (h7 ⟨rfl, rfl⟩ b hb).symm⟩
-    · rw [all h2 h3] at h4
-      obtain ⟨v, hv, _⟩ := agg_value_by hn ha hf h4 h5 (clean i (hl ▸ hi))
-      cases hv
-  · obtain ⟨so, eo, rfl, rfl, hv⟩ := hv
-    have upto : ∀ {i : Nat} {idx : List Nat} {used : List (List Value)}, i < p.length → idx.Pairwise (· < ·) →
-        (∀ j, j ∈ idx ↔ frameRows (Peers o is part) "ROWS" ("UNBOUNDED_PRECEDING", none) ("CURRENT_ROW", none) part.length i j) →
-        ReadBy false n (idx.filterMap ((p.map fun ρ => args.map (valOf w.env ρo ρ))[·]?)) used → ∀ {r : Res}, (meaning D w node).agg f t used r →
-        r = .ok (Core.sumDen (Core.firstCol ((argsOn w ρo args p).take (i + 1)))).val := fun {i idx used} hi h1 h2 h3 {r} h4 => by
-      rw [idx_range (n := i + 1) h1 fun j => by rw [h2, hl]; simp [frameRows, frameRows.low, frameRows.high]; omega, read_first (by simp; omega)] at h3
-      obtain ⟨u, hu, rfl⟩ := h3
-      obtain ⟨s, sh, hs', h4⟩ := h4
-      simp only [hk, hs, Option.some.injEq, exists_eq_left'] at h4
-      have e : AggFn.run w s sh.still (once false (withoutNulls n u)) .sum = WinFn.run w s sh (argsOn w ρo args p) i .sumRows := by
-        have hn' : n ≠ "IGNORE_NULLS" := by rintro rfl; simp [defaultNulls] at hn
-        simp only [once, withoutNulls, hn', Bool.false_eq_true, ↓reduceIte, AggFn.run, WinFn.run]
-        rw [argsOn_eq]; exact Core.sumDen_perm (Core.firstCol_perm hu)
-      rw [e] at h4
-      exact out_ok h4 (hc s sh hs' i hi)
-    rcases hv with ⟨out, rfl, h1, h2⟩ | ⟨i, idx, used, err, rfl, hi, h2, h3, h4, h5⟩
-    · refine ⟨out, rfl, h1.trans hl, ⟨node, []⟩, default, rfl, List.ext_getElem? fun i => ?_⟩
-      cases hi : out[i]? with
-      | none =>
-        have := List.getElem?_eq_none_iff.1 hi
-        exact (List.getElem?_eq_none_iff.2 (by simp; omega)).symm
-      | some v =>
-        obtain ⟨idx, used, h3, h4, h5, h6, _⟩ := h2 i v hi
-        have hi' : i < p.length := by rw [← hl, ← h1]; exact (List.getElem?_eq_some_iff.1 hi).1
-        cases upto hi' h3 h4 h5 h6
-        simp [hi', WinFn.run]
-    · cases upto (hl ▸ hi) h2 h3 h4 h5
+  rw [← argsOn_eq] at hv
+  obtain ⟨s, sh, hs, ⟨i, hi, e, he, _⟩ | ⟨_, h3⟩⟩ := win_sound h h2 hO hr hne (fun ρ hρ e he => e.eval_good _ _ _ (hf ρ hρ e he)) hv
+  · rw [hc s sh hs i (by simpa using hi)] at he; cases he
+  · exact ⟨_, h3, by simp, s, sh, hs, rfl⟩
 
 theorem winVal_length {is : List OrderItem} {f : Win} {part : List Asn} {vals : List (List Value)} {out : List Value} (hl : vals.length = part.length)
     (h : WinVal (meaning D w node) o is f part vals (.ok out)) : out.length = part.length := by
-  match f, h with
-  | .mk f t as d n none, ⟨_, s, sh, fn, _, _, h⟩ =>
-    rcases h with ⟨_, _, _, _, h⟩ | ⟨_, h⟩
-    · cases h
-    · cases h; simp [hl]
-  | .mk f t as d n (some (u, s, e)), ⟨so, eo, _, _, h⟩ =>
-    rcases h with ⟨_, h, h1, _⟩ | ⟨_, _, _, _, h, _⟩
+  obtain ⟨f, t, as, d, n, fr⟩ := f
+  have by_ : ∀ {P : Nat → Res → Prop}, ByPlace part.length P (.ok out) → out.length = part.length := fun h => by
+    rcases h with ⟨_, h, h1, _⟩ | ⟨_, _, h, _⟩
     · cases h; exact h1
     · cases h
+  rcases h with ⟨_, _, _, _, _, _, _, h⟩ | ⟨_, _, _, h⟩ | ⟨_, _, _, _, h⟩
+  · rcases h with ⟨_, _, _, _, h⟩ | ⟨_, h⟩
+    · cases h
+    · cases h; simp [hl]
+  · exact by_ h
+  · exact by_ h
 
 /-! ## What a derivation has evaluated -/
 
@@ -429,8 +288,8 @@ theorem winsConv_clean {O : Outer} : ∀ {ws : List WinSpec} {ass : List (List C
     winsConv D O ws ass cur q = .ok (cur', q') → q'.DocClean w db node ρo → q.DocClean w db node ρo
   | [], [], _, _, _, _, h, hc => by cases h; exact hc
   | (p, is, c, .mk f t as d n fr) :: ws, es :: ass, _, _, _, _, h, hc => by
-    simp only [winsConv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨part, _, order, _, _, ⟨fn, args⟩, _, _, h⟩ := h
+    simp only [winsConv, bind_ok, bad_else] at h
+    obtain ⟨part, _, order, _, ⟨fn, args⟩, _, _, h⟩ := h
     exact (winsConv_clean h hc).1
   | [], _ :: _, _, _, _, _, h, _ => by simp [winsConv, bad] at h
   | (_, _, _, .mk ..) :: _, [], _, _, _, _, h, _ => by simp [winsConv, bad] at h
@@ -457,8 +316,8 @@ theorem wins_sim {O : Outer} (hO : Sees O o ρo) : ∀ {ws : List WinSpec} {ass 
   | [], _ :: _, _, _, _, _, _, _, _, _, h, _, _, _, _ => by simp [winsConv, bad] at h
   | (_, _, _, .mk ..) :: _, [], _, _, _, _, _, _, _, _, h, _, _, _, _ => by simp [winsConv, bad] at h
   | (p, is, c, .mk f ty as d n fr) :: ws, es :: ass, cur, cur', q, q', zs, t, res, hw, h, hl, hq, hc, hz => by
-    simp only [winsConv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨part, h1, order, h2, hn, ⟨fn, args⟩, h3, h4, h⟩ := h
+    simp only [winsConv, bind_ok, bad_else] at h
+    obtain ⟨part, h1, order, h2, ⟨fn, args⟩, h3, h4, h⟩ := h
     have hcl := winsConv_clean h hc
     have hfine := (hcl.2 t hq).1
     obtain ⟨parts, h5, h6, hw⟩ := hw
@@ -502,7 +361,9 @@ theorem wins_sim {O : Outer} (hO : Sees O o ρo) : ∀ {ws : List WinSpec} {ass 
         obtain ⟨m1, m2, e, h14, _⟩ := Each.split (by simpa using hg [] : Each (Got w ρo ρ) (es ++ ass.flatten) z.2)
         rw [e, ← hel, Each.length h14, List.take_left] at hr
         exact (got_ok (hr ▸ h14) (winArgs_fine h3 (hfa ρ hρ))).symm
-      refine win_value h3 (by simpa using hn) (by rw [List.length_map]; exact Each.length hpt) hfa hw fun s sh hs i hi => ?_
+      refine win_value h3 h2 hO (Each.map_left.1 (Each.mono (fun _ _ h => h.1) hpt)) (fun e => ?_) hfa hw fun s sh hs i hi => ?_
+      · obtain rfl : pt = [] := by simpa using e
+        exact (h10 tp htp).1 (by cases tp with | nil => rfl | cons => exact hpt.elim)
       obtain ⟨j, hj⟩ := List.getElem?_of_mem htp
       obtain ⟨g, hg, hpg⟩ := Each.get h13 hj
       exact (hcl.2 t hq).2 g (h12.mem_iff.1 (List.mem_of_getElem? hg)) tp hpg (h10 tp htp).2.2 s sh hs i hi

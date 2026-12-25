@@ -28,7 +28,7 @@ namespace Flowtract.GoogleSql.Core
 theorem Shuffle.exists_like {α : Type} (sh : Shuffle α) {l l' : List α} (h : l.Perm l') :
     ∃ sh' : Shuffle α, sh'.run l' = sh.run l ∧ sh'.free = sh.free := by
   classical
-  refine ⟨⟨fun x => if x = l' then sh.run l else sh.run x, fun x => ?_, sh.free⟩, by simp⟩
+  refine ⟨⟨fun x => if x = l' then sh.run l else sh.run x, fun x => ?_, sh.free, sh.each⟩, by simp⟩
   split
   · rename_i e; subst e; exact (sh.perm l).trans h
   · exact sh.perm x

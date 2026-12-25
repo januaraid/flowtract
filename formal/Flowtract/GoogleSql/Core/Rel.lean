@@ -3,6 +3,7 @@ import Flowtract.GoogleSql.Core.Sort
 import Flowtract.GoogleSql.Core.Contract
 import Flowtract.GoogleSql.Core.Agg.Lib
 import Flowtract.GoogleSql.Core.Agg.Mods
+import Flowtract.GoogleSql.Core.Agg.Pos
 
 /-!
 # Flowtract.GoogleSql.Core.Rel — relational operators: rows, possible errors, early rows
@@ -54,11 +55,12 @@ namespace Flowtract.GoogleSql.Core
 /-! ## Choices -/
 
 /-- Some order of any list, and some value for it: the value an aggregate function gives of which only facts are known
-(`OpenAgg`). -/
+(`OpenAgg`). `each` has further ones of both, for what is computed once for every row of a list. -/
 structure Shuffle (α : Type) where
   run : List α → List α
   perm : ∀ l, (run l).Perm l
   free : List α → Value := fun _ => none
+  each : Nat → { g : List α → List α // ∀ l, (g l).Perm l } × (List α → Value) := fun _ => (⟨id, fun _ => .refl _⟩, fun _ => none)
 
 /-- Some part of any list. -/
 structure Part where
@@ -74,6 +76,16 @@ def Shuffle.still {α : Type} (o : Shuffle α) : Shuffle α := { run := id, perm
 
 @[simp] theorem Shuffle.still_run {α : Type} (o : Shuffle α) (l : List α) : o.still.run l = l := rfl
 @[simp] theorem Shuffle.still_free {α : Type} (o : Shuffle α) : o.still.free = o.free := rfl
+/-- The choice for row number `i`. -/
+def Shuffle.tag {α : Type} (o : Shuffle α) (i : Nat) : Shuffle α := { run := (o.each i).1.1, perm := (o.each i).1.2, free := (o.each i).2 }
+
+/-- One choice for every row. -/
+def Shuffle.tagged {α : Type} (o : Nat → Shuffle α) : Shuffle α :=
+  { run := id, perm := fun _ => .refl _, each := fun i => (⟨(o i).run, (o i).perm⟩, (o i).free) }
+
+theorem Shuffle.tagged_run {α : Type} (o : Nat → Shuffle α) (i : Nat) : ((tagged o).tag i).run = (o i).run := rfl
+theorem Shuffle.tagged_free {α : Type} (o : Nat → Shuffle α) (i : Nat) : ((tagged o).tag i).free = (o i).free := rfl
+
 instance : Inhabited Part := ⟨⟨id, fun _ => .refl _⟩⟩
 
 /-- The choices at one operator: orders of kept and of early rows, parts of the rows that are
@@ -152,7 +164,9 @@ def AggFn.external : AggFn → Bool
 
 /-- Window functions over the ordered partition.
 
-意味: ウィンドウ関数。`sumRows` は先頭の行から現在の行までの合計、`whole` は区画の全体に対する集計。 -/
+意味: ウィンドウ関数。`sumRows` は先頭の行から現在の行までの合計、`whole` は、行ごとの、区画の全体に対する集計（外部の集約関数は、区画に対して 1 度だけ呼ぶ）。`frame a n fr dirs` は、行ごとに、範囲 `fr` の行に
+対する集計 `a`、`pos f n fr dirs` は、番号付けや前後の行の関数 `f`。この 2 つの引数の列は、関数に渡す `n` 個の値と、`ORDER BY` のキー（向きは `dirs`）である。
+どちらも、結果が 1 つに決まらない関数では、行ごとに別の値になりうる。 -/
 inductive WinFn where
   | rowNumber
   | lag
@@ -162,6 +176,9 @@ inductive WinFn where
   /-- An aggregate over the whole partition. -/
   | whole (a : AggFn)
   | ext (f : Callee) (consts : Row)
+  /-- An aggregate over a frame; not for external functions. -/
+  | frame (a : AggFn) (args : Nat) (fr : Frame) (dirs : List Dir)
+  | pos (f : PosFn) (args : Nat) (fr : Option Frame) (dirs : List Dir)
   deriving DecidableEq
 
 structure AggCall where
@@ -465,18 +482,28 @@ theorem AggFn.run_same {w w' : World} {s : Site} (h : w'.ext s = w.ext s) {a : A
   · cases a <;> first | (cases ha; done) | simp only [AggFn.run, h]
     simp only [AggFn.external] at ha; simp only [ha, ↓reduceIte]
 
+/-- The arguments in front of the order keys, and the keys of row `j`. -/
+def winArgs (args : Nat) (rows : List Row) : List Row := rows.map (·.take args)
+def winKey (args : Nat) (rows : List Row) (j : Nat) : List Value := ((rows[j]?).getD []).drop args
+
+/-- 意味: 行 `i` の範囲に入る行の、関数に渡す引数。 -/
+def frameOf (args : Nat) (fr : Frame) (dirs : List Dir) (rows : List Row) (i : Nat) : List Row :=
+  (fr.rows dirs (winKey args rows) rows.length i).filterMap ((winArgs args rows)[·]?)
+
 /-- 意味: ウィンドウ関数の値。順に並べた区画の引数の行と、その中の位置に対して 1 つの値を返す。 -/
 def WinFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) (i : Nat) : WinFn → EDen
   | .rowNumber => sizeDen .rowNumber (i + 1)
   | .lag => .pure (if i = 0 then none else ((rows[i - 1]?).map (·.headD none)).getD none)
   | .lead => .pure (((rows[i + 1]?).map (·.headD none)).getD none)
   | .sumRows => sumDen (firstCol (rows.take (i + 1)))
-  | .whole a => a.run w s ord rows
+  | .whole a => a.run w s (if a.external then ord else ord.tag i) rows
   | .ext f consts => match w.ext s f ⟨consts, rows⟩ with
     | .ok t => match t[i]? with
       | some [v] => .pure v
       | _ => ⟨none, false, [.typeMismatch]⟩
     | .error _ => ⟨none, false, [.external]⟩
+  | .frame a args fr dirs => a.run w s (ord.tag i) (frameOf args fr dirs rows i)
+  | .pos f args fr dirs => f.run ((ord.tag i).free (winArgs args rows)) (spotOf (winArgs args rows) dirs (winKey args rows) fr i)
 
 namespace Den
 

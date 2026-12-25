@@ -257,7 +257,11 @@ theorem WinFn.run_proper (hw : w.Conforms D.contracts) {f : WinFn} {ts : List Sq
   | lead => exact .nil
   | sumRows =>
     exact AggFn.run_proper hw (a := .sum) (ts := ts) (t := t) hf s ord (rows := rows.take (i + 1)) (fun r hr => h r (List.mem_of_mem_take hr))
-  | whole a => exact AggFn.run_proper hw hf s ord h
+  | whole a => exact AggFn.run_proper hw hf s _ h
+  | frame a args fr dirs => exact AggFn.run_proper hw (WinFn.frame_type hf).2.2 s _ (frameOf_typed h)
+  | pos f args fr dirs =>
+    intro x hx
+    rcases PosFn.run_errs hx with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
   | ext f consts =>
     simp only [WinFn.type?] at hf
     split at hf

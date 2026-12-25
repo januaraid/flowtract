@@ -118,13 +118,6 @@ theorem aggValue_real {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option Str
   obtain ⟨s, sh, hs, h1, h2⟩ := hr
   exact (call_iff hm h hf).2 ⟨s, sh, hs, .inr ⟨h1, congrArg Except.ok h2.symm⟩⟩
 
-/-- The same for the rows of a window. -/
-theorem aggValue_real_by {f : Fn} {t : Ty} {d : Bool} {n : String} (hn : defaultNulls n = true) {es : List Core.Expr} {c : AggCall}
-    (h : aggCall D f t d none es = .ok c) {g : List Row} (hf : ∀ ρ ∈ g, OkRow w ρo ρ c.args) {v : Value} (hr : c.fn.Runs w node (argsOn w ρo c.args g) v) :
-    ∃ used, ReadBy d n (argsOn w ρo es g) used ∧ (meaning D w node).agg f t used (.ok v) := by
-  obtain ⟨s, sh, hs, h1, h2⟩ := hr
-  exact (call_iff_by hn h hf).2 ⟨s, sh, hs, .inr ⟨h1, congrArg Except.ok h2.symm⟩⟩
-
 theorem argRows_real {R : Asn → Row → Prop} {as : List Expr} {es : List Core.Expr} (hv : ValsAt M x o w ρo R as es) :
     ∀ {l : List Asn} {t : Table}, Each R l t → (∀ ρ ∈ t, OkRow w ρo ρ es) → ArgRows.Ev M x o as l (.ok (argsOn w ρo es t))
   | [], [], _, _ => .nil

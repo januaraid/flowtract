@@ -69,7 +69,7 @@ theorem partitions_real {R : Asn → Row → Prop} (hR : ∀ r ρ, R r ρ → Re
 /-- One window function over the rows of a plan. -/
 theorem window_step {cur₀ : Slots} {hs : List Hoist} (hO : Sees O o ρo) {p : List (Col × Bool)} {is : List OrderItem} {c : Col} {f : Fn} {ty : Ty} {as : List Expr}
     {d : Bool} {n : String} {fr : Option (String × Bound × Bound)} {es args part : List Core.Expr} {fn : WinFn} {order : List (Core.Expr × Core.Dir)} {q : Rel} {u1 : Table}
-    (h1 : p.mapM (fun x => colExpr O cur x.1 x.2) = .ok part) (h2 : orderExprs O cur is = .ok order) (hn : defaultNulls n = true) (h3 : winCall D f ty d fr es = .ok (fn, args))
+    (h1 : p.mapM (fun x => colExpr O cur x.1 x.2) = .ok part) (h2 : orderExprs O cur is = .ok order) (h3 : winCall D f ty d n is fr es order = .ok (fn, args))
     (fresh : ∀ c', some c' ∈ cur → c'.id ≠ c.id) (hsub : ∀ c, some c ∈ cur₀ → some c ∈ cur)
     (hv : ValsAt (meaning D w node) x o w ρo (Beside w G node ρo cur₀ hs) as es) (hr : (Rel.window part order fn args q).Runs w G node ρo u1) :
     ∃ u, q.Runs w G node ρo u ∧ ∀ {l v}, v.Perm u → Each (WinRow w G node ρo cur₀ hs cur) l v →
@@ -106,7 +106,7 @@ theorem window_step {cur₀ : Slots} {hs : List Hoist} (hO : Sees O o ρo) {p : 
   have hwin : Each (fun pt vs => Win.Ev (meaning D w node) x o is (.mk f ty as d n fr) pt (.ok vs)) lps vss := by
     refine Each.mono ?_ (Each.comp (Each.with_mem h12) hvs)
     rintro pt vs ⟨pp, ⟨h13, hpp⟩, h14⟩
-    refine winFn_real h3 hn (fun r ρ (h : WinRow w G node ρo cur₀ hs cur r ρ) => hv h.1) h13 (fun ρ hρ e he => ?_) h14
+    refine winFn_real h3 h2 hO (fun r ρ (h : WinRow w G node ρo cur₀ hs cur r ρ) => h.2) (fun r ρ (h : WinRow w G node ρo cur₀ hs cur r ρ) => hv h.1) h13 (fun ρ hρ e he => ?_) h14
     obtain ⟨g, hg, h15, -⟩ := Each.of_mem hps pp hpp
     have hu : ρ ∈ u := by
       have := h15.mem_iff.1 hρ; rw [(Core.Den.mem_groups hg).2] at this; exact (Core.Den.mem_groupOf.1 this).1
@@ -146,45 +146,30 @@ theorem tells_parts {R : Asn → Row → Prop} : ∀ {ws : List WinSpec} {ass : 
     · obtain ⟨us, _, h1, _⟩ := key r ρ hr; exact ⟨us, h1⟩
     · obtain ⟨_, vs, _, h1⟩ := key r ρ hr; exact ⟨vs, h1⟩
 
-theorem winArgs_breaks {f : Fn} {t : Ty} {d : Bool} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
-    (h : winCall D f t d fr es = .ok (fn, args)) {u : Table} {e : Core.Expr} (he : e ∈ args) (hb : Breaks w ρo [e] u) :
-    ∃ ρ ∈ u, ∃ e ∈ es, (evalAt w.env ρo ρ e).ok = false := by
-  have same : e ∈ es → ∃ ρ ∈ u, ∃ e ∈ es, (evalAt w.env ρo ρ e).ok = false := fun h => by
-    obtain ⟨_, ρ, hρ, e', he', hb⟩ := hb
-    cases List.mem_singleton.1 he'; exact ⟨ρ, hρ, e, h, hb⟩
-  rcases winCall_ok h with ⟨_, rfl, _⟩ | ⟨_, _, a, h1, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩
-  · exact same he
-  · exact aggArgs_breaks h1 he hb
-  · exact same he
+theorem winArgs_breaks {f : Fn} {t : Ty} {d : Bool} {n : String} {is : List OrderItem} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
+    {order : List (Core.Expr × Core.Dir)} (h : winCall D f t d n is fr es order = .ok (fn, args)) (h2 : orderExprs O cur is = .ok order) {u : Table} {e : Core.Expr}
+    (he : e ∈ args) (hb : Breaks w ρo [e] u) : ∃ ρ ∈ u, ∃ e ∈ es, (evalAt w.env ρo ρ e).ok = false := by
+  obtain ⟨base, h1, h3⟩ := winCall_args h
+  have he : e ∈ base := by
+    rcases h3 with rfl | rfl
+    · exact he
+    · rcases List.mem_append.1 he with he | he
+      · exact he
+      · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 he
+        exact (hb.columns fun _ h => List.mem_singleton.1 h ▸ order_cols h2 y hy).elim
+  rcases h1 with rfl | ⟨m, a, ha, rfl⟩
+  · obtain ⟨_, ρ, hρ, e', he', hb⟩ := hb
+    cases List.mem_singleton.1 he'; exact ⟨ρ, hρ, e, he, hb⟩
+  · exact aggArgs_breaks ha he hb
 
 theorem winFn_fail {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {fr : Option (String × Bound × Bound)} {es args : List Core.Expr} {fn : WinFn}
-    (h : winCall D f t d fr es = .ok (fn, args)) (hn : defaultNulls n = true) {R : Asn → Row → Prop} (hv : ValsAt (meaning D w node) x o w ρo R as es)
-    {is : List OrderItem} {part : List Asn} {p : List Row} (hr : Each R part p) (hok : ∀ ρ ∈ p, OkRow w ρo ρ args)
+    {is : List OrderItem} {order : List (Core.Expr × Core.Dir)} (h : winCall D f t d n is fr es order = .ok (fn, args)) (h2 : orderExprs O cur is = .ok order)
+    (hO : Sees O o ρo) {R : Asn → Row → Prop} (hR : ∀ r ρ, R r ρ → Reads cur r ρ) (hv : ValsAt (meaning D w node) x o w ρo R as es)
+    {part : List Asn} {p : List Row} (hr : Each R part p) (hok : ∀ ρ ∈ p, OkRow w ρo ρ args)
     (hf : fn.Breaks w node (argsOn w ρo args p)) : ∃ e, Win.Ev (meaning D w node) x o is (.mk f t as d n fr) part (.error e) := by
-  have hl := Each.length hr
-  have ha := argRows_real hv hr fun ρ hρ => winArgs_row h (hok ρ hρ)
   obtain ⟨s, sh, hs, i, hi, h1⟩ := hf
-  have hal : ∀ es, (argsOn w ρo es p).length = p.length := fun _ => List.length_map _
-  rcases winCall_ok h with ⟨rfl, rfl, hfn⟩ | ⟨u, rfl, a, hc, rfl, rfl⟩ | ⟨rfl, ho, rfl, hk, rfl, rfl⟩
-  · obtain rfl := winCall_none h
-    obtain ⟨e, he⟩ := bad_errs (win_good _ _ _ _ _ _) h1
-    refine ⟨e, .whole ha ⟨s, sh, fn, hs, ?_, .inl ⟨i, hi, e, he, rfl⟩⟩⟩
-    rcases hfn with ⟨k, hk, rfl⟩ | ⟨hk, op, ho, rfl⟩
-    · simp only [hk]
-    · simp only [hk]; exact ⟨op, ho, rfl⟩
-  · obtain ⟨used, e, h2, h3⟩ := aggValue_fail_by hn hc hok ⟨s, sh, hs, h1⟩
-    refine ⟨e, .frameErr (so := ("UNBOUNDED_PRECEDING", none)) (eo := ("UNBOUNDED_FOLLOWING", none)) (i := i) (idx := List.range p.length) ha rfl rfl
-      (by rw [hl, ← hal]; exact hi) List.pairwise_lt_range (fun j => ?_) ?_ h3⟩
-    · rw [List.mem_range, ← hl]; simp [frameRows, frameRows.low, frameRows.high]
-    · rw [read_first (by simp), List.take_of_length_le (by simp)]; exact h2
-  · obtain ⟨e, he⟩ := bad_errs (win_good _ _ _ _ _ _) h1
-    have hi' : i < p.length := by rw [← hal]; exact hi
-    refine ⟨e, .frameErr (so := ("UNBOUNDED_PRECEDING", none)) (eo := ("CURRENT_ROW", none)) (i := i) (idx := List.range (i + 1)) ha rfl rfl
-      (by rw [hl]; exact hi') List.pairwise_lt_range (fun j => ?_) (by rw [read_first (by rw [hal]; omega)]; exact ⟨_, .refl _, rfl⟩) ⟨s, sh, hs, ?_⟩⟩
-    · rw [List.mem_range, hl]; simp [frameRows, frameRows.low, frameRows.high]; omega
-    · simp only [hk]
-      refine ⟨.sum, ho, .inl ⟨e, ?_, rfl⟩⟩
-      rw [readBy_same hn]; exact he
+  obtain ⟨e, he⟩ := bad_errs (win_good _ _ _ _ _ _) h1
+  exact ⟨e, winFn_outcome h h2 hO hR hv hr hok hs (.inl ⟨i, hi, e, he, rfl⟩)⟩
 
 /-! ## The window functions one after the other -/
 
@@ -206,9 +191,8 @@ theorem wins_fail {cur₀ : Slots} {hs : List Hoist} (hO : Sees O o ρo) : ∀ {
   | [], _ :: _, _, _, _, _, h, _, _, _ => by simp [winsConv, bad] at h
   | (_, _, _, .mk ..) :: _, [], _, _, _, _, h, _, _, _ => by simp [winsConv, bad] at h
   | (p, is, c, .mk f ty as d n fr) :: ws, es :: ass, cur, cur', q, q', h, hsub, hv, hr => by
-    simp only [winsConv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨part, h1, order, h2, hn, ⟨fn, args⟩, h3, h4, h⟩ := h
-    have hn : defaultNulls n = true := by simpa using hn
+    simp only [winsConv, bind_ok, bad_else] at h
+    obtain ⟨part, h1, order, h2, ⟨fn, args⟩, h3, h4, h⟩ := h
     have fresh : ∀ c', some c' ∈ cur → c'.id ≠ c.id := fun c' hm e => h4 (by rw [List.any_eq_true]; exact ⟨_, hm, by simpa using e⟩)
     rcases wins_fail hO h (fun c h => List.mem_append.2 (.inl (hsub c h))) hv.2 hr with (hr | ⟨u, h5, hb⟩) | ⟨u1, h5, H⟩
     · exact .inl hr
@@ -222,7 +206,7 @@ theorem wins_fail {cur₀ : Slots} {hs : List Hoist} (hO : Sees O o ρo) : ∀ {
           exact (hb.columns fun _ h => List.mem_singleton.1 h ▸ colExpr_col h9).elim
         · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hm
           exact (hb.columns fun _ h => List.mem_singleton.1 h ▸ order_cols h2 y hy).elim
-        · obtain ⟨ρ, hρ, hb⟩ := winArgs_breaks h3 hm hb
+        · obtain ⟨ρ, hρ, hb⟩ := winArgs_breaks h3 h2 hm hb
           obtain ⟨r, hr, h9⟩ := Each.of_mem he ρ (hp.mem_iff.2 hρ)
           obtain ⟨e, h10⟩ := hv.1.errs h9.1 hb
           exact ⟨e, window_args h2 ⟨ρo, hO⟩ hfl hr h10 ws⟩
@@ -239,12 +223,12 @@ theorem wins_fail {cur₀ : Slots} {hs : List Hoist} (hO : Sees O o ρo) : ∀ {
               (fun a b c _ _ _ => Core.keysLe_trans (hlen a) (hlen b) (hlen c)) (l := g'.2) fun _ _ => trivial⟩
         obtain ⟨lps, hpart, h12⟩ := partitions_real (fun _ _ h => h.2) hO h1 h2 hps hp he
         obtain ⟨pt, hpt, h13⟩ := Each.of_mem h12 pp (List.mem_map.2 ⟨g, hg, ite_eq_left rfl⟩)
-        obtain ⟨e, h14⟩ := winFn_fail (t := ty) (is := is) h3 hn (fun r ρ (h : WinRow w G node ρo cur₀ hs cur r ρ) => hv.1.vals h.1) h13 (fun ρ hρ e he => by
+        obtain ⟨e, h14⟩ := winFn_fail (t := ty) (is := is) h3 h2 hO (fun r ρ (h : WinRow w G node ρo cur₀ hs cur r ρ) => h.2) (fun r ρ (h : WinRow w G node ρo cur₀ hs cur r ρ) => hv.1.vals h.1) h13 (fun ρ hρ e he => by
           have hu : ρ ∈ u := by
             have := h7.mem_iff.1 hρ; rw [(Core.Den.mem_groups hg).2] at this; exact (Core.Den.mem_groupOf.1 this).1
           exact h6 ρ hu e (List.mem_append.2 (.inr he))) hb
         exact ⟨e, .err hpart (.err hpt h14)⟩
-    · obtain ⟨u, h6, S⟩ := window_step (ty := ty) (is := is) hO h1 h2 hn h3 fresh hsub hv.1.vals h5
+    · obtain ⟨u, h6, S⟩ := window_step (ty := ty) (is := is) hO h1 h2 h3 fresh hsub hv.1.vals h5
       refine .inr ⟨u, h6, fun l v hp he => ?_⟩
       obtain ⟨lps, l1, v1, h7, h8, h9, h10⟩ := S hp he
       obtain ⟨e, h11⟩ := H l1 v1 h9 h10
@@ -253,12 +237,9 @@ theorem wins_fail {cur₀ : Slots} {hs : List Hoist} (hO : Sees O o ρo) : ∀ {
 /-! ## An operator below that stops -/
 
 theorem win_length {is : List OrderItem} {f : Win} {part : List Asn} {vs : List Value} (h : Win.Ev (meaning D w node) x o is f part (.ok vs)) : vs.length = part.length := by
-  cases h with
-  | whole ha hw =>
-    obtain ⟨_, _, _, _, _, ⟨_, _, _, _, h⟩ | ⟨_, h⟩⟩ := hw
-    · cases h
-    · cases h; rw [List.length_map, List.length_range, Each.length (argRows_each ha)]
-  | frame _ _ _ h => exact h
+  rcases win_split h with ⟨_, h, _⟩ | ⟨_, ha, h⟩
+  · cases h
+  · exact winVal_length (Each.length (argRows_each ha)).symm h
 
 theorem parts_mem {is : List OrderItem} {c : Col} {f : Win} : ∀ {parts : List (List Asn)} {l1 : List Asn}, Parts.Ev (meaning D w node) x o is (c, f) parts (.ok l1) →
     ∀ p ∈ parts, ∀ r ∈ p, ∃ v, r.with (.of [c.id] [v]) ∈ l1
@@ -280,8 +261,8 @@ theorem wins_late {cur₀ : Slots} (hO : FilledOuter O o) {ρ : Row} : ∀ {ws :
   | [], _, _, _, _, _, _, _, _, _, _, _, ⟨_, h, _⟩ => nomatch h
   | (_, _, _, .mk ..) :: _, [], _, _, _, _, _, h, _, _, _, _, _ => by simp [winsConv, bad] at h
   | (p, is, c, .mk f t as d n fr) :: ws, es :: ass, cur, _, _, _, l, h, hsub, hl, ha, ⟨r, hr, hρ⟩, ⟨g, hg, a, hag, H⟩ => by
-    simp only [winsConv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨_, _, os, h2, h3, ⟨fn, args⟩, h4, h5, h⟩ := h
+    simp only [winsConv, bind_ok, bad_else] at h
+    obtain ⟨_, _, os, h2, ⟨fn, args⟩, h4, h5, h⟩ := h
     have fresh : ∀ c', some c' ∈ cur → c'.id ≠ c.id := fun c' hm e => h5 (by rw [List.any_eq_true]; exact ⟨_, hm, by simpa using e⟩)
     rcases List.mem_cons.1 hg with rfl | hg
     · obtain ⟨e, he⟩ := H r hρ
@@ -289,7 +270,7 @@ theorem wins_late {cur₀ : Slots} (hO : FilledOuter O o) {ρ : Row} : ∀ {ws :
     obtain ⟨parts, hp⟩ := partitioned_run h2 hO p hl
     have hm : ∀ q ∈ parts, ∀ r ∈ q, r ∈ l := fun q hq r hr => hp.1.mem_iff.1 (List.mem_flatten.2 ⟨q, hq, hr⟩)
     obtain ⟨res, h5, h6⟩ := parts_run (M := meaning D w node) (x := x) (o := o) (is := is) (c := c) (f := .mk f t as d n fr) (parts := parts) fun q hq =>
-      win_run h4 (hp.2.1 q hq).1 fun r hr a hm' => ha _ (.head _) a hm' r (hl r (hm q hq r hr))
+      win_run h4 fun r hr a hm' => ha _ (.head _) a hm' r (hl r (hm q hq r hr))
     cases res with
     | error e => exact ⟨_, .err hp h5⟩
     | ok l' =>

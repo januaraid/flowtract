@@ -399,32 +399,32 @@ theorem call_iff {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} 
 
 /-! ## In a window -/
 
-theorem aggMods_none {f : Fn} {k : Nat} {d : Bool} {n : String} (hn : defaultNulls n = true) : aggMods f k d n none [] none = .ok none := by
-  have : ignoreOf f n = .ok false := by unfold ignoreOf; rw [ite_eq_left (.inl hn)]
-  simp [aggMods, this, havingOf, limitOf, bind, Except.bind, pure, Except.pure]
-
-theorem readBy_same {n : String} (hn : defaultNulls n = true) (rows : List Row) : once false (withoutNulls n rows) = rows := by
-  have hn' : n ≠ "IGNORE_NULLS" := by rintro rfl; simp [defaultNulls] at hn
-  simp [once, withoutNulls, hn']
-
-theorem readBy_iff {f : Fn} {k : Nat} {d : Bool} {n : String} (hn : defaultNulls n = true) {rows used : List Row} (hl : ∀ r ∈ rows, r.length = k) :
-    ReadBy d n rows used ↔ ReadRows f k d n none [] none rows used := by
-  obtain ⟨m0, h1, _, h3⟩ := readRows_iff (aggMods_none (f := f) (k := k) (d := d) hn)
-  have hn' : n ≠ "IGNORE_NULLS" := by rintro rfl; simp [defaultNulls] at hn
-  rw [h3 hl, h1 rfl]
-  unfold ReadBy withoutNulls
-  simp only [hn', ↓reduceIte]
+theorem readBy_iff {f : Fn} {k : Nat} {d : Bool} {n : String} {m : Option AggMods} (hm : aggMods f k d n none [] none = .ok m) {rows used : List Row}
+    (hl : ∀ r ∈ rows, r.length = k) : ReadBy d n rows used ↔ ReadRows f k d n none [] none rows used := by
+  unfold aggMods at hm
+  simp only [bind_ok] at hm
+  obtain ⟨i, h1, -⟩ := hm
+  have hr := (ignoreOf_ok h1).2
+  have same : ∀ {rows' : List Row}, rows'.Perm rows → rows'.map (·.take k) = rows' := fun {rows'} hp => by
+    conv => rhs; rw [← List.map_id rows']
+    exact List.map_congr_left fun r h => by rw [← hl r (hp.mem_iff.1 h)]; exact List.take_length
+  unfold ReadBy ReadRows
   constructor
-  · rintro ⟨rows', h, rfl⟩; exact ⟨rows', h, (apply_plain fun r hr => hl r (h.mem_iff.1 hr)).symm⟩
-  · rintro ⟨rows', h, rfl⟩; exact ⟨rows', h, apply_plain fun r hr => hl r (h.mem_iff.1 hr)⟩
+  · rintro ⟨rows', hp, rfl⟩
+    refine ⟨rows', none, rfl, hr, nofun, hp, List.pairwise_of_forall fun _ _ h => h.elim, ?_⟩
+    simp only [chosenRows, List.length_nil, Option.toList_none, Nat.sub_zero, same hp]
+  · rintro ⟨rows', n', h2, -, -, hp, -, h⟩
+    obtain rfl : n' = none := h2
+    refine ⟨rows', hp, ?_⟩
+    simpa only [chosenRows, List.length_nil, Option.toList_none, Nat.sub_zero, same hp] using h
 
 /-- The same for an aggregate function of a window, which reads the rows of a frame. -/
-theorem call_iff_by {f : Fn} {t : Ty} {d : Bool} {n : String} (hn : defaultNulls n = true) {es : List Core.Expr} {c : AggCall}
-    (hc : aggCall D f t d none es = .ok c) {g : List Row} (hf : ∀ ρ ∈ g, ∀ e ∈ c.args, (e.eval w.env ρo.full ρ.full).ok = true) {res : Res} :
+theorem call_iff_by {f : Fn} {t : Ty} {d : Bool} {n : String} {es : List Core.Expr} {m : Option AggMods} (hm : aggMods f es.length d n none [] none = .ok m) {c : AggCall}
+    (hc : aggCall D f t d m es = .ok c) {g : List Row} (hf : ∀ ρ ∈ g, ∀ e ∈ c.args, (e.eval w.env ρo.full ρ.full).ok = true) {res : Res} :
     (∃ used, ReadBy d n (argsOn w ρo es g) used ∧ (meaning D w node).agg f t used res) ↔
       ∃ (s : Site) (sh : Shuffle Row), s.node = node ∧ (c.fn.run w s sh (argsOn w ρo c.args g)).Out res := by
-  rw [← call_iff (aggMods_none (f := f) (d := d) hn) hc hf]
-  simp only [readBy_iff (f := f) hn (k := es.length) (rows := argsOn w ρo es g) fun r hr => by
+  rw [← call_iff hm hc hf]
+  simp only [readBy_iff hm (rows := argsOn w ρo es g) fun r hr => by
     rw [argsOn_eq] at hr; obtain ⟨_, _, rfl⟩ := List.mem_map.1 hr; simp]
 
 end Flowtract.GoogleSql.Tree

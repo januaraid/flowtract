@@ -20,7 +20,7 @@ here: they have rules of their own (`Flowtract.GoogleSql.Tree.Sem`).
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (Value Datum Err SqlType AggFn)
+open Core (Value Datum Err SqlType AggFn PosFn)
 
 /-- 意味: 解析器での関数名と、引数のうち日付や時刻の部分（DAY など）の番号の組から、関数を決める表。 -/
 def ops : List ((String × List Int) × Op) :=
@@ -196,19 +196,32 @@ def aggOf (name : String) (t : SqlType) : Option AggFn := (aggNames.lookup name)
 /-- 意味: 意味を定めた集約関数の名前であること。 -/
 def isAgg (name : String) : Bool := (aggNames.lookup name).isSome
 
-/-- 意味: 番号付けや前後の行の窓関数。 -/
-inductive WinOp where
-  | rowNumber | lag | lead
-  deriving DecidableEq, Repr
+def defaultNulls (s : String) : Bool := s = "" || s = "DEFAULT_NULL_HANDLING"
 
-def winNames : List (String × WinOp) :=
-  [("GoogleSQL:row_number", .rowNumber), ("GoogleSQL:lag", .lag), ("GoogleSQL:lead", .lead)]
+/-- 意味: 番号付けや前後の行の窓関数の、解析器での名前と、結果の型と NULL の扱いの指定（`IGNORE_NULLS`、`RESPECT_NULLS`、指定なし）から決まる中核の関数。 -/
+def posNames : List (String × (SqlType → String → Option PosFn)) :=
+  [("GoogleSQL:row_number", plain .rowNumber), ("GoogleSQL:rank", plain .rank), ("GoogleSQL:dense_rank", plain .denseRank),
+   ("GoogleSQL:percent_rank", plain .percentRank), ("GoogleSQL:cume_dist", plain .cumeDist), ("GoogleSQL:ntile", plain .ntile),
+   ("GoogleSQL:lag", plain (.shift true)), ("GoogleSQL:lead", plain (.shift false)),
+   ("GoogleSQL:first_value", fun _ n => (ignores false n).map .first), ("GoogleSQL:last_value", fun _ n => (ignores false n).map .last),
+   ("GoogleSQL:nth_value", fun _ n => (ignores false n).map .nth),
+   ("GoogleSQL:percentile_cont", fun t n => (ignores true n).map fun i => .percentileCont t !i),
+   ("GoogleSQL:percentile_disc", fun _ n => (ignores true n).map fun i => .percentileDisc !i)]
+where
+  plain (f : PosFn) (_ : SqlType) (n : String) : Option PosFn := if defaultNulls n then some f else none
+  /-- Whether NULLs are left out; `usual` is what the function does without a modifier. -/
+  ignores (usual : Bool) (n : String) : Option Bool :=
+    if defaultNulls n then some usual else if n = "IGNORE_NULLS" then some true else if n = "RESPECT_NULLS" then some false else none
 
-def winOf (name : String) : Option WinOp := winNames.lookup name
+/-- 意味: 名前 `name` の、結果の型が `t` の、番号付けや前後の行の窓関数。`nulls` は NULL の扱いの指定。 -/
+def posOf (name : String) (t : SqlType) (nulls : String) : Option PosFn := (posNames.lookup name).bind fun f => f t nulls
+
+/-- 意味: 意味を定めた、番号付けや前後の行の窓関数の名前であること。 -/
+def isPos (name : String) : Bool := (posNames.lookup name).isSome
 
 /-- 意味: 意味を持つ関数の、解析器での名前のすべて。行ごと（日付の部分を取るものを含む）、集約、窓の順。引数をすべては評価しない
 関数（`lazyNames`）は含まない。 -/
 def tableNames : List String :=
-  (ops.map (·.1.1) ++ aggNames.map (·.1) ++ winNames.map (·.1)).eraseDups
+  (ops.map (·.1.1) ++ aggNames.map (·.1) ++ posNames.map (·.1)).eraseDups
 
 end Flowtract.GoogleSql.Tree

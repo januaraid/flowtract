@@ -69,14 +69,6 @@ theorem agg_value {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String}
     rw [← Flowtract.GoogleSql.Tree.AggFn.run_fixed (hp.map _).symm c.fn sh]; exact hc s _ hs
   exact ⟨_, out_ok ho clean, gives_perm (hp.map _) ⟨s, sh, hs, rfl⟩⟩
 
-/-- The same for the rows of a window. -/
-theorem agg_value_by {f : Fn} {t : Ty} {d : Bool} {n : String} (hn : defaultNulls n = true) {es : List Core.Expr} {c : AggCall}
-    (h : aggCall D f t d none es = .ok c) {g : List Row} (hf : ∀ ρ ∈ g, ∀ e ∈ c.args, Fine w.env ρo ρ e) {used : List (List Value)} {res : Res}
-    (hu : ReadBy d n (g.map fun ρ => es.map (valOf w.env ρo ρ)) used) (hr : (meaning D w node).agg f t used res)
-    (hc : ∀ (s : Site) (sh : Shuffle Row), s.node = node → (c.fn.run w s sh (argsOn w ρo c.args g)).errs = []) :
-    ∃ v, res = .ok v ∧ c.fn.Gives w node (argsOn w ρo c.args g) v :=
-  agg_value (aggMods_none hn) h (.refl g) hf ((readBy_iff hn fun r hr => by obtain ⟨_, _, rfl⟩ := List.mem_map.1 hr; simp).1 hu) hr hc
-
 /-! ## The aggregate functions of one group -/
 
 def aggArgs : Col × Agg → List Expr

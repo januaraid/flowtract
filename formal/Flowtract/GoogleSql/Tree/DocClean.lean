@@ -78,7 +78,7 @@ theorem always_kid {F q : Rel} {s s' : Site} {o : Row} (H : Always w db F s o)
 
 /-- The choice of the order `t`, for whatever listing of these rows; the values of open functions are those of `sh`. -/
 noncomputable def fixed {α : Type} (sh : Shuffle α) (t : List α) : Shuffle α := by
-  classical exact ⟨fun x => if x.Perm t then t else x, fun x => by split <;> first | exact List.Perm.symm ‹_› | exact .refl _, sh.free⟩
+  classical exact ⟨fun x => if x.Perm t then t else x, fun x => by split <;> first | exact List.Perm.symm ‹_› | exact .refl _, sh.free, sh.each⟩
 
 theorem fixed_run {α : Type} {sh : Shuffle α} {t x : List α} (h : x.Perm t) : (fixed sh t).run x = t := by
   unfold fixed; simp only [h, ↓reduceIte]
