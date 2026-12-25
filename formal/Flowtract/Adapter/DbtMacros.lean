@@ -233,8 +233,11 @@ theorem addMacro_modelNode (kv : String × Json) (ctx : Context)
   have hr : runsOf (fr.map (addMacro kv)) e = runsOf fr e := by
     unfold runsOf
     rw [addMacro_incrementalCode, addMacro_otherEntry]
-  unfold modelNode
-  rw [hk, hi, hf, hr, addMacro_otherEntry, addMacro_otherEntry]
+  have hd : modelDeps ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = modelDeps ctx inc fr e := by
+    unfold modelDeps namedSources
+    rw [addMacro_incrementalCode, addMacro_incrementalCode]
+  unfold modelNode sourceProblems
+  rw [hd, hk, hi, hf, hr, addMacro_otherEntry, addMacro_otherEntry]
 
 theorem addMacro_customAllowed (kv : String × Json) (m : Json) :
     customAllowed (addMacro kv m) = customAllowed m := by
