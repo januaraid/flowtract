@@ -1052,16 +1052,20 @@ def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
 /-! ## The rounds -/
 
 /-- **Where the scripts of a node wait** after `diagnoseNode` asked for `requests`. The next rounds go on from there (`Paused.next`)
-and read the node as a whole again only when a script ends or is refused: every report is one of `diagnoseNode`.
+and read the node as a whole again only when a script ends or is refused: every report is one of `diagnoseNode`. Answers are found by the
+name of a request, so another request under the same name would give `diagnoseNode` a wrong answer. That is why the requests of the places are
+compared as a whole here; for the later ones of the same script see `stopJobs_resume`. That a whole node goes on asking what `diagnoseNode` would
+ask is not stated as a theorem.
 
 意味: `diagnoseNode` が要求 `requests` を出したノード `n` の、止まっているスクリプト。作成の文が止まっていればその場所、読み終えていれば、更新と全件更新の文が
-止まっている場所。そこで要る要求が `requests` と同じでなければ「なし」で、次の段もノードを最初から読む。 -/
+止まっている場所。そこで要る要求が `requests` と、名前も入口も内容も同じでなければ「なし」で、次の段もノードを最初から読む。 -/
 def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode) (requests : List Translate.Request) : Option Paused :=
   if Translate.queryOnly n then none else
   let tables := statementTables p done n
   let env := (Translate.treeDecls (p.visible tables) p.contracts).env
   let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path⟩
   let responses := scriptAnswers pool n.name
+  let asked (r : Translate.Request) := (r.id, r.entry, r.payload)
   let sent := if n.kind.computed then { n with contract := [] } else n
   let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
   let start := GoogleSql.Tree.Scope.start n.name none
@@ -1082,7 +1086,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
             (if texts cols .refresh = creation then [] else stop "refresh" start (texts cols .refresh))
       | _ => []
     | l => l
-  if found.flatMap (fun x => x.2.map (·.id)) = requests.map (·.id) then some ⟨desk, found.map (·.1)⟩ else none
+  if found.flatMap (fun x => x.2.map asked) = requests.map asked then some ⟨desk, found.map (·.1)⟩ else none
 
 /-- 意味: 診断の途中の状態。診断の終わったノードと、まだのノード（依存の順）、まだのノードのうち、スクリプトが答えを待って止まっているもの。 -/
 structure State where
@@ -1109,7 +1113,7 @@ def advance (p : Project) (pool : Pool) (blocked : Std.HashSet String) : List Ra
             | some w => s.paused.insert n.name w
             | none => s.paused.erase n.name } (rs ++ more)
       | .done r =>
-        advance p pool blocked rest { s with finished := r :: s.finished, done := s.done.insert n.name r } rs
+        advance p pool blocked rest { s with finished := r :: s.finished, done := s.done.insert n.name r, paused := s.paused.erase n.name } rs
 
 /-- 意味: 最初にまとめて求める要求: どのクエリについても、読むテーブルの名前。操作にはクエリが無いが、変換は操作についてもこの要求の答えを求めるので、
 変換と同じ要求（`Translate.namesRequests`）を加える。 -/
