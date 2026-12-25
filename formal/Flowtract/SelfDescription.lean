@@ -189,11 +189,13 @@ the functions; the types of the arguments are in the table of the signatures
 the refusal of `flowtract translate` decides. -/
 def supportedSql : List String :=
   let list := "; ".intercalate
+  -- a sentence about a list that can be empty
+  let also (head sep : String) (l : List String) : String := if l.isEmpty then "" else " " ++ head ++ sep.intercalate l ++ "."
   ["Tables and views: " ++ list (nodeWords true) ++ ". Refused: " ++ list (nodeWords false) ++ ".",
-   "Parts of a query that are read: " ++ list (queryParts true) ++ ". Refused in every form: " ++ list (queryParts false) ++ ".",
+   "Parts of a query that are read: " ++ list (queryParts true) ++ "." ++ also "Refused in every form: " "; " (queryParts false),
    "Of the parts that are read, these forms are converted: " ++ list (GoogleSql.Tree.formWords true) ++ ".",
    "Of the parts that are read, these forms are REFUSED: " ++ list (GoogleSql.Tree.formWords false) ++ ". The two lists name the forms that matter most, not every one; flowtract translate names the form it refuses and the reason.",
-   "Constants written as, for example, " ++ ", ".intercalate (GoogleSql.Tree.constantWords true) ++ ". Refused: constants written as " ++ ", ".intercalate (GoogleSql.Tree.constantWords false) ++ ".",
+   "Constants written as, for example, " ++ ", ".intercalate (GoogleSql.Tree.constantWords true) ++ "." ++ also "Refused: constants written as " ", " (GoogleSql.Tree.constantWords false),
    "Values of type " ++ ", ".intercalate (GoogleSql.Core.plainTypes.map GoogleSql.Core.SqlType.text) ++ ", and ARRAY and STRUCT of these, NULL included. A table may have columns of other types as long as the query does not read them.",
    "Functions and operators: " ++ ", ".intercalate supportedFunctions ++ ". For which types of arguments, and in which use (with SAFE., with DISTINCT, as a window function and over which rows): the member functions of the JSON form of this description and of a work package.",
    "Any other function, a machine learning or AI function (ML.PREDICT, ML.GENERATE_EMBEDDING, ML.GENERATE_TEXT, …) and a function of the user can be used after the project declares a contract for it in Lean ([catalog] contracts in flowtract.toml): its types and what may be relied on. Nothing that the contract does not say is available to a proof, and that the real function keeps the contract has to be confirmed outside Flowtract.",

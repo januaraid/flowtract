@@ -19,10 +19,9 @@ Run directly, without an obligation:
   `versionOk`, `closureStatus`, the lowering and the type check of SQL, the
   registry and its support tables. `versionOk` includes the check that the given closure
   is exactly the set of nodes reachable from the target
-  (`Dependency.checkClosure_reachable`) and that every query of the resolved definition of
-  every node of the closure (the creation query and, for an incremental node, the
-  incremental query and the full-refresh query where the node has one of its own) reads a
-  declared dependency of that node — the incremental query may also read the node's own
+  (`Dependency.checkClosure_reachable`) and that whatever a node of the
+  closure reads, on its creation, an update or a full refresh, is a declared dependency of
+  that node — an update may also read the node's own
   table before the run (`verify_reads_declared`); neither is done a second time in Rust;
 * the reports — `mkReport`, `Report.exitClass`, `Review.refutations`, and the lists of
   outside premises the report carries (`closureExpectedTables` with
@@ -71,8 +70,8 @@ Run directly, without an obligation:
   starting the generator, writing the one output file (`Effects.allowed`) — is a trust
   boundary (`TrustBoundary`);
 * the verification of a pipeline (the operations `verify`, `check` and `instruct`, executable
-  of the verifier) — `Verify.outcome` with everything it uses: the model of the run
-  (`Verify.modelOf`, from the answer of `Translate.step` computed in the same run; the
+  of the verifier) — `Verify.outcome` with everything it uses: the program of the run,
+  with one model per case (`Verify.modelOf`, from the answer of `Translate.step` computed in the same run; the
   judgement repeats the checks of `Translate.Delivered.Checked` on it, `Verify.deliverable`, so
   that nothing is decided for a translation the step would not deliver), the
   identification of the requirement system (`Spec.System.identity`), the structural
