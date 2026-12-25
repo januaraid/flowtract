@@ -44,6 +44,7 @@ import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Words.Parts.ScriptNodes
 import Flowtract.Words.Parts.ScriptRead
+import Flowtract.Words.Parts.Scripts
 import Flowtract.Words.Parts.Settings
 import Flowtract.Words.Parts.StatesOrder
 import Flowtract.Words.Parts.TextTime

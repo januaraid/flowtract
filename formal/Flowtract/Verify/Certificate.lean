@@ -571,15 +571,26 @@ def placementTree : Placement → Tree
 theorem placementTree_inj (a b : Placement) : placementTree a = placementTree b ↔ a = b := by
   cases a <;> cases b <;> simp [placementTree]
 
+/-- 意味: 契約の述べる効果の木。 -/
+def effectTree (e : OutsideEffect) : Tree :=
+  .node [.str e.statement, Tree.ofList Tree.str e.reads, match e.gives with
+    | .table t => .node [.nat 0, .str t]
+    | .result i => .node [.nat 1, .nat i]
+    | .nothing => .node [.nat 2]]
+
+theorem effectTree_inj (a b : OutsideEffect) : effectTree a = effectTree b ↔ a = b := by
+  obtain ⟨_, _, x⟩ := a; obtain ⟨_, _, y⟩ := b
+  cases x <;> cases y <;> simp [effectTree, Tree.ofList_inj (f := Tree.str) (by simp)]
+
 /-- 意味: 契約のうち値として読み取れる部分の木。契約の全体の識別値も入る。 -/
 def contractTree (c : ContractDecl) : Tree :=
   .node [.nat c.index, calleeTree c.callee, formTree c.form, Tree.ofList Tree.str c.inputs, Tree.ofOption placementTree c.placement,
     Tree.ofList sqlTypeTree c.consts, Tree.ofList Tree.str c.options,
-    .nat c.rows.min, limitTree c.rows.max, Tree.ofOption sameTree c.same, .str c.digest]
+    .nat c.rows.min, limitTree c.rows.max, Tree.ofOption sameTree c.same, .str c.digest, Tree.ofOption effectTree c.effect]
 
 theorem contractTree_inj (a b : ContractDecl) : contractTree a = contractTree b ↔ a = b := by
-  obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _⟩ := b
-  simp [contractTree, calleeTree_inj, formTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj sqlTypeTree_inj,
+  obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _⟩ := b
+  simp [contractTree, Tree.ofOption_inj effectTree_inj, calleeTree_inj, formTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj sqlTypeTree_inj,
     limitTree_inj, Tree.ofOption_inj sameTree_inj, Tree.ofOption_inj placementTree_inj, and_assoc]
 
 /-! ## The declared schemas -/

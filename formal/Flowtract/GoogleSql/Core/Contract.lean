@@ -173,6 +173,32 @@ inductive Placement where
   | after
   deriving DecidableEq, Repr
 
+/-- 意味: スクリプトが呼び出す処理の結果の行き先。`table` は、処理の後のテーブル `name` の全体。`result` は、`CALL` では引数、`EXECUTE IMMEDIATE … INTO`
+では変数で、`place` は、その順番（先頭が 0）。`nothing` は、どのテーブルも変数も変えないこと。失敗しうることは、ほかと同じく契約の条項が述べる。 -/
+inductive Gives where
+  | table (name : String)
+  | result (place : Nat)
+  | nothing
+  deriving DecidableEq, Repr
+
+/-- **One effect of processing that a script calls and whose text is not known** — a procedure made elsewhere, or a text of `EXECUTE IMMEDIATE` that cannot be
+computed. The content is the result of the function of the contract, which is a name of the author's own. All contracts with the same `statement` together are the
+declaration of **everything** the processing does; that nothing is missing is confirmed outside.
+
+意味: 契約が述べる効果 1 つ。
+
+* `statement` — 処理。手続きの名前か、書かれたままの `EXECUTE IMMEDIATE` の文
+* `reads` — 契約の関数の入力になるテーブル。引数だけから決まるなら、書かない
+* `gives` — 結果の行き先
+
+契約の関数の入力は、`reads` のテーブルを順に、最後に、処理に渡した引数を列とする 1 行のテーブル（引数が無ければ、そのテーブルも無い）。形は `Form.tables`。読むテーブルが 1 つ以下なら
+`Form.table` でもよく、そのときは 1 つのテーブルの中で、読むテーブルの列の後に引数を並べる。どちらでも `Contract.inputs` は、列と引数の名前を、同じ順に並べたもの。 -/
+structure OutsideEffect where
+  statement : String
+  reads : List String := []
+  gives : Gives
+  deriving DecidableEq, Repr
+
 /-- **A contract**: what a project declares about an external call. Only the types are
 required. Every other clause has a default that says nothing.
 
@@ -192,7 +218,8 @@ required. Every other clause has a default that says nothing.
 * `rows` — 表関数の、1 回の呼び出しが返す行数の範囲。
 * `same` — 引数が同じなら結果も同じこと。書かなければ、同じ引数でも結果は変わりうる。
 * `allows` — 引数に対して返りうる結果。書かなければ、型の合うどんな値も（NULL も）返りうる。
-* `fails` — 失敗しうる引数。書かなければ、どの引数でも失敗しうる。 -/
+* `fails` — 失敗しうる引数。書かなければ、どの引数でも失敗しうる。
+* `effect` — 契約が、スクリプトが呼び出す処理（手続き、分からない文字列）の効果を述べるなら、それがどの文の、どんな効果か。関数の契約では書かない。 -/
 structure Contract where
   callee : Callee
   form : Form
@@ -204,6 +231,7 @@ structure Contract where
   same : Option Same := none
   allows : Args → Table → Prop := fun _ _ => True
   fails : Args → Prop := fun _ => True
+  effect : Option OutsideEffect := none
 
 namespace Contract
 

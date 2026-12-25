@@ -267,7 +267,8 @@ def droppedReason (c : Schema.Column) : String :=
 * `inputs` — 表関数の入力の列の名前。型の並びと同じ順。
 * `placement` — 行ごとの表関数の新しい列が、入力の列の前に来るか後に来るか。契約に書かれていなければ「なし」。
 * `options` — 表関数の定数の引数の名前。`consts` と同じ順。
-* `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。 -/
+* `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。
+* `effect` — 契約が、スクリプトの呼び出す処理の効果を述べるなら、その処理と、結果の行き先。 -/
 structure ContractDecl where
   index : Nat
   callee : Callee
@@ -279,17 +280,18 @@ structure ContractDecl where
   rows : RowCount
   same : Option Same
   digest : String
+  effect : Option Core.OutsideEffect := none
   deriving DecidableEq
 
 /-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
 def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
-  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same
+  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same ∧ c.effect = d.effect
 
 instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
 def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
-  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, same := d.same }
+  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, same := d.same, effect := d.effect }
 
 /-! ### The types of a plan depend on the data of the contracts only -/
 
@@ -420,8 +422,8 @@ def CoreNode.view (n : CoreNode) : Bool := n.stage.isView
 /-- 意味: 実行の前の状態に応じて処理が変わるノードか。 -/
 def CoreNode.hasState (n : CoreNode) : Bool := n.stage.state?.isSome
 
-/-- 意味: 宣言された依存先のうち、問い合わせが読みも呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
-外部の入力なら、宣言されたスキーマが前提に入る。 -/
+/-- 意味: 宣言された依存先のうち、文が名前で挙げもせず、呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
+外部の入力なら、入力テーブルに入らず、それについての前提も無い。 -/
 def CoreNode.unread (n : CoreNode) : List String :=
   n.dependencies.eraseDups.filter fun d => !n.reads.contains d && !n.calls.any fun c => c.fn = d || c.model = some d
 
@@ -444,7 +446,7 @@ structure ProjectConstants where
 
 意味: 成功した変換の結果。
 * `nodes` — 依存の順に並べた閉包。
-* `inputs` — 閉包が読む、宣言された外部の入力テーブル。値の意味を持たない列も、宣言のまま残す。
+* `inputs` — 閉包の文が名前で挙げる、宣言された外部の入力テーブル。順序のためだけに宣言されたものは入らない。値の意味を持たない列も、宣言のまま残す。
 * `contracts` — 閉包が呼ぶ相手の契約。プロジェクトにあっても、閉包が呼ばないものは `unusedContracts` に入り、前提にならない。
 * `ordering` — 順序だけの依存。
 残りは、出所と識別、報告に載せる警告と外部の前提で、証明の対象には入らない。 -/

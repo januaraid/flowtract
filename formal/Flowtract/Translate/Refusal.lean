@@ -553,7 +553,7 @@ theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : 
     · exact refuses_ok _
     · split
       · exact pass (refuses_understood _ _ _ _) ‹_›
-      · refuses
+      · dsimp only; refuses
 
 theorem refuses_items (t : Desk) (j : Nat) : ∀ (its : List GoogleSql.Tree.Script.Item) (n : Nat) (s : GoogleSql.Tree.Scope) (needed : List Request),
     Refuses k (t.items j n s its needed)

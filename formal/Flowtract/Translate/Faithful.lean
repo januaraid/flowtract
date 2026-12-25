@@ -170,7 +170,7 @@ theorem _root_.Flowtract.GoogleSql.Tree.TablesOk.view {ts : List Schema.Table} {
 /-! ## The contracts of the project promise at least what the tree meaning uses -/
 
 theorem ContractDecl.Describes.weaker {d : ContractDecl} {c : GoogleSql.Core.Contract} (h : d.Describes c) : d.contract.Weaker c := by
-  obtain ⟨h1, h2, h3, -, h4, -, h5, h6⟩ := h
+  obtain ⟨h1, h2, h3, -, h4, -, h5, h6, -⟩ := h
   refine ⟨h1.symm, fun a ha => ?_, fun a o _ ho => ?_, fun k hk => ⟨h6.trans hk, h2.symm⟩⟩
   · simpa only [GoogleSql.Core.Contract.TypedArgs, ContractDecl.contract, h2, h4] using ha
   · cases o with
