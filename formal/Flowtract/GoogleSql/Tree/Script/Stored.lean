@@ -10,9 +10,6 @@ namespace Flowtract.GoogleSql.Tree
 
 open Core (Value Err Each Row SqlType Datum)
 
-/-- 意味: 行の並びを、列の型が `ts` のテーブルに書き込んだもの。書き込めない行があれば「なし」。 -/
-def writeAll (ts : List SqlType) (rows : List (List Value)) : Option (List (List Value)) := rows.mapM (Row.write · ts)
-
 section
 variable {α β δ : Type} {f : α → Option β}
 

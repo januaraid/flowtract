@@ -195,4 +195,92 @@ inductive Dml.Ev (t : Target) : Dml → Except Err (List (List Value)) → Prop
   /-- The table itself cannot be read. -/
   | scanErr {d e} : d ≠ .truncate → Scan.Ev M x .empty t.scan (.error e) → Dml.Ev t d (.error e)
 
+/-! ## Results that are written -/
+
+/-- 意味: 行の並びを、列の型が `ts` のテーブルに書き込んだもの。書き込めない行があれば「なし」。 -/
+def writeAll (ts : List SqlType) (rows : List (List Value)) : Option (List (List Value)) := rows.mapM (Core.Row.write · ts)
+
+/-- 意味: 列の型が `ts` のテーブルに、行の並びを書き込んだ結果。 -/
+def stored (ts : List SqlType) (rows : List (List Value)) : Except Err (List (List Value)) := match writeAll ts rows with
+  | some rows => .ok rows
+  | none => .error .nullElement
+
+/-- 意味: 許される結果が `E` の処理の結果を、列の型が `ts` のテーブルに書き込んだとき、許される結果。 -/
+def Put (ts : List SqlType) (E : Except Err (List (List Value)) → Prop) (r : Except Err (List (List Value))) : Prop := ∃ res, E res ∧ r = res >>= stored ts
+
+/-- 意味: テーブルの列の型。 -/
+def Target.types (t : Target) : List SqlType := t.cols.filterMap (·.type.sql?)
+
+/-- 意味: 文の結果を書き込んだもの。 -/
+def Dml.Put (t : Target) (d : Dml) : Except Err (List (List Value)) → Prop := Tree.Put t.types (Dml.Ev M x t d)
+
+/-! ## A script
+
+The state is what the script has written so far. Everything else is read from the tables as they were before. -/
+
+/-- 意味: スクリプトがここまでに書いたものの、新しい順の並び。`none` は、消したテーブル。 -/
+abbrev State := List (String × Option (List (List Value)))
+
+/-- 意味: スクリプトの途中で、名前を読んだときの内容。書いていない名前は、スクリプトの前の内容 `T` を読む。 -/
+def State.tables (T : Tables) (st : State) : Tables := fun n r => match st.lookup n with
+  | some (some rows) => r = .ok (rows.map store)
+  | some none => r = .error .argument
+  | none => T n r
+
+/-- 意味: テーブルがあるかどうか。スクリプトが作っても消してもいない名前では、`E`（分からなければ「なし」）。スクリプトの間だけの
+テーブルは、`E` が何も言わなければ、スクリプトの前には無い。 -/
+def State.has (E : String → Option Bool) (st : State) (n : String) (temp : Bool) : Option Bool := match st.lookup n with
+  | some c => some c.isSome
+  | none => (E n).or (if temp then some false else none)
+
+/-- **What a statement writes**: the contents of `Command.writes`, in this order.
+
+意味: 文が書く内容か、エラー。`T` は、文が読むテーブルの内容。変数を設定する文と ASSERT の問い合わせは、1 行を返す。 -/
+inductive Command.Ev (T : Tables) : Command → Except Err (List (List (List Value))) → Prop
+  | dml {t d rows} : Dml.Put M (.mk T []) t d (.ok rows) → Command.Ev T (.dml t d) (.ok [rows])
+  | dmlErr {t d e} : Dml.Put M (.mk T []) t d (.error e) → Command.Ev T (.dml t d) (.error e)
+  | create {n m p q rows} : Put q.types (Stmt.Ev M T q) (.ok rows) → Command.Ev T (.create n m p q) (.ok [rows])
+  | createErr {n m p q e} : Put q.types (Stmt.Ev M T q) (.error e) → Command.Ev T (.create n m p q) (.error e)
+  | empty {n m p cs} : Command.Ev T (.empty n m p cs) (.ok [[]])
+  | set {ns q vs} : Put q.types (Stmt.Ev M T q) (.ok [vs]) → Command.Ev T (.set ns q) (.ok (vs.map fun v => [[v]]))
+  | setErr {ns q e} : Put q.types (Stmt.Ev M T q) (.error e) → Command.Ev T (.set ns q) (.error e)
+  | assert {q} : Stmt.Ev M T q (.ok [[some (.bool true)]]) → Command.Ev T (.assert q) (.ok [])
+  /-- FALSE and NULL. -/
+  | assertFails {q v} : Stmt.Ev M T q (.ok [[v]]) → v ≠ some (.bool true) → Command.Ev T (.assert q) (.error .argument)
+  | assertErr {q e} : Stmt.Ev M T q (.error e) → Command.Ev T (.assert q) (.error e)
+  | query {q rows} : Put q.types (Stmt.Ev M T q) (.ok rows) → Command.Ev T (.query q) (.ok [])
+  | queryErr {q e} : Put q.types (Stmt.Ev M T q) (.error e) → Command.Ev T (.query q) (.error e)
+
+/-- 意味: CREATE TABLE がテーブルを作りうること。OR REPLACE か、テーブルが無いとき。そのほかの、内容を書く文は、いつも行う。 -/
+def Command.runs (E : String → Option Bool) (st : State) : Command → Prop
+  | .create n m p _ | .empty n m p _ => m = .replace ∨ st.has E n p ≠ some true
+  | .drop .. => False
+  | _ => True
+
+/-- 意味: CREATE TABLE が書かれている名前と働き。 -/
+def Command.creates : Command → Option (String × CreateMode × Bool)
+  | .create n m p _ | .empty n m p _ => some (n, m, p)
+  | _ => none
+
+/-- **One statement**: the state after it, or an error. Where it is not known whether a table exists (`State.has`), both outcomes are
+permitted.
+
+意味: 文 1 つの後の状態か、エラー。`T` は、スクリプトの前のテーブルの内容。 -/
+inductive Step.Ev (E : String → Option Bool) (T : Tables) (st : State) : Command → Except Err State → Prop
+  | run {c rs} : c.runs E st → Command.Ev M (st.tables T) c (.ok rs) → Step.Ev E T st c (.ok (c.writes.zip (rs.map some) ++ st))
+  | fail {c e} : c.runs E st → Command.Ev M (st.tables T) c (.error e) → Step.Ev E T st c (.error e)
+  | there {c n p} : c.creates = some (n, .new, p) → st.has E n p ≠ some false → Step.Ev E T st c (.error .argument)
+  | keep {c n p} : c.creates = some (n, .keep, p) → st.has E n p ≠ some false → Step.Ev E T st c (.ok st)
+  | drop {n quiet} : quiet = true ∨ st.has E n false ≠ some false → Step.Ev E T st (.drop n quiet) (.ok ((n, none) :: st))
+  | dropErr {n} : st.has E n false ≠ some true → Step.Ev E T st (.drop n false) (.error .argument)
+
+/-- **A script.** The outcome is the state after it, and the error that ended it, if there was one.
+
+意味: スクリプトの結果として許されるもの。後の状態と、エラーで終わったときはそのエラー。エラーになった文は何も変えず、その前の文が
+したことは残る。文ごとに、使う関数の意味を持つ（`S` は、その意味で読んだ、スクリプトの前のテーブルの内容）。 -/
+inductive Script.Ev (E : String → Option Bool) (S : Meaning → Tables) : State → List (Meaning × Command) → State × Option Err → Prop
+  | done {st} : Script.Ev E S st [] (st, none)
+  | next {st M c st' cs res} : Step.Ev M E (S M) st c (.ok st') → Script.Ev E S st' cs res → Script.Ev E S st ((M, c) :: cs) res
+  | stop {st M c cs e} : Step.Ev M E (S M) st c (.error e) → Script.Ev E S st ((M, c) :: cs) (st, some e)
+
 end Flowtract.GoogleSql.Tree

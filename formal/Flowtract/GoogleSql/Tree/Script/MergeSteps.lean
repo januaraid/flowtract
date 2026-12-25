@@ -272,9 +272,6 @@ theorem step_last (hP : Helpers M) {b : ColId} (hb : ∀ i ∈ t.ids, i < b) {T2
 
 /-! ## The three steps together -/
 
-/-- 意味: 文の結果を書き込んだもの。 -/
-def Dml.Put (M : Meaning) (x : Ctx) (t : Target) (d : Dml) : Except Err (List (List Value)) → Prop := Tree.Put t.types (Dml.Ev M x t d)
-
 omit ht in
 /-- 意味: 番号の付け方によらず、同じ結果になること。 -/
 theorem ordered_acts {ts : List Asn} (h1 : Scan.Ev M x .empty t.scan (.ok ts)) {zs : List Act} (h2 : JoinOf M x t s on ts.zipIdx (zs.map (·.1)))

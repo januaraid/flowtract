@@ -370,14 +370,6 @@ theorem news_relabel {f : Nat → Nat} {zs : List Act} : news (zs.map (Act.relab
 
 /-! ## Results that are written -/
 
-/-- 意味: 列の型が `ts` のテーブルに、行の並びを書き込んだ結果。 -/
-def stored (ts : List SqlType) (rows : List (List Value)) : Except Err (List (List Value)) := match writeAll ts rows with
-  | some rows => .ok rows
-  | none => .error .nullElement
-
-/-- 意味: 許される結果が `E` の処理の結果を、列の型が `ts` のテーブルに書き込んだとき、許される結果。 -/
-def Put (ts : List SqlType) (E : Except Err (List (List Value)) → Prop) (r : Except Err (List (List Value))) : Prop := ∃ res, E res ∧ r = res >>= stored ts
-
 variable {ts : List SqlType} {E : Except Err (List (List Value)) → Prop}
 
 theorem put_ok {rows : List (List Value)} : Put ts E (.ok rows) ↔ ∃ res, E (.ok res) ∧ writeAll ts res = some rows := by
@@ -417,9 +409,6 @@ theorem put_err : (∃ e, Put ts E (.error e)) ↔ (∃ e, E (.error e)) ∨ ∃
 
 theorem Agree.put {E F : Except Err (List (List Value)) → Prop} (h : Agree E F) : Agree (Put ts E) (Put ts F) :=
   ⟨fun a => by simp only [put_ok, h.1], by simp only [put_err, h.1, h.2]⟩
-
-/-- 意味: テーブルの列の型。 -/
-def Target.types (t : Target) : List SqlType := t.cols.filterMap (·.type.sql?)
 
 theorem stmtOf_types {cs : List Col} {s : Scan} : (stmtOf cs s).types = cs.filterMap (·.type.sql?) := by
   simp only [Stmt.types, stmtOf, List.filterMap_map]; rfl

@@ -81,20 +81,27 @@ inductive CreateMode where
 意味: スクリプトの文 1 つ。
 
 * `dml` — テーブルの行を変える文。
-* `create` — 問い合わせの結果からテーブルを作る。列の名前は、問い合わせの出力の名前。
+* `create` — 問い合わせの結果からテーブルを作る。`temp` は、スクリプトの間だけのテーブル。列の名前は、問い合わせの出力の名前。
 * `empty` — 列だけを書いて、空のテーブルを作る。
 * `drop` — テーブルを消す。`quiet` は IF EXISTS。
 * `set` — 変数に値を入れる。DECLARE も同じ。`query` は、変数の数だけの列を持つ 1 行を返す問い合わせ。変数は、1 行 1 列の
-  テーブルとして持つ。
+  テーブルとして持ち、変数を読む式は、そのテーブルを読むサブクエリである。
 * `assert` — `query` は、条件の値だけの 1 行を返す問い合わせ。TRUE でなければエラー。
 * `query` — 結果を誰も読まない問い合わせ。エラーにはなりうる。 -/
 inductive Command where
   | dml (target : Target) (change : Dml)
-  | create (name : String) (mode : CreateMode) (query : Stmt)
-  | empty (name : String) (mode : CreateMode) (cols : List (String × Ty))
+  | create (name : String) (mode : CreateMode) (temp : Bool) (query : Stmt)
+  | empty (name : String) (mode : CreateMode) (temp : Bool) (cols : List Col)
   | drop (name : String) (quiet : Bool)
   | set (names : List String) (query : Stmt)
   | assert (query : Stmt)
   | query (query : Stmt)
+
+/-- 意味: 文が内容を書くテーブルと変数の名前。 -/
+def Command.writes : Command → List String
+  | .dml t _ => [t.name]
+  | .create n .. | .empty n .. => [n]
+  | .set ns _ => ns
+  | .drop .. | .assert _ | .query _ => []
 
 end Flowtract.GoogleSql.Tree
