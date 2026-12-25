@@ -1883,7 +1883,7 @@ def Has (n : RawNode) : Adapter.RunPath → Prop
 * `texts` — そのときに送るジョブの文字列
 * `key` — 要求の名前に入る、実行の種類の名前 -/
 theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
-    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql tables columns, raw.compiledSql = some sql ∧
+    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql tables columns, queryOf cs raw = .ok sql ∧
       (queryOnly raw = true → ∃ r m, request ds tables cs raw.name sql = .ok r ∧ Answered ds i.responses r m ∧ AsWritten sql m) ∧
       (queryOnly raw = false → ∀ path, Has raw path → ∃ texts key,
         jobsOf (if raw.kind.computed then { raw with contract := [] } else raw) (if path = .create then [] else columns) path = .ok texts ∧
@@ -1929,9 +1929,9 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
     | incremental => simp [Has, hi] at hp
     | refresh => simp [Has, hi] at hp
   | @update inc creation c s own columns texts u refresh hi hj hc ho hm ht hu hcols hr hall =>
-    have hk : ¬ raw.kind.computed = true := fun e => by have := hpv e; simp [plainView, hi] at this
+    have hk : raw.kind.computed = false := Bool.eq_false_iff.2 fun e => by have := hpv e; simp [plainView, hi] at this
     refine ⟨raw, a1, a2, sql, tables, columns, hsql, fun e => by simp [queryOnly, hi] at e, fun _ path hp => ?_, fun e => by simp [hi] at e⟩
-    simp only [hk, ↓reduceIte]
+    simp only [hk, Bool.false_eq_true, ↓reduceIte]
     cases path with
     | create =>
       obtain ⟨_, _, hc, -⟩ := hc
