@@ -71,13 +71,6 @@ theorem inType_judged {t : SqlType} {d : Datum} : Judged (inType t d) t := by
 def sumValue (t : SqlType) (rows : List Row) : Except Err Value :=
   if (datums rows).isEmpty then .ok none else inType t (t.build (sumParts id (datums rows)))
 
-/-- `n / d` rounded to an integer, halves away from zero.
-
-意味: 整数の商を、最も近い整数に丸めた値。ちょうど中間なら 0 から遠いほう。 -/
-def roundDiv (n : Int) (d : Nat) : Int := n.sign * ((2 * n.natAbs + d) / (2 * d) : Nat)
-
-example : roundDiv 7 2 = 4 ∧ roundDiv (-7) 2 = -4 ∧ roundDiv 10 3 = 3 ∧ roundDiv 0 5 = 0 := by decide
-
 /-- 意味: NUMERIC と BIGNUMERIC の平均。正確な合計を行数で割り、型の最後の桁に丸める。 -/
 def avgValue (t : SqlType) (rows : List Row) : Except Err Value :=
   if (datums rows).isEmpty then .ok none else
@@ -91,7 +84,9 @@ theorem roundDiv_le (n : Int) {d : Nat} (hd : 0 < d) : (0 ≤ n → 0 ≤ roundD
       have h1 : n.natAbs * 1 ≤ n.natAbs * d := Nat.mul_le_mul_left _ hd
       rw [Nat.succ_mul n.natAbs, Nat.mul_left_comm n.natAbs]; omega
   generalize hq : (2 * n.natAbs + d) / (2 * d) = q at key
-  unfold roundDiv
+  have e : roundDiv n d = n.sign * ((2 * n.natAbs + d) / (2 * d) : Nat) := by
+    rw [roundDiv, Int.sign_eq_one_of_pos (by omega : (0 : Int) < d), Int.mul_one, Int.natAbs_natCast]
+  rw [e]
   rw [hq]
   refine ⟨fun h => ?_, fun h => ?_⟩
   · rcases Int.lt_or_eq_of_le h with h' | h'
@@ -290,10 +285,6 @@ theorem countIfEntry_ok : countIfEntry.Ok where
 
 /-! ## MIN and MAX of the types in which different values are equal -/
 
-def Datum.isNaN : Datum → Bool
-  | .float x => x.isNaN
-  | _ => false
-
 /-- MIN and MAX of FLOAT64 (NaN if a value is NaN; `0` and `-0` are equal and either may be given) and of INTERVAL (1 month equals
 30 days, and either may be given): the first extreme value in the order of the rows.
 
@@ -374,21 +365,21 @@ def strs (rows : List Row) : List String := (datums rows).filterMap fun | .str s
 def byteLists (rows : List Row) : List (List UInt8) := (datums rows).filterMap fun | .bytes s => some s | _ => none
 
 /-- Appends the items with `sep` between them. -/
-def joined {α : Type} (app : α → α → α) (sep : α) : List α → Option α
+def appended {α : Type} (app : α → α → α) (sep : α) : List α → Option α
   | [] => none
   | x :: xs => some (xs.foldl (fun a b => app (app a sep) b) x)
 
 /-- 意味: STRING の STRING_AGG。NULL でない文字列を、行の順に、区切りを挟んでつなぐ。文字列が無ければ NULL。区切りが NULL ならエラー。 -/
 def joinStr (rows : List Row) : Except Err Value :=
   match sepOf rows with
-  | some (.str sep) => .ok ((joined (· ++ ·) sep (strs rows)).map .str)
+  | some (.str sep) => .ok ((appended (· ++ ·) sep (strs rows)).map .str)
   | _ => .error .argument
 
 /-- 意味: BYTES の STRING_AGG。区切りが書かれていなければ、コンマの 1 バイト。 -/
 def joinBytes (rows : List Row) : Except Err Value :=
   match sepOf rows with
-  | some (.bytes sep) => .ok ((joined (· ++ ·) sep (byteLists rows)).map .bytes)
-  | some (.str _) => .ok ((joined (· ++ ·) [44] (byteLists rows)).map .bytes)
+  | some (.bytes sep) => .ok ((appended (· ++ ·) sep (byteLists rows)).map .bytes)
+  | some (.str _) => .ok ((appended (· ++ ·) [44] (byteLists rows)).map .bytes)
   | _ => .error .argument
 
 def joinEntry (bytes : Bool) : AggEntry where
@@ -400,17 +391,17 @@ def joinEntry (bytes : Bool) : AggEntry where
 
 private theorem joinStr_judged {rows : List Row} : Judged (joinStr rows) .string := by
   unfold joinStr; split
-  · cases h : joined _ _ (strs rows) with
+  · cases h : appended _ _ (strs rows) with
     | none => exact Value.null_hasType _
     | some s => exact hasType_some.2 trivial
   · rfl
 
 private theorem joinBytes_judged {rows : List Row} : Judged (joinBytes rows) .bytes := by
   unfold joinBytes; split
-  · cases h : joined _ _ (byteLists rows) with
+  · cases h : appended _ _ (byteLists rows) with
     | none => exact Value.null_hasType _
     | some s => exact hasType_some.2 trivial
-  · cases h : joined _ _ (byteLists rows) with
+  · cases h : appended _ _ (byteLists rows) with
     | none => exact Value.null_hasType _
     | some s => exact hasType_some.2 trivial
   · rfl

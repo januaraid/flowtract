@@ -41,12 +41,14 @@ open Flowtract.Translate (ContractDecl modelColumns requiredColumns)
 /-! ## The model of a run -/
 
 /-- 意味: 1 回の実行の形式モデル。対象の名前、宣言された外部の入力テーブル、閉包が呼ぶ相手の契約（値として読み取れる
-部分と、プロジェクトの定数の中での位置）、依存の順に並べた閉包。変換の結果から作られ、人は書かない。 -/
+部分と、プロジェクトの定数の中での位置）、依存の順に並べた閉包。変換の結果から作られ、人は書かない。`absent` は、この実行の前には
+まだ無いテーブルの名前。増分更新のテーブルを初めて作る場合に現れる（`Program.at`）。 -/
 structure Model where
   target : String
   inputs : List Schema.Table
   contracts : List ContractDecl := []
   nodes : Closure
+  absent : List String := []
 
 /-- 意味: プロジェクトの契約の定数 `all` のうち、閉包が呼ぶ相手の契約。 -/
 def Model.contractsOf (m : Model) (all : List GoogleSql.Core.Contract) : List GoogleSql.Core.Contract := m.contracts.filterMap (all[·.index]?)
@@ -100,11 +102,9 @@ instance {t : Schema.Table} {r : Row} : Decidable (InputRow t r) :=
 
 /-- 意味: 宣言された入力テーブル 1 つについての前提。テーブルが在り、どの行も、そのテーブルが持ちうる行（`InputRow`）である。
 実際の環境のテーブルがこのスキーマであることは、外部で確認する。 -/
-def schemaAssumption (t : Schema.Table) : AssumptionDef where
-  tables := [t.table]
-  pred db := ∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r
+def schemaHolds (t : Schema.Table) (db : Database) : Prop := ∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r
 
-def inputsConform (m : Model) (db : Database) : Prop := ∀ t ∈ m.inputs, (schemaAssumption t).holds db
+def inputsConform (m : Model) (db : Database) : Prop := ∀ t ∈ m.inputs, schemaHolds t db
 
 /-- 意味: 証明の対象になる入力。どの入力テーブルも宣言に合い、作成者の前提 `as` がどれも成り立つ。 -/
 def Admissible (m : Model) (as : List AssumptionDef) (db : Database) : Prop :=
@@ -114,8 +114,7 @@ section
 variable {m : Model} {as bs : List AssumptionDef} {db : Database} {all : List GoogleSql.Core.Contract}
 
 /-- 題名: 入力が宣言に合うのは、どの入力テーブルも存在し、その行がどれも宣言どおりの行であるときに限る -/
-theorem inputsConform_iff : inputsConform m db ↔ ∀ t ∈ m.inputs, ∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r := by
-  simp [inputsConform, schemaAssumption, AssumptionDef.holds, restrictTo]
+theorem inputsConform_iff : inputsConform m db ↔ ∀ t ∈ m.inputs, ∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r := Iff.rfl
 
 theorem Admissible.mono (h : ∀ a ∈ as, a ∈ bs) (hb : Admissible m bs db) : Admissible m as db :=
   ⟨hb.1, fun a ha => hb.2 a (h a ha)⟩
@@ -175,15 +174,20 @@ end
 
 /-! ## The goals -/
 
+/-- 意味: この実行で、INT64 に収まらない大きさが測られないこと。 -/
+def Model.Fits (m : Model) (E : RunWorld) (db : Database) (st : Nat → Step) : Prop :=
+  ∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits E m.nodes m.target db st k
+
 /-- **A run a goal speaks about.** `E`: the world, with the answers of external calls; `st`: what
 the engine chooses at every node.
 
 意味: 証明の対象になる実行。外部の処理の答えは、宣言された契約に従う。入力は宣言に合い、作成者の前提を満たす。Flowtract が
-生成する前提（この実行で、INT64 に収まらない大きさが測られない）が成り立つ。 -/
+生成する前提（この実行で、INT64 に収まらない大きさが測られない）が成り立つ。まだ無いテーブルは、入力にも無い。 -/
 structure Runs (m : Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (E : RunWorld) (db : Database) (st : Nat → Step) : Prop where
   world : E.Conforms (m.contractsOf all)
   input : Admissible m as db
-  sizes : ∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits E m.nodes m.target db st k
+  absent : ∀ n ∈ m.absent, db n = none
+  sizes : m.Fits E db st
 
 /-- 意味: モデルの 1 回の実行。結果の行、成功したかどうか、起こりうるエラー。 -/
 def Model.run (m : Model) (E : RunWorld) (db : Database) (st : Nat → Step) : GoogleSql.Core.Run := Closure.run E m.nodes m.target st db
@@ -218,7 +222,7 @@ definition, goal or proof uses it; its value is a placeholder that is never show
 any pipeline.
 
 意味: カタログの 1 つの要件体系が扱うパイプラインの形式モデル。表示のためだけの定数で、どの証明目標にも現れない。 -/
-def pipelineModel : Model := ⟨"", [], [], []⟩
+def pipelineModel : Model := ⟨"", [], [], [], []⟩
 
 /-- Display only, like `pipelineModel`: stands for the constant of contracts the project names.
 
@@ -262,7 +266,7 @@ section
 variable {m : Model} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as bs : List AssumptionDef} {E : RunWorld} {db : Database} {st : Nat → Step}
 
 theorem Runs.mono (h : ∀ a ∈ as, a ∈ bs) (hr : Runs m all bs E db st) : Runs m all as E db st :=
-  ⟨hr.world, hr.input.mono h, hr.sizes⟩
+  ⟨hr.world, hr.input.mono h, hr.absent, hr.sizes⟩
 
 /-- **一部の前提のもとで証明した目標は、前提を増やしても成り立つ。** -/
 theorem postGoal_mono (h : ∀ a ∈ as, a ∈ bs) (hg : postGoal m all rd as) : postGoal m all rd bs :=
@@ -294,7 +298,7 @@ theorem runGoal.ok (hg : runGoal m all as) (hr : Runs m all as E db st) : (m.run
   Closure.run_good st (hg E db st hr)
 
 /-- The assumptions as the core states them. -/
-abbrev assumeOf (m : Model) (as : List AssumptionDef) (_ : RunWorld) (db : Database) : Prop := Admissible m as db
+abbrev assumeOf (m : Model) (as : List AssumptionDef) (_ : RunWorld) (db : Database) : Prop := Admissible m as db ∧ ∀ n ∈ m.absent, db n = none
 
 abbrev postOf (rd : ReqDef) (_ : RunWorld) (db : Database) (t : Table) : Prop := rd.post db t
 
@@ -305,18 +309,18 @@ theorem goals_iff : runGoal m all as ∧ postGoal m all rd as ↔
     Closure.Goal (m.decls all) m.required m.nodes m.target (assumeOf m as) (postOf rd) := by
   constructor
   · rintro ⟨h1, h2⟩ E db hE - - ha st hs
-    have hr : Runs m all as E db st := ⟨hE, ha, hs⟩
+    have hr : Runs m all as E db st := ⟨hE, ha.1, ha.2, hs⟩
     exact ⟨h1 E db st hr, h2 E db st hr (h1.ok hr)⟩
   · intro h
-    exact ⟨fun E db st hr => (h E db hr.world hr.input.1.fits hr.input.1.required hr.input st hr.sizes).1,
-      fun E db st hr _ => (h E db hr.world hr.input.1.fits hr.input.1.required hr.input st hr.sizes).2⟩
+    exact ⟨fun E db st hr => (h E db hr.world hr.input.1.fits hr.input.1.required ⟨hr.input, hr.absent⟩ st hr.sizes).1,
+      fun E db st hr _ => (h E db hr.world hr.input.1.fits hr.input.1.required ⟨hr.input, hr.absent⟩ st hr.sizes).2⟩
 
 /-- 題名: 成功の保証の証明目標は、文が何であっても、同じ前提のもとでの正常実行の証明目標と同じである -/
 theorem successGoal_iff_runGoal : successGoal m all rd as ↔ runGoal m all as := Iff.rfl
 
 theorem satGoal_iff : satGoal m all as ↔ Closure.Witness (m.decls all) m.required m.nodes m.target (assumeOf m as) :=
-  ⟨fun ⟨E, db, st, h⟩ => ⟨E, db, st, h.world, h.input.1.fits, h.input.1.required, h.input, h.sizes⟩,
-   fun ⟨E, db, st, h1, _, _, h4, h5⟩ => ⟨E, db, st, h1, h4, h5⟩⟩
+  ⟨fun ⟨E, db, st, h⟩ => ⟨E, db, st, h.world, h.input.1.fits, h.input.1.required, ⟨h.input, h.absent⟩, h.sizes⟩,
+   fun ⟨E, db, st, h1, _, _, h4, h5⟩ => ⟨E, db, st, h1, h4.1, h4.2, h5⟩⟩
 
 /-- 題名: 型付け、契約、前提の両立、正常実行、事後条件がそろえば、中核の意味で検証が成立する
 
@@ -345,33 +349,33 @@ theorem established (ht : Closure.WellTyped (m.decls all) m.nodes) (hd : ((m.con
 **Without assumptions of the author empty tables are a witness.** `calm` is computed: it fails
 only for a query that measures the size of something that is there without any input. -/
 theorem satShown_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
-    (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true) : satShown m all [] .empty := by
+    (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true) (hn : m.absent = [] := by rfl) : satShown m all [] .empty := by
   obtain ⟨E, -, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨.ofDay 0 (by decide), .plain⟩ hd hc h
   have he : NoRows m (Closure.emptyInputs (m.decls all)) := by
     intro t ht
     have : ((m.inputs.find? (·.table = t.table))).isSome := List.find?_isSome.2 ⟨t, ht, by simp⟩
     simp [Closure.emptyInputs, Model.decls, this]
-  refine ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, nofun⟩, hs _⟩, he⟩
+  refine ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, nofun⟩, by simp [hn], hs _⟩, he⟩
 
 /-- 題名: 述べる前提が無く、契約が満たせて、大きさが上限を超えないなら、前提をすべて満たす実行がある -/
 theorem satGoal_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
-    (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true) : satGoal m all [] :=
-  satGoal_of_shown (satShown_nil hd hc h)
+    (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true) (hn : m.absent = [] := by rfl) : satGoal m all [] :=
+  satGoal_of_shown (satShown_nil hd hc h hn)
 
 /-- **A witness from one input database**, where the queries measure no size.
 
 **入力のデータベースを 1 つ示せば、充足可能性の証明になる。** 外部の処理の答えは、契約が満たせることから決まる。どの入力テーブルにも
 行があるデータベースなら、前提が、行のあるテーブルでも両立することの証明になる。 -/
 theorem satShown_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
-    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : Admissible m as db) (hf : AllFilled m db) :
+    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : Admissible m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl) :
     satShown m all as .filled :=
   let ⟨E, _, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ (fun _ => .ofDay 0 (by decide)) .plain
-  ⟨E, db, fun _ => {}, ⟨hE, ha, by simp [hs]⟩, hf⟩
+  ⟨E, db, fun _ => {}, ⟨hE, ha, by simp [hn], by simp [Model.Fits, hs]⟩, hf⟩
 
 theorem satGoal_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
-    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : Admissible m as db) : satGoal m all as :=
+    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : Admissible m as db) (hn : m.absent = [] := by rfl) : satGoal m all as :=
   let ⟨E, _, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ (fun _ => .ofDay 0 (by decide)) .plain
-  ⟨E, db, fun _ => {}, hE, ha, by simp [hs]⟩
+  ⟨E, db, fun _ => {}, hE, ha, by simp [hn], by simp [Model.Fits, hs]⟩
 
 /-- 題名: 失敗しない形のパイプラインでは、正常実行の証明目標は、作成者の前提が無くても成り立つ
 
@@ -406,11 +410,11 @@ theorem run_unique {E' : RunWorld} {db' : Database} {st' : Nat → Step} (h : Cl
 /-- 題名: 失敗しない形で、外部の処理を呼ばないパイプラインでは、前提の両立も、証明を書かなくても成り立つ
 
 **Nothing is left of the premises**: without contracts and assumptions, empty tables satisfy all of them. -/
-theorem satShown_total (h : Closure.total m.nodes m.target = true) (hc : m.contractsOf all = []) : satShown m all [] .empty := by
+theorem satShown_total (h : Closure.total m.nodes m.target = true) (hc : m.contractsOf all = []) (hn : m.absent = [] := by rfl) : satShown m all [] .empty := by
   have hs : Closure.sizes m.nodes m.target = [] := by
     simp only [Closure.total, Bool.and_eq_true, List.isEmpty_iff] at h; exact h.1.1.2
   obtain ⟨E, -, -, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨by simp [Model.decls, hc], by simp [Model.decls, hc]⟩ (fun _ => .ofDay 0 (by decide)) .plain
-  exact ⟨E, fun _ => some [], fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t _ => ⟨[], rfl, nofun⟩, nofun⟩, by simp [hs]⟩, fun _ _ => rfl⟩
+  exact ⟨E, fun _ => some [], fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t _ => ⟨[], rfl, nofun⟩, nofun⟩, by simp [hn], by simp [Model.Fits, hs]⟩, fun _ _ => rfl⟩
 
 end
 

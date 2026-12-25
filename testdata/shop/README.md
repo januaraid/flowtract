@@ -119,6 +119,11 @@ reads it.
 Kept in separate files: `dataform/definitions/unsupported/`, and in dbt
 `models/unsupported/`, `seeds/`, `snapshots/`, `tests/`.
 
+The directories keep their names although `flowtract read` now accepts many of these nodes
+(operations before and after the query, hooks, partitioning, predicates, limited update
+columns, INSERT_OVERWRITE, a string key; docs/settings.md); renaming them would change the
+committed compile results. `translate` and `verify` still refuse them.
+
 | Dataform (`definitions/unsupported/`) | What |
 | --- | --- |
 | `op_purge_old_events`, `op_customer_snapshot` | operations (without and with `hasOutput`) |

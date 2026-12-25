@@ -283,10 +283,12 @@ def RangeOf.Holds (r : RangeOf) (start stop : Option Int) : Prop :=
   (∀ a, start = some a → r.min ≤ a ∧ a ≤ r.max) ∧ (∀ b, stop = some b → r.min ≤ b ∧ b ≤ r.max) ∧
     ∀ a, start = some a → ∀ b, stop = some b → a < b
 
-instance (r : RangeOf) (a b : Option Int) : Decidable (r.Holds a b) := by
-  unfold RangeOf.Holds
-  cases a <;> cases b <;> simp only [reduceCtorEq, false_implies, implies_true, Option.some.injEq, forall_eq', true_and, and_true] <;>
-    infer_instance
+/-- Written case by case, so that the kernel computes it. -/
+instance (r : RangeOf) : ∀ a b : Option Int, Decidable (r.Holds a b)
+  | none, none => .isTrue (by simp [RangeOf.Holds])
+  | some a, none => decidable_of_iff (r.min ≤ a ∧ a ≤ r.max) (by simp [RangeOf.Holds])
+  | none, some b => decidable_of_iff (r.min ≤ b ∧ b ≤ r.max) (by simp [RangeOf.Holds])
+  | some a, some b => decidable_of_iff ((r.min ≤ a ∧ a ≤ r.max) ∧ (r.min ≤ b ∧ b ≤ r.max) ∧ a < b) (by simp [RangeOf.Holds])
 
 mutual
 /-- 意味: NULL でない値が型を持つこと。数、日付、時刻は、型の表せる範囲にあることも含む。配列はどの要素も、

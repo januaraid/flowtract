@@ -426,13 +426,22 @@ def closureNodes (content : Content) (closure : List String) : M (List RawNode) 
     | some node => .ok node
     | none => stopFailed ("node " ++ n ++ " of the closure is not in the reading")
 
-/-- Step 5: a closure with an incremental node, and a logical view over a table, are outside
-the supported range. -/
+/-- 意味: ノードの実行が、クエリの結果を自分のテーブルに書くことだけからなるかどうか。前後に実行する
+SQL も、NULL を許さない列の宣言も無い。変換が意味を与えるのは、このようなノードだけである。 -/
+def queryOnly (n : RawNode) : Bool := n.runs.onlyMain && n.notNull.isEmpty
+
+/-- Step 5: a closure with an incremental node, a node that sends other SQL beside its query or
+declares columns NOT NULL, and a logical view over a table, are outside the supported range. -/
 def checkKinds (target : String) (nodes : List RawNode) : M Unit :=
   match nodes.find? (·.incremental.isSome) with
   | some n =>
     stopUnsupported n.name "incremental update" "conversion of incremental updates not established"
   | none =>
+    match nodes.find? (!queryOnly ·) with
+    | some n =>
+      stopUnsupported n.name "statements around the query"
+        "the conversion of the SQL sent before and after the query, and of columns declared NOT NULL, is not established"
+    | none =>
     if (nodes.find? (·.name == target)).any (·.kind == .view) then
       match nodes.find? (·.kind != .view) with
       | some n =>
@@ -594,10 +603,16 @@ theorem checkKinds_ok {target : String} {nodes : List RawNode}
     intro n hn
     simpa using List.find?_eq_none.1 hf n hn
 
-theorem mapM_length {α β ε : Type} (f : α → Except ε β) (l : List α) (r : List β)
-    (h : l.mapM f = .ok r) : r.length = l.length := by
-  have := mapM_map_eq f (fun _ => ()) (fun _ => ()) (fun _ _ _ => rfl) l r h
-  simpa using congrArg List.length this
+theorem checkKinds_queryOnly {target : String} {nodes : List RawNode}
+    (h : checkKinds target nodes = .ok ()) : ∀ n ∈ nodes, queryOnly n = true := by
+  unfold checkKinds at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · rename_i hf
+      intro n hn
+      simpa using List.find?_eq_none.1 hf n hn
 
 theorem roundA_ok {ds : Descriptors} {responses : List Response}
     {sqls : List (RawNode × String)} {asked : List Request} {mentioned : List Mentioned}

@@ -281,15 +281,15 @@ theorem numberAt_range {i n : Nat} {rows : List Row} (h : numberAt i rows = some
     · cases h
 
 /-- 意味: 昇順に並んでいること。隣どうしだけでなく、どの 2 つも。 -/
-def ascending : List Value → Bool
+def inOrder : List Value → Bool
   | [] => true
-  | v :: vs => vs.all (fun w => v.le w) && ascending vs
+  | v :: vs => vs.all (fun w => v.le w) && inOrder vs
 
-theorem ascending_replicate (n : Nat) (v : Value) : ascending (List.replicate n v) = true := by
+theorem ascending_replicate (n : Nat) (v : Value) : inOrder (List.replicate n v) = true := by
   have self : v.le v = true := (Value.le_total v v).elim id id
   induction n with
   | zero => rfl
-  | succ n ih => simp only [List.replicate_succ, ascending, ih, Bool.and_true, List.all_eq_true]
+  | succ n ih => simp only [List.replicate_succ, inOrder, ih, Bool.and_true, List.all_eq_true]
                  intro w hw; rw [(List.mem_replicate.1 hw).2]; exact self
 
 /-- 意味: APPROX_QUANTILES。個数に 1 を足した数の要素を持つ配列で、NULL でない要素は昇順に並ぶ。NULL の値を渡していなければ、NULL の要素は無い。
@@ -301,7 +301,7 @@ def approxQuantiles (t : SqlType) : OpenAgg where
   null := noValue
   fails rows := errUnless (numbersAt 1 rows) .argument
   fact rows
-    | .arr xs => decide (some xs.length = (numberAt 1 rows).map (· + 1)) && ascending (nonNull xs) &&
+    | .arr xs => decide (some xs.length = (numberAt 1 rows).map (· + 1)) && inOrder (nonNull xs) &&
         (rows.any (fun r => (r.headD none).isNone) || xs.all (·.isSome))
     | _ => false
   sample rows := .arr (List.replicate ((numberAt 1 rows).getD 0 + 1) (some t.someValue))
@@ -331,7 +331,7 @@ theorem approxQuantiles_ok (t : SqlType) : (approxQuantiles t).Ok where
 /-- 意味: 要素がどれも、値と数の組で、数の降順に並び、数は 0 以上であること。 -/
 def ranked (xs : List Value) : Bool :=
   xs.all (fun | some (.struct [_, some n]) => n.nonNeg | _ => false) &&
-    ascending (xs.reverse.map fun | some (.struct [_, n]) => n | _ => none)
+    inOrder (xs.reverse.map fun | some (.struct [_, n]) => n | _ => none)
 
 /-- 意味: APPROX_TOP_COUNT。多い順に並べた、値と回数の組の配列。要素の数は、指定した個数以下。どの値が入り、回数がいくつかは、近似である。 -/
 def approxTopCount (t : SqlType) : OpenAgg where
@@ -349,7 +349,7 @@ theorem approxTopCount_ok (t : SqlType) : (approxTopCount t).Ok where
   ret h := sig_ret h
   fails _ _ hx := errUnless_kind (.inr rfl) hx
   perm hp h := errUnless_nil.2 (numbersAt_perm hp (errUnless_nil.1 h))
-  sample _ _ _ _ := ⟨⟨by decide, trivial⟩, by simp [approxTopCount, ranked, ascending]⟩
+  sample _ _ _ _ := ⟨⟨by decide, trivial⟩, by simp [approxTopCount, ranked, inOrder]⟩
 
 def weightsOf (rows : List Row) : List Datum := rows.filterMap fun r => (r[1]?).getD none
 

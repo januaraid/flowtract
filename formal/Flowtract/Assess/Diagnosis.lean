@@ -79,7 +79,7 @@ end Class
 def Feature.cls : Feature → Class
   | .matter m =>
     match m with
-    | .nodeKind | .incrementalUpdate | .updateMethod | .artifact | .unknownType | .conversion
+    | .nodeKind | .incrementalUpdate | .surroundingSql | .updateMethod | .artifact | .unknownType | .conversion
     | .viewOverTable | .declaration | .externalTableColumns | .spelling | .constantForm
     | .typeOperation | .outputColumn | .nesting => .unsupported
     | .missingContract | .contractMismatch => .additionalDefinition
@@ -679,14 +679,14 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
 
 /-- 意味: 成果物の記載だけから分かる、ノードの妨げ。読み取りが「対応範囲の外」とする理由
 （`RawNode.unsupported`）のすべて、足りないコンパイル結果、変換に製品の経路が無い増分更新、SQL の
-無いこと。 -/
+無いこと、クエリの前後に送る SQL。 -/
 def artifactObstacles (n : RawNode) : List Obstacle :=
   (if Adapter.missingResultKind n.kind then
     [⟨.matter .missingCompileResult, none, .artifact, Adapter.kindName n.kind⟩]
    else n.unsupported.map fun f => ⟨Feature.ofSetting f.1, none, .artifact, f.1 ++ ": " ++ f.2⟩) ++
   (match Translate.checkKinds "" [n] with
    | .ok _ => []
-   | .error s => [{ ofStop none s with feature := .matter .incrementalUpdate, basis := .artifact }]) ++
+   | .error s => [{ ofStop none s with feature := .matter (if n.incremental.isSome then .incrementalUpdate else .surroundingSql), basis := .artifact }]) ++
   (if n.compiledSql.isNone && Adapter.supportedNodeKind n.kind then
     [⟨.matter .missingSql, none, .artifact, "the artifact has no compiled SQL for this node"⟩] else [])
 

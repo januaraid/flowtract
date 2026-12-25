@@ -60,6 +60,15 @@ def plainWords : List (String × String) :=
     ("GoogleSQL:$in", "IN"),
     ("GoogleSQL:$in_array", "IN UNNEST"),
     ("GoogleSQL:$like", "LIKE"),
+    ("GoogleSQL:$like_any", "LIKE ANY"),
+    ("GoogleSQL:$like_all", "LIKE ALL"),
+    ("GoogleSQL:$not_like_any", "NOT LIKE ANY"),
+    ("GoogleSQL:$not_like_all", "NOT LIKE ALL"),
+    ("GoogleSQL:$like_any_array", "LIKE ANY UNNEST"),
+    ("GoogleSQL:$like_all_array", "LIKE ALL UNNEST"),
+    ("GoogleSQL:$not_like_any_array", "NOT LIKE ANY UNNEST"),
+    ("GoogleSQL:$not_like_all_array", "NOT LIKE ALL UNNEST"),
+    ("GoogleSQL:$concat_op", "||"),
     ("GoogleSQL:$case_no_value", "CASE"),
     ("GoogleSQL:$case_with_value", "CASE"),
     ("GoogleSQL:$is_true", "IS TRUE"),
@@ -69,7 +78,19 @@ def plainWords : List (String × String) :=
     ("GoogleSQL:$extract", "EXTRACT"),
     ("GoogleSQL:$count_star", "COUNT(*)"),
     ("GoogleSQL:$array_at_offset", "[OFFSET(…)]"),
-    ("GoogleSQL:$safe_array_at_offset", "[SAFE_OFFSET(…)]") ]
+    ("GoogleSQL:$safe_array_at_offset", "[SAFE_OFFSET(…)]"),
+    ("GoogleSQL:$subscript", "json[…]"),
+    ("GoogleSQL:$is_distinct_from", "IS DISTINCT FROM"),
+    ("GoogleSQL:$is_not_distinct_from", "IS NOT DISTINCT FROM"),
+    ("GoogleSQL:$array_at_ordinal", "[ORDINAL(…)]"),
+    ("GoogleSQL:$safe_array_at_ordinal", "[SAFE_ORDINAL(…)]"),
+    ("GoogleSQL:$make_array", "[…] (the array constructor)"),
+    ("GoogleSQL:$bitwise_not", "~"),
+    ("GoogleSQL:$bitwise_and", "&"),
+    ("GoogleSQL:$bitwise_or", "|"),
+    ("GoogleSQL:$bitwise_xor", "^"),
+    ("GoogleSQL:$bitwise_left_shift", "<<"),
+    ("GoogleSQL:$bitwise_right_shift", ">>") ]
 
 /-- 意味: 関数の、SQL での書き方。表に言葉があればそれ、無ければ、接頭辞の無い名前を大文字にしたもの（`GoogleSQL:safe_divide` は
 `SAFE_DIVIDE`）。 -/

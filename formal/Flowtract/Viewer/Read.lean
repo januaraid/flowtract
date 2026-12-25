@@ -50,7 +50,7 @@ def fieldRows (R : Reading) : List Json := J.l (J.get R.raw "fields") "rows"
 
 /-- The lines that only identify what the proposition is about; the generator says which. -/
 def technical (R : Reading) : List Nat :=
-  (R.fieldRows.filter fun r => ["identification", "columnTypes", "scope", "noAbsence"].contains (J.ats r 4)).flatMap fun r =>
+  (R.fieldRows.filter fun r => ["identification", "columnTypes", "scope"].contains (J.ats r 4)).flatMap fun r =>
     let a := J.nat (J.at' r 2); (List.range (J.nat (J.at' r 3) + 1 - a)).map (a + ·)
 
 end Reading
