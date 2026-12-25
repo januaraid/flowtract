@@ -5049,7 +5049,7 @@ theorem hooks_kept (ctx : Context) (inc fr : Option Json) (e : Json) (h : (entry
       simp only [this]
     simp only [settingProblems, List.append_eq_nil_iff] at hp
     rw [hd.2]
-    exact ⟨_, [.main], _, by cases path <;> rfl, rfl, hookSql_sent hp.1.1.1.1.1.1.1.1.1, hookSql_sent hp.1.1.1.1.1.1.1.1.2⟩
+    exact ⟨_, [.main], _, by cases path <;> rfl, rfl, hookSql_sent (by simp only [hp]), hookSql_sent (by simp only [hp])⟩
   · rename_i hs
     rw [ite_eq_right hs]
     have hp : settingProblems ctx e = [] := Classical.byContradiction fun hn => unwritable_setting_unsupported ctx inc fr e (.inl hn) h
@@ -5061,7 +5061,7 @@ theorem hooks_kept (ctx : Context) (inc fr : Option Json) (e : Json) (h : (entry
     simp only [settingProblems, List.append_eq_nil_iff] at hp
     obtain ⟨job, h1, h2⟩ := (sends_written ctx fr e).1 path
     rw [hr]
-    exact ⟨_, job, _, h2, h1, hookSql_sent hp.1.1.1.1.1.1.1.1.1, hookSql_sent hp.1.1.1.1.1.1.1.1.2⟩
+    exact ⟨_, job, _, h2, h1, hookSql_sent (by simp only [hp]), hookSql_sent (by simp only [hp])⟩
 
 private theorem near_mem {es : List (String × Json)} {leaf group : String} {e : Json} {t : HookTable}
     (h : t ∈ ((es.filterMap fun kv => hookTable leaf group kv.2).filter fun x => (dependsOn e).contains x.1).map (·.2)) :
