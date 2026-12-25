@@ -118,7 +118,7 @@ nothing and prints no steps; the ones here hold all the same.
   value the documentation leaves open (`builtins`; with the `node`, if the value can differ from node to node: `docs/verify-guide.md` 5.1).
 - **Texts of your project that a tool writes into its statements as they stand** (conditions, keys, options, types and constraints of a contract, those who
   get a grant) are refused (4) if they could end the place they stand in: an open bracket, quotation or comment, a bracket too many, or a `;`. Where the text is not part of the
-  model, only the forms listed in `docs/settings.md` are accepted. «texts of dbt functions in JavaScript or Python and of aggregate functions: not checked yet»
+  model, only the forms listed in `docs/settings.md` are accepted. The same holds for the texts of dbt functions, types of seeds and names. «ground: what dbt sends a second time»
 - **Rounding, partitioning, clustering:** a rounding mode written for a column or its table is followed, and you are asked about the
   dataset only where none is written. A table whose output has no column for its `PARTITION BY` or `CLUSTER BY`, or one of a type these
   do not take, is refused (4), also for dbt. New to confirm: a dataset in which the pipeline creates a table with STRING columns has no
