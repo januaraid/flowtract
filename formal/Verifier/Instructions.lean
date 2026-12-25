@@ -320,9 +320,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
           "  refine " ++ goalLemma ++ " fun E db hE _ _ ha => ?_\n" ++
           "  -- the input tables exist, and their rows have the declared types\n" ++
           String.join (tables.map fun (t, k) =>
-            "  obtain ⟨rows" ++ k ++ ", hdb" ++ k ++ ", hrows" ++ k ++ "⟩ := inputsConform_iff.1 ha.1 _ (List.getElem_mem (l := " ++ ns ++ ".model.inputs) (n := " ++ toString (k.toNat! - 1) ++ ") (by decide))\n" ++
+            "  obtain ⟨rows" ++ k ++ ", hdb" ++ k ++ ", hrows" ++ k ++ "⟩ := inputsConform_iff.1 ha.1.1 _ (List.getElem_mem (l := " ++ ns ++ ".model.inputs) (n := " ++ toString (k.toNat! - 1) ++ ") (by decide))\n" ++
             "  replace hdb" ++ k ++ " : db \"" ++ t.table ++ "\" = some rows" ++ k ++ " := hdb" ++ k ++ "\n") ++
-          (if firstStated.isEmpty then "" else "  -- an assumption: `(ha.2 _ (by simp)).2`, about `restrictTo … db`; `simpa [restrictTo, <the assumption>]` opens it\n") ++
+          (if firstStated.isEmpty then "" else "  -- an assumption: `(ha.1.2 _ (by simp)).2`, about `restrictTo … db`; `simpa [restrictTo, <the assumption>]` opens it\n") ++
           String.join (plans.zipIdx.map fun (n, k) =>
             let k := toString (k + 1)
             "  -- " ++ inComment n.1 ++ "\n" ++

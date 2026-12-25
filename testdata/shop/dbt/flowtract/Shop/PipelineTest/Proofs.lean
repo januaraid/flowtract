@@ -25,7 +25,7 @@ theorem both : Closure.Goal (Shop.PipelineTest.Goals.model.decls []) Shop.Pipeli
     Shop.PipelineTest.Goals.model.nodes Shop.PipelineTest.Goals.model.target
     (assumeOf Shop.PipelineTest.Goals.model []) (postOf Shop.PipelineTest.rowsFromOrders) := by
   refine Closure.Goal.tables fun E db _ _ _ ha => ?_
-  obtain ⟨rows, hdb, hrows⟩ := inputsConform_iff.1 ha.1 _ (List.mem_singleton.2 rfl)
+  obtain ⟨rows, hdb, hrows⟩ := inputsConform_iff.1 ha.1.1 _ (List.mem_singleton.2 rfl)
   replace hdb : db "flowtract-fixture.raw.orders" = some rows := hdb
   refine Closure.Steps.table plan fun ch => ?_
   refine ⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩,
