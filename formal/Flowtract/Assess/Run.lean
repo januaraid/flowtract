@@ -14,7 +14,7 @@ What the executable runs, in the order in which it runs it:
    ends the run (3); nodes with a defect are set apart and reported (`Flowtract.Assess.Defects`);
 3. `Session`: the requests for the analyzer, round by round, and the diagnosis of every node
    (`Flowtract.Assess.Diagnosis`);
-4. `result`: the diagnosis of every target. The verdict "within the technical range" is given
+4. `result`: the diagnosis of every target. The verdict "within the range" is given
    only if the conversion of `translate` delivers for this very target, on the answers the diagnosis
    was made from (`inRange_translates`).
 
@@ -417,7 +417,7 @@ def judgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Convert
 
 /-- 題名: 対象が「範囲内」と診断されたなら、`translate` はその対象の変換を渡す
 
-**"Within the technical range" is the conversion of the product.** If the diagnosis of a target
+**"Within the range" is the conversion of the product.** If the diagnosis of a target
 says so, the conversion delivers for the hand-over of this target with the answers of this run,
 and it asked the analyzer exactly what the diagnosis asked. Where no node of the artifact has a
 defect, that conversion is `Translate.step` — the function behind `flowtract translate`, and the

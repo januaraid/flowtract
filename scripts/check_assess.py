@@ -301,7 +301,7 @@ def main(argv):
         middle, blocked = at(upstream["target"]), listing[at(behind)]
         print(f"  in the middle: {listing[middle].strip()}\n  behind a refused table: {blocked.strip()}")
         check("not unconditional: see below" in listing[middle] and listing[middle + 1].strip().startswith(contract), "a table in the middle: the list of the nodes does not say what it rests on")
-        check("no obstacle of its own" in blocked and "unsupported feature" in blocked and full(refused) in blocked and "within the technical range" not in blocked, "a table behind a refused one: its line")
+        check("no obstacle of its own" in blocked and "unsupported feature" in blocked and full(refused) in blocked and "within the range" not in blocked, "a table behind a refused one: its line")
 
     print("== planted texts, several obstacles")
     compiled = json.loads((real / "dataform" / "compile.json").read_text(encoding="utf-8"))
