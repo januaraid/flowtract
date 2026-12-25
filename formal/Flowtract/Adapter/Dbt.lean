@@ -540,7 +540,8 @@ def configFields (k : NodeKind) : List Field :=
       why := "labels attached to the table and the job" },
     { key := "labels_from_meta", cls := .noEffect
       why := "labels attached to the table" },
-    { key := "resource_tags", cls := .noEffect
+    { key := "resource_tags", cls := .premise [.null, .obj []]
+        "Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables."
       why := "tags attached to the table" },
     { key := "reservation", cls := .noEffect
       why := "the slots the job uses; that the job can start is an outside premise of every run" },

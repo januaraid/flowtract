@@ -1,5 +1,6 @@
 import Flowtract.Verify.DataText
 import Flowtract.Effects
+import Flowtract.GoogleSql.Tree.Script.Passed
 
 /-!
 # Flowtract.Verify.Render — what `verify` and `instruct` print and write
@@ -293,7 +294,7 @@ def counterexampleHeadline (s : Summary) : String :=
 
 意味: 正常実行の保証が何であるかを 1 文で述べたもの。その結果を報告するところに必ず添える。 -/
 def runScope : String :=
-  "Normal execution is a requirement Flowtract adds to every requirement system (the author neither writes it nor can remove it): on every input that satisfies the declared schemas (every row has exactly the columns of the value model, in each a value of the declared type or NULL, no NULL where the declaration says REQUIRED, no NULL array and no array with a NULL element; that the real tables have the declared schema is an outside premise) and all the assumptions the requirement system states (where a table of the pipeline keeps its content between runs: whether it is absent before the run or holds any rows of the columns the SQL gives it, as long as they satisfy these assumptions), and for every answer of external processing that the contracts permit, no run of the formal model of the pipeline can meet a run-time error, and so every run succeeds. A failure that a contract permits counts as an error. Where the SQL counts rows or measures lengths, that these numbers fit INT64 is a premise that Flowtract states (see the outside premises). A verification is established only with its proof. It is a statement about the formal model: quotas, other resource limits, permissions and failures of the framework or of the job are outside it, and so is a stop because an assertion of the pipeline failed."
+  "Normal execution is a requirement Flowtract adds to every requirement system (the author neither writes it nor can remove it): on every input that satisfies the declared schemas (every row has exactly the columns of the value model, in each a value of the declared type or NULL, no NULL where the declaration says REQUIRED, no NULL array and no array with a NULL element; that the real tables have the declared schema is an outside premise) and all the assumptions the requirement system states (where a table of the pipeline keeps its content between runs: whether it is absent before the run or holds any rows of the columns the SQL gives it, as long as they satisfy these assumptions), and for every answer of external processing that the contracts permit, no run of the formal model of the pipeline can meet a run-time error, and so every run succeeds. A failure that a contract permits counts as an error. Where the SQL counts rows or measures lengths, that these numbers fit INT64 is a premise that Flowtract states (see the outside premises). A verification is established only with its proof. It is a statement about the formal model: quotas, other resource limits, permissions and failures of the framework or of the job are outside it, and so is a stop because an assertion of the pipeline failed. So is the success of the statements that Flowtract passes over, because they change neither rows nor columns and no later statement depends on them (GRANT and the setting of descriptions, for example): they are listed with this result, and if one fails, the statements after it do not run."
 
 /-- What stays to be done when normal execution is not proved. -/
 def runUnprovedText : String :=
@@ -1047,6 +1048,14 @@ def obligationJson (i : Input) (row : ObligationRow) : Json :=
 def runAssumptionsText : String :=
   "Normal execution is stated under ALL the assumptions the requirement system states: the common assumptions and the individual assumptions of every proposition, together. An assumption that only normal execution needs (a bound that excludes an overflow, for example) is written as a common assumption. The satisfiability witness of normal execution is for this whole set: assumptions that cannot hold together establish nothing."
 
+/-- **The statements that are passed over**, each with its node: their success is no part of normal execution.
+
+意味: 読み飛ばした文の一覧。ノードと、文の種類と対象を述べる文との組。正常実行の結果は、これらの文の成功を含まない。 -/
+def passedStatements (i : Input) : List (String × String) := i.translation.statementPremises.filter fun p => GoogleSql.Tree.isPassed p.2
+
+/-- 意味: 読み飛ばした文 1 つの JSON。 -/
+def passedJson (p : String × String) : Json := .obj [("table", .str p.1), ("text", .str p.2)]
+
 /-- **The result of normal execution in the report**, apart from the propositions of the
 author: what it is, its goal, the assumptions it is stated under (all the assumptions the
 requirement system states), the result with its reasons, the assumptions the accepted
@@ -1063,6 +1072,7 @@ def normalExecutionJson (i : Input) (row : ObligationRow) : Json :=
     ("requirementTitle", .str runTitle),
     ("conditionLabel", .str runConditionLabel),
     ("text", .str runScope),
+    ("passedOver", .arr ((passedStatements i).map passedJson)),
     ("goal", .str (i.goalLean (.run (runStated i.system)))),
     ("statedAssumptions", .arr (row.assumptions.map refJson)),
     ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),
@@ -1953,6 +1963,7 @@ def runLines (i : Input) (row : ObligationRow) : List String :=
    "      stated assumptions (all): common: " ++ namesText i.system.commonAssumptions ++
       "; individual (of every proposition): " ++ namesText i.system.runAssumptions,
    "      " ++ runAssumptionsText] ++
+  (passedStatements i).map (fun p => "      not covered: " ++ p.1 ++ ": " ++ p.2) ++
   coverageLines row.coverage ++
   (match row.result with
     | .proved => []
