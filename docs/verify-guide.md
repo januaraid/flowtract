@@ -315,10 +315,12 @@ theorem equal {E : RunWorld} (hE : E.Conforms (model.decls contracts).contracts)
 | 外すもの | 証明できなくなること |
 |---|---|
 | `same` | 要件 `gradesAgree`。2 回の呼び出しが、違う値を返しうる |
-| `.run` を `.statement` に弱める | 要件 `gradesAgree`。2 つの値は、別々の文が計算する |
+| `.run` を `.statement` に弱める | 要件 `gradesAgree`。2 つの値は、別々のテーブルを作る文が計算する |
 | `fails` | 正常実行。どの呼び出しも失敗しうる |
 
-契約には、値が NULL でないとは書いていない。だから、「`grade` は NULL でない」という要件は、証明できない。関数の定義を読んで確かめたなら、`allows := Clause.eachRow fun r => Clause.notNull 0 r` を加える。
+どの行でも、反例を書いて確認できる。契約が許す答えを反例の `answers` に書くと、`verify` は反例を報告し、1 で終わる（反例の書き方は 5.1 節）。
+
+契約には、値が NULL でないとは書いていない。だから、「`grade` は NULL でない」という要件は、証明できない（これも反例になる）。関数の定義を読んで確かめたなら、`allows := Clause.eachRow fun r => Clause.notNull 0 r` を加える。
 証明まで揃った例は `testdata/shop/contracts/flowtract/Contracts/ChurnScores/`、関数の形ごとの契約の例は `Contracts/Examples.lean` にある。
 
 **組み込み関数の値で、文書が定めていないもの。** 契約の要らない組み込み関数にも、値の一部しか分からないものがある（ASCII でない文字列の `UPPER`、FLOAT64 を書いた文字列など）。Flowtract は、分かっていることだけを使い、残りは、どの値もありうるとして扱う。
@@ -327,7 +329,7 @@ theorem equal {E : RunWorld} (hE : E.Conforms (model.decls contracts).contracts)
 | 結果が依るもの | 例 | 同じ引数なら同じ値と言える範囲 |
 |---|---|---|
 | 引数だけ | `UPPER`、`REGEXP_EXTRACT` | 1 回の実行の全体と、その後にビューを読むとき |
-| 実行の時点、利用者、鍵、タイムゾーンの規則 | 年を省いた `CAST(… AS DATE FORMAT …)`、`SESSION_USER`、`DATE(ts, 'America/New_York')` | 1 つのノードの中 |
+| 実行の時点、利用者、鍵、タイムゾーンの規則 | 年を省いた `CAST(… AS DATE FORMAT …)`、`SESSION_USER`、時計の進み方を製品が述べていない年の `DATE(ts, 'America/New_York')`（3.6 節） | 1 つのノードの中 |
 | 桁や書き方を文書が定めていない計算 | `EXP`、`ST_ASTEXT`、FLOAT64、GEOGRAPHY、小数や 19 桁以上の数を含む JSON を文字列にする `TO_JSON_STRING` と `FORMAT` | 1 つのノードの中 |
 
 同じ式を 2 つのテーブルで計算し、値が等しいことに頼る要件は、上の表の下の 2 行の関数では証明できない。1 度だけ計算して保存し、次のテーブルでは保存した列を読む。
@@ -441,7 +443,37 @@ def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 28 ≤ d ∧ d ≤ 
 
 ### 3.6 タイムゾーン
 
-<!-- time zones: written with that part of the product -->
+TIMESTAMP の値は 1 つの瞬間であり、それが何日かは、時間帯によって変わる。「注文の日」がどの時間帯の日かは要件の一部なので、要件と SQL の両方に書く。
+
+| SQL の書き方 | 時間帯 | 加わる前提 |
+|---|---|---|
+| `DATE(ts, 'Asia/Tokyo')`、`CURRENT_DATE('Asia/Tokyo')`、`TIMESTAMP '2026-01-01 00:00:00+09:00'` | 書いた時間帯 | 無し |
+| 同じスクリプトの前の方に `SET @@time_zone = 'Asia/Tokyo'` があり、文には書いていない | `SET` の時間帯 | 無し |
+| どちらも無い `DATE(ts)`、`CURRENT_DATE()`、`CAST(ts AS STRING)` | BigQuery の既定の UTC | プロジェクト、組織、ジョブが、別の既定を設定していないこと。対象がビューなら、ビューを読む側もそうであること |
+| DATETIME を文字列で書くか、文字列から変換する（`DATETIME '2026-01-01 09:00:00'`、`PARSE_DATETIME`） | 書いた日時のまま | プロジェクトと組織が、別の既定を設定していないこと。公式文書が、既定の設定に影響される書き方として挙げているため |
+| 時間帯の要らない計算（TIMESTAMP の比較、`TIMESTAMP_ADD`、`TIMESTAMP_DIFF` など） | ― | 無し |
+
+- **上の 3 行目の前提を無くすには、時間帯を SQL に書く。** ビューでも同じである。別の既定を設定しているプロジェクトでは、必ず書く。書かなければ、前提が成り立たず、検証の結果を使えない。
+- UTC からの時差（`+09:00`）、`UTC`、`Asia/Tokyo` では、これから先の年も含めて値が決まる（`Asia/Tokyo` は、1888 年より前と、日本に夏時間のあった 1948 年から 1951 年の大部分を除く）。
+- 夏時間のある時間帯（`America/New_York` など）で値が決まるのは、製品が時計の進み方を述べている年までである（遅くとも 2026 年。`docs/translate-guide.md` の「時間帯について」）。規則は、国が変えることがある。
+  それより後の日付については、UTC の日付と 1 日より多くは違わないことと、1 つのノードの中では同じ瞬間が同じ日付になることだけを使える。日付そのものを述べる要件は、証明できない。
+
+要件の文では、`Value.timestamp` は 1970-01-01 00:00:00 UTC からのマイクロ秒、`Value.date` は 1970-01-01 からの日数である。日本の日付は、9 時間を足してから 1 日のマイクロ秒で割ると求まる。
+
+```lean
+/-- 意味: 時刻 `t` の、日本での日付。 -/
+def tokyoDay (t : Int) : Int := (t + 32400000000) / 86400000000
+
+/-- 題名: 注文の日は、注文の時刻の日本での日付である -/
+def orderDayIsTokyoDay : ReqDef :=
+  { target := "my-project.mart.order_days"
+    columns := [⟨"ordered_at", .timestamp⟩, ⟨"order_day", .date⟩]
+    post := fun _ output => ∀ row ∈ output, ∀ t : Int,
+      row[0]? = some (some (.timestamp t)) → row[1]? = some (some (.date (tokyoDay t))) }
+```
+
+- SQL の `DATE(ts, 'Asia/Tokyo')` がこの値になることは、定理 `Flowtract.GoogleSql.Core.TimeFact.dateAt_tokyo` が述べる。1952 年からの時刻について使えるので、古い時刻がありうるなら、入力についての前提か SQL の条件で除く。
+- 実行の日を日本の日付で述べるには、`tokyoDay RunMoment.now` と書く。`RunMoment.today` は UTC の日付であり、日本の 0 時から 9 時までは前の日を指す。
 
 ## 4. 証明目標と作業パッケージを作る（手順 5）
 
