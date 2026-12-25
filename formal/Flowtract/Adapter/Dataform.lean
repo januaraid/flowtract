@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Policy
+import Flowtract.Adapter.Refused
 
 /-!
 # Flowtract.Adapter.Dataform — reading the compile result of Dataform
@@ -717,7 +718,7 @@ def policyProblems (t : Json) : List (String × String) :=
 /-- 意味: マテリアライズドビューに書かれた設定のうち、マテリアライズドビューには無いオプションとして送られ、文を失敗させるもの。 -/
 def materializedProblems (t : Json) : List (String × String) :=
   if kindOf t = .materializedView ∧ partitioned t ∧ ((bigqueryOf t).get? "requirePartitionFilter").bind Json.bool? = some true then
-    [("bigquery.requirePartitionFilter is no option of a materialized view: the statement fails", "true")]
+    [Never.materializedFilter.on "true"]
   else []
 
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/

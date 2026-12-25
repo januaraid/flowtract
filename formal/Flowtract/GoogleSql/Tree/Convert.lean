@@ -570,6 +570,9 @@ def winsConv (D : Decls) (o : Outer) : List (List (Col × Bool) × List OrderIte
   | [], [], cur, q => .ok (cur, q)
   | _, _, _, _ => bad "window functions" "lengths differ"
 
+/-- 意味: 変換が読む集合演算を述べた文。 -/
+def setOperationsRead : String := "UNION ALL, UNION DISTINCT, INTERSECT DISTINCT and EXCEPT DISTINCT, of columns with value semantics"
+
 /-- The union of the inputs, in their order. -/
 def unionAll : List Rel → V Rel
   | [] => bad "ResolvedSetOperationScan" "no input"
@@ -818,7 +821,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let q ← unionAll (← Inputs.conv D W o is)
     if kind = "UNION_ALL" then checked D o ⟨q, h.cols⟩
     else if kind = "UNION_DISTINCT" then checked D o ⟨.distinct q, h.cols⟩
-    else refuse (.value "ResolvedSetOperationScan" "op_type" kind "UNION ALL, UNION DISTINCT, INTERSECT DISTINCT and EXCEPT DISTINCT, of columns with value semantics")
+    else refuse (.value "ResolvedSetOperationScan" "op_type" kind setOperationsRead)
   | .array h input arrays elems off on outer => do
     let q ← Input.conv D W o input
     match arrays, elems with

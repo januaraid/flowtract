@@ -1,5 +1,6 @@
 import Flowtract.Words
 import Flowtract.Words.EngineArtifact
+import Flowtract.Assess.Refused
 import Flowtract.Assess.Render
 import Flowtract.Effects
 
@@ -265,12 +266,29 @@ reading_noun asStop : "変換が渡されない終わり方"
 reading_phrase asStopped (o : Cli.Outcome) (t : String) : "{o}を結果とする終了（述べる文は{t}）" := Translate.Stop.stopped o t
 reading_phrase asUnsupportedArtifact (l : List (String × String × String)) : "成果物にある、対応範囲外のもの{l}" := Cli.UnsupportedError.artifact l
 reading_phrase asExchanges (d : Translate.Delivered) : "{d}が記録した、解析器とのやりとりの識別の一覧" := d.exchanges
-reading_noun asRefusal : "解析の答えを読めない理由" := GoogleSql.Tree.ReadRefusal
+reading_noun asNotAccepted : "解析の答えを読めない理由" := GoogleSql.Tree.ReadRefusal
 reading_phrase asDescribe (r : GoogleSql.Tree.ReadRefusal) : "{r}を述べた文" := r.describe
 reading_phrase asWalkReasons (D : GoogleSql.Tree.Decls) (s : String) (m : Proto.Msg) :
   "解析の答え{m}について、読み取りと変換が断る理由の一覧（SQL は{s}、宣言は{D}）" := Walk.reasons D s m
 reading_phrase asOutputFaults (D : GoogleSql.Tree.Decls) (s : String) (m : Proto.Msg) :
   "解析の答え{m}について、出力の列の名前と型を断る文の一覧（SQL は{s}、宣言は{D}）" := Walk.outputFaults D s m
 reading_names Flowtract.Assess.Walk.understood_listed : "D" => "変換の宣言", "node" => "ノードの名前", "sql" => "SQLの文", "m" => "解析器の答えの木", "l" => "断る理由の一覧", "msg" => "断る文", "x" => "理由"
+reading_noun asNever : "受け付けられない設定の規則"
+  note "Flowtract の対応範囲によらず、BigQuery かツールが受け付けない設定。断る理由、当てはまるノードの種別、受け付けない相手、根拠を持つ。" := Adapter.Never
+reading_phrase asNevers : "受け付けられない設定の規則の一覧" := Adapter.nevers
+reading_phrase asNeverReason (r : Adapter.Never) : "{r}の理由の名前" := r.reason
+reading_phrase asNeverKinds (r : Adapter.Never) : "{r}が当てはまるノードの種別の一覧（空なら、すべて）" := r.kinds
+reading_phrase asNeverOn (r : Adapter.Never) (v : String) : "{r}が、書かれた値{v}について断る理由" := r.on v
+reading_phrase asMissingKind (k : Dependency.NodeKind) : "種別{k}が、必要なコンパイル結果が無いことを表すかどうか" := Adapter.missingResultKind k
+reading_phrase asKindText (k : Dependency.NodeKind) : "種別{k}の名前" := Adapter.kindName k
+reading_phrase asArtifactObstacles (n : Adapter.RawNode) : "成果物の記載だけから分かる、{n}の妨げの一覧" := artifactObstacles n
+reading_noun asWhoRefuses : "受け付けない相手と根拠" := Refusal
+reading_phrase asWhoRefusesOf (k : String) (o : Obstacle) : "種別{k}のノードの{o}について示す、受け付けない相手と根拠" := refusal? k o
+reading_noun asBasis : "妨げの根拠" := Basis
+reading_phrase asObstacleBasis (o : Obstacle) : "{o}の根拠" := o.basis
+reading_phrase asBasisArtifact : "成果物の記載" := Basis.artifact
+reading_phrase asBasisAnalysis : "解析の結果" := Basis.analysis
+reading_names Flowtract.Assess.refused_marked : "n" => "ノード", "r" => "規則", "value" => "書かれた値", "o" => "妨げ"
+reading_names Flowtract.Assess.refusal_grounded : "kind" => "ノードの種別", "o" => "妨げ"
 
 end Flowtract.Words

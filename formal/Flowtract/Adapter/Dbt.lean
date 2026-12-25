@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Policy
+import Flowtract.Adapter.Refused
 
 /-!
 # Flowtract.Adapter.Dbt — reading the compile results of dbt
@@ -1254,7 +1255,7 @@ def listProblems (e : Json) : List (String × String) :=
         | none | some .null => none
         | some v => if isStrs v then none else some ("not a list of texts: config." ++ k, v.render)) ++
     if (listOf "merge_update_columns" e).isEmpty || (listOf "merge_exclude_columns" e).isEmpty then [] else
-      [("merge_update_columns together with merge_exclude_columns", "dbt fails")]
+      [Never.mergeColumns.on "dbt fails"]
 
 /-- 意味: `cluster_by` の列（文字列一つなら、それだけの一覧）。 -/
 def clusterOf (e : Json) : List String :=
@@ -1299,15 +1300,15 @@ def clauseProblems (e : Json) : List (String × String) :=
   (match (configOf e).get? "cluster_by" with
     | none | some .null | some (.str _) => []
     | some v => if (clusterOf e).isEmpty then
-        [("config.cluster_by is not a list with at least one column name: dbt writes a clause that BigQuery rejects", v.render)] else []) ++
+        [Never.clusterEmpty.on v.render] else []) ++
   (match (configOf e).get? "partition_by" with
     | none | some .null => []
-    | some v => if unset v then [("config.partition_by is empty: dbt fails", v.render)] else []) ++
+    | some v => if unset v then [Never.partitionEmpty.on v.render] else []) ++
   match partitionOf e with
   | none => []
   | some p =>
     (if p.dataType == "date" && p.granularity == "hour" then
-      [("config.partition_by: a column of type date cannot be partitioned by hour", Json.quote p.field)] else []) ++
+      [Never.dateByHour.on (Json.quote p.field)] else []) ++
     (if (clauseColumns p.field).any (·.length == 1) then [] else
       [("config.partition_by.field is not the name of one column", Json.quote p.field)]) ++
     (if p.dataType == "int64" || ["hour", "day", "month", "year"].contains p.granularity then [] else
@@ -1838,7 +1839,7 @@ def batchProblems (ctx : Context) (e : Json) : List (String × String) :=
   (if ["hour", "day", "month", "year"].contains (batchSize e) then [] else
     [("config.batch_size of a microbatch model is none of hour, day, month and year", Json.quote (batchSize e))]) ++
   (if ((configOf e).get? "partition_by").bind (·.getStr? "granularity") == some (batchSize e) then [] else
-    [("config.partition_by.granularity of a microbatch model is not written or is not its batch_size: dbt stops", Json.quote (batchSize e))]) ++
+    [Never.batchGranularity.on (Json.quote (batchSize e))]) ++
   (if (hooksOf "pre-hook" e ++ hooksOf "post-hook" e).any hookRuns then
     [("hook of a microbatch model", "dbt sends it only before the first or after the last batch of a run, and the artifact does not say which batches a run has")] else []) ++
   (if (headerOf e).isSome then

@@ -125,6 +125,7 @@ import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.DbtVersion
 import Flowtract.Adapter.Read
 import Flowtract.Adapter.DbtMacros
+import Flowtract.Adapter.Refused
 import Flowtract.Effects
 import Flowtract.Proto.Wire
 import Flowtract.Proto.Descriptor
@@ -247,6 +248,7 @@ import Flowtract.Reading.Term
 import Flowtract.Assess.Overview
 import Flowtract.Assess.Render
 import Flowtract.Assess.Collect
+import Flowtract.Assess.Refused
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review
