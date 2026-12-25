@@ -87,7 +87,7 @@ file disagrees with them, they win.
   `flowtract import-bq-schema <Constant> < metadata.json` (the whole table resource, not the column
   list of `bq show --schema`; with the constant `<Module>.inputs` the output can replace the
   `Inputs.lean` of `flowtract init`), or put the output into another module of the project, name the constant under `schemas` in `[catalog]`, delete the metadata file. Never
-  transcribe a schema by hand.
+  transcribe a schema by hand, except for a table both forms are refused for (the message says so), and then have the user check it.
 - **Declare contracts of external functions and models** (`ML.PREDICT`, `ML.GENERATE_TEXT`, a user-defined
   function, …): only when the SQL calls processing that Flowtract gives no meaning. Write what its
   documentation says, by the rule `contractSaysWhatIsKnown` (`describe` prints it), and name the list under
