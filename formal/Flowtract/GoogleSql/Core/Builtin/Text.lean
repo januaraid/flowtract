@@ -659,9 +659,9 @@ end TextFact
 
 instance : Partly TextFact where
   entry := TextFact.entry
-  -- the letters are those of the Unicode Character Database, the patterns those of RE2; only `FORMAT` can write an approximate value
+  -- the letters are those of the Unicode Character Database, the patterns those of RE2; only `FORMAT` can write an approximate value; it writes a TIMESTAMP in UTC (`Tree.zoneGrounds`)
   rests
-    | .format => .when (Datum.anyHolds (·.isApprox)) [.engine] ++ .when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]
+    | .format => .when (Datum.anyHolds (·.isApprox)) [.engine]
     | _ => []
   code
     | .normalize f => [100, f.ctorIdx]
