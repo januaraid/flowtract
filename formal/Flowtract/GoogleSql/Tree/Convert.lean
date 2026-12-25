@@ -1064,7 +1064,7 @@ def Decls.env (D : Decls) : Env where
   type t := t.sql?.isSome || match t with
     | .enum _ _ => true  -- a part of a date; it is no value, and the conversion accepts it only as such
     | _ => false
-  spelling := ⟨fun n k => (D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling), D.model?⟩
+  spelling := ⟨fun n k => (scriptSpelling n).or ((D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling)), D.model?⟩
 
 /-- 意味: 書き直した文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。文の変換は `Stmt.conv`。 -/
 def Stmt.convPlain (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do

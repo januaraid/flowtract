@@ -43,6 +43,8 @@ inductive ReadRefusal where
   | constant (text : String)
   /-- A call whose name, or whose model, is not written as declared (`Tree.Named`). -/
   | spelled (name : String) (models : List String)
+  /-- A table whose name is not written as it is declared or made; `written` is none where the place of the name is not known (`Tree.Named`). -/
+  | written (written : Option String) (table : String)
   /-- A statement whose result can depend on the order of the output columns of a call, which its contract leaves open (`Tree.ByName`). -/
   | ordered (name : String)
   /-- A call of a function that has a meaning, in a form that has none. -/
@@ -90,6 +92,10 @@ def ReadRefusal.describe : ReadRefusal → String
       " or Asia/Tokyo at the end of a time from 1952 on, and no AT TIME ZONE; and the text must not hold a backslash inside backquotes"
   | .spelled n ms => "a call of " ++ n ++ (if ms = [] then "" else " with the model " ++ ", ".intercalate ms) ++
       " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted)"
+  | .written w t => (match w with
+      | some w => "the statement writes the table name " ++ w ++ ", and the table that is declared, or that the script makes, is " ++ t
+      | none => "the place where the statement writes the name of the table " ++ t ++ " is not known") ++
+      ": the name has to be written exactly so (BigQuery tells capital and small letters of dataset and table names apart; a comment or a backslash inside the name is not accepted)"
   | .ordered n => "the contract of " ++ n ++ " does not say where the new columns stand among those of its input (placement), and the result of the statement can depend on it:" ++
       " name the columns that are read from the result of the call (no SELECT *, no x.*, no query without SELECT, no pipe operator there, and no use of a whole row as one value)," ++
       " or state the place in the contract, if it was confirmed"
