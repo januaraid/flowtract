@@ -63,6 +63,15 @@ theorem Decls.Within.set {D D' : Decls} (h : D.Within D') (n : String) (cols : L
     · rename_i hm; simpa [hm] using h.tables m ts e
   contracts := h.contracts
 
+theorem Decls.Within.left {D D' : Decls} (h : D.Within D') (n : String) (d : Delivery) : (D.left n d).Within (D'.left n d) where
+  tables m ts e := by
+    simp only [Decls.left_tables] at e ⊢
+    split at e
+    · rename_i hm; simpa [hm] using e
+    · rename_i hm; simpa [hm] using h.tables m ts e
+  contracts f c e := by
+    unfold Decls.contract? at e ⊢; rw [Decls.left_contracts] at e ⊢; exact h.contracts f c e
+
 /-- 題名: 計画に付いた型は、宣言を増やしても変わらない -/
 theorem Rel.type_within {D D' : Decls} (h : D.Within D') : ∀ {q : Rel} {os ts : List SqlType}, q.type? D os = some ts → q.type? D' os = some ts
   | .scan n, _, _, ht => h.tables n _ ht
@@ -134,8 +143,8 @@ theorem Closure.typed_within : ∀ (nodes : Closure) {D D' : Decls} {vs : Views}
   | (n, .view q cols) :: rest, _, _, _, h, e => by
     simp only [Closure.typed, Bool.and_eq_true, decide_eq_true_eq] at e ⊢
     exact ⟨Rel.type_within h e.1, typed_within rest h e.2⟩
-  | (n, .table q cols) :: rest, _, _, _, h, e => by
+  | (n, .result q cols) :: rest, _, _, _, h, e => by
     simp only [Closure.typed, Bool.and_eq_true, decide_eq_true_eq] at e ⊢
-    exact ⟨Rel.type_within h e.1, typed_within rest (h.set n cols) e.2⟩
+    exact ⟨Rel.type_within h e.1, typed_within rest (h.left n cols) e.2⟩
 
 end Flowtract.GoogleSql.Core

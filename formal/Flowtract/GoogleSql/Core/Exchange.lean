@@ -52,10 +52,10 @@ theorem joinSteps_split (k : Nat) (x : Nat → Step) : joinSteps k x (fun i => x
     exact congrArg x (Nat.sub_add_cancel (Nat.le_of_not_lt h))
 
 section
-variable {E : RunWorld} {vs : Views} {n target : String} {q : Rel} {cols : List SqlType} {rest nodes : Closure} {st : Nat → Step} {db : Database}
+variable {E : RunWorld} {vs : Views} {n target : String} {q : Rel} {cols : Delivery} {rest nodes : Closure} {st : Nat → Step} {db : Database}
 
 theorem runNodes_ok (h : ((vs.plan q).answer cols (E.at n) db (st 0).choice n).ok = true) :
-    runNodes E vs ((n, .table q cols) :: rest) st db =
+    runNodes E vs ((n, .result q cols) :: rest) st db =
       ⟨(runNodes E vs rest (fun i => st (i + 1))
           (db.set n ((st 0).stored.run ((vs.plan q).answer cols (E.at n) db (st 0).choice n).rows))).db,
         (runNodes E vs rest (fun i => st (i + 1))
@@ -66,7 +66,7 @@ theorem runNodes_ok (h : ((vs.plan q).answer cols (E.at n) db (st 0).choice n).o
   simp only [runNodes, h, ↓reduceIte]
 
 theorem runNodes_bad (h : ((vs.plan q).answer cols (E.at n) db (st 0).choice n).ok = false) :
-    runNodes E vs ((n, .table q cols) :: rest) st db = ⟨db, false, ((vs.plan q).answer cols (E.at n) db (st 0).choice n).errs⟩ := by
+    runNodes E vs ((n, .result q cols) :: rest) st db = ⟨db, false, ((vs.plan q).answer cols (E.at n) db (st 0).choice n).errs⟩ := by
   simp only [runNodes, h, Bool.false_eq_true, ↓reduceIte]
 
 /-- **Two pipelines one after the other**, with the choices of each. -/
@@ -79,10 +79,10 @@ theorem runNodes_join : ∀ (a b : Closure) (vs : Views) (x y : Nat → Step) (d
     have ih := runNodes_join rest b ((n, vs.plan q) :: vs) (fun i => x (i + 1)) y db
     rw [← joinSteps_succ rest.length x y] at ih
     exact ih
-  | (n, .table q cols) :: rest, b, vs, x, y, db => by
+  | (n, .result q cols) :: rest, b, vs, x, y, db => by
     have h0 : joinSteps (rest.length + 1) x y 0 = x 0 := by simp [joinSteps]
-    change runNodes E vs ((n, .table q cols) :: (rest ++ b)) (joinSteps (rest.length + 1) x y) db =
-      State.andThen (runNodes E vs ((n, .table q cols) :: rest) x db) fun d => runNodes E (views vs rest) b y d
+    change runNodes E vs ((n, .result q cols) :: (rest ++ b)) (joinSteps (rest.length + 1) x y) db =
+      State.andThen (runNodes E vs ((n, .result q cols) :: rest) x db) fun d => runNodes E (views vs rest) b y d
     cases hok : ((vs.plan q).answer cols (E.at n) db (x 0).choice n).ok with
     | true =>
       have h1 : ((vs.plan q).answer cols (E.at n) db (joinSteps (rest.length + 1) x y 0).choice n).ok = true := by rw [h0]; exact hok
@@ -223,7 +223,7 @@ theorem closure_congr {p q : String → Branch} : ∀ {es : Stages}, (∀ m v, (
     rw [closure_cons, closure_cons, closure_congr (p := p) (q := q) (es := rest) fun k v hk => h k v (List.mem_cons_of_mem _ hk)]
     cases x with
     | update v => simp only [h m v List.mem_cons_self]
-    | table | view | script | cached => rfl
+    | result | view | script | cached => rfl
 
 /-- 題名: 全件更新の文が、作成の文と同じ結果を与えるなら、全件更新のどの実行にも、テーブルの無い状態からの作成の、結果の同じ実行がある
 

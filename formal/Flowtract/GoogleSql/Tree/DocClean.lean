@@ -158,9 +158,9 @@ theorem docClean_of_always {db : Database} : ∀ (q : Rel) {s : Site} {o : Row},
   | .scan n, _, _, _, H => H w (.refl w) .plain
   | .values _ _, _, _, _, _ => trivial
   | .filter p q, s, o, hs, H => by
-    have Hq : Always w db q s o := always_kid H fun _ _ h => h.1
-    refine ⟨docClean_of_always q hs Hq, fun u hu r hr => ?_⟩
-    obtain ⟨w1, c, hv, hp⟩ := doc_run q hs Hq hu
+    have Hq : Always w db q (s.under p.drops) o := always_kid H fun _ _ h => h.1
+    refine ⟨docClean_of_always q (s := s.under p.drops) hs Hq, fun u hu r hr => ?_⟩
+    obtain ⟨w1, c, hv, hp⟩ := doc_run q (s := s.under p.drops) hs Hq hu
     have := ((H w1 hv (.node {} fun _ => c)).2 r (hp.mem_iff.2 hr)).1
     rwa [hv.env] at this
   | .project es q, s, o, hs, H => by
@@ -170,9 +170,9 @@ theorem docClean_of_always {db : Database} : ∀ (q : Rel) {s : Site} {o : Row},
     have := (H w1 hv (.node {} fun _ => c)).2 r (hp.mem_iff.2 hr) e he
     rwa [hv.env] at this
   | .unnest e outer q, s, o, hs, H => by
-    have Hq : Always w db q (s.at 0) o := always_kid H fun _ _ h => h.1
-    refine ⟨docClean_of_always q (s := s.at 0) hs Hq, fun u hu r hr => ?_⟩
-    obtain ⟨w1, c, hv, hp⟩ := doc_run q (s := s.at 0) hs Hq hu
+    have Hq : Always w db q ((s.at 0).under (!outer)) o := always_kid H fun _ _ h => h.1
+    refine ⟨docClean_of_always q (s := (s.at 0).under (!outer)) hs Hq, fun u hu r hr => ?_⟩
+    obtain ⟨w1, c, hv, hp⟩ := doc_run q (s := (s.at 0).under (!outer)) hs Hq hu
     have := (H w1 hv (.node {} fun _ => c)).2 r (hp.mem_iff.2 hr)
     rwa [hv.env] at this
   | .distinct q, s, o, hs, H => docClean_of_always q (s := s.at 0) hs (always_kid H fun _ _ h => h)
@@ -186,14 +186,14 @@ theorem docClean_of_always {db : Database} : ∀ (q : Rel) {s : Site} {o : Row},
     ⟨docClean_of_always l (s := s.at 0) hs (always_kid H fun _ _ h => h.1),
       docClean_of_always r (s := s.at 1) hs (always_kid H fun _ _ h => h.2)⟩
   | .join k wl wr on l r, s, o, hs, H => by
-    have Hl : Always w db l (s.at 0) o := always_kid H fun _ _ h => h.1
-    have Hr : Always w db r (s.at 1) o := always_kid H fun _ _ h => h.2.1
-    refine ⟨docClean_of_always l (s := s.at 0) hs Hl, docClean_of_always r (s := s.at 1) hs Hr, fun a b ha hb x hx y hy => ?_⟩
-    obtain ⟨w1, c1, hv1, h1⟩ := doc_run l (s := s.at 0) hs Hl ha
-    obtain ⟨w2, c2, hv2, h2⟩ := doc_run r (s := s.at 1) hs Hr hb
+    have Hl : Always w db l (s.left k) o := always_kid H fun _ _ h => h.1
+    have Hr : Always w db r (s.right k) o := always_kid H fun _ _ h => h.2.1
+    refine ⟨docClean_of_always l (s := s.left k) hs Hl, docClean_of_always r (s := s.right k) hs Hr, fun a b ha hb x hx y hy => ?_⟩
+    obtain ⟨w1, c1, hv1, h1⟩ := doc_run l (s := s.left k) hs Hl ha
+    obtain ⟨w2, c2, hv2, h2⟩ := doc_run r (s := s.right k) hs Hr hb
     have hf : ∀ i, w.Varies (if i = 0 then w1 else w2) := fun i => by split <;> assumption
     have := (H _ (World.glue_varies (s := s) hf) (.node {} fun i => if i = 0 then c1 else c2)).2.2 x
-      (by rw [glue_den hf l 0]; exact h1.mem_iff.2 hx) y (by rw [glue_den hf r 1]; exact h2.mem_iff.2 hy)
+      (by rw [Site.left, glue_den_under hf l 0]; exact h1.mem_iff.2 hx) y (by rw [Site.right, glue_den_under hf r 1]; exact h2.mem_iff.2 hy)
     exact this
   | .agg keys aggs q, s, o, hs, H => by
     have Hq : Always w db q (s.at 0) o := always_kid H fun _ _ h => h.1
@@ -349,7 +349,7 @@ theorem doc_exists {db : Source} : ∀ (q : Rel) {o : Row}, q.DocClean w db node
         ∃ vs, r = g.1 ++ vs ∧ Each (fun (a : AggCall) v => a.fn.Gives w node (g.2.map (rowOf (exprsOf w.env o.full a.args))) v) aggs vs)
       fun g _ => by
         obtain ⟨vs, hv⟩ := Each.exists (l := aggs) (R := fun (a : AggCall) v =>
-          a.fn.Gives w node (g.2.map (rowOf (exprsOf w.env o.full a.args))) v) fun a _ => ⟨_, ⟨node, []⟩, default, rfl, rfl⟩
+          a.fn.Gives w node (g.2.map (rowOf (exprsOf w.env o.full a.args))) v) fun a _ => ⟨_, (.top node), default, rfl, rfl⟩
         exact ⟨_, vs, rfl, hv⟩
     exact ⟨_, u, hu, out, ho, .refl _⟩
   | .window part order f args q, o, h => by
@@ -361,7 +361,7 @@ theorem doc_exists {db : Source} : ∀ (q : Rel) {o : Row}, q.DocClean w db node
           (rowOf (exprsOf w.env o.full (order.map (·.1))) b) = true) ∧
         f.Gives w node (p.map (rowOf (exprsOf w.env o.full args))) vs ∧ rs = List.zipWith (fun r v => r ++ [v]) p vs)
       fun g _ => ⟨_, Den.sorted (rowOf (exprsOf w.env o.full (order.map (·.1)))) (order.map (·.2)) sh g.2, _,
-        Den.sorted_perm _ _ _ _, Den.sorted_pairwise (fun a => by simp [rowOf, exprsOf]) sh g.2, ⟨⟨node, []⟩, sh, rfl, rfl⟩, rfl⟩
+        Den.sorted_perm _ _ _ _, Den.sorted_pairwise (fun a => by simp [rowOf, exprsOf]) sh g.2, ⟨(.top node), sh, rfl, rfl⟩, rfl⟩
     exact ⟨_, u, hu, out, ho, .refl _⟩
   | .apply k _ sub q, o, h => by
     obtain ⟨u, hu⟩ := doc_exists q h.1
@@ -373,15 +373,15 @@ theorem doc_exists {db : Source} : ∀ (q : Rel) {o : Row}, q.DocClean w db node
     obtain ⟨u, hu⟩ := doc_exists q h.1
     obtain ⟨out, ho⟩ := Each.exists (l := u) (R := fun r r' => ∃ v, w.Answers node f consts [rowOf (exprsOf w.env o.full args) r] (.ok [[v]]) ∧
         r' = r ++ [v]) fun r hr =>
-      let ⟨v, hv⟩ := oneValue_ok ((h.2 u hu r hr).2 ⟨node, []⟩ rfl); ⟨_, v, ⟨_, rfl, hv⟩, rfl⟩
+      let ⟨v, hv⟩ := oneValue_ok ((h.2 u hu r hr).2 (.top node) rfl); ⟨_, v, ⟨_, rfl, hv⟩, rfl⟩
     exact ⟨_, u, hu, out, ho, .refl _⟩
   | .rowwise f consts is _ q, o, h => by
     obtain ⟨u, hu⟩ := doc_exists q h.1
     obtain ⟨out, ho⟩ := Each.exists (l := u) (R := fun r rs => ∃ a, w.Answers node f consts [Core.Den.argRow is r] (.ok a) ∧ rs = a.map (r ++ ·)) fun r hr =>
-      let ⟨a, ha⟩ := h.2 u hu r hr ⟨node, []⟩ rfl; ⟨_, a, ⟨_, rfl, ha⟩, rfl⟩
+      let ⟨a, ha⟩ := h.2 u hu r hr (.top node) rfl; ⟨_, a, ⟨_, rfl, ha⟩, rfl⟩
     exact ⟨_, u, hu, out, ho, .refl _⟩
   | .table f consts q, _, h =>
-    let ⟨u, hu⟩ := doc_exists q h.1; let ⟨a, ha⟩ := h.2 u hu ⟨node, []⟩ rfl
+    let ⟨u, hu⟩ := doc_exists q h.1; let ⟨a, ha⟩ := h.2 u hu (.top node) rfl
     ⟨a, u, hu, a, ⟨_, rfl, ha⟩, .refl _⟩
   | .recur d b st, o, h => by
     obtain ⟨u, hu⟩ := doc_exists b h.1

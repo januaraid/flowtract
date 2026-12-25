@@ -283,9 +283,9 @@ def fixed (s : Shared) (i : StepInput) : M Fixed := do
   Translate.checkKinds nodes
   Translate.checkMetadata tr.name sources nodes
   let sqls ← Translate.nodeSqls cs nodes
-  let sources := sources ++ Translate.versionsOf declared tr.sources tr.closure
+  let sources := (sources ++ Translate.versionsOf declared tr.sources tr.closure).map (Translate.aged (Translate.agesOf declared))
   Translate.checkSeeds report.reading.fileTables sources
-  pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
+  pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external, Translate.agesOf declared⟩
 
 /-- 意味: 依存グラフのノードを名前で引く。SQL が挙げるテーブルは、表 `listed` から。定義の識別値は検査に要らないので、空にする。 -/
 def nodeOf (look : String → Option RawNode) (external : List String) (listed : Std.HashMap String Mentioned) (n : String) : Option Dependency.Node :=

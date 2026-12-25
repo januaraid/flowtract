@@ -77,7 +77,7 @@ theorem typedOne : impossible.TypedArgs ⟨[], [[i 1]]⟩ := by
 theorem impossible_goal (post : RunWorld → Database → Table → Prop) :
     Closure.Goal impossibleD (fun _ => []) one "out" (fun _ _ => True) post := by
   intro E db hE
-  have h := (hE "out" impossible List.mem_cons_self).permits ⟨"x", []⟩ _ typedOne
+  have h := (hE "out" impossible List.mem_cons_self).permits (.top "x") _ typedOne
   unfold Contract.Permits at h
   split at h
   · exact h.2.elim
@@ -89,7 +89,7 @@ theorem impossible_goal (post : RunWorld → Database → Table → Prop) :
 theorem impossible_not_established {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop} :
     ¬ Closure.Established impossibleD (fun _ => []) one "out" assume post := fun h => by
   obtain ⟨E, _, _, hE, -⟩ := h.witness
-  have h := (hE "out" impossible List.mem_cons_self).permits ⟨"x", []⟩ _ typedOne
+  have h := (hE "out" impossible List.mem_cons_self).permits (.top "x") _ typedOne
   unfold Contract.Permits at h
   split at h
   · exact h.2.elim

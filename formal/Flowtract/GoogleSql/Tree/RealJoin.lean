@@ -413,7 +413,7 @@ theorem tvf_answers {n : String} {k : Sig} {c : Contract} {vs : Row} {rs : List 
       have h5 : ∀ v ∈ (List.zipWith (fun r t => t.map (r ++ ·)) u ts).flatten, v.length = m + to.length := fun v hv => by
         obtain ⟨ρ, h6, h7⟩ := h5 v hv; rw [h7, hq h1 ρ h6]
       have e := rows_placing (w := w) (ρo := ρo) (p := p) (hq h1) h5
-      refine ⟨u, _, ?_, h1, fun ags us rows hg h6 h7 => ⟨⟨node, []⟩, c, vs, us, u, rfl, he, hg, ⟨_, h6, h7⟩, by simp only [hform]; exact ⟨p, is, hp, his, _, h4, .inr ⟨ts, rfl, rfl⟩⟩⟩, fun v hv => ?_⟩
+      refine ⟨u, _, ?_, h1, fun ags us rows hg h6 h7 => ⟨(.top node), c, vs, us, u, rfl, he, hg, ⟨_, h6, h7⟩, by simp only [hform]; exact ⟨p, is, hp, his, _, h4, .inr ⟨ts, rfl, rfl⟩⟩⟩, fun v hv => ?_⟩
       · rw [e]; exact (h3.map _).trans (h0 fun ρ hρ => h5 ρ (h3.mem_iff.2 hρ))
       · rw [e] at hv; obtain ⟨_, _, rfl⟩ := List.mem_map.1 hv; rw [at_length, placing_length, hn]
     · cases hr

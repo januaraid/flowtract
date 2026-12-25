@@ -1,0 +1,8 @@
+config {
+  type: "view",
+  schema: "mart",
+  description: "The coupons of every customer. They are not recorded yet, and the column says so with NULL."
+}
+
+SELECT customer_id, CAST(NULL AS ARRAY<INT64>) AS coupon_ids
+FROM ${ref("mart", "customers")}

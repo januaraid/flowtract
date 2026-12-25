@@ -151,8 +151,15 @@ External obligations (not established by Lean):
   may meet on the way is documented in part only. The model (`GoogleSql.Core.EDen`, `GoogleSql.Core.Den`)
   counts as possible: an error of any argument of an ordinary call; an error of an operand of AND and OR, although
   the run may also succeed when another operand decides the result or is NULL; an error of an expression on a row
-  that a condition (WHERE, ON, HAVING, QUALIFY) or LIMIT drops, on one side of a join, and in an aggregation or
-  window computed before rows are dropped. Not counted: an error of the branch a conditional expression does
+  that a condition (WHERE, ON, HAVING, QUALIFY) or LIMIT drops, on any combination of rows of the inputs of a join, on one side of a join
+  alone, and on a row of a side an outer join keeps, filled with NULL, if it has no partner or a condition or an inner join above the outer join or inside
+  its other side can drop the partner first (alike for a subquery and LEFT JOIN UNNEST); an error of an aggregation or
+  window computed before rows are dropped, over rows of one side of a join, each once, or over the rows two tables give
+  together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
+  MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
+  of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
+  NULL although it has a partner; an expression the engine derives from an equality between columns; an expression over an input without rows;
+  more than one row of a scalar subquery in the two cases the head of `GoogleSql.Core.Early` names. Not counted either: an error of the branch a conditional expression does
   not choose, as documented — unless it comes from a subquery or an external call inside that branch, which is counted. This reading rests on the documentation and on a finite number of observations; it is
   not proved. **An error BigQuery can raise outside it would not be covered by a proof of normal execution.**
   In the other direction the model permits errors that need not occur on a real system.
@@ -392,8 +399,11 @@ External obligations (not established by Lean):
     inside it reads from the same table, and
     that every other scan of such a table delivers the rows of the state the last run left, but for rows whose partition can have reached
     the declared age 24 hours after the statement began (`Tree.Aging.stays`; any rows where partition or age are not known). That these scans cover every run of a
-    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`); that BigQuery counts the age from the end of the partition in UTC is
-    taken from the documents. That an input table without the member `expires` has no such
+    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`); that no row goes before the declared time has
+    passed since the start of its partition in UTC is taken from the documents. They do not agree on more: the page on managing partitioned tables counts "from the partition
+    boundary in UTC", and its example is a day whose rows go after the day is over, while the flags of the command line tool add the time to "the partition's date". The model
+    takes the earlier moment, and never says that a row is gone. An expiration that is declared for a table stays with it where an operation makes the table anew
+    (`Translate.step_ages`), because the documents do not say whether the new table takes the default of its dataset. That an input table without the member `expires` has no such
     setting is an outside confirmation;
   - the tables of keys: that every setting is in the right class with a true reason
     (`Field.setting`, `Field.why`), that a key classified as "no effect" does not change what a
@@ -733,7 +743,9 @@ formal model. What it rests on and does not establish:
   that the queries written for a condition, for RAISE, for the variable of a FOR, and for a DECLARE, SET or DELETE under a condition mean what they stand for (`GoogleSql.Tree.Cut.item`).
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
   given to it as a query with a CAST to the type of the variable, and a call of a temporary function of the script is replaced by
-  its body: that this means the same is trusted. So is, that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
+  its body: that this means the same is trusted. A variable is read from a table of one row. Proved: what a script permits whose variables are values
+  (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`, with its two exceptions); every statement is
+  checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. So is, that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
   that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write, that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
   `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back the rows of the tables written since `BEGIN` and does nothing else
   (`GoogleSql.Tree.undoPieces`). No established verification rests on how the text of an `EXECUTE IMMEDIATE` was computed: an `ASSERT` states it
@@ -741,7 +753,7 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), and processing without such a
   contract is refused (`GoogleSql.Tree.undeclared_refused`). A script in which only CAST would convert
   is not valid in BigQuery, which falls under the premise on validity. Statements that no later statement depends on
-  (`GRANT` of a predefined role, `ALTER … SET OPTIONS` of descriptions and labels) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
+  (`GRANT` of a role in `GoogleSql.Tree.plainRoles`, `ALTER … SET OPTIONS` of descriptions and labels) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
   `GoogleSql.Tree.grantReason`) and trusted. Their success is no part of normal execution and a stated premise (`Translate.Delivered.statementPremises`).
 * **Built-in functions.** Two kinds. Of some the specification gives the value for every argument (`GoogleSql.Core.Lib`): that BigQuery gives
   the same value is trusted, from the documentation and a finite number of comparisons. Of the others it gives only **facts**
@@ -752,7 +764,7 @@ formal model. What it rests on and does not establish:
   arguments, from the closed list `GoogleSql.Core.Rest`: the moment of the run, the default time zone, the rules of a named time zone, the user, a key in Cloud KMS, the version of the
   engine, or unknown, which stands where nothing was written (`GoogleSql.Core.BuiltinFn.restsOn`). **That these lists are complete is trusted.** Only the default time zone is the same in every
   node and, for a view target, at the later reading, each by an outside premise (`GoogleSql.Tree.zonePremise`, `Translate.zoneReadingPremise`); a result that rests on anything else may differ from node to node (`GoogleSql.Core.BuiltinFn.lasting_iff`, `GoogleSql.Core.RunWorld.own`). It is taken
-  that the version of Unicode does not change between the nodes. An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
+  that the versions of Unicode and of RE2 (regular expressions) do not change between the nodes, nor before the later reading of a view target. An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
   A goal speaks about every function with these facts (`GoogleSql.Core.Fns`), and there is one (`GoogleSql.Core.Fns.plain`), so no goal is
   true for want of one. **Trusted, and never proved: that the function of BigQuery has each of these facts.** They were read in the
   official documentation. **That a function does not fail beyond the cases the model names is trusted on reasonable grounds**, for the functions with a
@@ -799,8 +811,9 @@ formal model. What it rests on and does not establish:
   empty one and an array with a NULL element is not stored. A table never holds a FLOAT64 -0.0 (documentation; that
   0.0 is stored and the statement succeeds was observed for CREATE TABLE AS SELECT, INSERT, UPDATE and MERGE). The model does the same
   with the rows of a table node (`GoogleSql.Core.Row.write`), and takes no row of an external input or of an existing table to hold -0.0
-  (`GoogleSql.Core.Row.Stored`). Trusted, therefore: that a reader of a target view does not tell the zeros
-  apart (the model gives 0.0 there too, though nothing is stored); that an external input that is a view holds no -0.0; and that no requirement,
+  (`GoogleSql.Core.Row.Stored`). A target that is a logical view stores nothing: its rows stay as another statement reads them, a NULL array and a -0.0
+  included, and only the failure for an array with a NULL element, which a query that returns the rows directly has, is taken for possible at every reading
+  (`GoogleSql.Core.Row.give`, `Translate.step_view_rows`). Trusted, therefore: that an external input that is a view holds no -0.0; and that no requirement,
   assumption or contract tells 0.0 and -0.0 apart. A computed zero keeps its sign within a statement, and no value that depends on it is settled (`Core/Stored.lean`). The premise on arrays is one about the external input tables and about the
   rows that a table which keeps its content has before the run (`Verify.statePremise`), never
   about the result of an upstream node, a logical view or an intermediate value; that an external input with an
@@ -856,7 +869,10 @@ formal model. What it rests on and does not establish:
   else writes a table between the nodes.
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
   Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
-  and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`). Where an operation of the closure writes the table,
+  and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`).
+  A statement that names one table at two points in time, the present included, is none that BigQuery runs: "a single query statement cannot refer to a single table at more than one point
+  in time" (the section FOR SYSTEM_TIME AS OF of the query syntax). The documents do not say this of a table that is reached through a view, so such a statement is refused
+  (`Translate.step_moments`). Where an operation of the closure writes the table,
   nothing relates the rows of the version to those the operation finds or leaves.
   An outside premise: the moment can be computed and lies inside the time travel window, and what is read was a table then, no view, with these columns
   (`Translate.versionPremise`). Trusted, from the documentation: that one statement reads a table at one point in time only (BigQuery refuses others), that a text without a time zone is a time of America/Los_Angeles
@@ -871,7 +887,8 @@ formal model. What it rests on and does not establish:
   documentation on materialized views (introduction, create, use, manage; read 2026-12-25). Refused inside a closure is a view that may answer with
   older rows, and, because stored and computed rows differ in the model: a column with an array or a FLOAT64 value, the clock, a function of which only facts are
   known, an external call (`Translate.cachedFault?`). This is judged on the query as the SQL has it: where rows of a base table expire with their partitions, every
-  reading of the view, and its refresh, may lack the rows that can be gone or have them, each by itself (`Translate.Done.asWritten`). A target is read once after the run; what that takes for granted is an outside premise
+  reading of the view, and its refresh, may lack the rows that can be gone or have them, each by itself (`Translate.Done.asWritten`). A target with an
+  array or a FLOAT64 column is refused as well, because one answer can mix stored and computed rows (`Translate.cachedFault?_reading`). A target is read once after the run; what that takes for granted is an outside premise
   (`Translate.targetPremise`), and where its declaration permits older rows the premise covers what the same pages permit: stored rows, or stored rows combined with later
   changes, from contents that differ in age between base tables and between partitions, possibly without streamed rows. Such a target is accepted only
   where every such answer is the result on some admissible input (`Translate.cachedFault?_stale`). That dbt's existing object was created from the

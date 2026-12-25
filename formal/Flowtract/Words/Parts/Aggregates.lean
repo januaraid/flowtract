@@ -28,9 +28,9 @@ reading_phrase oncQueryStep {sha : ByteArray → String} {ds : Proto.Descriptors
     (p : Assess.Partial ds cs) (tables : List Schema.Table) (x : Translate.Mentioned) :
     "1 つの問い合わせからなるノード{x}を見た結果（途中の状態は{p}、読めるテーブルは{tables}、1 回だけ行った変換は{once}、計算済みの要求と識別値は{keep}、答えは{responses}、答えを引く関数は{look}、進めなければ理由）"
   note "1 回だけ行った変換が、同じ SQL と同じ答えについてのもので、いま見えるテーブルにも合えば、それを使う。そうでなければ、読んで変換する。" := Assess.queryStep once keep look responses p tables x
-reading_phrase oncSingleConv (C : Core.Decls) (vs : Core.Views) (taken : Bool) (n : String) (v : Bool) (names : List String) (found : List (String × SqlType)) (r : Core.Rel) :
-    "変換済みの計画{r}と列{found}から作る、ノード{n}の変換結果（論理ビューか：{v}、出力の列名：{names}、保存されたテーブルの宣言：{C}、それまでのビュー：{vs}、同じ名前のテーブルが既にあるか：{taken}）"
-  note "同じ名前のテーブルが既にある、読むテーブルが無い、ビューを組み込むと列の型が変わる、列の名前と型の数が合わない、のどれかなら、断る理由になる。" := Assess.singleConv C vs taken n v names found r
+reading_phrase oncSingleConv (C : Core.Decls) (vs : Core.Views) (taken : Bool) (n : String) (v k : Bool) (names : List String) (found : List (String × SqlType)) (r : Core.Rel) :
+    "変換済みの計画{r}と列{found}から作る、ノード{n}の変換結果（論理ビューか：{v}、行を値を変えずに渡すか：{k}、出力の列名：{names}、保存されたテーブルの宣言：{C}、それまでのビュー：{vs}、同じ名前のテーブルが既にあるか：{taken}）"
+  note "同じ名前のテーブルが既にある、読むテーブルが無い、ビューを組み込むと列の型が変わる、列の名前と型の数が合わない、のどれかなら、断る理由になる。" := Assess.singleConv C vs taken n v k names found r
 reading_phrase oncStageConv (D : GoogleSql.Tree.Decls) (C : Core.Decls) (vs : Core.Views) (x : String × GoogleSql.Tree.Stage) :
     "名前と処理の組{x}で表したノード 1 つの変換結果（文から見える宣言：{D}、保存されたテーブルの宣言：{C}、それまでのビュー：{vs}）"
   note "変換できなければ、断る理由になる。" := Assess.stageConv D C vs x

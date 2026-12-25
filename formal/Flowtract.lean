@@ -41,6 +41,7 @@ import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Cases
 import Flowtract.Words.Parts.Incr
+import Flowtract.Words.Parts.JoinErr
 import Flowtract.Words.Parts.Clauses
 import Flowtract.Words.Parts.Conversions
 import Flowtract.Words.Parts.Hash
@@ -50,12 +51,14 @@ import Flowtract.Words.Parts.ScriptNodes
 import Flowtract.Words.Parts.Scale
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Words.Parts.Scripts
+import Flowtract.Words.Parts.ScriptVariables
 import Flowtract.Words.Parts.Settings
 import Flowtract.Words.Parts.StatesOrder
 import Flowtract.Words.Parts.TextTime
 import Flowtract.Words.Parts.Texts
 import Flowtract.Words.Parts.TimesArrays
 import Flowtract.Words.Parts.TreeMeaning
+import Flowtract.Words.Parts.Viewrows
 import Flowtract.Words.Parts.TreeParts
 import Flowtract.Words.Parts.WindowsJson
 import Flowtract.Describe
@@ -87,6 +90,7 @@ import Flowtract.GoogleSql.Core.Cases.SalesByRegion
 import Flowtract.GoogleSql.Core.Cases.ChurnScore
 import Flowtract.GoogleSql.Core.Cases.Undeclared
 import Flowtract.GoogleSql.Core.Cases.EarlyFailures
+import Flowtract.GoogleSql.Core.Cases.MissingPartner
 import Flowtract.GoogleSql.Core.Permitted
 import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Core.Stored
@@ -190,6 +194,7 @@ import Flowtract.GoogleSql.Tree.Failed
 import Flowtract.GoogleSql.Tree.View
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.GoogleSql.Tree.WithDirect
+import Flowtract.GoogleSql.Tree.WithQuery
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Sem
@@ -211,6 +216,7 @@ import Flowtract.Translate.Render
 import Flowtract.Translate.Refusal
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
+import Flowtract.Translate.Variables
 import Flowtract.Translate.Losses
 import Flowtract.Reach
 import Flowtract.Assist

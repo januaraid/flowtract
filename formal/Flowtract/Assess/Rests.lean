@@ -20,7 +20,7 @@ def Fn.variesBy (r : Rest) : Fn → Bool
 
 /-- 意味: ノードの、どの場合の文も含めた、問い合わせの一覧。 -/
 def Stage.queries : Stage → List Rel
-  | .table q _ | .view q _ | .cached q _ => [q]
+  | .result q _ | .view q _ | .cached q _ => [q]
   | .script s _ => s.map (·.2.rel)
   | .update u => (u.create ++ u.update ++ u.refresh.getD []).map (·.2.rel)
 
@@ -40,7 +40,8 @@ open Flowtract.GoogleSql.Tree (DataLimit)
 * `contracts` — 閉包のどこかのノードが呼ぶ、契約のある相手。上流だけが呼ぶものも入る。
 * `premises` — Flowtract が生成する、実行環境の容量についての前提の種類と、もとになったノード。
 * `clock` — 現在の日付や時刻を使うノード。1 つでもあれば、実行の時点についての前提を Flowtract が生成する。
-* `moment`、`session` — 値を定めきっていない関数の結果が、実行の時点（書式を指定した CAST が補う年と月）、実行する人（SESSION_USER）に依りうるノード。
+* `moment`、`session` — 値を定めきっていない関数の結果が、実行の時点（書式を指定した CAST が補う年と月）、実行する人（SESSION_USER）に依りうるノード。結果はほかのもの（`Core.Rest`）にも依りうる。それらには印を付けないので、
+  印が無いことは、結果が引数だけで決まることを意味しない。
 * `unprotected` — `IF` などの条件が、副問い合わせか外部の呼び出しを守らない式を持つノード。モデルは、その失敗を許す。
 * `limits` — データによっては BigQuery の上限を超えて失敗する呼び出しの種類と、それを持つノード。
 * `laterRead` — 対象が、パイプラインのテーブルを読む論理ビューかマテリアライズドビューで、テーブルができた後に読むことを前提とするか（`Translate.readingTexts`）。
@@ -138,7 +139,7 @@ def text : Mark → String
   | .moment =>
     "A cast of a text with FORMAT fills in the year, its upper digits or the month from the moment of the run where the text lacks them (CAST('03' AS DATE FORMAT 'DD')). The model permits a different value in every node and at a later reading, so nothing that needs the same value there can be proved. A format with a year of four digits and a month, for a text that begins with four digits, does not depend on the moment."
   | .session =>
-    "SESSION_USER is the one who runs the statement. The model permits a different user in every node and at a later reading of a view, so nothing that needs the same user there can be proved."
+    "SESSION_USER is the one who runs the statement. The model permits a different user in every node and at a later reading of a view, so nothing that needs the same user there can be proved. Of the things a result can rest on beside its arguments, only the moment of the run, the user and the default time zone are marked: a target without these marks can still call a function whose result rests on the rules of a named time zone, on a key or on the version of the engine."
   | .unprotected =>
     "A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it."
   | .earlier =>

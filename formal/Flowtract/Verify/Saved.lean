@@ -1556,10 +1556,12 @@ def leftOutJson (content : Json) : Json :=
 Japanese, the build stops here. -/
 #guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.versionPremise, Translate.operationPremise, GoogleSql.Tree.keyPremise] ++ Translate.readingTexts ++ Translate.externalTexts).all fun s => (ReportJa.ja s).isSome
 #guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1
-#guard ["changes who may use it", "changes what is written about it"].all fun s =>
+#guard [executionContextText, executionContextText ++ expiredRowsText ++ "p.d.a, p.d.b."].all fun s => (ReportJa.ja s).isSome
+#guard ["changes who may use it", "changes what is written about it", GoogleSql.Tree.alterEffect].all fun s =>
   match GoogleSql.Tree.Scope.passOver { target := "" } "GRANT" "p.d.t" s false true with
   | .ok (_, after) => !after.notes.isEmpty && after.notes.all fun n => (ReportJa.ja n).isSome
   | .error _ => false
+#guard [some "p.d.m", none].all fun m => (ReportJa.ja (GoogleSql.Tree.unnamedNote ⟨"ML.PREDICT", m, "all"⟩ ["amount", "day"])).isSome
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++
   " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails.")).isSome
 

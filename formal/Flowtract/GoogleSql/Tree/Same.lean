@@ -394,7 +394,7 @@ theorem agg_same (f : Fn) (t : Ty) {as as' : List Expr} (d : Bool) (n : String) 
       Agg.Ev M x o (.mk f t as d n hv is l) rows res → Agg.Ev M x' o (.mk f t as' d n hv is l) rows res := by
     intro x x' as as' h o rows res hv
     cases hv with
-    | mk h1 h2 h3 => exact .mk (h1.same h) (Each.length h ▸ h2) h3
+    | mk h1 h2 => exact .mk (h1.same h) (Each.length h ▸ h2)
     | err h1 => exact .err (h1.same h)
   exact fun o rows res => ⟨key h o rows res, key (Each.symm (fun _ _ => Expr.Same.symm) h) o rows res⟩
 

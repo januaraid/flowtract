@@ -343,10 +343,15 @@ class Runner:
         return ["--framework", framework, *AXES, "--project", project, *(compiled or self.artifacts(framework)), "--target", VALID_ORDERS]
 
     def measured(self, operation, args):
+        global LAST
         started = time.perf_counter()
-        p = subprocess.Popen(self.command(operation, args), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self.env)
-        peak = peak_memory(p)
-        return time.perf_counter() - started, peak, p.returncode
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            p = subprocess.Popen(self.command(operation, args), stdout=out, stderr=err, env=self.env)
+            peak = peak_memory(p)
+            took = time.perf_counter() - started
+            out.seek(0), err.seek(0)
+            LAST = [[operation, *[str(a) for a in args]], p.returncode, out.read(), err.read(), False]
+        return took, peak, p.returncode
 
 
 def printed(file):
@@ -3109,7 +3114,7 @@ def check_contract(r, made):
     report = report_of(out)
     stated = premises_of(report, "contract")
     check(code == 0 and (report.get("goalsModule") or {}).get("isTheOneOfThisRun") is True, f"verify ends with 0 on the committed goals (exit {code}: {text(err)[:400]})")
-    check(len(stated) == 1 and stated[0].get("callee") == {"function": "ML.PREDICT", "model": "flowtract-fixture.ml.churn"} and stated[0].get("constant") == "Contracts.contracts" and stated[0].get("digest"),
+    check(len(stated) == 1 and stated[0].get("callee") == {"function": "ML.PREDICT", "model": "flowtract-fixture.ml.churn", "variant": ""} and stated[0].get("constant") == "Contracts.contracts" and stated[0].get("digest"),
           f"the contract is an outside premise of the report, with callee, constant and identification ({stated!r})")
     used = report.get("contracts") or {}
     check(len(used.get("used") or []) == 1 and "ML.PREDICT" in used["used"][0] and "no unconditional guarantee" in str(used.get("text")), f"the report says that its results rest on the contract ({used!r})")
