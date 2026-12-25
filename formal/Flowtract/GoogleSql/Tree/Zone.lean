@@ -15,7 +15,7 @@ script sets itself with `SET @@time_zone` (`Script.Zoned`). The premise is shown
   `CURRENT_TIME`, unless the call names a zone or the function is known not to use one (`zoneFree`);
 * a cast with a TIMESTAMP in it, or one of a text with FORMAT that takes a missing year or month from the current date;
 * a read of `@@time_zone`;
-* a constant that may have been computed from a text without a zone (`textDepends`).
+* a constant that may have been computed from a text without a zone (`textDepends`, and for constants inside `STRUCT(…)` `structDepends`).
 
 The test may answer "depends" where nothing does: a function for which `zoneGrounds` states no reason counts as dependent. That the reasons are right is a
 matter of review, not of proof.
@@ -206,12 +206,36 @@ def textDepends (stamped : Bool) (t : String) : Bool :=
       | .sign _ => false
     else ts.contains (.word "TIMESTAMP")
 
-/-- 意味: 答えの中の定数 `l` の値が、既定のタイムゾーンによりうること。 -/
+/-- 意味: 定数 `l` に、型が書かれていること。 -/
+def explicitType (l : Msg) : Bool := decide (l.get? "has_explicit_type" = some [.bool true])
+
+/-- 意味: 答えの中の定数 `l` の値が、既定のタイムゾーンによりうること。型の書かれた定数に場所が無ければ、どこに書かれたものか分からないので、文の全体を見る。 -/
 def literalDepends (sql : String) (l : Msg) : Bool :=
   let stamped := ((oneMsg l "value").bind (oneMsg · "type")).any hasTimestamp
   match (placeOf l).bind (textAt sql) with
   | some t => textDepends stamped t
-  | none => stamped
+  | none => stamped || (explicitType l && textDepends false sql)
+
+/-- **A constant inside `STRUCT(…)` can have gone through a type that neither its own type nor its place shows.** The analyzer computes a cast of the
+STRUCT field by field and keeps the place of the text that was written first: `CAST(CAST(STRUCT('2020-01-01' AS a, x AS b) AS STRUCT<a TIMESTAMP, b INT64>)
+AS STRUCT<a STRING, b INT64>)` has a constant of the type STRING at the place of `'2020-01-01'`.
+
+意味: `STRUCT(…)` の中に型の書かれた定数があって、文 `sql` に STRUCT の型と TIMESTAMP の語が書かれていること。そのような定数の値は、既定のタイムゾーンによりうる。 -/
+def structDepends (sql : String) (m : Msg) : Bool :=
+  !(typedInStruct m).isEmpty && (namesStruct sql.toList && textDepends false sql)
+
+/-- 意味: 答え `m` の中の定数のどれかの値が、既定のタイムゾーンによりうること。 -/
+def constantsDepend (sql : String) (m : Msg) : Bool := (literals m).any (literalDepends sql) || structDepends sql m
+
+/-- 題名: 既定のタイムゾーンによりうる定数が無いのは、どの定数も、`STRUCT(…)` の中の定数も、それに当たらないときである
+
+変数:
+* `sql` — 解析した文
+* `m` — 解析器の答え -/
+theorem constantsDepend_none {sql : String} {m : Msg} (h : constantsDepend sql m = false) :
+    (∀ l ∈ literals m, literalDepends sql l = false) ∧ structDepends sql m = false := by
+  unfold constantsDepend at h
+  simpa only [Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] using h
 
 /-- `CAST(text AS DATE FORMAT 'DD')` takes the year and the month from the moment of the query. No zone is counted for it: the model gives such a
 cast any value its facts permit, in every statement anew (`Core.CastFormat.rests`), so nothing that is proved uses the default.
@@ -235,14 +259,20 @@ end
 /-- 意味: 文の答えの、定数のほかのところが、既定のタイムゾーンによりうること。 -/
 def codeDepends (m : Msg) : Bool := (callsOf m).any callDepends || (castsOf m).any castDepends || readsZone m
 
-/-- 意味: 答えの中の定数 `l` が、DATETIME か、`DATETIME` の語を書いた定数であること。 -/
+/-- 意味: 文字列に、`DATETIME` の語が書かれていること。 -/
+def namesDatetime (t : String) : Bool := (tokensSeen t.toList).contains (.word "DATETIME")
+
+/-- 意味: 答えの中の定数 `l` が、DATETIME か、`DATETIME` の語を書いた定数であること。型の書かれた定数に場所が無ければ、文の全体を見る。 -/
 def literalDatetime (sql : String) (l : Msg) : Bool :=
   ((oneMsg l "value").bind (oneMsg · "type")).any (fun t => (enumsIn t).contains "TYPE_DATETIME") ||
-    ((placeOf l).bind (textAt sql)).any fun t => (tokensSeen t.toList).contains (.word "DATETIME")
+    match (placeOf l).bind (textAt sql) with
+    | some t => namesDatetime t
+    | none => explicitType l && namesDatetime sql
 
-/-- 意味: 文が、DATETIME を文字列で書いていること。定数、文字列からの変換、`PARSE_DATETIME`。 -/
+/-- 意味: 文が、DATETIME を文字列で書いていること。定数、文字列からの変換、`PARSE_DATETIME`。`STRUCT(…)` の中の型の書かれた定数は、文に STRUCT の型と
+`DATETIME` の語があれば、そう書いたものとみる（`structDepends`）。 -/
 def writesDatetime (sql : String) (m : Msg) : Bool :=
-  (literals m).any (literalDatetime sql) || (callsOf m).any (fun c => (calledName c).any (·.1 = "GoogleSQL:parse_datetime")) ||
+  (literals m).any (literalDatetime sql) || (!(typedInStruct m).isEmpty && (namesStruct sql.toList && namesDatetime sql)) || (callsOf m).any (fun c => (calledName c).any (·.1 = "GoogleSQL:parse_datetime")) ||
     (castsOf m).any fun c => match (oneMsg c "parent").bind (oneMsg · "type"), (oneMsg c "expr").bind (typeOf 8) with
       | some t, some u => (enumsIn t).contains "TYPE_DATETIME" && (enumsIn u).contains "TYPE_STRING"
       | _, _ => (enumsIn c).contains "TYPE_DATETIME"
@@ -293,7 +323,7 @@ def keyNotes (m : Msg) : List String := if (callsOf m).any usesKeySafely then [k
 
 意味: 文 1 つのために、実行環境について確認する前提の文。 -/
 def environmentNotes (sql : String) (m : Msg) : List String :=
-  (if codeDepends m || (literals m).any (literalDepends sql) then [zonePremise] else []) ++ datetimeNotes sql m ++ keyNotes m
+  (if codeDepends m || constantsDepend sql m then [zonePremise] else []) ++ datetimeNotes sql m ++ keyNotes m
 
 /-- 題名: 既定のタイムゾーンの前提が挙がらない文では、どの関数の呼び出しも、型の変換も、定数も、既定のタイムゾーンによりうるものに当たらない
 
@@ -302,14 +332,15 @@ def environmentNotes (sql : String) (m : Msg) : List String :=
 * `m` — 解析器の答え -/
 theorem unnoted {sql : String} {m : Msg} (h : zonePremise ∉ environmentNotes sql m) :
     (∀ c ∈ callsOf m, callDepends c = false) ∧ (∀ c ∈ castsOf m, castDepends c = false) ∧ readsZone m = false ∧
-      ∀ l ∈ literals m, literalDepends sql l = false := by
-  have h : (codeDepends m || (literals m).any (literalDepends sql)) = false := by
-    cases hc : codeDepends m || (literals m).any (literalDepends sql) with
+      (∀ l ∈ literals m, literalDepends sql l = false) ∧ structDepends sql m = false := by
+  have h : (codeDepends m || constantsDepend sql m) = false := by
+    cases hc : codeDepends m || constantsDepend sql m with
     | false => rfl
     | true => unfold environmentNotes at h; rw [hc] at h; exact absurd (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl))) h
-  unfold codeDepends at h
-  simp only [Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h
-  exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+  obtain ⟨h1, h2⟩ := Bool.or_eq_false_iff.1 h
+  unfold codeDepends at h1
+  simp only [Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h1
+  exact ⟨h1.1.1, h1.1.2, h1.2, constantsDepend_none h2⟩
 
 /-! ## Cases -/
 
