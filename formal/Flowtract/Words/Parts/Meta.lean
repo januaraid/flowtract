@@ -60,12 +60,13 @@ reading_phrase pcVersionsOf (ts : List Schema.Table) (ss cl : List String) :
     "宣言{ts}のうち、外部入力テーブル{ss}と閉包のテーブル{cl}の、過去の版の宣言" := Translate.versionsOf ts ss cl
 reading_phrase pcRunsOf (x : Core.Stage) : "{x}の 1 回の実行で送りうる、問い合わせの並びの一覧" := Translate.runsOf x
 reading_phrase pcPastReads (x : Core.Stage) : "{x}の問い合わせに書かれた、過去の版の名前の一覧" := Translate.pastReads x
+reading_phrase pcNamedRuns (x : Core.Stage) : "{x}の 1 回の実行で送りうる、問い合わせとノードの名前の組の並びの一覧" := Translate.namedRuns x
 reading_phrase pcReaders (r : Core.Rel → List String) (n : String) (x : Core.Stage) :
-    "{x}の 1 回の実行で{n}を読む問い合わせの数の最大（問い合わせが読むテーブル：{r}）" := Translate.readers r n x
-reading_phrase pcWrittenIn (n : String) (es : Core.Stages) : "{es}のうち、{n}が書かれている問い合わせの数" := Translate.writtenIn n es
+    "{x}の 1 回の実行で{n}を読む文の数の最大（問い合わせが読むテーブル：{r}）" := Translate.readers r n x
+reading_phrase pcWrittenIn (n : String) (es : Core.Stages) : "{es}のうち、{n}が書かれている文の数" := Translate.writtenIn n es
 reading_phrase pcReadIn (n : String) (vs : Core.Views) (es : Core.Stages) : "{es}の 1 回の実行で{n}を読む文の数（それまでのビュー：{vs}）" := Translate.readIn n vs es
 reading_phrase pcOneMoment (es : Core.Stages) (n : String) : "過去の版の名前{n}が、{es}の 1 回の実行の中で、ただ 1 つの時点を指すかどうか"
-  note "時点が名前に入っているか、書かれている問い合わせも、それを読む文も、1 つだけのとき。" := Translate.oneMoment es n
+  note "時点が名前に入っているか、書かれている文も、それを読む文も、1 つだけのとき。" := Translate.oneMoment es n
 reading_phrase pcVersionColumns (ts : List Schema.Table) (n : String) :
     "宣言{ts}で、過去の版{n}の列の名前、型、順序が、もとのテーブルと同じかどうか" := Translate.versionColumns ts n
 reading_phrase pcVersionOfView (es : Core.Stages) (n : String) : "過去の版{n}が、{es}の中の論理ビューかマテリアライズドビューの版かどうか" := Translate.versionOfView es n
@@ -162,8 +163,13 @@ reading_phrase rawNodeExpires (n : Adapter.RawNode) : "{n}が、自分のテー�
 reading_phrase definitionExpires (d : Adapter.Definition) : "{d}が設定する期限で、どの行が消えうるか" := d.expires
 reading_phrase tableExpiryPremiseText : "テーブルの期限について、外で確認する事実の文" := Adapter.tableExpiryPremise
 reading_phrase partitionExpiryPremiseText : "分割の期限について、外で確認する事実の文" := Adapter.partitionExpiryPremise
-reading_phrase dbtGrantPremises (e : Adapter.Json) : "dbt の要素{e}の grants が与える、組織かプロジェクトが定義した役割について、外で確認する事実" := Adapter.Dbt.grantPremises e
-reading_phrase dbtGrantProblems (e : Adapter.Json) : "dbt の要素{e}の grants が与える役割のうち、見える行と値を変えないと分かっていないもの" := Adapter.Dbt.grantProblems e
+reading_phrase dbtGrantPremises (e : Adapter.Json) : "dbt の要素{e}の grants のために dbt が送る GRANT について、外で確認する事実（役割、相手、対象を挙げる）" := Adapter.Dbt.grantPremises e
+reading_phrase dbtGranteePlain (s : String) : "grants の相手の文字列{s}に、引用符も逆斜線も制御文字も無いかどうか" := Adapter.Dbt.granteePlain s
+reading_phrase dbtGranteesOf (v : Adapter.Json) : "grants の 1 つの役割に書かれた値{v}が挙げる相手の一覧（読めなければ値なし）" := Adapter.Dbt.granteesOf v
+reading_phrase dbtGrantsOf (e : Adapter.Json) : "dbt の要素{e}の grants の、役割と値の組の一覧" := Adapter.Dbt.grantsOf e
+reading_phrase dbtGrantKind (e : Adapter.Json) : "dbt の要素{e}の grants のために送る GRANT の、対象の種類" := Adapter.Dbt.grantKind e
+reading_phrase dbtColumnDocsPremises (e : Adapter.Json) : "dbt が要素{e}の列の説明とポリシータグを書き込むことについて、外で確認する事実" := Adapter.Dbt.columnDocsPremises e
+reading_phrase dbtGrantProblems (e : Adapter.Json) : "dbt の要素{e}の grants のうち、断るもの（読めない値、受け付けない役割、文書が挙げない対象の種類）" := Adapter.Dbt.grantProblems e
 reading_phrase dbtExpiryProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_expiration_days の値のうち、数でないもの" := Adapter.Dbt.expiryProblems e
 reading_phrase dataformExpirationDays (t : Adapter.Json) : "Dataform のテーブル{t}を作る文に書かれる、分割の期限の日数の並び" := Adapter.Dataform.expirationDays t
 reading_phrase dataformExpiryOf (t : Adapter.Json) : "Dataform のテーブル{t}を作る文が設定する期限で、どの行が消えうるか" := Adapter.Dataform.expiryOf t

@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Tree.Script.Sem
 
 A statement that changes neither rows nor columns gives no command. It is passed over only if no later statement, no later node and no
 reader depends on what it changed; otherwise it is refused. This file is the one place where that is decided, per kind of statement
-and per option, from the public documentation of BigQuery (`settings`, `grantReason`, `revokeReason`).
+and per option, from the public documentation of BigQuery (`settings`, `grantRefusal`, `revokeReason`).
 
 That a statement that is passed over succeeds is no part of normal execution. If one fails, BigQuery runs no later statement of the
 script, and the run is no successful run: `Script.Passing.done_exact` says that the successful runs are exactly those of the script
@@ -74,21 +74,11 @@ def revokeReason : String := "rights that are taken away: a later statement, or 
 
 /-! ## The sentence about a statement that is passed over -/
 
-/-- 意味: 読み飛ばした文についての前提の文の終わり。 -/
-def passedEnding : String :=
-  ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."
-
-/-- 意味: 読み飛ばした文についての前提の文。`what` は文が言うこと（`RawStmt.passedNotes` が作る）、`name` は対象、`effect` は、その文が変えるもの。 -/
-def passedNote (what name effect : String) : String := "On " ++ name ++ ": " ++ what ++ " " ++ effect ++ passedEnding
-
 /-- 意味: 設定だけの文が変えるもの。 -/
 def optionEffect : String := "changes what is written about it or recorded beside it"
 
 /-- 意味: 分割の期限を NULL にする文が変えるもの。 -/
 def clearEffect : String := "takes the expiration of its partitions away"
-
-/-- 意味: 権限を与える文が変えるもの。 -/
-def grantEffect : String := "changes who may use it"
 
 /-- 意味: 分割の期限を設定する文についての前提の文の終わり。 -/
 def fadeEnding : String :=
@@ -97,9 +87,10 @@ def fadeEnding : String :=
 /-- 意味: 分割の期限を設定する文についての前提の文。引数は、文が言うことと、対象。 -/
 def fadeNote (what name : String) : String := "On " ++ name ++ ": " ++ what ++ fadeEnding
 
-/-- 意味: IF EXISTS と書かれ、対象の無い文についての前提の文の終わり。 -/
+/-- 意味: IF EXISTS と書かれ、対象が無いか、この実行では使わない前の実行のものである文についての、前提の文の終わり。 -/
 def absentEnding : String :=
-  " does nothing: the statement says IF EXISTS, and the table is not there at that point of the script. Confirm outside that the statement succeeds: the permission for it is given."
+  " changes nothing that this run leaves: the statement says IF EXISTS, and at that point of the script the table is not there, or it is the one of an earlier run, \
+    which no later statement of the script reads before it is made again. Confirm outside that the statement succeeds: the permission for it is given, and a table of an earlier run accepts it."
 
 /-- 意味: IF EXISTS と書かれ、対象の無い文についての前提の文。引数は、文が言うことと、対象。 -/
 def absentNote (what name : String) : String := "On " ++ name ++ ": " ++ what ++ absentEnding

@@ -269,7 +269,7 @@ compiles the modules of the project again from their sources, and a project need
 module carries the SHA-256 of the rest of the file (so do the work package and the
 instructions `instruct --out` writes): `instruct` replaces such a file without
 `--overwrite yes` only while nobody has changed it. Because `.lake` is left alone, the
-check scripts no longer build the fixture projects again at their end.
+check scripts do not build the fixture projects again at their end.
 
 ### The Mathlib example
 

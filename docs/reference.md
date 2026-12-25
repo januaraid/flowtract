@@ -281,7 +281,8 @@ An input table may change during a run and between runs, and Flowtract does not 
 Where several statements of a run read one input, each may find other rows, and every such
 reading has a name, `raw.orders@mart.sales`; `flowtract translate` lists them. A requirement that
 writes the plain `raw.orders` is proved only if it holds whichever reading is meant. One that depends on the
-reading names it, or states a premise about how the readings are related. A table that the
+reading names it, or states a premise about how the readings are related (`everyRead`, `fixedRows`, `rowsOnlyAdded`, `unchanged`;
+[verify-guide.md](verify-guide.md) 3.5). A table that the
 project declares, a requirement looks up and the SQL does not read is an input of the
 goals too: the requirement is judged, and the report asks whether a join is missing.
 
@@ -355,7 +356,7 @@ itself is valid.
 
 | Command | What it is for | State |
 |---|---|---|
-| `setup` | Once after the installation: has the Lean toolchain of the release fetched, by elan or curl, if it is not there. `--plan yes` shows what would be fetched from where and written where, and changes nothing; `--archive <file>` uses an archive fetched before. The only operation that has something fetched. Changes no project, no default toolchain and no start-up file; repeating it changes nothing. `flowtract --help` and `flowtract --version` work before it too, as do `docs-site` and `build-record`; every other command needs the toolchain. | implemented |
+| `setup` | Once after the installation: has the Lean toolchain of the release fetched, by elan or curl, if it is not there. `--plan yes` shows what would be fetched from where and written where, and changes nothing; `--archive <file>` uses an archive fetched before. The only operation that has something fetched. Changes no project, no default toolchain and no start-up file; repeating it changes nothing. What works before it stands under "Things to know" [above](#a-first-run-verify-the-sample). | implemented |
 | `describe` | Describes the command line itself (operations, options, exit codes, default limits, the forms this build implements) and the work of an external AI (tasks, steps, what Flowtract does not judge). Reads nothing. | implemented |
 | `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | implemented: `prove` (the generated goals module, the work package, instructions, with the goal of normal execution and the form of a counterexample); `formalize` and `amend` of a requirement system without a pipeline; `repair --artifact requirement`. These tasks take no pipeline: with one named they end with 2. `repair --artifact proof` is not built (4): `check --artifact proof`, `verify` and `prove` serve for repairing a proof |
 | `init` | Writes a new Lean project for a requirement system (`flowtract.toml`, `lakefile.toml` requiring the Lean package of the release, `lean-toolchain`, empty modules). Overwrites nothing; connects to nothing. | implemented |
@@ -367,15 +368,17 @@ itself is valid.
 | `translate` | Converts the compiled SQL of one target and of its dependency closure into the formal model, using the schemas declared in the Lean project. Generates no proof goal and verifies nothing. | implemented for tables, incremental tables, views, materialized views and Dataform operations, and for the range of GoogleSQL listed in [translate-guide.md](translate-guide.md) (no memory limit on macOS) |
 | `docs` | Catalog data of one project. Starts the model generator, which loads the project's compiled Lean modules (see [Trust boundary](#trust-boundary-of-running-flowtract)). | implemented without `--project` and `--target`; `--framework`, `--dialect`, `--engine` and `--compiled…` are taken together with `--results` (no memory limit on macOS) |
 | `docs-site` | Assembles catalog data into one self-contained page. Runs no Lean code. | implemented |
+| `import-bq-schema` | Converts table metadata given on the standard input into the Lean declaration of input tables. Connects to nothing. | implemented |
+| `build-record` | Prints how the executable was built: versions, revision, identification of the analyzer. | implemented |
 
 Exit codes of the contract:
 
 | Code | Meaning |
 |---|---|
 | 0 | Formal verification established: at least one proposition, every proposition properly proved, **and the proposition of normal execution that Flowtract generates itself proved too** (under the stated assumptions every run of the formal model succeeds; an author cannot leave it out), input and evidence consistent. Unformalized conditions or assumptions left to confirm outside do not deny it. |
-| 1 | An unproved proposition or a confirmed counterexample exists, on usable input inside the supported range and with consistent evidence; this includes the case that every business proposition is proved and normal execution is not (reason code `normalExecutionNotProved`). A counterexample candidate that was not confirmed is never a counterexample: its proposition stays not proved. A specification with no proposition at all and no evidence also ends here: it is never 0. Stated assumptions shown to be contradictory end here too, with two exceptions that are 5: a confirmed counterexample together with a proof of the same proposition that passed the proof check and the audit using only stated assumptions; and a valid satisfiability witness of a set of assumptions together with a valid proof of contradiction of that set or of a subset of it, each attached to such a checked proof, anywhere in the evidence. Otherwise it is 1: in particular, evidence that depends on an assumption the specification does not state is not counted and never blocks or spoils a correct proof, so a contradiction attached to a proof that uses an unstated assumption ends here even when a valid witness exists, and next to a confirmed counterexample the proposition is refuted (1). A contradiction of a set next to a witness of a strict subset of it is no anomaly and ends here as well. Evidence in which its author reports a tool failure, a timeout or an unsupported construct of their own search leaves the proposition not proved. |
+| 1 | An unproved proposition or a confirmed counterexample exists, on usable input inside the supported range and with consistent evidence; this includes the case that every business proposition is proved and normal execution is not (reason code `normalExecutionNotProved`), and output columns whose names differ from the specification. A counterexample candidate that was not confirmed is never a counterexample: its proposition stays not proved. A specification with no proposition at all and no evidence also ends here: it is never 0. Stated assumptions shown to be contradictory end here too, with two exceptions that are 5: a confirmed counterexample together with a proof of the same proposition that passed the proof check and the audit using only stated assumptions; and a valid satisfiability witness of a set of assumptions together with a valid proof of contradiction of that set or of a subset of it, each attached to such a checked proof, anywhere in the evidence. Otherwise it is 1: in particular, evidence that depends on an assumption the specification does not state is not counted and never blocks or spoils a correct proof, so a contradiction attached to a proof that uses an unstated assumption ends here even when a valid witness exists, and next to a confirmed counterexample the proposition is refuted (1). A contradiction of a set next to a witness of a strict subset of it is no anomaly and ends here as well. Evidence in which its author reports a tool failure, a timeout or an unsupported construct of their own search leaves the proposition not proved. |
 | 2 | Wrong use of the command line. Nothing was run. |
-| 3 | Input invalid or unusable: artifacts missing, unreadable or inconsistent; evidence made for another specification or tool version; evidence that corresponds to no proposition of the specification (this includes a specification with no proposition that comes with evidence); an inconsistent or incomplete declaration of an incremental node; a statement that does not fit the target; a stated assumption that declares a table which is not a legitimate input of the verification target (a source read in its dependency closure, or the previous state of an incremental node of the closure); for the verification commands also a Lean project that does not build, has no `lake-manifest.json` or whose `.flowtract` is not its own, a compiled specification that changed during the run, and a requirement system that uses the identifier reserved for normal execution. |
+| 3 | Input invalid or unusable: artifacts missing, unreadable or inconsistent; evidence made for another specification or tool version; evidence that corresponds to no proposition of the specification (this includes a specification with no proposition that comes with evidence); an inconsistent or incomplete declaration of an incremental node; a statement that does not fit the target; a stated assumption that declares a table which is not a legitimate input of the verification target (a source read in its dependency closure, or the previous state of an incremental node of the closure), or names an input that several statements read without saying which reading is meant; a statement that looks up a table under a name that is neither an input, nor declared, nor there before the run; for the verification commands also a Lean project that does not build, has no `lake-manifest.json` or whose `.flowtract` is not its own, a compiled specification that changed during the run, and a requirement system that uses the identifier reserved for normal execution. |
 | 4 | An unsupported feature is involved (execution environment, dependency closure, node kind, function, update method of an incremental node, a declared feature without a formal meaning, an implementation identity whose semantics digest is not that of the running tool; a Lean project configured with `lakefile.lean`). A proof and a counterexample given under unsupported settings stay here. |
 | 5 | Processing error of Flowtract itself, interruption, a resource limit exceeded, or conflicting evidence: a proof that passed the proof check and the audit using only stated assumptions, and a confirmed counterexample, for the same model, proposition and assumptions. Whether a witness for the satisfiability of the assumptions exists does not change this. The same holds when a satisfiability witness of an assumption set and a proof of contradiction of that set or of a subset of it are both judged valid among the evidence of the request: with evidence of the same proposition or of different propositions, about the stated set or about the set a proof used; a subset means that every assumption identity of the contradicted set is in the witnessed set, whatever the order and repetition. Only witnesses and contradiction proofs attached to a proof that passed the checks for the goal generated in this run (the same implementation, semantics digest and statement) and uses only stated assumptions are counted, so only assumption sets within the stated assumptions take part; what is attached to a proof that uses an assumption the specification does not state is not counted and stays in the diagnostics. A run that ends with 5 is a technical failure as a whole: no row of its report, "proved" included, is a result to rely on. Neither is preferred; the propositions, the assumption set and the conflicting evidence are given as diagnostics. A required toolchain that is not installed is a problem of the execution environment and also ends here, and so does a run in which the Lean kernel did not confirm the certificate of the model or of what was read of the requirement system and the evidence. |
 
@@ -464,9 +467,8 @@ more digits (a limit of the reader, not of JSON), a target whose dependency clos
 contains an incremental dbt model for which a required compile result was not given);
 4 something outside the supported range in the artifact as a
 whole or in the closure of the target (an unknown key, a node kind Flowtract does not know, a declared feature
-without a formal meaning, an update method it does not know; `docs/settings.md` says what becomes of
-each setting, a dbt model whose compiled code depends on the full-refresh flag
-in a way the model cannot express); 5 a failure of the processing itself (the reader
+without a formal meaning, an update method it does not know, a dbt model whose compiled code depends on the full-refresh flag
+in a way the model cannot express; what becomes of each setting is in [settings.md](settings.md)); 5 a failure of the processing itself (the reader
 cannot be started or its answer cannot be read).
 
 The order of the judgement is the specification's and is the implementer's choice, not
@@ -523,7 +525,7 @@ Limits, all refused or reported, never guessed around:
 - **dbt macros that may replace built-in ones.** The statements that update a table come
   from dbt's macros, not from the compiled SQL. A macro outside the packages `dbt` and
   `dbt_bigquery` whose name (without a leading `default__` / `bigquery__`) equals that of
-  a built-in macro, or whose name starts with `materialization_`, no longer refuses the
+  a built-in macro, or whose name starts with `materialization_`, does not refuse the
   artifact: it is reported as the warning `macro_may_replace_builtin` with the macro's
   identity, and that the update statements are the standard ones becomes a premise to
   confirm outside (`generate_schema_name`, `generate_alias_name` and
@@ -744,7 +746,7 @@ project and outside its local-path packages — for example in a directory
 `flowtract-results/` beside `flowtract/` (see
 [Recommended layout](#recommended-layout-of-a-users-repository)); `flowtract docs
 --results <dir>` compares it with the present object. It never changes the verdict or
-the exit code and is never a ground for a later `verify` (`[verify-guide.md](verify-guide.md)
+the exit code and is never a ground for a later `verify` ([verify-guide.md](verify-guide.md)
 §6.1). **A saved result contains the compiled SQL of the dependency closure, the
 declared schemas, the premises and any counterexample data, which may be
 confidential: check it before you commit or publish it.**
@@ -843,20 +845,20 @@ is the content of that copy, also when you edit a source while the run is going 
 sources or artifacts that keep changing while they are read end the run with 3
 (`sourcesChanging`; `read` alone can end so too). No earlier build is used again: `lake` does not
 notice a compiled file that was put in place, nor a change of a file that a source
-reads while it is compiled, and an independent review obtained a wrong exit code 0
-from the first version, which did reuse builds. The price is that an unchanged project
+reads while it is compiled. The price is that an unchanged project
 is not verified faster; for the small fixture a run takes about 10 seconds either way,
-and a project with many modules of its own pays their compilation in every run (the
-owner allowed a build cache where identity can be guaranteed; none is used for the
-project's own modules; the owner then decided, on 2026-12-15, that the project is
-rebuilt in every run).
+and a project with many modules of its own pays their compilation in every run.
 
 **Packages.** What happens to a package depends on how `lake-manifest.json` names it
 (the implementer's design, not approved):
 
 - *A package at a fixed revision of a repository* (Mathlib, for example) is used as
   `lake` resolves it, and its compiled modules are used as found: a stated trust
-  boundary. The axioms a proof depends on are still audited through it.
+  boundary. The axioms a proof depends on are still audited through it. Flowtract lets `lake` fetch and check out no package: before
+  `lake` is started, each must be there, be a Git repository of its own and be at that revision; otherwise the run ends with 3, names every
+  package that is not and says how to repair it. **Before you run `lake` yourself in a project whose packages are damaged or whose
+  `lake-manifest.json` is missing, remove the whole packages directory** (usually `.lake/packages`; of a link only the link): in a damaged
+  package `lake` and `git` work on a repository above it, which can be yours. The cases are in [verify-guide.md](verify-guide.md), chapter 7.
 - *A package named by a local path* is copied with the project and compiled again in
   every run, so that a changed file of it — also one a source reads while it is
   elaborated — is what the next run judges. One configured by a `lakefile.lean`, or
@@ -924,7 +926,7 @@ translation rests on):
   by the identifications differs — and such a module can change what the project's own
   sources mean when they are compiled. Keep the package directories in a trusted
   state. (Packages named by a local path are compiled again in every run; the modules
-  of the formal package are compared with the tool's, by size and a 64-bit hash;)
+  of the formal package are compared with the tool's, by size and a 64-bit hash);
 - that the copy is the content of one moment: the two readings, the recorded entries
   of the named paths and the lock are program code, proved nowhere, with the limits
   stated above;
@@ -1051,8 +1053,8 @@ here.
   at the start of every run. The user's build output (`.lake/build`) is neither read, changed nor
   removed. That the shell and `lake` keep to this is program code and is checked by
   runs, not proved.
-- Flowtract communicates with nothing outside, never connects to BigQuery and never runs
-  SQL.
+- No operation but `setup` has anything fetched from outside by Flowtract (elan, if it is the `lake` on `PATH`, may fetch a
+  toolchain the project names), and none connects to BigQuery or runs SQL.
 - Flowtract starts only the programs fixed for each operation.
 - Every operation that runs a program works under a time limit and a memory limit
   (provisional defaults: 3600 seconds and 8192 MB, changed with command-line options, to
@@ -1111,48 +1113,12 @@ are the three standard Lean axioms `propext`, `Classical.choice` and `Quot.sound
   and the project's `flowtract.toml`, **have `lake` build the Lean project into
   Flowtract's build area `<project>/.flowtract`** — which executes the project's
   lakefile and Lean code, also the code of a proof file, with your rights, without a
-  sandbox, and may make elan fetch a toolchain the project names —, run
-  the analyzer module as `translate` does, and start the verifier (`flowtract-verify`),
-  which decides everything: it translates the SQL again, reads the requirement systems
-  and the evidence from the compiled modules as literals (no code of the project is
-  evaluated by it), asks the Lean kernel about every theorem, and builds the report.
-  The build area: every run takes a lock, removes `.flowtract/build` and compiles the
-  project's own modules again from their sources, in a new directory of that run and
-  with an empty artifact cache; **nothing an earlier run compiled of the project is
-  used again, so an unchanged project is not verified faster.** The user's build
-  output (`.lake/build`), the sources, `flowtract.toml` and `lake-manifest.json` are
-  not written; `docs` and an editor keep using `.lake/build`, and no
-  `lake build` is needed after a verification. The build has two phases, the
-  specification first and the proofs second. After the first phase the verifier
-  computes an identification (SHA-256) of the declarations it loaded as the
-  specification; the verifier that judges loads the compiled modules into memory of
-  its own, computes the identification again and ends the run with exit code 3 unless
-  the two are equal, so that a compiled specification changed after the first phase —
-  left changed or put back — is not what is judged (what this does not close is under
-  [Verifying](#verifying-a-final-table)). **External Lean packages, Mathlib included,
-  can be used.** A package pinned to a revision of a repository is used as `lake`
-  resolves it, its compiled modules as found (a stated trust boundary). A package
-  named by a local path is copied with the project and compiled again in every run.
-  The compiled modules of Flowtract's formal package are used as found only when they
-  are those the tool was built with (3 otherwise); the Lean distribution is compared
-  by version and revision. Flowtract itself fetches nothing and lets `lake` fetch and
-  check out no package, nor download the compiled release of one. Before `lake` is
-  started, every package pinned to a revision must be there, be a Git repository of its
-  own and be at that revision; otherwise the run ends with 3, names every package that is
-  not and says how to repair it. **Before you run `lake` yourself in a project whose
-  packages are damaged or whose `lake-manifest.json` is missing, remove the whole
-  packages directory** (usually `.lake/packages`; of a link only the link): in a damaged
-  package `lake` and `git` work on a repository above it, which can be yours. The cases
-  are in [verify-guide.md](verify-guide.md), chapter 7. Refused: a project
-  configured with `lakefile.lean`, or naming by a local path a package with a
-  `lakefile.lean` or another configuration file (4), a project without
-  `lake-manifest.json` (3; remove the packages directory if there is one, then run
-  `lake update` once), a `.flowtract` that is a link or
-  otherwise not the project's own (3; nothing is removed), a link inside the project
-  or inside a path package that leads to a file or a directory (3). The details are
-  under [Verifying](#verifying-a-final-table). `verify` and `instruct` write files only with `--out`,
+  sandbox —, run the analyzer module as `translate` does, and start the verifier (`flowtract-verify`),
+  which decides everything. `verify` and `instruct` write files only with `--out`, and `verify` with `--save-result`,
   under the rules of `translate`, with the exception for unchanged generated files
-  stated above. See [Verifying](#verifying-a-final-table) and [verify-guide.md](verify-guide.md).
+  stated above. The build, the packages and the layouts that are refused: [Verifying](#verifying-a-final-table).
+- `flowtract setup`, `init`, `upgrade` and `describe`: see [the table](#commands-and-exit-codes). `init` and `upgrade` write only files of the
+  project, `setup` only the toolchain.
 - The catalog commands write only into the named output directory, refuse an output directory
   that is inside or contains a place they read, replace an earlier catalog only with
   `--overwrite yes`, change no file that is not in the record of that catalog, and open
@@ -1171,7 +1137,7 @@ are the three standard Lean axioms `propext`, `Classical.choice` and `Quot.sound
   fixed limits (stack 8 MiB, memory 1 GiB, a fuel budget per statement), which the
   options do not change; a statement that exceeds one ends the run with exit code 5,
   which says nothing about the SQL. The memory limit does not bound the `flowtract`
-  process itself (it no longer compiles the analyzer module when it starts; about
+  process itself (about
   0.2 GiB at the peak in one measurement of `verify` on the fixture). Not
   covered by the time limit: the printing of the end. The first judgement of the command
   line, which states the limits of the run, has a fixed limit of 60 seconds and 8,192

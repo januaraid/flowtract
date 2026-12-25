@@ -289,6 +289,9 @@ structure RawNode where
   /-- 意味: このノードのテーブルが、読む問い合わせに絞り込みを要求するとき、その分割の列。要求しないとき、列が分からないときは「なし」。
   例: `created_at`。 -/
   filterOn : Option String := none
+  /-- 意味: このノードのテーブルに、設定（Dataform の `additionalOptions` の `default_rounding_mode`）が既定の丸め方を付けること。Flowtract が書く作成の文には載らないので、
+  後から加える、桁数の指定のある列の丸め方は、この設定を見なければ分からない。 -/
+  rounds : Bool := false
   /-- 意味: マテリアライズドビューが、どの時点の行を返してよいか。ほかの種別では、いつも `current`。 -/
   serves : Freshness := .current
   /-- 意味: このノードが作る、ジョブの後にも残る関数のうち、成果物が名前を述べているもの（dbt の節 `functions`）。操作の SQL が定義する関数は、

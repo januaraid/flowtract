@@ -12,73 +12,30 @@ Not published yet. Compared with `v0.1.0-dev.5`. Flowtract now verifies incremen
 around a query, knows every type of BigQuery and most of its functions, and takes a contract for the rest. **Goals and
 proofs have to be made again; most statements stay as they are.**
 
-To move a project from `v0.1.0-dev.5`, in this order:
+To move a project from `v0.1.0-dev.5`, install this version, run `flowtract setup` (the Lean toolchain is the same), and do the steps below in
+this order; `flowtract upgrade --project <dir>` prints them too. Where `lakefile.toml` names the package by a local path, `upgrade` changes
+nothing and prints no steps; the ones here hold all the same.
 
-1. Install this version and run `flowtract setup`. The Lean toolchain is the same.
-2. `flowtract upgrade --project <dir> --apply yes`, then `lake update flowtract-formal` in the project. (Where
-   `lakefile.toml` names the package by a local path, `upgrade` changes nothing and lists no steps; the ones here hold all the same.)
-   Do not build the project yet: the goals module of `v0.1.0-dev.5` may not compile, and step 4 replaces it.
-3. Change your statements, assumptions, contracts and declared tables:
-   - **Contracts:** a callee written `⟨"ML.PREDICT", some "p.d.m"⟩` no longer compiles. Write
-     `{ fn := "ML.PREDICT", model := some "p.d.m" }`. A contract without `placement` can be used now, as long as the SQL
-     reads the new columns by name. If a contract of the form `rowwise` promises equal results (`same`) and the SQL hands over columns that `inputs`
-     does not name, `translate` and `verify` now list them: the promise says that the result does not depend on them. If it does, add them to `inputs`.
-   - **Assumptions:** the field `absent` of `AssumptionDef` is gone. Delete it: an assumption about a table says nothing
-     in a run in which the table is not there, and every such run is a case of the goals.
-   - **Declared columns** whose name BigQuery reserves (`_PARTITIONTIME`, `_TABLE_SUFFIX`, …) are refused (3) unless they are
-     marked `pseudo := true` (`docs/translate-guide.md` chapter 3).
-   - **Declared tables in the short form** `⟨"p.raw.orders", […]⟩` no longer compile: `Flowtract.Schema.Table` has a third field, `expires`. Write
-     `{ table := "p.raw.orders", columns := […] }`; a declaration with field names, and everything `import-bq-schema` wrote, stays as it is.
-     If an input table has a partition expiration, add it: `expires := .partitions "day" .day 2592000000` (the partitioning column, its unit, the
-     expiration in milliseconds), or `expires := .anyRow` if you do not know them. `import-bq-schema` now writes this from the metadata.
-   - **Targets that were refused before** and read a dbt seed, a disabled Dataform table, a materialized view or a table that an operation
-     makes: declare the columns of a seed or a disabled table like those of a source. A table that an operation of the pipeline makes is
-     no input, so an assumption about it is refused: its rows follow from the statements of the operation.
-   - **An input table that several statements read** may have another content for each of them, because somebody may write it during the run. Every reading has a
-     name, `raw.orders@mart.sales`. A statement that writes `raw.orders` can be proved only if it holds whichever reading is meant; if not, name the reading.
-     An assumption with the plain name is refused (3), and the message lists the names (`docs/verify-guide.md` 3.5); it may use the plain name beside all
-     the readings. `flowtract translate` lists the names (`readings`). A target view counts the query that reads it as one more reader, and a materialized
-     view its refresh (`raw.orders@mart.view/refresh`).
-     In a counterexample and in a witness, give rows for every reading and for the plain name; those of the plain name equal the rows of one reading
-     that happens in the case. A proof that names the plan of a statement has to write the reading, `.scan "raw.orders@mart.sales"`. The goals of a target that is
-     a view of tables change in any case: their last node is a `.reading`, the query that reads the view.
-   - **A statement that looks up a table under a name** that is neither an input, nor declared, nor there before the run ends the verification with 3. Under
-     such a name it said nothing about the pipeline. A declared table that no statement of the SQL reads is an input of the goals now: the requirement is
-     judged, and a counterexample lists the rows of this table. The report has the members `tableNames` and `unreadTables` for these cases.
-4. `flowtract instruct --task prove` for every target, with the same options and the same `--out` as before.
-5. Correct the proofs; `lake build` shows what is left.
-   - The premise about the input tables: `inputsConform_iff.1 ha.1` becomes `inputsConform_iff.1 ha.1.1`.
-   - A callee, as in step 3, also in the plan of a proof and in the `answers` of a counterexample.
-   - The place of a call or a scan (`Site`) has a third part: `⟨"p.mart.scores", []⟩` in a proof becomes `.top "p.mart.scores"`.
-   - `post` and `pred` can read the moment of the run. A lemma with `s.post db t` or `a.holds db` for a requirement `s` or
-     an assumption `a` it does not name ends with "failed to synthesize RunMoment". Take the moment as an implicit
-     argument: `(h : ∀ {_ : RunMoment} db t, … → s.post db t)`, `theorem … {_ : RunMoment} …`. With `[RunMoment]` instead, the use of
-     the lemma fails with the same message.
-   - That an assumption holds (`a.holds db`, in a witness or a counterexample, or as a premise) was a pair whose first half was
-     about `absent`. It is a function now, from "the declared tables are there": `⟨by simp [a], proof⟩` becomes `fun _ => proof`,
-     and `h.2` becomes `h there`.
-   - A target with a FLOAT64 or ARRAY column: `Closure.Goal.storedTables` and `Closure.StoredSteps.table` take the place of
-     `Closure.Goal.tables` and `Closure.Steps.table`, because such a value can change or fail when it is stored. The proof also has to
-     show that every row can be written (`Row.write_cons_float`, `Row.write_cons_asIs`), and speaks of the
-     written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`: it says
-     that the array can be written, not that its elements stay the same (`obtain ⟨ys, h⟩ := …`; finished: `ReviewEmbeddings/Proofs.lean` beside the example below).
-     A finished example is `testdata/shop/contracts/flowtract/Contracts/ChurnScores/Proofs.lean`.
-   - A run written out, in a witness or a counterexample (`RunWorld`): `⟨fun _ => ⟨0, by decide⟩, answers⟩` becomes
-     `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩`. The new parts are the values of the built-in functions that the
-     documentation leaves open: those that are the same in the whole run, and those that may differ from node to node.
-   - A counterexample whose SQL reads the current date: a day before 2000 in `days` is refused. Take a later one.
-   - A materialized view inside the pipeline is two nodes of the model; `Closure.Steps.kept` takes them together. A table that an operation makes
-     under another name than its own is `<table>@after` in the model, and a counterexample gives no rows for it.
-   - A materialized view may have a column that is a FLOAT64 value or an array. Stored rows and rows computed again differ there (a NULL array is
-     stored as an empty one, -0.0 as 0.0), so the query of the view has a column `IF(RAND() < 0.5, <stored>, <computed>)` in its place, and a proof
-     has to hold for either value. Such values inside a STRUCT or an array stay refused.
-   - Joins: in `Rel.join_adds` the two sides stand at the sites `s.left k` and `s.right k` instead of `s.at 0` and `s.at 1`, and the hypothesis
-     `one` is about every row the left side can give early too, with the partners counted among the early rows of the right side.
-     `Tree.where_errs` and `Rel.push_placed` take a proof that every condition can drop a row
-     (`∀ c ∈ cs, c.drops = true`; `by decide` for conditions written out).
-6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the format is
-   `flowtract-saved-result/6` now. A result saved by `v0.1.0-dev.5` (`/5`) is not read: the catalog lists the file as unusable,
-   with the reason, and shows the others.
+<!-- steps: written from formal/Flowtract/Setup.lean by formal/scripts/WriteTables.lean; do not edit -->
+1. The formal package and the executable belong to one release: a project built against another version of the package is never established by `flowtract verify`. Let `flowtract upgrade --project <dir> --apply yes` write the changes of `lakefile.toml` and `lean-toolchain`. If the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to); otherwise remove the directory .lake/packages/flowtract-formal. Then run `lake update flowtract-formal` in the project: it moves the Flowtract Lean package only. The project need not compile before the steps below are done; do not build it yet.
+2. Contracts. The callee of a contract has a third field, so `⟨"ML.PREDICT", some "p.d.m"⟩` does not compile. If a contract of the form `rowwise` promises equal results (`same`) and the SQL hands over columns that `inputs` does not name, `translate` and `verify` list them: the promise says that the result does not depend on them. Write `callee := { fn := "ML.PREDICT", model := some "p.d.m" }`. If the result depends on a listed column, add it to `inputs`. A contract without `placement` can be used now, as long as the SQL reads the new columns by name.
+3. Assumptions. The field `absent` of `AssumptionDef` is gone: an assumption about a table says nothing in a run in which the table is not there, and every such run is a case of the goals. Delete `absent`.
+4. Declared tables and columns. `Flowtract.Schema.Table` has a third field, `expires`, and a column a sixth, `pseudo`; a declaration written by position, `⟨"p.raw.orders", […]⟩`, does not compile. A declared column whose name BigQuery reserves (`_PARTITIONTIME`, `_TABLE_SUFFIX`, …) is refused (3) unless it is marked, and so are two columns of a table whose names differ only in the case of a letter such as É and é. Write `{ table := "p.raw.orders", columns := […] }`; what `import-bq-schema` wrote stays as it is. Mark a reserved column with `pseudo := true`. If an input table has a partition expiration, add it: `expires := .partitions "day" .day 2592000000` (the partitioning column, its unit, the expiration in milliseconds), or `expires := .anyRow` if you do not know them; `import-bq-schema` writes it from the metadata (docs/translate-guide.md chapter 3).
+5. Targets that were refused before. A target that reads a dbt seed, a disabled Dataform table, a materialized view or a table an operation makes can be verified. Declare the columns of a seed or a disabled table like those of a source. Do not state an assumption about a table that an operation of the pipeline makes: it is no input, and its rows follow from the statements of the operation.
+6. An input table that several statements of a run read may have another content for each of them, because somebody may write it during the run. Each reading has a name, `<table>@<reader>` (`raw.orders@mart.sales`). An assumption with the plain name alone is refused (3) there, and a requirement with the plain name is proved only if it holds whichever reading is meant. A target view counts the query that reads it as one more reader, and a materialized view its refresh (`raw.orders@mart.view/refresh`). `flowtract translate` lists the names (`readings`). Name the reading a requirement or an assumption is about, or state how the readings are related (`everyRead`, `fixedRows`, `rowsOnlyAdded`, `unchanged`; docs/verify-guide.md 3.5). Which reading is meant, and whether such a relation holds, is for the owner of the requirement to say.
+7. A requirement that looks up a table under a name that is neither an input, nor declared, nor there before the run ends the verification with 3: under such a name it said nothing about the pipeline. A declared table that no statement of the SQL reads is an input of the goals now, and the requirement is judged. Correct the name, or declare the table if it is an input. The report lists these names (`tableNames`, `unreadTables`).
+8. The goals of an earlier release are not the ones of this release; the generated goals module may not compile. Run `flowtract instruct --task prove` for every target, with the options and the `--out` you used before. It writes three files; if somebody edited one of them, it writes none and ends with 3: delete the edited file if the edits are not needed, and run it again.
+9. Proofs: the input tables. The premise about them lies one level deeper. Write `inputsConform_iff.1 ha.1.1` where it was `inputsConform_iff.1 ha.1`. Where the SQL reads an input several times, the plan of a proof names the reading: `.scan "raw.orders@mart.sales"`; a proof that used the same rows for two statements does not hold any more.
+10. Proofs: the place of a call or a scan (`Site`) has a third part, and the queries below a filter and a join stand at places of their own. This changes `Rel.filter_rows`, `Rel.filter_adds`, `Rel.join_rows`, `Rel.join_adds`, `Rel.first_rows`, `Closure.Steps.table`, `Closure.StoredSteps.table`, `Closure.Goal.single`, `Closure.Goal.single_write` and `Rel.run_errs`. Write `.top "p.mart.scores"` where it was `⟨"p.mart.scores", []⟩`. The query below a filter `p` stands at `s.under p.drops` (before: `s`), the sides of a join of the kind `k` at `s.left k` and `s.right k` (before: `s.at 0` and `s.at 1`), the rows of `Rel.first_rows` at `(s.under true).at 0` (before: `s.at 0`). In `Rel.join_adds` the hypothesis `one` is about every row the left side can give early too, with the partners counted among the early rows of the right side (`Den.partners`). `Tree.where_errs`, `Rel.push_placed` and `Placed.where` take a proof that every condition can drop a row (`∀ c ∈ cs, c.drops = true`; `by decide` for conditions written out). `Placed` names two places, first the one of `q`, then the one of `p`; the hypothesis of `Placed.filter` is about `q` at `s'.under e.drops`.
+11. Proofs: the moment of the run. `post` and `pred` can read it. A lemma with `s.post db t` or `a.holds db` for a requirement `s` or an assumption `a` it does not name ends with "failed to synthesize RunMoment". `goals_iff` speaks of `postOf rd m.target` (before: `postOf rd`), and `postRefutes_of` and `runRefutes_of` take requirement and assumptions at the moment `m.moment (cx.world base)`. Take the moment as an implicit argument: `(h : ∀ {_ : RunMoment} db t, … → s.post db t)`, `theorem … {_ : RunMoment} …`. With `[RunMoment]` instead, the use of the lemma fails with the same message.
+12. Proofs: that an assumption holds (`a.holds db`, in a witness or a counterexample, or as a premise) was a pair whose first half was about `absent`. It is a function now, from "the declared tables are there". `⟨by simp [a], proof⟩` becomes `fun _ => proof`, and `h.2` becomes `h there`.
+13. Proofs: a target with a FLOAT64 or ARRAY column. Such a value can change or fail when it is stored, so a proof speaks of the written rows. Use `Closure.Goal.storedTables` and `Closure.StoredSteps.table` for `Closure.Goal.tables` and `Closure.Steps.table`. Show that every row can be written (`Row.write_cons_float`, `Row.write_cons_asIs`) and speak of the written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`: it says that the array can be written, not that its elements stay the same (`obtain ⟨ys, h⟩ := …`). Finished examples in the repository: `ChurnScores/Proofs.lean` and `ReviewEmbeddings/Proofs.lean` in `testdata/shop/contracts/flowtract/Contracts`.
+14. Proofs: views and operations. The last node of a target that is a view of tables is a `.reading`, the query that reads the view. A materialized view inside the pipeline is two nodes of the model, and a column of it that is a FLOAT64 value or an array is `IF(RAND() < 0.5, <stored>, <computed>)` there, because stored rows and rows computed again differ (a NULL array is stored as an empty one, -0.0 as 0.0). A table that an operation makes under another name than its own is `<table>@after`. `Closure.holds_view` speaks of `nodes.deliveryOf target` (before: `nodes.colsOf target`). Use `Closure.StoredSteps.reading` for the `.reading` and `Closure.Steps.kept` for the two nodes; a proof about such a column has to hold for either value.
+15. A run written out (`RunWorld`) has two more parts, the values of the built-in functions that the documentation leaves open: those that are the same in the whole run, and those that may differ from node to node. The callee of an assumed answer has the form it has in the contract. A run whose SQL uses the current date begins from 2000 to 2099. Every reading of an input has rows of its own. Write `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩` where it was `⟨fun _ => ⟨0, by decide⟩, answers⟩`, `callee := { fn := …, model := … }` in `answers`, and in `days` a day from 2000 on if the SQL reads the date. Give rows for every reading and for the plain name; those of the plain name equal the rows of one reading that happens in the case. Give none for `<table>@after`.
+16. Proofs are checked against the goals of this release. Run `flowtract check --artifact proof` and correct the proofs it reports; then `flowtract verify` for every target.
+17. A saved verification result belongs to the release that wrote it; one of another format is listed as unusable, one made under another semantics asks for a new verification. If you keep saved results, write them again with `flowtract verify … --save-result <dir>`.
+18. The formats of the JSON output can have another version (the member `schema`). Adapt the programs that read it; CHANGELOG.md lists the versions and what changed.
+<!-- steps end -->
 
 ### Added
 
@@ -90,7 +47,11 @@ To move a project from `v0.1.0-dev.5`, in this order:
   UPDATE, MERGE, TRUNCATE and DELETE in its branches), loops whose rounds can be counted, temporary functions,
   `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself, transactions, `ALTER TABLE` on columns, `CREATE TABLE … LIKE`, `COPY` and `CLONE`,
   `DEFAULT` values, columns with a precision and a scale (`NUMERIC(10, 2)`: values are rounded, and too large ones are an error).
-- «widen: what became possible for `microbatch`, clones and functions that stay after a script»
+- **SQL functions the project defines** need no contract: a Dataform operation with `CREATE OR REPLACE FUNCTION`, or an entry under `functions` of
+  dbt. A call is replaced by the body. Not for a body with a subquery, an argument without a type, or another language than SQL
+  (`docs/translate-guide.md` chapter 5).
+- **`copy_partitions` of dbt**, with `insert_overwrite` and `microbatch`: the partitions are replaced as one step. A run in which a copy job fails in
+  between is not covered, and the report says so.
 - **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
 - **A view that reads tables of the project** can be the target. The rows of a target that is a logical view are the values another SQL reads
   from it: a NULL array is NULL there, not `[]`.
@@ -144,6 +105,9 @@ To move a project from `v0.1.0-dev.5`, in this order:
 - **The text report of `verify` is shorter.** Of the premises to confirm outside it has only what somebody has to confirm, once, first what
   concerns this pipeline; the reasons stand in the JSON report, and how to confirm each is a table in `docs/verify-guide.md` 6.2. What a result rests
   on is listed by title, first what people of the project can look at or decide.
+- **Names of columns.** An output column is refused (4) if BigQuery cannot store it under its name: more than 300 characters, a character the
+  documentation does not allow, a reserved beginning (`_PARTITION`, `_TABLE_`, …), or two names that differ only in the case of a letter such
+  as É and é. Give the column an alias.
 - **Input tables that are views:** where a declared input has an array or a `FLOAT64` column, you are now asked to confirm that, if it is a view, it shows no
   NULL array, no array with a NULL element and no -0.0. This was said before only among what a result rests on.
 - **The current date and time:** a goal now has the premise that the statements of a run that use them begin from 2000 to
@@ -164,9 +128,12 @@ To move a project from `v0.1.0-dev.5`, in this order:
   same rows for two statements does not hold any more. The report, the work package and `check` list the names of the readings with the statements they stand for
   (`readings`), and four premises state a relation between readings where a requirement needs one: `everyRead`, `fixedRows`, `rowsOnlyAdded`, `unchanged`
   (`docs/verify-guide.md` 3.5, example `testdata/shop/readings/`).
-- «checks: values a counterexample can state»
+  One SQL statement counts as one reading, however often it names the input (`MERGE` with subqueries), and a fixed past version is no reading of the
+  present content. An assumption about a table the pipeline is not given ends `instruct`, `check` and `verify` alike with 3.
+- **Counterexamples** can state a value of every type, `FLOAT64` (`some (.float (.ofBits 0))`) and `BYTES` (`some (.bytes [1, 2])`) among them. The work
+  package has a sample for every column.
 - «catalog: which definitions the catalog shows in full»
-- «rounds: `assess` and `translate` on projects with many statements»
+- **`assess` takes less time** for a node that sends many statements, and for a dbt project with many ephemeral models.
 
 ### Formats
 
@@ -175,8 +142,16 @@ To move a project from `v0.1.0-dev.5`, in this order:
 | answer of `read` | `flowtract-read-output/2` | `flowtract-read-output/3` |
 | saved result | `flowtract-saved-result/5` | `flowtract-saved-result/6` (`/5` is not read) |
 
+`flowtract-read-output/3`: a node has the new members `relation`, `runs` (what is sent, per kind of run), `notNull`, `settings` and
+`externalSha256`, its `incremental` the new member `statement`, and a warning `node` and `inClosure`. The `kind` of a node can be
+`materialized view`, and that of an update `method` `byStatement`. No member was removed. A program that reads `/2` has to accept the new version and
+the new values.
+
+`flowtract-saved-result/6` is not read by an earlier release. A result saved by `v0.1.0-dev.5` is listed in the catalog as unusable, with the reason, and
+the others are shown.
+
 All others keep their version: `flowtract-translate-output/3`, `flowtract-verify-output/5`, `flowtract-check-output/3`, `flowtract-work-package/4`,
-`flowtract-assess-output/1`, `flowtract-assess-summary/1`. Their answers have members they did not have before.
+`flowtract-assess-output/1`, `flowtract-assess-summary/1`, and the answers of `describe`, `instruct`, `init` and `upgrade` (`/1`). Their answers have members they did not have before.
 
 
 ## v0.1.0-dev.5
