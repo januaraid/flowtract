@@ -406,8 +406,8 @@ def branch (v : Value) : List (Value × Expr) → Expr → Expr
 /-- 意味: 整数か NULL であること。 -/
 def Whole (v : Value) : Prop := v = none ∨ ∃ i, v = some (.int i)
 
-theorem whole_cmp {v u : Value} (hv : Whole v) (hu : Whole u) (e : Err) : Core.cmp Core.eqD [v, u] ≠ .error e := by
-  rcases hv with rfl | ⟨i, rfl⟩ <;> rcases hu with rfl | ⟨j, rfl⟩ <;> simp [Core.cmp, Core.strict2, Core.eqD]
+theorem whole_cmp {v u : Value} (hv : Whole v) (hu : Whole u) (e : Err) : Core.equal [v, u] ≠ .error e := by
+  rcases hv with rfl | ⟨i, rfl⟩ <;> rcases hu with rfl | ⟨j, rfl⟩ <;> simp [Core.equal, Core.cmp, Core.strict2, Core.eqD]
 
 theorem case_branch {v : Value} (hv : Whole v) {d : Expr} : ∀ {ws : List (Expr × Value × Expr)}, (∀ w ∈ ws, Is M x o r w.1 w.2.1 ∧ Whole w.2.1) → ∀ {res},
     Case.Ev M x o r v (ws.flatMap (fun w => [w.1, w.2.2]) ++ [d]) res ↔ Expr.Ev M x o r (branch v (ws.map (·.2)) d) res
