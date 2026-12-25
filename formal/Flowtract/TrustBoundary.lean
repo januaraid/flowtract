@@ -151,8 +151,15 @@ External obligations (not established by Lean):
   may meet on the way is documented in part only. The model (`GoogleSql.Core.EDen`, `GoogleSql.Core.Den`)
   counts as possible: an error of any argument of an ordinary call; an error of an operand of AND and OR, although
   the run may also succeed when another operand decides the result or is NULL; an error of an expression on a row
-  that a condition (WHERE, ON, HAVING, QUALIFY) or LIMIT drops, on one side of a join, and in an aggregation or
-  window computed before rows are dropped. Not counted: an error of the branch a conditional expression does
+  that a condition (WHERE, ON, HAVING, QUALIFY) or LIMIT drops, on any combination of rows of the inputs of a join, on one side of a join
+  alone, and on a row of a side an outer join keeps, filled with NULL, if it has no partner or a condition or an inner join above the outer join or inside
+  its other side can drop the partner first (alike for a subquery and LEFT JOIN UNNEST); an error of an aggregation or
+  window computed before rows are dropped, over rows of one side of a join, each once, or over the rows two tables give
+  together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
+  MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
+  of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
+  NULL although it has a partner; an expression the engine derives from an equality between columns; an expression over an input without rows;
+  more than one row of a scalar subquery in the two cases the head of `GoogleSql.Core.Early` names. Not counted either: an error of the branch a conditional expression does
   not choose, as documented — unless it comes from a subquery or an external call inside that branch, which is counted. This reading rests on the documentation and on a finite number of observations; it is
   not proved. **An error BigQuery can raise outside it would not be covered by a proof of normal execution.**
   In the other direction the model permits errors that need not occur on a real system.
@@ -392,8 +399,11 @@ External obligations (not established by Lean):
     inside it reads from the same table, and
     that every other scan of such a table delivers the rows of the state the last run left, but for rows whose partition can have reached
     the declared age 24 hours after the statement began (`Tree.Aging.stays`; any rows where partition or age are not known). That these scans cover every run of a
-    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`); that BigQuery counts the age from the end of the partition in UTC is
-    taken from the documents. That an input table without the member `expires` has no such
+    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`); that no row goes before the declared time has
+    passed since the start of its partition in UTC is taken from the documents. They do not agree on more: the page on managing partitioned tables counts "from the partition
+    boundary in UTC", and its example is a day whose rows go after the day is over, while the flags of the command line tool add the time to "the partition's date". The model
+    takes the earlier moment, and never says that a row is gone. An expiration that is declared for a table stays with it where an operation makes the table anew
+    (`Translate.step_ages`), because the documents do not say whether the new table takes the default of its dataset. That an input table without the member `expires` has no such
     setting is an outside confirmation;
   - the tables of keys: that every setting is in the right class with a true reason
     (`Field.setting`, `Field.why`), that a key classified as "no effect" does not change what a
@@ -744,7 +754,7 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), and processing without such a
   contract is refused (`GoogleSql.Tree.undeclared_refused`). A script in which only CAST would convert
   is not valid in BigQuery, which falls under the premise on validity. Statements that no later statement depends on
-  (`GRANT` of a predefined role, `ALTER … SET OPTIONS` of descriptions and labels) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
+  (`GRANT` of a role in `GoogleSql.Tree.plainRoles`, `ALTER … SET OPTIONS` of descriptions and labels) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
   `GoogleSql.Tree.grantReason`) and trusted. Their success is no part of normal execution and a stated premise (`Translate.Delivered.statementPremises`).
 * **Built-in functions.** Two kinds. Of some the specification gives the value for every argument (`GoogleSql.Core.Lib`): that BigQuery gives
   the same value is trusted, from the documentation and a finite number of comparisons. Of the others it gives only **facts**
@@ -781,8 +791,8 @@ formal model. What it rests on and does not establish:
   `GoogleSql.Core.zoneNames` are time zones, of which no rule is stated; that a conversion
   with a valid zone fails only for a result outside the years 1 to 9999. Where neither the SQL names a time zone nor the script sets one, UTC is used. That it is the
   default is no trust but an outside premise, listed when a statement may depend on it (`GoogleSql.Tree.zonePremise`); which functions do
-  not depend on it is a written list (`GoogleSql.Tree.zoneFree`). After `SET @@time_zone` the zone is written into the analyzer's answer
-  (`GoogleSql.Tree.inZone`); trusted is that a call with the zone as its argument means what the call without it means under that default, and that the
+  not depend on it, and why, is a written list (`GoogleSql.Tree.zoneGrounds`). After `SET @@time_zone` the zone is written into the analyzer's answer
+  (`GoogleSql.Tree.inZone`; for `TIMESTAMP_BUCKET` without an origin, the start of 1950-01-01 in that zone); trusted is that a call with the zone as its argument means what the call without it means under that default, and that the
   setting lasts from the statement to the end of the script.
 * **Declared schemas of the input tables.** The schemas of the external input tables are
   declarations in Lean (`Schema.Table`), read as literals from the user's project by the
@@ -860,7 +870,10 @@ formal model. What it rests on and does not establish:
   else writes a table between the nodes.
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
   Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
-  and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`). Where an operation of the closure writes the table,
+  and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`).
+  A statement that names one table at two points in time, the present included, is none that BigQuery runs: "a single query statement cannot refer to a single table at more than one point
+  in time" (the section FOR SYSTEM_TIME AS OF of the query syntax). The documents do not say this of a table that is reached through a view, so such a statement is refused
+  (`Translate.step_moments`). Where an operation of the closure writes the table,
   nothing relates the rows of the version to those the operation finds or leaves.
   An outside premise: the moment can be computed and lies inside the time travel window, and what is read was a table then, no view, with these columns
   (`Translate.versionPremise`). Trusted, from the documentation: that one statement reads a table at one point in time only (BigQuery refuses others), that a text without a time zone is a time of America/Los_Angeles

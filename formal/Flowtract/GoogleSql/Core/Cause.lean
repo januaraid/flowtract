@@ -164,19 +164,6 @@ structure Cause where
   err : Err
   deriving DecidableEq
 
-/-- The expressions of an operator, in the order `Cause.expr` counts them. The arguments of all
-aggregates follow the keys. -/
-def Rel.exprs : Rel → List Expr
-  | .filter p _ => [p]
-  | .project es _ => es
-  | .join _ _ _ on _ _ => [on]
-  | .agg keys aggs _ => keys ++ aggs.flatMap (·.args)
-  | .window part order _ args _ => part ++ order.map (·.1) ++ args
-  | .unnest e _ _ => [e]
-  | .limit order _ _ => order.map (·.1)
-  | .call _ _ args _ => args
-  | _ => []
-
 /-- The inputs of an operator (without the subquery of `apply`). -/
 def Rel.kids : Rel → List Rel
   | .scan _ | .values .. => []
@@ -223,11 +210,11 @@ def allCauses (path : List Nat) (env : Env) (out : Cells) (below : List Cause) (
 def Rel.causes (w : World) (db : Database) : Rel → Choice → Site → Cells → List Nat → List Cause
   | .scan n, ch, s, out, rev => ownCauses rev.reverse ((Rel.scan n).den w db ch s out).errs []
   | .values ts rows, ch, s, out, rev => ownCauses rev.reverse ((Rel.values ts rows).den w db ch s out).errs []
-  | .filter p q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) s out (0 :: rev)) [p]
-      (q.den w db (ch.kid 0) s out).reach ((Rel.filter p q).den w db ch s out).errs
+  | .filter p q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.under p.drops) out (0 :: rev)) [p]
+      (q.den w db (ch.kid 0) (s.under p.drops) out).reach ((Rel.filter p q).den w db ch s out).errs
   | .join k wl wr on l r, ch, s, out, rev => allCauses rev.reverse w.env out
-      (l.causes w db (ch.kid 0) (s.at 0) out (0 :: rev) ++ r.causes w db (ch.kid 1) (s.at 1) out (1 :: rev)) [on]
-      (Den.onCells wl wr (l.den w db (ch.kid 0) (s.at 0) out).reach (r.den w db (ch.kid 1) (s.at 1) out).reach)
+      (l.causes w db (ch.kid 0) (s.left k) out (0 :: rev) ++ r.causes w db (ch.kid 1) (s.right k) out (1 :: rev)) [on]
+      (Den.onCells wl wr (l.den w db (ch.kid 0) (s.left k) out).reach (r.den w db (ch.kid 1) (s.right k) out).reach)
       ((Rel.join k wl wr on l r).den w db ch s out).errs
   | .union l r, ch, s, out, rev => allCauses rev.reverse w.env out
       (l.causes w db (ch.kid 0) (s.at 0) out (0 :: rev) ++ r.causes w db (ch.kid 1) (s.at 1) out (1 :: rev)) [] []
@@ -238,8 +225,8 @@ def Rel.causes (w : World) (db : Database) : Rel → Choice → Site → Cells �
       (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.agg keys aggs q).den w db ch s out).errs
   | .window part order f args q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) (part ++ order.map (·.1) ++ args)
       (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.window part order f args q).den w db ch s out).errs
-  | .unnest e o q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) [e]
-      (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.unnest e o q).den w db ch s out).errs
+  | .unnest e o q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) ((s.at 0).under (!o)) out (0 :: rev)) [e]
+      (q.den w db (ch.kid 0) ((s.at 0).under (!o)) out).reach ((Rel.unnest e o q).den w db ch s out).errs
   | .distinct q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) []
       (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.distinct q).den w db ch s out).errs
   | .limit order n q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) (order.map (·.1))
@@ -327,7 +314,7 @@ structure NodeCause where
 
 /-- The errors of a statement, with the one of writing its result. -/
 def Rel.answerCauses (cols : Delivery) (w : World) (db : Database) (ch : Choice) (node : String) (q : Rel) : List NodeCause :=
-  let known := (q.push []).causes w db ch ⟨node, []⟩ [] []
+  let known := (q.push []).causes w db ch (.top node) [] []
   (known ++ ownCauses [] (q.answer cols w db ch node).errs known).map (⟨node, ·⟩)
 
 namespace Closure

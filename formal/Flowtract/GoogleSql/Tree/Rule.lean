@@ -73,8 +73,9 @@ def ReadRefusal.kind : ReadRefusal → RefusalKind
 /-- 意味: 読めない理由を述べた文。 -/
 def ReadRefusal.describe : ReadRefusal → String
   | .field m f =>
-    "the analyzer's answer has the field " ++ f ++ " in " ++ m ++ ", for which no rule exists"
+    "the analyzer's answer has the field " ++ f ++ " in " ++ m ++ ", for which no rule exists" ++ inSql f
   | .value m f found expected =>
+    if m = "script" && f = "statement" then "a statement of the script " ++ found ++ "; Flowtract follows this only for " ++ expected else
     "the analyzer's answer has " ++ f ++ " = " ++ found ++ " in " ++ m ++
       "; only " ++ expected ++ " has a rule"
   | .node m arm => "the analyzer's answer has a node of kind " ++ arm ++ inSql arm ++ ", in " ++ m ++
@@ -91,7 +92,7 @@ def ReadRefusal.describe : ReadRefusal → String
       " is not written in an accepted form: a constant with a date or a time may name no time zone but UTC, an offset such as +09:00," ++
       " or a name at the end of a time for which its rules are known (Asia/Tokyo from 1952 on, America/New_York from 1970 to 2026, …), and no AT TIME ZONE; and the text must not hold a backslash inside backquotes"
   | .spelled n ms => "a call of " ++ n ++ (if ms = [] then "" else " with the model " ++ ", ".intercalate ms) ++
-      " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted)"
+      " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted, nor SAFE. before it)"
   | .written w t => (match w with
       | some w => "the statement writes the table name " ++ w ++ ", and the table that is declared, or that the script makes, is " ++ t
       | none => "the place where the statement writes the name of the table " ++ t ++ " is not known") ++

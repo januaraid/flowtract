@@ -285,7 +285,7 @@ normal execution and in the trust statements.
 意味: 形式モデルが、WHERE などの条件が落とす行の上でも式の失敗を許すこと、したがって、そのような行での失敗が反例として確認されうる
 こと、そのような反例は実際の BigQuery では再現しないかもしれないことを述べた文。正常実行への反例の報告と、信頼境界の文に書く。 -/
 def droppedRowLimit : String :=
-  "The formal model permits the error of an expression also on a row that a condition such as WHERE drops (Flowtract.GoogleSql.Core.Rel.Fault: no order is assumed between a condition and the expressions computed from the same rows). So a WHERE guard does not exclude a run-time error in the model, and an error on such a row is a confirmable counterexample to normal execution although an evaluation that applies the condition first succeeds; it need not reproduce on BigQuery. Ways out: IF or CASE around the expression, the SAFE. form of the function, or a stated assumption on the input. IF, CASE, COALESCE, AND and OR do not protect a subquery or a call of an external function inside them: the formal model permits that these are computed, with the operand of IN (SELECT …), although the value is not needed (the documentation does not exclude it, and BigQuery was observed to fail so with IN, EXISTS and ARRAY subqueries). There the condition belongs inside the operand, as in IF(x = 0, NULL, DIV(10, x)) IN (SELECT …), or around the expression that can fail inside the subquery."
+  "The formal model permits the error of an expression also on a row that a condition such as WHERE drops (Flowtract.GoogleSql.Core.Rel.Fault: no order is assumed between a condition and the expressions computed from the same rows). So a WHERE guard does not exclude a run-time error in the model, and an error on such a row is a confirmable counterexample to normal execution although an evaluation that applies the condition first succeeds; it need not reproduce on BigQuery. Ways out: IF or CASE around the expression, the SAFE. form of the function, or a stated assumption on the input. A guard on a column of the other side of an outer join does not hold for this: a row of the side the join keeps can be met with NULL in those columns although it has a partner, because a condition may have dropped the partner first; write the guard so that it also excludes the error where they are NULL, or on a column of the same side. IF, CASE, COALESCE, AND and OR do not protect a subquery or a call of an external function inside them: the formal model permits that these are computed, with the operand of IN (SELECT …), although the value is not needed (the documentation does not exclude it, and BigQuery was observed to fail so with IN, EXISTS and ARRAY subqueries). There the condition belongs inside the operand, as in IF(x = 0, NULL, DIV(10, x)) IN (SELECT …), or around the expression that can fail inside the subquery."
 
 /-- 意味: 反例が確認された報告の、最初の行に書く理由。 -/
 def counterexampleHeadline (s : Summary) : String :=
@@ -672,6 +672,26 @@ it matters, and every answer of external processing the run uses; what they do n
 def executionContextText : String :=
   "Execution context: the result shown depends on no day of the run and on no answer of external processing other than those listed with the data; this is part of what the kernel confirmed. The choices of the engine that lead to it (the order in which rows are seen, the rows computed before a condition drops them) are choices the formal model permits; they are in the proof and are not printed here."
 
+/-- The setting of a node is known by its warning (`Adapter.Dbt.expiry_carried`, `Adapter.Dataform.expiry_carried`), a declared table by its declaration, and an
+expiration that a statement of an operation sets by the translation (`Translate.assembled_fading`).
+
+意味: 閉包が読むか作るテーブルのうち、行が期限で消えうるものの名前。入力テーブル、期限つきで宣言されていて閉包の文が作るテーブル、期限の設定を持つノード、
+操作の文が期限を設定したテーブルの順。行を保存しないビューは含まない。 -/
+def expiringTables (i : Input) : List String :=
+  let nodes := i.translation.nodes
+  let made := nodes.flatMap fun n => n.name :: (n.source.others n.name).map (·.1)
+  let set := (i.translation.warnings.filter (·.confirm == Adapter.partitionExpiryPremise)).map (·.node)
+  (((i.model.inputs ++ i.declared.filter fun t => made.contains t.table).filter (·.expires.loses)).map (·.table) ++
+    (nodes.filter fun n => set.contains n.name && n.kind != Adapter.kindName .view).map (·.name) ++ i.translation.fading).eraseDups
+
+/-- 意味: 行が期限で消えるテーブルがあるとき、反例の実行時の文脈に加える文の前半。後に、テーブルの名前が続く。 -/
+def expiredRowsText : String :=
+  " Rows that an expiration removes: in this run, the rows that can have reached their expiration may be gone separately at every place that reads the table, also at two places of one statement; which rows are gone at which place is part of the proof and is not printed here. Whether one query of BigQuery can show such a difference within itself is not confirmed. The tables with an expiration are: "
+
+/-- 意味: この反例の、実行時の文脈の文。行が期限で消えるテーブルがあれば、消え方と、そのテーブルを加える。 -/
+def Input.contextText (i : Input) : String :=
+  executionContextText ++ (if (expiringTables i).isEmpty then "" else expiredRowsText ++ ", ".intercalate (expiringTables i) ++ ".")
+
 /-- **The columns in which the input of a candidate has a value the declared table cannot hold** (table,
 column): a value of another type, a NULL where the declaration says REQUIRED, a NULL array or an array with a NULL
 element. A candidate with one is never confirmed (`InputRow`, part of `Counterexample.Presents`); for a confirmed
@@ -932,7 +952,7 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
       ("by", .str "the Lean kernel accepted the theorem as a proof of this proposition for the model of this run and the data printed here; allowed axioms only")]),
     ("scope", .str "formalModel"),
     ("scopeText", .str counterexampleScope),
-    ("executionContext", .obj [("confirmed", .bool en.refutes), ("text", .str executionContextText)]),
+    ("executionContext", .obj [("confirmed", .bool en.refutes), ("text", .str i.contextText)]),
     ("reproducedOnBigQuery", .bool false),
     ("realizability", .obj [("inFormalModel", .str "theorem"),
       ("inRealEnvironment", .str "notConfirmed"),
@@ -1015,6 +1035,12 @@ def coverageLines : Option PreStateCoverage → List String
   | none => []
   | some c => ["      runs covered: where the target is not there before the run, " ++ coverageText c.initial ++
       "; where it is there, " ++ coverageText c.update ++ " (this alone says nothing about what holds after repeated runs)"]
+
+/-- 意味: 閉包に `microbatch` のモデルがあるとき、報告の言う「実行」が何を指すかを述べる行。無ければ空。 -/
+def batchLines (i : Input) : List String :=
+  match Adapter.batchNodes i.translation.warnings with
+  | [] => []
+  | ns => ["      one batch: for " ++ ", ".intercalate ns ++ " a \"run\" in this report is one batch of the dbt strategy microbatch, not one invocation of dbt. One invocation can send several batches, and every batch starts from the rows the batch before it left; what is assumed about the rows before a run has to hold before every batch."]
 
 /-- 意味: 名前 `n` の要件の文か前提の条件が、実行の時点を名指しするか。 -/
 def namesMoment (i : Input) (n : String) : Bool := i.consts.any fun c => c.name.toString == n && c.moment
@@ -1346,6 +1372,7 @@ inductive ItemKind where
   | nodes
   | unmatchedEvidence
   | outsidePremises
+  | readingWarnings
   | unusedContracts
   | ordering
   | unreadDependencies
@@ -1360,6 +1387,7 @@ inductive ReportItem where
   | node (n : NodeRow)
   | unmatched (u : UnmatchedEvidence)
   | premise (p : PrintedPremise)
+  | warning (w : Adapter.Warning)
   | unusedContract (c : ContractDecl)
   | ordering (o : OrderingDependency)
   | unread (node dependency : String)
@@ -1378,6 +1406,7 @@ def reportItems (i : Input) (r : Report) : ItemKind → List ReportItem
   | .nodes => r.nodes.map .node
   | .unmatchedEvidence => r.unmatched.map .unmatched
   | .outsidePremises => (printedPremises i r).map .premise
+  | .readingWarnings => i.translation.warnings.map .warning
   | .unusedContracts => i.translation.unusedContracts.map .unusedContract
   | .ordering => i.translation.ordering.map .ordering
   | .unreadDependencies => i.translation.unread.map fun x => .unread x.1 x.2
@@ -1413,6 +1442,7 @@ def itemJson (i : Input) : ReportItem → Json
   | .unmatched u => .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
       ("reason", .str "the requirement system has no such proposition")]
   | .premise p => p.toJson
+  | .warning w => .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)]
   | .unusedContract c => .obj [("name", .str (contractRef c).1), ("position", nat c.index), ("digest", .str c.digest)]
   | .ordering o => .obj [("node", .str o.node), ("assertion", .str o.assertion)]
   | .unread n d => .obj [("node", .str n), ("dependency", .str d)]
@@ -1508,8 +1538,7 @@ the reading, the nodes outside the closure that were not analysed.
 意味: 報告のうち、信頼境界、読み取りの警告、解析していない閉包の外のノードの項目。 -/
 def basisMembers (i : Input) : List (String × Json) :=
   [("trustBoundary", strs (Translate.trustStatements ++ trustStatements)),
-   ("warnings", .arr (i.translation.warnings.map fun w =>
-      .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
+   ("warnings", .arr (i.translation.warnings.map fun w => itemJson i (.warning w))),
    ("notAnalysed", .arr (i.translation.notAnalysed.map fun f =>
       .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))]
 
@@ -1870,7 +1899,7 @@ def candidateLines (i : Input) (en : Entry) : List String :=
     ["        " ++ counterexampleScope,
      "        " ++ realizabilityText] ++
     ((en.fact.bind (·.counterexample)).map fun cx => "        " ++ cx.inSqlText).toList ++
-    ["        " ++ executionContextText]
+    ["        " ++ i.contextText]
   else
     ["      counterexample candidate NOT CONFIRMED (it is not a counterexample; nothing follows from it about the requirement or the SQL): data `" ++
         data ++ "`, theorem `" ++ en.evidence.proof.toString ++ "`"] ++
@@ -1949,7 +1978,7 @@ def obligationLines (i : Input) (row : ObligationRow) : List String :=
   (match row.result, row.key.2 with
     | .proved, .post => ["      scope: " ++ postScope]
     | _, _ => []) ++
-  coverageLines row.coverage ++
+  coverageLines row.coverage ++ batchLines i ++
   row.reasons.map (fun x => "      reason: " ++ rowReasonText i row x) ++
   own.flatMap (entryLines i) ++
   (if row.used.isEmpty then [] else
@@ -1973,7 +2002,7 @@ def runLines (i : Input) (row : ObligationRow) : List String :=
       "; individual (of every proposition): " ++ namesText i.system.runAssumptions,
    "      " ++ runAssumptionsText] ++
   (passedStatements i).map (fun p => "      not covered: " ++ p.1 ++ ": " ++ p.2) ++
-  coverageLines row.coverage ++
+  coverageLines row.coverage ++ batchLines i ++
   (match row.result with
     | .proved => []
     | .refuted => []
@@ -2034,6 +2063,7 @@ def itemLines (i : Input) : ReportItem → List String
   | .unmatched u => ["  - " ++ (u.key.1 ++ " [" ++ kindName u.key.2 ++
       "]: the requirement system has no such proposition")]
   | .premise p => ["  - " ++ p.text]
+  | .warning w => ["  - " ++ w.subject ++ ": " ++ inWords w.confirm]
   | .unusedContract c => ["  - " ++ (contractRef c).1]
   | .ordering o => ["  - " ++ o.node ++ " after " ++ o.assertion]
   | .unread n d => ["  - " ++ n ++ " after " ++ d]
@@ -2100,6 +2130,8 @@ def textSections (i : Input) (r : Report) : List TextSection :=
    { head := ["Evidence that matches no proposition of the requirement system:"], kinds := [.unmatchedEvidence] },
    { head := ["Outside premises (not confirmed by Flowtract; no real environment was read):"]
      kinds := [.outsidePremises] },
+   { head := ["To be confirmed outside Flowtract as well, because of what the compiled artifacts contain (settings, macros, hooks, seeds, snapshots, batches, versions):"]
+     kinds := [.readingWarnings] },
    { head := ["Contracts of external processing the results rest on: " ++ (if (contractNames r).isEmpty then "(none)" else
         ", ".intercalate (contractNames r) ++ ". " ++ contractsText)]
      empty := [] },
@@ -2497,6 +2529,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
       ("nodes", .arr (i.translation.nodes.map Translate.nodeJson)),
       ("contracts", .arr (i.translation.contracts.map (PrintedPremise.toJson ∘ .contract i.contractsTerm i.translation.reader))),
       ("generatedPremises", .arr ((generatedPremises i.translation).map PrintedPremise.toJson))]),
+    ("warnings", .arr (i.translation.warnings.map fun w => itemJson i (.warning w))),
     ("propositions", .arr ((propositionTexts i.system).map fun t =>
       let stated := i.system.commonAssumptions ++ t.proposition.assumptions
       .obj [("id", .str t.proposition.id), ("kind", .str (kindName t.proposition.kind)),

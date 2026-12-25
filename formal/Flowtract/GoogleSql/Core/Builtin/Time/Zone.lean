@@ -82,9 +82,10 @@ def zoneOf (z : String) : Option Zone :=
 /-- The instants at which Asia/Tokyo is certainly 9 hours ahead of UTC. The tz database has local mean time (9:18:59) until the end of
 1887 and summer times from 1948 to 1951; for the years with one and for all before 1888 nothing is said.
 
-意味: 東京の時刻が UTC より 9 時間進んでいることが確かな時刻。1888 年から 1947 年までと、1952 年以後。 -/
+意味: 東京の時刻が UTC より 9 時間進んでいることが確かな時刻。1888 年から 1947 年までと、1949 年 11 月半ばから 1950 年 3 月半ばまで（夏時間の間の冬で、`TIMESTAMP_BUCKET` の
+起点を含む）と、1952 年以後。 -/
 def tokyoSure (t : Int) : Bool :=
-  decide (-29950 * dayMicros ≤ t ∧ t < -8036 * dayMicros) || decide (-6575 * dayMicros ≤ t)
+  decide (-29950 * dayMicros ≤ t ∧ t < -8036 * dayMicros) || decide (-7350 * dayMicros ≤ t ∧ t < -7230 * dayMicros) || decide (-6575 * dayMicros ≤ t)
 
 /-- 意味: 時刻 `t`（UTC）での、UTC との差（分）。分からなければ「なし」。 -/
 def Zone.minutes : Zone → Int → Option Int

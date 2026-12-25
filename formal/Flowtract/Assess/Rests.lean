@@ -40,7 +40,8 @@ open Flowtract.GoogleSql.Tree (DataLimit)
 * `contracts` — 閉包のどこかのノードが呼ぶ、契約のある相手。上流だけが呼ぶものも入る。
 * `premises` — Flowtract が生成する、実行環境の容量についての前提の種類と、もとになったノード。
 * `clock` — 現在の日付や時刻を使うノード。1 つでもあれば、実行の時点についての前提を Flowtract が生成する。
-* `moment`、`session` — 値を定めきっていない関数の結果が、実行の時点（書式を指定した CAST が補う年と月）、実行する人（SESSION_USER）に依りうるノード。
+* `moment`、`session` — 値を定めきっていない関数の結果が、実行の時点（書式を指定した CAST が補う年と月）、実行する人（SESSION_USER）に依りうるノード。結果はほかのもの（`Core.Rest`）にも依りうる。それらには印を付けないので、
+  印が無いことは、結果が引数だけで決まることを意味しない。
 * `unprotected` — `IF` などの条件が、副問い合わせか外部の呼び出しを守らない式を持つノード。モデルは、その失敗を許す。
 * `limits` — データによっては BigQuery の上限を超えて失敗する呼び出しの種類と、それを持つノード。
 * `laterRead` — 対象が、パイプラインのテーブルを読む論理ビューかマテリアライズドビューで、テーブルができた後に読むことを前提とするか（`Translate.readingTexts`）。
@@ -74,7 +75,7 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     laterRead := Translate.readingTexts.any T.readingPremises.contains
     states := T.states.map (·.table)
     statements := (T.statementPremises.map (·.1)).eraseDups
-    zone := T.readingPremises.contains GoogleSql.Tree.zonePremise
+    zone := GoogleSql.Tree.environmentPremises.any T.readingPremises.contains
     earlier := T.readingPremises.contains Translate.versionPremise }
 
 theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.Delivered} {f : Callee} :
@@ -138,7 +139,7 @@ def text : Mark → String
   | .moment =>
     "A cast of a text with FORMAT fills in the year, its upper digits or the month from the moment of the run where the text lacks them (CAST('03' AS DATE FORMAT 'DD')). The model permits a different value in every node and at a later reading, so nothing that needs the same value there can be proved. A format with a year of four digits and a month, for a text that begins with four digits, does not depend on the moment."
   | .session =>
-    "SESSION_USER is the one who runs the statement. The model permits a different user in every node and at a later reading of a view, so nothing that needs the same user there can be proved."
+    "SESSION_USER is the one who runs the statement. The model permits a different user in every node and at a later reading of a view, so nothing that needs the same user there can be proved. Of the things a result can rest on beside its arguments, only the moment of the run, the user and the default time zone are marked: a target without these marks can still call a function whose result rests on the rules of a named time zone, on a key or on the version of the engine."
   | .unprotected =>
     "A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it."
   | .earlier =>
@@ -149,7 +150,7 @@ def text : Mark → String
   | .state =>
     "A table of the closure keeps its content between the runs (an incremental table, or an operation that makes its table with CREATE TABLE IF NOT EXISTS and writes it). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract."
   | .zone =>
-    "A statement of the closure uses, or may use, a TIMESTAMP or the current date or time without naming a time zone. The model computes in UTC there. That neither the project nor the organization sets another default time zone, and that the readers of a view that is the table have the same default, is confirmed outside Flowtract."
+    "A statement of the closure uses, or may use, a TIMESTAMP or the current date or time without naming a time zone. The model computes in UTC there. That neither the project nor the organization sets another default time zone (its documentation names queries with a DATETIME written as text as affected too), and that the readers of a view that is the table have the same default, is confirmed outside Flowtract."
   | .statements =>
     "The conversion states something about single statements that is confirmed outside Flowtract, for example that a GRANT it passes over succeeds, or that a table that is there before the run has no stricter limits than the statements creating it write. flowtract translate lists the sentences (outsidePremises, kind statementSuccess)."
 
@@ -228,10 +229,10 @@ theorem Rests.earlier_marked {cs : List Translate.ContractDecl} {T : Translate.D
   exact List.contains_iff_mem.2 h
 
 theorem Rests.zone_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
-    (h : GoogleSql.Tree.zonePremise ∈ T.readingPremises) : .zone ∈ (Rests.of cs T).marks := by
+    {t : String} (ht : t ∈ GoogleSql.Tree.environmentPremises) (h : t ∈ T.readingPremises) : .zone ∈ (Rests.of cs T).marks := by
   refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
-  show T.readingPremises.contains GoogleSql.Tree.zonePremise = true
-  exact List.contains_iff_mem.2 h
+  show GoogleSql.Tree.environmentPremises.any T.readingPremises.contains = true
+  exact List.any_eq_true.2 ⟨t, ht, List.contains_iff_mem.2 h⟩
 
 theorem Rests.state_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {x : Schema.Table}
     (h : x ∈ T.states) : .state ∈ (Rests.of cs T).marks := by

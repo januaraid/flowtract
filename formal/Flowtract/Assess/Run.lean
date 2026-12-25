@@ -615,7 +615,7 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
   · rw [TargetReport.marks, hr]; exact Rests.dataLimit_marked hn hk
   · rw [TargetReport.marks, hr]; exact Rests.laterRead_marked hp hv
   · rw [TargetReport.marks, hr]; exact Rests.state_marked hu
-  · rw [TargetReport.marks, hr]; exact Rests.zone_marked hz
+  · rw [TargetReport.marks, hr]; exact Rests.zone_marked (.head _) hz
   · rw [TargetReport.marks, hr]; exact Rests.statements_marked hq
   · rw [TargetReport.marks, hr]; exact Rests.earlier_marked he
 

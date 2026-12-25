@@ -33,7 +33,7 @@ theorem one_latest : Closure.Goal decls (fun _ => []) nodes "latest" (fun _ _ =>
   refine ⟨⟨⟨⟨trivial, exprsSafe_static (by decide), fun _ _ _ _ _ => trivial, fun _ _ _ _ _ _ => trivial⟩,
     exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩, fun he t hp => ?_⟩
   obtain ⟨he, h1⟩ := Rel.project_rows he
-  have hs := Rel.scan_rows (w := E.at "latest") (ch := (((ch.kid 0).kid 0).kid 0)) (s := (Site.at ⟨"latest", []⟩ 0).at 0)
+  have hs := Rel.scan_rows (w := E.at "latest") (ch := (((ch.kid 0).kid 0).kid 0)) (s := (Site.at (.top "latest") 0).at 0)
     (out := Row.full []) ho
   have width : ∀ r ∈ orders, ∃ a b c, r = [a, b, c] := fun r hr => match r, ht r hr with | [a, b, c], _ => ⟨a, b, c, rfl⟩
   obtain ⟨-, kept, h2, hn, hc, hl⟩ := Rel.first_rows (n := 3) he fun r hr => by

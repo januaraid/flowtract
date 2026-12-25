@@ -29,7 +29,7 @@ reading_noun coreEnvWord : "関数の値を決める実行の環境"
 reading_noun choiceWord : "実行の選択"
   note "SQL が決めていないこと（同じ順位の行の並びや、不要になった計算をするかどうか）を、計画の場所ごとに 1 つに決めたもの。" := Choice
 reading_noun siteWord : "計画の中の場所"
-  note "ノードの名前と、計画の木の根からの道。" := Site
+  note "ノードの名前、計画の木の根からの道、そこより上に行を落としうる条件や結合があるかどうか。" := Site
 reading_noun cellsWord : "評価済みの列の並び"
   note "行の各列の、評価した結果。値のこともエラーのこともある。" := Cells
 reading_noun errWord : "実行時エラーの種類"
@@ -118,6 +118,7 @@ reading_phrase treeCasts (m : Proto.Msg) : "{m}の中の型の変換の一覧（
 reading_phrase treeKeyPremise : "`SAFE.` を付けて Cloud KMS の鍵を使う呼び出しのための前提の文" := Tree.keyPremise
 reading_phrase treeKeyNotes (m : Proto.Msg) : "解析器の答え{m}のために、Cloud KMS の鍵について確認する前提の文" := Tree.keyNotes m
 reading_phrase treeZonePremise : "既定のタイムゾーンが UTC であるという前提の文" := Tree.zonePremise
+reading_phrase treeDatetimePremise : "文字列で書いた DATETIME についての前提の文" := Tree.datetimePremise
 reading_phrase treeEnvironmentPremises : "実行環境の全体について 1 回だけ述べる前提の文の一覧" := Tree.environmentPremises
 reading_phrase treeEnvironmentNotes (sql : String) (m : Proto.Msg) :
     "SQL：{sql}についての解析器の答え{m}のために、実行環境について確認する前提の文" := Tree.environmentNotes sql m

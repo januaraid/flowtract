@@ -65,7 +65,7 @@ theorem shown_of_group (h : D.extern? "GoogleSQL:any_value" (addedFn "GoogleSQL:
     simp only [meaning, show D.extern? "GoogleSQL:any_value" (addedFn "GoogleSQL:any_value").sig = none from h, ht,
       Option.bind_some, show (addedFn "GoogleSQL:any_value").name = "GoogleSQL:any_value" from rfl, e, Option.some.injEq, exists_eq_left',
       Core.AggFn.run, Core.Shuffle.still_run, Core.EDen.Out, Core.EDen.pure, List.not_mem_nil, false_and, exists_false, false_or, true_and]
-    exact ⟨fun ⟨_, _, _, h⟩ => h, fun h => ⟨⟨node, []⟩, default, rfl, h⟩⟩
+    exact ⟨fun ⟨_, _, _, h⟩ => h, fun h => ⟨(.top node), default, rfl, h⟩⟩
   -- The first value that is not NULL of a list of the group.
   have hd : ∀ v us', (∀ u ∈ us', u.isSome = v.isSome) → (Core.nonNull (v :: us')).headD none = v := fun v us' hu => by
     cases v with
@@ -86,7 +86,7 @@ theorem shown_of_group (h : D.extern? "GoogleSQL:any_value" (addedFn "GoogleSQL:
   have read : ∀ used, ReadRows (addedFn "GoogleSQL:any_value") 1 false "" none [] none (us.map fun v => [v]) used ↔
       ∃ us' : List Value, us'.Perm us ∧ used = us'.map fun v => [v] := fun used => by
     have cut : ∀ l : List Value, (l.map fun v => [v]).map (·.take 1) = l.map fun v => [v] := fun l => by simp [List.map_map, Function.comp_def]
-    simp only [ReadRows, ReadFrom.bare, CountOf, nullsRead, chosenRows, withoutNulls, once, Option.isSome_none, Bool.false_eq_true, false_and, ↓reduceIte]
+    simp only [ReadRows, ReadOf, ReadFrom.bare, CountOf, nullsRead, chosenRows, withoutNulls, once, Option.isSome_none, Bool.false_eq_true, false_and, ↓reduceIte]
     constructor
     · rintro ⟨rows', n, rfl, -, -, hp, -, rfl⟩
       have e : (rows'.map (·.headD none)).map (fun v => [v]) = rows' := by

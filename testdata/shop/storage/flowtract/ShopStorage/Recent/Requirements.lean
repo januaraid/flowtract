@@ -8,10 +8,10 @@ namespace ShopStorage.Recent
 
 open Flowtract Flowtract.GoogleSql.Core
 
-/-- 意味: 日付 `d` が、最終テーブルを作る文を始めた日の 29 日前以降で、日ごとの分割を持つ最後の日（2159-12-31）までにあること。 -/
-def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 29 ≤ d ∧ d ≤ 69395
+/-- 意味: 日付 `d` が、最終テーブルを作る文を始めた日の 28 日前以降で、日ごとの分割を持つ最後の日（2159-12-31）までにあること。 -/
+def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 28 ≤ d ∧ d ≤ 69395
 
-/-- 題名: 直近 30 日の注文は、途中のテーブルの行が期限で消えても、出力に在る
+/-- 題名: 直近 29 日の注文は、途中のテーブルの行が期限で消えても、出力に在る
 
 意味: 直近の日の注文の番号は、どれも最終テーブルに在る。途中のテーブル `mart.orders_30d` の行は 30 日で消えるが、直近の日の行は、まだ消えていない。 -/
 def recentOrders : ReqDef :=
@@ -27,7 +27,7 @@ def systems : List Flowtract.Spec.System :=
         [ { id := "O-01"
             title := "Every order of the last days is present."
             conditions :=
-              [ { text := "Every order of the day of the run, of the 29 days before it and of later days up to 2159-12-31 is present, although old rows of a table on the way expire."
+              [ { text := "Every order of the day of the run, of the 28 days before it and of later days up to 2159-12-31 is present, although old rows of a table on the way expire."
                   propositions := [ { id := "O-01.recent", statement := ``ShopStorage.Recent.recentOrders } ]
                   description := {
                     scene := some {

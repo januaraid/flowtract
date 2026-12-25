@@ -185,7 +185,10 @@ reading_phrase worldAnswer (w : World) (s : Site) (f : Callee) (a : Core.Args) (
     "場所{s}で{f}を引数{a}で呼んだ答えだけを{o}に替えた{w}" := w.answer s f a o
 reading_phrase siteNode (s : Site) : "{s}のノード名" := s.node
 reading_phrase sitePlace (s : Site) : "{s}の計画の中の位置" := s.place
-reading_phrase siteMk (n : String) (p : List Nat) : "ノード{n}の中の位置{p}" := Site.mk n p
+reading_phrase siteAbove (s : Site) : "{s}より上に、行を落としうる条件や結合があるかどうか" := s.above
+reading_phrase siteUnder (s : Site) (b : Bool) : "{s}（上に、行を落としうるものが加わるかどうか：{b}）" := s.under b
+reading_phrase siteMk (n : String) (p : List Nat) (b : Bool) : "ノード{n}の中の位置{p}（上に、行を落としうるものがあるかどうか：{b}）" := Site.mk n p b
+reading_phrase siteTop (n : String) : "ノード{n}の計画の根" := Site.top n
 reading_phrase argsConsts (a : Core.Args) : "{a}の定数の引数" := a.consts
 reading_phrase argsRows (a : Core.Args) : "{a}の引数の行" := a.rows
 reading_phrase argsMk (c : Row) (t : Table) : "定数{c}と行{t}からなる引数" := Args.mk c t

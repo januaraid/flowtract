@@ -218,7 +218,7 @@ theorem AggFn.size_errs (w : World) (s : Site) (ord : Shuffle Row) (rows : List 
   case of m a ih =>
     split
     · exact .single nofun
-    · exact ih _ _
+    · exact .append (ih _ _) (.flatMap fun _ _ => ih _ _)
   case lib f => exact fun k hk => f.ok.sized _ _ k hk
   case countStar | count | countDistinct => exact sizeDen_sized _ _
   case sum => exact sumDen_sized _

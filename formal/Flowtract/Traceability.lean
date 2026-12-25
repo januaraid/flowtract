@@ -1172,14 +1172,14 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_realized] },
       { title := "SQL の途中の計算が失敗しうるとき、形式モデルも失敗を許す",
         description := {
-          summary := "条件で除かれる行や、結合する前の行に対して先に計算が行われ、そこでエラーになる場合も含めて、起こりうるとした失敗を、形式モデルが落とすことは無い。"
+          summary := "条件で除かれる行、結合する前の行、外部結合で NULL を補った行に対して先に計算が行われ、そこでエラーになる場合も含めて、起こりうるとした失敗を、形式モデルが落とすことは無い。"
           scene := some {
             who := "金額を件数で割る SQL を書いたデータ開発者"
             situation := "件数が 0 の行は WHERE で除いているが、割り算が先に計算されることがある"
             wants := "その失敗の可能性が見落とされたまま、正常に実行できると証明されることを防ぐ" }
-          technical := "エンジンが結果のほかに計算しうるものを、形式モデルのエラーの定義とは別に書き下した記述（GoogleSql.Core.Rel.Fault）があり、そのどのエラーに対しても、形式モデルは、同じ結果を選ぶ実行の中に失敗するものを持つ。"
+          technical := "エンジンが結果のほかに計算しうるものを、形式モデルのエラーの定義とは別に書き下した記述（GoogleSql.Core.Rel.Fault）があり、そのどのエラーに対しても、形式モデルは、同じ結果を選ぶ実行の中に失敗するものを持つ。この記述では、どの演算の式も、入力が渡しうるどの行の組の上でも評価されうる。条件が成り立つかどうかは問わない。外部結合の相手のある行を、相手の無い行として扱うのは、相手を先に落としうる条件か結合があるときだけである。"
           trust := "BigQuery が、この記述の範囲を超えて、失敗しうる計算をしないこと。" },
-        statements := [``Flowtract.GoogleSql.Core.Rel.fault_permitted] },
+        statements := [``Flowtract.GoogleSql.Core.Rel.fault_permitted, ``Flowtract.GoogleSql.Core.Rel.combine_errs] },
       { title := "意味も契約も無い関数の呼び出しは、変換されない",
         description := {
           summary := "対応していない関数の呼び出しを、近似や推測で置き換えることはしない。呼び出しは、意味を定めた関数か、プロジェクトが契約を宣言した外部の処理に限る。"
@@ -1313,25 +1313,25 @@ def requirements : List Entry := [
             "定理（read_constants と read_struct_constants）は、問い合わせ 1 つで作るノードの文についてのものである。前後に実行する文と増分更新の文にも同じ検査を行うが、それを述べた定理は無い。"]]
           trust := "解析器の答えが述べる、定数の文の中での場所。定数の値の作られ方のうち、その場所の文字列に現れないのは、STRUCT の型の変換だけであり、その途中の型は STRUCT<…> として文に書かれていること。数字、符号、括弧、空白のどれでも始まらない文字列が、日付や時刻としては読まれないこと。数字で始まる文字列が時間帯の名前を持つ時刻として読まれるのは、4 桁か 5 桁の数字に `-` が続くときだけであること。時計の進み方の表が、解析器と BigQuery の時間帯のデータと合っていること。ここで断るもののほかは、解析器が定数の変換を正しく計算すること。" },
         statements := [``Flowtract.GoogleSql.Tree.read_constants, ``Flowtract.GoogleSql.Tree.read_struct_constants] },
-      { title := "既定のタイムゾーンが UTC であることを確かめる前提が挙がらない文には、既定のタイムゾーンによりうるところが無い",
+      { title := "既定のタイムゾーンが UTC であることを確かめる前提が挙がらない文では、TIMESTAMP を扱う関数の呼び出しはどれも、タイムゾーンを書いているか、既定によらない理由が述べてある",
         description := {
           summary := "SQL の外の設定に頼るのは、既定のタイムゾーンを使う文だけであり、そのときは必ず、確かめることとして示す。SQL がタイムゾーンを書いているところには、前提を挙げない。"
           scene := some {
             who := "日本時間で日次の集計を作るデータ開発者"
             situation := "日付への変換に、どこも 'Asia/Tokyo' と書いてある"
             wants := "関係の無い UTC の設定を、確かめることとして求められない。書き忘れたところがあれば、前提として知る" }
-          technical := "前提が挙がらなければ、どのタイムゾーンを書き入れても答えは変わらず（inZone はそのまま）、既定のタイムゾーンで読まれる定数も無い（literalDepends）。"
-          trust := "TIMESTAMP を扱う関数のうち、既定のタイムゾーンによらないものの一覧（GoogleSql.Tree.zoneFree）。"
+          technical := "前提が挙がらなければ、どのタイムゾーンを書き入れても答えは変わらず（inZone はそのまま）、既定のタイムゾーンで読まれる定数も無い（literalDepends）。関数の名前だけでは決めない。TIMESTAMP_BUCKET は、起点を書いた呼び出しだけがよらない（zoneGrounds）。理由の無い関数は、よりうるものとして数える。スクリプトの文についても同じで、SET @@time_zone より前に @@time_zone の値を読む文には、必ず前提が挙がる（read_unnoted）。一部の経路だけが通る SET は、ほかの経路のためにその値を読む文である。"
+          trust := "TIMESTAMP を扱う関数のうち、既定のタイムゾーンによらないものと、その理由（GoogleSql.Tree.zoneGrounds）が正しいこと。"
           limits := "逆は求めない。結果が実際には変わらないときにも、前提が挙がることがある。" },
-        statements := [``Flowtract.GoogleSql.Tree.inZone_unnoted] },
+        statements := [``Flowtract.GoogleSql.Tree.unnoted, ``Flowtract.GoogleSql.Tree.inZone_unnoted, ``Flowtract.GoogleSql.Tree.read_unnoted] },
       { title := "`SET @@time_zone` の後の文は、スクリプトが決めたタイムゾーンで読み、UTC で計算したものを残さない",
         description := {
-          summary := "スクリプトが既定のタイムゾーンを決めると、その後の文の、タイムゾーンを書いていない関数、型の変換、定数に、それを書き入れて読む。既定のタイムゾーンについての前提は挙げない。書き入れられない形が残れば、断る。"
+          summary := "スクリプトが既定のタイムゾーンを決めると、その後の文の、タイムゾーンを書いていない関数、型の変換、定数に、それを書き入れて読む。既定が UTC であるという前提は挙げない。書き入れられない形が残れば、断る。文字列で書いた DATETIME についての前提だけは、残る。"
           scene := some {
             who := "先頭に SET @@time_zone = 'Asia/Tokyo' を置いたスクリプトを持つデータ開発者"
             situation := "その後の文が、DATE(created_at) と書いている"
             wants := "UTC の日付についての証明が、日本の日付の集計に使われることを防ぐ" }
-          technical := "書き入れたタイムゾーンは、関数の最後の引数になり、ほかの引数は変わらない（callIn_last）。読めた文には、既定のタイムゾーンによりうる定数も、組み込みの関数も、型の変換も残っていない（read_settled）。"
+          technical := "書き入れたタイムゾーンは、関数の最後の引数になり、ほかの引数は変わらない。起点を省いた TIMESTAMP_BUCKET には、そのタイムゾーンでの 1950-01-01 の始まりを加える（callIn_last）。読めた文には、既定のタイムゾーンによりうる定数も、組み込みの関数も、型の変換も残っていない（read_settled）。"
           limits := [.list [
             "関数を作る文は、呼び出すときのタイムゾーンで読むので、この定理の対象に含まれない。",
             "列の既定の値と設定（OPTIONS）の中の式は、文が実行されるときには計算されないので、除いて述べる。"]]
@@ -1387,7 +1387,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_checked, ``Flowtract.Translate.step_origin, ``Flowtract.Translate.step_view_rows] },
       { title := "古い分割の行が期限で消えるテーブルは、読む場所ごとに、期限に達しうる分割の行が欠けていてもよいものとして変換され、期限に達しない分割の行は残り、そのようなテーブルを読みも作りもしないノードの文は変わらない",
         description := {
-          summary := "行がいつ消えるかは分からないので、消えうる行のどれが、いつ消えていても要件が成り立つことを、証明の対象にする。消えうるのは、文が始まってから 24 時間以内に、分割の終わりからの長さが期限に達しうる行と、分割の列が NULL の行と、1960 年から 2159 年までの外の行である。分割か期限が分からないテーブルでは、どの行も消えうる。期限をノードの設定に書いたテーブルでは、実行が残す内容からも、同じ行が欠けていてもよい。"
+          summary := "行がいつ消えるかは分からないので、消えうる行のどれが、いつ消えていても要件が成り立つことを、証明の対象にする。消えうるのは、文が始まってから 24 時間以内に、分割の始まりからの長さが期限に達しうる行と、分割の列が NULL の行と、1960 年から 2159 年までの外の行である。分割か期限が分からないテーブルでは、どの行も消えうる。期限をノードの設定に書いたテーブルでは、実行が残す内容からも、同じ行が欠けていてもよい。"
           scene := some {
             who := "30 日で古い行が消えるテーブルから、日ごとの集計を作るデータ開発者"
             situation := "集計の途中で古い行が消えても、最近の日の分が欠けないのかを知らない"
@@ -1397,16 +1397,17 @@ def requirements : List Entry := [
             "これらの定理の前提は、変換が使う宣言で満たされる。条件に使う関数の名前を契約が取らないことは ages_free が、宣言のとおりの行を持つテーブルが、規則の前提とする形をしていることは expiring_full が述べる。",
             "期限の無いときに文が変わらないことは、問い合わせ 1 つのノードでは losing_same が、文の並びでは Script.commands_same が述べる。",
             "ノードが作るテーブルから行が消えることは、問い合わせ 1 つのノードでは、結果から行を除いてよい走査（Scan.loseRows_ok）として、前後に文を実行するノードと増分更新のノードでは、文のそれぞれの後に挟む DELETE（Target.lose_some）として書き加える。",
-            "CREATE TABLE の LIKE、COPY、CLONE は、元のテーブルの期限も引き継ぐ。期限のある、依存先のテーブルを元にする文は断る（checkScopes）。",
+            "CREATE TABLE の LIKE、COPY、CLONE は、元のテーブルの期限も引き継ぐ。期限のある依存先のテーブルか、期限つきで宣言されていて同じ操作が作ったテーブルを元にする文は断る（checkScopes）。",
             "操作の文が設定する分割の期限は、どの行も消えうるものとして、文に書き加える（operationCommands）。操作のほかのノードの、前後の文が設定する分割の期限は断る（checkScopes）。",
+            "期限つきで宣言されたテーブルを操作が作り直しても、その期限は残る。作った後の同じ操作の文にも、後のノードの文にも、消えうる行が欠けていてもよいことを書き加える。どのノードの文にも宣言の期限が届くことは step_ages が述べる。ツールの設定に書かれた期限を、読み取ったノードが必ず持つことは、2 つの expiry_carried が述べる。dbt の snapshot と、プログラムが作るテーブルも含む。",
             "マテリアライズドビューがもとのテーブルとして読む表に期限があれば、作成と更新の計算でも、ビューを読む文のそれぞれでも、消えうる行が欠けていてもよい。"]]
           limits := "期限に達した分割の行が、いつ消えるかは述べない。NULL の分割と、1960 年から 2159 年までの外の分割が消えるかどうかは、公式の文書に書かれていないので、消えうるとする。"
-          trust := "期限は行を消すだけで、ほかに何も変えないこと。期限の長さは、UTC での分割の終わりから数えること。行を変える文が、その対象のテーブルを文の中の問い合わせでも読むとき、問い合わせが読んだ行は、対象にもまだ在ること。"
+          trust := "期限は行を消すだけで、ほかに何も変えないこと。UTC での分割の始まりから期限の長さが過ぎるまで、行が消えないこと。公式の文書は、期限を分割の始まりから数えるとも、終わりから数えるとも読めるので、早いほうを取る。行を変える文が、その対象のテーブルを文の中の問い合わせでも読むとき、問い合わせが読んだ行は、対象にもまだ在ること。"
           outOfScope := "宣言に書かれていない期限と、宣言と違う分割や、宣言より短い期限。どの文も始まってから 24 時間以内に行を読み終えることとともに、外部で確認する前提に挙げる。" },
-        statements := [``Flowtract.GoogleSql.Tree.Fading.scan_ok, ``Flowtract.GoogleSql.Tree.Stmt.losses_ev, ``Flowtract.GoogleSql.Tree.Dml.losses_ev, ``Flowtract.GoogleSql.Tree.Aging.stays_mono, ``Flowtract.GoogleSql.Tree.Scan.loseRows_ok, ``Flowtract.GoogleSql.Tree.Target.lose_some, ``Flowtract.Translate.losing_same, ``Flowtract.Translate.Script.commands_same, ``Flowtract.Translate.ages_free, ``Flowtract.Translate.expiring_full] },
+        statements := [``Flowtract.GoogleSql.Tree.Fading.scan_ok, ``Flowtract.GoogleSql.Tree.Stmt.losses_ev, ``Flowtract.GoogleSql.Tree.Dml.losses_ev, ``Flowtract.GoogleSql.Tree.Aging.stays_mono, ``Flowtract.GoogleSql.Tree.Scan.loseRows_ok, ``Flowtract.GoogleSql.Tree.Target.lose_some, ``Flowtract.Translate.losing_same, ``Flowtract.Translate.Script.commands_same, ``Flowtract.Translate.ages_free, ``Flowtract.Translate.expiring_full, ``Flowtract.Translate.step_ages, ``Flowtract.Adapter.Dataform.expiry_carried, ``Flowtract.Adapter.Dbt.expiry_carried] },
       { title := "期限のあるテーブルを読む計画では、期限に達していない分割の行がすべて読まれることと、どの日の行が期限に達していないかを、作成者が証明に使える",
         description := {
-          summary := "「直近の日の注文は、どれも出力に在る」という要件を、途中のテーブルの古い行が期限で消えても、証明できるようにする。日ごとの分割で期限が 30 日なら、文を始めた日と、その前の 29 日の行は消えていない。最終テーブルを作る文の時点で期限に達していない行は、それより前に始めた、途中のテーブルの文でも、消えていない。"
+          summary := "「直近の日の注文は、どれも出力に在る」という要件を、途中のテーブルの古い行が期限で消えても、証明できるようにする。日ごとの分割で期限が 30 日なら、文を始めた日と、その前の 28 日の行は消えていない。最終テーブルを作る文の時点で期限に達していない行は、それより前に始めた、途中のテーブルの文でも、消えていない。"
           scene := some {
             who := "30 日で古い行が消えるテーブルを途中に置くデータ開発者"
             situation := "直近の日の注文が欠けないことを、要件として書いた"
@@ -1484,6 +1485,17 @@ def requirements : List Entry := [
             situation := "外部の入力テーブルのうち 1 つを、Lean で宣言し忘れた"
             wants := "直すのが SQL ではなく、入力テーブルの宣言だと分かる" } },
         statements := [``Flowtract.Translate.step_schema_missing_refused] },
+      { title := "変換の結果を出すのは、どの文も、ビューを通して、同じテーブルを 2 つ以上の時点で読むことが無いときだけである",
+        description := {
+          summary := "文が読む論理ビューやマテリアライズドビューが、テーブルを過去の時点（FOR SYSTEM_TIME AS OF）で読み、同じ文がそのテーブルの今の内容も読むような変換は、結果として出さない。"
+          scene := some {
+            who := "過去の時点の内容と今の内容を比べるデータ開発者"
+            situation := "過去の内容を読む論理ビューと、もとのテーブルとを、1 つの問い合わせで結合した"
+            wants := "公式の文書に意味の書かれていない読み方をもとにした証明を、避ける" }
+          technical := "ビューの定義を開いて文が読むテーブルについて述べる（viewsAfter、Views.plan）。文自身に 2 つの時点が書かれている場合は、公式の文書が、できないと述べている。"
+          limits := "断るときの終了コードが 4 であることは、命題では述べない。"
+          trust := "1 つの文に、同じテーブルの 2 つの時点を書いた SQL を、BigQuery が受け付けないこと。" },
+        statements := [``Flowtract.Translate.step_moments] },
       { title := "変換の結果を出すのは、INFORMATION_SCHEMA のビューや __TABLES__ に直接に依存するテーブルが依存閉包に多くとも 1 つで、それを読む文が 1 つだけのときである",
         description := {
           summary := "これらの行は、パイプラインがテーブルを書くと変わる。形式モデルは、入力の内容を実行につき 1 つしか持たないので、2 つの文が読むパイプラインでは、実際には違う行を見る 2 つの文が、同じ行を見ることになってしまう。"
@@ -2583,9 +2595,9 @@ def requirements : List Entry := [
           confirm := [
             { what := "同じ入力の文の報告と JSON の報告で、終了コード、命題ごとの結果、形式命題の無い条件、前提の一覧が同じであること"
               how := "scripts/check_verify.py の established の節が、テスト用プロジェクトの検証を両方の形式で出し、この 4 つを見比べる" }]
-          technical := "報告の項目（命題の結果、正常実行、形式命題の無い条件、前提、ノード、どの命題にも当たらない証拠、外部で確認する前提）は 1 つの一覧（reportItems）で決まり、2 つの報告はどちらもそれを書く。"
+          technical := "報告の項目（命題の結果、正常実行、形式命題の無い条件、前提、ノード、どの命題にも当たらない証拠、外部で確認する前提、成果物の読み取りが確認を求めること）は 1 つの一覧（reportItems）で決まり、2 つの報告はどちらもそれを書く。"
           limits := "項目の 1 つ 1 つについて、文と JSON が同じことを述べることは、命題の識別子と結果についてだけ命題にしている。それ以外の項目は、JSON のほうが詳しいことがある（例: 文の報告は、対応範囲内のノードを書かない）。確認された反例は、文の報告ではその命題の行の中に、JSON の報告では独立した一覧にも書く。" },
-        statements := [``Flowtract.Verify.reports_same_items, ``Flowtract.Verify.result_forms_agree] }],
+        statements := [``Flowtract.Verify.reports_same_items, ``Flowtract.Verify.result_forms_agree, ``Flowtract.Verify.warnings_in_text, ``Flowtract.Verify.one_batch_said, ``Flowtract.Translate.render_warns] }],
     theorems := [``Flowtract.verify_iff, ``Flowtract.exitClass_single_split, ``Flowtract.inputConditions_iff, ``Flowtract.decided_consistent, ``Flowtract.unmatched_unusable, ``Flowtract.Obligations.exit_code_refines, ``Flowtract.Obligations.outcome_refines, ``Flowtract.Cli.exit_format_independent, ``Flowtract.Examples.verification_satisfiable, ``Flowtract.Examples.EndToEnd.verify_passes, ``Flowtract.assumption_scope_unusable, ``Flowtract.statedSatOf_checked, ``Flowtract.usedSatOf_checked, ``Flowtract.carriesSat_checked, ``Flowtract.hasSatConflict_intro, ``Flowtract.hasSatConflict_of_proved, ``Flowtract.sameAssumptions_iff, ``Flowtract.subAssumptions_iff, ``Flowtract.satDenote_congr, ``Flowtract.satDenote_mono, ``Flowtract.sat_answers_unsound, ``Flowtract.hasSubContradiction_iff, ``Flowtract.hasSuperWitness_iff, ``Flowtract.satClaim_candidate, ``Flowtract.assumptionConflictsOf_spec, ``Flowtract.attemptRow_carriesSat_iff, ``Flowtract.mem_satEvidence_iff, ``Flowtract.distinctAssumptionSets_covers, ``Flowtract.verify_sound, ``Flowtract.witness_contradiction_failure, ``Flowtract.satConflict_iff, ``Flowtract.satConflict_unsound, ``Flowtract.hasSatConflict_unsound, ``Flowtract.carriesSat_current_goal, ``Flowtract.assumption_contradiction_not_conflict, ``Flowtract.Verify.run_no_invalid] },
   { id := "REQ-18",
     title := "外部の AI や人が作った成果物を、AI を使わずに、成果物の内容だけで決定的に検査できる",
@@ -2969,10 +2981,11 @@ def requirements : List Entry := [
             who := "大きなプロジェクトで処理を速くしたい保守担当者"
             situation := "依存をたどる定義を、速く計算できる形に書き換えた"
             wants := "速くしたことで、たどれる依存が変わっていないことを確かめる" }
-          technical := "そうした実装は 6 つある。依存の探索（Reach.reach）、JSON の文字への書き出し（renderJson）、保存した結果を読むときの改行の変換（feeds）、ビューの列の型を 1 回だけ求める変換（Stages.conv_eq_by）、どのビューも 1 回だけ調べて求める前提の一覧（premises_eq_by）、名前が同じかの判定（nameEq_run）である。Lean は、等しいことの証明がある実装だけを、定義の代わりにコンパイルする（@[csimp]）。"
+          technical := "そうした実装は 8 つある。依存の探索（Reach.reach）、JSON の文字への書き出し（renderJson）、保存した結果を読むときの改行の変換（feeds）、ビューの列の型を 1 回だけ求める変換（Stages.conv_eq_by）、どのビューも 1 回だけ調べて求める前提の一覧（premises_eq_by）、名前が同じかの判定（nameEq_run）、どのビューも 1 回だけ調べる、現在の日付や時刻を求める文の一覧（clocked_eq_by）と、過去の版が 1 つの時点を指すかの判定（oneMoment_eq_by）である。Lean は、等しいことの証明がある実装だけを、定義の代わりにコンパイルする（@[csimp]）。"
           limits := "カタログを作るプログラム（formal/Generator）は、形式仕様の定義の外にある。そこでは、2 つの値がメモリの上で同じものかを調べる関数（sameObject）が、証明の無い実装に置き換えられている。使うのは、計算を省くための控えの鍵としてだけである。" },
         statements := [``Flowtract.Reach.reach_eq_impl, ``Flowtract.Translate.renderJson_eq_fast, ``Flowtract.Verify.Saved.feeds_eq_fast,
-          ``Flowtract.GoogleSql.Tree.Stages.conv_eq_by, ``Flowtract.Translate.Delivered.premises_eq_by, ``Flowtract.GoogleSql.Core.nameEq_run] },
+          ``Flowtract.GoogleSql.Tree.Stages.conv_eq_by, ``Flowtract.Translate.Delivered.premises_eq_by, ``Flowtract.GoogleSql.Core.nameEq_run,
+          ``Flowtract.GoogleSql.Core.Stages.clocked_eq_by, ``Flowtract.Translate.oneMoment_eq_by] },
       { title := "参照定義と一致する実装は、参照定義について証明した性質を受け継ぐ",
         description := {
           summary := "製品の実装が参照定義と一致すれば、参照定義について証明した性質がそのまま当てはまる。"
@@ -4941,7 +4954,7 @@ def requirements : List Entry := [
             { what := "関数の結果の型と、契約に書くことが、実際の処理に当てはまること"
               how := "関数を管理している人に確かめるか、関数の定義を見る" }]
           limits := "命題が述べるのは、妨げがすべて挙がること、出力がどれも省かないこと、公開されている名前の関数を「追加の定義が必要」と区分するのは、その名前の契約を宣言できるときだけであることである。引数の型と呼び出しの文は、解析器の答えから取り出す参考の情報で、正しいことは証明していない。知らない関数がほかにもあれば、引数の型は仮の型に左右されうる。テーブル関数とモデルについては、渡す列の型を示せない。集計には、件数と機能の名前だけが入り、呼び出しも引数の型も入らない。契約を宣言した後に、別の妨げが見つかることはある。" },
-        statements := [``Flowtract.Assess.contract_need_listed, ``Flowtract.Assess.contract_need_shown, ``Flowtract.Assess.Feature.additional_declarable] },
+        statements := [``Flowtract.Assess.contract_need_listed, ``Flowtract.Assess.contract_need_shown, ``Flowtract.Assess.Feature.additional_declarable, ``Flowtract.Assess.beyondContract_counted] },
       { title := "クエリが読むのに列の分からない外部の入力テーブルは、すべて名前を挙げて示され、メタデータを取得して診断し直す手順につながる",
         description := {
           summary := "テーブルの名前の一覧と、列の情報だけを取り出す問い合わせの文を示す。Flowtract はその問い合わせを実行しない。"
@@ -5029,10 +5042,10 @@ def requirements : List Entry := [
         statements := [``Flowtract.Verify.declared_listed] },
       { title := "読み飛ばした文の成功は正常実行の保証に含まれないことを、正常実行の結果のところで、文とノードを挙げて示す。その文が失敗したスクリプトは、成功した実行に数えない",
         description := {
-          summary := "行も列も変えず、後の文もそれに依らない文だけを読み飛ばす。説明や札の設定と、あらかじめ用意された役割を与える GRANT である。後の文か後で読む人に影響しうる文と設定（REVOKE、期限、丸め方、閲覧の制限など）は、理由とともに終了コード 4 で断る。"
+          summary := "行も列も変えず、後の文もそれに依らない文だけを読み飛ばす。説明や札の設定と、見える行と値を変えないと分かっている役割（roles/bigquery.dataViewer など）を与える GRANT である。後の文か後で読む人に影響しうる文と設定（REVOKE、期限、丸め方、閲覧の制限など）は、理由とともに終了コード 4 で断る。"
           technical := "読み飛ばした文の後に残る文が無いことと、その文についての前提が加わることは passOver_noted が、ノードについての前提が変換の前提に載ることは assembled_passed が、報告の中の場所は passed_beside_run が述べる。読み飛ばした文を含めたスクリプトの成功する実行は、それらを除いたスクリプトの成功する実行とちょうど同じである（done_exact）。失敗したスクリプトに残るのは、失敗した文より前の文がしたことだけである（failed_prefix）。列も値も変えない ALTER、CREATE TABLE に書いた説明や札、失敗する実行だけが通るので読まなかった部分も、同じ所に示す。"
           limits := "失敗した実行の後のテーブルについては、何も保証しない。先に書いたテーブルは残りうる。トランザクションの中で失敗したときは、その中の変更を BigQuery が取り消すので、failed_prefix の述べることは当てはまらない。読まなかった部分は、あることだけを示し、場所は示さない。"
-          trust := "どの文とどの設定が後の文に影響しないかは、BigQuery の公式文書から決めた一覧であり、証明の対象ではない。"
+          trust := "どの文、どの設定、どの役割が後の文に影響しないかは、BigQuery の公式文書から決めた一覧であり、証明の対象ではない。"
           scene := some {
             who := "正常実行が証明済みという結果を受け取ったデータ開発者"
             situation := "テーブルを作った後に、閲覧の権限を与える文を送っている"

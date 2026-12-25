@@ -50,14 +50,33 @@ structure Callee where
   variant : String := ""
   deriving DecidableEq, Repr
 
-/-- 意味: 実行の中で外部呼び出しが起こる場所。ノードの名前と、実行計画の中の位置（行・グループ・区画の番号を
-含む）。 -/
+/-- 意味: 実行計画の中の場所。外部呼び出しは、起こる場所ごとに見分ける。ノードの名前と、計画の中の位置（行・グループ・区画の番号を
+含む）。`above` は、その場所の行を、上にある条件や結合が落としうること（`Site.under`）。 -/
 structure Site where
   node : String
   place : List Nat
+  above : Bool
   deriving DecidableEq, Repr
 
+/-- 意味: ノードの問い合わせの、いちばん上の場所。上には何も無い。 -/
+abbrev Site.top (node : String) : Site := ⟨node, [], false⟩
+
 def Site.at (s : Site) (i : Nat) : Site := { s with place := i :: s.place }
+
+/-- 意味: 同じ場所。`b` なら、その行を上の条件や結合が落としうる。 -/
+def Site.under (s : Site) (b : Bool) : Site := { s with above := b || s.above }
+
+@[simp] theorem Site.under_node (s : Site) (b : Bool) : (s.under b).node = s.node := rfl
+@[simp] theorem Site.under_place (s : Site) (b : Bool) : (s.under b).place = s.place := rfl
+@[simp] theorem Site.at_node (s : Site) (i : Nat) : (s.at i).node = s.node := rfl
+@[simp] theorem Site.at_above (s : Site) (i : Nat) : (s.at i).above = s.above := rfl
+@[simp] theorem Site.under_above (s : Site) (b : Bool) : (s.under b).above = (b || s.above) := rfl
+@[simp] theorem Site.under_false (s : Site) : s.under false = s := rfl
+theorem Site.under_at_comm (s : Site) (b : Bool) (i : Nat) : (s.under b).at i = (s.at i).under b := rfl
+theorem Site.under_under (s : Site) (a b : Bool) : (s.under a).under b = s.under (b || a) := by
+  simp only [Site.under, Bool.or_assoc]
+theorem Site.under_of_above {s : Site} {b : Bool} (h : s.above = true) : s.under b = s := by
+  cases s; cases h; simp [Site.under]
 
 /-- 意味: 外部呼び出しの引数。定数の引数（オプションなど）と、引数の行の並び。 -/
 structure Args where
