@@ -599,12 +599,19 @@ def DbtUpdate.matching (d : DbtUpdate) (key : DbtKey) (nullsMatch : Option Bool)
     | some false => ["(" ++ source ++ " = " ++ dest ++ ")"]
     | none => ["((" ++ nullsFlag ++ " and " ++ source ++ " is null and " ++ dest ++ " is null) or (" ++ source ++ " = " ++ dest ++ "))"]
 
-/-- 意味: dbt が `MERGE` で更新する列（書く形のまま）。 -/
+/-- dbt compares with `lower` of Python. Outside ASCII only the Kelvin sign becomes an ASCII letter; a name in
+`merge_exclude_columns` with a letter outside ASCII that has two forms, or into which such a letter is turned, is refused (`Dbt.listProblems`).
+
+意味: 列の名前を、dbt が除く列と比べるときの形にしたもの。例: `Order_ID` は `order_id`。 -/
+def loweredName (s : String) : List Char :=
+  s.toList.flatMap fun c => if c = '\u212a' then ['k'] else [c.toLower]
+
+/-- 意味: dbt が `MERGE` で更新する列（書く形のまま）。`merge_exclude_columns` に、テーブルに無い列の名前があっても、dbt は誤りにせず、読み飛ばす。 -/
 def DbtUpdate.updated (d : DbtUpdate) (columns : List String) : List String :=
   if !d.updateColumns.isEmpty then d.updateColumns
   else
-    let excluded := d.excludeColumns.map String.toLower
-    (columns.filter fun c => !excluded.contains c.toLower).map backquoted
+    let excluded := d.excludeColumns.map loweredName
+    (columns.filter fun c => !excluded.contains (loweredName c)).map backquoted
 
 /-- The rows for which the copy jobs of `copy_partitions` cannot be written. dbt sends no such statement. It reads the partitions of the
 temporary table and writes the name of each with `strftime`: for a NULL partition the run stops, and a year before 1000 gets a

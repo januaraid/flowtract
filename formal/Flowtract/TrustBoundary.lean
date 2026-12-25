@@ -365,7 +365,8 @@ External obligations (not established by Lean):
     table or view and no full-refresh run for a model declared never to be rebuilt. So
     "the SQL does not depend on the full-refresh request of a run" is an outside premise
     (`Adapter.outsidePremises`), with per-node warnings (`Dbt.flagWarnings`): **without a
-    third result nothing is compared**, and every table, every view and every model
+    third result nothing is compared**, and every table (also one that a
+    program makes), every view and every model
     declared never to be rebuilt gets the warning `flag_dependence_not_checked`; **with a
     third result** tables and views are compared (a difference makes the node
     unsupported), and a model declared never to be rebuilt keeps a warning

@@ -231,7 +231,7 @@ private theorem run_eq (label : String) (b : Bool) (m rr : Json) (v : String) :
 private theorem text_eq (label : String) (m : Json) (v : String) (ts) :
     textProblems label (withVersion m v) ts = textProblems label m ts := by
   unfold textProblems
-  rw [withVersion_entries m v "nodes" (by decide)]
+  rw [withVersion_entries m v "nodes" (by decide), withVersion_entries m v "functions" (by decide)]
 
 private theorem order_eq (what : String) (c i : Json) (v : String) :
     orderProblems what (withVersion c v) (withVersion i v) = orderProblems what c i := by

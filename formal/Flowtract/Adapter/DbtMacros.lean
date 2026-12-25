@@ -374,7 +374,7 @@ theorem addMacro_compiledProblems (kv : String × Json) (hkv : ForeignMacro kv) 
   | none => rfl
   | some m =>
     simp only [Option.map_some, addMacro_manifestProblems kv hkv m (hc m h), runProblems,
-      textProblems, addMacro_metadata, addMacro_entries kv m "nodes" (by decide)]
+      textProblems, addMacro_metadata, addMacro_entries kv m "nodes" (by decide), addMacro_entries kv m "functions" (by decide)]
 
 theorem addMacro_secondProblems (kv : String × Json) (hkv : ForeignMacro kv) (flag : Bool)
     (c x : Compiled) (hc : c.MacroFree kv.1) (hx : x.MacroFree kv.1) :

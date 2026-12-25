@@ -129,7 +129,7 @@
 | `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている |
 | `partition_expiration_days` | 3（ビューでは 1） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける。数でない値は 4 |
 | `enable_change_history` | 1（ビューでは 4） | 履歴を別に残す。ビューでは、dbt が文を送る前に止まる。マテリアライズドビューでは送られない | |
-| `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。知らない方式は断る |
+| `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。知らない方式は断る。`merge_exclude_columns` に、テーブルに無い列の名前を書いても、dbt は誤りにせず読み飛ばす（ほかの列はすべて更新される）。`É` のような、ASCII の外の、大文字と小文字のある文字を含む名前は断る |
 | `incremental_strategy: microbatch` | 2 | dbt は、期間ごとのバッチに分け、`event_time` の宣言されたテーブルを `ref` か `source` で読む位置に、期間の条件を加える。条件も、実行するバッチも、成果物に無い | 本文（`raw_code`）から条件を付けたクエリを組み立て、どの期間のバッチについても検証する。条件を除いたものが `compiled_code` と同じでなければ断る。ほかに断るもの: Jinja の文、`config`・`this`・`ref`・`source` のほかの呼び出し、列の名前でないか、引用符で囲むと宣言された（`quote`、`quoting.column`）`event_time`、フック、`sql_header`、`granularity` と違う `batch_size`（`granularity` を書かないものも）、自分のテーブルを読みうるのに `concurrent_batches: false` でないモデル。前提: 警告 `setting_premise` が挙げる 4 つの事実（すべてのバッチの成功など） |
 | 文字列の `unique_key` | 2 | NULL のキーどうしを等しいとみなすかが、成果物に無い設定で決まる | 両方の文を候補として持つ（`nullsMatchChoices`） |
 | `on_schema_change`（`ignore` 以外） | 3 | Dataform の `onSchemaChange` と同じ。dbt は列の型も比べる | 同じ。型の違いも断る（`append_new_columns` で型だけが違うときは、dbt は何も変えないが、これも断る） |
@@ -141,11 +141,11 @@
 | 設定・ノード | 分類 | 扱い |
 | --- | --- | --- |
 | 列の `constraints` | 3 | 契約を強制したときだけ送る。`not_null` のほかは、BigQuery が強制しないので、前提にしない |
-| 列の `policy_tags` | 3 | Dataform の `bigqueryPolicyTags` と同じ |
+| 列の `policy_tags` | 3 | Dataform の `bigqueryPolicyTags` と同じ。シードとソースの列に書いたものも同じ |
 | ソースの `external` | 3 | 前提: 外部のテーブルの行が、実行の間変わらない |
-| 一時的（ephemeral）なモデル | – | SQL は使う側に展開済み（`extra_ctes_injected` が偽なら断る）。依存は、その先のテーブルに置き換える |
+| 一時的（ephemeral）なモデル | – | SQL は使う側に展開済み（`extra_ctes_injected` が偽なら断る）。依存は、その先のテーブルや関数に置き換える。dbt はコンパイルするだけで実行しないので、テーブルの設定は効かず、フックも実行されない（警告 `hook_not_run`）。規則の知らない最上位のキーがあれば、SQL を埋め込む側を断る。規則の知らない設定は、確認する事実（警告）を付けて受け入れる |
 | プロジェクトの関数を使うモデル（`functions`） | 2 | スカラーの SQL の関数で、フックも多重定義も無ければ、dbt が送る `CREATE OR REPLACE FUNCTION` の文として読み、呼び出しを本体で置き換える。前提: 関数が、モデルより前に、この定義で作られている（`dbt build` は関数を作り、`dbt run` は作らない）。ほかの関数の呼び出しには、外部契約が要る。フックのある関数と、`materialized` が `function` でない関数は 4（契約があっても、それに依存するモデルを断る。dbt がフックの SQL を一緒に送るから）。コンパイル結果の間で定義が違えば 4 |
-| Python のモデル（`materialized` が `table`）、独自のマテリアライゼーションの SQL のモデル | 外部契約が要る | テーブルの行を、成果物の問い合わせが決めない。フック、`sql_header`、強制される契約、プロジェクトが作った設定があれば 4 |
+| Python のモデル（`materialized` が `table`）、独自のマテリアライゼーションの SQL のモデル | 外部契約が要る | テーブルの行を、成果物の問い合わせが決めない。フック、`sql_header`、強制される契約、プロジェクトが作った設定があれば 4。全件更新のコンパイル結果が無ければ、警告 `flag_dependence_not_checked` |
 | ほかの Python のモデル、複製 | 4 | 種別として断る |
 | シード（seed） | 3 | スキーマを宣言する入力テーブルとして読む。前提: 行がファイルから読み込まれたものである（警告 `seed_load`。必ず挙げる）。`column_types` の型が宣言と違えば、入力が使えない（3） |
 | シードの `seed` でない `materialized`、`pre-hook`、`post-hook`、`partition_expiration_days`、カタログの設定、知らないキー | 4 | そのシードを読むモデルを断る。プロジェクトが決めたキーは、確かめた版の dbt でも断るので、`meta` の下に書く |

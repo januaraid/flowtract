@@ -23,6 +23,13 @@ def folded (c : Char) : List Char :=
     | some (_, _, _, d) => [Char.ofNat (c.toNat + d).toNat]
     | none => ((several.lookup c.toNat).map (·.map Char.ofNat)).getD [c]
 
+/-- 意味: ASCII の外の文字に、大文字と小文字の別の形があること（表のどちらかの側にあること）。例: `É`、`é`、`ß`。`注` には無い。 -/
+def cased (c : Char) : Bool :=
+  128 ≤ c.toNat && (folded c != [c] || several.any (fun x => x.2.contains c.toNat) ||
+    ranges.any fun (lo, hi, step, d) => (lo : Int) + d ≤ c.toNat && (c.toNat : Int) ≤ hi + d && ((c.toNat : Int) - d - lo) % step == 0)
+
+example : cased 'É' = true ∧ cased 'é' = true ∧ cased 'ß' = true ∧ cased 'ς' = true ∧ cased '注' = false ∧ cased 'A' = false := by decide +kernel
+
 /-- 意味: 名前を、どの言語の文字の大文字と小文字の区別もなくした形にしたもの。 -/
 def letterKey (s : String) : List Char := s.toList.flatMap folded
 
