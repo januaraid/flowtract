@@ -376,6 +376,8 @@ structure PartReport where
   wanted : List Wanted := []
   /-- The calls of functions the analyzer does not know, as far as a provisional analysis shows them. -/
   calls : List Provisional.Call := []
+  /-- The node is an operation whose table is there before the run and keeps its content (`Translate.keptStep`). -/
+  keeps : Bool := false
 
 /-- 意味: ノード 1 つの診断。 -/
 structure NodeReport where
@@ -864,7 +866,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
     let tables := deps.filterMap fun d => match known p done .statements d with | .table t => some t | .missing _ => none
     if tables.length ≠ deps.length then .done (parts ++ unreadStatements n, [skipped])
     else
-      let moved := deps.filter fun d => ((p.look d).bind (·.incremental)).isSome
+      let moved := deps.filter fun d => ((p.look d).bind (·.incremental)).isSome || done[d]?.any fun r => r.parts.any (·.keeps)
       let D := tables.foldl (init := Translate.treeDecls tables p.contracts) fun D t =>
         if moved.contains t.table then { D with tables := fun x => if x = GoogleSql.Core.after t.table then D.tables t.table else D.tables x } else D
       let responses := scriptAnswers pool n.name
@@ -881,7 +883,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
           underContract := if q.basis == .analysis then q.underContract else called }) ++
           [{ part := .statements, used := stated, basis := .analysis, reads := d.reads, obstacles := [], converted := true
              columns := if n.kind == .operation && n.relation != "" then some (Translate.outputTable n.name cols) else none
-             underContract := called : PartReport }], [])
+             underContract := called, keeps := n.kind == .operation && d.source.isUpdate : PartReport }], [])
       | .error stop =>
         let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path⟩
         let sent := if n.kind == .view then { n with contract := [] } else n
@@ -889,11 +891,14 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
         let start := GoogleSql.Tree.Scope.start n.name none
         let creation := texts [] .create
         let found := match (desk "create").jobs 0 start creation with
-          | .ok (.read _ s _) =>
+          | .ok (.read cs s _) =>
             (s.table? n.name).bind fun own =>
               let cols := own.cols.map (·.1)
-              (unreadJob (desk "incremental") 0 (.start n.name (some own)) (texts cols .incremental)).or
-                (unreadJob (desk "refresh") 0 start (texts cols .refresh))
+              if n.kind == .operation then
+                if Translate.keepsOwn n cs then unreadJob (desk "incremental") 0 (.start n.name (some own)) creation else none
+              else
+                (unreadJob (desk "incremental") 0 (.start n.name (some own)) (texts cols .incremental)).or
+                  (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
         let reasons := refusedStatement D stop found
         .done ((parts.map fun q => { q with

@@ -24,7 +24,9 @@ open Flowtract.Adapter (RawNode)
 * `table` — 実行の前の状態に応じて変わらないノード。
 * `create` — テーブルが無いとき。全件更新を求められて、宣言が許すときを除く。
 * `update` — テーブルが在るとき。`own` は、作成のスクリプトが残すテーブル。全件更新を求められて、宣言が許すときを除く。
-* `refresh` — 全件更新を求められて、宣言が許すとき。 -/
+* `refresh` — 全件更新を求められて、宣言が許すとき。
+* `first`、`again` — 自分のテーブルの前の内容を持ち越す操作（`Origin.keeps`）の、テーブルが無いときと、在るとき。どちらも、操作の同じ SQL を送る。全件更新を
+  求められても変わらない。`own` は、テーブルが無いときの文が残すテーブル。 -/
 inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (b : GoogleSql.Core.Branch) : Script → Prop
   | table {texts} : n.incremental = none → jobsOf n [] .create = .ok texts → Chosen desk tables moved n b (tableScript n (startNames moved (tables.map (·.table))) texts)
   | create {inc texts} : n.incremental = some inc → ¬(b.refresh = true ∧ inc.fullRefresh = .allowed) → b.present = false → jobsOf n [] .create = .ok texts →
@@ -35,6 +37,11 @@ inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : 
   | refresh {inc creation c s own texts} : n.incremental = some inc → b.refresh = true → inc.fullRefresh = .allowed →
       jobsOf n [] .create = .ok creation → (createScript n (startNames moved (tables.map (·.table))) creation).Ends desk c s → s.table? n.name = some own →
       jobsOf n (own.cols.map (·.1)) .refresh = .ok texts → Chosen desk tables moved n b (refreshScript n (startNames moved (tables.map (·.table))) own creation texts)
+  | first {texts} : n.kind = .operation → n.incremental = none → b.present = false → jobsOf n [] .create = .ok texts →
+      Chosen desk tables moved n b (createScript n (startNames moved (tables.map (·.table))) texts)
+  | again {texts c s own} : n.kind = .operation → n.incremental = none → b.present = true → jobsOf n [] .create = .ok texts →
+      (createScript n (startNames moved (tables.map (·.table))) texts).Ends desk c s → s.table? n.name = some own →
+      Chosen desk tables moved n b (updateScript n (startNames moved (tables.map (·.table))) own texts)
 
 /-- 意味: 場合 `b` にノード `n` が実行するもの。
 * `query` — 1 つの問い合わせ `x`。これは、渡された木 `source` そのものである。
@@ -308,6 +315,33 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
           refine ⟨_, .script (.create hi hrf hb hj) h2 (scriptNodes_length h3), fun _ e => (by cases e; rfl), fun T _ => ?_⟩
           simp only [Bool.false_eq_true, ↓reduceIte]
           exact .script h3 fun its _ => GoogleSql.Tree.right_untyped rfl
+    | @keeps texts c s own u hq hk hi hj hcr ho hm hu =>
+      -- the columns that the update reads its table with are those of the node
+      have htypes : own.cols.filterMap (·.2.sql?) = n.columns.map (·.2) := by
+        obtain ⟨y, hy, h1, h2, -, h3⟩ := made nofun
+        have h2 : d.trees.final raw.name = GoogleSql.Core.after raw.name := h2
+        have := List.all_eq_true.1 hm y hy
+        rw [h1, h2] at this
+        simp only [bne_self_eq_false, Bool.false_or, beq_iff_eq] at this
+        rw [← this]; exact types_of h3
+      have hnodes : (GoogleSql.Tree.Stage.update c u none).nodes raw.name b = if b.present then u else c := by
+        simp only [GoogleSql.Tree.Stage.nodes]
+        split <;> rfl
+      rw [hnodes]
+      cases hb : b.present with
+      | true =>
+        obtain ⟨s2, cs, ms, h2, h3, -⟩ := hu
+        refine ⟨_, .script (.again hk hi hb hj hcr ho) h2 (scriptNodes_length h3), fun _ e => (by cases e; rfl), fun T hT => ?_⟩
+        simp only [↓reduceIte]
+        refine .script h3 fun its hits => GoogleSql.Tree.right_stored (n := raw.name) (own := raw.name) (ts := own.cols.filterMap (·.2.sql?)) ?_ ?_ (hits _ List.mem_cons_self)
+          (htypes ▸ hT rfl rfl)
+        · simp [updateScript, GoogleSql.Tree.Scope.names, GoogleSql.Tree.Scope.start, GoogleSql.Tree.Scope.table?, startNames]
+        · simp [updateScript, GoogleSql.Tree.Scope.names, GoogleSql.Tree.Scope.start, GoogleSql.Tree.Scope.table?]
+      | false =>
+        obtain ⟨cs, ms, h2, h3, -⟩ := hcr
+        refine ⟨_, .script (.first hk hi hb hj) h2 (scriptNodes_length h3), fun _ e => (by cases e; rfl), fun T _ => ?_⟩
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        exact .script h3 fun its _ => GoogleSql.Tree.right_untyped rfl
 
 /-- 意味: 渡された変換のノード `n` が、場合 `b` に実行するものが `w` であること。成果物にあるそのノードの SQL と、枠組みが送るジョブの文字列から来る。 -/
 def FromArtifact (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds : Proto.Descriptors) (cs : List ContractDecl) (n : CoreNode) (b : GoogleSql.Core.Branch) (w : Work) : Prop :=

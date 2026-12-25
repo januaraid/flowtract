@@ -165,7 +165,7 @@ External obligations (not established by Lean):
   assumption about that state says nothing about whether the state in fact satisfies it. What the creation establishes and
   every run preserves holds after every sequence of runs (`Verify.Program.after_every_run`), provided that every one of
   these runs satisfies the assumptions and that nothing else writes the table; both are confirmed outside.
-* **Schema of the existing table of an incremental node** (owner decision 2026-12-13,
+* **Schema of the existing table of an incremental node**, and of an operation that keeps its own table (owner decision 2026-12-13,
   seventh directive). Which table must have which schema is derived from what the node makes: the types and the
   names of its output columns (`Pipeline.expectedTables`, `Pipeline.expectedTables_complete`). It is a premise of
   every proof goal (`Verify.statePremise`) and is printed with every column (`OutsidePremise.existingSchema`). **That the real table
@@ -248,7 +248,8 @@ External obligations (not established by Lean):
   - **what else writes a table** (owner decision 2026-12-13, seventh directive). The
     closure of a target follows the declared dependencies of the tables' own definitions.
     An operation of Dataform that belongs to the closure is part of the model: its statements are translated, every table
-    it creates is looked at (`Translate.operationStep`, `Translate.step_operations`), and a target is refused when one of the
+    it creates is looked at (`Translate.operationStep`, `Translate.step_operations`), its own table is one that keeps its content if it
+    makes it with CREATE TABLE IF NOT EXISTS (`Translate.keptStep`), and a target is refused when one of the
     statements cannot be read or the order of its readers is not declared. What is not checked of it is a stated
     premise (`Translate.operationPremise`).
     Statements of actions that are not dependencies of a table — another Dataform operation, a
