@@ -49,7 +49,7 @@ structure Update where
 
 /-- 意味: パイプラインのノード。
 * `table`、`view` — 1 つの問い合わせで作り直すテーブルと、論理ビュー。
-* `script` — 複数の文で作り直すテーブル。自分のテーブルの、実行の前の内容は読まない。最後の文が、ノードの名前のテーブルを作る。
+* `script` — 複数の文で作り直すテーブル。自分のテーブルの、実行の前の内容は読まない。文の 1 つが、ノードの名前のテーブルを作る。
 * `update` — 実行の前の状態に応じて処理が変わるテーブル。 -/
 inductive Stage where
   | table (q : Rel) (cols : List SqlType)
@@ -107,9 +107,9 @@ end Stages
 /-- 意味: 文の並びの後で読める表。 -/
 def Segment.decls (D : Decls) (s : Segment) : Decls := s.foldl (fun D x => D.set x.1 x.2.2) D
 
-/-- 意味: 文の並びの名前が互いに異なり、どの問い合わせにも型が付き、最後の文が、列 `cols` を持つ表 `out` を作ること。 -/
+/-- 意味: 文の並びの名前が互いに異なり、どの問い合わせにも型が付き、文の 1 つが、列 `cols` を持つ表 `out` を作ること。その後に、確かめるだけの文があってもよい。 -/
 def Segment.ok (D : Decls) (vs : Views) (out : String) (cols : List SqlType) (s : Segment) : Bool :=
-  Closure.typed D vs s.closure && decide (s.map (·.1)).Nodup && decide (s.getLast?.map (fun x => (x.1, x.2.2)) = some (out, cols))
+  Closure.typed D vs s.closure && decide (s.map (·.1)).Nodup && decide ((out, cols) ∈ s.map fun x => (x.1, x.2.2))
 
 /-- 意味: ノードが閉包の中で使う名前のすべて。実行の前の状態の名前も含む。 -/
 def Stage.names (n : String) : Stage → List String
@@ -171,12 +171,15 @@ theorem Segment.decls_contracts : ∀ (s : Segment) {D : Decls}, (s.decls D).con
   | [], _ => rfl
   | x :: s, D => Segment.decls_contracts s (D := D.set x.1 x.2.2)
 
-theorem Segment.decls_last {s : Segment} {D : Decls} {out : String} {cols : List SqlType}
-    (h : s.getLast?.map (fun x => (x.1, x.2.2)) = some (out, cols)) : (s.decls D).tables out = some cols := by
-  obtain ⟨x, hx, he⟩ := Option.map_eq_some_iff.1 h
-  cases he
-  obtain ⟨s', rfl⟩ := List.getLast?_eq_some_iff.1 hx
-  simp [Segment.decls, List.foldl_append, Decls.set]
+theorem Segment.decls_made : ∀ {s : Segment} {D : Decls} {out : String} {cols : List SqlType}, (s.map (·.1)).Nodup →
+    (out, cols) ∈ s.map (fun x => (x.1, x.2.2)) → (s.decls D).tables out = some cols
+  | [], _, _, _, _, h => nomatch h
+  | x :: s, D, out, cols, hn, h => by
+    obtain ⟨h1, h2⟩ := List.nodup_cons.1 hn
+    rcases List.mem_cons.1 h with e | h
+    · cases e
+      exact (Segment.decls_other s (D := D.set x.1 x.2.2) h1).trans (by simp [Decls.set])
+    · exact Segment.decls_made (D := D.set x.1 x.2.2) h2 h
 
 theorem Update.segment_cases (u : Update) (b : Branch) :
     u.segment b = u.create ∨ (b.present = true ∧ u.segment b = u.update) ∨ ∃ s, u.refresh = some s ∧ u.segment b = s := by
@@ -242,15 +245,15 @@ private theorem typed_segment {D D₀ D' : Decls} {vs : Views} {s : Segment} {ou
   refine ⟨Closure.typed_within _ h0 ok.1.1, h ⟨fun m ts hm => ?_, fun f c e => by rw [Decls.contract?, Segment.decls_contracts]; exact hw.contracts f c e⟩⟩
   simp only [Decls.set] at hm
   split at hm
-  · rename_i e; cases hm; rw [e]; exact Segment.decls_last ok.2
+  · rename_i e; cases hm; rw [e]; exact Segment.decls_made ok.1.2 ok.2
   · rw [Segment.decls_other _ fun e => by rw [hf m e] at hm; cases hm]
     exact hw.tables m ts hm
 
 private theorem out_mem {D : Decls} {vs : Views} {s : Segment} {out : String} {cols : List SqlType} (ok : s.ok D vs out cols = true) :
     out ∈ s.map (·.1) := by
   simp only [Segment.ok, Bool.and_eq_true, decide_eq_true_eq] at ok
-  obtain ⟨x, hx, he⟩ := Option.map_eq_some_iff.1 ok.2
-  rw [show out = x.1 from (congrArg Prod.fst he).symm]; exact List.mem_map_of_mem (List.mem_of_getLast? hx)
+  obtain ⟨x, hx, he⟩ := List.mem_map.1 ok.2
+  rw [show out = x.1 from (congrArg Prod.fst he).symm]; exact List.mem_map_of_mem hx
 
 private theorem typed_closure : ∀ (es : Stages) {D D' : Decls} {vs : Views}, D.Within D' →
     (∀ n u, (n, .update u) ∈ es → (p n).present = true → D'.tables n = some u.cols) →

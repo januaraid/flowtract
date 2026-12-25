@@ -415,8 +415,8 @@ theorem confirmed_counterexample_realizable (i : Input) (L : Project)
 
 /-! ## The output columns -/
 
-/-- 意味: ノード `node` の列が、どの場合でも、そのテーブルを作る最後の文の解析木の出力の列として、名前・型・順序のとおり `cs` であること。1 つの
-問い合わせのノードでは、最後の文は、その問い合わせである。 -/
+/-- 意味: ノード `node` の列が、どの場合でも、そのテーブルを作る文の解析木の出力の列として、名前・型・順序のとおり `cs` であること。1 つの
+問い合わせのノードでは、その文は、その問い合わせである。 -/
 def SqlColumns (T : Delivered) (node : String) (cs : List OutputColumn) : Prop :=
   ∀ p, ∃ y ∈ T.trees.nodes p, y.name = T.trees.final node ∧ y.stmt.output.map (·.1) = cs.map (·.name) ∧
     y.stmt.output.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok (cs.map (·.type))

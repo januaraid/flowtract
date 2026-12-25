@@ -601,7 +601,11 @@ theorem refuses_scripted (sha : ByteArray → String) (moved : List String) (ts 
         · exact refuses_ok _
   unfold scripted
   refine refuses_bind (refuses_mapM (fun _ => all _ _ _) _) fun _ => ?_
-  refuses
+  dsimp only
+  generalize List.find? _ _ = found
+  cases found with
+  | none => exact refuses_failed _
+  | some y => exact refuses_ok _
 
 theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (names : List String) (D : GoogleSql.Tree.Decls)
     (moved : List String) (ts : List Schema.Table) (x : Mentioned) : Refuses k (scriptStep sha ds rs cs names D moved ts x) := by
