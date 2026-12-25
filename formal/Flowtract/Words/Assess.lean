@@ -72,6 +72,7 @@ reading_noun asMatter : "妨げの種類" := Matter
 reading_phrase asDefectiveReport (cs : List Translate.ContractDecl) (m : Std.HashMap String Schema.Table) (x : Adapter.RawNode × Defect × List Defect) :
   "欠陥のあるノード{x}の診断（メタデータは{m}、契約は{cs}）" := defectiveReport cs m x
 reading_noun asPartReport : "クエリ 1 つの診断" := PartReport
+reading_phrase asContractible (w : String) : "名前{w}の関数の契約を書けるかどうかの判定値" note "呼び出しの形をした関数で、Flowtract が意味を与えていないもの。" := contractible w
 reading_phrase asPartOf (q : PartReport) : "{q}が、どのクエリのものか" := q.part
 reading_phrase asPartConverted (q : PartReport) : "{q}のクエリが変換できたかどうか" := q.converted
 reading_phrase asAssemble (p : Project) (n : Adapter.RawNode) (ps : List PartReport) :

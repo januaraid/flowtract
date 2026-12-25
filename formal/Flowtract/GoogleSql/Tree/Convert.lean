@@ -46,7 +46,7 @@ structure Extern where
   context : Option Int
   contract : Contract
   given : List Bool := []
-  spelling : Option Spelling := some ⟨contract.callee.fn, true⟩
+  spelling : Option Spelling := some ⟨contract.callee.fn, true, true⟩
 
 /-- 意味: 走査を変換した結果。実行計画と、その列。 -/
 structure Plan where

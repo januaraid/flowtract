@@ -176,7 +176,7 @@ def DeclareRefusal.describe : DeclareRefusal → String
   | .twice f => "two contracts are about " ++ f ++ " and nothing in a call tells them apart (letter case is ignored)"
   | .letterCase a b => "the contracts write " ++ a ++ " and " ++ b ++ ", which differ in letter case only and are one name for the analyzer: write one of them everywhere"
   | .mixed f => "the contracts of " ++ f ++ " differ in their form (rowwise, table, scalar, aggregate or window) or in the number of tables, or only some of them name a model"
-  | .placements f => "the contracts of " ++ f ++ " state different places of the new columns (placement); one function has one order"
+  | .placements f => "the contracts of " ++ f ++ " do not state the same place of the new columns (placement); one function has one order: state it in all of them or in none"
   | .placementOfOther f => "the contract of " ++ f ++ ": only a table function that works row by row (rowwise) keeps the columns of its input, so that it has a place of the new ones (placement); in any other form the statement has no effect"
   | .sharedModel m f f' => "the statement names the functions " ++ f ++ " and " ++ f' ++ ", whose contracts give the model " ++ m ++
       " different output columns; the analyzer can be told only one list of output columns for a model in one statement"
@@ -264,7 +264,7 @@ def clash (c c' : ContractDecl) : List DeclareRefusal :=
   (if same ∧ c.callee.fn ≠ c'.callee.fn then [.letterCase c.callee.fn c'.callee.fn] else []) ++
   (if same ∧ (kindOf c.form ≠ kindOf c'.form ∨ c.callee.model.isSome ≠ c'.callee.model.isSome ∨ (tablesOf c.form).length ≠ (tablesOf c'.form).length)
     then [.mixed c.callee.fn] else []) ++
-  (if same ∧ c.placement.isSome ∧ c'.placement.isSome ∧ c.placement ≠ c'.placement then [.placements c.callee.fn] else []) ++
+  (if same ∧ c.placement ≠ c'.placement then [.placements c.callee.fn] else []) ++
   (match c.callee.model, c'.callee.model with
     | some m, some m' => if fold m = fold m' ∧ m ≠ m' then [.letterCase m m'] else []
     | _, _ => [])
@@ -340,7 +340,7 @@ def Registration.extern (r : Registration) (c : ContractDecl) : Tree.Extern wher
   context := some r.context
   contract := c.contract
   given := if r.kind.isTable then givenBy c (declaredOptions r.fn r.decls) else []
-  spelling := some ⟨r.fn, groupOf r.place = "routine"⟩
+  spelling := some ⟨r.fn, groupOf r.place = "routine", kindOf c.form ≠ .rowwise || c.placement.isSome⟩
 
 /-- 意味: 解析器が初めから持つ関数についての契約 `c` の対応。名前と、引数と結果の型で見分ける。 -/
 def ownExtern (c : ContractDecl) : Tree.Extern where

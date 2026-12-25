@@ -2,6 +2,7 @@ import Flowtract.Assess.Attempt
 import Flowtract.Assess.Walk
 import Flowtract.Assess.Provisional
 import Flowtract.Assess.Metadata
+import Flowtract.Assess.Wanted
 
 /-!
 # Flowtract.Assess.Diagnosis — obstacles, classes and the diagnosis of nodes and targets
@@ -84,13 +85,9 @@ end Class
 /-- The class of an obstacle, from what it is about. It is never `inRange`.
 
 意味: 妨げが、どの区分に当たるか。情報の不足、入力の食い違い、解析できないこと、道具の失敗は「判定
-できない」。利用者や第三者が定義した関数と、モデルを呼び出す関数（`ML.`・`AI.` で始まるもの、
-`EXTERNAL_QUERY`）、契約の無いモデル、契約と違う呼び出しは、その意味を外部契約で与える必要があるので「追加の
-定義が要る」。それ以外は「対応していない機能」。
-
-モデルを呼び出す関数の見分け方（名前が `ML.`・`AI.` で始まるか、`EXTERNAL_QUERY` か）は、ここに手で書いた規則である。どの関数の
-契約を書けるかを述べる定義は、ほかに無い。誤っていれば、妨げが「追加の定義が必要」と「未対応の機能」のどちらに数えられるかが変わる。妨げが
-消えることも、対象が「範囲内」になることも無い。 -/
+できない」。利用者や第三者が定義した関数、Flowtract が意味を与えておらず、契約を書ける関数（`contractible`。契約の宣言が
+使うのと同じ一覧から決まる）、契約の無いモデル、契約と違う呼び出しは、その意味を外部契約で与えれば使える
+ので「追加の定義が要る」。それ以外は「対応していない機能」。 -/
 def Feature.cls : Feature → Class
   | .matter m =>
     match m with
@@ -104,8 +101,7 @@ def Feature.cls : Feature → Class
     | .dependencies | .unusableInput | .notExamined | .toolFailure => .undetermined
   | .userFunction | .unknownFunction => .additionalDefinition
   | .function w =>
-    if (Feature.after? "ML." w.text).isSome || (Feature.after? "AI." w.text).isSome || w.text == "EXTERNAL_QUERY"
-    then .additionalDefinition else .unsupported
+    if contractible w.text then .additionalDefinition else .unsupported
   | _ => .unsupported
 
 theorem Feature.cls_ne_inRange (f : Feature) : f.cls ≠ .inRange := by
@@ -246,7 +242,7 @@ def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   | .constant _ => .matter .constantForm
   | .spelled .. => .matter .spelling
   | .types _ => .matter .typeOperation
-  | .arguments .. => .matter .contractMismatch
+  | .arguments .. | .ordered _ => .matter .contractMismatch
   | .inconsistent .. => .matter .toolFailure
 
 /-- 意味: 断った理由が何についてのものか。シグネチャの選択肢についての理由は、その選択肢の名前では優先順位を付けられないので、文 `m` の
@@ -333,6 +329,8 @@ structure PartReport where
   columns : Option Schema.Table
   /-- What the query calls and an external contract gives the meaning of. -/
   underContract : List Feature := []
+  /-- What is known of the calls an external contract could give the meaning of. -/
+  wanted : List Wanted := []
 
 /-- 意味: ノード 1 つの診断。 -/
 structure NodeReport where
@@ -427,7 +425,7 @@ def unanalysed (cs : List ContractDecl) (part : Part) (sql : String) (reads : Li
       found "a function whose meaning has to be given from outside, by an external contract"
     else if withoutRule f then found "in the words of the SQL; no rule exists for it"
     else none
-  { part, used, basis := .syntaxOnly, reads, obstacles := why ++ seen, converted := false, columns := none }
+  { part, used, basis := .syntaxOnly, reads, obstacles := why ++ seen, converted := false, columns := none, wanted := Wanted.ofWords (cs.map (·.callee.fn)) sql }
 
 /-- The name in a message of the analyzer that says that a function is not found:
 `Function not found: <name> [at l:c]`, `Table-valued function not found: <name> [at l:c]`.
@@ -495,13 +493,13 @@ def analysed (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (reads
       obstacles := if q.tables.all reads.contains then [] else [⟨.matter .toolFailure, some part, .conversion,
           "the converted query reads a table the analyzer did not list for the statement"⟩]
       columns := some (Translate.outputTable node cols)
-      underContract := Walk.underContract D m }
+      underContract := Walk.underContract D m, wanted := Wanted.ofAnswer D sql m }
   | .error stop =>
     let found := refused D part .analysis sql m
     { part, used, basis := .analysis, reads, converted := false
       obstacles := if found.isEmpty then [ofStop (some part) stop] else found
       columns := (Walk.outputColumns? m).map (Schema.Table.mk node)
-      underContract := Walk.underContract D m }
+      underContract := Walk.underContract D m, wanted := Wanted.ofAnswer D sql m }
 
 /-- 題名: 変換が文を断る理由は、どれも、診断の妨げの説明として現れる
 
@@ -580,7 +578,7 @@ def lookedBehind (D : GoogleSql.Tree.Decls) (part : Part) (sql : String) (reads 
   let ours (o : Obstacle) : Bool := assumed.contains o.feature ||
     (o.detail.splitOn (Provisional.group ++ ":")).length > 1
   let start := why ++ unknown
-  { part, basis := .provisional, reads, converted := false, columns := none
+  { part, basis := .provisional, reads, converted := false, columns := none, wanted := Wanted.ofAnswer D sql m
     used := ((Walk.features D m).filter (fun f => f != .userFunction && f != .unknownFunction && !assumed.contains f) ++
       ds.map fun d => Feature.ofSqlFunction (Feature.upper (".".intercalate d.path))).eraseDups
     obstacles := start ++ (refused D part .provisional sql m).filter fun o => !ours o && o.feature != .matter .toolFailure }

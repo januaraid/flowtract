@@ -60,6 +60,18 @@ reading_phrase rowCountMax (n : RowCount) : "{n}の最大の行数（値なし�
 reading_phrase rowCountHas (n : RowCount) (k : Nat) : "{k}行は、範囲{n}に入る" := n.has k
 reading_phrase rowCountMk (a : Nat) (b : Option Nat) : "{a}行以上、上限は{b}" := RowCount.mk a b
 reading_phrase clauseNever (a : Core.Args) : "引数{a}で失敗しうることは無い（どの引数でも偽）" := Clause.never a
+reading_phrase clauseEachRow (p : Row → Prop) (a : Core.Args) (t : Table) : "引数{a}に対する結果{t}のどの行も、条件{p}を満たす" := Clause.eachRow p a t
+reading_phrase clauseNotNull (i : Nat) (r : Row) : "{r}の位置{i}の値は NULL でない" := Clause.notNull i r
+reading_phrase clauseFloatBetween (i : Nat) (lo hi : Float.Model) (r : Row) : "{r}の位置{i}の値は、NULL でなければ、{lo}以上{hi}以下である" note "NaN ではない。" := Clause.floatBetween i lo hi r
+reading_phrase clauseIntBetween (i : Nat) (lo hi : Int) (r : Row) : "{r}の位置{i}の値は、NULL でなければ、{lo}以上{hi}以下である" := Clause.intBetween i lo hi r
+reading_phrase clauseNoNullElement (i : Nat) (r : Row) : "{r}の位置{i}の値が配列なら、NULL の要素が無い" := Clause.noNullElement i r
+reading_phrase clauseAnyNull (is : List Nat) (a : Core.Args) : "引数{a}の行のどれかに、位置{is}のどれかの値が NULL のものがある" := Clause.anyNull is a
+reading_phrase clauseRowsPaired (ws : List Nat) (q b : Nat) (a : Core.Args) (t : Table) :
+    "結果{t}のどの行も、引数{a}（列の数{ws}）の表{q}の行 1 つの全体を最初の列に、表{b}の行 1 つの全体を次の列に持つ" note "表の番号は 0 から数える。" := Clause.rowsPaired ws q b a t
+reading_phrase clauseAtMostPerRow (ws : List Nat) (q k : Nat) (a : Core.Args) (t : Table) :
+    "引数{a}（列の数{ws}）の表{q}の 1 行に対する結果{t}の行は、多くても{k}行である" note "同じ内容の行が表に 2 つ以上あれば、その数を掛けた数まで。" := Clause.atMostPerRow ws q k a t
+reading_phrase clauseBoth (p p' : Core.Args → Table → Prop) (a : Core.Args) (t : Table) : "条項{p}と条項{p'}の両方が、引数{a}と結果{t}について成り立つ" := Clause.both p p' a t
+reading_phrase argsTable (ws : List Nat) (i : Nat) (a : Core.Args) : "引数{a}（列の数{ws}）の表のうち、番号{i}のものの行" note "番号は 0 から数える。" := a.table ws i
 reading_noun formWord : "外部の処理の呼び出しの形" note "スカラー関数、集計関数、ウィンドウ関数、行ごとの表関数、テーブル全体を受け取る表関数、2 つ以上のテーブルを受け取るか、どれも受け取らない表関数の別と、入力と結果の型。" := Form
 reading_phrase formScalar (ts : List SqlType) (t : SqlType) : "引数の型が{ts}、結果の型が{t}のスカラー関数" := Form.scalar ts t
 reading_phrase formAggregate (ts : List SqlType) (t : SqlType) : "引数の型が{ts}、結果の型が{t}の集計関数" := Form.aggregate ts t
