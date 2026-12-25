@@ -1,3 +1,5 @@
+import Flowtract.LetterCase
+
 /-!
 # Flowtract.Schema — declared schemas of external input tables
 
@@ -21,8 +23,9 @@ the declaration itself stays the content of the outside premise "the real table 
 schema". That a column left out of the value model cannot influence the result of a translated
 query is a theorem (`Tree.Realize`, used by `Verify.inputs_realized`), not a premise the user writes.
 
-Names are compared without regard to ASCII letter case (`nameKey`). Letters outside ASCII
-are compared as written; how BigQuery folds them was not examined.
+Names are compared without regard to ASCII letter case (`nameKey`). So does a query of
+BigQuery. The schema of a table has the stricter rule that no two of its columns differ only in the case of letters of
+any language (`LetterCase.letterKey`), and a declaration that breaks it is refused.
 
 Not in this file: a serialised form (JSON) of a declaration and the reading of a
 declaration from a compiled Lean project.
@@ -313,9 +316,9 @@ def metadataNameOk (name : String) : Bool :=
 
 /-! ## Well-formedness of a declaration -/
 
-/-- No empty name and no two names that differ only in ASCII letter case. -/
+/-- No empty name and no two names that differ only in letter case, in letters of any language (`É` and `é`): BigQuery refuses such a table. -/
 def namesOk (names : List String) : Bool :=
-  names.all (· ≠ "") && decide (names.map nameKey).Nodup
+  names.all (· ≠ "") && decide (names.map nameKey).Nodup && decide (names.map LetterCase.letterKey).Nodup
 
 mutual
 /-- The fields of every STRUCT inside the type have well-formed names. -/
@@ -338,6 +341,40 @@ def partsNotBlank : List Char → Bool → Bool
   | c :: cs, seen =>
     if c = '.' then seen && partsNotBlank cs false
     else partsNotBlank cs (seen || !c.isWhitespace)
+
+/-- Signs outside ASCII that are neither letters, digits, marks, connectors nor dashes: control and formatting characters, and the punctuation and
+symbols of Latin-1, of general punctuation, of CJK and of the full-width forms. It is not a complete list of such signs.
+
+意味: BigQuery が列の名前に使わせない、ASCII の外の記号の、文字の番号の範囲（両端を含む）。日本語の文でよく使う記号（`、`、`。`、`・`、`（`、`）`、`％`、`～` など）を含む。
+使えない文字のすべてではない: ここに無い記号を含む名前は断らない。その名前を BigQuery が受け付けることは、SQL が BigQuery で有効であるという外部の前提に含まれる。 -/
+def signRanges : List (Nat × Nat) :=
+  [(0x80, 0x9f), (0xa1, 0xa9), (0xab, 0xb1), (0xb4, 0xb4), (0xb6, 0xb8), (0xbb, 0xbb), (0xbf, 0xbf), (0xd7, 0xd7), (0xf7, 0xf7),
+    (0x200b, 0x200f), (0x2016, 0x2027), (0x202a, 0x202e), (0x2030, 0x203e), (0x2041, 0x2053), (0x2055, 0x205e), (0x2060, 0x206f),
+    (0x3001, 0x3004), (0x3008, 0x301b), (0x301d, 0x3020), (0x3036, 0x3037), (0x303d, 0x303f), (0x309b, 0x309c), (0x30fb, 0x30fb),
+    (0xff01, 0xff0c), (0xff0e, 0xff0f), (0xff1a, 0xff20), (0xff3b, 0xff3e), (0xff40, 0xff40), (0xff5b, 0xff65), (0xffe0, 0xffe6), (0xffe8, 0xffef)]
+
+/-- The rule of the documentation of BigQuery ("Specify a schema", flexible column names): letters and digits of any language, marks, connectors, dashes,
+the signs `& % = + : ' < > # |` and white space. Not permitted are `! " $ ( ) * , . / ; ? @ [ \ ] ^ `` ` `` { } ~`. Of white space only the space is taken.
+
+意味: 列の名前に使える文字であること。ASCII では、英数字、`_`、`-`、`&`、`%`、`=`、`+`、`:`、`'`、`<`、`>`、`#`、`|`、空白。ASCII の外では、`signRanges` にある記号のほかの文字。
+
+例: `注`、`é`、`-` は使える。`.`、`(`、`（`、`・` は使えない。 -/
+def columnChar (c : Char) : Bool :=
+  if c.toNat < 128 then c.isAlphanum || "_-&%=+:'<>#| ".toList.contains c
+  else !signRanges.any fun r => r.1 ≤ c.toNat && c.toNat ≤ r.2
+
+/-- 意味: BigQuery のテーブルの列の名前として書ける文字だけからなる、空でない 300 文字までの名前であること。ASCII の英字か `_` で始まらない名前は、SQL の中では逆引用符で囲む。
+
+例: `注文番号`、`order-id`、`2024年` は当たる。`売上(円)` と空の名前は当たらない。 -/
+def columnName (n : String) : Bool := n != "" && decide (n.length ≤ 300) && n.toList.all columnChar
+
+example : columnName "注文番号" = true ∧ columnName "2024年 売上" = true ∧ columnName "売上（円）" = false ∧ columnName "a.b" = false ∧ columnName "" = false := by
+  decide +kernel
+
+/-- 意味: 列の名前に使える文字だけの名前は、逆引用符の中に、そのまま書ける: 逆引用符も `\` も改行も含まない。 -/
+theorem columnName_quotable {n : String} (h : columnName n = true) : '`' ∉ n.toList ∧ '\\' ∉ n.toList ∧ '\n' ∉ n.toList := by
+  simp only [columnName, Bool.and_eq_true, List.all_eq_true] at h
+  exact ⟨fun hm => absurd (h.2 _ hm) (by decide +kernel), fun hm => absurd (h.2 _ hm) (by decide +kernel), fun hm => absurd (h.2 _ hm) (by decide +kernel)⟩
 
 /-- 意味: BigQuery が予約していて、テーブルの列の名前にできない名前の、初めの部分（小文字で書く）。 -/
 def reservedPrefixes : List String :=
@@ -364,7 +401,7 @@ def Column.markOk (wild : Bool) (c : Column) : Bool :=
 だけでもなく、列が 1 つ以上あり、列名（STRUCT の項目名も）が空でなく、大文字と小文字の違いだけの
 重複が無い。BigQuery が予約している名前の列は、疑似列として宣言され、ほかの列はそうでない（`Column.markOk`）。
 
-例: `order_id` と `ORDER_ID` の 2 列を持つ宣言は正しくない。テーブル名 `p. .t` の宣言は正しくない。 -/
+例: `order_id` と `ORDER_ID` の 2 列を持つ宣言も、`É` と `é` の 2 列を持つ宣言も正しくない。テーブル名 `p. .t` の宣言は正しくない。 -/
 def Table.wellFormed (t : Table) : Bool :=
   partsNotBlank t.table.toList false && !t.columns.isEmpty && namesOk (t.columns.map (·.name)) &&
     t.columns.all (·.type.wellFormed) && t.columns.all (·.markOk t.wildcard)
@@ -409,6 +446,6 @@ theorem wellFormed_pseudo {ts : List Table} (h : wellFormed ts = true) : ∀ t �
 
 /-- The text that says what `wellFormed` requires, for a refusal. -/
 def wellFormedRule : String :=
-  "a table name with an empty or blank part, a table without columns, an empty column name, two columns of one table or two tables whose names differ at most in letter case, or a column whose name and mark as a pseudo column do not agree: a name BigQuery reserves (it begins with _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, _CHANGE_SEQUENCE_NUMBER, _CHANGE_TYPE or _CHANGE_TIMESTAMP) is only possible for the pseudo columns _PARTITIONTIME (TIMESTAMP), _PARTITIONDATE (DATE), _FILE_NAME (STRING) and, in a wildcard table, _TABLE_SUFFIX (STRING), declared with pseudo := true, and no other column may have that mark"
+  "a table name with an empty or blank part, a table without columns, an empty column name, two columns of one table whose names differ at most in letter case (in any language: É and é), two tables whose names differ at most in the case of ASCII letters, or a column whose name and mark as a pseudo column do not agree: a name BigQuery reserves (it begins with _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, _CHANGE_SEQUENCE_NUMBER, _CHANGE_TYPE or _CHANGE_TIMESTAMP) is only possible for the pseudo columns _PARTITIONTIME (TIMESTAMP), _PARTITIONDATE (DATE), _FILE_NAME (STRING) and, in a wildcard table, _TABLE_SUFFIX (STRING), declared with pseudo := true, and no other column may have that mark"
 
 end Flowtract.Schema

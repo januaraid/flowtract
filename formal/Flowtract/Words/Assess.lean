@@ -1,5 +1,6 @@
 import Flowtract.Words
 import Flowtract.Words.EngineArtifact
+import Flowtract.Assess.Refused
 import Flowtract.Assess.Render
 import Flowtract.Effects
 
@@ -87,7 +88,7 @@ reading_phrase asLabelRestsOn : "最終テーブルが何に頼るかを集計�
 reading_phrase asLabelPremise : "頼るものの名前を書く項目の名前" := Label.premise
 reading_phrase asDocArr (xs : List Doc) : "出力の配列（要素は{xs}）" := Doc.arr xs
 reading_noun asMark : "何に頼るかの印"
-  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、テーブルを過去の時点の内容で読むこと、文について外で確かめること、のどれか。" := Mark
+  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、テーブルを過去の時点の内容で読むこと、文について外で確かめること、のどれか。" := Mark
 reading_phrase asMarkContract : "外部契約に頼ることを示す印" := Mark.contract
 reading_phrase asMarkSize (k : GoogleSql.Core.SizeKind) : "{k}についての前提に頼ることを示す印" := Mark.size k
 reading_phrase asMarkMoment : "書式を指定した CAST の結果が実行の時点に依りうることを示す印" := Mark.moment
@@ -97,6 +98,7 @@ reading_phrase asMarkLimit (k : GoogleSql.Tree.DataLimit) : "データによる�
 reading_phrase asMarkLaterRead : "テーブルができた後に読む論理ビューかマテリアライズドビューであることを示す印" := Mark.laterRead
 reading_phrase asMarkState : "実行の前からあるテーブルの列に頼ることを示す印" := Mark.state
 reading_phrase asMarkZone : "既定のタイムゾーンが UTC であることに頼ることを示す印" := Mark.zone
+reading_phrase asMarkDatetime : "文字列で書いた DATETIME が、オプション default_time_zone の影響を受けないことに頼ることを示す印" := Mark.datetime
 reading_phrase asMarkStatements : "文について外で確かめることがあると示す印" := Mark.statements
 reading_phrase asDeliveredStates (d : Translate.Delivered) : "{d}の、実行の前の内容を持ち越すテーブルの、期待するスキーマの一覧" := d.states
 reading_phrase asViewReadingPremise : "テーブルを読む論理ビューを、テーブルができた後に読むという前提の文" := Translate.viewReadingPremise
@@ -107,7 +109,7 @@ reading_phrase asMarkName (m : Mark) : "{m}を述べる決まった文" := m.nam
 reading_phrase asAtomMark (m : Mark) : "{m}の決まった文を表す文字列" := Atom.mark m
 reading_phrase asMarkNameFn : "印ごとの決まった文を引く関数" := Mark.name
 reading_noun asRests : "証明が頼ることになるもの"
-  note "変換された対象について、呼び出す契約の相手、生成する前提、条件に守られない式を持つノード、テーブルを読む論理ビューかどうか、実行の前からあるテーブル、文について外で確かめることのあるノード、既定のタイムゾーンに頼るかどうか、テーブルを過去の時点の内容で読むかどうか。" := Rests
+  note "変換された対象について、呼び出す契約の相手、生成する前提、条件に守られない式を持つノード、テーブルを読む論理ビューかどうか、実行の前からあるテーブル、文について外で確かめることのあるノード、既定のタイムゾーンに頼るかどうか、DATETIME を文字列で書いているかどうか、テーブルを過去の時点の内容で読むかどうか。" := Rests
 reading_phrase asRestsOf (cs : List Translate.ContractDecl) (T : Translate.Delivered) : "変換{T}が頼るもの（プロジェクトの契約は{cs}）" := Rests.of cs T
 reading_phrase asRestsContracts (r : Rests) : "{r}の契約の相手の一覧" := r.contracts
 reading_phrase asTargetRests (t : TargetReport) : "{t}の、証明が頼ることになるもの" := t.rests
@@ -120,7 +122,7 @@ reading_phrase asBlockedAbove (t : TargetReport) : "{t}の依存閉包にある�
 reading_phrase asHeadline (p : String) (t : TargetReport) : "{t}の区分を書いた文字（頼るものを書いた場所は{p}）" := headline p t
 reading_phrase asWithClosure (f : Bool) (n : NodeReport) (t : TargetReport) :
   "ノードの一覧で、{n}の行に続けて、{t}が閉包について述べる文字（初めの一覧に書いた対象かは{f}）" := withClosure f n t
-reading_phrase asObstacleLine (o : Obstacle) : "文字の出力のノードの一覧で、妨げ{o}について書く行" := obstacleLine o
+reading_phrase asObstacleLine (k : String) (o : Obstacle) : "文字の出力のノードの一覧で、種別{k}のノードの妨げ{o}について書く行" := obstacleLine k o
 reading_phrase asFinalLines (t : TargetReport) : "文字の出力の初めの一覧で、{t}について書く行の一覧" := finalLines t
 reading_phrase asNodeLines {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) (n : NodeReport) :
   "文字の出力のノードの一覧で、{n}について書く行の一覧（始まりは{b}、結果は{r}）" := nodeLines b r n
@@ -272,13 +274,30 @@ reading_noun asStop : "変換が渡されない終わり方"
 reading_phrase asStopped (o : Cli.Outcome) (t : String) : "{o}を結果とする終了（述べる文は{t}）" := Translate.Stop.stopped o t
 reading_phrase asUnsupportedArtifact (l : List (String × String × String)) : "成果物にある、対応範囲外のもの{l}" := Cli.UnsupportedError.artifact l
 reading_phrase asExchanges (d : Translate.Delivered) : "{d}が記録した、解析器とのやりとりの識別の一覧" := d.exchanges
-reading_noun asRefusal : "解析の答えを読めない理由" := GoogleSql.Tree.ReadRefusal
+reading_noun asNotAccepted : "解析の答えを読めない理由" := GoogleSql.Tree.ReadRefusal
 reading_phrase asDescribe (r : GoogleSql.Tree.ReadRefusal) : "{r}を述べた文" := r.describe
 reading_phrase asWalkReasons (D : GoogleSql.Tree.Decls) (s : String) (m : Proto.Msg) :
   "解析の答え{m}について、読み取りと変換が断る理由の一覧（SQL は{s}、宣言は{D}）" := Walk.reasons D s m
 reading_phrase asOutputFaults (D : GoogleSql.Tree.Decls) (s : String) (m : Proto.Msg) :
   "解析の答え{m}について、出力の列の名前と型を断る文の一覧（SQL は{s}、宣言は{D}）" := Walk.outputFaults D s m
 reading_names Flowtract.Assess.Walk.understood_listed : "D" => "変換の宣言", "node" => "ノードの名前", "sql" => "SQLの文", "m" => "解析器の答えの木", "l" => "断る理由の一覧", "msg" => "断る文", "x" => "理由"
+reading_noun asNever : "受け付けられない設定の規則"
+  note "Flowtract の対応範囲によらず、BigQuery かツールが受け付けない設定。断る理由、当てはまるノードの種別、受け付けない相手、根拠を持つ。" := Adapter.Never
+reading_phrase asNevers : "受け付けられない設定の規則の一覧" := Adapter.nevers
+reading_phrase asNeverReason (r : Adapter.Never) : "{r}の理由の名前" := r.reason
+reading_phrase asNeverKinds (r : Adapter.Never) : "{r}が当てはまるノードの種別の一覧（空なら、すべて）" := r.kinds
+reading_phrase asNeverOn (r : Adapter.Never) (v : String) : "{r}が、書かれた値{v}について断る理由" := r.on v
+reading_phrase asMissingKind (k : Dependency.NodeKind) : "種別{k}が、必要なコンパイル結果が無いことを表すかどうか" := Adapter.missingResultKind k
+reading_phrase asKindText (k : Dependency.NodeKind) : "種別{k}の名前" := Adapter.kindName k
+reading_phrase asArtifactObstacles (n : Adapter.RawNode) : "成果物の記載だけから分かる、{n}の妨げの一覧" := artifactObstacles n
+reading_noun asWhoRefuses : "受け付けない相手と根拠" := Refusal
+reading_phrase asWhoRefusesOf (k : String) (o : Obstacle) : "種別{k}のノードの{o}について示す、受け付けない相手と根拠" := refusal? k o
+reading_noun asBasis : "妨げの根拠" := Basis
+reading_phrase asObstacleBasis (o : Obstacle) : "{o}の根拠" := o.basis
+reading_phrase asBasisArtifact : "成果物の記載" := Basis.artifact
+reading_phrase asBasisAnalysis : "解析の結果" := Basis.analysis
+reading_names Flowtract.Assess.refused_marked : "n" => "ノード", "r" => "規則", "value" => "書かれた値", "o" => "妨げ"
+reading_names Flowtract.Assess.refusal_grounded : "kind" => "ノードの種別", "o" => "妨げ"
 
 /-! ## What a contract does not help, statements of other kinds, tables an operation makes -/
 

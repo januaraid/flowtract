@@ -1,5 +1,7 @@
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
+import Flowtract.Adapter.Copies
+import Flowtract.Adapter.Library
 
 /-!
 # Flowtract.Adapter.Read — the operation `read`
@@ -89,8 +91,8 @@ dependencies of the tables' own definitions. Nodes outside it that are not suppo
 nodes — operations, hooks, tests, tables with statements run before or after their query
 — may write a table of the closure; their SQL is not analysed. The target report lists
 them (`TargetReport.outside`) and a note says so whenever the list is not empty. They do
-not change the outcome: whether such a project is to be rejected, or the statements
-analysed, is not decided (E2).
+not change the outcome: that nothing outside the closure interferes is an outside premise.
+An operation inside the closure is part of the model.
 
 Rule for unusable (3) against unsupported (4): unusable is an artifact that does not
 describe one well-formed pipeline in the form the reading rules read (broken, incomplete,
@@ -153,6 +155,33 @@ def compiledOf (a : ArtifactIn) : Dbt.Compiled :=
     texts := a.texts.map fun t => (t.path, t.text)
     problems := problem "manifest.json" ++ problem "run_results.json" }
 
+/-- 意味: `Reading.linked` のノード。 -/
+def Reading.linkedNodes (r : Reading) : List RawNode :=
+  (linkFunctions r.extraction.content.nodes).map fun n => n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n)
+
+/-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
+警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
+読むか呼ぶノードには警告を加える。 -/
+def Reading.linked (r : Reading) : Reading :=
+  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := r.linkedNodes } }
+           warnings := r.warnings ++ strayWarnings r.extraction.content.nodes ++
+             pointerReads r.pointers r.extraction.content.sources (r.fileTables.map (·.name)) r.extraction.content.nodes }
+
+/-- 題名: ツールがノードのほかに書くビューと同じ名前のテーブルを作るノードは、対応範囲の外とされる
+
+**Two writers of one name inside the project are never resolved by a guess.**
+
+変数:
+* `r` — 規則が成果物から作ったもの。例: dbt のコンパイル結果の読み取り
+* `p` — ノードのほかに書かれるビューの名前と、もとのノード。例: `p.mart.orders` と `p.mart.orders_v2`
+* `n` — 読み取ったノード。例: 名前 `p.mart.orders` のモデル -/
+theorem pointer_taken_unsupported (r : Reading) (p : String × String) (hp : p ∈ r.pointers) (n : RawNode)
+    (hn : n ∈ r.linked.extraction.content.nodes) (h : p.1.toLower = n.name.toLower) : n.unsupported ≠ [] := by
+  obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
+  have h1 : sameName p.1 n'.name = true := beq_iff_eq.2 h
+  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, ?_⟩, rfl⟩)))
+  rw [h1]; rfl
+
 /-- Recognise the artifact and apply the reading rule of its framework. The framework is
 recognised from the artifact, never from the option.
 
@@ -181,7 +210,7 @@ def recognise (i : ReadInput) (wantIncremental wantFullRefresh : Bool) : Except 
         match f.json with
         | none => .error ("--compiled: the file could not be read as JSON: " ++ f.error)
         | some j =>
-          if (j.get? "dataformCoreVersion").isSome then .ok (Dataform.read j)
+          if (j.get? "dataformCoreVersion").isSome then .ok (Dataform.read j).linked
           else .error "--compiled: the file is not recognised as a Dataform compile result (no dataformCoreVersion); a dbt compile result is given as a directory"
       | _ => .error "--compiled: exactly one file is expected"
     else if a.kind == "directory" then
@@ -192,7 +221,7 @@ def recognise (i : ReadInput) (wantIncremental wantFullRefresh : Bool) : Except 
             second wantFullRefresh "compiled-full-refresh" with
         | .error msg, _ => .error msg
         | .ok _, .error msg => .error msg
-        | .ok inc, .ok fr => .ok (Dbt.read (compiledOf a) inc fr)
+        | .ok inc, .ok fr => .ok (Dbt.read (compiledOf a) inc fr).linked
     else .error ("--compiled: cannot be read (" ++ a.kind ++
       (if a.detail == "" then "" else ": " ++ a.detail) ++ ")")
 
@@ -232,13 +261,29 @@ structure TargetReport where
   sameBranches : List String
   deriving DecidableEq, Repr
 
+/-- 意味: 成果物が、実行されるプロジェクトの公式のコンパイル結果そのもので、実行と同じ設定でコンパイルされたことを、外部で確認する前提として述べる文。 -/
+def unmodifiedPremise : String :=
+  "The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings with which it is run (Dataform: the settings of the project and every override of them, compilation variables among them; dbt: the variables, the target and the flags, except that the result given with --compiled-full-refresh is compiled with the full-refresh flag on purpose)."
+
 /-- 意味: 依存閉包の外から干渉が無いことを、外部で確認する前提として述べる文。 -/
 def noInterferencePremise : String :=
-  "No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure (that the project has such nodes is no ground for refusing a target; whether one of them writes these tables was not checked). A masking of columns that is set outside the project on one of these tables is such a change as well: a later statement would read other values than were written."
+  "No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure, or creates, replaces or drops a function that the SQL of the closure calls. Flowtract did not check whether a node of the project outside the closure writes these tables or makes these functions. A masking of columns that is set outside the project on one of these tables is such a change as well: a later statement would read other values than were written."
 
 /-- 意味: フレームワークが、Flowtract が成果物から書いた文をそのまま送ることを、外部で確認する前提として述べる文。 -/
 def standardStatementsPremise : String :=
   "The framework creates and updates the tables with exactly the statements that Flowtract writes for the declared settings: their texts, their order and their division into jobs, including the statements before and after the query of a node. No job of several statements is sent again after a run of it that stopped part way, because a part of the statements may have been carried out then and would be carried out twice (Dataform can repeat the script of a table after an internal error of BigQuery and with --action-retry-limit; dbt can repeat a job with job_retries). The compiled artifacts hold the queries and the declared settings, not these statements. Flowtract verifies what the statements do; that the framework sends them was compared with a finite number of runs of the examined versions, and is not proved."
+
+/-- 意味: 閉包の表が古さによって消えないという前提の文。宣言された分割の期限に頼る事項（3）を含む。 -/
+def expirationPremise : String :=
+  "Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table). (1) Every table or view with an expiration, also one that comes from a default of its dataset, is read before that time. (2) No table, neither an input nor one that the pipeline makes, has a partition expiration that is not declared, neither of its own nor from the default partition expiration of its dataset, which every new partitioned table takes. Such settings are not in the compiled artifacts. (3) Only where a declared partition expiration is used to tell which rows can be gone: the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began."
+
+/-- 意味: 閉包の表が古さによって消えないという前提の文のうち、閉包のノードにも、閉包の入力の表にも、分割の期限の宣言が無いときのもの。 -/
+def undeclaredExpirationPremise : String :=
+  "Nothing removes rows or tables of the closure by age while they are read. (1) Every table or view with an expiration, also one that comes from a default of its dataset, is read before that time. (2) No table, neither an input nor one that the pipeline makes, has a partition expiration, neither of its own nor from the default partition expiration of its dataset, which every new partitioned table takes: no node of the closure and no input table of the closure states one, and the compiled artifacts do not show a setting made elsewhere."
+
+/-- 意味: dbt で、テーブル、ビュー、作り直さないモデルの SQL が、全件更新の指定に依存しないという前提の文。 -/
+def fullRefreshPremise : String :=
+  "dbt: the SQL of the tables, of the views, of the snapshots, of the functions and of the models declared never to be rebuilt (full_refresh: false) does not depend on whether a run asks for a full refresh (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view, one definition of a function, and no full-refresh run for a snapshot or a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared, and a table, a view, a snapshot or a function for which it differs is refused. Warnings name those for which nothing was compared (flag_dependence_not_checked) and the models that are never rebuilt for which one rendering was compared (flag_dependence_one_rendering); a table, a view, a snapshot or a function that was compared has neither of these warnings."
 
 /-- The premises of every later verification result about a target that the reading cannot
 establish and that have to be confirmed outside Flowtract.
@@ -252,17 +297,48 @@ establish and that have to be confirmed outside Flowtract.
 こと。ツールの版が調べた版でなければ、互換性。ノードごとに挙げる具体的な事項（設定、マクロ、版など）は
 `Reading.warnings` にある。これらは、成り立つことを Flowtract が確かめた事項ではない。 -/
 def outsidePremises (r : Reading) : List String :=
-  [ "The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.",
+  [ unmodifiedPremise,
     noInterferencePremise,
     standardStatementsPremise,
-    "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
-    "Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table, neither an input nor one that the pipeline makes, has a partition expiration that is not declared, neither of its own nor from the default partition expiration of its dataset, which every new partitioned table takes. Such settings are not in the compiled artifacts. Where a declared expiration is used to tell which rows can be gone, the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began." ] ++
+    "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
+    expirationPremise ] ++
   (if r.extraction.framework = .dbt then
     [ "dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).",
-      "dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering)." ]
+      fullRefreshPremise ]
    else []) ++
   (if r.versionConfirmed then [] else
     [ "The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed." ])
+
+/-- Whether the full-refresh request of a run can change what this node sends beyond what the model has: true unless the node is an
+incremental one that may be rebuilt, for which the query of the full refresh is read and verified apart.
+
+意味: ノードの SQL が全件更新の指定に依存しないことを、外で確認しなければならないかどうか。全件更新が許された増分更新のノードでは、
+全件更新のクエリを別に読んで検証するので、要らない。 -/
+def RawNode.refreshMatters (n : RawNode) : Bool := !n.incremental.any (·.fullRefresh == .allowed)
+
+/-- 意味: 前提の文 `p` を、閉包のノード `nodes` に合わせたもの。全件更新の指定についての文は、それが当たるノードがあるときだけ残し、期限についての文は、
+分割の期限の宣言が無ければ（`declared` が偽）、宣言に頼る事項を除いた文にする。ほかの文は、そのまま残す。 -/
+def premiseFor (nodes : List RawNode) (declared : Bool) (p : String) : Option String :=
+  if p = fullRefreshPremise ∧ nodes.any (·.refreshMatters) = false then none
+  else if p = expirationPremise ∧ declared = false then some undeclaredExpirationPremise
+  else some p
+
+/-- **The premises of the reading for one closure.** `declared` says whether a node or an input table of the closure declares a partition
+expiration; where that is not known, it is given as true.
+
+意味: 依存閉包のノード `nodes` についての、外部で確認する前提の一覧。閉包の何にも当たらない前提は、挙げない。分割の期限の宣言が在るか
+どうかが分からないときは、在るものとして挙げる。 -/
+def closurePremises (r : Reading) (nodes : List RawNode) (declared : Bool) : List String :=
+  (outsidePremises r).filterMap (premiseFor nodes declared)
+
+/-- 意味: 一つのモデルの SQL が全件更新の指定に依存しうることについての警告の種類。成果物のすべてのモデルについて挙げる。 -/
+def flagCodes : List String := ["flag_dependence_not_checked", "flag_dependence_one_rendering"]
+
+/-- 意味: 全件更新の指定についての警告に、そのモデルが対象の依存閉包 `closure` にあるかどうかを加えたもの。ほかの警告は変えない。 -/
+def Warning.placed (closure : List String) (w : Warning) : Warning :=
+  if flagCodes.contains w.code then
+    { w with inClosure := some (closure.contains w.subject) }
+  else w
 
 /-- 意味: 操作 `read` の答えが、検証について述べること。決まった語 `none`: 検証は行っておらず、
 成立もしていない。操作 `read` のどの答えでも、この値である。 -/
@@ -360,6 +436,18 @@ structure ReadReport where
   targetNamed : Bool
   target : Option TargetReport
 
+/-- 意味: 答え `rep` に載せる前提の一覧。対象が決まっていれば、その閉包のものにする。入力の表の宣言は読まないので、期限についての文は、そのまま載せる。 -/
+def ReadReport.premises (rep : ReadReport) : List String :=
+  match rep.target with
+  | some t => closurePremises rep.reading (rep.reading.extraction.content.nodes.filter fun n => t.closure.contains n.name) true
+  | none => outsidePremises rep.reading
+
+/-- 意味: 答え `rep` に載せる警告の一覧。どれも残し、対象が決まっていれば、全件更新の指定についての警告に、閉包の中かどうかを加える。 -/
+def ReadReport.warningsShown (rep : ReadReport) : List Warning :=
+  match rep.target with
+  | some t => rep.reading.warnings.map (·.placed t.closure)
+  | none => rep.reading.warnings
+
 /-- 意味: この報告で、対応範囲にあるかどうかの判定が、あるテーブルについて行われたかどうか。対象が
 指定され、その依存閉包が決まったときだけ真。偽のとき、終了コード 0 は「成果物を読み取れた」と
 いうことだけを表し、どのテーブルについても「対応範囲にある」とは言っていない。 -/
@@ -381,11 +469,16 @@ def targetNotes (named : Bool) (t : Option TargetReport) : List String :=
           " (incremental model(s) in the closure of the target; listed in target.sameBranches). This is legitimate for a model without an is_incremental() branch. Otherwise the second compile result was not compiled in the incremental state, and the query read as the incremental query is not the one that runs; which compile result is of which state is the caller's statement and is not checked." ])
     | none => [])
 
-/-- 意味: 報告に載せる注記の全体。読み取りの規則の注記、対象に関わる注記、そして、この報告が
+/-- 意味: `read` が挙げる前提が、`translate` と `verify` が挙げるものより多いことがあることと、その理由についての注記。 -/
+def premisesNote : String :=
+  "outsidePremises can list more here than translate and verify list for a table. read does not read the declarations of the input tables, so it always gives the premise about expirations with its part on declared partition expirations; without --target it gives the premises for any table of the artifacts. translate and verify leave out what concerns nothing in the dependency closure of the target."
+
+/-- 意味: 報告に載せる注記の全体。読み取りの規則の注記、対象に関わる注記、前提の一覧についての注記、そして、この報告が
 検証結果ではないこと。 -/
 def ReadReport.notes (rep : ReadReport) : List String :=
   rep.reading.notes ++ targetNotes rep.targetNamed rep.target ++
-    [ "This is a report of what was read from the compiled artifacts. It is not a verification result: no SQL was analysed and nothing was proved. Exit code 0 of read means that reading succeeded, never that a verification was established." ]
+    [ premisesNote,
+      "This is a report of what was read from the compiled artifacts. It is not a verification result: no SQL was analysed and nothing was proved. Exit code 0 of read means that reading succeeded, never that a verification was established." ]
 
 /-- 意味: 読み取ったノードのうち、増分の状態のコンパイル結果が与えられなかったために、増分更新の
 ノードとして読み取られなかったもの（dbt。種別「その他」、名前は `Dbt.noIncrementalResult`）の数。 -/
@@ -589,7 +682,8 @@ def UpdateStatement.toJson : UpdateStatement → Json
       ("excludeColumns", .arr (d.excludeColumns.map .str)), ("columnsCompared", .bool d.compared),
       ("header", optStr d.header),
       ("contract", .arr (d.contract.map (·.toJson))),
-      ("clusterBy", .arr (d.clusterBy.map .str)), ("declarations", .arr (d.declarations.map .str)) ]
+      ("clusterBy", .arr (d.clusterBy.map .str)), ("declarations", .arr (d.declarations.map .str)),
+      ("copyPartitions", .bool d.copied) ]
 
 /-- The canonical text of a node's definition: what its digest is computed from. It names
 every part of the definition: kind, creation query, the declaration of the update (query,
@@ -1077,6 +1171,41 @@ theorem noInterference_listed (r : Reading) : noInterferencePremise ∈ outsideP
   rw [outsidePremises]
   exact List.mem_append_left _ (List.mem_append_left _
     (List.mem_cons_of_mem _ List.mem_cons_self))
+
+/-- 題名: 閉包について挙げる前提から外れるのは、当たるノードの無い全件更新の指定についての文だけで、期限についての文は、宣言が無いときに短い文に替わる
+
+**A premise is left out only where nothing in the closure is concerned.**
+
+変数:
+* `r` — 読み取ったもの。例: dbt のコンパイル結果の読み取り
+* `nodes` — 閉包のノード
+* `declared` — 閉包に、分割の期限の宣言があるかどうか
+* `p` — 前提の文 -/
+theorem closurePremises_spec (r : Reading) (nodes : List RawNode) (declared : Bool) (p : String) (h : p ∈ outsidePremises r) :
+    p ∈ closurePremises r nodes declared ∨ (p = fullRefreshPremise ∧ ∀ n ∈ nodes, n.refreshMatters = false) ∨
+      (p = expirationPremise ∧ declared = false ∧ undeclaredExpirationPremise ∈ closurePremises r nodes declared) := by
+  by_cases h1 : p = fullRefreshPremise ∧ nodes.any (·.refreshMatters) = false
+  · exact .inr (.inl ⟨h1.1, by simpa using h1.2⟩)
+  · by_cases h2 : p = expirationPremise ∧ declared = false
+    · exact .inr (.inr ⟨h2.1, h2.2, List.mem_filterMap.2 ⟨p, h, by rw [premiseFor, ite_eq_right h1, ite_eq_left h2]⟩⟩)
+    · exact .inl (List.mem_filterMap.2 ⟨p, h, by rw [premiseFor, ite_eq_right h1, ite_eq_right h2]⟩)
+
+theorem placed_filterReader (closure : List String) (a t : String) : (filterReader a t).placed closure = filterReader a t := by
+  have h : flagCodes.contains (filterReader a t).code = false := show flagCodes.contains "setting_premise" = false by decide +kernel
+  rw [Warning.placed, h]; rfl
+
+theorem expiration_listed (r : Reading) : expirationPremise ∈ outsidePremises r := by
+  simp only [outsidePremises, List.mem_append, List.mem_cons, true_or, or_true]
+
+theorem fullRefresh_ne_expiration : fullRefreshPremise ≠ expirationPremise := by
+  unfold fullRefreshPremise expirationPremise; decide +kernel
+
+theorem noInterference_kept (r : Reading) (nodes : List RawNode) (declared : Bool) :
+    noInterferencePremise ∈ closurePremises r nodes declared := by
+  rcases closurePremises_spec r nodes declared _ (noInterference_listed r) with h | ⟨h, -⟩ | ⟨h, -⟩
+  · exact h
+  · exact absurd h (by unfold noInterferencePremise fullRefreshPremise; decide +kernel)
+  · exact absurd h (by unfold noInterferencePremise expirationPremise; decide +kernel)
 
 /-- 題名: 操作 read が答えを届けたときの文は、どの報告でも、読み取りだけが成功し検証は行われていないことを述べる文で始まる
 

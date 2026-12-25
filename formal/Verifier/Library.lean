@@ -6,7 +6,9 @@ import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.Recur
 import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Branches
+import Flowtract.Verify.Reads
 import Flowtract.GoogleSql.Core.Merge.Newest
+import Flowtract.GoogleSql.Core.Merge.Asserts
 import Flowtract.GoogleSql.Core.Merge.Variable
 import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Core.Merge.Snapshot
@@ -88,7 +90,7 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 def goalRoots : List Name :=
   [``postGoal, ``successGoal, ``runGoal, ``satGoal, ``satShown, ``postRefutes, ``runRefutes,
     ``Program.postGoal, ``Program.successGoal, ``Program.runGoal, ``Program.satGoal, ``Program.satShown, ``Program.postRefutes, ``Program.runRefutes,
-    ``stateSatisfies]
+    ``stateSatisfies, ``everyRead, ``fixedRows, ``rowsOnlyAdded, ``unchanged]
 
 open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas shown besides those of `Flowtract.GoogleSql.Core.Lemmas`, in the order they are shown. -/
@@ -101,6 +103,8 @@ def goalLemmas : List Name :=
     ``Runs.mono, ``postGoal_mono, ``runGoal_mono, ``satGoal_mono,
     -- a pipeline with cases
     ``Program.postGoal_parts, ``Program.runGoal_parts, ``stateSatisfies_holds, ``Program.after_every_run, ``Program.after_every_run_parts,
+    -- an input that several statements read
+    ``everyRead_holds, ``fixedRows_holds, ``rowsOnlyAdded_holds, ``unchanged_holds, ``unchanged_same, ``unchanged_added, ``unchanged_fixed,
     -- the premises can hold together
     ``satShown_of_input, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- contracts

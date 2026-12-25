@@ -138,9 +138,19 @@ def percentileIndex (p : Nat × Nat) (n : Nat) : Nat := (p.1 * n + p.2 - 1) / p.
 
 /-! ## Functions with a new value at every call -/
 
-/-- 意味: 呼び出すたびに、行ごとに新しい値を返す関数。`rand` は RAND、`uuid` は GENERATE_UUID。 -/
+/-- **`written…` is the current time in the default value of a column.** BigQuery computes a default value when the row is written
+(https://docs.cloud.google.com/bigquery/docs/default-values), and nothing is said of how this moment lies to the other moments of the run. So the
+model says of the value only that it is there and has its type: every fact that is proved holds for the real moment too.
+
+意味: 呼び出すたびに、行ごとに新しい値を返す関数。
+
+* `rand` — RAND
+* `uuid` — GENERATE_UUID
+* `writtenTimestamp`、`writtenDate`、`writtenDatetime`、`writtenTime` — 列の既定の値に書かれた CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_DATETIME、
+  CURRENT_TIME。行が書かれる時点の値で、その時点は分からない -/
 inductive FreshFn where
   | rand | uuid
+  | writtenTimestamp | writtenDate | writtenDatetime | writtenTime
   deriving DecidableEq
 
 /-- A lower-case hexadecimal digit. -/
@@ -162,18 +172,31 @@ namespace FreshFn
 def type : FreshFn → SqlType
   | .rand => .float64
   | .uuid => .string
+  | .writtenTimestamp => .timestamp
+  | .writtenDate => .date
+  | .writtenDatetime => .datetime
+  | .writtenTime => .time
 
 /-- 意味: 関数の返しうる値。RAND は 0 以上 1 未満の FLOAT64（`mathematical_functions.md`）。GENERATE_UUID は、小文字で書いた UUID の文字列
-（`utility-functions.md`、RFC 4122 の 4.4 節に従う）。どちらも NULL ではない。ほかの呼び出しの値と違うことは、分からない。 -/
+（`utility-functions.md`、RFC 4122 の 4.4 節に従う）。行が書かれる時点の値は、その型のどの値でもありうる。どれも NULL ではない。ほかの呼び出しの値と
+違うことは、分からない。 -/
 def Allows : FreshFn → Value → Bool
   | .rand, some (.float x) => (Float.Model.ofInt 0).le x && x.lt (.ofInt 1)
   | .uuid, some (.str s) => isUuid s
+  | .writtenTimestamp, some d => decide (d.HasType .timestamp)
+  | .writtenDate, some d => decide (d.HasType .date)
+  | .writtenDatetime, some d => decide (d.HasType .datetime)
+  | .writtenTime, some d => decide (d.HasType .time)
   | _, _ => false
 
 /-- A value the function may return. -/
 def sample : FreshFn → Value
   | .rand => some (.float (.ofInt 0))
   | .uuid => some (.str "00000000-0000-4000-8000-000000000000")
+  | .writtenTimestamp => some (.timestamp 0)
+  | .writtenDate => some (.date 0)
+  | .writtenDatetime => some (.datetime 0)
+  | .writtenTime => some (.time 0)
 
 /-- 意味: エンジンの選んだ値 `v` が、関数の返しうる値ならそれを、そうでなければ決まった 1 つの値を返す。 -/
 def value (f : FreshFn) (v : Value) : Value := if f.Allows v then v else f.sample
@@ -186,18 +209,34 @@ theorem value_allowed : ∀ (f : FreshFn) (v : Value), f.Allows (f.value v) = tr
 
 theorem value_self {f : FreshFn} {v : Value} (h : f.Allows v = true) : f.value v = v := by simp [value, h]
 
-theorem allowed_typed : ∀ {f : FreshFn} {v : Value}, f.Allows v = true → v.HasType f.type
-  | .rand, some (.float _), _ => hasType_some.2 trivial
-  | .uuid, some (.str _), _ => hasType_some.2 trivial
-  | .rand, none, h | .uuid, none, h => nomatch h
+theorem allowed_typed {f : FreshFn} {v : Value} (h : f.Allows v = true) : v.HasType f.type := by
+  unfold Allows at h; split at h
+  · exact hasType_some.2 trivial
+  · exact hasType_some.2 trivial
+  all_goals first | exact hasType_some.2 (of_decide_eq_true h) | cases h
+
+/-- 題名: 列の既定の値に書かれた CURRENT_TIMESTAMP の値は、NULL ではない、TIMESTAMP の値である。どの時点かは分からない
+
+変数:
+* `v` — 値。例: 2026-12-25 09:00:00 UTC -/
+theorem written_timestamp {v : Value} : FreshFn.writtenTimestamp.Allows v = true ↔ ∃ d : Datum, v = some d ∧ d.HasType .timestamp := by
+  cases v <;> simp [Allows]
+
+/-- 題名: 列の既定の値に書かれた CURRENT_TIMESTAMP の値は、どの値 `v` とも違うものでありうる
+
+変数:
+* `v` — 比べる値。例: 同じ文の CURRENT_TIMESTAMP の値 -/
+theorem written_differs (v : Value) : ∃ w, FreshFn.writtenTimestamp.Allows w = true ∧ w ≠ v := by
+  by_cases h : v = some (.timestamp 0)
+  · exact ⟨some (.timestamp 1), by decide, by rw [h]; decide⟩
+  · exact ⟨some (.timestamp 0), by decide, fun e => h e.symm⟩
 
 /-- 題名: RAND の値は、NULL ではない、0 以上 1 未満の数である -/
 theorem rand_range {v : Value} (h : FreshFn.rand.Allows v = true) :
     ∃ x : Float.Model, v = some (.float x) ∧ (Float.Model.ofInt 0).le x = true ∧ x.lt (.ofInt 1) = true := by
   unfold Allows at h; split at h
   · rw [Bool.and_eq_true] at h; exact ⟨_, rfl, h⟩
-  · rename_i e; cases e
-  · cases h
+  all_goals first | (rename_i e; cases e; done) | cases h
 
 example : isUuid "4192bff0-e1e0-43ce-a4db-912808c32493" = true := by decide
 example : isUuid "4192BFF0-e1e0-43ce-a4db-912808c32493" = false ∧ isUuid "4192bff0e1e043cea4db912808c32493" = false := by decide
@@ -472,11 +511,12 @@ def code : PosFn → List Nat × List SqlType
   | .rowNumber => ([0], []) | .rank => ([1], []) | .denseRank => ([2], []) | .percentRank => ([3], []) | .cumeDist => ([4], []) | .ntile => ([5], [])
   | .shift b => ([6, b.toNat], []) | .first b => ([7, b.toNat], []) | .last b => ([8, b.toNat], []) | .nth b => ([9, b.toNat], [])
   | .percentileCont t b => ([10, b.toNat], [t]) | .percentileDisc b => ([11, b.toNat], [])
-  | .fresh .rand => ([12], []) | .fresh .uuid => ([13], [])
+  | .fresh .rand => ([12], []) | .fresh .uuid => ([13], []) | .fresh .writtenTimestamp => ([14], []) | .fresh .writtenDate => ([15], [])
+  | .fresh .writtenDatetime => ([16], []) | .fresh .writtenTime => ([17], [])
 
 theorem code_inj {f g : PosFn} (h : f.code = g.code) : f = g := by
   have bool : ∀ a b : Bool, a.toNat = b.toNat → a = b := by decide
-  rcases f with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | (_ | _) <;> rcases g with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | (_ | _) <;>
+  rcases f with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | (_ | _ | _ | _ | _ | _) <;> rcases g with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | (_ | _ | _ | _ | _ | _) <;>
     simp [code] at h
   all_goals first
     | rfl

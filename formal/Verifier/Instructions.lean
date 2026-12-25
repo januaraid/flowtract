@@ -100,7 +100,7 @@ def modelRowLine (t : Schema.Table) : String :=
     (if dropped.isEmpty then "" else "; not in the model (no value semantics): " ++ ", ".intercalate dropped)
 
 /-- A value of a type as Lean source, for an example of a row. -/
-def sampleValue : GoogleSql.Core.SqlType → String
+partial def sampleValue : GoogleSql.Core.SqlType → String
   | .bool => "Value.bool false"
   | .int64 => "Value.int 0"
   | .string => "Value.str \"\""
@@ -117,9 +117,37 @@ def sampleValue : GoogleSql.Core.SqlType → String
   | .geography => "some (.geography \"POINT(0 0)\")"
   | .range _ => "some (.range none none)"
   | .array _ => "some (.arr [])"
-  | .struct fs => "some (.struct [" ++ ", ".intercalate (fs.map fun _ => "…") ++ "])"
+  | .struct fs => "some (.struct [" ++ ", ".intercalate (fs.map (sampleValue ·.2)) ++ "])"
 
 def sampleRow (t : Schema.Table) : String := "[" ++ ", ".intercalate ((modelColumns t).map (sampleValue ·.2)) ++ "]"
+
+/-- What stands in a plan at the place of a view that is written once, under the name `name`. -/
+def placeOf (name : String) : String := "flowtract:" ++ name
+
+/-- Whether conditions from above stay above the plan (`Rel.push`): then the plan is the same wherever it is read. -/
+def keepsConditionsOut : GoogleSql.Core.Rel → Bool
+  | .filter .. | .join .inner .. | .scan _ => false
+  | _ => true
+
+/-- **The plans of the tables, with every view written once**: the views that get a name (node, name, plan), then the tables. The plan of a
+view that conditions from above would enter is written out where it is read. A text only: Lean compares what is written with the model. -/
+def namedPlans (nodes : GoogleSql.Core.Closure) : List (String × String × GoogleSql.Core.Rel) × List (String × GoogleSql.Core.Rel) :=
+  let step := fun (acc : GoogleSql.Core.Views × List (String × String × GoogleSql.Core.Rel) × List (String × GoogleSql.Core.Rel)) (n : String × GoogleSql.Core.Node) =>
+    match n.2 with
+    | .view q _ =>
+      let plan := acc.1.plan q
+      if keepsConditionsOut plan then
+        let name := "view" ++ toString (acc.2.1.length + 1)
+        ((n.1, .scan (placeOf name)) :: acc.1, acc.2.1 ++ [(n.1, name, plan.push [])], acc.2.2)
+      else ((n.1, plan) :: acc.1, acc.2)
+    | .result q _ => (acc.1, acc.2.1, acc.2.2 ++ [(n.1, (acc.1.plan q).push [])])
+  (nodes.foldl step ([], [], [])).2
+
+/-- A plan as Lean source, with the names of the views it reads. -/
+def planText (views : List (String × String × GoogleSql.Core.Rel)) (q : GoogleSql.Core.Rel) : String :=
+  views.foldl (init := (relSyn q).lean "  ") fun s v =>
+    let scan := ".scan \"" ++ placeOf v.2.1 ++ "\""
+    (s.replace ("(" ++ scan ++ ")") v.2.1).replace scan v.2.1
 
 /-- **The instruction text.** -/
 def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) : String :=
@@ -240,7 +268,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       ["### `" ++ it.name ++ "` (" ++ it.kind ++ ")", ""] ++ fenced "lean" it.text ++ [""]
   let library := section_ "Definitions of the formal package"
     (["The generated module imports `Flowtract.Verify`. The lemmas for pipelines are in `Flowtract.GoogleSql.Core.Several`, those for counterexamples in `Flowtract.Verify.Counterexample`: import these two as well." ++
-        (if i.plain then "" else " The goals of a pipeline with cases are in `Flowtract.Verify.Cases`, the lemmas about them in `Flowtract.Verify.CaseParts` and `Flowtract.Verify.Branches`, those about MERGE and appended rows in `Flowtract.GoogleSql.Core.Merge.Newest` and `Flowtract.GoogleSql.Core.Merge.Variable` (the list of partitions of `insert_overwrite`): import these, too."),
+        (if i.plain then "" else " The goals of a pipeline with cases are in `Flowtract.Verify.Cases`, the lemmas about them in `Flowtract.Verify.CaseParts` and `Flowtract.Verify.Branches`, those about MERGE and appended rows in `Flowtract.GoogleSql.Core.Merge.Newest` and `Flowtract.GoogleSql.Core.Merge.Variable` (the list of partitions of `insert_overwrite`), an ASSERT NOT EXISTS in `Flowtract.GoogleSql.Core.Merge.Asserts`: import these, too."),
       "",
       "Printed here: every declaration of the formal package that the goal definitions `Flowtract.Verify.postGoal`, `successGoal`, `runGoal`, `satGoal` and `satShown`, those of the same names in `Flowtract.Verify.Program`, or the statement of a lemma of \"Lemmas that usually help\", use — directly or through the type or the body of another printed definition — in the order of the source (" ++
         toString (printed.filter (·.group == "definition")).length ++ " declarations) — except the meaning of the single SQL functions and of the rarer aggregates (" ++
@@ -255,11 +283,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       ""] ++ shownItems "lemma")
   -- the plans of the tables as the core runs them (views in place, conditions pushed), for `Closure.Steps.table`
   let shape : Flowtract.Verify.Model := i.model.plain?.getD (i.model.at fun _ => ⟨true, false⟩)
-  let plans : List (String × GoogleSql.Core.Rel) :=
-    (shape.nodes.foldl (init := (([], []) : GoogleSql.Core.Views × List (String × GoogleSql.Core.Rel))) fun acc n =>
-      match n.2 with
-      | .view q _ => ((n.1, acc.1.plan q) :: acc.1, acc.2)
-      | .result q _ => (acc.1, acc.2 ++ [(n.1, (acc.1.plan q).push [])])).2
+  let (views, plans) := namedPlans shape.nodes
   -- the target is a table: one step per table. `Closure.Goal.tables` if no table has an array or FLOAT64 column (the stored rows are
   -- those of the query), else `Closure.Goal.storedTables`
   let byTables := GoogleSql.Core.Closure.hasTable shape.nodes shape.target
@@ -338,7 +362,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "1. **No error is possible**: the plan's `Rel.Risks`. It asks, operator by operator, that every expression is safe on every row the operator reads — also on the rows a condition drops. `exprsSafe_static (by decide)` settles expressions that cannot fail (columns, literals, comparisons, IS NULL, AND/OR/NOT). What is left is arithmetic from bounds, SUM (`SumFits`), scalar subqueries and external calls.",
       "2. **The rows**: `he` says that no error is possible, and then the rows of an operator are the documented ones: `Rel.project_rows he`, `Rel.filter_rows`, `Rel.scan_rows`, `Rel.join_rows`, `Rel.agg_rows`, `Rel.first_rows` (the first row per key by ROW_NUMBER), `Rel.call_rows`, `Rel.rowwise_rows`. For a recursive query (`Rel.recur`; `import Flowtract.GoogleSql.Core.Recur`) use induction, never the iterations themselves: `Rel.recur_all` (a property of the base rows that one iteration keeps holds for every row), `Rel.recur_mem`, `Rel.recur_base`, `Rel.recur_step`, and `Rel.recur_risks` for its risks (a level that stays below the iteration limit), `Rel.recur_ends` for the absence of errors. The working table is the table `workName`. State what you need of the rows of a table before you go on to the next one.",
       "",
-      "The plan of a table is written out below as `Closure.Steps.table` needs it: the query with its views in place and its conditions as lists. Lean compares it with the model (`rfl`), so nothing has to be trusted about the copy.",
+      "The plan of a table is written out below as `Closure.Steps.table` needs it: the query with its views in place and its conditions as lists. A view is written once, as `view1`, `view2` and so on, and named where it is read. A view that only filters, joins (inner) or passes rows on has no name: its plan stands where it is read, because the conditions of the reader go into it. Lean compares it with the model (`rfl`), so nothing has to be trusted about the copy.",
       "",
       "**A worked example** (two tables, an assumption, a sum, all theorems) is in the formal package your project has fetched: `.lake/packages/flowtract-formal/Flowtract/Examples/TwoTables.lean`. Read it before you start. Aggregates, joins, windows and external functions: `Flowtract/GoogleSql/Core/Cases/` (`SalesByRegion.lean`, `Dedup.lean`, `ChurnScore.lean`).",
       ""] ++
@@ -352,8 +376,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
        ("import " ++ ns ++ "\nimport Flowtract.GoogleSql.Core.Several\nimport Flowtract.Verify.Counterexample   -- to write a counterexample\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
         "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++
+        String.join (views.map fun n => "/-- " ++ inComment n.1 ++ " (a view) -/\nabbrev " ++ n.2.1 ++ " : Rel :=\n  " ++ planText views n.2.2 ++ "\n\n") ++
         String.join (plans.zipIdx.map fun (n, k) =>
-          "/-- " ++ inComment n.1 ++ " -/\nabbrev plan" ++ toString (k + 1) ++ " : Rel :=\n  " ++ (relSyn n.2).lean "  " ++ "\n\n") ++
+          "/-- " ++ inComment n.1 ++ " -/\nabbrev plan" ++ toString (k + 1) ++ " : Rel :=\n  " ++ planText views n.2 ++ "\n\n") ++
         "-- The assumptions are all that are stated for the proposition. If the proof needs fewer, state it under\n" ++
         "-- exactly those, and list the same ones in `used` of the evidence.\n" ++
         "theorem both : Closure.Goal (" ++ ns ++ ".model.decls " ++ all ++ ") " ++ ns ++ ".model.required " ++ ns ++ ".model.nodes " ++ ns ++ ".model.target\n" ++
@@ -463,11 +488,11 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      (if i.model.states.isEmpty then [] else
        ["", "Tables that keep their content between runs. List one in `inputs` with its rows **before** the run if it is there (an empty list of rows: it is there and empty); leave it out if it does not exist yet. `refresh := [\"<table>\"]` makes the run a full refresh of it, where the project permits one:"] ++ i.model.states.map modelRowLine) ++
      ["",
-      "Values are written `Value.int 7`, `Value.int (-3)`, `Value.bool true`, `Value.str \"a\"`, `none` for NULL, and `some (.date 0)`, `some (.timestamp 0)`, `some (.float (.ofBits 0))`, `some (.arr [ … ])`, `some (.struct [ … ])`. The data are read as written: no computation and no reference to another constant (also no `{ x with … }`). Use few rows and simple values.",
+      "Values are written `Value.int 7`, `Value.int (-3)`, `Value.bool true`, `Value.str \"a\"`, `none` for NULL, and `some (.date 0)`, `some (.timestamp 0)`, `some (.float (.ofBits 0))` (the 64 bits of the number), `some (.bytes [1, 2])` (each at most 255), `some (.arr [ … ])`, `some (.struct [ … ])`. The data are read as written: no computation and no reference to another constant (also no `{ x with … }`). Use few rows and simple values.",
       "",
       "* `reference` (`.written` by default): which evaluation shows the violation. `.written` says that the run follows the SQL as it is written, every operator after the one it reads from and every branch only when it is taken; an error shown has to be a reason why that run has no result. `.early` says that it needs the freedom the documentation leaves to the engine (an expression computed for a row a condition drops, an operand of AND computed although another one decides). Try `.written` first; the report tells the two apart, and `.early` is the weaker finding.",
       "",
-      "The run is a computation, so the theorem usually is one too: `postRefutes_of` and `runRefutes_of` take the world for what the data do not list (`plainWorld`), the choices of the engine (`fun _ => {}`: none), `rfl`, `by decide` for the well-formedness of the data, and `by same_run` for what the run shows. If `same_run` is refused, the run does not show what the data say (or shows it only with `reference := .early`): `#eval (" ++ mdl ++ ".run (myCounterexample.world plainWorld) myCounterexample.db fun _ => {})` prints it (remove the `#eval` afterwards), and a statement that names the moment of the run (`RunMoment`) needs the moment of the target in `days` or `times`, because the violation has to follow from the data alone; and `askWorld` in the place of `plainWorld` prints the external calls that are not listed. The places to state as `cause` are printed by `#eval` of `(Closure.failures (myCounterexample.world plainWorld) " ++ mdl ++ ".nodes " ++ mdl ++ ".target (fun _ => {}) myCounterexample.db).map fun c => (c.node, c.at_.path, c.at_.expr, c.at_.sub)` for `.written`, and of the same with `Closure.causes` for `.early`; the two lists count places in different plans and are not exchanged.",
+      "The run is a computation, so the theorem usually is one too: `postRefutes_of` and `runRefutes_of` take the world for what the data do not list (`plainWorld`), the choices of the engine (`fun _ => {}`: none), `rfl`, `by decide` for the well-formedness of the data, and `by same_run` for what the run shows. If `same_run` is refused, the run does not show what the data say (or shows it only with `reference := .early`, or the failure is one of a statement in a branch of a script that this run does not take, which is no counterexample): `#eval (" ++ mdl ++ ".run (myCounterexample.world plainWorld) myCounterexample.db fun _ => {})` prints it (remove the `#eval` afterwards), and a statement that names the moment of the run (`RunMoment`) needs the moment of the target in `days` or `times`, because the violation has to follow from the data alone; and `askWorld` in the place of `plainWorld` prints the external calls that are not listed. The places to state as `cause` are printed by `#eval` of `(Closure.failures (myCounterexample.world plainWorld) " ++ mdl ++ ".nodes " ++ mdl ++ ".target (fun _ => {}) myCounterexample.db).map fun c => (c.node, c.at_.path, c.at_.expr, c.at_.sub)` for `.written`, and of the same with `Closure.causes` for `.early`; the two lists count places in different plans and are not exchanged.",
       "",
       "**An error on a row a condition drops.** " ++ droppedRowLimit ++ "",
       "",

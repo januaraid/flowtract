@@ -44,6 +44,7 @@ import Flowtract.Words.Parts.Incr
 import Flowtract.Words.Parts.JoinErr
 import Flowtract.Words.Parts.Clauses
 import Flowtract.Words.Parts.Conversions
+import Flowtract.Words.Parts.Guarded
 import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.Meta
 import Flowtract.Words.Parts.ScriptItems
@@ -102,6 +103,7 @@ import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.Nodes
 import Flowtract.GoogleSql.Core.Keeps
 import Flowtract.GoogleSql.Core.Merge.Newest
+import Flowtract.GoogleSql.Core.Merge.Asserts
 import Flowtract.GoogleSql.Core.Merge.Variable
 import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Core.Merge.Snapshot
@@ -132,6 +134,7 @@ import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.DbtVersion
 import Flowtract.Adapter.Read
 import Flowtract.Adapter.DbtMacros
+import Flowtract.Adapter.Refused
 import Flowtract.Effects
 import Flowtract.Proto.Wire
 import Flowtract.Proto.Descriptor
@@ -235,6 +238,10 @@ import Flowtract.Spec
 import Flowtract.Verify
 import Flowtract.Verify.CaseParts
 import Flowtract.Verify.Branches
+import Flowtract.Verify.Reads
+import Flowtract.Verify.ReadNames
+import Flowtract.Verify.Unheld
+import Flowtract.GoogleSql.Tree.Reads
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample
@@ -260,6 +267,7 @@ import Flowtract.Reading.Term
 import Flowtract.Assess.Overview
 import Flowtract.Assess.Render
 import Flowtract.Assess.Collect
+import Flowtract.Assess.Refused
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review
