@@ -49,71 +49,81 @@ namespace GeoFact
 
 /-- 意味: 関数ごとの、分かっていること。 -/
 def facts : GeoFact → Says
-  | .cellIdFromPoint => .of "S2_CELLIDFROMPOINT" [[.geography, .int64]] .int64
-  | .coveringCellIds => { Says.of "S2_COVERINGCELLIDS" [] (.array .int64) with long := [.geography, .int64, .int64, .int64, .float64], fact := full }
-  | .angle => { Says.of "ST_ANGLE" [[.geography, .geography, .geography]] .float64 with nonNull := false, fact := notNeg }
-  | .azimuth => { Says.of "ST_AZIMUTH" [[.geography, .geography]] .float64 with nonNull := false, fact := notNeg }
-  | .area => { Says.of "ST_AREA" [[.geography], [.geography, .bool]] .float64 with fact := notNeg }
-  | .length => { Says.of "ST_LENGTH" [[.geography], [.geography, .bool]] .float64 with fact := notNeg }
-  | .perimeter => { Says.of "ST_PERIMETER" [[.geography], [.geography, .bool]] .float64 with fact := notNeg }
-  | .asBinary => .of "ST_ASBINARY" [[.geography]] .bytes
-  | .asGeoJson => .of "ST_ASGEOJSON" [[.geography]] .string
-  | .asText => .of "ST_ASTEXT" [[.geography]] .string
-  | .boundary => .of "ST_BOUNDARY" [[.geography]] .geography
-  | .boundingBox => { Says.of "ST_BOUNDINGBOX" [[.geography]] (.struct [("xmin", .float64), ("ymin", .float64), ("xmax", .float64), ("ymax", .float64)]) with nonNull := false, fact := full, sample := .struct (List.replicate 4 (some (.float (.ofInt 0)))) }
-  | .buffer => { Says.of "ST_BUFFER" [] .geography with long := [.geography, .float64, .float64, .bool, .string, .string] }
-  | .bufferWithTolerance => { Says.of "ST_BUFFERWITHTOLERANCE" [] .geography with long := [.geography, .float64, .float64, .bool, .string, .string] }
-  | .centroid => .of "ST_CENTROID" [[.geography]] .geography
-  | .closestPoint => { Says.of "ST_CLOSESTPOINT" [[.geography, .geography, .string], [.geography, .geography, .bool, .string]] .geography with nonNull := false }
-  | .contains => .of "ST_CONTAINS" [[.geography, .geography]] .bool
-  | .within => .of "ST_WITHIN" [[.geography, .geography]] .bool
-  | .covers => .of "ST_COVERS" [[.geography, .geography]] .bool
-  | .coveredBy => .of "ST_COVEREDBY" [[.geography, .geography]] .bool
-  | .intersects => .of "ST_INTERSECTS" [[.geography, .geography]] .bool
-  | .disjoint => .of "ST_DISJOINT" [[.geography, .geography]] .bool
-  | .touches => .of "ST_TOUCHES" [[.geography, .geography]] .bool
-  | .sameShape => .of "ST_EQUALS" [[.geography, .geography]] .bool
-  | .dWithin => .of "ST_DWITHIN" [[.geography, .geography, .float64], [.geography, .geography, .float64, .bool]] .bool
-  | .distance => { Says.of "ST_DISTANCE" [[.geography, .geography], [.geography, .geography, .bool]] .float64 with nonNull := false, fact := notNeg }
-  | .maxDistance => { Says.of "ST_MAXDISTANCE" [[.geography, .geography], [.geography, .geography, .bool]] .float64 with nonNull := false, fact := notNeg }
-  | .hausdorffDistance => { Says.of "ST_HAUSDORFFDISTANCE" [[.geography, .geography, .bool]] .float64 with nonNull := false, fact := notNeg }
-  | .hausdorffDWithin => { Says.of "ST_HAUSDORFFDWITHIN" [[.geography, .geography, .float64, .bool]] .bool with nonNull := false }
-  | .convexHull => { Says.of "ST_CONVEXHULL" [[.geography]] .geography with nonNull := false }
-  | .difference => .of "ST_DIFFERENCE" [[.geography, .geography]] .geography
-  | .intersection => .of "ST_INTERSECTION" [[.geography, .geography]] .geography
-  | .union => { Says.of "ST_UNION" [[.geography, .geography], [.array .geography]] .geography with nonNull := false }
-  | .dimension => { Says.of "ST_DIMENSION" [[.geography]] .int64 with fact := intIn (-1) 2 }
-  | .dump => { Says.of "ST_DUMP" [[.geography], [.geography, .int64]] (.array .geography) with fact := full }
-  | .geometryType => { Says.of "ST_GEOMETRYTYPE" [[.geography]] .string with fact := shapeName, sample := .str "ST_Point" }
-  | .isEmpty => .of "ST_ISEMPTY" [[.geography]] .bool
-  | .isClosed => .of "ST_ISCLOSED" [[.geography]] .bool
-  | .isCollection => .of "ST_ISCOLLECTION" [[.geography]] .bool
-  | .isRing => .of "ST_ISRING" [[.geography]] .bool
-  | .numGeometries => { Says.of "ST_NUMGEOMETRIES" [[.geography]] .int64 with fact := notNeg }
-  | .numPoints => { Says.of "ST_NUMPOINTS" [[.geography]] .int64 with fact := notNeg }
-  | .startPoint => .of "ST_STARTPOINT" [[.geography]] .geography
-  | .endPoint => .of "ST_ENDPOINT" [[.geography]] .geography
-  | .pointN => .of "ST_POINTN" [[.geography, .int64]] .geography
-  | .exteriorRing => .of "ST_EXTERIORRING" [[.geography]] .geography
-  | .interiorRings => { Says.of "ST_INTERIORRINGS" [[.geography]] (.array .geography) with fact := full }
-  | .lineInterpolatePoint => .of "ST_LINEINTERPOLATEPOINT" [[.geography, .float64]] .geography
-  | .lineLocatePoint => { Says.of "ST_LINELOCATEPOINT" [[.geography, .geography, .string]] .float64 with fact := upToOne }
-  | .lineSubstring => .of "ST_LINESUBSTRING" [[.geography, .float64, .float64]] .geography
-  | .makeLine => { Says.of "ST_MAKELINE" [[.geography, .geography], [.array .geography]] .geography with nonNull := false }
-  | .makePolygon => { Says.of "ST_MAKEPOLYGON" [[.geography], [.geography, .array .geography]] .geography with nonNull := false }
-  | .makePolygonOriented => { Says.of "ST_MAKEPOLYGONORIENTED" [[.array .geography]] .geography with nonNull := false }
-  | .geogPoint => { Says.of "ST_GEOGPOINT" [[.float64, .float64]] .geography with fails := offGlobe }
-  | .geogFrom => .of "ST_GEOGFROM" [[.string], [.bytes]] .geography
-  | .geogFromText => .of "ST_GEOGFROMTEXT" [[.string], [.string, .bool, .bool, .bool]] .geography
-  | .geogFromGeoJson => .of "ST_GEOGFROMGEOJSON" [[.string], [.string, .bool]] .geography
-  | .geogFromWkb => .of "ST_GEOGFROMWKB" [[.bytes], [.string], [.bytes, .bool, .bool, .bool], [.string, .bool, .bool, .bool]] .geography
-  | .geoHash => { Says.of "ST_GEOHASH" [[.geography], [.geography, .int64]] .string with nonNull := false, fact := charsUpTo 20 }
-  | .geogPointFromGeoHash => .of "ST_GEOGPOINTFROMGEOHASH" [[.string]] .geography
-  | .x => .of "ST_X" [[.geography]] .float64
-  | .y => .of "ST_Y" [[.geography]] .float64
-  | .intersectsBox => { Says.of "ST_INTERSECTSBOX" [] .bool with long := [.geography, .float64, .float64, .float64, .float64] }
-  | .simplify => .of "ST_SIMPLIFY" [[.geography, .float64]] .geography
-  | .snapToGrid => .of "ST_SNAPTOGRID" [[.geography, .float64]] .geography
+  | .cellIdFromPoint => { Says.of "S2_CELLIDFROMPOINT" [[.geography, .int64]] .int64 with strict := true, nonNull := true }
+  | .coveringCellIds => { Says.of "S2_COVERINGCELLIDS" [] (.array .int64) with strict := true, nonNull := true, long := [.geography, .int64, .int64, .int64, .float64], fact := full }
+  | .angle => { Says.of "ST_ANGLE" [[.geography, .geography, .geography]] .float64 with strict := true, nonNull := false, fact := notNeg }
+  | .azimuth => { Says.of "ST_AZIMUTH" [[.geography, .geography]] .float64 with strict := true, nonNull := false, fact := notNeg }
+  | .area => { Says.of "ST_AREA" [[.geography], [.geography, .bool]] .float64 with strict := true, nonNull := true, fact := notNeg }
+  | .length => { Says.of "ST_LENGTH" [[.geography], [.geography, .bool]] .float64 with strict := true, nonNull := true, fact := notNeg }
+  | .perimeter => { Says.of "ST_PERIMETER" [[.geography], [.geography, .bool]] .float64 with strict := true, nonNull := true, fact := notNeg }
+  | .asBinary => { Says.of "ST_ASBINARY" [[.geography]] .bytes with strict := true, nonNull := true }
+  | .asGeoJson => { Says.of "ST_ASGEOJSON" [[.geography]] .string with strict := true, nonNull := true }
+  | .asText => { Says.of "ST_ASTEXT" [[.geography]] .string with strict := true, nonNull := true }
+  | .boundary => { Says.of "ST_BOUNDARY" [[.geography]] .geography with strict := true, nonNull := true }
+  | .boundingBox => { Says.of "ST_BOUNDINGBOX" [[.geography]] (.struct [("xmin", .float64), ("ymin", .float64), ("xmax", .float64), ("ymax", .float64)]) with strict := true, nonNull := false, fact := full, sample := .struct (List.replicate 4 (some (.float (.ofInt 0)))) }
+  | .buffer => { Says.of "ST_BUFFER" [] .geography with strict := true, nonNull := true, long := [.geography, .float64, .float64, .bool, .string, .string] }
+  | .bufferWithTolerance => { Says.of "ST_BUFFERWITHTOLERANCE" [] .geography with strict := true, nonNull := true, long := [.geography, .float64, .float64, .bool, .string, .string] }
+  | .centroid => { Says.of "ST_CENTROID" [[.geography]] .geography with strict := true, nonNull := true }
+  | .closestPoint => { Says.of "ST_CLOSESTPOINT" [[.geography, .geography, .string], [.geography, .geography, .bool, .string]] .geography with strict := true, nonNull := false }
+  | .contains => { Says.of "ST_CONTAINS" [[.geography, .geography]] .bool with strict := true, nonNull := true }
+  | .within => { Says.of "ST_WITHIN" [[.geography, .geography]] .bool with strict := true, nonNull := true }
+  | .covers => { Says.of "ST_COVERS" [[.geography, .geography]] .bool with strict := true, nonNull := true }
+  | .coveredBy => { Says.of "ST_COVEREDBY" [[.geography, .geography]] .bool with strict := true, nonNull := true }
+  | .intersects => { Says.of "ST_INTERSECTS" [[.geography, .geography]] .bool with strict := true, nonNull := true }
+  | .disjoint => { Says.of "ST_DISJOINT" [[.geography, .geography]] .bool with strict := true, nonNull := true }
+  | .touches => { Says.of "ST_TOUCHES" [[.geography, .geography]] .bool with strict := true, nonNull := true }
+  | .sameShape => { Says.of "ST_EQUALS" [[.geography, .geography]] .bool with strict := true, nonNull := true }
+  | .dWithin => { Says.of "ST_DWITHIN" [[.geography, .geography, .float64], [.geography, .geography, .float64, .bool]] .bool with strict := true, nonNull := true }
+  | .distance => { Says.of "ST_DISTANCE" [[.geography, .geography], [.geography, .geography, .bool]] .float64 with strict := true, nonNull := false, fact := notNeg }
+  | .maxDistance => { Says.of "ST_MAXDISTANCE" [[.geography, .geography], [.geography, .geography, .bool]] .float64 with strict := true, nonNull := false, fact := notNeg }
+  | .hausdorffDistance => { Says.of "ST_HAUSDORFFDISTANCE" [[.geography, .geography, .bool]] .float64 with strict := true, nonNull := false, fact := notNeg }
+  | .hausdorffDWithin => { Says.of "ST_HAUSDORFFDWITHIN" [[.geography, .geography, .float64, .bool]] .bool with strict := true, nonNull := false }
+  | .convexHull => { Says.of "ST_CONVEXHULL" [[.geography]] .geography with strict := true, nonNull := false }
+  | .difference => { Says.of "ST_DIFFERENCE" [[.geography, .geography]] .geography with strict := true, nonNull := true }
+  | .intersection => { Says.of "ST_INTERSECTION" [[.geography, .geography]] .geography with strict := true, nonNull := true }
+  | .union => { Says.of "ST_UNION" [[.geography, .geography], [.array .geography]] .geography with strict := true, nonNull := false }
+  | .dimension => { Says.of "ST_DIMENSION" [[.geography]] .int64 with strict := true, nonNull := true, fact := intIn (-1) 2 }
+  | .dump => { Says.of "ST_DUMP" [[.geography], [.geography, .int64]] (.array .geography) with strict := true, nonNull := true, fact := full }
+  | .geometryType => { Says.of "ST_GEOMETRYTYPE" [[.geography]] .string with strict := true, nonNull := true, fact := shapeName, sample := .str "ST_Point" }
+  | .isEmpty => { Says.of "ST_ISEMPTY" [[.geography]] .bool with strict := true, nonNull := true }
+  | .isClosed => { Says.of "ST_ISCLOSED" [[.geography]] .bool with strict := true, nonNull := true }
+  | .isCollection => { Says.of "ST_ISCOLLECTION" [[.geography]] .bool with strict := true, nonNull := true }
+  | .isRing => { Says.of "ST_ISRING" [[.geography]] .bool with strict := true, nonNull := true }
+  | .numGeometries => { Says.of "ST_NUMGEOMETRIES" [[.geography]] .int64 with strict := true, nonNull := true, fact := notNeg }
+  | .numPoints => { Says.of "ST_NUMPOINTS" [[.geography]] .int64 with strict := true, nonNull := true, fact := notNeg }
+  | .startPoint => { Says.of "ST_STARTPOINT" [[.geography]] .geography with strict := true, nonNull := true }
+  | .endPoint => { Says.of "ST_ENDPOINT" [[.geography]] .geography with strict := true, nonNull := true }
+  | .pointN => { Says.of "ST_POINTN" [[.geography, .int64]] .geography with strict := true, nonNull := true }
+  | .exteriorRing => { Says.of "ST_EXTERIORRING" [[.geography]] .geography with strict := true, nonNull := true }
+  | .interiorRings => { Says.of "ST_INTERIORRINGS" [[.geography]] (.array .geography) with strict := true, nonNull := true, fact := full }
+  | .lineInterpolatePoint => { Says.of "ST_LINEINTERPOLATEPOINT" [[.geography, .float64]] .geography with strict := true, nonNull := true }
+  | .lineLocatePoint => { Says.of "ST_LINELOCATEPOINT" [[.geography, .geography, .string]] .float64 with strict := true, nonNull := true, fact := upToOne }
+  | .lineSubstring => { Says.of "ST_LINESUBSTRING" [[.geography, .float64, .float64]] .geography with strict := true, nonNull := true }
+  | .makeLine => { Says.of "ST_MAKELINE" [[.geography, .geography], [.array .geography]] .geography with strict := true, nonNull := false }
+  | .makePolygon => { Says.of "ST_MAKEPOLYGON" [[.geography], [.geography, .array .geography]] .geography with strict := true, nonNull := false }
+  | .makePolygonOriented => { Says.of "ST_MAKEPOLYGONORIENTED" [[.array .geography]] .geography with strict := true, nonNull := false }
+  | .geogPoint => { Says.of "ST_GEOGPOINT" [[.float64, .float64]] .geography with strict := true, nonNull := true, fails := offGlobe }
+  | .geogFrom => { Says.of "ST_GEOGFROM" [[.string], [.bytes]] .geography with strict := true, nonNull := true }
+  | .geogFromText => { Says.of "ST_GEOGFROMTEXT" [[.string], [.string, .bool, .bool, .bool]] .geography with strict := true, nonNull := true }
+  | .geogFromGeoJson => { Says.of "ST_GEOGFROMGEOJSON" [[.string], [.string, .bool]] .geography with strict := true, nonNull := true }
+  | .geogFromWkb => { Says.of "ST_GEOGFROMWKB" [[.bytes], [.string], [.bytes, .bool, .bool, .bool], [.string, .bool, .bool, .bool]] .geography with strict := true, nonNull := true }
+  | .geoHash => { Says.of "ST_GEOHASH" [[.geography], [.geography, .int64]] .string with strict := true, nonNull := false, fact := charsUpTo 20 }
+  | .geogPointFromGeoHash => { Says.of "ST_GEOGPOINTFROMGEOHASH" [[.string]] .geography with strict := true, nonNull := true }
+  | .x => { Says.of "ST_X" [[.geography]] .float64 with strict := true, nonNull := true }
+  | .y => { Says.of "ST_Y" [[.geography]] .float64 with strict := true, nonNull := true }
+  | .intersectsBox => { Says.of "ST_INTERSECTSBOX" [] .bool with strict := true, nonNull := true, long := [.geography, .float64, .float64, .float64, .float64] }
+  | .simplify => { Says.of "ST_SIMPLIFY" [[.geography, .float64]] .geography with strict := true, nonNull := true }
+  | .snapToGrid => { Says.of "ST_SNAPTOGRID" [[.geography, .float64]] .geography with strict := true, nonNull := true }
+
+/-- A computed shape is snapped and approximated, a measure is a FLOAT64, and whether two shapes touch or are within a distance is computed from
+them. What only reads off a given value, or makes one point of two numbers, is not.
+
+意味: 結果が、引数のほかに依るもの。計算で作る図形と長さや面積、それらから決まる判定は、BigQuery の版に依る。与えられた値にあるものを取り出すだけの関数と、
+1 つの地点を作る関数は、引数だけで決まる。 -/
+def rests : GeoFact → RestsOn
+  | .geometryType | .isEmpty | .isCollection | .dimension | .numGeometries | .numPoints | .startPoint | .endPoint | .pointN | .exteriorRing
+  | .interiorRings | .dump | .x | .y | .geogPoint => []
+  | _ => .always [.engine]
 
 theorem facts_ok (f : GeoFact) : f.facts.Ok := by cases f <;> exact .of (by decide +kernel)
 
@@ -148,7 +158,7 @@ end GeoFact
 
 instance : Partly GeoFact where
   entry f := f.facts.entry
-  lasting _ _ := true
+  rests := GeoFact.rests
   code f := [f.ctorIdx]
   ctor f := .mk f.name []
   all := GeoFact.all

@@ -200,15 +200,20 @@ theorem readRows_mark {f : Fn} {k : Nat} {d : Bool} {n : String} {is : List Orde
     · rfl
   have hc : ∀ rows : List (List Value), (chosenRows (some "MAX") k (rows.map (markAt k))).map (·.take k) = (chosenRows (some "WHERE") k rows).map (·.take k) := fun rows => by
     rw [chosen_mark, List.map_map]; exact List.map_congr_left fun r _ => ht r
+  have hm : (rows.map (markAt k)).filter (fun r => ((r.take k).headD none).isSome) = (rows.filter fun r => ((r.take k).headD none).isSome).map (markAt k) := by
+    rw [List.filter_map]; simp only [Function.comp_def, ht]
   unfold ReadRows
   simp only [Option.toList_some, List.length_singleton, hw]
   constructor
   · rintro ⟨rows', m, h1, h2, -, h4, h5, h6⟩
-    obtain ⟨g, h7, rfl⟩ := perm_map h4
+    obtain ⟨g, h7, rfl⟩ : ∃ g, ReadFrom f (some "WHERE") k rows g ∧ rows' = g.map (markAt k) := by
+      rcases h4 with h4 | ⟨ha, hb, h4⟩
+      · obtain ⟨g, h7, rfl⟩ := perm_map h4; exact ⟨g, .inl h7, rfl⟩
+      · rw [hm] at h4; obtain ⟨g, h7, rfl⟩ := perm_map h4; exact ⟨g, .inr ⟨ha, rfl, h7⟩, rfl⟩
     refine ⟨g, m, h1, h2, by simp, h7, ?_, by rw [← hc]; exact h6⟩
     exact (List.pairwise_map.1 h5).imp fun {a b} h => by simpa only [hd] using h
   · rintro ⟨g, m, h1, h2, -, h4, h5, h6⟩
-    refine ⟨g.map (markAt k), m, h1, h2, by simp, h4.map _, List.pairwise_map.2 (h5.imp fun {a b} h => by simpa only [hd] using h), by rw [hc]; exact h6⟩
+    refine ⟨g.map (markAt k), m, h1, h2, by simp, h4.imp (·.map _) fun h => ⟨h.1, rfl, by rw [hm]; exact h.2.2.map _⟩, List.pairwise_map.2 (h5.imp fun {a b} h => by simpa only [hd] using h), by rw [hc]; exact h6⟩
 
 /-- 意味: 条件の値が真偽値か NULL なら、条件の行だけを読む集約と、印で書いた集約は、同じ結果を許す。 -/
 theorem marked_same {f : Fn} {t : Ty} {as : List Expr} {d : Bool} {n : String} {is : List OrderItem} {l : Option Expr} {p : Expr}

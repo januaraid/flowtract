@@ -8,8 +8,8 @@ stands (`Piece.main`). This module puts that statement in its place (`RawNode.jo
 as the engine receives it, up to what `Adapter.Script` lists as left out.
 
 * The statement that creates a table is written `create or replace table <name> (<columns of the contract>) as (<query>)`. The
-  clauses that say how the table is stored (partitions, clusters, options) are not in the text: they do not change its rows, and those
-  that do (an expiry) are refused by the reading, also where they are written inside the text of another clause (`Dataform.clauseProblems`).
+  clauses that say how the table is stored (partitions, clusters, options) are not in the text: they do not change its rows. The one that
+  does, a partition expiration, is `RawNode.expires`; written inside the text of another clause it is refused (`Dataform.clauseProblems`).
 * A text that ends inside a comment or a quotation is refused by the reading; one whose last statement has no semicolon gets one
   on a line of its own, because the text may end with a comment.
 -/

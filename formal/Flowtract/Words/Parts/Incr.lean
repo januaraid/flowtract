@@ -35,7 +35,7 @@ reading_phrase incrChosen (desk : String → Translate.Desk) (ts : List Schema.T
   note "テーブルが無ければ作成、在れば増分更新、全件更新を求められて宣言が許せば全件更新のスクリプト。" := Translate.Chosen desk ts moved n b w
 reading_phrase incrSends (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stage) (b : Core.Branch) (w : Tree.Work) :
     "{w}は、場合{b}に{n}が実行するものである（変換が渡した処理：{s}、読み取りの材料：{desk}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}）"
-  note "スクリプトの文は、枠組みが送るジョブの文字列から切り出した文への、解析器の答えを読んだもの。" := Translate.Sends desk ts moved n s b w
+  note "スクリプトの文は、枠組みが送るジョブの文字列から切り出した文への、解析器の答えを読んだもの。古い分割の行が期限で消えるテーブルについては、行が消えることも書き加える。" := Translate.Sends desk ts moved n s b w
 reading_phrase incrFromArtifact (i : Translate.StepInput) (d : Translate.Delivered) (rep : Adapter.ReadReport) (ds : Proto.Descriptors) (cs : List Translate.ContractDecl)
     (n : Translate.CoreNode) (b : Core.Branch) (w : Tree.Work) :
     "{w}は、場合{b}に{d}の{n}が実行するもので、{i}に含まれる解析器の答えと、成果物の読み取り{rep}にあるそのノードの SQL から来る（メッセージの型の表：{ds}、契約：{cs}）"
@@ -89,7 +89,6 @@ reading_noun clockStatementText : "実行の時点についての前提の文" :
 reading_phrase clockGenerated (d : Translate.Delivered) : "{d}のために Flowtract が生成した、実行環境についての前提の一覧" note "容量についてのものと、実行の時点についてのもの。"
   := Verify.generatedPremises d
 reading_phrase clockPrinted (ns : List String) : "ノード{ns}のための、実行の時点についての前提" := Verify.PrintedPremise.clock ns
-reading_noun clockTopic : "現在の日付と時刻についての確認事項" := Verify.ModelConditions.Topic.currentTime
 reading_phrase clockMark : "実行の時点についての前提に頼ることを示す印" := Assess.Mark.clock
 reading_phrase clockRests (r : Assess.Rests) : "{r}のうち、現在の日付や時刻を使うノードの一覧" := r.clock
 

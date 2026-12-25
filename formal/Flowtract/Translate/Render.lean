@@ -297,11 +297,19 @@ def rowwiseStatement (p : Option GoogleSql.Core.Placement) : String :=
       | none => "in an order the contract leaves open; the SQL reads them by their names, so that no result depends on it. ") ++
     "It gives as many rows for one row of the table as the contract states. Confirm this too: the documentation of BigQuery states no order of the columns, and one result row per input row for ML.PREDICT only. The clauses of the contract speak only about the columns it names."
 
-/-- 意味: 契約 1 つについての、外部で確認する前提の文。 -/
-def contractStatement (constant : String) (c : ContractDecl) : String :=
+/-- 意味: 対象が、実行の後に読むビュー `reader` であるときに、契約について加えて述べる文。 -/
+def readingStatement (reader : Option String) (s : Option GoogleSql.Core.Same) : String :=
+  if reader.isNone then "" else
+    " The target is a view that is read after the run, and the calls of that reading behave so, too." ++
+      if s.any (·.scope == .run) then
+        " The contract promises equal results for equal arguments in a whole run. The goals use this promise within the run and within that reading, not between them: the view may show another result than the one a table of the run holds."
+      else ""
+
+/-- 意味: 契約 1 つについての、外部で確認する前提の文。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
+def contractStatement (constant : String) (reader : Option String) (c : ContractDecl) : String :=
   "The external processing " ++ c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
     (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")") ++ " behaves as its contract says (entry " ++ toString c.index ++ " of " ++ constant ++ ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may. The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed." ++
-    (match c.form, c.placement with | .rowwise .., p => rowwiseStatement p | _, _ => "")
+    (match c.form, c.placement with | .rowwise .., p => rowwiseStatement p | _, _ => "") ++ readingStatement reader c.same
 
 /-! ## The processing of a node -/
 
@@ -395,14 +403,12 @@ def Delivered.toJson (d : Delivered) : Json :=
           .obj [("kind", .str "inputSchema"), ("table", .str s.table),
             ("columns", .arr (s.columns.map Schema.Column.toJson)),
             ("text", .str (inputSchemaStatement s))]) ++
-        (if d.nodes.any (!·.view) && !d.inputs.isEmpty then
-          [.obj [("kind", .str "inputsUnchanged"), ("tables", strs (d.inputs.map (·.table))), ("text", .str inputsUnchangedText)]] else []) ++
         d.states.map (fun s =>
           .obj [("kind", .str "stateSchema"), ("table", .str s.table),
             ("columns", .arr (s.columns.map Schema.Column.toJson)),
             ("text", .str (stateSchemaStatement s))]) ++
         d.contracts.map fun c =>
-          .obj [("kind", .str "contract"), ("callee", (calleeSyn c.callee).json), ("text", .str (contractStatement d.contractsConstant c))])),
+          .obj [("kind", .str "contract"), ("callee", (calleeSyn c.callee).json), ("text", .str (contractStatement d.contractsConstant d.reader c))])),
     ("trustBoundary", strs trustStatements),
     ("warnings", .arr (d.warnings.map fun w =>
       .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
@@ -432,7 +438,7 @@ def Delivered.render (d : Delivered) : String :=
   "whose type has a value semantics are counted, in the declared order. This file states no\n" ++
   "requirement and proves nothing. What took part is identified by the definitions at the end.\n\n" ++
   "What this translation rests on and cannot establish:\n\n" ++
-  String.join ((trustStatements ++ d.contracts.map (contractStatement d.contractsConstant) ++
+  String.join ((trustStatements ++ d.contracts.map (contractStatement d.contractsConstant d.reader) ++
       ["The schemas of the external input tables are the ones declared in Lean (`inputs`); that the real tables have them is an outside premise."]).map
     fun x => "* " ++ commentSafe x ++ "\n") ++
   "-/\n\n" ++

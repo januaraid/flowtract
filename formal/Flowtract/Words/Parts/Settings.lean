@@ -32,7 +32,7 @@ reading_noun fieldClassWord : "キーの扱い方"
   note "読み取る、影響しない、外で確認する事実を伴う、意味を定めていない機能を宣言する、の 4 つ。" := Adapter.FieldClass
 reading_phrase fieldPremise (defaults : List Adapter.Json) (confirm : String) :
     "外で確認する事実を伴うキー（何も宣言しない値は{defaults}、確認する事実は{confirm}）"
-  note "成功した実行の結果は変えないが、実行の成否などが成果物の外の事実に依る。" := Adapter.FieldClass.premise defaults confirm
+  note "成功した実行の結果は変えないか、変えることを形式モデルが許している。そのほかに、成果物の外の事実に依ることがある。" := Adapter.FieldClass.premise defaults confirm
 reading_phrase fieldRead : "読み取るキー" := Adapter.FieldClass.read
 reading_phrase fieldNoEffect : "計算の内容にも更新のしかたにも影響しないキー" := Adapter.FieldClass.noEffect
 reading_phrase fieldShapeOf (f : Adapter.Field) : "{f}の値の型の検査" := f.shape

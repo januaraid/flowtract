@@ -13,6 +13,10 @@ else but quotes and white space; if a model is handed over, `MODEL` and its decl
 argument. Anything else (a comment in between, an escape in a quoted name) is refused. The names of
 the functions in a namespace (`ML.PREDICT`) have no letter case in BigQuery, so there it is ignored.
 
+The same holds for the tables a statement reads or writes: `tableReasons` compares the name at the place of every table scan with the
+table that the answer names there. The source of CREATE TABLE LIKE has no place of its own in an answer; it is looked for behind the
+name of the new table.
+
 A call whose contract leaves the order of the output columns open is accepted only in a statement that reads the
 result by the names of its columns (`orderReasons`, `Tree.ByName`).
 -/
@@ -33,6 +37,13 @@ structure Spelling where
 structure Spellings where
   fn : String → Int → Option Spelling := fun _ _ => none
   model : String → Int → Option String := fun _ _ => none
+
+/-- The group, in the catalog, of the functions that a script makes. It is part of the name in the answer, so no other function has such a name. -/
+def scriptGroup : String := "FlowtractScript"
+
+/-- 意味: 答えの中の関数の名前 `n` が、スクリプトが作った関数のものなら、その文での名前。BigQuery は、利用者の作った関数の名前の大文字と小文字を区別する。 -/
+def scriptSpelling (n : String) : Option Spelling :=
+  if (scriptGroup ++ ":").toList.isPrefixOf n.toList then some ⟨String.ofList (n.toList.drop (scriptGroup.length + 1)), true, true⟩ else none
 
 mutual
 /-- 意味: 答えの中の、どの深さにあるものも含めた、すべての関数と表関数の呼び出し。 -/
@@ -146,7 +157,86 @@ theorem order_ok {spelling : Spellings} {sql : String} {m : Msg} (h : nameReason
     have h2 : (c.1 : String) ∈ ((unplacedCalls spelling m).map (·.1)).eraseDups := List.mem_eraseDups.2 (List.mem_map_of_mem hc)
     rw [h1] at h2; cases h2
 
+/-! ## Tables -/
+
+/-- 意味: メッセージが、テーブルの走査か、CREATE TABLE LIKE の元のテーブルを挙げる文であること。 -/
+def namesTable (m : Msg) : Bool :=
+  m.type == "googlesql.ResolvedTableScanProto" ||
+    (m.type == "googlesql.ResolvedCreateTableStmtBaseProto" && ((oneMsg m "like_table").bind (·.get? "name")).isSome)
+
+mutual
+/-- 意味: 答えの中の、どの深さにあるものも含めた、テーブルを名前で挙げるすべての所（`namesTable`）。読むテーブルも、行を変える文が書くテーブルも含む。 -/
+def tablesOf : Msg → List Msg
+  | .mk t fs => (if namesTable (.mk t fs) then [.mk t fs] else []) ++ tablesOfF fs
+def tablesOfF : List (String × List Val) → List Msg
+  | [] => []
+  | (_, vs) :: rest => tablesOfV vs ++ tablesOfF rest
+def tablesOfV : List Val → List Msg
+  | [] => []
+  | .msg m :: vs => tablesOf m ++ tablesOfV vs
+  | _ :: vs => tablesOfV vs
+end
+
+/-- 意味: `tablesOf` の挙げる所 `c` について、答えが述べるテーブルの名前。カタログに載せた名前である。 -/
+def tableNamed (c : Msg) : Option String :=
+  match (oneMsg c (if c.type = "googlesql.ResolvedTableScanProto" then "table" else "like_table")).bind (·.get? "name") with
+  | some [.str n] => some n
+  | _ => none
+
+/-- 意味: 新しいテーブルの名前の後に書かれた文字列 `t` から読んだ、LIKE の元のテーブルの名前。引用符は除く。`LIKE` がすぐに続かなければ「なし」。 -/
+def likeSource (t : String) : Option String :=
+  let rest := t.toList.dropWhile (·.isWhitespace)
+  if (rest.take 4).map (·.toLower) = "like".toList && ((rest.drop 4).head?.any fun c => c = '`' || c.isWhitespace) then
+    some (String.ofList (bareChars (((rest.drop 4).dropWhile (·.isWhitespace)).takeWhile fun c => !c.isWhitespace && c ≠ ';' && c ≠ '(')))
+  else none
+
+/-- 意味: `tablesOf` の挙げる所 `c` で、文 `sql` に書かれているテーブルの名前。引用符と空白は除く。場所が分からなければ「なし」。 -/
+def tableWritten (sql : String) (c : Msg) : Option String :=
+  if c.type = "googlesql.ResolvedTableScanProto" then ((placeOf c).bind (textAt sql)).map fun t => String.ofList (bareChars t.toList)
+  else (((oneMsg c "parent").bind placeOf).bind fun p => textAt sql (p.2, sql.toUTF8.size)).bind likeSource
+
+/-- **The table is written as it is named.**
+
+意味: 答えが述べるテーブルの名前と、文 `sql` のその所に書かれている名前が、大文字と小文字の区別も含めて同じであること。 -/
+def TableNamed (sql : String) (c : Msg) : Prop := ∃ n, tableNamed c = some n ∧ tableWritten sql c = some n
+
+/-- 意味: 文を、テーブルの名前の書き方のために断る理由。 -/
+def tableReasons (sql : String) (m : Msg) : List ReadRefusal := (tablesOf m).flatMap fun c =>
+  match tableNamed c with
+  | none => [.written (tableWritten sql c) ""]
+  | some n => if tableWritten sql c = some n then [] else [.written (tableWritten sql c) n]
+
+/-- 題名: 断る理由が無ければ、文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前と、大文字と小文字まで同じに書かれている
+
+変数:
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `c` — その中の、どの深さかにある、テーブルを名前で挙げる所 -/
+theorem tables_ok {sql : String} {m : Msg} (h : tableReasons sql m = []) : ∀ c ∈ tablesOf m, TableNamed sql c := by
+  intro c hc
+  have h := List.flatMap_eq_nil_iff.1 h c hc
+  split at h
+  · cases h
+  · rename_i n hn
+    split at h
+    · rename_i hw; exact ⟨n, hn, hw⟩
+    · cases h
+
 /-! ## Cases -/
+
+/-- 意味: 2 つの名前の、`.` で区切った部分のうち、初めて違うものが、大文字と小文字だけの違いなら、その 2 つの部分。 -/
+def onlyCase? (a b : String) : Option (String × String) :=
+  match ((a.splitOn ".").zip (b.splitOn ".")).find? fun x => x.1 ≠ x.2 with
+  | some (x, y) => if x.toLower = y.toLower then some (x, y) else none
+  | none => none
+
+/-- 意味: 名前の並びの中の、`onlyCase?` に当てはまる最初の組。 -/
+def firstOnlyCase? : List String → Option (String × String)
+  | [] => none
+  | a :: l => (l.findSome? (onlyCase? a)).or (firstOnlyCase? l)
+
+example : likeSource " LIKE `p.d.t`;" = some "p.d.t" ∧ likeSource "\nlike p.`d`.t OPTIONS (x = 1)" = some "p.d.t" ∧ likeSource " AS SELECT 1" = none := by
+  decide +kernel
 
 example : writtenAs ⟨"p.d.f", true, true⟩ [] "`p.d.f`(x)" = true := by decide +kernel
 example : writtenAs ⟨"p.d.f", true, true⟩ [] "p.`d`.f (x)" = true := by decide +kernel

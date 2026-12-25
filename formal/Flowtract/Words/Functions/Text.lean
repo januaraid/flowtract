@@ -31,11 +31,11 @@ reading_noun fnToBase32 : "Base32への変換（TO_BASE32）" := TextFn.toBase32
 reading_noun fnUnicode : "最初の文字の番号（UNICODE）" := TextFn.unicode
 reading_noun fnToCodePoints : "文字の番号の配列（TO_CODE_POINTS）" := TextFn.toCodePoints
 reading_noun fnCodePointsToBytes : "番号の配列からのバイト列（CODE_POINTS_TO_BYTES）" := TextFn.codePointsToBytes
-reading_noun fnLike : "パターンとの一致（LIKE）" := TextFn.like
-reading_noun fnLikeAny : "どれかのパターンとの一致（LIKE ANY）" := TextFn.likeAny
-reading_noun fnLikeAll : "すべてのパターンとの一致（LIKE ALL）" := TextFn.likeAll
-reading_noun fnNotLikeAny : "どれかのパターンとの不一致（NOT LIKE ANY）" := TextFn.notLikeAny
-reading_noun fnNotLikeAll : "すべてのパターンとの不一致（NOT LIKE ALL）" := TextFn.notLikeAll
+reading_noun fnLike : "パターンとの一致（LIKE）" := TextFact.like
+reading_noun fnLikeAny : "どれかのパターンとの一致（LIKE ANY）" := TextFact.likeAny
+reading_noun fnLikeAll : "すべてのパターンとの一致（LIKE ALL）" := TextFact.likeAll
+reading_noun fnNotLikeAny : "どれかのパターンとの不一致（NOT LIKE ANY）" := TextFact.notLikeAny
+reading_noun fnNotLikeAll : "すべてのパターンとの不一致（NOT LIKE ALL）" := TextFact.notLikeAll
 
 reading_noun fnUpper : "大文字への変換（UPPER）" := TextFact.upper
 reading_noun fnLower : "小文字への変換（LOWER）" := TextFact.lower

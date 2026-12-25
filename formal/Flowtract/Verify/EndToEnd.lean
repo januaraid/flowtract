@@ -61,7 +61,7 @@ theorem inputs_legitimate {T : Delivered} (h : step sha si = .done format toFile
     ∀ t ∈ T.inputs, legitimateInput T.graph (T.nodes.map (·.name)) t.table = true := by
   intro t ht
   obtain ⟨h1, h2⟩ := step_apart h
-  obtain ⟨n, hn, h3, h4⟩ := step_inputs_read h t ht
+  obtain ⟨n, hn, h3⟩ := step_inputs_read h t ht
   have hs : t.table ∈ T.inputs.map (·.table) := List.mem_map_of_mem ht
   have hres := Delivered.graph_resolve (step_names_apart h) (List.mem_append_right _ hs)
   -- no operation of the closure leaves an input
@@ -72,8 +72,11 @@ theorem inputs_legitimate {T : Delivered} (h : step sha si = .done format toFile
   refine .inl ⟨List.contains_iff_mem.2 hs, n.name, List.mem_map_of_mem hn, ?_⟩
   rw [Delivered.graph_find h1 hn]
   simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq]
-  exact ⟨by simp only [Delivered.graphNode]; simp only [List.contains_iff_mem, List.mem_filter, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne]
-            exact ⟨List.mem_map.2 ⟨t.table, h4, hmk⟩, hne, .inl hs⟩, t.table, List.mem_append_left _ (List.mem_map.2 ⟨t.table, h3, hmk⟩), hres⟩
+  have hv : t.table ∈ n.versions → t.table ∈ T.versionsOf n := fun h => List.mem_filter.2 ⟨h, List.contains_iff_mem.2 hs⟩
+  refine ⟨List.contains_iff_mem.2 (List.mem_append.2 (h3.imp (fun h => List.mem_filter.2 ⟨List.mem_map.2 ⟨t.table, h.2, hmk⟩, ?_⟩) fun h => hv h.1)), t.table,
+    List.mem_append_left _ (List.mem_append.2 (h3.imp (fun h => List.mem_map.2 ⟨t.table, h.1, hmk⟩) fun h => hv h.1)), hres⟩
+  simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, List.contains_iff_mem]
+  exact ⟨hne, .inl hs⟩
 
 /-- 題名: 今回の変換のモデルの実行で起こりうるエラーは、どれも SQL の処理が起こす種類である
 

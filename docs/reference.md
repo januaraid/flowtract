@@ -734,7 +734,7 @@ That the real table has that mode is listed in the report as a premise to confir
 outside. (The report of `verify` is `flowtract-verify-output/5`, the work package `flowtract-work-package/4`, the answer of `check` `flowtract-check-output/3`.)
 
 **Saving the result.** With `--save-result <dir>`, `verify` also writes a deterministic
-document of the result (`flowtract-saved-result/5`) for review in Git, outside the Lean
+document of the result (`flowtract-saved-result/6`) for review in Git, outside the Lean
 project and outside its local-path packages — for example in a directory
 `flowtract-results/` beside `flowtract/` (see
 [Recommended layout](#recommended-layout-of-a-users-repository)); `flowtract docs

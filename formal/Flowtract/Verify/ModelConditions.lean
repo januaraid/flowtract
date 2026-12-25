@@ -35,13 +35,10 @@ inductive Topic where
   | execution
   | expiration
   | timeZone
-  | contracts
-  | capacity
-  | currentTime
   | statements
-  | existingSchema
   | inputs
   | viewReading
+  | earlier
   | refreshedRows
   | other (text : String)
   deriving DecidableEq, Repr
@@ -58,13 +55,10 @@ def Topic.nameJa : Topic → String
   | .execution => "ノードの実行"
   | .expiration => "テーブルと行の期限"
   | .timeZone => "既定のタイムゾーン"
-  | .contracts => "外部の処理の契約"
-  | .capacity => "実行環境の容量"
-  | .currentTime => "現在の日付と時刻"
   | .statements => "ノードが送る文の条件"
-  | .existingSchema => "実行の前からあるテーブルの列"
   | .inputs => "実行中の入力テーブル"
   | .viewReading => "ビューを読む時点"
+  | .earlier => "過去の時点の内容"
   | .refreshedRows => "ビューが返す行の時点"
   | .other _ => "その他"
 
@@ -78,15 +72,12 @@ def Topic.textJa : Topic → String
   | .refreshFlag => "テーブルとビュー、再作成しないモデルの SQL が、フルリフレッシュの指定によって変わらないこと。"
   | .version => "使用したバージョンの成果物の形式と実行される文が、動作を確認したバージョンと同じであること。"
   | .execution => "検証したテーブルを作る処理が、依存の順に、コンパイル時と同じ変数や指定で実行され、すべて成功すること。"
-  | .expiration => "既存のテーブルやデータセットに設定された期限によって、検証したテーブルやその行が消えないこと。"
-  | .timeZone => "SQL を実行する環境の既定のタイムゾーンが UTC であること（プロジェクト、組織、ジョブのどれにも、別の既定が設定されていないこと）。"
-  | .contracts => "外部の関数やモデルの実際の結果が、プロジェクトの宣言した契約を満たすこと。"
-  | .capacity => "行や要素を数える処理の対象の数が、INT64 に収まること。"
-  | .currentTime => "現在の日付や時刻を使う文が、2000 年から 2099 年までの間（UTC）に、ノードの依存の順に実行されること。入力データの中の日付や時刻については、何も仮定していない。"
+  | .expiration => "期限のあるテーブルは、その時刻より前に読むこと。宣言に無い分割の期限（入力テーブル、既存のテーブル、データセットの設定）によって、検証したテーブルや入力テーブルの行が消えないこと。"
+  | .timeZone => "SQL を実行する環境の既定のタイムゾーンが UTC であること（プロジェクト、組織、ジョブのどれにも、別の既定が設定されていないこと）。検証したビューが既定のタイムゾーンを使うなら、ビューを読むクエリでも同じであること。"
   | .statements => "ノードが送る文について、もとの文が挙げる条件が成り立つこと。例えば、権限や説明を設定する文が成功すること、期限の付いた途中のテーブルを、期限より前に読み終えること、前からあるテーブルの列の制限が、作成の文より厳しくないこと。"
-  | .existingSchema => "実行の前からあるテーブルが、もとの文が挙げる列を、その順序と型で持つこと。前からある行に NULL が無いことや文字列の長さは、作成者が前提として述べない限り、保証の中で使っていない。"
-  | .inputs => "外部の入力テーブルの行が、1 回の実行の間に変わらないこと。変わると、パイプラインのテーブルが、違う時点の行から作られる。"
-  | .viewReading => "ビューを読むとき、もとのテーブルが 1 回の実行の結果のままで、ビューが直接読む外部の入力テーブルも、その実行のときと同じ行を持つこと。"
+  | .inputs => "外部の入力テーブルの行が、1 回の実行の間に変わらないこと。変わると、パイプラインのテーブルが、違う時点の行から作られる。1 つの文だけが読む入力は、その文の中で同じであればよい。"
+  | .viewReading => "ビューを読むとき、もとのテーブルが 1 回の実行の結果のままで、ビューが直接読む外部の入力テーブルも、その実行のときと同じ行を持つこと。INFORMATION_SCHEMA のビューと __TABLES__ は、ビューの 1 回の評価の中で同じであればよい。"
+  | .earlier => "SQL が過去の時点の内容で読むテーブルについて、時点が計算でき、NULL でも未来でもなく、テーブルのタイムトラベルの期間の中にあること。読まれるものが、その時点に、ビューではなくテーブルで、過去の版として宣言した列を持っていたこと。"
   | .refreshedRows => "マテリアライズドビューは、もとのテーブルより古い行を返すことがある。1 回の答えのもとになった内容が、もとのテーブルごと、パーティションごとに時点が違っていても、書き込まれたばかりの行が欠けていても、宣言したスキーマと明示した前提を満たすこと。パイプラインのテーブルを読むなら、その内容は、いまの SQL の、最後まで終わった 1 回の実行が残したものであること。返る行が最新であることは、検証していない。"
   | .other t => t
 
@@ -108,22 +99,20 @@ def readingTopics : List (String × Topic) :=
     ("dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering).", .refreshFlag),
     ("The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed.", .version),
     ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.", .execution),
-    ("Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts.", .expiration),
-    (GoogleSql.Tree.zonePremise, .timeZone) ]
+    ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table has a partition expiration that is not declared, neither of its own nor from a default of its dataset. Such settings are not in the compiled artifacts. Where a declared expiration is used to tell which rows can be gone, the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began.", .expiration),
+    (GoogleSql.Tree.zonePremise, .timeZone),
+    (Translate.zoneReadingPremise, .timeZone) ]
 
-/-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で、読み取りの前提と、ビューを読む時点の前提は、文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/
+/-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で、読み取りの前提と、ビューを読む時点の前提と、過去の時点の内容の前提は、文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/
 def topicOf (e : Entry) : Topic :=
   if e.kind = "noInterference" then .interference
   else if e.kind = "standardUpdate" then .update
   else if e.kind = "sqlValidity" ∨ e.kind = "sqlValidityScope" then .validity
-  else if e.kind = "contract" then .contracts
-  else if e.kind = "executionEnvironment" then .capacity
-  else if e.kind = "currentTime" then .currentTime
   else if e.kind = "statementSuccess" then .statements
-  else if e.kind = "existingSchema" then .existingSchema
   else if e.kind = "inputsUnchanged" then .inputs
   else if e.text = Translate.viewReadingPremise ∨ e.text = Translate.materializedReadingPremise then .viewReading
   else if e.text = Translate.staleReadingPremise then .refreshedRows
+  else if e.text = Translate.versionPremise then .earlier
   else match readingTopics.find? (·.1 == e.text) with
     | some x => x.2
     | none => .other e.text
@@ -212,13 +201,24 @@ theorem environment_known : ∀ t ∈ GoogleSql.Tree.environmentPremises, t ∈ 
   subst ht
   simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
 
-/-- 意味: 保存した検証結果の外部の前提のうち、入力テーブルのスキーマ（画面の前提の表に出すもの）以外。 -/
+/-- **Whether a premise of this kind is a condition of the model as a whole**, told in the list of this module. Every other kind, among them
+every kind nobody has thought of yet, has a row of its own in the table of the premises (`Viewer.premise_there`): the list of kinds stands
+here once, and what is not in it is not lost.
+
+意味: 外部の前提 1 件の種類が、形式モデル全体が実際の動作と合うための条件か。そうなら、実行環境について確認することの一覧に、事実ごとにまとめて
+示す。ほかの種類は、知らない種類も含めて、前提の表に 1 件ずつ示す。 -/
+def general (premise : Json) : Bool :=
+  ["noInterference", "standardUpdate", "sqlValidity", "sqlValidityScope", "statement", "statementSuccess", "inputsUnchanged"].contains
+    ((premise.getStr? "kind").getD "")
+
+/-- 意味: 外部の前提 1 件に記録された、関わるテーブル。 -/
+def tablesIn (premise : Json) : List String :=
+  ((premise.get? "tables").bind Json.strs?).getD (premise.getStr? "table").toList
+
+/-- 意味: 保存した検証結果の外部の前提のうち、形式モデル全体についての条件（`general`）。ほかは、画面の前提の表に出す。 -/
 def entriesIn (content : Json) : List Entry :=
   (((content.get? "outsidePremises").bind Json.items?).getD []).filterMap fun p =>
-    let kind := (p.getStr? "kind").getD ""
-    if kind = "inputSchema" then none
-    else some { kind, text := (p.getStr? "text").getD ""
-                tables := ((p.get? "tables").bind Json.strs?).getD ((p.getStr? "table").toList) }
+    if general p then some ⟨(p.getStr? "kind").getD "", (p.getStr? "text").getD "", tablesIn p⟩ else none
 
 /-- **The facts to confirm of the real environment, as the catalog carries them**: name and text,
 the tables concerned, for interference the nodes found outside the closure (their SQL was not

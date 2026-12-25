@@ -151,7 +151,7 @@ def Ctx.targetBlock (c : Ctx) (name title : String) (confirm : List PremiseRow) 
       let b := J.get ts "breakdown"
       let ne : Sign := .of (J.s ts "normalExecution")
       let nl : Node := match normalOf P name with | some q => link (.project P.id (.req q.n none)) ["正常実行"] | none => "正常実行"
-      let ms := environmentOf ts
+      let ms := J.l ts "modelConditions"
       let rests := contractsOf sr
       let open' := rowsUnconfirmed sr
       let mine := (confirm.filter (·.target == name)).length

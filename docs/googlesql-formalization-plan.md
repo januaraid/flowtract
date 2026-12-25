@@ -5,8 +5,10 @@
 > **2026-12-22 の照合（この文書は 2026-12-09 の調査の記録であり、今の一覧は別にある）。** 今の一覧と評価は `docs/googlesql-full-support-study.md` と `research/googlesql-full/inventory/` にある。照合で分かった違い:
 > - 標準関数は 419 件・38 カテゴリになった（公式の最終更新の表示は 2026-12-10）。増えたのは `fpe_functions` の 2 件（`FPE_ENCRYPT`、`FPE_DECRYPT`）で、消えたものは無い。ML・AI の名前 92 件は変わらない（ページは 120）。
 > - 「左ナビゲーションは取得できない」（0 章）は、今は当たらない。ページの HTML に入っており、これからリファレンスの全ページを数えた。0 章の「残存範囲」のうち、DCL、読み込み・書き出しの文、グラフ、`query-syntax` の後半は、節の見出しと例まで取得した。
-> - 2 章の「現行」の列は調査の時点のもので、今とは違う（値は BOOL と INT64、関数の登録簿 `Registry.lean`、式と条件の統一、DML の意味の定理は、その後にできた）。今の対応範囲は `docs/completion-plan.md` の 3.7 節である。
+> - 2 章の「現行」の列は調査の時点のもので、今とは違う（関数の登録簿 `Registry.lean`、式と条件の統一、DML の意味の定理は、その後にできた）。この照合の時点の対応範囲は `docs/completion-plan.md` の 3.7 節にある。
 > - 3.2 節の分類（F・S・R・C・K）は、評価の軸を増やした新しい表（A〜F と 8 段階）に置き換わる。
+>
+> **その後の決定。** この文書が「外部の関数や処理のための契約の仕組みは設けない」と書くところ（前文、4 章、5 章）は、17 回目の指示（2026-12-22）で変わった。契約は基礎モデルの一部であり、書き方は `docs/external-contracts.md` にある。今の対応範囲は変換から計算して出し（`flowtract describe`、`docs/translate-guide.md` 5 章）、作業の状態は `docs/completion-plan.md` の 3.42 節にある。
 
 ## 0. 調査方法と出典
 - **出典:** BigQuery の GoogleSQL 公式リファレンス（`https://cloud.google.com/bigquery/docs/reference/standard-sql/` 配下）を 2026-12-09 に取得した。

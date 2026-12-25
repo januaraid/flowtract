@@ -17,6 +17,8 @@ offline, without any warehouse (see "Offline artifacts and the later comparison"
     contracts/           three tables that call BigQuery ML, as Dataform and dbt projects, with
                          external contracts  -> contracts/README.md
     history/             a microbatch model and a snapshot of dbt, with proofs  -> history/README.md
+    storage/             metadata views, a table at an earlier time and partitions that expire, as a
+                         Dataform project, with proofs  -> storage/README.md
     artifacts/real/      exact output of the official CLIs  -> PROVENANCE.md
     artifacts/altered/   negative cases derived by tools/make_altered.py; generated, not
                          committed  -> artifacts/ALTERED-CASES.md (the list; committed)

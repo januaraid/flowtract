@@ -276,6 +276,20 @@ def relationOk (leaf : String) (e : Json) : Bool :=
       partOk p.1 && partOk p.2.1 && partOk p.2.2
   | none => false
 
+/-- A source that names a metadata view. dbt has three fields for a name of four parts, so one of them holds a dot
+(`schema: raw.INFORMATION_SCHEMA`), and the project can switch the quotes of each part off.
+
+意味: ソースの要素が、BigQuery のメタデータのビュー（`Schema.metadataNameOk`）を指し、`relation_name` が、逆引用符を除けば、3 つの部分をつないだ
+名前と同じであること。部分の中の `.` は、このときだけ受け付ける。つないだ名前が、ほかのテーブルの名前と同じになることは無いからである。
+
+例: `schema` が `raw.INFORMATION_SCHEMA`、`identifier` が `TABLES` のソース。 -/
+def metadataSourceOk (e : Json) : Bool :=
+  match relationParts "identifier" e, e.getStr? "relation_name" with
+  | some p, some r =>
+    let name := qualified p.1 p.2.1 p.2.2
+    Flowtract.Schema.metadataNameOk name && r.toList.filter (· != '`') == name.toList
+  | _, _ => false
+
 /-- The name of an entry: its relation if it has one, else its `unique_id`.
 
 意味: 要素の名前。関係を持つ（`relation_name` が文字列で、3 つの部分が決まる）なら
@@ -577,7 +591,8 @@ def configFields (k : NodeKind) : List Field :=
       why := "labels attached to the table and the job" },
     { key := "labels_from_meta", cls := .noEffect
       why := "labels attached to the table" },
-    { key := "resource_tags", cls := .noEffect
+    { key := "resource_tags", cls := .premise [.null, .obj []]
+        "Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables."
       why := "tags attached to the table" },
     { key := "reservation", cls := .noEffect
       why := "the slots the job uses; that the job can start is an outside premise of every run" },
@@ -624,8 +639,7 @@ def configFields (k : NodeKind) : List Field :=
     { key := "job_execution_timeout_seconds", cls := .premise [.null]
         "The jobs of the model end within the configured time."
       why := "a job that takes longer fails" },
-    { key := "hours_to_expiration", cls := .premise [.null]
-        "The table or view is read before the configured number of hours after its creation has passed; then BigQuery deletes it. An incremental run does not extend the time, and the run after the deletion creates the table again."
+    { key := "hours_to_expiration", cls := .premise [.null] tableExpiryPremise
       why := "the rows written by a run are unchanged until the table is deleted as a whole" },
     { key := "on_error", cls := .premise [.null]
         "Every model this one reads, directly or through others, was built successfully in the same run; with on_error a model can be run although one it depends on failed, and then reads an old table."
@@ -662,10 +676,10 @@ def configFields (k : NodeKind) : List Field :=
         why := "BigQuery has no such option for a view: the statement fails" } ]
   else if k = .materializedView then
     [ { key := "partition_by", cls := .premise [.null]
-          "The partitioning column named here is an output column of the query with the declared type, and BigQuery accepts the partitioning: a materialized view is partitioned like its base table. When the existing view has another partitioning, dbt creates it anew, and no reader uses it meanwhile."
+          "BigQuery accepts the partitioning: a materialized view is partitioned like its base table. When the existing view has another partitioning, dbt creates it anew, and no reader uses it meanwhile."
         why := "how the kept rows are laid out; what a reader sees is unchanged" },
       { key := "cluster_by", cls := .premise [.null]
-          "The clustering columns named here are output columns of the query, and BigQuery accepts the clustering. When the existing view has another clustering, dbt creates it anew, and no reader uses it meanwhile."
+          "When the existing view has another clustering, dbt creates it anew, and no reader uses it meanwhile."
         why := "how the kept rows are laid out; what a reader sees is unchanged" },
       { key := "require_partition_filter", cls := .noEffect
         why := "not sent: the model is a materialized view" },
@@ -675,16 +689,16 @@ def configFields (k : NodeKind) : List Field :=
         why := "BigQuery has no such option for a materialized view: the statement fails" } ]
   else
     [ { key := "partition_by", cls := .premise [.null]
-          "The query outputs the column named in field with exactly the declared data_type (date when none is written); otherwise every creation of the table fails. Flowtract does not compare them. No reader uses the table while the run replaces it: when an existing table has another partitioning than declared here, dbt deletes it before it creates the new one. The number of partitions is within the limits of BigQuery."
+          "No reader uses the table while the run replaces it: when an existing table has another partitioning than declared here, dbt deletes it before it creates the new one. The number of partitions is within the limits of BigQuery."
         why := "how the rows are laid out; with insert_overwrite it also decides which rows are replaced (part of the update statement)" },
       { key := "cluster_by", cls := .premise [.null]
-          "The query outputs the columns named here, with types BigQuery can cluster by; otherwise every creation of the table fails. Flowtract does not compare them. No reader uses the table while the run replaces it: when an existing table has another clustering than declared here, dbt deletes it before it creates the new one."
+          "No reader uses the table while the run replaces it: when an existing table has another clustering than declared here, dbt deletes it before it creates the new one."
         why := "how the rows are laid out; the rows are unchanged" },
       { key := "require_partition_filter", cls := .premise [.null, .bool false]
-          "Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."
+          filterPremise
         why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
-      { key := "partition_expiration_days", cls := .feature [.null]
-        why := "rows of partitions older than the limit disappear, also those the run itself writes: the table is not the result of the query" },
+      { key := "partition_expiration_days", cls := .premise [.null] partitionExpiryPremise
+        why := "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone" },
       { key := "enable_change_history", cls := .noEffect
         why := "keeps a history of changes beside the table; its rows are unchanged" } ]) ++
   (if k = .incremental then
@@ -777,7 +791,7 @@ def partitionFields : List Field :=
     { key := "time_ingestion_partitioning", cls := .feature [.null, .bool false]
       why := "the column is taken out of the table and becomes the ingestion time of its rows" },
     { key := "copy_partitions", cls := .premise [.null, .bool false]
-        "The existing table has the partitioning declared here and the columns of the query, in the same order, and every copy job of a run succeeds. dbt replaces the partitions by one copy job each: after a failure, and for a reader during the run, some partitions are the new ones and some the old ones."
+        "dbt replaces the partitions by one copy job each. The formal model has all copy jobs of a run as one replacement of these partitions. To be confirmed: the existing table has the partitioning declared here and the columns of the query, in the same order, and every copy job of a run succeeds. Not covered by the verification: a run in which a copy job fails, and what a reader sees during the run; there some partitions are the new ones and some the old ones."
       why := "partitions are replaced by one copy job each instead of one statement; how that is written as statements: DbtUpdate.jobs" } ]
 
 /-- Keys of the manifest.
@@ -1264,6 +1278,13 @@ def clusterOf (e : Json) : List String :=
   | some v => (v.strs?).getD []
   | none => []
 
+/-- dbt writes the column alone for days of a DATE, `date_trunc`, `datetime_trunc` or `timestamp_trunc` after the declared type, and
+`range_bucket` for `int64`; each takes a column of the declared type only.
+
+意味: モデルのテーブルを作る文の、`partition by` と `cluster by` が挙げる列。 -/
+def layoutOf (e : Json) : List LayoutColumn :=
+  ((partitionOf e).map fun p => (⟨p.field, [p.dataType.toUpper]⟩ : LayoutColumn)).toList ++ clusterColumns (clusterOf e)
+
 /-- The objects inside a model whose keys are classified, with their tables and places.
 
 意味: モデルの中の、規則がキーを調べるオブジェクトの一覧（キーの表、場所の名前、値）。`depends_on`、
@@ -1314,6 +1335,26 @@ def clauseProblems (e : Json) : List (String × String) :=
     (if p.dataType == "int64" || ["hour", "day", "month", "year"].contains p.granularity then [] else
       [("config.partition_by.granularity is none of hour, day, month and year", Json.quote p.granularity)])
 
+/-- 意味: `partition_expiration_days` の値のうち、数でも、数だけを書いた文字列でもないもの。dbt は値をそのまま OPTIONS の中に書くので、ほかの設定を
+書き足す文字列でありうる。ビューでは送られない。 -/
+def expiryProblems (e : Json) : List (String × String) :=
+  if kindOf e == .view then [] else
+  match (configOf e).get? "partition_expiration_days" with
+  | none | some .null | some (.num _) => []
+  | some (.str s) =>
+    if s ≠ "" && s.toList.all (fun c => c.isDigit || c == '.') then [] else [("config.partition_expiration_days is not a number", Json.quote s)]
+  | some v => [("config.partition_expiration_days is not a number", v.render)]
+
+/-- 意味: モデルに設定する期限で、どの行が消えうるか。分割は、日付か時刻の列によるもの（`partition_by` の `field` と `granularity`）だけを使う。分割か日数が
+読めなければ、どの行も消えうる。 -/
+def expiryOf (e : Json) : Schema.Expiry :=
+  match (configOf e).get? "partition_expiration_days" with
+  | none | some .null => .never
+  | some (.num d) | some (.str d) =>
+    .ofDays ((partitionOf e).bind fun p =>
+      if ["date", "timestamp", "datetime"].contains p.dataType then (Schema.PartitionUnit.ofName? p.granularity).map (p.field, ·) else none) (some d)
+  | some _ => .anyRow
+
 /-- The materialization of a materialized view also runs the hooks with `transaction: false` (`materialized_view_setup` and
 `materialized_view_teardown` of dbt-adapters), before and after the others, and sends a statement `commit;` before each group. The jobs of
 a node (`runsOf`) have no place for them.
@@ -1328,7 +1369,7 @@ def outsideHookProblems (e : Json) : List (String × String) :=
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないもの。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
-    partitionProblems e ++ listProblems e ++ clauseProblems e ++ outsideHookProblems e
+    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
 def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
@@ -1881,6 +1922,9 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
+    layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
+    filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map (·.field) else none
+    expires := if kind = .table ∨ kind = .incremental then expiryOf e else .never
     serves := servesOf e
     declaredUnsupported :=
       if supportedNodeKind kind then
@@ -2350,7 +2394,7 @@ def hookShadowsOf (m : Json) : List String :=
 /-- 意味: ソース一つについての、対応範囲の外にある理由。`names`（ノードの名前の一覧）に同じ名前があることも、理由になる。 -/
 def problemsOfSource (names : List String) (e : Json) : List (String × String) :=
   (classify sourceFields "" e ++
-    (if relationOk "identifier" e then [] else
+    (if relationOk "identifier" e || metadataSourceOk e then [] else
       [("relation_name is not `database`.`schema`.`identifier`",
         ((e.get? "relation_name").getD .null).render)]) ++
     (if names.contains (nameOf "identifier" e) then

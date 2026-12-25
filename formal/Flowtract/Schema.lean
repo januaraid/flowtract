@@ -188,6 +188,65 @@ structure Column where
   pseudo : Bool := false
   deriving DecidableEq
 
+/-- 意味: テーブルを、時刻で分割する単位。時、日、月、年。 -/
+inductive PartitionUnit where
+  | hour
+  | day
+  | month
+  | year
+  deriving DecidableEq, Repr
+
+/-- 意味: 分割の単位の名前（BigQuery の表記）。 -/
+def PartitionUnit.name : PartitionUnit → String
+  | .hour => "HOUR"
+  | .day => "DAY"
+  | .month => "MONTH"
+  | .year => "YEAR"
+
+/-- 意味: 分割の単位の名前から、単位。英字の大文字と小文字は区別しない。知らない名前は「なし」。 -/
+def PartitionUnit.ofName? (s : String) : Option PartitionUnit :=
+  [PartitionUnit.hour, .day, .month, .year].find? (·.name == s.toUpper)
+
+/-- **Which rows of a table go by age.** The time is counted from the end of the partition of the row, in UTC; when after it BigQuery deletes the
+rows is not known.
+
+意味: テーブルのどの行が、古さによって、いつとは分からない時点で消えうるか。
+
+* `never` — 消えない
+* `anyRow` — 分割か期限が分からないので、どの行も消えうる
+* `partitions` — 列 `column` の値の時刻を `unit` で区切った分割が、その終わり（UTC）から `ms` ミリ秒を過ぎると消えうる
+
+例: `day` 列の日ごとの分割で、期限が 30 日なら、`partitions "day" .day 2592000000`。 -/
+inductive Expiry where
+  | never
+  | anyRow
+  | partitions (column : String) (unit : PartitionUnit) (ms : Nat)
+  deriving DecidableEq, Repr
+
+/-- 意味: 行が古さによって消えることがあること。 -/
+def Expiry.loses (e : Expiry) : Bool := e != .never
+
+/-- A number of days written with digits and at most one point, in milliseconds, rounded down: a shorter time lets more rows go.
+
+意味: 数字だけか、小数点を 1 つ持つ数字で書かれた日数を、ミリ秒にしたもの（端数は切り捨て）。ほかの書き方と、30 文字を超えるものは「なし」。
+
+例: `30` は 2592000000。`0.5` は 43200000。`1e2` は「なし」。 -/
+def daysMs? (text : String) : Option Nat :=
+  let value (l : List Char) : Nat := l.foldl (fun n c => n * 10 + (c.toNat - 48)) 0
+  let l := text.toList
+  let whole := l.takeWhile Char.isDigit
+  if whole = [] || l.length > 30 then none
+  else match l.drop whole.length with
+    | [] => some (value whole * 86400000)
+    | '.' :: part => if part ≠ [] && part.all Char.isDigit then some (value (whole ++ part) * 86400000 / 10 ^ part.length) else none
+    | _ => none
+
+/-- 意味: 分割の列と単位、書かれた日数から、消えうる行。どちらかが分からなければ、どの行も消えうる。 -/
+def Expiry.ofDays (partition : Option (String × PartitionUnit)) (days : Option String) : Expiry :=
+  match partition, days.bind daysMs? with
+  | some (c, u), some ms => .partitions c u ms
+  | _, _ => .anyRow
+
 /-- 意味: 宣言されたテーブル 1 つ。SQL が参照するとおりの完全な名前と、列を表の順に並べたもの。
 
 例: `flowtract-fixture.raw.orders` と、その 6 つの列。 -/
@@ -196,6 +255,11 @@ structure Table where
   table : String
   /-- The columns in the order of the table. -/
   columns : List Column
+  /-- The rows the table loses by age, at a time nobody knows: it has a partition expiration, or it is a wildcard table whose tables have an
+  expiration. Every scan of the table can then lack any of these rows (`Translate.losing`).
+
+  意味: どの行が、古さによって、いつとは分からない時点で消えうるか。分割の期限があるか、ワイルドカードテーブルで、名前の合うテーブルに期限があるとき。 -/
+  expires : Expiry := .never
   deriving DecidableEq
 
 /-- How a declared column is shown when a value is printed for inspection: its name, the
@@ -206,7 +270,7 @@ instance : Repr Column where
   reprPrec c _ := repr (c.name, c.type.name, c.mode, c.params, c.collation, c.pseudo)
 
 instance : Repr Table where
-  reprPrec t _ := repr (t.table, t.columns)
+  reprPrec t _ := repr (t.table, t.columns, t.expires)
 
 /-- 意味: 名前を比べるときの形。文字の並びにして、ASCII の英字を小文字にそろえたもの
 （大文字と小文字を区別しないで比べるため）。
@@ -223,12 +287,27 @@ def Table.wildcard (t : Table) : Bool := t.table.toList.getLast? = some '*'
 例: `p.raw.events_*` は `p.raw.events_20240101` の行も表す。 -/
 def Table.covers (t : Table) (name : String) : Bool := t.wildcard && (nameKey t.table).dropLast.isPrefixOf (nameKey name)
 
-example : Table.covers ⟨"p.raw.events_*", []⟩ "p.raw.events_20240101" = true ∧ Table.covers ⟨"p.raw.events_*", []⟩ "p.raw.orders" = false := by decide +kernel
+example : Table.covers { table := "p.raw.events_*", columns := [] } "p.raw.events_20240101" = true ∧
+    Table.covers { table := "p.raw.events_*", columns := [] } "p.raw.orders" = false := by decide +kernel
 
-/-- 意味: テーブルやジョブについての情報を BigQuery が答える名前（`INFORMATION_SCHEMA` のビュー、`__TABLES__`）であること。その行は、パイプラインが
-テーブルを書くと変わる。 -/
-def Table.metadata (t : Table) : Bool :=
-  (t.table.toLower.splitOn ".").any fun p => p == "information_schema" || p == "__tables__" || p == "__tables_summary__"
+/-- 意味: テーブルやジョブについての情報を BigQuery が答える名前（`INFORMATION_SCHEMA` のビュー、`__TABLES__`、`__TABLES_SUMMARY__`）であること。`.` で
+区切った部分のどれかが `INFORMATION_SCHEMA` であるか、`__TABLES` で始まる。英字の大文字と小文字は区別しない。その行は、パイプラインがテーブルを書くと変わる。
+
+例: `p.raw.INFORMATION_SCHEMA.TABLES`、`p.raw.__TABLES__`。 -/
+def metadataName (name : String) : Bool :=
+  (name.splitOn ".").any fun p => nameKey p == "information_schema".toList || "__tables".toList.isPrefixOf (nameKey p)
+
+/-- 意味: 情報を答える名前のうち、入力として宣言できる形であること。3 つの部分から成るか、4 つの部分から成って 3 つ目が `INFORMATION_SCHEMA` である。
+
+例: `p.raw.INFORMATION_SCHEMA.TABLES`、`p.region-us.INFORMATION_SCHEMA.JOBS`、`p.raw.__TABLES__`。`INFORMATION_SCHEMA.TABLES` は、どのプロジェクトの
+ものかが決まらないので、当たらない。 -/
+def metadataNameOk (name : String) : Bool :=
+  let ps := name.splitOn "."
+  metadataName name && ps.all (· ≠ "") && !name.toList.contains '`' &&
+    (ps.length == 3 || ps.length == 4 && nameKey (ps.getD 2 "") == "information_schema".toList)
+
+#guard ["p.raw.INFORMATION_SCHEMA.TABLES", "p.region-us.information_schema.JOBS", "p.INFORMATION_SCHEMA.SCHEMATA", "p.raw.__TABLES__"].all metadataNameOk
+#guard metadataName "INFORMATION_SCHEMA.TABLES" && !metadataNameOk "INFORMATION_SCHEMA.TABLES" && !metadataName "p.raw.tables"
 
 /-! ## Well-formedness of a declaration -/
 

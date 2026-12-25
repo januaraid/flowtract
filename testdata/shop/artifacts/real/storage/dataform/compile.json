@@ -1,0 +1,228 @@
+{
+    "tables": [
+        {
+            "type": "table",
+            "target": {
+                "schema": "mart",
+                "name": "base_tables",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT table_name, creation_time\nFROM `flowtract-fixture.raw.INFORMATION_SCHEMA.TABLES`\nWHERE table_type = 'BASE TABLE'\n",
+            "disabled": false,
+            "fileName": "definitions/mart/base_tables.sqlx",
+            "actionDescriptor": {
+                "description": "The tables of the data set raw, from the metadata of BigQuery."
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "raw.INFORMATION_SCHEMA",
+                    "name": "TABLES",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "base_tables",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "TABLE"
+        },
+        {
+            "type": "incremental",
+            "target": {
+                "schema": "mart",
+                "name": "order_log",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT order_id, day\nFROM `flowtract-fixture.mart.orders_30d`\n\n",
+            "disabled": false,
+            "protected": false,
+            "fileName": "definitions/mart/order_log.sqlx",
+            "actionDescriptor": {
+                "description": "Every run appends the orders of the day of the run and of the day before."
+            },
+            "incrementalQuery": "\n\nSELECT order_id, day\nFROM `flowtract-fixture.mart.orders_30d`\nWHERE DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY) <= day\n",
+            "dependencyTargets": [
+                {
+                    "schema": "mart",
+                    "name": "orders_30d",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "order_log",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "INCREMENTAL",
+            "onSchemaChange": "IGNORE",
+            "incrementalStrategy": "INCREMENTAL_STRATEGY_UNSPECIFIED"
+        },
+        {
+            "type": "table",
+            "target": {
+                "schema": "mart",
+                "name": "orders_30d",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT order_id, amount, day\nFROM `flowtract-fixture.raw.orders`\n",
+            "disabled": false,
+            "fileName": "definitions/mart/orders_30d.sqlx",
+            "bigquery": {
+                "partitionBy": "day",
+                "partitionExpirationDays": 30
+            },
+            "actionDescriptor": {
+                "description": "The orders by day; a day is kept for 30 days."
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "raw",
+                    "name": "orders",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "orders_30d",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "TABLE"
+        },
+        {
+            "type": "table",
+            "target": {
+                "schema": "mart",
+                "name": "orders_yesterday",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT order_id, amount\nFROM `flowtract-fixture.raw.orders` FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)\n",
+            "disabled": false,
+            "fileName": "definitions/mart/orders_yesterday.sqlx",
+            "actionDescriptor": {
+                "description": "The orders as they were one day before the run."
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "raw",
+                    "name": "orders",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "orders_yesterday",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "TABLE"
+        },
+        {
+            "type": "table",
+            "target": {
+                "schema": "mart",
+                "name": "recent_order_ids",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT order_id\nFROM `flowtract-fixture.mart.orders_30d`\n",
+            "disabled": false,
+            "fileName": "definitions/mart/recent_order_ids.sqlx",
+            "actionDescriptor": {
+                "description": "The numbers of the orders that are still kept."
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "mart",
+                    "name": "orders_30d",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "recent_order_ids",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "TABLE"
+        }
+    ],
+    "projectConfig": {
+        "warehouse": "bigquery",
+        "defaultSchema": "staging",
+        "assertionSchema": "assertions",
+        "defaultDatabase": "flowtract-fixture",
+        "defaultLocation": "US"
+    },
+    "graphErrors": {},
+    "declarations": [
+        {
+            "target": {
+                "schema": "raw",
+                "name": "orders",
+                "database": "flowtract-fixture"
+            },
+            "fileName": "definitions/sources/orders.sqlx",
+            "canonicalTarget": {
+                "schema": "raw",
+                "name": "orders",
+                "database": "flowtract-fixture"
+            }
+        },
+        {
+            "target": {
+                "schema": "raw.INFORMATION_SCHEMA",
+                "name": "TABLES",
+                "database": "flowtract-fixture"
+            },
+            "fileName": "definitions/sources/tables.sqlx",
+            "canonicalTarget": {
+                "schema": "raw.INFORMATION_SCHEMA",
+                "name": "TABLES",
+                "database": "flowtract-fixture"
+            }
+        }
+    ],
+    "dataformCoreVersion": "3.2.1",
+    "targets": [
+        {
+            "schema": "mart",
+            "name": "base_tables",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "order_log",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "orders_30d",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "orders_yesterday",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "recent_order_ids",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "raw",
+            "name": "orders",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "raw.INFORMATION_SCHEMA",
+            "name": "TABLES",
+            "database": "flowtract-fixture"
+        }
+    ],
+    "jitData": {}
+}
+

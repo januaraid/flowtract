@@ -34,6 +34,7 @@ reading_noun fnTypedJsonArray : "値を並べた JSON の配列（JSON_ARRAY）"
 reading_noun fnTypedJsonObject : "名前と値から作る JSON のオブジェクト（JSON_OBJECT）" := TypedKind.jsonObject
 reading_noun fnTypedFormat : "書式による文字列（FORMAT）" := TypedKind.format
 reading_noun fnTypedTypeName : "型の名前（TYPEOF）" := TypedKind.typeName
+reading_phrase fnTypedRaiseAs (t : SqlType) : "{t}の場所に書かれた、必ずエラーになる関数（ERROR）" := TypedKind.raiseAs t
 reading_phrase fnTypedCastTo (t : SqlType) : "書式を指定した{t}への変換" := TypedKind.castTo t
 reading_noun fnTypedDate : "文字列や日付から作る日付（DATE）" := TypedKind.date
 reading_noun fnTypedJsonSet : "場所の値を置き換えた JSON（JSON_SET）" := TypedKind.jsonSet
@@ -42,5 +43,6 @@ reading_noun fnTypedJsonArrayInsert : "配列の途中に値を入れた JSON（
 reading_noun fnTypedContains : "値の中に文字列が現れるかどうか（CONTAINS_SUBSTR）" := TypedKind.contains
 reading_phrase fnTypedGroups (t : SqlType) : "正規表現の括弧ごとの一致を並べた{t}（REGEXP_EXTRACT_GROUPS）" := TypedKind.groups t
 reading_phrase fnTypedCastNested (t : SqlType) : "一部の値だけを定めた変換を欄に含む{t}への変換" := TypedKind.castNested t
+reading_phrase fnTypedCastInner (t : SqlType) : "失敗を NULL にする、{t}への変換（SAFE_CAST）" := TypedKind.castInner t
 
 end Flowtract.Words

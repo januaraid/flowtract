@@ -309,6 +309,66 @@ theorem case_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (s :
       (has_el (List.mem_map_of_mem (f := fun s => el .li [code (J.s s "table"), .text ("　" ++ caseWord s)]) h) (.here _ rfl)),
     has_el (.head _) (has_el (.head _) (has_text _)), has_el (.tail _ (.head _)) (has_text _)⟩
 
+/-- 題名: 反例の表示は、実行の前にテーブルが在るかどうかと、全件更新かどうかの 4 つの場合を、違う言葉で示す
+
+変数:
+* `t` — 内容を保つテーブル
+* `u` — もう 1 つの、内容を保つテーブル
+* `p` — 実行の前にテーブルが在るか
+* `q` — もう 1 つの場合で、実行の前にテーブルが在るか
+* `a` — 全件更新か
+* `b` — もう 1 つの場合で、全件更新か -/
+theorem cases_differ (t u : String) (p q a b : Bool) :
+    let record (t : String) (p a : Bool) : Json :=
+      .obj [("table", .str t), ("beforeTheRun", .str (if p then "present" else "absent")), ("fullRefresh", .bool a)]
+    caseWord (record t p a) = caseWord (record u q b) → p = q ∧ a = b := by
+  have h : ∀ (t : String) (p a : Bool), caseWord (.obj [("table", .str t), ("beforeTheRun", .str (if p then "present" else "absent")), ("fullRefresh", .bool a)]) =
+      caseWord (.obj [("beforeTheRun", .str (if p then "present" else "absent")), ("fullRefresh", .bool a)]) := by
+    intro t p a; cases p <;> cases a <;> rfl
+  intro record he
+  rw [show caseWord (record t p a) = _ from h t p a, show caseWord (record u q b) = _ from h u q b] at he
+  revert he; revert p q a b; decide +kernel
+
+/-- 題名: 命題が実行の時点を名指しすることを検証結果が記録していれば、命題の本体は、その文を述べている
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この命題の名前
+* `condition` — 命題の属する条件の文
+* `sr` — 検証結果
+* `q` — 検証結果の、命題ごとの項目 -/
+theorem moment_said (c : Ctx) (k : String) (condition : Node) (sr q : Json) (hq : q ∈ J.l (resOf sr) "propositions") (hm : J.has q "momentOfRun" = true) :
+    Has (c.propResult k condition sr (J.s q "id")) (jaInline sr (J.s q "momentOfRun")) := by
+  unfold Ctx.propResult; dsimp only
+  refine has_el (List.mem_flatMap.mpr ⟨q, List.mem_filter.mpr ⟨List.mem_append_left _ hq, by simp⟩, List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ (by simp only [hm, when, ite_true]; exact .head _)))⟩) ?_
+  exact has_el (.head _) (.here _ (by unfold jaInline; split <;> rfl))
+
+/-- 題名: 正常実行の結果のところの、開いた「この結果が成功を保証しない文」に、読み飛ばしたどの文も、ノードとともにある
+
+意味: 見出しには、閉じているときにも、文の数がある。
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この命題の名前
+* `condition` — 命題の属する条件の文
+* `sr` — 検証結果
+* `p` — 検証結果が挙げる、読み飛ばした文 -/
+theorem passed_said (c : Ctx) (k : String) (condition : Node) (sr p : Json) (hn : J.some? (J.get (resOf sr) "normalExecution") = true)
+    (hp : p ∈ J.l (J.get (resOf sr) "normalExecution") "passedOver") (ho : c.isOpen (k ++ "/passed") = true) :
+    Has (c.propResult k condition sr (J.s (J.get (resOf sr) "normalExecution") "id")) (jaInline sr (J.s p "text")) ∧
+      Says (c.propResult k condition sr (J.s (J.get (resOf sr) "normalExecution") "id")) (J.s p "table") := by
+  have hne : (J.l (J.get (resOf sr) "normalExecution") "passedOver").isEmpty = false := by simp [List.ne_nil_of_mem hp]
+  have hv : ∀ y, Has (el .li [code (J.s p "table"), ": ", jaInline sr (J.s p "text")]) y →
+      Has (c.propResult k condition sr (J.s (J.get (resOf sr) "normalExecution") "id")) y := by
+    intro y hy
+    unfold Ctx.propResult; dsimp only
+    refine has_el (List.mem_flatMap.mpr ⟨J.get (resOf sr) "normalExecution", List.mem_filter.mpr ⟨List.mem_append_right _ (by simp [hn]), by simp⟩,
+      List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (by simp only [hne, when, Bool.not_false, ite_true]; exact .head _)))⟩) ?_
+    unfold Ctx.fold
+    exact block_body ho (.head _) (has_el (List.mem_map_of_mem hp) hy)
+  exact ⟨hv _ (has_el (.tail _ (.tail _ (.head _))) (.here _ (by unfold jaInline; split <;> rfl))), hv _ (has_el (.head _) (has_el (.head _) (has_text _)))⟩
+
 /-- 題名: 反例の表示は、実行をまたいで内容を保つテーブルの行に、実行の前の内容であることを添える
 
 変数:
@@ -383,25 +443,79 @@ theorem use_said (c : Ctx) (k : String) (q : PropOf) (i : Nat) (name : String) (
   refine List.mem_append_left _ (List.mem_append_right _ ?_)
   simp only [hu, hn, hw, beq_self_eq_true, Bool.and_self, ite_true]; exact .head _
 
-/-- 題名: 現在の対象についての結果が使われていないと記録した前提は、外部で確認する前提とは別の、使用されなかった前提の表にある
+theorem row_there (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPresent c.P.targetStatus[J.s sr "target"]? = true) (hm : p ∈ rowed sr) :
+    c.outsideRow sr p ∈ c.premiseRows.1 := by
+  refine List.mem_flatMap.mpr ⟨sr, List.mem_filter.mpr ⟨h, hp⟩, ?_⟩
+  have ho : ∀ f : String → Bool, f (J.s p "kind") = true → c.outsideRow sr p ∈ ((rowed sr).filter fun p => f (J.s p "kind")).map (c.outsideRow sr) :=
+    fun f hf => List.mem_map_of_mem (List.mem_filter.mpr ⟨hm, hf⟩)
+  cases h1 : J.s p "kind" == "contract" with
+  | true => iterate 5 refine List.mem_append_left _ ?_
+            exact ho (· == "contract") h1
+  | false =>
+    cases h2 : J.s p "kind" == "inputSchema" with
+    | true => iterate 4 refine List.mem_append_left _ ?_
+              exact List.mem_append_right _ (ho (· == "inputSchema") h2)
+    | false => exact List.mem_append_left _ (List.mem_append_right _ (ho (fun k => !(k == "contract" || k == "inputSchema")) (by simp only [h1, h2]; rfl)))
+
+theorem placed_there (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPresent c.P.targetStatus[J.s sr "target"]? = true)
+    (hs : c.placed sr p = true) : ∃ r ∈ c.premiseRows.1, r.origin = J.s p "origin" ∧ J.s p "origin" ≠ "author" := by
+  unfold Ctx.placed at hs
+  obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp hs
+  obtain ⟨q, hq, he⟩ := List.any_eq_true.mp hb
+  exact ⟨_, row_there c sr q h hp hq, by simpa using he, fun e => by simp [e] at ha⟩
+
+/-- 題名: 現在の対象についての結果が、外部で確認するか、使われたかどうかを確定できないと記録した前提は、どの出どころのものも、外部で確認する前提の表に行がある
+
+意味: その前提そのものの行か、同じ出どころの外部の前提の行である。画面が知らない出どころの前提も、落とさない。
+
+変数:
+* `c` — ページを作る内容
+* `sr` — 現在の対象についての検証結果
+* `p` — 検証結果が挙げる前提 -/
+theorem stated_there (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPresent c.P.targetStatus[J.s sr "target"]? = true)
+    (hm : p ∈ J.l (J.get (resOf sr) "assumptions") "needingOutsideConfirmation" ∨ p ∈ J.l (J.get (resOf sr) "assumptions") "undetermined") :
+    (∃ r ∈ c.premiseRows.1, r.origin = J.s p "origin" ∧ J.s p "origin" ≠ "author") ∨
+      ∃ r ∈ c.premiseRows.1, r.places = placesOf c.P p ∧ c.premiseTitle (textOf p) ∈ r.what ∧
+        ∀ t ∈ saidOf p, el .div [jaInline sr t] "meta" ∈ r.what := by
+  cases hs : c.placed sr p with
+  | true => exact .inl (placed_there c sr p h hp hs)
+  | false =>
+    have hr : sr ∈ presentResults c.P := List.mem_filter.mpr ⟨h, hp⟩
+    refine .inr ?_
+    have hw : ∀ note, (c.statedRow sr note p).places = placesOf c.P p ∧ c.premiseTitle (textOf p) ∈ (c.statedRow sr note p).what ∧
+        ∀ t ∈ saidOf p, el .div [jaInline sr t] "meta" ∈ (c.statedRow sr note p).what :=
+      fun _ => ⟨rfl, .head _, fun t ht => List.mem_append_right _ (List.mem_map_of_mem (f := fun t => el .div [jaInline sr t] "meta") ht)⟩
+    rcases hm with hm | hm
+    · refine ⟨c.statedRow sr "" p, List.mem_flatMap.mpr ⟨sr, hr, ?_⟩, hw _⟩
+      iterate 3 refine List.mem_append_left _ ?_
+      exact List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.mpr ⟨hm, by simp [hs]⟩))
+    · refine ⟨c.statedRow sr "証明に使われたかどうかを確定できない" p, List.mem_flatMap.mpr ⟨sr, hr, ?_⟩, hw _⟩
+      iterate 2 refine List.mem_append_left _ ?_
+      exact List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.mpr ⟨hm, by simp [hs]⟩))
+
+/-- 題名: 現在の対象についての結果が使われていないと記録した前提は、その出どころの行が外部で確認する前提の表にある場合を除いて、使用されなかった前提の表にある
 
 変数:
 * `c` — ページを作る内容
 * `sr` — 現在の対象についての検証結果
 * `p` — 使われていないと記録された前提 -/
 theorem unused_apart (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPresent c.P.targetStatus[J.s sr "target"]? = true)
-    (hu : p ∈ J.l (J.get (resOf sr) "assumptions") "unusedInThisRun") (hs : authored p = true) :
-    (∃ r ∈ c.premiseRows.2, r.places = placesOf c.P p ∧ r.what = [c.premiseTitle (textOf p)]) ∧ Has c.projectPage (premiseTable c.premiseRows.2) := by
-  have hm : ∃ r ∈ c.premiseRows.2, r.places = placesOf c.P p ∧ r.what = [c.premiseTitle (textOf p)] := by
-    unfold Ctx.premiseRows; dsimp only
-    exact ⟨_, List.mem_flatMap.mpr ⟨sr, List.mem_filter.mpr ⟨h, hp⟩, List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.mpr ⟨hu, hs⟩))⟩, rfl, rfl⟩
-  refine ⟨hm, ?_⟩
-  obtain ⟨r, hr, _⟩ := hm
-  unfold Ctx.projectPage; dsimp only
-  refine has_el (k := premiseTable c.premiseRows.2) ?_ (.here _ rfl)
-  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
-  have : c.premiseRows.2.isEmpty = false := by simp [List.ne_nil_of_mem hr]
-  simp [when, this]
+    (hu : p ∈ J.l (J.get (resOf sr) "assumptions") "unusedInThisRun") :
+    (∃ r ∈ c.premiseRows.1, r.origin = J.s p "origin" ∧ J.s p "origin" ≠ "author") ∨
+      (∃ r ∈ c.premiseRows.2, r.places = placesOf c.P p ∧ c.premiseTitle (textOf p) ∈ r.what) ∧ Has c.projectPage (premiseTable c.premiseRows.2) := by
+  cases hs : c.placed sr p with
+  | true => exact .inl (placed_there c sr p h hp hs)
+  | false =>
+    have hm : ∃ r ∈ c.premiseRows.2, r.places = placesOf c.P p ∧ c.premiseTitle (textOf p) ∈ r.what := by
+      exact ⟨c.statedRow sr "" p, List.mem_flatMap.mpr ⟨sr, List.mem_filter.mpr ⟨h, hp⟩, List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.mpr ⟨hu, by simp [hs]⟩))⟩,
+        rfl, .head _⟩
+    refine .inr ⟨hm, ?_⟩
+    obtain ⟨r, hr, _⟩ := hm
+    unfold Ctx.projectPage; dsimp only
+    refine has_el (k := premiseTable c.premiseRows.2) ?_ (.here _ rfl)
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
+    have : c.premiseRows.2.isEmpty = false := by simp [List.ne_nil_of_mem hr]
+    simp [when, this]
 
 /-- 題名: 前提の出どころの 6 つ（要件の作成者、入力テーブルのスキーマの宣言、SQL から決まる既にあるテーブルの列、実行環境の容量、実行の時点、外部の処理の契約）は、違う言葉で示す
 
@@ -411,34 +525,162 @@ theorem unused_apart (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPr
 theorem origins_differ (a b : PremiseOrigin) (h : originWord (Verify.originName a) = originWord (Verify.originName b)) : a = b := by
   cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
 
-/-- 題名: 現在の対象についての結果が頼る外部の処理の契約、入力テーブルのスキーマ、実行環境の容量、実行の時点は、どれも、外部で確認する前提の表に、その出どころの行がある
+/-- 題名: 現在の対象についての結果が挙げる外部の前提は、どの種類でも、形式モデル全体の条件としてまとめるもの以外は、外部で確認する前提の表に 1 件ずつ行がある
+
+意味: 種類についての仮定は、まとめる種類でないことだけである。画面が知らない種類の前提にも行がある。まとめる種類の前提がページに在ることは、`environment_there` が述べる。
 
 変数:
 * `c` — ページを作る内容
 * `sr` — 現在の対象についての検証結果
 * `p` — 検証結果が挙げる、外部の前提 -/
 theorem premise_there (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPresent c.P.targetStatus[J.s sr "target"]? = true)
-    (hm : p ∈ J.l (resOf sr) "outsidePremises") :
-    ((J.s p "kind" = "contract" → c.contractRow sr p ∈ c.premiseRows.1) ∧ (J.s p "kind" = "inputSchema" → c.schemaRow sr p ∈ c.premiseRows.1) ∧
-      (J.s p "kind" = "executionEnvironment" → capacityRow sr p ∈ c.premiseRows.1) ∧ (J.s p "kind" = "currentTime" → clockRow sr p ∈ c.premiseRows.1)) ∧
-      ∀ r ∈ c.premiseRows.1, Has c.projectPage (premiseTable c.premiseRows.1) := by
-  have hr : sr ∈ presentResults c.P := List.mem_filter.mpr ⟨h, hp⟩
-  have ho : ∀ k, J.s p "kind" = k → p ∈ (J.l (resOf sr) "outsidePremises").filter fun p => J.s p "kind" == k :=
-    fun k hk => List.mem_filter.mpr ⟨hm, by simp [hk]⟩
-  refine ⟨⟨fun hk => ?_, fun hk => ?_, fun hk => ?_, fun hk => ?_⟩, fun r hr => ?_⟩
-  · refine List.mem_flatMap.mpr ⟨sr, hr, ?_⟩
-    iterate 5 refine List.mem_append_left _ ?_
-    exact List.mem_map_of_mem (ho _ hk)
-  · refine List.mem_flatMap.mpr ⟨sr, hr, ?_⟩
-    iterate 4 refine List.mem_append_left _ ?_
-    exact List.mem_append_right _ (List.mem_map_of_mem (ho _ hk))
-  · exact List.mem_flatMap.mpr ⟨sr, hr, List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem (ho _ hk)))⟩
-  · exact List.mem_flatMap.mpr ⟨sr, hr, List.mem_append_right _ (List.mem_map_of_mem (ho _ hk))⟩
-  · unfold Ctx.projectPage; dsimp only
+    (hm : p ∈ J.l (resOf sr) "outsidePremises") (hk : Verify.ModelConditions.general p = false) :
+    c.outsideRow sr p ∈ c.premiseRows.1 :=
+  row_there c sr p h hp (List.mem_filter.mpr ⟨hm, by simp [hk]⟩)
+
+/-- 題名: 外部で確認する前提の表のどの行も、確認内容と前提の出どころと、関わるテーブルやノードの名前を、概要のページに示している
+
+意味: 関わるものの名前が 1 つも記録されていない前提も、行として示す。
+
+変数:
+* `c` — ページを作る内容
+* `r` — 前提の表の行 -/
+theorem row_drawn (c : Ctx) (r : PremiseRow) (hr : r ∈ c.premiseRows.1) :
+    (∃ n, Has c.projectPage n ∧ Has n (el .td r.what "" [.rowspan r.drawn.length]) ∧ Says n (originWord r.origin)) ∧
+      ∀ x ∈ r.places, Says c.projectPage x.1 := by
+  have ht : Has c.projectPage (premiseTable c.premiseRows.1) := by
+    unfold Ctx.projectPage; dsimp only
     refine has_el (k := premiseTable c.premiseRows.1) ?_ (.here _ rfl)
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))))
     have : c.premiseRows.1.isEmpty = false := by simp [List.ne_nil_of_mem hr]
     simp [when, this]
+  have hl : ∀ (x : String × H) (i : Nat), r.drawn[i]? = some x → Has c.projectPage
+      (el .tr ([el .td [if x.1 == "特定できない" then x.1 else code x.1], el .td x.2] ++ when (i == 0) [el .td r.what "" [.rowspan r.drawn.length],
+        el .td [originWord r.origin] "meta" [.rowspan r.drawn.length]])) := by
+    intro x i hx
+    refine ht.trans ?_
+    unfold premiseTable table'
+    refine has_el (.head _) (has_el (.tail _ (List.mem_flatMap.mpr ⟨r, hr, List.mem_map.mpr ⟨(x, i), List.mem_zipIdx_iff_getElem?.mpr hx, rfl⟩⟩)) ?_)
+    exact .here _ rfl
+  constructor
+  · have hd : ∃ x, r.drawn[0]? = some x := by
+      unfold PremiseRow.drawn; split
+      · exact ⟨_, rfl⟩
+      · rename_i he
+        cases hx : r.places with
+        | nil => simp [hx] at he
+        | cons x xs => exact ⟨x, rfl⟩
+    obtain ⟨x, hx⟩ := hd
+    refine ⟨_, hl x 0 hx, has_el (.tail _ (.tail _ (.head _))) (.here _ rfl), has_el (.tail _ (.tail _ (.tail _ (.head _)))) (has_el (.head _) (has_text _))⟩
+  · intro x hx
+    have he : r.places.isEmpty = false := by simp [List.ne_nil_of_mem hx]
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp (show x ∈ r.drawn by unfold PremiseRow.drawn; simp only [he, Bool.false_eq_true, ite_false]; exact hx)
+    refine (hl x i hi).trans (has_el (.head _) (has_el (.head _) ?_))
+    split
+    · exact has_text _
+    · exact has_el (.head _) (has_text _)
+
+/-- 題名: 画面が形を持たない種類の前提の行には、前提の文、記録された種類、記録されたどのテーブルとノードもある
+
+変数:
+* `c` — ページを作る内容
+* `sr` — 検証結果
+* `p` — 検証結果が挙げる、外部の前提 -/
+theorem unknown_kind_said (c : Ctx) (sr p : Json) (hk : J.s p "kind" ∉ ["", "contract", "inputSchema", "existingSchema", "executionEnvironment", "currentTime"]) :
+    jaInline sr (textOf p) ∈ (c.outsideRow sr p).what ∧ (∃ n ∈ (c.outsideRow sr p).what, Says n ("この画面が知らない種類の前提: " ++ J.s p "kind")) ∧
+      ∀ t, t ≠ "" → t ∈ J.strs (J.get p "tables") ++ J.s p "table" :: J.strs (J.get p "nodes") ++ [J.s p "node"] → t ∈ (c.outsideRow sr p).places.map (·.1) := by
+  simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hk
+  have hr : c.outsideRow sr p = otherRow sr p := by unfold Ctx.outsideRow; split <;> simp_all
+  rw [hr]; unfold otherRow; dsimp only
+  refine ⟨.head _, ⟨_, .tail _ (.head _), has_el (.head _) ?_⟩, fun t h1 h2 => ?_⟩
+  · simp only [hk.1, ite_false]; exact has_text _
+  · exact List.mem_map.mpr ⟨_, List.mem_map_of_mem (List.mem_eraseDups.mpr (List.mem_filter.mpr ⟨h2, by simpa using h1⟩)), rfl⟩
+
+/-- 題名: 成果物の読み取りが確認を求めることは、どれも、その対象の名前と文のある行として、外部で確認する前提の表にある
+
+意味: マクロ、設定、ツールの版、ほかの処理が行を入れる入力テーブルなど、種類を問わない。同じ文は 1 行にまとめ、対象をすべて並べる。
+
+変数:
+* `c` — ページを作る内容
+* `sr` — 現在の対象についての検証結果
+* `w` — 検証結果に記録された、読み取りの警告 -/
+theorem reading_there (c : Ctx) (sr w : Json) (h : sr ∈ c.P.results) (hp : isPresent c.P.targetStatus[J.s sr "target"]? = true)
+    (hw : w ∈ J.l (resOf sr) "warnings") :
+    ∃ r ∈ c.premiseRows.1, r.what = [jaInline sr (J.s w "confirm")] ∧ (J.s w "subject" ≠ "" → J.s w "subject" ∈ r.places.map (·.1)) := by
+  refine ⟨_, List.mem_flatMap.mpr ⟨sr, List.mem_filter.mpr ⟨h, hp⟩, List.mem_append_right _
+    (List.mem_map_of_mem (List.mem_eraseDups.mpr (List.mem_map_of_mem (f := (J.s · "confirm")) hw)))⟩, rfl, fun hs => ?_⟩
+  exact List.mem_map.mpr ⟨_, List.mem_map_of_mem (List.mem_filter.mpr ⟨hw, by simp⟩), by simp [hs]⟩
+
+theorem in_commas {xs : List H} {x : H} {n : Node} (hx : x ∈ xs) (hn : n ∈ x) (b : String) : n ∈ commas xs b := by
+  cases hx with
+  | head => exact List.mem_append_left _ hn
+  | tail _ h => exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨x, h, .tail _ hn⟩)
+
+theorem environment_item (r p : Json) (hm : p ∈ J.l r "outsidePremises") (hk : Verify.ModelConditions.general p = true)
+    (s : String) (hs : p.get? "text" = some (.str s)) :
+    ∃ m ∈ J.list (Verify.ModelConditions.json r), .str s ∈ J.l m "sources" ∧
+      ∀ t ∈ Verify.ModelConditions.tablesIn p, t ∈ J.strs (J.get m "tables") := by
+  have he : (⟨(p.getStr? "kind").getD "", s, Verify.ModelConditions.tablesIn p⟩ : Verify.ModelConditions.Entry) ∈ Verify.ModelConditions.entriesIn r := by
+    have hm : p ∈ ((r.get? "outsidePremises").bind Json.items?).getD [] := by
+      unfold J.l J.get at hm
+      cases h : r.get? "outsidePremises" with
+      | none => simp [h, J.list] at hm
+      | some x => cases x <;> simp_all [J.list, Json.items?]
+    exact List.mem_filterMap.mpr ⟨p, hm, by simp [hk, Json.getStr?, hs, Json.str?]⟩
+  obtain ⟨i, hi, -, h1, h2⟩ := (Verify.ModelConditions.itemsOf_covers _).1 _ he
+  refine ⟨_, List.mem_map_of_mem hi, List.mem_map_of_mem (f := Json.str) h1, fun t ht => ?_⟩
+  exact List.mem_map.mpr ⟨.str t, List.mem_map_of_mem (f := Json.str) (h2 t ht), rfl⟩
+
+/-- 題名: 形式モデル全体の条件としてまとめる外部の前提は、どれも、概要の、開いた「実行環境について確認すること」に、文とテーブルが残っている
+
+意味: まとめた項目の名前は、閉じているときにも見出しにある。ここで仮定するのは、カタログの項目 `modelConditions` が、その検証結果から作られたことである。
+
+変数:
+* `c` — ページを作る内容
+* `name` — 検証対象の名前
+* `title` — 検証対象の題名
+* `ts` — 検証対象の状況の記録
+* `p` — 検証結果が挙げる、外部の前提
+* `s` — 前提の文 -/
+theorem environment_there (c : Ctx) (name title : String) (h : (name, title) ∈ (J.l c.P.cat "targets").map fun t => (J.s t "name", J.s t "title"))
+    (hr : J.some? (resultFor c.P name) = true) (ts : Json) (ht : c.P.targetStatus[name]? = some ts) (hp : isPresent (some ts) = true)
+    (hc : J.get ts "modelConditions" = Verify.ModelConditions.json (resOf (resultFor c.P name)))
+    (p : Json) (hm : p ∈ J.l (resOf (resultFor c.P name)) "outsidePremises") (hk : Verify.ModelConditions.general p = true)
+    (s : String) (hs : p.get? "text" = some (.str s))
+    (ho : c.kept ("f:" ++ ("model|" ++ name)) = true) (hx : c.isOpen ("model|" ++ name ++ "/texts") = true) :
+    Has c.projectPage (jaInline (resultFor c.P name) s) ∧ ∀ t ∈ Verify.ModelConditions.tablesIn p, Says c.projectPage t := by
+  have hcon : c.P.targetStatus.contains name = true := by rw [HashMap.contains_eq_isSome_getElem?, ht]; rfl
+  have hd : c.P.targetStatus.getD name .null = ts := by rw [HashMap.getD_eq_getD_getElem?, ht]; rfl
+  obtain ⟨m, hmi, hmt, hmx⟩ := environment_item _ p hm hk s hs
+  rw [← hc] at hmi
+  have hne : (J.l ts "modelConditions").isEmpty = false := List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem (a := m) hmi)
+  have hv : ∀ n ∈ c.modelView ("model|" ++ name) ts (resultFor c.P name), ∀ x, Has n x → Has c.projectPage x := by
+    intro n hn x hx
+    unfold Ctx.projectPage; dsimp only
+    refine has_el (k := c.targetBlock name title c.premiseRows.1) ?_ ?_
+    · iterate 7 refine List.mem_append_left _ ?_
+      refine List.mem_append_right _ (List.mem_map.mpr ⟨(name, title), List.mem_filter.mpr ⟨List.mem_append_left _ h, ?_⟩, rfl⟩)
+      change (J.some? (resultFor c.P name) && c.P.targetStatus.contains name) = true; rw [hr, hcon]; rfl
+    · unfold Ctx.targetBlock; dsimp only; rw [hd]
+      simp only [hp, hne, Bool.not_true, Bool.false_eq_true, ite_false, Bool.and_false, Bool.false_and]
+      refine has_el (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (.head _)))) ?_
+      unfold dl
+      refine has_el (k := el .dd _) (List.mem_flatMap.mpr ⟨_, List.mem_append_right _ (.head _), .tail _ (.head _)⟩) ?_
+      refine has_el (.head _) (has_el (List.mem_append_right _ (by simp only [when, Bool.not_false, ite_true]; exact .head _)) ?_)
+      refine has_el (.head _) ?_
+      unfold Ctx.kfold
+      exact block_body ho hn hx
+  constructor
+  · refine hv _ (.tail _ (.head _)) _ ?_
+    unfold Ctx.fold
+    refine block_body hx (k := el .ul _ "tb") (.head _) (has_el (List.mem_map.mpr ⟨s, List.mem_flatMap.mpr ⟨m, hmi, List.mem_map.mpr ⟨.str s, hmt, rfl⟩⟩, rfl⟩) ?_)
+    exact has_el (.head _) (.here _ (by unfold jaInline; split <;> rfl))
+  · intro t ht'
+    have htt := hmx t ht'
+    refine hv _ (.head _) _ (has_el (List.mem_map_of_mem hmi) (has_el (k := el .div ("対象: " :: commas ((J.strs (J.get m "tables")).map fun t => [code t])) "meta") (List.mem_append_left _ (List.mem_append_right _ ?_)) ?_))
+    · have : (J.strs (J.get m "tables")).isEmpty = false := by simp [List.ne_nil_of_mem htt]
+      simp only [when, this, Bool.not_false, ite_true]; exact .head _
+    · exact has_el (.tail _ (in_commas (List.mem_map_of_mem (f := fun t => [code t]) htt) (.head _) _)) (has_el (.head _) (has_text _))
 
 /-- 題名: 外部の処理の契約に頼る結果について、最初の結論が、契約を添えない「すべての条件を証明済み」になることは無い
 
@@ -454,11 +696,6 @@ theorem never_unconditional (h : Verify.Status.Headline) (cs : List String) (hc 
     simp [Verify.Status.Headline.textWith, hc, Verify.Status.Headline.textJa] at this
   case abnormal k => cases k <;> simp [Verify.Status.Headline.textWith, Verify.Status.Headline.textJa, Verify.Status.RunKind.headlineJa]
   all_goals simp [Verify.Status.Headline.textWith, Verify.Status.Headline.textJa]
-
-theorem in_commas {xs : List H} {x : H} {n : Node} (hx : x ∈ xs) (hn : n ∈ x) (b : String) : n ∈ commas xs b := by
-  cases hx with
-  | head => exact List.mem_append_left _ hn
-  | tail _ h => exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨x, h, .tail _ hn⟩)
 
 /-- 題名: 外部の処理の契約に頼り、証明済みの命題か証明済みの正常実行がある結果を示す要件のページは、契約のもとでの保証であることを、契約の名前とともに述べている
 
@@ -552,8 +789,8 @@ theorem unproved_why (c : Ctx) (k name : String) (q : PropOf) (d p e t : Json) (
       rcases he with he | ⟨h, rfl⟩
       · exact List.mem_append_left _ he
       · exact List.mem_append_right _ (by simp [h])
-    refine has_el (List.mem_flatMap.mpr ⟨e, List.mem_filter.mpr ⟨hm, by simp [hi]⟩, List.mem_append_left _
-      (by simp only [hne, when, Bool.not_false, ite_true]; exact .head _)⟩) ?_
+    refine has_el (List.mem_flatMap.mpr ⟨e, List.mem_filter.mpr ⟨hm, by simp [hi]⟩, List.mem_append_left _ (List.mem_append_right _
+      (by simp only [hne, when, Bool.not_false, ite_true]; exact .head _))⟩) ?_
     exact has_el (.tail _ (.head _)) (has_el (List.mem_map_of_mem ht) (has_el (.head _) (.here _ (by unfold jaInline; split <;> rfl))))
   unfold Ctx.propBlock
   simp only [hd, hr, hg, wait, bind, Except.bind, pure, Except.pure, hq, hp]

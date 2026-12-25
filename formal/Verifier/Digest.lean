@@ -6,9 +6,10 @@ import Verifier.Kernel
 
 `Flowtract.SemanticsDigest` defines what is hashed: the closure of a list of root
 declarations in an extracted environment (`closure`), serialized (`Closure.serialize`).
-`Verifier.Closure` reads the environment into the extraction and applies those definitions as they
-are, with SHA-256 as the hash. Reading the environment and SHA-256 are program code and a
-trust boundary.
+`Verifier.Closure` reads the environment into the extraction and computes the digest with functions
+that are proved equal to those definitions (`Tables.digest_eq`, `serialize_eq`; together
+`Tables.digest_same`), with SHA-256 as the hash. Reading the environment and SHA-256 are program code
+and a trust boundary.
 
 **What is read.** Only the declarations the roots reach are read (`gather`): a root, then
 every declaration its type and body name, and so on. A declaration of the Lean
@@ -27,7 +28,9 @@ is compiled in (`tool_semantics%`, elaborated when this file is compiled) and is
 of the executable. It is not typed by hand, and it changes with every change of a
 declaration the roots reach, because this file is compiled again when the formal package
 changes. What remains trusted: that the executable was built from that environment by the
-unmodified build.
+unmodified build. When Lake compiles this file, SHA-256 runs as native code (the library `Sha256` of
+`lakefile.toml`, made from the same source as the code in the executable); everything else is interpreted.
+Where Lake does not load that library (`lake env lean`), SHA-256 is interpreted too: slower, the same value.
 -/
 
 open Lean Meta

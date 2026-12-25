@@ -73,3 +73,13 @@ moreLinkArgs = ["-lLake_shared", "-lInit_shared", "-lleanshared_2", "-lleanshare
 [[lean_exe]]
 name = "flowtract-viewer"
 root = "ViewerMain"
+
+# SHA-256 alone, also as a native library. Two modules compute digests while they are compiled
+# (Verifier.Digest, Verifier.Library), and Lean interprets what no native library holds; nearly all
+# their time was SHA-256. Lake loads this library when it compiles a module that imports the function; the
+# programs above link the module like any other. Of several libraries that match a module the last one
+# owns it: this one stays at the end.
+[[lean_lib]]
+name = "Sha256"
+roots = ["Generator.Sha256"]
+precompileLibrary = true

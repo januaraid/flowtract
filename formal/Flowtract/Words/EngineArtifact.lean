@@ -77,7 +77,7 @@ reading_noun dataformOtherSections : "ノートブックなど、そのほかの
 reading_phrase dataformTargetName (x : Adapter.Json) : "対象の記述{x}が表す名前（読めなければ値なし）" := Adapter.Dataform.targetName x
 reading_phrase rawNodeWithReasons (reasons : List (String × String)) (n : Adapter.RawNode) : "{n}に、対応範囲外の理由{reasons}を加えたもの" := Adapter.RawNode.withReasons reasons n
 reading_phrase rawNodeRuns (n : Adapter.RawNode) : "{n}の、実行の種類ごとに送るジョブ" := n.runs
-reading_phrase rawNodeLayout (n : Adapter.RawNode) : "{n}のテーブルを作る文の、分割とクラスタ化の句が挙げる列の名前の一覧" := n.layout
+reading_phrase rawNodeLayout (n : Adapter.RawNode) : "{n}のテーブルを作る文の、分割とクラスタ化の句が挙げる列の一覧" := n.layout
 reading_phrase runsCreate (r : Adapter.Runs) : "{r}のうち、作成の実行のジョブの一覧" := r.create
 reading_phrase runsRefresh (r : Adapter.Runs) : "{r}のうち、全件更新の実行のジョブの一覧" := r.refresh
 reading_phrase runsIncremental (r : Adapter.Runs) : "{r}のうち、増分更新の実行のジョブの一覧" := r.incremental

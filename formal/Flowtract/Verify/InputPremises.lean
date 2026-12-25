@@ -47,11 +47,11 @@ theorem inputsUnchanged_listed (i : Input) (r : Report) (hb : buildsTables i.tra
 * `i` — 検証の実行への入力。例: `ML.PREDICT` を呼ぶパイプラインの検証
 * `r` — 検証の報告の内容。例: その検証の報告 -/
 theorem declared_listed (i : Input) (r : Report) : ∃ l, itemsJson i r .outsidePremises = .arr l ∧
-    (∀ c ∈ i.translation.contracts, (PrintedPremise.contract i.contractsTerm c).toJson ∈ l) ∧
+    (∀ c ∈ i.translation.contracts, (PrintedPremise.contract i.contractsTerm i.translation.reader c).toJson ∈ l) ∧
     (∀ p ∈ i.translation.premises, (PrintedPremise.environment p.1 p.2).toJson ∈ l) ∧
     (i.translation.clockNodes ≠ [] → (PrintedPremise.clock i.translation.clockNodes).toJson ∈ l) ∧
     ∀ p ∈ i.translation.statementPremises, (PrintedPremise.statementSuccess p.1 p.2).toJson ∈ l := by
-  refine ⟨_, rfl, fun c hc => List.mem_map.2 ⟨.premise (.contract i.contractsTerm c), ?_, rfl⟩,
+  refine ⟨_, rfl, fun c hc => List.mem_map.2 ⟨.premise (.contract i.contractsTerm i.translation.reader c), ?_, rfl⟩,
     fun p hp => List.mem_map.2 ⟨.premise (.environment p.1 p.2), ?_, rfl⟩,
     fun hc => List.mem_map.2 ⟨.premise (.clock i.translation.clockNodes), ?_, rfl⟩,
     fun p hp => List.mem_map.2 ⟨.premise (.statementSuccess p.1 p.2), ?_, rfl⟩⟩
@@ -62,5 +62,16 @@ theorem declared_listed (i : Input) (r : Report) : ∃ l, itemsJson i r .outside
     exact ⟨_, .inl (.inl (.inr (List.mem_append_right _ (by simp [hc])))), rfl⟩
   · simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
     exact ⟨_, .inr ⟨p, hp, rfl⟩, rfl⟩
+
+/-- 題名: 検証の報告は、正常実行の結果のところに、読み飛ばした文を、ノードとともにすべて挙げる
+
+**The result of normal execution names every statement whose success it does not cover.**
+
+変数:
+* `i` — 検証の実行への入力。例: テーブルの作成の後に `GRANT` を送るパイプラインの検証
+* `row` — 正常実行の結果 -/
+theorem passed_beside_run (i : Input) (row : ObligationRow) : ∃ l, (normalExecutionJson i row).get? "passedOver" = some (.arr l) ∧
+    ∀ p ∈ i.translation.statementPremises, GoogleSql.Tree.isPassed p.2 = true → passedJson p ∈ l :=
+  ⟨(passedStatements i).map passedJson, rfl, fun _ hp h => List.mem_map_of_mem (List.mem_filter.2 ⟨hp, h⟩)⟩
 
 end Flowtract.Verify

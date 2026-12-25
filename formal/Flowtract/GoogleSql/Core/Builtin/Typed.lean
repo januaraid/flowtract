@@ -19,6 +19,9 @@ names of fields that need no escape and are all different; and the names `TYPEOF
 for every group of the pattern, so they are here too (page "String functions"). The page searches texts "normalized and case folded with NFKC"; the
 value is known where both texts are ASCII. An error for a pattern RE2 refuses is not among the errors of a run: the pattern is a literal, and the
 analyzer has read it already, or it could not have named the fields.
+
+`ERROR` has the type its place asks for (page "Debugging functions": the return type is inferred from the context): in `IFNULL(name, ERROR('…'))` it is a STRING.
+It never gives a value, so nothing is claimed of one.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -86,9 +89,10 @@ theorem typesCode_inj : ∀ {a b : List SqlType}, typesCode a = typesCode b → 
     rw [typesCode_inj h1]
 
 /-- 意味: 引数の型によって結果の変わる関数の種類。`castTo` は、書式を指定した、型 `target` への変換で、引数は、値、書式、あればタイムゾーン。
-`castNested` は、STRUCT から STRUCT への変換のうち、値の一部だけを定めた変換が、欄の中にあるもの。
+`castNested` は、STRUCT から STRUCT への変換のうち、値の一部だけを定めた変換が、欄の中にあるもの。`castInner` は、失敗しうる変換が中にある、STRUCT か配列の
+SAFE_CAST。
 `contains` は、値か、その中の欄や要素の文字列の中を探す `CONTAINS_SUBSTR`。`groups` は、正規表現の括弧ごとの一致を並べた STRUCT（型 `target`）を返す
-`REGEXP_EXTRACT_GROUPS`。 -/
+`REGEXP_EXTRACT_GROUPS`。`raiseAs` は、INT64 のほかの型 `target` の場所に書かれた `ERROR`。 -/
 inductive TypedKind where
   | toJson
   | toJsonString
@@ -104,6 +108,8 @@ inductive TypedKind where
   | castNested (target : SqlType)
   | contains
   | groups (target : SqlType)
+  | castInner (target : SqlType)
+  | raiseAs (target : SqlType)
   deriving DecidableEq, Repr
 
 /-- 意味: 関数の種類と、引数の型の並び。 -/
@@ -231,6 +237,47 @@ def knownNested (ts : List SqlType) (t : SqlType) : List Value → Option (Excep
   | [some d] => (ts.head?.bind (partCast · t)).bind fun c => (c.run d).bind give
   | _ => none
 
+/-! ### SAFE_CAST of a STRUCT or an ARRAY
+
+"SAFE_CAST replaces runtime errors with NULLs" (page "Conversion functions"). For a STRUCT of which one field cannot be cast the page does not say
+whether the field or the whole becomes NULL. The source of GoogleSQL gives a NULL as a whole (`cast.cc`, `CastFunction::Eval`), BigQuery was seen to
+give NULL for the field only. Both are permitted, at every level. -/
+
+/-- 意味: STRUCT でも配列でもない型どうしの SAFE_CAST で、結果が分かっていれば、その結果（失敗する変換では NULL）。分かっていなければ「なし」。 -/
+def leafSafe (a t : SqlType) (d : Datum) : Option Value :=
+  match CastFn.all.find? fun f => decide (f.source = a ∧ f.target = t) with
+  | some f => some (((f.conv d).toOption).join)
+  | none => match CastFact.all.find? fun f => !f.isParse && decide (f.source = a ∧ f.target = t) with
+    | some f => (f.known [some d]).map fun r => r.toOption.join
+    | none => none
+
+mutual
+/-- 意味: 型 `a` の値 `d` の、型 `t` への SAFE_CAST の結果として、`v` を許すこと。変換できると分かっている値では、その結果だけを許す。STRUCT に、そうでない欄が
+あれば、全体の NULL と、欄ごとに変換した STRUCT とを許す。分からない変換の結果は、どの値も許す。 -/
+def safeAllows : SqlType → SqlType → Datum → Value → Bool
+  | .struct fs, .struct gs, d, v => match (partCast (.struct fs) (.struct gs)).bind (·.run d) with
+    | some w => decide (v = w)
+    | none => match d, v with
+      | _, none => true
+      | .struct xs, some (.struct ys) => safeFields fs gs xs ys
+      | _, _ => false
+  | a, t, d, v => match (partCast a t).bind (·.run d) with
+    | some w => decide (v = w)
+    | none => match leafSafe a t d with
+      | some w => decide (v = w)
+      | none => true
+def safeFields : List (String × SqlType) → List (String × SqlType) → List Value → List Value → Bool
+  | [], [], [], [] => true
+  | _ :: fs, _ :: gs, none :: xs, y :: ys => y.isNone && safeFields fs gs xs ys
+  | (_, a) :: fs, (_, t) :: gs, some d :: xs, y :: ys => safeAllows a t d y && safeFields fs gs xs ys
+  | _, _, _, _ => false
+end
+
+/-- 意味: SAFE_CAST の、NULL でない引数と結果が、`safeAllows` に合うこと。 -/
+def innerFact (ts : List SqlType) (t : SqlType) : List Value → Datum → Bool
+  | [some x], d => ts.head?.any fun a => safeAllows a t x (some d)
+  | _, _ => true
+
 /-- A text that is a number is read, one that is not leaves the whole open; a cast without a meaning stays without one. -/
 example : let c := partCast (.struct [("x", .int64), ("y", .string)]) (.struct [("a", .float64), ("b", .int64)]);
     (c.bind (·.run (.struct [none, some (.str "5")]))) = some (some (.struct [none, some (.int 5)])) ∧
@@ -293,7 +340,7 @@ end
 /-- 意味: `CONTAINS_SUBSTR` の、分かっている値。NULL の中を探せば NULL。ASCII の文字だけの文字列の中で、空でない、ASCII の文字だけの文字列を探せば、大文字と小文字を
 区別せずに続いて現れるかどうか。 -/
 def knownContains : List Value → Option (Except Err Value)
-  | [none, _] => give none
+  | [none, some _] => give none
   | [some (.str s), some (.str p)] =>
     if p ≠ "" ∧ TextFact.isAscii s.toList ∧ TextFact.isAscii p.toList then
       give (some (.bool (Txt.isPart (p.toList.map Char.toLower) (s.toList.map Char.toLower)))) else none
@@ -332,14 +379,14 @@ def groupCount : SqlType → Nat
 
 /-- 意味: 関数の種類ごとに、引数の型の並びの形が正しいこと。名前と値を並べる関数では、1 つおきに STRING。ほかの正しさは、解析器が確かめている。 -/
 def wellFormed : TypedKind → List SqlType → Bool
-  | .toJson, [_] | .toJson, [_, .bool] | .toJsonString, [_] | .toJsonString, [_, .bool] | .typeName, [_] => true
+  | .toJson, [_] | .toJson, [_, .bool] | .toJsonString, [_] | .toJsonString, [_, .bool] | .typeName, [_] | .raiseAs _, [.string] => true
   | .castTo _, [_, .string] | .castTo _, [_, .string, .string] => true
   | .jsonArray, _ | .date, [.string] | .date, [.date] => true
   | .format, .string :: _ => true
   | .jsonObject, [.array .string, .array _] => true
   | .jsonObject, ts => pairsOf ts
   | .jsonSet, .json :: ts | .jsonArrayAppend, .json :: ts | .jsonArrayInsert, .json :: ts => changesOf ts
-  | .castNested t, [a] => (partCast a t).isSome
+  | .castNested t, [a] | .castInner t, [a] => (partCast a t).isSome
   | .contains, [_, .string] => true
   | .groups t, [.string, .string] => groupsOf .string t
   | .groups t, [.bytes, .bytes] => groupsOf .bytes t
@@ -357,7 +404,7 @@ where
 def result : TypedKind → SqlType
   | .toJson | .jsonArray | .jsonObject | .jsonSet | .jsonArrayAppend | .jsonArrayInsert => .json
   | .toJsonString | .format | .typeName => .string
-  | .castTo t | .castNested t | .groups t => t
+  | .castTo t | .castNested t | .groups t | .castInner t | .raiseAs t => t
   | .date => .date
   | .contains => .bool
 
@@ -365,39 +412,64 @@ def result : TypedKind → SqlType
 def entry (f : TypedFact) : Entry :=
   let base (text : String) := Entry.table text (if wellFormed f.kind f.types then [f.types] else []) (result f.kind) (result f.kind)
   let wide := f.types.any (SqlType.risky true)
+  -- whether the types alone leave room for a value that is nested too deeply; without a JSON in them they do not
+  let nests (extra : Nat) := decide (valueDepth < extra + typeLevels f.types)
   match f.kind with
   | .toJson => .sure { base "TO_JSON" with
-      strict := false, fails := fun vs => f.types.any (SqlType.risky false) || JsonFact.wideFails wide vs } fun
+      nonNull := true, strict := false, fails := fun vs => f.types.any (SqlType.risky false) || JsonFact.wideFails wide vs || (nests 0 && JsonFact.valueDeep vs),
+      fact := JsonFact.shallow (fun _ => none) JsonFact.firstNesting } fun
       | [_, none] => give none
       | _ => none
-  | .toJsonString => .sure { base "TO_JSON_STRING" with strict := false, total := true } (knownText f.types)
-  | .jsonArray => .sure { base "JSON_ARRAY" with strict := false, fails := fun _ => wide } fun _ => none
-  | .jsonObject => .sure { base "JSON_OBJECT" with strict := false, fails := fun vs => wide || JsonFact.objectFails vs } fun _ => none
-  | .format => .sure { base "FORMAT" with strict := false, fails := formatFails f.types } (knownFormat f.types)
-  | .typeName => .sure { base "TYPEOF" with strict := false, total := true } fun _ => match f.types with
+  -- The source limits the text to 1 MiB by default (json_format_helpers.h) and lets an engine choose another limit; BigQuery was seen to
+  -- give 2,000,007 characters, so that limit is not the one of BigQuery. The documents have no JSON form for GEOGRAPHY.
+  | .toJsonString => .sure { base "TO_JSON_STRING" with nonNull := true, strict := false, total := !f.types.any (SqlType.risky false) } (knownText f.types)
+  | .jsonArray => .sure { base "JSON_ARRAY" with
+      nonNull := true, strict := false, fails := fun vs => wide || (nests 1 && tooDeep 1 vs),
+      fact := JsonFact.shallow (fun _ => none) fun vs => nestings vs + 1 } fun _ => none
+  | .jsonObject => .sure { base "JSON_OBJECT" with
+      nonNull := true, strict := false, fails := fun vs => wide || JsonFact.objectFails vs || (nests 1 && tooDeep 1 vs),
+      fact := JsonFact.shallow (fun _ => none) fun vs => nestings vs + 1 } fun _ => none
+  | .format => .sure { base "FORMAT" with nonNull := true, strict := false, fails := formatFails f.types } (knownFormat f.types)
+  | .typeName => .sure { base "TYPEOF" with nonNull := true, strict := false, total := true } fun _ => match f.types with
       | [t] => if t.hasStruct then none else give (some (.str t.text))
       | _ => none
   | .castTo t => .sure { base ("CAST(… AS " ++ t.text ++ " FORMAT …)") with
-      strict := false, fails := CastFormat.fails (f.types.headD t) t } (knownCast (f.types.headD t) t)
-  | .castNested t => .sure { base ("CAST(… AS " ++ t.text ++ ")") with fails := fun _ => !nestedSure f.types t } (knownNested f.types t)
-  | .jsonSet => .sure { base "JSON_SET" with strict := false, fails := fun vs => wide || JsonFact.changeFails false vs } fun _ => none
-  | .jsonArrayAppend => .sure { base "JSON_ARRAY_APPEND" with strict := false, fails := fun vs => wide || JsonFact.changeFails true vs } fun _ => none
-  | .jsonArrayInsert => .sure { base "JSON_ARRAY_INSERT" with strict := false, fails := fun vs => wide || JsonFact.changeFails true vs } fun _ => none
-  | .date => .sure { base "DATE" with fails := fun _ => f.types != [.date] } knownDate
+      nonNull := true, strict := false, fails := fun vs => CastFormat.fails (f.types.headD t) t vs && Entry.outside (knownCast (f.types.headD t) t) vs }
+      (knownCast (f.types.headD t) t)
+  | .castNested t => .sure { base ("CAST(… AS " ++ t.text ++ ")") with strict := true, nonNull := true, fails := fun vs => !nestedSure f.types t && Entry.outside (knownNested f.types t) vs } (knownNested f.types t)
+  | .castInner t => .sure { base ("SAFE_CAST(… AS " ++ t.text ++ ")") with
+      strict := true, total := true, nonNull := false, fact := innerFact f.types t } (knownNested f.types t)
+  | .jsonSet => .sure { base "JSON_SET" with
+      nonNull := true, strict := false, fails := fun vs => wide || JsonFact.changeFails false vs || JsonFact.changeDeep false vs,
+      fact := JsonFact.shallow (fun _ => none) (JsonFact.changedNesting false) } fun _ => none
+  | .jsonArrayAppend => .sure { base "JSON_ARRAY_APPEND" with
+      nonNull := true, strict := false, fails := fun vs => wide || JsonFact.changeFails true vs || JsonFact.changeDeep true vs,
+      fact := JsonFact.shallow (fun _ => none) (JsonFact.changedNesting true) } fun _ => none
+  | .jsonArrayInsert => .sure { base "JSON_ARRAY_INSERT" with
+      nonNull := true, strict := false, fails := fun vs => wide || JsonFact.changeFails true vs || JsonFact.changeDeep true vs,
+      fact := JsonFact.shallow (fun _ => none) (JsonFact.changedNesting true) } fun _ => none
+  | .date => .sure { base "DATE" with strict := true, nonNull := true, fails := fun vs => f.types != [.date] && Entry.outside knownDate vs } knownDate
   | .contains => .sure { base "CONTAINS_SUBSTR" with
       strict := false, nonNull := !f.types.head?.any (fun t => t.hasStruct || t == .json || t matches .array _),
       fails := fun vs => !f.types.head?.any searchable || decide (vs[1]? = some none), fact := containsFact, sample := fun _ => .bool true } knownContains
+  | .raiseAs t => .sure { base ("ERROR, as a value of type " ++ t.text) with nonNull := true, strict := false } fun _ => some (.error .argument)
   | .groups t => .sure { base "REGEXP_EXTRACT_GROUPS" with
       strict := false, nonNull := false, fails := fun vs => decide (vs[1]? = some none), fact := groupsFact } (knownGroups (groupCount t))
 
-/-- 意味: 結果が引数だけで決まり、いつ実行しても同じであること。タイムゾーンを指定した型の変換と、欄にタイムゾーンの名前を含む文字列がありうる STRUCT の変換は、
-タイムゾーンの規則が変わりうるので、そうでない。 -/
-def lasting (f : TypedFact) (vs : List Value) : Bool :=
+/-- `DATE` of a text is not in the documentation; a text that is more than a date can name a time zone. A text that is a date has its value anyway (`knownDate`).
+
+意味: 結果が、引数のほかに依るもの。STRUCT の変換では、文字列の欄がタイムゾーンの名前を含みうる。SAFE_CAST では、欄が変換できないときに、どこが NULL に
+なるかを、文書が述べていない。書式を指定した変換は `CastFormat.rests` による。値の中に FLOAT64 があれば、それを書いた文字列は、BigQuery の版に依る。 -/
+def rests (f : TypedFact) : RestsOn :=
   match f.kind with
-  | .castTo _ => decide (vs.length ≤ 2)
-  | .castNested _ => false
-  | .toJson | .toJsonString | .jsonArray | .jsonObject | .format | .typeName | .date | .jsonSet | .jsonArrayAppend | .jsonArrayInsert | .contains
-  | .groups _ => true
+  | .castTo t => CastFormat.rests t
+  | .castNested _ => .always [.zoneRules, .defaultZone, .engine]
+  | .castInner _ => .always [.zoneRules, .defaultZone, .engine, .unknown]
+  | .date => if f.types = [.date] then [] else .always [.zoneRules, .defaultZone]
+  | .typeName | .contains | .groups _ | .raiseAs _ => []
+  | .format => .when (Datum.anyHolds (·.isFloat)) [.engine] ++ .when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]
+  | .toJson | .toJsonString | .jsonArray | .jsonObject | .jsonSet | .jsonArrayAppend | .jsonArrayInsert =>
+    .when (Datum.anyHolds (·.isFloat)) [.engine]
 
 theorem entry_ok (f : TypedFact) : f.entry.Ok := by
   obtain ⟨k, ts⟩ := f
@@ -405,7 +477,13 @@ theorem entry_ok (f : TypedFact) : f.entry.Ok := by
   case contains =>
     refine Entry.table_ok (.inl rfl) fun vs => ⟨?_, by cases vs with | nil => rfl | cons v _ => cases v <;> rfl⟩
     unfold byFirst; split <;> trivial
+  case castInner => exact Entry.table_ok_of (.inl rfl) nofun
   case groups => exact Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, groupsFact_empty vs _⟩
+  case toJson | jsonArray | jsonObject | jsonSet | jsonArrayAppend | jsonArrayInsert =>
+    refine Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, JsonFact.shallow_of_le ?_⟩
+    simp only [Entry.table, byFirst, result]
+    have := JsonFact.nesting_null
+    split <;> simp only [SqlType.someValue] <;> omega
   all_goals exact Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, rfl⟩
 
 -- The examples of the documentation, and the finite trial of a case where a group takes no part.
@@ -431,6 +509,8 @@ def kindCode : TypedKind → List Nat
   | .castNested t => 11 :: t.code
   | .contains => [12]
   | .groups t => 13 :: t.code
+  | .castInner t => 14 :: t.code
+  | .raiseAs t => 15 :: t.code
 
 theorem code_inj {f g : TypedFact} (h : kindCode f.kind ++ typesCode f.types = kindCode g.kind ++ typesCode g.types) : f = g := by
   obtain ⟨a, ts⟩ := f
@@ -457,12 +537,14 @@ def kindCtor : TypedKind → Ctor
   | .castNested t => .mk "castNested" [.type t]
   | .contains => .mk "contains" []
   | .groups t => .mk "groups" [.type t]
+  | .castInner t => .mk "castInner" [.type t]
+  | .raiseAs t => .mk "raiseAs" [.type t]
 
 end TypedFact
 
 instance : Partly TypedFact where
   entry := TypedFact.entry
-  lasting := TypedFact.lasting
+  rests := TypedFact.rests
   code f := TypedFact.kindCode f.kind ++ typesCode f.types
   ctor f := .mk "mk" [TypedFact.kindCtor f.kind, .types f.types]
   -- one for every list of types; there is no list of them

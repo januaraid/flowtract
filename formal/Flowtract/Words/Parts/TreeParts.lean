@@ -109,8 +109,8 @@ reading_phrase keysReadAnalytic (h : Tree.Head) (s : Tree.Scan) (gs : List Tree.
 
 /-! ## GoogleSql/Tree/Names -/
 
-reading_phrase namesCastFn (a t : SqlType) : "値のモデルの型{a}から型{t}への変換を計算する関数（定めていなければ値なし）"
-  note "表に無い INT64 からの変換は、解析器が ERROR の呼び出しをその型の場所に置くためにだけ書く。その変換は、NULL でない値が来ればエラーになる。" := Tree.castFn a t
+reading_phrase namesCastFn (a t : SqlType) (s : Bool) : "値のモデルの型{a}から型{t}への変換を計算する関数（SAFE_CAST かどうか：{s}、定めていなければ値なし）"
+  note "表に無い INT64 からの変換は、解析器が ERROR の呼び出しをその型の場所に置くためにだけ書く。その変換は、NULL でない値が来ればエラーになる。" := Tree.castFn a t s
 reading_phrase namesCastOps : "文字列を数として読む関数の表（PARSE_NUMERIC、PARSE_BIGNUMERIC）" := Tree.castOps
 reading_phrase namesJsonOps : "JSON の関数の表" := Tree.jsonOps
 reading_phrase namesRoundHalfAway : "ちょうど中間の値を 0 から遠い側へ丸める方式の番号" note "ROUND の 3 番目の引数の ROUND_HALF_AWAY_FROM_ZERO。" := Tree.roundHalfAway

@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Read
+import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Items
 
 /-!
@@ -24,7 +25,8 @@ A call stays as it is, and is then refused as an unknown function, if it is writ
 scans carry lists of column numbers of their own.
 
 The documents do not say in which order arguments and body are evaluated, or how often an argument is; the form above permits
-an error of an argument that the body does not need.
+an error of an argument that the body does not need. That an argument has one value in the whole body, also where it is `RAND()`, is trusted and
+stated in the trust statements (`Translate.trustStatements`).
 
 This file also has the functions that replace parts of an answer; `Script.Read` uses them for variables.
 -/
@@ -115,16 +117,6 @@ end
 /-- A scan inside an expression: the rows of a subquery, which has its own reads of variables. -/
 def isScan (m : Msg) : Bool := m.type == "googlesql.AnyResolvedScanProto"
 
-/-- The type of an expression, as the answer writes it. -/
-def typeOf : Nat → Msg → Option Msg
-  | 0, _ => none
-  | fuel + 1, m =>
-    if m.type = "googlesql.ResolvedExprProto" then oneMsg m "type"
-    else match oneMsg m "parent", m with
-      | some p, _ => typeOf fuel p
-      | none, .mk _ [(_, [.msg x])] => typeOf fuel x
-      | none, _ => none
-
 /-- 意味: 走査を、答えと同じ形で書いたもの。 -/
 def scanMsg (arm type : String) (cols : List Val) (fs : List (String × List Val)) : Msg :=
   .mk "googlesql.AnyResolvedScanProto" [(arm, [.msg (.mk type
@@ -160,9 +152,6 @@ structure ScopeFun where
   params : List (String × Ty)
   type : Ty
   body : Msg
-
-/-- The group of these functions in the catalog. It is part of the name in the answer, so no other function has such a name. -/
-def scriptGroup : String := "FlowtractScript"
 
 /-- 意味: ジョブの後にも残る関数の、名前の 3 つの部分。一時的な関数では「なし」。例: `p.d.f` では `p`、`d`、`f`。 -/
 def lastingParts? (name : String) : Option (String × String × String) := if ':' ∈ name.toList then none else GoogleSql.Analyzer.nameParts? name

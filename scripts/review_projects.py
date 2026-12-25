@@ -328,9 +328,6 @@ def contracted(cat, sr):
             x["contracts"] = [called]
     for g in cat["status"]["goals"]:
         g["breakdown"]["underContracts"] = g["breakdown"]["proved"]
-    # the generator puts each of these premises under the condition of the model it belongs to
-    for name, q in (("外部の処理の契約", contract), ("実行環境の容量", capacity)):
-        target["modelConditions"].append({"name": name, "textJa": ARTIFICIAL, "known": True, "tables": [], "candidates": [], "sources": [q["text"]]})
     target["headlineJa"] = ARTIFICIAL + target["headlineJa"]
     # the counterexample of the result: answers it assumes, and that it rests on early evaluation
     found = next(e["counterexample"]["content"] for q in res["propositions"] + [res["normalExecution"]] for e in q["evidence"] if e.get("counterexample") and e["counterexample"].get("content"))

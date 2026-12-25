@@ -169,12 +169,12 @@ reading_phrase sxSettled (M : Tree.Meaning) (x : Tree.Ctx) (t : Tree.Target) : "
 
 /-! ## Script.Moved — statements over tables with other names -/
 
-reading_phrase sxStmtRename (f : String → String) (s : Tree.Stmt) : "問い合わせ文{s}が読むテーブルの名前を、{f}で付け替えたもの" := Tree.Stmt.rename f s
+reading_phrase sxStmtRename (f : Tree.Swap) (s : Tree.Stmt) : "問い合わせ文{s}の、テーブルを読む走査を、{f}で置き換えたもの" := Tree.Stmt.rename f s
 reading_phrase sxSameTables (p : String → Bool) (f : String → String) (T U : Tree.Tables) :
     "条件{p}に合うどの名前のテーブルも、{T}での内容が、名前を{f}で付け替えた{U}での内容と同じである" := Tree.SameTables p f T U
-reading_phrase sxClauseRename (f : String → String) (c : Tree.Clause) : "MERGE の句{c}の式が読むテーブルの名前を、{f}で付け替えたもの" := Tree.Clause.rename f c
+reading_phrase sxClauseRename (f : Tree.Swap) (c : Tree.Clause) : "MERGE の句{c}の式の、テーブルを読む走査を、{f}で置き換えたもの" := Tree.Clause.rename f c
 reading_phrase sxTargetRename (f : String → String) (t : Tree.Target) : "{t}の、テーブルの名前だけを、{f}で付け替えたもの" := Tree.Target.rename f t
-reading_phrase sxDmlRename (f : String → String) (d : Tree.Dml) : "行を変える文{d}の式と走査が読むテーブルの名前を、{f}で付け替えたもの" := Tree.Dml.rename f d
+reading_phrase sxDmlRename (f : Tree.Swap) (d : Tree.Dml) : "行を変える文{d}の式と走査の、テーブルを読む走査を、{f}で置き換えたもの" := Tree.Dml.rename f d
 
 /-! ## Script.Nodes — the nodes of a script -/
 
