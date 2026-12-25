@@ -404,8 +404,6 @@ theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
   replace h := (withReasons_ok.1 h).2
   split at h
   · cases h
-  split at h
-  · cases h
   · split at h
     · cases h
     · split at h
@@ -417,6 +415,8 @@ theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
           obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
           obtain ⟨os, -, h6⟩ := bind_ok.1 h4
           dsimp only at h6
+          split at h6
+          · cases h6
           have e : y.2 = z.2 := by
             cases h7 : s.rewritten z.2 it.hides os.2 os.1 z.1 with
             | false => rw [h7] at h6; cases h6
@@ -483,8 +483,6 @@ theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {
   replace h := (withReasons_ok.1 h).2
   split at h
   · cases h
-  split at h
-  · cases h
   · split at h
     · cases h
     · split at h
@@ -496,6 +494,8 @@ theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {
           obtain ⟨⟨os, x⟩, h3, h4⟩ := bind_ok.1 h1
           obtain ⟨_, -, h6⟩ := bind_ok.1 h4
           dsimp only at h6
+          split at h6
+          · cases h6
           split at h6
           · cases h6
           split at h6
@@ -562,8 +562,8 @@ theorem item_unread {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
   exact h2 (List.mem_append_right _ (List.mem_cons_self ..))
 
 /-- What a statement without an answer of its own asks to confirm is said. -/
-theorem item_note {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} {n : String} (h : it.read env s m = .ok r)
-    (hk : it.kind = .noted n) : n ∈ r.2.notes := by
+theorem item_note {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} {n : String} {ps : List String} (h : it.read env s m = .ok r)
+    (hk : it.kind = .noted n ps) : n ∈ r.2.notes := by
   obtain ⟨x, h1, -, h2⟩ := item_steps h
   unfold Script.Item.steps at h1
   simp only [hk] at h1

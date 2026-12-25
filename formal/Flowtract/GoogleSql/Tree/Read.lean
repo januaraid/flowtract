@@ -46,11 +46,13 @@ inductive CallKind where
 
 * `call` — この呼ばれ方の、この名前とシグネチャの関数に、意味か契約があるか。
 * `type` — この型の値を扱えるか。
+* `outside` — この名前とシグネチャの、表関数でない関数の呼び出しに、契約が答えるか。
 * `spelling` — この名前と番号の、宣言した外部の関数とモデルの、文での名前。
 * `claims` — 答えの中の呼び出しについて、契約が黙って述べることになる事を、外部で確認する前提の文にしたもの。読み取りには使わない。 -/
 structure Env where
   call : CallKind → String → Sig → List ReadRefusal
   type : Ty → Bool
+  outside : String → Sig → Bool
   spelling : Spellings := {}
   claims : Msg → List String := fun _ => []
 

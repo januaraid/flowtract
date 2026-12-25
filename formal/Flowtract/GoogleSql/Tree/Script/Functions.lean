@@ -223,8 +223,6 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
     · cases h
     split at h
     · cases h
-    split at h
-    · cases h
     obtain ⟨y, h1, h2⟩ := bind_ok.1 h
     split at h2
     · cases h2
@@ -233,6 +231,8 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
     obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
     obtain ⟨os, -, h6⟩ := bind_ok.1 h4
     dsimp only at h6
+    split at h6
+    · cases h6
     have e : y.2 = z.2 := by
       repeat (split at h6; · cases h6)
       cases h6; rfl

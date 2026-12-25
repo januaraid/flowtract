@@ -36,7 +36,7 @@ theorem literals_ev : ∀ {fs : List (String × Ty)} {ls : List Lit} {vs : List 
     exact .cons (.lit hv) (literals_ev (Nat.succ.inj hl) hw)
 
 /-- The one row behind the one value of a query. -/
-theorem one_value {q : Stmt} {n : String} {c : Col} {v : Value} (hq : q.output = [(n, c)]) (h : Stmt.Ev M T q (.ok [[v]])) :
+theorem one_row_value {q : Stmt} {n : String} {c : Col} {v : Value} (hq : q.output = [(n, c)]) (h : Stmt.Ev M T q (.ok [[v]])) :
     ∃ a, Scan.Ev M (.mk T []) .empty q.scan (.ok [a]) ∧ a c.id = some v := by
   cases h with
   | rows hs hv hp =>
@@ -151,7 +151,7 @@ theorem fields_permits {s : Scope} {q p : Stmt} (h : s.fieldsQuery q = .ok p) (h
         rintro as j err ⟨l, hl, b, hb, hx⟩
         exact .err (.projectErr hl (.err hb (by rw [List.map_snd_zip (by simp)]; exact hx)))
       split at h
-      · rename_i as _ hf
+      · rename_i as hf
         cases h
         have low : ∀ {err}, Scan.Ev M (.mk T []) .empty i (.error err) → Stmt.Ev M T ⟨(as.zipIdx.map fun (a, k) => (⟨c.id + 1 + k, "$query", "field", a.type⟩ : Col)).map fun x => (x.name, x),
             .project ⟨as.zipIdx.map fun (a, k) => (⟨c.id + 1 + k, "$query", "field", a.type⟩ : Col), false, []⟩
@@ -177,7 +177,7 @@ theorem fields_permits {s : Scope} {q p : Stmt} (h : s.fieldsQuery q = .ok p) (h
           · cases hf
         have value : ∀ {v}, Stmt.Ev M T q (.ok [[v]]) → ∃ b vs, Scan.Ev M (.mk T []) .empty i (.ok [b]) ∧ v = some (.struct vs) ∧ Exprs.Ev M (.mk T []) .empty b as (.ok vs) := by
           intro v hv
-          obtain ⟨a, h1, h2⟩ := one_value hout hv
+          obtain ⟨a, h1, h2⟩ := one_row_value hout hv
           rw [hscan] at h1
           obtain ⟨b, h3, h4⟩ := one_computed h1 h2
           obtain ⟨vs, h5, h6⟩ := fields.1 v h4
@@ -193,13 +193,13 @@ theorem fields_permits {s : Scope} {q p : Stmt} (h : s.fieldsQuery q = .ok p) (h
       · rename_i fs _ _ _
         cases h
         refine ⟨fun vs hl hv => ?_, fun hv => ?_, fun err he => ?_⟩
-        · obtain ⟨a, h1, h2⟩ := one_value hout hv
+        · obtain ⟨a, h1, h2⟩ := one_row_value hout hv
           simp only [List.length_map, List.length_zipIdx] at hl
           refine columns_ev (by simp) (ids c _) (fun k hk => ht (k.name, k) (List.mem_map.2 ⟨k, hk, rfl⟩)) h1 (exprs_get (by simp [hl]) fun k e v hk hw => ?_) (by simp [hl])
           simp only [List.getElem?_map, List.getElem?_zipIdx, Option.map_map, Option.map_eq_some_iff, Function.comp] at hk
           obtain ⟨f, _, rfl⟩ := hk
           exact .getField (.col h2) (by simpa using hw)
-        · obtain ⟨a, h1, h2⟩ := one_value hout hv
+        · obtain ⟨a, h1, h2⟩ := one_row_value hout hv
           refine columns_ev (by simp) (ids c _) (fun k hk => ht (k.name, k) (List.mem_map.2 ⟨k, hk, rfl⟩)) h1 (exprs_get (by simp) fun k e v hk hw => ?_) (by simp)
           simp only [List.getElem?_map, List.getElem?_zipIdx, Option.map_map, Option.map_eq_some_iff, Function.comp] at hk hw
           obtain ⟨f, _, rfl⟩ := hk
@@ -384,10 +384,13 @@ theorem layered_permits {cs : List (Col × Expr)} {g : Head} (hn : (cs.map (·.1
   refine ⟨fun vs h => ?_, fun e hr h => ?_⟩
   · obtain ⟨a, h1, h2⟩ := layers_ok (us := []) (.singleRow (h := g)) rfl ht' hn' h
     exact ⟨a, h1, by simpa [Function.comp_def] using h2⟩
-  · cases h with
-    | err hm he =>
-      obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hm
-      exact layers_fail (us := []) (.singleRow (h := g)) rfl ht' hn' hr ⟨c, hc, he⟩
+  · have one : ∀ {es : List Expr} {e : Err}, Exprs.Ev M x o .empty es (.error e) → ∃ a ∈ es, Expr.Ev M x o .empty a (.error e) := by
+      intro es e h
+      cases h with
+      | err hm he => exact ⟨_, hm, he⟩
+    obtain ⟨_, hm, he⟩ := one h
+    obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hm
+    exact layers_fail (us := []) (.singleRow (h := g)) rfl ht' hn' hr ⟨c, hc, he⟩
 
 /-! ## INTO -/
 
@@ -429,10 +432,10 @@ theorem picks_permits {q : Stmt} {s : Scan} (h : q.inside? = some s) :
   exact ⟨fun h1 => around h (res := .ok none) fun _ => .scalarNone hp h1, fun a v h1 h2 => around h (res := .ok v) fun _ => .scalarOne hp h1 h2,
     fun a b l h1 => around h (res := .error .manyRows) fun _ => .scalarMany hp h1, fun e h1 => around h (res := .error e) fun _ => .subErr hp h1⟩
 
-theorem mapM_total {α β : Type} {f : α → Option β} {g : α → β} : ∀ {l : List α}, (∀ a ∈ l, f a = some (g a)) → l.mapM f = some (l.map g)
+theorem held_total {α β : Type} {f : α → Option β} {g : α → β} : ∀ {l : List α}, (∀ a ∈ l, f a = some (g a)) → l.mapM f = some (l.map g)
   | [], _ => rfl
   | a :: l, h => by
-    simp only [List.mapM_cons, h a (List.mem_cons_self ..), mapM_total fun b hb => h b (List.mem_cons_of_mem _ hb)]; rfl
+    simp only [List.mapM_cons, h a (List.mem_cons_self ..), held_total fun b hb => h b (List.mem_cons_of_mem _ hb)]; rfl
 
 theorem of_place {f : Nat → Value} {i : ColId} {k : Nat} : ∀ {ids : List ColId} {ks : List Nat}, (ids.zip ks).lookup i = some k → Asn.of ids (ks.map f) i = some (f k)
   | [], _, h => by simp at h
@@ -460,7 +463,7 @@ theorem held_rows {s : Scan} {p : Held} (h : s.isHeld p = true) {rows : List Sto
     intro g n nn is hn ha
     subst hn
     have hm : rows.mapM (fun r => (g.at is).mapM r) = some (rows.map fun r => (g.at is).map fun j => (r j).getD none) := by
-      refine mapM_total fun r hr => mapM_total fun j hj => ?_
+      refine held_total fun r hr => held_total fun j hj => ?_
       obtain ⟨v, hv⟩ := hw r hr j (by simpa using List.all_eq_true.1 ha j hj)
       simp [hv]
     refine ⟨_, .table hT hm (.refl _), by simp, fun i hi n a r v h1 h2 h3 => ?_⟩

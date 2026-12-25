@@ -2,6 +2,7 @@ import Flowtract.Words.Parts.ScriptVariables
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Translate.Rollback
 import Flowtract.GoogleSql.Tree.Script.Aim
+import Flowtract.GoogleSql.Tree.Script.Fields
 
 /-!
 # Flowtract.Words.Parts.Rewrites — words for what a script becomes when its statements are written as other ones

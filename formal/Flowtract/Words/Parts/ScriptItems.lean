@@ -104,8 +104,6 @@ reading_phrase sxWhenOpen (g : Option Nat) (x y : String) : "フラグ{g}が立�
 reading_phrase sxOpenName (k : Nat) : "番号{k}のフラグの値を持つ変数の名前" := Tree.openName k
 reading_phrase sxCaseName (n : Nat) : "場所{n}から始まる CASE の式の値を持つ変数の名前" := Tree.caseName n
 reading_phrase sxSkippedNote : "失敗する実行だけが通る部分を読まなかったことを述べる文" := Tree.skippedNote
-reading_phrase sxUnprotected (m : Proto.Msg) : "解析器の答え{m}の中に、問い合わせを含む式か、組み込みでない関数の呼び出しがあるかどうか"
-  note "このような式は、IF の選ばれない側にあっても失敗しうる。" := Tree.unprotected m
 reading_phrase sxHidesFlag (m : Proto.Msg) : "解析器の答え{m}の中に、条件の値を持つ変数と紛れる名前の列があるかどうか" := Tree.hidesFlag m
 reading_phrase sxConditionText (sql : String) (x : Option Nat) (v : Nat × Nat) :
     "スクリプト{sql}の場所{v}に書かれた条件の SQL の式（比べる CASE の式の始まりの場所：{x}、場所が文字列の外なら断る理由）"
