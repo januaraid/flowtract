@@ -26,7 +26,7 @@ inductive WrittenItems (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.T
 inductive Written (t : Desk) : Nat → Scope → List String → List (VarTypes × Original) → Prop
   | nil {j s} : Written t j s [] []
   | cons {j s text texts r m its cs s' vs ws} : t.parse j text = .ok r → Answered t.ds t.responses r m →
-      GoogleSql.Tree.Script.items t.served text m = .ok its → Items t j 0 s its cs s' → WrittenItems t j 0 s its vs → Written t (j + 1) s'.nextJob texts ws →
+      GoogleSql.Tree.Script.items t.served (t.joined j) text m = .ok its → Items t j 0 s its cs s' → WrittenItems t j 0 s its vs → Written t (j + 1) s'.nextJob texts ws →
       Written t j s (text :: texts) (vs ++ ws)
 
 /-- 意味: 元のスクリプト `ws` の、最初の文に見える変数は、どれも `s` に見えること。 -/

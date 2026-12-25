@@ -34,9 +34,9 @@ inductive ItemIn (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Sc
 
 /-- 意味: `z` が、ジョブの文字列を順に読むときに読む文の 1 つであること。引数は、最初のジョブの番号、最初の文の前に見えるもの、ジョブの文字列の並び。 -/
 inductive JobIn (t : Desk) : Nat → Scope → List String → ReadItem → Prop
-  | here {j s text texts r m its z} : t.parse j text = .ok r → Answered t.ds t.responses r m → GoogleSql.Tree.Script.items t.served text m = .ok its →
+  | here {j s text texts r m its z} : t.parse j text = .ok r → Answered t.ds t.responses r m → GoogleSql.Tree.Script.items t.served (t.joined j) text m = .ok its →
       ItemIn t j 0 s its z → JobIn t j s (text :: texts) z
-  | later {j s text texts r m its cs s' z} : t.parse j text = .ok r → Answered t.ds t.responses r m → GoogleSql.Tree.Script.items t.served text m = .ok its →
+  | later {j s text texts r m its cs s' z} : t.parse j text = .ok r → Answered t.ds t.responses r m → GoogleSql.Tree.Script.items t.served (t.joined j) text m = .ok its →
       Items t j 0 s its cs s' → JobIn t (j + 1) s'.nextJob texts z → JobIn t j s (text :: texts) z
 
 theorem answered_unique {ds : Descriptors} {rs : List Response} {r : Request} {m m' : Msg} (h : Answered ds rs r m) (h' : Answered ds rs r m') : m = m' := by
@@ -390,7 +390,7 @@ theorem viewStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {move
 
 theorem scriptStep_noted {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) :
-    AllNoted (deskOf ds rs cs D.env tables x.node.name) x.node d.notes := by
+    AllNoted (deskOf ds rs cs D.env tables x.node) x.node d.notes := by
   unfold scriptStep at h
   dsimp only at h
   obtain ⟨_, -, h⟩ := bind_ok h
@@ -419,7 +419,7 @@ theorem scriptStep_noted {ds : Descriptors} {rs : List Response} {cs : List Cont
 
 /-- 意味: 読み終えたノード `d` が、`x` を読んだもので、ほかの SQL も送るノードなら、そのどの文の記録も持つこと。 -/
 def Carried (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (x : Mentioned) (d : Done) : Prop :=
-  d.raw = x.node ∧ (queryOnly x.node = false → ∃ tables, AllNoted (deskOf ds rs cs env tables x.node.name) x.node d.notes)
+  d.raw = x.node ∧ (queryOnly x.node = false → ∃ tables, AllNoted (deskOf ds rs cs env tables x.node) x.node d.notes)
 
 theorem nodeStep_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {g : Dependency.Graph} {p p' : Progress} {x : Mentioned}
     (h : nodeStep sha ds rs f g p x = .ok p') :
@@ -459,7 +459,7 @@ theorem settled_notes {t : String} {ds : List Done} {e : Done} (h : e ∈ settle
 theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ f ds, FixedFacts sha i f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧
       ∀ n ∈ d.nodes, ∃ raw sql, (raw, sql) ∈ f.static.sqls ∧ raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables notes, AllNoted (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables raw.name) raw notes ∧
+        ∃ tables notes, AllNoted (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables raw) raw notes ∧
           ∀ t ∈ notes, GoogleSql.Tree.toConfirm t = true → (n.name, t) ∈ d.statementPremises) := by
   unfold run at h
   split at h
@@ -543,10 +543,10 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
 theorem step_passed {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) raw ∧
-          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) raw path before texts →
-          (∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name path) 0 before texts commands s) ∧
-            ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name path) 0 before texts z →
+        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw ∧
+          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw path before texts →
+          (∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s) ∧
+            ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z →
               ∀ t ∈ z.does.2.notes, GoogleSql.Tree.toConfirm t = true → (n.name, t) ∈ d.statementPremises) := by
   obtain ⟨f, ds, hf, hds, hn⟩ := run_noted (step_done h)
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn' => ?_⟩
@@ -574,15 +574,15 @@ theorem JobIn.does {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s t
 def Spoken (env : GoogleSql.Tree.Env) (z : ReadItem) (told : String → Prop) : Prop :=
   (z.item.kind = .passed true → told GoogleSql.Tree.skippedNote) ∧ (∀ b, z.item.kind = .transaction b → told GoogleSql.Tree.transactionNote) ∧
     (∀ n, z.item.kind = .noted n → GoogleSql.Tree.toConfirm n = true → told n) ∧
-      ∀ ddl, z.item.kind = .statement ddl → ∃ st joined, z.item.raw env z.before z.answer = .ok (st, joined) ∧ (∀ t ∈ st.passedNotes, told t) ∧
-        (z.does.1 = [] → (∃ f, st = .function f) ∨ (st.silentNotes ≠ [] ∧ ∀ t ∈ st.silentNotes, told t))
+      ∀ ddl, z.item.kind = .statement ddl → ∃ st joined, z.item.raw env z.before z.answer = .ok (st, joined) ∧ (∀ t ∈ st.passedNotes z.item.place, told t) ∧
+        (z.does.1 = [] → (∃ f, st = .function f) ∨ (st.silentNotes z.before z.item.place ≠ [] ∧ ∀ t ∈ st.silentNotes z.before z.item.place, told t))
 
 /-- **No statement is passed over in silence.**
 
 題名: 渡された変換では、ほかの SQL も送るノードのスクリプトの、読み飛ばした文と、文の読み飛ばした部分について、その文が言うことと対象を挙げる前提が、外部で確認する前提に載っている。読まなかった部分と、トランザクションがあることも載っている
 
-どの文の前提かは、文から作る言葉で分かる。GRANT では役割と相手と対象、ALTER と CREATE TABLE では対象と、設定の名前と値と、列の名前である。長い名前と値は縮め、7 つ目からは数だけを書くので、
-縮めた所だけが違う 2 つの文の前提は、同じになりうる。同じになった前提は、1 つにまとめる。
+どの文の前提かは、文から作る言葉で分かる。GRANT では役割と相手と対象、ALTER と CREATE TABLE では対象と、設定の名前と値と、列の名前である。長い名前と値は縮め、7 つ目からは数だけを書き、
+既定の値の式と新しい型は書かない。そのように何かを省いた前提は、省いたことと、スクリプトの中の文の場所を挙げる（`Tree.shortly_whole`）。同じ文字の前提は、1 つにまとめる。
 
 `z` は、解析器が見つけた文を順に読んだものである。スクリプトの文字列のうち、文として取り出さなかった所には、空白と注釈と、スクリプトの構造を書く語しか無いことは、
 `Tree.cutItems_cover` が述べる。`SET @@time_zone` は、読み飛ばす文でなく、後の文の読み方を変える文なので、前提は無い。分岐や繰り返しから抜ける語にも、前提は無い。それらがすることは、
@@ -609,9 +609,9 @@ def Spoken (env : GoogleSql.Tree.Env) (z : ReadItem) (told : String → Prop) : 
 theorem step_silent {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) raw ∧
-          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) raw path before texts →
-            ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name path) 0 before texts z →
+        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw ∧
+          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw path before texts →
+            ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z →
               Spoken (d.treeDecls cs).env z fun t => (n.name, t) ∈ d.statementPremises) := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_passed h
   refine ⟨rep, ds, cs, h1, h2, h3, fun n hn' => ?_⟩
@@ -626,7 +626,7 @@ theorem step_silent {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   · unfold GoogleSql.Tree.toConfirm; rw [GoogleSql.Tree.skippedNote_isPassed, Bool.true_or]
   · decide +kernel
   · obtain ⟨st, joined, e, h1, h2⟩ := GoogleSql.Tree.item_silent hr hk
-    have sure := GoogleSql.Tree.silentNotes_toConfirm (st := st)
+    have sure := GoogleSql.Tree.silentNotes_toConfirm (s := z.before) (place := z.item.place) (st := st)
     exact ⟨st, joined, e, fun t ht => told t (h1 t ht) (sure t (List.mem_append_right _ ht)),
       fun h0 => (h2 h0).imp id fun ⟨a, b⟩ => ⟨a, fun t ht => told t (b t ht) (sure t ht)⟩⟩
 

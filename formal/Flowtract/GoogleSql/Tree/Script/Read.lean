@@ -1136,56 +1136,103 @@ def expiryNotes (c : RawTable) : List String :=
 
 /-! ### What a statement says, in one line
 
-A premise about a statement names it by what it says, so that a reader finds it in the SQL: every part is written, a long one shortened. -/
+A premise about a statement names it by what it says, so that a reader finds it in the SQL. Every part is written, or it is counted as left out (`unsaid`): a long one,
+an expression, a value of a kind that `shownValue` does not know. `shortly` then names the place of the statement. -/
 
-mutual
-/-- 意味: 答えの一部に書かれた定数（文字列、整数、真偽）を、現れる順に並べたもの。 -/
-def constantsOf : Msg → List String
-  | .mk _ fs => constantsOfF fs
-def constantsOfF : List (String × List Val) → List String
-  | [] => []
-  | (n, vs) :: rest => constantsOfV (["string_value", "int64_value", "bool_value"].contains n) vs ++ constantsOfF rest
-def constantsOfV (value : Bool) : List Val → List String
-  | [] => []
-  | .msg m :: vs => constantsOf m ++ constantsOfV value vs
-  | .str s :: vs => (if value then [s] else []) ++ constantsOfV value vs
-  | .int i :: vs => (if value then [toString i] else []) ++ constantsOfV value vs
-  | .bool b :: vs => (if value then [toString b] else []) ++ constantsOfV value vs
-  | _ :: vs => constantsOfV value vs
-end
-
-/-- 意味: 1 行に書いた `s`。`n` 文字より長ければ、始めの `n` 文字と、全体の長さ。改行などの制御文字は、空白にする。 -/
-def clipped (n : Nat) (s : String) : String :=
+/-- 意味: 1 行に書いた `s`。`n` 文字より長ければ、始めの `n` 文字と、全体の長さ。改行などの制御文字は、空白にする。`all` なら、`s` のまま。 -/
+def clipped (all : Bool) (n : Nat) (s : String) : String :=
+  if all then s else
   let cs := s.toList.map fun c => if c.toNat < 32 then ' ' else c
   if cs.length ≤ n then String.ofList cs else String.ofList (cs.take n) ++ "… (" ++ toString cs.length ++ " characters)"
 
-/-- 意味: `xs` を並べて書いたもの。6 つより多ければ、始めの 6 つと、残りの数。 -/
-def briefly (xs : List String) : String :=
-  ", ".intercalate (xs.take 6) ++ if xs.length ≤ 6 then "" else " and " ++ toString (xs.length - 6) ++ " more"
+/-- 意味: `xs` を並べて書いたもの。6 つより多ければ、始めの 6 つと、残りの数。`all` なら、全部。 -/
+def briefly (all : Bool) (xs : List String) : String :=
+  if all || decide (xs.length ≤ 6) then ", ".intercalate xs else ", ".intercalate (xs.take 6) ++ " and " ++ toString (xs.length - 6) ++ " more"
 
-/-- 意味: 設定 1 つを、名前と、定数で書いた値で書いたもの。 -/
-def optionText (o : RawOption) : String :=
-  match constantsOf o.2.2.1.msg with
-  | [] => o.2.1
-  | vs => o.2.1 ++ " = " ++ briefly (vs.map (clipped 40))
+/-- 意味: 文が言うことのうち、式や型のように、書かないもの。書かないことが `shortly` に見えるように、`all` なら印を付ける。 -/
+def unsaid (all : Bool) : String := if all then "… (left out)" else "…"
+
+/-- 意味: FLOAT64 の値を、小数点の後 6 桁までの 10 進の数で書いたもの。それで正確に書けなければ「なし」。 -/
+def decimalText (bits : UInt64) : Option String :=
+  let x := Float.ofBits bits
+  let k := (x * 1000000).round.toInt64.toInt
+  if x.abs < 1000000000 && Float.ofInt k / 1000000 == x then
+    let digits := (toString (1000000 + k.natAbs % 1000000)).toList.drop 1
+    let part := (digits.reverse.dropWhile (· == '0')).reverse
+    some ((if k < 0 then "-" else "") ++ toString (k.natAbs / 1000000) ++ if part.isEmpty then "" else "." ++ String.ofList part)
+  else none
+
+mutual
+/-- **What is not known here is "none", never nothing**: whoever writes the value then counts it as left out.
+
+意味: 定数の値（`ValueProto`）を書いたもの。文字列は引用符で囲む。知らない種類の値では「なし」。 -/
+def shownValue (all : Bool) : Msg → Option String
+  | .mk _ [] => some "NULL"
+  | .mk _ [(n, [v])] => match v with
+    | .str s => if n == "string_value" then some ("\"" ++ clipped all 40 s ++ "\"") else none
+    | .int i => if n == "int64_value" then some (toString i) else none
+    | .bool b => if n == "bool_value" then some (toString b) else none
+    | .double b => if n == "double_value" then decimalText b else none
+    | .msg (.mk _ []) => if n == "array_value" then some "[]" else none
+    | .msg (.mk _ [(k, vs)]) =>
+      if n == "array_value" && k == "element" then (shownValues all vs).map fun xs => "[" ++ briefly all xs ++ "]"
+      else if n == "struct_value" && k == "field" then (shownValues all vs).map fun xs => "(" ++ briefly all xs ++ ")"
+      else none
+    | _ => none
+  | _ => none
+/-- 意味: 値の並びを、1 つずつ `shownValue` で書いたもの。書けないものがあれば「なし」。 -/
+def shownValues (all : Bool) : List Val → Option (List String)
+  | [] => some []
+  | .msg m :: vs => (shownValue all m).bind fun t => (shownValues all vs).map (t :: ·)
+  | _ :: _ => none
+end
+
+/-- 意味: 式 `k` を書いたもの。`shownValue` の書ける定数でなければ、書かないことの印。 -/
+def keptText (all : Bool) (k : Kept) : String := ((hoursFromNow.literal? k.msg).bind (shownValue all)).getD (unsaid all)
+
+/-- 意味: 式 `k` が、NULL の定数であること。 -/
+def Kept.isNull (k : Kept) : Bool := match hoursFromNow.literal? k.msg with
+  | some (.mk _ []) => true
+  | _ => false
+
+/-- **Two statements never give one text because a part of them is left out.** `text true` is what the statement says and `text false` the short form of it.
+
+意味: 文が言うことの、短く書いたもの。何かを縮めたか省いたなら、そのことと、スクリプトの中の文の場所 `place` を添える。 -/
+def shortly (place : String) (text : Bool → String) : String :=
+  if text true = text false then text false else text false ++ " (shortened; the statement is at " ++ place ++ ")"
+
+/-- 題名: 文が言うことを書いた文は、何も省いていないか、文の場所を挙げている
+
+変数:
+* `place` — 文の場所。例: `line 3, column 1 of job 1`
+* `text` — 文が言うこと。真なら全部、偽なら短く書いたもの -/
+theorem shortly_whole (place : String) (text : Bool → String) :
+    shortly place text = text true ∨ shortly place text = text false ++ " (shortened; the statement is at " ++ place ++ ")" := by
+  unfold shortly
+  split
+  · rename_i h; exact .inl h.symm
+  · exact .inr rfl
+
+/-- 意味: 設定 1 つを、名前と値で書いたもの。 -/
+def optionText (all : Bool) (o : RawOption) : String := o.2.1 ++ " = " ++ keptText all o.2.2.1
 
 /-- 意味: 設定 `os` を `OPTIONS` として書いたもの。 -/
-def optionsText (os : List RawOption) : String := "OPTIONS (" ++ briefly (os.map optionText) ++ ")"
+def optionsText (all : Bool) (os : List RawOption) : String := "OPTIONS (" ++ briefly all (os.map (optionText all)) ++ ")"
 
 /-- 意味: 設定 `os` が、変更の履歴を残すと決めるとき、それについての前提の文。 -/
 def historyNotes (name : String) (os : List RawOption) : List String :=
-  if os.any fun o => o.2.1 == "enable_change_history" && constantsOf o.2.2.1.msg == ["true"] then [historyNote name] else []
+  if os.any fun o => o.2.1 == "enable_change_history" && keptText true o.2.2.1 == "true" then [historyNote name] else []
 
 /-- 意味: 新しいテーブルかその列に、説明や札（`describingOptions`）が付いているとき、それについて外部で確認する前提の文。前からあるかもしれないテーブルが変更の履歴を
 残すなら、その前提も加える。 -/
-def describedNotes (c : RawTable) : List String :=
+def describedNotes (place : String) (c : RawTable) : List String :=
   let describes (os : List RawOption) := os.filter fun o => describingOptions.contains o.2.1
-  let columns := c.1.2.2.1.filterMap fun d =>
+  let columns (all : Bool) := c.1.2.2.1.filterMap fun d =>
     let os := describes ((d.2.2.1.map (·.2.1)).getD [])
-    if os.isEmpty then none else some (clipped 120 d.1 ++ " " ++ optionsText os)
+    if os.isEmpty then none else some (clipped all 120 d.1 ++ " " ++ optionsText all os)
   let table := describes c.1.2.1
-  let said := (if table.isEmpty then [] else [optionsText table]) ++ columns
-  (if said.isEmpty then [] else [passedNote ("CREATE TABLE with " ++ briefly said) (pathName c.1.1.2.1) optionEffect]) ++
+  let said (all : Bool) := (if table.isEmpty then [] else [optionsText all table]) ++ columns all
+  (if (said false).isEmpty then [] else [passedNote (shortly place fun all => "CREATE TABLE with " ++ briefly all (said all)) (pathName c.1.1.2.1) optionEffect]) ++
     if c.1.1.2.2.2 == "CREATE_OR_REPLACE" || c.1.1.2.2.1 == "CREATE_TEMP" then [] else historyNotes (pathName c.1.1.2.1) c.1.2.1
 
 /-- 意味: 新しい列の制限。`table` は、テーブルに書かれた既定の丸め方。列に書かれた丸め方が、それに優先する。 -/
@@ -1606,37 +1653,47 @@ def RawAction.only? : RawAction → Option (List RawOption)
   | _ => none
 
 /-- 意味: 列を変える操作 1 つを、列の名前とともに書いたもの。設定だけを変える操作では「なし」。 -/
-def RawAction.columnText : RawAction → Option String
+def RawAction.columnText (all : Bool) : RawAction → Option String
   | .options _ | .columnOptions .. => none
   | .add _ c =>
     let os := (c.2.2.1.map (·.2.1)).getD []
-    some ("ADD COLUMN " ++ clipped 120 c.1 ++ if os.isEmpty then "" else " " ++ optionsText os)
-  | .drop _ n => some ("DROP COLUMN " ++ clipped 120 n)
-  | .rename _ n m => some ("RENAME COLUMN " ++ clipped 120 n ++ " TO " ++ clipped 120 m)
-  | .retype _ n .. => some ("ALTER COLUMN " ++ clipped 120 n ++ " SET DATA TYPE")
-  | .dropRequired _ n => some ("ALTER COLUMN " ++ clipped 120 n ++ " DROP NOT NULL")
-  | .setDefault _ n _ => some ("ALTER COLUMN " ++ clipped 120 n ++ " SET DEFAULT")
-  | .dropDefault _ n => some ("ALTER COLUMN " ++ clipped 120 n ++ " DROP DEFAULT")
+    some ("ADD COLUMN " ++ clipped all 120 c.1 ++ " " ++ unsaid all ++ if os.isEmpty then "" else " " ++ optionsText all os)
+  | .drop _ n => some ("DROP COLUMN " ++ clipped all 120 n)
+  | .rename _ n m => some ("RENAME COLUMN " ++ clipped all 120 n ++ " TO " ++ clipped all 120 m)
+  | .retype _ n .. => some ("ALTER COLUMN " ++ clipped all 120 n ++ " SET DATA TYPE " ++ unsaid all)
+  | .dropRequired _ n => some ("ALTER COLUMN " ++ clipped all 120 n ++ " DROP NOT NULL")
+  | .setDefault _ n _ => some ("ALTER COLUMN " ++ clipped all 120 n ++ " SET DEFAULT " ++ unsaid all)
+  | .dropDefault _ n => some ("ALTER COLUMN " ++ clipped all 120 n ++ " DROP DEFAULT")
 
 /-- 意味: 操作 `a` が付ける設定のうち `keep` のものを書いたもの。無ければ「なし」。 -/
-def RawAction.optionText (keep : RawOption → Bool) (a : RawAction) : Option String :=
+def RawAction.optionText (all : Bool) (keep : RawOption → Bool) (a : RawAction) : Option String :=
   let os := (a.only?.getD []).filter keep
   if os.isEmpty then none else some (match a with
-    | .columnOptions _ n _ => "ALTER COLUMN " ++ clipped 120 n ++ " SET " ++ optionsText os
-    | _ => "SET " ++ optionsText os)
+    | .columnOptions _ n _ => "ALTER COLUMN " ++ clipped all 120 n ++ " SET " ++ optionsText all os
+    | _ => "SET " ++ optionsText all os)
 
 /-- 意味: 列を変える ALTER TABLE が言うこと。 -/
-def alterText (actions : List RawAction) : String := "ALTER TABLE " ++ briefly (actions.filterMap (·.columnText))
+def alterText (place : String) (actions : List RawAction) : String :=
+  shortly place fun all => "ALTER TABLE " ++ briefly all (actions.filterMap (·.columnText all))
 
 /-- 意味: 列の名前も型も値も変えない ALTER TABLE についての前提の文。 -/
-def limitsNote (name : String) (actions : List RawAction) : String := passedNote (alterText actions) name alterEffect
+def limitsNote (place name : String) (actions : List RawAction) : String := passedNote (alterText place actions) name alterEffect
 
-/-- 意味: 種類が `kind`、対象が `name` の ALTER が付ける設定についての前提の文。分割の期限と、変更の履歴には、それぞれの文がある。 -/
-def optionNotes (kind name : String) (actions : List RawAction) : List String :=
-  let fading := actions.filterMap (·.optionText expiresPartitions)
-  let others := actions.filterMap (·.optionText fun o => !expiresPartitions o)
-  (if others.isEmpty && !fading.isEmpty then [] else [passedNote (kind ++ " " ++ if others.isEmpty then "SET OPTIONS ()" else briefly others) name optionEffect]) ++
-    (if fading.isEmpty then [] else [fadeNote (kind ++ " " ++ briefly fading) name]) ++ historyNotes name (actions.flatMap (·.only?.getD []))
+/-- 意味: 文を何も残さない、列を変える ALTER TABLE についての前提の文。対象が、文の前の `s` に無ければ、何もしないことを述べる。 -/
+def Scope.idleNote (s : Scope) (place name : String) (actions : List RawAction) : String :=
+  if (s.table? name).isNone then absentNote (alterText place actions) name else limitsNote place name actions
+
+/-- The documentation: setting a value to NULL clears the value of that option.
+
+意味: 種類が `kind`、対象が `name` の ALTER が付ける設定についての前提の文。分割の期限を付けること、それを NULL で無くすこと、変更の履歴には、それぞれの文がある。 -/
+def optionNotes (place kind name : String) (actions : List RawAction) : List String :=
+  let fading (all : Bool) := actions.filterMap (·.optionText all fun o => expiresPartitions o && !o.2.2.1.isNull)
+  let cleared (all : Bool) := actions.filterMap (·.optionText all fun o => expiresPartitions o && o.2.2.1.isNull)
+  let others (all : Bool) := actions.filterMap (·.optionText all fun o => !expiresPartitions o)
+  (if (others false).isEmpty && !((fading false).isEmpty && (cleared false).isEmpty) then [] else
+    [passedNote (shortly place fun all => kind ++ " " ++ if (others all).isEmpty then "SET OPTIONS ()" else briefly all (others all)) name optionEffect]) ++
+    (if (fading false).isEmpty then [] else [fadeNote (shortly place fun all => kind ++ " " ++ briefly all (fading all)) name]) ++
+    (if (cleared false).isEmpty then [] else [passedNote (shortly place fun all => kind ++ " " ++ briefly all (cleared all)) name clearEffect]) ++ historyNotes name (actions.flatMap (·.only?.getD []))
 
 /-- 意味: 操作が、列の名前を変えるものであること。 -/
 def RawAction.isRename : RawAction → Bool
@@ -1649,10 +1706,10 @@ again, because it is not in `tables`.
 
 意味: 列を変える ALTER TABLE。操作を書かれた順に、分かっている列に当てはめる。列か値が変わるなら、テーブルを、いまの内容から作った内容で
 置き換える文 1 つにする。NOT NULL や既定の値だけが変わるなら、文は無い。無いテーブルについての IF EXISTS は、何もしない。 -/
-def Scope.alterOf (s : Scope) (name : String) (quiet : Bool) (actions : List RawAction) : V (List Command × Scope) :=
+def Scope.alterOf (s : Scope) (place name : String) (quiet : Bool) (actions : List RawAction) : V (List Command × Scope) :=
   match s.table? name with
   | none =>
-    if quiet && (name == s.target || (s.dropped ++ s.ended).contains name) then .ok ([], { s with notes := s.notes ++ [limitsNote name actions] })
+    if quiet && (name == s.target || (s.dropped ++ s.ended).contains name) then .ok ([], { s with notes := s.notes ++ [s.idleNote place name actions] })
     else notCovered "ALTER TABLE" ("changes the columns of " ++ name) "the table of the pipeline, when it exists, or a table made before in the script"
   | some t => do
     let renames := (actions.filter (·.isRename)).length
@@ -1666,7 +1723,7 @@ def Scope.alterOf (s : Scope) (name : String) (quiet : Bool) (actions : List Raw
       | _ => false
     let temp := name != s.target && (Analyzer.nameParts? name).isNone
     .ok (if same then [] else [.create name .replace temp (t.remake cs)], { s.withTable after with
-      notes := s.notes ++ (if same then limitsNote name actions else alterNote (alterText actions) name cast) :: roundingNotes name ((cs.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)) })
+      notes := s.notes ++ (if same then s.idleNote place name actions else alterNote (alterText place actions) name cast) :: roundingNotes name ((cs.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)) })
 
 /-- 意味: 操作が列に付ける設定を断る理由。列の設定を変えない操作には無い。 -/
 def RawAction.columnReasons : RawAction → List ReadRefusal
@@ -1682,38 +1739,38 @@ def ScopeTable.hasColumnOf (t : ScopeTable) : RawAction → V Unit
 
 意味: テーブル `name`（`view` ならビュー）かその列の設定だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。列は、テーブルの列が分かっていれば、
 在ることを確かめる。 -/
-def Scope.setOptions (s : Scope) (view : Bool) (name : String) (actions : List RawAction) (quiet : Bool) : V (List Command × Scope) :=
+def Scope.setOptions (s : Scope) (place : String) (view : Bool) (name : String) (actions : List RawAction) (quiet : Bool) : V (List Command × Scope) :=
   let kind := if view then "ALTER VIEW" else "ALTER TABLE"
   let os := actions.flatMap (·.only?.getD [])
   if os.any expiresPartitions && !(s.table? name).any (fun t => t.made || t.name == s.target) then
     notCovered kind ("partition_expiration_days of " ++ name) "a table that a statement before made; of another table, set the expiration where the table is declared"
   else withReasons (actions.flatMap (·.columnReasons) ++ alterReasons (!view) (os.filter fun o => !(expiresPartitions o && o.2.2.1.isConstant))) do
     let _ ← mapV (fun t => mapV t.hasColumnOf actions) (s.table? name).toList
-    (s.fades name os).passOver kind name (optionNotes kind name actions) true quiet
+    (s.fades name os).passOver kind name (optionNotes place kind name actions) true quiet
 
 /-- 意味: 文の対象の種類（大文字）と名前。 -/
 def grantObject (g : RawGrant) : String := (" ".intercalate g.2.1).map Char.toUpper ++ " " ++ pathName g.2.2.1
 
 /-- 意味: GRANT が言うこと。与える役割と、与える相手。 -/
-def grantText (g : RawGrant) : String :=
-  "GRANT " ++ briefly (g.1.map (clipped 120)) ++ " TO " ++ briefly ((g.2.2.2.flatMap fun k => constantsOf k.msg).map (clipped 120))
+def grantText (place : String) (g : RawGrant) : String := shortly place fun all =>
+  "GRANT " ++ briefly all (g.1.map (clipped all 120)) ++ " TO " ++ briefly all (g.2.2.2.map (keptText all))
 
 /-- **What a statement asks to confirm because it, or a part of it, is passed over.**
 
-意味: 文か、その一部を読み飛ばすことについての前提の文。文が言うこと（役割と相手、設定、列）と対象を挙げる。読み飛ばすものが無い文では、空。 -/
-def RawStmt.passedNotes : RawStmt → List String
-  | .access false g => [passedNote (grantText g) (grantObject g) grantEffect]
+意味: 文か、その一部を読み飛ばすことについての前提の文。文が言うこと（役割と相手、設定、列）と対象を挙げる。`place` は、文の場所で、言うことの何かを縮めたか省いたときだけ書く（`shortly`）。読み飛ばすものが無い文では、空。 -/
+def RawStmt.passedNotes (place : String) : RawStmt → List String
+  | .access false g => [passedNote (grantText place g) (grantObject g) grantEffect]
   | .alter view (path, actions, _) =>
-    if actions.all (·.only?.isSome) || actions.any (·.only?.isSome) then optionNotes (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) actions else []
-  | .options path os _ => optionNotes "ALTER TABLE" (pathName path) [.options os]
-  | .create c => describedNotes c
+    if actions.all (·.only?.isSome) || actions.any (·.only?.isSome) then optionNotes place (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) actions else []
+  | .options path os _ => optionNotes place "ALTER TABLE" (pathName path) [.options os]
+  | .create c => describedNotes place c
   | _ => []
 
-/-- 意味: 文 `st` が、実行する文を何も残さないときの、それについての前提の文。 -/
-def RawStmt.silentNotes (st : RawStmt) : List String :=
+/-- 意味: 文 `st` が、実行する文を何も残さないときの、それについての前提の文。`s` は、文の前に見えるもの。 -/
+def RawStmt.silentNotes (s : Scope) (place : String) (st : RawStmt) : List String :=
   (match st with
-    | .alter _ (path, actions, _) => if actions.all (·.only?.isSome) then [] else [limitsNote (pathName path) actions]
-    | _ => []) ++ st.passedNotes
+    | .alter _ (path, actions, _) => if actions.all (·.only?.isSome) then [] else [s.idleNote place (pathName path) actions]
+    | _ => []) ++ st.passedNotes place
 
 /-- 意味: 走査の行に、式を 1 つずつ加える走査。1 つの射影にサブクエリを 2 つ並べない。 -/
 def Scan.withEach (i : Scan) (cs : List (Col × Expr)) : Scan := cs.foldl (fun s c => s.plus [c]) i
@@ -1774,9 +1831,9 @@ def Target.changed (t : Target) (d : Dml) : List Command := t.beside d ++ [.dml 
 
 /-- **The commands of a statement**, and what the next one sees.
 
-意味: 読んだ文を、`Command` の並びにする。`joined` は、ソースに結合する変数のテーブル。ソースの無い UPDATE と DELETE では、変数の行だけをソースに
+意味: 読んだ文を、`Command` の並びにする。`joined` は、ソースに結合する変数のテーブル。`place` は、文の場所。ソースの無い UPDATE と DELETE では、変数の行だけをソースに
 持つ MERGE にする。ソースはちょうど 1 行なので、条件を満たす行だけが、1 回ずつ変わる。 -/
-def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V (List Command × Scope)
+def RawStmt.commands (s : Scope) (place : String) (joined : List (Col × String)) : RawStmt → V (List Command × Scope)
   | .query q => .ok ([.query q], s)
   | .insert t mode cols src out rows _ => do
     let (t, x) ← s.targetOf t
@@ -1809,7 +1866,7 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
   | .truncate t => do
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
-  | .create c => (s.createOf c).map fun x => (x.1, { x.2 with notes := x.2.notes ++ expiryNotes c ++ describedNotes c })
+  | .create c => (s.createOf c).map fun x => (x.1, { x.2 with notes := x.2.notes ++ expiryNotes c ++ describedNotes place c })
   | .function f => s.functionOf f
   | .drop object quiet path _ =>
     if object ≠ "TABLE" then notCovered "DROP" object "TABLE"
@@ -1828,14 +1885,14 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
     if !["TABLE", "VIEW", "EXTERNAL TABLE", "SCHEMA", "PROJECT"].contains kind then notCovered what kind "TABLE, VIEW, EXTERNAL TABLE, SCHEMA and PROJECT"
     else if let some r := grantReason roles then notCovered what r (", ".intercalate plainRoles ++ ", and roles that the organisation or the project defines")
     else if !who.all Kept.isConstant then notCovered what "a user that is computed" "constants"
-    else (s.passOver what (pathName path) (RawStmt.access false (roles, object, path, who)).passedNotes (["TABLE", "VIEW"].contains kind) false).map fun r =>
+    else (s.passOver what (pathName path) ((RawStmt.access false (roles, object, path, who)).passedNotes place) (["TABLE", "VIEW"].contains kind) false).map fun r =>
       (r.1, { r.2 with notes := r.2.notes ++ rolesNotes roles })
   | .alter view (path, actions, quiet) =>
-    if actions.all (·.only?.isSome) then s.setOptions view (pathName path) actions (quiet.getD false)
+    if actions.all (·.only?.isSome) then s.setOptions place view (pathName path) actions (quiet.getD false)
     else if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"
-    else (s.alterOf (pathName path) (quiet.getD false) actions).map fun r =>
-      (r.1, { r.2 with notes := r.2.notes ++ (RawStmt.alter view (path, actions, quiet)).passedNotes })
-  | .options path os quiet => s.setOptions false (pathName path) [.options os] (quiet.getD false)
+    else (s.alterOf place (pathName path) (quiet.getD false) actions).map fun r =>
+      (r.1, { r.2 with notes := r.2.notes ++ (RawStmt.alter view (path, actions, quiet)).passedNotes place })
+  | .options path os quiet => s.setOptions place false (pathName path) [.options os] (quiet.getD false)
 
 /-! ## Variables -/
 
@@ -2115,7 +2172,7 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
   | .zone none => do s.holdZone (← (← read m).1.asQuery)
   | .statement _ => do
     let (r, joined) ← read m
-    let x ← r.commands s joined
+    let x ← r.commands s it.place joined
     match it.gate with
     | some n => .ok (← s.branch n x.1, x.2)
     | none => .ok (x.1.map .other, x.2)

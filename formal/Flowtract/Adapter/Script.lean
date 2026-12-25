@@ -134,6 +134,27 @@ def Runs.sqls (r : Runs) : List (Role × String) :=
     | .main => none
     | .sql role text => some (role, text)
 
+/-! ## Names of the texts, for a reader -/
+
+/-- 意味: もとの文字列の呼び名の、番号の前と後。役割の無いものは、Flowtract が書いた文のジョブ。 -/
+def placeWords : Option Role → String × String
+  | some .before => ("SQL text ", " the artifact gives to run before the query")
+  | some .after => ("SQL text ", " the artifact gives to run after the query")
+  | some .header => ("SQL header ", " the artifact gives for the query")
+  | some .declaration => ("declaration ", " the tool adds")
+  | some .operation => ("SQL text ", " of the operation in the artifact")
+  | some .library => ("SQL text ", " of the operations in the artifact that make the functions it calls")
+  | none => ("job ", " of the statements Flowtract writes for the query")
+
+/-- 意味: 実行の種類を、呼び名の終わりに付ける形で書いたもの。 -/
+def runWords : RunPath → String
+  | .create => ""
+  | .refresh => ", full refresh"
+  | .incremental => ", incremental run"
+
+/-- 意味: もとの文字列の呼び名。`k` は、同じ役割の中の番号。 -/
+def placeName (r : Option Role) (k : Nat) (run : String) : String := (placeWords r).1 ++ toString k ++ (placeWords r).2 ++ run
+
 /-! ## The end of a text -/
 
 /-- 意味: SQL の文字列の、注釈と空白を除いた最後の文字。引用符か `/*` が閉じないまま終わる文字列では「なし」。注釈と空白だけの

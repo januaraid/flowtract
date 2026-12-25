@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Json
+import Flowtract.Adapter.Script
 import Flowtract.Translate.Render
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Items
@@ -631,6 +632,11 @@ def passedOverTemplate (en ja : String) : Template where
   en := ["On ", ": ", " " ++ en ++ ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."]
   ja := ["", " への文 ", " が変えるのは、" ++ ja ++ "だけであり、行と列ではない。この文が成功すること（権限があり、IF EXISTS と書いていなければ対象が在り、ラベルや利用者の名前などの値を BigQuery が受け付けること）を、外部で確認する。"]
 
+/-- 意味: 対象が無く、何もしない文についての前提（`GoogleSql.Tree.absentNote`）。入るのは、対象と、文が言うこと。 -/
+def absentTemplate : Template where
+  en := ["On ", ": ", GoogleSql.Tree.absentEnding]
+  ja := ["", " への文 ", " は、何もしない。IF EXISTS と書かれていて、スクリプトのその所には、表が無いからである。この文が成功すること（そのための権限があること）を、外部で確認する。"]
+
 /-- 意味: 分割の期限を設定する文についての前提（`GoogleSql.Tree.fadeNote`）。入るのは、対象と、文が言うこと。 -/
 def fadeTemplate : Template where
   en := ["On ", ": ", GoogleSql.Tree.fadeEnding]
@@ -646,6 +652,34 @@ def alterTemplate (cast : Bool) : Template where
   en := ["On ", ": ", ((GoogleSql.Tree.alterNote "" "" cast).drop 5).toString]
   ja := ["", " への文 ", " は、列を変える。この文が成功すること（権限があり、消す列、名前を変える列、型を変える列が、分割、クラスタ化、キーの列でなく、ポリシーで守られてもいないこと）を、外部で確認する。" ++
     if cast then "型を変えた列の値は、CAST が渡す値である。" else ""]
+
+/-- 意味: 文が言うことの何かを省いた前提（`GoogleSql.Tree.shortly`）の形。`t` は省かない前提の形で、その 2 つ目の穴が、文が言うこと。加わる穴に入るのは、文の場所（`placeTemplates`）。 -/
+def Template.shortened (t : Template) : Template where
+  en := t.en.take 2 ++ [" (shortened; the statement is at ", ")" ++ ((t.en.drop 2).head?.getD "")]
+  ja := t.ja.take 2 ++ ["（一部を省いた。文の場所は ", "）" ++ ((t.ja.drop 2).head?.getD "")]
+
+/-- 意味: 読み飛ばす文についての前提の形のすべて。何かを省いたものを、先に置く。 -/
+def passedTemplates : List Template :=
+  let ts := [passedOverTemplate GoogleSql.Tree.grantEffect "使える人", passedOverTemplate GoogleSql.Tree.optionEffect "付けた説明と、別に残す記録",
+    passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値",
+    passedOverTemplate GoogleSql.Tree.clearEffect "分割の期限（無くす）", absentTemplate, fadeTemplate, alterTemplate true, alterTemplate false]
+  ts.map (·.shortened) ++ ts
+
+/-- 意味: 文の場所（`GoogleSql.Tree.linePlace` と `Adapter.placeName`）の形のすべて。入るのは、行、文字の位置、同じ役割の文字列の中の番号。 -/
+def placeTemplates : List Template :=
+  let roles : List (Option Adapter.Role × String × String) :=
+    [(some .before, "成果物がクエリの前に実行する ", " 番目の SQL"), (some .after, "成果物がクエリの後に実行する ", " 番目の SQL"),
+      (some .header, "成果物がクエリの始めに置く ", " 番目の SQL"), (some .declaration, "ツールが加える ", " 番目の宣言"),
+      (some .operation, "成果物の、操作の ", " 番目の SQL"), (some .library, "成果物の、呼び出す関数を作る操作の ", " 番目の SQL"),
+      (none, "クエリのために Flowtract が書く文の、", " 番目のジョブ")]
+  let runs : List (Adapter.RunPath × String) := [(.create, ""), (.refresh, "（全件更新）"), (.incremental, "（増分更新）")]
+  roles.flatMap fun r => runs.map fun x =>
+    { en := ["line ", ", column ", " of " ++ (Adapter.placeWords r.1).1, (Adapter.placeWords r.1).2 ++ Adapter.runWords x.1]
+      ja := ["行 ", "、文字 ", "、" ++ r.2.1, r.2.2 ++ x.2] }
+
+/-- 意味: 文の場所なら、その日本語。ほかの文字列は、そのまま。 -/
+def placeJa (s : String) : String :=
+  if s.startsWith "line " then ((placeTemplates.find? fun t => fill t.en (holes t.en s) == s).map fun t => fill t.ja (holes t.en s)).getD s else s
 
 /-- 意味: 組織かプロジェクトが定義した役割を与えることについての前提（`GoogleSql.Tree.rolesNotes`）。入るのは、役割の一覧。 -/
 def rolesTemplate : Template where
@@ -678,9 +712,7 @@ def templates : List Template :=
     schemaTemplates [pseudoEn ++ wildcardEn ++ expiryEn] [pseudoJa ++ wildcardJa ++ expiryJa] ++
     schemaTemplates agingEn agingJa ++ schemaTemplates (glue pseudoEn agingEn) (glue pseudoJa agingJa) ++
   [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
-        passedOverTemplate GoogleSql.Tree.grantEffect "使える人", passedOverTemplate GoogleSql.Tree.optionEffect "付けた説明と、別に残す記録",
-        passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値", fadeTemplate, historyTemplate, alterTemplate true, alterTemplate false,
-    filterTemplate, rolesTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate, unreadTemplate ] ++ contractTemplates
+    historyTemplate, filterTemplate, rolesTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate, unreadTemplate ] ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.
@@ -690,7 +722,7 @@ def templates : List Template :=
 def ja (s : String) : Option String :=
   match (fixed ++ readingTexts).find? (·.1 == s) with
   | some p => some p.2
-  | none => (templates.find? fun t => fill t.en (holes t.en s) == s).map fun t => fill t.ja (holes t.en s)
+  | none => (templates.find? fun t => fill t.en (holes t.en s) == s).map fun t => fill t.ja ((holes t.en s).map placeJa)
 
 mutual
 /-- 意味: JSON の値に含まれる文字列すべて（深さ優先、現れる順）。 -/
@@ -735,10 +767,10 @@ theorem pairs_ja (c : Json) (e j : String) (h : (e, j) ∈ pairs c) : ja e = som
   | none => simp [hj] at hs
   | some j' => simp [hj] at hs; obtain ⟨rfl, rfl⟩ := hs; exact hj
 
-/-- 題名: 訳のある英語の文は、定型文のどれかと完全に等しいか、名前の入る定型文のどれかに値を入れたものと完全に等しく、訳には同じ値が入る
+/-- 題名: 訳のある英語の文は、定型文のどれかと完全に等しいか、名前の入る定型文のどれかに値を入れたものと完全に等しく、訳には同じ値が、文の場所はその日本語で入る
 
 **A text has a Japanese only when it is exactly a fixed text, or exactly a template with values in its
-places**; the Japanese then has the same values.
+places**; the Japanese then has the same values, the place of a statement in Japanese (`placeJa`).
 
 変数:
 * `s` — 英語の文
@@ -746,7 +778,7 @@ places**; the Japanese then has the same values.
 * `t` — 名前の入る定型文。例: 入力テーブルのスキーマの前提
 * `vs` — 入る値の並び。例: `raw.orders` -/
 theorem ja_exact (s j : String) (h : ja s = some j) :
-    (s, j) ∈ fixed ++ readingTexts ∨ ∃ t ∈ templates, ∃ vs, fill t.en vs = s ∧ j = fill t.ja vs := by
+    (s, j) ∈ fixed ++ readingTexts ∨ ∃ t ∈ templates, ∃ vs, fill t.en vs = s ∧ j = fill t.ja (vs.map placeJa) := by
   unfold ja at h
   split at h
   · rename_i p hp
@@ -757,6 +789,6 @@ theorem ja_exact (s j : String) (h : ja s = some j) :
     subst h; left; rw [← he]; exact hm
   · right
     obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 h
-    exact ⟨t, List.mem_of_find?_eq_some ht, _, by simpa using List.find?_some ht, rfl⟩
+    exact ⟨t, List.mem_of_find?_eq_some ht, holes t.en s, by simpa using List.find?_some ht, rfl⟩
 
 end Flowtract.Verify.ReportJa
