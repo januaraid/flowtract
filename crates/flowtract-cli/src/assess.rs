@@ -117,7 +117,14 @@ fn inner(options: &[(String, String)], tools: &Tools, run: Run) -> Result<Outcom
     let bounds = run.bounds;
     let (on_time, on_memory) = (run.stopped(Stopped::Time), run.stopped(Stopped::Memory));
     let cmd = bounded::command(&tools.translator, &["--assess"]);
-    let talk = move |stdin, stdout| conversation(stdin, BufReader::new(stdout), document, &bundle, &run);
+    let talk = move |stdin, stdout| {
+        let (step, _) = conversation(PROGRAM, STEP_SCHEMA, stdin, BufReader::new(stdout), document, &bundle, &run)?;
+        if step.get("kind").and_then(Value::str) != Some("final") {
+            return Err(protocol_of(PROGRAM, "a step that is neither need nor final"));
+        }
+        let (code, stdout, stderr) = final_step(&step)?;
+        Ok(Outcome::Final { code, stdout: Some(stdout), stderr })
+    };
     match bounded::converse_lean(cmd, Some(&bounds), talk).map_err(|e| failed(format!("the {} {}", PROGRAM, e)))? {
         Watched::Stopped(Stopped::Time) => Err(on_time),
         Watched::Stopped(Stopped::Memory) => Err(on_memory),
@@ -143,9 +150,10 @@ fn inner(options: &[(String, String)], tools: &Tools, run: Run) -> Result<Outcom
     }
 }
 
-/// The conversation: a line out, a line in, until the step `final`.
-fn conversation(mut stdin: impl Write, mut stdout: impl BufRead, document: String, bundle: &Bundle, run: &Run) -> Result<Outcome, Outcome> {
-    let protocol = |what: String| protocol_of(PROGRAM, what);
+/// The conversation: a line out, a line in, until a step that asks for nothing.
+/// Its last line has the schema `last`; what it says and the answers of the analyzer are given back.
+pub(crate) fn conversation(program: &str, last: &str, mut stdin: impl Write, mut stdout: impl BufRead, document: String, bundle: &Bundle, run: &Run) -> Result<(Value, Answers), Outcome> {
+    let protocol = |what: String| protocol_of(program, what);
     let gone = |e: std::io::Error| protocol(format!("the conversation broke off: {}", e));
     let mut send = |line: String| -> std::io::Result<()> {
         stdin.write_all(line.as_bytes())?;
@@ -158,21 +166,16 @@ fn conversation(mut stdin: impl Write, mut stdout: impl BufRead, document: Strin
         let mut line = String::new();
         stdout.read_line(&mut line).map_err(gone)?;
         let step = value::parse(line.trim_end()).map_err(protocol)?;
-        if step.get("schema").and_then(Value::str) != Some(STEP_SCHEMA) {
-            return Err(protocol(format!("its schema is not {}", STEP_SCHEMA)));
+        let need = step.get("kind").and_then(Value::str) == Some("need");
+        let schema = if need { STEP_SCHEMA } else { last };
+        if step.get("schema").and_then(Value::str) != Some(schema) {
+            return Err(protocol(format!("its schema is not {}", schema)));
         }
-        match step.get("kind").and_then(Value::str) {
-            Some("need") => {
-                let n = answers.call(PROGRAM, &step, bundle, run)?;
-                let fresh: Vec<String> = answers.responses.drain(answers.responses.len() - n..).collect();
-                send(format!("{{\"responses\":[{}]}}", fresh.join(","))).map_err(gone)?;
-            }
-            Some("final") => {
-                let (code, stdout, stderr) = final_step(&step)?;
-                return Ok(Outcome::Final { code, stdout: Some(stdout), stderr });
-            }
-            _ => return Err(protocol("a step that is neither need nor final".into())),
+        if !need {
+            return Ok((step, answers));
         }
+        let n = answers.call(program, &step, bundle, run)?;
+        send(format!("{{\"responses\":[{}]}}", answers.responses[answers.responses.len() - n..].join(","))).map_err(gone)?;
     }
 }
 

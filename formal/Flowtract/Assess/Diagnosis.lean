@@ -95,7 +95,7 @@ def Feature.cls : Feature → Class
     match m with
     | .nodeKind | .incrementalUpdate | .surroundingSql | .updateMethod | .artifact | .unknownType | .conversion
     | .declaration | .externalTableColumns | .spelling | .constantForm
-    | .typeOperation | .outputColumn | .nesting => .unsupported
+    | .typeOperation | .outputColumn | .nesting | .size => .unsupported
     | .missingContract | .contractMismatch => .additionalDefinition
     | .missingSql | .duplicateNode | .undeclaredDependency | .nodeAndSource | .updateDeclaration
     | .dependencyCycle | .defectiveDependency => .defectiveInput
@@ -276,6 +276,7 @@ def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   | .spelled .. => .matter .spelling
   | .types _ => .matter .typeOperation
   | .arguments .. | .ordered _ => .matter .contractMismatch
+  | .tooLarge .. => .matter .size
   | .inconsistent .. => .matter .toolFailure
 
 /-- 意味: 断った理由が何についてのものか。シグネチャの選択肢についての理由は、その選択肢の名前では優先順位を付けられないので、文 `m` の
@@ -483,6 +484,17 @@ def notFound? (message : String) : Option String :=
       | none => go cs
   (go message.toList).map String.ofList
 
+/-- 意味: Dataform と dbt が、更新の文で、表に付ける別名（`Adapter.DataformUpdate.statements`、`Adapter.DbtUpdate.jobs`）。 -/
+def toolAliases : List String := ["DBT_INTERNAL_SOURCE", "DBT_INTERNAL_DEST", "DATAFORM_SOURCE", "DATAFORM_DEST"]
+
+/-- 意味: 関数の名前 `path` の先頭が、ツールが付けた別名であるときの、その別名。更新のキーが式のとき、ツールはその前に別名を書くので、
+式の中の関数が、別名の付いた名前になる。そのような関数は無く、契約でも与えられない。
+
+例: キー `CONCAT(a, b)` から、`DBT_INTERNAL_SOURCE.CONCAT(a, b)`。 -/
+def aliasOf? : List String → Option String
+  | a :: _ :: _ => if toolAliases.contains (Feature.upper a) then some a else none
+  | _ => none
+
 /-- 意味: 契約から宣言した関数に、この引数の呼び出しに合うものが無い、という解析器のメッセージか。宣言した関数は、`組:名前` の形で名指しされる
 （GoogleSQL の関数には組の名前が付かない）。 -/
 def unmatched (message : String) : Bool :=
@@ -490,8 +502,13 @@ def unmatched (message : String) : Bool :=
   | _ :: rest :: _ => ((rest.splitOn "\n").headD "").toList.contains ':'
   | _ => false
 
-/-- 意味: 解析器が知らない関数による妨げ。`path` は名前の部分の並び。 -/
+/-- 意味: 解析器が知らない関数による妨げ。`path` は名前の部分の並び。名前の先頭がツールの別名なら、更新の宣言の誤り。 -/
 def ofUnknown (part : Part) (path : List String) : Obstacle :=
+  match aliasOf? path with
+  | some a => ⟨.matter .updateDeclaration, some part, .analysis,
+      "the key of the incremental update is an expression; the tool writes the alias " ++ a ++ " before it, so that the statement calls a function " ++
+        ".".intercalate path ++ ", which does not exist. Make the expression a column of the query and name that column as the key"⟩
+  | none =>
   let name := ".".intercalate path
   ⟨Feature.ofSqlFunction (Feature.upper name), some part, .analysis,
     "the function " ++ name ++
@@ -607,11 +624,11 @@ theorem unexamined_undetermined (D : GoogleSql.Tree.Decls) (part : Part) (node s
   exact ho
 
 /-- 意味: 解析器が、行ごとの関数を知らないと述べて文を断ったときの、その関数の名前の部分の並び。
-テーブル関数では「なし」（列が分からないので、仮に宣言しても解析できない）。 -/
+テーブル関数では「なし」（列が分からないので、仮に宣言しても解析できない）。ツールの別名が付いた名前（`aliasOf?`）でも「なし」。 -/
 def unknownScalar? : Stop → Option (List String)
   | .stopped (.unsupported _) m =>
     if (m.splitOn "able-valued function not found: ").length > 1 then none
-    else (notFound? m).map Provisional.pathOf
+    else ((notFound? m).map Provisional.pathOf).filter fun p => (aliasOf? p).isNone
   | _ => none
 
 /-- 意味: 知らない関数を仮に宣言して解析できた文の診断。断られたことと知らない関数は、妨げのまま残る。

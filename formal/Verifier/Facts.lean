@@ -75,13 +75,13 @@ structure Read where
   projectSemantics : Option Digest
   extraction : Catalog.Extraction
 
-/-- Reads the declarations the run identifies and computes the identities. -/
-def read (l : Kernel.Loaded) (systemsConst : Name) (s : Spec.System) (es : List Spec.Evidence) :
+/-- Reads the declarations the run identifies and computes the identities. `before`: what was already read from the same loaded
+project for the identification of the specification. -/
+def read (l : Kernel.Loaded) (systemsConst : Name) (s : Spec.System) (es : List Spec.Evidence) (before : Digest.Gathered := {}) :
     IO Read := do
   let named := (namedConstants s es).filter l.env.contains
   let theorems := (theoremNames es).filter l.env.contains
-  let x ← Digest.extraction l.env l.own {}
-    (SemanticsDigest.roots ++ systemsConst :: named ++ theorems)
+  let x := (← Digest.extended l.env l.own {} before (SemanticsDigest.roots ++ systemsConst :: named ++ theorems)).extraction
   let consts := named.filterMap fun n => do
     let digest ← Digest.closureDigest x [n]
     let shape ← Project.shapeOfConst l.env n
@@ -104,14 +104,17 @@ the Lean distribution by name, kind and type. -/
 structure Identity where
   value : Digest
   covered : Std.HashSet String
+  /-- What was read for it. -/
+  read : Digest.Gathered
 
 /-- Computes the identification (`Identity`). `none`: a root is not in the environment or a
 declaration the roots reach could not be read. -/
 def identity (l : Kernel.Loaded) (systemsConst : Name) (contracts schemas : Option Name) (named : List Name) : IO (Option Identity) := do
   let roots := SemanticsDigest.roots ++ systemsConst :: contracts.toList ++ schemas.toList ++ named
-  let x ← Digest.extraction l.env l.own {} roots
+  let read ← Digest.extended l.env l.own {} {} roots
+  let x := read.extraction
   return (Digest.closureDigest x roots).map fun value =>
-    { value, covered := Std.HashSet.ofList (x.decls.map (·.entry.name)) }
+    { value, read, covered := Std.HashSet.ofList (x.decls.map (·.entry.name)) }
 
 /-- **Is every constant of the goal terms inside the identification?** The goal terms of a
 run are built from the constant of the contracts, the model term, the tree literal, the goal definitions and their
@@ -194,9 +197,7 @@ the constants `names` reach and that are not in it yet, and then the declaration
 def extend (l : Kernel.Loaded) (names : List Name) (extra : List ConstantInfo) :
     StateT Checked IO Verify.Check := do
   let cur := (← get).env
-  let wanted := Kernel.closure l names {}
-  let todo := wanted.fold (init := ({} : Std.HashMap Name ConstantInfo)) fun acc n c =>
-    if cur.contains n then acc else acc.insert n c
+  let todo := Kernel.closure l cur.contains names {}
   let todo := extra.foldl (fun acc c => acc.insert c.name c) todo
   match ← Kernel.replay cur todo with
   | .ok env =>
@@ -270,11 +271,9 @@ def theoremFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) 
   let data := data.getD t.tree
   let goal := Kernel.certGoalExpr t g data
   let bridge := Kernel.bridgeExpr t Kernel.certificateName name g data rows
-  let wanted := Kernel.closure l (name ::
+  let todo := Kernel.closure l cur.contains (name ::
     ((goal.getUsedConstantsAsSet.toList ++ bridge.getUsedConstantsAsSet.toList).filter
       (· != Kernel.certificateName))) {}
-  let todo := wanted.fold (init := ({} : Std.HashMap Name ConstantInfo)) fun acc n c =>
-    if cur.contains n then acc else acc.insert n c
   let digest := Digest.closureDigest x [name]
   match ← Kernel.replay cur todo with
   | .ok env =>
@@ -312,14 +311,13 @@ def witnessFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) 
   | _, _, _ => return (fact, .unstated)
 
 /-- **The certificates and the table of facts**: the certificates of the run (`certify`),
-then one entry per item of evidence, in the same order; `none` where the evidence names no
+then one entry per item of `es`, the evidence about this target (`Verify.evidenceFor`), in the same order; `none` where the evidence names no
 proposition of the system (`Verify.expected`). When the model term, the contracts or the schemas are not certified no
 theorem is asked about: every entry is `none`, and the run ends as a failure of the tool. -/
 def facts (l : Kernel.Loaded) (base : Environment) (x : Catalog.Extraction) (t : Kernel.Terms)
     (schemas : Name × List Schema.Table) (systemsConst : Name) (systems : List Spec.System) (s : Spec.System)
-    (evidence : Option (Name × List Spec.Evidence)) :
+    (evidence : Option (Name × List Spec.Evidence)) (es : List Spec.Evidence) :
     IO (Verify.Certificates × List (Option Verify.EvidenceFact)) := do
-  let es := (evidence.map (·.2)).getD []
   let act : StateT Checked IO (Verify.Certificates × List (Option Verify.EvidenceFact)) := do
     let certificates ← certify l t schemas systemsConst systems evidence
     if certificates.model != .yes || certificates.declared != .yes || certificates.schemas != .yes then return (certificates, es.map fun _ => none)

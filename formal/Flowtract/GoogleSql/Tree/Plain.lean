@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Convert
+import Flowtract.GoogleSql.Tree.Span
 
 /-!
 # Flowtract.GoogleSql.Tree.Plain — clauses written with other clauses
@@ -152,7 +153,16 @@ end
 /-- 意味: 文を、変換が持つ走査だけで書き直したもの。出力の列は変わらない。 -/
 def Stmt.plain (E : List Extern) (s : Stmt) : Stmt := ⟨s.output, s.scan.plain E⟩
 
-/-- 意味: 問い合わせ文の変換。まず文を書き直し（`Stmt.plain`）、それを変換する。結果は、出力の列の名前と、出力の列の順に並べた実行計画。 -/
-def Stmt.conv (D : Decls) (s : Stmt) : V (List (String × SqlType) × Core.Rel) := (s.plain D.externs).convPlain D
+/-- 意味: 問い合わせ文の変換。大きすぎる文（`spanLimit`）は断る。そうでなければ、まず文を書き直し（`Stmt.plain`）、それを変換する。結果は、出力の列の名前と、
+出力の列の順に並べた実行計画。 -/
+def Stmt.conv (D : Decls) (s : Stmt) : V (List (String × SqlType) × Core.Rel) :=
+  if spanLimit < s.span then refuse (.tooLarge s.span spanLimit) else (s.plain D.externs).convPlain D
+
+theorem Stmt.conv_ok {D : Decls} {s : Stmt} {r : List (String × SqlType) × Core.Rel} (h : s.conv D = .ok r) :
+    (s.plain D.externs).convPlain D = .ok r := by
+  unfold Stmt.conv at h
+  split at h
+  · cases h
+  · exact h
 
 end Flowtract.GoogleSql.Tree

@@ -1,5 +1,6 @@
 import Translator.Transport
 import Flowtract.Assess.Render
+import Flowtract.Assess.Collect
 
 /-!
 # Translator.Assess — the transport code of `flowtract assess`
@@ -82,5 +83,41 @@ def assess (inp out err : IO.FS.Stream) : IO UInt32 := do
     | .ok b =>
       let (s, turn) := Assess.Session.start b
       assessLoop _ inp out err s turn
+
+/-! ## The answers of one translation, in one conversation
+
+`flowtract-translate --converse`: the first line is the hand-over of `translate` (`flowtract-translate-input/2`) without answers, the
+requests and the answers go as above, and the last line is the step `final` of `translate` or, where the collected answers give no
+translation (`Assess.collected`), `{"schema":"flowtract-translate-step/1","kind":"rounds"}`: the shell then goes on in rounds.
+`--collect` says `collected` in the place of `final`: the verifier makes the translation again from the answers. -/
+
+partial def converseLoop (sha : ByteArray → String) (inp out err : IO.FS.Stream) (i : StepInput) (whole : Bool)
+    (s : Assess.Session sha) (turn : Assess.Turn) (answers : List Response) : IO UInt32 := do
+  let say (j : Lean.Json) : IO Unit := do out.putStr j.compress; out.putStr "\n"; out.flush
+  match turn with
+  | .need requests =>
+    say (assessNeed requests)
+    match assessResponses (← inp.getLine) with
+    | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
+    | .ok more =>
+      let (s, turn) := s.next more
+      converseLoop sha inp out err i whole s turn (more.reverse ++ answers)
+  | _ =>
+    let kind (k : String) := Lean.Json.mkObj [("schema", "flowtract-translate-step/1"), ("kind", .str k)]
+    say (match Assess.collected sha i s.asked answers.reverse with
+      | some o => if whole then stepJ o else kind "collected"
+      | none => kind "rounds")
+    pure 0
+
+def converse (whole : Bool) (inp out err : IO.FS.Stream) : IO UInt32 := do
+  match (parseStrict "the input document" (← inp.getLine).toUTF8).bind stepInput with
+  | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
+  | .ok i =>
+    match Assess.begin Generator.Sha256.hex (.collecting i) with
+    | .error _ =>
+      out.putStr "{\"kind\":\"rounds\",\"schema\":\"flowtract-translate-step/1\"}\n"; out.flush; pure 0
+    | .ok b =>
+      let (s, turn) := Assess.Session.start b
+      converseLoop _ inp out err i whole s turn []
 
 end Translator

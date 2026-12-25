@@ -42,7 +42,7 @@ theorem satShown_empty {m : Model} {all : List GoogleSql.Core.Contract} {as : Li
   have he : NoRows m (Closure.emptyInputs (m.decls all)) := by
     intro t ht
     have : ((m.inputs.find? (·.table = t.table))).isSome := List.find?_isSome.2 ⟨t, ht, by simp⟩
-    simp [Closure.emptyInputs, Model.decls, this]
+    simp [Closure.emptyInputs, Model.decls, GoogleSql.Core.decide_nameEq, this]
   have hp : ∀ a ∈ as, @a.holds ⟨.sample⟩ (Closure.emptyInputs (m.decls all)) := fun a h _ => ha a h _ fun n t ht => by
     unfold restrictTo Closure.emptyInputs at ht
     split at ht

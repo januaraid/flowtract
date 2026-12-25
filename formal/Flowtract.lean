@@ -43,6 +43,7 @@ import Flowtract.Words.Parts.Conversions
 import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Words.Parts.ScriptNodes
+import Flowtract.Words.Parts.Scale
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Words.Parts.Scripts
 import Flowtract.Words.Parts.Settings
@@ -238,6 +239,7 @@ import Flowtract.Reading.Quality
 import Flowtract.Reading.Term
 import Flowtract.Assess.Overview
 import Flowtract.Assess.Render
+import Flowtract.Assess.Collect
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review

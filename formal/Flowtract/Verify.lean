@@ -60,7 +60,7 @@ def Model.contractsOf (m : Model) (all : List GoogleSql.Core.Contract) : List Go
 
 /-- 意味: 証明の対象に使う宣言。入力テーブルの列の型と、契約。 -/
 def Model.decls (m : Model) (all : List GoogleSql.Core.Contract) : Decls where
-  tables n := (m.inputs.find? (·.table = n)).map fun t => (modelColumns t).map (·.2)
+  tables n := (m.inputs.find? fun t => @decide (t.table = n) (nameEq _ _)).map fun t => (modelColumns t).map (·.2)
   contracts := m.contractsOf all
 
 def Model.required (m : Model) (n : String) : List Nat := ((m.inputs.find? (·.table = n)).map requiredColumns).getD []
@@ -380,7 +380,7 @@ theorem satShown_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : �
   have he : NoRows m (Closure.emptyInputs (m.decls all)) := by
     intro t ht
     have : ((m.inputs.find? (·.table = t.table))).isSome := List.find?_isSome.2 ⟨t, ht, by simp⟩
-    simp [Closure.emptyInputs, Model.decls, this]
+    simp [Closure.emptyInputs, Model.decls, decide_nameEq, this]
   refine ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, nofun⟩, by simp [hn], hs _, sample_env hv⟩, he⟩
 
 /-- 題名: 述べる前提が無く、契約が満たせて、大きさが上限を超えないなら、前提をすべて満たす実行がある -/

@@ -1071,16 +1071,16 @@ theorem systemsTree_injective {a b : List System} (h : systemsTree a = systemsTr
   (ofList_inj_up_to systemTree System.withoutDisplay systemTree_eq_iff).1 h
 
 /-- 意味: 証拠 1 件の木。命題の識別子、種類、証明の定理の名前、使う前提の名前の並び、充足可能性の
-定理の名前、使う前提の充足可能性の定理の名前（あれば）、反例のデータの定数の名前（あれば）。 -/
+定理の名前、使う前提の充足可能性の定理の名前（あれば）、反例のデータの定数の名前（あれば）、対象の名前（あれば）。 -/
 def evidenceItemTree (e : Evidence) : Tree :=
   .node [.str e.proposition, kindTree e.kind, nameTree e.proof, Tree.ofList nameTree e.used,
     nameTree e.witness, Tree.ofOption nameTree e.usedWitness,
-    Tree.ofOption nameTree e.counterexample]
+    Tree.ofOption nameTree e.counterexample, Tree.ofOption .str e.target]
 
 theorem evidenceItemTree_inj (a b : Evidence) : evidenceItemTree a = evidenceItemTree b ↔ a = b := by
   cases a; cases b
   simp [evidenceItemTree, kindTree_inj, nameTree_inj, Tree.ofList_inj nameTree_inj,
-    Tree.ofOption_inj nameTree_inj]
+    Tree.ofOption_inj nameTree_inj, Tree.ofOption_inj (f := Tree.str) (fun a b => by simp)]
 
 /-- **The tree of a list of evidence items.**
 

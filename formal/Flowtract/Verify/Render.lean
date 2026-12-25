@@ -1721,10 +1721,12 @@ def columnsDiffer (i : Input) : Bool :=
 module is the one of this run and there is no such theorem.
 
 意味: 証明目標のモジュールが古いとき（いつも）と、目標の証明でない定理があるときに、1 度だけ述べる文。どちらも
-無ければ空。 -/
+無ければ空。ほかの対象についての証拠を使わなかったときは、その件数も述べる。 -/
 def goalsNotes (i : Input) : List String :=
   (if staleGoals i || anyOtherGoal i then [goalsModuleText (columnsDiffer i) i.aids.goals] else []) ++
-  (if anyOtherGoal i then ["If a goal of this run does not hold, write a counterexample instead of a proof."] else [])
+  (if anyOtherGoal i then ["If a goal of this run does not hold, write a counterexample instead of a proof."] else []) ++
+  (if i.aids.elsewhere = 0 then [] else
+    [toString i.aids.elsewhere ++ " item(s) of evidence are about other targets of the project and were not used in this run."])
 
 /-- What the fact table says is wrong with one named theorem, in words; empty when the
 theorem is accepted for its goal and depends on allowed axioms only.
