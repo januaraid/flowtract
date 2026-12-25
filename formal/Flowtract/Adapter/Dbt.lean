@@ -229,7 +229,7 @@ def runResultsSchema : String := "https://schemas.getdbt.com/dbt/run-results/v6.
 
 /-- 意味: dbt が、版の付かない名前のビューをもう一つ書くときに、外で確認する事実。 -/
 def pointerPremise : String :=
-  "The additional view that dbt writes under the name without the version is none of the tables of the verified closure."
+  "The additional view that dbt writes under the name without the version is none of the tables of the verified closure. If the model sets grant_access_to, the account may change the access list of that dataset for this view."
 
 /-- What dbt sends for `grants` besides GRANT, and what a failure leaves. GRANT itself: `grantPremises`.
 
@@ -789,9 +789,9 @@ def configFields (k : NodeKind) : List Field :=
     { key := "freshness", cls := .noEffect
       why := "not used when the model is run; that the model is run is an outside premise" },
     { key := "labels", cls := .noEffect
-      why := "labels attached to the table and the job; a value that is no text is refused (`labelProblems`)" },
+      why := "labels attached to the table and the job; one that BigQuery does not allow is refused (`labelProblems`)" },
     { key := "labels_from_meta", cls := .noEffect
-      why := "labels attached to the table; a value that is no text is refused (`labelProblems`)" },
+      why := "labels attached to the table; one that BigQuery does not allow is refused (`labelProblems`)" },
     { key := "resource_tags", cls := .premise [.null, .obj []]
         "Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables."
       why := "tags attached to the table" },
@@ -825,7 +825,7 @@ def configFields (k : NodeKind) : List Field :=
     { key := "contract", shape := Json.isObj
       cls := if k = .materializedView then .noEffect else .premise [.obj [("alias_types", .bool true), ("enforced", .bool false)],
           .obj [("alias_types", .bool false), ("enforced", .bool false)]]
-        "The columns of the query have the names and the types of the contract; otherwise dbt stops before the table is written."
+        "The columns of the query have the names and the types of the contract; otherwise dbt stops before the table is written. dbt learns them by sending the query once more on its own (WHERE FALSE), and this query ends without an error, also for a view, whose creation itself evaluates nothing."
       why := if k = .materializedView then "not used: the model is a materialized view"
         else "the table gets the columns in the order of the contract, and a NULL in a column declared not_null makes the run fail" },
     { key := "grants", cls := .premise [.obj []] revokePremise
@@ -1191,8 +1191,8 @@ def seedConfigFields : List Field :=
     { key := "access", cls := .noEffect, why := "checked while parsing only" },
     { key := "static_analysis", cls := .noEffect, why := "not used when the seed is loaded" },
     { key := "persist_docs", cls := .noEffect, why := "writes descriptions to the table after the load, and policy tags where columns are described, which is a fact to confirm; the rows are unchanged" },
-    { key := "labels", cls := .noEffect, why := "labels attached to the table; a value that is no text is refused (`labelProblems`)" },
-    { key := "labels_from_meta", cls := .noEffect, why := "labels attached to the table; a value that is no text is refused (`labelProblems`)" },
+    { key := "labels", cls := .noEffect, why := "labels attached to the table; one that BigQuery does not allow is refused (`labelProblems`)" },
+    { key := "labels_from_meta", cls := .noEffect, why := "labels attached to the table; one that BigQuery does not allow is refused (`labelProblems`)" },
     { key := "resource_tags", cls := .premise [.null, .obj []]
         "Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables."
       why := "tags attached to the table" },
@@ -1523,21 +1523,21 @@ def writesPointer (byDefault : Bool) (e : Json) : Bool :=
   | _, _ => false
 
 /-- A header that dbt sends again after the table was written: what it reads may have changed, so its first run says nothing about the second.
-Only the definitions of temporary functions are sure to end the same way whatever the tables hold.
 
-意味: `sql_header` に、一時的な関数を作る文のほかの文があり、どこかにテーブルを読む句（`FROM`）があること。テーブルを読んで失敗しうるので、
-モデルのテーブルを書いた後にもう一度送ると、1 度目と違う終わり方をしうる。 -/
-def headerReads (sql : String) : Bool :=
-  (statementWords sql).contains "FROM" &&
-    ((String.ofList (uncommented sql.toList)).splitOn ";").any fun s =>
-      match statementWords s with
-      | [] => false
-      | "CREATE" :: "OR" :: "REPLACE" :: t :: "FUNCTION" :: _ => !["TEMP", "TEMPORARY"].contains t
-      | "CREATE" :: t :: "FUNCTION" :: _ => !["TEMP", "TEMPORARY"].contains t
-      | _ => true
+意味: `sql_header` に、テーブルを読む句（`FROM`）があること。テーブルを読んで失敗しうるので、モデルのテーブルを書いた後にもう一度送ると、1 度目と違う終わり方をしうる。 -/
+def headerReads (words : List String) : Bool := words.contains "FROM"
 
-#guard headerReads "assert not exists (select 1 from t);" && headerReads "create temp function f() as ((select 1 from t)); declare x int64 default f();"
-#guard !headerReads "create temp function f(d date) as (extract(year from d)); -- from\n" && !headerReads "declare x int64 default 1;"
+/-- BigQuery refuses a job that creates a view after a temporary function, also where the view does not use it ("Creating views with temporary
+user-defined functions is not supported", observed 2026-12-26). A view of the model itself with such a header is refused by the translation (`viewStep`).
+
+意味: `sql_header` の語の並びに、一時的な関数を作る文があること。 -/
+def headerDefines : List String → Bool
+  | [] => false
+  | "TEMP" :: "FUNCTION" :: _ | "TEMPORARY" :: "FUNCTION" :: _ => true
+  | _ :: rest => headerDefines rest
+
+#guard headerReads (statementWords "assert not exists (select 1 from t);") && !headerReads (statementWords "declare x int64 default 1; -- from")
+#guard headerDefines (statementWords "create or replace temp function f() as (1);") && !headerDefines (statementWords "create temp table t as select 1;")
 
 /-- 意味: dbt が、クエリと同じジョブの中で宣言する変数の名前（大文字）。`_dbt_max_partition` と、パーティションを置き換えるときのもの。 -/
 def toolVariables : List String := ["_DBT_MAX_PARTITION", "DBT_PARTITIONS_FOR_REPLACEMENT"]
@@ -1547,8 +1547,11 @@ def toolVariables : List String := ["_DBT_MAX_PARTITION", "DBT_PARTITIONS_FOR_RE
 * With an enforced contract, before every statement that creates a table or view: `<sql_header> select * from (<query>) as __dbt_sbq where false and … limit 0`,
   a job of its own, to learn the columns (`assert_columns_equivalent`). The query and the header are the ones of the script that follows and meet the same tables,
   so it can fail only as that script can, except for two things: the header must not change a table, and the variables that dbt declares in that script do not exist here.
+  For a view this does not hold: the statement that creates it does not run the query, and the model charges a failure to those who read the view. That this query
+  ends without an error is therefore part of the premise on the setting `contract`.
 * For the latest version of a model, after its hooks: a view under the name without the version, made with every setting of the model but its hooks and
-  `persist_docs`, so again with the `sql_header`. The tables may differ now. A view cannot have `enable_change_history`; there dbt stops.
+  `persist_docs`, so again with the `sql_header`. The tables may differ now, and no view can be created after a temporary function. A view cannot have
+  `enable_change_history`; there dbt stops. The header of a materialized view is sent with this view only, so no other statement shows whether it runs.
 
 Whether the flag of the run asks for the view is not in every artifact; a model for which only the setting is missing counts as one with the view.
 
@@ -1562,8 +1565,12 @@ def repeatProblems (what : String) (e : Json) : List (String × String) :=
     ((toolVariables.filter fun v => (statementWords header ++ statementWords ((e.getStr? "compiled_code").getD "")).contains v).map fun v =>
       ("a variable that dbt declares, on a model with an enforced contract: dbt sends the query once more, on its own, to compare the columns, and there the variable is not declared" ++ what, v.toLower))) ++
   (if !writesPointer true e then [] else
-    (if headerWrites (statementWords header) || headerReads header then
-      [("config.sql_header with a statement that reads or changes a table, on the latest version of a model: dbt sends the header once more, with the view under the name without the version (latest_version_pointer.enabled: false writes no such view)" ++ what, Json.quote header)] else []) ++
+    (if headerWrites (statementWords header) || headerReads (statementWords header) then
+      [("config.sql_header with a statement that reads or changes a table, on the latest version of a model: dbt sends the header once more, with the view under the name without the version (latest_version_pointer.enabled: false writes no such view)" ++ what, Json.quote header)]
+    else if headerDefines (statementWords header) then
+      [("config.sql_header with a temporary function, on the latest version of a model: dbt sends the header once more, with the view under the name without the version, and BigQuery creates no view in a job that has a temporary function (latest_version_pointer.enabled: false writes no such view)" ++ what, Json.quote header)]
+    else if kindOf e == .materializedView && header != "" then
+      [("config.sql_header on the latest version of a materialized view: dbt sends the header only with the view under the name without the version (latest_version_pointer.enabled: false writes no such view)" ++ what, Json.quote header)] else []) ++
     (if ((configOf e).get? "enable_change_history").bind Json.bool? == some true then
       [("config.enable_change_history on the latest version of a model: dbt gives the setting to the view under the name without the version as well, and stops (latest_version_pointer.enabled: false writes no such view)" ++ what, "true")] else []))
 
@@ -1798,27 +1805,35 @@ escape of JSON means the same character in GoogleSQL. The description of a colum
 written as Python prints them.
 
 意味: `persist_docs` がテーブルの説明を書き込むとき、説明の文字のうち、dbt が GoogleSQL の文字列として書けないもの（U+FFFF より後ろの文字。絵文字、一部の漢字など）が
-あるという理由。マテリアライズドビューでは、`persist_docs` が空でなければ、書き込まれるとみなす。 -/
+あるという理由。マテリアライズドビューの文に書き込まれるのは、`config` の中の `description` だけで、`persist_docs` が空でなければ書き込まれるとみなす。
+ふつうの説明は API で付くので、どの文字でもよい。 -/
 def docProblems (e : Json) : List (String × String) :=
-  if !(((configOf e).get? "persist_docs").any (switchedOn "relation") || kindOf e == .materializedView && switchedOn "persist_docs" (configOf e)) then [] else
-    (((e.getStr? "description").toList ++ ((configOf e).getStr? "description").toList).filter fun s => s.toList.any fun c => decide (0xFFFF < c.val)).map fun s =>
+  let written := if kindOf e == .materializedView then if switchedOn "persist_docs" (configOf e) then (configOf e).getStr? "description" else none
+    else if ((configOf e).get? "persist_docs").any (switchedOn "relation") then e.getStr? "description" else none
+  (written.toList.filter fun s => s.toList.any fun c => decide (0xFFFF < c.val)).map fun s =>
       ("the description has a character above U+FFFF (an emoji, a rare character) and persist_docs.relation is on: dbt writes it as an escape that BigQuery refuses, and the statement that creates the table fails; leave the character out, or switch persist_docs.relation off", Json.quote s)
 
 /-- `OPTIONS(labels = [('key', 'value')])` takes pairs of texts, and so does `tags`. dbt writes another value as Python prints it: a number, `True`,
 `None`, a list. BigQuery refuses such a list. A text is written as Python prints it as well, in the quotation marks that need the fewest escapes; the escapes
-it uses (`\\`, `\'`, `\n`, `\r`, `\t`, `\x`, `\u`, `\U`) mean the same characters in GoogleSQL, so every text arrives as it is. What BigQuery asks of the content of a label
-(length, characters, number) is not looked at: a statement it refuses is a run that does not succeed, which is an outside premise. The `meta` of a
-materialized view is not written.
+it uses (`\\`, `\'`, `\n`, `\r`, `\t`, `\x`, `\u`, `\U`) mean the same characters in GoogleSQL, so every text arrives as it is. The `meta` of a
+materialized view is not written with it, but with the view for its latest version.
 
-意味: テーブルのラベル（`labels`。`labels_from_meta` があれば `meta` も）とタグ（`resource_tags`）のうち、値が文字列でないもの。dbt はそのまま `OPTIONS` に書くので、
-テーブルを作る文が失敗する。
+意味: テーブルのラベル（`labels`。`labels_from_meta` があれば `meta` も）とタグ（`resource_tags`）のうち、値が文字列でないものと、
+ラベルのうち、キーか値が BigQuery の許さないもの（`labelText`）と、ラベルが 64 個を超えること。dbt はそのまま `OPTIONS` に書くので、テーブルを作る文が失敗する。
 
-例: `labels: {priority: 1}` では、`labels.priority`。`labels: {priority: '1'}` なら、空。 -/
+例: `labels: {priority: 1}` では、`labels.priority`。`labels: {priority: '1'}` なら、空。`labels: {team: 'Sales Team'}` では、`labels.team`。 -/
 def labelProblems (e : Json) : List (String × String) :=
   let of (key : String) := (((configOf e).get? key).getD .null).fields
-  let added := if switchedOn "labels_from_meta" (configOf e) && kindOf e != .materializedView then (of "meta").filter fun kv => !(of "labels").any (·.1 == kv.1) else []
-  (((of "labels").map (("labels", ·))) ++ added.map (("meta", ·)) ++ (of "resource_tags").map (("resource_tags", ·))).filterMap fun x =>
-    if (x.2.2.str?).isSome then none else
+  let added := if switchedOn "labels_from_meta" (configOf e) && (kindOf e != .materializedView || writesPointer true e) then (of "meta").filter fun kv => !(of "labels").any (·.1 == kv.1) else []
+  let labels := (of "labels").map (("labels", ·)) ++ added.map (("meta", ·))
+  (if labels.length ≤ 64 then [] else [("more labels on a table than the 64 BigQuery allows (config.labels, config.meta with labels_from_meta)", toString labels.length)]) ++
+  (labels ++ (of "resource_tags").map (("resource_tags", ·))).filterMap fun x =>
+    match x.2.2.str? with
+    | some v =>
+      if x.1 == "resource_tags" || (labelText true x.2.1 && labelText false v) then none else
+        some ("a label of the table that BigQuery does not allow, so that the statement creating the table fails: " ++ labelRule ++ "; write it so" ++
+          (if x.1 == "meta" then ", or switch labels_from_meta off" else "") ++ ": config." ++ x.1 ++ "." ++ x.2.1, x.2.2.render)
+    | none =>
       some ("a label or tag of the table whose value is no text: dbt writes it into OPTIONS as it is, and BigQuery refuses the statement; write the value in quotation marks" ++
         (if x.1 == "meta" then ", or switch labels_from_meta off" else "") ++ ": config." ++ x.1 ++ "." ++ x.2.1, x.2.2.render)
 
@@ -1849,10 +1864,8 @@ def contractTextProblems (e : Json) : List (String × String) :=
 def expiryProblems (e : Json) : List (String × String) :=
   if kindOf e == .view then [] else
   match (configOf e).get? "partition_expiration_days" with
-  | none | some .null | some (.num _) => []
-  | some (.str s) =>
-    if s ≠ "" && s.toList.all (fun c => c.isDigit || c == '.') then [] else [("config.partition_expiration_days is not a number", Json.quote s)]
-  | some v => [("config.partition_expiration_days is not a number", v.render)]
+  | none | some .null => []
+  | some v => if isNumber v then [] else [("config.partition_expiration_days is not a number", v.render)]
 
 /-- 意味: 設定に書かれた `partition_expiration_days` の値。書かれていないか null なら空。 -/
 def expirationDays (e : Json) : List Json :=
@@ -2576,7 +2589,9 @@ def programReasons (ctx : Context) (inc fr : Option Json) (e : Json) : List (Str
   classify nodeFields "" e ++ classify (configTable false e) "config." (configOf e) ++ nestedUnsupported false e ++
   (if relationOk "alias" e then [] else
     [("relation_name is not `database`.`schema`.`alias`", ((e.get? "relation_name").getD .null).render)]) ++
-  (partitionProblems e ++ clauseProblems e ++ grantProblems e ++ optionProblems e ++ expiryProblems e ++ pointerTextProblems e ++ repeatProblems "" e) ++
+  (partitionProblems e ++ clauseProblems e ++ grantProblems e ++ optionProblems e ++ expiryProblems e ++ pointerTextProblems e ++ repeatProblems "" e ++
+    -- the labels of such a model are written with the view for its latest version only
+    if writesPointer true e then labelProblems e else []) ++
   ((hooksOf "pre-hook" e ++ hooksOf "post-hook" e).map fun h => ("hook on a model made by a program", h.render)) ++
   ((headerOf e).toList.map fun h => ("config.sql_header on a model made by a program: whether it is sent is not known", Json.quote h)) ++
   (if enforced e then [("enforced contract on a model made by a program: whether it is applied to the table is not known", "config.contract")] else []) ++

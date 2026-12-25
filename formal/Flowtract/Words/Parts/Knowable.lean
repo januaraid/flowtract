@@ -48,6 +48,9 @@ reading_phrase knAddUnfiltered (d : Translate.Done) (out : List String) (x : Tra
 reading_phrase knFilterSettled (ds : List Translate.Done) (w : Adapter.Warning) : "読み取りの警告{w}を、変換したノード{ds}の文から分かることに合わせたもの" := Translate.filterSettled ds w
 
 reading_phrase knAssumed (d : Translate.Done) : "{d}のスクリプトが、引き継ぐものが無いとして読んだ、LIKE、COPY、CLONE の元のテーブルの名前と、新しいテーブルを作る文が既定の丸め方を自分で書くかどうかの組の一覧" := d.assumed
+reading_phrase knReplaced (d : Translate.Done) : "{d}のスクリプトが、始まるときに在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化の一覧" := d.replaced
+reading_phrase knExpects (d : Translate.Done) : "{d}のスクリプトが、始まるときに在るテーブルについて求める、分割とクラスタ化の一覧" note "前の内容を持ち越すノードでは、自分のテーブルのものも入る。" := d.expects
+reading_phrase knSplitFault (ds : List Translate.Done) : "ノード{ds}のどれかが、次の実行の始まりに求めるものと違う分割かクラスタ化のテーブルを残すときの、断る理由" note "無ければ値なし。" := Translate.splitFault? ds
 reading_phrase knKinds (d : Translate.Done) : "{d}のスクリプトが読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた種類の並び" := d.kinds
 reading_phrase knKindOf (ns : List Adapter.RawNode) (ds : List Translate.Done) (s : String) : "プロジェクトのノード{ns}と、変換したノード{ds}から分かる、{s}の種類（テーブル、ビュー、マテリアライズドビュー）" note "分からなければ値なし。" := Translate.kindOf? ns ds s
 reading_phrase knKindFault (ns : List Adapter.RawNode) (ds : List Translate.Done) : "ノード{ds}のどれかが、対象を、プロジェクトのノード{ns}から分かる種類と違う種類で呼ぶ GRANT か ALTER を持つときの、断る理由" note "無ければ値なし。" := Translate.kindFault? ns ds
@@ -63,6 +66,18 @@ reading_names Flowtract.Translate.taken_sound : done => "変換したノード",
 reading_names Flowtract.Translate.rounds_sound : done => "変換したノード", d => "ノード", t => "そのテーブル", l => "列の制限"
 reading_names Flowtract.GoogleSql.Tree.replaced_split : s => "文の前の範囲", c => "作成の文", r => "文の結果", t => "前のテーブル", "t'" => "新しいテーブル", new => "分割方法"
 reading_names Flowtract.GoogleSql.Tree.altered_split : s => "文の前の範囲", place => "文の場所", name => "テーブルの名前", quiet => "IF_EXISTSの有無", actions => "文の操作", r => "文の結果", t => "テーブル", a => "操作"
+reading_names Flowtract.GoogleSql.Tree.first_split : s => "文の前の範囲", c => "作成の文", r => "文の結果", t => "新しいテーブル"
+reading_names Flowtract.Translate.split_sound : done => "変換したノード", d => "ノード", r => "求めるもの", t => "残るテーブル"
+reading_phrase knMade (d : Translate.Done) : "{d}の文が定義する、本体を読む関数と手続きの名前の一覧" := d.made
+reading_phrase knAbout (c : Translate.ContractDecl) : "{c}が述べる関数と、効果を述べる手続きの名前の一覧" := c.about
+reading_phrase knTwofold (cs : List Translate.ContractDecl) (ds : List Translate.Done) : "契約{cs}のうちノード{ds}が呼ぶもののどれかが、同じノードのどれかの文が定義する関数か手続きについてのものでありうるときの、断る理由" note "無ければ値なし。" := Translate.twofoldFault? cs ds
+reading_phrase knMayName (a b : String) : "名前{a}と名前{b}が、同じ関数、手続き、モデルを指しうるかどうか" note "プロジェクトの無い名前は、どのプロジェクトのものとも比べる。大文字と小文字は区別しない。" := GoogleSql.mayName a b
+reading_phrase knResolved (p n : String) : "既定のプロジェクトが{p}のときに名前{n}が指すもの（小文字の部分の並び）" := GoogleSql.resolved p n
+reading_phrase knPairRefusals (cs : List Translate.ContractDecl) : "契約{cs}の 1 つずつと、2 つずつの組について、断る理由の一覧" := Translate.pairRefusals cs
+reading_phrase knProcedure (c : Translate.ContractDecl) : "{c}が効果を述べる手続きの名前" note "手続きの効果を述べていなければ値なし。" := c.procedure?
+reading_names Flowtract.GoogleSql.mayName_iff : a => "一方の名前", b => "他方の名前", p => "一方の文の既定のプロジェクト", q => "他方の文の既定のプロジェクト"
+reading_names Flowtract.Translate.one_spelling : cs => "プロジェクトの契約"
+reading_names Flowtract.Translate.contract_apart : cs => "プロジェクトの契約", done => "変換したノード", e => "呼ぶノード", c => "契約", n => "契約の述べる名前", d => "定義するノード", f => "定義される名前", p => "契約の名前の既定のプロジェクト", q => "定義の既定のプロジェクト"
 reading_names Flowtract.Translate.kinds_sound : nodes => "プロジェクトのノード", done => "変換したノード", d => "ノード", x => "呼ばれた対象", k => "分かる種類"
 
 reading_noun knExpirationText : "閉包のテーブルが古さによって消えないという前提の文（宣言した期限に頼る事項を含む）" := Adapter.expirationPremise

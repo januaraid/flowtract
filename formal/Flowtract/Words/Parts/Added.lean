@@ -12,6 +12,7 @@ import Flowtract.Words.Parts.Funcs
 import Flowtract.Words.Parts.Fix1
 import Flowtract.Words.Parts.Answered
 import Flowtract.Words.Parts.Reads
+import Flowtract.Words.Parts.Moments
 import Flowtract.Words.Parts.Grounds
 import Flowtract.GoogleSql.Tree.WithQuery
 import Flowtract.Words.Parts.Zone
@@ -243,7 +244,7 @@ reading_phrase nwIsRange (ws : List String) : "GENERATE_ARRAY の開き括弧の
 reading_phrase nwDfClause (t : Adapter.Json) : "Dataform のテーブル{t}の、分割と並び替えの指定のうち、決まった形で読めないものの一覧" := Adapter.Dataform.clauseProblems t
 reading_phrase nwDfFilter (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みが必須なのに、条件を書かずに MERGE で更新する宣言であることの報告（そうでなければ空）" := Adapter.Dataform.filterProblems t
 reading_noun nwJobLabelLimit : "1 つのジョブに付けられるラベルの数の上限" := Adapter.Dataform.jobLabelLimit
-reading_phrase nwDfLabels (a : Adapter.Json) : "Dataform のアクション{a}のジョブに付くラベルが、上限を超えることの報告（超えなければ空）" := Adapter.Dataform.labelProblems a
+reading_phrase nwDfLabels (a : Adapter.Json) : "Dataform のアクション{a}のラベルについての報告" note "ジョブに付く数が上限を超えることと、BigQuery が許さないキーか値。無ければ空。" := Adapter.Dataform.labelProblems a
 reading_phrase nwDfValues (t : Adapter.Json) : "Dataform のテーブル{t}に書かれた値から、送られる文かジョブが、宣言と違うことをするか失敗すると分かるものの一覧" := Adapter.Dataform.valueProblems t
 reading_phrase nwDisabledStep (a : Adapter.Json) : "Dataform の操作{a}が、無効にされていて、ほかに対応範囲の外にある理由を持たないかどうか" := Adapter.Dataform.disabledStep a
 reading_phrase nwAllNames (j : Adapter.Json) : "Dataform のコンパイル結果{j}の、すべてのアクションと宣言の名前の一覧" note "同じ名前が 2 度あれば、2 度現れる。" := Adapter.Dataform.allNames j

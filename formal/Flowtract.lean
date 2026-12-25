@@ -49,7 +49,7 @@ import Flowtract.Words.Parts.Conversions
 import Flowtract.Words.Parts.Guarded
 import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.Meta
-import Flowtract.Words.Parts.Moments
+import Flowtract.Words.Parts.Clocks
 import Flowtract.Words.Parts.Names
 import Flowtract.Words.Parts.Usable
 import Flowtract.Words.Parts.ScriptItems
@@ -58,6 +58,7 @@ import Flowtract.Words.Parts.Scale
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Words.Parts.Scripts
 import Flowtract.Words.Parts.ScriptVariables
+import Flowtract.Words.Parts.Rewrites
 import Flowtract.Words.Parts.Settings
 import Flowtract.Words.Parts.StatesOrder
 import Flowtract.Words.Parts.TextTime
@@ -141,6 +142,7 @@ import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.DbtVersion
 import Flowtract.Adapter.Read
+import Flowtract.Adapter.Settled
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Adapter.Refused
 import Flowtract.Effects
@@ -229,6 +231,7 @@ import Flowtract.Translate.Refusal
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
+import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses
 import Flowtract.Reach
 import Flowtract.Assist
