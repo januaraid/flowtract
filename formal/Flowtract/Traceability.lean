@@ -1906,14 +1906,14 @@ def requirements : List Entry := [
             situation := "報告に並んだ、実環境で確かめるスキーマの表を、自分が宣言したテーブルと見比べている"
             wants := "自分の書いた宣言だけが前提になっていると分かったうえで、実環境との照合に進む" }
           technical := [
-            "宣言は、検証器のプログラムがコンパイル済みのプロジェクトから読み取り、変換と証明目標に渡す。その読み取りは信頼しない。定数の木が、読み取った値の木と等しいことを、Lean のカーネルが確かめる（木が同じなら、宣言は同じである。schemasTree_injective）。そのうえで、変換が渡したどの入力テーブルも、読み取った宣言の中の、そのテーブルのただ 1 つの宣言であることを求める。期限だけは、同じ行について述べるほかの宣言（ワイルドカードテーブルと、それが含むテーブル）のものも加える。変換が渡すものは、この照合をいつも満たす（deliverable_of_step）。",
+            "宣言は、検証器のプログラムがコンパイル済みのプロジェクトから読み取り、変換と証明目標に渡す。その読み取りは信頼しない。定数の木が、読み取った値の木と等しいことを、Lean のカーネルが確かめる（木が同じなら、宣言は同じである。schemasTree_injective）。そのうえで、変換が渡したどの入力テーブルも、読み取った宣言の中の、そのテーブルのただ 1 つの宣言であることを求める。期限だけは、同じ行について述べるほかの宣言（ワイルドカードテーブルと、それが含むテーブル）のものも加える。加えても、許す行の消え方は増えるだけで、減らない（aged_lost）。変換が渡すものは、この照合をいつも満たす（deliverable_of_step）。",
             "証明の確認（check --artifact proof）と証明の作業パッケージ（instruct --task prove）も、同じ確認を経る。変換（translate）と適用の診断（assess）は、カーネルに問わない。渡すものは読み取りに頼るが、検証の結果ではない。"]
           trust := [.list [
             "カーネルの答えが正しく、そのまま事実の表に写ること。",
             "木（数、文字列、並び）を項として書く短い関数と、宣言の木を計算するコンパイルしたコード。",
             "flowtract.toml が名前を挙げた定数を、その名前で指すこと。"]]
           outOfScope := "実環境のテーブルが、宣言のとおりであること。人が確かめる。" },
-        statements := [``Flowtract.Verify.verified_schemas, ``Flowtract.Verify.deliverable_of_step, ``Flowtract.Verify.schemasTree_injective, ``Flowtract.Verify.uncertified_exit] }],
+        statements := [``Flowtract.Verify.verified_schemas, ``Flowtract.Translate.aged_lost, ``Flowtract.Verify.deliverable_of_step, ``Flowtract.Verify.schemasTree_injective, ``Flowtract.Verify.uncertified_exit] }],
     theorems := [``Flowtract.Verify.unaccepted_not_established, ``Flowtract.Verify.no_proposition_not_established, ``Flowtract.Verify.established_denotes, ``Flowtract.Verify.established_deliverable, ``Flowtract.Verify.goal_post_iff, ``Flowtract.Verify.goal_success_iff, ``Flowtract.Verify.sat_iff, ``Flowtract.Verify.goals_iff, ``Flowtract.Verify.established, ``Flowtract.GoogleSql.Core.Closure.Goal.tables, ``Flowtract.Verify.outcome_lib_irrelevant, ``Flowtract.Verify.satGoal_nil, ``Flowtract.verify_isSound, ``Flowtract.classify_conditional_iff, ``Flowtract.type_mismatch_rejected, ``Flowtract.denote_weaken, ``Flowtract.correct_of_stronger_assumptions, ``Flowtract.observeWith_proved, ``Flowtract.Examples.EndToEnd.pipeline_goal, ``Flowtract.Examples.EndToEnd.pipeline_correct, ``Flowtract.Examples.EndToEnd.c_sound, ``Flowtract.Examples.EndToEnd.real_run_correct, ``Flowtract.Examples.EndToEnd.assumption_needed, ``Flowtract.legitimateInput_iff, ``Flowtract.assumptionsScopedOk_iff, ``Flowtract.typesOk_iff, ``Flowtract.verify_sound] },
   { id := "REQ-11",
     title := "要件が成り立たないとき、検査器が確認した反例だけを、形式モデル上の反例として示す",

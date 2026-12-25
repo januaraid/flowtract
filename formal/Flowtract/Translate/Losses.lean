@@ -113,4 +113,24 @@ theorem expiring_full {U : Type} {t : Schema.Table} {f : GoogleSql.Tree.Fading} 
     · rw [e] at h10; exact .inr (.inl (key _ h10.symm))
     · rw [e] at h10; exact .inr (.inr (key _ h10.symm))
 
+/-- **The expiration of the other declarations only adds runs.** Whatever rows a table can lose by its own declaration, it can lose by the one the model takes.
+
+題名: 同じ行についてのほかの宣言の期限を加えても、許される行の消え方は増えるだけで、減らない
+
+期限の無い宣言では、行は 1 つも消えない。
+
+変数:
+* `ages` — 行が期限で消えると宣言されたテーブル
+* `t` — 入力テーブルの宣言。例: `p.raw.log_*`
+* `cols` — その列の名前と型
+* `now` — 文が始まった時点
+* `rows` — テーブルの行
+* `left` — 消えずに残った行 -/
+theorem aged_lost (ages : List Schema.Table) (t : Schema.Table) (cols : List (String × GoogleSql.Tree.Ty)) (now : Int) (rows left : List (Nat → Option GoogleSql.Core.Value))
+    (h : GoogleSql.Tree.Lost (fun r => ∃ f, GoogleSql.Tree.Fading.of t.table cols t.expires = some f ∧ f.May now r) rows left) :
+    GoogleSql.Tree.Lost (fun r => ∃ f, GoogleSql.Tree.Fading.of t.table cols (aged ages t).expires = some f ∧ f.May now r) rows left := by
+  rcases (aged_same ages t).2.2 with e | e
+  · rw [e]; exact h
+  · rw [e]; exact h.mono fun r _ _ => ⟨_, rfl, fun _ h => by cases h⟩
+
 end Flowtract.Translate
