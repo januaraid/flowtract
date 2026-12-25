@@ -178,11 +178,17 @@ def joinScan (k : MergeCols) (t : Target) (old : String) (src : Scan) (on : Expr
   let r := src.plus [(k.inSource, yes)]
   .join (hd (l.head.all ++ r.head.all)) "FULL" l r (some on) false
 
-/-- 意味: 結合の結果の行ごとの、当てはまる句の番号と、新しい値。 -/
+/-- 意味: 結合の結果の行に当てはまる句の番号を求める式。無ければ 0。 -/
+def actExpr (k : MergeCols) (cs : List Clause) : Expr :=
+  ifE intT (at_ k.inTable) (ifE intT (at_ k.inSource) (chain (clausesFor .both cs)) (chain (clausesFor .target cs))) (chain (clausesFor .source cs))
+
+/-- 意味: 当てはまる句が、行を書く句であること。 -/
+def writesExpr (k : MergeCols) (cs : List Clause) : Expr := caseE boolT (at_ k.act) ((writers cs).map fun w => (num w.1, yes)) no
+
+/-- 意味: 結合の結果の行ごとの、当てはまる句の番号と、新しい値。書く値が列の制限に合わなければ、実行時エラー。 -/
 def actScan (k : MergeCols) (t : Target) (old : String) (src : Scan) (on : Expr) (cs : List Clause) : Scan :=
-  .project (hd (k.row :: k.act :: k.vals)) (k.vals.zip (t.cols.zipIdx.map (valueExpr k cs)))
-    ((joinScan k t old src on).plus [(k.act, ifE intT (at_ k.inTable)
-      (ifE intT (at_ k.inSource) (chain (clausesFor .both cs)) (chain (clausesFor .target cs))) (chain (clausesFor .source cs)))])
+  Scan.limited (.project (hd (k.row :: k.act :: k.vals)) (k.vals.zip (t.cols.zipIdx.map (valueExpr k cs)))
+    ((joinScan k t old src on).plus [(k.act, actExpr k cs)])) k.next (writesExpr k cs) k.vals t.limits
 
 /-- 意味: どの句も変えないテーブルの行。 -/
 def keptScan (k : MergeCols) (t : Target) (old acts : String) : Scan :=
@@ -197,11 +203,11 @@ def writtenScan (k : MergeCols) (t : Target) (acts : String) (cs : List Clause) 
     [(new (k.next + 1) "guard" intT, .subquery intT "SCALAR" [(k.row, false), (k.act, false)] none
       (.filter (hd [k.other]) (.table ⟨[k.other], false, false⟩ acts "" [0])
         (caseE boolT (out k.act) [(num 0, no)] (caseE boolT (at_ k.other) [(out k.row, yes)] no))))])
-    (caseE boolT (at_ k.act) ((writers cs).map fun w => (num w.1, yes)) no)
+    (writesExpr k cs)
 
 /-- 意味: MERGE の後の行を計算する走査。 -/
 def mergeScan (k : MergeCols) (t : Target) (old acts : String) (cs : List Clause) : Scan :=
-  unionOf t.cols [(keptScan k t old acts, t.cols), ((writtenScan k t acts cs).limited (k.next + 2) yes k.vals t.limits, k.vals)]
+  unionOf t.cols [(keptScan k t old acts, t.cols), (writtenScan k t acts cs, k.vals)]
 
 /-! ### What is checked before -/
 

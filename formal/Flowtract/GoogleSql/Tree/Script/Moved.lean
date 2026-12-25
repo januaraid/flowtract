@@ -69,6 +69,23 @@ theorem Stmt.ev_rename {s : Stmt} (h : s.scan.only p = true) {res} : Stmt.Ev M T
 
 end
 
+/-! ### Only the tables that are read matter -/
+
+section
+variable {T T' : Tables} (hT : SameTables p id T T')
+include hT
+
+theorem Expr.ev_same {o r : Asn} {e : Expr} (h : e.only p = true) {res} : Expr.Ev M (.mk T []) o r e res ↔ Expr.Ev M (.mk T' []) o r e res := by
+  simpa only [Expr.rename_id] using Expr.ev_rename (τ := id) hT (fun _ _ => rfl) h
+
+theorem Exprs.ev_same {o r : Asn} {e : List Expr} (h : Expr.onlys p e = true) {res} : Exprs.Ev M (.mk T []) o r e res ↔ Exprs.Ev M (.mk T' []) o r e res := by
+  simpa only [Expr.renames_id] using Exprs.ev_rename (τ := id) hT (fun _ _ => rfl) h
+
+theorem Scan.ev_same {o : Asn} {s : Scan} (h : s.only p = true) {res} : Scan.Ev M (.mk T []) o s res ↔ Scan.Ev M (.mk T' []) o s res := by
+  simpa only [Scan.rename_id] using Scan.ev_rename (τ := id) hT (fun _ _ => rfl) h
+
+end
+
 /-! ## Statements that change rows -/
 
 /-- 意味: 句の式が読むテーブルの名前を、`σ` で置き換えたもの。 -/
@@ -127,6 +144,10 @@ theorem written_mem {cs : List Clause} {n : Nat} {es : List Expr} (h : written c
 section
 variable {x y : Ctx} (hc : Ctx.Renamed p σ x y)
 include hc
+
+theorem Source.rename {s : Scan} {ss} (h : Source M x s ss) (hn : s.only p = true) : Source M y (s.rename σ) ss := by
+  obtain ⟨l, h1, h2⟩ := h
+  exact ⟨l, h1.rename hc hn, by rw [head_rename]; exact h2⟩
 
 theorem Added.Ev.rename : ∀ {src : List (Scan × List Expr)} {res}, Added.Ev M x src res → (src.all fun s => s.1.only p && Expr.onlys p s.2) = true →
     Added.Ev M y (src.map fun s => (s.1.rename σ, Expr.renames σ s.2)) res := by
@@ -334,5 +355,15 @@ theorem Dml.ev_rename {T T' : Tables} (hT : SameTables p σ T T') (hb : ∀ n, p
   rw [Dml.rename_back hb hn] at h1
   have : (t.rename σ).rename τ = t := by simp only [Target.rename, hb _ ht]
   rwa [this] at h1
+
+/-- 意味: 文が読むテーブルの内容が同じなら、文に許される結果も同じである。 -/
+theorem Dml.ev_same {T T' : Tables} (hT : SameTables p id T T') {t : Target} {d : Dml} (ht : p t.name = true)
+    (hn : d.only p = true) {res} : Dml.Ev M (.mk T []) t d res ↔ Dml.Ev M (.mk T' []) t d res := by
+  have h := Dml.ev_rename (M := M) (τ := id) hT (fun _ _ => rfl) ht hn (res := res)
+  have h1 : d.rename id = d := by
+    have hc : ∀ c : Clause, c.rename id = c := fun c => by cases c with | mk a b d => cases d <;> simp [Clause.rename, Expr.rename_id, Expr.renames_id]
+    have he : ∀ e : Option Expr, e.map (Expr.rename id) = e := fun e => by cases e <;> simp [Expr.rename_id]
+    cases d <;> simp [Dml.rename, Scan.rename_id, Expr.rename_id, Expr.renames_id, hc, he]
+  rwa [h1] at h
 
 end Flowtract.GoogleSql.Tree

@@ -730,6 +730,82 @@ end
 
 end Back
 
+mutual
+theorem Expr.rename_id : ∀ a : Expr, a.rename id = a
+  | .lit .. | .col .. => by simp only [Expr.rename]
+  | .call _ _ as | .makeStruct _ as => by simp only [Expr.rename, Expr.renames_id as]
+  | .cast _ a _ | .getField _ a _ => by simp only [Expr.rename, Expr.rename_id a]
+  | .subquery _ _ _ none s => by simp only [Expr.rename, Scan.rename_id s]
+  | .subquery _ _ _ (some a) s => by
+    simp only [Expr.rename, Expr.rename_id a, Scan.rename_id s]
+theorem Expr.renames_id : ∀ as : List Expr, Expr.renames id as = as
+  | [] => by simp only [Expr.renames]
+  | a :: as => by simp only [Expr.renames, Expr.rename_id a, Expr.renames_id as]
+theorem Agg.rename_id : ∀ a : Agg, a.rename id = a
+  | .mk _ _ as _ _ _ _ => by simp only [Agg.rename, Expr.renames_id as]
+theorem Win.rename_id : ∀ a : Win, a.rename id = a
+  | .mk _ _ as _ _ _ => by simp only [Win.rename, Expr.renames_id as]
+theorem WinGroup.rename_id : ∀ a : WinGroup, a.rename id = a
+  | .mk _ _ fs => by simp only [WinGroup.rename, WinGroup.wins_id fs]
+theorem WinGroup.wins_id : ∀ as : List (Col × Win), WinGroup.wins id as = as
+  | [] => by simp only [WinGroup.wins]
+  | (_, a) :: as => by
+    simp only [WinGroup.wins, Win.rename_id a, WinGroup.wins_id as]
+theorem WinGroup.renames_id : ∀ as : List WinGroup, WinGroup.renames id as = as
+  | [] => by simp only [WinGroup.renames]
+  | a :: as => by
+    simp only [WinGroup.renames, WinGroup.rename_id a, WinGroup.renames_id as]
+theorem TvfArg.renames_id : ∀ as : List TvfArg, TvfArg.renames id as = as
+  | [] => by simp only [TvfArg.renames]
+  | .scalar a :: as => by
+    simp only [TvfArg.renames, Expr.rename_id a, TvfArg.renames_id as]
+  | .relation a _ :: as => by
+    simp only [TvfArg.renames, Scan.rename_id a, TvfArg.renames_id as]
+  | .model .. :: as => by simp only [TvfArg.renames, TvfArg.renames_id as]
+theorem Scan.rename_id : ∀ s : Scan, s.rename id = s
+  | .singleRow _ | .withRef .. => by simp only [Scan.rename]
+  | .table .. => by simp only [Scan.rename, id_eq]
+  | .filter _ i p => by simp only [Scan.rename, Scan.rename_id i, Expr.rename_id p]
+  | .project _ cs i => by
+    simp only [Scan.rename, Scan.rename_id i, Expr.columns_id cs]
+  | .join _ _ l r none _ => by
+    simp only [Scan.rename, Scan.rename_id l, Scan.rename_id r]
+  | .join _ _ l r (some p) _ => by
+    simp only [Scan.rename, Scan.rename_id l, Scan.rename_id r, Expr.rename_id p]
+  | .aggregate _ i ks as => by
+    simp only [Scan.rename, Scan.rename_id i, Expr.columns_id ks, Agg.columns_id as]
+  | .analytic _ i gs => by
+    simp only [Scan.rename, Scan.rename_id i, WinGroup.renames_id gs]
+  | .setOp _ _ is => by simp only [Scan.rename, Scan.sides_id is]
+  | .array _ none as _ _ none _ => by simp only [Scan.rename, Expr.renames_id as]
+  | .array _ none as _ _ (some p) _ => by
+    simp only [Scan.rename, Expr.renames_id as, Expr.rename_id p]
+  | .array _ (some i) as _ _ none _ => by
+    simp only [Scan.rename, Scan.rename_id i, Expr.renames_id as]
+  | .array _ (some i) as _ _ (some p) _ => by
+    simp only [Scan.rename, Scan.rename_id i, Expr.renames_id as, Expr.rename_id p]
+  | .withs _ es q => by
+    simp only [Scan.rename, Scan.entries_id es, Scan.rename_id q]
+  | .tvf _ _ _ _ _ as _ _ => by simp only [Scan.rename, TvfArg.renames_id as]
+  | .orderBy _ i _ | .limit _ i _ _ => by simp only [Scan.rename, Scan.rename_id i]
+theorem Expr.columns_id : ∀ as : List (Col × Expr), Expr.columns id as = as
+  | [] => by simp only [Expr.columns]
+  | (_, a) :: as => by
+    simp only [Expr.columns, Expr.rename_id a, Expr.columns_id as]
+theorem Agg.columns_id : ∀ as : List (Col × Agg), Agg.columns id as = as
+  | [] => by simp only [Agg.columns]
+  | (_, a) :: as => by
+    simp only [Agg.columns, Agg.rename_id a, Agg.columns_id as]
+theorem Scan.sides_id : ∀ as : List (Scan × List Col), Scan.sides id as = as
+  | [] => by simp only [Scan.sides]
+  | (a, _) :: as => by
+    simp only [Scan.sides, Scan.rename_id a, Scan.sides_id as]
+theorem Scan.entries_id : ∀ as : List (String × Scan), Scan.entries id as = as
+  | [] => by simp only [Scan.entries]
+  | (_, a) :: as => by
+    simp only [Scan.entries, Scan.rename_id a, Scan.entries_id as]
+end
+
 /-! ## The names after a renaming -/
 
 section Names

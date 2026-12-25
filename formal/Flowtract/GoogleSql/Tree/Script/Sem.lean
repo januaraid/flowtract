@@ -64,23 +64,27 @@ def NewValue (r : Asn) (v : Value) (c : Col × Option Expr) (w : Value) : Prop :
   | some e => if v = some (.bool true) then Expr.Ev M x .empty r e (.ok w) else r c.1.id = some w
   | none => r c.1.id = some w
 
-/-- **One row of the join of a MERGE**, with the number of the row of the table it comes from.
+/-- 意味: ソースの行。走査が渡す列だけを持つ。 -/
+def Source (s : Scan) (ss : List Asn) : Prop := ∃ l, Scan.Ev M x .empty s (.ok l) ∧ ss = l.map (Asn.only s.head.ids)
+
+/-- **One row of the join of a MERGE**, with the label of the row of the table it comes from.
 
 意味: MERGE の結合の結果の 1 行。`target` は、もとになったテーブルの行の番号（無ければ「なし」）。`row` は、両方の列を持つ行で、
 相手が無い側の列は NULL。 -/
-structure Joined where
-  target : Option Nat
+structure Joined (ι : Type) where
+  target : Option ι
   side : Side
   row : Asn
 
-/-- **The rows of the join.** `hits`: for every row of the table, which source rows match.
+/-- **The rows of the join.** `ts`: the rows of the table, each with a label of its own. `hits`: for every row of the table, which
+source rows match.
 
-意味: MERGE の結合の結果。テーブルの行ごとに、対応するソースの行との組。対応する行が無ければ、その行だけ。その後に、どの行にも
-対応しないソースの行。 -/
-def joined (t s : Head) (ts ss : List Asn) (hits : List (List Bool)) : List Joined :=
-  ((ts.zip hits).zipIdx.flatMap fun a =>
-    if a.1.2.any id then ((ss.zip a.1.2).filter (·.2)).map fun b => ⟨some a.2, .both, a.1.1.with b.1⟩
-    else [⟨some a.2, .target, a.1.1.with (nullRow s)⟩]) ++
+意味: MERGE の結合の結果。テーブルの行（番号付き）ごとに、対応するソースの行との組。対応する行が無ければ、その行だけ。その後に、
+どの行にも対応しないソースの行。 -/
+def joined {ι : Type} (t s : Head) (ts : List (Asn × ι)) (ss : List Asn) (hits : List (List Bool)) : List (Joined ι) :=
+  ((ts.zip hits).flatMap fun a =>
+    if a.2.any id then ((ss.zip a.2).filter (·.2)).map fun b => ⟨some a.1.2, .both, a.1.1.with b.1⟩
+    else [⟨some a.1.2, .target, a.1.1.with (nullRow s)⟩]) ++
   (ss.zipIdx.filter fun b => hits.all fun bs => bs[b.2]? != some true).map fun b => ⟨none, .source, (nullRow t).with b.1⟩
 
 /-- 意味: 句の並びに、1 から番号を付けたもの。 -/
@@ -108,12 +112,12 @@ def Wrote (cs : List Clause) (r : Asn) (n : Nat) (v : Option (List Value)) : Pro
   | none => v = none
 
 /-- 意味: 更新か削除を受けるテーブルの行が、複数のソースの行に対応すること。`js` は結合の結果、`ns` はその行ごとの句の番号。 -/
-def Twice (js : List Joined) (ns : List Nat) : Prop :=
+def Twice {ι : Type} [DecidableEq ι] (js : List (Joined ι)) (ns : List Nat) : Prop :=
   ∃ i, (∃ p ∈ js.zip ns, p.1.target = some i ∧ p.2 ≠ 0) ∧ 2 ≤ (js.filter (·.target = some i)).length
 
 /-- 意味: どの句も当てはまらなかったテーブルの行。 -/
-def untouched (ts : List Asn) (js : List Joined) (ns : List Nat) : List Asn :=
-  (ts.zipIdx.filter fun t => (js.zip ns).all fun p => decide (p.1.target = some t.2 → p.2 = 0)).map (·.1)
+def untouched {ι : Type} [DecidableEq ι] (ts : List (Asn × ι)) (js : List (Joined ι)) (ns : List Nat) : List Asn :=
+  (ts.filter fun t => (js.zip ns).all fun p => decide (p.1.target = some t.2 → p.2 = 0)).map (·.1)
 
 /-- 意味: 句の条件と、書く値の式のすべて。 -/
 def Clause.values (c : Clause) : List Expr := c.act.getD []
@@ -153,38 +157,38 @@ inductive Dml.Ev (t : Target) : Dml → Except Err (List (List Value)) → Prop
       v ∈ vs → v.isBoolish = false → Dml.Ev t (.delete c) (.error .typeMismatch)
   | truncate : Dml.Ev t .truncate (.ok [])
   /-- `hits`: which source rows match; `ns`: which clause applies to every row of the join; `ws`: the rows the clauses write. -/
-  | merge {s on cs ts ss hits js ns ws old rows} : Scan.Ev M x .empty t.scan (.ok ts) → Core.InInt64 ts.length → Scan.Ev M x .empty s (.ok ss) →
+  | merge {s on cs ts ss hits js ns ws old rows} : Scan.Ev M x .empty t.scan (.ok ts) → Core.InInt64 ts.length → Source M x s ss →
       Each (fun r bs => OnEach.Ev M x .empty (some on) r ss (.ok bs)) ts hits →
-      js = joined t.scan.head s.head ts ss hits →
+      js = joined t.scan.head s.head ts.zipIdx ss hits →
       Each (fun j n => Chosen.Ev M x j.row (clausesFor j.side cs) (.ok n)) js ns →
       Each (fun p v => Wrote M x cs p.1.row p.2 v) (js.zip ns) ws → ¬ Twice js ns → (∀ r ∈ ws.filterMap id, fitsAll t.limits r = true) →
-      Each (fun r v => r.vals t.ids = some v) (untouched ts js ns) old → rows.Perm (old ++ ws.filterMap id) → Dml.Ev t (.merge s on cs) (.ok rows)
+      Each (fun r v => r.vals t.ids = some v) (untouched ts.zipIdx js ns) old → rows.Perm (old ++ ws.filterMap id) → Dml.Ev t (.merge s on cs) (.ok rows)
   | mergeMany {s on cs ts} : Scan.Ev M x .empty t.scan (.ok ts) → ¬ Core.InInt64 ts.length → Dml.Ev t (.merge s on cs) (.error (.size .rowNumber))
   | mergeSource {s on cs e} : Scan.Ev M x .empty s (.error e) → Dml.Ev t (.merge s on cs) (.error e)
-  | mergeOn {s on cs ts ss r e} : Scan.Ev M x .empty t.scan (.ok ts) → Scan.Ev M x .empty s (.ok ss) → r ∈ ts →
+  | mergeOn {s on cs ts ss r e} : Scan.Ev M x .empty t.scan (.ok ts) → Source M x s ss → r ∈ ts →
       OnEach.Ev M x .empty (some on) r ss (.error e) → Dml.Ev t (.merge s on cs) (.error e)
-  | mergeCond {s on cs ts ss hits j e} : Scan.Ev M x .empty t.scan (.ok ts) → Scan.Ev M x .empty s (.ok ss) →
-      Each (fun r bs => OnEach.Ev M x .empty (some on) r ss (.ok bs)) ts hits → j ∈ joined t.scan.head s.head ts ss hits →
+  | mergeCond {s on cs ts ss hits j e} : Scan.Ev M x .empty t.scan (.ok ts) → Source M x s ss →
+      Each (fun r bs => OnEach.Ev M x .empty (some on) r ss (.ok bs)) ts hits → j ∈ joined t.scan.head s.head ts.zipIdx ss hits →
       Chosen.Ev M x j.row (clausesFor j.side cs) (.error e) → Dml.Ev t (.merge s on cs) (.error e)
   /-- A subquery or an external call of a condition fails on a row of the join that does not need it. -/
-  | mergeCondEarly {s on cs ts ss hits j c p e} : Scan.Ev M x .empty t.scan (.ok ts) → Scan.Ev M x .empty s (.ok ss) →
-      Each (fun r bs => OnEach.Ev M x .empty (some on) r ss (.ok bs)) ts hits → j ∈ joined t.scan.head s.head ts ss hits →
+  | mergeCondEarly {s on cs ts ss hits j c p e} : Scan.Ev M x .empty t.scan (.ok ts) → Source M x s ss →
+      Each (fun r bs => OnEach.Ev M x .empty (some on) r ss (.ok bs)) ts hits → j ∈ joined t.scan.head s.head ts.zipIdx ss hits →
       c ∈ cs → Apart M c.cond p → Expr.Ev M x .empty j.row p (.error e) → Dml.Ev t (.merge s on cs) (.error e)
-  | mergeErr {s on cs ts ss hits js ns j n es e} : Scan.Ev M x .empty t.scan (.ok ts) → Scan.Ev M x .empty s (.ok ss) →
+  | mergeErr {s on cs ts ss hits js ns j n es e} : Scan.Ev M x .empty t.scan (.ok ts) → Source M x s ss →
       Each (fun r bs => OnEach.Ev M x .empty (some on) r ss (.ok bs)) ts hits →
-      js = joined t.scan.head s.head ts ss hits →
+      js = joined t.scan.head s.head ts.zipIdx ss hits →
       Each (fun j n => Chosen.Ev M x j.row (clausesFor j.side cs) (.ok n)) js ns → (j, n) ∈ js.zip ns → written cs n = some es →
       Exprs.Ev M x .empty j.row es (.error e) → Dml.Ev t (.merge s on cs) (.error e)
   /-- The same for the new values. -/
-  | mergeEarly {s on cs ts ss hits js ns j c a p e} : Scan.Ev M x .empty t.scan (.ok ts) → Scan.Ev M x .empty s (.ok ss) →
+  | mergeEarly {s on cs ts ss hits js ns j c a p e} : Scan.Ev M x .empty t.scan (.ok ts) → Source M x s ss →
       Each (fun r bs => OnEach.Ev M x .empty (some on) r ss (.ok bs)) ts hits →
-      js = joined t.scan.head s.head ts ss hits →
+      js = joined t.scan.head s.head ts.zipIdx ss hits →
       Each (fun j n => Chosen.Ev M x j.row (clausesFor j.side cs) (.ok n)) js ns → j ∈ js → c ∈ cs → a ∈ c.values → Apart M a p →
       Expr.Ev M x .empty j.row p (.error e) → Dml.Ev t (.merge s on cs) (.error e)
   /-- The row matches several source rows, or a written row does not fit the columns. -/
-  | mergeUnfit {s on cs ts ss hits js ns ws e} : Scan.Ev M x .empty t.scan (.ok ts) → Scan.Ev M x .empty s (.ok ss) →
+  | mergeUnfit {s on cs ts ss hits js ns ws e} : Scan.Ev M x .empty t.scan (.ok ts) → Source M x s ss →
       Each (fun r bs => OnEach.Ev M x .empty (some on) r ss (.ok bs)) ts hits →
-      js = joined t.scan.head s.head ts ss hits →
+      js = joined t.scan.head s.head ts.zipIdx ss hits →
       Each (fun j n => Chosen.Ev M x j.row (clausesFor j.side cs) (.ok n)) js ns →
       Each (fun p v => Wrote M x cs p.1.row p.2 v) (js.zip ns) ws →
       (Twice js ns ∧ e = .manyRows) ∨ ((∃ r ∈ ws.filterMap id, fitsAll t.limits r = false) ∧ e = .argument) → Dml.Ev t (.merge s on cs) (.error e)
