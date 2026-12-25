@@ -753,7 +753,7 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), and processing without such a
   contract is refused (`GoogleSql.Tree.undeclared_refused`). A script in which only CAST would convert
   is not valid in BigQuery, which falls under the premise on validity. Statements that no later statement depends on
-  (`GRANT` of a role in `GoogleSql.Tree.plainRoles`, `ALTER … SET OPTIONS` of descriptions and labels) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
+  (`GRANT` of a role in `GoogleSql.Tree.plainRoles`, `ALTER … SET OPTIONS` of descriptions, labels and the change history) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
   `GoogleSql.Tree.grantReason`) and trusted. Their success is no part of normal execution and a stated premise (`Translate.Delivered.statementPremises`).
 * **Built-in functions.** Two kinds. Of some the specification gives the value for every argument (`GoogleSql.Core.Lib`): that BigQuery gives
   the same value is trusted, from the documentation and a finite number of comparisons. Of the others it gives only **facts**

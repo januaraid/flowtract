@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Policy
+import Flowtract.GoogleSql.Roles
 
 /-!
 # Flowtract.Adapter.Dbt — reading the compile results of dbt
@@ -604,7 +605,7 @@ def configFields (k : NodeKind) : List Field :=
       why := if k = .materializedView then "not used: the model is a materialized view"
         else "the table gets the columns in the order of the contract, and a NULL in a column declared not_null makes the run fail" },
     { key := "grants", cls := .premise [.obj []]
-        "The account that runs the pipeline may change the rights on the table. A failure happens after the table is written, and the models that read it are then skipped."
+        "The account that runs the pipeline may change the rights on the table. dbt can also take away every right on it that the setting does not name: no later model and no reader needs one of these. A failure happens after the table is written, and the models that read it are then skipped."
       why := "changes who may read the table; the rows are unchanged" },
     { key := "grant_access_to", cls := .premise [.arr []]
         "The account that runs the pipeline may change the access list of the other dataset."
@@ -922,7 +923,7 @@ def seedConfigFields : List Field :=
     { key := "post-hook", cls := .feature [.arr []]
       why := "SQL sent after the load: the rows are not only those of the file" },
     { key := "grants", cls := .premise [.obj []]
-        "The account that runs the pipeline may change the rights on the table."
+        "The account that runs the pipeline may change the rights on the table. dbt can also take away every right on it that the setting does not name: no later model and no reader needs one of these."
       why := "changes who may read the table; the rows are unchanged" },
     { key := "kms_key_name", cls := .premise [.null]
         "The account that runs the pipeline may use the encryption key."
@@ -1343,10 +1344,23 @@ def outsideHookProblems (e : Json) : List (String × String) :=
       ("hook with transaction: false, which dbt runs around a materialized view, after a statement `commit;`: config." ++ key, h.render))
   else []
 
-/-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないもの。 -/
+/-- dbt sends GRANT for every role in `grants` that names someone, so that the rule for that statement in a script holds here too
+(`GoogleSql.Tree.grantReason`). It also sends REVOKE for the rights on the table that `grants` does not name, which are not in the artifact:
+that is said in the premise about the setting.
+
+意味: 設定 `grants` のうち、断るもの。役割と、与える相手の一覧の組として読めないものと、見える行と値を変えないと分かっていない役割。 -/
+def grantProblems (e : Json) : List (String × String) :=
+  match (configOf e).get? "grants" with
+  | none | some .null => []
+  | some v =>
+    if !v.isObj then [("config.grants is not a list of roles", v.render)] else
+    (v.fields.filter fun kv => !(kv.2.same (.arr []) || kv.2.same .null)).filterMap fun kv =>
+      (GoogleSql.Tree.grantReason [kv.1]).map (("config.grants", ·))
+
+/-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
-    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e
+    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ grantProblems e
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
 def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
@@ -1955,7 +1969,7 @@ def programReasons (ctx : Context) (inc fr : Option Json) (e : Json) : List (Str
   classify nodeFields "" e ++ classify (configTable false e) "config." (configOf e) ++ nestedUnsupported false e ++
   (if relationOk "alias" e then [] else
     [("relation_name is not `database`.`schema`.`alias`", ((e.get? "relation_name").getD .null).render)]) ++
-  (partitionProblems e ++ clauseProblems e) ++
+  (partitionProblems e ++ clauseProblems e ++ grantProblems e) ++
   ((hooksOf "pre-hook" e ++ hooksOf "post-hook" e).map fun h => ("hook on a model made by a program", h.render)) ++
   ((headerOf e).toList.map fun h => ("config.sql_header on a model made by a program: whether it is sent is not known", Json.quote h)) ++
   (if enforced e then [("enforced contract on a model made by a program: whether it is applied to the table is not known", "config.contract")] else []) ++
@@ -2380,7 +2394,7 @@ def problemsOfSource (names : List String) (e : Json) : List (String × String) 
 /-- 意味: シード一つについての、対応範囲の外にある理由。設定の表に無いキー、対応していない設定（読み込みの前後の SQL など）、
 関係の書き方の違いを挙げる。シードを読むモデルの理由になる。 -/
 def problemsOfSeed (e : Json) : List (String × String) :=
-  (classify seedFields "" e ++ classifyAt seedConfigFields "" e "config" ++
+  (classify seedFields "" e ++ classifyAt seedConfigFields "" e "config" ++ grantProblems e ++
     (if relationOk "alias" e then [] else
       [("relation_name is not `database`.`schema`.`alias`", ((e.get? "relation_name").getD .null).render)])).map
     fun f => ("seed " ++ nameOf "alias" e ++ ": " ++ f.1, f.2)

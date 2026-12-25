@@ -162,6 +162,7 @@ reading_phrase rawNodeExpires (n : Adapter.RawNode) : "{n}が、自分のテー�
 reading_phrase definitionExpires (d : Adapter.Definition) : "{d}が設定する期限で、どの行が消えうるか" := d.expires
 reading_phrase tableExpiryPremiseText : "テーブルの期限について、外で確認する事実の文" := Adapter.tableExpiryPremise
 reading_phrase partitionExpiryPremiseText : "分割の期限について、外で確認する事実の文" := Adapter.partitionExpiryPremise
+reading_phrase dbtGrantProblems (e : Adapter.Json) : "dbt の要素{e}の grants が与える役割のうち、見える行と値を変えないと分かっていないもの" := Adapter.Dbt.grantProblems e
 reading_phrase dbtExpiryProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_expiration_days の値のうち、数でないもの" := Adapter.Dbt.expiryProblems e
 reading_phrase dataformExpirationDays (t : Adapter.Json) : "Dataform のテーブル{t}を作る文に書かれる、分割の期限の日数の並び" := Adapter.Dataform.expirationDays t
 reading_phrase dataformExpiryOf (t : Adapter.Json) : "Dataform のテーブル{t}を作る文が設定する期限で、どの行が消えうるか" := Adapter.Dataform.expiryOf t

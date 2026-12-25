@@ -168,7 +168,7 @@ theorem commands_noted {s : Scope} {joined : List (Col × String)} {r : RawStmt}
     all_goals exact passOver_retains
   case h_13 =>
     split
-    · exact setOptions_noted
+    · exact retains_withReasons setOptions_noted
     · exact retains_ite retains_notCovered alterOf_noted
   case h_14 => exact setOptions_noted
   case h_3 =>
@@ -294,7 +294,7 @@ theorem commands_silent {s s' : Scope} {joined : List (Col × String)} {st : Raw
         · exact .inr ⟨_, rfl, passOver_named h⟩
   case h_13 =>
     split at h
-    · exact .inr ⟨_, rfl, setOptions_named h⟩
+    · exact .inr ⟨_, rfl, setOptions_named (withReasons_ok.1 h).2⟩
     · split at h
       · cases h
       · exact .inr ⟨_, rfl, alterOf_named h⟩
