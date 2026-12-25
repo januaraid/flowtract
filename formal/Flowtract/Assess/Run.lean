@@ -355,7 +355,7 @@ query: a logical view over a table. They are made for every target, whatever els
 見ない。テーブルを作らないノード（アサーションなど）も見ない。 -/
 def closureObstacles (target : String) (nodes : List RawNode) : List Obstacle :=
   match Translate.checkKinds target ((nodes.filter fun n =>
-      (NodeSort.of n.kind).buildsRelation).map fun n => { n with incremental := none, runs := {}, notNull := [] }) with
+      (NodeSort.of n.kind).buildsRelation).map fun n => { n with incremental := none, runs := {}, contract := [] }) with
   | .ok _ => []
   | .error e => [{ ofStop none e with feature := .matter .viewOverTable }]
 

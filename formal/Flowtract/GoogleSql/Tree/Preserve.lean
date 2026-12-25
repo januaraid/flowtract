@@ -65,6 +65,12 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
       simp only [Scan.conv, bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
     | [], _ | _ :: _ :: _, _ | [_], [] | [_], _ :: _ :: _ => simp [Scan.conv, bind_ok] at h
+  | grouping hd i ks as gs cs b =>
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨_, _, h⟩ := h
+    split at h
+    · cases h; assumption
+    · simp at h
   | withs hd es q =>
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, h⟩ := h
@@ -471,6 +477,22 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     exact array_node (Input.sim hx i h1) (fun hO => (Expr.sim hx hO a h2).1) h3.1 h3.2 (fun hO => Cond.sim hx hO on h4) h5 h
   | .array hd i [] _ off on out, _, h | .array hd i (_ :: _ :: _) _ off on out, _, h | .array hd i [_] [] off on out, _, h
   | .array hd i [_] (_ :: _ :: _) off on out, _, h => by simp [Scan.conv, bind_ok] at h
+  | .grouping hd i ks as gs cs b, _, h => by
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨p, h2, h⟩ := h
+    split at h
+    · cases h
+      refine ssim_intro rfl fun {o _ _} hO hc hv => ?_
+      cases hv with
+      | grouping hv hp =>
+        obtain ⟨_, e, t, h3, h4, h5⟩ := (Scan.sim hx b h2).ok hO hc hv
+        cases e
+        have hp := perm_of_ite hp
+        obtain ⟨t', h6, h7⟩ := Each.perm hp.symm h4
+        exact ⟨_, rfl, t', h3.perm _ _ _ h6, h7, fun r hr => h5 r (hp.mem_iff.1 hr)⟩
+      | groupingErr hv => exact not_ok ((Scan.sim hx b h2).ok hO hc hv)
+      | input hm => cases hm
+    · simp at h
   | .withs hd es q, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨W', h1, p, h2, h⟩ := h
@@ -509,7 +531,7 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
       cases h2
       obtain rfl : off = none := by simpa using h1
       exact first_node (Scan.sim hx i h4) h3 h5 (by simpa using h6) h7 h8 h
-    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .analytic .., h | .setOp .., h
+    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
       simp only [bind_ok, refuse_else, orRefuse_ok] at h
