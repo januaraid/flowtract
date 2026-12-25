@@ -103,8 +103,8 @@ reading_phrase pcUpdateStep (sha : ByteArray → String) (desk : String → Tran
     (created : List String) (inc : Adapter.RawIncremental) :
     "増分更新のノード{x}を見た結果か、止まる理由（増分更新の宣言：{inc}、作成のときのジョブの文字列：{created}、前もって分かっていること：{s}、読み取りの材料：{desk}、文から見える宣言：{D}、増分更新で内容の変わったノード：{moved}、識別値の計算：{sha}）"
   note "作成のスクリプトを先に読み、できたテーブルの列を使って、更新と、許されていれば全件更新のスクリプトを読む。" := Translate.updateStep sha desk D moved x s created inc
-reading_phrase pcNamesFree (names : List String) (n : Adapter.RawNode) :
-    "ツールの途中のテーブルに Flowtract が付けた名前を、{n}の SQL も、プロジェクトのテーブル{names}も使っていないことの確認（使っていれば止まる理由）" := Translate.namesFree names n
+reading_phrase pcNamesFree (names columns : List String) (n : Adapter.RawNode) :
+    "ツールの途中のテーブルに Flowtract が付けた名前を、{n}の SQL も、プロジェクトのテーブル{names}も使っていず、Flowtract が加える変数の名前が読むテーブルの列{columns}に無いことの確認（あれば止まる理由）" := Translate.namesFree names columns n
 reading_phrase pcRequiredInside (t : Schema.ColType) : "型{t}の中の STRUCT に、NOT NULL の項目があるかどうか" := Translate.requiredInside t
 reading_phrase pcRequiredField (fs : List Schema.Field) : "項目{fs}かその型の中に、NOT NULL の項目があるかどうか" := Translate.requiredField fs
 reading_phrase pcCopiedLimit (ts : List Schema.Table) (s : Tree.Scope) :

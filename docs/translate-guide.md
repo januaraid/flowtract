@@ -17,6 +17,8 @@
 
 1. **コンパイル成果物。** `flowtract read` と同じものである。Dataform は `dataform compile --json` の出力そのまま。dbt は `dbt compile` の `target`
    ディレクトリで、増分更新のモデルがあれば 3 つ（初回作成、増分更新、`--full-refresh`）。先に `flowtract read` で読めることを確かめるとよい。
+   テーブルが既にある環境で 3 つを作る方法は、`docs/assess-guide.md` 1 章の「dbt の 3 つの結果」。写しに足すマクロが dbt の組み込みのものと同じ答えをすることは、利用者が確かめる前提になる
+   （警告 `macro_may_replace_builtin`）。検証に使うときは、元のプロジェクトをテーブルのある状態でふつうにコンパイルし、その `target/compiled` が、増分更新の結果の `compiled` と同じことを比べておくとよい。
 2. **Lean のプロジェクト。** 外部入力テーブルのスキーマを宣言する（2 章）。**`translate` は、宣言のモジュールを、実行のたびに自分でビルドする**
    （`verify`・`check`・`instruct` と同じ方法。`docs/verify-guide.md` 7 章）: プロジェクトの中の Flowtract のビルド領域（`.flowtract`）のロックを取ってから（別の実行が在れば待つ）、その時点のソースの写し
    （プロジェクトと、ローカルのパスで要求されたパッケージ）を取り、その写しで `lake build` を行って、そこでコンパイルされた宣言を読む。**コンパイル済みの成果物も、ソースの写しと同じ 2 回の読み取りの中で読む**ので、スキーマの宣言と成果物は、同じ一時点のものである（リンクをたどらないこと、変わり続けるファイルが在ると 3 `sourcesChanging` で終わること、ローカルのパスのパッケージの設定ファイルが `lakefile.toml` でなければ 4 で断ること、見つけられない書き込みの限界は、`docs/verify-guide.md` 7 章と同じ）。
@@ -248,7 +250,9 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 対応している（いま）:
 
 - 増分更新のテーブル。初回の作成、既にあるテーブルの更新、許されていれば全件更新の、すべてを変換する。Dataform では、追加、`uniqueKey` による `MERGE`、`INSERT_OVERWRITE`。dbt では、`merge`（キーが無ければ追加）と `insert_overwrite`。
-  dbt の `microbatch`、`copy_partitions`、知らない方式は断る。設定ごとの扱いは `docs/settings.md` にある。
+  dbt の `snapshot` も、更新の文（中間テーブルの作成と `MERGE`）から変換する。証明できることの限界は `docs/settings.md` にある。
+  dbt の `microbatch` は、バッチ一つの実行を、どの期間についても変換する（期間の条件は成果物に無いので、本文から組み立てる。できなければ断る）。
+  `copy_partitions`、知らない方式は断る。設定ごとの扱いは `docs/settings.md` にある。
 - テーブル、増分更新のテーブル、論理ビューからなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルか、依存閉包がビューだけのビューである。
 - 値の型: BOOL、INT64、FLOAT64、STRING、DATE、TIMESTAMP（列の値として。リテラルと、TIMESTAMP の関数は対象外）、JSON（列の値として）、これらの ARRAY と STRUCT。
 - 問い合わせの構造: `SELECT`（同じ列を複数の名前で出力してよい）、`WHERE`、内部結合・外部結合（`LEFT`・`RIGHT`・`FULL`・`CROSS`、`ON`、`USING`）、`GROUP BY`、`HAVING`、

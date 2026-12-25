@@ -103,7 +103,7 @@ def goalLemmas : List Name :=
     ``Rel.rowwise_once, ``Rel.rowwise_once_map,
     -- no failure, and what a query keeps of the rows it reads
     ``Rel.quiet_risks, ``Den.Keeps.scan, ``Den.Keeps.filter, ``Den.Keeps.project, ``Den.Keeps.apply, ``Den.Keeps.window, ``Den.Keeps.join,
-    ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key,
+    ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key, ``Den.mem_join, ``Den.matched_one,
     -- counterexamples
     ``postRefutes_of, ``runRefutes_of, ``conforms_nil, ``Counterexample.world_conforms, ``plainWorld, ``askWorld,
     ``runRefutes_cause, ``postRefutes_not_goal, ``runRefutes_not_goal ]
@@ -111,7 +111,7 @@ def goalLemmas : List Name :=
 open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
 def stateLemmas : List Name :=
-  [``Program.goals_by_branch, ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.append_step, ``Merge.replace, ``Merge.steps, ``Merge.steps_of,
+  [``Program.goals_by_branch, ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.by_key, ``Merge.append_step, ``Merge.replace, ``Merge.steps, ``Merge.steps_of,
     ``Merge.Rules.upsert_rows,
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows]

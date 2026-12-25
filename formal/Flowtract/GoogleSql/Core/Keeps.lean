@@ -20,6 +20,49 @@ theorem eq_of_key {α β : Type} {k : α → β} : ∀ {l : List α}, (l.map k).
     · exact absurd (e2 ▸ e ▸ List.mem_map_of_mem h3) h1
     · exact eq_of_key h2 h3 h4 e
 
+/-! ## The rows of a join -/
+
+/-- 題名: 左外部結合の行は、条件に合う組と、相手の無い左の行に NULL を足したものである（内部結合では、組だけ） -/
+theorem Den.mem_join {outer : Bool} {wr : Nat} {on : CellFn} {ls rs : List Row} {r : Row} :
+    r ∈ (ls.flatMap fun a => Den.leftRows outer wr a (Den.matched on a rs)) ↔ ∃ a ∈ ls,
+      (∃ b ∈ rs, (on (Row.full (a ++ b))).val.isTrue = true ∧ r = a ++ b) ∨
+        (outer = true ∧ (∀ b ∈ rs, (on (Row.full (a ++ b))).val.isTrue = false) ∧ r = a ++ nulls wr) := by
+  rw [List.mem_flatMap]
+  refine exists_congr fun a => and_congr_right fun _ => ?_
+  unfold Den.leftRows
+  cases he : (Den.matched on a rs).isEmpty with
+  | true =>
+    have none : ∀ b ∈ rs, (on (Row.full (a ++ b))).val.isTrue = false := fun b hb => by
+      have := List.filter_eq_nil_iff.1 (List.isEmpty_iff.1 he) b hb
+      simpa using this
+    cases outer
+    · simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte, List.isEmpty_iff.1 he, List.map_nil, List.not_mem_nil, false_iff, false_and, or_false]
+      rintro ⟨b, hb, h, -⟩; rw [none b hb] at h; cases h
+    · simp only [Bool.and_self, ↓reduceIte, List.mem_singleton, true_and]
+      refine ⟨fun h => .inr ⟨none, h⟩, ?_⟩
+      rintro (⟨b, hb, h, -⟩ | ⟨-, h⟩)
+      · rw [none b hb] at h; cases h
+      · exact h
+  | false =>
+    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, List.mem_map, Den.matched, List.mem_filter]
+    constructor
+    · rintro ⟨b, ⟨hb, h⟩, rfl⟩; exact .inl ⟨b, hb, h, rfl⟩
+    · rintro (⟨b, hb, h, rfl⟩ | ⟨-, none, -⟩)
+      · exact ⟨b, ⟨hb, h⟩, rfl⟩
+      · have : Den.matched on a rs = [] := List.filter_eq_nil_iff.2 fun b hb => by rw [none b hb]; decide
+        rw [this] at he; cases he
+
+/-- A row has at most one partner, if all its partners have one key and no key occurs twice. -/
+theorem Den.matched_one {β : Type} {k : Row → β} {on : CellFn} {a : Row} {rs : List Row} {c : β} (hs : (rs.map k).Nodup)
+    (hon : ∀ b ∈ rs, (on (Row.full (a ++ b))).val.isTrue = true → k b = c) : (Den.matched on a rs).length ≤ 1 := by
+  have h : ((Den.matched on a rs).map k).Nodup := (List.filter_sublist.map k).nodup hs
+  have hm : ∀ x ∈ Den.matched on a rs, k x = c := fun x hx => hon x (List.mem_filter.1 hx).1 (List.mem_filter.1 hx).2
+  match e : Den.matched on a rs with
+  | [] | [_] => simp
+  | b :: b' :: _ =>
+    rw [e] at h hm
+    simp [hm b List.mem_cons_self, hm b' (List.mem_cons_of_mem _ List.mem_cons_self)] at h
+
 /-- 意味: 結果の行を `f` で見たものが、`xs` からいくつかの要素を除いて並べ替えたものであること。`xs` の 1 つの要素が 2 回使われることは無い。 -/
 def Den.Keeps {β : Type} (d : Den) (f : Row → β) (xs : List β) : Prop := Below (d.rows.map f) xs
 
