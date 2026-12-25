@@ -1,0 +1,13 @@
+[catalog]
+title = "Own"
+roots = ["Own"]
+lib = ".lake/build/lib/lean"
+src = "."
+schemas = "Own.inputsPast"
+
+[verify]
+systems = "Own.Past.systems"
+evidence = "Own.Past.evidence"
+specification = ["Own.Past.Requirements"]
+proofs = ["Own.Past.Proofs"]
+goals = "Own.Past.Goals"
