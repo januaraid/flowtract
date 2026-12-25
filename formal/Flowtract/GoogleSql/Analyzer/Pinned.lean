@@ -172,12 +172,13 @@ def pinnedRuntime : Runtime :=
     machineCode := precompiledEmbedded
     nanCanonicalization := true }
 
-/-- 意味: 解析器への要求の設定。製品モード、有効にする言語機能（名前の一覧）、受け付ける文の種類、
+/-- 意味: 解析器への要求の設定。製品モード、有効にする言語機能（名前の一覧）、引用符なしでは名前として使えない語、受け付ける文の種類、
 既定のタイムゾーン、誤りの文の形式、使わない列を落とすかどうか、列の別名を保つかどうか。どれも
 要求に明示して書く（既定値に頼らない）。 -/
 structure Settings where
   productMode : String
   features : List String
+  reservedKeywords : List String
   statementKinds : List String
   defaultTimeZone : String
   errorMessageMode : String
@@ -331,6 +332,7 @@ def languageFeatures : List String :=
 def settings : Settings :=
   { productMode := "PRODUCT_EXTERNAL"
     features := languageFeatures
+    reservedKeywords := ["QUALIFY", "GRAPH_TABLE"]
     statementKinds := ["RESOLVED_QUERY_STMT"]
     defaultTimeZone := "UTC"
     errorMessageMode := "ERROR_MESSAGE_ONE_LINE"

@@ -540,10 +540,6 @@ def AskRefusal.describe : AskRefusal → String
   | .confused a b => "the names " ++ a ++ " and " ++ b ++ " are the same for the analyzer, which ignores letter case"
   | .columns t => "table " ++ t ++ ": two columns have the same name (letter case is ignored)"
 
-/-- The language options: `QUALIFY` is a reserved word, as in BigQuery. -/
-def askLanguage (s : Analyzer.Settings) : Msg := match Analyzer.languageOptions s with
-  | .mk t fs => .mk t (fs ++ [("reserved_keywords", [.str "QUALIFY"])])
-
 /-- 意味: 1 つの文を解析する要求。文が参照しうるテーブルと、契約から作った宣言を、カタログに載せる。どの節がどこに書かれて
 いるかも答えさせる（定数の書き方と、呼び出しの名前の書き方を確かめるため）。 -/
 def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List ContractDecl) (sql : String) :
@@ -554,7 +550,7 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
     (tables.filter fun t => !distinctNames (t.columns.map (·.name))).map (.columns ·.table) ++
     (confused es).map fun x => .confused x.1 x.2
   if bad ≠ [] then .error bad
-  let lang := askLanguage s
+  let lang := Analyzer.languageOptions s
   let cat := catalogMsg 2 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
     [("language_options", [.msg lang])])])] es
   .ok (.mk "googlesql.local_service.AnalyzeRequest"

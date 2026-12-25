@@ -375,7 +375,7 @@ def counterexample (env : Environment) (constant : Name) : Except String Verify.
   if !typeOk then throw s!"{c}: the type of the constant is not Flowtract.Verify.Counterexample"
   let some v := ci.value? | throw s!"{c}: the constant has no value"
   match ctorApp v with
-  | some (``Verify.Counterexample.mk, #[ins, ds, ans, shown, note, cs, rf, ts, bs]) =>
+  | some (``Verify.Counterexample.mk, #[ins, ds, ans, shown, note, cs, rf, ts, bs, fr]) =>
     let inputs ← (← list c ins).mapM fun x =>
       match ctorApp x with
       | some (``Prod.mk, #[_, _, n, t]) => do
@@ -394,6 +394,7 @@ def counterexample (env : Environment) (constant : Name) : Except String Verify.
       | _ => notLiteral (c ++ ": what the run shows (.success rows or .failure error)") shown
     return { inputs, days, times, builtins := ← (← list c bs).mapM (builtinValue c), answers := ← (← list c ans).mapM (externalAnswer c), shown
              note := ← text (c ++ ": the note") note
+             refresh := ← (← list c fr).mapM (text (c ++ ": the name of a node that is fully refreshed"))
              cause := ← option (c ++ ": an optional stated cause") (cause c) cs
              reference := ← (match ctorApp rf with
                | some (``Verify.Reference.written, #[]) => .ok .written

@@ -205,13 +205,15 @@ def distinct : List String → List String
   | [] => []
   | x :: xs => x :: (distinct xs).filter (· ≠ x)
 
-/-- The language options of the settings, as `googlesql.LanguageOptionsProto`. -/
+/-- The language options of the settings, as `googlesql.LanguageOptionsProto`. The keywords BigQuery reserves beyond the
+common ones are named: without them the analyzer takes QUALIFY only after WHERE, GROUP BY or HAVING. -/
 def languageOptions (s : Settings) : Msg :=
   .mk "googlesql.LanguageOptionsProto"
     ([("product_mode", [.enum s.productMode])] ++
       (if s.features.isEmpty then [] else [("enabled_language_features", s.features.map Val.enum)]) ++
       (if s.statementKinds.isEmpty then [] else
-        [("supported_statement_kinds", s.statementKinds.map Val.enum)]))
+        [("supported_statement_kinds", s.statementKinds.map Val.enum)]) ++
+      (if s.reservedKeywords.isEmpty then [] else [("reserved_keywords", s.reservedKeywords.map Val.str)]))
 
 /-- A catalog message with the given name, tables and sub-catalogs. -/
 def catalogProto (name : String) (tables catalogs : List Msg)

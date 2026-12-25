@@ -35,10 +35,6 @@ reading_noun exG0 : "例の依存グラフ（共通の例）" := Examples.g₀
 
 /-! ## Incremental updates (`Flowtract.Examples.Incremental`) -/
 
-reading_noun exFixedFn : "例のクエリの意味の与え方（クエリを結果のテーブルそのもので表す）" := Examples.Incremental.fixed
-reading_noun exSpecPre : "更新前の状態についての前提を明示した例の仕様" := Examples.Incremental.specPre
-reading_noun exLibI : "更新前の状態の前提を加えた例の要件ライブラリ" := Examples.Incremental.libI
-reading_noun exEvOtherSemantics : "別の意味論のダイジェストの目標を申告した例の証拠" := Examples.Incremental.evOtherSemantics
 
 /-! ## Reports, the catalog and the command line -/
 

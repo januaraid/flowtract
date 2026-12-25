@@ -35,11 +35,13 @@ like those of the project; nothing of them is trusted.
 the certified form of `Flowtract.Verify.Certificate`. `all` below is the project's constant of contracts
 (the empty list if it names none). Once per run the tree `T` of the
 model is written as a literal (`Verifier.quoteTree`) and a theorem
-`Model.toTree M = T := Eq.refl T` for the model term `M` is added through the kernel
+`Program.toTree M = T := Eq.refl T` for the model term `M` is added through the kernel
 (`certificate`; a rejection ends the run as a failure of the tool). For a theorem `t` and
 a goal, the term `certPost_intro all M T s [as…] ‹that theorem› t` (`bridgeExpr`; likewise for
 the other kinds) is type-checked by the kernel (`Lean.Kernel.check`), which checks in
-particular that the type of `t` is definitionally equal to `postGoal M all s [as…]`; the type
+particular that the type of `t` is definitionally equal to `M.postGoal all s [as…]`. Where every node of the pipeline is
+made by one query, the goals are stated for the model `m` without cases (`postGoal m all s [as…]`), `M` is `m.program`, and `t`
+is passed through a theorem that the two goals are one (`Model.program_post`, …) first. The type
 the kernel gives the term is compared with the certified goal `certPost all T s [as…]`
 (`certGoalExpr`), after the kernel has checked that this goal is a well-typed proposition.
 Only then the answer is yes (`proves`). Definitional equality is what makes
@@ -343,7 +345,9 @@ def contractsExpr : Option Name → Expr
 structure Terms where
   /-- The project's constant of contracts (`contractsExpr`). -/
   contracts : Expr
-  /-- The model term (`toExpr`; not trusted). -/
+  /-- The model without cases, where every node is made by one query (`toExpr`; not trusted): the goals of the project are stated for it. -/
+  plain : Option Expr
+  /-- The model term (`toExpr` of the pipeline with its cases, or `Model.program` of `plain`; not trusted). -/
   model : Expr
   /-- The tree literal of the model of the run (`quoteTree`; trusted). -/
   tree : Expr
@@ -363,40 +367,62 @@ def certGoalExpr (t : Terms) (g : Verify.GoalTerm) (data : Expr := t.tree) : Exp
   | .run as => mkApp3 (.const ``Verify.certRun []) t.contracts t.tree (assumptionsExpr as)
   | .sat as => mkApp3 (.const ``Verify.certSat []) t.contracts t.tree (assumptionsExpr as)
 
+/-- **The theorem as one about the pipeline with its cases.** Where the goals of the project are stated for the model without cases,
+the theorem is passed through the one that says that the two goals are the same. The kernel checks the result like any other term. -/
+def liftExpr (t : Terms) (g : Verify.GoalTerm) (thm : Expr) (rows : Option Verify.WitnessRows := none) : Expr :=
+  match t.plain with
+  | none => thm
+  | some m =>
+    let strings := .app (.const ``List [.zero]) (.const ``String [])
+    let nil := mkApp2 (.const ``Eq.refl [.succ .zero]) strings (.app (.const ``List.nil [.zero]) (.const ``String []))
+    let all := t.contracts
+    match g with
+    | .post s as => mkAppN (.const ``Verify.Model.program_post []) #[m, all, .const s [], assumptionsExpr as, nil, thm]
+    | .success s as => mkAppN (.const ``Verify.Model.program_success []) #[m, all, .const s [], assumptionsExpr as, nil, thm]
+    | .run as => mkAppN (.const ``Verify.Model.program_run []) #[m, all, assumptionsExpr as, nil, thm]
+    | .sat as => match rows with
+      | none => mkAppN (.const ``Verify.Model.program_sat []) #[m, all, assumptionsExpr as, nil, thm]
+      | some k => mkAppN (.const ``Verify.Model.program_shown []) #[m, all, assumptionsExpr as, nil, toExpr k, thm]
+    | .postRefutes s as c =>
+      mkAppN (.const ``Verify.Model.program_postRefutes []) #[all, .const s [], assumptionsExpr as, .const c [], m, nil, nil, thm]
+    | .runRefutes as c =>
+      mkAppN (.const ``Verify.Model.program_runRefutes []) #[all, assumptionsExpr as, .const c [], m, nil, nil, thm]
+
 /-- **The bridging term** for the theorem `thm`: `certPost_intro all model tree s [a₁, …] cert thm`
-(and its siblings), where `cert` is the theorem `Model.toTree model = tree` the kernel
+(and its siblings), where `cert` is the theorem `Program.toTree model = tree` the kernel
 accepted. It is well typed exactly if `thm` is a proof of the goal of `model`
-(`postGoal model all s [a₁, …]`, …), and its type is then the certified goal. For the theorem
+(`postGoal model all s [a₁, …]`, …; `liftExpr`), and its type is then the certified goal. For the theorem
 of a counterexample: `certPostRefutes_intro all model tree s [a₁, …] c data cert (Eq.refl data) thm`
 (and `certRunRefutes_intro`), with `c` the data constant of the project: it is well typed
 exactly if the tree of `c` reduces to the tree literal `data` and `thm` is a proof of
 `postRefutes model all s [a₁, …] c`. For a satisfiability theorem that states more (`rows`), `thm` is
-passed through `Verify.satGoal_of_shown` first. -/
+passed through `Verify.Program.satGoal_of_shown` first. -/
 def bridgeExpr (t : Terms) (cert thm : Name) (g : Verify.GoalTerm) (data : Expr := t.tree)
     (rows : Option Verify.WitnessRows := none) : Expr :=
   let refl := mkApp2 (.const ``Eq.refl [.succ .zero]) (.const ``Verify.Tree []) data
   let all := t.contracts
+  let proof := liftExpr t g (.const thm []) rows
   match g with
   | .postRefutes s as c =>
     mkAppN (.const ``Verify.certPostRefutes_intro [])
       #[all, t.model, t.tree, .const s [], assumptionsExpr as, .const c [], data, .const cert [], refl,
-        .const thm []]
+        proof]
   | .runRefutes as c =>
     mkAppN (.const ``Verify.certRunRefutes_intro [])
-      #[all, t.model, t.tree, assumptionsExpr as, .const c [], data, .const cert [], refl, .const thm []]
+      #[all, t.model, t.tree, assumptionsExpr as, .const c [], data, .const cert [], refl, proof]
   | .post s as =>
     mkAppN (.const ``Verify.certPost_intro [])
-      #[all, t.model, t.tree, .const s [], assumptionsExpr as, .const cert [], .const thm []]
+      #[all, t.model, t.tree, .const s [], assumptionsExpr as, .const cert [], proof]
   | .success s as =>
     mkAppN (.const ``Verify.certSuccess_intro [])
-      #[all, t.model, t.tree, .const s [], assumptionsExpr as, .const cert [], .const thm []]
+      #[all, t.model, t.tree, .const s [], assumptionsExpr as, .const cert [], proof]
   | .run as =>
     mkAppN (.const ``Verify.certRun_intro [])
-      #[all, t.model, t.tree, assumptionsExpr as, .const cert [], .const thm []]
+      #[all, t.model, t.tree, assumptionsExpr as, .const cert [], proof]
   | .sat as =>
     let proof := match rows with
-      | none => .const thm []
-      | some k => mkAppN (.const ``Verify.satGoal_of_shown []) #[t.model, all, assumptionsExpr as, toExpr k, .const thm []]
+      | none => proof
+      | some k => mkAppN (.const ``Verify.Program.satGoal_of_shown []) #[t.model, all, assumptionsExpr as, toExpr k, proof]
     mkAppN (.const ``Verify.certSat_intro [])
       #[all, t.model, t.tree, assumptionsExpr as, .const cert [], proof]
 
@@ -405,7 +431,7 @@ def bridgeExpr (t : Terms) (cert thm : Name) (g : Verify.GoalTerm) (data : Expr 
 def shownExprs (t : Terms) (cert thm : Name) (as : List Name) (k : Verify.WitnessRows) : Expr × Expr :=
   (mkApp4 (.const ``Verify.certShown []) t.contracts t.tree (assumptionsExpr as) (toExpr k),
    mkAppN (.const ``Verify.certShown_intro [])
-     #[t.contracts, t.model, t.tree, assumptionsExpr as, toExpr k, .const cert [], .const thm []])
+     #[t.contracts, t.model, t.tree, assumptionsExpr as, toExpr k, .const cert [], liftExpr t (.sat as) (.const thm []) (some k)])
 
 /-- **The question whether the declared contracts fit the run**: the certified goal
 `certDeclared all tree` and the bridging term, whose last argument is the computation of
@@ -416,20 +442,20 @@ def declaredExprs (t : Terms) (cert : Name) : Expr × Expr :=
      #[t.contracts, t.model, t.tree, .const cert [],
        mkApp2 (.const ``Eq.refl [.succ .zero]) (.const ``Bool []) (.const ``Bool.true [])])
 
-/-- The name of the theorem `Model.toTree model = tree` that is added to the re-checked
+/-- The name of the theorem `Program.toTree model = tree` that is added to the re-checked
 environment. No module declares a name below `_flowtract_run`; the run ends as a failure if
 the project has it. -/
 def certificateName : Name := `_flowtract_run.modelCertificate
 
 /-- **The certificate of the model term**, as a declaration for the kernel:
-`theorem _flowtract_run.modelCertificate : Model.toTree model = tree := Eq.refl tree`.
+`theorem _flowtract_run.modelCertificate : Program.toTree model = tree := Eq.refl tree`.
 The kernel accepts it exactly if the tree of the model term reduces to the tree literal. -/
 def certificate (model tree : Expr) : ConstantInfo :=
   let treeType : Expr := .const ``Verify.Tree []
   .thmInfo
     { name := certificateName, levelParams := []
       type := mkApp3 (.const ``Eq [.succ .zero]) treeType
-        (.app (.const ``Verify.Model.toTree []) model) tree
+        (.app (.const ``Verify.Program.toTree []) model) tree
       value := mkApp2 (.const ``Eq.refl [.succ .zero]) treeType tree
       all := [certificateName] }
 
