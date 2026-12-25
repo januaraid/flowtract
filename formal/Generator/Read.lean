@@ -335,6 +335,58 @@ partial def parentOf (hasRange : Name → Bool) (env : Environment) : Name → O
       else if env.contains p && hasRange p then some p else parentOf hasRange env p
   | .anonymous => none
 
+/-- The place of a declaration as the environment records it: line and column of its first and last character. -/
+def rangeOf (env : Environment) (x : Name) : Option (Nat × Nat × Nat × Nat) :=
+  ((declRangeExt.find? (level := .exported) env x).orElse fun _ => declRangeExt.find? (level := .server) env x).map fun r =>
+    (r.range.pos.line, r.range.pos.column, r.range.endPos.line, r.range.endPos.column)
+
+/-- The nearest declaration with a recorded place that a name is a part of. -/
+def ownerOf (env : Environment) (n : Name) : Option Name :=
+  (parentOf (fun x => (rangeOf env x).isSome) env n).orElse fun _ =>
+    (privateToUserName? n).bind fun u => parentOf (fun x => (rangeOf env x).isSome) env u
+
+/-- Whether the text at the place of a declaration is the declaration itself, not the name of a class after `deriving`
+(an instance Lean derives has that place). `lines`: the lines its place lies in. -/
+def saysItself (place : Nat × Nat × Nat × Nat) (lines : String) : Bool :=
+  let (a, b, c, d) := place
+  a != c || ((lines.toList.take d).drop b).any (·.isWhitespace)
+
+/-- The rule by which Lean makes a declaration from another one, with that one (`Flowtract.Catalog.Form`). Recognised
+by what the environment records of it — constructor, projection, recursor, matcher — and otherwise by the names Lean
+reserves for what it makes from a type or a definition; `none` for everything else. -/
+def formOf (env : Environment) (ci : ConstantInfo) : Option (Flowtract.Catalog.Form × Name) :=
+  let n := ci.name
+  let ind (x : Name) : Option Name := match env.find? x with | some (.inductInfo _) => some x | _ => none
+  let type (x : Name) : Option Name := (ind x).orElse fun _ => (privateToUserName? x).bind ind
+  let ofCtor (x : Name) : Option Name :=
+    let at' (y : Name) := match env.find? y with | some (.ctorInfo v) => some v.induct | _ => none
+    (at' x).orElse fun _ => (privateToUserName? x).bind at'
+  -- a matcher, and what Lean proves of one: the declaration it was set apart from
+  let rec matcher : Name → Bool
+    | .str p s => isMatcherCore env (.str p s) || matcher p
+    | .num p _ => matcher p
+    | .anonymous => false
+  match ci with
+  | .ctorInfo v => some (.constructor, v.induct)
+  | .recInfo v => some (.cases, v.getMajorInduct)
+  | _ =>
+    if let some p := env.getProjectionFnInfo? n then (ofCtor p.ctorName).map (.projection, ·)
+    else if let some i := Meta.getSparseCasesOnInfoCore env n then some (.cases, i.indName)
+    else if matcher n then (ownerOf env n).map (.branches, ·)
+    else if let some (d, _) := declFromEqLikeName env n then some (.equation, d)
+    else match n with
+      | .str p s =>
+        let suffix (names : List String) := names.any fun x => s == x || (s.startsWith (x ++ "_") && (s.drop (x.length + 1)).all Char.isDigit)
+        if suffix ["casesOn", "recOn", "brecOn", "below", "binductionOn", "ibelow", "ctorElim", "ctorElimType"] then (type p).map (.cases, ·)
+        else if s == "elim" then (ofCtor p).map (.cases, ·)
+        else if s == "ctorIdx" || s == "toCtorIdx" then (type p).map (.index, ·)
+        else if s == "noConfusionType" || s == "noConfusion" then ((type p).orElse fun _ => ofCtor p).map (.distinct, ·)
+        else if s == "inj" || s == "injEq" then (ofCtor p).map (.injective, ·)
+        else if s == "sizeOf_spec" then (ofCtor p).map (.size, ·)
+        else if s.startsWith "_sizeOf_" then (type p).map (.size, ·)
+        else none
+      | _ => none
+
 def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option Decl) := do
   let env := t.env
   let n := ci.name
@@ -358,15 +410,16 @@ def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option 
   let source := lines.bind fun (a, b) => t.source.slice m a b
   -- Generated for another declaration: no position of its own, or the position of a
   -- declaration whose name is a prefix of its name.
-  let rangeOf := fun (x : Name) =>
-    ((declRangeExt.find? (level := .exported) env x).orElse fun _ =>
-      declRangeExt.find? (level := .server) env x).map fun r =>
-        (r.range.pos.line, r.range.pos.column, r.range.endPos.line, r.range.endPos.column)
-  let own := rangeOf n
-  let candidate := (parentOf (fun x => (rangeOf x).isSome) env n).orElse fun _ =>
-    (privateToUserName? n).bind fun u => parentOf (fun x => (rangeOf x).isSome) env u
-  let parent ← match candidate with
-    | some p => if own.isNone || own == rangeOf p then pure (some (← nameStr p)) else pure none
+  let own := rangeOf env n
+  let parent ← match ownerOf env n with
+    | some p => if own.isNone || own == rangeOf env p then pure (some (← nameStr p)) else pure none
+    | none => pure none
+  -- a form counts only where the text at the place of the other declaration is that declaration
+  let form ← match formOf env ci with
+    | some (f, o) =>
+      let place := rangeOf env o
+      let text := place.bind fun p => t.source.slice ((moduleOf env o).getD .anonymous) p.1 p.2.2.1
+      if (place.bind fun p => text.map (saysItself p)).getD false then pure (some (f, ← nameStr o)) else pure none
     | none => pure none
   let axioms ← if external || !t.axioms then pure [] else
     match ci with
@@ -379,7 +432,7 @@ def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option 
       attributes := attributesOf env ci }
   return some
     { entry, digest := digestOf entry (if external then some t.origin else none)
-      module := m.toString, lines, external, parent, axioms }
+      module := m.toString, lines, external, parent, axioms, form }
 
 /-! ## Modules -/
 

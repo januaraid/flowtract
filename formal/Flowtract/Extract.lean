@@ -83,6 +83,9 @@ structure Decl where
   parent : Option String
   /-- The axioms its proof depends on (theorems). -/
   axioms : List String
+  /-- It says what a fixed rule makes of the declaration of that name, whose source text says the rest. Set by the
+  extractor; no part of the content identity. -/
+  form : Option (Form × String) := none
   deriving DecidableEq, Repr
 
 /-- A guarantee of an index entry, with the names of the statements that state it. -/
@@ -324,11 +327,10 @@ theorem Extraction.find_spec (x : Extraction) (n : String) :
   refine ⟨fun c h => ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩, ?_⟩
   simp [Extraction.find]
 
-/-! ### Through what Lean generated
+/-! ### Through what is only named
 
-A written declaration can refer to another one by way of a declaration Lean generated: an instance used in
-a matcher, a proof set apart. What is generated is not shown with its content, so these references are given with
-the written declaration. -/
+A declaration can refer to another one by way of a declaration that is shown by its name only: an instance used in
+a branch Lean set apart. Such references are given with the declaration itself. -/
 
 /-- The names one step below a name: those its declaration refers to. A declaration from outside, and a
 name that leads nowhere, have none. -/
@@ -337,39 +339,35 @@ def stepsOf (find : String → Option Decl) (n : String) : List String :=
   | some c => if c.external then [] else c.entry.refs
   | none => []
 
-/-- Whether Lean generated the declaration of that name for another one of the project. -/
-def isGenerated (find : String → Option Decl) (n : String) : Bool :=
-  (find n).any fun c => c.parent.isSome && !c.external
-
 /-- Enough steps for a traversal from `start` over the references of `x`: every step takes one name from the
 start or from the references of a declaration that is visited once. -/
 def Extraction.steps (x : Extraction) : Nat := x.decls.foldl (fun n c => n + c.entry.refs.length) 0
 
-/-- What a declaration refers to only through declarations Lean generated: the names that are reached from it by
-passing through generated ones alone. `none`: cannot be determined.
+/-- What a declaration refers to only through declarations shown by name (`named`): the names that are reached from it by
+passing through such ones alone. `none`: cannot be determined.
 
-意味: 宣言が、Lean の作った宣言だけを経て参照する、人の書いた宣言（と外部の宣言）の名前。直接参照しているものは含めない。
+意味: 宣言が、名前だけを示す宣言だけを経て参照する、それ以外の宣言の名前。直接参照しているものは含めない。
 
 例: 定義の中の場合分けのために Lean が作った宣言が使う、型 `Order` の等しさの判定。 -/
-def throughOf (find : String → Option Decl) (steps : Nat) (c : Decl) : Option (List String) :=
-  let start := (stepsOf find c.entry.name).filter (isGenerated find)
-  (reach (fun n => some (if isGenerated find n then stepsOf find n else [])) (steps + start.length) start []).map
-    fun r => (r.map (·.1)).filter fun n => !isGenerated find n && !c.entry.refs.contains n && n != c.entry.name
+def throughOf (find : String → Option Decl) (named : String → Bool) (steps : Nat) (c : Decl) : Option (List String) :=
+  let start := (stepsOf find c.entry.name).filter named
+  (reach (fun n => some (if named n then stepsOf find n else [])) (steps + start.length) start []).map
+    fun r => (r.map (·.1)).filter fun n => !named n && !c.entry.refs.contains n && n != c.entry.name
 
 /-! ### Who refers to a declaration -/
 
-/-- For every name, the written declarations that refer to it, directly or through what Lean generated. -/
-def users (x : Extraction) (through : Decl → List String) : Std.HashMap String (List String) :=
-  ((x.decls.filter (·.parent.isNone)).flatMap fun o =>
+/-- For every name, the declarations not shown by name only that refer to it, directly or through such ones. -/
+def users (x : Extraction) (named : String → Bool) (through : Decl → List String) : Std.HashMap String (List String) :=
+  ((x.decls.filter fun c => !named c.entry.name).flatMap fun o =>
     (o.entry.refs ++ through o).eraseDups.map fun r => (r, o.entry.name)).foldl
     (fun m p => m.insert p.1 (p.2 :: m.getD p.1 [])) {}
 
-/-- 題名: ある名前の参照元として挙がるのは、その名前を直接、または Lean の作った宣言を経て参照する、人の書いた宣言であり、それに限る
+/-- 題名: ある名前の参照元として挙がるのは、その名前を直接、または名前だけを示す宣言を経て参照する、名前だけではない宣言であり、それに限る
 
-**Exactly the written declarations that refer to a name are listed for it.** -/
-theorem mem_users (x : Extraction) (through : Decl → List String) (k u : String) :
-    u ∈ (users x through).getD k [] ↔
-      ∃ o ∈ x.decls, o.parent = none ∧ o.entry.name = u ∧ (k ∈ o.entry.refs ∨ k ∈ through o) := by
+**Exactly the declarations that refer to a name are listed for it**, those shown by name only left out. -/
+theorem mem_users (x : Extraction) (named : String → Bool) (through : Decl → List String) (k u : String) :
+    u ∈ (users x named through).getD k [] ↔
+      ∃ o ∈ x.decls, named o.entry.name = false ∧ o.entry.name = u ∧ (k ∈ o.entry.refs ∨ k ∈ through o) := by
   have gen : ∀ (l : List (String × String)) (m : Std.HashMap String (List String)),
       u ∈ (l.foldl (fun m p => m.insert p.1 (p.2 :: m.getD p.1 [])) m).getD k [] ↔
         u ∈ m.getD k [] ∨ (k, u) ∈ l := by
@@ -397,7 +395,7 @@ theorem mem_users (x : Extraction) (through : Decl → List String) (k u : Strin
         simp [hr', hr'']
   rw [users, gen]
   simp only [Std.HashMap.getD_empty, List.not_mem_nil, false_or, List.mem_flatMap, List.mem_map,
-    Prod.mk.injEq, List.mem_eraseDups, List.mem_append, List.mem_filter, Option.isNone_iff_eq_none]
+    Prod.mk.injEq, List.mem_eraseDups, List.mem_append, List.mem_filter, Bool.not_eq_true']
   constructor
   · rintro ⟨o, ⟨ho, hp⟩, r, hr, rfl, rfl⟩
     exact ⟨o, ho, hp, rfl, hr⟩
@@ -474,18 +472,18 @@ structure DeclView where
   valueForm : Option (List Tok)
   /-- Every name it refers to, with where the name leads. -/
   references : List (String × Option Digest)
-  /-- What it refers to only through declarations Lean generated (`throughOf`); `none`: cannot be determined. -/
+  /-- What it refers to only through declarations shown by name (`throughOf`); `none`: cannot be determined. -/
   through : Option (List String)
   /-- Its dependencies; `none`: not available. -/
   dependencies : Option (List Digest)
-  /-- The written declarations that refer to it, by name. -/
+  /-- The declarations that refer to it, by name (`users`). -/
   usedBy : List String
   /-- The declarations Lean generated for it. -/
   generated : List String
   deriving DecidableEq, Repr
 
 /-- The content shown of a declaration. `find`: what a name leads to; `through`, `usedBy`, `generated`: what it
-refers to through generated ones, who refers to it, what Lean generated for it. -/
+refers to through ones shown by name, who refers to it, what Lean generated for it. -/
 def declView (find : String → Option Decl) (through : Option (List String)) (usedBy generated : List String) (c : Decl) :
     DeclView :=
   { decl := c
@@ -535,20 +533,30 @@ theorem declView_references (find : String → Option Decl) (t : Option (List St
 /-! ### Content, texts, or the name
 
 The catalog is made so that a person can compare the requirements with what they mean. What a listed statement or
-premise leads to is needed for that and is shown with its content. A written declaration no requirement leads to is shown
-with its texts: name, title, comment, place, source. What Lean generated is named, with the declaration it was
-generated for. There is no other rule: no number and no list of names. -/
+premise leads to is needed for that and is shown with its content, whoever made it. One exception: a declaration that
+says no more than a fixed rule of Lean makes of a definition (`Form`) is named, with the rule and that definition, if the
+definition is itself shown with its content and its source text, and if nobody wrote a place or a comment of its own for
+it. A declaration no requirement leads to is shown with its texts — name, title, comment, place, source — if a person
+wrote it, and named with its owner otherwise. There is no other rule: no number and no list of names. -/
+
+/-- Why a declaration is shown by its name only. -/
+inductive Reason where
+  /-- No requirement leads to it; Lean generated it for `owner`. -/
+  | apart (owner : String)
+  /-- It is what the rule `form` makes of `source`, which is shown with its content. -/
+  | readOff (form : Form) (source : String)
+  deriving DecidableEq, Repr
 
 /-- 意味: 宣言 1 つについてカタログが示すもの。内容まで示すか、人の書いた文（名前、題名、説明、場所、原文）を示すか、名前と元の宣言を示すかの、いずれか。
 
-例: 命題 `sales_total_nonneg` は内容まで、どの要件からも参照されない補助定理は文だけ、Lean が作った場合分けは名前だけ。 -/
+例: 命題 `sales_total_nonneg` は内容まで、どの要件からも参照されない補助定理は文だけ、定義 `totalAmount` に書かれた場合分けを Lean が取り出したものは名前だけ。 -/
 inductive Shown where
   /-- With its content. -/
   | content (v : DeclView)
   /-- With the texts a person wrote; `generated`: what Lean generated for it. -/
   | texts (c : Decl) (generated : List String)
-  /-- By name, with the declaration it was generated for. -/
-  | named (c : Decl) (owner : String)
+  /-- By name, with the reason and the declaration to read. -/
+  | named (c : Decl) (reason : Reason)
   deriving DecidableEq, Repr
 
 /-- 意味: その表示が、どの宣言のものか。 -/
@@ -563,24 +571,43 @@ structure Relations where
   /-- The requirements lead to that name, or whether they do cannot be determined. -/
   reached : String → Bool
   listed : String → Bool
+  named : String → Bool
   through : Decl → Option (List String)
   usedBy : String → List String
   generatedFor : String → List String
+
+/-- What a declaration is read off from, if it needs no content of its own: the rule and the definition. The definition is
+one the requirements lead to, no rule makes it from another one, and its source text is there. -/
+def readOff (find : String → Option Decl) (reached listed : String → Bool) (c : Decl) : Option (Form × String) :=
+  if listed c.entry.name || c.parent.isNone || c.entry.doc.isSome then none
+  else match c.form with
+    | none => none
+    | some (f, s) => match find s with
+      | some o => if reached s && o.form.isNone && o.entry.source.isSome then some (f, s) else none
+      | none => none
+
+/-- Why a declaration is shown by name only, if it is. -/
+def reasonOf (find : String → Option Decl) (reached listed : String → Bool) (c : Decl) : Option Reason :=
+  if listed c.entry.name then none
+  else if reached c.entry.name then (readOff find reached listed c).map fun p => .readOff p.1 p.2
+  else c.parent.map .apart
 
 def relationsOf (x : Extraction) : Relations :=
   let names := nameTable x
   let find := fun n => names[n]?
   let steps := x.steps
   let below := (reachedOf find x).map fun r => Std.HashSet.ofList (r.map (·.1))
-  let named := Std.HashSet.ofList x.listed
-  let through := throughOf find steps
-  let us := users x fun c => (through c).getD []
+  let given := Std.HashSet.ofList x.listed
+  let listed := fun n => given.contains n
+  let reached := fun n => match below with
+    | some s => s.contains n
+    | none => true
+  let apart := Std.HashSet.ofList ((x.decls.filter fun c => (reasonOf find reached listed c).isSome).map (·.entry.name))
+  let named := fun n => apart.contains n
+  let through := throughOf find named steps
+  let us := users x named fun c => (through c).getD []
   let made := grouped (·.parent) x.decls
-  { find, through
-    reached := fun n => match below with
-      | some s => s.contains n
-      | none => true
-    listed := fun n => named.contains n
+  { find, reached, listed, named, through
     usedBy := fun n => us.getD n []
     generatedFor := fun n => (made.getD n []).map (·.entry.name) }
 
@@ -588,12 +615,13 @@ def relationsOf (x : Extraction) : Relations :=
 def Relations.view (r : Relations) (c : Decl) : DeclView :=
   declView r.find (r.through c) (r.usedBy c.entry.name) (r.generatedFor c.entry.name) c
 
-/-- 意味: 宣言 `c` について示すもの。要件の一覧に挙げた文と前提、そこから届く人の書いた宣言は、内容まで示す。Lean が作った宣言は、名前と元の宣言を示す。それ以外は、人の書いた文を示す。 -/
+/-- 意味: 宣言 `c` について示すもの。要件の一覧に挙げた文と前提、そこから届く宣言は、だれが作ったかによらず、内容まで示す。ただし、内容まで示す別の定義から、決まった形で読み取れるものは、名前と、その形と、読むべき定義を示す。どの要件からも届かない宣言は、人の書いたものなら文を、Lean が作ったものなら名前と元の宣言を示す。 -/
 def Relations.show (r : Relations) (c : Decl) : Shown :=
-  if r.listed c.entry.name then .content (r.view c)
-  else match c.parent with
-    | some p => .named c p
-    | none => if r.reached c.entry.name then .content (r.view c) else .texts c (r.generatedFor c.entry.name)
+  match reasonOf r.find r.reached r.listed c with
+  | some why => .named c why
+  | none =>
+    if r.listed c.entry.name || r.reached c.entry.name then .content (r.view c)
+    else .texts c (r.generatedFor c.entry.name)
 
 /-! ## What cannot be shown -/
 
@@ -1038,43 +1066,96 @@ theorem display_has (limit : Nat) (x : Extraction) (b : Option Extraction) (c : 
     simp only [List.mem_filter]
     exact ⟨hc, by simpa using h⟩
 
-/-- 題名: 抽出されたどの宣言も、内容まで示されるか、人の書いた宣言ならその文が、Lean の作った宣言なら名前と元の宣言が示され、元の宣言のもとにも名前が挙がる
+/-- 意味: 宣言 `c` を名前だけで示してよい理由が、実際にあること。`c` は決まった形で定義 `o` から読み取れるものであり、`o` は、内容と原文まで、この表示の中で示されている。
+
+例: 構造体 `Order` のフィールドの取り出しと、`Order` の定義。 -/
+def Display.ReadOff (d : Display) (x : Extraction) (c : Decl) (f : Form) (o : Decl) : Prop :=
+  x.shown c = .named c (.readOff f o.entry.name) ∧ c.form = some (f, o.entry.name) ∧ x.find o.entry.name = some o ∧
+    o.entry.source.isSome = true ∧ x.shown o = .content (x.view o) ∧ d.Has (.content (x.view o)) ∧
+    c.parent.isSome = true ∧ c.entry.doc = none
+
+theorem readOff_spec {x : Extraction} {limit : Nat} {b : Option Extraction} {c : Decl} {f : Form} {s : String}
+    (hl : (relationsOf x).listed c.entry.name = false) (hr : (relationsOf x).reached c.entry.name = true)
+    (h : readOff (relationsOf x).find (relationsOf x).reached (relationsOf x).listed c = some (f, s)) :
+    ∃ o, (display limit x b).ReadOff x c f o := by
+  have h0 := h
+  unfold readOff at h
+  split at h
+  · cases h
+  rename_i hc
+  split at h
+  · cases h
+  rename_i f' s' hform
+  split at h
+  · rename_i o ho
+    split at h
+    · rename_i hg
+      cases h
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hg
+      have ho' : x.find s = some o := by simpa [relationsOf, find_eq] using ho
+      obtain ⟨hm, rfl⟩ := (x.find_spec s).1 o ho'
+      have hs : x.shown o = .content (x.view o) := by
+        have hn : readOff (relationsOf x).find (relationsOf x).reached (relationsOf x).listed o = none := by
+          simp [readOff, hg.1.2]
+        simp only [Extraction.shown, Relations.show, Extraction.view, reasonOf, hg.1.1, hn, Bool.or_true, ↓reduceIte,
+          Option.map_none, ite_self]
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Option.isSome_eq_false_iff,
+        Option.isNone_iff_eq_none] at hc
+      refine ⟨o, ?_, hform, ho', hg.2, hs, hs ▸ display_has limit x b o hm, ?_, hc.2⟩
+      · simp only [Extraction.shown, Relations.show, reasonOf, hl, hr, h0, Bool.false_eq_true, ↓reduceIte, Option.map_some]
+      · exact Option.isSome_iff_ne_none.2 hc.1.2
+    · cases h
+  · cases h
+
+/-- 題名: 抽出されたどの宣言も、内容まで示されるか、要件から届かないものとして文か名前が示されるか、内容まで示された定義から読み取れるものとして名前が示される
 
 **No extracted declaration is left out in silence**: every one is in its module, or among those that
-belong to no extracted module, with its content, or with the texts a person wrote, or, if Lean generated it, by its name
-with the declaration it was generated for, which lists it.
+belong to no extracted module — with its content; or, if no requirement leads to it, with the texts a person wrote or by
+its name with the declaration it was generated for, which lists it; or by its name with the rule by which it is read off
+from a definition that is itself shown with content and source text.
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
 * `x` — 表示する対象の抽出結果。例: 現在の仕様の抽出結果
 * `b` — 比較の相手として指定された 2 つ目の抽出結果（指定が無ければ「無し」）。例: 以前の時点の仕様の抽出結果
 * `c` — 抽出された宣言。例: 定理 `sales_total_nonneg`
-* `p` — Lean がその宣言を作った、元の宣言の名前。例: `Sales.totalAmount` -/
+* `p` — Lean がその宣言を作った、元の宣言の名前。例: `Sales.totalAmount`
+* `f` — 読み取り方の決まった形。例: フィールドの取り出し
+* `o` — 読むべき定義。例: 構造体 `Sales.Order` -/
 theorem display_complete (limit : Nat) (x : Extraction) (b : Option Extraction) (c : Decl)
     (hc : c ∈ x.decls) :
     (display limit x b).Has (x.shown c) ∧
       (x.shown c = .content (x.view c) ∨
-        (c.parent = none ∧ x.shown c = .texts c ((relationsOf x).generatedFor c.entry.name)) ∨
-        ∃ p, c.parent = some p ∧ x.shown c = .named c p ∧ c.entry.name ∈ (relationsOf x).generatedFor p) := by
+        ((relationsOf x).reached c.entry.name = false ∧
+          ((c.parent = none ∧ x.shown c = .texts c ((relationsOf x).generatedFor c.entry.name)) ∨
+            ∃ p, c.parent = some p ∧ x.shown c = .named c (.apart p) ∧ c.entry.name ∈ (relationsOf x).generatedFor p)) ∨
+        ∃ f o, (display limit x b).ReadOff x c f o) := by
   refine ⟨display_has limit x b c hc, ?_⟩
-  simp only [Extraction.shown, Relations.show, Extraction.view]
-  split
-  · exact Or.inl rfl
-  · cases h : c.parent with
-    | some p =>
-      refine Or.inr (Or.inr ⟨p, rfl, rfl, ?_⟩)
-      simp only [relationsOf, grouped_getD, List.mem_map, List.mem_filter]
-      exact ⟨c, ⟨hc, by simp [h]⟩, rfl⟩
-    | none =>
-      simp only []
-      split
-      · exact Or.inl rfl
-      · exact Or.inr (Or.inl ⟨trivial, rfl⟩)
+  cases hl : (relationsOf x).listed c.entry.name with
+  | true => exact Or.inl (by simp [Extraction.shown, Relations.show, Extraction.view, reasonOf, hl])
+  | false =>
+    cases hr : (relationsOf x).reached c.entry.name with
+    | true =>
+      cases h : readOff (relationsOf x).find (relationsOf x).reached (relationsOf x).listed c with
+      | none => exact Or.inl (by simp [Extraction.shown, Relations.show, Extraction.view, reasonOf, hl, hr, h])
+      | some p =>
+        obtain ⟨o, ho⟩ := readOff_spec (limit := limit) (b := b) hl hr h
+        exact Or.inr (Or.inr ⟨p.1, o, ho⟩)
+    | false =>
+      refine Or.inr (Or.inl ⟨rfl, ?_⟩)
+      cases h : c.parent with
+      | none => exact Or.inl ⟨rfl, by simp [Extraction.shown, Relations.show, reasonOf, hl, hr, h]⟩
+      | some p =>
+        refine Or.inr ⟨p, rfl, by simp [Extraction.shown, Relations.show, reasonOf, hl, hr, h], ?_⟩
+        simp only [relationsOf, grouped_getD, List.mem_map, List.mem_filter]
+        exact ⟨c, ⟨hc, by simp [h]⟩, rfl⟩
 
-/-- 題名: 要件の一覧に挙げた文と前提、そこから参照をたどって届く人の書いた宣言は、途中に Lean の作った宣言があっても、すべて内容まで示される
+/-- 題名: 要件の一覧に挙げた文と前提、そこから参照をたどって届く宣言は、Lean が作ったものも含めてすべて、内容まで示されるか、内容まで示された定義から決まった形で読み取れる
 
 **Nothing a requirement rests on is shown without its content**: the listed statements and premises, and every
-declaration a person wrote to which they lead, by references of any depth and through whatever Lean generated.
+declaration to which they lead, by references of any depth and whoever made it. The one exception is named with its rule
+and with the definition it is read off from, which is shown with its content and its source text; a declaration a person
+wrote is never such an exception.
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
@@ -1083,34 +1164,35 @@ declaration a person wrote to which they lead, by references of any depth and th
 * `i` — 索引に挙げた要件。例: `REQ-12`
 * `n` — 要件か条件が挙げる文、または前提の名前。例: `Sales.sales_total_nonneg`
 * `s` — その名前の宣言。例: 定理 `sales_total_nonneg`
-* `c` — そこから届く宣言。例: 定義 `Sales.totalAmount` -/
+* `c` — そこから届く宣言。例: 定義 `Sales.totalAmount`
+* `f` — 読み取り方の決まった形。例: フィールドの取り出し
+* `o` — 読むべき定義。例: 構造体 `Sales.Order` -/
 theorem display_reached (limit : Nat) (x : Extraction) (b : Option Extraction) (i : IndexItem) (hi : i ∈ x.index)
-    (n : String) (hn : n ∈ i.allStatements) (s c : Decl) (hs : x.find n = some s) (hl : x.Leads s c)
-    (hw : c = s ∨ c.parent = none) :
-    (display limit x b).Has (.content (x.view c)) := by
+    (n : String) (hn : n ∈ i.allStatements) (s c : Decl) (hs : x.find n = some s) (hl : x.Leads s c) :
+    (display limit x b).Has (.content (x.view c)) ∨
+      (c ≠ s ∧ c.parent.isSome = true ∧ ∃ f o, (display limit x b).ReadOff x c f o) := by
   have hn' : n ∈ x.listed := List.mem_flatMap.2 ⟨i, hi, hn⟩
   have hfind : x.find c.entry.name = some c := by
     cases hl with
     | here => obtain rfl := ((x.find_spec n).1 s hs).2; exact hs
     | next _ _ k _ hf => obtain rfl := ((x.find_spec k).1 _ hf).2; exact hf
   have hc : c ∈ x.decls := ((x.find_spec _).1 c hfind).1
-  have key : x.shown c = .content (x.view c) := by
-    simp only [Extraction.shown, Relations.show, Extraction.view]
-    split
-    · rfl
-    · rename_i hnl
-      rcases hw with rfl | hp
-      · obtain rfl := ((x.find_spec n).1 c hs).2
-        exact absurd (by simpa [relationsOf] using hn') hnl
-      · simp only [hp]
-        rw [ite_eq_left]
-        simp only [relationsOf, find_eq]
-        cases hr : reachedOf x.find x with
-        | none => rfl
-        | some r =>
-          simp only [Option.map_some, Std.HashSet.contains_ofList, List.contains_eq_mem, decide_eq_true_eq]
-          exact (reached_leads x r hr n hn' s c hs hl).1
-  exact key ▸ display_has limit x b c hc
+  have hr : (relationsOf x).reached c.entry.name = true := by
+    simp only [relationsOf, find_eq]
+    cases hr : reachedOf x.find x with
+    | none => rfl
+    | some r =>
+      simp only [Option.map_some, Std.HashSet.contains_ofList, List.contains_eq_mem, decide_eq_true_eq]
+      exact (reached_leads x r hr n hn' s c hs hl).1
+  obtain ⟨hh, h | ⟨h, _⟩ | ⟨f, o, h⟩⟩ := display_complete limit x b c hc
+  · exact Or.inl (h ▸ hh)
+  · rw [hr] at h; cases h
+  · refine Or.inr ⟨?_, h.2.2.2.2.2.2.1, f, o, h⟩
+    rintro rfl
+    obtain rfl := ((x.find_spec n).1 c hs).2
+    have hg : (relationsOf x).listed c.entry.name = true := by simpa [relationsOf] using hn'
+    have := h.1
+    simp [Extraction.shown, Relations.show, reasonOf, hg] at this
 
 /-- 題名: 宣言の表示では、参照する名前のそれぞれに、その名前を持つ宣言か、無いことが付き、名前の重なりが無ければ、行き先はその名前のただ 1 つの宣言である
 

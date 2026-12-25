@@ -16,7 +16,7 @@ def Ctx.declPage (c : Ctx) (name : String) : Node :=
     let math := J.get (J.get d "views") "math"
     let used := J.strs (J.get d "usedBy")
     let made := J.strs (J.get d "generated")
-    let madeFold := when (!made.isEmpty) [c.fold "made" [tn s!"Lean が自動で作った宣言（{made.length}）"] fun _ => [el .ul (made.map fun x => el .li [code x]) "refs"]]
+    let madeFold := when (!made.isEmpty) [c.fold "made" [tn s!"Lean が自動で作った宣言（{made.length}）"] fun _ => [el .ul (made.map fun (x : String) => el .li [termBtn (.decl x) [x] "code"]) "refs"]]
     if J.s d "shown" != "content" then
       return (match P.delta with
         | some D => when (D.declMark.contains name || D.textChange.contains name) [el .h2 ["比較対象との違い"], el .div (declDiff c D "dd" name)]
@@ -94,7 +94,7 @@ def symbolsPage (P : Project) : H :=
 def moduleCounts (m : Json) : String :=
   let n (k : String) := J.nat (J.get m k)
   "　宣言 " ++ toString (n "written" + n "generated") ++ "（" ++ "、".intercalate
-    ([("内容まで", n "written" - n "texts"), ("書かれた文だけ", n "texts"), ("Lean が自動で作ったもの", n "generated")].filterMap fun (w, n) =>
+    ([("内容まで", n "written" + n "generated" - n "texts" - n "names"), ("書かれた文だけ", n "texts"), ("名前だけ", n "names")].filterMap fun (w, n) =>
       if n = 0 then none else some (w ++ " " ++ toString n)) ++ "）"
 
 def Ctx.modulesPage (c : Ctx) : H :=

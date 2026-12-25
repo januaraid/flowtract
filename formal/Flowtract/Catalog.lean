@@ -108,6 +108,41 @@ inductive DeclKind where
   | quot
   deriving DecidableEq, Repr
 
+/-- What a declaration made by a fixed rule of Lean says of the definition it is made from. The rule is the same for
+every definition, so whoever reads the definition and knows the form knows what the declaration says.
+
+意味: Lean が決まった規則で作る宣言の形。元の定義を読めば、その宣言が何を述べるかが分かるもの。
+
+例: 構造体 `Order` のフィールド `amount` の取り出し。 -/
+inductive Form where
+  | constructor | projection | cases | index | distinct | injective | size | branches | equation
+  deriving DecidableEq, Repr
+
+def Form.all : List Form :=
+  [.constructor, .projection, .cases, .index, .distinct, .injective, .size, .branches, .equation]
+
+/-- 意味: 出力の中での、形の名前。 -/
+def Form.key : Form → String
+  | .constructor => "constructor" | .projection => "projection" | .cases => "cases" | .index => "index"
+  | .distinct => "distinct" | .injective => "injective" | .size => "size" | .branches => "branches"
+  | .equation => "equation"
+
+/-- What the form says, in words for the reader; the definition is named beside it. -/
+def Form.says : Form → String
+  | .constructor => "元の定義に書かれたとおりの中身から、その型の値を作るもの。"
+  | .projection => "元の定義に書かれた、その名前のフィールドの値を取り出すもの。"
+  | .cases => "元の定義の型の値を、作り方（構成子）ごとに分けて扱うための、Lean の決まった規則。"
+  | .index => "元の定義の型の値が、書かれた順で何番目の作り方（構成子）によるかを表す番号（先頭が 0）。"
+  | .distinct => "元の定義の型について、作り方（構成子）の違う値は等しくないこと、作り方の同じ値が等しければ中身も等しいことを述べる、Lean の決まった規則。"
+  | .injective => "元の定義の型について、同じ作り方（構成子）による 2 つの値が等しければ、中身も等しいことを述べる定理。"
+  | .size => "元の定義の型の値の大きさを数えるもの。再帰が止まることを示すために使う。"
+  | .branches => "元の宣言の中に書かれた場合分けを、Lean が取り出したもの。どの場合があるかは、元の宣言の原文に書かれている。"
+  | .equation => "元の定義が定める値を、等式として述べる定理。"
+
+theorem Form.key_injective : ∀ a b : Form, a.key = b.key → a = b := by intro a b; cases a <;> cases b <;> simp [Form.key]
+
+theorem Form.mem_all (f : Form) : f ∈ Form.all := by cases f <;> decide
+
 /-- An entry of the Lean library of the project: one declaration.
 
 意味: プロジェクトの Lean ライブラリに書かれた宣言 1 件。名前、種類、書かれたままの原文、説明コメント、型、本体などを持ち、カタログが要件の文や定義を表示するときの元になる。

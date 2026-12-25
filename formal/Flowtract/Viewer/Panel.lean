@@ -34,11 +34,19 @@ def ofLean (m : String) : Bool := Flowtract.Catalog.ofDistribution m
 
 def refsList (names : List String) : H := [el .ul (names.map fun (x : String) => el .li [termBtn (.decl x) [x] "code"]) "refs"]
 
-/-- The written declarations a declaration refers to only through what Lean generated. -/
+/-- What a declaration refers to only through declarations shown by name. -/
 def throughList (d : Json) (head : String → Node) : H :=
   match J.get d "through" with
-  | .null => when (J.s d "shown" = "content") [warn ["Lean が作った宣言を通して参照している宣言を、すべてはたどれませんでした。"]]
-  | t => when (!(J.strs t).isEmpty) (head "Lean が自動で作った宣言を通して参照している宣言" :: refsList (J.strs t))
+  | .null => when (J.s d "shown" = "content") [warn ["名前だけを示す宣言を通して参照している宣言を、すべてはたどれませんでした。"]]
+  | t => when (!(J.strs t).isEmpty) (head "名前だけを示す宣言を通して参照している宣言" :: refsList (J.strs t))
+
+/-- Why a declaration has no content of its own on the page, and the one to read instead. -/
+def nameOnly (d : Json) : H :=
+  let source := J.s d "from"
+  let to := termBtn (.decl source) [short source] "code"
+  match Flowtract.Catalog.Form.all.find? (·.key == J.s d "form") with
+  | some f => [el .p [.text f.says], el .p ["元の宣言: ", to, "。内容は、そこからすべて読み取れる。"]]
+  | none => [el .p [to, " から Lean が自動で作った宣言。要件の命題と前提からは参照されていないので、名前だけを示す。"]]
 
 /-- What the catalog knows of a declaration: its heading and what is below it. `aside` is the explanation beside a text. -/
 def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
@@ -60,6 +68,8 @@ def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
   let math := J.get (J.get d "views") "math"
   let note ← c.sourceNote name
   let said ← c.leanSegs sig
+  let value := J.get (J.get d "pp") "value"
+  let body ← c.leanSegs value
   return ([if title = "" then short name else title],
     [dl (when' (title != "") ("題名（著者）", [title]) ++ [("識別子", [code name]), ("種類", [kind])]
       ++ match human with | [h] => [("読み下しでの言葉", [el .span [h] "tmpl"])] | _ => [])]
@@ -69,10 +79,13 @@ def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
           [h3 "意味（著者が書いたもの）", el .p (textOr (J.s about "mean"))]
             ++ when (J.has about "ex") [h3 "例（著者が書いたもの）", el .p [J.s about "ex"]]
         else if J.has d "doc" then [h3 "説明文（著者が書いたもの）", el .p [J.s d "doc"] "pre"]
-        else if shown = "name" then [el .p [termBtn (.decl (J.s d "parent")) [short (J.s d "parent")] "code", " から Lean が自動で作った宣言。内容は Lean で確かめられる。"]]
+        else if shown = "name" then []
         else [meta' ["この宣言が何を表すかは、書かれていない。"]])
+    ++ when (shown = "name") (nameOnly d)
     ++ when (shown = "texts") [meta' ["要件の命題と前提からは参照されていない宣言。書かれた文だけを示す。"]]
     ++ when (J.some? sig) [h3 (if J.s d "kind" == "theorem" then "命題（Lean の表記）" else "型（Lean の表記）"), el .pre said "lean small"]
+    ++ when (J.some? value) [h3 "内容（Lean の表記）", meta' ["原文がないので、Lean が作った内容を Lean に書き出させた。証明の部分は ⋯ で示す。"], el .pre body "lean small"]
+    ++ when (J.has (J.get d "pp") "unprinted") [meta' [if external then "原文がなく、内容を書き出すこともできなかった。" else "原文がなく、内容が大きいので、宣言のページの「完全な形」だけで示す。"]]
     ++ (if read && !J.has o.R.raw "same" then
           [h3 (if J.s o.R.raw "of" == "definition" then "定義の読み下し" else "読み下し"), c.readingView (k ++ "/rd") o] ++ unreadList c.P o.R
         else when (r.any fun r => J.s r.raw "extent" == "none")

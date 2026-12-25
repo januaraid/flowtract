@@ -257,9 +257,12 @@ def textsJ (c : Decl) : List (String × String) :=
 
 /-- A declaration as the display model shows it (`Shown`): `shown` says which of the three it is. -/
 def declJ (printedOf readingOf viewsOf : Std.HashMap String String) : Shown → String
-  | .named c owner =>
+  | .named c why =>
+    let (form, source) := match why with
+      | .apart owner => ("", owner)
+      | .readOff f o => (f.key, o)
     obj [("shown", q "name"), ("name", q c.entry.name), ("kind", kindJ c.entry.kind), ("module", q c.module),
-      ("external", bool c.external), ("parent", q owner)]
+      ("external", bool c.external), ("parent", opt q c.parent), ("form", q form), ("from", q source)]
   | .texts c generated => obj (("shown", q "texts") :: textsJ c ++ [("generated", strs generated)])
   | .content v =>
     let c := v.decl
@@ -1078,7 +1081,18 @@ unsafe def run (argv : List String) : IO UInt32 := do
     | _ => none
   let isContent : Std.HashSet String := Std.HashSet.ofList (content.map (·.decl.entry.name))
   let shownWhole := written x names isContent.contains
-  let printedOf ← printAll (graft core env) shownWhole
+  -- what no source text says: made by Lean, from an instance it derives on; its body is printed (the modules of the
+  -- Lean distribution are the language itself and are named with their type)
+  let unsaid := content.filterMap fun v =>
+    let c := v.decl
+    if c.external && ofDistribution c.module then none else do
+      let n ← names[c.entry.name]?
+      match rangeOf env n, c.entry.source with
+      | some p, some s => if c.parent.isNone && saysItself p s then none else some (c.entry.name, n)
+      | _, _ => some (c.entry.name, n)
+  let isUnsaid := Std.HashSet.ofList (unsaid.map (·.1))
+  let printedOf ← printAll (graft core env) (shownWhole.filter (!isUnsaid.contains ·.1) ++ unsaid) isUnsaid.contains
+    (Std.HashSet.ofList ((content.filter (·.decl.external)).map (·.decl.entry.name))).contains
   let tv0 ← IO.monoMsNow
   -- the views: condition structure, tables, data structure
   let expected : Std.HashMap String String :=
@@ -1104,7 +1118,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
       let dc := d.declChanges.getD ⟨[], [], []⟩
       let want : Std.HashSet String := Std.HashSet.ofList
         (dc.changed ++ dc.removed ++ d.textChanges.map (·.name))
-      let p ← printAll (graft core benv) (written bx bnames want.contains)
+      let p ← printAll (graft core benv) (written bx bnames want.contains) (fun _ => false) (fun _ => false)
       -- also declarations the old set has that changed in wording or content, without notation
       let p := want.fold (fun m k => if m.contains k then m else m.insert k "null") p
       let schemas := match d.schemas with

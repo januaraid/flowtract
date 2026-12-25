@@ -128,12 +128,18 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
         let mut forms: Vec<(String, Value)> = Vec::new();
         let mut generated: Vec<Value> = Vec::new();
         let mut texts = 0;
+        let mut names = 0;
         let mut readings: Vec<(String, Value)> = Vec::new();
         for mut d in decls {
             // the readings are a part of their own: a page without them reads nothing of it
             let reading = d.take("reading").filter(|r| !r.is_null());
             if let (Some(r), Some(name)) = (reading, d.get("name").and_then(Value::str)) {
                 readings.push((name.to_string(), r));
+            }
+            match d.get("shown").and_then(Value::str) {
+                Some("texts") => texts += 1,
+                Some("name") => names += 1,
+                _ => {}
             }
             let is_generated = d.get("parent").map_or(false, |p| !p.is_null());
             if is_generated {
@@ -149,8 +155,6 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
                 let vf = d.take("valueForm").unwrap_or(Value::Null);
                 if d.get("shown").and_then(Value::str) == Some("content") {
                     forms.push((name, Value::Arr(vec![tf, vf])));
-                } else {
-                    texts += 1;
                 }
                 written.push(d);
             }
@@ -162,6 +166,7 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
             ("imports", m.take("imports").unwrap_or(Value::Null)),
             ("written", Value::n(written.len())),
             ("texts", Value::n(texts)),
+            ("names", Value::n(names)),
             ("generated", Value::n(generated.len())),
         ]));
         files.push((format!("decl/{}.json", mi), Value::Arr(written).text()));
