@@ -870,6 +870,8 @@ inductive AskRefusal where
   | confused (a b : String)
   /-- Two columns of one table with the same name, letter case ignored. -/
   | columns (table : String)
+  /-- A function the analyzer cannot resolve without its contract is called, and no contract is about it. -/
+  | uncontracted (fn : String)
   deriving DecidableEq, Repr
 
 def AskRefusal.describe : AskRefusal → String
@@ -877,6 +879,19 @@ def AskRefusal.describe : AskRefusal → String
   | .contract r => r.describe
   | .confused a b => "the names " ++ a ++ " and " ++ b ++ " are the same for the analyzer, which ignores letter case"
   | .columns t => "table " ++ t ++ ": two columns have the same name (letter case is ignored)"
+  | .uncontracted fn => "the function " ++ fn ++ " has no external contract in the Lean project, and its meaning can only be given by one"
+
+/-- 意味: 語の並びの中に、名前が `fn`（大文字）の関数の呼び出しがあること。`before` は、読んだ語（後ろから）。 -/
+def callsFn (fn : String) : List Tree.Token → List Tree.Token → Bool
+  | _, [] => false
+  | before, .sign '(' :: ts => Tree.nameBefore before = fn || callsFn fn (.sign '(' :: before) ts
+  | before, t :: ts => callsFn fn (t :: before) ts
+
+/-- 意味: 文が呼ぶのに契約の無い関数のうち、解析器に聞く前に断るもの。解析器は、自分の持つ `VECTOR_SEARCH` を、省いた引数があると解決できず、
+内部の失敗で終わる。Flowtract はこの関数に意味を与えないので、契約が無ければ、どのみち断る。 -/
+def uncontracted (cs : List ContractDecl) (sql : String) : List AskRefusal :=
+  if callsFn vectorSearch [] ((Tree.tokens sql.toList.length sql.toList).getD []) && !cs.any (·.callee.fn = vectorSearch) then
+    [.uncontracted vectorSearch] else []
 
 /-- 意味: 1 つの文を解析する要求。文が参照しうるテーブルと、契約から作った宣言を、カタログに載せる。どの節がどこに書かれて
 いるかも答えさせる（定数の書き方と、呼び出しの名前の書き方を確かめるため）。 -/
@@ -888,6 +903,7 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
     (tables.filter fun t => !distinctNames (t.columns.map (·.name))).map (.columns ·.table) ++
     (confused es).map fun x => .confused x.1 x.2
   if bad ≠ [] then .error bad
+  if uncontracted cs sql ≠ [] then .error (uncontracted cs sql)
   let lang := Analyzer.languageOptions s
   let cat := catalogMsg 3 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
     ([("language_options", [.msg lang])] ++
