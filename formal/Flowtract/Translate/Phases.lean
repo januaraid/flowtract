@@ -279,8 +279,16 @@ def nestingFeature : String := "a statement nested deeper than the reader follow
 def nestingText : String :=
   "the tree of this statement is nested deeper than " ++ toString Proto.maxDepth ++ " messages, the limit of the reader (a limit of Flowtract, not an error of the SQL). An expression nests one level per operation: a sum a + b + c + … is as deep as it has terms. Divide it, for example with parentheses into sums of parts, or into columns of an earlier query"
 
+/-- 意味: 解析器の失敗の文が、書式 `%t`、`%T` で書けない型の値についてのものであること。解析器は、そのような FORMAT の呼び出しを断る代わりに失敗する。
+
+例: `%t` なら `INTERNAL: Invalid type for MakeValueAsStringSetter: GEOGRAPHY [at 1:8]`、`%T` なら `MakeValueLiteralSetter`。 -/
+def unprintable (text : String) : Bool :=
+  ["MakeValueAsStringSetter", "MakeValueLiteralSetter"].any fun f => text.startsWith ("INTERNAL: Invalid type for " ++ f ++ ": ")
+
+def unprintableFeature : String := "FORMAT with %t or %T of a type that this analyzer cannot write (GEOGRAPHY and the like; a limit of Flowtract, not an error of the SQL: write the value with a function of its type, for example ST_ASTEXT)"
+
 /-- 意味: 要求への答えを、入口の答えの型のメッセージにする。まだ答えが無ければ「なし」。解析器が
-文を拒否したら対応範囲外（解析器の文をそのまま添える）、解析器がもともと知っている関数を契約が宣言していれば入力の不備、インターフェースの外の要求・モジュールの
+文を拒否したら対応範囲外（解析器の文をそのまま添える）、`%t` で書けない型の値の FORMAT による失敗も対応範囲外、解析器がもともと知っている関数を契約が宣言していれば入力の不備、インターフェースの外の要求・モジュールの
 失敗・トラップ・読めない答えは道具の失敗。ただし、深すぎて読めない答えは対応範囲外。 -/
 def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r : Request) :
     M (Option (Msg × ByteArray)) :=
@@ -304,7 +312,8 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
       else stopFailed ("request " ++ r.id ++ ": the analyzer module does not serve this request: " ++
         payloadText payload)
     | .answer 3 payload =>
-      stopFailed ("node " ++ node ++ ": the analyzer module failed on a statement of this node, which says nothing about the SQL (request " ++ r.id ++ "): " ++ payloadText payload)
+      if unprintable (payloadText payload) then stopUnsupported node unprintableFeature (payloadText payload)
+      else stopFailed ("node " ++ node ++ ": the analyzer module failed on a statement of this node, which says nothing about the SQL (request " ++ r.id ++ "): " ++ payloadText payload)
     | .answer s _ =>
       stopFailed ("request " ++ r.id ++ ": unknown status " ++ toString s)
 
@@ -793,7 +802,7 @@ theorem answerOf_some {ds : Descriptors} {responses : List Response} {node : Str
       · split at h <;> cases h
     · cases h
     · split at h <;> cases h
-    · cases h
+    · split at h <;> cases h
     · cases h
 
 theorem bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}

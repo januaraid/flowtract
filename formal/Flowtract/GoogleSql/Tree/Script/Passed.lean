@@ -19,10 +19,11 @@ open Core (Err)
 /-! ## Which settings are passed over -/
 
 /-- 意味: テーブル、ビュー、列に付ける設定 1 つ。`later` は、その設定が、後の文か、後で読む人に何を及ぼすか。「なし」なら、行にも列にも後の文にも
-関わらないので、読み飛ばせる。 -/
+関わらないので、読み飛ばせる。`tableOnly` は、テーブルだけに付けられること。 -/
 structure Setting where
   name : String
   later : Option String := none
+  tableOnly : Bool := false
 
 /-- **The options of tables, views and columns**, with what each does to later statements. An option that is not listed is refused as well.
 
@@ -32,7 +33,7 @@ def settings : List Setting :=
   [ { name := "description" },
     { name := "friendly_name" },
     { name := "labels" },
-    { name := "enable_change_history" },
+    { name := "enable_change_history", tableOnly := true },
     { name := "tags", later := some "rights can depend on tags, and a query over a wildcard table fails unless all its tables have the same tags" },
     { name := "expiration_timestamp", later := some "the object is gone from that time on" },
     { name := "partition_expiration_days", later := some "the rows of old partitions disappear" },
@@ -48,6 +49,9 @@ def settings : List Setting :=
 /-- 意味: 書かれていても、テーブルの行と列にも、後の文の結果にも関わらない設定の名前。 -/
 def describingOptions : List String := (settings.filter (·.later.isNone)).map (·.name)
 
+/-- 意味: 設定 `n` が、テーブルだけに付けられること。ビューと列に付ける文は、失敗する。 -/
+def ofTablesOnly (n : String) : Bool := (settings.find? (·.name == n)).any (·.tableOnly)
+
 /-- 意味: 設定 `n` を断るときに、受け付けるものとして挙げる文。`n` が後の文に何を及ぼすかも述べる。 -/
 def acceptedInstead (accepted : List String) (n : String) : String :=
   ", ".intercalate accepted ++ " (" ++ n ++ ": " ++
@@ -55,14 +59,18 @@ def acceptedInstead (accepted : List String) (n : String) : String :=
 
 /-! ## Rights -/
 
-/-- 意味: 与えると、読む人に見える行か値が変わる役割。行のアクセス制御で絞られた行を見せるものと、列の保護を通した値を見せるもの。 -/
-def seeingRoles : List String :=
-  ["roles/bigquery.filteredDataViewer", "roles/bigquerydatapolicy.maskedReader", "roles/bigquerydatapolicy.rawDataReader", "roles/datacatalog.categoryFineGrainedReader"]
+/-- **The roles that may be given**: predefined roles of BigQuery that hold none of the permissions `rowAccessPolicies.getFilteredData`,
+`rowAccessPolicies.overrideTimeTravelRestrictions`, `dataPolicies.maskedGet` and `dataPolicies.getRawData`, by the table of permissions in the documentation.
+A role that is not listed is refused, also one that is new.
 
-/-- 意味: GRANT を断る理由。あらかじめ用意された役割で、見える行と値を変えないものだけを受け付ける。独自の役割は、中身が分からないので断る。 -/
+意味: 与えてよい役割の一覧。どれも、行のアクセス制御で絞られた行、行のアクセス制御のあるテーブルの過去の内容、列の保護を通した値を見せる権限を含まない。 -/
+def plainRoles : List String :=
+  ["dataViewer", "dataEditor", "dataOwner", "metadataViewer", "jobUser", "user", "readSessionUser", "connectionUser", "connectionAdmin",
+    "resourceViewer", "resourceEditor", "resourceAdmin", "studioUser"].map ("roles/bigquery." ++ ·)
+
+/-- 意味: GRANT を断る理由。`plainRoles` の役割だけを受け付ける。ほかの役割は、見える行と値を変えるか、変えないと分かっていないので断る。 -/
 def grantReason (roles : List String) : Option String :=
-  (roles.find? fun r => !"roles/".toList.isPrefixOf r.toList || seeingRoles.contains r).map fun r =>
-    r ++ ", which is no predefined role or changes which rows and values a reader gets"
+  (roles.find? (!plainRoles.contains ·)).map fun r => r ++ ", which can change which rows and values a reader gets, or is not known here"
 
 /-- 意味: REVOKE を断る理由。 -/
 def revokeReason : String := "rights that are taken away: a later statement, or a reader of a view, can lose the access it needs"
@@ -71,7 +79,7 @@ def revokeReason : String := "rights that are taken away: a later statement, or 
 
 /-- 意味: 読み飛ばした文についての前提の文の終わり。 -/
 def passedEnding : String :=
-  ", not rows or columns. Confirm outside that the statement succeeds: the object exists and the permission is given."
+  ", not rows or columns. Confirm outside that the statement succeeds: the object exists, the permission is given, and BigQuery accepts the values, for example every label and every user that is named."
 
 /-- 意味: 読み飛ばした文 `what`（対象は `name`）についての前提の文。`effect` は、その文が変えるもの。 -/
 def passedNote (what name effect : String) : String := what ++ " on " ++ name ++ " " ++ effect ++ passedEnding
