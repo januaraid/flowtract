@@ -101,6 +101,48 @@ def next (ds : List Declared) (unknown : Option (List String)) : Option (List De
       | r :: _ => some (ds.dropLast ++ [{ d with result := r }])
       | [] => none
 
+/-! ## What the analysis shows about a call
+
+Material for writing a contract. The types of the arguments come from the analysis. The type of the result is **not** known: SQL does not
+state it, and the one the analysis passed with is a guess of `results`. -/
+
+/-- 意味: 解析器が知らない関数の呼び出し 1 つについて、解析から分かったこと。
+
+* `path` — 関数の名前の部分の並び
+* `written` — SQL に書かれている呼び出し。場所が分からなければ「なし」
+* `arguments` — 引数の型。例: `INT64`。`NULL` とだけ書いた引数は、解析器の決める型になる
+* `settled` — 引数の型が、仮定した型に左右されないか。知らない関数の呼び出しがほかに無いときだけ真
+* `assumed` — 解析が通ったときに、結果の型として仮定していたもの。結果の型が分かったという意味ではない -/
+structure Call where
+  path : List String
+  written : Option String
+  arguments : List String
+  settled : Bool
+  assumed : String
+
+def Call.name (c : Call) : String := ".".intercalate c.path
+
+/-- 意味: 式の型の名前。 -/
+def typeText (e : Msg) : String :=
+  match ((Walk.firstOf "googlesql.ResolvedExprProto" e).bind (GoogleSql.Tree.oneMsg · "type")).bind
+      (GoogleSql.Tree.ty.parse · |>.toOption) with
+  | some t => (t.sql?.map GoogleSql.Core.SqlType.text).getD t.show
+  | none => "not known"
+
+/-- 意味: 仮に宣言した関数の、文の中の呼び出しのすべて。最後の部分が同じ名前の関数が 2 つあると、答えからは区別できないので、挙げない。 -/
+def calls (ds : List Declared) (sql : String) (m : Msg) : List Call :=
+  let all := (GoogleSql.Tree.callsOf m).filter fun c =>
+    (GoogleSql.Tree.calledName c).any fun x => ds.any fun d => x.1 == group ++ ":" ++ d.path.getLastD ""
+  all.filterMap fun c =>
+    match (GoogleSql.Tree.calledName c).map fun x => ds.filter fun d => x.1 == group ++ ":" ++ d.path.getLastD "" with
+    | some [d] => some
+        { path := d.path, assumed := d.result, settled := all.length == 1
+          written := (GoogleSql.Tree.placeOf c).bind (GoogleSql.Tree.textAt sql)
+          arguments := ((c.get? "argument_list").getD []).filterMap fun
+            | .msg a => some (typeText a)
+            | _ => none }
+    | _ => none
+
 /-- 意味: 1 つのクエリで試す回数の上限。 -/
 def attempts : Nat := 24
 

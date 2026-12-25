@@ -621,6 +621,37 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       if p.done.any (fun d => d.raw.kind == .view && !d.source.isView) then [viewReadingPremise] else []
     notAnalysed := f.static.tr.outside }
 
+/-- 意味: 変換したノードの、出力の列を断る理由。列そのもの（`columnFault?`）のほか、分割かクラスタ化の句が挙げる列が、作成の後の
+テーブルに無いこと。列の名前は、大文字と小文字を区別しない。 -/
+def outputFault? (f : Fixed) (x : GoogleSql.Tree.Converted) : Option String :=
+  match columnFault? x.cols with
+  | some t => some t
+  | none =>
+    ((f.static.content.nodes.find? fun n => n.name == x.name).bind fun n =>
+      n.layout.find? fun c => !x.cols.any fun d => fold d.1 == fold c).map fun c =>
+        "the table is declared to be partitioned or clustered by " ++ c ++ ", and the table its SQL makes has no column of this name: BigQuery refuses to create it"
+
+theorem outputFault_none {f : Fixed} {x : GoogleSql.Tree.Converted} (h : outputFault? f x = none) : columnFault? x.cols = none := by
+  unfold outputFault? at h
+  split at h
+  · cases h
+  · assumption
+
+/-- 意味: 断られなかったノードのテーブルには、分割とクラスタ化の句が挙げる列が、どれも在る。 -/
+theorem outputFault_layout {f : Fixed} {x : GoogleSql.Tree.Converted} (h : outputFault? f x = none) {n : RawNode}
+    (hn : (f.static.content.nodes.find? fun n => n.name == x.name) = some n) : ∀ c ∈ n.layout, ∃ d ∈ x.cols, fold d.1 = fold c := by
+  unfold outputFault? at h
+  split at h
+  · cases h
+  · intro c hc
+    simp only [hn, Option.bind_some, Option.map_eq_none_iff] at h
+    have h1 := List.find?_eq_none.1 h c hc
+    cases hq : (x.cols.any fun d => fold d.1 == fold c) with
+    | true =>
+      obtain ⟨d, hd, he⟩ := List.any_eq_true.1 hq
+      exact ⟨d, hd, by simpa using he⟩
+    | false => exact (h1 (by simp only [hq, Bool.not_false])).elim
+
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
   if !p.needed.isEmpty then stopNeed i.responses p.needed
@@ -628,7 +659,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
   else match GoogleSql.Tree.Stages.conv (finalDecls f p.done) (p.done.map fun d => (d.raw.name, d.source)) f.static.tr.name with
     | .error r => stopReasons f.static.tr.name r
     | .ok cs =>
-      match cs.findSome? fun x => (columnFault? x.cols).map (x.name, ·) with
+      match cs.findSome? fun x => (outputFault? f x).map (x.name, ·) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
         let d := assembled sha i f p cs

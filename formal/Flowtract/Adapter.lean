@@ -242,6 +242,9 @@ structure RawNode where
   /-- 意味: このノードのテーブルを作る文に書かれる列の一覧（強制される dbt の契約）。書かれなければ空。NULL を許さない
   列に NULL を書き込む実行は失敗する。例: `order_id int64 not null`。 -/
   contract : List ContractColumn := []
+  /-- 意味: テーブルを作る文の、分割とクラスタ化の句が挙げる列の名前。Dataform のテーブルだけが持つ。クエリがその列を出力しなければ、作成は
+  毎回失敗する。例: `created_at`。 -/
+  layout : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: 依存のうち `names` にあるもの（テーブルを作らないアクション）を、読む依存から除く。そのうち `stops` に

@@ -16,14 +16,30 @@ open Flowtract
 section
 open _root_.Flowtract.Assess
 
-reading_noun ovStanding : "位置づけ" note "冒頭の件数のために、テーブルごとに 1 つに決めるもの。範囲内、契約があれば範囲内、範囲外、判定できない、欠陥、の 5 つ。" := Standing
+reading_noun ovStanding : "位置づけ" note "冒頭の件数のために、テーブルごとに 1 つに決めるもの。範囲内、契約があれば範囲内、情報が足りない、判定できない、範囲外、欠陥、の 6 つ。" := Standing
 reading_noun ovStandingAll : "位置づけの一覧" := Standing.all
 reading_noun ovWithin : "範囲内という位置づけ" := Standing.within
 reading_noun ovOutside : "範囲外という位置づけ" := Standing.outside
 reading_noun ovDefective : "欠陥があり判定しないという位置づけ" := Standing.defective
 reading_noun ovUndetermined : "判定できないという位置づけ" := Standing.undetermined
 reading_noun ovNeeds : "契約を宣言すれば範囲内という位置づけ" := Standing.needsDefinition
-reading_phrase ovStandingOf (cs : List Class) : "区分{cs}から決まる位置づけ" := standing cs
+reading_noun ovMissingInformation : "情報が足りないという位置づけ" := Standing.missingInformation
+reading_phrase ovStandingOf (cs : List Class) (l u : Bool) :
+    "区分{cs}と、渡せば済む情報が足りないか（{l}）と、ほかに判定できないことがあるか（{u}）から決まる位置づけ" := standing cs l u
+reading_phrase ovTargetUndecided (t : TargetReport) : "{t}に、ほかの妨げの結果ではない、判定できない妨げがあるかどうか" := t.undecided
+reading_phrase ovObstacleFollows (o : Obstacle) : "{o}が、別に挙がっている妨げの結果にすぎないかどうか" := o.follows
+reading_phrase ovTargetStanding (t : TargetReport) : "{t}の位置づけ" := t.standing
+reading_phrase ovTargetLacks (t : TargetReport) : "{t}に、渡せば済む情報が足りないかどうか" := t.lacks
+reading_phrase ovFeatureLacks (f : Feature) : "{f}が、渡せば済む情報の不足かどうか" := f.lacks
+reading_phrase ovWithinUnderContract (ts : List TargetReport) : "{ts}のうち、範囲内で、外部契約に頼る対象の一覧" := withinUnderContract ts
+reading_noun ovContractNeed : "契約の候補"
+  note "外部契約を宣言すれば除けるはずの妨げ 1 つと、契約の案を作るために分かっていること。" := ContractNeed
+reading_phrase ovNeedNode (x : ContractNeed) : "{x}のノードの名前" := x.node
+reading_phrase ovNeedObstacle (x : ContractNeed) : "{x}の妨げ" := x.obstacle
+reading_phrase ovContractsNeeded (r : _root_.Flowtract.Assess.Result) : "{r}の、契約の候補の一覧" := contractsNeeded r
+reading_phrase ovNeedLines (x : ContractNeed) : "{x}について書く行" := needLines x
+reading_noun ovNeedJson : "契約の候補の JSON を作る関数" := needJson
+reading_phrase ovFeatureFunction (w : Word functionNames) : "関数{w}という機能" := Feature.function w
 reading_phrase ovCount (ts : List TargetReport) (s : Standing) : "{ts}のうち、位置づけが{s}であるものの数" := standingCount ts s
 reading_phrase ovCountFn (ts : List TargetReport) : "位置づけごとに、{ts}の中の件数を求める関数" := standingCount ts
 reading_noun ovUnsupported : "未対応の機能という区分" := Class.unsupported
@@ -82,7 +98,10 @@ reading_noun ovVerificationState : "検証を行っていないことを示す�
 reading_phrase ovIntercalate (s : String) (xs : List String) : "{xs}を、間に{s}をはさんでつないだ文字列" := String.intercalate s xs
 end
 
-reading_names Flowtract.Assess.standing : cs => "区分の一覧"
+reading_names Flowtract.Assess.standing : cs => "区分の一覧", lacks => "情報不足の有無", undecided => "判定不能の有無"
+reading_names Flowtract.Assess.withinUnderContract : ts => "対象の一覧"
+reading_names Flowtract.Assess.mem_withinUnderContract : ts => "対象の一覧"
+reading_names Flowtract.Assess.contract_need_shown : sha => "識別値の計算", l => "行", fields => "JSONの項目"
 reading_names Flowtract.Assess.standingCount : ts => "対象の一覧"
 reading_names Flowtract.Assess.standingCount_total : ts => "対象の一覧"
 reading_names Flowtract.Assess.withoutSchema : sha => "識別値の計算", nodes => "テスト以外のノードの診断", needed => "要るテーブルの集まり", named => "クエリの入力テーブルの集まり"

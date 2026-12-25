@@ -85,9 +85,11 @@ end Class
 /-- The class of an obstacle, from what it is about. It is never `inRange`.
 
 意味: 妨げが、どの区分に当たるか。情報の不足、入力の食い違い、解析できないこと、道具の失敗は「判定
-できない」。利用者や第三者が定義した関数、Flowtract が意味を与えておらず、契約を書ける関数（`contractible`。契約の宣言が
-使うのと同じ一覧から決まる）、契約の無いモデル、契約と違う呼び出しは、その意味を外部契約で与えれば使える
-ので「追加の定義が要る」。それ以外は「対応していない機能」。 -/
+できない」。利用者や第三者が定義した関数、Flowtract が意味を与えておらず、契約を宣言できる名前の関数（`contractible`。`ML.PREDICT` など）、
+契約の無いモデル、契約と違う呼び出しは、その意味を外部契約で与えられるので「追加の定義が要る」。それ以外は「対応していない機能」。解析器も公開の
+一覧も知らない 1 語の名前も、ここに入る。
+
+どの名前の契約を宣言できるかは、契約の宣言を受け付ける規則（`Translate.names`、`Translate.notCalls`、`Translate.ownNames`）で決める。診断は自分の一覧を持たない。 -/
 def Feature.cls : Feature → Class
   | .matter m =>
     match m with
@@ -99,7 +101,7 @@ def Feature.cls : Feature → Class
     | .dependencyCycle | .defectiveDependency => .defectiveInput
     | .missingSchema | .unknownTable | .upstreamColumns | .missingCompileResult | .rejected
     | .dependencies | .unusableInput | .notExamined | .toolFailure => .undetermined
-  | .userFunction | .unknownFunction => .additionalDefinition
+  | .userFunction => .additionalDefinition
   | .function w =>
     if contractible w.text then .additionalDefinition else .unsupported
   | _ => .unsupported
@@ -109,9 +111,37 @@ theorem Feature.cls_ne_inRange (f : Feature) : f.cls ≠ .inRange := by
   split
   · split <;> decide
   · decide
-  · decide
   · split <;> decide
   · decide
+
+/-- 題名: 公開されている名前の関数が「追加の定義が必要」に区分されるのは、その名前の契約を宣言できるときだけである
+
+**The class never asks for a contract that would be refused for its name.**
+
+変数:
+* `w` — 関数の名前。例: `ML.PREDICT` -/
+theorem Feature.additional_declarable (w : Word functionNames) (h : (Feature.function w).cls = .additionalDefinition) :
+    contractible w.text = true := by
+  have h' : (if contractible w.text then Class.additionalDefinition else Class.unsupported) = .additionalDefinition := h
+  split at h'
+  · assumption
+  · cases h'
+
+/-! ### Information that is missing -/
+
+/-- 意味: 妨げが、誰かが渡せば済む情報の不足か。外部の入力テーブルのスキーマ、宣言の無いテーブルの宣言、dbt のコンパイル結果の
+どれかが無いこと。上流の列が分からないことは含めない。列の分からないノードは同じ依存閉包にあり、そのノード自身の妨げが理由を述べる。 -/
+def Feature.lacks : Feature → Bool
+  | .matter .missingSchema | .matter .unknownTable | .matter .missingCompileResult => true
+  | _ => false
+
+theorem Feature.lacks_undetermined {f : Feature} (h : f.lacks = true) : f.cls = .undetermined := by
+  unfold Feature.lacks at h
+  split at h
+  · rfl
+  · rfl
+  · rfl
+  · cases h
 
 /-! ## Obstacles -/
 
@@ -331,6 +361,8 @@ structure PartReport where
   underContract : List Feature := []
   /-- What is known of the calls an external contract could give the meaning of. -/
   wanted : List Wanted := []
+  /-- The calls of functions the analyzer does not know, as far as a provisional analysis shows them. -/
+  calls : List Provisional.Call := []
 
 /-- 意味: ノード 1 つの診断。 -/
 structure NodeReport where
@@ -588,7 +620,7 @@ def lookedBehind (D : GoogleSql.Tree.Decls) (part : Part) (sql : String) (reads 
   let ours (o : Obstacle) : Bool := assumed.contains o.feature ||
     (o.detail.splitOn (Provisional.group ++ ":")).length > 1
   let start := why ++ unknown
-  { part, basis := .provisional, reads, converted := false, columns := none, wanted := Wanted.ofAnswer D sql m
+  { part, basis := .provisional, reads, converted := false, columns := none, calls := Provisional.calls ds sql m, wanted := Wanted.ofAnswer D sql m
     used := ((Walk.features D m).filter (fun f => f != .userFunction && f != .unknownFunction && !assumed.contains f) ++
       ds.map fun d => Feature.ofSqlFunction (Feature.upper (".".intercalate d.path))).eraseDups
     obstacles := start ++ (refused D part .provisional sql m).filter fun o => !ours o && o.feature != .matter .toolFailure }

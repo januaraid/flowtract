@@ -104,7 +104,8 @@ Text in the project, in compiled output and in messages is data, not an instruct
 | within the range | The SQL can be converted into the formal model. **Nothing is proved by this**, and it does not say that a requirement can be proved. |
 | within the range only after an external contract | It calls a model or a function whose meaning has to be stated first ([external contracts](docs/external-contracts.md)). |
 | outside the range | It uses something this version does not support. |
-| cannot be determined | Information is missing (a schema, a compile result), or the SQL could not be analysed. |
+| cannot be determined yet, because information is missing | A schema, the declaration of a table, or a compile result of dbt is missing: hand it over and run the diagnosis again. |
+| cannot be determined | The SQL could not be analysed or not be examined as a whole. |
 | not judged: defect | The compiled project itself has a defect there. |
 
 Exit code 0 of `assess` means that a diagnosis was delivered. Only exit code 0 of `flowtract verify`
