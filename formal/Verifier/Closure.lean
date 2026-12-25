@@ -105,6 +105,11 @@ theorem serialize_eq (c : SemanticsDigest.Closure) : serialize c = c.serialize :
 def hash (c : SemanticsDigest.Closure) : Digest :=
   "sha256:" ++ Generator.Sha256.hex (serialize c)
 
+/-- The hash is that of the bytes the specification defines. -/
+theorem hash_same : hash = fun c => "sha256:" ++ Generator.Sha256.hex c.serialize := by
+  funext c
+  rw [hash, serialize_eq]
+
 /-- The declarations the roots reach, each read once. A root or a referred name that is
 not in the environment is left out (the closure then has no digest). -/
 partial def gather (t : Generator.Target) (own : Name → Bool) (work : List Name)
@@ -129,13 +134,15 @@ structure Gathered where
   seen : NameSet := {}
   decls : Array Decl := #[]
 
+/-- As an extraction. Its declarations do not say on which axioms they depend: the verifier asks that of the re-checked
+environment (`Kernel.axiomsOf`). -/
 def Gathered.extraction (g : Gathered) : Extraction := { modules := [], decls := g.decls.toList, index := [], problems := [] }
 
 /-- The declarations the roots reach, added to those of `before`, which were read from **the same environment**: `before` holds
 everything its names reach, so nothing of it is read a second time. -/
 def extended (env : Environment) (own : Name → Bool) (source : Generator.Source) (before : Gathered) (roots : List Name) : IO Gathered := do
   let t : Generator.Target :=
-    { env, modules := {}, source, origin := s!"Lean {Lean.versionString}" }
+    { env, modules := {}, source, origin := s!"Lean {Lean.versionString}", axioms := false }
   let act : MetaM (NameSet × Array Decl) := (gather t own roots before.seen before.decls).run' {}
   let ((seen, decls), _) ← act.run'.toIO
     { fileName := "<verify>", fileMap := default, maxHeartbeats := 0 } { env }
@@ -166,6 +173,13 @@ theorem Tables.digest_eq (x : Extraction) (names : List String) :
     (Tables.of x).digest names = SemanticsDigest.closureDigest hash limit x names := by
   simp only [Tables.digest, Tables.closure, Tables.of, nameTable_get]
   rfl
+
+/-- What the program computes is the digest of the specification with SHA-256 of the serialized closure as the hash. For the
+roots of the semantics it is the digest `SemanticsDigest.digest_sensitive_sha` speaks about (`SemanticsDigest.digest_eq_closureDigest`). -/
+theorem Tables.digest_same (x : Extraction) (names : List String) :
+    (Tables.of x).digest names =
+      SemanticsDigest.closureDigest (fun c => "sha256:" ++ Generator.Sha256.hex c.serialize) limit x names := by
+  rw [Tables.digest_eq, hash_same]
 
 /-- The digest of the closure of the named declarations. -/
 def closureDigest (x : Extraction) (names : List Name) : Option Digest :=
