@@ -3,6 +3,7 @@ import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Words.EngineArtifact
 import Flowtract.Words.Conversion
 import Flowtract.GoogleSql.Tree.Script.Rounding
+import Flowtract.GoogleSql.Tree.Script.Replace
 
 /-!
 # Words for what is decided from the artifact instead of being asked for (`Tree.roundingNotes_iff`, `Translate.step_layout`, `Translate.step_collation`)
@@ -59,6 +60,9 @@ reading_phrase knTakenFault (ds : List Translate.Done) : "ノード{ds}のどれ
 reading_phrase knTakenNote (s : String) (w : Bool) : "LIKE、COPY、CLONE の元{s}に、引き継ぐものが無いという前提の文（文が既定の丸め方を自分で書くか：{w}）" := Translate.takenNote s w
 reading_phrase knTakenPremises (ds : List Translate.Done) : "ノード{ds}の LIKE、COPY、CLONE の元のうち、どのノードも作らないものについての、ノードの名前と前提の文の一覧" := Translate.takenPremises ds
 reading_names Flowtract.Translate.taken_sound : done => "変換したノード", d => "ノード", s => "元のテーブル", e => "作るノード", "e'" => "ノード"
+reading_names Flowtract.Translate.rounds_sound : done => "変換したノード", d => "ノード", t => "そのテーブル", l => "列の制限"
+reading_names Flowtract.GoogleSql.Tree.replaced_split : s => "文の前の範囲", c => "作成の文", r => "文の結果", t => "前のテーブル", "t'" => "新しいテーブル", new => "分割方法"
+reading_names Flowtract.GoogleSql.Tree.altered_split : s => "文の前の範囲", place => "文の場所", name => "テーブルの名前", quiet => "IF_EXISTSの有無", actions => "文の操作", r => "文の結果", t => "テーブル", a => "操作"
 reading_names Flowtract.Translate.kinds_sound : nodes => "プロジェクトのノード", done => "変換したノード", d => "ノード", x => "呼ばれた対象", k => "分かる種類"
 
 reading_noun knExpirationText : "閉包のテーブルが古さによって消えないという前提の文（宣言した期限に頼る事項を含む）" := Adapter.expirationPremise

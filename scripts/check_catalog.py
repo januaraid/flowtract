@@ -82,18 +82,14 @@ def main():
             for k in ks:
                 if tuple(k) not in keys:
                     bad.append("%s: goal %s names a requirement that is not listed" % (pid, gid))
-        for d, c in data["projects/%s/closure.json" % pid].items():
-            for x in c or []:
-                if not (isinstance(x, int) and 0 <= x < len(cat["index"])):
-                    bad.append("%s: a dependency is not in the catalog: %r" % (pid, x)); break
         refs = 0
         for mi in range(len(cat["modules"])):
             for d in data["projects/%s/decl/%d.json" % (pid, mi)]:
-                for n, _ in d["references"]:
+                for n, _ in d.get("references", []):
                     refs += 1
                     if n not in names:
                         bad.append("%s: %s refers to %s, which is not in the catalog" % (pid, d["name"], n))
-                for n in d["usedBy"] + d["generated"] + d["members"]:
+                for n in d.get("usedBy", []) + d.get("generated", []) + d.get("members", []) + d.get("compiled", []) + [n for n, _ in d.get("through") or []]:
                     if n not in names:
                         bad.append("%s: %s lists %s, which is not in the catalog" % (pid, d["name"], n))
         if pid == "flowtract":

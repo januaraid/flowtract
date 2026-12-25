@@ -134,9 +134,13 @@ def RawNode.snapshotFault? (n : RawNode) (columns : List String) (path : RunPath
   | some (.snapshot u), .incremental => u.fault? columns
   | _, _ => none
 
+/-- 意味: 作者の書いた、ノードの問い合わせと、更新の文に書き込まれる条件や式。前後の処理の SQL は含まない。 -/
+def RawNode.written (n : RawNode) : List String :=
+  n.compiledSql.toList ++ (n.incremental.toList.flatMap fun i => i.query.toList ++ i.refresh.toList) ++ n.conditions
+
 /-- 意味: 作者の書いた SQL の中にある、ツールか Flowtract が文に書き加える名前。あれば、取り違えるので断る。大文字と小文字は区別しない。 -/
 def RawNode.taken? (n : RawNode) : Option String :=
-  let texts := n.compiledSql.toList ++ (n.incremental.map fun i => i.query.toList ++ i.refresh.toList).getD [] ++ n.runs.sqls.map (·.2) ++ n.conditions
+  let texts := n.written ++ n.runs.sqls.map (·.2)
   (["__dbt_tmp", dataformStaging, nullsFlag] ++ dataformDeclared).find? fun t => texts.any fun s => (s.toLower.splitOn t.toLower).length > 1
 
 /-! ## What the texts keep -/
@@ -166,5 +170,55 @@ theorem fill_flatten {jobs : List (List String)} (hj : jobs ≠ []) {job : List 
 theorem fill_none {jobs : List (List String)} {job : List Piece} (h : splitMain job = none) :
     Piece.fill jobs job = [textsOfPieces job] := by
   simp only [Piece.fill, h]
+
+theorem splitMain_texts : ∀ {job : List Piece} {before : List String} {rest : List Piece}, splitMain job = some (before, rest) →
+    textsOfPieces job = before ++ textsOfPieces rest
+  | [], _, _, h => by cases h
+  | .main :: ps, _, _, h => by cases h; rfl
+  | .sql r s :: ps, before, rest, h => by
+    obtain ⟨x, hx, he⟩ := Option.map_eq_some_iff.1 h
+    cases he
+    have := splitMain_texts (before := x.1) (rest := x.2) hx
+    simp only [textsOfPieces, List.filterMap_cons] at this ⊢
+    rw [this, List.cons_append]
+
+theorem attach_sublist (before after : List String) : ∀ jobs : List (List String), (before ++ after).Sublist (Piece.fill.attach before after jobs).flatten
+  | [] => by simp [Piece.fill.attach]
+  | [j] => by
+    simp only [Piece.fill.attach, List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc]
+    exact (List.Sublist.refl before).append (List.sublist_append_right j after)
+  | j :: k :: js => by
+    simp only [Piece.fill.attach, List.flatten_cons, List.append_assoc]
+    exact (List.Sublist.refl before).append ((attach_sublist [] after (k :: js)).trans (List.sublist_append_right j _))
+
+/-- **Every text around the query is in the scripts that are sent.**
+
+題名: 書かれた前後の SQL は、どれも、書かれた順のまま、送るスクリプトのどれかに入っている
+
+スクリプトは、文字列の組のそれぞれを、空白だけのものを除いてつないだもので、空白だけになったスクリプトは送らない。
+
+変数:
+* `n` — ノード。例: `pre-hook` を 2 つ持つ増分更新のモデル
+* `t` — 更新の文を書くのに要る名前
+* `path` — 実行の種類。例: 増分更新
+* `js` — 送るスクリプト
+* `groups` — スクリプトごとの、つなぐ文字列 -/
+theorem jobs_texts {n : RawNode} {t : Destination} {path : RunPath} {js : List String} (h : n.jobs t path = some js) :
+    ∃ groups : List (List String), js = (groups.map scriptText).filter (!blankText ·) ∧ (textsOfPieces (n.runs.on path).flatten).Sublist groups.flatten := by
+  obtain ⟨main, -, h⟩ := Option.bind_eq_some_iff.1 h
+  cases h
+  refine ⟨_, rfl, ?_⟩
+  induction n.runs.on path with
+  | nil => exact .slnil
+  | cons job jobs ih =>
+    simp only [List.flatMap_cons, List.flatten_cons, List.flatten_append, textsOfPieces, List.filterMap_append] at ih ⊢
+    refine List.Sublist.append ?_ ih
+    change (textsOfPieces job).Sublist _
+    unfold Piece.fill
+    split
+    · simp
+    · rename_i before rest hs
+      rw [splitMain_texts hs]
+      exact attach_sublist _ _ _
 
 end Flowtract.Adapter

@@ -205,6 +205,12 @@ def Delivery.reads (d : Delivery) : List String := match d.gate with
   | none => []
   | some g => g.reads
 
+/-- **What a statement reads, with its condition**: every list of the names a statement reads is made here, so that none forgets the tables of the
+condition. `f` says which names count for a query: the ones it writes, or those with the views opened.
+
+意味: 問い合わせ `q` の読む名前（`f` による）と、条件のために読むもの。条件が成り立つかどうかによらない。 -/
+abbrev Delivery.readsBy (d : Delivery) (f : Rel → List String) (q : Rel) : List String := f q ++ d.reads
+
 @[simp] theorem Delivery.pick_none {ts : List SqlType} {b : Bool} {db : Database} {q : Rel} : Delivery.pick ⟨ts, b, none⟩ db q = q := rfl
 
 /-- 題名: 条件の付いたノードが計算するのは、書かれた問い合わせか、文の直前の内容の、どちらかである -/

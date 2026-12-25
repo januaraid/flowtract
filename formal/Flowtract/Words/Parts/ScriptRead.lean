@@ -30,6 +30,18 @@ reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls 
 reading_phrase srdScopeTableSplit (t : Tree.ScopeTable) : "{t}のテーブルを作った文に書かれた、分割の式とクラスタ化の列" note "分からなければ値なし。" := t.split
 reading_phrase srdOptioned (t : Tree.ScopeTable) (os : List Tree.RawOption) (sp : Option (List Tree.Kept × List Tree.Kept)) : "{t}に、文に書かれた設定{os}と、分割とクラスタ化{sp}を合わせたもの" := t.optioned os sp
 reading_phrase srdSplitOf (c : Tree.RawTable) : "{c}に書かれた、分割の式とクラスタ化の列" := Tree.splitOf c
+reading_phrase srdRawTableName (c : Tree.RawTable) : "{c}が作るテーブルの名前" := c.name
+reading_phrase srdRawTableMode (c : Tree.RawTable) : "{c}の、OR REPLACE と IF NOT EXISTS の有無を表す語" := c.mode
+reading_phrase srdRawTableCopies (c : Tree.RawTable) : "{c}に、LIKE、COPY、CLONE の元が書かれているか" := c.copies
+reading_phrase srdSplitAfter (c : Tree.RawTable) (t : Tree.ScopeTable) : "{c}が、{t}を LIKE、COPY、CLONE の元にして作るテーブルの、分割とクラスタ化" note "書かれていない方は、元から引き継ぐ。元が書かれていなければ、文に書かれたもの。決まらなければ値なし。" := c.splitAfter t
+reading_phrase srdHolds (t : Tree.ScopeTable) (a : Tree.RawAction) : "操作{a}が消すか、名前を変えるか、別の型にする列で、{t}の分割かクラスタ化に使われていると分かるもの" note "無ければ値なし。" := t.holds a
+reading_phrase srdKeepsSplit (t : Tree.ScopeTable) (l : List Tree.RawAction) : "操作{l}が、{t}の分割かクラスタ化に使われた列を変えないことの検査" := t.keepsSplit l
+reading_phrase srdNamesIn (m : Proto.Msg) : "{m}の中に書かれた、列などの名前" := Tree.namesIn m
+reading_phrase srdFilterWritten (os : List Tree.RawOption) : "設定{os}に書かれた、パーティションの列での絞り込みを求めるか" note "書かれていなければ値なし。" := Tree.filterWritten os
+reading_phrase srdBegan (s : Tree.Scope) (n : String) (os : List Tree.RawOption) : "{s}で、設定{os}のテーブル{n}を作り始めるときに見えるもの" := s.began n os
+reading_phrase srdReplaces (s : Tree.Scope) (m : Tree.CreateMode) (n : String) (w : Option (List Tree.Kept × List Tree.Kept)) : "{s}にあるテーブル{n}を、作り方{m}で、分割とクラスタ化が{w}のテーブルに置き換えられることの検査" := s.replaces m n w
+reading_phrase srdCreateTemp (x : String) : "語{x}が表す、一時テーブルかどうか" note "知らない語なら断る理由。" := Tree.createTemp x
+reading_phrase srdCreateMode (x : String) : "語{x}が表す、テーブルの作り方" note "知らない語なら断る理由。" := Tree.createMode x
 reading_phrase srdUnnumbered (m : Proto.Msg) : "{m}から、列の番号とテーブルの名前を除いたもの" := Tree.unnumbered m
 reading_phrase srdSplitReason (t : Tree.ScopeTable) (w : Option (List Tree.Kept × List Tree.Kept)) : "{t}を、分割とクラスタ化が{w}であるテーブルで置き換えることを断る理由" note "同じだと分かっていれば値なし。" := Tree.splitReason t w
 reading_phrase srdScopeTableEven (t : Tree.ScopeTable) : "{t}に書かれた既定の丸め方が、ちょうど中間の値を偶数の側へ丸めるものかどうか" note "書かれていなければ値なし。" := t.even
@@ -251,7 +263,7 @@ reading_phrase srdTableScan (t : Tree.ScopeTable) : "{t}のすべての列を読
 reading_phrase srdAlteredValue (t : Tree.ScopeTable) (c : Tree.AlteredColumn) : "{t}の前の行から{c}の値を計算する式" := c.value t
 reading_phrase srdParts (t : Tree.ScopeTable) (cs : List Tree.AlteredColumn) : "{t}を列{cs}に変えるときの、新しい列とその値の式の並び" := t.parts cs
 reading_phrase srdRemake (t : Tree.ScopeTable) (cs : List Tree.AlteredColumn) : "{t}の前の内容から、列{cs}に変えた後の内容を作る問い合わせ" note "前の行ごとに、ちょうど 1 行を渡す。" := t.remake cs
-reading_phrase srdAlterNote (w n : String) (b : Bool) : "テーブル{n}の、列を変える文{w}が成功することを、外部で確認する文章（列の型を変えるか：{b}）" := Tree.alterNote w n b
+reading_phrase srdAlterNote (w n : String) (b k : Bool) : "テーブル{n}の、列を変える文{w}が成功することを、外部で確認する文章（列の型を変えるか：{b}、分割とクラスタ化が分かっているか：{k}）" := Tree.alterNote w n b k
 reading_phrase srdHasColumnOf (t : Tree.ScopeTable) (a : Tree.RawAction) : "操作{a}が設定を付ける列が、{t}に在ることの検査" := t.hasColumnOf a
 reading_phrase srdIsRename (a : Tree.RawAction) : "{a}が、列の名前を変える操作かどうか" := a.isRename
 reading_phrase srdOnlyOptions (a : Tree.RawAction) : "{a}が設定だけを変えるときの、その設定（ほかの操作なら値なし）" := a.only?

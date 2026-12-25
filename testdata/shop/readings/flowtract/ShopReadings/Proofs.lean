@@ -218,7 +218,7 @@ def evidence : List Flowtract.Spec.Evidence :=
   [ { proposition := "SALES-01.order-number", proof := ``ShopReadings.orderNumber_post, witness := ``ShopReadings.premises_sat },
     { proposition := "SALES-01.amount-positive", proof := ``ShopReadings.amountPositive_post, witness := ``ShopReadings.premises_sat },
     { proposition := "SALES-02.total", proof := ``ShopReadings.total_post, witness := ``ShopReadings.premises_sat },
-    { proposition := "SALES-02.old-orders", proof := ``ShopReadings.oldOrders_post, witness := ``ShopReadings.fixed_sat },
-    { proposition := "flowtract:normal-execution", kind := .success, proof := ``ShopReadings.normalExecution_run, witness := ``ShopReadings.fixed_sat } ]
+    { proposition := "SALES-02.old-orders", proof := ``ShopReadings.oldOrders_post, used := [``ShopReadings.oldOrdersFixed], witness := ``ShopReadings.fixed_sat },
+    { proposition := "flowtract:normal-execution", kind := .success, proof := ``ShopReadings.normalExecution_run, used := [``ShopReadings.oldOrdersFixed], witness := ``ShopReadings.fixed_sat } ]
 
 end ShopReadings

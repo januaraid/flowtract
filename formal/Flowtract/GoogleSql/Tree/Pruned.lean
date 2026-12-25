@@ -132,7 +132,7 @@ end
 def Stage.pruned : Stage → Bool
   | .single _ s | .cached s => s.scan.pruned t key []
   | .script s _ => s.all (·.stmt.scan.pruned t key [])
-  | .update c u r => (c ++ u ++ r.getD []).all (·.stmt.scan.pruned t key [])
+  | .update c u r => (everyCase c u r).all (·.stmt.scan.pruned t key [])
 
 end
 

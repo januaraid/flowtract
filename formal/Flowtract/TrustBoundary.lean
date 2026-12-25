@@ -355,8 +355,8 @@ External obligations (not established by Lean):
     macros a rendering actually called; no reading rule uses it) — and the paths that name the
     place of the compile, `compiled_path` and `root_path`; for models of a supported kind also
     `config` with its copies `unrendered_config`, `tags` and `meta`; the content of the sections
-    `disabled`, `parent_map`, `child_map` and `group_map` (`Dbt.derivedSections`); and the order
-    of the entries. The compiled code and the header are compared for each model instead:
+    `disabled`, `parent_map`, `child_map` and `group_map` (`Dbt.derivedSections`); the order
+    of the entries; and the order of the dependencies, the `source` calls and the `ref` calls listed for a node (`Dbt.withoutListOrder`). The compiled code and the header are compared for each model instead:
     a table or view that has another one in any given result is outside the supported range
     (`Dbt.flagDependence`), and so is a model of a supported kind with another value of a setting
     that is not classified as without effect (`Dbt.changedSettings`). A difference between the results in the code of any other entry (a
@@ -390,9 +390,10 @@ External obligations (not established by Lean):
     range with another strategy — the implementer's judgement, not approved. For Dataform the compile result does not
     depend on the run flag, and a full refresh runs the creation query;
   - what the tools send: that they send the texts of `RawNode.runs` and
-    `UpdateStatement.jobs`, in this order and in these jobs, and that their own checks of the
-    columns (a schema change policy, a contract) send nothing that changes a table when the
-    columns agree. That the query of the creation and the query of an update have the same columns,
+    `UpdateStatement.jobs`, in this order and in these jobs, and that the statements by which they compare the
+    columns (a schema change policy, a contract) contain nothing of the author but the query and the `sql_header`. A header that
+    dbt sends once more, with these statements or with the view for the latest version of a model, and a query that cannot be sent
+    without its script are refused where they could change a table or fail (`Dbt.repeatProblems`). That the query of the creation and the query of an update have the same columns,
     as the tool compares them, is checked (`Translate.Script.keepsColumns`); that the table that is really
     there has them is confirmed outside. With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
     sees no variable of the script but the one it is given; an update that reads another one is refused
@@ -548,9 +549,19 @@ External obligations (not established by Lean):
     run, per declaration, by rebuilding the Lean expression from the `Tm` and comparing
     it with the original; documentation comment, source position and module are read
     from the environment as Lean recorded them;
-  - that the compiled environment (`.olean`) belongs to the source text shown: the
-    build tool's record of the source it compiled is compared with the file; if that
+  - that a declaration shown by its name says only what its form (`Catalog.Form`) says of the definition it is
+    read off from, and that the source text of that definition says the rest: the extractor recognises the form by the kind
+    or the body of the declaration or by the name Lean gives to what it makes. A declaration with a place or a comment of its
+    own is never one, but a macro that makes several definitions at one place could give one of them such a name;
+  - that what Lean set apart without a place in the source (`Decl.compiled`) belongs to the definitions whose bodies refer
+    to it;
+  - that the pages link to a declaration by name only where it is a starting point (`Catalog.Extraction.starts`) or is
+    referred to by what they show;
+  - that the compiled environment (`.olean`) belongs to the source text shown, in the project and in the packages it
+    requires: the build tool's record of the source it compiled is compared with the file; if that
     cannot be confirmed the source is reported as unconfirmed;
+  - the body of a declaration without a source text, written by Lean's pretty printer (proofs as `⋯`): an aid beside the
+    complete form;
   - the Lean compiler and runtime that execute the definitions;
   - the serialization of the display model and its reading by the page (`Viewer.Bytes`: a Lean
     definition, not proved against the grammar of JSON; what the page's program writes as an answer
@@ -718,7 +729,8 @@ formal model. What it rests on and does not establish:
   `GoogleSql.Tree.read_determines` (an accepted answer is what the rules write back from the tree they read, up to fields
   that hold their default, places in the text and the two marks of `GoogleSql.Tree.notationFields`: two answers read as the same tree
   differ in these only); `GoogleSql.Tree.read_constants` (every constant with a place is written there in one of the accepted forms; one
-  without a place has a type without dates and times, and either no mark of a written type or a statement whose whole text has an accepted form); `GoogleSql.Tree.read_names` (a call of a declared function
+  without a place is a NULL without the mark of a written type, or has a type without dates and times and either no such mark or a statement whose whole text has an accepted form;
+  trusted: that a NULL without that mark is no result of a cast); `GoogleSql.Tree.read_names` (a call of a declared function
   names exactly the declared one); `GoogleSql.Tree.read_tables` and `GoogleSql.Tree.item_tables` (a table is written with the name the answer gives it,
   letter case included: the catalog of the analyzer ignores the case, BigQuery does not). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
   descriptor set describes the messages the module writes and declares every field that can change the meaning of a
@@ -1043,7 +1055,8 @@ formal model. What it rests on and does not establish:
   their failure. The documentation does not exclude it; on BigQuery, IN, EXISTS and ARRAY subqueries failed so in a finite number of
   trials, while others (scalar subqueries) did not, which narrows nothing. A run in which such a subquery, call or operand fails
   is therefore never reported as one of the evaluation as written (`Verify.Counterexample.WrittenShows`). The report says so in place
-  (`Verify.droppedRowLimit`).
+  (`Verify.droppedRowLimit`). The plain name of an input that several statements read has, in a counterexample, the rows of a reading whose statement
+  that run carries out, never of one in a branch that is not taken (`Verify.refutes_names`).
 * **The build of the user's Lean project (E3).** The requirement system, the statements,
   the assumptions, the evidence and the proofs are read from compiled modules, and
   nothing of what follows is a definition or a theorem of this specification: it is

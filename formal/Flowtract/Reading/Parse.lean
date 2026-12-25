@@ -80,16 +80,28 @@ structure Entry (G : Grammar) where
   text : Txt
   found : Found G scope cat text
 
+/-- Under what an entry is found. -/
+structure Key where
+  scope : List Txt
+  cat : Cat
+  text : Txt
+  deriving BEq
+
+/-- The parts of a long line are its ends, one a little shorter than the other: they are told apart by their length and
+first characters, without going through all of every one of them for its hash. -/
+instance : Hashable Key where
+  hash k := mixHash (hash k.text.length) (mixHash (hash (k.text.take 16)) (mixHash (hash k.cat) (hash k.scope.length)))
+
 /-- What was found so far, per names in scope, kind and text. An entry carries its own key
 and proof, so that nothing has to be known about the table. One table serves a whole reading;
 `work` is the work done so far (`workLimit`): the characters of the parts looked at, with a
 constant for each part. -/
 structure Tab (G : Grammar) where
-  map : Std.HashMap (List Txt × Cat × Txt) (Entry G) := {}
+  map : Std.HashMap Key (Entry G) := {}
   work : Nat := 0
 
 def Tab.insert {G : Grammar} (tab : Tab G) (e : Entry G) : Tab G :=
-  { map := tab.map.insert (e.scope, e.cat, e.text) e, work := tab.work + 100 + e.text.length }
+  { map := tab.map.insert ⟨e.scope, e.cat, e.text⟩ e, work := tab.work + 100 + e.text.length }
 
 /-- How much work one reading may take (`Tab.work`). It keeps one proposition from using up the
 time of a whole catalog, whatever its size: a reading that needs more ends in `unsure` and is
@@ -99,7 +111,7 @@ def workLimit : Nat := 20000000
 
 def Tab.find? {G : Grammar} (tab : Tab G) (scope : List Txt) (c : Cat) (cs : Txt) :
     Option (Found G scope c cs) :=
-  match tab.map[(scope, c, cs)]? with
+  match tab.map[(⟨scope, c, cs⟩ : Key)]? with
   | some ⟨s', c', cs', f⟩ =>
     if h : s' = scope ∧ c' = c ∧ cs' = cs then some (h.1 ▸ h.2.1 ▸ h.2.2 ▸ f) else none
   | none => none

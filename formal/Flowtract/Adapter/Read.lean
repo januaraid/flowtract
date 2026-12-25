@@ -291,8 +291,8 @@ def standardStatementsAsks : List Ask :=
       moreJa := "コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。" },
     { en := "Dataform: a table of the closure that is there before the run has the partitioning and the clustering that the settings of its node declare, none where they declare none, unless the run only adds to it or changes its rows."
       ja := "Dataform：依存閉包のテーブルが実行の前からあれば、その分割とクラスタ化は、ノードの設定が宣言するものと同じである（宣言が無ければ、どちらも無い）。実行が行を加えるか変えるだけのテーブルは除く。"
-      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. dbt compares them itself and drops such a table before."
-      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt は、自分で比べて、違うテーブルを先に消す。" } ]
+      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. With dbt this needs no confirmation: dbt-bigquery compares both itself (is_replaceable) and drops a table that differs before it creates it again (read in its version 1.12.5)."
+      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt では、確認は要らない。dbt-bigquery が自分で両方を比べ（is_replaceable）、違うテーブルを消してから作り直す（版 1.12.5 で読んだこと）。" } ]
 
 /-- 意味: `ownMacrosPremise` が、外部で確認するよう求めること。 -/
 def ownMacrosAsks : List Ask :=
@@ -337,7 +337,11 @@ def compileStateAsks : List Ask :=
     { en := "dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag)."
       ja := "dbt：各コンパイル結果は、オプションが名指す状態でコンパイルされている（--compiled：増分の表は存在しない。--compiled-incremental：それらは存在する。--compiled-full-refresh：全件再作成のフラグ付き）。" },
     { en := "dbt: the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering)."
-      ja := "dbt：SQL は、コンパイルと実行の間で異なるほかの何物（変数、target、環境、時刻、レンダリング中の問合せの結果）にも依存しない。" } ]
+      ja := "dbt：SQL は、コンパイルと実行の間で異なるほかの何物（変数、target、環境、時刻、レンダリング中の問合せの結果）にも依存しない。" },
+    { en := "dbt: the account that runs it can list the tables of every dataset in which the project has incremental models or snapshots."
+      ja := "dbt：実行するアカウントは、増分更新のモデルかスナップショットのあるどのデータセットでも、表の一覧を取得できる。"
+      more := "Without this right dbt only prints a warning and treats every table there as missing: it creates an existing incremental table or snapshot anew, also one that is never to be rebuilt (full_refresh: false), and the earlier rows are gone."
+      moreJa := "この権限が無いと、dbt は警告を出すだけで、そこの表をどれも無いものとして扱う。在る増分の表やスナップショットを、作り直さないと宣言されたもの（full_refresh: false）でも新しく作り、前の行は無くなる。" } ]
 
 /-- 意味: dbt のコンパイル結果のそれぞれが、申告した状態のものであることを、外部で確認する前提として述べる文。 -/
 def compileStatePremise : String := Ask.full compileStateAsks
