@@ -107,7 +107,8 @@ def Default.keptBy : (a b : Default) → Bool
 
 /-- 意味: 文が書いてよいテーブルの、列と制限と既定の値。`made` は、スクリプトの中で作られたこと。`defaults` に無い列の既定の値は、
 分からない。`even` は、テーブルを作る文に書かれた既定の丸め方（`Limit.even`）。後から加える列が引き継ぐ。
-`filtered` は、パーティションの列で絞らない問い合わせを断る設定で作られたこと、`expires` は、期限を付けて作られたこと。 -/
+`filtered` は、パーティションの列で絞らない問い合わせを断る設定で作られたこと、`expires` は、期限を付けて作られたこと。
+`split` は、テーブルを作る文に書かれた分割の式とクラスタ化の列（`unnumbered`）。どちらも空の並びなら、分割もクラスタ化もされていない。「なし」なら、分からない。 -/
 structure ScopeTable where
   name : String
   cols : List (String × Ty)
@@ -117,6 +118,7 @@ structure ScopeTable where
   even : Option Bool := none
   filtered : Bool := false
   expires : Bool := false
+  split : Option (List Kept × List Kept) := none
 
 /-- 意味: `i` 番目の列の既定の値。 -/
 def ScopeTable.initial (t : ScopeTable) (i : Nat) : Default := (t.defaults[i]?).getD (.unknown "it is not known")
@@ -1318,9 +1320,33 @@ def Scope.inherited (s : Scope) (what name source : String) (cols : List (String
     | none =>
       if source == s.target || (s.dropped ++ s.ended).contains source then notCovered what ("the table " ++ source ++ ", which does not exist here") "a table that exists"
       else if source.toList.contains '*' then notCovered what ("the wildcard table " ++ source) "one table"
-      else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none, false, false⟩, { s with
+      else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none, false, false, none⟩, { s with
         copied := s.copied ++ [source]
         assumed := s.assumed ++ [source] })
+
+mutual
+/-- 意味: 式から、列に付いた番号と、その列のテーブルの名前を除いたもの。同じ列でも、文ごとに違う番号が付く。 -/
+def unnumbered : Msg → Msg
+  | .mk t fs => .mk t (unnumberedF fs)
+def unnumberedF : List (String × List Val) → List (String × List Val)
+  | [] => []
+  | (f, vs) :: rest => if f = "column_id" || f = "table_name" then unnumberedF rest else (f, unnumberedV vs) :: unnumberedF rest
+def unnumberedV : List Val → List Val
+  | [] => []
+  | .msg m :: vs => .msg (unnumbered m) :: unnumberedV vs
+  | v :: vs => v :: unnumberedV vs
+end
+
+/-- 意味: CREATE TABLE の文に書かれた、分割の式とクラスタ化の列。 -/
+def splitOf (c : RawTable) : List Kept × List Kept := (c.2.2.1.map fun k => ⟨unnumbered k.msg⟩, c.2.2.2.1.map fun k => ⟨unnumbered k.msg⟩)
+
+/-- The page of CREATE TABLE: OR REPLACE cannot replace a table with one of a different kind of partitioning; drop the table first. dbt drops it when
+the clustering differs as well, so both are compared.
+
+意味: `t` は、いまあるテーブルについて分かっていること、`new` は、それを CREATE OR REPLACE で置き換えるテーブルの、分割とクラスタ化。違うか、違わないと分からないとき、断る理由。 -/
+def splitReason (t : ScopeTable) (new : Option (List Kept × List Kept)) : Option String :=
+  if t.split.isSome && decide (t.split = new) then none
+  else some (t.name ++ ", which is there with another partitioning or clustering, or with one that is not known: BigQuery refuses to replace such a table")
 
 /-- 意味: CREATE TABLE の文。制限のある列を持つ `CREATE TABLE … AS` は、空のテーブルを作って行を加える 2 つの文にする。問い合わせがその
 テーブルを読むときは、2 つに分けると意味が変わるので断る。 -/
@@ -1356,8 +1382,14 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   if shape ≠ cols.map (fun c => (c.name, c.type)) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
   if let some (a, b) := LetterCase.sameLetters? (shape.map (·.1)) then
     notCovered "CREATE TABLE" ("the columns " ++ a ++ " and " ++ b ++ ", which differ at most in the case of letters") "names that differ in more; BigQuery refuses a table that has both"
+  -- LIKE, COPY and CLONE take over the partitioning and the clustering of their source, unless the statement states its own
+  let split (t : ScopeTable) := if (source?.isSome || c.2.1.1.isSome || c.2.1.2.isSome) && splitOf c = ([], []) then t.split else some (splitOf c)
+  let there := s.table? name
+  let agree (t : ScopeTable) : V Unit := match mode, there.bind (splitReason · (split t)) with
+    | .replace, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement)"
+    | _, _ => .ok ()
   let made (s : Scope) (t : ScopeTable) : Scope := if mode = .keep && (s.table? name).isSome then s else
-    s.withTable { t with filtered := t.filtered || demandsFilter options, expires := t.expires || setsExpiry options }
+    s.withTable { t with split := split t, filtered := t.filtered || demandsFilter options, expires := t.expires || setsExpiry options }
   match c.2.1.1.or c.2.1.2 with
   | some source =>
     let what := if c.2.1.1.isSome then "CREATE TABLE CLONE" else "CREATE TABLE COPY"
@@ -1369,6 +1401,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
         else do
           let copied := h.all.filter fun c => !Schema.reservedName c.name
           let (t, s) ← s.inherited what name n (copied.map fun c => (c.name, c.type))
+          let _ ← agree t
           .ok (before ++ [.create name mode temp ⟨copied.map fun c => (c.name, c), source, false⟩], made s t)
       | _ => notCovered what "a source that is no table" "a table, without FOR SYSTEM_TIME"
   | none => do
@@ -1376,8 +1409,9 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
       | some source =>
         if written.any (· ≠ {}) || defs.any fun d => d.2.2.2.2.2.isSome then refuse (.inconsistent "ResolvedCreateTableStmtBaseProto" "LIKE with limits of its own")
         else s.inherited "CREATE TABLE LIKE" name source shape
-      | none => .ok (⟨name, shape, written, true, (defs.zip written).map fun (d, l) => l.initial ((d.2.2.2.2.2.map (·.2)).getD .none), even, false, false⟩,
+      | none => .ok (⟨name, shape, written, true, (defs.zip written).map fun (d, l) => l.initial ((d.2.2.2.2.2.map (·.2)).getD .none), even, false, false, none⟩,
           { s with notes := s.notes ++ roundingNotes name ((shape.map (·.1)).zip written) }) : V (ScopeTable × Scope))
+    let _ ← agree t
     let limits := t.limits
     let limited := limits.any (· ≠ {})
     let after := made s t
