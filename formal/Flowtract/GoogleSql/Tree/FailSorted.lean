@@ -27,7 +27,7 @@ theorem sorted_limit_fail {P : OrderedPlan} {c : Option Expr} {n : Nat} (hk : P.
   · exact input_fails (.head _) (hf o ρo hO hr)
   · refine (hb.columns fun e he => ?_).elim
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 he
-    exact (hk y hy).imp (fun ⟨i, _, h⟩ => ⟨i, h⟩) id
+    exact (hk y hy).imp (fun ⟨i, _, h⟩ => ⟨i, h⟩) .inl
 
 theorem sorted_project_fail {P : OrderedPlan} {cs : List (Col × Expr)} {es : List Core.Expr} {hs : List Hoist} (hi : SortedReal M x w G node O i P)
     (hf : SortedFail M x w G F node O i P) (L : ∀ {o ρo}, Sees O o ρo → RLSim M x o w G node ρo P.cur (cs.map (·.2)) es hs)
