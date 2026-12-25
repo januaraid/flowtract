@@ -5,7 +5,7 @@ import Flowtract.GoogleSql.Core.Builtin.Time.Format
 # Flowtract.GoogleSql.Core.Builtin.Time — functions of dates and times that need a time zone, a format or the reading of a text
 
 Sources: the pages "Date functions", "Datetime functions", "Time functions", "Timestamp functions" and "Format elements" of the
-documentation. The value is known for the time zones of `zoneOf`, the format elements of `Moment.format` and the texts of `scan`, `readDatetime` and `instantOf`.
+documentation. The value is known for the time zones of `zoneOf` (in the years that are stated there), the format elements of `Moment.format` and the texts of `scan`, `readDatetime` and `instantOf`.
 Elsewhere only this is said: NULL gives NULL, the type of the result, that the clock of a time zone differs from UTC by less than a day, and the
 range of a part (an hour lies between 0 and 23). Whether such a function fails is open where a time zone may be unknown to BigQuery, a text may
 not fit or the result may leave the range; it does not fail for a zone of `isZone` and an instant away from the ends of the range, nor does
@@ -18,7 +18,7 @@ namespace Flowtract.GoogleSql.Core
 文字列と、タイムゾーンから TIMESTAMP を求める。`toTimestamp` は引数 1 つの TIMESTAMP(…)。`format…` は FORMAT_…、`parse…` は PARSE_…。 -/
 inductive TimeFact where
   | dateAt | datetimeAt | timeAt | extractAt (p : TimePart) | truncAt (p : TimePart) | textAt
-  | timestampAt | toTimestamp
+  | timestampAt | toTimestamp | timestampIn | zoneName
   | formatDate | formatDatetime | formatTime
   | parseDate | parseDatetime | parseTime | parseTimestamp
   deriving DecidableEq, Repr
@@ -32,6 +32,8 @@ def forms : TimeFact → List (List SqlType)
   | .truncAt p => if p.isTime || p.isDate then [[.timestamp, .string]] else []
   | .timestampAt => [[.date, .string], [.datetime, .string], [.string, .string]]
   | .toTimestamp => [[.string], [.date], [.datetime], [.timestamp]]
+  | .timestampIn => [[.string, .string]]
+  | .zoneName => [[.string]]
   | .formatDate => [[.string, .date], [.string, .datetime], [.string, .timestamp], [.string, .timestamp, .string]]
   | .formatDatetime => [[.string, .datetime], [.string, .timestamp], [.string, .timestamp, .string]]
   | .formatTime => [[.string, .time]]
@@ -44,8 +46,8 @@ def result : TimeFact → SqlType
   | .datetimeAt | .parseDatetime => .datetime
   | .timeAt | .parseTime => .time
   | .extractAt _ => .int64
-  | .truncAt _ | .timestampAt | .toTimestamp | .parseTimestamp => .timestamp
-  | .textAt | .formatDate | .formatDatetime | .formatTime => .string
+  | .truncAt _ | .timestampAt | .toTimestamp | .timestampIn | .parseTimestamp => .timestamp
+  | .textAt | .zoneName | .formatDate | .formatDatetime | .formatTime => .string
 
 /-- 意味: 値が分かっている引数での、結果。`some none` は、失敗することが分かっている引数。 -/
 def answer : TimeFact → List Datum → Option (Option Datum)
@@ -54,7 +56,10 @@ def answer : TimeFact → List Datum → Option (Option Datum)
   | .datetimeAt, [.date d, .time t] => some (some (.datetime (d * dayMicros + t)))
   | .timeAt, [.timestamp t, .str z] => do some (some (.time ((← (← zoneOf z).toLocal t) % dayMicros)))
   | .extractAt p, [.timestamp t, .str z] => do some (some (.int (microsField p (← local? t z))))
-  | .truncAt p, [.timestamp t, .str z] => do some (some (.timestamp (← (← zoneOf z).toUtc (truncMicros p (← local? t z)))))
+  | .truncAt p, [.timestamp t, .str z] => do
+    let l ← local? t z
+    -- the documentation: up to HOUR what is cut off the local time is subtracted from the TIMESTAMP, also where an hour occurs twice
+    some (some (.timestamp (← if p.isTime then some (t - (l - truncMicros p l)) else (← zoneOf z).toUtc (truncMicros p l))))
   | .textAt, [.timestamp t, .str z] => do
     let zone ← zoneOf z
     let l ← local? t z
@@ -69,6 +74,12 @@ def answer : TimeFact → List Datum → Option (Option Datum)
   | .toTimestamp, [.timestamp t] | .toTimestamp, [.datetime t] => some (some (.timestamp t))
   | .toTimestamp, [.date d] => some (some (.timestamp (d * dayMicros)))
   | .toTimestamp, [.str s] => (instantOf s).map fun t => some (.timestamp t)
+  | .timestampIn, [.str s, .str z] => do
+    match readDatetime s.toList with
+    | .value (.datetime l) => some (some (.timestamp (← (← zoneOf z).toUtc l)))
+    | .fails => (instantOf s).map fun t => some (.timestamp t)
+    | _ => none
+  | .zoneName, [.str z] => if isZoneName z then some (some (.str z)) else none
   | .formatDate, [.str f, .date d] => str? ({ day := some d } : Moment) f
   | .formatDate, [.str f, .datetime t] | .formatDatetime, [.str f, .datetime t] =>
     str? { day := some (t / dayMicros), time := some (t % dayMicros) } f
@@ -120,6 +131,7 @@ def fact : TimeFact → List Value → Datum → Bool
   | .extractAt p, _, .int n => match fieldRange p with
     | some (a, b) => decide (a ≤ n ∧ n ≤ b)
     | none => true
+  | .zoneName, some (.str z) :: _, .str r => decide (r = z)
   | _, _, _ => true
 
 /-- 意味: 分かっていることに合う結果の 1 つ。 -/
@@ -129,13 +141,14 @@ def sample : TimeFact → List Value → Datum
   | .timestampAt, some (.date d) :: _ => .timestamp (d * dayMicros)
   | .timestampAt, some (.datetime l) :: _ => .timestamp l
   | .extractAt _, _ => .int 1
+  | .zoneName, some (.str z) :: _ => .str z
   | f, _ => f.result.someValue
 
 /-- With a time zone that is one, only an instant near the ends of the range makes a conversion fail: the source of GoogleSQL
 (`date_time_util.cc`) fails for a result outside the years 1 to 9999 and for nothing else, and the documentation gives the skipped and the
 repeated hour of a change of the clocks a value.
 
-意味: 失敗しうる引数。引数 1 つの TIMESTAMP(…) は、文字列だけが失敗しうる。日付と時刻から作る DATETIME は失敗しない。確かな
+意味: 失敗しうる引数。`timestampIn` は、文字列が日付と時刻に読めて、時間帯が確かなら、失敗しない。引数 1 つの TIMESTAMP(…) は、文字列だけが失敗しうる。日付と時刻から作る DATETIME は失敗しない。確かな
 タイムゾーンでの変換は、範囲の端に近い時刻でだけ失敗しうる。文字列を読む関数は、いつも失敗しうる。書式の関数は、書式が確か（`steady`）なら、失敗しない。 -/
 def fails : TimeFact → List Value → Bool
   | .toTimestamp, [some (.str _)] => true
@@ -145,6 +158,14 @@ def fails : TimeFact → List Value → Bool
   | .truncAt _, [some (.timestamp t), some (.str z)] | .textAt, [some (.timestamp t), some (.str z)]
   | .timestampAt, [some (.datetime t), some (.str z)] => !(isZone z && inner t)
   | .timestampAt, [some (.date d), some (.str z)] => !(isZone z && inner (d * dayMicros))
+  | .timestampIn, [some (.str s), some (.str z)] => !(isZone z && match readDatetime s.toList with
+    | .value (.datetime l) => inner l
+    | .fails => match readTimestamp s.toList, namedText s with
+      | .value _, _ => true
+      | .unsettled, some (l, n) => isZone n && inner l
+      | _, _ => false
+    | _ => false)
+  | .zoneName, [some (.str z)] => !isZoneName z
   | .formatDate, [some (.str f), some _] | .formatDatetime, [some (.str f), some _] | .formatTime, [some (.str f), some _] => !steady f
   | .formatDate, [some (.str f), some (.timestamp t), some (.str z)]
   | .formatDatetime, [some (.str f), some (.timestamp t), some (.str z)] => !(steady f && isZone z && inner t)
@@ -163,7 +184,7 @@ def known (f : TimeFact) (vs : List Value) : Option (Except Err Value) :=
 with PARSE_TIMESTAMP only where the format has the element `%Z` or `%+`.
 
 意味: 結果が引数だけで決まり、誰がいつ実行しても同じであること。タイムゾーンの規則は変わりうるので、名前のあるタイムゾーンを使いうる呼び出しは、そうでない。
-値を定めているタイムゾーン（UTC、時差で書いたもの、確かな年の東京）の結果は、これによらず 1 つに決まっている。 -/
+値を定めているタイムゾーン（`zoneOf`）と年の結果は、これによらず 1 つに決まっている。 -/
 def lasting : TimeFact → List Value → Bool
   | .formatDate, [_, _] | .formatDatetime, [_, _] | .formatTime, _ | .parseDate, _ | .parseDatetime, _ | .parseTime, _ => true
   | .parseTimestamp, [some (.str f), _] => !(f.toList.contains 'Z' || f.toList.contains '+')
@@ -173,6 +194,7 @@ def name : TimeFact → String
   | .dateAt => "DATE AT TIME ZONE" | .datetimeAt => "DATETIME AT TIME ZONE" | .timeAt => "TIME AT TIME ZONE"
   | .extractAt p => "EXTRACT " ++ p.text ++ " AT TIME ZONE" | .truncAt p => "TIMESTAMP_TRUNC " ++ p.text ++ " AT TIME ZONE"
   | .textAt => "STRING AT TIME ZONE" | .timestampAt => "TIMESTAMP AT TIME ZONE" | .toTimestamp => "TIMESTAMP"
+  | .timestampIn => "TIMESTAMP of a text that may name a time zone, AT TIME ZONE" | .zoneName => "the name of a time zone"
   | .formatDate => "FORMAT_DATE" | .formatDatetime => "FORMAT_DATETIME or FORMAT_TIMESTAMP" | .formatTime => "FORMAT_TIME"
   | .parseDate => "PARSE_DATE" | .parseDatetime => "PARSE_DATETIME" | .parseTime => "PARSE_TIME" | .parseTimestamp => "PARSE_TIMESTAMP"
 
@@ -242,6 +264,11 @@ theorem sample_ok {f : TimeFact} {ts : List SqlType} {vs : List Value} (hs : ts 
   case extractAt p =>
     refine ⟨by simp only [sample, result, Datum.HasType, InInt64]; decide, ?_⟩
     cases p <;> rfl
+  case zoneName =>
+    simp only [forms, List.mem_singleton] at hs
+    obtain ⟨d, vs', rfl, h⟩ := head hs
+    cases d <;> simp only [Datum.HasType] at h
+    exact ⟨h, decide_eq_true rfl⟩
   all_goals
     simp only [sample, fact, and_true]
     exact SqlType.someValue_hasType _
@@ -270,7 +297,8 @@ theorem code_inj {f g : TimeFact} (h : code f = code g) : f = g := by
 def ctor (f : TimeFact) : Ctor :=
   .mk (match f with
     | .dateAt => "dateAt" | .datetimeAt => "datetimeAt" | .timeAt => "timeAt" | .extractAt _ => "extractAt" | .truncAt _ => "truncAt"
-    | .textAt => "textAt" | .timestampAt => "timestampAt" | .toTimestamp => "toTimestamp" | .formatDate => "formatDate"
+    | .textAt => "textAt" | .timestampAt => "timestampAt" | .toTimestamp => "toTimestamp"
+    | .timestampIn => "timestampIn" | .zoneName => "zoneName" | .formatDate => "formatDate"
     | .formatDatetime => "formatDatetime" | .formatTime => "formatTime" | .parseDate => "parseDate" | .parseDatetime => "parseDatetime"
     | .parseTime => "parseTime" | .parseTimestamp => "parseTimestamp") (f.part?.toList.map TimeFn.partCtor)
 
@@ -281,7 +309,7 @@ instance : Partly TimeFact where
   lasting := TimeFact.lasting
   code := TimeFact.code
   ctor := TimeFact.ctor
-  all := [.dateAt, .datetimeAt, .timeAt, .textAt, .timestampAt, .toTimestamp, .formatDate, .formatDatetime, .formatTime, .parseDate,
+  all := [.dateAt, .datetimeAt, .timeAt, .textAt, .timestampAt, .toTimestamp, .timestampIn, .zoneName, .formatDate, .formatDatetime, .formatTime, .parseDate,
       .parseDatetime, .parseTime, .parseTimestamp] ++ TimePart.all.flatMap fun p => [.extractAt p, .truncAt p]
   code_inj := TimeFact.code_inj
   ok := TimeFact.entry_ok
@@ -310,7 +338,7 @@ theorem datetimeAt_pair {d t : Int} (h : dateMin ≤ d ∧ d ≤ dateMax) (ht : 
 theorem dateAt_tokyo {t : Int} (h : -6575 * dayMicros ≤ t ∧ t + 32400000000 ≤ timestampMax) :
     known .dateAt [some (.timestamp t), some (.str "Asia/Tokyo")] = some (.ok (some (.date ((t + 32400000000) / dayMicros)))) := by
   have hs : tokyoSure t = true := by simp only [tokyoSure, Bool.or_eq_true, decide_eq_true_eq]; exact .inr h.1
-  have hz : zoneOf "Asia/Tokyo" = some .tokyo := by decide
+  have hz : zoneOf "Asia/Tokyo" = some .tokyo := by decide +kernel
   have hc : answer .dateAt [.timestamp t, .str "Asia/Tokyo"] = some (some (.date ((t + 32400000000) / dayMicros))) := by
     simp [answer, hz, Zone.toLocal, Zone.minutes, hs]
   unfold known
@@ -350,7 +378,18 @@ example : of .toTimestamp [.str "2008-12-25 15:30:00+00"] = some (some christmas
     of .toTimestamp [.str "2008-12-25 15:30:00.5 UTC"] = some (some (.timestamp 1230219000500000)) ∧
     of .toTimestamp [.str "2008-12-26 00:30:00 Asia/Tokyo"] = some (some christmas) ∧
     of .timestampAt [.str "2008-12-25 07:30:00", .str "-08:00"] = some (some christmas) ∧
-    of .timestampAt [.str "2008-12-25 15:30:00", .str "America/Los_Angeles"] = none := by decide +kernel
+    of .timestampAt [.str "2008-12-25 07:30:00", .str "America/Los_Angeles"] = some (some christmas) ∧
+    of .toTimestamp [.str "2008-12-25 07:30:00 America/Los_Angeles"] = some (some christmas) := by decide +kernel
+-- A text without a zone is read in the zone given beside it; a zone in the text goes first.
+example : of .timestampIn [.str "2008-12-26 00:30:00", .str "Asia/Tokyo"] = some (some christmas) ∧
+    of .timestampIn [.str "2008-12-25 15:30:00+00", .str "Asia/Tokyo"] = some (some christmas) ∧
+    of .timestampIn [.str "2008-12-25 07:30:00 America/Los_Angeles", .str "Asia/Tokyo"] = some (some christmas) ∧
+    of .timestampIn [.str "2008-12-26", .str "Asia/Tokyo"] = some (some (.timestamp 1230217200000000)) ∧
+    of .timestampIn [.str "2045-07-01", .str "Europe/Paris"] = none ∧
+    fails .timestampIn [some (.str "2045-07-01"), some (.str "Europe/Paris")] = false ∧
+    fails .timestampIn [some (.str "2045-07-01 Asia/Nowhere"), some (.str "Europe/Paris")] = true := by decide +kernel
+example : of .zoneName [.str "Asia/Tokyo"] = some (some (.str "Asia/Tokyo")) ∧ fails .zoneName [some (.str "+09:00")] = true ∧
+    fails .zoneName [some (.str "asia/tokyo")] = true := by decide +kernel
 example : of .textAt [christmas, .str "Asia/Tokyo"] = some (some (.str "2008-12-26 00:30:00+09")) := by decide +kernel
 example : of .dateAt [christmas, .str "Asia/Tokyo"] = some (some (.date 14239)) := by decide +kernel
 -- A fraction that is cut: the value is open, a failure is not permitted. `%J` may fail.
@@ -359,8 +398,15 @@ example : of .formatDatetime [.str "%E3S", .timestamp 1999999] = none ∧ fails 
 -- The day in Tokyo begins at 15:00 UTC.
 example : of (.truncAt .day) [christmas, .str "Asia/Tokyo"] = some (some (.timestamp 1230217200000000)) := by decide +kernel
 example : of (.extractAt .hour) [christmas, .str "Asia/Tokyo"] = some (some (.int 0)) := by decide +kernel
--- The value in New York is open, a failure is not permitted; at the first instant of the range it is.
-example : of .dateAt [christmas, .str "America/New_York"] = none ∧ fails .dateAt [some christmas, some (.str "America/New_York")] = false ∧
+-- New York, before and after the clocks change on 2024-11-03, and the hour that occurs twice: `TIMESTAMP_TRUNC` stays in the second one.
+example : of .datetimeAt [.timestamp 1730610000000000, .str "America/New_York"] = some (some (.datetime 1730595600000000)) ∧
+    of .datetimeAt [.timestamp 1730613600000000, .str "America/New_York"] = some (some (.datetime 1730595600000000)) ∧
+    of (.truncAt .hour) [.timestamp 1730613660000000, .str "America/New_York"] = some (some (.timestamp 1730613600000000)) ∧
+    of (.truncAt .day) [.timestamp 1730613600000000, .str "America/New_York"] = some (some (.timestamp 1730606400000000)) ∧
+    of .textAt [.timestamp 1730613600000000, .str "America/New_York"] = some (some (.str "2024-11-03 01:00:00-05")) := by decide +kernel
+-- Where no rule is stated the value is open, a failure is not permitted; at the first instant of the range it is.
+example : of .dateAt [.timestamp 1800000000000000, .str "America/New_York"] = none ∧
+    fails .dateAt [some (.timestamp 1800000000000000), some (.str "America/New_York")] = false ∧
     fails .dateAt [some (.timestamp timestampMin), some (.str "America/New_York")] = true ∧
     fails .dateAt [some christmas, some (.str "Asia/Nowhere")] = true := by decide +kernel
 

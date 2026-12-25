@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Rule
+import Flowtract.GoogleSql.Core.Builtin.Time.Format
 
 /-!
 # Flowtract.GoogleSql.Tree.Constant — which written constants are accepted
@@ -6,14 +7,15 @@ import Flowtract.GoogleSql.Tree.Rule
 The analyzer computes casts of constants while it reads a statement, and an array or a struct of such casts arrives as one
 constant. What it computes is what is trusted of the analyzer anyway, with one known exception: a time of day in a named time
 zone. The time zone data of the module differ from those of BigQuery for some names (a name that only the host knows, the
-zone `Factory`, the years before 1970 of some places), and nothing in the answer tells such a constant from any other.
+zone `Factory`, the years before 1970 of some places), and rules of years to come change. Nothing in the answer tells such a constant from any other.
 
 So the text a constant is written with is looked at. The request asks for the place of every node in the statement.
 
 * A text in which no date or time occurs, neither as the type of the constant nor as a type that it names, is accepted.
-* In every other text, each quoted string has to be one that cannot name a time zone other than UTC, or Asia/Tokyo in a year from 1952 on
-  (`harmless`): the words in it are `T`, `Z`, `UTC`, a last `Etc/UTC` or `Asia/Tokyo` and the words of a range, or it does not begin like a date
-  at all. From 1952 on Asia/Tokyo is 9 hours ahead of UTC in every edition of the data (`Core.tokyoSure`).
+* In every other text, each quoted string has to be harmless (`harmless`): it names no time zone other than UTC (the words in it are `T`, `Z`, `UTC`, a
+  last `Etc/UTC` and the words of a range), or Asia/Tokyo in a year from 1952 on, or it is a date with or without a time and a time zone for which
+  the model has rules at that time (`Core.namedText`, `Core.zoneOf`), or it does not begin like a date at all. The edition of the data in the module is one
+  of those of which the rules were taken because they agree (`Core.zoneRows`).
 
 `constants_ok`: if there is no reason to refuse, every constant of the answer, at any depth, is written so (or has no text
 and a type without dates and times).
@@ -138,11 +140,18 @@ def withoutTokyo (body : List Char) : List Char :=
 /-- 意味: 文字列の終わりから、時刻との差が確かな時間帯の名前（`withoutEtc`、`withoutTokyo`）を 1 つ除いたもの。 -/
 def withoutZone (body : List Char) : List Char := if withoutEtc body = body then withoutTokyo body else withoutEtc body
 
-/-- 意味: 文字列の中身が、UTC と、1952 年以後の `Asia/Tokyo` のほかの、時間帯の名前を含む日時ではありえないこと。終わりのその名前を除いて、使われている文字が、数字、日時の
-区切り、`T`、`Z`、`UTC`、範囲の端を表す語だけか、そうでなければ、日付の始まり方をしていない。 -/
+/-- 意味: 文字列が、日付（と時刻）に時間帯の名前を続けたもので、その時刻の UTC との差がモデルの規則（`Core.zoneOf`）で決まること。 -/
+def zoneSettled (body : List Char) : Bool :=
+  (Core.namedText (String.ofList body)).any fun x => ((Core.zoneOf x.2).bind (·.toUtc x.1)).isSome
+
+/-- 意味: 文字列の中身が、時刻の決まらない日時ではありえないこと。次のどれかである。
+
+* UTC と、1952 年以後の `Asia/Tokyo` のほかの時間帯を名指さない。終わりのその名前を除いて、使われている文字が、数字、日時の区切り、`T`、`Z`、`UTC`、範囲の端を表す語だけである
+* 時間帯の名前があり、その時刻の UTC との差が決まっている（`zoneSettled`）
+* 日付の始まり方をしていない -/
 def harmless (body : List Char) : Bool :=
   ((withoutZone body).all (fun c => c.isDigit || c.isAlpha || c ∈ [' ', '-', ':', '.', '+', ',', '[', ']', '(', ')']) &&
-    (lettersOf body.length (withoutZone body)).all (· ∈ ["T", "Z", "UTC", "UNBOUNDED", "NULL"])) ||
+    (lettersOf body.length (withoutZone body)).all (· ∈ ["T", "Z", "UTC", "UNBOUNDED", "NULL"])) || zoneSettled body ||
   (match body with
     | [] => true
     | c :: _ => if c.isDigit then !dateLike body else !(c.isWhitespace || c ∈ ['-', '+', '[', '(', '\\', '\'', '"']))
@@ -153,7 +162,7 @@ def timeWords : List String := ["DATE", "TIME", "DATETIME", "TIMESTAMP", "RANGE"
 /-- **How a constant that is accepted is written.** `dated`: a date or a time occurs in its type.
 
 意味: 受け入れる定数の書き方。続けて書いた文字列は、つないだもので調べる。日付も時刻も出てこないなら、どの書き方でもよい。日付か時刻が、定数の型（`dated`）か、書かれた型の名前に
-出てくるなら、引用符の中身はどれも、UTC と 1952 年以後の `Asia/Tokyo` のほかの時間帯を名指ししえないもの（`harmless`）で、`AT TIME ZONE` は無い。構文として正しいことは、
+出てくるなら、引用符の中身はどれも、時刻の決まらない日時ではありえないもの（`harmless`）で、`AT TIME ZONE` は無い。構文として正しいことは、
 解析器が確かめている。 -/
 def ConstantText (dated : Bool) (s : List Char) : Prop :=
   ∃ ts, textTokens s = some ts ∧ ((dated = true ∨ ∃ w ∈ timeWords, .word w ∈ ts) →
@@ -391,35 +400,41 @@ example : ["CAST(NULL AS STRING)", "SAFE_CAST('x' AS INT64)", "- 5", "1.5e3", "'
     "STRUCT(0.5 AS threshold, 'x y' AS task_type,TRUE, ['a','b'] AS stop)", "'2020-01-01 00:00:00 Factory'"].all (isWritten false) := by
   decide +kernel
 
+/-- A named time zone in a year of which the rules are known, and in one of which they are not. -/
+example : ["TIMESTAMP '2024-07-01 00:00:00 America/New_York'", "CAST(CAST('2020-01-01 Europe/Paris' AS TIMESTAMP) AS DATE)", "'2024-01-01T00:00:00 Etc/GMT+9'"].all
+      (isWritten true) ∧
+    ["TIMESTAMP '1960-07-01 00:00:00 America/New_York'", "TIMESTAMP '2045-07-01 00:00:00 America/New_York'"].all (!isWritten true ·) := by
+  decide +kernel
+
 /-- Strings beside a date that are no date themselves. -/
 example : ["[('2024-01-01', '1st campaign'), ('2024-02-01', '10%')]", "('2024-01-01', '5-10 items')", "TIMESTAMP '2020-01-01 ' /* and */ '00:00:00Z'"].all
     (isWritten true) := by
   decide +kernel
 
 /-- What stands in several strings, or behind an escape. -/
-example : ["TIMESTAMP '2020-01-01 00:00:00 ' 'America/New_York'", "TIMESTAMP '1950-01-0' -- first\n '1 00:00:00 Asia/Tokyo'", "'2\\x3020-01-01 Factory'",
+example : ["TIMESTAMP '2045-01-01 00:00:00 ' 'America/New_York'", "TIMESTAMP '1950-01-0' -- first\n '1 00:00:00 Asia/Tokyo'", "'2\\x3020-01-01 Factory'",
     "'2020\\x2d01-01 Factory'"].all (!isWritten true ·) := by
   decide +kernel
 
 /-- A whole statement, for a constant without a place. -/
 example : isWritten false "SELECT amount FROM t WHERE note = '1/2 Europe/Paris' UNION ALL SELECT CAST(0 AS INT64)" = true ∧
-    isWritten false "SELECT 1.5 UNION ALL SELECT CAST(CAST(CAST('2020-01-01 00:00:00 Europe/Paris' AS TIMESTAMP) AS STRING) AS INT64)" = false := by
+    isWritten false "SELECT 1.5 UNION ALL SELECT CAST(CAST(CAST('2045-01-01 00:00:00 Europe/Paris' AS TIMESTAMP) AS STRING) AS INT64)" = false := by
   decide +kernel
 
 /-- What may go through a cast of a STRUCT, field by field: the statement names the type in between. -/
 example :
-    ["SELECT CAST(CAST(STRUCT(TIMESTAMP '2026-01-01 Europe/Paris', id) AS STRUCT<a DATETIME, b INT64>) AS STRUCT<a STRING, b INT64>).a FROM t",
+    ["SELECT CAST(CAST(STRUCT(TIMESTAMP '2045-01-01 Europe/Paris', id) AS STRUCT<a DATETIME, b INT64>) AS STRUCT<a STRING, b INT64>).a FROM t",
       "SELECT CAST(CAST(STRUCT('2020-01-01 00:00:00 Factory', id) AS struct <a TIMESTAMP, b INT64>) AS STRUCT<a STRING, b INT64>).a FROM t"].all
       (fun s => namesStruct s.toList && !isWritten false s) = true ∧
     namesStruct "SELECT STRUCT(DATE '2026-01-01' AS d, id), DATETIME(ts) FROM t WHERE id < 3".toList = false := by
   decide +kernel
 
 /-- What may go through a time of day in a named time zone. -/
-example : ["CAST(CAST('2020-01-01 00:00:00 Europe/Paris' AS TIMESTAMP) AS DATE)", "CAST(CAST('2020-01-01 00:00:00 Europe/Paris' AS `Timestamp`) AS STRING)",
+example : ["CAST(CAST('2045-01-01 00:00:00 Europe/Paris' AS TIMESTAMP) AS DATE)", "CAST(CAST('2045-01-01 00:00:00 Europe/Paris' AS `Timestamp`) AS STRING)",
     "CAST(CAST('x' AS `TIMEST\\x41MP`) AS STRING)", "CAST(SAFE_CAST('2020-01-01 00:00:00 Asia/Nowhere' AS TIMESTAMP) AS STRING)",
     "CAST(TIMESTAMP '2020-01-01 00:00:00 \\x45urope/Paris' AS STRING)", "CAST('2020-01-01' AS TIMESTAMP FORMAT 'YYYY-MM-DD' AT TIME ZONE 'Europe/Paris')",
-    "RANGE<TIMESTAMP> '[2020-01-01 00:00:00 Europe/Paris, UNBOUNDED)'", "'unclosed"].all (!isWritten false ·) ∧
-    ["'2020-01-01 00:00:00 Factory'", "TIMESTAMP '2020-01-01 00:00:00 Etc/GMT+9'", "TIMESTAMP '2020-01-01 00:00:00 Asia/Tokyo Etc/UTC'",
+    "RANGE<TIMESTAMP> '[2045-01-01 00:00:00 Europe/Paris, UNBOUNDED)'", "'unclosed"].all (!isWritten false ·) ∧
+    ["'2020-01-01 00:00:00 Factory'", "TIMESTAMP '2020-01-01 00:00:00 Etc/GMT+15'", "TIMESTAMP '2020-01-01 00:00:00 Asia/Tokyo Etc/UTC'",
       "'2020-01-01 00:00:00 etc/utc'"].all (!isWritten true ·) := by
   decide +kernel
 
