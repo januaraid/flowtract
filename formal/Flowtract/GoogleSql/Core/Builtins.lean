@@ -6,6 +6,7 @@ import Flowtract.GoogleSql.Core.Builtin.Time
 import Flowtract.GoogleSql.Core.Builtin.Cast
 import Flowtract.GoogleSql.Core.Builtin.Json
 import Flowtract.GoogleSql.Core.Builtin.Other
+import Flowtract.GoogleSql.Core.Builtin.Typed
 
 /-!
 # Flowtract.GoogleSql.Core.Builtins — all functions of which only some facts are known, and what a run fixes for them
@@ -22,6 +23,7 @@ inductive BuiltinFn where
   | cast (f : CastFact)
   | json (f : JsonFact)
   | other (f : OtherFact)
+  | typed (f : TypedFact)
   deriving DecidableEq, Repr
 
 namespace BuiltinFn
@@ -34,6 +36,7 @@ def entry : BuiltinFn → Entry
   | .cast f => Partly.entry f
   | .json f => Partly.entry f
   | .other f => Partly.entry f
+  | .typed f => Partly.entry f
 
 def code : BuiltinFn → List Nat
   | .text f => 0 :: Partly.code f
@@ -43,6 +46,7 @@ def code : BuiltinFn → List Nat
   | .cast f => 4 :: Partly.code f
   | .json f => 5 :: Partly.code f
   | .other f => 6 :: Partly.code f
+  | .typed f => 7 :: Partly.code f
 
 /-- 意味: 関数の、Lean での書き方。 -/
 def ctor : BuiltinFn → Ctor
@@ -53,11 +57,7 @@ def ctor : BuiltinFn → Ctor
   | .cast f => .mk "cast" [Partly.ctor f]
   | .json f => .mk "json" [Partly.ctor f]
   | .other f => .mk "other" [Partly.ctor f]
-
-/-- 意味: すべての関数。反例のデータの読み取りに使う。 -/
-def all : List BuiltinFn :=
-  (Partly.all : List TextFact).map .text ++ (Partly.all : List NumberFact).map .number ++ (Partly.all : List ArrFact).map .arr ++
-    (Partly.all : List TimeFact).map .time ++ (Partly.all : List CastFact).map .cast ++ (Partly.all : List JsonFact).map .json ++ (Partly.all : List OtherFact).map .other
+  | .typed f => .mk "typed" [Partly.ctor f]
 
 theorem code_inj {f g : BuiltinFn} (h : code f = code g) : f = g := by
   cases f <;> cases g <;> simp only [code, List.cons.injEq, true_and, reduceCtorEq, false_and, Nat.reduceEqDiff] at h

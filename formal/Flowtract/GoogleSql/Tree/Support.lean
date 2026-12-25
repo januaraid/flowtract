@@ -255,7 +255,7 @@ theorem firstCols_types (ts : List SqlType) : Core.Expr.types? [] ts (firstCols 
       simp [List.range'_succ, Core.Expr.types?, Core.Expr.type?, this]
   simpa [firstCols, List.range_eq_range'] using key ts []
 
-/-- 題名: 契約の無い行ごとの関数の呼び出しを、変換が解析器の答えた型の式に書くのは、そのシグネチャを変換が受け付けるとき、かつそのときに限る
+/-- 題名: 契約が無く、意味が引数の型で変わらない、行ごとの関数の呼び出しを、変換が解析器の答えた型の式に書くのは、そのシグネチャを変換が受け付けるとき、かつそのときに限る
 
 **A call of the analyzer's tree is converted to an expression of the analyzer's type exactly if its signature is.**
 
@@ -267,7 +267,7 @@ theorem firstCols_types (ts : List SqlType) : Core.Expr.types? [] ts (firstCols 
 theorem call_converted_iff {D : Decls} {W : Withs} {o : Outer} {cur : Slots} {f : Fn} {t : Ty} {as : List Expr}
     {es : List Core.Expr} {hs : List Hoist} {s : SqlType} {os us ts : List SqlType}
     (hargs : Exprs.conv D W o cur as = .ok (es, hs)) (ht : sqlType t = .ok s)
-    (hD : f.name ∈ lazyNames ∨ scalarCallee D f = none ∧ freshOf f.name = none) (hes : Core.Expr.types? os us es = some ts) :
+    (hD : f.name ∈ lazyNames ∨ scalarCallee D f = none ∧ freshOf f.name = none ∧ typedOf f = none) (hes : Core.Expr.types? os us es = some ts) :
     (∃ e hs', Expr.conv D W o cur (.call f t as) = .ok (e, hs') ∧ e.type? os us = some s) ↔
       (Signature.mk f.name (.row (as.filterMap partOf) f.safe) ts s).Converted := by
   have hp : (as.any fun a => (partOf a).isSome) = true ↔ as.filterMap partOf ≠ [] := by
@@ -285,7 +285,7 @@ theorem call_converted_iff {D : Decls} {W : Withs} {o : Outer} {cur : Slots} {f 
       · have hb' := hb; rw [hp] at hb'
         simp only [hb, hb', ↓reduceIte]
         cases lazyExpr f.name es <;> simp [orRefuse, refuse, eq_comm]
-    · simp only [hl, ↓reduceIte, (hD.resolve_left hl).1, (hD.resolve_left hl).2]
+    · simp only [hl, ↓reduceIte, (hD.resolve_left hl).1, (hD.resolve_left hl).2.1, calledFor, (hD.resolve_left hl).2.2]
       cases (calledOp f.name (as.filterMap partOf) f.safe (some s) es.length).bind (·.expr s es) <;>
         simp [orRefuse, refuse, eq_comm]
   have same := (callExpr_type f.name (as.filterMap partOf) f.safe s (forall_sameType hes (firstCols_types ts))).type_eq

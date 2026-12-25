@@ -135,7 +135,7 @@ theorem const_ev : ∀ {e : Expr} {v : Value}, constOf e = some v → ∀ {r res
     cases hv with
     | makeStruct hv => cases consts_ev h hv; rfl
     | makeErr hv => cases consts_ev h hv
-  | .col .., _, h, _, _, _ | .call .., _, h, _, _, _ | .cast .., _, h, _, _, _ | .getField .., _, h, _, _, _ | .subquery .., _, h, _, _, _ => by simp [constOf] at h
+  | .col .., _, h, _, _, _ | .call .., _, h, _, _, _ | .cast .., _, h, _, _, _ | .getField .., _, h, _, _, _ | .subquery .., _, h, _, _, _ | .withExpr .., _, h, _, _, _ => by simp [constOf] at h
 theorem consts_ev : ∀ {as : List Expr} {vs : List Value}, constsOf as = some vs → ∀ {r res}, Exprs.Ev M x o r as res → res = .ok vs
   | [], _, h, _, _, hv => by
     cases h

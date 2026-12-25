@@ -15,10 +15,16 @@ def casts : List ((SqlType × SqlType) × Core.Fn) :=
 /-- Every pair of types has one function. -/
 example : (casts.map (·.1)).Nodup := by decide +kernel
 
+/-- 意味: 配列から配列へ、STRUCT から STRUCT への変換。要素や欄ごとの変換が、どれも `Core.convOf` にあるときだけ定める。 -/
+def nestedCast (a t : SqlType) : Option Core.Fn :=
+  match a with
+  | .array _ | .struct _ => (Core.convOf a t).map fun c => .lib (.nested (.convert c))
+  | _ => none
+
 /-- 意味: 型 `a` から型 `t` への変換を計算する関数。表に無い INT64 からの変換は、解析器が、必ずエラーになる `ERROR` の呼び出しを、その型の
 場所に置くためにだけ書く。その変換に、NULL でない値が来れば、エラーとする。 -/
 def castFn (a t : SqlType) : Option Core.Fn :=
-  (casts.lookup (a, t)).or (if a = .int64 ∧ t ≠ .int64 then (Core.listedTypes.idxOf? t).map fun i => .lib (.other (.raised i)) else none)
+  ((casts.lookup (a, t)).or (nestedCast a t)).or (if a = .int64 ∧ t ≠ .int64 then (Core.listedTypes.idxOf? t).map fun i => .lib (.other (.raised i)) else none)
 
 /-- The cast at a position goes to the type of that position. -/
 example : Core.listedTypes.all fun t => match castFn .int64 t with

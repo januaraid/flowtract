@@ -146,7 +146,7 @@ theorem Op.early_fine {t : Core.SqlType} {ρ : Row} {op : Op} {es : List Core.Ex
 
 theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {op : Op} {s : Core.SqlType} {e : Core.Expr}
     (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = none) (hg : freshOf f.name = none)
-    (ht : t.sql? = some s) (ho : calledOp f.name (as.filterMap partOf) f.safe (some s) es.length = some op) (he : op.expr s es = some e)
+    (ht : t.sql? = some s) (ho : calledFor f (as.filterMap partOf) (some s) es.length = some op) (he : op.expr s es = some e)
     (L : LSim (meaning D w node) x o w db node ρo cur (valueArgs as) es hs) :
     ESim (meaning D w node) x o w db node ρo cur (.call f t as) e hs := by
   intro ρ hcl r res hr hv
@@ -168,8 +168,8 @@ theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
     obtain ⟨ρ', h1, h2⟩ := L ρ hcl hr.1 _ h3
     exact ⟨ρ', h1, fun tail hf => (got_error (h2 tail) h4 (Op.expr_value he hf).1).elim⟩
   | callForm _ ha hm =>
-    obtain ⟨-, -, op', h5, hE⟩ := hm
-    cases called_early ho h5 hE
+    obtain ⟨-, -, hT, op', h5, hE⟩ := hm
+    cases called_early_for ho hT h5 hE
     obtain ⟨ρ', h1, h2⟩ := L ρ hcl hr.1 _ (operands_picks hr ha)
     refine ⟨ρ', h1, fun tail hf => ?_⟩
     rw [got_all (h2 tail) (Op.expr_value he hf).1] at hE

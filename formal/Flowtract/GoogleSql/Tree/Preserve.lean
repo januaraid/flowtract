@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.SimNode
+import Flowtract.GoogleSql.Tree.JoinFilter
 import Flowtract.GoogleSql.Tree.Over
 import Flowtract.GoogleSql.Tree.Sorted
 
@@ -11,97 +11,6 @@ namespace Flowtract.GoogleSql.Tree
 open Core (World Site Callee Row Source Err Res Value Table Each Rel Contract)
 
 variable {D : Decls} {w : World} {db : Source} {node : String}
-
-theorem pick_cols {cur : Slots} {cols : List Col} {q : Rel} {P : Plan} (h : pick cur cols q = .ok P) : P.cols = cols := (pick_ok h).1
-
-theorem checked_pick {O : Outer} {cur : Slots} {cols : List Col} {q : Rel} {P0 P : Plan} (h : pick cur cols q = .ok P0) (h' : checked D O P0 = .ok P) :
-    P.cols = cols := by cases checked_ok h'; exact pick_cols h
-
-theorem checked_cols {O : Outer} {cols : List Col} {q : Rel} {P : Plan} (h' : checked D O ⟨q, cols⟩ = .ok P) : P.cols = cols := by cases checked_ok h'; rfl
-
-/-- A converted scan has the columns the tree states.
-
-意味: 変換が作る計画の列は、木の走査が上に渡す列そのものであること。 -/
-theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W O = .ok P) : P.cols = s.head.cols := by
-  cases s with
-  | singleRow hd =>
-    simp only [Scan.conv] at h
-    split at h
-    · cases h; symm; assumption
-    · simp at h
-  | table hd n a is =>
-    simp only [Scan.conv, bind_ok, bad_else] at h
-    obtain ⟨_, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
-  | filter hd i p =>
-    simp only [Scan.conv, bind_ok] at h
-    obtain ⟨_, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
-  | project hd cs i =>
-    cases cs with
-    | nil =>
-      simp only [Scan.conv, bind_ok] at h
-      obtain ⟨_, _, _, h1, h⟩ := h; exact checked_pick h1 h
-    | cons c cs =>
-      simp only [Scan.conv, bind_ok, refuse_else, bad_else] at h
-      obtain ⟨_, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
-  | join hd k l r on u =>
-    simp only [Scan.conv, bind_ok, bad_else] at h
-    obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
-  | aggregate hd i keys as =>
-    simp only [Scan.conv, bind_ok, bad_else] at h
-    obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
-  | analytic hd i gs =>
-    simp only [Scan.conv, bind_ok] at h
-    obtain ⟨_, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
-  | setOp hd k is =>
-    simp only [Scan.conv, bind_ok, bad_else, refuse_else] at h
-    obtain ⟨_, _, _, _, _, _, _, _, h⟩ := h
-    split at h
-    · exact checked_cols h
-    · split at h
-      · exact checked_cols h
-      · simp at h
-  | array hd i as cs off on out =>
-    match as, cs with
-    | [a], [c] =>
-      simp only [Scan.conv, bind_ok, bad_else] at h
-      obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
-    | [], _ | _ :: _ :: _, _ | [_], [] | [_], _ :: _ :: _ => simp [Scan.conv, bind_ok] at h
-  | pivot | unpivot | sample => simp [Scan.conv] at h
-  | grouping hd i ks as gs cs b =>
-    simp only [Scan.conv, bind_ok] at h
-    obtain ⟨_, _, h⟩ := h
-    split at h
-    · cases h; assumption
-    · simp at h
-  | keyed hd s b =>
-    simp only [Scan.conv, bind_ok] at h
-    obtain ⟨_, _, h⟩ := h
-    split at h
-    · cases h; assumption
-    · simp at h
-  | withs hd es q =>
-    simp only [Scan.conv, bind_ok] at h
-    obtain ⟨_, _, _, _, h⟩ := h
-    split at h
-    · cases h; assumption
-    · simp at h
-  | withRef hd n =>
-    simp only [Scan.conv, bind_ok, bad_else] at h
-    obtain ⟨_, _, _, _, h⟩ := h; exact checked_cols h
-  | tvf hd n a rs out args is sig =>
-    simp only [Scan.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
-  | orderBy hd i is =>
-    simp only [Scan.conv, bind_ok] at h
-    obtain ⟨_, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
-  | limit hd i c off =>
-    simp only [Scan.conv, bind_ok] at h
-    obtain ⟨_, _, h⟩ := h
-    split at h
-    · simp only [bind_ok, bad_else] at h
-      obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
-    · simp only [bind_ok, refuse_else] at h
-      obtain ⟨_, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
 
 /-! ## Parts of expressions -/
 
@@ -302,12 +211,17 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
     obtain ⟨ih, Q⟩ := Expr.sim hx hO a h1
     cases h; exact ⟨esim_field ih, fun ρ hc r hr p e hp => by cases hp with | getField hp => exact Q ρ hc r hr p e hp⟩
+  | .withExpr t vs a b, _, _, h => by
+    simp only [Expr.conv] at h
+    obtain ⟨S, Q⟩ := Expr.sim hx hO b h
+    exact ⟨fun ρ hc r res hr hv => by cases hv with | withExpr hv => exact S ρ hc r res hr hv,
+      fun ρ hc r hr p e hp => by cases hp with | withExpr hp => exact Q ρ hc r hr p e hp⟩
   | .subquery t kind ps (some a) s, _, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨h1, ⟨e, hs⟩, h2, ⟨cols, outs⟩, h4, types, _, ty, _, more, _, P, h5, h6, h⟩ := h
     cases h
     obtain ⟨ih, Q⟩ := Expr.sim hx hO a h2
-    have S := esim_in (t := t) (by simpa using h1) ih (by simpa using h6) (conv_cols h5) (handed_ok h4 hO) (Scan.sim hx s h5)
+    have S := esim_in (t := t) (Decidable.not_not.1 h1) ih (by simpa using h6) (conv_cols h5) (handed_ok h4 hO) (Scan.sim hx s h5)
     refine ⟨S, fun ρ hc r hr p e hp => ?_⟩
     cases hp with
     | sub => exact S.column (by simp) hc hr
@@ -395,13 +309,9 @@ theorem Groups.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer
     exact ⟨L.append L', Each.append (Each.map_left.1 hl) hl'⟩
 
 theorem On.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
-    ∀ (on : Option Expr) {e : Core.Expr}, On.conv D W O cur on = .ok e → OnSim (meaning D w node) x o w db node ρo cur on e
+    ∀ (on : Option Expr) {e : Core.Expr}, On.conv D W O cur on = .ok (e, []) → OnSim (meaning D w node) x o w db node ρo cur on e
   | none, _, h => by cases h; exact .inl ⟨rfl, rfl⟩
-  | some p, _, h => by
-    simp only [On.conv, bind_ok] at h
-    obtain ⟨⟨e, hs⟩, h1, _, h2, h⟩ := h
-    cases h; cases noHoist_ok h2
-    exact .inr ⟨p, rfl, (Expr.sim hx hO p h1).1⟩
+  | some p, _, h => .inr ⟨p, rfl, (Expr.sim hx hO p h).1⟩
 
 theorem Cond.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} {outer : Bool} :
     ∀ (on : Option Expr) {p : Option Core.Expr}, Cond.conv D W O cur outer on = .ok p → (on = none ∧ p = none) ∨
@@ -489,12 +399,23 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
       (fun c hc => by simpa using List.all_eq_true.1 h5 c hc) h6 h
   | .join hd k l r on u, _, h => by
     simp only [Scan.conv, bind_ok, both_ok, bad_else] at h
-    obtain ⟨⟨p, q⟩, ⟨h1, h2⟩, j, h3, h4, c, h5, P0, h6, h⟩ := h
+    obtain ⟨⟨p, q⟩, ⟨h1, h2⟩, j, h3, h4, ⟨c, hs⟩, h5, hj⟩ := h
     have il := Scan.sim hx l h1
     have ir := Scan.sim hx r h2
-    rcases joinOf_ok h3 with ⟨jk, rfl, hk⟩ | ⟨rfl, rfl⟩
-    · exact join_node il ir (conv_cols h1) (conv_cols h2) hk (by simpa using h4) (fun hO => On.sim hx hO on h5) h6 h
-    · exact join_right_node il ir (conv_cols h1) (conv_cols h2) (by simpa using h4) (fun hO => On.sim hx hO on h5) h6 h
+    rcases joinPlan_ok hj with ⟨rfl, P0, h6, h⟩ | ⟨hne, rfl, P1, u', P0, h6, h7, h8, h⟩
+    · rcases joinOf_ok h3 with ⟨jk, rfl, hk⟩ | ⟨rfl, rfl⟩
+      · exact join_node il ir (conv_cols h1) (conv_cols h2) hk (by simpa using h4) (fun hO => On.sim hx hO on h5) h6 h
+      · exact join_right_node il ir (conv_cols h1) (conv_cols h2) (by simpa using h4) (fun hO => On.sim hx hO on h5) h6 h
+    · cases h3
+      match on, h5 with
+      | none, h5 => cases h5; exact absurd rfl hne
+      | some a, h5 =>
+        have e : (pairHead hd l r).cols = p.cols ++ q.cols := by rw [pairHead_cols, conv_cols h1, conv_cols h2]
+        have cross := join_node (h := pairHead hd l r) (u := u) il ir (conv_cols h1) (conv_cols h2) (.inl ⟨rfl, rfl⟩) (by simpa using h4)
+          (fun _ => .inl ⟨rfl, rfl⟩) (by rw [e]; exact h6) h7
+        have := filter_node cross (fun hO => (Expr.sim hx hO a (by rw [checked_pick h6 h7]; exact h5)).1) h8 h
+        exact fun o ρo res hO hc hv => this o ρo res hO hc
+          ((join_iff_filter (fun _ => Scan.rows_within l h1) (fun _ => Scan.rows_within r h2)).1 hv)
   | .aggregate hd i keys as, _, h => by
     simp only [Scan.conv, bind_ok, bad_else] at h
     obtain ⟨q, h1, ⟨ks, hs⟩, h2, ⟨gs, hs'⟩, h3, h4, P0, h5, h⟩ := h

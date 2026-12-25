@@ -4,6 +4,7 @@ import Flowtract.Verify.Counterexample
 import Generator.Describe
 import Generator.Schemas
 import Generator.Types
+import Verifier.Quote
 
 /-!
 # Verifier.Project — reading a compiled Lean project
@@ -333,19 +334,73 @@ def callee (what : String) (e : Expr) : Except String Callee :=
   | some (``Callee.mk, #[f, m]) => do return ⟨← text what f, ← option (what ++ ": a model") (text what) m⟩
   | _ => notLiteral (what ++ ": an external function (⟨\"name\", none⟩)") e
 
+/-- A type of values written as a literal. -/
+partial def valueType (what : String) (e : Expr) : Except String GoogleSql.Core.SqlType := do
+  let simple : List GoogleSql.Core.SqlType := [.bool, .int64, .float64, .string, .date, .timestamp, .json, .numeric, .bignumeric, .bytes,
+    .time, .datetime, .interval, .geography]
+  match ctorApp e with
+  | some (``GoogleSql.Core.SqlType.array, #[t]) => return .array (← valueType what t)
+  | some (``GoogleSql.Core.SqlType.struct, #[fs]) =>
+    return .struct (← (← list (what ++ ": the fields") fs).mapM fun f => match ctorApp f with
+      | some (``Prod.mk, #[_, _, n, t]) => do return (← text what n, ← valueType what t)
+      | _ => notLiteral (what ++ ": a field (name, type)") f)
+  | some (``GoogleSql.Core.SqlType.range, #[r]) => match ctorApp r with
+    | some (``GoogleSql.Core.RangeOf.date, #[]) => return .range .date
+    | some (``GoogleSql.Core.RangeOf.datetime, #[]) => return .range .datetime
+    | some (``GoogleSql.Core.RangeOf.timestamp, #[]) => return .range .timestamp
+    | _ => notLiteral (what ++ ": the type of a range") r
+  | some (c, #[]) => match simple.find? (fun t => (toExpr t).constName? == some c) with
+    | some t => return t
+    | none => notLiteral (what ++ ": a type") e
+  | _ => notLiteral (what ++ ": a type") e
+
 /-- Whether an expression is the constructors a `Ctor` tells, each with the last part of its name. -/
 partial def isCtor (e : Expr) : GoogleSql.Core.Ctor → Bool
   | .nat n => e.nat? == some n || e.rawNatLit? == some n
+  | .str s => (text "" e).toOption == some s
+  | .type t => (valueType "" e).toOption == some t
+  | .types ts => ((list "" e).bind (·.mapM (valueType ""))).toOption == some ts
   | .mk k as => match ctorApp e with
     | some (c, xs) => c.getString! == k && xs.size == as.length && (xs.toList.zip as).all fun x => isCtor x.1 x.2
     | none => false
+
+/-- The functions of which only some facts are known, apart from those that exist once per list of types of arguments. -/
+def untypedFns : List GoogleSql.Core.BuiltinFn :=
+  let all (α : Type) [GoogleSql.Core.Partly α] : List α := GoogleSql.Core.Partly.all
+  (all GoogleSql.Core.TextFact).map .text ++ (all GoogleSql.Core.NumberFact).map .number ++ (all GoogleSql.Core.ArrFact).map .arr ++
+    (all GoogleSql.Core.TimeFact).map .time ++ (all GoogleSql.Core.CastFact).map .cast ++ (all GoogleSql.Core.JsonFact).map .json ++
+    (all GoogleSql.Core.OtherFact).map .other
+
+/-- A kind of function that exists once per list of types of arguments. -/
+def typedKind (what : String) (e : Expr) : Except String GoogleSql.Core.TypedKind :=
+  let kinds : List GoogleSql.Core.TypedKind := [.toJson, .toJsonString, .jsonArray, .jsonObject, .format, .typeName, .date]
+  let bad := notLiteral (what ++ ": a function whose values are left open") e
+  match ctorApp e with
+  | some (``GoogleSql.Core.TypedKind.castTo, #[t]) => (valueType what t).map .castTo
+  | some (c, #[]) => match kinds.find? (fun x => (toExpr x).constName? == some c) with
+    | some x => .ok x
+    | none => bad
+  | _ => bad
+
+/-- A function whose values are left open. -/
+def builtinFn (what : String) (e : Expr) : Except String GoogleSql.Core.BuiltinFn :=
+  let bad := notLiteral (what ++ ": a function whose values are left open") e
+  match ctorApp e with
+  | some (``GoogleSql.Core.BuiltinFn.typed, #[f]) => match ctorApp f with
+    | some (``GoogleSql.Core.TypedFact.mk, #[k, ts]) => do
+      let kind ← typedKind what k
+      let types ← (← list what ts).mapM (valueType what)
+      return .typed ⟨kind, types⟩
+    | _ => bad
+  | _ => match untypedFns.find? (isCtor e ·.ctor) with
+    | some f => .ok f
+    | none => bad
 
 /-- The value a counterexample assumes for a function of which only some facts are known. -/
 def builtinValue (what : String) (e : Expr) : Except String GoogleSql.Core.BuiltinValue :=
   match ctorApp e with
   | some (``GoogleSql.Core.BuiltinValue.mk, #[f, as, r]) => do
-    let some fn := GoogleSql.Core.BuiltinFn.all.find? (isCtor f ·.ctor)
-      | notLiteral (what ++ ": a function whose values are left open") f
+    let fn ← builtinFn what f
     return { fn, args := ← row what as
              result := ← (match ctorApp r with
                | some (``Except.ok, #[_, _, v]) => return .ok (← value what v)

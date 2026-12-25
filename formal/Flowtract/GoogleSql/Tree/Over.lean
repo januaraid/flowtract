@@ -188,7 +188,7 @@ theorem one_column {P : Plan} {l : List Asn} {t : Core.Table} {s : Scan} {vs : L
       match ρ, h.1.1, h3 with
       | [v'], _, h3 => cases h3; rfl
 
-theorem esim_in {t : Ty} {kind : String} (hk : kind = "IN") {ps : List (Col × Bool)} {a : Expr} {e : Core.Expr} {s : Scan} {cols : List (Col × Nat)} {types : List Core.SqlType} {P : Plan}
+theorem esim_in {t : Ty} {kind : String} (hk : Compares kind) {ps : List (Col × Bool)} {a : Expr} {e : Core.Expr} {s : Scan} {cols : List (Col × Nat)} {types : List Core.SqlType} {P : Plan}
     {hs outs : List Hoist} (ha : ESim M x to w db node ρo cur a e hs) (hl : P.cols.length = 1) (hcols : P.cols = s.head.cols)
     (hc : Handing to ρo cur (cur.length + hs.length + 1) ps cols outs)
     (h : SSim M x w db node ⟨cols, types⟩ s P) :
@@ -207,7 +207,7 @@ theorem esim_in {t : Ty} {kind : String} (hk : kind = "IN") {ps : List (Col × B
     refine ⟨ρ2, h4, hf, ?_, hc.sim (ext := ext ++ [valOf w.env ρo (ρ ++ ext) e]) hr (by simp [hr.1, hx]; omega) (by rw [← List.append_assoc]; exact h3), h5⟩
     rw [e2, List.append_assoc, List.getElem?_append_right (by simp [hr.1, hx]), List.length_append, hr.1, hx, Nat.sub_self]; rfl
   cases hv with
-  | «in» h4 hp h5 h6 =>
+  | «in» hk' h4 hp h5 h6 =>
     rename_i p l v vs
     obtain ⟨ρ1, e0, h7⟩ := ha ρ hcl.left.left r _ hr h4
     obtain ⟨ρ2, hh, hf, hn, hands, h1⟩ := rest ρ1 e0
@@ -226,7 +226,7 @@ theorem esim_in {t : Ty} {kind : String} (hk : kind = "IN") {ps : List (Col × B
     have h15 := over_doc (e := inPick) h9 (aggs := [⟨.max, [inEq (cur.length + hs.length)]⟩, ⟨.max, [.call .isNull [inEq (cur.length + hs.length)]]⟩]) (vs := [m1, m2]) ⟨h12, h13, trivial⟩
     rw [h14] at h15
     exact ⟨_, hh.append ⟨_, ⟨_, h15, rfl⟩, rfl⟩, fun tail => has_val fun _ => val_last hr.1 hh _ tail⟩
-  | inErr h4 | inNone h4 =>
+  | inErr hk' h4 | inNone hk' h4 =>
     obtain ⟨ρ1, e0, h7⟩ := ha ρ hcl.left.left r _ hr h4
     obtain ⟨_, _, hf, _⟩ := rest ρ1 e0
     cases h7 [] (by simpa using hf)

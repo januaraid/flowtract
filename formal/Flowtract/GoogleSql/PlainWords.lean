@@ -94,7 +94,11 @@ def plainWords : List (String × String) :=
     ("GoogleSQL:$bitwise_or", "|"),
     ("GoogleSQL:$bitwise_xor", "^"),
     ("GoogleSQL:$bitwise_left_shift", "<<"),
-    ("GoogleSQL:$bitwise_right_shift", ">>") ]
+    ("GoogleSQL:$bitwise_right_shift", ">>"),
+    ("GoogleSQL:$cast_format", "CAST(… AS … FORMAT …)"),
+    ("GoogleSQL:$type_length", "CAST(… AS STRING(L) or BYTES(L))"),
+    ("GoogleSQL:$type_digits", "CAST(… AS NUMERIC(P, S) or BIGNUMERIC(P, S))"),
+    ("GoogleSQL:$json_field", "json.field") ]
 
 /-- 意味: 関数の、SQL での書き方。表に言葉があればそれ、無ければ、接頭辞の無い名前を大文字にしたもの（`GoogleSQL:safe_divide` は
 `SAFE_DIVIDE`）。 -/

@@ -24,6 +24,7 @@ theorem Expr.plain_same : ∀ (a : Expr) {x x' : Ctx}, Ctx.Same (meaning D w nod
   | .cast t a s, _, _, h => cast_same t s (Expr.plain_same a h)
   | .makeStruct t as, _, _, h => makeStruct_same t (Exprs.plain_same as h)
   | .getField t a i, _, _, h => getField_same t i (Expr.plain_same a h)
+  | .withExpr t vs a b, _, _, h => withExpr_same t vs a (Expr.plain_same b h)
   | .subquery t k ps none s, _, _, h => subquery_same t k ps (i := none) (i' := none) trivial (Scan.plain_same s h)
   | .subquery t k ps (some a) s, _, _, h => subquery_same t k ps (i := some a) (i' := some (a.plain D.externs)) (Expr.plain_same a h) (Scan.plain_same s h)
 theorem Exprs.plain_same : ∀ (as : List Expr) {x x' : Ctx}, Ctx.Same (meaning D w node) x x' →
