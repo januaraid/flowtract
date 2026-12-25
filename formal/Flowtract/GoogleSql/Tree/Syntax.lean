@@ -197,6 +197,15 @@ structure OrderItem where
   nulls : String
   deriving DecidableEq
 
+/-- 意味: `GROUP BY` の `GROUPING SETS`・`ROLLUP`・`CUBE` の 1 項目。列は、グループ化のキーの列。`rollup` と `cube` の部分の並びは、まとめて扱う列の組
+（`ROLLUP((a, b), c)` では `(a, b)` と `(c)`）。`list` は `GROUPING SETS (…)` 全体、`product` は、コンマで並べた項目の組み合わせ。 -/
+inductive GroupingSet where
+  | set (cols : List Col)
+  | rollup (parts : List (List Col))
+  | cube (parts : List (List Col))
+  | list (items : List GroupingSet)
+  | product (items : List GroupingSet)
+
 mutual
 /-- 意味: 名前解決を終えた式。 -/
 inductive Expr where
@@ -246,6 +255,11 @@ inductive Scan where
   | join (head : Head) (kind : String) (left right : Scan) (on : Option Expr) (usingClause : Bool)
   /-- No `keys`: one group, also for no row. -/
   | aggregate (head : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg))
+  /-- `GROUP BY` with GROUPING SETS, ROLLUP or CUBE: the parts as the analyzer writes them. `calls`: the column of a key and the column
+  of `GROUPING` of it. `body`: the same table written with the other scans (`groupingBody`); the reader writes it, and it is what is
+  given a meaning and converted. -/
+  | grouping (head : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg))
+      (sets : List GroupingSet) (calls : List (Col × Col)) (body : Scan)
   | analytic (head : Head) (input : Scan) (groups : List WinGroup)
   /-- `kind`: UNION_ALL, UNION_DISTINCT, …; every input with its columns, in the order of `head`. -/
   | setOp (head : Head) (kind : String) (inputs : List (Scan × List Col))
@@ -282,7 +296,7 @@ def Expr.type : Expr → Ty
 
 /-- 意味: 走査が上に渡す列。 -/
 def Scan.head : Scan → Head
-  | .singleRow h | .table h .. | .filter h .. | .project h .. | .join h .. | .aggregate h ..
+  | .singleRow h | .table h .. | .filter h .. | .project h .. | .join h .. | .aggregate h .. | .grouping h ..
   | .analytic h .. | .setOp h .. | .array h .. | .withs h .. | .withRef h _ | .tvf h ..
   | .orderBy h .. | .limit h .. => h
 

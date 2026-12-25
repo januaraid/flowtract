@@ -243,7 +243,10 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   `DISTINCT`、`UNION ALL`・`UNION DISTINCT`、`WITH`（再帰でないもの）、`UNNEST`、`ORDER BY`、`LIMIT`、`QUALIFY`、値のサブクエリ、`EXISTS`、`IN (SELECT …)`、並べ替えの無い `ARRAY(SELECT …)`（相関のあるものを含む）、パイプ記法で同じ木になるもの。
 - 演算と関数: 四則（`+`・`-`・`*`・`/`）、`DIV`、`MOD`、`ABS`、比較、`BETWEEN`、`IN`、`IS NULL`・`IS TRUE`・`IS FALSE`、`AND`・`OR`・`NOT`（項の数は問わない）、`CASE`、`IF`、`COALESCE`、`IFNULL`、`NULLIF`、
   `SAFE_ADD` などと `SAFE.` の形（定義のあるもの）、`CONCAT`、`LENGTH`、`CURRENT_DATE`、日を単位とする `DATE_ADD`・`DATE_SUB`・`DATE_DIFF`、月を単位とする `DATE_TRUNC`、DATE の年・月・日の `EXTRACT`、`ARRAY_LENGTH`、配列の `OFFSET`・`SAFE_OFFSET`。
-- 集約: `COUNT(*)`、`COUNT`（`DISTINCT` を含む）、`COUNTIF`、INT64 の `SUM`、`MIN`、`MAX`、`LOGICAL_OR`、`LOGICAL_AND`、`ANY_VALUE`、`ARRAY_AGG`。ウィンドウ: `ROW_NUMBER`、`LAG`、`LEAD`、先頭の行から現在の行までの `SUM`、区画全体の一部の集約。
+- 集約: `COUNT`・`COUNTIF`・`SUM`・`AVG`・`MIN`・`MAX`、論理とビットの集約、`ANY_VALUE`、`ARRAY_AGG`・`ARRAY_CONCAT_AGG`・`STRING_AGG`、統計の集約（`STDDEV` など）、近似の集約（`APPROX_COUNT_DISTINCT` など）。関数が許す範囲の `DISTINCT`・`IGNORE NULLS`・`HAVING MAX`／`MIN`・`ORDER BY`・`LIMIT`。
+  `GROUPING SETS`・`ROLLUP`・`CUBE` と `GROUPING`。
+- ウィンドウ: 番号付けの関数（`ROW_NUMBER`・`RANK` など）、`LAG`・`LEAD`・`FIRST_VALUE`・`LAST_VALUE`・`NTH_VALUE`、`PERCENTILE_CONT`・`PERCENTILE_DISC`、上の集約。枠は `ROWS` と `RANGE`（行数や値の差で指定するものを含む）。
+- 値が行だけでは決まらない関数（FLOAT64 の合計、統計と近似の集約、`RAND`、`GENERATE_UUID`）は、公式文書が述べる性質（型、NULL になる場合、範囲、形）だけを使って扱う。要件の証明は、その性質を満たすどの値でも成り立つものになる。
 - 定数: 数・文字列・真偽のリテラル、`DATE '…'`、リテラル 1 つを範囲の中の型に変えるだけの `CAST`・`SAFE_CAST`。
 - 契約を宣言した外部の関数とモデル（2 章）。
 - Dataform のアサーションへの依存。**実行の順序の情報としてだけ**扱い、答えに名前を挙げる。アサーションの内容を前提にすることは無い。
@@ -254,7 +257,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - 依存閉包に増分更新のテーブルか操作がある対象。マテリアライズドビュー。
 - **テーブルを上流に持つビューを対象とするもの**（理由の文: view over a table）。
 - 値を扱えない型の値を、式が読む文、または出力する文。読まない列は妨げにならないが、`UNION DISTINCT` と表関数の入力では、すべての列を読むものとして扱う。
-- 上に無い演算、関数、構文。例: `GROUPING SETS`、`AVG`、INT64 から FLOAT64 へのもの以外の列の `CAST`、`ORDER BY` つきの `ARRAY(SELECT …)`、`TABLESAMPLE`、`PIVOT`、再帰の `WITH`、`EXCEPT`・`INTERSECT`、`FOR SYSTEM_TIME`、相関のある結合、`COUNT` 以外の `DISTINCT` つきの集約、`ORDER BY`・`LIMIT`・`IGNORE NULLS` を中に書いた集約、枠を書かない累計の `SUM(…) OVER (… ORDER BY …)`（`RANGE` の枠になる）、列の値から `STRUCT` を作る式。
+- 上に無い演算、関数、構文。例: INT64 から FLOAT64 へのもの以外の列の `CAST`、`ORDER BY` つきの `ARRAY(SELECT …)`、`TABLESAMPLE`、`PIVOT`、再帰の `WITH`、`EXCEPT`・`INTERSECT`、`FOR SYSTEM_TIME`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`、FLOAT64 の値の `DISTINCT` つきの集約、列の値から `STRUCT` を作る式。
 - 上の形でない定数。例: 型の名前を逆引用符やエスケープで書いたキャスト、入れ子のキャスト、`TIMESTAMP` のリテラル、三重引用符の文字列、`ARRAY<型>[…]`、`DATE('2024-01-01')`。解析器が答えに値だけを残し、その値の作られ方を確かめられないからである。
 - 契約の無い外部の関数・モデル。解析器は、書き間違えた名前と宣言の無い関数を見分けないので、メッセージもそう述べる。
 - 名前の無い出力の列、同じ名前の出力の列（大文字・小文字の違いは区別しない）。
