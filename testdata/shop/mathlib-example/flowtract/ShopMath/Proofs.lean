@@ -109,7 +109,8 @@ theorem table_goal (s : ReqDef)
   replace ho : db "flowtract-fixture.raw.orders" = some orders := ho
   refine Closure.Steps.table plan fun ch => ?_
   refine ⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩,
-    fun he t ht => ⟨t, by simp [Database.set, ShopMath.Goals.model], @h _ db orders t ho ?_⟩⟩
+    fun he t ht => ⟨t, by simp [Database.set, ShopMath.Goals.model], ?_⟩⟩
+  refine @h (_) db orders t ho ?_
   obtain ⟨he, h1⟩ := Rel.project_rows (o := []) he
   rw [h1, (Rel.filter_rows (o := []) he).2] at ht
   rw [rows_eq _ _ fun r hr => (hrows r ((Rel.scan_rows ho).mem_iff.1 hr)).stored.typed] at ht
