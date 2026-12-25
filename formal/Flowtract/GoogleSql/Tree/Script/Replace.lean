@@ -48,15 +48,22 @@ theorem Scope.withTable_table? (s : Scope) (t : ScopeTable) : (s.withTable t).ta
 theorem Scope.began_table? (s : Scope) (n : String) (os : List RawOption) (m : String) : (s.began n os).table? m = s.table? m := by
   unfold Scope.began Scope.fades; dsimp only; split <;> split <;> rfl
 
-theorem splitReason_none {t : ScopeTable} {new : Option (List Kept × List Kept)} (h : splitReason t new = none) : t.split.isSome = true ∧ t.split = new := by
+theorem ScopeTable.split_some {t : ScopeTable} {w : List Kept × List Kept} (h : t.split = some w) : t.form = some (w, none) := by
+  unfold ScopeTable.split at h
+  obtain ⟨⟨a, o⟩, h1, h2⟩ := Option.bind_eq_some_iff.1 h
+  cases o with
+  | none => cases h2; exact h1
+  | some _ => cases h2
+
+theorem splitReason_none {t : ScopeTable} {new : Option SplitForm} (h : splitReason t new = none) : t.split.isSome = true ∧ t.form = new := by
   unfold splitReason at h
   split at h
   · rename_i g
     simpa using g
   · cases h
 
-theorem Scope.replaces_ok {s : Scope} {t : ScopeTable} {n : String} {x : Option (List Kept × List Kept)} {u : Unit} (ht : s.table? n = some t)
-    (h : s.replaces .replace n x = .ok u) : splitReason t x = none := by
+theorem Scope.replaces_ok {s : Scope} {t : ScopeTable} {n : String} {x : Option SplitForm} {u : Unit} (ht : s.table? n = some t)
+    (h : s.replaces true n x = .ok u) : splitReason t x = none := by
   unfold Scope.replaces at h
   rw [ht] at h
   dsimp only [Option.bind] at h
@@ -64,12 +71,13 @@ theorem Scope.replaces_ok {s : Scope} {t : ScopeTable} {n : String} {x : Option 
   | none => rfl
   | some r => rw [e] at h; cases h
 
-theorem made_split {s : Scope} {t0 t : ScopeTable} {os : List RawOption} {x : Option (List Kept × List Kept)} {n : String} (hn : t0.name = n)
+theorem made_split {s : Scope} {t0 t : ScopeTable} {os : List RawOption} {x : Option SplitForm} {n : String} (hn : t0.name = n)
     (h : splitReason t x = none) :
-    ∃ t' new, (s.withTable (t0.optioned os x)).table? n = some t' ∧ t.split = some new ∧ t'.split = some new ∧ x = some new := by
+    ∃ t' new, (s.withTable (t0.optioned os x)).table? n = some t' ∧ t.split = some new ∧ t'.split = some new ∧ x = some (new, none) := by
   obtain ⟨h1, h2⟩ := splitReason_none h
   obtain ⟨new, hw⟩ := Option.isSome_iff_exists.1 h1
-  refine ⟨t0.optioned os x, new, ?_, hw, h2 ▸ hw, h2 ▸ hw⟩
+  have hx : x = some (new, none) := h2 ▸ ScopeTable.split_some hw
+  refine ⟨t0.optioned os x, new, ?_, hw, by rw [hx]; rfl, hx⟩
   subst hn; exact Scope.withTable_table? s (t0.optioned os x)
 
 theorem Scope.inherited_scope {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} {r : ScopeTable × Scope}
@@ -85,16 +93,16 @@ theorem Scope.began_scope (s : Scope) (n : String) (os : List RawOption) :
     (s.began n os).tables = s.tables ∧ (s.began n os).dropped = s.dropped ∧ (s.began n os).replaced = s.replaced := by
   unfold Scope.began Scope.fades; dsimp only; split <;> split <;> exact ⟨rfl, rfl, rfl⟩
 
-/-- What CREATE OR REPLACE TABLE leaves. `s1` is what is seen while the statement is read: the tables, and what is remembered of them, are those before it. -/
-theorem createOf_makes {P : List Command × Scope → Prop} {s : Scope} {c : RawTable} (hm : c.mode = "CREATE_OR_REPLACE")
+/-- What CREATE OR REPLACE TABLE leaves, unless it is a CLONE. `s1` is what is seen while the statement is read: the tables, and what is remembered of them, are those before it. -/
+theorem createOf_makes {P : List Command × Scope → Prop} {s : Scope} {c : RawTable} (hm : c.mode = "CREATE_OR_REPLACE") (hc : c.2.1.1 = none)
     (hP : ∀ (cs : List Command) (s1 s' : Scope) (t' : ScopeTable) (os : List RawOption) (temp : Bool) (u : Unit), t'.name = c.name → createTemp c.1.1.2.2.1 = .ok temp →
       (s1.tables = s.tables ∧ s1.dropped = s.dropped ∧ s1.replaced = s.replaced) → (s'.tables = s.tables ∧ s'.dropped = s.dropped ∧ s'.replaced = s.replaced) →
-      s1.replaces .replace c.name (c.splitAfter t') = .ok u →
-      P (cs, (s'.replacing .replace temp c.name (c.splitAfter t')).withTable (t'.optioned os (c.splitAfter t')))) :
+      s1.replaces true c.name (c.splitAfter t') = .ok u →
+      P (cs, (s'.replacing true temp c.name (c.splitAfter t')).withTable (t'.optioned os (c.splitAfter t')))) :
     Yields P (s.createOf c) := by
   obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
-  dsimp only [RawTable.mode, RawTable.name] at hm hP
-  subst hm
+  dsimp only [RawTable.mode, RawTable.name] at hm hc hP
+  subst hm hc
   unfold Scope.createOf
   dsimp only
   generalize RawTable.splitAfter _ = split at hP ⊢
@@ -139,54 +147,57 @@ theorem createOf_makes {P : List Command × Scope → Prop} {s : Scope} {c : Raw
 theorem Scope.table?_tables {s s' : Scope} (h : s'.tables = s.tables) (n : String) : s'.table? n = s.table? n := by unfold Scope.table?; rw [h]
 
 /-- What CREATE OR REPLACE TABLE leaves, when a table of the name is there. -/
-theorem createOf_replaced {P : List Command × Scope → Prop} {s : Scope} {c : RawTable} (hm : c.mode = "CREATE_OR_REPLACE")
+theorem createOf_replaced {P : List Command × Scope → Prop} {s : Scope} {c : RawTable} (hm : c.mode = "CREATE_OR_REPLACE") (hc : c.2.1.1 = none)
     {t : ScopeTable} (ht : s.table? c.name = some t)
     (hP : ∀ (cs : List Command) (s' : Scope) (t' : ScopeTable) (os : List RawOption), t'.name = c.name → splitReason t (c.splitAfter t') = none →
       P (cs, s'.withTable (t'.optioned os (c.splitAfter t')))) :
     Yields P (s.createOf c) :=
-  createOf_makes hm fun _ _ _ _ _ _ _ hn _ h1 _ ha => hP _ _ _ _ hn (Scope.replaces_ok ((Scope.table?_tables h1.1 _).trans ht) ha)
+  createOf_makes hm hc fun _ _ _ _ _ _ _ hn _ h1 _ ha => hP _ _ _ _ hn (Scope.replaces_ok ((Scope.table?_tables h1.1 _).trans ht) ha)
 
 /-- **What the statement asks of a table that may be there before the script is remembered**, to be compared with what the script leaves (`Translate.split_sound`).
 
-題名: スクリプトがまだ作っても消してもいないテーブルを CREATE OR REPLACE TABLE で置き換える文は、そのテーブルの名前と、新しいテーブルの分割とクラスタ化を、覚えておくものに残す
+題名: CREATE OR REPLACE TABLE の文は、スクリプトがまだ作っても消してもいないテーブルを置き換えるなら、そのテーブルの名前と、新しいテーブルの分割とクラスタ化を、覚えておくものに残す
 
-一時テーブルは、ジョブの前には無いので、残さない。
+一時テーブルは、ジョブの前には無いので、残さない。CLONE は、分割の違うテーブルも置き換えられるので、残さない。
 
 変数:
 * `s` — 文の前に見えるもの
 * `c` — CREATE TABLE の文。例: `CREATE OR REPLACE TABLE p.d.t (…) PARTITION BY d`
 * `r` — 残る文と、その後に見えるもの
 * `t` — 文の後の、そのテーブル -/
-theorem first_split {s : Scope} {c : RawTable} {r : List Command × Scope} (h : s.createOf c = .ok r) (hm : c.mode = "CREATE_OR_REPLACE")
+theorem first_split {s : Scope} {c : RawTable} {r : List Command × Scope} (h : s.createOf c = .ok r) (hm : c.mode = "CREATE_OR_REPLACE") (hc : c.2.1.1 = none)
     (hs : createTemp c.1.1.2.2.1 = .ok false) (ht : s.table? c.name = none) (hd : c.name ∉ s.dropped) :
-    ∃ t, r.2.table? c.name = some t ∧ (c.name, t.split) ∈ r.2.replaced := by
-  refine createOf_makes (P := fun r => ∃ t, r.2.table? c.name = some t ∧ (c.name, t.split) ∈ r.2.replaced) hm ?_ r h
+    ∃ t, r.2.table? c.name = some t ∧ (c.name, t.form) ∈ r.2.replaced := by
+  refine createOf_makes (P := fun r => ∃ t, r.2.table? c.name = some t ∧ (c.name, t.form) ∈ r.2.replaced) hm hc ?_ r h
   intro cs s1 s' t' os temp _ hn he _ h2 _
   cases hs.symm.trans he
   refine ⟨t'.optioned os (c.splitAfter t'), ?_, ?_⟩
-  · have := Scope.withTable_table? (s'.replacing .replace false c.name (c.splitAfter t')) (t'.optioned os (c.splitAfter t'))
+  · have := Scope.withTable_table? (s'.replacing true false c.name (c.splitAfter t')) (t'.optioned os (c.splitAfter t'))
     rwa [show (t'.optioned os (c.splitAfter t')).name = c.name from hn] at this
   · have h3 : (s'.table? c.name).isNone = true := by rw [Scope.table?_tables h2.1, ht]; rfl
     refine List.mem_append_right _ ?_
     rw [h3, h2.2.1]
     simpa [ScopeTable.optioned] using hd
 
-theorem RawTable.splitAfter_written {c : RawTable} {t : ScopeTable} {new : List Kept × List Kept} (h : c.splitAfter t = some new) :
+theorem RawTable.splitAfter_written {c : RawTable} {t : ScopeTable} {new : List Kept × List Kept} (h : c.splitAfter t = some (new, none)) :
     (c.copies = false → new = splitOf c) ∧ ((splitOf c).1 ≠ [] → new.1 = (splitOf c).1) ∧ ((splitOf c).2 ≠ [] → new.2 = (splitOf c).2) := by
   unfold RawTable.splitAfter at h
   dsimp only at h
   split at h
+  · cases h
+  split at h
   · rename_i g
-    obtain ⟨o, -, rfl⟩ := Option.map_eq_some_iff.1 h
+    obtain ⟨o, -, h⟩ := Option.map_eq_some_iff.1 h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj h
     simp only [Bool.and_eq_true] at g
     refine ⟨fun e => absurd g.1 (by simp [e]), fun e => ?_, fun e => ?_⟩ <;> simp [List.isEmpty_iff, e]
   · cases h; exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl⟩
 
 /-- **CREATE OR REPLACE TABLE is accepted only where the partitioning and the clustering are known and stay the same.**
 
-題名: 在るテーブルを CREATE OR REPLACE TABLE で置き換える文を受け付けるのは、そのテーブルの分割とクラスタ化が分かっていて、新しいものと同じときだけである
+題名: 在るテーブルを CREATE OR REPLACE TABLE で置き換える文を、CLONE でなければ、受け付けるのは、そのテーブルの分割とクラスタ化が分かっていて、新しいものと同じときだけである
 
-新しいテーブルの分割とクラスタ化は、文に書かれたものである。LIKE、COPY、CLONE では、書かれていない方を、元のテーブルから引き継ぐ。
+新しいテーブルの分割とクラスタ化は、文に書かれたものである。LIKE と COPY では、書かれていない方を、元のテーブルから引き継ぐ。
 
 述べていないこと: スクリプトの前から在るテーブルの分割とクラスタ化が、作成の文のとおりであること（外部で確認する前提に挙げる）。
 
@@ -197,12 +208,12 @@ theorem RawTable.splitAfter_written {c : RawTable} {t : ScopeTable} {new : List 
 * `t` — 文の前に在る、同じ名前のテーブル
 * `t'` — 文の後の、同じ名前のテーブル
 * `new` — その分割とクラスタ化 -/
-theorem replaced_split {s : Scope} {c : RawTable} {r : List Command × Scope} (h : s.createOf c = .ok r) (hm : c.mode = "CREATE_OR_REPLACE")
+theorem replaced_split {s : Scope} {c : RawTable} {r : List Command × Scope} (h : s.createOf c = .ok r) (hm : c.mode = "CREATE_OR_REPLACE") (hc : c.2.1.1 = none)
     {t : ScopeTable} (ht : s.table? c.name = some t) :
     ∃ t' new, r.2.table? c.name = some t' ∧ t.split = some new ∧ t'.split = some new ∧
       (c.copies = false → new = splitOf c) ∧ ((splitOf c).1 ≠ [] → new.1 = (splitOf c).1) ∧ ((splitOf c).2 ≠ [] → new.2 = (splitOf c).2) := by
   refine createOf_replaced (P := fun r => ∃ t' new, r.2.table? c.name = some t' ∧ t.split = some new ∧ t'.split = some new ∧
-      (c.copies = false → new = splitOf c) ∧ ((splitOf c).1 ≠ [] → new.1 = (splitOf c).1) ∧ ((splitOf c).2 ≠ [] → new.2 = (splitOf c).2)) hm ht ?_ r h
+      (c.copies = false → new = splitOf c) ∧ ((splitOf c).1 ≠ [] → new.1 = (splitOf c).1) ∧ ((splitOf c).2 ≠ [] → new.2 = (splitOf c).2)) hm hc ht ?_ r h
   intro cs s' t' os hn hx
   obtain ⟨u, new, h1, h2, h3, h4⟩ := made_split (s := s') (os := os) hn hx
   exact ⟨u, new, h1, h2, h3, RawTable.splitAfter_written h4⟩
