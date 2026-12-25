@@ -832,7 +832,7 @@ theorem ArgRows.Ev.readsColumns {x y : Ctx} {o as l res N} (h : ArgRows.Ev (M.re
 theorem Agg.Ev.reads {x y : Ctx} {o a b l res N} (h : Agg.Ev (M.reading V) x o a l res) (hc : Ctx.Keeps V x y)
     (hr : Agg.Reads V N a b) : Agg.Ev M y o b (l.map (widened V N)) res := by
   match h with
-  | .mk h1 h2 h3 => cases hr with | mk r1 => exact .mk (h1.reads hc r1) (by rw [r1.length]; exact h2) h3
+  | .mk h1 h2 => cases hr with | mk r1 => exact .mk (h1.reads hc r1) (by rw [r1.length]; exact h2)
   | .err h1 => cases hr with | mk r1 => exact .err (h1.reads hc r1)
 
 theorem Aggs.Ev.reads {x y : Ctx} {o as bs l res N} (h : Aggs.Ev (M.reading V) x o as l res) (hc : Ctx.Keeps V x y)
