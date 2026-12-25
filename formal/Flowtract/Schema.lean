@@ -258,6 +258,40 @@ def partsNotBlank : List Char → Bool → Bool
     if c = '.' then seen && partsNotBlank cs false
     else partsNotBlank cs (seen || !c.isWhitespace)
 
+/-- Signs outside ASCII that are neither letters, digits, marks, connectors nor dashes: control and formatting characters, and the punctuation and
+symbols of Latin-1, of general punctuation, of CJK and of the full-width forms. It is not a complete list of such signs.
+
+意味: BigQuery が列の名前に使わせない、ASCII の外の記号の、文字の番号の範囲（両端を含む）。日本語の文でよく使う記号（`、`、`。`、`・`、`（`、`）`、`％`、`～` など）を含む。
+使えない文字のすべてではない: ここに無い記号を含む名前は断らない。その名前を BigQuery が受け付けることは、SQL が BigQuery で有効であるという外部の前提に含まれる。 -/
+def signRanges : List (Nat × Nat) :=
+  [(0x80, 0x9f), (0xa1, 0xa9), (0xab, 0xb1), (0xb4, 0xb4), (0xb6, 0xb8), (0xbb, 0xbb), (0xbf, 0xbf), (0xd7, 0xd7), (0xf7, 0xf7),
+    (0x200b, 0x200f), (0x2016, 0x2027), (0x202a, 0x202e), (0x2030, 0x203e), (0x2041, 0x2053), (0x2055, 0x205e), (0x2060, 0x206f),
+    (0x3001, 0x3004), (0x3008, 0x301b), (0x301d, 0x3020), (0x3036, 0x3037), (0x303d, 0x303f), (0x309b, 0x309c), (0x30fb, 0x30fb),
+    (0xff01, 0xff0c), (0xff0e, 0xff0f), (0xff1a, 0xff20), (0xff3b, 0xff3e), (0xff40, 0xff40), (0xff5b, 0xff65), (0xffe0, 0xffe6), (0xffe8, 0xffef)]
+
+/-- The rule of the documentation of BigQuery ("Specify a schema", flexible column names): letters and digits of any language, marks, connectors, dashes,
+the signs `& % = + : ' < > # |` and white space. Not permitted are `! " $ ( ) * , . / ; ? @ [ \ ] ^ `` ` `` { } ~`. Of white space only the space is taken.
+
+意味: 列の名前に使える文字であること。ASCII では、英数字、`_`、`-`、`&`、`%`、`=`、`+`、`:`、`'`、`<`、`>`、`#`、`|`、空白。ASCII の外では、`signRanges` にある記号のほかの文字。
+
+例: `注`、`é`、`-` は使える。`.`、`(`、`（`、`・` は使えない。 -/
+def columnChar (c : Char) : Bool :=
+  if c.toNat < 128 then c.isAlphanum || "_-&%=+:'<>#| ".toList.contains c
+  else !signRanges.any fun r => r.1 ≤ c.toNat && c.toNat ≤ r.2
+
+/-- 意味: BigQuery のテーブルの列の名前として書ける文字だけからなる、空でない 300 文字までの名前であること。ASCII の英字か `_` で始まらない名前は、SQL の中では逆引用符で囲む。
+
+例: `注文番号`、`order-id`、`2024年` は当たる。`売上(円)` と空の名前は当たらない。 -/
+def columnName (n : String) : Bool := n != "" && decide (n.length ≤ 300) && n.toList.all columnChar
+
+example : columnName "注文番号" = true ∧ columnName "2024年 売上" = true ∧ columnName "売上（円）" = false ∧ columnName "a.b" = false ∧ columnName "" = false := by
+  decide +kernel
+
+/-- 意味: 列の名前に使える文字だけの名前は、逆引用符の中に、そのまま書ける: 逆引用符も `\` も改行も含まない。 -/
+theorem columnName_quotable {n : String} (h : columnName n = true) : '`' ∉ n.toList ∧ '\\' ∉ n.toList ∧ '\n' ∉ n.toList := by
+  simp only [columnName, Bool.and_eq_true, List.all_eq_true] at h
+  exact ⟨fun hm => absurd (h.2 _ hm) (by decide +kernel), fun hm => absurd (h.2 _ hm) (by decide +kernel), fun hm => absurd (h.2 _ hm) (by decide +kernel)⟩
+
 /-- 意味: BigQuery が予約していて、テーブルの列の名前にできない名前の、初めの部分（小文字で書く）。 -/
 def reservedPrefixes : List String :=
   ["_partition", "_table_", "_file_", "_row_timestamp", "__root__", "_colidentifier", "_change_sequence_number", "_change_type", "_change_timestamp"]

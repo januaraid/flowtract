@@ -19,7 +19,7 @@ namespace Flowtract.Words
 /-! ## Where the statements of a node come from (`Translate.Step`, `Translate.StepSound`) -/
 
 reading_phrase pcNameFault (ns : List String) : "出力の列の名前{ns}を断る理由（断らなければ値なし）"
-  note "断るのは、名前の無い列、解析器が付けた名前（$ で始まる）、英字か _ で始まり英数字と _ が続く形でない名前、BigQuery が予約している語で始まる名前、重複（大文字と小文字は区別しない）。" := Translate.nameFault? ns
+  note "断るのは、名前の無い列、解析器が付けた名前（$ で始まる）、BigQuery が列の名前に使わせない文字を含むか 300 文字を超える名前、BigQuery が予約している語で始まる名前、重複（大文字と小文字は区別しない）。" := Translate.nameFault? ns
 reading_phrase pcColumnFault (cs : List (String × SqlType)) : "名前と型の並び{cs}を、出力の列として断る理由（断らなければ値なし）"
   note "名前の決まりに反する列と、BigQuery のテーブルに保存できない型の列を断る。" := Translate.columnFault? cs
 reading_noun pcScript : "変換するスクリプト"

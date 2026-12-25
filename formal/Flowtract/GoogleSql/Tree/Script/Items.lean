@@ -3,6 +3,7 @@ import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Script.Loops
 import Flowtract.GoogleSql.Tree.Script.Dynamic
 import Flowtract.GoogleSql.Core.Contract
+import Flowtract.Schema
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Items — the statements of a script, one by one
@@ -433,7 +434,7 @@ def isStar (e : Msg) : Bool :=
 /-- The names in the result are put between backticks.
 
 意味: SQL の逆引用符の中にそのまま書ける、空でない名前であること。 -/
-def quotable (n : String) : Bool := n != "" && n.toList.all fun c => c.isAlphanum || c == '_'
+def quotable (n : String) : Bool := Schema.columnName n
 
 /-- 意味: SELECT の列 1 つの、名前と、配列の要素の何番目の項目か。`own` は項目の名前、`table` は UNNEST の別名、`structured` は要素が STRUCT であること。 -/
 def pickedColumn (own : List String) (table : Option String) (structured : Bool) (c : Msg) : Option (String × Nat) := do

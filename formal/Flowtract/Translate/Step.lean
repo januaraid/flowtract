@@ -170,13 +170,14 @@ def prepared (sha : ByteArray → String) (ds : Descriptors) (responses : List R
 
 /-! ## The names of the output columns -/
 
-/-- 意味: 出力の列の名前を断る理由。名前が無いか解析器が付けた名前、英数字と `_` 以外を含む名前、BigQuery が表で予約している名前、
+/-- 意味: 出力の列の名前を断る理由。名前が無いか解析器が付けた名前、BigQuery が列の名前に使わせない文字を含む名前（`Schema.columnName`）、BigQuery が表で予約している名前、
 大文字と小文字だけが違う重複。 -/
 def nameFault? : List String → Option String
   | [] => none
   | n :: ns =>
     if n = "" ∨ n.startsWith "$" then some "an output column has no name of its own"
-    else if !isIdent n then some ("the output column name " ++ n ++ " is not an ASCII letter or _ followed by ASCII letters, digits or _ (a limit of Flowtract: the flexible column names of BigQuery, with other characters, are not supported)")
+    else if !Schema.columnName n then
+      some ("the output column name " ++ n ++ " cannot be the name of a column of a BigQuery table: by the documentation a name has at most 300 characters, each a letter or digit of any language, a space or one of _ - & % = + : ' < > # |")
     else if Schema.reservedPrefixes.any ((fold n).startsWith ·) then
       some ("the output column name " ++ n ++ " begins like a name BigQuery reserves")
     else if ns.any (fold · = fold n) then some ("two output columns are named " ++ n ++ " (letter case ignored)")
