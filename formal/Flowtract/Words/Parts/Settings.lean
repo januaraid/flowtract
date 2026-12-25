@@ -315,7 +315,8 @@ reading_phrase dbtRepeatProblems (what : String) (e : Adapter.Json) :
     "dbt のモデル{e}について、dbt がテーブルを書くジョブとは別にもう一度送るもののための、対応範囲外の理由の一覧（報告に添えるコンパイル結果の説明は{what}）" := Adapter.Dbt.repeatProblems what e
 reading_phrase dbtSwitchedOn (key : String) (c : Adapter.Json) : "{c}に、設定{key}が、空でも偽でもない値で書かれているかどうか" := Adapter.Dbt.switchedOn key c
 reading_phrase dbtDocProblems (e : Adapter.Json) : "dbt の要素{e}の説明のうち、テーブルを作る文に dbt が正しく書けない文字を含むための理由の一覧" := Adapter.Dbt.docProblems e
-reading_phrase dbtLabelProblems (e : Adapter.Json) : "dbt の要素{e}のラベルとタグのうち、値が文字列でないものの理由の一覧" := Adapter.Dbt.labelProblems e
+reading_phrase dbtLabelText (key : Bool) (s : String) : "文字列{s}が、BigQuery がラベルに許すものかどうか（キーかどうかは{key}）" := Adapter.Dbt.labelText key s
+reading_phrase dbtLabelProblems (e : Adapter.Json) : "dbt の要素{e}のラベルとタグのうち、BigQuery が受け付けないものの理由の一覧" := Adapter.Dbt.labelProblems e
 reading_phrase dbtStatementWords (sql : String) : "{sql}の、注釈と文字列の外にある語の一覧" := Adapter.Dbt.statementWords sql
 reading_phrase dbtTrailTrimmed (s : String) : "{s}から、末尾の空白と ASCII の外の文字を除いたもの" := Adapter.Dbt.trailTrimmed s
 reading_phrase dbtLeafOk (s : String) : "{s}が、どの引用符の間にもそのまま書ける名前の部分であるかどうか" := Adapter.Dbt.leafOk s

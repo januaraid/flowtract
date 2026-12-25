@@ -1804,21 +1804,35 @@ def docProblems (e : Json) : List (String × String) :=
     (((e.getStr? "description").toList ++ ((configOf e).getStr? "description").toList).filter fun s => s.toList.any fun c => decide (0xFFFF < c.val)).map fun s =>
       ("the description has a character above U+FFFF (an emoji, a rare character) and persist_docs.relation is on: dbt writes it as an escape that BigQuery refuses, and the statement that creates the table fails; leave the character out, or switch persist_docs.relation off", Json.quote s)
 
+/-- The requirements for labels in the documentation of BigQuery (docs/labels-intro, read 2026-12-26): at most 63 characters; lowercase letters, digits, `_`,
+`-` and international characters; a key is not empty and begins with a lowercase or an international letter. Which characters outside ASCII are no letters
+the page does not say, so all of them are accepted here.
+
+意味: 文字列 `s` が、BigQuery の文書がラベルの値（`key` が真なら、ラベルのキー）に許すものであること。例: `sales_team`、値だけなら `1` と空の文字列も。`Sales Team` は違う。 -/
+def labelText (key : Bool) (s : String) : Bool :=
+  s.length ≤ 63 && s.toList.all (fun c => 127 < c.val || c.isLower || c.isDigit || c == '_' || c == '-') &&
+    (!key || s.toList.head?.any fun c => decide (127 < c.val) || c.isLower)
+
 /-- `OPTIONS(labels = [('key', 'value')])` takes pairs of texts, and so does `tags`. dbt writes another value as Python prints it: a number, `True`,
 `None`, a list. BigQuery refuses such a list. A text is written as Python prints it as well, in the quotation marks that need the fewest escapes; the escapes
-it uses (`\\`, `\'`, `\n`, `\r`, `\t`, `\x`, `\u`, `\U`) mean the same characters in GoogleSQL, so every text arrives as it is. What BigQuery asks of the content of a label
-(length, characters, number) is not looked at: a statement it refuses is a run that does not succeed, which is an outside premise. The `meta` of a
-materialized view is not written.
+it uses (`\\`, `\'`, `\n`, `\r`, `\t`, `\x`, `\u`, `\U`) mean the same characters in GoogleSQL, so every text arrives as it is. The `meta` of a materialized view is not written.
 
-意味: テーブルのラベル（`labels`。`labels_from_meta` があれば `meta` も）とタグ（`resource_tags`）のうち、値が文字列でないもの。dbt はそのまま `OPTIONS` に書くので、
-テーブルを作る文が失敗する。
+意味: テーブルのラベル（`labels`。`labels_from_meta` があれば `meta` も）とタグ（`resource_tags`）のうち、値が文字列でないものと、
+ラベルのうち、キーか値が BigQuery の許さないもの（`labelText`）と、ラベルが 64 個を超えること。dbt はそのまま `OPTIONS` に書くので、テーブルを作る文が失敗する。
 
-例: `labels: {priority: 1}` では、`labels.priority`。`labels: {priority: '1'}` なら、空。 -/
+例: `labels: {priority: 1}` では、`labels.priority`。`labels: {priority: '1'}` なら、空。`labels: {team: 'Sales Team'}` では、`labels.team`。 -/
 def labelProblems (e : Json) : List (String × String) :=
   let of (key : String) := (((configOf e).get? key).getD .null).fields
   let added := if switchedOn "labels_from_meta" (configOf e) && kindOf e != .materializedView then (of "meta").filter fun kv => !(of "labels").any (·.1 == kv.1) else []
-  (((of "labels").map (("labels", ·))) ++ added.map (("meta", ·)) ++ (of "resource_tags").map (("resource_tags", ·))).filterMap fun x =>
-    if (x.2.2.str?).isSome then none else
+  let labels := (of "labels").map (("labels", ·)) ++ added.map (("meta", ·))
+  (if labels.length ≤ 64 then [] else [("more labels on a table than the 64 BigQuery allows (config.labels, config.meta with labels_from_meta)", toString labels.length)]) ++
+  (labels ++ (of "resource_tags").map (("resource_tags", ·))).filterMap fun x =>
+    match x.2.2.str? with
+    | some v =>
+      if x.1 == "resource_tags" || (labelText true x.2.1 && labelText false v) then none else
+        some ("a label of the table that BigQuery does not allow, so that the statement creating the table fails: a key and a value have at most 63 characters, lowercase letters, digits, _ and - or characters outside ASCII, and a key begins with a letter; write it so" ++
+          (if x.1 == "meta" then ", or switch labels_from_meta off" else "") ++ ": config." ++ x.1 ++ "." ++ x.2.1, x.2.2.render)
+    | none =>
       some ("a label or tag of the table whose value is no text: dbt writes it into OPTIONS as it is, and BigQuery refuses the statement; write the value in quotation marks" ++
         (if x.1 == "meta" then ", or switch labels_from_meta off" else "") ++ ": config." ++ x.1 ++ "." ++ x.2.1, x.2.2.render)
 

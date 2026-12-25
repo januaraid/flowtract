@@ -43,7 +43,7 @@ dbt が 2 度送るもののために、次のものは断る（4）。
 - 契約を強制するモデルの、`_dbt_max_partition` を使うクエリ。列を比べる問い合わせには、この変数の宣言が無いので、実行が失敗する。代わりの書き方: `{{ this }}` から最大値を求めるサブクエリ。
 - 最新の版のモデルの、テーブルを読むか変える文を持つ `sql_header`（一時的な関数だけならよい）と、`enable_change_history: true`。dbt は、版の付かない名前のビューにも同じ設定を使う。`latest_version_pointer` の `enabled` を `false` にすれば、ビューは書かれない。
 
-dbt が `OPTIONS` に正しく書けないものも断る。`persist_docs` の `relation` が真のときの、テーブルの説明の中の U+FFFF より後ろの文字（絵文字、一部の漢字）と、文字列でないラベルとタグの値（`labels`、`resource_tags`。`labels_from_meta` では、`meta` の値も。`priority: 1` は `priority: '1'` と書く）、整数でない `hours_to_expiration` である。ラベルの長さや使える文字は調べない。BigQuery が拒めば、実行が失敗する。
+dbt が `OPTIONS` に正しく書けないものも断る。`persist_docs` の `relation` が真のときの、テーブルの説明の中の U+FFFF より後ろの文字（絵文字、一部の漢字）と、文字列でないラベルとタグの値（`labels`、`resource_tags`。`labels_from_meta` では、`meta` の値も。`priority: 1` は `priority: '1'` と書く）、整数でない `hours_to_expiration` である。BigQuery が許さないラベルも断る。キーと値は 63 文字まで、ASCII では小文字、数字、`_`、`-` だけ、キーは文字で始まり、1 つのテーブルに 64 個までである。`labels_from_meta` では、`meta` の `Sales Team` のような値がこれに当たる。
 
 ## コンパイル結果に反映済みのもの
 
