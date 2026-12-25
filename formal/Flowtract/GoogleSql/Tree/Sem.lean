@@ -282,8 +282,17 @@ def lazyNames : List String :=
 def withoutNulls (nulls : String) (rows : List (List Value)) : List (List Value) :=
   if nulls = "IGNORE_NULLS" then rows.filter fun r => (r.headD none).isSome else rows
 
-/-- 意味: `DISTINCT` なら、同じ引数の行を 1 つずつにする。最初に出てきたものを残す。 -/
-def once (distinct : Bool) (rows : List (List Value)) : List (List Value) := if distinct then rows.eraseDups else rows
+/-- 意味: `DISTINCT` なら、等しい引数の行を 1 つずつにする。最初に出てきたものを残す。FLOAT64 では、NaN どうし、`0` と `-0` が等しい。INTERVAL は、
+長さが同じなら等しい（`Core.Value.standard`）。 -/
+def once (distinct : Bool) (rows : List (List Value)) : List (List Value) := if distinct then Core.distinctRows rows else rows
+
+/-- **How a call treats NULL.** "A `NULL` string isn't counted", "a `NULL` array isn't counted" (aggregate-function-calls, `LIMIT`): for the
+functions that skip NULL and take a LIMIT, STRING_AGG and ARRAY_CONCAT_AGG, the limit is taken of the values that are not NULL.
+ARRAY_AGG keeps NULL and counts it.
+
+意味: 呼び出しでの NULL の扱い。`LIMIT` の付いた STRING_AGG と ARRAY_CONCAT_AGG は、`IGNORE NULLS` と同じに、NULL を先に除く。ほかは、書かれたとおり。 -/
+def nullsRead (f : Fn) (nulls : String) (limit : Option Expr) : String :=
+  if limit.isSome ∧ (f.name = "GoogleSQL:string_agg" ∨ f.name = "GoogleSQL:array_concat_agg") then "IGNORE_NULLS" else nulls
 
 /-- The rows an aggregate function reads in a window, in any order, after IGNORE NULLS and DISTINCT. -/
 def ReadBy (distinct : Bool) (nulls : String) (rows used : List (List Value)) : Prop :=
@@ -294,9 +303,10 @@ def KeysBefore : List OrderItem → List Value → List Value → Prop
   | i :: is, a :: as, b :: bs => i.before a b = true ∨ (i.before a b = false ∧ i.before b a = false ∧ KeysBefore is as bs)
   | _, _, _ => False
 
-/-- 意味: 位置 `k` の値が NULL でなく、行の並び `rows` の中で最大（`MAX`）または最小（`MIN`）であること。 -/
+/-- 意味: 位置 `k` の値が NULL でなく、行の並び `rows` の中の値の `MAX`（または `MIN`）と、SQL の `=` で等しいこと。値の中に NaN があれば、`MAX` も `MIN` も NaN で、
+それと等しい値は無い。 -/
 def Extreme (kind : String) (k : Nat) (rows : List (List Value)) (r : List Value) : Prop :=
-  ∃ x, r[k]? = some (some x) ∧ ∀ r' ∈ rows, ∀ y, r'[k]? = some (some y) →
+  ∃ x, r[k]? = some (some x) ∧ ∀ r' ∈ rows, ∀ y, r'[k]? = some (some y) → Core.Value.isNaN (some y) = false ∧
     if kind = "MAX" then Core.Value.le (some y) (some x) = true else Core.Value.le (some x) (some y) = true
 
 open Classical in
@@ -330,7 +340,8 @@ def CountOf : Option Expr → Option Nat → Prop
 order keys.
 
 意味: グループの行の値の並び `rows` から、集約関数 `f` が読む引数の並び `used`。行を、`ORDER BY` のキーの順（同順位は任意の順、キーが無ければ任意の
-順）に並べ、`HAVING MAX`・`HAVING MIN` に合う行を選び、引数の列だけを取り出し、`IGNORE NULLS`、`DISTINCT`、`LIMIT` の順に減らす。
+順）に並べ、`HAVING MAX`・`HAVING MIN` に合う行を選び、引数の列だけを取り出し、`IGNORE NULLS`、`DISTINCT`、`LIMIT` の順に減らす。NULL を読み飛ばす関数の
+`LIMIT` は、NULL を数えない（`nullsRead`）。
 `RESPECT NULLS` は、それが既定である ARRAY_AGG にだけ、ここでの意味がある。 -/
 def ReadRows (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having : Option String) (order : List OrderItem)
     (limit : Option Expr) (rows used : List (List Value)) : Prop :=
@@ -339,20 +350,25 @@ def ReadRows (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having :
   ∃ rows' n, CountOf limit n ∧ (nulls = "RESPECT_NULLS" → f.name = "GoogleSQL:array_agg") ∧
     (∀ kind, having = some kind → kind = "MAX" ∨ kind = "MIN") ∧
     rows'.Perm rows ∧ (rows'.Pairwise fun a b => ¬ KeysBefore order (keys b) (keys a)) ∧
-    let l := once distinct (withoutNulls nulls ((chosenRows having k rows').map (·.take k)))
+    let l := once distinct (withoutNulls (nullsRead f nulls limit) ((chosenRows having k rows').map (·.take k)))
     used = match n with
       | none => l
       | some n => l.take n
 
 /-! ### Window frames -/
 
-/-- 意味: 範囲の端に書かれた数。ROWS では 0 以上の INT64 の定数で、行の数。RANGE では、ただ 1 つの `ORDER BY` のキーと同じ型の、0 以上の数の定数。
-ほかの書き方では「なし」。 -/
+/-- For FLOAT64 a distance of 2⁹⁷⁰ or more, infinity among them, is left out: only there can a finite key and the distance give an infinite
+sum, and the documentation does not say which rows are in the frame then.
+
+意味: 範囲の端に書かれた数。ROWS では 0 以上の INT64 の定数で、行の数。RANGE では、ただ 1 つの `ORDER BY` のキーと同じ型の、0 以上の数の定数。
+FLOAT64 の数は、64 ビットの表現で書き、2⁹⁷⁰ より小さいものに限る。ほかの書き方では「なし」。 -/
 def offsetOf (range : Bool) (is : List OrderItem) : Expr → Option Nat
   | .lit _ l _ _ => match l.value? with
     | some (some (.int n)) => if 0 ≤ n ∧ (range = false ∨ keyType = some .int64) then some n.toNat else none
     | some (some (.numeric n)) => if 0 ≤ n ∧ range = true ∧ keyType = some .numeric then some n.toNat else none
     | some (some (.bignumeric n)) => if 0 ≤ n ∧ range = true ∧ keyType = some .bignumeric then some n.toNat else none
+    | some (some (.float x)) =>
+      if (0 ≤ Core.floatKey x ∧ Core.floatKey x < 0x7C90000000000000) ∧ range = true ∧ keyType = some .float64 then some (Core.floatKey x).toNat else none
     | _ => none
   | _ => none
 where

@@ -355,7 +355,7 @@ def AggFn.type? (D : Decls) (ts : List SqlType) : AggFn → Option SqlType
     | [_] => some .int64
     | _ => none
   | .countDistinct => match ts with
-    | [t] => if t.groupable then some .int64 else none
+    | [t] => if t.comparable then some .int64 else none
     | _ => none
   | .sum => if ts = [.int64] then some .int64 else none
   | .min | .max => match ts with

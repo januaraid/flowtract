@@ -313,7 +313,7 @@ def countOf : Expr → V Nat
   | .lit _ (.int k) _ _ => if 0 ≤ k then .ok k.toNat else refuse (.value "ResolvedLimitOffsetScan" "limit" "a negative number" "a constant")
   | _ => refuse (.value "ResolvedLimitOffsetScan" "limit" "an expression" "a constant")
 
-/-- Whether the call leaves out NULLs. RESPECT NULLS is what ARRAY_AGG does without it. -/
+/-- Whether the call leaves out NULLs as written. RESPECT NULLS is what ARRAY_AGG does without it. -/
 def ignoreOf (f : Fn) (nulls : String) : V Bool :=
   if defaultNulls nulls ∨ (nulls = "RESPECT_NULLS" ∧ f.name = "GoogleSQL:array_agg") then .ok false
   else if nulls = "IGNORE_NULLS" then .ok true
@@ -330,10 +330,11 @@ def limitOf : Option Expr → V (Option Nat)
   | some e => do .ok (some (← countOf e))
 
 /-- 意味: 集約関数に付く指定を、中核の指定で書く。`width` は、行ごとに計算する式の数（関数の引数、`HAVING` の式、`ORDER BY` のキー）。`DISTINCT` の
-ほかに指定が無ければ「なし」。 -/
+ほかに指定が無ければ「なし」。NULL を読み飛ばす関数の `LIMIT` は、NULL を除いてから数える（`nullsRead`）。 -/
 def aggMods (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having : Option String) (order : List OrderItem) (limit : Option Expr) :
     V (Option Core.AggMods) := do
-  let ignore ← ignoreOf f nulls
+  let _ ← ignoreOf f nulls
+  let ignore := decide (nullsRead f nulls limit = "IGNORE_NULLS")
   let max ← havingOf having
   let dirs ← order.mapM dirOf
   let n ← limitOf limit
@@ -365,7 +366,7 @@ def frameConv (is : List OrderItem) : Option (String × Bound × Bound) → V (O
   | some fr => match windowFrame is fr with
     | some g => .ok (some g)
     | none => refuse (.value "ResolvedWindowFrame" "frame" (fr.1 ++ " " ++ kind fr.2.1 ++ " .. " ++ kind fr.2.2)
-        "ROWS and RANGE between UNBOUNDED, CURRENT ROW and a constant that is not negative, in RANGE of the type of the one ORDER BY key (INT64, NUMERIC, BIGNUMERIC)")
+        "ROWS and RANGE between UNBOUNDED, CURRENT ROW and a constant that is not negative, in RANGE of the type of the one ORDER BY key (INT64, NUMERIC, BIGNUMERIC, or FLOAT64 below 2^970)")
 where
   kind : Bound → String | .mk k _ => k
 

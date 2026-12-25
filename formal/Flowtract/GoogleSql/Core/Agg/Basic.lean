@@ -9,8 +9,9 @@ What the aggregate functions are built from: the first column of the argument ro
 
 namespace Flowtract.GoogleSql.Core
 
-/-- Types whose values GROUP BY, DISTINCT, MIN, MAX and COUNT(DISTINCT) compare, and in which equal values are the same.
-FLOAT64 is left out: `0` and `-0` are equal there and NaN is equal to itself. So is INTERVAL: 1 month equals 30 days. -/
+/-- Types whose values GROUP BY, SELECT DISTINCT, PARTITION BY, MIN and MAX compare, and in which equal values are the same.
+FLOAT64 is left out: `0` and `-0` are equal there and NaN is equal to itself. So is INTERVAL: 1 month equals 30 days. DISTINCT
+inside an aggregate function has these two too (`distinctRows`). -/
 def SqlType.groupable : SqlType → Bool
   | .bool | .int64 | .string | .date | .timestamp | .numeric | .bignumeric | .bytes | .time | .datetime | .range _ => true
   | _ => false
