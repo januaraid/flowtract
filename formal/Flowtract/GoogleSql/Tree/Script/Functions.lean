@@ -231,10 +231,9 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
     cases h2
     obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
     obtain ⟨os, -, h6⟩ := bind_ok.1 h4
-    obtain ⟨bs, -, h6⟩ := bind_ok.1 h6
     dsimp only at h6
     have e : y.2 = z.2 := by
-      cases h7 : s.rewritten z.2 os.2 os.1 bs.flatten with
+      cases h7 : s.rewritten z.2 os.2 os.1 z.1 with
       | false => rw [h7] at h6; cases h6
       | true =>
         rw [h7] at h6
