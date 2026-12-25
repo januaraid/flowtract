@@ -277,9 +277,9 @@ External obligations (not established by Lean):
     were also compared with the statements of one run; those of the strategy `timestamp`, of a list of keys and of
     `hard_deletes: new_record` were read in the macros only. That the existing table has the columns of the creation, the place of the
     snapshot in the order of a run, and that no macro replaces the standard ones are listed as warnings (`Dbt.snapshotFacts`). Whether
-    two NULLs are equal in the comparisons is a project flag that is not recorded: both are permitted runs. Of the MD5 in the
-    identifier of a record only determinism is used: that different texts have different values is neither assumed nor stated as a
-    premise, so a goal also speaks about values that collide;
+    two NULLs are equal in the comparisons is a project flag that is not recorded: both are permitted runs. The identifier
+    of a record is the MD5 as RFC 1321 defines it. That no two texts collide is false and never assumed: an author who needs that the
+    identifiers of the records of a table differ states it as an assumption about that table (`Hash.NoCollision`);
   - **dbt macros that replace the built-in ones** (owner decision 2026-12-13, seventh
     directive). The compiled code is the SELECT only; the statements that create and
     update a table come from the materialization and strategy macros, and the mapping of

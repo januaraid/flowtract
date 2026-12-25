@@ -1,6 +1,6 @@
 import Flowtract.GoogleSql.Tree.Names.Op
 
-/-! # Flowtract.GoogleSql.Tree.Names.Text — the names of the functions of `Core.Lib.Text` and `Core.Builtin.Text`
+/-! # Flowtract.GoogleSql.Tree.Names.Text — the names of the functions of `Core.Lib.Text`, `Core.Lib.Hash` and `Core.Builtin.Text`
 
 `NOT LIKE` has no name of its own: the analyzer writes it as `NOT` of `$like`. SUBSTRING, OCTET_LENGTH, CHARACTER_LENGTH and
 REGEXP_SUBSTR are other ways to write functions of the table. The numbers of `NORMALIZE` are those of `googlesql.functions.NormalizeMode`.
@@ -53,11 +53,11 @@ def textOps : List ((String × List Int) × Op) :=
    (("GoogleSQL:from_base64", []), .fn (.builtin (.text .fromBase64))),
    (("GoogleSQL:from_base32", []), .fn (.builtin (.text .fromBase32))),
    (("GoogleSQL:format", []), .fn (.builtin (.text .format))),
-   (("GoogleSQL:md5", []), .fn (.builtin (.text .md5))),
-   (("GoogleSQL:sha1", []), .fn (.builtin (.text .sha1))),
-   (("GoogleSQL:sha256", []), .fn (.builtin (.text .sha256))),
-   (("GoogleSQL:sha512", []), .fn (.builtin (.text .sha512))),
-   (("GoogleSQL:farm_fingerprint", []), .fn (.builtin (.text .farmFingerprint))),
+   (("GoogleSQL:md5", []), .fn (.lib (.hash .md5))),
+   (("GoogleSQL:sha1", []), .fn (.lib (.hash .sha1))),
+   (("GoogleSQL:sha256", []), .fn (.lib (.hash .sha256))),
+   (("GoogleSQL:sha512", []), .fn (.lib (.hash .sha512))),
+   (("GoogleSQL:farm_fingerprint", []), .fn (.lib (.hash .farmFingerprint))),
    (("GoogleSQL:$like_any_array", []), .fn (.builtin (.text .likeAnyArray))),
    (("GoogleSQL:$like_all_array", []), .fn (.builtin (.text .likeAllArray))),
    (("GoogleSQL:$not_like_any_array", []), .fn (.builtin (.text .notLikeAnyArray))),

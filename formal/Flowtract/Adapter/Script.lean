@@ -664,11 +664,10 @@ def snapshotEquals (nullsMatch : Option Bool) (a b : String) : String :=
   | some false => "(" ++ a ++ " = " ++ b ++ ")"
   | none => "if(" ++ nullsFlag ++ ", " ++ a ++ " is not distinct from " ++ b ++ ", " ++ a ++ " = " ++ b ++ ")"
 
-/-- The identifier of a record: the MD5 of the texts of its arguments. Nothing is assumed of MD5 but that equal texts have
-equal values; two records may have the same identifier.
+/-- The identifier of a record: the MD5 of the texts of its arguments. Nothing says that two records have different
+identifiers.
 
-意味: 記録の識別子の式。引数を文字列に変え、`|` でつないだものの MD5。形式モデルが MD5 について使うのは、同じ文字列には同じ値が決まる
-ことだけである。違う文字列の値が違うとは仮定しない。 -/
+意味: 記録の識別子の式。引数を文字列に変え、`|` でつないだものの MD5。違う記録の識別子が同じことはありうる。 -/
 def snapshotHash (args : List String) : String :=
   "to_hex(md5(concat(" ++ ", '|',".intercalate (args.map fun a => "coalesce(cast(" ++ a ++ " as string), '')") ++ ")))"
 

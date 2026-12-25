@@ -4,7 +4,7 @@ import Flowtract.GoogleSql.Core.Lib
 # Flowtract.GoogleSql.Core.Builtin — functions of which only some facts are known
 
 For many functions of GoogleSQL a complete meaning is not written here: `UPPER` needs the tables of Unicode,
-`REGEXP_CONTAINS` the matching of RE2, `FARM_FINGERPRINT` its hash. They are used all the same. What Flowtract knows about
+and `REGEXP_CONTAINS` the matching of RE2. They are used all the same. What Flowtract knows about
 such a function is an `Entry`:
 
 * its types;
@@ -62,7 +62,7 @@ theorem SqlType.someValue_hasType (t : SqlType) : t.someValue.HasType t := by
 * `fact` — 引数と、NULL でない結果との間に、いつも成り立つこと。
 * `sample` — `fact` に合う結果の 1 つ。述べたことに無理が無いことを示すためだけに使う。
 
-例: `MD5` は、引数が NULL でなければ失敗せず、16 バイトの値を返す。 -/
+例: `UPPER` は、引数が NULL でなければ失敗せず、STRING には STRING の値を返す。 -/
 structure Entry where
   text : String
   sig : List SqlType → Option SqlType
