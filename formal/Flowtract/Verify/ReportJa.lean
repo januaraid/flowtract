@@ -623,8 +623,8 @@ def contractTemplates : List Template :=
 /-- 意味: 行も列も変えないので変換しなかった文（権限や説明を変える文）が成功するという前提の文（`GoogleSql.Tree.Scope.passOver`）。入る名前は、文の種類と、
 対象。`en`、`ja` は、その文が変えるもの。 -/
 def passedOverTemplate (en ja : String) : Template where
-  en := ["", " on ", " " ++ en ++ ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, and the object exists unless the statement says IF EXISTS."]
-  ja := ["", " の文（対象は ", "）が変えるのは、" ++ ja ++ "だけであり、行と列ではない。この文が成功すること（権限があり、IF EXISTS と書いていなければ対象が在ること）を、外部で確認する。"]
+  en := ["", " on ", " " ++ en ++ ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."]
+  ja := ["", " の文（対象は ", "）が変えるのは、" ++ ja ++ "だけであり、行と列ではない。この文が成功すること（権限があり、IF EXISTS と書いていなければ対象が在り、ラベルや利用者の名前などの値を BigQuery が受け付けること）を、外部で確認する。"]
 
 /-- 意味: スクリプトが作るテーブルが、パーティションの絞り込みを要求するときの前提の文。入る名前は、テーブル。 -/
 def filterTemplate : Template where

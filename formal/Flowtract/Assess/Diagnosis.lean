@@ -540,6 +540,7 @@ def ofUnknown (part : Part) (path : List String) : Obstacle :=
 def ofAnswerStop (part : Part) : Stop → List Obstacle
   | .stopped (.unsupported (.artifact l)) m =>
     if l.any fun x => x.2.1 == Translate.nestingFeature then [⟨.matter .nesting, some part, .analysis, m⟩]
+    else if l.any fun x => x.2.1 == Translate.unprintableFeature then [⟨.matter .typeOperation, some part, .analysis, m⟩]
     else if l.any fun x => Translate.refusedColumns x.2.2 then [⟨.matter .externalTableColumns, some part, .analysis, m⟩]
     else ⟨.matter .rejected, some part, .analysis, m⟩ ::
       ((match notFound? m with
@@ -838,7 +839,7 @@ def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (P
     match stop with
     | .stopped (.unsupported (.artifact l)) _ =>
       if l.any fun x => (Feature.after? "a function or a model" x.2.1).isSome || (Feature.after? "a table given to" x.2.1).isSome ||
-          (Feature.after? "statement rejected" x.2.1).isSome || x.2.1 == Translate.nestingFeature
+          (Feature.after? "statement rejected" x.2.1).isSome || x.2.1 == Translate.nestingFeature || x.2.1 == Translate.unprintableFeature
       then ofAnswerStop .statements stop
       else l.map fun x => ⟨.matter .surroundingSql, some .statements, .conversion, x.2.2⟩
     | _ => [ofStop (some .statements) stop]

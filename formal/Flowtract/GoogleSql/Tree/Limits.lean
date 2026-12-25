@@ -214,7 +214,7 @@ def Stage.unprotected (D : Decls) (s : Stage) : Bool := s.anyScan D (·.unprotec
 hint for the author of a proof and decides nothing: which calls can fail is what the goal says (`Core.BuiltinFn.entry`).
 
 意味: データによっては BigQuery の上限を超えて失敗する呼び出しの種類。
-* `jsonText` — STRING に書いた JSON を読む。入れ子が 1,000 段を超える文字列では失敗しうる。
+* `jsonText` — STRING に書いた JSON を読む。そうする関数の名前は、`met` に手で並べたものである。入れ子が 1,000 段を超える文字列では失敗しうる。
 * `jsonValue` — JSON の値を作る。入れ子が 500 段を超えれば失敗する。
 * `pattern` — 定数でないパターンの LIKE。1,000 文字を超えるパターンでは失敗しうる。 -/
 inductive DataLimit where
