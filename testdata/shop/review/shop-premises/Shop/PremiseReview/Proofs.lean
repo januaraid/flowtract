@@ -35,7 +35,7 @@ theorem noZero_sat : satShown Shop.PremiseReview.Goals.model [] [noZeroAmountOrd
   · obtain rfl := List.mem_singleton.1 ht
     exact ⟨_, rfl, by decide⟩
   · obtain rfl := List.mem_singleton.1 ha
-    exact ⟨by simp [noZeroAmountOrders], _, rfl, by decide⟩
+    exact fun _ => ⟨_, rfl, by decide⟩
 
 theorem nil_sat : satShown Shop.PremiseReview.Goals.model [] [] .filled := Shop.premises_sat
 
