@@ -736,10 +736,11 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Core.Entry`, `GoogleSql.Core.BuiltinFn`; aggregates: `GoogleSql.Core.Agg.Open`): the types; for some arguments the value or the error; whether NULL gives NULL
   (`strict`); that it never fails (`total`), or for which arguments it can (`fails`); whether the result can be NULL (`nonNull`); a property of the
   result (`fact`). Of a function that is no aggregate also: the same argument values give the same value within one node, and in every node of a run and
-  at the later reading of a view target if the result rests on the arguments alone. Which functions do is written down per function (`GoogleSql.Core.BuiltinFn.lasting`)
-  and trusted; it includes that the version of Unicode and of the libraries behind a function does not change between the nodes. It is not taken of `SESSION_USER`,
-  `NET.PUBLIC_SUFFIX`, `NET.REG_DOMAIN`, `ZSTD_COMPRESS`, of functions with a named time zone, of encryption with a key in Cloud KMS, and of `CAST(text AS DATE, DATETIME or TIMESTAMP FORMAT …)` unless it certainly takes
-  no year or month from the current time (`GoogleSql.Core.CastFormat.lasting`): these may differ from node to node (`GoogleSql.Core.RunWorld.own`). An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
+  at the later reading of a view target if the result rests on the arguments alone. What else a result rests on is written down per function and
+  arguments, from the closed list `GoogleSql.Core.Rest`: the moment of the run, the default time zone, the rules of a named time zone, the user, a key in Cloud KMS, the version of the
+  engine, or unknown, which stands where nothing was written (`GoogleSql.Core.BuiltinFn.restsOn`). **That these lists are complete is trusted.** Only the default time zone is the same in every
+  node, by an outside premise; a result that rests on anything else may differ from node to node (`GoogleSql.Core.BuiltinFn.lasting_iff`, `GoogleSql.Core.RunWorld.own`). It is taken
+  that the version of Unicode does not change between the nodes. An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
   A goal speaks about every function with these facts (`GoogleSql.Core.Fns`), and there is one (`GoogleSql.Core.Fns.plain`), so no goal is
   true for want of one. **Trusted, and never proved: that the function of BigQuery has each of these facts.** They were read in the
   official documentation. A proof can rest on any of them, also the proof of normal execution (`total`, `fails`). Every translation and every report says so

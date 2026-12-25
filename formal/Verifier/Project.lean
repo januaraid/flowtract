@@ -386,6 +386,7 @@ def typedKind (what : String) (e : Expr) : Except String GoogleSql.Core.TypedKin
   match ctorApp e with
   | some (``GoogleSql.Core.TypedKind.castTo, #[t]) => (valueType what t).map .castTo
   | some (``GoogleSql.Core.TypedKind.castNested, #[t]) => (valueType what t).map .castNested
+  | some (``GoogleSql.Core.TypedKind.castInner, #[t]) => (valueType what t).map .castInner
   | some (``GoogleSql.Core.TypedKind.groups, #[t]) => (valueType what t).map .groups
   | some (c, #[]) => match kinds.find? (fun x => (toExpr x).constName? == some c) with
     | some x => .ok x

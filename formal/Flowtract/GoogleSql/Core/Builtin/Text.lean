@@ -428,36 +428,36 @@ def likeArray (text : String) : Entry :=
 
 意味: 関数それぞれの、SQL での名前、引数と結果の型、値のほかに分かっていること。 -/
 def base : TextFact → Entry
-  | .upper => { Entry.ofForms "UPPER" [[.string], [.bytes]] same with total := true }
-  | .lower => { Entry.ofForms "LOWER" [[.string], [.bytes]] same with total := true }
-  | .initcap => { Entry.ofForms "INITCAP" [[.string], [.string, .string]] fun _ => .string with total := true }
-  | .normalize f => { Entry.ofForms (name "NORMALIZE" f) [[.string]] fun _ => .string with total := true }
-  | .normalizeAndCasefold f => { Entry.ofForms (name "NORMALIZE_AND_CASEFOLD" f) [[.string]] fun _ => .string with total := true }
-  | .soundex => { Entry.ofForms "SOUNDEX" [[.string]] fun _ => .string with total := true }
-  | .ascii => { Entry.ofForms "ASCII" [[.string], [.bytes]] fun _ => .int64 with fails := fun vs => (asciiValue vs).isNone }
-  | .chr => { Entry.ofForms "CHR" [[.int64]] fun _ => .string with fails := chrFails }
+  | .upper => { Entry.ofForms "UPPER" [[.string], [.bytes]] same with strict := true, nonNull := true, total := true }
+  | .lower => { Entry.ofForms "LOWER" [[.string], [.bytes]] same with strict := true, nonNull := true, total := true }
+  | .initcap => { Entry.ofForms "INITCAP" [[.string], [.string, .string]] fun _ => .string with strict := true, nonNull := true, total := true }
+  | .normalize f => { Entry.ofForms (name "NORMALIZE" f) [[.string]] fun _ => .string with strict := true, nonNull := true, total := true }
+  | .normalizeAndCasefold f => { Entry.ofForms (name "NORMALIZE_AND_CASEFOLD" f) [[.string]] fun _ => .string with strict := true, nonNull := true, total := true }
+  | .soundex => { Entry.ofForms "SOUNDEX" [[.string]] fun _ => .string with strict := true, nonNull := true, total := true }
+  | .ascii => { Entry.ofForms "ASCII" [[.string], [.bytes]] fun _ => .int64 with strict := true, nonNull := true, fails := fun vs => (asciiValue vs).isNone }
+  | .chr => { Entry.ofForms "CHR" [[.int64]] fun _ => .string with strict := true, nonNull := true, fails := chrFails }
   | .codePointsToString => { Entry.ofForms "CODE_POINTS_TO_STRING" [[.array .int64]] fun _ => .string with
-      nonNull := false, fails := codePointsToStringFails }
+      strict := true, nonNull := false, fails := codePointsToStringFails }
   | .instr => { Entry.ofForms "INSTR" ([.string, .bytes].flatMap fun t => [[t, t], [t, t, .int64], [t, t, .int64, .int64]]) fun _ => .int64 with
-      fails := instrFails, fact := isPosition }
+      strict := true, nonNull := true, fails := instrFails, fact := isPosition }
   | .safeConvertBytesToString => { Entry.ofForms "SAFE_CONVERT_BYTES_TO_STRING" [[.bytes]] fun _ => .string with
-      total := true, fact := safeConvertFact, sample := fun _ => .str "\uFFFD" }
-  | .fromBase64 => Entry.ofForms "FROM_BASE64" [[.string]] fun _ => .bytes
-  | .fromBase32 => Entry.ofForms "FROM_BASE32" [[.string]] fun _ => .bytes
-  | .format => { text := "FORMAT", sig := formatSig, forms := formatForms, ret := fun _ => .string, strict := false, fails := formatFails }
+      strict := true, nonNull := true, total := true, fact := safeConvertFact, sample := fun _ => .str "\uFFFD" }
+  | .fromBase64 => { Entry.ofForms "FROM_BASE64" [[.string]] fun _ => .bytes with strict := true, nonNull := true, fails := Entry.outside (decodeValue Txt.fromBase64) }
+  | .fromBase32 => { Entry.ofForms "FROM_BASE32" [[.string]] fun _ => .bytes with strict := true, nonNull := true, fails := Entry.outside (decodeValue Txt.fromBase32) }
+  | .format => { text := "FORMAT", sig := formatSig, forms := formatForms, ret := fun _ => .string, strict := false, nonNull := true, fails := formatFails }
   | .likeAnyArray => likeArray "LIKE ANY UNNEST"
   | .likeAllArray => likeArray "LIKE ALL UNNEST"
   | .notLikeAnyArray => likeArray "NOT LIKE ANY UNNEST"
   | .notLikeAllArray => likeArray "NOT LIKE ALL UNNEST"
-  | .regexpContains => { Entry.ofForms "REGEXP_CONTAINS" [[.string, .string], [.bytes, .bytes]] fun _ => .bool with fails := regexpFails }
+  | .regexpContains => { Entry.ofForms "REGEXP_CONTAINS" [[.string, .string], [.bytes, .bytes]] fun _ => .bool with strict := true, nonNull := true, fails := regexpFails }
   | .regexpExtract => { Entry.ofForms "REGEXP_EXTRACT" ([.string, .bytes].flatMap fun t => [[t, t], [t, t, .int64], [t, t, .int64, .int64]]) same with
-      nonNull := false, fails := regexpExtractFails, fact := isPartOfFirst }
+      strict := true, nonNull := false, fails := regexpExtractFails, fact := isPartOfFirst }
   | .regexpExtractAll => { Entry.ofForms "REGEXP_EXTRACT_ALL" [[.string, .string], [.bytes, .bytes]] fun b => .array (same b) with
-      fails := regexpExtractAllFails, fact := arePartsOfFirst }
+      strict := true, nonNull := true, fails := regexpExtractAllFails, fact := arePartsOfFirst }
   | .regexpInstr => { Entry.ofForms "REGEXP_INSTR" ([.string, .bytes].flatMap fun t =>
         [[t, t], [t, t, .int64], [t, t, .int64, .int64], [t, t, .int64, .int64, .int64]]) fun _ => .int64 with
-      fails := regexpInstrFails, fact := isPosition }
-  | .regexpReplace => { Entry.ofForms "REGEXP_REPLACE" [[.string, .string, .string], [.bytes, .bytes, .bytes]] same with fails := regexpReplaceFails }
+      strict := true, nonNull := true, fails := regexpInstrFails, fact := isPosition }
+  | .regexpReplace => { Entry.ofForms "REGEXP_REPLACE" [[.string, .string, .string], [.bytes, .bytes, .bytes]] same with strict := true, nonNull := true, fails := regexpReplaceFails }
 where
   name (s : String) : NormalForm → String
     | .nfc => s
@@ -532,9 +532,10 @@ theorem entry_ok (f : TextFact) : f.entry.Ok := by
       unfold formatSig at h; split at h
       · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at h; exact h.2
       · cases h
-    known := fun _ _ h => of_decide_eq_true (Option.filter_eq_some_iff.1 h).2
-    knownError := fun h => (of_decide_eq_true (Option.filter_eq_some_iff.1 h).2 : Entry.Allows _ _ _).2.2.2
-    sample := fun _ _ _ => ⟨trivial, rfl⟩ }
+    known := fun _ _ h => (Entry.keeps_iff (Option.filter_eq_some_iff.1 h).2).1
+    knownError := fun h => (Entry.keeps_iff (Option.filter_eq_some_iff.1 h).2).1.error
+    settled := fun h => (Entry.keeps_iff (Option.filter_eq_some_iff.1 h).2).2 _ rfl
+    sample := fun _ _ _ _ => ⟨trivial, rfl⟩ }
   case regexpExtract => exact Entry.valued_ok same rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType _, isPartOfFirst_empty vs⟩
   case instr | regexpInstr =>
     exact Entry.valued_ok (fun _ => .int64) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .int64, isPosition_zero vs⟩
@@ -565,7 +566,10 @@ end TextFact
 
 instance : Partly TextFact where
   entry := TextFact.entry
-  lasting _ _ := true
+  -- the letters are those of the Unicode Character Database, the patterns those of RE2; only `FORMAT` can write an approximate value
+  rests
+    | .format => .when (Datum.anyHolds (·.isFloat)) [.engine] ++ .when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]
+    | _ => []
   code
     | .normalize f => [100, f.ctorIdx]
     | .normalizeAndCasefold f => [101, f.ctorIdx]

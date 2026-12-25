@@ -548,7 +548,11 @@ end NumberFact
 
 instance : Partly NumberFact where
   entry f := f.spec.entry
-  lasting _ _ := true
+  -- "Floating point values are approximations" (page "Data types"); for CBRT(27) it shows 3.0000000000000004 where BigQuery was seen to give 3.0
+  rests
+    | .greatest | .least | .ieeeDivide => []
+    | .round | .roundMode _ | .trunc => .when (Datum.anyHolds (·.isFloat)) [.engine]
+    | _ => .always [.engine]
   code
     | .roundMode e => [3, e.toNat]
     | f => [f.ctorIdx]

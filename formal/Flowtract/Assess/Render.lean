@@ -83,7 +83,7 @@ def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
     ("generatedPremises", .arr <| (r.premises.map fun p =>
       .obj [("kind", .str (Translate.sizeName p.1)), ("nodes", strs p.2)]) ++
       if r.clock.isEmpty then [] else [.obj [("kind", .str "currentTime"), ("nodes", strs r.clock)]]),
-    ("notProtectedByCondition", strs r.unprotected), ("readAfterItsTablesWereBuilt", .bool r.laterRead),
+    ("datePartsFromTheMomentOfTheRun", strs r.moment), ("dependsOnWhoRuns", strs r.session), ("notProtectedByCondition", strs r.unprotected), ("readAfterItsTablesWereBuilt", .bool r.laterRead),
     ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("statementsToConfirm", strs r.statements)]
 
 def targetJson (t : TargetReport) : Json :=
@@ -154,6 +154,8 @@ def restsText (t : TargetReport) : List String :=
     | some r, .contract => " (" ++ toString r.contracts.length ++ "): " ++ oneLine (", ".intercalate (r.contracts.map calleeText))
     | some r, .size k => ": " ++ oneLine (", ".intercalate ((r.premises.filter (·.1 == k)).flatMap (·.2)))
     | some r, .clock => ": " ++ oneLine (", ".intercalate r.clock)
+    | some r, .moment => ": " ++ oneLine (", ".intercalate r.moment)
+    | some r, .session => ": " ++ oneLine (", ".intercalate r.session)
     | some r, .unprotected => ": " ++ oneLine (", ".intercalate r.unprotected)
     | some r, .state => ": " ++ oneLine (", ".intercalate r.states)
     | some r, .statements => ": " ++ oneLine (", ".intercalate r.statements)

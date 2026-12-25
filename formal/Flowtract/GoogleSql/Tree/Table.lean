@@ -67,8 +67,8 @@ theorem mem_partsOf {name : String} {parts : List Int} : parts ∈ partsOf name 
   rw [opOf, lookup_mem]
   simp [partsOf]
 
-/-- 意味: 解析器での型 `a` から `t` への変換を計算する関数。定めていないものは「なし」。 -/
-def castOf (a t : Ty) : Option Core.Fn := do castFn (← a.sql?) (← t.sql?)
+/-- 意味: 解析器での型 `a` から `t` への変換を計算する関数。`safe` は `SAFE_CAST` であること。定めていないものは「なし」。 -/
+def castOf (a t : Ty) (safe : Bool) : Option Core.Fn := do castFn (← a.sql?) (← t.sql?) safe
 
 /-- 意味: 関数 `f` で行う変換。`SAFE_CAST`（`safe`）では、変換のエラーが NULL になる。 -/
 def castOp (safe : Bool) (f : Core.Fn) : Op := if safe then .safe f else .fn f

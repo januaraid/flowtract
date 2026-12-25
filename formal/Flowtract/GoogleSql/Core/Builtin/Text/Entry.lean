@@ -22,9 +22,9 @@ def Entry.ofForms (text : String) (forms : List (List SqlType)) (result : Bool �
   forms := forms
   ret vs := result (isBytes vs)
 
-/-- 意味: 値を定めている引数での値を加えたもの。ほかに述べたことに合わない値は、定めていないものとする。 -/
+/-- 意味: 値を定めている引数での値を加えたもの。ほかに述べたことと食い違う値は、定めていないものとする（`Entry.keeps`）。 -/
 def Entry.valued (e : Entry) (value : List Value → Option (Except Err Value)) : Entry :=
-  { e with known := fun vs => (value vs).filter fun r => decide (e.Allows vs r) }
+  { e with known := fun vs => (value vs).filter (e.keeps vs) }
 
 theorem isBytes_typed {vs : List Value} {ts : List SqlType} (ht : Row.Typed vs ts) (hn : none ∉ vs) :
     isBytes vs = decide (ts.head? = some .bytes) := by
@@ -50,8 +50,9 @@ theorem Entry.valued_ok {e : Entry} (result : Bool → SqlType) {value : List Va
     rcases hb with hb | hb
     · rw [isBytes_typed ht (hn hb)]
     · cases isBytes vs <;> cases decide (ts.head? = some SqlType.bytes) <;> simp [hb]
-  known _ _ h := of_decide_eq_true (Option.filter_eq_some_iff.1 h).2
-  knownError h := (of_decide_eq_true (Option.filter_eq_some_iff.1 h).2 : Entry.Allows _ _ _).2.2.2
-  sample _ _ _ := sample _
+  known _ _ h := (Entry.keeps_iff (Option.filter_eq_some_iff.1 h).2).1
+  knownError h := (Entry.keeps_iff (Option.filter_eq_some_iff.1 h).2).1.error
+  settled h := (Entry.keeps_iff (Option.filter_eq_some_iff.1 h).2).2 _ rfl
+  sample _ _ _ _ := sample _
 
 end Flowtract.GoogleSql.Core

@@ -82,7 +82,7 @@ def meaning (D : Decls) (w : World) (node : String) : Meaning where
       | some g => ∃ v, g.Allows v = true ∧ res = .ok v
       | none => ∃ op, calledFor f parts t.sql? vs.length = some op ∧ res = op.value w.env vs
   form f parts rs res := scalarCallee D f = none ∧ freshOf f.name = none ∧ typedOf f = none ∧ ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ op.Early w.env rs res
-  cast a t safe v res := if a = t then res = .ok v else ∃ f, castOf a t = some f ∧ res = (castOp safe f).value w.env [v]
+  cast a t safe v res := if a = t then res = .ok v else ∃ f, castOf a t safe = some f ∧ res = (castOp safe f).value w.env [v]
   agg f t rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row), s.node = node ∧ match D.extern? f.name f.sig with
     | some c => (AggFn.run w s sh.still rows (.ext c.callee [])).Out res
     | none => ∃ a, t.sql?.bind (aggOf f.name) = some a ∧ (a.run w s sh.still rows).Out res
