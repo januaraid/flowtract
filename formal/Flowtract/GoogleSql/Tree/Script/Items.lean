@@ -1356,7 +1356,7 @@ def transactions (sql : String) : (inside : Bool) → List Cut → V Unit
 /-- 意味: スクリプトのどこにも、Flowtract が作る名前（`Dynamic.isOwn`）が書かれていないことを確かめる。テーブルの名前では、その名前の一時テーブルと取り違えないためのもの。 -/
 def ownNames (sql : String) : V Unit :=
   if (Dynamic.lex sql.toList).any fun t => t.variable?.any Dynamic.isOwn then
-    refuse (.value "script" "a name" "a name that begins with flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_ or flowtract_saved_"
+    refuse (.value "script" "a name" "a name that contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_ or flowtract_saved_"
       "another name; Flowtract uses these names for conditions and for values it hands on")
   else .ok ()
 

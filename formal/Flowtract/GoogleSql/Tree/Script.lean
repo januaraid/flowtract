@@ -11,6 +11,7 @@ import Flowtract.GoogleSql.Tree.Script.Runs
 import Flowtract.GoogleSql.Tree.Script.Apart
 import Flowtract.GoogleSql.Tree.Script.GateShut
 import Flowtract.GoogleSql.Tree.Script.GateTaken
+import Flowtract.GoogleSql.Tree.Script.GateName
 
 /-!
 # Flowtract.GoogleSql.Tree.Script — statements that change tables, and scripts
@@ -33,6 +34,7 @@ import Flowtract.GoogleSql.Tree.Script.GateTaken
   (`Script.GateRun`, `Dml.under_closed`), and that outcome is always permitted (`Script.GateShut`, `Dml.gated_closed`); where it is TRUE, what
   the statement permits stays permitted (`Script.GateOpen`, `Dml.gated_open`)
 * `Script.GateEmpty` — the aggregates that have a value for no rows, found by computing it (`startsAgg_value`)
+* `Script.GateName` — the names given to the variables of conditions are the names that check knows (`flagTable_known`)
 * `Script.GateTaken` — the converted query shows where such a condition stands (`Flag.only_known`, `Scan.under_known`)
 * `Script.Alter` — default values that a row gets, and what ALTER TABLE does to rows and columns
 * `Script.Fit` — when a script may start as the pipeline starts it

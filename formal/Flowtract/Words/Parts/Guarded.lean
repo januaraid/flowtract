@@ -86,6 +86,7 @@ reading_phrase gdRelBranched (q : Core.Rel) : "{q}に、分岐の変数が TRUE 
 reading_phrase gdBranchFlag (p : Core.Expr) (q : Core.Rel) : "条件{p}が、{q}の行を、分岐の変数が TRUE のときだけ通すなら、その変数のテーブルの名前（そうでなければ値なし）" := Core.branchFlag? p q
 reading_phrase gdIsBranchFlag (n : String) : "{n}が、分岐の変数のテーブルの名前かどうか" := Core.isBranchFlag n
 reading_phrase gdBranchClosed (db : Core.Database) (n : String) : "{db}で、変数のテーブル{n}の値が TRUE でないかどうか" := Core.branchClosed db n
+reading_phrase gdBelow (node n : String) : "{node}の版での、テーブルか変数{n}の名前" := Tree.below node n
 reading_phrase gdNameBytes (n : String) : "{n}のバイトの値の並び" := Core.nameBytes n
 reading_phrase gdAfterBytes (p l : List Nat) : "{l}が{p}で始まるなら、その残り（始まらなければ値なし）" := Core.afterBytes? p l
 reading_phrase gdAfterDigits (l : List Nat) : "{l}が数字のバイト 1 つ以上で始まるなら、数字が終わった後の残り（始まらなければ値なし）" := Core.afterDigits? l

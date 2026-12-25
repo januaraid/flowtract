@@ -1731,7 +1731,7 @@ def Original.gated : Original → V (List Original)
   | .branch f t d =>
     let d := d.joined t
     if d.shuts (fun _ _ _ _ => true) startsAgg = false then
-      notCovered "a script" "an INSERT or a MERGE in IF or CASE whose source calls a table function, or an external function or one without a value for no rows that aggregates all rows, or has a PIVOT over all rows"
+      notCovered "a script" "an INSERT or a MERGE in IF or CASE whose source is a query of which Flowtract does not know that it has a result when no row comes: a call of a table function, an aggregate over all rows by an external function or by one without a value for no rows, a PIVOT over all rows, a LIMIT that is no constant, or another such query"
         "that query computed into a table of its own before the IF"
     else .ok ((t.beside (d.gated t f)).map .other ++ [.branch f t d])
   | o => .ok [o]
@@ -1876,7 +1876,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
     refuse (.value "script" "IF or CASE" "a subquery, or a call of a function defined elsewhere, in a statement or condition that is run on some paths only"
       "an expression without them; where the value can be computed on every path, compute it into a variable before the IF")
   else if hidesFlag m then
-    refuse (.value "script" "a name" "a column whose name begins with flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_"
+    refuse (.value "script" "a name" "a column whose name contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_"
       "another name; Flowtract uses these names for conditions and for values it hands on")
   else match s.leftOpen? it.sql p with
     | some what => refuse (.value "script" "SET @@time_zone" what "a time zone written in the statement itself, or no SET @@time_zone in this script")
