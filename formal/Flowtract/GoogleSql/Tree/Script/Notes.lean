@@ -89,9 +89,9 @@ theorem passOver_retains {s : Scope} {what name : String} {notes : List String} 
   rw [(passOver_noted (s' := r.2) (cs := r.1) h).2]
   exact List.subset_append_left _ _
 
-theorem setOptions_notes {s s' : Scope} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} {cs : List Command}
-    (h : s.setOptions view name actions quiet = .ok (cs, s')) :
-    s'.notes = s.notes ++ optionNotes (if view then "ALTER VIEW" else "ALTER TABLE") name actions := by
+theorem setOptions_notes {s s' : Scope} {place : String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} {cs : List Command}
+    (h : s.setOptions place view name actions quiet = .ok (cs, s')) :
+    s'.notes = s.notes ++ optionNotes place (if view then "ALTER VIEW" else "ALTER TABLE") name actions := by
   unfold Scope.setOptions at h
   dsimp only at h
   split at h
@@ -99,12 +99,12 @@ theorem setOptions_notes {s s' : Scope} {view : Bool} {name : String} {actions :
   · obtain ⟨_, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
     rw [(passOver_noted h).2, fades_noted]
 
-theorem setOptions_noted {s : Scope} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
-    Retains s.notes (s.setOptions view name actions quiet) := fun r h => by
+theorem setOptions_noted {s : Scope} {place : String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
+    Retains s.notes (s.setOptions place view name actions quiet) := fun r h => by
   rw [setOptions_notes (s' := r.2) (cs := r.1) h]
   exact List.subset_append_left _ _
 
-theorem alterOf_noted {s : Scope} {name : String} {quiet : Bool} {actions : List RawAction} : Retains s.notes (s.alterOf name quiet actions) := by
+theorem alterOf_noted {s : Scope} {place : String} {name : String} {quiet : Bool} {actions : List RawAction} : Retains s.notes (s.alterOf place name quiet actions) := by
   unfold Scope.alterOf
   split
   · split
@@ -122,7 +122,7 @@ theorem functionOf_noted {s : Scope} {f : RawFunction} : Retains s.notes (s.func
   unfold Scope.functionOf
   dsimp only
   retains
-  exact retains_ok (List.subset_append_left _ _)
+  all_goals exact retains_ok (List.subset_append_left _ _)
 
 theorem holdZone_noted {s : Scope} {q : Stmt} : Retains s.notes (s.holdZone q) := by
   unfold Scope.holdZone
@@ -161,7 +161,7 @@ theorem createOf_noted {s : Scope} {c : RawTable} : Retains s.notes (s.createOf 
     | with_reducible refine retains_bind fun _ _ => ?_
     | split
 
-theorem commands_noted {s : Scope} {joined : List (Col × String)} {r : RawStmt} : Retains s.notes (r.commands s joined) := by
+theorem commands_noted {s : Scope} {place : String} {joined : List (Col × String)} {r : RawStmt} : Retains s.notes (r.commands s place joined) := by
   unfold RawStmt.commands
   split
   case h_7 =>
@@ -246,8 +246,8 @@ theorem createOf_acts {s : Scope} {c : RawTable} : Acts (s.createOf c) := by
   dsimp only
   acts
 
-theorem alterOf_silent {s s' : Scope} {name : String} {quiet : Bool} {actions : List RawAction}
-    (h : s.alterOf name quiet actions = .ok ([], s')) : limitsNote name actions ∈ s'.notes := by
+theorem alterOf_silent {s s' : Scope} {place : String} {name : String} {quiet : Bool} {actions : List RawAction}
+    (h : s.alterOf place name quiet actions = .ok ([], s')) : s.idleNote place name actions ∈ s'.notes := by
   unfold Scope.alterOf at h
   split at h
   · split at h
@@ -269,12 +269,13 @@ theorem alterOf_silent {s s' : Scope} {name : String} {quiet : Bool} {actions : 
 
 変数:
 * `s` — 文の前に見えるもの
+* `place` — 文の場所。前提の文が何かを省くときに書く
 * `joined` — ソースに結合する変数のテーブル
 * `st` — 読んだ文。例: `GRANT …`
 * `cs` — 文がすること
 * `s'` — 文の後に見えるもの -/
-theorem commands_passed {s s' : Scope} {joined : List (Col × String)} {st : RawStmt} {cs : List Command} (h : st.commands s joined = .ok (cs, s')) :
-    ∀ t ∈ st.passedNotes, t ∈ s'.notes := by
+theorem commands_passed {s s' : Scope} {place : String} {joined : List (Col × String)} {st : RawStmt} {cs : List Command} (h : st.commands s place joined = .ok (cs, s')) :
+    ∀ t ∈ st.passedNotes place, t ∈ s'.notes := by
   intro t ht
   unfold RawStmt.commands at h
   split at h
@@ -307,16 +308,19 @@ theorem commands_passed {s s' : Scope} {joined : List (Col × String)} {st : Raw
   case h_14 => rw [setOptions_notes h]; exact List.mem_append_right _ ht
   all_goals cases ht
 
-theorem optionNotes_some {kind name : String} {actions : List RawAction} : optionNotes kind name actions ≠ [] := by
+theorem optionNotes_some {place kind name : String} {actions : List RawAction} : optionNotes place kind name actions ≠ [] := by
   unfold optionNotes
   dsimp only
   intro h
   simp only [List.append_eq_nil_iff] at h
-  obtain ⟨⟨h1, h2⟩, -⟩ := h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, -⟩ := h
   split at h1
   · rename_i hc
     split at h2
-    · rename_i hf; simp [hf] at hc
+    · rename_i hf
+      split at h3
+      · rename_i hg; simp [hf, hg] at hc
+      · cases h3
     · cases h2
   · cases h1
 
@@ -329,8 +333,8 @@ theorem optionNotes_some {kind name : String} {actions : List RawAction} : optio
 * `joined` — ソースに結合する変数のテーブル
 * `st` — 読んだ文。例: `GRANT …`
 * `s'` — 文の後に見えるもの -/
-theorem commands_silent {s s' : Scope} {joined : List (Col × String)} {st : RawStmt} (h : st.commands s joined = .ok ([], s')) :
-    (∃ f, st = .function f) ∨ (st.silentNotes ≠ [] ∧ ∀ t ∈ st.silentNotes, t ∈ s'.notes) := by
+theorem commands_silent {s s' : Scope} {place : String} {joined : List (Col × String)} {st : RawStmt} (h : st.commands s place joined = .ok ([], s')) :
+    (∃ f, st = .function f) ∨ (st.silentNotes s place ≠ [] ∧ ∀ t ∈ st.silentNotes s place, t ∈ s'.notes) := by
   have no {x : V (List Command × Scope)} (a : Acts x) (e : x = .ok ([], s')) : False := a _ e rfl
   have hp := commands_passed h
   unfold RawStmt.commands at h
@@ -410,7 +414,7 @@ theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
           obtain ⟨bs, -, h6⟩ := bind_ok.1 h6
           dsimp only at h6
           have e : y.2 = z.2 := by
-            cases h7 : s.rewritten z.2 os bs.flatten with
+            cases h7 : s.rewritten z.2 os.2 os.1 bs.flatten with
             | false => rw [h7] at h6; cases h6
             | true =>
               rw [h7] at h6
@@ -451,7 +455,7 @@ theorem item_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
 * `s'` — 直した後に見えるもの -/
 theorem item_passed {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
     {cs : List Command} (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined))
-    (hc : st.commands s joined = .ok (cs, s')) : ∀ t ∈ s'.notes, t ∈ r.2.notes := by
+    (hc : st.commands s it.place joined = .ok (cs, s')) : ∀ t ∈ s'.notes, t ∈ r.2.notes := by
   obtain ⟨x, h1, -, h2⟩ := item_steps h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
@@ -524,8 +528,8 @@ theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {
 * `m` — 解析器の答え
 * `r` — 読んだ結果 -/
 theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
-    (hk : it.kind = .statement ddl) : ∃ st joined, it.raw env s m = .ok (st, joined) ∧ (∀ t ∈ st.passedNotes, t ∈ r.2.notes) ∧
-      (r.1 = [] → (∃ f, st = .function f) ∨ (st.silentNotes ≠ [] ∧ ∀ t ∈ st.silentNotes, t ∈ r.2.notes)) := by
+    (hk : it.kind = .statement ddl) : ∃ st joined, it.raw env s m = .ok (st, joined) ∧ (∀ t ∈ st.passedNotes it.place, t ∈ r.2.notes) ∧
+      (r.1 = [] → (∃ f, st = .function f) ∨ (st.silentNotes s it.place ≠ [] ∧ ∀ t ∈ st.silentNotes s it.place, t ∈ r.2.notes)) := by
   obtain ⟨x, h1, -, -⟩ := item_steps h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
@@ -599,11 +603,11 @@ theorem on_toConfirm (t : String) : toConfirm ("On " ++ t) = true := by
   rw [h1, h2]
   exact Bool.or_true _
 
-theorem optionNotes_toConfirm {kind name : String} {actions : List RawAction} : ∀ t ∈ optionNotes kind name actions, toConfirm t = true := by
+theorem optionNotes_toConfirm {place kind name : String} {actions : List RawAction} : ∀ t ∈ optionNotes place kind name actions, toConfirm t = true := by
   intro t ht
   unfold optionNotes historyNotes at ht
   simp only [List.mem_append] at ht
-  rcases ht with (ht | ht) | ht
+  rcases ht with ((ht | ht) | ht) | ht
   all_goals
     split at ht
     all_goals first
@@ -615,14 +619,18 @@ theorem optionNotes_toConfirm {kind name : String} {actions : List RawAction} : 
            | (unfold historyNote; simp only [String.append_assoc]; exact on_toConfirm _))
 
 /-- 補助定理: 読み飛ばす文についての前提は、どれも、ノードの名前とともに挙げるものである。 -/
-theorem silentNotes_toConfirm {st : RawStmt} : ∀ t ∈ st.silentNotes, toConfirm t = true := by
+theorem silentNotes_toConfirm {s : Scope} {place : String} {st : RawStmt} : ∀ t ∈ st.silentNotes s place, toConfirm t = true := by
   have passed (w n e : String) : toConfirm (passedNote w n e) = true := by unfold toConfirm; rw [passedNote_isPassed, Bool.true_or]
   intro t ht
   rcases List.mem_append.1 ht with ht | ht
   · split at ht
     · split at ht
       · cases ht
-      · cases List.mem_singleton.1 ht; exact passed ..
+      · cases List.mem_singleton.1 ht
+        unfold Scope.idleNote
+        split
+        · unfold toConfirm; rw [absentNote_isPassed, Bool.true_or]
+        · exact passed ..
     · cases ht
   · unfold RawStmt.passedNotes at ht
     split at ht

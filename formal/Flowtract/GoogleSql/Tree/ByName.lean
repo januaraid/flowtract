@@ -100,7 +100,7 @@ def Levels.step (fns : List String) (l : Levels) : Token → Levels
 
 /-- 意味: 文 `sql` が、`fns` の関数の呼び出し `n` 個の結果を、列の名前だけで読むこと。呼び出しを `n` 個見つけられなければ偽。 -/
 def byName (fns : List String) (n : Nat) (sql : String) : Bool :=
-  match tokens sql.toList.length sql.toList with
+  match tokens sql.toList with
   | none => false
   | some ts =>
     let l := ts.foldl (Levels.step (fns.map (·.toUpper))) {}

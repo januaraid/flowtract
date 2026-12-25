@@ -90,10 +90,16 @@ def Expr.loosen (c : Col) : List Expr → Bool
   | a :: as => a.loose c && Expr.loosen c as
 end
 
+/-- 意味: スクリプトの関数の呼び出しを表す名前の、始まり。解析器の答えに、この名前の関数は無い。 -/
+def calledPrefix : String := "Flowtract:$function:"
+
+/-- 意味: スクリプトの関数のうち、本体が引数を、必ず計算される所でちょうど 1 度だけ読むとは限らないものの、呼び出しを表す名前の始まり。 -/
+def boundPrefix : String := "Flowtract:$function:WITH:"
+
 /-- 意味: 引数をすべて計算し、どれかが失敗すれば必ず失敗する関数であること。`AND`・`IF` など、読まない引数のありうるものと、引数のエラーが
-値を妨げないことのあるもの（`Op.Early`）を除く。 -/
+値を妨げないことのあるもの（`Op.Early`）を除く。スクリプトの関数では、本体の中に引数を置いてもそうなるものに限る（`boundPrefix`）。 -/
 def Fn.ordinary (f : Fn) (parts : List Int) : Bool :=
-  decide (f.name ∉ lazyNames) &&
+  decide (f.name ∉ lazyNames) && !boundPrefix.toList.isPrefixOf f.name.toList &&
     match (opOf f.name parts).bind (·.withSafe f.safe) with
     | some .between | some .inList | some .dateSub => false
     | _ => true

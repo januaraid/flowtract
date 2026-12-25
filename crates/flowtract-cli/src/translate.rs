@@ -4,8 +4,9 @@
 //! 1. takes the options as typed (pairs `--name value`, as `read` does) and asks the translator
 //!    (`flowtract-translate --check-options`, `Flowtract.Translate.proceed?`) for the judgement of the command
 //!    line. It answers the end of the run, which is printed as it is, or `proceed` with the resource limits of
-//!    the run and the end to print when one of them stops it. This first call is made before any limit is
-//!    known and is itself not bounded; the time it takes counts towards the time limit;
+//!    the run and the end to print when one of them stops it. This first call is made before the limits
+//!    are known and has fixed ones of its own (`bounded::JUDGEMENT_LIMITS`; stopped by them the run ends with
+//!    5); the time it takes counts towards the time limit;
 //! 2. takes the analyzer bundle built into this program: the machine code the build compiled from the
 //!    analyzer module, with the SHA-256 of that module as the build recorded it, and the descriptor set, whose
 //!    SHA-256 is computed here (a build without a bundle ends here: 5; `flowtract-dev` can name the directory
@@ -83,7 +84,8 @@
 //!   (`bounded::write_once`), and that it was written is recorded under the same lock: a run stopped by the
 //!   deadline writes nothing afterwards, and a run whose file was already written completely when the
 //!   deadline came ends with the end the translator decided, not with "no file was written". Not covered:
-//!   the first call of the translator (step 1), and the printing of the end itself;
+//!   the printing of the end itself. The first call of the translator (step 1) has the fixed limit
+//!   `bounded::JUDGEMENT_LIMITS`;
 //! * memory — per started program, on Windows and Linux only (`bounded`): its memory is sampled every few
 //!   milliseconds and it is killed at the limit; on Windows the system in addition refuses memory beyond
 //!   the limit plus one eighth. **There is no memory limit on any other system (macOS among them).** The
@@ -128,7 +130,7 @@ use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
 use crate::assess::conversation;
-use crate::bounded::{self, Bounds, Ended, Gate, Stopped, Watched};
+use crate::bounded::{self, Bounds, Ended, Gate, Stopped, Watched, JUDGEMENT_LIMITS};
 use crate::output::{named_places, project_places, write_files, Inputs, Judge};
 use crate::read::{exchange, options_of};
 use crate::workspace::{self, Refusal, Workspace};
@@ -213,10 +215,12 @@ pub fn translate(args: &[String], tools: &Tools) -> Outcome {
     })
 }
 
-/// One call of the translator: `document` to its standard input, its step back.
+/// One call of the translator: `document` to its standard input, its step back. Without a run (its limits are
+/// what is asked for) the fixed `JUDGEMENT_LIMITS` hold.
 fn ask(tools: &Tools, args: &[&str], document: String, run: Option<&Run>) -> Result<Value, Outcome> {
-    let stopped = |by| run.map(|r| r.stopped(by)).unwrap_or_else(|| failed("a program was stopped without a limit"));
-    step_of(&exchange(&tools.translator, args, TRANSLATOR, document, run.map(|r| &r.bounds), stopped)?)
+    let stopped = |by| run.map_or_else(|| bounded::judgement_stopped(TRANSLATOR, by), |r| r.stopped(by));
+    let bounds = run.map_or_else(|| JUDGEMENT_LIMITS.bounds(Instant::now()), |r| r.bounds);
+    step_of(&exchange(&tools.translator, args, TRANSLATOR, document, Some(&bounds), stopped)?)
 }
 
 /// Step 1: the end of the run the command line alone decides (`Err`), or the limits of the run.

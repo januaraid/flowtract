@@ -375,7 +375,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
 /-- 意味: 渡された変換のノード `n` が、場合 `b` に実行するものが `w` であること。成果物にあるそのノードの SQL と、枠組みが送るジョブの文字列から来る。 -/
 def FromArtifact (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds : Proto.Descriptors) (cs : List ContractDecl) (n : CoreNode) (b : GoogleSql.Core.Branch) (w : Work) : Prop :=
   ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ tables moved,
-    Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) i.ages tables moved raw n.source b w
+    Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw n.source b w
 
 /-- **The delivered trees permit what the statements of this run permit.**
 
