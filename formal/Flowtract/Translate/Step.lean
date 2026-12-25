@@ -19,10 +19,11 @@ the requests it still needs (`need`) or with the end of the run.
 
 ## The number of rounds
 
-Every `need` states `roundsLeft`, an upper bound of the number of further ones: the number of nodes for
-the first (the table names of every node), and `nodes − d − 1` when `d` nodes are done, because the
-answers finish at least one more. A `need` whose `roundsLeft` is not smaller than that of the one before is
-a failure of the tool (5); the shell checks it. That the value falls is described here and not proved.
+Every `need` states `roundsLeft`, an upper bound of the number of further ones: `requestLimit` without the answers given
+so far (`step_need`). A round answers at least one request, so the value falls from one `need` to the next and the rounds
+end (`rounds_fall`). How many rounds a pipeline takes is not known in advance: what a script asks for depends on its
+statements. A `need` whose `roundsLeft` is not smaller than that of the one before is a failure of the tool (5); the shell
+checks it.
 
 ## The order of the judgement
 
@@ -309,7 +310,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
-  if !p.needed.isEmpty then .error (.need p.needed (f.static.sqls.length - p.done.length - 1))
+  if !p.needed.isEmpty then stopNeed i.responses p.needed
   else if p.done.length ≠ f.static.sqls.length then stopFailed "a node of the closure could be neither converted nor asked for"
   else match GoogleSql.Tree.Stages.conv (finalDecls f p.done) (p.done.map fun d => (d.raw.name, d.source)) f.static.tr.name with
     | .error r => stopReasons f.static.tr.name r

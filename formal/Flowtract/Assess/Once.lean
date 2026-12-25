@@ -399,7 +399,7 @@ theorem stagesConv_eq (uses : Callee → Bool) : ∀ (ys : List (Ready ds cs)) (
 
 /-- `Translate.finished`, with the statements that were converted once. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Partial ds cs) : M Translate.Delivered :=
-  if !p.needed.isEmpty then .error (.need p.needed (f.static.sqls.length - p.done.length - 1))
+  if !p.needed.isEmpty then Translate.stopNeed i.responses p.needed
   else if p.done.length ≠ f.static.sqls.length then Translate.stopFailed "a node of the closure could be neither converted nor asked for"
   else
     let visible := (Translate.treeDecls f.static.sources cs).tables

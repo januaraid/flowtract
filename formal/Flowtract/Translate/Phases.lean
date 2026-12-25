@@ -97,6 +97,17 @@ def stopUnsupported {α : Type} (node feature detail : String) : M α :=
 def stopFailed {α : Type} (detail : String) : M α :=
   .error (.stopped (.failed detail) ("failure of the tool: " ++ detail))
 
+/-- The most answers a run asks the analyzer for. How many a pipeline needs is not known before its scripts are read. -/
+def requestLimit : Nat := 1000000
+
+/-- 意味: 要求 `rs` の答えを求める。`roundsLeft` は、これまでの答えの数を上限から引いた数で、答えが増えるたびに減る。上限に達したら、道具の失敗。 -/
+def stopNeed {α : Type} (responses : List Response) (rs : List Request) : M α :=
+  if responses.length < requestLimit then .error (.need rs (requestLimit - responses.length))
+  else stopFailed ("more than " ++ toString requestLimit ++ " requests for the analyzer")
+
+theorem stopNeed_ne {α : Type} {responses : List Response} {rs : List Request} {x : α} : stopNeed responses rs ≠ .ok x := by
+  unfold stopNeed; split <;> nofun
+
 /-- One line for a usage error of `translate`. -/
 def usageMessage : Cli.UsageError → String
   | .unknownOperation w => "unknown operation: " ++ w
@@ -498,7 +509,7 @@ def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode 
       | some names => pure (n, sql, r, some (names, payload))
       | none => stopFailed ("request " ++ r.id ++ ": the answer is not a list of table names"))
   let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
-  if !missing.isEmpty then .error (.need missing sqls.length)
+  if !missing.isEmpty then stopNeed responses missing
   pure (namesAnswers.filterMap fun (n, sql, r, a) =>
     a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)
 
@@ -633,7 +644,7 @@ theorem roundA_ok {ds : Descriptors} {responses : List Response}
   rw [hz] at hk
   dsimp only at h
   split at h
-  · cases h
+  · obtain ⟨_, h, -⟩ := bind_ok h; exact absurd h stopNeed_ne
   · rename_i hm
     cases h
     have hall : ∀ y ∈ answers, y.2.2.2.isSome := by

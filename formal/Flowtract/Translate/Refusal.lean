@@ -356,7 +356,7 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
       have : roundA ds i.responses f.static.sqls asked =
           ((f.static.sqls.zip asked).mapM (namesAnswer ds i.responses) >>= fun namesAnswers => do
             let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
-            if !missing.isEmpty then .error (.need missing f.static.sqls.length)
+            if !missing.isEmpty then stopNeed i.responses missing
             pure (namesAnswers.filterMap fun (n, sql, r, a) =>
               a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)) := rfl
       rw [this, h5, hm]; rfl
@@ -380,42 +380,52 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
 
 /-! ## No refusal looks like a success -/
 
-/-- A judgement whose ends without a result all have an exit code of at least 2. -/
-def Refuses {α : Type} (m : M α) : Prop :=
-  ∀ c t, m = .error (.stopped c t) → 2 ≤ Cli.exitCode c
+/-- 意味: `k` 個の答えを渡された判定の、変換を渡さない終わり方。結果の無い終了では、終了コードが 2 以上。要求では、続きの回数の上限が、答えの数から決まる。 -/
+def Stop.Fits (k : Nat) : Stop → Prop
+  | .stopped c _ => 2 ≤ Cli.exitCode c
+  | .need _ left => k < requestLimit ∧ left = requestLimit - k
+  | .refused _ => True
 
-theorem refuses_ok {α : Type} (a : α) : Refuses (.ok a : M α) := fun _ _ h => by cases h
-theorem refuses_need {α : Type} (r : List Request) (n : Nat) : Refuses (.error (.need r n) : M α) :=
-  fun _ _ h => by cases h
-theorem refuses_refused {α : Type} (a : Adapter.Answer) : Refuses (.error (.refused a) : M α) :=
-  fun _ _ h => by cases h
-theorem refuses_input {α : Type} (d : String) : Refuses (stopInput d : M α) :=
-  fun _ _ h => by cases h; show 2 ≤ 3; decide
-theorem refuses_unsupported {α : Type} (n f d : String) : Refuses (stopUnsupported n f d : M α) :=
-  fun _ _ h => by cases h; show 2 ≤ 4; decide
-theorem refuses_failed {α : Type} (d : String) : Refuses (stopFailed d : M α) :=
-  fun _ _ h => by cases h; show 2 ≤ 5; decide
-theorem refuses_reasons {α : Type} (n : String) (r : GoogleSql.Tree.Refusals) (l : List String) : Refuses (stopReasons n r l : M α) := by
+/-- A judgement whose ends all fit. -/
+def Refuses (k : Nat) {α : Type} (m : M α) : Prop := ∀ e, m = .error e → e.Fits k
+
+section
+variable {k : Nat}
+
+theorem refuses_ok {α : Type} (a : α) : Refuses k (.ok a : M α) := fun _ h => by cases h
+theorem refuses_need {α : Type} (rs : List Response) (r : List Request) : Refuses rs.length (stopNeed rs r : M α) := by
+  unfold stopNeed; split
+  · rename_i hl; intro _ h; cases h; exact ⟨hl, rfl⟩
+  · intro _ h; cases h; show 2 ≤ 5; decide
+theorem refuses_refused {α : Type} (a : Adapter.Answer) : Refuses k (.error (.refused a) : M α) :=
+  fun _ h => by cases h; trivial
+theorem refuses_input {α : Type} (d : String) : Refuses k (stopInput d : M α) :=
+  fun _ h => by cases h; show 2 ≤ 3; decide
+theorem refuses_unsupported {α : Type} (n f d : String) : Refuses k (stopUnsupported n f d : M α) :=
+  fun _ h => by cases h; show 2 ≤ 4; decide
+theorem refuses_failed {α : Type} (d : String) : Refuses k (stopFailed d : M α) :=
+  fun _ h => by cases h; show 2 ≤ 5; decide
+theorem refuses_reasons {α : Type} (n : String) (r : GoogleSql.Tree.Refusals) (l : List String) : Refuses k (stopReasons n r l : M α) := by
   unfold stopReasons; dsimp only
   split
   · exact refuses_failed _
-  · intro _ _ h; cases h; show 2 ≤ 4; decide
+  · intro _ h; cases h; show 2 ≤ 4; decide
 
-theorem refuses_bind {α β : Type} {m : M α} {f : α → M β} (hm : Refuses m)
-    (hf : ∀ a, Refuses (f a)) : Refuses (m >>= f) := by
+theorem refuses_bind {α β : Type} {m : M α} {f : α → M β} (hm : Refuses k m)
+    (hf : ∀ a, Refuses k (f a)) : Refuses k (m >>= f) := by
   cases m with
   | ok a => exact hf a
-  | error e => intro c t h; cases h; exact hm c t rfl
+  | error e => intro e' h; cases h; exact hm e rfl
 
-theorem refuses_mapM {α β : Type} {f : α → M β} (hf : ∀ a, Refuses (f a)) :
-    ∀ l : List α, Refuses (l.mapM f)
+theorem refuses_mapM {α β : Type} {f : α → M β} (hf : ∀ a, Refuses k (f a)) :
+    ∀ l : List α, Refuses k (l.mapM f)
   | [] => refuses_ok _
   | x :: l => by
     rw [List.mapM_cons]
     exact refuses_bind (hf x) fun _ => refuses_bind (refuses_mapM hf l) fun _ => refuses_ok _
 
-theorem refuses_foldlM {α β : Type} {f : β → α → M β} (hf : ∀ b a, Refuses (f b a)) :
-    ∀ (l : List α) (b : β), Refuses (l.foldlM f b)
+theorem refuses_foldlM {α β : Type} {f : β → α → M β} (hf : ∀ b a, Refuses k (f b a)) :
+    ∀ (l : List α) (b : β), Refuses k (l.foldlM f b)
   | [], _ => refuses_ok _
   | x :: l, b => by
     rw [List.foldlM_cons]
@@ -429,21 +439,21 @@ macro "refuses" : tactic => `(tactic|
     | exact refuses_reasons _ _ _ | assumption | split)
 
 theorem refuses_encode (ds : Descriptors) (id : String) (e : GoogleSql.Analyzer.Entry) (m : Proto.Msg) :
-    Refuses (encodeRequest ds id e m) := by unfold encodeRequest; refuses
+    Refuses k (encodeRequest ds id e m) := by unfold encodeRequest; refuses
 
 theorem refuses_answerOf (ds : Descriptors) (rs : List Response) (n : String) (r : Request) :
-    Refuses (answerOf ds rs n r) := by unfold answerOf; refuses
+    Refuses k (answerOf ds rs n r) := by unfold answerOf; refuses
 
-theorem refuses_ask {α : Type} (n : String) (l : List AskRefusal) : Refuses (stopAsk n l : M α) := by unfold stopAsk; dsimp only; refuses
+theorem refuses_ask {α : Type} (n : String) (l : List AskRefusal) : Refuses k (stopAsk n l : M α) := by unfold stopAsk; dsimp only; refuses
 
-theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses (fixed sha i) := by
+theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k (fixed sha i) := by
   unfold fixed
   refine refuses_bind ?_ fun inv => refuses_bind ?_ fun _ => refuses_bind ?_ fun x =>
     refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ =>
     refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_ok _
   · unfold invocation
     split
-    · intro c t h; cases h; show 2 ≤ 2; decide
+    · intro _ h; cases h; show 2 ≤ 2; decide
     · refuses
   · unfold checkHandOver; dsimp only; refuses
   · unfold targetReading; refuses
@@ -456,11 +466,11 @@ theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses (fi
   · exact refuses_mapM (fun _ => by refuses) _
 
 theorem refuses_prepared (sha : ByteArray → String) (ds : Descriptors) (rs : List Response)
-    (f : Fixed) : Refuses (prepared sha ds rs f) := by
+    (f : Fixed) : Refuses rs.length (prepared sha ds rs f) := by
   unfold prepared
   refine refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => ?_
   · unfold checkResponses; dsimp only
-    have hu : Refuses (if !(rs.map (·.id)).Nodup then stopFailed "two answers to one request" else (pure () : M Unit)) := by
+    have hu : Refuses rs.length (if !(rs.map (·.id)).Nodup then stopFailed "two answers to one request" else (pure () : M Unit)) := by
       split
       · exact refuses_failed _
       · exact refuses_ok _
@@ -479,13 +489,13 @@ theorem refuses_prepared (sha : ByteArray → String) (ds : Descriptors) (rs : L
     · exact refuses_bind (refuses_input _) fun _ => refuses_ok _
     · exact refuses_ok _
 
-theorem refuses_understood (D : GoogleSql.Tree.Decls) (n sql : String) (m : Proto.Msg) : Refuses (understood D n sql m) := by
+theorem refuses_understood (D : GoogleSql.Tree.Decls) (n sql : String) (m : Proto.Msg) : Refuses k (understood D n sql m) := by
   unfold understood; refuses
 
 theorem refuses_nodeStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (f : Fixed) (g : Dependency.Graph)
-    (p : Progress) (x : Mentioned) : Refuses (nodeStep sha ds rs f g p x) := by
-  have pass : ∀ {α β : Type} {m : M α} {e : Stop}, Refuses m → m = .error e →
-      Refuses (.error e : M β) := fun hm he c t h => by cases h; exact hm c t he
+    (p : Progress) (x : Mentioned) : Refuses rs.length (nodeStep sha ds rs f g p x) := by
+  have pass : ∀ {α β : Type} {m : M α} {e : Stop}, Refuses rs.length m → m = .error e →
+      Refuses rs.length (.error e : M β) := fun hm he _ h => by cases h; exact hm _ he
   unfold nodeStep; dsimp only
   split
   · exact refuses_ok _
@@ -502,8 +512,10 @@ theorem refuses_nodeStep (sha : ByteArray → String) (ds : Descriptors) (rs : L
         · exact pass (refuses_understood _ _ _ _) ‹_›
         · refuses
 
-theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : Refuses (finished sha i f p) := by
+theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : Refuses i.responses.length (finished sha i f p) := by
   unfold finished; dsimp only; refuses
+
+end
 
 /-- 題名: 読み取りが答えを届けないとき、変換がそのまま返すその結果の終了コードは 2 以上である
 
@@ -516,6 +528,22 @@ theorem reading_refused_exit (i : StepInput) (h : i.reading.outcome ≠ .deliver
   cases i.reading.outcome <;> intro h hk <;>
     first | exact absurd rfl h | exact Nat.le_of_ble_eq_true rfl | cases hk
 
+theorem run_refuses (sha : ByteArray → String) (i : StepInput) : Refuses i.responses.length (run sha i) := by
+  have pass : ∀ {α β : Type} {m : M α} {e : Stop}, Refuses i.responses.length m → m = .error e →
+      Refuses i.responses.length (.error e : M β) := fun hm he _ h => by cases h; exact hm _ he
+  unfold run
+  split
+  · exact pass (refuses_fixed _ _) ‹_›
+  · split
+    · exact refuses_failed _
+    · split
+      · exact pass (refuses_prepared _ _ _ _) ‹_›
+      · split
+        · exact pass (refuses_foldlM (fun _ _ => refuses_nodeStep _ _ _ _ _ _ _) _ _) ‹_›
+        · split
+          · exact pass (refuses_finished _ _ _ _) ‹_›
+          · exact refuses_ok _
+
 /-- 題名: 変換が理由を示して断るとき、その終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない
 
 変数:
@@ -525,26 +553,42 @@ theorem reading_refused_exit (i : StepInput) (h : i.reading.outcome ≠ .deliver
 * `t` — 理由の文 -/
 theorem step_stopped_exit (sha : ByteArray → String) (i : StepInput) (c : Cli.Outcome) (t : String)
     (h : step sha i = .stopped c t) : 2 ≤ Cli.exitCode c := by
-  have pass : ∀ {α β : Type} {m : M α} {e : Stop}, Refuses m → m = .error e →
-      Refuses (.error e : M β) := fun hm he c t h => by cases h; exact hm c t he
-  have hr : Refuses (run sha i) := by
-    unfold run
-    split
-    · exact pass (refuses_fixed _ _) ‹_›
-    · split
-      · exact refuses_failed _
-      · split
-        · exact pass (refuses_prepared _ _ _ _) ‹_›
-        · split
-          · exact pass (refuses_foldlM (fun _ _ => refuses_nodeStep _ _ _ _ _ _ _) _ _) ‹_›
-          · split
-            · exact pass (refuses_finished _ _ _ _) ‹_›
-            · exact refuses_ok _
   unfold step at h
   split at h
   · cases h
   · rename_i e he
+    have := run_refuses sha i e he
     cases e <;> cases h
-    exact hr _ _ he
+    exact this
+
+/-- 題名: 解析器への要求で述べる、続きの回数の上限は、これまでに渡された答えの数だけで決まる
+
+変数:
+* `sha` — SHA-256 の計算
+* `i` — 1 段の入力
+* `rs` — 要求の並び
+* `left` — 続きの回数の上限 -/
+theorem step_need (sha : ByteArray → String) (i : StepInput) (rs : List Request) (left : Nat)
+    (h : step sha i = .need rs left) : i.responses.length < requestLimit ∧ left = requestLimit - i.responses.length := by
+  unfold step at h
+  split at h
+  · cases h
+  · rename_i e he
+    have := run_refuses sha i e he
+    cases e <;> cases h
+    exact this
+
+/-- 題名: 答えを 1 つでも足せば、続きの回数の上限は小さくなるので、やり取りは終わる
+
+変数:
+* `sha` — SHA-256 の計算
+* `i`、`j` — 前の段の入力と、答えを足した後の段の入力
+* `rs`、`rs'` — それぞれの段の要求の並び
+* `m`、`n` — それぞれの段の、続きの回数の上限 -/
+theorem rounds_fall (sha : ByteArray → String) {i j : StepInput} {rs rs' : List Request} {m n : Nat} (h : step sha i = .need rs m)
+    (h' : step sha j = .need rs' n) (hl : i.responses.length < j.responses.length) : n < m := by
+  obtain ⟨-, rfl⟩ := step_need sha i rs m h
+  obtain ⟨h2, rfl⟩ := step_need sha j rs' n h'
+  omega
 
 end Flowtract.Translate
