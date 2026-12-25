@@ -318,7 +318,8 @@ def languageFeatures : List String :=
   functions as BigQuery names them).
 * Statement kinds: only `RESOLVED_QUERY_STMT`. The compiled query of a node is a query;
   any other statement is rejected by the analyzer.
-* Default time zone `UTC`: the default time zone of BigQuery. (The module's own built-in
+* Default time zone `UTC`: the default time zone of BigQuery, unless the project, the organization, the job or the session sets another
+  one. That none does is an outside premise, shown when it matters (`GoogleSql.Tree.zonePremise`). (The module's own built-in
   default is another zone; the request always sets this one.)
 * `prune_unused_columns = false`: a table scan lists every column of the declared table,
   so that the positions in the answer are positions in the declared schema; dropping

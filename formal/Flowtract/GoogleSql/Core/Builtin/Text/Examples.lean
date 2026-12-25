@@ -36,7 +36,9 @@ example : known .initcap [str "Hello World-everyone!"] = .is (str "Hello World-E
 example : known (.normalize .nfc) [str "abc"] = .is (str "abc") ∧ known (.normalizeAndCasefold .nfkc) [str "The"] = .is (str "the") ∧
     known (.normalize .nfd) [str "é"] = .nothing := by decide +kernel
 example : known .soundex [str "Ashcraft"] = .is (str "A261") ∧ known .soundex [str "Raven"] = .is (str "R150") ∧
-    known .soundex [str "Ribbon"] = .is (str "R150") ∧ known .soundex [str ""] = .is (str "") := by decide +kernel
+    known .soundex [str "Ribbon"] = .is (str "R150") ∧ known .soundex [str ""] = .is (str "") ∧
+    known .soundex [str "Jackson"] = .is (str "J500") ∧ known .soundex [str "Tymczak"] = .is (str "T520") ∧
+    known .soundex [str "éa"] = .is (str "a000") := by decide +kernel
 example : known .ascii [str "abcd"] = .is (int 97) ∧ known .ascii [str "a"] = .is (int 97) ∧ known .ascii [str ""] = .is (int 0) ∧
     known .ascii [str "é"] = .nothing := by decide +kernel
 example : known .chr [int 65] = .is (str "A") ∧ known .chr [int 255] = .is (str "ÿ") ∧ known .chr [int 1024] = .is (str "Ѐ") ∧
@@ -44,7 +46,8 @@ example : known .chr [int 65] = .is (str "A") ∧ known .chr [int 255] = .is (st
   decide +kernel
 example : known .codePointsToString [arr [int 65, int 255, int 513, int 1024]] = .is (str "AÿȁЀ") ∧
     known .codePointsToString [arr [int 65, int 255, none, int 1024]] = .is none ∧ known .codePointsToString [arr []] = .is (str "") ∧
-    known .codePointsToString [arr [int (-1)]] = .error := by decide +kernel
+    known .codePointsToString [arr [int (-1)]] = .error ∧ known .codePointsToString [arr [int (-1), none]] = .is none ∧
+    known .codePointsToString [arr [int 97, int 0]] = .nothing ∧ codePointsToStringFails [arr [int 97, int 0]] = false := by decide +kernel
 example : known .instr [str "banana", str "an"] = .is (int 2) ∧ known .instr [str "banana", str "an", int 1, int 2] = .is (int 4) ∧
     known .instr [str "banana", str "an", int 1, int 3] = .is (int 0) ∧ known .instr [str "banana", str "an", int 3, int 1] = .is (int 4) ∧
     known .instr [str "banana", str "an", int (-1), int 1] = .is (int 4) ∧ known .instr [str "banana", str "an", int (-3), int 1] = .is (int 4) ∧
@@ -58,11 +61,16 @@ example : known .format [str "%d", int 10] = .is (str "10") ∧ known .format [s
     known .format [str "+%010d+", int 12] = .is (str "+0000000012+") ∧ known .format [str "%'d", int 123456789] = .is (str "123,456,789") ∧
     known .format [str "-%s-", str "abcd efg"] = .is (str "-abcd efg-") ∧
     known .format [str "%t", some (.date 16679)] = .is (str "2015-09-01") ∧ known .format [str "%-5d|%+d|100%%", int (-7), int 7] = .is (str "-7   |+7|100%") ∧
-    known .format [str "%f", int 1] = .nothing ∧ known .format [none, int 1] = .is none := by decide +kernel
+    known .format [str "%f", int 1] = .nothing ∧ known .format [str "[%s]", str "a\x00b"] = .nothing ∧
+    known .format [none, int 1] = .is none := by decide +kernel
 example : formatFails [str "%5.2f %t", some (.float (.ofInt 1)), none] = false ∧ formatFails [str "%d", str "a"] = true ∧
     formatFails [str "%d"] = true ∧ formatFails [str "a", int 1] = true := by decide +kernel
+example : formatFails [str "%.*f", int 2, some (.float (.ofInt 1))] = false ∧ formatFails [str "%*d", int 5, int 42] = false ∧
+    known .format [str "%*d", int 5, int 42] = .nothing ∧ formatFails [str "%*d", int 42] = true ∧
+    formatFails [str "%*d", int (-1), int 1] = true := by decide +kernel
 example : known .likeAnyArray [str "abc", arr [str "x%", str "a%"]] = .is (bool true) ∧ known .likeAllArray [str "abc", arr [str "x%", none]] = .is (bool false) ∧
-    known .likeAnyArray [str "abc", arr []] = .nothing ∧
+    known .likeAnyArray [str "abc", arr []] = .is (bool false) ∧ known .notLikeAllArray [none, arr []] = .is (bool true) ∧
+    known .likeAnyArray [str "abc", none] = .is (bool false) ∧ known .likeAnyArray [none, arr [str "a\\"]] = .is none ∧
     known .likeAnyArray [str "abc", arr [str "a\\"]] = .error := by decide +kernel
 
 -- Regular expressions.

@@ -1,5 +1,6 @@
 import Flowtract.Adapter
-import Flowtract.Schema
+import Flowtract.Schema.Json
+import Flowtract.Schema.Nested
 import Flowtract.GoogleSql.Core.Paths
 import Flowtract.GoogleSql.Tree.Stages
 import Flowtract.GoogleSql.Analyzer.Pinned
@@ -77,42 +78,67 @@ def requiredColumns (t : Schema.Table) : List Nat :=
 
 /-! ### What is said of an input table outside -/
 
-/-- 意味: NULL にならないことが証明の前提になる、REQUIRED と宣言された列の名前。 -/
-def requiredNames (t : Schema.Table) : List String :=
-  (modelColumns t).filterMap fun x => if x.1.mode = .required then some x.1.name else none
+/-- 意味: NULL にならないことが証明の前提になる、REQUIRED と宣言された列と、列の STRUCT の中の REQUIRED の項目。どれも、列から
+その場所までの名前の並びで表す。モデルに入る列だけを数える。
 
-/-- 題名: 外部で確認する前提に挙げる REQUIRED の列は、証明の前提で NULL にならないとする REQUIRED の列と、過不足なく同じである
+例: `order_id INT64 REQUIRED` は `order_id` だけの並び。`address STRUCT<city STRING REQUIRED>` は `address`、`city` の並び。 -/
+def requiredNames (t : Schema.Table) : List (List String) :=
+  Schema.Field.requiredPaths ((modelColumns t).map fun x => .mk x.1.name x.1.type x.1.mode)
 
-REPEATED の列も NULL にならない。それは、宣言された型とモードを実際のテーブルが持つことの一部である。
+/-- 題名: 外部で確認する前提に挙げる REQUIRED の場所は、モデルに入る列のうち REQUIRED のものと、その列の STRUCT の中の REQUIRED の項目の全部であり、それだけである
+
+列については、証明の前提で NULL にならないとする REQUIRED の列と、過不足なく同じである。REPEATED の列も NULL にならない。それは、宣言された
+型とモードを実際のテーブルが持つことの一部である。
 
 変数:
 * `t` — 宣言されたテーブル。例: `raw.orders`
-* `n` — 列の名前。例: `order_id`
+* `p` — 列からの名前の並び。例: `order_id` だけの並び、`address` と `city` の並び
 * `i` — モデルの行での列の位置。例: 0
-* `x` — その位置にある、宣言された列とその値の型 -/
-theorem mem_requiredNames (t : Schema.Table) (n : String) : n ∈ requiredNames t ↔
-    ∃ i ∈ requiredColumns t, ∃ x, (modelColumns t)[i]? = some x ∧ x.1.mode = .required ∧ x.1.name = n := by
-  simp only [requiredNames, requiredColumns, List.mem_filterMap]
+* `x` — 宣言された列とその値の型
+* `fs` — 列の STRUCT の項目の宣言
+* `q` — その STRUCT の中の、項目までの名前の並び -/
+theorem mem_requiredNames (t : Schema.Table) (p : List String) : p ∈ requiredNames t ↔
+    (∃ i ∈ requiredColumns t, ∃ x, (modelColumns t)[i]? = some x ∧ x.1.mode = .required ∧ p = [x.1.name]) ∨
+      ∃ x ∈ modelColumns t, ∃ fs q, x.1.type = .struct fs ∧ Schema.RequiredAt fs q ∧ p = x.1.name :: q := by
+  rw [requiredNames, Schema.mem_requiredPaths]
   constructor
-  · rintro ⟨x, hx, h⟩
-    split at h <;> cases h
-    rename_i hm
-    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hx
-    exact ⟨i, ⟨((modelColumns t)[i], i), by simp [List.mem_zipIdx_iff_getElem?, hi], by simp [hm]⟩, _, List.getElem?_eq_getElem hi, hm, rfl⟩
-  · rintro ⟨i, -, x, hx, hm, rfl⟩
-    exact ⟨x, List.mem_of_getElem? hx, by simp [hm]⟩
+  · intro h
+    cases h with
+    | here h =>
+      obtain ⟨x, hx, he⟩ := List.mem_map.1 h
+      simp only [Schema.Field.mk.injEq] at he
+      obtain ⟨rfl, -, hm⟩ := he
+      obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hx
+      exact .inl ⟨i, List.mem_filterMap.2 ⟨((modelColumns t)[i], i), by simp [List.mem_zipIdx_iff_getElem?, hi], by simp [hm]⟩,
+        _, List.getElem?_eq_getElem hi, hm, rfl⟩
+    | inside h hq =>
+      obtain ⟨x, hx, he⟩ := List.mem_map.1 h
+      simp only [Schema.Field.mk.injEq] at he
+      obtain ⟨rfl, ht, -⟩ := he
+      exact .inr ⟨x, hx, _, _, ht, hq, rfl⟩
+  · rintro (⟨i, -, x, hx, hm, rfl⟩ | ⟨x, hx, fs, q, ht, hq, rfl⟩)
+    · exact .here (t := x.1.type) (List.mem_map.2 ⟨x, List.mem_of_getElem? hx, by simp [hm]⟩)
+    · exact .inside (m := x.1.mode) (List.mem_map.2 ⟨x, hx, by simp [ht]⟩) hq
 
-/-- What the mode REQUIRED of the declared columns means for the proofs, in words; empty for
-a table without such a column in the value model.
+/-- 意味: REQUIRED の場所についての文の、名前と「NULL を持たない」の後に続く部分。 -/
+def requiredText : String :=
+  " is a premise of every proof goal Flowtract generates from this model, taken from the declared mode REQUIRED: confirm that the column of the real table has the mode REQUIRED (an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise)."
 
-意味: 宣言のモード REQUIRED が証明の前提になっている列（値のモデルに残る列）を挙げ、実際のテーブルの列が
-そのモードを持つことを外部で確認する必要があることを述べた文。そのような列が無ければ空。 -/
+/-- 意味: STRUCT の中の REQUIRED の項目を挙げたときに加える文。 -/
+def nestedRequiredText : String :=
+  " A name with a dot is a field inside a STRUCT, written after the names of the column and of the fields around it: it holds no NULL in any STRUCT that is there, also where the STRUCT is an element of an array; where the STRUCT itself is NULL, nothing is asked of it. Confirm that such a field of the real table has the mode REQUIRED."
+
+/-- What the mode REQUIRED of the declared columns and of the fields inside a STRUCT means for the proofs, in words; empty for
+a table without one in the value model.
+
+意味: 宣言のモード REQUIRED が証明の前提になっている列と STRUCT の中の項目（値のモデルに残るもの）を挙げ、実際のテーブルが
+そのモードを持つことを外部で確認する必要があることを述べた文。そのようなものが無ければ空。 -/
 def requiredStatement (t : Schema.Table) : String :=
   let names := requiredNames t
   if names.isEmpty then "" else
-    " That " ++ ", ".intercalate names ++
-      (if names.length == 1 then " holds" else " hold") ++
-      " no NULL is a premise of every proof goal Flowtract generates from this model, taken from the declared mode REQUIRED: confirm that the column of the real table has the mode REQUIRED (an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise)."
+    " That " ++ ", ".intercalate (names.map (".".intercalate ·)) ++
+      (if names.length == 1 then " holds" else " hold") ++ " no NULL" ++ requiredText ++
+      (if names.any (·.length > 1) then nestedRequiredText else "")
 
 /-- 意味: 疑似列とワイルドカードテーブルについて、宣言が述べていることの文。どちらも無ければ空。 -/
 def pseudoStatement (t : Schema.Table) : String :=
@@ -121,22 +147,96 @@ def pseudoStatement (t : Schema.Table) : String :=
   (if t.wildcard then
     " The name ends with *: the table stands for all tables whose names begin with what is before it, at the moment a query reads it. Its rows are the rows of all of them, a column that one of them lacks is NULL there, and _TABLE_SUFFIX is the rest of the name of the table of the row. BigQuery takes the columns from the newest of these tables: confirm the columns listed here with that one, and that a column of the mode REQUIRED is in all of them." else "")
 
-/-- The premise stated for one external input table.
+/-- 意味: 入力テーブルのスキーマの前提のうち、列の照合順序についての文。 -/
+def noCollationText : String :=
+  " A column listed without a collation has none, also not through a default collation of its table or dataset."
 
-意味: 外部入力テーブル 1 つについての、外部で確認する前提の文。 -/
-def inputSchemaStatement (t : Schema.Table) : String :=
+/-- 意味: STRUCT の列があるときに加える文。項目の名前、型、モード、順序が挙げたとおりであることと、項目に照合順序が無いこと。項目の照合順序は、
+宣言に書く場所が無いので、無いことが前提になる。 -/
+def structText : String :=
+  " The fields inside a STRUCT, at any depth, are exactly the ones listed with it, in this order, with these types and modes. No field inside a STRUCT has a collation, through a default or of its own: a declaration has no place to state one there, and the model compares such texts by their characters."
+
+/-- 意味: 宣言に、STRUCT の列（STRUCT の配列を含む）があるか。 -/
+def hasStruct (t : Schema.Table) : Bool :=
+  t.columns.any fun c => match c.type with | .struct _ => true | _ => false
+
+/-- 意味: 入力テーブルのスキーマの前提のうち、BigQuery が強制しない制約についての文と、実際のテーブルを読んでいないという文。 -/
+def schemaEndText : String :=
+  " If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them: by the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model. Flowtract read no real table: the schema is the one declared in Lean."
+
+/-- **What the premise about an input table says beside its columns.** Both forms of it end with this value, so that neither
+can leave out a part of the premise.
+
+意味: 外部入力テーブルの前提のうち、列の一覧のほかに確認すること。列を別の項目に並べる文（`inputSchemaStatement`）も、列を書き出す文
+（`inputSchemaText`）も、これで終わる。 -/
+def schemaRest (t : Schema.Table) : String :=
+  noCollationText ++ (if hasStruct t then structText else "") ++ requiredStatement t ++ pseudoStatement t ++ schemaEndText
+
+/-- 意味: 列を別の項目に並べる文で、テーブルの名前の後に続く部分。 -/
+def schemaListedText : String :=
+  " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes."
+
+/-- The premise stated for one external input table, where a document lists the columns beside it.
+
+意味: 外部入力テーブル 1 つについての、外部で確認する前提の文。列は、文書の別の項目に並ぶ。 -/
+def inputSchemaStatement (t : Schema.Table) : String := "The table " ++ t.table ++ schemaListedText ++ schemaRest t
+
+/-- The same premise with the columns written out, for a report that is only text.
+
+意味: 外部入力テーブル 1 つについての、外部で確認する前提を、列を書き出して述べた文。どの列が何であると期待しているかを、
+名前、型（STRUCT の中の項目とそのモードまで）、モード、照合順序で並べる。 -/
+def inputSchemaText (t : Schema.Table) : String :=
   "The table " ++ t.table ++
-    " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes. A column listed without a collation has none, also not through a default collation of its table or dataset." ++ requiredStatement t ++ pseudoStatement t ++
-    " If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them: by the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model." ++
-    " Flowtract read no real table: the schema is the one declared in Lean."
+    " of the environment in which the pipeline runs has exactly these columns, in this order: " ++
+    ", ".intercalate (t.columns.map (·.text)) ++ "." ++ schemaRest t
+
+/-- What the model lets the rows of an existing table hold; the statements that write the table may be stricter.
+
+意味: 内容を持ち越すテーブルに実行の前からある行について、モデルが何を許すかを述べる文。NOT NULL や長さの制限は、前からある行には置かれない。 -/
+def existingRowsText : String :=
+  "The model lets a row that is there before the run hold NULL in every column that is not an array, and a text or BYTES value of any length, also where the statements that write the table demand NOT NULL or a length. A proof that needs more of these rows needs it as a stated assumption about the table."
+
+/-- What is expected of the columns of an existing table beside their names and types.
+
+意味: 前からあるテーブルの列について、名前と型のほかに確かめることを述べる文。 -/
+def existingColumnsText : String :=
+  "This is what the SQL of the node makes; the real table was not looked at. Every column is NULLABLE, and an array is REPEATED; no column has a length, a precision or a scale of its own. Excepted are the limits that the statements creating the table write: where there are any, a further premise of this report lists them. " ++ existingRowsText
+
+/-- The premise that the external inputs stand still during a run. The model has one content of every input for a whole run.
+
+意味: 外部の入力テーブルの行が、1 回の実行の間に変わらないという、外部で確認する前提の文。モデルは、どの入力テーブルにも、実行の全体で 1 つの内容だけを持つ。 -/
+def inputsUnchangedText : String :=
+  "Each external input table listed here holds the same rows from the first statement of a run that reads it to the last. The model has one content of every input for the whole run, while the framework sends the statements one after another. If an input changes in between, two tables of the pipeline can be made from different rows. The model has no such run, and no result of this report speaks about one."
+
+/-- What an assumption about a table that keeps its content is about.
+
+意味: 内容を持ち越すテーブルについて作成者が述べた前提に、必ず添える文。前提は、実行の前からある行についてのものである。 -/
+def stateBeforeRunText : String :=
+  "This is an assumption about rows that are there before the run. It has to hold before every run the result is used for, not only before this one. A proof that uses it says nothing about runs that start from other rows. This report does not determine whether a run leaves rows that satisfy it again: that needs a proved proposition whose statement contains the property (the theorem Flowtract.Verify.Program.after_every_run states what then follows)."
+
+/-- How the summary of the runs a proof covers is to be read.
+
+意味: 証明がどの実行に及ぶかのまとめの読み方を述べる文。 -/
+def runsCoveredText : String :=
+  "For every statement about a target that keeps its content: the propositions proved for the runs that find no table (tableAbsent) and for the runs that find it (tablePresent), each with what its accepted proofs cover and the assumptions they use about rows before the run, of the target or of a table upstream that keeps its content. Entries on both sides do not say that the statement holds after repeated runs: for that, the rows one run leaves must satisfy what the next one assumes (Flowtract.Verify.Program.after_every_run)."
+
+/-- What a verification says of a target that is a logical view over tables of the pipeline.
+
+意味: 対象が、パイプラインのテーブルを読む論理ビューであるとき、検証が何を述べ、何を述べないか。 -/
+def settledViewScope : String :=
+  "The target is a logical view over tables of the pipeline. What is verified is the view's own query, evaluated once after one run of the dependency closure built these tables: the rows it yields then, for every input that satisfies the premises. That the view is read so, with the external inputs it reads itself unchanged since that run, is listed as an outside premise. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
+
+/-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
+def viewReadingPremise : String :=
+  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
 
 /-- The premise stated for the table of a node that keeps its content between the runs.
 
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
 def stateSchemaStatement (t : Schema.Table) : String :=
   "If the table " ++ t.table ++
-    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns of the result of its own query. Its content is not assumed to satisfy anything the specification does not state." ++
-    " Flowtract read no real table: the schema is derived from the SQL."
+    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns of the result of its own query. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. Its content is not assumed to satisfy anything the specification does not state." ++
+    " " ++ existingRowsText ++ " Flowtract read no real table: the schema is derived from the SQL."
 
 /-- Why a declared column is not part of the model table.
 

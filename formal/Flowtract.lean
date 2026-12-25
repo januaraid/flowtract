@@ -53,6 +53,7 @@ import Flowtract.GoogleSql.Core.Lemmas
 import Flowtract.GoogleSql.Core.Builtin.CastLaws
 import Flowtract.GoogleSql.Core.Order
 import Flowtract.GoogleSql.Core.Exact
+import Flowtract.GoogleSql.Core.Exchange
 import Flowtract.GoogleSql.Core.Cases.ValidOrders
 import Flowtract.GoogleSql.Core.Cases.Dedup
 import Flowtract.GoogleSql.Core.Cases.SalesByRegion
@@ -150,12 +151,14 @@ import Flowtract.GoogleSql.Tree.FailWin
 import Flowtract.GoogleSql.Tree.FailTree
 import Flowtract.GoogleSql.Tree.Failed
 import Flowtract.GoogleSql.Tree.View
+import Flowtract.GoogleSql.Tree.WithDirect
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Tree.Syntax
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Named
+import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.Translate
 import Flowtract.Translate.Delivered
 import Flowtract.Translate.StepSound
@@ -182,6 +185,7 @@ import Flowtract.Extract
 import Flowtract.SemanticsDigest
 import Flowtract.Spec
 import Flowtract.Verify
+import Flowtract.Verify.CaseParts
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample

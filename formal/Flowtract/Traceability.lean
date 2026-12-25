@@ -33,6 +33,7 @@ import Flowtract.Translate.Faithful
 import Flowtract.Verify.InputPremises
 import Flowtract.Verify.EndToEnd
 import Flowtract.GoogleSql.Core.PathsRun
+import Flowtract.Verify.CaseParts
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport
 import Flowtract.Translate.Refusal
@@ -769,11 +770,11 @@ def requirements : List Entry := [
         "更新方式のキーに、同じ列名を 2 回挙げた一覧や、列名だけではない要素があるときは、枠組みが送る更新の文そのものを読んで変換する。更新の文を書けない宣言は、意味を定めていない更新として、そのノードを対応範囲外にする。大文字・小文字だけが違う列名は、書かれたまま別の名前として運ぶ。",
         "操作 read は SQL を解析しない。read が確かめる依存の順・循環・依存閉包は、宣言された依存についてのものである。dbt の宣言された依存は作成の分岐で計算されるので、増分の分岐だけで使う source() と自分のテーブルへの参照を含まない。増分更新のモデルでは、コンパイル済みコードに名前が書かれている、宣言されたソースを、依存先に加える（読まないものが加わることはある）。自分のテーブルへの参照は加えない。どちらも注記に書く。SQL が読むテーブルがすべて宣言された依存であることは、SQL を解析するとき（translate と verify）に確かめる。",
         "dbt のコンパイル済みコードは SELECT 文だけで、テーブルを作る・更新する文は、マテリアライゼーションと方式のマクロが決める。更新方式の対応づけは、パッケージ dbt と dbt_bigquery の組み込みのマクロの文を前提にする。名前から見て組み込みのマクロに取って代わりうるマクロ（接頭辞 default__・bigquery__ を除いた名前が組み込みのどれかと同じ、または materialization_ で始まる。generate_schema_name・generate_alias_name・generate_database_name を除く）は、警告 macro_may_replace_builtin で挙げるだけで、成果物を拒否しない。拒否するのは、宣言された方式・マテリアライゼーション・更新の方法が対応していないと明示されている場合と、読み取った内容から標準の更新のモデルと食い違うことが確定する場合である。マクロの要素のキーが macro.<package_name>.<name> でないマニフェストと、対応づけが前提にする組み込みのマクロが載っていないマニフェストは、「使えない」（3）とする。",
-        "dbt の run_results.json の args で確かめるのは、which（compile であること）、empty（false）、full_refresh（役割どおりであること）、defer・favor_state（無効）、introspect（有効）、sample・selector（指定が無い）、select・exclude（空）と、コンパイル結果の間での vars・target・profile の一致である。受け付ける値でなければ「使えない」（3）とする。キーが無い引数は、empty を除いて受け付ける。",
-        "dbt の明示的な全件更新のクエリは、--full-refresh を付けた 3 つ目のコンパイル結果から読み、それであることは args.full_refresh が true であることで確かめる。full_refresh: true のモデルは、どの実行でも作り直され、増分クエリは実行されないので、テーブルとして読む。そのコンパイル済みコードか sql_header が、増分の状態のコンパイル結果で作成の状態のものと違えば、対応範囲外のノードとする。全件更新のコンパイル結果があるとき、指定の有無でコードが変わるテーブル・ビューのモデルと、作り直さないと宣言されているのに指定のもとでのコードが作成のクエリとも増分クエリとも違う増分更新のモデルは、対応範囲外のノードとする。対象の依存閉包がテーブルとビューだけなら、全件更新のコンパイル結果は要求しない。",
+        "dbt の run_results.json の args で確かめるのは、which（compile であること）、empty（false）、full_refresh（役割どおりであること）、defer・favor_state（無効）、introspect（有効）、sample・selector（指定が無い）、select・exclude（空）と、コンパイル結果の間での vars・target・profile の一致である。受け付ける値でなければ「使えない」（3）とする。キーが無い引数は、empty を除いて受け付ける。latest_version_pointer_enabled_by_default は、作成の状態のものが真のとき、版の付かない名前のビューについての前提を警告するのに使う。",
+        "dbt の明示的な全件更新のクエリは、--full-refresh を付けた 3 つ目のコンパイル結果から読み、それであることは args.full_refresh が true であることで確かめる。full_refresh: true のモデルは、方式が書かれていないか merge か insert_overwrite なら、どの実行でも作り直され、増分クエリは実行されないので、テーブルとして読む。ほかの方式（microbatch など）なら対応範囲外である。テーブル・ビューとして読むモデルのコンパイル済みコードか sql_header が、増分の状態のコンパイル結果で作成の状態のものと違えば（invocation_id や run_started_at を書いた本文など）、そのモデルだけを対応範囲外のノードとし、成果物の全体は拒否しない。全件更新のコンパイル結果があるとき、指定の有無でコードが変わるテーブル・ビューのモデルと、作り直さないと宣言されているのに指定のもとでのコードが作成のクエリとも増分クエリとも違う増分更新のモデルは、対応範囲外のノードとする。対象の依存閉包がテーブルとビューだけなら、全件更新のコンパイル結果は要求しない。",
         "dbt は全件更新の指定を、どのモデルの本文にも渡す。そのため、全件更新のコンパイル結果が無いときは、テーブル・ビューのモデルと作り直さないと宣言されたモデルのすべてに警告 flag_dependence_not_checked を、あるときも、作り直さないと宣言されたモデルには警告 flag_dependence_one_rendering を出す。警告は、対象の依存閉包に限らず、成果物の全体について出す。",
         "dbt で、増分の状態のコンパイル結果として作成の状態と同じコンパイル結果を渡した場合は、2 つのマニフェストの invocation_id が同じなので見分けて、「使えない」とする。2 つのコンパイル済みコードが同じ増分更新のモデルは、注記で名前を挙げ、対象を指定したときは、その依存閉包の中のものを target.sameBranches に挙げ、終了コード 0 の答えの最初の文にも数を書く。終了コードは 0 のままである（is_incremental() の分岐を持たないモデルでは、2 つが同じになるのが正しいため）。",
-        "宣言された列（dbt のマニフェストの columns、Dataform の actionDescriptor.columns）は、成果物に書かれた順のまま読み、答えに渡す。値どうしの比較はオブジェクトのキーの順序に依らないので、dbt の複数のコンパイル結果の間では、各節の要素の並びと各ノードの宣言された列の並びを別に比べ、違えば「使えない」（3）とする。",
+        "宣言された列（dbt のマニフェストの columns、Dataform の actionDescriptor.columns）は、成果物に書かれた順のまま読み、答えに渡す。値どうしの比較はオブジェクトのキーの順序に依らないので、dbt の複数のコンパイル結果の間では、各ノードの宣言された列の並びを別に比べ、違えば「使えない」（3）とする。各節の要素の並びは、dbt が変わったファイルだけを読み直すと変わるので比べず、作成の状態のものを使う。",
         "Dataform の tags（実行するアクションの選択にだけ使う）と projectConfig.vars（コンパイル時の入力で、コンパイル済みの SQL に既に反映されている）、dbt の最上位の disabled は、文書上の意味から「効果が無い」に分類している。dbt の config.sql_header は、テーブルを作る・更新する文と同じジョブの先頭で送る SQL として読む。文として終わっていないもの、文字列でないものは、対応範囲外である。"]]
       limits := [.list [
         "抽出に未解決や不一致があれば受け付けないことは命題が述べるが、何が未解決・不一致だったかを報告することは述べない。",
@@ -826,7 +827,7 @@ def requirements : List Entry := [
           technical := [
             "成果物との照合は、検証の前の変換（Translate.step）が行う。検証が受け取るのは、変換が渡した結果だけである。",
             .list [
-              "変換が渡されたなら、同じ成果物について操作 read は答えを届けており、変換の対象と依存閉包の並びは、その報告のものである。閉包には、必要なコンパイル結果の不足も、読み取りの時点で分かる対応範囲外の理由も無く、前後に文を実行する論理ビューも無い。増分更新のノードは含まれることがある（step_closure）。",
+              "変換が渡されたなら、同じ成果物について操作 read は答えを届けており、変換の対象と依存閉包の並びは、その報告のものである。閉包には、必要なコンパイル結果の不足も、読み取りの時点で分かる対応範囲外の理由も無く、論理ビューに更新や NULL を許さない列の宣言も無い。増分更新のノードは含まれることがある（step_closure）。",
               "変換のノードの並びは、成果物の宣言された依存を対象からたどって届くノードとちょうど一致し（ソースを除く）、循環は無い（step_closure_exact）。"],
             "検証の判定（verify）が持つ依存グラフは、この変換から作り直したもので、成果物から読み直したものではない。成立したなら、次も成り立つ（verify_version_sound）。",
             .list [
@@ -886,20 +887,20 @@ def requirements : List Entry := [
           method := "受け付けの検査が通る条件は incrementalProblem_none_iff が、宣言が欠けた抽出結果が受け付けられないことは incomplete_incremental_rejected が、受け付けたグラフに宣言がそろって運ばれていることは normalize_incremental_delivered が述べる。" }, statements := [``Flowtract.Adapter.incrementalProblem_none_iff, ``Flowtract.Adapter.incomplete_incremental_rejected, ``Flowtract.Adapter.normalize_incremental_delivered] },
       { title := "読み取りの規則は、作成のクエリ、増分クエリ、全件更新のクエリ、更新の宣言、宣言された依存先を、成果物の JSON の値から決まった規則で読み取り、推測で補わない。モデルやアクションの節のどの要素も落とさない",
         description := {
-          summary := "クエリは、成果物に書かれた値をそのまま使う。例外は、列の契約を強制する dbt のテーブルと増分更新のモデルで、作成と全件更新のクエリを、dbt と同じく、宣言された列を選ぶ形に包む。依存先は、成果物に書かれた依存先から決まる。dbt の増分更新のモデルでは、コードに名前が書かれているソースを加える。モデルやアクションの節に並ぶ、名前の決まる要素は、どれも読み取り結果に現れる。Dataform の単体テストだけは、ふつうの実行で動かないので、ノードにしない。"
+          summary := "クエリは、成果物に書かれた値をそのまま使う。例外は、列の契約を強制する dbt のテーブルと増分更新のモデルで、作成と全件更新のクエリを、dbt と同じく、宣言された列を選ぶ形に包む。依存先は、成果物に書かれた依存先から決まる。dbt の増分更新のモデルでは、コードに名前が書かれているソースを加える。モデルやアクションの節に並ぶ、名前の決まる要素は、どれも読み取り結果に現れる。ノードにしないのは、ふつうの実行で動かない Dataform の単体テストと、何も送らない無効な操作だけである。無効な操作は、読み取りの注記に名前を挙げ、それに依存するアクションが依存先を引き継ぐ。"
           scene := some {
             who := "コンパイルされた SQL を自分の目で確かめたデータ開発者"
             situation := "確かめた SQL と、検証が読み取った SQL が同じかどうかが気になる"
             wants := "確かめた SQL や依存先が、選び直されずに、書かれたまま読み取られることを知る" }
-          scope := "命題が扱う節は、Dataform の tables・operations・assertions・notebooks・dataPreparations・propertyGraphs・declarations、dbt の nodes・sources と補助の節である。notebooks・dataPreparations・propertyGraphs については、target から名前が決まる要素に限る。Dataform の tests の要素は、ノードにせず、その名前を、順序だけの依存を見分けるために使う。規則が知らない最上位のキーを持つ成果物は、全体が対応範囲外になる（REQ-31）。ここで言う「成果物」は、読み取りの規則に渡された JSON の値である。"
+          scope := "命題が扱う節は、Dataform の tables・operations・assertions・notebooks・dataPreparations・propertyGraphs・declarations、dbt の nodes・sources と補助の節である。notebooks・dataPreparations・propertyGraphs については、target から名前が決まる要素に限る。Dataform の tests の要素は、ノードにせず、その名前を、テーブルを作らない依存先を除くために使う。規則が知らない最上位のキーを持つ成果物は、全体が対応範囲外になる（REQ-31）。ここで言う「成果物」は、読み取りの規則に渡された JSON の値である。"
           technical := [
             .heading "Dataform",
-            "文書の tables のどの要素についてもノードがあり、作成のクエリは query、増分クエリは incrementalQuery そのものである。依存先は dependencyTargets で、そのうちアサーションと単体テストは、順序だけの依存として別に持つ。operations・assertions のどの要素についても、名前と依存先を持つノードがあり（対応しているノードにはならない。操作の依存先も、順序だけのものを分ける）、notebooks・dataPreparations・propertyGraphs の、target から名前が決まる要素についても同じである。declarations のどの要素も宣言されたソースにある。増分テーブルは、全件更新のクエリを別に持たない（全件更新は作成のクエリを使う）。",
+            "文書の tables のどの要素についてもノードがあり、作成のクエリは query、増分クエリは incrementalQuery そのものである。依存先は dependencyTargets からアサーションと単体テストを除いたもので、無効にされていないアサーションは、順序だけの依存として別に持つ（単体テストと無効にされたアサーションは、ふつうの実行で動かず、何も止めない）。何も送らない無効な操作（disabled が真で、hasOutput を宣言していないもの）はノードにせず、それに依存するアクションが、その依存先を引き継ぐ。ほかの operations と assertions のどの要素についても、名前と依存先を持つノードがあり（対応しているノードにはならない。操作の依存先も、順序だけのものを分ける）、notebooks・dataPreparations・propertyGraphs の、target から名前が決まる要素についても同じである。declarations のどの要素も宣言されたソースにある。増分テーブルは、全件更新のクエリを別に持たない（全件更新は作成のクエリを使う）。",
             .heading "dbt",
-            "作成の状態のマニフェストの nodes のどの要素についてもノードがあり、作成のクエリはその compiled_code（テーブルか増分更新のノードで、契約が強制されていれば、dbt と同じく、宣言された列をこの順で選ぶ問い合わせで包んだもの）、依存先は depends_on.nodes を名前に直したもの（一時的なモデルは、その依存先に置き換える）に、増分更新のモデルでは、どれかのコンパイル結果のコードに名前が書かれている、宣言されたソースを加えたもの、増分更新のノードとして読み取られたなら、増分クエリは増分の状態のマニフェストの同じノードの compiled_code そのものである。全件更新のクエリは、全件更新のコンパイル結果の同じノードの compiled_code を作成のクエリと同じに扱ったもので、作り直さないと宣言されたモデルでは「なし」である（node_read）。補助の節（exposures、unit_tests など）のどの要素についてもノードがあり、sources のどの要素も宣言されたソースにある。",
+            "作成の状態のマニフェストの nodes のどの要素についてもノードがあり、作成のクエリはその compiled_code（テーブルか増分更新のノードで、契約が強制されていれば、dbt と同じく、宣言された列をこの順で選ぶ問い合わせで包んだもの）、依存先は depends_on.nodes を名前に直したもの（一時的なモデルは、その依存先に置き換える）に、増分更新のモデルでは、どれかのコンパイル結果のコードに（注釈と文字列リテラルの外で）名前が書かれている、宣言されたソースを加えたもの、増分更新のノードとして読み取られたなら、増分クエリは増分の状態のマニフェストの同じノードの compiled_code そのものである。全件更新のクエリは、全件更新のコンパイル結果の同じノードの compiled_code を作成のクエリと同じに扱ったもので、作り直さないと宣言されたモデルでは「なし」である（node_read）。補助の節（exposures、unit_tests など）のどの要素についてもノードがあり、sources のどの要素も宣言されたソースにある。同じプロジェクトのノードが作るテーブルを指すソースは、そのノードと取り違えないように識別名（unique_id）で運び、それを読むモデルだけを対応範囲外とする。",
             .heading "共通",
             "更新は、書かれた方式とキーに対応づけの規則（REQ-32）を当て、更新の文を変えるほかの設定を反映したものである。更新の文を書くのに要る宣言（方式、キー、条件、分割、更新する列）も、ノードに付ける。"]
-          trust := "ここに挙げた 4 つの命題（table_read、actions_read、node_read、entries_read）は、読み取りの規則の定義が、成果物の JSON の値の要素ごとに何を読むかを述べる。成果物のキーの意味の取り方（どのキーが作成のクエリか、など）が正しいことの保証ではない（信頼境界）。" }, statements := [``Flowtract.Adapter.Dataform.table_read, ``Flowtract.Adapter.Dataform.actions_read, ``Flowtract.Adapter.Dbt.node_read, ``Flowtract.Adapter.Dbt.entries_read] },
+          trust := "4 つの命題（table_read、actions_read、node_read、entries_read）は、読み取りの規則の定義が、成果物の JSON の値の要素ごとに何を読むかを述べる。成果物のキーの意味の取り方（どのキーが作成のクエリか、など）が正しいことの保証ではない（信頼境界）。" }, statements := [``Flowtract.Adapter.Dataform.table_read, ``Flowtract.Adapter.Dataform.actions_read, ``Flowtract.Adapter.Dataform.step_disabled, ``Flowtract.Adapter.Dataform.steps_handed_over, ``Flowtract.Adapter.Dbt.node_read, ``Flowtract.Adapter.Dbt.entries_read] },
       { title := "誤りを報告しているコンパイル結果、--empty を付けた・別のコマンドの・別の実行の・SQL を変えうる引数を付けたコンパイル結果、同じコンパイル結果を 2 つの役割で渡したもの、全件更新の指定の記録が役割に合わないコンパイル結果は、使えないとし、操作 read は「入力が使えない」（終了コード 3）で終わる",
         description := {
           summary := "本番で実行される SQL と違うものになりうるコンパイル結果や、取り違えたコンパイル結果を、検証の入力にしない。使えない理由が一つでもある読み取りについての判定は、ほかに何が書かれていても、どの対象が指定されていても、「入力が使えない」（終了コード 3）である。"
@@ -977,12 +978,12 @@ def requirements : List Entry := [
             wants := "書いた処理が、書いた順のまま、どの実行で送られるものとして読み取られたかを確かめる" }
           technical := [
             .heading "Dataform",
-            "一つのノードの SQL は、すべて一つのジョブで送る。作成と全件更新では preOps と postOps、増分更新では incrementalPreOps と incrementalPostOps を、空白だけの文字列を除いて、書かれた順に置く。操作のノードは queries を書かれた順に並べたものである。",
+            "一つのノードの SQL は、すべて一つのジョブで送る。作成と全件更新では preOps と postOps、増分更新では incrementalPreOps と incrementalPostOps を、空白だけの文字列を除いて、書かれた順に置く。版が 1.4.8 以前の文書では、ツールが増分更新でも preOps と postOps を送るので、2 組の一覧が違う増分テーブルは断る。テーブルを作る文に書き込まれる partitionBy と clusterBy は、決まった形で読めなければ断る（clause_text_unsupported）。操作のノードは queries を書かれた順に並べたものである。",
             .heading "dbt",
-            "フックは一つずつ別のジョブで、pre-hook、本体、post-hook の順に送る。`sql_header` は本体と同じジョブの先頭に置く。フックの中の `{{ this }}` は、ノードのテーブルの名前に置き換わる。ほかの Jinja を含むフック、文として終わっていない `sql_header` などは、対応範囲外の理由になる。`transaction: false` のフックは、dbt が表・ビュー・増分更新のモデルでは実行しないので、送るものに入れず、警告で知らせる。"]
+            "フックは一つずつ別のジョブで、pre-hook、本体、post-hook の順に送る。`sql_header` は本体と同じジョブの先頭に置く。フックの中の `{{ this }}` とその部分（`this.schema` など）、`{{ ref(…) }}`、`{{ source(…) }}` は、テーブルの名前に置き換わる。`ref` と `source` が指せるのは、そのモデルが依存すると書かれたものだけである。ほかの Jinja を含むフック、同じ名前のマクロがあるプロジェクトでこれらの語を使うフック、文として終わっていない `sql_header` などは、対応範囲外の理由になる。`transaction: false` のフックは、dbt が表・ビュー・増分更新のモデルでは実行しないので、送るものに入れず、警告で知らせる。"]
           scope := "読み取りは、SQL の中身を解析しない。テーブルと増分更新のノードがクエリのほかに送る SQL は、変換（translate）が、文ごとに解析して変換する。意味を定めていない文があれば断る。前後に SQL を送る論理ビューと、操作のノードを依存閉包に含む対象は、断る。"
           trust := "フレームワークが、成果物に書かれたものをこの順で送ること。" },
-        statements := [``Flowtract.Adapter.Dataform.sends_written, ``Flowtract.Adapter.Dbt.sends_written, ``Flowtract.Adapter.hookText_verbatim, ``Flowtract.Adapter.Dbt.unwritable_setting_unsupported] },
+        statements := [``Flowtract.Adapter.Dataform.sends_written, ``Flowtract.Adapter.Dataform.clause_text_unsupported, ``Flowtract.Adapter.Dbt.sends_written, ``Flowtract.Adapter.hookText_verbatim, ``Flowtract.Adapter.hookText_rendered, ``Flowtract.Adapter.Dbt.hook_names_dependency, ``Flowtract.Adapter.Dbt.unwritable_setting_unsupported] },
       { title := "結果は変えないが、成果物の外の事実に依る設定があれば、そのノードの名前と確認する事実を、警告として挙げる",
         description := {
           summary := "分割、列の違いの扱い、ポリシータグなど、実行の成否や読める範囲が実際のテーブルや環境に依る設定は、それだけを理由に断らず、何を確かめればよいかを知らせる。"
@@ -990,9 +991,9 @@ def requirements : List Entry := [
             who := "増分更新のテーブルに分割を設定しているデータ開発者"
             situation := "既にあるテーブルが、今の宣言と同じ分割で作られたかどうかは、成果物からは分からない"
             wants := "設定があるために外で確かめることを、テーブルの名前とともに受け取る" }
-          technical := "事実は、設定の分類の表に、キーごとに書いてある。警告の種類は setting_premise で、対象を指定した変換では、対象の依存閉包のノードのものだけを伝える。"
+          technical := "事実は、設定の分類の表に、キーごとに書いてある。警告の種類は setting_premise で、対象を指定した変換では、対象の依存閉包のノードと、それが読むソースのものだけを伝える。Dataform では、操作とソースの宣言の設定も挙げ、パーティションの列での絞り込みが必須のテーブルに依存するノードにも、どれを読むかを述べた警告を付ける。"
           trust := "表に書いた事実が、その設定について確かめるべきことを尽くしていること。" },
-        statements := [``Flowtract.Adapter.premise_listed, ``Flowtract.Adapter.Dataform.premise_warned, ``Flowtract.Adapter.Dbt.premise_warned] },
+        statements := [``Flowtract.Adapter.premise_listed, ``Flowtract.Adapter.Dataform.premise_warned, ``Flowtract.Adapter.Dataform.action_premise_warned, ``Flowtract.Adapter.Dataform.filter_reader_warned, ``Flowtract.Adapter.Dbt.premise_warned] },
       { title := "読み取りの規則に渡る JSON の値は、成果物のファイルの内容と一致する",
         description := {
           summary := "ファイルを読み、JSON として解釈し、規則に渡すまでの間に、内容が変わったり、順序が入れ替わったり、重複したキーの一方が黙って落ちたりしない。"
@@ -1051,20 +1052,20 @@ def requirements : List Entry := [
             who := "Dataform を新しい版に上げたチーム"
             situation := "成果物の構造は変わらず、書かれた版の番号だけが変わった"
             wants := "Flowtract の更新を待たずに、同じように読み取れる" }
-          summary := "使えない理由の無い文書の版の値を、数字を含むほかのどの値に変えても、受け付けられ、読み取る内容は変わらない。"
-          limits := "数字を 1 つも含まない値は、版が書かれていないものとして扱い、使えないとする。" }, statements := [``Flowtract.Adapter.Dataform.version_alone_accepted] },
-      { title := "nodes のどの要素の設定と列の記述にも、読み取りの規則の知らないキーが無い dbt の成果物は、dbt の版の番号の値だけを理由に拒否しない",
+          summary := "使えない理由の無い文書の版の値を、数字を含むほかのどの値に変えても、受け付けられる。1.4.8 より後の版の間では、読み取る内容も変わらない。"
+          limits := "数字を 1 つも含まない値は、版が書かれていないものとして扱い、使えないとする。1.4.8 以前の版の文書では、ツールが増分更新の前後に preOps と postOps を送る。そのため、それと違う incrementalPreOps か incrementalPostOps を持つ増分テーブルだけは、対応範囲外になる。" }, statements := [``Flowtract.Adapter.Dataform.version_alone_accepted] },
+      { title := "dbt の成果物は、dbt の版の番号の値だけを理由に拒否せず、版の番号を変えて加わる拒否の理由は、規則の知らないキーだけである",
         description := {
-          summary := "マニフェストの nodes のどの要素の設定と列の記述にも知らないキーが無く、すべてのコンパイル結果が同じ dbt の版を書いている限り、その番号の値は、拒否の理由にならない。"
+          summary := "すべてのコンパイル結果が同じ dbt の版を書いている限り、その番号の値は、拒否の理由にならない。モデルの設定と列の記述に規則の知らないキーがあれば、調べていない版では、そのキーの名前を挙げて断る。"
           scene := some {
             who := "dbt を新しい版に上げたチーム"
             situation := "マニフェストの形式の版は同じで、dbt の版の番号だけが変わった"
             wants := "Flowtract の更新を待たずに、同じように読み取れる" }
-          technical := "使えない理由が無く、設定と列の記述に知らないキーの無いコンパイル結果について、どのマニフェストの版の値も、数字を含むほかの同じ値に変えると、使えない理由は無いままで、対応範囲外のものも、読み取ったノードとソースも変わらない。コンパイル結果どうしの dbt の版が違うとき、形式の版（マニフェスト v12、run-results v6）が違うときは、番号の値とは別の理由で、使えないとする。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。調べた版では、それが dbt の設定でないと分かるので受け入れる。調べていない版では、新しい設定かもしれないので、そのノードを対応範囲外とする。"
-          limits := "作成の状態のマニフェストの nodes の要素（モデルのほか、テスト、シードなども含む）の一つにでも、設定か列の記述に知らないキーがあれば、命題はそのコンパイル結果について何も述べない。キーの表はモデルの設定の表なので、テストに固有の設定（severity など）も、知らないキーに当たる。対応している種別のモデルに知らないキーがあれば、同じ内容でも、調べた版ではそのキーを受け入れ、調べていない版ではそのモデルを対応範囲外とする。"
+          technical := "使えない理由が無く、対応している種別のモデルの設定と列の記述に知らないキーの無いコンパイル結果について、どのマニフェストの版の値も、数字を含むほかの同じ値に変えると、使えない理由は無いままで、対応範囲外のものも、読み取ったノードとソースも変わらない。コンパイル結果どうしの dbt の版が違うとき、形式の版（マニフェスト v12、run-results v6）が違うときは、番号の値とは別の理由で、使えないとする。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。調べた版では、それが dbt の設定でないと分かるので、名前を挙げた警告とともに受け入れる。調べていない版では、新しい設定かもしれず、成果物からは見分けられないので、そのノードを対応範囲外とする。知らないキーのあるモデルでも、版の値を変えて変わるのは、理由の一覧だけで、加わる理由はどれも知らないキーを場所と値とともに挙げる（version_changes_only_unknown_keys）。"
+          limits := "知らないキーが一つも無いときに読み取りの全体が変わらないことは、作成の状態のマニフェストの nodes のどの要素（テストやシードも含む）にも知らないキーが無い場合についてだけ述べる。キーの表はモデルの設定の表なので、テストに固有の設定（severity など）も、知らないキーに当たる。知らないキーがある場合については、モデルごとに、断る理由に加わりうるのがそのキーだけであることを述べる。"
           implementation := "確かめた版でなければ、警告が付く（この要件の別の条件）。" },
-        statements := [``Flowtract.Adapter.Dbt.version_alone_accepted] }],
-    theorems := [``Flowtract.versionOk_iff, ``Flowtract.Adapter.find_by_name, ``Flowtract.Examples.Interface.incremental_declaration_required, ``Flowtract.Examples.Interface.extraction_accepted, ``Flowtract.Adapter.problems_eq_nil_iff, ``Flowtract.Adapter.toGraph_edge, ``Flowtract.Adapter.candidates_toGraph, ``Flowtract.Adapter.combinationOutcome_kind, ``Flowtract.Adapter.judgeTarget_kind, ``Flowtract.Adapter.judge_kind, ``Flowtract.Adapter.readAnswer_kind, ``Flowtract.Examples.Interface.cycle_rejected, ``Flowtract.Examples.Interface.read_outcomes, ``Flowtract.Adapter.Dbt.nodeKind_supported, ``Flowtract.Adapter.Dbt.runProblems_ne_nil, ``Flowtract.Adapter.Dbt.flag_dependent_unsupported, ``Flowtract.Adapter.Dbt.runProblems_flag, ``Flowtract.Adapter.Dbt.runProblems_noflag, ``Flowtract.Adapter.Dbt.flag_dependence_warned, ``Flowtract.verify_sound] },
+        statements := [``Flowtract.Adapter.Dbt.version_alone_accepted, ``Flowtract.Adapter.Dbt.version_changes_only_unknown_keys] }],
+    theorems := [``Flowtract.versionOk_iff, ``Flowtract.Adapter.find_by_name, ``Flowtract.Examples.Interface.incremental_declaration_required, ``Flowtract.Examples.Interface.extraction_accepted, ``Flowtract.Adapter.problems_eq_nil_iff, ``Flowtract.Adapter.toGraph_edge, ``Flowtract.Adapter.candidates_toGraph, ``Flowtract.Adapter.combinationOutcome_kind, ``Flowtract.Adapter.judgeTarget_kind, ``Flowtract.Adapter.judge_kind, ``Flowtract.Adapter.readAnswer_kind, ``Flowtract.Examples.Interface.cycle_rejected, ``Flowtract.Examples.Interface.read_outcomes, ``Flowtract.Adapter.Dbt.nodeKind_supported, ``Flowtract.Adapter.Dbt.runProblems_ne_nil, ``Flowtract.Adapter.Dbt.flag_dependent_unsupported, ``Flowtract.Adapter.Dbt.changed_rendering_unsupported, ``Flowtract.Adapter.Dbt.source_of_node_unsupported, ``Flowtract.Adapter.Dbt.runProblems_flag, ``Flowtract.Adapter.Dbt.runProblems_noflag, ``Flowtract.Adapter.Dbt.flag_dependence_warned, ``Flowtract.verify_sound] },
   { id := "REQ-07",
     title := "SQL を証明の対象である形式モデルに変換しても、SQL の意味と型が変わらない",
     category := "SQL の意味論",
@@ -1218,7 +1219,7 @@ def requirements : List Entry := [
             "符号化の定義（Encodes）が、protocol buffers の実際の符号化であること（例による確認だけ）。",
             "記述子の集合が、解析器のモジュールのメッセージを記述していること。",
             "符号化してから復号すると元に戻ること。"]] }, statements := [``Flowtract.Proto.decode_faithful] },
-      { title := "解析器の答えは、書き戻せる規則で読む。受け付けた答えにあったことは、文の中での場所と、既定値の項目を除いて、すべて読み取った木にある",
+      { title := "解析器の答えは、書き戻せる規則で読む。受け付けた答えにあったことは、文の中での場所、書き方だけを表す印、既定値の項目を除いて、すべて読み取った木にある",
         description := {
           summary := "解析器の答えの中身を、知らないまま読み飛ばさない。規則の無い種類・項目・値を持つ答えは断る。"
           scene := some {
@@ -1228,11 +1229,11 @@ def requirements : List Entry := [
           technical := [
             "読み取りの規則（GoogleSql.Tree.read）は形式仕様の定義であり、製品はそれをそのまま実行する。",
             .list [
-              "受け付けた答えは、場所と既定値の項目を除けば、読み取った木から規則が書き戻したものである（read_written）。",
-              "同じ木に読まれる 2 つの答えの違いは、文の中での場所と、既定値の項目が書かれているかどうかに限られる（read_determines）。",
+              "受け付けた答えは、場所、書き方だけを表す印（GoogleSql.Tree.notationFields）、既定値の項目を除けば、読み取った木から規則が書き戻したものである（read_written）。",
+              "同じ木に読まれる 2 つの答えの違いは、文の中での場所、書き方だけを表す印、既定値の項目が書かれているかどうかに限られる（read_determines）。",
               "前後に実行する文と増分更新の文では、変数を読む式と一時関数の呼び出しを置き換えた答えが、読み取った文から規則が書き戻したものである（raw_written）。"]]
           limits := "前後に実行する文と増分更新の文について、読み取った文を、実行する処理に直すときに使わない項目（行の置き方など）があること、変数の宣言のうち値を書かないものは型だけを読むことは、この条件に含まれない。"
-          outOfScope := "既定値の表（GoogleSql.Tree.defaults）が、記述子の既定値と同じであること。手で確かめたものである。" },
+          outOfScope := "既定値の表（GoogleSql.Tree.defaults）が、記述子の既定値と同じであること。書き方だけを表す印が、問い合わせの意味を変えないこと。どちらも手で確かめたものである。" },
         statements := [``Flowtract.GoogleSql.Tree.read_written, ``Flowtract.GoogleSql.Tree.read_determines, ``Flowtract.GoogleSql.Tree.raw_written] },
       { title := "受け付けた文の中の定数は、どれも、値の読み違えが起こらないと分かっている書き方をしている",
         description := {
@@ -1241,11 +1242,11 @@ def requirements : List Entry := [
             who := "時刻の文字列を日付に変える SQL を検証しようとしたデータ開発者"
             situation := "文字列に、時間帯の名前が書かれている"
             wants := "BigQuery と違う日付に変わった SQL が、検証済みとして示されることを防ぐ" }
-          technical := "定数の文字列を、引用符の中身と語に区切って調べる（GoogleSql.Tree.ConstantText）。日付も時刻も出てこない定数は、どの書き方でも受け入れる。区切れない文字列と、`\\` を含む引用符つきの名前は断る。場所を持たない定数は、日付も時刻も入らない型のときだけ受け入れる。"
+          technical := "定数の文字列を、引用符の中身と語に区切って調べる（GoogleSql.Tree.ConstantText）。日付も時刻も出てこない定数は、どの書き方でも受け入れる。区切れない文字列と、`\\` を含む引用符つきの名前は断る。続けて書いた文字列は、つないだもので調べる。場所を持たない定数は、日付も時刻も入らない型のときだけ受け入れ、型が書かれたものなら、さらに、文の全体が定数に求める書き方をしていることを求める。"
           limits := [.list [
             "時間帯の名前を書いた日時の定数は、BigQuery と同じ値になるものも断る。",
             "定理（read_constants）は、問い合わせ 1 つで作るノードの文についてのものである。前後に実行する文と増分更新の文にも同じ検査を行うが、それを述べた定理は無い。"]]
-          trust := "解析器の答えが述べる、定数の文の中での場所。数字、符号、括弧、空白のどれでも始まらない文字列が、日付や時刻としては読まれないこと。ここで断るもののほかは、解析器が定数の変換を正しく計算すること。" },
+          trust := "解析器の答えが述べる、定数の文の中での場所。数字、符号、括弧、空白のどれでも始まらない文字列が、日付や時刻としては読まれないこと。数字で始まる文字列が時間帯の名前を持つ時刻として読まれるのは、4 桁か 5 桁の数字に `-` が続くときだけであること。ここで断るもののほかは、解析器が定数の変換を正しく計算すること。" },
         statements := [``Flowtract.GoogleSql.Tree.read_constants] },
       { title := "変換の結果を出さずに終わった実行は、出力ファイルを書かない",
         description := {
@@ -1280,14 +1281,14 @@ def requirements : List Entry := [
           technical := [.list [
             "検査は、名前に重複が無いこと、入力テーブルと同じ名前のノードが無いこと、全体が型付けできること、対象が閉包のノードであること、ビューのまま扱う対象なら閉包にテーブルが無いこと、契約の相手が互いに異なること、増分更新のテーブルの更新前に期待する列が、そのノードの作る列と同じであることである（step_checked）。",
             "問い合わせ 1 つで作るノードの解析木は、成果物にあるそのノードのコンパイル済み SQL から作った要求への答えを読んだものである。読むテーブルが増分更新のものなら、その名前だけを、更新後の内容の名前に替える（step_origin）。",
-            "前後に文を実行するノードと増分更新のノードの解析木は、成果物から組み立てた、実行する文のそれぞれへの答えを読み、途中の内容ごとのノードに直したものである（step_origin）。直したノードが文の列と同じ結果を許すことは、別の条件が述べる。行も列も変えないので読み飛ばした文は、外部で確認する前提に挙げる。",
+            "前後に文を実行するノードと増分更新のノードの解析木は、成果物から組み立てた、実行する文のそれぞれへの答えを読み、途中の内容ごとのノードに直したものである（step_origin）。前後に文を実行する論理ビューでは、直した並びに残るのは、ビューの問い合わせだけである。直したノードが文の列と同じ結果を許すことは、別の条件が述べる。行も列も変えないので読み飛ばした文は、外部で確認する前提に挙げる。",
             "テーブルを読む論理ビューが対象のときは、テーブルができた後に 1 回読んだ結果として、テーブルと同じ形で扱う。"]]
           limits := "実行する文の並びが、Dataform や dbt が実際に送るものと同じであることは、述べない。"
           outOfScope := "渡された答えが、その依頼に対する解析器の答えであること。" },
         statements := [``Flowtract.Translate.step_checked, ``Flowtract.Translate.step_origin] },
       { title := "解析器の答えを使う前の判定と、解析器への最初の依頼は、渡された答えによって変わらない",
         description := {
-          summary := "成果物の読み取り、解析器とランタイムの照合、スキーマと契約の宣言、問い合わせの前後に SQL を実行する論理ビューの有無の判定と、最初に解析器へ尋ねる内容は、解析器が何を答えても同じである。"
+          summary := "成果物の読み取り、解析器とランタイムの照合、スキーマと契約の宣言、論理ビューに更新か NULL を許さない列の宣言があるかの判定と、最初に解析器へ尋ねる内容は、解析器が何を答えても同じである。"
           scene := some {
             who := "形式仕様のレビュー担当者"
             situation := "解析器の正しさは証明されておらず、信頼しているものの 1 つである"
@@ -1326,18 +1327,20 @@ def requirements : List Entry := [
             situation := "外部の入力テーブルのうち 1 つを、Lean で宣言し忘れた"
             wants := "直すのが SQL ではなく、入力テーブルの宣言だと分かる" } },
         statements := [``Flowtract.Translate.step_schema_missing_refused] },
-      { title := "依存閉包に、問い合わせの前後に SQL を実行する論理ビューがあれば、変換は終了コード 4 で断る",
+      { title := "論理ビューの問い合わせの前後に SQL があるとき、変換の結果を出すのは、読んだ文のうちビューの問い合わせのほかに何も残らないときだけであり、論理ビューに更新か NULL を許さない列の宣言があれば、終了コード 4 で断る",
         description := {
-          summary := "それより前の判定を通ったときのことであり、たとえばスキーマの宣言も欠けていれば、そちらが先に終了コード 3 で断られる。前後に実行する SQL を、無いものとして扱わない。前後に SQL を実行するテーブルと、増分更新のテーブルは、送る文を順に読んで変換する。"
+          summary := "権限を与える文や、説明を付ける文は、ビューの行も列も変えないので読み飛ばし、成功することを外部で確認する前提に挙げる。テーブルに書く文、変数、検査などが前後にあれば、結果を出さない。前後に SQL を実行するテーブルと、増分更新のテーブルは、送る文を順に読んで変換する。"
+          technical := "残らない文には、ほかに、呼び出しを本体に置き換えた一時関数と、ビューを作る前に消す文がある（step_view_statements）。宣言による拒否は、それより前の判定を通ったときのことであり、たとえばスキーマの宣言も欠けていれば、そちらが先に終了コード 3 で断られる（step_view_statements_refused）。"
+          limits := "前後の SQL のために結果を出さないときの終了コードが 4 であることは述べない。文が BigQuery で使えるかどうかは、外部で確認する前提である。"
           scene := some {
             who := "論理ビューを上流に持つテーブルを検証しようとしたデータ開発者"
-            situation := "そのビューの設定に、作成の後に実行する SQL が書いてある"
-            wants := "SQL の誤りではなく、Flowtract がまだ対応していないのだと知り、証明を書き始める前に対象を選び直す" } },
-        statements := [``Flowtract.Translate.step_view_statements_refused] },
+            situation := "そのビューの設定に、作成の後で閲覧の権限を与える SQL が書いてある"
+            wants := "結果に関わらない SQL のために対象から外れることが無く、結果に関わる SQL が無視されることも無いと分かる" } },
+        statements := [``Flowtract.Translate.step_view_statements, ``Flowtract.Translate.step_view_statements_refused] },
       { title := "SQL が読むテーブルが、宣言された依存先に無いか、ノード自身であれば、変換は終了コード 3 で断る",
         description := {
           summary := "それより前の判定（成果物、解析器、スキーマの宣言、ノードの種類）を通ったときのことである。どちらが正しいかを推測せず、食い違いとして断る。宣言された依存先を SQL が読まないことは、食い違いとしない。"
-          limits := "ここで言う SQL は、ノードのテーブルを作る問い合わせである。増分更新の文は、更新前の自分のテーブルを読んでよい。増分更新の文と、前後に実行する文だけが読むテーブルが宣言に無いときに、終了コードが 3 であることは述べない。"
+          limits := "ここで言う SQL は、ノードのテーブルを作る問い合わせである。増分更新の文は、更新前の自分のテーブルを読んでよい。増分更新の文と、前後に実行する文だけが読むテーブルが宣言に無いときに、終了コードが 3 であることは述べない。文をいくつも実行するノードの問い合わせにある、`.` の無い名前は、前の文が作る一時テーブルなので、この照合に入れない。作る文が無ければ、解析器が拒否した文として断る。"
           scene := some {
             who := "依存を手で宣言しているデータ開発者"
             situation := "SQL に加えたテーブルを、依存の宣言に書き忘れた"
@@ -1476,7 +1479,7 @@ def requirements : List Entry := [
             who := "要件と証明を書くデータ開発者"
             situation := "入力テーブルの注文番号の列は、REQUIRED と宣言してある"
             wants := "その列が NULL の場合を、前提を書き足さずに考えから外す" }
-          scope := "対象になる列は、値のモデルに残る REQUIRED の列の全部であり、それだけである（mem_requiredNames）。"
+          scope := "対象になる列は、値のモデルに残る REQUIRED の列の全部であり、それだけである。報告に挙げる場所は、その列と、列の STRUCT の中の REQUIRED の項目の全部であり、それだけである（mem_requiredNames）。"
           outOfScope := [.list [
             "値のモデルに残らない REQUIRED の列（値の意味論が扱わない型、照合順序つき）。変換した文は、これらを読まない。",
             "中間テーブルと最終テーブルの列は、NULL を持ちうるものとして扱う。配列についての前提は、外部の入力テーブルと、増分更新のテーブルの更新前の状態だけに置き、この実行で作る上流のノードの結果、論理ビュー、途中の値には置かない。",
@@ -1737,30 +1740,43 @@ def requirements : List Entry := [
           outOfScope := "形式モデルの上で実現できることと、実際の環境にそのデータが在りうることは別であり、後者は述べない。"
           technical := "証明目標の前提を満たすどのデータベースにも、宣言されたすべての列（値のモデルに入らない型の列を含む）を持つ入力テーブルがあり、値のモデルを通した見え方がそのデータベースと同じである（input_realizable）。増分更新のテーブルは、更新前に在る場合には期待するスキーマの列をすべて持ち、まだ無い場合には、この入力テーブルの中にも無い。値のモデルに入らない列のセルは、抽象的な型の任意の 1 つの値で埋める。確認された反例について、カーネルの答えが正しいという仮定のもとで、これと、反例が確かめる内容とを 1 つの文にまとめた命題が confirmed_counterexample_realizable である。" },
         statements := [``Flowtract.Verify.input_realizable, ``Flowtract.Verify.confirmed_counterexample_realizable] },
-      { title := "増分更新のテーブルを含むパイプラインの反例は、証明目標と同じ入力（更新前のテーブルの状態を含む）を示せ、どの場合の実行かを述べる。その反例があれば、すべての場合についての証明目標は成り立たない",
+      { title := "増分更新のテーブルを含むパイプラインの反例は、証明目標と同じ入力（更新前のテーブルの状態を含む）と、どの場合の実行かを示し、最終テーブルの行を、残った行、現れた行、無くなった行に分ける。その反例があれば、すべての場合についての証明目標は成り立たない",
         description := {
-          summary := "証明目標が述べる入力テーブルの内容と、増分更新のテーブルの更新前の状態（まだ無い場合を含む）は、反例のデータとしても書ける。反例は、更新前の内容、今回の入力、どのテーブルを全件更新するか、実行の後の最終テーブル（またはエラー）を述べる。初回の作成か、更新か、全件更新かは、これで決まる。1 つの場合について反例があれば、すべての場合について述べる証明目標は成り立たない。"
+          summary := "証明目標が述べる入力テーブルの内容、増分更新のテーブルの更新前の状態（まだ無い場合を含む）、全件更新を求めるかどうかは、どれも反例のデータとして書ける。初回の作成か、更新か、全件更新かは、これで決まる。更新前から在る最終テーブルについては、前と後の内容の違いも示す。1 つの場合について反例があれば、すべての場合について述べる証明目標は成り立たない。"
           scene := some {
             who := "増分更新の反例への対応を準備する保守担当者"
-            situation := "更新した後のテーブルに同じ注文が 2 行できる場合を、反例として示したい"
-            wants := "更新前から重なっていたのか、今回の入力が重なりを生んだのかを、反例の入力から見分ける" }
+            situation := "更新した後のテーブルに、同じ注文が 2 行ある反例を受け取った"
+            wants := "2 行とも更新前から在ったのか、1 行はこの実行で現れたのかを見分ける" }
+          outOfScope := "どの行が要件の文に反したか。文はテーブル全体について述べるので、現れた行がそれとは限らない。"
           technical := [.list [
-            "証明目標が対象にするどの入力についても、入力テーブルと更新前のテーブルの内容が同じで、同じ前提を満たす反例の入力がある。前提は、宣言された入力テーブルと、増分更新のテーブルだけについてのものとする。逆に、確認された反例の入力は、証明目標が対象にする入力である。",
-            "更新前のテーブルの行を書けば、そのテーブルは既に在り（行が 0 でもよい）、書かなければ、まだ無い。証明目標が対象にする実行では、場合の述べる有無と、入力でのテーブルの有無とが一致する。",
-            "全件更新にするテーブルとして書けるのは、全件更新が許されているものだけである。上流の増分更新のテーブルも、同じように書く。"]]
-          limits := "違反した箇所（更新後のどの行が要件に反するか）は、反例のデータに無く、確認もしない。更新前の内容と今回の入力は、同じ入力の一覧に並び、テーブルの名前で見分ける。実行の後の内容を述べるのは最終テーブルだけで、上流の増分更新のテーブルの更新後の内容は述べない。検証の報告は、テーブルごとに、更新前に在るか、全件更新かを書くが、カタログの画面は書かず、更新前の内容も入力データとして並べる。画面で分けて示すことと、違反した箇所を示すことは、次の条件に分けてある。" },
-        statements := [``Flowtract.Verify.Program.admissible_data, ``Flowtract.Verify.Program.matches_of_runs, ``Flowtract.Verify.Program.postRefutes_not_goal, ``Flowtract.Verify.Program.runRefutes_not_goal] },
-      { title := "増分更新のテーブルを含むパイプラインの反例の画面では、更新前の状態、今回の入力、更新の種類、更新後の状態、要件に反した箇所を分けて示す",
+            "証明目標が対象にするどの場合のどの入力についても、入力テーブルと更新前のテーブルの内容が同じで、同じ前提を満たし、形式モデルがその場合のものになる反例のデータがある（case_data。形の整ったパイプラインについて）。許されていない全件更新を求める場合は、ふつうの実行と同じモデルになるので、求めないものとして書く。前提は、宣言された入力テーブルと、増分更新のテーブルだけについてのものとする。逆に、確認された反例の入力は、証明目標が対象にする入力である。",
+            "ある実行が取りうる処理は、テーブルが無ければ作成、在れば更新、許されていれば全件更新であり、それだけである（segment_iff）。",
+            "行の違いは、データから計算する。前の内容は残った行と無くなった行を、後の内容は残った行と現れた行を、回数も含めて合わせたものである（postRefutes_change）。値を書き換えた行は、無くなった 1 行と、現れた 1 行になり、消して同じ値で書き直した行は、残った行になる。"]]
+          limits := "実行の後の内容を述べるのは最終テーブルだけで、上流の増分更新のテーブルの更新後の内容は述べない。行の違いを示すのは、最終テーブルが実行の前から在り、実行が成功する反例だけである。" },
+        statements := [``Flowtract.Verify.Program.case_data, ``Flowtract.Verify.Program.admissible_data, ``Flowtract.Verify.Program.matches_of_runs, ``Flowtract.GoogleSql.Core.Update.segment_iff, ``Flowtract.Verify.Program.postRefutes_change, ``Flowtract.Verify.Program.postRefutes_not_goal, ``Flowtract.Verify.Program.runRefutes_not_goal] },
+      { title := "増分更新のテーブルを含むパイプラインの反例の画面は、実行の前の内容を今回の入力と見分けて示し、初回の作成か、更新か、全件更新かを述べる",
         description := {
-          summary := "反例を読む人が、更新前から在った行と今回の入力の行とを取り違えず、更新の後のどこが要件に反したかまで分かる。今の画面は、更新前の内容を入力データとして並べ、更新の種類と、反した箇所を示さない。"
+          summary := "反例を読む人が、更新前から在った行と今回の入力の行とを取り違えず、どの種類の実行の反例なのかが分かる。"
           scene := some {
             who := "増分更新の反例を画面で受け取った保守担当者"
-            situation := "同じ注文の行が 2 つ並ぶ出力を見ている"
-            wants := "更新前から在った行と今回加わった行とを見分け、更新の処理と今回の入力のどちらを調べるかを決める" }
+            situation := "2 つのテーブルの行が並んでいて、どちらが更新前の内容か分からない"
+            wants := "更新の処理と今回の入力の、どちらを調べるかを決める" }
           confirm := [
-            { what := "増分更新のテーブルの反例で、更新前の状態（まだ無い場合を含む）、今回の入力、作成・更新・全件更新のどれか、更新後の状態、要件に反した箇所が分かれて並ぶこと"
-              how := "作った後に、反例のあるページを開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。違反した箇所は、反例のデータにも無い。画面の内容は形式仕様の定義が作るので、作るときに命題を付けられる。" },
+            { what := "前の内容、入力、実行の種類、出力、変わった行が、読む順に並び、取り違えないこと"
+              how := "増分更新のテーブルの反例のあるページを開いて読む" }]
+          limits := "この実行で変わった行の表と、仮定した時刻と関数の値の並びは、命題に無い。" },
+        statements := [``Flowtract.Viewer.case_said, ``Flowtract.Viewer.before_said] },
+      { title := "増分更新のテーブルを含むパイプラインの反例は、更新の後のテーブルのどの行が要件の文に反したかを示す",
+        description := {
+          summary := "行の多い反例で、反した行をすぐに見つけられる。いまは示していない。"
+          scene := some {
+            who := "行の多い出力の反例を受け取った開発者"
+            situation := "出力は条件を満たさないとだけ書かれ、どの行のことか分からない"
+            wants := "反した行を、出力の中から探さずに知る" }
+          confirm := [
+            { what := "出力のどの行が要件の文に反するか"
+              how := "報告にある出力の行を、要件の文と見比べる" }]
+          notFormal := "まだ作っていない。要件の文はテーブル全体についての任意の命題なので、反した行は計算では決まらない。示すには、反例を書く人が行を挙げ、それが反する行であることも証明する、新しい書き方が要る。" },
         statements := [] },
       { title := "証明目標が対象にする入力の、宣言された入力テーブルの内容は、どれも反例のデータとして書ける",
         description := {
@@ -2078,12 +2094,12 @@ def requirements : List Entry := [
         statements := [``Flowtract.mkReport_assumptions, ``Flowtract.mkReport_assumptionRows, ``Flowtract.Verify.rowsOnce_same] },
       { title := "報告は、外部の入力テーブルのどの列が REQUIRED であることに証明目標が依っているかを、外部で確かめる前提として挙げる",
         description := {
-          summary := "外部の入力テーブルの REQUIRED の列は、どの証明目標でも前提になっているので、値のモデルに残るものがすべて、外部で確かめる前提として報告に挙がる。"
+          summary := "外部の入力テーブルの REQUIRED の列と、列の STRUCT の中の REQUIRED の項目は、どの証明目標でも前提になっているので、値のモデルに残るものがすべて、外部で確かめる前提として報告に挙がる。"
           scene := some {
             who := "検証の結果を使うデータ開発者"
             situation := "報告が、入力テーブルの列に NULL が無いことを前提にしている"
             wants := "実際のテーブルのどの列のモードを確かめればよいかを知る" }
-          technical := "宣言された外部入力テーブルごとに、期待する列の名前・型・モードを並べ、値のモデルに残る REQUIRED の列の名前を挙げて、実際のテーブルの列が REQUIRED であることの確認を求める（製品の報告。Verify.Render の inputSchemaText と Translate.requiredStatement）。挙げる名前は、値のモデルに残る REQUIRED の列の名前とちょうど一致し（Translate.mem_requiredNames）、宣言されたどの入力テーブルも、報告の前提の一覧に挙がる（inputSchema_listed）。Flowtract は実際のテーブルを読まない。" },
+          technical := "宣言された外部入力テーブルごとに、期待する列の名前・型・モードを、STRUCT の中の項目まで並べ、値のモデルに残る REQUIRED の列と、その STRUCT の中の REQUIRED の項目を挙げて、実際のテーブルのその列と項目が REQUIRED であることの確認を求める（製品の報告。Translate.inputSchemaText と inputSchemaStatement。列の一覧のほかの部分は、どちらも同じ値 schemaRest）。挙げる場所は、値のモデルに残る REQUIRED の列と、その STRUCT の中の REQUIRED の項目の場所とちょうど一致し（Translate.mem_requiredNames）、宣言されたどの入力テーブルも、報告の前提の一覧に挙がる（inputSchema_listed）。Flowtract は実際のテーブルを読まない。" },
         statements := [``Flowtract.Translate.mem_requiredNames, ``Flowtract.Verify.inputSchema_listed] },
       { title := "検証の条件は、整合性・来歴・証明の 3 つの観点に分けて読める",
         description := {
@@ -2156,7 +2172,7 @@ def requirements : List Entry := [
             situation := "「更新前の表に重複が無い」という前提を使う証明も、証明済みの命題として並ぶ"
             wants := "更新前の表がどんな内容でも及ぶ保証だと読まれない報告の定義になっていることを確かめる" }
           outOfScope := "「更新前の状態」の前提を使う証明は、既にあるテーブルへの実行については、「その前提を満たす実行に限る」とだけ示す: 更新前のどの内容でその前提が成り立つかは、宣言からは決まらないので、報告は述べない。使う前提は証明目標の仮定に入っている前提であり、論理的に必要な前提とは限らないので、範囲は実際より狭く示されることがある。"
-          limits := "この範囲は報告の定義にあり、製品の出力（文と JSON）には、いまは書き出されない。初回の作成について「すべて」と示すことの意味を述べる命題は、事後条件についてだけある。成功の保証の証明が「更新前の状態」の前提を使うとき、それが初回の作成に及ぶことは、この条件の命題は述べない。"
+          limits := "この範囲は、製品の報告（文と JSON）では命題ごとに書き出す。画面には、まだ示さない。初回の作成について「すべて」と示すことの意味を述べる命題は、事後条件についてだけある。成功の保証の証明が「更新前の状態」の前提を使うとき、それが初回の作成に及ぶことは、この条件の命題は述べない。"
           technical := "範囲は、命題の結果と、受理された証明が使う前提の出どころと宣言だけから機械的に決まり、「すべて」「使う『更新前の状態』の前提を満たす実行に限る」「何も確立していない」「確定していない」のどれかである。結果が証明済みでない行は、どちらの種類の実行についても「何も確立していない」である（範囲が「何も確立していない」以外なら、その命題は証明済みである。coverage_only_proved）。検査器が健全であるという仮定のもとで: 初回の作成について「すべて」と示された事後条件の命題は、対象テーブルが無いどの入力についても、使う前提のうち「更新前の状態」以外のものが成り立てば、成功した実行の結果が要件の条件を満たす（coverage_creation）。テーブルが既にある実行について「すべて」と示された命題は、使う「ほかの入力」の前提を満たすどの入力についても、対象テーブルの更新前の状態をどう差し替えても、差し替えた入力が、使う前提のうち Flowtract が置くもの（期待するスキーマと、実行環境の容量）を満たす限り、事後条件なら、成功した実行の結果が要件の条件を満たし（coverage_every_prestate）、成功の保証なら、どの実行も成功する（coverage_success_every_prestate）。対象テーブルが増分更新のノードでなければ、行は範囲を持たない。範囲が結果と前提の区分にどう対応するか（coverageOf_spec）は、定義を場合ごとに書き下したものである。保証の中身は、ほかの 4 つの命題にある。証明目標は、テーブルが無い場合とある場合、全件更新の有無のすべてについて述べるので、初回の作成だけについての証明が証明済みになることは無い。" },
         statements := [``Flowtract.coverageOf_spec, ``Flowtract.coverage_only_proved, ``Flowtract.coverage_creation, ``Flowtract.coverage_every_prestate, ``Flowtract.coverage_success_every_prestate] },
       { title := "対象テーブルが増分更新のノードであるとき、報告は、同じ文と種類を持つ命題の行を、初期状態について確立しているものと、テーブルが既にある実行について確立しているものに分けて、それぞれが依る前提とともに並べる",
@@ -2166,9 +2182,18 @@ def requirements : List Entry := [
             who := "増分更新の報告の定義をレビューする人"
             situation := "「注文番号は重複しない」に、更新前の状態の前提を使う証明と、使わない証明が付くことが考えられる"
             wants := "日々の更新についてはどの証明が更新前の状態の前提に頼り、どの証明が頼らないかを読める報告の定義になっていることを確かめる" }
-          limits := "これは報告の定義の性質である。製品の出力（文と JSON）には、このまとめは、いまは書き出されない。証明目標は、テーブルが無い場合とある場合のどちらについても述べるので、2 つの側には同じ行が並び、違うのは及ぶ範囲だけである。"
+          limits := "このまとめは、製品の JSON の報告に書き出す。文の報告には、範囲を命題ごとに書き、まとめは書かない。画面には、まだ示さない。証明目標は、テーブルが無い場合とある場合のどちらについても述べるので、2 つの側には同じ行が並び、違うのは及ぶ範囲だけである。"
           technical := "文と保証の種類の組ごとのまとめがあり、初期状態の側には、その文と種類を持つ命題のうち、行の範囲が初期状態について「何も確立していない」でないもの（したがって証明済みのもの）のすべてが、その範囲と、受理された証明が使う前提とともに並び、それ以外は並ばない。テーブルが既にある実行の側も同じである。対象テーブルが増分更新のノードなら、仕様の命題のそれぞれについて、その文と種類のまとめがある（どちらかの側が空なら、その種類の実行についてその文を確立している証明が今回の検証に無い、と読める）。増分更新のノードでなければ、まとめの一覧は空で、どの行も範囲を持たない。まとめは行を並べるだけで、評価や点数を持たない。両方の側に行があることは、繰り返し実行した後に性質が成り立つことを意味しない: 初期状態の証明が与える性質と、保存の証明が更新前の状態に仮定する性質が噛み合うことが要り、それは報告が判定しない（REQ-32）。" },
-        statements := [``Flowtract.statementCoverage_reported, ``Flowtract.mem_coveringRows_iff] }],
+        statements := [``Flowtract.statementCoverage_reported, ``Flowtract.mem_coveringRows_iff] },
+      { title := "テーブルを作り、外部の入力テーブルを持つパイプラインの検証の報告は、入力テーブルの行が 1 回の実行の間に変わらないことを、テーブルの名前とともに、外部で確認する前提として挙げる",
+        description := {
+          summary := "形式モデルでは、どの外部の入力テーブルも、1 回の実行の間、同じ行を持つ。実際には、フレームワークが文を順に送る間に、入力テーブルが書き換わることがある。"
+          scene := some {
+            who := "夜間のパイプラインを運用するデータ開発者"
+            situation := "売上の明細と日ごとの合計を別々の文で作る間にも、受注のテーブルに行が届く"
+            wants := "明細と合計が一致するという保証が、実行中に受注のテーブルが変わらないことに頼っていると知る" }
+          limits := "入力テーブルが実際に変わらないことは、Flowtract の外で確かめる。閉包がビューだけのときは、評価が 1 つの文で終わるので、この前提は挙げない。" },
+        statements := [``Flowtract.Verify.inputsUnchanged_listed] }],
     theorems := [``Flowtract.assumptionConflict_reported, ``Flowtract.assumptionConflicts_nil_iff, ``Flowtract.verify_eq_conditions, ``Flowtract.obligationsOk_evidenceConsistent, ``Flowtract.versionOk_split, ``Flowtract.Examples.ReportExample.not_attempted, ``Flowtract.requirementVerdict_invalid_precheck, ``Flowtract.Premise.otherInputs_any_prestate, ``Flowtract.asDenote_any_prestate, ``Flowtract.Examples.ReportExample.established_no_prestate_notion, ``Flowtract.Examples.ReportExample.established_assumptions] },
   { id := "REQ-17",
     title := "検証の技術的な結果を、CI が取り違えなく使えるように、終了コードと機械可読な結果で返し、リリースしてよいかどうかは判定しない",
@@ -3121,13 +3146,13 @@ def requirements : List Entry := [
                                                                                                      technical := "分類の表に同じキーは二度現れず、ツールが書く記録（名前、時刻など）でないキーは、どれも理由の文を持つ。`read` の答えは、ノードが使っている設定を、扱いと理由とともに示す。"
                                                                                                      trust := "表の分類と理由そのもの。調べた版のソースと文書からの判断である。" },
                                                                                                    statements := [``Flowtract.Adapter.one_class, ``Flowtract.Adapter.Dataform.settings_classified, ``Flowtract.Adapter.Dbt.settings_classified] },
-      { title := "読み取りの規則は、対応している種別のノードと、その中の、規則が読むオブジェクトのすべてのキーを分類し、使われている「意味を定めていない機能」のキーと、知らないキー（調べた版の dbt の設定と列の記述に直接書かれたものを除く）を、そのノードが対応範囲の外にある理由として挙げる", description := {
-          summary := [.paragraph "キーの表（Dataform: テーブルのキー。dbt: モデルのキーと設定のキー）に無いキーと、機能のキーで値が既定値でないものは、必ず報告される。例外は、調べた版の dbt の成果物で、設定と列の記述に直接書かれた、表に無いキーである（設定のフック、contract、partition_by の中の知らないキーは、例外にならない）。これは対応範囲の外にある理由にせず、影響しないものとして受け入れる。", .paragraph "読み取りが挙げる理由（種別、宣言された機能、意味を定めていない更新）が一つでもあるノードは、依存グラフの上で対応しているノードにならず、それを依存閉包に含む検証は成立しない。"],
+      { title := "読み取りの規則は、対応している種別のノードと、その中の、規則が読むオブジェクトのすべてのキーを分類し、使われている「意味を定めていない機能」のキーと、知らないキー（調べた版の dbt の設定と列の記述に直接書かれたものを除く）を、そのノードが対応範囲の外にある理由として挙げる。例外のキーは、名前を挙げた警告とともに受け入れる", description := {
+          summary := [.paragraph "キーの表（Dataform: テーブルのキー。dbt: モデルのキーと設定のキー）に無いキーと、機能のキーで値が既定値でないものは、必ず報告される。例外は、調べた版の dbt の成果物で、設定と列の記述に直接書かれた、表に無いキーである（設定のフック、contract、partition_by の中の知らないキーは、例外にならない）。これは対応範囲の外にある理由にせず、読まれないことを確認する警告を付けて受け入れる。", .paragraph "読み取りが挙げる理由（種別、宣言された機能、意味を定めていない更新）が一つでもあるノードは、依存グラフの上で対応しているノードにならず、それを依存閉包に含む検証は成立しない。"],
                                                                                                                                                         scene := some {
                                                                                                                                                           who := "フレームワークを更新したデータ開発者"
                                                                                                                                                           situation := "新しい版で加わった設定が、成果物に初めて現れた"
-                                                                                                                                                          wants := "Flowtract が知らない設定を読み飛ばしたまま検証することを防ぎ、その設定の名前を知る" }, technical := "ノードの中のオブジェクト（Dataform: target、canonicalTarget、dependencyTargets の要素、actionDescriptor と、その columns の要素、bigquery と、その additionalOptions。dbt: depends_on、columns の各列の記述、設定の contract・フック・partition_by）のキーも、同じ規則で分類する。そのどれかに、知らないキー（Dataform の actionDescriptor.compilationMode など）か、使われている機能のキーがあれば、そのテーブル・モデルは、対応しているノードとして読み取られない（table_nested_key_unsupported、model_nested_key_unsupported）。「効果が無い」と分類したキーの値の中は見ない（その分類が「中の何も影響しない」という判断である）。対応していない種別のノードは、種別そのものが理由になる。何も報告されないオブジェクトのキーは、上の例外を除いてすべて表にあり、機能のキーはどれも既定値である。そのようなキーを持つテーブル・モデルから読み取ったノードには、対応範囲の外にある理由が必ず付く。dbt の設定と列の記述に利用者が書いた知らないキーは、調べた版の dbt では、dbt も dbt-bigquery も読まないものと判断し、影響しないものとして受け入れる。調べていない版では、知らないキーとして断る（custom_key_unsupported、model_nested_key_unsupported）。版の判定に使うのは、成果物に書かれた dbt の版だけである。宣言されたソース（Dataform の declarations）が規則に合わないときの理由は、それに依存するテーブルに付ける（declaration_unsupported）。", trust := "どのキーをどう分類するかの表そのもの（調べた版の成果物とキーの文書上の意味からの判断である）。調べた版の dbt で受け入れる知らないキーを、dbt も dbt-bigquery も読まないこと。dbt-bigquery の版は成果物に書かれていないので、調べた版であることは確かめない。" },
-        statements := [``Flowtract.Adapter.classify_unknown, ``Flowtract.Adapter.classify_feature, ``Flowtract.Adapter.classify_nil, ``Flowtract.Adapter.classifyAt_unknown, ``Flowtract.Adapter.Dataform.table_unknown_or_feature_unsupported, ``Flowtract.Adapter.Dataform.table_nested_unsupported, ``Flowtract.Adapter.Dbt.model_unknown_or_feature_unsupported, ``Flowtract.Adapter.Dbt.model_nested_unsupported, ``Flowtract.Adapter.supportedKind_iff_unsupported_nil, ``Flowtract.Adapter.unsupported_node_rejected, ``Flowtract.Adapter.Dataform.table_nested_key_unsupported, ``Flowtract.Adapter.Dbt.model_nested_key_unsupported, ``Flowtract.Adapter.Dbt.custom_key_unsupported, ``Flowtract.Adapter.Dataform.declaration_unsupported] },
+                                                                                                                                                          wants := "Flowtract が知らない設定を読み飛ばしたまま検証することを防ぎ、その設定の名前を知る" }, technical := "ノードの中のオブジェクト（Dataform: target、canonicalTarget、dependencyTargets の要素、actionDescriptor と、その columns の要素、bigquery と、その additionalOptions。dbt: depends_on、columns の各列の記述、設定の contract・フック・partition_by）のキーも、同じ規則で分類する。そのどれかに、知らないキー（Dataform の actionDescriptor.compilationMode など）か、使われている機能のキーがあれば、そのテーブル・モデルは、対応しているノードとして読み取られない（table_nested_key_unsupported、model_nested_key_unsupported）。「効果が無い」と分類したキーの値の中は見ない（その分類が「中の何も影響しない」という判断である）。対応していない種別のノードは、種別そのものが理由になる。何も報告されないオブジェクトのキーは、上の例外を除いてすべて表にあり、機能のキーはどれも既定値である。そのようなキーを持つテーブル・モデルから読み取ったノードには、対応範囲の外にある理由が必ず付く。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。それと dbt-bigquery が読む設定とは、成果物の中で同じ形をしていて、見分けられない。調べた版では、dbt と調べた dbt-bigquery が読むキーの一覧があるので、知らないキーを受け入れ、読まれないことを確認する警告を付ける（custom_key_warned）。調べていない版では、知らないキーとして断る（custom_key_unsupported、model_nested_key_unsupported）。版の判定に使うのは、成果物に書かれた dbt の版だけである。宣言されたソース（Dataform の declarations）が規則に合わないときの理由は、それに依存するテーブルに付ける（declaration_unsupported）。", trust := "どのキーをどう分類するかの表そのもの（調べた版の成果物とキーの文書上の意味からの判断である）。調べた版の dbt で受け入れる知らないキーを、dbt も dbt-bigquery も読まないこと。dbt-bigquery の版は成果物に書かれていないので、調べた版であることは確かめない。" },
+        statements := [``Flowtract.Adapter.classify_unknown, ``Flowtract.Adapter.classify_feature, ``Flowtract.Adapter.classify_nil, ``Flowtract.Adapter.classifyAt_unknown, ``Flowtract.Adapter.Dataform.table_unknown_or_feature_unsupported, ``Flowtract.Adapter.Dataform.table_nested_unsupported, ``Flowtract.Adapter.Dbt.model_unknown_or_feature_unsupported, ``Flowtract.Adapter.Dbt.model_nested_unsupported, ``Flowtract.Adapter.supportedKind_iff_unsupported_nil, ``Flowtract.Adapter.unsupported_node_rejected, ``Flowtract.Adapter.Dataform.table_nested_key_unsupported, ``Flowtract.Adapter.Dbt.model_nested_key_unsupported, ``Flowtract.Adapter.Dbt.custom_key_unsupported, ``Flowtract.Adapter.Dbt.custom_key_warned, ``Flowtract.Adapter.Dataform.declaration_unsupported] },
       { title := "組み込み以外のパッケージのマクロがあることだけを理由に、dbt の成果物を拒否しない",
         description := {
           summary := "プロジェクトや導入したパッケージのマクロを足しても、読み取りの結果で変わるのは警告だけである。組み込みのマクロに取って代わりうる名前のマクロでも同じである。"
@@ -3135,7 +3160,7 @@ def requirements : List Entry := [
             who := "dbt のプロジェクトを検証したいデータ開発者"
             situation := "導入しているパッケージが、組み込みのマクロと同じ名前のマクロを持っている"
             wants := "そのことだけで検証を断られず、何を確かめればよいかを警告で知る" }
-          technical := "与えられたどのコンパイル結果にも同じマクロを足した場合について述べる。足すマクロは、キーが macro.<package_name>.<name> の形で、組み込みのパッケージのものでなく、まだ使われていない識別名を持ち、値に同じキーが 2 度現れないものである。ノード、ソース、クエリ、使えない理由、対応範囲の外にある理由は、どれも変わらず、どの呼び出しについての判定も同じである。"
+          technical := "与えられたどのコンパイル結果にも同じマクロを足した場合について述べる。足すマクロは、キーが macro.<package_name>.<name> の形で、組み込みのパッケージのものでなく、まだ使われていない識別名を持ち、値に同じキーが 2 度現れず、マクロもパッケージも `this`、`ref`、`source` という名前でないものである。この 3 つは、フックの中の同じ名前の語の意味を変えるので、その語を使うフックを持つモデルが対応範囲の外になる。ノード、ソース、クエリ、使えない理由、対応範囲の外にある理由は、どれも変わらず、どの呼び出しについての判定も同じである。"
           limits := "宣言された方式やマテリアライゼーションが対応していないときの拒否は、ほかの条件が扱う。" },
         statements := [``Flowtract.Adapter.Dbt.added_macro_only_warns, ``Flowtract.Adapter.Dbt.added_macro_same_judgement] },
       { title := "組み込みのマクロに取って代わりうる名前のマクロは、警告として必ず挙げる",
@@ -3187,7 +3212,7 @@ def requirements : List Entry := [
         "更新前のテーブルの列が、テーブルを作るクエリの列と違う場合（スキーマの変更）は表していない。その場合は証明目標の前提に反するので、証明は何も述べない。そのときの実際の実行（エラーになる、列が足される、など）も、形式モデルは表さない。",
         "増分クエリが出力していて、更新の文が使わない列があることは、断りも知らせもしない。",
         "報告は、初期状態についての証明が保存の証明の前提を成り立たせること（繰り返し実行した後に性質が成り立つための関係）を判定しない（REQ-16）。",
-        "MERGE の更新がキーの一意性を保つという一般の定理は、いまは無い。成り立つには、増分クエリの結果にキーの一致する 2 行が無いことなどが要る。必要なら、要件の証明の中で示す。",
+        "キーの比較だけで対応させる MERGE がキーの一意性を保つことは、一般の定理（merge_keeps_key）として述べる。更新前のテーブルと増分クエリの結果のどちらにもキーの一致する 2 行が無いことは、その仮定であり、要件の証明の中で、前提から示すか、増分クエリから導く。",
         "対象のノードが見る自分のテーブルが入力のデータベースのものであることは述べているが、そのときのほかのテーブル（上流のノードの結果）が入力とどう違うかを、対象の要件の文と結びつける命題は無い。要件の文の中の上流のテーブルは、入力のデータベースのもの（上流のテーブルの更新前の状態）である。",
         "実行の列は、1 つの対象テーブルの状態だけを次の実行に引き継ぐ。上流の増分更新のノードの状態が実行をまたいで引き継がれることは表さず、毎回の入力は、明示された条件を満たす任意の入力として扱う（成り立つ範囲を狭めない向きの近似である）。実行の列は成功した実行だけからなり、失敗した実行や停止しない実行の後のテーブルの状態は与えない。",
         "結果が 1 つに決まることを SQL の形から言えるのは、エンジンの選択によらない形のパイプラインだけである（その条件が別に述べる）。必ず成功することは、正常実行の証明目標（REQ-08）が述べる。"]] },
@@ -3210,8 +3235,8 @@ def requirements : List Entry := [
             situation := "作り直すたびに、数字が変わるのではないかと心配している"
             wants := "どのような SQL なら、作り直しても行の順のほかは変わらないと言えるかを知る" }
           technical := "形の判定（Closure.fixed）は、読むビューを問い合わせに入れた計画について行う計算である。2 回の実行は、エンジンの選択も、入力の行の並べ方も違ってよい。形だけで足りるので、作成者が結果の一意性のために前提を加えることは無い。"
-          limits := "この形でない SQL の結果が、1 つに決まらないとは限らない。MIN と MAX は、値としては 1 つに決まるが、この判定では含めていない。2 回の実行は、ノードや文ごとの開始時刻と、仕様が値を定めきっていない組み込み関数の値が同じものに限る。日付や時刻の関数を使う SQL の結果が、別の時刻の実行でも同じであることは、同じ日の実行であっても述べない。増分更新のノードがあるときに比べるのは、更新前のテーブルの有無と全件更新の有無が同じ実行どうしである。" },
-        statements := [``Flowtract.Verify.run_unique, ``Flowtract.GoogleSql.Core.Closure.fixed_run] },
+          limits := "この形でない SQL の結果が、1 つに決まらないとは限らない。MIN と MAX は、値としては 1 つに決まるが、この判定では含めていない。日付の関数を使う SQL の結果が、別の日の実行でも同じであることと、現在の時刻や、仕様が値を定めきっていない組み込み関数を使う SQL の結果が、別の時刻の実行でも同じであることは述べない。どちらも使わない SQL については、いつ実行しても同じであることを述べる。増分更新のノードがあるときに比べるのは、更新前のテーブルの有無と全件更新の有無が同じ実行どうしである。" },
+        statements := [``Flowtract.Verify.run_unique, ``Flowtract.Verify.run_unique_anytime, ``Flowtract.Verify.run_unique_sameDay, ``Flowtract.GoogleSql.Core.Closure.fixed_run] },
       { title := "失敗しない形のパイプラインは、宣言どおりの型の入力に対して、作成者の前提が無くても必ず成功する",
         description := {
           summary := "SQL の形を見るだけで、失敗しないと言えるものがある。型の合うどの値でも計算できる式だけを使い、WHERE、SELECT、結合、UNION ALL、DISTINCT だけからなり、行数などの大きさを測らず、配列の列を書き込まないものである。このとき、正常実行の証明目標は、どの前提のもとでも成り立つ。外部の処理を呼ばないので、前提の両立も成り立つ。"
@@ -3261,7 +3286,7 @@ def requirements : List Entry := [
                                                                                                                         who := "増分更新の設定を書いたデータ開発者"
                                                                                                                         situation := "更新の方式とキーを、フレームワークの設定で指定した"
                                                                                                                         wants := "どの指定がどの更新として扱われ、どの指定は扱えないのかを知って、設定を見直す" }, technical := "更新の文は、書かれたままのキーの名前で作り、その名前がどの列を指すかは、ほかの SQL と同じく解析器が決める。製品が渡す変換の依存閉包に、対応範囲外の更新を持つノードが無いことは、step_closure が述べる。mapped_other_rejected は、検証の判定について述べる。" },
-        statements := [``Flowtract.Adapter.dataformUpdate_merge, ``Flowtract.Adapter.dataformUpdate_append, ``Flowtract.Adapter.dataformUpdate_unknown, ``Flowtract.Adapter.dbtUpdate_merge, ``Flowtract.Adapter.dbtUpdate_append, ``Flowtract.Adapter.dbtUpdate_unknown, ``Flowtract.Adapter.dbtUpdate_text_key, ``Flowtract.Adapter.DeclaredUpdate.settled_plain, ``Flowtract.Adapter.DeclaredUpdate.settled_unknown, ``Flowtract.Adapter.mapped_other_rejected, ``Flowtract.Translate.step_closure] },
+        statements := [``Flowtract.Adapter.dataformUpdate_merge, ``Flowtract.Adapter.dataformUpdate_append, ``Flowtract.Adapter.dataformUpdate_unknown, ``Flowtract.Adapter.dbtUpdate_merge, ``Flowtract.Adapter.dbtUpdate_append, ``Flowtract.Adapter.dbtUpdate_unknown, ``Flowtract.Adapter.Dbt.other_strategy_not_table, ``Flowtract.Adapter.dbtUpdate_text_key, ``Flowtract.Adapter.DeclaredUpdate.settled_plain, ``Flowtract.Adapter.DeclaredUpdate.settled_unknown, ``Flowtract.Adapter.mapped_other_rejected, ``Flowtract.Translate.step_closure] },
       { title := "生成される証明目標が入力に課す条件は、明示された前提だけであり、更新前の状態についても同じである", description := { scene := some {
                                                                                         who := "増分更新の証明目標の作り方をレビューする専門家"
                                                                                         situation := "更新前のテーブルに重複が無いことは、書いた人には当然に思えて、仕様に書かれないことがある"
@@ -3274,13 +3299,13 @@ def requirements : List Entry := [
                                                                                          who := "毎日更新されるテーブルの要件の責任者"
                                                                                          situation := "「注文番号は重複しない」が、今日だけでなく、毎日の更新の後も続くことを求めている"
                                                                                          wants := "初回の作成と日々の更新の、どちらの証明も欠かせないことを知って、要件の書き方を考えておく" }, technical := "製品が証明を求める目標そのものについて述べる。求めるのは、その目標が成り立つことと、要件の条件が、結果のテーブルが性質を満たすことを含むことである。ほかの入力と開始時刻は、実行ごとに変わってよい。", limits := [.paragraph "毎回の入力がほかの前提を満たすことと、テーブルがパイプラインの外から書き換えられないことは、証明されない。外部で確かめる。", .paragraph "要件の条件が性質を含むことは、検証は確かめない: 書く人が証明するか、レビューで判断する。述べているのは形式モデルの上の成功した実行の列についてであり、実在のテーブルの実行の履歴についてではない。失敗した実行の後のテーブルの状態を形式モデルは与えないので、実在のテーブルに当てはまるのは、各回の更新前の状態が直前の成功した実行の結果であるときに限る。", .paragraph "上流の増分更新のテーブルの更新前の内容は、性質を持ち越す対象ではなく、ほかの入力と同じに扱う。"], notes := "実行の列は定理の中の数学的な対象であり、Flowtract は実行の履歴を保存も管理もしない。" },
-        statements := [``Flowtract.Verify.Program.after_every_run] },
+        statements := [``Flowtract.Verify.Program.after_every_run, ``Flowtract.Verify.Program.after_every_run_parts, ``Flowtract.Verify.Program.postGoal_parts, ``Flowtract.Verify.Program.runGoal_parts, ``Flowtract.Verify.Halves.creation_alone_insufficient, ``Flowtract.Verify.Halves.preservation_alone_insufficient] },
       { title := "全件更新の処理が作成の処理と同じなら、全件更新の実行は、テーブルが無いときの作成の実行と同じ処理になる", description := { summary := "同じであるとは、変換した後の処理が同じ形であることをいう。証明目標は、テーブルが既にあって全件更新をする場合についても述べる。処理が同じなら、更新前の内容も読まないので、作成の場合と同じ議論で示せる。処理が違うときは、全件更新の処理についての議論が別に要る。作成の場合の証明を全件更新の場合へ移す一般の定理と、違う処理でも結果が同じだと示して証明を省く定理は、いまは無い。読み取りは、全件更新のクエリを、作成のクエリと同じであってもそのまま持つ。",
                                                                                                                            scene := some {
                                                                                                                              who := "増分更新のテーブルの証明の手間を見積もる人"
                                                                                                                              situation := "テーブルを最初から作り直す SQL が、初回の作成の SQL と同じ内容である"
                                                                                                                              wants := "同じ証明を 2 度書かずに済むのは、どのような場合かを知る" }, technical := "送る文が作成のときと同じなら、製品は、作成の文についての解析器の答えを全件更新にも使う。" },
-        statements := [``Flowtract.GoogleSql.Core.Update.refresh_same] },
+        statements := [``Flowtract.GoogleSql.Core.Update.refresh_same, ``Flowtract.Verify.Program.goals_without_refresh, ``Flowtract.Verify.Program.refresh_covered, ``Flowtract.GoogleSql.Core.Segment.Refines.of_answer] },
       { title := "増分更新のノードの既にあるテーブルに期待するスキーマは、作成のクエリの出力から導出し、利用者に別に宣言させない。実際のテーブルがそれに合うことは外部で確認する事項として、どのテーブルがどのスキーマを持つべきかを報告に示し、導出できないときは「提供できない」とする", description := { summary := "閉包の型付けに失敗するときは、一覧は「提供できない」であり、途中までの一覧を全部であるかのように示すことは無い。列の名前は、SQL の出力の列から取り、数が合わなければ「提供されていない」とする。実際のテーブルがこのスキーマに合うことは、Flowtract は確かめず、報告書が外部で確認する事項として挙げる。",
                                                                                                                                                                          scene := some {
                                                                                                                                                                            who := "増分更新の報告を設計する保守担当者"
@@ -3307,13 +3332,13 @@ def requirements : List Entry := [
         statements := [``Flowtract.GoogleSql.Core.Stages.keeps_schema] },
       { title := "作成・増分実行・全件更新のどの処理も、既にあるテーブルに期待する列と、型・数・順序が同じ列のテーブルを作る",
         description := {
-          summary := "期待する列は、作成の処理が作るテーブルの列である。増分実行か全件更新の処理が作るテーブルの列がこれと違えば、その閉包は対応範囲外になる。比べるのは、更新の文が作るテーブルの列である。増分クエリの出力の列に、余分な列や違う型があることだけを理由には、断らない。"
+          summary := "期待する列は、作成の処理が作るテーブルの列である。増分実行か全件更新の処理が作るテーブルの列がこれと違えば、その閉包は対応範囲外になる。比べるのは、更新の文が作るテーブルの列である。ツールが列の違いを調べない設定（`onSchemaChange` の `IGNORE`、`on_schema_change` の `ignore`）では、増分クエリの出力の列に、余分な列や違う型があることだけを理由には、断らない。調べる設定では、実行のたびに失敗するか、テーブルの列が変わるので、列の名前の違い（dbt では型の違いも）を断る。"
           scene := some {
             who := "増分更新のテーブルの開発者"
             situation := "増分クエリにだけ列を 1 つ足した"
             wants := "どの処理の後も、テーブルの列が期待するとおりかを確かめる" }
           technical := "命題（same_columns）は、型検査に通ったパイプラインについて、どの場合の処理にも、更新の後のテーブルを、期待する列の型の並びで作る文が含まれることを述べる。増分クエリの列は、更新の文に書かれたとおりに、名前でテーブルの列に渡る。値の型の変換は、解析器が解決した式のとおりに扱う。"
-          limits := "増分クエリが出力していて、更新の文が使わない列があることは、知らせない。列の名前は、列の名前・型・順序についての別の条件が述べる。" },
+          limits := "ツールが列の違いを調べない設定では、増分クエリが出力していて、更新の文が使わない列があることは、知らせない。列の名前は、列の名前・型・順序についての別の条件が述べる。" },
         statements := [``Flowtract.GoogleSql.Core.Stages.same_columns, ``Flowtract.Translate.step_outputs] },
       { title := "CREATE OR REPLACE TABLE … AS SELECT の文の後のテーブルは、問い合わせの結果を書き込んだものである。増分更新のテーブルでは、まだ無ければ作成の処理が、全件更新が許されていれば全件更新の処理も、実行されうる",
         description := {
@@ -3344,12 +3369,10 @@ def requirements : List Entry := [
             who := "行を足すだけの更新の意味を確かめる専門家"
             situation := "キーを書かない dbt の増分更新は、INSERT ではなく MERGE の文で動く"
             wants := "この文でも、行を足すだけであることを確かめる" }
-          confirm := [
-            { what := "挿入だけの MERGE が、INSERT と同じく、行を足すだけであること"
-              how := "MERGE の文の意味の定義（Dml.Ev の merge）を読んで確かめる" }]
-          trust := "枠組みが実際にこの文を送ることを示すものではない。"
-          notFormal := "この形の MERGE について直接述べる命題は、いまは無い。merge_upserts は、更新の句と挿入の句の両方を持つ MERGE について述べる。形式モデルは、この文を、ほかの MERGE と同じく文の意味のとおりに扱う。" },
-        statements := [] },
+          technical := "文が作る行は merge_appends が、それを列の型で書き込んだものがテーブルの内容になることは change_writes が、その文を直したノードが同じ内容をちょうど許すことは one_statement が述べる。merge_appends は、対応の条件がどの行でも FALSE になることを前提とする。FALSE と書いた条件は、これを満たす。"
+          limits := "script_nodes と one_statement の仮定は、INSERT の文と同じである。"
+          trust := "枠組みが実際にこの文を送ることを示すものではない。" },
+        statements := [``Flowtract.GoogleSql.Tree.merge_appends, ``Flowtract.GoogleSql.Tree.change_writes, ``Flowtract.GoogleSql.Tree.one_statement, ``Flowtract.GoogleSql.Tree.script_nodes] },
       { title := "対応する行を更新し、対応の無い行を加える MERGE の文の後のテーブルは、対応する行を新しい値に替え、対応しない既にある行を残し、対応の無い結果の行を加えたものである",
         description := {
           summary := "行が対応するのは、文に書かれた条件が TRUE になるときである。キーの列を等号で比べる条件では、キーが NULL の行は対応せず、加えられる。既にある 1 行に結果の 2 行以上が対応するとき、文は成功しない。"
@@ -3360,7 +3383,18 @@ def requirements : List Entry := [
           technical := "命題（merge_upserts）は、対応の条件と、更新と追加の値の式がどのようなものでも成り立つ。対象の列の番号が重ならないことなど、変換が計算で確かめる対象の形（Target.Sound）を前提とする。行を列の型で書き込むことは change_writes が、文を直したノードが同じ内容をちょうど許すことは one_statement が、エラーになりうるかどうかも同じであることは script_nodes が述べる。"
           limits := "script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。仮定ごとの補助定理（helpers_meaning、right_untyped、right_stored）はあるが、渡された変換の上でこれらを合わせて述べる命題は、いまは無い。merge_upserts は、文が成功する場合だけを述べる。2 行以上が対応するときに実行時エラーになることは、文の意味の定義がそう定めているもので、それを直接述べる命題は、いまは無い。条件のついた句や削除の句を持つ MERGE には、文の意味とノードの意味が同じであることだけを述べる。"
           trust := "枠組みが実際にこの文を送ることを示すものではない。" },
-        statements := [``Flowtract.GoogleSql.Tree.merge_upserts, ``Flowtract.GoogleSql.Tree.change_writes, ``Flowtract.GoogleSql.Tree.one_statement, ``Flowtract.GoogleSql.Tree.script_nodes] },
+        statements := [``Flowtract.GoogleSql.Tree.merge_upserts, ``Flowtract.GoogleSql.Tree.merge_by_key, ``Flowtract.GoogleSql.Tree.null_key_no_match, ``Flowtract.GoogleSql.Tree.null_key_unmatched, ``Flowtract.GoogleSql.Tree.merge_row_count, ``Flowtract.GoogleSql.Tree.change_writes, ``Flowtract.GoogleSql.Tree.one_statement, ``Flowtract.GoogleSql.Tree.script_nodes] },
+      { title := "キーの列の等しさだけで対応させる MERGE は、更新前のテーブルにも増分クエリの結果にもキーの重複が無ければ、キーの一意性を保つ",
+        description := {
+          summary := "キーが一致するとは、キーの列のどれについても、2 つの値が SQL の = で等しいことである。キーに NULL を含む行は、どの行とも一致しないので、何行あってもよく、更新のたびに加わる。2 つの仮定は、どちらも必要で、Flowtract が補うことはない。"
+          scene := some {
+            who := "キーで更新するテーブルに、キーの重複が無いことを要件にしたい開発者"
+            situation := "毎日の増分更新を、キーを指定した MERGE で行っている"
+            wants := "更新を重ねても重複が生まれないと言うために、何を示せばよいかを知る" }
+          technical := "一意性は merge_keeps_key が述べる。対応の条件がキーの比較だけであることは on_keys が、その中の = が GoogleSQL の = であることは equal_meant が、文の形から示す。更新と追加の句がキーの列を書き換えないこと（KeyClauses）も前提とする。"
+          limits := "対応の条件に、キーの比較のほかの条件（Dataform の updatePartitionFilter、dbt の incremental_predicates など）があるときは、この命題は当てはまらない。除かれた行と同じキーの行が加えられ、キーが重複しうる。NULL どうしも一致させるキーの比較と、キーの列を変換してから比べる条件についても述べない。テーブルを作成するときに重複が無いことは、作成のクエリについて別に示す。"
+          trust := "枠組みが実際にこの文を送ることを示すものではない。" },
+        statements := [``Flowtract.GoogleSql.Tree.merge_keeps_key, ``Flowtract.GoogleSql.Tree.on_keys, ``Flowtract.GoogleSql.Tree.equal_meant] },
       { title := "増分更新のノードに許される結果は、テーブルの有無と全件更新の宣言から決まる、作成・増分実行・全件更新のどれかの文の並びに許される結果である",
         description := {
           summary := "形式モデルは、枠組みが送るものとして組み立てた文の並びを、文ごとの意味のまま直したものである。直したノードは、文の並びが成功したときの対象のテーブルの内容を、ちょうど同じだけ許し、文の並びが失敗しうるときに限って失敗しうる。更新方式ごとの意味は、別に定めていない。"
@@ -3374,7 +3408,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.GoogleSql.Tree.script_nodes, ``Flowtract.GoogleSql.Core.Update.segment_iff, ``Flowtract.Translate.step_origin, ``Flowtract.Translate.step_converts, ``Flowtract.Translate.step_preserved] },
       { title := "作成・増分実行・全件更新のどの場合も、更新の後のテーブルの列は、読み取った出力の列と、名前・型・順序まで同じである",
         description := {
-          summary := "枠組みが送る文は、増分クエリの列を、名前で、既にあるテーブルの列に当てる。形式モデルもその文のとおりに名前で当てるので、増分クエリで列の順序が違っていても、値が違う列に入ることは無い。そのため、増分クエリの列の順序が違うことだけを理由には、断らない。全件更新のクエリの列が作成のクエリの列と違えば、断る。"
+          summary := "枠組みが送る文は、増分クエリの列を、名前で、既にあるテーブルの列に当てる。形式モデルもその文のとおりに名前で当てるので、増分クエリで列の順序が違っていても、値が違う列に入ることは無い。そのため、増分クエリの列の順序が違うことだけを理由には、断らない。全件更新のクエリの列が作成のクエリの列と違えば、断る。更新か全件更新の後の NOT NULL と長さの制限が作成の後と違うときと、列の違いを調べる設定（`onSchemaChange` の `IGNORE` 以外、`on_schema_change` の `ignore` 以外）で、増分クエリの列の名前（dbt では型も）が作成の後のテーブルの列と違うときも、断る。"
           scene := some {
             who := "増分更新のテーブルを作る開発者"
             situation := "作成のクエリと増分クエリで、同じ型の 2 つの列の順序が入れ替わっている"
@@ -3382,8 +3416,8 @@ def requirements : List Entry := [
           confirm := [
             { what := "既にあるテーブルの列が、期待する列と、名前・型・順序まで同じであること"
               how := "報告が示す期待するスキーマと、実際のテーブルのスキーマを見比べる" }]
-          technical := "どの場合についても、テーブルを作る文の出力の列が、ノードの列と、名前・型・順序まで同じであることを述べる（step_outputs）。検証の成立が比べる出力の列は、この列である（verified_output_columns）。" },
-        statements := [``Flowtract.Translate.step_outputs, ``Flowtract.Verify.verified_output_columns] },
+          technical := "どの場合についても、テーブルを作る文の出力の列が、ノードの列と、名前・型・順序まで同じであることを述べる（step_outputs）。制限と、列の違いを調べる設定での増分クエリの列は、step_update_shape が述べる。検証の成立が比べる出力の列は、この列である（verified_output_columns）。" },
+        statements := [``Flowtract.Translate.step_outputs, ``Flowtract.Translate.step_update_shape, ``Flowtract.Verify.verified_output_columns] },
       { title := "結果が 1 つに決まらない処理を、許される結果の関係として表す",
         description := {
           summary := "クエリやパイプラインの意味は、入力から 1 つの結果への関数ではなく、入力と、許される結果の間の関係である。証明目標は、許されるすべての結果について述べる。"
@@ -4493,9 +4527,9 @@ def requirements : List Entry := [
             wants := "直すべきことと、調べるべきことの両方を、1 回の診断で知る" } },
         statements := [``Flowtract.Assess.inRange_iff, ``Flowtract.Assess.obstacle_class_listed, ``Flowtract.Assess.below_listed,
           ``Flowtract.Assess.blocked_not_inRange] },
-      { title := "「範囲内」の対象が外部契約か、Flowtract の生成する前提に頼るか、条件に守られない式を持つときは、上流だけに理由がある場合も含めて、そのことが対象ごとの診断に必ず示され、最終テーブルについては集計にも示される",
+      { title := "「範囲内」の対象が外部契約か、Flowtract の生成する前提に頼るか、条件に守られない式を持つか、テーブルを読む論理ビューであるときは、上流だけに理由がある場合も含めて、そのことが対象ごとの診断に必ず示され、最終テーブルについては集計にも示される",
         description := {
-          summary := "「範囲内」は、無条件に証明できるという意味ではない。依存閉包のどこかで契約のある外部の処理を呼んでいれば「外部契約に頼る」、件数や長さが INT64 に収まることを仮定することになるなら、その前提の種類を、対象に印として付ける。`IF` などの条件が副問い合わせや外部の呼び出しを守らない式があるときも、印を付ける。"
+          summary := "「範囲内」は、無条件に証明できるという意味ではない。依存閉包のどこかで契約のある外部の処理を呼んでいれば「外部契約に頼る」、件数や長さが INT64 に収まることを仮定することになるなら、その前提の種類を、対象に印として付ける。`IF` などの条件が副問い合わせや外部の呼び出しを守らない式があるときも、対象が、パイプラインのテーブルができた後に読む論理ビューであるときも、印を付ける。"
           scene := some {
             who := "形式検証の導入の範囲を決める人"
             situation := "「範囲内」と出た最終テーブルの上流に、機械学習の予測を呼び出すテーブルがある"
@@ -4659,12 +4693,12 @@ def requirements : List Entry := [
         statements := [``Flowtract.Verify.established_satisfiable, ``Flowtract.GoogleSql.Core.Cases.Premises.impossible_not_established, ``Flowtract.GoogleSql.Core.Cases.Premises.two_not_established] },
       { title := "検証の報告は、宣言されたどの契約と、Flowtract が加えたどの容量の前提も、出どころとともに、変換が読み飛ばした文が成功するというどの前提も、外部で確認する前提として挙げる",
         description := {
-          summary := "前提の出どころは、要件の作成者、入力テーブルのスキーマ、実行環境の容量、外部の処理の契約の 4 つに分けて示す。契約に頼る結果には、契約が守られる限りの保証であることを添える。"
+          summary := "前提の出どころは、要件の作成者、入力テーブルのスキーマ、SQL から決まる既にあるテーブルの列、実行環境の容量、外部の処理の契約の 5 つに分けて示す。契約に頼る結果には、契約が守られる限りの保証であることを添える。"
           scene := some {
             who := "検証の結果を受け取ったデータ基盤の責任者"
             situation := "証明済みと書かれた結果が、AI の関数を使うテーブルについてのものである"
             wants := "その結果が、外部の処理の何に頼っているかを、一覧で知る" }
-          limits := "証明が契約を論理的に必要とするかどうかは判定しない。宣言されて証明目標に入った契約は、すべて挙げる。行も列も変えないので変換が読み飛ばした文が成功するという前提は、種類とテーブルの名前で示し、4 つの出どころのどれとも書かない。増分更新のテーブルの、更新の前に期待するスキーマについては、この条件の命題は述べない。" },
+          limits := "証明が契約を論理的に必要とするかどうかは判定しない。宣言されて証明目標に入った契約は、すべて挙げる。行も列も変えないので変換が読み飛ばした文が成功するという前提は、種類とテーブルの名前で示し、5 つの出どころのどれとも書かない。増分更新のテーブルの、更新の前に期待するスキーマについては、この条件の命題は述べない。" },
         statements := [``Flowtract.Verify.declared_listed] },
       { title := "画面は、契約に頼る証明済みを無条件の証明済みと違う印と言葉で示し、契約の名前を添え、外部で確認する前提を出どころとともに並べる",
         description := {

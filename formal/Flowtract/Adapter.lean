@@ -142,7 +142,7 @@ structure RawIncremental where
   the full-refresh flag, so for a dbt model whose full refresh is allowed this is the
   compiled code of the same node in the compile result made with `--full-refresh` — kept
   as written also when it equals the creation query (that an equal query needs no proof of
-  its own is `Pipeline.nodeSem_refresh_same`). A dbt model that is never rebuilt
+  its own is `Verify.Program.goals_without_refresh`). A dbt model that is never rebuilt
   (`full_refresh: false`) has `none`. Without that compile result a dbt model whose full
   refresh is allowed is not read as an incremental node at all
   (`Flowtract.Adapter.Dbt.nodeKind`).
@@ -229,7 +229,7 @@ structure RawNode where
   などと、読み取りの規則が知らないキーが当たる。一つでもあれば、そのノードは「対応範囲外」になる。
   例: （`partition_expiration_days`、`30`）。 -/
   declaredUnsupported : List (String × String) := []
-  /-- 意味: 宣言された依存のうち、実行の順序だけを決めるもの（Dataform のアサーション）。このノードの SQL は、その結果を
+  /-- 意味: 宣言された依存のうち、実行の順序だけを決めるもの（Dataform の、無効にされていないアサーション）。このノードの SQL は、その結果を
   読まない。依存閉包には入らず、前提にも結論にも使わない。例: `p.checks.orders_unique`。 -/
   ordering : List String := []
   /-- 意味: ツールが SQL に書く、このノードのテーブルの名前（引用符を含む）。例: `` `p.mart.t` ``。 -/
@@ -244,9 +244,13 @@ structure RawNode where
   contract : List ContractColumn := []
   deriving DecidableEq, Repr
 
-/-- 意味: 依存のうち `names` にあるものを、順序だけの依存に移す。 -/
-def RawNode.orderedBy (names : List String) (n : RawNode) : RawNode :=
-  { n with declaredDeps := n.declaredDeps.filter (¬ names.contains ·), ordering := n.declaredDeps.filter names.contains }
+/-- 意味: 依存のうち `names` にあるもの（テーブルを作らないアクション）を、読む依存から除く。そのうち `stops` に
+あるもの（失敗すると、このノードが実行されないもの）を、順序だけの依存として挙げる。 -/
+def RawNode.orderedBy (names stops : List String) (n : RawNode) : RawNode :=
+  { n with declaredDeps := n.declaredDeps.filter (¬ names.contains ·), ordering := n.declaredDeps.filter stops.contains }
+
+/-- 意味: ノードの、宣言された依存先の一覧を `deps` にしたもの。ほかは変えない。 -/
+def RawNode.dependingOn (deps : List String) (n : RawNode) : RawNode := { n with declaredDeps := deps }
 
 /-- 意味: ノードに、対応範囲の外にある理由を加えたもの（読む相手の宣言についての理由など）。 -/
 def RawNode.withReasons (reasons : List (String × String)) (n : RawNode) : RawNode :=
@@ -290,7 +294,8 @@ def RawNode.unsupported (n : RawNode) : List (String × String) :=
     n.declaredUnsupported ++ n.updateUnsupported
 
 /-- 意味: 順序だけの依存を分けても、対応範囲の外にある理由は変わらない。 -/
-theorem RawNode.orderedBy_unsupported (names : List String) (n : RawNode) : (n.orderedBy names).unsupported = n.unsupported := rfl
+theorem RawNode.orderedBy_unsupported (names stops : List String) (n : RawNode) :
+    (n.orderedBy names stops).unsupported = n.unsupported := rfl
 
 /-- 題名: 理由を加えても、もとの理由は残り、加えた理由も挙がる
 

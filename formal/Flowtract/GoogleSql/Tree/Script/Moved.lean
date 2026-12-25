@@ -260,7 +260,8 @@ theorem Dml.Ev.rename {t : Target} {d : Dml} {res} (h : Dml.Ev M x t d res) (ht 
   | @merge s on cs ts ss hits js ns ws old rows h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 =>
     simp only [Dml.only, Bool.and_eq_true, List.all_eq_true] at hn
     refine .merge (hs h1) h2 (h3.rename hc hn.1.1) (each_imp (fun _ _ _ _ h => h.rename hc (by simpa using hn.1.2)) h4) (by rw [head_rename]; exact h5)
-      (each_imp (fun j _ n _ h => ?_) h6) (each_imp (fun _ _ _ _ h => h.rename hc fun c hm => (hn.2 c hm).2) h7) h8 h9 h10 h11
+      (each_imp (fun j _ n _ h => ?_) h6) (each_imp (fun _ _ _ _ h => h.rename hc fun c hm => (hn.2 c hm).2) h7)
+      (by unfold Clash at h8 ⊢; simpa only [written_rename, Option.isSome_map] using h8) h9 h10 h11
     rw [clausesFor_rename]; exact h.rename hc fun c hm => (hn.2 _ (mem_numbered (List.mem_filter.1 hm).1)).1
   | mergeCond h1 h2 h3 h4 h5 =>
     simp only [Dml.only, Bool.and_eq_true, List.all_eq_true] at hn

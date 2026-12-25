@@ -278,6 +278,12 @@ def lazyNames : List String :=
   ["GoogleSQL:$and", "GoogleSQL:$or", "GoogleSQL:if", "GoogleSQL:ifnull", "GoogleSQL:coalesce",
     "GoogleSQL:$case_no_value", "GoogleSQL:$case_with_value"]
 
+/-- ARRAY_AGG keeps NULLs also without the modifier. APPROX_QUANTILES leaves NULLs out without it: the meaning of the function (`Core.approxQuantiles`)
+permits the arrays with and without NULL elements whenever a NULL is passed, so no NULL has to be removed first.
+
+意味: `RESPECT NULLS` と書いてよく、書いても、NULL の行を除かずに関数に渡すだけでよい集約関数であること。 -/
+def Fn.respectsNulls (f : Fn) : Bool := ["GoogleSQL:array_agg", "GoogleSQL:approx_quantiles"].contains f.name
+
 /-- 意味: `IGNORE NULLS` なら、引数が NULL の行を除く。 -/
 def withoutNulls (nulls : String) (rows : List (List Value)) : List (List Value) :=
   if nulls = "IGNORE_NULLS" then rows.filter fun r => (r.headD none).isSome else rows
@@ -342,12 +348,12 @@ order keys.
 意味: グループの行の値の並び `rows` から、集約関数 `f` が読む引数の並び `used`。行を、`ORDER BY` のキーの順（同順位は任意の順、キーが無ければ任意の
 順）に並べ、`HAVING MAX`・`HAVING MIN`（`PIVOT` では、条件）に合う行を選び、引数の列だけを取り出し、`IGNORE NULLS`、`DISTINCT`、`LIMIT` の順に減らす。NULL を読み飛ばす関数の
 `LIMIT` は、NULL を数えない（`nullsRead`）。
-`RESPECT NULLS` は、それが既定である ARRAY_AGG にだけ、ここでの意味がある。 -/
+`RESPECT NULLS` は、ARRAY_AGG と APPROX_QUANTILES にだけ、ここでの意味がある（`Fn.respectsNulls`）。 -/
 def ReadRows (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having : Option String) (order : List OrderItem)
     (limit : Option Expr) (rows used : List (List Value)) : Prop :=
   let k := width - order.length - having.toList.length
   let keys (r : List Value) := r.drop (k + having.toList.length)
-  ∃ rows' n, CountOf limit n ∧ (nulls = "RESPECT_NULLS" → f.name = "GoogleSQL:array_agg") ∧
+  ∃ rows' n, CountOf limit n ∧ (nulls = "RESPECT_NULLS" → f.respectsNulls = true) ∧
     (∀ kind, having = some kind → kind = "MAX" ∨ kind = "MIN" ∨ kind = "WHERE") ∧
     rows'.Perm rows ∧ (rows'.Pairwise fun a b => ¬ KeysBefore order (keys b) (keys a)) ∧
     let l := once distinct (withoutNulls (nullsRead f nulls limit) ((chosenRows having k rows').map (·.take k)))
@@ -361,7 +367,8 @@ def ReadRows (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having :
 * `EXCEPT DISTINCT` — 最初の入力に現れ、残りのどの入力にも現れない行を、1 つずつ。`a EXCEPT DISTINCT b EXCEPT DISTINCT c` は、左から順に除く
   ことなので、`b` か `c` に現れる行を除くことと同じ。
 
-行が同じとは、すべての列の値が同じこと。NULL どうしは同じ値とする。 -/
+行が同じとは、すべての列の値が同じこと。NULL どうしは同じ値とする。同じ組に入る値が 1 つとは限らない型（FLOAT64、INTERVAL と、それらを含む型）の列が
+あるときは、この意味は使わない。読み取りが、組を表す文字列でまとめる書き方を添え（`readSetOp`）、走査の意味はその書き方の意味になる。 -/
 def SetRows (kind : String) (vss : List (List (List Value))) (ds : List (List Value)) : Prop :=
   ds.Nodup ∧ match kind, vss with
     | "INTERSECT_DISTINCT", a :: rest => ∀ v, v ∈ ds ↔ v ∈ a ∧ ∀ vs ∈ rest, v ∈ vs
@@ -586,7 +593,7 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
   | getBad {x o r t a i d} : Expr.Ev x o r a (.ok (some d)) → (∀ xs, d = .struct xs → xs[i]? = none) →
       Expr.Ev x o r (.getField t a i) (.error .typeMismatch)
   | getErr {x o r t a i e} : Expr.Ev x o r a (.error e) → Expr.Ev x o r (.getField t a i) (.error e)
-  /-- `WITH(…)` means the subquery the reader wrote for it (`withBody`). -/
+  /-- `WITH(…)` means the expression the reader wrote for it (`withBody`); `With.Ev` states the meaning by itself. -/
   | withExpr {x o r t vs a b res} : Expr.Ev x o r b res → Expr.Ev x o r (.withExpr t vs a b) res
   /-- The subquery sees the columns handed to it, and no other of the rows around it. -/
   | exists {x o r t ps s l p} : Params o r ps p → Scan.Ev x p s (.ok l) →

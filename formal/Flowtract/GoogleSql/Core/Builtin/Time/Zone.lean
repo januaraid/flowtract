@@ -72,6 +72,27 @@ def Zone.toUtc : Zone → Int → Option Int
   | .fixed m, l => some (l - m * 60000000)
   | .tokyo, l => if tokyoSure (l - 540 * 60000000) then some (l - 540 * 60000000) else none
 
+/-- Names of the tz database that have been in it for decades. The documentation takes every such name; its rules (offsets, daylight saving
+time) are not stated here, only that the name is one. The names the documentation writes itself are among them. A name that is not in the
+list leaves the failure open.
+
+意味: 規則は述べないが、タイムゾーンの名前であることは確かなもの。 -/
+def zoneNames : List String :=
+  ["America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York", "America/Argentina/Buenos_Aires", "America/Sao_Paulo",
+    "America/Toronto", "America/Mexico_City", "Europe/London", "Europe/Paris", "Europe/Berlin", "Europe/Madrid", "Europe/Rome",
+    "Europe/Amsterdam", "Europe/Moscow", "Africa/Cairo", "Africa/Johannesburg", "Asia/Dubai", "Asia/Kolkata", "Asia/Bangkok",
+    "Asia/Singapore", "Asia/Hong_Kong", "Asia/Shanghai", "Asia/Taipei", "Asia/Seoul", "Australia/Sydney", "Pacific/Auckland"]
+
+/-- 意味: 文字列が、タイムゾーンを表すことが確かなこと。 -/
+def isZone (z : String) : Bool := (zoneOf z).isSome || zoneNames.contains z
+
+/-- An offset from UTC is less than a day, and a truncation goes back by less than 400 days (an ISO year has at most 371).
+
+意味: 時刻が範囲の端から離れていて、どのタイムゾーンでの日付、時刻、切り捨ての結果も範囲を出ないこと。 -/
+def inner (t : Int) : Bool := decide (timestampMin + 400 * dayMicros ≤ t ∧ t ≤ timestampMax - dayMicros)
+
+example : isZone "America/New_York" ∧ isZone "-08:00" ∧ isZone "Asia/Nowhere" = false ∧ isZone "asia/tokyo" = false ∧ isZone "" = false := by
+  decide +kernel
 example : ["+09", "+9:00", "-08:00", "-8:15", "+07:30", "-7", "+14:00"].map (fun z => zoneOf z) =
     [540, 540, -480, -495, 450, -420, 840].map fun m => some (.fixed m) := by decide
 example : ["", "Z", "+", "+15", "+14:30", "+9:", "+09:60", "+123", "America/Los_Angeles", "9"].map (fun z => zoneOf z) =

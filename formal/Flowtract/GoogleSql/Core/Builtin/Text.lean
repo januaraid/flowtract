@@ -113,7 +113,8 @@ def soundexDigits (last : Char) : List Char → List Char
   | [] => []
   | d :: s => if d = '0' ∨ d = last then soundexDigits last s else d :: soundexDigits d s
 
-/-- The way of counting is that of the published source: a letter without a digit does not separate two equal digits.
+/-- The way of counting is that of the published source: a letter without a digit does not separate two equal digits. The algorithm the
+reference links to counts otherwise (`Jackson` would be J250); BigQuery was observed to give J500, as the source does.
 
 意味: `SOUNDEX` の値。最初の英字と、続く英字の数字を 3 つまで並べ、足りなければ 0 で埋めたもの。英字が無ければ空。 -/
 def soundexValue : List Value → Option (Except Err Value)
@@ -150,18 +151,23 @@ def chrFails : List Value → Bool
   | [some (.int i)] => (char? i).isNone
   | _ => true
 
-/-- 意味: `CODE_POINTS_TO_STRING` の値。コードポイントの文字を並べたもの。NULL の要素があれば NULL、コードポイントでない数があればエラー。0 を含むものと、NULL と正しくない数を
-両方含むものについては定めない。 -/
+/-- The published source looks for a NULL before it looks at the numbers.
+
+意味: `CODE_POINTS_TO_STRING` の値。コードポイントの文字を並べたもの。NULL の要素があれば NULL。無ければ、コードポイントでない数があればエラー。どれもコードポイントで、
+0 を含むものについては定めない。 -/
 def codePointsToStringValue : List Value → Option (Except Err Value)
   | [some (.arr xs)] =>
     let chars := xs.map fun | some (.int i) => char? i | _ => none
-    if some (.int 0) ∈ xs then none
-    else if none ∈ xs then
-      if xs.all fun | some (.int i) => (char? i).isSome | _ => true then ok none else none
+    if none ∈ xs then ok none
     else match chars.mapM id with
-      | some cs => ok (strV cs)
+      | some cs => if some (.int 0) ∈ xs then none else ok (strV cs)
       | none => refused
   | _ => none
+
+/-- 意味: `CODE_POINTS_TO_STRING` が失敗しうること。NULL の要素が無く、コードポイントでない数があるとき。 -/
+def codePointsToStringFails : List Value → Bool
+  | [some (.arr xs)] => decide (none ∉ xs) && xs.any (fun | some (.int i) => (char? i).isNone | _ => true)
+  | _ => true
 
 /-! ### Bytes and texts -/
 
@@ -232,15 +238,20 @@ def instrFails : List Value → Bool
 
 /-! ### LIKE with the patterns in an array -/
 
-/-- An empty array and a NULL array are left open: for the first the reference and the published source differ. -/
+/-- The rule for an array without patterns comes before that for a NULL value. The reference says it of an empty array, and of `UNNEST` that a
+NULL array gives no rows.
+
+意味: `値 [NOT] LIKE ANY UNNEST(配列)` と `値 [NOT] LIKE ALL UNNEST(配列)`。配列が空か NULL なら、値が NULL でも、`ANY` では FALSE、`ALL` では TRUE。 -/
 def likeArrayValue (decisive negated : Bool) : List Value → Option (Except Err Value)
+  | [_, none] | [_, some (.arr [])] => ok (some (.bool (!decisive)))
   | [v, some (.arr (p :: ps))] => match TextFn.likeManyOn decisive negated (v :: p :: ps) with
     | .ok r => ok r
     | .error _ => refused
   | _ => none
 
-/-- 意味: 失敗しうること。配列が NULL でなく、どのパターンも読めるか NULL なら、失敗しない。 -/
+/-- 意味: 失敗しうること。値か配列が NULL なら、失敗しない。どのパターンも、読めるか NULL なら、失敗しない。 -/
 def likeArrayFails : List Value → Bool
+  | [_, none] | [none, _] => false
   | [some s, some (.arr ps)] => match TextFn.matchesAll false s ps with
     | .ok _ => false
     | .error _ => true
@@ -248,19 +259,22 @@ def likeArrayFails : List Value → Bool
 
 /-! ### FORMAT -/
 
-/-- 意味: `FORMAT` の値。書式が NULL なら NULL。ほかは、読める書式で、どの指定子の書く文字列も定めているとき。 -/
+/-- 意味: `FORMAT` の値。書式が NULL なら NULL。ほかは、読める書式で、どの指定子の書く文字列も定めていて、結果が `maxTextBytes` バイトを超えないと分かるとき。 -/
 def formatValue : List Value → Option (Except Err Value)
   | none :: _ => ok none
   | some (.str f) :: vs => match Format.pieces? f.toList.length f.toList with
-    | some ps => if Format.accepts ps vs then (Format.text? ps vs).bind fun t => ok (strV t) else none
+    | some ps =>
+      if Format.accepts ps vs && Format.room ps vs ≤ maxTextBytes then (Format.text? ps vs).bind fun t => ok (strV t) else none
     | none => none
   | _ => none
 
-/-- 意味: `FORMAT` が失敗しうること。書式が読めて、引数の数と種類が合えば、失敗しない。 -/
+/-- The published source refuses a result of more than 1 MB; the reference does not say so.
+
+意味: `FORMAT` が失敗しうること。書式が読めて、引数の数と種類が合い、結果が `maxTextBytes` バイトを超えないと分かれば、失敗しない。 -/
 def formatFails : List Value → Bool
   | none :: _ => false
   | some (.str f) :: vs => match Format.pieces? f.toList.length f.toList with
-    | some ps => !Format.accepts ps vs
+    | some ps => !Format.accepts ps vs || decide (maxTextBytes < Format.room ps vs)
     | none => true
   | _ => true
 
@@ -436,7 +450,8 @@ def base : TextFact → Entry
   | .soundex => { Entry.ofForms "SOUNDEX" [[.string]] fun _ => .string with total := true }
   | .ascii => { Entry.ofForms "ASCII" [[.string], [.bytes]] fun _ => .int64 with fails := fun vs => (asciiValue vs).isNone }
   | .chr => { Entry.ofForms "CHR" [[.int64]] fun _ => .string with fails := chrFails }
-  | .codePointsToString => { Entry.ofForms "CODE_POINTS_TO_STRING" [[.array .int64]] fun _ => .string with nonNull := false }
+  | .codePointsToString => { Entry.ofForms "CODE_POINTS_TO_STRING" [[.array .int64]] fun _ => .string with
+      nonNull := false, fails := codePointsToStringFails }
   | .instr => { Entry.ofForms "INSTR" ([.string, .bytes].flatMap fun t => [[t, t], [t, t, .int64], [t, t, .int64, .int64]]) fun _ => .int64 with
       fails := instrFails, fact := isPosition }
   | .safeConvertBytesToString => { Entry.ofForms "SAFE_CONVERT_BYTES_TO_STRING" [[.bytes]] fun _ => .string with

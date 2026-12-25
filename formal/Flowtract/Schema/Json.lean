@@ -51,6 +51,29 @@ def Mode.name : Mode → String
   | .required => "REQUIRED"
   | .repeated => "REPEATED"
 
+mutual
+/-- 意味: 型を、STRUCT の項目（名前、型、モード）と RANGE の要素の型まで書き出したもの。人が実際のテーブルと見比べるための表記。
+
+例: `STRUCT<city STRING REQUIRED, zip STRING NULLABLE>`。 -/
+def ColType.text : ColType → String
+  | .range e => "RANGE<" ++ e.text ++ ">"
+  | .struct fs => "STRUCT<" ++ Field.listText fs ++ ">"
+  | t => t.name
+/-- 意味: STRUCT の項目の並びを、`, ` で区切って書いたもの。 -/
+def Field.listText : List Field → String
+  | [] => ""
+  | [.mk n t m] => n ++ " " ++ t.text ++ " " ++ m.name
+  | .mk n t m :: f :: rest => n ++ " " ++ t.text ++ " " ++ m.name ++ ", " ++ Field.listText (f :: rest)
+end
+
+/-- 意味: 列の宣言を書き出したもの。名前、型（引数と、STRUCT の中の項目まで）、モード、照合順序（宣言が無ければ書かない）。
+
+例: `address STRUCT<city STRING REQUIRED> NULLABLE`、`note STRING(10) NULLABLE COLLATE 'und:ci'`。 -/
+def Column.text (c : Column) : String :=
+  c.name ++ " " ++ c.type.text ++
+    (if c.params.isEmpty then "" else "(" ++ ", ".intercalate (c.params.map toString) ++ ")") ++
+    " " ++ c.mode.name ++ (match c.collation with | some k => " COLLATE '" ++ k ++ "'" | none => "")
+
 /-- 意味: モードの名前から、モード。知らない名前は「なし」。 -/
 def Mode.ofName? (s : String) : Option Mode :=
   if s = "NULLABLE" then some .nullable

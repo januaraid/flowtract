@@ -236,6 +236,10 @@ structure TargetReport where
 def noInterferencePremise : String :=
   "No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure (the detectable candidates are listed, per target, in target.notAnalysed; they are information, not a rejection)."
 
+/-- 意味: フレームワークが、Flowtract が成果物から書いた文をそのまま送ることを、外部で確認する前提として述べる文。 -/
+def standardStatementsPremise : String :=
+  "The framework creates and updates the tables with exactly the statements that Flowtract writes for the declared settings: their texts, their order and their division into jobs, including the statements before and after the query of a node. The compiled artifacts hold the queries and the declared settings, not these statements. Flowtract verifies what the statements do; that the framework sends them was compared with a finite number of runs of the examined versions, and is not proved."
+
 /-- The premises of every later verification result about a target that the reading cannot
 establish and that have to be confirmed outside Flowtract.
 
@@ -250,7 +254,7 @@ establish and that have to be confirmed outside Flowtract.
 def outsidePremises (r : Reading) : List String :=
   [ "The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.",
     noInterferencePremise,
-    "The statements that create and update the tables are the standard ones of the framework for the declared update (creation and full refresh replace the table by the result of the query; append inserts; merge by key updates and inserts). Flowtract verifies the compiled queries under this update model, not the statements the framework generates.",
+    standardStatementsPremise,
     "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
     "Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts." ] ++
   (if r.extraction.framework = .dbt then
@@ -590,6 +594,14 @@ def Definition.canonical (d : Definition) : String :=
       ("declaredUnsupported", .arr (d.declaredUnsupported.map fun f =>
         .arr [.str f.1, .str f.2])),
       ("runs", d.runs.toJson), ("contract", .arr (d.contract.map (·.toJson))) ]).render
+
+/-- What identifies a node of a closure: its name and its definition. The name belongs to it: a script and an update write under the name of
+the node, so two nodes with the same definition have different meanings, and `Verify.resolveOf` finds a node by this digest alone.
+
+意味: ノードの識別値を計算する文字列。ノードの名前と、コンパイル済みの定義の正準な文字列からなる。
+
+例: 同じクエリを追記する `mart.a` と `mart.b` は、定義が同じでも、別の文字列になる。 -/
+def RawNode.identityText (n : RawNode) : String := (Json.arr [.str n.name, .str n.definition.canonical]).render
 
 /-! ## What the operation guarantees -/
 

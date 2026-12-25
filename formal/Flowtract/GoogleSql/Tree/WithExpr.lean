@@ -1,14 +1,18 @@
-import Flowtract.GoogleSql.Tree.Syntax
+import Flowtract.GoogleSql.Tree.Table
+import Flowtract.GoogleSql.Tree.Script.Local
 
 /-!
-# Flowtract.GoogleSql.Tree.WithExpr — `WITH(a AS …, b AS …, result)` as a scalar subquery
+# Flowtract.GoogleSql.Tree.WithExpr — `WITH(a AS …, b AS …, result)` in the words of the other expressions
 
 "Each expression can reference the variables that come before it" and "each variable's expression is evaluated only once" (operators,
-`WITH` expression). The same value has the scalar subquery `(SELECT result FROM (SELECT *, … AS b FROM (SELECT … AS a)))`, over one row;
-`withBody` writes it down. The columns of the surrounding rows are handed in as the parameters of the subquery.
+`WITH` expression). `withBody` writes the value down in one of two ways:
 
-A subquery is evaluated apart from the expression around it (`Apart`): `IF` and the like do not protect a failure inside it. So a failure
-of a variable is permitted also where the branch is not taken; the documentation does not say that it cannot happen.
+* **the expression at the place of the variable** (`Expr.direct`), if every variable is a column or a constant, or is read exactly once at a place that is
+  always computed. Then the expression is computed once and its error is the error of the whole, as documented, and a branch of `IF` or `CASE` that is not
+  taken is protected like any other: "conditional expressions" says that errors in it are ignored. `Tree.WithDirect` proves that the outcomes are those of `WITH`.
+* otherwise **a scalar subquery** `(SELECT result FROM (SELECT *, … AS b FROM (SELECT … AS a)))` over one row. The columns of the surrounding rows are handed
+  in as its parameters. A subquery is evaluated apart from the expression around it (`Apart`), so a failure of a variable is then permitted
+  also in a branch that is not taken: more than the documentation allows, on the safe side.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -50,12 +54,92 @@ def variables : (done : List Col) → Scan → List (Col × Expr) → List Col �
   | done, s, [] => (done, s)
   | done, s, (c, e) :: vs => variables (done ++ [c]) (.project ⟨done ++ [c], false, []⟩ [(c, e.inward (done.map (·.id)))] s) vs
 
+/-! ## The expression at the place of the variable -/
+
+mutual
+/-- 意味: いまの行の列 `w.1` を読む所に、式 `w.2` を置いたもの。副問い合わせの問い合わせの中には入らない。 -/
+def Expr.put (w : Col × Expr) : Expr → Expr
+  | .lit t v e f => .lit t v e f
+  | .col d k => if d = w.1 ∧ k = false then w.2 else .col d k
+  | .call f t as => .call f t (Expr.puts w as)
+  | .cast t a s => .cast t (a.put w) s
+  | .makeStruct t as => .makeStruct t (Expr.puts w as)
+  | .getField t a i => .getField t (a.put w) i
+  | .subquery t k ps none s => .subquery t k ps none s
+  | .subquery t k ps (some a) s => .subquery t k ps (some (a.put w)) s
+  | .withExpr t vs r b => .withExpr t vs r (b.put w)
+def Expr.puts (w : Col × Expr) : List Expr → List Expr
+  | [] => []
+  | a :: as => a.put w :: Expr.puts w as
+end
+
+mutual
+/-- 意味: `c` と同じ番号の列を読む所が、どれも、式に置き換えられる所であること。副問い合わせに渡る列は、置き換えられない。 -/
+def Expr.loose (c : Col) : Expr → Bool
+  | .lit .. => true
+  | .col d k => k || decide (d.id ≠ c.id) || decide (d = c)
+  | .call _ _ as => Expr.loosen c as
+  | .cast _ a _ => a.loose c
+  | .makeStruct _ as => Expr.loosen c as
+  | .getField _ a _ => a.loose c
+  | .withExpr _ _ _ b => b.loose c
+  | .subquery _ _ ps none _ => decide (c.id ∉ (ps.filter (!·.2)).map (·.1.id))
+  | .subquery _ _ ps (some a) _ => decide (c.id ∉ (ps.filter (!·.2)).map (·.1.id)) && a.loose c
+def Expr.loosen (c : Col) : List Expr → Bool
+  | [] => true
+  | a :: as => a.loose c && Expr.loosen c as
+end
+
+/-- 意味: 引数をすべて計算し、どれかが失敗すれば必ず失敗する関数であること。`AND`・`IF` など、読まない引数のありうるものと、引数のエラーが
+値を妨げないことのあるもの（`Op.Early`）を除く。 -/
+def Fn.ordinary (f : Fn) (parts : List Int) : Bool :=
+  decide (f.name ∉ lazyNames) &&
+    match (opOf f.name parts).bind (·.withSafe f.safe) with
+    | some .between | some .inList | some .dateSub => false
+    | _ => true
+
+mutual
+/-- 意味: 式が、列 `c` を、必ず計算される所で、ちょうど 1 度だけ読むこと。 -/
+def Expr.needs (c : Col) : Expr → Bool
+  | .lit .. => false
+  | .col d k => decide (d = c ∧ k = false)
+  | .call f _ as => f.ordinary (as.filterMap partOf) && Expr.needsOne c as
+  | .cast _ a _ => a.needs c
+  | .makeStruct _ as => Expr.needsOne c as
+  | .getField _ a _ => a.needs c
+  | .withExpr _ _ _ b => b.needs c
+  | .subquery .. => false
+def Expr.needsOne (c : Col) : List Expr → Bool
+  | [] => false
+  | a :: as => (a.needs c && decide (c.id ∉ Expr.readsAll as)) || (decide (c.id ∉ a.reads) && Expr.needsOne c as)
+end
+
+/-- 意味: 計算しても失敗せず、いつも同じ値になる式。定数と列。 -/
+def Expr.still : Expr → Bool
+  | .lit .. | .col .. => true
+  | _ => false
+
+/-- 意味: 式 `e` の中の変数 `w.1` を、式 `w.2` に置き換えても、許される結果が変わらないと分かること。 -/
+def Expr.fits (w : Col × Expr) (e : Expr) : Bool :=
+  decide (w.2.type = w.1.type) && (partOf w.2).isNone && e.loose w.1 && (w.2.still || e.needs w.1)
+
+/-- 意味: `WITH` の変数を、後のものから順に、その式に置き換えたもの。どれかを置き換えられなければ「なし」。 -/
+def Expr.direct : List (Col × Expr) → Expr → Option Expr
+  | [], e => some e
+  | w :: vs, e => (Expr.direct vs e).bind fun b => if b.fits w then some (b.put w) else none
+
 /-- 意味: `WITH(a AS …, …, result)` を、1 行だけを返す副問い合わせとして書いたもの。変数は順に 1 度ずつ計算し、後の変数と結果の式が、それを列として読む。 -/
-def withBody (t : Ty) (vars : List (Col × Expr)) (result : Expr) : Expr :=
+def withQuery (t : Ty) (vars : List (Col × Expr)) (result : Expr) : Expr :=
   let ids := vars.map (·.1.id)
   let res : Col := ⟨ids.foldl max 0 + 1, "$with_expr", "$result", t⟩
   let (cols, s) := variables [] (.singleRow ⟨[], false, []⟩) vars
   .subquery t "SCALAR" ((Expr.freeAll ids (vars.map (·.2)) ++ result.free ids).eraseDups) none
     (.project ⟨[res], false, []⟩ [(res, result.inward (cols.map (·.id)))] s)
+
+/-- 意味: `WITH(a AS …, …, result)` の意味を持つ式。変数を式に置き換えられれば、置き換えたもの。そうでなければ、副問い合わせ。 -/
+def withBody (t : Ty) (vars : List (Col × Expr)) (result : Expr) : Expr :=
+  match if result.type = t then Expr.direct vars result else none with
+  | some b => b
+  | none => withQuery t vars result
 
 end Flowtract.GoogleSql.Tree

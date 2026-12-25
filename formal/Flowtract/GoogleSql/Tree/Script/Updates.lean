@@ -6,7 +6,8 @@ import Flowtract.GoogleSql.Tree.Script.Equiv
 The three usual updates of a table, each as one statement: rows are added, rows are updated by a condition and the others added,
 the table is replaced. The theorems say what the rows of the table are after the statement (`insert_appends`, `merge_upserts`,
 `replace_writes`), and that the nodes of a script of one statement give exactly these rows (`one_statement`). A MERGE and an INSERT make
-rows (`Dml.Ev`) that are then written into the columns of the table (`change_writes`).
+rows (`Dml.Ev`) that are then written into the columns of the table (`change_writes`). What `merge_upserts` means for a condition on key
+columns, and the MERGE that only inserts, are in `Tree.Script.Keyed`.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -304,7 +305,7 @@ theorem merge_upserts (ht : t.Sound) {s : Scan} {on : Expr} {u i : List Expr} {r
   have facts : ∀ {ts ss : List Asn} {hits : List (List Bool)} {zs : List Act}, Each (fun r bs => OnEach.Ev M x .empty (some on) r ss (.ok bs)) ts hits →
       zs.map (·.1) = joined t.scan.head s.head ts.zipIdx ss hits → (∀ z ∈ zs, z.2.1 = upsertClause z.1.side) →
       (∀ a ∈ ts.zipIdx.zip hits, a.2.length = ss.length) ∧ (∀ a ∈ ts.zipIdx.zip hits, spared zs a.1.2 = !a.2.any id) ∧
-      (¬ Many zs ↔ ∀ a ∈ ts.zipIdx.zip hits, (matchesOf s.head ss a).length ≤ 1) := by
+      (¬ Clashing (upsert u i) zs ↔ ∀ a ∈ ts.zipIdx.zip hits, (matchesOf s.head ss a).length ≤ 1) := by
     intro ts ss hits zs h4 h5 hn
     have hlen := each_length h4
     have h1 : (ts.zipIdx.zip hits).map (·.1) = ts.zipIdx := List.map_fst_zip (by simp [hlen])
@@ -323,7 +324,16 @@ theorem merge_upserts (ht : t.Sound) {s : Scan} {on : Expr} {u i : List Expr} {r
       rw [← label a ha]; exact List.mem_filter.2 ⟨List.mem_map_of_mem hz, decide_eq_true h⟩
     have count : ∀ a ∈ ts.zipIdx.zip hits, (zs.filter fun z => decide (z.1.target = some a.1.2)).length = (matchesOf s.head ss a).length := fun a ha => by
       rw [← label a ha, List.filter_map, List.length_map]; rfl
-    refine ⟨hl, fun a ha => ?_, fun h a ha => ?_, fun h ⟨z, hz, h2, h3, h6⟩ => ?_⟩
+    have applies : ∀ a ∈ ts.zipIdx.zip hits, a.2.any id = true → ∀ z ∈ zs, z.1.target = some a.1.2 → z.2.1 ≠ 0 := fun a ha hb z hz h h0 => by
+      rw [hn z hz] at h0
+      rw [(matches_label (mem a ha z hz h)).2.1 h0] at hb
+      cases hb
+    have writes : ∀ side : Side, upsertClause side ≠ 0 → (written (upsert u i) (upsertClause side)).isSome = true := fun side h => by
+      cases side with
+      | both => rfl
+      | target => exact absurd rfl h
+      | source => rfl
+    refine ⟨hl, fun a ha => ?_, fun h a ha => ?_, fun h hc => ?_⟩
     · unfold spared
       congr 1
       rw [Bool.eq_iff_iff]
@@ -354,12 +364,14 @@ theorem merge_upserts (ht : t.Sound) {s : Scan} {on : Expr} {u i : List Expr} {r
         obtain ⟨z, hz⟩ := List.exists_mem_of_length_pos (Nat.lt_trans Nat.zero_lt_one h3)
         have ⟨hz, h4⟩ := List.mem_filter.1 hz
         have h4 := of_decide_eq_true h4
-        refine ⟨z, hz, ?_, by rw [h4]; rfl, by rw [h4]; exact h3⟩
-        rw [hn z hz]
-        intro h0
-        rw [(matches_label (mem a ha z hz h4)).2.1 h0] at hb
-        cases hb
-    · obtain ⟨k, h3⟩ := Option.isSome_iff_exists.1 h3
+        have h5 : (zs.filter fun z' => decide (z'.1.target = some a.1.2) && decide (z'.2.1 ≠ 0)) = zs.filter fun z' => decide (z'.1.target = some a.1.2) :=
+          List.filter_congr fun z' hz' => by
+            by_cases h6 : z'.1.target = some a.1.2
+            · rw [decide_eq_true h6, Bool.true_and]; exact decide_eq_true (applies a ha hb z' hz' h6)
+            · rw [decide_eq_false h6, Bool.false_and]
+        exact ⟨z, hz, by rw [hn z hz]; exact writes _ fun h0 => applies a ha hb z hz h4 ((hn z hz).trans h0), by rw [h4]; rfl, by rw [h4, h5]; exact h3⟩
+    · obtain ⟨z, hz, h2, h3, h6⟩ := clash_many hc
+      obtain ⟨k, h3⟩ := Option.isSome_iff_exists.1 h3
       have hj : z.1 ∈ joined t.scan.head s.head ts.zipIdx ss hits := h5 ▸ List.mem_map_of_mem hz
       rw [joined_upsert] at hj
       rcases List.mem_append.1 hj with hj | hj

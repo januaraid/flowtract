@@ -374,6 +374,95 @@ theorem lookup_of_mem {es : Stages} (hn : es.names.Nodup) {n : String} {u : Upda
   simp only [Prod.mk.injEq, Stage.update.injEq, true_and] at this
   rw [hv, this]
 
+theorem names_append (a b : Stages) : names (a ++ b) = names a ++ names b := by simp only [names, List.flatMap_append]
+
+private theorem after_mem {D : Decls} {vs : Views} {n : String} {u : Update} {cols : List SqlType}
+    (h : u.create.ok D vs (after n) cols = true) : after n ∈ Stage.names n (.update u) := by
+  simp only [Stage.names, List.mem_cons, List.mem_eraseDups, List.map_append, List.mem_append]
+  exact .inr (.inl (.inl (out_mem h)))
+
+private theorem views_segment : ∀ (s : Segment) (vs : Views) (rest : Closure), Closure.views vs (s.closure ++ rest) = Closure.views vs rest
+  | [], _, _ => rfl
+  | _ :: s, vs, rest => views_segment s vs rest
+
+/-- What the nodes behind a node with a state are typed with: none of the names that node uses, except the table it makes. -/
+private theorem typed_after : ∀ (pre : Stages) {post : Stages} {n : String} {u : Update} {D : Decls} {vs : Views},
+    typed D vs (pre ++ (n, .update u) :: post) = true → (names (pre ++ (n, .update u) :: post)).Nodup →
+    (∀ m ∈ names (pre ++ (n, .update u) :: post), D.tables m = none) →
+    after n ∈ Stage.names n (.update u) ∧ ∃ D₁ : Decls, (∀ m ∈ names ((n, .update u) :: post), D₁.tables m = none) ∧
+      typed (D₁.set (after n) u.cols) (Closure.views vs (closure pre p)) post = true
+  | [], _, _, _, D, _, h, _, hf => by
+    simp only [List.nil_append, typed, Bool.and_eq_true] at h
+    exact ⟨after_mem h.1.1.1, D, hf, h.2⟩
+  | (m, x) :: pre, post, n, u, D, vs, h, hn, hf => by
+    have hn' : (Stage.names m x ++ names (pre ++ (n, .update u) :: post)).Nodup := hn
+    have hf' : ∀ k ∈ Stage.names m x ++ names (pre ++ (n, .update u) :: post), D.tables k = none := hf
+    have h' : typed D vs ((m, x) :: (pre ++ (n, .update u) :: post)) = true := h
+    obtain ⟨-, h2, h3⟩ := List.nodup_append.1 hn'
+    have more : ∀ (out : String) (cols : List SqlType), out ∈ Stage.names m x →
+        ∀ k ∈ names (pre ++ (n, .update u) :: post), (D.set out cols).tables k = none := fun out cols ho k hk => by
+      have ne : k ≠ out := fun e => h3 out ho k hk e.symm
+      simp only [Decls.set, ne, ↓reduceIte]
+      exact hf' k (List.mem_append_right _ hk)
+    cases x with
+    | view q cols =>
+      simp only [typed, Bool.and_eq_true] at h'
+      exact typed_after pre h'.2 h2 fun k hk => hf' k (List.mem_append_right _ hk)
+    | table q cols =>
+      simp only [typed, Bool.and_eq_true] at h'
+      exact typed_after pre h'.2 h2 (more m cols List.mem_cons_self)
+    | script s cols =>
+      simp only [typed, Bool.and_eq_true] at h'
+      have r := typed_after pre h'.2 h2 (more m cols (List.mem_eraseDups.2 (out_mem h'.1)))
+      have e : Closure.views vs (closure ((m, .script s cols) :: pre) p) = Closure.views vs (closure pre p) := views_segment s vs (closure pre p)
+      rw [e]
+      exact r
+    | update v =>
+      simp only [typed, Bool.and_eq_true] at h'
+      have r := typed_after pre h'.2 h2 (more (after m) v.cols (after_mem h'.1.1.1))
+      have e : Closure.views vs (closure ((m, .update v) :: pre) p) = Closure.views vs (closure pre p) :=
+        views_segment (v.segment (p m)) vs (closure pre p)
+      rw [e]
+      exact r
+
+/-- **What later nodes read of a node with a state is the table it makes**: neither the state before the run nor a table a
+statement of the node makes on the way. -/
+theorem reads_after {D : Decls} {pre post : Stages} {n : String} {u : Update} (h : WellTyped D (pre ++ (n, .update u) :: post)) :
+    after n ∈ Stage.names n (.update u) ∧
+    Closure.Reads (fun m => m ∉ Stage.names n (.update u) ∨ m = after n) (Closure.views [] (closure pre p)) (closure post p) := by
+  obtain ⟨ho, D₁, hf, ht⟩ := typed_after (p := p) pre h.types h.names h.inputs
+  refine ⟨ho, ?_⟩
+  have hn := h.names
+  rw [names_append] at hn
+  have hn : (Stage.names n (.update u) ++ names post).Nodup := (List.nodup_append.1 hn).2.1
+  obtain ⟨-, hp, hd⟩ := List.nodup_append.1 hn
+  have none_post : ∀ m ∈ names post, (D₁.set (after n) u.cols).tables m = none := fun m hm => by
+    have ne : m ≠ after n := fun e => hd (after n) ho m hm e.symm
+    simp only [Decls.set, ne, ↓reduceIte]
+    exact hf m (List.mem_append_right _ hm)
+  have none_own : ∀ m ∈ Stage.names n (.update u), post.states.lookup m = none := fun m hm => by
+    cases hl : post.states.lookup m with
+    | none => rfl
+    | some v => exact absurd rfl (hd m hm m (state_mem_names (lookup_state hl)))
+  have hw : (D₁.set (after n) u.cols).Within (post.stateDecls (fun _ => ⟨true, false⟩) (D₁.set (after n) u.cols)) := by
+    refine ⟨fun m ts hm => ?_, fun _ _ e => e⟩
+    simp only [stateDecls]
+    cases hl : post.states.lookup m with
+    | none => exact hm
+    | some v => rw [none_post m (state_mem_names (lookup_state hl))] at hm; cases hm
+  have typedPost := typed_closure (p := p) post hw
+    (fun m v hm _ => by simp [stateDecls, lookup_of_mem hp hm]) hp none_post ht
+  refine Closure.typed_reads _ (fun m hm => ?_) typedPost
+  by_cases e : m = after n
+  · exact .inr e
+  · refine .inl fun hin => ?_
+    have : (post.stateDecls (fun _ => ⟨true, false⟩) (D₁.set (after n) u.cols)).tables m = none := by
+      simp only [stateDecls, none_own m hin, Decls.set, e, ↓reduceIte]
+      exact hf m (List.mem_append_left _ hin)
+    have hm : ((post.stateDecls (fun _ => ⟨true, false⟩) (D₁.set (after n) u.cols)).tables m).isSome = true := hm
+    rw [this] at hm
+    cases hm
+
 /-- No name of a table the run makes is the name of a state. -/
 theorem lookup_closure {es : Stages} (hn : es.names.Nodup) {m : String} (hm : m ∈ (closure es p).map (·.1)) :
     es.states.lookup m = none := by

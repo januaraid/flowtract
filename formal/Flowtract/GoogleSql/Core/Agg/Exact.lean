@@ -71,30 +71,51 @@ theorem inType_judged {t : SqlType} {d : Datum} : Judged (inType t d) t := by
 def sumValue (t : SqlType) (rows : List Row) : Except Err Value :=
   if (datums rows).isEmpty then .ok none else inType t (t.build (sumParts id (datums rows)))
 
-/-- 意味: NUMERIC と BIGNUMERIC の平均。正確な合計を行数で割り、型の最後の桁に丸める。 -/
+/-- The source adds in a wider integer and checks the average only (`SumAggregator::GetAverage`, public/numeric_value.cc).
+
+意味: NUMERIC と BIGNUMERIC の平均。正確な合計を行数で割り、型の最後の桁に丸める。 -/
 def avgValue (t : SqlType) (rows : List Row) : Except Err Value :=
   if (datums rows).isEmpty then .ok none else
     inType t (t.build (roundDiv (sumParts id (datums rows)).1 (datums rows).length, 0, 0))
 
-theorem roundDiv_le (n : Int) {d : Nat} (hd : 0 < d) : (0 ≤ n → 0 ≤ roundDiv n d ∧ roundDiv n d ≤ n) ∧ (n ≤ 0 → n ≤ roundDiv n d ∧ roundDiv n d ≤ 0) := by
-  have key : (2 * n.natAbs + d) / (2 * d) ≤ n.natAbs := by
-    rcases Nat.eq_zero_or_pos n.natAbs with h | h
-    · rw [h, Nat.mul_zero, Nat.zero_add]; exact Nat.le_of_eq (Nat.div_eq_of_lt (by omega))
-    · refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul (by omega)).2 ?_)
-      have h1 : n.natAbs * 1 ≤ n.natAbs * d := Nat.mul_le_mul_left _ hd
-      rw [Nat.succ_mul n.natAbs, Nat.mul_left_comm n.natAbs]; omega
-  generalize hq : (2 * n.natAbs + d) / (2 * d) = q at key
+/-- **A rounded average lies between the bounds of the values**: `lo` and `hi` are whole numbers around zero. -/
+theorem roundDiv_between {lo hi n : Int} {d : Nat} (hd : 0 < d) (h0 : lo ≤ 0) (h1 : 0 ≤ hi) (hl : lo * d ≤ n) (hh : n ≤ hi * d) :
+    lo ≤ roundDiv n d ∧ roundDiv n d ≤ hi := by
+  obtain ⟨m, rfl⟩ := Int.eq_ofNat_of_zero_le h1
+  obtain ⟨k, rfl⟩ : ∃ k : Nat, lo = -(k : Int) := ⟨lo.natAbs, by omega⟩
+  have key : ∀ m : Nat, n.natAbs ≤ m * d → (2 * n.natAbs + d) / (2 * d) ≤ m := fun m h =>
+    Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul (by omega)).2 (by rw [Nat.succ_mul m, Nat.mul_left_comm m]; omega))
   have e : roundDiv n d = n.sign * ((2 * n.natAbs + d) / (2 * d) : Nat) := by
     rw [roundDiv, Int.sign_eq_one_of_pos (by omega : (0 : Int) < d), Int.mul_one, Int.natAbs_natCast]
+  have hm := key m
+  have hk := key k
+  have cm : ((m * d : Nat) : Int) = (m : Int) * d := Int.natCast_mul m d
+  have ck : ((k * d : Nat) : Int) = (k : Int) * d := Int.natCast_mul k d
+  rw [Int.neg_mul] at hl
   rw [e]
-  rw [hq]
-  refine ⟨fun h => ?_, fun h => ?_⟩
-  · rcases Int.lt_or_eq_of_le h with h' | h'
-    · rw [Int.sign_eq_one_of_pos h']; omega
-    · subst h'; simp
-  · rcases Int.lt_or_eq_of_le h with h' | h'
-    · rw [Int.sign_eq_neg_one_of_neg h']; omega
-    · subst h'; simp
+  rw [← ck] at hl
+  rw [← cm] at hh
+  generalize (2 * n.natAbs + d) / (2 * d) = q at hm hk ⊢
+  generalize m * d = md at hm hh
+  generalize k * d = kd at hk hl
+  rcases Int.lt_trichotomy n 0 with hn | rfl | hn
+  · have := hk (by omega)
+    rw [Int.sign_eq_neg_one_of_neg hn]; omega
+  · rw [Int.sign_zero, Int.zero_mul]; omega
+  · have := hm (by omega)
+    rw [Int.sign_eq_one_of_pos hn]; omega
+
+/-- The sum of values between two bounds lies between as many times the bounds. -/
+theorem sum_bounds {lo hi : Int} : ∀ ds : List Datum, (∀ d ∈ ds, lo ≤ d.parts.1 ∧ d.parts.1 ≤ hi) →
+    lo * (ds.length : Nat) ≤ (sumParts id ds).1 ∧ (sumParts id ds).1 ≤ hi * (ds.length : Nat)
+  | [], _ => by simp [sumParts]
+  | d :: ds, h => by
+    have h1 := h d (.head _)
+    have h2 := sum_bounds ds fun x hx => h x (.tail _ hx)
+    have hc : ((d :: ds).length : Int) = ds.length + 1 := Int.natCast_succ ds.length
+    simp only [sumParts, id_eq] at h2 ⊢
+    simp only [List.map_cons, List.sum_cons, hc, Int.mul_add, Int.mul_one]
+    omega
 
 theorem sum_between (ds : List Int) : (ds.map (min · 0)).sum ≤ ds.sum ∧ ds.sum ≤ (ds.map (max · 0)).sum ∧
     (ds.map (min · 0)).sum ≤ 0 ∧ 0 ≤ (ds.map (max · 0)).sum := by
@@ -115,15 +136,27 @@ theorem TotalFits.sum {t : SqlType} {rows : List Row} (h : TotalFits t rows) (ht
   cases t <;> simp only [SqlType.summed, Bool.false_eq_true] at ht <;>
     simp only [TotalFits, SqlType.build, sumParts, Datum.HasType] at h ⊢ <;> omega
 
-theorem TotalFits.avg {t : SqlType} {rows : List Row} (h : TotalFits t rows) (ht : t = .numeric ∨ t = .bignumeric) (hn : (datums rows).isEmpty = false) :
+/-- 題名: NUMERIC と BIGNUMERIC の平均は、型の範囲を出ない -/
+theorem avg_typed {t : SqlType} {rows : List Row} (ht : t = .numeric ∨ t = .bignumeric) (h : ∀ r ∈ rows, r.Typed [t])
+    (hn : (datums rows).isEmpty = false) :
     (t.build (roundDiv (sumParts id (datums rows)).1 (datums rows).length, 0, 0)).HasType t := by
-  have h1 := h.sum (by rcases ht with rfl | rfl <;> rfl)
   have hl : 0 < (datums rows).length := List.length_pos_iff.2 (by intro e; simp [e] at hn)
-  have h2 := roundDiv_le (sumParts id (datums rows)).1 hl
-  rcases ht with rfl | rfl <;> simp only [SqlType.build, Datum.HasType, numericMax, bignumericMin, bignumericMax] at h1 ⊢ <;>
-    rcases Int.le_total 0 (sumParts id (datums rows)).1 with h0 | h0 <;> first
-      | (have := h2.1 h0; omega)
-      | (have := h2.2 h0; omega)
+  have hd := datums_typed h
+  rcases ht with rfl | rfl
+  · have hb : ∀ d ∈ datums rows, -numericMax ≤ d.parts.1 ∧ d.parts.1 ≤ numericMax := fun d hx => by
+      have := hd d hx
+      cases d with
+      | numeric n => exact this
+      | _ => exact this.elim
+    have hs := sum_bounds _ hb
+    exact roundDiv_between hl (by decide) (by decide) hs.1 hs.2
+  · have hb : ∀ d ∈ datums rows, bignumericMin ≤ d.parts.1 ∧ d.parts.1 ≤ bignumericMax := fun d hx => by
+      have := hd d hx
+      cases d with
+      | bignumeric n => exact this
+      | _ => exact this.elim
+    have hs := sum_bounds _ hb
+    exact roundDiv_between hl (by decide) (by decide) hs.1 hs.2
 
 private theorem sum_perm' {l l' : List Int} (h : l.Perm l') : l.sum = l'.sum := by
   induction h with
@@ -170,33 +203,34 @@ theorem sumEntry_ok (t : SqlType) : (sumEntry t).Ok := by
     · cases he
     · rw [ite_eq_left ((hsafe.perm hp).sum hq)] at he; cases he
 
-/-- 意味: AVG。NUMERIC と BIGNUMERIC の平均。 -/
+/-- 意味: AVG。NUMERIC と BIGNUMERIC の平均。合計が型の範囲を出ても、平均は出ないので、失敗しない（`avg_typed`）。 -/
 def avgEntry (t : SqlType) : AggEntry where
   text := "AVG"
   sig ts := if ts = [t] ∧ (t = .numeric ∨ t = .bignumeric) then some t else none
-  run _ rows := settled (avgValue t rows) (sumMore t rows)
-  safe := TotalFits t
+  run _ rows := settled (avgValue t rows) []
 
 theorem avgEntry_ok (t : SqlType) : (avgEntry t).Ok := by
-  refine AggEntry.Ok.settled (fun {ts u v rows} hs _ => ?_) sumMore_kind (fun v rows k h => ?_) (fun v k h => ?_)
-    (fun {ts u v rows rows'} hs _ hsafe hp => ⟨ite_eq_left (hsafe.perm hp), fun e he => ?_⟩)
+  refine AggEntry.Ok.settled (safe := fun _ => True) (fun {ts u v rows} hs _ => ?_) (fun _ _ => nofun) (fun v rows k h => ?_) (fun v k h => ?_)
+    (fun {ts u v rows rows'} hs ht _ hp => ⟨rfl, fun e he => ?_⟩)
   · split at hs <;> cases hs
     unfold avgValue; split
     · exact Value.null_hasType _
     · exact inType_judged
   · unfold avgValue inType at h; (repeat' split at h) <;> cases h
   · cases h
-  · have hq := (Option.ite_none_right_eq_some.1 hs).1.2
+  · obtain ⟨rfl, hq⟩ := (Option.ite_none_right_eq_some.1 hs).1
     unfold avgValue inType at he
     split at he
     · cases he
     · rename_i hn
-      rw [ite_eq_left ((hsafe.perm hp).avg hq (by simpa using hn))] at he; cases he
+      rw [ite_eq_left (avg_typed hq (fun r hr => ht r (hp.mem_iff.1 hr)) (by simpa using hn))] at he; cases he
 
 example : (sumEntry .numeric).run none [[some (.numeric 1500000000)], [none], [some (.numeric 2250000000)]] = .pure (some (.numeric 3750000000)) := by
   decide
 example : (avgEntry .numeric).run none [[some (.numeric 1000000000)], [some (.numeric 1000000000)], [some (.numeric 0)]] =
     .pure (some (.numeric 666666667)) := by decide
+/-- The total is outside NUMERIC, the average is not. -/
+example : (avgEntry .numeric).run none [[some (.numeric numericMax)], [some (.numeric numericMax)]] = .pure (some (.numeric numericMax)) := by decide
 example : (sumEntry .interval).run none [[some (.interval 1 2 3)], [some (.interval 1 0 (-5))]] = .pure (some (.interval 2 2 (-2))) := by decide
 
 /-! ## BIT_AND, BIT_OR, BIT_XOR -/
@@ -215,16 +249,51 @@ def Datum.bits : Datum → BitVec 64
   | .int i => .ofInt 64 i
   | _ => 0
 
-/-- 意味: BIT_AND、BIT_OR、BIT_XOR。INT64 の値を、ビットごとに合わせる。 -/
-def bitValue (o : BitOp) (rows : List Row) : Value :=
+/-- 意味: 2 つのバイトをビットごとに合わせた値。 -/
+def BitOp.byte : BitOp → UInt8 → UInt8 → UInt8
+  | .and => (· &&& ·)
+  | .or => (· ||| ·)
+  | .xor => (· ^^^ ·)
+
+/-- 意味: BYTES の値の、バイトの並び。ほかの値では空。 -/
+def Datum.byteList : Datum → List UInt8
+  | .bytes bs => bs
+  | _ => []
+
+/-- 意味: 2 つの値をビットごとに合わせた値。INT64 では 64 ビット、BYTES では同じ位置のバイトどうし。 -/
+def BitOp.both (o : BitOp) : Datum → Datum → Datum
+  | .bytes a, .bytes b => .bytes (List.zipWith o.byte a b)
+  | a, b => .int (o.app a.bits b.bits).toInt
+
+/-- 意味: BYTES の値の長さが、どの 2 つでも等しいこと。INT64 の値なら、いつも成り立つ（`oneLength_int`）。 -/
+def oneLength (ds : List Datum) : Bool := ds.all fun a => ds.all fun b => decide (a.byteList.length = b.byteList.length)
+
+theorem oneLength_int {ds : List Datum} (h : ∀ d ∈ ds, d.HasType .int64) : oneLength ds = true := by
+  have e : ∀ d ∈ ds, d.byteList = [] := fun d hd => by
+    have := h d hd
+    cases d with
+    | bytes _ => exact this.elim
+    | _ => rfl
+  simp only [oneLength, List.all_eq_true, decide_eq_true_eq]
+  exact fun a ha b hb => by rw [e a ha, e b hb]
+
+theorem oneLength_perm {rows rows' : List Row} (hp : rows'.Perm rows) (h : oneLength (datums rows) = true) : oneLength (datums rows') = true := by
+  simpa only [oneLength, (datums_perm hp).all_eq] using h
+
+/-- BYTES of different lengths are an error: the default mode of the function is STRICT (public/functions/bitwise_agg_mode.proto), and BigQuery says
+"does not allow inputs of different lengths".
+
+意味: BIT_AND、BIT_OR、BIT_XOR。INT64 か BYTES の値を、ビットごとに合わせる。長さの違う BYTES があれば、エラー。 -/
+def bitValue (o : BitOp) (rows : List Row) : Except Err Value :=
   match datums rows with
-  | [] => none
-  | d :: ds => some (.int (ds.foldl (fun a b => o.app a b.bits) d.bits).toInt)
+  | [] => .ok none
+  | d :: ds => if oneLength (d :: ds) = true then .ok (some (ds.foldl o.both d)) else .error .argument
 
 def bitEntry (o : BitOp) : AggEntry where
   text := match o with | .and => "BIT_AND" | .or => "BIT_OR" | .xor => "BIT_XOR"
-  sig ts := if ts = [.int64] then some .int64 else none
-  run _ rows := settled (.ok (bitValue o rows)) []
+  sig ts := if ts = [.int64] then some .int64 else if ts = [.bytes] then some .bytes else none
+  run _ rows := settled (bitValue o rows) []
+  safe rows := oneLength (datums rows) = true
 
 /-- A function that never fails is `Ok` if its value has the type. -/
 theorem AggEntry.Ok.total {text : String} {sig : List SqlType → Option SqlType} {f : Value → List Row → Value}
@@ -232,21 +301,70 @@ theorem AggEntry.Ok.total {text : String} {sig : List SqlType → Option SqlType
     (⟨text, sig, fun v rows => Core.settled (.ok (f v rows)) [], [], fun _ => True⟩ : AggEntry).Ok :=
   .settled value (fun _ _ => nofun) nofun nofun fun _ _ _ _ => ⟨rfl, nofun⟩
 
-theorem bitEntry_ok (o : BitOp) : (bitEntry o).Ok := by
-  refine .total (fun {ts t v rows} hs _ => ?_)
-  split at hs <;> cases hs
-  unfold bitValue; split
-  · exact Value.null_hasType _
-  · refine hasType_some.2 ?_
-    generalize List.foldl _ _ _ = b
-    have h1 := BitVec.toInt_lt (x := b)
-    have h2 := BitVec.le_toInt (x := b)
-    simp only [Datum.HasType, InInt64, int64Min, int64Max]
-    omega
+theorem bits_inInt64 (b : BitVec 64) : InInt64 b.toInt := by
+  have h1 := BitVec.toInt_lt (x := b)
+  have h2 := BitVec.le_toInt (x := b)
+  simp only [InInt64, int64Min, int64Max]
+  omega
 
-example : bitValue .and [[some (.int 61441)], [none], [some (.int 161)]] = some (.int 1) ∧ bitValue .or [[some (.int 61441)], [some (.int 161)]] = some (.int 61601) ∧
-    bitValue .xor [[some (.int 5678)], [some (.int 1234)]] = some (.int 4860) ∧ bitValue .and [[none]] = none ∧
-    bitValue .and [[some (.int (-1))], [some (.int (-8))]] = some (.int (-8)) := by decide
+theorem BitOp.both_typed {o : BitOp} {t : SqlType} (ht : t = .int64 ∨ t = .bytes) {a b : Datum} (ha : a.HasType t) (hb : b.HasType t) :
+    (o.both a b).HasType t := by
+  rcases ht with rfl | rfl
+  · cases a with
+    | int i => cases b with
+      | int j => exact bits_inInt64 _
+      | _ => exact hb.elim
+    | _ => exact ha.elim
+  · cases a with
+    | bytes i => cases b with
+      | bytes j => exact trivial
+      | _ => exact hb.elim
+    | _ => exact ha.elim
+
+theorem BitOp.fold_typed {o : BitOp} {t : SqlType} (ht : t = .int64 ∨ t = .bytes) : ∀ (ds : List Datum) {d : Datum}, d.HasType t →
+    (∀ x ∈ ds, x.HasType t) → (ds.foldl o.both d).HasType t
+  | [], _, hd, _ => hd
+  | x :: xs, _, hd, h => BitOp.fold_typed ht xs (BitOp.both_typed ht hd (h x (.head _))) fun y hy => h y (.tail _ hy)
+
+theorem bitEntry_sig {o : BitOp} {ts : List SqlType} {t : SqlType} (h : (bitEntry o).sig ts = some t) : ts = [t] ∧ (t = .int64 ∨ t = .bytes) := by
+  simp only [bitEntry] at h
+  split at h
+  · cases h; exact ⟨‹_›, .inl rfl⟩
+  · split at h
+    · cases h; exact ⟨‹_›, .inr rfl⟩
+    · cases h
+
+theorem bitEntry_ok (o : BitOp) : (bitEntry o).Ok := by
+  refine AggEntry.Ok.settled (fun {ts t v rows} hs hr => ?_) (fun _ _ => nofun) (fun v rows k h => ?_) (fun v k h => ?_)
+    (fun {ts t v rows rows'} _ _ hsafe hp => ⟨rfl, fun e he => ?_⟩)
+  · obtain ⟨rfl, ht⟩ := bitEntry_sig (o := o) hs
+    unfold bitValue
+    split
+    · exact Value.null_hasType _
+    · rename_i d ds hd
+      split
+      · have hty : ∀ x ∈ d :: ds, x.HasType t := fun x hx => datums_typed hr x (by rw [hd]; exact hx)
+        exact hasType_some.2 (BitOp.fold_typed ht ds (hty d (.head _)) fun x hx => hty x (.tail _ hx))
+      · rfl
+  · unfold bitValue at h; (repeat' split at h) <;> cases h
+  · cases h
+  · have h1 := oneLength_perm hp hsafe
+    unfold bitValue at he
+    split at he
+    · cases he
+    · rename_i hd
+      rw [hd] at h1
+      rw [ite_eq_left h1] at he; cases he
+
+example : bitValue .and [[some (.int 61441)], [none], [some (.int 161)]] = .ok (some (.int 1)) ∧
+    bitValue .or [[some (.int 61441)], [some (.int 161)]] = .ok (some (.int 61601)) ∧
+    bitValue .xor [[some (.int 5678)], [some (.int 1234)]] = .ok (some (.int 4860)) ∧ bitValue .and [[none]] = .ok none ∧
+    bitValue .and [[some (.int (-1))], [some (.int (-8))]] = .ok (some (.int (-8))) := by decide
+/-- BYTES, as BigQuery answers: `b'\xf0\x0f'`, `b'\xff\x01'`, NULL; and two lengths. -/
+example : bitValue .and [[some (.bytes [240, 15])], [some (.bytes [255, 1])], [none]] = .ok (some (.bytes [240, 1])) ∧
+    bitValue .or [[some (.bytes [240, 15])], [some (.bytes [255, 1])]] = .ok (some (.bytes [255, 15])) ∧
+    bitValue .xor [[some (.bytes [240, 15])], [some (.bytes [255, 1])]] = .ok (some (.bytes [15, 14])) ∧
+    bitValue .or [[some (.bytes [240, 15])], [some (.bytes [255])]] = .error .argument := by decide
 
 /-! ## COUNTIF -/
 

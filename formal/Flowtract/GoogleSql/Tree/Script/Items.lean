@@ -12,11 +12,16 @@ written that computes the value.
 * `DECLARE x T DEFAULT e` and `SET x = e` become `SELECT CAST(e AS T)`. The documents say that the value is coerced to the type of
   the variable. CAST converts more than coercion does; a script in which only CAST would convert is not valid in BigQuery, and
   that it is valid is a premise outside Flowtract. Where both convert, they give the same value.
+* A length, a precision or a scale in T limits every value that is assigned: a value that is too long or too large is an error, and decimals are
+  rounded. CAST to T does the same. BigQuery takes no such type in a CAST, but the analyzer does, and this SELECT is made for the
+  analyzer. `SET (a, b) = e` is computed without a CAST and is refused for such a variable.
 * `DECLARE x T` gives NULL; the SELECT is asked for the type only.
 * `DECLARE x, y T DEFAULT e` computes `e` once for every variable. The documents do not say how often it is computed; for an
   expression with an open value (RAND) this permits also different values, which is the safe side.
-* `BEGIN … END` without a handler is the same as its statements. The variables of a block end with it. A second declaration of a
-  name anywhere in the script is refused, so that no name ever stands for two variables.
+* `BEGIN … END` without a handler is the same as its statements. The variables of a block end with it (`Part.ends`), so that a later
+  block can declare the name again. A second declaration in the same block or in one inside it is refused, as in BigQuery, so that no
+  name ever stands for two variables at one place. That no expression reads a variable behind the END of its block is not checked: such a
+  script is not valid.
 
 **What is proved and what is trusted.** The statements occur in the script in their order, and nothing but white space, comments,
 `;`, BEGIN and END stands before, between and behind them (`items_cover`): no text is skipped. That the places in the answer
@@ -57,10 +62,20 @@ inductive Shape where
   | set (name : String) (value : Nat × Nat)
   | fields (names : List String) (value : Nat × Nat)
 
-/-- 意味: 構文木から取り出した文 1 つ。`span` は、文全体の場所。 -/
+/-- 意味: 構文木から取り出した文 1 つ。`span` は、文全体の場所。`ends` は、この文の後で終わるブロックで宣言された変数の名前。 -/
 structure Part where
   shape : Shape
   span : Nat × Nat
+  ends : List String
+
+/-- 意味: 1 つのブロックの文の並び `ps` の最後の文に、ブロックで宣言した変数の名前を、そこで終わるものとして加えたもの。 -/
+def blockEnd (ps : List Part) : List Part :=
+  let names := ps.flatMap fun p => match p.shape with
+    | .declare names _ _ => names
+    | _ => []
+  match ps.getLast? with
+  | some p => ps.dropLast ++ [{ p with ends := p.ends ++ names }]
+  | none => []
 
 /-- The kinds of statements that are given to the analyzer. -/
 def plainStatements : List String :=
@@ -91,22 +106,22 @@ def blockParts : (fuel : Nat) → Msg → V (List Part)
         if (y.get? "handler_list").isSome then refuse (.value "script" "BEGIN" "a block with EXCEPTION WHEN ERROR" "a block without a handler")
         else match (oneMsg y "statement_list_node").map (·.get? "statement_list") with
           | some (some vs) =>
-            (mapV (fun | .msg z => blockParts n z | _ => refuse (.inconsistent "ASTStatementListProto" "a statement that is no message")) vs).map List.flatten
+            (mapV (fun | .msg z => blockParts n z | _ => refuse (.inconsistent "ASTStatementListProto" "a statement that is no message")) vs).map fun pss => blockEnd pss.flatten
           | some none => .ok []
           | none => refuse (.inconsistent y.type "no statements")
       else if b = "ast_variable_declaration_node" then do
         let names ← identifiers (oneMsg y "variable_list")
-        .ok [⟨.declare names (← spanIf (oneMsg y "type")) (← spanIf (oneMsg y "default_value")), ← spanOf 16 y⟩]
+        .ok [⟨.declare names (← spanIf (oneMsg y "type")) (← spanIf (oneMsg y "default_value")), ← spanOf 16 y, []⟩]
       else if b = "ast_single_assignment_node" then
         match oneMsg y "variable", oneMsg y "expression" with
-        | some v, some e => do .ok [⟨.set (← identifier v) (← spanIn 8 e), ← spanOf 16 y⟩]
+        | some v, some e => do .ok [⟨.set (← identifier v) (← spanIn 8 e), ← spanOf 16 y, []⟩]
         | _, _ => refuse (.inconsistent y.type "no variable or no expression")
       else if b = "ast_assignment_from_struct_node" then
         match oneMsg y "struct_expression" with
-        | some e => do .ok [⟨.fields (← identifiers (oneMsg y "variables")) (← spanIn 8 e), ← spanOf 16 y⟩]
+        | some e => do .ok [⟨.fields (← identifiers (oneMsg y "variables")) (← spanIn 8 e), ← spanOf 16 y, []⟩]
         | none => refuse (.inconsistent y.type "no expression")
       else refuse (.node "AnyASTScriptStatementProto" b)
-    else if plainStatements.contains a then do .ok [⟨.statement (a == "ast_ddl_statement_node"), ← spanIn 8 x⟩]
+    else if plainStatements.contains a then do .ok [⟨.statement (a == "ast_ddl_statement_node"), ← spanIn 8 x, []⟩]
     else refuse (.node "AnyASTStatementProto" a)
 
 /-- 意味: スクリプトの構文木（`ft_parse_script` の答え）の、文の並び。 -/
@@ -183,7 +198,7 @@ def Script.Item.changesScope (it : Script.Item) : Bool :=
 /-- 意味: 変数の名前は、大文字と小文字を区別しない。 -/
 def variableKey (n : String) : String := n.map Char.toLower
 
-/-- The variables declared so far, with the type as it is written. -/
+/-- The variables that exist at a place, with the type as it is written. -/
 abbrev Declared := List (String × Option String)
 
 /-- 意味: 書かれた型 `t` の変数に入れる、式 `e` の値を計算する文字列。型が書かれていなければ、式のまま。 -/
@@ -191,6 +206,9 @@ def valueText (t : Option String) (e : String) : String :=
   match t with
   | some t => "CAST(" ++ e ++ " AS " ++ t ++ ")"
   | none => "(" ++ e ++ ")"
+
+/-- 意味: 書かれた型に、長さか桁数の制限があること。 -/
+def limitedType (t : String) : Bool := t.toList.contains '('
 
 /-- The text at a place, or a refusal. -/
 def spanText (sql : String) (p : Nat × Nat) : V String :=
@@ -209,13 +227,10 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
       | none, none => refuse (.inconsistent "ASTVariableDeclarationProto" "neither a type nor a value")
       | some t, v => do
         let t ← spanText sql t
-        if t.toList.contains '(' then
-          refuse (.value "script" "DECLARE" ("the type " ++ t) "a type without a length or a precision")
-        else
-          let e ← match v with
-            | some v => spanText sql v
-            | none => .ok "NULL"
-          .ok (.declare names v.isSome, "SELECT " ++ ", ".intercalate (names.map fun _ => valueText (some t) e), keys.map (·, some t) ++ known)
+        let e ← match v with
+          | some v => spanText sql v
+          | none => .ok "NULL"
+        .ok (.declare names v.isSome, "SELECT " ++ ", ".intercalate (names.map fun _ => valueText (some t) e), keys.map (·, some t) ++ known)
       | none, some v => do
         let e ← spanText sql v
         .ok (.declare names true, "SELECT " ++ ", ".intercalate (names.map fun _ => valueText none e), keys.map (·, none) ++ known)
@@ -226,7 +241,10 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
   | .fields names v =>
     match names.find? fun n => (known.lookup (variableKey n)).isNone with
     | some n => refuse (.value "script" "SET" n "a variable that the script declares")
-    | none => do .ok (.fields names, "SELECT " ++ valueText none (← spanText sql v), known)
+    | none =>
+      match names.find? fun n => (known.lookup (variableKey n)).any fun t => t.any limitedType with
+      | some n => refuse (.value "script" "SET" ("several variables at once, one of them " ++ n ++ ", whose type has a length or a precision") "SET of this variable alone")
+      | none => do .ok (.fields names, "SELECT " ++ valueText none (← spanText sql v), known)
 
 /-- 意味: 文字の並び `cs`（`pos` バイト目から後ろ）から、文を順に切り出す。 -/
 def cutItems (sql : String) : Declared → Nat → List Char → List Part → V (List Script.Item)
@@ -242,7 +260,7 @@ def cutItems (sql : String) : Declared → Nat → List Char → List Part → V
           | none => refuse (.inconsistent "script" "a place that is not in the text")
           | some (whole, cs) => do
             let (k, q, known) ← itemOf sql (String.ofList whole) known p.shape
-            let rest ← cutItems sql known p.span.2 cs ps
+            let rest ← cutItems sql (known.filter fun k => !p.ends.any fun n => variableKey n == k.1) p.span.2 cs ps
             .ok (⟨k, String.ofList whole, q⟩ :: rest)
 
 /-- **The statements of a script.** `m` is the answer to `Analyzer.scriptRequest` for the text `sql`.

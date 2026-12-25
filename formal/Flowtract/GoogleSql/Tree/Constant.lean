@@ -14,14 +14,18 @@ So the text a constant is written with is looked at. The request asks for the pl
 
 * A text in which no date or time occurs, neither as the type of the constant nor as a type that it names, is accepted.
 * In every other text, each quoted string has to be one that cannot name a time zone other than UTC (`harmless`): the words
-  in it are `T`, `Z`, `UTC` and the words of a range, or it does not begin like a date at all.
+  in it are `T`, `Z`, `UTC`, a last `Etc/UTC` and the words of a range, or it does not begin like a date at all.
 * A text in which both DATETIME (as the type of the constant or as a word) and the word DATE occur is refused.
 
 `constants_ok`: if there is no reason to refuse, every constant of the answer, at any depth, is written so (or has no text
 and a type without dates and times).
 
-Trusted: that the place the analyzer states is the place of the constant; that a string that does not begin with a digit, a sign,
-a bracket or a blank is no date and no time in any cast.
+A constant that a set operation widens is written twice into the answer: the converted one with the place, the first one without. Where a place
+is missing, the whole statement is looked at instead.
+
+Trusted: that the place the analyzer states is the place of the constant; that a constant without a place and with an explicit type comes from a
+text of the statement; that a string that does not begin with a digit, a sign, a bracket or a blank is no date and no time in any cast; that a string that
+begins with digits is a time with a zone only if they are four or five and a hyphen follows; that the analyzer computes no cast with FORMAT.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -85,7 +89,29 @@ def tokens : (fuel : Nat) → List Char → Option (List Token)
       else (tokens fuel r).map (.word w :: ·)
     else (tokens fuel s).map (.sign c :: ·)
 
+/-- 意味: 続けて書かれた引用符の中身を、つないで 1 つにする。GoogleSQL では、続けて書いた文字列は 1 つの文字列である。
+
+例: `'2020-01-01 00:00:00 ' 'Asia/Tokyo'` は、`'2020-01-01 00:00:00 Asia/Tokyo'` と同じ。 -/
+def joinedQuotes : List Token → List Token
+  | [] => []
+  | t :: ts => match t, joinedQuotes ts with
+    | .quoted a, .quoted b :: rest => .quoted (a ++ b) :: rest
+    | t, rest => t :: rest
+
+/-- 意味: 文字列を区切ったもの。続けて書いた引用符は、つないで 1 つとみる。 -/
+def textTokens (s : List Char) : Option (List Token) := (tokens s.length s).map joinedQuotes
+
 /-! ## What is accepted -/
+
+/-- A cast reads a date from the first character on: four or five digits and a hyphen. A backslash may stand for any of them.
+
+意味: 数字で始まる文字列が、日付の始まり方をしているか、エスケープのためにそうでないと言えないこと。 -/
+def dateLike (body : List Char) : Bool :=
+  let n := (body.takeWhile Char.isDigit).length
+  match body.dropWhile Char.isDigit with
+  | '-' :: _ => n == 4 || n == 5
+  | '\\' :: _ => true
+  | _ => false
 
 /-- The words among the characters, in capitals. -/
 def lettersOf : (fuel : Nat) → List Char → List String
@@ -95,30 +121,34 @@ def lettersOf : (fuel : Nat) → List Char → List String
     if c.isAlpha then String.ofList (((c :: s).takeWhile Char.isAlpha).map Char.toUpper) :: lettersOf fuel (s.dropWhile Char.isAlpha)
     else lettersOf fuel s
 
-/-- 意味: 文字列の中身が、UTC のほかの時間帯の名前を含む日時ではありえないこと。使われている文字が、数字、日時の区切り、`T`、`Z`、`UTC`、
-範囲の端を表す語だけか、そうでなければ、日付の始まり方をしていない。 -/
+/-- 意味: 文字列の終わりに、UTC の別名 `Etc/UTC` があれば、それを除いたもの。 -/
+def withoutEtc (body : List Char) : List Char :=
+  if [' ', 'E', 't', 'c', '/', 'U', 'T', 'C'].isSuffixOf body then body.take (body.length - 8) else body
+
+/-- 意味: 文字列の中身が、UTC のほかの時間帯の名前を含む日時ではありえないこと。終わりの `Etc/UTC` を除いて、使われている文字が、数字、日時の
+区切り、`T`、`Z`、`UTC`、範囲の端を表す語だけか、そうでなければ、日付の始まり方をしていない。 -/
 def harmless (body : List Char) : Bool :=
-  (body.all (fun c => c.isDigit || c.isAlpha || c ∈ [' ', '-', ':', '.', '+', ',', '[', ']', '(', ')']) &&
-    (lettersOf body.length body).all (· ∈ ["T", "Z", "UTC", "UNBOUNDED", "NULL"])) ||
+  ((withoutEtc body).all (fun c => c.isDigit || c.isAlpha || c ∈ [' ', '-', ':', '.', '+', ',', '[', ']', '(', ')']) &&
+    (lettersOf body.length (withoutEtc body)).all (· ∈ ["T", "Z", "UTC", "UNBOUNDED", "NULL"])) ||
   (match body with
     | [] => true
-    | c :: _ => !(c.isDigit || c.isWhitespace || c ∈ ['-', '+', '[', '(', '\\', '\'', '"']))
+    | c :: _ => if c.isDigit then !dateLike body else !(c.isWhitespace || c ∈ ['-', '+', '[', '(', '\\', '\'', '"']))
 
 /-- The types whose values are dates and times, as they are named in a statement; `ZONE` is a word of `AT TIME ZONE`. -/
 def timeWords : List String := ["DATE", "TIME", "DATETIME", "TIMESTAMP", "RANGE", "ZONE"]
 
 /-- **How a constant that is accepted is written.** `dated`: a date or a time occurs in its type; `datetime`: a DATETIME does.
 
-意味: 受け入れる定数の書き方。日付も時刻も出てこないなら、どの書き方でもよい。日付か時刻が、定数の型（`dated`）か、書かれた型の名前に
+意味: 受け入れる定数の書き方。続けて書いた文字列は、つないだもので調べる。日付も時刻も出てこないなら、どの書き方でもよい。日付か時刻が、定数の型（`dated`）か、書かれた型の名前に
 出てくるなら、引用符の中身はどれも、UTC のほかの時間帯を名指ししえないもの（`harmless`）で、`AT TIME ZONE` は無い。
 DATETIME と DATE の両方が出てくる書き方は受け入れない（DATE の定数から DATETIME への変換を、解析器が誤って計算するため）。構文として正しいことは、
 解析器が確かめている。 -/
 def ConstantText (dated datetime : Bool) (s : List Char) : Prop :=
-  ∃ ts, tokens s.length s = some ts ∧ ((datetime = true ∨ .word "DATETIME" ∈ ts) → .word "DATE" ∉ ts) ∧ ((dated = true ∨ ∃ w ∈ timeWords, .word w ∈ ts) →
+  ∃ ts, textTokens s = some ts ∧ ((datetime = true ∨ .word "DATETIME" ∈ ts) → .word "DATE" ∉ ts) ∧ ((dated = true ∨ ∃ w ∈ timeWords, .word w ∈ ts) →
     .word "ZONE" ∉ ts ∧ ∀ b, .quoted b ∈ ts → harmless b = true)
 
 /-- 意味: 文字列の全体が、受け入れる書き方か。 -/
-def isWritten (dated datetime : Bool) (t : String) : Bool := match tokens t.toList.length t.toList with
+def isWritten (dated datetime : Bool) (t : String) : Bool := match textTokens t.toList with
   | none => false
   | some ts => !((datetime || .word "DATETIME" ∈ ts) && .word "DATE" ∈ ts) &&
       (!(dated || ts.any fun | .word w => w ∈ timeWords | _ => false) ||
@@ -197,16 +227,17 @@ def undatedLiteral (l : Msg) : Bool := match (oneMsg l "value").bind (oneMsg · 
 
 /-- **What is accepted of one constant.**
 
-意味: 定数 `l` が、文 `sql` の中で受け入れる書き方をしていること。場所を持たない定数は、解析器が自分で補ったもので、
-型が書かれたものでなく、日付も時刻も入らない型のときだけ受け入れる。 -/
+意味: 定数 `l` が、文 `sql` の中で受け入れる書き方をしていること。場所を持たない定数は、日付も時刻も入らない型のときだけ受け入れる。それは、解析器が自分で補った、型の
+書かれていないものか、型を書いた定数を解析器が別の型に変えたときに残った、元の定数である。元の定数はこの文のどこかに書かれているので、文の全体が、定数に求める書き方をしていることを求める。 -/
 inductive PermittedConstant (sql : String) (l : Msg) : Prop
   | written {p t} : placeOf l = some p → textAt sql p = some t → ConstantText (!undatedLiteral l) (datetimeLiteral l) t.toList → PermittedConstant sql l
-  | supplied : placeOf l = none → l.get? "has_explicit_type" ≠ some [.bool true] → undatedLiteral l = true → PermittedConstant sql l
+  | supplied : placeOf l = none → undatedLiteral l = true →
+      (l.get? "has_explicit_type" ≠ some [.bool true] ∨ ConstantText false false sql.toList) → PermittedConstant sql l
 
 /-- 意味: 1 つの定数を断る理由。受け入れるなら「なし」。 -/
 def constantReason (sql : String) (l : Msg) : List ReadRefusal :=
   match placeOf l with
-  | none => if l.get? "has_explicit_type" ≠ some [.bool true] ∧ undatedLiteral l = true then [] else [.constant ""]
+  | none => if undatedLiteral l = true ∧ (l.get? "has_explicit_type" ≠ some [.bool true] ∨ isWritten false false sql = true) then [] else [.constant ""]
   | some p => match textAt sql p with
     | none => [.constant ""]
     | some t => if isWritten (!undatedLiteral l) (datetimeLiteral l) t then [] else [.constant t]
@@ -239,7 +270,7 @@ theorem constants_ok {sql : String} {m : Msg} (h : constantReasons sql m = []) :
   unfold constantReason at h
   split at h
   · split at h
-    · rename_i h1 h2; exact .supplied h1 h2.1 h2.2
+    · rename_i h1 h2; exact .supplied h1 h2.1 (h2.2.imp id isWritten_sound)
     · cases h
   · split at h
     · cases h
@@ -261,14 +292,23 @@ def placeOnlyV : List Val → Bool
   | _ => false
 end
 
+/-- The fields that say only how something was written, and nothing about its value or its rows (IGNORABLE in the resolved AST):
+that a literal must not become a parameter when the analyzer takes literals out of a statement; that a field of a STRUCT was
+chosen by its position (`s[OFFSET(0)]`), where `field_idx` says which field it is.
+
+意味: 書き方だけを表す印の項目。定数をパラメータに置き換えてはならないという印と、STRUCT のフィールドを位置で選んだという印。 -/
+def notationFields : List String := ["preserve_in_literal_remover", "field_expr_is_positional"]
+
 mutual
-/-- 意味: 答えから、文の中での場所を除いたもの。場所だけを持っていた親のメッセージも除く。場所は問い合わせの意味に関わらず、
-定数の書き方を調べるためだけに使う。 -/
+/-- 意味: 答えから、文の中での場所と、書き方だけを表す印（`notationFields`）を除いたもの。場所だけを持っていた親のメッセージも除く。どちらも問い合わせの
+意味に関わらない。場所は、定数の書き方と、宣言した外部の関数の名前の書き方を調べるためだけに使う。 -/
 def unplaced : Msg → Msg
   | .mk t fs => .mk t (unplacedF fs)
 def unplacedF : List (String × List Val) → List (String × List Val)
   | [] => []
-  | (f, vs) :: rest => if f = "parse_location_range" || (f = "parent" && placeOnlyV vs) then unplacedF rest else (f, unplacedV vs) :: unplacedF rest
+  | (f, vs) :: rest =>
+    if f = "parse_location_range" || notationFields.contains f || (f = "parent" && placeOnlyV vs) then unplacedF rest
+    else (f, unplacedV vs) :: unplacedF rest
 def unplacedV : List Val → List Val
   | [] => []
   | .msg m :: vs => .msg (unplaced m) :: unplacedV vs
@@ -279,6 +319,7 @@ end
 
 example : ["DATE '2024-01-31'", "cast('2024-01-31' as date)", "CAST(NULL AS TIMESTAMP)", "[DATE '2024-01-31', '2024-02-01']",
     "TIMESTAMP '2024-01-31 00:00:00+09:00'", "TIMESTAMP '2024-01-31T00:00:00Z'", "DATETIME \"2024-01-31 00:00:00\"",
+    "TIMESTAMP '2024-01-31T12:30:00.45 Etc/UTC'",
     "RANGE<DATE> '[2024-01-31, UNBOUNDED)'", "STRUCT(DATE '2024-01-31' AS d, 'Asia/Tokyo' AS zone_name)", "DATE /* first */ '2024-01-31'"].all
       (isWritten true false) := by
   decide +kernel
@@ -286,6 +327,21 @@ example : ["DATE '2024-01-31'", "cast('2024-01-31' as date)", "CAST(NULL AS TIME
 example : ["CAST(NULL AS STRING)", "SAFE_CAST('x' AS INT64)", "- 5", "1.5e3", "'it\\'s'", "['a', -- first\n \"b\" ]", "[]", "r'^\\d+$'",
     "'''two\nlines'''", "b'\\x00'", "NUMERIC '1.5'", "INTERVAL 1 DAY", "JSON '{\"a\": 1}'",
     "STRUCT(0.5 AS threshold, 'x y' AS task_type,TRUE, ['a','b'] AS stop)", "'2020-01-01 00:00:00 Factory'"].all (isWritten false false) := by
+  decide +kernel
+
+/-- Strings beside a date that are no date themselves. -/
+example : ["[('2024-01-01', '1st campaign'), ('2024-02-01', '10%')]", "('2024-01-01', '5-10 items')", "TIMESTAMP '2020-01-01 ' /* and */ '00:00:00Z'"].all
+    (isWritten true false) := by
+  decide +kernel
+
+/-- What stands in several strings, or behind an escape. -/
+example : ["TIMESTAMP '2020-01-01 00:00:00 ' 'Asia/Tokyo'", "TIMESTAMP '2020-01-0' -- first\n '1 00:00:00 Asia/Tokyo'", "'2\\x3020-01-01 Factory'",
+    "'2020\\x2d01-01 Factory'"].all (!isWritten true false ·) := by
+  decide +kernel
+
+/-- A whole statement, for a constant without a place. -/
+example : isWritten false false "SELECT amount FROM t WHERE note = '1/2 Asia/Tokyo' UNION ALL SELECT CAST(0 AS INT64)" = true ∧
+    isWritten false false "SELECT 1.5 UNION ALL SELECT CAST(CAST(CAST('2020-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING) AS INT64)" = false := by
   decide +kernel
 
 /-- What may go through a cast of a DATE to a DATETIME. -/
@@ -298,7 +354,8 @@ example : ["CAST(CAST('2020-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS DATE)", 
     "CAST(CAST('x' AS `TIMEST\\x41MP`) AS STRING)", "CAST(SAFE_CAST('2020-01-01 00:00:00 Asia/Nowhere' AS TIMESTAMP) AS STRING)",
     "CAST(TIMESTAMP '2020-01-01 00:00:00 \\x41sia/Tokyo' AS STRING)", "CAST('2020-01-01' AS TIMESTAMP FORMAT 'YYYY-MM-DD' AT TIME ZONE 'Asia/Tokyo')",
     "RANGE<TIMESTAMP> '[2020-01-01 00:00:00 Asia/Tokyo, UNBOUNDED)'", "'unclosed"].all (!isWritten false false ·) ∧
-    isWritten true false "'2020-01-01 00:00:00 Factory'" = false := by
+    ["'2020-01-01 00:00:00 Factory'", "TIMESTAMP '2020-01-01 00:00:00 Etc/GMT+9'", "TIMESTAMP '2020-01-01 00:00:00 Asia/Tokyo Etc/UTC'",
+      "'2020-01-01 00:00:00 etc/utc'"].all (!isWritten true false ·) := by
   decide +kernel
 
 end Flowtract.GoogleSql.Tree

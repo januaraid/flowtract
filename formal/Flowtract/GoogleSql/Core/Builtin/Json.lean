@@ -135,24 +135,48 @@ def scalarText : Value → Option Value
 
 /-! ## Paths -/
 
-/-- Steps `.name` and `[position]` after the `$`, with names of ASCII letters, digits and `_`. The number bounds the steps. -/
-def plainSteps : Nat → List Char → Bool
-  | _, [] => true
+/-- What follows a key that ends with the quote `q`. The key is not empty and has no backslash. -/
+def afterKey (q : Char) (cs : List Char) : Option (List Char) :=
+  let inside (c : Char) := c != q && c != '\\'
+  match cs.dropWhile inside with
+  | c :: rest => if c = q ∧ (cs.takeWhile inside).isEmpty = false then some rest else none
+  | [] => none
+
+/-- The positions in the steps after the `$`. Without quotes a key has ASCII letters, digits, `_`, `-` and `:` (the last two by the source,
+`json_internal.cc`, `kKeyLexer`; the page does not say it). With quotes it is `."key"`, and `['key']` for the older functions. The number bounds the steps. -/
+def pathSteps (old : Bool) : Nat → List Char → Option (List Nat)
+  | _, [] => some []
+  | 0, _ :: _ => none
+  | n + 1, '.' :: '"' :: cs => if old then none else match afterKey '"' cs with
+    | some rest => pathSteps old n rest
+    | none => none
   | n + 1, '.' :: cs =>
-    let word (c : Char) := c.isAlphanum || c = '_'
-    !(cs.takeWhile word).isEmpty && plainSteps n (cs.dropWhile word)
+    let word (c : Char) := c.isAlphanum || c = '_' || c = '-' || c = ':'
+    if (cs.takeWhile word).isEmpty then none else pathSteps old n (cs.dropWhile word)
+  | n + 1, '[' :: '\'' :: cs =>
+    if old then match afterKey '\'' cs with
+      | some (']' :: rest) => pathSteps old n rest
+      | _ => none
+    else none
   | n + 1, '[' :: cs =>
     let digits := cs.takeWhile Char.isDigit
     match cs.dropWhile Char.isDigit with
-    | ']' :: rest => !digits.isEmpty && decide (digits.length ≤ 9) && plainSteps n rest
-    | _ => false
-  | _, _ => false
+    | ']' :: rest => if digits.isEmpty = false ∧ digits.length ≤ 9 then (pathSteps old n rest).map (Nat.ofDigitChars 10 digits 0 :: ·) else none
+    | _ => none
+  | _ + 1, _ :: _ => none
 
-/-- 意味: JSONPath のうち、正しい書き方だと分かっているもの。`$` に続けて、`.名前` と `[番号]` だけを並べたもの。 -/
-def plainPath (s : String) : Bool :=
+/-- 意味: 正しい書き方だと分かっている JSONPath の中の、番号の並び。`$` に続けて、`.名前`、`[番号]`、引用符で囲んだ名前（`."名前"`。`old` が真の、
+古い関数では `['名前']`）だけを並べたものが当たる。ほかの書き方では「なし」。 -/
+def pathIndices (old : Bool) (s : String) : Option (List Nat) :=
   match s.toList with
-  | '$' :: cs => plainSteps cs.length cs
-  | _ => false
+  | '$' :: cs => pathSteps old cs.length cs
+  | _ => none
+
+/-- 意味: JSONPath のうち、正しい書き方だと分かっているもの（古い関数を除く）。 -/
+def plainPath (s : String) : Bool := (pathIndices false s).isSome
+
+example : plainPath "$.\"order-id\"[3].x" ∧ plainPath "$.order-id" ∧ !plainPath "$['order-id']" ∧ (pathIndices true "$['a b'].c[12]") = some [12] ∧
+    (pathIndices true "$.\"a\"").isNone ∧ !plainPath "$.\"a" ∧ !plainPath "$.\"\"" ∧ !plainPath "$.a.*" ∧ !plainPath "lax $.a" := by decide +kernel
 
 example : plainPath "$" ∧ plainPath "$.class.students[0]" ∧ !plainPath "INVALID_JSONPath" ∧ !plainPath "$." ∧ !plainPath "$[a]" := by decide +kernel
 
@@ -189,12 +213,65 @@ def objectForms : List (List SqlType) :=
 /-- Values of one type, or five and more of any types. -/
 def arrayForms : List (List SqlType) := [] :: valueTypes.flatMap fun t => (List.range 4).map fun n => List.replicate (n + 1) t
 
-/-- 意味: JSON への変換が失敗しうる値。正確に表せない数を含みうる NUMERIC と BIGNUMERIC と、JSON そのもの。 -/
+/-- 意味: JSON への変換が失敗しうる値。正確に表せない数を含みうる、NUMERIC と BIGNUMERIC。JSON は、そのまま写されるので、当たらない。 -/
 def risky : Value → Bool
-  | some (.numeric _) | some (.bignumeric _) | some (.json _) => true
+  | some (.numeric _) | some (.bignumeric _) => true
   | some (.arr xs) => xs.any fun
-    | some (.numeric _) | some (.bignumeric _) | some (.json _) => true
+    | some (.numeric _) | some (.bignumeric _) => true
     | _ => false
+  | _ => false
+
+/-- With the flag TRUE a number JSON cannot hold is written as a text; with NULL the result is NULL.
+
+意味: TO_JSON が失敗しうること。`wide` は、値の中に、正確に表せない数がありうること。失敗しうるのは、`stringify_wide_numbers` が無いか、
+FALSE のときだけ。 -/
+def wideFails (wide : Bool) : List Value → Bool
+  | [_] | [_, some (.bool false)] => wide
+  | _ => false
+
+mutual
+/-- 意味: 値の中のどの配列の長さも超えない数。JSON では、その文字列の長さを使う。 -/
+def bulk : Datum → Nat
+  | .json s => s.toList.length + 1
+  | .arr xs => 1 + bulks xs
+  | .struct xs => 1 + bulks xs
+  | _ => 1
+def bulk? : Option Datum → Nat
+  | none => 1
+  | some d => bulk d
+def bulks : List (Option Datum) → Nat
+  | [] => 0
+  | x :: xs => bulk? x + bulks xs
+end
+
+/-- The arguments after the JSON: paths, each with a value, and the flag.
+
+意味: 変更の並びが、JSON の配列を長くしうる量の上限。場所が、NULL でも、正しいと分かっているものでもないか、値の変換が失敗しうるなら「なし」。
+`grows` が偽（JSON_SET）なら、場所の中の番号だけを数える。 -/
+def changeSize (grows : Bool) : List Value → Option Nat
+  | p :: v :: vs =>
+    let positions : Option Nat := match p with
+      | none => some 0
+      | some (.str p) => (pathIndices false p).map fun is => is.foldl (· + ·) 0
+      | _ => none
+    if risky v then none
+    else positions.bind fun n => (changeSize grows vs).map fun m => n + m + (if grows then bulk? v else 0)
+  | [_] => some 0
+  | [] => none
+
+/-- The arrays of a JSON have fewer than 1,000,000 elements (`kJSONMaxArraySize` in the source of GoogleSQL; the page does not mention it).
+
+意味: `JSON_SET`、`JSON_ARRAY_APPEND`、`JSON_ARRAY_INSERT` が失敗しうること。場所が正しいと分かっていないとき、値の変換が失敗しうるとき、
+および、配列の要素が 1,000,000 個に届きうるとき。JSON_SET（`grows` が偽）で届くのは、場所の中の番号が大きいときだけ。 -/
+def changeFails (grows : Bool) : List Value → Bool
+  | j :: vs => match changeSize grows vs with
+    | some n => decide (1000000 ≤ n + (if grows then bulk? j else 0))
+    | none => true
+  | [] => true
+
+/-- 意味: `JSON_STRIP_NULLS` が失敗しうること。場所があって、正しいと分かっていないとき。 -/
+def stripFails : List Value → Bool
+  | _ :: some (.str p) :: _ => !plainPath p
   | _ => false
 
 /-- 意味: 名前と値の並びから JSON を作るとき、失敗しうること。名前が NULL か、変換が失敗しうる値がある。名前の配列では、いつも真。 -/
@@ -203,9 +280,9 @@ def objectFails : List Value → Bool
   | some (.str _) :: v :: vs => risky v || objectFails vs
   | _ => true
 
-/-- 意味: 2 番目の引数の JSONPath が、正しい書き方だと分かっていないこと。無ければ `$` とみなすので、偽。 -/
-def badPath : List Value → Bool
-  | [_, some (.str p)] => !plainPath p
+/-- 意味: 2 番目の引数の JSONPath が、正しい書き方だと分かっていないこと。無ければ `$` とみなすので、偽。`old` は、古い関数であること。 -/
+def badPath (old : Bool) : List Value → Bool
+  | [_, some (.str p)] => (pathIndices old p).isNone
   | [_] => false
   | _ => true
 
@@ -220,6 +297,7 @@ def knownToJson : Known
   | [v] | [v, some (.bool false)] => match v with
     | some (.json s) => give (some (.json s))
     | v => (jsonOf scalarJson v).bind json
+  | [_, none] => give none
   | _ => none
 
 def knownToJsonString : Known
@@ -312,13 +390,16 @@ def knownRemove : Known
     else if j.isSome && ps.any (· = some (.str "$")) then fail else none
   | [] => none
 
+/-- The path is checked before the JSON (`reference_impl/functions/json.cc`), so NULL is certain only where the path is absent,
+NULL or known to be right.
+
+意味: `JSON_STRIP_NULLS` の、分かっている値。場所が無いか、NULL か、正しいと分かっているときに限り、JSON が NULL なら NULL、場所か指定のどれかが
+NULL なら、もとの JSON のまま。 -/
 def knownStrip : Known
-  | none :: _ => give none
-  | [j, none] => give j
-  | [j, p, a, b] =>
-    let ok := match p with | some (.str p) => plainPath p | _ => true
-    if ok && (p.isNone || a.isNone || b.isNone) then give j else none
-  | _ => none
+  | j :: ps =>
+    let ok := match ps with | some (.str p) :: _ => plainPath p | _ => true
+    if ok && (j.isNone || ps.any (·.isNone)) then give j else none
+  | [] => none
 
 def keysMode (s : String) : Bool := s = "strict" || s = "lax" || s = "lax recursive"
 
@@ -352,22 +433,23 @@ def kinds : List String := ["object", "array", "string", "number", "boolean", "n
 /-- 意味: 関数ごとの、分かっていること。 -/
 def entry : JsonFact → Entry
   | .toJson => .sure { Entry.table "TO_JSON" (valueTypes.map (fun t => [t]) ++ valueTypes.map fun t => [t, .bool]) .json .json with
-      strict := false, fails := fun vs => vs.any risky || (vs.drop 1).any (·.isNone) } knownToJson
+      strict := false, fails := fun vs => wideFails (vs.any risky) vs } knownToJson
   | .toJsonString => .sure { Entry.table "TO_JSON_STRING" (valueTypes.map (fun t => [t]) ++ valueTypes.map fun t => [t, .bool]) .string .string with
       strict := false, total := true } knownToJsonString
   | .parseJson => .sure (.table "PARSE_JSON" [[.string], [.string, .string]] .json .json) knownParse
   | .value old => .sure { Entry.table (if old then "JSON_EXTRACT_SCALAR" else "JSON_VALUE") withPath .string .string with
-      nonNull := false, fails := badPath } knownValue
+      nonNull := false, fails := badPath old } knownValue
   | .query old => .sure { Entry.table (if old then "JSON_EXTRACT" else "JSON_QUERY") withPath .json .string with
-      nonNull := false, fails := badPath } knownQuery
+      nonNull := false, fails := badPath old } knownQuery
   | .valueArray old => .sure { Entry.table (if old then "JSON_EXTRACT_STRING_ARRAY" else "JSON_VALUE_ARRAY") withPath (.array .string) (.array .string) with
-      nonNull := false } knownArray
+      -- the error the page names for a NULL element is one of the final output, not of the function
+      nonNull := false, fails := badPath old } knownArray
   | .queryArray old => .sure { Entry.table (if old then "JSON_EXTRACT_ARRAY" else "JSON_QUERY_ARRAY") withPath (.array .json) (.array .string) with
-      nonNull := false, fails := badPath } knownArray
+      nonNull := false, fails := badPath old } knownArray
   | .subscript => .sure { Entry.table "json[…]" [[.json, .string], [.json, .int64]] .json .json with
       nonNull := false, total := true } knownSubscript
   | .jsonType => .sure { Entry.table "JSON_TYPE" [[.json]] .string .string with
-      fact := fun _ d => decide (d ∈ kinds.map .str), sample := fun _ => .str "null" }
+      total := true, fact := fun _ d => decide (d ∈ kinds.map .str), sample := fun _ => .str "null" }
       fun | [some (.json s)] => (jsonKind s).bind fun k => give (some (.str k)) | _ => none
   | .toBool => .sure (.table "BOOL" [[.json]] .bool .bool)
       fun | [some (.json s)] => strictly "boolean" some s | _ => none
@@ -395,14 +477,14 @@ def entry : JsonFact → Entry
   | .object => .sure { Entry.table "JSON_OBJECT" objectForms .json .json (pairs []) with
       strict := false, fails := objectFails }
       fun | [] => json "{}".toList | [none, _] => fail | _ => none
-  | .set => .sure { Entry.table "JSON_SET" change .json .json changeMany with strict := false } knownChange
-  | .arrayAppend => .sure { Entry.table "JSON_ARRAY_APPEND" change .json .json changeMany with strict := false } knownChange
-  | .arrayInsert => .sure { Entry.table "JSON_ARRAY_INSERT" change .json .json changeMany with strict := false } knownChange
+  | .set => .sure { Entry.table "JSON_SET" change .json .json changeMany with strict := false, fails := changeFails false } knownChange
+  | .arrayAppend => .sure { Entry.table "JSON_ARRAY_APPEND" change .json .json changeMany with strict := false, fails := changeFails true } knownChange
+  | .arrayInsert => .sure { Entry.table "JSON_ARRAY_INSERT" change .json .json changeMany with strict := false, fails := changeFails true } knownChange
   | .remove => .sure { Entry.table "JSON_REMOVE" ((List.range 3).map fun n => .json :: List.replicate (n + 1) .string) .json .json
       (fun ts => ts.head? = some .json && (ts.drop 1).all (· == .string)) with
       strict := false, fails := fun vs => !(vs.drop 1).all removable } knownRemove
   | .stripNulls => .sure { Entry.table "JSON_STRIP_NULLS" [[.json], [.json, .string], [.json, .string, .bool, .bool]] .json .json with
-      strict := false } knownStrip
+      strict := false, fails := stripFails } knownStrip
   | .keys => .sure { Entry.table "JSON_KEYS" [[.json], [.json, .int64], [.json, .int64, .string]] (.array .string) (.array .string) with
       strict := false, fails := keysFail, fact := fun _ d => noNull d } knownKeys
   | .flatten => .sure { Entry.table "JSON_FLATTEN" [[.json]] (.array .json) (.array .json) with total := true }
@@ -483,6 +565,18 @@ private def isOpen (f : JsonFact) (vs : List Value) : Bool := (f.entry.known vs)
 private def j (s : String) : Value := some (.json s)
 private def s (s : String) : Value := some (.str s)
 
+/-- Whether the entry permits a failure. -/
+private def canFail (f : JsonFact) (vs : List Value) : Bool := !f.entry.total && f.entry.fails vs
+
+-- A constant path that is right, and values that can be encoded, leave no failure.
+example : !canFail (.value false) [j "{}", s "$.\"order-id\""] ∧ canFail (.value true) [j "{}", s "$.\"order-id\""] ∧ !canFail (.value true) [j "{}", s "$['a b']"] ∧
+    !canFail (.valueArray false) [j "{}", s "$.tags"] ∧ canFail (.valueArray false) [j "{}", s "tags"] ∧ !canFail .jsonType [j "{}"] := by decide +kernel
+example : canFail .toJson [some (.numeric 1)] ∧ !canFail .toJson [some (.numeric 1), some (.bool true)] ∧ !canFail .toJson [j "1", some (.bool false)] ∧
+    gives .toJson [some (.int 1), none] none := by decide +kernel
+example : !canFail .set [j "{}", s "$.status", s "x", some (.bool true)] ∧ canFail .set [j "{}", s "$[1000000]", s "x", some (.bool true)] ∧
+    canFail .set [j "{}", s "$.a", some (.numeric 1), some (.bool true)] ∧ !canFail .arrayAppend [j "[1]", s "$", some (.int 2), some (.bool true)] ∧
+    !canFail .stripNulls [j "{}"] ∧ canFail .stripNulls [j "{}", s "x"] := by decide +kernel
+
 -- The encodings of the page.
 example : gives .toJsonString [none] (s "null") ∧ gives .toJsonString [some (.int 9007199254740992)] (s "9007199254740992") ∧
     gives .toJsonString [some (.int 9007199254740993)] (s "\"9007199254740993\"") ∧
@@ -502,6 +596,9 @@ example : gives (.value false) [j "{\"a\": 1}", s "$"] none ∧ gives (.value fa
     gives (.query false) [s "null", s "$"] none ∧ gives (.query false) [j "null", s "$"] (j "null") := by decide +kernel
 example : bad .remove [j "{}", s "$"] ∧ gives .object [] (j "{}") ∧ bad .object [none, some (.int 1)] ∧ gives .array [none] (j "[null]") ∧
     bad .keys [j "{}", some (.int 0), s "strict"] := by decide +kernel
+-- The source checks the path first.
+example : gives .stripNulls [none] none ∧ gives .stripNulls [none, s "$.a"] none ∧ isOpen .stripNulls [none, s "bad path"] ∧
+    gives .stripNulls [j "1", none] (j "1") ∧ isOpen .stripNulls [j "1", s "bad path", none, some (.bool true)] := by decide +kernel
 example : (JsonFact.entry .object).sig [.string, .int64, .string, .string, .string, .array .date] = some .json ∧
     (JsonFact.entry .object).sig [.string, .int64, .string, .string, .string] = none ∧
     (JsonFact.entry .set).sig [.json, .string, .int64, .string, .bool, .bool] = some .json ∧

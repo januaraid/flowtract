@@ -3,6 +3,7 @@ import Flowtract.Verify
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.Verify.Counterexample
+import Flowtract.Verify.CaseParts
 import Flowtract.Spec
 import Verifier.Digest
 
@@ -70,7 +71,8 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The roots of the definitions: the goals. -/
 def goalRoots : List Name :=
   [``postGoal, ``successGoal, ``runGoal, ``satGoal, ``satShown, ``postRefutes, ``runRefutes,
-    ``Program.postGoal, ``Program.successGoal, ``Program.runGoal, ``Program.satGoal, ``Program.satShown, ``Program.postRefutes, ``Program.runRefutes]
+    ``Program.postGoal, ``Program.successGoal, ``Program.runGoal, ``Program.satGoal, ``Program.satShown, ``Program.postRefutes, ``Program.runRefutes,
+    ``stateSatisfies]
 
 open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas shown besides those of `Flowtract.GoogleSql.Core.Lemmas`, in the order they are shown. -/
@@ -80,6 +82,8 @@ def goalLemmas : List Name :=
     ``Closure.holds_view, ``successGoal_iff_runGoal, ``runGoal.ok,
     ``inputsConform_iff, ``InputRow.notNull, ``Value.int_cases, ``Value.bool_cases,
     ``Runs.mono, ``postGoal_mono, ``runGoal_mono, ``satGoal_mono,
+    -- a pipeline with cases
+    ``Program.postGoal_parts, ``Program.runGoal_parts, ``stateSatisfies_holds, ``Program.after_every_run, ``Program.after_every_run_parts,
     -- the premises can hold together
     ``satShown_of_input, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- contracts
@@ -121,7 +125,7 @@ open Flowtract in
 requirement system, the statement of a requirement and of an assumption, the columns of the
 final table, the declared schema of an input table, the evidence, and a contract with the usual clauses. -/
 def authorRoots : List Name :=
-  [``Spec.System, ``ReqDef, ``AssumptionDef, ``OutputColumn, ``Schema.Table, ``Spec.Evidence, ``GoogleSql.Core.Contract,
+  [``Spec.System, ``ReqDef, ``AssumptionDef, ``Verify.stateSatisfies, ``OutputColumn, ``Schema.Table, ``Spec.Evidence, ``GoogleSql.Core.Contract,
     ``GoogleSql.Core.Clause.eachRow, ``GoogleSql.Core.Clause.notNull, ``GoogleSql.Core.Clause.floatBetween,
     ``GoogleSql.Core.Clause.intBetween, ``GoogleSql.Core.Clause.never, ``GoogleSql.Core.Clause.anyNull,
     ``GoogleSql.Core.Clause.noNullElement]

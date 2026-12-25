@@ -14,14 +14,12 @@ verification, reports, catalog, readings, reading of compiled artifacts, the tra
 
 Checked here, on the compiled environment (the imports Lean actually recorded):
 
-* every module of the area, with the exception below, imports — directly or
+* every module of the area imports — directly or
   transitively — only modules of the area, `Flowtract.Core.Outcome` (outcomes of a run),
   `Flowtract.Proto.*` (the protobuf wire format), `Flowtract.Schema*` (the declared shapes of
   BigQuery tables; see the document for why it is not in the area) and
   `Flowtract.Adapter.Json` (the JSON value the schema declarations are read from), and
-  modules of Lean itself;
-* `Flowtract.GoogleSql.DmlEquiv` (the bridge that proves the GoogleSQL statements equal to the
-  update model of `Flowtract.Pipeline`) imports, besides these, only `Flowtract.Pipeline`.
+  modules of Lean itself. There is no exception.
 
 This is a check of module structure, not a proof: it says nothing about what a definition
 means, and Lean propositions cannot state which modules a module imports.
@@ -40,8 +38,6 @@ open Lean Elab Command
     area.isPrefixOf m || m == `Flowtract.Core.Outcome || (`Flowtract.Proto).isPrefixOf m ||
       m == `Flowtract.Schema || (`Flowtract.Schema).isPrefixOf m || m == `Flowtract.Adapter.Json ||
       leanItself m
-  let exceptions : List (Name × Name) :=
-    [(`Flowtract.GoogleSql.DmlEquiv, `Flowtract.Pipeline)]
   let importsOf (m : Name) : Array Name :=
     match names.idxOf? m with
     | some i => (header.moduleData[i]!).imports.map (·.module)
@@ -51,14 +47,13 @@ open Lean Elab Command
   for m in names do
     unless area.isPrefixOf m do continue
     checked := checked + 1
-    let extra := (exceptions.filter (·.1 == m)).map (·.2)
     -- direct imports
     for i in importsOf m do
-      unless base i || extra.contains i do
+      unless base i do
         bad := bad.push s!"{m} imports {i}"
-    -- transitive imports, through the modules that are not a stated exception
+    -- transitive imports
     let mut seen : Std.HashSet Name := {}
-    let mut todo : Array Name := (importsOf m).filter (fun i => !extra.contains i)
+    let mut todo : Array Name := importsOf m
     while h : todo.size > 0 do
       let i := todo.back
       todo := todo.pop

@@ -17,7 +17,7 @@ documentation calls these functions immutable or stable. A function that may ans
 different (`1 MONTH` and `30 DAY`), and nothing is said about them.
 
 A goal speaks about **every** function with the facts (`Fns`), so a proof can use nothing else: no value, no order, not
-that different arguments give different results. There always is such a function (`Fns.nonempty`), so no goal is true for
+that different arguments give different results. There always is such a function (`Fns.plain`), so no goal is true for
 want of one. That the real function has the facts is trusted from the official documentation (`TrustBoundary`).
 -/
 

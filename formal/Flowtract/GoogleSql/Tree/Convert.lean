@@ -251,8 +251,6 @@ def colExpr (o : Outer) (cur : Slots) (c : Col) (correlated : Bool) : V Core.Exp
     | none => bad "column" s!"{c.name} (id {c.id}) of an outer query does not exist where it is read"
   else do .ok (.col (← place cur c))
 
-def distinctIds (cs : List Col) : Bool := decide (cs.map (·.id)).Nodup
-
 /-- 意味: 2 つの並びに、同じ番号の列が無いこと。1 つの並びの中では、同じ列が何度出てもよい（`SELECT a, a AS b` の列の並び）。 -/
 def separateIds (p q : List Col) : Bool := decide (∀ a ∈ p.map (·.id), a ∉ q.map (·.id))
 
@@ -385,9 +383,9 @@ def limitSpan (limit offset : Option Expr) : V Core.Span := do
   | none => .ok { count := n }
   | some e => do .ok { skip := ← countOf e, count := n }
 
-/-- Whether the call leaves out NULLs as written. RESPECT NULLS is what ARRAY_AGG does without it. -/
+/-- Whether the call leaves out NULLs as written. RESPECT NULLS removes nothing (`Fn.respectsNulls`). -/
 def ignoreOf (f : Fn) (nulls : String) : V Bool :=
-  if defaultNulls nulls ∨ (nulls = "RESPECT_NULLS" ∧ f.name = "GoogleSQL:array_agg") then .ok false
+  if defaultNulls nulls ∨ (nulls = "RESPECT_NULLS" ∧ f.respectsNulls = true) then .ok false
   else if nulls = "IGNORE_NULLS" then .ok true
   else refuse (.value "ResolvedAggregateFunctionCall" "null_handling_modifier" nulls "IGNORE NULLS")
 
@@ -591,7 +589,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
     let s ← sqlType t
     match l.value? with
     | some v => if v.HasType s then .ok (.lit s v, []) else bad "ResolvedLiteral" "the value does not have the type"
-    | none => refuse (.exprType t.show)
+    | none => refuse (.constant ("of type " ++ t.show))
   | .col c k => do .ok (← colExpr o cur c k, [])
   | .call f t as => do
     let (es, hs) ← Exprs.conv D W o cur as

@@ -9,6 +9,13 @@ is written to a table or returned, and there two rules of BigQuery apply, at eve
 * an array with a NULL element is a **run-time error**;
 * a NULL array becomes an **empty array**.
 
+A third rule is not modelled: by the page "Data types" a FLOAT64 -0.0 cannot be stored in a table. BigQuery was seen to store 0.0, also
+inside an array and a STRUCT, and not to fail (CREATE TABLE AS SELECT, INSERT). Here -0.0 stays as it is. So the rows of the
+model and the stored ones can differ in signs of zeros, and a zero computed from them can have the other sign too. Therefore no value that
+depends on the sign of a zero argument by more than the sign of a zero is settled: `NumberFact.ieeeAt`, `NumberFact.atan2At`, `writeFloat`,
+`scalarJsonString`, FORMAT. **Rule for a new function**: its known values and its facts must hold for a zero of either sign. What this does not cover is in the trust statements (`Translate.trustStatements`): an
+unsettled function, and an external one with the clause `Contract.same`, has one value for one argument in a run, and Lean's `=` tells the zeros apart.
+
 `Row.write` is this one rule: the row that arrives, or `none` for the error. It needs the types,
 because a NULL does not say that it is an array. `Core.Closure` applies it to the result of
 every table node and of a target that is a view, and to nothing else.

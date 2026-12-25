@@ -8,12 +8,17 @@ A function that a script makes with `CREATE TEMP FUNCTION f(x T) AS (body)` is a
 the arguments in the places of the parameters, before the rules read the answer (`inlined`). What an evaluation of the arguments may
 do has to stay possible, whether the body needs them or not. So:
 
+* the columns that the body makes itself (the variables of a `WITH` expression) get new numbers first (`shifted`). The analyzer counts the
+  columns of every statement from 1, so the numbers of a body and those of the statement that calls it are otherwise the same ones, and a
+  variable of the body would take the place of a column of the caller. `body_apart` and `bodies_apart` say that the new numbers are nobody else's;
 * arguments that are columns, constants, variables or parameters of a function around it go directly into the body: they cannot fail
   and always have the same value;
-* otherwise the call becomes `(SELECT body FROM (SELECT arguments))`: every argument is computed once, and its errors are kept.
+* the other arguments become the variables of a `WITH` expression around the body: `WITH(x AS argument, …, body)`. Its meaning
+  (`Tree.WithDirect`) computes every argument once and keeps its errors, whether the body needs it or not; and a guard around the call protects
+  arguments and body as it protects a `WITH` expression. An argument may contain subqueries and other calls.
 
-A call stays as it is, and is then refused as an unknown function, if it is written with SAFE or with a hint, or if an argument that has
-to be computed contains a subquery or another call of that kind. The body may contain no query: its columns would need new numbers.
+A call stays as it is, and is then refused as an unknown function, if it is written with SAFE or with a hint. The body may contain no query: its
+scans carry lists of column numbers of their own.
 
 The documents do not say in which order arguments and body are evaluated, or how often an argument is; the form above permits
 an error of an argument that the body does not need.
@@ -197,48 +202,167 @@ def withArguments (args : List (String × Msg)) (body : Msg) : Msg :=
       | _ => none
     | _ => none) body 0).1
 
+/-! ## New numbers for the columns of a body -/
+
+/-- 意味: 列の番号を `k` だけ進めたもの。負の数は列の番号ではないので、そのまま残り、読み取りが断る。 -/
+def movedId (k : Nat) (i : Int) : Int := if 0 ≤ i then i + k else i
+
 mutual
-/-- 意味: 式の中で列を読む所の、すべて。 -/
-def refsOf : Msg → List Msg
-  | .mk t fs => if t = "googlesql.ResolvedColumnRefProto" then [.mk t fs] else refsOfF fs
-def refsOfF : List (String × List Val) → List Msg
+/-- 意味: メッセージの中の列の番号を、すべて `k` だけ進めたもの。 -/
+def shifted (k : Nat) : Msg → Msg
+  | .mk t fs => .mk t (shiftedF k fs)
+def shiftedF (k : Nat) : List (String × List Val) → List (String × List Val)
   | [] => []
-  | (_, vs) :: rest => refsOfV vs ++ refsOfF rest
-def refsOfV : List Val → List Msg
+  | (f, vs) :: rest => (f, shiftedV k (f == "column_id") vs) :: shiftedF k rest
+def shiftedV (k : Nat) (id : Bool) : List Val → List Val
   | [] => []
-  | .msg m :: vs => refsOf m ++ refsOfV vs
-  | _ :: vs => refsOfV vs
+  | .msg m :: vs => .msg (shifted k m) :: shiftedV k id vs
+  | .int i :: vs => .int (if id then movedId k i else i) :: shiftedV k id vs
+  | v :: vs => v :: shiftedV k id vs
 end
 
-/-- 意味: 式を、サブクエリの中に置いたもの。読む列は、どれも外の列になる。 -/
-def asInner (e : Msg) : Msg :=
-  (swap (fun _ => false) (fun _ m => match m with
-    | .mk "googlesql.ResolvedColumnRefProto" fs => some (.mk "googlesql.ResolvedColumnRefProto" (fs.map fun f => if f.1 = "is_correlated" then (f.1, [.bool true]) else f))
-    | _ => none) e 0).1
+mutual
+/-- 意味: メッセージの中の列の番号の、すべて。 -/
+def idsIn : Msg → List Int
+  | .mk _ fs => idsInF fs
+def idsInF : List (String × List Val) → List Int
+  | [] => []
+  | (f, vs) :: rest => idsInV (f == "column_id") vs ++ idsInF rest
+def idsInV (id : Bool) : List Val → List Int
+  | [] => []
+  | .msg m :: vs => idsIn m ++ idsInV id vs
+  | .int i :: vs => (if id then [i] else []) ++ idsInV id vs
+  | _ :: vs => idsInV id vs
+end
 
-/-- 意味: 引数の列を 1 つずつ計算する走査。1 つの行の計算に、複数の引数を並べる。 -/
-def argumentScan (cols : List (Msg × Msg)) : Msg :=
-  scanMsg "resolved_project_scan_node" "googlesql.ResolvedProjectScanProto" (cols.map fun c => .msg c.1)
-    [("expr_list", cols.map fun c => .msg (.mk "googlesql.ResolvedComputedColumnProto" [("column", [.msg c.1]), ("expr", [.msg (asInner c.2)])])),
-     ("input_scan", [.msg singleRowMsg])]
+mutual
+theorem idsIn_shifted (k : Nat) : ∀ m : Msg, idsIn (shifted k m) = (idsIn m).map (movedId k)
+  | .mk t fs => by simp only [shifted, idsIn]; exact idsInF_shifted k fs
+theorem idsInF_shifted (k : Nat) : ∀ fs : List (String × List Val), idsInF (shiftedF k fs) = (idsInF fs).map (movedId k)
+  | [] => by simp only [shiftedF, idsInF, List.map_nil]
+  | (f, vs) :: rest => by simp only [shiftedF, idsInF, List.map_append, idsInV_shifted k _ vs, idsInF_shifted k rest]
+theorem idsInV_shifted (k : Nat) (id : Bool) : ∀ vs : List Val, idsInV id (shiftedV k id vs) = (idsInV id vs).map (movedId k)
+  | [] => by simp only [shiftedV, idsInV, List.map_nil]
+  | .msg m :: vs => by simp only [shiftedV, idsInV, List.map_append, idsIn_shifted k m, idsInV_shifted k id vs]
+  | .int i :: vs => by
+    simp only [shiftedV, idsInV, List.map_append, idsInV_shifted k id vs]
+    cases id <;> simp
+  | .nat _ :: vs => by simp only [shiftedV, idsInV, idsInV_shifted k id vs]
+  | .bool _ :: vs => by simp only [shiftedV, idsInV, idsInV_shifted k id vs]
+  | .enum _ :: vs => by simp only [shiftedV, idsInV, idsInV_shifted k id vs]
+  | .str _ :: vs => by simp only [shiftedV, idsInV, idsInV_shifted k id vs]
+  | .bytes _ :: vs => by simp only [shiftedV, idsInV, idsInV_shifted k id vs]
+  | .float _ :: vs => by simp only [shiftedV, idsInV, idsInV_shifted k id vs]
+  | .double _ :: vs => by simp only [shiftedV, idsInV, idsInV_shifted k id vs]
+end
 
-/-- **One call is replaced.** `n`: the next free number of a column.
+mutual
+theorem idsIn_le : ∀ (m : Msg) {i : Int}, i ∈ idsIn m → i ≤ lastColumn m
+  | .mk t fs, i, h => by simp only [idsIn] at h; simp only [lastColumn]; exact idsInF_le fs h
+theorem idsInF_le : ∀ (fs : List (String × List Val)) {i : Int}, i ∈ idsInF fs → i ≤ lastColumnF fs
+  | [], _, h => by simp [idsInF] at h
+  | (f, vs) :: rest, i, h => by
+    simp only [idsInF, List.mem_append] at h
+    simp only [lastColumnF]
+    rcases h with h | h
+    · exact Int.le_trans (idsInV_le _ vs h) (Int.ofNat_le.2 (Nat.le_max_left ..))
+    · exact Int.le_trans (idsInF_le rest h) (Int.ofNat_le.2 (Nat.le_max_right ..))
+theorem idsInV_le (id : Bool) : ∀ (vs : List Val) {i : Int}, i ∈ idsInV id vs → i ≤ lastColumnV id vs
+  | [], _, h => by simp [idsInV] at h
+  | .msg m :: vs, i, h => by
+    simp only [idsInV, List.mem_append] at h
+    simp only [lastColumnV]
+    rcases h with h | h
+    · exact Int.le_trans (idsIn_le m h) (Int.ofNat_le.2 (Nat.le_max_left ..))
+    · exact Int.le_trans (idsInV_le id vs h) (Int.ofNat_le.2 (Nat.le_max_right ..))
+  | .int j :: vs, i, h => by
+    simp only [idsInV, List.mem_append] at h
+    simp only [lastColumnV]
+    rcases h with h | h
+    · cases id with
+      | false => simp at h
+      | true =>
+        have e : i = j := by simpa using h
+        subst e
+        exact Int.le_trans (Int.self_le_toNat _) (Int.ofNat_le.2 (Nat.le_max_left ..))
+    · exact Int.le_trans (idsInV_le id vs h) (Int.ofNat_le.2 (Nat.le_max_right ..))
+  | .nat _ :: vs, _, h => by simp only [idsInV] at h; simp only [lastColumnV]; exact idsInV_le id vs h
+  | .bool _ :: vs, _, h => by simp only [idsInV] at h; simp only [lastColumnV]; exact idsInV_le id vs h
+  | .enum _ :: vs, _, h => by simp only [idsInV] at h; simp only [lastColumnV]; exact idsInV_le id vs h
+  | .str _ :: vs, _, h => by simp only [idsInV] at h; simp only [lastColumnV]; exact idsInV_le id vs h
+  | .bytes _ :: vs, _, h => by simp only [idsInV] at h; simp only [lastColumnV]; exact idsInV_le id vs h
+  | .float _ :: vs, _, h => by simp only [idsInV] at h; simp only [lastColumnV]; exact idsInV_le id vs h
+  | .double _ :: vs, _, h => by simp only [idsInV] at h; simp only [lastColumnV]; exact idsInV_le id vs h
+end
 
-意味: 関数の呼び出し 1 つを、本体の式に置き換える。置き換えられない呼び出しは、そのまま残す。 -/
+/-- 意味: 番号を `n` 進めた本体 `b` の列の番号は、`n` 以上で、`n` に本体の最大の番号を足したもの以下である。 -/
+theorem shifted_range {n : Nat} {b : Msg} {j : Int} (hj : j ∈ idsIn (shifted n b)) (h0 : 0 ≤ j) : (n : Int) ≤ j ∧ j ≤ (n + lastColumn b : Nat) := by
+  rw [idsIn_shifted] at hj
+  obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hj
+  have := idsIn_le b hi
+  unfold movedId at h0 ⊢
+  split at h0 <;> split <;> omega
+
+/-- 題名: 関数の本体を置くとき、本体の列の番号は、呼び出す側のどの列の番号とも重ならない
+
+変数:
+* `m` — 呼び出す側の答え
+* `b` — 本体
+* `n` — これから使う列の番号 -/
+theorem body_apart {m b : Msg} {n : Nat} (hn : lastColumn m < n) {i j : Int} (hi : i ∈ idsIn m) (hj : j ∈ idsIn (shifted n b)) (h0 : 0 ≤ j) : i ≠ j := by
+  have h1 := idsIn_le m hi
+  have h2 := (shifted_range hj h0).1
+  omega
+
+/-- 題名: 続けて置いた 2 つの本体の列の番号は、互いに重ならない
+
+変数:
+* `b`、`b'` — 先に置いた本体と、後に置いた本体
+* `n`、`n'` — それぞれを置いたときの、これから使う列の番号 -/
+theorem bodies_apart {b b' : Msg} {n n' : Nat} (hn : n + lastColumn b < n') {i j : Int} (hi : i ∈ idsIn (shifted n b)) (h : 0 ≤ i)
+    (hj : j ∈ idsIn (shifted n' b')) (h0 : 0 ≤ j) : i ≠ j := by
+  have h1 := (shifted_range hi h).2
+  have h2 := (shifted_range hj h0).1
+  omega
+
+/-! ## Replacing the calls -/
+
+/-- The column of an argument that is computed: a variable of a `WITH` expression. -/
+def argumentColumn (n : Nat) (name : String) (type : Msg) : Msg :=
+  .mk "googlesql.ResolvedColumnProto" [("column_id", [.int n]), ("table_name", [.str "$with_expr"]), ("name", [.str name]), ("type", [.msg type])]
+
+/-- An expression that reads a column of the same row. -/
+def columnRead (col type : Msg) : Msg :=
+  .mk "googlesql.AnyResolvedExprProto" [("resolved_column_ref_node", [.msg (.mk "googlesql.ResolvedColumnRefProto"
+    [("parent", [.msg (.mk "googlesql.ResolvedExprProto" [("type", [.msg type])])]), ("column", [.msg col]), ("is_correlated", [.bool false])])])]
+
+/-- 意味: `WITH(列 AS 式, …, e)` を、答えと同じ形で書いたもの。 -/
+def withMsg (type : Msg) (vars : List (Msg × Msg)) (e : Msg) : Msg :=
+  .mk "googlesql.AnyResolvedExprProto" [("resolved_with_expr_node", [.msg (.mk "googlesql.ResolvedWithExprProto"
+    [("parent", [.msg (.mk "googlesql.ResolvedExprProto" [("type", [.msg type])])]),
+     ("assignment_list", vars.map fun v => .msg (.mk "googlesql.ResolvedComputedColumnProto" [("column", [.msg v.1]), ("expr", [.msg v.2])])),
+     ("expr", [.msg e])])])]
+
+/-- An argument at its place: the name of the parameter, the argument, its column if it is computed, and its type. -/
+structure Placed where
+  name : String
+  arg : Msg
+  col : Msg
+  type : Msg
+
+/-- **One call is replaced.** `n`: the next free number of a column. The numbers from `n` on go to the body, those after them to the arguments.
+
+意味: 関数の呼び出し 1 つを、本体の式に置き換える。本体の列の番号は、先に新しいものにする。計算の要る引数は、本体を囲む `WITH` の変数になる。
+置き換えられない呼び出しは、そのまま残す。 -/
 def inlineCall (fs : List ScopeFun) (n : Nat) (m : Msg) : Msg × Nat :=
   match callIn? fs m with
   | none => (m, n)
   | some (f, args) =>
-    let names := f.params.map (·.1)
-    if args.all isStill then (withArguments (names.zip args) f.body, n)
-    else if !args.all queryFree then (m, n)
-    else
-      let cols := (args.zip f.params).zipIdx.map fun x => (columnMsg (n + x.2) (ty.write x.1.2.2), x.1.1)
-      let read (c : Msg) (t : Ty) : Msg := .mk "googlesql.AnyResolvedExprProto" [("resolved_column_ref_node", [.msg (.mk "googlesql.ResolvedColumnRefProto"
-        [("parent", [.msg (.mk "googlesql.ResolvedExprProto" [("type", [.msg (ty.write t)])])]), ("column", [.msg c]), ("is_correlated", [.bool false])])])]
-      let reads := (cols.zip f.params).map fun x => (x.2.1, read x.1.1 x.2.2)
-      let outer := (args.flatMap refsOf).foldl (fun l r => if l.any (· == r) then l else l ++ [r]) []
-      (valueOf (n + args.length) (ty.write f.type) (withArguments reads f.body) (outer.map .msg) (argumentScan cols), n + args.length + 1)
+    let next := n + lastColumn f.body + 1
+    let placed : List Placed := (args.zip f.params).zipIdx.map fun x => ⟨x.1.2.1, x.1.1, argumentColumn (next + x.2) x.1.2.1 (ty.write x.1.2.2), ty.write x.1.2.2⟩
+    let computed := placed.filter fun p => !isStill p.arg
+    let body := withArguments (placed.map fun p => (p.name, if isStill p.arg then p.arg else columnRead p.col p.type)) (shifted n f.body)
+    (if computed.isEmpty then body else withMsg (ty.write f.type) (computed.map fun p => (p.col, p.arg)) body, next + args.length)
 
 /-- 意味: 答えの中の、関数 `fs` の呼び出しを、内側から順に置き換えたもの。 -/
 def inlined (fs : List ScopeFun) (m : Msg) : Msg := if fs.isEmpty then m else (rebuild (inlineCall fs) m (lastColumn m + 1)).1

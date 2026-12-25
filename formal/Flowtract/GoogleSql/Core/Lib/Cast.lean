@@ -5,7 +5,8 @@ import Flowtract.GoogleSql.Core.Lib.Cast.Read
 # Flowtract.GoogleSql.Core.Lib.Cast — conversions between types
 
 The conversions of `CAST` whose result is settled for every value (Conversion functions, "CAST AS …"; Conversion rules).
-The others are in `Core.Builtin.Cast`. TIMESTAMP is read and written in UTC, the default time zone of BigQuery.
+The others are in `Core.Builtin.Cast`. TIMESTAMP is read and written in UTC; that UTC is the default
+time zone is an outside premise (`Tree.zonePremise`).
 -/
 
 namespace Flowtract.GoogleSql.Core

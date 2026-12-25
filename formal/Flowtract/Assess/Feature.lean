@@ -128,7 +128,7 @@ inductive Matter where
   | dependencies
   /-- The kind of the node has no meaning in the model. -/
   | nodeKind
-  /-- An incremental update has no product path. -/
+  /-- The incremental update of a node could not be converted. -/
   | incrementalUpdate
   /-- The tool sends other SQL beside the query of the node, or a column is declared NOT NULL. -/
   | surroundingSql

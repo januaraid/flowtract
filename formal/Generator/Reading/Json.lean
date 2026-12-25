@@ -255,7 +255,7 @@ def columnsJ (t : Flowtract.Schema.Table) : String :=
   let positions := (t.columns.foldl (fun (acc : List (Option Nat) × Nat) c =>
     if (Flowtract.Translate.columnType? c).isSome then (acc.1 ++ [some acc.2], acc.2 + 1) else (acc.1 ++ [none], acc.2)) ([], 0)).1
   jarr (t.columns.zipIdx.map fun (c, i) =>
-    jarr [jq c.name, jq c.type.name, jq c.mode.name, (positions[i]?.join).elim "null" toString])
+    jarr [jq c.name, jq c.type.text, jq c.mode.name, (positions[i]?.join).elim "null" toString])
 
 /-- The schemas the catalog knows (`schemasIn`): the table, the constants that declare it, its
 columns — none where the declarations do not give the same names (`Flowtract.Reading.columnsFor?`). -/

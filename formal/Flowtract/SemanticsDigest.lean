@@ -54,7 +54,7 @@ for users; it is not what identifies the semantics.
   a pipeline with cases (`Verify.Program.postGoal` and the others), and the step from a model to
   such a pipeline (`Verify.Model.program`), are roots as well. The form in which
   the kernel is asked is in the scope too: the certified goals (`Verify.certPost` and the
-  others, and through them `Verify.Model.toTree`), and the trees by which the reading of the
+  others, and through them `Verify.Program.toTree`), and the trees by which the reading of the
   requirement systems and of the evidence is certified (`Spec.systemsTree`,
   `Spec.evidenceTree`). How a run is assembled from the facts of the proof check
   (`Flowtract.Verify.Run`) is an acceptance decision and stays outside, like `verify`.
@@ -350,11 +350,11 @@ roots — not on this theorem.
 * `h` — 範囲を要約値にする関数。例: 正準な直列化の SHA-256
 * `limit` — 参照をたどる歩数の上限。例: 100000
 * `x` — 一方の環境の抽出結果。例: 変更前の Flowtract の仕様
-* `y` — もう一方の環境の抽出結果。例: `nodeSem` の定義を変えたあとの仕様
+* `y` — もう一方の環境の抽出結果。例: `Closure.run` の定義を変えたあとの仕様
 * `cx` — `x` での範囲。例: 変更前の、意味論を定める宣言の内容識別子の一覧
 * `cy` — `y` での範囲。例: 変更後の一覧
-* `e` — `x` での範囲の項目で、その内容識別子が `y` での範囲に無いもの。例: 変更前の `nodeSem`
-* `e'` — `y` での範囲の任意の項目。例: 変更後の `nodeSem` -/
+* `e` — `x` での範囲の項目で、その内容識別子が `y` での範囲に無いもの。例: 変更前の `Closure.run`
+* `e'` — `y` での範囲の任意の項目。例: 変更後の `Closure.run` -/
 theorem digest_sensitive (h : Closure → Digest) (limit : Nat) (x y : Extraction)
     (cx cy : Closure) (hx : closure limit x rootNames = some cx)
     (hy : closure limit y rootNames = some cy)
@@ -610,11 +610,11 @@ is now about the hash function `sha` on two byte strings, and about nothing else
 * `sha` — バイト列を要約値にする関数。例: SHA-256
 * `limit` — 参照をたどる歩数の上限。例: 100000
 * `x` — 一方の環境の抽出結果。例: 変更前の Flowtract の仕様
-* `y` — もう一方の環境の抽出結果。例: `nodeSem` の定義を変えたあとの仕様
+* `y` — もう一方の環境の抽出結果。例: `Closure.run` の定義を変えたあとの仕様
 * `cx` — `x` での範囲。例: 変更前の一覧
 * `cy` — `y` での範囲。例: 変更後の一覧
-* `e` — `x` での範囲の項目で、その内容識別子が `y` での範囲に無いもの。例: 変更前の `nodeSem`
-* `e'` — `y` での範囲の任意の項目。例: 変更後の `nodeSem` -/
+* `e` — `x` での範囲の項目で、その内容識別子が `y` での範囲に無いもの。例: 変更前の `Closure.run`
+* `e'` — `y` での範囲の任意の項目。例: 変更後の `Closure.run` -/
 theorem digest_sensitive_sha (sha : ByteArray → Digest) (limit : Nat) (x y : Extraction)
     (cx cy : Closure) (hx : closure limit x rootNames = some cx)
     (hy : closure limit y rootNames = some cy)

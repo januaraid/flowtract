@@ -77,8 +77,8 @@ abbrev TyData := String × Option Ty × Option (List (String × Ty)) × Option (
 
 /-- 意味: 列挙型のうち、解析器が「不透明」（`is_opaque`）と印を付けるもの。名前から決まるので、型の値には持たない。
 
-例: `ROUND(n, 2, 'ROUND_HALF_EVEN')` の丸め方の型。 -/
-def opaqueEnums : List String := ["googlesql.functions.RoundingMode"]
+例: `ROUND(n, 2, 'ROUND_HALF_EVEN')` の丸め方の型と、BYTES の `BIT_AND` などで、長さの違う値をどう扱うかの型。 -/
+def opaqueEnums : List String := ["googlesql.functions.RoundingMode", "googlesql.functions.BitwiseAggEnums.BitwiseAggMode"]
 
 /-- 意味: 列挙型の名前から決まる、不透明の印。 -/
 def opaqueMark (n : String) : Option Bool := if opaqueEnums.contains n then some true else none
@@ -265,37 +265,27 @@ end
 解析器は、定数のキャストを計算し、結果を 1 つの定数にする。どの計算を経たかは答えから分からないので、受け入れてよい定数かどうかは、
 その書かれ方で決める（`constantReasons`）。`has_explicit_type` は木に残すだけで、判断には使わない。
 
-最後の `Bool` は、「定数をパラメータに置き換えてはならない」という印（`preserve_in_literal_remover`）。値は変わらない。 -/
-def markedLiteral (env : Env) : Rule Msg (Ty × Lit × Bool × Int × Bool) :=
+「定数をパラメータに置き換えてはならない」という印（`preserve_in_literal_remover`）は、書き方だけの印なので、読み取りの前に取り除かれている
+（`notationFields`）。 -/
+def literalRule (env : Env) : Rule Msg (Ty × Lit × Bool × Int) :=
   (message "ResolvedLiteralProto"
     (fMsg _ "parent" (valueBase env) **
       fMsg _ "value" (message "ValueWithTypeProto"
         (fMsg _ "type" ty ** fOnly _ "annotation_map" (emptyMsg "AnnotationMapProto") **
           fMsg _ "value" (litRule Proto.maxDepth))) **
       fBool _ "has_explicit_type" **
-      fNum _ "float_literal_id" ** fBool _ "preserve_in_literal_remover")).comp
+      fNum _ "float_literal_id")).comp
     (Rule.build
-      (fun (t, (t', _, l), e, f, k) =>
-        if t' = t ∧ l.fits t then .ok (t, l, e, f, k)
+      (fun (t, (t', _, l), e, f) =>
+        if t' = t ∧ l.fits t then .ok (t, l, e, f)
         else refuse (.inconsistent "ResolvedLiteralProto" "the value is not a value of the type"))
-      (fun (t, l, e, f, k) => (t, (t, (), l), e, f, k))
+      (fun (t, l, e, f) => (t, (t, (), l), e, f))
       (by
-        intro ⟨t, ⟨t', _, l⟩, e, f, k⟩ b h
+        intro ⟨t, ⟨t', _, l⟩, e, f⟩ b h
         dsimp only at h
         split at h
         · rename_i hc; cases h; rw [hc.1]
         · cases h))
-
-/-- 意味: 印の無い定数の規則。 -/
-def literalRule (env : Env) : Rule Msg (Ty × Lit × Bool × Int) :=
-  (markedLiteral env).comp
-    (Rule.build
-      (fun (t, l, e, f, k) => if k then refuse (.value "ResolvedLiteralProto" "preserve_in_literal_remover" "true" "false") else .ok (t, l, e, f))
-      (fun (t, l, e, f) => (t, l, e, f, false))
-      (by
-        intro ⟨t, l, e, f, k⟩ b h
-        cases k <;> cases h
-        rfl))
 
 /-- A column whose type has no value semantics cannot be read. -/
 def noValue (c : Col) : List ReadRefusal :=
@@ -460,6 +450,46 @@ theorem Agg.split_join (as : List Expr) (h : Option (String × Expr)) (o : List 
 def havingRule (e : Rule Msg Expr) : Rule Msg (String × Expr) :=
   message "ResolvedAggregateHavingModifierProto" (fEnum _ "kind" ** fMsg _ "having_expr" e)
 
+/-- 意味: 解析器が、書かれていない引数 `mode` を付け加える集約であること（BYTES の BIT_AND、BIT_OR、BIT_XOR）。 -/
+def Agg.takesMode (f : Fn) (t : Ty) : Bool :=
+  ["GoogleSQL:bit_and", "GoogleSQL:bit_or", "GoogleSQL:bit_xor"].contains f.name && t == .simple "BYTES"
+
+/-- 意味: 引数 `mode` の型の名前。 -/
+def bitModeName : String := "googlesql.functions.BitwiseAggEnums.BitwiseAggMode"
+/-- 意味: 引数 `mode` の型を宣言するファイル。 -/
+def bitModeFile : String := "googlesql/public/functions/bitwise_agg_mode.proto"
+
+/-- 意味: 解析器が付け加える引数 `mode` の値。`STRICT` で、長さの違う BYTES はエラーになる。 -/
+def strictMode : Expr := .lit (.enum bitModeName bitModeFile) (.enum 1) false 0
+
+/-- The analyzer writes the default value of an argument that was left out into the call. The mode has a meaning only as STRICT, which the function of the core
+has built in (`Core.bitValue`), so the argument is taken off here; any other mode is refused.
+
+意味: 集約関数の、値としての引数。`mode` を取る集約では、それが `STRICT` であることを確かめて外す。`STRICT` でなければ「なし」。 -/
+def Agg.values (f : Fn) (t : Ty) (as : List Expr) : Option (List Expr) :=
+  if Agg.takesMode f t = true then
+    match as with
+    | [x, .lit (.enum n p) (.enum k) false i] => if n = bitModeName ∧ p = bitModeFile ∧ k = 1 ∧ i = 0 then some [x] else none
+    | _ => none
+  else some as
+
+/-- `Agg.values` the other way round. -/
+def Agg.written (f : Fn) (t : Ty) (as : List Expr) : List Expr := if Agg.takesMode f t = true then as ++ [strictMode] else as
+
+theorem Agg.written_values {f : Fn} {t : Ty} {as vs : List Expr} (h : Agg.values f t as = some vs) : Agg.written f t vs = as := by
+  unfold Agg.values at h
+  unfold Agg.written
+  split at h
+  · rename_i hm
+    rw [ite_eq_left hm]
+    split at h
+    · split at h
+      · rename_i e; obtain ⟨rfl, rfl, rfl, rfl⟩ := e; cases h; rfl
+      · cases h
+    · cases h
+  · rename_i hm
+    rw [ite_eq_right hm]; cases h; rfl
+
 /-- 意味: 集約関数の呼び出しの規則。条件（`where_expr`）や複数段の集約には規則が無い。 -/
 def aggRule (env : Env) (e : Rule Msg Expr) : Rule Msg Agg :=
   nonScalar "resolved_aggregate_function_call_node"
@@ -467,9 +497,19 @@ def aggRule (env : Env) (e : Rule Msg Expr) : Rule Msg Agg :=
       (fMsg _ "parent" (nonScalarBase env .aggregate e) **
         fMsgs _ "order_by_item_list" orderItem ** fMsg? _ "limit" e ** fMsg? _ "having_modifier" (havingRule e) **
         fOnly _ "function_call_info" (emptyMsg "ResolvedFunctionCallInfoProto"))).comp
-      (Rule.iso (fun (((f, t, as), d, n), o, l, h, _) => Agg.mk f t (Agg.join as h o) d n (h.map (·.1)) o l)
-        (fun (.mk f t as d n h o l) => (((f, t, (Agg.split as h o).1), d, n), o, l, (Agg.split as h o).2, ()))
-        fun (((f, t, as), d, n), o, l, h, _) => by simp only [Agg.split_join]))
+      (Rule.build
+        (fun (((f, t, as), d, n), o, l, h, _) => match Agg.values f t as with
+          | some vs => .ok (Agg.mk f t (Agg.join vs h o) d n (h.map (·.1)) o l)
+          | none => refuse (.value "ResolvedAggregateFunctionCallProto" "argument_list" "mode" "STRICT, which is the default"))
+        (fun (.mk f t as d n h o l) => (((f, t, Agg.written f t (Agg.split as h o).1), d, n), o, l, (Agg.split as h o).2, ()))
+        (by
+          intro (((f, t, as), d, n), o, l, h, _) b e
+          dsimp only at e
+          split at e
+          · rename_i vs hv
+            cases e
+            simp only [Agg.split_join, Agg.written_values hv]
+          · cases e)))
 
 /-- 意味: 窓の範囲の端の規則。 -/
 def boundRule (e : Rule Msg Expr) : Rule Msg Bound :=
@@ -484,8 +524,19 @@ def winRule (env : Env) (e : Rule Msg Expr) : Rule Msg Win :=
         fMsg? _ "window_frame" (message "ResolvedWindowFrameProto"
           (fEnum _ "frame_unit" ** fMsg _ "start_expr" (boundRule e) **
             fMsg _ "end_expr" (boundRule e))))).comp
-      (Rule.iso (fun (((f, t, as), d, n), w) => Win.mk f t as d n w)
-        (fun (.mk f t as d n w) => (((f, t, as), d, n), w)) fun _ => rfl))
+      (Rule.build
+        (fun (((f, t, as), d, n), w) => match Agg.values f t as with
+          | some vs => .ok (Win.mk f t vs d n w)
+          | none => refuse (.value "ResolvedAnalyticFunctionCallProto" "argument_list" "mode" "STRICT, which is the default"))
+        (fun (.mk f t as d n w) => (((f, t, Agg.written f t as), d, n), w))
+        (by
+          intro (((f, t, as), d, n), w) b e
+          dsimp only at e
+          split at e
+          · rename_i vs hv
+            cases e
+            simp only [Agg.written_values hv]
+          · cases e)))
 
 /-- 意味: 窓関数の組の規則。 -/
 def groupRule (env : Env) (e : Rule Msg Expr) : Rule Msg WinGroup :=
@@ -591,6 +642,17 @@ theorem readSetOp_eq (h : Head) (k : String) (is : List (Scan × List Col)) :
     readSetOp h k is = .setOp h k is ∨ ∃ b, readSetOp h k is = .keyed h (.setOp h k is) b := by
   unfold readSetOp; split
   · exact .inr ⟨_, rfl⟩
+  · split
+    · exact .inr ⟨_, rfl⟩
+    · exact .inl rfl
+
+/-- The same for PIVOT. -/
+theorem readPivot_eq (h : Head) (i : Scan) (ks : List (Col × Expr)) (calls : List Agg) (t : Expr) (vs : List Expr) (cs : List (Col × Int × Int)) :
+    readPivot h i ks calls t vs cs = .pivot h i ks calls t vs cs ∨ ∃ b, readPivot h i ks calls t vs cs = .keyed h (.pivot h i ks calls t vs cs) b := by
+  unfold readPivot; split
+  · split
+    · exact .inr ⟨_, rfl⟩
+    · exact .inl rfl
   · exact .inl rfl
 
 /-- 意味: 集合演算の走査と、列の対応の付け方の注記。注記は、位置による対応のときは無い。 -/
@@ -827,11 +889,11 @@ def groupingRule : Nat → Rule Msg GroupingSet
           .product (fun | .product x => some x | _ => none) (fun _ => rfl)]
       groupingTag (fun _ => [])
 
-/-- 意味: `PIVOT` の `IN` に並べた値の規則。値は定数だけ。定数に付いた印を、値とともに返す。印は、値から列の名前を作るときに付く。 -/
-def pivotValue (env : Env) : Rule Msg (Expr × Bool) :=
+/-- 意味: `PIVOT` の `IN` に並べた値の規則。値は定数だけ。 -/
+def pivotValue (env : Env) : Rule Msg Expr :=
   oneArm "AnyResolvedExprProto" "resolved_literal_node"
-    ((markedLiteral env).comp (Rule.build (fun (t, l, x, f, k) => .ok (.lit t l x f, k))
-      (fun | (.lit t l x f, k) => (t, l, x, f, k) | _ => default) (by rintro ⟨t, l, x, f, k⟩ b h; cases h; rfl)))
+    ((literalRule env).comp (Rule.build (fun (t, l, x, f) => .ok (.lit t l x f))
+      (fun | .lit t l x f => (t, l, x, f) | _ => default) (by rintro ⟨t, l, x, f⟩ b h; cases h; rfl)))
 
 /-- 意味: `WITH` の走査と、`RECURSIVE` と書かれていることの注記。問い合わせは、先に要るものから順に並ぶ。自分自身を読む問い合わせは、別の
 種類の走査で書かれるので、この語だけでは、読み方は変わらない。 -/
@@ -855,52 +917,6 @@ theorem withQueries_back : ∀ c b, withQueries c = .ok b → withQueries? b = s
   cases (Decidable.not_not.1 hn : n = [])
   cases h
   cases r <;> rfl
-
-/-- 意味: `PIVOT` の走査と、値に付いた印の注記。注記は、どの値にも印があれば無い。 -/
-def pivoted : Head × Scan × List (Col × Expr) × List Agg × Expr × List (Expr × Bool) × List (Col × Int × Int) × Unit → V Scan
-  | (h, i, k, a, t, vs, cs, _) =>
-    if h.notes ≠ [] then refuse (.value "ResolvedPivotScanProto" "parent" "a node_source" "none")
-    else .ok (.pivot { h with notes := if vs.all (·.2) then [] else vs.map fun v => if v.2 then "true" else "false" } i k a t (vs.map (·.1)) cs)
-
-/-- The parts `pivoted` made the scan of. -/
-def unpivoted? : Scan → Option (Head × Scan × List (Col × Expr) × List Agg × Expr × List (Expr × Bool) × List (Col × Int × Int) × Unit)
-  | .pivot h i k a t vs cs =>
-    some ({ h with notes := [] }, i, k, a, t, if h.notes = [] then vs.map (·, true) else vs.zip (h.notes.map (· == "true")), cs, ())
-  | _ => none
-
-theorem marks_back : ∀ vs : List (Expr × Bool), (vs.map (·.1)).zip ((vs.map fun v => if v.2 then "true" else "false").map (· == "true")) = vs
-  | [] => rfl
-  | (e, b) :: vs => by
-    have := marks_back vs
-    simp only [List.map_cons, List.zip_cons_cons, this]
-    cases b <;> rfl
-
-theorem marks_true : ∀ {vs : List (Expr × Bool)}, vs.all (·.2) = true → (vs.map (·.1)).map (·, true) = vs
-  | [], _ => rfl
-  | (e, b) :: vs, h => by
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    obtain ⟨rfl, h⟩ := h
-    simp only [List.map_cons, marks_true h]
-
-theorem pivoted_back : ∀ c b, pivoted c = .ok b → unpivoted? b = some c := by
-  rintro ⟨⟨al, o, n⟩, i, k, a, t, vs, cs, _⟩ b h
-  unfold pivoted at h
-  dsimp only at h
-  split at h
-  · cases h
-  rename_i hn
-  cases (Decidable.not_not.1 hn : n = [])
-  cases h
-  unfold unpivoted?
-  dsimp only
-  by_cases ha : vs.all (·.2) = true
-  · simp only [ha, ↓reduceIte, marks_true ha]
-  · have : (vs.map fun v => if v.2 then "true" else "false") ≠ [] := by
-      cases vs with
-      | nil => exact absurd rfl ha
-      | cons => simp
-    rw [ite_eq_right ha]
-    simp only [this, ↓reduceIte, marks_back]
 
 /-- 意味: `UNPIVOT` の、組の名前の規則。 -/
 def unpivotLabel (env : Env) : Rule Msg Expr :=
@@ -1046,15 +1062,19 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
       (fun (h, n, (r, o, _), as, is, a, g) => .tvf h n a r o as is g)
       (fun | .tvf h n a r o as is g => some (h, n, (r, o, ()), as, is, a, g) | _ => none)
       (fun _ => rfl),
-    armIf "resolved_pivot_scan_node"
+    arm "resolved_pivot_scan_node"
       ((message "ResolvedPivotScanProto"
         (fMsg _ "parent" headRule ** fMsg _ "input_scan" s ** fMsgs _ "group_by_list" (computed Expr.type e) **
           fMsgs _ "pivot_expr_list" (aggRule env e) ** fMsg _ "for_expr" e ** fMsgs _ "pivot_value_list" (pivotValue env) **
           fMsgs _ "pivot_column_list" (message "ResolvedPivotColumnProto"
             (fMsg _ "column" colRule ** fNum _ "pivot_expr_index" ** fNum _ "pivot_value_index")) **
           fOnly _ "pivot_value_collation" (emptyMsg "ResolvedCollationProto"))).comp
-        (Rule.check fun d => pivotReasons d.2.2.2.1 (d.2.2.2.2.2.1.map (·.1)) d.2.2.2.2.2.2.1))
-      pivoted unpivoted? pivoted_back,
+        (Rule.check fun d => pivotReasons d.2.2.2.1 d.2.2.2.2.2.1 d.2.2.2.2.2.2.1))
+      (fun (h, i, k, a, t, vs, cs, _) => readPivot h i k a t vs cs)
+      (fun | .pivot h i k a t vs cs | .keyed _ (.pivot h i k a t vs cs) _ => some (h, i, k, a, t, vs, cs, ()) | _ => none)
+      (by
+        rintro ⟨h, i, k, a, t, vs, cs, ⟨⟩⟩
+        rcases readPivot_eq h i k a t vs cs with e | ⟨b, e⟩ <;> simp only [e]),
     arm "resolved_unpivot_scan_node"
       ((message "ResolvedUnpivotScanProto"
         (fMsg _ "parent" headRule ** fMsg _ "input_scan" s ** fMsgs _ "value_column_list" colRule ** fMsg _ "label_column" colRule **
@@ -1190,9 +1210,9 @@ theorem read_constants (h : read env sql m = .ok s) : ∀ l ∈ literals m, Perm
 theorem read_names (h : read env sql m = .ok s) : ∀ c ∈ callsOf m, Named env.spelling sql c :=
   names_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).2
 
-/-- 題名: 読めた答えは、文の中での場所と既定値の項目を除けば、読んだ木から書き戻したものと一致する
+/-- 題名: 読めた答えは、文の中での場所、書き方だけを表す印、既定値の項目を除けば、読んだ木から書き戻したものと一致する
 
-**解析器の答えを木に読めたなら、答えにあったことは、場所と既定値の項目を除いてすべて木にある。**
+**解析器の答えを木に読めたなら、答えにあったことは、場所、書き方だけを表す印、既定値の項目を除いてすべて木にある。**
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -1203,7 +1223,7 @@ theorem read_written (h : read env sql m = .ok s) : eraseMsg (unplaced m) = (ans
   have := (answerRule env).sound _ s (completed_ok.1 (withReasons_ok.1 h).2)
   rwa [Plain.eq s] at this
 
-/-- 題名: 同じ木に読める 2 つの答えの違いは、文の中での場所と、既定値の項目が書かれているかどうかだけである
+/-- 題名: 同じ木に読める 2 つの答えの違いは、文の中での場所、書き方だけを表す印、既定値の項目が書かれているかどうかだけである
 
 変数:
 * `env` — 読み取りが木の外に尋ねること

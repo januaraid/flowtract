@@ -287,7 +287,7 @@ def fixed (s : Shared) (i : StepInput) : M Fixed := do
 /-- 意味: 依存グラフのノードを名前で引く。SQL が挙げるテーブルは、表 `listed` から。定義の識別値は検査に要らないので、空にする。 -/
 def nodeOf (look : String → Option RawNode) (external : List String) (listed : Std.HashMap String Mentioned) (n : String) : Option Dependency.Node :=
   (look n).map fun x =>
-    Adapter.RawNode.toNode (fun _ => ((listed[x.name]?).map (·.names)).getD []) (fun _ => "") (Translate.tablesOnly external x)
+    Adapter.RawNode.toNode (fun _ => ((listed[x.name]?).map (·.refs)).getD []) (fun _ => "") (Translate.tablesOnly external x)
 
 /-- `Translate.prepared`, with the shared parts and what was kept. Of the graph it hands on what the steps read. -/
 def prepared {sha : ByteArray → String} {ds : Proto.Descriptors} {cs : List ContractDecl} (s : Shared) (keep : String → Option (Kept sha ds cs))

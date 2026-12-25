@@ -235,7 +235,7 @@ theorem step_schema_missing_refused (sha : ByteArray → String) (i : StepInput)
       rw [he, error_bind]
     exact ⟨_, _, run_static_error (key _ hm'), rfl⟩
 
-/-- 題名: 必要なスキーマの宣言がそろい、依存閉包に、前後に SQL を実行する論理ビューがあるとき、終了コード 4 で断る
+/-- 題名: 必要なスキーマの宣言がそろい、依存閉包に、更新か NULL を許さない列を宣言した論理ビューがあるとき、終了コード 4 で断る
 
 変数:
 * `sha` — SHA-256 の計算
@@ -244,7 +244,7 @@ theorem step_schema_missing_refused (sha : ByteArray → String) (i : StepInput)
 * `tr` — 対象の報告
 * `declared` — プロジェクトが宣言したテーブル
 * `cs` — プロジェクトの契約
-* `n` — 依存閉包の、問い合わせのほかにも SQL を実行する論理ビュー
+* `n` — 依存閉包の、更新か NULL を許さない列を宣言した論理ビュー
 * `s` — 依存閉包が読む外部テーブルの名前
 * `t` — 宣言されたテーブル
 * `m` — 依存閉包のノード名
@@ -256,7 +256,7 @@ theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput
       rep.reading.extraction.content.nodes.find? (·.name == m) = some raw)
     (n : RawNode) (hn : n.name ∈ tr.closure)
     (hf : rep.reading.extraction.content.nodes.find? (·.name == n.name) = some n)
-    (hv : n.kind = .view) (hi : queryOnly n = false) : (step sha i).EndsWith 4 := by
+    (hv : n.kind = .view) (hi : plainView n = false) : (step sha i).EndsWith 4 := by
   obtain ⟨hr, hb, ⟨dg, hd⟩, hcs⟩ := hr
   have ht := targetReading_of hr
   obtain ⟨⟨inv, h1, h2⟩, -⟩ := hr
@@ -275,9 +275,9 @@ theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput
     obtain ⟨y, hy, he⟩ := mapM_ok_reach _ _ _ hno _ hn
     simp only [hf] at he
     cases he; exact hy
-  have hk : ∃ m t, checkKinds nodes = stopUnsupported m "statements around a view" t := by
+  have hk : ∃ m t, checkKinds nodes = stopUnsupported m "declaration on a view" t := by
     unfold checkKinds
-    cases hx : nodes.find? fun n => n.kind == .view && !queryOnly n with
+    cases hx : nodes.find? fun n => n.kind == .view && !plainView n with
     | some m => exact ⟨m.name, _, rfl⟩
     | none => exact absurd (by simp [hv, hi]) (List.find?_eq_none.1 hx n hmem)
   obtain ⟨m, t, hk⟩ := hk
@@ -292,7 +292,7 @@ theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput
       simp only [fixed, h1, h2, ht, hb, hd, hcs, hso, he, ok_bind, stopUnsupported, error_bind]
     exact ⟨_, _, run_static_error hst, rfl⟩
   | ok =>
-  have hst : fixed sha i = stopUnsupported m "statements around a view" t := by
+  have hst : fixed sha i = stopUnsupported m "declaration on a view" t := by
     simp only [fixed, h1, h2, ht, hb, hd, hcs, hso, hw, hno, hk, ok_bind, stopUnsupported, error_bind]
   exact ⟨_, _, run_static_error hst, rfl⟩
 where
@@ -619,6 +619,16 @@ theorem refuses_scripted (sha : ByteArray → String) (moved : List String) (ts 
   | none => exact refuses_failed _
   | some y => exact refuses_ok _
 
+theorem refuses_viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (ts : List Schema.Table)
+    (x : Mentioned) (start : GoogleSql.Tree.Names) : Refuses k (viewStep sha desk D moved ts x start) := by
+  unfold viewStep
+  refine refuses_bind (refuses_jobsOf _ _ _) fun _ => refuses_bind (refuses_read _ _ _) fun _ => ?_
+  split
+  · exact refuses_ok _
+  · split
+    · exact refuses_scripted _ _ _ _ _ _ _ _
+    · exact refuses_unsupported _ _ _
+
 theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (names : List String) (D : GoogleSql.Tree.Decls)
     (moved : List String) (ts : List Schema.Table) (x : Mentioned) : Refuses k (scriptStep sha ds rs cs names D moved ts x) := by
   unfold scriptStep; dsimp only
@@ -638,10 +648,12 @@ theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs :
             · exact refuses_ok _
           · repeat first
               | exact refuses_ok _ | exact refuses_failed _ | exact refuses_scripted _ _ _ _ _ _ _ _ | split
-    · refine refuses_bind (refuses_read _ _ _) fun _ => ?_
-      split
-      · exact refuses_ok _
-      · exact refuses_scripted _ _ _ _ _ _ _ _
+    · split
+      · exact refuses_viewStep _ _ _ _ _ _ _
+      · refine refuses_bind (refuses_read _ _ _) fun _ => ?_
+        split
+        · exact refuses_ok _
+        · exact refuses_scripted _ _ _ _ _ _ _ _
 
 theorem refuses_nodeStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (f : Fixed) (g : Dependency.Graph)
     (p : Progress) (x : Mentioned) : Refuses rs.length (nodeStep sha ds rs f g p x) := by

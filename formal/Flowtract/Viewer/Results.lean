@@ -283,6 +283,54 @@ theorem counterexample_input (c : Ctx) (k : String) (v : Node) (x sr : Json) (i 
   iterate 6 refine List.mem_append_left _ ?_
   exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨t, ht, .tail _ (.head _)⟩)
 
+/-- 題名: 反例の表示は、実行をまたいで内容を保つテーブルごとに、初回の作成か、更新か、全件更新かを述べる
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この反例の名前
+* `v` — 違反した条件の文
+* `x` — 反例
+* `sr` — 検証結果
+* `i` — 検証結果の中での、反例の位置
+* `s` — 内容を保つテーブルの、この実行での場合の記録 -/
+theorem case_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (s : Json) (h : s ∈ caseTables (J.get x "content")) :
+    ∃ n, Has (c.cxView k v x sr i) n ∧ Says n (J.s s "table") ∧ Says n ("　" ++ caseWord s) := by
+  have he : (caseTables (J.get x "content")).isEmpty = false := by simp [List.ne_nil_of_mem h]
+  have hv : ∀ n ∈ caseView (J.get x "content"), ∀ y, Has n y → Has (c.cxView k v x sr i) y := by
+    intro n hn y hy
+    unfold Ctx.cxView; dsimp only
+    refine has_el ?_ hy
+    iterate 5 refine List.mem_append_left _ ?_
+    exact List.mem_append_right _ (List.mem_append_left _ hn)
+  unfold caseView at hv; dsimp only at hv
+  simp only [when, he, Bool.not_false, ite_true] at hv
+  exact ⟨el .li [code (J.s s "table"), .text ("　" ++ caseWord s)],
+    hv _ (List.mem_append_left _ (List.mem_append_left _ (.tail _ (.head _)))) _
+      (has_el (List.mem_map_of_mem (f := fun s => el .li [code (J.s s "table"), .text ("　" ++ caseWord s)]) h) (.here _ rfl)),
+    has_el (.head _) (has_el (.head _) (has_text _)), has_el (.tail _ (.head _)) (has_text _)⟩
+
+/-- 題名: 反例の表示は、実行をまたいで内容を保つテーブルの行に、実行の前の内容であることを添える
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この反例の名前
+* `v` — 違反した条件の文
+* `x` — 反例
+* `sr` — 検証結果
+* `i` — 検証結果の中での、反例の位置
+* `t` — 反例のデータのテーブル -/
+theorem before_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (t : Json) (ht : t ∈ J.l (J.get x "content") "inputs")
+    (h : isBefore (J.get x "content") t = true) :
+    ∃ n, Has (c.cxView k v x sr i) n ∧ Says n (J.s t "table") ∧ Says n "（実行の前の内容）" := by
+  refine ⟨el .div (code (J.s t "table") :: when (isBefore (J.get x "content") t) [.text "（実行の前の内容）"]) "meta", ?_, ?_, ?_⟩
+  · unfold Ctx.cxView; dsimp only
+    refine has_el ?_ (.here _ rfl)
+    iterate 6 refine List.mem_append_left _ ?_
+    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨t, ht, .head _⟩)
+  · exact has_el (.head _) (has_el (.head _) (has_text _))
+  · simp only [when, h, ite_true]
+    exact has_el (.tail _ (.head _)) (has_text _)
+
 /-- 題名: 反例の行を並べた表には、記録されたどの行のどの値も、行の番号とともにある
 
 変数:
@@ -355,7 +403,7 @@ theorem unused_apart (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPr
   have : c.premiseRows.2.isEmpty = false := by simp [List.ne_nil_of_mem hr]
   simp [when, this]
 
-/-- 題名: 前提の出どころの 4 つ（要件の作成者、入力テーブルのスキーマの宣言、実行環境の容量、外部の処理の契約）は、違う言葉で示す
+/-- 題名: 前提の出どころの 5 つ（要件の作成者、入力テーブルのスキーマの宣言、SQL から決まる既にあるテーブルの列、実行環境の容量、外部の処理の契約）は、違う言葉で示す
 
 変数:
 * `a` — 前提の出どころ
@@ -700,7 +748,7 @@ theorem assumed_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (
     unfold Ctx.cxView; dsimp only
     refine has_el ?_ ht
     iterate 5 refine List.mem_append_left _ ?_
-    exact List.mem_append_right _ hn
+    exact List.mem_append_right _ (List.mem_append_right _ hn)
   unfold assumedView at hv; dsimp only at hv
   simp only [when, he, Bool.not_false, ite_true] at hv
   exact ⟨hv _ (List.mem_append_right _ (.tail _ (.tail _ (List.mem_flatMap.mpr ⟨a, h, .head _⟩)))) _ (has_el (.head _) (has_el (.head _) (has_text _))),

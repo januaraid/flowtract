@@ -395,7 +395,7 @@ theorem runGoal_total (ht : Closure.WellTyped (m.decls all) m.nodes) (h : Closur
 
 **The result of the pipeline is fixed up to the order of its rows.** The premises are only those of normal execution.
 
-述べていないこと: この形でない SQL の結果が、1 つに決まらないこと。ノードの実行が始まる時刻が違う実行の結果が同じであること。日付を読むだけの SQL でも、同じ日の違う時刻については述べない。
+述べていないこと: この形でない SQL の結果が、1 つに決まらないこと。ノードの実行が始まる時刻が違う実行の結果が同じであること。それは、時刻の関数を使わない SQL について `run_unique_anytime` が、同じ日の実行について `run_unique_sameDay` が述べる。
 
 変数:
 * `h` — 計画に、エンジンの選択によって結果の行が変わる処理が無いこと
@@ -407,6 +407,76 @@ theorem run_unique {E' : RunWorld} {db' : Database} {st' : Nat → Step} (h : Cl
     (hr : Runs m all as E db st) (hr' : Runs m all as E' db' st') (hE : E.env = E'.env) (hd : db.BagEq db') :
     (m.run E db st).rows.Perm (m.run E' db' st').rows :=
   Closure.fixed_run h hE hd (hg _ _ _ hr) (hg _ _ _ hr')
+
+/-- 題名: 結果がエンジンの選択によらない形のパイプラインで、2 回の実行の環境で値の違いうる関数を呼び出さないなら、正常実行が証明されていれば、行の順序を除いて同じ入力テーブルに対する 2 回の実行の結果は、行の順序を除いて同じである
+
+**The same result whatever the environment is, as far as the SQL does not look at it.** `run_unique_anytime` and
+`run_unique_sameDay` are the two uses.
+
+変数:
+* `p` — 2 回の実行で値の違いうる関数
+* `h` — 計画に、エンジンの選択によって結果の行が変わる処理が無いこと
+* `hu` — どの計画も、`p` の成り立つ関数を呼び出さないこと
+* `H` — ほかの関数の値は、どのノードでも 2 回の実行で同じであること
+* `hg` — 正常実行の証明目標の証明
+* `hr`、`hr'` — 2 回の実行が、証明の対象になる実行であること
+* `hd` — 2 回の実行の入力テーブルが、行の順序を除いて同じであること -/
+theorem run_unique_same {p : Fn → Bool} {E' : RunWorld} {db' : Database} {st' : Nat → Step} (h : Closure.fixed m.nodes m.target = true)
+    (hu : Closure.plans (fun q => !q.uses p) m.nodes m.target = true)
+    (H : ∀ (n : String) (f : Fn), p f = false → f.app (E.env n) = f.app (E'.env n)) (hg : runGoal m all as)
+    (hr : Runs m all as E db st) (hr' : Runs m all as E' db' st') (hd : db.BagEq db') :
+    (m.run E db st).rows.Perm (m.run E' db' st').rows := by
+  have e : m.run E db st = m.run ⟨E'.day, E'.fns, E.ext⟩ db st :=
+    Closure.run_uses (E' := ⟨E'.day, E'.fns, E.ext⟩) hu H rfl st db
+  have h1 := hg _ _ _ hr
+  rw [e] at h1 ⊢
+  exact Closure.fixed_run (E := ⟨E'.day, E'.fns, E.ext⟩) (E' := E') h rfl hd h1 (hg _ _ _ hr')
+
+/-- 題名: 結果がエンジンの選択によらない形で、時刻の関数も、値を定めきっていない組み込み関数も使わないパイプラインでは、正常実行が証明されていれば、いつ実行しても、行の順序を除いて同じ入力テーブルに対する結果は、行の順序を除いて同じである
+
+**Nothing is asked of the environments of the two runs.** `h` and `hu` are computed from the form of the plans.
+
+述べていないこと: 時刻の関数を使う SQL の結果が、別の時刻に変わらないこと。増分更新のノードがあるときの、場合の違う実行の結果が同じであること。
+
+変数:
+* `h` — 計画に、エンジンの選択によって結果の行が変わる処理が無いこと
+* `hu` — どの計画も、時刻の関数と、値を定めきっていない組み込み関数を呼び出さないこと
+* `hg` — 正常実行の証明目標の証明
+* `hr`、`hr'` — 2 回の実行が、証明の対象になる実行であること
+* `hd` — 2 回の実行の入力テーブルが、行の順序を除いて同じであること -/
+theorem run_unique_anytime {E' : RunWorld} {db' : Database} {st' : Nat → Step} (h : Closure.fixed m.nodes m.target = true)
+    (hu : Closure.plans (fun q => !q.uses fun f => f.readsClock || f.isOpen) m.nodes m.target = true) (hg : runGoal m all as)
+    (hr : Runs m all as E db st) (hr' : Runs m all as E' db' st') (hd : db.BagEq db') :
+    (m.run E db st).rows.Perm (m.run E' db' st').rows :=
+  run_unique_same h hu (fun _ _ hf => Fn.app_env (.inl (Bool.or_eq_false_iff.1 hf).1) (.inl (Bool.or_eq_false_iff.1 hf).2)) hg hr hr' hd
+
+/-- 意味: 関数の値が、同じ日の中でも変わりうること。現在の時刻と、値を定めきっていない組み込み関数。 -/
+def variesInDay : Fn → Bool
+  | .now | .builtin _ => true
+  | _ => false
+
+theorem app_sameDay {f : Fn} {env env' : Env} (h : env.today = env'.today) (hf : variesInDay f = false) : f.app env = f.app env' := by
+  cases f <;> first
+    | rfl
+    | (cases hf; done)
+    | (funext vs; cases vs <;> simp only [Fn.app, h])
+
+/-- 題名: 結果がエンジンの選択によらない形で、日付の関数のほかに時刻の関数も、値を定めきっていない組み込み関数も使わないパイプラインでは、正常実行が証明されていれば、どのノードも同じ日に実行した 2 回の結果は、行の順序を除いて同じ入力テーブルについて、行の順序を除いて同じである
+
+**The same day is enough for CURRENT_DATE.** The days are those of UTC.
+
+変数:
+* `h` — 計画に、エンジンの選択によって結果の行が変わる処理が無いこと
+* `hu` — どの計画も、現在の時刻と、値を定めきっていない組み込み関数を呼び出さないこと
+* `hday` — どのノードの実行が始まる日も、2 回の実行で同じであること
+* `hg` — 正常実行の証明目標の証明
+* `hr`、`hr'` — 2 回の実行が、証明の対象になる実行であること
+* `hd` — 2 回の実行の入力テーブルが、行の順序を除いて同じであること -/
+theorem run_unique_sameDay {E' : RunWorld} {db' : Database} {st' : Nat → Step} (h : Closure.fixed m.nodes m.target = true)
+    (hu : Closure.plans (fun q => !q.uses variesInDay) m.nodes m.target = true) (hday : ∀ n, (E.day n).today = (E'.day n).today)
+    (hg : runGoal m all as) (hr : Runs m all as E db st) (hr' : Runs m all as E' db' st') (hd : db.BagEq db') :
+    (m.run E db st).rows.Perm (m.run E' db' st').rows :=
+  run_unique_same h hu (fun n _ hf => app_sameDay (hday n) hf) hg hr hr' hd
 
 /-- 題名: 失敗しない形で、外部の処理を呼ばないパイプラインでは、前提の両立も、証明を書かなくても成り立つ
 

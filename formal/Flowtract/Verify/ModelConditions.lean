@@ -34,9 +34,13 @@ inductive Topic where
   | version
   | execution
   | expiration
+  | timeZone
   | contracts
   | capacity
   | statements
+  | existingSchema
+  | inputs
+  | viewReading
   | other (text : String)
   deriving DecidableEq, Repr
 
@@ -51,25 +55,33 @@ def Topic.nameJa : Topic → String
   | .version => "ツールのバージョン"
   | .execution => "ノードの実行"
   | .expiration => "テーブルと行の期限"
+  | .timeZone => "既定のタイムゾーン"
   | .contracts => "外部の処理の契約"
   | .capacity => "実行環境の容量"
-  | .statements => "行と列を変えない文の成功"
+  | .statements => "ノードが送る文の条件"
+  | .existingSchema => "実行の前からあるテーブルの列"
+  | .inputs => "実行中の入力テーブル"
+  | .viewReading => "ビューを読む時点"
   | .other _ => "その他"
 
 /-- 意味: 確認する内容を述べる文（日本語）。知らない文は、書かれていたまま。 -/
 def Topic.textJa : Topic → String
   | .artifacts => "検証した成果物が、実行するプロジェクトを実行時と同じ設定でコンパイルした、公式 CLI の出力そのものであること。"
   | .interference => "検証対象に含まれない処理（ほかのジョブやフック、ほかのプロジェクト、手作業）が、検証したテーブルに書き込まないこと。"
-  | .update => "テーブルとビューが、フレームワークの標準の処理で作成・更新されること。"
+  | .update => "テーブルとビューを作成・更新するためにフレームワークが実際に送る文が、Flowtract が成果物から書いた文と、内容も順序も同じであること。"
   | .validity => "SQL が、実行する BigQuery で構文や型のエラーにならないこと。権限、割り当て、資源の上限、基盤の障害による失敗は、検証の対象外であること。"
   | .compileState => "渡したコンパイル結果がそれぞれ申告どおりの状態でコンパイルされたもので、SQL が実行時の変数や環境によって変わらないこと。"
   | .refreshFlag => "テーブルとビュー、再作成しないモデルの SQL が、フルリフレッシュの指定によって変わらないこと。"
   | .version => "使用したバージョンの成果物の形式と実行される文が、動作を確認したバージョンと同じであること。"
   | .execution => "検証したテーブルを作る処理が、依存の順に、コンパイル時と同じ変数や指定で実行され、すべて成功すること。"
   | .expiration => "既存のテーブルやデータセットに設定された期限によって、検証したテーブルやその行が消えないこと。"
+  | .timeZone => "SQL を実行する環境の既定のタイムゾーンが UTC であること（プロジェクト、組織、ジョブのどれにも、別の既定が設定されていないこと）。"
   | .contracts => "外部の関数やモデルの実際の結果が、プロジェクトの宣言した契約を満たすこと。"
   | .capacity => "行や要素を数える処理の対象の数が、INT64 に収まること。"
-  | .statements => "ノードが送る文のうち、行も列も変えないもの（権限、説明、ラベルの設定）が、対象が在り、権限が足りて、成功すること。失敗すると、後の文は実行されない。"
+  | .statements => "ノードが送る文について、もとの文が挙げる条件が成り立つこと。例えば、権限や説明を設定する文が成功すること、期限の付いた途中のテーブルを、期限より前に読み終えること、前からあるテーブルの列の制限が、作成の文より厳しくないこと。"
+  | .existingSchema => "実行の前からあるテーブルが、もとの文が挙げる列を、その順序と型で持つこと。前からある行に NULL が無いことや文字列の長さは、作成者が前提として述べない限り、保証の中で使っていない。"
+  | .inputs => "外部の入力テーブルの行が、1 回の実行の間に変わらないこと。変わると、パイプラインのテーブルが、違う時点の行から作られる。"
+  | .viewReading => "ビューを読むとき、もとのテーブルが 1 回の実行の結果のままで、ビューが直接読む外部の入力テーブルも、その実行のときと同じ行を持つこと。"
   | .other t => t
 
 /-- 意味: 報告の外部の前提 1 件。種類の語、文、関わるテーブル。 -/
@@ -79,20 +91,21 @@ structure Entry where
   tables : List String := []
   deriving DecidableEq, Repr
 
-/-- The texts of the reading (`Adapter.outsidePremises`), each with the fact it is about.
+/-- The texts of the reading (`Adapter.outsidePremises`) and of the environment (`Tree.environmentPremises`), each with the fact it is about.
 
-意味: 成果物の読み取りが挙げる前提の文と、それが述べる事実。 -/
+意味: 成果物と SQL の読み取りが挙げる前提の文と、それが述べる事実。 -/
 def readingTopics : List (String × Topic) :=
   [ ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.", .artifacts),
     (Adapter.noInterferencePremise, .interference),
-    ("The statements that create and update the tables are the standard ones of the framework for the declared update (creation and full refresh replace the table by the result of the query; append inserts; merge by key updates and inserts). Flowtract verifies the compiled queries under this update model, not the statements the framework generates.", .update),
+    (Adapter.standardStatementsPremise, .update),
     ("dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).", .compileState),
     ("dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering).", .refreshFlag),
     ("The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed.", .version),
     ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.", .execution),
-    ("Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts.", .expiration) ]
+    ("Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts.", .expiration),
+    (GoogleSql.Tree.zonePremise, .timeZone) ]
 
-/-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で、読み取りの前提は文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/
+/-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で、読み取りの前提と、ビューを読む時点の前提は、文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/
 def topicOf (e : Entry) : Topic :=
   if e.kind = "noInterference" then .interference
   else if e.kind = "standardUpdate" then .update
@@ -100,6 +113,9 @@ def topicOf (e : Entry) : Topic :=
   else if e.kind = "contract" then .contracts
   else if e.kind = "executionEnvironment" then .capacity
   else if e.kind = "statementSuccess" then .statements
+  else if e.kind = "existingSchema" then .existingSchema
+  else if e.kind = "inputsUnchanged" then .inputs
+  else if e.text = Translate.viewReadingPremise then .viewReading
   else match readingTopics.find? (·.1 == e.text) with
     | some x => x.2
     | none => .other e.text
@@ -147,6 +163,9 @@ theorem itemsOf_covers (es : List Entry) :
     obtain ⟨he, ht⟩ := List.mem_filter.1 he
     exact ⟨e, he, by simpa using ht, rfl⟩
 
+-- With `reading_known`: every premise the reading lists has a Japanese text.
+#guard readingTopics.all fun t => (ReportJa.ja t.1).isSome
+
 /-- 題名: 成果物の読み取りが挙げる前提には、どれも、決まった事実が対応する（「その他」にならない）
 
 **Every premise the reading lists is about a known fact.** So a changed wording of the reading
@@ -167,7 +186,7 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
   · exact .inr (.inl h)
   · exact .inr (.inr (.inl h))
   · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))
-  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr h))))))
+  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))
   · split at h
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with h | h
@@ -177,6 +196,13 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
   · split at h
     · cases h
     · exact .inr (.inr (.inr (.inr (.inr (.inl (List.mem_singleton.1 h))))))
+
+/-- 題名: 実行環境について挙げる前提には、どれも、決まった事実が対応する（「その他」にならない） -/
+theorem environment_known : ∀ t ∈ GoogleSql.Tree.environmentPremises, t ∈ readingTopics.map (·.1) := by
+  intro t ht
+  simp only [GoogleSql.Tree.environmentPremises, List.mem_singleton] at ht
+  subst ht
+  simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
 
 /-- 意味: 保存した検証結果の外部の前提のうち、入力テーブルのスキーマ（画面の前提の表に出すもの）以外。 -/
 def entriesIn (content : Json) : List Entry :=
@@ -200,5 +226,8 @@ def json (content : Json) : Json :=
       ("tables", .arr (i.tables.map .str)),
       ("candidates", .arr (if i.topic = .interference then outside.map .str else [])),
       ("sources", .arr (i.sources.map .str))])
+
+/-! The template of `ReportJa` repeats the first words of `existingSchemaText`; the rest is one constant. If they part, the build stops here. -/
+#guard (ReportJa.ja (existingSchemaText ⟨"p.d.t", [⟨some "a", .int64⟩, ⟨some "b", .string⟩]⟩)).isSome
 
 end Flowtract.Verify.ModelConditions

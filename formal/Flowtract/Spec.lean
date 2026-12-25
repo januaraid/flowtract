@@ -385,7 +385,7 @@ theorem System.mem_runAssumptions (s : System) (a : Lean.Name) :
 content (`ReqDef.post`, `AssumptionDef.pred`) is not data and is not here.
 
 意味: 名前で挙げられた定数が何であるか。要件の文（対象のテーブルと、列の名前と型）、前提（内容を読む
-テーブルと、存在しないと述べるテーブル）、そのどちらでもないもの、のいずれか。命題としての中身
+テーブル）、そのどちらでもないもの、のいずれか。命題としての中身
 （条件そのもの）はデータではないので、ここには無い。
 
 例: `Shop.amountsPositive` は、対象 `flowtract-fixture.mart.valid_orders`、列 `order_id`、`customer_id`、`amount_cents`（どれも
@@ -795,7 +795,7 @@ def Problem.describe : Problem → String
       ") is declared more than once"
   | .unknownConstant n => "the constant " ++ n.toString ++ " is not in the compiled project"
   | .notStatement n => "the constant " ++ n.toString ++ " is named as a statement and is not of type Flowtract.ReqDef, or its target or its output columns cannot be read, because they are computed. " ++ howToStateColumns
-  | .notAssumption n => "the constant " ++ n.toString ++ " is named as an assumption, but it cannot be read as one. If it is a constant of type Flowtract.AssumptionDef, the reason is that it is not a structure with its tables written out. What to do: write `{ tables := [\"project.dataset.table\"], pred := fun db => … }` with the full table names as texts in this place (not a constant that holds a name or the list)"
+  | .notAssumption n => "the constant " ++ n.toString ++ " is named as an assumption, but it cannot be read as one. If it is a constant of type Flowtract.AssumptionDef, the reason is that it is not a structure with its tables written out. What to do: write `{ tables := [\"project.dataset.table\"], pred := fun db => … }` with the full table names as texts in this place (not a constant that holds a name or the list), or `Flowtract.Verify.stateSatisfies \"project.dataset.table\" <property>` for what a table that keeps its content holds before the run"
   | .noSuchProposition id k =>
     "evidence names the proposition " ++ id ++ " (" ++ (match k with | .post => "post" | .success => "success") ++
       "), which the requirement system does not have"

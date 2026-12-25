@@ -69,8 +69,7 @@ runs `step` itself on the hand-over of this run and never reads a rendered trans
 What `step` refuses therefore never reaches this file. So that this does not rest on the
 caller alone, `fault` repeats the last checks of `step` (`Delivered.Checked`) on the
 translation it is given and ends with a failure of the tool when they do not pass
-(`established_deliverable`); the types of `Delivered` leave no room for an incremental
-node. What exit code 0 then says about the resolved statements of the run is
+(`established_deliverable`). A node that updates its table is in the model with all its cases (`Program`). What exit code 0 then says about the resolved statements of the run is
 `Flowtract.Verify.verified_run` (`Flowtract.Verify.EndToEnd`).
 
 The checkers contain a requirement library. The product builds it from the **shapes** of
@@ -497,24 +496,40 @@ def request (i : Input) : Request :=
 
 /-! ## The checkers of a run -/
 
-/-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table` と `view` 以外は
+/-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table`、`view`、`incremental` 以外は
 「その他」（対応する種類として扱われない）。 -/
 def kindOf (kind : String) : Dependency.NodeKind :=
-  if kind = "table" then .table else if kind = "view" then .view else .other kind
+  if kind = "table" then .table else if kind = "view" then .view else if kind = "incremental" then .incremental else .other kind
+
+/-- 題名: 対応している種別（テーブル、ビュー、増分更新）は、報告に書く名前を経ても、同じ種別に戻る
+
+変数:
+* `k` — ノードの種別。例: 増分更新 -/
+theorem kindOf_kindName {k : Dependency.NodeKind} (h : Adapter.supportedNodeKind k = true) : kindOf (Adapter.kindName k) = k := by
+  cases k with
+  | table => simp [kindOf, Adapter.kindName]
+  | view => simp [kindOf, Adapter.kindName]
+  | incremental => simp [kindOf, Adapter.kindName]
+  | operation => simp [Adapter.supportedNodeKind] at h
+  | other n => simp [Adapter.supportedNodeKind] at h
 
 /-- The dependency graph of the closure, from the translation: every node with the declared dependencies that are
 tables or views, the tables its translated query reads as its references, and the declared input tables as sources. (`Translate.step`
 has already compared what each query reads with the dependency information of the
-artifact.)
+artifact.) An incremental node also has the references of its update: the tables the node reads and, if a statement of the update reads
+it, the node itself, which is its state before the run. `sqlRefs` never has the node itself, so a creation that reads the own table is refused.
 
 意味: 変換の結果から作る、依存閉包の依存グラフ。各ノードは、成果物が宣言した依存先のうち、入力テーブルか閉包のノードで
-あるものを依存先に、変換したクエリが読むテーブルを参照に持つ。宣言された外部入力テーブルがソース。（各クエリが読むテーブルと成果物の依存情報の照合は、
+あるものを依存先に、変換したクエリが読むテーブルを参照に持つ。種別が増分更新のノードは、更新の処理の参照も持ち、更新の処理が自分のテーブルの
+実行の前の内容を読むときだけ、その中に自分自身を含む。宣言された外部入力テーブルがソース。（各クエリが読むテーブルと成果物の依存情報の照合は、
 変換が済ませている。） -/
 def graphOf (t : Delivered) : Dependency.Graph :=
   { nodes := t.nodes.map fun n =>
       { name := n.name, kind := kindOf n.kind, aliases := [],
         declaredDeps := n.dependencies.filter fun d => (t.inputs.map (·.table)).contains d || (t.nodes.map (·.name)).contains d
-        sqlRefs := n.reads, sqlDigest := n.definitionDigest }
+        sqlRefs := n.reads, sqlDigest := n.definitionDigest
+        incrementalRefs := if kindOf n.kind = .incremental then
+          some (n.reads ++ (GoogleSql.Core.Stages.readsOnUpdate n.stage).filter (· = n.name)) else none }
     sources := t.inputs.map (·.table) }
 
 /-- The output columns of a translated node, as the translation derived them from its resolved
@@ -1609,7 +1624,7 @@ system, the program read data `cx`, the assumptions stated for `sp` are defined 
 
 * the candidate is confirmed for the case it is about (`Counterexample.model`: a table that keeps its content is there if the
   data list it, and a full refresh is asked for where the data say so and the project allows it), with `Counterexample.Presents`: the
-  data name declared input tables only, each once; the input conforms to the declared
+  data name declared input tables, and tables that keep their content between runs, only, each once; the input conforms to the declared
   schemas and satisfies every assumption stated for the proposition; the assumed answers of external calls
   keep the contracts; and the presented result or error is one of a run the model permits on that input, whatever
   the external calls answer that the data do not list;
@@ -1628,7 +1643,7 @@ by the injectivity of `Program.toTree` and `Counterexample.toTree`.
 する。このとき、その証拠は要件体系の命題 `sp` を指し、プログラムはデータ `cx` を読み取っており、`sp` に
 明示された前提の `L` での定義を `ds` として、(1) 候補は、それが示す場合（状態を持つテーブルは、データが挙げていれば在る。全件更新は、データが求め、プロジェクトが許すとき）の、
 今回の実行のモデルについて確かめられている
-（`Counterexample.Presents`: データは宣言された入力テーブルだけを重複なく挙げ、入力は宣言された
+（`Counterexample.Presents`: データは宣言された入力テーブルと、実行の間で内容を保つテーブルだけを重複なく挙げ、入力は宣言された
 スキーマに合い、命題に明示された前提をすべて満たし、仮定した外部の処理の答えは契約に従い、提示した結果やエラーは、モデルがその入力に許す
 実行のものである。データに無い外部の答えが何であっても、これは変わらない）。
 (2) 事後条件の命題なら、提示した結果は成功で、そのテーブルは命題の文 `rd` の条件を満たさず、今回の実行の

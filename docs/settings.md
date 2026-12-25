@@ -4,7 +4,7 @@
 
 - **正本は形式仕様の表**（`formal/Flowtract/Adapter/Dataform.lean`、`formal/Flowtract/Adapter/Dbt.lean` の `…Fields`）で、この文書はそれを日本語で説明したものである。違いがあれば表が正しい。`read` の答えは、ノードごとに、使っている設定（`settings`）を分類と理由とともに示す。
 - 分類と理由は、Dataform 3.2.1、dbt-core 1.12.8、dbt-bigquery 1.12.5 のソース、文書、実行時に送られた文の観測から、実装者が判断した。オーナーの承認は受けていない。
-- `read` が受け入れることと、検証できることは違う。**今の `translate` と `verify` は、増分更新のノードと、クエリのほかに SQL を送るノード（前後の処理、フック、`sql_header`）を断る**（終了コード 4）。
+- `read` が受け入れることと、検証できることは違う。`translate` と `verify` は、増分更新の文と、クエリの前後に送る SQL（前後の処理、フック、`sql_header`）を 1 文ずつ読み、扱えない文があれば断る（終了コード 4）。論理ビューの前後では、行も列も変えない文（`GRANT`、`REVOKE`、説明やラベルの `ALTER`）だけを扱う。
 
 ## 4 つの分類
 
@@ -15,7 +15,7 @@
 | 3 成否・順序・対象に影響する | `affects success, order or target` | 受け入れ、確かめる事実があれば警告 `setting_premise` としてノードの名前とともに挙げる |
 | 4 対応しない | `not supported` | 使われていれば、そのノードを対応範囲外とする。それを必要としない対象の検証は妨げない |
 
-表に無いキーは断る。例外は、dbt のモデルの設定と列の記述に、プロジェクトが自分で決めた名前で書いたキーである。調べた版の dbt と dbt-bigquery はそれを読まないので、受け入れる。調べていない版では、新しい設定かもしれないので断る。
+表に無いキーは断る。例外は、dbt のモデルの設定と列の記述に、プロジェクトが自分で決めた名前で書いたキーである。調べた版の dbt と dbt-bigquery はそれを読まないので受け入れ、警告 `setting_premise` でモデルとキーの名前を挙げる（分類 3）。dbt-bigquery の版は成果物に無いので、入れてある版も、テーブルを書くときに動くマクロも、そのキーを読まないことは、外で確認する。調べていない版では断る。利用者が決めたキーと dbt-bigquery の設定は、成果物の中で同じ形をしていて、見分けられない。
 
 ## コンパイル結果に反映済みのもの
 
@@ -34,12 +34,12 @@
 | --- | --- | --- | --- |
 | `tags`、`hermeticity` | 1 | 実行するアクションを選ぶため、または実行時に使われない | |
 | `preOps`、`postOps` | 2 | 作成と全件更新で、テーブルを書く文の前後に、同じスクリプトで送る | `runs.create`、`runs.refresh` に、書かれた順のまま |
-| `incrementalPreOps`、`incrementalPostOps` | 2 | 増分更新で、更新の文の前後に、同じスクリプトで送る | `runs.incremental` |
+| `incrementalPreOps`、`incrementalPostOps` | 2 | 増分更新で、更新の文の前後に、同じスクリプトで送る | `runs.incremental`。版が 1.4.8 以前の文書では、ツールは代わりに `preOps`、`postOps` を送るので、2 組の内容が違えば断る |
 | `incrementalStrategy`、`uniqueKey` | 2 | 更新の文の方式とキー | 更新の宣言。知らない方式は断る |
 | `where` | 2（増分テーブルでなければ 1） | 増分クエリを包む条件 | 更新の宣言 |
 | `protected` | 3 | 全件更新で作り直さない | `fullRefresh: never` |
-| `onSchemaChange`（`IGNORE` 以外） | 3 | 列に違いが無ければ `IGNORE` と同じ更新になる。違いがあれば失敗するか、テーブルの列を変える | 前提: 既存のテーブルの列が、クエリの列と同じである |
-| `disabled` | 4 | 実行されないので、テーブルはこのクエリから作られない | |
+| `onSchemaChange`（`IGNORE` 以外） | 3 | 列に違いが無ければ `IGNORE` と同じ更新になる。ただし、更新の文は `EXECUTE IMMEDIATE` で実行され、スクリプトの変数が見えないので、更新先を絞る条件が変数を読むものは断る。列に違いがあれば失敗するか、テーブルの列を変える | 作成のクエリと増分クエリの列の名前（大文字と小文字を区別する）を比べ、違えば断る。代わりの書き方: 両方のクエリに同じ列を書くか、`IGNORE` にする。前提: 既存のテーブルの列が、クエリの列と同じである |
+| `disabled` | 4 | 実行されないので、テーブルはこのクエリから作られない | 有効にするか、このテーブルを読まない対象を選ぶ。前からあるテーブルを読むのなら、`declarations` に宣言し、そのアクションをプロジェクトから除く |
 | `materialized` | 4 | 更新するのは BigQuery で、内容の新しさが成果物から決まらない | |
 | 実行時のコンパイル（`jitCode`、`compilationMode`） | 4 | コンパイル結果に SQL が無い | |
 
@@ -49,9 +49,9 @@
 | --- | --- | --- | --- |
 | `labels` | 1 | テーブルに付く名札 | |
 | `preserveGovernanceControls` | 1 | コマンドラインのツールは使わない。マネージドのサービスは、同じクエリで新しいテーブルを作って名前を入れ替える | |
-| `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 前提: 既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
-| `clusterBy` | 3 | 行の置き方 | 前提: 既存のテーブルのクラスタリングが、宣言と同じである |
-| `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている |
+| `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 書かれた文字列は、テーブルを作る文にそのまま入る。列、`DATE(列)`、`DATE_TRUNC(列, 単位)`（単位は `MONTH`・`YEAR`）、`DATETIME_TRUNC`・`TIMESTAMP_TRUNC(列, 単位)`（単位は `HOUR`・`DAY`・`MONTH`・`YEAR`）、`RANGE_BUCKET(列, GENERATE_ARRAY(整数, …))` だけを読み、ほかは断る。前提: クエリがその列を、分割できる型で出力する。既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
+| `clusterBy` | 3 | 行の置き方 | 列の名前だけを読み、ほかの文字列と、4 つを超える列は断る。前提: クエリがその列を出力する。既存のテーブルのクラスタリングが、宣言と同じである |
+| `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている。依存するノードにも、警告を一つずつ付ける。`uniqueKey` のある増分テーブルで、`updatePartitionFilter` も `incrementalPredicates` も無ければ断る（ツールの `MERGE` に絞り込みが無い） |
 | `updatePartitionFilter`、`incrementalPredicates` | 2 | 更新の文の条件。条件の外の行は、更新先と一致しない | 更新の宣言 |
 | `partitionExpirationDays` | 4（分割が無ければ 1） | 下の「期限」 | |
 | `connection`、`tableFormat`、`fileFormat`、`storageUri` | 4 | Iceberg のテーブル。コマンドラインのツールとマネージドのサービスで、作られるものが違う | |
@@ -73,9 +73,9 @@
 
 | 設定 | 分類 | 理由 | 扱い |
 | --- | --- | --- | --- |
-| `description`、`displayName`、列の `tags`、`bigqueryLabels`、`metadata`、`jobLabels` | 1 | 実行の後に付く文と名札 | |
+| `description`、`displayName`、列の `tags`、`bigqueryLabels`、`metadata`、`jobLabels` | 1 | 実行の後に付く文と名札 | ジョブに付く名札（`jobLabels`、空なら `bigqueryLabels`）が 64 を超えれば断る（ツールが実行を始めない） |
 | `reservation` | 1 | ジョブが使う処理能力。ジョブを始められることは、どの実行でも外部の前提 | |
-| `bigqueryPolicyTags` | 3 | 保存される行は変わらない。読む側が断られるか、隠された値を見る | 前提: 実行するアカウントが、列をそのまま読める |
+| `bigqueryPolicyTags` | 3 | 保存される行は変わらない。読む側が断られるか、隠された値を見る | 前提: 実行するアカウントが、列をそのまま読める。操作とソースの宣言に書かれたものも挙げる |
 | `target` の `targetType`（レイクハウス） | 4 | 通常のテーブルと同じに振る舞うかが、成果物から決まらない | |
 
 ### プロジェクトの設定とほかのアクション
@@ -83,9 +83,9 @@
 | 設定・アクション | 分類 | 扱い |
 | --- | --- | --- |
 | `defaultLocation`、`defaultReservation`、`defaultJobLabels` | 1 | ジョブの実行場所と名札 |
-| `disableAssertions`、`includeTestsInCompiledGraph` | 1 | アサーションとテストは、前提にも証明の代わりにもしない |
+| `disableAssertions`、`includeTestsInCompiledGraph` | 1 | アサーションとテストは、前提にも証明の代わりにもしない。失敗するとノードが実行されないものとして挙げるのは、無効にされていないアサーションだけ |
 | `lineageEnabled`、`defaultNotebookRuntimeOptions` | 1 | 来歴の送信、ノートブックだけに関わる |
-| 操作（`operations`） | 4 | SQL を `runs` に載せた「操作」のノードとして読む。`hasOutput` は、その名前のテーブルを作るという宣言。閉包に含む対象は断る |
+| 操作（`operations`） | 4（無効にされ、`hasOutput` を宣言していなければ 1） | SQL を `runs` に載せた「操作」のノードとして読む。`hasOutput` は、その名前のテーブルを作るという宣言。閉包に含む対象は断る。無効にされ、`hasOutput` を宣言していない操作は、何も送らないので、ノードにしない。それに依存するアクションは、その依存先を引き継ぐ。読み取りの注記に名前を挙げる。対象に指定すると、その名前のノードが無いので、終了コードは 3 |
 | アサーション、テスト、ノートブック、データの準備、プロパティグラフ | 4 | 対応しないノードとして読む。閉包に無ければ、検証を妨げない |
 
 ## dbt
@@ -97,10 +97,10 @@
 | `tags`、`meta`、`docs`、`group`、`access`、`static_analysis`、`freshness` | 1 | 選択、文書、解析のときの検査だけに使う | |
 | `labels`、`labels_from_meta`、`resource_tags`、`persist_docs` | 1 | テーブルに付く名札と説明 | |
 | `reservation` | 1 | ジョブが使う処理能力 | |
-| `pre-hook`、`post-hook` | 2 | テーブルを書く文の前後に、フックごとに別のジョブで送る | `runs`。`{{ this }}` だけを名前に置き換える。ほかの Jinja を含めば断る（送る文が実行のときに決まる） |
+| `pre-hook`、`post-hook` | 2 | テーブルを書く文の前後に、フックごとに別のジョブで送る | `runs`。`{{ this }}`、`{{ this.schema }}` など（`database`、`schema`、`identifier`、`table`、`name`）、`{{ ref('モデル') }}`、`{{ ref('パッケージ', 'モデル') }}`、`{{ source('ソース', 'テーブル') }}` を名前に置き換え、注釈 `{# … #}` を除く。ほかの Jinja を含めば断る（送る文が実行のときに決まる）。プロジェクトに `this`、`ref`、`source` という名前のマクロかパッケージがあれば、その語を使うフックも断る。マクロは、モデルのファイルの `config()` の中で呼べば、展開した文が成果物に書かれる |
 | `transaction: false` のフック | – | 表・ビュー・増分更新のモデルでは、dbt が実行しない | `runs` に入れず、警告 `hook_not_run` |
 | `sql_header` | 2 | テーブルを書く文と同じジョブの先頭に送る | `runs`。`;` で終わっていなければ断る |
-| `contract`（強制） | 3 | 列が契約の順に並び、`not_null` の列に NULL があれば失敗する | クエリを、列を契約の順に選ぶ問い合わせで包む。`not_null` の列は `notNull`。前提: 列の名前と型が契約と合う。入れ子の列と、読めない制約は断る |
+| `contract`（強制） | 3 | 列が契約の順に並び、`not_null` の列に NULL があれば失敗する | 契約のあるテーブルは、クエリだけでなく、dbt が送る `CREATE TABLE` の文として読む。列の順序、契約の型への変換、`not_null`、`STRING(L)` と `BYTES(L)` の長さは、その文の意味になり、制限に合わない値があれば実行は失敗する。`NUMERIC(P, S)` などの桁数の指定は断る。代わりの書き方: 契約の型を `NUMERIC` にし、丸めはクエリに `ROUND` で書く。前提: 列の名前と型が契約と合う。入れ子の列と、読めない制約は断る |
 | `grants`、`grant_access_to` | 3 | 読める人が変わる。行は変わらない | 前提: 実行するアカウントが権限を変えられる |
 | `kms_key_name` | 3 | 鍵を使えなければ失敗する | 前提: 鍵を使える |
 | `job_execution_timeout_seconds` | 3 | 長くかかるジョブが失敗する | 前提: その時間の中に終わる |
@@ -119,7 +119,7 @@
 
 | 設定 | 分類 | 理由 | 扱い |
 | --- | --- | --- | --- |
-| `partition_by`、`cluster_by` | 3（ビューでは 1） | 行の置き方。`insert_overwrite` では、置き換える行も決める | 前提: 置き換えの間に読む人がいない（既存のテーブルの分割が違えば、dbt は先に消す） |
+| `partition_by`、`cluster_by` | 3（ビューでは 1） | 行の置き方。`insert_overwrite` では、置き換える行も決める | `field` は列の名前一つ、`granularity` は `hour`・`day`・`month`・`year`、`cluster_by` は 4 つまでの列の名前だけを読み、ほかは断る（テーブルを作る文にそのまま入る）。前提: 置き換えの間に読む人がいない（既存のテーブルの分割が違えば、dbt は先に消す） |
 | `partition_by` の `time_ingestion_partitioning` | 4 | 列がテーブルから外れ、取り込みの時刻になる | |
 | `partition_by` の `copy_partitions` | 4 | 分割ごとの複製で、一括では置き換わらない | |
 | `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている |
@@ -127,9 +127,9 @@
 | `enable_change_history` | 1（ビューでは 4） | 履歴を別に残す。ビューでは文が失敗する | |
 | `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。`microbatch` と知らない方式は断る |
 | 文字列の `unique_key` | 2 | NULL のキーどうしを等しいとみなすかが、成果物に無い設定で決まる | 両方の文を候補として持つ（`nullsMatchChoices`） |
-| `on_schema_change`（`ignore` 以外） | 3 | Dataform の `onSchemaChange` と同じ | 同じ |
+| `on_schema_change`（`ignore` 以外） | 3 | Dataform の `onSchemaChange` と同じ。dbt は列の型も比べる | 同じ。型の違いも断る（`append_new_columns` で型だけが違うときは、dbt は何も変えないが、これも断る） |
 | `full_refresh: false` | 3 | 全件更新で作り直さない | `fullRefresh: never`。`settings` の一覧には現れない |
-| `full_refresh: true` | 4 | 毎回作り直し、増分クエリは実行されない | |
+| `full_refresh: true` | 2（方式が `microbatch` などなら 4） | 毎回作り直し、増分クエリは実行されない。`microbatch` は、この設定があっても期間ごとに実行する | テーブルとして読む（`alwaysRebuilt`） |
 
 ### 列、ソース、ほかのノード
 
@@ -152,6 +152,11 @@
 ## 分かっている限界
 
 - `on_error` のほか、実行のときの指定（一部だけの実行、失敗の後の続き）は成果物に無い。閉包のノードがすべて依存の順に成功することを、外部の前提とする。
-- `latest_version_pointer` を、モデルの設定でなく dbt の実行の指定（`latest_version_pointer_enabled_by_default`）で有効にした場合、警告は出ない。
+- `latest_version_pointer` を、モデルの設定でなく dbt の実行の指定（`latest_version_pointer_enabled_by_default`）で有効にした場合は、作成の状態の `run_results.json` に記録された指定から、同じ前提を警告する。実際の実行を別の指定で行えば、分からない。
+- 契約の列の型に桁数を書いた数（`numeric(10,2)`、`bignumeric(20,4)`）は、断る（終了コード 4）。BigQuery は、そうした列に書く値を小数の桁に丸め、整数の桁を超えれば失敗する。更新の文ごとの丸めが、まだ形式モデルに無い。
+- テーブルかビューの本文が、コンパイルのたびに変わる（`{{ invocation_id }}`、`{{ run_started_at }}` など）と、複数のコンパイル結果を渡したとき、そのモデルと、それに依存するモデルだけが対応範囲外になる。
+- 同じプロジェクトのモデルが作るテーブルを `source()` で読むモデルは、断る。dbt が、先に作るとは限らないからである。`ref()` に直す。
 - 契約の検査のために dbt が送る、行を返さない問い合わせと、権限を変える文は、`runs` に載せない。
+- 既定のプロジェクトを設定していない Dataform のコンパイル結果は、名前にプロジェクトが無い（実行のときに、認証情報のプロジェクトが使われる）。どのテーブルかが決まらないので、設定してコンパイルし直すよう述べて、使えない入力（3）とする。
+- `partitionBy` と `clusterBy` の列をクエリが出力することは、外で確認する前提であり、Flowtract は確かめない。
 - マクロの本文は読まない。組み込みのマクロを置き換えうる名前のものは、警告 `macro_may_replace_builtin` で知らせる。

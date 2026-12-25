@@ -192,7 +192,7 @@ theorem step_last (hP : Helpers M) {b : ColId} (hb : ∀ i ∈ t.ids, i < b) {T2
     {R A : List (List Value)} (hR : R.Perm (ts.zipIdx.map t.row)) (hO : ∀ r, T2 old r ↔ r = .ok (R.map store)) {zs : List Act} (hz : ∀ z ∈ zs, z.Is M' x' cs)
     (hc : ClausesOk t s cs) (hs : Storable t zs) (hA : A.Perm ((zs.map (Act.toLine t)).map Line.vals)) (hT : ∀ r, T2 acts r ↔ r = .ok (A.map store)) :
     let N := stmtOf t.cols (mergeScan (mergeCols b t) t old acts cs)
-    (∀ rows, Put N.types (Stmt.Ev M T2 N) (.ok rows) ↔ ¬ Many zs ∧ rows.Perm (finalRows t ts.zipIdx zs)) ∧
+    (∀ rows, Put N.types (Stmt.Ev M T2 N) (.ok rows) ↔ ¬ Clashing cs zs ∧ rows.Perm (finalRows t ts.zipIdx zs)) ∧
     ((∃ e, Put N.types (Stmt.Ev M T2 N) (.error e)) ↔ Many zs) := by
   intro N
   have hlen : ∀ z ∈ zs, (t.line z.2.2).length = t.cols.length := by
@@ -223,7 +223,17 @@ theorem step_last (hP : Helpers M) {b : ColId} (hb : ∀ i ∈ t.ids, i < b) {T2
     unfold Line.Bad
     rw [List.filter_map, List.length_map]
     exact .rfl
-  have hall : (∀ a ∈ zs.map (Act.toLine t), ¬ Line.Bad (zs.map (Act.toLine t)) a) ↔ ¬ Many zs := by rw [← hbad]; simp
+  have hclash : (∃ a ∈ zs.map (Act.toLine t), Line.Clash cs (zs.map (Act.toLine t)) a) ↔ Clashing cs zs := by
+    constructor
+    · rintro ⟨_, ha, h1, h2, h3⟩
+      obtain ⟨z, hm, rfl⟩ := List.mem_map.1 ha
+      rw [List.filter_map, List.length_map] at h3
+      exact ⟨z, hm, h1, h2, h3⟩
+    · rintro ⟨z, hm, h1, h2, h3⟩
+      refine ⟨_, List.mem_map_of_mem hm, h1, h2, ?_⟩
+      rw [List.filter_map, List.length_map]
+      exact h3
+  have hall : (∀ a ∈ zs.map (Act.toLine t), ¬ Line.Clash cs (zs.map (Act.toLine t)) a) ↔ ¬ Clashing cs zs := by rw [← hclash]; simp
   have hrows : ((ts.zipIdx.filter (keeps (zs.map (Act.toLine t)))).map fun q => t.val q.1) ++
       ((zs.map (Act.toLine t)).filter fun a => (written cs a.2.1).isSome).map (·.2.2) = finalRows t ts.zipIdx zs := by
     unfold finalRows
@@ -277,7 +287,8 @@ omit ht in
 theorem ordered_acts {ts : List Asn} (h1 : Scan.Ev M x .empty t.scan (.ok ts)) {zs : List Act} (h2 : JoinOf M x t s on ts.zipIdx (zs.map (·.1)))
     (h3 : ∀ z ∈ zs, z.Is M x cs) : ∃ ts' ss hits, ∃ zs' : List Act, Scan.Ev M x .empty t.scan (.ok ts') ∧ ts'.length = ts.length ∧ Source M x s ss ∧
       Hits M x on ts'.zipIdx ss hits ∧ zs'.map (·.1) = joined t.scan.head s.head ts'.zipIdx ss hits ∧ (∀ z ∈ zs', z.Is M x cs) ∧
-      ((∀ z ∈ zs, z.Fits t) → ∀ z ∈ zs', z.Fits t) ∧ (Many zs ↔ Many zs') ∧ (Storable t zs ↔ Storable t zs') ∧
+      ((∀ z ∈ zs, z.Fits t) → ∀ z ∈ zs', z.Fits t) ∧ (Many zs ↔ Many zs') ∧
+      (Clashing cs zs ↔ Clashing cs zs') ∧ (Storable t zs ↔ Storable t zs') ∧
       (finalRows t ts.zipIdx zs).Perm (finalRows t ts'.zipIdx zs') := by
   obtain ⟨ts', ss, hits, f, hq, h14, h15, h16, h17, h18⟩ := h2.ordered
   obtain ⟨zs, h19, rfl⟩ := unmap h17
@@ -287,7 +298,7 @@ theorem ordered_acts {ts : List Asn} (h1 : Scan.Ev M x .empty t.scan (.ok ts)) {
     obtain ⟨a, h20, rfl⟩ := joined_label (h19 ▸ List.mem_map_of_mem hz) hi
     have := (List.mem_zipIdx h20).2.1; simpa using this
   refine ⟨ts', ss, hits, zs, scan_perm h1 h14, h14.length_eq, h15, h16, h19, fun z hz => h3 (z.relabel f) (List.mem_map_of_mem hz),
-    fun h z hz => h (z.relabel f) (List.mem_map_of_mem hz), many_relabel h18 hlab, ?_, ?_⟩
+    fun h z hz => h (z.relabel f) (List.mem_map_of_mem hz), many_relabel h18 hlab, clash_relabel h18 hlab, ?_, ?_⟩
   · change Storable t (zs.map (Act.relabel f)) ↔ _
     unfold Storable; rw [news_relabel]
   · change (finalRows t ts.zipIdx (zs.map (Act.relabel f))).Perm _
@@ -320,7 +331,7 @@ theorem storable_of {zs : List Act} {l m : List (List Value)} (h : writeAll t.ty
 /-- 意味: 書き込みを含めて、MERGE に許される結果。 -/
 theorem merge_put (hk : t.Settled M x) {rows : List (List Value)} : Dml.Put M x t (.merge s on cs) (.ok rows) ↔
     ∃ ts, ∃ zs : List Act, Scan.Ev M x .empty t.scan (.ok ts) ∧ Core.InInt64 ts.length ∧ JoinOf M x t s on ts.zipIdx (zs.map (·.1)) ∧ (∀ z ∈ zs, z.Is M x cs) ∧
-      (∀ z ∈ zs, z.Fits t) ∧ Storable t zs ∧ ¬ Many zs ∧ rows.Perm (finalRows t ts.zipIdx zs) := by
+      (∀ z ∈ zs, z.Fits t) ∧ Storable t zs ∧ ¬ Clashing cs zs ∧ rows.Perm (finalRows t ts.zipIdx zs) := by
   unfold Dml.Put
   rw [put_ok]
   constructor
@@ -331,7 +342,7 @@ theorem merge_put (hk : t.Settled M x) {rows : List (List Value)} : Dml.Put M x 
     cases (final_put hk h3 hs).symm.trans h12
     exact ⟨ts, zs, h3, h4, ⟨_, ss, hits, .refl _, h5, h6, h7⟩, h8, h10, hs, h9, h13⟩
   · rintro ⟨ts, zs, h3, h4, h5, h8, h10, hs, h9, h13⟩
-    obtain ⟨ts', ss, hits, zs', k1, k2, k3, k4, k5, k6, k7, k8, k9, k10⟩ := ordered_acts h3 h5 h8
+    obtain ⟨ts', ss, hits, zs', k1, k2, k3, k4, k5, k6, k7, _, k8, k9, k10⟩ := ordered_acts h3 h5 h8
     obtain ⟨res, h20, h21⟩ := perm_mapM.2 ⟨_, final_put hk k1 (k9.1 hs), h13.trans k10⟩
     exact ⟨res, (merge_ok ht).2 ⟨ts', ss, hits, zs', k1, by rw [k2]; exact h4, k3, k4, k5, k6, fun h => h9 (k8.2 h), k7 h10, h20⟩, h21⟩
 
@@ -364,17 +375,17 @@ theorem merge_put_err (hk : t.Settled M x) : (∃ e, Dml.Put M x t (.merge s on 
     · exact .inl (.inl h)
     · exact .inl (.inr ⟨ts, h1, .inl h⟩)
     · exact .inl (.inr ⟨ts, h1, .inr (.inl h)⟩)
-    · obtain ⟨ts', ss, hits, zs', k1, k2, k3, k4, k5, k6, k7, k8, k9, k10⟩ := ordered_acts h1 h2 h3
+    · obtain ⟨ts', ss, hits, zs', k1, k2, k3, k4, k5, k6, k7, k8, _, k9, k10⟩ := ordered_acts h1 h2 h3
       by_cases h7 : Core.InInt64 ts'.length
       · by_cases h8 : Many zs'
         · exact .inl (.inr ⟨ts', k1, .inr (.inr ⟨ss, hits, zs', k3, k4, k5, k6, h8⟩)⟩)
-        · refine .inr ⟨_, (merge_ok ht).2 ⟨ts', ss, hits, zs', k1, h7, k3, k4, k5, k6, h8, k7 h4, .refl _⟩, ?_⟩
+        · refine .inr ⟨_, (merge_ok ht).2 ⟨ts', ss, hits, zs', k1, h7, k3, k4, k5, k6, fun h => h8 (clash_many h), k7 h4, .refl _⟩, ?_⟩
           rw [k9] at h5
           cases h9 : writeAll t.types (((ts'.zipIdx.filter fun q => spared zs' q.2).map fun q => t.val q.1) ++ news zs') with
           | none => rfl
           | some m => exact absurd (storable_of h9) h5
       · exact .inl (.inr ⟨ts', k1, .inl h7⟩)
-    · obtain ⟨ts', ss, hits, zs', k1, k2, k3, k4, k5, k6, k7, k8, k9, k10⟩ := ordered_acts h1 h2 h3
+    · obtain ⟨ts', ss, hits, zs', k1, k2, k3, k4, k5, k6, k7, k8, _, k9, k10⟩ := ordered_acts h1 h2 h3
       exact .inl (.inr ⟨ts', k1, .inr (.inr ⟨ss, hits, zs', k3, k4, k5, k6, k8.1 h6⟩)⟩)
 
 end

@@ -108,6 +108,11 @@ theorem Fns.value_error (F : Fns) {f : BuiltinFn} {vs : List Value} {x : Err} (h
   · subst h; exact f.ok.knownError ‹_›
   · exact F.error _ _ _ h
 
+/-- 題名: 値を定めきっていない関数も、失敗しえない引数では、必ず値を返す -/
+theorem Fns.value_succeeds (F : Fns) {f : BuiltinFn} {ts : List SqlType} {u : SqlType} {vs : List Value} (hs : f.sig ts = some u)
+    (ht : Row.Typed vs ts) (h : f.entry.total = true ∨ f.entry.fails vs = false) : ∃ v, F.value f vs = .ok v :=
+  h.elim (F.value_allowed hs ht).value (F.value_allowed hs ht).succeeds
+
 instance {ε α : Type} [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α)
   | .ok a, .ok b => decidable_of_iff (a = b) (by simp)
   | .error a, .error b => decidable_of_iff (a = b) (by simp)

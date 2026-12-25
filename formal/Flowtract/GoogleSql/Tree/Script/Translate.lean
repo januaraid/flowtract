@@ -11,8 +11,10 @@ is proved about them is in `Tree.Script.Equiv`.
   the condition once per row and then every column.
 * MERGE has three nodes. `#old` numbers the rows of the table, `#acts` is the join with the source: for every row of it the
   number of the clause that applies and the new values. The last one takes the rows of the table that no clause changes, and the
-  rows the clauses write. A row of the join whose clause changes a row of the table that has a second row in the join has a scalar
-  subquery with two rows: the error of a target row with several source rows.
+  rows the clauses write. The error of a target row with several source rows is a scalar subquery with two rows. It is certain where
+  the row is written and a clause applies to a second row of the join (`severalActs`, in the branch of an IF that is taken), and
+  possible where a clause applies and the row has a second row in the join (`severalRows`, in a branch that is never taken: an engine
+  may evaluate a subquery there, `Expr.Ev.early`).
 * A value that does not fit its column makes a scalar subquery with two rows as well (`Scan.limited`).
 
 The queries use only forms whose meaning is fixed (IF, CASE, subqueries), and ROW_NUMBER, IS NULL, LENGTH and `>` (`Plain`).
@@ -197,12 +199,24 @@ def keptScan (k : MergeCols) (t : Target) (old acts : String) : Scan :=
       (caseE boolT (at_ k.other) [(out k.row, caseE boolT (at_ k.otherAct) [(num 0, no)] yes)] no)))])
     (ifE boolT (at_ k.flag) no yes)
 
-/-- 意味: 句が書く行。テーブルの行を変える句が、その行の複数の組の 1 つに当てはまれば、実行時エラー。 -/
+/-- 意味: いまの行に句が当てはまり、そのテーブルの行に結合の結果の行が複数あれば、実行時エラーになる式。 -/
+def severalRows (k : MergeCols) (acts : String) : Expr :=
+  .subquery intT "SCALAR" [(k.row, false), (k.act, false)] none
+    (.filter (hd [k.other]) (.table ⟨[k.other], false, []⟩ acts "" [0])
+      (caseE boolT (out k.act) [(num 0, no)] (caseE boolT (at_ k.other) [(out k.row, yes)] no)))
+
+/-- 意味: いまの行のテーブルの行に、句が当てはまる結合の結果の行が複数あれば、実行時エラーになる式。 -/
+def severalActs (k : MergeCols) (acts : String) : Expr :=
+  .subquery intT "SCALAR" [(k.row, false)] none
+    (.filter (hd [k.other]) (.table ⟨[k.other, k.otherAct], false, []⟩ acts "" [0, 1])
+      (caseE boolT (at_ k.other) [(out k.row, caseE boolT (at_ k.otherAct) [(num 0, no)] yes)] no))
+
+/-- 意味: 句が書く行。列 `guard` は、句が当てはまるテーブルの行に組が複数あるときの、起こりうるエラー。列 `clash` は、更新する行に、
+句が当てはまる組が複数あるときの、必ず起こるエラー。式 1 つにサブクエリは 1 つなので、列を分ける。 -/
 def writtenScan (k : MergeCols) (t : Target) (acts : String) (cs : List Clause) : Scan :=
-  .filter (hd k.vals) (Scan.plus (.table ⟨k.row :: k.act :: k.vals, false, []⟩ acts "" (List.range (t.cols.length + 2)))
-    [(new (k.next + 1) "guard" intT, .subquery intT "SCALAR" [(k.row, false), (k.act, false)] none
-      (.filter (hd [k.other]) (.table ⟨[k.other], false, []⟩ acts "" [0])
-        (caseE boolT (out k.act) [(num 0, no)] (caseE boolT (at_ k.other) [(out k.row, yes)] no))))])
+  .filter (hd k.vals) (Scan.plus (Scan.plus (.table ⟨k.row :: k.act :: k.vals, false, []⟩ acts "" (List.range (t.cols.length + 2)))
+    [(new (k.next + 1) "guard" intT, ifE intT no (severalRows k acts) (num 0))])
+    [(new (k.next + 2) "clash" intT, ifE intT (writesExpr k cs) (severalActs k acts) (num 0))])
     (writesExpr k cs)
 
 /-- 意味: MERGE の後の行を計算する走査。 -/

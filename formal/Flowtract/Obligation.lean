@@ -84,15 +84,16 @@ def AssumptionDef.holds (d : AssumptionDef) (db : Database) : Prop :=
 
 /-! ## Every premise of a goal in one form
 
-A goal has premises of four origins: the author's assumptions, the declared schemas of the input
-tables, the contracts of external calls, and what Flowtract generates about the execution
-environment. The first two speak about the input tables, the last two about the world of a run
+A goal has premises of five origins: the author's assumptions, the declared schemas of the input
+tables, the columns the SQL gives a table that keeps its content between the runs, the contracts of external calls, and what
+Flowtract generates about the execution environment. The first three speak about tables, the last two about the world of a run
 (`GoogleSql.Core.RunWorld`: the day of every node and the answers of external calls). `Premise` is the
 common form; only `AssumptionDef` is written by an author. -/
 
 /-- 意味: 前提の出どころ。
 * `author` — 要件の作成者が Lean で述べた前提。
 * `inputSchema` — 外部入力テーブルの、宣言されたスキーマ。
+* `stateSchema` — 内容を持ち越すテーブルが実行の前に在るときの、SQL から決まる列。誰も宣言しない。
 * `environment` — 実行環境の容量から Flowtract が生成する前提（行数が INT64 に収まることなど）。
 * `contract` — 外部の処理の契約。
 
@@ -100,6 +101,7 @@ common form; only `AssumptionDef` is written by an author. -/
 inductive PremiseOrigin where
   | author
   | inputSchema
+  | stateSchema
   | environment
   | contract
   deriving DecidableEq, Repr

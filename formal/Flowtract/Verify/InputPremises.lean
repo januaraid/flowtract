@@ -4,8 +4,8 @@ import Flowtract.Verify.Render
 # Flowtract.Verify.InputPremises — the schemas of the input tables among the outside premises
 
 The report of a verification names, for every declared external input table, the schema to
-confirm in the real environment; the columns whose mode REQUIRED the proof goals rely on are
-`Translate.requiredNames`.
+confirm in the real environment; the columns, and the fields inside their STRUCTs, whose mode
+REQUIRED the proof goals rely on are `Translate.requiredNames`.
 -/
 
 namespace Flowtract.Verify
@@ -22,6 +22,20 @@ theorem inputSchema_listed (i : Input) (r : Report) (t : Schema.Table)
     ∃ l, itemsJson i r .outsidePremises = .arr l ∧ premiseJson (.inputSchema t) ∈ l := by
   refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.premise (.inputSchema t)), ?_, rfl⟩⟩
   simp [reportItems, printedPremises, h]
+
+/-- 題名: テーブルを作り、外部の入力テーブルを持つ閉包の報告は、入力テーブルの行が 1 回の実行の間に変わらないことを、テーブルの名前とともに、外部で確認する前提として挙げる
+
+変数:
+* `i` — 検証の実行への入力。例: `raw.orders` から `mart.valid_orders` を作るパイプラインの検証
+* `r` — 検証の報告の内容。例: その検証の報告 -/
+theorem inputsUnchanged_listed (i : Input) (r : Report) (hb : buildsTables i.translation = true) (h : i.model.inputs.isEmpty = false) :
+    ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.inputsUnchanged (i.model.inputs.map (·.table))).toJson ∈ l := by
+  have hm : PrintedPremise.inputsUnchanged (i.model.inputs.map (·.table)) ∈ inputsUnchangedOf i := by
+    unfold inputsUnchangedOf
+    simp [hb, h]
+  refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.inputsUnchanged (i.model.inputs.map (·.table))), ?_, rfl⟩⟩
+  simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
+  exact ⟨_, .inl (.inl (.inl (.inl (.inl (.inr hm))))), rfl⟩
 
 /-- 題名: 検証の報告は、宣言されたどの契約も、Flowtract が加えたどの容量の前提も、読み飛ばした文が成功するという前提も、外部で確認する前提として、出どころとともに挙げる
 

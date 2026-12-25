@@ -448,7 +448,7 @@ result that reports errors, an artifact that names no tool version, a dbt manife
 run results of another format version than v12 / v6, dbt compile results of different
 dbt versions, another warehouse than BigQuery, an unknown target, a missing node or
 query, a dependency without a node or source, a cycle, dbt compile results that do not
-belong together or whose nodes or declared columns are in a different order, the same
+belong together or whose declared columns are in a different order, the same
 compile result given twice, a compile result in the wrong role (a full-refresh flag
 recorded in the creation or incremental result, or none recorded in the full-refresh
 result), a dbt compile made with `--empty`, by another command or with an argument that
@@ -491,7 +491,10 @@ Limits, all refused or reported, never guessed around:
   columns, schema-change handling, pre/post operations and hooks are outside the
   supported range. In dbt a `unique_key` written as a string is outside it as well
   (write it as a list): how NULL keys match then depends on a flag no artifact records.
-- **Unknown keys fail closed.** A key the reading rules do not know, or a feature key
+- **Unknown keys fail closed.** One exception: in the `config` and the column entries of a
+  dbt model, an artifact of the examined dbt version may have keys the project invented;
+  each is accepted with the warning `setting_premise`, which names the model and the key.
+  Otherwise a key the reading rules do not know, or a feature key
   with a value other than "not used", puts the node (or the artifact) outside the
   supported range. The rules are strict on purpose, so ordinary projects will meet this.
 - **dbt needs three compile results for an incremental model that may be fully
@@ -501,8 +504,8 @@ Limits, all refused or reported, never guessed around:
   "Required" is read per target (the implementer's judgement): without `--target` the
   artifact is still read with exit code 0 and each such model is listed with what it
   lacks, and such a model outside the closure of the target changes nothing; ordinary
-  tables and views are unaffected. `full_refresh: true` is outside the
-  supported range. Compiling needs a BigQuery client object even though no query is run;
+  tables and views are unaffected. A model with `full_refresh: true` is read as a table if its
+  strategy is none, `merge` or `insert_overwrite`, and is outside the supported range with another one. Compiling needs a BigQuery client object even though no query is run;
   `testdata/shop/README.md` shows how to compile without credentials against a local
   stand-in. `--empty` and unit-test SQL are not ways to obtain a rendering. Three compile
   results never cover every branch a Jinja template can take: only the given artifacts
@@ -622,9 +625,9 @@ that the real processing satisfies the contract is a premise to confirm outside.
 
 A table keeps the result of its query from the moment its node ran; a view keeps only
 the query, which is evaluated when something reads the view, so a failure of the view's
-query is a failure of its reader. A target is a table, or a view whose whole closure
-consists of views; a view over a table as the target is refused, and so are incremental
-tables and materialized views. An expression may fail on a row a filter drops: the
+query is a failure of its reader. A target is a table or a view. A view over tables of
+the project is taken as read after one run built them; that is a premise to confirm
+outside, stated in the answer. Materialized views are refused. An expression may fail on a row a filter drops: the
 engine may evaluate the expressions of a statement in another order, and the model
 permits that failure.
 

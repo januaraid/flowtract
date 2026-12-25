@@ -11,7 +11,9 @@ Left open on purpose, so nothing can be proved about it:
 
 * the last digits of a logarithm, a power, a sine, …, and of `ROUND(x, n)` and `TRUNC(x, n)` of a FLOAT64;
 * where the documentation and the source differ (`LN(-inf)`), where two rows of a table contradict each other
-  (`LOG(+inf, +inf)`), and the sign of a zero the table does not settle (`CSCH(-inf)`).
+  (`LOG(+inf, +inf)`), and the sign of a zero the table does not settle (`CSCH(-inf)`);
+* a result that differs, by more than the sign of a zero, for the arguments 0.0 and -0.0: `IEEE_DIVIDE` by a zero, `ATAN2` of two zeros. A
+  table never holds -0.0, and the rows of a table in the model can (`Core.Stored`), so a zero of the model may have the other sign in BigQuery.
 
 An error is always `.argument`, also where the documentation speaks of an overflow.
 -/
@@ -28,6 +30,8 @@ inductive NumberFact where
   | sqrt | cbrt | pow | exp | ln | log | log10
   | cos | cosh | acos | acosh | sin | sinh | asin | asinh | tan | tanh | atan | atanh | atan2
   | sec | sech | csc | csch | cot | coth
+  /-- `IEEE_DIVIDE(x, y)`; last, so that the numbers of the others stay (`Partly.code`). -/
+  | ieeeDivide
   deriving DecidableEq, Repr
 
 namespace NumberFact
@@ -154,12 +158,22 @@ def logAt (x y : F) : Option (Option F) :=
   else if isNeg y || !zero.lt x || x.isInf then none
   else some (some .nan)
 
-/-- 意味: `ATAN2(x, y)` の、分かっている結果。 -/
+/-- For two zeros the signs matter: `atan2` of C gives π for (0.0, -0.0). The documentation has a row for 0.0 and 0.0, with the
+result 0.0. It is not used: a 0.0 of the model may be a -0.0 in BigQuery (see the head of this file).
+
+意味: `ATAN2(x, y)` の、分かっている結果。2 つの 0 については、決まっていないものとする。 -/
 def atan2At (x y : F) : Option (Option F) :=
   if x.isNaN || y.isNaN then some (some .nan)
-  else if x == zero && y == zero then some (some zero)
   else if x.isFinite && zero.lt x && y == .inf then some (some zero)
   else none
+
+/-- By a zero, a number that is neither a zero nor NaN gives +inf or -inf by the sign of the zero. The sign is not used: a 0.0 of the model may
+be a -0.0 in BigQuery (see the head of this file). What is known is that the result is infinite (`holds`). Elsewhere the quotient is
+that of IEEE 754.
+
+意味: `IEEE_DIVIDE(x, y)` の、分かっている結果。0 でも NaN でもない数を 0 で割った結果は、決まっていないものとする。 -/
+def ieeeAt (x y : F) : Option (Option F) :=
+  if isZero y && !(x.isNaN || isZero x) then none else some (some (x / y))
 
 /-! ## What is known -/
 
@@ -199,34 +213,57 @@ def val : NumberFact → List Datum → Option (Option Datum)
   | .log, [.float x, .float y] => (logAt x y).map (·.map .float)
   | .pow, [.float x, .float y] => (powAt x y).map (·.map .float)
   | .atan2, [.float x, .float y] => (atan2At x y).map (·.map .float)
+  | .ieeeDivide, [.float x, .float y] => (ieeeAt x y).map (·.map .float)
   | f, [.float x] => (atFloat f x).map (·.map .float)
   | _, _ => none
 
 /-- `ATAN2` and `CBRT`: source; the others: "never fails", "doesn't fail", "never produces an error", "never overflows". -/
 def total : NumberFact → Bool
-  | .greatest | .least | .trunc | .cbrt | .cos | .sin | .tanh | .asinh | .atan | .atan2 | .sech => true
+  | .greatest | .least | .trunc | .cbrt | .cos | .sin | .tanh | .asinh | .atan | .atan2 | .sech | .ieeeDivide => true
   | _ => false
 
-/-- 意味: 結果が分かっていない引数のうち、失敗しうるもの。対数と平方根と逆関数は、文書が挙げる引数のほかでは失敗しない。`EXP` は、桁あふれしうる大きな引数でだけ失敗しうる。 -/
+/-- `POW` of NUMERIC and BIGNUMERIC, `o` being one: the power exists and is at most 1, or at most (10⁹)³.
+
+意味: `x` の `y` 乗があり、桁あふれしないことが、大きさだけから分かること。`o` は、その型での 1。 -/
+def powFits (o x y : Int) : Bool :=
+  decide ((0 ≤ x ∨ y % o = 0) ∧ ((o ≤ (x.natAbs : Int) ∧ y ≤ 0) ∨ ((x.natAbs : Int) ≤ o ∧ 0 ≤ y) ∨
+    ((x.natAbs : Int) ≤ 10 ^ 9 * o ∧ 0 ≤ y ∧ y ≤ 3 * o)))
+
+/-- 意味: 結果が分かっていない引数のうち、失敗しうるもの。対数と平方根と逆関数は、文書が挙げる引数のほかでは失敗しない。`ROUND`、`EXP`、`SINH`、`COSH`、`POW` は、
+桁あふれしうる大きな引数でだけ失敗しうる（`POW` は、文書が挙げる引数でも）。`CSCH` と `COTH` は、0 に近い引数でだけ失敗しうる。`ROUND` は、小数点以下の桁数が 0 以上なら失敗しない。 -/
 def fails : NumberFact → List Datum → Bool
+  -- the result is at most |x| + 1/2 for 0 ≤ n, and 0 or at most 2 |x| for n < 0
+  | .round, [.float x, .int n] => decide (n < 0) && !x.abs.le (.ofInt (10 ^ 100))
   | .sqrt, [x] => !notNegative x
   | .ln, [x] | .log, [x] | .log10, [x] => isLeZero x
   | .log, [.float x, .float y] => !(x.isFinite && y.isFinite && zero.lt x && zero.lt y && !y.beq one)
+  -- the errors of the documentation are known (`val`); a base near 1 can make a BIGNUMERIC too large
+  | .log, [.numeric _, .numeric _] => false
+  | .log, [.bignumeric _, .bignumeric y] => decide (bignumericOne < 2 * y ∧ y < 2 * bignumericOne)
+  | .pow, [.numeric x, .numeric y] => !powFits numericOne x y
+  | .pow, [.bignumeric x, .bignumeric y] => !powFits bignumericOne x y
+  | .pow, [.float x, .float y] => x.isFinite && y.isFinite &&
+      !(one.le x.abs && y.le zero || x.abs.le one && zero.le y || x.abs.le (.ofInt (10 ^ 15)) && zero.le y && y.le (.ofInt 20))
   -- e^66 < 10^29, e^88 < 2^255 / 10^38, e^700 < 2^1023
   | .exp, [.numeric x] => decide (66 * numericOne < x)
   | .exp, [.bignumeric x] => decide (88 * bignumericOne < x)
   | .exp, [.float x] => !x.le (.ofInt 700)
+  | .sinh, [.float x] => !x.abs.le (.ofInt 700)
+  | .cosh, [.float x] => !x.abs.le (.ofInt 700)
+  -- at most 1 / |x| and 1 + 1 / |x|
+  | .csch, [.float x] | .coth, [.float x] => x.isFinite && !(Float.Model.ofScientific 1 (-100)).le x.abs
   | .acos, [.float x] | .asin, [.float x] => !x.abs.le one
   | .atanh, [.float x] => !x.abs.lt one
   | .acosh, [.float x] => !one.le x
   | _, _ => true
 
-/-- 意味: 結果が分かっていない引数で、値について言えること。`GREATEST` は引数の 1 つ。平方根、指数関数、`ACOS`、`COSH`、`ACOSH`、`SECH` は負にならない（NaN はありうる）。負でない数の累乗も同じ。 -/
+/-- 意味: 結果が分かっていない引数で、値について言えること。`GREATEST` は引数の 1 つ。平方根、指数関数、`ACOS`、`COSH`、`ACOSH`、`SECH` は負にならない（NaN はありうる）。負でない数の累乗も同じ。`IEEE_DIVIDE` は無限大（符号は決まっていない）。 -/
 def holds : NumberFact → List Datum → Datum → Bool
   | .greatest, ds, d => extremeFact isGreater ds d
   | .least, ds, d => extremeFact isLess ds d
   | .sqrt, _, d | .exp, _, d | .acos, _, d | .cosh, _, d | .acosh, _, d | .sech, _, d => notNegative d
   | .pow, x :: _, d => !notNegative x || notNegative d
+  | .ieeeDivide, _, .float z => z.isInf
   | _, _, _ => true
 
 /-! ## Types -/
@@ -243,8 +280,8 @@ def sig : NumberFact → List SqlType → Option SqlType
   | .round, [t, n] | .trunc, [t, n] => if n = .int64 ∧ t ∈ rounded then some t else none
   | .roundMode _, [t, n] => if n = .int64 ∧ (t = .numeric ∨ t = .bignumeric) then some t else none
   | .log, [t, n] | .pow, [t, n] => if n = t ∧ t ∈ rounded then some t else none
-  | .atan2, [t, n] => if n = t ∧ t = .float64 then some t else none
-  | .atan2, _ | .pow, _ | .greatest, _ | .least, _ | .round, _ | .roundMode _, _ | .trunc, _ | .sqrt, _ | .exp, _ | .ln, _ | .log, _ | .log10, _ => none
+  | .atan2, [t, n] | .ieeeDivide, [t, n] => if n = t ∧ t = .float64 then some t else none
+  | .atan2, _ | .ieeeDivide, _ | .pow, _ | .greatest, _ | .least, _ | .round, _ | .roundMode _, _ | .trunc, _ | .sqrt, _ | .exp, _ | .ln, _ | .log, _ | .log10, _ => none
   | _, [t] => if t = .float64 then some t else none
   | _, _ => none
 
@@ -257,7 +294,7 @@ def forms : NumberFact → List (List SqlType)
   | .sqrt | .exp | .ln | .log10 => rounded.map (fun t => [t])
   | .log => rounded.map (fun t => [t]) ++ rounded.map (fun t => [t, t])
   | .pow => rounded.map (fun t => [t, t])
-  | .atan2 => [[.float64, .float64]]
+  | .atan2 | .ieeeDivide => [[.float64, .float64]]
   | _ => [[.float64]]
 
 def text : NumberFact → String
@@ -266,7 +303,7 @@ def text : NumberFact → String
   | .exp => "EXP" | .ln => "LN" | .log => "LOG" | .log10 => "LOG10" | .cos => "COS" | .cosh => "COSH" | .acos => "ACOS"
   | .acosh => "ACOSH" | .sin => "SIN" | .sinh => "SINH" | .asin => "ASIN" | .asinh => "ASINH" | .tan => "TAN" | .tanh => "TANH"
   | .atan => "ATAN" | .atanh => "ATANH" | .atan2 => "ATAN2" | .sec => "SEC" | .sech => "SECH" | .csc => "CSC" | .csch => "CSCH"
-  | .cot => "COT" | .coth => "COTH"
+  | .cot => "COT" | .coth => "COTH" | .ieeeDivide => "IEEE_DIVIDE"
 
 def headType : List Datum → SqlType
   | d :: _ => d.scalarType
@@ -284,6 +321,7 @@ def spec (f : NumberFact) : Spec where
   sample ds := match f with
     | .greatest => bestOf isGreater ds
     | .least => bestOf isLess ds
+    | .ieeeDivide => .float .inf
     | _ => (headType ds).someValue
 
 /-! ## Proofs -/
@@ -443,7 +481,7 @@ theorem val_total {f : NumberFact} {ts : List SqlType} {u : SqlType} {ds : List 
     split at h <;> first | contradiction | (cases h; done) | skip
     all_goals
       have := map_float_none h
-      simp only [atFloat, atan2At] at this
+      simp only [atFloat, atan2At, ieeeAt] at this
       (repeat' split at this) <;> cases this
 
 theorem someValue_notNegative (t : SqlType) : notNegative t.someValue = true := by cases t <;> first | rfl | decide
@@ -487,6 +525,19 @@ theorem spec_ok (f : NumberFact) : f.spec.Ok where
       simp only [spec]
       simp only [holds, extremeFact, beq_self_eq_true, Bool.true_or, Bool.and_true, List.contains_eq_mem, decide_eq_true_eq]
       exact bestOf_mem nofun
+    case ieeeDivide =>
+      have hu' : u = .float64 := by
+        have hs' : NumberFact.sig .ieeeDivide ts = some u := hs
+        match ts, hs' with
+        | [t, n], hs' =>
+          simp only [sig, Option.ite_none_right_eq_some, Option.some.injEq] at hs'
+          obtain ⟨⟨-, h1⟩, h2⟩ := hs'
+          exact h2.symm.trans h1
+        | [], hs' | [_], hs' | _ :: _ :: _ :: _, hs' => cases hs'
+      subst hu'
+      refine ⟨by simp only [spec, Datum.HasType], ?_⟩
+      show Float.Model.isInf .inf = true
+      decide +kernel
     all_goals
       simp only [spec]
       rw [hu]
@@ -506,9 +557,10 @@ instance : Partly NumberFact where
       | .greatest => "greatest" | .least => "least" | .round => "round" | .roundMode _ => "roundMode" | .trunc => "trunc" | .sqrt => "sqrt" | .cbrt => "cbrt"
       | .pow => "pow" | .exp => "exp" | .ln => "ln" | .log => "log" | .log10 => "log10" | .cos => "cos" | .cosh => "cosh" | .acos => "acos"
       | .acosh => "acosh" | .sin => "sin" | .sinh => "sinh" | .asin => "asin" | .asinh => "asinh" | .tan => "tan" | .tanh => "tanh" | .atan => "atan"
-      | .atanh => "atanh" | .atan2 => "atan2" | .sec => "sec" | .sech => "sech" | .csc => "csc" | .csch => "csch" | .cot => "cot" | .coth => "coth") []
+      | .atanh => "atanh" | .atan2 => "atan2" | .sec => "sec" | .sech => "sech" | .csc => "csc" | .csch => "csch" | .cot => "cot" | .coth => "coth"
+      | .ieeeDivide => "ieeeDivide") []
   all := [.greatest, .least, .round, .roundMode true, .roundMode false, .trunc, .sqrt, .cbrt, .pow, .exp, .ln, .log, .log10, .cos, .cosh, .acos, .acosh,
-    .sin, .sinh, .asin, .asinh, .tan, .tanh, .atan, .atanh, .atan2, .sec, .sech, .csc, .csch, .cot, .coth]
+    .sin, .sinh, .asin, .asinh, .tan, .tanh, .atan, .atanh, .atan2, .sec, .sech, .csc, .csch, .cot, .coth, .ieeeDivide]
   code_inj {f g} h := by
     cases f <;> cases g <;> first | rfl | (revert h; decide) | (rename_i a b; cases a <;> cases b <;> first | rfl | (revert h; decide)) |
       (rename_i a; cases a <;> (revert h; decide))
@@ -544,8 +596,20 @@ example : val .pow [fl 1, .float .nan] = some (some (fl 1)) ∧ val .pow [.float
 example : val .log [.float .inf, fl 5 1] = some (some (.float (-.inf))) ∧ val .log [.float .inf, fl 2] = some (some (.float .inf)) ∧
     val .log [.float (-.inf), fl 2] = some (some (.float .nan)) ∧ val .log [fl 2, .float .inf] = some (some (.float .nan)) ∧
     val .log [fl 2, fl 1] = some none ∧ val .log [fl 100, fl 10] = none := by decide
+-- arguments whose value is open, and whether the function may fail there
+example : fails .round [fl 2675 3, .int 2] = false ∧ fails .round [fl 1237 1, .int (-1)] = false ∧ fails .pow [fl 10, fl 2] = false ∧
+    fails .pow [fl 10, fl 400] = true ∧ fails .pow [num 2, num (-1)] = false ∧ fails .pow [num 10, num 29] = true ∧
+    fails .pow [num (-2), num 5 1] = true ∧ fails .pow [num 0, num (-1)] = true ∧ fails .log [num 100, num 10] = false ∧
+    fails .csch [.float (-.inf)] = false ∧ fails .csch [fl (-1)] = false ∧ fails .coth [fl 5 1] = false ∧ fails .csch [fl 0] = true := by decide +kernel
 example : val .tanh [.float (-.inf)] = some (some (fl (-1))) ∧ val .acos [fl 2] = some none ∧ val .acos [.float .inf] = some (some (.float .nan)) ∧
     val .acosh [fl 5 1] = some none ∧ val .cot [fl 0] = some none ∧ val .sin [.float .inf] = some (some (.float .nan)) := by decide
+example : val .atan2 [fl 0, fl 0] = none ∧ val .atan2 [fl 0, .float (-Float.Model.ofInt 0)] = none ∧
+    val .atan2 [fl 1, .float .inf] = some (some (fl 0)) := by decide +kernel
+-- by a zero of either sign: open, but infinite; every other quotient is known
+example : val .ieeeDivide [fl 1, fl 0] = none ∧ val .ieeeDivide [fl 1, .float (-Float.Model.ofInt 0)] = none ∧
+    val .ieeeDivide [.float .inf, fl 0] = none ∧ val .ieeeDivide [fl 0, fl 0] = some (some (.float .nan)) ∧
+    val .ieeeDivide [.float .nan, fl 0] = some (some (.float .nan)) ∧ val .ieeeDivide [fl 6, fl 2] = some (some (fl 3)) ∧
+    holds .ieeeDivide [fl 1, fl 0] (.float (-.inf)) = true ∧ holds .ieeeDivide [fl 1, fl 0] (fl 1) = false := by decide +kernel
 
 end Examples
 

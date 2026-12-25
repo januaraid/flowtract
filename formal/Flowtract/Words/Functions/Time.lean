@@ -79,12 +79,17 @@ reading_phrase fnRangeStart (r : RangeOf) : "{r}の始まり（RANGE_START）" :
 reading_phrase fnRangeStop (r : RangeOf) : "{r}の終わり（RANGE_END）" := RangeFn.stop r
 reading_phrase fnRangeSplit (r : RangeOf) : "{r}の範囲の、幅ごとの分割（GENERATE_RANGE_ARRAY）" := RangeFn.split r
 
+reading_phrase fnIsZone (z : String) : "{z}が、タイムゾーンを表すことの確かな文字列かどうか" := isZone z
+reading_phrase fnInner (t : Int) : "時刻{t}が、扱える範囲の端から離れているかどうか"
+  note "範囲の始まりから 400 日以上後で、終わりから 1 日以上前。どのタイムゾーンでの日付、時刻、切り捨ての結果も範囲を出ない。" := inner t
 reading_noun fnFactDateAt : "タイムゾーンでの日付（DATE）" := TimeFact.dateAt
 reading_noun fnFactDatetimeAt : "タイムゾーンでの日付と時刻、日付と時刻の組み合わせ（DATETIME）" := TimeFact.datetimeAt
 reading_noun fnFactTimeAt : "タイムゾーンでの時刻（TIME）" := TimeFact.timeAt
 reading_noun fnFactTextAt : "タイムゾーンでの文字列（STRING）" := TimeFact.textAt
 reading_noun fnFactTimestampAt : "タイムゾーンを指定した時点への変換（TIMESTAMP）" := TimeFact.timestampAt
 reading_noun fnFactToTimestamp : "文字列や日付から時点への変換（TIMESTAMP）" := TimeFact.toTimestamp
+reading_phrase fnListed (f : List Char) : "書式{f}が、要素の表にある書き方（%J を除く）だけでできているかどうか" := listedFormat f
+reading_phrase fnSteady (f : String) : "書式{f}で書くことが、失敗しないと分かっているかどうか" := steady f
 reading_noun fnFactFormatDate : "書式での文字列（FORMAT_DATE）" := TimeFact.formatDate
 reading_noun fnFactFormatDatetime : "書式での文字列（FORMAT_DATETIME、FORMAT_TIMESTAMP）" := TimeFact.formatDatetime
 reading_noun fnFactFormatTime : "書式での文字列（FORMAT_TIME）" := TimeFact.formatTime
@@ -94,6 +99,6 @@ reading_noun fnFactParseTime : "書式での時刻の読み取り（PARSE_TIME�
 reading_noun fnFactParseTimestamp : "書式での時点の読み取り（PARSE_TIMESTAMP）" := TimeFact.parseTimestamp
 reading_phrase fnFactExtractAt (p : TimePart) : "タイムゾーンでの{p}の取り出し（EXTRACT … AT TIME ZONE）" := TimeFact.extractAt p
 reading_phrase fnFactTruncAt (p : TimePart) : "タイムゾーンでの{p}の単位での切り捨て（TIMESTAMP_TRUNC）" := TimeFact.truncAt p
-reading_phrase fnFactMonths (p : TimePart) : "暦の{p}おきの日付の配列（GENERATE_DATE_ARRAY）" := TimeFact.months p
+
 
 end Flowtract.Words

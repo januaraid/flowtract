@@ -20,7 +20,7 @@ one by hand, and nothing of it is taken from elsewhere.
   table function. The analyzer repeats the number in its answer; name and number together say which contract is meant.
 * `externs` — the same list as the conversion uses it.
 
-A declared function never has the name of a function of GoogleSQL (`externs_not_builtin`), a number
+No contract is taken for a function of GoogleSQL that has a meaning in Flowtract (`externs_not_builtin`), a number
 stands for one registration (`context_unique`), and a contract that is found for a call is one of
 the function whose registration the answer names (`extern_registered`).
 

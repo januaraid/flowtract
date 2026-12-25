@@ -266,7 +266,14 @@ reading_phrase vwLevelDepth (l : Level) : "段{l}までに開く行の深さの�
 reading_phrase vwCxView (c : Ctx) (k : String) (v : Node) (x r : Adapter.Json) (i : Nat) : "{c}で作った、反例{x}の表示（名前：{k}、違反した条件の文：{v}、検証結果：{r}、位置：{i}）" := c.cxView k v x r i
 reading_phrase vwCauseView (x : Adapter.Json) (e : Bool) : "反例の内容{x}の、確認されたことの部分（早い評価に頼るか：{e}）" := causeView x e
 reading_phrase vwAssumedFailure (x : Adapter.Json) : "原因{x}が、仮定した外部の処理の失敗であることの印" := assumedFailure x
-reading_phrase vwAssumesRun (x : Adapter.Json) : "反例の内容{x}が、外部の処理の答えか実行日を仮定していることの印" := assumesRun x
+reading_phrase vwAssumesRun (x : Adapter.Json) : "反例の内容{x}が、外部の処理の答え、実行日、時刻、関数の値のどれかを仮定していることの印" := assumesRun x
+reading_phrase vwCaseTables (x : Adapter.Json) : "反例の内容{x}の、実行をまたいで内容を保つテーブルの記録の並び" := caseTables x
+reading_phrase vwIsBefore (x t : Adapter.Json) : "反例の内容{x}で、テーブル{t}の行が実行の前の内容であることの印" := isBefore x t
+reading_phrase vwCaseWord (s : Adapter.Json) : "場合の記録{s}について、作成、更新、全件更新のどれかを述べる文" := caseWord s
+reading_phrase vwCaseView (x : Adapter.Json) : "反例の内容{x}の、実行の種類と、仮定した時刻と関数の値の部分" := caseView x
+reading_phrase vwChangeView (r x : Adapter.Json) : "検証結果{r}の反例の出力{x}の、この実行で変わった行の部分" := changeView r x
+reading_names Flowtract.Viewer.case_said : v => "条件の文", sr => "検証結果", x => "反例のデータ", s => "場合の記録", k => "塊の名前"
+reading_names Flowtract.Viewer.before_said : v => "条件の文", sr => "検証結果", x => "反例のデータ", t => "テーブルのデータ", k => "塊の名前"
 reading_phrase vwCorresponds (x : Adapter.Json) : "検証対象の状況の記録{x}が、現在の対象と一致する結果のものであることの印" := corresponds x
 reading_phrase vwRecStatus (P : Project) : "{P}の、一致しない結果の要件ごとの記録の表" := P.recStatus
 reading_phrase vwKeyOf (x : Adapter.Json) : "要件のデータ{x}の索引名" := keyOf x

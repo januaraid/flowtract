@@ -29,7 +29,7 @@ def notes : List String :=
       " — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says what is known about it; " ++ Class.defectiveInput.name ++
       " — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; " ++ Class.undetermined.name ++
       " — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.",
-    "\"" ++ Class.inRange.name ++ "\" is not \"unconditional\": what a proof for the table will rest on is listed with the table (in the lines below it; restsOn in the JSON form): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, and the nodes in which a condition does not protect a subquery or an external call. " ++ Mark.text .unprotected,
+    "\"" ++ Class.inRange.name ++ "\" is not \"unconditional\": what a proof for the table will rest on is listed with the table (in the lines below it; restsOn in the JSON form): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, the nodes in which a condition does not protect a subquery or an external call, and, for a logical view over tables, that it is read after they were built. " ++ Mark.text .unprotected,
     "In the list of the nodes, \"no obstacle of its own\" speaks of the node alone; what its closure makes of it stands beside it. In the JSON form the classes under nodes are those of the node alone, and those of the table with its closure are under tables.",
     "The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where an analysed statement could not be examined as a whole, that is an obstacle of its own (" ++
       Matter.name .notExamined ++ ") and the table counts as " ++ Class.undetermined.name ++ " too. Where a statement was not analysed (basis syntaxOnly), " ++
@@ -82,7 +82,7 @@ def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
   [("statements", strs (marks.map Mark.name)), ("externalContracts", strs (r.contracts.map calleeText)),
     ("generatedPremises", .arr (r.premises.map fun p =>
       .obj [("kind", .str (Translate.sizeName p.1)), ("nodes", strs p.2)])),
-    ("notProtectedByCondition", strs r.unprotected)]
+    ("notProtectedByCondition", strs r.unprotected), ("readAfterItsTablesWereBuilt", .bool r.laterRead)]
 
 def targetJson (t : TargetReport) : Json :=
   .obj [("name", .str t.name), ("kind", .str t.sort.name), ("final", .bool t.final),
@@ -92,11 +92,16 @@ def targetJson (t : TargetReport) : Json :=
       .obj [("node", .str n), ("features", strs
         (((t.below.filter (·.1 == n)).map (·.2.feature.name)).eraseDups))]))]
 
-/-- 意味: 入力テーブルのスキーマの出所。 -/
-def schemaState {sha : ByteArray → String} (b : Base sha) (s : String) : String :=
+/-- 意味: 入力テーブルのスキーマの出所。`contract` は、テーブルではなく、契約が名前を挙げるモデルかルーチンで、スキーマが要らないもの。 -/
+def schemaState {sha : ByteArray → String} (b : Base sha) (contracted : List String) (s : String) : String :=
   if b.schemaUse.declared.contains s then "declared"
   else if b.schemaUse.metadata.contains s then "metadata"
+  else if contracted.contains s then "contract"
   else "missing"
+
+/-- 意味: メタデータから列を得たテーブルのうち、文字の照合順序がメタデータからは分からないもの。照合順序は無いものとして診断する。 -/
+def collationUnknown {sha : ByteArray → String} (b : Base sha) : List String :=
+  b.schemaUse.metadata.filter b.schemaUse.collationUnknown.contains
 
 /-- 意味: 欠陥のあるノードがある成果物についての注意。無ければ空。 -/
 def defectsNote {sha : ByteArray → String} (b : Base sha) : List String :=
@@ -118,6 +123,7 @@ def wantedJson (x : Wanted × List String) : Json :=
 def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
   let x := b.reading
   let read := readTables r
+  let contracted := contractedInputs b r
   .obj [("schema", .str format), ("message", .str deliveredMessage), ("verification", .str Adapter.verificationState),
     ("framework", .str (frameworkName x.extraction.framework)),
     ("producer", .obj [("name", .str x.extraction.producer.1), ("version", .str x.extraction.producer.2),
@@ -128,7 +134,8 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
     ("missingSchemas", strs (withoutSchema b r)),
     ("metadataQuery", match metadataQuery (withoutSchema b r) with | [] => .null | q => .str ("\n".intercalate q)),
     ("externalInputs", .arr ((externalInputs b).map fun s =>
-      .obj [("table", .str s), ("schemaFrom", .str (schemaState b s)), ("read", .bool (read.contains s))])),
+      .obj [("table", .str s), ("schemaFrom", .str (schemaState b contracted s)), ("read", .bool (read.contains s))])),
+    ("collationUnknown", strs (collationUnknown b)),
     ("metadataNotUsed", .obj [("unrelatedTables", nat b.schemaUse.unrelated),
       ("refused", .arr (b.schemaUse.refused.map fun p => .obj [("table", .str p.1), ("reason", .str p.2)]))]),
     ("tables", .arr (r.targets.map targetJson)),
@@ -155,6 +162,7 @@ def restsText (t : TargetReport) : List String :=
     | some r, .contract => " (" ++ toString r.contracts.length ++ "): " ++ oneLine (", ".intercalate (r.contracts.map calleeText))
     | some r, .size k => ": " ++ oneLine (", ".intercalate ((r.premises.filter (·.1 == k)).flatMap (·.2)))
     | some r, .unprotected => ": " ++ oneLine (", ".intercalate r.unprotected)
+    | some _, .laterRead => ""
     | none, _ => "")
 
 /-- 意味: 対象の行に書く区分。何かに頼る「範囲内」は、無条件ではないと、同じ行で述べる。`place` は、頼るものを書いた場所。 -/
@@ -246,7 +254,7 @@ def headLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List St
   [deliveredMessage, "",
     "Read: " ++ frameworkName b.reading.extraction.framework ++ " " ++ oneLine b.reading.extraction.producer.2 ++ ", " ++
       ", ".intercalate (s.nodes.map fun p => countText p.2 p.1.name) ++ "; " ++
-      countText (externalInputs b).length "external input table(s)" ++ ", " ++ countText (withoutSchema b r).length "without a schema that the conversion needs"] ++
+      countText (inputTables b r).length "external input table(s)" ++ ", " ++ countText (withoutSchema b r).length "without a schema that the conversion needs"] ++
   (defectsNote b).map ("Note: " ++ ·) ++ overviewLines b r ++
   ["", "WHAT TO DO NEXT (in the order in which one step can depend on another, not by importance)"] ++
   (nextSteps b r).flatMap nextLines ++
@@ -265,6 +273,10 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
     ["", "What these final tables rest on:"] ++ s.marks.map fun x => "  " ++ x.1.name ++ " — " ++ countText x.2 "final table(s). " ++ x.1.text) ++
   (if b.schemaUse.refused.isEmpty then [] else
     ["", "Metadata that was not used:"] ++ b.schemaUse.refused.map fun p => "  " ++ oneLine (p.1 ++ ": " ++ p.2)) ++
+  (match collationUnknown b with
+    | [] => []
+    | ts => ["", "The metadata do not say the collation of every STRING in these tables: the member collation_name is missing, or the STRING stands inside a STRUCT, of which that member says nothing (bq show does). They were taken as having none; translate and verify refuse to read a table with a collated column:"] ++
+      ts.map fun x => "  " ++ oneLine x) ++
   (if blocking.isEmpty then [] else
     ["", "What stands in the way (feature — class — nodes, final tables):"] ++
       blocking.flatMap fun c =>
@@ -275,7 +287,7 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
   (match wantedOf r with
     | [] => []
     | ws => ["", "Possible if an external contract is given (the call as far as it is known; --format json says what is not known):"] ++ ws.map wantedLine) ++
-  ["", "Used by the queries (feature — nodes):"] ++
+  ["", "Used by the SQL (feature — nodes):"] ++
   used.map (fun c => "  " ++ featureText c.feature ++ " — " ++ toString c.using_ ++
     (if c.syntaxOnly = 0 then "" else " (" ++ toString c.syntaxOnly ++ " from the words of the SQL only)") ++
     (if c.underContract = 0 then "" else " (" ++ toString c.underContract ++ " under an external contract)")) ++

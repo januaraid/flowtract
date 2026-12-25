@@ -42,7 +42,7 @@ Run directly, without an obligation:
   `Adapter.outsidePremises`),
   `Adapter.problems`, `Adapter.dependencyOrder`, `Adapter.resolveTarget`,
   `Adapter.targetClosure`, `Cli.exitCode`, and the canonical text of a node's definition
-  `Adapter.Definition.canonical`. The shell hands over the content of the files and
+  `Adapter.Definition.canonical` with the name of the node (`Adapter.RawNode.identityText`). The shell hands over the content of the files and
   prints the answer; it selects no field and decides nothing, so there is no obligation
   of agreement for it. What the shell and the executable do around the definitions is a
   trust boundary (`TrustBoundary`);

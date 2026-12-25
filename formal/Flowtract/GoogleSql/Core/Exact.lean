@@ -1,5 +1,5 @@
 import Flowtract.GoogleSql.Core.Order
-import Flowtract.GoogleSql.Core.Several
+import Flowtract.GoogleSql.Core.Operands
 
 /-!
 # Flowtract.GoogleSql.Core.Exact — pipelines whose result is fixed, and pipelines that cannot fail
@@ -9,6 +9,8 @@ Two properties hold for part of the SQL only, and for that part they are compute
 * `Closure.fixed` — **the result is fixed**: no operator of the plan lets the engine choose (no LIMIT, no window function, no
   external call, no ANY_VALUE, MIN, MAX or array of a group). Then two runs without a possible error give the same rows, up
   to their order (`Closure.fixed_run`);
+* `Rel.uses` — **what a plan calls**: if no expression calls a function whose value two environments give differently, the run in the one
+  is the run in the other (`Closure.run_uses`);
 * `Closure.total` — **no run can fail**: every expression is computed for all values of its types, no size is measured, and no
   array is written. Then, on inputs of the declared types, no error is possible (`Closure.total_run`).
 
@@ -166,6 +168,112 @@ theorem Rel.total_risks {D : Decls} : ∀ (q : Rel), q.total = true → ∀ (ch 
 
 end
 
+/-! ### Plans that do not look at the environment -/
+
+/-- 意味: 計画の中のどこかの式が、`p` の成り立つ関数を呼び出していること。サブクエリの中も含む。 -/
+def Rel.uses (p : Fn → Bool) : Rel → Bool
+  | .scan _ | .values .. => false
+  | .filter e q | .unnest e _ q => e.uses p || q.uses p
+  | .project es q => Expr.usesAny p es || q.uses p
+  | .join _ _ _ on l r => on.uses p || (l.uses p || r.uses p)
+  | .agg keys aggs q => Expr.usesAny p keys || (aggs.any (fun a => Expr.usesAny p a.args) || q.uses p)
+  | .window part order _ args q => Expr.usesAny p part || (Expr.usesAny p (order.map (·.1)) || (Expr.usesAny p args || q.uses p))
+  | .union l r => l.uses p || r.uses p
+  | .distinct q | .rowwise _ _ _ _ q | .table _ _ q => q.uses p
+  | .limit order _ q => Expr.usesAny p (order.map (·.1)) || q.uses p
+  | .apply _ _ sub q => sub.uses p || q.uses p
+  | .call _ _ args q => Expr.usesAny p args || q.uses p
+
+section
+variable {p : Fn → Bool} {env env' : Env}
+
+theorem exprsOf_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env') (o : Cells) :
+    ∀ es : List Expr, Expr.usesAny p es = false → exprsOf env o es = exprsOf env' o es
+  | [], _ => rfl
+  | e :: es, h => by
+    simp only [Expr.usesAny, Bool.or_eq_false_iff] at h
+    have h1 : (fun c => e.eval env o c) = fun c => e.eval env' o c := funext fun c => Expr.eval_uses H o c e h.1
+    change (fun c => e.eval env o c) :: exprsOf env o es = (fun c => e.eval env' o c) :: exprsOf env' o es
+    rw [h1, exprsOf_uses H o es h.2]
+
+/-- **A plan depends on the environment through the functions it calls only.** -/
+theorem Rel.den_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env')
+    (x : Site → Callee → Args → Except Err Table) (db : Database) (q : Rel) : q.uses p = false →
+    ∀ (ch : Choice) (s : Site) (o : Cells), q.den ⟨env, x⟩ db ch s o = q.den ⟨env', x⟩ db ch s o := by
+  have one : ∀ {e : Expr}, e.uses p = false → ∀ o : Cells, e.eval env o = e.eval env' o :=
+    fun {e} h o => funext fun c => Expr.eval_uses H o c e h
+  induction q with
+  | scan n => exact fun _ _ _ _ => rfl
+  | values ts rows => exact fun _ _ _ _ => rfl
+  | filter e q ih =>
+    intro h ch s o
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.den, one h.1, ih h.2]
+  | unnest e b q ih =>
+    intro h ch s o
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.den, one h.1, ih h.2]
+  | project es q ih =>
+    intro h ch s o
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.den, exprsOf_uses H o es h.1, ih h.2]
+  | join k wl wr on l r ihl ihr =>
+    intro h ch s o
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.den, one h.1, ihl h.2.1, ihr h.2.2]
+  | agg keys aggs q ih =>
+    intro h ch s o
+    simp only [Rel.uses, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h
+    have ha : aggSpec ⟨env, x⟩ aggs ch s o = aggSpec ⟨env', x⟩ aggs ch s o := by
+      unfold aggSpec
+      refine List.map_congr_left fun a ha => ?_
+      refine Prod.ext (exprsOf_uses H o _ (h.2.1 _ (List.fst_mem_of_mem_zipIdx ha))) ?_
+      exact funext fun i => funext fun rows => AggFn.run_same (w := ⟨env', x⟩) (w' := ⟨env, x⟩) rfl
+    simp only [Rel.den, exprsOf_uses H o keys h.1, ha, ih h.2.2]
+  | window part order f args q ih =>
+    intro h ch s o
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    have hf : winRun ⟨env, x⟩ f ch s = winRun ⟨env', x⟩ f ch s := by
+      funext j rows i
+      unfold winRun
+      cases f with
+      | whole a => exact AggFn.run_same (w := ⟨env', x⟩) (w' := ⟨env, x⟩) rfl
+      | frame a _ _ _ => exact AggFn.run_same (w := ⟨env', x⟩) (w' := ⟨env, x⟩) rfl
+      | _ => rfl
+    simp only [Rel.den, exprsOf_uses H o part h.1, exprsOf_uses H o _ h.2.1, exprsOf_uses H o args h.2.2.1, hf, ih h.2.2.2]
+  | union l r ihl ihr =>
+    intro h ch s o
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.den, ihl h.1, ihr h.2]
+  | distinct q ih => intro h ch s o; simp only [Rel.den, ih h]
+  | limit order n q ih =>
+    intro h ch s o
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.den, exprsOf_uses H o _ h.1, ih h.2]
+  | apply k n sub q ihs ih =>
+    intro h ch s o
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.den, ihs h.1, ih h.2]
+  | call f consts args q ih =>
+    intro h ch s o
+    simp only [Rel.uses, Bool.or_eq_false_iff] at h
+    simp only [Rel.den, exprsOf_uses H o args h.1, ih h.2]
+    rfl
+  | rowwise f consts is n q ih => intro h ch s o; simp only [Rel.den, ih h]; rfl
+  | table f consts q ih => intro h ch s o; simp only [Rel.den, ih h]; rfl
+
+theorem Rel.answer_uses {E E' : RunWorld} (H : ∀ (n : String) (f : Fn), p f = false → f.app (E.env n) = f.app (E'.env n))
+    (hx : E.ext = E'.ext) {q : Rel} (h : (q.push []).uses p = false) (cols : List SqlType) (n : String) (db : Database) (ch : Choice) (node : String) :
+    q.answer cols (E.at n) db ch node = q.answer cols (E'.at n) db ch node := by
+  have : q.run (E.at n) db ch node = q.run (E'.at n) db ch node := by
+    change (q.push []).den ⟨E.env n, E.ext⟩ db ch ⟨node, []⟩ [] = (q.push []).den ⟨E'.env n, E'.ext⟩ db ch ⟨node, []⟩ []
+    rw [hx]
+    exact Rel.den_uses (H n) _ db _ h _ _ _
+  unfold Rel.answer
+  rw [this]
+
+end
+
 namespace Closure
 
 /-- 意味: テーブルのどのノードの計画も `p` を満たすこと。ビューの問い合わせは、読む側の計画に入れて調べる。 -/
@@ -267,6 +375,48 @@ theorem fixed_run {nodes : Closure} {target : String} (hf : nodes.fixed target =
           have := runNodes_fixed hE nodes [] st st' hf hd h h' target
           simpa only [e, e'] using this
     · exact .refl _
+
+/-! ### Pipelines that do not look at the environment -/
+
+section
+variable {p : Fn → Bool}
+
+theorem runNodes_uses (H : ∀ (n : String) (f : Fn), p f = false → f.app (E.env n) = f.app (E'.env n)) (hx : E.ext = E'.ext) :
+    ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), eachPlan (fun q => !q.uses p) vs nodes = true →
+      runNodes E vs nodes st db = runNodes E' vs nodes st db
+  | [], _, _, _, _ => rfl
+  | (_, .view ..) :: rest, _, _, _, h => runNodes_uses H hx rest _ _ _ h
+  | (n, .table q cols) :: rest, vs, st, db, h => by
+    simp only [eachPlan, Bool.and_eq_true, Bool.not_eq_true'] at h
+    have ih := fun (st : Nat → Step) (db : Database) => runNodes_uses H hx rest vs st db h.2
+    simp only [runNodes, Rel.answer_uses H hx h.1, ih]
+
+/-- 題名: 値の違いうる関数をどの計画も呼び出さないなら、環境の違う 2 回の実行は、同じ入力と同じ選択のもとで、まったく同じ結果になる
+
+**A run depends on the environment through the functions the plans call only.**
+
+変数:
+* `p` — 2 つの環境で値の違いうる関数。例: 現在の時刻、値を定めきっていない組み込み関数
+* `nodes`、`target` — パイプラインのノードの並びと、対象の名前
+* `H` — `p` の成り立たない関数の値は、どのノードでも、2 つの環境で同じである
+* `hx` — 外部の処理の答えは同じである -/
+theorem run_uses {nodes : Closure} {target : String} (h : nodes.plans (fun q => !q.uses p) target = true)
+    (H : ∀ (n : String) (f : Fn), p f = false → f.app (E.env n) = f.app (E'.env n)) (hx : E.ext = E'.ext) (st : Nat → Step) (db : Database) :
+    run E nodes target st db = run E' nodes target st db := by
+  unfold plans at h
+  unfold run
+  split at h
+  · rename_i hv
+    simp only [hv, ↓reduceIte]
+    cases hl : (views [] nodes).lookup target with
+    | none => rfl
+    | some q =>
+      simp only [hl, Option.all_some, Bool.not_eq_true'] at h
+      simp only [Rel.answer_uses H hx h]
+  · rename_i hv
+    simp only [hv, Bool.false_eq_true, ↓reduceIte, runNodes_uses H hx nodes [] st db h]
+
+end
 
 theorem steps_total : ∀ (nodes : Closure) {D : Decls} {vs : Views} {db : Database}, eachPlan Rel.total vs nodes = true →
     Steps E (fun _ => True) D vs nodes db

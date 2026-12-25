@@ -1,5 +1,6 @@
 import Flowtract.Words.EngineArtifact
 import Flowtract.Translate.Faithful
+import Flowtract.GoogleSql.Tree.Script.Keyed
 
 /-!
 # Flowtract.Words.Conversion — words for the value model and for the way from the SQL to it
@@ -100,13 +101,18 @@ reading_phrase treeEnvSpelling (e : Tree.Env) : "{e}にある、契約の相手�
 reading_phrase treeRead (e : Tree.Env) (sql : String) (m : Proto.Msg) :
     "{e}のもとで、SQL：{sql}についての解析器の答え{m}を読んだ結果（解析木か、断る理由）" := Tree.read e sql m
 reading_phrase treeEraseMsg (m : Proto.Msg) : "{m}から、既定値と同じ値の項目を除いたもの" := Tree.eraseMsg m
-reading_phrase treeUnplaced (m : Proto.Msg) : "{m}から、SQL の中での場所の情報を除いたもの" := Tree.unplaced m
+reading_phrase treeUnplaced (m : Proto.Msg) : "{m}から、SQL の中での場所の情報と、書き方だけを表す印を除いたもの" := Tree.unplaced m
 reading_phrase treeWrite (e : Tree.Env) (s : Tree.Stmt) : "{e}のもとで、{s}を解析器の答えの形に書き戻したもの" := (Tree.answerRule e).write s
 reading_phrase treeLiterals (m : Proto.Msg) : "{m}の中の定数の一覧（どの深さにあるものも含む）" := Tree.literals m
 reading_phrase treePermitted (sql : String) (l : Proto.Msg) : "{l}は、SQL：{sql}の中で、受け付ける形に書かれた定数である"
-  note "SQL の中のその場所の文字が、受け付ける書き方の一覧にある。場所を持たない定数は、解析器が補ったもので、日付や時刻を含まないものに限る。"
+  note "SQL の中のその場所の文字が、受け付ける書き方の一覧にある。場所を持たない定数は、日付や時刻を含まないものに限る。型が書かれた定数なら、SQL の全体が受け付ける書き方であることも求める。"
   := Tree.PermittedConstant sql l
 reading_phrase treeCalls (m : Proto.Msg) : "{m}の中の関数の呼び出しの一覧（どの深さにあるものも含む）" := Tree.callsOf m
+reading_phrase treeCasts (m : Proto.Msg) : "{m}の中の型の変換の一覧（どの深さにあるものも含む）" := Tree.castsOf m
+reading_phrase treeZonePremise : "既定のタイムゾーンが UTC であるという前提の文" := Tree.zonePremise
+reading_phrase treeEnvironmentPremises : "実行環境の全体について 1 回だけ述べる前提の文の一覧" := Tree.environmentPremises
+reading_phrase treeEnvironmentNotes (sql : String) (m : Proto.Msg) :
+    "SQL：{sql}についての解析器の答え{m}のために、実行環境について確認する前提の文" := Tree.environmentNotes sql m
 reading_noun treeSpellingsWord : "契約の相手の名前の書き方の一覧" := Tree.Spellings
 reading_phrase treeNamed (p : Tree.Spellings) (sql : String) (c : Proto.Msg) :
     "{c}が契約の相手の呼び出しなら、SQL：{sql}の中のその場所には、{p}にある書き方の名前がある" := Tree.Named p sql c
@@ -195,6 +201,12 @@ reading_phrase answersOf (ds : Proto.Descriptors) (rs : List Translate.Response)
   := Translate.Answers ds rs cs env tables node sql s
 
 
+reading_phrase nodeQueryOnly (n : Adapter.RawNode) : "{n}が、クエリの結果を書くことのほかに何もしない（更新も、前後の SQL も、強制される列の契約も無い）かどうか" := Translate.queryOnly n
+reading_phrase nodePlainView (n : Adapter.RawNode) : "{n}に、更新の宣言も、NULL を許さない列の宣言も無いかどうか" := Translate.plainView n
+reading_phrase nodeOnlyQuery (desk : String → Translate.Desk) (tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stmt) :
+    "{n}を作るときに送る文の全体を、{desk}で読み（宣言したテーブル：{tables}、更新された依存先：{moved}）、直した並びに残るのが、{s}だけである"
+  := Translate.OnlyQuery desk tables moved n s
+
 /-! ## Names of columns, and the points of the judgement -/
 
 reading_phrase isIdentOf (s : String) : "{s}が、英字か _ で始まり英数字と _ だけの名前かどうか" := Translate.isIdent s
@@ -218,6 +230,8 @@ reading_names Flowtract.Translate.context_unique : "cs" => "契約の一覧"
 reading_names Flowtract.Translate.extern_registered : "cs" => "契約の一覧", "n" => "答えの中の名前", "g" => "シグネチャ", "d" => "由来の契約"
 reading_names Flowtract.Translate.tvf_registered : "cs" => "契約の一覧", "n" => "答えの中の名前", "g" => "シグネチャ", "m" => "モデルの名前", "rs" => "渡した引数の形", "vs" => "渡した定数", "d" => "由来の契約"
 reading_names Flowtract.Translate.step_origin : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "ノードのSQL", "tables" => "解析用のテーブル宣言", "t" => "宣言されたテーブル"
+reading_names Flowtract.Translate.step_view_statements : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "解析用のテーブル宣言", "moved" => "更新された依存先", "v" => "ビューのまま載るか", "stmt" => "残った問い合わせ"
+reading_names Flowtract.Translate.step_update_shape : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "c" => "作成の文の並び", "u" => "更新の文の並び", "refresh" => "全件更新の文の並び", "tables" => "解析用のテーブル宣言", "start" => "前もって分かっている名前", "own" => "作成の後のテーブル", "creation" => "作成のジョブ", "texts" => "更新のジョブ", "again" => "全件更新のジョブ", "s1" => "作成後の見える範囲", "s2" => "更新後の見える範囲", "s3" => "全件更新後の見える範囲", "after" => "更新の後のテーブル", "rebuilt" => "全件更新の後のテーブル", "r" => "全件更新の並び", "t" => "途中のテーブルの名前", "types" => "型も比べるか", "commands" => "更新時の送信文", "x" => "送る文", "cols" => "途中のテーブルの列", "m" => "作られるテーブル"
 reading_names Flowtract.Translate.fixed_responses : "sha" => "SHA-256の計算", "rs" => "差し替えた答えの一覧"
 reading_names Flowtract.Translate.refused_reading_never_translated : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_columns : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
@@ -234,5 +248,24 @@ reading_names Flowtract.Translate.step_realized : "sha" => "ハッシュ関数",
 reading_names Flowtract.Translate.step_failed : "sha" => "ハッシュ関数", "format" => "指定形式", "toFile" => "ファイル出力指定", "cs" => "契約一覧", "all" => "契約定数", "U" => "対象外型", "F" => "全列入力", "st" => "エンジン選択", "db" => "モデル入力", "E'" => "もう一つの実行の世界"
 reading_names Flowtract.Translate.step_run : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "E'" => "もう一つの実行の世界", "c" => "使う契約", "res" => "実行の結果"
 reading_names Flowtract.Translate.FullTables.ok : "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "ts" => "入力テーブルの宣言一覧", "cs" => "契約の一覧"
+
+/-! ## A MERGE by key -/
+
+reading_phrase treeKeyEqual (a b : Option Value) : "{a}と{b}が、どちらも NULL でない値で、SQL の = で等しい" := Tree.KeyEqual a b
+reading_phrase treeKeysAgree (ks : List (Tree.ColId × Tree.ColId)) (r b : Tree.Asn) : "{r}と{b}のキーが、列の組{ks}で一致するかどうか"
+  note "どの組の値も、SQL の = で等しいこと。どれかの値が NULL なら、一致しない。" := Tree.keysAgree ks r b
+reading_phrase treeKeyUnique (is : List Tree.ColId) (rows : List Tree.Asn) : "{rows}の中に、列{is}のキーが一致する 2 行が無い"
+  note "キーに NULL を含む行は、どの行とも一致しないので、何行あってもよい。" := Tree.KeyUnique is rows
+reading_phrase treeMatchesKey (M : Tree.Meaning) (x : Tree.Ctx) (e : Tree.Expr) (ks : List (Tree.ColId × Tree.ColId)) :
+    "{M}と{x}のもとで、条件{e}が、キーの列の組{ks}の一致する行に限って TRUE になる" := Tree.MatchesKey M x e ks
+reading_phrase treeKeySides (t : Tree.Target) (s : Tree.Scan) (ks : List (Tree.ColId × Tree.ColId)) :
+    "キーの列の組{ks}の、1 つ目がソース{s}の列でなく、2 つ目がテーブル{t}の列でない" := Tree.KeySides t s ks
+reading_phrase treeKeyClauses (t : Tree.Target) (ks : List (Tree.ColId × Tree.ColId)) (u i : List Tree.Expr) :
+    "更新の式{u}と追加の式{i}が、{t}のキーの列{ks}を書き換えない"
+  note "更新では、キーの列に、その列の値か、ソースの対応する列の値をそのまま書く。追加では、ソースの対応する列の値をそのまま書く。" := Tree.KeyClauses t ks u i
+reading_phrase treeIsKeyEq (k : Tree.ColId × Tree.ColId) (e : Tree.Expr) : "式{e}が、列の組{k}をそのまま = で比べるものである" := Tree.IsKeyEq k e
+reading_phrase treeIsKeyOn (ks : List (Tree.ColId × Tree.ColId)) (e : Tree.Expr) :
+    "条件{e}が、キーの列の組{ks}を = で比べて AND でつないだだけのものである" := Tree.IsKeyOn ks e
+reading_phrase treeEqualMeant (M : Tree.Meaning) : "{M}での = が、GoogleSQL の = である" := Tree.EqualMeant M
 
 end Flowtract.Words

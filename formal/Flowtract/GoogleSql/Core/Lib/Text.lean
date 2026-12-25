@@ -8,8 +8,11 @@ A STRING is a list of characters (Unicode code points), a BYTES value a list of 
 characters or bytes. The meanings are those of the page "String functions" of the GoogleSQL reference of BigQuery, and of
 the page "Operators" for `LIKE`; what comes from the published source of GoogleSQL only is said at the function.
 
-Not modelled: collation, and the limits of BigQuery on the size of one value. The reference names no such limit for these
-functions, so a `REPEAT` or `LPAD` with an enormous result has a value here.
+`REPEAT`, `LPAD`, `RPAD` and `TRANSLATE` fail for a result of more than `maxTextBytes` bytes. The reference does not say so; the
+published source does, and BigQuery was seen to do it. For `REPLACE` the source has the same limit, but BigQuery was seen to
+give larger results, so there it is not written.
+
+Not modelled: collation, and the general limits of BigQuery on the size of a value or a row, which are resource limits.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -97,20 +100,24 @@ def rightOn : List Datum → Except Err Value
   | _ => .error .typeMismatch
 
 /-- 意味: `LPAD(値, 長さ[, 詰めるもの])`。左に詰めて、ちょうどその長さにする。値の方が長ければ、先頭からその長さだけを残す。詰めるものを省くと、
-STRING では空白の文字、BYTES では空白のバイト。長さが負のときと、詰めるものが空のときはエラー。 -/
+STRING では空白の文字、BYTES では空白のバイト。長さが負のとき、詰めるものが空のとき、結果が `maxTextBytes` バイトを超えるときはエラー。 -/
 def lpadOn : List Datum → Except Err Value
-  | [.str s, .int n] => if n < 0 then .error .argument else .ok (strV (padLeft s.toList n.toNat [' ']))
-  | [.bytes s, .int n] => if n < 0 then .error .argument else .ok (bytesV (padLeft s n.toNat [0x20]))
-  | [.str s, .int n, .str p] => if n < 0 ∨ p.toList = [] then .error .argument else .ok (strV (padLeft s.toList n.toNat p.toList))
-  | [.bytes s, .int n, .bytes p] => if n < 0 ∨ p = [] then .error .argument else .ok (bytesV (padLeft s n.toNat p))
+  | [.str s, .int n] => if n < 0 ∨ maxTextBytes < n.toNat then .error .argument else shortStr? (padLeft s.toList n.toNat [' '])
+  | [.bytes s, .int n] => if n < 0 ∨ maxTextBytes < n.toNat then .error .argument else .ok (bytesV (padLeft s n.toNat [0x20]))
+  | [.str s, .int n, .str p] =>
+    if n < 0 ∨ maxTextBytes < n.toNat ∨ p.toList = [] then .error .argument else shortStr? (padLeft s.toList n.toNat p.toList)
+  | [.bytes s, .int n, .bytes p] =>
+    if n < 0 ∨ maxTextBytes < n.toNat ∨ p = [] then .error .argument else .ok (bytesV (padLeft s n.toNat p))
   | _ => .error .typeMismatch
 
 /-- 意味: `RPAD(値, 長さ[, 詰めるもの])`。`LPAD` と同じで、右に詰める。 -/
 def rpadOn : List Datum → Except Err Value
-  | [.str s, .int n] => if n < 0 then .error .argument else .ok (strV (padRight s.toList n.toNat [' ']))
-  | [.bytes s, .int n] => if n < 0 then .error .argument else .ok (bytesV (padRight s n.toNat [0x20]))
-  | [.str s, .int n, .str p] => if n < 0 ∨ p.toList = [] then .error .argument else .ok (strV (padRight s.toList n.toNat p.toList))
-  | [.bytes s, .int n, .bytes p] => if n < 0 ∨ p = [] then .error .argument else .ok (bytesV (padRight s n.toNat p))
+  | [.str s, .int n] => if n < 0 ∨ maxTextBytes < n.toNat then .error .argument else shortStr? (padRight s.toList n.toNat [' '])
+  | [.bytes s, .int n] => if n < 0 ∨ maxTextBytes < n.toNat then .error .argument else .ok (bytesV (padRight s n.toNat [0x20]))
+  | [.str s, .int n, .str p] =>
+    if n < 0 ∨ maxTextBytes < n.toNat ∨ p.toList = [] then .error .argument else shortStr? (padRight s.toList n.toNat p.toList)
+  | [.bytes s, .int n, .bytes p] =>
+    if n < 0 ∨ maxTextBytes < n.toNat ∨ p = [] then .error .argument else .ok (bytesV (padRight s n.toNat p))
   | _ => .error .typeMismatch
 
 /-- 意味: `TRIM(値[, 取り除くもの])`。先頭と末尾から、取り除くものの中にある文字（BYTES ではバイト）が続くあいだ取り除く。取り除くものを省けるのは
@@ -161,20 +168,23 @@ def reverseOn : List Datum → Except Err Value
   | [.bytes s] => .ok (bytesV s.reverse)
   | _ => .error .typeMismatch
 
-/-- 意味: `REPEAT(値, 回数)`。値を、その回数だけ続けたもの。回数が負ならエラー。 -/
+/-- 意味: `REPEAT(値, 回数)`。値を、その回数だけ続けたもの。回数が負のときと、結果か値そのものが `maxTextBytes` バイトを超えるときはエラー。 -/
 def repeatOn : List Datum → Except Err Value
-  | [.str s, .int n] => if n < 0 then .error .argument else .ok (strV (List.replicate n.toNat s.toList).flatten)
-  | [.bytes s, .int n] => if n < 0 then .error .argument else .ok (bytesV (List.replicate n.toNat s).flatten)
+  | [.str s, .int n] =>
+    if n < 0 ∨ maxTextBytes < max 1 n.toNat * (utf8 s.toList).length then .error .argument
+    else .ok (strV (List.replicate n.toNat s.toList).flatten)
+  | [.bytes s, .int n] =>
+    if n < 0 ∨ maxTextBytes < max 1 n.toNat * s.length then .error .argument else .ok (bytesV (List.replicate n.toNat s).flatten)
   | _ => .error .typeMismatch
 
 /-- 意味: `TRANSLATE(値, 元の文字, 先の文字)`。値のどの文字（BYTES ではバイト）も、元の文字での位置と同じ位置にある先の文字に、1 回だけ置き換える。
-元の文字に無い文字はそのまま、先の文字に相手の無い文字は消える。元の文字に同じ文字が 2 度あればエラー。 -/
+元の文字に無い文字はそのまま、先の文字に相手の無い文字は消える。元の文字に同じ文字が 2 度あるときと、結果が `maxTextBytes` バイトを超えるときはエラー。 -/
 def translateOn : List Datum → Except Err Value
   | [.str s, .str a, .str b] => match Txt.translate s.toList a.toList b.toList with
-    | some r => .ok (strV r)
+    | some r => shortStr? r
     | none => .error .argument
   | [.bytes s, .bytes a, .bytes b] => match Txt.translate s a b with
-    | some r => .ok (bytesV r)
+    | some r => if maxTextBytes < r.length then .error .argument else .ok (bytesV r)
     | none => .error .argument
   | _ => .error .typeMismatch
 
@@ -346,6 +356,30 @@ theorem char_int64 (c : Char) : InInt64 c.toNat := by
 
 theorem byte_int64 (b : UInt8) : InInt64 b.toNat := by
   have := b.toNat_lt; simp only [InInt64, int64Min, int64Max]; omega
+
+/-- 題名: 長さの 4 倍が上限を超えなければ、空でないものを詰める LPAD は値を返す -/
+theorem lpadOn_ok {s p : String} {n : Int} (h0 : 0 ≤ n) (hn : 4 * n.toNat ≤ maxTextBytes) (hp : p.toList ≠ []) :
+    lpadOn [.str s, .int n, .str p] = .ok (strV (padLeft s.toList n.toNat p.toList)) := by
+  have h : ¬ (n < 0 ∨ maxTextBytes < n.toNat ∨ p.toList = []) := by
+    rintro (h | h | h)
+    · omega
+    · omega
+    · exact hp h
+  simp only [lpadOn]
+  rw [ite_eq_right h]
+  exact shortStr?_ok (by rw [padLeft_length hp]; exact hn)
+
+/-- 題名: 長さの 4 倍が上限を超えなければ、空でないものを詰める RPAD は値を返す -/
+theorem rpadOn_ok {s p : String} {n : Int} (h0 : 0 ≤ n) (hn : 4 * n.toNat ≤ maxTextBytes) (hp : p.toList ≠ []) :
+    rpadOn [.str s, .int n, .str p] = .ok (strV (padRight s.toList n.toNat p.toList)) := by
+  have h : ¬ (n < 0 ∨ maxTextBytes < n.toNat ∨ p.toList = []) := by
+    rintro (h | h | h)
+    · omega
+    · omega
+    · exact hp h
+  simp only [rpadOn]
+  rw [ite_eq_right h]
+  exact shortStr?_ok (by rw [padRight_length hp]; exact hn)
 
 theorem matchesOne_error {s p : Datum} {t : SqlType} {e : Err} (ht : t = .string ∨ t = .bytes) (hs : s.HasType t) (hp : p.HasType t)
     (h : matchesOne s p = .error e) : e = .argument := by
@@ -560,7 +594,7 @@ example : call .left [str "banana", int 3] = some (str "ban") ∧ call .left [b 
     call .left [str "", int (-1)] = none := by decide
 example : call .lpad [str "c", int 5] = some (str "    c") ∧ call .lpad [str "abc", int 10, str "ghd"] = some (str "ghdghdgabc") ∧
     call .lpad [str "abc", int 2, str "d"] = some (str "ab") ∧ call .rpad [str "abc", int 10, str "ghd"] = some (str "abcghdghdg") ∧
-    call .rpad [str "abc", int 2, str ""] = none := by decide
+    call .rpad [str "abc", int 2, str ""] = none := by decide +kernel
 example : call .trim [str "   apple \n"] = some (str "apple") ∧ call .trim [str "***apple***", str "*"] = some (str "apple") ∧
     call .ltrim [str "xxxapplexxx", str "xyz"] = some (str "applexxx") ∧ call .rtrim [b [98, 110, 0, 97, 98], b [97, 98]] = some (b [98, 110, 0]) := by
   decide
@@ -571,9 +605,11 @@ example : call .split [str "b c d", str " "] = some (strs ["b", "c", "d"]) ∧ c
 example : call .strpos [str "foo@example.com", str "@"] = some (int 4) ∧ call .strpos [str "quxexample.com", str "@"] = some (int 0) ∧
     call .strpos [str "abc", str ""] = some (int 1) := by decide
 example : call .reverse [str "abc"] = some (str "cba") ∧ call .repeated [str "abc", int 3] = some (str "abcabcabc") ∧
-    call .repeated [str "abc", int 0] = some (str "") ∧ call .repeated [none, int 3] = some none := by decide
+    call .repeated [str "abc", int 0] = some (str "") ∧ call .repeated [none, int 3] = some none := by decide +kernel
+example : call .repeated [str "é", int 524289] = none ∧ call .repeated [b [97], int 1048577] = none ∧
+    call .lpad [str "a", int 1048577] = none ∧ call .rpad [b [97], int 9223372036854775807, b [98]] = none := by decide +kernel
 example : call .translate [str "This is a cookie", str "sco", str "zku"] = some (str "Thiz iz a kuukie") ∧
-    call .translate [str "abc", str "ab", str "x"] = some (str "xc") ∧ call .translate [str "", str "aa", str "bc"] = none := by decide
+    call .translate [str "abc", str "ab", str "x"] = some (str "xc") ∧ call .translate [str "", str "aa", str "bc"] = none := by decide +kernel
 example : call .editDistance [str "a", str "b"] = some (int 1) ∧ call .editDistance [str "aa", str "b"] = some (int 2) ∧
     call .editDistance [str "aa", str "ba"] = some (int 1) ∧ call .editDistance [str "abcdefg", str "a", int 2] = some (int 2) ∧
     call .editDistance [str "kitten", str "sitting"] = some (int 3) ∧ call .editDistance [str "abc", str ""] = some (int 3) := by decide

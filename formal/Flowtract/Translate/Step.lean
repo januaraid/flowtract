@@ -37,10 +37,12 @@ checks it.
    them (5: our own program wrote them); a type nested too deeply is 4; declarations must be well formed,
    every external input needs one and no node of the project may have one (3).
    A wildcard table that a table of the closure belongs to is 4 (`checkWildcards`).
-5. **The kinds of the nodes** (`checkKinds`): a logical view with other SQL beside its query is 4.
+5. **The kinds of the nodes** (`checkKinds`): a logical view with an update or a column that is NOT NULL is 4. Other SQL beside the
+   query of a view is judged in step 7 (`viewStep`): it is 4 unless it changes neither rows nor columns.
 6. **The tables each query mentions** (`roundA`): the declared dependencies and the tables the SQL mentions
    must agree (`Dependency.checkClosure`), otherwise 3. A dependency on a Dataform assertion orders the runs only
-   and takes no part.
+   and takes no part. A name of one part in the query of a node of several statements is a temporary table that an earlier
+   statement makes; it is left to step 7 (`Mentioned.refs`).
 7. **Each node, in dependency order** (`nodeStep`). The request holds the declared schemas, the outputs of the
    nodes before it, and the declarations made of the contracts (`ask`; a declaration that cannot be made
    is 3, one the analyzer does not take is 4). A statement the analyzer rejects is 4 with its message
@@ -182,7 +184,8 @@ def columnFault? (cols : List (String × SqlType)) : Option String :=
 
 /-! ## One node -/
 
-/-- 意味: 解析木を得たノード。`tables` は、解析のときに宣言した表。`source` は、ノードの処理の木。 -/
+/-- 意味: 解析木を得たノード。`tables` は、解析のときに宣言した表。`source` は、ノードの処理の木。`notes` は、モデルの外で確かめることの文で、
+実行環境の全体についてのもの（`Tree.environmentPremises`）も含む。 -/
 structure Done where
   raw : RawNode
   sql : String
@@ -206,10 +209,6 @@ run is a premise (`viewReadingPremise`). A view over views stays a view.
 意味: 対象が、テーブルの上の論理ビューであるとき、その対象を、読んだ時点の結果を写し取ったテーブルとしたノードの並び。 -/
 def settled (target : String) (ds : List Done) : List Done :=
   if ds.any (!·.source.isView) then ds.map fun d => if d.raw.name = target then d.atReading else d else ds
-
-/-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
-def viewReadingPremise : String :=
-  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
 
 /-- 意味: 実行の途中の状態。`decls` は、次のノードの文から見える名前。`moved` は、実行の前の状態を持つノードの名前。後のノードは、
 その後の内容（`after`）を読む。 -/
@@ -289,7 +288,7 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
       | .ok (s, cols, q) =>
         if !q.tables.all ((tables.map (·.table)).contains ·) then
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, q.tables.eraseDups, []⟩ cols
+        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, q.tables.eraseDups, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
           [exchange sha x.request x.payload, exchange sha r payload])
 
 /-! ## A node of several statements -/
@@ -314,7 +313,10 @@ def convertedAll (node : String) : GoogleSql.Tree.Decls → List GoogleSql.Tree.
 * `before` — 最初の文の前に見えるもの
 * `start` — スクリプトの前に分かっていること
 * `helpers` — 書いてよい、ほかのテーブル
-* `final` — 対象の最後の版の名前 -/
+* `final` — 対象の最後の版の名前
+* `dynamic` — 更新の文が `EXECUTE IMMEDIATE` で実行されるときの、その文が読む途中のテーブル
+* `own` — 作成の後のテーブル。作成そのもののスクリプトでは「なし」
+* `staged` — ツールが既存のテーブルと列を比べる途中のテーブルと、型も比べるかどうか -/
 structure Script where
   path : String
   texts : List String
@@ -322,6 +324,43 @@ structure Script where
   start : GoogleSql.Tree.Names
   helpers : List String
   final : String
+  dynamic : Option String
+  own : Option GoogleSql.Tree.ScopeTable
+  staged : Option (String × Bool)
+
+/-- 意味: `EXECUTE IMMEDIATE` で実行される文 `c` が、スクリプトの変数を読むこと。そこからは、ツールが渡すもののほかは見えない。 -/
+def Script.leaks (w : Script) (c : GoogleSql.Tree.Command) : Bool :=
+  w.dynamic.any fun t => c.leaks t (w.before.varTable Adapter.dataformPassed)
+
+/-- With a schema change setting other than IGNORE a difference of the columns stops the update or changes the table, at every run.
+
+意味: ツールが列を比べるとき、途中のテーブルを作る文が在り、途中のテーブルか対象を作る文がどれも、作成の後のテーブルと同じ列を作ること。 -/
+def Script.keepsColumns (w : Script) (cs : List GoogleSql.Tree.Command) : Bool :=
+  match w.own, w.staged with
+  | some own, some (t, types) =>
+    (cs.any fun c => c.makes?.any fun m => m.1 == t) &&
+      cs.all fun c => c.makes?.all fun m => !(m.1 == t || m.1 == w.before.target) || GoogleSql.Tree.sameColumns types own.cols m.2
+  | _, _ => true
+
+/-- 意味: スクリプトの後の対象のテーブルが、作成の後と同じ列に、同じ制限（NOT NULL、長さ）を持つこと。`s` は、最後の文の後に見えるもの。 -/
+def Script.keepsLimits (w : Script) (s : GoogleSql.Tree.Scope) : Bool :=
+  w.own.all fun own => (s.table? w.before.target).any fun t => decide (t.limited = own.limited)
+
+/-- The message for columns that differ. -/
+def Script.columnsText (w : Script) (cs : List GoogleSql.Tree.Command) : String :=
+  let names (l : List (String × GoogleSql.Tree.Ty)) : String := ", ".intercalate (l.map (·.1))
+  let made := (cs.filterMap (·.makes?)).filter fun m => w.staged.any (·.1 == m.1) || m.1 == w.before.target
+  "the columns of the query that creates the table (" ++ names ((w.own.map (·.cols)).getD []) ++
+    ") are not those of the query that updates it (" ++ "; ".intercalate (made.map fun m => names m.2) ++
+    "): names are compared with letter case, and for dbt the types too. With this schema change setting every such run fails or changes the columns of the table; give both queries the same columns, or set onSchemaChange to IGNORE (dbt: on_schema_change to ignore)"
+
+/-- The message for limits that differ. -/
+def Script.limitsText (w : Script) (s : GoogleSql.Tree.Scope) : String :=
+  let said (t : Option GoogleSql.Tree.ScopeTable) : String :=
+    let ls := (t.map (·.limitTexts)).getD []
+    if ls.isEmpty then "none" else ", ".intercalate ls
+  "the run leaves the table with other NOT NULL columns or lengths (" ++ said (s.table? w.before.target) ++ ") than its creation (" ++ said w.own ++
+    "), or without the table; write the same limits in the statements that create it"
 
 /-- 意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/
 def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → String) :
@@ -329,13 +368,23 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
   match ← (desk w.path).jobs 0 w.before w.texts with
   | .wait rs => .ok (.inl rs)
   | .read cs s ex =>
-    match GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final cs with
+    if cs.any w.leaks then
+      stopUnsupported (desk w.path).node "update" "with onSchemaChange other than IGNORE Dataform sends the update through EXECUTE IMMEDIATE, where the variables of the script are not visible, and a condition of the update reads one"
+    else if !w.keepsColumns cs then stopUnsupported (desk w.path).node "schema change" (w.columnsText cs)
+    else if !w.keepsLimits s then stopUnsupported (desk w.path).node "update" (w.limitsText s)
+    else match GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final cs with
     | .error r => stopReasons (desk w.path).node r
     | .ok (ns, _) => .ok (.inr (ns, s, ex.map fun x => exchange sha x.1 x.2))
 
-/-- 意味: 文の並び `ns` が、スクリプトのジョブの文字列を、文に切り、文ごとの答えを読んで直したものであること。 -/
-def Script.Gives (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) : Prop :=
-  ∃ cs s ms, Jobs (desk w.path) 0 w.before w.texts cs s ∧ GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final cs = .ok (ns, ms)
+/-- 意味: 文の並び `ns` が、スクリプトのジョブの文字列を、文に切り、文ごとの答えを読んで直したもので、`s` が、最後の文の後に見えるもので
+あること。`EXECUTE IMMEDIATE` で実行される文は、そこから見えない変数を読まない。作成の後のテーブルが分かっているときは、列の制限が変わらず、
+ツールが列を比べるなら、列も変わらない。 -/
+def Script.Ends (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) (s : GoogleSql.Tree.Scope) : Prop :=
+  ∃ cs ms, Jobs (desk w.path) 0 w.before w.texts cs s ∧ GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final cs = .ok (ns, ms) ∧
+    cs.any w.leaks = false ∧ w.keepsColumns cs = true ∧ w.keepsLimits s = true
+
+/-- 意味: 文の並び `ns` が、スクリプトを読んで直したものであること（`Script.Ends`）。 -/
+def Script.Gives (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) : Prop := ∃ s, w.Ends desk ns s
 
 /-- The jobs of a node, or the reason why they cannot be written. -/
 def jobsOf (n : RawNode) (columns : List String) (path : Adapter.RunPath) : M (List String) :=
@@ -345,22 +394,23 @@ def jobsOf (n : RawNode) (columns : List String) (path : Adapter.RunPath) : M (L
 
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
 def tableScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List String) : Script :=
-  ⟨"create", texts, .start n.name none, start, n.helpers, n.name⟩
+  ⟨"create", texts, .start n.name none, start, n.helpers, n.name, none, none, none⟩
 
 /-- 意味: 更新するノードの、テーブルが無いときのスクリプト。 -/
 def createScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List String) : Script :=
-  ⟨"create", texts, .start n.name none, { start with has := (n.name, false) :: start.has }, n.helpers, GoogleSql.Core.after n.name⟩
+  ⟨"create", texts, .start n.name none, { start with has := (n.name, false) :: start.has }, n.helpers, GoogleSql.Core.after n.name, none, none, none⟩
 
 /-- 意味: 更新するノードの、テーブルが在るときのスクリプト。`own` は、作成の後のテーブル。 -/
 def updateScript (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (texts : List String) : Script :=
   let before : GoogleSql.Tree.Scope := .start n.name (some (own.cols, own.limits))
   let names := before.names n.name
   ⟨"incremental", texts, before, ⟨names.cur ++ start.cur, names.has ++ start.has, start.temps, names.types ++ start.types, names.used ++ start.used⟩,
-    n.helpers, GoogleSql.Core.after n.name⟩
+    n.helpers, GoogleSql.Core.after n.name, n.dynamicSource, some own, n.staging?⟩
 
-/-- 意味: 全件更新のスクリプト。テーブルは、在ることも無いこともある。送る文字列が作成のときと同じなら、同じ要求の答えを使う。 -/
-def refreshScript (n : RawNode) (start : GoogleSql.Tree.Names) (created texts : List String) : Script :=
-  ⟨if texts = created then "create" else "refresh", texts, .start n.name none, start, n.helpers, GoogleSql.Core.after n.name⟩
+/-- 意味: 全件更新のスクリプト。テーブルは、在ることも無いこともある。送る文字列が作成のときと同じなら、同じ要求の答えを使う。
+`own` は、作成の後のテーブル。 -/
+def refreshScript (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (created texts : List String) : Script :=
+  ⟨if texts = created then "create" else "refresh", texts, .start n.name none, start, n.helpers, GoogleSql.Core.after n.name, none, some own, none⟩
 
 /-- 意味: スクリプトの前に分かっている、依存先の名前。 -/
 def startNames (moved deps : List String) : GoogleSql.Tree.Names :=
@@ -385,8 +435,9 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
 
 /-- 意味: 全件更新のスクリプト。宣言が許さなければ、無い。 -/
-def refreshScripts (n : RawNode) (start : GoogleSql.Tree.Names) (creation columns : List String) (inc : Adapter.RawIncremental) : M (List Script) :=
-  if inc.fullRefresh = .allowed then (jobsOf n columns .refresh).map fun ts => [refreshScript n start creation ts] else .ok []
+def refreshScripts (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (creation columns : List String) (inc : Adapter.RawIncremental) :
+    M (List Script) :=
+  if inc.fullRefresh = .allowed then (jobsOf n columns .refresh).map fun ts => [refreshScript n start own creation ts] else .ok []
 
 /-- **The update of a table that exists**: the update and the full refresh are read when the creation is, because the statements
 that the tools write name its columns. -/
@@ -402,21 +453,21 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
     | some own =>
       let columns := own.cols.map (·.1)
       let update := updateScript n start own (← jobsOf n columns .incremental)
-      let refresh ← refreshScripts n start creation columns inc
+      let refresh ← refreshScripts n start own creation columns inc
       let read ← (update :: refresh).mapM (·.read desk sha)
       if !(waiting read).isEmpty then .ok (.wait (waiting read))
       else
         let seen := D.add n.name columns (own.cols.filterMap (·.2.sql?))
         match read with
-        | [.inr (u, s1, ex1)] => scripted sha moved tables x (.update c u none) [(D, c), (seen, u)] (s.notes ++ s1.notes) (ex ++ ex1)
+        | [.inr (u, s1, ex1)] => scripted sha moved tables x (.update c u none) [(D, c), (seen, u)] (own.limitNotes ++ s.notes ++ s1.notes) (ex ++ ex1)
         | [.inr (u, s1, ex1), .inr (r, s2, ex2)] =>
-          scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (s.notes ++ s1.notes ++ s2.notes) (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
+          scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (own.limitNotes ++ s.notes ++ s1.notes ++ s2.notes) (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
         | _ => stopFailed ("node " ++ n.name ++ ": a script was not read")
 
 /-- 意味: Flowtract が決めた、途中のテーブルの名前を、ノードの SQL もプロジェクトも使っていないことの確認。 -/
 def namesFree (names : List String) (n : RawNode) : M Unit :=
   match n.taken? with
-  | some t => stopUnsupported n.name "SQL" ("the text contains " ++ t ++ ", the name of the intermediate table of the tool")
+  | some t => stopUnsupported n.name "SQL" ("the text contains " ++ t ++ ", a name that the statements of the tool use")
   | none =>
     match n.helpers.find? names.contains with
     | some h => stopUnsupported n.name "update" ("the project has a table " ++ h ++ ", which is the intermediate table of the tool")
@@ -424,6 +475,22 @@ def namesFree (names : List String) (n : RawNode) : M Unit :=
 
 /-- 意味: プロジェクトのテーブルの名前。 -/
 def Fixed.tableNames (f : Fixed) : List String := f.static.content.nodes.map (·.name) ++ f.static.content.sources
+
+/-- **A logical view with other SQL beside its query.** Its jobs are read as those of a table, that is, as if the query were stored under the
+name of the view. They are accepted if nothing but the query is left of them: a statement that writes, queries, declares or checks something
+gives a node of its own (`GoogleSql.Tree.Command.nodes`), and GRANT, REVOKE and an ALTER of descriptions give none (`Scope.passOver`). The query is then the
+definition of the view, which is computed when the view is read. The columns of a contract are written for a table only. -/
+def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned)
+    (start : GoogleSql.Tree.Names) : M Looked := do
+  let texts ← jobsOf { x.node with contract := [] } [] .create
+  match ← (tableScript x.node start texts).read desk sha with
+  | .inl rs => .ok (.wait rs)
+  | .inr (ns, s, ex) =>
+    match ns with
+    | [c] => scripted sha moved tables x (.single true c.stmt) [(D, [c])] s.notes ex
+    | _ =>
+      stopUnsupported x.node.name "statements around a view"
+        "what a view shows is computed when it is read, and the SQL sent before and after its query is run when it is created; beside the query of a view only statements that change neither rows nor columns are supported (GRANT, REVOKE, ALTER … SET OPTIONS of descriptions and labels)"
 
 /-- A node that sends more than one query, or that updates its table. The analyzer is given all its declared dependencies. -/
 def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (names : List String) (D : GoogleSql.Tree.Decls)
@@ -436,9 +503,11 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
   match n.incremental with
   | some inc => updateStep sha desk D moved x start creation inc
   | none =>
-    match ← (tableScript n start creation).read desk sha with
-    | .inl rs => .ok (.wait rs)
-    | .inr (ns, s, ex) => scripted sha moved tables x (.script ns) [(D, ns)] s.notes ex
+    if n.kind == .view then viewStep sha desk D moved tables x start
+    else
+      match ← (tableScript n start creation).read desk sha with
+      | .inl rs => .ok (.wait rs)
+      | .inr (ns, s, ex) => scripted sha moved tables x (.script ns) [(D, ns)] s.notes ex
 
 /-- Steps 7 and 8 for one node: skipped while a node it reads is not done; asked for when an answer is missing; otherwise read. -/
 def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (g : Dependency.Graph)
@@ -463,7 +532,7 @@ def finalDecls (f : Fixed) (done : List Done) : GoogleSql.Tree.Decls :=
 /-- One converted node with what is known of it. -/
 def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Converted) : CoreNode :=
   { name := d.raw.name
-    definitionDigest := sha d.raw.definition.canonical.toUTF8
+    definitionDigest := sha d.raw.identityText.toUTF8
     kind := Adapter.kindName d.raw.kind
     stage := x.stage
     columns := x.cols
@@ -487,9 +556,11 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     artifacts := i.read.artifacts.flatMap fun a =>
       a.files.map (fun x => (a.option, x.name, x.sha256)) ++ a.texts.map (fun t => (a.option, t.path, t.sha256))
     exchanges := p.exchanges
-    warnings := f.static.report.reading.warnings.filter fun w => w.node.isEmpty || f.static.tr.closure.contains w.node
-    statementPremises := p.done.flatMap fun d => d.notes.map (d.raw.name, ·)
-    readingPremises := Adapter.outsidePremises f.static.report.reading ++
+    warnings := f.static.report.reading.warnings.filter fun w =>
+      w.node.isEmpty || f.static.tr.closure.contains w.node || f.static.tr.sources.contains w.node
+    statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t).map (d.raw.name, ·)
+    readingPremises := (Adapter.outsidePremises f.static.report.reading ++
+        GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
       if p.done.any (fun d => d.raw.kind == .view && !d.source.isView) then [viewReadingPremise] else []
     notAnalysed := f.static.tr.outside }
 

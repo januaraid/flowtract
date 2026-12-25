@@ -107,6 +107,10 @@ theorem SameParts.fail (h : SameParts M x y s on cs) {ts} : ActsFail M x t s on 
 /-- 意味: 句が当てはまるテーブルの行に、結合の結果の行が複数あること。 -/
 def Many (zs : List Act) : Prop := ∃ z ∈ zs, z.2.1 ≠ 0 ∧ z.1.target.isSome = true ∧ 2 ≤ (zs.filter fun z' => z'.1.target = z.1.target).length
 
+/-- 意味: 句が書くテーブルの行に、句が当てはまる結合の結果の行が複数あること。 -/
+def Clashing (cs : List Clause) (zs : List Act) : Prop := ∃ z ∈ zs, (written cs z.2.1).isSome = true ∧ z.1.target.isSome = true ∧
+  2 ≤ (zs.filter fun z' => decide (z'.1.target = z.1.target) && decide (z'.2.1 ≠ 0)).length
+
 /-- 意味: 番号 `i` の行に、どの句も当てはまらないこと。 -/
 def spared (zs : List Act) (i : Nat) : Bool := !zs.any fun z => decide (z.1.target = some i) && decide (z.2.1 ≠ 0)
 
@@ -129,6 +133,42 @@ theorem twice_iff {zs : List Act} : Twice (zs.map (·.1)) (zs.map (·.2.1)) ↔ 
   · rintro ⟨z, hz, h1, h2, h3⟩
     obtain ⟨i, h4⟩ := Option.isSome_iff_exists.1 h2
     exact ⟨i, ⟨_, List.mem_map_of_mem hz, h4, h1⟩, by rw [hl, ← h4]; exact h3⟩
+
+theorem clash_iff {zs : List Act} : Clash cs (zs.map (·.1)) (zs.map (·.2.1)) ↔ Clashing cs zs := by
+  unfold Clash Clashing
+  rw [zip_maps]
+  have hl : ∀ o : Option Nat, ((zs.map fun z => (z.1, z.2.1)).filter fun p => decide (p.1.target = o) && decide (p.2 ≠ 0)).length =
+      (zs.filter fun z' => decide (z'.1.target = o) && decide (z'.2.1 ≠ 0)).length := fun o => by
+    rw [List.filter_map, List.length_map]; rfl
+  constructor
+  · rintro ⟨i, ⟨p, hp, h1, h2⟩, h3⟩
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.1 hp
+    have h1 : z.1.target = some i := h1
+    exact ⟨z, hz, h2, by rw [h1]; rfl, by rw [h1, ← hl]; exact h3⟩
+  · rintro ⟨z, hz, h1, h2, h3⟩
+    obtain ⟨i, h4⟩ := Option.isSome_iff_exists.1 h2
+    exact ⟨i, ⟨_, List.mem_map_of_mem hz, h4, h1⟩, by rw [hl, ← h4]; exact h3⟩
+
+theorem lookup_zero : ∀ {l : List (Nat × Clause)}, (∀ c ∈ l, c.1 ≠ 0) → l.lookup 0 = none
+  | [], _ => rfl
+  | (n, c) :: l, h => by
+    have h0 : (0 == n) = false := beq_eq_false_iff_ne.2 fun e => h (n, c) List.mem_cons_self e.symm
+    simp only [List.lookup, h0]
+    exact lookup_zero fun d hd => h d (List.mem_cons_of_mem _ hd)
+
+/-- The clauses are numbered from 1. -/
+theorem written_zero : written cs 0 = none :=
+  congrArg (fun c : Option Clause => c.bind (·.act)) (lookup_zero (l := numbered cs) fun _ hc => by
+    obtain ⟨d, _, rfl⟩ := List.mem_map.1 hc; exact Nat.succ_ne_zero _)
+
+theorem written_act {n : Nat} (h : (written cs n).isSome = true) : n ≠ 0 := by
+  rintro rfl
+  rw [written_zero] at h
+  cases h
+
+/-- The certain error is one of the possible ones. -/
+theorem clash_many {zs : List Act} : Clashing cs zs → Many zs := fun ⟨z, hz, h1, h2, h3⟩ =>
+  ⟨z, hz, written_act h1, h2, Nat.le_trans h3 (filter_mono (fun c hc => by simp only [Bool.and_eq_true] at hc; exact hc.1) _)⟩
 
 theorem untouched_eq {zs : List Act} {ts : List (Asn × Nat)} : untouched ts (zs.map (·.1)) (zs.map (·.2.1)) = (ts.filter fun q => spared zs q.2).map (·.1) := by
   unfold untouched spared
@@ -200,7 +240,7 @@ theorem JoinOf.ordered {ts : List Asn} {js : List (Joined Nat)} (h : JoinOf M x 
 /-- 意味: MERGE に許される、エラーでない結果。結合の結果の行ごとに、当てはまる句と書く行を並べたもの `zs` による。 -/
 theorem merge_ok (ht : t.Sound) {rows : List (List Value)} : Dml.Ev M x t (.merge s on cs) (.ok rows) ↔
     ∃ ts ss hits, ∃ zs : List Act, Scan.Ev M x .empty t.scan (.ok ts) ∧ Core.InInt64 ts.length ∧ Source M x s ss ∧ Hits M x on ts.zipIdx ss hits ∧
-      zs.map (·.1) = joined t.scan.head s.head ts.zipIdx ss hits ∧ (∀ z ∈ zs, z.Is M x cs) ∧ ¬ Many zs ∧ (∀ z ∈ zs, z.Fits t) ∧
+      zs.map (·.1) = joined t.scan.head s.head ts.zipIdx ss hits ∧ (∀ z ∈ zs, z.Is M x cs) ∧ ¬ Clashing cs zs ∧ (∀ z ∈ zs, z.Fits t) ∧
       rows.Perm (((ts.zipIdx.filter fun q => spared zs q.2).map fun q => t.val q.1) ++ news zs) := by
   have hz : ∀ ts : List Asn, ts.zipIdx.map (·.1) = ts := fun ts => List.zipIdx_map_fst 0 ts
   have hold : ∀ {ts : List Asn} {zs : List Act} {old}, Scan.Ev M x .empty t.scan (.ok ts) →
@@ -213,19 +253,21 @@ theorem merge_ok (ht : t.Sound) {rows : List (List Value)} : Dml.Ev M x t (.merg
   · intro h
     generalize hd : Dml.merge s on cs = d at h
     generalize hr : Except.ok rows = r at h
-    cases h <;> cases hd <;> cases hr
-    rename_i ts ss hits js ns ws old h1 h2 h8 h9 h10 h3 h5 h4 h6 h7 h11
-    obtain ⟨zs, rfl, rfl, rfl, h12⟩ := acts_of h6 h7
-    rw [untouched_eq, hold h1] at h10
-    rw [List.filterMap_map] at h9 h11
-    subst h10
-    exact ⟨ts, ss, hits, zs, h1, h2, h3, by unfold Hits; rw [hz]; exact h4, h5, h12, fun h => h8 (twice_iff.2 h),
-      fun z hm v hv => h9 v (List.mem_filterMap.2 ⟨z, hm, hv⟩), h11⟩
+    cases h with
+    | merge h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 =>
+      cases hd; cases hr
+      obtain ⟨zs, rfl, rfl, rfl, h12⟩ := acts_of h6 h7
+      rw [untouched_eq, hold h1] at h10
+      rw [List.filterMap_map] at h9 h11
+      subst h10
+      exact ⟨_, _, _, zs, h1, h2, h3, by unfold Hits; rw [hz]; exact h4, h5, h12, fun h => h8 (clash_iff.2 h),
+        fun z hm v hv => h9 v (List.mem_filterMap.2 ⟨z, hm, hv⟩), h11⟩
+    | _ => first | (cases hr; done) | (cases hd; done)
   · rintro ⟨ts, ss, hits, zs, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
     unfold Hits at h4
     rw [hz] at h4
     refine .merge (js := zs.map (·.1)) (ns := zs.map (·.2.1)) (ws := zs.map (·.2.2)) (old := _) h1 h2 h3 h4 h5 (each_maps fun z hz => (h6 z hz).1)
-      (by rw [zip_maps]; exact each_maps fun z hz => (h6 z hz).2) (fun h => h7 (twice_iff.1 h)) ?_ (by rw [untouched_eq]; exact (hold h1).2 rfl) ?_
+      (by rw [zip_maps]; exact each_maps fun z hz => (h6 z hz).2) (fun h => h7 (clash_iff.1 h)) ?_ (by rw [untouched_eq]; exact (hold h1).2 rfl) ?_
     · intro r hr
       rw [List.filterMap_map] at hr
       obtain ⟨z, hz, hv⟩ := List.mem_filterMap.1 hr
@@ -348,6 +390,20 @@ theorem many_relabel : Many (zs.map (Act.relabel f)) ↔ Many zs := by
     rw [List.filter_map, List.length_map]
     congr 1
     exact List.filter_congr fun z' hm' => decide_eq_decide.2 (target_iff hf (hz z' hm') (hz z hm))
+  constructor
+  · rintro ⟨z', hm', h1, h2, h3⟩
+    obtain ⟨z, hm, rfl⟩ := List.mem_map.1 hm'
+    exact ⟨z, hm, h1, by simpa [Act.relabel, Joined.relabel] using h2, by rw [← hl z hm]; exact h3⟩
+  · rintro ⟨z, hm, h1, h2, h3⟩
+    exact ⟨_, List.mem_map_of_mem hm, h1, by simpa [Act.relabel, Joined.relabel] using h2, by rw [← hl z hm] at h3; exact h3⟩
+
+theorem clash_relabel : Clashing cs (zs.map (Act.relabel f)) ↔ Clashing cs zs := by
+  have hl : ∀ z ∈ zs, ((zs.map (Act.relabel f)).filter fun z' => decide (z'.1.target = z.1.target.map f) && decide (z'.2.1 ≠ 0)).length =
+      (zs.filter fun z' => decide (z'.1.target = z.1.target) && decide (z'.2.1 ≠ 0)).length := by
+    intro z hm
+    rw [List.filter_map, List.length_map]
+    congr 1
+    exact List.filter_congr fun z' hm' => congrArg (· && decide (z'.2.1 ≠ 0)) (decide_eq_decide.2 (target_iff hf (hz z' hm') (hz z hm)))
   constructor
   · rintro ⟨z', hm', h1, h2, h3⟩
     obtain ⟨z, hm, rfl⟩ := List.mem_map.1 hm'

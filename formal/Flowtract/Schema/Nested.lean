@@ -220,4 +220,84 @@ theorem nullCause_parent (m : Mode) (fs : List Field) (v : Shape) (i : Nat) :
   constructor <;> intro h <;> cases m <;> cases v <;> simp [nullCause] at h ⊢ <;>
     (try split at h) <;> simp_all [admits]
 
+/-! ## Where a REQUIRED field is declared -/
+
+/-- **A place inside a STRUCT whose field is declared REQUIRED**: the names of the fields from the outside to it.
+
+意味: 項目の並び `fs` の STRUCT の中で、名前の並びが指す項目が REQUIRED と宣言されていること。並びは、外側の項目から順に、
+その項目までの名前。
+
+例: 項目 `geo STRUCT<lat FLOAT64 REQUIRED>` を持つ並びでは、`geo`、`lat` の並びが指す項目がそうである。 -/
+inductive RequiredAt : List Field → List String → Prop
+  /-- 意味: 並びの項目そのものが REQUIRED。 -/
+  | here {fs : List Field} {n : String} {t : ColType} (h : Field.mk n t .required ∈ fs) : RequiredAt fs [n]
+  /-- 意味: 並びの項目が STRUCT（配列の要素の STRUCT を含む）で、その中に REQUIRED の項目がある。 -/
+  | inside {fs gs : List Field} {n : String} {m : Mode} {p : List String} (h : Field.mk n (.struct gs) m ∈ fs)
+      (hp : RequiredAt gs p) : RequiredAt fs (n :: p)
+
+mutual
+/-- 意味: 型の中の、REQUIRED と宣言された項目の一覧。項目ごとに、外側からの名前の並び。STRUCT でない型には無い。 -/
+def ColType.requiredPaths : ColType → List (List String)
+  | .struct fs => Field.requiredPaths fs
+  | _ => []
+/-- 意味: STRUCT の項目の並びの中の、REQUIRED と宣言された項目の一覧（入れ子の中を含む）。 -/
+def Field.requiredPaths : List Field → List (List String)
+  | [] => []
+  | .mk n t m :: fs =>
+    (if m = .required then [[n]] else []) ++ t.requiredPaths.map (n :: ·) ++ Field.requiredPaths fs
+end
+
+theorem RequiredAt.cons {fs : List Field} {p : List String} (h : RequiredAt fs p) (f : Field) : RequiredAt (f :: fs) p := by
+  cases h with
+  | here h => exact .here (List.mem_cons_of_mem _ h)
+  | inside h hp => exact .inside (List.mem_cons_of_mem _ h) hp
+
+mutual
+private theorem ColType.requiredPaths_sound : ∀ (t : ColType) (p : List String), p ∈ t.requiredPaths →
+    ∃ gs, t = .struct gs ∧ RequiredAt gs p
+  | .struct fs, p, h => ⟨fs, rfl, Field.requiredPaths_sound fs p (by simpa only [ColType.requiredPaths] using h)⟩
+  | .bool, _, h | .int64, _, h | .float64, _, h | .numeric, _, h | .bignumeric, _, h | .string, _, h | .bytes, _, h
+  | .date, _, h | .time, _, h | .datetime, _, h | .timestamp, _, h | .interval, _, h | .json, _, h | .geography, _, h
+  | .range _, _, h | .other _, _, h => by simp [ColType.requiredPaths] at h
+private theorem Field.requiredPaths_sound : ∀ (fs : List Field) (p : List String), p ∈ Field.requiredPaths fs → RequiredAt fs p
+  | [], _, h => by simp [Field.requiredPaths] at h
+  | .mk n t m :: fs, p, h => by
+    simp only [Field.requiredPaths, List.mem_append, List.mem_map] at h
+    rcases h with (h | ⟨q, hq, rfl⟩) | h
+    · split at h
+      · rename_i hm
+        subst hm
+        rw [List.mem_singleton.1 h]
+        exact .here List.mem_cons_self
+      · cases h
+    · obtain ⟨gs, ht, hg⟩ := ColType.requiredPaths_sound t q hq
+      subst ht
+      exact .inside List.mem_cons_self hg
+    · exact (Field.requiredPaths_sound fs p h).cons _
+end
+
+private theorem requiredPaths_of_mem {n : String} {t : ColType} {m : Mode} : ∀ {fs : List Field}, Field.mk n t m ∈ fs →
+    (m = .required → [n] ∈ Field.requiredPaths fs) ∧ ∀ q ∈ t.requiredPaths, n :: q ∈ Field.requiredPaths fs
+  | [], h => nomatch h
+  | .mk n' t' m' :: fs, h => by
+    simp only [Field.requiredPaths, List.mem_append, List.mem_map]
+    rcases List.mem_cons.1 h with h | h
+    · cases h
+      exact ⟨fun hm => .inl (.inl (by simp [hm])), fun q hq => .inl (.inr ⟨q, hq, rfl⟩)⟩
+    · have ih := requiredPaths_of_mem h
+      exact ⟨fun hm => .inr (ih.1 hm), fun q hq => .inr (ih.2 q hq)⟩
+
+/-- 題名: 一覧に挙がる項目の場所は、入れ子の深さによらず、REQUIRED と宣言された項目の場所の全部であり、それだけである
+
+**The listed places are exactly those of the fields declared REQUIRED**, at any depth.
+
+変数:
+* `fs` — STRUCT の項目の宣言。例: `geo STRUCT<lat FLOAT64 REQUIRED>` を含む項目
+* `p` — 外側からの名前の並び。例: `geo`、`lat` -/
+theorem mem_requiredPaths (fs : List Field) (p : List String) : p ∈ Field.requiredPaths fs ↔ RequiredAt fs p := by
+  refine ⟨Field.requiredPaths_sound fs p, fun h => ?_⟩
+  induction h with
+  | here h => exact (requiredPaths_of_mem h).1 rfl
+  | inside h _ ih => exact (requiredPaths_of_mem h).2 _ (by simpa only [ColType.requiredPaths] using ih)
+
 end Flowtract.Schema

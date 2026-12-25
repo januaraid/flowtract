@@ -73,6 +73,7 @@ reading_phrase rawNodeMk (name : String) (k : Dependency.NodeKind) (al : List St
     "名前{name}、種別{k}、別名{al}、依存先{deps}、順序だけの依存先{od}、コンパイル済みSQL{sql}、増分更新の宣言{inc}、意味未定義の機能{du}の読み取ったノード" :=
   Adapter.RawNode.mk name k al deps sql inc du od
 reading_phrase rawDefinition (n : Adapter.RawNode) : "{n}のコンパイル済みの定義" := n.definition
+reading_phrase rawIdentityText (n : Adapter.RawNode) : "{n}の識別値を計算する文字列（名前とコンパイル済みの定義）" := n.identityText
 reading_phrase rawUpdateUnsupported (n : Adapter.RawNode) : "{n}の更新の宣言に意味が未定義であることを表す項目（それ以外では空）" := n.updateUnsupported
 reading_phrase rawStrategy (r : Adapter.RawIncremental) : "{r}の宣言された方式名（宣言が無ければ値なし）" := r.strategy
 reading_phrase rawUniqueKey (r : Adapter.RawIncremental) : "{r}の宣言された一意キー" := r.uniqueKey
@@ -165,6 +166,12 @@ reading_phrase dbtIdOf (e : Adapter.Json) : "dbt の要素{e}の識別名（uniq
 reading_phrase dbtConfigOf (e : Adapter.Json) : "dbt の要素{e}の設定（config）" := Adapter.Dbt.configOf e
 reading_phrase dbtDepsOf (ctx : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt の要素{e}の宣言された依存先の名前の一覧（文脈は{ctx}）" := Adapter.Dbt.depsOf ctx e
 reading_phrase dbtIdMap (m : Adapter.Json) : "マニフェスト{m}の、識別名から名前への対応表" := Adapter.Dbt.idMap m
+reading_phrase dbtAlwaysRebuilt (e : Adapter.Json) : "dbt のモデル{e}が、どの実行でも、作成のクエリの結果で作り直されるかどうか"
+  note "full_refresh が true で、方式が、書かれていないか merge か insert_overwrite のとき。" := Adapter.Dbt.alwaysRebuilt e
+reading_phrase dbtNodeNames (m : Adapter.Json) : "マニフェスト{m}の nodes の要素の名前の一覧" := Adapter.Dbt.nodeNames m
+reading_phrase dbtSourceName (names : List String) (e : Adapter.Json) : "dbt のソース{e}を運ぶ名前（ノードの名前の一覧{names}に同じ名前があれば識別名）" := Adapter.Dbt.sourceName names e
+reading_phrase dbtOtherEntry (o : Option Adapter.Json) (id : String) : "ほかのコンパイル結果のマニフェスト{o}にある、識別名{id}のノード（無ければ値なし）" := Adapter.Dbt.otherEntry o id
+reading_phrase dbtHeaderOf (e : Adapter.Json) : "dbt のモデル{e}の sql_header（無ければ値なし）" := Adapter.Dbt.headerOf e
 reading_phrase dbtNeverRebuilt (e : Adapter.Json) : "dbt のモデル{e}が作り直さないと宣言されているかどうか（full_refresh が false）" := Adapter.Dbt.neverRebuilt e
 reading_phrase dbtMetadata (m : Adapter.Json) : "マニフェスト{m}の metadata" := Adapter.Dbt.metadata m
 reading_phrase dbtRunArgs (rr : Adapter.Json) : "run_results.json{rr}の args" := Adapter.Dbt.runArgs rr
@@ -177,7 +184,7 @@ reading_phrase dbtAuxSections : "その他の種別のノードとして運ぶ�
 reading_phrase dbtNoIncremental : "増分の状態のコンパイル結果が無い増分更新のモデルの種別の名前" := Adapter.Dbt.noIncrementalResult
 reading_phrase dbtNoFullRefresh : "全件更新のコンパイル結果が無い増分更新のモデルの種別の名前" := Adapter.Dbt.noFullRefreshResult
 reading_phrase dbtFlagDependence (inc fr : Option Adapter.Json) (e : Adapter.Json) :
-    "dbt の要素{e}の、全件更新の指定に依存して形式モデルが表せないコードの一覧（増分の状態のマニフェストは{inc}、全件更新のものは{fr}）" := Adapter.Dbt.flagDependence inc fr e
+    "dbt の要素{e}の、コンパイル結果どうしの違いのうち、形式モデルが表せないものの一覧（増分の状態のマニフェストは{inc}、全件更新のものは{fr}）" := Adapter.Dbt.flagDependence inc fr e
 reading_phrase dbtIsTableOrView (e : Adapter.Json) : "dbt の要素{e}がテーブルかビューのモデルかどうか" := Adapter.Dbt.isTableOrView e
 reading_phrase dbtIsIncremental (e : Adapter.Json) : "dbt の要素{e}が増分更新のモデルかどうか" := Adapter.Dbt.isIncrementalModel e
 reading_phrase dbtNodeFields : "対応している種別の dbt のモデルのキーの表" := Adapter.Dbt.nodeFields
@@ -258,6 +265,9 @@ reading_phrase shapeNull : "NULL の形" := Schema.Shape.null
 reading_phrase shapeStruct (fs : List Schema.Shape) : "項目の値の形が{fs}の STRUCT の形" := Schema.Shape.struct fs
 reading_phrase admitsOf (m : Schema.Mode) (t : Schema.ColType) (v : Schema.Shape) : "値の形{v}が、モード{m}・型{t}の宣言に許されるかどうか"
   note "REQUIRED は NULL を許さず、REPEATED は配列だけを許し、STRUCT は項目ごとにその宣言が値を許すこと。" := Schema.admits m t v
+reading_phrase requiredAtOf (fs : List Schema.Field) (p : List String) : "項目{fs}の STRUCT の中で、名前の並び{p}が指す項目が REQUIRED と宣言されている"
+  note "並びは、外側の項目から順に、その項目までの名前。" := Schema.RequiredAt fs p
+reading_phrase requiredPathsOf (fs : List Schema.Field) : "項目{fs}の STRUCT の中で REQUIRED と宣言された項目の、外側からの名前の並びの一覧" := Schema.Field.requiredPaths fs
 reading_phrase nullCauseOf (pm : Schema.Mode) (fs : List Schema.Field) (parent : Schema.Shape) (i : Nat) :
     "モード{pm}の親{parent}（項目の宣言は{fs}）の位置{i}の項目に値が無い理由（無ければ値なし）" := Schema.nullCause pm fs parent i
 reading_phrase causeRequiredField : "REQUIRED と宣言された項目が NULL であること（違反）" := Schema.NullCause.requiredFieldNull

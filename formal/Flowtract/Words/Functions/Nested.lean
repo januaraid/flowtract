@@ -36,5 +36,9 @@ reading_noun fnTypedFormat : "書式による文字列（FORMAT）" := TypedKind
 reading_noun fnTypedTypeName : "型の名前（TYPEOF）" := TypedKind.typeName
 reading_phrase fnTypedCastTo (t : SqlType) : "書式を指定した{t}への変換" := TypedKind.castTo t
 reading_noun fnTypedDate : "文字列や日付から作る日付（DATE）" := TypedKind.date
+reading_noun fnTypedJsonSet : "場所の値を置き換えた JSON（JSON_SET）" := TypedKind.jsonSet
+reading_noun fnTypedJsonArrayAppend : "配列の終わりに値を足した JSON（JSON_ARRAY_APPEND）" := TypedKind.jsonArrayAppend
+reading_noun fnTypedJsonArrayInsert : "配列の途中に値を入れた JSON（JSON_ARRAY_INSERT）" := TypedKind.jsonArrayInsert
+reading_phrase fnTypedCastNested (t : SqlType) : "一部の値だけを定めた変換を欄に含む{t}への変換" := TypedKind.castNested t
 
 end Flowtract.Words

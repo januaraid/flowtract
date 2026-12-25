@@ -28,6 +28,18 @@ reading_phrase vvCxMk (i : List (String × Table)) (d : List (String × Int)) (a
 reading_phrase vvCxReference (cx : Verify.Counterexample) : "{cx}が述べる、条件の評価の位置"
   note "書かれた位置で評価しても同じことが示される、という主張か、早い評価に頼るか。前者はカーネルが確かめる。" := cx.reference
 reading_noun vvReference : "条件の評価の位置" := Verify.Reference
+reading_noun vvRowChange : "行の違い" note "1 つのテーブルの、実行の前と後の内容の違い。残った行、現れた行、無くなった行からなる。同じ行の回数も数える。" := Verify.RowChange
+reading_phrase vvRowChangeKept (c : Verify.RowChange) : "{c}のうち、残った行" := c.kept
+reading_phrase vvRowChangeAdded (c : Verify.RowChange) : "{c}のうち、現れた行" := c.added
+reading_phrase vvRowChangeRemoved (c : Verify.RowChange) : "{c}のうち、無くなった行" := c.removed
+reading_phrase vvRowChangeMk (k a r : Table) : "残った行：{k}、現れた行：{a}、無くなった行：{r}からなる行の違い" := Verify.RowChange.mk k a r
+reading_phrase vvRowChangeOf (old new : Table) : "前の内容{old}と後の内容{new}から計算した行の違い"
+  note "行が同じとは、どの列の値も同じこと。値を 1 つ書き換えた行は、無くなった 1 行と、現れた 1 行になる。" := Verify.rowChange old new
+reading_phrase vvCxChange (P : Verify.Program) (cx : Verify.Counterexample) : "{cx}の実行での、{P}の最終テーブルの行の違い（前に無いか、失敗を示すなら値なし）"
+  note "データから計算したもので、作成者が述べるものではない。どの行が要件の文に反するかは述べない。" := cx.change P
+reading_names Flowtract.Verify.rowChange_split : "old" => "前の内容", "new" => "後の内容", "r" => "行"
+reading_names Flowtract.Verify.Program.postRefutes_change : "all" => "契約の一覧", "as" => "前提の定義一覧", "c" => "行の違い", "before" => "実行の前の内容", "t" => "実行の後の内容", "E" => "実行の世界", "st" => "各ノードの選択", "r" => "行"
+reading_names Flowtract.Verify.Program.case_data : "all" => "契約の一覧", "as" => "前提の定義一覧", "p" => "場合", "db" => "与えられた入力データ", "inputs" => "テーブルの内容の並び", "refresh" => "全件更新の対象ノードの並び", "a" => "前提", "n" => "テーブルの名前", "t" => "テーブルの宣言"
 reading_noun vvReferenceWritten : "書かれた位置" note "どの条件も問い合わせに書かれた位置で評価しても、同じことが示される。" := Verify.Reference.written
 reading_noun vvReferenceEarly : "早い評価に頼る" note "エンジンが条件や式を早く評価してよい、または、囲む IF などが必要としない副問い合わせも計算してよいという、モデルの決まりに頼ることがある。書かれた位置での評価については主張しない。" := Verify.Reference.early
 reading_phrase vvModelWritten (m : Verify.Model) (E : RunWorld) (db : Database) (st : Nat → Step) :

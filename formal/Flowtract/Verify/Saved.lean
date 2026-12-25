@@ -406,7 +406,7 @@ def implementationOf (sha : String → String) (i : Adapter.ReadInput) :
         | none => Except.error ("the node " ++ n ++ " has no compiled SQL")
         | some sql => Except.ok
             { name := x.name, kind := Adapter.kindName x.kind, dependencies := x.declaredDeps
-              sql, definitionDigest := sha x.definition.canonical }
+              sql, definitionDigest := sha x.identityText }
     pure { target := t.name, nodes, inputTables := t.sources }
   | .delivered, none => .error "the compiled artifacts were read and give no dependency closure of the target"
   | o, _ => .error ("the compiled artifacts could not be read for the target (`flowtract read` with the same options ends with exit code " ++
@@ -965,7 +965,7 @@ def document (i : Input) (g : Origin) (r : Report) (x : Implementation)
           ("compiledArtifacts", .arr (i.translation.artifacts.map fun a =>
             .obj [("option", .str a.1), ("name", .str a.2.1)])),
           ("analyzer", strs GoogleSql.Analyzer.pinnedIdentityLines)]),
-       ("targetScope", if viewTarget i.translation then .str viewScope else .null),
+       ("targetScope", if viewTarget i.translation then .str (viewScopeOf i.translation) else .null),
        ("implementation", x.toJson),
        ("sources", sourcesJson src)] ++
       resultMembers i r ++
@@ -1550,6 +1550,17 @@ def leftOutJson (content : Json) : Json :=
       let shown := ((t.get? "columns").bind Json.strs?).getD []
       let decl ← (declared.find? (·.1 == tb)).map (·.2)
       pure (.obj [("table", .str tb), ("leftOut", strs (decl.filter (fun n => !shown.contains n)))])))
+
+/-! The English texts below stand in two places, where they are printed and in `ReportJa`. If one of them is changed without its
+Japanese, the build stops here. -/
+#guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.viewReadingPremise]).all fun s => (ReportJa.ja s).isSome
+#guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1
+#guard ["changes who may use it", "changes what is written about it"].all fun s =>
+  match GoogleSql.Tree.Scope.passOver { target := "" } "GRANT" "p.d.t" s false true with
+  | .ok (_, after) => !after.notes.isEmpty && after.notes.all fun n => (ReportJa.ja n).isSome
+  | .error _ => false
+#guard (ReportJa.ja ("CREATE TABLE p.d.t" ++
+  " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails.")).isSome
 
 /-- **A saved result as the catalog carries it**: the state and every comparison beside the
 document, so that no result is given without what it was matched to.

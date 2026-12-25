@@ -39,6 +39,13 @@ def Command.only (p : String → Bool) : Command → Bool
   | .create _ _ _ q | .set _ q | .assert q | .query q => q.scan.only p
   | .empty .. | .drop .. => true
 
+/-- 意味: テーブル `source` を読む DML の文が、`own` のほかの変数を読むこと。変数のテーブルの名前は `@` で始まる。
+
+例: `source` が途中のテーブルで、更新先を絞る条件が、前処理で宣言した変数を読む `MERGE`。 -/
+def Command.leaks (source own : String) : Command → Bool
+  | .dml _ d => !d.only (fun n => n != source) && !d.only (fun n => !n.startsWith "@" || n == own)
+  | _ => false
+
 /-! ## The queries of one statement -/
 
 /-- 意味: いつも 1 行を渡す走査。 -/

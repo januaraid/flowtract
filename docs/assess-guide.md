@@ -17,7 +17,7 @@
 2. **コンパイル成果物。** `flowtract read` と同じものである。
    - どちらも、**リポジトリの外に作ったプロジェクトの写しの中でコンパイルする**（`flowtract assess --help` の手順 2 から 5）。依存の導入とコンパイルは、`node_modules`・`dbt_packages`・`target`・`logs` を書くからである。
    - Dataform: `dataform compile --json` の出力をそのまま保存する。`workflow_settings.yaml` に `dataformCoreVersion` があるプロジェクトでは、何も導入しない（`dataform install` は断られ、`package.json`・`package-lock.json`・`node_modules` があるとコンパイルが失敗する）。コンパイルのたびに、その版の `@dataform/core` を npm から取得する。`package.json` のあるプロジェクトでは、先に `npm ci` か `dataform install` を実行する。PowerShell では `cmd /c "dataform compile --json > compiled.json"` とする（PowerShell 5.1 の `>` は UTF-16 で書き、成果物としては断られる）。
-   - dbt: `dbt compile` の `target` ディレクトリ。増分更新のモデルがあれば、3 つの結果（初回作成、増分更新、`--full-refresh`）を別のディレクトリに取る。1 つだけでも診断は動くが、増分更新のモデルは「判定できない」（コンパイル結果が足りない）になる。`dbt compile` は、dbt が BigQuery に接続することがある。
+   - dbt: `dbt compile` の `target` ディレクトリ。増分更新のモデルがあれば、3 つの結果（初回作成、増分更新、`--full-refresh`）を別のディレクトリに取る（`--target-path` で分けても、同じ `target` に作って毎回写してもよい）。1 つだけでも診断は動くが、増分更新のモデルは「判定できない」（コンパイル結果が足りない）になる。`dbt compile` は、dbt が BigQuery に接続することがある。
 3. **外部入力テーブルのスキーマ（あるほうがよい）。** パイプラインが読むが作らないテーブルの列と型である。無くても動くが、そのテーブルを読む SQL は解析できず、字面から分かることだけになる。下流も「判定できない」になる。
 
 ### スキーマの渡し方
@@ -29,17 +29,17 @@
 
     ```sh
     bq query --use_legacy_sql=false --format=json --max_rows=1000000 \
-      'SELECT table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type
+      'SELECT table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type, collation_name
        FROM `my-project.raw.INFORMATION_SCHEMA.COLUMNS`' > metadata.json
     ```
 
-    `--max_rows` を省くと 100 行で切れ、列の足りないスキーマになる。データセットが複数あるときは、`UNION ALL` でまとめる。
+    `--max_rows` を省くと 100 行で切れ、列の足りないスキーマになる。データセットが複数あるときは、`UNION ALL` でまとめる。`collation_name`（照合順序）の無い古いファイルも使えるが、照合順序は無いものとして診断し、そのテーブルの名前を挙げる（JSON では `collationUnknown`）。STRUCT の中の STRING の照合順序は `collation_name` には出ないので、そのようなテーブルの名前も挙がる。`bq show` の形なら分かる。照合順序のある列を持つテーブルを読む文は、`translate` が断る。
   - テーブル 1 つの `bq show --format=json my-project:raw.orders` の出力、またはその配列。
   - 使わないテーブルが入っていても構わない（使わなかった数が示される）。読めない項目や、列の番号（`ordinal_position`）が重なっているテーブルは、そのテーブルだけを使わず、理由を示して続ける。番号が抜けているのは正常である（列を消しても、BigQuery は残りの番号を詰めない）。番号は、列の順序としてだけ使う。
   - 取り込み時刻で分割したテーブルの一覧には、番号の無い隠れた列 `_PARTITIONTIME` が出る。`SELECT *` に現れない疑似列として、テーブルの宣言に加える（`_PARTITIONDATE` も同じ。`flowtract import-bq-schema` も加える）。ほかの隠れた列は加えない。
   - ワイルドカードテーブル（`events_*`）は、テーブルの名前を `events_*` に書き換えた行か資源を渡すと、読める（`docs/translate-guide.md` 3 章）。
   - PowerShell が書いた UTF-16 のファイルも読む。
-- `--project <ディレクトリ>`: スキーマを宣言した Lean のプロジェクト（`docs/translate-guide.md` 2 章）。外部の処理（`ML.PREDICT`、利用者の関数など）の契約を宣言していれば（`flowtract.toml` の `[catalog]` の `contracts`。`docs/external-contracts.md`）、診断はそれも使う。契約はメタデータのファイルでは渡せない。契約の無い外部の処理は、「追加の定義が必要」として挙がる。
+- `--project <ディレクトリ>`: スキーマを宣言した Lean のプロジェクト（`docs/translate-guide.md` 2 章）。外部の処理（`ML.PREDICT`、利用者の関数など）の契約を宣言していれば（`flowtract.toml` の `[catalog]` の `contracts`。`docs/external-contracts.md`）、診断はそれも使う。契約が名前を挙げるモデルやルーチンには、スキーマは要らない（JSON の `externalInputs` では `schemaFrom` が `contract` になり、入力テーブルの数には入らない）。契約はメタデータのファイルでは渡せない。契約の無い外部の処理は、「追加の定義が必要」として挙がる。
 
 メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（`flowtract import-bq-schema` で作れる）。
 
@@ -95,8 +95,9 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `rests on an external contract` | 対象か、その上流のどこかが、契約のある外部の処理を呼ぶ。証明は、実際の処理が契約のとおりに振る舞う範囲でだけ成り立つ。それは外で確かめる。契約の相手の名前も並ぶ |
 | `premise added by Flowtract: …` | 件数（`COUNT`）、行番号（`ROW_NUMBER`）、文字列や配列の長さが INT64 に収まることを、Flowtract が前提として加える。もとになったノードも並ぶ |
 | `a condition that does not protect a subquery or an external call` | `IF`、`CASE`、`COALESCE`、`IFNULL`、`AND`、`OR` の中に、副問い合わせか外部の呼び出しがある。モデルでは、条件が何であってもそれを計算する。それが失敗しうるなら、条件で避けているように見えても、正常実行の証明でその失敗を除く必要がある。失敗が実際に起きるという意味ではない |
+| `a logical view that is read after its tables were built` | 対象が、プロジェクトのテーブルを読む論理ビューである。証明は、1 回の実行でテーブルができた後、ビューが直接読む外部の入力も変わらないうちに読んだときのことを述べる。それ以外の時点に何が見えるかは、述べない |
 
-**ノードの一覧（`Nodes`）の読み方。** 1 行に 2 つのことを分けて書く。初めは、そのノード自身のこと（`no obstacle of its own` か、自身の妨げの区分）、`with its closure:` のあとは、上流のすべてを含めた、テーブルとしての区分である。検証できるかどうかは、後のほうで決まる。上流に妨げがあれば、そのノードの名前が並ぶ。自身の妨げのほかに述べることが無ければ、後のほうは省く。JSON では、前者が `nodes` の `classes`、後者が `tables` の `classes` である。
+**ノードの一覧（`Nodes`）の読み方。** 1 行に 2 つのことを分けて書く。初めは、そのノード自身のこと（`no obstacle of its own` か、自身の妨げの区分）、`with its closure:` のあとは、上流のすべてを含めた、テーブルとしての区分である。検証できるかどうかは、後のほうで決まる。上流に妨げがあれば、そのノードの名前が並ぶ。自身の妨げのほかに述べることが無ければ、後のほうは省く。JSON では、前者が `nodes` の `classes`、後者が `tables` の `classes` である。`nodes` の `queries` には、クエリごとの項目のほかに、更新の文とクエリの前後の文をまとめた `statements` の項目が並ぶことがある。前後の文を変換できなかったときは、その字面だけから使っている機能を挙げ（`syntaxOnly`）、宣言された依存先のすべてを読むとみなす。
 
 妨げごとに、分かった根拠（basis）が付く。
 
@@ -155,7 +156,7 @@ SQL、テーブルの名前、`diagnosis.txt` の写し、画面の写真は、�
 
 `--summary` の出力は、詳しい診断から名前を消して作るのではない。出力の値の型に、文字を入れる場所が無い。現れうる文字は、固定の一覧（`Flowtract.Assess.fixedTexts`）と、件数と、決まった区切りだけであることを、JSON の形（`toJson_fixed`）と文字の形（`lines_fixed`）の両方について証明している。
 
-- 数え方: ノードの種類ごとの数だけは、テストとアサーションを含む。機能ごとのノードの数は、成果物の欠陥についてのほかは含まない。同じ名前のノードが 2 つ以上あるときは、機能ごとの数と欠陥のあるノードの数では 1 つと数える。`withoutSchema` は、クエリが読むのにスキーマの分からない入力の数である。出力の `counted` に同じことが書いてある。
+- 数え方: ノードの種類ごとの数だけは、テストとアサーションを含む。機能ごとのノードの数は、成果物の欠陥についてのほかは含まない。同じ名前のノードが 2 つ以上あるときは、機能ごとの数と欠陥のあるノードの数では 1 つと数える。`withoutSchema` は、クエリが読むか、ノードが依存先として宣言しているのに、スキーマの分からない入力テーブルの数である（変換は、読まれない依存先にもスキーマを求める）。契約が名前を挙げるモデルとルーチンは、入力テーブルに数えない。出力の `counted` に同じことが書いてある。
 - 入るもの: フレームワークの種類、ノードの種類ごとの数、欠陥のあるノードの数、外部入力テーブルの数とスキーマの無い数、区分ごとのテーブルの数、「範囲内」の最終テーブルが何に頼るか（`finalTablesRestOn`。印とテーブルの数）と、外部契約に頼るものの、呼び出す相手の数ごとのテーブルの数（`finalTablesByNumberOfContracts`）、一覧にある機能の名前（公開されている GoogleSQL の関数・構文・型と、妨げの種類）と、使っているノードの数・妨げられているノードと最終テーブルの数。外部契約が意味を与えている機能は、組み込みの意味で使うものと分けて数える（`nodesUsingUnderExternalContract`、`presence` では `underExternalContract`）。契約の相手の名前とモデルの名前は入らない（公開されている関数の名前は、機能の名前として入る）。
 - 入らないもの: SQL、プロジェクト・データセット・テーブル・列・利用者の関数・モデルの名前、リテラル、コメント、ファイルのパス、解析器のメッセージ、ツールの版。解析器が知る関数の名前は、すべて一覧にある。一覧に無い関数は、名前を出さずに、利用者が定義した関数（`function defined by a user`）、解析器も公開の一覧も知らない関数、のどちらかとして数える。
 - `presence` には、件数も入らない。

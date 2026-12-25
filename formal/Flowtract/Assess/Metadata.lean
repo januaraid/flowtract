@@ -11,7 +11,8 @@ obtained from BigQuery before, in one of two forms:
   by the importer that also writes the Lean declarations (`Schema.ofBigQueryTableJson`);
 * the rows of `INFORMATION_SCHEMA.COLUMNS` as a JSON array of objects with the members
   `table_catalog`, `table_schema`, `table_name`, `column_name`, `ordinal_position`,
-  `is_nullable`, `data_type`: one query lists all tables and views of a dataset.
+  `is_nullable`, `data_type`, `collation_name`: one query lists all tables and views of a dataset.
+  Rows that leave the collation of a text open are used, and the tables are named (`Read.collationUnknown`).
 
 Nothing here connects to anything. An entry that cannot be read is no end of the assessment:
 its reason is kept, and the table counts as one without a schema. That the metadata are those
@@ -106,12 +107,21 @@ structure Row where
   table : String
   position : Nat
   column : Except String Column
+  /-- The type holds texts and the row does not say with which collation. -/
+  collationUnknown : Bool
+
+/-- 意味: 型が `ty` である列の行 `j` が、文字の照合順序を述べていないか。項目 `collation_name` が無いか、STRUCT の中に文字があるとき
+（`collation_name` は、STRUCT の項目の照合順序を述べない）。型の文字の中の語だけを見るので、述べているのに真になることはある。 -/
+def leavesCollationOpen (j : Json) (ty : String) : Bool :=
+  let has (w : String) : Bool := decide (1 < (ty.splitOn w).length)
+  has "STRING" && ((j.get? "collation_name").isNone || has "STRUCT")
 
 /-- 意味: 取り込み時刻で分割したテーブルの疑似列の名前。 -/
 def partitionNames : List String := ["_PARTITIONTIME", "_PARTITIONDATE"]
 
 /-- 意味: `INFORMATION_SCHEMA.COLUMNS` の 1 行を読む。テーブルの名前か列の位置が無ければ、行として
-読めない。取り込み時刻で分割したテーブルの疑似列には、位置が無い。ほかのすべての列の後に置き、NULL もあり得るとする。型が読めないときは、そのことを列の代わりに持つ。 -/
+読めない。取り込み時刻で分割したテーブルの疑似列には、位置が無い。ほかのすべての列の後に置き、NULL もあり得るとする。型が読めないときは、そのことを列の代わりに持つ。
+照合順序（`collation_name`）は、無ければ、JSON の null か、文字の `NULL` で書かれる。それだけでは分からない場合は、`leavesCollationOpen` が決める。 -/
 def row? (j : Json) : Option Row := do
   let c ← j.getStr? "table_catalog"
   let s ← j.getStr? "table_schema"
@@ -127,8 +137,10 @@ def row? (j : Json) : Option Row := do
         match ofTypeText ty with
         | some (type, mode, ps) =>
           .ok { name := n, type := type, params := ps, pseudo := pseudo.isSome
-                mode := if pseudo.isSome then mode else if j.getStr? "is_nullable" = some "NO" ∧ mode = .nullable then .required else mode }
-        | none => .error ("the type " ++ ty ++ " of column " ++ n ++ " cannot be read") }
+                mode := if pseudo.isSome then mode else if j.getStr? "is_nullable" = some "NO" ∧ mode = .nullable then .required else mode
+                collation := (j.getStr? "collation_name").filter fun s => s != "" && s != "NULL" }
+        | none => .error ("the type " ++ ty ++ " of column " ++ n ++ " cannot be read")
+      collationUnknown := leavesCollationOpen j ty }
 
 /-- Insertion by position. -/
 def insertRow (r : Row) : List Row → List Row
@@ -142,6 +154,8 @@ def insertRow (r : Row) : List Row → List Row
 structure Read where
   tables : List Table := []
   refused : List (String × String) := []
+  /-- Tables of which some row does not say the collation of its texts. -/
+  collationUnknown : List String := []
 
 /-- 意味: 行 1 つを、そのテーブルの組に加える。組は、新しいものほど前にある（同じテーブルの行は続いて
 いることが多いので、先頭で見つかる）。行の順は問わない。 -/
@@ -190,7 +204,9 @@ def ofJson (j : Json) : Read :=
     match x with
     | .ok t => { r with tables := r.tables ++ [t] }
     | .error e => { r with refused := r.refused ++ [(name, e)] }
-  let r := (groupRows rows []).foldl (fun r g => one r (ofGroup g) g.1) ({} : Read)
+  let groups := groupRows rows []
+  let r := groups.foldl (fun r g => one r (ofGroup g) g.1)
+    ({ collationUnknown := (groups.filter fun g => g.2.any (·.collationUnknown)).map (·.1) } : Read)
   others.foldl (fun r x =>
     let ref := (x.get? "tableReference").getD .null
     let part (k : String) : String := (ref.getStr? k).getD "?"

@@ -40,8 +40,7 @@ def timeOps : List ((String × List Int) × Op) :=
   perPart ["time_diff"] (·.isTime) (fun p => lib (.timeDiff p)) ++
   perPart ["time_trunc"] (·.isTime) (fun p => lib (.timeTrunc p)) ++
   perPart ["$interval"] (·.makesInterval) (fun p => ofInterval (.ofPart p)) ++
-  perPart ["generate_date_array"] (fun p => p = .day || p = .week .sunday) (fun p => lib (.dates p)) ++
-  perPart ["generate_date_array"] (fun p => p = .month || p = .quarter || p = .year) (fun p => fact (.months p)) ++
+  perPart ["generate_date_array"] (fun p => p = .day || p = .week .sunday || p.months?.isSome) (fun p => lib (.dates p)) ++
   perPart ["generate_timestamp_array"] (fun p => p.isTime || p = .day) (fun p => lib (.timestamps p)) ++
   plain [
     ("current_timestamp", .fn .now),

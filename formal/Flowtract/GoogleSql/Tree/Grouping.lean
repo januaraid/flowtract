@@ -60,8 +60,6 @@ def GroupingSet.expandProduct : List GroupingSet → List (List Col)
   | g :: gs => g.expand.flatMap fun s => (GroupingSet.expandProduct gs).map (s ++ ·)
 end
 
-private def builtin (n : String) : Fn := addedFn ("GoogleSQL:" ++ n)
-
 /-- 意味: キーの無い集約の 1 行。ただし、入力に行が無いときは、行があることも無いことも許す（公式文書と参照実装が一致しない）。 -/
 def openTotal (cols : List Col) (input : Scan) (aggs : List (Col × Agg)) : Scan :=
   let int : Ty := .simple "INT64"

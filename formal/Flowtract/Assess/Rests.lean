@@ -212,17 +212,20 @@ open Flowtract.GoogleSql.Core (Callee SizeKind)
 意味: 変換された対象について、証明が何に頼ることになるか。
 * `contracts` — 閉包のどこかのノードが呼ぶ、契約のある相手。上流だけが呼ぶものも入る。
 * `premises` — Flowtract が生成する、実行環境の容量についての前提の種類と、もとになったノード。
-* `unprotected` — `IF` などの条件が、副問い合わせか外部の呼び出しを守らない式を持つノード。モデルは、その失敗を許す。 -/
+* `unprotected` — `IF` などの条件が、副問い合わせか外部の呼び出しを守らない式を持つノード。モデルは、その失敗を許す。
+* `laterRead` — 対象が、パイプラインのテーブルを読む論理ビューで、テーブルができた後に読むことを前提とするか（`Translate.viewReadingPremise`）。 -/
 structure Rests where
   contracts : List Callee
   premises : List (SizeKind × List String)
   unprotected : List String
+  laterRead : Bool
 
 /-- 意味: 変換の結果から取り出す。`cs` はプロジェクトの契約。 -/
 def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rests :=
   { contracts := (T.nodes.flatMap (·.calls)).eraseDups
     premises := T.premises
-    unprotected := (T.nodes.filter fun n => n.source.unprotected (Translate.treeDecls [] cs)).map (·.name) }
+    unprotected := (T.nodes.filter fun n => n.source.unprotected (Translate.treeDecls [] cs)).map (·.name)
+    laterRead := T.readingPremises.contains Translate.viewReadingPremise }
 
 theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.Delivered} {f : Callee} :
     f ∈ (Rests.of cs T).contracts ↔ ∃ n ∈ T.nodes, f ∈ n.calls := by
@@ -230,16 +233,18 @@ theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.De
 
 /-- One thing the result about a target rests on. Closed: no constructor carries a text.
 
-意味: 「範囲内」の対象に付ける印。外部契約に頼ること、Flowtract が生成する前提の種類、条件に守られない式があること。 -/
+意味: 「範囲内」の対象に付ける印。外部契約に頼ること、Flowtract が生成する前提の種類、条件に守られない式があること、テーブルを読む論理ビュー
+であること。 -/
 inductive Mark where
   | contract
   | size (k : SizeKind)
   | unprotected
+  | laterRead
   deriving DecidableEq
 
 namespace Mark
 
-def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .unprotected]
+def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .unprotected, .laterRead]
 
 theorem mem_all (m : Mark) : m ∈ all := by
   cases m with
@@ -253,6 +258,7 @@ def name : Mark → String
   | .size .rowNumber => "premise added by Flowtract: ROW_NUMBER within INT64"
   | .size .length => "premise added by Flowtract: length of a string or an array within INT64"
   | .unprotected => "a condition that does not protect a subquery or an external call"
+  | .laterRead => "a logical view that is read after its tables were built"
 
 /-- 意味: 印の説明。どの診断にも同じ文を使う。 -/
 def text : Mark → String
@@ -261,6 +267,8 @@ def text : Mark → String
   | .size k => Translate.sizeStatement k ++ " Flowtract adds this premise about the capacity of the execution environment by itself, and shows it in the goals and the report."
   | .unprotected =>
     "A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it."
+  | .laterRead =>
+    "The table is a logical view over tables of the project. What is proved for it holds of a reading after one run built these tables, with the external input tables it reads itself unchanged since that run. What it shows at other times is not part of the model."
 
 end Mark
 
@@ -270,6 +278,7 @@ def Rests.marks (r : Rests) : List Mark :=
     | .contract => !r.contracts.isEmpty
     | .size k => r.premises.any (·.1 == k)
     | .unprotected => !r.unprotected.isEmpty
+    | .laterRead => r.laterRead
 
 theorem Rests.contract_marked {r : Rests} {f : Callee} (h : f ∈ r.contracts) : .contract ∈ r.marks :=
   List.mem_filter.2 ⟨Mark.mem_all _, by cases hc : r.contracts with
@@ -286,5 +295,11 @@ theorem Rests.unprotected_marked {cs : List Translate.ContractDecl} {T : Transla
   cases hc : (Rests.of cs T).unprotected with
   | nil => rw [hc] at hm; cases hm
   | cons => simp
+
+theorem Rests.laterRead_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
+    (h : Translate.viewReadingPremise ∈ T.readingPremises) : .laterRead ∈ (Rests.of cs T).marks := by
+  refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
+  show T.readingPremises.contains Translate.viewReadingPremise = true
+  exact List.contains_iff_mem.2 h
 
 end Flowtract.Assess

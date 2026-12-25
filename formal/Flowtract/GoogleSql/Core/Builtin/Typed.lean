@@ -1,14 +1,17 @@
+import Flowtract.GoogleSql.Core.Builtin.CastFormat
 import Flowtract.GoogleSql.Core.Builtin.Json
+import Flowtract.GoogleSql.Core.Lib.Nested
 import Flowtract.GoogleSql.Core.Builtin.Text
 
 /-!
 # Flowtract.GoogleSql.Core.Builtin.Typed — functions whose result depends on the types of the arguments
 
-A value of the model carries neither the names of the fields of a STRUCT nor the type of the ends of a RANGE. The JSON functions, `FORMAT`
-with `%t` and `%T`, and `TYPEOF` depend on them, so here a function is one name **with the types of its arguments**.
+A value of the model carries neither the names of the fields of a STRUCT nor the type of the ends of a RANGE, and a NULL shows no type at all.
+The JSON functions, `FORMAT` and `TYPEOF` depend on them, so here a function is one name **with the types of its arguments**.
 
 Sources: "JSON encodings" (page "JSON functions"), "%t and %T behavior" (page "String functions"), `TYPEOF` (page "Utility functions"), and
-the page "Format elements" for `CAST(… AS … FORMAT …)`. Known are the texts `TO_JSON_STRING` gives for values whose encoding is known, with
+the page "Format elements" for `CAST(… AS … FORMAT …)` (see `CastFormat`). A cast of a STRUCT with a field of which the cast is only partly
+known (`castNested`) is here too, because it needs the types of the fields. Known are the texts `TO_JSON_STRING` gives for values whose encoding is known, with
 names of fields that need no escape and are all different; and the names `TYPEOF` gives for types without a STRUCT. A NULL time zone after
 `AT TIME ZONE` is open: the page does not mention it.
 -/
@@ -77,7 +80,8 @@ theorem typesCode_inj : ∀ {a b : List SqlType}, typesCode a = typesCode b → 
     obtain ⟨rfl, h1⟩ := SqlType.code_inj h
     rw [typesCode_inj h1]
 
-/-- 意味: 引数の型によって結果の変わる関数の種類。`castTo` は、書式を指定した、型 `target` への変換で、引数は、値、書式、あればタイムゾーン。 -/
+/-- 意味: 引数の型によって結果の変わる関数の種類。`castTo` は、書式を指定した、型 `target` への変換で、引数は、値、書式、あればタイムゾーン。
+`castNested` は、STRUCT から STRUCT への変換のうち、値の一部だけを定めた変換が、欄の中にあるもの。 -/
 inductive TypedKind where
   | toJson
   | toJsonString
@@ -87,6 +91,10 @@ inductive TypedKind where
   | typeName
   | castTo (target : SqlType)
   | date
+  | jsonSet
+  | jsonArrayAppend
+  | jsonArrayInsert
+  | castNested (target : SqlType)
   deriving DecidableEq, Repr
 
 /-- 意味: 関数の種類と、引数の型の並び。 -/
@@ -96,16 +104,17 @@ structure TypedFact where
   deriving DecidableEq, Repr
 
 mutual
-/-- 意味: 型の中に、JSON にするときに失敗しうる値の型があること。正確に表せない数を含みうる NUMERIC と BIGNUMERIC、JSON、および、文書に JSON での
-書き方の無い GEOGRAPHY。 -/
-def SqlType.risky : SqlType → Bool
-  | .numeric | .bignumeric | .json | .geography => true
-  | .array t => t.risky
-  | .struct fs => SqlType.anyRisky fs
+/-- 意味: 型の中に、JSON にするときに失敗しうる値の型があること。文書に JSON での書き方の無い GEOGRAPHY と、`wide` が真なら、正確に表せない数を
+含みうる NUMERIC と BIGNUMERIC。 -/
+def SqlType.risky (wide : Bool) : SqlType → Bool
+  | .numeric | .bignumeric => wide
+  | .geography => true
+  | .array t => SqlType.risky wide t
+  | .struct fs => SqlType.anyRisky wide fs
   | _ => false
-def SqlType.anyRisky : List (String × SqlType) → Bool
+def SqlType.anyRisky (wide : Bool) : List (String × SqlType) → Bool
   | [] => false
-  | (_, t) :: fs => t.risky || SqlType.anyRisky fs
+  | (_, t) :: fs => SqlType.risky wide t || SqlType.anyRisky wide fs
 end
 
 mutual
@@ -157,16 +166,97 @@ def knownText (ts : List SqlType) : List Value → Option (Except Err Value)
   | [_, none] => give none
   | _ => none
 
-/-- NULL for a value or a format that is NULL. -/
-def knownCast : List Value → Option (Except Err Value)
+/-- NULL for a value or a format that is NULL; else what `CastFormat` knows.
+
+意味: 書式を指定した、型 `a` から `t` への変換の、分かっている値。 -/
+def knownCast (a t : SqlType) : List Value → Option (Except Err Value)
   | none :: _ | some _ :: none :: _ => give none
+  | vs => (CastFormat.value a t vs).bind fun d => give (some d)
+
+/-- 意味: 型の変換について分かっていること。`sure` は、どの値でも失敗しないこと。`run` は、NULL でない値の変換で、値を定めていないか、失敗するなら「なし」。 -/
+structure PartCast where
+  sure : Bool
+  run : Datum → Option Value
+
+/-- 意味: 分かっている値。失敗と、分かっていないことは「なし」。 -/
+def given : Option (Except Err Value) → Option Value
+  | some (.ok v) => some v
   | _ => none
+
+/-- 意味: STRUCT でも配列でもない型どうしの変換。`CastFn` と `CastFact` にあるもの。 -/
+def leafCast (a t : SqlType) : Option PartCast :=
+  if a = t then some ⟨true, fun d => some (some d)⟩
+  else if a = .int64 ∧ t = .float64 then some ⟨true, fun d => given (some (Conv.toFloat.run d))⟩
+  else match CastFn.all.find? fun f => decide (f.source = a ∧ f.target = t) with
+    | some f => some ⟨f.always, fun d => given (some (f.conv d))⟩
+    | none => match CastFact.all.find? fun f => !f.isParse && decide (f.source = a ∧ f.target = t) with
+      | some f => some ⟨f.entry.total, fun d => given (f.known [some d])⟩
+      | none => none
+
+mutual
+/-- An ARRAY is cast only where `convOf` casts it: between arrays the documentation allows equal types only.
+
+意味: 型 `a` から型 `t` への変換。STRUCT は、欄ごとに変換する。定めていないものは「なし」。 -/
+def partCast : SqlType → SqlType → Option PartCast
+  | .struct fs, .struct gs => (partFields fs gs).map fun p => ⟨p.1, fun
+    | .struct xs => (p.2 xs).map fun ys => some (.struct ys)
+    | _ => none⟩
+  | .array a, .array t => (convOf (.array a) (.array t)).map fun c => ⟨c.always, fun d => given (some (c.run d))⟩
+  | a, t => leafCast a t
+def partFields : List (String × SqlType) → List (String × SqlType) → Option (Bool × (List Value → Option (List Value)))
+  | [], [] => some (true, fun xs => if xs.isEmpty then some [] else none)
+  | (_, a) :: fs, (_, t) :: gs => match partCast a t, partFields fs gs with
+    | some c, some p => some (c.sure && p.1, fun
+      | [] => none
+      | none :: xs => (p.2 xs).map (none :: ·)
+      | some d :: xs => (c.run d).bind fun v => (p.2 xs).map (v :: ·))
+    | _, _ => none
+  | _, _ => none
+end
+
+def nestedSure (ts : List SqlType) (t : SqlType) : Bool := (ts.head?.bind (partCast · t)).any (·.sure)
+
+/-- 意味: STRUCT の変換の、分かっている値。NULL は NULL。どの欄の値も分かるときだけ値がある。 -/
+def knownNested (ts : List SqlType) (t : SqlType) : List Value → Option (Except Err Value)
+  | [none] => give none
+  | [some d] => (ts.head?.bind (partCast · t)).bind fun c => (c.run d).bind give
+  | _ => none
+
+/-- A text that is a number is read, one that is not leaves the whole open; a cast without a meaning stays without one. -/
+example : let c := partCast (.struct [("x", .int64), ("y", .string)]) (.struct [("a", .float64), ("b", .int64)]);
+    (c.bind (·.run (.struct [none, some (.str "5")]))) = some (some (.struct [none, some (.int 5)])) ∧
+    (c.bind (·.run (.struct [none, some (.str "five")]))).isNone ∧ c.any (·.sure) = false ∧
+    (partCast (.struct [("x", .date)]) (.struct [("x", .int64)])).isNone := by decide +kernel
 
 /-- The date of a DATE, or of a text that is a date and nothing else. The value of any other text is open. -/
 def knownDate : List Value → Option (Except Err Value)
   | [some (.date d)] => give (some (.date d))
   | [some (.str s)] => (dateOf? s.toList).bind fun d => give (some (.date d))
   | _ => none
+
+/-- 意味: `FORMAT` が失敗しうること。`ts` は、書式を含む引数の型。書式が NULL なら失敗しない。書式が読めて、引数の数と型と値が指定子に合えば、
+NULL の引数があっても失敗しない。ただし、結果が `maxTextBytes` バイトを超えないと分かるときに限る。 -/
+def formatFails (ts : List SqlType) : List Value → Bool
+  | none :: _ => false
+  | some (.str f) :: vs => match Format.pieces? f.toList.length f.toList with
+    | some ps => !Format.acceptsTyped ps (ts.drop 1) vs || decide (maxTextBytes < Format.room ps vs)
+    | none => true
+  | _ => true
+
+/-- 意味: `FORMAT` の値。書式と引数が合っていて、NULL の引数が `%t` と `%T` のほかの指定子に当たれば NULL。ほかは `TextFact.formatValue` と同じ。 -/
+def knownFormat (ts : List SqlType) (vs : List Value) : Option (Except Err Value) :=
+  match vs with
+  | some (.str f) :: rest => match Format.pieces? f.toList.length f.toList with
+    | some ps =>
+      if Format.acceptsTyped ps (ts.drop 1) rest && Format.meetsNull ps rest && Format.room ps rest ≤ maxTextBytes then give none
+      else TextFact.formatValue vs
+    | none => none
+  | _ => TextFact.formatValue vs
+
+/-- A NULL of the right type gives NULL; one of a wrong type can be an error. -/
+example : formatFails [.string, .int64] [some (.str "%05d"), none] = false ∧ formatFails [.string, .string] [some (.str "%d"), none] = true ∧
+    (match knownFormat [.string, .int64] [some (.str "%05d"), none] with | some (.ok none) => true | _ => false) = true ∧
+    (match knownFormat [.string, .string] [some (.str "%d"), none] with | none => true | _ => false) = true := by decide +kernel
 
 /-- 意味: 関数の種類ごとに、引数の型の並びの形が正しいこと。名前と値を並べる関数では、1 つおきに STRING。ほかの正しさは、解析器が確かめている。 -/
 def wellFormed : TypedKind → List SqlType → Bool
@@ -176,33 +266,47 @@ def wellFormed : TypedKind → List SqlType → Bool
   | .format, .string :: _ => true
   | .jsonObject, [.array .string, .array _] => true
   | .jsonObject, ts => pairsOf ts
+  | .jsonSet, .json :: ts | .jsonArrayAppend, .json :: ts | .jsonArrayInsert, .json :: ts => changesOf ts
+  | .castNested t, [a] => (partCast a t).isSome
   | _, _ => false
 where
   pairsOf : List SqlType → Bool
     | [] => true
     | .string :: _ :: ts => pairsOf ts
     | _ => false
+  /-- One path with its value or more, and the flag. -/
+  changesOf : List SqlType → Bool
+    | .string :: _ :: ts => decide (ts = [.bool]) || changesOf ts
+    | _ => false
 
 def result : TypedKind → SqlType
-  | .toJson | .jsonArray | .jsonObject => .json
+  | .toJson | .jsonArray | .jsonObject | .jsonSet | .jsonArrayAppend | .jsonArrayInsert => .json
   | .toJsonString | .format | .typeName => .string
-  | .castTo t => t
+  | .castTo t | .castNested t => t
   | .date => .date
 
 /-- 意味: 関数ごとの、分かっていること。 -/
 def entry (f : TypedFact) : Entry :=
   let base (text : String) := Entry.table text (if wellFormed f.kind f.types then [f.types] else []) (result f.kind) (result f.kind)
-  let wide := f.types.any (·.risky)
+  let wide := f.types.any (SqlType.risky true)
   match f.kind with
-  | .toJson => .sure { base "TO_JSON" with strict := false, fails := fun vs => wide || (vs.drop 1).any (·.isNone) } fun _ => none
+  | .toJson => .sure { base "TO_JSON" with
+      strict := false, fails := fun vs => f.types.any (SqlType.risky false) || JsonFact.wideFails wide vs } fun
+      | [_, none] => give none
+      | _ => none
   | .toJsonString => .sure { base "TO_JSON_STRING" with strict := false, total := true } (knownText f.types)
   | .jsonArray => .sure { base "JSON_ARRAY" with strict := false, fails := fun _ => wide } fun _ => none
   | .jsonObject => .sure { base "JSON_OBJECT" with strict := false, fails := fun vs => wide || JsonFact.objectFails vs } fun _ => none
-  | .format => .sure { base "FORMAT" with strict := false, fails := TextFact.formatFails } TextFact.formatValue
+  | .format => .sure { base "FORMAT" with strict := false, fails := formatFails f.types } (knownFormat f.types)
   | .typeName => .sure { base "TYPEOF" with strict := false, total := true } fun _ => match f.types with
       | [t] => if t.hasStruct then none else give (some (.str t.text))
       | _ => none
-  | .castTo t => .sure { base ("CAST(… AS " ++ t.text ++ " FORMAT …)") with strict := false } knownCast
+  | .castTo t => .sure { base ("CAST(… AS " ++ t.text ++ " FORMAT …)") with
+      strict := false, fails := CastFormat.fails (f.types.headD t) t } (knownCast (f.types.headD t) t)
+  | .castNested t => .sure { base ("CAST(… AS " ++ t.text ++ ")") with fails := fun _ => !nestedSure f.types t } (knownNested f.types t)
+  | .jsonSet => .sure { base "JSON_SET" with strict := false, fails := fun vs => wide || JsonFact.changeFails false vs } fun _ => none
+  | .jsonArrayAppend => .sure { base "JSON_ARRAY_APPEND" with strict := false, fails := fun vs => wide || JsonFact.changeFails true vs } fun _ => none
+  | .jsonArrayInsert => .sure { base "JSON_ARRAY_INSERT" with strict := false, fails := fun vs => wide || JsonFact.changeFails true vs } fun _ => none
   | .date => .sure { base "DATE" with fails := fun _ => f.types != [.date] } knownDate
 
 theorem entry_ok (f : TypedFact) : f.entry.Ok := by
@@ -218,6 +322,10 @@ def kindCode : TypedKind → List Nat
   | .typeName => [5]
   | .castTo t => 6 :: t.code
   | .date => [7]
+  | .jsonSet => [8]
+  | .jsonArrayAppend => [9]
+  | .jsonArrayInsert => [10]
+  | .castNested t => 11 :: t.code
 
 theorem code_inj {f g : TypedFact} (h : kindCode f.kind ++ typesCode f.types = kindCode g.kind ++ typesCode g.types) : f = g := by
   obtain ⟨a, ts⟩ := f
@@ -238,6 +346,10 @@ def kindCtor : TypedKind → Ctor
   | .typeName => .mk "typeName" []
   | .castTo t => .mk "castTo" [.type t]
   | .date => .mk "date" []
+  | .jsonSet => .mk "jsonSet" []
+  | .jsonArrayAppend => .mk "jsonArrayAppend" []
+  | .jsonArrayInsert => .mk "jsonArrayInsert" []
+  | .castNested t => .mk "castNested" [.type t]
 
 end TypedFact
 
