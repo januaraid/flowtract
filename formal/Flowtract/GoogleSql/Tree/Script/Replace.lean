@@ -271,12 +271,7 @@ theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m
     obtain ⟨os, -, h6⟩ := bind_ok.1 h4
     dsimp only at h6
     refine ⟨z, h3, fun n => ?_⟩
-    split at h6
-    · cases h6
-    split at h6
-    · cases h6
-    split at h6
-    · cases h6
+    repeat (split at h6; · cases h6)
     cases h6; rfl
   unfold Script.Item.steps at h1
   simp only [hk, hr] at h1
