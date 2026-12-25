@@ -910,8 +910,9 @@ def candidateProblems (i : Input) (en : Entry) : List String :=
   | some c, some f =>
     let name := "`" ++ f.proof.name.toString ++ "`"
     (if f.counterexample.isSome then [] else
-      ["the data constant `" ++ c.toString ++ "` is not in the compiled project, is not of type Flowtract.Verify.Counterexample, or is not written as a literal (tables, rows, answers and values written out)" ++
-        (if f.unread.isEmpty then "" else ". What could not be read: " ++ f.unread)]) ++
+      -- the reason the reader gives, where it gives one; else what it can be
+      [if f.unread.isEmpty then "the data constant `" ++ c.toString ++ "` is not in the compiled project, is not of type Flowtract.Verify.Counterexample, or is not written as a literal (tables, rows, answers and values written out)"
+        else "the data of the counterexample could not be read: " ++ f.unread]) ++
     (match f.counterexample.map (unfitColumns i.model) with
       | some (x :: xs) => [unfitText ++ " Columns: " ++
           ", ".intercalate ((x :: xs).map fun y => y.1 ++ "." ++ y.2)]
@@ -2280,7 +2281,7 @@ theorem PrintedPremise.asks_ne (p : PrintedPremise) : p.asks ≠ [] := by
 def PrintedPremise.own : PrintedPremise → List String
   | .premise (.inputSchema t) => [t.table ++ ": " ++ ", ".intercalate (t.columns.map (·.text)) ++ "."]
   | .premise (.existingSchema e) => [e.table ++ ": " ++ ", ".intercalate (e.columns.map fun c => c.name.getD "(unnamed)" ++ " " ++ c.type.text) ++ "."]
-  | .contract _ _ c => ["Digest of the contract with " ++ (contractRef c).1 ++ ": " ++ c.digest ++ "."]
+  | .contract _ _ c => [(contractRef c).1 ++ " (digest " ++ c.digest ++ ")."]
   | _ => []
 
 /-- 意味: 確認すること 1 つの、文の報告での行。ノードの送る文についてなら前にノードの名前を、容量についてなら後ろに、もとになったノードを書く。 -/

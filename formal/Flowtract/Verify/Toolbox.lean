@@ -9,9 +9,11 @@ import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.Recur
 import Flowtract.GoogleSql.Core.Merge.Newest
+import Flowtract.GoogleSql.Core.Merge.Asserts
 import Flowtract.GoogleSql.Core.Merge.Loop
 import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Core.Merge.Snapshot
+import Flowtract.GoogleSql.Core.Merge.Variable
 
 /-!
 # Flowtract.Verify.Toolbox — one import for the author of proofs

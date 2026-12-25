@@ -30,7 +30,7 @@ with, and are part of the executable:
   the namespaces `Flowtract`, `Flowtract.Verify` and `Flowtract.GoogleSql.Core` open) — not as
   written, and never with a part of its proof.
 
-The instruction text prints less than these lists where a reader does not need it (`Item.isFunction`, `Item.isState`, `Item.isClock`); the
+The instruction text prints less than these lists where a reader does not need it (`Item.isFunction`, `Item.isCase`, `Item.isScript`, `Item.isState`, `Item.isClock`); the
 machine-readable work package has all of them.
 
 The selection is for the reader; it is not a definition of what a proof may use (a proof
@@ -94,7 +94,7 @@ def goalLemmas : List Name :=
     -- an input that several statements read
     ``everyRead_holds, ``fixedRows_holds, ``rowsOnlyAdded_holds, ``unchanged_holds, ``unchanged_same, ``unchanged_added, ``unchanged_fixed,
     -- the premises can hold together
-    ``satShown_of_input, ``satShown_empty, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
+    ``satShown_of_input, ``satShown_empty, ``satShown_computed, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- the parts of a query that `Lemmas` does not have
     ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.agg_mem, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.col_cell, ``Rel.den_typed,
     ``Datum.optHasType_iff, ``Row.write_asIs, ``Fn.dateAt_ok,
@@ -119,12 +119,12 @@ def stateLemmas : List Name :=
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows,
     -- statements under a condition of a script, variables, a dbt microbatch, and partitions that are replaced
-    ``Closure.Steps.gated, ``Closure.StoredSteps.gated, ``Rel.single_rows, ``Rel.union_rows, ``Rel.assigned_risks, ``Rel.assigned_rows, ``Rel.variable_risks, ``Rel.variable_rows, ``Rel.variable_reach,
+    ``Closure.Steps.gated, ``Closure.StoredSteps.gated, ``Rel.single_rows, ``Rel.assigned_risks, ``Rel.assigned_rows, ``Rel.variable_risks, ``Rel.variable_rows, ``Rel.variable_reach,
     ``Closure.StoredSteps.plain, ``Batch.window_steps, ``Batch.source_rows, ``Batch.inWindow_some, ``Partitions.declared_step,
     ``Partitions.replace_steps, ``Partitions.trunc_eval, ``Partitions.startOf_plain, ``Partitions.hit_of_mem,
     ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.setToField_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
     -- the variables and the loops of a script
-    ``Rel.checked_risks, ``Rel.next_risks, ``Rel.next_rows, ``Rel.beside_variable, ``Rel.variable_alone_reach, ``Rel.variable_one,
+    ``Rel.checked_risks, ``Rel.checkedRow_risks, ``Rel.next_risks, ``Rel.next_rows,
     -- a dbt snapshot
     ``Snapshot.changed_eval, ``Snapshot.isNew_iff, ``Snapshot.isNew_absent, ``Snapshot.isChanged_iff, ``Snapshot.noEnd_eval,
     ``Merge.part_sublist, ``eq_alike]
@@ -137,9 +137,20 @@ def clockLemmas : List Name :=
 /-- Said of statements that use the current date or time only. -/
 def Item.isClock (x : Item) : Bool := clockLemmas.any (·.toString == x.name)
 
+/-- Said of every pipeline with cases, also of one in which no table keeps its content. -/
+def Item.isCase (x : Item) : Bool := ["Flowtract.Verify.Program.goals_of_one", "Flowtract.Verify.Closure.Steps.kept"].contains x.name
+
+/-- Said of the variables, conditions and loops of a script only. -/
+def Item.isScript (x : Item) : Bool :=
+  ["Variable", "Loop", "Asserts"].any (x.modul == "Flowtract.GoogleSql.Core.Merge." ++ ·) || x.name.endsWith "Steps.gated" ||
+    ["withVar", "alone", "fieldOf", "assigned", "assigned_risks", "assigned_rows", "single_rows"].any (x.name == "Flowtract.GoogleSql.Core.Rel." ++ ·)
+
 /-- Said of tables that keep their content only. -/
 def Item.isState (x : Item) : Bool :=
-  x.modul.startsWith "Flowtract.GoogleSql.Core.Merge." && x.modul != "Flowtract.GoogleSql.Core.Merge.Rows" || (x.modul == "Flowtract.Verify.Branches" && x.name != "Flowtract.Verify.satShown_empty") || stateLemmas.any (·.toString == x.name)
+  !x.isCase && !x.isScript &&
+    (x.modul.startsWith "Flowtract.GoogleSql.Core.Merge." && x.modul != "Flowtract.GoogleSql.Core.Merge.Rows" ||
+      (x.modul == "Flowtract.Verify.Branches" && !["Flowtract.Verify.satShown_empty", "Flowtract.Verify.satShown_computed"].contains x.name) ||
+      stateLemmas.any (·.toString == x.name))
 
 /-- The module of the supporting lemmas. -/
 def lemmasModule : Name := `Flowtract.GoogleSql.Core.Lemmas

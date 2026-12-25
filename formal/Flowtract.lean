@@ -40,6 +40,7 @@ import Flowtract.Words.Parts.Syntax
 import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Cases
+import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.Incr
 import Flowtract.Words.Parts.JoinErr
 import Flowtract.Words.Parts.Clauses

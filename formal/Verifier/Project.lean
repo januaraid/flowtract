@@ -321,6 +321,12 @@ def err (what : String) (e : Expr) : Except String Err :=
     | _ => notLiteral (what ++ ": a kind of size") k
   | _ => notLiteral (what ++ ": a kind of error") e
 
+/-- A cell of the row of a stated cause. Without `some` Lean lifts `Value.int 0` into the outer `Option`, and the constant holds no literal. -/
+def cell (what : String) (e : Expr) : Except String (Option Value) :=
+  match ctorApp e with
+  | some (``Bind.bind, _) => .error (what ++ ": a value in the row of the stated cause is written without `some`. What to do: write `some (Value.int 0)` for a value, `some none` for a NULL, and `none` for a column that is not computed yet")
+  | _ => option (what ++ ": a value of the row of the stated cause (`some (Value.int 0)`, `some none` for a NULL, `none` for a column that is not computed yet)") (value what) e
+
 /-- The stated cause of a failure, written as a structure instance of literals. -/
 def cause (what : String) (e : Expr) : Except String NodeCause :=
   match ctorApp e with
@@ -331,7 +337,7 @@ def cause (what : String) (e : Expr) : Except String NodeCause :=
                at_ := { path := ← (← list what p).mapM (number (what ++ ": a position in the plan"))
                         expr := ← option (what ++ ": the number of an expression") (number what) x
                         sub := ← (← list what s).mapM (number (what ++ ": a position in the expression"))
-                        row := ← (← list what r).mapM (option (what ++ ": a value of the row, or none for a column that does not exist yet") (value what))
+                        row := ← (← list what r).mapM (cell what)
                         err := ← err what er } }
     | _ => notLiteral (what ++ ": a stated cause") c
   | _ => notLiteral (what ++ ": a stated cause") e
@@ -443,7 +449,7 @@ def externalAnswer (what : String) (e : Expr) : Except String Verify.ExternalAns
 def counterexample (env : Environment) (constant : Name) : Except String Verify.Counterexample := do
   let c := constant.toString
   if let some t := shapeFault? env then
-    throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads"
+    throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package; `flowtract upgrade` names the one of this program)"
   let some ci := env.find? constant | throw s!"{c}: no such constant in the compiled project"
   let typeOk := match peel ci.type with
     | .const t _ => t == ``Verify.Counterexample

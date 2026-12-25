@@ -169,8 +169,13 @@ structure Printed where
   /-- The body was asked for and is not here: too large, or the printer failed. -/
   unprinted : Bool := false
 
-def printed (ci : ConstantInfo) (bare : Bool := false) (bound : Nat := printBound) : MetaM Printed := do
-  let signature ← pp ci.type
+/-- What stands in the place of a type that says the cases of a match and could not be printed. -/
+def casesUnprinted : String := "（この型は大きいので、書き出せなかった。どの場合があるかは、ここには示していない。）"
+
+def printed (ci : ConstantInfo) (bare : Bool := false) (bound : Nat := printBound) (cases : Bool := false) : MetaM Printed := do
+  let whole := fun (o : Options) => (o.setBool `pp.deepTerms true).set `pp.maxSteps (1000000 : Nat)
+  let signature ← if cases then some <$> (·.getD #[.text casesUnprinted]) <$> withOptions whole (pp ci.type (bound := outsideBound))
+    else pp ci.type
   let statement ← reading false ci.type {}
   let mut params := none
   let mut body := none
@@ -188,7 +193,7 @@ def printed (ci : ConstantInfo) (bare : Bool := false) (bound : Nat := printBoun
       body := some bd
   let value ← match bare, ci.value? with
     | true, some v => if ci.isTheorem then pure none else
-      withOptions (fun o => (o.setBool `pp.deepTerms true).set `pp.maxSteps (1000000 : Nat)) (pp v (bound := bound))
+      withOptions whole (pp v (bound := bound))
     | _, _ => pure none
   let unprinted := bare && ci.value?.isSome && !ci.isTheorem && value.isNone
   return { signature, statement, params, body, value, unprinted }
@@ -413,20 +418,22 @@ def printedJ (p : Printed) : String :=
 
 /-- The concise notation of every declaration named, by name. Printed in the namespace of
 the declaration, without open namespaces. Where the work for one reaches its bound, its source
-text is shown instead. `bare`: no source text says it, so its body is printed too. -/
-def printAll (env : Environment) (names : List (String × Name)) (bare outside : String → Bool) :
+text is shown instead. `bare`: no source text says it, so its body is printed too. `cases`: its type is printed whole,
+because it says the cases of a match that the source text need not show; where that fails, the place says so. -/
+def printAll (env : Environment) (names : List (String × Name)) (bare outside : String → Bool)
+    (cases : String → Bool := fun _ => false) :
     IO (Std.HashMap String String) := do
   let mut out : Std.HashMap String String := {}
   for (s, n) in names do
     let some ci := env.find? n | continue
-    let act : MetaM String := do return printedJ (← printed ci (bare s) (if outside s then outsideBound else printBound))
+    let act : MetaM String := do return printedJ (← printed ci (bare s) (if outside s then outsideBound else printBound) (cases s))
     let ctx : Core.Context :=
       { fileName := "<catalog>", fileMap := default, maxHeartbeats := partBudget
         currNamespace := n.getPrefix, openDecls := [] }
     try
       let (j, _) ← (act.run' {}).toIO ctx { env }
       out := out.insert s j
-    catch _ => pure ()
+    catch _ => if cases s then out := out.insert s (printedJ { signature := some #[.text casesUnprinted] })
   return out
 
 end Generator
