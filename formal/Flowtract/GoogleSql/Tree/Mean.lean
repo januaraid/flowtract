@@ -69,31 +69,31 @@ def meaning (D : Decls) (w : World) (node : String) : Meaning where
       | none => ∃ op, calledOp f.name parts f.safe t.sql? vs.length = some op ∧ res = op.value w.env vs
   form f parts rs res := scalarCallee D f = none ∧ freshOf f.name = none ∧ ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ op.Early w.env rs res
   cast a t safe v res := if a = t then res = .ok v else ∃ f, castOf a t = some f ∧ res = (castOp safe f).value w.env [v]
-  agg f t rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row), s.node = node ∧ match D.extern? f.name f.sig.context with
+  agg f t rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row), s.node = node ∧ match D.extern? f.name f.sig with
     | some c => (AggFn.run w s sh.still rows (.ext c.callee [])).Out res
     | none => ∃ a, t.sql?.bind (aggOf f.name) = some a ∧ (a.run w s sh.still rows).Out res
   win f _ rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row) (fn : WinFn), s.node = node ∧
-    (∃ c, D.extern? f.name f.sig.context = some c ∧ fn = .ext c.callee []) ∧
+    (∃ c, D.extern? f.name f.sig = some c ∧ fn = .ext c.callee []) ∧
     ((∃ i < rows.length, ∃ e ∈ (fn.run w s sh rows i).errs, res = .error e) ∨
       ((∀ i < rows.length, (fn.run w s sh rows i).ok = true) ∧ res = .ok ((List.range rows.length).map fun i => (fn.run w s sh rows i).val)))
-  pos f t nulls s res := D.extern? f.name f.sig.context = none ∧
+  pos f t nulls s res := D.extern? f.name f.sig = none ∧
     ∃ (p : Core.PosFn) (v : Value), t.sql?.bind (posOf f.name · nulls) = some p ∧ (p.run v s).Out res
   apart f := f.name ∉ lazyNames ∧ (scalarCallee D f).isSome = true
-  tvf n context resolved args res := ∃ (s : Site) (c : Contract) (consts : Core.Row) (rows : List (List Value)),
-    s.node = node ∧ D.extern? n context c.callee.model = some c ∧ Given D args = some (consts, c.callee.model, some rows) ∧
+  tvf n sig resolved args res := ∃ (s : Site) (c : Contract) (consts : Core.Row) (tables : List (List (List Value))) (rows : List (List Value)),
+    s.node = node ∧ D.tvf? n sig c.callee.model resolved consts = some c ∧ Given D args = some (consts, c.callee.model, tables) ∧
+    (∃ united, c.form.handed tables = some united ∧ rows.Perm united) ∧
     match c.form with
-      | .table _ _ => res = (w.ext s c.callee ⟨consts, rows⟩).mapError fun _ => .external
-      | .rowwise _ _ => ∃ p is, c.placement = some p ∧ positions (relationNames resolved) c.inputs = some is ∧
-          ∃ out : List (Except Err Core.Table), Core.Each (fun r a => ∃ s' : Site, s'.node = node ∧ a = w.ext s' c.callee ⟨consts, [Core.Den.argRow is r]⟩) rows out ∧
+      | .rowwise _ _ => ∃ p is, some c.place = some p ∧ positions (relationNames resolved) c.inputs = some is ∧
+          ∃ out : List (Except Err Core.Table), Core.Each (fun r a => ∃ s' : Site, s'.node = node ∧ a = w.ext s' c.callee ⟨givenOf consts, [Core.Den.argRow is r]⟩) rows out ∧
           ((∃ e, Except.error e ∈ out ∧ res = .error .external) ∨
             ∃ ts : List Core.Table, out = ts.map .ok ∧ res = .ok (List.zipWith (fun r t => t.map (placed p r)) rows ts).flatten)
-      | _ => False
+      | f => f.whole?.isSome = true ∧ res = (w.ext s c.callee ⟨givenOf consts, rows⟩).mapError fun _ => .external
 where
-  /-- The constants, the model and the table of a call. -/
-  Given (D : Decls) : List ArgVal → Option (Core.Row × Option String × Option (List (List Value)))
-    | [] => some ([], none, none)
+  /-- The constants, the model and the tables of a call. -/
+  Given (D : Decls) : List ArgVal → Option (Core.Row × Option String × List (List (List Value)))
+    | [] => some ([], none, [])
     | .scalar v :: as => (Given D as).map fun x => (v :: x.1, x.2)
     | .model n i :: as => (Given D as).bind fun x => if x.2.1.isSome then none else (D.model? n i).map fun m => (x.1, some m, x.2.2)
-    | .relation rows :: as => (Given D as).bind fun x => if x.2.2.isSome then none else some (x.1, x.2.1, some rows)
+    | .relation rows :: as => (Given D as).map fun x => (x.1, x.2.1, rows :: x.2.2)
 
 end Flowtract.GoogleSql.Tree

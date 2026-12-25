@@ -211,8 +211,8 @@ theorem ReadRows.perm {f : Fn} {width : Nat} {d : Bool} {n : String} {hv : Optio
 
 /-- How the conversion writes a call. `es` are the converted arguments, HAVING and the keys included. -/
 theorem aggCall_ok {f : Fn} {t : Ty} {d : Bool} {m : Option AggMods} {es : List Core.Expr} {c : AggCall} (h : aggCall D f t d m es = .ok c) :
-    (∃ k, D.extern? f.name f.sig.context = some k ∧ d = false ∧ m = none ∧ c = ⟨.ext k.callee [], es⟩) ∨
-    (D.extern? f.name f.sig.context = none ∧ ∃ a, t.sql?.bind (aggOf f.name) = some a ∧
+    (∃ k, D.extern? f.name f.sig = some k ∧ d = false ∧ m = none ∧ c = ⟨.ext k.callee [], es⟩) ∨
+    (D.extern? f.name f.sig = none ∧ ∃ a, t.sql?.bind (aggOf f.name) = some a ∧
       ((∃ m', (m = some m' ∨ (m = none ∧ d = true ∧ m' = { args := es.length, distinct := true })) ∧ c = ⟨.of m' a, es⟩) ∨
         (m = none ∧ d = false ∧ c = ⟨a, es⟩) ∨
         (m = none ∧ a = .count ∧ d = true ∧ ∃ e, es = [e] ∧ c = ⟨.countDistinct, [e]⟩) ∨

@@ -146,6 +146,7 @@ def droppedReason (c : Schema.Column) : String :=
 * `index` — プロジェクトが名前を挙げた定数（`List Core.Contract`）の中での位置（先頭が 0）。
 * `inputs` — 表関数の入力の列の名前。型の並びと同じ順。
 * `placement` — 行ごとの表関数の新しい列が、入力の列の前に来るか後に来るか。契約に書かれていなければ「なし」。
+* `options` — 表関数の定数の引数の名前。`consts` と同じ順。
 * `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。 -/
 structure ContractDecl where
   index : Nat
@@ -154,6 +155,7 @@ structure ContractDecl where
   inputs : List String := []
   placement : Option Core.Placement := none
   consts : List SqlType
+  options : List String := []
   rows : RowCount
   same : Option Same
   digest : String
@@ -161,13 +163,13 @@ structure ContractDecl where
 
 /-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
 def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
-  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.rows = d.rows ∧ c.same = d.same
+  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same
 
 instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
 def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
-  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, rows := d.rows, same := d.same }
+  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, same := d.same }
 
 /-! ### The types of a plan depend on the data of the contracts only -/
 

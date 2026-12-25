@@ -59,8 +59,9 @@ def sizeName : SizeKind → String
   | .rowNumber => "row number"
   | .length => "length"
 
-/-- 意味: 契約の相手の名前。モデルを使う関数なら、モデルの名前も含む。 -/
-def calleeName (f : Callee) : String := f.fn ++ ((f.model.map (" with model " ++ ·)).getD "")
+/-- 意味: 契約の相手の名前。モデルを使う関数なら、モデルの名前も含む。1 つの関数に契約が 2 つ以上あるときの目印も含む。 -/
+def calleeName (f : Callee) : String :=
+  f.fn ++ ((f.model.map (" with model " ++ ·)).getD "") ++ if f.variant = "" then "" else " (" ++ f.variant ++ ")"
 
 /-- 意味: 契約の前提を指す参照。名前は `contract:` に相手の名前を続けたもの、識別値は、条項を含む契約の全体の識別値。 -/
 def contractRef (c : ContractDecl) : String × Digest := ("contract:" ++ calleeName c.callee, c.digest)

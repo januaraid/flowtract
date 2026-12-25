@@ -36,6 +36,7 @@ reading_noun contractWord : "外部の処理の契約"
   note "呼び出し先、引数と結果の型、結果の行数、同じ入力に同じ結果を返すかどうか、結果についての約束からなる。書いていない性質は使えない。" := Core.Contract
 reading_phrase contractForm (c : Core.Contract) : "{c}の呼び出しの形" := c.form
 reading_phrase contractConsts (c : Core.Contract) : "{c}の定数の引数の型" := c.consts
+reading_phrase contractOptions (c : Core.Contract) : "{c}の定数の引数の名前" := c.options
 reading_phrase contractInputs (c : Core.Contract) : "{c}の入力の列名" := c.inputs
 reading_phrase contractPlacement (c : Core.Contract) : "{c}の新しい列の置き場所（書かれていなければ値なし）" := c.placement
 reading_noun placementWord : "新しい列の置き場所" note "行ごとの表関数の結果で、新しい列が入力の表の列の前に来るか、後に来るか。" := Placement
@@ -59,12 +60,13 @@ reading_phrase rowCountMax (n : RowCount) : "{n}の最大の行数（値なし�
 reading_phrase rowCountHas (n : RowCount) (k : Nat) : "{k}行は、範囲{n}に入る" := n.has k
 reading_phrase rowCountMk (a : Nat) (b : Option Nat) : "{a}行以上、上限は{b}" := RowCount.mk a b
 reading_phrase clauseNever (a : Core.Args) : "引数{a}で失敗しうることは無い（どの引数でも偽）" := Clause.never a
-reading_noun formWord : "外部の処理の呼び出しの形" note "スカラー関数、集計関数、ウィンドウ関数、行ごとの表関数、テーブル全体を受け取る表関数の別と、入力と結果の型。" := Form
+reading_noun formWord : "外部の処理の呼び出しの形" note "スカラー関数、集計関数、ウィンドウ関数、行ごとの表関数、テーブル全体を受け取る表関数、2 つ以上のテーブルを受け取るか、どれも受け取らない表関数の別と、入力と結果の型。" := Form
 reading_phrase formScalar (ts : List SqlType) (t : SqlType) : "引数の型が{ts}、結果の型が{t}のスカラー関数" := Form.scalar ts t
 reading_phrase formAggregate (ts : List SqlType) (t : SqlType) : "引数の型が{ts}、結果の型が{t}の集計関数" := Form.aggregate ts t
 reading_phrase formWindow (ts : List SqlType) (t : SqlType) : "引数の型が{ts}、結果の型が{t}のウィンドウ関数" := Form.window ts t
 reading_phrase formRowwise (ts : List SqlType) (cs : List (String × SqlType)) : "入力の列の型が{ts}で、行ごとに列{cs}を加えた行を返す表関数" := Form.rowwise ts cs
 reading_phrase formTable (ts : List SqlType) (cs : List (String × SqlType)) : "列の型が{ts}のテーブル全体から、列{cs}のテーブルを返す表関数" := Form.table ts cs
+reading_phrase formTables (is : List (List SqlType)) (cs : List (String × SqlType)) : "列の型が{is}のテーブルのすべてから、列{cs}のテーブルを返す表関数" := Form.tables is cs
 reading_phrase formOutput (f : Form) : "{f}の結果の行の型" := f.output
 reading_phrase formOrdered (f : Form) : "{f}で、引数の行の順序が意味を持つかどうか" := f.ordered
 reading_phrase runWorldConforms (w : RunWorld) (cs : List Core.Contract) :

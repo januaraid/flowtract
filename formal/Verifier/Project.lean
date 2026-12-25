@@ -330,8 +330,8 @@ def cause (what : String) (e : Expr) : Except String NodeCause :=
 
 def callee (what : String) (e : Expr) : Except String Callee :=
   match ctorApp e with
-  | some (``Callee.mk, #[f, m]) => do return ⟨← text what f, ← option (what ++ ": a model") (text what) m⟩
-  | _ => notLiteral (what ++ ": an external function (⟨\"name\", none⟩)") e
+  | some (``Callee.mk, #[f, m, v]) => do return ⟨← text what f, ← option (what ++ ": a model") (text what) m, ← text what v⟩
+  | _ => notLiteral (what ++ ": an external function ({ fn := \"name\" })") e
 
 /-- Whether an expression is the constructors a `Ctor` tells, each with the last part of its name. -/
 partial def isCtor (e : Expr) : GoogleSql.Core.Ctor → Bool

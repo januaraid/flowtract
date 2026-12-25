@@ -17,7 +17,7 @@ for a NULL, and the failure reaches the pipeline.
 
 namespace Flowtract.GoogleSql.Core.Cases.ChurnScore
 
-def predict : Callee := ⟨"ML.PREDICT", some "ml.churn"⟩
+def predict : Callee := { fn := "ML.PREDICT", model := some "ml.churn" }
 def zero : Float.Model := .ofInt 0
 def one : Float.Model := .ofInt 1
 

@@ -74,7 +74,8 @@ def nodeJson (r : NodeReport) : Json :=
     ("obstacles", .arr (r.obstacles.map obstacleJson))]
 
 /-- 意味: 契約の相手の書き方。例: `ML.PREDICT with the model shop.churn`。 -/
-def calleeText (c : GoogleSql.Core.Callee) : String := c.fn ++ (match c.model with | some m => " with the model " ++ m | none => "")
+def calleeText (c : GoogleSql.Core.Callee) : String := c.fn ++ (match c.model with | some m => " with the model " ++ m | none => "") ++
+  if c.variant = "" then "" else " (" ++ c.variant ++ ")"
 
 /-- 意味: 変換された対象についての証明が、何に頼ることになるか。 -/
 def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=

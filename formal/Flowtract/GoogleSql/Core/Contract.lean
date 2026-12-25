@@ -21,7 +21,9 @@ a table:
 * aggregate function: the argument rows of a group, one row with one value;
 * window function: the argument rows of a partition in their order, one value per row;
 * table function computed row by row: one input row, the new columns of its output rows;
-* table function in general: the input table, the output table.
+* table function in general: the input table, the output table;
+* table function of several tables, or of none: the rows of all input tables, each with the number of
+  its table (`Form.unite`), and the output table.
 
 **A contract that nothing can satisfy, or two contracts for one callee that contradict each
 other,** make every goal true, and nothing in a goal shows it. So a proof of the goal is not an
@@ -38,10 +40,14 @@ namespace Flowtract.GoogleSql.Core
 
 /-- 意味: 外部呼び出しの相手。関数の名前と、モデルを引数に取る関数ではそのモデルの名前。
 
-例: `ML.PREDICT` をモデル `ml.churn` で呼ぶなら `⟨"ML.PREDICT", some "ml.churn"⟩`。 -/
+1 つの関数に、引数の型や名前の違う契約を 2 つ以上書くときは、契約ごとに別の `variant` を付けて見分ける。`variant` は書いた人が決める
+目印で、関数の名前ではない。別の目印の契約どうしの間には、同じ引数なら同じ結果という約束も及ばない。
+
+例: `ML.PREDICT` をモデル `ml.churn` で呼ぶなら `{ fn := "ML.PREDICT", model := some "ml.churn" }`。 -/
 structure Callee where
   fn : String
   model : Option String := none
+  variant : String := ""
   deriving DecidableEq, Repr
 
 /-- 意味: 実行の中で外部呼び出しが起こる場所。ノードの名前と、実行計画の中の位置（行・グループ・区画の番号を
@@ -70,26 +76,32 @@ structure World where
 /-! ## Declarations -/
 
 /-- 意味: 外部呼び出しの形と型。`rowwise` は、入力の行ごとに出力の行を返す表関数で、`out` は入力の列に加わる
-列。`table` は、入力のテーブル全体から出力のテーブルを返す表関数。 -/
+列。`table` は、入力のテーブル全体から出力のテーブルを返す表関数。`tables` は、2 つ以上の表を受け取るか、表を受け取らない表関数。表ごとに
+列の型を並べる。 -/
 inductive Form where
   | scalar (params : List SqlType) (ret : SqlType)
   | aggregate (params : List SqlType) (ret : SqlType)
   | window (params : List SqlType) (ret : SqlType)
   | rowwise (input : List SqlType) (out : List (String × SqlType))
   | table (input : List SqlType) (out : List (String × SqlType))
+  | tables (inputs : List (List SqlType)) (out : List (String × SqlType))
   deriving DecidableEq, Repr
 
 namespace Form
+
+/-- 意味: 2 つ以上の表を 1 つの表として渡すときの、列の型。先頭は表の番号（0 から）で、その後に、すべての表の列が表の順に並ぶ。 -/
+def united (inputs : List (List SqlType)) : List SqlType := .int64 :: inputs.flatten
 
 /-- The types of an argument row. -/
 def input : Form → List SqlType
   | scalar ps _ | aggregate ps _ | window ps _ => ps
   | rowwise i _ | table i _ => i
+  | tables is _ => united is
 
 /-- The types of a result row. -/
 def output : Form → List SqlType
   | scalar _ t | aggregate _ t | window _ t => [t]
-  | rowwise _ o | table _ o => o.map (·.2)
+  | rowwise _ o | table _ o | tables _ o => o.map (·.2)
 
 /-- One call has exactly one argument row. -/
 def oneRow : Form → Bool
@@ -100,6 +112,28 @@ def oneRow : Form → Bool
 def ordered : Form → Bool
   | window .. => true
   | _ => false
+
+/-- 意味: 入力の全体に対する表関数（`table` と `tables`）の、受け取る表の列の型と、出力の列。ほかの形では「なし」。 -/
+def whole? : Form → Option (List SqlType × List (String × SqlType))
+  | table i o => some (i, o)
+  | tables is o => some (united is, o)
+  | _ => none
+
+theorem whole_spec {f : Form} {i : List SqlType} {o : List (String × SqlType)} (h : f.whole? = some (i, o)) :
+    f.input = i ∧ f.output = o.map (·.2) ∧ f.oneRow = false := by
+  cases f <;> cases h <;> exact ⟨rfl, rfl, rfl⟩
+
+/-- 意味: 表 `ts` を 1 つにまとめた表。表 `i` の行は、番号 `i` と、その表の列を持ち、ほかの表の列は NULL になる。`b` は、前の表の列の数。 -/
+def unite : (i b : Nat) → List (List SqlType) → List Table → Table
+  | i, b, ts :: tss, t :: us =>
+    t.map (fun r => some (.int i) :: (List.replicate b none ++ (r ++ List.replicate tss.flatten.length none))) ++ unite (i + 1) (b + ts.length) tss us
+  | _, _, _, _ => []
+
+/-- 意味: 呼び出しに渡された表 `ts` を、外部の処理が受け取る 1 つの表にしたもの。`tables` のほかの形は、表をちょうど 1 つ受け取る。 -/
+def handed : Form → List Table → Option Table
+  | tables is _, ts => if ts.length = is.length then some (unite 0 0 is ts) else none
+  | _, [t] => some t
+  | _, _ => none
 
 end Form
 
@@ -148,8 +182,13 @@ required. Every other clause has a default that says nothing.
   列の名前と順序がこれと一致することを確かめる。同じ型の 2 つの列が入れ替わったまま、契約が別の列について読まれることを防ぐ。中核の
   意味には影響しない。行ごとの表関数（`rowwise`）では、契約が述べる列だけを並べる。呼び出しに渡す表がほかの列を持っていてもよく、
   それらの列は、そのまま結果に写る。
-* `placement` — 行ごとの表関数の結果で、新しい列が入力の表の列の前に来るか、後に来るか。参照文書が順序を定めていないので、既定の順序は
-  無い。書かなければ、変換はその関数の呼び出しを断る。中核の意味には影響せず、変換が列を並べるときに使う。
+  表関数でない関数では、引数の名前を、関数の書き方の順に並べる（`AI.GENERATE` の `prompt`、`connection_id` など）。最初の引数は、名前を付けずに渡しても
+  よい。ほかの名前のある引数は、名前を付けて渡す。名前の無い引数は、空文字列にする。すべての引数が名前を持たなければ、書かなくてよい。
+* `placement` — 行ごとの表関数の結果で、新しい列が入力の表の列の前に来るか、後に来るか。参照文書が順序を定めていない関数では書かない。
+  書かなければ、変換は、文が結果の列を名前で読むときだけ、呼び出しを受け付ける（`SELECT *` は断る）。中核の意味には影響せず、変換が
+  列を並べるときに使う。
+* `options` — 表関数の、定数の引数の名前。`consts` と同じ順に並べる。`top_k => 5` のように名前を付けて渡す引数がある関数で書く。名前の無い引数は、
+  空文字列にする。変換は、ちょうどこれらの引数を渡す呼び出しだけに契約を使う。表関数でない関数では、引数の名前を `inputs` に書く。
 * `rows` — 表関数の、1 回の呼び出しが返す行数の範囲。
 * `same` — 引数が同じなら結果も同じこと。書かなければ、同じ引数でも結果は変わりうる。
 * `allows` — 引数に対して返りうる結果。書かなければ、型の合うどんな値も（NULL も）返りうる。
@@ -158,6 +197,7 @@ structure Contract where
   callee : Callee
   form : Form
   consts : List SqlType := []
+  options : List String := []
   inputs : List String := []
   placement : Option Placement := none
   rows : RowCount := {}
@@ -166,6 +206,10 @@ structure Contract where
   fails : Args → Prop := fun _ => True
 
 namespace Contract
+
+/-- 意味: 変換が、行ごとの表関数の新しい列を並べる位置。契約が述べていなければ、入力の列の後とする。そのときは、文がこの順序に依らないことを、
+変換が別に確かめる。 -/
+def place (c : Contract) : Placement := c.placement.getD .after
 
 /-- The arguments have the declared types. The analyzer resolves the call; that the
 declaration agrees with it is checked by the product.
@@ -182,7 +226,7 @@ def Shape (c : Contract) (a : Args) (t : Table) : Prop :=
   match c.form with
   | .scalar .. | .aggregate .. => t.length = 1
   | .window .. => t.length = a.rows.length
-  | .rowwise .. | .table .. => c.rows.has t.length
+  | .rowwise .. | .table .. | .tables .. => c.rows.has t.length
 
 /-- 意味: 契約が、この引数に対して許す結果。成功なら型と行数と `allows`、失敗なら `fails` を満たす。 -/
 def Permits (c : Contract) (a : Args) : Except Err Table → Prop
@@ -403,7 +447,7 @@ theorem Contract.realizable_of_row {c : Contract} (r : Row) (ht : r.Typed c.form
   refine c.realizable_of_output (fun a => List.replicate (match c.form with
     | .scalar .. | .aggregate .. => 1
     | .window .. => a.rows.length
-    | .rowwise .. | .table .. => c.rows.min) r) (fun a _ => ⟨⟨fun x hx => ?_, ?_⟩, ha _ _⟩) fun k hk a b _ _ hab => ?_
+    | .rowwise .. | .table .. | .tables .. => c.rows.min) r) (fun a _ => ⟨⟨fun x hx => ?_, ?_⟩, ha _ _⟩) fun k hk a b _ _ hab => ?_
   · rw [(List.mem_replicate.1 hx).2]; exact ht
   · cases hf : c.form <;> simp [RowCount.has] <;> exact hn
   · have : a.rows.length = b.rows.length := by

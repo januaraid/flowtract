@@ -12,7 +12,7 @@ import Flowtract.GoogleSql.Core.Lemmas
 
 namespace Flowtract.GoogleSql.Core.Cases.Undeclared
 
-def f : Callee := ⟨"f", none⟩
+def f : Callee := { fn := "f" }
 
 /-- Returns some INT64 or NULL and never fails; nothing else is said. -/
 def plain : Contract := { callee := f, form := .scalar [.int64] .int64, fails := Clause.never }
@@ -89,7 +89,7 @@ theorem agree : Closure.Goal (decls stable) (fun _ => []) nodes "twice" (fun _ _
 
 /-! ## The order of the rows -/
 
-def g : Callee := ⟨"g", none⟩
+def g : Callee := { fn := "g" }
 /-- "Fails only if the first row is NULL." -/
 def first : Contract := { callee := g, form := .aggregate [.int64] .int64, fails := fun a => a.rows.head? = some [none] }
 def summary : Closure := [("summary", .table (.agg [] [⟨.ext g [], [.col 0]⟩] (.scan "t")) [.int64])]

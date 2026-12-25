@@ -18,8 +18,8 @@ theorem RSim.plain {M : Meaning} {x : Ctx} {o : Asn} {ρo : Row} {cur : Slots} {
     ValsAt M x o w ρo (Reads cur) [a] [e] := fun _ ρ hr => h.one.vals ⟨ρ, ρ, [], by simp, rfl, hr⟩
 
 /-- The types of a call of a table function: the contract the call was matched with is the one it is typed by. -/
-theorem tvf_type {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kept} {nout m : Nat} {q r : Rel} {os us : List Core.SqlType}
-    (hk : D.Known) (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs rs nout q m = some r) (ht : r.type? D.core os = some us)
+theorem tvf_type {n : String} {k : Sig} {c : Contract} {vs : Row} {ws : Row} {rs : List Kept} {nout m : Nat} {q r : Rel} {os us : List Core.SqlType}
+    (hk : D.Known) (he : D.tvf? n k c.callee.model rs vs = some c) (hr : tvfRel c ws rs nout q m = some r) (ht : r.type? D.core os = some us)
     (hm : ∀ ts, q.type? D.core os = some ts → ts.length = m) :
     D.core.contract? c.callee = some c ∧ us.length = nout := by
   unfold tvfRel at hr
@@ -32,26 +32,27 @@ theorem tvf_type {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kep
       simp only [Rel.type?] at ht
       split at ht; rotate_left; · cases ht
       rename_i hq hc
-      cases hk _ _ _ _ he _ hc
+      cases hk.tvf he hc
       split at ht; rotate_left; · cases ht
       simp only [hform] at ht
       split at ht <;> cases ht
       exact ⟨hc, by rw [(hu (by simp [hm _ hq])).2, placing_length, hn]⟩
     · cases hr
-  · rename_i ti to hform
-    split at hr
-    · rename_i hn
-      cases hr
-      simp only [Rel.type?] at ht
-      split at ht; rotate_left; · cases ht
-      rename_i hq hc
-      cases hk _ _ _ _ he _ hc
-      split at ht; rotate_left; · cases ht
-      simp only [hform] at ht
-      split at ht <;> cases ht
-      exact ⟨hc, by simp [hn]⟩
+  · split at hr
+    · rename_i ti to hform
+      split at hr
+      · rename_i hn
+        cases hr
+        simp only [Rel.type?] at ht
+        split at ht; rotate_left; · cases ht
+        rename_i hq hc
+        cases hk.tvf he hc
+        split at ht; rotate_left; · cases ht
+        simp only [hform] at ht
+        split at ht <;> cases ht
+        exact ⟨hc, by simp [hn]⟩
+      · cases hr
     · cases hr
-  · cases hr
 
 mutual
 
@@ -239,9 +240,9 @@ theorem Inputs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.
 
 /-- The second part: the rows handed over have a value for every column. -/
 theorem TvfArgs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
-    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TReal D x w G node O as vs m q ∧
-      ∀ q', q = some q' → ∀ {o ρo u}, Sees O o ρo → q'.1.Runs w G node ρo u → ∀ ρ ∈ u, ρ.length = q'.2
-  | [], _, _, _, h => by cases h; exact ⟨treal_nil, nofun⟩
+    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : List (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TReal D x w G node O as vs m q ∧
+      ∀ {o ρo}, Sees O o ρo → ∀ r ∈ q, ∀ {u}, r.1.Runs w G node ρo u → ∀ ρ ∈ u, ρ.length = r.2
+  | [], _, _, _, h => by cases h; exact ⟨treal_nil, fun _ _ h => by cases h⟩
   | .scalar e :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, orRefuse_ok] at h
     obtain ⟨v, h1, ⟨vs, m, q⟩, h2, h⟩ := h
@@ -257,12 +258,14 @@ theorem TvfArgs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core
     exact ⟨treal_model h4 h5, h6⟩
   | .relation s cs :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, refuse_else] at h
-    obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h4, h⟩ := h
+    obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h⟩ := h
     cases h
-    obtain rfl : q = none := by simpa using h4
+    obtain ⟨h4, h9⟩ := TvfArgs.real hk hG hx as h3
     have hp := Scan.real hk hG hx s h1
-    refine ⟨treal_relation hp h2 (TvfArgs.real hk hG hx as h3).1, ?_⟩
-    rintro _ ⟨⟩ o ρo t hO hr ρ hρ
+    refine ⟨treal_relation hp h2 h4, ?_⟩
+    intro o ρo hO r hm t hr ρ hρ
+    rcases List.mem_cons.1 hm with rfl | hm
+    rotate_left; · exact h9 hO r hm hr ρ hρ
     obtain ⟨u, h5, h6⟩ := select_runs rfl hr
     obtain ⟨l, t', h7, -, h8, -⟩ := hp o ρo u hO h5
     have h7 := perm_of_order h7
@@ -377,13 +380,12 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
   | .tvf hd n a rs out as is sig, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
     obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, ⟨q, wd⟩, h3, _, h4, h5, h6, r, h7, h⟩ := h
-    cases h3
     obtain rfl : c.callee.model = m := by simpa using h6
     obtain ⟨us, h8, _⟩ := checked_type h
     obtain ⟨tr, h9, h10⟩ := select_type h8
-    obtain ⟨h11, h12⟩ := tvf_type hk h1 h7 h9 (TvfArgs.types as h2 _ _ rfl)
+    obtain ⟨h11, h12⟩ := tvf_type hk h1 h7 h9 (fun _ => handed_type h3 (TvfArgs.types as h2))
     obtain ⟨h15, h16⟩ := TvfArgs.real hk hG hx as h2
-    exact tvf_real (by rw [hG]; simp [Core.Decls.width, h11]) (fun hO hr => h16 _ rfl hO hr)
+    exact tvf_real (by rw [hG]; simp [Core.Decls.width, h11]) h16 h3
       h1 h15 (by simpa using h4) (by simpa using h5) (h10 h12).1 h7 h
   | .orderBy hd i is, _, h => by
     simp only [Scan.conv, bind_ok] at h

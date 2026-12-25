@@ -217,7 +217,7 @@ theorem Inputs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG
 
 theorem TvfArgs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
     (hf : CtxFail D w G F node W x) {O : Outer} :
-    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TFail (meaning D w node) x w G F node O as q
+    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : List (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TFail (meaning D w node) x w G F node O as q
   | [], _, _, _, h => by cases h; exact tfail_none
   | .scalar e :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, orRefuse_ok] at h
@@ -229,8 +229,8 @@ theorem TvfArgs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (h
     cases h; exact tfail_cons (TvfArgs.fails hk hw hG hx hr hf as h2)
   | .relation s cs :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, refuse_else] at h
-    obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h4, h⟩ := h
-    cases h; exact tfail_relation (Scan.fails hk hw hG hx hr hf s h1)
+    obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h⟩ := h
+    cases h; exact tfail_relation (Scan.fails hk hw hG hx hr hf s h1) (TvfArgs.fails hk hw hG hx hr hf as h3)
 
 /-- **Where the plan stops, the tree permits an error.**
 
@@ -336,9 +336,8 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
   | .tvf hd n a rs out as is sig, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
     obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, ⟨q, wd⟩, h3, _, h4, h5, h6, r, h7, h⟩ := h
-    cases h3
     obtain rfl : c.callee.model = m := by simpa using h6
-    exact tvf_fail h1 (TvfArgs.real hk hG hx as h2).1 (TvfArgs.fails hk hw hG hx hr hf as h2) h7 h
+    exact tvf_fail h1 (TvfArgs.real hk hG hx as h2).1 (TvfArgs.real hk hG hx as h2).2 h3 (TvfArgs.fails hk hw hG hx hr hf as h2) h7 h
   | .orderBy hd i is, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨q, h1, os, h2, P0, h3, h⟩ := h
