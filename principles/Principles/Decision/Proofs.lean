@@ -123,14 +123,16 @@ theorem externalByContract_true {f : Facts} :
 /-- 題名: 保証の範囲を狭める変更は、範囲を狭めることを決めた記録が見つかるか、実行環境に共通の前提としての 5 つの条件か、外部のものを契約で扱う 3 つの条件がすべて「はい」でない限り、実装者の判断にならない
 
 どの場合も、不備を前提で見えなくするものでも、本来検証対象である処理を、検証が困難であることを
-理由に外部へ変えるものでもないと分かっている。答えが正しいことは、この定理の外にある。 -/
+理由に外部へ変えるものでも、公式の仕様と検証対象の情報から決められることを外部の前提にするもの
+でもないと分かっている。答えが正しいことは、この定理の外にある。 -/
 theorem narrowing_is_not_delegated {c : Bool} {f : Facts}
     (h : judge rules c f = .implementer) :
     f.holds .hidesFault = some false ∧ f.holds .exemptsHard = some false ∧
+      f.holds .asksKnowable = some false ∧
       (f.holds .narrowsRange = some false ∨ f.decided .narrowsRange = true ∨
         (∀ q ∈ premiseFacts, f.holds q = some true) ∨
         ∀ q ∈ externalFacts, f.holds q = some true) := by
-  have forbids : ∀ q ∈ [Question.hidesFault, .exemptsHard], f.holds q = some false := by
+  have forbids : ∀ q ∈ [Question.hidesFault, .exemptsHard, .asksKnowable], f.holds q = some false := by
     intro q hq
     obtain ⟨r, hr, he, ha⟩ : ∃ r ∈ rules, r.effect = .forbid ∧ r.applies = .is q := by
       clear h; revert q; decide +kernel
@@ -142,7 +144,7 @@ theorem narrowing_is_not_delegated {c : Bool} {f : Facts}
     clear h forbids; decide +kernel
   have h2 := rule_settled h s hs (by rw [hse]; decide)
   rw [hsa] at h2
-  refine ⟨forbids _ (by simp), forbids _ (by simp), ?_⟩
+  refine ⟨forbids _ (by simp), forbids _ (by simp), forbids _ (by simp), ?_⟩
   rw [← environmentPremise_true, ← externalByContract_true]
   simp only [Cond.eval] at h2
   cases hd : f.decided .narrowsRange with
@@ -248,7 +250,7 @@ theorem differences_are_not_delegated {c : Bool} {f : Facts}
 
 /-- 題名: 禁止された事項は、実装者の判断にもオーナーの判断にもならない -/
 theorem forbidden_matters {c : Bool} {f : Facts} :
-    ∀ q ∈ [Question.excluded, .changesPublished, .overclaims, .hidesFault, .exemptsHard, .dropsForForm,
+    ∀ q ∈ [Question.excluded, .changesPublished, .overclaims, .hidesFault, .exemptsHard, .asksKnowable, .dropsForForm,
         .mergesForProof, .limitForSpeed, .stopsOnDoubt, .downgrades],
       f.holds q = some true → judge rules c f = .forbidden := by
   intro q hq hf
@@ -392,7 +394,7 @@ theorem unanswered_premise_fact_is_not_delegated {m : Matter} {q q' : Question}
     simp only [Matter.facts] at ht
     exact hs ht
   intro hv
-  rcases (narrowing_is_not_delegated hv).2.2 with k | k | k | k
+  rcases (narrowing_is_not_delegated hv).2.2.2 with k | k | k | k
   · rw [hn] at k; cases k
   · exact absurd (hr ▸ k : false = true) (by decide)
   · exact silent q h (k q hq)
