@@ -63,8 +63,9 @@ namespace Class
 
 def all : List Class := [.inRange, .additionalDefinition, .unsupported, .defectiveInput, .undetermined]
 
+/-- The words of the outputs for people; `Standing.text` and the texts around them are made from these. -/
 def name : Class → String
-  | .inRange => "within the technical range"
+  | .inRange => "within the range"
   | .additionalDefinition => "additional definition needed"
   | .unsupported => "unsupported feature"
   | .defectiveInput => "defective input"

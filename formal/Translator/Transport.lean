@@ -1,6 +1,6 @@
 import Reader.Transport
 import Flowtract.Translate
-import Flowtract.Schema.Import
+import Flowtract.Assess.Metadata
 import Flowtract.Effects
 
 /-!
@@ -272,9 +272,7 @@ def writeEffects (operation : String) (j : Lean.Json) : Except String Lean.Json 
 /-- The mode `--import-bq-schema`. -/
 def importSchema (constant : String) (input : ByteArray) : Except String String := do
   let j ← parseStrict "the metadata" input
-  let tables ← match j with
-    | .arr xs => xs.toList.mapM fun x => Schema.ofBigQueryTableJson (plain x)
-    | x => do pure [← Schema.ofBigQueryTableJson (plain x)]
+  let tables ← Assess.Metadata.declare (plain j)
   if !Schema.wellFormed tables then
     throw ("the declaration is not well formed (" ++ Schema.wellFormedRule ++ ")")
   pure (Schema.render constant tables)

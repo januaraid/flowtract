@@ -127,7 +127,8 @@ cmd /c "flowtract import-bq-schema Pipeline.inputs < metadata.json > new-inputs.
 ```
 
 With `<Module>.inputs` as the constant (`Pipeline` unless you gave `--name`), the output can replace
-`<Module>/Inputs.lean` as it is. The metadata is the whole output of `bq show --format=json`; the
+`<Module>/Inputs.lean` as it is. The metadata is the whole output of `bq show --format=json`, or the
+rows of `INFORMATION_SCHEMA.COLUMNS` you got for `flowtract assess --metadata`; the
 column list of `bq show --schema` is refused, because it says neither which table it is nor of
 which kind.
 
@@ -594,7 +595,7 @@ flowtract translate --framework dataform --dialect googlesql --engine bigquery \
 tables: one constant of type `List Flowtract.Schema.Table`, named by the key `schemas`
 of the section `[catalog]` of its `flowtract.toml`, in a project whose packages have been
 fetched (it has a `lake-manifest.json`); `translate` builds the modules it needs itself. Lean is the source of truth of these schemas; Flowtract reads no real
-table. A declaration can be generated from the output of `bq show --format=json` with
+table. A declaration can be generated from the output of `bq show --format=json` (or the rows of `INFORMATION_SCHEMA.COLUMNS`) with
 `flowtract import-bq-schema <Constant> < metadata.json` (a deterministic conversion that
 connects to nothing; you or your AI run `bq`; in PowerShell run it through `cmd`, see
 [A project of your own](#a-project-of-your-own)). With dbt the three compile results are

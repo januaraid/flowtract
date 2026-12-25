@@ -1,7 +1,7 @@
 //! `flowtract import-bq-schema <Constant>`: the importer of table metadata, run through this program.
 //!
 //! The importer is the mode `--import-bq-schema` of `flowtract-translate` (formal/Translator), which converts
-//! the JSON of `bq show --format=json` on the standard input into the Lean source of a schema declaration and
+//! the JSON of `bq show --format=json` or the rows of `INFORMATION_SCHEMA.COLUMNS` on the standard input into the Lean source of a schema declaration and
 //! connects to nothing. A Lean program needs the shared libraries of the Lean toolchain, which this program
 //! finds (`toolchain`); so a user starts it here and not by itself. Nothing is decided here: the standard input
 //! goes to the importer as it is, its standard output and its exit class come back.
@@ -23,7 +23,7 @@ use crate::Outcome;
 
 pub fn import_bq_schema(args: &[String], translator: &Path) -> Outcome {
     let [constant] = args else {
-        return Outcome::Usage("import-bq-schema takes one argument, the Lean constant to declare, and the table metadata (the JSON of bq show --format=json <project>:<dataset>.<table>, not of bq show --schema) on the standard input: flowtract import-bq-schema <Constant> < <file>".into());
+        return Outcome::Usage("import-bq-schema takes one argument, the Lean constant to declare, and the table metadata (the JSON of bq show --format=json <project>:<dataset>.<table>, not of bq show --schema, or the rows of INFORMATION_SCHEMA.COLUMNS as a JSON array) on the standard input: flowtract import-bq-schema <Constant> < <file>".into());
     };
     let mut metadata = Vec::new();
     if let Err(e) = std::io::stdin().lock().read_to_end(&mut metadata) {
