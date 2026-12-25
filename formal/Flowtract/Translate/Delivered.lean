@@ -426,6 +426,10 @@ def operationAsks : List Ask :=
       ja := "フレームワークは、この操作の、成果物にある SQL を、そのまま 1 つのジョブとして送る。" },
     { en := "Under the name of a table that the operation creates or drops there is no logical view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop."
       ja := "操作が作るか消す表の名前に、論理ビューや、CREATE OR REPLACE TABLE で置き換えられず、DROP TABLE で消せないほかのものが無い。" },
+    { en := "Where the operation replaces a table with CREATE OR REPLACE TABLE, a table of that name that is there before the run has the partitioning and the clustering that the statement writes."
+      ja := "操作が CREATE OR REPLACE TABLE で表を置き換えるところでは、その名前の表が実行の前からあれば、その分割とクラスタ化が、文に書かれたものと同じである。"
+      more := "BigQuery refuses to replace a table with one that is partitioned in another way. Inside the script of the operation Flowtract compares them itself; a table that the script drops before is not concerned."
+      moreJa := "BigQuery は、分割の違うテーブルへの置き換えを拒む。操作のスクリプトの中のことは、Flowtract が自分で比べる。スクリプトがその前に消す表は、当たらない。" },
     { en := "No view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation."
       ja := "依存閉包が読むビュー、外部テーブル、宣言されたほかの入力が、操作の書く表の行を見せない（操作を待ってから読むものを除く）。"
       more := "Flowtract compares only names and wildcards."
@@ -672,12 +676,16 @@ def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table
 def takenMiddle : String := " with LIKE, COPY or CLONE, and the new table takes over the settings of "
 
 /-- 意味: `takenNote` の、元の名前が 2 度目に出た後の文。 -/
-def takenEnding : String := ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, and that it has " ++
-  "no default rounding mode and no expiration and demands no partition filter."
+def takenEnding : String :=
+  ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, and that it has no default rounding mode and no expiration and demands no partition filter."
 
-/-- 意味: LIKE、COPY、CLONE の元 `s` が、パイプラインの外のテーブルであるときの、外部で確認する前提の文。 -/
-def takenNote (s : String) : String :=
-  "A script makes a table from " ++ s ++ takenMiddle ++ s ++ takenEnding
+/-- 意味: `takenEnding` の、新しいテーブルを作る文が既定の丸め方を自分で書くときのもの。 -/
+def takenEndingOwn : String :=
+  ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, and that it has no expiration and demands no partition filter."
+
+/-- 意味: LIKE、COPY、CLONE の元 `s` が、パイプラインの外のテーブルであるときの、外部で確認する前提の文。`own` は、文が既定の丸め方を自分で書くこと。 -/
+def takenNote (s : String) (own : Bool) : String :=
+  "A script makes a table from " ++ s ++ takenMiddle ++ s ++ if own then takenEndingOwn else takenEnding
 
 /-! ## Tables at an earlier point in time (`Tree.Past`) -/
 

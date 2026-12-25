@@ -327,10 +327,8 @@ def message (a : Answer) : String :=
     "outside the supported range: " ++ toString items.length ++ " declared item(s) without formal meaning; first: " ++
       (match items with
         | (n, f, d) :: _ => (if n == "" then "" else n ++ ": ") ++ f ++ " = " ++ d ++
-          (if f == "node kind" && d == "assertion" then
-            (if ((a.report.bind (·.target)).map (·.name)) == some n then
-              ". The target itself is an assertion: name a table or a view as the target"
-            else ". " ++ Flowtract.Cli.assertionDependency)
+          (if f == "node kind" && d == "assertion" && ((a.report.bind (·.target)).map (·.name)) == some n then
+            ". The target itself is an assertion: name a table or a view as the target"
           else "")
         | [] => "")
   | _ => "unexpected outcome"
