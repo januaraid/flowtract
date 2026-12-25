@@ -280,7 +280,8 @@ reading_phrase settingsNameText (s : String) : "文字列{s}が、列かテー�
 reading_phrase settingsReferenceText (s : String) : "文字列{s}が、テーブルの名前と、括弧の中の列の名前の並びかどうか" := Adapter.referenceText s
 reading_phrase dataformWrittenTexts (t : Adapter.Json) : "Dataform の増分テーブル{t}の宣言のうち、更新の文にそのまま書き入れる文字列の一覧" := Adapter.Dataform.writtenTexts t
 reading_phrase dataformPlainProblems (t : Adapter.Json) : "Dataform のテーブル{t}の、パーティションの期限と絞り込みの必須化のうち、数や真偽値でないものの一覧" := Adapter.Dataform.plainProblems t
-reading_phrase dbtIsNumber (v : Adapter.Json) : "値{v}が、数か、数字だけの文字列かどうか" := Adapter.Dbt.isNumber v
+reading_phrase dbtIsWhole (v : Adapter.Json) : "値{v}が、0 以上の整数か、それだけを書いた文字列かどうか" := Adapter.Dbt.isWhole v
+reading_phrase dbtIsNumber (v : Adapter.Json) : "値{v}が、数か、数字と 1 つまでの小数点だけの文字列かどうか" := Adapter.Dbt.isNumber v
 reading_phrase dbtIsTruth (v : Adapter.Json) : "値{v}が、真偽値か、それだけを書いた文字列かどうか" := Adapter.Dbt.isTruth v
 reading_phrase settingsTypeRest (n : Nat) (ps : List GoogleSql.Lex.Piece) : "開いている{n}個の括弧の後に、部分の並び{ps}が型の残りとして続くかどうか" := Adapter.typeRest n ps
 reading_phrase settingsTypeText (s : String) : "文字列{s}が、1 つの型として読めるかどうか" := Adapter.typeText s
@@ -308,6 +309,13 @@ reading_phrase dataformSettingsOf (j : Adapter.Json) (name : String) : "Dataform
 reading_phrase dbtContextNames (c : Adapter.Dbt.Context) : "{c}での、識別名から名前への対応表" := c.names
 reading_phrase dbtContextEphemeral (c : Adapter.Dbt.Context) : "{c}での、一時的なモデルの識別名とその依存先の一覧" := c.ephemeral
 reading_phrase dbtHeaderWrites (words : List String) : "語の並び{words}に、テーブルを変えうる文の語があるかどうか" := Adapter.Dbt.headerWrites words
+reading_phrase dbtHeaderReads (sql : String) : "sql_header の文字列{sql}に、一時的な関数を作る文のほかの文があり、どこかにテーブルを読む句があるかどうか" := Adapter.Dbt.headerReads sql
+reading_noun dbtToolVariables : "dbt がクエリと同じジョブの中で宣言する変数の名前の一覧" := Adapter.Dbt.toolVariables
+reading_phrase dbtRepeatProblems (what : String) (e : Adapter.Json) :
+    "dbt のモデル{e}について、dbt がテーブルを書くジョブとは別にもう一度送るもののための、対応範囲外の理由の一覧（報告に添えるコンパイル結果の説明は{what}）" := Adapter.Dbt.repeatProblems what e
+reading_phrase dbtSwitchedOn (key : String) (c : Adapter.Json) : "{c}に、設定{key}が、空でも偽でもない値で書かれているかどうか" := Adapter.Dbt.switchedOn key c
+reading_phrase dbtDocProblems (e : Adapter.Json) : "dbt の要素{e}の説明のうち、テーブルを作る文に dbt が正しく書けない文字を含むための理由の一覧" := Adapter.Dbt.docProblems e
+reading_phrase dbtLabelProblems (e : Adapter.Json) : "dbt の要素{e}のラベルとタグのうち、値が文字列でないものの理由の一覧" := Adapter.Dbt.labelProblems e
 reading_phrase dbtStatementWords (sql : String) : "{sql}の、注釈と文字列の外にある語の一覧" := Adapter.Dbt.statementWords sql
 reading_phrase dbtTrailTrimmed (s : String) : "{s}から、末尾の空白と ASCII の外の文字を除いたもの" := Adapter.Dbt.trailTrimmed s
 reading_phrase dbtLeafOk (s : String) : "{s}が、どの引用符の間にもそのまま書ける名前の部分であるかどうか" := Adapter.Dbt.leafOk s
