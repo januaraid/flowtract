@@ -1005,7 +1005,7 @@ def requirements : List Entry := [
             "場所を終わらせないとは、空でなく、`;` が無く、引用符、注釈、括弧が文字列の中で閉じていることである（Lex.standsAlone）。そのとき、文全体の部分（語、文字列、記号など）は、前の部分、文字列の部分、後の部分をこの順につないだものになる（stands_alone）。前後の文字が、文字列の端の部分とつながって一つの部分にならないことを仮定する。",
             "モデルの文にも同じ文字列が入る場所（更新の条件、キーなど）では、これだけを求める。モデルの文に入れない場所（`OPTIONS`、契約、権限）では、一つの値、型、名前、参照先であることも求める。",
             .heading "Dataform", "uniqueKey、where、updatePartitionFilter、incrementalPredicates、partitionBy、clusterBy、additionalOptions。where と updatePartitionFilter は、ツールが直後に書く改行と合わせて調べるので、末尾に注釈があってもよい。",
-            .heading "dbt", "unique_key、predicates、incremental_predicates、partitions、merge_update_columns、OPTIONS に書かれる 7 つの設定、強制される契約の列の名前と型と制約、grants の役割と相手。契約の名前と型は、ビューでも調べる。dbt が、確認の問い合わせに書くからである。"]
+            .heading "dbt", "unique_key、predicates、incremental_predicates、partitions、merge_update_columns、OPTIONS に書かれる 8 つの設定、強制される契約の列の名前と型と制約、grants の役割と相手。契約の名前と型は、ビューでも調べる。dbt が、確認の問い合わせに書くからである。"]
           limits := [.list [
             "次のものは、読み取りの定義が調べるが、この条件の命題は述べない。dbt の分割、クラスタリング、パーティションの有効期限、スナップショットの式、シードの設定、sql_header とフック、Dataform のパーティションの有効期限と絞り込みの必須化。",
             "grants についての命題は、断る理由が無いときに役割と相手の文字列に含まれない文字を述べる。GRANT の文の部分については述べない。",

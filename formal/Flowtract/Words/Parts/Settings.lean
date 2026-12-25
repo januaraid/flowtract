@@ -283,6 +283,9 @@ reading_phrase dbtIsTruth (v : Adapter.Json) : "値{v}が、真偽値か、そ�
 reading_phrase settingsTypeRest (n : Nat) (ps : List GoogleSql.Lex.Piece) : "開いている{n}個の括弧の後に、部分の並び{ps}が型の残りとして続くかどうか" := Adapter.typeRest n ps
 reading_phrase settingsTypeText (s : String) : "文字列{s}が、1 つの型として読めるかどうか" := Adapter.typeText s
 reading_phrase dbtContractTextProblems (e : Adapter.Json) : "dbt のモデル{e}の、強制される契約の列のうち、名前か型が決まった形でないものの一覧" := Adapter.Dbt.contractTextProblems e
+reading_noun dbtKeysReadElsewhere : "ほかの種類のノードで dbt が読むキーの一覧" := Adapter.Dbt.keysReadElsewhere
+reading_noun dbtElsewhereKeyPremise : "ほかの種類のノードで読まれるキーについて確認を求める文" := Adapter.Dbt.elsewhereKeyPremise
+reading_phrase dbtUnknownKeyPremise (k : String) : "表に無いキー{k}について確認を求める文" := Adapter.Dbt.unknownKeyPremise k
 reading_noun dbtOptionShapes : "dbt が OPTIONS の中にそのまま書く設定と、その形の表" := Adapter.Dbt.optionShapes
 reading_phrase dbtOptionProblems (e : Adapter.Json) : "dbt の要素{e}の、OPTIONS の中にそのまま書かれる設定のうち、決まった形でないものの一覧" := Adapter.Dbt.optionProblems e
 reading_phrase dbtWrittenTexts (e : Adapter.Json) : "dbt のモデル{e}の宣言のうち、文にそのまま書き入れる文字列の一覧" := Adapter.Dbt.writtenTexts e

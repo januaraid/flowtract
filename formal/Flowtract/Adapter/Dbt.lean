@@ -838,6 +838,10 @@ def configFields (k : NodeKind) : List Field :=
       why := "a job that takes longer fails" },
     { key := "hours_to_expiration", cls := .premise [.null] tableExpiryPremise
       why := "the rows written by a run are unchanged until the table is deleted as a whole" },
+    { key := "expiration_timestamp", cls := if k = .materializedView then .premise [.null] tableExpiryPremise else .noEffect
+      why := if k = .materializedView then "the rows are unchanged until the view is deleted as a whole" else "used only by materialized views" },
+    { key := "description", cls := .noEffect
+      why := "used only by materialized views: a text for people, which dbt writes with escapes" },
     { key := "on_error", cls := .premise [.null]
         "Every model this one reads, directly or through others, was built successfully in the same run; with on_error a model can be run although one it depends on failed, and then reads an old table."
       why := "decides whether models are run after a failure" },
@@ -1299,12 +1303,52 @@ theorem settings_classified : ∀ table ∈ allFields,
 
 意味: 規則の知らないキーを受け入れるときに、外で確認する事実の文。成果物は dbt-bigquery の版を記録しない。 -/
 def customKeyPremise : String :=
-  "Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) do not read it for a table, a view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it."
+  "Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) do not read it for a table, a view, a materialized view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it."
+
+/-- 意味: 調べた版の dbt が、表、ビュー、マテリアライズドビュー、増分のモデルのほかの、どれかの種類のノード（シード、スナップショット、関数、Python のモデル、テスト）で読む設定のキー。 -/
+def keysReadElsewhere : List String :=
+  (seedConfigFields ++ snapshotOwnFields ++ functionOwnFields ++ configFields (.other "model/table/python")).map (·.key) ++
+    ["limit", "where", "fail_calc", "warn_if", "error_if", "severity", "store_failures", "store_failures_as"]
+
+/-- 意味: ほかの種類のノードで dbt が読むキーを、モデルに見つけたときに、外で確認する事実の文。 -/
+def elsewhereKeyPremise : String :=
+  "The installed dbt-bigquery does not read this key for this model. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) read it only for another kind of node (a seed, a snapshot, a function, a Python model or a test), but the version of dbt-bigquery is not in the artifacts."
+
+/-- 意味: 表に無いキー `k` を受け入れるときに、外で確認する事実の文。dbt がほかの種類のノードで読むキーなら、そのことを言う。 -/
+def unknownKeyPremise (k : String) : String := if keysReadElsewhere.contains k then elsewhereKeyPremise else customKeyPremise
 
 /-- 意味: 規則の知らないキー `k` を、確認する事実を付けて受け入れる定義。例: 設定 `my_key` のもの。 -/
 def customField (k : String) : Field :=
-  { key := k, cls := .premise [] customKeyPremise
-    why := "a key the reading rules do not know: the examined versions of dbt and dbt-bigquery do not read it for this model" }
+  { key := k, cls := .premise [] (unknownKeyPremise k)
+    why := "a key the reading rules do not know for this model: the examined versions of dbt and dbt-bigquery do not read it for it" }
+
+/-- **No key is called unread that dbt reads for some kind of node.**
+
+題名: dbt のモデルの設定のキーについて、「dbt はこのキーを読まない」という前提を付けて受け入れるなら、そのキーは、どの種類のノードの設定の表にも無い
+
+変数:
+* `k` — モデルの種別。例: ビュー
+* `key` — 設定のキー。例: `my_key` -/
+theorem unread_nowhere {k : NodeKind} (hk : k ∈ [NodeKind.table, .view, .materializedView, .incremental]) {key : String}
+    (hn : findField (configFields k) key = none) (hp : unknownKeyPremise key = customKeyPremise) :
+    ∀ t ∈ [configFields .table, configFields .view, configFields .materializedView, configFields .incremental, configFields (.other "model/table/python"),
+      seedConfigFields, snapshotFields, functionConfigFields], findField t key = none := by
+  have he : elsewhereKeyPremise ≠ customKeyPremise := by decide +kernel
+  have hr : keysReadElsewhere.contains key = false := by
+    unfold unknownKeyPremise at hp
+    split at hp
+    · exact absurd hp he
+    · rename_i h; simpa using h
+  have all : ∀ k ∈ [NodeKind.table, .view, .materializedView, .incremental], ∀ t ∈ [configFields .table, configFields .view, configFields .materializedView,
+      configFields .incremental, configFields (.other "model/table/python"), seedConfigFields, snapshotFields, functionConfigFields],
+      ∀ f ∈ t, f.key ∈ (configFields k).map (·.key) ∨ keysReadElsewhere.contains f.key = true := by decide +kernel
+  intro t ht
+  refine List.find?_eq_none.2 fun f hf he => ?_
+  have hfk : f.key = key := by simpa using he
+  rcases all k hk t ht f hf with h | h
+  · obtain ⟨g, hg, e⟩ := List.mem_map.1 h
+    exact List.find?_eq_none.1 hn g hg (by simp [e, hfk])
+  · rw [hfk, hr] at h; cases h
 
 /-- The table with the keys of `obj` that no rule knows, accepted when `custom` allows it.
 
@@ -1317,7 +1361,7 @@ def withCustom (custom : Bool) (table : List Field) (obj : Json) : List Field :=
 /-- What a definition found in the widened table is: the one of the table, or the premise. -/
 theorem withCustom_field {custom : Bool} {table : List Field} {obj : Json} {k : String} {g : Field}
     (hg : findField (withCustom custom table obj) k = some g) :
-    findField table k = some g ∨ (findField table k = none ∧ g.cls = .premise [] customKeyPremise) := by
+    findField table k = some g ∨ (findField table k = none ∧ g.cls = .premise [] (unknownKeyPremise k)) := by
   cases custom with
   | false => exact .inl hg
   | true =>
@@ -1335,6 +1379,8 @@ theorem withCustom_field {custom : Bool} {table : List Field} {obj : Json} {k : 
       have hm : g ∈ (obj.keys.filter fun k => (findField table k).isNone).map customField :=
         List.mem_of_find?_eq_some (p := (·.key == k)) hg'
       obtain ⟨k', -, rfl⟩ := List.mem_map.1 hm
+      have hk : k' = k := by simpa [customField] using List.find?_some hg'
+      subst hk
       exact .inr ⟨rfl, rfl⟩
 
 /-- A definition of the table is found in the widened table. -/
@@ -1635,7 +1681,8 @@ def optionShapes : List (String × (Json → Bool) × String) :=
     ("enable_change_history", isTruth, "true or false"),
     ("enable_refresh", isTruth, "true or false"),
     ("kms_key_name", fun v => (v.str?).any (quotedOnce '\''), "one text without quotation marks and backslashes"),
-    ("max_staleness", fun v => (v.str?).any optionValue, "one plain value") ]
+    ("max_staleness", fun v => (v.str?).any optionValue, "one plain value"),
+    ("expiration_timestamp", fun v => (v.str?).any optionValue, "one plain value") ]
 
 /-- 意味: dbt が `OPTIONS` の中にそのまま書く設定のうち、決まった形でないもの。 -/
 def optionProblems (e : Json) : List (String × String) :=
@@ -2802,7 +2849,7 @@ project from a key the adapter reads: `config` holds both in the same form, and 
 most of its options in its program, not in a macro. Only for the examined version is the list of
 the keys that are read known.
 
-意味: 規則が知らない設定を、確認する事実（`customKeyPremise`）を付けて受け入れてよいか。調べた版では、dbt と、
+意味: 規則が知らない設定を、確認する事実（`unknownKeyPremise`）を付けて受け入れてよいか。調べた版では、dbt と、
 調べた dbt-bigquery がテーブル・ビュー・増分更新のモデルについて読む設定を、規則の表がすべて挙げている。調べていない
 版では、利用者が決めたキーか、新しい設定かを、成果物から見分けられないので、受け入れない。組み込みのマクロに取って代わりうる
 マクロが、作成・更新の文を変えないことは、そのマクロについての警告が確認を求める（`macroWarnings`）。 -/
@@ -4866,7 +4913,7 @@ theorem expiry_carried (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c
 
 private theorem custom_premise {custom : Bool} {table : List Field} {pre : String} {obj : Json} {k : String}
     {v : Json} (hc : custom = true) (hkv : (k, v) ∈ obj.fields) (h : findField table k = none) :
-    (pre ++ k, customKeyPremise) ∈ premisesIn (withCustom custom table obj) pre obj := by
+    (pre ++ k, unknownKeyPremise k) ∈ premisesIn (withCustom custom table obj) pre obj := by
   subst hc
   cases hf : findField (withCustom true table obj) k with
   | none => exact absurd hf (withCustom_key (List.mem_map.2 ⟨(k, v), hkv, rfl⟩))
@@ -4898,11 +4945,11 @@ theorem custom_key_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm 
       ∃ d ∈ columnEntries kv.2, (k, v) ∈ d.2.fields ∧ findField columnFields k = none ∧
         place = "columns." ++ d.1 ++ "." ++ k) :
     ∃ w ∈ (read c i f).warnings, w.node = nameOf "alias" kv.2 ∧
-      w.subject = nameOf "alias" kv.2 ++ ": " ++ place ∧ w.confirm = customKeyPremise := by
+      w.subject = nameOf "alias" kv.2 ++ ": " ++ place ∧ w.confirm = unknownKeyPremise k := by
   rcases h with ⟨h1, h2, rfl⟩ | ⟨d, hd, h1, h2, rfl⟩
-  · refine premise_warned c i f m hm kv hkv hs ("config." ++ k, customKeyPremise) ?_
+  · refine premise_warned c i f m hm kv hkv hs ("config." ++ k, unknownKeyPremise k) ?_
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (custom_premise hc h1 h2)))
-  · refine premise_warned c i f m hm kv hkv hs ("columns." ++ d.1 ++ "." ++ k, customKeyPremise) ?_
+  · refine premise_warned c i f m hm kv hkv hs ("columns." ++ d.1 ++ "." ++ k, unknownKeyPremise k) ?_
     refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2
       ⟨(withCustom (customAllowed m) columnFields d.2, "columns." ++ d.1, d.2), ?_, custom_premise hc h1 h2⟩))
     simp only [nestedObjects, List.mem_append]
