@@ -48,7 +48,7 @@ def clocked.go : Views → Stages → List (String × String)
   | vs, (n, .result q _) :: rest => own vs n [(n, q)] ++ go vs rest
   | vs, (n, .cached q _) :: rest => own vs n [(refreshOf n, q)] ++ go ((n, vs.plan q) :: vs) rest
   | vs, (n, .script s _) :: rest => own vs n (s.map fun x => (x.1, x.2.rel)) ++ go vs rest
-  | vs, (n, .update u) :: rest => own vs n ((u.create ++ u.update ++ u.refresh.getD []).map fun x => (x.1, x.2.rel)) ++ go vs rest
+  | vs, (n, .update u) :: rest => own vs n (u.every.map fun x => (x.1, x.2.rel)) ++ go vs rest
 where own (vs : Views) (n : String) (qs : List (String × Rel)) : List (String × String) :=
   (qs.filter fun x => ((vs.plan x.2).push []).uses Fn.readsClock).map fun x => (n, x.1)
 
@@ -145,10 +145,10 @@ def Stage.gives (n : String) : Stage → List String
 
 /-- 意味: ノードの、どれかの文が読むテーブルの名前。 -/
 def Stage.reads : Stage → List String
-  | .result q d => q.tables ++ d.reads
+  | .result q d => d.readsBy Rel.tables q
   | .view q _ | .cached q _ => q.tables
   | .script s _ => s.flatMap (·.2.reads)
-  | .update u => (u.create ++ u.update ++ u.refresh.getD []).flatMap (·.2.reads)
+  | .update u => u.every.flatMap (·.2.reads)
 
 namespace Stages
 

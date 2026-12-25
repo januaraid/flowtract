@@ -1107,6 +1107,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
     | _ => none
   let printedOf ← printAll (graft core env) (shownWhole.filter (!isUnsaid.contains ·.1) ++ unsaid ++ cases) isUnsaid.contains
     (Std.HashSet.ofList ((content.filter (·.decl.external)).map (·.decl.entry.name))).contains
+    (Std.HashSet.ofList (cases.map (·.1))).contains
   let tv0 ← IO.monoMsNow
   -- the views: condition structure, tables, data structure
   let expected : Std.HashMap String String :=

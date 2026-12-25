@@ -27,7 +27,7 @@ theorem Rel.variable_one (hV : db V = some [[v]]) {ch : Choice} {s : Site} {c : 
   rw [(Rel.scan_rows hV).length_eq]; exact Nat.le_refl 1
 
 /-- 題名: 変数を読む式が評価されるのは、変数の値についてか、まだ値の無い行についてだけである -/
-theorem Rel.variable_reach {ch : Choice} {s : Site} {out c : Cells} {v : Value} (hV : db V = some [[v]]) (hs : s.above = false)
+theorem Rel.variable_alone_reach {ch : Choice} {s : Site} {out c : Cells} {v : Value} (hV : db V = some [[v]]) (hs : s.above = false)
     (hc : c ∈ ((Rel.variable V).den w db ch s out).reach) : c = [none] ∨ c = [some v] := by
   have value : ∀ ch s o, ∀ x ∈ Den.subMore .scalar ((Rel.scan V).den w db ch s o), x = some v := fun ch s o x hx => by
     have e := List.perm_singleton.1 (Rel.scan_rows (w := w) (ch := ch) (s := s) (out := o) hV)
@@ -71,7 +71,7 @@ theorem Rel.checked_risks {D : Decls} {e : Expr} {ch : Choice} {s : Site} {c : C
     exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩
   obtain ⟨c₁, h1', rfl⟩ := Rel.project_reach hc
   obtain ⟨c₂, h2, rfl⟩ := Rel.project_reach h1'
-  have h2 := Rel.variable_reach hV (by simpa [Site.at] using hs) h2
+  have h2 := Rel.variable_alone_reach hV (by simpa [Site.at] using hs) h2
   have cell : (e.eval w.env c c₂).cell = some (some (.bool true)) ∨ (e.eval w.env c c₂).cell = none := by
     rcases h2 with rfl | rfl
     · exact h0
@@ -93,7 +93,7 @@ theorem Rel.next_risks {D : Decls} {e : Expr} {ch : Choice} {s : Site} {c : Cell
     (h1 : (e.eval w.env c [some v]).errs = []) (h0 : (e.eval w.env c [none]).errs = []) : (Rel.next e V).Risks D w db ch s c := by
   refine ⟨⟨⟨trivial, trivial, fun _ _ _ _ => variable_one hV, fun _ _ _ => ⟨trivial, fun _ _ _ => variable_one hV⟩⟩, fun x hx _ c' hc => ?_⟩, exprsSafe_static (by decide)⟩
   obtain rfl := List.mem_singleton.1 hx
-  rcases variable_reach hV (by simpa [Site.at] using hs) hc with rfl | rfl
+  rcases variable_alone_reach hV (by simpa [Site.at] using hs) hc with rfl | rfl
   · rw [h0]; exact nofun
   · rw [h1]; exact nofun
 

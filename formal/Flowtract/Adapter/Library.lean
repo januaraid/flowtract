@@ -111,7 +111,7 @@ def RawNode.defines (n : RawNode) : List String := (n.defined ++ n.ownTexts.flat
 
 /-- 意味: ノードが関数を呼びうる SQL のすべて。 -/
 def RawNode.callers (n : RawNode) : List String :=
-  n.ownTexts ++ n.compiledSql.toList ++ (n.incremental.toList.flatMap fun i => i.query.toList ++ i.refresh.toList)
+  n.ownTexts ++ n.written
 
 /-- 意味: 関数を定義することだけをする操作の、送る SQL。そうでないノードでは「なし」。 -/
 def RawNode.library? (n : RawNode) : Option (List String) :=

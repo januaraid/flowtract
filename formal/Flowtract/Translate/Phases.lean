@@ -1024,7 +1024,6 @@ theorem targetReading_ok {i : StepInput} {rep : ReadReport} {tr : TargetReport}
 /-- 題名: 変換が扱う論理ビューとマテリアライズドビューには、どれも、更新の宣言も、NULL を許さない列の宣言も無い
 
 変数:
-* `target` — 対象
 * `nodes` — 依存閉包のノード
 * `n` — そのうちの 1 つ -/
 theorem checkKinds_ok {nodes : List RawNode}
