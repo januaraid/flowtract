@@ -260,7 +260,7 @@ reading_phrase nwHookSources (c : Adapter.Dbt.Context) : "{c}での、フック�
 reading_phrase nwHookShadows (c : Adapter.Dbt.Context) : "{c}での、組み込みでないマクロがフックの中で取って代わる語の一覧" := c.hookShadows
 reading_phrase nwCustomField (k : String) : "規則の知らないキー{k}を、外部で確認する事実を付けて受け入れる定義" := Adapter.Dbt.customField k
 reading_phrase nwDbtClause (e : Adapter.Json) : "dbt のモデル{e}の、分割と並び替えの指定のうち、列の名前か時間の単位として読めないものの一覧" := Adapter.Dbt.clauseProblems e
-reading_phrase nwUncommented (l : Adapter.Lex) (out cs : List Char) : "SQL の文字の並び{cs}から、注釈と文字列の中身を除いたもの（読んでいる場所：{l}、残した文字の逆順：{out}）" note "逆引用符で囲んだ名前は残す。" := Adapter.Dbt.uncommented l out cs
+reading_phrase nwUncommented (cs : List Char) : "SQL の文字の並び{cs}から、注釈と文字列を除いたもの" note "逆引用符で囲んだ名前は残す。除いた所には空白を置く。" := Adapter.Dbt.uncommented cs
 reading_phrase nwHookTableOf (l g : String) (e : Adapter.Json) : "dbt の要素{e}を、フックが指せるテーブルとして見たもの（名前の部分のキー：{l}、グループのキー：{g}、名前が無ければ値なし）" := Adapter.Dbt.hookTable l g e
 reading_phrase nwHookShadowsOf (m : Adapter.Json) : "マニフェスト{m}の、組み込みでないマクロがフックの中で取って代わる語の一覧" := Adapter.Dbt.hookShadowsOf m
 reading_noun nwDerivedSections : "dbt のコンパイル結果どうしの間で、内容を比べない節の一覧" := Adapter.Dbt.derivedSections

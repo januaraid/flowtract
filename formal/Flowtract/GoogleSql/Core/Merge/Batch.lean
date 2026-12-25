@@ -101,6 +101,21 @@ theorem Rel.alone_rows {sub : Rel} {o : Row} (h : ((Rel.alone sub).den w db ch s
   | [r], true => simp only [hr, hk, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h3; exact ⟨h3, by simp, rfl⟩
   | _ :: _ :: _, true => simp [hr, hk] at h3
 
+/-- 意味: 副問い合わせ `sub` の値を、項目 1 つの STRUCT に入れて受け取り、その項目を取り出す問い合わせ。`SET (x) = (SELECT AS STRUCT …)` は、この形になる。 -/
+def Rel.fieldOf (sub : Rel) : Rel := .project [.call (.field 0) [.col 0]] (.alone (.project [.call (.struct [""]) [.col 0]] sub))
+
+/-- 題名: STRUCT の項目 1 つを取り出す問い合わせは 1 行を返し、その値は、STRUCT に入れた副問い合わせの値である -/
+theorem Rel.fieldOf_rows {sub : Rel} {o : Row} (h : ((Rel.fieldOf sub).den w db ch s o.full).errs = []) :
+    ∃ ch' s', (sub.den w db ch' s' []).errs = [] ∧ (sub.den w db ch' s' []).rows.length ≤ 1 ∧
+      ((Rel.fieldOf sub).den w db ch s o.full).rows = [[((sub.den w db ch' s' []).rows.headD []).headD none]] := by
+  obtain ⟨h1, r1⟩ := Rel.project_rows h
+  obtain ⟨ch', s', h2, h3, r2⟩ := Rel.alone_rows h1
+  obtain ⟨h4, r3⟩ := Rel.project_rows (o := []) h2
+  rw [show (Row.full [] : Cells) = [] from rfl] at h4 r3
+  refine ⟨ch'.kid 0, s'.at 0, h4, by rw [r3, List.length_map] at h3; exact h3, ?_⟩
+  rw [show Rel.fieldOf sub = .project _ _ from rfl, r1, r2, r3]
+  rcases (sub.den w db (ch'.kid 0) (s'.at 0) []).rows with _ | ⟨_ | ⟨v, r⟩, t⟩ <;> rfl
+
 /-- The rows of a selection, for rows that are known up to their order. -/
 theorem Rel.project_perm {w : World} {db : Database} {ch : Choice} {s : Site} {es : List Expr} {q : Rel} {o : Row} {xs : List Row}
     (h : ((Rel.project es q).den w db ch s o.full).errs = [])

@@ -33,7 +33,7 @@ abbrev recent : Expr := .conn false [.call .le [.call (.lib (.time (.unshift .da
 abbrev dayOf : Expr := .call (.lib (.time (.trunc .day))) [.col 2]
 /-- `TIMESTAMP_TRUNC(occurred_at, DAY) IN UNNEST(the variable)` -/
 abbrev inDays : Expr := .call (.lib (.arr .inArray)) [dayOf, .call (.field 0) [.col 3]]
-abbrev days : Rel := .project [.col 0] (.agg [] [⟨.of ⟨1, true, true, none, [], none⟩ .arrayAgg, [dayOf]⟩] (.scan staging))
+abbrev days : Rel := .agg [] [⟨.of ⟨1, true, true, none, [], none⟩ .arrayAgg, [dayOf]⟩] (.scan staging)
 abbrev source : Rel := .project picked (.filter recent (.scan raw))
 
 /-- An event has four columns; the last is a time. -/
@@ -65,14 +65,7 @@ theorem recent_eval {env : Env} (hc : env.toClock.InService) {o : Cells} {r : Ro
 /-- The list of days has no NULL element: `IGNORE NULLS`. -/
 theorem days_solid {w : World} {db : Database} {ch : Choice} {s : Site} (he : (days.den w db ch s (Row.full [])).errs = []) :
     ∀ r ∈ (days.den w db ch s (Row.full [])).rows, (r.headD none).Solid := by
-  obtain ⟨h1, r1⟩ := Rel.project_rows (o := []) he
-  intro r hr
-  rw [r1] at hr
-  obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hr
-  have ha := Rel.arrayAgg_ignoreNulls (o := []) rfl h1 a ha
-  rcases a with _ | ⟨v, a⟩
-  · exact nofun
-  · exact ha
+  exact Rel.arrayAgg_ignoreNulls (o := []) rfl he
 
 /-- Both goals, in every case. -/
 theorem goal (b : Branch) : Closure.Goal ((program.at fun _ => b).decls []) (program.at fun _ => b).required (program.at fun _ => b).nodes
@@ -115,8 +108,8 @@ theorem goal (b : Branch) : Closure.Goal ((program.at fun _ => b).decls []) (pro
       rfl
     clear h hn
     -- the days to be replaced, in a variable
-    refine Closure.StoredSteps.table (.setTo "value" .timestamp days) (fun ch => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun h => ?_⟩) rfl
-    obtain ⟨v, e, wv⟩ := Rel.setTo_rows (o := []) h fun _ _ => days_solid
+    refine Closure.StoredSteps.table (.setToField "value" .timestamp days) (fun ch => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun h => ?_⟩) rfl
+    obtain ⟨v, e, wv⟩ := Rel.setToField_rows (o := []) h fun _ _ => days_solid
     rw [e]
     refine ⟨fun r hr => by rw [List.mem_singleton.1 hr, wv]; exact nofun, fun vs hv => ?_⟩
     rw [List.filterMap_cons, wv] at hv
