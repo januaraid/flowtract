@@ -1088,7 +1088,9 @@ unsafe def run (argv : List String) : IO UInt32 := do
     if c.external && ofDistribution c.module then none else do
       let n ← names[c.entry.name]?
       match rangeOf env n, c.entry.source with
-      | some p, some s => if c.parent.isNone && saysItself p s then none else some (c.entry.name, n)
+      -- the text at the place of a field or a constructor is its name; the definition it stands in says the rest
+      | some p, some s =>
+        if c.parent.isNone && (c.form.isSome || saysItself p s) then none else some (c.entry.name, n)
       | _, _ => some (c.entry.name, n)
   let isUnsaid := Std.HashSet.ofList (unsaid.map (·.1))
   let printedOf ← printAll (graft core env) (shownWhole.filter (!isUnsaid.contains ·.1) ++ unsaid) isUnsaid.contains

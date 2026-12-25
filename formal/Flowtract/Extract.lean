@@ -436,10 +436,15 @@ inductive Extraction.Leads (x : Extraction) (a : Decl) : Decl → Prop where
 /-- The names the index of requirements gives: statements, those of the conditions, premises. -/
 def Extraction.listed (x : Extraction) : List String := x.index.flatMap (·.allStatements)
 
+/-- What has to be read for a declaration: what it refers to, and the definition it is read off from. (Of functions
+defined together, the compiled form of one refers to parts of another, not to the function its source text names.) -/
+def toRead (find : String → Option Decl) (n : String) : List String :=
+  stepsOf find n ++ (((find n).bind (·.form)).map (·.2)).toList
+
 /-- Everything the listed statements and premises lead to, by name. `none`: cannot be determined; then nothing is
 taken to be out of reach. -/
 def reachedOf (find : String → Option Decl) (x : Extraction) : Option (List (String × List String)) :=
-  reach (fun n => some (stepsOf find n)) (x.steps + x.listed.length) x.listed []
+  reach (fun n => some (toRead find n)) (x.steps + x.decls.length + x.listed.length) x.listed []
 
 theorem reached_leads (x : Extraction) (r : List (String × List String)) (h : reachedOf x.find x = some r)
     (n : String) (hn : n ∈ x.listed) (s c : Decl) (hs : x.find n = some s) (hl : x.Leads s c) :
@@ -456,8 +461,8 @@ theorem reached_leads (x : Extraction) (r : List (String × List String)) (h : r
     obtain ⟨z, hz, e⟩ := List.mem_map.1 hm
     have hd := hc.edges z hz
     rw [e] at hd
-    simp only [stepsOf, hb, he, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hd
-    obtain ⟨w, hw, e'⟩ := hc.closed z hz _ (hd ▸ hk)
+    simp only [toRead, stepsOf, hb, he, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hd
+    obtain ⟨w, hw, e'⟩ := hc.closed z hz _ (hd ▸ List.mem_append_left _ hk)
     exact ⟨List.mem_map.2 ⟨w, hw, e'⟩, hf⟩
 
 /-! ## What is shown of a declaration -/
