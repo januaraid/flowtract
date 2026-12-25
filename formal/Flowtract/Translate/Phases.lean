@@ -261,13 +261,15 @@ def refusedColumns (text : String) : Bool :=
   text.startsWith "Invalid table-valued function " &&
     [": two columns named ", ": a column without a name"].any fun s => decide (1 < (text.splitOn s).length)
 
-/-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。解析器の
+/-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。テーブルが見つからないときは、ありうる理由を挙げる。解析器の
 答えからは、そのどちらであるかは分からない。 -/
 def rejectedFeature (text : String) : String :=
   if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
-    "a function or a model that is not known here (external processing needs a contract in the Lean project; otherwise the name is unknown to this analyzer)"
+    "a function or a model that is not known here (external processing needs a contract in the Lean project, and so does a function of the project whose definition is not SQL or whose body contains a query; otherwise the name is unknown to this analyzer)"
   else if refusedColumns text then
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
+  else if text.startsWith "Table not found: " then
+    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: Flowtract reads a function only if its body is an expression of the parameters, without a query)"
   else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept)"
 
 /-- 意味: 解析器の答えの木が、読み取りの上限（`Proto.maxDepth`）より深いことの見出しと、その説明。SQL は正しくてよく、道具の失敗でもない。

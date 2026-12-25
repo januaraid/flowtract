@@ -155,9 +155,11 @@ def compiledOf (a : ArtifactIn) : Dbt.Compiled :=
     texts := a.texts.map fun t => (t.path, t.text)
     problems := problem "manifest.json" ++ problem "run_results.json" }
 
-/-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加えたもの（`linkFunctions`）。 -/
+/-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
+警告（`strayWarnings`）を加えたもの。 -/
 def Reading.linked (r : Reading) : Reading :=
-  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := linkFunctions r.extraction.content.nodes } } }
+  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := linkFunctions r.extraction.content.nodes } }
+           warnings := r.warnings ++ strayWarnings r.extraction.content.nodes }
 
 /-- Recognise the artifact and apply the reading rule of its framework. The framework is
 recognised from the artifact, never from the option.
@@ -240,7 +242,7 @@ structure TargetReport where
 
 /-- 意味: 依存閉包の外から干渉が無いことを、外部で確認する前提として述べる文。 -/
 def noInterferencePremise : String :=
-  "No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure (that the project has such nodes is no ground for refusing a target; whether one of them writes these tables was not checked)."
+  "No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure, or creates, replaces or drops a function that the SQL of the closure calls (that the project has such nodes is no ground for refusing a target; whether one of them does this was not checked)."
 
 /-- 意味: フレームワークが、Flowtract が成果物から書いた文をそのまま送ることを、外部で確認する前提として述べる文。 -/
 def standardStatementsPremise : String :=

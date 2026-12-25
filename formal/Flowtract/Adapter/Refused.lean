@@ -38,13 +38,13 @@ def Never.on (n : Never) (value : String) : String × String := (n.reason, value
 namespace Never
 
 def mergeColumns : Never :=
-  { reason := "merge_update_columns together with merge_exclude_columns", by_ := .dbt
+  { reason := "merge_update_columns together with merge_exclude_columns", kinds := ["incremental"], by_ := .dbt
     ground := "dbt accepts one of the two settings and stops with an error when both are written" }
 def clusterEmpty : Never :=
-  { reason := "config.cluster_by is not a list with at least one column name: dbt writes a clause that BigQuery rejects", by_ := .bigQuery
+  { reason := "config.cluster_by is not a list with at least one column name: dbt writes a clause that BigQuery rejects", kinds := ["table", "incremental"], by_ := .bigQuery
     ground := "CLUSTER BY needs at least one column, and dbt writes the clause without one" }
 def partitionEmpty : Never :=
-  { reason := "config.partition_by is empty: dbt fails", by_ := .dbt
+  { reason := "config.partition_by is empty: dbt fails", kinds := ["table", "incremental"], by_ := .dbt
     ground := "dbt needs the member field of partition_by and stops without it" }
 def dateByHour : Never :=
   { reason := "config.partition_by: a column of type date cannot be partitioned by hour", by_ := .bigQuery
@@ -52,6 +52,9 @@ def dateByHour : Never :=
 def batchGranularity : Never :=
   { reason := "config.partition_by.granularity of a microbatch model is not written or is not its batch_size: dbt stops", by_ := .dbt
     ground := "dbt compares the granularity of partition_by with batch_size and stops when they differ" }
+def viewHistory : Never :=
+  { reason := "config.enable_change_history", kinds := ["view"], by_ := .dbt
+    ground := "dbt stops with the message that enable_change_history is not supported for views, before it sends a statement" }
 def materializedFilter : Never :=
   { reason := "bigquery.requirePartitionFilter is no option of a materialized view: the statement fails", by_ := .bigQuery
     ground := "the documented options of a materialized view do not contain require_partition_filter" }
@@ -66,7 +69,7 @@ end Never
 /-- 意味: 受け付けられない設定の規則の一覧。 -/
 def nevers : List Never :=
   [.mergeColumns, .clusterEmpty, .partitionEmpty, .dateByHour, .batchGranularity, .materializedFilter,
-    .option "config.enable_change_history" "enable_change_history" ["view", "materialized view"]] ++
+    .viewHistory] ++
   ["require_partition_filter", "partition_expiration_days", "default_rounding_mode", "enable_change_history"].map fun k =>
     .option ("bigquery.additionalOptions." ++ k) k ["materialized view"]
 

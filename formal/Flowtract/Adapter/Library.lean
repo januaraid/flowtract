@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Sent
+import Flowtract.Adapter.Policy
 
 /-!
 # Flowtract.Adapter.Library — functions that stay, and the nodes that call them
@@ -130,8 +131,8 @@ example : definedFunctions "-- f\ncreate or replace function `p.d.f`(x INT64) as
 /-- 意味: ノードが自分で送る SQL のうち、本体の文のほかのもの。 -/
 def RawNode.ownTexts (n : RawNode) : List String := ((n.runs.sqls.filter fun x => x.1 != .library).map (·.2)).eraseDups
 
-/-- 意味: ノードが自分で定義する、ジョブの後にも残る関数の名前。 -/
-def RawNode.defines (n : RawNode) : List String := (n.ownTexts.flatMap definedFunctions).eraseDups
+/-- 意味: ノードが自分で定義する、ジョブの後にも残る関数の名前。成果物が名前を述べているものと、送る SQL に見つけたもの。 -/
+def RawNode.defines (n : RawNode) : List String := (n.defined ++ n.ownTexts.flatMap definedFunctions).eraseDups
 
 /-- 意味: ノードが関数を呼びうる SQL のすべて。 -/
 def RawNode.callers (n : RawNode) : List String :=
@@ -163,10 +164,42 @@ def Runs.behind (r : Runs) (texts : List (List String)) : Runs :=
   let before := texts.map fun t => t.map (Piece.sql .library)
   if texts.isEmpty then r else ⟨before ++ r.create, before ++ r.refresh, before ++ r.incremental⟩
 
+/-- 意味: 関数 `f`（`p.d.f`）が、小文字にした呼び出しの名前 `called` にあること。プロジェクトを書かない `d.f` も数える。 -/
+def calledIn (called : List String) (f : String) : Bool :=
+  called.contains f.toLower || (f.splitOn ".").length == 3 && called.contains (".".intercalate ((f.splitOn ".").drop 1)).toLower
+
+/-- **The functions a node calls that another node of the project makes, although the node does not wait for it.** The name is found in the words of the
+SQL, so a table of the same name can be taken for a function: what follows from an entry is a warning or a refusal, never an acceptance.
+
+意味: ノード `n` の SQL が呼ぶ関数のうち、プロジェクトの別のノードが定義し、しかも `n` がそのノードを待つと宣言されていないもの。関数の名前と、定義するノード。 -/
+def strayFunctions (nodes : List RawNode) (n : RawNode) : List (String × RawNode) :=
+  let called := ((n.callers.flatMap calledNames).map (·.toLower)).eraseDups
+  let found := (nodes.filter (·.name != n.name)).flatMap fun d => (d.defines.filter (calledIn called)).map (·, d)
+  if found.isEmpty then [] else
+  let before := waitsFor nodes nodes.length n.declaredDeps
+  found.filter fun x => !before.contains x.2.name
+
+/-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。 -/
+def strayReasons (nodes : List RawNode) (n : RawNode) : List (String × String) :=
+  ((strayFunctions nodes n).filter fun x => !x.2.unsupported.isEmpty).map fun x =>
+    ("the SQL calls the function " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
+      ", ".intercalate (x.2.unsupported.map fun r => r.1 ++ ": " ++ r.2))
+
+/-- 意味: 待つと宣言されていないノードが、呼ばれる関数を定義していることについて、外で確認する事実。 -/
+def strayPremise : String :=
+  "The SQL of this node calls the function, and the named node of the project makes a function of this name, but the calling node does not wait for it. To be confirmed outside Flowtract: whenever the calling node runs, the function is the one that was verified (the definition in the dependency closure, or what the external contract states), and the named node does not replace it by another one during the run."
+
+/-- 意味: ノードごとの、`strayFunctions` についての警告。 -/
+def strayWarnings (nodes : List RawNode) : List Warning :=
+  if nodes.all fun n => n.defines.isEmpty then [] else
+  (nodes.filter fun n => supportedNodeKind n.kind).flatMap fun n => (strayFunctions nodes n).map fun x =>
+    { code := "function_made_elsewhere", subject := n.name ++ ": " ++ x.1 ++ ", made by " ++ x.2.name, confirm := strayPremise, node := n.name }
+
 /-- **The definitions of the functions a node calls are put before its statements.** An operation that declares the function as its output
 (`hasOutput: true` with the name of the function) declares no table.
 
-意味: ノードごとに、呼ぶ関数を定義する操作の SQL を、送るものの前に加えたもの。プログラムが作るテーブルのノードは変えない。自分の名前の
+意味: ノードごとに、呼ぶ関数を定義する操作の SQL を、送るものの前に加えたもの。待つと宣言されていない、対応範囲の外のノードが作る関数を呼ぶノードには、断る理由も
+加える（`strayReasons`）。プログラムが作るテーブルのノードは変えない。自分の名前の
 関数を定義する操作は、自分の名前のテーブルを宣言していないものとする。 -/
 def linkFunctions (nodes : List RawNode) : List RawNode :=
   let defs := nodes.filterMap fun n => n.library?.map (n, ·)
@@ -174,7 +207,7 @@ def linkFunctions (nodes : List RawNode) : List RawNode :=
   nodes.map fun n =>
     let n := if n.kind == .operation && n.defines.contains n.name then { n with relation := "" } else n
     if n.external.isSome || !supportedNodeKind n.kind then n
-    else { n with runs := n.runs.behind (libraryOf nodes defs (defs.length + 1) n.declaredDeps n.callers) }
+    else { n.withReasons (strayReasons nodes n) with runs := n.runs.behind (libraryOf nodes defs (defs.length + 1) n.declaredDeps n.callers) }
 
 /-- 意味: ノードの名前、種別、SQL、依存先、宣言された更新を、関数の定義の追加は変えない。 -/
 theorem linkFunctions_same (nodes : List RawNode) :

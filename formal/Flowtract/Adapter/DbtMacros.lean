@@ -283,7 +283,7 @@ theorem addMacro_contextOf (kv : String × Json) (hkv : ForeignMacro kv) (m : Js
     contextOf (addMacro kv m) = contextOf m := by
   unfold contextOf
   rw [addMacro_idMap, addMacro_nodeNames, addMacro_entries kv m "nodes" (by decide),
-    addMacro_entries kv m "sources" (by decide), addMacro_entries kv m "functions" (by decide), addMacro_customAllowed, addMacro_hookShadowsOf kv hkv m hm]
+    addMacro_entries kv m "sources" (by decide), addMacro_customAllowed, addMacro_hookShadowsOf kv hkv m hm]
 
 theorem addMacro_auxNode (kv : String × Json) (ctx : Context) (inc fr : Option Json) (sec : String) (e : Json) :
     auxNode ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) sec e = auxNode ctx inc fr sec e := by

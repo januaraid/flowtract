@@ -543,7 +543,7 @@ private theorem context_eq (m : Json) (v : String) :
     unfold hookShadowsOf
     rw [withVersion_entries m v "macros" (by decide)]
   unfold contextOf
-  rw [hid, names_eq, withVersion_entries m v "nodes" (by decide), withVersion_entries m v "sources" (by decide), withVersion_entries m v "functions" (by decide), hsh]
+  rw [hid, names_eq, withVersion_entries m v "nodes" (by decide), withVersion_entries m v "sources" (by decide), hsh]
 
 /-- 題名: dbt の版の値を変えて、モデルの読み取りで変わるのは、規則の知らないキーを挙げる理由があるかどうかだけである
 
