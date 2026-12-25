@@ -4,7 +4,7 @@
 
 - **正本は形式仕様の表**（`formal/Flowtract/Adapter/Dataform.lean`、`formal/Flowtract/Adapter/Dbt.lean` の `…Fields`）で、この文書はそれを日本語で説明したものである。違いがあれば表が正しい。`read` の答えは、ノードごとに、使っている設定（`settings`）を分類と理由とともに示す。
 - 分類と理由は、Dataform 3.2.1、dbt-core 1.12.8、dbt-bigquery 1.12.5 のソース、文書、実行時に送られた文の観測から、実装者が判断した。オーナーの承認は受けていない。
-- `read` が受け入れることと、検証できることは違う。`translate` と `verify` は、増分更新の文と、クエリの前後に送る SQL（前後の処理、フック、`sql_header`）を 1 文ずつ読み、扱えない文があれば断る（終了コード 4）。論理ビューの前後では、行も列も変えない文（`GRANT`、`REVOKE`、説明やラベルの `ALTER`）だけを扱う。
+- `read` が受け入れることと、検証できることは違う。`translate` と `verify` は、増分更新の文と、クエリの前後に送る SQL（前後の処理、フック、`sql_header`）を 1 文ずつ読み、扱えない文があれば断る（終了コード 4）。論理ビューの前後では、行も列も変えない文（`GRANT`、説明やラベルの `ALTER`）だけを扱う（`REVOKE` は断る）。
 
 ## 4 つの分類
 
@@ -62,7 +62,7 @@
 | 設定 | 分類 | 理由 | 扱い |
 | --- | --- | --- | --- |
 | `description`、`friendly_name`、`labels` | 1 | テーブルに付く文と名札 | |
-| `enable_change_history` | 1 | 変更の履歴を別に残す。行は変わらない | |
+| `enable_change_history` | 3（増分更新でなければ 1） | 変更の履歴を別に残す。行は変わらないが、最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE が失敗する | 前提: 実行がテーブルを変える直前に、ストリーミングで書き込まれた行が無い |
 | `kms_key_name` | 3 | 鍵を使えなければジョブが失敗する | 前提: 実行するアカウントが鍵を使える |
 | `require_partition_filter` | 3 | `requirePartitionFilter` と同じ | 同じ |
 | `expiration_timestamp` | 3 | 下の「期限」 | 前提: テーブルを、その時刻より前に読む |
@@ -129,7 +129,7 @@
 | `partition_by` の `copy_partitions` | 4 | 分割ごとの複製で、一括では置き換わらない | |
 | `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている |
 | `partition_expiration_days` | 3（ビューでは 1） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける。数でない値は 4 |
-| `enable_change_history` | 1（ビューでは 4） | 履歴を別に残す。ビューでは文が失敗する | |
+| `enable_change_history` | 3（増分更新と snapshot でなければ 1、ビューでは 4） | 履歴を別に残す。最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE が失敗する。ビューでは文が失敗する | 前提: 実行がテーブルを変える直前に、ストリーミングで書き込まれた行が無い |
 | `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。知らない方式は断る |
 | `incremental_strategy: microbatch` | 2 | dbt は、期間ごとのバッチに分け、`event_time` の宣言されたテーブルを `ref` か `source` で読む位置に、期間の条件を加える。条件も、実行するバッチも、成果物に無い | 本文（`raw_code`）から条件を付けたクエリを組み立て、どの期間のバッチについても検証する。条件を除いたものが `compiled_code` と同じでなければ断る。ほかに断るもの: Jinja の文、`config`・`this`・`ref`・`source` のほかの呼び出し、列の名前でないか、引用符で囲むと宣言された（`quote`、`quoting.column`）`event_time`、フック、`sql_header`、`granularity` と違う `batch_size`（`granularity` を書かないものも）、自分のテーブルを読みうるのに `concurrent_batches: false` でないモデル。前提: 警告 `setting_premise` が挙げる 4 つの事実（すべてのバッチの成功など） |
 | 文字列の `unique_key` | 2 | NULL のキーどうしを等しいとみなすかが、成果物に無い設定で決まる | 両方の文を候補として持つ（`nullsMatchChoices`） |

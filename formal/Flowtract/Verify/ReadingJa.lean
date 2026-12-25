@@ -20,6 +20,8 @@ def settingTexts : List (String × String) :=
      "これらのタグによって権限が決まる場合に、パイプラインを実行するアカウントが、引き続きテーブルを読み書きできること。ワイルドカードテーブルへの問い合わせでは、対象のすべてのテーブルに同じタグが要る。"),
     ("The account that runs the pipeline may read the column unmasked: the policy tags of a column change what other queries are allowed to see, not the rows that are stored.",
      "パイプラインを実行するアカウントが、マスクされていない値を読めること。列のポリシータグが変えるのは、ほかの問い合わせに見える値であり、保存される行ではない。"),
+    (historyPremise,
+     "実行がこの表を変える直前に、ストリーミングで書き込まれた行が無いこと。enable_change_history があると、BigQuery は、最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE を断る。"),
     ("The account that runs the pipeline may use the encryption key.",
      "パイプラインを実行するアカウントが、暗号鍵を使えること。"),
     ("Every query that reads this table has a condition that refers to the partitioning column only, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails.",

@@ -184,13 +184,14 @@ def descriptorFields : List Field :=
 /-- Options of `bigquery.additionalOptions`, which are copied into the `OPTIONS` of the statement
 that creates the table.
 
-意味: `bigquery.additionalOptions` に書ける、テーブルのオプションの表。これ以外のオプションは、効果を
+意味: `bigquery.additionalOptions` に書ける、テーブルのオプションの表。`keeps` は、テーブルが実行をまたいで行を保つこと。これ以外のオプションは、効果を
 決めていないので断る。 -/
-def optionFields : List Field :=
+def optionFields (keeps : Bool) : List Field :=
   [ { key := "description", cls := .noEffect, why := "a text attached to the table" },
     { key := "friendly_name", cls := .noEffect, why := "a text attached to the table" },
     { key := "labels", cls := .noEffect, why := "labels attached to the table" },
-    { key := "enable_change_history", cls := .noEffect, why := "keeps a history of changes beside the table; its rows are unchanged" },
+    { key := "enable_change_history", cls := if keeps then .premise [.str "false", .str "FALSE", .bool false] historyPremise else .noEffect
+      why := "keeps a history of changes beside the table; its rows are unchanged, but UPDATE, DELETE and MERGE over rows that were streamed recently fail" },
     { key := "kms_key_name", cls := .premise []
         "The account that runs the pipeline may use the encryption key."
       why := "the rows are unchanged; without access to the key the job fails" },
@@ -309,7 +310,7 @@ def isMaterializedView (t : Json) : Bool :=
   | _ => false
 
 /-- 意味: アクションの `bigquery.additionalOptions` に使うオプションの表。マテリアライズドビューでは、テーブルとは別の表。 -/
-def optionsOf (a : Json) : List Field := if isMaterializedView a then materializedOptionFields else optionFields
+def optionsOf (a : Json) : List Field := if isMaterializedView a then materializedOptionFields else optionFields (a.get? "type" matches some (.str "incremental"))
 
 /-- What the objects inside an action declare that is refused: unknown keys and refused settings of
 `target`, `canonicalTarget`, the entries of `dependencyTargets`, `actionDescriptor`, the entries
@@ -480,7 +481,7 @@ def declarationFields : List Field :=
 
 /-- 意味: Dataform の読み取りが使う、すべてのキーの表。 -/
 def allFields : List (List Field) :=
-  [targetFields, columnFields, descriptorFields, optionFields, materializedOptionFields, bigqueryFields true, bigqueryFields false,
+  [targetFields, columnFields, descriptorFields, optionFields true, optionFields false, materializedOptionFields, bigqueryFields true, bigqueryFields false,
     plainFields, materializedFields, incrementalFields, jitFields, operationFields, topFields, projectFields, declarationFields]
 
 /-- 題名: Dataform のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
@@ -685,7 +686,7 @@ def layoutOf (t : Json) : List LayoutColumn :=
 /-- 意味: テーブルを読むクエリに、パーティションの列での絞り込みが必須であること。 -/
 def requiresFilter (t : Json) : Bool :=
   (premisesIn (bigqueryFields (partitioned t)) "" (bigqueryOf t)).any (·.1 == "requirePartitionFilter") ||
-  (premisesIn optionFields "" (((bigqueryOf t).get? "additionalOptions").getD (.obj []))).any (·.1 == "require_partition_filter")
+  (premisesIn (optionFields false) "" (((bigqueryOf t).get? "additionalOptions").getD (.obj []))).any (·.1 == "require_partition_filter")
 
 /-- The `MERGE` of the tool compares the keys only; unlike dbt it adds no condition on the partitions.
 On a table that requires a filter the author has to give one.

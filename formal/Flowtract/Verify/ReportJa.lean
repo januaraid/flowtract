@@ -381,7 +381,7 @@ def fixed : List (String × String) :=
      "SQL は、暗号の関数を、`SAFE.` を付けて、Cloud KMS の鍵で呼んでいる。`SAFE.` が NULL に変えるのは、引数の値によるエラーだけである。文の実行中、その鍵がどれも存在して有効であり、Cloud KMS が応答し、文を実行する利用者がその鍵を使えること。そうでなければ文は失敗することがあり、形式モデルはそれを表していない。"),
     -- op.statement
     (GoogleSql.Tree.skippedNote,
-     "スクリプトの中の、エラーで終わる実行だけが通る部分（RAISE で終わる分岐か、ブロックのハンドラー）は読んでいない。成功する実行では、何も変えないためである。失敗した実行が表に残すものは、形式モデルの外にある。"),
+     "スクリプトの中に、エラーで終わる実行だけが通るので読まなかった部分（RAISE で終わる分岐か、ブロックのハンドラー）が、1 つ以上ある。成功する実行では、何も変えない。失敗した実行が表に残すものは、形式モデルの外にある。"),
     -- op.statement
     (GoogleSql.Tree.transactionNote,
      "スクリプトの一部は、トランザクションの中で実行される。形式モデルは、その文を、ほかの文と同じように順に実行する。トランザクションが中断される実行（例えば、ほかの処理との競合による）は失敗であり、形式モデルの外にある。文が現在の時刻を使うとき、CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_TIME が表すのはトランザクションの始まりの時点であり、CURRENT_DATETIME が表すのは文の始まりの時点である。"),
@@ -623,11 +623,27 @@ def contractTemplates : List Template :=
     (Translate.readingStatement (some "") (some ⟨.run, none⟩), later ++ "契約は、1 回の実行の全体で、同じ引数に同じ結果を返すと約束している。証明目標は、この約束を、実行の中と、読むときの中とで別々に使い、両者の間では使わない。ビューが、実行の作ったテーブルにある結果と違う結果を示すこともありうる。")].map fun r =>
   contractTemplate (f.1 ++ r.1) (f.2 ++ r.2)
 
-/-- 意味: 行も列も変えないので変換しなかった文（権限や説明を変える文）が成功するという前提の文（`GoogleSql.Tree.Scope.passOver`）。入る名前は、文の種類と、
-対象。`en`、`ja` は、その文が変えるもの。 -/
+/-- 意味: 行も列も変えないので変換しなかった文（権限や説明を変える文）が成功するという前提の文（`GoogleSql.Tree.Scope.passOver`）。入るのは、対象と、
+文が言うこと。`en`、`ja` は、その文が変えるもの。 -/
 def passedOverTemplate (en ja : String) : Template where
-  en := ["", " on ", " " ++ en ++ ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."]
-  ja := ["", " の文（対象は ", "）が変えるのは、" ++ ja ++ "だけであり、行と列ではない。この文が成功すること（権限があり、IF EXISTS と書いていなければ対象が在り、ラベルや利用者の名前などの値を BigQuery が受け付けること）を、外部で確認する。"]
+  en := ["On ", ": ", " " ++ en ++ ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."]
+  ja := ["", " への文 ", " が変えるのは、" ++ ja ++ "だけであり、行と列ではない。この文が成功すること（権限があり、IF EXISTS と書いていなければ対象が在り、ラベルや利用者の名前などの値を BigQuery が受け付けること）を、外部で確認する。"]
+
+/-- 意味: 分割の期限を設定する文についての前提（`GoogleSql.Tree.fadeNote`）。入るのは、対象と、文が言うこと。 -/
+def fadeTemplate : Template where
+  en := ["On ", ": ", GoogleSql.Tree.fadeEnding]
+  ja := ["", " への文 ", " の後では、古い分割の行が消えうる。形式モデルは、それを許している。この文が成功すること（権限があり、表が時間で分割されていること）を、外部で確認する。"]
+
+/-- 意味: 変更の履歴を残すテーブルについての前提（`GoogleSql.Tree.historyNote`）。入るのは、対象。 -/
+def historyTemplate : Template where
+  en := ["On ", ((GoogleSql.Tree.historyNote "").drop 3).toString]
+  ja := ["表 ", " では enable_change_history が TRUE なので、BigQuery は、最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE を断る。実行の文がこの表をそのように変える直前に、ストリーミングで書き込まれた行が無いことを、外部で確認する。"]
+
+/-- 意味: 列を変える ALTER TABLE についての前提（`GoogleSql.Tree.alterNote`）。入るのは、対象と、文が言うこと。`cast` は、列の型を変えること。 -/
+def alterTemplate (cast : Bool) : Template where
+  en := ["On ", ": ", ((GoogleSql.Tree.alterNote "" "" cast).drop 5).toString]
+  ja := ["", " への文 ", " は、列を変える。この文が成功すること（権限があり、消す列、名前を変える列、型を変える列が、分割、クラスタ化、キーの列でなく、ポリシーで守られてもいないこと）を、外部で確認する。" ++
+    if cast then "型を変えた列の値は、CAST が渡す値である。" else ""]
 
 /-- 意味: 組織かプロジェクトが定義した役割を与えることについての前提（`GoogleSql.Tree.rolesNotes`）。入るのは、役割の一覧。 -/
 def rolesTemplate : Template where
@@ -655,8 +671,8 @@ def templates : List Template :=
     schemaTemplates [pseudoEn ++ wildcardEn ++ expiryEn] [pseudoJa ++ wildcardJa ++ expiryJa] ++
     schemaTemplates agingEn agingJa ++ schemaTemplates (glue pseudoEn agingEn) (glue pseudoJa agingJa) ++
   [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
-        passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
-        passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値",
+        passedOverTemplate GoogleSql.Tree.grantEffect "使える人", passedOverTemplate GoogleSql.Tree.optionEffect "付けた説明と、別に残す記録",
+        passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値", fadeTemplate, historyTemplate, alterTemplate true, alterTemplate false,
     filterTemplate, rolesTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate ] ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed` or of

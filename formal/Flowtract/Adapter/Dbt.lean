@@ -764,8 +764,8 @@ def configFields (k : NodeKind) : List Field :=
         why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
       { key := "partition_expiration_days", cls := .premise [.null] partitionExpiryPremise
         why := "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone" },
-      { key := "enable_change_history", cls := .noEffect
-        why := "keeps a history of changes beside the table; its rows are unchanged" } ]) ++
+      { key := "enable_change_history", cls := if k = .incremental then .premise [.null, .bool false] historyPremise else .noEffect
+        why := "keeps a history of changes beside the table; its rows are unchanged, but UPDATE, DELETE and MERGE over rows that were streamed recently fail" } ]) ++
   (if k = .incremental then
     [ { key := "incremental_strategy", cls := .read, shape := isStrOrNull, why := "the method of the update statement" },
       { key := "unique_key", cls := .read, why := "the key of the update statement" },
@@ -1067,7 +1067,9 @@ def seedConfigFields : List Field :=
 
 意味: `snapshot` の設定のキーのうち、モデルの設定と扱いが違うものの表。 -/
 def snapshotOwnFields : List Field :=
-  [ { key := "strategy", cls := .read, why := "how a changed row is recognised (part of the update statements)" },
+  [ { key := "enable_change_history", cls := .premise [.null, .bool false] historyPremise
+      why := "keeps a history of changes beside the table; its rows are unchanged, but the MERGE of the snapshot over rows that were streamed recently fails" },
+    { key := "strategy", cls := .read, why := "how a changed row is recognised (part of the update statements)" },
     { key := "unique_key", cls := .read, why := "the key by which records and rows of the query are joined" },
     { key := "updated_at", cls := .read, why := "the time written into a record, and with the strategy timestamp the sign of a change" },
     { key := "check_cols", cls := .read, why := "the columns the strategy check compares" },

@@ -259,7 +259,7 @@ reading_phrase jobsJsonOf (jobs : List (List Adapter.Piece)) : "ジョブの並�
 
 /-! ## Flowtract.Adapter.Dataform -/
 
-reading_noun dataformOptionFields : "additionalOptions に書けるテーブルのオプションの表" := Adapter.Dataform.optionFields
+reading_phrase dataformOptionFields (k : Bool) : "additionalOptions に書けるテーブルのオプションの表（実行をまたいで行を保つテーブルか：{k}）" := Adapter.Dataform.optionFields k
 reading_phrase dataformBigqueryFields (partitioned : Bool) : "Dataform の bigquery のキーの表（パーティションの式があるか：{partitioned}）"
   note "パーティションの有効期限と絞り込みの必須化は、式があるときだけ送られるので、扱いが変わる。" := Adapter.Dataform.bigqueryFields partitioned
 reading_phrase dataformPartitioned (a : Adapter.Json) : "Dataform のアクション{a}にパーティションの式が書かれているかどうか" := Adapter.Dataform.partitioned a

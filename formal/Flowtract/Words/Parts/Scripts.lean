@@ -112,12 +112,34 @@ reading_phrase psScriptEv (E : String → Option Bool) (S : Tree.Meaning → Tre
 reading_phrase psPassedJson (p : String × String) : "読み飛ばした文{p}のJSON" := Verify.passedJson p
 reading_phrase psRunJson (i : Verify.Input) (r : ObligationRow) : "{i}の報告にある、正常実行の結果{r}のJSON" := Verify.normalExecutionJson i r
 
-reading_names Flowtract.GoogleSql.Tree.passOver_noted : "s" => "文の前の範囲", "s'" => "文の後の範囲", "what" => "文の種類", "name" => "対象", "effect" => "変えるもの",
+reading_names Flowtract.GoogleSql.Tree.passOver_noted : "s" => "文の前の範囲", "s'" => "文の後の範囲", "what" => "文の種類", "name" => "対象", "notes" => "文の前提",
   "table" => "表かビューか", "quiet" => "欠けてよいか", "cs" => "残る文"
 reading_names Flowtract.GoogleSql.Tree.Script.Passing.done_exact : "E" => "前の有無", "S" => "前の内容", "st" => "始めの状態", "st'" => "終わりの状態", "cs" => "文の並び"
 reading_names Flowtract.GoogleSql.Tree.Script.Passing.failed_prefix : "E" => "前の有無", "S" => "前の内容", "st" => "始めの状態", "st'" => "失敗の状態",
   "cs" => "文の並び", "e" => "エラー", "before" => "先の文", "failed" => "失敗した文", "after" => "残りの文", "M" => "関数の意味", "c" => "文"
 reading_phrase psPassedNote (w n e : String) : "文{w}（対象：{n}、変えるもの：{e}）が成功することを外部で確認する文" := Tree.passedNote w n e
+reading_noun psOptionEffect : "設定だけの文が変えるもの" := Tree.optionEffect
+reading_noun psGrantEffect : "権限を与える文が変えるもの" := Tree.grantEffect
+reading_noun psFadeEnding : "分割の期限を設定する文についての前提の文の終わり" := Tree.fadeEnding
+reading_phrase psFadeNote (w n : String) : "文{w}（対象：{n}）が分割の期限を設定することについて、外部で確認する文" := Tree.fadeNote w n
+reading_phrase psHistoryNote (n : String) : "変更の履歴を残すテーブル{n}について、外部で確認する文" := Tree.historyNote n
+reading_phrase psHistoryNotes (n : String) (os : List Tree.RawOption) : "テーブル{n}の設定{os}が変更の履歴を残すときに、外部で確認する文の一覧（残さなければ空）" := Tree.historyNotes n os
+reading_phrase psConstantsOf (m : Proto.Msg) : "答えの一部{m}に書かれた定数の一覧" := Tree.constantsOf m
+reading_phrase psClipped (n : Nat) (s : String) : "{s}を、長ければ始めの{n}文字に縮めたもの" := Tree.clipped n s
+reading_phrase psBriefly (xs : List String) : "{xs}を並べて書いたもの（6 つより多ければ、残りの数を添える）" := Tree.briefly xs
+reading_phrase psOptionText (o : Tree.RawOption) : "{o}を、名前と値で書いたもの" := Tree.optionText o
+reading_phrase psOptionsText (os : List Tree.RawOption) : "設定{os}を、OPTIONS として書いたもの" := Tree.optionsText os
+reading_phrase psColumnText (a : Tree.RawAction) : "列を変える操作{a}を、列の名前とともに書いたもの（設定だけの操作では値なし）" := a.columnText
+reading_phrase psActionOptionText (k : Tree.RawOption → Bool) (a : Tree.RawAction) : "操作{a}が付ける設定のうち、{k}のものを書いたもの（無ければ値なし）" := a.optionText k
+reading_phrase psAlterText (as : List Tree.RawAction) : "操作{as}を持つ ALTER TABLE が言うこと" := Tree.alterText as
+reading_phrase psLimitsNote (n : String) (as : List Tree.RawAction) : "列の名前も型も値も変えない ALTER TABLE（対象：{n}、操作：{as}）について、外部で確認する文" := Tree.limitsNote n as
+reading_phrase psOptionNotes (k n : String) (as : List Tree.RawAction) : "{k}（対象：{n}、操作：{as}）が付ける設定について、外部で確認する文の一覧" := Tree.optionNotes k n as
+reading_phrase psGrantObject (g : Tree.RawGrant) : "{g}の対象の種類と名前" := Tree.grantObject g
+reading_phrase psGrantText (g : Tree.RawGrant) : "{g}が言うこと（役割と、与える相手）" := Tree.grantText g
+reading_phrase psPassedNotes (s : Tree.RawStmt) : "{s}か、その一部を読み飛ばすことについて、外部で確認する文の一覧" := s.passedNotes
+reading_phrase psSilentNotes (s : Tree.RawStmt) : "{s}が実行する文を何も残さないときに、それについて外部で確認する文の一覧" := s.silentNotes
+reading_phrase psToConfirm (t : String) : "記録{t}が、文ごとの前提として挙げるものかどうか" := Tree.toConfirm t
+reading_names Flowtract.GoogleSql.Tree.commands_passed : "s" => "文の前の範囲", "s'" => "文の後の範囲", "joined" => "変数の表", "st" => "読んだ文", "cs" => "モデルの文", "t" => "前提の文"
 reading_noun psAlterEffect : "列の名前も型も値も変えないALTERが変えるもの" := Tree.alterEffect
 reading_phrase psDescribedNotes (c : Tree.RawTable) : "新しいテーブル{c}に付けた説明と札について、外部で確認する前提の文の一覧（無ければ空）" := Tree.describedNotes c
 reading_names Flowtract.GoogleSql.Tree.item_passed : "env" => "読み取りの環境", "s" => "文の前の範囲", "s'" => "直した後の範囲", "it" => "文", "ddl" => "DDLか", "m" => "解析器の答え",
@@ -137,7 +159,7 @@ reading_phrase psSending (d : String → Translate.Desk) (n : Adapter.RawNode) :
   := Translate.Sending d n
 reading_phrase psSpoken (e : Tree.Env) (z : Translate.ReadItem) (told : String → Prop) :
     "{z}は、黙って読み飛ばされていない（読み取りの環境：{e}、伝えてある文：{told}）"
-  note "実行する文を何も残さない文は、一時関数の定義か、その対象を挙げる文が伝えてある。読まなかった部分と、テーブルの作成に書いた説明や札も、伝えてある。" := Translate.Spoken e z told
+  note "実行する文を何も残さない文は、一時関数の定義か、その文が言うことと対象を挙げる文が伝えてある。文の一部を読み飛ばすこと、読まなかった部分、トランザクションがあることも、伝えてある。" := Translate.Spoken e z told
 reading_names Flowtract.Translate.step_silent : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告",
   "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列",
   "z" => "読んだ文", "t" => "前提の文"
