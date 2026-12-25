@@ -538,6 +538,74 @@ def namesMoment (env : Environment) (n : Name) : Bool := (do
   | .lam _ _ b .instImplicit => return b.hasLooseBVar 0
   | _ => return true : Option Bool).getD false
 
+/-- A closed term that is a text: a literal, a definition that is one, or texts put together. -/
+partial def textValue (env : Environment) (e : Expr) (fuel : Nat := 64) : Option String :=
+  match fuel with
+  | 0 => none
+  | fuel + 1 =>
+    let e := (peel e).headBeta
+    match e with
+    | .lit (.strVal s) => some s
+    | .letE _ _ v b _ => textValue env (b.instantiate1 v) fuel
+    | _ =>
+      match e.getAppFn, e.getAppArgs with
+      | .const ``HAppend.hAppend _, #[_, _, _, _, a, b] | .const ``String.append _, #[a, b] =>
+        return (← textValue env a fuel) ++ (← textValue env b fuel)
+      | .const f us, args =>
+        match env.find? f with
+        | some (.defnInfo d) => textValue env ((d.value.instantiateLevelParams d.levelParams us).beta args) fuel
+        | _ => none
+      | _, _ => none
+
+/-- What a walk through a condition found: the names, whether some name could not be read, and the terms already seen. -/
+structure LookedUp where
+  names : List String := []
+  isOpen : Bool := false
+  seen : Std.HashSet Expr := {}
+
+/-- Walks `e`, in which the free variable `db` stands for the database. Where the database is handed to a definition, the walk goes on in the
+body of that definition; so a condition two statements share, with the name of the table as an argument, is read for each of them. Where the
+database goes somewhere the walk cannot follow, some name could not be read (`isOpen`). -/
+partial def walkNames (env : Environment) (db : FVarId) (e : Expr) : StateM LookedUp Unit := do
+  let e := e.headBeta
+  if !e.hasAnyFVar (· == db) || (← get).seen.contains e then return
+  if (← get).seen.size > 20000 then
+    modify fun s => { s with isOpen := true }
+    return
+  modify fun s => { s with seen := s.seen.insert e }
+  match e with
+  | .fvar _ => modify fun s => { s with isOpen := true }
+  | .mdata _ b | .proj _ _ b => walkNames env db b
+  | .lam _ t b _ | .forallE _ t b _ => walkNames env db t; walkNames env db b
+  | .letE _ _ v b _ => walkNames env db (b.instantiate1 v)
+  | .app .. =>
+    let args := e.getAppArgs
+    let isDb (x : Expr) : Bool := x.consumeMData.eta == .fvar db
+    match e.getAppFn.consumeMData with
+    | .fvar f =>
+      if f == db then
+        match args[0]?.bind (textValue env ·) with
+        | some n => modify fun s => if s.names.contains n then s else { s with names := s.names ++ [n] }
+        | none => modify fun s => { s with isOpen := true }
+      args.forM (walkNames env db)
+    | .const f us =>
+      match env.find? f, args.any isDb with
+      | some (.defnInfo d), true => walkNames env db ((d.value.instantiateLevelParams d.levelParams us).beta args)
+      | _, _ => args.forM (walkNames env db)
+    | f => walkNames env db f; args.forM (walkNames env db)
+  | _ => return
+
+/-- **The names under which the condition of a statement looks up the database** (`Spec.ConstInfo.tables`), and whether some name could not
+be read. For a constant that is no statement: none. -/
+def lookedUp (env : Environment) (n : Name) : List String × Bool := (do
+  let ci ← env.find? n
+  let .const ``ReqDef _ := peel ci.type | none
+  let (_, args) ← ci.value?.bind fun v => ctorApp (peel v)
+  let post ← args.back?
+  let db : FVarId := ⟨`database⟩
+  let ((), s) := (walkNames env db (mkAppN post #[.fvar ⟨`moment⟩, .fvar db, .fvar ⟨`output⟩])).run {}
+  return (s.names, s.isOpen) : Option (List String × Bool)).getD ([], false)
+
 /-- **What a named constant is** (`Flowtract.Spec.ConstShape`), read from its type and from
 its value as written (`stateOpened`). `none`: no constant of that name. -/
 def shapeOfConst (env : Environment) (n : Name) : Option Spec.ConstShape := do

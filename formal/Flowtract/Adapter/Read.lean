@@ -1,5 +1,7 @@
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
+import Flowtract.Adapter.Copies
+import Flowtract.Adapter.Library
 
 /-!
 # Flowtract.Adapter.Read — the operation `read`
@@ -89,8 +91,8 @@ dependencies of the tables' own definitions. Nodes outside it that are not suppo
 nodes — operations, hooks, tests, tables with statements run before or after their query
 — may write a table of the closure; their SQL is not analysed. The target report lists
 them (`TargetReport.outside`) and a note says so whenever the list is not empty. They do
-not change the outcome: whether such a project is to be rejected, or the statements
-analysed, is not decided (E2).
+not change the outcome: that nothing outside the closure interferes is an outside premise.
+An operation inside the closure is part of the model.
 
 Rule for unusable (3) against unsupported (4): unusable is an artifact that does not
 describe one well-formed pipeline in the form the reading rules read (broken, incomplete,
@@ -153,6 +155,12 @@ def compiledOf (a : ArtifactIn) : Dbt.Compiled :=
     texts := a.texts.map fun t => (t.path, t.text)
     problems := problem "manifest.json" ++ problem "run_results.json" }
 
+/-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
+警告（`strayWarnings`）を加えたもの。 -/
+def Reading.linked (r : Reading) : Reading :=
+  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := linkFunctions r.extraction.content.nodes } }
+           warnings := r.warnings ++ strayWarnings r.extraction.content.nodes }
+
 /-- Recognise the artifact and apply the reading rule of its framework. The framework is
 recognised from the artifact, never from the option.
 
@@ -181,7 +189,7 @@ def recognise (i : ReadInput) (wantIncremental wantFullRefresh : Bool) : Except 
         match f.json with
         | none => .error ("--compiled: the file could not be read as JSON: " ++ f.error)
         | some j =>
-          if (j.get? "dataformCoreVersion").isSome then .ok (Dataform.read j)
+          if (j.get? "dataformCoreVersion").isSome then .ok (Dataform.read j).linked
           else .error "--compiled: the file is not recognised as a Dataform compile result (no dataformCoreVersion); a dbt compile result is given as a directory"
       | _ => .error "--compiled: exactly one file is expected"
     else if a.kind == "directory" then
@@ -192,7 +200,7 @@ def recognise (i : ReadInput) (wantIncremental wantFullRefresh : Bool) : Except 
             second wantFullRefresh "compiled-full-refresh" with
         | .error msg, _ => .error msg
         | .ok _, .error msg => .error msg
-        | .ok inc, .ok fr => .ok (Dbt.read (compiledOf a) inc fr)
+        | .ok inc, .ok fr => .ok (Dbt.read (compiledOf a) inc fr).linked
     else .error ("--compiled: cannot be read (" ++ a.kind ++
       (if a.detail == "" then "" else ": " ++ a.detail) ++ ")")
 
@@ -238,7 +246,7 @@ def unmodifiedPremise : String :=
 
 /-- 意味: 依存閉包の外から干渉が無いことを、外部で確認する前提として述べる文。 -/
 def noInterferencePremise : String :=
-  "No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure. Flowtract did not check whether a node of the project outside the closure writes these tables. A masking of columns that is set outside the project on one of these tables is such a change as well: a later statement would read other values than were written."
+  "No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure, or creates, replaces or drops a function that the SQL of the closure calls. Flowtract did not check whether a node of the project outside the closure writes these tables or makes these functions. A masking of columns that is set outside the project on one of these tables is such a change as well: a later statement would read other values than were written."
 
 /-- 意味: フレームワークが、Flowtract が成果物から書いた文をそのまま送ることを、外部で確認する前提として述べる文。 -/
 def standardStatementsPremise : String :=
@@ -254,7 +262,7 @@ def undeclaredExpirationPremise : String :=
 
 /-- 意味: dbt で、テーブル、ビュー、作り直さないモデルの SQL が、全件更新の指定に依存しないという前提の文。 -/
 def fullRefreshPremise : String :=
-  "dbt: the SQL of the tables, of the views, of the snapshots and of the models declared never to be rebuilt (full_refresh: false) does not depend on whether a run asks for a full refresh (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a snapshot or a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared, and a table or a view for which it differs is refused. Warnings name the models for which nothing was compared (flag_dependence_not_checked) and the models that are never rebuilt for which one rendering was compared (flag_dependence_one_rendering); snapshots, and the tables and views that were compared, have neither of these warnings."
+  "dbt: the SQL of the tables, of the views, of the snapshots, of the functions and of the models declared never to be rebuilt (full_refresh: false) does not depend on whether a run asks for a full refresh (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view, one definition of a function, and no full-refresh run for a snapshot or a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared, and a table, a view, a snapshot or a function for which it differs is refused. Warnings name those for which nothing was compared (flag_dependence_not_checked) and the models that are never rebuilt for which one rendering was compared (flag_dependence_one_rendering); a table, a view, a snapshot or a function that was compared has neither of these warnings."
 
 /-- The premises of every later verification result about a target that the reading cannot
 establish and that have to be confirmed outside Flowtract.
@@ -653,7 +661,8 @@ def UpdateStatement.toJson : UpdateStatement → Json
       ("excludeColumns", .arr (d.excludeColumns.map .str)), ("columnsCompared", .bool d.compared),
       ("header", optStr d.header),
       ("contract", .arr (d.contract.map (·.toJson))),
-      ("clusterBy", .arr (d.clusterBy.map .str)), ("declarations", .arr (d.declarations.map .str)) ]
+      ("clusterBy", .arr (d.clusterBy.map .str)), ("declarations", .arr (d.declarations.map .str)),
+      ("copyPartitions", .bool d.copied) ]
 
 /-- The canonical text of a node's definition: what its digest is computed from. It names
 every part of the definition: kind, creation query, the declaration of the update (query,

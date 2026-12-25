@@ -376,15 +376,17 @@ theorem viewStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {move
     split at h
     · cases h
     · split at h
-      · obtain ⟨_, -, h⟩ := bind_ok h
-        refine allNoted_once hi (by unfold creationOf; rw [ite_eq_left (by rw [hi, hv]; rfl)]; exact hc) hj (.inr fun e => by rw [e] at hv; cases hv) ?_
-        split at h
-        · obtain ⟨_, -, h⟩ := bind_ok h
-          split at h
-          · cases h
-          · exact scripted_notes h
-        · exact scripted_notes h
       · cases h
+      · split at h
+        · obtain ⟨_, -, h⟩ := bind_ok h
+          refine allNoted_once hi (by unfold creationOf; rw [ite_eq_left (by rw [hi, hv]; rfl)]; exact hc) hj (.inr fun e => by rw [e] at hv; cases hv) ?_
+          split at h
+          · obtain ⟨_, -, h⟩ := bind_ok h
+            split at h
+            · cases h
+            · exact scripted_notes h
+          · exact scripted_notes h
+        · cases h
 
 theorem scriptStep_noted {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) :
@@ -565,7 +567,7 @@ theorem JobIn.does {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s t
 
 /-- 意味: 文 `z` が、黙って読み飛ばされていないこと。`told` は、伝えてある文。
 
-* 読んだ文（`statement`）では、その文か、その一部を読み飛ばすことについての前提（`RawStmt.passedNotes`）が、すべて伝えてある。実行する文を何も残さないなら、一時関数の定義であるか、
+* 読んだ文（`statement`）では、その文か、その一部を読み飛ばすことについての前提（`RawStmt.passedNotes`）が、すべて伝えてある。実行する文を何も残さないなら、関数の定義であるか、
   その文が言うことと対象を挙げる前提（`RawStmt.silentNotes`）が 1 つ以上あり、すべて伝えてある
 * 読まなかった部分、トランザクションの始まりと終わりについての文が、伝えてある
 * 手続きの作成など、確認することだけを残す文（`noted`）の前提が、伝えてある -/

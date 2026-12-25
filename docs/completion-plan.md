@@ -1424,7 +1424,7 @@ E5-C1 の製品の画面と E5-C2 の製品の画面は、描くものが違う�
 | 関数 | 値まで定めたもの、公式文書の述べる性質だけを使うもの、利用者の契約によるもの（下）。ハッシュ（MD5・SHA・FarmHash）は値まで定めた。地理、暗号、スケッチの関数も使える。一覧は `flowtract describe` の `functions` に、変換から計算して出る |
 | 構文 | `QUALIFY`、集合演算、`PIVOT`・`UNPIVOT`、`GROUPING SETS`、疑似列、ワイルドカードテーブル、`TABLESAMPLE`、`WITH RECURSIVE`（`UNION ALL`）、`FOR SYSTEM_TIME AS OF`、外部結合での `UNNEST` など |
 | スクリプト | `INSERT`・`UPDATE`・`DELETE`・`MERGE`・`TRUNCATE`、変数、一時テーブル、一時関数、`IF`・`CASE`（分岐の中の `INSERT`・`UPDATE`・`MERGE`・`TRUNCATE`・`WHERE` のある `DELETE` も）・`RAISE`、成功して終わりえない例外の処理、回数を数えられる繰り返し、計算できる文字列の `EXECUTE IMMEDIATE`、同じスクリプトが作る手続きの `CALL`、トランザクション、列の `DEFAULT`、`ALTER TABLE`、`LIKE`・`COPY`・`CLONE`、`NUMERIC(P, S)` の列 |
-| 増分更新 | Dataform と dbt の追加、キーによる更新、分割の置き換え。dbt の `microbatch` とスナップショット（«widen»）。初回の作成、更新、許されていれば全件更新のすべてを扱う |
+| 増分更新 | Dataform と dbt の追加、キーによる更新、分割の置き換え。dbt の `microbatch` とスナップショット。初回の作成、更新、許されていれば全件更新のすべてを扱う |
 | ノードの種類 | テーブル、論理ビュー、マテリアライズドビュー、操作（自分のテーブルのほかに、別のテーブルも作れる。実行の間で内容を保つものも） |
 | 契約で扱うもの | 外部の関数とモデル、`VECTOR_SEARCH` のように表を 2 つ以上受け取るもの、手続きと計算できない文字列の効果、プログラムが作るテーブル（dbt の Python のモデルと独自の実体化、実行時にコンパイルする Dataform のテーブル） |
 | 外部の入力 | dbt の seed、無効にした Dataform のテーブル、`INFORMATION_SCHEMA` と `__TABLES__`（1 回の実行で 1 つの文だけが読むとき）、テーブルの過去の版 |
@@ -1460,7 +1460,7 @@ E5-C1 の製品の画面と E5-C2 の製品の画面は、描くものが違う�
 | 分野 | 対応していないもの |
 |---|---|
 | Dataform と dbt | 無効にしたビューと、出力を宣言して無効にした操作、dbt の `copy_partitions` と取り込みの時刻による分割、`microbatch` のうち、期間の条件を本文から組み立てられないもの、Iceberg・BigLake、実行時にコンパイルする Dataform のビューと増分更新のテーブル、テーブルでない Python のモデル、ほかのノードのテーブルへ書く操作 |
-| スクリプト | 条件のもとでの `CREATE`・`DROP`・`EXECUTE IMMEDIATE`・契約で扱う `CALL` と、条件や新しい値の中のサブクエリ（一方の分岐が `RAISE` に行き着く場合を除く）、回数がデータで決まる繰り返し、`CONTINUE` とラベル、成功して終わりうる例外の処理、ほかのノードのテーブルへの書き込み、スクリプトの後に残る関数の作成（«widen»）、SQL でない一時関数と、本体に問い合わせのある一時関数、閉じていないトランザクションと、間でテーブルを作るか変数を変える `ROLLBACK`、STRUCT の欄の `UPDATE`、`REVOKE` と、読み飛ばせる役割のほかの `GRANT` |
+| スクリプト | 条件のもとでの `CREATE`・`DROP`・`EXECUTE IMMEDIATE`・契約で扱う `CALL` と、条件や新しい値の中のサブクエリ（一方の分岐が `RAISE` に行き着く場合を除く）、回数がデータで決まる繰り返し、`CONTINUE` とラベル、成功して終わりうる例外の処理、ほかのノードのテーブルへの書き込み、`CREATE OR REPLACE FUNCTION` と 3 つの部分から成る名前によらない、スクリプトの後に残る関数の作成、SQL でない一時関数と、本体に問い合わせのある一時関数、閉じていないトランザクションと、間でテーブルを作るか変数を変える `ROLLBACK`、STRUCT の欄の `UPDATE`、`REVOKE` と、読み飛ばせる役割のほかの `GRANT` |
 | 構文 | `= ALL (SELECT …)`、テーブルどうしの外部結合の `ON` の中のサブクエリ、JSON の値での `GROUP BY`、照合順序つきの列、`WITH RECURSIVE` の `UNION DISTINCT` と `WITH DEPTH`、時計の進み方が確かでない時間帯の名前を書いた `DATE`・`DATETIME`・`TIME` の定数、ASCII でない出力の列の名前、パイプラインが作るテーブルに一致するワイルドカード、展開すると大きすぎる `WITH` |
 | 関数 | 契約の無い外部の関数とモデル、契約の無い地理の集約（`ST_UNION_AGG` など）、`json_scope` を書いた `CONTAINS_SUBSTR` など。全体は、`flowtract describe` の表に無いものである |
 

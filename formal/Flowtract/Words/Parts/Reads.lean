@@ -1,5 +1,6 @@
 import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.Reads
+import Flowtract.Verify.Unheld
 import Flowtract.Words.Parts.Cases
 
 /-! # Flowtract.Words.Parts.Reads — words for the readings of an input that several statements read -/
@@ -44,6 +45,18 @@ reading_phrase rdNamed (d : Translate.Delivered) : "{d}の証明目標の入力�
 reading_names Flowtract.Verify.readings_legitimate : "T" => "変換", "cs" => "契約の一覧", "t" => "入力テーブル", "sha" => "SHA256の関数", "si" => "渡されたもの"
 reading_phrase rdNamedInput (xs : List Translate.InputNames) (ts : List String) (o : PremiseOrigin) (n : String) : "読み取りの名前{xs}のもとで、出どころ{o}の前提の宣言{ts}の中の名前{n}が指す入力テーブル（作成者の前提で、名前に誤りがあれば値なし）" := Verify.inputOf xs o ts n
 reading_phrase rdNameFaults (i : Verify.Input) : "{i}の要件体系の前提のうち、宣言する名前に誤りのあるものと、その誤りの一覧" := Verify.nameFaults i
+reading_phrase rdLookedFaults (i : Verify.Input) : "{i}の要件体系の文のうち、内容を引くテーブルの名前に誤りのあるものと、その誤りの一覧" := Verify.lookedFaults i
+reading_phrase rdHeldNames (i : Verify.Input) : "{i}の証明目標のデータベースが内容を定める名前（入力とその読み取り、実行の前の状態）の一覧" := Verify.heldNames i
+reading_phrase rdConstTables (c : Spec.ConstInfo) : "{c}の条件が内容を引く名前のうち、定義から読めたものの一覧" := c.tables
+reading_phrase rdLookedFault (xs : List Translate.InputNames) (hs ms : List String) (o n : String) :
+    "要件の文が名前{n}の内容を引くことの誤り（内容の定まる名前は{hs}、作られるテーブルは{ms}、対象は{o}、読み取りの名前は{xs}、誤りが無ければ値なし）" := Verify.lookedFault? xs hs ms o n
+reading_phrase rdLookedNames (s : Spec.System) (cs : List Spec.ConstInfo) : "{s}の文が内容を引くテーブルの名前のうち、{cs}の定義から読めたもの" := Verify.lookedNames s cs
+reading_phrase rdMadeNames (t : Translate.Delivered) : "{t}の閉包が作るテーブルの名前" := Verify.madeNames t
+reading_phrase rdUnreadOf (t : Translate.Delivered) (ds : List Schema.Table) (ns : List String) : "宣言{ds}のうち、名前{ns}にあって、{t}のどの文も読まず、作りもしないもの" := Verify.unreadOf t ds ns
+reading_phrase rdUnread (i : Verify.Input) : "{i}の、要件の文だけが引く、SQL の読まない宣言されたテーブル" := i.unread
+reading_phrase rdUnreadNames (c : Checkers) : "{c}で、要件の文だけが引く、SQL の読まないテーブルの名前" := c.unread
+reading_names Flowtract.Verify.declared_held : "d" => "テーブルの宣言"
+reading_phrase rdHolding (db : Database) (x : String) (c : Option Table) : "{db}の、名前{x}の内容だけを{c}に替えたもの" := Verify.holding db x c
 reading_phrase rdRepeated (d : Translate.Delivered) : "{d}の 1 つの文が 2 度以上参照する入力の一覧" := d.repeated
 
 reading_names Flowtract.Verify.unchanged_realized : "t" => "テーブル名", "rs" => "読み取りの一覧", "r" => "選んだ読み取り", "s" => "読み取り"

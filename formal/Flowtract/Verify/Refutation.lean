@@ -330,12 +330,13 @@ counterexamples speak about the same contents of the input tables.
 * `t` — 宣言された入力テーブル。例: `raw.orders` の宣言 -/
 theorem admissible_data [RunMoment] {m : Model} {as : List AssumptionDef} {db : Database}
     (hadm : Admissible m as db)
-    (habs : ∀ n ∈ m.absent, db n = none)
+    (habs : ∀ n ∈ m.absent, db n = none) (hnam : NamedBy m.among db)
+    (hin : ∀ x ∈ m.among, x.1 ∈ m.inputs.map (·.table) ∧ ∀ r ∈ x.2, r ∈ m.inputs.map (·.table))
     (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ m.inputs.map (·.table) ∨ n ∈ m.absent) :
     ∃ inputs : List (String × Table),
       (inputs.map (·.1)).Nodup ∧ (∀ x ∈ inputs, x.1 ∈ m.inputs.map (·.table)) ∧
       ∀ cx : Counterexample, cx.inputs = inputs →
-        Admissible m as cx.db ∧ (∀ n ∈ m.absent, cx.db n = none) ∧ ∀ t ∈ m.inputs, cx.db t.table = db t.table := by
+        Admissible m as cx.db ∧ (∀ n ∈ m.absent, cx.db n = none) ∧ NamedBy m.among cx.db ∧ ∀ t ∈ m.inputs, cx.db t.table = db t.table := by
   obtain ⟨names, hnd, hmem⟩ := exists_nodup_names (m.inputs.map (·.table))
   refine ⟨names.map fun n => (n, (db n).getD []), ?_, ?_, fun cx hcx => ?_⟩
   · simpa [Function.comp_def] using hnd
@@ -362,7 +363,7 @@ theorem admissible_data [RunMoment] {m : Model} {as : List AssumptionDef} {db : 
       obtain ⟨t, ht, rfl⟩ := List.mem_map.1 ((hmem _).1 hn')
       obtain ⟨rows, e, -⟩ := inputsConform_iff.1 hadm.1 t ht
       rw [habs _ hn] at e; cases e
-    refine ⟨⟨inputsConform_iff.2 fun t ht => ?_, fun a ha => ?_⟩, hnone, hsame⟩
+    refine ⟨⟨inputsConform_iff.2 fun t ht => ?_, fun a ha => ?_⟩, hnone, fun x hx => ?_, hsame⟩
     · obtain ⟨rows, hdb, hrows⟩ := inputsConform_iff.1 hadm.1 t ht
       exact ⟨rows, (hsame t ht).trans hdb, hrows⟩
     · refine (a.toPremise.holds_congr plainWorld cx.db db fun n hn => ?_).2 (hadm.2 a ha)
@@ -370,6 +371,9 @@ theorem admissible_data [RunMoment] {m : Model} {as : List AssumptionDef} {db : 
       · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 h
         exact hsame t ht
       · rw [hnone n h, habs n h]
+    · have same : ∀ n ∈ m.inputs.map (·.table), cx.db n = db n := List.forall_mem_map.2 hsame
+      obtain ⟨r, hr, e⟩ := hnam x hx
+      exact ⟨r, hr, by rw [same _ (hin x hx).1, same _ ((hin x hx).2 r hr), e]⟩
 
 /-! ## A counterexample refutes the goal -/
 
@@ -584,7 +588,7 @@ theorem Counterexample.Presents.answers {m : Model} {all : List GoogleSql.Core.C
 /-- 意味: 反例の候補について、計算で確かめられること。契約と作成者の前提は含まない。 -/
 def Counterexample.Checks (m : Model) (cx : Counterexample) (base : RunWorld) (st : Nat → Step) : Prop :=
   cx.WellFormed m ∧ (∀ t ∈ m.inputs, ∃ rows, cx.db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r) ∧ (∀ n ∈ m.absent, cx.db n = none) ∧
-    (∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits (cx.world base) m.nodes m.target cx.db st k) ∧ m.ClockFits (cx.world base)
+    (∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits (cx.world base) m.nodes m.target cx.db st k) ∧ m.ClockFits (cx.world base) ∧ NamedBy m.among cx.db
 
 instance {db : Database} {t : Schema.Table} : Decidable (∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r) :=
   match h : db t.table with
@@ -610,7 +614,7 @@ def Counterexample.showsB (m : Model) (cx : Counterexample) (st : Nat → Step) 
 theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx.Checks m base st)
     (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, @a.holds (m.moment (cx.world base)) cx.db)
     (hc : ∀ other, cx.showsB m st other = true) : cx.Presents m all as base st :=
-  ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩,
+  ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩,
     fun o => by have := hc o; simp only [showsB, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.1,
     fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2.1⟩,
     fun hf hb => ⟨st, fun o => by
@@ -982,12 +986,14 @@ theorem Program.runRefutes_mono (hsub : ∀ a ∈ as, a ∈ bs) (h : P.runRefute
 * `db` — 証明目標が対象にする入力。例: `raw.orders` に 3 行あるデータベース
 * `inputs` — 反例のデータに書く、テーブルごとの内容
 * `cx` — その内容を持つ、どの反例のデータでもよい -/
-theorem Program.admissible_data [RunMoment] {p : Case} {db : Database} (hadm : Admissible (P.at p) as db) (habs : ∀ n ∈ (P.at p).absent, db n = none)
+theorem Program.admissible_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyped all) (hadm : Admissible (P.at p) as db)
+    (habs : ∀ n ∈ (P.at p).absent, db n = none) (hnam : NamedBy P.among db)
     (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
     ∃ inputs : List (String × Table), ∀ cx : Counterexample, cx.inputs = inputs →
-      Admissible (P.at p) as cx.db ∧ (∀ n ∈ (P.at p).absent, cx.db n = none) ∧ (∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table) ∧
+      Admissible (P.at p) as cx.db ∧ (∀ n ∈ (P.at p).absent, cx.db n = none) ∧ NamedBy P.among cx.db ∧ (∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table) ∧
       P.Matches cx.case cx.db := by
-  obtain ⟨inputs, -, -, h⟩ := Verify.admissible_data hadm habs fun a ha n hn => by
+  have hin : ∀ n ∈ P.inputs.map (·.table), n ∈ (P.at p).inputs.map (·.table) := fun n hn => List.map_append ▸ List.mem_append_left _ hn
+  obtain ⟨inputs, -, -, h⟩ := Verify.admissible_data hadm habs hnam (fun x hx => ⟨hin _ (ht.among x hx).1, fun r hr => hin r ((ht.among x hx).2.2 r hr)⟩) fun a ha n hn => by
     obtain ⟨t, ht, rfl⟩ := List.mem_map.1 (hdecl a ha n hn)
     rcases List.mem_append.1 ht with ht | ht
     · exact .inl (List.mem_map_of_mem (List.mem_append_left _ ht))
@@ -995,8 +1001,8 @@ theorem Program.admissible_data [RunMoment] {p : Case} {db : Database} (hadm : A
       | true => exact .inl (List.mem_map_of_mem (List.mem_append_right _ (List.mem_filter.2 ⟨ht, hp⟩)))
       | false => exact .inr (List.mem_map_of_mem (List.mem_filter.2 ⟨ht, by simp [hp]⟩))
   refine ⟨inputs, fun cx hcx => ?_⟩
-  obtain ⟨h1, h2, h3⟩ := h cx hcx
-  refine ⟨h1, h2, fun t ht => ?_, fun _ _ => rfl⟩
+  obtain ⟨h1, h2, h4, h3⟩ := h cx hcx
+  refine ⟨h1, h2, h4, fun t ht => ?_, fun _ _ => rfl⟩
   rcases List.mem_append.1 ht with ht | ht
   · exact h3 t (List.mem_append_left _ ht)
   · cases hp : (p t.table).present with
@@ -1021,13 +1027,13 @@ is not written, because the run is then the ordinary one.
 * `refresh` — 反例のデータに書く、全件更新を求めるノード
 * `cx` — その内容を持つ、どの反例のデータでもよい -/
 theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyped all) (hadm : Admissible (P.at p) as db)
-    (habs : ∀ n ∈ (P.at p).absent, db n = none) (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
+    (habs : ∀ n ∈ (P.at p).absent, db n = none) (hnam : NamedBy P.among db) (hdecl : ∀ a ∈ as, ∀ n ∈ a.tables, n ∈ (P.inputs ++ P.states).map (·.table)) :
     ∃ (inputs : List (String × Table)) (refresh : List String), ∀ cx : Counterexample, cx.inputs = inputs → cx.refresh = refresh →
-      cx.RefreshOk P ∧ cx.model P = P.at p ∧ Admissible (cx.model P) as cx.db ∧ (∀ n ∈ (cx.model P).absent, cx.db n = none) ∧
+      cx.RefreshOk P ∧ cx.model P = P.at p ∧ Admissible (cx.model P) as cx.db ∧ (∀ n ∈ (cx.model P).absent, cx.db n = none) ∧ NamedBy P.among cx.db ∧
       ∀ t ∈ P.inputs ++ P.states, cx.db t.table = db t.table := by
-  obtain ⟨inputs, hin⟩ := Program.admissible_data hadm habs hdecl
+  obtain ⟨inputs, hin⟩ := Program.admissible_data ht hadm habs hnam hdecl
   refine ⟨inputs, (P.nodes.states.filter fun x => (p x.1).refresh && x.2.refresh.isSome).map (·.1), fun cx e1 e2 => ?_⟩
-  obtain ⟨ha, hb, hc, -⟩ := hin cx e1
+  obtain ⟨ha, hb, hd, hc, -⟩ := hin cx e1
   -- the tables that are there are those of the case
   have hp : ∀ t ∈ P.states, (cx.db t.table).isSome = (p t.table).present := fun t hm => by
     cases hq : (p t.table).present with
@@ -1080,7 +1086,7 @@ theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyp
     show ((P.nodes.states.lookup m).any fun u => u.refresh.isSome) = true
     rw [Stages.lookup_of_mem ht.nodes.names (Stages.mem_states.1 hx)]
     exact hy.2
-  exact ⟨hk, he, by rw [he]; exact ha, by rw [he]; exact hb, hc⟩
+  exact ⟨hk, he, by rw [he]; exact ha, by rw [he]; exact hb, hd, hc⟩
 
 theorem Model.program_postRefutes (h : m.Alone) (hr : cx.refresh = []) (hp : Verify.postRefutes m all rd as cx) :
     m.program.postRefutes all rd as cx :=

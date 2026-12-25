@@ -225,7 +225,7 @@ statement the rows that were written. BigQuery drops the row access policies of 
 意味: 行を持ち越すテーブルの行と値が、実行するアカウントから隠されていないという、外部で確認する前提の文。モデルでは、テーブルの内容は、実行するアカウントに見えるものである。
 後の文は、パイプラインが書いた行をそのまま読む。 -/
 def rowsVisibleText : String :=
-  "The account that runs the pipeline sees every row of each table listed here, with its real values: no row access policy hides a row of it from this account, and no data masking changes a value. These tables keep their rows between runs, so such a rule can be on them, while a table that is replaced loses its row access policies. A policy or masking of columns, set outside the project on a table that is replaced, is meant too, if it stays. A later statement that reads the table would silently work on fewer rows or on other values than the pipeline wrote. Of an external input the model has what this account gets to see; that every statement sees the same is the premise on the inputs. What a reader of the target table with fewer rights sees is no subject of this report."
+  "The account that runs the pipeline sees every row of each table listed here, with its real values: no row access policy hides a row of it from this account, and no data masking changes a value. These tables keep their rows between runs, so such a rule can be on them, while a table that is replaced loses its row access policies. A policy or masking of columns, set outside the project on a table that is replaced, is meant too, if it stays. A later statement that reads the table would silently work on fewer rows or on other values than the pipeline wrote. Of an external input the model has what this account gets to see, which may be other rows for every statement. What a reader of the target table with fewer rights sees is no subject of this report."
 
 /-- What an assumption about a table that keeps its content is about.
 
@@ -263,7 +263,7 @@ def settledViewScope : String :=
 
 /-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
 def viewReadingPremise : String :=
-  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left. An external input that the view itself reads may hold other rows than during that run: the plain name of the input stands for the rows the reader of the view finds. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run - all but the default time zone, which a premise of its own fixes where the view uses it -, and so may the result of an external function. What the view shows while the tables are being rebuilt is not part of the model. The absence of a run-time error is proved for a reading of the view as it is, by a query without a condition or a join of its own. A query that filters the view or joins it may compute an expression of the view also on rows it drops, for example on a row of a LEFT JOIN filled with NULL although it has a partner; whether that can fail is not verified."
+  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left. An external input that the view itself reads may hold other rows than during that run: the reading by the reader of the view is one of the readings listed in this report, and has the plain name only where no other statement reads the input. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run - all but the default time zone, which a premise of its own fixes where the view uses it -, and so may the result of an external function. What the view shows while the tables are being rebuilt is not part of the model. The absence of a run-time error is proved for a reading of the view as it is, by a query without a condition or a join of its own. A query that filters the view or joins it may compute an expression of the view also on rows it drops, for example on a row of a LEFT JOIN filled with NULL although it has a partner; whether that can fail is not verified."
 
 /-- 意味: 対象が、いつも最新の行を返すマテリアライズドビューであるとき、外部で確認する前提の文。 -/
 def materializedReadingPremise : String :=
@@ -273,7 +273,7 @@ def materializedReadingPremise : String :=
 
 意味: 対象が、もとのテーブルより古い行を返してよいマテリアライズドビューであるとき、外部で確認する前提の文。1 回の答えは、公式文書が許すどの内容にもとづいてもよい。 -/
 def staleReadingPremise : String :=
-  "The materialized view may answer with rows older than its base tables. By the documentation of BigQuery an answer is what a refresh stored, or that combined with later changes, and either may lag behind the base tables within the declared interval. It need not show the base tables as they were at one moment: several base tables, and the partitions of a partitioned view, can contribute contents of different moments, and rows streamed into a base table can be missing. What is verified are the rows of the query on the contents one answer rests on, whichever these are; that they are the latest is not verified. The time of reading, the user who reads and the results of external functions may differ from the run. To be confirmed: these contents have the declared schemas and satisfy the stated assumptions, also where they come from different moments or lack streamed rows; and where the view reads a table of the pipeline, its content was left by a complete run of the present SQL on inputs that satisfy the stated premises (after a change of the SQL: once no answer can rest on an earlier content). A view that was not refreshed for more than three days can make a query on it fail. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again. The absence of a run-time error is proved for a reading of the view as it is, by a query without a condition or a join of its own. A query that filters the view or joins it may compute an expression of the view also on rows it drops, for example on a row of a LEFT JOIN filled with NULL although it has a partner; whether that can fail is not verified."
+  "The materialized view may answer with rows older than its base tables. By the documentation of BigQuery an answer is what a refresh stored, or that combined with later changes, and either may lag behind the base tables within the declared interval. It need not show the base tables as they were at one moment: several base tables, and the partitions of a partitioned view, can contribute contents of different moments, and rows streamed into a base table can be missing. What is verified are the rows of the query on the contents one answer rests on, whichever these are; that they are the latest is not verified. The time of reading, the user who reads and the results of external functions may differ from the run. To be confirmed: these contents have the declared schemas and satisfy the stated assumptions, also where they come from different moments or lack streamed rows; and where the view reads a table of the pipeline, its content was left by a complete run of the present SQL on inputs that satisfy the stated premises (after a change of the SQL: once no answer can rest on an earlier content). An assumption about single rows that is true at every moment holds of such contents. An assumption about several rows or tables (a key that exists in another table, a total) can fail on contents of different moments: where one is stated, set no max_staleness, or do not rely on this result. A view that was not refreshed for more than three days can make a query on it fail. No table it reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again. The absence of a run-time error is proved for a reading of the view as it is, by a query without a condition or a join of its own. A query that filters the view or joins it may compute an expression of the view also on rows it drops, for example on a row of a LEFT JOIN filled with NULL although it has a partner; whether that can fail is not verified."
 
 /-- The reader of a view runs a statement of their own, possibly in another project and with a session of their own. What default time zone it has cannot be
 known from the artifacts, and the model evaluates the view in UTC.
@@ -645,8 +645,9 @@ structure Delivered where
   notAnalysed : List (String × String × String)
   /-- The names of the readings of every input. -/
   readings : List InputNames := []
-  /-- Where a reading has a name of its own: the nodes and the inputs of the goals. `nodes` and `inputs` are those of the project. -/
-  apart : Option (List CoreNode × List Schema.Table) := none
+  /-- Where a reading has a name of its own: the nodes and the inputs of the goals, and the names of the readings of each input that has several. `nodes` and
+  `inputs` are those of the project. -/
+  apart : Option (List CoreNode × List Schema.Table × List (String × List String)) := none
   /-- The tables to which the statements of an operation of the closure give an expiration of partitions: any of their rows may be gone. -/
   fading : List String := []
 
@@ -676,7 +677,10 @@ namespace Delivered
 意味: 証明目標に置く変換。読み取りの名前を分けていなければ、渡された変換そのもの。 -/
 def goal (d : Delivered) : Delivered := match d.apart with
   | none => d
-  | some (ns, is) => { d with nodes := ns, inputs := is, apart := none }
+  | some (ns, is, _) => { d with nodes := ns, inputs := is, apart := none }
+
+/-- 意味: 証明目標での、複数の文が読む入力と、その読み取りの名前の一覧。テーブル名だけの名前は、このどれかを指す。 -/
+def among (d : Delivered) : List (String × List String) := (d.apart.map (·.2.2)).getD []
 
 theorem goal_same (d : Delivered) : d.goal.target = d.target ∧ d.goal.contracts = d.contracts ∧ d.goal.constants = d.constants ∧ d.goal.bundle = d.bundle ∧
     d.goal.artifacts = d.artifacts ∧ d.goal.framework = d.framework := by

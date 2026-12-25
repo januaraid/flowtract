@@ -1,3 +1,4 @@
+import Flowtract.Adapter.Library
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 
@@ -32,8 +33,8 @@ def settingTexts : List (String × String) :=
      "同じ名前の表が既に在るなら、そのクラスタ化が、ここでの宣言と同じであること。違うと、置き換えが失敗することがある。"),
     ("The columns of the existing table are those of the query. Otherwise the tool fails (FAIL) or adds and removes columns of the table (EXTEND, SYNCHRONIZE), and the state after the run is another one.",
      "既に在る表の列が、クエリの列と同じであること。違うと、ツールは失敗するか（FAIL）、表の列を足し引きし（EXTEND、SYNCHRONIZE）、実行の後の状態は別のものになる。"),
-    ("the SQL calls functions that the project defines; their definitions are not read: confirm that they are there when the model runs and are what the contracts declared for them say",
-     "SQL は、プロジェクトが定義する関数を呼び出す。その定義は読んでいない。モデルを実行するときに関数が在り、宣言された契約のとおりであることを確認する。"),
+    ("the SQL calls functions that the project defines; confirm that they were built from this state of the project before the model runs (`dbt build` builds them, `dbt run` does not), and, where a contract is declared for one, that it is what the contract says",
+     "SQL は、プロジェクトが定義する関数を呼び出す。モデルを実行する前に、それらの関数が、プロジェクトのこの状態から作られていること（`dbt build` は作り、`dbt run` は作らない）。関数に契約が宣言されているなら、その関数が契約のとおりであること。"),
     ("The columns of the query have the names and the types of the contract; otherwise dbt stops before the table is written.",
      "クエリの列の名前と型が、dbt の契約（contract）と同じであること。違うと、dbt は表に書き込む前に止まる。"),
     ("The account that runs the pipeline may change the rights on the table. dbt can also take away every right on it that the setting does not name: no later model and no reader needs one of these. A failure happens after the table is written, and the models that read it are then skipped.",
@@ -52,8 +53,8 @@ def settingTexts : List (String × String) :=
      "実行が表を置き換えている間に、表を読むものが無いこと。既に在る表のクラスタ化がここでの宣言と違うとき、dbt は、新しい表を作る前にそれを削除する。"),
     ("The columns of the existing table are those of the query. Otherwise dbt fails (fail) or changes the columns of the table (append_new_columns, sync_all_columns), and the state after the run is another one.",
      "既に在る表の列が、クエリの列と同じであること。違うと、dbt は失敗するか（fail）、表の列を変え（append_new_columns、sync_all_columns）、実行の後の状態は別のものになる。"),
-    ("The source is an external table: its rows are read from files or another system at the moment of the query and stay the same during the run.",
-     "このソースは外部テーブルである。その行は、問い合わせの時点で、ファイルかほかのシステムから読まれる。実行の間、行が変わらないこと。"),
+    ("The source is an external table: its rows are read from files or another system at the moment of the query and stay the same while one statement runs.",
+     "このソースは外部テーブルである。その行は、問い合わせの時点で、ファイルかほかのシステムから読まれる。1 つの文を実行する間は、行が変わらないこと。"),
     ("The table has a column with the name in field and exactly the declared data_type (date when none is written), among the columns of the query or those dbt adds; otherwise the creation of the table and of the intermediate table of every update fails. Flowtract does not compare them.",
      "表に、field に書かれた名前で、宣言された data_type とちょうど同じ型（書かれていなければ date）の列が在ること。クエリの列でも、dbt が足す列でもよい。そうでないと、表の作成と、更新のたびの途中の表の作成が失敗する。Flowtract は、これらを比べていない。"),
     ("The table has the columns named here, among the columns of the query or those dbt adds, with types BigQuery can cluster by; otherwise the creation of the table and of the intermediate table of every update fails. Flowtract does not compare them.",
@@ -77,11 +78,17 @@ def settingTexts : List (String × String) :=
     ("BigQuery accepts the partition expiration written here for this table; otherwise every creation of the table fails. The loss of rows itself is part of the formal model: rows can be gone after any statement, for each reader different ones. If the partitioning by a date or time column and the number of days are understood, these are the rows whose partition can have reached that age, the rows without a value in that column, and those outside the years 1960 to 2159; otherwise any rows.",
      "ここに書かれたパーティションの有効期限を、BigQuery がこの表について受け付けること。そうでないと、表の作成は毎回失敗する。行が消えることは、形式モデルに含まれている。どの文の後でも行が消えていることがあり、消えている行は読むものごとに違う。日付か時刻の列による分け方と日数が分かるときに消えうるのは、パーティションがその日数に達しうる行、その列に値の無い行、1960 年から 2159 年までの外の行である。分からないときは、どの行も消えうる。"),
     ("Every query of the pipeline and every reader of the results reads the table or view before its expiration; at that time BigQuery deletes it as a whole. The time therefore lies after the end of the run that writes the table. An incremental run does not extend it.",
-     "パイプラインのどの問い合わせも、結果を読むどの利用者も、表かビューを、その有効期限より前に読むこと。期限が来ると、BigQuery は、その全体を削除する。したがって、期限は、表に書き込む実行が終わるより後である。増分の実行は、期限を延ばさない。")]
+     "パイプラインのどの問い合わせも、結果を読むどの利用者も、表かビューを、その有効期限より前に読むこと。期限が来ると、BigQuery は、その全体を削除する。したがって、期限は、表に書き込む実行が終わるより後である。増分の実行は、期限を延ばさない。"),
+    ("No column of the table has a precision (NUMERIC(P, S), BIGNUMERIC(P, S)). The statement Dataform writes declares no columns, and the mode decides only how a value is rounded that is written to a column with a precision.",
+     "表に、桁数の指定（NUMERIC(P, S)、BIGNUMERIC(P, S)）のある列が無いこと。Dataform の書く文は列を宣言しない。この方式が決めるのは、桁数の指定のある列に書く値の丸め方だけである。"),
+    ("dbt replaces the partitions by one copy job each. The formal model has all copy jobs of a run as one replacement of these partitions. To be confirmed: the existing table has the partitioning declared here and the columns of the query, in the same order, and every copy job of a run succeeds. Not covered by the verification: a run in which a copy job fails, and what a reader sees during the run; there some partitions are the new ones and some the old ones.",
+     "dbt は、パーティションを、1 つにつき 1 つのコピーのジョブで置き換える。形式モデルは、1 回の実行のコピーのジョブすべてを、これらのパーティションをまとめて置き換える 1 つの処理として扱う。確認すること：既に在る表のパーティションの分け方がここでの宣言と同じで、列がクエリの列と、順序も含めて同じであること。実行のどのコピーのジョブも成功すること。検証の対象に含まれないもの：コピーのジョブが途中で失敗した実行と、実行の間に読む人に見えるもの。そこでは、新しいパーティションと古いパーティションが混ざる。")]
 
 /-- 意味: キーの表に無い、読み取りの警告の文とその訳。 -/
 def warningTexts : List (String × String) :=
-  [ ("The queries of the verified nodes that read this table filter on the partitioning column. Every other query that reads it has to do so as well; without such a filter it fails. For BigQuery this includes a query on a view or a materialized view that reads this table.",
+  [ (strayPremise,
+     "このノードの SQL がこの関数を呼び、プロジェクトの、名前を挙げたノードが同じ名前の関数を作るが、呼ぶノードは、そのノードを待たない。Flowtract の外で確認すること：呼ぶノードが実行されるときには、いつも、関数が検証したもの（依存閉包の中の定義か、外部の契約が述べるもの）であり、名前を挙げたノードが、実行の間に、それを違うものに置き換えないこと。"),
+    ("The queries of the verified nodes that read this table filter on the partitioning column. Every other query that reads it has to do so as well; without such a filter it fails. For BigQuery this includes a query on a view or a materialized view that reads this table.",
      "検証の対象のノードがこの表を読む問い合わせは、どれも、パーティションの列で絞り込んでいる。ほかにこの表を読む問い合わせも、すべてそうしていること。この条件の無い問い合わせは失敗する。このテーブルを読むビューやマテリアライズドビューへの問い合わせにも、BigQuery は同じ条件を求める。"),
     ("The table that is read requires a partition filter. Where the SQL of this node reads it, it has a condition that refers to the partitioning column only; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view.",
      "読まれる表は、パーティションの絞り込みを要求する。このノードの SQL がその表を読むところでは、パーティションの列だけによる条件で絞り込んでいること。そうでないと問い合わせは失敗する。絞り込まずに読む論理ビューは、絞り込みを、そのビューを読むすべての問い合わせに任せている。"),
@@ -97,20 +104,24 @@ def warningTexts : List (String × String) :=
      "snapshot の SQL が、全件更新の指定にも、コンパイルの時点のウェアハウスの状態にも依存しないこと。dbt は、実行のたびにコンパイルし直す。渡されたコンパイル結果は比べたが、渡されなかったものは比べていない。"),
     ("dbt sends the standard statements for snapshots: no macro of the project or of a package replaces the strategy, the hash of the arguments, the intermediate table, the comparison of values or the MERGE.",
      "dbt が、snapshot の標準の文を送ること。つまり、プロジェクトのマクロもパッケージのマクロも、方式、引数のハッシュ、途中の表、値の比較、MERGE のどれも置き換えないこと。"),
+    ("No compile result of the explicit full refresh was given, so the SQL of this snapshot or function was not compared with its rendering under the full-refresh flag. dbt passes the flag (flags.FULL_REFRESH) to every rendering, and a run with the flag does not rebuild a snapshot. To be confirmed outside Flowtract: this SQL does not depend on the full-refresh request of a run.",
+      "明示の全件更新のコンパイル結果が与えられていないので、この snapshot か関数の SQL を、全件更新の指定つきの展開と比べていない。dbt は、この指定（flags.FULL_REFRESH）をどの展開にも渡し、指定つきの実行でも snapshot は作り直さない。外部で確認すること: この SQL が、実行の全件更新の指定に依存しない。"),
     ("No compile result of the explicit full refresh was given, so the compiled code of this table or view was not compared with its rendering under the full-refresh flag. dbt passes the flag (flags.FULL_REFRESH) to the body of every model. To be confirmed outside Flowtract: the SQL of this model does not depend on the full-refresh request of a run.",
      "明示的な全件更新のコンパイル結果が渡されていないので、この表かビューのコンパイル済みのコードを、全件更新の指定のもとでのものと比べていない。dbt は、この指定（flags.FULL_REFRESH）を、どのモデルの本文にも渡す。Flowtract の外で確認すること：このモデルの SQL が、実行の全件更新の指定に依存しないこと。"),
     ("The model is declared never to be rebuilt (full_refresh: false) and no compile result of the explicit full refresh was given. dbt renders the model body with flags.FULL_REFRESH set when a run is given the flag, also for such a model. To be confirmed outside Flowtract: the SQL of this model does not depend on the full-refresh request of a run. (Giving --compiled-full-refresh lets the reading compare one rendering under the flag; it does not settle this.)",
      "このモデルは、作り直さないと宣言されていて（full_refresh: false）、明示的な全件更新のコンパイル結果は渡されていない。実行にこの指定があると、dbt は、このようなモデルの本文も、flags.FULL_REFRESH を立てて展開する。Flowtract の外で確認すること：このモデルの SQL が、実行の全件更新の指定に依存しないこと。（--compiled-full-refresh を渡すと、この指定のもとでの展開の 1 つと比べる。それだけでは、このことは決まらない。）"),
     ("The model is declared never to be rebuilt (full_refresh: false). Its compiled code was compared with ONE rendering under the full-refresh flag only; the state of the warehouse in which that compile result was made is not recorded, and for such a model the rendering under the flag also depends on whether its table exists. To be confirmed outside Flowtract: the SQL of this model does not depend on the full-refresh request of a run, in either state.",
      "このモデルは、作り直さないと宣言されている（full_refresh: false）。そのコンパイル済みのコードは、全件更新の指定のもとでの展開の 1 つとだけ比べた。そのコンパイル結果を作ったときのウェアハウスの状態は記録されておらず、このようなモデルでは、指定のもとでの展開は、表が在るかどうかにも依存する。Flowtract の外で確認すること：どちらの状態でも、このモデルの SQL が、実行の全件更新の指定に依存しないこと。"),
+    ("dbt does not run the hooks of an ephemeral model: it only puts its SQL into the models that use it. To be confirmed outside Flowtract: nothing depends on this SQL having been run.",
+      "dbt は、一時的（ephemeral）なモデルのフックを実行しない。その SQL を、使う側のモデルの SQL に埋め込むだけである。外部で確認すること: この SQL が実行されたことに頼るものが無い。"),
     ("dbt does not run a hook with transaction: false for a table, a view or an incremental model on BigQuery. To be confirmed outside Flowtract: nothing depends on this SQL having been run.",
      "dbt は、BigQuery では、表、ビュー、増分のモデルについて、transaction: false のフックを実行しない。Flowtract の外で確認すること：この SQL が実行されたことに、何も依存していないこと。"),
     ("The artifacts have the structure the reading rules know (manifest v12, run-results v6, every key classified), but this dbt-core version is not the examined one (1.12.8). To be confirmed outside Flowtract: this version writes the artifacts with the same meaning and runs the same statements as the examined one.",
      "成果物の構造は、読み取りの規則が知っているものである（manifest v12、run-results v6、どのキーも分類済み）。ただし、この dbt-core の版は、調べた版（1.12.8）ではない。Flowtract の外で確認すること：この版が、成果物を同じ意味で書き、調べた版と同じ文を実行すること。"),
-    ("the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises",
-     "プロジェクトのこのノードは依存閉包の外にあるが、その名前が、閉包の読むワイルドカードテーブルに当てはまる。閉包の実行の間に、このノードが自分の表に書き込まないことと、この表を含めたワイルドカードテーブルの行が、明示された前提を満たすことを確認する。"),
+    ("the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change",
+     "プロジェクトのこのノードは依存閉包の外にあるが、その名前が、閉包の読むワイルドカードテーブルに当てはまる。この表を含めたワイルドカードテーブルの行が、閉包のどの文が読むときにも、明示された前提を満たすことを確認する。文と文の間では、行が変わってよい。"),
     (Dbt.batchPremise,
-     "成果物には、バッチが読む表に dbt が付ける event_time の絞り込みも、1 回の実行にどのバッチがあるか（begin、lookback、時計、--event-time-start、--event-time-end、dbt retry による）も、書かれていない。検証したのは 1 つのバッチで、長さが batch_size で、UTC で区切りがそろい、9999-01-01 より前に始まるどの期間についても、dbt 1.12 が書くとおりの絞り込みを付けたものである。Flowtract の外で確認すること：(1) プロジェクトに、独自のマクロ get_incremental_microbatch_sql が無く、dbt が、event_time を宣言した表を指すどの ref と source にもこの絞り込みを付け、バッチごとに SQL のほかの部分を変えないこと。(2) 実行のどのバッチも成功したこと（dbt は、失敗したバッチの後も続け、一部の成功と報告する）。(3) モデルが読む表が、1 回の実行のバッチの間で変わらず、同時に動くバッチが、1 つずつ順に動いたときと同じ表を残すこと。(4) 実行の前のこの表について仕様が仮定することが、どのバッチの前にも、つまり前のバッチが残した内容についても、成り立つこと。検証していないこと：実行したバッチが、すべてのデータを含むこと（event_time が NULL の行は、どのバッチにも入らない）。") ]
+     "成果物には、バッチが読む表に dbt が付ける event_time の絞り込みも、1 回の実行にどのバッチがあるか（begin、lookback、時計、--event-time-start、--event-time-end、dbt retry による）も、書かれていない。検証したのは 1 つのバッチで、長さが batch_size で、UTC で区切りがそろい、9999-01-01 より前に始まるどの期間についても、dbt 1.12 が書くとおりの絞り込みを付けたものである。Flowtract の外で確認すること：(1) プロジェクトに、独自のマクロ get_incremental_microbatch_sql が無く、dbt が、event_time を宣言した表を指すどの ref と source にもこの絞り込みを付け、バッチごとに SQL のほかの部分を変えないこと。(2) 実行のどのバッチも成功したこと（dbt は、失敗したバッチの後も続け、一部の成功と報告する）。(3) 同時に動くバッチが、1 つずつ順に動いたときと同じ表を残すこと。モデルが読む外部の入力は、バッチとバッチの間で変わってよい。変わるなら、入力とこの表の関係について証明したことは、1 つのバッチと、そのバッチが読んだ内容についてのものであり、表の全体と、入力の 1 つの内容との関係ではない。(4) 実行の前のこの表について仕様が仮定することが、どのバッチの前にも、つまり前のバッチが残した内容についても、成り立つこと。検証していないこと：実行したバッチが、すべてのデータを含むこと（event_time が NULL の行は、どのバッチにも入らない）。") ]
 
 /-- 意味: 成果物の読み取りが確認を求める文とその訳のすべて。 -/
 def readingTexts : List (String × String) := settingTexts ++ warningTexts

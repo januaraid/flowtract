@@ -36,7 +36,13 @@ To move a project from `v0.1.0-dev.5`, in this order:
      no input, so an assumption about it is refused: its rows follow from the statements of the operation.
    - **An input table that several statements read** may have another content for each of them, because somebody may write it during the run. Every reading has a
      name, `raw.orders@mart.sales`. A statement that writes `raw.orders` can be proved only if it holds whichever reading is meant; if not, name the reading.
-     An assumption with the plain name is refused (3), and the message lists the names (`docs/verify-guide.md` 3.5).
+     An assumption with the plain name is refused (3), and the message lists the names (`docs/verify-guide.md` 3.5); it may use the plain name beside all
+     the readings. `flowtract translate` lists the names (`readings`). A target view counts the query that reads it as one more reader, and a materialized
+     view its refresh (`raw.orders@mart.view/refresh`).
+     In a counterexample and in a witness, give rows for every reading and for the plain name; those of the plain name equal the rows of one reading.
+   - **A statement that looks up a table under a name** that is neither an input, nor declared, nor there before the run ends the verification with 3. Under
+     such a name it said nothing about the pipeline. A declared table that no statement of the SQL reads is an input of the goals now: the requirement is
+     judged, and a counterexample lists the rows of this table. The report has the members `tableNames` and `unreadTables` for these cases.
 4. `flowtract instruct --task prove` for every target, with the same options and the same `--out` as before.
 5. Correct the proofs; `lake build` shows what is left.
    - The premise about the input tables: `inputsConform_iff.1 ha.1` becomes `inputsConform_iff.1 ha.1.1`.
@@ -85,7 +91,7 @@ To move a project from `v0.1.0-dev.5`, in this order:
 - **A view that reads tables of the project** can be the target. The rows of a target that is a logical view are the values another SQL reads
   from it: a NULL array is NULL there, not `[]`.
 - **Materialized views**, upstream and as the target. A view that dbt keeps while a run replaces a table below it is refused: BigQuery cannot read it then.
-  So is one with an ARRAY or a FLOAT64 column («time»).
+  So is one with a FLOAT64 value or an array inside a STRUCT or an array.
 - **dbt seeds and disabled Dataform tables** as input tables whose columns you declare; their rows are to be confirmed outside.
 - **Tables that a program makes** (a dbt model in Python or with a materialization of the project, a Dataform table compiled at run time) under a contract
   for the table.
@@ -140,7 +146,10 @@ To move a project from `v0.1.0-dev.5`, in this order:
   data masking hides rows or values from the account that runs the pipeline.
 - **A very large statement ends with 4** (outside the supported range). Counted are the operations and columns after every `WITH`
   query has been put in each place that reads it; the limit is 5,000,000.
-- «time: an input table that several statements of a run read, the names of its readings, and what a statement has to say»
+- **An input table that several statements of a run read** may have another content for each of them. A goal speaks about every such run, so a proof that used the
+  same rows for two statements does not hold any more. The report, the work package and `check` list the names of the readings with the statements they stand for
+  (`readings`), and four premises state a relation between readings where a requirement needs one: `everyRead`, `fixedRows`, `rowsOnlyAdded`, `unchanged`
+  (`docs/verify-guide.md` 3.5, example `testdata/shop/readings/`).
 - «checks: values a counterexample can state»
 - «catalog: which definitions the catalog shows in full»
 - «rounds: `assess` and `translate` on projects with many statements»

@@ -7,8 +7,9 @@ An input table is outside the pipeline, and somebody may write it at any time. S
 
 * If one statement reads the input `t`, its content is the entry `t` of the input database.
 * If several do, every reading has a name of its own, `t@<reader>`, the last one too. A requirement says which reading it is about. The
-  plain name is then the name of no reading: of the entry `t` only its declared schema is known, so a requirement that is proved with it holds whichever
-  reading is meant (`Translate.Delivered.Separate.plain_any`), and a statement added later never changes what a requirement says.
+  plain name then has the content of one of the readings, and nothing says of which (`Verify.NamedBy`): a requirement that is proved with it holds
+  whichever reading is meant (`Translate.Delivered.Separate.named_any`), what `everyRead` says of the readings holds of it, and a statement added later
+  never changes what a requirement says.
 
 A goal assumes nothing about how the readings are related: a requirement proved without one of the assumptions below holds however the input
 changes. An author who needs more states the weakest that suffices, and names the readings it is about:

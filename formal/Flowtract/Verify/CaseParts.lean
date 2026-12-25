@@ -94,7 +94,7 @@ theorem runs_creation (hw : P.WellTyped all) {n : String} {u : Update} (hm : (n,
     (hq : q n = ⟨false, false⟩) (hpq : ∀ m, m ≠ n → q m = p m) {E : RunWorld} {db : Database} {st st' : Nat → Step}
     (hr : Runs (P.at p) all as E db st) (hs : NoSize (Closure.run E (P.at q).nodes (P.at q).target st' (without n db)).errs) :
     Runs (P.at q) all as E (without n db) st' := by
-  refine ⟨hr.world, ⟨fun t ht => ?_, fun a ha => ?_⟩, fun m hx => ?_, Closure.sizes_enough.2 hs, hr.clock⟩
+  refine ⟨hr.world, ⟨fun t ht => ?_, fun a ha => ?_⟩, fun m hx => ?_, Closure.sizes_enough.2 hs, hr.clock, fun x hx => ?_⟩
   · have key : t.table ≠ n ∧ t ∈ (P.at p).inputs := by
       rcases List.mem_append.1 ht with ht | ht
       · refine ⟨fun e => ?_, List.mem_append_left _ ht⟩
@@ -132,6 +132,15 @@ theorem runs_creation (hw : P.WellTyped all) {n : String} {u : Update} (hm : (n,
     · rw [hpq _ e] at h2
       rw [without_other e]
       exact hr.absent _ (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨h1, h2⟩, rfl⟩)
+  · have input : ∀ k ∈ P.inputs.map (·.table), k ≠ n := by
+      rintro k hk rfl
+      obtain ⟨t, ht, e⟩ := List.mem_map.1 hk
+      have h1 := hw.nodes.inputs _ (Stages.state_mem_names hm)
+      simp only [Program.decls, Model.decls, Option.map_eq_none_iff, List.find?_eq_none] at h1
+      exact h1 t ht (by simp [e])
+    obtain ⟨r, h1, h2⟩ := hr.named x hx
+    obtain ⟨k1, -, k2⟩ := hw.among x hx
+    exact ⟨r, h1, by rw [without_other (input _ k1), without_other (input _ (k2 r h1)), h2]⟩
 
 /-- 題名: 全件更新の文が作成の文と同じ結果を与えるなら、作成の場合の証明目標から、全件更新の場合の証明目標が出る
 
@@ -216,7 +225,7 @@ def state : Schema.Table := { table := "t", columns := [{ name := "x", type := .
 
 /-- 意味: 1 つのテーブル `t` からなる例のパイプライン。`create` で作成し、`update` で書き直す。 -/
 def program (create update : Rel) : Program :=
-  ⟨"t", [], [state], [], [("t", .update ⟨[.int64], [(after "t", ⟨create, [.int64]⟩)], [(after "t", ⟨update, [.int64]⟩)], none⟩)]⟩
+  ⟨"t", [], [state], [], [("t", .update ⟨[.int64], [(after "t", ⟨create, [.int64]⟩)], [(after "t", ⟨update, [.int64]⟩)], none⟩)], []⟩
 
 /-- 意味: 決まった 1 行を返す問い合わせ。 -/
 def row (i : Int) : Rel := .values [.int64] [[Value.int i]]
@@ -274,7 +283,7 @@ theorem leaves {i : Int} (b : Bool) (hdb : db "t" = if b then some [[Value.int 1
     change Closure.run world [(after "t", .table (if b then u else c) [.int64])] (after "t") (fun _ => {}) db = _
     rw [hq]
   obtain ⟨h1, h2⟩ := run_answer (E := world) (db := db) (st := fun _ => {}) (n := after "t") (row_answer i (after "t") _)
-  refine ⟨fun _ => ⟨b, false⟩, world, fun _ => {}, ?_, ⟨fun _ _ h => ?_, ⟨?_, nofun⟩, ?_, Closure.sizes_enough.2 ?_, sample_day rfl⟩, ?_, ?_⟩
+  refine ⟨fun _ => ⟨b, false⟩, world, fun _ => {}, ?_, ⟨fun _ _ h => ?_, ⟨?_, nofun⟩, ?_, Closure.sizes_enough.2 ?_, sample_day rfl, nofun⟩, ?_, ?_⟩
   · intro t ht
     obtain rfl := List.mem_singleton.1 ht
     change b = (db "t").isSome

@@ -597,7 +597,7 @@ def Dbt.batchPremise : String :=
   "Verified is one batch, for every time span of the length batch_size that is aligned in UTC and starts before 9999-01-01, with the filter as dbt 1.12 writes it. To be confirmed outside Flowtract: " ++
   "(1) the project has no macro get_incremental_microbatch_sql of its own, and dbt puts this filter around every ref and source whose table declares event_time and changes nothing else in the SQL from batch to batch; " ++
   "(2) every batch of the run succeeded (dbt goes on after a failed batch and reports a partial success); " ++
-  "(3) the tables the model reads do not change between the batches of a run, and batches that run at the same time leave the table as if they had run one after another; " ++
+  "(3) batches that run at the same time leave the table as if they had run one after another. The external inputs the model reads may change between two batches; what is proved of an input and this table then relates one batch to what this batch read, and not the whole table to one content of the input; " ++
   "(4) what the specification assumes about this table before a run holds before every batch, that is, also of the content the previous batch left. " ++
   "Not verified: that the batches that ran cover all the data (a row whose event_time is NULL is in no batch)."
 
