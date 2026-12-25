@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.SimNode
 import Flowtract.GoogleSql.Tree.Over
+import Flowtract.GoogleSql.Tree.Sorted
 
 /-!
 # Flowtract.GoogleSql.Tree.Preserve — the conversion preserves the meaning of the tree
@@ -132,20 +133,56 @@ theorem subquery_ok {W : Withs} {O : Outer} {cur : Slots} {t : Ty} {kind : Strin
     (h : (Expr.subquery t kind ps none s).conv D W O cur = .ok (e, hs)) :
     (kind = "ARRAY" ∧ s.head.ordered = false ∧ ∃ r, handed O cur cur.length ps = .ok r ∧ ∃ types ty P, s.conv D W ⟨r.1, types⟩ = .ok P ∧ P.cols.length = 1 ∧
       e = .col (cur.length + r.2.length) ∧ hs = r.2 ++ [.sub .scalar (arraySub ty P.rel)]) ∨
+    (kind = "ARRAY" ∧ ∃ r, handed O cur cur.length ps = .ok r ∧ ∃ types ty P c j, s.sorted D W ⟨r.1, types⟩ = .ok P ∧ s.head.cols = [c] ∧ place P.cur c = .ok j ∧
+      e = .col (cur.length + r.2.length) ∧ hs = r.2 ++ [.sub .scalar (arrayBy ty P j)]) ∨
     ∃ k, ((kind = "SCALAR" ∧ k = .scalar) ∨ (kind = "EXISTS" ∧ k = .exists)) ∧ ∃ r, handed O cur cur.length ps = .ok r ∧ ∃ types P, s.conv D W ⟨r.1, types⟩ = .ok P ∧
       ¬(k = .scalar ∧ P.cols.length ≠ 1) ∧ e = .col (cur.length + r.2.length) ∧ hs = r.2 ++ [.sub k P.rel] := by
   by_cases hk : kind = "ARRAY"
   · subst hk
-    simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨h1, cols, h2, types, _, ty, _, P, h3, h4, h⟩ := h
-    cases h
-    exact .inl ⟨rfl, by simpa using h1, cols, h2, types, ty, P, h3, by simpa using h4, rfl, rfl⟩
+    simp only [Expr.conv, bind_ok] at h
+    obtain ⟨cols, h2, types, _, ty, _, h⟩ := h
+    split at h
+    · obtain ⟨P, h3, h⟩ := bind_ok.1 h
+      split at h
+      · rename_i c hc
+        obtain ⟨j, h4, h⟩ := bind_ok.1 h
+        cases h
+        exact .inr (.inl ⟨rfl, cols, h2, types, ty, P, c, j, h3, hc, h4, rfl, rfl⟩)
+      · simp at h
+    · rename_i h1
+      simp only [bind_ok, bad_else] at h
+      obtain ⟨P, h3, h4, h⟩ := h
+      cases h
+      exact .inl ⟨rfl, by simpa using h1, cols, h2, types, ty, P, h3, by simpa using h4, rfl, rfl⟩
   · rw [Expr.conv] at h
     · simp only [bind_ok, bad_else] at h
       obtain ⟨k, h1, cols, h2, types, _, P, h3, h4, h⟩ := h
       cases h
-      exact .inr ⟨k, subKind_ok h1, cols, h2, types, P, h3, h4, rfl, rfl⟩
+      exact .inr (.inr ⟨k, subKind_ok h1, cols, h2, types, P, h3, h4, rfl, rfl⟩)
     · exact hk
+
+/-! What the conversion of a scan with an order is. -/
+
+theorem sorted_order_ok {W : Withs} {O : Outer} {hd : Head} {i : Scan} {is : List OrderItem} {P : OrderedPlan} (h : (Scan.orderBy hd i is).sorted D W O = .ok P) :
+    hd.ordered = true ∧ ∃ q, i.conv D W O = .ok q ∧ ∃ os, orderExprs O (slots q.cols) is = .ok os ∧ P = ⟨shown hd.cols (slots q.cols), q.rel, os⟩ := by
+  simp only [Scan.sorted, bind_ok, bad_else, Except.ok.injEq] at h
+  obtain ⟨h1, q, h2, os, h3, rfl⟩ := h
+  exact ⟨by simpa using h1, q, h2, os, h3, rfl⟩
+
+theorem sorted_limit_ok {W : Withs} {O : Outer} {hd : Head} {i : Scan} {c off : Option Expr} {P : OrderedPlan} (h : (Scan.limit hd i c off).sorted D W O = .ok P) :
+    hd.ordered = true ∧ off = none ∧ ∃ c' n r, c = some c' ∧ countOf c' = .ok n ∧ i.sorted D W O = .ok r ∧ P = ⟨shown hd.cols r.cur, .limit r.order n r.rel, r.order⟩ := by
+  simp only [Scan.sorted, bind_ok, bad_else, refuse_else, orRefuse_ok, Except.ok.injEq] at h
+  obtain ⟨h1, h2, n, ⟨c, rfl, h3⟩, r, h4, rfl⟩ := h
+  exact ⟨by simpa using h1, by simpa using h2, c, n, r, rfl, h3, h4, rfl⟩
+
+theorem sorted_project_ok {W : Withs} {O : Outer} {hd : Head} {i : Scan} {cs : List (Col × Expr)} {P : OrderedPlan} (h : (Scan.project hd cs i).sorted D W O = .ok P) :
+    hd.ordered = true ∧ ∃ r es hs, i.sorted D W O = .ok r ∧ Computed.conv D W O r.cur cs = .ok (es, hs) ∧ distinctIds (cs.map (·.1)) = true ∧
+      separateIds (r.cur.filterMap id) (cs.map (·.1)) = true ∧
+      P = ⟨shown hd.cols (r.cur ++ slots (cs.map (·.1))), .project ((List.range r.cur.length).map .col ++ es) (hoist hs r.cur.length r.rel), r.order⟩ := by
+  simp only [Scan.sorted, bind_ok, bad_else, Except.ok.injEq] at h
+  obtain ⟨h1, r, h2, ⟨es, hs⟩, h3, h4, rfl⟩ := h
+  simp only [Bool.or_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true, not_or, Bool.not_eq_false] at h4
+  exact ⟨by simpa using h1, r, es, hs, h2, h3, h4.1, h4.2, rfl⟩
 
 theorem joinOf_ok {kind : String} {p q : Plan} {j : Core.JoinKind × Plan × Plan} (h : joinOf kind p q = .ok j) :
     (∃ k, j = (k, p, q) ∧ ((kind = "INNER" ∧ k = .inner) ∨ (kind = "LEFT" ∧ k = .left) ∨ (kind = "FULL" ∧ k = .full))) ∨
@@ -269,8 +306,11 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     | sub => exact S.column (by simp) hc hr
     | operand _ hp => exact Q ρ hc.left.left r hr p e hp
   | .subquery t kind ps none s, _, _, h => by
-    rcases subquery_ok h with ⟨rfl, _, ⟨cols, outs⟩, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨k, hk, ⟨cols, outs⟩, h1, types, P, h2, h3, rfl, rfl⟩
+    rcases subquery_ok h with ⟨rfl, _, ⟨cols, outs⟩, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨rfl, ⟨cols, outs⟩, h1, types, ty, P, c, j, h2, h3, h4, rfl, rfl⟩ | ⟨k, hk, ⟨cols, outs⟩, h1, types, P, h2, h3, rfl, rfl⟩
     · have S : ESim (meaning D w node) x o w db node ρo cur (.subquery t "ARRAY" ps none s) (.col (cur.length + outs.length)) (outs ++ [.sub .scalar (arraySub ty P.rel)]) := esim_array rfl h3 (conv_cols h2) (handed_ok h1 hO) (Scan.sim hx s h2)
+      exact ⟨S, fun ρ hc r hr p e hp => by cases hp; exact S.column (by simp) hc hr⟩
+    · have S : ESim (meaning D w node) x o w db node ρo cur (.subquery t "ARRAY" ps none s) (.col (cur.length + outs.length)) (outs ++ [.sub .scalar (arrayBy ty P j)]) :=
+        esim_array_by rfl h3 h4 (handed_ok h1 hO) (Scan.sorted_sim hx s h2)
       exact ⟨S, fun ρ hc r hr p e hp => by cases hp; exact S.column (by simp) hc hr⟩
     · refine (fun S => ⟨S, fun ρ hc r hr p e hp => by cases hp; exact S.column (by simp) hc hr⟩) (esim_subquery ?_ (conv_cols h2) (handed_ok h1 hO) (Scan.sim hx s h2))
       rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
@@ -539,6 +579,20 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
       cases h2
       obtain rfl : off = none := by simpa using h1
       exact limit_node (Scan.sim hx _ h4) h3 h5 h
+
+theorem Scan.sorted_sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
+    ∀ (s : Scan) {P : OrderedPlan}, s.sorted D W O = .ok P → SortedSim (meaning D w node) x w db node O s P
+  | .orderBy hd i is, _, h => by
+    obtain ⟨hh, q, h1, os, h2, rfl⟩ := sorted_order_ok h
+    exact sorted_order (Scan.sim hx i h1) h2 hh
+  | .limit hd i c off, _, h => by
+    obtain ⟨hh, rfl, c, n, r, rfl, h1, h2, rfl⟩ := sorted_limit_ok h
+    exact sorted_limit (Scan.sorted_sim hx i h2) h1 hh
+  | .project hd cs i, _, h => by
+    obtain ⟨hh, r, es, hs, h1, h2, h3, h4, rfl⟩ := sorted_project_ok h
+    exact sorted_project (Scan.sorted_sim hx i h1) (fun hO => (Computed.sim hx hO cs h2).1) h3 h4 hh
+  | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .analytic .., _, h | .setOp .., _, h
+  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
 
 end
 

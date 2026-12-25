@@ -352,6 +352,20 @@ theorem handed_run {O : Outer} {cur : Slots} {k : Nat} {ps : List (Col × Bool)}
   obtain ⟨p, hp⟩ := h2.exists
   exact ⟨p, hp, _, h2.sees hp⟩
 
+/-- The values of one column that every row has. -/
+theorem column_run {c : Col} : ∀ {l : List Asn}, (∀ r ∈ l, ∃ v, r c.id = some v) → ∃ vs : List Value, l.mapM (Asn.vals · [c.id]) = some (vs.map fun v => [v])
+  | [], _ => ⟨[], rfl⟩
+  | a :: l, h => by
+    obtain ⟨vs, h1⟩ := column_run fun r hr => h r (.tail _ hr)
+    obtain ⟨v, h2⟩ := h a (.head _)
+    exact ⟨v :: vs, by simp only [List.mapM_cons, h1]; simp [Asn.vals, h2]⟩
+
+theorem Filled.shown {cols : List Col} {cur : Slots} {r : Asn} (h : Filled cur r) : Filled (shown cols cur) (Asn.only (cols.map (·.id)) r) := fun c hc => by
+  obtain ⟨i, hi⟩ := List.getElem?_of_mem hc
+  obtain ⟨h1, h2⟩ := shown_get hi
+  rw [Asn.only, ite_eq_left (List.mem_map.2 ⟨c, h2, rfl⟩)]
+  exact h c (List.mem_of_getElem? h1)
+
 theorem ones_run {cs : List Col} (hl : cs.length = 1) : ∀ {l : List Asn}, (∀ r ∈ l, Filled (slots cs) r) →
     ∃ vs : List Value, l.mapM (Asn.vals · (cs.map (·.id))) = some (vs.map fun v => [v])
   | [], _ => ⟨[], rfl⟩
@@ -456,7 +470,7 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       obtain ⟨vs, h10⟩ := ones_run (by rw [← conv_cols h5]; simpa using h6) (h8 _ rfl)
       exact ⟨_, .in h9 hp h7 h10⟩
   | .subquery t kind ps none s, _, _, h => fun r hr => by
-    rcases subquery_ok h with ⟨rfl, -, ⟨cols, outs⟩, h1, types, ty, P, h4, h5, -⟩ | ⟨k, hk, ⟨cols, outs⟩, h1, types, P, h4, h5, -⟩
+    rcases subquery_ok h with ⟨rfl, -, ⟨cols, outs⟩, h1, types, ty, P, h4, h5, -⟩ | ⟨rfl, ⟨cols, outs⟩, h1, types, ty, P, c, j, h4, h5, h5', -⟩ | ⟨k, hk, ⟨cols, outs⟩, h1, types, P, h4, h5, -⟩
     · obtain ⟨p, hp, ho⟩ := handed_run (k := 0) (types := types) hr hO h1
       obtain ⟨res, h6, h7⟩ := Scan.run hw hx ho s h4
       cases res with
@@ -464,6 +478,13 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       | ok l =>
         obtain ⟨vs, h10⟩ := ones_run (by rw [← conv_cols h4]; exact h5) (h7 _ rfl)
         exact ⟨_, .array hp h6 h10⟩
+    · obtain ⟨p, hp, ho⟩ := handed_run (k := 0) (types := types) hr hO h1
+      obtain ⟨res, h6, h7⟩ := Scan.sorted_run hw hx ho s h4
+      cases res with
+      | error e => exact ⟨_, .subErr hp h6⟩
+      | ok l =>
+        obtain ⟨vs, h10⟩ := column_run (c := c) fun r hr => (h7 _ rfl r hr).place h5'
+        exact ⟨_, .array hp h6 (by rw [Head.ids, h5]; exact h10)⟩
     · obtain ⟨p, hp, ho⟩ := handed_run (k := 0) (types := types) hr hO h1
       obtain ⟨res, h6, h7⟩ := Scan.run hw hx ho s h4
       cases res with
@@ -1016,6 +1037,59 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       cases h2
       rw [conv_cols h4] at h5
       exact rest (Scan.run hw hx hO _ h4) (by simpa using h1) (count h3) h5
+
+/-- What a scan with an order needs: an outcome, and in every row the values of the columns of the plan. -/
+theorem Scan.sorted_run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
+    ∀ (s : Scan) {P : OrderedPlan}, s.sorted D W O = .ok P →
+      ∃ res, Scan.Ev (meaning D w node) x o s res ∧ ∀ l, res = .ok l → ∀ r ∈ l, Filled P.cur r
+  | .orderBy hd i is, _, h => by
+    obtain ⟨hh, q, h1, os, h2, rfl⟩ := sorted_order_ok h
+    rw [conv_cols h1] at h2 ⊢
+    obtain ⟨res, h3, h4⟩ := Scan.run hw hx hO i h1
+    cases res with
+    | error e => exact ⟨_, .input (.head _) h3, nofun⟩
+    | ok l =>
+      obtain ⟨k, h6⟩ := arranged_run h2 hO (h4 l rfl)
+      refine ⟨_, .orderBy h3 h6 (by rw [Delivered, ite_eq_left hh]), ?_⟩
+      rintro _ ⟨⟩ r hr
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hr
+      exact (h4 l rfl a (h6.1.mem_iff.1 ha)).shown
+  | .limit hd i c off, _, h => by
+    obtain ⟨hh, rfl, c, n, r, rfl, h1, h2, rfl⟩ := sorted_limit_ok h
+    obtain ⟨res, h3, h4⟩ := Scan.sorted_run hw hx hO i h2
+    cases res with
+    | error e => exact ⟨_, .input (.head _) h3, nofun⟩
+    | ok l =>
+      have hc : CountOf (some c) (some n) := by
+        unfold countOf at h1
+        split at h1
+        · split at h1
+          · cases h1; exact ⟨by assumption, rfl⟩
+          · simp at h1
+        · simp at h1
+      refine ⟨_, .limit (n := some n) (m := none) h3 hc rfl (by rw [Delivered, ite_eq_left hh]), ?_⟩
+      rintro _ ⟨⟩ r hr
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hr
+      exact (h4 l rfl a (List.mem_of_mem_drop (List.mem_of_mem_take ha))).shown
+  | .project hd cs i, _, h => by
+    obtain ⟨hh, r, es, hs, h1, h2, h5, h6, rfl⟩ := sorted_project_ok h
+    obtain ⟨res, h3, h4⟩ := Scan.sorted_run hw hx hO i h1
+    cases res with
+    | error e => exact ⟨_, .input (.head _) h3, nofun⟩
+    | ok l =>
+      obtain ⟨res, h7, h8⟩ := computed_run fun r hr a ha => Computed.run hw hx hO cs h2 a ha r (h4 l rfl r hr)
+      cases res with
+      | error e => exact ⟨_, .projectErr h3 h7, nofun⟩
+      | ok k =>
+        refine ⟨_, .project h3 h7 (by rw [Delivered, ite_eq_left hh]), ?_⟩
+        rintro _ ⟨⟩ r hr
+        obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hr
+        obtain ⟨b, hb, vs, hl, rfl⟩ := h8 k rfl a ha
+        refine Filled.shown (filled_append (h4 l rfl b hb) fun c hc => ?_)
+        obtain ⟨y, hy⟩ : ∃ y, (c, y) ∈ cs := by simpa [slots] using hc
+        exact of_filled (List.mem_map.2 ⟨(c, y), hy, rfl⟩) (by simp [hl])
+  | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .analytic .., _, h | .setOp .., _, h
+  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
 
 end
 

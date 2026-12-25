@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.FailWin
 import Flowtract.GoogleSql.Tree.FailJoin
+import Flowtract.GoogleSql.Tree.FailSorted
 
 /-!
 # Flowtract.GoogleSql.Tree.FailTree — where the plan stops, the tree permits an error
@@ -129,8 +130,9 @@ theorem Expr.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     obtain rfl : kind = "IN" := by simpa using h1
     exact rfail_in (Expr.real hk hG hx hO a h2) (Expr.fails hk hw hG hx hr hf hO a h2) (handed_ok h4 hO) (Scan.fails hk hw hG hx hr hf s h5)
   | .subquery t kind ps none s, _, _, h => by
-    rcases subquery_ok h with ⟨rfl, ho, ⟨cols, outs⟩, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨k, hk', ⟨cols, outs⟩, h1, types, P, h2, h3, rfl, rfl⟩
+    rcases subquery_ok h with ⟨rfl, ho, ⟨cols, outs⟩, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨rfl, ⟨cols, outs⟩, h1, types, ty, P, c, j, h2, h3, h4, rfl, rfl⟩ | ⟨k, hk', ⟨cols, outs⟩, h1, types, P, h2, h3, rfl, rfl⟩
     · exact rfail_array (handed_ok h1 hO) (Scan.real hk hG hx s h2) (Scan.fails hk hw hG hx hr hf s h2)
+    · exact rfail_array_by (handed_ok h1 hO) (Scan.sorted_real hk hG hx s h2) (Scan.sorted_fails hk hw hG hx hr hf s h2)
     · exact rfail_subquery hk' (handed_ok h1 hO) (Scan.real hk hG hx s h2) (Scan.fails hk hw hG hx hr hf s h2)
 
 theorem Exprs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
@@ -371,6 +373,21 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
       cases h2
       obtain rfl : off = none := by simpa using h1
       exact limit_fail (Scan.fails hk hw hG hx hr hf _ h4) h5 h
+
+theorem Scan.sorted_fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) (hr : CtxRun D w node W x)
+    (hf : CtxFail D w G F node W x) {O : Outer} : ∀ (s : Scan) {P : OrderedPlan}, s.sorted D W O = .ok P → SortedFail (meaning D w node) x w G F node O s P
+  | .orderBy hd i is, _, h => by
+    obtain ⟨hh, q, h1, os, h2, rfl⟩ := sorted_order_ok h
+    exact sorted_order_fail (Scan.fails hk hw hG hx hr hf i h1)
+  | .limit hd i c off, _, h => by
+    obtain ⟨hh, rfl, c, n, r, rfl, h1, h2, rfl⟩ := sorted_limit_ok h
+    exact sorted_limit_fail (Scan.sorted_real hk hG hx i h2).1 (Scan.sorted_fails hk hw hG hx hr hf i h2)
+  | .project hd cs i, _, h => by
+    obtain ⟨hh, r, es, hs, h1, h2, h3, h4, rfl⟩ := sorted_project_ok h
+    exact sorted_project_fail (Scan.sorted_real hk hG hx i h1) (Scan.sorted_fails hk hw hG hx hr hf i h1) (fun hO => (Computed.real hk hG hx hO cs h2).1)
+      (fun hO => Computed.fails hk hw hG hx hr hf hO cs h2)
+  | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .analytic .., _, h | .setOp .., _, h
+  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
 
 end
 
