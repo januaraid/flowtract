@@ -146,6 +146,8 @@ theorem runs_creation (hw : P.WellTyped all) {n : String} {u : Update} (hm : (n,
 
 **A proof about the creation is a proof about the full refresh.** Both goals are carried over, normal execution and postcondition.
 
+事後条件の目標には、要件の文が、`n` の実行の前の内容を取り除いて成り立てば、取り除かなくても成り立つことが要る。その内容について述べない文なら自明。
+
 変数:
 * `n`、`u` — 実行の前の状態を持つノードの名前と、その処理。例: `mart.daily_sales`
 * `s` — 全件更新の文の並び。作成の文と違ってよい
@@ -153,7 +155,6 @@ theorem runs_creation (hw : P.WellTyped all) {n : String} {u : Update} (hm : (n,
 * `q` — 同じノードの作成の場合。ほかのノードの場合は `p` と同じ
 * `hs'` — 全件更新のどの実行にも、結果の同じ、作成の実行があること。作成者が示す。同じ文なら `Segment.Refines.refl`
 * `ht` — 対象が、このノードのテーブルか、このノードが途中で使う名前でないこと。具体的なパイプラインでは計算で決まる
-* `hi` — 要件の文が、`n` の実行の前の内容を取り除いて成り立てば、取り除かなくても成り立つこと。その内容について述べない文なら自明
 * `hn` — 全件更新で起こる読み取りのどれかを指すテーブル名は、作成で起こる読み取りのどれかを指すこと。どちらの文も入力を 1 度だけ読むなら、名前が同じなので自明 -/
 theorem Program.refresh_covered (hw : P.WellTyped all) {pre post : Stages} {n : String} {u : Update} {s : Segment}
     (he : P.nodes = pre ++ (n, .update u) :: post) (hs : u.refresh = some s) {p q : Case} (hp : (p n).refresh = true)
@@ -185,6 +186,8 @@ theorem Program.refresh_covered (hw : P.WellTyped all) {pre post : Stages} {n : 
 **One proof for two queries with the same result.** With `hs' := fun _ => Segment.Refines.refl _` for equal statements; for different
 ones the author shows it once, for example by `Segment.Refines.of_answer`.
 
+事後条件の目標には、要件の文が、`n` の実行の前の内容によらないことが要る。
+
 述べていないこと: 2 つのクエリの結果が同じかどうかを、Flowtract が判定すること。前提を満たす入力でだけ結果が同じになるクエリについて。
 
 変数:
@@ -192,7 +195,6 @@ ones the author shows it once, for example by `Segment.Refines.of_answer`.
 * `s` — 全件更新の文の並び。作成の文と違ってよい
 * `hs'` — 全件更新のどの実行にも、結果の同じ、作成の実行があること
 * `ht` — 対象が、このノードのテーブルか、このノードが途中で使う名前でないこと
-* `hi` — 要件の文が、`n` の実行の前の内容によらないこと
 * `hn` — テーブル名だけの名前が、全件更新で起こる読み取りのどれかを指すなら、作成で起こる読み取りのどれかを指すこと。複数の文が読む入力が無いときと、全件更新の文が
   作成の文と同じときは、書かなくてよい。文が違っても、このノードの全件更新と作成が入力の同じ読み取りをするなら、`Program.refresh_named` で示せる -/
 theorem Program.goals_without_refresh (hw : P.WellTyped all) {pre post : Stages} {n : String} {u : Update} {s : Segment}
