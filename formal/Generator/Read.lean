@@ -324,7 +324,7 @@ structure Target where
   axioms : Bool := true
   /-- Whether the body of a declaration from outside is read too (`Entry.value`). Its content identity does not hold it. -/
   bodies : Bool := false
-  /-- Compiled body → the definitions it is the body of (`compiledOf`). -/
+  /-- Declaration set apart by Lean → the definitions that refer to it (`compiledOf`). -/
   compiled : Std.HashMap Name (Array Name) := {}
 
 def moduleOf (env : Environment) (n : Name) : Option Name :=
@@ -368,12 +368,14 @@ def formOf (env : Environment) (ci : ConstantInfo) : Option (Flowtract.Catalog.F
     s.startsWith (x ++ "_") && s.length > x.length + 1 && (s.drop (x.length + 1)).all Char.isDigit
   let maybeNumbered (s : String) (names : List String) := names.contains s || numbered s names
   let rec last : Expr → Expr | .lam _ _ b _ => last b | .mdata _ b => last b | b => b
+  -- what takes the cases of a definition apart gives back a value of the type it is given (the motive), whatever its name
+  let rec givesMotive : Expr → Bool | .forallE _ _ b _ => givesMotive b | .mdata _ b => givesMotive b | b => b.getAppFn.isBVar
   -- the last part of the name alone: what Lean makes below such a declaration (its equations, an induction rule) says
   -- something else, and so do a proof set apart, the tactic of a default argument and the compiled body of a recursion
   let named : Name → Option (Flowtract.Catalog.Form × Name)
     | .num .. | .anonymous => none
     | .str p s =>
-      if numbered s ["match", "_sparseCasesOn"] then owner.map (.branches, ·)
+      if numbered s ["match", "_sparseCasesOn"] && givesMotive ci.type then owner.map (.branches, ·)
       else if s == "match_on_same_ctor" || maybeNumbered s ["rec", "casesOn", "recOn", "brecOn", "below", "binductionOn", "ibelow", "ctorElim", "ctorElimType"] then
         (type p).map (.cases, ·)
       else if s == "ctorIdx" || s == "toCtorIdx" then (type p).map (.index, ·)
@@ -393,19 +395,19 @@ def formOf (env : Environment) (ci : ConstantInfo) : Option (Flowtract.Catalog.F
       | some (d, _) => some (.equation, d)
       | none => named ci.name
 
-/-- Whether a name is that of a body Lean compiles a recursive definition to. -/
-def isCompiledName : Name → Bool
-  | .str _ s => s == "_f" || s == "_unary" || s == "_mutual"
-  | _ => false
-
-/-- The compiled bodies among the declarations given, each with the definitions that refer to it. -/
-def compiledOf (cs : Array ConstantInfo) : Std.HashMap Name (Array Name) := Id.run do
+/-- What Lean set apart among the declarations given, each with the definitions that refer to it: a definition or an
+inductive type without a place in the source and of no form (`formOf`). The body Lean compiles a recursion to is one, by
+whatever name; functions defined together share it. -/
+def compiledOf (env : Environment) (cs : Array ConstantInfo) : Std.HashMap Name (Array Name) := Id.run do
+  let mut apart : Std.HashSet Name := {}
+  for ci in cs do
+    if (ci matches .defnInfo _ | .inductInfo _) && (rangeOf env ci.name).isNone && (formOf env ci).isNone then
+      apart := apart.insert ci.name
   let mut m := {}
   for ci in cs do
     if let .defnInfo v := ci then
-      if isCompiledName ci.name then continue
       for r in v.value.getUsedConstants do
-        if isCompiledName r then m := m.insert r ((m.getD r #[]).push ci.name)
+        if r != ci.name && apart.contains r then m := m.insert r ((m.getD r #[]).push ci.name)
   return m
 
 def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option Decl) := do
@@ -799,6 +801,10 @@ structure Request where
   project : Option Name := none
   /-- The declared schemas of the external input tables. -/
   schemas : Flowtract.Schema.Declared := .none
+  /-- The declared contracts of external processing. -/
+  contracts : Flowtract.DeclaredContracts.Declared := .none
+  /-- The constants that list these schemas and contracts. -/
+  constants : List Name := []
   /-- The requirement systems a constant holds; `none` for a constant of another type. -/
   systemsOf : Name → Option (Except String (List Flowtract.Spec.System × List Unread)) :=
     fun _ => none
@@ -826,7 +832,7 @@ def extract (env : Environment) (req : Request) :
     if let some m := moduleOf env n then
       if target.modules.contains m then own := own.push ci
   let sorted := own.qsort fun a b => a.name.toString < b.name.toString
-  let target := { target with bodies := true, compiled := compiledOf sorted }
+  let target := { target with bodies := true, compiled := compiledOf env sorted }
   let mut decls : Array Decl := #[]
   let mut seen : Std.HashSet String := {}
   for ci in sorted do
@@ -856,16 +862,17 @@ def extract (env : Environment) (req : Request) :
       unread := unread ++ us
     | .error e => return .error e
   -- declarations outside the modules of the catalog: leaves. Those the modules refer to, and every
-  -- statement and assumption the index names, wherever its module lies
+  -- starting point (`Extraction.starts`), wherever its module lies
   let mut wanted : Std.HashSet String := {}
   for d in decls do
     for r in d.entry.refs do
       if !seen.contains r then wanted := wanted.insert r
-  let indexNames : Std.HashMap String Name := (named ++ index.flatMap fun i => i.allStatements.map (·.toName)).foldl
-    (fun m n => m.insertIfNew n.toString n) {}
-  for i in index do
-    for r in i.allStatements do
-      if !seen.contains r then wanted := wanted.insert r
+  let given := req.contracts.list.map (·.name)
+  let indexNames : Std.HashMap String Name :=
+    (named ++ (index.flatMap fun i => i.allStatements.map (·.toName)) ++ given.map (·.toName) ++ req.constants).foldl
+      (fun m n => m.insertIfNew n.toString n) {}
+  for r in (index.flatMap (·.allStatements)) ++ given ++ req.constants.map (·.toString) do
+    if !seen.contains r then wanted := wanted.insert r
   -- the goal of normal execution, which the common requirement of every requirement system states
   -- (`Flowtract.Describe.Check.shownStatement`), whether or not the project names it itself
   let goal := Flowtract.Spec.normalExecutionGoal
@@ -922,6 +929,6 @@ def extract (env : Environment) (req : Request) :
   let targets := targets ++ systemTargets.filter fun t => !targets.any (·.name == t.name)
   return .ok { modules, decls := decls.toList, index, problems := (← get).problems.toList
                targets, goals, overview, unread
-               schemas := req.schemas }
+               schemas := req.schemas, contracts := req.contracts, constants := req.constants.map (·.toString) }
 
 end Generator

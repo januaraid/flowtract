@@ -733,6 +733,7 @@ reading_phrase premiseMoveRemoved (m : Catalog.PremiseMove) : "{m}から外れ�
 reading_phrase extractionSchemas (x : Catalog.Extraction) : "{x}の入力スキーマの宣言" := x.schemas
 reading_phrase displaySchemas (d : Catalog.Display) : "{d}の入力スキーマの違い（比較の相手が無ければ値なし）" := d.schemas
 reading_phrase extractionContracts (x : Catalog.Extraction) : "{x}の、外部の処理の契約の宣言" := x.contracts
+reading_phrase extractionConstants (x : Catalog.Extraction) : "{x}の、契約とスキーマを並べた定数の名前" := x.constants
 reading_phrase displayContracts (d : Catalog.Display) : "{d}の契約の違い（比較の相手が無ければ値なし）" := d.contracts
 reading_noun declaredContractsWord : "契約の宣言" := DeclaredContracts.Declared
 reading_noun contractEntryWord : "宣言した契約" := DeclaredContracts.Entry

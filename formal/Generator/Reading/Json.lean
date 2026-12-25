@@ -513,6 +513,8 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
   let mut counts := Array.replicate 9 0
   let mut used : Std.HashSet Name := {}
   let mut notReached := 0
+  -- what those refer to: words for it are in use, although no reading shows them
+  let mut usedApart : Std.HashSet Name := {}
   let mut unusedRows : List (String × String × Bool) := []
   for (s, n) in names do
     -- the constants the catalog itself shows (the requirements, the purposes) are no definitions a
@@ -522,7 +524,11 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
       counts := counts.modify 8 (· + 1)
       continue
     unless keep s do
-      if (env.find? n).any fun ci => ci matches .thmInfo _ | .defnInfo _ then notReached := notReached + 1
+      match env.find? n with
+      | some (.thmInfo t) => notReached := notReached + 1; usedApart := usedApart.insertMany t.type.getUsedConstants
+      | some (.defnInfo d) =>
+        notReached := notReached + 1; usedApart := (usedApart.insertMany d.type.getUsedConstants).insertMany d.value.getUsedConstants
+      | _ => pure ()
       continue
     let some r ← readDeclaration cat env n | continue
     if let some why := (env.find? n).bind tooDeep? then
@@ -579,7 +585,8 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
     runs := runs.push (jarr [jq target, j])
   let v ← runCore env 0 (vocabularyJ cat.vocabulary)
   let c (i : Nat) : String := toString counts[i]!
-  let unusedPhrases := (cat.vocabulary.entries.toList.filter fun e => e.own && !used.contains e.name).map
+  let unusedPhrases := (cat.vocabulary.entries.toList.filter fun e => e.own && !used.contains e.name &&
+      !(e.pattern.getAppFn.constName?.any usedApart.contains)).map
     fun e => (privateToUserName e.name).toString
   let premises ← premisesJ env cat.vocabulary names
   return { readings := out, vocabulary := v, facts, notReached, unusedPhrases, premises, schemas := schemasJ cat.vocabulary, runs := jarr runs.toList

@@ -263,7 +263,8 @@ def declJ (printedOf readingOf viewsOf : Std.HashMap String String) : Shown → 
       | .apart owner => ("", owner)
       | .readOff f o => (f.key, o)
     obj [("shown", q "name"), ("name", q c.entry.name), ("kind", kindJ c.entry.kind), ("module", q c.module),
-      ("lines", linesJ c), ("external", bool c.external), ("parent", opt q c.parent), ("form", q form), ("from", q source)]
+      ("lines", linesJ c), ("external", bool c.external), ("parent", opt q c.parent), ("form", q form), ("from", q source),
+      ("pp", printedOf[c.entry.name]?.getD "null")]
   | .texts c generated => obj (("shown", q "texts") :: textsJ c ++ [("generated", strs generated)])
   | .content v =>
     let c := v.decl
@@ -1046,30 +1047,35 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let sysroot ← try findSysroot catch e => IO.eprintln s!"Lean toolchain: {e}"; return 5
   let paths ← schemaPaths a
   let basePaths ← schemaPaths { a with paths := a.baselinePaths }
+  let lists (s c : Option Name) (env : Environment) : List Name := (s.toList ++ c.toList).filter env.contains
   let baseline ← match a.baselineLib, a.baselineSrc with
     | some bl, some bs => do
       let env ← try load sysroot bl (a.roots ++ a.imports) basePaths catch e => IO.eprintln s!"baseline: {e}"; return 3
       -- a constant the older set does not have yet is no targets and no goals
       let has := fun (c : Option Name) => c.filter env.contains
+      let contracts ← declaredContracts env sysroot a.baselineInputContracts
       -- an exception here (e.g. an unreadable source file) is reported as input, see above
       let extracted ← try
           runExtract env { roots := a.roots, indexes := a.indexes, targets := has a.targets,
                            goals := has a.goals, project := has a.project, schemas := declaredSchemas env a.baselineInputSchemas,
+                           contracts, constants := lists a.baselineInputSchemas a.baselineInputContracts env,
                            systemsOf := Structured.systemsOf env, srcRoot := bs, libRoot := bl, packageLibs := basePaths }
         catch e => IO.eprintln s!"baseline: {e}"; return 3
       match extracted with
-      | (.ok x, names) => pure (some (env, { ← withColumns env x with contracts := ← declaredContracts env sysroot a.baselineInputContracts }, names))
+      | (.ok x, names) => pure (some (env, ← withColumns env x, names))
       | (.error e, _) => IO.eprintln s!"baseline: {e}"; return 3
     | _, _ => pure none
   let env ← try load sysroot lib (a.roots ++ a.imports) paths catch e => IO.eprintln s!"{e}"; return 3
   let t1 ← IO.monoMsNow
+  let contracts ← declaredContracts env sysroot a.inputContracts
   let extracted ← try
       runExtract env { roots := a.roots, indexes := a.indexes, targets := a.targets,
                        goals := a.goals, project := a.project, schemas := declaredSchemas env a.inputSchemas,
+                       contracts, constants := lists a.inputSchemas a.inputContracts env,
                        systemsOf := Structured.systemsOf env, srcRoot := src, libRoot := lib, packageLibs := paths }
     catch e => IO.eprintln s!"{e}"; return 3
   let (x, names) ← match extracted with
-    | (.ok x, names) => pure ({ ← withColumns env x with contracts := ← declaredContracts env sysroot a.inputContracts }, names)
+    | (.ok x, names) => pure (← withColumns env x, names)
     | (.error e, _) => IO.eprintln e; return 3
   let t2 ← IO.monoMsNow
   let d := display a.limit x (baseline.map (·.2.1))
@@ -1095,7 +1101,11 @@ unsafe def run (argv : List String) : IO UInt32 := do
         if c.parent.isNone && (c.form.isSome || saysItself p s) then none else some (c.entry.name, n)
       | _, _ => some (c.entry.name, n)
   let isUnsaid := Std.HashSet.ofList (unsaid.map (·.1))
-  let printedOf ← printAll (graft core env) (shownWhole.filter (!isUnsaid.contains ·.1) ++ unsaid) isUnsaid.contains
+  -- the cases that Lean set apart stand in its type; the source text need not show them (a macro can hide them)
+  let cases := (d.modules.flatMap (·.decls) ++ d.unplaced).filterMap fun
+    | .named c (.readOff .branches _) => names[c.entry.name]?.map (c.entry.name, ·)
+    | _ => none
+  let printedOf ← printAll (graft core env) (shownWhole.filter (!isUnsaid.contains ·.1) ++ unsaid ++ cases) isUnsaid.contains
     (Std.HashSet.ofList ((content.filter (·.decl.external)).map (·.decl.entry.name))).contains
   let tv0 ← IO.monoMsNow
   -- the views: condition structure, tables, data structure

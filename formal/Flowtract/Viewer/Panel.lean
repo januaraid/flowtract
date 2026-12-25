@@ -37,10 +37,10 @@ def refsList (refs : List Json) : H := [el .ul (refs.map fun r =>
   let x := J.ats r 0
   el .li (if J.at' r 1 matches .bool false then [code x, " ", none' "このカタログに無い"] else [termBtn (.decl x) [x] "code"])) "refs"]
 
-/-- The definitions a declaration is the compiled body of. -/
+/-- The definitions whose bodies refer to a declaration Lean set apart. -/
 def compiledList (d : Json) (head : String → Node) : H :=
   let xs := J.strs (J.get d "compiled")
-  when (!xs.isEmpty) [head "この本体を使う定義（Lean が再帰を書き直して、まとめた本体）", el .ul (xs.map fun (x : String) => el .li [termBtn (.decl x) [x] "code"]) "refs"]
+  when (!xs.isEmpty) [head "この宣言を本体で使う定義（この宣言は、Lean が定義の本体を書き直して、別に置いたもの）", el .ul (xs.map fun (x : String) => el .li [termBtn (.decl x) [x] "code"]) "refs"]
 
 /-- Where a declaration stands in the source; for one without a text of its own, where the one it was made for stands. -/
 def placeOf (d : Json) : H :=
@@ -59,9 +59,9 @@ def nameOnly (d : Json) : H :=
   let source := J.s d "from"
   let to := termBtn (.decl source) [short source] "code"
   match Flowtract.Catalog.Form.all.find? (·.key == J.s d "form") with
-  | some f => [el .p [.text f.says], el .p ["元の宣言: ", to, "。この宣言の述べることは、そこを読めば分かる。"],
+  | some f => [el .p [.text f.says], el .p ["元の宣言: ", to, if f == .branches then "。それぞれの場合に何を返すかは、その完全な形に書かれている。" else "。この宣言の述べることは、そこを読めば分かる。"],
       meta' ["この種類の宣言であることは、Lean がその種類の宣言に付ける名前か、宣言の作りから見分けた。"]]
-  | none => [el .p [to, " から Lean が自動で作った宣言。要件の命題と前提からは参照されていないので、名前だけを示す。"]]
+  | none => [el .p [to, " から Lean が自動で作った宣言。コンパイルされた形では、要件の命題と前提、宣言した契約とスキーマのどれからも参照されていないので、名前だけを示す。"]]
 
 /-- What the catalog knows of a declaration: its heading and what is below it. `aside` is the explanation beside a text. -/
 def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
@@ -97,7 +97,7 @@ def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
         else if shown = "name" then []
         else [meta' ["この宣言が何を表すかは、書かれていない。"]])
     ++ when (shown = "name") (nameOnly d)
-    ++ when (shown = "texts") [meta' ["要件の命題と前提からは参照されていない宣言。書かれた文だけを示す。"]]
+    ++ when (shown = "texts") [meta' ["コンパイルされた形では、要件の命題と前提、宣言した契約とスキーマのどれからも参照されていない宣言。書かれた文だけを示す。"]]
     ++ when (J.some? sig) [h3 (if J.s d "kind" == "theorem" then "命題（Lean の表記）" else "型（Lean の表記）"), el .pre said "lean small"]
     ++ when (J.some? value) [h3 "内容（Lean の表記）", meta' ["原文がないので、Lean が作った内容を Lean に書き出させた。証明の部分は ⋯ で示す。"], el .pre body "lean small"]
     ++ when (J.has (J.get d "pp") "unprinted") [meta' [if external then "原文がなく、内容を書き出すこともできなかった。" else "原文がなく、内容が大きいので、宣言のページの「完全な形」だけで示す。"]]

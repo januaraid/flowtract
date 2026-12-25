@@ -115,7 +115,7 @@ reading_names Flowtract.Assist.draft_without_proposition_ok : "target" => "対�
 reading_names Flowtract.Catalog.declView_references : "find" => "名前からの宣言の検索"
 reading_names Flowtract.Catalog.diagnostics_complete : "find" => "名前からの宣言の検索"
 reading_names Flowtract.Catalog.display_complete : "limit" => "歩数の上限", "x" => "対象の抽出結果", "b" => "比較の相手", "p" => "元の宣言の名前", "f" => "読み取り方の形", "o" => "読むべき定義"
-reading_names Flowtract.Catalog.display_reached : "limit" => "歩数の上限", "x" => "対象の抽出結果", "b" => "比較の相手", "i" => "要件", "n" => "挙げた名前", "s" => "その名前の宣言", "c" => "届く宣言", "f" => "読み取り方の形", "o" => "読むべき定義"
+reading_names Flowtract.Catalog.display_reached : "limit" => "歩数の上限", "x" => "対象の抽出結果", "b" => "比較の相手", "n" => "出発点の名前", "s" => "その名前の宣言", "c" => "届く宣言", "f" => "読み取り方の形", "o" => "読むべき定義"
 reading_names Flowtract.Catalog.view_through : "x" => "対象の抽出結果", "c" => "参照元の宣言", "m" => "途中の宣言の名前", "n" => "その先の名前", "t" => "通した参照の一覧"
 reading_names Flowtract.Catalog.display_diagnostics : "limit" => "歩数の上限", "x" => "対象の抽出結果", "b" => "比較の相手"
 reading_names Flowtract.Catalog.isChain_cons : "refs" => "参照先の引き方", "rest" => "残りの宣言の並び"
