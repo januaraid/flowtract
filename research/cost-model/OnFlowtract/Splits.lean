@@ -146,8 +146,9 @@ theorem splits_last {recK : RecK G []} (hW : RecAdds μ cs.length W rec) (hK : R
       exact splits_last hW hK rest _ _ _ _ _ _ tab
 end
 
-/-- **A list of branches costs two searches for a part at every branch**: the branch, and the branches behind it. This is
-the function of the product on the holes of the rule `moreBranches` (`OnFlowtract.Branches`). -/
+/-- **One step over a list of branches searches for two parts**: the branch, and the branches behind it. This is the function of the
+product on the holes of the rule `moreBranches`. It bounds one step, not the search: `W` is the same for both parts, so used
+level by level it would give `2 ^ k` for `k` branches. The whole list is bounded in `OnFlowtract.Branches`. -/
 theorem branches_two {μ : Tab G → Nat} {rec : Rec G} {n W : Nat} (hG : G.apart.1 = true) (hW : RecAdds μ n W rec) :
     RecKAdds μ n (W + W) (places rec [(.branch, ['／']), (.branches, [])]) := by
   intro scope cs tab hn

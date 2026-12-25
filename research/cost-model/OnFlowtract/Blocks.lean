@@ -11,6 +11,11 @@ is no argument. So the theorems of the kind of `OnFlowtract.Splits` do not apply
 with the block function as an argument in any monad (`hexWith`). **`hexWith` in the monad `Id` with the block function of
 the product is `hex`** (`hex_eq`, by `rfl`): if the product changes, that proof fails. In the monad that counts, the
 same text gives the number of blocks.
+
+**This counts blocks and nothing inside a block.** The time once lost in SHA-256 was lost inside one block (numbers kept as objects, code that was interpreted):
+a constant factor, for which the bound here was as true as it is now. Nor is the counted function the one that runs: the program
+runs `blockRun` in the place of `block` (`@[csimp]`, proved equal by `block_eq`). `hex` calls it as often as `block`, so the number is right;
+its cost is not spoken of. `#runs` below is asked of `hex` only and would fail for `block`.
 -/
 
 namespace OnFlowtract.Blocks
@@ -42,7 +47,7 @@ def hexWith {m : Type → Type} [Monad m] (blk : Array UInt32 → ByteArray → 
     h ← blk h d (64 * i)
   return digits h
 
-/-- **What is counted is what runs.** -/
+/-- `hexWith` is the function of the product, up to the replacement of `block` named above. -/
 theorem hex_eq (data : ByteArray) : hex data = hexWith (m := Id) block data := rfl
 
 /-- The block function of the product, each use counted as one. -/

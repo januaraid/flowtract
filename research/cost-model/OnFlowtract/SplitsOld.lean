@@ -4,7 +4,8 @@ import Flowtract.Reading.Parse
 # The search as it was, and that no bound like `OnFlowtract.splits_once` holds for it
 
 `atSplit` and `splits` are the text of commit 47e71acb, unchanged. Kept as the counterexample of this study only: the
-product has those of `Flowtract.Reading`.
+product has those of `Flowtract.Reading`. The theorems are about one step and a search for parts that never decides (`asked`): enough to show that
+no bound independent of the text holds, and not a statement about a whole reading of that time.
 -/
 
 namespace OnFlowtract.Old

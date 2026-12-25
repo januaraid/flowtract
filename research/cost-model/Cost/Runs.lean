@@ -5,7 +5,7 @@ import Lean
 
 A theorem speaks of the definition. The program can run something else in its place: another function proved equal
 (`@[csimp]`) or only said to be (`@[implemented_by]`), or code of another language (`@[extern]`). Equal results are not equal cost, so
-a bound is about the program only if `#runs f` passes for the functions it speaks of.
+a bound is about the program only if `#runs f` passes for the functions it speaks of. It looks at `f` itself and not at what `f` calls.
 -/
 
 namespace Cost

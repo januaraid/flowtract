@@ -6,7 +6,9 @@ import OnFlowtract.Splits
 
 `Flowtract.Reading.parse` counts its work in the table (`Tab.work`) and gives up beyond `workLimit`. Shown here for the
 function the product runs, for every grammar and every text: how far it can go beyond (the parts begun before the limit
-was reached are still entered), and so how many parts the table holds. What the count leaves out: `parse_hit`.
+was reached are still entered), and so how many parts the table holds. What the count leaves out: `parse_hit`,
+the copy, hash and comparison of the text at each place tried, and the names in scope that an entry holds. So these bounds are about the parts held, neither about time nor about bytes. They
+rest on the constant `workLimit` and say nothing of the way the search is made.
 -/
 
 namespace OnFlowtract
@@ -67,7 +69,8 @@ end
 /-- What `parse` does to the table: nothing, or it applies the rules while the limit is not reached and enters one part. -/
 theorem parse_table (ix : Index G) (fuel : Nat) (scope : List Txt) (c : Cat) (cs : Txt) (tab : Tab G) :
     (parse ix (fuel + 1) scope c cs tab).2 = tab ∨ tab.work ≤ workLimit ∧ ∃ rs hrs f,
-      (parse ix (fuel + 1) scope c cs tab).2 = (byRules (parse ix fuel) scope c cs rs hrs tab).2.insert ⟨scope, c, cs, f⟩ := by
+      (parse ix (fuel + 1) scope c cs tab).2 = (byRules (parse ix fuel) scope c cs rs hrs tab).2.insert ⟨scope, c, cs, f⟩ ∧
+      rs.Sublist (G.rules.filter (·.cat == c)) := by
   rw [parse]
   split
   · exact .inl rfl
@@ -76,7 +79,9 @@ theorem parse_table (ix : Index G) (fuel : Nat) (scope : List Txt) (c : Cat) (cs
     next h => exact .inr ⟨Nat.le_of_not_gt h, (ix.get c cs.getLast?).1, fun r hr => by
         have hr := (ix.get c cs.getLast?).2 ▸ hr
         simp only [writers, List.mem_filter, Bool.and_eq_true, beq_iff_eq] at hr
-        exact ⟨hr.1, hr.2.1⟩, _, rfl⟩
+        exact ⟨hr.1, hr.2.1⟩, _, rfl, by
+        rw [(ix.get c cs.getLast?).2, writers, show (fun r : Rule => r.cat == c && (r.last.isNone || r.last == cs.getLast?)) = fun r => (r.last.isNone || r.last == cs.getLast?) && (r.cat == c) from funext fun r => Bool.and_comm .., ← List.filter_filter]
+        exact List.filter_sublist⟩
 
 /-- **Whatever the text, the work of a reading stays within the limit, up to one part for each level of the search**
 (`fuel`): a part costs 100 and its length. -/
@@ -85,7 +90,7 @@ theorem parse_work (ix : Index G) (n : Nat) : ∀ fuel : Nat,
   | 0, _, _, _, _, _, h => h
   | fuel + 1, scope, c, cs, tab, hn, h => by
     dsimp only at h ⊢
-    rcases parse_table ix fuel scope c cs tab with e | ⟨hw, rs, hrs, f, e⟩ <;> rw [e]
+    rcases parse_table ix fuel scope c cs tab with e | ⟨hw, rs, hrs, f, e, -⟩ <;> rw [e]
     · exact h
     · have := byRules_keeps (parse_work ix n fuel) (scope := scope) hn rs hrs tab (Nat.le_trans hw (Nat.le_add_right _ _))
       simp only [Tab.insert, Nat.succ_mul] at this ⊢
@@ -95,7 +100,7 @@ theorem parse_counted (ix : Index G) (n : Nat) : ∀ fuel : Nat, Keeps (fun tab 
   | 0, _, _, _, _, _, h => h
   | fuel + 1, scope, c, cs, tab, hn, h => by
     dsimp only at h ⊢
-    rcases parse_table ix fuel scope c cs tab with e | ⟨hw, rs, hrs, f, e⟩ <;> rw [e]
+    rcases parse_table ix fuel scope c cs tab with e | ⟨hw, rs, hrs, f, e, -⟩ <;> rw [e]
     · exact h
     · have := byRules_keeps (parse_counted ix n fuel) (scope := scope) hn rs hrs tab h
       have h2 := Std.HashMap.size_insert_le (m := (byRules (parse ix fuel) scope c cs rs hrs tab).2.map)
