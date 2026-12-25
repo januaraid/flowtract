@@ -237,7 +237,7 @@ def ScopeTable.limitTexts (t : ScopeTable) : List String :=
 def Command.makes? : Command → Option (String × List (String × Ty))
   | .create n _ _ q => some (n, q.output.map fun x => (x.1, x.2.type))
   | .empty n _ _ cs => some (n, cs.map fun c => (c.name, c.type))
-  | _ => none
+  | .dml .. | .drop .. | .set .. | .assert _ | .query .. | .gated .. => none
 
 /-- 意味: `a` のどの列も、同じ名前の列として `b` に在ること。`types` なら、型も同じであること。名前は、大文字と小文字を区別する。 -/
 def columnsWithin (types : Bool) (a b : List (String × Ty)) : Bool :=

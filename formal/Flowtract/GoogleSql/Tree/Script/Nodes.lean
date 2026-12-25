@@ -75,7 +75,7 @@ def Command.sound : Command → Bool
   | .assert q => q.scan.single && q.output.length == 1
   | .gated _ c => c.sound && match c with
     | .dml .. | .query .. => true
-    | _ => false
+    | .create .. | .empty .. | .drop .. | .set .. | .assert _ | .gated .. => false
 
 /-- 意味: 文が書くテーブルの、列の型。`Command.writes` の順。 -/
 def Command.types : Command → List (List Core.SqlType)
@@ -209,7 +209,7 @@ def Command.step (may : List String) (s : Names) (version : String → String) (
     if !c.allowed may s then noScript "statement" ("drops " ++ n) "the table of the pipeline, or a temporary one"
     else if quiet || s.there n false == some true then .ok ([], h, { s with has := (n, false) :: s.has })
     else noScript "DROP TABLE" n "IF EXISTS, or a table that is known to exist"
-  | _ => match c.creates with
+  | .dml .. | .create .. | .empty .. | .set .. | .assert _ | .query .. | .gated .. => match c.creates with
     | some (n, m, p) =>
       if m = .replace || s.there n p == some false then c.write may s version h
       else if m = .keep && s.there n p == some true then .ok ([], h, s)
