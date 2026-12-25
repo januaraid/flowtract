@@ -105,11 +105,11 @@ inductive Rel.Early : Rel → Choice → Site → Cells → List Cells → Prop
   | union {l r ch s out t t'} : Early l (ch.kid 0) (s.at 0) out t → Early r (ch.kid 1) (s.at 1) out t' →
       Early (.union l r) ch s out (t ++ t')
   | distinct {q ch s out t} : Early q (ch.kid 0) (s.at 0) out t → Early (.distinct q) ch s out t.eraseDups
-  /-- Rows after the first `m`, once the order keys exist. -/
+  /-- Rows outside the range `m`, once the order keys exist. -/
   | limit {order m q ch s out t t'} : Early q (ch.kid 0) (s.at 0) out t →
       t'.Sublist ((if (q.den w db (ch.kid 0) (s.at 0) out).ready (exprsOf w.env out (order.map (·.1))) then
-        ((Den.sorted (rowOf (exprsOf w.env out (order.map (·.1)))) (order.map (·.2)) (ch.here.order 0)
-          (q.kept w db (ch.kid 0) (s.at 0) out)).drop m).map Row.full else []) ++ t) →
+        (m.rest (Den.sorted (rowOf (exprsOf w.env out (order.map (·.1)))) (order.map (·.2)) (ch.here.order 0)
+          (q.kept w db (ch.kid 0) (s.at 0) out))).map Row.full else []) ++ t) →
       Early (.limit order m q) ch s out t'
   | apply {k m sub q ch s out t} (n : Nat → Nat) : Early q (ch.kid 0) (s.at 0) out t →
       (∀ j, (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ n j) →
@@ -766,13 +766,12 @@ theorem filter_reach {p : CellFn} {part : Nat → Part} {d : Den} {c : Cells} (h
   · refine mem_reach.2 (.inr (.inr ?_)); simp only [filter, List.mem_append]; exact .inl (.inr h)
   · refine mem_reach.2 (.inr (.inr ?_)); simp only [filter, List.mem_append]; exact .inr h
 
-theorem limit_reach {order : List CellFn} {dirs : List Dir} {n : Nat} {sh : Shuffle Row} {part : Nat → Part} {d : Den}
+theorem limit_reach {order : List CellFn} {dirs : List Dir} {n : Span} {sh : Shuffle Row} {part : Nat → Part} {d : Den}
     {c : Cells} (h : c ∈ d.reach) : c ∈ (limit order dirs n sh part d).reach := by
   rcases mem_reach.1 (settle_reach (b := d.ready order) (p := part 1) h) with ⟨r, hr, rfl⟩ | h | h
   · have hr : r ∈ sorted (rowOf order) dirs sh (d.settle (d.ready order) (part 1)).rows :=
       ((sortBy_perm _ _).trans (sh.perm _)).mem_iff.2 hr
-    rw [← List.take_append_drop n (sorted (rowOf order) dirs sh _), List.mem_append] at hr
-    rcases hr with hr | hr
+    rcases n.mem_or hr with hr | hr
     · exact mem_reach.2 (.inl ⟨r, hr, rfl⟩)
     · refine mem_reach.2 (.inr (.inr ?_))
       simp only [limit, List.mem_append]

@@ -87,8 +87,8 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
   | limit hd i c off =>
-    simp only [Scan.conv, bind_ok, refuse_else] at h
-    obtain ⟨_, _, _, h⟩ := h
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨_, _, h⟩ := h
     split at h
     · simp only [bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
@@ -520,18 +520,14 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
   | .limit hd i c off, P, hi => by
     match i, hi with
     | .orderBy h' i is, h =>
-      simp only [Scan.conv, bind_ok, refuse_else, orRefuse_ok, bad_else] at h
-      obtain ⟨h1, n, ⟨c, h2, h3⟩, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
-      cases h2
-      obtain rfl : off = none := by simpa using h1
+      simp only [Scan.conv, bind_ok, bad_else] at h
+      obtain ⟨n, h3, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
       exact first_node (Scan.sim hx i h4) h3 h5 (by simpa using h6) h7 h8 h
     | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
-      simp only [bind_ok, refuse_else, orRefuse_ok] at h
-      obtain ⟨h1, n, ⟨c, h2, h3⟩, _, q, h4, P0, h5, h⟩ := h
-      cases h2
-      obtain rfl : off = none := by simpa using h1
+      simp only [bind_ok, refuse_else] at h
+      obtain ⟨n, h3, _, q, h4, P0, h5, h⟩ := h
       exact limit_node (Scan.sim hx _ h4) h3 h5 h
 
 end

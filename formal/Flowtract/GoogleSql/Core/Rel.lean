@@ -185,6 +185,48 @@ structure AggCall where
   fn : AggFn
   args : List Expr
 
+/-- **Which rows of a sequence are taken**: `skip` rows are left out, then at most `count` are taken. A number alone stands for that
+many rows from the first on.
+
+意味: 並んだ行のうち取り出す範囲。先頭の `skip` 行を飛ばし、続く行を多くても `count` 行取る（`LIMIT count OFFSET skip`）。 -/
+structure Span where
+  skip : Nat := 0
+  count : Nat
+  deriving DecidableEq, Repr
+
+instance (n : Nat) : OfNat Span n := ⟨{ count := n }⟩
+instance : Coe Nat Span := ⟨fun n => { count := n }⟩
+
+/-- 意味: 並びのうち、範囲 `n` の行。 -/
+def Span.cut {α : Type} (n : Span) (l : List α) : List α := (l.drop n.skip).take n.count
+
+/-- 意味: 並びのうち、範囲 `n` に入らない行。 -/
+def Span.rest {α : Type} (n : Span) (l : List α) : List α := l.take n.skip ++ (l.drop n.skip).drop n.count
+
+@[simp] theorem Span.cut_count {α : Type} (n : Nat) (l : List α) : Span.cut { count := n } l = l.take n := rfl
+@[simp] theorem Span.cut_ofNat {α : Type} (n : Nat) (l : List α) : Span.cut (OfNat.ofNat n) l = l.take n := rfl
+@[simp] theorem Span.cut_nil {α : Type} (n : Span) : n.cut ([] : List α) = [] := by simp [Span.cut]
+@[simp] theorem Span.rest_nil {α : Type} (n : Span) : n.rest ([] : List α) = [] := by simp [Span.rest]
+
+theorem Span.mem_cut {α : Type} {n : Span} {l : List α} {a : α} (h : a ∈ n.cut l) : a ∈ l := List.mem_of_mem_drop (List.mem_of_mem_take h)
+theorem Span.mem_rest {α : Type} {n : Span} {l : List α} {a : α} (h : a ∈ n.rest l) : a ∈ l :=
+  (List.mem_append.1 h).elim List.mem_of_mem_take fun h => List.mem_of_mem_drop (List.mem_of_mem_drop h)
+
+/-- Every row is taken or left out. -/
+theorem Span.mem_or {α : Type} (n : Span) {l : List α} {a : α} (h : a ∈ l) : a ∈ n.cut l ∨ a ∈ n.rest l := by
+  rw [← List.take_append_drop n.skip l, ← List.take_append_drop n.count (l.drop n.skip)] at h
+  simp only [List.mem_append] at h
+  simp only [Span.cut, Span.rest, List.mem_append]
+  rcases h with h | h | h
+  · exact .inr (.inl h)
+  · exact .inl h
+  · exact .inr (.inr h)
+
+theorem Span.length_cut {α : Type} (n : Span) (l : List α) : (n.cut l).length = min n.count (l.length - n.skip) := by simp [Span.cut]
+
+theorem Span.map_cut {α β : Type} (n : Span) (f : α → β) (l : List α) : (n.cut l).map f = n.cut (l.map f) := by
+  simp [Span.cut, List.map_take, List.map_drop]
+
 inductive SubKind where
   | exists
   | scalar
@@ -216,7 +258,7 @@ inductive Rel where
   | unnest (e : Expr) (outer : Bool) (q : Rel)
   | union (l r : Rel)
   | distinct (q : Rel)
-  | limit (order : List (Expr × Dir)) (n : Nat) (q : Rel)
+  | limit (order : List (Expr × Dir)) (n : Span) (q : Rel)
   | apply (k : SubKind) (n : Nat) (sub : Rel) (q : Rel)
   | call (f : Callee) (consts : Row) (args : List Expr) (q : Rel)
   | rowwise (f : Callee) (consts : Row) (is : List Nat) (n : Nat) (q : Rel)
@@ -589,11 +631,11 @@ def union (l r : Den) : Den :=
 def distinct (part : Part) (d : Den) : Den :=
   { d with rows := d.rows.eraseDups, late := part.run d.late.eraseDups, lone := d.late ++ d.lone }
 
-def limit (order : List CellFn) (dirs : List Dir) (n : Nat) (sh : Shuffle Row) (part : Nat → Part) (d₀ : Den) : Den :=
+def limit (order : List CellFn) (dirs : List Dir) (n : Span) (sh : Shuffle Row) (part : Nat → Part) (d₀ : Den) : Den :=
   let d := d₀.settle (d₀.ready order) (part 1)
   let s := sorted (rowOf order) dirs sh d.rows
-  let early := (s.drop n).map Row.full ++ d.late
-  { rows := s.take n
+  let early := (n.rest s).map Row.full ++ d.late
+  { rows := n.cut s
     ok := d.ok
     errs := d.errs ++ errsOn order d₀.reach
     late := (part 0).run early

@@ -392,18 +392,14 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
   | .limit hd i c off, P, hi => by
     match i, hi with
     | .orderBy h' i is, h =>
-      simp only [Scan.conv, bind_ok, refuse_else, orRefuse_ok, bad_else] at h
-      obtain ⟨h1, n, ⟨c, h2, h3⟩, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
-      cases h2
-      obtain rfl : off = none := by simpa using h1
+      simp only [Scan.conv, bind_ok, bad_else] at h
+      obtain ⟨n, h3, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
       exact top_real (Scan.real hk hG hx i h4) h3 h5 (by simpa using h6) h7 h8 h
     | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
-      simp only [bind_ok, refuse_else, orRefuse_ok] at h
-      obtain ⟨h1, n, ⟨c, h2, h3⟩, h0, q, h4, P0, h5, h⟩ := h
-      cases h2
-      obtain rfl : off = none := by simpa using h1
+      simp only [bind_ok, refuse_else] at h
+      obtain ⟨n, h3, h0, q, h4, P0, h5, h⟩ := h
       exact limit_real (Scan.real hk hG hx _ h4) h3 (by simpa using h0) h5 h
 
 end

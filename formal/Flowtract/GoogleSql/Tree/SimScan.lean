@@ -325,10 +325,18 @@ theorem Each.take {α β : Type} {R : α → β → Prop} : ∀ (n : Nat) {l : L
   | _ + 1, [], [], _ => trivial
   | n + 1, _ :: _, _ :: _, h => ⟨h.1, Each.take n h.2⟩
 
-theorem limit_doc {os : List (Core.Expr × Core.Dir)} {n : Nat} {q : Rel} {t p : Table} (hq : q.Doc w db node ρo t) (hp : p.Perm t)
+theorem Each.drop {α β : Type} {R : α → β → Prop} : ∀ (n : Nat) {l : List α} {m : List β}, Each R l m → Each R (l.drop n) (m.drop n)
+  | 0, _, _, h => h
+  | _ + 1, [], [], _ => trivial
+  | n + 1, _ :: _, _ :: _, h => Each.drop n h.2
+
+theorem Each.cut {α β : Type} {R : α → β → Prop} (n : Core.Span) {l : List α} {m : List β} (h : Each R l m) : Each R (n.cut l) (n.cut m) :=
+  Each.take _ (Each.drop _ h)
+
+theorem limit_doc {os : List (Core.Expr × Core.Dir)} {n : Core.Span} {q : Rel} {t p : Table} (hq : q.Doc w db node ρo t) (hp : p.Perm t)
     (ho : p.Pairwise (fun a b => Core.keysLe (os.map (·.2))
       (Core.rowOf (Core.exprsOf w.env ρo.full (os.map (·.1))) a) (Core.rowOf (Core.exprsOf w.env ρo.full (os.map (·.1))) b) = true)) :
-    (Rel.limit os n q).Doc w db node ρo (p.take n) := ⟨t, hq, p, hp, ho, .refl _⟩
+    (Rel.limit os n q).Doc w db node ρo (n.cut p) := ⟨t, hq, p, hp, ho, .refl _⟩
 
 theorem countOf_ok {e : Expr} {n : Nat} {m : Option Nat} (h : countOf e = .ok n) (hc : CountOf (some e) m) : m = some n := by
   unfold countOf at h
@@ -337,6 +345,36 @@ theorem countOf_ok {e : Expr} {n : Nat} {m : Option Nat} (h : countOf e = .ok n)
     · cases h; exact hc.2
     · simp at h
   · simp at h
+
+/-- The numbers of LIMIT and OFFSET as the meaning reads them are those of the range. -/
+theorem spanOf_ok {c d : Option Expr} {s : Core.Span} {n m : Option Nat} (h : spanOf c d = .ok s) (hc : CountOf c n) (hd : CountOf d m) :
+    n = some s.count ∧ m.getD 0 = s.skip := by
+  simp only [spanOf, bind_ok, orRefuse_ok] at h
+  obtain ⟨k, ⟨e, rfl, h1⟩, h⟩ := h
+  cases countOf_ok h1 hc
+  cases d with
+  | none => cases h; cases hd; exact ⟨rfl, rfl⟩
+  | some d =>
+    obtain ⟨j, h2, h⟩ := bind_ok.1 h
+    cases h; cases countOf_ok h2 hd; exact ⟨rfl, rfl⟩
+
+theorem countOf_run {c : Expr} {n : Nat} (h : countOf c = .ok n) : CountOf (some c) (some n) := by
+  unfold countOf at h
+  split at h
+  · split at h
+    · cases h; exact ⟨‹_›, rfl⟩
+    · simp at h
+  · simp at h
+
+theorem spanOf_run {c d : Option Expr} {s : Core.Span} (h : spanOf c d = .ok s) :
+    CountOf c (some s.count) ∧ ∃ m, CountOf d m ∧ m.getD 0 = s.skip := by
+  simp only [spanOf, bind_ok, orRefuse_ok] at h
+  obtain ⟨k, ⟨e, rfl, h1⟩, h⟩ := h
+  cases d with
+  | none => cases h; exact ⟨countOf_run h1, none, rfl, rfl⟩
+  | some d =>
+    obtain ⟨j, h2, h⟩ := bind_ok.1 h
+    cases h; exact ⟨countOf_run h1, _, countOf_run h2, rfl⟩
 
 /-! ## Unions -/
 

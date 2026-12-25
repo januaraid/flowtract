@@ -313,6 +313,15 @@ def countOf : Expr → V Nat
   | .lit _ (.int k) _ _ => if 0 ≤ k then .ok k.toNat else refuse (.value "ResolvedLimitOffsetScan" "limit" "a negative number" "a constant")
   | _ => refuse (.value "ResolvedLimitOffsetScan" "limit" "an expression" "a constant")
 
+/-- The rows LIMIT and OFFSET take.
+
+意味: `LIMIT` と `OFFSET` の数から、取り出す行の範囲。`OFFSET` が無ければ先頭から。 -/
+def spanOf (limit offset : Option Expr) : V Core.Span := do
+  let n ← orRefuse (.field "ResolvedLimitOffsetScan" "limit") limit >>= countOf
+  match offset with
+  | none => .ok { count := n }
+  | some e => do .ok { skip := ← countOf e, count := n }
+
 /-- Whether the call leaves out NULLs. RESPECT NULLS is what ARRAY_AGG does without it. -/
 def ignoreOf (f : Fn) (nulls : String) : V Bool :=
   if defaultNulls nulls ∨ (nulls = "RESPECT_NULLS" ∧ f.name = "GoogleSQL:array_agg") then .ok false
@@ -687,8 +696,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let _ ← orderExprs o (slots q.cols) is
     checked D o (← pick (slots q.cols) h.cols q.rel)
   | .limit h i c off => do
-    if off.isSome then refuse (.field "ResolvedLimitOffsetScan" "offset")
-    let n ← orRefuse (.field "ResolvedLimitOffsetScan" "limit") c >>= countOf
+    let n ← spanOf c off
     match i with
     | .orderBy h' i' is => do
       let q ← i'.conv D W o

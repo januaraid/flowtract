@@ -64,7 +64,7 @@ def Rel.Runs : Rel → Row → Table → Prop
   | .distinct q, o, t => ∃ u, q.Runs o u ∧ u.eraseDups.Perm t
   | .limit order n q, o, t => ∃ u, q.Runs o u ∧ OkOn w o (order.map (·.1)) u ∧ ∃ p : Table, p.Perm u ∧
       p.Pairwise (fun a b => keysLe (order.map (·.2)) (rowOf (exprsOf w.env o.full (order.map (·.1))) a)
-        (rowOf (exprsOf w.env o.full (order.map (·.1))) b) = true) ∧ (p.take n).Perm t
+        (rowOf (exprsOf w.env o.full (order.map (·.1))) b) = true) ∧ (n.cut p).Perm t
   | .apply k _ sub q, o, t => ∃ u, q.Runs o u ∧ ∃ out : List Row,
       Each (fun r r' => ∃ s, sub.Runs r s ∧ (Den.subVal k ⟨s, true, [], [], []⟩).ok = true ∧
         r' = r ++ [(Den.subVal k ⟨s, true, [], [], []⟩).val]) u out ∧ out.Perm t
