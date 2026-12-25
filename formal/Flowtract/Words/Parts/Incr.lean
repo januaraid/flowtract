@@ -56,6 +56,10 @@ reading_names Flowtract.Translate.step_statements : "sha" => "SHA-256の計算",
 
 /-! ## The moment of the run -/
 
+reading_noun incrMomentAssumptionText : "実行の時点を名指しする前提に添える文" := Translate.momentAssumptionText
+reading_noun incrMomentStatementText : "実行の時点を名指しする要件の文に添える文" := Translate.momentStatementText
+reading_phrase incrNamesMoment (i : Verify.Input) (n : String) : "{i}で、名前が{n}の要件の文か前提の条件が、実行の時点を名指しするかどうか" := Verify.namesMoment i n
+
 reading_phrase clockInService (c : Clock) : "{c}は、UTC で 2000-01-01 以後、2100-01-01 より前である" := c.InService
 reading_noun clockSample : "2000-01-01 00:00:00（UTC）" := Clock.sample
 reading_noun clockServiceStart : "2000-01-01 00:00:00 UTC のマイクロ秒での値" := Core.serviceStart

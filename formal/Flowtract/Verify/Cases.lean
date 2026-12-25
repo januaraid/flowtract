@@ -68,6 +68,9 @@ def Program.at (P : Program) (p : Case) : Model where
   clocks := P.clocks
   order := P.order
 
+/-- 意味: 要件の文と前提が名指しする時点。どの場合にも、対象を作る文を始める時点である。 -/
+@[reducible] def Program.moment (P : Program) (E : RunWorld) : RunMoment := ⟨E.day (P.nodes.final P.target)⟩
+
 /-- 意味: 入力のデータベースで、実行の前の状態を持つテーブルの有無が、場合 `p` のとおりであること。 -/
 def Program.Matches (P : Program) (p : Case) (db : Database) : Prop := ∀ t ∈ P.states, (p t.table).present = (db t.table).isSome
 
@@ -188,7 +191,7 @@ which every table with a state is there (`Program.satGoal`). -/
 theorem Program.established (ht : P.WellTyped all)
     (hr : P.runGoal all bs) (hsub : ∀ a ∈ as, a ∈ bs) (hp : P.postGoal all rd as) (p : Case) :
     Closure.WellTyped ((P.at p).decls all) (P.at p).nodes ∧
-      Closure.Goal ((P.at p).decls all) (P.at p).required (P.at p).nodes (P.at p).target (assumeOf (P.at p) bs) (postOf rd) :=
+      Closure.Goal ((P.at p).decls all) (P.at p).required (P.at p).nodes (P.at p).target (assumeOf (P.at p) bs) (postOf rd (P.at p).target) :=
   ⟨ht.at p, goals_iff.1 ⟨hr p, Verify.postGoal_mono hsub (hp p)⟩⟩
 
 /-- 題名: 実行の時点についての前提が付かないパイプラインでは、どの場合の実行の結果もエラーも、実行の時点によらない
@@ -278,7 +281,7 @@ def stateSatisfies (n : String) (inv : Table → Prop) : AssumptionDef where
   tables := [n]
   pred db := ∀ t, db n = some t → inv t
 
-theorem stateSatisfies_holds {n : String} {inv : Table → Prop} {db : Database} :
+theorem stateSatisfies_holds [RunMoment] {n : String} {inv : Table → Prop} {db : Database} :
     (stateSatisfies n inv).holds db ↔ ∀ t, db n = some t → inv t := by
   simp only [stateSatisfies, AssumptionDef.holds, List.mem_singleton,
     forall_eq, restrictTo, ↓reduceIte]
@@ -296,10 +299,11 @@ goal under the assumption that the content before the run, if there is any, has 
 * `hg` — 実行の前の内容が `inv` を満たすなら、実行の後の内容も満たす、という証明目標の証明。テーブルが無い場合を含む
 * `start` — 最初の実行の前にある内容についての条件。例: 何も無いなら、常に偽 -/
 theorem Program.after_every_run {n : String} {inv start : Table → Prop} (hs : ∀ t, start t → inv t)
-    (hg : P.postGoal all rd (stateSatisfies n inv :: as)) (hi : ∀ db t, rd.post db t → inv t) :
+    (hg : P.postGoal all rd (stateSatisfies n inv :: as)) (hi : ∀ [RunMoment] db t, rd.post db t → inv t) :
     ∀ {t}, P.Reached all as n start t → inv t := by
   have step : ∀ {db t}, (∀ s, db n = some s → inv s) → P.Leaves all as db t → inv t := by
     rintro db _ hn ⟨p, E, st, -, hr, hok, rfl⟩
+    letI : RunMoment := P.moment E
     refine hi db _ (hg p E db st ⟨hr.world, ⟨hr.input.1, fun a ha => ?_⟩, hr.absent, hr.sizes, hr.clock⟩ hok)
     rcases List.mem_cons.1 ha with rfl | ha
     · exact stateSatisfies_holds.2 hn

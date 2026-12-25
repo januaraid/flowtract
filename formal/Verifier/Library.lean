@@ -97,7 +97,7 @@ def goalLemmas : List Name :=
     -- a pipeline with cases
     ``Program.postGoal_parts, ``Program.runGoal_parts, ``stateSatisfies_holds, ``Program.after_every_run, ``Program.after_every_run_parts,
     -- the premises can hold together
-    ``satShown_of_input, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
+    ``satShown_of_input, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- contracts
     ``GoogleSql.Core.Contract.realizable_of_fails, ``GoogleSql.Core.Contract.realizable_of_row, ``GoogleSql.Core.Contract.realizable_of_output,
     ``Rel.rowwise_once, ``Rel.rowwise_once_map,

@@ -999,8 +999,8 @@ theorem refuted_semantics (E : Elab) (c : Checkers) (hc : CheckersSound E c) {r 
     ∃ rd w sem, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
       versionSem E w r.impl.version r.spec.target = some sem ∧
       match p.kind with
-      | .post => ¬ PartialCorrect sem ⟨asDenote E (r.spec.statedFor p) w, rd.post, false⟩
-      | .success => ¬ TotalSuccess sem ⟨asDenote E (r.spec.statedFor p) w, rd.post, true⟩ := by
+      | .post => ¬ PartialCorrect sem ⟨asDenote E (r.spec.statedFor p) w, @rd.post (E.moment w), false⟩
+      | .success => ¬ TotalSuccess sem ⟨asDenote E (r.spec.statedFor p) w, @rd.post (E.moment w), true⟩ := by
   obtain ⟨_, hsup, rd, hrd, htg, _⟩ := (propositionPrecheck_none_iff c r p).1 hpre
   obtain ⟨ns, hns, -⟩ := (closureStatus_supported_iff c r.impl.version).1 hsup
   obtain ⟨d, _, hw⟩ := observeWith_refuted h
@@ -2398,6 +2398,7 @@ theorem goal_covers_every_prestate (E : Elab) (s : SpecIdentity) (v : VersionIde
     Goal.denote E (genGoal s v p (s.statedFor p)) ↔
       ∃ rd, E.lib.req p.statement = some rd ∧ rd.target = s.target ∧ ∀ w, ∃ sem,
         versionSem E w v s.target = some sem ∧
+        letI := E.moment w
         ∀ (db : Database) (pre : PreState) (t : Table),
           asDenote E (s.statedFor p) w (withPre db s.target pre) →
           sem (withPre db s.target pre) (.success t) → rd.post (withPre db s.target pre) t := by

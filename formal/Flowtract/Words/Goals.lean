@@ -114,13 +114,14 @@ reading_phrase vvModelRun (m : Verify.Model) (E : RunWorld) (db : Database) (st 
 reading_phrase vvRuns (m : Verify.Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (E : RunWorld) (db : Database) (st : Nat → Step) :
     "世界{E}、入力{db}、選択{st}による{m}の実行は、契約{all}と前提{as}のもとで証明の対象になる"
   note "外部の処理が契約に従い、入力が宣言に合って前提をすべて満たし、数えた行数などが INT64 に収まり、現在の日付や時刻を使う文が 2000 年から 2099 年まで（UTC）に始まる実行。" := Verify.Runs m all as E db st
-reading_phrase vvAdmissible (m : Verify.Model) (as : List AssumptionDef) (db : Database) : "{db}は、{m}の入力テーブルの宣言に合い、前提{as}をすべて満たす" := Verify.Admissible m as db
+reading_phrase vvAdmissible (c : RunMoment) (m : Verify.Model) (as : List AssumptionDef) (db : Database) : "{db}は、{m}の入力テーブルの宣言に合い、{c}を実行の時点として、前提{as}をすべて満たす" := @Verify.Admissible c m as db
 reading_phrase vvInputsConform (m : Verify.Model) (db : Database) : "{db}は、{m}のどの入力テーブルの宣言にも合う" := Verify.inputsConform m db
 reading_phrase vvSatShown (m : Verify.Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (k : Verify.WitnessRows) :
     "契約{all}と前提{as}は{m}で同時に満たせて、入力テーブルの行については{k}" := Verify.satShown m all as k
 reading_phrase vvAssumeOf (m : Verify.Model) (as : List AssumptionDef) : "入力が{m}の宣言に合い、前提{as}をすべて満たすという条件"
   note "現在の日付や時刻を使う文があれば、それが 2000 年から 2099 年まで（UTC）に始まることも含む。" := Verify.assumeOf m as
-reading_phrase vvPostOf (rd : ReqDef) : "対象が{rd}の条件を満たすという条件" := Verify.postOf rd
+reading_phrase vvPostOf (rd : ReqDef) (n : String) : "ノード{n}の文を始める時点を実行の時点として、対象が{rd}の条件を満たすという条件" := Verify.postOf rd n
+reading_phrase vvMoment (m : Verify.Model) (E : RunWorld) : "世界{E}で{m}の対象を作る文を始める時点" note "ビューなら、それを読む文を始める時点。" := m.moment E
 reading_noun vvWitnessRows : "両立の証明が、入力テーブルの行について述べていること" := Verify.WitnessRows
 
 end Flowtract.Words
