@@ -61,7 +61,7 @@ def sig : OtherFn → List SqlType → Option SqlType
   | .ipv4FromInt, [.int64] => some .bytes
   | .ipv4ToInt, [.bytes] => some .int64
   | .raised i, [.int64] => some (raisedType i)
-  | .groupKey, [t] => if t.keyed = true then some .string else none
+  | .groupKey, [t] => if t.canGroup = true then some .string else none
   | _, _ => none
 
 /-- 意味: 関数の値。住所の長さが 4 バイトでも 16 バイトでもないとき、残すビットの数が 0 から全体の長さまでに無いときは、エラー。 -/
@@ -107,7 +107,7 @@ def forms : OtherFn → List (List SqlType)
   | .ipTrunc => [[.bytes, .int64]]
   | .ipv4FromInt | .raised _ => [[.int64]]
   | .ipv4ToInt => [[.bytes]]
-  | .groupKey => (listedTypes.filter (·.keyed)).map fun t => [t]
+  | .groupKey => (listedTypes.filter (·.canGroup)).map fun t => [t]
 
 theorem alike_some {t : SqlType} {a b : Value} (ht : t.comparable = true) (ha : a.HasType t) (hb : b.HasType t) : ∃ r, alike a b = some r := by
   rcases ha.cases with rfl | ⟨x, rfl, hx⟩ <;> rcases hb.cases with rfl | ⟨y, rfl, hy⟩

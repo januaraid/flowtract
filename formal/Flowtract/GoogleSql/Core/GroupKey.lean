@@ -44,14 +44,14 @@ theorem Value.standard_isSome (v : Value) : v.standard.isSome = v.isSome := by
 mutual
 /-- 意味: 値を `GROUP BY` と `SELECT DISTINCT` でまとめられる型。JSON と GEOGRAPHY のほかのすべてで、配列は要素の型、STRUCT はすべての欄の型が
 そうであるときに限る（data-types の "Groupable data types"）。 -/
-def SqlType.keyed : SqlType → Bool
+def SqlType.canGroup : SqlType → Bool
   | .json | .geography => false
-  | .array t => t.keyed
-  | .struct fs => SqlType.keyedAll fs
+  | .array t => t.canGroup
+  | .struct fs => SqlType.canGroupAll fs
   | _ => true
-def SqlType.keyedAll : List (String × SqlType) → Bool
+def SqlType.canGroupAll : List (String × SqlType) → Bool
   | [] => true
-  | (_, t) :: fs => t.keyed && SqlType.keyedAll fs
+  | (_, t) :: fs => t.canGroup && SqlType.canGroupAll fs
 end
 
 mutual

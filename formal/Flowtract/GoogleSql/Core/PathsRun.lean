@@ -51,7 +51,7 @@ theorem typed_update : ∀ {es : Stages} {D : Decls} {vs : Views} {n : String} {
       exact ⟨D, vs, h.1.1.1, h.1.1.2, fun s hs => by simpa [hs] using h.1.2⟩
     · cases x <;> simp only [typed, Bool.and_eq_true] at h <;> exact typed_update h.2 hr
 
-/-- 題名: 型の付いたパイプラインでは、作成・更新・全件更新のどの処理も、最後の文で、そのテーブルを同じ列の型の並びで作る
+/-- 題名: 型の付いたパイプラインでは、作成・更新・全件更新のどの処理も、文の 1 つで、そのテーブルを同じ列の型の並びで作る
 
 変数:
 * `es` — パイプラインのノード
@@ -59,7 +59,7 @@ theorem typed_update : ∀ {es : Stages} {D : Decls} {vs : Views} {n : String} {
 * `u` — その処理
 * `b` — 場合。例: テーブルがあり、全件更新は求められていない -/
 theorem same_columns {D : Decls} {es : Stages} (h : WellTyped D es) {n : String} {u : Update} (hm : (n, u) ∈ es.states) (b : Branch) :
-    ((u.segment b).getLast?.map fun x => (x.1, x.2.2)) = some (after n, u.cols) := by
+    (after n, u.cols) ∈ (u.segment b).map fun x => (x.1, x.2.2) := by
   obtain ⟨D', vs', h1, h2, h3⟩ := typed_update h.types (mem_states.1 hm)
   simp only [Segment.ok, Bool.and_eq_true, decide_eq_true_eq] at h1 h2 h3
   rcases u.segment_cases b with e | ⟨-, e⟩ | ⟨s, hs, e⟩ <;> rw [e]
@@ -121,11 +121,11 @@ theorem Stages.keeps_schema {D : Decls} {es : Stages} (h : WellTyped D es) {n : 
     (p : String → Branch) {E : RunWorld} (hE : E.Conforms D.contracts) {db : Database} (hf : (es.stateDecls p D).Fits db) (st : Nat → Step)
     (ok : (Closure.runNodes E [] (es.closure p) st db).ok = true) :
     ∃ t, (Closure.runNodes E [] (es.closure p) st db).db (after n) = some t ∧ ∀ r ∈ t, r.Stored u.cols := by
-  obtain ⟨x, hx, he⟩ := Option.map_eq_some_iff.1 (same_columns h hm (p n))
+  obtain ⟨x, hx, he⟩ := List.mem_map.1 (same_columns h hm (p n))
   simp only [Prod.mk.injEq] at he
   have hc := h.closure p
   refine Closure.runNodes_fits (D := es.stateDecls p D) _ st db hE hf hc.types hc.names ok (after n) x.2.1 u.cols ?_
-  refine List.mem_flatMap.2 ⟨_, mem_states.1 hm, List.mem_map.2 ⟨x, List.mem_of_getLast? hx, ?_⟩⟩
+  refine List.mem_flatMap.2 ⟨_, mem_states.1 hm, List.mem_map.2 ⟨x, hx, ?_⟩⟩
   rw [he.1, he.2]
 
 end Flowtract.GoogleSql.Core

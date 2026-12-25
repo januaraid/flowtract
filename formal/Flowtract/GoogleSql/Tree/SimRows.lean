@@ -23,16 +23,17 @@ abbrev Traced := Asn × List Pick
 def Permitted (M : Meaning) (x : Ctx) (o : Asn) (cur : Slots) (as : List Expr) (z : Traced) : Prop :=
   ∀ ρ, Reads cur z.1 ρ → Each (Picked M x o cur ρ) as z.2
 
-theorem steps_tail {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {q : Rel} (L : LSim M x o w db node ρo cur as es hs)
+/-- The rows with what is computed on them, in the order of the rows. -/
+theorem steps_kept {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {q : Rel} (L : LSim M x o w db node ρo cur as es hs)
     {n : Nat} (hcn : n = cur.length) {t : Table} (hq : q.Doc w db node ρo t) (hc : (hoist hs n q).DocClean w db node ρo) {zs : List Traced}
     (hp : ∀ z ∈ zs, Permitted M x o cur as z) (hr : Rows cur (zs.map (·.1)) t) :
-    ∃ t', (hoist hs n q).Doc w db node ρo t' ∧
+    ∃ t', (hoist hs n q).Doc w db node ρo t' ∧ Each (fun ρ ρ' => ∃ ext, ρ' = ρ ++ ext) t t' ∧
       Each (fun (z : Traced) ρ => Reads (cur ++ hs.map fun _ => none) z.1 ρ ∧ ∀ tail, Each (Got w ρo (ρ ++ tail)) es z.2) zs t' := by
   have hn : ∀ ρ ∈ t, ρ.length = n := fun ρ hρ => hcn ▸ (by obtain ⟨_, _, h⟩ := Each.of_mem hr _ hρ; exact h.1)
   have hcl := (hoist_clean hs n q hc).2 t hq hn
   suffices ∃ t', Each (Hoists w db node ρo hs) t t' ∧
       Each (fun (z : Traced) ρ => Reads (cur ++ hs.map fun _ => none) z.1 ρ ∧ ∀ tail, Each (Got w ρo (ρ ++ tail)) es z.2) zs t' by
-    obtain ⟨t', h1, h2⟩ := this; exact ⟨t', hoist_doc hs n q hq hn h1, h2⟩
+    obtain ⟨t', h1, h2⟩ := this; exact ⟨t', hoist_doc hs n q hq hn h1, Each.mono (fun _ _ h => let ⟨e, h, _⟩ := Hoists.ext h; ⟨e, h⟩) h1, h2⟩
   clear hq hc hn
   induction zs generalizing t with
   | nil => cases t with | nil => exact ⟨[], trivial, trivial⟩ | cons => exact hr.elim
@@ -43,6 +44,14 @@ theorem steps_tail {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {q :
       obtain ⟨ρ', h3, h4⟩ := L ρ (hcl ρ (.head _)) hr.1.1 _ (hp z (.head _) ρ hr.1)
       obtain ⟨e, rfl, he⟩ := h3.ext
       exact ⟨_ :: t', ⟨h3, h1⟩, ⟨hr.1.nones he, h4⟩, h2⟩
+
+theorem steps_tail {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {q : Rel} (L : LSim M x o w db node ρo cur as es hs)
+    {n : Nat} (hcn : n = cur.length) {t : Table} (hq : q.Doc w db node ρo t) (hc : (hoist hs n q).DocClean w db node ρo) {zs : List Traced}
+    (hp : ∀ z ∈ zs, Permitted M x o cur as z) (hr : Rows cur (zs.map (·.1)) t) :
+    ∃ t', (hoist hs n q).Doc w db node ρo t' ∧
+      Each (fun (z : Traced) ρ => Reads (cur ++ hs.map fun _ => none) z.1 ρ ∧ ∀ tail, Each (Got w ρo (ρ ++ tail)) es z.2) zs t' :=
+  let ⟨t', h1, _, h2⟩ := steps_kept L hcn hq hc hp hr
+  ⟨t', h1, h2⟩
 
 theorem steps {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {q : Rel} (L : LSim M x o w db node ρo cur as es hs)
     {n : Nat} (hcn : n = cur.length) {t : Table} (hq : q.Doc w db node ρo t) (hc : (hoist hs n q).DocClean w db node ρo) {zs : List Traced}

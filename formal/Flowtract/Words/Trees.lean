@@ -92,6 +92,8 @@ reading_phrase treeScanAggregate (h : Tree.Head) (s : Tree.Scan) (ks : List (Tre
 reading_phrase treeScanGrouping (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg))
     (gs : List Tree.GroupingSet) (cs : List (Tree.Col × Tree.Col)) (b : Tree.Scan) :
     "{h}を渡す、{s}の行のキー{ks}のグループ化の集合{gs}ごとの集計{as}（GROUPING の列：{cs}、同じ表を集合ごとの集計の和で書いた走査：{b}）" := Tree.Scan.grouping h s ks as gs cs b
+reading_phrase treeScanKeyed (h : Tree.Head) (s b : Tree.Scan) :
+    "{h}を渡す、{s}（同じ表を、組を表す文字列をキーにして書いた走査：{b}）" := Tree.Scan.keyed h s b
 reading_noun treeGroupingSetWord : "グループ化の集合の指定" note "GROUPING SETS・ROLLUP・CUBE の 1 項目。" := Tree.GroupingSet
 reading_noun treeHeadWord : "走査が渡す列" note "列の一覧と、行の順序に意味があるかどうか、テーブルの書き方に由来するかどうか。" := Tree.Head
 reading_phrase treeHeadAll (h : Tree.Head) : "{h}の列の全体" := h.all
@@ -230,7 +232,11 @@ reading_phrase winSumRows : "先頭の行から現在の行までの合計（SUM
 reading_phrase winExt (f : Callee) (c : Row) : "定数{c}を渡す外部のウィンドウ関数{f}" := WinFn.ext f c
 reading_phrase typeGroupable (t : SqlType) : "{t}がまとめのキーにできる型かどうか" := t.groupable
 reading_phrase valueIsNaN (v : Value) : "{v}が NaN かどうか" := v.isNaN
-reading_phrase valueStandard (v : Value) : "{v}と等しい値を代表する値" note "NaN どうし、0 と -0、長さの等しい INTERVAL どうしは、同じ代表を持つ。" := v.standard
+reading_phrase typeKeyed (t : SqlType) : "{t}の値を、値そのもので組に分けられるかどうか" := t.keyed
+reading_phrase typeCanGroup (t : SqlType) : "{t}の値を GROUP BY と SELECT DISTINCT でまとめられるかどうか" note "JSON と GEOGRAPHY、それらを含む配列と STRUCT のほかの、すべての型。" := t.canGroup
+reading_phrase valueGroupText (v : Value) : "{v}の入る組を表す文字列" note "GROUP BY で同じ組に入る値どうしだけが、同じ文字列を持つ。" := v.groupText
+reading_phrase datumSameGroup (a b : Value) : "{a}と{b}が GROUP BY で同じ組に入るかどうか" := Datum.sameGroupOpt a b
+reading_phrase valueStandard (v : Value) : "{v}と等しい値を代表する値" note "NaN どうし、0 と -0、長さの等しい INTERVAL どうしは、同じ代表を持つ。配列は要素ごと、STRUCT は欄ごと。" := v.standard
 reading_phrase rowStandard (r : Row) : "行{r}の各列を、等しい値を代表する値にした行" := Row.standard r
 reading_phrase rowsDistinct (rs : List Row) : "行{rs}から、等しい行を 1 つずつにした並び" := distinctRows rs
 reading_phrase treeNullsRead (f : Tree.Fn) (n : String) (l : Option Tree.Expr) : "書き方{n}と上限{l}のある{f}の呼び出しでの、NULL の扱い" := Tree.nullsRead f n l

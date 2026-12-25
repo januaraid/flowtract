@@ -84,7 +84,7 @@ def calledOp (name : String) (parts : List Int) (safe : Bool) (t : Option SqlTyp
   ((opOf name parts).bind (·.withSafe safe)).bind (·.at t n)
 
 /-- 意味: `a = b` の値。比べる型でない組はエラー。 -/
-def eqValue (a b : Value) : Except Err Value := Core.cmp Core.eqD [a, b]
+def eqValue (a b : Value) : Except Err Value := Core.equal [a, b]
 
 /-- TRUE if one is TRUE, else NULL if one is NULL, else FALSE. -/
 def anyTrue (vs : List Value) : Value :=

@@ -5,7 +5,7 @@ import Flowtract.GoogleSql.Core.Agg.Basic
 # Flowtract.GoogleSql.Tree.Keys — groups of equal values that are not the same
 
 GROUP BY, SELECT DISTINCT, UNION DISTINCT and PARTITION BY put equal values into one group. Of FLOAT64 (`0` and `-0`, NaN and NaN) and INTERVAL
-(1 month and 30 days) equal values may be different ones, and so may arrays and STRUCT values ("Groupable data types", data-types). The scans
+(1 month and 30 days) equal values may be different ones, and so may arrays and STRUCT values that hold them ("Groupable data types", data-types). The scans
 of the tree group by the value itself. For such a column the reader writes the same table with a key of another kind: the text all the values of
 a group share (`Core.Value.groupText`, `Core.groupText_sameGroup`).
 
@@ -20,9 +20,9 @@ namespace Flowtract.GoogleSql.Tree
 /-- A function of the analyzer, for the parts the reader adds. -/
 def addedFn (n : String) : Fn := ⟨n, ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩
 
-/-- 意味: 列の型が、`GROUP BY` で同じ組に入る値が 1 つとは限らない型であること。FLOAT64、INTERVAL、配列、STRUCT。まとめられない型では、偽。 -/
+/-- 意味: 列の型が、`GROUP BY` で同じ組に入る値が 1 つとは限らない型であること。FLOAT64、INTERVAL と、それらを含む配列と STRUCT。まとめられない型では、偽。 -/
 def Col.inexact (c : Col) : Bool := match c.type.sql? with
-  | some t => t.keyed && !t.groupable
+  | some t => t.canGroup && !t.keyed
   | none => false
 
 /-- The column with the text of the group. -/

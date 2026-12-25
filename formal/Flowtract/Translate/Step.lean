@@ -344,13 +344,14 @@ def startNames (moved deps : List String) : GoogleSql.Tree.Names :=
   { cur := changed.map fun d => (d, GoogleSql.Core.after d), used := changed.map GoogleSql.Core.after }
 
 /-- 意味: 読み終えたスクリプトのノード。`parts` は、実行の種類ごとの、文から見える宣言と文の並びで、最初のものが作成。列は、作成の
-最後の文の列である。 -/
+文のうち、ノードのテーブルを作るものの列である。 -/
 def scripted (sha : ByteArray → String) (moved : List String) (tables : List Schema.Table) (x : Mentioned) (source : GoogleSql.Tree.Stage)
     (parts : List (GoogleSql.Tree.Decls × List GoogleSql.Tree.Node)) (ex : List Exchange) : M Looked := do
   let conv ← parts.mapM fun part => convertedAll x.node.name part.1 part.2
-  match conv.head?.bind (·.getLast?) with
-  | none => stopFailed ("node " ++ x.node.name ++ ": a script without a statement")
-  | some (cols, _) =>
+  let out := if source.isUpdate then GoogleSql.Core.after x.node.name else x.node.name
+  match ((parts.flatMap (·.2)).zip conv.flatten).find? (·.1.name == out) with
+  | none => stopFailed ("node " ++ x.node.name ++ ": a script without a statement that makes the table")
+  | some (_, cols, _) =>
     let plans := conv.flatten.map (·.2)
     let read := plans.flatMap (·.tables)
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d)
