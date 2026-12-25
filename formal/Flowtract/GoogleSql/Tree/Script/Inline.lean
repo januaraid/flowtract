@@ -21,7 +21,8 @@ A call stays as it is, and is then refused as an unknown function, if it is writ
 scans carry lists of column numbers of their own.
 
 The documents do not say in which order arguments and body are evaluated, or how often an argument is; the form above permits
-an error of an argument that the body does not need.
+an error of an argument that the body does not need. That an argument has one value in the whole body, also where it is `RAND()`, is trusted and
+stated in the trust statements (`Translate.trustStatements`).
 
 This file also has the functions that replace parts of an answer; `Script.Read` uses them for variables.
 -/

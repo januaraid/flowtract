@@ -185,8 +185,9 @@ theorem chosen_mark (k : Nat) (rows : List (List Value)) : chosenRows (some "MAX
   simp only [Function.comp, ↓reduceIte, show ("MAX" = "WHERE") = False by simp, e]
 
 theorem readOf_mark {choose choose' : List (List Value) → List (List Value)} {f : Fn} {k : Nat} {d : Bool} {n : String} {is : List OrderItem} {l : Option Expr} {w : Nat}
-    (hw : w - is.length - 1 = k) (hch : ∀ rows, choose (rows.map (markAt k)) = (choose' rows).map (markAt k)) {rows used : List (List Value)} :
-    ReadOf choose f w d n (some "MAX") is l (rows.map (markAt k)) used ↔ ReadOf choose' f w d n (some "WHERE") is l rows used := by
+    (hw : w - is.length - 1 = k) (hch : ∀ rows, choose (rows.map (markAt k)) = (choose' rows).map (markAt k)) {From From' : List (List Value) → Prop}
+    (hF : ∀ rows', From rows' ↔ ∃ g, From' g ∧ rows' = g.map (markAt k)) {used : List (List Value)} :
+    ReadOf choose From f w d n (some "MAX") is l used ↔ ReadOf choose' From' f w d n (some "WHERE") is l used := by
   have hd : ∀ r : List Value, (markAt k r).drop (k + 1) = r.drop (k + 1) := fun r => by
     refine List.ext_getElem? fun i => ?_
     simp only [markAt, List.getElem?_drop, List.getElem?_modify]
@@ -205,17 +206,36 @@ theorem readOf_mark {choose choose' : List (List Value) → List (List Value)} {
   simp only [Option.toList_some, List.length_singleton, hw]
   constructor
   · rintro ⟨rows', m, h1, h2, -, h4, h5, h6⟩
-    obtain ⟨g, h7, rfl⟩ := perm_map h4
+    obtain ⟨g, h7, rfl⟩ := (hF _).1 h4
     refine ⟨g, m, h1, h2, by simp, h7, ?_, by rw [← hc]; exact h6⟩
     exact (List.pairwise_map.1 h5).imp fun {a b} h => by simpa only [hd] using h
   · rintro ⟨g, m, h1, h2, -, h4, h5, h6⟩
-    refine ⟨g.map (markAt k), m, h1, h2, by simp, h4.map _, List.pairwise_map.2 (h5.imp fun {a b} h => by simpa only [hd] using h), by rw [hc]; exact h6⟩
+    refine ⟨g.map (markAt k), m, h1, h2, by simp, (hF _).2 ⟨g, h4, rfl⟩, List.pairwise_map.2 (h5.imp fun {a b} h => by simpa only [hd] using h), by rw [hc]; exact h6⟩
+
+/-- The mark is not among the arguments, so the same rows can be left out before. -/
+theorem readFrom_mark {f : Fn} {k : Nat} {rows rows' : List (List Value)} :
+    ReadFrom f (some "MAX") k (rows.map (markAt k)) rows' ↔ ∃ g, ReadFrom f (some "WHERE") k rows g ∧ rows' = g.map (markAt k) := by
+  have ht : ∀ r : List Value, (markAt k r).take k = r.take k := fun r => by
+    refine List.ext_getElem? fun i => ?_
+    simp only [markAt, List.getElem?_take, List.getElem?_modify]
+    split
+    · have : k ≠ i := by omega
+      simp [this]
+    · rfl
+  have hm : (rows.map (markAt k)).filter (fun r => ((r.take k).headD none).isSome) = (rows.filter fun r => ((r.take k).headD none).isSome).map (markAt k) := by
+    rw [List.filter_map]; simp only [Function.comp_def, ht]
+  constructor
+  · rintro (h4 | ⟨ha, hb, h4⟩)
+    · obtain ⟨g, h7, rfl⟩ := perm_map h4; exact ⟨g, .inl h7, rfl⟩
+    · rw [hm] at h4; obtain ⟨g, h7, rfl⟩ := perm_map h4; exact ⟨g, .inr ⟨ha, rfl, h7⟩, rfl⟩
+  · rintro ⟨g, h, rfl⟩
+    exact h.imp (·.map _) fun h => ⟨h.1, rfl, by rw [hm]; exact h.2.2.map _⟩
 
 theorem readRows_mark {f : Fn} {k : Nat} {d : Bool} {n : String} {is : List OrderItem} {l : Option Expr} {w : Nat} (hw : w - is.length - 1 = k) {rows used : List (List Value)} :
     ReadRows f w d n (some "MAX") is l (rows.map (markAt k)) used ↔ ReadRows f w d n (some "WHERE") is l rows used := by
   unfold ReadRows
   simp only [Option.toList_some, List.length_singleton, hw]
-  exact readOf_mark hw (chosen_mark k)
+  exact readOf_mark hw (chosen_mark k) fun _ => readFrom_mark
 
 /-- The rows with the mark TRUE are the rows where the condition is TRUE; there is no other mark besides NULL. -/
 theorem rowsWith_mark (k : Nat) (rows : List (List Value)) :
@@ -241,9 +261,11 @@ theorem called_mark {M : Meaning} {f : Fn} {t : Ty} {k : Nat} {d : Bool} {n : St
     {rows : List (List Value)} {res : Except Err Value} :
     Called M f t w d n (some "MAX") is l (rows.map (markAt k)) res ↔ Called M f t w d n (some "WHERE") is l rows res := by
   constructor
-  · rintro (⟨used, h1, h2⟩ | ⟨used, e, rfl, ⟨-, r, hr, x, h1, -, h2⟩, h3⟩)
+  · rintro (⟨used, h1, h2⟩ | ⟨used, e, rfl, ⟨-, x, -, h2⟩, h3⟩)
     · exact .inl ⟨used, (readRows_mark hw).1 h1, h2⟩
-    · simp only [Option.toList_some, List.length_singleton, hw] at h1 h2
+    · simp only [Option.toList_some, List.length_singleton, hw] at h2
+      obtain ⟨_, _, _, _, _, ⟨h4, r, hr, h1⟩, _⟩ := id h2
+      obtain ⟨g, -, rfl⟩ := readFrom_mark.1 h4
       obtain ⟨r', -, rfl⟩ := List.mem_map.1 hr
       have hx : x = .bool true := by
         obtain ⟨u, -, h⟩ := Option.map_eq_some_iff.1 (show r'[k]?.map markOf = some (some x) by simpa [markAt] using h1)
@@ -252,7 +274,7 @@ theorem called_mark {M : Meaning} {f : Fn} {t : Ty} {k : Nat} {d : Bool} {n : St
       refine .inl ⟨used, ?_, h3⟩
       unfold ReadRows
       simp only [Option.toList_some, List.length_singleton, hw]
-      exact (readOf_mark hw (rowsWith_mark k)).1 h2
+      exact (readOf_mark hw (rowsWith_mark k) fun _ => readFrom_mark).1 (h2.imp And.left)
   · rintro (⟨used, h1, h2⟩ | ⟨_, _, _, ⟨h, _⟩, _⟩)
     · exact .inl ⟨used, (readRows_mark hw).2 h1, h2⟩
     · simp at h

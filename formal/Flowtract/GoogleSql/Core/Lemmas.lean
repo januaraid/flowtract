@@ -493,6 +493,11 @@ theorem SumFits.below {vs us : List Value} (h : Below vs us) (hu : SumFits us) :
 theorem SumFits.safe {D : Decls} {rows : List Row} (h : SumFits (firstCol rows)) : AggFn.sum.Safe D rows := by
   simp only [AggFn.Safe, (sums_nonNull _).1, (sums_nonNull _).2.1]; exact h
 
+/-- 題名: INT64 の列の SUM が桁あふれしなければ、AVG も桁あふれしない -/
+theorem SumFits.avg {D : Decls} {rows : List Row} (ht : ∀ r ∈ rows, r.Typed [.int64]) (h : SumFits (firstCol rows)) :
+    (AggFn.lib .openAvg).Safe D rows :=
+  errUnless_nil.2 (Bool.and_eq_true_iff.2 ⟨allSmall_exact (.inl rfl) ht, decide_eq_true h⟩)
+
 /-- The value of SUM as a number (NULL counts as 0) is the sum of the values. -/
 theorem sumDen_val {vs : List Value} (h : (sumDen vs).errs = []) : intOf (sumDen vs).val = sumInt vs := by
   have hg := sumDen_good vs h

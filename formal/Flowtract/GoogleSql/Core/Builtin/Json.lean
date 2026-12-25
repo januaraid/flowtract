@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Builtin.Cast
+import Flowtract.GoogleSql.Core.Builtin.JsonDepth
 
 /-!
 # Flowtract.GoogleSql.Core.Builtin.Json — functions that make, read and change JSON
@@ -7,6 +8,8 @@ Source of all entries: the page "JSON functions" of the documentation (the rules
 "JSONPath format"), and "JSON subscript operator" of the page "Operators".
 
 JSON_REMOVE of a JSON that is NULL is NULL by the source (`reference_impl/function.cc`); the page does not say it.
+
+How deep a JSON can be nested is in `Core.Builtin.JsonDepth`.
 
 A JSON value is held as its text. Known are the results for texts whose meaning needs no JSON parser: `null`, `true`,
 `false`, a whole number of INT64 written without a point or exponent, and a string without an escape. Everything else is
@@ -280,6 +283,49 @@ def objectFails : List Value → Bool
   | some (.str _) :: v :: vs => risky v || objectFails vs
   | _ => true
 
+/-- A step of a path has two characters or more, so half the length of the path bounds the levels it can make. JSON_ARRAY_APPEND can make one more, the array
+the value goes into.
+
+意味: 場所と値の組の並びを JSON に書き込んで、新しくできうる最も深い段の深さ。場所の段の数は、その文字の数の半分を超えない。要素を加える関数（`grows` が真）で
+は、1 段多くなりうる。場所が NULL の組は、何も変えない。 -/
+def changeDepth (grows : Bool) : List Value → Nat
+  | some (.str p) :: v :: vs => max (p.toList.length / 2 + (if grows then 1 else 0) + nestings [v]) (changeDepth grows vs)
+  | _ :: _ :: vs => changeDepth grows vs
+  | _ => 0
+
+/-- 意味: `JSON_SET`、`JSON_ARRAY_APPEND`、`JSON_ARRAY_INSERT` が、入れ子の深さの上限を超えて失敗しうること。 -/
+def changeDeep (grows : Bool) (vs : List Value) : Bool := decide (valueDepth < changeDepth grows (vs.drop 1))
+
+/-- 意味: 場所と値の組の並びを書き込んだ JSON の深さの上限。もとの JSON と、新しくできうる段の、深い方。 -/
+def changedNesting (grows : Bool) (vs : List Value) : Nat := max (nestings (vs.take 1)) (changeDepth grows (vs.drop 1))
+
+/-- 意味: TO_JSON が、入れ子の深さの上限を超えて失敗しうること。JSON の値は、そのまま写されるので、当たらない。 -/
+def valueDeep : List Value → Bool
+  | some (.json _) :: _ => false
+  | v :: _ => tooDeep 0 [v]
+  | [] => false
+
+/-- 題名: JSON を含まない型の値の TO_JSON は、入れ子の深さでは失敗しない -/
+theorem valueDeep_typed {vs : List Value} {ts : List SqlType} (h : Row.Typed vs ts) (hl : typeLevels ts ≤ valueDepth) : valueDeep vs = false := by
+  have key := nestings_le_types h hl
+  match vs with
+  | [] => rfl
+  | none :: _ => rfl
+  | some d :: vs =>
+    have : tooDeep 0 [some d] = false := tooDeep_of_le (n := valueDepth) (by simp only [nestings] at key ⊢; omega) (by omega)
+    cases d <;> first | rfl | exact this
+
+/-- 題名: 短い場所に、深さの分かっている値を書き込んでも、JSON の入れ子の深さの上限を超えない -/
+theorem changeDeep_one {grows : Bool} {j v : Value} {p : String} {n : Nat} (hv : nestings [v] ≤ n)
+    (hn : p.toList.length / 2 + 1 + n ≤ valueDepth) : ∀ {rest : List Value}, rest.length ≤ 1 → changeDeep grows (j :: some (.str p) :: v :: rest) = false
+  | [], _ => by
+    simp only [changeDeep, List.drop_succ_cons, List.drop_zero, changeDepth, decide_eq_false_iff_not]
+    split <;> omega
+  | [r], _ => by
+    have h0 : changeDepth grows [r] = 0 := by cases r with | none => rfl | some d => cases d <;> rfl
+    simp only [changeDeep, List.drop_succ_cons, List.drop_zero, changeDepth, h0, decide_eq_false_iff_not]
+    split <;> omega
+
 /-- 意味: 2 番目の引数の JSONPath が、正しい書き方だと分かっていないこと。無ければ `$` とみなすので、偽。`old` は、古い関数であること。 -/
 def badPath (old : Bool) : List Value → Bool
   | [_, some (.str p)] => (pathIndices old p).isNone
@@ -428,26 +474,47 @@ def noNull : Datum → Bool
 
 def kinds : List String := ["object", "array", "string", "number", "boolean", "null"]
 
+/-- 意味: 結果の JSON が、`n` 段より深くないこと。結果が配列なら、配列の段も数える。値を定めている引数では、その値も当たる。 -/
+def shallow (known : Known) (n : List Value → Nat) (vs : List Value) (d : Datum) : Bool :=
+  (match known vs with | some (.ok (some e)) => decide (d = e) | _ => false) || decide (nesting d ≤ n vs)
+
+theorem shallow_of_le {known : Known} {n : List Value → Nat} {vs : List Value} {d : Datum} (h : nesting d ≤ n vs) : shallow known n vs d = true := by
+  simp [shallow, h]
+
+/-- The depth of what a function reads out of its first argument is at most that of the argument. -/
+def firstNesting (vs : List Value) : Nat := nestings (vs.take 1)
+
+theorem nesting_null : nesting (.json "null") = 0 := by decide +kernel
+
+theorem nesting_byFirst (vs : List Value) : nesting (byFirst SqlType.json SqlType.string vs).someValue = 0 := by
+  unfold byFirst; split
+  · exact nesting_null
+  · rfl
+
 /-! ## The entries -/
 
 /-- 意味: 関数ごとの、分かっていること。 -/
 def entry : JsonFact → Entry
   | .toJson => .sure { Entry.table "TO_JSON" (valueTypes.map (fun t => [t]) ++ valueTypes.map fun t => [t, .bool]) .json .json with
-      strict := false, fails := fun vs => wideFails (vs.any risky) vs } knownToJson
+      strict := false, fails := fun vs => wideFails (vs.any risky) vs || valueDeep vs, 
+      fact := shallow knownToJson firstNesting } knownToJson
   | .toJsonString => .sure { Entry.table "TO_JSON_STRING" (valueTypes.map (fun t => [t]) ++ valueTypes.map fun t => [t, .bool]) .string .string with
       strict := false, total := true } knownToJsonString
-  | .parseJson => .sure (.table "PARSE_JSON" [[.string], [.string, .string]] .json .json) knownParse
+  | .parseJson => .sure { Entry.table "PARSE_JSON" [[.string], [.string, .string]] .json .json with
+      fact := shallow knownParse fun _ => valueDepth } knownParse
   | .value old => .sure { Entry.table (if old then "JSON_EXTRACT_SCALAR" else "JSON_VALUE") withPath .string .string with
-      nonNull := false, fails := badPath old } knownValue
+      nonNull := false, fails := fun vs => badPath old vs || (vs.take 1).any deepText } knownValue
   | .query old => .sure { Entry.table (if old then "JSON_EXTRACT" else "JSON_QUERY") withPath .json .string with
-      nonNull := false, fails := badPath old } knownQuery
+      nonNull := false, fails := fun vs => badPath old vs || (vs.take 1).any deepText,
+      fact := shallow knownQuery firstNesting } knownQuery
   | .valueArray old => .sure { Entry.table (if old then "JSON_EXTRACT_STRING_ARRAY" else "JSON_VALUE_ARRAY") withPath (.array .string) (.array .string) with
       -- the error the page names for a NULL element is one of the final output, not of the function
-      nonNull := false, fails := badPath old } knownArray
+      nonNull := false, fails := fun vs => badPath old vs || (vs.take 1).any deepText } knownArray
   | .queryArray old => .sure { Entry.table (if old then "JSON_EXTRACT_ARRAY" else "JSON_QUERY_ARRAY") withPath (.array .json) (.array .string) with
-      nonNull := false, fails := badPath old } knownArray
+      nonNull := false, fails := fun vs => badPath old vs || (vs.take 1).any deepText,
+      fact := shallow knownArray fun vs => firstNesting vs + 1 } knownArray
   | .subscript => .sure { Entry.table "json[…]" [[.json, .string], [.json, .int64]] .json .json with
-      nonNull := false, total := true } knownSubscript
+      nonNull := false, total := true, fact := shallow knownSubscript firstNesting } knownSubscript
   | .jsonType => .sure { Entry.table "JSON_TYPE" [[.json]] .string .string with
       total := true, fact := fun _ d => decide (d ∈ kinds.map .str), sample := fun _ => .str "null" }
       fun | [some (.json s)] => (jsonKind s).bind fun k => give (some (.str k)) | _ => none
@@ -473,21 +540,31 @@ def entry : JsonFact → Entry
   | .laxText => .sure { Entry.table "LAX_STRING" [[.json]] .string .string with nonNull := false, total := true }
       (loosely fun d => (scalarText (some d)).bind give)
   | .array => .sure { Entry.table "JSON_ARRAY" arrayForms .json .json (fun ts => ts.all (· ∈ valueTypes)) with
-      strict := false, fails := fun vs => vs.any risky } fun vs => (jsonOf scalarJson (some (.arr vs))).bind json
+      strict := false, fails := fun vs => vs.any risky || tooDeep 1 vs,
+      fact := shallow (fun _ => none) fun vs => nestings vs + 1 }
+      fun vs => (jsonOf scalarJson (some (.arr vs))).bind json
   | .object => .sure { Entry.table "JSON_OBJECT" objectForms .json .json (pairs []) with
-      strict := false, fails := objectFails }
+      strict := false, fails := fun vs => objectFails vs || tooDeep 1 vs,
+      fact := shallow (fun _ => none) fun vs => nestings vs + 1 }
       fun | [] => json "{}".toList | [none, _] => fail | _ => none
-  | .set => .sure { Entry.table "JSON_SET" change .json .json changeMany with strict := false, fails := changeFails false } knownChange
-  | .arrayAppend => .sure { Entry.table "JSON_ARRAY_APPEND" change .json .json changeMany with strict := false, fails := changeFails true } knownChange
-  | .arrayInsert => .sure { Entry.table "JSON_ARRAY_INSERT" change .json .json changeMany with strict := false, fails := changeFails true } knownChange
+  | .set => .sure { Entry.table "JSON_SET" change .json .json changeMany with
+      strict := false, fails := fun vs => changeFails false vs || changeDeep false vs,
+      fact := shallow knownChange (changedNesting false) } knownChange
+  | .arrayAppend => .sure { Entry.table "JSON_ARRAY_APPEND" change .json .json changeMany with
+      strict := false, fails := fun vs => changeFails true vs || changeDeep true vs,
+      fact := shallow knownChange (changedNesting true) } knownChange
+  | .arrayInsert => .sure { Entry.table "JSON_ARRAY_INSERT" change .json .json changeMany with
+      strict := false, fails := fun vs => changeFails true vs || changeDeep true vs,
+      fact := shallow knownChange (changedNesting true) } knownChange
   | .remove => .sure { Entry.table "JSON_REMOVE" ((List.range 3).map fun n => .json :: List.replicate (n + 1) .string) .json .json
       (fun ts => ts.head? = some .json && (ts.drop 1).all (· == .string)) with
-      strict := false, fails := fun vs => !(vs.drop 1).all removable } knownRemove
+      strict := false, fails := fun vs => !(vs.drop 1).all removable, fact := shallow knownRemove firstNesting } knownRemove
   | .stripNulls => .sure { Entry.table "JSON_STRIP_NULLS" [[.json], [.json, .string], [.json, .string, .bool, .bool]] .json .json with
-      strict := false, fails := stripFails } knownStrip
+      strict := false, fails := stripFails, fact := shallow knownStrip firstNesting } knownStrip
   | .keys => .sure { Entry.table "JSON_KEYS" [[.json], [.json, .int64], [.json, .int64, .string]] (.array .string) (.array .string) with
       strict := false, fails := keysFail, fact := fun _ d => noNull d } knownKeys
-  | .flatten => .sure { Entry.table "JSON_FLATTEN" [[.json]] (.array .json) (.array .json) with total := true }
+  | .flatten => .sure { Entry.table "JSON_FLATTEN" [[.json]] (.array .json) (.array .json) with
+      total := true, fact := shallow (fun _ => none) fun vs => firstNesting vs + 1 }
       fun | [some (.json s)] => if (jsonKind s).isSome ∧ jsonKind s ≠ some "array" then give (some (.arr [some (.json s)])) else none | _ => none
 
 theorem entry_ok (f : JsonFact) : f.entry.Ok := by
@@ -496,6 +573,20 @@ theorem entry_ok (f : JsonFact) : f.entry.Ok := by
   case keys =>
     refine Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, ?_⟩
     simp only [Entry.table, byFirst]; split <;> rfl
+  case toJson | parseJson | array | object | set | arrayAppend | arrayInsert | subscript | remove | stripNulls =>
+    refine Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, shallow_of_le ?_⟩
+    simp only [Entry.table, byFirst]
+    have := nesting_null
+    split <;> simp only [SqlType.someValue] <;> omega
+  case query => exact Entry.table_ok (.inr rfl) fun vs => ⟨byFirst_some vs, shallow_of_le (by simp only [Entry.table]; rw [nesting_byFirst]; omega)⟩
+  case queryArray =>
+    refine Entry.table_ok (.inr rfl) fun vs => ⟨byFirst_some vs, shallow_of_le ?_⟩
+    simp only [Entry.table, byFirst]
+    split <;> simp [SqlType.someValue, nesting, nestings]
+  case flatten =>
+    refine Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, shallow_of_le ?_⟩
+    simp only [Entry.table, byFirst]
+    split <;> simp [SqlType.someValue, nesting, nestings]
   all_goals exact Entry.table_ok (by first | exact .inl rfl | exact .inr rfl) fun vs => ⟨byFirst_some vs, rfl⟩
 
 def all : List JsonFact :=

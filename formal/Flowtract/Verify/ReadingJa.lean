@@ -17,7 +17,7 @@ open Flowtract.Adapter
 /-- 意味: 設定のキーが伴う、確認する事実の文とその訳。 -/
 def settingTexts : List (String × String) :=
   [ ("Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables.",
-     "権限がこれらのタグによって決まるとき、パイプラインを実行するアカウントが、その表を引き続き読み書きできること。ワイルドカードテーブルへの問い合わせには、その対象のすべての表に同じタグが要る。"),
+     "これらのタグによって権限が決まる場合に、パイプラインを実行するアカウントが、引き続きテーブルを読み書きできること。ワイルドカードテーブルへの問い合わせでは、対象のすべてのテーブルに同じタグが要る。"),
     ("The account that runs the pipeline may read the column unmasked: the policy tags of a column change what other queries are allowed to see, not the rows that are stored.",
      "パイプラインを実行するアカウントが、マスクされていない値を読めること。列のポリシータグが変えるのは、ほかの問い合わせに見える値であり、保存される行ではない。"),
     ("The account that runs the pipeline may use the encryption key.",

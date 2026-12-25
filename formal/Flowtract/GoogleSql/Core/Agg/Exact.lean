@@ -50,7 +50,7 @@ def SqlType.summed : SqlType → Bool
   | _ => false
 
 /-- As for INT64 (`sumDen`): the documentation says that SUM fails on overflow and does not say whether an intermediate sum
-may overflow where the result does not. So the error is permitted whenever some order of adding could overflow: the sum of
+may overflow where the result does not. The rows of a frame are added by themselves: the compliance tests of GoogleSQL (`analytic_sum.test`, `analytic_avg.test`) exclude an effect of a row that has left the frame. So the error is permitted whenever some order of adding could overflow: the sum of
 the positive or that of the negative numbers is outside the type.
 
 意味: どの順に足しても、途中で型の範囲を出ないこと。正の数だけの合計と、負の数だけの合計が、どちらも型の範囲にある。 -/
@@ -71,7 +71,9 @@ theorem inType_judged {t : SqlType} {d : Datum} : Judged (inType t d) t := by
 def sumValue (t : SqlType) (rows : List Row) : Except Err Value :=
   if (datums rows).isEmpty then .ok none else inType t (t.build (sumParts id (datums rows)))
 
-/-- The source adds in a wider integer and checks the average only (`SumAggregator::GetAverage`, public/numeric_value.cc).
+/-- The source adds in a wider integer and checks the average only (`SumAggregator::GetAverage`, public/numeric_value.cc). The documentation does not say how the
+last digit comes about. That it is rounded half away from zero is read from the source (`DivAndRoundAwayFromZero`, the same place), and three averages of BigQuery
+agreed with it (December 2026).
 
 意味: NUMERIC と BIGNUMERIC の平均。正確な合計を行数で割り、型の最後の桁に丸める。 -/
 def avgValue (t : SqlType) (rows : List Row) : Except Err Value :=
@@ -158,7 +160,7 @@ theorem avg_typed {t : SqlType} {rows : List Row} (ht : t = .numeric ∨ t = .bi
     have hs := sum_bounds _ hb
     exact roundDiv_between hl (by decide) (by decide) hs.1 hs.2
 
-private theorem sum_perm' {l l' : List Int} (h : l.Perm l') : l.sum = l'.sum := by
+theorem sum_perm' {l l' : List Int} (h : l.Perm l') : l.sum = l'.sum := by
   induction h with
   | nil => rfl
   | cons _ _ ih => simp only [List.sum_cons, ih]
@@ -203,15 +205,20 @@ theorem sumEntry_ok (t : SqlType) : (sumEntry t).Ok := by
     · cases he
     · rw [ite_eq_left ((hsafe.perm hp).sum hq)] at he; cases he
 
-/-- 意味: AVG。NUMERIC と BIGNUMERIC の平均。合計が型の範囲を出ても、平均は出ないので、失敗しない（`avg_typed`）。 -/
+/-- The average fits (`avg_typed`), but the documentation lists numeric overflow as an error of AVG for every type and does not say that the
+total is formed in a wider type. The source (`SumAggregator`) forms it so, and BigQuery gave the average of two greatest values; neither is a
+promise, so the error is permitted under the condition of SUM.
+
+意味: AVG。NUMERIC と BIGNUMERIC の平均。平均は型の範囲を出ないが、合計が途中で範囲を出うるなら、失敗しうる。 -/
 def avgEntry (t : SqlType) : AggEntry where
   text := "AVG"
   sig ts := if ts = [t] ∧ (t = .numeric ∨ t = .bignumeric) then some t else none
-  run _ rows := settled (avgValue t rows) []
+  run _ rows := settled (avgValue t rows) (sumMore t rows)
+  safe := TotalFits t
 
 theorem avgEntry_ok (t : SqlType) : (avgEntry t).Ok := by
-  refine AggEntry.Ok.settled (safe := fun _ => True) (fun {ts u v rows} hs _ => ?_) (fun _ _ => nofun) (fun v rows k h => ?_) (fun v k h => ?_)
-    (fun {ts u v rows rows'} hs ht _ hp => ⟨rfl, fun e he => ?_⟩)
+  refine AggEntry.Ok.settled (fun {ts u v rows} hs _ => ?_) sumMore_kind (fun v rows k h => ?_) (fun v k h => ?_)
+    (fun {ts u v rows rows'} hs ht hsafe hp => ⟨ite_eq_left (hsafe.perm hp), fun e he => ?_⟩)
   · split at hs <;> cases hs
     unfold avgValue; split
     · exact Value.null_hasType _
@@ -229,8 +236,9 @@ example : (sumEntry .numeric).run none [[some (.numeric 1500000000)], [none], [s
   decide
 example : (avgEntry .numeric).run none [[some (.numeric 1000000000)], [some (.numeric 1000000000)], [some (.numeric 0)]] =
     .pure (some (.numeric 666666667)) := by decide
-/-- The total is outside NUMERIC, the average is not. -/
-example : (avgEntry .numeric).run none [[some (.numeric numericMax)], [some (.numeric numericMax)]] = .pure (some (.numeric numericMax)) := by decide
+/-- The total is outside NUMERIC, the average is not: the average or an error. -/
+example : (avgEntry .numeric).run none [[some (.numeric numericMax)], [some (.numeric numericMax)]] =
+    ⟨some (.numeric numericMax), true, [.overflow]⟩ := by decide
 example : (sumEntry .interval).run none [[some (.interval 1 2 3)], [some (.interval 1 0 (-5))]] = .pure (some (.interval 2 2 (-2))) := by decide
 
 /-! ## BIT_AND, BIT_OR, BIT_XOR -/

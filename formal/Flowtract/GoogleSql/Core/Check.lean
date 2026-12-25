@@ -1090,7 +1090,7 @@ theorem AggFn.run_typed (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
     split at ha
     · rename_i hm
       simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
-      have h1 := ih ha ord.still (AggMods.apply_typed ho)
+      have h1 := ih ha ord.still (rows := m.apply (a.given m (ord.free []) (ord.run rows))) (AggMods.apply_typed fun r hr => ho r (AggFn.given_mem hr))
       exact ⟨h1.1, h1.2⟩
     · cases ha
   case lib f => exact ⟨(f.ok.typed ha ho).1, (f.ok.typed ha ho).2⟩
@@ -1642,8 +1642,9 @@ theorem AggFn.Safe.errs (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
     split at ha
     · rename_i hm
       simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
-      have ht : ∀ r ∈ ord.run rows, r.Typed ts := fun r hr => h r ((ord.perm rows).mem_iff.1 hr)
-      have hs := hs _ (ord.perm rows)
+      have ht : ∀ r ∈ a.given m (ord.free []) (ord.run rows), r.Typed ts := fun r hr => h r ((ord.perm rows).mem_iff.1 (AggFn.given_mem hr))
+      have hs : a.Safe D (m.apply (a.given m (ord.free []) (ord.run rows))) ∧ ∀ g ∈ m.tried (a.given m (ord.free []) (ord.run rows)), a.Safe D g := by
+        cases a <;> first | exact hs _ (ord.perm rows) | exact ⟨trivial, fun _ _ => trivial⟩
       exact .append (ih ha _ (AggMods.apply_typed ht) hs.1) (.flatMap fun g hg => ih ha _ (AggMods.tried_typed ht hg) (hs.2 g hg))
     · cases ha
   case lib f => exact f.ok.safe ha h hs (ord.perm rows)

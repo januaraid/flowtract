@@ -20,10 +20,13 @@ reading_phrase jeTried (m : AggMods) (rows : List Row) : "行{rows}について�
   note "値が NULL か NaN の行は入らない。HAVING が無ければ空。" := m.tried rows
 reading_phrase jeRowsWith (k : Nat) (x : Datum) (rows : List (List Value)) : "行{rows}のうち、位置{k}の値が{x}と等しいもの"
   note "位置は 0 から数える。NULL はどの値とも等しくない。" := Tree.rowsWith k x rows
-reading_phrase jeReadOf (c : List (List Value) → List (List Value)) (f : Tree.Fn) (w : Nat) (d : Bool) (n : String) (h : Option String) (os : List Tree.OrderItem)
-    (l : Option Tree.Expr) (rows used : List (List Value)) :
-    "集約関数{f}は、{w}列の行{rows}から、選び方{c}で残した行の引数{used}を読む（DISTINCT：{d}、NULL の扱い：{n}、HAVING：{h}、順序：{os}、上限：{l}）"
-  := Tree.ReadOf c f w d n h os l rows used
+reading_phrase jeReadFrom (f : Tree.Fn) (h : Option String) (k : Nat) (rows given : List (List Value)) :
+    "集約関数{f}が、グループの行{rows}を{given}の順に読むこと（HAVING：{h}、引数の列の数：{k}）" := Tree.ReadFrom f h k rows given
+reading_noun jeAnyValue : "解析器での ANY_VALUE の名前" := Tree.anyValueName
+reading_phrase jeReadOf (c : List (List Value) → List (List Value)) (From : List (List Value) → Prop) (f : Tree.Fn) (w : Nat) (d : Bool) (n : String)
+    (h : Option String) (os : List Tree.OrderItem) (l : Option Tree.Expr) (used : List (List Value)) :
+    "集約関数{f}は、{From}を満たす{w}列の行の並びから、選び方{c}で残した行の引数{used}を読む（DISTINCT：{d}、NULL の扱い：{n}、HAVING：{h}、順序：{os}、上限：{l}）"
+  := Tree.ReadOf c From f w d n h os l used
 reading_phrase jeReadBefore (f : Tree.Fn) (w : Nat) (d : Bool) (n : String) (h : Option String) (os : List Tree.OrderItem) (l : Option Tree.Expr)
     (rows used : List (List Value)) :
     "集約関数{f}は、{w}列の行{rows}から、HAVING の値の端の行に出会う前に{used}を読むことがある（DISTINCT：{d}、NULL の扱い：{n}、HAVING：{h}、順序：{os}、上限：{l}）"
