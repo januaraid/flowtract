@@ -37,6 +37,7 @@ inductive Topic where
   | timeZone
   | contracts
   | capacity
+  | currentTime
   | statements
   | existingSchema
   | inputs
@@ -59,6 +60,7 @@ def Topic.nameJa : Topic → String
   | .timeZone => "既定のタイムゾーン"
   | .contracts => "外部の処理の契約"
   | .capacity => "実行環境の容量"
+  | .currentTime => "現在の日付と時刻"
   | .statements => "ノードが送る文の条件"
   | .existingSchema => "実行の前からあるテーブルの列"
   | .inputs => "実行中の入力テーブル"
@@ -80,6 +82,7 @@ def Topic.textJa : Topic → String
   | .timeZone => "SQL を実行する環境の既定のタイムゾーンが UTC であること（プロジェクト、組織、ジョブのどれにも、別の既定が設定されていないこと）。"
   | .contracts => "外部の関数やモデルの実際の結果が、プロジェクトの宣言した契約を満たすこと。"
   | .capacity => "行や要素を数える処理の対象の数が、INT64 に収まること。"
+  | .currentTime => "現在の日付や時刻を使う文が、2000 年から 2099 年までの間（UTC）に、ノードの依存の順に実行されること。入力データの中の日付や時刻については、何も仮定していない。"
   | .statements => "ノードが送る文について、もとの文が挙げる条件が成り立つこと。例えば、権限や説明を設定する文が成功すること、期限の付いた途中のテーブルを、期限より前に読み終えること、前からあるテーブルの列の制限が、作成の文より厳しくないこと。"
   | .existingSchema => "実行の前からあるテーブルが、もとの文が挙げる列を、その順序と型で持つこと。前からある行に NULL が無いことや文字列の長さは、作成者が前提として述べない限り、保証の中で使っていない。"
   | .inputs => "外部の入力テーブルの行が、1 回の実行の間に変わらないこと。変わると、パイプラインのテーブルが、違う時点の行から作られる。"
@@ -115,6 +118,7 @@ def topicOf (e : Entry) : Topic :=
   else if e.kind = "sqlValidity" ∨ e.kind = "sqlValidityScope" then .validity
   else if e.kind = "contract" then .contracts
   else if e.kind = "executionEnvironment" then .capacity
+  else if e.kind = "currentTime" then .currentTime
   else if e.kind = "statementSuccess" then .statements
   else if e.kind = "existingSchema" then .existingSchema
   else if e.kind = "inputsUnchanged" then .inputs

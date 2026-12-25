@@ -14,7 +14,7 @@ discharged here from the checks of the conversion.
 namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Core (RunWorld Table)
-open Flowtract.GoogleSql.Tree (Work Piece Helpers)
+open Flowtract.GoogleSql.Tree (Work NodeWork Helpers)
 open Flowtract.Adapter (RawNode)
 
 /-! ## What a node sends in a case -/
@@ -364,7 +364,7 @@ theorem step_statements (h : step sha i = .done format toFile d) {cs : List Cont
   have key : ∀ (l : List CoreNode) (ws : List Work), (∀ n ∈ l, n ∈ d.nodes) → GoogleSql.Core.Each (fun n w => FromArtifact i d rep ds cs n (p n.name) w ∧
       (∀ f, w.final? = some f → f = d.trees.final n.name) ∧ ∀ T, (n.source.isUpdate = true → (p n.name).present = true → GoogleSql.Tree.Fits (n.columns.map (·.2)) (T n.name)) →
         GoogleSql.Tree.Turned T n.name (n.source.nodes n.name (p n.name)) w) l ws →
-      ∃ xs : List Piece, xs.map (·.work) = ws ∧ xs.flatMap (·.nodes) = l.flatMap (fun n => n.source.nodes n.name (p n.name)) ∧
+      ∃ xs : List NodeWork, xs.map (·.work) = ws ∧ xs.flatMap (·.nodes) = l.flatMap (fun n => n.source.nodes n.name (p n.name)) ∧
         xs.flatMap (·.names) = l.flatMap (fun n => n.source.names n.name) ∧ ∀ x ∈ xs, x.Apart F.stored d.trees.hides := by
     intro l
     induction l with

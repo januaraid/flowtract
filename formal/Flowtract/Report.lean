@@ -938,8 +938,8 @@ theorem rowResult_refuted_real (E : Elab) (c : Checkers) (hc : CheckersSound E c
     ∃ rd w sem, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
       versionSem E w r.impl.version r.spec.target = some sem ∧
       match p.kind with
-      | .post => ¬ PartialCorrect sem ⟨asDenote E (r.spec.statedFor p) w, rd.post, false⟩
-      | .success => ¬ TotalSuccess sem ⟨asDenote E (r.spec.statedFor p) w, rd.post, true⟩ := by
+      | .post => ¬ PartialCorrect sem ⟨asDenote E (r.spec.statedFor p) w, @rd.post (E.moment w), false⟩
+      | .success => ¬ TotalSuccess sem ⟨asDenote E (r.spec.statedFor p) w, @rd.post (E.moment w), true⟩ := by
   obtain ⟨hpre, ⟨e, _, _, hv⟩, _⟩ := (rowResult_refuted_precheck c r p).1 h
   exact refuted_semantics E c hc hpre hv
 
@@ -1577,7 +1577,7 @@ theorem coverage_only_proved (c : Checkers) (r : Request) (p : PropSpec) (cv : P
 /-- The premises an accepted proof uses hold of an input, one class after the other. -/
 theorem used_hold {E : Elab} {c : Checkers} (hc : CheckersSound E c) {r : Request} {p : PropSpec} {w : RunWorld} {db : Database}
     (hd : none ∉ (rowUsed c r p).map (aboutOf c r))
-    (h : ∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.holds w db) : asDenote E (rowUsed c r p) w db := by
+    (h : letI := E.moment w; ∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.holds w db) : asDenote E (rowUsed c r p) w db := by
   intro a ha
   cases he : E.lib.assume a with
   | none => exact absurd (List.mem_map.2 ⟨a, ha, by simp [aboutOf, hc.lib, he]⟩) hd
@@ -1603,6 +1603,7 @@ theorem coverage_creation (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     (h : rowCoverage c r p = some cv) (hi : cv.initial = .every) :
     ∃ rd, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧ ∀ w, ∃ sem,
       versionSem E w r.impl.version r.spec.target = some sem ∧
+      letI := E.moment w
       ∀ (db : Database) (t : Table), db r.spec.target = none →
         (∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.about r.spec.target ≠ .preState → d.holds w db) →
         sem db (.success t) → rd.post db t := by
@@ -1618,7 +1619,7 @@ theorem coverage_creation (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     obtain ⟨sem, h3, hpc⟩ := hg w
     refine ⟨sem, h3, fun db t hn ha hr => hpc _ _ (used_hold hc hd fun a hm d he => ?_) hr⟩
     by_cases hp : d.about r.spec.target = .preState
-    · exact d.preState_created _ hp w db hn
+    · exact @Premise.preState_created (E.moment w) d _ hp w db hn
     · exact ha a hm d he hp
   · cases h
 
@@ -1647,6 +1648,7 @@ theorem coverage_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E 
     (h : rowCoverage c r p = some cv) (hu : cv.update = .every) :
     ∃ rd, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧ ∀ w, ∃ sem,
       versionSem E w r.impl.version r.spec.target = some sem ∧
+      letI := E.moment w
       ∀ (db : Database) (pre : PreState) (t : Table),
         (∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.about r.spec.target = .otherInputs → d.holds w db) →
         (∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.about r.spec.target = .generated → d.holds w (withPre db r.spec.target pre)) →
@@ -1666,7 +1668,7 @@ theorem coverage_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E 
     cases hp : d.about r.spec.target with
     | preState => exact absurd (List.mem_map.2 ⟨a, hm, by simp [aboutOf, hc.lib, he, hp]⟩) hno
     | generated => exact hgen a hm d he hp
-    | otherInputs => exact (d.otherInputs_any_prestate _ hp w db pre).2 (ho a hm d he hp)
+    | otherInputs => exact (@Premise.otherInputs_any_prestate (E.moment w) d _ hp w db pre).2 (ho a hm d he hp)
   · cases h
 
 /-! ### An incremental target: the rows of one statement together

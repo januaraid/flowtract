@@ -404,6 +404,10 @@ structure Context where
   /-- 意味: ソースの、SQL の中での書き方（`relation_name`）と名前。同じプロジェクトのノードが作るテーブルを指すソースは
   入れない（`ref()` で読む SQL と、書き方が同じだから）。 -/
   sourceTexts : List (String × String)
+  /-- 意味: 論理ビューのモデルの識別名と、その依存先の識別名。 -/
+  views : List (String × List String)
+  /-- 意味: テーブルを作るモデルと `snapshot` の、識別名と要素。 -/
+  tables : List (String × Json)
 
 /-- The dependencies of an entry behind its ephemeral models.
 
@@ -1667,6 +1671,52 @@ def modelDeps (ctx : Context) (inc fr : Option Json) (e : Json) : List String :=
 def sourceProblems (ctx : Context) (inc fr : Option Json) (e : Json) : List (String × String) :=
   (modelDeps ctx inc fr e).flatMap fun name => (ctx.badSources.lookup name).getD [] ++ (ctx.badSeeds.lookup name).getD []
 
+/-! ### Materialized views that dbt keeps -/
+
+/-- 意味: 識別名の一覧の中の、`passed` にあるものを、その依存先に置き換えることを、変わらなくなるまで、多くとも `n` 回くり返したもの。
+
+例: ビュー `v` がテーブル `t` だけに依存すれば、`v` は `t` になる。 -/
+def expandAll (passed : List (String × List String)) : Nat → List String → List String
+  | 0, ids => ids
+  | n + 1, ids =>
+    let next := (ids.flatMap fun id => (passed.lookup id).getD [id]).eraseDups
+    if next == ids then ids else expandAll passed n next
+
+/-- 意味: モデルが、直接に、または一時的なモデルと論理ビューを通して読む、このプロジェクトのテーブルの、識別名と要素。 -/
+def basesOf (ctx : Context) (e : Json) : List (String × Json) :=
+  let passed := ctx.ephemeral ++ ctx.views
+  (expandAll passed (passed.length + 1) (dependsOn e)).filterMap fun id => (ctx.tables.lookup id).map (id, ·)
+
+/-- 意味: フックか `sql_header` の SQL が、テーブルを消すか作り直すかもしれないこと。注釈と文字列の外にある語だけで見分けるので、
+一時的な関数を作る文なども当たる。 -/
+def mayReplace (sql : String) : Bool :=
+  let words := (String.ofList ((uncommented .code [] sql.toList).map fun c =>
+    if c.isAlphanum || c == '_' then c.toUpper else ' ')).splitOn " "
+  ["CREATE", "DROP", "RENAME", "EXECUTE", "CALL"].any words.contains
+
+/-- 意味: 要素 `b`（識別名 `id`）のテーブルを、全件更新の指定が無い実行でも作り直すこと。テーブルのモデルと、作り直すかもしれない SQL を前後に送るもの。 -/
+def replacedAlways (ctx : Context) (inc : Option Json) (id : String) (b : Json) : Bool :=
+  kindOf b == .table ||
+    (hookSql ctx "pre-hook" b ++ hookSql ctx "post-hook" b ++ (headerOf b).toList ++ ((otherEntry inc id).bind headerOf).toList).any mayReplace
+
+/-- After a base table was replaced, every read and every refresh of a materialized view over it fails until the view is created again
+(`TrustBoundary`, materialized views). dbt refreshes or alters an existing view; it creates it again under the full-refresh flag or `full_refresh: true`, and
+otherwise only where partitioning or clustering changed.
+
+意味: dbt が残すマテリアライズドビューが、実行の中で作り直されるテーブルの上にあること。その実行の後、ビューは読めない。だから、対応範囲の外にある理由にする。
+増分更新のテーブルは、全件更新の指定がある実行で作り直される。その実行はビューも作り直すので、ビューに `full_refresh: false` があるときだけ挙げる。 -/
+def keptProblems (ctx : Context) (inc : Option Json) (e : Json) : List (String × String) :=
+  if kindOf e = .materializedView ∧ viewKept e = true then
+    (basesOf ctx e).flatMap fun b =>
+      if replacedAlways ctx inc b.1 b.2 = true then
+        [("a materialized view that dbt keeps, over a table that a run replaces: BigQuery then refuses every read of the view until it is created again",
+          nameOf "alias" b.2 ++ " is replaced; set `full_refresh: true` on the materialized view, so that every run creates it again after its base tables (the flag `--full-refresh` does this for one run only, and `on_configuration_change` only where partitioning or clustering changed)")]
+      else if kindOf b.2 = .incremental ∧ neverRebuilt e = true ∧ neverRebuilt b.2 = false then
+        [("a materialized view with `full_refresh: false`, over a table that a full refresh replaces: BigQuery then refuses every read of the view until it is created again",
+          nameOf "alias" b.2 ++ " is replaced by a full refresh; remove `full_refresh: false` from the materialized view, or set `full_refresh: true` on it")]
+      else []
+  else []
+
 /-- 意味: テーブルを作る文が使うクエリ。契約を強制するテーブルと増分更新のモデルでは、コンパイル済みコードを、
 契約の列を選ぶ形に包む（`contractQuery`）。ほかはコンパイル済みコードのまま。 -/
 def sentQuery (kind : NodeKind) (e : Json) (code : String) : String :=
@@ -1783,7 +1833,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
           headerProblems " (incremental compile result)" o ++ changedProblems " (incremental compile result)" e o) ++
         ((otherEntry fr (idOf e)).toList.flatMap fun o =>
           headerProblems " (full-refresh compile result)" o ++ changedProblems " (full-refresh compile result)" e o) ++
-        sourceProblems ctx inc fr e
+        (sourceProblems ctx inc fr e ++ keptProblems ctx inc e)
       else [] }
 
 /-- 意味: 補助の節（`exposures`、`unit_tests` など）の要素から読み取ったノード。名前（識別名）と
@@ -2161,7 +2211,9 @@ def contextOf (m : Json) : Context :=
     custom := customAllowed m
     sourceTexts := (entries m "sources").filterMap fun kv =>
       if names.contains (nameOf "identifier" kv.2) then none
-      else (kv.2.getStr? "relation_name").map (·, nameOf "identifier" kv.2) }
+      else (kv.2.getStr? "relation_name").map (·, nameOf "identifier" kv.2)
+    views := ((entries m "nodes").filter fun kv => kindOf kv.2 == .view).map fun kv => (idOf kv.2, dependsOn kv.2)
+    tables := ((entries m "nodes").filter fun kv => !isSeed kv.2 && kindOf kv.2 != .view).map fun kv => (idOf kv.2, kv.2) }
 
 /-- 意味: マニフェストから読み取ったノードの一覧。シードを除く `nodes` の要素、補助の節の要素の順。シードは入力テーブルである（`sources`）。 -/
 def nodes (m : Json) (inc fr : Option Json) : List RawNode :=
@@ -2606,9 +2658,9 @@ def pointerWarnings (m : Json) (rr : Option Json) : List Warning :=
 def keptPremise : String :=
   "dbt does not notice that the SQL of a materialized view was edited, nor that `max_staleness` was removed or switched off by `enable_refresh: false`: the existing object keeps both until a full refresh. To be confirmed outside Flowtract: the object was created from this SQL and with these options (run the model once with `--full-refresh` after such a change - where `full_refresh: false` is set, dbt ignores that flag and the object has to be dropped first -, or compare the definition of the object in the warehouse)."
 
-/-- 意味: 残るマテリアライズドビューの、もとのテーブルが作り直されることについての前提。 -/
-def replacedBasePremise : String :=
-  "BigQuery requires a materialized view to be created again after a base table was deleted and created again; its documentation does not say whether replacing counts. To be confirmed outside Flowtract: the refresh and the readers succeed in a run that replaces the base table."
+/-- 意味: 残るマテリアライズドビューが、実行の始まりに読めることの前提。実行が自分で作り直すテーブルについては、前提にせず断る（`keptProblems`）。 -/
+def readableAtStartPremise : String :=
+  "BigQuery refuses every read of a materialized view after a table it reads was deleted or replaced, until the view is created again. To be confirmed outside Flowtract: when a run starts, an existing view can be read, that is, since it was created nothing deleted or replaced a source it reads, a seed (`dbt seed` and `dbt build` delete and load it again), or an incremental table or snapshot of the project (a run with `--full-refresh` that selects such a table also has to select the view)."
 
 /-- 意味: マテリアライズドビューのモデルについて、外で確認する事実。問い合わせと列の説明を BigQuery が受け付けることと、dbt が既にあるビューを残すときの 2 つの前提。 -/
 def materializedPremises (e : Json) : List (String × String) :=
@@ -2618,9 +2670,7 @@ def materializedPremises (e : Json) : List (String × String) :=
       [("config.persist_docs", "The descriptions of the columns are written after the creation; that BigQuery accepts this for a materialized view was not confirmed.")]
       else []) ++
     (if viewKept e then
-      [("config.full_refresh", keptPremise)] ++
-      (if ((((e.get? "depends_on").bind (·.get? "nodes")).bind Json.strs?).getD []).any (·.startsWith "model.") then
-        [("depends_on", replacedBasePremise)] else [])
+      [("config.full_refresh", keptPremise), ("depends_on", readableAtStartPremise)]
       else [])
   else []
 
@@ -3494,7 +3544,7 @@ theorem unwritable_setting_unsupported (ctx : Context) (inc fr : Option Json) (e
   simp only [modelNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
   rcases h with h | h
   · exact h hdecl.1.1.1.2.1.1
-  · exact h hdecl.2
+  · exact h hdecl.2.1
 
 private theorem lookup_of_mem {β : Type} {a : String} :
     ∀ (l : List (String × β)) (b : β), (a, b) ∈ l → ∃ c, l.lookup a = some c ∧ (a, c) ∈ l
@@ -3583,6 +3633,38 @@ theorem seed_problem_unsupported (m : Json) (inc fr : Option Json) (e s : Json) 
     (hd : nameOf "alias" s ∈ modelDeps (contextOf m) inc fr e) : (modelNode (contextOf m) inc fr e).unsupported ≠ [] := by
   exact unwritable_setting_unsupported _ inc fr e (.inr fun hnil =>
     badSeeds_lookup hs hk hp (List.append_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 hnil _ hd)).2)
+
+/-- 題名: dbt が残すマテリアライズドビューは、実行のたびに作り直されるテーブルを読むか、全件更新で作り直されるテーブルを読み、自分は作り直さないと宣言されていれば、対応範囲外の理由を持つ
+
+もとのテーブルが作り直されると、BigQuery は、ビューを作り直すまで、そのビューを読めない。
+
+変数:
+* `ctx` — ノードを読むときの文脈。例: マニフェストから作ったもの
+* `inc` — 増分の状態のマニフェスト（あれば）。例: 無し
+* `fr` — 全件更新のマニフェスト（あれば）。例: 無し
+* `e` — マテリアライズドビューの要素。例: `ref('orders')` を読むもの
+* `b` — もとのテーブルの要素。例: テーブルのモデル `orders`
+* `id` — その識別名。例: `model.shop.orders` -/
+theorem kept_over_replaced_unsupported (ctx : Context) (inc fr : Option Json) (e b : Json) (id : String)
+    (hk : kindOf e = .materializedView) (hv : viewKept e = true) (hb : (id, b) ∈ basesOf ctx e)
+    (hr : replacedAlways ctx inc id b = true ∨ (kindOf b = .incremental ∧ neverRebuilt e = true ∧ neverRebuilt b = false)) :
+    (modelNode ctx inc fr e).unsupported ≠ [] := by
+  intro hnil
+  simp only [RawNode.unsupported, List.append_eq_nil_iff] at hnil
+  obtain ⟨⟨hkind, hdecl⟩, -⟩ := hnil
+  have hs : supportedNodeKind (nodeKind inc fr e) = true := by
+    cases hsk : supportedNodeKind (nodeKind inc fr e) with
+    | true => rfl
+    | false => simp [modelNode, hsk] at hkind
+  simp only [modelNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
+  have h := hdecl.2.2
+  rw [keptProblems, ite_eq_left ⟨hk, hv⟩] at h
+  have h1 := List.flatMap_eq_nil_iff.1 h _ hb
+  by_cases ha : replacedAlways ctx inc id b = true
+  · simp [ha] at h1
+  · rcases hr with hr | hr
+    · exact ha hr
+    · simp [ha, hr] at h1
 
 /-- 題名: dbt のモデルが送る SQL は、書かれた順のフックを一つずつ別のジョブで、本体の文の前後に置いたもので、`sql_header` は本体と同じジョブの先頭に置かれる
 

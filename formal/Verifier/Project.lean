@@ -185,7 +185,7 @@ def system (env : Environment) (what : String) (e : Expr) : Except String Spec.S
 
 def evidence (what : String) (e : Expr) : Except String Spec.Evidence :=
   match ctorApp e with
-  | some (``Spec.Evidence.mk, #[p, k, prf, used, w, uw, cx]) => do
+  | some (``Spec.Evidence.mk, #[p, k, prf, used, w, uw, cx, tg]) => do
     let proposition ← text (what ++ ": the proposition of an item of evidence") p
     let what := what ++ ": evidence for " ++ proposition
     let optName (e : Expr) : Except String (Option Name) :=
@@ -195,7 +195,11 @@ def evidence (what : String) (e : Expr) : Except String Spec.Evidence :=
       | _ => notLiteral (what ++ ": an optional name") e
     return { proposition, kind := ← kind what k, proof := ← name what prf
              used := ← names what used, witness := ← name what w, usedWitness := ← optName uw
-             counterexample := ← optName cx }
+             counterexample := ← optName cx
+             target := ← match ctorApp tg with
+               | some (``Option.none, #[_]) => pure none
+               | some (``Option.some, #[_, t]) => do pure (some (← text what t))
+               | _ => notLiteral (what ++ ": the target") tg }
   | _ => notLiteral (what ++ ": an item of evidence") e
 
 /-- The value of a constant whose type is `List T`, written as such, as the list of its elements. -/
@@ -500,6 +504,20 @@ def stateOpened (env : Environment) (e : Expr) : Expr :=
     | some body => (peel body).beta v.getAppArgs
     | none => e
   else e
+
+/-- **Whether the condition of a statement or an assumption mentions the moment of the run** (`Flowtract.RunMoment`): the last field of the
+structure is a function of the instance, and its body mentions it. Where the field is written in another way, the answer is yes: the report
+then says that the moment may be named, never that it is not. -/
+def namesMoment (env : Environment) (n : Name) : Bool := (do
+  let ci ← env.find? n
+  let head := match peel ci.type with
+    | .const t _ => some t
+    | _ => none
+  if head != some ``ReqDef && head != some ``AssumptionDef then return false
+  let (_, args) ← ci.value?.bind fun v => ctorApp (stateOpened env v)
+  match peel (← args.back?) with
+  | .lam _ _ b .instImplicit => return b.hasLooseBVar 0
+  | _ => return true : Option Bool).getD false
 
 /-- **What a named constant is** (`Flowtract.Spec.ConstShape`), read from its type and from
 its value as written (`stateOpened`). `none`: no constant of that name. -/

@@ -2,6 +2,7 @@ import Flowtract.Translate
 import Std.Data.HashMap
 import Flowtract.GoogleSql.Tree.Extend
 import Flowtract.Assess.Kept
+import Flowtract.Assess.Scripts
 
 /-!
 # Flowtract.Assess.Once — the query of a node is read and converted once per run
@@ -12,8 +13,9 @@ one run nothing about it differs: the SQL, the answer of the analyzer, the contr
 `nodeStep` and `finished` are those of `Translate` with this result put in where it fits (`nodeStep_eq`,
 `finished_eq`). Nothing is kept from one run to the next.
 
-What is kept is the processing of a node that is one query. The scripts of a node with an update or with SQL beside its query are read again
-for every target whose closure has the node (`Translate.scriptStep`), and so is a query that reads a table with a state before the run.
+A node with an update or with SQL beside its query is read once too (`OnceStep`): what `Translate.scriptStep` gives for it stays the same with
+more answers and more declarations (`scriptStep_keeps`). Converted again for every target whose closure has them, in `finished` only, are the
+statements of such a node and a query that reads a table with a state before the run, whose tables get other names there.
 -/
 
 namespace Flowtract.Assess
@@ -154,6 +156,95 @@ def of (ds : Proto.Descriptors) (cs : List ContractDecl) (sql : String) (payload
                understood := understood_of (D := declared cs (tableOf tables) fun _ => true) rfl hu (hx ▸ hc), converted := hx ▸ hc }
 
 end Once
+
+/-! ## A node of several statements -/
+
+/-- 意味: 2 つのノードが等しいか。同じ値を指していれば、中身を比べずに済む。 -/
+def sameNode (a b : Adapter.RawNode) : Bool := withPtrEq a b (fun _ => decide (a = b)) (by intro h; simp [h])
+
+theorem sameNode_iff {a b : Adapter.RawNode} : sameNode a b = true ↔ a = b := by simp [sameNode, withPtrEq]
+
+def sameMentioned (a b : Mentioned) : Bool :=
+  sameNode a.node b.node && a.sql == b.sql && a.request.id == b.request.id && decide (a.request.entry = b.request.entry) &&
+    sameBytes a.request.payload b.request.payload && a.names == b.names && sameBytes a.payload b.payload
+
+theorem sameMentioned_eq {a b : Mentioned} (h : sameMentioned a b = true) : a = b := by
+  obtain ⟨n, s, ⟨i, e, p⟩, l, y⟩ := a
+  obtain ⟨n', s', ⟨i', e', p'⟩, l', y'⟩ := b
+  simp only [sameMentioned, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, sameNode_iff, sameBytes_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := h
+  rfl
+
+/-- 意味: 引いた答えが、`r` と同じ答えか。解析器が失敗した答えは、「同じ」としない（そのときは、ふつうの手順で読み直す）。 -/
+def sameResponse : Option Response → Response → Bool
+  | some ⟨i, .answer s p⟩, ⟨i', .answer s' p'⟩ => i == i' && s == s' && sameBytes p p'
+  | _, _ => false
+
+theorem sameResponse_eq {a : Option Response} {r : Response} (h : sameResponse a r = true) : a = some r := by
+  unfold sameResponse at h
+  split at h
+  · simp only [Bool.and_eq_true, beq_iff_eq, sameBytes_iff] at h
+    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
+    rfl
+  · cases h
+
+/-- What the statements of one node became in this run, for a node that sends more than one.
+
+意味: この実行で、文をいくつも送るノード 1 つが何になったか。`seen` はノードと、その SQL が挙げる名前、`tables` は依存先のテーブル、`moved` は、
+そのうち実行の前の状態を持つもの、`layouts` は文から見えるテーブルの列、`responses` は、このノードについての解析器の答え。最後の 1 つは、
+`translate` の関数がこの結果を返すことの証明。 -/
+structure OnceStep (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) where
+  seen : Mentioned
+  tables : List Schema.Table
+  moved : List String
+  layouts : List (String × Layout)
+  responses : List Response
+  done : Done
+  columns : List (String × SqlType)
+  exchanges : List Exchange
+  read : Translate.scriptStep sha ds responses cs [] (declared cs (tableOf layouts) fun _ => true) moved tables seen = .ok (.done done columns exchanges)
+
+namespace OnceStep
+variable {sha : ByteArray → String} {ds : Proto.Descriptors} {cs : List ContractDecl}
+
+/-- 意味: ノード 1 つの文をすべて読んで変換した結果。答えが足りないか、どこかで断られれば「なし」。 -/
+def of (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) (responses : List Response) (seen : Mentioned)
+    (tables : List Schema.Table) (moved : List String) (layouts : List (String × Layout)) : Option (OnceStep sha ds cs) :=
+  match h : Translate.scriptStep sha ds responses cs [] (declared cs (tableOf layouts) fun _ => true) moved tables seen with
+  | .ok (.done done columns exchanges) => some ⟨seen, tables, moved, layouts, responses, done, columns, exchanges, h⟩
+  | _ => none
+
+/-- 意味: いま見ているノードが、結果を求めたノードと同じで、読んだ答えと、読んだテーブルの列がいまも同じか。`names` は、プロジェクトの
+テーブルの名前。 -/
+def fits (o : OnceStep sha ds cs) (look : String → Option Response) (names : List String) (visible : String → Option Layout) (moved : List String)
+    (tables : List Schema.Table) (x : Mentioned) : Bool :=
+  sameMentioned o.seen x && decide (o.tables = tables) && o.layouts.all (fun l => decide (visible l.1 = some l.2)) &&
+    tables.all (fun t => o.moved.contains t.table == moved.contains t.table) && o.responses.all (fun r => sameResponse (look r.id) r) &&
+    (clash names x.node).isNone
+
+theorem step_eq {o : OnceStep sha ds cs} {look : String → Option Response} {responses : List Response}
+    (hl : ∀ id, look id = responses.find? (·.id == id)) {names : List String} {visible : String → Option Layout} {moved : List String}
+    {tables : List Schema.Table} {x : Mentioned} (h : o.fits look names visible moved tables x = true) :
+    Translate.scriptStep sha ds responses cs names (declared cs visible fun _ => true) moved tables x = .ok (.done o.done o.columns o.exchanges) := by
+  unfold fits at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h
+  have h1 := sameMentioned_eq h1
+  have h2 := of_decide_eq_true h2
+  subst h1
+  subst h2
+  refine scriptStep_keeps o.read ?_ ?_ rfl ?_ ?_
+  · intro id r hf
+    have hi : r.id = id := by simpa using List.find?_some hf
+    subst hi
+    exact (hl r.id).symm.trans (sameResponse_eq (List.all_eq_true.1 h5 r (List.mem_of_find?_eq_some hf)))
+  · exact Once.within_of (fun n l hn => of_decide_eq_true (List.all_eq_true.1 h3 (n, l) (Once.tableOf_mem hn))) fun _ hf => hf
+  · exact Option.isNone_iff_eq_none.1 h6
+  · intro t ht
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
+    exact beq_iff_eq.1 (List.all_eq_true.1 h4 u hu)
+
+end OnceStep
 
 /-! ## The steps of `translate` with it -/
 
@@ -368,10 +459,11 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
     | .error e => .error e
     | .ok none => .ok (.wait [r])
     | .ok (some a) =>
-        if !a.plan.tables.all ((tables.map (·.table)).contains ·) then
+        let reads := (a.plan.tables ++ a.stmt.scan.mentions).eraseDups
+        if !reads.all ((tables.map (·.table)).contains ·) then
           Translate.stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done
-            ⟨⟨x.node, x.sql, tables, Translate.queryStage x.node.kind (Translate.reading p.moved a.plan a.stmt), a.plan.callees.eraseDups, a.plan.tables.eraseDups, a.notes⟩,
+            ⟨⟨x.node, x.sql, tables, Translate.queryStage x.node.kind (Translate.reading p.moved a.plan a.stmt), a.plan.callees.eraseDups, reads, a.notes⟩,
               a.kept p.moved, a.kept_same p.moved _⟩ a.columns
             [⟨x.request.id, x.request.entry.name, digest sha (k.map (·.askedDigest)) x.request.payload, digest sha (k.map (·.answerDigest)) x.payload⟩, 
               ⟨r.id, r.entry.name, digest sha (k.map (·.requestDigest)) r.payload, digest sha (k.map (·.replyDigest)) a.payload⟩])
@@ -403,8 +495,31 @@ theorem queryStep_eq {sha : ByteArray → String} (once : String → Option (Onc
         rw [h]; dsimp only; rw [h']; dsimp only; rw [← hn]
         split <;> rfl
 
-/-- `Translate.nodeStep`, with the statements that were converted once. -/
-def nodeStep {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) (look : String → Option Response)
+/-- `Translate.scriptStep`, with the scripts that were read once. -/
+def scriptStep {sha : ByteArray → String} (steps : String → Option (OnceStep sha ds cs)) (look : String → Option Response)
+    (responses : List Response) (f : Fixed) (p : Partial ds cs) (tables : List Schema.Table) (x : Mentioned) : M Translate.Looked :=
+  let plain := fun _ : Unit => Translate.scriptStep sha ds responses cs f.tableNames (declared cs p.visible fun _ => true) p.moved tables x
+  match steps x.node.name with
+  | some o => if o.fits look f.tableNames p.visible p.moved tables x then .ok (.done o.done o.columns o.exchanges) else plain ()
+  | none => plain ()
+
+theorem scriptStep_eq {sha : ByteArray → String} (steps : String → Option (OnceStep sha ds cs)) {look : String → Option Response}
+    {responses : List Response} (hl : ∀ id, look id = responses.find? (·.id == id)) (f : Fixed) (hf : f.contracts = cs)
+    (p : Partial ds cs) (tables : List Schema.Table) (x : Mentioned) :
+    scriptStep steps look responses f p tables x =
+      Translate.scriptStep sha ds responses f.contracts f.tableNames (declared cs p.visible fun _ => true) p.moved tables x := by
+  unfold scriptStep
+  rw [hf]
+  dsimp only
+  split
+  · split
+    · rename_i h; exact (OnceStep.step_eq hl h).symm
+    · rfl
+  · rfl
+
+/-- `Translate.nodeStep`, with what was read and converted once. -/
+def nodeStep {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs))
+    (steps : String → Option (OnceStep sha ds cs)) (look : String → Option Response)
     (responses : List Response) (f : Fixed) (resolve : String → Option String) (p : Partial ds cs) (x : Mentioned) : M (Partial ds cs) :=
   let declaredDeps := x.node.declaredDeps.filter (¬ f.external.contains ·)
   let deps := if Translate.queryOnly x.node then declaredDeps.filter (x.names.filterMap resolve).contains else declaredDeps
@@ -412,12 +527,13 @@ def nodeStep {sha : ByteArray → String} (once : String → Option (Once ds cs)
   else
     let tables := deps.filterMap fun d => p.tables.find? (·.table = d)
     if Translate.queryOnly x.node then (queryStep once keep look responses p tables x).map p.next
-    else (Translate.scriptStep sha ds responses f.contracts f.tableNames (declared cs p.visible fun _ => true) p.moved tables x).map fun l => p.next (.of l)
+    else (scriptStep steps look responses f p tables x).map fun l => p.next (.of l)
 
-theorem nodeStep_eq {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) {look : String → Option Response}
+theorem nodeStep_eq {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs))
+    (steps : String → Option (OnceStep sha ds cs)) {look : String → Option Response}
     {responses : List Response} (hl : ∀ id, look id = responses.find? (·.id == id)) (f : Fixed) (hf : f.contracts = cs)
     (g : Dependency.Graph) (p : Partial ds cs) (x : Mentioned) :
-    (nodeStep once keep look responses f g.resolve p x).map (·.plain) = Translate.nodeStep sha ds responses f g p.plain x := by
+    (nodeStep once keep steps look responses f g.resolve p x).map (·.plain) = Translate.nodeStep sha ds responses f g p.plain x := by
   unfold nodeStep Translate.nodeStep
   dsimp only
   generalize (if Translate.queryOnly x.node then _ else _ : List String) = deps
@@ -434,21 +550,23 @@ theorem nodeStep_eq {sha : ByteArray → String} (once : String → Option (Once
       | ok l => exact congrArg Except.ok (next_plain p l)
     | false =>
       simp only [Bool.false_eq_true, ite_false]
+      rw [scriptStep_eq steps hl f hf]
       rw [show p.plain.moved = p.moved from rfl, show p.plain.decls = declared cs p.visible fun _ => true from rfl]
       cases Translate.scriptStep sha ds responses f.contracts f.tableNames (declared cs p.visible fun _ => true) p.moved _ x with
       | error e => rfl
       | ok l => refine congrArg Except.ok ((next_plain p _).trans ?_); cases l <;> rfl
 
-theorem steps_eq {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) {look : String → Option Response}
+theorem steps_eq {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs))
+    (steps : String → Option (OnceStep sha ds cs)) {look : String → Option Response}
     {responses : List Response} (hl : ∀ id, look id = responses.find? (·.id == id)) (f : Fixed) (hf : f.contracts = cs)
     (g : Dependency.Graph) : ∀ (xs : List Mentioned) (p : Partial ds cs),
-    (xs.foldlM (nodeStep once keep look responses f g.resolve) p).map (·.plain) = xs.foldlM (Translate.nodeStep sha ds responses f g) p.plain
+    (xs.foldlM (nodeStep once keep steps look responses f g.resolve) p).map (·.plain) = xs.foldlM (Translate.nodeStep sha ds responses f g) p.plain
   | [], _ => rfl
   | x :: xs, p => by
-    simp only [List.foldlM_cons, ← nodeStep_eq once keep hl f hf g p x]
-    cases nodeStep once keep look responses f g.resolve p x with
+    simp only [List.foldlM_cons, ← nodeStep_eq once keep steps hl f hf g p x]
+    cases nodeStep once keep steps look responses f g.resolve p x with
     | error e => rfl
-    | ok p' => exact steps_eq once keep hl f hf g xs p'
+    | ok p' => exact steps_eq once keep steps hl f hf g xs p'
 
 /-! ### The conversion of the whole pipeline -/
 
@@ -589,17 +707,100 @@ theorem stagesConv_eq (uses : Callee → Bool) : ∀ (ys : List (Ready ds cs)) (
     dsimp only
     split <;> · rw [stagesConv_eq uses ys, declared_grow] <;> rfl
 
+/-! #### With the types of the views found once -/
+
+/-- `singleConv`, with the columns `ks` of the views. -/
+def singleBy (C : GoogleSql.Core.Decls) (vs : Views) (ks : GoogleSql.Core.ViewCols) (taken : Bool) (n : String) (v : Bool) (names : List String)
+    (found : List (String × SqlType)) (r : Rel) : GoogleSql.Tree.V GoogleSql.Tree.Converted :=
+  if r.readsWork then singleConv C vs taken n v names found r else do
+  if taken then GoogleSql.Tree.bad "pipeline" s!"two tables have the name {n}"
+  let ts := found.map (·.2)
+  if r.type? (C.over ks) [] ≠ some ts then GoogleSql.Tree.bad "pipeline" s!"the types of {n} differ with the views in place"
+  let cols := names.zip ts
+  if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ names then GoogleSql.Tree.bad "pipeline" s!"the columns of {n}"
+  .ok ⟨n, cols, [(n, cols)], if v then .view r ts else .table r ts⟩
+
+theorem singleBy_eq {C : GoogleSql.Core.Decls} {vs : Views} {ks : GoogleSql.Core.ViewCols} (h : vs.Typed C ks) (taken : Bool) (n : String) (v : Bool)
+    (names : List String) (found : List (String × SqlType)) (r : Rel) : singleBy C vs ks taken n v names found r = singleConv C vs taken n v names found r := by
+  unfold singleBy
+  split
+  · rfl
+  rename_i hw
+  have hw := h.plan_work (Bool.eq_false_iff.2 hw)
+  unfold singleConv
+  cases taken with
+  | true => rfl
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
+    rw [← Rel.type_plan h r []]
+    by_cases ht : (vs.plan r).type? C [] = some (found.map (·.2))
+    · rw [ite_eq_right (Decidable.not_not.2 ht), ite_eq_right (Decidable.not_not.2 ht), GoogleSql.Tree.reads_declared ht hw]; rfl
+    · rw [ite_eq_left ht, ite_eq_left ht]; rfl
+
+/-- `stageConv`, with the columns `ks` of the views. -/
+def stageBy (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (vs : Views) (ks : GoogleSql.Core.ViewCols) (x : String × GoogleSql.Tree.Stage) :
+    GoogleSql.Tree.V GoogleSql.Tree.Converted :=
+  (GoogleSql.Tree.stagesBy D C vs ks [x]) >>= fun
+    | [c] => .ok c
+    | _ => GoogleSql.Tree.bad "pipeline" x.1
+
+/-- `readyConv`, with the columns `ks` of the views. -/
+def readyBy (uses : Callee → Bool) (visible : String → Option Layout) (C : GoogleSql.Core.Decls) (vs : Views) (ks : GoogleSql.Core.ViewCols) (y : Ready ds cs) :
+    GoogleSql.Tree.V GoogleSql.Tree.Converted :=
+  match y.once with
+  | some o =>
+    if o.fits visible uses && !y.done.source.isCached then
+      singleBy C vs ks (visible y.done.raw.name).isSome y.done.raw.name y.done.source.isView (o.stmt.output.map (·.1)) o.columns o.plan
+    else stageBy (declared cs visible uses) C vs ks (y.done.raw.name, y.done.source)
+  | none => stageBy (declared cs visible uses) C vs ks (y.done.raw.name, y.done.source)
+
+theorem readyBy_eq (uses : Callee → Bool) (visible : String → Option Layout) {C : GoogleSql.Core.Decls} {vs : Views} {ks : GoogleSql.Core.ViewCols}
+    (h : vs.Typed C ks) (y : Ready ds cs) : readyBy uses visible C vs ks y = readyConv uses visible C vs y := by
+  unfold readyBy readyConv stageBy stageConv
+  simp only [singleBy_eq h, GoogleSql.Tree.stagesBy_eq _ h]
+
+/-- 意味: `stagesConv` と同じ変換。`ks` は、ビュー `vs` の列の型。後で作るテーブルが前のものと同じ名前を持つところからは、`stagesConv` で続ける。 -/
+def stagesOnce (uses : Callee → Bool) (visible : String → Option Layout) (C : GoogleSql.Core.Decls) (vs : Views) (ks : GoogleSql.Core.ViewCols) :
+    List (Ready ds cs) → GoogleSql.Tree.V (List GoogleSql.Tree.Converted)
+  | [] => .ok []
+  | y :: rest => do
+    let c ← readyBy uses visible C vs ks y
+    let visible' := ((declared cs visible uses).grow c.outs).tables
+    match c.stage with
+    | .view r ts | .cached r ts =>
+      if r.type? (C.over ks) [] = some ts ∧ r.readsWork = false then .ok (c :: (← stagesOnce uses visible' C ((c.name, vs.plan r) :: vs) ((c.name, ts) :: ks) rest))
+      else .ok (c :: (← stagesConv uses visible' C ((c.name, vs.plan r) :: vs) rest))
+    | _ =>
+      if GoogleSql.Tree.newTables C c.outs then .ok (c :: (← stagesOnce uses visible' (GoogleSql.Tree.growTables C c.outs) vs ks rest))
+      else .ok (c :: (← stagesConv uses visible' (GoogleSql.Tree.growTables C c.outs) vs rest))
+
+theorem stagesOnce_eq (uses : Callee → Bool) : ∀ (ys : List (Ready ds cs)) (visible : String → Option Layout) {C : GoogleSql.Core.Decls} {vs : Views}
+    {ks : GoogleSql.Core.ViewCols}, vs.Typed C ks → stagesOnce uses visible C vs ks ys = stagesConv uses visible C vs ys
+  | [], _, _, _, _, _ => rfl
+  | y :: ys, visible, C, vs, ks, h => by
+    rw [stagesOnce, stagesConv, readyBy_eq uses visible h]
+    congr 1; funext c
+    dsimp only
+    split
+    iterate 2
+      · split
+        · rename_i ht; rw [stagesOnce_eq uses ys _ (h.cons ht.2 ((Rel.type_plan h _ _).trans ht.1))]
+        · rfl
+    · split
+      · rename_i hn; rw [stagesOnce_eq uses ys _ (h.within (GoogleSql.Tree.newTables_within hn))]
+      · rfl
+
 /-- `Translate.finished`, with the statements that were converted once. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Partial ds cs) : M Translate.Delivered :=
   if !p.needed.isEmpty then Translate.stopNeed i.responses p.needed
   else if p.done.length ≠ f.static.sqls.length then Translate.stopFailed "a node of the closure could be neither converted nor asked for"
   else
-    let visible := (Translate.treeDecls f.static.sources cs).tables
+    let visible := (Translate.treeDecls (Translate.usedInputs f p.plain.done) cs).tables
     let uses := fun c => p.done.any (·.done.calls.contains c)
     let es : GoogleSql.Tree.Stages := p.done.map fun y => (y.done.raw.name, y.done.source)
     let conv : GoogleSql.Tree.V (List GoogleSql.Tree.Converted) := do
       GoogleSql.Tree.Stages.fits (declared cs visible uses) es f.static.tr.name
-      stagesConv uses visible (declared cs visible uses).core [] p.done
+      stagesOnce uses visible (declared cs visible uses).core [] [] p.done
     match conv with
     | .error r => Translate.stopReasons f.static.tr.name r
     | .ok cl =>
@@ -616,7 +817,7 @@ theorem finished_eq (sha : ByteArray → String) (i : StepInput) (f : Fixed) (hf
     finished sha i f p = Translate.finished sha i f p.plain := by
   unfold finished Translate.finished
   have hd : Translate.finalDecls f p.plain.done =
-      declared cs (Translate.treeDecls f.static.sources cs).tables fun c => p.done.any (·.done.calls.contains c) := by
+      declared cs (Translate.treeDecls (Translate.usedInputs f p.plain.done) cs).tables fun c => p.done.any (·.done.calls.contains c) := by
     subst hf
     unfold Translate.finalDecls declared Translate.usedContracts Partial.plain
     simp only [List.any_map]
@@ -625,7 +826,7 @@ theorem finished_eq (sha : ByteArray → String) (i : StepInput) (f : Fixed) (hf
   have hl : p.plain.done.length = p.done.length := by simp [Partial.plain]
   rw [hd, hn, hl]
   dsimp only
-  simp only [stagesConv_eq]
+  simp only [stagesOnce_eq _ _ _ .nil, stagesConv_eq]
   rfl
 
 theorem declared_all (tables : List Schema.Table) (cs : List ContractDecl) :
@@ -635,30 +836,51 @@ theorem declared_all (tables : List Schema.Table) (cs : List ContractDecl) :
   rw [h]
   rfl
 
-/-- 意味: ノードの文から 1 回だけ計算したもの。変換と、要求と答え。 -/
+/-- 意味: ノードの文から 1 回だけ計算したもの。1 つの問い合わせの変換、要求と答え、文をいくつも送るノードを読んだ結果。 -/
 structure Stock (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) where
   once : Std.HashMap String (Once ds cs) := ∅
   kept : Std.HashMap String (Kept sha ds cs) := ∅
+  steps : Std.HashMap String (OnceStep sha ds cs) := ∅
 
 /-- 意味: ノードを依存の順にたどり、それぞれの文を 1 回だけ読んで変換した表。`tables` は、入力テーブル、`names` と `replies` は、ノードの
-名前から解析器の 2 つの答えを引くもの。答えが無いか、断られる文は、表に入らない。 -/
+名前から解析器の 2 つの答えを引くもの、`scripts` は、文をいくつも送るノードの、文ごとの答え。答えが無いか、断られるノードは、表に入らない。 -/
 def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : List ContractDecl) (tables : Std.HashMap String Schema.Table)
-    (names replies : String → Option Translate.Reply) (nodes : List Adapter.RawNode) : Stock sha ds cs :=
+    (names replies : String → Option Translate.Reply) (scripts : String → List Response) (nodes : List Adapter.RawNode) : Stock sha ds cs :=
   (nodes.foldl (fun (layouts, tables, acc) n =>
-    match n.compiledSql, replies n.name with
-    | some sql, some (.answer 0 payload) =>
-      match Once.of ds cs sql payload (n.declaredDeps.filterMap fun d => (layouts[d]?).map (d, ·)) with
-      | some o =>
-        let kept := match names n.name with
-          | some (.answer 0 answer) =>
-            match Kept.of sha ds cs n.name sql answer payload (n.declaredDeps.filterMap (tables[·]?)) with
+    let found := n.declaredDeps.filterMap (tables[·]?)
+    let see := fun (deps : List String) => deps.filterMap fun d => (layouts[d]?).map (d, ·)
+    let keep := fun (sql : String) (reply : ByteArray) =>
+      match names n.name with
+      | some (.answer 0 answer) => Kept.of sha ds cs n.name sql answer reply found
+      | _ => none
+    let layout := fun (cols : List (String × SqlType)) => (⟨cols.map (·.1), cols.map (·.2), (List.range cols.length).map some⟩ : Layout)
+    if Translate.queryOnly n then
+      match n.compiledSql, replies n.name with
+      | some sql, some (.answer 0 payload) =>
+        match Once.of ds cs sql payload (see n.declaredDeps) with
+        | some o =>
+          let kept := match keep sql payload with
             | some k => acc.kept.insert n.name k
             | none => acc.kept
-          | _ => acc.kept
-        (layouts.insert n.name ⟨o.columns.map (·.1), o.columns.map (·.2), (List.range o.columns.length).map some⟩,
-          tables.insert n.name (Translate.outputTable n.name o.columns), ⟨acc.once.insert n.name o, kept⟩)
+          (layouts.insert n.name (layout o.columns), tables.insert n.name (Translate.outputTable n.name o.columns),
+            { acc with once := acc.once.insert n.name o, kept })
+        | none => (layouts, tables, acc)
+      | _, _ => (layouts, tables, acc)
+    else
+      -- of `k` only the part of round A is used: `translate` asks nothing about the compiled query of such a node alone
+      match n.compiledSql.bind fun sql => keep sql ByteArray.empty with
       | none => (layouts, tables, acc)
-    | _, _ => (layouts, tables, acc)) (tables.map fun _ => Translate.layout, tables, ({} : Stock sha ds cs))).2.2
+      | some k =>
+        let moved := n.declaredDeps.filter fun d => layouts.contains (GoogleSql.Core.after d)
+        match OnceStep.of sha ds cs (scripts n.name) ⟨n, k.sql, k.asked, k.names, k.answer⟩ found moved
+            (see (n.declaredDeps ++ moved.map GoogleSql.Core.after)) with
+        | none => (layouts, tables, acc)
+        | some o =>
+          let visible := layouts.insert n.name (layout o.columns)
+          (if o.done.source.isUpdate then visible.insert (GoogleSql.Core.after n.name) (layout o.columns) else visible,
+            tables.insert n.name (Translate.outputTable n.name o.columns),
+            { acc with kept := acc.kept.insert n.name k, steps := acc.steps.insert n.name o }))
+    (tables.map fun _ => Translate.layout, tables, ({} : Stock sha ds cs))).2.2
 
 end
 end Flowtract.Assess

@@ -133,6 +133,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use flowtract_core::read::sha256_hex;
@@ -142,7 +143,7 @@ use crate::area::{self, Told};
 use crate::bounded::{self, Bounds, Gate, Stopped};
 use crate::read::{exchange_with, options_of};
 use crate::output::{inside, named_places, permitted, project_places, write_files, Inputs, Judge, Place};
-use crate::translate::{bundle, failed, located, obj, pipeline_head, protocol_of, values, Answers, Run, Tools};
+use crate::translate::{bundle, conversed, failed, located, obj, pipeline_head, protocol_of, values, Answers, Run, Tools};
 use crate::workspace::{self, Refusal, Workspace};
 use crate::{shown, Outcome};
 
@@ -158,7 +159,7 @@ const VERIFIER: &str = "verifier flowtract-verify";
 pub struct VerifyTools {
     /// The Lean verifier `flowtract-verify`.
     pub verifier: PathBuf,
-    /// The model generator and the analyzer bundle, as for `translate` (the translator is not started).
+    /// The model generator and the analyzer bundle, as for `translate` (the translator collects the answers of the analyzer; the verifier translates).
     pub pipeline: Tools,
 }
 
@@ -591,7 +592,7 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
         Some(read) => {
             let bundle = bundle(&tools.pipeline)?;
             let head = pipeline_head(&plan.translate_options, &tools.pipeline, run, &bundle, read, &workspace, &config.specification)?;
-            Some((head, bundle))
+            Some((head, Arc::new(bundle)))
         }
         None => None,
     };
@@ -626,8 +627,13 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
     }
     unchanged("looked at after the build of the proofs, before the verifier was started")?;
 
-    // --- the loop
-    let mut answers = Answers::default();
+    // --- the answers of the analyzer in one conversation, as far as it gives them; then the loop, in which the verifier makes
+    // the translation itself from the answers and asks for what is missing
+    let collected = match &pipeline {
+        Some((head, bundle)) => conversed(&tools.pipeline, "--collect", head, bundle, run)?,
+        None => None,
+    };
+    let mut answers = collected.map(|(_, answers)| answers).unwrap_or_default();
     loop {
         let document = match &pipeline {
             Some((head, _)) => format!("{},\"specificationFiles\":{},\"specificationIdentity\":{},\"translate\":{},\"responses\":[{}]}}}}", prefix, specification, identity, head, answers.responses.join(",")),

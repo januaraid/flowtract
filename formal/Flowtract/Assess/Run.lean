@@ -526,9 +526,10 @@ def targetsOf {sha : ByteArray → String} (b : Base sha) : List RawNode :=
   | some t => (b.given.look t).toList
   | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter makesTable
 
-/-- 意味: 診断したノードの、作成のクエリを 1 回ずつ変換したもの。どの対象の変換にも使う。 -/
+/-- 意味: 診断したノードの、作成のクエリか、送る文のすべてを、1 回ずつ読んで変換したもの。どの対象の変換にも使う。 -/
 def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option (Converted sha b.shared) :=
-  Converted.of sha b.shared (b.project.schemas.toList.map (·.2)) (fun n => pool[Translate.namesId n]?) (fun n => pool[Translate.analyzeId n]?) b.nodes
+  Converted.of sha b.shared (b.project.schemas.toList.map (·.2)) (fun n => pool[Translate.namesId n]?) (fun n => pool[Translate.analyzeId n]?)
+    (scriptAnswers pool) b.nodes
 
 /-- 意味: ノードの診断がそろったあとの、結果。 -/
 def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool)
@@ -590,17 +591,19 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       attempt sha b.shared (b.once pool) b.wantInc b.wantFr (targetInput b pool t.name t.closure) = .ok (format, toFile, T) ∧
       (∀ n ∈ T.nodes, ∀ f ∈ n.calls, .contract ∈ t.marks ∧ ∃ r, t.rests = some r ∧ f ∈ r.contracts) ∧
       (∀ p ∈ T.premises, .size p.1 ∈ t.marks) ∧
+      (T.clockNodes ≠ [] → .clock ∈ t.marks) ∧
       (∀ n ∈ T.nodes, n.source.unprotected (Translate.treeDecls [] b.project.contracts) = true → .unprotected ∈ t.marks) ∧
       (∀ p ∈ Translate.readingTexts, p ∈ T.readingPremises → .laterRead ∈ t.marks) ∧
       (∀ u ∈ T.states, .state ∈ t.marks) ∧
       (GoogleSql.Tree.zonePremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
       (∀ q ∈ T.statementPremises, .statements ∈ t.marks) := by
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
-  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun n hn hu => ?_, fun p hp hv => ?_,
+  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun hc => ?_, fun n hn hu => ?_, fun p hp hv => ?_,
     fun u hu => ?_, fun hz => ?_, fun q hq => ?_⟩
   · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩
     exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
+  · rw [TargetReport.marks, hr]; exact Rests.clock_marked hc
   · rw [TargetReport.marks, hr]; exact Rests.unprotected_marked hn hu
   · rw [TargetReport.marks, hr]; exact Rests.laterRead_marked hp hv
   · rw [TargetReport.marks, hr]; exact Rests.state_marked hu

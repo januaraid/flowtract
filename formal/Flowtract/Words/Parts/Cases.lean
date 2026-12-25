@@ -190,18 +190,19 @@ reading_phrase pcSizes (P : Verify.Program) : "{P}が、どれかの場合に測
 reading_phrase pcEnvironmentRef (P : Verify.Program) : "{P}についての、実行環境の容量の前提を指す参照" := P.environmentRef
 reading_phrase pcPremiseRefs (P : Verify.Program) (ref : Schema.Table → String × Digest) :
     "{P}について Flowtract が置く前提を指す参照の一覧（スキーマの参照は{ref}で求める）"
-  note "入力テーブルのスキーマ、実行の前の状態のスキーマ、契約、実行環境の容量の順。容量の前提は、大きさを測る処理があるときだけ入る。作成者の前提は含まない。" := P.premiseRefs ref
+  note "入力テーブルのスキーマ、実行の前の状態のスキーマ、契約、実行環境の容量、実行の時点の順。容量の前提は大きさを測る処理があるときだけ、時点の前提は現在の日付や時刻を使う文があるときだけ入る。作成者の前提は含まない。" := P.premiseRefs ref
 reading_phrase pcPremises (P : Verify.Program) (ref : Schema.Table → String × Digest) (all : List Core.Contract) :
     "{P}について Flowtract が置く前提と、それを指す参照の組の一覧（スキーマの参照は{ref}で求め、契約の定数は{all}）"
-  note "容量の前提は、大きさを測る処理があるときだけ入る。作成者の前提は含まない。" := P.premises ref all
+  note "容量の前提は大きさを測る処理があるときだけ、時点の前提は現在の日付や時刻を使う文があるときだけ入る。作成者の前提は含まない。" := P.premises ref all
 reading_phrase pcAllRefs (P : Verify.Program) (ref : Schema.Table → String × Digest) (u : AssumptionSet) :
     "{P}について Flowtract が置く前提を指す参照に、作成者の前提の参照{u}を続けた一覧（スキーマの参照は{ref}で求める）" := P.allRefs ref u
 reading_phrase pcOutcomes (P : Verify.Program) (E : RunWorld) : "{E}での、{P}の実行の意味"
   note "入力ごとに、テーブルの有無がそのとおりであるどの実行の結果も許す。成功しうるなら結果の行、起こりうるエラーがあるなら失敗。測る大きさが INT64 に収まる実行だけを数える。" := P.outcomes E
 reading_phrase pcProgramElab (P : Verify.Program) (c : List (String × Digest)) (ref : Schema.Table → String × Digest) (L : Verify.Project) :
     "{P}の 1 回の検証で、識別値が何を指すかの対応（依存閉包の識別：{c}、スキーマの参照は{ref}で求め、プロジェクトの定義は{L}）" := P.elab c ref L
-reading_phrase pcProgramAdmissible (P : Verify.Program) (as : List AssumptionDef) (db : Database) :
-    "{db}は、{P}の入力テーブルの宣言と、実行の前にあるテーブルの期待するスキーマに合い、前提{as}をすべて満たす" := P.Admissible as db
+reading_phrase pcProgramMoment (P : Verify.Program) (E : RunWorld) : "世界{E}で{P}の対象を作る文を始める時点" note "ビューなら、それを読む文を始める時点。" := P.moment E
+reading_phrase pcProgramAdmissible (m : RunMoment) (P : Verify.Program) (as : List AssumptionDef) (db : Database) :
+    "{db}は、{P}の入力テーブルの宣言と、実行の前にあるテーブルの期待するスキーマに合い、{m}を実行の時点として、前提{as}をすべて満たす" := @Verify.Program.Admissible m P as db
 reading_phrase pcCaseOf (db : Database) : "テーブルの有無を{db}のとおりとし、どのノードにも全件更新を求めない場合" := Verify.caseOf db
 
 /-! ## The SQL of a run (`Flowtract.Verify.EndToEnd`) -/

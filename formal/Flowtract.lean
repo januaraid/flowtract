@@ -43,7 +43,9 @@ import Flowtract.Words.Parts.Conversions
 import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Words.Parts.ScriptNodes
+import Flowtract.Words.Parts.Scale
 import Flowtract.Words.Parts.ScriptRead
+import Flowtract.Words.Parts.Scripts
 import Flowtract.Words.Parts.Settings
 import Flowtract.Words.Parts.StatesOrder
 import Flowtract.Words.Parts.TextTime
@@ -91,6 +93,8 @@ import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.Keeps
 import Flowtract.GoogleSql.Core.Merge.Newest
+import Flowtract.GoogleSql.Core.Merge.Partitions
+import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.SeveralTables
 import Flowtract.GoogleSql.Core.Cases.OrderedAggregates
@@ -237,6 +241,7 @@ import Flowtract.Reading.Quality
 import Flowtract.Reading.Term
 import Flowtract.Assess.Overview
 import Flowtract.Assess.Render
+import Flowtract.Assess.Collect
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review

@@ -243,8 +243,11 @@ theorem addMacro_modelNode (kv : String × Json) (ctx : Context)
   have hd : modelDeps ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = modelDeps ctx inc fr e := by
     unfold modelDeps namedSources
     rw [addMacro_incrementalCode, addMacro_incrementalCode]
+  have hp : keptProblems ctx (inc.map (addMacro kv)) e = keptProblems ctx inc e := by
+    unfold keptProblems replacedAlways
+    simp only [addMacro_otherEntry]
   unfold modelNode sourceProblems
-  rw [hd, hk, hi, hf, hr, addMacro_otherEntry, addMacro_otherEntry]
+  rw [hp, hd, hk, hi, hf, hr, addMacro_otherEntry, addMacro_otherEntry]
 
 theorem addMacro_snapshotNode (kv : String × Json) (ctx : Context) (inc fr : Option Json) (e : Json) :
     snapshotNode ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = snapshotNode ctx inc fr e := by

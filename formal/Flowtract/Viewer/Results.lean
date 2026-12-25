@@ -403,7 +403,7 @@ theorem unused_apart (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPr
   have : c.premiseRows.2.isEmpty = false := by simp [List.ne_nil_of_mem hr]
   simp [when, this]
 
-/-- 題名: 前提の出どころの 5 つ（要件の作成者、入力テーブルのスキーマの宣言、SQL から決まる既にあるテーブルの列、実行環境の容量、外部の処理の契約）は、違う言葉で示す
+/-- 題名: 前提の出どころの 6 つ（要件の作成者、入力テーブルのスキーマの宣言、SQL から決まる既にあるテーブルの列、実行環境の容量、実行の時点、外部の処理の契約）は、違う言葉で示す
 
 変数:
 * `a` — 前提の出どころ
@@ -411,7 +411,7 @@ theorem unused_apart (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPr
 theorem origins_differ (a b : PremiseOrigin) (h : originWord (Verify.originName a) = originWord (Verify.originName b)) : a = b := by
   cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
 
-/-- 題名: 現在の対象についての結果が頼る外部の処理の契約、入力テーブルのスキーマ、実行環境の容量は、どれも、外部で確認する前提の表に、その出どころの行がある
+/-- 題名: 現在の対象についての結果が頼る外部の処理の契約、入力テーブルのスキーマ、実行環境の容量、実行の時点は、どれも、外部で確認する前提の表に、その出どころの行がある
 
 変数:
 * `c` — ページを作る内容
@@ -420,18 +420,19 @@ theorem origins_differ (a b : PremiseOrigin) (h : originWord (Verify.originName 
 theorem premise_there (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPresent c.P.targetStatus[J.s sr "target"]? = true)
     (hm : p ∈ J.l (resOf sr) "outsidePremises") :
     ((J.s p "kind" = "contract" → c.contractRow sr p ∈ c.premiseRows.1) ∧ (J.s p "kind" = "inputSchema" → c.schemaRow sr p ∈ c.premiseRows.1) ∧
-      (J.s p "kind" = "executionEnvironment" → capacityRow sr p ∈ c.premiseRows.1)) ∧
+      (J.s p "kind" = "executionEnvironment" → capacityRow sr p ∈ c.premiseRows.1) ∧ (J.s p "kind" = "currentTime" → clockRow sr p ∈ c.premiseRows.1)) ∧
       ∀ r ∈ c.premiseRows.1, Has c.projectPage (premiseTable c.premiseRows.1) := by
   have hr : sr ∈ presentResults c.P := List.mem_filter.mpr ⟨h, hp⟩
   have ho : ∀ k, J.s p "kind" = k → p ∈ (J.l (resOf sr) "outsidePremises").filter fun p => J.s p "kind" == k :=
     fun k hk => List.mem_filter.mpr ⟨hm, by simp [hk]⟩
-  refine ⟨⟨fun hk => ?_, fun hk => ?_, fun hk => ?_⟩, fun r hr => ?_⟩
+  refine ⟨⟨fun hk => ?_, fun hk => ?_, fun hk => ?_, fun hk => ?_⟩, fun r hr => ?_⟩
   · refine List.mem_flatMap.mpr ⟨sr, hr, ?_⟩
-    iterate 4 refine List.mem_append_left _ ?_
+    iterate 5 refine List.mem_append_left _ ?_
     exact List.mem_map_of_mem (ho _ hk)
   · refine List.mem_flatMap.mpr ⟨sr, hr, ?_⟩
-    iterate 3 refine List.mem_append_left _ ?_
+    iterate 4 refine List.mem_append_left _ ?_
     exact List.mem_append_right _ (List.mem_map_of_mem (ho _ hk))
+  · exact List.mem_flatMap.mpr ⟨sr, hr, List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem (ho _ hk)))⟩
   · exact List.mem_flatMap.mpr ⟨sr, hr, List.mem_append_right _ (List.mem_map_of_mem (ho _ hk))⟩
   · unfold Ctx.projectPage; dsimp only
     refine has_el (k := premiseTable c.premiseRows.1) ?_ (.here _ rfl)

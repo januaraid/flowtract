@@ -113,7 +113,7 @@
 | `column_types` | 1 | 種（seed）だけが使う | |
 | `event_time`、`lookback`、`begin` | 1 | そのテーブルの行は変わらない。`event_time` は、それを読む `microbatch` のモデルの条件になる。`lookback` と `begin` は、実行するバッチを選ぶだけで、検証はどのバッチについても行う | |
 | `batch_size`、`concurrent_batches` | 2（増分更新でなければ 1） | `microbatch` のバッチの長さと、同時に動かすか | 下の `microbatch` |
-| `on_configuration_change`、`enable_refresh`、`refresh_interval_minutes`、`max_staleness` | 1 | マテリアライズドビューだけが使う。そこでは、`max_staleness` は返る行の時点を決め、`on_configuration_change` は `apply` 以外なら前提になる | 前提: 既にあるビューが、いまの SQL と設定から作られている（`full_refresh: true` なら不要） |
+| `on_configuration_change`、`enable_refresh`、`refresh_interval_minutes`、`max_staleness` | 1 | マテリアライズドビューだけが使う。そこでは、`max_staleness` は返る行の時点を決め、`on_configuration_change` は `apply` 以外なら前提になる | 前提: 既にあるビューが、いまの SQL と設定から作られている（`full_refresh: true` なら不要）、実行の始まりにビューを読める。実行のたびに作り直されるテーブルの上のビューは、`full_refresh: true` でなければ断る（4） |
 | `packages`、`submission_method`、`enable_list_inference`、`intermediate_format`、`notebook_template_id` | 1 | Python のモデルだけが使う | |
 | `copy_materialization` | 1 | 複製（copy）だけが使う | |
 

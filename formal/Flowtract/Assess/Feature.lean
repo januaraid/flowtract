@@ -158,6 +158,8 @@ inductive Matter where
   | outputColumn
   /-- A statement nested deeper than the reader follows. -/
   | nesting
+  /-- A statement larger than Flowtract follows once its common table expressions are in place. -/
+  | size
   /-- A part of an analysed statement whose inside was not examined for every obstacle. -/
   | notExamined
   /-- Flowtract itself could not do its work on this part. -/
@@ -171,7 +173,7 @@ def all : List Matter :=
     .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency,
     .dependencies, .nodeKind, .incrementalUpdate, .surroundingSql, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
     .missingContract, .contractMismatch, .declaration, .externalTableColumns, .spelling, .constantForm,
-    .typeOperation, .outputColumn, .nesting, .notExamined, .toolFailure]
+    .typeOperation, .outputColumn, .nesting, .size, .notExamined, .toolFailure]
 
 def name : Matter → String
   | .missingSchema => "schema of an external input table not given"
@@ -183,7 +185,7 @@ def name : Matter → String
   | .duplicateNode => "name used by more than one node"
   | .undeclaredDependency => "dependency on something that is neither a node nor a declared source"
   | .nodeAndSource => "name of both a node and a declared source"
-  | .updateDeclaration => "incomplete declaration of an incremental update"
+  | .updateDeclaration => "incomplete or unusable declaration of an incremental update"
   | .dependencyCycle => "dependency cycle"
   | .defectiveDependency => "dependency on a node with a defect"
   | .dependencies => "table read without a declared dependency"
@@ -204,6 +206,7 @@ def name : Matter → String
   | .typeOperation => "operation on types without a defined meaning"
   | .outputColumn => "output column that cannot be stored under its name or type"
   | .nesting => "statement nested deeper than the reader follows"
+  | .size => "statement too large with its common table expressions in place"
   | .notExamined => "part of a statement that was not examined in full"
   | .toolFailure => "failure of the tool"
 

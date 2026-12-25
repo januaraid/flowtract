@@ -166,7 +166,7 @@ def nnDef : Premise := ⟨.author, ["raw.orders"], .there, fun _ => nn⟩
 
 /-- The assumption depends on `raw.orders` only: on any database it holds exactly if `nn`
 holds. -/
-theorem nnDef_holds (w : RunWorld) (db : Database) : nnDef.holds w db ↔ nn db := by
+theorem nnDef_holds [RunMoment] (w : RunWorld) (db : Database) : nnDef.holds w db ↔ nn db := by
   simp only [Premise.holds, nnDef, nn, restrictTo, List.mem_singleton, forall_eq, ↓reduceIte, and_iff_right_iff_imp]
   exact fun ⟨rows, h, _⟩ => by simp [h]
 
@@ -181,6 +181,7 @@ def E : Elab where
   sem w v target := (pipelineNodes resolveE v.closure).map fun _ => semOf w target
   resolve := resolveE
   lib := lib
+  moment w := ⟨w.day "mart.sales"⟩
 
 def closureE : List (String × Digest) := [("stg.orders", "sql:stg"), ("mart.sales", "sql:mart")]
 
@@ -247,7 +248,7 @@ theorem c_sound : CheckersSound E c where
     obtain ⟨d, hd, hp⟩ := hadm aNN (by simp)
     have hd' : d = nnDef := by simpa [E, lib] using hd.symm
     subst hd'
-    exact (nnDef_holds w db).1 hp
+    exact (@nnDef_holds (E.moment w) w db).1 hp
   counterexample := by intro _ _ h; simp [c] at h
   satWitness := by
     intro as d h
@@ -255,7 +256,7 @@ theorem c_sound : CheckersSound E c where
     refine ⟨world, dbE, trivial, fun a ha => ?_⟩
     have := h.2 a ha
     subst this
-    exact ⟨nnDef, by simp [E, lib], (nnDef_holds world dbE).2 nn_dbE⟩
+    exact ⟨nnDef, by simp [E, lib], (@nnDef_holds (E.moment world) world dbE).2 nn_dbE⟩
   satRefutation := by intro _ _ h; simp [c] at h
   resolve := rfl
   lib := rfl
@@ -316,7 +317,7 @@ theorem real_run_correct (w : RunWorld) (real : Semantics Database Table)
   intro a ha
   have ha' : a = aNN := by simpa [SpecIdentity.statedFor, req, spec, pE] using ha
   subst ha'
-  exact ⟨nnDef, by simp [E, lib], (nnDef_holds w db).2 hnn⟩
+  exact ⟨nnDef, by simp [E, lib], (@nnDef_holds (E.moment w) w db).2 hnn⟩
 
 /-- On the example data the output is `120, 80, 120` in some order. -/
 theorem real_run_three_orders (w : RunWorld) (real : Semantics Database Table)

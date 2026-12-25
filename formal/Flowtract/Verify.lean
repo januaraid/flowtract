@@ -3,7 +3,7 @@ import Flowtract.Obligation
 import Flowtract.Translate.Delivered
 import Flowtract.GoogleSql.Core.Established
 import Flowtract.GoogleSql.Core.WrittenRun
-import Flowtract.GoogleSql.Core.Exact
+import Flowtract.GoogleSql.Core.ClockUse
 import Flowtract.GoogleSql.Core.SeveralTables
 
 /-!
@@ -30,8 +30,9 @@ The propositions an author proves and the kernel checks, stated over the relatio
 assumptions normal execution was proved under. The statement of a proposition may be proved under
 fewer assumptions than normal execution needs; it is then about every run that succeeds.
 
-What a statement cannot say: `ReqDef.post` sees the input tables and the final table, not the day
-of the run. A requirement about CURRENT_DATE cannot be stated yet.
+What a statement can name: the input tables, the final table, and one moment, that at which the statement making the final table begins
+(`RunMoment`, `Model.moment`). The moments of the other statements it cannot name; the premise about the moments of a run (`Model.ClockFits`)
+says that they are not later.
 -/
 
 namespace Flowtract.Verify
@@ -43,20 +44,23 @@ open Flowtract.Translate (ContractDecl modelColumns requiredColumns)
 
 /-- 意味: 1 回の実行の形式モデル。対象の名前、宣言された外部の入力テーブル、閉包が呼ぶ相手の契約（値として読み取れる
 部分と、プロジェクトの定数の中での位置）、依存の順に並べた閉包。変換の結果から作られ、人は書かない。`absent` は、この実行の前には
-まだ無いテーブルの名前。増分更新のテーブルを初めて作る場合に現れる（`Program.at`）。 -/
+まだ無いテーブルの名前。増分更新のテーブルを初めて作る場合に現れる（`Program.at`）。`clocks` は、時点が問題になる文の名前で、`order` は、
+そのうちのどれがどれより先に始まるか。 -/
 structure Model where
   target : String
   inputs : List Schema.Table
   contracts : List ContractDecl := []
   nodes : Closure
   absent : List String := []
+  clocks : List String := []
+  order : List (String × String) := []
 
 /-- 意味: プロジェクトの契約の定数 `all` のうち、閉包が呼ぶ相手の契約。 -/
 def Model.contractsOf (m : Model) (all : List GoogleSql.Core.Contract) : List GoogleSql.Core.Contract := m.contracts.filterMap (all[·.index]?)
 
 /-- 意味: 証明の対象に使う宣言。入力テーブルの列の型と、契約。 -/
 def Model.decls (m : Model) (all : List GoogleSql.Core.Contract) : Decls where
-  tables n := (m.inputs.find? (·.table = n)).map fun t => (modelColumns t).map (·.2)
+  tables n := (m.inputs.find? fun t => @decide (t.table = n) (nameEq _ _)).map fun t => (modelColumns t).map (·.2)
   contracts := m.contractsOf all
 
 def Model.required (m : Model) (n : String) : List Nat := ((m.inputs.find? (·.table = n)).map requiredColumns).getD []
@@ -107,8 +111,11 @@ def schemaHolds (t : Schema.Table) (db : Database) : Prop := ∃ rows, db t.tabl
 
 def inputsConform (m : Model) (db : Database) : Prop := ∀ t ∈ m.inputs, schemaHolds t db
 
+/-- 意味: 要件の文と前提が名指しする時点。実行の世界 `E` で、対象を作る文を始める時点である。 -/
+@[reducible] def Model.moment (m : Model) (E : RunWorld) : RunMoment := ⟨E.day m.target⟩
+
 /-- 意味: 証明の対象になる入力。どの入力テーブルも宣言に合い、作成者の前提 `as` がどれも成り立つ。 -/
-def Admissible (m : Model) (as : List AssumptionDef) (db : Database) : Prop :=
+def Admissible [RunMoment] (m : Model) (as : List AssumptionDef) (db : Database) : Prop :=
   inputsConform m db ∧ ∀ a ∈ as, a.holds db
 
 section
@@ -117,7 +124,7 @@ variable {m : Model} {as bs : List AssumptionDef} {db : Database} {all : List Go
 /-- 題名: 入力が宣言に合うのは、どの入力テーブルも存在し、その行がどれも宣言どおりの行であるときに限る -/
 theorem inputsConform_iff : inputsConform m db ↔ ∀ t ∈ m.inputs, ∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r := Iff.rfl
 
-theorem Admissible.mono (h : ∀ a ∈ as, a ∈ bs) (hb : Admissible m bs db) : Admissible m as db :=
+theorem Admissible.mono [RunMoment] (h : ∀ a ∈ as, a ∈ bs) (hb : Admissible m bs db) : Admissible m as db :=
   ⟨hb.1, fun a ha => hb.2 a (h a ha)⟩
 
 theorem inputsConform.fits (h : inputsConform m db) : (m.decls all).Fits db := by
@@ -179,16 +186,23 @@ end
 def Model.Fits (m : Model) (E : RunWorld) (db : Database) (st : Nat → Step) : Prop :=
   ∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits E m.nodes m.target db st k
 
+/-- **The premise about the moments of the run.** It is about the listed statements and nothing else.
+
+意味: 現在の日付か時刻を求める文と、対象を作る文を始める時点が、どれも、UTC で 2000-01-01 以後、2100-01-01 より前であり（`Clock.InService`）、
+実行の順に並ぶこと。求める文が無ければ、何も述べない。入力データの中の日付や時刻については、何も述べない。 -/
+def Model.ClockFits (m : Model) (E : RunWorld) : Prop := MomentsFit m.clocks m.order E
+
 /-- **A run a goal speaks about.** `E`: the world, with the answers of external calls; `st`: what
 the engine chooses at every node.
 
 意味: 証明の対象になる実行。外部の処理の答えは、宣言された契約に従う。入力は宣言に合い、作成者の前提を満たす。Flowtract が
-生成する前提（この実行で、INT64 に収まらない大きさが測られない）が成り立つ。まだ無いテーブルは、入力にも無い。 -/
+生成する前提（この実行で、INT64 に収まらない大きさが測られないことと、現在の日付や時刻を使うなら、その時点が 2000 年から 2099 年までにあり、実行の順に並ぶこと）が成り立つ。まだ無いテーブルは、入力にも無い。 -/
 structure Runs (m : Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (E : RunWorld) (db : Database) (st : Nat → Step) : Prop where
   world : E.Conforms (m.contractsOf all)
-  input : Admissible m as db
+  input : @Admissible (m.moment E) m as db
   absent : ∀ n ∈ m.absent, db n = none
   sizes : m.Fits E db st
+  clock : m.ClockFits E
 
 /-- 意味: モデルの 1 回の実行。結果の行、成功したかどうか、起こりうるエラー。 -/
 def Model.run (m : Model) (E : RunWorld) (db : Database) (st : Nat → Step) : GoogleSql.Core.Run := Closure.run E m.nodes m.target st db
@@ -198,7 +212,7 @@ def Model.written (m : Model) (E : RunWorld) (db : Database) (st : Nat → Step)
 
 /-- 意味: 事後条件の証明目標。対象になるどの実行についても、成功したなら、できあがった対象は要件の文の条件を満たす。 -/
 def postGoal (m : Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) : Prop :=
-  ∀ E db st, Runs m all as E db st → (m.run E db st).ok = true → rd.post db (m.run E db st).rows
+  ∀ E db st, Runs m all as E db st → (m.run E db st).ok = true → @rd.post (m.moment E) db (m.run E db st).rows
 
 /-- 意味: 成功の保証の命題の証明目標。対象になるどの実行にも、起こりうるエラーが無い。要件の文の条件については何も述べない。それは
 事後条件の命題が述べる。 -/
@@ -223,7 +237,7 @@ definition, goal or proof uses it; its value is a placeholder that is never show
 any pipeline.
 
 意味: カタログの 1 つの要件体系が扱うパイプラインの形式モデル。表示のためだけの定数で、どの証明目標にも現れない。 -/
-def pipelineModel : Model := ⟨"", [], [], [], []⟩
+def pipelineModel : Model := ⟨"", [], [], [], [], [], []⟩
 
 /-- Display only, like `pipelineModel`: stands for the constant of contracts the project names.
 
@@ -267,7 +281,8 @@ section
 variable {m : Model} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as bs : List AssumptionDef} {E : RunWorld} {db : Database} {st : Nat → Step}
 
 theorem Runs.mono (h : ∀ a ∈ as, a ∈ bs) (hr : Runs m all bs E db st) : Runs m all as E db st :=
-  ⟨hr.world, hr.input.mono h, hr.absent, hr.sizes⟩
+  letI := m.moment E
+  ⟨hr.world, Admissible.mono h hr.input, hr.absent, hr.sizes, hr.clock⟩
 
 /-- **一部の前提のもとで証明した目標は、前提を増やしても成り立つ。** -/
 theorem postGoal_mono (h : ∀ a ∈ as, a ∈ bs) (hg : postGoal m all rd as) : postGoal m all rd bs :=
@@ -299,29 +314,32 @@ theorem runGoal.ok (hg : runGoal m all as) (hr : Runs m all as E db st) : (m.run
   Closure.run_good st (hg E db st hr)
 
 /-- The assumptions as the core states them. -/
-abbrev assumeOf (m : Model) (as : List AssumptionDef) (_ : RunWorld) (db : Database) : Prop := Admissible m as db ∧ ∀ n ∈ m.absent, db n = none
+abbrev assumeOf (m : Model) (as : List AssumptionDef) (E : RunWorld) (db : Database) : Prop :=
+  @Admissible (m.moment E) m as db ∧ (∀ n ∈ m.absent, db n = none) ∧ m.ClockFits E
 
-abbrev postOf (rd : ReqDef) (_ : RunWorld) (db : Database) (t : Table) : Prop := rd.post db t
+/-- The statement as the core states it. `node` is the node whose moment the statement may name (`RunMoment`); where the statement names none,
+it does not matter. -/
+abbrev postOf (rd : ReqDef) (node : String := rd.target) (E : RunWorld) (db : Database) (t : Table) : Prop := @rd.post ⟨E.day node⟩ db t
 
 /-- 題名: 正常実行と事後条件の証明目標がともに成り立つことは、中核の証明の対象が成り立つことと同じである
 
 **Both goals under the same assumptions are the goal of the core.** -/
 theorem goals_iff : runGoal m all as ∧ postGoal m all rd as ↔
-    Closure.Goal (m.decls all) m.required m.nodes m.target (assumeOf m as) (postOf rd) := by
+    Closure.Goal (m.decls all) m.required m.nodes m.target (assumeOf m as) (postOf rd m.target) := by
   constructor
   · rintro ⟨h1, h2⟩ E db hE - - ha st hs
-    have hr : Runs m all as E db st := ⟨hE, ha.1, ha.2, hs⟩
+    have hr : Runs m all as E db st := ⟨hE, ha.1, ha.2.1, hs, ha.2.2⟩
     exact ⟨h1 E db st hr, h2 E db st hr (h1.ok hr)⟩
   · intro h
-    exact ⟨fun E db st hr => (h E db hr.world hr.input.1.fits hr.input.1.required ⟨hr.input, hr.absent⟩ st hr.sizes).1,
-      fun E db st hr _ => (h E db hr.world hr.input.1.fits hr.input.1.required ⟨hr.input, hr.absent⟩ st hr.sizes).2⟩
+    exact ⟨fun E db st hr => (h E db hr.world hr.input.1.fits hr.input.1.required ⟨hr.input, hr.absent, hr.clock⟩ st hr.sizes).1,
+      fun E db st hr _ => (h E db hr.world hr.input.1.fits hr.input.1.required ⟨hr.input, hr.absent, hr.clock⟩ st hr.sizes).2⟩
 
 /-- 題名: 成功の保証の証明目標は、文が何であっても、同じ前提のもとでの正常実行の証明目標と同じである -/
 theorem successGoal_iff_runGoal : successGoal m all rd as ↔ runGoal m all as := Iff.rfl
 
 theorem satGoal_iff : satGoal m all as ↔ Closure.Witness (m.decls all) m.required m.nodes m.target (assumeOf m as) :=
-  ⟨fun ⟨E, db, st, h⟩ => ⟨E, db, st, h.world, h.input.1.fits, h.input.1.required, ⟨h.input, h.absent⟩, h.sizes⟩,
-   fun ⟨E, db, st, h1, _, _, h4, h5⟩ => ⟨E, db, st, h1, h4.1, h4.2, h5⟩⟩
+  ⟨fun ⟨E, db, st, h⟩ => ⟨E, db, st, h.world, h.input.1.fits, h.input.1.required, ⟨h.input, h.absent, h.clock⟩, h.sizes⟩,
+   fun ⟨E, db, st, h1, _, _, h4, h5⟩ => ⟨E, db, st, h1, h4.1, h4.2.1, h5, h4.2.2⟩⟩
 
 /-- 題名: 型付け、契約、前提の両立、正常実行、事後条件がそろえば、中核の意味で検証が成立する
 
@@ -337,11 +355,18 @@ proposition, `bs` those normal execution was proved under.
 theorem established (ht : Closure.WellTyped (m.decls all) m.nodes) (hd : ((m.contractsOf all).map (·.callee)).Nodup)
     (hs : satGoal m all bs) (hr : runGoal m all bs) (hsub : ∀ a ∈ as, a ∈ bs)
     (hp : postGoal m all rd as) :
-    Closure.Established (m.decls all) m.required m.nodes m.target (assumeOf m bs) (postOf rd) where
+    Closure.Established (m.decls all) m.required m.nodes m.target (assumeOf m bs) (postOf rd m.target) where
   typed := ht
   distinct := hd
   witness := satGoal_iff.1 hs
   goal := goals_iff.1 ⟨hr, postGoal_mono hsub hp⟩
+
+theorem sample_day (h : E.day = fun _ => .sample) : m.ClockFits E := .of_const Clock.sample_inService fun _ => by rw [h]
+
+theorem day_fits {c : Clock} (hc : c.InService) (h : E.day = fun _ => c) : m.ClockFits E := .of_const hc fun _ => by rw [h]
+
+theorem sample_env {F : Fns} (h : ∀ n, E.env n = ⟨.sample, F⟩) : m.ClockFits E :=
+  .of_const Clock.sample_inService fun n => congrArg Env.toClock (h n)
 
 /-! ## What an author uses -/
 
@@ -351,32 +376,41 @@ theorem established (ht : Closure.WellTyped (m.decls all) m.nodes) (hd : ((m.con
 only for a query that measures the size of something that is there without any input. -/
 theorem satShown_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true) (hn : m.absent = [] := by rfl) : satShown m all [] .empty := by
-  obtain ⟨E, -, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨.ofDay 0 (by decide), .plain⟩ hd hc h
+  obtain ⟨E, hv, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨.sample, .plain⟩ hd hc h
   have he : NoRows m (Closure.emptyInputs (m.decls all)) := by
     intro t ht
     have : ((m.inputs.find? (·.table = t.table))).isSome := List.find?_isSome.2 ⟨t, ht, by simp⟩
-    simp [Closure.emptyInputs, Model.decls, this]
-  refine ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, nofun⟩, by simp [hn], hs _⟩, he⟩
+    simp [Closure.emptyInputs, Model.decls, decide_nameEq, this]
+  refine ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, nofun⟩, by simp [hn], hs _, sample_env hv⟩, he⟩
 
 /-- 題名: 述べる前提が無く、契約が満たせて、大きさが上限を超えないなら、前提をすべて満たす実行がある -/
 theorem satGoal_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true) (hn : m.absent = [] := by rfl) : satGoal m all [] :=
   satGoal_of_shown (satShown_nil hd hc h hn)
 
+/-- **A witness from one input database and one moment**, where the queries measure no size. For assumptions that name the moment of the run.
+
+**入力のデータベースと、実行の時点 `c` を 1 つずつ示せば、充足可能性の証明になる。** 実行の時点を名指しする前提のためのもの。どの文も `c` に
+始まる実行を示す。 -/
+theorem satShown_at (c : Clock) (hv : c.InService) (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
+    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : @Admissible ⟨c⟩ m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl) :
+    satShown m all as .filled :=
+  let ⟨E, he, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ (fun _ => c) .plain
+  ⟨E, db, fun _ => {}, ⟨hE, by rw [Model.moment, he]; exact ha, by simp [hn], by simp [Model.Fits, hs], day_fits hv he⟩, hf⟩
+
 /-- **A witness from one input database**, where the queries measure no size.
 
 **入力のデータベースを 1 つ示せば、充足可能性の証明になる。** 外部の処理の答えは、契約が満たせることから決まる。どの入力テーブルにも
 行があるデータベースなら、前提が、行のあるテーブルでも両立することの証明になる。 -/
 theorem satShown_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
-    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : Admissible m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl) :
+    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : @Admissible ⟨.sample⟩ m as db) (hf : AllFilled m db) (hn : m.absent = [] := by rfl) :
     satShown m all as .filled :=
-  let ⟨E, _, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ (fun _ => .ofDay 0 (by decide)) .plain
-  ⟨E, db, fun _ => {}, ⟨hE, ha, by simp [hn], by simp [Model.Fits, hs]⟩, hf⟩
+  satShown_at .sample Clock.sample_inService hd hc hs db ha hf hn
 
 theorem satGoal_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
-    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : Admissible m as db) (hn : m.absent = [] := by rfl) : satGoal m all as :=
-  let ⟨E, _, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ (fun _ => .ofDay 0 (by decide)) .plain
-  ⟨E, db, fun _ => {}, hE, ha, by simp [hn], by simp [Model.Fits, hs]⟩
+    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : @Admissible ⟨.sample⟩ m as db) (hn : m.absent = [] := by rfl) : satGoal m all as :=
+  let ⟨E, hv, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ (fun _ => .sample) .plain
+  ⟨E, db, fun _ => {}, hE, by rw [Model.moment, hv]; exact ha, by simp [hn], by simp [Model.Fits, hs], sample_day hv⟩
 
 /-- 題名: 失敗しない形のパイプラインでは、正常実行の証明目標は、作成者の前提が無くても成り立つ
 
@@ -484,8 +518,8 @@ theorem run_unique_sameDay {E' : RunWorld} {db' : Database} {st' : Nat → Step}
 theorem satShown_total (h : Closure.total m.nodes m.target = true) (hc : m.contractsOf all = []) (hn : m.absent = [] := by rfl) : satShown m all [] .empty := by
   have hs : Closure.sizes m.nodes m.target = [] := by
     simp only [Closure.total, Bool.and_eq_true, List.isEmpty_iff] at h; exact h.1.1.2
-  obtain ⟨E, -, -, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨by simp [Model.decls, hc], by simp [Model.decls, hc]⟩ (fun _ => .ofDay 0 (by decide)) .plain
-  exact ⟨E, fun _ => some [], fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t _ => ⟨[], rfl, nofun⟩, nofun⟩, by simp [hn], by simp [Model.Fits, hs]⟩, fun _ _ => rfl⟩
+  obtain ⟨E, hv, -, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨by simp [Model.decls, hc], by simp [Model.decls, hc]⟩ (fun _ => .sample) .plain
+  exact ⟨E, fun _ => some [], fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t _ => ⟨[], rfl, nofun⟩, nofun⟩, by simp [hn], by simp [Model.Fits, hs], sample_day hv⟩, fun _ _ => rfl⟩
 
 end
 

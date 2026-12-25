@@ -336,8 +336,11 @@ private theorem node_eq (ctx : Context) (inc fr : Option Json) (v : String) (e :
   have hd : modelDeps ctx (inc.map (withVersion · v)) (fr.map (withVersion · v)) e = modelDeps ctx inc fr e := by
     unfold modelDeps namedSources
     rw [incremental_eq, incremental_eq]
+  have hp : keptProblems ctx (inc.map (withVersion · v)) e = keptProblems ctx inc e := by
+    unfold keptProblems replacedAlways
+    simp only [other_eq]
   unfold modelNode sourceProblems
-  rw [hd, hk, hi, hf, hr, other_eq, other_eq]
+  rw [hp, hd, hk, hi, hf, hr, other_eq, other_eq]
 
 private theorem snapshot_eq (ctx : Context) (b : Bool) (inc fr : Option Json) (v : String) (e : Json) :
     snapshotNode { ctx with custom := b } (inc.map (withVersion · v)) (fr.map (withVersion · v)) e =

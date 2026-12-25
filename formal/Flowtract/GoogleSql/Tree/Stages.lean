@@ -239,7 +239,7 @@ theorem mapM_length {α β ε : Type} (f : α → Except ε β) : ∀ (l : List 
 theorem Stmt.conv_columns {s : Stmt} {D : Decls} {cols r} (h : s.conv D = .ok (cols, r)) :
     cols.map (·.1) = s.output.map (·.1) ∧ s.output.mapM (fun c => sqlType c.2.type) = .ok (cols.map (·.2)) := by
   change _ = (s.plain D.externs).output.map (·.1) ∧ (s.plain D.externs).output.mapM _ = _
-  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := h
+  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := Stmt.conv_ok h
   generalize s.plain D.externs = s at h
   simp only [Stmt.convPlain, bind_ok] at h
   obtain ⟨q, -, ts, h2, ps, -, h⟩ := h
