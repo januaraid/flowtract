@@ -107,23 +107,41 @@ def accepts : List Piece → List Value → Bool
   | .spec _ _ _ k :: ps, v :: vs => fits k v && accepts ps vs
   | .spec .. :: _, [] => false
 
-/-- A number of bytes neither the format string nor the result exceeds; the source limits both. A character or byte of an argument is
-written with at most 10 bytes (`%T` can write `\U0010ffff`), and a value of another type without parts, without its width and
-precision, with at most 1000; the longest is `%f` for a FLOAT64. For an array, a STRUCT, JSON and a GEOGRAPHY no bound is known here:
-they count as too long.
+mutual
+/-- A number of bytes a value does not exceed when it is written, without its width and precision. A character or byte of a STRING, a
+BYTES or the text of a JSON is written with at most 10 bytes (`%T` can write `\U0010ffff`), and a value of another type without parts
+with at most 1000; the longest is `%f` for a FLOAT64. An array and a STRUCT are written as their parts with `, ` between them, in
+brackets, and a STRUCT without the names of its fields (section "%t and %T behavior" of the page). For a GEOGRAPHY no bound is known here.
 
-意味: `FORMAT` の書式文字列も結果も超えることのないバイトの数。大きめに見積もったもの。配列、STRUCT、JSON、GEOGRAPHY があれば、`maxTextBytes` を超える数。 -/
+意味: `FORMAT` が値を書いたものの超えることのないバイトの数。大きめに見積もったもの。配列と STRUCT では、要素や欄の分の和。GEOGRAPHY があれば、`maxTextBytes`
+を超える数。 -/
+def written : Datum → Nat
+  | .str s => 1000 + 10 * s.toList.length
+  | .bytes s => 1000 + 10 * s.length
+  | .json s => 1000 + 10 * s.toList.length
+  | .geography _ => 1000 + maxTextBytes
+  | .arr xs => 1000 + writtenAll xs
+  | .struct xs => 1000 + writtenAll xs
+  | _ => 1000
+def written? : Option Datum → Nat
+  | none => 1000
+  | some d => written d
+def writtenAll : List (Option Datum) → Nat
+  | [] => 0
+  | x :: xs => 2 + written? x + writtenAll xs
+end
+
+/-- A number of bytes neither the format string nor the result exceeds; the source limits both. For `written?` see there; for `%P`, which
+writes a JSON on several lines, indented by the depth, no bound is known here: it counts as too long.
+
+意味: `FORMAT` の書式文字列も結果も超えることのないバイトの数。大きめに見積もったもの。GEOGRAPHY か、NULL でない値の `%P` があれば、`maxTextBytes` を超える数。 -/
 def room : List Piece → List Value → Nat
   | [], _ => 0
   | .char _ :: ps, vs => 4 + room ps vs
   | .star :: ps, _ :: vs => 1000 + room ps vs
   | .star :: _, [] => 0
-  | .spec flags w p _ :: ps, v :: vs =>
-    flags.length + w.getD 0 + p.getD 0 + 1000 + (match v with
-      | some (.str s) => 10 * s.toList.length
-      | some (.bytes s) => 10 * s.length
-      | some (.arr _) | some (.struct _) | some (.json _) | some (.geography _) => maxTextBytes
-      | _ => 0) + room ps vs
+  | .spec flags w p k :: ps, v :: vs =>
+    flags.length + w.getD 0 + p.getD 0 + (if k = 'P' && v.isSome then 1000 + maxTextBytes else written? v) + room ps vs
   | .spec .. :: _, [] => 0
 
 /-- Filled up to the width with spaces: on the left, or with the flag `-` on the right. A width is not applied here to a text with

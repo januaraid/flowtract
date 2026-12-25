@@ -66,13 +66,23 @@ def Field.listText : List Field → String
   | .mk n t m :: f :: rest => n ++ " " ++ t.text ++ " " ++ m.name ++ ", " ++ Field.listText (f :: rest)
 end
 
-/-- 意味: 列の宣言を書き出したもの。名前、型（引数と、STRUCT の中の項目まで）、モード、照合順序（宣言が無ければ書かない）。
+/-- 意味: 列の宣言を書き出したもの。名前、型（引数と、STRUCT の中の項目まで）、モード、照合順序（宣言が無ければ書かない）、疑似列であれば、その印。
 
 例: `address STRUCT<city STRING REQUIRED> NULLABLE`、`note STRING(10) NULLABLE COLLATE 'und:ci'`。 -/
 def Column.text (c : Column) : String :=
   c.name ++ " " ++ c.type.text ++
     (if c.params.isEmpty then "" else "(" ++ ", ".intercalate (c.params.map toString) ++ ")") ++
-    " " ++ c.mode.name ++ (match c.collation with | some k => " COLLATE '" ++ k ++ "'" | none => "")
+    " " ++ c.mode.name ++ (match c.collation with | some k => " COLLATE '" ++ k ++ "'" | none => "") ++
+    (if c.pseudo then " (pseudo column)" else "")
+
+/-- 題名: 列の宣言を書き出したものは、疑似列なら、疑似列の印で終わる
+
+変数:
+* `c` — 宣言された列。例: `_PARTITIONTIME` -/
+theorem Column.text_pseudo (c : Column) (h : c.pseudo = true) : ∃ s, c.text = s ++ " (pseudo column)" := by
+  unfold Column.text
+  rw [ite_eq_left h]
+  exact ⟨_, rfl⟩
 
 /-- 意味: モードの名前から、モード。知らない名前は「なし」。 -/
 def Mode.ofName? (s : String) : Option Mode :=

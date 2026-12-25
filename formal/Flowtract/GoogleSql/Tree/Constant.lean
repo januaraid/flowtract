@@ -23,7 +23,13 @@ and a type without dates and times).
 A constant that a set operation widens is written twice into the answer: the converted one with the place, the first one without. Where a place
 is missing, the whole statement is looked at instead.
 
-Trusted: that the place the analyzer states is the place of the constant; that a constant without a place and with an explicit type comes from a
+The place of a constant does not show the casts of a STRUCT around it. A STRUCT with a field that is no constant is cast field by field, and a field that is
+a constant keeps the place of its own text through all these casts. `CAST(CAST(STRUCT(DATE '2026-01-01', id) AS STRUCT<a DATETIME, b INT64>) AS
+STRUCT<a STRING, b INT64>)` holds a STRING with the place of `DATE '2026-01-01'`. A type on such a way is always written as a STRUCT type. So, where the
+statement names a STRUCT type, the whole statement is looked at for the constants with an explicit type inside `STRUCT(…)` (`struct_constants_ok`).
+
+Trusted: that the place the analyzer states is the place of the constant, and that its text shows every conversion but those of a STRUCT around it; that
+a conversion of a constant that is not to be seen in its type nor in its text names a STRUCT type in the statement; that a constant without a place and with an explicit type comes from a
 text of the statement; that a string that does not begin with a digit, a sign, a bracket or a blank is no date and no time in any cast; that a string that
 begins with digits is a time with a zone only if they are four or five and a hyphen follows; that the analyzer computes no cast with FORMAT.
 -/
@@ -255,8 +261,42 @@ def literalsV : List Val → List Msg
   | _ :: vs => literalsV vs
 end
 
+mutual
+/-- 意味: 答えの中の、`STRUCT(…)` を作る式（`ResolvedMakeStructProto`）の中にある、すべての定数。 -/
+def structLiterals : Msg → List Msg
+  | .mk t fs => if t = "googlesql.ResolvedMakeStructProto" then literalsF fs else structLiteralsF fs
+def structLiteralsF : List (String × List Val) → List Msg
+  | [] => []
+  | (_, vs) :: rest => structLiteralsV vs ++ structLiteralsF rest
+def structLiteralsV : List Val → List Msg
+  | [] => []
+  | .msg m :: vs => structLiterals m ++ structLiteralsV vs
+  | _ :: vs => structLiteralsV vs
+end
+
+/-- 意味: 文に、STRUCT の型（`STRUCT<…>`）が書かれていること。文字列を区切れないときも、書かれているとみる。 -/
+def namesStruct (s : List Char) : Bool := match textTokens s with
+  | none => true
+  | some ts => (ts.zip ts.tail).contains (Token.word "STRUCT", Token.sign '<')
+
+/-- **What is asked in addition of a constant inside `STRUCT(…)`.**
+
+意味: `STRUCT(…)` の中の定数 `l` に型が書かれていて、文 `sql` のどこかに STRUCT の型が書かれているなら、文の全体が、定数に求める書き方をしていること。STRUCT の型の変換は欄ごとに計算され、
+途中の型が、定数の型にも、定数の場所の文字列にも現れないからである。 -/
+def StructConstant (sql : String) (l : Msg) : Prop :=
+  l.get? "has_explicit_type" = some [.bool true] → namesStruct sql.toList = true → ConstantText false false sql.toList
+
+/-- 意味: `STRUCT(…)` の中の定数のうち、型が書かれたもの。 -/
+def typedInStruct (m : Msg) : List Msg := (structLiterals m).filter fun l => decide (l.get? "has_explicit_type" = some [.bool true])
+
+/-- 意味: `STRUCT(…)` の中の定数を断る理由。 -/
+def structReasons (sql : String) (m : Msg) : List ReadRefusal :=
+  if (!(typedInStruct m).isEmpty && (namesStruct sql.toList && !isWritten false false sql)) = true then
+    (typedInStruct m).map fun l => ReadRefusal.constant (((placeOf l).bind (textAt sql)).getD "without a place" ++ " (inside a STRUCT, in a statement that names a type STRUCT<…>)")
+  else []
+
 /-- 意味: 答えの中の定数を断る理由の、すべて。 -/
-def constantReasons (sql : String) (m : Msg) : List ReadRefusal := (literals m).flatMap (constantReason sql)
+def constantReasons (sql : String) (m : Msg) : List ReadRefusal := (literals m).flatMap (constantReason sql) ++ structReasons sql m
 
 /-- 題名: 断る理由が無ければ、答えの中のどの定数も、受け入れる書き方をしている
 
@@ -266,7 +306,8 @@ def constantReasons (sql : String) (m : Msg) : List ReadRefusal := (literals m).
 * `l` — その中の、どの深さかにある定数 -/
 theorem constants_ok {sql : String} {m : Msg} (h : constantReasons sql m = []) : ∀ l ∈ literals m, PermittedConstant sql l := by
   intro l hl
-  have h := List.flatMap_eq_nil_iff.1 h l hl
+  unfold constantReasons at h
+  have h := List.flatMap_eq_nil_iff.1 (List.append_eq_nil_iff.1 h).1 l hl
   unfold constantReason at h
   split at h
   · split at h
@@ -277,6 +318,32 @@ theorem constants_ok {sql : String} {m : Msg} (h : constantReasons sql m = []) :
     · split at h
       · exact .written ‹_› ‹_› (isWritten_sound ‹_›)
       · cases h
+
+/-- 題名: 断る理由が無ければ、`STRUCT(…)` の中の定数は、STRUCT の型の変換を経ていても、文の全体が受け入れる書き方をしている
+
+変数:
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `l` — その中の、`STRUCT(…)` の中にある定数 -/
+theorem struct_constants_ok {sql : String} {m : Msg} (h : constantReasons sql m = []) : ∀ l ∈ structLiterals m, StructConstant sql l := by
+  intro l hl he hn
+  unfold constantReasons at h
+  have h := (List.append_eq_nil_iff.1 h).2
+  have hm : l ∈ typedInStruct m := List.mem_filter.2 ⟨hl, decide_eq_true he⟩
+  refine isWritten_sound ?_
+  cases hw : isWritten false false sql with
+  | true => rfl
+  | false =>
+    have hne : (typedInStruct m).isEmpty = false := by
+      cases hx : typedInStruct m with
+      | nil => rw [hx] at hm; cases hm
+      | cons _ _ => rfl
+    have hc : (!(typedInStruct m).isEmpty && (namesStruct sql.toList && !isWritten false false sql)) = true := by
+      rw [hne, hn, hw] <;> rfl
+    unfold structReasons at h
+    rw [ite_eq_left hc] at h
+    rw [List.map_eq_nil_iff.1 h] at hm
+    cases hm
 
 /-! ## The places are for the constants only -/
 
@@ -347,6 +414,14 @@ example : isWritten false false "SELECT amount FROM t WHERE note = '1/2 Asia/Tok
 /-- What may go through a cast of a DATE to a DATETIME. -/
 example : isWritten true true "DATE '2026-01-01'" = false ∧ isWritten true true "[DATE '2026-01-01', DATETIME '2026-01-01']" = false ∧
     isWritten false false "CAST(CAST(DATE '2026-01-01' AS DATETIME) AS STRING)" = false ∧ isWritten true true "'2026-01-01'" = true := by
+  decide +kernel
+
+/-- What may go through a cast of a STRUCT, field by field: the statement names the type in between. -/
+example :
+    ["SELECT CAST(CAST(STRUCT(DATE '2026-01-01', id) AS STRUCT<a DATETIME, b INT64>) AS STRUCT<a STRING, b INT64>).a FROM t",
+      "SELECT CAST(CAST(STRUCT('2020-01-01 00:00:00 Factory', id) AS struct <a TIMESTAMP, b INT64>) AS STRUCT<a STRING, b INT64>).a FROM t"].all
+      (fun s => namesStruct s.toList && !isWritten false false s) = true ∧
+    namesStruct "SELECT STRUCT(DATE '2026-01-01' AS d, id), DATETIME(ts) FROM t WHERE id < 3".toList = false := by
   decide +kernel
 
 /-- What may go through a time of day in a named time zone. -/

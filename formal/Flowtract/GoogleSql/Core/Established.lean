@@ -288,7 +288,7 @@ def erase (nodes : Closure) : Closure := nodes.map fun x => (x.1, match x.2 with
   | .table q _ => .table q []
   | .view q _ => .view q [])
 
-/-- 意味: どのノードにも、配列を含む列が無いこと。 -/
+/-- 意味: どのノードにも、配列か FLOAT64 を含む列が無いこと。 -/
 def asIs (nodes : Closure) : Bool := nodes.all fun x => x.2.cols.all SqlType.storedAsIs
 
 theorem runNodes_erase : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), nodes.asIs = true →

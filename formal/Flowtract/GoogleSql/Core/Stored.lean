@@ -4,7 +4,7 @@ import Flowtract.GoogleSql.Core.Value
 # Flowtract.GoogleSql.Core.Stored — what happens to a row when a statement delivers it
 
 Inside a statement an array may be NULL and may have NULL elements. The result of a statement
-is written to a table or returned, and there two rules of BigQuery apply, at every depth:
+is written to a table or returned, and there three rules of BigQuery apply, at every depth:
 
 * an array with a NULL element is a **run-time error**;
 * a NULL array becomes an **empty array**.
@@ -23,14 +23,28 @@ every table node and of a target that is a view, and to nothing else.
 
 namespace Flowtract.GoogleSql.Core
 
+/-- The comparison is that of IEEE 754, for which the two zeros are equal and NaN equals nothing.
+
+意味: FLOAT64 の値を保存した結果。`-0` は `0` になり、ほかの値は変わらない。 -/
+def plusZero (x : Float.Model) : Float.Model := if x.beq (.ofInt 0) = true then .ofInt 0 else x
+
+theorem plusZero_again (x : Float.Model) : plusZero (plusZero x) = plusZero x := by
+  have z : plusZero (.ofInt 0) = .ofInt 0 := by unfold plusZero; exact ite_self _
+  by_cases h : x.beq (.ofInt 0) = true
+  · have e : plusZero x = .ofInt 0 := ite_eq_left h
+    exact (congrArg plusZero e).trans (z.trans e.symm)
+  · have e : plusZero x = x := ite_eq_right h
+    exact congrArg plusZero e
+
 /-- What a NULL of the type is after it was written. -/
 def SqlType.writtenNull : SqlType → Value
   | .array _ => some (.arr [])
   | _ => none
 
 mutual
-/-- 意味: 値を書き込んだ結果。NULL の要素を持つ配列があれば、書き込めない（`none`）。 -/
+/-- 意味: 値を書き込んだ結果。NULL の要素を持つ配列があれば、書き込めない（`none`）。FLOAT64 の `-0` は `0` になる。 -/
 def Datum.write : Datum → SqlType → Option Datum
+  | .float x, .float64 => some (.float (plusZero x))
   | .arr xs, .array t => (Datum.writeElems xs t).map .arr
   | .struct xs, .struct fs => (Datum.writeFields xs (fs.map (·.2))).map .struct
   | d, _ => some d
@@ -52,13 +66,13 @@ end
 /-- **The row that arrives**, or `none` for a run-time error.
 
 意味: 問い合わせの結果の 1 行を、列の型が `ts` のテーブルに書き込んだ（または返した）ときの行。NULL の配列は空の配列に
-なる。NULL の要素を持つ配列があれば、実行時エラーである（`none`）。STRUCT や配列の中の配列にも、同じように当てはまる。 -/
+なる。NULL の要素を持つ配列があれば、実行時エラーである（`none`）。FLOAT64 の `-0` は `0` になる。STRUCT や配列の中の値にも、同じように当てはまる。 -/
 def Row.write (r : Row) (ts : List SqlType) : Option Row := Datum.writeFields r ts
 
 mutual
-/-- 意味: 書き込んでも値が変わらず、書き込みで失敗しない型。配列を含まない型である。 -/
+/-- 意味: 書き込んでも値が変わらず、書き込みで失敗しない型。配列も FLOAT64 も含まない型である。 -/
 def SqlType.storedAsIs : SqlType → Bool
-  | .array _ => false
+  | .array _ | .float64 => false
   | .struct fs => SqlType.allStoredAsIs fs
   | _ => true
 def SqlType.allStoredAsIs : List (String × SqlType) → Bool
@@ -95,7 +109,11 @@ theorem Datum.write_asIs : ∀ (d : Datum) (t : SqlType), t.storedAsIs = true �
     rw [SqlType.allStoredAsIs_all] at h
     unfold Datum.write
     rw [Datum.writeFields_asIs xs _ h]; rfl
-  | .bool _, t, _ | .int _, t, _ | .float _, t, _ | .str _, t, _ | .date _, t, _ | .timestamp _, t, _ | .json _, t, _
+  | .float _, t, h => by
+    cases t
+    case float64 => cases h
+    all_goals rfl
+  | .bool _, t, _ | .int _, t, _ | .str _, t, _ | .date _, t, _ | .timestamp _, t, _ | .json _, t, _
   | .numeric _, t, _ | .bignumeric _, t, _ | .bytes _, t, _ | .time _, t, _ | .datetime _, t, _ | .interval .., t, _ | .geography _, t, _ | .range .., t, _ => by
     cases t <;> rfl
 theorem Datum.writeFields_asIs : ∀ (xs : List (Option Datum)) (ts : List SqlType), ts.all SqlType.storedAsIs = true →
@@ -130,9 +148,57 @@ theorem Datum.write_array {t : SqlType} (ht : t.storedAsIs = true) {xs : List (O
   unfold Datum.write
   rw [this xs h]; rfl
 
-/-- Without an array in the types nothing changes and nothing fails. -/
+/-- Without an array and without a FLOAT64 in the types nothing changes and nothing fails. -/
 theorem Row.write_asIs {ts : List SqlType} (h : ts.all SqlType.storedAsIs = true) (r : Row) : r.write ts = some r :=
   Datum.writeFields_asIs r ts h
+
+/-- A FLOAT64 can always be stored. -/
+theorem Datum.write_float64 (d : Datum) : ∃ d', d.write .float64 = some d' := by
+  cases d <;> exact ⟨_, rfl⟩
+
+/-- **An array of FLOAT64 without a NULL element can be stored.** Its elements may change (-0.0 becomes 0.0). -/
+theorem Datum.write_floats {xs : List (Option Datum)} (h : none ∉ xs) : ∃ ys, (Datum.arr xs).write (.array .float64) = some (.arr ys) := by
+  have : ∀ xs : List (Option Datum), none ∉ xs → ∃ ys, Datum.writeElems xs .float64 = some ys := by
+    intro xs
+    induction xs with
+    | nil => intro _; exact ⟨[], by unfold Datum.writeElems; rfl⟩
+    | cons x xs ih =>
+      intro h
+      simp only [List.mem_cons, not_or] at h
+      match x with
+      | none => exact absurd rfl h.1
+      | some d =>
+        obtain ⟨d', hd⟩ := Datum.write_float64 d
+        obtain ⟨ys, hy⟩ := ih h.2
+        exact ⟨some d' :: ys, by unfold Datum.writeElems; rw [hd, hy]⟩
+  obtain ⟨ys, hy⟩ := this xs h
+  exact ⟨ys, by unfold Datum.write; rw [hy]; rfl⟩
+
+/-- A first column that is stored as it is keeps its value. -/
+theorem Row.write_cons_asIs {v : Value} {t : SqlType} {r r' : Row} {ts : List SqlType} (ht : t.storedAsIs = true) (h : Row.write r ts = some r') :
+    Row.write (v :: r) (t :: ts) = some (v :: r') := by
+  unfold Row.write at h ⊢
+  cases v with
+  | none => unfold Datum.writeFields; rw [h]; cases t <;> first | rfl | cases ht
+  | some d => unfold Datum.writeFields; rw [Datum.write_asIs d t ht, h]
+
+/-- A first column of type FLOAT64 can be stored, whatever its value is. -/
+theorem Row.write_cons_float {v : Value} {r r' : Row} {ts : List SqlType} (h : Row.write r ts = some r') :
+    ∃ v', Row.write (v :: r) (.float64 :: ts) = some (v' :: r') := by
+  unfold Row.write at h ⊢
+  cases v with
+  | none => exact ⟨none, by unfold Datum.writeFields; rw [h]; rfl⟩
+  | some d =>
+    obtain ⟨d', hd⟩ := Datum.write_float64 d
+    exact ⟨some d', by unfold Datum.writeFields; rw [hd, h]⟩
+
+/-- **What storing does not change can be read from the rows before it.** `f` is what is read, for example a column. -/
+theorem Row.written_map {β : Type} {ts : List SqlType} {f : Row → β} : ∀ {l : List Row},
+    (∀ r ∈ l, ∃ r', Row.write r ts = some r' ∧ f r' = f r) → (l.filterMap (·.write ts)).map f = l.map f
+  | [], _ => rfl
+  | r :: l, h => by
+    obtain ⟨r', h1, h2⟩ := h r List.mem_cons_self
+    simp only [List.filterMap_cons, List.map_cons, h1, h2, Row.written_map (l := l) (f := f) fun x hx => h x (List.mem_cons_of_mem _ hx)]
 
 mutual
 theorem Datum.write_again : ∀ (d d' : Datum) (t : SqlType), d.write t = some d' → d'.write t = some d'
@@ -150,7 +216,11 @@ theorem Datum.write_again : ∀ (d d' : Datum) (t : SqlType), d.write t = some d
     obtain ⟨ys, hy, rfl⟩ := Option.map_eq_some_iff.1 h
     unfold Datum.write
     rw [Datum.writeFields_again xs ys _ hy]; rfl
-  | .bool _, d', t, h | .int _, d', t, h | .float _, d', t, h | .str _, d', t, h | .date _, d', t, h
+  | .float x, d', t, h => by
+    cases t
+    case float64 => cases h; exact congrArg (fun y => some (Datum.float y)) (plusZero_again x)
+    all_goals cases h; rfl
+  | .bool _, d', t, h | .int _, d', t, h | .str _, d', t, h | .date _, d', t, h
   | .timestamp _, d', t, h | .json _, d', t, h
   | .numeric _, d', t, h | .bignumeric _, d', t, h | .bytes _, d', t, h | .time _, d', t, h | .datetime _, d', t, h | .interval .., d', t, h | .geography _, d', t, h | .range .., d', t, h => by cases t <;> cases h <;> rfl
 theorem Datum.writeElems_again : ∀ (xs ys : List (Option Datum)) (t : SqlType), Datum.writeElems xs t = some ys →
@@ -185,9 +255,9 @@ theorem Datum.writeFields_again : ∀ (xs ys : List (Option Datum)) (ts : List S
     · cases h
 end
 
-/-- **A row that was written once stays as it is**: it has no NULL array and no NULL element.
+/-- **A row that was written once stays as it is**: it has no NULL array, no NULL element and no -0.0.
 
-**書き込まれた行には、NULL の配列も、NULL の要素を持つ配列も無い。** もう一度書き込んでも変わらない。 -/
+**書き込まれた行には、NULL の配列も、NULL の要素を持つ配列も、FLOAT64 の `-0` も無い。** もう一度書き込んでも変わらない。 -/
 theorem Row.write_again {r r' : Row} {ts : List SqlType} (h : r.write ts = some r') : r'.write ts = some r' :=
   Datum.writeFields_again r r' ts h
 
@@ -245,10 +315,10 @@ end
 theorem Row.write_typed {r r' : Row} {ts : List SqlType} (ht : r.Typed ts) (h : r.write ts = some r') : r'.Typed ts :=
   Datum.writeFields_typed r r' ts ht h
 
-/-- **A row a table can hold.** BigQuery stores no NULL array and no array with a NULL element,
+/-- **A row a table can hold.** BigQuery stores no NULL array, no array with a NULL element and no FLOAT64 -0.0,
 at any depth: such a row is one that writing (`Row.write`) leaves as it is.
 
-意味: 列の型が `ts` のテーブルに入っていることのできる行。どの値も列の型を持ち、NULL の配列も、NULL の要素を持つ配列も、
+意味: 列の型が `ts` のテーブルに入っていることのできる行。どの値も列の型を持ち、NULL の配列も、NULL の要素を持つ配列も、FLOAT64 の `-0` も、
 どの深さにも無い（書き込んでも変わらない行である）。 -/
 structure Row.Stored (r : Row) (ts : List SqlType) : Prop where
   typed : r.Typed ts
@@ -257,7 +327,7 @@ structure Row.Stored (r : Row) (ts : List SqlType) : Prop where
 instance {r : Row} {ts : List SqlType} : Decidable (r.Stored ts) :=
   decidable_of_iff (r.Typed ts ∧ r.write ts = some r) ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.1, h.2⟩⟩
 
-/-- Without an array in the types, the types are all there is to say. -/
+/-- Without an array and a FLOAT64 in the types, the types are all there is to say. -/
 theorem Row.stored_asIs {ts : List SqlType} (h : ts.all SqlType.storedAsIs = true) {r : Row} : r.Stored ts ↔ r.Typed ts :=
   ⟨(·.typed), fun ht => ⟨ht, r.write_asIs h⟩⟩
 

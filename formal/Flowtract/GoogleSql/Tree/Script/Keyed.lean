@@ -5,7 +5,9 @@ import Flowtract.GoogleSql.Tree.Script.Updates
 /-!
 # Flowtract.GoogleSql.Tree.Script.Keyed — a MERGE by key, and a MERGE that only inserts
 
-What `merge_upserts` says for any condition, for the condition the frameworks write: the key columns are equal (`merge_by_key`). From it:
+What `merge_upserts` says for any condition, for a condition that says no more than that the key columns are equal (`merge_by_key`). Dataform
+writes it for `uniqueKey`, dbt for a `unique_key` written as a list. For a `unique_key` written as a string dbt may also match NULL with NULL,
+which no artifact records; that condition is no such condition (`IsKeyOn` is false), and only `merge_upserts` applies. From `merge_by_key`:
 a NULL key matches nothing (`null_key_no_match`), the key stays unique if neither the table nor the source repeats one
 (`merge_keeps_key`), and the number of rows (`merge_row_count`). `on_keys` says which written conditions are such a condition.
 `merge_appends` is the MERGE dbt sends without a key: ON FALSE, with an INSERT only.
@@ -484,7 +486,8 @@ theorem and_allTrue {rs : List (Except Err Value)} {v : Value} (h : Core.OutN fa
 
 /-- 題名: キーの列を `=` で比べ、AND でつないだだけの条件は、キーが一致する行に限って TRUE になる
 
-Dataform と dbt が、キーのほかに条件を足さないときに書く ON の形である。
+ほかに条件を足さないとき、Dataform が `uniqueKey` について、dbt が一覧で書いた `unique_key` について書く ON の形である。dbt が文字列で書いた `unique_key` について
+書く条件は、NULL どうしも一致させる場合を許すので、この形ではない。
 
 変数:
 * `ks` — キーの列の組（テーブルの列とソースの列）

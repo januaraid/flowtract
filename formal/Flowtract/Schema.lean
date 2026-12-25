@@ -225,6 +225,11 @@ def Table.covers (t : Table) (name : String) : Bool := t.wildcard && (nameKey t.
 
 example : Table.covers ⟨"p.raw.events_*", []⟩ "p.raw.events_20240101" = true ∧ Table.covers ⟨"p.raw.events_*", []⟩ "p.raw.orders" = false := by decide +kernel
 
+/-- 意味: テーブルやジョブについての情報を BigQuery が答える名前（`INFORMATION_SCHEMA` のビュー、`__TABLES__`）であること。その行は、パイプラインが
+テーブルを書くと変わる。 -/
+def Table.metadata (t : Table) : Bool :=
+  (t.table.toLower.splitOn ".").any fun p => p == "information_schema" || p == "__tables__" || p == "__tables_summary__"
+
 /-! ## Well-formedness of a declaration -/
 
 /-- No empty name and no two names that differ only in ASCII letter case. -/
@@ -253,14 +258,35 @@ def partsNotBlank : List Char → Bool → Bool
     if c = '.' then seen && partsNotBlank cs false
     else partsNotBlank cs (seen || !c.isWhitespace)
 
+/-- 意味: BigQuery が予約していて、テーブルの列の名前にできない名前の、初めの部分（小文字で書く）。 -/
+def reservedPrefixes : List String :=
+  ["_partition", "_table_", "_file_", "_row_timestamp", "__root__", "_colidentifier", "_change_sequence_number", "_change_type", "_change_timestamp"]
+
+/-- 意味: BigQuery が予約している名前であること。英字の大文字と小文字は区別しない。
+
+例: `_PARTITIONTIME` と `_table_suffix`。`_id` はそうでない。 -/
+def reservedName (n : String) : Bool := reservedPrefixes.any fun p => p.toList.isPrefixOf (nameKey n)
+
+/-- 意味: 宣言できる疑似列の名前と型。 -/
+def pseudoTypes : List (String × ColType) :=
+  [("_PARTITIONTIME", .timestamp), ("_PARTITIONDATE", .date), ("_TABLE_SUFFIX", .string), ("_FILE_NAME", .string)]
+
+/-- 意味: 列の名前と、疑似列であるという印が合っていること。印のある列は、`pseudoTypes` にある名前と型を持ち、配列でなく、`_TABLE_SUFFIX` は
+ワイルドカードテーブル（`wild`）だけにある。印の無い列は、予約された名前を持たない。 -/
+def Column.markOk (wild : Bool) (c : Column) : Bool :=
+  if c.pseudo then
+    pseudoTypes.any (fun p => decide (nameKey p.1 = nameKey c.name ∧ p.2 = c.type)) &&
+      (decide (c.mode ≠ .repeated) && (wild || decide (nameKey c.name ≠ nameKey "_TABLE_SUFFIX")))
+  else !reservedName c.name
+
 /-- 意味: テーブルの宣言が形として正しいこと。テーブル名を `.` で区切ったどの部分も、空でも空白
 だけでもなく、列が 1 つ以上あり、列名（STRUCT の項目名も）が空でなく、大文字と小文字の違いだけの
-重複が無い。
+重複が無い。BigQuery が予約している名前の列は、疑似列として宣言され、ほかの列はそうでない（`Column.markOk`）。
 
 例: `order_id` と `ORDER_ID` の 2 列を持つ宣言は正しくない。テーブル名 `p. .t` の宣言は正しくない。 -/
 def Table.wellFormed (t : Table) : Bool :=
   partsNotBlank t.table.toList false && !t.columns.isEmpty && namesOk (t.columns.map (·.name)) &&
-    t.columns.all (·.type.wellFormed)
+    t.columns.all (·.type.wellFormed) && t.columns.all (·.markOk t.wildcard)
 
 /-- 意味: 宣言の一覧が形として正しいこと。どのテーブルの宣言も正しく、同じテーブル名の宣言が
 2 つ無い。テーブル名は、ASCII の英字の大文字と小文字を区別しないで比べる（解析器のカタログが
@@ -272,8 +298,36 @@ def Table.wellFormed (t : Table) : Bool :=
 def wellFormed (ts : List Table) : Bool :=
   ts.all (·.wellFormed) && decide (ts.map fun t => nameKey t.table).Nodup
 
+theorem Column.markOk_pseudo {wild : Bool} {c : Column} (h : c.markOk wild = true) : c.pseudo = reservedName c.name := by
+  unfold Column.markOk at h
+  split at h
+  · rename_i hp
+    simp only [Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨p, hm, hk, -⟩, -⟩ := h
+    have hall : ∀ p ∈ pseudoTypes, reservedName p.1 = true := by decide +kernel
+    have hr := hall p hm
+    unfold reservedName at hr ⊢
+    rw [hk] at hr
+    rw [hp, hr]
+  · rename_i hp
+    simp only [Bool.not_eq_true', Bool.not_eq_true] at h hp
+    rw [hp, h]
+
+/-- 題名: 受け入れた宣言では、疑似列と印を付けた列は、BigQuery が予約している名前の列の全部であり、それだけである
+
+変数:
+* `ts` — 宣言の一覧
+* `t` — その 1 つ。例: `raw.ev`
+* `c` — その列。例: `_PARTITIONTIME` -/
+theorem wellFormed_pseudo {ts : List Table} (h : wellFormed ts = true) : ∀ t ∈ ts, ∀ c ∈ t.columns, c.pseudo = reservedName c.name := by
+  intro t ht c hc
+  unfold wellFormed at h
+  have h1 := List.all_eq_true.1 ((Bool.and_eq_true_iff.1 h).1) t ht
+  unfold Table.wellFormed at h1
+  exact Column.markOk_pseudo (List.all_eq_true.1 ((Bool.and_eq_true_iff.1 h1).2) c hc)
+
 /-- The text that says what `wellFormed` requires, for a refusal. -/
 def wellFormedRule : String :=
-  "a table name with an empty or blank part, a table without columns, an empty column name, two columns of one table or two tables whose names differ at most in letter case"
+  "a table name with an empty or blank part, a table without columns, an empty column name, two columns of one table or two tables whose names differ at most in letter case, or a column whose name and mark as a pseudo column do not agree: a name BigQuery reserves (it begins with _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, _CHANGE_SEQUENCE_NUMBER, _CHANGE_TYPE or _CHANGE_TIMESTAMP) is only possible for the pseudo columns _PARTITIONTIME (TIMESTAMP), _PARTITIONDATE (DATE), _FILE_NAME (STRING) and, in a wildcard table, _TABLE_SUFFIX (STRING), declared with pseudo := true, and no other column may have that mark"
 
 end Flowtract.Schema

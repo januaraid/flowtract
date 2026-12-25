@@ -86,7 +86,7 @@ def columnHonoured (c : Schema.Column) (v : Option Datum) : Bool :=
 /-- **A row an input table can hold**, as the model shows it.
 
 意味: 宣言されたテーブルの行として、BigQuery が持ちうる行。モデルに入る列（値の意味を持つ列。宣言の順）について述べる。
-* `stored` — 列の数と型が合い、NULL の配列も、NULL の要素を持つ配列も無い。
+* `stored` — 列の数と型が合い、NULL の配列も、NULL の要素を持つ配列も、FLOAT64 の `-0` も無い。
 * `modes` — REQUIRED と宣言された列に NULL が無い。NULL でない STRUCT の中の、REQUIRED と宣言された欄にも無い。
 どちらもスキーマの宣言から機械的に導くので、作成者は同じことを前提として書かない。
 
@@ -386,7 +386,7 @@ strongest case. Both hypotheses are computed: `by decide` proves them for a conc
 
 変数:
 * `ht` — 形式モデルの型が合うこと
-* `h` — 計画が失敗しない処理だけからなり、大きさを測らず、配列の列を書き込まないこと -/
+* `h` — 計画が失敗しない処理だけからなり、大きさを測らず、配列の列も FLOAT64 の列も書き込まないこと -/
 theorem runGoal_total (ht : Closure.WellTyped (m.decls all) m.nodes) (h : Closure.total m.nodes m.target = true) : runGoal m all as :=
   fun _ _ st hr => (Closure.total_run ht h hr.world hr.input.1.fits st).1
 

@@ -289,7 +289,7 @@ def plans (p : Rel → Bool) (nodes : Closure) (target : String) : Bool :=
 /-- 意味: パイプラインの結果の行が、エンジンの選択によって変わらない形であること。形だけから計算する。 -/
 def fixed (nodes : Closure) (target : String) : Bool := plans Rel.fixed nodes target
 
-/-- 意味: パイプラインのどの実行も失敗しない形であること。どの計画も失敗しない処理だけからなり、大きさを測らず、配列の列を
+/-- 意味: パイプラインのどの実行も失敗しない形であること。どの計画も失敗しない処理だけからなり、大きさを測らず、配列の列も FLOAT64 の列も
 書き込まず、対象がパイプラインの中にある。形だけから計算する。 -/
 def total (nodes : Closure) (target : String) : Bool :=
   plans Rel.total nodes target && (sizes nodes target).isEmpty && nodes.asIs &&

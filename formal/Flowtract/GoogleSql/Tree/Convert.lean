@@ -454,7 +454,9 @@ def joinPlan (D : Decls) (o : Outer) (h : Head) (kind : String) (j : Core.JoinKi
   | [] => do checked D o (← pick (slots cols) h.cols (pairs c))
   | _ :: _ => do
     if kind ≠ "INNER" then
-      refuse (.value "ResolvedJoinScan" "expression" "a subquery or an external call in the condition of an outer join" "an expression without one")
+      refuse (.value "ResolvedJoinScan" "expression" ("a subquery or an external call in the condition of an outer join (a WITH expression, or a call of a temporary " ++
+        "function with a computed argument, counts as a subquery if a variable or parameter is read more than once or only inside IF, CASE, AND and the like)")
+        "an expression without one")
     let q ← checked D o (← pick (slots cols) cols (pairs yesExpr))
     checked D o (← pick (slots q.cols ++ hs.map fun _ => none) h.cols (.filter c (hoist hs q.cols.length q.rel)))
 

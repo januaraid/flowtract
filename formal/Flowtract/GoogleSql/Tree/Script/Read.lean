@@ -79,6 +79,7 @@ structure ScopeVar where
 * `dropped` — スクリプトが消したテーブル
 * `vars` — いまのジョブの変数
 * `funs` — いまのジョブの、スクリプトが作った関数
+* `functions` — ここまでのすべてのジョブで、スクリプトが作った関数の名前
 * `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
 * `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など -/
 structure Scope where
@@ -87,6 +88,7 @@ structure Scope where
   dropped : List String := []
   vars : List ScopeVar := []
   funs : List ScopeFun := []
+  functions : List String := []
   job : Nat := 0
   notes : List String := []
   ended : List String := []
@@ -825,7 +827,9 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   let name := pathName path
   if scope ≠ "CREATE_TEMP" then notCovered "CREATE FUNCTION" "a function that stays after the script" "CREATE TEMP FUNCTION"
   if mode = "CREATE_IF_NOT_EXISTS" then notCovered "CREATE FUNCTION" "IF NOT EXISTS" "CREATE TEMP FUNCTION and CREATE OR REPLACE TEMP FUNCTION"
-  if mode ≠ "CREATE_OR_REPLACE" && s.funs.any (fun g => sameName g.name name) then notCovered "CREATE FUNCTION" ("a second function " ++ name) "one function of a name"
+  -- BigQuery tells names apart by letter case, the catalog of the analyzer does not, so it cannot hold both functions
+  if s.funs.any (fun g => sameName g.name name && (g.name != name || mode != "CREATE_OR_REPLACE")) then
+    notCovered "CREATE FUNCTION" ("a second function " ++ name) "names that differ in more than letter case; CREATE OR REPLACE replaces a function of exactly the same name"
   if language ≠ "SQL" then
     notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL; what other code does can be declared for a function project.dataset.name only"
   let types ← mapV (fun
@@ -838,7 +842,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   | none => notCovered "CREATE FUNCTION" ("no resolved body of " ++ name) "a body whose type is known"
   | some e =>
     if !queryFree e.msg then notCovered "CREATE FUNCTION" ("a query or a variable in the body of " ++ name) "an expression of the parameters"
-    else .ok ([], { s with funs := ⟨name, names.zip types, type, e.msg⟩ :: s.funs.filter fun g => !sameName g.name name })
+    else .ok ([], { s with functions := name :: s.functions, funs := ⟨name, names.zip types, type, e.msg⟩ :: s.funs.filter fun g => !sameName g.name name })
 
 
 
@@ -1010,7 +1014,8 @@ def namedQuery (names : List String) (types : List Ty) (q : Stmt) : Stmt :=
     | x => x
   ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.zip ((q.output.zip types).map fun (o, t) => heldValue t (q.given o.2 t))) scan⟩
 
-/-- 意味: 配列が、STRUCT のフィールドか、配列の要素の中にあること。その中の NULL の配列を、変数のテーブルは持てない。 -/
+/-- 意味: 変数のテーブルに入れると値が変わりうる型であること。FLOAT64（`-0` が `0` になる。変数で符号が残るかどうかは、確かめていない）を含む型と、
+STRUCT のフィールドか配列の要素の中に配列がある型（その中の NULL の配列を、変数のテーブルは持てない）。 -/
 def arrayInside (t : Ty) : Bool :=
   let plain (e : Ty) : Bool := e.sql?.all (·.storedAsIs)
   match t with
@@ -1025,7 +1030,7 @@ def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) :
     | some v => if q.takes x.2.2 v.type then .ok v.type
       else notCovered "SET" ("the variable " ++ x.1 ++ " to a value of type " ++ x.2.2.type.show) "a value of the type of the variable, or of one that is coerced to it")
     (names.zip q.output) : V (List Ty))
-  if types.any arrayInside then notCovered "a variable" "an array inside a STRUCT" "other types: a NULL array there would be lost"
+  if types.any arrayInside then notCovered "a variable" "a FLOAT64, or an array inside a STRUCT" "other types: the sign of a zero, or a NULL array there, would be lost"
   let vars := (names.zip types).map fun (n, t) => (⟨n, t, s.varTable n⟩ : ScopeVar)
   let set := Command.set (vars.map (·.table)) (namedQuery names types q)
   .ok ([set], if declared then { s with vars := vars ++ s.vars.filter fun v => !vars.any fun w => variableKey w.name == variableKey v.name } else s)

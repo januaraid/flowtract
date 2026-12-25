@@ -170,8 +170,8 @@ def nameFault? : List String → Option String
   | [] => none
   | n :: ns =>
     if n = "" ∨ n.startsWith "$" then some "an output column has no name of its own"
-    else if !isIdent n then some ("the output column name " ++ n ++ " is not a letter or _ followed by letters, digits or _")
-    else if ["_partition", "_table_", "_file_", "_row_timestamp", "__root__", "_colidentifier"].any ((fold n).startsWith ·) then
+    else if !isIdent n then some ("the output column name " ++ n ++ " is not an ASCII letter or _ followed by ASCII letters, digits or _ (a limit of Flowtract: the flexible column names of BigQuery, with other characters, are not supported)")
+    else if Schema.reservedPrefixes.any ((fold n).startsWith ·) then
       some ("the output column name " ++ n ++ " begins like a name BigQuery reserves")
     else if ns.any (fold · = fold n) then some ("two output columns are named " ++ n ++ " (letter case ignored)")
     else nameFault? ns
@@ -464,21 +464,35 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
           scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (own.limitNotes ++ s.notes ++ s1.notes ++ s2.notes) (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
         | _ => stopFailed ("node " ++ n.name ++ ": a script was not read")
 
-/-- 意味: Flowtract が決めた、途中のテーブルの名前を、ノードの SQL もプロジェクトも使っていないことの確認。 -/
+/-- 意味: Flowtract が決めた、途中のテーブルの名前を、ノードの SQL もプロジェクトも使っていず、プロジェクトのワイルドカードテーブルにも合わないことの確認。 -/
 def namesFree (names : List String) (n : RawNode) : M Unit :=
   match n.taken? with
   | some t => stopUnsupported n.name "SQL" ("the text contains " ++ t ++ ", a name that the statements of the tool use")
   | none =>
-    match n.helpers.find? names.contains with
-    | some h => stopUnsupported n.name "update" ("the project has a table " ++ h ++ ", which is the intermediate table of the tool")
+    match n.helpers.find? fun x => names.any fun s => s == x || Schema.Table.covers ⟨s, []⟩ x with
+    | some h => stopUnsupported n.name "update" ("the project has a table " ++ h ++ ", or a wildcard table whose name matches it, and this is the intermediate table of the tool")
     | none => .ok ()
+
+theorem namesFree_ok {names : List String} {n : RawNode} (h : namesFree names n = .ok ()) :
+    ∀ x ∈ n.helpers, ∀ s ∈ names, s ≠ x ∧ Schema.Table.covers ⟨s, []⟩ x = false := by
+  intro x hx s hs
+  unfold namesFree at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · rename_i hf
+      have := List.find?_eq_none.1 hf x hx
+      simp only [List.any_eq_true, Bool.or_eq_true, beq_iff_eq, not_exists, not_and, not_or, Bool.not_eq_true] at this
+      exact this s hs
 
 /-- 意味: プロジェクトのテーブルの名前。 -/
 def Fixed.tableNames (f : Fixed) : List String := f.static.content.nodes.map (·.name) ++ f.static.content.sources
 
 /-- **A logical view with other SQL beside its query.** Its jobs are read as those of a table, that is, as if the query were stored under the
-name of the view. They are accepted if nothing but the query is left of them: a statement that writes, queries, declares or checks something
-gives a node of its own (`GoogleSql.Tree.Command.nodes`), and GRANT, REVOKE and an ALTER of descriptions give none (`Scope.passOver`). The query is then the
+name of the view. They are accepted if nothing but the query is left of them: a statement that writes a table, queries, sets a variable or checks something
+gives a node of its own (`GoogleSql.Tree.Command.nodes`); GRANT, REVOKE and an ALTER of descriptions (`Scope.passOver`) and DROP … IF EXISTS of the view before it is
+made give none. CREATE TEMP FUNCTION gives none either and is refused here, because BigQuery lets no view use a temporary function. The query is then the
 definition of the view, which is computed when the view is read. The columns of a contract are written for a table only. -/
 def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned)
     (start : GoogleSql.Tree.Names) : M Looked := do
@@ -486,7 +500,10 @@ def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
   match ← (tableScript x.node start texts).read desk sha with
   | .inl rs => .ok (.wait rs)
   | .inr (ns, s, ex) =>
-    match ns with
+    if !s.functions.isEmpty then
+      stopUnsupported x.node.name "statements around a view"
+        ("the statements of the view create the temporary function " ++ ", ".intercalate s.functions ++ "; BigQuery does not let a view use a temporary function")
+    else match ns with
     | [c] => scripted sha moved tables x (.single true c.stmt) [(D, [c])] s.notes ex
     | _ =>
       stopUnsupported x.node.name "statements around a view"
@@ -556,8 +573,11 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     artifacts := i.read.artifacts.flatMap fun a =>
       a.files.map (fun x => (a.option, x.name, x.sha256)) ++ a.texts.map (fun t => (a.option, t.path, t.sha256))
     exchanges := p.exchanges
-    warnings := f.static.report.reading.warnings.filter fun w =>
-      w.node.isEmpty || f.static.tr.closure.contains w.node || f.static.tr.sources.contains w.node
+    warnings := (f.static.report.reading.warnings.filter fun w =>
+        w.node.isEmpty || f.static.tr.closure.contains w.node || f.static.tr.sources.contains w.node) ++
+      (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && f.static.sources.any (·.covers n.name)).map fun n =>
+        ({ code := "wildcard_covers_node", subject := n.name, node := n.name
+           confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)
     statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t).map (d.raw.name, ·)
     readingPremises := (Adapter.outsidePremises f.static.report.reading ++
         GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++

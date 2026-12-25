@@ -626,8 +626,10 @@ theorem refuses_viewStep (sha : ByteArray → String) (desk : String → Desk) (
   split
   · exact refuses_ok _
   · split
-    · exact refuses_scripted _ _ _ _ _ _ _ _
     · exact refuses_unsupported _ _ _
+    · split
+      · exact refuses_scripted _ _ _ _ _ _ _ _
+      · exact refuses_unsupported _ _ _
 
 theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (names : List String) (D : GoogleSql.Tree.Decls)
     (moved : List String) (ts : List Schema.Table) (x : Mentioned) : Refuses k (scriptStep sha ds rs cs names D moved ts x) := by

@@ -168,13 +168,16 @@ def reverseOn : List Datum → Except Err Value
   | [.bytes s] => .ok (bytesV s.reverse)
   | _ => .error .typeMismatch
 
-/-- 意味: `REPEAT(値, 回数)`。値を、その回数だけ続けたもの。回数が負のときと、結果か値そのものが `maxTextBytes` バイトを超えるときはエラー。 -/
+/-- The published source also refuses a value that is itself above the limit when the count is 0. The reference names no such error, and
+BigQuery was seen to give the empty text, so it is not written here.
+
+意味: `REPEAT(値, 回数)`。値を、その回数だけ続けたもの。回数が負のときと、結果が `maxTextBytes` バイトを超えるときはエラー。 -/
 def repeatOn : List Datum → Except Err Value
   | [.str s, .int n] =>
-    if n < 0 ∨ maxTextBytes < max 1 n.toNat * (utf8 s.toList).length then .error .argument
+    if n < 0 ∨ maxTextBytes < n.toNat * (utf8 s.toList).length then .error .argument
     else .ok (strV (List.replicate n.toNat s.toList).flatten)
   | [.bytes s, .int n] =>
-    if n < 0 ∨ maxTextBytes < max 1 n.toNat * s.length then .error .argument else .ok (bytesV (List.replicate n.toNat s).flatten)
+    if n < 0 ∨ maxTextBytes < n.toNat * s.length then .error .argument else .ok (bytesV (List.replicate n.toNat s).flatten)
   | _ => .error .typeMismatch
 
 /-- 意味: `TRANSLATE(値, 元の文字, 先の文字)`。値のどの文字（BYTES ではバイト）も、元の文字での位置と同じ位置にある先の文字に、1 回だけ置き換える。

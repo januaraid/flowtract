@@ -91,9 +91,10 @@ theorem both : Closure.Goal (Contracts.ReviewEmbeddings.Goals.model.decls contra
     match added x, ht, hall with
     | [none, _], _, _ => exact ⟨_, written_cons a (zs := [some (.arr [])]) rfl, rfl⟩
     | [some (.arr xs), _], _, hall =>
-      refine ⟨_, written_cons a (zs := [some (.arr xs)]) ?_, rfl⟩
+      obtain ⟨ys, hy⟩ := Datum.write_floats (hall xs rfl)
+      refine ⟨_, written_cons a (zs := [some (.arr ys)]) ?_, rfl⟩
       show Datum.writeFields [some (.arr xs)] [.array .float64] = _
-      simp only [Datum.writeFields, Datum.write_array (t := .float64) rfl (hall xs rfl)]
+      simp only [Datum.writeFields, hy]
   rw [h1, h1', h3]
   generalize ((Rel.project [.col 0, .ifNull (.col 1) (.lit .string (Value.str ""))] (.scan "flowtract-fixture.raw.reviews")).den
       (E.at "flowtract-fixture.mart.review_embeddings") db (((ch.kid 0).kid 0).kid 0)

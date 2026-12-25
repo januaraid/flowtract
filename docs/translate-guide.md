@@ -2,14 +2,14 @@
 
 コンパイル済みの SQL を、形式検証に使う Lean の形式モデルに変換するコマンドの、実用上の手引きである。
 この文書は、実装者（AI）が書いたもので、オーナーの承認を受けていない。コマンドについては、E2 の基本方針と実施内容、`translate` の現在のコマンドの構成が、オーナーに承認された
-（9 回目の指示、2026-12-14。個々の定義・定理・実装の正しさを人間が確認したことを意味しない）。5 章のビューについての制限は、そのあとに実装者が加えたもので、承認されていない。E3.5 と E4（10 回目の指示、2026-12-15）で、この文書に加えた・直した記述（パイプ記法、`.flowtract`、実行ファイルの置き方、終了コード 5 の場合）も、承認されていない。
+（9 回目の指示、2026-12-14。個々の定義・定理・実装の正しさを人間が確認したことを意味しない）。5 章の範囲のうち、そのあとに実装者が広げた部分（増分更新、テーブルを読むビューの対象など）は、承認されていない。E3.5 と E4（10 回目の指示、2026-12-15）で、この文書に加えた・直した記述（パイプ記法、`.flowtract`、実行ファイルの置き方、終了コード 5 の場合）も、承認されていない。
 形式仕様（`formal/Flowtract/Translate.lean`）と食い違う場合は、形式仕様が正しい。
 
 **最初に知っておくこと。**
 
 - **変換は検証ではない。** `translate` は、証明目標を作らず、証明を検査せず、何も検証しない。終了コード 0 は「変換の結果を出した」ことだけを表す。
   検証（証明目標の生成と証明の検査）は、別のコマンド `flowtract instruct`・`check`・`verify` が行う（`docs/verify-guide.md`。E3 で作り、E3.5 と E4 で、正常実行の証明、Flowtract のビルド領域、反例の検査を加えた。未承認）。それらは、実行のたびに、同じ変換を自分で行う。`translate` の出力を入力にはしない。
-- 対応している SQL の範囲は 5 章。範囲の外のもの（増分更新のテーブルを含む対象など）は、理由つきで断られる。厳密な意味論の無い外部の関数やモデルは、契約を宣言すれば変換できる（2 章）。
+- 対応している SQL の範囲は 5 章。範囲の外のものは、理由つきで断られる。厳密な意味論の無い外部の関数やモデルは、契約を宣言すれば変換できる（2 章）。
 - Flowtract は、BigQuery に接続せず、SQL を実行せず、Dataform も dbt も実行しない。コンパイルと、スキーマの情報の取得は、利用者（または外部の AI）が行う。
 - 配布物は、開発版（プレリリース）の圧縮ファイルである（GitHub Releases。入手と最初の実行の手順は、`README.md` の「Installation and a first run」。英語）。安定版ではない。配布物では、実行ファイルとコンパイル済みの形式パッケージが、1 章の 3 の「製品の形」に置いてある。ソースからビルドして使うこともできる（`README.md`）。
 
@@ -244,11 +244,13 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 
 対応している（いま）:
 
-- テーブルと論理ビュー（増分更新でないもの）からなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルか、依存閉包がビューだけのビューである。
+- 増分更新のテーブル。初回の作成、既にあるテーブルの更新、許されていれば全件更新の、すべてを変換する。Dataform では、追加、`uniqueKey` による `MERGE`、`INSERT_OVERWRITE`。dbt では、`merge`（キーが無ければ追加）と `insert_overwrite`。
+  dbt の `microbatch`、`copy_partitions`、知らない方式は断る。設定ごとの扱いは `docs/settings.md` にある。
+- テーブル、増分更新のテーブル、論理ビューからなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルか、依存閉包がビューだけのビューである。
 - 値の型: BOOL、INT64、FLOAT64、STRING、DATE、TIMESTAMP（列の値として。リテラルと、TIMESTAMP の関数は対象外）、JSON（列の値として）、これらの ARRAY と STRUCT。
 - 問い合わせの構造: `SELECT`（同じ列を複数の名前で出力してよい）、`WHERE`、内部結合・外部結合（`LEFT`・`RIGHT`・`FULL`・`CROSS`、`ON`、`USING`）、`GROUP BY`、`HAVING`、
   `DISTINCT`、`UNION ALL`・`UNION DISTINCT`・`INTERSECT DISTINCT`・`EXCEPT DISTINCT`（`BY NAME`・`CORRESPONDING` も）、`WITH`（再帰でないもの）、`PIVOT`・`UNPIVOT`、`TABLESAMPLE`、`UNNEST`（`WITH OFFSET`、`LEFT JOIN UNNEST(…) ON TRUE` も）、`ORDER BY`、`LIMIT`・`OFFSET`（定数）、`QUALIFY`、値のサブクエリ、`EXISTS`、`IN (SELECT …)`、`= ANY (SELECT …)`、`ARRAY(SELECT …)`（相関のあるもの、`ORDER BY` と `LIMIT` のあるものを含む）、内部結合の `ON` の中のサブクエリ、式の `WITH(a AS …, 式)`、パイプ記法で同じ木になるもの。
-- `GROUP BY`・`SELECT DISTINCT`・`UNION DISTINCT` のキー: JSON と GEOGRAPHY（それらを含む配列と STRUCT も）のほかの、値を扱えるすべての型。NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは同じ組で、
+- `GROUP BY`・`SELECT DISTINCT`・`UNION DISTINCT`・`INTERSECT DISTINCT`・`EXCEPT DISTINCT` のキーと、`PIVOT` が使わずに残す列: JSON と GEOGRAPHY（それらを含む配列と STRUCT も）のほかの、値を扱えるすべての型。NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは同じ組で、
   配列は要素ごと、STRUCT は欄ごとに比べる。組の中に違う値があるとき、どれが表示されるかを公式文書は述べないので、列ごとに、組のどの値も許される結果として扱う。
   `PARTITION BY` には INTERVAL も使える。FLOAT64、配列、STRUCT は、公式文書が `PARTITION BY` に認めていないので断る。
 - `TABLESAMPLE` は、どの行の集まりも許される結果として扱う。割合に合うことや、どの行も抜けないことは、仮定しない。
@@ -257,7 +259,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   `SAFE_ADD` などと `SAFE.` の形（定義のあるもの）、`CONCAT`、`LENGTH`、`CURRENT_DATE`、日を単位とする `DATE_ADD`・`DATE_SUB`・`DATE_DIFF`、月を単位とする `DATE_TRUNC`、DATE の年・月・日の `EXTRACT`、`ARRAY_LENGTH`、配列の `OFFSET`・`SAFE_OFFSET`。
 - STRUCT: `STRUCT(…)`・`(a, b)` で作ること、欄の参照、`=`・`!=`・`IN (…)`（欄が、配列を含まない比べられる型のもの）。
 - 型変換と文字列への変換: `CAST`・`SAFE_CAST` の `FORMAT` と `AT TIME ZONE`（日付や時刻を文字列にする定数の書式は、その型に使える要素だけなら失敗しないものとし、`YYYY`・`MM`・`DD`・`HH24`・`MI`・`SS` など、書き方が公式文書から決まる要素だけの書式では値も定める。`DAY`・`D`・`FFn` を含む書式の値は「決まっていない」。文字列から日付、時刻、数への変換と、数の書式は、失敗しうるものとして扱う）、`STRING(L)`・`BYTES(L)`・`NUMERIC(P, S)`・`BIGNUMERIC(P, S)` への変換、
-  STRUCT どうし・配列どうしの変換、`TO_JSON`・`TO_JSON_STRING`・`FORMAT`・`TYPEOF` に STRUCT や配列を渡すこと、JSON の欄の参照（`j.a`）。値を公式文書から決められない場合は、「決まっていない」として扱う。
+  STRUCT どうし・配列どうしの変換、`TO_JSON`・`TO_JSON_STRING`・`FORMAT`・`TYPEOF` に STRUCT や配列を渡すこと、JSON の欄の参照（`j.a`）。値を公式文書から決められない場合は、「決まっていない」として扱う。`FORMAT` に GEOGRAPHY の値を渡すことと、`%P` は、結果の大きさの上限が分からないので、失敗しうるものとして扱う。
 - 集約: `COUNT`・`COUNTIF`・`SUM`・`AVG`・`MIN`・`MAX`、論理とビットの集約（ビットの集約は INT64 と BYTES。長さの違う BYTES があるとエラー）、`ANY_VALUE`、`ARRAY_AGG`・`ARRAY_CONCAT_AGG`・`STRING_AGG`、統計の集約（`STDDEV` など）、近似の集約（`APPROX_COUNT_DISTINCT` など）。関数が許す範囲の `DISTINCT`・`IGNORE NULLS`・`HAVING MAX`／`MIN`・`ORDER BY`・`LIMIT`。`STRING_AGG` と `ARRAY_CONCAT_AGG` の `LIMIT` は NULL を数えず、`ARRAY_AGG` の `LIMIT` は数える。`DISTINCT` は FLOAT64 と INTERVAL の値にも使える（NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは 1 つの値。どれが残るかは決まらない）。
   `GROUPING SETS`・`ROLLUP`・`CUBE` と `GROUPING`。
 - ウィンドウ: 番号付けの関数（`ROW_NUMBER`・`RANK` など）、`LAG`・`LEAD`・`FIRST_VALUE`・`LAST_VALUE`・`NTH_VALUE`、`PERCENTILE_CONT`・`PERCENTILE_DISC`、上の集約。枠は `ROWS` と `RANGE`（行数や値の差で指定するものを含む。値の差のキーは INT64・NUMERIC・BIGNUMERIC・FLOAT64 で、FLOAT64 の差は 2⁹⁷⁰ 未満の定数）。
@@ -270,9 +272,9 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 断られるもの（理由が、メッセージと機械可読な項目に出る。近似はしない。理由が複数あれば、見つかったものを挙げる。すべてとは限らない: 断ったノードより後のノードは調べず、解析器が SQL を拒否したときはその 1 つだけになり、部分を組み合わせて初めて分かる理由と、出力の列の名前の 2 つ目からの問題は、出ないことがある）:
 
 - 依存閉包に操作（operations）がある対象。マテリアライズドビュー。
-- **テーブルを上流に持つビューを対象とするもの**（理由の文: view over a table）。
+- 対応していない更新の方式の増分更新。
 - 値を扱えない型の値を、式が読む文、または出力する文。読まない列は妨げにならないが、`UNION DISTINCT` と表関数の入力では、すべての列を読むものとして扱う。
-- 上に無い演算、関数、構文。例: `LIKE ANY (SELECT …)`、`= ALL (SELECT …)`、外部結合の `ON` の中のサブクエリ、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、再帰の `WITH`、`FOR SYSTEM_TIME`、`UNNEST` との外部結合の TRUE でない条件、複数の配列の `UNNEST`、FLOAT64・INTERVAL などの列を持つ `INTERSECT DISTINCT`・`EXCEPT DISTINCT`・`PIVOT`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`（同じ意味の `ANY_VALUE(x HAVING MAX y)`・`ANY_VALUE(x HAVING MIN y)` は扱える）、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
+- 上に無い演算、関数、構文。例: `LIKE ANY (SELECT …)`、`= ALL (SELECT …)`、外部結合の `ON` の中のサブクエリ（変数や引数を、2 度以上、または `IF`・`CASE`・`AND` などの中だけで読む、式の `WITH` と、計算した引数を渡す一時的な関数の呼び出しも、サブクエリとして扱うので同じ）、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、再帰の `WITH`、`FOR SYSTEM_TIME`、`UNNEST` との外部結合の TRUE でない条件、複数の配列の `UNNEST`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`（同じ意味の `ANY_VALUE(x HAVING MAX y)`・`ANY_VALUE(x HAVING MIN y)` は扱える）、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
 - 決められた形でない定数。例: 時間帯の名前を書いた `TIMESTAMP` のリテラル（`TIMESTAMP '2024-01-01 00:00:00 Asia/Tokyo'`）、型の名前を逆引用符やエスケープで書いたキャスト。解析器が答えに値だけを残し、その値の作られ方を確かめられないからである。
 - 契約の無い外部の関数・モデル。解析器は、書き間違えた名前と宣言の無い関数を見分けないので、メッセージもそう述べる。
 - 名前の無い出力の列、同じ名前の出力の列（大文字・小文字の違いは区別しない）。
@@ -292,10 +294,15 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 したがって「必ず成功する」ことを証明するには、条件が落とす行の上でも式が失敗しないことが要る。`IF` や `SAFE_DIVIDE` のように、式そのものを安全に書けばよい。
 ただし `IF`・`CASE`・`COALESCE`・`AND`・`OR` は、その中の副問い合わせと外部の関数の呼び出しを守らない（`IN (SELECT …)` の左の式も守らない）。条件は、`IF(x = 0, NULL, DIV(10, x)) IN (SELECT …)` のように左の式の中か、副問い合わせの中に書く。
 
+**今の日付と時刻について。** `CURRENT_DATE`・`CURRENT_TIMESTAMP` などが返す時刻を、形式モデルは 1 年 1 月 1 日から 9999 年 12 月 31 日までのどれでもありうるものとして扱い、現実の範囲に限らない。
+そのため、`DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)` や `CURRENT_DATE('Asia/Tokyo')` は、この範囲の端の近くで失敗しうるものになり、そのままでは「必ず成功する」ことを証明できない（現在の時刻で動く BigQuery では起こらない失敗であり、モデルの限界である）。
+前提は入力テーブルについてだけ書けるので、前提では除けない。SQL の側で、`SAFE.DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)` と書くか、
+`IF(CURRENT_DATE() BETWEEN DATE '2000-01-01' AND DATE '9000-01-01', CURRENT_DATE('Asia/Tokyo'), NULL)` のように時刻の範囲を確かめてから計算する。どちらも、範囲の外の時刻では NULL になるので、要件はその場合にも成り立たなければならない。
+
 **深すぎる文について。** 解析器の答えの木が、Flowtract の読む深さの限界を超える文は、「statement nested deeper than the reader follows」として断る（4）。`a + b + c + …` のような式は、項の数だけ深い木になるので、括弧の無い長い和でも起こる。SQL の誤りではない。括弧で部分ごとにまとめるか、前の問い合わせの列に分ける。
 
 **ビューについて。** テーブルは、ノードが実行されたときの結果を持ち続ける。ビューは問い合わせを持つだけで、読まれるたびに評価される。
-対象がビューのときは、依存閉包がビューだけでなければならない。テーブルを上流に持つビューは、テーブルが作られた時点と参照される時点の 2 つの状態に依るので、いまは断る。
+テーブルを上流に持つビューを対象にすると、依存閉包の実行が終わったあとに、ビューを 1 回読んだ結果を扱う。読むときに、上流のテーブルがその実行の結果のままであり、ビューが直接読む外部入力テーブルも実行のときと同じ内容であることは、外部で確認する前提になる。
 
 ## 6. 終了コード
 
@@ -304,7 +311,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 | 0 | 変換の結果を出した。**検証の結果ではない** | |
 | 2 | 使い方の誤り | 必須のオプションが無い。Dataform に `--compiled-full-refresh` |
 | 3 | 入力が使えない | `read` が 3 とするもの。外部入力テーブルの宣言が無い・形が悪い。`flowtract.toml` に `schemas` が無い。契約の宣言が使えない。SQL が読むテーブルが、宣言された依存に無い（大文字・小文字の違いを含む）。書けない場所への `--out`。1,024 MB より小さい `--memory-limit`。**形式パッケージの名前で要求されたパッケージのモジュールが、このツールがビルドされたときのものでない（`formalPackageNotOfThisTool`。`verify` と同じ規則）。プロジェクトに `lakefile.toml` か `lake-manifest.json` が無い、宣言のモジュールがビルドできない、ビルド領域（`.flowtract`）がプロジェクト自身のものでない、ソースを写せない、ソースや成果物が、実行の初めに読んでいる間に変わり続けた**（`verify` と同じ区分。`docs/verify-guide.md` 7 章） |
-| 4 | 対応範囲外 | `read` が 4 とするもの。増分更新のテーブルを含む対象。テーブルを上流に持つビューの対象。契約の無い外部の関数・モデル。5 章の断られるもの（深すぎる文を含む）。**プロジェクトの構成が `lakefile.lean` で書かれている。** **解析器が文を拒否した場合**（不正な SQL と、この解析器のビルドや宣言されたスキーマが受け付けない SQL を、見分けられないため、3 ではなく 4。メッセージに解析器の文が出る。現時点では 4 とすることは、オーナーの決定である。9 回目の指示） |
+| 4 | 対応範囲外 | `read` が 4 とするもの（対応していない更新の方式を含む）。テーブルを上流に持つビューの対象。契約の無い外部の関数・モデル。5 章の断られるもの（深すぎる文を含む）。**プロジェクトの構成が `lakefile.lean` で書かれている。** **解析器が文を拒否した場合**（不正な SQL と、この解析器のビルドや宣言されたスキーマが受け付けない SQL を、見分けられないため、3 ではなく 4。メッセージに解析器の文が出る。現時点では 4 とすることは、オーナーの決定である。9 回目の指示） |
 | 5 | ツールの失敗 | このビルドに解析器が入っていない。解析器のモジュールが固定したものでない。解析器の答えを読めない。上限（時間、メモリ、解析器の固定の上限）で止まった。`flowtract-model` の隣に、コンパイル済みの形式パッケージが無い（インストールの問題で、プロジェクトの問題ではない。E3.5 より前は 3 だった）。`lake` を起動できない（ツールチェーンが無い）。ビルド領域を作れない、ロックできない。Flowtract の Lean のプログラムが使うツールチェーンが見つからない（メッセージが取得のコマンドを示す）。起動した Lean の実行ファイルが異常に終わった。**SQL についての判定ではない** |
 
 どの場合をどの区分にするかは、`read` から引き継ぐものと、解析器が拒否した文を 4 とすることを除き、実装者の判断で、オーナーの決定ではない。0 以外で終わった実行は、変換を出力せず、ファイルも書かない。

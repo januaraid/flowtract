@@ -170,7 +170,7 @@ theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → (∀ n �
 
 意味: ノード `n` のテーブルを作るときに送るジョブの文字列（契約の列は書かない）を、文に切り、文ごとの答えを読んで直した並びが、ただ 1 つの文 `stmt`
 であること。書く文、問い合わせ、宣言、代入、検査は、どれも並びに文を加えるので、ほかにあるのは、行も列も変えない文（権限、説明）と、呼び出しを本体に
-置き換えた一時関数と、作る前に消す文だけである。 -/
+置き換えた一時関数と、作る前に消す文だけである。変換は、このうち一時関数を作る文のあるビューを断る（`viewStep`）。 -/
 def OnlyQuery (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (stmt : GoogleSql.Tree.Stmt) : Prop :=
   ∃ texts c, jobsOf { n with contract := [] } [] .create = .ok texts ∧
     (tableScript n (startNames moved (tables.map (·.table))) texts).Gives desk [c] ∧ c.stmt = stmt
@@ -407,12 +407,14 @@ theorem viewStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved
   split at h
   · cases h
   · split at h
-    · rename_i c
-      obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
-      refine ⟨e1, e2, e3, ?_, e5⟩
-      rw [e4]
-      exact .view (snap := false) hq hv hi ⟨texts, c, hc, Script.read_gives h1, rfl⟩
     · cases h
+    · split at h
+      · rename_i c
+        obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
+        refine ⟨e1, e2, e3, ?_, e5⟩
+        rw [e4]
+        exact .view (snap := false) hq hv hi ⟨texts, c, hc, Script.read_gives h1, rfl⟩
+      · cases h
 
 theorem scriptStep_done {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {names : List String} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (hq : queryOnly x.node = false) (h : scriptStep sha ds rs cs names D moved tables x = .ok (.done d cols ex)) :

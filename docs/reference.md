@@ -288,7 +288,8 @@ refresh as well, so a proposition about an existing table has to hold for both, 
 of the two queries alone never establishes an incremental table. Whether a full refresh
 is possible is a declaration of the project, not a run setting. The formal specification
 gives a meaning to first creation and full refresh (the table is replaced), to appending,
-and to update-and-insert by key (MERGE); every other update method is rejected as
+to update-and-insert by key (MERGE) and to the replacement of partitions
+(`INSERT_OVERWRITE`, `insert_overwrite`); every other update method is rejected as
 unsupported. A reference of an incremental query to its own table is a reference to the
 previous state, not a dependency; other self-references and cycles are rejected. What is
 needed of the previous state is an assumption the user states, none is added implicitly,
@@ -298,13 +299,11 @@ together. Properties such as idempotence or agreement with a full refresh are no
 imposed; a user states them as requirements where needed. **State of the product:**
 `flowtract read` reads the creation query, the incremental query and (for dbt) the
 query rendered under an explicit full refresh, the declared update method with its key
-and the full-refresh declaration from real Dataform and dbt artifacts. The specification
-has a formal semantics of the statements the frameworks send (`CREATE OR REPLACE TABLE …
-AS`, `INSERT … SELECT`, `MERGE` by key) and theorems that they agree with the update
-model under stated premises; nothing in the product uses them: `flowtract translate`
-refuses every target whose dependency closure contains an incremental table, and so do
-`flowtract instruct`, `check` and `verify`: Flowtract cannot verify an incremental
-update today, and cannot translate one either.
+and the full-refresh declaration from real Dataform and dbt artifacts.
+`flowtract translate` converts the statements the frameworks send for the first creation,
+for the update of an existing table and, where it is permitted, for a full refresh, and
+the proof goals speak about every one of these cases. dbt `microbatch`,
+`copy_partitions` and update methods it does not know are refused.
 
 ### What Flowtract does not do
 
@@ -361,7 +360,7 @@ itself is valid.
 | `verify` | Requirement verification of one final table. | implemented for the closures and the SQL fragment `translate` supports; proofs and counterexample candidates are checked by the Lean kernel |
 | `read` | Reads the compiled artifacts of Dataform or dbt and reports what was read. Analyses no SQL and verifies nothing. | implemented (no memory limit on macOS) |
 | `assess` | Diagnoses how far a compiled project, or one target with its dependency closure, lies within the supported range, before any requirement or proof exists: nodes, features used, every obstacle found, missing information. Verifies nothing. | implemented (no memory limit on macOS) |
-| `translate` | Converts the compiled SQL of one target and of its dependency closure into the formal model, using the schemas declared in the Lean project. Generates no proof goal and verifies nothing. | implemented for closures of tables and logical views (views restricted, see below) and the range of GoogleSQL listed in [translate-guide.md](translate-guide.md) (no memory limit on macOS) |
+| `translate` | Converts the compiled SQL of one target and of its dependency closure into the formal model, using the schemas declared in the Lean project. Generates no proof goal and verifies nothing. | implemented for closures of tables, incremental tables and logical views and the range of GoogleSQL listed in [translate-guide.md](translate-guide.md) (no memory limit on macOS) |
 | `docs` | Catalog data of one project. Starts the model generator, which loads the project's compiled Lean modules (see [Trust boundary](#trust-boundary-of-running-flowtract)). | implemented without `--project` and `--target`; `--framework`, `--dialect`, `--engine` and `--compiled…` are taken together with `--results` (no memory limit on macOS) |
 | `docs-site` | Assembles catalog data into one self-contained page. Runs no Lean code. | implemented |
 
@@ -637,7 +636,7 @@ without a declared schema; a table the SQL mentions that is not a declared depen
 a table name in another letter case; an
 output directory that is the project directory or lies inside something the run reads;
 a memory limit below the 1,024 MB the analyzer needs); 4 outside the supported range (whatever `read`
-refuses as such; an incremental table in the closure; a statement, type or function
+refuses as such; a statement, type or function
 outside the fragment; a statement the analyzer rejects); 5 a failure of the tool (the
 analyzer module is not the pinned one or this build has none, the compiled formal
 package is not found beside `flowtract-model`, an answer of the analyzer
@@ -804,7 +803,7 @@ revision — Flowtract fetches none, and the message says what to do —, no
 system that cannot be read as written or uses the reserved identifier, a module or
 constant in a place the rules below refuse, a compiled file of the specification that
 changed during the run, and whatever `translate` refuses as input); 4 outside the
-supported range (the SQL, an incremental table, `instruct --task repair --artifact proof`, a project
+supported range (the SQL, `instruct --task repair --artifact proof`, a project
 configured with `lakefile.lean`, a project built against another formal semantics than
 the tool's); 5 a failure of the tool, a resource limit, a missing or different Lean
 toolchain, a certificate the kernel did not confirm. A failure is never a statement

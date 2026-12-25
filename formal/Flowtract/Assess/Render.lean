@@ -29,7 +29,7 @@ def notes : List String :=
       " — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says what is known about it; " ++ Class.defectiveInput.name ++
       " — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; " ++ Class.undetermined.name ++
       " — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.",
-    "\"" ++ Class.inRange.name ++ "\" is not \"unconditional\": what a proof for the table will rest on is listed with the table (in the lines below it; restsOn in the JSON form): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, the nodes in which a condition does not protect a subquery or an external call, and, for a logical view over tables, that it is read after they were built. " ++ Mark.text .unprotected,
+    "\"" ++ Class.inRange.name ++ "\" is not \"unconditional\": what a proof for the table will rest on is listed with the table (in the lines below it; restsOn in the JSON form): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, the nodes in which a condition does not protect a subquery or an external call, for a logical view over tables, that it is read after they were built, the tables whose content is there before the run, the default time zone, and the nodes with something to confirm about single statements. Not listed, because they hold for every table: that the external input tables have the declared schemas, and the outside premises of the reading (outsidePremises and warnings in the JSON form). " ++ Mark.text .unprotected,
     "In the list of the nodes, \"no obstacle of its own\" speaks of the node alone; what its closure makes of it stands beside it. In the JSON form the classes under nodes are those of the node alone, and those of the table with its closure are under tables.",
     "The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where an analysed statement could not be examined as a whole, that is an obstacle of its own (" ++
       Matter.name .notExamined ++ ") and the table counts as " ++ Class.undetermined.name ++ " too. Where a statement was not analysed (basis syntaxOnly), " ++
@@ -39,7 +39,7 @@ def notes : List String :=
     "A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.",
     "Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.",
     "Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.",
-    "The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read); whether they are the ones that matter is for the people who own the pipeline." ]
+    "The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read). An operation that declares an output (hasOutput) counts as a table, outside the range; a table that another operation, a notebook or a data preparation writes is not known to be one and is not counted. Whether they are the ones that matter is for the people who own the pipeline." ]
 
 def frameworkName : Cli.Framework → String
   | .dataform => "dataform"
@@ -81,7 +81,8 @@ def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
   [("statements", strs (marks.map Mark.name)), ("externalContracts", strs (r.contracts.map calleeText)),
     ("generatedPremises", .arr (r.premises.map fun p =>
       .obj [("kind", .str (Translate.sizeName p.1)), ("nodes", strs p.2)])),
-    ("notProtectedByCondition", strs r.unprotected), ("readAfterItsTablesWereBuilt", .bool r.laterRead)]
+    ("notProtectedByCondition", strs r.unprotected), ("readAfterItsTablesWereBuilt", .bool r.laterRead),
+    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("statementsToConfirm", strs r.statements)]
 
 def targetJson (t : TargetReport) : Json :=
   .obj [("name", .str t.name), ("kind", .str t.sort.name), ("final", .bool t.final),
@@ -148,7 +149,9 @@ def restsText (t : TargetReport) : List String :=
     | some r, .contract => " (" ++ toString r.contracts.length ++ "): " ++ oneLine (", ".intercalate (r.contracts.map calleeText))
     | some r, .size k => ": " ++ oneLine (", ".intercalate ((r.premises.filter (·.1 == k)).flatMap (·.2)))
     | some r, .unprotected => ": " ++ oneLine (", ".intercalate r.unprotected)
-    | some _, .laterRead => ""
+    | some r, .state => ": " ++ oneLine (", ".intercalate r.states)
+    | some r, .statements => ": " ++ oneLine (", ".intercalate r.statements)
+    | some _, .laterRead | some _, .zone => ""
     | none, _ => "")
 
 /-- 意味: 対象の行に書く区分。何かに頼る「範囲内」は、無条件ではないと、同じ行で述べる。`place` は、頼るものを書いた場所。 -/

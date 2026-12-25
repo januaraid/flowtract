@@ -506,7 +506,7 @@ def Rel.type? (D : Decls) (os : List SqlType) : Rel → Option (List SqlType)
 these column types can hold (`Row.Stored`).
 
 意味: 宣言されたどのテーブルも存在し、どの行も、宣言された型のテーブルに入っていることのできる行であること。宣言された型の
-値を持ち、NULL の配列も、NULL の要素を持つ配列も無い。後の 2 つは BigQuery のテーブルの性質で、スキーマの宣言から決まる。
+値を持ち、NULL の配列も、NULL の要素を持つ配列も、FLOAT64 の `-0` も無い。後の 3 つは BigQuery のテーブルの性質で、スキーマの宣言から決まる。
 作成者が前提として書く必要は無い。 -/
 def Decls.Fits (D : Decls) (db : Database) : Prop :=
   ∀ n ts, D.tables n = some ts → ∃ t, db n = some t ∧ ∀ r ∈ t, r.Stored ts

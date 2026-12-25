@@ -265,11 +265,11 @@ def offsetOf? (cs : List Char) : Option Int :=
 def isClockChar (c : Char) : Bool := c.isDigit || c = ':' || c = '.'
 
 /-- 意味: 文字列を TIMESTAMP として読むこと。DATETIME と同じ形に、UTC との差を続けられる。何も続けなければ UTC。時間帯の名前などを続けたものと、
-年が 5 桁のものは、決まっていないものとする。 -/
+年が 5 桁のもの、日付が 0000-12-31 のもの（UTC との差によっては、TIMESTAMP の範囲に入る）は、決まっていないものとする。 -/
 def readTimestamp (cs : List Char) : TextRead :=
   let (day, rest) := cutDate cs
   match dateOf? day with
-  | none => if (cutChars (· = '-') day).1.length = 5 then .unsettled else .fails
+  | none => if (cutChars (· = '-') day).1.length = 5 ∨ day = "0000-12-31".toList then .unsettled else .fails
   | some z => match rest with
     | [] => .value (.timestamp (z * dayMicros))
     | _ :: tail =>
@@ -383,6 +383,7 @@ example : shows (readTimestamp "2020-06-02 17:00:53.110+00:00".toList) (some (.t
     shows (readTimestamp "2014-09-27T12:30:00+08".toList) (some (.timestamp 1411792200000000)) ∧
     shows (readTimestamp "2008-12-25 15:30:00-08:00".toList) (some (.timestamp 1230247800000000)) ∧
     opens (readTimestamp "2008-12-25 15:30:00 America/Los_Angeles".toList) ∧
+    opens (readTimestamp "0000-12-31 23:00:00-02".toList) ∧ shows (readTimestamp "0000-00-00 00:00:00".toList) none ∧
     shows (readTimestamp "2020-06-02 17:00:53.1234567".toList) none := by decide +kernel
 example : shows (readInterval "1-2 3 10:20:30.456".toList) (some (.interval 14 3 37230456000)) ∧
     shows (readInterval "-1-0 -3 -4:5:6".toList) (some (.interval (-12) (-3) (-14706000000))) ∧ opens (readInterval "P1Y".toList) := by decide +kernel

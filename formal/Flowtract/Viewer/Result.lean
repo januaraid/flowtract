@@ -418,7 +418,7 @@ def Ctx.schemaRow (c : Ctx) (sr p : Json) : PremiseRow :=
   { places := [(t, whole)], target := J.s sr "target", origin := "inputSchema",
     what := ["宣言したスキーマと一致する", c.fold s!"schema|{J.s sr "target"}|{t}" [s!"期待するカラム（{cs.length}）"] (fun _ =>
       [columnsTable (cs.map fun x => (J.s x "name", typeWord 32 (J.get x "type") ++
-          (if J.s x "collation" = "" then "" else " COLLATE '" ++ J.s x "collation" ++ "'"), J.s x "mode"))]
+          (if J.s x "collation" = "" then "" else " COLLATE '" ++ J.s x "collation" ++ "'"), J.s x "mode" ++ (if J.some? (J.get x "pseudo") then "（疑似列）" else "")))]
         ++ jaText sr (J.s p "text")) "sm"] }
 
 /-- A contract of external processing as something to confirm: the real processing has to do what the project declared. -/

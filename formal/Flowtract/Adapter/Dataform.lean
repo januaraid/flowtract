@@ -77,7 +77,8 @@ outside premise of every verification result (`Flowtract.TrustBoundary`). Statem
 are part of the processing of a table of the closure itself (`preOps`, `postOps`,
 `incrementalPreOps`, `incrementalPostOps`) are delivered with that table, word for word and in
 their order (`RawNode.runs`, `sends_written`). The translation converts them with the query, as one script; a statement it does not
-support, or one around a logical view, makes the target unsupported (`Flowtract.Translate.checkKinds`). None is set aside silently.
+support makes the target unsupported. Around a logical view only statements that change neither rows nor columns are passed over, and that
+they succeed is a stated premise (`Flowtract.Translate.step_view_statements`). None is set aside silently.
 -/
 
 namespace Flowtract.Adapter.Dataform

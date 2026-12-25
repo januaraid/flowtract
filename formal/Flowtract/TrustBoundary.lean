@@ -29,7 +29,9 @@ The statements a framework sends for a node are written from the artifact as the
 (`Adapter.RawNode.jobs`, `Adapter.UpdateStatement.jobs`): the statements around the query, the statement that creates
 the table, and the one that updates it. They are analysed and converted like the query. What each statement does to
 the tables has a meaning of its own (`GoogleSql.Tree.Script.Ev`, `GoogleSql.Tree.Command.Ev`). A script is rewritten into nodes
-of resolved queries that have exactly its outcomes (`GoogleSql.Tree.script_nodes`), and the conversion of these into the formal
+of resolved queries that permit exactly the same rows of the table of the node and can fail exactly when the script can
+(`GoogleSql.Tree.script_nodes`; it does not state which error occurs or what a stopped script leaves, and it assumes the meaning of the functions
+the rewriting adds and that the rows before the script are stored values of the column types), and the conversion of these into the formal
 model keeps what is established (`Translate.step_preserved`); the model may permit more. The SQL a framework
 actually sent is used only during the development of Flowtract, for comparison; obtaining or submitting it is never a
 condition of using the product, and there is no verification mode that takes it as an input. **None of this shows that
@@ -252,8 +254,9 @@ External obligations (not established by Lean):
     takes only a macro or package of the project before its own words, and that a disabled Dataform operation sends
     nothing while its dependents wait for what it depends on, was read in the sources of the examined versions and
     is trusted. The SQL is translated with the query as one
-    script; a statement the conversion does not support, or one around a logical view, makes the target unsupported, and
-    none is set aside silently (`Translate.checkKinds`). The
+    script. Around a logical view only statements that change neither rows nor columns (rights, descriptions) are passed over,
+    and that they succeed is a stated premise (`Translate.step_view_statements`). Every other statement around a view, and every
+    statement the conversion does not support, makes the target unsupported; none is set aside silently. The
     `on-run-start` / `on-run-end` hooks of dbt are processing outside the closure, and
     that they do not interfere is an outside confirmation (owner decision 2026-12-13,
     eighth directive). A real
@@ -311,11 +314,13 @@ External obligations (not established by Lean):
     entries of `nodes` and `functions` what a rendering determines — `compiled_code`,
     `extra_ctes`, `config.sql_header` and `depends_on.macros` (the list of the
     macros a rendering actually called; no reading rule uses it) — and the paths that name the
-    place of the compile, `compiled_path` and `root_path`; the content of the sections
+    place of the compile, `compiled_path` and `root_path`; for models of a supported kind also
+    `config` with its copies `unrendered_config`, `tags` and `meta`; the content of the sections
     `disabled`, `parent_map`, `child_map` and `group_map` (`Dbt.derivedSections`); and the order
     of the entries. The compiled code and the header are compared for each model instead:
     a table or view that has another one in any given result is outside the supported range
-    (`Dbt.flagDependence`). A difference between the results in the code of any other entry (a
+    (`Dbt.flagDependence`), and so is a model of a supported kind with another value of a setting
+    that is not classified as without effect (`Dbt.changedSettings`). A difference between the results in the code of any other entry (a
     test, a hook, a seed) is not reported; such entries are never supported nodes.
     **The flag reaches every model.** dbt passes `flags.FULL_REFRESH` to the body of
     every model, not only of incremental ones, and the formal model has one query for a
@@ -642,11 +647,12 @@ formal model. What it rests on and does not establish:
 * **The decoder and the reader.** Proved about the definitions the product runs: `Proto.decode_faithful` (the bytes
   `Proto.decode` accepts are an encoding of the decoded message); `GoogleSql.Tree.read_written` and
   `GoogleSql.Tree.read_determines` (an accepted answer is what the rules write back from the tree they read, up to fields
-  that hold their default: two answers read as the same tree differ in such fields only); `GoogleSql.Tree.read_constants` (every
-  constant is written in the statement in one of the accepted forms); `GoogleSql.Tree.read_names` (a call of a declared function
+  that hold their default, places in the text and the two marks of `GoogleSql.Tree.notationFields`: two answers read as the same tree
+  differ in these only); `GoogleSql.Tree.read_constants` (every constant with a place is written there in one of the accepted forms; one
+  without a place has a type without dates and times, and either no mark of a written type or a statement whose whole text has an accepted form); `GoogleSql.Tree.read_names` (a call of a declared function
   names exactly the declared one). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
   descriptor set describes the messages the module writes and declares every field that can change the meaning of a
-  statement; that the defaults of the reader are those of the descriptors; that the place the analyzer states for a constant or
+  statement; that the defaults of the reader are those of the descriptors; that the two marks do not change the meaning of a statement; that the place the analyzer states for a constant or
   a call is its place in the text; and that a function name and signature the analyzer states denote the function of the
   core the table of the conversion gives them.
 * **The meaning of the resolved statement.** `GoogleSql.Tree.Pipeline.preserved` relates the meaning of the trees
@@ -676,7 +682,8 @@ formal model. What it rests on and does not establish:
   (`Translate.trustStatements`); neither says which of these functions a closure uses.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
-  zone could depend on them; the reader therefore accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`), and no
+  zone could depend on them; the reader therefore accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
+  STRUCT may have been cast, by how the whole statement is written, `GoogleSql.Tree.struct_constants_ok`; that no other cast is missing in the text of a constant is trusted), and no
   accepted form names a zone other than UTC (also as `Etc/UTC`) or an offset. The core states by itself, and it is trusted that BigQuery
   agrees: the documented form of an offset; that Asia/Tokyo is 9 hours ahead of UTC from 1888 to 1947 and since 1952
   (`GoogleSql.Core.tokyoSure`); that the names of `GoogleSql.Core.zoneNames` are time zones, of which no rule is stated; that a conversion
@@ -702,9 +709,9 @@ formal model. What it rests on and does not establish:
   0.0 is stored and the statement succeeds was observed for CREATE TABLE AS SELECT and INSERT, not for UPDATE and MERGE). The model keeps the
   sign in the rows of a node and settles no value that depends on the sign of a zero argument (`Core/Stored.lean`). Not covered, and so
   trusted: that no statement compares, joins or groups by an unsettled result of a stored zero and one of a computed zero, which are one value
-  in the model (the same holds for an external function with the clause `Contract.same`); and that no requirement, assumption or contract tells 0.0 and -0.0 apart. The premise on arrays is one about the external input tables only, never
-  about the result of an upstream node, a logical view or an intermediate value (the rows that a table which keeps its content
-  has before the run are an input too, with the same premise: `Verify.statePremise`); that an external input with an
+  in the model (the same holds for an external function with the clause `Contract.same`); and that no requirement, assumption or contract tells 0.0 and -0.0 apart. The premise on arrays is one about the external input tables and about the
+  rows that a table which keeps its content has before the run (`Verify.statePremise`), never
+  about the result of an upstream node, a logical view or an intermediate value; that an external input with an
   array column is a stored table, or a view whose arrays are so, is an outside confirmation. By the documentation of
   BigQuery a query over data that violate such a declared constraint may return incorrect
   results; that the real tables do not violate theirs is stated as an outside premise with
