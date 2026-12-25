@@ -674,7 +674,8 @@ def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ fi
 def namePartProblems (a : Json) : List (String × String) :=
   let own := (a.get? "target").map badParts |>.getD []
   let deps := (((a.get? "dependencyTargets").bind Json.items?).getD []).flatMap fun t =>
-    if (targetName t).any Flowtract.Schema.metadataNameOk then [] else badParts t
+    let bad := badParts t
+    if bad.isEmpty || (targetName t).any Flowtract.Schema.metadataNameOk then [] else bad
   (own ++ deps).map fun p => ("name part that cannot be joined with dots", Json.quote p)
 
 /-- The node read from one entry of `tables`.
