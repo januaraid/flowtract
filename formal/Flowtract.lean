@@ -51,6 +51,7 @@ import Flowtract.Words.Parts.ScriptNodes
 import Flowtract.Words.Parts.Scale
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Words.Parts.Scripts
+import Flowtract.Words.Parts.ScriptVariables
 import Flowtract.Words.Parts.Settings
 import Flowtract.Words.Parts.StatesOrder
 import Flowtract.Words.Parts.TextTime
@@ -193,6 +194,7 @@ import Flowtract.GoogleSql.Tree.Failed
 import Flowtract.GoogleSql.Tree.View
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.GoogleSql.Tree.WithDirect
+import Flowtract.GoogleSql.Tree.WithQuery
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Sem
@@ -214,6 +216,7 @@ import Flowtract.Translate.Render
 import Flowtract.Translate.Refusal
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
+import Flowtract.Translate.Variables
 import Flowtract.Translate.Losses
 import Flowtract.Reach
 import Flowtract.Assist

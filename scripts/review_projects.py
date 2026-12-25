@@ -311,7 +311,7 @@ def contracted(cat, sr):
              "rows": (ARTIFICIAL + "Shown only for empty input tables.", ARTIFICIAL + "前提が、行のある入力テーブルで成り立ちうることは、確認できていません。")}
     sr["textsJa"] = (sr.get("textsJa") or []) + [list(x) for x in texts.values()]
     digest = "sha256:" + "0" * 64
-    contract = {"kind": "contract", "origin": "externalContract", "name": called, "callee": {"function": "ML.PREDICT", "model": "flowtract-fixture.ml.churn"},
+    contract = {"kind": "contract", "origin": "externalContract", "name": called, "callee": {"function": "ML.PREDICT", "model": "flowtract-fixture.ml.churn", "variant": ""},
                 "constant": "Shop.Artificial.contracts", "position": 0, "digest": digest, "text": texts["behaves"][0]}
     capacity = {"kind": "executionEnvironment", "origin": "executionEnvironment", "size": "count", "nodes": [res["target"]], "text": texts["count"][0]}
     # a nested type in a declared schema
