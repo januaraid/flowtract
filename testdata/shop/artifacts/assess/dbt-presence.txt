@@ -13,6 +13,9 @@ features:
   - kind of node without a formal meaning
       class: unsupported feature
       blocking: true
+  - model or program without an external contract
+      class: additional definition needed
+      blocking: true
   - construct aggregate_function_call
       inSql: an aggregate function
       blocking: false
@@ -175,7 +178,7 @@ finalTablesRestOn:
   - a condition that does not protect a subquery or an external call
       meaning: A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it.
   - a table that is there before the run has the columns its SQL makes
-      meaning: A table of the closure keeps its content between the runs (an incremental table). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract.
+      meaning: A table of the closure keeps its content between the runs (an incremental table, or an operation that makes its table with CREATE TABLE IF NOT EXISTS and writes it). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract.
   - the default time zone is UTC
       meaning: A statement of the closure uses, or may use, a TIMESTAMP or the current date or time without naming a time zone. The model computes in UTC there. That neither the project nor the organization sets another default time zone is confirmed outside Flowtract.
   - something to confirm outside about single statements

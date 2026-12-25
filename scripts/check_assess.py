@@ -210,7 +210,8 @@ def main(argv):
             check([p.name for p in Path(tmp).iterdir()] == ["metadata.json"], "a file was written beside the metadata")
 
         declared = json.loads(delivered([*options, "--project", project, "--format", "json"], "schemas of the project"))
-        check({x["schemaFrom"] for x in declared["externalInputs"]} == {"declared"}, f"{name}: the declared schemas are not used")
+        # (the project need not declare an input that no query reads)
+        check({x["schemaFrom"] for x in declared["externalInputs"] if x["read"]} == {"declared"}, f"{name}: the declared schemas are not used")
         check(declared["tables"] == document["tables"] and declared["nodes"] == document["nodes"], f"{name}: declared schemas and metadata give different diagnoses")
 
         if not skip:

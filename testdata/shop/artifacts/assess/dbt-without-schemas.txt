@@ -1,12 +1,12 @@
 DIAGNOSIS DELIVERED; NOTHING WAS VERIFIED. A table "within the range" is one whose compiled SQL, with its dependency closure, flowtract translate converts into the formal model. This does not say that a requirement can be proved for it, nor that a verification will be established. Exit code 0 of assess is not a verification result.
 
-Read: dbt 1.12.8, 8 table, 2 view, 14 incremental table, 1 seed, 1 ephemeral model, 1 python model, 5 test or assertion, 2 other; 3 external input table(s), 3 without a schema that the conversion needs
+Read: dbt 1.12.8, 9 table, 2 view, 14 incremental table, 1 ephemeral model, 5 test or assertion, 2 other; 4 external input table(s), 3 without a schema that the conversion needs
 
 IN SHORT
-Final tables: 22 (tables and views no other table or view reads)
-  18  cannot be determined yet, because information is missing: the columns of an input table, the declaration of a table the SQL reads, or a compile result of dbt; no unsupported feature was found so far
-  4  outside the range: a feature this version does not support was found (information can be missing besides)
-All tables and views: 0 of 26 within the range
+Final tables: 21 (tables and views no other table or view reads)
+  19  cannot be determined yet, because information is missing: the columns of an input table, the declaration of a table the SQL reads, or a compile result of dbt; no unsupported feature was found so far
+  2  outside the range: a feature this version does not support was found (information can be missing besides)
+All tables and views: 0 of 25 within the range
 
 WHAT TO DO NEXT (in the order in which one step can depend on another, not by importance)
 - The columns of these external input tables are not known. The conversion needs them for every declared dependency, and the SQL that reads such a table could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>. This can settle what is not determined yet; a table counted as outside the range has a feature that metadata does not make supported.
@@ -21,17 +21,17 @@ WHAT TO DO NEXT (in the order in which one step can depend on another, not by im
     SELECT table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type, collation_name
     FROM `flowtract-fixture.raw.INFORMATION_SCHEMA.COLUMNS`
     WHERE table_name IN ('orders', 'customers', 'order_events')
+- These nodes call a function or a model whose meaning is not known to Flowtract. Find out with the user what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown). What the SQL shows about each call stands under DETAILS (contractsNeeded in the JSON form); the type of a result is known from it only for a built-in function the analyzer knows.
+      flowtract-fixture.mart.py_order_counts
 - These nodes use a feature this version does not support; the details of each node say which. The user can report it: https://github.com/januaraid/flowtract/issues/new?template=feature_request.yml (public: nothing confidential belongs there, so no SQL, no name of a table or a project and no part of this diagnosis; name the feature and make up an example; https://github.com/januaraid/flowtract/blob/main/docs/feedback-guide.md says how). Do not rewrite the SQL only to get past it.
       model.shop.eph_recent_orders
       flowtract-fixture.mart.events_protected_flag_branch
       flowtract-fixture.mart.orders_flag_table
-      flowtract-fixture.raw.country_names
       operation.shop.shop-on-run-start-0
       operation.shop.shop-on-run-end-0
-      flowtract-fixture.mart.py_order_counts
 
 DETAILS
-Final tables (22 of 26 tables and views):
+Final tables (21 of 25 tables and views):
   flowtract-fixture.mart.events_since_cutoff — cannot be determined [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.orders_current — cannot be determined [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.events_always_rebuilt — cannot be determined [1 node(s) with obstacles, of 1 in its closure]
@@ -47,8 +47,7 @@ Final tables (22 of 26 tables and views):
   flowtract-fixture.mart.orders_via_ephemeral — cannot be determined [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.orders_with_hooks — cannot be determined [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.orders_snapshot — cannot be determined [1 node(s) with obstacles, of 1 in its closure]
-  flowtract-fixture.raw.country_names — unsupported feature [1 node(s) with obstacles, of 1 in its closure]
-  flowtract-fixture.mart.py_order_counts — unsupported feature + cannot be determined [2 node(s) with obstacles, of 2 in its closure]
+  flowtract-fixture.mart.py_order_counts — additional definition needed + cannot be determined [2 node(s) with obstacles, of 2 in its closure]
   flowtract-fixture.mart.order_ids_seen — cannot be determined [2 node(s) with obstacles, of 2 in its closure]
   flowtract-fixture.mart.shipped_events — cannot be determined [2 node(s) with obstacles, of 2 in its closure]
   flowtract-fixture.mart.customer_revenue — cannot be determined [3 node(s) with obstacles, of 3 in its closure]
@@ -60,6 +59,7 @@ Contracts that could be declared (for a table function or a model, the columns t
       flowtract-fixture.mart.run_log(?, ?) — a function in an expression (scalar, aggregate or window), or a table function without a table (tables [])
   operation.shop.shop-on-run-end-0: a function whose meaning has to be given from outside, by an external contract [this node has other obstacles, which a contract does not remove]
       flowtract-fixture.mart.run_log(?, ?) — a function in an expression (scalar, aggregate or window), or a table function without a table (tables [])
+  flowtract-fixture.mart.py_order_counts: a program makes this table, not a query. Flowtract does not read the program; declare an external contract of the form table with the callee node:flowtract-fixture.mart.py_order_counts that says what the rows of the table are
 
 What stands in the way (feature — class — nodes, final tables):
   schema of an external input table not given — cannot be determined — 22, 21
@@ -68,8 +68,10 @@ What stands in the way (feature — class — nodes, final tables):
       in flowtract-fixture.mart.events_since_cutoff, flowtract-fixture.mart.orders_current, flowtract-fixture.staging.order_events_log, flowtract-fixture.mart.events_protected, flowtract-fixture.mart.events_protected_flag_branch, …
   statement rejected by the analyzer — cannot be determined — 2, 0
       in operation.shop.shop-on-run-start-0, operation.shop.shop-on-run-end-0
-  kind of node without a formal meaning — unsupported feature — 5, 2
-      in model.shop.eph_recent_orders, flowtract-fixture.raw.country_names, operation.shop.shop-on-run-start-0, operation.shop.shop-on-run-end-0, flowtract-fixture.mart.py_order_counts
+  kind of node without a formal meaning — unsupported feature — 3, 0
+      in model.shop.eph_recent_orders, operation.shop.shop-on-run-start-0, operation.shop.shop-on-run-end-0
+  model or program without an external contract — additional definition needed — 1, 1
+      in flowtract-fixture.mart.py_order_counts
   part of a statement that was not examined in full — cannot be determined — 15, 15
       in flowtract-fixture.mart.events_since_cutoff, flowtract-fixture.mart.orders_current, flowtract-fixture.staging.order_events_log, flowtract-fixture.mart.events_insert_overwrite, flowtract-fixture.mart.events_microbatch, …
   function defined by a user — additional definition needed — 2, 0
@@ -113,14 +115,14 @@ Used by the SQL (feature — nodes):
 Nodes (first the node itself, then the table with everything in its closure):
   flowtract-fixture.mart.events_since_cutoff (incremental table) — cannot be determined
       depends on flowtract-fixture.raw.order_events
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.order_events, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       output columns of an upstream node not known — cannot be determined [analysis, incremental query]: the columns of the table before the update are not known, because the creation query could not be analysed
       schema of an external input table not given — cannot be determined [artifact, fullRefresh query]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
   flowtract-fixture.mart.orders_current (incremental table) — cannot be determined
       depends on flowtract-fixture.raw.orders
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.orders, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       output columns of an upstream node not known — cannot be determined [analysis, incremental query]: the columns of the table before the update are not known, because the creation query could not be analysed
@@ -129,7 +131,7 @@ Nodes (first the node itself, then the table with everything in its closure):
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
   flowtract-fixture.staging.order_events_log (incremental table) — cannot be determined
       depends on flowtract-fixture.raw.order_events
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.order_events, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       output columns of an upstream node not known — cannot be determined [analysis, incremental query]: the columns of the table before the update are not known, because the creation query could not be analysed
@@ -148,35 +150,35 @@ Nodes (first the node itself, then the table with everything in its closure):
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
   flowtract-fixture.mart.events_insert_overwrite (incremental table) — cannot be determined
       depends on flowtract-fixture.raw.order_events
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.order_events, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
   flowtract-fixture.mart.events_microbatch (incremental table) — cannot be determined
       depends on flowtract-fixture.raw.order_events
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.order_events, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
   flowtract-fixture.mart.events_partitioned (incremental table) — cannot be determined
       depends on flowtract-fixture.raw.order_events
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.order_events, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
   flowtract-fixture.mart.events_protected (incremental table) — cannot be determined
       depends on flowtract-fixture.raw.order_events
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.order_events, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       output columns of an upstream node not known — cannot be determined [analysis, incremental query]: the columns of the table before the update are not known, because the creation query could not be analysed
   flowtract-fixture.mart.events_protected_flag_branch (incremental table) — unsupported feature + cannot be determined
       depends on flowtract-fixture.raw.order_events
       another setting — unsupported feature [artifact]: compiled code under the full-refresh flag: differs from both the creation and the incremental compiled code although full_refresh is false: the SQL depends on the flag of a run
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.order_events, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       output columns of an upstream node not known — cannot be determined [analysis, incremental query]: the columns of the table before the update are not known, because the creation query could not be analysed
   flowtract-fixture.mart.orders_expression_key (incremental table) — cannot be determined
       depends on flowtract-fixture.raw.orders
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.orders, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
   flowtract-fixture.mart.orders_flag_table (table) — unsupported feature + cannot be determined
@@ -185,13 +187,13 @@ Nodes (first the node itself, then the table with everything in its closure):
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
   flowtract-fixture.mart.orders_merge_columns (incremental table) — cannot be determined
       depends on flowtract-fixture.raw.orders
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.orders, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       output columns of an upstream node not known — cannot be determined [analysis, incremental query]: the columns of the table before the update are not known, because the creation query could not be analysed
   flowtract-fixture.mart.orders_string_key (incremental table) — cannot be determined
       depends on flowtract-fixture.raw.orders
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.orders, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       output columns of an upstream node not known — cannot be determined [analysis, incremental query]: the columns of the table before the update are not known, because the creation query could not be analysed
@@ -200,15 +202,13 @@ Nodes (first the node itself, then the table with everything in its closure):
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
   flowtract-fixture.mart.orders_with_hooks (table) — cannot be determined
       depends on flowtract-fixture.raw.orders
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.orders, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
   flowtract-fixture.mart.orders_snapshot (incremental table) — cannot be determined
       depends on flowtract-fixture.raw.orders
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.orders, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
-  flowtract-fixture.raw.country_names (seed) — unsupported feature
-      kind of node without a formal meaning — unsupported feature [artifact]: node kind: seed
   operation.shop.shop-on-run-start-0 (other) — additional definition needed + unsupported feature + cannot be determined
       kind of node without a formal meaning — unsupported feature [artifact]: node kind: operation
       statement rejected by the analyzer — cannot be determined [analysis]: outside the supported range: operation.shop.shop-on-run-start-0: statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept): Syntax error: Expected ")" or "," but got keyword AT [at 1:76]
@@ -221,18 +221,18 @@ Nodes (first the node itself, then the table with everything in its closure):
   test.shop.not_null_orders_merge_columns_order_id.649fc20f3e (test or assertion) — not analysed: a test creates no table
   unit_test.shop.order_events_log.order_events_log_incremental_branch (test or assertion) — not analysed: a test creates no table
   unit_test.shop.order_events_log.order_events_log_creation_branch (test or assertion) — not analysed: a test creates no table
-  flowtract-fixture.mart.py_order_counts (python model) — unsupported feature; with its closure: unsupported feature + cannot be determined (obstacles in flowtract-fixture.mart.valid_orders)
+  flowtract-fixture.mart.py_order_counts (table) — additional definition needed; with its closure: additional definition needed + cannot be determined (obstacles in flowtract-fixture.mart.valid_orders)
       depends on flowtract-fixture.mart.valid_orders
-      kind of node without a formal meaning — unsupported feature [artifact]: node kind: model/table/python
+      model or program without an external contract — additional definition needed [artifact]: a program makes this table, not a query. Flowtract does not read the program; declare an external contract of the form table with the callee node:flowtract-fixture.mart.py_order_counts that says what the rows of the table are
   flowtract-fixture.mart.order_ids_seen (incremental table) — cannot be determined; with its closure: cannot be determined (obstacles in flowtract-fixture.staging.stg_orders)
       depends on flowtract-fixture.staging.stg_orders, flowtract-fixture.raw.order_events
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.staging.stg_orders, flowtract-fixture.raw.order_events, which it depends on, are not known; obstacles in them are not known
       output columns of an upstream node not known — cannot be determined [analysis]: the columns of flowtract-fixture.staging.stg_orders, which this query reads, are not known, because that node could not be analysed
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       output columns of an upstream node not known — cannot be determined [analysis, incremental query]: the columns of the table before the update are not known, because the creation query could not be analysed
   flowtract-fixture.mart.shipped_events (incremental table) — cannot be determined; with its closure: cannot be determined (obstacles in flowtract-fixture.mart.valid_orders)
       depends on flowtract-fixture.raw.order_events, flowtract-fixture.mart.valid_orders
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of flowtract-fixture.raw.order_events, flowtract-fixture.mart.valid_orders, which it depends on, are not known; obstacles in them are not known
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       schema of an external input table not given — cannot be determined [artifact, incremental query]: the schema of the external input table flowtract-fixture.raw.order_events is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       output columns of an upstream node not known — cannot be determined [analysis, incremental query]: the columns of flowtract-fixture.mart.valid_orders, which this query reads, are not known, because that node could not be analysed
@@ -263,6 +263,7 @@ Warnings of the reading (to be confirmed outside Flowtract):
   snapshot_run: flowtract-fixture.mart.orders_snapshot: The snapshot is run by dbt build, or by dbt snapshot in its place in the order of the dependencies: dbt run does not run snapshots. In between, nothing else writes the tables that the closure reads.
   snapshot_run: flowtract-fixture.mart.orders_snapshot: The SQL of the snapshot does not depend on the full-refresh flag or on the state of the warehouse at the time of compiling. dbt compiles it again for every run; compile results that were given were compared, one that was not given was not.
   snapshot_run: flowtract-fixture.mart.orders_snapshot: dbt sends the standard statements for snapshots: no macro of the project or of a package replaces the strategy, the hash of the arguments, the intermediate table, the comparison of values or the MERGE.
+  seed_load: flowtract-fixture.raw.country_names: The table holds the rows that the last successful dbt seed or dbt build, run without --empty, loaded from the CSV file of the seed; the text of that file has the checksum cde5e8d02322c666118d798eb0d7c3b3fac0a5a50065e8bfcccee7bcc56c76c2 (SHA-256 of the text as dbt normalises it, not the output of sha256sum). The load ended before the first statement of the run that reads the table, or that reads a wildcard table its name matches, and nothing changes the table before the run has ended. Flowtract does not read the file, and the processing that makes these rows - the file and its loading - is no part of what is verified: what a requirement needs of the rows is stated as an assumption. The artifact states the type of no column; dbt inferred all of them from the values in the file.
 
 To be confirmed outside Flowtract for every table (in short; in full in outsidePremises of --format json):
   The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.
@@ -282,5 +283,5 @@ How to read this:
   * A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.
   * Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.
   * Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.
-  * The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read). An operation that declares an output (hasOutput) counts as a table, outside the range; a table that another operation, a notebook or a data preparation writes is not known to be one and is not counted. Whether they are the ones that matter is for the people who own the pipeline.
+  * The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read). An operation that declares an output (hasOutput) counts as a table; a table that another operation, a notebook or a data preparation writes is not known to be one and is not counted. Whether they are the ones that matter is for the people who own the pipeline.
   * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence.

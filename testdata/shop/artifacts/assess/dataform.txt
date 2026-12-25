@@ -1,22 +1,22 @@
 DIAGNOSIS DELIVERED; NOTHING WAS VERIFIED. A table "within the range" is one whose compiled SQL, with its dependency closure, flowtract translate converts into the formal model. This does not say that a requirement can be proved for it, nor that a verification will be established. Exit code 0 of assess is not a verification result.
 
-Read: dataform 3.2.1, 7 table, 3 view, 9 incremental table, 1 materialized view, 1 table compiled at run time, 2 operation, 3 test or assertion; 3 external input table(s), 0 without a schema that the conversion needs
+Read: dataform 3.2.1, 7 table, 3 view, 9 incremental table, 1 materialized view, 2 operation, 3 test or assertion; 4 external input table(s), 0 without a schema that the conversion needs
 
 IN SHORT
-Final tables: 18 (tables and views no other table or view reads)
-  13  within the range: the SQL can be converted (nothing is proved by this)
+Final tables: 17 (tables and views no other table or view reads)
+  15  within the range: the SQL can be converted (nothing is proved by this)
+  1  within the range only after an external contract is declared for a function or a model; no other obstacle was found, as far as the SQL could be examined without it
   1  cannot be determined: the SQL could not be analysed or not be examined as a whole, and no missing information was found; no unsupported feature was found so far
-  4  outside the range: a feature this version does not support was found (information can be missing besides)
-All tables and views: 17 of 22 within the range
+All tables and views: 19 of 21 within the range
 
 WHAT TO DO NEXT (in the order in which one step can depend on another, not by importance)
-- These nodes use a feature this version does not support; the details of each node say which. The user can report it: https://github.com/januaraid/flowtract/issues/new?template=feature_request.yml (public: nothing confidential belongs there, so no SQL, no name of a table or a project and no part of this diagnosis; name the feature and make up an example; https://github.com/januaraid/flowtract/blob/main/docs/feedback-guide.md says how). Do not rewrite the SQL only to get past it.
-      flowtract-fixture.mart.op_customer_snapshot
-      flowtract-fixture.mart.daily_revenue_mv
+- These nodes call a function or a model whose meaning is not known to Flowtract. Find out with the user what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown). What the SQL shows about each call stands under DETAILS (contractsNeeded in the JSON form); the type of a result is known from it only for a built-in function the analyzer knows.
       flowtract-fixture.mart.jit_event_summary
+- These nodes use a feature this version does not support; the details of each node say which. The user can report it: https://github.com/januaraid/flowtract/issues/new?template=feature_request.yml (public: nothing confidential belongs there, so no SQL, no name of a table or a project and no part of this diagnosis; name the feature and make up an example; https://github.com/januaraid/flowtract/blob/main/docs/feedback-guide.md says how). Do not rewrite the SQL only to get past it.
       flowtract-fixture.staging.op_purge_old_events
 - For these final tables requirements can be written now: flowtract init, then flowtract instruct --task formalize. Whether a requirement can be proved is not known yet.
       flowtract-fixture.mart.orders_current
+      flowtract-fixture.mart.daily_revenue_mv
       flowtract-fixture.mart.events_incremental_ops
       flowtract-fixture.mart.events_insert_overwrite
       flowtract-fixture.mart.events_merge_predicates
@@ -24,18 +24,18 @@ WHAT TO DO NEXT (in the order in which one step can depend on another, not by im
       flowtract-fixture.mart.events_protected
       flowtract-fixture.mart.js_defined_table
       flowtract-fixture.mart.orders_with_ops
-      flowtract-fixture.mart.order_ids_seen
-      flowtract-fixture.mart.shipped_events
-      … 13 in all; --format json lists them
+      flowtract-fixture.mart.op_customer_snapshot
+      … 15 in all; --format json lists them
 
 DETAILS
-Final tables (18 of 22 tables and views):
+Final tables (17 of 21 tables and views):
   flowtract-fixture.mart.orders_current — within the range, not unconditional: see below
       premise added by Flowtract: ROW_NUMBER within INT64: flowtract-fixture.mart.orders_current
       a condition that does not protect a subquery or an external call: flowtract-fixture.mart.orders_current
       a table that is there before the run has the columns its SQL makes: flowtract-fixture.mart.orders_current
-  flowtract-fixture.mart.daily_revenue_mv — unsupported feature [1 node(s) with obstacles, of 3 in its closure]
-  flowtract-fixture.mart.disabled_table — unsupported feature [1 node(s) with obstacles, of 1 in its closure]
+  flowtract-fixture.mart.daily_revenue_mv — within the range, not unconditional: see below
+      a logical or materialized view that is read after its tables were built
+      the default time zone is UTC
   flowtract-fixture.mart.events_incremental_ops — within the range, not unconditional: see below
       a table that is there before the run has the columns its SQL makes: flowtract-fixture.mart.events_incremental_ops
   flowtract-fixture.mart.events_insert_overwrite — within the range, not unconditional: see below
@@ -56,11 +56,13 @@ Final tables (18 of 22 tables and views):
       a table that is there before the run has the columns its SQL makes: flowtract-fixture.mart.events_partitioned
   flowtract-fixture.mart.events_protected — within the range, not unconditional: see below
       a table that is there before the run has the columns its SQL makes: flowtract-fixture.mart.events_protected
-  flowtract-fixture.mart.jit_event_summary — unsupported feature [1 node(s) with obstacles, of 2 in its closure]
+  flowtract-fixture.mart.jit_event_summary — additional definition needed [1 node(s) with obstacles, of 2 in its closure]
   flowtract-fixture.mart.js_defined_table — within the range
   flowtract-fixture.mart.orders_with_ops — within the range, not unconditional: see below
       something to confirm outside about single statements: flowtract-fixture.mart.orders_with_ops
-  flowtract-fixture.mart.op_customer_snapshot — unsupported feature + cannot be determined [1 node(s) with obstacles, of 2 in its closure]
+  flowtract-fixture.mart.op_customer_snapshot — within the range, not unconditional: see below
+      premise added by Flowtract: the current time is from 2000-01-01 on and before 2100-01-01 (UTC): flowtract-fixture.mart.op_customer_snapshot
+      something to confirm outside about single statements: flowtract-fixture.mart.op_customer_snapshot
   flowtract-fixture.mart.order_ids_seen — within the range, not unconditional: see below
       a table that is there before the run has the columns its SQL makes: flowtract-fixture.mart.order_ids_seen
       the default time zone is UTC
@@ -80,33 +82,35 @@ What these final tables rest on:
   premise added by Flowtract: COUNT within INT64 — 2 final table(s). Every number of rows that a COUNT gives in this run is within INT64. Flowtract adds this premise about the capacity of the execution environment by itself, and shows it in the goals and the report.
   premise added by Flowtract: ROW_NUMBER within INT64 — 4 final table(s). Every number that ROW_NUMBER gives in this run is within INT64. Flowtract adds this premise about the capacity of the execution environment by itself, and shows it in the goals and the report.
   premise added by Flowtract: length of a string or an array within INT64 — 1 final table(s). Every length of a string or an array that this run measures or builds is within INT64. Flowtract adds this premise about the capacity of the execution environment by itself, and shows it in the goals and the report.
-  premise added by Flowtract: the current time is from 2000-01-01 on and before 2100-01-01 (UTC) — 2 final table(s). Every statement of this run that uses the current date or time, and the statement that makes the target, begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC). These statements begin in the order of the run: none of them before an earlier one of its node, or before one of a node that its node reads, directly or through others. Flowtract adds this premise about the moment of the run by itself, and shows it in the goals and the report. It says nothing about dates and times in the input data.
+  premise added by Flowtract: the current time is from 2000-01-01 on and before 2100-01-01 (UTC) — 3 final table(s). Every statement of this run that uses the current date or time, and the statement that makes the target, begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC). These statements begin in the order of the run: none of them before an earlier one of its node, or before one of a node that its node reads, directly or through others. Flowtract adds this premise about the moment of the run by itself, and shows it in the goals and the report. It says nothing about dates and times in the input data.
   a condition that does not protect a subquery or an external call — 5 final table(s). A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it.
-  a table that is there before the run has the columns its SQL makes — 9 final table(s). A table of the closure keeps its content between the runs (an incremental table). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract.
-  the default time zone is UTC — 3 final table(s). A statement of the closure uses, or may use, a TIMESTAMP or the current date or time without naming a time zone. The model computes in UTC there. That neither the project nor the organization sets another default time zone is confirmed outside Flowtract.
-  something to confirm outside about single statements — 1 final table(s). The conversion states something about single statements that is confirmed outside Flowtract, for example that a GRANT it passes over succeeds, or that a table that is there before the run has no stricter limits than the statements creating it write. flowtract translate lists the sentences (outsidePremises, kind statementSuccess).
+  a logical or materialized view that is read after its tables were built — 1 final table(s). The table is a logical view over tables of the project, or a materialized view. What is proved for it holds of a reading after one run built these tables, with the external input tables it reads itself unchanged since that run. What it shows at other times is not part of the model. Of a materialized view that may answer with older rows it holds of the contents one answer rests on, which can be of different moments; that the rows are the latest is not verified.
+  a table that is there before the run has the columns its SQL makes — 9 final table(s). A table of the closure keeps its content between the runs (an incremental table, or an operation that makes its table with CREATE TABLE IF NOT EXISTS and writes it). If it is there before the run, the goals take as a premise that it has exactly the columns and types its own SQL makes. That the real table has them is confirmed outside Flowtract.
+  the default time zone is UTC — 4 final table(s). A statement of the closure uses, or may use, a TIMESTAMP or the current date or time without naming a time zone. The model computes in UTC there. That neither the project nor the organization sets another default time zone is confirmed outside Flowtract.
+  something to confirm outside about single statements — 2 final table(s). The conversion states something about single statements that is confirmed outside Flowtract, for example that a GRANT it passes over succeeds, or that a table that is there before the run has no stricter limits than the statements creating it write. flowtract translate lists the sentences (outsidePremises, kind statementSuccess).
 
 The metadata do not say the collation of every STRING in these tables: the member collation_name is missing, or the STRING stands inside a STRUCT, of which that member says nothing (bq show does). They were taken as having none; translate and verify refuse to read a table with a collated column:
   flowtract-fixture.raw.customers
   flowtract-fixture.raw.order_events
 
+Contracts that could be declared (for a table function or a model, the columns that are handed over stand in the compiled SQL):
+  flowtract-fixture.mart.jit_event_summary: a program makes this table, not a query. Flowtract does not read the program; declare an external contract of the form table with the callee node:flowtract-fixture.mart.jit_event_summary that says what the rows of the table are
+
 What stands in the way (feature — class — nodes, final tables):
   statement rejected by the analyzer — cannot be determined — 1, 1
       in flowtract-fixture.mart.daily_revenue_ambiguous
-  kind of node without a formal meaning — unsupported feature — 4, 3
-      in flowtract-fixture.mart.op_customer_snapshot, flowtract-fixture.mart.daily_revenue_mv, flowtract-fixture.mart.jit_event_summary, flowtract-fixture.staging.op_purge_old_events
-  part of a statement that was not examined in full — cannot be determined — 2, 1
-      in flowtract-fixture.mart.op_customer_snapshot, flowtract-fixture.staging.op_purge_old_events
-  setting disabled — unsupported feature — 1, 1
-      in flowtract-fixture.mart.disabled_table
+  model or program without an external contract — additional definition needed — 1, 1
+      in flowtract-fixture.mart.jit_event_summary
+  construct statement — unsupported feature — 1, 0
+      in flowtract-fixture.staging.op_purge_old_events
 
 Used by the SQL (feature — nodes):
   construct aggregate_function_call (an aggregate function) — 9
   construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — 11 (1 from the words of the SQL only)
   construct constant — 3
-  construct create_statement — 10
-  construct create_table_as_select_stmt — 10
-  construct create_table_stmt — 10
+  construct create_statement — 11
+  construct create_table_as_select_stmt — 11
+  construct create_table_stmt — 11
   construct drop_stmt — 2
   construct grant_or_revoke_stmt — 1
   construct grant_stmt — 1
@@ -115,7 +119,7 @@ Used by the SQL (feature — nodes):
   construct merge_stmt — 4
   construct single_row_scan (SELECT without FROM) — 3
   construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — 7
-  function CURRENT_TIMESTAMP — 2
+  function CURRENT_TIMESTAMP — 3
   function DATE — 2
   function MAX — 5
   function SUM — 4 (1 from the words of the SQL only)
@@ -131,9 +135,9 @@ Used by the SQL (feature — nodes):
   operator count_star (COUNT(*)) — 2
   type BOOL — 15
   type INT64 — 19
-  type STRING — 9
+  type STRING — 10
   type DATE — 4
-  type TIMESTAMP — 9
+  type TIMESTAMP — 10
   type ARRAY — 1
   type ENUM (a keyword as an argument, such as the date part DAY) — 2
 
@@ -145,16 +149,8 @@ Nodes (first the node itself, then the table with everything in its closure):
   flowtract-fixture.staging.stg_orders (view) — no obstacle of its own; with its closure: within the range, not unconditional: see below
       the default time zone is UTC
       depends on flowtract-fixture.raw.orders
-  flowtract-fixture.mart.disabled_table (table) — unsupported feature
-      depends on flowtract-fixture.raw.orders
-      setting disabled — unsupported feature [artifact]: disabled: true
-  flowtract-fixture.mart.op_customer_snapshot (operation) — unsupported feature + cannot be determined
-      depends on flowtract-fixture.staging.stg_customers
-      kind of node without a formal meaning — unsupported feature [artifact]: node kind: operation
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
-  flowtract-fixture.mart.daily_revenue_mv (materialized view) — unsupported feature
+  flowtract-fixture.mart.daily_revenue_mv (materialized view) — no obstacle of its own; with its closure: within the range, not unconditional: see above
       depends on flowtract-fixture.mart.valid_orders, flowtract-fixture.staging.stg_orders
-      kind of node without a formal meaning — unsupported feature [artifact]: node kind: materialized view
   flowtract-fixture.mart.js_defined_table (table) — no obstacle of its own; with its closure: within the range
       depends on flowtract-fixture.staging.stg_customers
   flowtract-fixture.mart.daily_revenue_ambiguous (view) — cannot be determined
@@ -165,6 +161,8 @@ Nodes (first the node itself, then the table with everything in its closure):
   flowtract-fixture.mart.daily_revenue (table) — no obstacle of its own; with its closure: within the range, not unconditional: see above
       depends on flowtract-fixture.staging.stg_orders
   flowtract-fixture.assertions.assert_revenue_not_negative (test or assertion) — not analysed: a test creates no table
+  flowtract-fixture.mart.op_customer_snapshot (operation) — no obstacle of its own; with its closure: within the range, not unconditional: see above
+      depends on flowtract-fixture.staging.stg_customers
   flowtract-fixture.mart.orders_with_ops (table) — no obstacle of its own; with its closure: within the range, not unconditional: see above
       depends on flowtract-fixture.raw.orders
   flowtract-fixture.assertions.mart_orders_with_ops_assertions_uniqueKey_0 (test or assertion) — not analysed: a test creates no table
@@ -178,13 +176,9 @@ Nodes (first the node itself, then the table with everything in its closure):
       depends on flowtract-fixture.raw.order_events
   flowtract-fixture.mart.events_partitioned (incremental table) — no obstacle of its own; with its closure: within the range, not unconditional: see above
       depends on flowtract-fixture.raw.order_events
-  flowtract-fixture.mart.jit_event_summary (table compiled at run time) — unsupported feature
+  flowtract-fixture.mart.jit_event_summary (table) — additional definition needed
       depends on flowtract-fixture.staging.order_events_log
-      kind of node without a formal meaning — unsupported feature [artifact]: node kind: table compiled at run time (JiT): the compile result has no SQL for it
-  flowtract-fixture.staging.op_purge_old_events (operation) — unsupported feature + cannot be determined
-      depends on flowtract-fixture.staging.order_events_log
-      kind of node without a formal meaning — unsupported feature [artifact]: node kind: operation
-      part of a statement that was not examined in full — cannot be determined [artifact, statements query]: the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known
+      model or program without an external contract — additional definition needed [artifact]: a program makes this table, not a query. Flowtract does not read the program; declare an external contract of the form table with the callee node:flowtract-fixture.mart.jit_event_summary that says what the rows of the table are
   flowtract-fixture.mart.events_protected (incremental table) — no obstacle of its own; with its closure: within the range, not unconditional: see above
       depends on flowtract-fixture.raw.order_events
   flowtract-fixture.mart.order_ids_seen (incremental table) — no obstacle of its own; with its closure: within the range, not unconditional: see above
@@ -195,15 +189,20 @@ Nodes (first the node itself, then the table with everything in its closure):
       depends on flowtract-fixture.staging.order_events_log
   flowtract-fixture.mart.events_insert_overwrite (incremental table) — no obstacle of its own; with its closure: within the range, not unconditional: see above
       depends on flowtract-fixture.raw.order_events
+  flowtract-fixture.staging.op_purge_old_events (operation) — unsupported feature
+      depends on flowtract-fixture.staging.order_events_log
+      construct statement — unsupported feature [analysis, statements query]: the analyzer's answer has statement = changes the table flowtract-fixture.staging.order_events_log in script; only the table of the pipeline, when it exists, or a table made before in the script has a rule
   flowtract-fixture.mart.events_incremental_ops (incremental table) — no obstacle of its own; with its closure: within the range, not unconditional: see above
       depends on flowtract-fixture.raw.order_events
 
 Warnings of the reading (to be confirmed outside Flowtract):
+  setting_premise: flowtract-fixture.mart.daily_revenue_mv: materialized: No object of another kind (a logical view, a table) exists under this name when the pipeline runs; whether BigQuery replaces it by a materialized view was not confirmed. BigQuery accepts the query for a materialized view.
   setting_premise: flowtract-fixture.mart.events_insert_overwrite: bigquery.partitionBy: The query outputs the column named here, with a type BigQuery can partition by; otherwise every creation of the table fails. An existing table of this name has the same partitioning as declared here: BigQuery refuses to replace a table by one with another partitioning, and the run fails.
   setting_premise: flowtract-fixture.mart.events_partitioned: bigquery.partitionBy: The query outputs the column named here, with a type BigQuery can partition by; otherwise every creation of the table fails. An existing table of this name has the same partitioning as declared here: BigQuery refuses to replace a table by one with another partitioning, and the run fails.
   setting_premise: flowtract-fixture.mart.events_partitioned: bigquery.clusterBy: The query outputs the columns named here, with types BigQuery can cluster by; otherwise every creation of the table fails. An existing table of this name has the same clustering as declared here; otherwise replacing it can fail.
   setting_premise: flowtract-fixture.mart.events_partitioned: bigquery.requirePartitionFilter: Every query that reads this table filters on the partitioning column alone, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails.
   setting_premise: flowtract-fixture.mart.events_protected: onSchemaChange: The columns of the existing table are those of the query. Otherwise the tool fails (FAIL) or adds and removes columns of the table (EXTEND, SYNCHRONIZE), and the state after the run is another one.
+  disabled_table_is_input: flowtract-fixture.mart.disabled_table: This table is declared disabled, so a run does not write it, and what reads it reads the rows that are there. It is an input table: what a requirement needs of its rows is stated as an assumption. To be confirmed outside Flowtract: the object exists, it is a table and not a view, it has the declared schema, and nothing writes it during the run, the actions it depends on included. The processing that makes its rows is no part of what is verified: its query in the compile result is not used and says nothing about them.
 
 To be confirmed outside Flowtract for every table (in short; in full in outsidePremises of --format json):
   The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.
@@ -221,5 +220,5 @@ How to read this:
   * A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.
   * Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.
   * Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.
-  * The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read). An operation that declares an output (hasOutput) counts as a table, outside the range; a table that another operation, a notebook or a data preparation writes is not known to be one and is not counted. Whether they are the ones that matter is for the people who own the pipeline.
+  * The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read). An operation that declares an output (hasOutput) counts as a table; a table that another operation, a notebook or a data preparation writes is not known to be one and is not counted. Whether they are the ones that matter is for the people who own the pipeline.
   * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence.
