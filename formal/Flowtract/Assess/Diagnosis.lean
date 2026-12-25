@@ -483,9 +483,9 @@ def safeObstacles (part : Part) (sql : String) : List Obstacle :=
 
 /-- 意味: 解析できなかったクエリの診断。字面から分かることと、解析できない理由 `why`。字面に、意味を
 外から与える必要のある関数か、変換の規則の無い構文・関数があれば、それも妨げとして挙げる。契約 `cs` のある関数は
-挙げない。 -/
-def unanalysed (cs : List ContractDecl) (part : Part) (sql : String) (reads : List String) (why : List Obstacle) : PartReport :=
-  let used := Tokens.features sql
+挙げない。ノードの文が自分で作る関数 `made` も挙げない。 -/
+def unanalysed (made : List String) (cs : List ContractDecl) (part : Part) (sql : String) (reads : List String) (why : List Obstacle) : PartReport :=
+  let used := Tokens.features sql made
   let declared := cs.map fun c => Feature.ofSqlFunction (Feature.upper c.callee.fn)
   let seen := (used.filter fun f => !why.any (·.feature == f) && !declared.contains f).filterMap fun f =>
     let found (detail : String) : Option Obstacle := some ⟨f, some part, .syntaxOnly, detail⟩
@@ -725,16 +725,16 @@ inductive Progress (α : Type) where
 /-- 意味: 解析器が知らない行ごとの関数があるとき、それを仮に宣言してもう一度解析を求め、文のほかの所に
 ある妨げを調べる（`Provisional`）。`id` は元の要求の識別名、`why` は元の拒否。解析できなければ、字面から
 分かることだけを答える。 -/
-def lookBehind (p : Project) (pool : Pool) (node : String) (tables : List Schema.Table) (part : Part)
+def lookBehind (made : List String) (p : Project) (pool : Pool) (node : String) (tables : List Schema.Table) (part : Part)
     (sql : String) (reads : List String) (id : String) (why : List Obstacle) :
     (fuel : Nat) → List Provisional.Declared → Option (List Provisional.Declared) → Progress PartReport
   | fuel + 1, _, some ds =>
     let id' := id ++ "/provisional/" ++ toString fuel
-    let giveUp := unanalysed p.contracts part sql reads
+    let giveUp := unanalysed made p.contracts part sql reads
       (why ++ (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail))
     match answer p pool node id' .analyze with
     | .ok (some (m, _)) => .done (lookedBehind (Translate.treeDecls (p.visible tables) p.contracts) part sql reads why ds m)
-    | .error s => lookBehind p pool node tables part sql reads id why fuel ds (Provisional.next ds (unknownScalar? s))
+    | .error s => lookBehind made p pool node tables part sql reads id why fuel ds (Provisional.next ds (unknownScalar? s))
     | .ok none =>
       match Provisional.request tables p.contracts sql ds with
       | .error _ => .done giveUp
@@ -742,7 +742,7 @@ def lookBehind (p : Project) (pool : Pool) (node : String) (tables : List Schema
         match Translate.encodeRequest p.descriptors id' .analyze m with
         | .ok r => .need [r]
         | .error _ => .done giveUp
-  | _, tried, _ => .done (unanalysed p.contracts part sql reads
+  | _, tried, _ => .done (unanalysed made p.contracts part sql reads
       (why ++ (tried.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail)))
 
 /-- **The diagnosis of one query.** The tables handed to the analyzer are, for a creation
@@ -755,17 +755,18 @@ dependencies the SQL reads, in their order.
 （`diagnoseStatements`）。 -/
 def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode)
     (self : Option Schema.Table) (part : Part) (sql : String) : Progress PartReport :=
+  let made := Tokens.made (n.runs.sqls.map (·.2))
   let namesId := requestId Translate.namesId part n.name
   match answer p pool n.name namesId .extractTableNames with
-  | .error s => .done (unanalysed p.contracts part sql [] (ofAnswerStop part s))
+  | .error s => .done (unanalysed made p.contracts part sql [] (ofAnswerStop part s))
   | .ok none =>
     match Translate.encodeRequest p.descriptors namesId .extractTableNames
         (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings sql) with
     | .ok r => .need [r]
-    | .error s => .done (unanalysed p.contracts part sql [] [ofStop (some part) s])
+    | .error s => .done (unanalysed made p.contracts part sql [] [ofStop (some part) s])
   | .ok (some (m, _)) =>
     match GoogleSql.Analyzer.tableNames? m with
-    | none => .done (unanalysed p.contracts part sql []
+    | none => .done (unanalysed made p.contracts part sql []
         [⟨.matter .toolFailure, some part, .analysis, "the answer of the analyzer is not a list of table names"⟩])
     | some names =>
       let made := if Translate.queryOnly n then [] else (names.filter (!·.toList.contains '.')).eraseDups
@@ -784,24 +785,24 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
         (⟨.matter .notExamined, some part, .analysis, "the query reads " ++ t ++
           ", a table that only a statement before the query can make; the query could not be examined on its own"⟩ : Obstacle)
       let tables := found.filterMap fun | .table t => some t | _ => none
-      if !missing.isEmpty then .done (unanalysed p.contracts part sql reads missing)
+      if !missing.isEmpty then .done (unanalysed made p.contracts part sql reads missing)
       else
         let id := requestId Translate.analyzeId part n.name
         match answer p pool n.name id .analyze with
         | .error s =>
           let why := ofAnswerStop part s
           match unknownScalar? s with
-          | none => .done (unanalysed p.contracts part sql reads why)
-          | some path => lookBehind p pool n.name tables part sql reads id why Provisional.attempts []
+          | none => .done (unanalysed made p.contracts part sql reads why)
+          | some path => lookBehind made p pool n.name tables part sql reads id why Provisional.attempts []
               (Provisional.next [] (some path))
         | .ok (some (m, _)) => .done (analysed (Translate.treeDecls (p.visible tables) p.contracts) part n.name sql reads m)
         | .ok none =>
           match Translate.ask GoogleSql.Analyzer.settings tables p.contracts sql with
-          | .error l => .done (unanalysed p.contracts part sql reads (l.map (ofAskRefusal part)))
+          | .error l => .done (unanalysed made p.contracts part sql reads (l.map (ofAskRefusal part)))
           | .ok q =>
             match Translate.encodeRequest p.descriptors id .analyze q with
             | .ok r => .need [r]
-            | .error s => .done (unanalysed p.contracts part sql reads [ofStop (some part) s])
+            | .error s => .done (unanalysed made p.contracts part sql reads [ofStop (some part) s])
 
 /-! ## One node -/
 
@@ -918,7 +919,7 @@ def statementTrees (ds : Proto.Descriptors) (pool : Pool) (n : String) : List Pr
 （分からないので、宣言された依存先のすべてを読むとみなす）。そのような SQL が無ければ空。 -/
 def unreadStatements (n : RawNode) : List PartReport :=
   if n.runs.sqls.isEmpty then [] else
-    [{ part := .statements, used := (n.runs.sqls.flatMap fun x => Tokens.features x.2).eraseDups, basis := .syntaxOnly
+    [{ part := .statements, used := (n.runs.sqls.flatMap fun x => Tokens.features x.2 (Tokens.made (n.runs.sqls.map (·.2)))).eraseDups, basis := .syntaxOnly
        reads := [], obstacles := [], converted := false, columns := none : PartReport }]
 
 /-- 意味: 前後に文を実行するノードと更新するノードの、文についての妨げ。文の読み取りは `translate` のもの（`Translate.scriptStep`）そのもので

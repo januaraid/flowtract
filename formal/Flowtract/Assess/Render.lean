@@ -247,6 +247,8 @@ def nextLines (x : NextStep) : List String :=
           "    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json",
           "  (in PowerShell inside cmd /c \"…\"; the query can cost money; datasets in different locations need one query each,",
           "  the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>",
+          "  For a table with a STRING inside a STRUCT take bq show at once: the query does not give the collation of such a field, and",
+          "  flowtract import-bq-schema, which later makes the declarations in the Lean project from the same file, asks for it.",
           "  Without bq, the user can run the query in the BigQuery console and save the result as a JSON file."] ++
           q.map ("    " ++ ·)
     | .declareMade ts => ts.map fun s => "      " ++ oneLine s

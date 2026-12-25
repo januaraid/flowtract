@@ -254,6 +254,8 @@ inductive NextStep where
   | declareSource (nodes : List String)
   | contract (nodes : List String)
   | unsupported (nodes : List String)
+  /-- The SQL behind these tables could not be analysed or not be examined as a whole, and no missing information explains it. -/
+  | examine (tables : List String)
   | formalize (tables : List String)
 
 def NextStep.word : NextStep → String
@@ -264,10 +266,11 @@ def NextStep.word : NextStep → String
   | .declareSource _ => "declareSource"
   | .contract _ => "declareContract"
   | .unsupported _ => "reportUnsupported"
+  | .examine _ => "readObstacles"
   | .formalize _ => "canFormalize"
 
 def NextStep.names : NextStep → List String
-  | .repair ns | .compileResults ns | .metadata ns | .declareMade ns | .declareSource ns | .contract ns | .unsupported ns | .formalize ns => ns
+  | .repair ns | .compileResults ns | .metadata ns | .declareMade ns | .declareSource ns | .contract ns | .unsupported ns | .examine ns | .formalize ns => ns
 
 /-- 意味: 未対応の機能を報告する先と、そこに書いてはならないこと。送るのは利用者であり、許しなく送らないことは `Applicability.Permission.sendOut` が述べる。 -/
 def reportPlace : String :=
@@ -280,7 +283,8 @@ def NextStep.text : NextStep → String
   | .declareMade _ => "The columns of these external input tables are not known either, but an operation of the project itself makes the tables, so they need not exist yet and metadata of them can be missing or old. Take the columns from the statement that makes the table (the details of the node that reads it name the operation) and declare them in the Lean project; flowtract translate compares the declaration with that statement."
   | .declareSource _ => "The SQL of these nodes reads or writes a table that is neither built nor declared by the project. The details of the node name it; ask the user whether the declaration is missing."
   | .contract _ => "These nodes call a function or a model whose meaning is not known to Flowtract. Find out with the user what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown). What the SQL shows about each call stands under DETAILS (contractsNeeded in the JSON form); the type of a result is known from it only for a built-in function the analyzer knows."
-  | .unsupported _ => "These nodes use a feature this version does not support; the details of each node say which. The user can report it: " ++ reportPlace ++ " Do not rewrite the SQL only to get past it."
+  | .unsupported _ => "These nodes, on which a table or view of the project depends, use a feature this version does not support; the details of each node say which. The user can report it: " ++ reportPlace ++ " Do not rewrite the SQL only to get past it."
+  | .examine _ => "The SQL behind these tables could not be analysed or not be examined as a whole, and no missing information was found that explains it. Read the message of the node under DETAILS. If it names an error in the SQL, show it to the user: BigQuery may refuse the statement too. If BigQuery runs the SQL, or the message says that a part was not examined, the user can report it: " ++ reportPlace
   | .formalize _ => "For these final tables requirements can be written now: flowtract init, then flowtract instruct --task formalize. Whether a requirement can be proved is not known yet."
 
 /-- 意味: ノード自身の妨げか、対象の閉包の全体についての妨げに、`p` に当てはまるものがあるノードの名前。 -/
@@ -294,6 +298,13 @@ def Feature.switchedOff : Feature → Bool
 
 /-- 意味: 未対応の機能として報告するとよい妨げか。止めてあることは、区分は「対応していない機能」のままだが、報告するものには数えない。 -/
 def Obstacle.reportable (o : Obstacle) : Bool := o.cls == .unsupported && !o.feature.switchedOff
+
+/-- 意味: ノードが、診断したどれかのテーブルかビューの依存閉包にあるか。そうでないノード（どのテーブルも依存しない操作、dbt の `on-run-start` と `on-run-end`、
+使う側のクエリに書き込まれた ephemeral モデル）の妨げは、どの対象の妨げにもならない。 -/
+def Result.stands (r : Result) (n : String) : Bool := r.targets.any fun t => t.name == n || t.closure.contains n
+
+/-- 意味: 報告するとよい、未対応の機能を使うノード。どの対象の依存閉包にも無いノードは、詳しい一覧だけに載る。 -/
+def toReport (r : Result) : List String := (nodesWhere r (·.reportable)).filter r.stands
 
 /-- 意味: ある操作が、自分のテーブルのほかに作るテーブルか。 -/
 def Result.makes (r : Result) (s : String) : Bool := r.nodes.any fun n => n.parts.any (·.makes.contains s)
@@ -311,7 +322,8 @@ def nextSteps {sha : ByteArray → String} (b : Base sha) (r : Result) : List Ne
     .declareMade ((withoutSchema b r).filter r.makes),
     .declareSource (nodesWhere r (matter [.unknownTable])),
     .contract ((nodesWhere r (·.cls == .additionalDefinition)).filter fun n => !unsupported.contains n),
-    .unsupported (nodesWhere r (·.reportable)),
+    .unsupported (toReport r),
+    .examine (((summarised b r).filter (·.standing == .undetermined)).map (·.name)),
     .formalize (((summarised b r).filter (·.classes.contains .inRange)).map (·.name))].filter (!·.names.isEmpty)
 
 /-- 題名: クエリが読むか依存先に宣言されているのに、スキーマの分からない外部の入力テーブルがあれば、そのすべての名前を挙げて、メタデータを求めるか、作る文から宣言する手順が示される
@@ -346,22 +358,40 @@ theorem missing_schema_asked {sha : ByteArray → String} (b : Base sha) (r : Re
       simp only [hm, ↓reduceIte, List.mem_cons, reduceCtorEq, NextStep.declareMade.injEq, false_or, List.not_mem_nil, or_false] at this
       exact (List.mem_filter.1 (this ▸ hs)).1
 
-/-- 題名: 止めてあること以外に未対応の機能が 1 つでもあるノードは、報告できるノードとして挙がる
+/-- 題名: 対象の依存閉包にあり、止めてあること以外に未対応の機能が 1 つでもあるノードは、報告できるノードとして挙がる
 
-**Only a node that is merely switched off is left out** of the nodes whose feature is worth reporting.
+**Only a node that is merely switched off, or on which no table or view of the project depends, is left out** of the nodes whose feature is
+worth reporting.
 
 変数:
 * `n` — ノードの診断
-* `o` — その妨げ。例: 種別が materialized view であること -/
+* `o` — その妨げ。例: 種別が materialized view であること
+* `t` — そのノードを依存閉包に持つ対象 -/
 theorem unsupported_reported {sha : ByteArray → String} (b : Base sha) (r : Result) (n : NodeReport) (hn : n ∈ r.nodes)
-    (o : Obstacle) (ho : o ∈ n.counted) (hc : o.cls = .unsupported) (hs : o.feature.switchedOff = false) :
+    (o : Obstacle) (ho : o ∈ n.counted) (hc : o.cls = .unsupported) (hs : o.feature.switchedOff = false)
+    (t : TargetReport) (ht : t ∈ r.targets) (hin : n.name ∈ t.closure) :
     ∃ x ∈ nextSteps b r, ∃ ns, x = .unsupported ns ∧ n.name ∈ ns := by
-  have h : n.name ∈ nodesWhere r (·.reportable) := by
+  have h : n.name ∈ toReport r := by
+    refine List.mem_filter.2 ⟨?_, List.any_eq_true.2 ⟨t, ht, by simp [hin]⟩⟩
     refine List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hn, ?_⟩)))
     exact List.any_eq_true.2 ⟨o, ho, by simp [Obstacle.reportable, hc, hs]⟩
-  refine ⟨.unsupported (nodesWhere r (·.reportable)), List.mem_filter.2 ⟨by simp, ?_⟩, _, rfl, h⟩
-  have : nodesWhere r (·.reportable) ≠ [] := List.ne_nil_of_mem h
+  refine ⟨.unsupported (toReport r), List.mem_filter.2 ⟨by simp, ?_⟩, _, rfl, h⟩
+  have : toReport r ≠ [] := List.ne_nil_of_mem h
   simpa [NextStep.names] using this
+
+/-- 題名: 冒頭で「判定できない」に数えられる最終テーブルは、どれも、次にすることの中に名前が挙がる
+
+**A table that could not be analysed is never left without a next step.**
+
+変数:
+* `t` — 集計する対象の 1 つ -/
+theorem undetermined_step {sha : ByteArray → String} (b : Base sha) (r : Result) (t : TargetReport) (ht : t ∈ summarised b r)
+    (h : t.standing = .undetermined) : ∃ x ∈ nextSteps b r, ∃ ns, x = .examine ns ∧ t.name ∈ ns := by
+  have hm : t.name ∈ ((summarised b r).filter (·.standing == .undetermined)).map (·.name) :=
+    List.mem_map_of_mem (List.mem_filter.2 ⟨ht, by simp [h]⟩)
+  refine ⟨.examine _, List.mem_filter.2 ⟨by simp, ?_⟩, _, rfl, hm⟩
+  have := List.ne_nil_of_mem hm
+  simpa only [NextStep.names, Bool.not_eq_true', List.isEmpty_eq_false_iff] using this
 
 /-! ## Contracts that could be declared -/
 
@@ -428,7 +458,7 @@ theorem contract_need_listed (r : Result) (n : NodeReport) (hn : n ∈ r.nodes) 
 
 /-- 意味: 関数の名前が、契約を宣言できる形か（`contractible`）。 -/
 def declarableName (c : Provisional.Call) : Bool :=
-  contractible c.name
+  contractible (Feature.upper c.name)
 
 def callJson (c : Provisional.Call) : Json :=
   .obj [("function", .str c.name), ("nameCanBeDeclared", .bool (declarableName c)),
