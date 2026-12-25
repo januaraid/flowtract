@@ -1653,6 +1653,11 @@ def granteesOf (v : Json) : Option (List String) :=
   | .arr xs => xs.mapM Json.str?
   | _ => none
 
+/-- **dbt writes the users of a role into its SQL as they are**, each between double quotation marks.
+
+意味: `grants` の相手の文字列に、引用符 `"` も `\` も制御文字も無いこと。 -/
+def granteePlain (s : String) : Bool := s.toList.all fun c => c != '"' && c != '\\' && 32 ≤ c.toNat && c.toNat != 127
+
 /-- 意味: 設定 `grants` の、役割と書かれた値の組。書かれていなければ空。 -/
 def grantsOf (e : Json) : List (String × Json) := (((configOf e).get? "grants").getD .null).fields
 
@@ -1670,14 +1675,58 @@ def grantProblems (e : Json) : List (String × String) :=
     if !v.fields.isEmpty && !GoogleSql.Tree.grantKinds.contains kind then ((GoogleSql.Tree.grantRefusal kind []).toList.map fun r => ("config.grants", r.1)) else
     v.fields.filterMap fun kv => match granteesOf kv.2 with
       | none => some ("config.grants does not name the users of a role as texts", kv.2.render)
-      | some [] => none
-      | some _ => (GoogleSql.Tree.grantRefusal kind [kv.1]).map fun r => ("config.grants", r.1)
+      | some [] => (GoogleSql.Tree.roleNameReason kv.1).map fun r => ("config.grants", r)
+      | some who => match who.find? (!granteePlain ·) with
+        | some w => some ("config.grants names a user with a quotation mark, a backslash or a control character, which would change the SQL that dbt sends", w.quote)
+        | none => (GoogleSql.Tree.grantRefusal kind [kv.1]).map fun r => ("config.grants", r.1)
+
+/-- **What dbt puts into its GRANT cannot leave its quotation marks**, where nothing is refused.
+
+題名: 断る理由の無い `grants` では、相手のある役割の名前に逆引用符も空白も `;` も無く、相手の文字列に引用符も `\` も無い
+
+変数:
+* `e` — dbt のノードの要素
+* `kv` — 設定 `grants` の、役割と書かれた値の組
+* `who` — その役割を与える相手の一覧。例: `user:a@example.com` -/
+theorem grants_plain {e : Json} (h : grantProblems e = []) {kv : String × Json} (hkv : kv ∈ grantsOf e) {who : List String}
+    (hw : granteesOf kv.2 = some who) (ne : who ≠ []) :
+    ('`' ∉ kv.1.toList ∧ ' ' ∉ kv.1.toList ∧ ';' ∉ kv.1.toList) ∧ ∀ w ∈ who, '"' ∉ w.toList ∧ '\\' ∉ w.toList := by
+  unfold grantsOf at hkv
+  unfold grantProblems at h
+  split at h
+  · rename_i hg; rw [hg] at hkv; cases hkv
+  · rename_i hg; rw [hg] at hkv; cases hkv
+  · rename_i v _ hg
+    rw [hg] at hkv
+    dsimp only at h
+    split at h
+    · cases h
+    split at h
+    · rename_i hk
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hk
+      simp only [GoogleSql.Tree.grantRefusal, hk.2, Bool.not_false, ite_true] at h
+      cases h
+    have hx := List.filterMap_eq_nil_iff.1 h kv hkv
+    rw [hw] at hx
+    split at hx
+    · rename_i hc; cases hc
+    · rename_i hc; cases hc; exact absurd rfl ne
+    rename_i hc
+    cases hc
+    split at hx
+    · cases hx
+    rename_i hf
+    refine ⟨(GoogleSql.Tree.grantRefusal_plain (Option.map_eq_none_iff.1 hx) kv.1 (List.mem_singleton.2 rfl)).2, fun w hm => ?_⟩
+    have ok := List.find?_eq_none.1 hf w hm
+    simp only [Bool.not_eq_true', Bool.not_eq_false] at ok
+    have all := List.all_eq_true.1 ok
+    exact ⟨fun hq => absurd (all _ hq) (by decide), fun hq => absurd (all _ hq) (by decide)⟩
 
 /-- 意味: 設定 `grants` のために dbt が役割ごとに送る GRANT について、外で確認する事実。スクリプトの GRANT と同じ文（`GoogleSql.Tree.grantNotes`）。 -/
 def grantPremises (e : Json) : List (String × String) :=
   (grantsOf e).flatMap fun kv => match granteesOf kv.2 with
     | none | some [] => []
-    | some who => (GoogleSql.Tree.grantNotes ("config.grants of " ++ nameOf "alias" e) [kv.1] (fun all => who.map (GoogleSql.Tree.shownString all))
+    | some who => (GoogleSql.Tree.grantNotes (some ("config.grants of " ++ nameOf "alias" e)) [kv.1] (fun all => who.map (GoogleSql.Tree.shownString all))
         (grantKind e ++ " " ++ nameOf "alias" e)).map ("config.grants", ·)
 
 /-- `_update_column_dict` of dbt-bigquery 1.12.5 writes `policyTags` together with the description.

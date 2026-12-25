@@ -87,9 +87,10 @@ def fadeEnding : String :=
 /-- 意味: 分割の期限を設定する文についての前提の文。引数は、文が言うことと、対象。 -/
 def fadeNote (what name : String) : String := "On " ++ name ++ ": " ++ what ++ fadeEnding
 
-/-- 意味: IF EXISTS と書かれ、対象の無い文についての前提の文の終わり。 -/
+/-- 意味: IF EXISTS と書かれ、対象が無いか、この実行では使わない前の実行のものである文についての、前提の文の終わり。 -/
 def absentEnding : String :=
-  " does nothing: the statement says IF EXISTS, and the table is not there at that point of the script. Confirm outside that the statement succeeds: the permission for it is given."
+  " changes nothing that this run leaves: the statement says IF EXISTS, and at that point of the script the table is not there, or it is the one of an earlier run, \
+    which no later statement of the script reads before it is made again. Confirm outside that the statement succeeds: the permission for it is given, and a table of an earlier run accepts it."
 
 /-- 意味: IF EXISTS と書かれ、対象の無い文についての前提の文。引数は、文が言うことと、対象。 -/
 def absentNote (what name : String) : String := "On " ++ name ++ ": " ++ what ++ absentEnding

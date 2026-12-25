@@ -188,8 +188,9 @@ External obligations (not established by Lean):
 * ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
   documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
   the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter, the expiry
-  and the expiration of partitions. A source that is declared with an expiration of partitions is refused. That a statement succeeds, and that
-  a source outside the script has no such limits or default values, no expiry and no expiration that is not declared, is confirmed outside.
+  and the expiration of partitions. A source that is declared with an expiration of partitions is refused, and so is a source that a node of the
+  pipeline makes with one of the others (`Translate.takenFault?`). That a statement succeeds, and that a source outside the pipeline has none of
+  them, is confirmed outside.
   Proved for a whole closure: a successful run leaves every such table with the column types it is expected to have, whichever
   case it is (`GoogleSql.Core.Stages.keeps_schema`), so the premise about the types holds again before the next run if nothing else changes the
   table. The names are not part of that theorem. If the closure is not well typed the expected tables are "not available", never a partial
