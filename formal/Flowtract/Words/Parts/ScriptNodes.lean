@@ -15,26 +15,30 @@ namespace Flowtract.Words
 
 /-! ## Script/Rename.lean — the names of the tables a query reads -/
 
-reading_phrase scriptExprRename (σ : String → String) (e : Tree.Expr) : "解析木の式{e}の副問い合わせが読むテーブルの名前を、{σ}で置き換えたもの" := Tree.Expr.rename σ e
-reading_phrase scriptExprRenames (σ : String → String) (es : List Tree.Expr) : "解析木の式の並び{es}の副問い合わせが読むテーブルの名前を、{σ}で置き換えたもの" := Tree.Expr.renames σ es
-reading_phrase scriptAggRename (σ : String → String) (a : Tree.Agg) : "集計{a}の引数が読むテーブルの名前を、{σ}で置き換えたもの"
-  note "置き換えるのは、引数の中の副問い合わせが読む名前。上限の式は、定数としてしか意味を持たないので、そのまま残す。" := Tree.Agg.rename σ a
-reading_phrase scriptAggRenames (σ : String → String) (as : List Tree.Agg) : "集計の並び{as}の引数が読むテーブルの名前を、{σ}で置き換えたもの" := Tree.Agg.renames σ as
-reading_phrase scriptWinRename (σ : String → String) (w : Tree.Win) : "窓関数の計算{w}の引数が読むテーブルの名前を、{σ}で置き換えたもの" := Tree.Win.rename σ w
-reading_phrase scriptWinGroupRename (σ : String → String) (g : Tree.WinGroup) : "区画と順序が同じ窓関数の組{g}の引数が読むテーブルの名前を、{σ}で置き換えたもの" := Tree.WinGroup.rename σ g
-reading_phrase scriptWinGroupWins (σ : String → String) (ws : List (Tree.Col × Tree.Win)) : "列と窓関数の対の並び{ws}の引数が読むテーブルの名前を、{σ}で置き換えたもの" := Tree.WinGroup.wins σ ws
-reading_phrase scriptWinGroupRenames (σ : String → String) (gs : List Tree.WinGroup) : "窓関数の組の並び{gs}の引数が読むテーブルの名前を、{σ}で置き換えたもの" := Tree.WinGroup.renames σ gs
-reading_phrase scriptFlatRename (σ : String → String) (w : List (Tree.Col × Bool) × List Tree.OrderItem × Tree.Col × Tree.Win) :
-    "区画、順序、列、窓関数の組{w}の、窓関数の引数が読むテーブルの名前を、{σ}で置き換えたもの" := Tree.flatRename (σ := σ) w
-reading_phrase scriptTvfArgRenames (σ : String → String) (as : List Tree.TvfArg) : "テーブル関数の引数の並び{as}が読むテーブルの名前を、{σ}で置き換えたもの"
-  note "モデルの名前は変えない。" := Tree.TvfArg.renames σ as
-reading_phrase scriptScanRename (σ : String → String) (s : Tree.Scan) : "走査{s}が読むテーブルの名前を、{σ}で置き換えたもの"
-  note "式の中の副問い合わせが読む名前も置き換える。WITH で付けた名前は変えない。" := Tree.Scan.rename σ s
-reading_phrase scriptExprColumns (σ : String → String) (cs : List (Tree.Col × Tree.Expr)) : "列と式の対の並び{cs}の式が読むテーブルの名前を、{σ}で置き換えたもの" := Tree.Expr.columns σ cs
-reading_phrase scriptAggColumns (σ : String → String) (cs : List (Tree.Col × Tree.Agg)) : "列と集計の対の並び{cs}の引数が読むテーブルの名前を、{σ}で置き換えたもの" := Tree.Agg.columns σ cs
-reading_phrase scriptScanSides (σ : String → String) (ss : List (Tree.Scan × List Tree.Col)) : "集合演算の入力の並び{ss}が読むテーブルの名前を、{σ}で置き換えたもの" := Tree.Scan.sides σ ss
-reading_phrase scriptScanEntries (σ : String → String) (es : List (String × Tree.Scan)) : "WITH の問い合わせの並び{es}が読むテーブルの名前を、{σ}で置き換えたもの"
-  note "WITH で付けた名前は変えない。" := Tree.Scan.entries σ es
+reading_noun scriptSwap : "走査の置き換え方" note "テーブルを読む走査のそれぞれの代わりに、どの走査を置くか。渡す列は変わらない。" := Tree.Swap
+reading_phrase scriptSwapNames (f : String → String) : "テーブルの名前の付け替え{f}" := Tree.Swap.names f
+reading_phrase scriptSwapScan (σ : Tree.Swap) (h : Tree.Head) (n a : String) (is : List Nat) :
+    "{σ}で、テーブル{n}（別名{a}）の位置{is}の列を読んで{h}を渡す走査の代わりに置く走査" := σ.scan h n a is
+reading_phrase scriptExprRename (σ : Tree.Swap) (e : Tree.Expr) : "解析木の式{e}の副問い合わせの、テーブルを読む走査を、{σ}で置き換えたもの" := Tree.Expr.rename σ e
+reading_phrase scriptExprRenames (σ : Tree.Swap) (es : List Tree.Expr) : "解析木の式の並び{es}の副問い合わせの、テーブルを読む走査を、{σ}で置き換えたもの" := Tree.Expr.renames σ es
+reading_phrase scriptAggRename (σ : Tree.Swap) (a : Tree.Agg) : "集計{a}の引数の、テーブルを読む走査を、{σ}で置き換えたもの"
+  note "置き換えるのは、引数の中の副問い合わせの走査。上限の式は、定数としてしか意味を持たないので、そのまま残す。" := Tree.Agg.rename σ a
+reading_phrase scriptAggRenames (σ : Tree.Swap) (as : List Tree.Agg) : "集計の並び{as}の引数の、テーブルを読む走査を、{σ}で置き換えたもの" := Tree.Agg.renames σ as
+reading_phrase scriptWinRename (σ : Tree.Swap) (w : Tree.Win) : "窓関数の計算{w}の引数の、テーブルを読む走査を、{σ}で置き換えたもの" := Tree.Win.rename σ w
+reading_phrase scriptWinGroupRename (σ : Tree.Swap) (g : Tree.WinGroup) : "区画と順序が同じ窓関数の組{g}の引数の、テーブルを読む走査を、{σ}で置き換えたもの" := Tree.WinGroup.rename σ g
+reading_phrase scriptWinGroupWins (σ : Tree.Swap) (ws : List (Tree.Col × Tree.Win)) : "列と窓関数の対の並び{ws}の引数の、テーブルを読む走査を、{σ}で置き換えたもの" := Tree.WinGroup.wins σ ws
+reading_phrase scriptWinGroupRenames (σ : Tree.Swap) (gs : List Tree.WinGroup) : "窓関数の組の並び{gs}の引数の、テーブルを読む走査を、{σ}で置き換えたもの" := Tree.WinGroup.renames σ gs
+reading_phrase scriptFlatRename (σ : Tree.Swap) (w : List (Tree.Col × Bool) × List Tree.OrderItem × Tree.Col × Tree.Win) :
+    "区画、順序、列、窓関数の組{w}の、窓関数の引数の、テーブルを読む走査を、{σ}で置き換えたもの" := Tree.flatRename (σ := σ) w
+reading_phrase scriptTvfArgRenames (σ : Tree.Swap) (as : List Tree.TvfArg) : "テーブル関数の引数の並び{as}の、テーブルを読む走査を、{σ}で置き換えたもの"
+  note "モデルは変えない。" := Tree.TvfArg.renames σ as
+reading_phrase scriptScanRename (σ : Tree.Swap) (s : Tree.Scan) : "走査{s}の、テーブルを読む走査を、{σ}で置き換えたもの"
+  note "式の中の副問い合わせの走査も置き換える。WITH で付けた名前の走査は変えない。" := Tree.Scan.rename σ s
+reading_phrase scriptExprColumns (σ : Tree.Swap) (cs : List (Tree.Col × Tree.Expr)) : "列と式の対の並び{cs}の式の、テーブルを読む走査を、{σ}で置き換えたもの" := Tree.Expr.columns σ cs
+reading_phrase scriptAggColumns (σ : Tree.Swap) (cs : List (Tree.Col × Tree.Agg)) : "列と集計の対の並び{cs}の引数の、テーブルを読む走査を、{σ}で置き換えたもの" := Tree.Agg.columns σ cs
+reading_phrase scriptScanSides (σ : Tree.Swap) (ss : List (Tree.Scan × List Tree.Col)) : "集合演算の入力の並び{ss}の、テーブルを読む走査を、{σ}で置き換えたもの" := Tree.Scan.sides σ ss
+reading_phrase scriptScanEntries (σ : Tree.Swap) (es : List (String × Tree.Scan)) : "WITH の問い合わせの並び{es}の、テーブルを読む走査を、{σ}で置き換えたもの"
+  note "WITH で付けた名前の走査は変えない。" := Tree.Scan.entries σ es
 
 reading_phrase scriptExprOnly (p : String → Bool) (e : Tree.Expr) : "解析木の式{e}の副問い合わせが読むテーブルの名前が、どれも条件{p}を満たすかどうか" := Tree.Expr.only p e
 reading_phrase scriptExprOnlys (p : String → Bool) (es : List Tree.Expr) : "解析木の式の並び{es}の副問い合わせが読むテーブルの名前が、どれも条件{p}を満たすかどうか" := Tree.Expr.onlys p es
@@ -53,9 +57,9 @@ reading_phrase scriptAggColumnsOnly (p : String → Bool) (cs : List (Tree.Col �
 reading_phrase scriptScanSidesOnly (p : String → Bool) (ss : List (Tree.Scan × List Tree.Col)) : "集合演算の入力の並び{ss}が読むテーブルの名前が、どれも条件{p}を満たすかどうか" := Tree.Scan.sidesOnly p ss
 reading_phrase scriptScanEntriesOnly (p : String → Bool) (es : List (String × Tree.Scan)) : "WITH の問い合わせの並び{es}が読むテーブルの名前が、どれも条件{p}を満たすかどうか" := Tree.Scan.entriesOnly p es
 
-reading_phrase scriptCtxRenamed (p : String → Bool) (σ : String → String) (x y : Tree.Ctx) :
-    "条件{p}を満たす名前について、{x}での内容は、{y}では、{σ}で置き換えた名前に付いている"
-  note "1 つ目の場所で許される内容は、どれも 2 つ目の場所の新しい名前で許される。WITH で名付けた問い合わせも、同じように対応する。" := Tree.Ctx.Renamed p σ x y
+reading_phrase scriptCtxRenamed (M : Tree.Meaning) (p : String → Bool) (σ : Tree.Swap) (x y : Tree.Ctx) :
+    "条件{p}を満たす名前について、{x}でテーブルを読む走査の結果は、{y}でも、{σ}で置き換えた走査に許される（{M}のもとで）"
+  note "WITH で名付けた問い合わせも、同じように対応する。" := Tree.Ctx.Renamed M p σ x y
 
 /-! ## Script/Syntax.lean — the statements -/
 

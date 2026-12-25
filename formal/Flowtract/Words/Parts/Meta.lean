@@ -1,4 +1,5 @@
 import Flowtract.Words.Conversion
+import Flowtract.GoogleSql.Tree.Script.Fading
 
 /-!
 # Flowtract.Words.Parts.Meta — words for metadata of BigQuery as an input tables at an earlier point in time, and tables that lose rows by age
@@ -122,6 +123,30 @@ reading_names Flowtract.GoogleSql.Tree.Scan.loseRows_ok : "M" => "関数の意�
 reading_names Flowtract.GoogleSql.Tree.Scan.lossy_table : "es" => "期限付きテーブルの名前一覧", "h" => "渡す列", "n" => "テーブル名", "a" => "別名", "is" => "列の位置"
 reading_names Flowtract.Translate.losing_same : "n" => "ノード", "tables" => "依存先テーブル", "s" => "問い合わせ文"
 reading_names Flowtract.GoogleSql.Tree.Target.lose_any : "D" => "解析木の宣言", "w" => "実行の世界", "node" => "ノード名", "x" => "評価の場所", "t" => "期限付きテーブル", "ts" => "文の前の行", "ks" => "残る行", "kept" => "残る行の値", "rows" => "文の後の行"
+
+/-! ## Aging, Script.Fading — which rows an expiration can take away -/
+
+reading_noun agRule : "分割と期限" note "テーブルを分ける列と、分ける単位と、分割の終わりから消えうるようになるまでの長さ。" := Tree.Aging
+reading_phrase agAt (a : Tree.Aging) : "{a}の、分割の列の位置（先頭が 0）" := a.at
+reading_phrase agName (a : Tree.Aging) : "{a}の、分割の列の名前" := a.name
+reading_phrase agType (a : Tree.Aging) : "{a}の、分割の列の型" := a.type
+reading_phrase agUnit (a : Tree.Aging) : "{a}の、分ける単位" := a.unit
+reading_phrase agKept (a : Tree.Aging) : "{a}の、期限の長さ（マイクロ秒）" := a.kept
+reading_phrase agStays (a : Tree.Aging) (now : Int) (v : Value) : "時点{now}に始まる文が読むときに、分割の列の値が{v}の行が、{a}で消えているはずのないかどうか"
+  note "分割の終わりに期限を足した時点が、文の始まりの 24 時間後より後のとき。NULL の分割と、日付で分けられない範囲の分割は、消えうるとする。" := a.stays now v
+reading_phrase agFits (a : Tree.Aging) : "{a}で、消えうる行を決められるかどうか" note "列が DATE、DATETIME、TIMESTAMP で、単位が時、日、月、年のとき。" := a.fits
+reading_phrase agFree (D : Tree.Decls) : "{D}が、期限の判定に使う組み込み関数の名前に、外部処理を宣言していない" := Tree.Aging.Free D
+reading_phrase agTimed (v : Value) : "{v}が、DATE、DATETIME、TIMESTAMP のどれかの値である" := Tree.Aging.Timed v
+reading_noun fdRule : "行を失うテーブル" note "名前と、値を持つ列の位置と、分割と期限。分割と期限が分からなければ、どの行も消えうる。" := Tree.Fading
+reading_phrase fdTable (f : Tree.Fading) : "{f}の名前" := f.table
+reading_phrase fdPlaces (f : Tree.Fading) : "{f}の、値を持つ列の位置" := f.places
+reading_phrase fdAging (f : Tree.Fading) : "{f}の分割と期限（分からなければ値なし）" := f.aging
+reading_phrase fdMay (f : Tree.Fading) (now : Int) (r : Nat → Option Value) : "時点{now}に始まる文が読むときに、{f}の行{r}が、期限で消えていてよい" := f.May now r
+reading_phrase fdFull (f : Tree.Fading) (t : List (Nat → Option Value)) : "{t}のどの行も、{f}の値を持つ列のすべてに値を持ち、分割の列の値が日付か時刻である" := f.Full t
+reading_phrase fdLosses (es : List Tree.Fading) : "{es}のテーブルを読む走査のそれぞれを、消えうる行が欠けていてもよいものに替えること" := Tree.losses es
+reading_phrase fdFound (p : String → Bool) (f : String → String) (es : List Tree.Fading) (now : Int) (T U : Tree.Tables) :
+    "条件{p}を満たす名前の場所のそれぞれが、{U}で見つけるものが、名前を{f}で戻したテーブルの{T}での内容から、{es}の消えうる行（時点{now}）のいくつかを除いたものである"
+  note "失われる行は、場所ごとに違ってよい。エラーは、もとのテーブルのエラーと同じ。" := Tree.Found p f es now T U
 
 /-! ## Names of variables -/
 
