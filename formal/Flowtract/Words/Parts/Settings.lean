@@ -90,15 +90,8 @@ reading_noun runsWord : "実行別の送信ジョブ"
 reading_phrase runsAlways (jobs : List (List Adapter.Piece)) : "どの種類の実行でも同じ、送信ジョブの並び{jobs}" := Adapter.Runs.always jobs
 reading_phrase runsOnlyMain (r : Adapter.Runs) : "{r}が、どの種類の実行でも本体の文だけかどうか" := r.onlyMain
 
-reading_noun lexWord : "SQL内の現在位置"
-  note "SQL の文字列を先頭から見ていくときに、注釈や引用符の中にいるかどうか。" := Adapter.Lex
-reading_phrase lexCode : "注釈と引用符の外" := Adapter.Lex.code
-reading_phrase lexLine : "行末までの注釈の中" := Adapter.Lex.line
-reading_phrase lexBlock : "/* から */ までの注釈の中" := Adapter.Lex.block
-reading_phrase lexQuote (q : Char) (triple : Bool) : "引用符{q}の中（三重の引用符か：{triple}）" := Adapter.Lex.quote q triple
-reading_phrase lastCodeOf (st : Adapter.Lex) (last : Option Char) (cs : List Char) :
-    "文字の並び{cs}の、注釈と空白を除いた最後の文字（始まりは{st}、それまでに見た最後の文字は{last}）"
-  note "引用符か /* が閉じないまま終わるときは値なし。閉じてはいるが注釈と空白のほかに文字が無いときは、最後の文字が無いという値になる。" := Adapter.lastCode st last cs
+reading_phrase lastCodeOf (cs : List Char) : "文字の並び{cs}の、注釈と空白を除いた最後の文字"
+  note "引用符か /* が閉じないまま終わるときは値なし。閉じてはいるが注釈と空白のほかに文字が無いときは、最後の文字が無いという値になる。" := Adapter.lastCode cs
 reading_phrase wholeTextOf (s : String) : "{s}の注釈と引用符がどれも閉じているかどうか"
   note "閉じていない SQL は、後ろに続く SQL を飲み込む。行末までの注釈は、閉じているものとして数える。" := Adapter.wholeText s
 reading_phrase endsStatementOf (s : String) : "{s}の後ろに別の文を続けても、文の区切りが変わらないかどうか"

@@ -757,7 +757,7 @@ formal model. What it rests on and does not establish:
   that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write, that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
   `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back the rows of the tables written since `BEGIN` and does nothing else
   (`GoogleSql.Tree.undoPieces`). No established verification rests on how the text of an `EXECUTE IMMEDIATE` was computed: an `ASSERT` states it
-  (`GoogleSql.Tree.textPieces`), and normal execution is always a goal. A counterexample, and a postcondition proved while normal execution is not, rest on it, and there it is trusted. Where a parameter stands in that text is (`GoogleSql.Tree.Dynamic.lex`). Processing that is known only by contracts
+  (`GoogleSql.Tree.textPieces`), and normal execution is always a goal. A counterexample, and a postcondition proved while normal execution is not, rest on it, and there it is trusted. Where a parameter stands in that text is (`GoogleSql.Lex.lex`). Processing that is known only by contracts
   (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), and processing without such a
   contract is refused (`GoogleSql.Tree.undeclared_refused`). A script in which only CAST would convert
   is not valid in BigQuery, which falls under the premise on validity. Statements that no later statement depends on
@@ -783,6 +783,11 @@ formal model. What it rests on and does not establish:
   How deep a JSON in a text is nested is found by a reading of the text taken from that source (`GoogleSql.Core.jsonDepth`); that BigQuery reads it in the same way is trusted.
   A proof can rest on any of these facts, also the proof of normal execution (`total`, `fails`). Every translation and every report says so
   (`Translate.trustStatements`); neither says which of these functions a closure uses.
+* **Pieces of a text.** Where a check looks at the SQL as it is written (the spelling of constants, names and zones, a call the analyzer cannot take, what stands between
+  the statements of a script), the text is cut into comments, quoted texts, names, words and signs in one place, `GoogleSql.Lex.lex`. Proved: the pieces, joined, are the
+  text (`GoogleSql.Lex.lex_text`), every comment and every quoted text ends at the first place the stated rules allow (`GoogleSql.Lex.lex_cut`), and every piece that is neither white
+  space nor a comment is among those the check of constants sees (`GoogleSql.Tree.tokens_all`). Trusted: that the rules are those of the analyzer; they were written from its pinned
+  source and compared with its answers on a finite number of texts.
 * **Where the documentation is silent and the model is not open.** AVG of NUMERIC and BIGNUMERIC rounds half away from zero (`GoogleSql.Core.avgValue`; source and
   observation); a range variable of the optional side of an outer join is a STRUCT of NULLs in a row without a partner (`GoogleSql.Tree.Expr.Ev.makeStruct`; one
   observation); the value shown for a group is one of its values (`GoogleSql.Tree.keyedAggregate`; observations); a temporary SQL function computes an argument once for

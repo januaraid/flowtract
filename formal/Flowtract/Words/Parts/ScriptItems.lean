@@ -134,12 +134,6 @@ reading_phrase ctRun {α σ : Type} (W : Tree.Control.World α σ) (ops : List (
     "{W}のもとで、フラグの付いた文の並び{ops}を、状態とフラグの組{x}から実行した結果が{o}でありうる"
   note "結果の値なしは、失敗を表す。" := Tree.Control.Op.Run W ops x o
 reading_phrase sxTakeBytes (n : Nat) (cs : List Char) : "文字の並び{cs}を、先頭の{n}バイトと残りに分けた組（長さが足りないか、文字の途中になれば値なし）" := Tree.takeBytes n cs
-reading_noun sxGapMode : "注釈の読み取りの状態" note "文の間の文字列を読むときに、注釈の外か、どの種類の注釈の中かを表す。" := Tree.GapMode
-reading_phrase sxGapCode : "注釈の外" := Tree.GapMode.code
-reading_phrase sxGapLine : "行末で終わる注釈の中" note "-- か # で始まる注釈。" := Tree.GapMode.line
-reading_phrase sxGapBlock : "*/ で終わる注釈の中" := Tree.GapMode.block
-reading_phrase sxWithoutComments (g : Tree.GapMode) (cs : List Char) : "文字の並び{cs}を、{g}から読み始めて、注釈を除いたもの"
-  note "注釈が終わる所には、空白を 1 つ置く。" := Tree.withoutComments g cs
 reading_phrase sxChangesScope (it : Tree.Script.Item) : "スクリプトの文{it}の後に、見えるテーブル、変数、関数のどれかが変わりうるかどうか"
   note "CREATE、DROP、ALTER などの DDL の文と、DECLARE で真になる。" := it.changesScope
 reading_phrase sxVariableKey (n : String) : "変数の名前{n}を小文字にそろえたもの" note "変数の名前は、大文字と小文字を区別しない。" := Tree.variableKey n

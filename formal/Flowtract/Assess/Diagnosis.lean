@@ -478,7 +478,7 @@ def withoutRule (f : Feature) : Bool :=
 /-- 意味: 契約でしか意味を与えられない関数の前に `SAFE.` を書いた呼び出しによる妨げ。変換は、契約のある関数を `SAFE.` 付きで呼ぶ文を断るので、
 契約を書いても範囲に入らない。契約を書く前に言うために、字面から見つける。 -/
 def safeObstacles (part : Part) (sql : String) : List Obstacle :=
-  let ts := (GoogleSql.Tree.tokens sql.toList.length sql.toList).getD []
+  let ts := GoogleSql.Tree.tokensSeen sql.toList
   (Wanted.safeNames [] ts).eraseDups.map fun n => ⟨.matter .safeCall, some part, .syntaxOnly,
     "SAFE. stands before " ++ Wanted.writtenIn sql.toList n ++ ", a function whose meaning only an external contract can give; Flowtract takes no call with SAFE. under a contract, so a contract does not help here: call the function without SAFE."⟩
 
@@ -900,7 +900,7 @@ def writtenElsewhere (n : RawNode) (o : Obstacle) : Obstacle :=
   match if o.feature == .matter .rejected then tableNotFound? o.detail else none with
   | some t =>
     let sqls := n.runs.sqls.map (·.2) ++ (if n.kind == .operation then n.compiledSql.toList else [])
-    if sqls.any fun s => (writtenTables true ((GoogleSql.Tree.tokens s.toList.length s.toList).getD [])).contains (Feature.upper t) then
+    if sqls.any fun s => (writtenTables true (GoogleSql.Tree.tokensSeen s.toList)).contains (Feature.upper t) then
       if n.kind == .operation then { o with feature := .matter .unknownTable, detail := "the operation writes the table " ++ t ++ ", which the project neither makes nor declares: declare it, with its schema" }
       else { o with feature := .matter .statement, detail := "a statement sent before or after the query writes the table " ++ t ++ ", which is not the table of this node; Flowtract follows only writes to the table of the node and to temporary tables" }
     else o

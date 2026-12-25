@@ -107,7 +107,7 @@ def writtenIn (sql : List Char) (n : String) : String :=
 
 /-- 意味: 解析できなかった文の呼び出しのうち、契約 `declared`（関数の名前）も意味も無く、契約を書けるものについて、字面だけで分かること。 -/
 def ofWords (declared : List String) (sql : String) : List Wanted :=
-  let ts := (GoogleSql.Tree.tokens sql.toList.length sql.toList).getD []
+  let ts := GoogleSql.Tree.tokensSeen sql.toList
   let fns := (calledNames [] ts).eraseDups.filter fun n =>
     contractible n && !(declared.map Feature.upper).any fun d => d = n || d.endsWith n && (Translate.routine? d).isSome
   (fns.flatMap fun up => (callsNamed up [] ts).map fun ps =>

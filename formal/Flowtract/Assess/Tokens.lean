@@ -30,66 +30,22 @@ inductive Tok where
 
 namespace Tokens
 
-def wordStart (c : Char) : Bool := c.isAlpha || c == '_'
-def wordChar (c : Char) : Bool := c.isAlphanum || c == '_'
-
-/-- 意味: 行の終わりまで読み飛ばす。 -/
-def skipLine : List Char → List Char
-  | [] => []
-  | c :: cs => if c == '\n' then cs else skipLine cs
-
-/-- 意味: `*/` まで読み飛ばす。 -/
-def skipBlock : List Char → List Char
-  | [] => []
-  | '*' :: '/' :: cs => cs
-  | _ :: cs => skipBlock cs
-
-/-- 意味: 引用符 `q` の 1 文字で終わる文字列・名前の終わりまで読み飛ばす。`\` の次の文字は終わりに
-ならない。 -/
-def skipQuoted (q : Char) : List Char → List Char
-  | [] => []
-  | '\\' :: _ :: cs => skipQuoted q cs
-  | c :: cs => if c == q then cs else skipQuoted q cs
-
-/-- 意味: 引用符 `q` を 3 つ並べて終わる文字列の終わりまで読み飛ばす。 -/
-def skipTriple (q : Char) : List Char → List Char
-  | [] => []
-  | '\\' :: _ :: cs => skipTriple q cs
-  | a :: b :: c :: cs => if a == q && b == q && c == q then cs else skipTriple q (b :: c :: cs)
-  | _ :: cs => skipTriple q cs
-
-/-- 意味: 文字列の始まり（引用符 `q` の後）から、その終わりまで読み飛ばす。 -/
-def skipText (q : Char) : List Char → List Char
-  | a :: b :: cs => if a == q && b == q then skipTriple q cs else skipQuoted q (a :: b :: cs)
-  | cs => skipQuoted q cs
-
-/-- 意味: 文字列に付ける接頭辞（`r`、`b`、`rb`、`br`）か。 -/
-def textPrefix (w : String) : Bool := ["R", "B", "RB", "BR"].contains w
-
-/-- 意味: SQL の字面を語に分ける。`fuel` は残りの段数で、文字の数があれば足りる。 -/
-def lex : (fuel : Nat) → List Char → List Tok → List Tok
-  | 0, _, acc => acc.reverse
-  | _, [], acc => acc.reverse
-  | fuel + 1, c :: cs, acc =>
-    if c.isWhitespace then lex fuel cs acc
-    else if c == '#' then lex fuel (skipLine cs) acc
-    else if c == '-' && cs.head? == some '-' then lex fuel (skipLine cs) acc
-    else if c == '/' && cs.head? == some '*' then lex fuel (skipBlock cs.tail) acc
-    else if c == '`' then lex fuel (skipQuoted '`' cs) (.quoted :: acc)
-    else if c == '\'' || c == '"' then lex fuel (skipText c cs) (.text :: acc)
-    else if wordStart c then
-      let w := Feature.upper (String.ofList (c :: cs.takeWhile wordChar))
-      let rest := cs.dropWhile wordChar
-      match rest with
-      | q :: more =>
-        if textPrefix w && (q == '\'' || q == '"') then lex fuel (skipText q more) (.text :: acc)
-        else lex fuel rest (.word w :: acc)
-      | [] => lex fuel rest (.word w :: acc)
-    else if c.isDigit then lex fuel (cs.dropWhile fun d => wordChar d || d == '.') (.number :: acc)
-    else lex fuel cs (.sym c :: acc)
+/-- 意味: 部分の並びを、語に分けたもの。`number` は、数を読んでいる途中であること。数は、すぐ後ろの英数字と `.` を含む。 -/
+def lex : (number : Bool) → List GoogleSql.Lex.Piece → List Tok
+  | _, [] => []
+  | number, p :: ps =>
+    match p.kind with
+    | .blank | .comment | .broken => lex false ps
+    | .word =>
+      if number then lex true ps
+      else if p.chars.head?.any Char.isDigit then .number :: lex true ps
+      else .word (Feature.upper (String.ofList p.chars)) :: lex false ps
+    | .text => .text :: lex false ps
+    | .name => .quoted :: lex false ps
+    | .sign => if number && p.is '.' then lex true ps else .sym (p.chars.headD ' ') :: lex false ps
 
 /-- 意味: SQL の語の並び。 -/
-def of (sql : String) : List Tok := lex (sql.toList.length + 1) sql.toList []
+def of (sql : String) : List Tok := lex false (GoogleSql.Lex.lex sql.toList)
 
 /-- 意味: 括弧が続いても関数の呼び出しではない語。 -/
 def notCalls : List String :=

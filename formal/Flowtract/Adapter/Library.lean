@@ -31,39 +31,14 @@ inductive Word where
   | other
   deriving DecidableEq, Repr
 
-/-- 意味: 語を作る文字。 -/
-def wordSign (c : Char) : Bool := c.isAlphanum || c == '_'
-
-/-- 意味: それまでに読んだ語 `cur`（逆順の文字）を、語の並び `acc`（逆順）に加えたもの。 -/
-def closeWord (cur : List Char) (acc : List Word) : List Word := if cur.isEmpty then acc else .word (String.ofList cur.reverse) :: acc
-
-/-- 意味: SQL の文字列を、注釈を除いて語に分ける。いる場所の見分け方は `lastCode` と同じ。`cur` は、いまの語か名前の文字（逆順）。 -/
-def splitWords : Lex → List Char → List Word → List Char → List Word
-  | .quote '`' _, cur, acc, [] => (.name (String.ofList cur.reverse) :: acc).reverse
-  | _, cur, acc, [] => (closeWord cur acc).reverse
-  | .line, cur, acc, c :: r => splitWords (if c == '\n' || c == '\r' then .code else .line) cur acc r
-  | .block, cur, acc, '*' :: '/' :: r => splitWords .code cur acc r
-  | .block, cur, acc, _ :: r => splitWords .block cur acc r
-  | .quote q t, cur, acc, '\\' :: c :: r => splitWords (.quote q t) (c :: '\\' :: cur) acc r
-  | .quote q true, cur, acc, a :: b :: c :: r =>
-    if a == q && b == q && c == q then splitWords .code [] (.other :: acc) r else splitWords (.quote q true) cur acc (b :: c :: r)
-  | .quote q true, cur, acc, _ :: r => splitWords (.quote q true) cur acc r
-  | .quote q false, cur, acc, c :: r =>
-    if c == q then splitWords .code [] ((if q == '`' then .name (String.ofList cur.reverse) else .other) :: acc) r
-    else splitWords (.quote q false) (c :: cur) acc r
-  | .code, cur, acc, '-' :: '-' :: r => splitWords .line [] (closeWord cur acc) r
-  | .code, cur, acc, '#' :: r => splitWords .line [] (closeWord cur acc) r
-  | .code, cur, acc, '/' :: '*' :: r => splitWords .block [] (closeWord cur acc) r
-  | .code, cur, acc, '\'' :: '\'' :: '\'' :: r => splitWords (.quote '\'' true) [] (closeWord cur acc) r
-  | .code, cur, acc, '"' :: '"' :: '"' :: r => splitWords (.quote '"' true) [] (closeWord cur acc) r
-  | .code, cur, acc, c :: r =>
-    if c == '\'' || c == '"' || c == '`' then splitWords (.quote c false) [] (closeWord cur acc) r
-    else if wordSign c then splitWords .code (c :: cur) acc r
-    else if c.isWhitespace then splitWords .code [] (closeWord cur acc) r
-    else splitWords .code [] (.sign c :: closeWord cur acc) r
-
-/-- 意味: SQL の文字列の、語の並び。 -/
-def wordsOf (s : String) : List Word := splitWords .code [] [] s.toList
+/-- 意味: SQL の文字列の、語の並び。注釈は除く。 -/
+def wordsOf (s : String) : List Word :=
+  (GoogleSql.Lex.solid (GoogleSql.Lex.lex s.toList)).filterMap fun p =>
+    match p.kind with
+    | .word => some (.word (String.ofList p.chars))
+    | .name => some (.name (String.ofList p.body))
+    | .sign => p.chars.head?.map .sign
+    | _ => some .other
 
 /-- 意味: 語 `w` が、予約語 `k`（小文字）であること。 -/
 def Word.is (k : String) : Word → Bool
