@@ -236,7 +236,10 @@ theorem Stmt.conv_within {D D' : Decls} (h : D.Within D') (s : Stmt) : Keeps (s.
   obtain rfl : E' = E := h.externs
   obtain rfl : M' = M := h.models
   obtain rfl : I' = I := h.inner
-  unfold Stmt.conv Stmt.convPlain
+  unfold Stmt.conv
+  split
+  · exact .refl _
+  unfold Stmt.convPlain
   refine .bind (Scan.conv_within h _ _ _) fun q => .bind (.refl _) fun ts => .bind (.refl _) fun ps x hx => ?_
   dsimp only at hx ⊢
   generalize (if ps = List.range q.cols.length then q.rel else Core.Rel.project (ps.map .col) q.rel) = r at hx ⊢

@@ -27,7 +27,7 @@ variable {D D0 : Decls} {w : World} {node : String} {T : Tables} {x' : Site → 
 theorem Stmt.real {G : Core.Reading} (hk : D.Known) (hG : G.width = D.core.width) (hT : TablesReal D T G) {s : Stmt} {cols : List (String × SqlType)} {r : Rel}
     (h : s.conv D = .ok (cols, r)) {ρo : Row} {t : Table} (hr : r.Runs w G node ρo t) :
     Stmt.Ev (meaning D w node) T s (.ok t) ∧ ∀ ρ ∈ t, ρ.length = (cols.map (·.2)).length := by
-  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := h
+  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := Stmt.conv_ok h
   rw [Stmt.plain_ev]
   generalize s.plain D.externs = s at h ⊢
   simp only [Stmt.convPlain, bind_ok] at h

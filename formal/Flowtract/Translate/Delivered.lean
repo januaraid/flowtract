@@ -1,7 +1,9 @@
+import Flowtract.GoogleSql.Core.ClockUse
 import Flowtract.Adapter
 import Flowtract.Schema.Json
 import Flowtract.Schema.Nested
-import Flowtract.GoogleSql.Core.Paths
+import Flowtract.GoogleSql.Core.ViewSizes
+import Flowtract.GoogleSql.Tree.ConvViews
 import Flowtract.GoogleSql.Tree.Script.Apart
 import Flowtract.GoogleSql.Analyzer.Pinned
 import Flowtract.Translate.Document
@@ -214,6 +216,18 @@ def inputsUnchangedText : String :=
 def stateBeforeRunText : String :=
   "This is an assumption about rows that are there before the run. It has to hold before every run the result is used for, not only before this one. A proof that uses it says nothing about runs that start from other rows. This report does not determine whether a run leaves rows that satisfy it again: that needs a proved proposition whose statement contains the property (the theorem Flowtract.Verify.Program.after_every_run states what then follows)."
 
+/-- What an assumption that names the moment of the run may do.
+
+意味: 実行の時点を名指しする前提に、必ず添える文。前提は入力と時点の両方についてのもので、時点の範囲を狭めることがある。 -/
+def momentAssumptionText : String :=
+  "This assumption names the moment at which the statement that makes the final table begins (of a view: the statement that reads it). It has to hold of the input data together with that moment, in every run the result is used for. It may restrict the moment itself: a proof that uses it says nothing about a run that begins at a moment for which it does not hold. This report sees that the definition mentions the moment, not in which way it depends on it."
+
+/-- What a statement that names the moment of the run is about.
+
+意味: 実行の時点を名指しする要件の文に添える文。文が、どの時点を基準にするかを述べる。 -/
+def momentStatementText : String :=
+  "This statement names the moment at which the statement that makes the final table begins (of a view: the statement that reads it). What it says is relative to that moment of each run; as time passes afterwards, nothing is said."
+
 /-- How the summary of the runs a proof covers is to be read.
 
 意味: 証明がどの実行に及ぶかのまとめの読み方を述べる文。 -/
@@ -260,7 +274,8 @@ def droppedReason (c : Schema.Column) : String :=
 * `inputs` — 表関数の入力の列の名前。型の並びと同じ順。
 * `placement` — 行ごとの表関数の新しい列が、入力の列の前に来るか後に来るか。契約に書かれていなければ「なし」。
 * `options` — 表関数の定数の引数の名前。`consts` と同じ順。
-* `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。 -/
+* `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。
+* `effect` — 契約が、スクリプトの呼び出す処理の効果を述べるなら、その処理と、結果の行き先。 -/
 structure ContractDecl where
   index : Nat
   callee : Callee
@@ -272,17 +287,18 @@ structure ContractDecl where
   rows : RowCount
   same : Option Same
   digest : String
+  effect : Option Core.OutsideEffect := none
   deriving DecidableEq
 
 /-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
 def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
-  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same
+  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same ∧ c.effect = d.effect
 
 instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
 def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
-  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, same := d.same }
+  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, same := d.same, effect := d.effect }
 
 /-! ### The types of a plan depend on the data of the contracts only -/
 
@@ -321,7 +337,7 @@ theorem SameData.aggs (os ts : List SqlType) : ∀ l, Core.aggTypes? D os ts l =
 end
 
 theorem SameData.set {D D' : Core.Decls} (h : SameData D D') (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
-  ⟨by simp [Core.Decls.set, h.tables], h.contracts⟩
+  ⟨congrArg (fun (T : String → Option (List SqlType)) m => @ite _ (m = n) (Core.nameEq m n) (some cols) (T m)) h.tables, h.contracts⟩
 
 theorem SameData.type {D D' : Core.Decls} (h : SameData D D') : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
   | .scan n, _ => by simp [Rel.type?, h.tables]
@@ -458,8 +474,8 @@ def CoreNode.view (n : CoreNode) : Bool := n.stage.isView
 /-- 意味: 実行の前の状態に応じて処理が変わるノードか。 -/
 def CoreNode.hasState (n : CoreNode) : Bool := n.stage.state?.isSome
 
-/-- 意味: 宣言された依存先のうち、問い合わせが読みも呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
-外部の入力なら、宣言されたスキーマが前提に入る。 -/
+/-- 意味: 宣言された依存先のうち、文が名前で挙げもせず、呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
+外部の入力なら、入力テーブルに入らず、それについての前提も無い。 -/
 def CoreNode.unread (n : CoreNode) : List String :=
   n.dependencies.eraseDups.filter fun d => !n.reads.contains d && !n.calls.any fun c => c.fn = d || c.model = some d
 
@@ -482,7 +498,7 @@ structure ProjectConstants where
 
 意味: 成功した変換の結果。
 * `nodes` — 依存の順に並べた閉包。
-* `inputs` — 閉包が読む、宣言された外部の入力テーブル。値の意味を持たない列も、宣言のまま残す。
+* `inputs` — 閉包の文が名前で挙げる、宣言された外部の入力テーブル。順序のためだけに宣言されたものは入らない。値の意味を持たない列も、宣言のまま残す。
 * `contracts` — 閉包が呼ぶ相手の契約。プロジェクトにあっても、閉包が呼ばないものは `unusedContracts` に入り、前提にならない。
 * `ordering` — 順序だけの依存。
 残りは、出所と識別、報告に載せる警告と外部の前提で、証明の対象には入らない。 -/
@@ -533,7 +549,7 @@ def steady (d : Delivered) : List Schema.Table :=
 
 /-- The declarations of the goals. `all`: the constant the project names for its contracts. -/
 def decls (d : Delivered) (all : List Core.Contract) : GoogleSql.Core.Decls where
-  tables n := (d.inputs.find? (·.table = n)).map fun t => (modelColumns t).map (·.2)
+  tables n := (d.inputs.find? (fun t => @decide (t.table = n) (Core.nameEq _ _))).map fun t => (modelColumns t).map (·.2)
   contracts := d.contractsOf all
 
 def required (d : Delivered) (n : String) : List Nat := ((d.inputs.find? (·.table = n)).map requiredColumns).getD []
@@ -643,6 +659,35 @@ def premises (d : Delivered) : List (SizeKind × List String) :=
   d.sizes.map fun k => (k,
     if d.onlyViews then [d.target] else ((measured [] d.stages).filter (·.2.contains k)).map (·.1))
 
+/-- 意味: 現在の日付か時刻を使う文を持つノード。1 つも無ければ、実行の時点についての前提は生成しない。 -/
+def clockNodes (d : Delivered) : List String := ((d.stages.clocked d.target).map (·.1)).eraseDups
+
+/-- `premises`, with every view looked at once (`Core.Stages.nodeKinds`). -/
+def premisesBy (d : Delivered) : List (SizeKind × List String) :=
+  let kinds := Stages.nodeKinds [] d.stages
+  (d.stages.sizesBy d.target).map fun k => (k, if d.onlyViews then [d.target] else (kinds.filter (·.2.contains k)).map (·.1))
+
+theorem measured_kinds (k : SizeKind) : ∀ (es : Stages) {vs : Views} {ks : Core.ViewKinds}, vs.Measure ks →
+    ((Stages.nodeKinds ks es).filter (·.2.contains k)).map (·.1) = ((measured vs es).filter (·.2.contains k)).map (·.1)
+  | [], _, _, _ => rfl
+  | (n, .view q _) :: rest, _, _, h => measured_kinds k rest (h.cons n q)
+  | (n, .table q _) :: rest, vs, ks, h => by
+    have he : ((q.kinds ks).contains k) = (((vs.plan q).push []).sizes.contains k) := by
+      rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]; exact (Core.Rel.placed_kinds h q).symm
+    simp only [Stages.nodeKinds, measured, List.filter_cons, he]
+    split <;> simp only [List.map_cons, measured_kinds k rest h]
+  | (n, .script s _) :: rest, vs, ks, h | (n, .update _) :: rest, vs, ks, h => by
+    simp only [Stages.nodeKinds, measured, List.filter_cons, Bool.eq_iff_iff.2 (List.contains_iff_mem.trans ((Stages.mem_segmentKinds h _ k).trans List.contains_iff_mem.symm))]
+    split <;> simp only [List.map_cons, measured_kinds k rest h]
+
+/-- 題名: どのビューも 1 回だけ調べて求めた、生成する前提の一覧は、定義どおりの一覧と同じである -/
+@[csimp] theorem premises_eq_by : @premises = @premisesBy := by
+  funext d
+  unfold premises premisesBy sizes
+  rw [Stages.sizes_eq_by]
+  dsimp only
+  simp only [measured_kinds _ d.stages .nil]
+
 /-- 題名: 挙げる環境の前提の種類は、証明の対象に入る前提の種類と同じである
 
 The premises listed are exactly those of the goal.
@@ -669,8 +714,8 @@ theorem premises_origin (d : Delivered) : ∀ p ∈ d.premises, p.2 ≠ [] := by
       · rename_i hs
         have hv : ((d.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)) = false := by simpa [onlyViews, hs] using h
         rw [Closure.sizes, hv] at hk
-        exact Stages.sizes_closure _ _ k (List.mem_eraseDups.1 hk)
-      · exact List.mem_eraseDups.1 hk
+        exact Stages.sizes_closure _ _ k (SizeKind.mem_among.1 hk)
+      · exact SizeKind.mem_among.1 hk
     rw [← measured_sizes, List.mem_flatMap] at hk
     obtain ⟨x, hx, hkx⟩ := hk
     have : x.1 ∈ ((measured [] d.stages).filter (·.2.contains k)).map (·.1) :=

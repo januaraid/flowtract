@@ -1,6 +1,8 @@
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Constant
-import Flowtract.GoogleSql.Tree.Script.Control
+import Flowtract.GoogleSql.Tree.Script.Loops
+import Flowtract.GoogleSql.Tree.Script.Dynamic
+import Flowtract.GoogleSql.Core.Contract
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Items — the statements of a script, one by one
@@ -28,22 +30,52 @@ written that computes the value.
   fails with it or without it.
 * `CASE x WHEN v THEN …` computes `x` once, into the variable `flowtract_case_<n>`, and then `v`, in the order of the clauses, as long as none was equal.
 * **A part that never belongs to a successful run is not read** (a branch or a handler that ends with RAISE): the text is an item without effect, and `skippedNote` says so.
+* **Loops whose number of rounds is written in the script** are written out round by round (`Control.Prog.unroll`; `Control.unroll_ok`, `Control.loops_ok`): the text of a
+  round is given to the analyzer once for every round.
+  * `FOR x IN (SELECT … FROM UNNEST([…])) DO`: the elements are constants (`constantRows`). Every round begins with `SELECT STRUCT(v AS n, …)`, the value of `x`. The documents say
+    that the order of a FOR is defined for a top-level UNNEST; that it is the order of the array is trusted.
+  * WHILE, REPEAT, and LOOP with one `IF c THEN BREAK; END IF;` among its own statements, where `c` compares variables and whole numbers. How many rounds they take is computed
+    from the text (`withRounds`), knowing DECLARE and SET of whole numbers only. **No established verification rests on this number**: the condition is asked in every round, as an ASSERT, and with a
+    wrong number one of them fails, so that normal execution cannot be proved. A postcondition that is proved while normal execution is not does rest on it.
+  * Every other loop is refused, and so are BREAK at another place, CONTINUE, labels, and RETURN in a loop.
 * RETURN is accepted where nothing stands behind it that it would skip; there it does nothing.
 * `BEGIN … END` without a handler is the same as its statements. The variables of a block end with it (`Shape.close`), so that a later
   block can declare the name again. A second declaration in the same block or in one inside it is refused, as in BigQuery, so that no
   name ever stands for two variables at one place. That no expression reads a variable behind the END of its block is not checked: such a
   script is not valid.
+* **EXECUTE IMMEDIATE e USING …** whose text T can be computed from the script (`Dynamic.guessText`) becomes: `ASSERT (e) = 'T'`; one variable for every value of
+  USING; and T itself, given to the analyzer like a statement that is written there. The assertion stands beside T always. So the run that goes on is one in which `e` has this value,
+  and a wrong guess of Flowtract makes a proof of normal execution impossible. A counterexample, and a postcondition that is proved while normal execution is not, rest on the guess. T sees no variable of the script but those values (`Script.Item.hides`), as in BigQuery. With INTO,
+  `SET x = (T)`; for several variables a temporary table takes the result of T first, which is read once for every variable. No row gives NULL and a second row is
+  an error in both. BigQuery looks at T only when it runs it, so its validity is said again as a premise (`textNote`).
+* **CREATE OR REPLACE PROCEDURE and CALL in one script.** The parser gives the statements of the body with their places in the text. A CALL becomes a DECLARE for every parameter
+  (OUT: without a value), the statements of the body as they are written in the procedure, a SET of every OUT and INOUT argument to the parameter, and the end of
+  these variables. The variables of the caller are hidden between them. The documents say that the caller sees the last value if the procedure ends successfully,
+  and a run that does not has no result here. They also say that a temporary table made in the body stays visible to the caller, and that a temporary function
+  ends with the procedure: the body may make the first and not the second.
+* **CALL of a procedure that the script does not make, and a text that cannot be computed,** are external processing. They are refused unless the project declares **every effect** in contracts
+  (`Core.Contract.effect`): which table gets which content, which variable which value. Before an EXECUTE IMMEDIATE of this kind, `ASSERT (e) IS NOT NULL` computes the text,
+  so that a failure of `e` is not lost. `effectPieces` writes for each a statement that calls the function of the contract, so that nothing is
+  known of the effect but what the contract says. An effect that is not declared cannot be seen here; that there is none is said as a premise with the names (`effectNote`).
+* **BEGIN TRANSACTION and COMMIT** do nothing in a run that succeeds; between them only queries, statements that change rows, variables and temporary tables
+  are accepted (`transactions`). A run that ends without COMMIT is rolled back, so every transaction has to be closed in the same script.
+* **ROLLBACK** outside a branch: the rows of every table that the statements since BEGIN name as their target are kept in a temporary table at BEGIN and put back at ROLLBACK
+  (`undoPieces`); the statements between them run and can fail. A transaction that makes, changes or drops a table or sets a variable before its ROLLBACK is refused (the documents do not say what becomes of the variable), and so is a
+  ROLLBACK that is run on some paths only, unless its branch ends with RAISE. That the rows are the whole of what ROLLBACK puts back is trusted.
 
 **What is proved and what is trusted.** The statements and conditions occur in the script in their order, and nothing but white space, comments,
-`;` and the words BEGIN, END, IF, THEN, ELSE, CASE, EXCEPTION, WHEN, ERROR stands before, between and behind them (`items_cover`). A lost word of these
-would not be noticed there: the structure they write is taken from the syntax tree. That the places in the answer
+`;` and the words of `structureWords` stands before, between and behind them (`items_cover`). A lost word of these
+would not be noticed there: the structure they write is taken from the syntax tree. The rounds of a loop behind the first one have no text of their own; that they
+repeat the right statements is taken from the syntax tree as well. That the places in the answer
 are the ends of the statements, that the kind of a node and the structure are right, that BigQuery divides the text in the same way, and that
-the queries written above mean the statement they stand for is trusted.
+the queries written above mean the statement they stand for is trusted. So is, for a CALL, that the body has the meaning of a block with its own variables, and that the text of the script holds what the
+procedure is when it is called.
 -/
 
 namespace Flowtract.GoogleSql.Tree
 
 open Proto (Msg Val)
+open _root_.Flowtract.GoogleSql.Tree.Dynamic (guessText)
 
 /-! ## The syntax tree -/
 
@@ -68,6 +100,32 @@ def spanIn : (fuel : Nat) → Msg → V (Nat × Nat)
     | [(f, [.msg x])] => if f = "parent" then spanOf 16 (.mk t fs) else spanIn n x
     | _ => spanOf 16 (.mk t fs)
 
+/-- 意味: 手続きの引数の向き。`given` は IN、`out` は OUT、`inout` は INOUT。 -/
+inductive ParamMode where
+  | given
+  | out
+  | inout
+  deriving DecidableEq, Repr
+
+/-- 意味: 手続きの引数の宣言。`type` は、書かれた型の場所。 -/
+structure ProcParam where
+  name : String
+  mode : ParamMode
+  type : Nat × Nat
+
+/-- 意味: `EXECUTE IMMEDIATE`。`text` は文字列の式の場所、`into` は INTO の変数、`values` は、USING の値の場所と名前（無ければ順番で使う）。`start` は、文の始まり。 -/
+structure Execute where
+  text : Nat × Nat
+  into : List String
+  values : List ((Nat × Nat) × Option String)
+  start : Nat
+
+/-- 意味: スクリプトが作った手続きの呼び出し。`args` は、引数の式の場所。引数の宣言と同じ数。 -/
+structure ProcCall where
+  name : String
+  params : List ProcParam
+  args : List (Nat × Nat)
+
 /-- 意味: 文の種類。`declare` の `type` は書かれた型の場所、`value` は DEFAULT の式の場所。`fields` は `SET (a, b) = e`。
 
 * `remove` — WHERE のある DELETE。`condition` は、条件の式の場所
@@ -75,7 +133,14 @@ def spanIn : (fuel : Nat) → Msg → V (Nat × Nat)
 * `leave` — 後ろに何も無い RETURN。何もしない
 * `subject` — `CASE x` の `x`。`value` は、式の場所
 * `test` — IF、ELSEIF、WHEN の条件。`subject` は、`CASE x` の `x` の場所の始まり。`x` が無ければ「なし」
+* `row` — FOR の 1 回分。変数 `name` に、項目の名前と、書かれた型の場所と、値の場所の並び `fields` の STRUCT を入れる
 * `close` — ブロックの終わり。`names` は、そこで終わる変数
+* `execute` — `EXECUTE IMMEDIATE`
+* `call` — スクリプトが作った手続きの呼び出しの始まり。`back` は、その終わり
+* `outside` — スクリプトが作っていない手続きの呼び出し。`args` は、引数の式の場所、`start` は、文の始まり
+* `defined` — 手続きを作る文。何もしない
+* `transaction` — `BEGIN TRANSACTION`（`begins` が真）か、`COMMIT` か `ROLLBACK`。`undone` は、`ROLLBACK` で終わるトランザクションで、元に戻すテーブル。`COMMIT` で終わるなら
+  「なし」。構文木から取り出すときは、`ROLLBACK` だけを空の並びとし、`undoneTransactions` がテーブルを書き入れる
 * `region` — 文の並びの全体 -/
 inductive Shape where
   | statement (ddl : Bool)
@@ -87,19 +152,28 @@ inductive Shape where
   | leave
   | subject (value : Nat × Nat)
   | test (subject : Option Nat) (value : Nat × Nat)
+  | row (name : String) (fields : List (String × Option (Nat × Nat) × (Nat × Nat)))
   | close (names : List String)
+  | execute (x : Execute)
+  | call (c : ProcCall)
+  | back (c : ProcCall)
+  | outside (name : String) (args : List (Nat × Nat)) (start : Nat)
+  | defined (name : String)
+  | transaction (begins : Bool) (undone : Option (List String))
   | region
 
-/-- 意味: 構文木から取り出した部分 1 つ。`span` は、文の全体の場所。条件では、IF、ELSEIF、WHEN の語から条件の式の終わりまで。 -/
+/-- 意味: 構文木から取り出した部分 1 つ。`span` は、文の全体の場所。条件では、IF、ELSEIF、WHEN の語から条件の式の終わりまで。
+`away` は、手続きの本体の文で、その場所が、手続きを作る文の中にあること。 -/
 structure Part where
   shape : Shape
   span : Nat × Nat
+  away : Bool
 
 /-- 意味: 文 1 つだけのスクリプト。 -/
-def onePart (s : Shape) (span : Nat × Nat) : Control.Flow Part := .stmt ⟨s, span⟩ .done
+def onePart (s : Shape) (span : Nat × Nat) (away : Bool := false) : Control.Prog Part := .stmt ⟨s, span, away⟩ .done
 
 /-- 意味: 文の並び `p` が、外側の分岐でない所で宣言する変数の名前。 -/
-def declaredBy : Control.Flow Part → List String
+def declaredBy : Control.Prog Part → List String
   | .done => []
   | .stmt p r => (match p.shape with
     | .declare names _ _ => names
@@ -107,9 +181,11 @@ def declaredBy : Control.Flow Part → List String
   | .raise _ r => declaredBy r
   | .ifs _ _ _ _ _ r => declaredBy r
   | .guarded _ _ _ r => declaredBy r
+  | .each _ _ r => declaredBy r
+  | .loop _ _ _ _ r => declaredBy r
 
 /-- 意味: 1 つのブロックの文の並びの後に、そこで宣言した変数の終わりを加えたもの。 -/
-def blockEnd (p : Control.Flow Part) : Control.Flow Part := p.append (onePart (.close (declaredBy p)) (0, 0))
+def blockEnd (p : Control.Prog Part) : Control.Prog Part := p.append (onePart (.close (declaredBy p)) (0, 0))
 
 /-- The kinds of statements that are given to the analyzer. -/
 def plainStatements : List String :=
@@ -139,7 +215,7 @@ def bodyOf (m : Msg) (field : String) : V (List Val) :=
 
 /-- 意味: 文の並びを、`read` で 1 つずつ読んで、つないだもの。`read` には、その文の後に何も実行されないかどうかも渡す。`last` は、並びの後に何も
 実行されないこと。 -/
-def listFlow (read : Bool → Msg → V (Control.Flow Part)) (last : Bool) : List Val → V (Control.Flow Part)
+def listFlow (read : Bool → Msg → V (Control.Prog Part)) (last : Bool) : List Val → V (Control.Prog Part)
   | [] => .ok .done
   | .msg z :: vs => (both (read (last && vs.isEmpty) z) (listFlow read last vs)).map fun x => x.1.append x.2
   | _ :: _ => refuse (.inconsistent "ASTStatementListProto" "a statement that is no message")
@@ -147,10 +223,10 @@ def listFlow (read : Bool → Msg → V (Control.Flow Part)) (last : Bool) : Lis
 /-- The place of a list of statements, from the first to the last. An empty list has none; its place is never used, because an empty list does not fail.
 
 意味: 文の並びの、最初の文の始まりから最後の文の終わりまで。 -/
-def regionOf (vs : List Val) : V Part :=
+def regionOf (vs : List Val) (away : Bool) : V Part :=
   match vs.head?, vs.getLast? with
-  | some (.msg a), some (.msg b) => do .ok ⟨.region, ((← spanIn 8 a).1, (← spanIn 8 b).2)⟩
-  | _, _ => .ok ⟨.region, (0, 0)⟩
+  | some (.msg a), some (.msg b) => do .ok ⟨.region, ((← spanIn 8 a).1, (← spanIn 8 b).2), away⟩
+  | _, _ => .ok ⟨.region, (0, 0), away⟩
 
 /-- 意味: 条件 1 つと、それが成り立つときに実行する文。`place` は、IF、ELSEIF、WHEN の語から始まる節。 -/
 structure Branch where
@@ -166,72 +242,387 @@ def clauseOf (body : String) : Val → V Branch
   | _ => refuse (.inconsistent "ASTScriptStatementProto" "a clause that is no message")
 
 /-- 意味: 条件を順に調べ、最初に成り立ったものの文を実行するスクリプト。どれも成り立たなければ `els` を実行する。2 つ目の結果は、その全体の場所。 -/
-def ladder (read : Bool → Msg → V (Control.Flow Part)) (last : Bool) (subject : Option Nat) (els : List Val) : List Branch → V (Control.Flow Part × Part)
-  | [] => both (listFlow read last els) (regionOf els)
+def ladder (read : Bool → Msg → V (Control.Prog Part)) (last away : Bool) (subject : Option Nat) (els : List Val) : List Branch → V (Control.Prog Part × Part)
+  | [] => both (listFlow read last els) (regionOf els away)
   | c :: cs => do
     let start ← spanOf 16 c.place
     let value ← spanIn 8 c.condition
-    let y ← regionOf c.body
-    let x ← both (listFlow read last c.body) (ladder read last subject els cs)
-    .ok (.ifs ⟨.test subject value, (start.1, value.2)⟩ y x.2.2 x.1 x.2.1 .done,
-      ⟨.region, (start.1, max value.2 (max y.span.2 x.2.2.span.2))⟩)
+    let y ← regionOf c.body away
+    let x ← both (listFlow read last c.body) (ladder read last away subject els cs)
+    .ok (.ifs ⟨.test subject value, (start.1, value.2), away⟩ y x.2.2 x.1 x.2.1 .done,
+      ⟨.region, (start.1, max value.2 (max y.span.2 x.2.2.span.2)), away⟩)
 
 /-- 意味: 節 `m` の項目 `list` の中の、項目 `clauses` の並び。項目が無ければ、空。 -/
 def clausesIn (m : Msg) (list clauses : String) : List Val := ((oneMsg m list).bind (·.get? clauses)).getD []
 
-/-- 意味: 構文木の文 1 つを、分岐とハンドラーのあるスクリプトにする。繰り返しは断る。ほかの扱わない種類の文は `Shape.other` にし、実行される所に
-あれば `Cut.allowed` が断る。`fuel` は入れ子の深さ。`last` は、この文の後に何も実行されないこと。RETURN は、そのときだけ受け付ける。 -/
-def statementFlow : (fuel : Nat) → (last : Bool) → Msg → V (Control.Flow Part)
-  | 0, _, m => refuse (.inconsistent m.type "blocks nested too deeply")
-  | n + 1, last, m => armOf "AnyASTStatementProto" m >>= fun (a, x) =>
+/-! ### Procedures and texts -/
+
+/-- 意味: スクリプトが作る手続き。`start` は、作る文の始まり。`body` は、本体の文。 -/
+structure Procedure where
+  name : String
+  params : List ProcParam
+  body : List Val
+  start : Nat
+
+/-- 意味: 文を読むときに、周りについて知っていること。`procedures` は、スクリプトが作る手続きの全部。`call` は、手続きの本体を読んでいるとき、いちばん外側の
+呼び出しの始まり。`stack` は、いま本体を読んでいる手続き。 -/
+structure Around where
+  procedures : List Procedure
+  call : Option Nat
+  stack : List String
+
+/-- 意味: 手続きの本体を読んでいること。 -/
+def Around.away (w : Around) : Bool := w.call.isSome
+
+/-- 意味: 呼び出しのときに `name` である手続き。いちばん外側の呼び出しより前で、最後に作ったもの。`start` は、いま読んでいる呼び出しの始まり。 -/
+def Around.find? (w : Around) (name : String) (start : Nat) : Option Procedure :=
+  (w.procedures.filter fun q => q.name == name && q.start < w.call.getD start).getLast?
+
+/-- 意味: 手続き `q` の本体を読むときの周り。 -/
+def Around.enter (w : Around) (q : Procedure) (start : Nat) : Around := { w with call := some (w.call.getD start), stack := q.name :: w.stack }
+
+/-- 意味: `.` でつないだ名前。 -/
+def pathText (m : Option Msg) : V String :=
+  match m.bind (·.get? "names") with
+  | some vs => (mapV (fun | .msg x => identifier x | _ => refuse (.inconsistent "ASTPathExpressionProto" "a name that is no message")) vs).map (".".intercalate ·)
+  | none => refuse (.inconsistent "ASTPathExpressionProto" "no names")
+
+/-- 意味: 名前の、最後の `.` より後ろ。小文字にする。 -/
+def lastName (n : String) : List Char := ((n.toList.reverse.takeWhile (· != '.')).reverse).map Char.toLower
+
+/-- 意味: CALL の引数の式の場所。式でない引数（テーブルやモデル）は断る。 -/
+def argumentOf : Val → V (Nat × Nat)
+  | .msg m => match oneMsg m "expr" with
+    | some e => spanIn 8 e
+    | none => refuse (.value "script" "CALL" "an argument that is no expression" "expressions")
+  | _ => refuse (.inconsistent "ASTCallStatementProto" "an argument that is no message")
+
+/-- 意味: `EXECUTE IMMEDIATE` の部分を取り出す。 -/
+def executeOf (m : Msg) (start : Nat) : V Execute :=
+  match oneMsg m "sql" with
+  | none => refuse (.inconsistent m.type "no text")
+  | some e => do
+    let into ← match oneMsg m "into_clause" with
+      | some c => identifiers (oneMsg c "identifiers")
+      | none => .ok []
+    let values ← mapV (fun
+      | .msg a => match oneMsg a "expression" with
+        | some v => do
+          let name ← match oneMsg a "alias" with
+            | some n => match oneMsg n "identifier" with
+              | some i => (identifier i).map some
+              | none => refuse (.inconsistent n.type "no name")
+            | none => .ok none
+          .ok ((← spanIn 8 v, name) : (Nat × Nat) × Option String)
+        | none => refuse (.inconsistent a.type "no expression")
+      | _ => refuse (.inconsistent "ASTExecuteUsingClauseProto" "a value that is no message")) (((oneMsg m "using_clause").bind (·.get? "arguments")).getD [])
+    .ok ⟨← spanIn 8 e, into, values, start⟩
+
+/-- 意味: 手続きを作る文の節。ほかの文では「なし」。`m` は、DDL の文の節の中身。 -/
+def procedureNode (m : Msg) : Option Msg := (oneMsg m "ast_create_statement_node").bind (oneMsg · "ast_create_procedure_statement_node")
+
+/-- 意味: 手続きの引数の宣言 1 つ。 -/
+def paramOf : Val → V ProcParam
+  | .msg m => do
+    let mode ← match m.get? "procedure_parameter_mode" with
+      | none | some [.enum "NOT_SET"] | some [.enum "IN"] => .ok ParamMode.given
+      | some [.enum "OUT"] => .ok .out
+      | some [.enum "INOUT"] => .ok .inout
+      | _ => refuse (.inconsistent m.type "an unknown mode")
+    match oneMsg m "name", oneMsg m "type" with
+    | some i, some t => do .ok ⟨← identifier i, mode, ← spanIn 8 t⟩
+    | _, _ => refuse (.value "script" "CREATE PROCEDURE" "a parameter without a name or with ANY TYPE" "parameters with a name and a type")
+  | _ => refuse (.inconsistent "ASTFunctionParametersProto" "a parameter that is no message")
+
+/-- 意味: スクリプトの並びの文 1 つが作る手続き。ほかの文では空。SQL で書かれていて、OR REPLACE の付いたものだけを受け付ける。 -/
+def procedureOf : Val → V (List Procedure)
+  | .msg z =>
+    match oneMsg z "ast_ddl_statement_node" with
+    | none => .ok []
+    | some x =>
+      match procedureNode x with
+      | none => .ok []
+      | some m =>
+        if !(match (oneMsg m "parent").bind (·.get? "is_or_replace") with | some [.bool true] => true | _ => false) then
+          refuse (.value "script" "CREATE PROCEDURE" "without OR REPLACE" "CREATE OR REPLACE PROCEDURE; it is not known whether the procedure exists")
+        else match oneMsg m "language", oneMsg m "code", oneMsg m "with_connection_clause", (oneMsg m "body").bind (oneMsg · "statement_list_node") with
+          | none, none, none, some l => do
+            let params ← mapV paramOf (((oneMsg m "parameters").bind (·.get? "parameter_entries")).getD [])
+            .ok [⟨← pathText (oneMsg m "name"), params, (l.get? "statement_list").getD [], (← spanIn 8 x).1⟩]
+          | _, _, _, _ => refuse (.value "script" "CREATE PROCEDURE" "a procedure in another language than SQL, or without a body" "a procedure in SQL")
+  | _ => .ok []
+
+/-! ### Loops -/
+
+/-- 意味: 対応する文字列の無い、何もしない部分。 -/
+def noPart : Part := ⟨.close [], (0, 0), false⟩
+
+/-- 意味: 節 `m` に、`names` のほかの項目が無いこと。偽の印は数えない。 -/
+def onlyFields (names : List String) (m : Msg) : Bool :=
+  m.fields.all fun f => names.contains f.1 || f.2.all fun v => v matches .bool false
+
+/-- 意味: 節 `m` の項目 `field` にある節の並び。 -/
+def nodesIn (m : Msg) (field : String) : Option (List Msg) :=
+  ((m.get? field).getD []).mapM fun v => match v with
+    | .msg x => some x
+    | _ => none
+
+/-- 意味: 節 `m` の種類が `arm` なら、その中の節。`t` は、種類の選択の型。 -/
+def armNode (t arm : String) (m : Msg) : Option Msg :=
+  match armOf t m with
+  | .ok (a, x) => if a = arm then some x else none
+  | .error _ => none
+
+/-- 意味: 節 `m` の項目 `field` に書かれた別名。 -/
+def aliasIn (m : Msg) (field : String) : Option String :=
+  (oneMsg m field).bind fun a => (oneMsg a "identifier").bind fun i => (identifier i).toOption
+
+/-- 意味: 符号の無い定数の種類。`NULL`、小数、ほかの型の定数では「なし」。 -/
+def unsignedKind (e : Msg) : Option String :=
+  match armNode "AnyASTExpressionProto" "ast_date_or_time_literal_node" e with
+  | some d => (match d.get? "type_kind" with
+    | some [.enum k] => some k
+    | _ => none)
+  | none => (armNode "AnyASTExpressionProto" "ast_leaf_node" e).bind fun l =>
+    if (armNode "AnyASTLeafProto" "ast_string_literal_node" l).isSome then some "STRING"
+    else (armNode "AnyASTLeafProto" "ast_printable_leaf_node" l).bind fun p =>
+      if (armNode "AnyASTPrintableLeafProto" "ast_int_literal_node" p).isSome then some "INT64"
+      else if (armNode "AnyASTPrintableLeafProto" "ast_boolean_literal_node" p).isSome then some "BOOL"
+      else none
+
+/-- 意味: FOR の行の値に書ける定数の種類。文字列、整数（負の数を含む）、真偽値、日付と時刻の定数。 -/
+def constantKind (e : Msg) : Option String :=
+  match armNode "AnyASTExpressionProto" "ast_unary_expression_node" e with
+  | some u => (match u.get? "op", (oneMsg u "operand").bind unsignedKind with
+    | some [.enum "MINUS"], some "INT64" => some "INT64"
+    | _, _ => none)
+  | none => unsignedKind e
+
+/-- 意味: 配列の要素 1 つの、名前と値の並び。1 つ目は、STRUCT であること。 -/
+def rowCells (e : Msg) : Option (Bool × List (Option String × Msg)) :=
+  match armNode "AnyASTExpressionProto" "ast_struct_constructor_with_parens_node" e with
+  | some s => (nodesIn s "field_expressions").map fun vs => (true, vs.map fun v => (none, v))
+  | none => match armNode "AnyASTExpressionProto" "ast_struct_constructor_with_keyword_node" e with
+    | some s =>
+      if (oneMsg s "struct_type").isSome then none
+      else (nodesIn s "fields").bind fun fs => (fs.mapM fun f => (oneMsg f "expression").map fun x => (aliasIn f "alias", x)).map fun vs => (true, vs)
+    | none => some (false, [(none, e)])
+
+/-- 意味: `ARRAY<T>[…]` の `T` の場所。型が書かれていなければ、値なし。`T` が単純な型の名前でなければ、扱わない。 -/
+def elementType (a : Msg) : Option (Option (Nat × Nat)) :=
+  match oneMsg a "type" with
+  | none => some none
+  | some t => do
+    guard (onlyFields ["parent", "element_type"] t)
+    let e ← oneMsg t "element_type"
+    let y ← armNode "AnyASTTypeProto" "ast_simple_type_node" e
+    guard (onlyFields ["parent", "type_name"] y)
+    (spanIn 8 e).toOption.map some
+
+/-- 意味: 式が列の名前だけなら、その名前の並び。 -/
+def columnPath (e : Msg) : Option (List String) := do
+  let g ← armNode "AnyASTExpressionProto" "ast_generalized_path_expression_node" e
+  let p ← armNode "AnyASTGeneralizedPathExpressionProto" "ast_path_expression_node" g
+  (← nodesIn p "names").mapM fun i => (identifier i).toOption
+
+/-- 意味: 式が `*` であること。 -/
+def isStar (e : Msg) : Bool :=
+  (((armNode "AnyASTExpressionProto" "ast_leaf_node" e).bind (armNode "AnyASTLeafProto" "ast_printable_leaf_node")).bind
+    (armNode "AnyASTPrintableLeafProto" "ast_star_node")).isSome
+
+/-- The names in the result are put between backticks.
+
+意味: SQL の逆引用符の中にそのまま書ける、空でない名前であること。 -/
+def quotable (n : String) : Bool := n != "" && n.toList.all fun c => c.isAlphanum || c == '_'
+
+/-- 意味: SELECT の列 1 つの、名前と、配列の要素の何番目の項目か。`own` は項目の名前、`table` は UNNEST の別名、`structured` は要素が STRUCT であること。 -/
+def pickedColumn (own : List String) (table : Option String) (structured : Bool) (c : Msg) : Option (String × Nat) := do
+  guard (onlyFields ["parent", "expression", "alias"] c)
+  let path ← columnPath (← oneMsg c "expression")
+  let name ← match path with
+    | [n] => if structured && (table.map (·.map Char.toLower)) = some (n.map Char.toLower) then none else some n
+    | [t, n] => if structured && (table.map (·.map Char.toLower)) = some (t.map Char.toLower) then some n else none
+    | _ => none
+  let i ← own.findIdx? fun x => x.map Char.toLower == name.map Char.toLower
+  some ((aliasIn c "alias").getD name, i)
+
+/-- **The rows of `SELECT … FROM UNNEST([…])` over constants**, in the order of the array.
+
+意味: FOR の問い合わせが、定数の配列の UNNEST から列を選ぶだけのものなら、行ごとの、列の名前と、書かれた型の場所と、値の場所。ほかの問い合わせでは「なし」。 -/
+def constantRows (q : Msg) : Option (List (List (String × Option (Nat × Nat) × (Nat × Nat)))) := do
+  guard (onlyFields ["parent", "query_expr", "is_nested", "is_pivot_input"] q)
+  let s ← armNode "AnyASTQueryExpressionProto" "ast_select_node" (← oneMsg q "query_expr")
+  guard (onlyFields ["parent", "select_list", "from_clause"] s)
+  let t ← armNode "AnyASTTableExpressionProto" "ast_table_path_expression_node" (← oneMsg (← oneMsg s "from_clause") "table_expression")
+  guard (onlyFields ["parent", "unnest_expr", "alias"] t)
+  -- the parser keeps PIVOT, UNPIVOT, TABLESAMPLE and MATCH_RECOGNIZE in the part that all table expressions share
+  guard ((oneMsg t "parent").any (onlyFields ["parent"]))
+  let u ← oneMsg t "unnest_expr"
+  guard (onlyFields ["parent", "expressions"] u)
+  let x ← oneMsg u "expressions"
+  guard (onlyFields ["parent", "expression"] x)
+  let a ← armNode "AnyASTExpressionProto" "ast_array_constructor_node" (← oneMsg x "expression")
+  let type ← elementType a
+  let cells ← (← nodesIn a "elements").mapM rowCells
+  let first ← cells.head?
+  guard (type.isNone || !first.1)
+  guard (cells.all fun c => c.1 == first.1 && c.2.length == first.2.length && (c.2.zip first.2).all fun y =>
+    (y.1.1.isNone || y.1.1 == y.2.1) && (constantKind y.1.2).isSome && constantKind y.1.2 == constantKind y.2.2)
+  let table := aliasIn t "alias"
+  let own ← if first.1 then first.2.mapM (·.1) else table.map fun n => [n]
+  guard (decide (own.map fun n => n.map Char.toLower).Nodup)
+  let columns ← nodesIn (← oneMsg s "select_list") "columns"
+  let star := match columns with
+    | [c] => onlyFields ["parent", "expression"] c && (oneMsg c "expression").any isStar
+    | _ => false
+  let picks ← if star then some own.zipIdx else columns.mapM (pickedColumn own table first.1)
+  guard (picks.all (fun p => quotable p.1) && decide (picks.map fun p => p.1.map Char.toLower).Nodup)
+  cells.mapM fun c => picks.mapM fun p => do
+    let v ← c.2[p.2]?
+    some (p.1, type, ← (spanIn 8 v.2).toOption)
+
+/-- 意味: 文が `IF c THEN BREAK; END IF` だけなら、IF の節、条件、BREAK の節。 -/
+def exitTest (v : Val) : Option (Msg × Msg × Msg) :=
+  match v with
+  | .msg z => do
+    let y ← armNode "AnyASTScriptStatementProto" "ast_if_statement_node" (← armNode "AnyASTStatementProto" "ast_script_statement_node" z)
+    guard ((clausesIn y "elseif_clauses" "elseif_clauses").isEmpty && (clausesIn y "else_list" "statement_list").isEmpty)
+    let w ← (match clausesIn y "then_list" "statement_list" with
+      | [.msg w] => some w
+      | _ => none)
+    let b ← armNode "AnyASTScriptStatementProto" "ast_break_continue_statement_node" (← armNode "AnyASTStatementProto" "ast_script_statement_node" w)
+    let b ← armNode "AnyASTBreakContinueStatementProto" "ast_break_statement_node" b
+    guard ((oneMsg b "parent").any fun p => (p.get? "label").isNone)
+    some (y, ← oneMsg y "condition", b)
+  | _ => none
+
+/-- 意味: 文の並びを、最初の `IF c THEN BREAK; END IF` の前、それ、その後に分けたもの。 -/
+def exitIn : List Val → Option (List Val × (Msg × Msg × Msg) × List Val)
+  | [] => none
+  | v :: vs => match exitTest v with
+    | some x => some ([], x, vs)
+    | none => (exitIn vs).map fun y => (v :: y.1, y.2.1, y.2.2)
+
+/-- 意味: 繰り返しの文 1 つを、`read` で中の文を読んで、`Control.Prog` にする。`away` は、手続きの本体を読んでいること。`arm` は、構文木での種類。`Control.Prog.loop` の回数は、0 としておき、`withRounds` が決める。 -/
+def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String) (z : Msg) : V (Control.Prog Part) :=
+  let all (vs : List Val) : V (Control.Prog Part) := listFlow (fun _ => read) false vs
+  match oneMsg z "parent" with
+  | none => refuse (.inconsistent z.type "a loop without statements")
+  | some p =>
+    if (p.get? "label").isSome then refuse (.value "script" "a loop" "a label" "a loop without a label")
+    else bodyOf p "body" >>= fun body =>
+      match arm, oneMsg z "condition", oneMsg z "until_clause", oneMsg z "variable", oneMsg z "query" with
+      | "ast_while_statement_node", some c, _, _, _ => do
+        let start ← spanOf 16 z
+        let v ← spanIn 8 c
+        .ok (.loop 0 ⟨⟨.test none v, (start.1, v.2), away⟩, false, noPart, noPart⟩ .done (← all body) .done)
+      | "ast_while_statement_node", none, _, _, _ =>
+        (match exitIn body with
+        | none => refuse (.value "script" "LOOP" "no statement IF … THEN BREAK; END IF; of its own" "exactly one, among the statements of the loop itself")
+        | some (before, (y, c, b), after) => do
+          let start ← spanOf 16 y
+          let v ← spanIn 8 c
+          .ok (.loop 0 ⟨⟨.test none v, (start.1, v.2), away⟩, true, ⟨.leave, ← spanOf 16 b, away⟩, noPart⟩ (← all before) (← all after) .done))
+      | "ast_repeat_statement_node", _, some u, _, _ =>
+        (match oneMsg u "condition" with
+        | none => refuse (.inconsistent u.type "no condition")
+        | some c => do
+          let start ← spanOf 16 u
+          let v ← spanIn 8 c
+          .ok (.loop 0 ⟨⟨.test none v, (start.1, v.2), away⟩, true, noPart, noPart⟩ (← all body) .done .done))
+      | "ast_for_in_statement_node", _, _, some x, some q =>
+        (match constantRows q with
+        | none => refuse (.value "script" "FOR" "a query whose rows are not written in the script"
+            "SELECT * or names FROM UNNEST([…]) AS a over constants of one kind (strings, whole numbers, TRUE and FALSE, dates and times), or over STRUCTs of them with names, without anything else")
+        | some rows => do
+          let name ← identifier x
+          let start ← spanOf 16 z
+          let stop ← spanOf 16 q
+          .ok (.each (rows.map fun fields => ⟨.row name fields, (start.1, stop.2), away⟩) ((← all body).append (onePart (.close [name]) (0, 0))) .done))
+      | _, _, _, _, _ => refuse (.inconsistent z.type "a loop of an unknown form")
+
+/-- 意味: 構文木の文 1 つを、分岐とハンドラーと繰り返しのあるスクリプトにする。ほかの扱わない種類の文は `Shape.other` にし、実行される所に
+あれば `Cut.allowed` が断る。`fuel` は入れ子の深さ。`w` は、知っている手続きと、いま本体を読んでいる手続き。`last` は、この文の後に何も実行されないこと。RETURN は、そのときだけ受け付ける。 -/
+def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → V (Control.Prog Part)
+  | 0, _, _, m => refuse (.inconsistent m.type "blocks nested too deeply")
+  | n + 1, w, last, m => armOf "AnyASTStatementProto" m >>= fun (a, x) =>
     if a = "ast_script_statement_node" then armOf "AnyASTScriptStatementProto" x >>= fun (b, y) =>
       if b = "ast_begin_end_block_node" then do
-        let body ← listFlow (statementFlow n) last (← bodyOf y "statement_list_node")
+        let body ← listFlow (statementFlow n w) last (← bodyOf y "statement_list_node")
         match oneMsg y "handler_list" with
         | none => .ok (blockEnd body)
         | some l =>
           match l.get? "exception_handler_list" with
           | some [.msg h] => do
             let vs ← bodyOf h "statement_list"
-            .ok (.guarded (blockEnd body) (← regionOf vs) (← listFlow (statementFlow n) false vs) .done)
+            .ok (.guarded (blockEnd body) (← regionOf vs w.away) (← listFlow (statementFlow n w) false vs) .done)
           | _ => refuse (.inconsistent l.type "not exactly one handler")
       else if b = "ast_if_statement_node" then do
         let first ← clauseOf "then_list" (.msg y)
         let more ← mapV (clauseOf "body") (clausesIn y "elseif_clauses" "elseif_clauses")
-        .ok (← ladder (statementFlow n) last none (clausesIn y "else_list" "statement_list") (first :: more)).1
+        .ok (← ladder (statementFlow n w) last w.away none (clausesIn y "else_list" "statement_list") (first :: more)).1
       else if b = "ast_case_statement_node" then do
         let cs ← mapV (clauseOf "body") (clausesIn y "when_then_clauses" "when_then_clauses")
         match oneMsg y "expression" with
-        | none => .ok (← ladder (statementFlow n) last none (clausesIn y "else_list" "statement_list") cs).1
+        | none => .ok (← ladder (statementFlow n w) last w.away none (clausesIn y "else_list" "statement_list") cs).1
         | some e => do
           let v ← spanIn 8 e
-          .ok (.stmt ⟨.subject v, ((← spanOf 16 y).1, v.2)⟩ (← ladder (statementFlow n) last (some v.1) (clausesIn y "else_list" "statement_list") cs).1)
-      else if b = "ast_raise_statement_node" then do .ok (.raise ⟨.region, ← spanOf 16 y⟩ .done)
+          .ok (.stmt ⟨.subject v, ((← spanOf 16 y).1, v.2), w.away⟩ (← ladder (statementFlow n w) last w.away (some v.1) (clausesIn y "else_list" "statement_list") cs).1)
+      else if b = "ast_raise_statement_node" then do .ok (.raise ⟨.region, ← spanOf 16 y, w.away⟩ .done)
       else if b = "ast_return_statement_node" then
-        if last then do .ok (onePart .leave (← spanOf 16 y))
+        if last then do .ok (onePart .leave (← spanOf 16 y) w.away)
         else refuse (.value "script" "RETURN" "a RETURN with statements behind it that it would skip" "RETURN as the last statement that is run")
       else if b = "ast_variable_declaration_node" then do
         let names ← identifiers (oneMsg y "variable_list")
-        .ok (onePart (.declare names (← spanIf (oneMsg y "type")) (← spanIf (oneMsg y "default_value"))) (← spanOf 16 y))
+        .ok (onePart (.declare names (← spanIf (oneMsg y "type")) (← spanIf (oneMsg y "default_value"))) (← spanOf 16 y) w.away)
       else if b = "ast_single_assignment_node" then
         match oneMsg y "variable", oneMsg y "expression" with
-        | some v, some e => do .ok (onePart (.set (← identifier v) (← spanIn 8 e)) (← spanOf 16 y))
+        | some v, some e => do .ok (onePart (.set (← identifier v) (← spanIn 8 e)) (← spanOf 16 y) w.away)
         | _, _ => refuse (.inconsistent y.type "no variable or no expression")
       else if b = "ast_assignment_from_struct_node" then
         match oneMsg y "struct_expression" with
-        | some e => do .ok (onePart (.fields (← identifiers (oneMsg y "variables")) (← spanIn 8 e)) (← spanOf 16 y))
+        | some e => do .ok (onePart (.fields (← identifiers (oneMsg y "variables")) (← spanIn 8 e)) (← spanOf 16 y) w.away)
         | none => refuse (.inconsistent y.type "no expression")
+      else if b = "ast_loop_statement_node" then armOf "AnyASTLoopStatementProto" y >>= fun (c, z) => loopFlow (statementFlow n w false) w.away c z
+      else if b = "ast_break_continue_statement_node" then
+        refuse (.value "script" "BREAK or CONTINUE" "at this place" "one IF … THEN BREAK; END IF; among the statements of a LOOP itself; for the rest IF around the statements that are not to be run")
       else refuse (.node "AnyASTScriptStatementProto" b)
     else do
       let p ← spanIn 8 x
-      match a, oneMsg x "where" with
-      | "ast_delete_statement_node", some w => .ok (onePart (.remove (← spanIn 8 w)) p)
-      | _, _ => .ok (onePart (if plainStatements.contains a then .statement (a == "ast_ddl_statement_node") else .other a) p)
+      if a = "ast_call_statement_node" then do
+        let name ← pathText (oneMsg x "procedure_name")
+        let args ← mapV argumentOf ((x.get? "arguments").getD [])
+        match w.find? name p.1 with
+        | none =>
+          if w.procedures.any fun q => lastName q.name == lastName name then
+            refuse (.value "script" "CALL" (name ++ ", and the script makes a procedure of this name later or under another path") "the name exactly as in the CREATE OR REPLACE PROCEDURE before the CALL")
+          else .ok (onePart (.outside name args p.1) p w.away)
+        | some q =>
+          if w.stack.contains q.name then refuse (.value "script" "CALL" (name ++ ", from inside itself") "a procedure that does not call itself")
+          else if q.params.length ≠ args.length then refuse (.value "script" "CALL" (name ++ " with " ++ toString args.length ++ " arguments") (toString q.params.length ++ " arguments"))
+          else do
+            let c : ProcCall := ⟨name, q.params, args⟩
+            let body ← listFlow (statementFlow n (w.enter q p.1)) false q.body
+            .ok ((onePart (.call c) p w.away).append ((blockEnd body).append (onePart (.back c) p true)))
+      else if a = "ast_execute_immediate_statement_node" then do .ok (onePart (.execute (← executeOf x p.1)) p w.away)
+      else if a = "ast_begin_statement_node" then .ok (onePart (.transaction true none) p w.away)
+      else if a = "ast_commit_statement_node" then .ok (onePart (.transaction false none) p w.away)
+      else if a = "ast_rollback_statement_node" then .ok (onePart (.transaction false (some [])) p w.away)
+      else if (procedureNode x).isSome then
+        match w.procedures.find? (·.start == p.1) with
+        | some q => .ok (onePart (.defined q.name) p w.away)
+        | none => refuse (.value "script" "CREATE PROCEDURE" "inside a block, a branch or another procedure" "CREATE OR REPLACE PROCEDURE as a statement of the script itself")
+      else match a, oneMsg x "where" with
+      | "ast_delete_statement_node", some e => .ok (onePart (.remove (← spanIn 8 e)) p w.away)
+      | _, _ => .ok (onePart (if plainStatements.contains a then .statement (a == "ast_ddl_statement_node") else .other a) p w.away)
 
 /-- 意味: スクリプトの構文木（`ft_parse_script` の答え）の表すスクリプト。 -/
-def scriptFlow (m : Msg) : V (Control.Flow Part) :=
+def scriptFlow (m : Msg) : V (Control.Prog Part) :=
   match (oneMsg m "parsed_script").bind (oneMsg · "statement_list_node") with
-  | some l => listFlow (statementFlow 64) true ((l.get? "statement_list").getD [])
+  | some l => do
+    let vs := (l.get? "statement_list").getD []
+    let ps ← mapV procedureOf vs
+    listFlow (statementFlow 64 ⟨ps.flatten, none, []⟩) true vs
   | none => refuse (.inconsistent m.type "no script")
 
 /-! ## The pieces to cut -/
@@ -252,24 +643,28 @@ inductive Duty where
   | raise
   | skip
 
-/-- 意味: 切り出すもの 1 つ。`gate` は、`Control.Op` と同じ。`span` が「なし」なら、対応する文字列は無い。 -/
+/-- 意味: 切り出すもの 1 つ。`gate` は、`Control.Op` と同じ。`span` が「なし」なら、対応する文字列は無い。`away` なら、`span` は手続きの本体の中の場所で、
+切り出しの位置は進まない。 -/
 structure Cut where
   gate : Option Nat
   duty : Duty
   span : Option (Nat × Nat)
+  away : Bool
 
-/-- 意味: 並びの文 1 つのために切り出すもの。 -/
+/-- 意味: 並びの文 1 つのために切り出すもの。`region` でない `skip` は、繰り返しの、何もしない部分（BREAK）である。 -/
 def cutsOf : Control.Op Part → V (List Cut)
-  | .run g p => .ok [⟨g, .plain p.shape, some p.span⟩]
-  | .raise g p => .ok [⟨g, .raise, some p.span⟩]
-  | .skip p => .ok [⟨none, .skip, some p.span⟩]
+  | .run g p => .ok [⟨g, .plain p.shape, some p.span, p.away⟩]
+  | .raise g p => .ok [⟨g, .raise, some p.span, p.away⟩]
+  | .skip p => .ok [⟨none, (match p.shape with
+    | .region => .skip
+    | s => .plain s), some p.span, p.away⟩]
   | .ask g p want =>
     match p.shape with
-    | .test x v => .ok [⟨g, .ask x v want, some p.span⟩]
+    | .test x v => .ok [⟨g, .ask x v want, some p.span, p.away⟩]
     | _ => refuse (.inconsistent "script" "a condition that is none")
   | .flag g k p =>
     match p.shape with
-    | .test x v => .ok [⟨g, .flag x v k, some p.span⟩, ⟨g, .otherwise k, none⟩]
+    | .test x v => .ok [⟨g, .flag x v k, some p.span, p.away⟩, ⟨g, .otherwise k, none, p.away⟩]
     | _ => refuse (.inconsistent "script" "a condition that is none")
 
 /-- 意味: 扱わない種類の文と、条件によって実行されたりされなかったりする所では扱えない文を断る。 -/
@@ -281,6 +676,9 @@ def Cut.allowed (c : Cut) : V Unit :=
   | .plain (.statement true), some _ => needsChoice "CREATE, DROP or ALTER"
   | .plain (.statement false), some _ => needsChoice "a statement of another kind"
   | .plain (.fields ..), some _ => needsChoice "SET of several variables"
+  | .plain (.execute _), some _ => needsChoice "EXECUTE IMMEDIATE"
+  | .plain (.outside ..), some _ => needsChoice "CALL of a procedure that the script does not make"
+  | .plain (.transaction ..), some _ => needsChoice "BEGIN TRANSACTION, COMMIT or ROLLBACK"
   | _, _ => .ok ()
 
 /-! ## Cutting the text -/
@@ -317,7 +715,7 @@ def withoutComments : GapMode → List Char → List Char
   | .code, c :: r => c :: withoutComments .code r
 
 /-- 意味: スクリプトの構造を書く語のうち、どの文にも条件にも含まれないもの。 -/
-def structureWords : List String := ["BEGIN", "END", "IF", "THEN", "ELSE", "CASE", "EXCEPTION", "WHEN", "ERROR"]
+def structureWords : List String := ["BEGIN", "END", "IF", "THEN", "ELSE", "CASE", "EXCEPTION", "WHEN", "ERROR", "LOOP", "WHILE", "DO", "REPEAT", "FOR"]
 
 /-- 意味: 文の間に書いてあってよい文字列であること。空白、注釈、`;` と、構造を書く語（`structureWords`）だけから成る。 -/
 def silent (cs : List Char) : Bool :=
@@ -325,24 +723,28 @@ def silent (cs : List Char) : Bool :=
     w == [] || structureWords.contains (String.ofList (w.map Char.toUpper))
 
 /-- 意味: スクリプトの文 1 つの種類。`statement` の `ddl` は、テーブルを作るか消す文かどうか。`declare` の `value` は、DEFAULT があるかどうか。`passed` は、
-何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。 -/
+何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。`noted` は、何もしないが、
+モデルの外で確かめることがある文。 -/
 inductive ItemKind where
   | statement (ddl : Bool)
   | declare (names : List String) (value : Bool)
   | set (name : String)
   | fields (names : List String)
   | passed (unread : Bool)
+  | noted (note : String)
   deriving DecidableEq, Repr
 
 /-- **One statement of a script.**
 
 意味: スクリプトの文か条件 1 つ。`whole` は、書かれたままの文。`sql` は、解析器に渡す文字列。DECLARE と SET では、値を計算する SELECT。条件では、
-変数に値を入れる SELECT か、ASSERT。`guarded` は、`sql` の式の一部を、変数の値によって計算したりしなかったりすること。 -/
+変数に値を入れる SELECT か、ASSERT。`guarded` は、`sql` の式の一部を、変数の値によって計算したりしなかったりすること。`hides` は、`sql` から見えない変数の名前（小文字）。文字列として
+実行する文からは、スクリプトの変数が見えず、手続きの本体からは、呼び出し側の変数が見えない。 -/
 structure Script.Item where
   kind : ItemKind
   whole : String
   sql : String
   guarded : Bool
+  hides : List String
   deriving DecidableEq, Repr
 
 /-- 意味: 文の後に、見えるテーブルか変数が変わりうること。変わらない文が続く間は、同じ `Scope` で、まとめて解析を求めてよい。 -/
@@ -350,7 +752,7 @@ def Script.Item.changesScope (it : Script.Item) : Bool :=
   match it.kind with
   | .statement ddl => ddl
   | .declare .. => true
-  | .set _ | .fields _ | .passed _ => false
+  | .set _ | .fields _ | .passed _ | .noted _ => false
 
 /-- 意味: 変数の名前は、大文字と小文字を区別しない。 -/
 def variableKey (n : String) : String := n.map Char.toLower
@@ -391,9 +793,9 @@ def conditionText (sql : String) (subject : Option Nat) (v : Nat × Nat) : V Str
     | none => "(" ++ e ++ ")"
     | some n => "(" ++ caseName n ++ " = (" ++ e ++ "))"
 
-/-- 意味: Flowtract が作る変数 `name` を加えた、宣言された変数。スクリプトが同じ名前を使っていれば断る。 -/
+/-- 意味: Flowtract が作る変数か FOR の変数 `name` を加えた、宣言された変数。スクリプトが同じ名前を使っていれば断る。 -/
 def Declared.withOwn (known : Declared) (name : String) (type : Option String) : V Declared :=
-  if (known.lookup (variableKey name)).isSome then refuse (.value "script" "DECLARE" ("the variable " ++ name) "another name; Flowtract uses this one for a condition")
+  if (known.lookup (variableKey name)).isSome then refuse (.value "script" "DECLARE" ("the variable " ++ name) "another name; Flowtract uses this one for a condition, or a FOR declares it")
   else .ok ((variableKey name, type) :: known)
 
 /-- 意味: 書かれた文 1 つの種類と、解析器に渡す文字列と、宣言された変数。`gate` は、文を実行するかどうかを決めるフラグ。フラグがあるときに書けない種類の文は、
@@ -406,9 +808,17 @@ def itemOf (sql whole : String) (known : Declared) (gate : Option Nat) (span : N
     | some _ => do
       .ok (.statement false, (← spanText sql (span.1, p.1)) ++ whenOpen gate ("(" ++ (← spanText sql p) ++ ")") "FALSE" ++ (← spanText sql (p.2, span.2)), known)
   | .leave | .close _ => .ok (.passed false, "SELECT 1", known)
+  | .execute _ | .call _ | .back _ | .outside .. | .defined _ | .transaction .. => refuse (.inconsistent "script" "a statement that is written as several ones")
   | .region => .ok (.passed true, "SELECT 1", known)
   | .subject v => do
     .ok (.declare [caseName v.1] true, "SELECT " ++ whenOpen gate ("(" ++ (← spanText sql v) ++ ")") "NULL", ← known.withOwn (caseName v.1) none)
+  | .row name fields => do
+    let vs ← mapV (fun (f : String × Option (Nat × Nat) × (Nat × Nat)) => do
+      let t : Option String ← match f.2.1 with
+        | some t => (spanText sql t).map some
+        | none => .ok none
+      .ok (valueText t (← spanText sql f.2.2) ++ " AS `" ++ f.1 ++ "`")) fields
+    .ok (.declare [name] true, "SELECT " ++ whenOpen gate ("STRUCT(" ++ ", ".intercalate vs ++ ")") "NULL", ← known.withOwn name none)
   | .other arm => refuse (.node "AnyASTStatementProto" arm)
   | .test .. => refuse (.inconsistent "script" "a condition without a use")
   | .declare names type value =>
@@ -456,9 +866,9 @@ def Cut.item (sql whole : String) (known : Declared) (span : Nat × Nat) (c : Cu
         | none => ""
         | some g => openName g ++ " AND ") ++ "NOT " ++ openName k, ← known.withOwn (openName (k + 1)) (some "BOOL"))
 
-/-- 意味: 条件と、`CASE x` の `x` であること。 -/
+/-- 意味: 条件と、`CASE x` の `x` と、FOR の問い合わせであること。 -/
 def Duty.isCondition : Duty → Bool
-  | .ask .. | .flag .. | .plain (.subject _) => true
+  | .ask .. | .flag .. | .plain (.subject _) | .plain (.row ..) => true
   | _ => false
 
 /-- The parser leaves the brackets around an expression out of its place (`googlesql.tm`, `parenthesized_expression_not_a_query`). Those
@@ -480,93 +890,786 @@ def Cut.closes (c : Cut) : Option (List String) :=
   | .plain (.close names) => some names
   | _ => none
 
-/-- 意味: 文字の並び `cs`（`pos` バイト目から後ろ）から、文と条件を順に切り出す。ブロックの終わりでは、何も切り出さず、変数の名前を除く。 -/
-def cutItems (sql : String) : Declared → Nat → List Char → List Cut → V (List Script.Item)
+/-! ## One statement written as several -/
+
+/-- 意味: 契約が宣言した、スクリプトの外の処理の効果 1 つ。`fn` と `inputs` は、契約の関数の名前と入力の列の名前。`widths` は、関数の入力の
+テーブルごとの列の数。定数の引数もモデルも無い表関数の契約でなければ「なし」で、その契約は、効果には使えない。 -/
+structure Served where
+  effect : Core.OutsideEffect
+  fn : String
+  inputs : List String
+  widths : Option (List Nat)
+  deriving DecidableEq, Repr
+
+/-- 意味: 切り出しの途中で覚えておくこと。
+
+* `known` — 宣言された変数。見えないものも含む
+* `texts` — 値がスクリプトに書かれている変数と、その値の推測
+* `frames` — 手続きの本体を読んでいるとき、呼び出しの前の `known` と `texts`。いちばん内側の呼び出しが先頭 -/
+structure Cutting where
+  known : Declared := []
+  texts : Dynamic.Texts := []
+  frames : List (Declared × Dynamic.Texts) := []
+
+/-- 意味: 1 つの文の代わりに書く文 1 つ。`hides` は、`Script.Item` と同じ。 -/
+structure Piece where
+  kind : ItemKind
+  sql : String
+  hides : List String
+
+/-- 意味: 文に見えない変数の名前。手続きの本体では、呼び出し側の変数。Flowtract が作った変数は、条件のために見えたままにする。 -/
+def Cutting.hides (st : Cutting) : List String :=
+  match st.frames with
+  | [] => []
+  | f :: _ => (f.1.map (·.1)).filter (!Dynamic.isOwn ·)
+
+/-- 意味: 変数 `n` が宣言されていて、見えること。 -/
+def Cutting.sees (st : Cutting) (n : String) : Bool := (st.known.lookup (variableKey n)).isSome && !st.hides.contains (variableKey n)
+
+/-- 意味: 変数 `names` の値の推測を忘れること。 -/
+def Cutting.forget (st : Cutting) (names : List String) : Cutting :=
+  { st with texts := st.texts.filter fun x => !(names.map variableKey).contains (Dynamic.owner x.1) }
+
+/-- 意味: 変数 `names` に式 `e` の値が入った後の、値の推測。推測できなければ、忘れる。 -/
+def Cutting.learn (st : Cutting) (names : List String) (e : String) : Cutting :=
+  let st' := st.forget names
+  match guessText st.texts e with
+  | some v => { st' with texts := names.map (fun n => (variableKey n, v)) ++ st'.texts }
+  | none => st'
+
+/-- 意味: ブロックの終わりで、変数 `names` を除くこと。 -/
+def Cutting.close (st : Cutting) (names : List String) : Cutting :=
+  { st.forget names with known := st.known.filter fun k => !names.any fun n => variableKey n == k.1 }
+
+/-- 意味: 書かれた型 `t` の変数で、値の推測を使えること。ほかの型では、変数に入れた値の文字列が、書かれた式の文字列と違いうる（DATE の `'2020-1-1'` は `2020-01-01` になる）。 -/
+def textType : Option String → Bool
+  | none => true
+  | some t => match Dynamic.solid (Dynamic.lex t.toList) with
+    | k :: rest => k.upper == "STRING" || (rest.isEmpty && ["INT64", "INT", "SMALLINT", "INTEGER", "BIGINT", "TINYINT", "BYTEINT"].contains k.upper)
+    | [] => false
+
+/-- 意味: 宣言された変数を `known` にしたもの。値の推測は、`textType` の型の変数のものだけを残す。 -/
+def Cutting.typed (st : Cutting) (known : Declared) : Cutting :=
+  { st with known := known, texts := st.texts.filter fun x => (known.lookup (Dynamic.owner x.1)).any textType }
+
+/-- 意味: 場所 `v` の式の値が、変数 `names` に入った後の、値の推測。条件によって実行されたりされなかったりする代入の後では、分からない。 -/
+def Cutting.value (st : Cutting) (sql : String) (gate : Option Nat) (names : List String) (v : Nat × Nat) : Cutting :=
+  match gate, textAt sql v with
+  | none, some e => st.learn names e
+  | _, _ => st.forget names
+
+/-- 意味: 書かれた文の後の、値の推測。 -/
+def Cutting.after (st : Cutting) (sql : String) (gate : Option Nat) : Shape → Cutting
+  | .declare names _ (some v) => st.value sql gate names v
+  | .set name v => st.value sql gate [name] v
+  | .declare names _ none | .fields names _ => st.forget names
+  | .row name fields =>
+    let st' := st.forget [name]
+    { st' with texts := (fields.filterMap fun f => ((textAt sql f.2.2).bind (guessText [])).map fun v => (variableKey name ++ "." ++ variableKey f.1, v)) ++ st'.texts }
+  | _ => st
+
+/-- A statement of a loop is written once for every round, with the same names of Flowtract.
+
+意味: 前の回に、同じ場所の文のために Flowtract が作った変数を除いたもの。 -/
+def Cutting.again (st : Cutting) (d : Duty) : Cutting :=
+  let begins (p n : String) : Bool := p.toList.isPrefixOf n.toList
+  let old (n : String) : Bool := match d with
+    | .plain (.subject v) => n == caseName v.1
+    | .plain (.execute x) => begins ("flowtract_using_" ++ toString x.start ++ "_") n || begins ("flowtract_arg_" ++ toString x.start ++ "_") n
+    | .plain (.outside _ _ start) => begins ("flowtract_arg_" ++ toString start ++ "_") n
+    | _ => false
+  { st with known := st.known.filter fun k => !old k.1 }
+
+/-- 意味: 文の無い所に置く、何もしない文。 -/
+def idle : Piece := ⟨.passed false, "SELECT 1", []⟩
+
+/-- A name between back quotes, or a refusal of a name that would end them. -/
+def quotedName (n : String) : V String :=
+  if n.toList.any fun c => c == '`' || c == '\\' || c == '\n' then refuse (.value "script" "a name" n "a name without ` and \\") else .ok ("`" ++ n ++ "`")
+
+/-- 意味: 代入先の変数 `n` に、`EXECUTE IMMEDIATE … INTO`、`CALL` の結果を入れられること。`what` は文の種類。 -/
+def Cutting.target (st : Cutting) (what n : String) : V Unit :=
+  if !st.sees n then refuse (.value "script" what ("a result for " ++ n) "a variable that the script declares")
+  else if ((st.known.lookup (variableKey n)).bind id).any limitedType then
+    refuse (.value "script" what ("a result for the variable " ++ n ++ ", whose type has a length or a precision") "a variable without such a limit; SET it afterwards")
+  else .ok ()
+
+/-- 意味: 代入先が、重ならないこと。 -/
+def distinctTargets (what : String) (names : List String) : V Unit :=
+  if (names.map variableKey).Nodup then .ok () else refuse (.value "script" what "one variable for two results" "a variable for each result")
+
+/-- 意味: 式 `es` の値を持つ、Flowtract の変数を宣言する文と、その後に宣言されている変数。`base` は変数の名前の始まり、`hides` は、式に見えない変数。 -/
+def holders (hides : List String) (base : String) : Nat → Declared → List String → V (List Piece × Declared)
+  | _, known, [] => .ok ([], known)
+  | i, known, e :: es => do
+    let name := base ++ toString i
+    let known ← known.withOwn name none
+    let r ← holders hides base (i + 1) known es
+    .ok (⟨.declare [name] true, "SELECT (" ++ e ++ ")", hides⟩ :: r.1, r.2)
+
+/-! ### EXECUTE IMMEDIATE -/
+
+/-- 意味: `EXECUTE IMMEDIATE` で実行する文字列について、外で確かめること。 -/
+def textNote (t : String) : String :=
+  "EXECUTE IMMEDIATE runs a text that Flowtract computed from the script: " ++ t ++
+    " BigQuery looks at this text only when it runs it, so compiling the script does not show that it is valid. Confirm outside that it is."
+
+/-- 意味: 問い合わせ `q` のただ 1 つの行を、変数 `names` に入れる文。行が無ければ NULL、2 行以上ならエラー。変数が 2 つ以上なら、問い合わせを 1 回だけ実行するために、
+一時テーブルに入れてから読む。列の型は、変数の型。 -/
+def intoPieces (st : Cutting) (hides : List String) (start : Nat) (q : String) (names : List String) : V (List Piece) := do
+  let _ ← mapV (st.target "EXECUTE IMMEDIATE") names
+  distinctTargets "EXECUTE IMMEDIATE" names
+  match names with
+  | [n] => .ok [⟨.set n, "SELECT (\n" ++ q ++ "\n)", hides⟩]
+  | _ => do
+    let types ← mapV (fun n => match (st.known.lookup (variableKey n)).bind id with
+      | some t => if ((Dynamic.lex t.toList).any (·.upper == "ARRAY")) then refuse (.value "script" "EXECUTE IMMEDIATE" ("INTO with the array " ++ n ++ " and other variables") "INTO this variable alone") else .ok t
+      | none => refuse (.value "script" "EXECUTE IMMEDIATE" ("INTO with several variables, one of them " ++ n ++ ", which was declared without a type") "DECLARE with a type")) names
+    let table := "`flowtract_into_" ++ toString start ++ "`"
+    let columns := types.zipIdx.map fun (t, i) => "c" ++ toString (i + 1) ++ " " ++ t
+    .ok (⟨.statement true, "CREATE OR REPLACE TEMP TABLE " ++ table ++ " (" ++ ", ".intercalate columns ++ ") AS (\n" ++ q ++ "\n)", hides⟩ ::
+      names.zipIdx.map fun (n, i) => ⟨.set n, "SELECT (SELECT c" ++ toString (i + 1) ++ " FROM " ++ table ++ ")", hides⟩)
+
+/-- **EXECUTE IMMEDIATE with a text that was computed.** The first statement asserts that the text is `t`, so no established verification rests on how `t` was found.
+
+意味: 実行する文字列の推測が `t` であるときの、`EXECUTE IMMEDIATE` の代わりの文。`e` は、文字列の式。 -/
+def textPieces (sql : String) (st : Cutting) (x : Execute) (e t : String) : V (Piece × List Piece × Cutting) := do
+  let ts := Dynamic.withoutEnd (Dynamic.lex t.toList)
+  match Dynamic.problem? ts with
+  | some why => refuse (.value "script" "EXECUTE IMMEDIATE" why "a text with one statement")
+  | none => do
+    let values ← mapV (fun u => spanText sql u.1) x.values
+    let base := "flowtract_using_" ++ toString x.start ++ "_"
+    let h ← holders st.hides base 0 st.known values
+    match Dynamic.fill (x.values.zipIdx.map fun (u, i) => (u.2.map variableKey, base ++ toString i)) .plain 0 ts with
+    | none => refuse (.value "script" "EXECUTE IMMEDIATE" "parameters of the text and values of USING that do not fit" "one value for every ?, or a name for every @name")
+    | some q => do
+      let q := String.ofList q
+      -- the text sees none of the variables that were there before its values
+      let hides := st.known.map (·.1)
+      let body ← if x.into.isEmpty then .ok [(⟨.statement true, q, hides⟩ : Piece)]
+        else if !Dynamic.balanced 0 ts || Dynamic.givesValue (Dynamic.solid ts) then
+          refuse (.value "script" "EXECUTE IMMEDIATE" "INTO with a text that is no query of columns" "a query without AS STRUCT and AS VALUE")
+        else intoPieces st hides x.start q x.into
+      .ok (⟨.statement false, "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t, st.hides⟩, h.1 ++ body ++ [⟨.noted (textNote t), "SELECT 1", []⟩],
+        { st.forget x.into with known := h.2 })
+
+/-! ### Processing that is known by a contract -/
+
+/-- 意味: 宣言された効果について、外で確かめること。`tables` と `variables` は、書かれるテーブルと値を受け取る変数。それぞれに、契約の関数の名前を付ける。 -/
+def effectNote (what : String) (tables variables : List String) : String :=
+  "The outside processing " ++ what ++ " has only the effects that the contracts of the project declare for it, each under the name of a function of the project: it writes the tables [" ++ ", ".intercalate tables ++
+    "] and gives the variables [" ++ ", ".intercalate variables ++
+    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls and no other variable of the script, and a table it writes has the declared columns in the declared order afterwards, without NOT NULL, lengths or default values."
+
+/-- 意味: 幅の並び `ws` のとおりに、名前の並びをテーブルごとに切ったもの。 -/
+def cutNames : List Nat → List String → List (List String)
+  | [], _ => []
+  | w :: ws, ns => ns.take w :: cutNames ws (ns.drop w)
+
+/-- 意味: 効果 `s` の契約の関数の呼び出し。`args` は、引数の値を持つ変数。入力の並びは、`Core.OutsideEffect` が述べるとおり。 -/
+def Served.call (s : Served) (what : String) (args : List String) : V String := do
+  let misfit {α : Type} : V α := refuse (.value "script" what ("the input of the contract of " ++ s.fn)
+    "the tables it reads, in the order of `reads`, and then one table with one column for each argument; or one table with the columns of the only table it reads and then the arguments")
+  let select (columns : List String) (values : List (String × String)) (source : Option String) : V String := do
+    if columns.isEmpty && values.isEmpty then misfit else
+      let cs ← mapV quotedName columns
+      let vs ← mapV (fun (x : String × String) => (quotedName x.2).map ("`" ++ x.1 ++ "` AS " ++ ·)) values
+      let t ← match source with
+        | none => .ok ""
+        | some t => (quotedName t).map (" FROM " ++ ·)
+      .ok ("(SELECT " ++ ", ".intercalate (cs ++ vs) ++ t ++ ")")
+  match s.widths with
+  | none => refuse (.value "script" what ("the contract of " ++ s.fn) "a contract of the form table or tables, without a model and without constant arguments")
+  | some ws => do
+    if ws.sum ≠ s.inputs.length then misfit
+    let parts ← match ws, s.effect.reads with
+      | [_], [] => if s.inputs.length ≠ args.length then misfit else (select [] (args.zip s.inputs) none).map ([·])
+      | [_], [t] =>
+        if s.inputs.length < args.length then misfit
+        else (select (s.inputs.take (s.inputs.length - args.length)) (args.zip (s.inputs.drop (s.inputs.length - args.length))) (some t)).map ([·])
+      | ws, ts => do
+        let cut := cutNames ws s.inputs
+        let last := cut.drop ts.length
+        if ws.length ≠ ts.length + (if args.isEmpty then 0 else 1) || (last.head?.any fun l => l.length ≠ args.length) then misfit
+        let tables ← mapV (fun (x : List String × String) => select x.1 [] (some x.2)) (cut.zip ts)
+        let row ← mapV (fun l => select [] (args.zip l) none) last
+        .ok (tables ++ row)
+    .ok ((← quotedName s.fn) ++ "(" ++ ", ".intercalate parts ++ ")")
+
+/-- 意味: テーブルに書く効果の文。順に実行する。前の効果が書いたテーブルを読む効果は断る。どの効果も、処理の前の内容から決まるためである。 -/
+def writtenPieces (what : String) (args hides : List String) : (written : List String) → List (String × Served) → V (List Piece)
+  | _, [] => .ok []
+  | written, (t, s) :: rest => do
+    if written.contains t then refuse (.value "script" what ("two contracts for the content of " ++ t) "one contract for each table")
+    if s.effect.reads.any written.contains then
+      refuse (.value "script" what ("a contract that reads a table that another contract of the same processing writes: " ++ s.fn) "effects that depend on the tables before the processing; list the one that reads first")
+    let q ← s.call what args
+    let name ← quotedName t
+    let r ← writtenPieces what args hides (t :: written) rest
+    .ok (⟨.statement true, "CREATE OR REPLACE TABLE " ++ name ++ " AS SELECT * FROM " ++ q, hides⟩ :: r)
+
+/-- **Processing that Flowtract does not know**: refused, or replaced by what the contracts of the project say of it.
+
+意味: 本体の分からない処理 `what`（契約での名前は `statement`）の代わりの文。`args` は、引数の式。`variable?` は、`i` 番目の結果が入る変数。
+`all` は、結果の入る変数の全部が分かっているとき、その並び（`INTO`）。効果を宣言した契約が無ければ断る。 -/
+def effectPieces (served : List Served) (st : Cutting) (what statement : String) (args : List String) (variable? : Nat → Option String)
+    (all : Option (List String)) (start : Nat) : V (Piece × List Piece × Cutting) :=
+  match served.filter (·.effect.statement == statement) with
+  | [] =>
+    refuse (.value "script" "effects of outside processing" (what ++ " " ++ statement)
+      "a text or a procedure that the script itself determines, or contracts whose effect names exactly this statement and that together declare everything it does")
+  | m :: ms => do
+    let mine := m :: ms
+    let base := "flowtract_arg_" ++ toString start ++ "_"
+    let h ← holders st.hides base 0 st.known args
+    let names := (List.range args.length).map fun i => base ++ toString i
+    let hides := st.known.map (·.1)
+    let results ← mapV (fun (x : Nat × Served) => match variable? x.1 with
+        | some v => .ok (v, x.2)
+        | none => refuse (.value "script" what ("a result at place " ++ toString x.1) "the place of a variable, counted from 0"))
+      (mine.filterMap fun s => match s.effect.gives with | .result i => some (i, s) | _ => none)
+    let _ ← mapV (fun r => st.target what r.1) results
+    distinctTargets what (results.map (·.1))
+    if (all.getD []).any fun v => !(results.map fun r => variableKey r.1).contains (variableKey v) then
+      refuse (.value "script" what "a variable of INTO without a contract" "a contract for the result at the place of each variable")
+    let sets ← mapV (fun r => (r.2.call what names).map fun q => (⟨.set r.1, "SELECT (SELECT * FROM " ++ q ++ ")", hides⟩ : Piece)) results
+    let tables := mine.filterMap fun s => match s.effect.gives with | .table t => some (t, s) | _ => none
+    let quiet ← mapV (fun s => (s.call what names).map fun q => (⟨.statement false, "ASSERT EXISTS (SELECT * FROM " ++ q ++ ") IS NOT NULL", hides⟩ : Piece))
+      (mine.filter (·.effect.gives == .nothing))
+    let writes ← writtenPieces what names hides [] tables
+    .ok (idle, h.1 ++ quiet ++ sets ++ writes ++ [⟨.noted (effectNote statement (tables.map fun r => r.1 ++ " (" ++ r.2.fn ++ ")") (results.map fun r => r.1 ++ " (" ++ r.2.fn ++ ")")), "SELECT 1", []⟩],
+      { st.forget (results.map (·.1)) with known := h.2 })
+
+/-! ### CALL of a procedure of the script -/
+
+/-- 意味: 引数の式が、変数の名前だけから成るなら、その名前。 -/
+def variableOf (e : String) : Option String :=
+  match Dynamic.solid (Dynamic.lex e.toList) with
+  | [t] => t.variable?
+  | _ => none
+
+/-- 意味: 手続きの引数を、変数として宣言する文。`known` は、それまでに宣言されている変数。IN と INOUT には引数の値、OUT には NULL を入れる。書かれた型に変換する。 -/
+def paramPieces (sql : String) (hides : List String) (gate : Option Nat) : Declared → List (ProcParam × String) → V (List Piece × Declared)
+  | known, [] => .ok ([], known)
+  | known, (p, e) :: rest => do
+    let key := variableKey p.name
+    if (known.lookup key).isSome then
+      refuse (.value "script" "CALL" ("a procedure whose parameter " ++ p.name ++ " has the name of a variable of the script or of an earlier parameter") "another name")
+    let t ← spanText sql p.type
+    let value := if p.mode = .out then "CAST(NULL AS " ++ t ++ ")" else whenOpen gate (valueText (some t) e) "NULL"
+    let r ← paramPieces sql hides gate ((key, some t) :: known) rest
+    .ok (⟨.declare [p.name] true, "SELECT " ++ value, hides⟩ :: r.1, r.2)
+
+/-- 意味: 手続きの引数と、その式の文字列。 -/
+def ProcCall.pairs (c : ProcCall) (sql : String) : V (List (ProcParam × String)) :=
+  mapV (fun (x : ProcParam × (Nat × Nat)) => (spanText sql x.2).map (x.1, ·)) (c.params.zip c.args)
+
+/-- 意味: OUT と INOUT の引数と、値を受け取る変数。 -/
+def outsOf (ps : List (ProcParam × String)) : V (List (ProcParam × String)) :=
+  mapV (fun (x : ProcParam × String) => match variableOf x.2 with
+    | some v => .ok (x.1, v)
+    | none => refuse (.value "script" "CALL" ("the argument for " ++ x.1.name) "a variable, because the parameter is OUT or INOUT")) (ps.filter (·.1.mode != .given))
+
+/-- 意味: 手続きの呼び出しの始まり。引数を宣言し、呼び出し側の変数を見えなくする。 -/
+def callPieces (sql : String) (st : Cutting) (gate : Option Nat) (c : ProcCall) : V (Piece × List Piece × Cutting) := do
+  let ps ← c.pairs sql
+  let outs ← outsOf ps
+  let _ ← mapV (fun o => st.target "CALL" o.2) outs
+  distinctTargets "CALL" (outs.map (·.2))
+  let r ← paramPieces sql st.hides gate st.known ps
+  let texts := ps.filterMap fun x => if x.1.mode = .out then none else (guessText st.texts x.2).map (variableKey x.1.name, ·)
+  .ok (idle, r.1, (⟨r.2, texts, (st.known, st.texts) :: st.frames⟩ : Cutting).typed r.2)
+
+/-- 意味: 手続きの呼び出しの終わり。OUT と INOUT の引数の値を、呼び出し側の変数に入れ、手続きの変数を終わらせる。 -/
+def backPieces (sql : String) (st : Cutting) (gate : Option Nat) (c : ProcCall) : V (Piece × List Piece × Cutting) :=
+  match st.frames with
+  | [] => refuse (.inconsistent "script" "the end of a CALL without its start")
+  | (known, texts) :: frames => do
+    let outs ← outsOf (← c.pairs sql)
+    let before : Cutting := ⟨known, texts, frames⟩
+    .ok (idle, outs.map fun o => ⟨.set o.2, "SELECT " ++ whenOpen gate ("`" ++ variableKey o.1.name ++ "`") ("`" ++ variableKey o.2 ++ "`"), before.hides⟩,
+      before.forget (outs.map (·.2)))
+
+/-! ### All of them -/
+
+/-- 意味: 手続きを作る文について、外で確かめること。 -/
+def procedureNote (name : String) : String :=
+  "The script creates or replaces the procedure " ++ name ++ ", which stays after the run. The calls in this script were read with the body written here. Confirm outside that no other processing changes the procedure during the run."
+
+/-- 意味: トランザクションについて、外で確かめること。 -/
+def transactionNote : String :=
+  "A part of the script runs in a transaction. The formal model runs its statements in order, like others. A run in which the transaction is aborted (for example by a conflict with other processing) fails and is outside the model."
+
+/-- **ROLLBACK.** The rows that a table had when the transaction began are kept in a temporary table and put back.
+
+意味: `ROLLBACK` で終わるトランザクションが書くテーブル `t` 1 つのために、始まり（`begins`）では内容を一時テーブルに控える文、終わりではそれを戻す文。`i` は、テーブルの番号。 -/
+def undoPieces (begins : Bool) (x : String × Nat) : V (List Piece) := do
+  let t ← quotedName x.1
+  let kept := "`flowtract_saved_" ++ toString x.2 ++ "`"
+  .ok (if begins then [⟨.statement true, "CREATE OR REPLACE TEMP TABLE " ++ kept ++ " AS SELECT * FROM " ++ t, []⟩]
+    else [⟨.statement false, "DELETE FROM " ++ t ++ " WHERE TRUE", []⟩, ⟨.statement false, "INSERT INTO " ++ t ++ " SELECT * FROM " ++ kept, []⟩])
+
+/-- 意味: 書かれたままの文 `whole` が、関数を作る文であること。 -/
+def Shape.makesFunction : Shape → (whole : String) → Bool
+  | .statement true, t => Dynamic.makesRoutine (Dynamic.solid (Dynamic.lex t.toList))
+  | _, _ => false
+
+/-- 意味: 切り出すもの 1 つから作る文。最初の文と、残りの文と、その後に覚えておくこと。`whole` は、書かれたままの文。 -/
+def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (span : Nat × Nat) (c : Cut) : V (Piece × List Piece × Cutting) :=
+  c.allowed >>= fun _ =>
+    match c.duty with
+    | .plain (.execute x) => do
+      let e ← spanText sql x.text
+      match guessText st.texts e with
+      | some t => textPieces sql st x e t
+      | none => do
+        let es ← mapV (fun u => spanText sql u.1) x.values
+        let y ← effectPieces served st "EXECUTE IMMEDIATE" whole es (x.into[·]?) (some x.into) x.start
+        -- the text itself is computed in every run: this can fail, and a NULL is no statement
+        .ok (⟨.statement false, "ASSERT (" ++ e ++ ") IS NOT NULL", st.hides⟩, y.2)
+    | .plain (.outside name args start) => do
+      let es ← mapV (spanText sql) args
+      effectPieces served st "CALL" name es (fun i => (es[i]?).bind variableOf) none start
+    | .plain (.call p) => callPieces sql st c.gate p
+    | .plain (.back p) => backPieces sql st c.gate p
+    | .plain (.defined name) => .ok (⟨.noted (procedureNote name), "SELECT 1", []⟩, [], st)
+    | .plain (.transaction begins undone) => do
+      let ps ← mapV (undoPieces begins) (undone.getD []).zipIdx
+      .ok (⟨.noted transactionNote, "SELECT 1", []⟩, ps.flatten, st)
+    | .plain s => do
+      if c.away && s.makesFunction whole then
+        refuse (.value "script" "CREATE FUNCTION" "in a procedure" "a function made by the script itself; a temporary function made in a procedure ends with the procedure")
+      let y ← c.item sql whole st.known span
+      .ok (⟨y.1, y.2.1, st.hides⟩, [], (st.after sql c.gate s).typed y.2.2)
+    | _ => do
+      let y ← c.item sql whole st.known span
+      .ok (⟨y.1, y.2.1, st.hides⟩, [], { st with known := y.2.2 })
+
+/-- 意味: 作った文を、スクリプトの文にしたもの。書かれたままの文 `whole` は、最初の文が持つ。 -/
+def Cut.items (c : Cut) (whole : String) (p : Piece) (ps : List Piece) : List Script.Item :=
+  ⟨p.kind, whole, p.sql, c.gate.isSome, p.hides⟩ :: ps.map fun q => ⟨q.kind, "", q.sql, c.gate.isSome, q.hides⟩
+
+/-- 意味: トランザクションの始まり（真）か終わり（偽）なら、そのどちらか。 -/
+def Cut.begins? (c : Cut) : Option Bool :=
+  match c.duty with
+  | .plain (.transaction b _) => some b
+  | _ => none
+
+/-- 意味: トランザクションの中で実行できない文なら、その種類。テーブルを作る文と消す文では、一時テーブルだけを受け入れる。 -/
+def Cut.outsideOnly? (sql : String) (c : Cut) : Option String :=
+  match c.duty with
+  | .plain (.statement ddl) =>
+    let ts := ((c.span.bind (textAt sql)).map fun t => Dynamic.solid (Dynamic.lex t.toList)).getD []
+    if ddl then (if Dynamic.makesTemporary ts || Dynamic.dropsTemporary ts then none else some "CREATE, DROP or ALTER of a table that stays")
+    else if ["GRANT", "REVOKE"].contains ((ts.head?.map (·.upper)).getD "") then some "GRANT or REVOKE"
+    else none
+  | .plain (.execute _) => some "EXECUTE IMMEDIATE"
+  | .plain (.outside ..) => some "CALL of a procedure that the script does not make"
+  | .plain (.defined _) => some "CREATE PROCEDURE"
+  | _ => none
+
+/-- 意味: トランザクションの中で実行できる文だけがあり、どのトランザクションも閉じていることを確かめる。`inside` は、始まっていること。 -/
+def transactions (sql : String) : (inside : Bool) → List Cut → V Unit
+  | inside, [] =>
+    if inside then refuse (.value "script" "BEGIN TRANSACTION" "no COMMIT behind it" "COMMIT TRANSACTION or ROLLBACK TRANSACTION; what is not committed is rolled back") else .ok ()
+  | inside, c :: cs =>
+    match c.begins? with
+    | some b =>
+      if c.away then refuse (.value "script" "BEGIN TRANSACTION" "in a procedure" "a transaction in the script itself")
+      else if b = inside then refuse (.value "script" "BEGIN TRANSACTION" "a transaction in another one, or COMMIT without one" "BEGIN TRANSACTION and COMMIT TRANSACTION in turn")
+      else transactions sql b cs
+    | none =>
+      if inside && (c.outsideOnly? sql).isSome then
+        refuse (.value "script" "BEGIN TRANSACTION" ((c.outsideOnly? sql).getD "" ++ " between it and COMMIT") "queries, statements that change rows, variables, and CREATE and DROP of temporary tables")
+      else transactions sql inside cs
+
+/-- 意味: スクリプトのどこにも、Flowtract が作る名前（`Dynamic.isOwn`）が書かれていないことを確かめる。テーブルの名前では、その名前の一時テーブルと取り違えないためのもの。 -/
+def ownNames (sql : String) : V Unit :=
+  if (Dynamic.lex sql.toList).any fun t => t.variable?.any Dynamic.isOwn then
+    refuse (.value "script" "a name" "a name that begins with flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_ or flowtract_saved_"
+      "another name; Flowtract uses these names for conditions and for values it hands on")
+  else .ok ()
+
+/-! ## How many rounds a loop takes
+
+A guess, made from the text. If it is wrong, the script that is written with it fails (`Control.unroll_ok`), and normal execution cannot be proved. Nothing is proved about the
+guess itself: a counterexample, and a postcondition that is proved while normal execution is not, rest on it. -/
+
+/-- 意味: 値の分かっている変数。 -/
+abbrev Numbers := List (String × Int)
+
+/-- 意味: 変数 `ns` の値を、分からないものにする。 -/
+def Numbers.forget (e : Numbers) (ns : List String) : Numbers := e.filter fun x => !ns.any fun n => variableKey n == x.1
+
+/-- 意味: 文字の並びを、名前と数はまとめて、記号は 1 文字ずつ、分けたもの。空白は除く。`w` は、読みかけの語（逆順）。 -/
+def wordsIn : (w : List Char) → List Char → List String
+  | w, [] => if w.isEmpty then [] else [String.ofList w.reverse]
+  | w, c :: cs =>
+    if c.isAlphanum || c == '_' then wordsIn (c :: w) cs
+    else (if w.isEmpty then [] else [String.ofList w.reverse]) ++ ((if c.isWhitespace then [] else [c.toString]) ++ wordsIn [] cs)
+
+def Numbers.word (e : Numbers) (w : String) : Option Int :=
+  match w.toNat? with
+  | some n => some n
+  | none => e.lookup (variableKey w)
+
+/-- 意味: 語の並びの表す整数。1 つの数か変数、その符号を変えたもの、2 つの和か差だけを読む。 -/
+def Numbers.amount (e : Numbers) : List String → Option Int
+  | [a] => e.word a
+  | ["-", a] => (e.word a).map fun x => -x
+  | [a, "+", b] => (e.word a).bind fun x => (e.word b).map fun y => x + y
+  | [a, "-", b] => (e.word a).bind fun x => (e.word b).map fun y => x - y
+  | _ => none
+
+/-- 意味: 語の並びの表す比較の結果。2 つの整数の比較だけを読む。 -/
+def Numbers.truth (e : Numbers) (ws : List String) : Option Bool :=
+  let plain (w : String) : Bool := !(["<", ">", "=", "!"].contains w)
+  let compare (f : Int → Int → Bool) (b : List String) : Option Bool := (e.amount (ws.takeWhile plain)).bind fun x => (e.amount b).map fun y => f x y
+  match ws.dropWhile plain with
+  | "<" :: "=" :: b => compare (fun x y => decide (x ≤ y)) b
+  | ">" :: "=" :: b => compare (fun x y => decide (y ≤ x)) b
+  | "<" :: ">" :: b => compare (fun x y => x != y) b
+  | "!" :: "=" :: b => compare (fun x y => x != y) b
+  | "<" :: b => compare (fun x y => decide (x < y)) b
+  | ">" :: b => compare (fun x y => decide (y < x)) b
+  | "=" :: b => compare (fun x y => x == y) b
+  | _ => none
+
+/-- 意味: スクリプト `sql` の場所 `p` にある語の並び。 -/
+def wordsAt (sql : String) (p : Nat × Nat) : List String := ((textAt sql p).map fun t => wordsIn [] t.toList).getD []
+
+/-- 意味: 引数に書かれた変数の名前。`args` は、引数の式の場所。 -/
+def argumentVariables (sql : String) (args : List (Nat × Nat)) : List String := args.filterMap fun a => (textAt sql a).bind variableOf
+
+/-- 意味: 文が値を変えうる変数。スクリプトの作っていない手続きの引数の変数は、すべて数える。 -/
+def Shape.assigns (sql : String) : Shape → List String
+  | .declare names .. => names
+  | .set name _ => [name]
+  | .fields names _ => names
+  | .row name _ => [name]
+  | .close names => names
+  | .execute x => x.into
+  | .call c => c.params.map (·.name)
+  | .back c => argumentVariables sql c.args
+  | .outside _ args _ => argumentVariables sql args
+  | _ => []
+
+/-- 意味: 文の並びが値を変えうる変数。 -/
+def assignedBy (sql : String) : Control.Prog Part → List String
+  | .done => []
+  | .stmt p r => p.shape.assigns sql ++ assignedBy sql r
+  | .raise _ r => assignedBy sql r
+  | .ifs _ _ _ y n r => assignedBy sql y ++ (assignedBy sql n ++ assignedBy sql r)
+  | .guarded b _ h r => assignedBy sql b ++ (assignedBy sql h ++ assignedBy sql r)
+  | .each _ b r => assignedBy sql b ++ assignedBy sql r
+  | .loop _ _ a b r => assignedBy sql a ++ (assignedBy sql b ++ assignedBy sql r)
+
+/-- 意味: 文 1 つの後の、変数の値。 -/
+def Numbers.after (sql : String) (e : Numbers) (s : Shape) : Numbers :=
+  let rest := e.forget (s.assigns sql)
+  match s with
+  | .declare names _ (some v) => ((e.amount (wordsAt sql v)).map fun x => (names.map fun n => (variableKey n, x)) ++ rest).getD rest
+  | .set name v => ((e.amount (wordsAt sql v)).map fun x => (variableKey name, x) :: rest).getD rest
+  | _ => rest
+
+/-- 意味: 条件の値。`CASE x` の条件と、整数の比較でない条件では「なし」。 -/
+def Numbers.holds (sql : String) (e : Numbers) (s : Shape) : Option Bool :=
+  match s with
+  | .test none v => e.truth (wordsAt sql v)
+  | _ => none
+
+/-- 意味: 文の並びの後の、変数の値。中の繰り返しが変えうる変数の値は、分からないものにする。 -/
+def numbersAfter (sql : String) : Control.Prog Part → Numbers → Numbers
+  | .done, e => e
+  | .stmt p r, e => numbersAfter sql r (e.after sql p.shape)
+  | .raise _ _, e => e
+  | .ifs c _ _ y n r, e => numbersAfter sql r (match e.holds sql c.shape with
+    | some true => numbersAfter sql y e
+    | some false => numbersAfter sql n e
+    | none => e.forget (assignedBy sql y ++ assignedBy sql n))
+  | .guarded b _ h r, e => numbersAfter sql r (e.forget (assignedBy sql b ++ assignedBy sql h))
+  | .each _ b r, e => numbersAfter sql r (e.forget (assignedBy sql b))
+  | .loop _ _ a b r, e => numbersAfter sql r (e.forget (assignedBy sql a ++ assignedBy sql b))
+
+/-- 意味: 繰り返しを並べて書いたときの、文と条件の数の上限。1 つの繰り返しの回数の上限でもある。 -/
+def writtenLimit : Nat := 500
+
+/-- 意味: 繰り返しが、抜けずに終える回数と、抜けるときの変数の値。`fuel` 回のうちに抜けないか、条件の値が分からなければ「なし」。 -/
+def roundsOf (sql : String) (d : Control.Loop Part) (a b : Control.Prog Part) : (fuel : Nat) → (k : Nat) → Numbers → Option (Nat × Numbers)
+  | 0, _, _ => none
+  | n + 1, k, e =>
+    let e := numbersAfter sql a e
+    match e.holds sql d.c.shape with
+    | none => none
+    | some t => if t == d.want then some (k, e) else roundsOf sql d a b n (k + 1) (numbersAfter sql b e)
+
+/-- 意味: 繰り返しのそれぞれに、文字列から数えた回数を書き入れたもの。`e` は、始まりの変数の値。数えられない繰り返しと、後ろの文が 1 度も実行されない繰り返しは断る。 -/
+def withRounds (sql : String) : Control.Prog Part → Numbers → V (Control.Prog Part)
+  | .done, _ => .ok .done
+  | .stmt p r, e => (withRounds sql r (e.after sql p.shape)).map fun r => (.stmt p r : Control.Prog Part)
+  | .raise p r, e => (withRounds sql r e).map fun r => (.raise p r : Control.Prog Part)
+  | .ifs c y n yes no r, e => do
+    let u ← withRounds sql yes e
+    let v ← withRounds sql no e
+    let w ← withRounds sql r (numbersAfter sql (.ifs c y n yes no .done) e)
+    .ok (.ifs c y n u v w)
+  | .guarded b h hd r, e => do
+    let inner := e.forget (assignedBy sql b ++ assignedBy sql hd)
+    let u ← withRounds sql b e
+    let v ← withRounds sql hd inner
+    let w ← withRounds sql r inner
+    .ok (.guarded u h v w)
+  | .each rows b r, e => do
+    let inner := e.forget (assignedBy sql b)
+    let u ← withRounds sql b inner
+    let w ← withRounds sql r inner
+    .ok (.each rows u w)
+  | .loop _ d a b r, e => do
+    let inner := e.forget (assignedBy sql a ++ assignedBy sql b)
+    let u ← withRounds sql a inner
+    let v ← withRounds sql b (numbersAfter sql a inner)
+    match roundsOf sql d a b writtenLimit 0 e with
+    | none => refuse (.value "script" "a loop" "a number of rounds that cannot be computed from the script, or is too large"
+        ("a condition that compares whole numbers and variables which DECLARE and SET give whole numbers, and at most " ++ toString writtenLimit ++ " rounds"))
+    | some (k, e') =>
+      if k == 0 && !(b matches .done) then refuse (.value "script" "a loop" "statements that are never run" "a loop without them")
+      else do
+        let w ← withRounds sql r e'
+        .ok (.loop k d u v w)
+
+/-- 意味: 繰り返しを並べて書けることを確かめる。 -/
+def roundsFit (p : Control.Prog Part) : V Unit :=
+  if p.repeats && decide (writtenLimit < p.size) then
+    refuse (.value "script" "a loop" (toString p.size ++ " statements and conditions, counted for every round") ("at most " ++ toString writtenLimit))
+  else if p.closed then .ok ()
+  else refuse (.value "script" "EXCEPTION WHEN ERROR" "a loop with a condition, in a block whose handler can end without an error, or in this handler" "a handler that ends with RAISE")
+
+/-- 意味: トランザクションの中の文 `c` が書くテーブル。テーブルを作るか消す文と、変数の値を変える文は、`ROLLBACK` の後の状態が分からないので、断る。 -/
+def Cut.written (sql : String) (c : Cut) : V (List String) :=
+  let ts := ((c.span.bind (textAt sql)).map fun t => Dynamic.solid (Dynamic.lex t.toList)).getD []
+  let named : V (List String) := match Dynamic.writes ts with
+    | some ns => .ok ns
+    | none => refuse (.value "script" "ROLLBACK" "a statement before it whose table cannot be read from the text" "statements that name their table by a path")
+  match c.duty with
+  | .plain (.statement true) => refuse (.value "script" "ROLLBACK" "a transaction in which a table is made, changed or dropped" "statements that change rows, and queries")
+  | .plain (.statement false) | .plain (.remove _) => named
+  | .plain (.set ..) | .plain (.fields ..) | .plain (.back _) =>
+    refuse (.value "script" "ROLLBACK" "a transaction in which a variable gets a value" "a transaction that changes rows only; the documents do not say which value the variable has behind ROLLBACK")
+  | _ => .ok []
+
+/-- 意味: 並びの最初のトランザクションの終わりまでに書かれるテーブル。`ROLLBACK` で終わらなければ「なし」。 -/
+def undoneTables (sql : String) : List Cut → V (Option (List String))
+  | [] => .ok none
+  | c :: cs =>
+    match c.duty with
+    | .plain (.transaction _ undone) => .ok (undone.map fun _ => [])
+    | _ => do
+      match ← undoneTables sql cs with
+      | none => .ok none
+      | some ts => (c.written sql).map fun ns => some (ns ++ ts)
+
+/-- 意味: `ROLLBACK` で終わるトランザクションの始まりと終わりに、元に戻すテーブルを書き入れたもの。`open?` は、始まっているトランザクションのテーブル。 -/
+def undoneTransactions (sql : String) : (open? : Option (List String)) → List Cut → V (List Cut)
+  | _, [] => .ok []
+  | open?, c :: cs =>
+    match c.duty with
+    | .plain (.transaction true _) => do
+      let ts ← undoneTables sql cs
+      let names := ts.map fun ns => ns.eraseDups
+      (undoneTransactions sql names cs).map ({ c with duty := .plain (.transaction true names) } :: ·)
+    | .plain (.transaction false (some _)) => (undoneTransactions sql none cs).map ({ c with duty := .plain (.transaction false open?) } :: ·)
+    | _ => (undoneTransactions sql open? cs).map (c :: ·)
+
+/-! ## The statements of the text -/
+
+/-- 意味: 文字の並び `cs`（`pos` バイト目から後ろ）から、文と条件を順に切り出す。ブロックの終わりでは、何も切り出さず、変数の名前を除く。手続きの本体の文は、
+`cs` から切り出すのでなく、`sql` の中のその場所から読む。`loops` は、スクリプトに繰り返しがあること。そのときに限り、既に切り出した所にある文は、繰り返しの 2 回目からの文として、
+同じように読む。 -/
+def cutItems (served : List Served) (sql : String) (loops : Bool) : Cutting → Nat → List Char → List Cut → V (List Script.Item)
   | _, _, cs, [] =>
     if silent cs then .ok [] else refuse (.inconsistent "script" "text behind the last statement")
-  | known, pos, cs, c :: rest =>
+  | st, pos, cs, c :: rest =>
     match c.closes with
-    | some names => cutItems sql (known.filter fun k => !names.any fun n => variableKey n == k.1) pos cs rest
+    | some names => cutItems served sql loops (st.close names) pos cs rest
     | none =>
+      if c.away || (loops && decide ((c.span.getD (pos, pos)).1 < pos) && decide ((c.span.getD (pos, pos)).2 ≤ pos)) then do
+        let y ← (spanText sql (c.span.getD (0, 0)) >>= fun t => c.pieces served sql t (st.again c.duty) (c.span.getD (0, 0)))
+        let its ← cutItems served sql loops y.2.2 pos cs rest
+        .ok (c.items "" y.1 y.2.1 ++ its)
+      else
       let span := c.span.getD (pos, pos)
       if span.1 < pos then refuse (.inconsistent "script" "statements out of order")
       else match takeBytes (span.1 - pos) cs with
         | none => refuse (.inconsistent "script" "a place that is not in the text")
         | some (gap, cs) =>
-          if !silent gap then refuse (.value "script" "text between two statements" (String.ofList gap) "white space, comments and the words of IF, CASE and blocks")
+          if !silent gap then refuse (.value "script" "text between two statements" (String.ofList gap) "white space, comments and the words of IF, CASE, loops and blocks")
           else match takeBytes (span.2 - span.1) cs with
             | none => refuse (.inconsistent "script" "a place that is not in the text")
             | some (whole, cs) => do
               let x := closing c.duty cs
-              let y ← c.item sql (String.ofList whole) known span
-              let its ← cutItems sql y.2.2 (span.2 + x.1.length) x.2 rest
-              .ok (⟨y.1, String.ofList (whole ++ x.1), y.2.1, c.gate.isSome⟩ :: its)
+              let y ← c.pieces served sql (String.ofList whole) st span
+              let its ← cutItems served sql loops y.2.2 (span.2 + x.1.length) x.2 rest
+              .ok (c.items (String.ofList (whole ++ x.1)) y.1 y.2.1 ++ its)
 
 /-- **The statements of a script.** `m` is the answer to `Analyzer.scriptRequest` for the text `sql`. The refusals of all statements are collected before
 the text is cut.
 
-意味: スクリプトの文字列 `sql` と、その構文木 `m` から作る、文の並び。扱わない文があれば、理由をつけて断る。 -/
-def Script.items (sql : String) (m : Msg) : V (List Script.Item) := do
-  let p ← scriptFlow m
-  let x ← p.flat none 0
+意味: スクリプトの文字列 `sql` と、その構文木 `m` から作る、文の並び。`served` は、契約が宣言した、スクリプトの外の処理の効果。扱わない文があれば、理由をつけて断る。 -/
+def Script.items (served : List Served) (sql : String) (m : Msg) : V (List Script.Item) := do
+  let q ← scriptFlow m
+  let p ← withRounds sql q []
+  let _ ← roundsFit p
+  let x ← p.unroll.flat none 0
   let cs ← mapV cutsOf x.1
   let _ ← mapV Cut.allowed cs.flatten
-  cutItems sql [] 0 sql.toList cs.flatten
+  let _ ← transactions sql false cs.flatten
+  let _ ← ownNames sql
+  let undone ← undoneTransactions sql none cs.flatten
+  cutItems served sql p.repeats {} 0 sql.toList undone
 
 /-! ## No text is skipped -/
 
-/-- 意味: 文字の並びが、文と条件 `its` を順に含み、その前後と間に、空白、注釈、`;` と、構造を書く語（`structureWords`）しか無いこと。 -/
+/-- A statement that Flowtract writes beside the one in the text has the empty text as `whole`.
+
+意味: 文字の並びが、文と条件 `its` を順に含み、その前後と間に、空白、注釈、`;` と、構造を書く語（`structureWords`）しか無いこと。 -/
 inductive Covers : List Char → List Script.Item → Prop
   | nil {cs} : silent cs = true → Covers cs []
   | cons {gap cs it its} : silent gap = true → Covers cs its → Covers (gap ++ it.whole.toList ++ cs) (it :: its)
 
-theorem cutItems_cover {sql : String} : ∀ {ps : List Cut} {known : Declared} {pos : Nat} {cs : List Char} {its : List Script.Item},
-    cutItems sql known pos cs ps = .ok its → Covers cs its
-  | [], known, pos, cs, its, h => by
+theorem covers_blank {cs : List Char} {its : List Script.Item} : ∀ {bs : List Script.Item}, (∀ b ∈ bs, b.whole = "") → Covers cs its → Covers cs (bs ++ its)
+  | [], _, h => h
+  | b :: bs, hb, h => by
+    have e : b.whole.toList = [] := by simp [hb b (by simp)]
+    have := Covers.cons (gap := []) (it := b) (by decide +kernel) (covers_blank (fun x hx => hb x (List.mem_cons_of_mem _ hx)) h)
+    simpa only [e, List.nil_append, List.cons_append] using this
+
+theorem blank_items (g : Bool) (ps : List Piece) : ∀ b ∈ ps.map (fun q => (⟨q.kind, "", q.sql, g, q.hides⟩ : Script.Item)), b.whole = "" := by
+  intro b hb
+  obtain ⟨q, _, rfl⟩ := List.mem_map.1 hb
+  rfl
+
+theorem cutItems_cover {served : List Served} {sql : String} {loops : Bool} : ∀ {ps : List Cut} {st : Cutting} {pos : Nat} {cs : List Char} {its : List Script.Item},
+    cutItems served sql loops st pos cs ps = .ok its → Covers cs its
+  | [], st, pos, cs, its, h => by
     simp only [cutItems] at h
     split at h
     · cases h; exact .nil ‹_›
     · cases h
-  | c :: ps, known, pos, cs, its, h => by
+  | c :: ps, st, pos, cs, its, h => by
     simp only [cutItems] at h
     split at h
     · exact cutItems_cover h
     · split at h
-      · cases h
+      · -- a statement of a procedure: nothing is cut here
+        obtain ⟨y, _, h⟩ := bind_ok.1 h
+        obtain ⟨rest, h3, h⟩ := bind_ok.1 h
+        cases h
+        refine covers_blank (fun b hb => ?_) (cutItems_cover h3)
+        rcases List.mem_cons.1 hb with rfl | hb
+        · rfl
+        · exact blank_items _ _ b hb
       · split at h
         · cases h
-        · rename_i gap cs1 h1
-          split at h
+        · split at h
           · cases h
-          · rename_i hg
+          · rename_i gap cs1 h1
             split at h
             · cases h
-            · rename_i whole cs2 h2
-              obtain ⟨y, _, h⟩ := bind_ok.1 h
-              obtain ⟨rest, h3, h⟩ := bind_ok.1 h
-              cases h
-              have e1 := takeBytes_append h1
-              have e2 := takeBytes_append h2
-              simp only at e1 e2
-              have e : cs = gap ++ (whole ++ (closing c.duty cs2).1) ++ (closing c.duty cs2).2 := by
-                rw [e1, e2, List.append_assoc, List.append_assoc, closing_append]
-              have := Covers.cons (it := ⟨y.1, String.ofList (whole ++ (closing c.duty cs2).1), y.2.1, c.gate.isSome⟩) (gap := gap)
-                (by simpa using hg) (cutItems_cover h3)
-              rw [e]
-              simpa using this
+            · rename_i hg
+              split at h
+              · cases h
+              · rename_i whole cs2 h2
+                obtain ⟨y, _, h⟩ := bind_ok.1 h
+                obtain ⟨rest, h3, h⟩ := bind_ok.1 h
+                cases h
+                have e1 := takeBytes_append h1
+                have e2 := takeBytes_append h2
+                simp only at e1 e2
+                have e : cs = gap ++ (String.ofList (whole ++ (closing c.duty cs2).1)).toList ++ (closing c.duty cs2).2 := by
+                  rw [e1, e2, String.toList_ofList, List.append_assoc, List.append_assoc, closing_append]
+                rw [e]
+                have h4 := covers_blank (blank_items c.gate.isSome y.2.1) (cutItems_cover h3)
+                have h5 := Covers.cons (it := ⟨y.1.kind, String.ofList (whole ++ (closing c.duty cs2).1), y.1.sql, c.gate.isSome, y.1.hides⟩) (gap := gap)
+                  (by simpa using hg) h4
+                exact h5
 
-/-- 題名: スクリプトから取り出した文と条件は、スクリプトの文字列を順に覆う。その外にあるのは、空白、注釈、`;` と、BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR の語だけである
+/-- 題名: スクリプトから取り出した文と条件は、スクリプトの文字列を順に覆う。その外にあるのは、空白、注釈、`;` と、スクリプトの構造を書く語だけである
+
+構造を書く語は、BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR。繰り返しの 2 回目からの文は、文字列を持たない。
 
 変数:
+* `served` — 契約が宣言した、スクリプトの外の処理の効果
 * `sql` — スクリプトの文字列
 * `m` — その構文木
-* `its` — 取り出した文と条件 -/
-theorem items_cover {sql : String} {m : Msg} {its : List Script.Item} (h : Script.items sql m = .ok its) : Covers sql.toList its := by
+* `its` — 取り出した文と条件。1 つの文を、いくつかの文に書き直すときは、書かれたままの文字列は最初のものが持つ -/
+theorem items_cover {served : List Served} {sql : String} {m : Msg} {its : List Script.Item} (h : Script.items served sql m = .ok its) : Covers sql.toList its := by
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   exact cutItems_cover h
+
+/-! ## What is not known is refused -/
+
+/-- 題名: 効果を宣言した契約が 1 つも無い、本体の分からない処理は、断られる
+
+変数:
+* `served` — 契約が宣言した、スクリプトの外の処理の効果
+* `st` — 切り出しの途中で覚えておくこと
+* `what` — 文の種類
+* `statement` — 手続きの名前か、書かれた文
+* `args` — 引数の式
+* `v` — 結果の入る変数
+* `all` — INTO の変数
+* `start` — 文の始まり -/
+theorem undeclared_refused {served : List Served} {st : Cutting} {what statement : String} {args : List String} {v : Nat → Option String}
+    {all : Option (List String)} {start : Nat} (h : ∀ s ∈ served, s.effect.statement ≠ statement) :
+    ∃ e, effectPieces served st what statement args v all start = .error e := by
+  have hn : served.filter (·.effect.statement == statement) = [] :=
+    List.filter_eq_nil_iff.2 fun s hs hc => h s hs (by simpa using hc)
+  unfold effectPieces
+  rw [hn]
+  exact ⟨_, rfl⟩
+
+/-- 意味: 始まりと終わりの並びが交互で、終わりで閉じていること。最初の引数は、並びの前にトランザクションが始まっていること。 -/
+inductive Closed : Bool → List Bool → Prop
+  | done : Closed false []
+  | step {b bs} : Closed b bs → Closed (!b) (b :: bs)
+
+/-- 題名: 受け入れたスクリプトでは、トランザクションの始まりと終わりが交互に現れ、どれも同じスクリプトの中で終わる
+
+変数:
+* `sql` — スクリプトの文字列
+* `cs` — 切り出すもの
+* `inside` — 並びの前に、トランザクションが始まっていること -/
+theorem transactions_closed {sql : String} : ∀ {cs : List Cut} {inside : Bool}, transactions sql inside cs = .ok () → Closed inside (cs.filterMap Cut.begins?)
+  | [], false, _ => .done
+  | [], true, h => by simp [transactions, refuse] at h
+  | c :: cs, inside, h => by
+    simp only [transactions] at h
+    split at h
+    · rename_i b hb
+      split at h
+      · cases h
+      · split at h
+        · cases h
+        · rename_i hn
+          have e : inside = !b := by
+            revert hn
+            cases b <;> cases inside <;> simp
+          rw [List.filterMap_cons_some hb, e]
+          exact .step (transactions_closed h)
+    · rename_i hb
+      split at h
+      · cases h
+      · rw [List.filterMap_cons_none hb]
+        exact transactions_closed h
 
 /-- Said once for every node with a part of a script that is not read. -/
 def skippedNote : String :=

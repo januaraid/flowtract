@@ -7,7 +7,7 @@ import Flowtract.GoogleSql.Tree.Script.Fit
 after the other, where a later one reads of a script only the tables it leaves. `Works.Ev` says what such a run permits without the
 nodes a script was turned into; `works_nodes` says that the nodes permit the same.
 
-What makes the parts fit together is that no statement reads a name that belongs to the inside of another script (`Piece.Apart`).
+What makes the parts fit together is that no statement reads a name that belongs to the inside of another script (`NodeWork.Apart`).
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -181,7 +181,7 @@ inductive Turned (T : Tables) (names : List String) : List Node → Work → Pro
       (∀ its : List (String × Item), (∀ n ∈ names, its.lookup n = none) → start.Right T its) → Turned T names ns (.script start outs cs ms)
 
 /-- 意味: パイプラインの 1 つのノードの処理。`names` は、そのノードのものである名前のすべて。 -/
-structure Piece where
+structure NodeWork where
   names : List String
   nodes : List Node
   work : Work
@@ -192,7 +192,7 @@ def Work.outs? : Work → Option (List (String × String))
   | .script _ outs _ _ => some outs
 
 /-- 意味: ノードの処理が作る名前と、読む名前が、ほかのノードと混ざらないこと。`hidden` は、スクリプトの途中の名前。 -/
-structure Piece.Apart (T : Tables) (hidden : String → Bool) (x : Piece) : Prop where
+structure NodeWork.Apart (T : Tables) (hidden : String → Bool) (x : NodeWork) : Prop where
   turned : Turned T x.names x.nodes x.work
   made : ∀ y ∈ x.nodes, y.name ∈ x.names
   outs : ∀ outs, x.work.outs? = some outs → ∀ n ∈ outs.map (·.2), n ∈ x.names
@@ -227,7 +227,7 @@ theorem Turned.same (hP : ∀ n, Helpers (M n)) {names : List String} {ns : List
         exact ⟨its', h6, fun o ho => by obtain rfl := List.mem_singleton.1 ho; exact ⟨rows, h5, h7⟩⟩
 
 /-- One step: the nodes on their state, the statements on theirs. -/
-theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName = false) : ∀ {xs : List Piece} {its its' : List (String × Item)}, (∀ x ∈ xs, x.Apart T hidden) →
+theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName = false) : ∀ {xs : List NodeWork} {its its' : List (String × Item)}, (∀ x ∈ xs, x.Apart T hidden) →
     (xs.flatMap (·.names)).Nodup → (∀ n ∈ xs.flatMap (·.names), n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) → SameReads T (!hidden ·) its its' →
     (∀ i, Nodes.Ev T M its (xs.flatMap (·.nodes)) (.ok i) → ∃ i', Works.Ev T M its' (xs.map (·.work)) (.ok i') ∧ SameReads T (!hidden ·) i i') ∧
     (∀ i', Works.Ev T M its' (xs.map (·.work)) (.ok i') → ∃ i, Nodes.Ev T M its (xs.flatMap (·.nodes)) (.ok i) ∧ SameReads T (!hidden ·) i i') ∧
@@ -370,7 +370,7 @@ theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
 * `hidden` — スクリプトの途中の名前。再帰の作業テーブルの名前は、含まない
 * `xs` — ノードごとの、問い合わせかスクリプトと、それを直したノード
 * `target` — 対象の名前 -/
-theorem works_nodes (hP : ∀ n, Helpers (M n)) {xs : List Piece} (hx : ∀ x ∈ xs, x.Apart T hidden) (hn : (xs.flatMap (·.names)).Nodup) {target : String}
+theorem works_nodes (hP : ∀ n, Helpers (M n)) {xs : List NodeWork} (hx : ∀ x ∈ xs, x.Apart T hidden) (hn : (xs.flatMap (·.names)).Nodup) {target : String}
     (ht : hidden target = false) (hw : hidden Core.workName = false) :
     (∀ rows, Pipeline.Ev T M (xs.flatMap (·.nodes)) target (.ok rows) ↔ Works.Leaves T M (xs.map (·.work)) target (.ok rows)) ∧
     ((∃ e, Pipeline.Ev T M (xs.flatMap (·.nodes)) target (.error e)) ↔ ∃ e, Works.Leaves T M (xs.map (·.work)) target (.error e)) := by

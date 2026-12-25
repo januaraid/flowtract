@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.NameEq
 import Flowtract.GoogleSql.Core.Early
 import Flowtract.GoogleSql.Core.Groups
 import Flowtract.GoogleSql.Core.Stored
@@ -350,7 +351,7 @@ def Decls.contract? (D : Decls) (f : Callee) : Option Contract := D.contracts.fi
 
 /-- The declarations with one more table. -/
 def Decls.set (D : Decls) (n : String) (cols : List SqlType) : Decls :=
-  { D with tables := fun m => if m = n then some cols else D.tables m }
+  { D with tables := fun m => @ite _ (m = n) (nameEq m n) (some cols) (D.tables m) }
 
 theorem Decls.contract?_set {D : Decls} {n : String} {cols : List SqlType} {f : Callee} : (D.set n cols).contract? f = D.contract? f := rfl
 

@@ -1,0 +1,302 @@
+import Flowtract.Translate
+import Flowtract.GoogleSql.Tree.Extend
+
+/-!
+# Flowtract.Assess.Scripts — a script that was read is read the same in every pipeline that contains it
+
+`Translate.scriptStep` reads the statements of a node from the answers of the analyzer. If it ends with a node that is done, it ends
+with the same node when there are more answers and more declarations (`scriptStep_keeps`). A step that still waits for answers, or that
+refuses, says nothing of the kind: with more answers it goes on.
+-/
+
+namespace Flowtract.Assess
+
+open Flowtract.Proto (Descriptors)
+open Flowtract.GoogleSql (Keeps)
+open Flowtract.GoogleSql.Tree (Decls Node Scope Stage)
+open Flowtract.Translate
+
+variable {sha : ByteArray → String} {ds : Descriptors}
+
+/-- 意味: `rs` にある答えは、どれも、`rs'` から同じ名前で同じ答えとして引ける。 -/
+def More (rs rs' : List Response) : Prop := ∀ id r, rs.find? (·.id == id) = some r → rs'.find? (·.id == id) = some r
+
+theorem answerOf_more {rs rs' : List Response} (h : More rs rs') {node : String} {r : Translate.Request} {a : Proto.Msg × ByteArray}
+    (ha : answerOf ds rs node r = .ok (some a)) : answerOf ds rs' node r = .ok (some a) := by
+  unfold answerOf at ha ⊢
+  cases hf : rs.find? (·.id == r.id) with
+  | none => rw [hf] at ha; cases ha
+  | some resp => rw [hf] at ha; rw [h _ _ hf]; exact ha
+
+/-! ## The jobs -/
+
+theorem items_more {t : Desk} {rs' : List Response} (h : More t.responses rs') {j : Nat} :
+    ∀ {its : List GoogleSql.Tree.Script.Item} {k : Nat} {s : Scope} {needed : List Translate.Request} {cs s' ex},
+    t.items j k s its needed = .ok (.read cs s' ex) → Desk.items { t with responses := rs' } j k s its needed = .ok (.read cs s' ex)
+  | [], k, s, needed, cs, s', ex, he => by simpa only [Desk.items] using he
+  | it :: its, k, s, needed, cs, s', ex, he => by
+    simp only [Desk.items] at he ⊢
+    obtain ⟨r, h1, he⟩ := bind_ok he
+    obtain ⟨a, h2, he⟩ := bind_ok he
+    split at he
+    · split at he
+      · cases he
+      · have := (Desk.items_ok he).1; simp at this
+    · refine bind_ok_iff.2 ⟨r, h1, bind_ok_iff.2 ⟨_, answerOf_more h h2, ?_⟩⟩
+      split at he
+      · exact absurd he stopReasons_ne
+      · rename_i h3
+        obtain ⟨b, h4, he⟩ := bind_ok he
+        simp only [h3]
+        split at he
+        · cases he
+        · cases he
+          exact bind_ok_iff.2 ⟨_, items_more h h4, rfl⟩
+
+theorem jobs_more {t : Desk} {rs' : List Response} (h : More t.responses rs') :
+    ∀ {texts : List String} {j : Nat} {s : Scope} {cs s' ex},
+    t.jobs j s texts = .ok (.read cs s' ex) → Desk.jobs { t with responses := rs' } j s texts = .ok (.read cs s' ex)
+  | [], j, s, cs, s', ex, he => by simpa only [Desk.jobs] using he
+  | text :: texts, j, s, cs, s', ex, he => by
+    simp only [Desk.jobs] at he ⊢
+    obtain ⟨r, h1, he⟩ := bind_ok he
+    obtain ⟨a, h2, he⟩ := bind_ok he
+    split at he
+    · cases he
+    · refine bind_ok_iff.2 ⟨r, h1, bind_ok_iff.2 ⟨_, answerOf_more h h2, ?_⟩⟩
+      split at he
+      · exact absurd he stopReasons_ne
+      · rename_i h3
+        obtain ⟨b, h4, he⟩ := bind_ok he
+        have h3 : GoogleSql.Tree.Script.items (Desk.served { t with responses := rs' }) text _ = _ := h3
+        simp only [h3]
+        split at he
+        · cases he
+        · obtain ⟨c, h5, he⟩ := bind_ok he
+          split at he
+          · cases he
+          · cases he
+            exact bind_ok_iff.2 ⟨_, items_more h h4, bind_ok_iff.2 ⟨_, jobs_more h h5, rfl⟩⟩
+
+/-- 意味: `desk'` は、`desk` と、渡された答えだけが違い、`desk` の答えはすべて持つ。 -/
+structure Desks (desk desk' : String → Desk) (rs' : List Response) : Prop where
+  same : ∀ p, desk' p = { desk p with responses := rs' }
+  more : ∀ p, More (desk p).responses rs'
+
+variable {desk desk' : String → Desk} {rs' : List Response}
+
+theorem read_more {w : Script} {z} (he : w.read desk sha = .ok (.inr z)) (h : Desks desk desk' rs') : w.read desk' sha = .ok (.inr z) := by
+  unfold Script.read at he ⊢
+  rw [h.same]
+  obtain ⟨a, h1, he⟩ := bind_ok he
+  split at he
+  · cases he
+  · exact bind_ok_iff.2 ⟨_, jobs_more (h.more _) h1, he⟩
+
+theorem reads_more (h : Desks desk desk' rs') : ∀ {ws : List Script} {read}, ws.mapM (·.read desk sha) = .ok read →
+    (∀ z ∈ read, ∃ y, z = .inr y) → ws.mapM (·.read desk' sha) = .ok read
+  | [], _, he, _ => by simpa only [List.mapM_nil] using he
+  | w :: ws, read, he, hz => by
+    rw [List.mapM_cons] at he ⊢
+    obtain ⟨a, h1, he⟩ := bind_ok he
+    obtain ⟨l, h2, he⟩ := bind_ok he
+    cases he
+    obtain ⟨y, rfl⟩ := hz a List.mem_cons_self
+    exact bind_ok_iff.2 ⟨_, read_more h1 h, bind_ok_iff.2 ⟨_, reads_more h h2 fun z hm => hz z (List.mem_cons_of_mem _ hm), rfl⟩⟩
+
+/-! ## The conversion of the statements -/
+
+theorem convertedAll_within {node : String} : ∀ (ns : List Node) {D D' : Decls}, D.Within D' → Keeps (convertedAll node D ns) (convertedAll node D' ns)
+  | [], _, _, _ => by simp only [convertedAll]; exact .refl _
+  | x :: xs, D, D', h => by
+    intro y hy
+    simp only [convertedAll] at hy ⊢
+    split at hy
+    · exact absurd hy stopReasons_ne
+    · rename_i cols _ hq
+      simp only [GoogleSql.Tree.Stmt.conv_within h _ _ hq]
+      split at hy
+      · cases hy
+      · rename_i hr
+        simp only [convertedAll_within xs (h.add x.name (cols.map (·.1)) (cols.map (·.2))) _ hr]
+        exact hy
+
+/-- 意味: 実行の種類ごとの文の並びを、2 通りの宣言と組にしたもの。 -/
+abbrev Paired := List (Decls × Decls × List Node)
+
+def Paired.first (ps : Paired) : List (Decls × List Node) := ps.map fun p => (p.1, p.2.2)
+def Paired.second (ps : Paired) : List (Decls × List Node) := ps.map fun p => (p.2.1, p.2.2)
+
+theorem parts_within {node : String} : ∀ (ps : Paired), (∀ p ∈ ps, p.1.Within p.2.1) →
+    Keeps (ps.first.mapM fun part => convertedAll node part.1 part.2) (ps.second.mapM fun part => convertedAll node part.1 part.2)
+  | [], _ => by simp only [Paired.first, Paired.second, List.map_nil]; exact .refl _
+  | p :: ps, h => by
+    have ih := parts_within (node := node) ps fun q hq => h q (List.mem_cons_of_mem _ hq)
+    simp only [Paired.first, Paired.second, List.map_cons, List.mapM_cons] at ih ⊢
+    exact .bind (convertedAll_within _ (h p List.mem_cons_self)) fun _ => .bind ih fun _ => .refl _
+
+/-- 意味: `tables` のどのテーブルについても、実行の前の状態があるかどうかの答えが同じである。 -/
+def SameMoved (tables : List Schema.Table) (moved moved' : List String) : Prop :=
+  ∀ t ∈ tables.map (·.table), moved.contains t = moved'.contains t
+
+variable {tables : List Schema.Table} {moved moved' : List String}
+
+theorem startNames_congr (hm : SameMoved tables moved moved') :
+    startNames moved (tables.map (·.table)) = startNames moved' (tables.map (·.table)) := by
+  unfold startNames
+  rw [show (tables.map (·.table)).filter moved.contains = (tables.map (·.table)).filter moved'.contains from List.filter_congr hm]
+
+theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {ex : List Exchange} (ps : Paired)
+    (hp : ∀ p ∈ ps, p.1.Within p.2.1) (hm : SameMoved tables moved moved') :
+    Keeps (scripted sha moved tables x source ps.first notes ex) (scripted sha moved' tables x source ps.second notes ex) := by
+  have hf : ps.first.flatMap (·.2) = ps.second.flatMap (·.2) := by
+    simp only [Paired.first, Paired.second, List.flatMap_map]
+  have hd : ∀ read : List String, ((tables.map (·.table)).filter fun d => read.contains (now moved d)) =
+      (tables.map (·.table)).filter fun d => read.contains (now moved' d) := fun read =>
+    List.filter_congr fun t ht => by
+      show read.contains (now moved t) = read.contains (now moved' t)
+      unfold now
+      rw [hm t ht]
+  unfold scripted
+  refine .bind (parts_within ps hp) fun conv => ?_
+  dsimp only
+  rw [hf]
+  simp only [hd]
+  exact .refl _
+
+/-! ## The step -/
+
+/-- 意味: 途中のテーブルの名前のうち、プロジェクトのテーブルが使っているか、ワイルドカードテーブルが合うもの。 -/
+def clash (names : List String) (n : Adapter.RawNode) : Option String :=
+  n.helpers.find? fun x => names.any fun s => s == x || Schema.Table.covers ⟨s, []⟩ x
+
+/-- 意味: ノードの SQL が途中のテーブルの名前を使っていないことは、プロジェクトによらない。だから、別のプロジェクトのテーブルの名前についてだけ確かめればよい。 -/
+theorem namesFree_of {names names' columns : List String} {n : Adapter.RawNode} {u : Unit} (h : namesFree names columns n = .ok u)
+    (hn : clash names' n = none) : namesFree names' columns n = .ok () := by
+  unfold clash at hn
+  unfold namesFree at h ⊢
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · simp only [hn]
+      exact h
+
+section
+variable {D D' : Decls} {x : Mentioned} {start : GoogleSql.Tree.Names} {d : Done} {cols : List (String × GoogleSql.Core.SqlType)} {ex : List Exchange}
+
+theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
+    (h : updateStep sha desk D moved x start creation inc = .ok (.done d cols ex)) (ht : (desk "").tables = tables)
+    (hk : Desks desk desk' rs') (hw : D.Within D') (hm : SameMoved tables moved moved') :
+    updateStep sha desk' D' moved' x start creation inc = .ok (.done d cols ex) := by
+  have ht' : (desk' "").tables = tables := by rw [hk.same]; exact ht
+  unfold updateStep at h ⊢
+  dsimp only at h ⊢
+  rw [ht] at h
+  rw [ht']
+  obtain ⟨a, h1, h⟩ := bind_ok h
+  split at h
+  · cases h
+  · refine bind_ok_iff.2 ⟨_, read_more h1 hk, ?_⟩
+    split at h
+    · cases h
+    · rename_i own ho
+      simp only [ho]
+      split at h
+      · cases h
+      rename_i hmade
+      rw [ite_eq_right hmade]
+      obtain ⟨texts, h2, h⟩ := bind_ok h
+      obtain ⟨refresh, h3, h⟩ := bind_ok h
+      obtain ⟨read, h4, h⟩ := bind_ok h
+      obtain ⟨_, h5, h⟩ := bind_ok h
+      refine bind_ok_iff.2 ⟨texts, h2, bind_ok_iff.2 ⟨refresh, h3, ?_⟩⟩
+      have hs := hw.add x.node.name (own.cols.map (·.1)) (own.cols.filterMap (·.2.sql?))
+      split at h
+      · cases h
+      · rename_i hn
+        split at h
+        · refine bind_ok_iff.2 ⟨_, reads_more hk h4 (by simp), ?_⟩
+          dsimp only
+          refine bind_ok_iff.2 ⟨_, h5, ?_⟩
+          rw [ite_eq_right hn]
+          exact scripted_within [(D, D', _), (_, _, _)] (by
+            intro p hp
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+            rcases hp with rfl | rfl
+            · exact hw
+            · exact hs) hm _ h
+        · refine bind_ok_iff.2 ⟨_, reads_more hk h4 (by simp), ?_⟩
+          dsimp only
+          refine bind_ok_iff.2 ⟨_, h5, ?_⟩
+          rw [ite_eq_right hn]
+          exact scripted_within [(D, D', _), (_, _, _), (D, D', _)] (by
+            intro p hp
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+            rcases hp with rfl | rfl | rfl
+            · exact hw
+            · exact hs
+            · exact hw) hm _ h
+        · cases h
+
+theorem one_part (hw : D.Within D') (ns : List Node) : ∀ p ∈ ([(D, D', ns)] : Paired), p.1.Within p.2.1 := by
+  intro p hp
+  rw [List.mem_singleton] at hp
+  subst hp
+  exact hw
+
+theorem viewStep_keeps (h : viewStep sha desk D moved tables x start = .ok (.done d cols ex))
+    (hk : Desks desk desk' rs') (hw : D.Within D') (hm : SameMoved tables moved moved') :
+    viewStep sha desk' D' moved' tables x start = .ok (.done d cols ex) := by
+  unfold viewStep at h ⊢
+  obtain ⟨texts, h1, h⟩ := bind_ok h
+  obtain ⟨a, h2, h⟩ := bind_ok h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · rename_i hf
+      split at h
+      · refine bind_ok_iff.2 ⟨texts, h1, bind_ok_iff.2 ⟨_, read_more h2 hk, ?_⟩⟩
+        dsimp only
+        rw [ite_eq_right hf]
+        exact scripted_within [(D, D', _)] (one_part hw _) hm _ h
+      · cases h
+
+/-- 題名: 読み終えたスクリプトのノードは、答えと宣言が増えても、同じ結果になる
+
+**A script that was read is read the same with more answers and more declarations.**
+
+意味: スクリプトのノードを読み終えたなら、答えと、見えるテーブルを増やし、プロジェクトのテーブルの名前と、実行の前の状態を持つほかの
+ノードを替えても、結果は同じである。条件は、読んだ答えと、宣言されていたテーブルが同じ内容で残ること、依存先のそれぞれが、実行の前の状態を
+持つかどうかが同じこと、操作でないこと（書いてよいテーブルが、まわりのノードによる）、途中のテーブルの名前を、新しいプロジェクトのテーブルも使っていないこと。 -/
+theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a' : Around}
+    (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) (hop : x.node.kind ≠ .operation) (hr : More rs rs') (hw : D.Within D') (he : D'.env = D.env)
+    (hn : clash a'.names x.node = none) (hm : SameMoved tables moved moved') :
+    scriptStep sha ds rs' cs a' D' moved' tables x = .ok (.done d cols ex) := by
+  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path⟩) rs' :=
+    ⟨fun _ => rfl, fun _ => hr⟩
+  unfold scriptStep at h ⊢
+  dsimp only at h ⊢
+  rw [he, ← startNames_congr hm]
+  obtain ⟨_, h0, h⟩ := bind_ok h
+  obtain ⟨creation, h1, h⟩ := bind_ok h
+  refine bind_ok_iff.2 ⟨(), namesFree_of h0 hn, bind_ok_iff.2 ⟨creation, h1, ?_⟩⟩
+  split at h
+  · exact updateStep_keeps h rfl hk hw hm
+  · have hop : (x.node.kind == .operation) = false := beq_eq_false_iff_ne.2 hop
+    simp only [hop, Bool.false_eq_true, ite_false] at h ⊢
+    split at h
+    · rename_i hv
+      rw [ite_eq_left hv]
+      exact viewStep_keeps h hk hw hm
+    · rename_i hv
+      rw [ite_eq_right hv]
+      obtain ⟨a, h2, h⟩ := bind_ok h
+      split at h
+      · cases h
+      · obtain ⟨_, h3, h⟩ := bind_ok h
+        exact bind_ok_iff.2 ⟨_, read_more h2 hk, bind_ok_iff.2 ⟨_, h3, scripted_within [(D, D', _)] (one_part hw _) hm _ h⟩⟩
+
+end
+end Flowtract.Assess

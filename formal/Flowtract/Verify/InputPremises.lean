@@ -39,7 +39,7 @@ theorem inputsUnchanged_listed (i : Input) (r : Report) (hb : buildsTables i.tra
   simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
   exact ⟨_, .inl (.inl (.inl (.inl (.inl (.inr hm))))), rfl⟩
 
-/-- 題名: 検証の報告は、宣言されたどの契約も、Flowtract が加えたどの容量の前提も、読み飛ばした文が成功するという前提も、外部で確認する前提として、出どころとともに挙げる
+/-- 題名: 検証の報告は、宣言されたどの契約も、Flowtract が加えたどの容量の前提も、実行の時点の前提も、読み飛ばした文が成功するという前提も、外部で確認する前提として、出どころとともに挙げる
 
 **No contract and no generated premise is left out of the report.** Its JSON form carries the origin (`PrintedPremise.toJson`).
 
@@ -49,13 +49,17 @@ theorem inputsUnchanged_listed (i : Input) (r : Report) (hb : buildsTables i.tra
 theorem declared_listed (i : Input) (r : Report) : ∃ l, itemsJson i r .outsidePremises = .arr l ∧
     (∀ c ∈ i.translation.contracts, (PrintedPremise.contract i.contractsTerm c).toJson ∈ l) ∧
     (∀ p ∈ i.translation.premises, (PrintedPremise.environment p.1 p.2).toJson ∈ l) ∧
+    (i.translation.clockNodes ≠ [] → (PrintedPremise.clock i.translation.clockNodes).toJson ∈ l) ∧
     ∀ p ∈ i.translation.statementPremises, (PrintedPremise.statementSuccess p.1 p.2).toJson ∈ l := by
   refine ⟨_, rfl, fun c hc => List.mem_map.2 ⟨.premise (.contract i.contractsTerm c), ?_, rfl⟩,
     fun p hp => List.mem_map.2 ⟨.premise (.environment p.1 p.2), ?_, rfl⟩,
+    fun hc => List.mem_map.2 ⟨.premise (.clock i.translation.clockNodes), ?_, rfl⟩,
     fun p hp => List.mem_map.2 ⟨.premise (.statementSuccess p.1 p.2), ?_, rfl⟩⟩
   · simp [reportItems, printedPremises, hc]
   · simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
-    exact ⟨_, .inl (.inl (.inr ⟨p, hp, rfl⟩)), rfl⟩
+    exact ⟨_, .inl (.inl (.inr (List.mem_append_left _ (List.mem_map_of_mem hp)))), rfl⟩
+  · simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
+    exact ⟨_, .inl (.inl (.inr (List.mem_append_right _ (by simp [hc])))), rfl⟩
   · simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
     exact ⟨_, .inr ⟨p, hp, rfl⟩, rfl⟩
 

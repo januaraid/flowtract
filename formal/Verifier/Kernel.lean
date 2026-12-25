@@ -231,17 +231,19 @@ def refsOf (ci : ConstantInfo) : List Name :=
     | .recInfo v => v.all
     | _ => []
 
-/-- The declarations outside the distribution that the constants `work` reach. -/
-partial def closure (l : Loaded) (work : List Name) (acc : Std.HashMap Name ConstantInfo) :
+/-- The declarations outside the distribution that the constants `work` reach and that are not `known`: in the
+re-checked environment. What a declaration in it refers to is in it too, because the kernel accepted the declaration there; so
+the walk stops at it. A declaration that were missed would be a rejection of the kernel. -/
+partial def closure (l : Loaded) (known : Name → Bool) (work : List Name) (acc : Std.HashMap Name ConstantInfo) :
     Std.HashMap Name ConstantInfo :=
   match work with
   | [] => acc
   | n :: rest =>
-    if acc.contains n || !l.own n then closure l rest acc
+    if acc.contains n || !l.own n || known n then closure l known rest acc
     else
       match l.env.find? n with
-      | none => closure l rest acc
-      | some ci => closure l (refsOf ci ++ rest) (acc.insert n ci)
+      | none => closure l known rest acc
+      | some ci => closure l known (refsOf ci ++ rest) (acc.insert n ci)
 
 /-- The texts Lean gives for the four ways the kernel stops without an answer, rendered by
 the Lean this program runs with. -/
@@ -375,18 +377,23 @@ def liftExpr (t : Terms) (g : Verify.GoalTerm) (thm : Expr) (rows : Option Verif
   | some m =>
     let strings := .app (.const ``List [.zero]) (.const ``String [])
     let nil := mkApp2 (.const ``Eq.refl [.succ .zero]) strings (.app (.const ``List.nil [.zero]) (.const ``String []))
+    -- the model stands for the whole pipeline (`Model.Alone`): no table is absent, and its moments and their order are the computed ones
+    let names := mkApp2 (.const ``Prod [.zero, .zero]) (.const ``String []) (.const ``String [])
+    let same (ty e : Expr) : Expr := mkApp2 (.const ``Eq.refl [.succ .zero]) ty e
+    let alone := mkApp4 (.const ``Verify.Model.Alone.mk []) m nil (same strings (.app (.const ``Verify.Model.clocks []) m))
+      (same (.app (.const ``List [.zero]) names) (.app (.const ``Verify.Model.order []) m))
     let all := t.contracts
     match g with
-    | .post s as => mkAppN (.const ``Verify.Model.program_post []) #[m, all, .const s [], assumptionsExpr as, nil, thm]
-    | .success s as => mkAppN (.const ``Verify.Model.program_success []) #[m, all, .const s [], assumptionsExpr as, nil, thm]
-    | .run as => mkAppN (.const ``Verify.Model.program_run []) #[m, all, assumptionsExpr as, nil, thm]
+    | .post s as => mkAppN (.const ``Verify.Model.program_post []) #[m, all, .const s [], assumptionsExpr as, alone, thm]
+    | .success s as => mkAppN (.const ``Verify.Model.program_success []) #[m, all, .const s [], assumptionsExpr as, alone, thm]
+    | .run as => mkAppN (.const ``Verify.Model.program_run []) #[m, all, assumptionsExpr as, alone, thm]
     | .sat as => match rows with
-      | none => mkAppN (.const ``Verify.Model.program_sat []) #[m, all, assumptionsExpr as, nil, thm]
-      | some k => mkAppN (.const ``Verify.Model.program_shown []) #[m, all, assumptionsExpr as, nil, toExpr k, thm]
+      | none => mkAppN (.const ``Verify.Model.program_sat []) #[m, all, assumptionsExpr as, alone, thm]
+      | some k => mkAppN (.const ``Verify.Model.program_shown []) #[m, all, assumptionsExpr as, alone, toExpr k, thm]
     | .postRefutes s as c =>
-      mkAppN (.const ``Verify.Model.program_postRefutes []) #[all, .const s [], assumptionsExpr as, .const c [], m, nil, nil, thm]
+      mkAppN (.const ``Verify.Model.program_postRefutes []) #[all, .const s [], assumptionsExpr as, .const c [], m, alone, nil, thm]
     | .runRefutes as c =>
-      mkAppN (.const ``Verify.Model.program_runRefutes []) #[all, assumptionsExpr as, .const c [], m, nil, nil, thm]
+      mkAppN (.const ``Verify.Model.program_runRefutes []) #[all, assumptionsExpr as, .const c [], m, alone, nil, thm]
 
 /-- **The bridging term** for the theorem `thm`: `certPost_intro all model tree s [a₁, …] cert thm`
 (and its siblings), where `cert` is the theorem `Program.toTree model = tree` the kernel

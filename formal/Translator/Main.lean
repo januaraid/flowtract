@@ -93,7 +93,8 @@ message on the standard error.
 
 An eighth mode, `flowtract-translate --assess`, carries `flowtract assess`; it is a conversation
 and described in `Translator.Assess`. `--check-options assess` is `--check-options` for its
-command line (`Flowtract.Assess.proceed?`).
+command line (`Flowtract.Assess.proceed?`). A ninth and a tenth, `--converse` and `--collect`, make a translation, or the
+answers it needs, in one conversation (same file).
 
 Exit status of the step mode: 0 if a step document was written, whatever it says; 1 if
 this program itself failed (the input document is not what the protocol says).
@@ -132,6 +133,8 @@ def main (args : List String) : IO UInt32 := do
   let err ← IO.getStderr
   let out ← IO.getStdout
   if args == ["--assess"] then return ← Translator.assess (← IO.getStdin) out err
+  if args == ["--converse"] || args == ["--collect"] then
+    return ← Translator.converse (args == ["--converse"]) (← IO.getStdin) out err
   let input ← Reader.readAll (← IO.getStdin) ByteArray.empty
   match args with
   | ["--import-bq-schema", constant] =>
