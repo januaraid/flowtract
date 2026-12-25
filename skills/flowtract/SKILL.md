@@ -48,7 +48,7 @@ For this no Lean project, no requirement and no proof is needed. `flowtract asse
 steps from the project to the report with every option; `flowtract describe` prints them too. If this
 file disagrees with them, they win.
 
-**Install** (skip it if `flowtract --version` answers and `flowtract --help` works):
+**Install** (skip it if `flowtract describe` answers; `--version` and `--help` answer before `flowtract setup`, too):
 
 1. Find the system: Windows x86_64, Linux x86_64 or macOS arm64. Others have no build; say so.
 2. Tell the user what will be installed and where, and that the Lean toolchain takes about 3 GB. Then use

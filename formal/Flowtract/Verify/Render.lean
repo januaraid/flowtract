@@ -2513,6 +2513,7 @@ def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Nam
   (if i.model.contracts.isEmpty then "" else ", that external processing satisfies its contracts") ++
   (if i.translation.premises.isEmpty then "" else ", that the sizes the SQL measures fit INT64") ++
   (if i.model.clocks.isEmpty then "" else ", that the statements that\nuse the current time, and the one that makes the target, begin from 2000-01-01 on and before 2100-01-01 (UTC), in the order of the run") ++ ".\n" ++
+  (if i.model.among.isEmpty then "" else "Several statements read an input that `among` lists. Each reading has a name of its own; the plain name of the input\nstands for one of them, and it is not said which.\n") ++
   (if made.isEmpty then "" else "NOT VERIFIED is the processing that makes the rows of these input tables (a dbt seed, or a Dataform table\ndeclared disabled): " ++
     ", ".intercalate (made.map inComment) ++ ".\nWhat a proof needs of their rows has to be a stated assumption.\n") ++
   "A verification is established only if the goal of normal execution (`normalExecution`) is\nproved as well.\n-/\n\n" ++
