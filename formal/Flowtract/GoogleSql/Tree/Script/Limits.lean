@@ -622,13 +622,13 @@ def Fine (M : Meaning) (x : Ctx) (o : Asn) (when_ : Expr) (vs : List Col) (ls : 
 /-- 意味: `when_` の値が真偽値でも NULL でもない行。受け付けられた SQL では起こらない。 -/
 def Odd (M : Meaning) (x : Ctx) (o : Asn) (when_ : Expr) (r : Asn) : Prop := ∃ v : Value, Expr.Ev M x o r when_ (.ok v) ∧ v.isBoolish = false
 
-/-- 意味: `Scan.limited` は、書く行がどれも制限に合えば、行の列の値を変えずに渡し、合わない行があればエラーになる。 -/
-theorem limited_ev (hP : Helpers M) {s : Scan} {b : ColId} {when_ : Expr} {vs : List Col} {ls : List Limit}
-    (hb : ∀ c ∈ s.head.all, c.id < b) (hs : ∀ c ∈ vs, c.id ∈ s.head.ids) (hq : Quiet M when_)
+/-- 意味: `Scan.limited` は、書く行がどれも制限に合えば、行の列の値を変えずに渡し、合わない行があればエラーになる。`is` は、走査の列のどれか。 -/
+theorem limited_all (hP : Helpers M) {s : Scan} {b : ColId} {when_ : Expr} {vs : List Col} {ls : List Limit}
+    (hb : ∀ c ∈ s.head.all, c.id < b) (hq : Quiet M when_)
     (hl : ∀ l ∈ ls, ((l.length.getD 0 : Nat) : Int) ≤ Core.int64Max)
     (h : ∀ l, Scan.Ev M x o s (.ok l) → ∀ r ∈ l, (∃ v : Value, Is M x o r when_ v) ∧ ∃ us, r.vals (vs.map (·.id)) = some us) :
-    (∀ us, (∃ l, Scan.Ev M x o (s.limited b when_ vs ls) (.ok l) ∧ l.mapM (Asn.vals · (vs.map (·.id))) = some us) ↔
-      ∃ l, Scan.Ev M x o s (.ok l) ∧ (∀ r ∈ l, Fine M x o when_ vs ls r) ∧ l.mapM (Asn.vals · (vs.map (·.id))) = some us) ∧
+    (∀ is : List ColId, (∀ i ∈ is, i ∈ s.head.ids) → ∀ us, (∃ l, Scan.Ev M x o (s.limited b when_ vs ls) (.ok l) ∧ l.mapM (Asn.vals · is) = some us) ↔
+      ∃ l, Scan.Ev M x o s (.ok l) ∧ (∀ r ∈ l, Fine M x o when_ vs ls r) ∧ l.mapM (Asn.vals · is) = some us) ∧
     ((∃ err, Scan.Ev M x o (s.limited b when_ vs ls) (.error err)) → (∃ err, Scan.Ev M x o s (.error err)) ∨
       ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fine M x o when_ vs ls r ∨ Odd M x o when_ r) ∧
     (((∃ err, Scan.Ev M x o s (.error err)) ∨ ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fine M x o when_ vs ls r) →
@@ -637,7 +637,7 @@ theorem limited_ev (hP : Helpers M) {s : Scan} {b : ColId} {when_ : Expr} {vs : 
   · have hf : ∀ r, Fine M x o when_ vs ls r := fun r _ us _ => fits_none hn
     have he : s.limited b when_ vs ls = s := by simp only [Scan.limited, hn, ite_true]
     rw [he]
-    refine ⟨fun us => by simp only [hf, implies_true, true_and], .inl, ?_⟩
+    refine ⟨fun _ _ us => by simp only [hf, implies_true, true_and], .inl, ?_⟩
     rintro (h | ⟨_, _, r, _, h⟩)
     · exact h
     · exact absurd (hf r) h
@@ -668,16 +668,30 @@ theorem limited_ev (hP : Helpers M) {s : Scan} {b : ColId} {when_ : Expr} {vs : 
           · exact h.1)
     have he : s.limited b when_ vs ls = s.guarded b (ifE boolT when_ (misfit (vs.zip ls)) no) := by simp only [Scan.limited, hn]; rfl
     rw [he]
-    refine ⟨fun us => ?_, hg.2.1, fun h => hg.2.2 (h.imp id fun ⟨l, h1, r, hr, h2⟩ => ⟨l, h1, r, hr, .inl h2⟩)⟩
+    refine ⟨fun is hi us => ?_, hg.2.1, fun h => hg.2.2 (h.imp id fun ⟨l, h1, r, hr, h2⟩ => ⟨l, h1, r, hr, .inl h2⟩)⟩
     simp only [hg.1]
     constructor
     · rintro ⟨_, ⟨l, h1, h2, rfl⟩, h3⟩
       refine ⟨l, h1, h2, ?_⟩
       rw [each_mapM, each_map_left] at h3
-      exact each_mapM.2 (each_imp (fun r _ _ _ h => by rwa [vals_same (passed_same hb (by simpa using hs))] at h) h3)
+      exact each_mapM.2 (each_imp (fun r _ _ _ h => by rwa [vals_same (passed_same hb hi)] at h) h3)
     · rintro ⟨l, h1, h2, h3⟩
       refine ⟨_, ⟨l, h1, h2, rfl⟩, ?_⟩
       rw [each_mapM, each_map_left]
-      exact each_imp (fun r _ _ _ h => by rwa [vals_same (passed_same hb (by simpa using hs))]) (each_mapM.1 h3)
+      exact each_imp (fun r _ _ _ h => by rwa [vals_same (passed_same hb hi)]) (each_mapM.1 h3)
+
+/-- 意味: `Scan.limited` が渡す、列 `vs` の値。書く行がどれも制限に合えば、行の列の値を変えずに渡し、合わない行があればエラーになる。 -/
+theorem limited_ev (hP : Helpers M) {s : Scan} {b : ColId} {when_ : Expr} {vs : List Col} {ls : List Limit}
+    (hb : ∀ c ∈ s.head.all, c.id < b) (hs : ∀ c ∈ vs, c.id ∈ s.head.ids) (hq : Quiet M when_)
+    (hl : ∀ l ∈ ls, ((l.length.getD 0 : Nat) : Int) ≤ Core.int64Max)
+    (h : ∀ l, Scan.Ev M x o s (.ok l) → ∀ r ∈ l, (∃ v : Value, Is M x o r when_ v) ∧ ∃ us, r.vals (vs.map (·.id)) = some us) :
+    (∀ us, (∃ l, Scan.Ev M x o (s.limited b when_ vs ls) (.ok l) ∧ l.mapM (Asn.vals · (vs.map (·.id))) = some us) ↔
+      ∃ l, Scan.Ev M x o s (.ok l) ∧ (∀ r ∈ l, Fine M x o when_ vs ls r) ∧ l.mapM (Asn.vals · (vs.map (·.id))) = some us) ∧
+    ((∃ err, Scan.Ev M x o (s.limited b when_ vs ls) (.error err)) → (∃ err, Scan.Ev M x o s (.error err)) ∨
+      ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fine M x o when_ vs ls r ∨ Odd M x o when_ r) ∧
+    (((∃ err, Scan.Ev M x o s (.error err)) ∨ ∃ l, Scan.Ev M x o s (.ok l) ∧ ∃ r ∈ l, ¬ Fine M x o when_ vs ls r) →
+      ∃ err, Scan.Ev M x o (s.limited b when_ vs ls) (.error err)) :=
+  have h1 := limited_all hP hb hq hl h
+  ⟨h1.1 _ (by simpa using hs), h1.2⟩
 
 end Flowtract.GoogleSql.Tree
