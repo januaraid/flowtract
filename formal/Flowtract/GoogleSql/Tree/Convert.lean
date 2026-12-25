@@ -668,6 +668,10 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
       let p ← Cond.conv D W o cur outer on
       checked D o (← pick cur h.cols (arrayRel e outer (hoist hs q.cols.length q.rel) p))
     | _, _ => refuse (.value "ResolvedArrayScan" "array_expr_list" "several arrays" "one array")
+  -- written with other scans, where that is possible (`Tree.Plain`)
+  | .pivot .. => refuse (.value "ResolvedPivotScan" "pivot_expr_list" "a call or a column of this form" "calls without HAVING, over columns with value semantics")
+  | .unpivot .. => refuse (.value "ResolvedUnpivotScan" "unpivot_arg_list" "columns of this form" "columns with value semantics")
+  | .sample .. => refuse (.value "ResolvedSampleScan" "method" "a sample of this form" "a sample of the rows of a table")
   | .grouping h _ _ _ _ _ b => do
     let p ← b.conv D W o
     if p.cols = h.cols then .ok p else bad "ResolvedAggregateScan" "other columns than its grouping sets"

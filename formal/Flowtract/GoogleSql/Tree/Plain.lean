@@ -74,6 +74,57 @@ def plainSet (E : List Extern) (h : Head) (kind : String) (is : List (Scan × Li
     bySource h (sourceFn kind) fcs is (sourceFlags kind is.length)
   else .setOp h kind is
 
+/-! ## PIVOT, UNPIVOT, TABLESAMPLE -/
+
+/-- 意味: 条件が TRUE なら TRUE、ほかは NULL。 -/
+def mark (p : Expr) : Expr := .call (builtin "if") boolTy [p, boolLit true, .lit boolTy .null false 0]
+
+/-- **The rows where a condition holds are those with the greatest mark.**
+
+意味: 条件が TRUE の行だけを読む集約を、`HAVING MAX` で書いたもの。印は TRUE か NULL なので、最大の印を持つ行は、条件が TRUE の行である。 -/
+def Agg.marked : Agg → Agg
+  | .mk f t as d n h is l =>
+    if h = some "WHERE" then .mk f t (as.modify (as.length - is.length - 1) mark) d n (some "MAX") is l else .mk f t as d n h is l
+
+/-- 意味: `PIVOT`。キーでのグループ化と、値ごとの集約で書く。 -/
+def plainPivot (E : List Extern) (h : Head) (i : Scan) (ks : List (Col × Expr)) (calls : List Agg) (t : Expr) (vs : List Expr) (cs : List (Col × Int × Int)) : Scan :=
+  match pivotAggs calls t vs cs with
+  | some as => if Extern.leaves E (builtin "$is_not_distinct_from") then .aggregate h i ks (as.map fun a => (a.1, a.2.marked)) else .pivot h i ks calls t vs cs
+  | none => .pivot h i ks calls t vs cs
+
+/-- 意味: 列 `e` の STRUCT の、`k` 番目から数えて `n` 個のフィールドのどれかが NULL でないか。 -/
+def anySet (e : Col) : Nat → Nat → Expr
+  | _, 0 => boolLit false
+  | k, n + 1 => .call (builtin "if") boolTy [.call (builtin "$is_null") boolTy [.getField boolTy (.col e false) k], anySet e (k + 1) n, boolLit true]
+
+/-- 意味: 書き直してよい `UNPIVOT`。どの列の型にも値の意味があり、読む列も渡す列も、入力の列か、新しい列である。 -/
+def unpivotFits (E : List Extern) (h : Head) (below : List Col) (vs : List Col) (c : Col) (ls : List Expr) (as : List (List Col)) : Bool :=
+  let have_ (cs : List Col) (c : Col) : Bool := (kept cs).any (·.id = c.id)
+  !h.ordered && (ls.mapM litOf?).isSome && ls.length == as.length && as.all (fun a => a.length == vs.length && a.all (have_ below)) &&
+    (vs ++ [c]).all (·.type.sql?.isSome) && h.all.all (have_ (below ++ vs ++ [c])) &&
+    Extern.leaves E (builtin "$make_array") && Extern.leaves E (builtin "$is_null")
+
+/-- **UNPIVOT as an expansion of an array.**
+
+意味: `UNPIVOT`。行ごとに、組の列の値と名前からなる STRUCT の配列を作り、`UNNEST` で展開し、値がすべて NULL の要素を除き、フィールドを列に
+取り出す。 -/
+def plainUnpivot (E : List Extern) (h : Head) (i : Scan) (vs : List Col) (c : Col) (ls : List Expr) (as : List (List Col)) (ps : List (Col × Expr)) (n : Bool) : Scan :=
+  let below := i.head.all ++ ps.map (·.1)
+  if unpivotFits E h below vs c ls as then
+    let row : Ty := .struct ((vs ++ [c]).map fun c => ("", c.type))
+    let e : Col := ⟨freshId (below ++ vs ++ [c] ++ h.all), "$unpivot", "row", row⟩
+    let wide : Head := ⟨below ++ [e], false, []⟩
+    let rows : Expr := .call (builtin "$make_array") (.array row) ((as.zip ls).map fun a => .makeStruct row (a.1.map (.col · false) ++ [a.2]))
+    let all : Scan := .array wide (some (passedOn i ps)) [rows] [e] none none false
+    .project h ((vs ++ [c]).zipIdx.map fun c => (c.1, .getField c.1.type (.col e false) c.2)) (if n then all else .filter wide all (anySet e 0 vs.length))
+  else .unpivot h i vs c ls as ps n
+
+/-- 意味: `TABLESAMPLE`。行ごとに、残るかどうかが決まっていない条件での絞り込みで書く。 -/
+def plainSample (E : List Extern) (h : Head) (i : Scan) (m : String) (z : Expr) (u : String) : Scan :=
+  if Extern.leaves E (builtin "$less") ∧ Extern.leaves E (builtin "rand") then
+    .filter h i (.call (builtin "$less") boolTy [.call (builtin "rand") (.simple "DOUBLE") [], .lit (.simple "DOUBLE") (.double 0x3FE0000000000000) false 0])
+  else .sample h i m z u
+
 /-! ## The whole tree -/
 
 mutual
@@ -99,6 +150,9 @@ def Computed.plain (E : List Extern) : List (Col × Expr) → List (Col × Expr)
 def Aggs.plain (E : List Extern) : List (Col × Agg) → List (Col × Agg)
   | [] => []
   | (c, .mk f t as d n h o l) :: rest => (c, .mk f t (Exprs.plain E as) d n h o l) :: Aggs.plain E rest
+def Calls.plain (E : List Extern) : List Agg → List Agg
+  | [] => []
+  | .mk f t as d n h o l :: rest => .mk f t (Exprs.plain E as) d n h o l :: Calls.plain E rest
 def Wins.plain (E : List Extern) : List (Col × Win) → List (Col × Win)
   | [] => []
   | (c, .mk f t as d n fr) :: rest => (c, .mk f t (Exprs.plain E as) d n fr) :: Wins.plain E rest
@@ -134,6 +188,9 @@ def Scan.plain (E : List Extern) : Scan → Scan
   | .withs h es q => .withs h (Entries.plain E es) (q.plain E)
   | .withRef h n => .withRef h n
   | .tvf h n a rs out as is sig => .tvf h n a rs out (TvfArgs.plain E as) is sig
+  | .pivot h i ks calls t vs cs => plainPivot E h (i.plain E) (Computed.plain E ks) (Calls.plain E calls) (t.plain E) (Exprs.plain E vs) cs
+  | .unpivot h i vs c ls as ps n => plainUnpivot E h (i.plain E) vs c ls as (Computed.plain E ps) n
+  | .sample h i m z u => plainSample E h (i.plain E) m z u
   | .orderBy h i is => .orderBy h (i.plain E) is
   | .limit h i c d => .limit h (i.plain E) c d
 end

@@ -52,7 +52,8 @@ theorem extremal_eq {kind : String} {max : Bool} (h : havingOf (some kind) = .ok
   classical
   unfold Core.extremal chosenRows
   refine List.filter_congr fun r _ => ?_
-  rw [Bool.eq_iff_iff, decide_eq_true_iff, Bool.and_eq_true, List.all_eq_true]
+  have hw : kind ≠ "WHERE" := by rcases hk with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> decide
+  rw [Bool.eq_iff_iff, ite_eq_right hw, decide_eq_true_iff, Bool.and_eq_true, List.all_eq_true]
   have none_le : ∀ v : Value, Core.Value.le none v = true := fun v => by
     cases v with
     | none => simp [Core.Value.le]
@@ -122,7 +123,7 @@ theorem ignoreOf_ok {f : Fn} {nulls : String} {i : Bool} (h : ignoreOf f nulls =
     · simp at h
 
 theorem havingOf_ok {hv : Option String} {max : Option Bool} (h : havingOf hv = .ok max) :
-    (∀ kind, hv = some kind → kind = "MAX" ∨ kind = "MIN") ∧ max.isSome = hv.isSome := by
+    (∀ kind, hv = some kind → kind = "MAX" ∨ kind = "MIN" ∨ kind = "WHERE") ∧ max.isSome = hv.isSome := by
   cases hv with
   | none => cases h; exact ⟨nofun, rfl⟩
   | some kind =>
@@ -130,7 +131,7 @@ theorem havingOf_ok {hv : Option String} {max : Option Bool} (h : havingOf hv = 
     split at h
     · cases h; exact ⟨fun _ e => by cases e; exact .inl ‹_›, rfl⟩
     · split at h
-      · cases h; exact ⟨fun _ e => by cases e; exact .inr ‹_›, rfl⟩
+      · cases h; exact ⟨fun _ e => by cases e; exact .inr (.inl ‹_›), rfl⟩
       · simp at h
 
 theorem Each.nil_right {α β : Type} {R : α → β → Prop} {l : List α} (h : Each R l []) : l = [] := by

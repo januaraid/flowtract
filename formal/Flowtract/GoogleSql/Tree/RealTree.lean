@@ -344,6 +344,7 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     exact array_real (Input.real hk hG hx i h1) (fun hO => Expr.real hk hG hx hO a h2) h3.1 h3.2 (fun hO => Cond.real hk hG hx hO on h4) h5 h
   | .array hd i [] _ off on out, _, h | .array hd i (_ :: _ :: _) _ off on out, _, h | .array hd i [_] [] off on out, _, h
   | .array hd i [_] (_ :: _ :: _) off on out, _, h => by simp [Scan.conv, bind_ok] at h
+  | .pivot .., _, h | .unpivot .., _, h | .sample .., _, h => by simp [Scan.conv] at h
   | .grouping hd i ks as gs cs b, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨p, h2, h⟩ := h
@@ -395,7 +396,7 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
       simp only [Scan.conv, bind_ok, bad_else] at h
       obtain ⟨n, h3, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
       exact top_real (Scan.real hk hG hx i h4) h3 h5 (by simpa using h6) h7 h8 h
-    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .analytic .., h | .setOp .., h
+    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .pivot .., h | .unpivot .., h | .sample .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
       simp only [bind_ok, refuse_else] at h

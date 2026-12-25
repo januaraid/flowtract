@@ -174,6 +174,7 @@ def Scan.unprotected (D : Decls) : Scan → Bool
   | .setOp _ _ is => Inputs.unprotected D is
   | .array _ i as _ _ on _ => Scan.unprotected? D i || Exprs.unprotected D as || Expr.unprotected? D on
   | .grouping _ _ _ _ _ _ b => b.unprotected D
+  | .pivot _ i .. | .unpivot _ i .. | .sample _ i .. => i.unprotected D
   | .withs _ es q => Entries.unprotected D es || q.unprotected D
   | .tvf _ _ _ _ _ as _ _ => Args.unprotected D as
   | .orderBy _ i _ => i.unprotected D
@@ -182,9 +183,12 @@ end
 
 /-- 意味: ノードの、どれかの場合の、どれかの文についての同じ判定。 -/
 def Stage.unprotected (D : Decls) : Stage → Bool
-  | .single _ s => s.scan.unprotected D
-  | .script s => s.any (·.stmt.scan.unprotected D)
-  | .update c u r => (c ++ u ++ r.getD []).any (·.stmt.scan.unprotected D)
+  | .single _ s => of s
+  | .script s => s.any (of ·.stmt)
+  | .update c u r => (c ++ u ++ r.getD []).any (of ·.stmt)
+where
+  /-- As the conversion reads it: with the clauses that `Tree.Plain` writes anew. -/
+  of (s : Stmt) : Bool := (s.plain D.externs).scan.unprotected D
 
 end Flowtract.GoogleSql.Tree
 

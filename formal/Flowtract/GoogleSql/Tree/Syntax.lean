@@ -222,7 +222,7 @@ inductive Expr where
   | subquery (type : Ty) (kind : String) (params : List (Col × Bool)) (input : Option Expr)
       (scan : Scan)
 /-- 意味: 集約関数の呼び出し。`args` は、グループの行ごとに計算する式の全部で、関数の引数、`HAVING MAX`・`HAVING MIN` の式（`having` があれば
-1 つ）、`ORDER BY` のキーの列の順に並ぶ。`having` は `MAX` か `MIN`。
+1 つ）、`ORDER BY` のキーの列の順に並ぶ。`having` は `MAX` か `MIN`。`PIVOT` の意味を述べるところでは `WHERE` で、式の値が TRUE の行だけを読む。
 
 例: `ARRAY_AGG(x ORDER BY k LIMIT 3)` の `args` は `x` と `k`。 -/
 inductive Agg where
@@ -273,6 +273,15 @@ inductive Scan where
   `resolved`: the types of the arguments once more, as the analyzer saw them. -/
   | tvf (head : Head) (name alias : String) (resolved : List Kept) (output : List (String × Ty))
       (args : List TvfArg) (indexes : List Nat) (sig : Sig)
+  /-- PIVOT. `cols`: every column it makes, with the positions of its call and of its value. -/
+  | pivot (head : Head) (input : Scan) (keys : List (Col × Expr)) (calls : List Agg) (target : Expr) (values : List Expr)
+      (cols : List (Col × Int × Int))
+  /-- UNPIVOT. For every one of `args` a row, with the values of its columns in `values` and its label in `label`; `passed`: the other
+  columns; `nulls`: INCLUDE NULLS. -/
+  | unpivot (head : Head) (input : Scan) (values : List Col) (label : Col) (labels : List Expr) (args : List (List Col))
+      (passed : List (Col × Expr)) (nulls : Bool)
+  /-- TABLESAMPLE. -/
+  | sample (head : Head) (input : Scan) (method : String) (size : Expr) (unit : String)
   | orderBy (head : Head) (input : Scan) (items : List OrderItem)
   | limit (head : Head) (input : Scan) (count : Option Expr) (offset : Option Expr)
 end
@@ -299,7 +308,7 @@ def Expr.type : Expr → Ty
 def Scan.head : Scan → Head
   | .singleRow h | .table h .. | .filter h .. | .project h .. | .join h .. | .aggregate h .. | .grouping h ..
   | .analytic h .. | .setOp h .. | .array h .. | .withs h .. | .withRef h _ | .tvf h ..
-  | .orderBy h .. | .limit h .. => h
+  | .pivot h .. | .unpivot h .. | .sample h .. | .orderBy h .. | .limit h .. => h
 
 /-- The name of a type, for messages. -/
 def Ty.show : Ty → String

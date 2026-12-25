@@ -86,10 +86,20 @@ theorem Ctx.Same.add {x x' : Ctx} (h : Ctx.Same M x x') (n : String) {s s' : Sca
 
 /-! ## Lists of expressions -/
 
-section
-variable {x x' : Ctx} {o r : Asn}
+/-- 意味: 式 `a` に、場所 `x`、外側の行 `o`、行 `r` で許される結果が、式 `a'` にも、場所 `x'`、外側の行 `o'`、行 `r'` で許されること。 -/
+structure Expr.To (M : Meaning) (x : Ctx) (o r : Asn) (x' : Ctx) (o' r' : Asn) (a a' : Expr) : Prop where
+  type : a.type = a'.type
+  part : partOf a = partOf a'
+  ev : ∀ {res}, Expr.Ev M x o r a res → Expr.Ev M x' o' r' a' res
+  apart : ∀ {e}, (∃ p, Apart M a p ∧ Expr.Ev M x o r p (.error e)) → ∃ p, Apart M a' p ∧ Expr.Ev M x' o' r' p (.error e)
 
-theorem valueArgs_same {as as' : List Expr} (h : Each (Expr.Same M x x') as as') : Each (Expr.Same M x x') (valueArgs as) (valueArgs as') := by
+theorem Expr.Same.to {x x' : Ctx} {a a' : Expr} (h : Expr.Same M x x' a a') (o r : Asn) : Expr.To M x o r x' o r a a' :=
+  ⟨h.type, h.part, (h.ev o r _).1, (h.apart o r _).1⟩
+
+section
+variable {x x' : Ctx} {o r o' r' : Asn}
+
+theorem valueArgs_to {as as' : List Expr} (h : Each (Expr.To M x o r x' o' r') as as') : Each (Expr.To M x o r x' o' r') (valueArgs as) (valueArgs as') := by
   induction h using Each.ind with
   | nil => trivial
   | cons a _ ih =>
@@ -98,7 +108,7 @@ theorem valueArgs_same {as as' : List Expr} (h : Each (Expr.Same M x x') as as')
     · exact ⟨a, ih⟩
     · exact ih
 
-theorem parts_same {as as' : List Expr} (h : Each (Expr.Same M x x') as as') : as.filterMap partOf = as'.filterMap partOf := by
+theorem parts_to {as as' : List Expr} (h : Each (Expr.To M x o r x' o' r') as as') : as.filterMap partOf = as'.filterMap partOf := by
   induction h using Each.ind with
   | nil => rfl
   | cons a _ ih => simp only [List.filterMap_cons, a.part, ih]
@@ -110,79 +120,126 @@ theorem Each.to_mem {α β : Type} {R : α → β → Prop} : ∀ {l : List α} 
     · obtain ⟨b, hb, hr⟩ := Each.to_mem hs a ha
       exact ⟨b, List.mem_cons_of_mem _ hb, hr⟩
 
-theorem Exprs.Ev.same {as as' : List Expr} {res} (h : Each (Expr.Same M x x') as as') (hv : Exprs.Ev M x o r as res) : Exprs.Ev M x' o r as' res := by
+theorem same_to {as as' : List Expr} (h : Each (Expr.Same M x x') as as') (o r : Asn) : Each (Expr.To M x o r x' o r) as as' := by
+  induction h using Each.ind with
+  | nil => trivial
+  | cons a _ ih => exact ⟨a.to o r, ih⟩
+
+theorem Exprs.Ev.to {as as' : List Expr} {res} (h : Each (Expr.To M x o r x' o' r') as as') (hv : Exprs.Ev M x o r as res) : Exprs.Ev M x' o' r' as' res := by
   induction h using Each.ind generalizing res with
   | nil => cases hv with
     | nil => exact .nil
     | err h _ => cases h
   | cons a e ih => cases hv with
-    | cons h1 h2 => exact .cons ((a.ev ..).1 h1) (ih h2)
+    | cons h1 h2 => exact .cons (a.ev h1) (ih h2)
     | err h1 h2 =>
       obtain ⟨b, hb, hr⟩ := Each.to_mem (Each.cons a e) _ h1
-      exact .err hb ((hr.ev ..).1 h2)
+      exact .err hb (hr.ev h2)
 
-theorem Operands.Ev.same {as as' : List Expr} {rs} (h : Each (Expr.Same M x x') as as') (hv : Operands.Ev M x o r as rs) : Operands.Ev M x' o r as' rs := by
+theorem Exprs.Ev.same {as as' : List Expr} {res} (h : Each (Expr.Same M x x') as as') (hv : Exprs.Ev M x o r as res) : Exprs.Ev M x' o r as' res :=
+  hv.to (same_to h o r)
+
+theorem Operands.Ev.to {as as' : List Expr} {rs} (h : Each (Expr.To M x o r x' o' r') as as') (hv : Operands.Ev M x o r as rs) : Operands.Ev M x' o' r' as' rs := by
   induction h using Each.ind generalizing rs with
   | nil => cases hv; exact .nil
   | cons a _ ih => cases hv with
-    | cons h1 h2 => exact .cons ((a.ev ..).1 h1) (ih h2)
+    | cons h1 h2 => exact .cons (a.ev h1) (ih h2)
 
-theorem FirstNonNull.Ev.same {as as' : List Expr} {res} (h : Each (Expr.Same M x x') as as') (hv : FirstNonNull.Ev M x o r as res) : FirstNonNull.Ev M x' o r as' res := by
+theorem FirstNonNull.Ev.to {as as' : List Expr} {res} (h : Each (Expr.To M x o r x' o' r') as as') (hv : FirstNonNull.Ev M x o r as res) :
+    FirstNonNull.Ev M x' o' r' as' res := by
   induction h using Each.ind generalizing res with
   | nil => cases hv; exact .nil
   | cons a _ ih => cases hv with
-    | found h1 => exact .found ((a.ev ..).1 h1)
-    | next h1 h2 => exact .next ((a.ev ..).1 h1) (ih h2)
-    | err h1 => exact .err ((a.ev ..).1 h1)
+    | found h1 => exact .found (a.ev h1)
+    | next h1 h2 => exact .next (a.ev h1) (ih h2)
+    | err h1 => exact .err (a.ev h1)
 
-theorem Case.Ev.same : ∀ {as as' : List Expr} {v res}, Each (Expr.Same M x x') as as' → Case.Ev M x o r v as res → Case.Ev M x' o r v as' res
-  | [_], [_], _, _, ⟨a, _⟩, .else h => .else ((a.ev ..).1 h)
-  | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, b, _⟩, .hit h1 h2 h3 => .hit ((a.ev ..).1 h1) h2 ((b.ev ..).1 h3)
-  | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, _, c⟩, .miss h1 h2 h3 => .miss ((a.ev ..).1 h1) h2 (Case.Ev.same c h3)
-  | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, _, _⟩, .err h1 => .err ((a.ev ..).1 h1)
-  | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, _, _⟩, .bad h1 h2 => .bad ((a.ev ..).1 h1) h2
+theorem Case.Ev.to : ∀ {as as' : List Expr} {v res}, Each (Expr.To M x o r x' o' r') as as' → Case.Ev M x o r v as res → Case.Ev M x' o' r' v as' res
+  | [_], [_], _, _, ⟨a, _⟩, .else h => .else (a.ev h)
+  | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, b, _⟩, .hit h1 h2 h3 => .hit (a.ev h1) h2 (b.ev h3)
+  | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, _, c⟩, .miss h1 h2 h3 => .miss (a.ev h1) h2 (Case.Ev.to c h3)
+  | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, _, _⟩, .err h1 => .err (a.ev h1)
+  | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, _, _⟩, .bad h1 h2 => .bad (a.ev h1) h2
 
 /-! ## Expressions -/
 
-theorem apart_call {f : Fn} {t : Ty} {as as' : List Expr} (h : Each (Expr.Same M x x') as as')
-    (he : ∀ res, Expr.Ev M x o r (.call f t as) res → Expr.Ev M x' o r (.call f t as') res) {e : Err} :
-    (∃ p, Apart M (.call f t as) p ∧ Expr.Ev M x o r p (.error e)) → ∃ p, Apart M (.call f t as') p ∧ Expr.Ev M x' o r p (.error e) := by
+theorem apart_to {f : Fn} {t : Ty} {as as' : List Expr} (h : Each (Expr.To M x o r x' o' r') as as')
+    (he : ∀ res, Expr.Ev M x o r (.call f t as) res → Expr.Ev M x' o' r' (.call f t as') res) {e : Err} :
+    (∃ p, Apart M (.call f t as) p ∧ Expr.Ev M x o r p (.error e)) → ∃ p, Apart M (.call f t as') p ∧ Expr.Ev M x' o' r' p (.error e) := by
   rintro ⟨p, h1, h2⟩
   cases h1 with
   | extern h => exact ⟨_, .extern h, he _ h2⟩
   | call h3 h4 =>
-    obtain ⟨b, hb, hr⟩ := Each.to_mem (valueArgs_same h) _ h3
-    obtain ⟨p', h5, h6⟩ := (hr.apart ..).1 ⟨p, h4, h2⟩
+    obtain ⟨b, hb, hr⟩ := Each.to_mem (valueArgs_to h) _ h3
+    obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h4, h2⟩
     exact ⟨p', .call hb h5, h6⟩
 
-theorem call_ev {f : Fn} {t : Ty} {as as' : List Expr} {res} (h : Each (Expr.Same M x x') as as')
-    (hv : Expr.Ev M x o r (.call f t as) res) : Expr.Ev M x' o r (.call f t as') res := by
-  have hp := parts_same h
-  have hs := valueArgs_same h
+theorem call_ev {f : Fn} {t : Ty} {as as' : List Expr} {res} (h : Each (Expr.To M x o r x' o' r') as as')
+    (hv : Expr.Ev M x o r (.call f t as) res) : Expr.Ev M x' o' r' (.call f t as') res := by
+  have hp := parts_to h
+  have hs := valueArgs_to h
   cases hv with
-  | call h1 h2 h3 => exact .call h1 (h2.same hs) (hp ▸ h3)
-  | callErr h1 h2 => exact .callErr h1 (h2.same hs)
-  | callForm h1 h2 h3 => exact .callForm h1 (h2.same hs) (hp ▸ h3)
-  | conn h1 h2 h3 => exact .conn h1 (h2.same h) h3
-  | connBad h1 h2 h3 h4 => exact .connBad h1 (h2.same h) h3 h4
+  | call h1 h2 h3 => exact .call h1 (h2.to hs) (hp ▸ h3)
+  | callErr h1 h2 => exact .callErr h1 (h2.to hs)
+  | callForm h1 h2 h3 => exact .callForm h1 (h2.to hs) (hp ▸ h3)
+  | conn h1 h2 h3 => exact .conn h1 (h2.to h) h3
+  | connBad h1 h2 h3 h4 => exact .connBad h1 (h2.to h) h3 h4
   | ifTrue h1 h2 h3 => match as', h with
-    | [_, _, _], ⟨a, b, _, _⟩ => exact .ifTrue h1 ((a.ev ..).1 h2) ((b.ev ..).1 h3)
+    | [_, _, _], ⟨a, b, _, _⟩ => exact .ifTrue h1 (a.ev h2) (b.ev h3)
   | ifElse h1 h2 h3 h4 => match as', h with
-    | [_, _, _], ⟨a, _, c, _⟩ => exact .ifElse h1 ((a.ev ..).1 h2) h3 ((c.ev ..).1 h4)
+    | [_, _, _], ⟨a, _, c, _⟩ => exact .ifElse h1 (a.ev h2) h3 (c.ev h4)
   | ifErr h1 h2 => match as', h with
-    | [_, _, _], ⟨a, _, _, _⟩ => exact .ifErr h1 ((a.ev ..).1 h2)
+    | [_, _, _], ⟨a, _, _, _⟩ => exact .ifErr h1 (a.ev h2)
   | ifBad h1 h2 h3 => match as', h with
-    | [_, _, _], ⟨a, _, _, _⟩ => exact .ifBad h1 ((a.ev ..).1 h2) h3
-  | first h1 h2 => exact .first h1 (h2.same h)
-  | caseNo h1 h2 => exact .caseNo h1 (h2.same h)
+    | [_, _, _], ⟨a, _, _, _⟩ => exact .ifBad h1 (a.ev h2) h3
+  | first h1 h2 => exact .first h1 (h2.to h)
+  | caseNo h1 h2 => exact .caseNo h1 (h2.to h)
   | caseWith h1 h2 h3 => match as', h with
-    | _ :: _, ⟨a, as⟩ => exact .caseWith h1 ((a.ev ..).1 h2) (h3.same as)
+    | _ :: _, ⟨a, as⟩ => exact .caseWith h1 (a.ev h2) (h3.to as)
   | caseErr h1 h2 => match as', h with
-    | _ :: _, ⟨a, as⟩ => exact .caseErr h1 ((a.ev ..).1 h2)
+    | _ :: _, ⟨a, as⟩ => exact .caseErr h1 (a.ev h2)
   | early h1 h2 h3 h4 =>
     obtain ⟨b, hb, hr⟩ := Each.to_mem hs _ h2
-    obtain ⟨p', h5, h6⟩ := (hr.apart ..).1 ⟨_, h3, h4⟩
+    obtain ⟨p', h5, h6⟩ := hr.apart ⟨_, h3, h4⟩
     exact .early h1 hb h5 h6
+
+theorem call_to (f : Fn) (t : Ty) {as as' : List Expr} (h : Each (Expr.To M x o r x' o' r') as as') : Expr.To M x o r x' o' r' (.call f t as) (.call f t as') :=
+  ⟨rfl, rfl, call_ev h, apart_to h fun _ => call_ev h⟩
+
+theorem cast_to (t : Ty) {a a' : Expr} (s : Bool) (h : Expr.To M x o r x' o' r' a a') : Expr.To M x o r x' o' r' (.cast t a s) (.cast t a' s) := by
+  refine ⟨rfl, rfl, fun hv => ?_, ?_⟩
+  · cases hv with
+    | cast h1 h2 => exact .cast (h.ev h1) (h.type ▸ h2)
+    | castErr h1 => exact .castErr (h.ev h1)
+  · rintro e ⟨p, h1, h2⟩
+    cases h1 with
+    | cast h1 => obtain ⟨p', h5, h6⟩ := h.apart ⟨p, h1, h2⟩; exact ⟨p', .cast h5, h6⟩
+
+theorem getField_to (t : Ty) {a a' : Expr} (i : Nat) (h : Expr.To M x o r x' o' r' a a') : Expr.To M x o r x' o' r' (.getField t a i) (.getField t a' i) := by
+  refine ⟨rfl, rfl, fun hv => ?_, ?_⟩
+  · cases hv with
+    | getField h1 h2 => exact .getField (h.ev h1) h2
+    | getNull h1 => exact .getNull (h.ev h1)
+    | getBad h1 h2 => exact .getBad (h.ev h1) h2
+    | getErr h1 => exact .getErr (h.ev h1)
+  · rintro e ⟨p, h1, h2⟩
+    cases h1 with
+    | getField h1 => obtain ⟨p', h5, h6⟩ := h.apart ⟨p, h1, h2⟩; exact ⟨p', .getField h5, h6⟩
+
+theorem makeStruct_to (t : Ty) {as as' : List Expr} (h : Each (Expr.To M x o r x' o' r') as as') : Expr.To M x o r x' o' r' (.makeStruct t as) (.makeStruct t as') := by
+  refine ⟨rfl, rfl, fun hv => ?_, ?_⟩
+  · cases hv with
+    | makeStruct h1 => exact .makeStruct (h1.to h)
+    | makeErr h1 => exact .makeErr (h1.to h)
+  · rintro e ⟨p, h1, h2⟩
+    cases h1 with
+    | makeStruct h0 h1 =>
+      obtain ⟨b, hb, hr⟩ := Each.to_mem h _ h0
+      obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h1, h2⟩; exact ⟨p', .makeStruct hb h5, h6⟩
+
+/-- Outcomes that go over in both directions. -/
+theorem Expr.Same.of_to {a a' : Expr} (h : ∀ o r, Expr.To M x o r x' o r a a') (h' : ∀ o r, Expr.To M x' o r x o r a' a) : Expr.Same M x x' a a' :=
+  ⟨(h .empty .empty).type, (h .empty .empty).part, fun o r _ => ⟨(h o r).ev, (h' o r).ev⟩, fun o r _ => ⟨(h o r).apart, (h' o r).apart⟩⟩
 
 /-- Two expressions with the same outcomes in both directions. -/
 theorem Expr.Same.of {a a' : Expr} (ht : a.type = a'.type) (hp : partOf a = partOf a')
@@ -192,8 +249,7 @@ theorem Expr.Same.of {a a' : Expr} (ht : a.type = a'.type) (hp : partOf a = part
     Expr.Same M x x' a a' := ⟨ht, hp, fun o r res => ⟨h o r res, h' o r res⟩, fun o r e => ⟨k o r e, k' o r e⟩⟩
 
 theorem call_same (f : Fn) (t : Ty) {as as' : List Expr} (h : Each (Expr.Same M x x') as as') : Expr.Same M x x' (.call f t as) (.call f t as') :=
-  have h' := Each.symm (fun _ _ => Expr.Same.symm) h
-  .of rfl rfl (fun _ _ _ => call_ev h) (fun _ _ _ => call_ev h') (fun _ _ _ => apart_call h fun _ => call_ev h) fun _ _ _ => apart_call h' fun _ => call_ev h'
+  .of_to (fun o r => call_to f t (same_to h o r)) fun o r => call_to f t (same_to (Each.symm (fun _ _ => Expr.Same.symm) h) o r)
 
 theorem lit_same (t : Ty) (l : Lit) (b : Bool) (i : Int) : Expr.Same M x x' (.lit t l b i) (.lit t l b i) := by
   refine .of rfl rfl ?_ ?_ ?_ ?_
@@ -213,49 +269,14 @@ theorem col_same (c : Col) (b : Bool) : Expr.Same M x x' (.col c b) (.col c b) :
   · rintro o r e ⟨p, h, -⟩; cases h
   · rintro o r e ⟨p, h, -⟩; cases h
 
-theorem cast_same (t : Ty) {a a' : Expr} (s : Bool) (h : Expr.Same M x x' a a') : Expr.Same M x x' (.cast t a s) (.cast t a' s) := by
-  have key : ∀ {x x' : Ctx} {a a' : Expr}, Expr.Same M x x' a a' → ∀ o r res, Expr.Ev M x o r (.cast t a s) res → Expr.Ev M x' o r (.cast t a' s) res := by
-    intro x x' a a' h o r res hv
-    cases hv with
-    | cast h1 h2 => exact .cast ((h.ev ..).1 h1) (h.type ▸ h2)
-    | castErr h1 => exact .castErr ((h.ev ..).1 h1)
-  have key' : ∀ {x x' : Ctx} {a a' : Expr}, Expr.Same M x x' a a' → ∀ o r e, (∃ p, Apart M (.cast t a s) p ∧ Expr.Ev M x o r p (.error e)) →
-      ∃ p, Apart M (.cast t a' s) p ∧ Expr.Ev M x' o r p (.error e) := by
-    rintro x x' a a' h o r e ⟨p, h1, h2⟩
-    cases h1 with
-    | cast h1 => obtain ⟨p', h5, h6⟩ := (h.apart ..).1 ⟨p, h1, h2⟩; exact ⟨p', .cast h5, h6⟩
-  exact .of rfl rfl (key h) (key h.symm) (key' h) (key' h.symm)
+theorem cast_same (t : Ty) {a a' : Expr} (s : Bool) (h : Expr.Same M x x' a a') : Expr.Same M x x' (.cast t a s) (.cast t a' s) :=
+  .of_to (fun o r => cast_to t s (h.to o r)) fun o r => cast_to t s (h.symm.to o r)
 
-theorem getField_same (t : Ty) {a a' : Expr} (i : Nat) (h : Expr.Same M x x' a a') : Expr.Same M x x' (.getField t a i) (.getField t a' i) := by
-  have key : ∀ {x x' : Ctx} {a a' : Expr}, Expr.Same M x x' a a' → ∀ o r res, Expr.Ev M x o r (.getField t a i) res → Expr.Ev M x' o r (.getField t a' i) res := by
-    intro x x' a a' h o r res hv
-    cases hv with
-    | getField h1 h2 => exact .getField ((h.ev ..).1 h1) h2
-    | getNull h1 => exact .getNull ((h.ev ..).1 h1)
-    | getBad h1 h2 => exact .getBad ((h.ev ..).1 h1) h2
-    | getErr h1 => exact .getErr ((h.ev ..).1 h1)
-  have key' : ∀ {x x' : Ctx} {a a' : Expr}, Expr.Same M x x' a a' → ∀ o r e, (∃ p, Apart M (.getField t a i) p ∧ Expr.Ev M x o r p (.error e)) →
-      ∃ p, Apart M (.getField t a' i) p ∧ Expr.Ev M x' o r p (.error e) := by
-    rintro x x' a a' h o r e ⟨p, h1, h2⟩
-    cases h1 with
-    | getField h1 => obtain ⟨p', h5, h6⟩ := (h.apart ..).1 ⟨p, h1, h2⟩; exact ⟨p', .getField h5, h6⟩
-  exact .of rfl rfl (key h) (key h.symm) (key' h) (key' h.symm)
+theorem getField_same (t : Ty) {a a' : Expr} (i : Nat) (h : Expr.Same M x x' a a') : Expr.Same M x x' (.getField t a i) (.getField t a' i) :=
+  .of_to (fun o r => getField_to t i (h.to o r)) fun o r => getField_to t i (h.symm.to o r)
 
-theorem makeStruct_same (t : Ty) {as as' : List Expr} (h : Each (Expr.Same M x x') as as') : Expr.Same M x x' (.makeStruct t as) (.makeStruct t as') := by
-  have key : ∀ {x x' : Ctx} {as as' : List Expr}, Each (Expr.Same M x x') as as' → ∀ o r res, Expr.Ev M x o r (.makeStruct t as) res → Expr.Ev M x' o r (.makeStruct t as') res := by
-    intro x x' a a' h o r res hv
-    cases hv with
-    | makeStruct h1 => exact .makeStruct (h1.same h)
-    | makeErr h1 => exact .makeErr (h1.same h)
-  have key' : ∀ {x x' : Ctx} {as as' : List Expr}, Each (Expr.Same M x x') as as' → ∀ o r e, (∃ p, Apart M (.makeStruct t as) p ∧ Expr.Ev M x o r p (.error e)) →
-      ∃ p, Apart M (.makeStruct t as') p ∧ Expr.Ev M x' o r p (.error e) := by
-    rintro x x' a a' h o r e ⟨p, h1, h2⟩
-    cases h1 with
-    | makeStruct h0 h1 =>
-      obtain ⟨b, hb, hr⟩ := Each.to_mem h _ h0
-      obtain ⟨p', h5, h6⟩ := (hr.apart ..).1 ⟨p, h1, h2⟩; exact ⟨p', .makeStruct hb h5, h6⟩
-  have h' := Each.symm (fun _ _ => Expr.Same.symm) h
-  exact .of rfl rfl (key h) (key h') (key' h) (key' h')
+theorem makeStruct_same (t : Ty) {as as' : List Expr} (h : Each (Expr.Same M x x') as as') : Expr.Same M x x' (.makeStruct t as) (.makeStruct t as') :=
+  .of_to (fun o r => makeStruct_to t (same_to h o r)) fun o r => makeStruct_to t (same_to (Each.symm (fun _ _ => Expr.Same.symm) h) o r)
 
 theorem ids_same {s s' : Scan} (h : Scan.Same M x x' s s') : s.head.ids = s'.head.ids := by rw [h.head]
 
@@ -342,16 +363,23 @@ theorem ArgRows.Ev.same {as as' : List Expr} (h : Each (Expr.Same M x x') as as'
   | _, _, .cons h1 h2 => .cons (h1.same h) (ArgRows.Ev.same h h2)
   | _, _, .err h1 h2 => .err h1 (h2.same h)
 
-/-- 意味: 引数の式だけが違う、同じ集約関数の呼び出し。 -/
-def Agg.Same (M : Meaning) (x x' : Ctx) : Agg → Agg → Prop
-  | .mk f t as d n h o l, b => ∃ as', b = .mk f t as' d n h o l ∧ Each (Expr.Same M x x') as as'
+/-- 意味: 集約 `a` に、場所 `x` で許される結果が、集約 `b` に、場所 `x'` で許される結果とちょうど同じであること。 -/
+def Agg.Same (M : Meaning) (x x' : Ctx) (a b : Agg) : Prop := ∀ o rows res, Agg.Ev M x o a rows res ↔ Agg.Ev M x' o b rows res
 
-theorem Agg.Same.symm : ∀ {a b : Agg}, Agg.Same M x x' a b → Agg.Same M x' x b a
-  | .mk .., _, ⟨_, rfl, h⟩ => ⟨_, rfl, Each.symm (fun _ _ => Expr.Same.symm) h⟩
+theorem Agg.Same.symm {a b : Agg} (h : Agg.Same M x x' a b) : Agg.Same M x' x b a := fun o rows res => (h o rows res).symm
 
-theorem Agg.Ev.same : ∀ {a b : Agg} {rows : List Asn} {res}, Agg.Same M x x' a b → Agg.Ev M x o a rows res → Agg.Ev M x' o b rows res
-  | .mk .., _, _, _, ⟨_, rfl, h⟩, .mk h1 h2 h3 => .mk (h1.same h) (Each.length h ▸ h2) h3
-  | .mk .., _, _, _, ⟨_, rfl, h⟩, .err h1 => .err (h1.same h)
+theorem Agg.Ev.same {a b : Agg} {rows : List Asn} {res} (h : Agg.Same M x x' a b) (hv : Agg.Ev M x o a rows res) : Agg.Ev M x' o b rows res := (h ..).1 hv
+
+/-- Calls that differ in the expressions of the arguments only. -/
+theorem agg_same (f : Fn) (t : Ty) {as as' : List Expr} (d : Bool) (n : String) (hv : Option String) (is : List OrderItem) (l : Option Expr) (h : Each (Expr.Same M x x') as as') :
+    Agg.Same M x x' (.mk f t as d n hv is l) (.mk f t as' d n hv is l) := by
+  have key : ∀ {x x' : Ctx} {as as' : List Expr}, Each (Expr.Same M x x') as as' → ∀ o rows res,
+      Agg.Ev M x o (.mk f t as d n hv is l) rows res → Agg.Ev M x' o (.mk f t as' d n hv is l) rows res := by
+    intro x x' as as' h o rows res hv
+    cases hv with
+    | mk h1 h2 h3 => exact .mk (h1.same h) (Each.length h ▸ h2) h3
+    | err h1 => exact .err (h1.same h)
+  exact fun o rows res => ⟨key h o rows res, key (Each.symm (fun _ _ => Expr.Same.symm) h) o rows res⟩
 
 abbrev AggsSame (M : Meaning) (x x' : Ctx) : List (Col × Agg) → List (Col × Agg) → Prop :=
   Each fun a b => a.1 = b.1 ∧ Agg.Same M x x' a.2 b.2
@@ -715,6 +743,109 @@ theorem tvf_same (h : Head) (n a : String) (rs : List Kept) (out : List (String 
     | tvfArgErr h1 => exact .tvfArgErr (h1.same ha)
     | input hm _ => cases hm
   exact .of rfl (key ha) (key (Each.symm (fun _ _ => TvfArg.Same.symm) ha))
+
+/-! ## PIVOT, UNPIVOT, TABLESAMPLE -/
+
+/-- 意味: 引数の式だけが違う、同じ集約関数の呼び出し。 -/
+def Agg.Alike (M : Meaning) (x x' : Ctx) : Agg → Agg → Prop
+  | .mk f t as d n h o l, b => ∃ as', b = .mk f t as' d n h o l ∧ Each (Expr.Same M x x') as as'
+
+theorem Agg.Alike.symm : ∀ {a b : Agg}, Agg.Alike M x x' a b → Agg.Alike M x' x b a
+  | .mk .., _, ⟨_, rfl, h⟩ => ⟨_, rfl, Each.symm (fun _ _ => Expr.Same.symm) h⟩
+
+theorem each_at {α : Type} {R : α → α → Prop} : ∀ {l l' : List α} (n : Nat), Each R l l' → OptSame R l[n]? l'[n]?
+  | [], [], _, _ => trivial
+  | _ :: _, _ :: _, 0, h => h.1
+  | _ :: _, _ :: _, n + 1, h => each_at n h.2
+
+theorem each_cut {α : Type} {R : α → α → Prop} : ∀ {l l' : List α} (n : Nat), Each R l l' → Each R (l.take n) (l'.take n) ∧ Each R (l.drop n) (l'.drop n)
+  | [], [], n, _ => by simp [Each]
+  | _ :: _, _ :: _, 0, h => ⟨trivial, h⟩
+  | _ :: _, _ :: _, n + 1, h => ⟨⟨h.1, (each_cut n h.2).1⟩, (each_cut n h.2).2⟩
+
+theorem whereSame_same {t t' v v' : Expr} (ht : Expr.Same M x x' t t') (hv : Expr.Same M x x' v v') : ∀ {a a' : Agg}, Agg.Alike M x x' a a' →
+    OptSame (Agg.Same M x x') (a.whereSame t v) (a'.whereSame t' v')
+  | .mk f ty as d n none is l, _, ⟨as', rfl, h⟩ => by
+    have hl := Each.length h
+    refine agg_same (M := M) f ty d n (some "WHERE") is l ?_
+    rw [← hl]
+    exact Each.app (each_cut _ h).1 ⟨call_same _ _ ⟨ht, hv, trivial⟩, (each_cut _ h).2⟩
+  | .mk _ _ _ _ _ (some _) _ _, _, ⟨_, rfl, _⟩ => trivial
+
+theorem pivotAggs_same {calls calls' : List Agg} {t t' : Expr} {vs vs' : List Expr} (hc : Each (Agg.Alike M x x') calls calls') (ht : Expr.Same M x x' t t')
+    (hv : Each (Expr.Same M x x') vs vs') : ∀ cs : List (Col × Int × Int), OptSame (AggsSame M x x') (pivotAggs calls t vs cs) (pivotAggs calls' t' vs' cs)
+  | [] => trivial
+  | (c, i, j) :: cs => by
+    have ih := pivotAggs_same hc ht hv cs
+    unfold pivotAggs at ih ⊢
+    have h1 := each_at i.toNat hc
+    have h2 := each_at j.toNat hv
+    simp only [List.mapM_cons]
+    revert h1 h2
+    cases calls[i.toNat]? <;> cases calls'[i.toNat]? <;> intro h1 h2 <;> first | exact h1.elim | trivial | skip
+    revert h2
+    cases vs[j.toNat]? <;> cases vs'[j.toNat]? <;> intro h2 <;> first | exact h2.elim | skip
+    · simp [OptSame]
+    · rename_i a a' v v'
+      have h3 := whereSame_same ht h2 h1
+      simp only [Option.bind_eq_bind, Option.bind_some]
+      revert h3
+      cases a.whereSame t v <;> cases a'.whereSame t' v' <;> intro h3 <;> first | exact h3.elim | trivial | skip
+      revert ih
+      simp only [Option.bind_some, Option.bind_eq_bind]
+      generalize (List.mapM _ cs : Option (List (Col × Agg))) = u
+      generalize (List.mapM _ cs : Option (List (Col × Agg))) = u'
+      cases u <;> cases u' <;> intro ih <;> first | exact ih.elim | trivial | exact ⟨⟨rfl, h3⟩, ih⟩
+
+theorem pivot_same (h : Head) {i i' : Scan} {ks ks' : List (Col × Expr)} {calls calls' : List Agg} {t t' : Expr} {vs vs' : List Expr} (cs : List (Col × Int × Int))
+    (hi : Scan.Same M x x' i i') (hk : ComputedSame M x x' ks ks') (hc : Each (Agg.Alike M x x') calls calls') (ht : Expr.Same M x x' t t')
+    (hv : Each (Expr.Same M x x') vs vs') : Scan.Same M x x' (.pivot h i ks calls t vs cs) (.pivot h i' ks' calls' t' vs' cs) := by
+  have key : ∀ {x x' : Ctx} {i i' : Scan} {ks ks' : List (Col × Expr)} {calls calls' : List Agg} {t t' : Expr} {vs vs' : List Expr},
+      Scan.Same M x x' i i' → ComputedSame M x x' ks ks' → Each (Agg.Alike M x x') calls calls' → Expr.Same M x x' t t' → Each (Expr.Same M x x') vs vs' →
+      ∀ o res, Scan.Ev M x o (.pivot h i ks calls t vs cs) res → Scan.Ev M x' o (.pivot h i' ks' calls' t' vs' cs) res := by
+    intro x x' i i' ks ks' calls calls' t t' vs vs' hi hk hc ht hv o res hp
+    cases hp with
+    | pivot h1 h2 =>
+      have := pivotAggs_same hc ht hv cs
+      rw [h1] at this
+      cases e : pivotAggs calls' t' vs' cs with
+      | none => rw [e] at this; exact this.elim
+      | some as => rw [e] at this; exact .pivot e (((aggregate_same h hi hk this).ev ..).1 h2)
+    | input hm _ => cases hm
+  exact .of rfl (key hi hk hc ht hv) (key hi.symm hk.symm (Each.symm (fun _ _ => Agg.Alike.symm) hc) ht.symm (Each.symm (fun _ _ => Expr.Same.symm) hv))
+
+theorem passedOn_same {i i' : Scan} {ps ps' : List (Col × Expr)} (hi : Scan.Same M x x' i i') (hp : ComputedSame M x x' ps ps') :
+    Scan.Same M x x' (passedOn i ps) (passedOn i' ps') := by
+  have e : ps.map (·.1) = ps'.map (·.1) := by
+    clear hi
+    induction hp using Each.ind with
+    | nil => rfl
+    | cons a _ ih => simp only [List.map_cons, a.1, ih]
+  unfold passedOn
+  rw [← hi.head, ← e]
+  exact project_same _ hi hp
+
+theorem unpivot_same (h : Head) {i i' : Scan} {ps ps' : List (Col × Expr)} (vs : List Col) (c : Col) (ls : List Expr) (as : List (List Col)) (n : Bool)
+    (hi : Scan.Same M x x' i i') (hp : ComputedSame M x x' ps ps') : Scan.Same M x x' (.unpivot h i vs c ls as ps n) (.unpivot h i' vs c ls as ps' n) := by
+  have key : ∀ {x x' : Ctx} {i i' : Scan} {ps ps' : List (Col × Expr)}, Scan.Same M x x' i i' → ComputedSame M x x' ps ps' →
+      ∀ o res, Scan.Ev M x o (.unpivot h i vs c ls as ps n) res → Scan.Ev M x' o (.unpivot h i' vs c ls as ps' n) res := by
+    intro x x' i i' ps ps' hi hp o res hv
+    cases hv with
+    | unpivot h1 h2 h3 h4 h5 h6 => exact .unpivot h1 h2 h3 (((passedOn_same hi hp).ev ..).1 h4) h5 h6
+    | unpivotErr h1 => exact .unpivotErr (((passedOn_same hi hp).ev ..).1 h1)
+    | input hm _ => cases hm
+  exact .of rfl (key hi hp) (key hi.symm hp.symm)
+
+theorem sample_same (h : Head) {i i' : Scan} (m : String) (z : Expr) (u : String) (hi : Scan.Same M x x' i i') :
+    Scan.Same M x x' (.sample h i m z u) (.sample h i' m z u) := by
+  have key : ∀ {x x' : Ctx} {i i' : Scan}, Scan.Same M x x' i i' →
+      ∀ o res, Scan.Ev M x o (.sample h i m z u) res → Scan.Ev M x' o (.sample h i' m z u) res := by
+    intro x x' i i' hi o res hv
+    cases hv with
+    | sample h1 h2 h3 => exact .sample ((hi.ev ..).1 h1) h2 h3
+    | sampleErr h1 => exact .sampleErr ((hi.ev ..).1 h1)
+    | input hm _ => cases hm
+  exact .of rfl (key hi) (key hi.symm)
 
 theorem orderBy_same (h : Head) (is : List OrderItem) {i i' : Scan} (hi : Scan.Same M x x' i i') :
     Scan.Same M x x' (.orderBy h i is) (.orderBy h i' is) := by
