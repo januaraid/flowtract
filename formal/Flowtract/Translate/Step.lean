@@ -176,7 +176,7 @@ def prepared (sha : ByteArray → String) (ds : Descriptors) (responses : List R
 /-! ## The names of the output columns -/
 
 /-- 意味: 出力の列の名前を断る理由。名前が無いか解析器が付けた名前、BigQuery が列の名前に使わせない文字を含む名前（`Schema.columnName`）、BigQuery が表で予約している名前、
-大文字と小文字だけが違う重複。 -/
+大文字と小文字だけが違う重複（`É` と `é` のような、ASCII の外の文字も含む）。 -/
 def nameFault? : List String → Option String
   | [] => none
   | n :: ns =>
@@ -186,7 +186,9 @@ def nameFault? : List String → Option String
     else if Schema.reservedName n then
       some ("the output column name " ++ n ++ " begins like a name BigQuery reserves")
     else if ns.any (fold · = fold n) then some ("two output columns are named " ++ n ++ " (letter case ignored)")
-    else nameFault? ns
+    else match ns.find? fun m => LetterCase.letterKey m = LetterCase.letterKey n with
+      | some m => some ("the output columns " ++ n ++ " and " ++ m ++ " differ at most in the case of letters: BigQuery finds them as two columns in a query, and refuses a table that has both")
+      | none => nameFault? ns
 
 /-- 意味: 出力の列を断る理由。名前のほか、テーブルに保存できない型。 -/
 def columnFault? (cols : List (String × SqlType)) : Option String :=

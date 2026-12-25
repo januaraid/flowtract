@@ -213,7 +213,7 @@ reading_phrase srdInherited (s : Tree.Scope) (w n o : String) (cs : List (String
     "{s}のもとで、{w}が列{cs}のテーブル{o}から作るテーブル{n}について分かっていることと、次の文から見える範囲（受け付けなければ断る理由）"
   note "元のテーブルがスクリプトの外にあるときは、NOT NULL、長さ、既定の値が無いことを、外部で確認する事項に加える。" := s.inherited w n o cs
 reading_phrase srdFunctionOf (s : Tree.Scope) (f : Tree.RawFunction) : "{s}のもとで、{f}が作るスクリプトの関数を加えた、次の文から見える範囲（受け付けなければ断る理由）"
-  note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ、本体に問い合わせの無い一時関数だけ。" := s.functionOf f
+  note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ、本体に問い合わせの無い一時関数と、名前が project.dataset.name で OR REPLACE の付いた、ジョブの後にも残る関数だけ。残る関数の本体が読めなければ、外部の処理として契約を求める。" := s.functionOf f
 reading_phrase srdDescribingOptions : "ALTER で変えても、行にも列にも後の結果にも関わらない設定の名前の一覧" := Tree.describingOptions
 reading_phrase srdKeptIsConstant (k : Tree.Kept) : "{k}が定数の式かどうか" := k.isConstant
 reading_phrase srdAlterReasons (os : List Tree.RawOption) : "ALTER の設定{os}を断る理由の一覧" := Tree.alterReasons os

@@ -140,7 +140,7 @@ structure ScopeVar where
 * `fading` — 文が分割の期限を設定したテーブルと、そこから LIKE、COPY、CLONE で作ったテーブル。どの行も、いつ消えてもよいものとして扱う。消して作り直しても、
   ここからは除かない
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
-* `folded` — いまのジョブの関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない -/
+* `folded` — いま使える関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない。残る関数は、後のジョブでもここに残る -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -164,7 +164,8 @@ def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
 1 つだけのテーブルである（`Scope.createOf`）。 -/
 def Scope.nextJob (s : Scope) : Scope :=
   let stays (t : ScopeTable) : Bool := t.name == s.target || (Analyzer.nameParts? t.name).isSome
-  { s with vars := [], funs := s.funs.filter fun f => (lastingParts? f.name).isSome, zone := none, folded := [], job := s.job + 1, tables := s.tables.filter stays,
+  { s with vars := [], funs := s.funs.filter fun f => (lastingParts? f.name).isSome, zone := none,
+             folded := s.folded.filter fun f => (lastingParts? f).isSome, job := s.job + 1, tables := s.tables.filter stays,
            ended := s.ended ++ (s.tables.filter fun t => !stays t).map (·.name) }
 
 /-- 意味: 制限のある列の名前と、その制限。列の順。 -/
@@ -1173,6 +1174,8 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   let cols := defs.map fun d => d.2.2.2.2.1
   let shape := defs.map fun d => (d.1, d.2.1)
   if shape ≠ cols.map (fun c => (c.name, c.type)) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
+  if let some (a, b) := LetterCase.sameLetters? (shape.map (·.1)) then
+    notCovered "CREATE TABLE" ("the columns " ++ a ++ " and " ++ b ++ ", which differ at most in the case of letters") "names that differ in more; BigQuery refuses a table that has both"
   let made (s : Scope) (t : ScopeTable) : Scope := if mode = .keep && (s.table? name).isSome then s else
     s.withTable { t with filtered := t.filtered || demandsFilter options, expires := t.expires || setsExpiry options }
   match c.2.1.1.or c.2.1.2 with
@@ -1257,7 +1260,51 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   | none => notCovered "CREATE FUNCTION" ("no resolved body of " ++ name) "a body whose type is known"
   | some e =>
     if !queryFree e.msg then notCovered "CREATE FUNCTION" ("a query or a variable in the body of " ++ name) "an expression of the parameters"
-    else .ok ([], { s with functions := name :: s.functions, funs := ⟨name, names.zip types, type, e.msg⟩ :: s.funs.filter fun g => !sameName g.name name })
+    else
+      let made : ScopeFun := ⟨name, names.zip types, type, e.msg⟩
+      if !made.fits then
+        refuse (.inconsistent "ResolvedCreateFunctionStmtProto" "two parameters of one name, a body of another type than the result, or an argument that is no parameter")
+      else .ok ([], { s with functions := name :: s.functions, funs := made :: s.funs.filter fun g => !sameName g.name name })
+
+/-- 意味: 読み取りの結果 `m` が、あれば、文を何も残さず、見える関数がどれも `ScopeFun.fits` であること。 -/
+def FunctionsFit (m : V (List Command × Scope)) : Prop := ∀ y, m = .ok y → y.1 = [] ∧ ∀ g ∈ y.2.funs, g.fits = true
+
+/-- **A function that is not temporary is held to the same conditions as a temporary one.** Every replacement of a call goes through `inlineCall`, which takes
+only functions of the scope.
+
+題名: スクリプトから呼べる関数は、一時的なものも、ジョブの後に残るものも、どれも本体を呼び出しの所に置いてよい形である
+
+変数:
+* `s` — 文の前に見えるもの
+* `f` — CREATE FUNCTION の写し
+* `x` — 実行する文（空の並び）と、次の文の前に見えるもの -/
+theorem functionOf_fits {s : Scope} {f : RawFunction} {x : List Command × Scope} (h : s.functionOf f = .ok x) (hs : ∀ g ∈ s.funs, g.fits = true) :
+    x.1 = [] ∧ ∀ g ∈ x.2.funs, g.fits = true := by
+  have hr : ∀ {α : Type} {r : ReadRefusal} {k : α → V (List Command × Scope)}, FunctionsFit ((refuse r : V α) >>= k) := fun _ h => by cases h
+  have hb : ∀ {α : Type} {m : V α} {k : α → V (List Command × Scope)}, (∀ a, FunctionsFit (k a)) → FunctionsFit (m >>= k) := fun hk y hy => by
+    obtain ⟨a, -, h2⟩ := bind_ok.1 hy
+    exact hk a y h2
+  have hi : ∀ {c : Prop} [Decidable c] {a b : V (List Command × Scope)}, (c → FunctionsFit a) → (¬c → FunctionsFit b) → FunctionsFit (if c then a else b) :=
+    fun ha hb => by split <;> first | exact ha ‹_› | exact hb ‹_›
+  have key : FunctionsFit (s.functionOf f) := by
+    unfold Scope.functionOf notCovered
+    dsimp only
+    repeat' first
+      | with_reducible refine hi (fun _ => ?_) fun _ => ?_
+      | with_reducible exact hr
+      | with_reducible refine hb fun _ => ?_
+      | split
+    all_goals
+      intro y hy
+      cases hy
+    all_goals
+      refine ⟨rfl, fun g hg => ?_⟩
+      first
+        | exact hs g (List.mem_filter.1 hg).1
+        | (rcases List.mem_cons.1 hg with rfl | hg
+           · simp_all
+           · exact hs g (List.mem_filter.1 hg).1)
+  exact key x h
 
 
 
@@ -1362,7 +1409,9 @@ def alterStep (even : Option Bool) (x : List AlteredColumn × List String) : Raw
   | .add q (name, type, said, hidden, col, initial) =>
     if x.1.any fun c => sameName c.name name then
       if q.getD false then .ok x else notCovered "ADD COLUMN" ("the column " ++ name ++ ", which the table has") "a new name, or IF NOT EXISTS"
-    else if x.2.any (sameName name) then notCovered "ADD COLUMN" ("the name " ++ name ++ " that the same statement dropped") "another name, or a statement of its own"
+    else if x.1.any fun c => LetterCase.letterKey c.name = LetterCase.letterKey name then
+      notCovered "ADD COLUMN" ("the column " ++ name ++ ", which differs from a column of the table only in the case of letters") "a name that differs in more"
+    else if x.2.any fun d => LetterCase.letterKey d = LetterCase.letterKey name then notCovered "ADD COLUMN" ("the name " ++ name ++ " that the same statement dropped") "another name, or a statement of its own"
     else if initial.isSome then notCovered "ADD COLUMN" ("a default value of " ++ name) "ADD COLUMN without one, and then ALTER COLUMN SET DEFAULT"
     else if said.any fun a => a.1.getD false then notCovered "ADD COLUMN" ("NOT NULL for " ++ name) "a column that accepts NULL"
     else if (col.name, col.type) ≠ (name, type) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
@@ -1371,8 +1420,8 @@ def alterStep (even : Option Bool) (x : List AlteredColumn × List String) : Raw
   | .drop q n =>
     (onColumn q n x.1 .ok).map fun cs => (cs.filter fun c => !sameName c.name n, if cs.any fun c => sameName c.name n then n :: x.2 else x.2)
   | .rename q n m =>
-    if sameName n m then notCovered "RENAME COLUMN" (n ++ " to " ++ m) "a name that differs in more than letter case"
-    else if (x.1.any fun c => sameName c.name n) && x.1.any fun c => sameName c.name m then
+    if LetterCase.letterKey n = LetterCase.letterKey m then notCovered "RENAME COLUMN" (n ++ " to " ++ m) "a name that differs in more than letter case"
+    else if (x.1.any fun c => sameName c.name n) && x.1.any fun c => LetterCase.letterKey c.name = LetterCase.letterKey m then
       notCovered "RENAME COLUMN" (n ++ " to " ++ m ++ ", which the table has") "a name that is free"
     else (onColumn q n x.1 fun c => .ok { c with name := m }).map fun cs => (cs, x.2)
   | .retype q n t p said =>

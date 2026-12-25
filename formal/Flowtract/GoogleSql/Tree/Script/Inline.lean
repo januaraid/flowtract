@@ -195,6 +195,30 @@ def isStill : Msg → Bool
 /-- 意味: 式の中に問い合わせが無いこと。 -/
 def queryFree (m : Msg) : Bool := tally (fun _ => false) isScan m == 0
 
+mutual
+/-- 意味: 式の中で読む引数の名前の、すべて。名前の読めないものは「なし」。 -/
+def argumentsIn : Msg → List (Option String)
+  | .mk t fs => (if t == "googlesql.ResolvedArgumentRefProto" then
+      [match (Msg.mk t fs).get? "name" with | some [.str n] => some n | _ => none] else []) ++ argumentsInF fs
+def argumentsInF : List (String × List Val) → List (Option String)
+  | [] => []
+  | (_, vs) :: rest => argumentsInV vs ++ argumentsInF rest
+def argumentsInV : List Val → List (Option String)
+  | [] => []
+  | .msg m :: vs => argumentsIn m ++ argumentsInV vs
+  | _ :: vs => argumentsInV vs
+end
+
+/-- What has to hold of a function before a call of it may be replaced by its body. It is the same for a temporary function and for one that stays.
+
+意味: 関数の本体を呼び出しの所に置いてよい形であること。引数の名前が、大文字と小文字を区別せずに互いに違い、本体の型が、宣言した結果の型と同じで（解析器が型の変換を
+本体に書く）、本体に問い合わせが無く、本体が読む引数がどれもこの関数の引数であること。 -/
+def ScopeFun.fits (f : ScopeFun) : Bool :=
+  decide (f.params.map fun p => p.1.map Char.toLower).Nodup &&
+    (match (typeOf 8 f.body).map ty.parse with | some (.ok t) => decide (t = f.type) | _ => false) &&
+    queryFree f.body &&
+    (argumentsIn f.body).all fun a => a.any fun n => f.params.any fun p => sameName p.1 n
+
 /-- 意味: 式の、引数を読む所を、`args` の同じ名前の式に置き換えたもの。 -/
 def withArguments (args : List (String × Msg)) (body : Msg) : Msg :=
   (swap (fun _ => false) (fun _ m => match m with

@@ -1,3 +1,5 @@
+import Flowtract.LetterCase
+
 /-!
 # Flowtract.Schema — declared schemas of external input tables
 
@@ -21,8 +23,9 @@ the declaration itself stays the content of the outside premise "the real table 
 schema". That a column left out of the value model cannot influence the result of a translated
 query is a theorem (`Tree.Realize`, used by `Verify.inputs_realized`), not a premise the user writes.
 
-Names are compared without regard to ASCII letter case (`nameKey`). Letters outside ASCII
-are compared as written; how BigQuery folds them was not examined.
+Names are compared without regard to ASCII letter case (`nameKey`). So does a query of
+BigQuery. The schema of a table has the stricter rule that no two of its columns differ only in the case of letters of
+any language (`LetterCase.letterKey`), and a declaration that breaks it is refused.
 
 Not in this file: a serialised form (JSON) of a declaration and the reading of a
 declaration from a compiled Lean project.
@@ -311,9 +314,9 @@ def metadataNameOk (name : String) : Bool :=
 
 /-! ## Well-formedness of a declaration -/
 
-/-- No empty name and no two names that differ only in ASCII letter case. -/
+/-- No empty name and no two names that differ only in letter case, in letters of any language (`É` and `é`): BigQuery refuses such a table. -/
 def namesOk (names : List String) : Bool :=
-  names.all (· ≠ "") && decide (names.map nameKey).Nodup
+  names.all (· ≠ "") && decide (names.map nameKey).Nodup && decide (names.map LetterCase.letterKey).Nodup
 
 mutual
 /-- The fields of every STRUCT inside the type have well-formed names. -/
@@ -396,7 +399,7 @@ def Column.markOk (wild : Bool) (c : Column) : Bool :=
 だけでもなく、列が 1 つ以上あり、列名（STRUCT の項目名も）が空でなく、大文字と小文字の違いだけの
 重複が無い。BigQuery が予約している名前の列は、疑似列として宣言され、ほかの列はそうでない（`Column.markOk`）。
 
-例: `order_id` と `ORDER_ID` の 2 列を持つ宣言は正しくない。テーブル名 `p. .t` の宣言は正しくない。 -/
+例: `order_id` と `ORDER_ID` の 2 列を持つ宣言も、`É` と `é` の 2 列を持つ宣言も正しくない。テーブル名 `p. .t` の宣言は正しくない。 -/
 def Table.wellFormed (t : Table) : Bool :=
   partsNotBlank t.table.toList false && !t.columns.isEmpty && namesOk (t.columns.map (·.name)) &&
     t.columns.all (·.type.wellFormed) && t.columns.all (·.markOk t.wildcard)
@@ -441,6 +444,6 @@ theorem wellFormed_pseudo {ts : List Table} (h : wellFormed ts = true) : ∀ t �
 
 /-- The text that says what `wellFormed` requires, for a refusal. -/
 def wellFormedRule : String :=
-  "a table name with an empty or blank part, a table without columns, an empty column name, two columns of one table or two tables whose names differ at most in letter case, or a column whose name and mark as a pseudo column do not agree: a name BigQuery reserves (it begins with _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, _CHANGE_SEQUENCE_NUMBER, _CHANGE_TYPE or _CHANGE_TIMESTAMP) is only possible for the pseudo columns _PARTITIONTIME (TIMESTAMP), _PARTITIONDATE (DATE), _FILE_NAME (STRING) and, in a wildcard table, _TABLE_SUFFIX (STRING), declared with pseudo := true, and no other column may have that mark"
+  "a table name with an empty or blank part, a table without columns, an empty column name, two columns of one table whose names differ at most in letter case (in any language: É and é), two tables whose names differ at most in the case of ASCII letters, or a column whose name and mark as a pseudo column do not agree: a name BigQuery reserves (it begins with _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, _CHANGE_SEQUENCE_NUMBER, _CHANGE_TYPE or _CHANGE_TIMESTAMP) is only possible for the pseudo columns _PARTITIONTIME (TIMESTAMP), _PARTITIONDATE (DATE), _FILE_NAME (STRING) and, in a wildcard table, _TABLE_SUFFIX (STRING), declared with pseudo := true, and no other column may have that mark"
 
 end Flowtract.Schema

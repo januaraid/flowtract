@@ -215,8 +215,9 @@ theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.
         exact ⟨h1, h2, h3⟩
 
 /-- What a list of names without a fault is. -/
-theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → (∀ n ∈ l, n ≠ "" ∧ Schema.columnName n = true) ∧ (l.map fold).Nodup
-  | [], _ => ⟨nofun, List.nodup_nil⟩
+theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → (∀ n ∈ l, n ≠ "" ∧ Schema.columnName n = true) ∧ (l.map fold).Nodup ∧
+    (l.map LetterCase.letterKey).Nodup
+  | [], _ => ⟨nofun, List.nodup_nil, List.nodup_nil⟩
   | n :: ns, h => by
     unfold nameFault? at h
     split at h; · cases h
@@ -226,8 +227,10 @@ theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → (∀ n �
     split at h; · cases h
     split at h; · cases h
     rename_i h4
-    obtain ⟨i1, i2⟩ := nameFault_none h
-    refine ⟨?_, ?_⟩
+    split at h; · cases h
+    rename_i h5
+    obtain ⟨i1, i2, i3⟩ := nameFault_none h
+    refine ⟨?_, ?_, ?_⟩
     · intro m hm
       rcases List.mem_cons.1 hm with rfl | hm
       · exact ⟨fun e => h1 (.inl e), by simpa using h2⟩
@@ -236,6 +239,10 @@ theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → (∀ n �
       refine ⟨fun hm => h4 ?_, i2⟩
       obtain ⟨m, hm, e⟩ := List.mem_map.1 hm
       exact List.any_eq_true.2 ⟨m, hm, by simpa using e⟩
+    · rw [List.map_cons, List.nodup_cons]
+      refine ⟨fun hm => ?_, i3⟩
+      obtain ⟨m, hm, e⟩ := List.mem_map.1 hm
+      exact absurd (decide_eq_true e) (List.find?_eq_none.1 h5 m hm)
 
 /-- **Of the statements around the query of a view nothing is left but the query.**
 
@@ -1534,7 +1541,7 @@ theorem step_columns : ∀ n ∈ d.nodes, ∀ v s, n.source = .single v s → n.
   simp only [List.getElem?_map, hk, h1, Option.map_some, Option.some.injEq, Prod.mk.injEq] at this
   rw [this.2.1]; exact ⟨h2, h3⟩
 
-/-- 題名: 渡された変換のどのノードの出力の列にも、BigQuery の列の名前に使える文字だけの名前があり、大文字と小文字を区別しない重複は無い
+/-- 題名: 渡された変換のどのノードの出力の列にも、BigQuery の列の名前に使える文字だけの名前があり、大文字と小文字を区別しない重複は無い（ASCII の外の文字の大文字と小文字も区別しない）
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -1543,7 +1550,8 @@ theorem step_columns : ∀ n ∈ d.nodes, ∀ v s, n.source = .single v s → n.
 * `d` — 渡された変換
 * `n` — ノード
 * `c` — ノードの出力の列の、名前と型 -/
-theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ Schema.columnName c.1 = true) ∧ (n.columns.map (fold ·.1)).Nodup := by
+theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ Schema.columnName c.1 = true) ∧ (n.columns.map (fold ·.1)).Nodup ∧
+    (n.columns.map (LetterCase.letterKey ·.1)).Nodup := by
   obtain ⟨f, ds, me, -, -, -, -, -, -, -, -, -, hn⟩ := run_facts (step_done h)
   intro n hn'
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hf⟩ := hn n hn'
@@ -1552,8 +1560,9 @@ theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ Sch
     split at hf
     · cases hf
     · assumption
-  obtain ⟨h1, h2⟩ := nameFault_none hf
-  exact ⟨fun c hc => h1 _ (List.mem_map_of_mem hc), by simpa [List.map_map, Function.comp_def] using h2⟩
+  obtain ⟨h1, h2, h3⟩ := nameFault_none hf
+  exact ⟨fun c hc => h1 _ (List.mem_map_of_mem hc), by simpa [List.map_map, Function.comp_def] using h2,
+    by simpa [List.map_map, Function.comp_def] using h3⟩
 
 /-- 題名: 変換が渡されたとき、ジョブの後にも残る関数のそれぞれを、対象の依存閉包の中で定義するノードは、多くても 1 つである
 

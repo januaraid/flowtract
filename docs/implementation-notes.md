@@ -112,7 +112,7 @@ State after E2 — time zones. The IANA database 2026f (598 names) is embedded i
 | `@@time_zone` read | the default, "UTC" at the start of a script | the zone set, or UTC with the premise |
 | `SET @@time_zone = e` | a valid name of a time zone; from there to the end of the script | a constant name: the zone; otherwise the value is held like a variable, and a NULL or a text that is no name fails |
 | blocks, loops, handlers, `EXECUTE IMMEDIATE` | one script (observed: the setting stays) | the same |
-| a temporary SQL function | not said; observed: the zone at the call, for literals in the body too | the zone at the call; a body with a constant computed in UTC is refused after a `SET` |
+| a SQL function, temporary or one that stays | not said; observed: the zone at the call, for literals in the body too | the zone at the call; a body with a constant computed in UTC is refused after a `SET` |
 | a view target read later | the default of the statement that reads it | UTC, with a premise of its own about the readers, only where the view may depend on the default (`Translate.zoneReadingPremise`, `Translate.assembled_reader`) |
 | a logical view read after a `SET` | not said | refused (4) if the view depends on the default (`Translate.zoneFault?`) |
 | several jobs of one node | a script ends with its job | every job starts with the default (`Scope.nextJob`) |
