@@ -38,6 +38,8 @@ structure FixedFacts (sha : ByteArray → String) (i : StepInput) (f : Fixed) : 
   sources : f.static.sources.map (·.table) = f.static.tr.sources.filter (¬ f.external.contains ·)
   names : f.static.sqls.map (·.1.name) = f.static.tr.closure
   nodes : ∀ x ∈ f.static.sqls, x.1 ∈ f.static.content.nodes ∧ x.1.compiledSql = some x.2 ∧ (x.1.kind = .view → queryOnly x.1 = true)
+  /-- No table of the closure is one of the tables a wildcard table of the closure stands for. -/
+  apart : ∀ t ∈ f.static.sources, ∀ n ∈ f.static.tr.closure, t.covers n = false
 
 theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f := by
   unfold fixed at h
@@ -48,6 +50,7 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
   obtain ⟨⟨declared, digest⟩, -, h⟩ := bind_ok h
   obtain ⟨cs, hcs, h⟩ := bind_ok h
   obtain ⟨sources, hsrc, h⟩ := bind_ok h
+  obtain ⟨⟨⟩, hwild, h⟩ := bind_ok h
   obtain ⟨nodes, hnodes, h⟩ := bind_ok h
   obtain ⟨⟨⟩, hkinds, h⟩ := bind_ok h
   obtain ⟨sqls, hsqls, h⟩ := bind_ok h
@@ -57,7 +60,7 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
     have := mapM_map_eq _ (fun n : RawNode => n) (fun x : RawNode × String => x.1)
       (fun x y hxy => by split at hxy <;> cases hxy; rfl) nodes sqls hsqls
     simpa using this
-  refine ⟨h1, h2, h3, hcs, fun n hn => ?_, ?_, ?_, ?_⟩
+  refine ⟨h1, h2, h3, hcs, fun n hn => ?_, ?_, ?_, ?_, checkWildcards_ok hwild⟩
   · obtain ⟨h1, h2⟩ := List.mem_filter.1 hn
     simp only [Bool.and_eq_true] at h2
     exact ⟨h1, h2.1⟩

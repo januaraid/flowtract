@@ -164,6 +164,11 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
 - 列の一覧だけ（`bq show --schema` の出力）は断る。どのテーブルか、どの種別かが書かれていないためである。列の `description` は宣言に写さない。
 - 定数の名前を `<モジュール>.inputs` にすれば、出力をそのまま、`flowtract init` が書いた `Inputs.lean` と置き換えられる。
 - 受け付けるのは、種別が TABLE のものだけである。ビュー、マテリアライズドビュー、外部テーブル、スナップショット、種別の無いものは断る。
+- 取り込み時刻で分割したテーブルには、疑似列 `_PARTITIONTIME`（日ごとの分割なら `_PARTITIONDATE` も）を宣言に加える。疑似列には `pseudo := true` が付き、`SELECT *` には現れない。
+  値は NULL もあり得るとする（ストリーミングバッファにある行）。2 つの疑似列の値の関係など、要件の証明に要ることは、前提として書く。
+- **ワイルドカードテーブル**（``FROM `my-project.raw.events_*` ``）は、1 つのテーブルとして宣言する。最も新しいテーブルのメタデータの `tableId` を `events_*` に書き換えて渡すと、
+  疑似列 `_TABLE_SUFFIX` を加え、REQUIRED の列を NULLABLE にした宣言になる（古いテーブルに無い列は、その行では NULL になる）。依存閉包のノードが書くテーブルの名前がワイルドカードに合うときは、
+  実行の途中で行が変わるので断る（4）。
 - 規則の無い項目を持つメタデータは断る。知らない型の名前は「知らない型」として宣言に残し、近い型に読み替えない
   （その列を持つテーブルを読む SQL は、いまは断られる。5 章）。
 - 終了コード: 0 ソースを書いた、3 メタデータを断った（理由は標準エラー出力）、2 引数の誤り。
@@ -240,11 +245,12 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - テーブルと論理ビュー（増分更新でないもの）からなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルか、依存閉包がビューだけのビューである。
 - 値の型: BOOL、INT64、FLOAT64、STRING、DATE、TIMESTAMP（列の値として。リテラルと、TIMESTAMP の関数は対象外）、JSON（列の値として）、これらの ARRAY と STRUCT。
 - 問い合わせの構造: `SELECT`（同じ列を複数の名前で出力してよい）、`WHERE`、内部結合・外部結合（`LEFT`・`RIGHT`・`FULL`・`CROSS`、`ON`、`USING`）、`GROUP BY`、`HAVING`、
-  `DISTINCT`、`UNION ALL`・`UNION DISTINCT`、`WITH`（再帰でないもの）、`UNNEST`、`ORDER BY`、`LIMIT`、`QUALIFY`、値のサブクエリ、`EXISTS`、`IN (SELECT …)`、`= ANY (SELECT …)`、`ARRAY(SELECT …)`（相関のあるもの、`ORDER BY` と `LIMIT` のあるものを含む。1 つの式や条件にいくつあってもよい）、
-  内部結合の `ON` の中のサブクエリ、式の `WITH(a AS …, 式)`、パイプ記法で同じ木になるもの。
+  `DISTINCT`、`UNION ALL`・`UNION DISTINCT`・`INTERSECT DISTINCT`・`EXCEPT DISTINCT`（`BY NAME`・`CORRESPONDING` も）、`WITH`（再帰でないもの）、`PIVOT`・`UNPIVOT`、`TABLESAMPLE`、`UNNEST`（`WITH OFFSET`、`LEFT JOIN UNNEST(…) ON TRUE` も）、`ORDER BY`、`LIMIT`・`OFFSET`（定数）、`QUALIFY`、値のサブクエリ、`EXISTS`、`IN (SELECT …)`、`= ANY (SELECT …)`、`ARRAY(SELECT …)`（相関のあるもの、`ORDER BY` と `LIMIT` のあるものを含む）、内部結合の `ON` の中のサブクエリ、式の `WITH(a AS …, 式)`、パイプ記法で同じ木になるもの。
 - `GROUP BY`・`SELECT DISTINCT`・`UNION DISTINCT` のキー: JSON と GEOGRAPHY（それらを含む配列と STRUCT も）のほかの、値を扱えるすべての型。NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは同じ組で、
   配列は要素ごと、STRUCT は欄ごとに比べる。組の中に違う値があるとき、どれが表示されるかを公式文書は述べないので、列ごとに、組のどの値も許される結果として扱う。
   `PARTITION BY` には INTERVAL も使える。FLOAT64、配列、STRUCT は、公式文書が `PARTITION BY` に認めていないので断る。
+- `TABLESAMPLE` は、どの行の集まりも許される結果として扱う。割合に合うことや、どの行も抜けないことは、仮定しない。
+- 疑似列 `_PARTITIONTIME`・`_PARTITIONDATE`・`_TABLE_SUFFIX` と、名前が `*` で終わるワイルドカードテーブル。宣言に書いてあるとき（3 章）。
 - 演算と関数: 四則（`+`・`-`・`*`・`/`）、`DIV`、`MOD`、`ABS`、比較、`BETWEEN`、`IN`、`IS NULL`・`IS TRUE`・`IS FALSE`、`AND`・`OR`・`NOT`（項の数は問わない）、`CASE`、`IF`、`COALESCE`、`IFNULL`、`NULLIF`、
   `SAFE_ADD` などと `SAFE.` の形（定義のあるもの）、`CONCAT`、`LENGTH`、`CURRENT_DATE`、日を単位とする `DATE_ADD`・`DATE_SUB`・`DATE_DIFF`、月を単位とする `DATE_TRUNC`、DATE の年・月・日の `EXTRACT`、`ARRAY_LENGTH`、配列の `OFFSET`・`SAFE_OFFSET`。
 - STRUCT: `STRUCT(…)`・`(a, b)` で作ること、欄の参照、`=`・`!=`・`IN (…)`（欄が、配列を含まない比べられる型のもの）。
@@ -264,7 +270,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - 依存閉包に操作（operations）がある対象。マテリアライズドビュー。
 - **テーブルを上流に持つビューを対象とするもの**（理由の文: view over a table）。
 - 値を扱えない型の値を、式が読む文、または出力する文。読まない列は妨げにならないが、`UNION DISTINCT` と表関数の入力では、すべての列を読むものとして扱う。
-- 上に無い演算、関数、構文。例: `LIKE ANY (SELECT …)`、`= ALL (SELECT …)`、外部結合の `ON` の中のサブクエリ、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、`TABLESAMPLE`、`PIVOT`、再帰の `WITH`、`EXCEPT`・`INTERSECT`、`FOR SYSTEM_TIME`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
+- 上に無い演算、関数、構文。例: `LIKE ANY (SELECT …)`、`= ALL (SELECT …)`、外部結合の `ON` の中のサブクエリ、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、再帰の `WITH`、`FOR SYSTEM_TIME`、`UNNEST` との外部結合の TRUE でない条件、複数の配列の `UNNEST`、FLOAT64・INTERVAL などの列を持つ `INTERSECT DISTINCT`・`EXCEPT DISTINCT`・`PIVOT`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
 - 決められた形でない定数。例: 時間帯の名前を書いた `TIMESTAMP` のリテラル（`TIMESTAMP '2024-01-01 00:00:00 Asia/Tokyo'`）、型の名前を逆引用符やエスケープで書いたキャスト。解析器が答えに値だけを残し、その値の作られ方を確かめられないからである。
 - 契約の無い外部の関数・モデル。解析器は、書き間違えた名前と宣言の無い関数を見分けないので、メッセージもそう述べる。
 - 名前の無い出力の列、同じ名前の出力の列（大文字・小文字の違いは区別しない）。

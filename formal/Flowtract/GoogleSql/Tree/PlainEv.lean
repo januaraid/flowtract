@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.PlainOn
 import Flowtract.GoogleSql.Tree.PlainPivot
 import Flowtract.GoogleSql.Tree.PlainSample
 import Flowtract.GoogleSql.Tree.PlainSet
@@ -86,7 +87,9 @@ theorem Scan.plain_same : ∀ (s : Scan) {x x' : Ctx}, Ctx.Same (meaning D w nod
   | .setOp hd k is, _, _, h =>
     have h1 := setOp_same hd k (Inputs.plain_same is h)
     ⟨h1.head.trans (plainSet_head _ hd k _).symm, fun o res => (h1.ev o res).trans (plainSet_ev hd k _ res)⟩
-  | .array hd i as es off on out, _, _, h => array_same hd es off out (Scan.plain?_same i h) (Exprs.plain_same as h) (Expr.plain?_same on h)
+  | .array hd i as es off on out, _, _, h =>
+    have h1 := array_same hd es off out (Scan.plain?_same i h) (Exprs.plain_same as h) (Expr.plain?_same on h)
+    ⟨h1.head, fun o res => (h1.ev o res).trans (plainOn_ev hd _ _ es off _ out res)⟩
   | .withs hd es q, _, _, h => withs_same hd fun o => Scan.plain_same q (Entries.plain_same es h o)
   | .withRef hd n, _, _, h => withRef_same hd n h
   | .tvf hd n a rs out as is sig, _, _, h => tvf_same hd n a rs out is sig (TvfArgs.plain_same as h)

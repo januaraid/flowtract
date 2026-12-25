@@ -645,15 +645,16 @@ theorem fieldsTree_inj : ∀ fs gs : List Schema.Field, fieldsTree fs = fieldsTr
         simp [fieldsTree, colTypeTree_inj t t', modeTree_inj, fieldsTree_inj fs gs, and_assoc]
 end
 
-/-- 意味: 宣言された列の木。名前、型、モード、型のパラメータ、照合順序（あれば）。 -/
+/-- 意味: 宣言された列の木。名前、型、モード、型のパラメータ、照合順序（あれば）、疑似列であるか。 -/
 def columnTree (c : Schema.Column) : Tree :=
   .node [.str c.name, colTypeTree c.type, modeTree c.mode, Tree.ofList Tree.nat c.params,
-    Tree.ofOption Tree.str c.collation]
+    Tree.ofOption Tree.str c.collation, .nat (if c.pseudo then 1 else 0)]
 
 theorem columnTree_inj (a b : Schema.Column) : columnTree a = columnTree b ↔ a = b := by
+  have hb : ∀ p q : Bool, ((if p then 1 else 0 : Nat) = if q then 1 else 0) ↔ p = q := by decide
   cases a; cases b
   simp [columnTree, colTypeTree_inj, modeTree_inj, Tree.ofList_inj (f := Tree.nat) (by simp),
-    Tree.ofOption_inj (f := Tree.str) (by simp)]
+    Tree.ofOption_inj (f := Tree.str) (by simp), hb]
 
 /-- 意味: 宣言されたテーブルの木。名前と、列の並び。 -/
 def tableTree (t : Schema.Table) : Tree :=

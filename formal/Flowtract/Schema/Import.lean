@@ -20,8 +20,13 @@ connects to anything**; who obtains the metadata, and how, is outside Flowtract.
 | `type` | consumed: must be present and `TABLE`. A view, a materialized view, an external table and a snapshot (`VIEW`, `MATERIALIZED_VIEW`, `EXTERNAL`, `SNAPSHOT`, any other value) are refused: what a query sees of them was not examined. A resource that does not state its kind is refused as well: the kind is never assumed |
 | `kind`, `etag`, `id`, `selfLink`, `location`, `description`, `friendlyName`, `labels`, `creationTime`, `lastModifiedTime`, `expirationTime` | ignored: identification and administration of the table; says nothing about its columns |
 | `numBytes`, `numLongTermBytes`, `numRows`, `numActiveLogicalBytes`, `numLongTermLogicalBytes`, `numTotalLogicalBytes`, `numActivePhysicalBytes`, `numLongTermPhysicalBytes`, `numTimeTravelPhysicalBytes`, `numTotalPhysicalBytes`, `numCurrentPhysicalBytes`, `numPartitions` | ignored: sizes of the stored data; a declaration is about the shape, never about the rows |
-| `timePartitioning`, `rangePartitioning`, `clustering`, `requirePartitionFilter` | ignored: storage layout. The pseudo-columns of a partitioned table (`_PARTITIONTIME`, …) are **not** declared; a query that reads one finds no such column in the declaration and is refused by the analysis |
+| `timePartitioning` | `type` and `field` consumed: a table partitioned by the time of ingestion (no `field`) gets the pseudo column `_PARTITIONTIME`, and `_PARTITIONDATE` where the partitions are days (partitioned-tables: the other partitions have none). Both can be NULL: they are, for rows still in the streaming buffer |
+| `rangePartitioning`, `clustering`, `requirePartitionFilter` | ignored: storage layout |
 | every other member | refused, by name |
+
+**Wildcard tables.** `bq show` knows no wildcard. The resource of the newest of the tables, with a `tableId` that ends with `*` written into it, becomes
+the declaration of the wildcard table (`Table.forWildcard`): with the pseudo column `_TABLE_SUFFIX`, and with every REQUIRED column NULLABLE,
+because an older table can lack it.
 
 A view, a materialized view, an external table and a table with constraints carry
 members that are not in this table and are therefore refused: what they mean for the
@@ -46,7 +51,7 @@ A JSON document with a repeated key must not arrive here: the value type keeps t
 (`Flowtract.Adapter.Json`); rejecting it is the business of whoever parses the bytes.
 
 `render` writes the declaration with every default left out (`mode := .nullable`,
-`params := []`, `collation := none`). That the rendered text elaborates to the value it
+`params := []`, `collation := none`, `pseudo := false`). That the rendered text elaborates to the value it
 was rendered from is not proved; it is checked for the fixture declarations by building
 them and reading them back.
 -/
@@ -186,7 +191,27 @@ def ignoredTableMembers : List String :=
     "numTotalLogicalBytes", "numActivePhysicalBytes", "numLongTermPhysicalBytes",
     "numTimeTravelPhysicalBytes", "numTotalPhysicalBytes", "numCurrentPhysicalBytes",
     "numPartitions",
-    "timePartitioning", "rangePartitioning", "clustering", "requirePartitionFilter"]
+    "rangePartitioning", "clustering", "requirePartitionFilter"]
+
+/-- 意味: 取り込み時刻で分割したテーブルの疑似列。`timePartitioning` に `field` が無いことが、取り込み時刻での分割を表す。 -/
+def partitionColumns (j : Json) : Except String (List Column) :=
+  match j.get? "timePartitioning" with
+  | none => .ok []
+  | some p =>
+    match p.getStr? "type", p.get? "field" with
+    | some _, some (.str _) => .ok []
+    | some k, none =>
+      .ok ({ name := "_PARTITIONTIME", type := .timestamp, pseudo := true } ::
+        if k = "DAY" then [{ name := "_PARTITIONDATE", type := .date, pseudo := true }] else [])
+    | _, _ => .error "table metadata: timePartitioning: member type is missing, or type or field is not a text"
+
+/-- 意味: 名前が `*` で終わる宣言なら、ワイルドカードテーブルの宣言にする。どのテーブルの行かを表す疑似列 `_TABLE_SUFFIX` を加え、REQUIRED の列を
+NULLABLE にする。古いテーブルに無い列は、その行では NULL になるからである。 -/
+def Table.forWildcard (t : Table) : Table :=
+  if t.wildcard then
+    { t with columns := (t.columns.filter (·.name ≠ "_TABLE_SUFFIX")).map (fun c => if c.mode = .required then { c with mode := .nullable } else c) ++
+        [{ name := "_TABLE_SUFFIX", type := .string, mode := .required, pseudo := true }] }
+  else t
 
 /-- What the importer takes, said where something else was given. -/
 def expectedMetadata : String :=
@@ -211,7 +236,7 @@ def ofBigQueryTableJson (j : Json) : Except String Table :=
   else if looksLikeSchemaOnly j then
     .error ("table metadata: this is a list of columns only (as `bq show --schema` prints it); it says neither which table it is nor of which kind, so no declaration is made from it; " ++ expectedMetadata)
   else
-    match unknownMember (["tableReference", "schema", "type"] ++ ignoredTableMembers) j with
+    match unknownMember (["tableReference", "schema", "type", "timePartitioning"] ++ ignoredTableMembers) j with
     | some k => .error ("table metadata: member " ++ k ++ " is not supported")
     | none =>
       match j.get? "tableReference", j.get? "schema" with
@@ -227,13 +252,14 @@ def ofBigQueryTableJson (j : Json) : Except String Table :=
         | none, some p, some d, some t =>
           match unknownMember ["fields"] s, s.get? "fields" with
           | none, some (.arr fs) =>
-            match fs.mapM (fieldOfJson maxDepth) with
-            | .error e => .error e
-            | .ok parts =>
-              .ok { table := p ++ "." ++ d ++ "." ++ t
-                    columns := parts.map fun x =>
-                      { name := x.name, type := x.type, mode := x.mode, params := x.params,
-                        collation := x.collation } }
+            match fs.mapM (fieldOfJson maxDepth), partitionColumns j with
+            | .error e, _ | _, .error e => .error e
+            | .ok parts, .ok pseudo =>
+              .ok (Table.forWildcard
+                { table := p ++ "." ++ d ++ "." ++ t
+                  columns := parts.map (fun x =>
+                    { name := x.name, type := x.type, mode := x.mode, params := x.params,
+                      collation := x.collation }) ++ pseudo })
           | some k, _ => .error ("table metadata: schema: member " ++ k ++ " is not supported")
           | none, _ => .error "table metadata: schema: member fields is missing or not an array"
         | some k, _, _, _ => .error ("table metadata: tableReference: member " ++ k ++ " is not supported")
@@ -284,7 +310,7 @@ def Field.leanList : List Field → String
     ".mk " ++ leanStr n ++ " " ++ t.lean ++ " " ++ m.lean ++ ", " ++ Field.leanList (f :: rest)
 end
 
-/-- 意味: 列を、Lean の構造体の式として書いたもの。既定値（NULLABLE、引数なし、照合順序なし）は
+/-- 意味: 列を、Lean の構造体の式として書いたもの。既定値（NULLABLE、引数なし、照合順序なし、疑似列でない）は
 書かない。 -/
 def Column.lean (c : Column) : String :=
   "{ name := " ++ leanStr c.name ++ ", type := " ++ c.type.lean ++
@@ -293,7 +319,7 @@ def Column.lean (c : Column) : String :=
       ", params := [" ++ ", ".intercalate (c.params.map toString) ++ "]") ++
     (match c.collation with
       | some s => ", collation := some " ++ leanStr s
-      | none => "") ++ " }"
+      | none => "") ++ (if c.pseudo then ", pseudo := true" else "") ++ " }"
 
 /-- 意味: テーブルの宣言を、Lean の構造体の式として書いたもの（列ごとに 1 行）。 -/
 def Table.lean (t : Table) : String :=
@@ -344,6 +370,16 @@ theorem example_import :
             { name := "address", type := .struct [.mk "city" .string .nullable], mode := .repeated },
             { name := "valid", type := .range .date },
             { name := "x", type := .other "FUTURETYPE" } ] } = true := by
+  decide +kernel
+
+/-- 題名: 例: 取り込み時刻で日ごとに分割したテーブルのメタデータの名前を `*` で終わらせたものは、疑似列 `_PARTITIONTIME`・`_PARTITIONDATE`・`_TABLE_SUFFIX` を持つ宣言になる -/
+theorem example_import_pseudo :
+    isOk (ofBigQueryTableJson (.obj [("type", .str "TABLE"), ("timePartitioning", .obj [("type", .str "DAY")]),
+        ("tableReference", .obj [("projectId", .str "p"), ("datasetId", .str "raw"), ("tableId", .str "events_*")]),
+        ("schema", .obj [("fields", .arr [.obj [("name", .str "id"), ("type", .str "INTEGER"), ("mode", .str "REQUIRED")]])])]))
+      { table := "p.raw.events_*"
+        columns := [{ name := "id", type := .int64 }, { name := "_PARTITIONTIME", type := .timestamp, pseudo := true },
+          { name := "_PARTITIONDATE", type := .date, pseudo := true }, { name := "_TABLE_SUFFIX", type := .string, mode := .required, pseudo := true }] } = true := by
   decide +kernel
 
 /-- 題名: 例: 列の一覧だけが与えられたら、項目の拒否でなく、テーブルの資源を求める理由で断る -/

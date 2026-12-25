@@ -172,7 +172,8 @@ def ColType.name : ColType → String
   | .other n => n
 
 /-- 意味: 宣言された列 1 つ。名前、型、モードのほか、型の引数（`STRING(10)` の 10 など）と
-照合順序を、書かれたとおりに持つ。
+照合順序を、書かれたとおりに持つ。`pseudo` は、疑似列（`_PARTITIONTIME`、`_TABLE_SUFFIX` など）であること。疑似列は、
+名前を書いた式からは読めるが、`SELECT *` には現れない。
 
 例: `amount_cents INT64` は、名前 `amount_cents`、型 `int64`、モード `nullable` の列。 -/
 structure Column where
@@ -183,6 +184,8 @@ structure Column where
   params : List Nat := []
   /-- Collation, if one is declared. A collated column has no value semantics. -/
   collation : Option String := none
+  /-- A pseudo column: `SELECT *` leaves it out, and an expression can read it by its name. -/
+  pseudo : Bool := false
   deriving DecidableEq
 
 /-- 意味: 宣言されたテーブル 1 つ。SQL が参照するとおりの完全な名前と、列を表の順に並べたもの。
@@ -197,21 +200,32 @@ structure Table where
 
 /-- How a declared column is shown when a value is printed for inspection: its name, the
 name of its type (`ColType.name`; the fields of a STRUCT are not shown), its mode, its
-parameters and its collation. Written by hand (see the note above on `Repr`); nothing in
+parameters, its collation, and whether it is a pseudo column. Written by hand (see the note above on `Repr`); nothing in
 the specification depends on it. -/
 instance : Repr Column where
-  reprPrec c _ := repr (c.name, c.type.name, c.mode, c.params, c.collation)
+  reprPrec c _ := repr (c.name, c.type.name, c.mode, c.params, c.collation, c.pseudo)
 
 instance : Repr Table where
   reprPrec t _ := repr (t.table, t.columns)
-
-/-! ## Well-formedness of a declaration -/
 
 /-- 意味: 名前を比べるときの形。文字の並びにして、ASCII の英字を小文字にそろえたもの
 （大文字と小文字を区別しないで比べるため）。
 
 例: `Order_ID` と `order_id` は同じ形になる。 -/
 def nameKey (s : String) : List Char := s.toList.map Char.toLower
+
+/-- 意味: ワイルドカードテーブルの宣言であること。名前が `*` で終わる（`p.raw.events_*`）。その 1 つの宣言が、名前の始まりが合う
+すべてのテーブルの行を表す。 -/
+def Table.wildcard (t : Table) : Bool := t.table.toList.getLast? = some '*'
+
+/-- 意味: ワイルドカードテーブルの宣言が、その名前のテーブルの行も表すこと。英字の大文字と小文字は区別しない。
+
+例: `p.raw.events_*` は `p.raw.events_20240101` の行も表す。 -/
+def Table.covers (t : Table) (name : String) : Bool := t.wildcard && (nameKey t.table).dropLast.isPrefixOf (nameKey name)
+
+example : Table.covers ⟨"p.raw.events_*", []⟩ "p.raw.events_20240101" = true ∧ Table.covers ⟨"p.raw.events_*", []⟩ "p.raw.orders" = false := by decide +kernel
+
+/-! ## Well-formedness of a declaration -/
 
 /-- No empty name and no two names that differ only in ASCII letter case. -/
 def namesOk (names : List String) : Bool :=

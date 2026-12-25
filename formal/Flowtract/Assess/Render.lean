@@ -60,7 +60,7 @@ def modeName : Schema.Mode → String
   | .repeated => "REPEATED"
 
 def columnJson (c : Schema.Column) : Json :=
-  .obj [("name", .str c.name), ("type", .str c.type.name), ("mode", .str (modeName c.mode))]
+  [("name", .str c.name), ("type", .str c.type.name), ("mode", .str (modeName c.mode))] |> fun fs => .obj (if c.pseudo then fs ++ [("pseudo", .bool true)] else fs)
 
 def nodeJson (r : NodeReport) : Json :=
   .obj [("name", .str r.name), ("kind", .str r.kind), ("sort", .str r.sort.name),

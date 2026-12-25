@@ -430,6 +430,26 @@ def sourcesOf (declared : List Schema.Table) (names : List String) : M (List Sch
       stopInput ("the external input table " ++ s ++
         " has no declared schema in the Lean project (the constant the project names with [catalog] schemas)")
 
+/-- 意味: 閉包のノードが書くテーブルが、閉包の読むワイルドカードテーブルの名前に合えば断る。その表の行は、実行の途中で変わる。外部入力テーブルの行は、
+実行を通して同じであるとするので、モデルに表せない。 -/
+def checkWildcards (sources : List Schema.Table) (closure : List String) : M Unit :=
+  match closure.find? fun n => sources.any (·.covers n) with
+  | some n =>
+    stopUnsupported n "wildcard table with a table of the pipeline"
+      "the name of this table matches a wildcard table the pipeline reads, so the rows of that wildcard table change while the pipeline runs; this is not supported"
+  | none => .ok ()
+
+theorem checkWildcards_ok {sources : List Schema.Table} {closure : List String} (h : checkWildcards sources closure = .ok ()) :
+    ∀ t ∈ sources, ∀ n ∈ closure, t.covers n = false := by
+  intro t ht n hn
+  unfold checkWildcards at h
+  split at h
+  · cases h
+  · rename_i hx
+    have := List.find?_eq_none.1 hx n hn
+    simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at this
+    exact this t ht
+
 /-- The nodes of the closure as the reading has them, in the order of the closure. -/
 def closureNodes (content : Content) (closure : List String) : M (List RawNode) :=
   closure.mapM fun n =>

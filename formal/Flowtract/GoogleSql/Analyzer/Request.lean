@@ -192,8 +192,8 @@ def tableProto (t : Schema.Table) (nameInCatalog : String) : Except RequestRefus
     match Column.typeProto? c with
     | some ty =>
       pure (Val.msg (.mk "googlesql.SimpleColumnProto"
-        [("name", [.str c.name]), ("type", [.msg ty]), ("is_pseudo_column", [.bool false]),
-         ("is_writable_column", [.bool true])]))
+        [("name", [.str c.name]), ("type", [.msg ty]), ("is_pseudo_column", [.bool c.pseudo]),
+         ("is_writable_column", [.bool !c.pseudo])]))
     | none => .error (.unknownType t.table c.name (Column.shownType c))
   pure (.mk "googlesql.SimpleTableProto"
     ([("name", [.str t.table]), ("is_value_table", [.bool false])] ++

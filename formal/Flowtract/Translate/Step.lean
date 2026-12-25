@@ -36,6 +36,7 @@ checks it.
 4. **The declared schemas and contracts**: the documents must be readable and have the digest stated for
    them (5: our own program wrote them); a type nested too deeply is 4; declarations must be well formed,
    every external input needs one and no node of the project may have one (3).
+   A wildcard table that a table of the closure belongs to is 4 (`checkWildcards`).
 5. **The kinds of the nodes** (`checkKinds`): a logical view with other SQL beside its query is 4.
 6. **The tables each query mentions** (`roundA`): the declared dependencies and the tables the SQL mentions
    must agree (`Dependency.checkClosure`), otherwise 3. A dependency on a Dataform assertion orders the runs only
@@ -143,6 +144,7 @@ def fixed (sha : ByteArray → String) (i : StepInput) : M Fixed := do
   let cs ← contractsOf sha i
   let external := tr.sources.filter fun n => isExternal cs n && !declared.any (·.table = n)
   let sources ← sourcesOf declared (tr.sources.filter (¬ external.contains ·))
+  checkWildcards sources tr.closure
   let nodes ← closureNodes content tr.closure
   checkKinds nodes
   let sqls ← nodeSqls nodes

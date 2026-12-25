@@ -22,11 +22,11 @@ processes; this module defines the one document they exchange:
 It is a transport form of the Lean declaration, not a second place where schemas are
 kept: nothing reads such a document from a file of a project.
 
-* `toJson` writes the document; every member is always written (no default is left out),
-  in a fixed order.
+* `toJson` writes the document, in a fixed order. Every member is always written, except `"pseudo":true` of a column, which
+  only a pseudo column has.
 * `ofJson` reads it and refuses everything else: another `schema` name, a missing member,
   a member this format does not have, a value of the wrong kind, a number that is not a
-  decimal natural number, an unknown `kind` or `mode`, types nested deeper than
+  decimal natural number, an unknown `kind` or `mode`, a `pseudo` that is not `true`, types nested deeper than
   `maxDepth`. The order of the members of an object does not matter.
 
 **Not proved**: that `ofJson (toJson ts) = .ok ts` for every declaration. It holds for
@@ -79,13 +79,13 @@ def Field.listToJson : List Field → List Json
     .obj [("name", .str n), ("type", t.toJson), ("mode", .str m.name)] :: Field.listToJson rest
 end
 
-/-- 意味: 列を、受け渡しの形式の JSON の値として書いたもの。どの項目も省かずに書く。 -/
+/-- 意味: 列を、受け渡しの形式の JSON の値として書いたもの。`pseudo` は疑似列だけに書き、ほかの項目は省かずに書く。 -/
 def Column.toJson (c : Column) : Json :=
-  .obj [("name", .str c.name), ("type", c.type.toJson), ("mode", .str c.mode.name),
+  [("name", .str c.name), ("type", c.type.toJson), ("mode", .str c.mode.name),
     ("params", .arr (c.params.map fun n => .num (toString n))),
     ("collation", match c.collation with
       | some s => .str s
-      | none => .null)]
+      | none => .null)] |> fun fs => .obj (if c.pseudo then fs ++ [("pseudo", .bool true)] else fs)
 
 /-- 意味: テーブルの宣言を、受け渡しの形式の JSON の値として書いたもの。 -/
 def Table.toJson (t : Table) : Json :=
@@ -211,7 +211,9 @@ def ColType.ofJson : (fuel : Nat) → Json → Except String ColType
 /-- 意味: 受け渡しの形式の JSON の値から、列を読む。 -/
 def Column.ofJson (j : Json) : Except String Column := do
   let what := "column"
-  let fs ← membersOf what ["name", "type", "mode", "params", "collation"] j
+  let pseudo := (j.get? "pseudo").isSome
+  let fs ← membersOf what (["name", "type", "mode", "params", "collation"] ++ if pseudo then ["pseudo"] else []) j
+  if pseudo && (match fs.lookup "pseudo" with | some (.bool true) => false | _ => true) then .error "column: member pseudo is not true"
   let name ← strOf what "name" fs
   let type ← match fs.lookup "type" with
     | some tj => ColType.ofJson maxDepth tj
@@ -228,7 +230,7 @@ def Column.ofJson (j : Json) : Except String Column := do
     | some .null => pure none
     | some (.str s) => pure (some s)
     | _ => .error ("column " ++ name ++ ": member collation is neither null nor a text")
-  pure { name, type, mode, params, collation }
+  pure { name, type, mode, params, collation, pseudo }
 
 /-- 意味: 受け渡しの形式の JSON の値から、テーブルの宣言を読む。 -/
 def Table.ofJson (j : Json) : Except String Table := do
@@ -266,7 +268,8 @@ def exampleTables : List Table :=
             type := .struct [.mk "city" .string .nullable,
               .mk "geo" (.struct [.mk "lat" .float64 .required]) .nullable,
               .mk "valid" (.range .date) .nullable] },
-          { name := "x", type := .other "FUTURETYPE" } ] },
+          { name := "x", type := .other "FUTURETYPE" },
+          { name := "_PARTITIONTIME", type := .timestamp, pseudo := true } ] },
     { table := "p.raw.empty", columns := [] } ]
 
 /-- The result is the value `x`. -/
