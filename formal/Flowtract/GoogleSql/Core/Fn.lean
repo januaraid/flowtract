@@ -40,7 +40,8 @@ inductive Fn where
   | extract (p : DatePart)
   /-- CURRENT_DATE: one value for the whole run. -/
   | currentDate
-  /-- CAST of INT64 to FLOAT64. -/
+  /-- CAST of INT64 to FLOAT64: the nearest FLOAT64, of two equally near ones the one with an even last digit. Ground beyond 2^53, where a value
+  need not have a FLOAT64 of its own: the page says only that the result is close; the published source (public/cast.cc) converts as C++ does. -/
   | toFloat
   /-- Access of the field at a position of a struct. -/
   | field (i : Nat)

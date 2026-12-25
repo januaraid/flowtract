@@ -594,6 +594,8 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       (∀ n ∈ T.nodes, ∀ f ∈ n.calls, .contract ∈ t.marks ∧ ∃ r, t.rests = some r ∧ f ∈ r.contracts) ∧
       (∀ p ∈ T.premises, .size p.1 ∈ t.marks) ∧
       (T.clockNodes ≠ [] → .clock ∈ t.marks) ∧
+      (∀ x ∈ T.stages, ∀ q ∈ x.2.queries, (q.uses (GoogleSql.Core.Fn.variesBy .moment) = true → .moment ∈ t.marks) ∧
+        (q.uses (GoogleSql.Core.Fn.variesBy .session) = true → .session ∈ t.marks)) ∧
       (∀ n ∈ T.nodes, n.source.unprotected (Translate.treeDecls [] b.project.contracts) = true → .unprotected ∈ t.marks) ∧
       (∀ n ∈ T.nodes, ∀ k ∈ n.source.dataLimits (Translate.treeDecls [] b.project.contracts), .limit k ∈ t.marks) ∧
       (∀ p ∈ Translate.readingTexts, p ∈ T.readingPremises → .laterRead ∈ t.marks) ∧
@@ -602,12 +604,13 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       (∀ q ∈ T.statementPremises, .statements ∈ t.marks) ∧
       (Translate.versionPremise ∈ T.readingPremises → .earlier ∈ t.marks) := by
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
-  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun hc => ?_, fun n hn hu => ?_, fun n hn k hk => ?_, fun p hp hv => ?_,
+  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun hc => ?_, fun x hx q hq => ?_, fun n hn hu => ?_, fun n hn k hk => ?_, fun p hp hv => ?_,
     fun u hu => ?_, fun hz => ?_, fun q hq => ?_, fun he => ?_⟩
   · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩
     exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
   · rw [TargetReport.marks, hr]; exact Rests.clock_marked hc
+  · rw [TargetReport.marks, hr]; exact Rests.varying_marked hx hq
   · rw [TargetReport.marks, hr]; exact Rests.unprotected_marked hn hu
   · rw [TargetReport.marks, hr]; exact Rests.dataLimit_marked hn hk
   · rw [TargetReport.marks, hr]; exact Rests.laterRead_marked hp hv

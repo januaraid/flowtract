@@ -493,78 +493,81 @@ theorem nesting_byFirst (vs : List Value) : nesting (byFirst SqlType.json SqlTyp
 
 /-! ## The entries -/
 
+/-- 意味: 種類 `k` の値だけを受け付ける関数の、分かっている値。 -/
+def knownScalar (k : String) : List Value → Option (Except Err Value)
+  | [some (.json s)] => strictly k some s
+  | _ => none
+
 /-- 意味: 関数ごとの、分かっていること。 -/
 def entry : JsonFact → Entry
   | .toJson => .sure { Entry.table "TO_JSON" (valueTypes.map (fun t => [t]) ++ valueTypes.map fun t => [t, .bool]) .json .json with
-      strict := false, fails := fun vs => wideFails (vs.any risky) vs || valueDeep vs, 
+      nonNull := true, strict := false, fails := fun vs => wideFails (vs.any risky) vs || valueDeep vs,
       fact := shallow knownToJson firstNesting } knownToJson
   | .toJsonString => .sure { Entry.table "TO_JSON_STRING" (valueTypes.map (fun t => [t]) ++ valueTypes.map fun t => [t, .bool]) .string .string with
-      strict := false, total := true } knownToJsonString
+      nonNull := true, strict := false, total := true } knownToJsonString
   | .parseJson => .sure { Entry.table "PARSE_JSON" [[.string], [.string, .string]] .json .json with
-      fact := shallow knownParse fun _ => valueDepth } knownParse
+      strict := true, nonNull := true, fails := Entry.outside knownParse, fact := shallow knownParse fun _ => valueDepth } knownParse
   | .value old => .sure { Entry.table (if old then "JSON_EXTRACT_SCALAR" else "JSON_VALUE") withPath .string .string with
-      nonNull := false, fails := fun vs => badPath old vs || (vs.take 1).any deepText } knownValue
+      strict := true, nonNull := false, fails := fun vs => badPath old vs || (vs.take 1).any deepText } knownValue
   | .query old => .sure { Entry.table (if old then "JSON_EXTRACT" else "JSON_QUERY") withPath .json .string with
-      nonNull := false, fails := fun vs => badPath old vs || (vs.take 1).any deepText,
+      strict := true, nonNull := false, fails := fun vs => badPath old vs || (vs.take 1).any deepText,
       fact := shallow knownQuery firstNesting } knownQuery
   | .valueArray old => .sure { Entry.table (if old then "JSON_EXTRACT_STRING_ARRAY" else "JSON_VALUE_ARRAY") withPath (.array .string) (.array .string) with
       -- the error the page names for a NULL element is one of the final output, not of the function
-      nonNull := false, fails := fun vs => badPath old vs || (vs.take 1).any deepText } knownArray
+      strict := true, nonNull := false, fails := fun vs => badPath old vs || (vs.take 1).any deepText } knownArray
   | .queryArray old => .sure { Entry.table (if old then "JSON_EXTRACT_ARRAY" else "JSON_QUERY_ARRAY") withPath (.array .json) (.array .string) with
-      nonNull := false, fails := fun vs => badPath old vs || (vs.take 1).any deepText,
+      strict := true, nonNull := false, fails := fun vs => badPath old vs || (vs.take 1).any deepText,
       fact := shallow knownArray fun vs => firstNesting vs + 1 } knownArray
   | .subscript => .sure { Entry.table "json[…]" [[.json, .string], [.json, .int64]] .json .json with
-      nonNull := false, total := true, fact := shallow knownSubscript firstNesting } knownSubscript
+      strict := true, nonNull := false, total := true, fact := shallow knownSubscript firstNesting } knownSubscript
   | .jsonType => .sure { Entry.table "JSON_TYPE" [[.json]] .string .string with
-      total := true, fact := fun _ d => decide (d ∈ kinds.map .str), sample := fun _ => .str "null" }
+      strict := true, nonNull := true, total := true, fact := fun _ d => decide (d ∈ kinds.map .str), sample := fun _ => .str "null" }
       fun | [some (.json s)] => (jsonKind s).bind fun k => give (some (.str k)) | _ => none
-  | .toBool => .sure (.table "BOOL" [[.json]] .bool .bool)
-      fun | [some (.json s)] => strictly "boolean" some s | _ => none
-  | .toInt => .sure (.table "INT64" [[.json]] .int64 .int64)
-      fun | [some (.json s)] => strictly "number" some s | _ => none
-  | .toFloat => .sure (.table "FLOAT64" [[.json], [.json, .string]] .float64 .float64) knownFloat
-  | .toText => .sure (.table "STRING" [[.json], [.date], [.datetime], [.timestamp]] .string .string) knownText
-  | .laxBool => .sure { Entry.table "LAX_BOOL" [[.json]] .bool .bool with nonNull := false, total := true } (loosely fun
+  | .toBool => .sure { Entry.table "BOOL" [[.json]] .bool .bool with strict := true, nonNull := true, fails := Entry.outside (knownScalar "boolean") } (knownScalar "boolean")
+  | .toInt => .sure { Entry.table "INT64" [[.json]] .int64 .int64 with strict := true, nonNull := true, fails := Entry.outside (knownScalar "number") } (knownScalar "number")
+  | .toFloat => .sure { Entry.table "FLOAT64" [[.json], [.json, .string]] .float64 .float64 with strict := true, nonNull := true, fails := Entry.outside knownFloat } knownFloat
+  | .toText => .sure { Entry.table "STRING" [[.json], [.date], [.datetime], [.timestamp]] .string .string with strict := true, nonNull := true, fails := Entry.outside knownText } knownText
+  | .laxBool => .sure { Entry.table "LAX_BOOL" [[.json]] .bool .bool with strict := true, nonNull := false, total := true } (loosely fun
       | .bool b => give (some (.bool b))
       | .int i => give (some (.bool (decide (i ≠ 0))))
       | .str s => give (CastFn.boolOf? s)
       | _ => none)
-  | .laxInt => .sure { Entry.table "LAX_INT64" [[.json]] .int64 .int64 with nonNull := false, total := true } (loosely fun
+  | .laxInt => .sure { Entry.table "LAX_INT64" [[.json]] .int64 .int64 with strict := true, nonNull := false, total := true } (loosely fun
       | .bool b => give (some (.int (if b then 1 else 0)))
       | .int i => give (some (.int i))
       | _ => none)
-  | .laxFloat => .sure { Entry.table "LAX_FLOAT64" [[.json]] .float64 .float64 with nonNull := false, total := true } (loosely fun
+  | .laxFloat => .sure { Entry.table "LAX_FLOAT64" [[.json]] .float64 .float64 with strict := true, nonNull := false, total := true } (loosely fun
       | .bool _ => give none
       | .int i => exactFloat i
       | _ => none)
-  | .laxText => .sure { Entry.table "LAX_STRING" [[.json]] .string .string with nonNull := false, total := true }
+  | .laxText => .sure { Entry.table "LAX_STRING" [[.json]] .string .string with strict := true, nonNull := false, total := true }
       (loosely fun d => (scalarText (some d)).bind give)
   | .array => .sure { Entry.table "JSON_ARRAY" arrayForms .json .json (fun ts => ts.all (· ∈ valueTypes)) with
-      strict := false, fails := fun vs => vs.any risky || tooDeep 1 vs,
+      nonNull := true, strict := false, fails := fun vs => vs.any risky || tooDeep 1 vs,
       fact := shallow (fun _ => none) fun vs => nestings vs + 1 }
       fun vs => (jsonOf scalarJson (some (.arr vs))).bind json
   | .object => .sure { Entry.table "JSON_OBJECT" objectForms .json .json (pairs []) with
-      strict := false, fails := fun vs => objectFails vs || tooDeep 1 vs,
+      nonNull := true, strict := false, fails := fun vs => objectFails vs || tooDeep 1 vs,
       fact := shallow (fun _ => none) fun vs => nestings vs + 1 }
       fun | [] => json "{}".toList | [none, _] => fail | _ => none
   | .set => .sure { Entry.table "JSON_SET" change .json .json changeMany with
-      strict := false, fails := fun vs => changeFails false vs || changeDeep false vs,
+      nonNull := true, strict := false, fails := fun vs => changeFails false vs || changeDeep false vs,
       fact := shallow knownChange (changedNesting false) } knownChange
   | .arrayAppend => .sure { Entry.table "JSON_ARRAY_APPEND" change .json .json changeMany with
-      strict := false, fails := fun vs => changeFails true vs || changeDeep true vs,
+      nonNull := true, strict := false, fails := fun vs => changeFails true vs || changeDeep true vs,
       fact := shallow knownChange (changedNesting true) } knownChange
   | .arrayInsert => .sure { Entry.table "JSON_ARRAY_INSERT" change .json .json changeMany with
-      strict := false, fails := fun vs => changeFails true vs || changeDeep true vs,
+      nonNull := true, strict := false, fails := fun vs => changeFails true vs || changeDeep true vs,
       fact := shallow knownChange (changedNesting true) } knownChange
   | .remove => .sure { Entry.table "JSON_REMOVE" ((List.range 3).map fun n => .json :: List.replicate (n + 1) .string) .json .json
       (fun ts => ts.head? = some .json && (ts.drop 1).all (· == .string)) with
-      strict := false, fails := fun vs => !(vs.drop 1).all removable, fact := shallow knownRemove firstNesting } knownRemove
+      nonNull := true, strict := false, fails := fun vs => !(vs.drop 1).all removable, fact := shallow knownRemove firstNesting } knownRemove
   | .stripNulls => .sure { Entry.table "JSON_STRIP_NULLS" [[.json], [.json, .string], [.json, .string, .bool, .bool]] .json .json with
-      strict := false, fails := stripFails, fact := shallow knownStrip firstNesting } knownStrip
+      nonNull := true, strict := false, fails := stripFails, fact := shallow knownStrip firstNesting } knownStrip
   | .keys => .sure { Entry.table "JSON_KEYS" [[.json], [.json, .int64], [.json, .int64, .string]] (.array .string) (.array .string) with
-      strict := false, fails := keysFail, fact := fun _ d => noNull d } knownKeys
+      nonNull := true, strict := false, fails := keysFail, fact := fun _ d => noNull d } knownKeys
   | .flatten => .sure { Entry.table "JSON_FLATTEN" [[.json]] (.array .json) (.array .json) with
-      total := true, fact := shallow (fun _ => none) fun vs => firstNesting vs + 1 }
+      strict := true, nonNull := true, total := true, fact := shallow (fun _ => none) fun vs => firstNesting vs + 1 }
       fun | [some (.json s)] => if (jsonKind s).isSome ∧ jsonKind s ≠ some "array" then give (some (.arr [some (.json s)])) else none | _ => none
 
 theorem entry_ok (f : JsonFact) : f.entry.Ok := by
@@ -639,7 +642,11 @@ end JsonFact
 
 instance : Partly JsonFact where
   entry := JsonFact.entry
-  lasting _ _ := true
+  -- a number of a JSON value as a FLOAT64, or as a text, is rounded
+  rests
+    | .toFloat | .laxFloat | .laxText => .always [.engine]
+    | .toText => .when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]
+    | _ => .when (Datum.anyHolds (·.isFloat)) [.engine]
   code := JsonFact.code
   ctor := JsonFact.ctor
   all := JsonFact.all

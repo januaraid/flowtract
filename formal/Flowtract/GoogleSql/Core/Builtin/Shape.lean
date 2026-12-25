@@ -5,7 +5,7 @@ import Flowtract.GoogleSql.Core.Builtin
 
 Most functions of which only facts are known give one type, whatever their arguments are. For them an entry is written
 with `Entry.giving`, and what is left to show is that the known values fit the facts. `Entry.table` is an entry with a list of argument types, and
-`Entry.sure` adds known values and keeps those that fit, so that nothing is left to show for them.
+`Entry.sure` adds known values and keeps those that fit, so that nothing is left to show for them: a value beside a possible failure is dropped.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -25,6 +25,7 @@ theorem Entry.ok_of {e : Entry} {takes : List SqlType → Bool} {u : SqlType} (h
     (hr : e.ret = fun _ => u) (hf : ∀ {ts}, takes ts = true → (∀ t ∈ ts, t ∈ listedTypes) → ts ∈ e.forms)
     (hk : ∀ {ts vs r}, takes ts = true → Row.Typed vs ts → e.known vs = some r → e.Allows vs r ∧ ∀ x, r = .error x → x = .argument)
     (he : ∀ {vs x}, e.known vs = some (.error x) → x = .argument)
+    (hv : ∀ {vs v}, e.known vs = some (.ok v) → ¬ e.Allows vs (.error .argument))
     (hx : ∀ vs, (e.sample vs).HasType u ∧ e.fact vs (e.sample vs) = true) : e.Ok where
   forms h := by
     simp only [hs, Option.ite_none_right_eq_some] at h; exact hf h.1
@@ -33,13 +34,14 @@ theorem Entry.ok_of {e : Entry} {takes : List SqlType → Bool} {u : SqlType} (h
   known h ht hv := by
     simp only [hs, Option.ite_none_right_eq_some] at h; exact (hk h.1 ht hv).1
   knownError := he
-  sample _ _ _ := by rw [hr]; exact hx _
+  settled := hv
+  sample _ _ _ _ := by rw [hr]; exact hx _
 
 /-- The same without known values. -/
 theorem Entry.ok_open {e : Entry} {takes : List SqlType → Bool} {u : SqlType} (hs : e.sig = fun ts => if takes ts then some u else none)
     (hr : e.ret = fun _ => u) (hf : ∀ {ts}, takes ts = true → (∀ t ∈ ts, t ∈ listedTypes) → ts ∈ e.forms)
     (hk : e.known = fun _ => none) (hx : ∀ vs, (e.sample vs).HasType u ∧ e.fact vs (e.sample vs) = true) : e.Ok :=
-  Entry.ok_of hs hr hf (fun _ _ h => by simp [hk] at h) (fun h => by simp [hk] at h) hx
+  Entry.ok_of hs hr hf (fun _ _ h => by simp [hk] at h) (fun h => by simp [hk] at h) (fun h => by simp [hk] at h) hx
 
 /-- An entry that lists the types of its arguments and knows no value and no fact beyond its flags. -/
 theorem Entry.of_ok {text : String} {forms : List (List SqlType)} {u : SqlType} {strict total nonNull : Bool} {fails : List Value → Bool} :
@@ -61,18 +63,18 @@ def Entry.table (text : String) (forms : List (List SqlType)) (a b : SqlType) (m
   forms := forms
   ret := byFirst a b
 
-/-- 意味: 値を定めている引数を足したもの。`known` の値のうち、ほかに述べたことに合うものだけを使う。 -/
+/-- 意味: 値を定めている引数を足したもの。`known` の値のうち、ほかに述べたことと食い違わないものだけを使う（`Entry.keeps`）。 -/
 def Entry.sure (e : Entry) (known : List Value → Option (Except Err Value)) : Entry :=
   { e with known := fun vs => match known vs with
-      | some r => if e.Allows vs r then some r else none
+      | some r => if e.keeps vs r then some r else none
       | none => none }
 
 /-- **An entry made by `table` and `sure` says nothing impossible**, if its sample fits its facts. -/
-theorem Entry.table_ok {text : String} {forms : List (List SqlType)} {a b : SqlType} {many : List SqlType → Bool}
+theorem Entry.table_ok_of {text : String} {forms : List (List SqlType)} {a b : SqlType} {many : List SqlType → Bool}
     {strict total nonNull : Bool}
     {fails : List Value → Bool} {fact : List Value → Datum → Bool} {sample : List Value → Datum}
     {known : List Value → Option (Except Err Value)} (h : a = b ∨ strict = true)
-    (hx : ∀ vs, (sample vs).HasType (byFirst a b vs) ∧ fact vs (sample vs) = true) :
+    (hx : nonNull = true → ∀ vs, (sample vs).HasType (byFirst a b vs) ∧ fact vs (sample vs) = true) :
     (Entry.sure { Entry.table text forms a b many with
       strict := strict, total := total, nonNull := nonNull, fails := fails, fact := fact, sample := sample } known).Ok where
   forms {ts u few} hs _ := by
@@ -92,13 +94,27 @@ theorem Entry.table_ok {text : String} {forms : List (List SqlType)} {a b : SqlT
   known _ _ h := by
     simp only [Entry.sure] at h
     split at h
-    · split at h <;> cases h; assumption
+    · split at h <;> cases h; exact (Entry.keeps_iff ‹_›).1
     · cases h
   knownError h := by
     simp only [Entry.sure] at h
     split at h
-    · split at h <;> cases h; exact Entry.Allows.error ‹_›
+    · split at h <;> cases h; exact (Entry.keeps_iff ‹_›).1.error
     · cases h
-  sample _ _ _ := hx _
+  settled h := by
+    simp only [Entry.sure] at h
+    split at h
+    · split at h <;> cases h; exact (Entry.keeps_iff ‹_›).2 _ rfl
+    · cases h
+  sample _ _ _ hn := hx hn _
+
+theorem Entry.table_ok {text : String} {forms : List (List SqlType)} {a b : SqlType} {many : List SqlType → Bool}
+    {strict total nonNull : Bool}
+    {fails : List Value → Bool} {fact : List Value → Datum → Bool} {sample : List Value → Datum}
+    {known : List Value → Option (Except Err Value)} (h : a = b ∨ strict = true)
+    (hx : ∀ vs, (sample vs).HasType (byFirst a b vs) ∧ fact vs (sample vs) = true) :
+    (Entry.sure { Entry.table text forms a b many with
+      strict := strict, total := total, nonNull := nonNull, fails := fails, fact := fact, sample := sample } known).Ok :=
+  Entry.table_ok_of h fun _ => hx
 
 end Flowtract.GoogleSql.Core

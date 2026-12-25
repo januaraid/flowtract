@@ -48,24 +48,24 @@ def knownAddress : List Value → Option (Except Err Value)
 
 /-- 意味: 関数ごとの、分かっていること。 -/
 def entry : OtherFact → Entry
-  | .raise => .sure { Entry.table "ERROR" [[.string]] .int64 .int64 with strict := false } fun _ => some (.error .argument)
-  | .sessionUser => .sure { Entry.table "SESSION_USER" [[]] .string .string with total := true } fun _ => none
-  | .host => .sure { Entry.table "NET.HOST" [[.string]] .string .string with total := true, nonNull := false } fun _ => none
-  | .publicSuffix => .sure { Entry.table "NET.PUBLIC_SUFFIX" [[.string]] .string .string with total := true, nonNull := false } fun _ => none
-  | .regDomain => .sure { Entry.table "NET.REG_DOMAIN" [[.string]] .string .string with total := true, nonNull := false } fun _ => none
+  | .raise => .sure { Entry.table "ERROR" [[.string]] .int64 .int64 with nonNull := true, strict := false } fun _ => some (.error .argument)
+  | .sessionUser => .sure { Entry.table "SESSION_USER" [[]] .string .string with strict := true, nonNull := true, total := true } fun _ => none
+  | .host => .sure { Entry.table "NET.HOST" [[.string]] .string .string with strict := true, total := true, nonNull := false } fun _ => none
+  | .publicSuffix => .sure { Entry.table "NET.PUBLIC_SUFFIX" [[.string]] .string .string with strict := true, total := true, nonNull := false } fun _ => none
+  | .regDomain => .sure { Entry.table "NET.REG_DOMAIN" [[.string]] .string .string with strict := true, total := true, nonNull := false } fun _ => none
   | .ipFromString => .sure { Entry.table "NET.IP_FROM_STRING" [[.string]] .bytes .bytes with
-      fact := address, sample := fun _ => .bytes [0, 0, 0, 0] } knownAddress
+      strict := true, nonNull := true, fails := Entry.outside knownAddress, fact := address, sample := fun _ => .bytes [0, 0, 0, 0] } knownAddress
   | .safeIpFromString => .sure { Entry.table "NET.SAFE_IP_FROM_STRING" [[.string]] .bytes .bytes with
-      total := true, nonNull := false, fact := address, sample := fun _ => .bytes [0, 0, 0, 0] } knownAddress
+      strict := true, total := true, nonNull := false, fact := address, sample := fun _ => .bytes [0, 0, 0, 0] } knownAddress
   | .ipToString => .sure { Entry.table "NET.IP_TO_STRING" [[.bytes]] .string .string with
-      fails := fun | [some (.bytes bs)] => !addressLength bs | _ => true }
+      strict := true, nonNull := true, fails := fun | [some (.bytes bs)] => !addressLength bs | _ => true }
       fun
         | [some (.bytes [a, b, c, d])] => some (.ok (some (.str (String.ofList (ipv4Chars a b c d)))))
         | [some (.bytes bs)] => if addressLength bs then none else some (.error .argument)
         | _ => none
-  | .compress => .sure (.table "ZSTD_COMPRESS" [[.string], [.bytes], [.string, .int64], [.bytes, .int64]] .bytes .bytes) fun _ => none
-  | .decompressToBytes => .sure (.table "ZSTD_DECOMPRESS_TO_BYTES" [[.bytes], [.bytes, .int64]] .bytes .bytes) fun _ => none
-  | .decompressToString => .sure (.table "ZSTD_DECOMPRESS_TO_STRING" [[.bytes], [.bytes, .int64]] .string .string) fun _ => none
+  | .compress => .sure { Entry.table "ZSTD_COMPRESS" [[.string], [.bytes], [.string, .int64], [.bytes, .int64]] .bytes .bytes with strict := true, nonNull := true } fun _ => none
+  | .decompressToBytes => .sure { Entry.table "ZSTD_DECOMPRESS_TO_BYTES" [[.bytes], [.bytes, .int64]] .bytes .bytes with strict := true, nonNull := true } fun _ => none
+  | .decompressToString => .sure { Entry.table "ZSTD_DECOMPRESS_TO_STRING" [[.bytes], [.bytes, .int64]] .string .string with strict := true, nonNull := true } fun _ => none
 where
   /-- An address has 4 or 16 bytes. -/
   address (_ : List Value) : Datum → Bool
@@ -75,10 +75,11 @@ where
 /-- `SESSION_USER` gives the user who runs the query, so a reader of a view gets another value than the one who built the tables. The list of
 public suffixes is changed from time to time, and the bytes of a compression are not documented.
 
-意味: 結果が引数だけで決まり、誰がいつ実行しても同じであること。実行した利用者、変わりうる一覧、圧縮の結果のバイト列は、そうでない。 -/
-def lasting : OtherFact → Bool
-  | .sessionUser | .publicSuffix | .regDomain | .compress => false
-  | .raise | .host | .ipFromString | .safeIpFromString | .ipToString | .decompressToBytes | .decompressToString => true
+意味: 結果が、引数のほかに依るもの。SESSION_USER は実行した利用者に、変わりうる一覧と圧縮の結果のバイト列は BigQuery の版に依る。 -/
+def rests : OtherFact → RestsOn
+  | .sessionUser => .always [.session]
+  | .publicSuffix | .regDomain | .compress => .always [.engine]
+  | .raise | .host | .ipFromString | .safeIpFromString | .ipToString | .decompressToBytes | .decompressToString => []
 
 theorem entry_ok (f : OtherFact) : f.entry.Ok := by
   have h (a : SqlType) (x : Datum) (hx : x.HasType a) (vs : List Value) : x.HasType (byFirst a a vs) := by
@@ -105,7 +106,7 @@ end OtherFact
 
 instance : Partly OtherFact where
   entry := OtherFact.entry
-  lasting f _ := f.lasting
+  rests := OtherFact.rests
   code f := [f.ctorIdx]
   ctor f := .mk f.name []
   all := OtherFact.all

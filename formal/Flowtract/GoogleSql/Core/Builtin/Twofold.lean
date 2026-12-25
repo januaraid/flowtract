@@ -230,7 +230,17 @@ theorem entry_ok (f : TwofoldFact) : f.entry.Ok where
     simp only [entry, known, first] at h
     (repeat' split at h) <;> cases h
     rfl
-  sample {ts u vs} hs ht _ := by
+  settled {vs v} h := by
+    simp only [entry, known] at h
+    split at h
+    · rename_i hn; exact fun ha => ha.1 hn.1 hn.2
+    · split at h
+      · cases h
+      · rename_i ho
+        have hr : f.first vs = .ok v := Option.some.inj h
+        simp only [Option.isSome_iff_ne_none, ne_eq, Decidable.not_not] at ho
+        simp [Entry.Allows, entry, ho, hr, isError]
+  sample {ts u vs} hs ht _ _ := by
     obtain ⟨rfl, hs, hu⟩ := sig_iff hs
     simp only [entry]
     cases hv : f.values vs with
@@ -264,8 +274,8 @@ end TwofoldFact
 
 instance : Partly TwofoldFact where
   entry := TwofoldFact.entry
-  -- the documentation presents each of these results as one of the arguments
-  lasting _ _ := true
+  -- where the documents leave the result open, nothing says that one version of BigQuery gives the result of another
+  rests f := .when (fun vs => (f.known vs).isNone) [.engine]
   code := TwofoldFact.code
   ctor := TwofoldFact.ctor
   -- those that exist once per type are not in the list
