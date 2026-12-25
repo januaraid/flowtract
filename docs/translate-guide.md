@@ -240,12 +240,16 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - テーブルと論理ビュー（増分更新でないもの）からなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルか、依存閉包がビューだけのビューである。
 - 値の型: BOOL、INT64、FLOAT64、STRING、DATE、TIMESTAMP（列の値として。リテラルと、TIMESTAMP の関数は対象外）、JSON（列の値として）、これらの ARRAY と STRUCT。
 - 問い合わせの構造: `SELECT`（同じ列を複数の名前で出力してよい）、`WHERE`、内部結合・外部結合（`LEFT`・`RIGHT`・`FULL`・`CROSS`、`ON`、`USING`）、`GROUP BY`、`HAVING`、
-  `DISTINCT`、`UNION ALL`・`UNION DISTINCT`、`WITH`（再帰でないもの）、`UNNEST`、`ORDER BY`、`LIMIT`、`QUALIFY`、値のサブクエリ、`EXISTS`、`IN (SELECT …)`、`ARRAY(SELECT …)`（相関のあるもの、`ORDER BY` と `LIMIT` のあるものを含む）、パイプ記法で同じ木になるもの。
+  `DISTINCT`、`UNION ALL`・`UNION DISTINCT`、`WITH`（再帰でないもの）、`UNNEST`、`ORDER BY`、`LIMIT`、`QUALIFY`、値のサブクエリ、`EXISTS`、`IN (SELECT …)`、`= ANY (SELECT …)`、`ARRAY(SELECT …)`（相関のあるもの、`ORDER BY` と `LIMIT` のあるものを含む。1 つの式や条件にいくつあってもよい）、
+  内部結合の `ON` の中のサブクエリ、式の `WITH(a AS …, 式)`、パイプ記法で同じ木になるもの。
 - `GROUP BY`・`SELECT DISTINCT`・`UNION DISTINCT` のキー: JSON と GEOGRAPHY（それらを含む配列と STRUCT も）のほかの、値を扱えるすべての型。NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは同じ組で、
   配列は要素ごと、STRUCT は欄ごとに比べる。組の中に違う値があるとき、どれが表示されるかを公式文書は述べないので、列ごとに、組のどの値も許される結果として扱う。
   `PARTITION BY` には INTERVAL も使える。FLOAT64、配列、STRUCT は、公式文書が `PARTITION BY` に認めていないので断る。
 - 演算と関数: 四則（`+`・`-`・`*`・`/`）、`DIV`、`MOD`、`ABS`、比較、`BETWEEN`、`IN`、`IS NULL`・`IS TRUE`・`IS FALSE`、`AND`・`OR`・`NOT`（項の数は問わない）、`CASE`、`IF`、`COALESCE`、`IFNULL`、`NULLIF`、
   `SAFE_ADD` などと `SAFE.` の形（定義のあるもの）、`CONCAT`、`LENGTH`、`CURRENT_DATE`、日を単位とする `DATE_ADD`・`DATE_SUB`・`DATE_DIFF`、月を単位とする `DATE_TRUNC`、DATE の年・月・日の `EXTRACT`、`ARRAY_LENGTH`、配列の `OFFSET`・`SAFE_OFFSET`。
+- STRUCT: `STRUCT(…)`・`(a, b)` で作ること、欄の参照、`=`・`!=`・`IN (…)`（欄が、配列を含まない比べられる型のもの）。
+- 型変換と文字列への変換: `CAST`・`SAFE_CAST` の `FORMAT` と `AT TIME ZONE`（値は、NULL のほかは「決まっていない」として扱う）、`STRING(L)`・`BYTES(L)`・`NUMERIC(P, S)`・`BIGNUMERIC(P, S)` への変換、
+  STRUCT どうし・配列どうしの変換、`TO_JSON`・`TO_JSON_STRING`・`FORMAT`・`TYPEOF` に STRUCT や配列を渡すこと、JSON の欄の参照（`j.a`）。値を公式文書から決められない場合は、「決まっていない」として扱う。
 - 集約: `COUNT`・`COUNTIF`・`SUM`・`AVG`・`MIN`・`MAX`、論理とビットの集約、`ANY_VALUE`、`ARRAY_AGG`・`ARRAY_CONCAT_AGG`・`STRING_AGG`、統計の集約（`STDDEV` など）、近似の集約（`APPROX_COUNT_DISTINCT` など）。関数が許す範囲の `DISTINCT`・`IGNORE NULLS`・`HAVING MAX`／`MIN`・`ORDER BY`・`LIMIT`。`STRING_AGG` と `ARRAY_CONCAT_AGG` の `LIMIT` は NULL を数えず、`ARRAY_AGG` の `LIMIT` は数える。`DISTINCT` は FLOAT64 と INTERVAL の値にも使える（NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは 1 つの値。どれが残るかは決まらない）。
   `GROUPING SETS`・`ROLLUP`・`CUBE` と `GROUPING`。
 - ウィンドウ: 番号付けの関数（`ROW_NUMBER`・`RANK` など）、`LAG`・`LEAD`・`FIRST_VALUE`・`LAST_VALUE`・`NTH_VALUE`、`PERCENTILE_CONT`・`PERCENTILE_DISC`、上の集約。枠は `ROWS` と `RANGE`（行数や値の差で指定するものを含む。値の差のキーは INT64・NUMERIC・BIGNUMERIC・FLOAT64 で、FLOAT64 の差は 2⁹⁷⁰ 未満の定数）。
@@ -260,7 +264,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - 依存閉包に操作（operations）がある対象。マテリアライズドビュー。
 - **テーブルを上流に持つビューを対象とするもの**（理由の文: view over a table）。
 - 値を扱えない型の値を、式が読む文、または出力する文。読まない列は妨げにならないが、`UNION DISTINCT` と表関数の入力では、すべての列を読むものとして扱う。
-- 上に無い演算、関数、構文。例: INT64 から FLOAT64 へのもの以外の列の `CAST`、`TABLESAMPLE`、`PIVOT`、再帰の `WITH`、`EXCEPT`・`INTERSECT`、`FOR SYSTEM_TIME`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
+- 上に無い演算、関数、構文。例: INT64 から FLOAT64 へのもの以外の列の `CAST`、`LIKE ANY (SELECT …)`、`= ALL (SELECT …)`、外部結合の `ON` の中のサブクエリ、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、`TABLESAMPLE`、`PIVOT`、再帰の `WITH`、`EXCEPT`・`INTERSECT`、`FOR SYSTEM_TIME`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
 - 上の形でない定数。例: 型の名前を逆引用符やエスケープで書いたキャスト、入れ子のキャスト、`TIMESTAMP` のリテラル、三重引用符の文字列、`ARRAY<型>[…]`、`DATE('2024-01-01')`。解析器が答えに値だけを残し、その値の作られ方を確かめられないからである。
 - 契約の無い外部の関数・モデル。解析器は、書き間違えた名前と宣言の無い関数を見分けないので、メッセージもそう述べる。
 - 名前の無い出力の列、同じ名前の出力の列（大文字・小文字の違いは区別しない）。
@@ -271,6 +275,8 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 コンパイル済みの SQL が、対象の BigQuery の環境で有効であることは、外部で確認する前提である（オーナーの決定、9 回目の指示）。
 
 **パイプ記法について。** パイプ記法のための規則は無い。標準の記法と同じ木になれば、同じ形式モデルになる。例えば `FROM t |> WHERE c |> SELECT 列` への解析器の答えは、標準の記法への答えとバイト単位で同じだった（有限回の観察）。
+
+**式の `WITH` と `IF`。** `WITH(a AS …, 式)` は、1 行だけを返すサブクエリとして扱う。サブクエリと同じく、`IF` や `CASE` の選ばれない側に書いても、中で起こりうる失敗は許される結果に含まれる。
 
 **早い評価と失敗について。** BigQuery は、`WHERE` が落とす行の上で、`SELECT` の式を先に評価することがある。そのとき起こりうる失敗を、形式モデルは許される結果に含めている。ビューを読む問い合わせでも同じである。
 したがって「必ず成功する」ことを証明するには、条件が落とす行の上でも式が失敗しないことが要る。`IF` や `SAFE_DIVIDE` のように、式そのものを安全に書けばよい。
