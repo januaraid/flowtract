@@ -1927,14 +1927,18 @@ theorem cachedFault?_stale {inputs : List String} {done : List Done} {cs : List 
 /-- **A view that depends on the default time zone is read behind no `SET @@time_zone`.** The query of a view runs as a part of the statement that reads it. The documents
 do not say whether it then uses the zone that the script set.
 
-意味: 値が既定のタイムゾーンによりうる論理ビューを、`SET @@time_zone` の後の文で読むノードを断る理由（ノード、見出し、文）。無ければ「なし」。文の文字列ではなく、文の前に
-見えるもの（`Scope.zone`）から決まる。`EXECUTE IMMEDIATE` が計算した文字列の `SET` も数える。 -/
+意味: 値が既定のタイムゾーンによりうるビューを、`SET @@time_zone` の後の文で読むノードを断る理由（ノード、見出し、文）。無ければ「なし」。文の文字列ではなく、文の前に
+見えるもの（`Scope.zone`）から決まる。`EXECUTE IMMEDIATE` が計算した文字列の `SET` も数える。
+ビューのノード自身のスクリプトが、値が既定のタイムゾーンによりうる文の前にタイムゾーンを決めるときも、断る。ビューの問い合わせは、読む側の文の一部として動くので、その `SET` は及ばない。 -/
 def zoneFault? (done : List Done) : Option (String × String × String) :=
-  let vs := viewsNoting [GoogleSql.Tree.zonePremise] done
-  let read (d : Done) : Option String := d.reads.find? fun v => vs.contains v && d.notes.contains (GoogleSql.Tree.underZone v)
-  (done.find? fun d => (read d).isSome).map fun d =>
-    (d.raw.name, "SQL", "the script sets @@time_zone and then reads the view " ++ (read d).getD "" ++
-      ", whose value depends on the default time zone: in its query, in a function that it calls, or in a view that it reads. The documents do not say whether a view uses the time zone that the script sets. Write the time zone in every constant with a time, and in a logical view, or in the body of the function, in every conversion. A materialized view is refused with a conversion that names a zone: let it keep the TIMESTAMP and compute the value in the statement that reads it, or make it a logical view")
+  match done.find? fun d => d.raw.kind.computed && d.notes.contains GoogleSql.Tree.zoneAsked with
+  | some d => some (d.raw.name, "SQL", "the SQL of this view sets @@time_zone before a query whose value depends on the default time zone. A view is computed by the statement that reads it, so that zone does not hold there. Write the time zone in every constant with a time, and in every conversion, in place of the SET")
+  | none =>
+    let vs := viewsNoting [GoogleSql.Tree.zonePremise] done
+    let read (d : Done) : Option String := vs.find? fun v => d.notes.contains (GoogleSql.Tree.underZone v)
+    (done.find? fun d => (read d).isSome).map fun d =>
+      (d.raw.name, "SQL", "the script sets @@time_zone and then reads the view " ++ (read d).getD "" ++
+        ", whose value depends on the default time zone: in its query, in a function that it calls, or in a view that it reads. The documents do not say whether a view uses the time zone that the script sets. Write the time zone in every constant with a time, and in a logical view, or in the body of the function, in every conversion. A materialized view is refused with a conversion that names a zone: let it keep the TIMESTAMP and compute the value in the statement that reads it, or make it a logical view")
 
 /-- 意味: 関数の値が、文の実行が始まる時刻によりうること。値を定めきっていない関数では、分かっている事実がそう述べること（年を書かない `CAST … FORMAT` など）。 -/
 def atMoment : GoogleSql.Core.Fn → Bool

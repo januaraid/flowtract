@@ -44,6 +44,7 @@ import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.Incr
 import Flowtract.Words.Parts.JoinErr
 import Flowtract.Words.Parts.Clauses
+import Flowtract.Words.Parts.Connected
 import Flowtract.Words.Parts.Conversions
 import Flowtract.Words.Parts.Guarded
 import Flowtract.Words.Parts.Hash

@@ -506,14 +506,27 @@ theorem ReadAs.same {ds : Descriptors} {rs : List Response} {cs : List ContractD
 * `fits` — ノードどうしを比べる検査を、変換した処理の並び `cs` とともに通っている
 * `taken` — LIKE、COPY、CLONE の、パイプラインの外の元についての前提が、渡された前提に載っている
 * `named` — 渡されたどのノードも、`done` のどれかと同じ名前である
+* `same` — 渡されたノードの、名前と、種別と、読むものは、`done` のものと、順も同じである
 * `read` — `done` のそれぞれは、成果物のノードを読んだもので、文ごとの前提と、実行環境の全体についての前提が、渡された前提に載っている -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
   fits : ∃ cs, crossFault? f.static.content.nodes done cs = none
   taken : takenPremises done ⊆ d.statementPremises
   named : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name
+  same : d.nodes.map (fun n => (n.name, n.kind, n.reads)) = done.map fun e => (e.raw.name, Adapter.kindName e.raw.kind, e.reads)
   read : ∀ e ∈ done, ∃ sql, (e.raw, sql) ∈ f.static.sqls ∧ ReadAs ds rs f.contracts (d.treeDecls f.contracts).env e.raw sql e ∧
     (∀ t ∈ e.notes, GoogleSql.Tree.toConfirm t = true → (e.raw.name, t) ∈ d.statementPremises) ∧
     ∀ t ∈ e.notes, t ∈ GoogleSql.Tree.environmentPremises → t ∈ d.readingPremises
+
+/-- The delivered nodes have the names, the kinds and the readings of the finished ones, in their order. -/
+theorem assembled_same {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (h : cs.length = p.done.length) :
+    (assembled sha i f p cs).nodes.map (fun n => (n.name, n.kind, n.reads)) = p.done.map fun e => (e.raw.name, Adapter.kindName e.raw.kind, e.reads) := by
+  simp only [assembled]
+  generalize p.done = l at h ⊢
+  induction l generalizing cs with
+  | nil => cases cs <;> simp_all
+  | cons d l ih => cases cs with
+    | nil => simp at h
+    | cons x cs => simpa [coreNode] using ih (by simpa using h)
 
 theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ f ds done, FixedFacts sha i f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done := by
@@ -543,7 +556,10 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                 · cases hfin
                 · split at hfin
                   · exact absurd hfin stopReasons_ne
-                  · rename_i cs _
+                  · rename_i cs hconv
+                    have hlen : cs.length = (p0.settled f.static.tr.name).done.length := by
+                      obtain ⟨-, -, -, hconv⟩ := GoogleSql.Tree.Stages.conv_ok hconv
+                      simpa [treesOf] using congrArg List.length (GoogleSql.Tree.stagesConv_shape hconv)
                     split at hfin
                     · cases hfin
                     · split at hfin
@@ -557,7 +573,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         obtain ⟨added, hd, -, hN⟩ := rounds_of (P := fun env x d => Carried ds i.responses f.contracts env x d) (I := fun _ => True)
                           (fun _ _ => trivial) (fun _ h => nodeStep_noted h) _ _ _ trivial hfold
                         have hd : p0.done = added := by simpa using hd
-                        refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, ⟨cs, (Option.or_eq_none_iff.1 hcross).2⟩, List.subset_append_right _ _, fun n hn => ?_, fun e he => ?_⟩
+                        refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, ⟨cs, (Option.or_eq_none_iff.1 hcross).2⟩, List.subset_append_right _ _, fun n hn => ?_, assembled_same (sha := sha) (i := i) (f := f) hlen, fun e he => ?_⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
                           simp only [List.length_zipWith] at hk

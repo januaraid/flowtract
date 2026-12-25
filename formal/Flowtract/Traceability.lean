@@ -5,6 +5,7 @@ import Flowtract.Reading.Columns
 import Flowtract.Reading.Parts
 import Flowtract.Reading.Quality
 import Flowtract.Adapter.DbtMacros
+import Flowtract.Translate.Connected
 import Flowtract.Translate.BatchWindow
 import Flowtract.Rejections
 import Flowtract.Catalog
@@ -1408,6 +1409,17 @@ def requirements : List Entry := [
             "列の既定の値と設定（OPTIONS）の中の式は、文が実行されるときには計算されないので、除いて述べる。"]]
           trust := "書き入れた呼び出しが、既定のタイムゾーンをそれにしたときの、元の呼び出しと同じ意味を持つこと。" },
         statements := [``Flowtract.GoogleSql.Tree.read_settled, ``Flowtract.Translate.step_settled, ``Flowtract.GoogleSql.Tree.callIn_last] },
+      { title := "既定のタイムゾーンによりうるビューは、`SET @@time_zone` の後の文からは読まれず、ビュー自身のスクリプトがタイムゾーンを決めることも無い",
+        description := {
+          summary := "ビューの問い合わせは、読む側の文の一部として動く。読む側のスクリプトが決めたタイムゾーンがビューの中に及ぶかを、公式の文書は述べていないので、及んでも及ばなくても値の変わらないビューだけを受け付ける。ビューを作るスクリプトの `SET` は、読む側の文には及ばないので、値がそれによりうるビューは断る。"
+          scene := some {
+            who := "Dataform のビューの pre_operations に SET @@time_zone = 'Asia/Tokyo' を書いたデータ開発者"
+            situation := "ビューの SQL が DATE(created_at) と書いていて、ビューを読む集計は UTC で動く"
+            wants := "日本の日付で集計されるという証明が、UTC の日付で動くビューについて成り立ったと示されることを防ぐ" }
+          technical := "ビューが読むビューも、その先のビューも数える。渡された変換では、`SET @@time_zone` の後の文が計算するどのビューの SQL も、`SET` が無いものとして見て、既定のタイムゾーンによりうる関数の呼び出し、型の変換、定数を含まない（step_zone_views）。ノードどうしを比べる検査（zoneFault?）を通った並びがそうであることは、zoneFault?_none が述べる。"
+          limits := "ビューの値が実際には変わらないときにも、断ることがある。"
+          trust := "既定のタイムゾーンによりうる関数、型の変換、定数の見分け方が正しいこと。解析器の答えが、文の読むテーブルとビューをすべて挙げること。" },
+        statements := [``Flowtract.Translate.step_zone_views, ``Flowtract.Translate.zoneFault?_none] },
       { title := "夏時間などで時計が変わるタイムゾーンでは、2 度ある時刻は先のほうを、飛ばされる時刻は 1 時間後を表す",
         description := {
           summary := "名前で指定したタイムゾーンでの日付と時刻を、公式の文書のとおりに時点へ直す。時計の進み方が確かでない名前と年については、値を述べない。"
