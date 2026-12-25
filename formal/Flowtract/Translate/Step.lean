@@ -222,11 +222,19 @@ def columnFault? (cols : List (String × SqlType)) : Option String :=
 
 /-! ## Tables at an earlier point in time (`Tree.Past`) -/
 
-/-- 意味: 名前 `n` のテーブルを読む問い合わせの、ノードの 1 回の実行での数の最大。問い合わせが読むテーブルは、`reads` が答える。 -/
-def readers (reads : Rel → List String) (n : String) (x : GoogleSql.Core.Stage) : Nat :=
-  ((runsOf x).map fun qs => (qs.filter fun q => (reads q).contains n).length).foldl max 0
+/-- 意味: `runsOf` の問い合わせに、それを持つノードの名前を付けたもの。マテリアライズドビューの 2 度の計算は、別の名前にする。 -/
+def namedRuns : GoogleSql.Core.Stage → List (List (String × Rel))
+  | .result q _ | .view q _ => [[("", q)]]
+  | .cached q _ => [[("kept", q), ("", q)]]
+  | .script s _ => [s.map fun x => (x.1, x.2.1)]
+  | .update u => [u.create, u.update, u.refresh.getD []].map (·.map fun x => (x.1, x.2.1))
 
-/-- 意味: 名前 `n` が書かれている問い合わせの数。論理ビューの定義も数える。 -/
+/-- 意味: 名前 `n` のテーブルを読む文の、ノードの 1 回の実行での数の最大。1 つの文のいくつかの問い合わせ（`Tree.statementOf`）は、1 つに数える。問い合わせが読む
+テーブルは、`reads` が答える。 -/
+def readers (reads : Rel → List String) (n : String) (x : GoogleSql.Core.Stage) : Nat :=
+  ((namedRuns x).map fun qs => ((qs.filter fun q => (reads q.2).contains n).map fun q => GoogleSql.Tree.statementOf q.1).eraseDups.length).foldl max 0
+
+/-- 意味: 名前 `n` が書かれている文の数。論理ビューの定義も数える。 -/
 def writtenIn (n : String) (es : GoogleSql.Core.Stages) : Nat := (es.map fun x => readers Rel.tables n x.2).foldl (· + ·) 0
 
 /-- 意味: パイプラインの 1 回の実行で、名前 `n` のテーブルを読む文の数。論理ビューは、それを読む文の中で読む。マテリアライズドビューは、作成と更新のとき、読まれるとき、
@@ -246,10 +254,11 @@ def readInBy (n : String) : GoogleSql.Core.ViewBases → GoogleSql.Core.Stages �
 
 theorem readers_bases {vs : GoogleSql.Core.Views} {ms : GoogleSql.Core.ViewBases} (h : vs.RestOn ms) (n : String) (x : GoogleSql.Core.Stage) :
     readers (·.bases ms) n x = readers (fun q => (vs.plan q).tables) n x := by
+  have e : ∀ q : Rel, (q.bases ms).contains n = (vs.plan q).tables.contains n := fun q => by
+    rw [Rel.bases_eq h, Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem, List.mem_eraseDups]
+  have e : (fun q : String × Rel => (q.2.bases ms).contains n) = fun q => (vs.plan q.2).tables.contains n := funext fun q => e q.2
   unfold readers
-  refine congrArg (fun l => List.foldl max 0 l) (List.map_congr_left fun qs _ => congrArg List.length (List.filter_congr fun q _ => ?_))
-  show (q.bases ms).contains n = (vs.plan q).tables.contains n
-  rw [Rel.bases_eq h, Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem, List.mem_eraseDups]
+  rw [e]
 
 theorem readInBy_eq (n : String) : ∀ (es : GoogleSql.Core.Stages) {vs : GoogleSql.Core.Views} {ms : GoogleSql.Core.ViewBases}, vs.RestOn ms →
     readInBy n ms es = readIn n vs es
@@ -260,7 +269,7 @@ theorem readInBy_eq (n : String) : ∀ (es : GoogleSql.Core.Stages) {vs : Google
     simp only [readInBy, readIn, readers_bases h, readInBy_eq n es h]
 
 /-- 意味: 過去の版の名前 `n` が、パイプラインの 1 回の実行の中で、ただ 1 つの時点を指すこと。時点が名前に入っているか、
-書かれているのが 1 つの問い合わせだけで、それを読む文も 1 つだけのとき。 -/
+書かれているのが 1 つの文だけで、それを読む文も 1 つだけのとき。 -/
 def oneMoment (es : GoogleSql.Core.Stages) (n : String) : Bool :=
   n != GoogleSql.Tree.current n ++ String.ofList GoogleSql.Tree.pastMark || (writtenIn n es ≤ 1 && readIn n [] es ≤ 1)
 
@@ -1517,8 +1526,9 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     settings := GoogleSql.Analyzer.settings
     artifacts := artifactsOf i.read
     exchanges := p.exchanges
+    -- What is said of the full-refresh flag of a model outside the closure bears on nothing here (`step_flag_warned`).
     warnings := (f.static.report.reading.warnings.filter fun w =>
-        (w.node.isEmpty || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
+        (w.node.isEmpty && !(Adapter.flagCodes.contains w.code && !f.static.tr.closure.contains w.subject) || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
           -- A disabled table that an operation of the closure writes is no input: what is said of the rows before the run does not apply.
           !(w.code == "disabled_table_is_input" && (treesOf p.done).leaves.contains w.node)).filterMap (fun w =>
           if (usedInputs f p.done).any (·.table == w.node) then some w else (filterSettled p.done w).map (·.placed f.static.tr.closure)) ++
@@ -1536,6 +1546,10 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
       if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []
+    premiseNodes := Adapter.concernedNodes f.static.report.reading (p.done.map (·.raw)) ++
+      match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
+      | [] => []
+      | ns => [(versionPremise, ns)]
 
     notAnalysed := f.static.tr.outside
     fading := p.done.flatMap (·.fading) }

@@ -111,7 +111,7 @@ def Command.writes : Command → List String
 /-- 意味: 書かれた文ではなく、次の文の一部であること。 -/
 def Command.isBeside : Command → Bool
   | .query b _ => b
-  | _ => false
+  | .dml .. | .create .. | .empty .. | .drop .. | .set .. | .assert _ => false
 
 /-- 意味: 文が消すテーブルの名前。DROP のほかの文では、空。 -/
 def Command.dropped : Command → List String
