@@ -113,10 +113,10 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
    | `undetermined` | 文を解析できなかったか、全体を調べられなかった。足りない情報は見つかっていない | 解析器のメッセージを読む |
    | `outside` | 対応していない機能がある | どの機能かを見て、知らせる |
    | `defectiveInput` | コンパイル成果物に欠陥がある | プロジェクトを直す |
-2. **`WHAT TO DO NEXT`**: 次にできること。スキーマの分からない外部入力テーブルがあれば、そのすべての名前と、列の情報を取り出す問い合わせの文が出る（英数字と `_` と `-` 以外の文字を含む名前は、問い合わせには入らない）。Flowtract は、その問い合わせを実行しない。並ぶ順は、大切さの順ではない。
+2. **`WHAT TO DO NEXT`**: 次にできること。スキーマの分からない外部入力テーブルがあれば、そのすべての名前と、列の情報を取り出す問い合わせの文が出る（英数字と `_` と `-` 以外の文字を含む名前は、問い合わせには入らない）。Flowtract は、その問い合わせを実行しない。プロジェクトの操作が自分で作るテーブルは、まだ存在しないことがあるので、問い合わせには入れず、作る文を見て列を宣言するテーブルとして分けて並べる（JSON の `nextSteps` では `declareMadeTables`）。並ぶ順は、大切さの順ではない。
 3. **`DETAILS`**: 対象、妨げ、ノードごとの詳しい一覧。
 
-**契約の候補。** `DETAILS` の `Contracts that could be declared` と、JSON の `contractsNeeded` に、見つかった妨げのうち、契約があれば除けるはずのものがすべて並ぶ。1 つにつき、ノード（`node`）、クエリ（`query`）、理由の文（`detail`）、ノードにほかの妨げもあるか（`nodeHasOtherObstacles`）が付く。呼び出しごとに分かったことは、`calls` か `forms` のどちらかに入る。
+**契約の候補。** `DETAILS` の `Contracts that could be declared` と、JSON の `contractsNeeded` に、見つかった妨げのうち、契約があれば除けるはずのものがすべて並ぶ。1 つにつき、ノード（`node`）、クエリ（`query`）、理由の文（`detail`）、ノードに、契約では除けない妨げもあるか（`nodeHasOtherObstacles`。契約が無いために調べられなかっただけのものは数えない）が付く。呼び出しごとに分かったことは、`calls` か `forms` のどちらかに入る。
 
 `calls`: 解析器が知らず、名前がデータセットから書かれている関数を、診断のために仮に宣言できたとき。
 
@@ -190,6 +190,8 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 - **SQL が読まない依存先**（文の出力の `declared and not read by the SQL`、JSON の `unreadDependencies`）。宣言したが SQL がテーブルとして読まないもので、それ自体は妨げではない。依存閉包には含まれるので、そのノードの妨げは対象の妨げになる。外部の入力テーブルなら、スキーマが要る。モデルやルーチンなら、それを名指しする外部契約が要る。契約が名前を挙げるものは、SQL が呼ばなくても、この一覧には出ない（`translate` と `verify` は挙げる）。クエリが読むテーブルを決められないノードでは、一覧は空になる。Dataform のアサーションへの依存は、妨げではない。
 - 解析器が断った文は、SQL の誤りか、スキーマが実際と違うのか、この解析器が知らない機能なのかを区別できない。メッセージを読んで判断する。`Function not found` は、「解析器が知らない関数」であり、利用者の関数とは限らない。書き間違いのこともある。`function neither the analyzer nor the public names know` は、名前に `.` の無い関数で、利用者が文の中で定義した関数か、一覧より新しい組み込み関数かを区別できない。
 - `WHERE` も `GROUP BY` も `HAVING` も無い `QUALIFY` を、この解析器は断る。そのような文は「解析器が断った文」として挙がる。BigQuery がどう扱うかについては、何も述べない。
+- **`SAFE.` を付けた外部の関数**（`SAFE. before a function whose meaning only an external contract gives`）。変換は、契約のある関数を `SAFE.` 付きで呼ぶ文を断る。契約を書いても範囲に入らないので、契約を書く前に、`SAFE.` を外せるかどうかを決める。
+- **対応していない種類の文**（`statement of a kind, or on a table, that is not followed`）。`CREATE VIEW`、`CREATE MODEL`、`LOAD DATA` のように文の種類そのものに対応していないか、前後の文が、そのノードのテーブルでも一時テーブルでもないテーブルへ書いている。
 - **深すぎる文**（`statement nested deeper than the reader follows`）。`a + b + c + …` のような長い式は、項の数だけ深い木になり、100 項を超えるあたりから読めなくなる。SQL の誤りでも、道具の失敗でもなく、Flowtract が読む深さの限界である。`translate` は終了コード 4 で断る。さらに深く、解析器自身のスタックが尽きた文は、道具の失敗として終了コード 5 で終わる（どこでそうなるかは、文の形による）。括弧で部分ごとにまとめるか、前の問い合わせの列に分ける。
 - 解析できなかったノードの下流は、列が分からないので「判定できない」になる。上流の妨げを除くと、下流に別の妨げが見つかることがある。
 - 「最終テーブル」は、ほかのテーブルやビューの SQL から読まれないもののことである（SQL が何を読むか分からないノードでは、宣言された依存先のすべてを読むとみなす）。出力を宣言した Dataform の操作（`hasOutput: true`）は、テーブルとして数える。ほかの操作、ノートブック、データ準備が書くテーブルは、成果物からは分からないので、数えない。業務で最も大切なテーブルとは限らない。
@@ -210,7 +212,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 5. まずメタデータ無しで動かす。`WHAT TO DO NEXT` に、スキーマの要るテーブルの名前と、列の情報を取り出す問い合わせが並ぶ（JSON では `missingSchemas` と `metadataQuery`）。
 6. それらのデータセットのメタデータを取り、`--metadata` を付けて `diagnosis.txt` と `diagnosis.json`（`--format json`）を作る。**この 2 つは組織の中に留める。**
 7. `diagnosis.txt` の `Metadata that was not used` が空に近く、`WHAT TO DO NEXT` にスキーマの足りないテーブルがほとんど残っていないことを確かめる。多く残ると、件数は「判定できない」に偏り、優先順位を決める材料にならない。
-8. 同じオプションに `--summary counts --format json` を加えて `summary.json` を作る。件数を出したくなければ、`presence` にする。
+8. 同じオプションに `--summary counts --format json` を加えて `summary.json` を作る。件数を出したくなければ、`presence` にする。ファイルに入れるのは標準出力だけにする。失敗したときの標準エラーのメッセージには、テーブルの名前やパスが入りうる。
 9. `summary.json` を開いて、全体を読む。5 章の内容しか無いことを、自分の目で確かめる。
 10. 組織の規則に従って、`summary.json` を外に出してよいかを決める。
 

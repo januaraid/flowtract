@@ -128,7 +128,7 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
     ("nextSteps", .arr ((nextSteps b r).map nextJson)),
     ("missingSchemas", strs (withoutSchema b r)),
     ("contractsNeeded", .arr ((contractsNeeded r).map needJson)),
-    ("metadataQuery", match metadataQuery (withoutSchema b r) with | [] => .null | q => .str ("\n".intercalate q)),
+    ("metadataQuery", match metadataQuery (toFetch b r) with | [] => .null | q => .str ("\n".intercalate q)),
     ("externalInputs", .arr ((externalInputs b).map fun s =>
       .obj [("table", .str s), ("schemaFrom", .str (schemaState b contracted s)), ("read", .bool (read.contains s))])),
     ("collationUnknown", strs (collationUnknown b)),
@@ -249,6 +249,7 @@ def nextLines (x : NextStep) : List String :=
           "  the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>",
           "  Without bq, the user can run the query in the BigQuery console and save the result as a JSON file."] ++
           q.map ("    " ++ ·)
+    | .declareMade ts => ts.map fun s => "      " ++ oneLine s
     | _ => (x.names.take 10).map (fun s => "      " ++ oneLine s) ++
       (if 10 < x.names.length then ["      … " ++ toString x.names.length ++ " in all; --format json lists them"] else [])
 
@@ -417,8 +418,11 @@ theorem missing_schema_shown {sha : ByteArray → String} (b : Base sha) (r : Re
       ∃ fields, json b r = .obj fields ∧ ("missingSchemas", strs (withoutSchema b r)) ∈ fields := by
   constructor
   · obtain ⟨x, hx, ts, rfl, hs⟩ := (missing_schema_asked b r s).1 h
-    have hl : ("      " ++ oneLine s) ∈ (nextSteps b r).flatMap nextLines :=
-      List.mem_flatMap.2 ⟨_, hx, List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map.2 ⟨s, hs, rfl⟩))⟩
+    have hl : ("      " ++ oneLine s) ∈ (nextSteps b r).flatMap nextLines := by
+      refine List.mem_flatMap.2 ⟨_, hx, ?_⟩
+      split
+      · exact List.mem_cons_of_mem _ (List.mem_map.2 ⟨s, hs, rfl⟩)
+      · exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map.2 ⟨s, hs, rfl⟩))
     have hh : ("      " ++ oneLine s) ∈ headLines b r := by
       unfold headLines
       exact List.mem_append_left _ (List.mem_append_right _ hl)

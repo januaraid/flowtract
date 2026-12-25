@@ -261,10 +261,28 @@ def refusedColumns (text : String) : Bool :=
   text.startsWith "Invalid table-valued function " &&
     [": two columns named ", ": a column without a name"].any fun s => decide (1 < (text.splitOn s).length)
 
+/-- The words of a name that puts words with a capital together: `CreateView` is `Create`, `View`. -/
+def camelWords : List Char → List (List Char)
+  | [] => []
+  | c :: cs => match camelWords cs with
+    | [] => [[c]]
+    | w :: ws => if w.head?.any Char.isUpper then [c] :: w :: ws else (c :: w) :: ws
+
+/-- 意味: 「この種類の文には対応していない」という解析器の答えが述べる、文の種類を、SQL の言葉にしたもの。ほかの答えでは「なし」。
+
+例: `Statement not supported: CreateViewStatement [at 1:1]` では `CREATE VIEW`、`AuxLoadDataStatement` では `LOAD DATA`。 -/
+def statementKind? (text : String) : Option String :=
+  let start := "Statement not supported: ".toList
+  if start.isPrefixOf text.toList then
+    let ws := ((camelWords ((text.toList.drop start.length).takeWhile Char.isAlpha)).map String.ofList).filter fun w => w != "Statement" && w != "Aux"
+    if ws.isEmpty then none else some (" ".intercalate (ws.map String.toUpper))
+  else none
+
 /-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。解析器の
 答えからは、そのどちらであるかは分からない。 -/
 def rejectedFeature (text : String) : String :=
-  if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
+  if let some k := statementKind? text then "the statement " ++ k ++ ", a kind of statement outside the supported range"
+  else if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
     "a function or a model that is not known here (external processing needs a contract in the Lean project; otherwise the name is unknown to this analyzer)"
   else if refusedColumns text then
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"

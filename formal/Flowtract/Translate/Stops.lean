@@ -29,6 +29,7 @@ def stopReasons {α : Type} (node : String) (r : Refusals) (more : List String :
 /-- The analyzer cannot be asked. -/
 def stopAsk {α : Type} (node : String) (l : List AskRefusal) : M α :=
   let text := "; ".intercalate (l.map (·.describe))
+  if l.any fun | .uncontracted _ => true | _ => false then stopUnsupported node "a function without an external contract" text else
   if l.any fun | .table (.unknownType ..) => true | .contract r => r.beyond | _ => false then
     stopUnsupported node "a declaration the analyzer does not take" text
   else stopInput text
