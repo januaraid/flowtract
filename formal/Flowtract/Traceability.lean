@@ -1194,7 +1194,22 @@ def requirements : List Entry := [
             "その警告は、テーブルを読む対象の変換に必ず載る（step_input_warned）。ワイルドカードテーブルを通してだけ読むものは、別の警告（wildcard_covers_input）に必ず挙がる（step_covered_input_warned）。"]]
           limits := "無効なビューと、出力を持つ無効な操作は断る。入力として読むテーブルが在ること、ビューでないこと、スキーマと、どの文が読むときにも行が前提を満たすことは、外で確認する。"
           trust := "調べた版の Dataform の、無効なアクションの扱い。" },
-        statements := [``Flowtract.Adapter.Dataform.resting_read, ``Flowtract.Adapter.Dataform.resting_expiry_refused, ``Flowtract.Translate.step_input_warned, ``Flowtract.Translate.step_covered_input_warned] }],
+        statements := [``Flowtract.Adapter.Dataform.resting_read, ``Flowtract.Adapter.Dataform.resting_expiry_refused, ``Flowtract.Translate.step_input_warned, ``Flowtract.Translate.step_covered_input_warned] },
+      { title := "dbt の増分モデルと snapshot の更新の文は、dbt が pre-hook の後に読む、対象のテーブルの列で書く。その列が、作成の後のテーブルの列と違えば、変換は断る",
+        description := {
+          summary := "dbt は、更新の文に書く列の名前を、成果物からではなく、実行の途中で、対象のテーブルから読む。Flowtract は、作成の後のテーブルの列で書く。pre-hook が列を加えたり消したりして 2 つが違うと、検証する文は、dbt の送る文と違うものになるので、変換は断る。列を変えない pre-hook（すでに在る列への ADD COLUMN IF NOT EXISTS や、説明の変更）は受け付ける。"
+          scene := some {
+            who := "dbt の増分モデルを検証するデータ開発者"
+            situation := "pre-hook で作業用の列を加え、post-hook で消している。dbt は、その列も書く MERGE を送る"
+            wants := "その列の無い MERGE が検証され、実際には失敗する更新が、正常に実行できると報告されることがない" }
+          technical := [.list [
+            "dbt のフックは 1 つずつ別のジョブなので、本体より前のジョブだけを読んだ後に見える対象のテーブルの列を、作成の後のテーブルの列と比べる（Script.readsSame）。渡された変換は、この確認を通っている（step_columns_read）。対象のテーブルが消えているときも断る。",
+            "本体より前のジョブは、書かれたフックだけからなり、送る文字列の並びの初めにある（jobs_earlier）。",
+            "`snapshot` では、テーブルを作るジョブの直後の列も比べる。post-hook がクエリの列を消すと、dbt は、次の実行で列を加え直し、すべての列を比べる check の方法では、すべての行を変わったものとするからである。",
+            "列を比べる設定（on_schema_change が ignore のほか）では、更新の文のどれも対象の列を変えないことを、型も含めて、別に確かめる（step_update_shape）。Dataform は、何も送らないうちに列を読むので、この確認は無い。"]]
+          limits := "比べるのは名前だけで、型と順序は比べない。違うときに、dbt の送る文を書き直して検証することはせず、断る。"
+          trust := "調べた版の dbt が、pre-hook の後に列を読むこと。実行の前に在るテーブルが、作成の後と同じ列を持つこと。" },
+        statements := [``Flowtract.Translate.step_columns_read, ``Flowtract.Adapter.jobs_earlier] }],
     theorems := [``Flowtract.versionOk_iff, ``Flowtract.Adapter.find_by_name, ``Flowtract.Examples.Interface.incremental_declaration_required, ``Flowtract.Examples.Interface.extraction_accepted, ``Flowtract.Adapter.problems_eq_nil_iff, ``Flowtract.Adapter.toGraph_edge, ``Flowtract.Adapter.candidates_toGraph, ``Flowtract.Adapter.combinationOutcome_kind, ``Flowtract.Adapter.judgeTarget_kind, ``Flowtract.Adapter.judge_kind, ``Flowtract.Adapter.readAnswer_kind, ``Flowtract.Examples.Interface.cycle_rejected, ``Flowtract.Examples.Interface.read_outcomes, ``Flowtract.Adapter.Dbt.nodeKind_supported, ``Flowtract.Adapter.Dbt.runProblems_ne_nil, ``Flowtract.Adapter.Dbt.flag_dependent_unsupported, ``Flowtract.Adapter.Dbt.changed_rendering_unsupported, ``Flowtract.Adapter.Dbt.changed_config_unsupported, ``Flowtract.Adapter.Dbt.source_of_node_unsupported, ``Flowtract.Adapter.Dbt.runProblems_flag, ``Flowtract.Adapter.Dbt.runProblems_noflag, ``Flowtract.Adapter.Dbt.flag_dependence_warned, ``Flowtract.Adapter.Dbt.function_flag_warned, ``Flowtract.verify_sound] },
   { id := "REQ-07",
     title := "SQL を証明の対象である形式モデルに変換しても、SQL の意味と型が変わらない",

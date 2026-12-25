@@ -77,6 +77,7 @@ reading_phrase flHooksSent (c : Adapter.Dbt.Context) (key : String) (e : Adapter
 
 reading_names Flowtract.Adapter.Dbt.hooks_kept : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "path" => "実行の種類",
   "before" => "前のフック", "job" => "本体のジョブ", "after" => "後のフック"
+reading_names Flowtract.Adapter.jobs_earlier : "n" => "ノード", "t" => "書き込み先", "path" => "実行の種類", "js" => "送るスクリプト", "rest" => "本体から後のスクリプト"
 reading_names Flowtract.Adapter.jobs_texts : "n" => "ノード", "t" => "書き込み先", "path" => "実行の種類", "js" => "送るスクリプト", "groups" => "文字列の組"
 reading_names Flowtract.Translate.step_transactions : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_effects : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
