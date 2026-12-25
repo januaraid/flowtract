@@ -1,4 +1,4 @@
-import Flowtract.Verify
+import Flowtract.Verify.Reads
 import Flowtract.Spec
 import ShopReadings.Inputs
 
@@ -10,6 +10,8 @@ the name a statement writes is whether the statement needs the readings told apa
 
 * `orderNumberKnown` and `amountPositive` hold whichever reading is meant. They name none, and no premise about the table is needed.
 * `amountsAddUp` depends on it. It names the reading of `mart.sales`.
+* `oldOrdersMatch` writes the plain name: it holds for whichever reading of `raw.orders` is meant, under the premise `oldOrdersFixed` that part of the rows is the
+  same in both. The premise says no more than this requirement needs; that the whole table stays unchanged is not assumed.
 
 Everything is fictional.
 -/
@@ -58,6 +60,27 @@ def amountsAddUp : ReqDef :=
     columns := columns
     post := fun db output => ∃ orders, db ordersOfSales = some orders ∧ (output.map salesAmount).sum = (orders.map validAmount).sum }
 
+/-- 意味: 以前のシステムから移した注文かどうか。注文番号が 1000 より小さいもの。
+
+例: 注文番号 12 の注文は移したもの、2045 の注文は新しいもの。 -/
+def isOld (order : Row) : Bool :=
+  match order[0]? with
+  | some (some (Datum.int number)) => decide (number < 1000)
+  | _ => false
+
+/-- 意味: 以前のシステムから移した注文は、もう変わらない、という前提。新しい注文については、何も述べない。
+
+例: 顧客の一覧を作る文と明細を作る文の間に、新しい注文 2046 が入ってもよい。注文 12 の金額は変わらない。 -/
+def oldOrdersFixed : AssumptionDef :=
+  Flowtract.Verify.fixedRows ["flowtract-fixture.raw.orders@flowtract-fixture.mart.customers", "flowtract-fixture.raw.orders@flowtract-fixture.mart.sales"] isOld
+
+/-- 題名: 以前のシステムから移した注文の明細は、どちらの文が読んだ注文と見比べても、注文番号と金額が一致する -/
+def oldOrdersMatch : ReqDef :=
+  { target := "flowtract-fixture.mart.sales"
+    columns := columns
+    post := fun db output => ∃ orders, db "flowtract-fixture.raw.orders" = some orders ∧
+      ∀ row ∈ output, isOld row = true → ∃ order ∈ orders, order[0]? = row[0]? ∧ validAmount order = salesAmount row }
+
 /-- 意味: このプロジェクトの要件体系の一覧。`mart.sales` の 1 つ。 -/
 def systems : List Flowtract.Spec.System :=
   [ { target := "flowtract-fixture.mart.sales"
@@ -94,6 +117,14 @@ def systems : List Flowtract.Spec.System :=
                       who := "売上の合計を報告する担当者"
                       situation := "日中にパイプラインを動かすので、実行の間にも注文が入る"
                       wants := "明細の合計を、どの時点の注文と突き合わせればよいかを知る" } } },
+                { text := "以前のシステムから移した注文の明細は、注文番号と金額が、注文のテーブルのものと一致する。"
+                  propositions := [ { id := "SALES-02.old-orders", statement := ``ShopReadings.oldOrdersMatch, assumptions := [``ShopReadings.oldOrdersFixed] } ]
+                  description := {
+                    summary := "移した注文はもう変わらないので、どの文が読んだ注文と比べるかを書かなくてよい。"
+                    scene := some {
+                      who := "システムの移行を監査する担当者"
+                      situation := "移した注文の明細を、いま見ている注文のテーブルと見比べている"
+                      wants := "新しい注文が入り続けていても、移した分の売上が合っていることを確かめる" } } },
                 { text := "どの明細の顧客も、顧客の一覧に在る。"
                   description := {
                     summary := "明細と顧客の一覧を、顧客番号で結合できる。"

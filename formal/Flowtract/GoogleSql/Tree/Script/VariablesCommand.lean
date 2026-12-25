@@ -205,7 +205,7 @@ def Original.readsB (τ : VarTypes) (n : Nat) : Original → Original → Bool
   | .other (.empty m p q cs), .other (.empty m' p' q' cs') => decide (m = m') && decide (p = p') && decide (q = q') && decide (cs = cs')
   | .other (.drop m q), .other (.drop m' q') => decide (m = m') && decide (q = q')
   | .other (.assert ⟨o, s, false⟩), .other (.assert ⟨o', s', false⟩) => decide (o = o') && Scan.readsB τ n s s'
-  | .other (.query ⟨o, s, false⟩), .other (.query ⟨o', s', false⟩) => decide (o = o') && Scan.readsB τ n s s'
+  | .other (.query false ⟨o, s, false⟩), .other (.query false ⟨o', s', false⟩) => decide (o = o') && Scan.readsB τ n s s'
   | _, _ => false
 
 theorem Original.readsB_sound {n : Nat} {a b : Original} (h : Original.readsB τ n a b = true) : Original.Reads τ a b.command := by
@@ -248,9 +248,9 @@ theorem Original.readsB_sound {n : Nat} {a b : Original} (h : Original.readsB τ
 def Originals.readsB (τ : VarTypes) (n : Nat) : List Original → List Original → Bool
   | [], [] => true
   | a :: as, b :: bs => (Original.readsB τ n a b && Originals.readsB τ n as bs) || match b with
-    | .other (.query _) => Originals.readsB τ n (a :: as) bs
+    | .other (.query ..) => Originals.readsB τ n (a :: as) bs
     | _ => false
-  | [], .other (.query _) :: bs => Originals.readsB τ n [] bs
+  | [], .other (.query ..) :: bs => Originals.readsB τ n [] bs
   | _, _ => false
 
 /-- 意味: 名前と型で書いた変数の並び `vs` の、名前ごとの型。 -/
