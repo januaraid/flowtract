@@ -149,7 +149,7 @@ def shownString (all : Bool) (s : String) : String := "\"" ++ clipped all 40 s +
 
 /-- 意味: 読み飛ばした文についての前提の文の終わり。 -/
 def passedEnding : String :=
-  ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."
+  ", not rows or columns. Confirm outside that the statement succeeds: the permission is given, the object is of the kind that the statement names and exists unless the statement says IF EXISTS, and BigQuery accepts the values, for example every label and every user that is named."
 
 /-- 意味: 読み飛ばした文についての前提の文。`what` は文が言うこと（`RawStmt.passedNotes` が作る）、`name` は対象、`effect` は、その文が変えるもの。 -/
 def passedNote (what name effect : String) : String := "On " ++ name ++ ": " ++ what ++ " " ++ effect ++ passedEnding
