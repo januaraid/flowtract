@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Syntax
+import Flowtract.GoogleSql.Tree.Keys
 
 /-!
 # Flowtract.GoogleSql.Tree.Grouping — GROUPING SETS, ROLLUP, CUBE and GROUPING as a union
@@ -60,8 +60,7 @@ def GroupingSet.expandProduct : List GroupingSet → List (List Col)
   | g :: gs => g.expand.flatMap fun s => (GroupingSet.expandProduct gs).map (s ++ ·)
 end
 
-/-- A function of the analyzer, for the parts `groupingBody` adds. -/
-private def builtin (n : String) : Fn := ⟨"GoogleSQL:" ++ n, ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩
+private def builtin (n : String) : Fn := addedFn ("GoogleSQL:" ++ n)
 
 /-- 意味: キーの無い集約の 1 行。ただし、入力に行が無いときは、行があることも無いことも許す（公式文書と参照実装が一致しない）。 -/
 def openTotal (cols : List Col) (input : Scan) (aggs : List (Col × Agg)) : Scan :=
@@ -84,7 +83,7 @@ def groupedBy (h : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List
     | some k => some (c, .lit (.simple "INT64") (.int (if set.contains k.1 then 0 else 1)) false 0)
     | none => if (keys.map (·.1)).contains c && !set.contains c then some (c, .lit c.type .null false 0) else none
   .project ⟨h.all, false, false⟩ added
-    (if here.isEmpty then openTotal cols input aggs else .aggregate ⟨cols, false, false⟩ input here aggs)
+    (if here.isEmpty then openTotal cols input aggs else keyedAggregate ⟨cols, false, false⟩ input here aggs)
 
 /-- 意味: `GROUPING SETS`・`ROLLUP`・`CUBE` の付いた集約を、集合ごとの集約の `UNION ALL` として書いたもの。 -/
 def groupingBody (h : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) (sets : List GroupingSet)

@@ -343,6 +343,15 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
       obtain ⟨e, he⟩ := Scan.fails hk hw hG hx hr hf b h2 o ρo hO hh
       exact ⟨e, .groupingErr he⟩
     · simp at h
+  | .keyed hd s b, _, h => by
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨p, h2, h⟩ := h
+    split at h
+    · cases h
+      intro o ρo hO hh
+      obtain ⟨e, he⟩ := Scan.fails hk hw hG hx hr hf b h2 o ρo hO hh
+      exact ⟨e, .keyedErr he⟩
+    · simp at h
   | .withs hd es q, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨W', h1, p, h2, h⟩ := h
@@ -375,7 +384,7 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
       cases h2
       obtain rfl : off = none := by simpa using h1
       exact top_fail (Scan.fails hk hw hG hx hr hf i h4) h5 h7 h8 h
-    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .analytic .., h | .setOp .., h
+    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
       simp only [bind_ok, refuse_else, orRefuse_ok] at h
@@ -396,7 +405,7 @@ theorem Scan.sorted_fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w
     obtain ⟨hh, r, es, hs, h1, h2, h3, h4, rfl⟩ := sorted_project_ok h
     exact sorted_project_fail (Scan.sorted_real hk hG hx i h1) (Scan.sorted_fails hk hw hG hx hr hf i h1) (fun hO => (Computed.real hk hG hx hO cs h2).1)
       (fun hO => Computed.fails hk hw hG hx hr hf hO cs h2)
-  | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .analytic .., _, h | .setOp .., _, h
+  | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .keyed .., _, h | .analytic .., _, h | .setOp .., _, h
   | .array .., _, h | .withs .., _, h | .withRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
 
 end

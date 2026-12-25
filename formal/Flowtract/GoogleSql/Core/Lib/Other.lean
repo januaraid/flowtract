@@ -1,13 +1,16 @@
+import Flowtract.GoogleSql.Core.GroupKey
 import Flowtract.GoogleSql.Core.Lib.Number
 
 /-!
-# Flowtract.GoogleSql.Core.Lib.Other — comparison without NULL, addresses, and the type of ERROR
+# Flowtract.GoogleSql.Core.Lib.Other — comparison without NULL, addresses, the type of ERROR, and keys of groups
 
 * `IS [NOT] DISTINCT FROM` (Operators, "IS DISTINCT FROM operator"): `=`, but a NULL equals a NULL and a NaN equals a NaN.
 * The functions on IP addresses that need no text (Net functions).
 * `raised`: the analyzer types a call of `ERROR` as INT64 and casts it to the type of its place, also to a type no INT64 can
   be cast to. Such a cast never has a value to work on.
 * `PI` and `ARRAY_IS_DISTINCT` are in the documentation of GoogleSQL (Mathematical functions, Array functions), not in that of BigQuery.
+* `groupKey`: no function of GoogleSQL. The reader writes it around the columns that GROUP BY, DISTINCT and PARTITION BY compare otherwise than
+  value by value (`Core.GroupKey`).
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -26,6 +29,8 @@ inductive OtherFn where
   | pi
   /-- `ARRAY_IS_DISTINCT`: no two elements are the same for `SELECT DISTINCT`. -/
   | allDistinct
+  /-- The text that the values of one group share. -/
+  | groupKey
   deriving DecidableEq, Repr
 
 /-- 意味: 2 つの値が、`GROUP BY` で同じ組に入ること。`=` と違い、NULL と NULL、NaN と NaN も同じとみなす。 -/
@@ -68,6 +73,7 @@ def sig : OtherFn → List SqlType → Option SqlType
   | .raised i, [.int64] => some (raisedType i)
   | .pi, [] => some .float64
   | .allDistinct, [.array t] => if t.comparable = true then some .bool else none
+  | .groupKey, [t] => if t.canGroup = true then some .string else none
   | _, _ => none
 
 /-- 意味: 関数の値。住所の長さが 4 バイトでも 16 バイトでもないとき、残すビットの数が 0 から全体の長さまでに無いときは、エラー。 -/
@@ -95,7 +101,8 @@ def app : OtherFn → List Value → Except Err Value
   | .allDistinct, vs => strict1 (fun
     | .arr xs => .ok (some (.bool (noneAlike xs)))
     | _ => .error .typeMismatch) vs
-  | .distinct _, _ => .error .typeMismatch
+  | .groupKey, [v] => .ok v.groupText
+  | .distinct _, _ | .groupKey, _ => .error .typeMismatch
 
 def text : OtherFn → String
   | .distinct same => if same then "IS NOT DISTINCT FROM" else "IS DISTINCT FROM"
@@ -106,9 +113,10 @@ def text : OtherFn → String
   | .raised i => "a cast of ERROR to " ++ (raisedType i).text
   | .pi => "PI"
   | .allDistinct => "ARRAY_IS_DISTINCT"
+  | .groupKey => "the key of the group of a value"
 
 def total : OtherFn → Bool
-  | .distinct _ | .pi | .allDistinct => true
+  | .distinct _ | .pi | .allDistinct | .groupKey => true
   | _ => false
 
 def forms : OtherFn → List (List SqlType)
@@ -119,6 +127,7 @@ def forms : OtherFn → List (List SqlType)
   | .ipv4ToInt => [[.bytes]]
   | .pi => [[]]
   | .allDistinct => (listedTypes.filter fun | .array t => t.comparable | _ => false).map ([·])
+  | .groupKey => (listedTypes.filter (·.canGroup)).map fun t => [t]
 
 theorem alike_some {t : SqlType} {a b : Value} (ht : t.comparable = true) (ha : a.HasType t) (hb : b.HasType t) : ∃ r, alike a b = some r := by
   rcases ha.cases with rfl | ⟨x, rfl, hx⟩ <;> rcases hb.cases with rfl | ⟨y, rfl, hy⟩
@@ -189,6 +198,10 @@ theorem judged {f : OtherFn} {ts : List SqlType} {u : SqlType} {vs : List Value}
     · exact Value.null_hasType _
     cases x <;> simp only [Datum.HasType] at hx
     exact hasType_some.2 trivial
+  · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hs
+    obtain ⟨_, rfl⟩ := hs
+    obtain ⟨a, rfl, ha⟩ := typed_one ht
+    exact groupText_typed a
   · cases hs
 
 theorem size {f : OtherFn} {vs : List Value} {k : SizeKind} : f.app vs ≠ .error (.size k) := by
@@ -207,7 +220,10 @@ theorem sig_distinct {same : Bool} {ts : List SqlType} {u : SqlType} (h : sig (.
 theorem value {f : OtherFn} {ts : List SqlType} {u : SqlType} {vs : List Value} (hs : f.sig ts = some u) (ht : Row.Typed vs ts)
     (hf : f.total = true) : ∃ v, f.app vs = .ok v := by
   cases f <;> cases hf
-  rotate_left
+  · obtain ⟨t, rfl, hc, rfl⟩ := sig_distinct hs
+    obtain ⟨a, b, rfl, ha, hb⟩ := typed_two ht
+    obtain ⟨r, h⟩ := alike_some hc ha hb
+    exact ⟨some (.bool (r == _)), by simp only [app, h]; rfl⟩
   · exact ⟨_, rfl⟩
   · match ts, hs with
     | [.array t], _ =>
@@ -216,10 +232,9 @@ theorem value {f : OtherFn} {ts : List SqlType} {u : SqlType} {vs : List Value} 
       · exact ⟨_, rfl⟩
       · cases x <;> simp only [Datum.HasType] at hx
         exact ⟨_, rfl⟩
-  obtain ⟨t, rfl, hc, rfl⟩ := sig_distinct hs
-  obtain ⟨a, b, rfl, ha, hb⟩ := typed_two ht
-  obtain ⟨r, h⟩ := alike_some hc ha hb
-  exact ⟨some (.bool (r == _)), by simp only [app, h]; rfl⟩
+  · match ts, hs with
+    | [_], _ => obtain ⟨a, rfl, _⟩ := typed_one ht; exact ⟨_, rfl⟩
+    | [], hs | _ :: _ :: _, hs => simp [sig] at hs
 
 def code : OtherFn → List Nat
   | .distinct same => [0, if same then 1 else 0]
@@ -230,6 +245,7 @@ def code : OtherFn → List Nat
   | .raised i => [5, i]
   | .pi => [6]
   | .allDistinct => [7]
+  | .groupKey => [8]
 
 end OtherFn
 
@@ -249,6 +265,7 @@ instance : Family OtherFn where
     | .raised i => .mk "raised" [.nat i]
     | .pi => .mk "pi" []
     | .allDistinct => .mk "allDistinct" []
+    | .groupKey => .mk "groupKey" []
   forms_all hs h := by
     unfold OtherFn.sig at hs
     split at hs <;> try cases hs
@@ -257,8 +274,7 @@ instance : Family OtherFn where
       exact List.mem_map.2 ⟨_, List.mem_filter.2 ⟨h _ (.head _), hc⟩, rfl⟩
     all_goals first
       | (simp [OtherFn.forms]; done)
-      | (simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hs
-         exact List.mem_map.2 ⟨_, List.mem_filter.2 ⟨h _ (.head _), hs.1⟩, rfl⟩)
+      | exact List.mem_map.2 ⟨_, List.mem_filter.2 ⟨h _ (.head _), (Option.ite_none_right_eq_some.1 hs).1⟩, rfl⟩
   code_inj {f g} h := by
     cases f <;> cases g <;> first
       | rfl

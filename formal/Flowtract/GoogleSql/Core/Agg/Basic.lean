@@ -11,13 +11,14 @@ namespace Flowtract.GoogleSql.Core
 
 /-- Types whose values GROUP BY, SELECT DISTINCT, PARTITION BY, MIN and MAX compare, and in which equal values are the same.
 FLOAT64 is left out: `0` and `-0` are equal there and NaN is equal to itself. So is INTERVAL: 1 month equals 30 days. DISTINCT
-inside an aggregate function has these two too (`distinctRows`). -/
+inside an aggregate function has these two too (`distinctRows`). GROUP BY and SELECT DISTINCT of them go by the text of the group
+(`SqlType.canGroup`, `Tree.readAggregate`). -/
 def SqlType.groupable : SqlType → Bool
   | .bool | .int64 | .string | .date | .timestamp | .numeric | .bignumeric | .bytes | .time | .datetime | .range _ => true
   | _ => false
 
 mutual
-/-- 意味: `GROUP BY` と `DISTINCT` で組に分けられる型。上の型と、それらの ARRAY と STRUCT。同じ組に入るのは、NULL どうしと、要素や欄がどれも
+/-- 意味: `GROUP BY` と `DISTINCT` で、値そのもので組に分けられる型。上の型と、それらの ARRAY と STRUCT。同じ組に入るのは、NULL どうしと、要素や欄がどれも
 同じ組に入るものどうしである。 -/
 def SqlType.keyed : SqlType → Bool
   | .array t => t.keyed

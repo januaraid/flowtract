@@ -339,9 +339,9 @@ External obligations (not established by Lean):
     `invocation_args_dict` or a setting of `dbt_project.yml` (not examined). **Three compile results never cover
     arbitrary Jinja branches**: a branch on a variable, the target, the time or the
     result of a query during rendering is read only as it was compiled. A run that
-    overrides the declaration of a model is outside the model. `full_refresh: true`
-    (always rebuilt; the incremental query never runs) is outside the supported range —
-    the implementer's judgement, not approved. For Dataform the compile result does not
+    overrides the declaration of a model is outside the model. A model with `full_refresh: true`
+    (always rebuilt; the incremental query never runs) is read as a table — the
+    implementer's judgement, not approved. For Dataform the compile result does not
     depend on the run flag, and a full refresh runs the creation query;
   - what the tools send: that they send the texts of `RawNode.runs` and
     `UpdateStatement.jobs`, in this order and in these jobs, and that their own checks of the

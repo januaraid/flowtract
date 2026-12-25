@@ -726,6 +726,9 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
   | .grouping h _ _ _ _ _ b => do
     let p ← b.conv D W o
     if p.cols = h.cols then .ok p else bad "ResolvedAggregateScan" "other columns than its grouping sets"
+  | .keyed h _ b => do
+    let p ← b.conv D W o
+    if p.cols = h.cols then .ok p else bad "ResolvedAggregateScan" "other columns than the same scan by the keys of the groups"
   | .withs h es q => do
     let W' ← Entries.conv D W es
     let p ← q.conv D W' o
@@ -785,7 +788,7 @@ def Scan.sorted (D : Decls) (W : Withs) (o : Outer) : Scan → V OrderedPlan
     if !distinctIds (cs.map (·.1)) || !separateIds (r.cur.filterMap id) (cs.map (·.1)) then bad "ResolvedProjectScan" "an id is introduced twice"
     .ok ⟨shown h.cols (r.cur ++ slots (cs.map (·.1))),
       .project ((List.range r.cur.length).map .col ++ es) (hoist hs r.cur.length r.rel), r.order⟩
-  | .singleRow _ | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf .. =>
+  | .singleRow _ | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .keyed .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf .. =>
     refuse (.value "ResolvedSubqueryExpr" "subquery" "an ordered query of another form" "ORDER BY, with LIMIT and computed columns above it")
 
 /-- The condition of a join, with what has to be evaluated before it. -/

@@ -281,6 +281,25 @@ theorem context_unique (cs : List ContractDecl) : ((registrations cs).map (·.co
   rw [List.map_map]
   exact h _
 
+/-- 題名: 宣言した外部の関数は、番号 0 の関数として見つかることは無い
+
+The parts the reader adds (`Tree.addedFn`) have the number 0, so they are never taken for a declared function.
+
+変数:
+* `tables` — 宣言された表
+* `cs` — 契約の並び
+* `n` — 関数の名前 -/
+theorem extern_not_added (tables : List Schema.Table) (cs : List ContractDecl) (n : String) : (treeDecls tables cs).extern? n 0 = none := by
+  unfold Tree.Decls.extern? Tree.Decls.registered?
+  refine Option.map_eq_none_iff.2 (List.find?_eq_none.2 fun e he => ?_)
+  obtain ⟨r, hr, he⟩ := List.mem_flatMap.1 he
+  obtain ⟨c, _, rfl⟩ := List.mem_map.1 he
+  obtain ⟨x, _, rfl⟩ := List.mem_map.1 hr
+  simp only [decide_eq_true_eq, not_and]
+  intro _ h
+  simp only [firstContext] at h
+  omega
+
 theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) :
     ':' ∉ p.name.toList ∧ (groupOf p = "routine" ∨ groupOf p ∈ namespaces) := by
   have hr : p ∈ (routinePlaces fn).getD [] → ':' ∉ p.name.toList ∧ (groupOf p = "routine" ∨ groupOf p ∈ namespaces) := fun h => by

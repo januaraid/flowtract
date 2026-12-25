@@ -89,6 +89,12 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     split at h
     · cases h; assumption
     · simp at h
+  | keyed hd s b =>
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨_, _, h⟩ := h
+    split at h
+    · cases h; assumption
+    · simp at h
   | withs hd es q =>
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, h⟩ := h
@@ -152,6 +158,12 @@ theorem Scan.rows_within {M : Meaning} {O : Outer} : ∀ (s : Scan) {W : Withs} 
   | .orderBy .., _, _, _, _, _, _, .orderBy _ _ h => delivered_within h
   | .limit .., _, _, _, _, _, _, .limit _ _ _ h => delivered_within h
   | .grouping hd i ks as gs cs b, _, _, _, _, _, hc, .grouping h1 h2 => fun r hr => by
+    simp only [Scan.conv, bind_ok] at hc
+    obtain ⟨p, h3, h⟩ := hc
+    split at h
+    · rename_i e; exact show r.Within hd.cols from e ▸ conv_cols h3 ▸ Scan.rows_within b h3 h1 r (same_rows h2 r hr)
+    · simp at h
+  | .keyed hd s b, _, _, _, _, _, hc, .keyed h1 h2 => fun r hr => by
     simp only [Scan.conv, bind_ok] at hc
     obtain ⟨p, h3, h⟩ := hc
     split at h

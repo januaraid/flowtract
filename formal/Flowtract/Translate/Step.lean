@@ -36,7 +36,7 @@ checks it.
 4. **The declared schemas and contracts**: the documents must be readable and have the digest stated for
    them (5: our own program wrote them); a type nested too deeply is 4; declarations must be well formed,
    every external input needs one and no node of the project may have one (3).
-5. **The kinds of the nodes** (`checkKinds`): an incremental node, and a view target over a table, are 4.
+5. **The kinds of the nodes** (`checkKinds`): a logical view with other SQL beside its query is 4.
 6. **The tables each query mentions** (`roundA`): the declared dependencies and the tables the SQL mentions
    must agree (`Dependency.checkClosure`), otherwise 3. A dependency on a Dataform assertion orders the runs only
    and takes no part.
@@ -144,7 +144,7 @@ def fixed (sha : ByteArray → String) (i : StepInput) : M Fixed := do
   let external := tr.sources.filter fun n => isExternal cs n && !declared.any (·.table = n)
   let sources ← sourcesOf declared (tr.sources.filter (¬ external.contains ·))
   let nodes ← closureNodes content tr.closure
-  checkKinds tr.name nodes
+  checkKinds nodes
   let sqls ← nodeSqls nodes
   pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
 
@@ -190,6 +190,25 @@ structure Done where
   reads : List String
   notes : List String
 
+/-- 意味: ノードのクエリの結果を、テーブルに写し取るもの。 -/
+def Done.atReading (d : Done) : Done :=
+  match d.source with
+  | .single true s => { d with source := .single false s }
+  | _ => d
+
+/-- **A target that is a logical view over tables of the pipeline** is read after the tables were built. The model has it as a
+last table: the rows of the query of the view, evaluated once, at a time of its own, on the tables the run left. How a row is
+returned and how it is stored is the same (`Rel.answer`). That the external inputs the view reads itself are still those of the
+run is a premise (`viewReadingPremise`). A view over views stays a view.
+
+意味: 対象が、テーブルの上の論理ビューであるとき、その対象を、読んだ時点の結果を写し取ったテーブルとしたノードの並び。 -/
+def settled (target : String) (ds : List Done) : List Done :=
+  if ds.any (!·.source.isView) then ds.map fun d => if d.raw.name = target then d.atReading else d else ds
+
+/-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
+def viewReadingPremise : String :=
+  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
+
 /-- 意味: 実行の途中の状態。`decls` は、次のノードの文から見える名前。`moved` は、実行の前の状態を持つノードの名前。後のノードは、
 その後の内容（`after`）を読む。 -/
 structure Progress where
@@ -199,6 +218,8 @@ structure Progress where
   done : List Done := []
   needed : List Request := []
   exchanges : List Exchange := []
+
+def Progress.settled (p : Progress) (target : String) : Progress := { p with done := Translate.settled target p.done }
 
 /-- 意味: 後のノードが読む、テーブルの内容の名前。 -/
 def now (moved : List String) (n : String) : String := if moved.contains n then GoogleSql.Core.after n else n
@@ -466,7 +487,8 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     exchanges := p.exchanges
     warnings := f.static.report.reading.warnings.filter fun w => w.node.isEmpty || f.static.tr.closure.contains w.node
     statementPremises := p.done.flatMap fun d => d.notes.map (d.raw.name, ·)
-    readingPremises := Adapter.outsidePremises f.static.report.reading
+    readingPremises := Adapter.outsidePremises f.static.report.reading ++
+      if p.done.any (fun d => d.raw.kind == .view && !d.source.isView) then [viewReadingPremise] else []
     notAnalysed := f.static.tr.outside }
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
@@ -496,7 +518,7 @@ def run (sha : ByteArray → String) (i : StepInput) : M (Cli.Format × Bool × 
         match mg.1.foldlM (nodeStep sha ds i.responses f mg.2) ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ with
         | .error e => .error e
         | .ok p =>
-          match finished sha i f p with
+          match finished sha i f (p.settled f.static.tr.name) with
           | .error e => .error e
           | .ok d => .ok (f.static.inv.format, (f.static.inv.get .out).isSome, d)
 

@@ -151,6 +151,7 @@ theorem Scan.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : 
     simp only [Scan.conv]; exact .bind (Input.conv_within h _ _ _) fun _ => .refl _
   | .withs .. => by simp only [Scan.conv]; steps
   | .grouping .. => by simp only [Scan.conv]; steps
+  | .keyed .. => by simp only [Scan.conv]; steps
   | .withRef .. => by simp only [Scan.conv]; steps
   | .tvf .. => by
     simp only [Scan.conv, show Decls.callFits D₂ = Decls.callFits D₁ from rfl, show Decls.difference D₂ = Decls.difference D₁ from rfl]
@@ -158,13 +159,13 @@ theorem Scan.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : 
   | .orderBy .. => by simp only [Scan.conv]; steps
   | .limit _ (.orderBy ..) _ _ => by simp only [Scan.conv]; steps
   | .limit _ (.singleRow ..) _ _ | .limit _ (.table ..) _ _ | .limit _ (.filter ..) _ _ | .limit _ (.project ..) _ _ | .limit _ (.join ..) _ _
-  | .limit _ (.aggregate ..) _ _ | .limit _ (.analytic ..) _ _ | .limit _ (.setOp ..) _ _ | .limit _ (.array ..) _ _ | .limit _ (.withs ..) _ _ | .limit _ (.grouping ..) _ _
+  | .limit _ (.aggregate ..) _ _ | .limit _ (.analytic ..) _ _ | .limit _ (.setOp ..) _ _ | .limit _ (.array ..) _ _ | .limit _ (.withs ..) _ _ | .limit _ (.grouping ..) _ _ | .limit _ (.keyed ..) _ _
   | .limit _ (.withRef ..) _ _ | .limit _ (.tvf ..) _ _ | .limit _ (.limit ..) _ _ => by rw [Scan.conv, Scan.conv] <;> first | steps | (intros; contradiction)
 theorem Scan.sorted_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ s : Scan, Keeps (s.sorted D₁ W o) (s.sorted D₂ W o)
   | .orderBy .. => by simp only [Scan.sorted]; steps
   | .limit .. => by simp only [Scan.sorted]; steps
   | .project .. => by simp only [Scan.sorted]; steps
-  | .singleRow .. | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf .. => by
+  | .singleRow .. | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .keyed .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf .. => by
     simp only [Scan.sorted]; exact .refl _
 theorem On.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ e : Option Expr, Keeps (On.conv D₁ W o cur e) (On.conv D₂ W o cur e)
   | none => by simp only [On.conv]; exact .refl _

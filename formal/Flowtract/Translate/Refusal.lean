@@ -275,7 +275,7 @@ theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput
     obtain ⟨y, hy, he⟩ := mapM_ok_reach _ _ _ hno _ hn
     simp only [hf] at he
     cases he; exact hy
-  have hk : ∃ m t, checkKinds tr.name nodes = stopUnsupported m "statements around a view" t := by
+  have hk : ∃ m t, checkKinds nodes = stopUnsupported m "statements around a view" t := by
     unfold checkKinds
     cases hx : nodes.find? fun n => n.kind == .view && !queryOnly n with
     | some m => exact ⟨m.name, _, rfl⟩
