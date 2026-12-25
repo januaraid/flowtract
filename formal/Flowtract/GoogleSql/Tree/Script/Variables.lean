@@ -85,6 +85,18 @@ def Scan.outIds : Scan → List ColId
   | .grouping _ _ _ _ _ _ b | .keyed _ _ b => b.outIds
   | s => s.head.ids
 
+/-- 意味: 書き直した式を計算する場所に、変数 `V` のテーブルが 1 行ずつあり、行 `r` が、結合した変数の列 `N` に変数の値を持つこと。 -/
+def Holding (V : Values) (N : HeldCols) (y : Ctx) (r : Asn) : Prop :=
+  (∀ n x, V n = some x → ∀ r, y.tables n r ↔ r = .ok [heldRow x]) ∧ ∀ i n x, N.lookup i = some n → V n = some x → r i = some (heldAs x.1 x.2)
+
+/-- 意味: 変数の値がある所ではどこでも、式 `a` に許される結果が `b` にも許され、`a` の中のほかの計算を待たずに失敗しうる式のエラーが、`b` の中のそのような
+式にも許されること。 -/
+def Into (V : Values) (N : HeldCols) (a b : Expr) : Prop := ∀ (M : Meaning) (y : Ctx) (o r : Asn), Holding V N y r →
+  (∀ res, Expr.Ev M y o r a res → Expr.Ev M y o r b res) ∧
+    ∀ p e, Apart M a p → Expr.Ev M y o r p (.error e) → ∃ q, Apart M b q ∧ Expr.Ev M y o r q (.error e)
+
+theorem Into.refl {V : Values} {N : HeldCols} {a : Expr} : Into V N a a := fun _ _ _ _ _ => ⟨fun _ h => h, fun _ _ h h1 => ⟨_, h, h1⟩⟩
+
 /-! ## The relation between the two queries -/
 
 mutual
@@ -104,7 +116,7 @@ inductive Expr.Reads (V : Values) : HeldCols → Bool → Expr → Expr → Prop
   | cast {N J t a b s} : Expr.Reads V N J a b → Expr.Reads V N J (.cast t a s) (.cast t b s)
   | makeStruct {N J t as bs} : Exprs.Reads V N J as bs → Expr.Reads V N J (.makeStruct t as) (.makeStruct t bs)
   | getField {N J t a b i} : Expr.Reads V N J a b → Expr.Reads V N J (.getField t a i) (.getField t b i)
-  | withExpr {N J t vs a b vs' a' b'} : Expr.Reads V N J b b' → Expr.Reads V N J (.withExpr t vs a b) (.withExpr t vs' a' b')
+  | withExpr {N J t vs a b c vs' a' b'} : Expr.Reads V N J b c → Into V N c b' → Expr.Reads V N J (.withExpr t vs a b) (.withExpr t vs' a' b')
   | subquery {N J t k ps s s'} : Passed N J ps → Scan.Reads V s s' → Expr.Reads V N J (.subquery t k ps none s) (.subquery t k ps none s')
   | operand {N J t k ps a a' s s'} : Passed N J ps → Expr.Reads V N J a a' → Scan.Reads V s s' →
       Expr.Reads V N J (.subquery t k ps (some a) s) (.subquery t k ps (some a') s')
@@ -308,7 +320,7 @@ theorem Scan.Ev.outIds {x : Ctx} {o s l} (h : Scan.Ev M x o s (.ok l)) : ∀ r �
 意味: 2 つ目の場所には、1 つ目のテーブルのほかに、変数 `V` のテーブルが 1 行ずつあり、WITH で見えている問い合わせは、書き直したものであること。 -/
 inductive Ctx.Keeps (V : Values) : Ctx → Ctx → Prop
   | mk {T T' w w'} (f : String → Ctx) : V Core.workName = none → (∀ n r, V n = none → T n r → T' n r) →
-      (∀ n x, V n = some x → T' n (.ok [heldRow x])) →
+      (∀ n x, V n = some x → ∀ r, T' n r ↔ r = .ok [heldRow x]) →
       (∀ n s o c, w.lookup n = some (s, o, c) → ∃ s', Scan.Reads V s s' ∧ w'.lookup n = some (s', o, f n)) →
       (∀ n s o c, w.lookup n = some (s, o, c) → Ctx.Keeps V c (f n)) → Ctx.Keeps V (.mk T w) (.mk T' w')
 
@@ -317,8 +329,10 @@ variable {x y : Ctx}
 theorem Ctx.Keeps.tables (h : Ctx.Keeps V x y) {n : String} {r} (hv : V n = none) (hr : x.tables n r) : y.tables n r := by
   obtain ⟨_, _, h, _, _, _⟩ := h; exact h _ _ hv hr
 
-theorem Ctx.Keeps.held (h : Ctx.Keeps V x y) {n : String} {v} (hv : V n = some v) : y.tables n (.ok [heldRow v]) := by
-  obtain ⟨_, _, _, h, _, _⟩ := h; exact h _ _ hv
+theorem Ctx.Keeps.held (h : Ctx.Keeps V x y) {n : String} {v} (hv : V n = some v) (r) : y.tables n r ↔ r = .ok [heldRow v] := by
+  obtain ⟨_, _, _, h, _, _⟩ := h; exact h _ _ hv r
+
+theorem Ctx.Keeps.holding (h : Ctx.Keeps V x y) {N J o r o' r'} (ha : RowsAgree V N J o r o' r') : Holding V N y r' := ⟨fun _ _ hv => h.held hv, ha.2⟩
 
 theorem Ctx.Keeps.work (h : Ctx.Keeps V x y) {r} (hr : x.tables Core.workName r) : y.tables Core.workName r := by
   have h' := h
@@ -326,11 +340,11 @@ theorem Ctx.Keeps.work (h : Ctx.Keeps V x y) {r} (hr : x.tables Core.workName r)
 
 theorem Ctx.Keeps.bind (h : Ctx.Keeps V x y) (rows : List (List Value)) : Ctx.Keeps V (x.bind rows) (y.bind rows) := by
   obtain ⟨f, hw, h1, h2, h3, h4⟩ := h
-  refine .mk f hw (fun n r hv hr => ?_) (fun n v hv => ?_) h3 h4
+  refine .mk f hw (fun n r hv hr => ?_) (fun n v hv r => ?_) h3 h4
   · by_cases hn : n = Core.workName
     · subst hn; simpa only [ite_true] using hr
     · rw [ite_eq_right hn] at hr ⊢; exact h1 n r hv hr
-  · rw [ite_eq_right fun e => by rw [e, hw] at hv; cases hv]; exact h2 n v hv
+  · rw [ite_eq_right fun e => by rw [e, hw] at hv; cases hv]; exact h2 n v hv r
 
 theorem Ctx.Keeps.withs (h : Ctx.Keeps V x y) {n : String} {s o c} (hr : x.withs.lookup n = some (s, o, c)) :
     ∃ s' c', Scan.Reads V s s' ∧ y.withs.lookup n = some (s', o, c') ∧ Ctx.Keeps V c c' := by
@@ -358,7 +372,7 @@ theorem Ctx.Keeps.addAll (o : Asn) : ∀ {es es' : List (String × Scan)} {x y :
 theorem heldScan_ev (hc : Ctx.Keeps V x y) {c : Col} {n t v o} (hv : V n = some (t, v)) (hh : Holds c t) :
     Scan.Ev M y o (heldScan c n) (.ok [Asn.of [c.id] [heldAs t v]]) := by
   have hs : c.type.sql?.isSome = true := by rw [hh.1]; exact hh.2
-  refine .table (rows := [[heldAs t v]]) (hc.held hv) ?_ ?_
+  refine .table (rows := [[heldAs t v]]) ((hc.held hv _).2 rfl) ?_ ?_
   · simp [Head.at, hs, heldRow]
   · simp [Head.ids, Head.cols, kept, hs]
 
@@ -534,23 +548,28 @@ theorem Scan.Reads.input {s s' i : Scan} (h : Scan.Reads V s s') (hi : i ∈ s.i
     | some h1 => cases List.mem_singleton.1 hi; exact ⟨_, _, _, h1, .base, by simp [Scan.inputs]⟩
   case analytic h1 _ | orderBy h1 | limit h1 => subst hi; exact ⟨_, _, _, h1, .base, by simp [Scan.inputs]⟩
 
-theorem Apart.withTables {a p : Expr} {N J} (h : Apart (M.reading V) a p) : ∀ {b}, Expr.Reads V N J a b → ∃ q, Apart M b q ∧ Expr.Reads V N J p q := by
+theorem Apart.withTables {a p : Expr} {N J} (h : Apart (M.reading V) a p) {y : Ctx} {o' r' : Asn} {e : Err} (hy : Holding V N y r')
+    (hp : ∀ {q}, Expr.Reads V N J p q → Expr.Ev M y o' r' q (.error e)) : ∀ {b}, Expr.Reads V N J a b → ∃ q, Apart M b q ∧ Expr.Ev M y o' r' q (.error e) := by
   induction h with
   | sub => intro b hr; cases hr with
-    | subquery h1 h2 => exact ⟨_, .sub, .subquery h1 h2⟩
-    | operand h1 h2 h3 => exact ⟨_, .sub, .operand h1 h2 h3⟩
-  | operand hk _ ih => intro b hr; cases hr with | operand h1 h2 h3 => obtain ⟨q, h4, h5⟩ := ih h2; exact ⟨q, .operand hk h4, h5⟩
+    | subquery h1 h2 => exact ⟨_, .sub, hp (.subquery h1 h2)⟩
+    | operand h1 h2 h3 => exact ⟨_, .sub, hp (.operand h1 h2 h3)⟩
+  | operand hk _ ih => intro b hr; cases hr with | operand h1 h2 h3 => obtain ⟨q, h4, h5⟩ := ih hp h2; exact ⟨q, .operand hk h4, h5⟩
   | extern hf => intro b hr; cases hr with
     | sub h1 | ref h1 => simp only [Meaning.reading, h1] at hf; cases hf.1
-    | call h1 h2 => exact ⟨_, .extern hf.2, .call h1 h2⟩
+    | call h1 h2 => exact ⟨_, .extern hf.2, hp (.call h1 h2)⟩
   | call hm _ ih => intro b hr; cases hr with
     | sub | ref => cases hm
-    | call h1 h2 => obtain ⟨c, hc, h3⟩ := h2.values.mem hm; obtain ⟨q, h4, h5⟩ := ih h3; exact ⟨q, .call hc h4, h5⟩
-  | cast _ ih => intro b hr; cases hr with | cast h => obtain ⟨q, h4, h5⟩ := ih h; exact ⟨q, .cast h4, h5⟩
+    | call h1 h2 => obtain ⟨c, hc, h3⟩ := h2.values.mem hm; obtain ⟨q, h4, h5⟩ := ih hp h3; exact ⟨q, .call hc h4, h5⟩
+  | cast _ ih => intro b hr; cases hr with | cast h => obtain ⟨q, h4, h5⟩ := ih hp h; exact ⟨q, .cast h4, h5⟩
   | makeStruct hm _ ih => intro b hr; cases hr with
-    | makeStruct h => obtain ⟨c, hc, h3⟩ := h.mem hm; obtain ⟨q, h4, h5⟩ := ih h3; exact ⟨q, .makeStruct hc h4, h5⟩
-  | getField _ ih => intro b hr; cases hr with | getField h => obtain ⟨q, h4, h5⟩ := ih h; exact ⟨q, .getField h4, h5⟩
-  | withExpr _ ih => intro b hr; cases hr with | withExpr h => obtain ⟨q, h4, h5⟩ := ih h; exact ⟨q, .withExpr h4, h5⟩
+    | makeStruct h => obtain ⟨c, hc, h3⟩ := h.mem hm; obtain ⟨q, h4, h5⟩ := ih hp h3; exact ⟨q, .makeStruct hc h4, h5⟩
+  | getField _ ih => intro b hr; cases hr with | getField h => obtain ⟨q, h4, h5⟩ := ih hp h; exact ⟨q, .getField h4, h5⟩
+  | withExpr _ ih => intro b hr; cases hr with
+    | withExpr h hi =>
+      obtain ⟨q, h4, h5⟩ := ih hp h
+      obtain ⟨q', h6, h7⟩ := (hi M y o' r' hy).2 q e h4 h5
+      exact ⟨q', .withExpr h6, h7⟩
 
 theorem mapM_same {α β : Type} {f g : α → Option β} : ∀ {l : List α}, (∀ a ∈ l, f a = g a) → l.mapM f = l.mapM g
   | [], _ => rfl
@@ -702,8 +721,8 @@ theorem Expr.Ev.reads {x y : Ctx} {o r o' r' a b res N J} (h : Expr.Ev (M.readin
     have hf := hnv _ _ _ rfl
     obtain ⟨bs, rfl, hs⟩ := hr.call_inv hf
     obtain ⟨c, hc', r1⟩ := hs.values.mem hm
-    obtain ⟨q, hq, r2⟩ := hp.withTables r1
-    exact .early hn hc' hq (h1.reads hc r2 ha)
+    obtain ⟨q, hq, h2⟩ := hp.withTables (hc.holding ha) (fun r2 => h1.reads hc r2 ha) r1
+    exact .early hn hc' hq h2
   | .cast h1 hm => cases hr with | cast r1 => exact .cast (h1.reads hc r1 ha) (by rw [r1.type]; exact hm)
   | .castErr h1 => cases hr with | cast r1 => exact .castErr (h1.reads hc r1 ha)
   | .makeStruct h1 => cases hr with | makeStruct hs => exact .makeStruct (h1.reads hc hs ha)
@@ -712,7 +731,7 @@ theorem Expr.Ev.reads {x y : Ctx} {o r o' r' a b res N J} (h : Expr.Ev (M.readin
   | .getNull h1 => cases hr with | getField r1 => exact .getNull (h1.reads hc r1 ha)
   | .getBad h1 hi => cases hr with | getField r1 => exact .getBad (h1.reads hc r1 ha) hi
   | .getErr h1 => cases hr with | getField r1 => exact .getErr (h1.reads hc r1 ha)
-  | .withExpr h1 => cases hr with | withExpr r1 => exact .withExpr (h1.reads hc r1 ha)
+  | .withExpr h1 => cases hr with | withExpr r1 hi => exact .withExpr ((hi M y o' r' (hc.holding ha)).1 _ (h1.reads hc r1 ha))
   | .exists hp h1 => cases hr with | subquery hps hs => exact .exists (hp.reads ha hps) (h1.reads hc hs)
   | .scalarNone hp h1 => cases hr with | subquery hps hs => exact .scalarNone (hp.reads ha hps) (h1.reads hc hs)
   | .scalarOne hp h1 hv => cases hr with | subquery hps hs => exact .scalarOne (hp.reads ha hps) (h1.reads hc hs) (by rw [hs.head]; exact hv)

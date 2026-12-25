@@ -104,6 +104,7 @@ def readingTopics : List (String × Topic) :=
     ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.", .execution),
     (Adapter.expirationPremise, .expiration),
     (GoogleSql.Tree.zonePremise, .timeZone),
+    (GoogleSql.Tree.datetimePremise, .timeZone),
     (Translate.zoneReadingPremise, .timeZone),
     (Adapter.undeclaredExpirationPremise, .expiration) ]
 
@@ -213,9 +214,8 @@ theorem closure_known (r : Adapter.Reading) (nodes : List Adapter.RawNode) (decl
 /-- 題名: 実行環境について挙げる前提には、どれも、決まった事実が対応する（「その他」にならない） -/
 theorem environment_known : ∀ t ∈ GoogleSql.Tree.environmentPremises, t ∈ readingTopics.map (·.1) := by
   intro t ht
-  simp only [GoogleSql.Tree.environmentPremises, List.mem_singleton] at ht
-  subst ht
-  simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
+  simp only [GoogleSql.Tree.environmentPremises, List.mem_cons, List.not_mem_nil, or_false] at ht
+  rcases ht with rfl | rfl <;> simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
 
 /-- **Whether a premise of this kind is a condition of the model as a whole**, told in the list of this module. Every other kind, among them
 every kind nobody has thought of yet, has a row of its own in the table of the premises (`Viewer.premise_there`): the list of kinds stands

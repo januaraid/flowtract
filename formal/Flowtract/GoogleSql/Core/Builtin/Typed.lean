@@ -468,7 +468,7 @@ def rests (f : TypedFact) : RestsOn :=
   | .date => if f.types = [.date] then [] else .always [.zoneRules, .defaultZone]
   | .typeName | .groups _ | .raiseAs _ => []
   | .contains => .when (Datum.anyHolds (·.isApprox)) [.engine] ++ .when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]
-  | .format => .when (Datum.anyHolds (·.isApprox)) [.engine] ++ .when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]
+  | .format => .when (Datum.anyHolds (·.isApprox)) [.engine]
   | .toJsonString => .when (Datum.anyHolds (·.isApprox)) [.engine]
   | .toJson | .jsonArray | .jsonObject | .jsonSet | .jsonArrayAppend | .jsonArrayInsert => .when (Datum.anyHolds (·.isWide)) [.engine]
 

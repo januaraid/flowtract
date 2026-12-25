@@ -37,7 +37,7 @@ What is read and not used, with the reason:
 * the options of a column of a new table in `describingOptions`, with a constant as the value; another one is refused, because a rounding
   mode changes the values that are written, and a policy what a reader gets.
 * `description` of an ASSERT — the text of the error.
-* GRANT of a predefined role, and an ALTER that only sets options in `describingOptions`: they give someone more rights, or change what
+* GRANT of a role in `plainRoles`, and an ALTER that only sets options in `describingOptions`: they give someone more rights, or change what
   is written about an object, never its rows or columns, and no later statement depends on them. They give no command. That they
   succeed is a **premise** outside the model, written to `Scope.notes`. REVOKE and every other option are refused: what each does to
   later statements is in `Script/Passed.lean`.
@@ -1081,16 +1081,17 @@ def Limit.initial (l : Limit) (d : Default) : Default :=
   | some _, .none => .none
   | some _, _ => .unknown "the column has a precision"
 
-/-- 意味: ALTER の設定と、新しいテーブルの列の設定を断る理由。 -/
-def alterReasons (os : List RawOption) : List ReadRefusal :=
+/-- 意味: ALTER の設定と、新しいテーブルの列の設定を断る理由。`table` は、設定がテーブルに付くこと。ビューか列に付くなら「いいえ」。 -/
+def alterReasons (table : Bool) (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
     if !describingOptions.contains n then some (.value "ResolvedOptionProto" "name" n (acceptedInstead describingOptions n))
+    else if !table && ofTablesOnly n then some (.value "ResolvedOptionProto" "name" (n ++ ", which is an option of tables only") (", ".intercalate (describingOptions.filter (!ofTablesOnly ·))))
     else if !v.isConstant then some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
     else none
 
 /-- 意味: 新しい列の設定を断る理由。丸め方は、NUMERIC と BIGNUMERIC の列にだけ書ける。 -/
 def columnReasons (d : RawColumn) : List ReadRefusal :=
-  alterReasons (((d.2.2.1.map (·.2.1)).getD []).filter fun (_, n, v, _) =>
+  alterReasons false (((d.2.2.1.map (·.2.1)).getD []).filter fun (_, n, v, _) =>
     !(n == "rounding_mode" && (roundingWritten v.msg).isSome && [Ty.simple "NUMERIC", .simple "BIGNUMERIC"].contains d.2.1))
 
 /-- 意味: LIKE の元のテーブルの名前。LIKE が無ければ「なし」。 -/
@@ -1257,11 +1258,12 @@ theorem passOver_noted {s s' : Scope} {what name effect : String} {table quiet :
 
 /-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
 
-意味: テーブル `name` の設定 `os` だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。 -/
-def Scope.setOptions (s : Scope) (what name : String) (os : List RawOption) (quiet : Bool) : V (List Command × Scope) :=
+意味: テーブル `name`（`view` ならビュー）の設定 `os` だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。 -/
+def Scope.setOptions (s : Scope) (view : Bool) (name : String) (os : List RawOption) (quiet : Bool) : V (List Command × Scope) :=
+  let what := if view then "ALTER VIEW" else "ALTER TABLE"
   if os.any expiresPartitions && !(s.table? name).any (fun t => t.made || t.name == s.target) then
     notCovered what ("partition_expiration_days of " ++ name) "a table that a statement before made; of another table, set the expiration where the table is declared"
-  else withReasons (alterReasons (os.filter fun o => !(expiresPartitions o && o.2.2.1.isConstant))) ((s.fades name os).passOver what name "changes what is written about it" true quiet)
+  else withReasons (alterReasons (!view) (os.filter fun o => !(expiresPartitions o && o.2.2.1.isConstant))) ((s.fades name os).passOver what name "changes what is written about it" true quiet)
 
 /-! ## ALTER TABLE on columns -/
 
@@ -1321,8 +1323,8 @@ refuses is refused.
 意味: ALTER TABLE の操作 1 つ。左は列、右は、同じ文がここまでに消した列の名前。`even` は、テーブルに書かれた
 既定の丸め方。 -/
 def alterStep (even : Option Bool) (x : List AlteredColumn × List String) : RawAction → V (List AlteredColumn × List String)
-  | .options os => withReasons (alterReasons os) (.ok x)
-  | .columnOptions q n os => withReasons (alterReasons os) ((onColumn q n x.1 .ok).map fun cs => (cs, x.2))
+  | .options os => withReasons (alterReasons true os) (.ok x)
+  | .columnOptions q n os => withReasons (alterReasons false os) ((onColumn q n x.1 .ok).map fun cs => (cs, x.2))
   | .add q (name, type, said, hidden, col, initial) =>
     if x.1.any fun c => sameName c.name name then
       if q.getD false then .ok x else notCovered "ADD COLUMN" ("the column " ++ name ++ ", which the table has") "a new name, or IF NOT EXISTS"
@@ -1534,16 +1536,16 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
     let what := "GRANT"
     let kind := (" ".intercalate object).map Char.toUpper
     if !["TABLE", "VIEW", "EXTERNAL TABLE", "SCHEMA", "PROJECT"].contains kind then notCovered what kind "TABLE, VIEW, EXTERNAL TABLE, SCHEMA and PROJECT"
-    else if let some r := grantReason roles then notCovered what r "predefined roles that leave open which rows and values a reader gets"
+    else if let some r := grantReason roles then notCovered what r (", ".intercalate plainRoles)
     else if !who.all Kept.isConstant then notCovered what "a user that is computed" "constants"
     else s.passOver what (pathName path) "changes who may use it" (["TABLE", "VIEW"].contains kind) false
   | .alter view (path, actions, quiet) =>
     match actions.mapM RawAction.only? with
-    | some os => s.setOptions (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) os.flatten (quiet.getD false)
+    | some os => s.setOptions view (pathName path) os.flatten (quiet.getD false)
     | none =>
       if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"
       else s.alterOf (pathName path) (quiet.getD false) actions
-  | .options path os quiet => s.setOptions "ALTER TABLE" (pathName path) os (quiet.getD false)
+  | .options path os quiet => s.setOptions false (pathName path) os (quiet.getD false)
 
 /-! ## Variables -/
 
@@ -1750,7 +1752,21 @@ def Scope.leftOpen? (s : Scope) (sql : String) (p : Msg) : Option String :=
 /-- 意味: 文について、実行環境に確かめること。`SET @@time_zone` の後の文には無い。関数を作る文では、UTC で計算した定数が残るときだけある。関数の呼び出しでは、本体も見る。 -/
 def Scope.environment (s : Scope) (sql : String) (p : Msg) : List String :=
   if s.zone.isSome then []
-  else if (literals p).any (literalDepends sql) || (!makesFunction p && codeDepends (s.zoned (unplaced p))) then [zonePremise] else []
+  else (if (literals p).any (literalDepends sql) || (!makesFunction p && codeDepends (s.zoned (unplaced p))) then [zonePremise] else []) ++ datetimeNotes sql p
+
+/-- What a node notes of the views it may read (`Translate.zoneFault?`). It is nothing to confirm, and no report shows it.
+
+意味: `underZone` の記録の初めの部分。 -/
+def underZoneMark : String := "read under the time zone that the script set: "
+
+/-- 意味: テーブルかビュー `t` を読む文が、`SET @@time_zone` の後で動くことの記録。 -/
+def underZone (t : String) : String := underZoneMark ++ t
+
+/-- 意味: 記録 `t` が `underZone` の形であること。 -/
+def isUnderZone (t : String) : Bool := underZoneMark.toList.isPrefixOf t.toList
+
+/-- 意味: 文 `m` が読むか書くテーブルについての、`underZone` の記録。`SET @@time_zone` の前の文には無い。 -/
+def Scope.underZones (s : Scope) (m : Msg) : List String := if s.zone.isSome then ((tablesOf m).filterMap tableNamed).map underZone else []
 
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。 -/
@@ -1828,7 +1844,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
       | none =>
         let after := x.2.unzoned
         .ok (x.1, { after with
-          notes := after.notes ++ s.environment it.sql p ++ keyNotes m ++ env.claims m
+          notes := after.notes ++ s.environment it.sql p ++ keyNotes m ++ env.claims m ++ s.underZones m
           folded := if makesFunction p && (literals p).any (literalDepends it.sql) then after.functions.take 1 ++ after.folded else after.folded })
 
 /-! ## Nothing is lost -/

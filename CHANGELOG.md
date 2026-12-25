@@ -56,6 +56,10 @@ To move a project from `v0.1.0-dev.5`, in this order:
    - A counterexample whose SQL reads the current date: a day before 2000 in `days` is refused. Take a later one.
    - A materialized view inside the pipeline is two nodes of the model; `Closure.Steps.kept` takes them together. A table that an operation makes
      under another name than its own is `<table>@after` in the model, and a counterexample gives no rows for it.
+   - Joins: in `Rel.join_adds` the two sides stand at the sites `s.left k` and `s.right k` instead of `s.at 0` and `s.at 1`, and the hypothesis
+     `one` is about every row the left side can give early too, with the partners counted among the early rows of the right side.
+     `Tree.where_errs` and `Rel.push_placed` take a proof that every condition can drop a row
+     (`∀ c ∈ cs, c.drops = true`; `by decide` for conditions written out).
 6. `flowtract verify` for every target, with `--save-result` if you keep saved results: the format is
    `flowtract-saved-result/6` now. A result saved by `v0.1.0-dev.5` (`/5`) is not read: the catalog lists the file as unusable,
    with the reason, and shows the others.
@@ -86,9 +90,13 @@ To move a project from `v0.1.0-dev.5`, in this order:
 - **`FOR SYSTEM_TIME AS OF`**: a table at an earlier time is an input table of its own, declared as `p.raw.orders@past`, or
   `p.raw.orders@past:<microseconds>` for a constant time, with the columns of the table. A constant without a time zone is a time of
   America/Los_Angeles there, or of the zone the script set. All that a proof knows of its rows is what you state.
+  A statement that reaches one table at two points in time through a view is refused (4).
 - **Partitions that expire** (`partitionExpirationDays`, `partition_expiration_days`, `expires` of a declared table): the rows that can be old enough
   may be missing wherever the table is read, also in incremental tables and scripts, and the requirement is proved for all these runs. What is
-  not old enough is there. Where the statements of an operation set the expiration, any row of the table may be missing. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.
+  not old enough is there; the age is counted from the start of the partition in UTC (30 days: the day of the run and the 28 days before it stay). An expiration that you declare for
+  a table stays with it where an operation makes the table anew. Where the statements of an operation set the expiration, any row of the table may be missing. Expirations of dbt snapshots
+  and of tables that a program makes count as well; a disabled Dataform table with an expiration is refused (4). A counterexample names the tables that
+  lose rows. `docs/settings.md`; lemmas for proofs: `docs/verify-guide.md` 3.4.
 - Examples of the last three, with proofs: `testdata/shop/storage/`.
 - **Operations of Dataform**, upstream and, if they declare their output, as the target: their statements are translated, and the tables they make are looked at.
 - **Materialized views**, upstream and as the target. A view that dbt keeps while a run replaces a table below it is refused: BigQuery cannot read it then.
@@ -120,6 +128,8 @@ To move a project from `v0.1.0-dev.5`, in this order:
   default collation.
 - **`requirePartitionFilter`:** a node whose SQL compares the partitioning column with a constant is no longer listed among what you
   have to confirm.
+- **Rows an access policy hides:** of a table that keeps its rows between runs you are asked to confirm that neither a row access policy nor
+  data masking hides rows or values from the account that runs the pipeline.
 - **A very large statement ends with 4** (outside the supported range). Counted are the operations and columns after every `WITH`
   query has been put in each place that reads it; the limit is 5,000,000.
 - **Format:** `flowtract read` writes `flowtract-read-output/3`. The names of the other formats are unchanged; the answers have
