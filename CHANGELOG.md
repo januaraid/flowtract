@@ -99,6 +99,12 @@ To move a project from `v0.1.0-dev.5`, in this order:
   2099 (UTC), and in the order of the run. A counterexample with a day before 2000 is refused if the SQL uses the date. It can name
   a time (`times`) and a run that is a full refresh (`refresh`), and it states the value it assumes for a function whose
   value the documentation leaves open (`builtins`).
+- **Rounding, partitioning, clustering:** a rounding mode written for a column or its table is followed, and you are asked about the
+  dataset only where none is written. A table whose output has no column for its `PARTITION BY` or `CLUSTER BY`, or one of a type these
+  do not take, is refused (4), also for dbt. New to confirm: a dataset in which the pipeline creates a table with STRING columns has no
+  default collation.
+- **`requirePartitionFilter`:** a node whose SQL compares the partitioning column with a constant is no longer listed among what you
+  have to confirm.
 - **A very large statement ends with 4** (outside the supported range). Counted are the operations and columns after every `WITH`
   query has been put in each place that reads it; the limit is 5,000,000.
 - **Format:** `flowtract read` writes `flowtract-read-output/3`. The names of the other formats are unchanged; the answers have

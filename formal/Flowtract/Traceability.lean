@@ -986,7 +986,7 @@ def requirements : List Entry := [
             wants := "書いた処理が、書いた順のまま、どの実行で送られるものとして読み取られたかを確かめる" }
           technical := [
             .heading "Dataform",
-            "一つのノードの SQL は、すべて一つのジョブで送る。作成と全件更新では preOps と postOps、増分更新では incrementalPreOps と incrementalPostOps を、空白だけの文字列を除いて、書かれた順に置く。版が 1.4.8 以前の文書では、ツールが増分更新でも preOps と postOps を送るので、2 組の一覧が違う増分テーブルは断る。テーブルを作る文に書き込まれる partitionBy と clusterBy は、決まった形で読めなければ断る（clause_text_unsupported）。そこに書かれた列が、作成の後のテーブルに無ければ、変換（translate）が断る（step_layout）。操作のノードは queries を書かれた順に並べたものである。",
+            "一つのノードの SQL は、すべて一つのジョブで送る。作成と全件更新では preOps と postOps、増分更新では incrementalPreOps と incrementalPostOps を、空白だけの文字列を除いて、書かれた順に置く。版が 1.4.8 以前の文書では、ツールが増分更新でも preOps と postOps を送るので、2 組の一覧が違う増分テーブルは断る。テーブルを作る文に書き込まれる partitionBy と clusterBy は、決まった形で読めなければ断る（clause_text_unsupported）。そこに書かれた列が、テーブルを作る文のどれかの結果に無ければ、変換（translate）が断る（step_layout）。操作のノードは queries を書かれた順に並べたものである。",
             .heading "dbt",
             "フックは一つずつ別のジョブで、pre-hook、本体、post-hook の順に送る。`sql_header` は本体と同じジョブの先頭に置く。フックの中の `{{ this }}` とその部分（`this.schema` など）、`{{ ref(…) }}`、`{{ source(…) }}` は、テーブルの名前に置き換わる。`ref` と `source` が指せるのは、そのモデルが依存すると書かれたものだけである。ほかの Jinja を含むフック、同じ名前のマクロがあるプロジェクトでこれらの語を使うフック、文として終わっていない `sql_header` などは、対応範囲外の理由になる。`transaction: false` のフックは、dbt が表・ビュー・増分更新のモデルでは実行しないので、送るものに入れず、警告で知らせる。"]
           scope := "読み取りは、SQL の中身を解析しない。テーブルと増分更新のノードがクエリのほかに送る SQL は、変換（translate）が、文ごとに解析して変換する。意味を定めていない文があれば断る。操作の文も、同じように読む。操作だけについての決まりは、別の条件が述べる。前後に SQL を送る論理ビューは、行も列も変えない文だけを送るもののほかは断る。"
@@ -1002,6 +1002,16 @@ def requirements : List Entry := [
           technical := "事実は、設定の分類の表に、キーごとに書いてある。警告の種類は setting_premise で、対象を指定した変換では、対象の依存閉包のノードと、それが読むソースのものだけを伝える。Dataform では、操作とソースの宣言の設定も挙げ、パーティションの列での絞り込みが必須のテーブルに依存するノードにも、どれを読むかを述べた警告を付ける。"
           trust := "表に書いた事実が、その設定について確かめるべきことを尽くしていること。" },
         statements := [``Flowtract.Adapter.premise_listed, ``Flowtract.Adapter.Dataform.premise_warned, ``Flowtract.Adapter.Dataform.action_premise_warned, ``Flowtract.Adapter.Dataform.filter_reader_warned, ``Flowtract.Adapter.Dbt.premise_warned] },
+      { title := "公式文書と、渡された SQL と設定から決まることは、外部で確認する前提にしない。確認を求めるのは、テーブルの列の丸め方がどこにも書かれていないときと、文字列の列を持つテーブルを作るデータセットの既定の照合順序である",
+        description := {
+          summary := "列かテーブルに書かれた丸め方は、文の意味に入る。分割とクラスタ化の列の名前と型は、テーブルを作るどの文の結果とも比べ、合わなければ断る。テーブルが絞り込みを要求するときは、それを読むノードの文が分割の列で絞っていれば、確認を求めない。データセットの設定は、成果物に書かれていないので、確認を求める。"
+          scene := some {
+            who := "証明の結果に付いた前提を、実際の環境で確かめる人"
+            situation := "列には丸め方を書いてあり、分割の列も SQL を読めば分かる"
+            wants := "SQL から決まることを確かめさせられずに、自分にしか分からないことだけを確かめる" }
+          limits := "ここに挙げた 4 つの設定について述べる。ほかの設定の前提は、設定の分類の表に、キーごとに書いてある。型の一覧と、分割の列で絞っているとする条件の形が、公式文書のとおりであることは、信頼する。絞っていると分からない形では、確認を求める。" },
+        statements := [``Flowtract.GoogleSql.Tree.roundingNotes_iff, ``Flowtract.GoogleSql.Tree.rounded_once, ``Flowtract.Translate.step_layout, ``Flowtract.Translate.Script.Ends.laid, ``Flowtract.Translate.step_filter, ``Flowtract.GoogleSql.Tree.Scan.pruned_filter,
+          ``Flowtract.GoogleSql.Tree.Expr.prunes_or, ``Flowtract.Translate.step_collation] },
       { title := "読み取りの規則に渡る JSON の値は、成果物のファイルの内容と一致する",
         description := {
           summary := "ファイルを読み、JSON として解釈し、規則に渡すまでの間に、内容が変わったり、順序が入れ替わったり、重複したキーの一方が黙って落ちたりしない。"
@@ -4992,7 +5002,7 @@ def requirements : List Entry := [
             situation := "AI の関数を使うパイプラインの要件に「証明済み」の印が付いている"
             wants := "それが関数の振る舞いについての仮定に頼っていることを見落とさず、何を誰に確かめればよいかを知る" }
           limits := "印が述べるのは、証明目標が契約を前提に含むことで、証明が契約を論理的に必要とすることではない。命題が述べるのは、画面の内容に文と行があることで、画面での見え方は、サンプルのページを開いて確かめる。" },
-        statements := [``Flowtract.Viewer.never_unconditional, ``Flowtract.Verify.Status.requirementState_contracts, ``Flowtract.Viewer.contracts_carried, ``Flowtract.Viewer.contract_sign, ``Flowtract.Viewer.contract_headline, ``Flowtract.Viewer.contract_counts, ``Flowtract.Verify.Status.goalBreakdown_contracts, ``Flowtract.Viewer.contracts_said, ``Flowtract.Viewer.premise_there, ``Flowtract.Viewer.row_drawn, ``Flowtract.Viewer.unknown_kind_said, ``Flowtract.Viewer.stated_there, ``Flowtract.Viewer.reading_there, ``Flowtract.Viewer.moment_said, ``Flowtract.Viewer.origins_differ] },
+        statements := [``Flowtract.Viewer.never_unconditional, ``Flowtract.Verify.Status.requirementState_contracts, ``Flowtract.Viewer.contracts_carried, ``Flowtract.Viewer.contract_sign, ``Flowtract.Viewer.contract_headline, ``Flowtract.Viewer.contract_counts, ``Flowtract.Verify.Status.goalBreakdown_contracts, ``Flowtract.Viewer.contracts_said, ``Flowtract.Viewer.premise_there, ``Flowtract.Viewer.row_drawn, ``Flowtract.Viewer.unknown_kind_said, ``Flowtract.Viewer.stated_there, ``Flowtract.Viewer.reading_there, ``Flowtract.Viewer.moment_said, ``Flowtract.Viewer.passed_said, ``Flowtract.Viewer.origins_differ] },
       { title := "契約が変われば、保存した検証結果は、現在の対象と一致するとは示されない",
         description := {
           summary := "契約の内容は、検証結果の識別の 1 つである。契約を変えたときは、証明し直すまで、前の結果を現在の保証として示さない。"

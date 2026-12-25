@@ -83,8 +83,8 @@ def fixed : List (String × String) :=
     ("Tables and logical views are different in the model (Flowtract.GoogleSql.Core.Node): a table holds the result of its query from the moment its node is run; a logical view holds its query, and a node that reads the view evaluates that query together with its own. What is said of a view target whose closure has only views is said of its evaluation on the inputs of any moment of reference; a view target over tables of the pipeline is evaluated once, after one run of the closure built them, and that it is read so is one of the outside premises. That BigQuery runs a reader of a view as one statement with the query of the view in its place is assumed.",
      "表と論理ビューは、モデルの中で異なる（Flowtract.GoogleSql.Core.Node）。表は、そのノードが実行された時点から、クエリの結果を保持する。論理ビューはクエリを保持し、ビューを読むノードが、自分のクエリと一緒にそのクエリを評価する。対象がビューで、依存閉包のすべてのノードがビューであるとき、それについて述べることは、任意の参照時点の入力に対する評価について述べることである。パイプラインの表を読むビューが対象であるときは、閉包の 1 回の実行が表を作った後に、1 度だけ評価する。そのように読むことは、外部の前提の 1 つである。BigQuery が、ビューを読む側を、ビューの場所にそのクエリを置いた 1 つの文として実行することは仮定である。"),
     -- trust
-    ("The schema of the table of a node of the closure is not declared: it is derived from the node's own translation (the names and types of its output columns, in output order) and given to the analyzer for the statements of the later nodes. That the framework and BigQuery create the table with exactly these columns in this order is assumed, not proved, and so is that no column of it, and no field inside a STRUCT of it, gets a collation: a dataset with a default collation gives it to the STRING columns of a table created there, and comparisons, grouping and joins on them would then mean something else than in the model.",
-     "依存閉包のノードの表のスキーマは、宣言されたものではない。ノード自身の翻訳から導き（出力列の名前と型。出力の順序）、後のノードの文のために解析器に渡す。フレームワークと BigQuery が、ちょうどこれらの列をこの順序で持つ表を作ることは仮定であり、証明していない。その列と、列の STRUCT の中の項目に、照合順序（collation）が付かないことも仮定である。既定の照合順序を持つデータセットに作る表では、STRING の列にそれが付き、比較、グループ化、結合の意味が、モデルと違うものになる。"),
+    ("The schema of the table of a node of the closure is not declared: it is derived from the node's own translation (the names and types of its output columns, in output order) and given to the analyzer for the statements of the later nodes. That the framework and BigQuery create the table with exactly these columns in this order is assumed, not proved.",
+     "依存閉包のノードの表のスキーマは、宣言されたものではない。ノード自身の翻訳から導き（出力列の名前と型。出力の順序）、後のノードの文のために解析器に渡す。フレームワークと BigQuery が、ちょうどこれらの列をこの順序で持つ表を作ることは仮定であり、証明していない。"),
     -- trust
     ("Every delivered resolved statement is the reading of the answer handed over for its request (Flowtract.Translate.step_origin). The request was built from an SQL text, the tables that statement can read and the contracts of the project. For a node that sends only its query, the text is the compiled SQL of the node. For a node that sends other statements beside it or updates its table, the texts are those of its jobs, which Flowtract writes from the artifact as the framework would (Flowtract.Adapter.RawNode.jobs), and the tables include those that earlier statements made. The delivered closure is the conversion of exactly these statements (Flowtract.Translate.step_converts). These are statements about one call of the translation step; that the shell hands the same answers to every call of one run is trusted. That the framework and BigQuery run the statements of a closure in dependency order is assumed, not proved.",
      "渡したどの解決済みの文も、その要求について手渡された回答の読みである（Flowtract.Translate.step_origin）。要求は、SQL の文字列、その文が読める表、プロジェクトの契約から組み立てた。クエリだけを送るノードでは、その文字列はノードのコンパイル済みの SQL である。クエリのほかの文も送るノードと、表を更新するノードでは、ノードのジョブの文であり、フレームワークが送るとおりに、Flowtract が成果物から書く（Flowtract.Adapter.RawNode.jobs）。その文が読める表には、前の文が作った表も含まれる。渡した依存閉包は、ちょうどこれらの文の変換である（Flowtract.Translate.step_converts）。これらは翻訳ステップの 1 回の呼び出しについて述べている。シェルが 1 回の実行のすべての呼び出しに同じ回答を渡すことは信頼する。フレームワークと BigQuery が依存閉包の文を依存の順に実行することは仮定であり、証明していない。"),
@@ -152,6 +152,8 @@ def fixed : List (String × String) :=
      "SQL が、テーブルを、過去のある時点の内容で読む（FOR SYSTEM_TIME AS OF）。モデルでは、そのような版を、別の入力テーブルとする。名前は、テーブルの名前に @past を付けたもので、時点が、タイムゾーンの付いた TIMESTAMP の定数で書かれていれば、1970-01-01 00:00:00 UTC からのマイクロ秒も付く。時点は、BigQuery が計算するものである。この句では、タイムゾーンの無い文字列は、UTC ではなく America/Los_Angeles の時刻になる。外部で確認すること：時点が計算でき、NULL でも未来でもなく、テーブルのタイムトラベルの期間の中にあること。読まれるものが、その時点に、ビューではなくテーブルで、版について宣言した列を持っていたこと。版の行と、実行の間のテーブルの行との関係は、モデルは何も述べない。テーブルについての前提は、その版の前提にはならない。@past だけが付いた版の行は、それを読むただ 1 つの文を実行する時点のものである。"),
     (Translate.viewReadingPremise,
      "対象は論理ビューであり、依存する表が作られた後に読まれる。読まれるとき、それらの表は依存閉包の 1 回の実行が残した内容を持ち、ビュー自身が読む外部の入力テーブルは、その実行の間に持っていた行を持つ。INFORMATION_SCHEMA のビューと __TABLES__ は、読むのがこのビューだけなので、ビューの 1 回の評価の中で同じ行が見えることだけが要る。読む時刻、読む利用者、そのほか、結果が引数だけで決まらないもの（SESSION_USER、名前で指定したタイムゾーンの規則、Cloud KMS の鍵など）は、読むときのものであり、実行のときと違ってよい。外部の関数の結果も同じである。表を作り直している間や、そうした入力が変わってから次の実行までの間に、ビューが何を示すかは、モデルに含まれない。"),
+    (Translate.defaultCollationPremise,
+     "パイプラインが表を作るデータセットのどれにも、既定の照合順序（default collation）が無い。あると、新しい表は、照合順序の書かれていない STRING の列のすべてにそれを引き継ぎ、その列の比較、結合、グループ化、並べ替えは、大文字と小文字を区別しなくなる。形式モデルは、区別する。照合順序のある列は、クラスタ化にも使えない。"),
     -- an operation of the closure
     (Translate.operationPremise,
      "この操作の SQL は、モデルに含まれる。操作について、次の 5 つは調べていない。1 つ目：フレームワークが、成果物にある SQL を、そのまま 1 つのジョブとして送ること。2 つ目：途中で止まった実行の後に、このジョブが送り直されないこと。そのときには、文の一部がすでに実行されていることがある。3 つ目：操作が作るか消す表の名前に、論理ビューや、CREATE OR REPLACE TABLE で置き換えられず、DROP TABLE で消せないほかのものが無いこと。4 つ目：依存閉包が読むビュー、外部テーブル、宣言されたほかの入力が、操作の書く表の行を見せないこと（操作を待ってから読むものを除く）。Flowtract が比べるのは、名前とワイルドカードだけである。5 つ目：操作がテーブルの期限（expiration_timestamp）を付けて残す表が、それに依存する閉包の最後のノードが読むときまで残っていること。文が設定する分割の期限は、この前提に入らない。モデルでは、その表のどの行も、読むどの場所でも、消えていてよい。操作が自分の名前のほかに残す、宣言された表については、実行の前のことを何も仮定しない。モデルの入力ではなく、宣言した列は、操作が作る列と、名前・型・順序を比べてある。前にあった内容を読むノードは、閉包に無い。"),
@@ -538,7 +540,7 @@ def existingRowsJa : String :=
 /-- 意味: 前からあるテーブルの、期待する列についての前提（`Verify.existingSchemaText`）。入る名前は、テーブルと、列の一覧。 -/
 def existingSchemaTemplate : Template where
   en := ["Where the table ", " exists before the run, it is a table with exactly these columns in this order: ", ". " ++ Translate.existingColumnsText]
-  ja := ["表 ", " が実行の前に在るなら、ちょうど次の列を、この順序で持つ表である：", "。これは、ノードの SQL が作る列である。実際の表は見ていない。どの列も NULL を許し（NULLABLE）、配列の列は REPEATED である。長さ、精度、位取りの制限を持つ列は無い。ただし、表を作る文が書く制限は除く。それがあれば、この報告の別の前提が挙げる。" ++ existingRowsJa]
+  ja := ["表 ", " が実行の前に在るなら、ちょうど次の列を、この順序で持つ表である：", "。これは、ノードの SQL が作る列である。実際の表は見ていない。どの列も NULL を許し（NULLABLE）、配列の列は REPEATED である。長さ、精度、位取りの制限を持つ列は無い。照合順序（collation）を持つ列も、STRUCT の中の項目も無い。表は、データセットの既定の照合順序が後で外されても、作られたときの照合順序を持ち続ける。ただし、表を作る文が書く制限は除く。それがあれば、この報告の別の前提が挙げる。" ++ existingRowsJa]
 
 /-- 意味: スクリプトが作る、期限の付いたテーブルについての前提（`GoogleSql.Tree.expiryNotes`）。入る名前は、テーブルと、期限までの時間。 -/
 def expiryTemplate : Template where
@@ -550,10 +552,10 @@ def limitTemplate : Template where
   en := ["If the table ", " is there before the run, its columns have no stricter limits than the statements creating it write, and exactly the precisions they write: ", "; the other columns have none."]
   ja := ["表 ", " が実行の前に在るなら、その列の制限は、表を作る文が書くもの（", "）より厳しくない。桁数の指定は、書かれたものと同じである。ほかの列には、制限が無い。"]
 
-/-- 意味: NUMERIC(P, S) の列に値を書くことについての前提。入る名前は、テーブル。 -/
+/-- 意味: NUMERIC(P, S) の列についての前提。入る名前は、列の一覧と、テーブル。 -/
 def roundingTemplate : Template where
-  en := ["The values written to the columns with a precision of ", " are rounded with halves away from zero. Confirm outside that neither the dataset nor the table has the default rounding mode ROUND_HALF_EVEN."]
-  ja := ["表 ", " の桁数の指定がある列に書く値は、ちょうど中間なら 0 から遠いほうに丸められる。データセットの既定の丸め方も、表の既定の丸め方も、ROUND_HALF_EVEN でないことを、外部で確認する。"]
+  en := ["The values written to the columns ", " of ", " are rounded with halves away from zero. Confirm outside that neither the table nor its dataset has the default rounding mode ROUND_HALF_EVEN, and that these columns do not have it themselves, if the table is there already."]
+  ja := ["列 ", "（表 ", "）に書く値は、ちょうど中間なら 0 から遠いほうに丸められる。表とそのデータセットの既定の丸め方が ROUND_HALF_EVEN でないことと、表が既に在るなら、これらの列そのものの丸め方も ROUND_HALF_EVEN でないことを、外部で確認する。"]
 
 /-- 意味: パーティションの条件を求めるテーブルについての前提。入る名前は、テーブル。 -/
 def partitionFilterTemplate : Template where

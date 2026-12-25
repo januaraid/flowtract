@@ -443,9 +443,12 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
         · cases h
         · rename_i hk
           split at h
-          · exact absurd h stopReasons_ne
-          · rename_i h2; cases h
-            exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk⟩
+          · cases h
+          · rename_i hu
+            split at h
+            · exact absurd h stopReasons_ne
+            · rename_i h2; cases h
+              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu⟩
 
 theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Gives desk ns :=
   ⟨s, Script.read_ends h⟩
@@ -453,7 +456,7 @@ theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w
 /-- 意味: 作成の後のテーブル `own` を渡して読んだスクリプトは、対象のテーブルを、同じ列に同じ制限がある形で残す。 -/
 theorem Script.Ends.limits {w : Script} {desk : String → Desk} {ns s own} (h : w.Ends desk ns s) (ho : w.own = some own) :
     ∃ t, s.table? w.before.target = some t ∧ t.limited = own.limited := by
-  obtain ⟨cs, ms, -, -, -, -, hk⟩ := h
+  obtain ⟨cs, ms, -, -, -, -, hk, -⟩ := h
   unfold Script.keepsLimits at hk
   rw [ho] at hk
   cases ht : s.table? w.before.target with
@@ -461,6 +464,36 @@ theorem Script.Ends.limits {w : Script} {desk : String → Desk} {ns s own} (h :
   | some t =>
     rw [ht] at hk
     exact ⟨t, rfl, by simpa using hk⟩
+
+/-- 題名: 対象のテーブルを作るどの文も、分割とクラスタ化の句が挙げる列を、句の受け付ける型で作る
+
+後の文が列を加えたり、型を変えたりする前の、作られたときの列について述べる。
+
+変数:
+* `w` — スクリプト
+* `desk` — 実行の種類ごとの、読み取りの材料
+* `ns` — スクリプトを直した、パイプラインの文の並び
+* `s` — 最後の文の後に見えるもの
+* `cs` — スクリプトを読んだ文の並び
+* `c` — その 1 つ。例: `CREATE OR REPLACE TABLE p.mart.daily …`
+* `cols` — その文が作る列
+* `l` — 句が挙げる列。例: `made_on`、DATE
+* `x` — 作られる列の、名前と型
+* `t` — その、値のモデルでの型 -/
+theorem Script.Ends.laid {w : Script} {desk : String → Desk} {ns s} (h : w.Ends desk ns s) :
+    ∃ cs, Jobs (desk w.path) 0 w.before w.texts cs s ∧ ∀ c ∈ cs, ∀ cols, c.makes? = some (w.before.target, cols) →
+      ∀ l ∈ w.layout, ∃ x ∈ cols, ∃ t, x.2.sql? = some t ∧ carries l (x.1, t) = true := by
+  obtain ⟨cs, ms, hj, -, -, -, -, hu⟩ := h
+  refine ⟨cs, hj, fun c hc cols hm l hl => ?_⟩
+  have h1 := List.find?_eq_none.1 hu l hl
+  refine Classical.byContradiction fun hn => h1 (List.any_eq_true.2 ⟨c, hc, ?_⟩)
+  rw [hm]
+  simp only [Option.any_some, beq_self_eq_true, Bool.true_and, Bool.not_eq_true']
+  refine Bool.eq_false_iff.2 fun ha => hn ?_
+  obtain ⟨x, hx, ht⟩ := List.any_eq_true.1 ha
+  cases e : x.2.sql? with
+  | none => rw [e] at ht; cases ht
+  | some t => rw [e] at ht; exact ⟨x, hx, t, e, ht⟩
 
 /-- 意味: ツールが列を比べるスクリプトには、途中のテーブル `t` を作る文が在り、途中のテーブルか対象を作る文は、どれも、作成の後のテーブル `own` と
 同じ列を作る。 -/
@@ -840,7 +873,7 @@ theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} 
 /-- 題名: 読み終えたノードが実行環境について挙げた前提は、渡される変換の前提に必ず載る -/
 theorem assembled_environment {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
     (ht : t ∈ GoogleSql.Tree.environmentPremises) (hn : t ∈ e.notes) : t ∈ (assembled sha i f p cs).readingPremises :=
-  List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_filter.2 ⟨ht, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hn⟩⟩)))
+  List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_filter.2 ⟨ht, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hn⟩⟩))))
 
 /-- 補助定理: プログラムが作るテーブルについて外部で確認する文は、渡される変換の前提に、ノードの名前とともに必ず載る。 -/
 theorem assembled_external {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
@@ -981,8 +1014,8 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                             simpa using ho.isRead (by rw [(hN.atReading e2).raw]; exact hxv)
                       refine ⟨x, hx, p.done[k], snap, fun hsn => ?_, hN, ?_⟩
                       · obtain ⟨a1, a2, a3⟩ := hsnap hsn
-                        exact ⟨by rw [List.getElem_zipWith]; exact a1, a2, List.mem_append_right _
-                          (List.mem_map_of_mem (List.mem_filter.2 ⟨List.getElem_mem hk, by simp [a2, a3]⟩))⟩
+                        exact ⟨by rw [List.getElem_zipWith]; exact a1, a2, List.mem_append_left _ (List.mem_append_right _
+                          (List.mem_map_of_mem (List.mem_filter.2 ⟨List.getElem_mem hk, by simp [a2, a3]⟩)))⟩
                       have hv : (cs[k].stage.isView) = (!snap && p.done[k].raw.kind == .view) := by
                         have := congrArg (fun l => (l[k]?).map (·.2.2)) hshape
                         have this : cs[k].stage.isView = p.done[k].source.isView := by simpa [treesOf, hk, hlen'] using this
@@ -1046,7 +1079,7 @@ theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 theorem run_premises {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ r, ∀ p ∈ Adapter.outsidePremises r, p ∈ d.readingPremises := by
   obtain ⟨f, p, cl, -, rfl, -⟩ := run_assembled h
-  exact ⟨_, fun _ hp => List.mem_append_left _ (List.mem_append_left _ hp)⟩
+  exact ⟨_, fun _ hp => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hp))⟩
 
 theorem run_contracts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ cs, contractsOf sha i = .ok cs ∧ (∀ c, c ∈ cs ↔ c ∈ d.contracts ∨ c ∈ d.unusedContracts) ∧
@@ -1504,12 +1537,12 @@ theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ isI
   obtain ⟨h1, h2⟩ := nameFault_none hf
   exact ⟨fun c hc => h1 _ (List.mem_map_of_mem hc), by simpa [List.map_map, Function.comp_def] using h2⟩
 
-/-- 題名: 渡された変換のどのノードの列にも、テーブルを作る文の分割とクラスタ化の句が挙げる列が、どれも在る
+/-- 題名: 渡された変換のどのノードの列にも、テーブルを作る文の分割とクラスタ化の句が挙げる列が、どれも、句の受け付ける型で在る
 
-無い列を挙げる文は、BigQuery が断るので、作成は毎回失敗する。名前は、大文字と小文字を区別せずに比べる。
+無い列や、受け付けない型の列を挙げる文は、BigQuery が断るので、作成は毎回失敗する。名前は、大文字と小文字を区別せずに比べる。
 
-述べていないこと: dbt のモデルの句（`RawNode.layout` は、Dataform のテーブルだけが持つ）。その列の型で、分割やクラスタリングができること。既にあるテーブルの
-分割とクラスタリングが、宣言と同じこと。テーブルを作った後の文が、同じ名前のテーブルを作り直すときの、途中のテーブルの列。
+述べていないこと: 句が受け付ける型の一覧（公式文書から写したもの）が正しいこと。dbt の snapshot の句。既にあるテーブルの
+分割とクラスタリングが、宣言と同じこと。後の文が列を変えるときの、作られたときの列は、`Script.Ends.laid` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -1519,10 +1552,10 @@ theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ isI
 * `rep` — 成果物の読み取りの報告
 * `n` — 変換したノード
 * `raw` — 成果物から読み取った、同じ名前のノード
-* `c` — 句が挙げる列の名前。例: `created_at`
+* `c` — 句が挙げる列の名前と、句の受け付ける型。例: `created_at`、`DATETIME` と `TIMESTAMP`
 * `x` — ノードの出力の列の、名前と型 -/
 theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∀ raw ∈ rep.reading.extraction.content.nodes,
-    raw.name = n.name → ∀ c ∈ raw.layout, ∃ x ∈ n.columns, fold x.1 = fold c := by
+    raw.name = n.name → ∀ c ∈ raw.layout, ∃ x ∈ n.columns, carries c x = true := by
   obtain ⟨f, p, cl, hok, rfl, -, hnames, hfault, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   obtain ⟨-, -, -, -, -, -, -, -, hcons, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
@@ -1538,6 +1571,92 @@ theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes
   simp only [List.getElem?_map, List.getElem?_eq_getElem hp, List.getElem?_eq_getElem hl, Option.map_some, Option.some.injEq] at h1
   have hcn : cl[k].name = raw.name := h1.trans hname.symm
   exact outputFault_layout (hfault cl[k] (List.getElem_mem hl)) (by rw [hcn]; exact hfind) c hc
+
+/-- 題名: 絞り込みを要求するテーブルを読むノードについての警告が、渡された変換に載らないのは、そのノードのどの文も、分割の列で絞ってそのテーブルを読むときだけである
+
+どの問い合わせを絞っているとするかは、公式文書の「パーティションの列だけを参照する条件が、少なくとも 1 つ要る」という規則のうち、文書が例に挙げる形だけである。
+それ以外の形と、ビューの外側の条件は、絞っていると分からないので、警告が残る。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `a` — 読むノードの名前。例: `p.mart.daily`
+* `t` — 絞り込みを要求するテーブルの名前。例: `p.mart.events`
+* `n` — 変換したノード
+* `c` — 分割の列。例: `created_at` -/
+theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.filterReader a t ∈ rep.reading.warnings →
+    a ∈ d.nodes.map (·.name) → a ≠ t → Adapter.filterReader a t ∈ d.warnings ∨ ∃ n ∈ d.nodes, n.name = a ∧ ∃ c, n.source.pruned t (some c) = true := by
+  obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
+  obtain ⟨f, p, cl, hok, rfl, hlen, -⟩ := run_assembled (step_done h)
+  have hf := fixed_facts hok
+  have er := Option.some.inj (hf'.report.symm.trans hf.report)
+  have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
+  refine ⟨_, hf.report, fun a t hw ha hne => ?_⟩
+  have hc : f.static.tr.closure.contains a = true := by rw [List.contains_eq_mem, decide_eq_true_eq, ← et, ← hcl]; exact ha
+  have hw' : Adapter.filterReader a t ∈ f.static.report.reading.warnings.filter fun w =>
+      (w.node.isEmpty || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
+        !(w.code == "disabled_table_is_input" && (treesOf p.done).leaves.contains w.node) := List.mem_filter.2 ⟨hw, by simp [Adapter.filterReader, List.contains_iff_mem.1 hc]⟩
+  by_cases hin : (usedInputs f p.done).any (·.table == a) = true
+  · exact .inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by simp only [Adapter.filterReader, hin, ite_true]⟩)))
+  · cases hs : filterSettled p.done (Adapter.filterReader a t) with
+    | some w =>
+      have e : w = Adapter.filterReader a t := by
+        unfold filterSettled at hs
+        split at hs
+        · exact (Option.some.inj hs).symm
+        · have ht : (Adapter.filterReader a t).confirm ≠ Adapter.filterPremise := by unfold Adapter.filterReader Adapter.filterPremise; dsimp only; decide +kernel
+          simp only [ht, ite_false] at hs
+          split at hs
+          · cases hs
+          · exact (Option.some.inj hs).symm
+      exact .inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by
+        have : (usedInputs f p.done).any (·.table == (Adapter.filterReader a t).node) = false := by simpa [Adapter.filterReader] using hin
+        simp only [this, Bool.false_eq_true, ite_false, hs, e]⟩)))
+    | none =>
+      obtain ⟨y, -, hy, ew, x, hx, hxa, hxn⟩ := filterSettled_none hs
+      have eq : t = y.raw.name := by
+        have := congrArg Adapter.Warning.subject ew
+        simp only [Adapter.filterReader] at this
+        exact String.append_right_inj _ |>.1 this
+      obtain ⟨c, hcol⟩ := Option.isSome_iff_exists.1 hy
+      have hg := pruned_of_filtered (d := y) hx (by rw [hxa, ← eq]; exact hne) (hxa ▸ hxn)
+      rw [hcol, ← eq] at hg
+      obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hx
+      have hl : k < cl.length := by omega
+      refine .inr ⟨coreNode sha p.done[k] cl[k], List.mem_iff_getElem.2 ⟨k, by simp only [assembled, List.length_zipWith]; omega, by simp only [assembled, List.getElem_zipWith]⟩, hxa, c, hg⟩
+
+/-- 題名: 渡された変換のテーブルを作るノードの、どれかの文の結果に文字列の列があれば、データセットに既定の照合順序が無いことが、外部で確認する前提にある
+
+データセットに既定の照合順序があると、そこに作るテーブルの文字列の列は、それを引き継ぎ、大文字と小文字を区別せずに比べられる。成果物には、書かれていない。
+後で消すテーブルや、操作が作るほかのテーブルについても述べる。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `n` — 変換したノード
+* `b` — 実行の場合。例: テーブルが無いとき
+* `x` — その場合に実行する文の 1 つ
+* `c` — 文の出力の列。例: `status`
+* `t` — その型。例: STRING -/
+theorem step_collation : ∀ n ∈ d.nodes, n.kind ≠ Adapter.kindName .view → ∀ b, ∀ x ∈ n.source.nodes n.name b, ∀ c ∈ x.stmt.output,
+    ∀ t, c.2.type.sql? = some t → t.hasText = true → defaultCollationPremise ∈ d.readingPremises := by
+  obtain ⟨f, p, cl, -, rfl, -, -, -, -⟩ := run_assembled (step_done h)
+  intro n hn hk b x hx c hc t ht hs
+  simp only [assembled] at hn
+  obtain ⟨k, hl, rfl⟩ := List.mem_iff_getElem.1 hn
+  simp only [List.length_zipWith] at hl
+  rw [List.getElem_zipWith] at hk hx
+  have hv : ¬(p.done[k]'(by omega)).raw.kind = .view := fun e => hk (by simp only [coreNode, e])
+  have ho : (p.done[k]'(by omega)).source.storesText = true :=
+    storesText_nodes hx (List.any_eq_true.2 ⟨c, hc, by rw [ht]; exact hs⟩)
+  refine List.mem_append_right _ ?_
+  rw [ite_eq_left (List.any_eq_true.2 ⟨p.done[k]'(by omega), List.getElem_mem _, by simpa [hv] using ho⟩)]
+  exact List.mem_singleton.2 rfl
 
 /-- An external input, a node before the node `n`, or a table that an operation leaves: one before `n`, or `n` itself. -/
 private def isPlaced (d : Delivered) (n t : String) : Prop :=
@@ -2123,10 +2242,13 @@ theorem step_input_warned : ∃ rep, i.reading.report = some rep ∧
     have := (List.mem_filter.1 ht).2
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at this
     exact e ▸ this.2
-  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_filter.2 ⟨hw, ?_⟩))
-  have e : (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node = true := List.contains_iff_mem.2 (List.mem_append_right _ hn')
-  rw [e]
-  simp [hl]
+  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨w, List.mem_filter.2 ⟨hw, ?_⟩, ?_⟩))
+  · have e : (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node = true := List.contains_iff_mem.2 (List.mem_append_right _ hn')
+    rw [e]
+    simp [hl]
+  · obtain ⟨t, ht, e⟩ := List.mem_map.1 hn
+    have h1 : (usedInputs f p.done).any (·.table == w.node) = true := List.any_eq_true.2 ⟨t, ht, by rw [e]; exact beq_self_eq_true _⟩
+    simp only [h1, ite_true]
 
 /-- 題名: 渡された変換が読むワイルドカードテーブルに名前の合うシードと無効なテーブルは、名前で読まないものも、すべて警告に挙がる
 

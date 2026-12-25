@@ -34,19 +34,22 @@ reading_phrase pcScriptDynamic (w : Translate.Script) : "{w}の更新の文が E
 reading_phrase pcScriptOwn (w : Translate.Script) : "{w}の、作成の後のテーブル（作成そのもののスクリプトなら値なし）" := w.own
 reading_phrase pcScriptStaged (w : Translate.Script) : "{w}で、ツールが既存のテーブルと列を比べる途中のテーブルの名前と、型も比べるかどうかの組（比べなければ値なし）" := w.staged
 reading_phrase pcScriptMk (p : String) (ts : List String) (b : Tree.Scope) (s : Tree.Names) (hs : List String) (f : String) (e : Schema.Expiry) (l : Option Tree.Target) (d : Option String)
-    (own : Option Tree.ScopeTable) (st : Option (String × Bool)) :
-    "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、対象の期限で消えうる行：{e}、最初の文の前の対象：{l}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f e l d own st
+    (own : Option Tree.ScopeTable) (st : Option (String × Bool)) (lay : List Adapter.LayoutColumn) :
+    "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、対象の期限で消えうる行：{e}、最初の文の前の対象：{l}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}、分割とクラスタ化の句が挙げる列：{lay}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f e l d own st lay
 reading_phrase pcScriptLeaks (w : Translate.Script) (c : Tree.Command) : "{w}の文{c}が、EXECUTE IMMEDIATE の中から見えない変数を読むかどうか" := w.leaks c
 reading_phrase pcScriptKeepsColumns (w : Translate.Script) (cs : List Tree.Command) : "{w}の文{cs}が作る途中のテーブルの列が、作成の後のテーブルの列と同じかどうか"
   note "ツールが列を比べない設定なら、真。比べる設定では、途中のテーブルを作る文が在ることと、途中のテーブルか対象を作るどの文の列も同じことを確かめる。" := w.keepsColumns cs
 reading_phrase pcScriptKeepsLimits (w : Translate.Script) (s : Tree.Scope) : "{w}の最後の文の後に見える範囲{s}で、対象の列の制限が、作成の後と同じかどうか"
   note "NOT NULL と長さ。作成の後のテーブルを渡されていなければ、真。対象が無ければ、偽。" := w.keepsLimits s
+reading_phrase pcScriptLayout (w : Translate.Script) : "{w}の対象を作る文の、分割とクラスタ化の句が挙げる列" := w.layout
+reading_phrase pcScriptUnlaid (w : Translate.Script) (cs : List Tree.Command) : "{w}の文{cs}のうち、対象を作るもののどれかが作らない、句が挙げる最初の列（どの文も作るなら値なし）"
+  note "句が受け付ける型の列だけを、作る列に数える。" := w.unlaid? cs
 reading_phrase pcScriptEnds (w : Translate.Script) (desk : String → Translate.Desk) (ns : List Tree.Node) (s : Tree.Scope) :
     "文の並び{ns}は、{w}を文に切り、文ごとの解析の答えを読んで直したもので、最後の文の後に見える範囲は{s}である（実行の種類ごとの読み取りの材料：{desk}）"
-  note "EXECUTE IMMEDIATE の文が見えない変数を読まないことと、作成の後と比べて列の制限が、ツールが列を比べるなら列も、変わらないことを含む。" := w.Ends desk ns s
+  note "EXECUTE IMMEDIATE の文が見えない変数を読まないことと、作成の後と比べて列の制限が、ツールが列を比べるなら列も、変わらないことと、対象を作るどの文も、分割とクラスタ化の句が挙げる列を作ることを含む。" := w.Ends desk ns s
 reading_phrase pcScriptGives (w : Translate.Script) (desk : String → Translate.Desk) (ns : List Tree.Node) :
     "文の並び{ns}は、{w}を文に切り、文ごとの解析の答えを読んで直したものである（実行の種類ごとの読み取りの材料：{desk}）"
-  note "EXECUTE IMMEDIATE の文が見えない変数を読まないことと、作成の後と比べて列の制限が、ツールが列を比べるなら列も、変わらないことを含む。" := w.Gives desk ns
+  note "EXECUTE IMMEDIATE の文が見えない変数を読まないことと、作成の後と比べて列の制限が、ツールが列を比べるなら列も、変わらないことと、対象を作るどの文も、分割とクラスタ化の句が挙げる列を作ることを含む。" := w.Gives desk ns
 reading_phrase pcJobsOf (n : Adapter.RawNode) (cs : List String) (p : Adapter.RunPath) :
     "実行の種類が{p}のときに{n}が送る、ジョブの文字列の一覧（既存のテーブルの列：{cs}、書けなければ止まる理由）" := Translate.jobsOf n cs p
 reading_phrase pcTableScript (n : Adapter.RawNode) (s : Tree.Names) (ts : List String) :

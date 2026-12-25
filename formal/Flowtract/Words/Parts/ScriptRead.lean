@@ -25,8 +25,9 @@ reading_phrase srdScopeTableCols (t : Tree.ScopeTable) : "{t}の列名と型の�
 reading_phrase srdScopeTableLimits (t : Tree.ScopeTable) : "{t}の列ごとの制限" note "NULL を受け付けるか、文字列やバイト列の長さの上限。" := t.limits
 reading_phrase srdScopeTableMade (t : Tree.ScopeTable) : "{t}のテーブルがスクリプトの中で作られたかどうか" := t.made
 reading_phrase srdScopeTableDefaults (t : Tree.ScopeTable) : "{t}の列ごとの既定の値" note "並びに無い列の既定の値は、分からない。" := t.defaults
-reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) (f x : Bool) :
-    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}、パーティションの条件を求める設定か：{f}、期限があるか：{x}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds f x
+reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) (e : Option Bool) (f x : Bool) :
+    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}、書かれた既定の丸め方が偶数の側へのものか：{e}、パーティションの条件を求める設定か：{f}、期限があるか：{x}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds e f x
+reading_phrase srdScopeTableEven (t : Tree.ScopeTable) : "{t}に書かれた既定の丸め方が、ちょうど中間の値を偶数の側へ丸めるものかどうか" note "書かれていなければ値なし。" := t.even
 reading_phrase srdScopeTableFiltered (t : Tree.ScopeTable) : "{t}のテーブルが、パーティションの条件を求める設定で作られたかどうか" := t.filtered
 reading_phrase srdScopeTableExpires (t : Tree.ScopeTable) : "{t}のテーブルが、期限を付けて作られたかどうか" := t.expires
 reading_phrase srdFilterNote (n : String) : "テーブル{n}がパーティションの条件を求めることについて、外部で確認する文章" := Tree.filterNote n
@@ -205,7 +206,7 @@ reading_phrase srdFades (s : Tree.Scope) (n : String) (os : List Tree.RawOption)
 reading_phrase srdSetOptions (s : Tree.Scope) (w n : String) (os : List Tree.RawOption) (q : Bool) :
     "{s}のもとで、{w}がテーブル{n}に{os}を設定する文を読んだ、モデルの文の並びと、次の文から見える範囲（IF EXISTS の有無：{q}、受け付けなければ断る理由）"
   note "分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。" := s.setOptions w n os q
-reading_phrase srdColumnLimit (c : Tree.RawColumn) : "{c}の NOT NULL と長さの指定から決まる、列に書ける値の制限（受け付けなければ断る理由）" := Tree.columnLimit c
+reading_phrase srdColumnLimit (e : Option Bool) (c : Tree.RawColumn) : "{c}の NOT NULL と長さと桁数と丸め方の指定から決まる、列に書ける値の制限（受け付けなければ断る理由、テーブルの既定の丸め方が偶数の側へのものか：{e}）" := Tree.columnLimit e c
 reading_phrase srdCreateOf (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、{c}から作るモデルの文の並びと、次の文から見える範囲（受け付けなければ断る理由）"
   note "制限のある列を持つ CREATE TABLE AS は、空のテーブルを作る文と、行を加える文の 2 つになる。COPY と CLONE は、元のテーブルのすべての列を読む問い合わせから作る。" := s.createOf c
 reading_phrase srdInherited (s : Tree.Scope) (w n o : String) (cs : List (String × Tree.Ty)) :
@@ -233,8 +234,8 @@ reading_phrase srdOnColumn (q : Option Bool) (n : String) (cs : List Tree.Altere
     "列{cs}のうち名前が{n}の列だけを{f}で変えた結果（IF EXISTS：{q}、受け付けなければ断る理由）" note "名前は、大文字と小文字を区別しない。" := Tree.onColumn q n cs f
 reading_phrase srdWidening : "SET DATA TYPE で変えられる、別の型の組の一覧" := Tree.widening
 reading_phrase srdRetyped (c : Tree.AlteredColumn) (t : Tree.Ty) (n : Option Nat) : "{c}の型を{t}、長さの上限を{n}に変えた列（受け付けなければ断る理由）" := c.retyped t n
-reading_phrase srdAlterStep (x : List Tree.AlteredColumn × List String) (a : Tree.RawAction) :
-    "列と、文がここまでに消した列の名前の組{x}に、{a}を当てはめた結果（受け付けなければ断る理由）" := Tree.alterStep x a
+reading_phrase srdAlterStep (e : Option Bool) (x : List Tree.AlteredColumn × List String) (a : Tree.RawAction) :
+    "列と、文がここまでに消した列の名前の組{x}に、{a}を当てはめた結果（受け付けなければ断る理由、テーブルの既定の丸め方が偶数の側へのものか：{e}）" := Tree.alterStep e x a
 reading_phrase srdTableCol (t : Tree.ScopeTable) (i : Nat) : "{t}を読む走査の、位置 {i}（先頭が位置 0）の列" := t.col i
 reading_phrase srdTableScan (t : Tree.ScopeTable) : "{t}のすべての列を読む走査" := t.scan
 reading_phrase srdAlteredValue (t : Tree.ScopeTable) (c : Tree.AlteredColumn) : "{t}の前の行から{c}の値を計算する式" := c.value t
