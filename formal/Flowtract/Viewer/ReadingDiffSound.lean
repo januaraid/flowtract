@@ -458,6 +458,23 @@ theorem marks_least (a b : Line) (l : List String) (hs : large a.parts b.parts =
   obtain ⟨_, _, h3, h4⟩ := side_parts a b
   exact ⟨h4 ▸ together_most hs h1 h2, h3⟩
 
+/-- 題名: 違いのある範囲が大きすぎる 2 つの行も、変わった行として並べられる
+
+意味: 長すぎて細かく比べられないことを理由に、別の行と扱われることは無い。並べた行には、範囲をまとめて示していることが書かれる。
+
+変数:
+* `a` — 比較対象の行
+* `b` — 現在の行 -/
+theorem long_fit (a b : Line) (h : large a.parts b.parts = true) (ht : a.text ≠ b.text) : 0 < fitLine a b := by
+  have hm : 0 < max a.parts.length b.parts.length := by
+    rcases Nat.eq_zero_or_pos (max a.parts.length b.parts.length) with h0 | h0
+    · have ha : a.parts = [] := List.eq_nil_of_length_eq_zero (by omega)
+      have hb : b.parts = [] := List.eq_nil_of_length_eq_zero (by omega)
+      rw [ha, hb] at h; exact absurd h (by decide)
+    · exact h0
+  simp only [fitLine, ite_eq_right ht, h, ite_true]
+  split <;> omega
+
 /-- 題名: 違いのある範囲をまとめて示した行があれば、読み下しの比較にそう書く
 
 変数:

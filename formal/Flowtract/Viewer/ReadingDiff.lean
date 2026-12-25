@@ -104,11 +104,12 @@ def Reading.text (R : Reading) : List Line := R.lines.toList.map fun l => { head
 /-- Two parts fit if they are the same. -/
 def fitPart (a b : String) : Nat := if a = b then 1 else 0
 
-/-- Two lines fit as far as they have the same parts; a line with less than half in common is no changed line but another one. -/
+/-- Two lines fit as far as they have the same parts; a line with less than half in common is no changed line but another one.
+Of two lines too long to be compared part by part nothing is known but this, so they may stand beside each other, and the page says it. -/
 def fitLine (a b : Line) : Nat :=
   if a.text = b.text then 2 * max a.parts.length b.parts.length + 1 else
   let n := gain fitPart (together fitPart a.parts b.parts)
-  if 2 * n < max a.parts.length b.parts.length then 0 else n
+  if 2 * n < max a.parts.length b.parts.length then (if large a.parts b.parts then 1 else 0) else n
 
 /-- The rows of the comparison: the same line, a line with what became of it, a line only one side has. -/
 def rowsOf (old new : List Line) : List (Step Line) := together fitLine old new

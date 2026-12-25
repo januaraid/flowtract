@@ -38,6 +38,7 @@ reading_phrase vdTell (D : Delta) (n : String) (r : Option Viewer.Reading) : "{D
 reading_noun vdUnseen : "変更が読み下しに現れないことの注意" note "「この変更は、読み下しには現れません。」という文。" := UNSEEN
 reading_noun vdWording : "言い回しだけの違いであることの注意" note "「Lean の文は同じで、読み下しの言い回しだけが違います。」という文。" := WORDING
 reading_phrase vdLarge (a b : List String) : "{a}と{b}の、両端の同じ所を除いた残りが、最小の印を探すには大きすぎることの印" := large a b
+reading_phrase vdFitLine (a b : Line) : "行{a}と行{b}の似ている度合い" note "0 のとき、変わった行としては並べず、消えた行と加わった行として示す。" := fitLine a b
 reading_noun vdCoarse : "範囲をまとめて示したことの注意" note "「長い行では、違いのある範囲をまとめて示しています。その範囲には、変わっていない所も含まれます。」という文。" := COARSE
 reading_noun vdSourceDiff : "原文の違いの見出し" note "「Lean の原文の違い」という文。" := SOURCEDIFF
 reading_phrase vdReworded (D : Delta) (n : String) : "{D}で、命題{n}が、項は同じで読み下しだけが違うことの印" := D.reworded n
