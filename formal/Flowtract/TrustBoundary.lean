@@ -172,8 +172,9 @@ External obligations (not established by Lean):
   confirmed outside, and is reported where a limit is written or a default value is used (`GoogleSql.Tree.Scope.notes`).
 * ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
   documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
-  the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths and default values. That a statement succeeds, and that a source
-  outside the script has no such limits or default values, is confirmed outside.
+  the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values and the expiration of partitions. A source that
+  is declared with such an expiration is refused. That a statement succeeds, and that a source outside the script has no such limits or
+  default values and no expiration that is not declared, is confirmed outside.
   Proved for a whole closure: a successful run leaves every such table with the column types it is expected to have, whichever
   case it is (`GoogleSql.Core.Stages.keeps_schema`), so the premise about the types holds again before the next run if nothing else changes the
   table. The names are not part of that theorem. If the closure is not well typed the expected tables are "not available", never a partial
@@ -364,6 +365,12 @@ External obligations (not established by Lean):
     sees no variable of the script but the one it is given; an update that reads another one is refused
     (`Translate.Script.leaks`), and that nothing else differs there is taken from the documents. The texts were compared with a finite number of runs of the examined
     versions (`Flowtract.Adapter.Script`);
+  - tables that lose rows by age: that a partition expiration removes rows of the table and changes
+    nothing else, that a statement that changes rows still finds in its target every row that a query
+    inside it reads from the same table, and
+    that every other scan of such a table delivers rows of the state the last run left, however many
+    (`Tree.Scan.lossy`, `Tree.withLoss`). That an input table without the member `expires` has no such
+    setting is an outside confirmation;
   - the tables of keys: that every setting is in the right class with a true reason
     (`Field.setting`, `Field.why`), that a key classified as "no effect" does not change what a
     node does, that the fact named for a setting is all that has to be confirmed, and that the

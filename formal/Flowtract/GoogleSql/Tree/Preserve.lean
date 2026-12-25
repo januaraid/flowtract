@@ -378,7 +378,7 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
       | input hm => cases hm
     · simp at h
   | .table hd n a is, _, h => by
-    simp only [Scan.conv, bind_ok, orRefuse_ok, bad_else] at h
+    simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
     obtain ⟨lay, h1, _, h2, h3, _, ps, h4, h⟩ := h
     refine plain_node h fun _ hc hv => ?_
     have hl : hd.cols.length = (hd.at is).length := by simpa using h2

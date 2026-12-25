@@ -169,7 +169,7 @@ structure RawIncremental where
 意味: ノードのコンパイル済みの定義。識別値（ダイジェスト）を計算する対象で、ノードの種別、作成の
 クエリのコンパイル済み SQL、増分更新のノードならその宣言（増分クエリ、書かれたままの方式とキー、
 対応づけた更新、全件更新を許すかどうか）、意味を定めていない宣言された機能の一覧、クエリのまわりで
-送る SQL、NULL を許さないと宣言された列。
+送る SQL、NULL を許さないと宣言された列、古い分割の行が消える期限を設定するか。
 
 例: 種別は増分更新、作成の SQL `SELECT … FROM stg.orders`、増分クエリ、キー `order_id` の宣言。 -/
 structure Definition where
@@ -185,6 +185,8 @@ structure Definition where
   runs : Runs
   /-- 意味: テーブルを作る文に列の一覧が書かれるとき、その列（名前、型、NULL を許さないか）。書かれなければ空。 -/
   contract : List ContractColumn
+  /-- 意味: 古い分割の行が消える期限を、このノードのテーブルに設定するか。 -/
+  expires : Bool
   deriving DecidableEq, Repr
 
 /-- What the reading extracts about one node.
@@ -225,9 +227,9 @@ structure RawNode where
   every key they do not know (`Flowtract.Adapter.Policy`).
 
   意味: 成果物がこのノードについて宣言している機能のうち、形式的な意味を定めていないものの一覧
-  （名前と、宣言されている内容。書かれたまま）。分割の期限、分割の複製、実行時にしか決まらないフック
+  （名前と、宣言されている内容。書かれたまま）。分割の複製、実行時にしか決まらないフック
   などと、読み取りの規則が知らないキーが当たる。一つでもあれば、そのノードは「対応範囲外」になる。
-  例: （`partition_expiration_days`、`30`）。 -/
+  例: （`max_staleness`、`INTERVAL 1 HOUR`）。 -/
   declaredUnsupported : List (String × String) := []
   /-- 意味: 宣言された依存のうち、実行の順序だけを決めるもの（Dataform の、無効にされていないアサーション）。このノードの SQL は、その結果を
   読まない。依存閉包には入らず、前提にも結論にも使わない。例: `p.checks.orders_unique`。 -/
@@ -242,6 +244,11 @@ structure RawNode where
   /-- 意味: このノードのテーブルを作る文に書かれる列の一覧（強制される dbt の契約）。書かれなければ空。NULL を許さない
   列に NULL を書き込む実行は失敗する。例: `order_id int64 not null`。 -/
   contract : List ContractColumn := []
+  /-- Whether the node gives its table a partition expiration: rows can disappear at any time after they were written.
+
+  意味: 古い分割の行が消える期限（パーティションの有効期限）を、このノードのテーブルに設定するか。真なら、書いた行はいつ消えてもよいものとして
+  扱う（`Translate.losing`、`Translate.Script.commands`）。日数は使わない。 -/
+  expires : Bool := false
   /-- 意味: テーブルを作る文の、分割とクラスタ化の句が挙げる列の名前。Dataform のテーブルだけが持つ。クエリがその列を出力しなければ、作成は
   毎回失敗する。例: `created_at`。 -/
   layout : List String := []
@@ -261,7 +268,7 @@ def RawNode.withReasons (reasons : List (String × String)) (n : RawNode) : RawN
 
 /-- 意味: 読み取ったノードの、コンパイル済みの定義（識別値を計算する対象）。 -/
 def RawNode.definition (n : RawNode) : Definition :=
-  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.contract⟩
+  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.contract, n.expires⟩
 
 /-- 意味: ノードの種別が、対応している種類（テーブル、ビュー、増分更新）かどうか。これらの種別の
 ノードは、テーブルを作るクエリを必ず持つ。
@@ -743,7 +750,7 @@ theorem normalize_incremental_delivered (refs : String → List String) (h : Def
       (nd.kind = .incremental →
         ∃ sql inc q, n.compiledSql = some sql ∧ n.incremental = some inc ∧
           inc.query = some q ∧
-          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.contract⟩ ∧
+          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.contract, n.expires⟩ ∧
           nd.incrementalRefs = some (refs q)) ∧
       (nd.kind ≠ .incremental → n.incremental = none) := by
   obtain ⟨hc, rfl⟩ := (normalize_ok_iff refs h e g).1 hg

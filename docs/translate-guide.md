@@ -168,6 +168,8 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
 - 受け付けるのは、種別が TABLE のものだけである。ビュー、マテリアライズドビュー、外部テーブル、スナップショット、種別の無いものは断る。
 - 取り込み時刻で分割したテーブルには、疑似列 `_PARTITIONTIME`（日ごとの分割なら `_PARTITIONDATE` も）を宣言に加える。疑似列には `pseudo := true` が付き、`SELECT *` には現れない。
   値は NULL もあり得るとする（ストリーミングバッファにある行）。2 つの疑似列の値の関係など、要件の証明に要ることは、前提として書く。
+- 古い分割の行が期限で消えるテーブル（メタデータの `timePartitioning.expirationMs`。ワイルドカードテーブルでは `expirationTime` も）は、`columns` の後に `expires := true` を持つ宣言になる。どの行が欠けていても要件が成り立つことを
+  証明する（docs/settings.md の「期限」）。手で宣言を書くときも、期限があるなら `expires := true` と書く。
 - **ワイルドカードテーブル**（``FROM `my-project.raw.events_*` ``）は、1 つのテーブルとして宣言する。最も新しいテーブルのメタデータの `tableId` を `events_*` に書き換えて渡すと、
   疑似列 `_TABLE_SUFFIX` を加え、REQUIRED の列を NULLABLE にした宣言になる（古いテーブルに無い列は、その行では NULL になる）。依存閉包のノードが書くテーブルの名前がワイルドカードに合うときは、
   実行の途中で行が変わるので断る（4）。
@@ -320,6 +322,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。文が成功することは、外部で確認する前提になる。
   増分更新が列を変えるときは、同じ変更を作成にも書く。更新の後の列は、作成の後の列と同じでなければならない。
 - `CREATE TABLE … LIKE`、`COPY`、`CLONE`。元のテーブルがスクリプトの外にあるときは、その列（STRUCT の項目を含む）に NOT NULL、長さ、既定の値が無いことが前提になる。宣言したスキーマにあるときは断る（4）。
+  元のテーブルが分割の期限を持つとき（宣言の `expires := true`、ノードの設定）も、新しいテーブルがそれを引き継ぐので断る。
   その場合は、新しいテーブルの列を書く。
 
 **早い評価と失敗について。** BigQuery は、`WHERE` が落とす行の上で、`SELECT` の式を先に評価することがある。そのとき起こりうる失敗を、形式モデルは許される結果に含めている。ビューを読む問い合わせでも同じである。

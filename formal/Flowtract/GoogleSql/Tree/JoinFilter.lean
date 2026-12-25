@@ -46,7 +46,7 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     · cases h; symm; assumption
     · simp at h
   | table hd n a is =>
-    simp only [Scan.conv, bind_ok, bad_else] at h
+    simp only [Scan.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨_, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
   | filter hd i p =>
     simp only [Scan.conv, bind_ok] at h

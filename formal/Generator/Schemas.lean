@@ -122,11 +122,15 @@ def column (what : String) (e : Expr) : Except String Column :=
 
 def table (constant : String) (e : Expr) : Except String Table :=
   match ctorApp e with
-  | some (``Table.mk, #[n, cs]) => do
+  | some (``Table.mk, #[n, cs, x]) => do
     let name ← text constant n
     let what := constant ++ ": " ++ name
     let columns ← (← list what cs).mapM (column what)
-    return { table := name, columns }
+    let expires ← match x with
+      | .const ``Bool.true _ => pure true
+      | .const ``Bool.false _ => pure false
+      | _ => notLiteral (what ++ ": whether its rows expire") x
+    return { table := name, columns, expires }
   | _ => notLiteral (constant ++ ": a table declaration") e
 
 /-- The declarations the constant states, read from its value as written. The type of the

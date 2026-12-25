@@ -223,16 +223,17 @@ def OnlyQuery (desk : String → Desk) (tables : List Schema.Table) (moved : Lis
 意味: ノード `n` の処理の木 `source` の出どころ。`tables` は、解析のときに宣言した、依存先のテーブル。`moved` は、名前を
 その後の内容へ替えたノード。`snap` は、論理ビューを、読んだ時点の結果を写し取ったテーブルとしてモデルに載せること（`settled`）。更新するノードを替え残すことも、更新しないノードを替えることも、変換が通らない（`Tree.stagesConv`）。
 
-* `query` — 1 つの問い合わせのノード。木は、コンパイル済み SQL から作った要求への答えを読んだもの。更新されるテーブルを読む名前は、
+* `query` — 1 つの問い合わせのノード。木は、コンパイル済み SQL から作った要求への答えを読んだもの。期限で行が消えるテーブルを、ノードが読むか作る
+  ときは、どの行が欠けていてもよいことを書き加える（`losing`。無ければ答えのまま、`losing_same`）。更新されるテーブルを読む名前は、
   その後の内容の名前に替わる（`reading`）。
 * `view` — ほかの文も実行する論理ビュー。文の並びに残るのは、ビューの問い合わせだけである（`OnlyQuery`）。
-* `script` — ほかの文も実行するテーブル。文の並びは、作成のときに送るジョブの文字列から来る。後のノードが読めるのは、ノードのテーブルだけ。
+* `script` — ほかの文も実行するテーブル。文の並びは、作成のときに送るジョブの文字列から来る。期限で行が消えることは、ここでも書き加える（`Script.commands`）。後のノードが読めるのは、ノードのテーブルだけ。
 * `update` — 更新するテーブル。3 つの実行の種類のそれぞれの文の並びが、そのときに送るジョブの文字列から来る。全件更新は、宣言が許すときに限り
   在る。`own` は、作成のスクリプトが残すテーブル。更新も全件更新も、その列の制限を変えない（`Script.Ends`）。 -/
 inductive Origin (snap : Bool) (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (sql : String) : GoogleSql.Tree.Stage → Prop
   | query {stmt q} : queryOnly n = true →
       Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name sql stmt →
-      Origin snap desk tables moved n sql (.single (!snap && n.kind == .view) (reading moved q stmt))
+      Origin snap desk tables moved n sql (.single (!snap && n.kind == .view) (reading moved q (losing n tables stmt)))
   | view {stmt} : queryOnly n = false → n.kind = .view → n.incremental = none → OnlyQuery desk tables moved n stmt →
       Origin snap desk tables moved n sql (.single (!snap) stmt)
   | script {texts ns} : queryOnly n = false → n.kind ≠ .view → n.incremental = none → jobsOf n [] .create = .ok texts →
@@ -1251,6 +1252,8 @@ SQL は、1 つの問い合わせのノードではコンパイル済み SQL、�
 文字列（`Adapter.RawNode.jobs`）である。前後に文を実行する論理ビューでは、読んだ文のうち、ビューの問い合わせのほかには何も残らない
 （`step_view_statements`）。要求は、その SQL と、宣言された依存先の表と、プロジェクトの契約と、スクリプトの中では、それより前の文が
 作った表と変数とから作る（`Origin`）。
+
+古い分割の行が期限で消えるテーブルを、ノードが読むか作るときだけ、読んだ木に、どの行が欠けていてもよいことを書き加える（`losing`、`Script.commands`）。
 
 論理ビューは、モデルでも論理ビューである。例外は、テーブルの上の論理ビューが対象のときの、その対象だけである（`snap`）。モデルでは、テーブルが
 できた後に読んだ時点の結果を写し取った、最後のテーブルになり、そのことの前提（`viewReadingPremise`）が、外部で確認する前提に載る。

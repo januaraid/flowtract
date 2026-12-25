@@ -194,8 +194,8 @@ reading_phrase srdClauseOf (t : Tree.Target) (ds : List Tree.Default) (c : Tree.
     "{t}への{c}を、モデルの MERGE の句にした結果（列の順の既定の値：{ds}、受け付けなければ断る理由）" := Tree.Scope.clauseOf t ds c
 reading_phrase srdHarmlessOptions : "新しいテーブルに書かれていても、行と列に関わらない設定の名前の一覧" := Tree.harmlessOptions
 reading_phrase srdHoursFromNow (m : Proto.Msg) : "式{m}が、現在の時刻に定数の 1 時間以上を足す TIMESTAMP_ADD かどうか" := Tree.hoursFromNow m
-reading_phrase srdOptionReasons (b : Bool) (os : List Tree.RawOption) : "新しいテーブルの設定{os}を断る理由の一覧（対象のテーブルか：{b}）"
-  note "対象でないテーブルでは、いまから 1 時間以上後の有効期限も受け付ける。" := Tree.optionReasons b os
+reading_phrase srdOptionReasons (os : List Tree.RawOption) : "新しいテーブルの設定{os}を断る理由の一覧"
+  note "いまから 1 時間以上後の有効期限も受け付ける。" := Tree.optionReasons os
 reading_phrase srdColumnLimit (c : Tree.RawColumn) : "{c}の NOT NULL と長さの指定から決まる、列に書ける値の制限（受け付けなければ断る理由）" := Tree.columnLimit c
 reading_phrase srdCreateOf (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、{c}から作るモデルの文の並びと、次の文から見える範囲（受け付けなければ断る理由）"
   note "制限のある列を持つ CREATE TABLE AS は、空のテーブルを作る文と、行を加える文の 2 つになる。COPY と CLONE は、元のテーブルのすべての列を読む問い合わせから作る。" := s.createOf c

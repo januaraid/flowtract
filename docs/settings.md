@@ -53,7 +53,7 @@
 | `clusterBy` | 3 | 行の置き方 | 列の名前だけを読み、ほかの文字列と、4 つを超える列は断る。作成の後のテーブルにその名前の列が無ければ、`translate` が断る。前提: その列の型が、クラスタリングできる型である。既存のテーブルのクラスタリングが、宣言と同じである |
 | `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている。依存するノードにも、警告を一つずつ付ける。`uniqueKey` のある増分テーブルで、`updatePartitionFilter` も `incrementalPredicates` も無ければ断る（ツールの `MERGE` に絞り込みが無い） |
 | `updatePartitionFilter`、`incrementalPredicates` | 2 | 更新の文の条件。条件の外の行は、更新先と一致しない | 更新の宣言 |
-| `partitionExpirationDays` | 4（分割が無ければ 1） | 下の「期限」 | |
+| `partitionExpirationDays` | 3（分割が無ければ 1） | 下の「期限」 | どの行が消えてもよいものとして変換する。前提: BigQuery が、書かれた日数を受け付ける |
 | `connection`、`tableFormat`、`fileFormat`、`storageUri` | 4 | Iceberg のテーブル。コマンドラインのツールとマネージドのサービスで、作られるものが違う | |
 
 ### `bigquery.additionalOptions`
@@ -64,7 +64,8 @@
 | `enable_change_history` | 1 | 変更の履歴を別に残す。行は変わらない | |
 | `kms_key_name` | 3 | 鍵を使えなければジョブが失敗する | 前提: 実行するアカウントが鍵を使える |
 | `require_partition_filter` | 3 | `requirePartitionFilter` と同じ | 同じ |
-| `expiration_timestamp`、`partition_expiration_days` | 4 | 下の「期限」 | |
+| `expiration_timestamp` | 3 | 下の「期限」 | 前提: テーブルを、その時刻より前に読む |
+| `partition_expiration_days` | 3 | 下の「期限」 | `partitionExpirationDays` と同じ |
 | `default_rounding_mode` | 4 | 保存される小数の値が変わる。作成の文への効き方を確かめていない | |
 | `max_staleness` | 4 | 読む側が、最後の変更より古い行を見ることがある | |
 | そのほか | 4 | 表に無い | |
@@ -123,7 +124,7 @@
 | `partition_by` の `time_ingestion_partitioning` | 4 | 列がテーブルから外れ、取り込みの時刻になる | |
 | `partition_by` の `copy_partitions` | 4 | 分割ごとの複製で、一括では置き換わらない | |
 | `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている |
-| `partition_expiration_days` | 4（ビューでは 1） | 下の「期限」 | |
+| `partition_expiration_days` | 3（ビューでは 1） | 下の「期限」 | どの行が消えてもよいものとして変換する。前提: BigQuery が、書かれた日数を受け付ける。数でない値は 4 |
 | `enable_change_history` | 1（ビューでは 4） | 履歴を別に残す。ビューでは文が失敗する | |
 | `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。`microbatch` と知らない方式は断る |
 | 文字列の `unique_key` | 2 | NULL のキーどうしを等しいとみなすかが、成果物に無い設定で決まる | 両方の文を候補として持つ（`nullsMatchChoices`） |
@@ -145,9 +146,22 @@
 
 ## 期限
 
-分割の期限と `expiration_timestamp` は、前提を付けて受け入れることをしない。期限より古い分割の行は、その実行が書いたものでも消えるので、テーブルの内容がクエリの結果と同じであると言えなくなる。「古い行が無い」という前提は、入力と実行の時刻の両方についてのもので、設定から正確な文にできない。
+**分割の期限**（`partitionExpirationDays`、`partition_expiration_days`）は、行を消す。いつ、どの行が消えるかは、設定からは決まらない。そこで、形式モデルでは、書いた行のどれが、いつ消えていてもよいものとする。
 
-データセットの既定の期限は、成果物に書かれていない。閉包のテーブルの行や分割が期限で消えないことは、どの読み取りでも外部の前提として挙げる。
+- 期限のあるテーブルを読むところでは、読む場所ごとに、どの行が欠けていてもよい。1 つの問い合わせが同じテーブルを 2 か所で読めば、欠ける行はそれぞれで違ってよい。
+- 期限を設定したノードのテーブルには、実行の後、どの行が欠けていてもよい。
+- 要件は、どの行が欠けていても成り立つことを証明する。「出力のどの行も正しい」という要件は、ふつうそのまま証明できる。「入力の注文がすべて出力にある」という要件は、行が消えるので成り立たず、反例が確かめられる。
+- ノードの前後の文や増分更新の文が、そのノードのテーブル自身を読むところでも、同じである。
+- 日数は使わない。BigQuery では消えない新しい行が欠けた場合も含めて、証明することになる。
+
+**テーブルの期限**（`expiration_timestamp`、`hours_to_expiration`）は、テーブルを一度に消す。それまでの行は変わらないので、その時刻が、テーブルを書く実行の後にあり、どの読み取りもその前に終わることを前提として挙げる。
+
+**入力テーブルの分割の期限**は、スキーマの宣言に `expires := true` と書く。`flowtract import-bq-schema` は、メタデータの `timePartitioning.expirationMs` から書く。読むところでの扱いは、ノードのテーブルと同じである。
+ワイルドカードテーブル（`events_*`）では、名前の合うテーブルの期限（`expirationTime`）も、行が消えることになるので、`expires := true` と書く。
+
+成果物にも宣言にも書かれていない期限（既存のテーブルに手で設定した期限、データセットの既定の期限）が無いことは、どの読み取りでも外部の前提として挙げる。
+
+SQL に自分で書いた `CREATE TABLE` の `OPTIONS` では、いまから何時間後という形の `expiration_timestamp` を受け付ける。`partition_expiration_days` は断る（4）。ノードの設定に書けば受け付ける。
 
 ## 分かっている限界
 

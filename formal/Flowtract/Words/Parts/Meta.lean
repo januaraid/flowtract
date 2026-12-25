@@ -1,7 +1,7 @@
 import Flowtract.Words.Conversion
 
 /-!
-# Flowtract.Words.Parts.Meta — words for metadata of BigQuery as an input and for tables at an earlier point in time
+# Flowtract.Words.Parts.Meta — words for metadata of BigQuery as an input tables at an earlier point in time, and tables that lose rows by age
 
 Each entry was written after reading its definition.
 -/
@@ -46,6 +46,7 @@ reading_phrase pastFixedTimesV (vs : List Proto.Val) : "{vs}の中の、テー�
 reading_phrase pastTimeReason (sql : String) (l : Proto.Msg) : "SQL：{sql}に書かれた時点の定数{l}を断る理由の一覧" := Tree.timeReason sql l
 reading_phrase pastTimeReasons (sql : String) (m : Proto.Msg) : "SQL：{sql}についての解析器の答え{m}の、時点の定数を断る理由の一覧" := Tree.timeReasons sql m
 reading_phrase pastUndeclared (n : String) : "宣言の無いテーブル{n}を読む走査を断る理由" := Tree.undeclared n
+reading_phrase pastMisnamed (n : String) : "テーブル{n}を読む走査の列の名前が、宣言の列の名前と違うときの理由" := Tree.misnamed n
 reading_phrase pastPlaceOf (l : Proto.Msg) : "{l}の書かれた、SQL の中の場所（始まりと終わり、分からなければ値なし）" := Tree.placeOf l
 reading_phrase pastTextAt (sql : String) (p : Nat × Nat) : "SQL：{sql}の、場所{p}の文字（場所が SQL の外なら値なし）" := Tree.textAt sql p
 
@@ -67,6 +68,60 @@ reading_phrase pcVersionColumns (ts : List Schema.Table) (n : String) :
 reading_phrase pcVersionOfView (es : Core.Stages) (n : String) : "過去の版{n}が、{es}の中の論理ビューの版かどうか" := Translate.versionOfView es n
 reading_phrase pcPastFault (ts : List Schema.Table) (ns : List (String × List (String × SqlType) × Core.Stage)) :
     "入力テーブル{ts}とノード{ns}のパイプラインの、過去の版の読み方を断る理由と、そのノード（断らなければ値なし）" := Translate.pastFault? ts ns
+
+/-! ## Script.Lossy — tables that lose rows by age -/
+
+reading_phrase sxScanLoseRows (s : Tree.Scan) : "{s}の行のうち、どの行が欠けていてもよい走査"
+  note "1 行も欠けないことも、すべて欠けることもある。" := Tree.Scan.loseRows s
+reading_phrase sxScanLossy (es : List String) (s : Tree.Scan) : "走査{s}の中で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの"
+  note "同じテーブルを 2 か所で読めば、欠ける行はそれぞれで違ってよい。" := Tree.Scan.lossy es s
+reading_phrase sxStmtLossy (es : List String) (s : Tree.Stmt) : "問い合わせ文{s}の中で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの"
+  note "テーブルが 1 つも無ければ、同じ文。" := Tree.Stmt.lossy es s
+reading_phrase scriptExprLossy (es : List String) (e : Tree.Expr) : "解析木の式{e}の副問い合わせで、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.Expr.lossy es e
+reading_phrase scriptExprLossyAll (es : List String) (xs : List Tree.Expr) : "解析木の式の並び{xs}の副問い合わせで、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.Expr.lossyAll es xs
+reading_phrase scriptAggLossy (es : List String) (a : Tree.Agg) : "集計{a}の引数で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.Agg.lossy es a
+reading_phrase scriptAggLossyAll (es : List String) (as : List Tree.Agg) : "集計の並び{as}の引数で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.Agg.lossyAll es as
+reading_phrase scriptWinLossy (es : List String) (w : Tree.Win) : "窓関数の計算{w}の引数で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.Win.lossy es w
+reading_phrase scriptWinGroupLossy (es : List String) (g : Tree.WinGroup) : "区画と順序が同じ窓関数の組{g}の引数で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.WinGroup.lossy es g
+reading_phrase scriptWinGroupLossyWins (es : List String) (ws : List (Tree.Col × Tree.Win)) : "列と窓関数の対の並び{ws}の引数で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.WinGroup.lossyWins es ws
+reading_phrase scriptWinGroupLossyAll (es : List String) (gs : List Tree.WinGroup) : "窓関数の組の並び{gs}の引数で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.WinGroup.lossyAll es gs
+reading_phrase scriptTvfArgLossyAll (es : List String) (as : List Tree.TvfArg) : "テーブル関数の引数の並び{as}で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.TvfArg.lossyAll es as
+reading_phrase scriptExprLossyColumns (es : List String) (cs : List (Tree.Col × Tree.Expr)) : "列と式の対の並び{cs}の式で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.Expr.lossyColumns es cs
+reading_phrase scriptAggLossyColumns (es : List String) (cs : List (Tree.Col × Tree.Agg)) : "列と集計の対の並び{cs}の引数で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.Agg.lossyColumns es cs
+reading_phrase scriptScanLossySides (es : List String) (ss : List (Tree.Scan × List Tree.Col)) : "集合演算の入力の並び{ss}で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.Scan.lossySides es ss
+reading_phrase scriptScanLossyEntries (es : List String) (xs : List (String × Tree.Scan)) : "WITH の問い合わせの並び{xs}で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.Scan.lossyEntries es xs
+reading_phrase sxClauseLossy (es : List String) (c : Tree.Clause) : "MERGE の句{c}の式で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.Clause.lossy es c
+reading_phrase sxDmlLossy (es : List String) (d : Tree.Dml) : "行を変える文{d}の式と走査で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの" := Tree.Dml.lossy es d
+reading_phrase sxCommandLossy (es : List String) (c : Tree.Command) : "スクリプトの文{c}の中で、テーブル{es}を読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの"
+  note "文が行を変える対象のテーブルは替えない。" := Tree.Command.lossy es c
+reading_phrase sxStmtLoseRows (s : Tree.Stmt) : "{s}の結果のうち、どの行が欠けていてもよい問い合わせ文" := Tree.Stmt.loseRows s
+reading_phrase sxTargetLoseRows (t : Tree.Target) : "{t}から、どの行を消してもよい DELETE の文" := Tree.Target.loseRows t
+reading_phrase sxCommandLeaves (n : String) (before : Option Tree.Target) (c : Tree.Command) : "文{c}の後のテーブル{n}とその列（文の前は{before}、無ければ値なし）" := Tree.Command.leaves n before c
+reading_phrase sxWithLoss (n : String) (now : Option Tree.Target) (cs : List Tree.Command) : "文の並び{cs}の、テーブル{n}が在る文のそれぞれの後に、どの行を消してもよい DELETE を挟んだもの（最初の文の前のテーブル：{now}）" := Tree.withLoss n now cs
+reading_phrase sxCoin : "評価するたびに TRUE か FALSE のどちらにもなりうる条件（RAND() < 0.5）" := Tree.coin
+
+reading_phrase pcScriptLoses (w : Translate.Script) : "{w}の、期限で行が消える対象（消えなければ値なし）"
+  note "値の中身は、最初の文の前の対象とその列。前に在ると分かっていなければ、中身が値なし。" := w.loses
+reading_phrase pcScriptCommands (w : Translate.Script) (t : Translate.Desk) (cs : List Tree.Command) : "文の並び{cs}に、{w}の対象と、{t}の依存先のテーブルの行が期限で消えることを書き加えたもの"
+  note "期限のあるテーブルを読む走査は、対象を読むものも、どの行が欠けていてもよい。対象に期限があれば、文のそれぞれの後に、どの行を消してもよい DELETE も挟む。期限が無ければ、文の並びのまま。" := w.commands t cs
+reading_phrase pcLossOf (n : Adapter.RawNode) (own : Option (List (String × Tree.Ty))) : "{n}のテーブルの行が期限で消えるときの、最初の文の前のそのテーブル（分かっている列：{own}、消えなければ値なし）" := Translate.lossOf n own
+reading_phrase pcExpiring (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルの名前" := Translate.expiring ts
+reading_phrase pcLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}が作るテーブルか、{ts}のどれかの行が期限で消えるかどうか" := Translate.loses n ts
+reading_phrase pcLosing (n : Adapter.RawNode) (ts : List Schema.Table) (s : Tree.Stmt) : "{n}の問い合わせ文{s}に、期限で行が消えることを書き加えたもの（読めるテーブル：{ts}）"
+  note "期限のあるテーブルを読む走査は、どの行が欠けていてもよい。ノードが自分のテーブルに期限を設定するなら、結果のどの行が欠けていてもよい。" := Translate.losing n ts s
+reading_phrase pcNodeTable (n : Adapter.RawNode) (cs : List (String × SqlType)) : "{n}の出力を、それを読む文の解析のために宣言した表（列：{cs}）" := Translate.nodeTable n cs
+
+reading_phrase rawNodeExpires (n : Adapter.RawNode) : "{n}が、古い分割の行が消える期限を、自分のテーブルに設定するか" := n.expires
+reading_phrase definitionExpires (d : Adapter.Definition) : "{d}が、古い分割の行が消える期限を設定するか" := d.expires
+reading_phrase tableExpiryPremiseText : "テーブルの期限について、外で確認する事実の文" := Adapter.tableExpiryPremise
+reading_phrase partitionExpiryPremiseText : "分割の期限について、外で確認する事実の文" := Adapter.partitionExpiryPremise
+reading_phrase dbtExpiryProblems (e : Adapter.Json) : "dbt のモデル{e}の partition_expiration_days の値のうち、数でないもの" := Adapter.Dbt.expiryProblems e
+reading_phrase dataformExpiresRows (t : Adapter.Json) : "Dataform のテーブル{t}を作る文が、古い分割の行が消える期限を設定するかどうか" := Adapter.Dataform.expiresRows t
+
+reading_names Flowtract.GoogleSql.Tree.Scan.loseRows_ok : "M" => "関数の意味", "x" => "評価の場所", "o" => "外側の行", "s" => "元の走査", "rows" => "結果の行の並び", "all" => "元の行の並び", "kept" => "残った行の並び"
+reading_names Flowtract.GoogleSql.Tree.Scan.lossy_table : "es" => "期限付きテーブルの名前一覧", "h" => "渡す列", "n" => "テーブル名", "a" => "別名", "is" => "列の位置"
+reading_names Flowtract.Translate.losing_same : "n" => "ノード", "tables" => "依存先テーブル", "s" => "問い合わせ文"
+reading_names Flowtract.GoogleSql.Tree.Target.lose_any : "D" => "解析木の宣言", "w" => "実行の世界", "node" => "ノード名", "x" => "評価の場所", "t" => "期限付きテーブル", "ts" => "文の前の行", "ks" => "残る行", "kept" => "残る行の値", "rows" => "文の後の行"
 
 /-! ## Names of variables -/
 

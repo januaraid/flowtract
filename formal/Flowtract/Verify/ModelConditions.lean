@@ -76,7 +76,7 @@ def Topic.textJa : Topic → String
   | .refreshFlag => "テーブルとビュー、再作成しないモデルの SQL が、フルリフレッシュの指定によって変わらないこと。"
   | .version => "使用したバージョンの成果物の形式と実行される文が、動作を確認したバージョンと同じであること。"
   | .execution => "検証したテーブルを作る処理が、依存の順に、コンパイル時と同じ変数や指定で実行され、すべて成功すること。"
-  | .expiration => "既存のテーブルやデータセットに設定された期限によって、検証したテーブルやその行が消えないこと。"
+  | .expiration => "期限のあるテーブルは、その時刻より前に読むこと。宣言に無い分割の期限（入力テーブル、既存のテーブル、データセットの設定）によって、検証したテーブルや入力テーブルの行が消えないこと。"
   | .timeZone => "SQL を実行する環境の既定のタイムゾーンが UTC であること（プロジェクト、組織、ジョブのどれにも、別の既定が設定されていないこと）。"
   | .contracts => "外部の関数やモデルの実際の結果が、プロジェクトの宣言した契約を満たすこと。"
   | .capacity => "行や要素を数える処理の対象の数が、INT64 に収まること。"
@@ -105,7 +105,7 @@ def readingTopics : List (String × Topic) :=
     ("dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering).", .refreshFlag),
     ("The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed.", .version),
     ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.", .execution),
-    ("Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts.", .expiration),
+    ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table has a partition expiration that is not declared, neither of its own nor from a default of its dataset. Such settings are not in the compiled artifacts.", .expiration),
     (GoogleSql.Tree.zonePremise, .timeZone) ]
 
 /-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で、読み取りの前提と、ビューを読む時点の前提と、過去の時点の内容の前提は、文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/

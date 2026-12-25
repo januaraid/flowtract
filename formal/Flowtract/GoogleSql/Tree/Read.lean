@@ -979,8 +979,8 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
                 split at h
                 · rename_i hc; cases h; rw [hc]
                 · cases h))) **
-          fNats _ "column_index_list" ** fText _ "alias" **
-          fOnly _ "read_as_row_type" (.bool false) ** fOnly _ "name_string" (.str "") ** fMsg? _ "for_system_time_expr" e))
+          fMsg? _ "for_system_time_expr" e ** fNats _ "column_index_list" ** fText _ "alias" **
+          fOnly _ "read_as_row_type" (.bool false) ** fOnly _ "name_string" (.str "")))
       timed timed? timed_back,
     arm "resolved_filter_scan_node"
       (message "ResolvedFilterScanProto"

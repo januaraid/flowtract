@@ -260,7 +260,7 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     · cases h; exact fun _ _ _ h => h.elim
     · simp at h
   | .table hd n a is, _, h => by
-    simp only [Scan.conv, bind_ok, orRefuse_ok, bad_else] at h
+    simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
     obtain ⟨lay, h1, _, h2, h3, _, ps, h4, h⟩ := h
     exact table_fail hf.1 h1 rfl h
   | .filter hd i p, _, h => by

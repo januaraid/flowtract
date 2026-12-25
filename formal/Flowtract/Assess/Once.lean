@@ -324,7 +324,7 @@ def Partial.next (p : Partial ds cs) : Seen ds cs → Partial ds cs
   | .wait rs => { p with needed := p.needed ++ rs }
   | .done y cols ex =>
     { visible := (Translate.seen (declared cs p.visible fun _ => true) y.done cols).tables
-      tables := p.tables ++ [Translate.outputTable y.done.raw.name cols]
+      tables := p.tables ++ [Translate.nodeTable y.done.raw cols]
       moved := if y.done.source.isUpdate then p.moved ++ [y.done.raw.name] else p.moved
       done := p.done ++ [y]
       needed := p.needed
@@ -339,17 +339,22 @@ theorem next_plain (p : Partial ds cs) (l : Seen ds cs) : (p.next l).plain = p.p
     unfold Translate.seen
     split <;> rfl
 
-/-- 意味: 使った変換が、名前を替えていない木のものなら、それを残す。 -/
-def Answered.kept (a : Answered ds cs) (moved : List String) : Option (Once ds cs) := if a.plan.tables.any moved.contains then none else a.once
+/-- 意味: 使った変換が、名前を替えず、期限で行が消えることも書き加えていない木のものなら、それを残す。 -/
+def Answered.kept (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) : Option (Once ds cs) :=
+  if a.plan.tables.any moved.contains then none else if Translate.loses n tables then none else a.once
 
-theorem Answered.kept_same (a : Answered ds cs) (moved : List String) (v : Bool) :
-    ∀ o ∈ a.kept moved, (.single v (Translate.reading moved a.plan a.stmt) : GoogleSql.Tree.Stage) = .single v o.stmt := by
+theorem Answered.kept_same (a : Answered ds cs) (n : Adapter.RawNode) (tables : List Schema.Table) (moved : List String) (v : Bool) :
+    ∀ o ∈ a.kept n tables moved,
+      (.single v (Translate.reading moved a.plan (Translate.losing n tables a.stmt)) : GoogleSql.Tree.Stage) = .single v o.stmt := by
   intro o ho
   unfold Answered.kept at ho
   split at ho
   · cases ho
   · rename_i h
-    rw [a.same o ho]; unfold Translate.reading; rw [ite_eq_right h]
+    split at ho
+    · cases ho
+    · rename_i hl
+      rw [a.same o ho, Translate.losing_same (Bool.eq_false_iff.2 hl)]; unfold Translate.reading; rw [ite_eq_right h]
 
 /-- `Translate.queryStep`, with the statements that were converted once. -/
 def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) (look : String → Option Response)
@@ -365,8 +370,8 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
         if !a.plan.tables.all fun n => (tables.map (·.table)).contains (GoogleSql.Tree.current n) then
           Translate.stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done
-            ⟨⟨x.node, x.sql, tables, .single (x.node.kind == .view) (Translate.reading p.moved a.plan a.stmt), a.plan.callees.eraseDups, (a.plan.tables.map GoogleSql.Tree.current).eraseDups, a.notes⟩,
-              a.kept p.moved, a.kept_same p.moved _⟩ a.columns
+            ⟨⟨x.node, x.sql, tables, .single (x.node.kind == .view) (Translate.reading p.moved a.plan (Translate.losing x.node tables a.stmt)), a.plan.callees.eraseDups, (a.plan.tables.map GoogleSql.Tree.current).eraseDups, a.notes⟩,
+              a.kept x.node tables p.moved, a.kept_same x.node tables p.moved _⟩ a.columns
             [⟨x.request.id, x.request.entry.name, digest sha (k.map (·.askedDigest)) x.request.payload, digest sha (k.map (·.answerDigest)) x.payload⟩, 
               ⟨r.id, r.entry.name, digest sha (k.map (·.requestDigest)) r.payload, digest sha (k.map (·.replyDigest)) a.payload⟩])
 
@@ -635,7 +640,7 @@ def convertedOnce (sha : ByteArray → String) (ds : Proto.Descriptors) (cs : Li
             | none => acc.kept
           | _ => acc.kept
         (layouts.insert n.name ⟨o.columns.map (·.1), o.columns.map (·.2), (List.range o.columns.length).map some⟩,
-          tables.insert n.name (Translate.outputTable n.name o.columns), ⟨acc.once.insert n.name o, kept⟩)
+          tables.insert n.name (Translate.nodeTable n o.columns), ⟨acc.once.insert n.name o, kept⟩)
       | none => (layouts, tables, acc)
     | _, _ => (layouts, tables, acc)) (tables.map fun _ => Translate.layout, tables, ({} : Stock sha ds cs))).2.2
 

@@ -593,8 +593,7 @@ def configFields (k : NodeKind) : List Field :=
     { key := "job_execution_timeout_seconds", cls := .premise [.null]
         "The jobs of the model end within the configured time."
       why := "a job that takes longer fails" },
-    { key := "hours_to_expiration", cls := .premise [.null]
-        "The table or view is read before the configured number of hours after its creation has passed; then BigQuery deletes it. An incremental run does not extend the time, and the run after the deletion creates the table again."
+    { key := "hours_to_expiration", cls := .premise [.null] tableExpiryPremise
       why := "the rows written by a run are unchanged until the table is deleted as a whole" },
     { key := "on_error", cls := .premise [.null]
         "Every model this one reads, directly or through others, was built successfully in the same run; with on_error a model can be run although one it depends on failed, and then reads an old table."
@@ -639,8 +638,8 @@ def configFields (k : NodeKind) : List Field :=
       { key := "require_partition_filter", cls := .premise [.null, .bool false]
           "Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."
         why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
-      { key := "partition_expiration_days", cls := .feature [.null]
-        why := "rows of partitions older than the limit disappear, also those the run itself writes: the table is not the result of the query" },
+      { key := "partition_expiration_days", cls := .premise [.null] partitionExpiryPremise
+        why := "rows of partitions older than the limit disappear, also those the run itself writes: the formal model allows that any rows are gone" },
       { key := "enable_change_history", cls := .noEffect
         why := "keeps a history of changes beside the table; its rows are unchanged" } ]) ++
   (if k = .incremental then
@@ -1093,10 +1092,20 @@ def clauseProblems (e : Json) : List (String × String) :=
     (if p.dataType == "int64" || ["hour", "day", "month", "year"].contains p.granularity then [] else
       [("config.partition_by.granularity is none of hour, day, month and year", Json.quote p.granularity)])
 
+/-- 意味: `partition_expiration_days` の値のうち、数でも、数だけを書いた文字列でもないもの。dbt は値をそのまま OPTIONS の中に書くので、ほかの設定を
+書き足す文字列でありうる。ビューでは送られない。 -/
+def expiryProblems (e : Json) : List (String × String) :=
+  if kindOf e == .view then [] else
+  match (configOf e).get? "partition_expiration_days" with
+  | none | some .null | some (.num _) => []
+  | some (.str s) =>
+    if s ≠ "" && s.toList.all (fun c => c.isDigit || c == '.') then [] else [("config.partition_expiration_days is not a number", Json.quote s)]
+  | some v => [("config.partition_expiration_days is not a number", v.render)]
+
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないもの。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
-    partitionProblems e ++ listProblems e ++ clauseProblems e
+    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
 def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
@@ -1489,6 +1498,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
+    expires := (kind == .table || kind == .incremental) && ((configOf e).get? "partition_expiration_days").any (!·.same .null)
     declaredUnsupported :=
       if supportedNodeKind kind then
         classify nodeFields "" e ++ classify (configTable ctx.custom e) "config." (configOf e) ++

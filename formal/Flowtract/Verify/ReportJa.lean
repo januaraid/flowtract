@@ -321,8 +321,8 @@ def fixed : List (String × String) :=
     ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
      "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に、コンパイル結果と同じ変数、target、フラグで実行される。失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。"),
     -- op.statement
-    ("Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts.",
-     "依存閉包の表とその行が、読まれる間に、古さによって消されることは無い。既存の表に設定された期限も、そのデータセットの既定の表・パーティションの期限も無い。こうした設定は、コンパイル済み成果物には無い。"),
+    ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table has a partition expiration that is not declared, neither of its own nor from a default of its dataset. Such settings are not in the compiled artifacts.",
+     "依存閉包の表とその行が、読まれる間に、プロジェクトが宣言した行の消失（ノードの設定のパーティションの期限と、入力の表の宣言の expires）のほかに、古さによって消されることは無い。期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。宣言に無いパーティションの期限は、表そのものの設定にも、データセットの既定にも無い。こうした設定は、コンパイル済み成果物には無い。"),
     -- op.statement
     (GoogleSql.Tree.zonePremise,
      "文が実行されるときの既定のタイムゾーンは UTC である。プロジェクトにも組織にも別の既定（オプション default_time_zone）は無く、ジョブやセッションにも設定されていない。SQL は、タイムゾーンを書かずに TIMESTAMP か今の日付や時刻を使っており、そこでは、形式モデルも、解析のときに計算された定数も、UTC を使っている。"),
@@ -445,6 +445,14 @@ def wildcardEn : String :=
 def wildcardJa : String :=
   "名前が * で終わるので、この表は、問い合わせが読む時点で、* の前の部分で名前が始まるすべての表を表す。行はそのすべての表の行であり、ある表に無い列は、その表の行では NULL である。_TABLE_SUFFIX は、行のある表の名前の残りの部分である。BigQuery は、列をそのうち最も新しい表から取る。ここに挙げた列をその表で確認し、ここでモードが REQUIRED の列と、STRUCT の中の REQUIRED の項目が、すべての表に同じモードで有ることも確認する。"
 
+/-- 意味: 行が期限で消えるテーブルについての文。 -/
+def expiryEn : String :=
+  " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read."
+
+/-- 意味: `expiryEn` の日本語。 -/
+def expiryJa : String :=
+  "この表の行は、期限で消える。BigQuery は、古いパーティションの行を、名前が * で終わるなら名前の合う古い表も、いつとは分からない時点で消す。形式モデルは、表のどの行が消えていることも許し、消えている行は、表を読む場所ごとに違ってよい。日数については何も仮定していない。名前が * で終わるなら、どの読み取りの時点にも、名前の合う表が少なくとも 1 つ有ることを確認する。"
+
 /-- 意味: 入力テーブルのスキーマについての前提の文。STRUCT の列の有無と、REQUIRED の列や項目が無い、1 つ、2 つ以上の別による。`en`、`ja` は、後に続く
 文とその日本語。 -/
 def schemaTemplates (en ja : String) : List Template :=
@@ -468,8 +476,8 @@ def existingSchemaTemplate : Template where
 
 /-- 意味: スクリプトが作る、期限の付いたテーブルについての前提（`GoogleSql.Tree.expiryNotes`）。入る名前は、テーブルと、期限までの時間。 -/
 def expiryTemplate : Template where
-  en := ["The table ", " is created with an expiry of ", " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table with all its rows."]
-  ja := ["表 ", " は、作成から ", " 時間後を期限として作られる。スクリプトがその時刻より前に終わること（後のどの文が読むときにも、表がすべての行とともに在ること）を、外部で確認する。"]
+  en := ["The table ", " is created with an expiry of ", " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table still there."]
+  ja := ["表 ", " は、作成から ", " 時間後を期限として作られる。スクリプトがその時刻より前に終わること（後のどの文が読むときにも、表がまだ在ること）を、外部で確認する。"]
 
 /-- 意味: 前からあるテーブルの列の制限についての前提。入る名前は、テーブルと、制限の一覧。 -/
 def limitTemplate : Template where
@@ -511,6 +519,9 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates "" "" ++ schemaTemplates pseudoEn pseudoJa ++ schemaTemplates wildcardEn wildcardJa ++
     schemaTemplates (pseudoEn ++ wildcardEn) (pseudoJa ++ wildcardJa) ++
+    schemaTemplates expiryEn expiryJa ++ schemaTemplates (pseudoEn ++ expiryEn) (pseudoJa ++ expiryJa) ++
+    schemaTemplates (wildcardEn ++ expiryEn) (wildcardJa ++ expiryJa) ++
+    schemaTemplates (pseudoEn ++ wildcardEn ++ expiryEn) (pseudoJa ++ wildcardJa ++ expiryJa) ++
   [ existingSchemaTemplate, expiryTemplate, limitTemplate, partitionFilterTemplate,
     contractTemplate "" "",
     contractTemplate (Translate.rowwiseStatement .before) (rowwiseJa "前"),

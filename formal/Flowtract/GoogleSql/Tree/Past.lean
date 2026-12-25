@@ -92,20 +92,20 @@ def writtenVersion (h : Head) (n a : String) (is : List Nat) (e : Expr) : Scan :
   .keyed h (.table h n a is) (.project ⟨[], false, []⟩ [(⟨0, "", "", e.type⟩, e)] (.singleRow ⟨[], false, []⟩))
 
 /-- 意味: テーブルの走査。時点の指定があれば、過去の版の名前のテーブルの走査を、SQL に書かれた形とともに返す。列や副問い合わせを含む時点は断る。 -/
-def timed : Head × String × List Nat × String × Unit × Unit × Option Expr → V Scan
-  | (h, n, is, a, _, _, none) => .ok (.table h n a is)
-  | (h, n, is, a, _, _, some e) =>
+def timed : Head × String × Option Expr × List Nat × String × Unit × Unit → V Scan
+  | (h, n, none, is, a, _, _) => .ok (.table h n a is)
+  | (h, n, some e, is, a, _, _) =>
     if e.rowless then .ok (.keyed h (writtenVersion h n a is e) (.table h (versionName n e) a is))
     else refuse (.value "ResolvedTableScanProto" "for_system_time_expr" "an expression over columns, a script variable or a subquery" "a constant expression")
 
 /-- The parts `timed` made the scan of. -/
-def timed? : Scan → Option (Head × String × List Nat × String × Unit × Unit × Option Expr)
-  | .table h n a is => some (h, n, is, a, (), (), none)
-  | .keyed _ (.keyed h (.table _ n a is) (.project _ [(_, e)] _)) _ => some (h, n, is, a, (), (), some e)
+def timed? : Scan → Option (Head × String × Option Expr × List Nat × String × Unit × Unit)
+  | .table h n a is => some (h, n, none, is, a, (), ())
+  | .keyed _ (.keyed h (.table _ n a is) (.project _ [(_, e)] _)) _ => some (h, n, some e, is, a, (), ())
   | _ => none
 
 theorem timed_back : ∀ c b, timed c = .ok b → timed? b = some c := by
-  rintro ⟨h, n, is, a, _, _, t⟩ b hb
+  rintro ⟨h, n, t, is, a, _, _⟩ b hb
   cases t with
   | none => cases hb; rfl
   | some e =>
@@ -120,6 +120,11 @@ def undeclared (n : String) : ReadRefusal :=
   if current n = n then .inconsistent "ResolvedTableScan" s!"table {n} is not declared"
   else .value "ResolvedTableScan" "for_system_time_expr" "a table at an earlier point in time"
     s!"a version that the project declares among its input tables, under the name {n} and with the columns of {current n},"
+
+/-- 意味: 走査の列の名前が、宣言の同じ位置の列の名前と違うことを述べる理由。過去の版なら、宣言の列がもとのテーブルの列と違うので、`undeclared` と同じ理由になる。 -/
+def misnamed (n : String) : ReadRefusal :=
+  if current n = n then .inconsistent "ResolvedTableScan" s!"a column of {n} has another name than the declared column at its position"
+  else undeclared n
 
 /-! ## A moment that goes into a name is written with its time zone -/
 

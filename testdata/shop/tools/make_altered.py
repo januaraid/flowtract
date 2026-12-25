@@ -134,7 +134,7 @@ EXPECTED = {
     "dataform/jit-compilation-mode.json": (UNSUPPORTED, VALID_ORDERS, ""),
     "dataform/duplicate-key-columns.json": (DELIVERED, ORDERS_CURRENT, UNSUPPORTED),
     "dataform/settings-accepted.json": (DELIVERED, VALID_ORDERS, ""),
-    "dataform/partition-expiration.json": (UNSUPPORTED, VALID_ORDERS, ""),
+    "dataform/partition-expiration.json": (DELIVERED, VALID_ORDERS, ""),
     "dbt/dangling-dependency/": (INPUT, "", ""),
     "dbt/node-not-compiled/": (INPUT, "", ""),
     "dbt/duplicate-relation/": (INPUT, "", ""),
@@ -394,7 +394,7 @@ def dataform_cases():
             "no effect on the result, or with a fact to confirm outside.", df_settings)
     df_case("partition-expiration",
             "mart.valid_orders is partitioned and has `bigquery.partitionExpirationDays` 30: rows "
-            "disappear by age, which no statement of the artifact says.", df_expiration)
+            "disappear by age; the model allows the loss of any rows.", df_expiration)
 
 
 # ---------------------------------------------------------------- dbt

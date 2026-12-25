@@ -673,7 +673,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     if h.cols.length ≠ (h.at is).length then bad "ResolvedTableScan" "column lists of different lengths"
     if !distinctIds h.cols then bad "ResolvedTableScan" "an id occurs twice"
     if !(h.cols.zip (h.at is)).all fun x => l.names[x.2]? == some x.1.name then
-      bad "ResolvedTableScan" s!"a column of {n} has another name than the declared column at its position"
+      refuse (misnamed n)
     let ps ← (h.cols.zip (h.at is)).mapM fun x => match l.pos[x.2]? with
       | some (some p) => .ok p
       | some none => refuse (.noValueRead n x.1.name x.1.type.show)

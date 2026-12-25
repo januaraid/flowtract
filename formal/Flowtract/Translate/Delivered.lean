@@ -140,12 +140,14 @@ def requiredStatement (t : Schema.Table) : String :=
       (if names.length == 1 then " holds" else " hold") ++ " no NULL" ++ requiredText ++
       (if names.any (·.length > 1) then nestedRequiredText else "")
 
-/-- 意味: 疑似列とワイルドカードテーブルについて、宣言が述べていることの文。どちらも無ければ空。 -/
+/-- 意味: 疑似列、ワイルドカードテーブル、行が期限で消えるテーブルについて、宣言が述べていることの文。どれも無ければ空。 -/
 def pseudoStatement (t : Schema.Table) : String :=
   (if t.columns.any (·.pseudo) then
     " The columns marked as pseudo columns are the exception: BigQuery itself gives them to the table, SELECT * leaves them out, and the schema of the real table does not list them. Confirm that the table has them, and that one with the mode REQUIRED here is never NULL, which is always so for _TABLE_SUFFIX of a wildcard table. Nothing else is assumed of their values beyond the type." else "") ++
   (if t.wildcard then
-    " The name ends with *: the table stands for all tables whose names begin with what is before it, at the moment a query reads it. Its rows are the rows of all of them, a column that one of them lacks is NULL there, and _TABLE_SUFFIX is the rest of the name of the table of the row. BigQuery takes the columns from the newest of these tables: confirm the columns listed here with that one, and that every column, and every field inside a STRUCT, of the mode REQUIRED here is in all of them with that mode." else "")
+    " The name ends with *: the table stands for all tables whose names begin with what is before it, at the moment a query reads it. Its rows are the rows of all of them, a column that one of them lacks is NULL there, and _TABLE_SUFFIX is the rest of the name of the table of the row. BigQuery takes the columns from the newest of these tables: confirm the columns listed here with that one, and that every column, and every field inside a STRUCT, of the mode REQUIRED here is in all of them with that mode." else "") ++
+  (if t.expires then
+    " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read." else "")
 
 /-- 意味: 入力テーブルのスキーマの前提のうち、列の照合順序についての文。 -/
 def noCollationText : String :=

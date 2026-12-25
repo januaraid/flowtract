@@ -24,10 +24,11 @@ What is read and not used, with the reason:
 
 * `column_access_list`, the alias of the target — how the statement came to its columns; the expressions say it again.
 * `partition_by_list`, `cluster_by_list` — how the rows are stored, not which rows there are.
-* the options of a new table in `harmlessOptions`; another option is refused, in particular the expiry of partitions. A demanded
+* the options of a new table in `harmlessOptions`; another option is refused, in particular the expiry of partitions, which only the
+  configuration of the node can set (`RawNode.expires`). A demanded
   partition filter makes a later query without one fail; that every query has it is a **premise** outside the model, written to
   `Scope.notes`.
-  `expiration_timestamp` is accepted for a table that is not the target, if it is a number of hours after the current time: dbt writes
+  `expiration_timestamp` is accepted if it is a number of hours after the current time (also for the target): dbt writes
   it for its intermediate tables. That the script ends before that time is a **premise** outside the model, written to `Scope.notes` (`expiryNotes`).
 * the options of a column of a new table in `describingOptions`, with a constant as the value; another one is refused, because a rounding
   mode changes the values that are written, and a policy what a reader gets.
@@ -127,7 +128,8 @@ structure ScopeVar where
 * `functions` — ここまでのすべてのジョブで、スクリプトが作った関数の名前
 * `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
 * `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など
-* `copied` — LIKE、COPY、CLONE の元のテーブルのうち、スクリプトの外のもの。NOT NULL、長さ、既定の値が無いことを前提にしている -/
+* `copied` — LIKE、COPY、CLONE の元のテーブル。スクリプトの外のものについては、NOT NULL、長さ、既定の値が無いことを前提にしている。元のテーブルが
+  分割の期限を持つなら、新しいテーブルも持つので、変換が断る（`Translate.checkScopes`） -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -937,7 +939,7 @@ def Scope.clauseOf (t : Target) (ds : List Default) (c : RawClause) : V Clause :
   | a, _, _, _, _ => refuse (.inconsistent "ResolvedMergeWhenProto" ("the action " ++ a ++ " does not fit the clause"))
 
 /-- 意味: テーブルの行と列に関わらないので、書かれていても使わないテーブルの設定。 -/
-def harmlessOptions : List String := ["description", "friendly_name", "labels", "require_partition_filter", "tags"]
+def harmlessOptions : List String := ["description", "enable_change_history", "friendly_name", "labels", "require_partition_filter", "tags"]
 
 /-- 意味: `TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL n HOUR)` を解析した式で、`n` が 1 以上であること。HOUR は、日付の部分の 7 番。 -/
 def hoursFromNow (e : Msg) : Bool :=
@@ -960,10 +962,11 @@ def demandsFilter (os : List RawOption) : Bool :=
   os.any fun (_, n, v, _) => n == "require_partition_filter" && (hoursFromNow.literal? v.msg >>= (·.get? "bool_value")) != some [.bool false]
 
 /-- 意味: 新しいテーブルの設定を断る理由。 -/
-def optionReasons (isTarget : Bool) (os : List RawOption) : List ReadRefusal :=
+def optionReasons (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
-    if harmlessOptions.contains n || (!isTarget && n == "expiration_timestamp" && hoursFromNow v.msg) then none
-    else some (.value "ResolvedOptionProto" "name" n (", ".intercalate harmlessOptions))
+    if harmlessOptions.contains n || (n == "expiration_timestamp" && hoursFromNow v.msg) then none
+    else some (.value "ResolvedOptionProto" "name" n (", ".intercalate harmlessOptions ++
+      ", and expiration_timestamp as a number of hours from now; a partition expiration is set in the configuration of the node"))
 
 /-- 意味: 期限の付いた新しいテーブルについて、外部で確認する前提の文。期限までの時間は、文が書いたもの（`hoursFromNow` が読むもの）。 -/
 def expiryNotes (c : RawTable) : List String :=
@@ -973,7 +976,7 @@ def expiryNotes (c : RawTable) : List String :=
         | some (_, [_, k, _]) => (match hoursFromNow.literal? k >>= (·.get? "int64_value") with | some [.int h] => toString h | _ => "some")
         | _ => "some"
       some ("The table " ++ pathName c.1.1.2.1 ++ " is created with an expiry of " ++ hours ++
-        " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table with all its rows.")
+        " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table still there.")
 
 /-- 意味: 新しいテーブルの列の制限。 -/
 def columnLimit (c : RawColumn) : V Limit :=
@@ -986,8 +989,8 @@ def columnLimit (c : RawColumn) : V Limit :=
       if 1 ≤ n then .ok ⟨required.getD false, some n.toNat⟩ else refuse (.inconsistent "StringTypeParametersProto" "a length below 1")
     | t, some _ => notCovered "CREATE TABLE" ("a column of type " ++ t.show ++ " with a length") "a length of STRING and BYTES only"
 
-/-- 意味: ALTER か、新しいテーブルの列で設定しても、テーブルの行と列にも、後の文の結果にも関わらない設定。説明の文字列と、管理のための札だけ。 -/
-def describingOptions : List String := ["description", "friendly_name", "labels", "tags"]
+/-- 意味: ALTER か、新しいテーブルの列で設定しても、テーブルの行と列にも、後の文の結果にも関わらない設定。説明の文字列、管理のための札、変更の履歴を別に残すかどうかだけ。 -/
+def describingOptions : List String := ["description", "enable_change_history", "friendly_name", "labels", "tags"]
 
 /-- Whether a value is written as a constant. -/
 def Kept.isConstant (k : Kept) : Bool := (oneMsg k.msg "resolved_literal_node").isSome
@@ -1012,7 +1015,9 @@ def Scope.inherited (s : Scope) (what name source : String) (cols : List (String
   if source == name then notCovered what ("the table " ++ name ++ " itself") "another table"
   else match s.table? source with
     | some t =>
-      if t.cols = cols then .ok ({ t with name := name, made := true }, s.relies t (t.cols.map (·.1)))
+      if t.cols = cols then
+        let s := s.relies t (t.cols.map (·.1))
+        .ok ({ t with name := name, made := true }, { s with copied := s.copied ++ [source] })
       else refuse (.inconsistent "ResolvedCreateTableStmtProto" ("the columns of " ++ source ++ " are not those that were declared"))
     | none =>
       if source == s.target || (s.dropped ++ s.ended).contains source then notCovered what ("the table " ++ source ++ ", which does not exist here") "a table that exists"
@@ -1043,7 +1048,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
     notCovered "CREATE TEMP TABLE" name "a name of one part, without _SESSION and without a dataset, under which the later statements read the table"
   if !temp && (Analyzer.nameParts? name).isNone then
     notCovered "CREATE TABLE" name "a name project.dataset.table, or CREATE TEMP TABLE with a name of one part"
-  withReasons (optionReasons (name == s.target) options ++ defs.flatMap fun d => alterReasons ((d.2.2.1.map (·.2.1)).getD [])) (.ok ())
+  withReasons (optionReasons options ++ defs.flatMap fun d => alterReasons ((d.2.2.1.map (·.2.1)).getD [])) (.ok ())
   let s := if demandsFilter options then { s with notes := s.notes ++ ["CREATE TABLE " ++ name ++
     " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."] } else s
   -- a table of this name that ended with an earlier job is not there any more

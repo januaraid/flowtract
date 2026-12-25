@@ -256,7 +256,7 @@ def outsidePremises (r : Reading) : List String :=
     noInterferencePremise,
     standardStatementsPremise,
     "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
-    "Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts." ] ++
+    "Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table has a partition expiration that is not declared, neither of its own nor from a default of its dataset. Such settings are not in the compiled artifacts." ] ++
   (if r.extraction.framework = .dbt then
     [ "dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).",
       "dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering)." ]
@@ -577,8 +577,9 @@ features without formal meaning, the jobs of every run and the columns written i
 意味: ノードのコンパイル済みの定義の、正準な文字列。識別値は、この文字列の SHA-256 とする。定義の
 すべての部分（種別、作成のクエリ、更新の宣言、意味を定めていない宣言された機能、送るジョブ、テーブルを作る文に
 書かれる列）を、決まった順に書く。対応している種別と同じ名前の「その他」の種別を区別するため、「その他」には接頭辞を
-付ける。 -/
+付ける。古い分割の行が消える期限を設定するノードでは、文字列の前に `expires:` を置く。ほかのノードの文字列は `{` で始まるので、区別できる。 -/
 def Definition.canonical (d : Definition) : String :=
+  (if d.expires then "expires:" else "") ++
   (Json.obj
     [ ("kind", .str (match d.kind with
         | .other name => "other:" ++ name

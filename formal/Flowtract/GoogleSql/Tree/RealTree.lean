@@ -297,7 +297,7 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
         fun r hr i _ => by obtain rfl := List.mem_singleton.1 hr; rfl⟩
     · simp at h
   | .table hd n a is, _, h => by
-    simp only [Scan.conv, bind_ok, orRefuse_ok, bad_else] at h
+    simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
     obtain ⟨lay, h1, _, h2, h3, _, ps, h4, h⟩ := h
     have hl : hd.cols.length = (hd.at is).length := by simpa using h2
     exact table_real hx.1 h1 hl (by simpa using h3) (table_places (Nat.le_of_eq hl.symm) (mapM_ok h4)) rfl h

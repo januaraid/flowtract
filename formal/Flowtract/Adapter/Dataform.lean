@@ -195,10 +195,10 @@ def optionFields : List Field :=
       why := "the rows are unchanged; without access to the key the job fails" },
     { key := "require_partition_filter", cls := .premise [.str "false"] filterPremise
       why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
-    { key := "expiration_timestamp", cls := .feature []
-      why := "the table disappears at that time" },
-    { key := "partition_expiration_days", cls := .feature []
-      why := "rows of partitions older than the limit disappear, also those the run itself writes: the table is not the result of the query" },
+    { key := "expiration_timestamp", cls := .premise [] tableExpiryPremise
+      why := "the rows are unchanged until the table is deleted as a whole" },
+    { key := "partition_expiration_days", cls := .premise [] partitionExpiryPremise
+      why := "rows of partitions older than the limit disappear, also those the run itself writes: the formal model allows that any rows are gone" },
     { key := "default_rounding_mode", cls := .feature []
       why := "changes the decimal values that are stored; the effect on the creating statement is not established" },
     { key := "max_staleness", cls := .feature []
@@ -221,9 +221,9 @@ def bigqueryFields (partitioned : Bool) : List Field :=
       why := "part of the update statement: a row of the table outside the filter is not matched" },
     { key := "incrementalPredicates", cls := .read, shape := isStrs
       why := "part of the update statement: a row of the table outside the conditions is not matched" },
-    { key := "partitionExpirationDays", cls := if partitioned then .feature [] else .noEffect
+    { key := "partitionExpirationDays", cls := if partitioned then .premise [] partitionExpiryPremise else .noEffect
       why := if partitioned then
-          "rows of partitions older than the limit disappear, also those the run itself writes: the table is not the result of the query"
+          "rows of partitions older than the limit disappear, also those the run itself writes: the formal model allows that any rows are gone"
         else "not sent: the table declares no partitioning" },
     { key := "requirePartitionFilter", cls := if partitioned then .premise [.bool false] filterPremise else .noEffect
       why := if partitioned then "the rows are unchanged; a reader without a filter on the partitioning column fails"
@@ -678,6 +678,11 @@ def namePartProblems (a : Json) : List (String × String) :=
     if bad.isEmpty || (targetName t).any Flowtract.Schema.metadataNameOk then [] else bad
   (own ++ deps).map fun p => ("name part that cannot be joined with dots", Json.quote p)
 
+/-- 意味: テーブルを作る文が、古い分割の行が消える期限を設定すること。`partitionExpirationDays` は、分割の式があるときだけ送られる。 -/
+def expiresRows (t : Json) : Bool :=
+  (premisesIn (bigqueryFields (partitioned t)) "" (bigqueryOf t)).any (·.1 == "partitionExpirationDays") ||
+  (premisesIn optionFields "" (((bigqueryOf t).get? "additionalOptions").getD (.obj []))).any (·.1 == "partition_expiration_days")
+
 /-- The node read from one entry of `tables`.
 
 意味: `tables` の要素一つから読み取ったノード。名前は `target` から、種別は `type` と `enumType`
@@ -692,6 +697,7 @@ def tableNode (t : Json) : RawNode :=
     incremental := if kind = .incremental then some (incrementalOf t) else none
     relation := backquoted (nameOf t)
     runs := if supportedNodeKind kind then runsOf t else {}
+    expires := kind != .view && expiresRows t
     layout := layoutOf t
     declaredUnsupported :=
       if supportedNodeKind kind then

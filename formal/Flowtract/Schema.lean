@@ -196,6 +196,11 @@ structure Table where
   table : String
   /-- The columns in the order of the table. -/
   columns : List Column
+  /-- The table loses rows by age, at a time nobody knows: it has a partition expiration, or it is a wildcard table whose tables have an
+  expiration. Every scan of the table can then lack any of its rows (`Translate.losing`).
+
+  意味: 行が、古さによって、いつとは分からない時点で消えるか。分割の期限があるか、ワイルドカードテーブルで、名前の合うテーブルに期限があるとき。 -/
+  expires : Bool := false
   deriving DecidableEq
 
 /-- How a declared column is shown when a value is printed for inspection: its name, the
@@ -206,7 +211,7 @@ instance : Repr Column where
   reprPrec c _ := repr (c.name, c.type.name, c.mode, c.params, c.collation, c.pseudo)
 
 instance : Repr Table where
-  reprPrec t _ := repr (t.table, t.columns)
+  reprPrec t _ := repr (t.table, t.columns, t.expires)
 
 /-- 意味: 名前を比べるときの形。文字の並びにして、ASCII の英字を小文字にそろえたもの
 （大文字と小文字を区別しないで比べるため）。
@@ -223,7 +228,8 @@ def Table.wildcard (t : Table) : Bool := t.table.toList.getLast? = some '*'
 例: `p.raw.events_*` は `p.raw.events_20240101` の行も表す。 -/
 def Table.covers (t : Table) (name : String) : Bool := t.wildcard && (nameKey t.table).dropLast.isPrefixOf (nameKey name)
 
-example : Table.covers ⟨"p.raw.events_*", []⟩ "p.raw.events_20240101" = true ∧ Table.covers ⟨"p.raw.events_*", []⟩ "p.raw.orders" = false := by decide +kernel
+example : Table.covers { table := "p.raw.events_*", columns := [] } "p.raw.events_20240101" = true ∧
+    Table.covers { table := "p.raw.events_*", columns := [] } "p.raw.orders" = false := by decide +kernel
 
 /-- 意味: テーブルやジョブについての情報を BigQuery が答える名前（`INFORMATION_SCHEMA` のビュー、`__TABLES__`、`__TABLES_SUMMARY__`）であること。`.` で
 区切った部分のどれかが `INFORMATION_SCHEMA` であるか、`__TABLES` で始まる。英字の大文字と小文字は区別しない。その行は、パイプラインがテーブルを書くと変わる。

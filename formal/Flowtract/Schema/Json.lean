@@ -23,10 +23,10 @@ It is a transport form of the Lean declaration, not a second place where schemas
 kept: nothing reads such a document from a file of a project.
 
 * `toJson` writes the document, in a fixed order. Every member is always written, except `"pseudo":true` of a column, which
-  only a pseudo column has.
+  only a pseudo column has, and `"expires":true` of a table, which only a table that loses rows by age has.
 * `ofJson` reads it and refuses everything else: another `schema` name, a missing member,
   a member this format does not have, a value of the wrong kind, a number that is not a
-  decimal natural number, an unknown `kind` or `mode`, a `pseudo` that is not `true`, types nested deeper than
+  decimal natural number, an unknown `kind` or `mode`, a `pseudo` or `expires` that is not `true`, types nested deeper than
   `maxDepth`. The order of the members of an object does not matter.
 
 **Not proved**: that `ofJson (toJson ts) = .ok ts` for every declaration. It holds for
@@ -120,9 +120,10 @@ def Column.toJson (c : Column) : Json :=
       | some s => .str s
       | none => .null)] |> fun fs => .obj (if c.pseudo then fs ++ [("pseudo", .bool true)] else fs)
 
-/-- 意味: テーブルの宣言を、受け渡しの形式の JSON の値として書いたもの。 -/
+/-- 意味: テーブルの宣言を、受け渡しの形式の JSON の値として書いたもの。`expires` は、行が期限で消えるテーブルだけに書く。 -/
 def Table.toJson (t : Table) : Json :=
-  .obj [("table", .str t.table), ("columns", .arr (t.columns.map Column.toJson))]
+  [("table", .str t.table), ("columns", .arr (t.columns.map Column.toJson))] |> fun fs =>
+    .obj (if t.expires then fs ++ [("expires", .bool true)] else fs)
 
 /-- 意味: 宣言の一覧を、受け渡しの文書（`flowtract-schemas/1`）として書いたもの。
 
@@ -267,10 +268,12 @@ def Column.ofJson (j : Json) : Except String Column := do
 
 /-- 意味: 受け渡しの形式の JSON の値から、テーブルの宣言を読む。 -/
 def Table.ofJson (j : Json) : Except String Table := do
-  let fs ← membersOf "table" ["table", "columns"] j
+  let expires := (j.get? "expires").isSome
+  let fs ← membersOf "table" (["table", "columns"] ++ if expires then ["expires"] else []) j
+  if expires && (match fs.lookup "expires" with | some (.bool true) => false | _ => true) then .error "table: member expires is not true"
   let table ← strOf "table" "table" fs
   let columns ← (← arrOf "table" "columns" fs).mapM Column.ofJson
-  pure { table, columns }
+  pure { table, columns, expires }
 
 /-- 意味: 受け渡しの文書（`flowtract-schemas/1`）から、宣言の一覧を読む。形式の名前が違う文書、
 この形式に無い項目、欠けた項目、種類の違う値は拒否する。宣言が形として正しいか
@@ -303,7 +306,7 @@ def exampleTables : List Table :=
               .mk "valid" (.range .date) .nullable] },
           { name := "x", type := .other "FUTURETYPE" },
           { name := "_PARTITIONTIME", type := .timestamp, pseudo := true } ] },
-    { table := "p.raw.empty", columns := [] } ]
+    { table := "p.raw.empty", columns := [], expires := true } ]
 
 /-- The result is the value `x`. -/
 def isOk {α : Type} [DecidableEq α] (r : Except String α) (x : α) : Bool :=

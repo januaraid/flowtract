@@ -33,9 +33,9 @@ reading_phrase pcScriptFinal (w : Translate.Script) : "{w}の対象の最後の�
 reading_phrase pcScriptDynamic (w : Translate.Script) : "{w}の更新の文が EXECUTE IMMEDIATE で実行されるときに読む、途中のテーブル（そうでなければ値なし）" := w.dynamic
 reading_phrase pcScriptOwn (w : Translate.Script) : "{w}の、作成の後のテーブル（作成そのもののスクリプトなら値なし）" := w.own
 reading_phrase pcScriptStaged (w : Translate.Script) : "{w}で、ツールが既存のテーブルと列を比べる途中のテーブルの名前と、型も比べるかどうかの組（比べなければ値なし）" := w.staged
-reading_phrase pcScriptMk (p : String) (ts : List String) (b : Tree.Scope) (s : Tree.Names) (hs : List String) (f : String) (d : Option String)
+reading_phrase pcScriptMk (p : String) (ts : List String) (b : Tree.Scope) (s : Tree.Names) (hs : List String) (f : String) (l : Option (Option Tree.Target)) (d : Option String)
     (own : Option Tree.ScopeTable) (st : Option (String × Bool)) :
-    "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f d own st
+    "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、期限で行が消える対象：{l}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f l d own st
 reading_phrase pcScriptLeaks (w : Translate.Script) (c : Tree.Command) : "{w}の文{c}が、EXECUTE IMMEDIATE の中から見えない変数を読むかどうか" := w.leaks c
 reading_phrase pcScriptKeepsColumns (w : Translate.Script) (cs : List Tree.Command) : "{w}の文{cs}が作る途中のテーブルの列が、作成の後のテーブルの列と同じかどうか"
   note "ツールが列を比べない設定なら、真。比べる設定では、途中のテーブルを作る文が在ることと、途中のテーブルか対象を作るどの文の列も同じことを確かめる。" := w.keepsColumns cs
@@ -107,8 +107,8 @@ reading_phrase pcNamesFree (names : List String) (n : Adapter.RawNode) :
     "ツールの途中のテーブルに Flowtract が付けた名前を、{n}の SQL も、プロジェクトのテーブル{names}も使っていないことの確認（使っていれば止まる理由）" := Translate.namesFree names n
 reading_phrase pcRequiredInside (t : Schema.ColType) : "型{t}の中の STRUCT に、NOT NULL の項目があるかどうか" := Translate.requiredInside t
 reading_phrase pcRequiredField (fs : List Schema.Field) : "項目{fs}かその型の中に、NOT NULL の項目があるかどうか" := Translate.requiredField fs
-reading_phrase pcCopiedLimit (ts : List Schema.Table) (s : Tree.Scope) :
-    "{s}の、LIKE、COPY、CLONE の元になった外のテーブルのうち、宣言{ts}に NOT NULL の列か項目か、長さや桁の指定のある列を持つ最初のものと、その列（無ければ値なし）" := Translate.copiedLimit ts s
+reading_phrase pcCopiedLimit (n : Adapter.RawNode) (ts : List Schema.Table) (s : Tree.Scope) :
+    "{s}の、LIKE、COPY、CLONE の元になったテーブルのうち、古い分割の行が期限で消えるか、宣言{ts}に NOT NULL の列か項目か、長さや桁の指定のある列を持つ最初のものと、その理由（ノード：{n}、無ければ値なし）" := Translate.copiedLimit n ts s
 reading_phrase pcCheckScopes (n : Adapter.RawNode) (ts : List Schema.Table) (own : Option Tree.ScopeTable) (ss : List Tree.Scope) :
     "{n}のスクリプトの後に見えるもの{ss}で、写しの元のテーブルに制限が無く、既定の値が作成の後と同じであることの確認（依存先のテーブル：{ts}、作成の後のテーブル：{own}、違えば止まる理由）"
   := Translate.checkScopes n ts own ss
