@@ -808,10 +808,6 @@ theorem find_mentioned {me : List Mentioned} {x : Mentioned} (h : (me.map (·.no
 
 /-! ## The result -/
 
-/-- 意味: 渡された変換の、変換に使った宣言。`cs` はプロジェクトの契約の全体。 -/
-def Delivered.treeDecls (d : Delivered) (cs : List ContractDecl) : GoogleSql.Tree.Decls :=
-  { Translate.treeDecls d.inputs cs with contracts := d.contracts.map (·.contract) }
-
 /-- 意味: 場合 `p` に、文から見える宣言。入力テーブルに、実行の前に在る、状態のテーブルを加えたもの。 -/
 def Delivered.caseDecls (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) : GoogleSql.Tree.Decls :=
   { Translate.treeDecls (d.inputs ++ d.present p) cs with contracts := d.contracts.map (·.contract) }

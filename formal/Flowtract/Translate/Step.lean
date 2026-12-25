@@ -1,6 +1,7 @@
 import Flowtract.Translate.StandIn
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
+import Flowtract.Translate.Readings
 import Flowtract.GoogleSql.Tree.PipelineSim
 import Flowtract.GoogleSql.Core.Exact
 import Flowtract.GoogleSql.Tree.Mentions
@@ -1565,6 +1566,47 @@ def zoneFault? (done : List Done) : Option (String × String × String) :=
     (d.raw.name, "SQL", "the script names @@time_zone and reads the view " ++ ((d.reads.find? vs.contains).getD "") ++
       ", whose query depends on the default time zone. The documents do not say whether a view uses the time zone that the script sets; write the time zone in the query of the view")
 
+/-! ### Readings of an input at different moments
+
+An input is outside the pipeline, and somebody may write it while the pipeline runs. So two statements that read it may find different rows. The
+goals are about one database, in which every such reading has a name of its own (`Tree.Stages.split_same`). -/
+
+/-- 意味: 渡された変換の、変換に使った宣言。`cs` はプロジェクトの契約の全体。 -/
+def Delivered.treeDecls (d : Delivered) (cs : List ContractDecl) : GoogleSql.Tree.Decls :=
+  { Translate.treeDecls d.inputs cs with contracts := d.contracts.map (·.contract) }
+
+/-- 意味: 証明目標に置くノード。`rs` の名前で書き直したパイプラインと、その変換 `L` から作る。ビューの写しは、もとのビューの記録を持つ。 -/
+def Delivered.goalNodes (d : Delivered) (rs : GoogleSql.Tree.Readers) (L : List GoogleSql.Tree.Converted) : List CoreNode :=
+  List.zipWith (fun (x : CoreNode × String × GoogleSql.Tree.Stage) (c : GoogleSql.Tree.Converted) =>
+    { x.1 with name := x.2.1, source := x.2.2, stage := c.stage, columns := c.cols })
+    (d.nodes.flatMap fun n => (n.source.split rs n.name).map fun e => (n, e)) L
+
+/-- 意味: 証明目標に置く入力テーブル。もとの入力と、名前を分けた読み取り。どれも、もとの入力の宣言を持つ。 -/
+def Delivered.goalInputs (d : Delivered) (rs : GoogleSql.Tree.Readers) : List Schema.Table :=
+  d.inputs.flatMap fun t => t :: (((rs.added.filter (·.1 == t.table)).map (·.2)).eraseDups.map fun x => { t with table := x })
+
+/-- 意味: 読み取りの名前が決まらないときの、断る文。 -/
+def readingsUnclear : String :=
+  "an input that several statements read cannot be given a name for every reading: two readings would have the same name, or a name of the pipeline. A node or an input " ++
+    "with \"@\" or \"/\" in its name can be the cause; rename it, or read the input once and store its rows in a table that the others read"
+
+/-- **The names of the readings, and the goals with them.** Where every input is read by one statement, nothing is converted again.
+
+意味: 確かめた変換 `d` に、読み取りの名前と、名前を分けたノードと入力を加えたもの。書き直したパイプラインを、同じ変換で、もう一度変換する。 -/
+def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
+  let names := d.inputs.map (·.table)
+  match readers? names d.trees with
+  | none => stopUnsupported d.target "SQL" readingsUnclear
+  | some rs =>
+    if rs.added.isEmpty then .ok { d with readings := namesOf names d.trees }
+    else
+      match (d.trees.split rs).conv (({ d with inputs := d.goalInputs rs } : Delivered).treeDecls cs) d.target with
+      | .error r => stopReasons d.target r
+      | .ok L =>
+        let d' := { d with readings := namesOf names d.trees, apart := some (d.goalNodes rs L, d.goalInputs rs) }
+        if d'.goal.Fit ∧ ((d'.goal.inputs ++ d'.goal.states).map (·.table)).Nodup then .ok d'
+        else stopFailed "the pipeline with the names of the readings does not pass its own checks"
+
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
   if !p.needed.isEmpty then stopNeed i.responses p.needed
@@ -1583,7 +1625,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs
-          if d.Checked then .ok d else stopFailed "the converted pipeline does not pass its own checks"
+          if d.Checked then separated f.contracts d else stopFailed "the converted pipeline does not pass its own checks"
 
 /-- 意味: 1 段の判定。成功した変換か、それ以外の終わり。 -/
 def run (sha : ByteArray → String) (i : StepInput) : M (Cli.Format × Bool × Delivered) :=

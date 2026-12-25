@@ -7,6 +7,7 @@ import Flowtract.GoogleSql.Tree.ConvViews
 import Flowtract.GoogleSql.Tree.Script.Apart
 import Flowtract.GoogleSql.Analyzer.Pinned
 import Flowtract.Translate.Document
+import Flowtract.Translate.ReadNames
 
 /-!
 # Flowtract.Translate.Delivered — what a translation hands to the verification
@@ -612,6 +613,8 @@ structure ProjectConstants where
   閉包の操作が残すテーブルは、宣言されていても、入力ではない。実行の前の内容について、何も仮定しない。
 * `contracts` — 閉包が呼ぶ相手の契約。プロジェクトにあっても、閉包が呼ばないものは `unusedContracts` に入り、前提にならない。
 * `ordering` — 順序だけの依存。
+* `readings` — 入力ごとの、読み取りの名前。
+* `apart` — 名前を分けた読み取りがあるとき、証明目標に置くノードと入力（`goal`）。無ければ `nodes` と `inputs` をそのまま置く。
 残りは、出所と識別、報告に載せる警告と外部の前提で、証明の対象には入らない。 -/
 structure Delivered where
   framework : String
@@ -631,6 +634,10 @@ structure Delivered where
   /-- The statements that were passed over, as they change neither rows nor columns: the node, and what to confirm. -/
   statementPremises : List (String × String)
   notAnalysed : List (String × String × String)
+  /-- The names of the readings of every input. -/
+  readings : List InputNames := []
+  /-- Where a reading has a name of its own: the nodes and the inputs of the goals. `nodes` and `inputs` are those of the project. -/
+  apart : Option (List CoreNode × List Schema.Table) := none
 
 /-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table`、`view`、`incremental`、`materialized view`、`operation` 以外は
 「その他」（対応する種類として扱われない）。 -/
@@ -652,6 +659,17 @@ theorem kindOfName_kindName {k : Dependency.NodeKind} (h : Adapter.supportedNode
   | other n => simp [Adapter.supportedNodeKind] at h
 
 namespace Delivered
+
+/-- **What the goals are about.** The same translation, where every reading of an input that may change during the run has a name of its own.
+
+意味: 証明目標に置く変換。読み取りの名前を分けていなければ、渡された変換そのもの。 -/
+def goal (d : Delivered) : Delivered := match d.apart with
+  | none => d
+  | some (ns, is) => { d with nodes := ns, inputs := is, apart := none }
+
+theorem goal_same (d : Delivered) : d.goal.target = d.target ∧ d.goal.contracts = d.contracts ∧ d.goal.constants = d.constants ∧ d.goal.bundle = d.bundle ∧
+    d.goal.artifacts = d.artifacts ∧ d.goal.framework = d.framework := by
+  unfold goal; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 意味: 宣言されていて、SQL が読みも呼びもしない依存先。ノードの名前と依存先の名前の組。閉包のノードの順。 -/
 def unread (d : Delivered) : List (String × String) := d.nodes.flatMap fun n => n.unread.map (n.name, ·)
@@ -769,6 +787,23 @@ structure Checked (d : Delivered) : Prop where
   apart : d.trees.apart = true
   reads : d.readsAgree = true
 
+/-- **What a goal needs of the translation it is about**: the parts of `Checked` that do not speak of the dependency graph. -/
+structure Fit (d : Delivered) : Prop where
+  typed : Stages.WellTyped d.data d.stages
+  target : d.target ∈ d.nodes.map (·.name)
+  view : ∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true
+  distinct : (d.contracts.map (·.callee)).Nodup
+  states : d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = d.stages.states.map fun x => (x.1, x.2.cols)
+
+theorem Checked.fit {d : Delivered} (h : d.Checked) : d.Fit := ⟨h.typed, h.target, h.view, h.distinct, h.states⟩
+
+theorem fit_iff {d : Delivered} : d.Fit ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
+    (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) :=
+  ⟨fun h => ⟨h.typed, h.target, h.view, h.distinct, h.states⟩, fun ⟨a, b, c, d, e⟩ => ⟨a, b, c, d, e⟩⟩
+
+instance (d : Delivered) : Decidable d.Fit := decidable_of_iff _ fit_iff.symm
+
 theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
     (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
     d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true :=
@@ -842,11 +877,11 @@ theorem sameData (hc : d.ContractsOk all) : SameData d.data (d.decls all) := ⟨
 **The part `typed` of an established verification**, for the contracts of the project.
 
 **読み取った契約がプロジェクトの定数と一致するなら、変換が確かめた型は、証明の対象でもそのまま成り立つ。** -/
-theorem Checked.wellTyped (h : d.Checked) (hc : d.ContractsOk all) : Stages.WellTyped (d.decls all) d.stages :=
+theorem Fit.wellTyped (h : d.Fit) (hc : d.ContractsOk all) : Stages.WellTyped (d.decls all) d.stages :=
   ⟨h.typed.names, h.typed.inputs, (sameData hc).stages [] _ ▸ h.typed.types, h.typed.columns⟩
 
 /-- The part `distinct` of the declarations being sound. -/
-theorem Checked.contracts_distinct (h : d.Checked) (hc : d.ContractsOk all) : ((d.decls all).contracts.map (·.callee)).Nodup := by
+theorem Fit.contracts_distinct (h : d.Fit) (hc : d.ContractsOk all) : ((d.decls all).contracts.map (·.callee)).Nodup := by
   show ((d.contractsOf all).map (·.callee)).Nodup
   unfold contractsOf
   rw [(describes hc).1, d.goalContracts_callee]; exact h.distinct

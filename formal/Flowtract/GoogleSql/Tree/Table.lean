@@ -355,7 +355,7 @@ def tableNames : List String :=
   (ops.map (·.1.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ freshNames.map (·.1)).eraseDups
 
 /-- 意味: 解析器の答えには現れず、読み取りだけが書く関数の名前。`GROUP BY` のキー、タイムゾーンを決めた後の TIMESTAMP の文字列、`SET @@time_zone` の値に付け加える。 -/
-def readerNames : List String := [groupKeyName, "GoogleSQL:$timestamp_in", "GoogleSQL:$zone_name"]
+def readerNames : List String := addedNames ++ ["GoogleSQL:$timestamp_in", "GoogleSQL:$zone_name"]
 
 /-- 意味: `tableNames` のうち、SQL の文に現れうるもの。読み取りだけが書くもの（`readerNames`）を除く。 -/
 def sqlNames : List String := tableNames.filter (· ∉ readerNames)

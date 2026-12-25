@@ -1749,7 +1749,7 @@ def Scope.holdZone (s : Scope) (q : Stmt) : V (List Command × Scope) :=
       let q := namedQuery [zoneVariable] [text] q
       let last := (q.output.map (·.2.id)).foldl max 0 + 1
       let o : Col := ⟨last, "$query", variableKey zoneVariable, text⟩
-      let named : Stmt := ⟨[(o.name, o)], .project ⟨[o], false, []⟩ (q.output.map fun x => (o, .call (Build.fn "GoogleSQL:$zone_name") text [.col x.2 false])) q.scan⟩
+      let named : Stmt := { output := [(o.name, o)], scan := .project ⟨[o], false, []⟩ (q.output.map fun x => (o, .call (Build.fn "GoogleSQL:$zone_name") text [.col x.2 false])) q.scan }
       .ok ([.set [v.table] named], Scope.inZone { s with vars := v :: s.vars.filter (·.name != zoneVariable) } .held)
   | _ => refuse (.inconsistent "local_service.AnalyzeResponse" "not one value for @@time_zone")
 
@@ -1865,6 +1865,8 @@ theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : Z
       s.environment it.sql (s.placed it.sql m) = [] := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
   split at h
   · cases h
   · split at h
