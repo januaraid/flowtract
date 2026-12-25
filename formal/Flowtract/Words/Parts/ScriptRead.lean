@@ -199,7 +199,6 @@ reading_phrase srdOptionReasons (b : Bool) (os : List Tree.RawOption) : "新し�
 reading_phrase srdColumnLimit (c : Tree.RawColumn) : "{c}の NOT NULL と長さの指定から決まる、列に書ける値の制限（受け付けなければ断る理由）" := Tree.columnLimit c
 reading_phrase srdCreateOf (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、{c}から作るモデルの文の並びと、次の文から見える範囲（受け付けなければ断る理由）"
   note "制限のある列を持つ CREATE TABLE AS は、空のテーブルを作る文と、行を加える文の 2 つになる。COPY と CLONE は、元のテーブルのすべての列を読む問い合わせから作る。" := s.createOf c
-reading_phrase srdPseudoName (n : String) : "{n}が、BigQuery が疑似列のために予約している名前かどうか" := Tree.isPseudoName n
 reading_phrase srdInherited (s : Tree.Scope) (w n o : String) (cs : List (String × Tree.Ty)) :
     "{s}のもとで、{w}が列{cs}のテーブル{o}から作るテーブル{n}について分かっていることと、次の文から見える範囲（受け付けなければ断る理由）"
   note "元のテーブルがスクリプトの外にあるときは、NOT NULL、長さ、既定の値が無いことを、外部で確認する事項に加える。" := s.inherited w n o cs

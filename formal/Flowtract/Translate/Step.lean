@@ -39,6 +39,7 @@ checks it.
    A wildcard table that a table of the closure belongs to is 4 (`checkWildcards`).
 5. **The kinds of the nodes** (`checkKinds`): a logical view with an update or a column that is NOT NULL is 4. Other SQL beside the
    query of a view is judged in step 7 (`viewStep`): it is 4 unless it changes neither rows nor columns.
+   Metadata of BigQuery (`INFORMATION_SCHEMA`, `__TABLES__`) that more than one statement of a run reads is 4 (`checkMetadata`).
 6. **The tables each query mentions** (`roundA`): the declared dependencies and the tables the SQL mentions
    must agree (`Dependency.checkClosure`), otherwise 3. A dependency on a Dataform assertion orders the runs only
    and takes no part. A name of one part in the query of a node of several statements is a temporary table that an earlier
@@ -149,6 +150,7 @@ def fixed (sha : ByteArray → String) (i : StepInput) : M Fixed := do
   checkWildcards sources tr.closure
   let nodes ← closureNodes content tr.closure
   checkKinds nodes
+  checkMetadata tr.name sources nodes
   let sqls ← nodeSqls nodes
   pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
 
@@ -171,7 +173,7 @@ def nameFault? : List String → Option String
   | n :: ns =>
     if n = "" ∨ n.startsWith "$" then some "an output column has no name of its own"
     else if !isIdent n then some ("the output column name " ++ n ++ " is not an ASCII letter or _ followed by ASCII letters, digits or _ (a limit of Flowtract: the flexible column names of BigQuery, with other characters, are not supported)")
-    else if Schema.reservedPrefixes.any ((fold n).startsWith ·) then
+    else if Schema.reservedName n then
       some ("the output column name " ++ n ++ " begins like a name BigQuery reserves")
     else if ns.any (fold · = fold n) then some ("two output columns are named " ++ n ++ " (letter case ignored)")
     else nameFault? ns

@@ -267,6 +267,20 @@ def relationOk (leaf : String) (e : Json) : Bool :=
       partOk p.1 && partOk p.2.1 && partOk p.2.2
   | none => false
 
+/-- A source that names a metadata view. dbt has three fields for a name of four parts, so one of them holds a dot
+(`schema: raw.INFORMATION_SCHEMA`), and the project can switch the quotes of each part off.
+
+意味: ソースの要素が、BigQuery のメタデータのビュー（`Schema.metadataNameOk`）を指し、`relation_name` が、逆引用符を除けば、3 つの部分をつないだ
+名前と同じであること。部分の中の `.` は、このときだけ受け付ける。つないだ名前が、ほかのテーブルの名前と同じになることは無いからである。
+
+例: `schema` が `raw.INFORMATION_SCHEMA`、`identifier` が `TABLES` のソース。 -/
+def metadataSourceOk (e : Json) : Bool :=
+  match relationParts "identifier" e, e.getStr? "relation_name" with
+  | some p, some r =>
+    let name := qualified p.1 p.2.1 p.2.2
+    Flowtract.Schema.metadataNameOk name && r.toList.filter (· != '`') == name.toList
+  | _, _ => false
+
 /-- The name of an entry: its relation if it has one, else its `unique_id`.
 
 意味: 要素の名前。関係を持つ（`relation_name` が文字列で、3 つの部分が決まる）なら
@@ -1533,7 +1547,7 @@ def hookShadowsOf (m : Json) : List String :=
 /-- 意味: ソース一つについての、対応範囲の外にある理由。`names`（ノードの名前の一覧）に同じ名前があることも、理由になる。 -/
 def problemsOfSource (names : List String) (e : Json) : List (String × String) :=
   (classify sourceFields "" e ++
-    (if relationOk "identifier" e then [] else
+    (if relationOk "identifier" e || metadataSourceOk e then [] else
       [("relation_name is not `database`.`schema`.`identifier`",
         ((e.get? "relation_name").getD .null).render)]) ++
     (if names.contains (nameOf "identifier" e) then

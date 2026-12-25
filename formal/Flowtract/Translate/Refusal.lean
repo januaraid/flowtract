@@ -489,7 +489,8 @@ theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k (
   unfold fixed
   refine refuses_bind ?_ fun inv => refuses_bind ?_ fun _ => refuses_bind ?_ fun x =>
     refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ =>
-    refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_ok _
+    refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ => refuses_bind ?_ fun _ =>
+    refuses_bind ?_ fun _ => refuses_ok _
   · unfold invocation
     split
     · intro _ h; cases h; show 2 ≤ 2; decide
@@ -503,6 +504,7 @@ theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k (
   · unfold checkWildcards; refuses
   · exact refuses_mapM (fun _ => by refuses) _
   · unfold checkKinds; refuses
+  · unfold checkMetadata; refuses
   · exact refuses_mapM (fun _ => by refuses) _
 
 theorem refuses_prepared (sha : ByteArray → String) (ds : Descriptors) (rs : List Response)

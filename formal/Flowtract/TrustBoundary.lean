@@ -765,7 +765,10 @@ formal model. What it rests on and does not establish:
   expression of the reader may be evaluated on a row the view drops, and two references to a view are two evaluations. That
   BigQuery evaluates a reader so is assumed; a finite number of cases was observed. A view target over
   tables of the closure is evaluated once, after the run built them (`Translate.settled`); that it is read so, with the external
-  inputs it reads itself unchanged, is an outside premise (`Translate.viewReadingPremise`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
+  inputs it reads itself unchanged, is an outside premise (`Translate.viewReadingPremise`). An external input has one content for the
+  whole run; that every statement finds the same rows in it is an outside premise (`Translate.inputsUnchangedText`). Metadata of BigQuery
+  (`Schema.metadataName`) changes with the run: it is accepted only where one statement reads it (`Translate.checkMetadata`,
+  `Translate.step_metadata_once`), and its rows are free. What is assumed for that is `Translate.metadataStatement`. Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes. **Materialized views** are a third way of execution and are refused by the reading
   (kind `materialized view`).
 * **External calls.** The answers of external functions are part of the run (`GoogleSql.Core.RunWorld`). Trusted: that the real

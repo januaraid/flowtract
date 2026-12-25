@@ -216,8 +216,10 @@ theorem mem_withinUnderContract (ts : List TargetReport) (t : TargetReport) :
 def plainName (s : String) : Bool :=
   !s.isEmpty && s.toList.all fun c => c.isAlphanum || c == '_' || c == '-'
 
-/-- 意味: テーブルの完全な名前を、データセットとテーブルの名前に分ける。使ってよい文字だけの 3 つの部分でなければ「なし」。 -/
+/-- 意味: テーブルの完全な名前を、データセットとテーブルの名前に分ける。使ってよい文字だけの 3 つの部分でなければ「なし」。
+`INFORMATION_SCHEMA.COLUMNS` は、BigQuery の情報のビュー自身の列を答えないので、その名前（`Schema.metadataName`）も「なし」。 -/
 def datasetOf (table : String) : Option (String × String) :=
+  if Schema.metadataName table then none else
   match table.splitOn "." with
   | [p, d, t] => if plainName p && plainName d && plainName t then some (p ++ "." ++ d, t) else none
   | _ => none

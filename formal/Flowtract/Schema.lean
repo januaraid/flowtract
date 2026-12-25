@@ -225,10 +225,24 @@ def Table.covers (t : Table) (name : String) : Bool := t.wildcard && (nameKey t.
 
 example : Table.covers ⟨"p.raw.events_*", []⟩ "p.raw.events_20240101" = true ∧ Table.covers ⟨"p.raw.events_*", []⟩ "p.raw.orders" = false := by decide +kernel
 
-/-- 意味: テーブルやジョブについての情報を BigQuery が答える名前（`INFORMATION_SCHEMA` のビュー、`__TABLES__`）であること。その行は、パイプラインが
-テーブルを書くと変わる。 -/
-def Table.metadata (t : Table) : Bool :=
-  (t.table.toLower.splitOn ".").any fun p => p == "information_schema" || p == "__tables__" || p == "__tables_summary__"
+/-- 意味: テーブルやジョブについての情報を BigQuery が答える名前（`INFORMATION_SCHEMA` のビュー、`__TABLES__`、`__TABLES_SUMMARY__`）であること。`.` で
+区切った部分のどれかが `INFORMATION_SCHEMA` であるか、`__TABLES` で始まる。英字の大文字と小文字は区別しない。その行は、パイプラインがテーブルを書くと変わる。
+
+例: `p.raw.INFORMATION_SCHEMA.TABLES`、`p.raw.__TABLES__`。 -/
+def metadataName (name : String) : Bool :=
+  (name.splitOn ".").any fun p => nameKey p == "information_schema".toList || "__tables".toList.isPrefixOf (nameKey p)
+
+/-- 意味: 情報を答える名前のうち、入力として宣言できる形であること。3 つの部分から成るか、4 つの部分から成って 3 つ目が `INFORMATION_SCHEMA` である。
+
+例: `p.raw.INFORMATION_SCHEMA.TABLES`、`p.region-us.INFORMATION_SCHEMA.JOBS`、`p.raw.__TABLES__`。`INFORMATION_SCHEMA.TABLES` は、どのプロジェクトの
+ものかが決まらないので、当たらない。 -/
+def metadataNameOk (name : String) : Bool :=
+  let ps := name.splitOn "."
+  metadataName name && ps.all (· ≠ "") && !name.toList.contains '`' &&
+    (ps.length == 3 || ps.length == 4 && nameKey (ps.getD 2 "") == "information_schema".toList)
+
+#guard ["p.raw.INFORMATION_SCHEMA.TABLES", "p.region-us.information_schema.JOBS", "p.INFORMATION_SCHEMA.SCHEMATA", "p.raw.__TABLES__"].all metadataNameOk
+#guard metadataName "INFORMATION_SCHEMA.TABLES" && !metadataNameOk "INFORMATION_SCHEMA.TABLES" && !metadataName "p.raw.tables"
 
 /-! ## Well-formedness of a declaration -/
 

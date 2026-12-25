@@ -1,4 +1,5 @@
 import Flowtract.Translate.Delivered
+import Flowtract.Translate.Declare
 import Flowtract.Schema.Json
 
 /-!
@@ -430,33 +431,25 @@ def sourcesOf (declared : List Schema.Table) (names : List String) : M (List Sch
       stopInput ("the external input table " ++ s ++
         " has no declared schema in the Lean project (the constant the project names with [catalog] schemas)")
 
-/-- 意味: 閉包のノードが書くテーブルが、閉包の読むワイルドカードテーブルの名前に合えば断る。閉包が、テーブルについての情報（`INFORMATION_SCHEMA`、
-`__TABLES__`）を読むときも断る。それらの行は、実行の途中で変わる。外部入力テーブルの行は、実行を通して同じであるとするので、モデルに表せない。 -/
+/-- 意味: 閉包のノードが書くテーブルが、閉包の読むワイルドカードテーブルの名前に合えば断る。閉包の中で作るテーブルを、外部の入力として扱うことに
+なるからである。その行は、実行の途中でも変わる。 -/
 def checkWildcards (sources : List Schema.Table) (closure : List String) : M Unit :=
-  match closure.find? fun n => sources.any fun t => t.metadata || t.covers n with
+  match closure.find? fun n => sources.any (·.covers n) with
   | some n =>
-    stopUnsupported n
-      (if sources.any (·.metadata) then "metadata of a dataset as an input" else "wildcard table with a table of the pipeline")
-      (if sources.any (·.metadata) then
-        "the pipeline reads INFORMATION_SCHEMA or __TABLES__, whose rows change while the pipeline writes its tables; this is not supported"
-      else
-        "the name of this table matches a wildcard table the pipeline reads, so the rows of that wildcard table change while the pipeline runs; this is not supported")
+    stopUnsupported n "wildcard table with a table of the pipeline"
+      "the name of this table matches a wildcard table the pipeline reads, so the rows of that wildcard table change while the pipeline runs; this is not supported"
   | none => .ok ()
 
-theorem checkWildcards_none {sources : List Schema.Table} {closure : List String} (h : checkWildcards sources closure = .ok ()) :
-    ∀ t ∈ sources, ∀ n ∈ closure, t.metadata = false ∧ t.covers n = false := by
+theorem checkWildcards_ok {sources : List Schema.Table} {closure : List String} (h : checkWildcards sources closure = .ok ()) :
+    ∀ t ∈ sources, ∀ n ∈ closure, t.covers n = false := by
   intro t ht n hn
   unfold checkWildcards at h
   split at h
   · cases h
   · rename_i hx
     have := List.find?_eq_none.1 hx n hn
-    simp only [List.any_eq_true, Bool.or_eq_true, not_exists, not_and, not_or, Bool.not_eq_true] at this
+    simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at this
     exact this t ht
-
-theorem checkWildcards_ok {sources : List Schema.Table} {closure : List String} (h : checkWildcards sources closure = .ok ()) :
-    ∀ t ∈ sources, ∀ n ∈ closure, t.covers n = false :=
-  fun t ht n hn => (checkWildcards_none h t ht n hn).2
 
 /-- The nodes of the closure as the reading has them, in the order of the closure. -/
 def closureNodes (content : Content) (closure : List String) : M (List RawNode) :=
@@ -486,6 +479,135 @@ def checkKinds (nodes : List RawNode) : M Unit :=
     stopUnsupported n.name "declaration on a view"
       "the artifact declares an update, or a column that is NOT NULL, for a logical view, which holds no rows of its own; this is not supported"
   | none => .ok ()
+
+/-! ### Metadata as an input
+
+The model has one content per external input for the whole run. That is right for an input nobody writes during the run (a stated premise,
+`inputsUnchangedText`). It is not right for the metadata of BigQuery (`Schema.metadataName`), whose rows change with every table the run
+makes. Of such an input nothing is known and nothing is assumed: its rows are free. If exactly one statement of the run reads it, there is
+one moment of reading and one content, and the model is exact. With two statements it would say that both see the same rows, so that is
+refused. -/
+
+/-- The nodes whose statements read one of the names `held`, a logical view being read by its readers.
+
+意味: 依存の順に並べたノード `ns` のうち、その文が `held` のどれかを読みうるもの。論理ビューは、読む文の中で評価されるので、それ自身ではなく、ビューを読むノードを
+挙げる。対象の論理ビューは、それ自身を挙げる。読みうるかどうかは、宣言された依存で決める（SQL が挙げるテーブルは、すべてそこにある）。 -/
+def readersOf (target : String) : (held : List String) → (ns : List RawNode) → List RawNode
+  | _, [] => []
+  | held, n :: ns =>
+    if n.declaredDeps.any held.contains then
+      if n.kind = .view then (if n.name = target then [n] else []) ++ readersOf target (n.name :: held) ns
+      else n :: readersOf target held ns
+    else readersOf target held ns
+
+/-- Without one of these words a statement reads no table but the one it changes: a table to read stands after FROM (a join after it, a table
+argument inside it), or after USING in a MERGE, or is copied by CLONE, COPY or LIKE; a graph query names its graph after GRAPH; and EXECUTE
+IMMEDIATE and CALL run a text or a procedure that is not seen here. Keywords have no other spelling. The word TABLE is looked at by its place
+(`readsNoTable`). A routine that is called can read a table too; it needs a contract, and the contract alone says what is known of it. That
+GoogleSQL has no other way to read a table is trusted (`metadataStatement`).
+
+意味: SQL が、変える相手のほかにテーブルを読むなら、必ず含む語（`TABLE` のほか）。`EXECUTE` と `CALL` は、ここからは見えない SQL を実行するので、
+これに入れる。 -/
+def tableWords : List String := ["from", "using", "clone", "copy", "like", "graph", "execute", "call"]
+
+/-- 意味: 語 `TABLE` の直前にあれば、その `TABLE` が、読むテーブルではなく、文が作るか変えるものを指すと分かる語。 -/
+def beforeTable : List String := ["on", "alter", "create"]
+
+/-- A number may stand directly before a keyword (`select 1from t`), so a word that begins with a digit is looked at from its end.
+
+意味: 語 `v` が、語 `w` であるか、数の直後に書いた `w` でありうること。 -/
+def isWord (v : List Char) (w : String) : Bool := v == w.toList || v.head?.any Char.isDigit && w.toList.isSuffixOf v
+
+/-- The words of comments and of quoted texts are counted as words. For the word TABLE this would not be on the safe side (`/* on */ table t`,
+`concat('on', (table t))`), so nothing but white space may stand between it and the word before it, and the SQL may then have no comment.
+
+意味: SQL の文字列に、テーブルを読む文が無いと、語だけから分かること。`tableWords` の語が無い。語 `TABLE` があるなら、注釈の印（`--`、`#`、`/*`）が無く、どの
+`TABLE` の前にも、空白だけをはさんで `beforeTable` の語がある。注釈や文字列の中の語も数える。読まない SQL を「分からない」とすることはある。
+
+例: `GRANT`、説明の `ALTER`、問い合わせの無い一時関数は当たる。`REVOKE … FROM …` は、語 `FROM` があるので当たらない。 -/
+def readsNoTable (sql : String) : Bool :=
+  let ws := words sql
+  let spaced := ((fold sql).toList.splitOnP Char.isWhitespace).filter (· ≠ [])
+  let tables := (ws.filter (isWord · "table")).length
+  let placed := ((spaced.zip spaced.tail).filter fun x => x.2 == "table".toList && beforeTable.any (x.1 == ·.toList)).length
+  (ws.all fun v => !tableWords.any (isWord v)) &&
+    (tables == 0 || tables == placed && ["--", "#", "/*"].all fun m => (sql.splitOn m).length == 1)
+
+#guard readsNoTable "grant `roles/bigquery.dataViewer` on table `p`.d.t to \"user:a@example.com\"" && readsNoTable "create temp function f(x int64) as (x + 1);"
+#guard !readsNoTable "assert exists (select 1 From/**/`p.d.t`)" && !readsNoTable "assert (select 1from t)" && !readsNoTable "execute immediate 'sel' || 'ect 1'"
+#guard !readsNoTable "set x = exists (table t)" && !readsNoTable "set x = exists (/* on */ table t)" && !readsNoTable "assert f('on', (table t))"
+#guard !readsNoTable "set x = exists (-- based on\n table t)" && !readsNoTable "graph g match (n) return n"
+
+/-- 意味: ノードが、ほかのテーブルを読む文を、1 回の実行で 1 つだけ送ること。論理ビューか、更新でないテーブルであって、次のどちらかであるもの。クエリの結果を書くことの
+ほかに何もしない。または、本体の文が 1 つで、クエリに `;` が無く（あれば、2 つ以上の文に分かれうる）、前後に送る SQL にテーブルを読む文が無い。 -/
+def readsOnce (n : RawNode) : Bool :=
+  decide (n.kind = .view) ||
+    decide (n.kind = .table) && (queryOnly n ||
+      n.incremental.isNone && n.runs.sqls.all (readsNoTable ·.2) && !(n.compiledSql.getD "").toList.contains ';' &&
+        decide ((n.runs.create.flatten.filter (· == .main)).length ≤ 1))
+
+/-- 意味: 入力テーブル `t` を読む文が、対象 `target` を作るノード `nodes` の 1 回の実行に、多くとも 1 つであること。 -/
+def oneReading (target : String) (nodes : List RawNode) (t : Schema.Table) : Bool :=
+  decide ((readersOf target [t.table] nodes).length ≤ 1) && (readersOf target [t.table] nodes).all readsOnce
+
+/-- 意味: BigQuery がテーブルやジョブについて答える情報（`Schema.metadataName`）を、2 つ以上の文が読むなら断る。その行は、パイプラインの実行によって変わる。モデルは、
+入力の内容を実行につき 1 つしか持たないので、2 つの文が同じ行を見ると言ってしまうからである。 -/
+def checkMetadata (target : String) (sources : List Schema.Table) (nodes : List RawNode) : M Unit :=
+  match sources.find? fun t => Schema.metadataName t.table && !oneReading target nodes t with
+  | some t =>
+    stopUnsupported (((readersOf target [t.table] nodes).head?.map (·.name)).getD target) "metadata read by more than one statement"
+      ("the rows of " ++ t.table ++ " change while the pipeline writes its tables. It is supported where one statement of the run reads it: one table that is replaced as a whole, or the target if it is a logical view. SQL sent before or after the query of that table must read no table (it contains none of the words FROM, USING, CLONE, COPY, LIKE, GRAPH, EXECUTE, CALL, and TABLE only directly after ON, ALTER or CREATE and then no comment), and with such SQL the query itself must contain no semicolon. The nodes that read it here: " ++
+        ", ".intercalate ((readersOf target [t.table] nodes).map (·.name)) ++ ". Store what is needed of it once in a table, and read that table")
+  | none => .ok ()
+
+theorem checkMetadata_ok {target : String} {sources : List Schema.Table} {nodes : List RawNode} (h : checkMetadata target sources nodes = .ok ()) :
+    ∀ t ∈ sources, Schema.metadataName t.table = true → oneReading target nodes t = true := by
+  intro t ht hv
+  unfold checkMetadata at h
+  split at h
+  · cases h
+  · rename_i hx
+    have := List.find?_eq_none.1 hx t ht
+    simpa [hv] using this
+
+/-- A node that is no view and depends on one of the names is listed. -/
+theorem readersOf_mem {target : String} {n : RawNode} (hk : n.kind ≠ .view) : ∀ {ns : List RawNode} {held : List String},
+    n ∈ ns → n.declaredDeps.any held.contains = true → n ∈ readersOf target held ns
+  | [], _, hn, _ => by cases hn
+  | m :: ns, held, hn, hd => by
+    rcases List.mem_cons.1 hn with rfl | hn
+    · rw [readersOf, ite_eq_left hd, ite_eq_right hk]
+      exact List.mem_cons_self
+    · have grow : n.declaredDeps.any (m.name :: held).contains = true := by
+        obtain ⟨d, h1, h2⟩ := List.any_eq_true.1 hd
+        refine List.any_eq_true.2 ⟨d, h1, ?_⟩
+        rw [List.contains_cons, h2, Bool.or_true]
+      rw [readersOf]
+      split
+      · split
+        · exact List.mem_append_right _ (readersOf_mem hk hn grow)
+        · exact List.mem_cons_of_mem _ (readersOf_mem hk hn hd)
+      · exact readersOf_mem hk hn hd
+
+/-- Of the tables that depend on the input directly there is at most one, and it sends one statement that reads. That a reader through a logical
+view is counted as well is the definition of `readersOf`.
+
+意味: 入力テーブル `t` に直接に依存するテーブルのノードは、多くとも 1 つで、そのノードは、読む文を 1 つだけ送る。 -/
+theorem oneReading_unique {target : String} {nodes : List RawNode} {t : Schema.Table} (h : oneReading target nodes t = true)
+    {n m : RawNode} (hn : n ∈ nodes) (hm : m ∈ nodes) (kn : n.kind ≠ .view) (km : m.kind ≠ .view)
+    (dn : t.table ∈ n.declaredDeps) (dm : t.table ∈ m.declaredDeps) : n = m ∧ readsOnce n = true := by
+  simp only [oneReading, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨hl, ha⟩ := h
+  have hit {x : RawNode} (d : t.table ∈ x.declaredDeps) : x.declaredDeps.any [t.table].contains = true :=
+    List.any_eq_true.2 ⟨_, d, by simp⟩
+  have h1 := readersOf_mem (target := target) kn hn (hit dn)
+  have h2 := readersOf_mem (target := target) km hm (hit dm)
+  refine ⟨?_, List.all_eq_true.1 ha n h1⟩
+  generalize readersOf target [t.table] nodes = rs at hl h1 h2
+  match rs, hl, h1, h2 with
+  | [], _, h1, _ => cases h1
+  | [x], _, h1, h2 => rw [List.mem_singleton.1 h1, List.mem_singleton.1 h2]
+  | _ :: _ :: _, hl, _, _ => exact absurd hl (by simp only [List.length_cons]; omega)
 
 /-- The nodes with the compiled SQL the artifact has for them. -/
 def nodeSqls (nodes : List RawNode) : M (List (RawNode × String)) :=

@@ -669,10 +669,12 @@ def policyProblems (t : Json) : List (String × String) :=
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
 def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ filterProblems t ++ labelProblems t ++ policyProblems t
 
-/-- 意味: 名前の部分に、そのままつなげない文字列を持つアクションについての報告。 -/
+/-- 意味: 名前の部分に、そのままつなげない文字列を持つアクションについての報告。依存先が BigQuery のメタデータのビュー（`Schema.metadataNameOk`）なら、部分の中の
+`.` を受け付ける。例: `schema` が `raw.INFORMATION_SCHEMA` の宣言。 -/
 def namePartProblems (a : Json) : List (String × String) :=
   let own := (a.get? "target").map badParts |>.getD []
-  let deps := (((a.get? "dependencyTargets").bind Json.items?).getD []).flatMap badParts
+  let deps := (((a.get? "dependencyTargets").bind Json.items?).getD []).flatMap fun t =>
+    if (targetName t).any Flowtract.Schema.metadataNameOk then [] else badParts t
   (own ++ deps).map fun p => ("name part that cannot be joined with dots", Json.quote p)
 
 /-- The node read from one entry of `tables`.

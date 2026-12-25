@@ -171,6 +171,12 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
 - **ワイルドカードテーブル**（``FROM `my-project.raw.events_*` ``）は、1 つのテーブルとして宣言する。最も新しいテーブルのメタデータの `tableId` を `events_*` に書き換えて渡すと、
   疑似列 `_TABLE_SUFFIX` を加え、REQUIRED の列を NULLABLE にした宣言になる（古いテーブルに無い列は、その行では NULL になる）。依存閉包のノードが書くテーブルの名前がワイルドカードに合うときは、
   実行の途中で行が変わるので断る（4）。
+- **テーブルやジョブについての情報**（`my-project.raw.INFORMATION_SCHEMA.TABLES`、`my-project.raw.__TABLES__` など）は、パイプラインがテーブルを書くと行が変わるので、
+  1 回の実行で 1 つの文だけが読むときに使える（全体を置き換えるテーブル 1 つか、対象の論理ビュー）。そのテーブルの前後に送る SQL は、テーブルを読まないものに限る
+  （`GRANT` や説明の `ALTER` はよい。語 `FROM`・`USING`・`CLONE`・`COPY`・`LIKE`・`GRAPH`・`EXECUTE`・`CALL` のどれかがあれば断る。語 `TABLE` は、`ON`・`ALTER`・`CREATE` のすぐ後にだけ書け、そのとき注釈は書けない）。2 つ以上の文が読むときは断る（4）。必要な行を 1 つのテーブルに書いてから、それを読む形にする。
+  中身については何も仮定しない。いま作ったテーブルが一覧にあることなども、仮定しない。
+  成果物のソースとしても宣言し（dbt では `schema: raw.INFORMATION_SCHEMA`、`identifier: TABLES`。Dataform の宣言も、名前をつないだ形が同じなら読む）、列は、BigQuery の文書を見て Lean に書く（`import-bq-schema` と、`assess` が示す問い合わせは使えない）。
+  プロジェクトを省いた `INFORMATION_SCHEMA.TABLES` は断る。
 - 規則の無い項目を持つメタデータは断る。知らない型の名前は「知らない型」として宣言に残し、近い型に読み替えない
   （その列を持つテーブルを読む SQL は、いまは断られる。5 章）。
 - 終了コード: 0 ソースを書いた、3 メタデータを断った（理由は標準エラー出力）、2 引数の誤り。

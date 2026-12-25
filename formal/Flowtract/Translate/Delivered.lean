@@ -206,7 +206,7 @@ def existingColumnsText : String :=
 
 意味: 外部の入力テーブルの行が、1 回の実行の間に変わらないという、外部で確認する前提の文。モデルは、どの入力テーブルにも、実行の全体で 1 つの内容だけを持つ。 -/
 def inputsUnchangedText : String :=
-  "Each external input table listed here holds the same rows from the first statement of a run that reads it to the last. The model has one content of every input for the whole run, while the framework sends the statements one after another. If an input changes in between, two tables of the pipeline can be made from different rows. The model has no such run, and no result of this report speaks about one."
+  "Each external input table listed here holds the same rows from the first statement of a run that reads it to the last. A view over tables of the pipeline, or a source whose rows differ from one read to the next, does not satisfy this where two statements read it. Of an input that only one statement of a run reads, a logical view of the pipeline being read by every statement that uses it (this is so of every INFORMATION_SCHEMA view and of __TABLES__), it is asked only of the reads inside that statement. The model has one content of every input for the whole run, while the framework sends the statements one after another. If an input changes in between, two tables of the pipeline can be made from different rows. The model has no such run, and no result of this report speaks about one."
 
 /-- What an assumption about a table that keeps its content is about.
 
@@ -228,7 +228,7 @@ def settledViewScope : String :=
 
 /-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
 def viewReadingPremise : String :=
-  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
+  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run; of an INFORMATION_SCHEMA view or __TABLES__, which only the view reads, it is asked only that all reads inside one evaluation of the view find the same rows. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
 
 /-- The premise stated for the table of a node that keeps its content between the runs.
 

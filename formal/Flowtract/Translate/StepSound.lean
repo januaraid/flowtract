@@ -40,6 +40,9 @@ structure FixedFacts (sha : ByteArray → String) (i : StepInput) (f : Fixed) : 
   nodes : ∀ x ∈ f.static.sqls, x.1 ∈ f.static.content.nodes ∧ x.1.compiledSql = some x.2 ∧ (x.1.kind = .view → plainView x.1 = true)
   /-- No table of the closure is one of the tables a wildcard table of the closure stands for. -/
   apart : ∀ t ∈ f.static.sources, ∀ n ∈ f.static.tr.closure, t.covers n = false
+  /-- Metadata of BigQuery is read by one statement of the run. -/
+  metadata : ∀ t ∈ f.static.sources, Schema.metadataName t.table = true →
+    oneReading f.static.tr.name (f.static.sqls.map (·.1)) t = true
 
 theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f := by
   unfold fixed at h
@@ -53,6 +56,7 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
   obtain ⟨⟨⟩, hwild, h⟩ := bind_ok h
   obtain ⟨nodes, hnodes, h⟩ := bind_ok h
   obtain ⟨⟨⟩, hkinds, h⟩ := bind_ok h
+  obtain ⟨⟨⟩, hmeta, h⟩ := bind_ok h
   obtain ⟨sqls, hsqls, h⟩ := bind_ok h
   cases h
   obtain ⟨h1, h2, h3⟩ := targetReading_ok hread
@@ -60,7 +64,9 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
     have := mapM_map_eq _ (fun n : RawNode => n) (fun x : RawNode × String => x.1)
       (fun x y hxy => by split at hxy <;> cases hxy; rfl) nodes sqls hsqls
     simpa using this
-  refine ⟨h1, h2, h3, hcs, fun n hn => ?_, ?_, ?_, ?_, checkWildcards_ok hwild⟩
+  have hone : ∀ t ∈ sources, Schema.metadataName t.table = true → oneReading tr.name (sqls.map (·.1)) t = true := by
+    rw [hfst]; exact checkMetadata_ok hmeta
+  refine ⟨h1, h2, h3, hcs, fun n hn => ?_, ?_, ?_, ?_, checkWildcards_ok hwild, hone⟩
   · obtain ⟨h1, h2⟩ := List.mem_filter.1 hn
     simp only [Bool.and_eq_true] at h2
     exact ⟨h1, h2.1⟩
@@ -1403,6 +1409,42 @@ theorem step_closure : i.reading.outcome = .delivered ∧ ∃ rep, i.reading.rep
     rw [hxn] at a2
     have : raw = x.1 := Option.some.inj (a1.symm.trans a2)
     rw [this]; exact hinc
+
+/-- 題名: 渡された変換では、テーブルやジョブについての BigQuery の情報に直接に依存するテーブルのノードは、多くとも 1 つで、そのノードは、読む文を 1 つだけ送る
+
+したがって、モデルが入力の内容を実行につき 1 つしか持たないことは、その文が読んだときの内容として正しい。`INFORMATION_SCHEMA` のビューや `__TABLES__` の行は、
+パイプラインがテーブルを書くと変わるので、2 つの文が読めば、違う行を見ることがある。「1 つだけ送る」は、`readsOnce` の定義の意味で言う。
+
+述べていないこと: 論理ビューを通して読むノードについて。それも数に入れて断ること（`readersOf`）は、定義であり、この命題の外にある。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `t` — 外部の入力テーブル。例: `p.raw.INFORMATION_SCHEMA.TABLES`
+* `n`、`m` — 依存閉包にある、論理ビューでないノードで、`t` に依存するもの -/
+theorem step_metadata_once : ∃ rep, i.reading.report = some rep ∧
+    ∀ t ∈ d.inputs, Schema.metadataName t.table = true →
+      ∀ n ∈ rep.reading.extraction.content.nodes, ∀ m ∈ rep.reading.extraction.content.nodes,
+        n.name ∈ d.nodes.map (·.name) → m.name ∈ d.nodes.map (·.name) → n.kind ≠ .view → m.kind ≠ .view →
+          t.table ∈ n.declaredDeps → t.table ∈ m.declaredDeps → n = m ∧ readsOnce n = true := by
+  obtain ⟨f, ds, me, hf, -, -, -, -, h2, h3, -⟩ := run_facts (step_done h)
+  obtain ⟨-, -, -, -, -, -, -, -, hcons, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
+  have listed : ∀ raw ∈ f.static.report.reading.extraction.content.nodes, raw.name ∈ d.nodes.map (·.name) → raw ∈ f.static.sqls.map (·.1) := by
+    intro raw hraw hC
+    rw [h3, ← hf.names] at hC
+    obtain ⟨x, hx, hxn⟩ := List.mem_map.1 hC
+    obtain ⟨hmem, -⟩ := hf.nodes x hx
+    have a1 := Adapter.find_by_name _ hcons.unique raw hraw
+    have a2 := Adapter.find_by_name _ hcons.unique x.1 hmem
+    rw [hxn] at a2
+    have e : raw = x.1 := Option.some.inj (a1.symm.trans a2)
+    rw [e]; exact List.mem_map.2 ⟨x, hx, rfl⟩
+  refine ⟨_, hf.report, fun t ht hm n hn m hm' cn cm kn km dn dm => ?_⟩
+  rw [h2] at ht
+  exact oneReading_unique (hf.metadata t ht hm) (listed n hn cn) (listed m hm' cm) kn km dn dm
 
 /-- 題名: 渡された変換のノードは、成果物の宣言された依存をたどって対象から届くノードとちょうど一致し、循環は無い
 

@@ -999,10 +999,6 @@ def alterReasons (os : List RawOption) : List ReadRefusal :=
     else if !v.isConstant then some (.value "ResolvedOptionProto" "value" ("an expression for " ++ n) "a constant")
     else none
 
-/-- 意味: BigQuery が疑似列のために予約している名前。普通の列は、この名前を持てない。 -/
-def isPseudoName (n : String) : Bool :=
-  ["_partition", "_table_", "_file_", "_row_timestamp", "__root__", "_colidentifier"].any ((n.map Char.toLower).startsWith ·)
-
 /-- 意味: LIKE の元のテーブルの名前。LIKE が無ければ「なし」。 -/
 def likeName : Option RawLike → V (Option String)
   | none => .ok none
@@ -1032,7 +1028,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   let ((_, path, scope, mode), options, written, _, like, _) := c.1
   let source? ← likeName like
   -- the definitions of LIKE have the pseudo columns of the source as well
-  let defs := if source?.isSome then written.filter fun d => !isPseudoName d.1 else written
+  let defs := if source?.isSome then written.filter fun d => !Schema.reservedName d.1 else written
   let name := pathName path
   let temp ← match scope with
     | "CREATE_TEMP" => .ok true
@@ -1067,7 +1063,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
       | .table h n _ is =>
         if is ≠ List.range h.all.length then refuse (.inconsistent "ResolvedTableScanProto" ("not every column of " ++ n))
         else do
-          let copied := h.all.filter fun c => !isPseudoName c.name
+          let copied := h.all.filter fun c => !Schema.reservedName c.name
           let (t, s) ← s.inherited what name n (copied.map fun c => (c.name, c.type))
           .ok (before ++ [.create name mode temp ⟨copied.map fun c => (c.name, c), source⟩], made s t)
       | _ => notCovered what "a source that is no table" "a table, without FOR SYSTEM_TIME"
