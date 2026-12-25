@@ -239,21 +239,27 @@ theorem updateOnly_rows
   rw [List.flatMap_eq_nil_iff (l := M.unmatched old src).2 fun b hb' => by simp [born, written, hs b (List.mem_filter.1 hb').1, w0], List.append_nil]
   exact updates_perm hb ht w0 w1 one once
 
-/-- 題名: 条件に合う行の入れ替えは、合わない行を残し、ソースの行をすべて足す
+/-- 題名: ソースのどの行とも対応させない MERGE は、条件に合う行を除き、ソースの行をすべて足す
 
-`gone` is the condition of the DELETE. The rows of the source need not belong to the part that is removed. -/
+`gone` is the condition of the DELETE; the rows of the source need not belong to the part that is removed. Without a DELETE it is never true,
+and the rows of the source are added.
+
+変数:
+* `stay`、`go` — 残る行にはどの句も当てはまらず、除く行には、行を書かない句（DELETE）が当てはまること -/
 theorem overwrite_rows {gone : Row → Bool}
-    (hon : ∀ a ∈ old, ∀ b ∈ src, M.on a b = false) (ht : ∀ a ∈ old, (M.target a).1 = if gone a then 1 else 0)
-    (hs : ∀ b ∈ src, M.source b = (2, sel b)) (w0 : M.writes 0 = false) (w1 : M.writes 1 = false) (w2 : M.writes 2 = true) :
+    (hon : ∀ a ∈ old, ∀ b ∈ src, M.on a b = false) (stay : ∀ a ∈ old, gone a = false → (M.target a).1 = 0)
+    (go : ∀ a ∈ old, gone a = true → (M.target a).1 ≠ 0 ∧ M.writes (M.target a).1 = false)
+    (hs : ∀ b ∈ src, M.writes (M.source b).1 = true ∧ (M.source b).2 = sel b) (w0 : M.writes 0 = false) :
     M.result old src = (old.filter fun a => !gone a) ++ src.map sel := by
   have free : ∀ a ∈ old, src.filter (M.on a) = [] := fun a ha => List.filter_eq_nil_iff.2 fun b hb => by simp [hon a ha b hb]
   unfold result
   have e : M.unmatched old src = src := List.filter_eq_self.2 fun b hb => List.all_eq_true.2 fun a ha => by simp [hon a ha b hb]
-  rw [e, flatMap_one (l := src) (g := sel) fun b hb' => by simp [born, written, hs b hb', w2]]
+  rw [e, flatMap_one (l := src) (g := sel) fun b hb' => by simp [born, written, (hs b hb').1, (hs b hb').2]]
   congr 1
   have key : ∀ a ∈ old, M.fate src a = if !gone a then [a] else [] := fun a ha => by
-    have h := ht a ha
-    cases hg : gone a <;> simp only [hg, Bool.false_eq_true, ↓reduceIte] at h <;> simp [fate, acts, written, free a ha, h, w0, w1]
+    cases hg : gone a
+    · exact fate_free (free a ha) (stay a ha hg) w0
+    · simp [fate, acts, written, free a ha, go a ha hg]
   simp only [List.flatMap_def]
   rw [List.map_congr_left key, ← List.flatMap_def, flatMap_if (fun a => !gone a) (fun a => a), List.map_id']
 

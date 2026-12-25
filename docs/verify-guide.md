@@ -639,7 +639,8 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 要件の書き方は 3.2 節にある。ここでは、その証明に使える補題を挙げる。証明のそろった例が 2 つある（`testdata/shop/dataform/flowtract/Shop/`）。
 
 - `IncrementalTest/`: 注文番号をキーとする MERGE。最終テーブルの注文番号は重複しない。
-- `AppendTest/`: 新しい出来事を足す INSERT。ログの行は元データの出来事で、同じ出来事は 2 度現れない。
+- `AppendTest/`: 新しい出来事を足す更新。ログの行は元データの出来事で、同じ出来事は 2 度現れない。Dataform は INSERT を送り、dbt は ON FALSE の MERGE を送るので、dbt の証明は
+  `testdata/shop/dbt/flowtract/Shop/AppendTest/` に別にある。
 
 **1. 場合に分ける。** 内容を保つテーブルが 1 つなら、`Program.goals_by_branch "<テーブル>"`（`Flowtract.Verify.Branches`）が、正常実行と要件の 2 つの目標を、まとめて場合ごとの目標に変える。
 作成と全件更新は、ふつうの、作り直すテーブルの証明である。問い合わせが同じなら、1 つの証明で済む。
@@ -651,9 +652,14 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 |---|---|---|
 | キーで更新・追加する MERGE | `Merge.upsert` | キーがソースに無い、前からの行と、ソースのすべての行 |
 | INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
-| ほかの MERGE | `Merge.steps` と、`Merge.Rules` の `insertOnly_rows`・`updateOnly_rows`・`overwrite_rows` | 補題の結論のとおり |
+| ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
+| ほかの MERGE | `Merge.steps` と、`Merge.Rules` の `insertOnly_rows`・`updateOnly_rows` | 補題の結論のとおり |
 
-最後の行には、パーティションを入れ替える `insert_overwrite` も入る。DELETE の条件に合う行が除かれ、ソースの行が足される（`overwrite_rows`）。
+ON FALSE の MERGE になるのは、パーティションを入れ替える `insert_overwrite` と、`unique_key` の無い dbt の増分更新（行を足すだけで、DELETE は無い）である。
+`insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。
+
+これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
+増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、モデルの中で失敗しうるので、このままでは正常実行を証明できない。`SAFE.TIMESTAMP_SUB(…)` と書く（理由は translate-guide.md の「今の日付と時刻について」）。
 
 `Merge.upsert` が求めるのは、テーブルとソースのそれぞれでキーが NULL でなく、重複しないことである。ソースのキーが重複すると、MERGE は実行時エラーになりうるからである。
 キーの列の型は、`=` が値の一致と同じ意味になるもの（`Value.plain`）に限る。FLOAT64 のキーには使えない。

@@ -6,10 +6,12 @@ import Flowtract.GoogleSql.Core.Keeps
 
 * `upsert` — MERGE on a key with UPDATE and INSERT: the row of the source replaces the row with its key;
 * `append_step` — INSERT: the new rows are added;
+* `replace` — MERGE ON FALSE: the rows of a part of the table are removed, those of the source are added (`insert_overwrite`; without a DELETE
+  it is how dbt appends);
 * `keyed_append`, `Merge.overwrite_keyed` — when a key stays unique without a MERGE on it.
 
-A MERGE of another form (INSERT only, UPDATE only, replacing a part of the table) uses `Merge.steps` with `Rules.insertOnly_rows`,
-`Rules.updateOnly_rows`, `Rules.overwrite_rows`, and `Rules.result_keyed` for its key.
+A MERGE of another form (INSERT only or UPDATE only, on a condition) uses `Merge.steps` with `Rules.insertOnly_rows` or
+`Rules.updateOnly_rows`, and `Rules.result_keyed` for its key.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -154,6 +156,58 @@ theorem upsert {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Vie
       have := (List.mem_filter.1 ha).2
       rw [Bool.not_eq_true', List.any_eq_false] at this
       exact this b hb (decide_eq_true h.symm)
+
+/-! ## MERGE ON FALSE -/
+
+/-- 意味: ON の条件が FALSE であること。テーブルの行とソースの行は、どれも対応しない。 -/
+def Shape.onFalse (x : Shape) : Bool :=
+  match x.on with
+  | .lit _ (some (.bool false)) => true
+  | _ => false
+
+/-- 題名: ON FALSE の MERGE の後のテーブルは、DELETE の条件に合わない前からの行と、ソースのすべての行からなる
+
+`gone` says which rows the DELETE removes; where the MERGE has none it is `fun _ => false`. `sel` is the row a clause makes of a row of the
+source.
+
+変数:
+* `vs` — 句の条件が読む、スクリプトの変数の値
+* `stay`、`go` — 残る行にはどの句も当てはまらず、除く行には、行を書かない句（DELETE）が当てはまること
+* `next` — 残りのノードについて示すこと。`t` は MERGE の後のテーブルの行 -/
+theorem replace {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
+    {rest : Closure} {db : Database} {T O A N : String} {old : Table} {x : Shape} {SRC : Rel}
+    (_hx : Shape.read ((views.plan q₂).push []) ((views.plan q₃).push []) = (x, SRC)) (vs : Row) (gone : Row → Bool) (sel : Row → Row)
+    (S : Table → Prop) (hT : db T = some old) (wid : ∀ a ∈ old, a.length = x.n)
+    (hv : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → x.vars.map db' = vs.map fun v => some [[v]])
+    (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s, SRC.Risks (D.set O c₁) (E.at A) db' ch s (Row.full []) ∧
+      ((SRC.den (E.at A) db' ch s (Row.full [])).errs = [] →
+        (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) db' ch s (Row.full [])).rows))
+    (cells : ∀ b : Row, b.length = x.m → x.ws.contains ((x.rules (E.at A).env vs).source b).1 = true ∧ ((x.rules (E.at A).env vs).source b).2 = sel b)
+    (stay : ∀ a ∈ old, gone a = false → ((x.rules (E.at A).env vs).target a).1 = 0)
+    (go : ∀ a ∈ old, gone a = true → ((x.rules (E.at A).env vs).target a).1 ≠ 0 ∧ x.ws.contains ((x.rules (E.at A).env vs).target a).1 = false)
+    (next : ∀ src t t₁ t₂, S src → t.Perm ((old.filter fun a => !gone a) ++ src.map sel) →
+      Closure.Steps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N t))
+    (ok : (x.formed && x.calm && x.onFalse) = true := by decide) (hAO : O ≠ A := by decide)
+    (h₁ : (views.plan q₁).push [] = oldPlan T := by rfl)
+    (h₂ : (views.plan q₂).push [] = x.actsPlan O SRC := by rfl)
+    (h₃ : (views.plan q₃).push [] = x.afterPlan O A := by rfl) :
+    Closure.Steps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
+  simp only [Bool.and_eq_true] at ok
+  obtain ⟨⟨ok1, ok2⟩, ok3⟩ := ok
+  have w0 : x.ws.contains 0 = false := by
+    simp only [Shape.formed, Bool.and_eq_true] at ok1
+    simpa using ok1.1.1.1.1.2
+  have hon : ∀ a b, (x.rules (E.at A).env vs).on a b = false := fun a b => by
+    show (x.on.eval _ _ _).val.isTrue = false
+    unfold Shape.onFalse at ok3
+    split at ok3
+    · rename_i e; rw [e]; rfl
+    · cases ok3
+  refine steps x SRC vs (fun src => (∀ b ∈ src, b.length = x.m) ∧ S src) hT wid hv
+    (fun db' h ch s => ⟨(hsrc db' h ch s).1, fun he => ⟨((hsrc db' h ch s).2 he).1, (hsrc db' h ch s).2 he⟩⟩)
+    (fun src _ a _ => .inl (by rw [List.filter_eq_nil_iff.2 fun b _ => by simp [hon a b]]; exact Nat.zero_le 1))
+    (fun src t t₁ t₂ hS ht => next src t t₁ t₂ hS.2 (ht.trans (.of_eq (Rules.overwrite_rows (M := x.rules (E.at A).env vs)
+      (fun a _ b _ => hon a b) stay go (fun b hb => cells b (hS.1 b hb)) w0)))) (by simp [ok1, ok2]) hAO h₁ h₂ h₃
 
 /-! ## INSERT -/
 
