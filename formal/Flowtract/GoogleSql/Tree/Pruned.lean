@@ -8,7 +8,8 @@ references the partitioning column only (docs: querying-partitioned-tables, "Req
 statement has one is written in the statement, so it is decided here and is no premise.
 
 `Scan.pruned` says yes only for the forms the page names as examples of partition elimination: the column alone, or inside a truncation or a
-conversion to DATE, compared with a constant expression. For another form it says no, which means that it is not known.
+conversion to DATE, compared with a constant expression. DATETIME_TRUNC is not among the functions the page names, and BigQuery was seen to refuse a
+filter that consists of it. For another form it says no, which means that it is not known.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -31,7 +32,7 @@ def Expr.onlyColumn? : Expr → Option ColId
   | .col c false => some c.id
   | .cast (.simple "DATE") (.col c false) _ => some c.id
   | .call f _ (.col c false :: as) =>
-    if ["date", "date_trunc", "datetime_trunc", "timestamp_trunc"].any (fun n => f.name == "GoogleSQL:" ++ n) && as.all (·.constant) then some c.id else none
+    if ["date", "date_trunc", "timestamp_trunc"].any (fun n => f.name == "GoogleSQL:" ++ n) && as.all (·.constant) then some c.id else none
   | _ => none
 
 /-- 意味: 条件が絞る列の識別番号。`AND` でつないだ条件のうち、1 つの列だけを定数と比べるものの、その列。 -/

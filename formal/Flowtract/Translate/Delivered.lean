@@ -142,12 +142,19 @@ def requiredStatement (t : Schema.Table) : String :=
       (if names.length == 1 then " holds" else " hold") ++ " no NULL" ++ requiredText ++
       (if names.any (·.length > 1) then nestedRequiredText else "")
 
-/-- 意味: 疑似列とワイルドカードテーブルについて、宣言が述べていることの文。どちらも無ければ空。 -/
+/-- 意味: 疑似列、ワイルドカードテーブル、行が期限で消えるテーブルについて、宣言が述べていることの文。どれも無ければ空。 -/
 def pseudoStatement (t : Schema.Table) : String :=
   (if t.columns.any (·.pseudo) then
     " The columns marked as pseudo columns are the exception: BigQuery itself gives them to the table, SELECT * leaves them out, and the schema of the real table does not list them. Confirm that the table has them, and that one with the mode REQUIRED here is never NULL, which is always so for _TABLE_SUFFIX of a wildcard table. Nothing else is assumed of their values beyond the type." else "") ++
   (if t.wildcard then
-    " The name ends with *: the table stands for all tables whose names begin with what is before it, at the moment a query reads it. Its rows are the rows of all of them, a column that one of them lacks is NULL there, and _TABLE_SUFFIX is the rest of the name of the table of the row. BigQuery takes the columns from the newest of these tables: confirm the columns listed here with that one, and that every column, and every field inside a STRUCT, of the mode REQUIRED here is in all of them with that mode. Confirm as well that a column has the same type in every one of these tables that has it, that every REPEATED column listed here is in all of them (the model has no NULL array in the rows of an input), that no view has such a name, and that the tables may be read together with their partitioning and clustering. BigQuery reads all of them for this, also those that a condition on _TABLE_SUFFIX leaves out, and otherwise the query can fail or give NULL for an array." else "")
+    " The name ends with *: the table stands for all tables whose names begin with what is before it, at the moment a query reads it. Its rows are the rows of all of them, a column that one of them lacks is NULL there, and _TABLE_SUFFIX is the rest of the name of the table of the row. BigQuery takes the columns from the newest of these tables: confirm the columns listed here with that one, and that every column, and every field inside a STRUCT, of the mode REQUIRED here is in all of them with that mode. Confirm as well that a column has the same type in every one of these tables that has it, that every REPEATED column listed here is in all of them (the model has no NULL array in the rows of an input), that no view has such a name, and that the tables may be read together with their partitioning and clustering. BigQuery reads all of them for this, also those that a condition on _TABLE_SUFFIX leaves out, and otherwise the query can fail or give NULL for an array." else "") ++
+  match t.expires with
+  | .never => ""
+  | .anyRow =>
+    " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read."
+  | .partitions c u ms =>
+    " The table loses rows by age: BigQuery deletes the rows of old partitions, at a time that is not known. Declared is that the table is partitioned by the column " ++ c ++ " by " ++ u.name ++
+      ", in UTC, and that a partition expires " ++ toString ms ++ " milliseconds after its end. The formal model allows that the rows whose partition can have reached that age are gone, also the rows without a value in that column and those outside the years 1960 to 2159, for every place that reads the table different ones; if the declared column is no DATE, DATETIME or TIMESTAMP column of the table, any rows. Confirm that the table has this partitioning, and that its expiration is and was never shorter."
 
 /-- 意味: 入力テーブルのスキーマの前提のうち、列の照合順序についての文。 -/
 def noCollationText : String :=
@@ -202,13 +209,13 @@ def existingRowsText : String :=
 
 意味: 前からあるテーブルの列について、名前と型のほかに確かめることを述べる文。 -/
 def existingColumnsText : String :=
-  "This is what the SQL of the node makes; the real table was not looked at. Every column is NULLABLE, and an array is REPEATED; no column has a length, a precision or a scale of its own. Excepted are the limits that the statements creating the table write: where there are any, a further premise of this report lists them. " ++ existingRowsText
+  "This is what the SQL of the node makes; the real table was not looked at. Every column is NULLABLE, and an array is REPEATED; no column has a length, a precision or a scale of its own. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more. Excepted are the limits that the statements creating the table write: where there are any, a further premise of this report lists them. " ++ existingRowsText
 
 /-- The premise that the external inputs stand still during a run. The model has one content of every input for a whole run.
 
 意味: 外部の入力テーブルの行が、1 回の実行の間に変わらないという、外部で確認する前提の文。モデルは、どの入力テーブルにも、実行の全体で 1 つの内容だけを持つ。 -/
 def inputsUnchangedText : String :=
-  "Each external input table listed here holds the same rows from the first statement of a run that reads it to the last. The model has one content of every input for the whole run, while the framework sends the statements one after another. If an input changes in between, two tables of the pipeline can be made from different rows. The model has no such run, and no result of this report speaks about one."
+  "Each external input table listed here holds the same rows from the first statement of a run that reads it to the last. A view over tables of the pipeline, or a source whose rows differ from one read to the next, does not satisfy this where two statements read it. Of an input that only one statement of a run reads, a logical view of the pipeline being read by every statement that uses it (this is so of every INFORMATION_SCHEMA view and of __TABLES__), it is asked only of the reads inside that statement. The model has one content of every input for the whole run, while the framework sends the statements one after another. If an input changes in between, two tables of the pipeline can be made from different rows. The model has no such run, and no result of this report speaks about one."
 
 /-- What an assumption about a table that keeps its content is about.
 
@@ -242,7 +249,7 @@ def settledViewScope : String :=
 
 /-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
 def viewReadingPremise : String :=
-  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run, and so may the result of an external function. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
+  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run; of an INFORMATION_SCHEMA view or __TABLES__, which only the view reads, it is asked only that all reads inside one evaluation of the view find the same rows. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run, and so may the result of an external function. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
 
 /-- 意味: 対象が、いつも最新の行を返すマテリアライズドビューであるとき、外部で確認する前提の文。 -/
 def materializedReadingPremise : String :=
@@ -261,7 +268,11 @@ def readingTexts : List String := [viewReadingPremise, materializedReadingPremis
 
 意味: 閉包の中の操作について、外部で確認する前提の文。 -/
 def operationPremise : String :=
-  "The SQL of this operation is part of the model. Five things about it are not checked. First: the framework sends the SQL as it stands in the artifact, as one job. Second: the job is not sent again after a run of it that stopped part way; a part of the statements may have been carried out then. Third: under the name of a table that the operation creates or drops there is no logical view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop. Fourth: no view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation; Flowtract compares only names and wildcards. Fifth: a table that the operation leaves with an expiry is still there, with all its rows, when the last node of the closure that depends on it reads it. Of a declared table that the operation leaves beside a table of its own name nothing is assumed for the time before the run: it is no input of the model, its declared columns were compared with the columns that the operation makes, by name, type and order, and no node of the closure reads what it held before."
+  "The SQL of this operation is part of the model. Five things about it are not checked. First: the framework sends the SQL as it stands in the artifact, as one job. Second: the job is not sent again after a run of it that stopped part way; a part of the statements may have been carried out then. Third: under the name of a table that the operation creates or drops there is no logical view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop. Fourth: no view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation; Flowtract compares only names and wildcards. Fifth: a table that the operation leaves with an expiration time (expiration_timestamp) is still there when the last node of the closure that depends on it reads it. An expiration of partitions that the statements set is no such premise: in the model any row of that table can be gone, wherever it is read. Of a declared table that the operation leaves beside a table of its own name nothing is assumed for the time before the run: it is no input of the model, its declared columns were compared with the columns that the operation makes, by name, type and order, and no node of the closure reads what it held before."
+
+/-- 意味: SQL がテーブルを過去の時点の内容で読むときの、外部で確認する前提の文。 -/
+def versionPremise : String :=
+  "The SQL reads a table as it was at an earlier point in time (FOR SYSTEM_TIME AS OF). In the model such a version is an input table of its own, named after the table with @past, and with the microseconds since 1970-01-01 00:00:00 UTC where the point in time is written as a TIMESTAMP constant with its time zone. The point in time is the one BigQuery computes: in this clause a text without a time zone is a time of America/Los_Angeles, not of UTC. To be confirmed outside: the point in time can be computed, is not NULL, does not lie in the future and lies inside the time travel window of the table; and what is read was a table at that time, not a view, with the columns declared for the version. The model states no relation between the rows of a version and the rows the table holds during the run, and nothing that is assumed of the table is assumed of a version of it. The rows of a version named with @past only are those of the moment at which the one statement of the run that reads it is run."
 
 mutual
 /-- 意味: 型が STRING か、要素か項目に STRING を持つこと。 -/
@@ -280,7 +291,8 @@ end
 SCHEMA SET DEFAULT COLLATE" in the reference of the definition language), and what reads these columns then compares without letter case.
 Nothing in an artifact says that a dataset has one.
 
-意味: パイプラインが、文字列の列を持つテーブルを作るときに、外部で確認する前提の文。 -/
+意味: パイプラインが、文字列の列を持つテーブルを作るときに、外部で確認する前提の文。後で消すテーブルについても述べる。テンポラリテーブルが作られるデータセットに
+既定の照合順序がありうるかは、公式文書に書かれていないので、除かない。 -/
 def defaultCollationPremise : String :=
   "No dataset in which the pipeline creates a table has a default collation. A new table takes it over for every STRING column that is written without one: comparisons, joins, groups and orders of these columns then ignore letter case, which the formal model does not. A clustering column cannot have a collation at all."
 
@@ -289,7 +301,7 @@ def defaultCollationPremise : String :=
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
 def stateSchemaStatement (t : Schema.Table) : String :=
   "If the table " ++ t.table ++
-    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. Beyond these columns, and what is said next of arrays, its content is not assumed to satisfy anything the specification does not state." ++
+    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more. Beyond these columns, and what is said next of arrays, its content is not assumed to satisfy anything the specification does not state." ++
     " " ++ existingRowsText ++ " Flowtract read no real table: the schema is derived from the SQL."
 
 /-- Why a declared column is not part of the model table.
@@ -457,6 +469,19 @@ end
 def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table :=
   { table := name, columns := cols.map fun c => { name := c.1, type := colType c.2, mode := modeOf c.2 } }
 
+/-! ## Tables at an earlier point in time (`Tree.Past`) -/
+
+/-- 意味: ノードの 1 回の実行で送りうる、問い合わせの並び。マテリアライズドビューは、作成と更新のときと、読まれるときに計算される。状態で処理の変わるノードでは、作成、更新、全件更新のどれか 1 つが実行される。 -/
+def runsOf : GoogleSql.Core.Stage → List (List Rel)
+  | .table q _ | .view q _ => [[q]]
+  | .cached q _ => [[q, q]]
+  | .script s _ => [s.map (·.2.1)]
+  | .update u => [u.create.map (·.2.1), u.update.map (·.2.1), (u.refresh.getD []).map (·.2.1)]
+
+/-- 意味: ノードの問い合わせに書かれた、過去の版の名前。 -/
+def pastReads (x : GoogleSql.Core.Stage) : List String :=
+  (((runsOf x).flatten.flatMap (·.tables)).filter fun n => GoogleSql.Tree.current n != n).eraseDups
+
 /-! ## What a node writes beside its own table -/
 
 /-- 意味: ノード `n` の処理が、`n` のほかに後のノードへ残すテーブルと、その最後の版の名前。操作のほかには無い。 -/
@@ -511,7 +536,8 @@ theorem waiters_waits {n : String} {l : List (String × List String)} : ∀ m �
 * `stage` — ノードの処理。1 つの問い合わせか、順に実行する文の並びか、実行の前の状態に応じた処理。上流のビューは名前で読む。
 * `columns` — 出力の列の名前と型。書かれた順。
 * `dependencies` — 成果物が宣言した依存先の全部。問い合わせが読まないものも含む（順序だけの依存である `ordering` は含まない）。
-* `reads` — 処理が読む、ほかの表とビュー。
+* `reads` — 処理が読む、ほかの表とビュー。過去の版（`p.raw.orders@past`）は、もとの名前で入る。
+* `versions` — 文が名前で挙げる、過去の版。
 * `calls` — 処理が呼ぶ、契約のある相手。
 * `source` — 変換のもとになった解析木。答えの文書には書かない。 -/
 structure CoreNode where
@@ -522,11 +548,23 @@ structure CoreNode where
   columns : List (String × SqlType)
   dependencies : List String
   reads : List String
+  versions : List String
   calls : List Callee
   source : GoogleSql.Tree.Stage
 
 /-- 意味: 論理ビューのノードか。 -/
 def CoreNode.view (n : CoreNode) : Bool := n.stage.isView
+
+/-- 意味: `reads` を読み、過去の版 `versions` を名前で挙げ、`left` を書くノードの文が、テーブル `t` を名前で挙げること。`t` が過去の版なら、文がその版を挙げ、
+もとのテーブルを、ノードの読むものとして記録しているか、ノード自身が書いていること。 -/
+def usesTable (reads versions left : List String) (t : String) : Bool :=
+  reads.contains t || versions.contains t && (reads.contains (GoogleSql.Tree.current t) || left.contains (GoogleSql.Tree.current t))
+
+theorem usesTable_reads {reads versions left : List String} {t : String} (h : t ∈ reads) : usesTable reads versions left t = true := by
+  simp [usesTable, h]
+
+/-- 意味: ノードの文が、テーブル `t` を名前で挙げること（`usesTable`）。 -/
+def CoreNode.uses (n : CoreNode) (t : String) : Bool := usesTable n.reads n.versions (n.name :: (n.source.others n.name).map (·.1)) t
 
 /-- 意味: 実行の前の状態に応じて処理が変わるノードか。 -/
 def CoreNode.hasState (n : CoreNode) : Bool := n.stage.state?.isSome
@@ -635,23 +673,27 @@ def maker (d : Delivered) (t : String) : String :=
 テーブルを読んでよいかどうかと、後のノードがどちらの内容を読むかで、どちらも処理から決まるからである。 -/
 def _root_.Flowtract.Translate.CoreNode.graphKind (n : CoreNode) : Dependency.NodeKind := if n.source.isUpdate then .incremental else kindOfName n.kind
 
+/-- 意味: ノード `n` の文が名前で挙げる過去の版（`p.raw.orders@past`）のうち、入力テーブルであるもの。もとのテーブルを操作が書き換えても、版は入力テーブルのままである。 -/
+def versionsOf (d : Delivered) (n : CoreNode) : List String := n.versions.filter (d.inputs.map (·.table)).contains
+
 /-- A node of the dependency graph: its declared dependencies that are tables or views, the tables its translated query reads as its
 references (`Translate.step` has already compared what each query reads with the dependency information of the
 artifact). A node that keeps its content (`CoreNode.graphKind`) also has the references of its update: the tables the node reads and, if a statement of the update reads
 it, the node itself, which is its state before the run. A table an operation leaves beside its own stands for this operation wherever a
 node depends on it or reads it (`maker`), also where the project declares the table; `leftDeps` keeps which of these tables the node itself
-declares, `standIns` which operations stand there only for such a table. `sqlRefs` never has the node itself, so a creation that reads the own table is refused.
+declares, `standIns` which operations stand there only for such a table. `sqlRefs` never has the node itself, so a creation that reads the own table is refused. A version of a table at an earlier point in time (`Tree.Past`) is an input
+of its own, both a dependency and a reference, so that an assumption may be about it.
 
 意味: 変換したノード `n` の、依存グラフでの記録。成果物が宣言した依存先のうち、入力テーブルか閉包のノードで
 あるものを依存先に、変換したクエリが読むテーブルを参照に持つ。実行の前の内容を持ち越すノード（`CoreNode.graphKind`）は、更新の処理の参照も持ち、更新の処理が自分のテーブルの
 実行の前の内容を読むときだけ、その中に自分自身を含む。操作が自分の名前のほかに残すテーブルは、依存先と参照では、それを残す操作に置き換え
-（プロジェクトが宣言しているテーブルでも同じ）、どのテーブルを依存先に挙げたかは、別に残す（`leftDeps`）。操作そのものを挙げていないことも残す（`standIns`）。 -/
+（プロジェクトが宣言しているテーブルでも同じ）、どのテーブルを依存先に挙げたかは、別に残す（`leftDeps`）。操作そのものを挙げていないことも残す（`standIns`）。文が名前で挙げる過去の版は、入力テーブルとして、依存先にも参照にも入る（`versionsOf`）。 -/
 def graphNode (d : Delivered) (n : CoreNode) : Dependency.Node :=
   { name := n.name, kind := n.graphKind, aliases := [],
-    declaredDeps := (n.dependencies.map d.maker).filter fun t => t != n.name && ((d.inputs.map (·.table)).contains t || (d.nodes.map (·.name)).contains t)
-    sqlRefs := n.reads.map d.maker, sqlDigest := n.definitionDigest
+    declaredDeps := ((n.dependencies.map d.maker).filter fun t => t != n.name && ((d.inputs.map (·.table)).contains t || (d.nodes.map (·.name)).contains t)) ++ d.versionsOf n
+    sqlRefs := n.reads.map d.maker ++ d.versionsOf n, sqlDigest := n.definitionDigest
     incrementalRefs := if n.graphKind = .incremental then
-      some (n.reads.map d.maker ++ (Stages.readsOnUpdate n.stage).filter (· = n.name)) else none
+      some (n.reads.map d.maker ++ d.versionsOf n ++ (Stages.readsOnUpdate n.stage).filter (· = n.name)) else none
     leftDeps := (n.dependencies.filter fun t => d.maker t != t).map fun t => (t, d.maker t)
     standIns := (n.dependencies.map d.maker).filter fun t => !n.dependencies.contains t }
 

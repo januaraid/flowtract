@@ -275,6 +275,20 @@ def relationOk (leaf : String) (e : Json) : Bool :=
       partOk p.1 && partOk p.2.1 && partOk p.2.2
   | none => false
 
+/-- A source that names a metadata view. dbt has three fields for a name of four parts, so one of them holds a dot
+(`schema: raw.INFORMATION_SCHEMA`), and the project can switch the quotes of each part off.
+
+意味: ソースの要素が、BigQuery のメタデータのビュー（`Schema.metadataNameOk`）を指し、`relation_name` が、逆引用符を除けば、3 つの部分をつないだ
+名前と同じであること。部分の中の `.` は、このときだけ受け付ける。つないだ名前が、ほかのテーブルの名前と同じになることは無いからである。
+
+例: `schema` が `raw.INFORMATION_SCHEMA`、`identifier` が `TABLES` のソース。 -/
+def metadataSourceOk (e : Json) : Bool :=
+  match relationParts "identifier" e, e.getStr? "relation_name" with
+  | some p, some r =>
+    let name := qualified p.1 p.2.1 p.2.2
+    Flowtract.Schema.metadataNameOk name && r.toList.filter (· != '`') == name.toList
+  | _, _ => false
+
 /-- The name of an entry: its relation if it has one, else its `unique_id`.
 
 意味: 要素の名前。関係を持つ（`relation_name` が文字列で、3 つの部分が決まる）なら
@@ -601,8 +615,7 @@ def configFields (k : NodeKind) : List Field :=
     { key := "job_execution_timeout_seconds", cls := .premise [.null]
         "The jobs of the model end within the configured time."
       why := "a job that takes longer fails" },
-    { key := "hours_to_expiration", cls := .premise [.null]
-        "The table or view is read before the configured number of hours after its creation has passed; then BigQuery deletes it. An incremental run does not extend the time, and the run after the deletion creates the table again."
+    { key := "hours_to_expiration", cls := .premise [.null] tableExpiryPremise
       why := "the rows written by a run are unchanged until the table is deleted as a whole" },
     { key := "on_error", cls := .premise [.null]
         "Every model this one reads, directly or through others, was built successfully in the same run; with on_error a model can be run although one it depends on failed, and then reads an old table."
@@ -660,8 +673,8 @@ def configFields (k : NodeKind) : List Field :=
       { key := "require_partition_filter", cls := .premise [.null, .bool false]
           filterPremise
         why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
-      { key := "partition_expiration_days", cls := .feature [.null]
-        why := "rows of partitions older than the limit disappear, also those the run itself writes: the table is not the result of the query" },
+      { key := "partition_expiration_days", cls := .premise [.null] partitionExpiryPremise
+        why := "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone" },
       { key := "enable_change_history", cls := .noEffect
         why := "keeps a history of changes beside the table; its rows are unchanged" } ]) ++
   (if k = .incremental then
@@ -1293,6 +1306,26 @@ def clauseProblems (e : Json) : List (String × String) :=
     (if p.dataType == "int64" || ["hour", "day", "month", "year"].contains p.granularity then [] else
       [("config.partition_by.granularity is none of hour, day, month and year", Json.quote p.granularity)])
 
+/-- 意味: `partition_expiration_days` の値のうち、数でも、数だけを書いた文字列でもないもの。dbt は値をそのまま OPTIONS の中に書くので、ほかの設定を
+書き足す文字列でありうる。ビューでは送られない。 -/
+def expiryProblems (e : Json) : List (String × String) :=
+  if kindOf e == .view then [] else
+  match (configOf e).get? "partition_expiration_days" with
+  | none | some .null | some (.num _) => []
+  | some (.str s) =>
+    if s ≠ "" && s.toList.all (fun c => c.isDigit || c == '.') then [] else [("config.partition_expiration_days is not a number", Json.quote s)]
+  | some v => [("config.partition_expiration_days is not a number", v.render)]
+
+/-- 意味: モデルに設定する期限で、どの行が消えうるか。分割は、日付か時刻の列によるもの（`partition_by` の `field` と `granularity`）だけを使う。分割か日数が
+読めなければ、どの行も消えうる。 -/
+def expiryOf (e : Json) : Schema.Expiry :=
+  match (configOf e).get? "partition_expiration_days" with
+  | none | some .null => .never
+  | some (.num d) | some (.str d) =>
+    .ofDays ((partitionOf e).bind fun p =>
+      if ["date", "timestamp", "datetime"].contains p.dataType then (Schema.PartitionUnit.ofName? p.granularity).map (p.field, ·) else none) (some d)
+  | some _ => .anyRow
+
 /-- The materialization of a materialized view also runs the hooks with `transaction: false` (`materialized_view_setup` and
 `materialized_view_teardown` of dbt-adapters), before and after the others, and sends a statement `commit;` before each group. The jobs of
 a node (`runsOf`) have no place for them.
@@ -1307,7 +1340,7 @@ def outsideHookProblems (e : Json) : List (String × String) :=
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないもの。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
-    partitionProblems e ++ listProblems e ++ clauseProblems e ++ outsideHookProblems e
+    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
 def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
@@ -1861,6 +1894,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
     layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
     filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map (·.field) else none
+    expires := if kind = .table ∨ kind = .incremental then expiryOf e else .never
     serves := servesOf e
     declaredUnsupported :=
       if supportedNodeKind kind then
@@ -2318,7 +2352,7 @@ def hookShadowsOf (m : Json) : List String :=
 /-- 意味: ソース一つについての、対応範囲の外にある理由。`names`（ノードの名前の一覧）に同じ名前があることも、理由になる。 -/
 def problemsOfSource (names : List String) (e : Json) : List (String × String) :=
   (classify sourceFields "" e ++
-    (if relationOk "identifier" e then [] else
+    (if relationOk "identifier" e || metadataSourceOk e then [] else
       [("relation_name is not `database`.`schema`.`identifier`",
         ((e.get? "relation_name").getD .null).render)]) ++
     (if names.contains (nameOf "identifier" e) then

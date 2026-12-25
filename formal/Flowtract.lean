@@ -44,6 +44,7 @@ import Flowtract.Words.Parts.Incr
 import Flowtract.Words.Parts.Clauses
 import Flowtract.Words.Parts.Conversions
 import Flowtract.Words.Parts.Hash
+import Flowtract.Words.Parts.Meta
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Words.Parts.ScriptNodes
 import Flowtract.Words.Parts.Scale
@@ -154,6 +155,7 @@ import Flowtract.GoogleSql.Tree.DocClean
 import Flowtract.GoogleSql.Tree.Value
 import Flowtract.GoogleSql.Tree.Mean
 import Flowtract.GoogleSql.Tree.KeysMean
+import Flowtract.GoogleSql.Tree.Past
 import Flowtract.GoogleSql.Tree.ArrayOnMean
 import Flowtract.GoogleSql.Tree.Sim
 import Flowtract.GoogleSql.Tree.SimExpr
@@ -186,6 +188,7 @@ import Flowtract.GoogleSql.Tree.FailWin
 import Flowtract.GoogleSql.Tree.FailTree
 import Flowtract.GoogleSql.Tree.Failed
 import Flowtract.GoogleSql.Tree.View
+import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.GoogleSql.Tree.WithDirect
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule
@@ -208,6 +211,7 @@ import Flowtract.Translate.Render
 import Flowtract.Translate.Refusal
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
+import Flowtract.Translate.Losses
 import Flowtract.Reach
 import Flowtract.Assist
 import Flowtract.Applicability

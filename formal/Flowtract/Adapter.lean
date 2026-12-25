@@ -1,5 +1,6 @@
 import Flowtract.Cli
 import Flowtract.Rejections
+import Flowtract.Schema
 import Flowtract.Adapter.Update
 
 /-!
@@ -179,7 +180,7 @@ inductive Freshness where
 意味: ノードのコンパイル済みの定義。識別値（ダイジェスト）を計算する対象で、ノードの種別、作成の
 クエリのコンパイル済み SQL、増分更新のノードならその宣言（増分クエリ、書かれたままの方式とキー、
 対応づけた更新、全件更新を許すかどうか）、意味を定めていない宣言された機能の一覧、クエリのまわりで
-送る SQL、NULL を許さないと宣言された列。
+送る SQL、NULL を許さないと宣言された列、古い分割の行が消える期限を設定するか。
 
 例: 種別は増分更新、作成の SQL `SELECT … FROM stg.orders`、増分クエリ、キー `order_id` の宣言。 -/
 structure Definition where
@@ -195,6 +196,8 @@ structure Definition where
   runs : Runs
   /-- 意味: テーブルを作る文に列の一覧が書かれるとき、その列（名前、型、NULL を許さないか）。書かれなければ空。 -/
   contract : List ContractColumn
+  /-- 意味: このノードのテーブルに設定する期限で、どの行が消えうるか。 -/
+  expires : Schema.Expiry
   /-- 意味: マテリアライズドビューが、どの時点の行を返してよいか。 -/
   serves : Freshness
   /-- 意味: テーブルを作るのが SQL でなくプログラムであるとき、そのプログラムを表す文字列。無ければ「なし」。 -/
@@ -251,9 +254,9 @@ structure RawNode where
   every key they do not know (`Flowtract.Adapter.Policy`).
 
   意味: 成果物がこのノードについて宣言している機能のうち、形式的な意味を定めていないものの一覧
-  （名前と、宣言されている内容。書かれたまま）。分割の期限、分割の複製、実行時にしか決まらないフック
+  （名前と、宣言されている内容。書かれたまま）。分割の複製、実行時にしか決まらないフック
   などと、読み取りの規則が知らないキーが当たる。一つでもあれば、そのノードは「対応範囲外」になる。
-  例: （`partition_expiration_days`、`30`）。 -/
+  例: （`max_staleness`、`INTERVAL 1 HOUR`）。 -/
   declaredUnsupported : List (String × String) := []
   /-- 意味: 宣言された依存のうち、実行の順序だけを決めるもの（Dataform の、無効にされていないアサーション）。このノードの SQL は、その結果を
   読まない。依存閉包には入らず、前提にも結論にも使わない。例: `p.checks.orders_unique`。 -/
@@ -268,6 +271,11 @@ structure RawNode where
   /-- 意味: このノードのテーブルを作る文に書かれる列の一覧（強制される dbt の契約）。書かれなければ空。NULL を許さない
   列に NULL を書き込む実行は失敗する。例: `order_id int64 not null`。 -/
   contract : List ContractColumn := []
+  /-- The partition expiration the node gives its table: the rows of a partition that is old enough can disappear at any time.
+
+  意味: このノードのテーブルに設定する期限（パーティションの有効期限）で、どの行が消えうるか。消えうる行は、いつ消えてもよいものとして
+  扱う（`Translate.losing`、`Translate.Script.commands`）。分割か日数が分からなければ、どの行も消えうる。 -/
+  expires : Schema.Expiry := .never
   /-- The program that makes the table, where the artifact has a program and no SQL. Flowtract gives the program no meaning:
   the text only identifies it, and the rows of the table are those an external contract permits.
 
@@ -299,7 +307,7 @@ def RawNode.withReasons (reasons : List (String × String)) (n : RawNode) : RawN
 
 /-- 意味: 読み取ったノードの、コンパイル済みの定義（識別値を計算する対象）。 -/
 def RawNode.definition (n : RawNode) : Definition :=
-  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.contract, n.serves, n.external⟩
+  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.contract, n.expires, n.serves, n.external⟩
 
 /-- A table made by a program has no SQL, and that is no defect. For a view or an incremental node the program is no substitute.
 
@@ -803,7 +811,7 @@ theorem normalize_incremental_delivered (refs : String → List String) (h : Def
       (nd.kind = .incremental →
         ∃ sql inc q, n.compiledSql = some sql ∧ n.incremental = some inc ∧
           inc.query = some q ∧
-          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.contract, n.serves, n.external⟩ ∧
+          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.contract, n.expires, n.serves, n.external⟩ ∧
           nd.incrementalRefs = some (refs q)) ∧
       (nd.kind ≠ .incremental → n.incremental = none) := by
   obtain ⟨hc, rfl⟩ := (normalize_ok_iff refs h e g).1 hg

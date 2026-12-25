@@ -25,10 +25,12 @@ What is read and not used, with the reason:
 
 * `column_access_list`, the alias of the target — how the statement came to its columns; the expressions say it again.
 * `partition_by_list`, `cluster_by_list` — how the rows are stored, not which rows there are.
-* the options of a new table in `harmlessOptions`; another option is refused, in particular the expiry of partitions. A demanded
+* the options of a new table in `harmlessOptions`; another option is refused. An expiry of partitions, here or in an ALTER of a table
+  the script made, is written to `Scope.fading`: from such a table rows can go at any time, and the caller has to say so in the
+  statements (`Translate.operationCommands`) or refuse them (`Translate.checkScopes`). A demanded
   partition filter makes a later query without one fail; that every query has it is a **premise** outside the model, written to
   `Scope.notes`.
-  `expiration_timestamp` is accepted for a table that is not the target, if it is a number of hours after the current time: dbt writes
+  `expiration_timestamp` is accepted if it is a number of hours after the current time (also for the target): dbt writes
   it for its intermediate tables. That the script ends before that time is a **premise** outside the model, written to `Scope.notes` (`expiryNotes`).
 * the options of a column of a new table in `describingOptions`, with a constant as the value; another one is refused, because a rounding
   mode changes the values that are written, and a policy what a reader gets.
@@ -37,6 +39,7 @@ What is read and not used, with the reason:
   is written about an object, never its rows or columns, and no later statement depends on them. They give no command. That they
   succeed is a **premise** outside the model, written to `Scope.notes`. REVOKE and every other option are refused: what each does to
   later statements is in `Script/Passed.lean`.
+  An expiry of partitions of a table that the script made is written to `Scope.fading`, as above.
 
 **Default values.** The analyzer never says what the default of a column is, neither at a DEFAULT nor at a column an INSERT leaves out.
 `Default` keeps what the statement creating or altering the table wrote; it is evaluated where a row is written, as BigQuery does. A default
@@ -131,7 +134,10 @@ structure ScopeVar where
 * `functions` — ここまでのすべてのジョブで、スクリプトが作った関数の名前
 * `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
 * `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など
-* `copied` — LIKE、COPY、CLONE の元のテーブルのうち、スクリプトの外のもの。NOT NULL、長さ、既定の値が無いことを前提にしている -/
+* `copied` — LIKE、COPY、CLONE の元のテーブル。スクリプトの外のものについては、NOT NULL、長さ、既定の値が無いことを前提にしている。元のテーブルが
+  分割の期限を持つなら、新しいテーブルも持つので、変換が断る（`Translate.checkScopes`）
+* `fading` — 文が分割の期限を設定したテーブルと、そこから LIKE、COPY、CLONE で作ったテーブル。どの行も、いつ消えてもよいものとして扱う。消して作り直しても、
+  ここからは除かない -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -143,6 +149,7 @@ structure Scope where
   notes : List String := []
   ended : List String := []
   copied : List String := []
+  fading : List String := []
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
@@ -191,7 +198,7 @@ table, else that of the dataset, else halves away from zero.
 def roundingNotes (name : String) (cs : List (String × Limit)) : List String :=
   let unwritten := cs.filter fun c => c.2.digits.isSome && c.2.even.isNone
   if unwritten.isEmpty then [] else ["The values written to the columns " ++ ", ".intercalate (unwritten.map (·.1)) ++ " of " ++ name ++
-    " are rounded with halves away from zero. Confirm outside that neither the table nor its dataset has the default rounding mode ROUND_HALF_EVEN."]
+    " are rounded with halves away from zero. Confirm outside that neither the table nor its dataset has the default rounding mode ROUND_HALF_EVEN, and that these columns do not have it themselves, if the table is there already."]
 
 /-- 意味: 前からあるテーブルの列の制限について、外で確かめること。文が書いた制限より厳しくないこと。制限が無ければ、空。 -/
 def ScopeTable.limitNotes (t : ScopeTable) : List String :=
@@ -1018,11 +1025,21 @@ def roundingWritten (value : Msg) : Option Bool :=
 def roundingOf (name : String) (os : List RawOption) : Option Bool :=
   os.findSome? fun (_, n, v, _) => if n == name then roundingWritten v.msg else none
 
+/-- Which rows go is not read from the value: the model lets every row go.
+
+意味: 分割の期限の設定であること。 -/
+def expiresPartitions (o : RawOption) : Bool := o.2.1 == "partition_expiration_days"
+
 /-- 意味: 新しいテーブルの設定を断る理由。 -/
-def optionReasons (isTarget : Bool) (os : List RawOption) : List ReadRefusal :=
-  os.filterMap fun (_, n, v, _) =>
-    if harmlessOptions.contains n || (n == "default_rounding_mode" && (roundingWritten v.msg).isSome) || (!isTarget && n == "expiration_timestamp" && hoursFromNow v.msg) then none
-    else some (.value "ResolvedOptionProto" "name" n (acceptedInstead (harmlessOptions ++ ["default_rounding_mode"]) n))
+def optionReasons (os : List RawOption) : List ReadRefusal :=
+  os.filterMap fun (q, n, v, x) =>
+    if harmlessOptions.contains n || (n == "default_rounding_mode" && (roundingWritten v.msg).isSome) || expiresPartitions (q, n, v, x) || (n == "expiration_timestamp" && hoursFromNow v.msg) then none
+    else some (.value "ResolvedOptionProto" "name" n
+      (acceptedInstead (harmlessOptions ++ ["default_rounding_mode", "partition_expiration_days", "expiration_timestamp as a number of hours from now"]) n))
+
+/-- 意味: 文が、テーブル `name` に分割の期限を設定した後に見えるもの。 -/
+def Scope.fades (s : Scope) (name : String) (os : List RawOption) : Scope :=
+  if os.any expiresPartitions then { s with fading := s.fading ++ [name] } else s
 
 /-- 意味: 期限の付いた新しいテーブルについて、外部で確認する前提の文。期限までの時間は、文が書いたもの（`hoursFromNow` が読むもの）。 -/
 def expiryNotes (c : RawTable) : List String :=
@@ -1032,7 +1049,7 @@ def expiryNotes (c : RawTable) : List String :=
         | some (_, [_, k, _]) => (match hoursFromNow.literal? k >>= (·.get? "int64_value") with | some [.int h] => toString h | _ => "some")
         | _ => "some"
       some ("The table " ++ pathName c.1.1.2.1 ++ " is created with an expiry of " ++ hours ++
-        " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table with all its rows.")
+        " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table still there.")
 
 /-- 意味: 新しい列の制限。`table` は、テーブルに書かれた既定の丸め方。列に書かれた丸め方が、それに優先する。 -/
 def columnLimit (table : Option Bool) (c : RawColumn) : V Limit :=
@@ -1069,10 +1086,6 @@ def columnReasons (d : RawColumn) : List ReadRefusal :=
   alterReasons (((d.2.2.1.map (·.2.1)).getD []).filter fun (_, n, v, _) =>
     !(n == "rounding_mode" && (roundingWritten v.msg).isSome && [Ty.simple "NUMERIC", .simple "BIGNUMERIC"].contains d.2.1))
 
-/-- 意味: BigQuery が疑似列のために予約している名前。普通の列は、この名前を持てない。 -/
-def isPseudoName (n : String) : Bool :=
-  ["_partition", "_table_", "_file_", "_row_timestamp", "__root__", "_colidentifier"].any ((n.map Char.toLower).startsWith ·)
-
 /-- 意味: LIKE の元のテーブルの名前。LIKE が無ければ「なし」。 -/
 def likeName : Option RawLike → V (Option String)
   | none => .ok none
@@ -1090,18 +1103,20 @@ def setsExpiry (os : List RawOption) : Bool := os.any (·.2.1 == "expiration_tim
 /-- The page of LIKE, and those of COPY and CLONE, let the new table take over the options of the source.
 
 意味: LIKE、COPY、CLONE で作るテーブル `name` について分かっていること。`cols` は、答えにある元の列。元のテーブルがスクリプトから見えるなら、
-その制限、既定の値、パーティションの条件を求める設定、期限を引き継ぐ。期限のあるテーブルから、対象のテーブルは作れない。見えないなら、どれも無いことを、外で確かめることに加える。 -/
+その制限、既定の値、パーティションの条件を求める設定、テーブルの期限と、分割の期限を引き継ぐ。見えないなら、どれも無いことを、外で確かめることに加える。 -/
 def Scope.inherited (s : Scope) (what name source : String) (cols : List (String × Ty)) : V (ScopeTable × Scope) :=
   if source == name then notCovered what ("the table " ++ name ++ " itself") "another table"
   else match s.table? source with
     | some t =>
-      if t.expires && name == s.target then notCovered what (source ++ ", whose expiry the table of the pipeline takes over") "a source without an expiry"
-      else if t.cols = cols then
+      if t.cols = cols then
         let s := s.relies t (t.cols.map (·.1))
         .ok ({ t with name := name, made := true },
-          { s with notes := s.notes ++ roundingNotes name ((t.cols.map (·.1)).zip t.limits) ++ (if t.filtered then [filterNote name] else []) ++ if t.expires then [
-            what ++ " " ++ source ++ " makes the table " ++ name ++ ", which takes over the expiry of " ++ source ++
-              ". Confirm outside that the script ends before that time: every later statement finds the table with all its rows."] else [] })
+          { s with
+            copied := s.copied ++ [source]
+            fading := s.fading ++ if s.fading.contains source then [name] else []
+            notes := s.notes ++ roundingNotes name ((t.cols.map (·.1)).zip t.limits) ++ (if t.filtered then [filterNote name] else []) ++ if t.expires then [
+              what ++ " " ++ source ++ " makes the table " ++ name ++ ", which takes over the expiry of " ++ source ++
+                ". Confirm outside that the script ends before that time: every later statement finds the table still there."] else [] })
       else refuse (.inconsistent "ResolvedCreateTableStmtProto" ("the columns of " ++ source ++ " are not those that were declared"))
     | none =>
       if source == s.target || (s.dropped ++ s.ended).contains source then notCovered what ("the table " ++ source ++ ", which does not exist here") "a table that exists"
@@ -1117,7 +1132,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
   let ((_, path, scope, mode), options, written, _, like, _) := c.1
   let source? ← likeName like
   -- the definitions of LIKE have the pseudo columns of the source as well
-  let defs := if source?.isSome then written.filter fun d => !isPseudoName d.1 else written
+  let defs := if source?.isSome then written.filter fun d => !Schema.reservedName d.1 else written
   let name := pathName path
   let temp ← match scope with
     | "CREATE_TEMP" => .ok true
@@ -1132,7 +1147,8 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
     notCovered "CREATE TEMP TABLE" name "a name of one part, without _SESSION and without a dataset, under which the later statements read the table"
   if !temp && (Analyzer.nameParts? name).isNone then
     notCovered "CREATE TABLE" name "a name project.dataset.table, or CREATE TEMP TABLE with a name of one part"
-  withReasons (optionReasons (name == s.target) options ++ defs.flatMap columnReasons) (.ok ())
+  withReasons (optionReasons options ++ defs.flatMap columnReasons) (.ok ())
+  let s := s.fades name options
   let s := if demandsFilter options then { s with notes := s.notes ++ [filterNote name] } else s
   -- a table of this name that ended with an earlier job is not there any more
   let before : List Command := if s.ended.contains name then [.drop name true] else []
@@ -1153,7 +1169,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
       | .table h n _ is =>
         if is ≠ List.range h.all.length then refuse (.inconsistent "ResolvedTableScanProto" ("not every column of " ++ n))
         else do
-          let copied := h.all.filter fun c => !isPseudoName c.name
+          let copied := h.all.filter fun c => !Schema.reservedName c.name
           let (t, s) ← s.inherited what name n (copied.map fun c => (c.name, c.type))
           .ok (before ++ [.create name mode temp ⟨copied.map fun c => (c.name, c), source⟩], made s t)
       | _ => notCovered what "a source that is no table" "a table, without FOR SYSTEM_TIME"
@@ -1230,6 +1246,14 @@ theorem passOver_noted {s s' : Scope} {what name effect : String} {table quiet :
   · cases h
   · cases h
     exact ⟨rfl, _, List.mem_append_right _ List.mem_cons_self, passedNote_isPassed what name effect⟩
+
+/-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
+
+意味: テーブル `name` の設定 `os` だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。 -/
+def Scope.setOptions (s : Scope) (what name : String) (os : List RawOption) (quiet : Bool) : V (List Command × Scope) :=
+  if os.any expiresPartitions && !(s.table? name).any (fun t => t.made || t.name == s.target) then
+    notCovered what ("partition_expiration_days of " ++ name) "a table that a statement before made; of another table, set the expiration where the table is declared"
+  else withReasons (alterReasons (os.filter (!expiresPartitions ·))) ((s.fades name os).passOver what name "changes what is written about it" true quiet)
 
 /-! ## ALTER TABLE on columns -/
 
@@ -1480,14 +1504,11 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
     else s.passOver what (pathName path) "changes who may use it" (["TABLE", "VIEW"].contains kind) false
   | .alter view (path, actions, quiet) =>
     match actions.mapM RawAction.only? with
-    | some os =>
-      withReasons (alterReasons os.flatten)
-        (s.passOver (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) "changes what is written about it" true (quiet.getD false))
+    | some os => s.setOptions (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) os.flatten (quiet.getD false)
     | none =>
       if view then notCovered "ALTER VIEW" "a change of a column" "SET OPTIONS"
       else s.alterOf (pathName path) (quiet.getD false) actions
-  | .options path os quiet =>
-    withReasons (alterReasons os) (s.passOver "ALTER TABLE" (pathName path) "changes what is written about it" true (quiet.getD false))
+  | .options path os quiet => s.setOptions "ALTER TABLE" (pathName path) os (quiet.getD false)
 
 /-! ## Variables -/
 
@@ -1594,7 +1615,7 @@ def Scope.readable (s : Scope) (m : Msg) : Msg × List (Col × String) :=
 
 /-- 意味: 文の答えを、書かれたことを失わずに読む。定数と関数の名前の書き方は、解析した文字列について確かめる。 -/
 def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) :=
-  withReasons (constantReasons it.sql m ++ nameReasons env.spelling it.sql m)
+  withReasons (constantReasons it.sql m ++ (nameReasons env.spelling it.sql m ++ timeReasons it.sql m))
     (((rawRule env).parse (s.readable (unplaced m)).1).map (·, (s.readable (unplaced m)).2))
 
 /-- 意味: メッセージが、問い合わせを含む式か、GoogleSQL の組み込みでない関数の呼び出しであること。 -/

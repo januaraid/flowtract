@@ -98,6 +98,9 @@ def fixed : List (String × String) :=
     ("The declared schemas of the external input tables (identity.schemasSha256) and the parts of the contracts that are data (identity.contractsSha256) are read, without evaluating code of the project, from Lean modules that Flowtract had lake compile in this run: from a copy of the sources of the project and of the packages it names by a local path, taken when the run began and read a second time for comparison, in a build area of its own inside the project (.flowtract); nothing that the user or an earlier run compiled of them is used. The packages the project requires at a fixed revision are used as lake finds them, and so is the formal package of Flowtract, which, when the project names it by a local path, must consist of the compiled modules the tool was built with. Compiling runs lake, the Lean compiler and code of the project (its lakefile, and macros, elaborators and commands of its source files) with the rights of the caller, without a sandbox. Trusted, not proved: lake and the Lean compiler, that is, that the compiled modules are the compilation of the copied sources; the copying and its comparison; the packages at a fixed revision as they are found; the loading of the compiled modules and the reading of the declaration from them. The translation step itself is handed the schemas and the contracts as documents and recomputes their digests; it does not see how they were obtained. That the declarations of the external input tables and the data read of a contract are those of the constants is confirmed by the Lean kernel in a verification (for the contracts the closure uses), not here.",
      "外部入力表の宣言されたスキーマ（identity.schemasSha256）と、契約のうちデータである部分（identity.contractsSha256）は、プロジェクトのコードを評価せずに、Flowtract がこの実行で lake にコンパイルさせた Lean モジュールから読む。それらは、プロジェクトのソースと、プロジェクトがローカルパスで名指すパッケージのソースのコピー（実行の開始時に取り、比較のために 2 回目に読む）から、プロジェクトの中にある Flowtract 自身のビルド領域（.flowtract）でコンパイルする。利用者や以前の実行がそれらからコンパイルしたものは、何も使わない。プロジェクトが固定されたリビジョンで要求するパッケージは、lake が見つけたとおりに使う。Flowtract の形式パッケージも同じであり、プロジェクトがそれをローカルパスで名指すときは、ツールのビルドに使ったコンパイル済みモジュールと一致しなければならない。コンパイルは、lake、Lean のコンパイラ、プロジェクトのコード（lakefile と、ソースファイルのマクロ、エラボレータ、コマンド）を、呼び出した人の権限で、サンドボックス無しに実行する。信頼し、証明していないこと：lake と Lean のコンパイラ、つまりコンパイル済みモジュールがコピーしたソースのコンパイル結果であること。コピーとその比較。固定されたリビジョンの、見つかったとおりのパッケージ。コンパイル済みモジュールの読み込みと、そこからの宣言の読み取り。翻訳ステップ自身は、スキーマと契約を文書として渡され、そのダイジェストを計算し直す。それらがどのように得られたかは見ていない。外部入力表の宣言と、契約から読み取ったデータが、定数のものと同じであることは、ここではなく、検証のときに Lean のカーネルが確かめる（契約は、依存閉包が使うものについて）。"),
     -- trust
+    (Translate.metadataStatement,
+     "INFORMATION_SCHEMA のビューと __TABLES__ は、実行が表を書く間に変わる。Flowtract は、それらを名前で見分け（Flowtract.Schema.metadataName）、実行の 1 つの文だけが読むときにだけ受け付ける（Flowtract.Translate.checkMetadata）。行については、宣言された列と、明示された前提のほかに何も仮定しないので、反例が、実際の実行では残らない行を示すことがある。読む文は、成果物が宣言する依存から数える。その依存には、問合せが名前を挙げる表がすべて無ければならない。論理ビューは、それを読む側で数える。ツールが、読むノードの問合せの前後に送る SQL は、GoogleSQL で読む表を挙げるときに使う語が無ければ、表を読まないとみなす（Flowtract.Translate.readsNoTable）。そのような SQL が呼ぶルーチンは、中で表を読むことがある。それには契約が要り、結果について分かっているのは、契約が述べることだけである。GoogleSQL に、ほかに表を読む書き方が無いことと、1 つの文がそのようなビューの 1 つの状態を見ることは、仮定であり、証明していない。"),
+    -- trust
     ("A proposition is reported as proved when the Lean kernel accepted a theorem of the project as a proof of the goal generated in this run from the model of the given compiled artifacts, and the theorem depends on no axiom other than propext, Classical.choice and Quot.sound. The goal is built by the verifier from the translation of this run, never read from a generated file: a proof made for another model, another statement or other assumptions is not accepted. What the kernel is asked is stated over a certificate of the model: the verifier writes the model of this run, with all its cases (each table that keeps its content between runs is there or not before the run, a full refresh is asked for or not), a second time as a tree of numbers, texts and lists (Flowtract.Verify.Program.toTree, a definition of the specification that is proved to determine the model, Program.toTree_injective), the kernel must accept that the model term the verifier built has exactly this tree, and for every theorem the kernel must accept that it proves the goal for every model with this tree (Flowtract.Verify.certPost and its siblings; equivalent to the goal of the model by the theorem certPost_iff). So the correctness of the large model term the verifier builds is not trusted: a wrong term is either rejected by the kernel, which ends the run as a failure, or cannot make the kernel accept a proof for another model. In the same way the kernel must find the requirement systems and the evidence, as the constants of the project define them, equal to what the verifier read from them (Flowtract.Spec.systemsTree, evidenceTree; for the requirement systems equal up to the texts written for people — titles, purposes, the words of conditions, descriptions —, which the verifier does not certify and which change no verdict and no exit code: Flowtract.Verify.outcome_of_systemTree; a title, purpose or condition text is shown in this report only where it is written as a text literal), and the data it read of the contracts of external processing equal to those of the constant the goals refer to, with no two contracts for one callee and with every query of the closure well typed under them (Flowtract.Verify.certDeclared), and the declarations of the external input tables, as the constant of schemas of the project defines them, equal to what the verifier read from it (Flowtract.Verify.schemasTree), of which every input table in the goals must be the one declaration of that table (Flowtract.Verify.verified_schemas); otherwise the run ends as a failure. Trusted: the Lean kernel and toolchain and the loading of the compiled modules of the project; the compiled code of the verifier that computes the tree of the model of this run and writes it as a literal (numerals, string literals and list constructors only); that naming a constant of the project by its name (the statements, the assumptions, the theorems, the constants of the systems and of the evidence) refers to that constant; and the code of the verifier that puts these questions to the kernel and records the answers (the second check of every theorem and of what it depends on, the collection of axioms).",
      "命題を証明済みと報告するのは、与えられたコンパイル済み成果物のモデルからこの実行で生成した目標の証明として、Lean のカーネルがプロジェクトの定理を受理し、その定理が propext、Classical.choice、Quot.sound 以外の公理に依存しないときである。目標は検証器がこの実行の翻訳から組み立てる。生成されたファイルから読むことは無い。別のモデル、別の文、別の前提のために作られた証明は受理しない。カーネルに問うことは、モデルの証明書の上で述べる。検証器は、この実行のモデルを、数と文字と並びの木としてもう一度書く（Flowtract.Verify.Program.toTree。仕様の定義であり、木がモデルを決めることを証明している。Program.toTree_injective。モデルは、すべての場合を含む。実行の間で内容を保つどの表も、実行の前に在る場合と無い場合があり、全件更新を求める場合と求めない場合がある）。カーネルは、検証器が組み立てたモデルの項がちょうどこの木を持つことを受理しなければならず、どの定理についても、この木を持つすべてのモデルについて目標を証明していることを受理しなければならない（Flowtract.Verify.certPost とその仲間。モデルの目標と同値であることは、定理 certPost_iff）。したがって、検証器が組み立てる大きなモデルの項の正しさは信頼していない。誤った項は、カーネルが拒んで実行が失敗に終わるか、別のモデルについての証明をカーネルに受理させることができないか、のどちらかである。同じように、カーネルは、プロジェクトの定数が定める要件体系と証拠が、検証器がそこから読み取ったものと等しいと認めなければならない（Flowtract.Spec.systemsTree、evidenceTree。要件体系については、人向けの文 ― 題名、目的、条件の言葉、説明 ― を除いて等しいこと。人向けの文は検証器が確かめず、どの判定も終了コードも変えない：Flowtract.Verify.outcome_of_systemTree。題名、目的、条件の文は、文字列リテラルとして書かれているときだけ、この報告に示す）。さらに、外部の処理の契約から読み取ったデータが、目標が指す定数のデータと等しく、1 つの相手に 2 つの契約が無く、依存閉包のどのクエリにも、その契約のもとで型が付くこと（Flowtract.Verify.certDeclared）と、プロジェクトのスキーマの定数が定める外部入力テーブルの宣言が、検証器がそこから読み取ったものと等しいこと（Flowtract.Verify.schemasTree）も認めなければならない。目標が置くどの入力テーブルも、その中の、そのテーブルのただ 1 つの宣言でなければならない（Flowtract.Verify.verified_schemas）。そうでなければ、実行は失敗に終わる。信頼すること：Lean のカーネルとツールチェーン、プロジェクトのコンパイル済みモジュールの読み込み。この実行のモデルの木を計算し、リテラル（数、文字列、並びの構成子だけ）として書く、検証器のコンパイル済みのコード。プロジェクトの定数（文、前提、定理、要件体系と証拠の定数）を名前で指すと、その定数を指すこと。これらの問いをカーネルに出し、答えを記録する検証器のコード（すべての定理とその依存先の 2 回目の検査、公理の収集）。"),
     -- trust
@@ -145,16 +148,18 @@ def fixed : List (String × String) :=
     -- a view over tables of the pipeline
     (Translate.settledViewScope,
      "対象は、パイプラインの表を読む論理ビューか、マテリアライズドビューである。検証するのは、ビュー自身のクエリである。依存閉包の 1 回の実行が、ビューの読むパイプラインの表を作った後に 1 度だけ評価したときに得られる行を、前提を満たすどの入力についても述べる。ビューがそのように読まれ、ビュー自身が読む外部の入力テーブルがその実行から変わっていないことは、外部の前提として挙げる。もとの表より古い行を返しうるマテリアライズドビューでは、時点によらず、1 回の答えのもとになったもとの表の内容についての前提になる。読む利用者と時刻は、実行のものと違ってよい。ビューの中の SESSION_USER などの値は、読む側のものである。依存閉包の外の、ビューを読むクエリは、モデルに含まれない。そのような読み手が何を返すかについては、何も述べない。成功の種類の命題は、実行とビュー自身のクエリが失敗しえないことを述べるのであり、ビューの読み手が失敗しえないことは述べない（BigQuery は、ビューの条件が落とす行の上でも、読み手の式を評価することがある）。"),
+    (Translate.versionPremise,
+     "SQL が、テーブルを、過去のある時点の内容で読む（FOR SYSTEM_TIME AS OF）。モデルでは、そのような版を、別の入力テーブルとする。名前は、テーブルの名前に @past を付けたもので、時点が、タイムゾーンの付いた TIMESTAMP の定数で書かれていれば、1970-01-01 00:00:00 UTC からのマイクロ秒も付く。時点は、BigQuery が計算するものである。この句では、タイムゾーンの無い文字列は、UTC ではなく America/Los_Angeles の時刻になる。外部で確認すること：時点が計算でき、NULL でも未来でもなく、テーブルのタイムトラベルの期間の中にあること。読まれるものが、その時点に、ビューではなくテーブルで、版について宣言した列を持っていたこと。版の行と、実行の間のテーブルの行との関係は、モデルは何も述べない。テーブルについての前提は、その版の前提にはならない。@past だけが付いた版の行は、それを読むただ 1 つの文を実行する時点のものである。"),
     (Translate.viewReadingPremise,
-     "対象は論理ビューであり、依存する表が作られた後に読まれる。読まれるとき、それらの表は依存閉包の 1 回の実行が残した内容を持ち、ビュー自身が読む外部の入力テーブルは、その実行の間に持っていた行を持つ。読む時刻、読む利用者、そのほか、結果が引数だけで決まらないもの（SESSION_USER、名前で指定したタイムゾーンの規則、Cloud KMS の鍵など）は、読むときのものであり、実行のときと違ってよい。外部の関数の結果も同じである。表を作り直している間や、そうした入力が変わってから次の実行までの間に、ビューが何を示すかは、モデルに含まれない。"),
+     "対象は論理ビューであり、依存する表が作られた後に読まれる。読まれるとき、それらの表は依存閉包の 1 回の実行が残した内容を持ち、ビュー自身が読む外部の入力テーブルは、その実行の間に持っていた行を持つ。INFORMATION_SCHEMA のビューと __TABLES__ は、読むのがこのビューだけなので、ビューの 1 回の評価の中で同じ行が見えることだけが要る。読む時刻、読む利用者、そのほか、結果が引数だけで決まらないもの（SESSION_USER、名前で指定したタイムゾーンの規則、Cloud KMS の鍵など）は、読むときのものであり、実行のときと違ってよい。外部の関数の結果も同じである。表を作り直している間や、そうした入力が変わってから次の実行までの間に、ビューが何を示すかは、モデルに含まれない。"),
     (Translate.defaultCollationPremise,
      "パイプラインが表を作るデータセットのどれにも、既定の照合順序（default collation）が無い。あると、新しい表は、照合順序の書かれていない STRING の列のすべてにそれを引き継ぎ、その列の比較、結合、グループ化、並べ替えは、大文字と小文字を区別しなくなる。形式モデルは、区別する。照合順序のある列は、クラスタ化にも使えない。"),
     -- an operation of the closure
     (Translate.operationPremise,
-     "この操作の SQL は、モデルに含まれる。操作について、次の 5 つは調べていない。1 つ目：フレームワークが、成果物にある SQL を、そのまま 1 つのジョブとして送ること。2 つ目：途中で止まった実行の後に、このジョブが送り直されないこと。そのときには、文の一部がすでに実行されていることがある。3 つ目：操作が作るか消す表の名前に、論理ビューや、CREATE OR REPLACE TABLE で置き換えられず、DROP TABLE で消せないほかのものが無いこと。4 つ目：依存閉包が読むビュー、外部テーブル、宣言されたほかの入力が、操作の書く表の行を見せないこと（操作を待ってから読むものを除く）。Flowtract が比べるのは、名前とワイルドカードだけである。5 つ目：操作が期限を付けて残す表が、それに依存する閉包の最後のノードが読むときまで、すべての行を持って残っていること。操作が自分の名前のほかに残す、宣言された表については、実行の前のことを何も仮定しない。モデルの入力ではなく、宣言した列は、操作が作る列と、名前・型・順序を比べてある。前にあった内容を読むノードは、閉包に無い。"),
+     "この操作の SQL は、モデルに含まれる。操作について、次の 5 つは調べていない。1 つ目：フレームワークが、成果物にある SQL を、そのまま 1 つのジョブとして送ること。2 つ目：途中で止まった実行の後に、このジョブが送り直されないこと。そのときには、文の一部がすでに実行されていることがある。3 つ目：操作が作るか消す表の名前に、論理ビューや、CREATE OR REPLACE TABLE で置き換えられず、DROP TABLE で消せないほかのものが無いこと。4 つ目：依存閉包が読むビュー、外部テーブル、宣言されたほかの入力が、操作の書く表の行を見せないこと（操作を待ってから読むものを除く）。Flowtract が比べるのは、名前とワイルドカードだけである。5 つ目：操作がテーブルの期限（expiration_timestamp）を付けて残す表が、それに依存する閉包の最後のノードが読むときまで残っていること。文が設定する分割の期限は、この前提に入らない。モデルでは、その表のどの行も、読むどの場所でも、消えていてよい。操作が自分の名前のほかに残す、宣言された表については、実行の前のことを何も仮定しない。モデルの入力ではなく、宣言した列は、操作が作る列と、名前・型・順序を比べてある。前にあった内容を読むノードは、閉包に無い。"),
     -- the inputs during a run, the rows before a run
     (Translate.inputsUnchangedText,
-     "ここに挙げた外部の入力テーブルは、どれも、1 回の実行の中で最初にそれを読む文から最後に読む文まで、同じ行を持つ。モデルは、どの入力にも、実行の全体で 1 つの内容だけを持つ。フレームワークは文を順に送る。途中で入力が変わると、パイプラインの 2 つの表が違う行から作られることがある。モデルにそのような実行は無く、この報告のどの結果も、そのような実行については述べない。"),
+     "ここに挙げた外部の入力テーブルは、どれも、1 回の実行の中で最初にそれを読む文から最後に読む文まで、同じ行を持つ。パイプラインの表の上のビューや、読むたびに行が変わるものは、2 つの文が読むなら、これを満たさない。実行の 1 つの文だけが読む入力（INFORMATION_SCHEMA のビューと __TABLES__ は、必ずそうである。パイプラインの論理ビューを通して読む文も、それぞれ 1 つと数える）については、その文の中で読むときにだけ、これが要る。モデルは、どの入力にも、実行の全体で 1 つの内容だけを持つ。フレームワークは文を順に送る。途中で入力が変わると、パイプラインの 2 つの表が違う行から作られることがある。モデルにそのような実行は無く、この報告のどの結果も、そのような実行については述べない。"),
     (Translate.stateBeforeRunText,
      "これは、実行の前からある行についての前提である。この結果を使うどの実行の前にも、成り立つ必要がある。今回の実行の前だけではない。この前提を使う証明は、ほかの行から始まる実行について何も述べない。実行が残す行が再びこの前提を満たすかどうかは、この報告からは決まらない。それには、その性質を文に含む、証明済みの命題が要る（そのとき何が言えるかは、定理 Flowtract.Verify.Program.after_every_run が述べる）。"),
     (Translate.momentAssumptionText,
@@ -363,8 +368,8 @@ def fixed : List (String × String) :=
     ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
      "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に、コンパイル結果と同じ変数、target、フラグで実行される。失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。"),
     -- op.statement
-    ("Nothing removes rows or tables of the closure by age while they are read: no expiration set on an existing table, and no default table or partition expiration of its dataset. Such settings are not in the compiled artifacts.",
-     "依存閉包の表とその行が、読まれる間に、古さによって消されることは無い。既存の表に設定された期限も、そのデータセットの既定の表・パーティションの期限も無い。こうした設定は、コンパイル済み成果物には無い。"),
+    ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table has a partition expiration that is not declared, neither of its own nor from a default of its dataset. Such settings are not in the compiled artifacts. Where a declared expiration is used to tell which rows can be gone, the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began.",
+     "依存閉包の表とその行が、読まれる間に、プロジェクトが宣言した行の消失（ノードの設定のパーティションの期限と、入力の表の宣言の expires）のほかに、古さによって消されることは無い。期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。宣言に無いパーティションの期限は、表そのものの設定にも、データセットの既定にも無い。こうした設定は、コンパイル済み成果物には無い。宣言された期限を使って、消えうる行を決めるところでは、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。"),
     -- op.statement
     (GoogleSql.Tree.zonePremise,
      "文が実行されるときの既定のタイムゾーンは UTC である。プロジェクトにも組織にも別の既定（オプション default_time_zone）は無く、ジョブやセッションにも設定されていない。SQL は、タイムゾーンを書かずに TIMESTAMP か今の日付や時刻を使っており、そこでは、形式モデルも、解析のときに計算された定数も、UTC を使っている。"),
@@ -493,15 +498,38 @@ def wildcardEn : String :=
 def wildcardJa : String :=
   "名前が * で終わるので、この表は、問い合わせが読む時点で、* の前の部分で名前が始まるすべての表を表す。行はそのすべての表の行であり、ある表に無い列は、その表の行では NULL である。_TABLE_SUFFIX は、行のある表の名前の残りの部分である。BigQuery は、列をそのうち最も新しい表から取る。ここに挙げた列をその表で確認し、ここでモードが REQUIRED の列と、STRUCT の中の REQUIRED の項目が、すべての表に同じモードで有ることも確認する。さらに、列の型が、その列を持つどの表でも同じであること、ここに挙げた REPEATED の列がすべての表に有ること（モデルでは、入力の行に NULL の配列は無い）、そのような名前のビューが無いこと、表の分割とクラスタリングが、一緒に読めるものであることも確認する。BigQuery は、_TABLE_SUFFIX の条件で外れる表も含めて、これを見る。そうでなければ、問い合わせが失敗したり、配列が NULL になったりすることがある。"
 
+/-- 意味: 行が期限で消えるテーブルについての文。 -/
+def expiryEn : String :=
+  " The table loses rows by age: BigQuery deletes the rows of old partitions, or, if the name ends with *, old tables of that name, at a time that is not known. The formal model allows that any of its rows are gone, for every place that reads the table different ones; nothing is assumed of the number of days. If the name ends with *, confirm that at least one of the tables is there at every read."
+
+/-- 意味: `expiryEn` の日本語。 -/
+def expiryJa : String :=
+  "この表の行は、期限で消える。BigQuery は、古いパーティションの行を、名前が * で終わるなら名前の合う古い表も、いつとは分からない時点で消す。形式モデルは、表のどの行が消えていることも許し、消えている行は、表を読む場所ごとに違ってよい。日数については何も仮定していない。名前が * で終わるなら、どの読み取りの時点にも、名前の合う表が少なくとも 1 つ有ることを確認する。"
+
+/-- 意味: 分割の列と期限の分かっているテーブルについての文。入るのは、分割の列、単位、期限のミリ秒の数。 -/
+def agingEn : List String :=
+  [" The table loses rows by age: BigQuery deletes the rows of old partitions, at a time that is not known. Declared is that the table is partitioned by the column ", " by ",
+    ", in UTC, and that a partition expires ", " milliseconds after its end. The formal model allows that the rows whose partition can have reached that age are gone, also the rows without a value in that column and those outside the years 1960 to 2159, for every place that reads the table different ones; if the declared column is no DATE, DATETIME or TIMESTAMP column of the table, any rows. Confirm that the table has this partitioning, and that its expiration is and was never shorter."]
+
+/-- 意味: `agingEn` の日本語。 -/
+def agingJa : List String :=
+  ["この表の行は、期限で消える。BigQuery は、古いパーティションの行を、いつとは分からない時点で消す。宣言によれば、この表は、列 ", " の値を UTC の ",
+    " で区切って分割され、パーティションの期限は、その終わりから ", " ミリ秒である。形式モデルは、パーティションがその古さに達しうる行と、その列に値の無い行と、1960 年から 2159 年までの外の行が消えていることを許し、消えている行は、表を読む場所ごとに違ってよい。宣言した列が、この表の DATE、DATETIME、TIMESTAMP の列でなければ、どの行が消えていることも許す。表がこのとおりに分割されていて、期限が、これまでも今も、これより短くないことを確認する。"]
+
+/-- 意味: 部分の並びの先頭に、文 `s` をつないだもの。 -/
+def glue (s : String) : List String → List String
+  | [] => [s]
+  | x :: xs => (s ++ x) :: xs
+
 /-- 意味: 入力テーブルのスキーマについての前提の文。STRUCT の列の有無と、REQUIRED の列や項目が無い、1 つ、2 つ以上の別による。`en`、`ja` は、後に続く
 文とその日本語。 -/
-def schemaTemplates (en ja : String) : List Template :=
+def schemaTemplates (en ja : List String) : List Template :=
   let some' (more : String × String) (verb e j : String) : Template :=
-    schemaTemplate more [" That ", verb ++ Translate.requiredText ++ e ++ en] ["", "に NULL が無いことは、" ++ requiredJa ++ j ++ ja]
+    schemaTemplate more (" That " :: glue (verb ++ Translate.requiredText ++ e) en) ("" :: glue ("に NULL が無いことは、" ++ requiredJa ++ j) ja)
   let st := (Translate.structText, structJa)
-  [ schemaTemplate ("", "") [en] [ja],
+  [ schemaTemplate ("", "") en ja,
     some' ("", "") " holds no NULL" "" "", some' ("", "") " hold no NULL" "" "",
-    schemaTemplate st [en] [ja],
+    schemaTemplate st en ja,
     some' st " holds no NULL" "" "", some' st " hold no NULL" "" "",
     some' st " holds no NULL" Translate.nestedRequiredText nestedRequiredJa, some' st " hold no NULL" Translate.nestedRequiredText nestedRequiredJa ]
 
@@ -512,12 +540,12 @@ def existingRowsJa : String :=
 /-- 意味: 前からあるテーブルの、期待する列についての前提（`Verify.existingSchemaText`）。入る名前は、テーブルと、列の一覧。 -/
 def existingSchemaTemplate : Template where
   en := ["Where the table ", " exists before the run, it is a table with exactly these columns in this order: ", ". " ++ Translate.existingColumnsText]
-  ja := ["表 ", " が実行の前に在るなら、ちょうど次の列を、この順序で持つ表である：", "。これは、ノードの SQL が作る列である。実際の表は見ていない。どの列も NULL を許し（NULLABLE）、配列の列は REPEATED である。長さ、精度、位取りの制限を持つ列は無い。ただし、表を作る文が書く制限は除く。それがあれば、この報告の別の前提が挙げる。" ++ existingRowsJa]
+  ja := ["表 ", " が実行の前に在るなら、ちょうど次の列を、この順序で持つ表である：", "。これは、ノードの SQL が作る列である。実際の表は見ていない。どの列も NULL を許し（NULLABLE）、配列の列は REPEATED である。長さ、精度、位取りの制限を持つ列は無い。照合順序（collation）を持つ列も、STRUCT の中の項目も無い。表は、データセットの既定の照合順序が後で外されても、作られたときの照合順序を持ち続ける。ただし、表を作る文が書く制限は除く。それがあれば、この報告の別の前提が挙げる。" ++ existingRowsJa]
 
 /-- 意味: スクリプトが作る、期限の付いたテーブルについての前提（`GoogleSql.Tree.expiryNotes`）。入る名前は、テーブルと、期限までの時間。 -/
 def expiryTemplate : Template where
-  en := ["The table ", " is created with an expiry of ", " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table with all its rows."]
-  ja := ["表 ", " は、作成から ", " 時間後を期限として作られる。スクリプトがその時刻より前に終わること（後のどの文が読むときにも、表がすべての行とともに在ること）を、外部で確認する。"]
+  en := ["The table ", " is created with an expiry of ", " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table still there."]
+  ja := ["表 ", " は、作成から ", " 時間後を期限として作られる。スクリプトがその時刻より前に終わること（後のどの文が読むときにも、表がまだ在ること）を、外部で確認する。"]
 
 /-- 意味: 前からあるテーブルの列の制限についての前提。入る名前は、テーブルと、制限の一覧。 -/
 def limitTemplate : Template where
@@ -526,8 +554,8 @@ def limitTemplate : Template where
 
 /-- 意味: NUMERIC(P, S) の列についての前提。入る名前は、列の一覧と、テーブル。 -/
 def roundingTemplate : Template where
-  en := ["The values written to the columns ", " of ", " are rounded with halves away from zero. Confirm outside that neither the table nor its dataset has the default rounding mode ROUND_HALF_EVEN."]
-  ja := ["列 ", "（表 ", "）に書く値は、ちょうど中間なら 0 から遠いほうに丸められる。表とそのデータセットの既定の丸め方が ROUND_HALF_EVEN でないことを、外部で確認する。"]
+  en := ["The values written to the columns ", " of ", " are rounded with halves away from zero. Confirm outside that neither the table nor its dataset has the default rounding mode ROUND_HALF_EVEN, and that these columns do not have it themselves, if the table is there already."]
+  ja := ["列 ", "（表 ", "）に書く値は、ちょうど中間なら 0 から遠いほうに丸められる。表とそのデータセットの既定の丸め方が ROUND_HALF_EVEN でないことと、表が既に在るなら、これらの列そのものの丸め方も ROUND_HALF_EVEN でないことを、外部で確認する。"]
 
 /-- 意味: パーティションの条件を求めるテーブルについての前提。入る名前は、テーブル。 -/
 def partitionFilterTemplate : Template where
@@ -537,8 +565,8 @@ def partitionFilterTemplate : Template where
 /-- 意味: 元のテーブルの期限を引き継ぐテーブルについての前提。入る名前は、文の種類、元のテーブル、作るテーブル、元のテーブル。 -/
 def takenExpiryTemplate : Template where
   en := ["CREATE TABLE ", " ", " makes the table ", ", which takes over the expiry of ",
-    ". Confirm outside that the script ends before that time: every later statement finds the table with all its rows."]
-  ja := ["CREATE TABLE ", "（元の表は ", "）が作る表 ", " は、元の表 ", " の期限を引き継ぐ。スクリプトがその時刻より前に終わること（後のどの文が読むときにも、表がすべての行とともに在ること）を、外部で確認する。"]
+    ". Confirm outside that the script ends before that time: every later statement finds the table still there."]
+  ja := ["CREATE TABLE ", "（元の表は ", "）が作る表 ", " は、元の表 ", " の期限を引き継ぐ。スクリプトがその時刻より前に終わること（後のどの文が読むときにも、表が在ること）を、外部で確認する。"]
 
 /-- 意味: 計算した文字列を実行することについての前提（`GoogleSql.Tree.textNote`）。入るのは、文字列。 -/
 def textTemplate : Template where
@@ -598,8 +626,12 @@ statement that is passed over, and that of a table that demands a partition filt
 （処理の名前、契約の一覧の中の位置、一覧の定数の名前）、変換しなかった文が成功するという前提（文の種類と対象）、パーティションの
 絞り込みを要求するテーブルについての前提（テーブルの名前）。 -/
 def templates : List Template :=
-  schemaTemplates "" "" ++ schemaTemplates pseudoEn pseudoJa ++ schemaTemplates wildcardEn wildcardJa ++
-    schemaTemplates (pseudoEn ++ wildcardEn) (pseudoJa ++ wildcardJa) ++
+  schemaTemplates [""] [""] ++ schemaTemplates [pseudoEn] [pseudoJa] ++ schemaTemplates [wildcardEn] [wildcardJa] ++
+    schemaTemplates [pseudoEn ++ wildcardEn] [pseudoJa ++ wildcardJa] ++
+    schemaTemplates [expiryEn] [expiryJa] ++ schemaTemplates [pseudoEn ++ expiryEn] [pseudoJa ++ expiryJa] ++
+    schemaTemplates [wildcardEn ++ expiryEn] [wildcardJa ++ expiryJa] ++
+    schemaTemplates [pseudoEn ++ wildcardEn ++ expiryEn] [pseudoJa ++ wildcardJa ++ expiryJa] ++
+    schemaTemplates agingEn agingJa ++ schemaTemplates (glue pseudoEn agingEn) (glue pseudoJa agingJa) ++
   [ existingSchemaTemplate, expiryTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
         passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
     filterTemplate, textTemplate, procedureTemplate, effectTemplate ] ++ contractTemplates

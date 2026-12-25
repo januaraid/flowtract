@@ -7,7 +7,7 @@ import Flowtract.GoogleSql.Tree.Limits
 "Within the range" says that a table converts. What can then be proved for it can still rest on
 something outside: on external contracts, on the premises Flowtract generates about the capacity of the
 execution environment, on failures that the model permits although the SQL seems to avoid them, on the columns of a table that is
-there before the run, on the default time zone, and on facts about single statements. All of these are taken
+there before the run, on the default time zone, on a table at an earlier point in time, and on facts about single statements. All of these are taken
 from the conversion of this very target (`Translate.Delivered`), so that they are what `translate` and `verify` state.
 -/
 
@@ -27,7 +27,8 @@ open Flowtract.GoogleSql.Tree (DataLimit)
 * `laterRead` — 対象が、パイプラインのテーブルを読む論理ビューかマテリアライズドビューで、テーブルができた後に読むことを前提とするか（`Translate.readingTexts`）。
 * `states` — 実行の前の内容を持ち越すテーブル。在るなら期待する列を持つことが、目標の前提になる（`Translate.Delivered.states`）。
 * `statements` — 文について外で確かめることのあるノード（`Translate.Delivered.statementPremises`）。
-* `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`）。 -/
+* `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`）。
+* `earlier` — 閉包のどこかで、テーブルを過去の時点の内容で読むか（`Translate.versionPremise`）。 -/
 structure Rests where
   contracts : List Callee
   premises : List (SizeKind × List String)
@@ -38,6 +39,7 @@ structure Rests where
   states : List String
   statements : List String
   zone : Bool
+  earlier : Bool
 
 /-- 意味: 変換の結果から取り出す。`cs` はプロジェクトの契約。 -/
 def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rests :=
@@ -49,7 +51,8 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     laterRead := Translate.readingTexts.any T.readingPremises.contains
     states := T.states.map (·.table)
     statements := (T.statementPremises.map (·.1)).eraseDups
-    zone := T.readingPremises.contains GoogleSql.Tree.zonePremise }
+    zone := T.readingPremises.contains GoogleSql.Tree.zonePremise
+    earlier := T.readingPremises.contains Translate.versionPremise }
 
 theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.Delivered} {f : Callee} :
     f ∈ (Rests.of cs T).contracts ↔ ∃ n ∈ T.nodes, f ∈ n.calls := by
@@ -58,7 +61,7 @@ theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.De
 /-- One thing the result about a target rests on. Closed: no constructor carries a text.
 
 意味: 「範囲内」の対象に付ける印。外部契約に頼ること、Flowtract が生成する前提の種類、条件に守られない式があること、データによる上限のある呼び出し、テーブルを読む論理ビューか
-マテリアライズドビューであること、実行の前からあるテーブルの列、既定のタイムゾーン、文について外で確かめること。 -/
+マテリアライズドビューであること、実行の前からあるテーブルの列、既定のタイムゾーン、文について外で確かめること、テーブルを過去の時点の内容で読むこと。 -/
 inductive Mark where
   | contract
   | size (k : SizeKind)
@@ -69,11 +72,12 @@ inductive Mark where
   | state
   | zone
   | statements
+  | earlier
   deriving DecidableEq
 
 namespace Mark
 
-def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .clock, .unprotected, .limit .jsonText, .limit .jsonValue, .limit .pattern, .laterRead, .state, .zone, .statements]
+def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .clock, .unprotected, .limit .jsonText, .limit .jsonValue, .limit .pattern, .laterRead, .state, .zone, .statements, .earlier]
 
 theorem mem_all (m : Mark) : m ∈ all := by
   cases m with
@@ -93,6 +97,7 @@ def name : Mark → String
   | .limit .jsonValue => "fails for some data: a JSON value nested more than 500 deep"
   | .limit .pattern => "fails for some data: a very long LIKE pattern"
   | .laterRead => "a logical or materialized view that is read after its tables were built"
+  | .earlier => "a table read at an earlier point in time"
   | .state => "a table that is there before the run has the columns its SQL makes"
   | .zone => "the default time zone is UTC"
   | .statements => "something to confirm outside about single statements"
@@ -105,6 +110,8 @@ def text : Mark → String
   | .clock => Translate.clockStatement ++ " Flowtract adds this premise about the moment of the run by itself, and shows it in the goals and the report. It says nothing about dates and times in the input data."
   | .unprotected =>
     "A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it."
+  | .earlier =>
+    "The SQL of the table, or of a table upstream, reads a table at an earlier point in time (FOR SYSTEM_TIME AS OF). In the model that version is an input table of its own. That the point in time lies inside the time travel window and that the table had the declared columns then is confirmed outside Flowtract."
   | .limit k => k.text
   | .laterRead =>
     "The table is a logical view over tables of the project, or a materialized view. What is proved for it holds of a reading after one run built these tables, with the external input tables it reads itself unchanged since that run. Who reads it, when, and what an external function then answers may differ from the run. What it shows at other times is not part of the model. Of a materialized view that may answer with older rows it holds of the contents one answer rests on, which can be of different moments; that the rows are the latest is not verified."
@@ -126,6 +133,7 @@ def Rests.marks (r : Rests) : List Mark :=
     | .unprotected => !r.unprotected.isEmpty
     | .limit k => r.limits.any (·.1 == k)
     | .laterRead => r.laterRead
+    | .earlier => r.earlier
     | .state => !r.states.isEmpty
     | .zone => r.zone
     | .statements => !r.statements.isEmpty
@@ -163,6 +171,12 @@ theorem Rests.laterRead_marked {cs : List Translate.ContractDecl} {T : Translate
   refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
   show Translate.readingTexts.any T.readingPremises.contains = true
   exact List.any_eq_true.2 ⟨p, hp, List.contains_iff_mem.2 h⟩
+
+theorem Rests.earlier_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
+    (h : Translate.versionPremise ∈ T.readingPremises) : .earlier ∈ (Rests.of cs T).marks := by
+  refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
+  show T.readingPremises.contains Translate.versionPremise = true
+  exact List.contains_iff_mem.2 h
 
 theorem Rests.zone_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
     (h : GoogleSql.Tree.zonePremise ∈ T.readingPremises) : .zone ∈ (Rests.of cs T).marks := by

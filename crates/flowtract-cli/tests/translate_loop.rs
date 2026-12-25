@@ -7,12 +7,14 @@
 //! argument) or `flowtract-translate` (otherwise), in the way the variable names. Started without it, it runs
 //! the checks (`harness = false`: there is no test framework around `main`).
 //!
-//! The stand-in translator of the mode `ok` asks for two requests of the analyzer self-test in its first
-//! round and ends in its second round with a text that states what arrived, so that the checks can compare
-//! it with what was sent. The checks that run the analyzer module need a build with a bundle
+//! The stand-in translator of the mode `ok` has the conversation (`--converse`: a line in, a line out, while its
+//! standard input stays open): it asks for two requests of the analyzer self-test, then for a third, and ends with a
+//! text that states what arrived, so that the checks can compare it with what was sent. The modes `rounds` and
+//! `broken` give no translation there, and the same is asked in rounds; every other mode is about the rounds, except
+//! `silent` and `deaf`, which never answer in the conversation. The checks that run the analyzer module need a build with a bundle
 //! (`FLOWTRACT_ANALYZER_BUNDLE` at build time); without one they are skipped, and the program says so.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -44,6 +46,10 @@ fn need(left: usize, requests: &[(&str, &str, &str)]) -> String {
     let items: Vec<String> = requests.iter().map(|(id, entry, payload)| format!("{{\"id\":\"{}\",\"entry\":\"{}\",\"payload\":\"{}\"}}", id, entry, payload)).collect();
     format!("{{\"schema\":\"flowtract-translate-step/1\",\"kind\":\"need\",\"roundsLeft\":{},\"requests\":[{}]}}", left, items.join(","))
 }
+
+/// The time limit, in seconds, of the runs whose translator never answers: long enough for what comes before it (the build of
+/// the small project).
+const SHORT: u64 = 15;
 
 /// The answer `proceed` with the limits of the run and the ends of a stopped run.
 fn proceed(seconds: u64, megabytes: u64) -> String {
@@ -120,6 +126,71 @@ fn seen(doc: &Value) -> String {
     out
 }
 
+/// The conversation of the stand-in translator (`Translator.converse`): the hand-over is the first line, the answers of the
+/// analyzer to every step `need` are one line, and the last line is the end or says that the rounds are to follow.
+fn converse(mode: &str) -> i32 {
+    // that the run came as far as this, for the checks of a translator that does not answer
+    let reached = || {
+        if let Some(file) = std::env::var_os("FT_MOCK_REACHED") {
+            std::fs::write(file, mode).unwrap();
+        }
+    };
+    if mode == "deaf" {
+        reached();
+        hang();
+    }
+    let line = || {
+        let mut text = String::new();
+        std::io::stdin().lock().read_line(&mut text).unwrap();
+        assert!(text.ends_with('\n'), "a line");
+        text.trim_end().to_string()
+    };
+    let say = |step: &str| {
+        println!("{}", step);
+        std::io::stdout().flush().unwrap();
+    };
+    let head = line();
+    let head = head.strip_suffix("]}").filter(|h| h.ends_with("\"responses\":[")).expect("the hand-over has no answers");
+    if mode == "silent" {
+        reached();
+        hang();
+    }
+    if !["ok", "broken"].contains(&mode) {
+        say("{\"schema\":\"flowtract-translate-step/1\",\"kind\":\"rounds\"}");
+        return 0;
+    }
+    let mut answers: Vec<String> = Vec::new();
+    loop {
+        let doc = parse(&format!("{}{}]}}", head, answers.join(","))).expect("the hand-over is JSON without a repeated key");
+        let step = ok_step(&doc);
+        if !step.contains("\"kind\":\"need\"") {
+            say(&step);
+            return 0;
+        }
+        // a step `need` of the conversation has the schema of `assess` and no number of rounds
+        say(&step.replace("flowtract-translate-step/1", "flowtract-assess-step/1").replace("\"roundsLeft\":1,", "").replace("\"roundsLeft\":0,", ""));
+        let more = line();
+        if mode == "broken" {
+            return 7;
+        }
+        // only the answers to this step
+        let more = more.strip_prefix("{\"responses\":[").and_then(|m| m.strip_suffix("]}")).expect("the answers");
+        answers.push(more.to_string());
+    }
+}
+
+/// What the stand-in translator says when the answers in `doc` have arrived: two requests, one more, the end.
+fn ok_step(doc: &Value) -> String {
+    let to_file = doc.get("read").unwrap().get("options").unwrap().arr().iter().any(|p| p.arr()[0].str() == Some("out"));
+    match doc.get("responses").unwrap().arr().len() {
+        0 => need(1, &[("q1", "ft_analyze", &hex(ANALYZE)), ("q2", "ft_extract_table_names", &hex(TABLE_NAMES))]),
+        2 => need(0, &[("q3", "ft_analyze", &hex(GARBAGE))]),
+        3 if to_file => with_file(last("0", "", "a note of the translator\n"), "answer.txt", &seen(doc)),
+        3 => last("0", &seen(doc), "a note of the translator\n"),
+        n => panic!("stand-in: {} answers", n),
+    }
+}
+
 fn stand_in(mode: &str) -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--write-effects") {
@@ -161,6 +232,9 @@ fn stand_in(mode: &str) -> i32 {
         print!("{}", SCHEMAS);
         return 0;
     }
+    if args == ["--converse"] {
+        return converse(mode);
+    }
     let mut text = String::new();
     std::io::stdin().read_to_string(&mut text).unwrap();
     let doc = parse(&text).expect("the input document is JSON without a repeated key");
@@ -172,6 +246,7 @@ fn stand_in(mode: &str) -> i32 {
             "crash-at-once" => return 7,
             "old-proceed" => "{\"schema\":\"flowtract-translate-step/1\",\"kind\":\"proceed\"}\n".to_string(),
             "slow" | "slow-model" => proceed(1, 8192),
+            "silent" | "deaf" => proceed(SHORT, 8192),
             "hungry" => proceed(3600, 256),
             _ => {
                 assert!(pairs.contains(&("framework", "dataform")) && pairs.iter().any(|(k, _)| *k == "project"));
@@ -182,12 +257,10 @@ fn stand_in(mode: &str) -> i32 {
         return 0;
     }
     assert!(args.is_empty(), "the translator gets no argument in a round");
-    let to_file = doc.get("read").unwrap().get("options").unwrap().arr().iter().any(|p| p.arr()[0].str() == Some("out"));
     let rounds = doc.get("responses").unwrap().arr().len();
-    let (analyze, names, garbage) = (hex(ANALYZE), hex(TABLE_NAMES), hex(GARBAGE));
+    let garbage = hex(GARBAGE);
     let step = match (mode, rounds) {
-        ("ok", 0) => need(1, &[("q1", "ft_analyze", &analyze), ("q2", "ft_extract_table_names", &names)]),
-        ("ok", 2) => need(0, &[("q3", "ft_analyze", &garbage)]),
+        ("rounds" | "broken", _) => ok_step(&doc),
         ("slow", _) => hang(),
         ("hungry", _) => {
             // up to twice the memory limit of the run (256 MB), in small steps and written to, so that it is
@@ -199,8 +272,6 @@ fn stand_in(mode: &str) -> i32 {
             }
             return 9;
         }
-        ("ok", 3) if to_file => with_file(last("0", "", "a note of the translator\n"), "answer.txt", &seen(&doc)),
-        ("ok", 3) => last("0", &seen(&doc), "a note of the translator\n"),
         ("file-and-exit4", _) => with_file(last("4", "", ""), "answer.txt", "x"),
         ("file-outside", _) => with_file(last("0", "", ""), "../answer.txt", "x"),
         ("file-always", _) => with_file(last("0", "", ""), "answer.txt", "x"),
@@ -309,10 +380,10 @@ fn checks() {
         return;
     }
 
-    // --- the whole loop: three rounds, three requests, the texts verbatim
+    // --- the whole conversation: three requests, the texts verbatim; in the mode `ok` the stand-in knows no rounds
     let started = std::time::Instant::now();
     let Outcome::Final { code: 0, stdout: Some(text), stderr } = case.run("ok", &["--format", "lean"]) else { panic!("no final step") };
-    println!("ok: one run of the loop (3 rounds, 3 requests) took {} ms in this process", started.elapsed().as_millis());
+    println!("ok: one conversation (3 requests) took {} ms in this process", started.elapsed().as_millis());
     assert_eq!(stderr, "a note of the translator\n");
     assert!(text.ends_with("no line end after this"));
     let bundle = flowtract_analyzer::Bundle::embedded().unwrap();
@@ -354,7 +425,12 @@ fn checks() {
     let Outcome::Final { stdout: Some(again), .. } = case.run("ok", &[]) else { panic!("no final step") };
     assert!(!again.is_empty());
     assert_eq!(again, text.replace("format=lean", "format="), "two runs agree");
-    println!("ok: the loop, the document and the answers of the module");
+    // a conversation without a translation, and one that breaks off: the rounds begin from nothing and give the same
+    for mode in ["rounds", "broken"] {
+        let Outcome::Final { code: 0, stdout: Some(text), .. } = case.run(mode, &[]) else { panic!("{}: no final step", mode) };
+        assert_eq!(text, again, "{}", mode);
+    }
+    println!("ok: the conversation, the rounds after it, the document and the answers of the module");
 
     // --- the output directory: one file, under the name the translator gives
     let out = work.join("out").join("made-by-the-run");
@@ -441,6 +517,20 @@ fn checks() {
         }
     }
     assert!(clock.elapsed() < std::time::Duration::from_secs(20), "stopped at the deadline: {:?}", clock.elapsed());
+    // a translator that never answers in the conversation: one that took the hand-over, and one that does not even read it
+    let reached = work.join("reached");
+    std::env::set_var("FT_MOCK_REACHED", &reached);
+    for mode in ["silent", "deaf"] {
+        let clock = std::time::Instant::now();
+        match case.run(mode, &[]) {
+            Outcome::Final { code: 5, stdout: Some(o), stderr } if o.is_empty() && stderr == "stopped by the time limit\n" => {}
+            other => panic!("{}: {:?}", mode, other),
+        }
+        assert_eq!(std::fs::read_to_string(&reached).ok().as_deref(), Some(mode), "the conversation had begun before the deadline");
+        assert!(clock.elapsed() < std::time::Duration::from_secs(SHORT + 5), "stopped at the deadline: {:?}", clock.elapsed());
+        println!("ok: a translator that never answers ({}) is stopped at the time limit of {} s ({:?})", mode, SHORT, clock.elapsed());
+    }
+    std::env::remove_var("FT_MOCK_REACHED");
     let clock = std::time::Instant::now();
     let hungry = case.run("hungry", &[]);
     if cfg!(any(windows, target_os = "linux")) {

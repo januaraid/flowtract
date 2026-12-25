@@ -50,11 +50,11 @@
 | --- | --- | --- | --- |
 | `labels` | 1 | テーブルに付く名札 | |
 | `preserveGovernanceControls` | 1 | コマンドラインのツールは使わない。マネージドのサービスは、同じクエリで新しいテーブルを作って名前を入れ替える | |
-| `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 書かれた文字列は、テーブルを作る文にそのまま入る。列、`DATE(列)`、`DATE_TRUNC(列, 単位)`（単位は `MONTH`・`YEAR`）、`DATETIME_TRUNC`・`TIMESTAMP_TRUNC(列, 単位)`（単位は `HOUR`・`DAY`・`MONTH`・`YEAR`）、`RANGE_BUCKET(列, GENERATE_ARRAY(整数, …))` だけを読み、ほかは断る。作成の後のテーブルに、その名前の、式が受け付ける型の列が無ければ、`translate` が断る。前提: 既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
-| `clusterBy` | 3 | 行の置き方 | 列の名前だけを読み、ほかの文字列と、4 つを超える列は断る。作成の後のテーブルに、その名前の、クラスタリングできる型の列が無ければ、`translate` が断る。前提: 既存のテーブルのクラスタリングが、宣言と同じである |
+| `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 書かれた文字列は、テーブルを作る文にそのまま入る。列、`DATE(列)`、`DATE_TRUNC(列, 単位)`（単位は `MONTH`・`YEAR`）、`DATETIME_TRUNC`・`TIMESTAMP_TRUNC(列, 単位)`（単位は `HOUR`・`DAY`・`MONTH`・`YEAR`）、`RANGE_BUCKET(列, GENERATE_ARRAY(整数, …))` だけを読み、ほかは断る。テーブルを作る文のどれかの結果に、その名前の、式が受け付ける型の列が無ければ、`translate` が断る。前提: 既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
+| `clusterBy` | 3 | 行の置き方 | 列の名前だけを読み、ほかの文字列と、4 つを超える列は断る。テーブルを作る文のどれかの結果に、その名前の、クラスタリングできる型の列が無ければ、`translate` が断る。前提: 既存のテーブルのクラスタリングが、宣言と同じである |
 | `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている。依存するノードにも、警告を一つずつ付ける。変換（`translate`）は、文が分割の列を定数と比べて絞っていると分かれば、そのノードの警告を外し、検証しないクエリについての前提だけを残す。`uniqueKey` のある増分テーブルで、`updatePartitionFilter` も `incrementalPredicates` も無ければ断る（ツールの `MERGE` に絞り込みが無い） |
 | `updatePartitionFilter`、`incrementalPredicates` | 2 | 更新の文の条件。条件の外の行は、更新先と一致しない | 更新の宣言 |
-| `partitionExpirationDays` | 4（分割が無ければ 1） | 下の「期限」 | |
+| `partitionExpirationDays` | 3（分割が無ければ 1） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける |
 | `connection`、`tableFormat`、`fileFormat`、`storageUri` | 4 | Iceberg のテーブル。コマンドラインのツールとマネージドのサービスで、作られるものが違う | |
 
 ### `bigquery.additionalOptions`
@@ -65,7 +65,8 @@
 | `enable_change_history` | 1 | 変更の履歴を別に残す。行は変わらない | |
 | `kms_key_name` | 3 | 鍵を使えなければジョブが失敗する | 前提: 実行するアカウントが鍵を使える |
 | `require_partition_filter` | 3 | `requirePartitionFilter` と同じ | 同じ |
-| `expiration_timestamp`、`partition_expiration_days` | 4 | 下の「期限」 | |
+| `expiration_timestamp` | 3 | 下の「期限」 | 前提: テーブルを、その時刻より前に読む |
+| `partition_expiration_days` | 3 | 下の「期限」 | `partitionExpirationDays` と同じ |
 | `default_rounding_mode` | 4 | 保存される小数の値が変わる。作成の文への効き方を確かめていない | |
 | `max_staleness` | 4 | 読む側が、最後の変更より古い行を見ることがある | |
 | そのほか | 4 | 表に無い | |
@@ -125,7 +126,7 @@
 | `partition_by` の `time_ingestion_partitioning` | 4 | 列がテーブルから外れ、取り込みの時刻になる | |
 | `partition_by` の `copy_partitions` | 4 | 分割ごとの複製で、一括では置き換わらない | |
 | `require_partition_filter` | 3（ビューでは 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: 読むクエリは、どれも分割の列で絞っている |
-| `partition_expiration_days` | 4（ビューでは 1） | 下の「期限」 | |
+| `partition_expiration_days` | 3（ビューでは 1） | 下の「期限」 | 期限に達しうる分割の行が消えてもよいものとして変換する（分割か日数が分からなければ、どの行も）。前提: BigQuery が、書かれた日数を受け付ける。数でない値は 4 |
 | `enable_change_history` | 1（ビューでは 4） | 履歴を別に残す。ビューでは文が失敗する | |
 | `incremental_strategy`、`unique_key`、`merge_update_columns`、`merge_exclude_columns`、`incremental_predicates`、`predicates`、`partitions` | 2（増分更新でなければ 1） | 更新の文を決める | 更新の宣言。知らない方式は断る |
 | `incremental_strategy: microbatch` | 2 | dbt は、期間ごとのバッチに分け、`event_time` の宣言されたテーブルを `ref` か `source` で読む位置に、期間の条件を加える。条件も、実行するバッチも、成果物に無い | 本文（`raw_code`）から条件を付けたクエリを組み立て、どの期間のバッチについても検証する。条件を除いたものが `compiled_code` と同じでなければ断る。ほかに断るもの: Jinja の文、`config`・`this`・`ref`・`source` のほかの呼び出し、列の名前でないか、引用符で囲むと宣言された（`quote`、`quoting.column`）`event_time`、フック、`sql_header`、`granularity` と違う `batch_size`（`granularity` を書かないものも）、自分のテーブルを読みうるのに `concurrent_batches: false` でないモデル。前提: 警告 `setting_premise` が挙げる 4 つの事実（すべてのバッチの成功など） |
@@ -151,9 +152,31 @@
 
 ## 期限
 
-分割の期限と `expiration_timestamp` は、前提を付けて受け入れることをしない。期限より古い分割の行は、その実行が書いたものでも消えるので、テーブルの内容がクエリの結果と同じであると言えなくなる。「古い行が無い」という前提は、入力と実行の時刻の両方についてのもので、設定から正確な文にできない。
+**分割の期限**（`partitionExpirationDays`、`partition_expiration_days`）は、行を消す。いつ消えるかは、設定からは決まらない。そこで、形式モデルでは、**消えうる行**のどれが、いつ消えていてもよいものとする。
 
-データセットの既定の期限は、成果物に書かれていない。閉包のテーブルの行や分割が期限で消えないことは、どの読み取りでも外部の前提として挙げる。
+消えうるのは、分割の終わり（UTC）からの長さが、文が始まってから 24 時間以内に期限に達しうる行である。残りの行は消えない。分割の列が NULL の行と、1960 年から 2159 年までの外の行は、消えるかどうかが公式の文書に書かれていないので、消えうるとする。
+分割の列と単位、期限の日数のどれかが分からなければ、どの行も消えうるとする。分かるのは、次の形である。
+
+- Dataform の `partitionBy`: 列、`DATE(列)`、`DATE_TRUNC(列, MONTH か YEAR)`、`DATETIME_TRUNC(列, 単位)`、`TIMESTAMP_TRUNC(列, 単位)`。単位は HOUR、DAY、MONTH、YEAR
+- dbt の `partition_by`: `data_type` が date、datetime、timestamp のもの
+- 日数: 数字か、小数点を 1 つ持つ数字（端数のミリ秒は切り捨てる）。2 か所に書かれていれば、分からないものとする
+
+- 期限のあるテーブルを読むところでは、読む場所ごとに、消えうる行のどれが欠けていてもよい。1 つの問い合わせが同じテーブルを 2 か所で読めば、欠ける行はそれぞれで違ってよい。
+- 期限を設定したノードのテーブルには、実行の後、消えうる行のどれが欠けていてもよい。
+- 要件は、消えうる行のどれが欠けていても成り立つことを証明する。「出力のどの行も正しい」という要件は、ふつうそのまま証明できる。「入力の注文がすべて出力にある」という要件は、行が消えるので成り立たず、反例が確かめられる。「期限に達していない日の注文がすべて出力にある」という要件は証明できる（docs/verify-guide.md の「行が期限で消えるテーブル」）。
+- ノードの前後の文や増分更新の文が、そのノードのテーブル自身を読むところでも、同じである。
+- 外で確認する前提: テーブルが宣言のとおりに分割されていること。期限が、これまでも今も、宣言より短くないこと。どの文も、始まってから 24 時間以内に行を読み終えること。結果を読む側が、結果を書いた最後の文が始まってから 24 時間以内に読むこと。
+
+**テーブルの期限**（`expiration_timestamp`、`hours_to_expiration`）は、テーブルを一度に消す。それまでの行は変わらないので、その時刻が、テーブルを書く実行の後にあり、どの読み取りもその前に終わることを前提として挙げる。
+
+**入力テーブルの分割の期限**は、スキーマの宣言に `expires := .partitions "day" .day 2592000000`（分割の列、単位、期限のミリ秒）と書く。分からなければ `expires := .anyRow` と書く。`flowtract import-bq-schema` は、メタデータの `timePartitioning` から書く。読むところでの扱いは、ノードのテーブルと同じである。
+ワイルドカードテーブル（`events_*`）では、名前の合うテーブルの期限（`expirationTime`）も、行が消えることになるので、`expires := .anyRow` と書く。
+
+成果物にも宣言にも書かれていない期限（既存のテーブルに手で設定した期限、データセットの既定の期限）が無いことは、どの読み取りでも外部の前提として挙げる。
+
+SQL に自分で書いた `CREATE TABLE` の `OPTIONS` では、いまから何時間後という形の `expiration_timestamp` を受け付ける。`partition_expiration_days` は、操作（`type: "operations"`）の文が、自分の作るテーブルに設定するなら受け付ける（`CREATE TABLE` と、その後の `ALTER TABLE … SET OPTIONS`）。分割と日数は文から読み取らないので、そのテーブルでは、どの行も消えうるとする。操作のほかのノードの、前後の文に書いた設定は断る（4）。ノードの設定に書けば受け付ける。
+
+期限のあるテーブルをマテリアライズドビューが読むなら、作成と更新の計算でも、ビューを読む文のそれぞれでも、消えうる行が欠けていてもよい。
 
 ## `snapshot` の設定
 
@@ -186,5 +209,5 @@
 - 同じプロジェクトのモデルが作るテーブルを `source()` で読むモデルは、断る。dbt が、先に作るとは限らないからである。`ref()` に直す。
 - 契約の検査のために dbt が送る、行を返さない問い合わせと、権限を変える文は、`runs` に載せない。
 - 既定のプロジェクトを設定していない Dataform のコンパイル結果は、名前にプロジェクトが無い（実行のときに、認証情報のプロジェクトが使われる）。どのテーブルかが決まらないので、設定してコンパイルし直すよう述べて、使えない入力（3）とする。
-- `partitionBy` と `clusterBy`（dbt では `partition_by` と `cluster_by`）の列が、分割やクラスタリングのできる型で作成の後のテーブルに無ければ、`translate` が断る（4）。dbt の snapshot の列と、既存のテーブルの分割は確かめず、外で確認する前提とする。
+- `partitionBy` と `clusterBy`（dbt では `partition_by` と `cluster_by`）の列が、分割やクラスタリングのできる型でテーブルを作る文のどれかの結果に無ければ、`translate` が断る（4）。dbt の snapshot の列と、既存のテーブルの分割は確かめず、外で確認する前提とする。
 - マクロの本文は読まない。組み込みのマクロを置き換えうる名前のものは、警告 `macro_may_replace_builtin` で知らせる。
