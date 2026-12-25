@@ -64,16 +64,16 @@ theorem delivers {d : Core.Den} {cols : Core.Delivery} (h : (d.deliver cols).ok 
 theorem written_real_near {C : Core.Decls} {db : Database} {vs : Views} (hun : ∀ n p, vs.lookup n = some p → Core.workName ∉ p.tables) (hk : D.Known) (hc : C.width = D.core.width)
     (hT : TablesReal D T (C.runsOver ⟨w.env, x'⟩ node vs db)) (hw : w.Conforms C.contracts) (hx : Near C w x') (hf : C.Fits db) {s : Stmt}
     {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r))
-    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead⟩ w db ch node).ok = true)
-    {rows : Table} (hp : rows.Perm ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead⟩ w db ch node).rows) :
-    (∃ t, Stmt.Ev (meaning D ⟨w.env, x'⟩ node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Delivered ⟨cols.map (·.2), s.asRead⟩ := by
+    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead, none⟩ w db ch node).ok = true)
+    {rows : Table} (hp : rows.Perm ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead, none⟩ w db ch node).rows) :
+    (∃ t, Stmt.Ev (meaning D ⟨w.env, x'⟩ node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Delivered ⟨cols.map (·.2), s.asRead, none⟩ := by
   obtain ⟨h1, h2, h3⟩ := delivers hok
   have ho : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
   have h4 := (Core.Rel.runs_inline hun r _ _).1 (Core.Rel.den_runs_near hw hx hf (vs.plan r) (s := (.top node)) ht ho rfl h1)
   have h5 := (Core.Rel.den_typed hw hf _ ht ch (.top node) (Core.cellsTyped_full.2 ho)).rows
   change r.Runs _ _ node [] ((vs.plan r).den w db ch (.top node) []).rows at h4
   change ∀ ρ ∈ ((vs.plan r).den w db ch (.top node) []).rows, _ at h5
-  rw [show (vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead⟩ w db ch node = ((vs.plan r).den w db ch (.top node) []).deliver ⟨cols.map (·.2), s.asRead⟩ from rfl, h3] at hp
+  rw [show (vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead, none⟩ w db ch node = ((vs.plan r).den w db ch (.top node) []).deliver ⟨cols.map (·.2), s.asRead, none⟩ from rfl, h3] at hp
   generalize ((vs.plan r).den w db ch (.top node) []).rows = t at h2 h4 h5 hp
   obtain ⟨t', h6, h7⟩ := perm_back (mapM_some.1 (mapM_filterMap h2)) hp.symm
   refine ⟨⟨t', (Stmt.real hk hc hT h (h4.perm _ _ _ h6.symm)).1, ?_⟩, fun r hr => ?_⟩
@@ -83,10 +83,16 @@ theorem written_real_near {C : Core.Decls} {db : Database} {vs : Views} (hun : �
 
 theorem written_real {C : Core.Decls} {db : Database} {vs : Views} (hun : ∀ n p, vs.lookup n = some p → Core.workName ∉ p.tables) (hk : D.Known) (hc : C.width = D.core.width) (hT : TablesReal D T (C.runsOver w node vs db))
     (hw : w.Conforms C.contracts) (hf : C.Fits db) {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r))
-    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead⟩ w db ch node).ok = true)
-    {rows : Table} (hp : rows.Perm ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead⟩ w db ch node).rows) :
-    (∃ t, Stmt.Ev (meaning D w node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Delivered ⟨cols.map (·.2), s.asRead⟩ :=
+    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead, none⟩ w db ch node).ok = true)
+    {rows : Table} (hp : rows.Perm ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead, none⟩ w db ch node).rows) :
+    (∃ t, Stmt.Ev (meaning D w node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Delivered ⟨cols.map (·.2), s.asRead, none⟩ :=
   written_real_near (x' := w.ext) hun hk hc hT hw (fun _ _ _ _ _ => rfl) hf h ht hok hp
+
+/-- Whether a statement is run on some paths only says nothing about how its rows are delivered. -/
+theorem written_gate {q : Rel} {db : Database} {ch : Choice} {ts : List SqlType} {b : Bool} {g : Option Core.Gate} :
+    q.writtenAnswer ⟨ts, b, g⟩ w db ch node = q.writtenAnswer ⟨ts, b, none⟩ w db ch node := by cases b <;> rfl
+
+theorem delivered_gate {r : Row} {ts : List SqlType} {b : Bool} {g : Option Core.Gate} : r.Delivered ⟨ts, b, none⟩ ↔ r.Delivered ⟨ts, b, g⟩ := by cases b <;> rfl
 
 /-! ## The names so far -/
 
@@ -259,6 +265,19 @@ theorem Agree.shows_table (h : Agree D0 D C T its vs db0 db) (hs : Shows D0 C T 
     obtain ⟨t', h2, h3, h4⟩ := hs m hm w node ρo t same
     exact ⟨t', h2, by unfold Raw; rwa [ite_eq_right e], by simpa only [Decls.add, e, ↓reduceIte] using h4⟩
 
+/-- What the condition of a node reads is there. -/
+theorem Agree.readable (h : Agree D0 D C T its vs db0 db) (hs : Shows D0 C T its vs db D) (hT : TablesOk D0 T db0) (hR : TablesRun D0 T) {w : World}
+    {node : String} {x : Node} {ts : List SqlType} (hg : x.gated D C vs ts = true) : Readable T (meaning D0 w node) its x.gate := by
+  rintro g hx
+  simp only [Node.gated, hx, Option.all_some, Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at hg
+  obtain ⟨⟨⟨⟨-, g1⟩, g2⟩, g3⟩, -⟩ := hg
+  obtain ⟨lay, h4, -⟩ := Option.map_eq_some_iff.1 g3
+  obtain ⟨rows, h10, -⟩ := h.fits _ _ g1
+  obtain ⟨t, u, -, h5, -⟩ := h.tables_real hs hT hR w node _ lay h4 [] rows (by
+    simp only [Core.Decls.runsOver, g2, Option.getD_none, Core.Rel.Runs, Core.Decls.reading]
+    exact ⟨rows, h10, .refl _⟩)
+  exact ⟨_, h5⟩
+
 /-! ## The nodes one after the other -/
 
 variable {E : RunWorld}
@@ -273,8 +292,8 @@ theorem Nodes.real (hT : TablesOk D0 T db0) (hR : TablesRun D0 T) (hE : E.Confor
       Shows D0 C' T its' (Closure.views vs cl) (Closure.writtenNodes E vs cl st db).db D' ∧ C'.contracts = D0.contracts
   | [], _, _, _, _, _, _, _, hA, hs, _, h, _ => by
     cases h; exact ⟨_, _, _, .nil, hA, hs, hA.contracts⟩
-  | ⟨n, v, st⟩ :: rest, D, C, its, vs, db, cl, ch, hA, hs, hc, h, hok => by
-    obtain ⟨h1, cols, r, cl', h2, h3, h4, h⟩ := nodesConv_cons h
+  | ⟨n, v, st, g⟩ :: rest, D, C, its, vs, db, cl, ch, hA, hs, hc, h, hok => by
+    obtain ⟨h1, cols, r, cl', h2, h3, h4, hg, h⟩ := nodesConv_cons h
     have hw : C.width = D.core.width := by
       have : C.contracts = D.core.contracts := hA.contracts.trans hc.symm
       funext f; unfold Core.Decls.width Core.Decls.contract?; rw [this]
@@ -284,17 +303,33 @@ theorem Nodes.real (hT : TablesOk D0 T db0) (hR : TablesRun D0 T) (hE : E.Confor
       obtain ⟨rfl, rfl⟩ := hA.externs
       cases hc; exact hk
     rcases h with ⟨hx, h5, rfl⟩ | ⟨hx, h5, rfl⟩ <;> dsimp only at hx <;> subst hx
-    · obtain ⟨its', D', C', h6, h7⟩ := Nodes.real hT hR hE hk rest (hA.view hT h2 h1 h4) (hA.shows_view hs hT hR hk' hw h2) hc h5 hok
+    · obtain rfl := Node.gated_view hg
+      obtain ⟨its', D', C', h6, h7⟩ := Nodes.real hT hR hE hk rest (hA.view hT h2 h1 h4) (hA.shows_view hs hT hR hk' hw h2) hc h5 hok
       exact ⟨its', D', C', .view h6, h7⟩
     · unfold Closure.writtenNodes at hok ⊢
-      cases hd : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), st.asRead⟩ (E.at n) db (ch 0).choice n).ok with
+      dsimp only at hok ⊢
+      cases hd : ((Core.Delivery.pick ⟨cols.map (·.2), st.asRead, g⟩ db (vs.plan r)).writtenAnswer ⟨cols.map (·.2), st.asRead, g⟩ (E.at n) db (ch 0).choice n).ok with
       | false => simp [hd] at hok
       | true =>
         simp only [hd, ↓reduceIte] at hok ⊢
-        obtain ⟨⟨t, h6, h7⟩, h8⟩ := written_real hA.unread hk' hw (hA.tables_real hs hT hR (E.at n) n) (hA.contracts ▸ hE n) hA.fits h2 h3 hd ((ch 0).stored.perm _)
-        rw [meaning_externs hA.externs] at h6
+        have ⟨h6, h8⟩ : Ran T (meaning D0 (E.at n) n) its g st (.ok ((ch 0).stored.run
+            ((Core.Delivery.pick ⟨cols.map (·.2), st.asRead, g⟩ db (vs.plan r)).writtenAnswer ⟨cols.map (·.2), st.asRead, g⟩ (E.at n) db (ch 0).choice n).rows)) ∧
+            ∀ ρ ∈ (ch 0).stored.run
+              ((Core.Delivery.pick ⟨cols.map (·.2), st.asRead, g⟩ db (vs.plan r)).writtenAnswer ⟨cols.map (·.2), st.asRead, g⟩ (E.at n) db (ch 0).choice n).rows,
+              Core.Row.Delivered ρ ⟨cols.map (·.2), st.asRead, g⟩ := by
+          have hb := hA.readable hs hT hR (w := E.at n) (node := n) hg
+          have hp := (ch 0).stored.perm ((Core.Delivery.pick ⟨cols.map (·.2), st.asRead, g⟩ db (vs.plan r)).writtenAnswer ⟨cols.map (·.2), st.asRead, g⟩ (E.at n) db (ch 0).choice n).rows
+          generalize (ch 0).stored.run _ = rows at hp ⊢
+          rcases hA.ran hT h2 h3 hg with ⟨s', cols', r', k1, k2, k3, k4, k5, k6⟩ | ⟨k5, k6⟩
+          · rw [k5, written_gate, ← k2, ← k3] at hd hp
+            obtain ⟨⟨t, h6, h7⟩, h8⟩ := written_real hA.unread hk' hw (hA.tables_real hs hT hR (E.at n) n) (hA.contracts ▸ hE n) hA.fits k1 (k2 ▸ k4) hd hp
+            rw [meaning_externs hA.externs] at h6
+            exact ⟨(k6 _ _ _).2 hb ⟨_, h6, h7.symm⟩, fun ρ hρ => k2 ▸ k3 ▸ delivered_gate.1 (h8 ρ hρ)⟩
+          · rw [k5] at hp
+            obtain rfl := List.perm_nil.1 hp
+            exact ⟨(k6 _ _ _).2 hb rfl, nofun⟩
         obtain ⟨its', D', C', h9, h10⟩ := Nodes.real hT hR hE hk rest (hA.table (ns := cols.map (·.1)) h1 h8) (hA.shows_table hs h1 h8) hc h5 hok
-        exact ⟨its', D', C', .table ⟨_, h6, h7.symm⟩ h9, h10⟩
+        exact ⟨its', D', C', .table h6 h9, h10⟩
 
 theorem views_written : ∀ (cl : Closure) {vs : Views} {st : Nat → Step}, cl.all (·.2.isView) = true →
     Closure.writtenNodes E vs cl st db = ⟨db, true, []⟩

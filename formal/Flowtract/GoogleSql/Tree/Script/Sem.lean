@@ -250,9 +250,16 @@ def State.has (E : String → Option Bool) (st : State) (n : String) (temp : Boo
   | some c => some c.isSome
   | none => (E n).or (if temp then some false else none)
 
+/-- 意味: テーブルのすべての列を、そのまま読む問い合わせ。 -/
+def Target.all (t : Target) : Stmt := ⟨t.cols.map fun c => (c.name, c), t.scan, false⟩
+
 /-- **What a statement writes**: the contents of `Command.writes`, in this order.
 
-意味: 文が書く内容か、エラー。`T` は、文が読むテーブルの内容。変数を設定する文と ASSERT の問い合わせは、1 行を返す。 -/
+A statement of a branch that is not taken computes nothing. The table it would change keeps its rows: they are read and written as they are, which says of
+their order as little as every other statement does.
+
+意味: 文が書く内容か、エラー。`T` は、文が読むテーブルの内容。変数を設定する文と ASSERT の問い合わせは、1 行を返す。条件の付いた文は、条件の変数が TRUE の
+ときだけ行う。FALSE か NULL なら、文のどの部分も計算せず、行を変える文の対象は、いまの行のままである。条件が読めなければ、エラー。 -/
 inductive Command.Ev (T : Tables) : Command → Except Err (List (List (List Value))) → Prop
   | dml {t d rows} : Dml.Put M (.mk T []) t d (.ok rows) → Command.Ev T (.dml t d) (.ok [rows])
   | dmlErr {t d e} : Dml.Put M (.mk T []) t d (.error e) → Command.Ev T (.dml t d) (.error e)
@@ -267,6 +274,11 @@ inductive Command.Ev (T : Tables) : Command → Except Err (List (List (List Val
   | assertErr {q e} : Stmt.Ev M T q (.error e) → Command.Ev T (.assert q) (.error e)
   | query {b q rows} : Put q.types (Stmt.Ev M T q) (.ok rows) → Command.Ev T (.query b q) (.ok [])
   | queryErr {b q e} : Put q.types (Stmt.Ev M T q) (.error e) → Command.Ev T (.query b q) (.error e)
+  | taken {f c l res} : T f (.ok l) → Opened l → Command.Ev T c res → Command.Ev T (.gated f c) res
+  | passed {f t d l rows} : T f (.ok l) → ¬ Opened l → Put t.types (Stmt.Ev M T t.all) (.ok rows) → Command.Ev T (.gated f (.dml t d)) (.ok [rows])
+  | passedErr {f t d l e} : T f (.ok l) → ¬ Opened l → Put t.types (Stmt.Ev M T t.all) (.error e) → Command.Ev T (.gated f (.dml t d)) (.error e)
+  | skipped {f b q l} : T f (.ok l) → ¬ Opened l → Command.Ev T (.gated f (.query b q)) (.ok [])
+  | flagErr {f c e} : T f (.error e) → Command.Ev T (.gated f c) (.error e)
 
 /-- 意味: CREATE TABLE がテーブルを作りうること。OR REPLACE か、テーブルが無いとき。そのほかの、内容を書く文は、いつも行う。 -/
 def Command.runs (E : String → Option Bool) (st : State) : Command → Prop

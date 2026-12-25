@@ -47,6 +47,8 @@ nothing and prints no steps; the ones here hold all the same.
   UPDATE, MERGE, TRUNCATE and DELETE in its branches), loops whose rounds can be counted, temporary functions,
   `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself, transactions, `ALTER TABLE` on columns, `CREATE TABLE … LIKE`, `COPY` and `CLONE`,
   `DEFAULT` values, columns with a precision and a scale (`NUMERIC(10, 2)`: values are rounded, and too large ones are an error).
+  A statement in a branch that is not taken is not run: nothing of it is computed, and it cannot fail. The report of a counterexample says which
+  branches its run took, by the number of the condition in the script.
 - **SQL functions the project defines** need no contract: a Dataform operation with `CREATE OR REPLACE FUNCTION`, or an entry under `functions` of
   dbt. A call is replaced by the body. Not for a body with a subquery, an argument without a type, or another language than SQL
   (`docs/translate-guide.md` chapter 5).
