@@ -294,7 +294,7 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
         ((∀ e' ∈ done, e'.makes x.1 = false) ∧ (e.raw.name, takenNote x.1 x.2) ∈ d.statementPremises) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx => ?_⟩
-  obtain ⟨_, hc⟩ := hd.fits
+  obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
   exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, hd.taken b⟩
 
@@ -318,7 +318,7 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
       ∀ e ∈ done, ∀ x ∈ e.kinds, ∀ k, kindOf? f.static.content.nodes done x.1 = some k → x.2 = k := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx k hk => ?_⟩
-  obtain ⟨_, hc⟩ := hd.fits
+  obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
   exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).2 he hx hk
 

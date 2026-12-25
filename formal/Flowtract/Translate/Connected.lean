@@ -151,7 +151,7 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
             ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = v.name ∧ ZoneFree i d ds cs raw) ∧
           (n.Shown → Unzoned z.before z.item.sql z.answer)) ds cs raw := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
-  obtain ⟨_, hc⟩ := hd.fits
+  obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? viewFault? at hc
   have hz' := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1
   have hnames : d.nodes.map (·.name) = done.map (·.raw.name) := by simpa [Function.comp_def] using congrArg (List.map (·.1)) hd.same

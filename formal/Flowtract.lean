@@ -49,6 +49,7 @@ import Flowtract.Words.Parts.Conversions
 import Flowtract.Words.Parts.Guarded
 import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.Meta
+import Flowtract.Words.Parts.Moments
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Words.Parts.ScriptNodes
 import Flowtract.Words.Parts.Scale

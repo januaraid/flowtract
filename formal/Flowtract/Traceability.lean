@@ -6,6 +6,7 @@ import Flowtract.Reading.Parts
 import Flowtract.Reading.Quality
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Translate.Connected
+import Flowtract.Translate.Moments
 import Flowtract.Translate.BatchWindow
 import Flowtract.Rejections
 import Flowtract.Catalog
@@ -1664,12 +1665,25 @@ def requirements : List Entry := [
         description := {
           summary := "COMMIT の無いトランザクションの書き込みは、取り消される。それを、残る書き込みとして検証することはない。"
           technical := "トランザクションの始まりと終わりは、切り出した文の並びで調べる（transactions）。渡された変換のどのスクリプトも、この検査を通っている（step_transactions）。条件によって実行されたりされなかったりする所と、手続きの中のものは断る。"
-          limits := "ROLLBACK は、始まりからそこまでの文が書いたテーブルの行を、始まりの時のものに戻す文として読む（undoPieces）。それが BigQuery のする事の全部であることは信頼する。その間にテーブルを作るか消すか、変数の値を変えるスクリプトと、条件によって実行されたりされなかったりする ROLLBACK は断る。トランザクションが中断される実行は失敗であり、モデルの外にある。CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_TIME はトランザクションの始まりの時点を、CURRENT_DATETIME は文の始まりの時点を使うので、両方を使うトランザクションは断る。書式を指定した CAST がどちらの時点を使うかは文書に無いので、これらと並べて使うトランザクションも断る。"
+          limits := "ROLLBACK は、始まりからそこまでの文が書いたテーブルの行を、始まりの時のものに戻す文として読む（undoPieces）。それが BigQuery のする事の全部であることは信頼する。その間にテーブルを作るか消すか、変数の値を変えるスクリプトと、条件によって実行されたりされなかったりする ROLLBACK は断る。トランザクションが中断される実行は失敗であり、モデルの外にある。"
           scene := some {
             who := "2 つの文の書き込みを、両方とも残すか、両方とも残さないようにしたいデータ開発者"
             situation := "BEGIN TRANSACTION を書いたが、COMMIT TRANSACTION を書き忘れた"
             wants := "書き込みが残ると誤って検証されず、変換が断られて、書き忘れに気づく" } },
         statements := [``Flowtract.GoogleSql.Tree.transactions_closed, ``Flowtract.Translate.step_transactions] },
+      { title := "スクリプトのトランザクションの中の文は、合わせて 1 種類の現在の時刻しか使わず、トランザクションを開くスクリプトは、値が実行の時刻によりうるビューを読まない",
+        description := {
+          summary := "CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_TIME は、トランザクションの始まりの時点を、CURRENT_DATETIME は、文の始まりの時点を使う。モデルでは、どれも同じ時刻から決まる。2 つの時点が違うことを見落とさないように、混ぜて使うスクリプトは断る。"
+          scene := some {
+            who := "2 つの INSERT を 1 つのトランザクションにまとめたデータ開発者"
+            situation := "片方の文は CURRENT_TIMESTAMP() を、もう片方は CURRENT_DATETIME() を書いていて、間に長い処理がある"
+            wants := "2 つの列の時刻がいつも同じだという、実際には成り立たないことが、証明されない" }
+          technical := "渡された変換のどのスクリプトでも、トランザクションの始まりから終わりまでの、どの 2 つの文も、使う時刻は同じ種類である。文が呼び出すスクリプトの関数の本体の中のものも数える（step_one_clock）。ビューの問い合わせは、読む文の一部として動くが、スクリプトの文には現れない。そこで、トランザクションを開くスクリプトが読むどのビューも、それが読むビューを開いた計画の全体で、値が実行の時刻によりうる関数を呼び出さない（step_clock_views）。"
+          limits := [.list [
+            "トランザクションの外の文が読むビューも、同じノードのスクリプトがトランザクションを開くなら断る。",
+            "書式を指定した CAST がどちらの時点を使うかは、公式の文書に無いので、ほかのどの種類とも違うものとして扱う。"]]
+          trust := "どの関数が、トランザクションの始まりと文の始まりのどちらの時点を使うか（GoogleSql.Tree.nowKind?）と、値が実行の時刻によりうる関数の見分け方が正しいこと。" },
+        statements := [``Flowtract.Translate.step_one_clock, ``Flowtract.Translate.step_clock_views, ``Flowtract.Translate.clockFault?_none] },
       { title := "列の既定の値に書かれた CURRENT_TIMESTAMP の値は、NULL ではない TIMESTAMP の値とだけされ、同じ文の CURRENT_TIMESTAMP と等しいとはされない",
         description := {
           summary := "BigQuery は、既定の値を、行を書く時に計算する。その時点は、文の始まりの時点とは違いうる。"
