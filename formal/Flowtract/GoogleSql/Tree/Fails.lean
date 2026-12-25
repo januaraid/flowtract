@@ -308,6 +308,7 @@ theorem Rel.den_fails {D : Decls} {db : Database} (hw : w.Conforms D.contracts) 
     split at ht; rotate_left; · cases ht
     split at ht; rotate_left; · cases ht
     rename_i hk _ _ _ hform hn
+    obtain ⟨e1, -, e3⟩ := Form.whole_spec hform
     simp only [Rel.den, Den.table] at h
     cases hd : (q.den w db (ch.kid 0) (s.at 0) o.full).ok with
     | false => exact .inl (q.den_fails hw hx' hdb (s := s.at 0) hq ho hs hd)
@@ -315,12 +316,12 @@ theorem Rel.den_fails {D : Decls} {db : Database} (hw : w.Conforms D.contracts) 
       simp only [hd, Bool.true_and, ↓reduceIte] at h
       obtain ⟨e, h⟩ := extErrs_bad h
       exact .inr ⟨_, (q.den_runs_near hw hx' hdb (s := s.at 0) hq ho hs hd).perm _ _ _ ((ch.here.order 0).perm _).symm, e, (s.at 1).at 0, hs, (hx'.call hc ⟨hk, by
-        rw [hform]; exact hn ▸ fun r hr => (q.den_typed hw hdb hq _ _ (cellsTyped_full.2 ho)).rows _ (((ch.here.order 0).perm _).mem_iff.1 hr), by simp [hform, Form.oneRow]⟩).trans h⟩
+        rw [e1]; exact hn ▸ fun r hr => (q.den_typed hw hdb hq _ _ (cellsTyped_full.2 ho)).rows _ (((ch.here.order 0).perm _).mem_iff.1 hr), by simp [e3]⟩).trans h⟩
 
 /-! ## Expressions that always have a value -/
 
 /-- A column of the row or of the row outside is there. -/
-theorem Breaks.columns {o : Row} {es : List Expr} {u : Table} (h : Breaks w o es u) (hc : ∀ e ∈ es, (∃ i, e = .col i) ∨ ∃ i, e = .outer i) : False := by
+theorem Breaks.columns {o : Row} {es : List Expr} {u : Table} (h : Breaks w o es u) (hc : ∀ e ∈ es, (∃ i, e = .col i) ∨ (∃ i, e = .outer i) ∨ ∃ t v, e = .lit t v) : False := by
   obtain ⟨⟨os, ts, us, ho, hu, ht⟩, ρ, hρ, e, he, h⟩ := h
   have : ∃ t, e.type? os ts = some t := by
     clear h hc hu
@@ -334,7 +335,10 @@ theorem Breaks.columns {o : Row} {es : List Expr} {u : Table} (h : Breaks w o es
       | head => exact ⟨_, h1⟩
       | tail _ he => exact ih _ h2 he
   obtain ⟨t, ht⟩ := this
-  rcases hc e he with ⟨i, rfl⟩ | ⟨i, rfl⟩ <;> simp only [Expr.type?] at ht
+  rcases hc e he with ⟨i, rfl⟩ | ⟨i, rfl⟩ | ⟨_, _, rfl⟩
+  rotate_right
+  · simp [Expr.eval, EDen.pure] at h
+  all_goals simp only [Expr.type?] at ht
   · have h1 := (List.getElem?_eq_some_iff.1 ht).1
     rw [← (cellsTyped_full.2 (hu ρ hρ)).length] at h1
     simp only [Row.full, List.length_map] at h1

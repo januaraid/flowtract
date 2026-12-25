@@ -29,7 +29,7 @@ variable {D : Decls} {w : World} {db : Source} {node : String} {ρo : Row} {M : 
 /-- The call of a function that gives a new value at every call has no arguments. -/
 theorem fresh_ok {D : Decls} {W : Withs} {O : Outer} {cur : Slots} {f : Fn} {as : List Expr} {es : List Core.Expr} {hs hs' : List Hoist} {g : Core.FreshFn}
     {s : Core.SqlType} {e : Core.Expr} (h1 : Exprs.conv D W O cur as = .ok (es, hs))
-    (h : (do if as.length ≠ 0 ∨ f.safe ∨ g.type ≠ s then refuse (bareFn f)
+    (h : (do if as.length ≠ 0 ∨ g.type ≠ s then refuse (bareFn f)
              .ok (.col (cur.length + hs.length), hs ++ [.fresh g]) : V (Core.Expr × List Hoist)) = .ok (e, hs')) :
     as = [] ∧ e = .col cur.length ∧ hs' = [.fresh g] := by
   simp only [refuse_else] at h

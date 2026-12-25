@@ -291,6 +291,10 @@ def rows : List Row := [
     why := "残量の確認は、計算機の実際の値を見て行う。申告を形式化しても確かめたことにならない（B-2 の条件 7）。" },
   { principle := "G-3", number := 4, start := "異常な終わり方を確かめる検査", use := .notWorth
     why := "残量の確認は、計算機の実際の値を見て行う。申告を形式化しても確かめたことにならない（B-2 の条件 7）。" },
+  { principle := "G-3", number := 5, start := "AI の作業の並列数と、計算機", use := .notWorth
+    why := "作業の進め方の習慣で、判断事項ごとに問う意味が無い。" },
+  { principle := "G-3", number := 6, start := "尽きると計算機の全体が止まる", use := .notWorth
+    why := "上限が効いているかは、計算機の実際の値を見て分かる。申告を形式化しても確かめたことにならない（B-2 の条件 7）。" },
   { principle := "G-4", number := 1, start := "問題が起きたら、影響の範囲を", use := .judged
     why := "影響が及ぶ範囲と安全の見極めは、その場の事実の解釈である。" },
   { principle := "G-4", number := 2, start := "原因の調査・暫定の対処・恒久", use := .judged
@@ -299,6 +303,8 @@ def rows : List Row := [
     why := "必要最小限かは、影響の範囲の判断による。" },
   { principle := "G-4", number := 4, start := "データの消失や環境の破損など", use := .judged
     why := "危険の有無は、その場の事実の解釈である。急ぐ報告は、判定に関わらず先頭に出す。" },
+  { principle := "G-4", number := 5, start := "分担した作業は、途中で止まっ", use := .notWorth
+    why := "引き継げるかは、残されたコミットと記録を実際に見て分かる。申告を形式化しても確かめたことにならない（B-2 の条件 7）。" },
   { principle := "G-5", number := 1, start := "必要と決まった作業を、今の工", use := .byFacts,
     rules := [
       { key := "downgrade", effect := .forbid

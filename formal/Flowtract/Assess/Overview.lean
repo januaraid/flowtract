@@ -269,7 +269,7 @@ def NextStep.text : NextStep → String
   | .compileResults _ => "These incremental models need the other compile results of dbt (--compiled-incremental, --compiled-full-refresh)."
   | .metadata _ => "The columns of these external input tables are not known. The conversion needs them for every declared dependency, and the SQL that reads such a table could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>. This can settle what is not determined yet; a table counted as outside the range has a feature that metadata does not make supported."
   | .declareSource _ => "The SQL of these nodes reads a table that is neither built nor declared by the project. The details of the node name it; ask the user whether the declaration is missing."
-  | .contract _ => "These nodes call a function or a model whose meaning is not known to Flowtract. Find out with the user what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown). What the SQL shows about each call stands under DETAILS (contractsNeeded in the JSON form); the type of a result is never known from it."
+  | .contract _ => "These nodes call a function or a model whose meaning is not known to Flowtract. Find out with the user what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown). What the SQL shows about each call stands under DETAILS (contractsNeeded in the JSON form); the type of a result is known from it only for a built-in function the analyzer knows."
   | .unsupported _ => "These nodes use a feature this version does not support; the details of each node say which. Report it. Do not rewrite the SQL only to get past it."
   | .formalize _ => "For these final tables requirements can be written now: flowtract init, then flowtract instruct --task formalize. Whether a requirement can be proved is not known yet."
 
@@ -315,16 +315,26 @@ structure ContractNeed where
   node : String
   obstacle : Obstacle
   calls : List Provisional.Call
+  /-- What is known of the calls in this part where `calls` has nothing: table functions, models, aggregate functions, built-in functions
+  without a meaning, and statements only the words of which are known. -/
+  forms : List Wanted
   others : Bool
 
 /-- 意味: 妨げ `o` がいう関数の、ノードの中の呼び出し。 -/
 def callsFor (n : NodeReport) (o : Obstacle) : List Provisional.Call :=
   n.parts.flatMap fun p => p.calls.filter fun c => o.part == some p.part && (ofUnknown p.part c.path).detail == o.detail
 
+/-- 意味: 妨げ `o` のあるクエリの中の、契約を書ける呼び出し。妨げの文に名前が出る関数のものがあれば、それだけ。無ければ（モデルが分からない
+など）、そのクエリのもののすべて。 -/
+def formsFor (n : NodeReport) (o : Obstacle) : List Wanted :=
+  let ws := n.parts.flatMap fun p => if o.part == some p.part then p.wanted else []
+  let named := ws.filter fun w => ((Feature.upper o.detail).splitOn (Feature.upper w.function)).length > 1
+  if named.isEmpty then ws else named
+
 /-- 意味: 「追加の定義が必要」に区分された、ノードの妨げのすべて。 -/
 def contractsNeeded (r : Result) : List ContractNeed :=
   r.nodes.flatMap fun n => (n.counted.filter (·.cls == .additionalDefinition)).map fun o =>
-    ⟨n.name, o, callsFor n o, n.counted.any (·.cls != .additionalDefinition)⟩
+    ⟨n.name, o, callsFor n o, if (callsFor n o).isEmpty then formsFor n o else [], n.counted.any (·.cls != .additionalDefinition)⟩
 
 /-- 題名: 外部契約が要るという妨げは、どのノードのものも、契約の候補の一覧に必ず載る
 
@@ -336,12 +346,12 @@ def contractsNeeded (r : Result) : List ContractNeed :=
 * `o` — その妨げ。例: 契約の無い関数の呼び出し -/
 theorem contract_need_listed (r : Result) (n : NodeReport) (hn : n ∈ r.nodes) (o : Obstacle) (ho : o ∈ n.counted)
     (hc : o.cls = .additionalDefinition) : ∃ x ∈ contractsNeeded r, x.node = n.name ∧ x.obstacle = o := by
-  refine ⟨⟨n.name, o, callsFor n o, n.counted.any (·.cls != .additionalDefinition)⟩, ?_, rfl, rfl⟩
+  refine ⟨⟨n.name, o, callsFor n o, if (callsFor n o).isEmpty then formsFor n o else [], n.counted.any (·.cls != .additionalDefinition)⟩, ?_, rfl, rfl⟩
   exact List.mem_flatMap.2 ⟨n, hn, List.mem_map.2 ⟨o, List.mem_filter.2 ⟨ho, by simp [hc]⟩, rfl⟩⟩
 
 /-- 意味: 関数の名前が、契約を宣言できる形か（`Translate.names`）。 -/
 def declarableName (c : Provisional.Call) : Bool :=
-  (Translate.names c.name).isSome && !Translate.taken.contains c.name
+  contractible c.name
 
 def callJson (c : Provisional.Call) : Json :=
   .obj [("function", .str c.name), ("nameCanBeDeclared", .bool (declarableName c)),
@@ -349,11 +359,18 @@ def callJson (c : Provisional.Call) : Json :=
     ("argumentTypes", Translate.strs c.arguments), ("argumentTypesRestOnAssumption", .bool (!c.settled)),
     ("resultType", .null), ("analysedAsIfResultWere", .str c.assumed)]
 
+def formJson (w : Wanted) : Json :=
+  .obj [("function", .str w.function), ("form", .str w.form),
+    ("arguments", .arr (w.params.map fun p => .obj [("name", if p.name = "" then .null else .str p.name),
+      ("type", match p.type with | some t => .str t | none => .null)])),
+    ("resultType", match w.result with | some t => .str t | none => .null), ("columnsRead", Translate.strs w.columns),
+    ("notKnown", Translate.strs w.unknown)]
+
 def needJson (x : ContractNeed) : Json :=
   .obj ([("node", .str x.node), ("feature", .str x.obstacle.feature.name)] ++
     (match x.obstacle.part with | some p => [("query", .str p.word)] | none => []) ++
     [("basis", .str x.obstacle.basis.word), ("detail", .str x.obstacle.detail), ("nodeHasOtherObstacles", .bool x.others),
-      ("calls", .arr (x.calls.map callJson))])
+      ("calls", .arr (x.calls.map callJson)), ("forms", .arr (x.forms.map formJson))])
 
 /-! ## As a document and as text -/
 

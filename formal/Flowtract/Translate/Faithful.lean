@@ -170,7 +170,7 @@ theorem _root_.Flowtract.GoogleSql.Tree.TablesOk.view {ts : List Schema.Table} {
 /-! ## The contracts of the project promise at least what the tree meaning uses -/
 
 theorem ContractDecl.Describes.weaker {d : ContractDecl} {c : GoogleSql.Core.Contract} (h : d.Describes c) : d.contract.Weaker c := by
-  obtain ⟨h1, h2, h3, -, h4, h5, h6⟩ := h
+  obtain ⟨h1, h2, h3, -, h4, -, h5, h6⟩ := h
   refine ⟨h1.symm, fun a ha => ?_, fun a o _ ho => ?_, fun k hk => ⟨h6.trans hk, h2.symm⟩⟩
   · simpa only [GoogleSql.Core.Contract.TypedArgs, ContractDecl.contract, h2, h4] using ha
   · cases o with
@@ -282,8 +282,9 @@ theorem FullTables.run {U : Type} {F : FullTables U} {ts : List Schema.Table} (h
 theorem step_known (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) : (d.caseDecls cs p).Known := by
   obtain ⟨cs', hc', h1, h2, h3⟩ := step_contracts h
   obtain rfl : cs' = cs := Except.ok.inj (hc'.symm.trans hc)
-  intro m k mo c he c' hk
-  obtain ⟨-, -, -, -, -, x, hx, rfl⟩ := extern_registered (cs := cs') rfl he
+  intro e he c' hk
+  obtain ⟨x, hx, ex⟩ := externs_declared (cs := cs') he
+  rw [ex] at hk ⊢
   obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
   have e : y.contract.callee = x.contract.callee := by simpa using List.find?_some hk
   change y.callee = x.callee at e
