@@ -114,15 +114,15 @@ theorem page_shown :
 /-! ## The statement -/
 
 /-- What is shown of the statement and of the definition it uses. -/
-def stmtView : DeclView := declView now.find [] now (own stmtEntry)
-def firstColView : DeclView := declView now.find [] now (own firstColEntry)
+def stmtView : DeclView := declView now.find (some []) [] [] (own stmtEntry)
+def firstColView : DeclView := declView now.find (some []) [] [] (own firstColEntry)
 
 /-- 題名: 例: 文の論理構造として、全称の変数、前提、存在、連言、等式が読み取られ、他の定義の適用は適用のまま残る
 
 The structure of the statement: quantifiers, the premise, existence, conjunction and
 equality are recognized; applications of other definitions stay applications. -/
 theorem structure_shown :
-    stmtView.body = some
+    stmtEntry.value.map ofTm = some
       (.all "db" .default false (.ref "Database" []) (.all "t" .default false (.ref "Table" [])
         (.imp "h" .default (.app (.ref "Admissible" []) (.var 1 "db"))
           (.ex [] "rows" .default (.ref "Rows" [])

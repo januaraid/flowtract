@@ -26,7 +26,6 @@ reading_names Flowtract.Assist.requirement_dependencies : "x" => "文の識別�
 reading_names Flowtract.Catalog.conditionDelta_covers : "o" => "古い方の要件", "n" => "新しい方の要件"
 reading_names Flowtract.Catalog.conditionDelta_paired : "o" => "古い方の要件", "n" => "新しい方の要件", "q" => "古い方の条件", "p" => "新しい方の条件"
 reading_names Flowtract.Catalog.conditionsRearranged_iff : "o" => "古い方の要件", "n" => "新しい方の要件"
-reading_names Flowtract.Catalog.declView_complete : "x" => "一方の抽出結果"
 reading_names Flowtract.Catalog.itemChanges_nil : "o" => "古い方の要件", "n" => "新しい方の要件"
 reading_names Flowtract.Catalog.ofTm_injective : "t" => "一方の式", "u" => "もう一方の式"
 reading_names Flowtract.Catalog.partChanges_nil : "o" => "古い方の条件", "n" => "新しい方の条件"

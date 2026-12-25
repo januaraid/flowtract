@@ -355,8 +355,7 @@ def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option 
   let ranges ← findDeclarationRanges? n
   let lines := ranges.map fun r => (r.range.pos.line, r.range.endPos.line)
   let m := (moduleOf env n).getD .anonymous
-  let source := if external then none else
-    lines.bind fun (a, b) => t.source.slice m a b
+  let source := lines.bind fun (a, b) => t.source.slice m a b
   -- Generated for another declaration: no position of its own, or the position of a
   -- declaration whose name is a prefix of its name.
   let rangeOf := fun (x : Name) =>
@@ -654,6 +653,19 @@ def readSource (srcRoot libRoot : System.FilePath) (m : Name) :
   if (recorded.splitOn s!"\"{h}\"").length > 1 then return (some lines, none)
   return (some lines, unconfirmed "the build record does not name the hash of this file")
 
+/-- The source of a module of a required package: beside the compiled module, where lake builds a package by default
+(`<package>/.lake/build/lib/lean`), and only if the build record names its hash. `none`: not there or not confirmed; the
+declaration is then shown without its source. -/
+def packageSource (libs : List System.FilePath) (m : Name) : IO (Option (Array String)) := do
+  for lib in libs do
+    if !(← (modToFilePath lib m "olean").pathExists) then continue
+    if lib.components.reverse.take 4 != ["lean", "lib", "build", ".lake"] then return none
+    let some root := (((lib.parent.bind (·.parent)).bind (·.parent)).bind (·.parent)) | return none
+    match ← try readSource root lib m catch _ => pure (none, none) with
+    | (some ls, none) => return some ls
+    | _ => return none
+  return none
+
 /-! ## Declarations outside the modules of the catalog
 
 They are leaves: what is below them is not shown. Their content identity covers what is below them
@@ -716,6 +728,8 @@ structure Request where
     fun _ => none
   srcRoot : System.FilePath
   libRoot : System.FilePath
+  /-- The directories of the compiled modules of the packages the project requires. -/
+  packageLibs : List System.FilePath := []
 
 def underRoot (roots : List Name) (m : Name) : Bool := roots.any fun r => r.isPrefixOf m
 
@@ -782,6 +796,7 @@ def extract (env : Environment) (req : Request) :
     wanted := wanted.insert goal.toString
   let names := (← get).names
   let mut contents : Contents := {}
+  let mut packages : Source := {}
   for r in wanted.toArray.qsort (· < ·) do
     let some n := (names[r]?.orElse fun _ => indexNames[r]?).orElse
       fun _ => if r == goal.toString then some goal else none | continue
@@ -796,7 +811,11 @@ def extract (env : Environment) (req : Request) :
         -- without an identity it is not listed: what refers to it is "not confirmed", never unchanged
         problem "below-unread" r s!"the declaration {m}, which it depends on, could not be read"
         continue
-    if let some d ← readDecl { target with origin := target.origin ++ below } ci true then decls := decls.push d
+    -- its body is not followed; what is written in the package is shown
+    if !ofDistribution module && !packages.files.contains module.toName then
+      if let some ls ← packageSource req.packageLibs module.toName then
+        packages := { files := packages.files.insert module.toName ls }
+    if let some d ← readDecl { target with origin := target.origin ++ below, source := packages } ci true then decls := decls.push d
   let modules := (mods.qsort fun a b => a.toString < b.toString).toList.map
     (readModule target)
   let targets ← match req.targets with

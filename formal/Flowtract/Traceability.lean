@@ -316,13 +316,13 @@ def requirements : List Entry := [
           summary := "文の中で使われている名前は、行き先が分かってもいなくても、すべて載る。行き先が無いと示すのは、その名前の宣言が抽出されていないときだけである。要件の文には、直接または間接の依存先がすべて添えられ、たどり切れなければ、一覧の代わりに、取得できないと示す。"
           scene := some { who := "要件のレビュー担当者", situation := "命題の中に、意味の分からない定義の名前がある", wants := "その名前の定義を開き、さらにその中の定義も順にたどって確かめる" }
           technical := "行き先がただ 1 つに決まることは、抽出した宣言の名前が重ならないことを仮定する（Lean の 1 つの環境の中では、宣言の名前は重ならない）。" }, statements := [``Flowtract.Catalog.view_references, ``Flowtract.Catalog.statementView_closure, ``Flowtract.Catalog.display_complete] },
-      { title := "抽出した宣言は、すべて表示される",
+      { title := "抽出した宣言は、どれも、内容か、名前と場所が示され、黙って省かれない",
         description := {
-          summary := "どの宣言も、属するモジュールの中か、どのモジュールにも属さないものの中に表示される。"
+          summary := "要件の命題と、そこから直接または間接に参照される定義は、内容まで示す。それ以外の、人が書いた宣言は、名前・場所・説明・原文を示す。Lean が自動で作った宣言は、元になった宣言のもとに名前を挙げ、件数を示す。"
           scene := some {
             who := "形式仕様の専門家"
             situation := "要件の説明には出てこない補助の定義を、カタログの中で探している"
-            wants := "見つからないときに、表示から漏れただけではないかと疑わずに済ませる" } }, statements := [``Flowtract.Catalog.display_complete] },
+            wants := "見つからないときに、表示から漏れただけではないかと疑わずに済ませる" } }, statements := [``Flowtract.Catalog.display_complete, ``Flowtract.Catalog.display_reached] },
       { title := "要件に挙げた命題は、条件を直接述べる命題か、補助定理かの、どちらか一方に表示される",
         description := {
           summary := "どの命題もどちらかに表示され、補助定理として表示されるものは、条件を直接述べる命題ではない。"

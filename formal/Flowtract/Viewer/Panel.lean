@@ -29,6 +29,17 @@ def Ctx.viewsOf (c : Ctx) (k : String) (d : Json) : H :=
     ++ when (J.some? t && !J.has t "none") [c.fold (k ++ "/table") ["表（すべての入力について評価した値）"] fun _ => [c.tableDecl k d]]
     ++ when (J.has v "fields") [c.fold (k ++ "/fields") ["データ構造"] fun _ => wait do return [← c.fieldsDecl d]]
 
+/-- A module of the Lean distribution (`Catalog.ofDistribution`). -/
+def ofLean (m : String) : Bool := Flowtract.Catalog.ofDistribution m
+
+def refsList (names : List String) : H := [el .ul (names.map fun (x : String) => el .li [termBtn (.decl x) [x] "code"]) "refs"]
+
+/-- The written declarations a declaration refers to only through what Lean generated. -/
+def throughList (d : Json) (head : String → Node) : H :=
+  match J.get d "through" with
+  | .null => when (J.s d "shown" = "content") [warn ["Lean が作った宣言を通して参照している宣言を、すべてはたどれませんでした。"]]
+  | t => when (!(J.strs t).isEmpty) (head "Lean が自動で作った宣言を通して参照している宣言" :: refsList (J.strs t))
+
 /-- What the catalog knows of a declaration: its heading and what is below it. `aside` is the explanation beside a text. -/
 def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
   let some d ← c.decl name
@@ -43,6 +54,7 @@ def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
   let o : Of := { src := .decl name, R := r.getD default, decl := name }
   let external := J.has d "external"
   let refs := ((J.l d "references").map (J.ats · 0)).filter (· != name)
+  let shown := J.s d "shown"
   let kind := kindWord (J.s d "kind") ++ (if external then "（ライブラリ " ++ J.s d "module" ++ "）" else "")
     ++ if J.has d "parent" then "（Lean が自動で作った宣言）" else ""
   let math := J.get (J.get d "views") "math"
@@ -57,7 +69,9 @@ def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
           [h3 "意味（著者が書いたもの）", el .p (textOr (J.s about "mean"))]
             ++ when (J.has about "ex") [h3 "例（著者が書いたもの）", el .p [J.s about "ex"]]
         else if J.has d "doc" then [h3 "説明文（著者が書いたもの）", el .p [J.s d "doc"] "pre"]
+        else if shown = "name" then [el .p [termBtn (.decl (J.s d "parent")) [short (J.s d "parent")] "code", " から Lean が自動で作った宣言。内容は Lean で確かめられる。"]]
         else [meta' ["この宣言が何を表すかは、書かれていない。"]])
+    ++ when (shown = "texts") [meta' ["要件の命題と前提からは参照されていない宣言。書かれた文だけを示す。"]]
     ++ when (J.some? sig) [h3 (if J.s d "kind" == "theorem" then "命題（Lean の表記）" else "型（Lean の表記）"), el .pre said "lean small"]
     ++ (if read && !J.has o.R.raw "same" then
           [h3 (if J.s o.R.raw "of" == "definition" then "定義の読み下し" else "読み下し"), c.readingView (k ++ "/rd") o] ++ unreadList c.P o.R
@@ -66,10 +80,12 @@ def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
     ++ c.viewsOf k d
     ++ when (J.some? math && !J.has math "none" && !read)
         [c.fold (k ++ "/math") [if J.s math "of" == "body" then "定義の内容を数式で見る" else "数式で見る"] fun _ => wait do return [← c.formulaView (k ++ "/fm") d]]
-    ++ (if J.has d "source" then [c.fold (k ++ "/source") ["ファイルに書かれた原文"] fun _ => note ++ [el .pre [J.s d "source"] "lean small"]] else note)
+    ++ (if J.has d "source" then [c.fold (k ++ "/source") ["ファイルに書かれた原文"] fun _ => note ++ [el .pre [J.s d "source"] "lean small"]] else
+        note ++ when (shown = "content" && external && !ofLean (J.s d "module")) [meta' ["このパッケージの原文は、読み取れなかったか、コンパイルされたものと同じであることを確かめられなかった。"]])
     ++ refsNote d
-    ++ when (!refs.isEmpty) [h3 "参照している宣言", el .ul (refs.map fun (x : String) => el .li [termBtn (.decl x) [x] "code"]) "refs"]
-    ++ when aside [meta' [link (.project c.P.id (.decl name)) ["宣言のページを開く（原文・完全な形・依存）"]]])
+    ++ when (!refs.isEmpty) (h3 "参照している宣言" :: refsList refs)
+    ++ throughList d h3
+    ++ when (aside && shown = "content") [meta' [link (.project c.P.id (.decl name)) ["宣言のページを開く（原文・完全な形・依存）"]]])
 where
   when' (b : Bool) (x : String × H) : List (String × H) := if b then [x] else []
 

@@ -111,14 +111,22 @@ reading_phrase ofTmWords (t : Catalog.Tm) : "{t}を論理構造に分けたも�
 
 reading_noun statementShown : "文の表示" note "要件のページが文ごとに持つもの。内容識別子、宣言が手に入るかどうか、直接・間接の依存先。" := Catalog.StatementView
 reading_phrase statementViewWords (n : Nat) (p : Catalog.Project) (d : Digest) : "{p}で内容識別子{d}の文の表示（依存をたどる歩数の上限は{n}）" := statementView n p d
-reading_noun declShown : "宣言の表示" note "宣言の型と本体の論理構造、型と本体の完全形、参照の一覧。" := Catalog.DeclView
-reading_phrase declViewWords (f : String → Option Catalog.Decl) (u : List String) (x : Catalog.Extraction) (c : Catalog.Decl) :
-    "{x}での{c}の表示（名前の引き方は{f}、参照元は{u}）" := declView f u x c
+reading_noun declShown : "宣言の内容の表示" note "宣言の型の論理構造、型と本体の完全形、参照の一覧。" := Catalog.DeclView
+reading_phrase declViewWords (f : String → Option Catalog.Decl) (t : Option (List String)) (u g : List String) (c : Catalog.Decl) :
+    "{c}の内容の表示（名前の引き方は{f}、Lean の作った宣言を経た参照は{t}、参照元は{u}、元になって作られた宣言は{g}）" := declView f t u g c
+reading_noun shownWord : "宣言について示すもの" note "内容、人の書いた文、名前と元の宣言のいずれか。" := Catalog.Shown
+reading_phrase shownContent (v : Catalog.DeclView) : "内容まで（{v}）" := Catalog.Shown.content v
+reading_phrase shownTexts (c : Catalog.Decl) (g : List String) : "{c}の題名・説明・場所・原文と、それを元に Lean が作った宣言の名前{g}" := Catalog.Shown.texts c g
+reading_phrase shownNamed (c : Catalog.Decl) (o : String) : "{c}の名前と、元になった宣言の名前{o}" := Catalog.Shown.named c o
+reading_phrase extractionShown (x : Catalog.Extraction) (c : Catalog.Decl) : "{x}の中の{c}について示すもの" := x.shown c
+reading_phrase displayHas (d : Catalog.Display) (s : Catalog.Shown) : "{d}は、モジュールの中か、どのモジュールにも属さないものの中に、{s}を示す" := d.Has s
+reading_phrase extractionLeads (x : Catalog.Extraction) (a b : Catalog.Decl) : "{x}で、{a}から参照を 0 回以上たどって{b}に届く"
+  note "途中の宣言は、Lean が作ったものでもよい。カタログの対象外の宣言から先はたどらない。" := x.Leads a b
+reading_phrase generatedForWords (x : Catalog.Extraction) (n : String) : "{x}の中で、{n}という名前の宣言を元に Lean が作った宣言の名前の一覧" := (Catalog.relationsOf x).generatedFor n
 reading_phrase declViewTypeForm (v : Catalog.DeclView) : "{v}に示す宣言の型の完全形" := v.typeForm
 reading_phrase declViewValueForm (v : Catalog.DeclView) : "{v}に示す宣言の本体の完全形"
   note "本体の無い宣言では「値なし」。" := v.valueForm
 reading_phrase declViewSignature (v : Catalog.DeclView) : "{v}に示す宣言の型の構造" := v.signature
-reading_phrase declViewBody (v : Catalog.DeclView) : "{v}に示す宣言の本体の構造" := v.body
 
 /-! ## The display model -/
 
@@ -632,7 +640,7 @@ reading_phrase depsOfWords (f : String → Option Catalog.Decl) (c : Catalog.Dec
   note "外部の宣言は依存の無い葉。参照する宣言のどれかが抽出されていなければ値なし。" := Catalog.depsOf f c
 reading_phrase nameTableWords (x : Catalog.Extraction) : "{x}の名前から宣言を引く表" := Catalog.nameTable x
 reading_phrase tableOfWords {α β : Type} (k : α → String) (v : α → β) (l : List α) : "{l}の要素を{k}で表引きし、最初の要素の{v}を値とする表" := Catalog.tableOf k v l
-reading_phrase usersWords (x : Catalog.Extraction) : "{x}で名前ごとにそれを参照する宣言を引く表" := Catalog.users x
+reading_phrase usersWords (x : Catalog.Extraction) (t : Catalog.Decl → List String) : "{x}で名前ごとに、それを参照する、人の書いた宣言を引く表（Lean の作った宣言を経た参照は{t}）" := Catalog.users x t
 reading_noun declChangeConclusionUnconfirmed : "結論を比べられないという変化" note "2 つの文の変数と前提の数が違い、結論の変数を名前で対応づけられない。同じとも違うとも言わない。" := Catalog.DeclChange.conclusionUnconfirmed
 reading_phrase declChangesAdded (d : Catalog.DeclChanges) : "{d}の追加された宣言" := d.added
 reading_phrase declChangesChanged (d : Catalog.DeclChanges) : "{d}の変更された宣言" := d.changed

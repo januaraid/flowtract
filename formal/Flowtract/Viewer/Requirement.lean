@@ -61,6 +61,7 @@ def Ctx.techView (c : Ctx) (d : Json) (prop : Option Json) : H :=
     | some p => [("命題の識別子", [code (J.s p "id")]), ("命題の種類", [propKind (J.s p "kind")])] | none => []
   [el .div (refsNote d
     ++ when (!refs.isEmpty) [el .div [h5 "直接参照している宣言", el .ul (refs.map fun (x : String) => el .li [termBtn (.decl x) [x] "code"]) "refs"]]
+    ++ throughList d h5
     ++ when (!vars.isEmpty) [el .div [h5 "著者が書いた変数の説明", table' "dt small" ["Lean での名前", "意味", "例"] (vars.map fun v =>
         el .tr [el .td [J.ats v 0] "code", el .td (textOr (J.ats v 1) ++ problemsOf c.P [name] (some (J.ats v 0))), el .td (textOr (J.ats v 2))])]]
     ++ [dl ([kv "Lean の名前" [termBtn (.decl name) [name] "code"]] ++ ofProp ++ [kv "宣言の種類" [kindWord (J.s d "kind")],
