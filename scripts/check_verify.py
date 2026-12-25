@@ -343,10 +343,15 @@ class Runner:
         return ["--framework", framework, *AXES, "--project", project, *(compiled or self.artifacts(framework)), "--target", VALID_ORDERS]
 
     def measured(self, operation, args):
+        global LAST
         started = time.perf_counter()
-        p = subprocess.Popen(self.command(operation, args), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self.env)
-        peak = peak_memory(p)
-        return time.perf_counter() - started, peak, p.returncode
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            p = subprocess.Popen(self.command(operation, args), stdout=out, stderr=err, env=self.env)
+            peak = peak_memory(p)
+            took = time.perf_counter() - started
+            out.seek(0), err.seek(0)
+            LAST = [[operation, *[str(a) for a in args]], p.returncode, out.read(), err.read(), False]
+        return took, peak, p.returncode
 
 
 def printed(file):
