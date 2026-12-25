@@ -60,10 +60,13 @@ open Build
 /-- 意味: 走査の行に、計算した列を足す走査。 -/
 def Scan.plus (s : Scan) (cs : List (Col × Expr)) : Scan := .project (hd (s.head.all ++ cs.map (·.1))) cs s
 
+/-- 意味: 走査の行をつなげたもの。 -/
+def unionOf (cs : List Col) (is : List (Scan × List Col)) : Scan := .setOp ⟨cs, false, false⟩ "UNION_ALL" is
+
 /-- 意味: 2 行からなる走査。`b` は、使ってよい識別番号。 -/
 def twoRows (b : ColId) : Scan :=
   let c := new b "two" intT
-  .setOp (hd [c]) "UNION_ALL" (List.replicate 2 (.project (hd [c]) [(c, num 1)] (.singleRow (hd [])), [c]))
+  unionOf [c] (List.replicate 2 (.project (hd [c]) [(c, num 1)] (.singleRow (hd [])), [c]))
 
 /-- **A value that fails exactly where `bad` is TRUE**: a scalar subquery with two rows.
 
@@ -71,13 +74,16 @@ def twoRows (b : ColId) : Scan :=
 def failIf (b : ColId) (bad : Col) : Expr :=
   .subquery intT "SCALAR" [(bad, false)] none (.filter (hd [new b "two" intT]) (twoRows b) (out bad))
 
+/-- 意味: 列の値が長さの制限より長ければ TRUE、そうでなければ `rest`。 -/
+def tooLong (c : Col) (rest : Expr) : Option Nat → Expr
+  | some n => ifE boolT (.call (fn "GoogleSQL:$greater") boolT [.call (fn "GoogleSQL:length") intT [at_ c], num n]) yes rest
+  | none => rest
+
 /-- 意味: 列の値のどれかが、制限に合わないこと。 -/
 def misfit : List (Col × Limit) → Expr
   | [] => no
   | (c, l) :: cs =>
-    let rest := match l.length with
-      | some n => ifE boolT (.call (fn "GoogleSQL:$greater") boolT [.call (fn "GoogleSQL:length") intT [at_ c], num n]) yes (misfit cs)
-      | none => misfit cs
+    let rest := tooLong c (misfit cs) l.length
     if l.required then ifE boolT (.call (fn "GoogleSQL:$is_null") boolT [at_ c]) yes rest else rest
 
 /-- 意味: 走査 `s` の行のうち、`when_` が TRUE で、列 `vs` の値が制限に合わないものがあれば、実行時エラーになる走査。行は変えない。
@@ -92,9 +98,6 @@ def fresh (b : ColId) (cs : List Col) : List Col := cs.zipIdx.map fun c => new (
 
 /-- 意味: 列を、その名前で出力する問い合わせ文。 -/
 def stmtOf (cs : List Col) (s : Scan) : Stmt := ⟨cs.map fun c => (c.name, c), s⟩
-
-/-- 意味: 走査 2 つの行をつなげたもの。 -/
-def unionOf (cs : List Col) (is : List (Scan × List Col)) : Scan := .setOp ⟨cs, false, false⟩ "UNION_ALL" is
 
 /-! ## The statements -/
 
