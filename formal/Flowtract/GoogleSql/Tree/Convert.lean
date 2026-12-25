@@ -1018,7 +1018,7 @@ theorem Fn.Meant.known {f : Fn} (h : f.Meant) : hasMeaning f.name = true := by
   · exact hasMeaning_win hD h
   · simp [hasMeaning, h]
 
-/-- The names with a meaning are names of GoogleSQL, or the one the reader writes around a key (`groupKeyName`). -/
+/-- The names with a meaning are names of GoogleSQL, or ones the reader adds (`addedNames`). -/
 theorem hasMeaning_own {n : String} (h : hasMeaning n = true) : ∃ q ∈ ["GoogleSQL:", "Flowtract:"], ∃ s, n = q ++ s := by
   have key : ∀ n ∈ lazyNames ++ ops.map (·.1.1) ++ typedAll ++ freshNames.map (·.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ [maxByName, minByName],
       ∃ q ∈ ["GoogleSQL:", "Flowtract:"], q.toList.isPrefixOf n.toList = true := by decide +kernel

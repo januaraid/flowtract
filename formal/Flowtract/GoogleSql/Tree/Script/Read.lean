@@ -40,8 +40,8 @@ What is read and not used, with the reason:
 
 **Default values.** The analyzer never says what the default of a column is, neither at a DEFAULT nor at a column an INSERT leaves out.
 `Default` keeps what the statement creating or altering the table wrote; its value is computed by the statement that writes the row. BigQuery
-computes it when the row is written, which is not the moment the statement begins. So a default that needs the current time is one
-Flowtract has no meaning for (`asksNow`): in the model it would be equal to CURRENT_TIMESTAMP in the same statement. A default Flowtract
+computes it when the row is written, which is not the moment the statement begins. So the current time in a default is read as a function of its
+own (`atWriting`): a value of its type of which nothing more is known, not equal to CURRENT_TIMESTAMP in the same statement. A default Flowtract
 has no meaning for does not refuse the statement that defines it, only one that uses it. For a table that is there before the
 run the defaults are those of its creation: a **premise** outside the model, written to `Scope.notes` where it is used.
 
@@ -610,7 +610,33 @@ def parametersRule : Rule Msg RawParameters := typeNumbersRule
 /-- A default value as it is written, and what it means. -/
 abbrev RawDefault := Kept × Default
 
-/-- 意味: 既定の値の式を、テーブルを定義する文で読む。読めない式、問い合わせや変数や列を読む式は「分からない」とし、理由を残す。ここでは
+/-- **The current time in a default value is that of the writing of the row**, not that of the statement: each call is replaced by a function that
+gives any value of its type (`FreshFn.writtenTimestamp` and the others). A time zone that is written is left out where it is one that exists, as
+the date may be any.
+
+意味: 既定の値の中の、現在の時刻を使う関数の呼び出しを、行が書かれる時点の値を返す関数（`writtenNames`）の呼び出しに置き換えたもの。引数は、
+無いか、在るタイムゾーンを書いた文字列だけを受け入れ、取り除く。ほかの引数を持つ呼び出しは、そのまま残る。 -/
+def atWriting (e : Rule Msg Expr) (m : Msg) : Msg :=
+  (swap (fun _ => false) (fun _ y => match y with
+    | .mk t fs => if t != "googlesql.ResolvedFunctionCallBaseProto" then none else
+      match (oneMsg y "function").bind (·.get? "name") with
+      | some [.str n] => (writtenNames.lookup n).bind fun w =>
+        let zone (v : Val) : Bool := match v with
+          | .msg a => match e.parse a with
+            | .ok (.lit _ (.string z) _ _) => Core.isZone z
+            | _ => false
+          | _ => false
+        if ((y.get? "argument_list").getD []).all zone then
+          some (.mk t (fs.filterMap fun x =>
+            if x.1 = "argument_list" then none
+            else if x.1 = "function" then some (x.1, x.2.map fun v => match v with
+              | .msg (.mk u gs) => .msg (.mk u (gs.map fun g => if g.1 = "name" then (g.1, [.str w]) else g))
+              | v => v)
+            else some x))
+        else none
+      | _ => none) m 0).1
+
+/-- 意味: 既定の値の式を、テーブルを定義する文で読む。現在の時刻は、行が書かれる時点の、分からない値とする（`atWriting`）。読めない式、問い合わせや変数や列を読む式は「分からない」とし、理由を残す。ここでは
 何も断らない。 -/
 def readDefault (e : Rule Msg Expr) (m : Msg) : Default :=
   match oneMsg m "expression" with
@@ -618,9 +644,9 @@ def readDefault (e : Rule Msg Expr) (m : Msg) : Default :=
   | some x =>
     if !queryFree x || tally (fun _ => false) (fun y => ["googlesql.ResolvedColumnRefProto", "googlesql.ResolvedWithExprProto"].contains y.type) x != 0 then
       .unknown "it reads a query, a variable or a column"
-    else if !(nowKinds x).isEmpty then
-      .unknown "it uses the current time, and BigQuery computes it when the row is written, a moment the formal model does not know"
-    else match e.parse x with
+    else if !(nowKinds (atWriting e x)).isEmpty then
+      .unknown "it uses the current time in a CAST with FORMAT, or with an argument that is no known time zone; BigQuery computes it when the row is written"
+    else match e.parse (atWriting e x) with
       | .ok v => .expr ⟨eraseMsg x⟩ v
       | .error r => .unknown ("it is outside the supported range: " ++ r.first.describe)
 

@@ -338,6 +338,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   正常実行の証明の対象にもなる。`USING`（`?` と `@名前`）と `INTO` も扱う。条件によって実行されたりされなかったりする所では断る。
 - 同じスクリプトの前の方で、`CREATE OR REPLACE PROCEDURE` が作った手続きの `CALL`。引数の名前が、スクリプトの変数と同じなら断る。本体の中で作る一時関数も断る。
 - `BEGIN TRANSACTION` と、`COMMIT TRANSACTION` か `ROLLBACK TRANSACTION`。`ROLLBACK` は、`BEGIN` からそこまでの文が書いたテーブルの行を、`BEGIN` の時のものに戻す。その間に、テーブルを作るか消す文か、変数の値を変える文があれば断る。間に書けるのは、問い合わせ、行を変える文、変数の文、一時テーブルの作成と削除だけ。
+  トランザクションの中では、`CURRENT_TIMESTAMP`・`CURRENT_DATE`・`CURRENT_TIME` は `BEGIN` の時点、`CURRENT_DATETIME` は文の始まりの時点を使う。1 つのトランザクションで両方を使うと断る。
 - それ以外の手続きの `CALL` と、計算できない文字列の `EXECUTE IMMEDIATE` は、その**効果のすべて**を契約で宣言したときだけ扱う（`docs/external-contracts.md` 2.1 節）。
   宣言が無ければ、欠けている契約として断る（4）。
 
@@ -353,6 +354,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 **既定の値、ALTER TABLE、LIKE・COPY・CLONE。** スクリプトの文では、次のものも扱う。
 
 - 列の `DEFAULT`。`INSERT` が書かない列と、`DEFAULT` と書いた値には、テーブルを作る文か `ALTER` が決めた既定の値が入る。既定の値の式を扱えないときは、その値を使う文だけを断る（4）。
+  既定の値の `CURRENT_TIMESTAMP()` など、現在の時刻は、行を書く時に計算される。そこで、NULL ではないその型の値とだけ分かるものとし、同じ文の `CURRENT_TIMESTAMP()` と等しいとはしない。
   実行の前からあるテーブルでは、既定の値が作成の文のとおりであることが、外部で確認する前提になる。更新が既定の値を作成と違うものに変えるノードは断る（4）。
 - `ALTER TABLE` の `ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`ALTER COLUMN` の `DROP NOT NULL`・`SET DEFAULT`・`DROP DEFAULT`・`SET DATA TYPE`
   （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。文が成功することは、外部で確認する前提になる。

@@ -272,8 +272,10 @@ def posOf (name : String) (t : SqlType) (nulls : String) : Option PosFn := (posN
 /-- 意味: 意味を定めた、番号付けや前後の行の窓関数の名前であること。 -/
 def isPos (name : String) : Bool := (posNames.lookup name).isSome
 
-/-- 意味: 呼び出すたびに新しい値を返す関数の、解析器での名前。 -/
-def freshNames : List (String × Core.FreshFn) := [("GoogleSQL:rand", .rand), ("GoogleSQL:generate_uuid", .uuid)]
+/-- 意味: 呼び出すたびに新しい値を返す関数の、解析器での名前。列の既定の値の現在の時刻は、読み取りが付け加える名前（`writtenNames`）による。 -/
+def freshNames : List (String × Core.FreshFn) :=
+  [("GoogleSQL:rand", .rand), ("GoogleSQL:generate_uuid", .uuid), ("Flowtract:$written_timestamp", .writtenTimestamp),
+    ("Flowtract:$written_date", .writtenDate), ("Flowtract:$written_datetime", .writtenDatetime), ("Flowtract:$written_time", .writtenTime)]
 
 /-- 意味: 名前 `name` の、呼び出すたびに新しい値を返す関数。 -/
 def freshOf (name : String) : Option Core.FreshFn := freshNames.lookup name
@@ -344,10 +346,10 @@ theorem posOf_agg {name : String} {t : Option Core.SqlType} {n : String} {p : Po
 def tableNames : List String :=
   (ops.map (·.1.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ freshNames.map (·.1)).eraseDups
 
-/-- 意味: `tableNames` のうち、SQL の文に現れうるもの。読み取りが `GROUP BY` のキーに付け加える関数（`groupKeyName`）を除く。 -/
-def sqlNames : List String := tableNames.filter (· ≠ groupKeyName)
+/-- 意味: `tableNames` のうち、SQL の文に現れうるもの。読み取りが付け加える関数（`addedNames`）を除く。 -/
+def sqlNames : List String := tableNames.filter (· ∉ addedNames)
 
-theorem mem_tableNames {n : String} (h : n ∈ tableNames) (hk : n ≠ groupKeyName) : n ∈ sqlNames :=
+theorem mem_tableNames {n : String} (h : n ∈ tableNames) (hk : n ∉ addedNames) : n ∈ sqlNames :=
   List.mem_filter.2 ⟨h, by simpa using hk⟩
 
 end Flowtract.GoogleSql.Tree
