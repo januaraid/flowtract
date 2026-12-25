@@ -132,6 +132,9 @@ structure Input where
   vocabulary : List (String × String × Bool) := []
   /-- Phrases no reading of the catalog uses. -/
   unusedPhrases : List String := []
+  /-- How many theorems and definitions a person wrote had no reading made, because no requirement leads to them: their
+  pages show the source text. Of these only the title and the vocabulary are known. -/
+  notReached : Nat := 0
   deriving DecidableEq, Repr
 
 inductive Issue where
@@ -314,11 +317,12 @@ def countsOf (x : Input) (ns : List String) : Counts :=
     withBareNames := (ds.filter (has fun | .bareName _ => true | _ => false)).length
     titled := (ds.filter (·.title.isSome)).length }
 
-/-- Every declaration of the input for which no reading was made at all, with the reason, in
+/-- Every declaration of the input that the generator tried to read or shows elsewhere and for which no reading was made,
+with the reason (those no requirement leads to are counted, `Input.notReached`), in
 the order of the input: wherever it stands, also outside the scope of the findings, so that a
 declaration that is not read is listed and counted and never just absent.
 
-意味: 読み下しを作らなかった宣言のすべて（理由つき）。所見の範囲の外のものも挙げる。 -/
+意味: 要件から届くのに読み下しを作らなかった宣言のすべて（理由つき）。所見の範囲の外のものも挙げる。 -/
 def notRead (x : Input) : List (String × String) :=
   x.decls.filterMap fun d => match d.reading with
     | some r => if r.made then none else some (d.name, r.why)
@@ -607,7 +611,10 @@ def text (x : Input) : String :=
   let unread := if nr.isEmpty then [] else
     ("" :: s!"== 読み下しを作らなかった宣言（{nr.length}。所見の範囲の外のものも含む）" ::
       nr.map fun (n, w) => "・" ++ n ++ ": " ++ w)
-  "\n".intercalate (head ++ byClass ++ unread) ++ "\n"
+  let far := if x.notReached == 0 then [] else
+    ["", s!"== 読み下しの対象にしなかった宣言（{x.notReached}）",
+      "どの要件からも届かない定理と定義。カタログの宣言の一覧にあり、説明と Lean の原文を示す。読み下しが無いので、言葉の過不足も調べていない。"]
+  "\n".intercalate (head ++ byClass ++ unread ++ far) ++ "\n"
 
 /-- 意味: JSON の文字列にする（制御文字と引用符を逃がす）。 -/
 def jstr (s : String) : String :=
@@ -624,7 +631,8 @@ def placeJson : Option Place → String
 
 /-- **The list for programs** (`flowtract-quality-1`): the counts, every finding with its
 declaration, place, kind, subject, class and reason, and every declaration for which no reading
-was made (`notRead`, with the reason; a member added in E5-C2, which existing readers ignore). -/
+was made (`notRead`, with the reason), and how many had none because no requirement leads to them (`notReached`); both
+members were added later, and existing readers ignore them. -/
 def json (x : Input) : String :=
   let s := summary x
   let fs := (findings x).map fun f =>
@@ -639,7 +647,7 @@ def json (x : Input) : String :=
   "{\"format\":\"flowtract-quality-1\",\"summary\":{\"conditions\":" ++ counts s.conditions ++
     ",\"listed\":" ++ counts s.listed ++ ",\"scenes\":{\"conditions\":" ++ toString s.scenes.1 ++
     ",\"withScene\":" ++ toString s.scenes.2 ++ "}},\"findings\":[" ++ ",".intercalate fs ++ "],\"notRead\":[" ++
-    ",".intercalate ((notRead x).map fun (n, w) => "{\"declaration\":" ++ jstr n ++ ",\"why\":" ++ jstr w ++ "}") ++ "]}"
+    ",".intercalate ((notRead x).map fun (n, w) => "{\"declaration\":" ++ jstr n ++ ",\"why\":" ++ jstr w ++ "}") ++ "],\"notReached\":" ++ toString x.notReached ++ "}"
 
 -- A definition with no reading made is listed with its reason, not as a failed check.
 #guard issuesOf (Decl.mk "c" "definition" (some "t") (some { extent := "none", why := "w", made := false }) []) ==

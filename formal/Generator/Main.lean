@@ -768,7 +768,7 @@ nowhere is a place too. A proposition a requirement names counts wherever it is 
 `titleOf` gives the title (`none`: there is no such declaration; then the check lists it as not
 found). The requirement Flowtract itself adds (normal execution) is left out: its words are
 Flowtract's, and the author of the project could not change them. -/
-def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) (titleOf : String → Option (Option String)) :
+def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) (notReached : Nat) (titleOf : String → Option (Option String)) :
     Flowtract.Reading.Quality.Input :=
   let general := d.catalog.general.filter (!·.item.common)
   let kindText : DeclKind → String
@@ -798,7 +798,7 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) (titleOf : S
          reading := some { extent := "none", made := false, why := "declared in a package the project requires" } } :
         Flowtract.Reading.Quality.Decl)
   { decls := decls ++ required, places, conditions, kept := rd.kept, vocabulary := rd.problems.filter (own.contains ·.1),
-    unusedPhrases := rd.unusedPhrases.filter own.contains }
+    unusedPhrases := rd.unusedPhrases.filter own.contains, notReached }
 
 structure Args where
   roots : List Name := []
@@ -1109,14 +1109,14 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let shown := a.indexes.map (·.1) ++ a.targets.toList ++ a.goals.toList ++ a.project.toList
   let systems := (x.index.filter (·.attributes.contains addedByFlowtract)).filterMap fun i =>
     (i.premises.mapM (names[·]?)).map (i.target, ·)
-  -- made for everything a person wrote, for the quality check; kept for what is shown with its content
+  -- the vocabulary is checked for everything a person wrote; a reading is made for what is shown with its content
   let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown systems isContent.contains
     catch e => pure { counts := s!"none: {e}" }
   let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
   let titles ← (x.index.flatMap fun i => i.parts.flatMap (·.statements) ++ i.statements).eraseDups.filterMapM fun n => do
     if (env.find? n.toName).isNone then return none
     return some (n, (← findDocString? env n.toName).bind Flowtract.Describe.Doc.title?)
-  let quality := qualityInput x d rd fun n => (titles.find? (·.1 == n)).map (·.2)
+  let quality := qualityInput x d rd rd.notReached fun n => (titles.find? (·.1 == n)).map (·.2)
   let tr ← IO.monoMsNow
   let cmp ← match baseline with
     | some (benv, bx, bnames) => do

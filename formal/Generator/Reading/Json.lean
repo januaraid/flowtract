@@ -467,6 +467,8 @@ structure All where
   /-- Declaration, message, whether it says only that the words have a negation or a quantity. -/
   problems : List (String × String × Bool) := []
   unusedPhrases : List String := []
+  /-- How many theorems and definitions had no reading made because no requirement leads to them. -/
+  notReached : Nat := 0
   /-- `premisesJ`, `schemasJ`. -/
   premises : String := "[]"
   schemas : String := "[]"
@@ -492,8 +494,8 @@ with the counts (full, part, none) of theorems and of definitions. A failure her
 absence of readings, never a failure of the catalog. `shown`: the constants the catalog is made
 from (requirements, purposes, targets, description of the project), which are not read. `systems`:
 the final tables with a requirement system, each with the assumptions it states; for each the goal
-of normal execution is read as the statement about its pipeline (`runStatement?`). `keep`: whose readings are given
-back; of the others only what the quality check needs is. -/
+of normal execution is read as the statement about its pipeline (`runStatement?`). `keep`: which of them a reading is
+made for; the others count for the vocabulary only (`All.notReached`). -/
 def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) (shown : List Name := [])
     (systems : List (String × List Name) := []) (keep : String → Bool := fun _ => true) : IO All := do
   let cat ← match ← catalogOf basics env (names.map (·.2)) with
@@ -510,6 +512,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
   let mut facts : Std.HashMap String Flowtract.Reading.Quality.ReadingFacts := {}
   let mut counts := Array.replicate 9 0
   let mut used : Std.HashSet Name := {}
+  let mut notReached := 0
   let mut unusedRows : List (String × String × Bool) := []
   for (s, n) in names do
     -- the constants the catalog itself shows (the requirements, the purposes) are no definitions a
@@ -518,9 +521,12 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
       facts := facts.insert s { extent := "none", why := "カタログの要件・目的の画面が、この定数の内容を示す", made := false }
       counts := counts.modify 8 (· + 1)
       continue
+    unless keep s do
+      if (env.find? n).any fun ci => ci matches .thmInfo _ | .defnInfo _ then notReached := notReached + 1
+      continue
     let some r ← readDeclaration cat env n | continue
     if let some why := (env.find? n).bind tooDeep? then
-      if keep s then out := out.insert s (jobj [("extent", jq "none"), ("of", jq (if (env.find? n) matches some (.thmInfo _) then "statement" else "definition")), ("why", jq why), ("lean", "null")])
+      out := out.insert s (jobj [("extent", jq "none"), ("of", jq (if (env.find? n) matches some (.thmInfo _) then "statement" else "definition")), ("why", jq why), ("lean", "null")])
       facts := facts.insert s { extent := "none", why, made := false }
       counts := counts.modify (match env.find? n with | some (.thmInfo _) => 2 | _ => 5) (· + 1)
       continue
@@ -553,7 +559,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
     -- variable named by the noun of its type shows the noun as its name)
     for t in lineTrees r.blocks do used := phrasesIn t used
     for b in r.binders do used := phrasesIn b.type used
-    if keep s then out := out.insert s j
+    out := out.insert s j
     facts := facts.insert s f
     let base := match env.find? n with | some (.thmInfo _) => 0 | _ => 3
     if r.extent == .full && (j.splitOn "\"bare\":[").length == 1 then counts := counts.modify (6 + base / 3) (· + 1)
@@ -576,8 +582,8 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
   let unusedPhrases := (cat.vocabulary.entries.toList.filter fun e => e.own && !used.contains e.name).map
     fun e => (privateToUserName e.name).toString
   let premises ← premisesJ env cat.vocabulary names
-  return { readings := out, vocabulary := v, facts, unusedPhrases, premises, schemas := schemasJ cat.vocabulary, runs := jarr runs.toList
-           counts := s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none, {c 8} not read (shown by the catalog itself); without a name of Lean that has no words: theorems {c 6}, definitions {c 7}"
+  return { readings := out, vocabulary := v, facts, notReached, unusedPhrases, premises, schemas := schemasJ cat.vocabulary, runs := jarr runs.toList
+           counts := s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none, {c 8} not read (shown by the catalog itself); no requirement leads to {notReached}; without a name of Lean that has no words: theorems {c 6}, definitions {c 7}"
            namesGiven := cat.vocabulary.names.fold (fun m k ps => m.insert ((userName k).toString) (ps.map (·.1))) {}
            kept := (cat.vocabulary.kept.toList.map fun (k, r) => ((userName k).toString, r)).mergeSort (·.1 ≤ ·.1)
            problems := cat.vocabulary.problems.toList.map (fun p => (p.declaration, p.message, p.notable)) ++ unusedRows }
