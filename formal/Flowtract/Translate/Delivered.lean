@@ -2,7 +2,8 @@ import Flowtract.GoogleSql.Core.ClockUse
 import Flowtract.Adapter
 import Flowtract.Schema.Json
 import Flowtract.Schema.Nested
-import Flowtract.GoogleSql.Core.Paths
+import Flowtract.GoogleSql.Core.ViewSizes
+import Flowtract.GoogleSql.Tree.ConvViews
 import Flowtract.GoogleSql.Tree.Script.Apart
 import Flowtract.GoogleSql.Analyzer.Pinned
 import Flowtract.Translate.Document
@@ -267,7 +268,8 @@ def droppedReason (c : Schema.Column) : String :=
 * `inputs` — 表関数の入力の列の名前。型の並びと同じ順。
 * `placement` — 行ごとの表関数の新しい列が、入力の列の前に来るか後に来るか。契約に書かれていなければ「なし」。
 * `options` — 表関数の定数の引数の名前。`consts` と同じ順。
-* `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。 -/
+* `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。
+* `effect` — 契約が、スクリプトの呼び出す処理の効果を述べるなら、その処理と、結果の行き先。 -/
 structure ContractDecl where
   index : Nat
   callee : Callee
@@ -279,17 +281,18 @@ structure ContractDecl where
   rows : RowCount
   same : Option Same
   digest : String
+  effect : Option Core.OutsideEffect := none
   deriving DecidableEq
 
 /-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
 def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
-  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same
+  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same ∧ c.effect = d.effect
 
 instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
 def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
-  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, same := d.same }
+  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, same := d.same, effect := d.effect }
 
 /-! ### The types of a plan depend on the data of the contracts only -/
 
@@ -325,25 +328,30 @@ theorem SameData.aggs (os ts : List SqlType) : ∀ l, Core.aggTypes? D os ts l =
   | [] => rfl
   | a :: l => by simp only [Core.aggTypes?, SameData.aggs os ts l, h.agg]
 
-theorem SameData.type : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
+end
+
+theorem SameData.set {D D' : Core.Decls} (h : SameData D D') (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
+  ⟨congrArg (fun (T : String → Option (List SqlType)) m => @ite _ (m = n) (Core.nameEq m n) (some cols) (T m)) h.tables, h.contracts⟩
+
+theorem SameData.type {D D' : Core.Decls} (h : SameData D D') : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
   | .scan n, _ => by simp [Rel.type?, h.tables]
   | .values .., _ => rfl
   | .filter p q, os | .project es q, os | .unnest e o q, os | .distinct q, os | .limit o n q, os => by
-    simp only [Rel.type?, SameData.type q os]
-  | .join k a b on l r, os | .union l r, os => by simp only [Rel.type?, SameData.type l os, SameData.type r os]
-  | .agg keys aggs q, os => by simp only [Rel.type?, SameData.type q os, h.aggs]
+    simp only [Rel.type?, SameData.type h q os]
+  | .join k a b on l r, os | .union l r, os => by simp only [Rel.type?, SameData.type h l os, SameData.type h r os]
+  | .agg keys aggs q, os => by simp only [Rel.type?, SameData.type h q os, h.aggs]
   | .window part order f args q, os => by
-    simp only [Rel.type?, SameData.type q os, show f.type? D = f.type? D' from funext (h.win f)]
-  | .apply k n sub q, os => by simp only [Rel.type?, SameData.type q os, SameData.type sub]
+    simp only [Rel.type?, SameData.type h q os, show f.type? D = f.type? D' from funext (h.win f)]
+  | .apply k n sub q, os => by simp only [Rel.type?, SameData.type h q os, SameData.type h sub]
   | .call f consts args q, os | .rowwise f consts is n q, os | .table f consts q, os => by
     rcases h.cases f with ⟨h1, h2⟩ | ⟨c, c', h1, h2, h3, h4⟩ <;>
-      simp only [Rel.type?, SameData.type q os, h1, h2] <;>
+      simp only [Rel.type?, SameData.type h q os, h1, h2] <;>
       cases q.type? D' os <;> simp only [h3, h4]
-
-theorem SameData.set (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
-  ⟨by simp [Core.Decls.set, h.tables], h.contracts⟩
-
-end
+  | .recur d b st, os => by
+    simp only [Rel.type?, SameData.type h b os]
+    cases b.type? D' os with
+    | none => rfl
+    | some ts => simp only [SameData.type (h.set Core.workName ts) st os]
 
 theorem SameData.typed : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views) (nodes : Closure),
     Closure.typed D vs nodes = Closure.typed D' vs nodes
@@ -415,8 +423,8 @@ def CoreNode.view (n : CoreNode) : Bool := n.stage.isView
 /-- 意味: 実行の前の状態に応じて処理が変わるノードか。 -/
 def CoreNode.hasState (n : CoreNode) : Bool := n.stage.state?.isSome
 
-/-- 意味: 宣言された依存先のうち、問い合わせが読みも呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
-外部の入力なら、宣言されたスキーマが前提に入る。 -/
+/-- 意味: 宣言された依存先のうち、文が名前で挙げもせず、呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
+外部の入力なら、入力テーブルに入らず、それについての前提も無い。 -/
 def CoreNode.unread (n : CoreNode) : List String :=
   n.dependencies.eraseDups.filter fun d => !n.reads.contains d && !n.calls.any fun c => c.fn = d || c.model = some d
 
@@ -439,7 +447,7 @@ structure ProjectConstants where
 
 意味: 成功した変換の結果。
 * `nodes` — 依存の順に並べた閉包。
-* `inputs` — 閉包が読む、宣言された外部の入力テーブル。値の意味を持たない列も、宣言のまま残す。
+* `inputs` — 閉包の文が名前で挙げる、宣言された外部の入力テーブル。順序のためだけに宣言されたものは入らない。値の意味を持たない列も、宣言のまま残す。
 * `contracts` — 閉包が呼ぶ相手の契約。プロジェクトにあっても、閉包が呼ばないものは `unusedContracts` に入り、前提にならない。
 * `ordering` — 順序だけの依存。
 残りは、出所と識別、報告に載せる警告と外部の前提で、証明の対象には入らない。 -/
@@ -486,7 +494,7 @@ def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract 
 
 /-- The declarations of the goals. `all`: the constant the project names for its contracts. -/
 def decls (d : Delivered) (all : List Core.Contract) : GoogleSql.Core.Decls where
-  tables n := (d.inputs.find? (·.table = n)).map fun t => (modelColumns t).map (·.2)
+  tables n := (d.inputs.find? (fun t => @decide (t.table = n) (Core.nameEq _ _))).map fun t => (modelColumns t).map (·.2)
   contracts := d.contractsOf all
 
 def required (d : Delivered) (n : String) : List Nat := ((d.inputs.find? (·.table = n)).map requiredColumns).getD []
@@ -502,7 +510,7 @@ def data (d : Delivered) : Core.Decls := { d.decls [] with contracts := d.contra
 
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
-どの文も、ほかのノードのスクリプトの途中のテーブルを読まない。 -/
+どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。 -/
 structure Checked (d : Delivered) : Prop where
   typed : Stages.WellTyped d.data d.stages
   target : d.target ∈ d.nodes.map (·.name)
@@ -583,6 +591,32 @@ def premises (d : Delivered) : List (SizeKind × List String) :=
 /-- 意味: 現在の日付か時刻を使う文を持つノード。1 つも無ければ、実行の時点についての前提は生成しない。 -/
 def clockNodes (d : Delivered) : List String := ((d.stages.clocked d.target).map (·.1)).eraseDups
 
+/-- `premises`, with every view looked at once (`Core.Stages.nodeKinds`). -/
+def premisesBy (d : Delivered) : List (SizeKind × List String) :=
+  let kinds := Stages.nodeKinds [] d.stages
+  (d.stages.sizesBy d.target).map fun k => (k, if d.onlyViews then [d.target] else (kinds.filter (·.2.contains k)).map (·.1))
+
+theorem measured_kinds (k : SizeKind) : ∀ (es : Stages) {vs : Views} {ks : Core.ViewKinds}, vs.Measure ks →
+    ((Stages.nodeKinds ks es).filter (·.2.contains k)).map (·.1) = ((measured vs es).filter (·.2.contains k)).map (·.1)
+  | [], _, _, _ => rfl
+  | (n, .view q _) :: rest, _, _, h => measured_kinds k rest (h.cons n q)
+  | (n, .table q _) :: rest, vs, ks, h => by
+    have he : ((q.kinds ks).contains k) = (((vs.plan q).push []).sizes.contains k) := by
+      rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]; exact (Core.Rel.placed_kinds h q).symm
+    simp only [Stages.nodeKinds, measured, List.filter_cons, he]
+    split <;> simp only [List.map_cons, measured_kinds k rest h]
+  | (n, .script s _) :: rest, vs, ks, h | (n, .update _) :: rest, vs, ks, h => by
+    simp only [Stages.nodeKinds, measured, List.filter_cons, Bool.eq_iff_iff.2 (List.contains_iff_mem.trans ((Stages.mem_segmentKinds h _ k).trans List.contains_iff_mem.symm))]
+    split <;> simp only [List.map_cons, measured_kinds k rest h]
+
+/-- 題名: どのビューも 1 回だけ調べて求めた、生成する前提の一覧は、定義どおりの一覧と同じである -/
+@[csimp] theorem premises_eq_by : @premises = @premisesBy := by
+  funext d
+  unfold premises premisesBy sizes
+  rw [Stages.sizes_eq_by]
+  dsimp only
+  simp only [measured_kinds _ d.stages .nil]
+
 /-- 題名: 挙げる環境の前提の種類は、証明の対象に入る前提の種類と同じである
 
 The premises listed are exactly those of the goal.
@@ -609,8 +643,8 @@ theorem premises_origin (d : Delivered) : ∀ p ∈ d.premises, p.2 ≠ [] := by
       · rename_i hs
         have hv : ((d.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)) = false := by simpa [onlyViews, hs] using h
         rw [Closure.sizes, hv] at hk
-        exact Stages.sizes_closure _ _ k (List.mem_eraseDups.1 hk)
-      · exact List.mem_eraseDups.1 hk
+        exact Stages.sizes_closure _ _ k (SizeKind.mem_among.1 hk)
+      · exact SizeKind.mem_among.1 hk
     rw [← measured_sizes, List.mem_flatMap] at hk
     obtain ⟨x, hx, hkx⟩ := hk
     have : x.1 ∈ ((measured [] d.stages).filter (·.2.contains k)).map (·.1) :=

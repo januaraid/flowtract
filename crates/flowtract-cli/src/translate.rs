@@ -31,7 +31,8 @@
 //!    decided by this code** (see below) — before the translator has judged the reading of the artifacts,
 //!    because the protocol has no step without schemas;
 //! 5. asks the analyzer module for its identity;
-//! 6. repeats: starts the translator `flowtract-translate`, writes one document to its standard input
+//! 6. has one conversation with the translator (`conversed`) that asks for the answers of the analyzer as they are needed and
+//!    ends with the translation. Where it ends without one, it repeats: starts the translator `flowtract-translate`, writes one document to its standard input
 //!    (everything above, and the answers to every request of the earlier rounds) and reads one step from its
 //!    standard output. A step `need` lists requests for the analyzer module and states `roundsLeft`: each
 //!    request is run in a fresh instance under the limits `ENGINE`, and its answer (status byte and payload,
@@ -116,15 +117,18 @@
 
 use std::collections::HashSet;
 use std::fs;
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use flowtract_analyzer::{Bundle, Limits, Reply};
 use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
-use crate::bounded::{self, Bounds, Ended, Gate, Stopped};
+use crate::assess::conversation;
+use crate::bounded::{self, Bounds, Ended, Gate, Stopped, Watched};
 use crate::output::{named_places, project_places, write_files, Inputs, Judge};
 use crate::read::{exchange, options_of};
 use crate::workspace::{self, Refusal, Workspace};
@@ -164,6 +168,7 @@ pub struct Tools {
 }
 
 /// The limits of a run and what is printed when one of them stops it, as the translator stated them.
+#[derive(Clone)]
 pub(crate) struct Run {
     pub(crate) bounds: Bounds,
     pub(crate) on_time: (i32, String, String),
@@ -672,6 +677,21 @@ impl Answers {
     }
 }
 
+/// The translation of the hand-over `head` in one conversation (`flowtract-translate --converse`; `--collect`: the answers
+/// alone), described in `Translator.Assess`: the last step and the answers of the analyzer. `None`: it gave no translation, or did
+/// not end normally; the rounds then begin from nothing, and what stands in the way is said there.
+pub(crate) fn conversed(tools: &Tools, mode: &str, head: &str, bundle: &Arc<Bundle>, run: &Run) -> Result<Option<(Value, Answers)>, Outcome> {
+    let document = format!("{},\"responses\":[]}}", head);
+    let (cmd, bounds) = (bounded::command(&tools.translator, &[mode]), run.bounds);
+    let (bundle, mine) = (bundle.clone(), run.clone());
+    let talk = move |stdin, stdout| conversation(TRANSLATOR, STEP_SCHEMA, stdin, BufReader::new(stdout), document, &bundle, &mine);
+    Ok(match bounded::converse_lean(cmd, Some(&bounds), talk) {
+        Ok(Watched::Stopped(Stopped::Time)) => return Err(run.stopped(Stopped::Time)),
+        Ok(Watched::Exited { status, said: Some(Ok((step, answers))), .. }) if status.success() && step.get("kind").and_then(Value::str) != Some("rounds") => Some((step, answers)),
+        _ => None,
+    })
+}
+
 fn translate_inner(options: &[(String, String)], tools: &Tools, run: &Run, gate: &Gate) -> Result<Outcome, Outcome> {
     // accepted by the translator: what this code needs of the command line
     let Some(project_dir) = values(options, "project").first().map(PathBuf::from) else {
@@ -708,11 +728,18 @@ fn translate_inner(options: &[(String, String)], tools: &Tools, run: &Run, gate:
     workspace.build(&roots.iter().collect::<Vec<_>>(), "the modules that declare the schemas", run).map_err(refused)?;
     let head_text = pipeline_head(options, tools, run, &bundle, read, &workspace, &roots)?;
 
-    // --- the loop
-    let mut answers = Answers::default();
+    // --- one conversation, or the rounds
+    let bundle = Arc::new(bundle);
+    let (mut made, mut answers) = match conversed(tools, "--converse", &head_text, &bundle, run)? {
+        Some((step, answers)) => (Some(step), answers),
+        None => (None, Answers::default()),
+    };
     loop {
         let document = format!("{},\"responses\":[{}]}}", head_text, answers.responses.join(","));
-        let step = ask(tools, &[], document.clone(), Some(run))?;
+        let step = match made.take() {
+            Some(step) => step,
+            None => ask(tools, &[], document.clone(), Some(run))?,
+        };
         match text(&step, "kind")? {
             "need" => answers.answer(TRANSLATOR, &step, &bundle, run)?,
             "final" if tools.print_last_input => return Ok(Outcome::Delivered(document)),

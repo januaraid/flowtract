@@ -23,7 +23,7 @@ variable {D D0 : Decls} {w : World} {node : String} {T : Tables} {x' : Site → 
 theorem Stmt.fails {G : Core.Reading} {F : String → Row → Prop} (hw : Regular D w) (hG : G.width = D.core.width) (hT : TablesReal D T G) (hR : TablesRun D T)
     (hF : TablesFail D T F) {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r)) {ρo : Row} (hr : r.Fails w G F node ρo) :
     ∃ e, Stmt.Ev (meaning D w node) T s (.error e) := by
-  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := h
+  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := Stmt.conv_ok h
   simp only [fun res => Stmt.plain_ev (D := D) (w := w) (node := node) (tables := T) (s := s) (res := res)]
   generalize s.plain D.externs = s at h ⊢
   simp only [Stmt.convPlain, bind_ok] at h
@@ -47,17 +47,17 @@ theorem undelivered {d : Core.Den} {cols : List SqlType} (h : (d.deliver cols).o
     exact .inr ⟨rfl, h⟩
 
 /-- **A statement that fails as written**: its tree permits an error, of its evaluation or of the writing of its rows. -/
-theorem written_fail {C : Core.Decls} {db : Database} {vs : Views} (hw' : Regular D ⟨w.env, x'⟩) (hc : C.width = D.core.width)
+theorem written_fail {C : Core.Decls} {db : Database} {vs : Views} (hun : ∀ n p, vs.lookup n = some p → Core.workName ∉ p.tables) (hw' : Regular D ⟨w.env, x'⟩) (hc : C.width = D.core.width)
     (hT : TablesReal D T (C.runsOver ⟨w.env, x'⟩ node vs db)) (hR : TablesRun D T) (hF : TablesFail D T (C.failsOver ⟨w.env, x'⟩ node vs db))
     (hw : w.Conforms C.contracts) (hx : Near C w x') (hf : C.Fits db) {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r))
     (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).ok = false) :
     ∃ res e, Stmt.Ev (meaning D ⟨w.env, x'⟩ node) T s res ∧ .error e = res >>= s.written := by
   have ho : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
   rcases undelivered hok with h1 | ⟨h1, ρ, hρ, h2⟩
-  · have h4 := (Core.Rel.fails_inline r _).1 (Core.Rel.den_fails hw hx hf (vs.plan r) (s := ⟨node, []⟩) ht ho rfl h1)
+  · have h4 := (Core.Rel.fails_inline hun r _).1 (Core.Rel.den_fails hw hx hf (vs.plan r) (s := ⟨node, []⟩) ht ho rfl h1)
     obtain ⟨e, h5⟩ := Stmt.fails hw' hc hT hR hF h h4
     exact ⟨_, e, h5, rfl⟩
-  · have h4 := (Core.Rel.runs_inline r _ _).1 (Core.Rel.den_runs_near hw hx hf (vs.plan r) (s := ⟨node, []⟩) ht ho rfl h1)
+  · have h4 := (Core.Rel.runs_inline hun r _ _).1 (Core.Rel.den_runs_near hw hx hf (vs.plan r) (s := ⟨node, []⟩) ht ho rfl h1)
     refine ⟨_, .nullElement, (Stmt.real hw'.known hc hT h h4).1, ?_⟩
     change _ = s.written _
     unfold Stmt.written
@@ -101,7 +101,7 @@ theorem Agree.fails_view (h : Agree D0 D C T its vs db0 db) (hs : ShowsFail D0 C
     have hF := h.tables_fail (node := node) hs hw
     have hT := h.tables_real hs' hT hR w node
     rw [← meaning_externs h.externs] at hS hF hT
-    obtain ⟨e, h2⟩ := Stmt.fails (hk w hw) hc hT hS hF h1 ((Core.Rel.fails_inline r ρo).1 hf)
+    obtain ⟨e, h2⟩ := Stmt.fails (hk w hw) hc hT hS hF h1 ((Core.Rel.fails_inline h.unread r ρo).1 hf)
     rw [meaning_externs h.externs] at h2
     exact ⟨e, by unfold Raw; simpa using h2⟩
   · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at hm
@@ -181,13 +181,13 @@ theorem Nodes.fails (hT : TablesOk D0 T db0) (hR : TablesRun D0 T) (hE : E.Confo
         have hSr := hS ⟨(E.at n).env, x'⟩ n (hw n)
         have hF := hA.tables_fail (node := n) hs' (hw n)
         rw [← meaning_externs hA.externs] at hTr hSr hF
-        obtain ⟨res, e, h6, h7⟩ := written_fail (hreg _ (hw n)) hwd hTr hSr hF (hA.contracts ▸ hE n) hx' hA.fits h2 h3 hd
+        obtain ⟨res, e, h6, h7⟩ := written_fail hA.unread (hreg _ (hw n)) hwd hTr hSr hF (hA.contracts ▸ hE n) hx' hA.fits h2 h3 hd
         rw [meaning_externs hA.externs] at h6
         exact ⟨e, .fail ⟨res, h6, h7⟩⟩
       | true =>
         simp only [hd, ↓reduceIte] at hok
         rw [← meaning_externs hA.externs] at hTr
-        obtain ⟨⟨t, h6, h7⟩, h8⟩ := written_real_near (hreg _ (hw n)).known hwd hTr (hA.contracts ▸ hE n) hx' hA.fits h2 h3 hd ((ch 0).stored.perm _)
+        obtain ⟨⟨t, h6, h7⟩, h8⟩ := written_real_near hA.unread (hreg _ (hw n)).known hwd hTr (hA.contracts ▸ hE n) hx' hA.fits h2 h3 hd ((ch 0).stored.perm _)
         rw [meaning_externs hA.externs] at h6
         obtain ⟨e, h9⟩ := Nodes.fails hT hR hE hx hw rest (hA.table (ns := cols.map (·.1)) h1 h8) (hA.shows_table hs h1 h8) (hA.fails_table hs' h1)
           (hS.table h8) hc h5 hok

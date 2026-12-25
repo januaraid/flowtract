@@ -126,7 +126,9 @@ fn main() {
             }
             match (verifier, generator) {
                 (Some(verifier), Some(generator)) => {
-                    verify(op, &args[at..], &VerifyTools { verifier, pipeline: Tools { translator: PathBuf::new(), generator, analyzer_bundle: bundle, print_last_input: false } })
+                    // as in the product, the translator lies beside the verifier
+                    let translator = verifier.with_file_name(format!("flowtract-translate{}", std::env::consts::EXE_SUFFIX));
+                    verify(op, &args[at..], &VerifyTools { verifier, pipeline: Tools { translator, generator, analyzer_bundle: bundle, print_last_input: false } })
                 }
                 _ => Outcome::Usage(format!("flowtract-dev {} needs --verifier <flowtract-verify> and --generator <flowtract-model> as its first options ([--analyzer-bundle <dir>] with them)", op)),
             }

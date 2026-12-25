@@ -5,6 +5,7 @@ import Flowtract.GoogleSql.Core.Keeps
 # Flowtract.GoogleSql.Core.Merge.Forms — the usual updates of an incremental table
 
 * `upsert` — MERGE on a key with UPDATE and INSERT: the row of the source replaces the row with its key;
+* `by_key` — MERGE on a key with any clauses;
 * `append_step` — INSERT: the new rows are added;
 * `replace` — MERGE ON FALSE: the rows of a part of the table are removed, those of the source are added (`insert_overwrite`; without a DELETE
   it is how dbt appends);
@@ -156,6 +157,42 @@ theorem upsert {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Vie
       have := (List.mem_filter.1 ha).2
       rw [Bool.not_eq_true', List.any_eq_false] at this
       exact this b hb (decide_eq_true h.symm)
+
+/-- 題名: キーで対応づける MERGE は、句がどのようなものでも、ソースのキーが重複しなければ失敗せず、できるテーブルの行は規則のとおりである
+
+**MERGE on one key, any clauses**: also one that updates or deletes only some of the matched rows, as the one of a dbt snapshot does. The rows
+afterwards are `Rules.result`; `on` says which rows belong together. Where every matched row is replaced and every other one inserted,
+`Merge.upsert` says more.
+
+変数:
+* `_hx` — 生成された計画から、MERGE の条件と書く値（`x`）と、ソースの問い合わせ（`SRC`）を読んだ結果。具体的な計画では `rfl`
+* `i`、`j` — キーの列の位置。`i` はテーブル、`j` はソースの列。例: 3 と 8
+* `S` — ソースの行について示すこと
+* `ko` — テーブルのどの行のキーも、比べられる値であること。重複しないことは求めない
+* `next` — 残りのノードについて示すこと。`t` は MERGE の後のテーブルの行 -/
+theorem by_key {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
+    {rest : Closure} {db : Database} {T O A N : String} {old : Table} {x : Shape} {SRC : Rel}
+    (_hx : Shape.read ((views.plan q₂).push []) ((views.plan q₃).push []) = (x, SRC)) (i j : Nat) (S : Table → Prop)
+    (hT : db T = some old) (wid : ∀ a ∈ old, a.length = x.n)
+    (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s, SRC.Risks (D.set O c₁) (E.at A) db' ch s (Row.full []) ∧
+      ((SRC.den (E.at A) db' ch s (Row.full [])).errs = [] →
+        (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) db' ch s (Row.full [])).rows))
+    (ko : ∀ a ∈ old, ∃ v, a[i]? = some v ∧ v.plain = true) (ks : ∀ src, S src → KeyedAt j src)
+    (next : ∀ src t t₁ t₂, S src → (∀ a ∈ old, ∀ b ∈ src, (x.rules (E.at A).env).on a b = true ↔ a[i]? = b[j]?) →
+      t.Perm ((x.rules (E.at A).env).result old src) →
+      Closure.Steps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N t))
+    (ok : (x.formed && x.calm && x.onKey i j && x.vars.isEmpty) = true := by decide) (hAO : O ≠ A := by decide)
+    (h₁ : (views.plan q₁).push [] = oldPlan T := by rfl)
+    (h₂ : (views.plan q₂).push [] = x.actsPlan O SRC := by rfl)
+    (h₃ : (views.plan q₃).push [] = x.afterPlan O A := by rfl) :
+    Closure.Steps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
+  simp only [Bool.and_eq_true] at ok
+  obtain ⟨⟨⟨ok1, ok2⟩, ok3⟩, ok4⟩ := ok
+  have hon : ∀ src, S src → ∀ a ∈ old, ∀ b ∈ src, (x.rules (E.at A).env).on a b = true ↔ a[i]? = b[j]? := fun src hS a ha b hb =>
+    on_key ok3 (wid a ha) (ko a ha) ((ks src hS).1 b hb)
+  exact steps x SRC [] S hT wid (fun _ _ => by simp [List.isEmpty_iff.1 ok4]) hsrc
+    (fun src hS a ha => .inl (Rules.one_of_key (k := (·[i]?)) (k' := (·[j]?)) (ks src hS).2 (fun a ha b hb h => (hon src hS a ha b hb).1 h) a ha))
+    (fun src t t₁ t₂ hS ht => next src t t₁ t₂ hS (hon src hS) ht) (by simp [ok1, ok2]) hAO h₁ h₂ h₃
 
 /-! ## MERGE ON FALSE -/
 

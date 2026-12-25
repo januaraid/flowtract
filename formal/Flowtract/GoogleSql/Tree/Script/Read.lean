@@ -60,8 +60,7 @@ A temporary function is replaced by its body before the rules read an answer (`S
 Refused: a function that stays after the script, one in another language than SQL, one whose body has a query or whose parameters have
 no type; the use of a default value that is not known, the UPDATE of a field of a STRUCT, nested changes of arrays, THEN RETURN, ON CONFLICT, ASSERT_ROWS_MODIFIED,
 generated columns, constraints, a new column with NOT NULL or a default in ALTER TABLE, the conversions of a column that are not in `widening`,
-a length or precision on a type other than STRING and BYTES or below the top
-level, and `SET (a, b) = e` where `e` can be a NULL STRUCT: the documents do not say what then happens.
+a length or precision below the top level, and `SET (a, b) = e` where `e` can be a NULL STRUCT: the documents do not say what then happens.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -158,7 +157,8 @@ def ScopeTable.limited (t : ScopeTable) : List (String × Limit) :=
 /-- The limits in words, for a message. -/
 def ScopeTable.limitTexts (t : ScopeTable) : List String :=
   t.limited.map fun x => x.1 ++ " " ++
-    " and ".intercalate ((if x.2.required then ["NOT NULL"] else []) ++ (x.2.length.map fun n => "length " ++ toString n).toList)
+    " and ".intercalate ((if x.2.required then ["NOT NULL"] else []) ++ (x.2.length.map fun n => "length " ++ toString n).toList ++
+      (x.2.digits.map fun d => "precision " ++ toString d.1 ++ (d.2.map fun s => " and scale " ++ toString s).getD "").toList)
 
 /-- 意味: 文が作るテーブルの名前と、その列の名前と型。テーブルを作らない文では「なし」。 -/
 def Command.makes? : Command → Option (String × List (String × Ty))
@@ -182,7 +182,7 @@ theorem columnsWithin_iff {types : Bool} {a b : List (String × Ty)} :
 def ScopeTable.limitNotes (t : ScopeTable) : List String :=
   let ls := t.limitTexts
   if ls.isEmpty then [] else
-    ["If the table " ++ t.name ++ " is there before the run, its columns have no stricter limits than the statements creating it write: " ++ ", ".intercalate ls ++
+    ["If the table " ++ t.name ++ " is there before the run, its columns have no stricter limits than the statements creating it write, and exactly the precisions they write: " ++ ", ".intercalate ls ++
       "; the other columns have none."]
 
 def Scope.table? (s : Scope) (n : String) : Option ScopeTable := s.tables.find? (·.name == n)
@@ -259,6 +259,21 @@ def Scope.catalog (s : Scope) (cat : Msg) : Msg :=
     | none => c) cat
   match cat with
   | .mk t fs => .mk t (addField "custom_function" (s.funs.map fun f => .msg f.msg) (addField "constant" (s.vars.map fun v => .msg v.msg) fs))
+
+/-- 意味: 変数 `names`（小文字の名前）が見えないときに見えるもの。文の答えは、元の `Scope` で読む。 -/
+def Scope.hiding (s : Scope) (names : List String) : Scope := { s with vars := s.vars.filter fun v => !names.contains (variableKey v.name) }
+
+/-- 題名: 見えなくした変数は、解析の要求に渡す変数の中に無い
+
+変数:
+* `s` — 文の前に見えるもの
+* `names` — 見えなくした変数の名前
+* `n` — そのうちの 1 つ -/
+theorem hidden_unseen {s : Scope} {names : List String} {n : String} (h : variableKey n ∈ names) : (s.hiding names).var? n = none := by
+  simp only [Scope.var?, Scope.hiding, List.find?_eq_none, List.mem_filter]
+  rintro v ⟨_, hv⟩ hc
+  rw [beq_iff_eq.1 hc] at hv
+  simp [h] at hv
 
 /-- **The request for a statement of a script.** `request` is the request for its text, made with `scriptSettings`, whose
 catalog has the tables the statement reads and which are not in `s.tables` (the inputs and the other nodes).
@@ -542,12 +557,10 @@ def grantRule : Rule Msg RawGrant :=
     (fMsgs _ "privilege_list" (message "ResolvedPrivilegeProto" (fStr _ "action_type")) ** fTexts _ "object_type_list" ** fTexts _ "name_path" **
       fMsgs _ "grantee_expr_list" keepAll)
 
-/-- The length of a STRING or BYTES column. -/
-abbrev RawParameters := Option Int
+/-- The numbers written with the type of a column. -/
+abbrev RawParameters := TypeNumbers
 
-def parametersRule : Rule Msg RawParameters :=
-  message "TypeParametersProto"
-    (fMsg? _ "string_type_parameters" (message "StringTypeParametersProto" (fInt _ "max_length")))
+def parametersRule : Rule Msg RawParameters := typeNumbersRule
 
 /-- A default value as it is written, and what it means. -/
 abbrev RawDefault := Kept × Default
@@ -845,6 +858,15 @@ def notCovered {α : Type} (what found expected : String) : V α := refuse (.val
 /-- 意味: 名前の部分の並びを、`.` でつないだ 1 つの名前にしたもの。 -/
 def pathName (ps : List String) : String := ".".intercalate ps
 
+/-- 意味: 型が `t` の列に書く値の式。NUMERIC(P, S) と BIGNUMERIC(P, S) の列では、小数点以下 S 桁に丸め、P 桁に収まらなければエラーになる。 -/
+def Limit.rounded (l : Limit) (t : Ty) (e : Expr) : Expr :=
+  match l.digits with
+  | none => e
+  | some (p, s) => writtenCall typeDigitsName t (e :: typeNumber p :: (s.map typeNumber).toList) false
+
+/-- 意味: 文が変えるテーブルの、列 `c` の制限。 -/
+def Target.limitOf (t : Target) (c : Col) : Limit := ((t.cols.zip t.limits).lookup c).getD {}
+
 /-- 意味: 書かれたテーブルを、見えるテーブルと照らし合わせる。木の中の列が、テーブルのすべての列で、宣言の順に並んでいることを確かめる。 -/
 def Scope.targetOf (s : Scope) (t : RawTarget) : V (Target × ScopeTable) :=
   match s.table? t.2.1 with
@@ -878,7 +900,7 @@ def defaultValue (t : Target) (ds : List Default) (c : Col) : V Expr :=
 /-- 意味: 列 `c` に書く値の式。DEFAULT なら、既定の値。 -/
 def givenValue (t : Target) (ds : List Default) (c : Col) : RawValue → V Expr
   | .inl _ => defaultValue t ds c
-  | .inr e => .ok e
+  | .inr e => .ok ((t.limitOf c).rounded c.type e)
 
 /-- 意味: INSERT が既定の値を使う列の名前。書かれていない列と、DEFAULT と書かれた列。 -/
 def leftToDefault (t : Target) (cols : List Col) (rows : List (List RawValue)) : List String :=
@@ -980,11 +1002,24 @@ def columnLimit (c : RawColumn) : V Limit :=
   match c.2.2.1 with
   | none => .ok {}
   | some (required, _, parameters) =>
-    match c.2.1, parameters.bind id with
-    | _, none => .ok ⟨required.getD false, none⟩
-    | .simple "STRING", some n | .simple "BYTES", some n =>
-      if 1 ≤ n then .ok ⟨required.getD false, some n.toNat⟩ else refuse (.inconsistent "StringTypeParametersProto" "a length below 1")
-    | t, some _ => notCovered "CREATE TABLE" ("a column of type " ++ t.show ++ " with a length") "a length of STRING and BYTES only"
+    match c.2.1, parameters.getD (none, none) with
+    | _, (none, none) => .ok { required := required.getD false }
+    | .simple "STRING", (some n, none) | .simple "BYTES", (some n, none) =>
+      if 1 ≤ n then .ok { required := required.getD false, length := some n.toNat } else refuse (.inconsistent "StringTypeParametersProto" "a length below 1")
+    | .simple "NUMERIC", (none, some d) | .simple "BIGNUMERIC", (none, some d) => .ok { required := required.getD false, digits := some d }
+    | t, _ => notCovered "CREATE TABLE" ("a column of type " ++ t.show ++ " with a length or a precision") "a length of STRING and BYTES, a precision of NUMERIC and BIGNUMERIC"
+
+/-- 意味: 列の既定の値について分かっていること。NUMERIC(P, S) の列の既定の値がいつ丸められるかを、公式文書は述べないので、あれば「分からない」。 -/
+def Limit.initial (l : Limit) (d : Default) : Default :=
+  match l.digits, d with
+  | none, d => d
+  | some _, .none => .none
+  | some _, _ => .unknown "the column has a precision"
+
+/-- 意味: NUMERIC(P, S) の列を持つテーブルを作るとき、外で確かめること。 -/
+def roundingNotes (name : String) (ls : List Limit) : List String :=
+  if ls.any (·.digits.isSome) then ["The values written to the columns with a precision of " ++ name ++
+    " are rounded with halves away from zero. Confirm outside that the dataset has no default rounding mode ROUND_HALF_EVEN."] else []
 
 /-- 意味: ALTER か、新しいテーブルの列で設定しても、テーブルの行と列にも、後の文の結果にも関わらない設定。説明の文字列と、管理のための札だけ。 -/
 def describingOptions : List String := ["description", "friendly_name", "labels", "tags"]
@@ -1076,7 +1111,8 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
       | some source =>
         if written.any (· ≠ {}) || defs.any fun d => d.2.2.2.2.2.isSome then refuse (.inconsistent "ResolvedCreateTableStmtBaseProto" "LIKE with limits of its own")
         else s.inherited "CREATE TABLE LIKE" name source shape
-      | none => .ok (⟨name, shape, written, true, defs.map fun d => (d.2.2.2.2.2.map (·.2)).getD .none⟩, s) : V (ScopeTable × Scope))
+      | none => .ok (⟨name, shape, written, true, (defs.zip written).map fun (d, l) => l.initial ((d.2.2.2.2.2.map (·.2)).getD .none)⟩,
+          { s with notes := s.notes ++ roundingNotes name written }) : V (ScopeTable × Scope))
     let limits := t.limits
     let limited := limits.any (· ≠ {})
     let after := made s t
@@ -1085,9 +1121,9 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
     | some (out, _, scan) =>
       if out.map (·.2.type) ≠ cols.map (·.type) then refuse (.inconsistent "ResolvedCreateTableAsSelectStmtProto" "the query does not give the columns of the table")
       else if !limited then .ok (before ++ [.create name mode temp ⟨(cols.map (·.name)).zip (out.map (·.2)), scan⟩], after)
-      else if mode = .keep then notCovered "CREATE TABLE IF NOT EXISTS" "a column with NOT NULL or a length" "no such column together with a query"
-      else if !scan.only (· != name) then notCovered "CREATE TABLE" ("reads the table " ++ name ++ " that it replaces, with NOT NULL or a length") "another table"
-      else .ok (before ++ [.empty name mode temp cols, .dml ⟨name, cols, limits⟩ (.insert [(scan, out.map fun o => .col o.2 false)])], after)
+      else if mode = .keep then notCovered "CREATE TABLE IF NOT EXISTS" "a column with NOT NULL, a length or a precision" "no such column together with a query"
+      else if !scan.only (· != name) then notCovered "CREATE TABLE" ("reads the table " ++ name ++ " that it replaces, with NOT NULL, a length or a precision") "another table"
+      else .ok (before ++ [.empty name mode temp cols, .dml ⟨name, cols, limits⟩ (.insert [(scan, (out.zip limits).map fun (o, l) => l.rounded o.2.type (.col o.2 false))])], after)
 
 /-- 意味: CREATE TEMP FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
 def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) := do
@@ -1201,16 +1237,18 @@ def alterStep (x : List AlteredColumn × List String) : RawAction → V (List Al
     else (onColumn q n x.1 fun c => .ok { c with name := m }).map fun cs => (cs, x.2)
   | .retype q n t p said =>
     if said.any fun a => a.1.getD false then notCovered "ALTER COLUMN SET DATA TYPE" "NOT NULL" "a type"
-    else if said.any fun a => a.2.isSome && a.2.join != p.join then refuse (.inconsistent "ResolvedAlterColumnSetDataTypeActionProto" "two different lengths")
+    else if said.any fun a => a.2.isSome && a.2.getD (none, none) != p.getD (none, none) then refuse (.inconsistent "ResolvedAlterColumnSetDataTypeActionProto" "two different lengths")
     else do
       let l ← columnLimit (n, t, some (none, [], p), none, ⟨0, "", n, t⟩, none)
-      let cs ← onColumn q n x.1 fun c => c.retyped t l.length
+      let cs ← onColumn q n x.1 fun c =>
+        if l.digits.isSome || c.limit.digits.isSome then notCovered "ALTER COLUMN SET DATA TYPE" ("a precision of " ++ c.name) "a type without a precision, before and after"
+        else c.retyped t l.length
       .ok (cs, x.2)
   | .dropRequired q n =>
     (onColumn q n x.1 fun c =>
       if c.limit.required then .ok { c with limit := { c.limit with required := false } }
       else notCovered "ALTER COLUMN DROP NOT NULL" ("the column " ++ n ++ ", which accepts NULL already") "a column with NOT NULL").map fun cs => (cs, x.2)
-  | .setDefault q n d => (onColumn q n x.1 fun c => .ok { c with initial := d.2 }).map fun cs => (cs, x.2)
+  | .setDefault q n d => (onColumn q n x.1 fun c => .ok { c with initial := c.limit.initial d.2 }).map fun cs => (cs, x.2)
   | .dropDefault q n =>
     (onColumn q n x.1 fun c => match c.initial with
       | .none => notCovered "ALTER COLUMN DROP DEFAULT" ("the column " ++ n ++ ", which has no default value") "a column with one"
@@ -1496,12 +1534,12 @@ def isApart (m : Msg) : Bool :=
 意味: 答えの中に、IF の選ばれない側にあっても失敗しうる式があること。 -/
 def unprotected (m : Msg) : Bool := tally (fun _ => false) isApart m != 0
 
-/-- A name in SQL is a column before it is a variable, so such a column would be read in place of the variable of a condition.
+/-- A name in SQL is a column before it is a variable, so such a column would be read in place of a variable that Flowtract made.
 
-意味: 答えの中に、条件が成り立ったかどうかを持つ変数（`openName`）と紛れる名前の列があること。 -/
+意味: 答えの中に、Flowtract が作った変数（`openName` など、`Dynamic.isOwn` の名前）と紛れる名前の列があること。 -/
 def hidesFlag (m : Msg) : Bool :=
   tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedColumnProto" && match x.get? "name" with
-    | some [.str n] => "flowtract_if_".toList.isPrefixOf (variableKey n).toList
+    | some [.str n] => Dynamic.isOwn (variableKey n)
     | _ => false) m != 0
 
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。実行環境について確認することは、まだ加えていない。 -/
@@ -1514,6 +1552,7 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
       s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩)⟩
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
+  | .noted note => .ok ([], { s with notes := s.notes ++ [note] })
   | .statement _ => do let (r, joined) ← it.raw env s m; r.commands s joined
   | .declare names true => do s.setOf true names (← (← it.raw env s m).1.asQuery)
   | .set name => do s.setOf false [name] (← (← it.raw env s m).1.asQuery)
@@ -1523,13 +1562,14 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。式の一部を変数の値によって計算したり
-しなかったりする文は、`unprotected` か `hidesFlag` なら断る。 -/
+しなかったりする文は、`unprotected` なら断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   if it.guarded && unprotected (inlined s.funs (unplaced m)) then
     refuse (.value "script" "IF or CASE" "a subquery, or a call of a function defined elsewhere, in a statement or condition that is run on some paths only"
       "an expression without them; where the value can be computed on every path, compute it into a variable before the IF")
-  else if it.guarded && hidesFlag m then
-    refuse (.value "script" "IF or CASE" "a column whose name begins with flowtract_if_" "another name; Flowtract uses these names for conditions")
+  else if hidesFlag m then
+    refuse (.value "script" "a name" "a column whose name begins with flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_"
+      "another name; Flowtract uses these names for conditions and for values it hands on")
   else (it.effect env s m).map fun x => (x.1, { x.2 with notes := x.2.notes ++ environmentNotes it.sql m })
 
 /-! ## Nothing is lost -/

@@ -201,7 +201,7 @@ def rowLabels (cols : String → List String) : Rel → List (Option Label)
     ls.take wl ++ List.replicate (wl - ls.length) none ++ rowLabels cols r
   | .union l r => let ls := rowLabels cols l
     if ls = rowLabels cols r then ls else []
-  | .values .. | .table .. => []
+  | .values .. | .table .. | .recur .. => []
 where
   passed (ls : List (Option Label)) (es : List Expr) : List (Option Label) := es.map fun e => match e with
     | .col i => (ls[i]?).join
@@ -272,6 +272,7 @@ def opName : Rel → String × String
   | .call f .. => ("externalCall", "the external call of " ++ calleeName f)
   | .rowwise f .. => ("externalCall", "the external call of " ++ calleeName f)
   | .table f .. => ("externalCall", "the external call of " ++ calleeName f)
+  | .recur .. => ("recursion", "a recursive query (WITH RECURSIVE)")
 
 /-! ## Errors and their places -/
 
@@ -283,6 +284,7 @@ def errorText : Err → String
   | .manyRows => "a scalar subquery with more than one row"
   | .nullElement => "an array with a NULL element in the result of a statement"
   | .external => "the failure of an external call"
+  | .iterations => "a recursive query (WITH RECURSIVE) that has not ended within 500 iterations"
   | .size k => "a " ++ sizeName k ++ " outside INT64"
   | .unknownColumn => "unknown column"
   | .unknownTable => "unknown table"
@@ -297,6 +299,7 @@ def errorCode : Err → String
   | .manyRows => "scalarSubqueryRows"
   | .nullElement => "nullArrayElement"
   | .external => "externalFailure"
+  | .iterations => "iterationLimit"
   | .size .count => "rowCountSize"
   | .size .rowNumber => "rowNumberSize"
   | .size .length => "lengthSize"

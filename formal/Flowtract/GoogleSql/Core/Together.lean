@@ -36,6 +36,7 @@ def Rel.dry (E : String → Bool) : Rel → Bool
   | .join _ _ _ _ l r | .union l r => l.dry E && r.dry E
   | .agg keys _ q => !keys.isEmpty && q.dry E
   | .apply _ _ sub q => sub.dry E && q.dry E
+  | .recur _ b _ => b.dry E
   | .table .. => false
 
 /-- **No size is measured where there may be something**: every operator that measures a size
@@ -57,6 +58,46 @@ def Rel.calm (E : String → Bool) : Rel → Bool
   | .apply _ _ sub q => sub.calm E && q.calm E
   | .call _ _ args q => q.calm E && (q.dry E || (Expr.sizesAll args).isEmpty)
   | .rowwise _ _ _ _ q | .table _ _ q => q.calm E
+  -- the sizes measured in an iteration depend on the rows found, so there are none
+  | .recur _ b st => b.dry E || (b.calm E && st.sizes.isEmpty)
+
+/-- **No row is kept, although something may be evaluated.** `dry` asks that no operator meets a row; here it is enough that one side of an
+inner join is empty, or the input of a subquery. A table filled from such a query is empty, and the next statement reads nothing.
+
+意味: 入力のテーブルのうち `E` のものが空なら、問い合わせの結果の行が無いこと。途中の式は評価されうる。
+
+例: 変数の値の 1 行と、空のテーブルとの内部結合。 -/
+def Rel.bare (E : String → Bool) : Rel → Bool
+  | .scan n => E n
+  | .values _ rows => rows.isEmpty
+  | .filter _ q | .project _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q | .call _ _ _ q
+  | .rowwise _ _ _ _ q | .apply _ _ _ q => q.bare E
+  | .join .inner _ _ _ l r => l.bare E || r.bare E
+  | .join .left _ _ _ l _ => l.bare E
+  | .join _ _ _ _ l r | .union l r => l.bare E && r.bare E
+  | .agg keys _ q => !keys.isEmpty && q.bare E
+  | .recur _ b _ => b.bare E
+  | .table .. => false
+
+/-- What nothing goes into keeps no row. -/
+theorem Rel.bare_of_dry {E : String → Bool} : ∀ {q : Rel}, q.dry E = true → q.bare E = true
+  | .scan _, h | .values .., h => h
+  | .filter _ q, h | .project _ q, h | .window _ _ _ _ q, h | .unnest _ _ q, h | .distinct q, h | .limit _ _ q, h | .call _ _ _ q, h
+  | .rowwise _ _ _ _ q, h => Rel.bare_of_dry (q := q) h
+  | .apply _ _ _ q, h => by
+    simp only [Rel.dry, Bool.and_eq_true] at h
+    exact Rel.bare_of_dry (q := q) h.2
+  | .join k _ _ _ l r, h => by
+    simp only [Rel.dry, Bool.and_eq_true] at h
+    cases k <;> simp [Rel.bare, Rel.bare_of_dry h.1, Rel.bare_of_dry h.2]
+  | .union l r, h => by
+    simp only [Rel.dry, Bool.and_eq_true] at h
+    simp [Rel.bare, Rel.bare_of_dry h.1, Rel.bare_of_dry h.2]
+  | .agg _ _ q, h => by
+    simp only [Rel.dry, Bool.and_eq_true] at h
+    simpa [Rel.bare, Rel.bare_of_dry h.2] using h.1
+  | .recur _ b _, h => Rel.bare_of_dry (q := b) h
+  | .table .., h => nomatch h
 
 /-- The tables named by `E` are there and empty. -/
 def Database.EmptyAt (E : String → Bool) (db : Database) : Prop := ∀ n, E n = true → db n = some []
@@ -107,6 +148,51 @@ theorem Rel.den_dry (hdb : db.EmptyAt E) : ∀ (q : Rel), q.dry E = true → ∀
     simp only [Rel.den, q.den_dry hdb h.2, sub.den_dry hdb h.1]
     cases k <;> simp [Den.apply, Den.append, Den.subMore, Den.subVal, Den.void, Den.settle, Den.reach]
   | .table .., h, _, _, _ => nomatch h
+  | .recur d b st, h, ch, s, out => by
+    simp [Rel.den, b.den_dry hdb h, Den.recur, Den.turn, Den.after, Den.void, Den.fresh_nil, Den.rounds_empty]
+
+theorem Den.settle_nil {d : Den} (h : d.rows = []) (b : Bool) (p : Part) : (d.settle b p).rows = [] := by
+  unfold Den.settle; split <;> first | exact h | rfl
+
+/-- **On empty tables such a query has no row**, whatever is evaluated on the way.
+
+意味: `E` のテーブルが空なら、`bare` の成り立つ問い合わせの結果に行は無い。途中の評価が失敗しても成り立つ。 -/
+theorem Rel.den_bare (hdb : db.EmptyAt E) : ∀ (q : Rel), q.bare E = true → ∀ (ch : Choice) (s : Site) (out : Cells),
+    (q.den w db ch s out).rows = []
+  | .scan n, h, ch, s, out => by unfold Rel.den; rw [hdb n h]; simp
+  | .values _ rows, h, ch, s, out => by simpa [Rel.bare, Rel.den] using h
+  | .filter p q, h, ch, s, out => by simp [Rel.den, Den.filter, Den.settle_nil (q.den_bare hdb h _ _ _)]
+  | .project es q, h, ch, s, out => by simp [Rel.den, Den.project, Den.settle_nil (q.den_bare hdb h _ _ _)]
+  | .window part order f args q, h, ch, s, out => by
+    simp [Rel.den, Den.window, Den.windowOf, Den.groups, Den.keysOf, Den.settle_nil (q.den_bare hdb h _ _ _)]
+  | .unnest e o q, h, ch, s, out => by simp [Rel.den, Den.unnest, Den.settle_nil (q.den_bare hdb h _ _ _)]
+  | .distinct q, h, ch, s, out => by simp [Rel.den, Den.distinct, q.den_bare hdb h]
+  | .limit order m q, h, ch, s, out => by
+    simp [Rel.den, Den.limit, Den.sorted, sortBy, Den.settle_nil (q.den_bare hdb h _ _ _)]
+  | .call f consts args q, h, ch, s, out => by simp [Rel.den, Den.call, Den.append, Den.settle_nil (q.den_bare hdb h _ _ _)]
+  | .rowwise f consts is m q, h, ch, s, out => by simp [Rel.den, Den.rowwise, q.den_bare hdb h]
+  | .apply k m sub q, h, ch, s, out => by simp [Rel.den, Den.apply, Den.append, Den.settle_nil (q.den_bare hdb h _ _ _)]
+  | .union l r, h, ch, s, out => by
+    simp only [Rel.bare, Bool.and_eq_true] at h
+    simp [Rel.den, Den.union, l.den_bare hdb h.1, r.den_bare hdb h.2]
+  | .join .inner wl wr on l r, h, ch, s, out => by
+    simp only [Rel.bare, Bool.or_eq_true] at h
+    rcases h with h | h
+    · simp [Rel.den, Den.join, Den.settle_nil (l.den_bare hdb h _ _ _), JoinKind.outerRight]
+    · simp [Rel.den, Den.join, Den.settle_nil (r.den_bare hdb h _ _ _), Den.matched, Den.leftRows, JoinKind.outerRight, JoinKind.outerLeft]
+  | .join .left wl wr on l r, h, ch, s, out => by
+    simp [Rel.den, Den.join, Den.settle_nil (l.den_bare hdb h _ _ _), JoinKind.outerRight]
+  | .join .full wl wr on l r, h, ch, s, out => by
+    simp only [Rel.bare, Bool.and_eq_true] at h
+    simp [Rel.den, Den.join, Den.settle_nil (l.den_bare hdb h.1 _ _ _), Den.settle_nil (r.den_bare hdb h.2 _ _ _)]
+  | .agg keys aggs q, h, ch, s, out => by
+    simp only [Rel.bare, Bool.and_eq_true, Bool.not_eq_true'] at h
+    have hk : (exprsOf w.env out keys).isEmpty = false := by simpa [exprsOf] using h.1
+    simp [Rel.den, Den.agg, Den.keptGroups, hk, Den.groups, Den.keysOf, Den.settle_nil (q.den_bare hdb h.2 _ _ _)]
+  | .recur d b st, h, ch, s, out => by
+    simp [Rel.den, b.den_bare hdb h, Den.recur, Den.turn, Den.after, Den.fresh_nil, Den.rounds_empty]
+    split <;> rfl
+  | .table .., h, _, _, _ => nomatch h
 
 theorem AggFn.size_none (w : World) (s : Site) (ord : Shuffle Row) (a : AggFn) : Sized [] (a.run w s ord []).errs := by
   induction a generalizing ord <;> simp only [AggFn.run, Shuffle.run_nil, AggMods.apply_nil]
@@ -127,10 +213,10 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
   have void : ∀ {q : Rel} {ch s out}, q.den w db ch s out = .void → Sized [] (q.den w db ch s out).errs := fun h => by
     rw [h]; exact .nil
   have one : ∀ (q : Rel) {q' : Rel}, (∀ s, q.inputs s = [(q', 0, s.at 0)] ∨ q.inputs s = [(q', 0, s)]) →
-      (∀ k m sub q', q ≠ .apply k m sub q') → (∀ ch s out, Sized [] (q'.den w db ch s out).errs) →
+      (∀ sub db', ¬ Rel.Inner db q sub db') → (∀ ch s out, Sized [] (q'.den w db ch s out).errs) →
       q.ownSizes.isEmpty = true → ∀ ch s out, Sized [] (q.den w db ch s out).errs := by
     intro q q' hi hn hq hS ch s out
-    refine Rel.size_step q (fun x hx => ?_) (fun k m sub q' e => absurd e (hn k m sub q')) (by simp [List.isEmpty_iff.1 hS])
+    refine Rel.size_step q (fun x hx => ?_) (fun sub db' e => absurd e (hn sub db')) (by simp [List.isEmpty_iff.1 hS])
     rcases hi s with h | h <;> (rw [h] at hx; cases List.mem_singleton.1 hx; exact hq _ _ _)
   intro q
   induction q with
@@ -142,10 +228,10 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
     simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
     rcases h.2 with hd | hS
     · refine void (Rel.den_dry hdb _ ?_ _ _ _); exact hd
-    · refine one _ (fun s => by simp [Rel.inputs]) (fun _ _ _ _ e => by cases e) (ih h.1) ?_ ch s out; exact hS
+    · refine one _ (fun s => by simp [Rel.inputs]) (fun _ _ e => by cases e) (ih h.1) ?_ ch s out; exact hS
   | distinct q ih | rowwise f consts is m q ih | table f consts q ih =>
     intro h ch s out
-    exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ _ _ e => by cases e) (ih h) rfl ch s out
+    exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ e => by cases e) (ih h) rfl ch s out
   | join k wl wr on l r hl hr =>
     intro h ch s out
     simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
@@ -167,9 +253,18 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
   | apply k m sub q hs hq =>
     intro h ch s out
     simp only [Rel.calm, Bool.and_eq_true] at h
-    refine Rel.size_step _ (fun x hx => ?_) (fun _ _ _ _ e _ _ _ => ?_) nofun
+    refine Rel.size_step _ (fun x hx => ?_) (fun _ _ e _ _ _ => ?_) nofun
     · cases List.mem_singleton.1 hx; exact hq h.2 _ _ _
     · cases e; exact hs h.1 _ _ _
+  | recur d b st hb _ =>
+    intro h ch s out
+    simp only [Rel.calm, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with hd | ⟨hc, hS⟩
+    · exact void (Rel.den_dry hdb (.recur d b st) hd _ _ _)
+    · refine Rel.size_step _ (fun x hx => ?_) (fun _ _ e _ _ _ => ?_) nofun
+      · cases List.mem_singleton.1 hx; exact hb hc _ _ _
+      · cases e
+        exact (Rel.size_errs _ _ _ _ _ _).mono fun k hk => by rw [List.isEmpty_iff.1 hS] at hk; exact hk
   | agg keys aggs q ih =>
     intro h ch s out
     simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
@@ -187,7 +282,7 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
           List.zipIdx_cons, List.zipIdx_nil, List.map_cons, List.flatMap_cons, List.eraseDups_nil]
         exact .flatMap fun d hd => by
           obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hd; exact hr a ha _
-    · exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ _ _ e => by cases e) (ih h.1) hS ch s out
+    · exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ e => by cases e) (ih h.1) hS ch s out
 
 end
 
@@ -196,7 +291,7 @@ end
 namespace Closure
 
 /-- **The computation that decides it for a pipeline.** A table is empty after its node if its
-query gives nothing on what is empty.
+query keeps no row on what is empty (`Rel.bare`).
 
 意味: 入力のテーブルがすべて空のとき、パイプラインのどの問い合わせも、上限を超える大きさを測らないこと。 -/
 def calm (E : String → Bool) (nodes : Closure) (target : String) : Bool :=
@@ -209,7 +304,7 @@ where go : (String → Bool) → Views → Closure → Bool
   | _, _, [] => true
   | E, vs, (n, .view q _) :: rest => go E ((n, vs.plan q) :: vs) rest
   | E, vs, (n, .table q _) :: rest => ((vs.plan q).push []).calm E &&
-      go (fun m => if m = n then ((vs.plan q).push []).dry E else E m) vs rest
+      go (fun m => if m = n then ((vs.plan q).push []).bare E else E m) vs rest
 
 theorem runNodes_calm {W : RunWorld} : ∀ (nodes : Closure) (E : String → Bool) (vs : Views) (st : Nat → Step) (db : Database),
     db.EmptyAt E → calm.go E vs nodes = true → Sized [] (runNodes W vs nodes st db).errs
@@ -224,8 +319,8 @@ theorem runNodes_calm {W : RunWorld} : ∀ (nodes : Closure) (E : String → Boo
     · refine h1.append (runNodes_calm rest _ _ _ _ (fun m hm => ?_) h.2)
       by_cases he : m = n
       · simp only [he, ↓reduceIte] at hm
-        have : ((vs.plan q).run (W.at n) db (st 0).choice n) = .void := Rel.den_dry hdb _ hm _ _ _
-        simp [Database.set, he, Rel.answer, this, Den.void]
+        have : ((vs.plan q).run (W.at n) db (st 0).choice n).rows = [] := Rel.den_bare hdb _ hm _ _ _
+        simp [Database.set, he, Rel.answer, this]
       · simp only [he, ↓reduceIte] at hm
         simpa [Database.set, he] using hdb m hm
     · exact h1

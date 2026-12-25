@@ -3,8 +3,8 @@ import Flowtract.GoogleSql.Core.Builtins
 /-!
 # Flowtract.GoogleSql.Core.Builtin.CastLaws — a value written as a text and read again
 
-For authors: numbers and dates keep their identity as texts. Two different INT64 values, or two different dates, have
-different texts, and reading the text gives the value back.
+For authors: numbers, dates and timestamps keep their identity as texts. Two different values of one of these types have different
+texts (`append_sep_inj` for texts joined with a separator); for numbers and dates, reading the text gives the value back.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -157,6 +157,73 @@ theorem dateChars_inj {d e : Int} (hd : dateMin ≤ d ∧ d ≤ dateMax) (he : d
   rw [h, dateOf?_dateChars he] at this
   exact (Option.some.inj this).symm
 
+/-- What stands before the first separator, and what after it, can be read off a text. -/
+theorem append_sep_inj {α : Type} {sep : α} : ∀ {a a' b b' : List α}, sep ∉ a → sep ∉ a' → a ++ sep :: b = a' ++ sep :: b' → a = a' ∧ b = b'
+  | [], [], _, _, _, _, h => ⟨rfl, (List.cons.inj h).2⟩
+  | [], _ :: _, _, _, _, h', h => absurd ((List.cons.inj h).1 ▸ List.mem_cons_self) h'
+  | _ :: _, [], _, _, h', _, h => absurd ((List.cons.inj h).1 ▸ List.mem_cons_self) h'
+  | x :: a, y :: a', b, b', ha, ha', h => by
+    simp only [List.mem_cons, not_or] at ha ha'
+    simp only [List.cons_append, List.cons.injEq] at h
+    obtain ⟨rfl, h⟩ := h
+    obtain ⟨rfl, rfl⟩ := append_sep_inj ha.2 ha'.2 h
+    exact ⟨rfl, rfl⟩
+
+theorem padChars_inj {w n m : Nat} (h : padChars w n = padChars w m) : n = m := by
+  have := natOf?_padChars w n
+  rw [h, natOf?_padChars] at this
+  exact (Option.some.inj this).symm
+
+/-- A character that is no digit does not occur in a number, also when it is filled up with zeros. -/
+theorem padChars_free {w n : Nat} {c : Char} (hc : c.isDigit = false) : c ∉ padChars w n := fun h => ne_of_digit (padChars_digit h) hc rfl
+
+theorem intChars_free {i : Int} {c : Char} (hc : c.isDigit = false) (hm : c ≠ '-') : c ∉ intChars i := by
+  intro h
+  unfold intChars at h
+  split at h
+  · rcases List.mem_cons.1 h with h | h
+    · exact hm h
+    · exact ne_of_digit (natChars_digit h) hc rfl
+  · exact ne_of_digit (natChars_digit h) hc rfl
+
+theorem subsecondChars_inj {n m : Nat} (hn : n < 1000000) (hm : m < 1000000) (h : subsecondChars n = subsecondChars m) : n = m := by
+  have l3 : ∀ k, k < 1000000 → (padChars 3 (k / 1000)).length = 3 := fun k hk => padChars_length (by decide) (by omega)
+  have l6 : ∀ k, k < 1000000 → (padChars 6 k).length = 6 := fun k hk => padChars_length (by decide) (by omega)
+  have h' := congrArg List.length h
+  unfold subsecondChars at h h'
+  by_cases n0 : n = 0 <;> by_cases m0 : m = 0 <;> by_cases n1 : n % 1000 = 0 <;> by_cases m1 : m % 1000 = 0 <;>
+    simp only [n0, m0, n1, m1, ↓reduceIte, List.length_cons, List.length_nil, l3 n hn, l3 m hm, l6 n hn, l6 m hm] at h h' <;>
+    first
+      | omega
+      | (have := padChars_inj (List.cons.inj h).2; omega)
+
+/-- 題名: 異なる時刻は、異なる文字列に書かれる -/
+theorem timeChars_inj {t u : Nat} (h : timeChars t = timeChars u) : t = u := by
+  unfold timeChars at h
+  simp only [List.append_assoc, List.cons_append] at h
+  obtain ⟨h1, h⟩ := append_sep_inj (padChars_free (by decide)) (padChars_free (by decide)) h
+  obtain ⟨h2, h⟩ := append_sep_inj (padChars_free (by decide)) (padChars_free (by decide)) h
+  obtain ⟨h3, h4⟩ := List.append_inj h (by rw [padChars_length (by decide) (by omega), padChars_length (by decide) (by omega)])
+  have := padChars_inj h1
+  have := padChars_inj h2
+  have := padChars_inj h3
+  have := subsecondChars_inj (by omega) (by omega) h4
+  omega
+
+/-- 題名: 異なる時点は、異なる文字列に書かれる -/
+theorem timestampChars_inj {t u : Int} (ht : timestampMin ≤ t ∧ t ≤ timestampMax) (hu : timestampMin ≤ u ∧ u ≤ timestampMax)
+    (h : timestampChars t = timestampChars u) : t = u := by
+  have free : ∀ d, ' ' ∉ dateChars d := fun d h => by
+    unfold dateChars at h
+    simp only [List.mem_append, List.mem_cons, padChars_free (c := ' ') (by decide), false_or, or_false] at h
+    revert h; decide
+  unfold timestampChars datetimeChars at h
+  obtain ⟨h1, h2⟩ := append_sep_inj (free _) (free _) (List.append_cancel_right h)
+  simp only [timestampMin, timestampMax, dateMin, dateMax, dayMicros] at *
+  have h1 := dateChars_inj (by simp only [dateMin, dateMax]; omega) (by simp only [dateMin, dateMax]; omega) h1
+  have h2 := timeChars_inj h2
+  omega
+
 /-! ## The same for the functions of SQL -/
 
 /-- 題名: CAST(i AS STRING) は、整数を十進法で書いた文字列 -/
@@ -183,6 +250,12 @@ theorem cast_date_string_inj {d e : Int} (hd : dateMin ≤ d ∧ d ≤ dateMax) 
     (h : CastFn.dateToString.app [some (.date d)] = CastFn.dateToString.app [some (.date e)]) : d = e := by
   simp only [CastFn.app, strict1, CastFn.conv, CastFn.text, CastFn.give, Except.ok.injEq, Option.some.injEq, Datum.str.injEq] at h
   exact dateChars_inj hd he (by simpa using congrArg String.toList h)
+
+/-- 題名: CAST(t AS STRING) = CAST(u AS STRING) なら、t = u（t と u は TIMESTAMP） -/
+theorem cast_timestamp_string_inj {t u : Int} (ht : timestampMin ≤ t ∧ t ≤ timestampMax) (hu : timestampMin ≤ u ∧ u ≤ timestampMax)
+    (h : CastFn.timestampToString.app [some (.timestamp t)] = CastFn.timestampToString.app [some (.timestamp u)]) : t = u := by
+  simp only [CastFn.app, strict1, CastFn.conv, CastFn.text, CastFn.give, Except.ok.injEq, Option.some.injEq, Datum.str.injEq] at h
+  exact timestampChars_inj ht hu (by simpa using congrArg String.toList h)
 
 /-- 題名: CAST(CAST(d AS STRING) AS DATE) は、d である -/
 theorem cast_string_date {d : Int} (h : dateMin ≤ d ∧ d ≤ dateMax) :

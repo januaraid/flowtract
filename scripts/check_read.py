@@ -289,7 +289,7 @@ def check_targets(r, real):
             node = [n for n in (doc or {}).get("report", {}).get("nodes", []) if n["name"] == P + name] if code == 0 else []
             check(len(node) == 1 and node[0]["incremental"] and node[0]["incremental"]["method"]["kind"] == kind,
                   f"{fw}: incremental target {name} is delivered as {kind} (got {code})")
-        code, doc = target(P + {"dataform": "mart.disabled_table", "dbt": "mart.events_microbatch"}[fw])
+        code, doc = target(P + {"dataform": "mart.disabled_table", "dbt": "mart.py_order_counts"}[fw])
         check(code == 4 and doc and doc["outcome"] == "unsupported", f"{fw}: a target with a setting outside the supported range is unsupported (got {code})")
         code, doc = target(P + "mart.no_such_table")
         check(code == 3, f"{fw}: an unknown target is unusable input (got {code})")

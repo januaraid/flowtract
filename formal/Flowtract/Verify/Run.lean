@@ -277,6 +277,7 @@ kernel.
 structure Aids where
   goals : Option GoalsOnDisk := none
   states : List (Lean.Name × GoalTerm) := []
+  elsewhere : Nat := 0
   deriving DecidableEq, Repr
 
 /-- **Everything a verification is decided from**, and `aids`, from which nothing is decided.

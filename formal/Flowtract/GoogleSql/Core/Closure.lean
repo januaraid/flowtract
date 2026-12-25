@@ -78,6 +78,7 @@ def Rel.inline (v : String → Option Rel) : Rel → Rel
   | .call f consts args q => .call f consts args (q.inline v)
   | .rowwise f consts is n q => .rowwise f consts is n (q.inline v)
   | .table f consts q => .table f consts (q.inline v)
+  | .recur d b st => .recur d (b.inline v) (st.inline fun n => if n = workName then none else v n)
 
 /-- The views defined so far, the latest first; each with the views it reads in place. -/
 abbrev Views := List (String × Rel)
@@ -448,9 +449,9 @@ theorem holds_single : Holds E [(n, .table q cols)] n db post ↔ ∀ ch, ((View
 def sizes (nodes : Closure) (target : String) : List SizeKind :=
   if nodes.all (·.2.isView) then
     match (views [] nodes).lookup target with
-    | some q => (q.push []).sizes.eraseDups
+    | some q => SizeKind.among (q.push []).sizes
     | none => []
-  else (go [] nodes).eraseDups
+  else SizeKind.among (go [] nodes)
 where go : Views → Closure → List SizeKind
   | _, [] => []
   | vs, (n, .view q _) :: rest => go ((n, vs.plan q) :: vs) rest

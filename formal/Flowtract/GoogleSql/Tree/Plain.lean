@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Convert
+import Flowtract.GoogleSql.Tree.Span
 
 /-!
 # Flowtract.GoogleSql.Tree.Plain — clauses written with other clauses
@@ -139,6 +140,8 @@ def Scan.plain (E : List Extern) : Scan → Scan
   | .array h i as es off on out => .array h (Scan.plain? E i) (Exprs.plain E as) es off (plainOn (Expr.plain? E on)) out
   | .withs h es q => .withs h (Entries.plain E es) (q.plain E)
   | .withRef h n => .withRef h n
+  | .recursive h b st => .recursive h (Inputs.plain E b) (Inputs.plain E st)
+  | .recursiveRef h => .recursiveRef h
   | .tvf h n a rs out as is sig => .tvf h n a rs out (TvfArgs.plain E as) is sig
   | .pivot h i ks calls t vs cs => plainPivot E h (i.plain E) (Computed.plain E ks) (Calls.plain E calls) (t.plain E) (Exprs.plain E vs) cs
   | .unpivot h i vs c ls as ps n => plainUnpivot E h (i.plain E) vs c ls as (Computed.plain E ps) n
@@ -150,7 +153,16 @@ end
 /-- 意味: 文を、変換が持つ走査だけで書き直したもの。出力の列は変わらない。 -/
 def Stmt.plain (E : List Extern) (s : Stmt) : Stmt := ⟨s.output, s.scan.plain E⟩
 
-/-- 意味: 問い合わせ文の変換。まず文を書き直し（`Stmt.plain`）、それを変換する。結果は、出力の列の名前と、出力の列の順に並べた実行計画。 -/
-def Stmt.conv (D : Decls) (s : Stmt) : V (List (String × SqlType) × Core.Rel) := (s.plain D.externs).convPlain D
+/-- 意味: 問い合わせ文の変換。大きすぎる文（`spanLimit`）は断る。そうでなければ、まず文を書き直し（`Stmt.plain`）、それを変換する。結果は、出力の列の名前と、
+出力の列の順に並べた実行計画。 -/
+def Stmt.conv (D : Decls) (s : Stmt) : V (List (String × SqlType) × Core.Rel) :=
+  if spanLimit < s.span then refuse (.tooLarge s.span spanLimit) else (s.plain D.externs).convPlain D
+
+theorem Stmt.conv_ok {D : Decls} {s : Stmt} {r : List (String × SqlType) × Core.Rel} (h : s.conv D = .ok r) :
+    (s.plain D.externs).convPlain D = .ok r := by
+  unfold Stmt.conv at h
+  split at h
+  · cases h
+  · exact h
 
 end Flowtract.GoogleSql.Tree

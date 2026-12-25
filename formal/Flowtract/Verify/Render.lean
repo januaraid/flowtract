@@ -1441,7 +1441,7 @@ def orderingText : String :=
 
 /-- 意味: 宣言されていて SQL が読まない依存先について、検証が何を述べ、何を述べないかの文。そのような依存先があるときに書く。 -/
 def unreadText : String :=
-  "These declared dependencies are neither read nor called by the SQL of the node; they order the execution. They stay in the closure: a table is translated and its run belongs to normal execution, a logical view is translated and evaluated only where a node reads it, an external input table is stated with its schema, and what only an external contract names is listed here and nowhere else. Such a dependency alone establishes nothing about the content of what it names."
+  "These declared dependencies are neither read nor called by the SQL of the node; they order the execution. They stay in the closure: a table is translated and its run belongs to normal execution, a logical view is translated and evaluated only where a node reads it, an external input table is no input of the verification and no premise is stated about it, and what only an external contract names is listed here and nowhere else. Such a dependency alone establishes nothing about the content of what it names."
 
 /-- **The members of the report that hold its results**: the output columns, the conditions of an established
 verification, the result of every proposition and of normal execution, the confirmed
@@ -1721,10 +1721,12 @@ def columnsDiffer (i : Input) : Bool :=
 module is the one of this run and there is no such theorem.
 
 意味: 証明目標のモジュールが古いとき（いつも）と、目標の証明でない定理があるときに、1 度だけ述べる文。どちらも
-無ければ空。 -/
+無ければ空。ほかの対象についての証拠を使わなかったときは、その件数も述べる。 -/
 def goalsNotes (i : Input) : List String :=
   (if staleGoals i || anyOtherGoal i then [goalsModuleText (columnsDiffer i) i.aids.goals] else []) ++
-  (if anyOtherGoal i then ["If a goal of this run does not hold, write a counterexample instead of a proof."] else [])
+  (if anyOtherGoal i then ["If a goal of this run does not hold, write a counterexample instead of a proof."] else []) ++
+  (if i.aids.elsewhere = 0 then [] else
+    [toString i.aids.elsewhere ++ " item(s) of evidence are about other targets of the project and were not used in this run."])
 
 /-- What the fact table says is wrong with one named theorem, in words; empty when the
 theorem is accepted for its goal and depends on allowed axioms only.
@@ -2164,7 +2166,11 @@ def contractLean (c : ContractDecl) : String :=
           (match x.columns with
             | some l => "some " ++ list (l.map toString)
             | none => "none") ++ "⟩") ++
-    ",\n      digest := " ++ leanStr c.digest ++ " }"
+    ",\n      digest := " ++ leanStr c.digest ++
+    (match c.effect with
+      | none => ""
+      | some e => ",\n      effect := some ⟨" ++ leanStr e.statement ++ ", " ++ (match e.reads with | [] => "[]" | ts => "[" ++ ", ".intercalate (ts.map leanStr) ++ "]") ++ ", " ++
+          (match e.gives with | .table t => ".table " ++ leanStr t | .result i => ".result " ++ toString i | .nothing => ".nothing") ++ "⟩") ++ " }"
 
 /-- The model of a run as Lean source.
 

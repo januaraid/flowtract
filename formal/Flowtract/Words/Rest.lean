@@ -81,9 +81,10 @@ reading_phrase contractDeclConsts (c : Translate.ContractDecl) : "{c}の宣言�
 reading_phrase contractDeclOptions (c : Translate.ContractDecl) : "{c}の宣言上の定数の引数の名前" := c.options
 reading_phrase contractDeclRows (c : Translate.ContractDecl) : "{c}の宣言上の結果の行数の範囲" := c.rows
 reading_phrase contractDeclSame (c : Translate.ContractDecl) : "{c}の宣言上の同じ引数の約束" := c.same
+reading_phrase contractDeclEffect (c : Translate.ContractDecl) : "{c}の宣言上の、スクリプトの文についての効果" := c.effect
 reading_phrase contractDeclDigest (c : Translate.ContractDecl) : "{c}の契約の全体の識別値" := c.digest
-reading_phrase contractDeclMk (i : Nat) (g : Callee) (f : Form) (ns : List String) (p : Option Core.Placement) (ks : List SqlType) (os : List String) (r : RowCount) (s : Option Same) (d : String) :
-    "位置：{i}、相手：{g}、形：{f}、入力の列名：{ns}、新しい列の置き場所：{p}、定数の引数の型：{ks}、その名前：{os}、行数：{r}、同じ引数についての約束：{s}、識別値：{d}からなる契約の宣言" := Translate.ContractDecl.mk i g f ns p ks os r s d
+reading_phrase contractDeclMk (i : Nat) (g : Callee) (f : Form) (ns : List String) (p : Option Core.Placement) (ks : List SqlType) (os : List String) (r : RowCount) (s : Option Same) (d : String) (e : Option Core.OutsideEffect) :
+    "位置：{i}、相手：{g}、形：{f}、入力の列名：{ns}、新しい列の置き場所：{p}、定数の引数の型：{ks}、その名前：{os}、行数：{r}、同じ引数についての約束：{s}、識別値：{d}、スクリプトの文についての効果：{e}からなる契約の宣言" := Translate.ContractDecl.mk i g f ns p ks os r s d e
 reading_phrase contractDeclToJson (c : Translate.ContractDecl) : "契約{c}を書いた JSON" := c.toJson
 reading_phrase contractDeclOfJson (i : Nat) (j : Adapter.Json) : "{j}を{i}番目の契約として読んだ結果" := Translate.ContractDecl.ofJson i j
 reading_phrase contractStatementWords (h : String) (c : Translate.ContractDecl) : "{c}について外部で確認する前提の文（{h}）" := Translate.contractStatement h c
@@ -159,7 +160,7 @@ reading_names Flowtract.GoogleSql.Tree.fitted_typed : "cs" => "契約の一覧"
 reading_names Flowtract.Translate.FullTables.run : "ts" => "宣言されたテーブル", "cs" => "契約の一覧"
 reading_names Flowtract.Translate.step_inputs : "sha" => "ハッシュ関数", "toFile" => "ファイル出力の指定"
 reading_names Flowtract.Translate.registered : "cs" => "契約の宣言の一覧"
-reading_names Flowtract.GoogleSql.Tree.isWritten_sound : "dated" => "日付か時刻の型か", "datetime" => "DATETIMEの型か"
+reading_names Flowtract.GoogleSql.Tree.isWritten_sound : "dated" => "日付か時刻の型か"
 reading_names Flowtract.GoogleSql.Tree.names_ok : "sql" => "SQLの文字列"
 reading_names Flowtract.GoogleSql.Tree.order_ok : "sql" => "SQLの文字列"
 reading_names Flowtract.GoogleSql.Core.Fn.app_typed : "vs" => "引数の値"
@@ -209,7 +210,7 @@ reading_names Flowtract.GoogleSql.Tree.CtxRun : "node" => "ノード名"
 reading_names Flowtract.GoogleSql.Tree.SRun : "res" => "実行の結果"
 reading_names Flowtract.GoogleSql.Tree.fitted : "cs" => "契約の一覧"
 reading_names Flowtract.Translate.names : "fn" => "相手の名前", "ns" => "名前空間の一覧"
-reading_names Flowtract.GoogleSql.Tree.isWritten : "dated" => "日付か時刻の型か", "datetime" => "DATETIMEの型か"
+reading_names Flowtract.GoogleSql.Tree.isWritten : "dated" => "日付か時刻の型か"
 reading_names Flowtract.GoogleSql.Tree.nameReasons : "sql" => "SQLの文字列"
 reading_names Flowtract.GoogleSql.Tree.Asn.vals : "cs" => "列番号の並び"
 reading_names Flowtract.GoogleSql.Core.Fn.sig : "head" => "先頭の要素の型", "fs" => "STRUCTの項目", "elem" => "配列の要素の型"

@@ -24,7 +24,7 @@ theorem Stmt.sim {D : Decls} {w : World} {db : Source} {node : String} {T : Tabl
     (h : s.conv D = .ok (cols, r)) (hT : TablesOk D T db) {ρo : Row} (hc : r.DocClean w db node ρo) {res}
     (hv : Stmt.Ev (meaning D w node) T s res) :
     ∃ t, res = .ok t ∧ r.Doc w db node ρo t ∧ ∀ ρ ∈ t, ρ.length = (cols.map (·.2)).length := by
-  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := h
+  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := Stmt.conv_ok h
   rw [Stmt.plain_ev] at hv
   generalize s.plain D.externs = s at h hv
   simp only [Stmt.convPlain, bind_ok] at h
@@ -172,25 +172,12 @@ structure Agree (D0 D : Decls) (C : Core.Decls) (T : Tables) (its : List (String
   contracts : C.contracts = D0.core.contracts
   fits : C.Fits db
   known : ∀ n, (C.tables n).isSome → (D.tables n).isSome
-  views : ∀ n p, vs.lookup n = some p → (D.tables n).isSome ∧ ∀ m ∈ p.tables, (C.tables m).isSome
+  views : ∀ n p, vs.lookup n = some p → (D.tables n).isSome ∧ ∀ m ∈ p.tables, m ≠ Core.workName ∧ (C.tables m).isSome
   old : ∀ n, its.lookup n = none → D.tables n = D0.tables n ∧ vs.lookup n = none ∧ db n = db0 n
   new : ∀ n, its.lookup n ≠ none → ∃ ns ts, D.tables n = some (whole ns ts) ∧ ∀ (w : World) (node : String) (ρo : Row),
     (Source.over w node vs db).clean n ρo → ∀ r, Raw T (meaning D0 w node) its n r →
       ∃ t, r = .ok t ∧ (Source.over w node vs db).gives n ρo t ∧ ∀ ρ ∈ t, ρ.length = ts.length
   tables : ∀ n rows, its.lookup n = some (.table rows) → db n = some rows
-
-theorem meaning_externs {D D0 : Decls} (h : D.externs = D0.externs ∧ D.models = D0.models) (w : World) (node : String) :
-    meaning D w node = meaning D0 w node := by
-  obtain ⟨t, e, c, m⟩ := D
-  obtain ⟨t', e', c', m'⟩ := D0
-  obtain ⟨rfl, rfl⟩ := h
-  have hg : ∀ as, meaning.Given ⟨t, e, c, m⟩ as = meaning.Given ⟨t', e, c', m⟩ as := by
-    intro as
-    induction as with
-    | nil => rfl
-    | cons a as ih => cases a <;> simp only [meaning.Given, ih] <;> rfl
-  simp only [meaning, hg]
-  rfl
 
 variable {D0 D : Decls} {C : Core.Decls} {T : Tables} {its : List (String × Item)} {vs : Views} {db0 : Database}
 
@@ -218,6 +205,10 @@ theorem Agree.tables_ok (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T d
     subst hp2
     exact ⟨ρ[i], List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)⟩
 
+/-- No view reads the working table of a recursion around it. -/
+theorem Agree.unread (h : Agree D0 D C T its vs db0 db) : ∀ n p, vs.lookup n = some p → Core.workName ∉ p.tables :=
+  fun n p hn hm => ((h.views n p hn).2 _ hm).1 rfl
+
 /-- A new name is not in use on either side. -/
 theorem Agree.fresh (h : Agree D0 D C T its vs db0 db) {n : String} (hn : D.tables n = none) :
     its.lookup n = none ∧ vs.lookup n = none ∧ C.tables n = none := by
@@ -232,7 +223,7 @@ theorem Agree.fresh (h : Agree D0 D C T its vs db0 db) {n : String} (hn : D.tabl
 
 /-- A view more. -/
 theorem Agree.view (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) {n : String} {s : Stmt} {cols : List (String × SqlType)}
-    {r : Rel} (hs : s.conv D = .ok (cols, r)) (hn : D.tables n = none) (hp : ∀ m ∈ (vs.plan r).tables, (C.tables m).isSome) :
+    {r : Rel} (hs : s.conv D = .ok (cols, r)) (hn : D.tables n = none) (hp : ∀ m ∈ (vs.plan r).tables, m ≠ Core.workName ∧ (C.tables m).isSome) :
     Agree D0 (D.add n (cols.map (·.1)) (cols.map (·.2))) C T ((n, .view s) :: its) ((n, vs.plan r) :: vs) db0 db where
   externs := h.externs
   contracts := h.contracts
@@ -260,7 +251,7 @@ theorem Agree.view (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) {
       refine ⟨cols.map (·.1), cols.map (·.2), by simp [Decls.add, whole], fun w node ρo hc r' hr => ?_⟩
       simp only [Source.over, List.lookup_cons, beq_self_eq_true, Option.getD_some, Raw, ↓reduceIte] at hc hr ⊢
       rw [← meaning_externs h.externs] at hr
-      have hd := Core.Rel.doc_inline (w := w) (node := node) (vs := vs) (db := db) r
+      have hd := Core.Rel.doc_inline (w := w) (node := node) (vs := vs) (db := db) h.unread r
       have hT' := h.tables_ok hT w node
       rw [← meaning_externs h.externs] at hT'
       obtain ⟨t, h1, h2, h3⟩ := Stmt.sim hs hT' ((hd.2 ρo).2 hc) hr
@@ -302,9 +293,10 @@ theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ns : List S
     · simp only [Decls.add]; split
       · rfl
       · exact h1
-    · simp only [addTable]; split
+    · refine ⟨(h2 k hk).1, ?_⟩
+      simp only [addTable]; split
       · rfl
-      · exact h2 k hk
+      · exact (h2 k hk).2
   · by_cases e : m = n
     · subst e; simp at hm
     · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at hm
@@ -333,7 +325,7 @@ theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ns : List S
 theorem Stmt.conv_types {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r)) :
     s.types = cols.map (·.2) := by
   change (s.plain D.externs).types = _
-  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := h
+  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := Stmt.conv_ok h
   generalize s.plain D.externs = s at h
   simp only [Stmt.convPlain, bind_ok] at h
   obtain ⟨q, -, ts, h1, ps, -, h⟩ := h
@@ -384,7 +376,7 @@ theorem answered {q : Rel} {ts : List SqlType} (hw : w.Conforms C.contracts) (hf
 
 theorem nodesConv_cons {x : Node} {rest : List Node} {cl : Closure} : nodesConv D C vs (x :: rest) = .ok cl →
     D.tables x.name = none ∧ ∃ cols r cl', x.stmt.conv D = .ok (cols, r) ∧ (vs.plan r).type? C [] = some (cols.map (·.2)) ∧
-      (∀ m ∈ (vs.plan r).tables, (C.tables m).isSome) ∧
+      (∀ m ∈ (vs.plan r).tables, m ≠ Core.workName ∧ (C.tables m).isSome) ∧
       ((x.isView = true ∧ nodesConv (D.add x.name (cols.map (·.1)) (cols.map (·.2))) C ((x.name, vs.plan r) :: vs) rest = .ok cl' ∧
           cl = (x.name, .view r (cols.map (·.2))) :: cl') ∨
         (x.isView = false ∧ nodesConv (D.add x.name (cols.map (·.1)) (cols.map (·.2))) (addTable C x.name (cols.map (·.2))) vs rest = .ok cl' ∧
@@ -392,7 +384,7 @@ theorem nodesConv_cons {x : Node} {rest : List Node} {cl : Closure} : nodesConv 
   intro h
   simp only [nodesConv, bind_ok, bad_else] at h
   obtain ⟨h1, ⟨cols, r⟩, h2, h3, h4, h⟩ := h
-  replace h4 : ∀ m ∈ (vs.plan r).tables, (C.tables m).isSome := by simpa [Option.isSome_iff_ne_none] using h4
+  replace h4 : ∀ m ∈ (vs.plan r).tables, m ≠ Core.workName ∧ (C.tables m).isSome := by simpa [Option.isSome_iff_ne_none] using h4
   refine ⟨by simpa using h1, cols, r, ?_⟩
   cases hv : x.isView <;> simp only [hv, Bool.false_eq_true, ↓reduceIte, bind_ok, Except.ok.injEq] at h <;>
     obtain ⟨cl', h5, rfl⟩ := h
@@ -452,7 +444,7 @@ theorem Nodes.sim (hT : TablesOk D0 T db0) (hE : E.Conforms D0.core.contracts) {
         obtain ⟨hv1, hv2⟩ := varies_of hw
         have := (Closure.good_table.1 (H _ hv1) ch).1
         rwa [hv2] at this
-      have hd := Core.Rel.doc_inline (w := E.at n) (node := n) (vs := vs) (db := db) r
+      have hd := Core.Rel.doc_inline (w := E.at n) (node := n) (vs := vs) (db := db) hA.unread r
       have hT' := hA.tables_ok hT (E.at n) n
       rw [← meaning_externs hA.externs] at hT'
       have one : ∀ {out}, Written T (meaning D0 (E.at n) n) its st out →

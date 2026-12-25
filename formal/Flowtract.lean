@@ -32,6 +32,8 @@ import Flowtract.Words.Trees
 import Flowtract.Words.Rest
 import Flowtract.Words.Help
 import Flowtract.Words.Parts.Added
+import Flowtract.Words.Parts.Recursive
+import Flowtract.Words.Parts.Syntax
 import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Cases
@@ -41,7 +43,9 @@ import Flowtract.Words.Parts.Conversions
 import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Words.Parts.ScriptNodes
+import Flowtract.Words.Parts.Scale
 import Flowtract.Words.Parts.ScriptRead
+import Flowtract.Words.Parts.Scripts
 import Flowtract.Words.Parts.Settings
 import Flowtract.Words.Parts.StatesOrder
 import Flowtract.Words.Parts.TextTime
@@ -83,11 +87,15 @@ import Flowtract.GoogleSql.Core.Permitted
 import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Core.Stored
 import Flowtract.GoogleSql.Core.Established
+import Flowtract.GoogleSql.Core.Rounds
+import Flowtract.GoogleSql.Core.Recur
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.Keeps
 import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Variable
+import Flowtract.GoogleSql.Core.Merge.Partitions
+import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.SeveralTables
 import Flowtract.GoogleSql.Core.Cases.OrderedAggregates
@@ -142,6 +150,7 @@ import Flowtract.GoogleSql.Tree.DocClean
 import Flowtract.GoogleSql.Tree.Value
 import Flowtract.GoogleSql.Tree.Mean
 import Flowtract.GoogleSql.Tree.KeysMean
+import Flowtract.GoogleSql.Tree.ArrayOnMean
 import Flowtract.GoogleSql.Tree.Sim
 import Flowtract.GoogleSql.Tree.SimExpr
 import Flowtract.GoogleSql.Tree.SimRows
@@ -184,6 +193,7 @@ import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.Translate
 import Flowtract.Translate.Delivered
 import Flowtract.Translate.StepSound
+import Flowtract.Translate.BatchWindow
 import Flowtract.Translate.Contracts
 import Flowtract.Translate.Declare
 import Flowtract.Translate.Phases
@@ -232,6 +242,7 @@ import Flowtract.Reading.Quality
 import Flowtract.Reading.Term
 import Flowtract.Assess.Overview
 import Flowtract.Assess.Render
+import Flowtract.Assess.Collect
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review

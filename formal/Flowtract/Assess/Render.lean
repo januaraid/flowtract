@@ -118,6 +118,8 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
     ("framework", .str (frameworkName x.extraction.framework)),
     ("producer", .obj [("name", .str x.extraction.producer.1), ("version", .str x.extraction.producer.2),
       ("confirmed", .bool x.versionConfirmed)]),
+    ("artifacts", .arr ((Translate.artifactsOf b.template.read).map fun a =>
+      .obj [("option", .str a.1), ("name", .str a.2.1), ("sha256", .str a.2.2)])),
     ("target", match b.target with | some t => .str t | none => .null),
     ("overview", .obj [("finalTables", overviewJson (summarised b r)), ("allTables", overviewJson r.targets)]),
     ("nextSteps", .arr ((nextSteps b r).map nextJson)),

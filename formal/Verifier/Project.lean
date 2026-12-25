@@ -185,7 +185,7 @@ def system (env : Environment) (what : String) (e : Expr) : Except String Spec.S
 
 def evidence (what : String) (e : Expr) : Except String Spec.Evidence :=
   match ctorApp e with
-  | some (``Spec.Evidence.mk, #[p, k, prf, used, w, uw, cx]) => do
+  | some (``Spec.Evidence.mk, #[p, k, prf, used, w, uw, cx, tg]) => do
     let proposition ← text (what ++ ": the proposition of an item of evidence") p
     let what := what ++ ": evidence for " ++ proposition
     let optName (e : Expr) : Except String (Option Name) :=
@@ -195,7 +195,11 @@ def evidence (what : String) (e : Expr) : Except String Spec.Evidence :=
       | _ => notLiteral (what ++ ": an optional name") e
     return { proposition, kind := ← kind what k, proof := ← name what prf
              used := ← names what used, witness := ← name what w, usedWitness := ← optName uw
-             counterexample := ← optName cx }
+             counterexample := ← optName cx
+             target := ← match ctorApp tg with
+               | some (``Option.none, #[_]) => pure none
+               | some (``Option.some, #[_, t]) => do pure (some (← text what t))
+               | _ => notLiteral (what ++ ": the target") tg }
   | _ => notLiteral (what ++ ": an item of evidence") e
 
 /-- The value of a constant whose type is `List T`, written as such, as the list of its elements. -/
@@ -304,6 +308,7 @@ def err (what : String) (e : Expr) : Except String Err :=
   | some (``Err.manyRows, #[]) => .ok .manyRows
   | some (``Err.nullElement, #[]) => .ok .nullElement
   | some (``Err.external, #[]) => .ok .external
+  | some (``Err.iterations, #[]) => .ok .iterations
   | some (``Err.unknownColumn, #[]) => .ok .unknownColumn
   | some (``Err.unknownTable, #[]) => .ok .unknownTable
   | some (``Err.typeMismatch, #[]) => .ok .typeMismatch

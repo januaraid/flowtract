@@ -349,7 +349,7 @@ theorem contract_need_listed (r : Result) (n : NodeReport) (hn : n ∈ r.nodes) 
   refine ⟨⟨n.name, o, callsFor n o, if (callsFor n o).isEmpty then formsFor n o else [], n.counted.any (·.cls != .additionalDefinition)⟩, ?_, rfl, rfl⟩
   exact List.mem_flatMap.2 ⟨n, hn, List.mem_map.2 ⟨o, List.mem_filter.2 ⟨ho, by simp [hc]⟩, rfl⟩⟩
 
-/-- 意味: 関数の名前が、契約を宣言できる形か（`Translate.names`）。 -/
+/-- 意味: 関数の名前が、契約を宣言できる形か（`contractible`）。 -/
 def declarableName (c : Provisional.Call) : Bool :=
   contractible c.name
 

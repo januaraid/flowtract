@@ -196,6 +196,7 @@ theorem scan_target {m m' : Meaning} {T T' : Tables} {t : Target} (h : ∀ r, T 
 theorem dml_carries (hP : ∀ n, Helpers (M n)) {t : Target} {d : Dml} (ht : t.sound = true) (hd : d.sound t = true) {next : String}
     (hview : ∀ s, its.lookup t.name ≠ some (.view s)) (hnd : ((d.nodes next t).map (·.name)).Nodup)
     (hon : d.only (fun n => !((d.nodes next t).map (·.name)).contains n) = true) (hname : t.name ∉ (d.nodes next t).map (·.name))
+    (hw : Core.workName ∉ (d.nodes next t).map (·.name))
     (hk : t.Settled (M (d.main next)) (.mk (seen T (M (d.main next)) its) [])) :
     Carries T M its (d.nodes next t) [next] (Command.Ev (M (d.main next)) (seen T (M (d.main next)) its) (.dml t d)) := by
   have ht' := Target.sound_iff.1 ht
@@ -229,7 +230,7 @@ theorem dml_carries (hP : ∀ n, Helpers (M n)) {t : Target} {d : Dml} (ht : t.s
     let old := next ++ "#old"
     let acts := next ++ "#acts"
     have hnames : ((Dml.merge s on cs).nodes next t).map (·.name) = [old, acts, next] := rfl
-    rw [hnames] at hnd hname hon
+    rw [hnames] at hnd hname hon hw
     simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or, not_false_eq_true, List.nodup_nil, and_true] at hnd hname
     obtain ⟨⟨n1, n2⟩, n3⟩ := hnd
     have h3a : Apart3 t s (above (Dml.ids t (.merge s on cs))) :=
@@ -238,7 +239,7 @@ theorem dml_carries (hP : ∀ n, Helpers (M n)) {t : Target} {d : Dml} (ht : t.s
     have key := merge_steps (M0 := M old) (M1 := M acts) (M2 := M next) (hP _) (hP _) (hP _) ht' h3a h2 h3 (T0 := seen T (M old) its) (T := seen T (M acts) its)
       (T1 := fun R => seen T (M acts) ((old, .table R) :: its)) (T2 := fun R A => seen T (M next) ((acts, .table A) :: (old, .table R) :: its)) (old := old)
       (acts := acts) (p := fun n => !([old, acts, next].contains n)) (fun _ => scan_target fun _ => seen_any hview)
-      (fun R n hn r => (seen_extra (extra := [(old, .table R)]) (by simpa using (hgood hn).1.symm)).symm)
+      (fun R => ⟨fun n hn r => (seen_extra (extra := [(old, .table R)]) (by simpa using (hgood hn).1.symm)).symm, by simpa using hw, rfl⟩)
       (fun R r => seen_table (by simp [List.lookup])) (fun R A r => seen_table (by rw [List.lookup_cons, beq_eq_false_iff_ne.2 n1]; simp [List.lookup]))
       (fun R A r => seen_table (by simp [List.lookup])) hon hk
     have hx : ∀ {rows A R}, Extra (((Dml.merge s on cs).nodes next t).map (·.name)) [next] [rows] [(next, .table rows), (acts, .table A), (old, .table R)] := by
@@ -709,6 +710,7 @@ def Fits (ts : List SqlType) (C : Except Err (List Stored) → Prop) : Prop :=
 theorem command_carries (hP : ∀ n, Helpers (M n)) {c : Command} {vers : List String} {h : String} (hc : c.sound = true) (hd : ∀ n q, c ≠ .drop n q)
     (hv : vers.length = c.writes.length) (hnd : ((c.nodes vers h).1.map (·.name)).Nodup)
     (hon : c.only (fun n => !((c.nodes vers h).1.map (·.name)).contains n) = true)
+    (hw : Core.workName ∉ (c.nodes vers h).1.map (·.name))
     (ht : ∀ t d, c = .dml t d → (∀ s, its.lookup t.name ≠ some (.view s)) ∧ t.Settled (M (c.nodes vers h).2) (.mk (seen T (M (c.nodes vers h).2) its) [])) :
     Carries T M its (c.nodes vers h).1 vers (Command.Ev (M (c.nodes vers h).2) (seen T (M (c.nodes vers h).2) its) c) := by
   have one : ∀ {n}, c.writes = [n] → ∃ v, vers = [v] := fun hn => List.length_eq_one_iff.1 (by rw [hv, hn]; rfl)
@@ -718,7 +720,7 @@ theorem command_carries (hP : ∀ n, Helpers (M n)) {c : Command} {vers : List S
     obtain ⟨h1, h2⟩ := ht _ _ rfl
     simp only [Command.sound, Bool.and_eq_true] at hc
     simp only [Command.only, Bool.and_eq_true] at hon
-    exact dml_carries hP hc.1 hc.2 h1 hnd hon.2 (fun h3 => by have h4 := List.contains_iff_mem.2 h3; exact absurd hon.1 (by simp only [Command.nodes, List.headD_cons] at h4 ⊢; rw [h4]; decide)) h2
+    exact dml_carries hP hc.1 hc.2 h1 hnd hon.2 (fun h3 => by have h4 := List.contains_iff_mem.2 h3; exact absurd hon.1 (by simp only [Command.nodes, List.headD_cons] at h4 ⊢; rw [h4]; decide)) hw h2
   | create _ _ _ q => obtain ⟨v, rfl⟩ := one rfl; exact create_carries
   | empty _ _ _ cs => obtain ⟨v, rfl⟩ := one rfl; exact empty_carries
   | drop n q => exact absurd rfl (hd n q)

@@ -44,7 +44,7 @@ theorem subVal_ok {k : SubKind} {d : Den} (hk : d.ok = true) (h : (Den.subVal k 
       · simp at h
 
 /-- **A plan that meets no error succeeds.** -/
-theorem _root_.Flowtract.GoogleSql.Core.Rel.clean_ok : ∀ (q : Rel) {ch : Choice} {s : Site} {o : Row},
+theorem _root_.Flowtract.GoogleSql.Core.Rel.clean_ok {db : Database} : ∀ (q : Rel) {ch : Choice} {s : Site} {o : Row},
     q.Clean w db ch s o → (q.den w db ch s o.full).ok = true
   | .scan n, _, _, _, h => by
     obtain ⟨t, ht⟩ := h; obtain ⟨_, _, e⟩ := Rel.scan_den (w := w) ht; rw [e]
@@ -107,6 +107,15 @@ theorem _root_.Flowtract.GoogleSql.Core.Rel.clean_ok : ∀ (q : Rel) {ch : Choic
   | .table f consts q, _, _, _, h => by
     obtain ⟨t, ht⟩ := h.2
     simp only [Rel.den, Den.table, q.clean_ok h.1, ↓reduceIte, ht, Den.extErrs, List.isEmpty_nil, Bool.and_self]
+  | .recur d b st, ch, s, o, h => by
+    refine Classical.byContradiction fun hn => ?_
+    rw [Rel.den] at hn
+    rcases Den.recur_stop (Bool.eq_false_iff.2 hn) with h1 | ⟨j, seen, new, hj, hx, h1⟩
+    · rw [b.clean_ok h.1] at h1; cases h1
+    · obtain ⟨h2, h3⟩ := h.2 j seen new hj hx
+      rcases h1 with ⟨-, h1⟩ | h1
+      · exact Bool.noConfusion ((st.clean_ok h3).symm.trans h1)
+      · omega
 
 /-! ## The rows, operator by operator -/
 

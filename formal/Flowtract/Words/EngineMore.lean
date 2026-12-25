@@ -161,6 +161,15 @@ reading_phrase dbtNodeKind (inc fr : Option Adapter.Json) (e : Adapter.Json) :
   note "要素が宣言する種別。ただし、増分更新のモデルは、必要なコンパイル結果が与えられていなければ「その他」。" := Adapter.Dbt.nodeKind inc fr e
 reading_phrase dbtModelNode (ctx : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) :
     "dbt の nodes の要素{e}から読み取ったノード（文脈は{ctx}、増分の状態のマニフェストは{inc}、全件更新のものは{fr}）" := Adapter.Dbt.modelNode ctx inc fr e
+reading_phrase dbtIsSnapshot (e : Adapter.Json) : "dbt の要素{e}が snapshot かどうか" := Adapter.Dbt.isSnapshot e
+reading_phrase dbtSnapshotNode (ctx : Adapter.Dbt.Context) (inc fr : Option Adapter.Json) (e : Adapter.Json) :
+    "dbt の snapshot{e}から読み取ったノード（文脈は{ctx}、増分の状態のマニフェストは{inc}、全件更新のものは{fr}）" := Adapter.Dbt.snapshotNode ctx inc fr e
+reading_phrase dbtSnapshotOf (e : Adapter.Json) : "dbt の snapshot{e}の、作成と更新の文を書くもとになる宣言（読めなければ値なし）" := Adapter.Dbt.snapshotOf e
+reading_phrase dbtSnapshotFields : "dbt の snapshot の設定のキーの表" := Adapter.Dbt.snapshotFields
+reading_phrase dbtSnapshotFacts : "どの snapshot についても外で確認する事実の一覧" := Adapter.Dbt.snapshotFacts
+reading_phrase snapshotCreation (u : Adapter.SnapshotUpdate) (q : String) : "クエリ{q}の行に、宣言{u}に従って dbt の列を加えたクエリ" := Adapter.SnapshotUpdate.creation u q
+reading_phrase snapshotStatement (u : Adapter.SnapshotUpdate) : "snapshot の宣言{u}から書く更新の文" := Adapter.UpdateStatement.snapshot u
+reading_noun snapshotUpdateWord : "snapshot の宣言" := Adapter.SnapshotUpdate
 reading_phrase dbtNameOf (leaf : String) (e : Adapter.Json) : "dbt の要素{e}の名前（relation_name があり、データベース・スキーマ・テーブル名がそろえばそれらを連結した名前、そうでなければ識別名、テーブル名は名前{leaf}の項目から）" := Adapter.Dbt.nameOf leaf e
 reading_phrase dbtIdOf (e : Adapter.Json) : "dbt の要素{e}の識別名（unique_id）" := Adapter.Dbt.idOf e
 reading_phrase dbtConfigOf (e : Adapter.Json) : "dbt の要素{e}の設定（config）" := Adapter.Dbt.configOf e

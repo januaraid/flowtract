@@ -20,10 +20,12 @@ open Core (Value)
 
 /-- What a declared column accepts, beside its type.
 
-意味: 列に書き込める値の制限。`required` は NULL を受け付けない列、`length` は STRING(L) と BYTES(L) の L。 -/
+意味: 列に書き込める値の制限。`required` は NULL を受け付けない列、`length` は STRING(L) と BYTES(L) の L。`digits` は NUMERIC(P, S) と
+BIGNUMERIC(P, S) の P と S で、値を断るのではなく丸めるので、書く式のほうに当てはめる（`Limit.rounded`）。 -/
 structure Limit where
   required : Bool := false
   length : Option Nat := none
+  digits : Option (Int × Option Int) := none
   deriving DecidableEq, Repr
 
 /-- The table a statement changes.

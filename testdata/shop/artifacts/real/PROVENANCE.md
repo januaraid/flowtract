@@ -1,8 +1,8 @@
 # Provenance of the real artifacts
 
 Everything in this directory is the **unmodified output of the official CLIs**, run on the
-fixture projects `../../dataform` and `../../dbt`, and for `contracts/` on
-`../../contracts/dataform` and `../../contracts/dbt`. Nothing was edited afterwards. The
+fixture projects `../../dataform` and `../../dbt`, for `contracts/` on
+`../../contracts/dataform` and `../../contracts/dbt`, and for `history/` on `../../history/dbt`. Nothing was edited afterwards. The
 negative cases that were made by rewriting these files are generated into `../altered/`
 (not committed; listed in `../ALTERED-CASES.md`), never here.
 
@@ -155,3 +155,17 @@ compile result is enough.
 | --- | --- | --- |
 | `contracts/dataform/compile.json` | `dataform compile --json > compile.json` (in the project) | 0 |
 | `contracts/dbt/creation/` | the stub with `--state none`, then `dbt compile --no-populate-cache --profiles-dir profiles-offline` (in a copy of the project on a neutral drive) | 0 |
+
+## history/
+
+Generated on 2026-12-25 from `../../history/dbt`, with dbt-core 1.12.8 and dbt-bigquery 1.12.5, in the environment above,
+in a copy of the project on a neutral drive (`S:\dbt`). The stub was started as for `dbt/`.
+
+| Directory | Command | Exit code |
+| --- | --- | --- |
+| `history/dbt/creation/` | the stub with `--state none`, then `dbt compile --no-populate-cache --profiles-dir profiles-offline` | 0 |
+| `history/dbt/incremental/` | the stub with `--state all`, then the same command | 0 |
+| `history/dbt/full-refresh/` | the stub with `--state all`, then `dbt compile --no-populate-cache --full-refresh --profiles-dir profiles-offline` | 0 |
+
+`dbt compile` does not split a microbatch model into batches: the compiled query of `events_microbatch` has no condition on
+`occurred_at`. dbt adds that condition at `dbt run`, one batch at a time. The same query stands in all three results.

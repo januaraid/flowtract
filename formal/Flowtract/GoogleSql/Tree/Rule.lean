@@ -51,6 +51,8 @@ inductive ReadRefusal where
   | types (operation : String)
   /-- A call of a table function with other input columns or constant arguments than its contract. -/
   | arguments (name difference : String)
+  /-- With its common table expressions put where they are read, the statement is larger than Flowtract follows (`Tree.Stmt.span`). -/
+  | tooLarge (size limit : Nat)
   /-- The tree contradicts itself or the descriptors. -/
   | inconsistent (message detail : String)
   deriving DecidableEq, Repr
@@ -84,8 +86,8 @@ def ReadRefusal.describe : ReadRefusal → String
       ") has no entry in the function registry"
   | .external form n => "the " ++ form ++ " " ++ n ++ " has no usable contract in the specification"
   | .constant t => (if t = "" then "a constant whose place in the statement is not known" else "the constant " ++ t) ++
-      " is not written in an accepted form: a plain number, string, TRUE, FALSE or NULL; DATE 'YYYY-MM-DD'; one CAST or SAFE_CAST of" ++
-      " a plain constant to BOOL, INT64, FLOAT64, STRING or DATE; an array of these; or STRUCT(…) of these"
+      " is not written in an accepted form: a constant with a date or a time may name no time zone other than UTC, an offset such as +09:00," ++
+      " or Asia/Tokyo at the end of a time from 1952 on, and no AT TIME ZONE; and the text must not hold a backslash inside backquotes"
   | .spelled n ms => "a call of " ++ n ++ (if ms = [] then "" else " with the model " ++ ", ".intercalate ms) ++
       " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted)"
   | .ordered n => "the contract of " ++ n ++ " does not say where the new columns stand among those of its input (placement), and the result of the statement can depend on it:" ++
@@ -94,6 +96,9 @@ def ReadRefusal.describe : ReadRefusal → String
   | .call n form => "the function " ++ functionWord n ++ " (" ++ n ++ ") " ++ form
   | .types op => "no meaning is defined for " ++ op
   | .arguments n d => "the call of " ++ n ++ " differs from its contract: " ++ d
+  | .tooLarge n k => "with every common table expression put where it is read, and the input of grouping sets once per set, this statement has " ++ toString n ++
+      " operations and columns; the limit is " ++ toString k ++ " (a limit of Flowtract, not an error of the SQL). A common table expression that is read several times" ++
+      " counts once for every place. Make one that many others read a table or a view of its own"
   | .inconsistent m d => "the analyzer's answer is inconsistent: " ++ m ++ ": " ++ d
 
 /-- 意味: 断る理由の、空でない並び（木の順）。「理由なしに断る」ことは型の上であり得ない。 -/

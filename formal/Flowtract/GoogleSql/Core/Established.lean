@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Core.Early
 import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Core.Together
+import Flowtract.GoogleSql.Core.NameEq
 
 /-!
 # Flowtract.GoogleSql.Core.Established — what an established verification of a requirement is
@@ -31,10 +32,6 @@ types (`runNodes_stored`, `run_stored`, `Rel.answer_typed`), and no error of the
 -/
 
 namespace Flowtract.GoogleSql.Core
-
-/-- The declarations with one more table. -/
-def Decls.set (D : Decls) (n : String) (cols : List SqlType) : Decls :=
-  { D with tables := fun m => if m = n then some cols else D.tables m }
 
 /-- 意味: 契約の宣言が使えること。呼び出しの相手ごとに契約は 1 つで、どの契約も満たせる。 -/
 structure Decls.Sound (D : Decls) : Prop where
@@ -93,6 +90,7 @@ structure WellTyped (D : Decls) (nodes : Closure) : Prop where
   columns : ∀ x ∈ nodes, x.2.cols.all SqlType.exists = true
 
 instance {D : Decls} {nodes : Closure} : Decidable (WellTyped D nodes) :=
+  have := @List.nodupDecidable _ nameEq (nodes.map (·.1))
   decidable_of_iff ((nodes.map (·.1)).Nodup ∧ (∀ n ∈ nodes.map (·.1), D.tables n = none) ∧ typed D [] nodes = true ∧
     ∀ x ∈ nodes, x.2.cols.all SqlType.exists = true) ⟨fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2⟩, fun h => ⟨h.1, h.2, h.3, h.4⟩⟩
 
@@ -101,7 +99,7 @@ instance {D : Decls} {nodes : Closure} : Decidable (WellTyped D nodes) :=
 /-- **A query that has a type reads declared tables only.** -/
 theorem _root_.Flowtract.GoogleSql.Core.Rel.type_tables {D : Decls} (q : Rel) : ∀ {os ts : List SqlType}, q.type? D os = some ts →
     ∀ n ∈ q.tables, (D.tables n).isSome := by
-  induction q with
+  induction q generalizing D with
   | scan n => intro os ts h m hm; simp only [Rel.tables, List.mem_singleton] at hm; simp [hm, show D.tables n = some ts from h]
   | values => intro _ _ _ m hm; simp [Rel.tables] at hm
   | join k wl wr on l r ihl ihr | union l r ihl ihr =>
@@ -127,6 +125,15 @@ theorem _root_.Flowtract.GoogleSql.Core.Rel.type_tables {D : Decls} (q : Rel) : 
         · cases h
       · exact ih h1 m ha
     · cases h
+  | recur d b st ihb ihs =>
+    intro os ts h m hm
+    obtain ⟨hb, hs, -⟩ := Rel.type?_recur h
+    rcases List.mem_append.1 hm with hm | hm
+    · exact ihb hb m hm
+    · obtain ⟨hm, hne⟩ := List.mem_filter.1 hm
+      have hne : m ≠ workName := of_decide_eq_true hne
+      have := ihs (D := D.set workName ts) hs m hm
+      simpa only [Decls.set, ite_eq_right hne] using this
   | _ =>
     rename_i ih
     intro os ts h m hm

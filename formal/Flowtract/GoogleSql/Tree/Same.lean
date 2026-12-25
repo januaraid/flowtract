@@ -84,6 +84,10 @@ theorem Ctx.Same.add {x x' : Ctx} (h : Ctx.Same M x x') (n : String) {s s' : Sca
   · have := h.2 m
     simpa only [Ctx.add, Ctx.withs, List.lookup_cons, beq_eq_false_iff_ne.2 e] using this
 
+/-- Inside a recursion both see the same working table. -/
+theorem Ctx.Same.bind {x x' : Ctx} (h : Ctx.Same M x x') (rows : List (List Value)) : Ctx.Same M (x.bind rows) (x'.bind rows) :=
+  ⟨congrArg (fun T : Tables => fun n r => if n = Core.workName then r = Except.ok (rows.map fun (v : List Value) (i : Nat) => v[i]?) else T n r) h.1, h.2⟩
+
 /-! ## Lists of expressions -/
 
 /-- 意味: 式 `a` に、場所 `x`、外側の行 `o`、行 `r` で許される結果が、式 `a'` にも、場所 `x'`、外側の行 `o'`、行 `r'` で許されること。 -/
@@ -755,6 +759,32 @@ theorem withRef_same (h : Head) (n : String)  (hx : Ctx.Same M x x') :
       | some y => rw [h5] at hn; exact .withErr h5 ((hn.2 _).1 h2)
     | input hm _ => cases hm
   exact .of rfl (key hx) (key hx.symm)
+
+theorem Rounds.Ev.same {x x' : Ctx} {o : Asn} {st st' : List (Scan × List Col)} (hs : ∀ rows, InputsSame M (x.bind rows) (x'.bind rows) st st') {f : Nat}
+    {seen new : List (List Value)} {res} (h : Rounds.Ev M x o st f seen new res) : Rounds.Ev M x' o st' f seen new res := by
+  match h with
+  | .done => exact .done
+  | .next hn h1 h2 => exact .next hn (h1.same (hs _)) (h2.same hs)
+  | .err hn h1 => exact .err hn (h1.same (hs _))
+  | .limit hn hf => exact .limit hn hf
+
+theorem recursive_same (h : Head) {b b' st st' : List (Scan × List Col)} (hb : InputsSame M x x' b b')
+    (hs : ∀ rows, InputsSame M (x.bind rows) (x'.bind rows) st st') : Scan.Same M x x' (.recursive h b st) (.recursive h b' st') := by
+  have key : ∀ {x x' : Ctx} {b b' st st' : List (Scan × List Col)}, InputsSame M x x' b b' → (∀ rows, InputsSame M (x.bind rows) (x'.bind rows) st st') →
+      ∀ o res, Scan.Ev M x o (.recursive h b st) res → Scan.Ev M x' o (.recursive h b' st') res := by
+    intro x x' b b' st st' hb hs o res hv
+    cases hv with
+    | recursive h1 h2 h3 => exact .recursive (h1.same hb) (h2.same hs) h3
+    | recursiveBaseErr h1 => exact .recursiveBaseErr (h1.same hb)
+    | recursiveErr h1 h2 => exact .recursiveErr (h1.same hb) (h2.same hs)
+    | input hm _ => cases hm
+  exact .of rfl (key hb hs) (key (InputsSame.symm hb) fun rows => InputsSame.symm (hs rows))
+
+theorem recursiveRef_same (h : Head) (hx : x.tables = x'.tables) : Scan.Same M x x' (.recursiveRef h) (.recursiveRef h) := by
+  have ht := table_same (M := M) h Core.workName "" (List.range h.all.length) hx
+  refine .of rfl (fun o res hv => ?_) fun o res hv => ?_ <;> cases hv with
+    | recursiveRef h1 => first | exact .recursiveRef ((ht.ev ..).1 h1) | exact .recursiveRef ((ht.ev ..).2 h1)
+    | input hm _ => cases hm
 
 theorem tvf_same (h : Head) (n a : String) (rs : List Kept) (out : List (String × Ty)) (is : List Nat) (sig : Sig) {as as' : List TvfArg} (ha : Each (TvfArg.Same M x x') as as') :
     Scan.Same M x x' (.tvf h n a rs out as is sig) (.tvf h n a rs out as' is sig) := by
