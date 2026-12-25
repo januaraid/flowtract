@@ -247,7 +247,9 @@ theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List
   · unfold encodeRequest at h
     split at h <;> cases h
     exact ⟨rfl, rfl⟩
-  · unfold stopAsk at h; dsimp only at h; split at h <;> cases h
+  · unfold stopAsk at h; dsimp only at h; split at h
+    · cases h
+    · split at h <;> cases h
 
 theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {s : GoogleSql.Tree.Stmt}
     {cols : List (String × GoogleSql.Core.SqlType)} {q : GoogleSql.Core.Rel} (h : understood D node sql m = .ok (s, cols, q)) :
@@ -488,6 +490,27 @@ theorem external_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {D : 
 
 /-- No text about a program is one of those that are reported once for the whole pipeline. -/
 theorem externalTexts_apart : ∀ t ∈ externalTexts, t ∉ GoogleSql.Tree.environmentPremises := by decide +kernel
+
+/-- 補助定理: 初めの文字が `r` でない文は、`underZone` の記録ではない。長い文の全体を計算しないために、初めの文字だけで決める。 -/
+theorem isUnderZone_first {c : Char} {l : List Char} (h : c ≠ 'r') : GoogleSql.Tree.isUnderZone (String.ofList (c :: l)) = false := by
+  have hm : GoogleSql.Tree.underZoneMark.toList = 'r' :: GoogleSql.Tree.underZoneMark.toList.tail := by decide +kernel
+  rw [GoogleSql.Tree.isUnderZone, hm, String.toList_ofList]
+  simp [List.isPrefixOf, Ne.symm h]
+
+set_option maxRecDepth 20000 in
+/-- 補助定理: プログラムが作るテーブルについて外部で確認する文は、どれも `underZone` の記録ではない。 -/
+theorem externalTexts_shown : ∀ t ∈ externalTexts, GoogleSql.Tree.isUnderZone t = false := by
+  have hA : 'A' ≠ 'r' := by decide
+  have hT : 'T' ≠ 'r' := by decide
+  have hW : 'W' ≠ 'r' := by decide
+  intro t ht
+  simp only [externalTexts, List.mem_cons, List.not_mem_nil, or_false] at ht
+  rcases ht with rfl | rfl | rfl | rfl | rfl
+  · exact isUnderZone_first hA
+  · exact isUnderZone_first hT
+  · exact isUnderZone_first hT
+  · exact isUnderZone_first hW
+  · exact isUnderZone_first hT
 
 theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Ends desk ns s := by
   unfold Script.read at h
@@ -975,7 +998,7 @@ theorem assembled_environment {f : Fixed} {p : Progress} {cs : List GoogleSql.Tr
 /-- 題名: 対象のビューの値が既定のタイムゾーンによりうるなら、読む側の既定も UTC であるという前提が、渡される変換の前提に必ず載る -/
 theorem assembled_reader {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} (he : e ∈ p.done)
     (hn : e.raw.name = f.static.tr.name) (hk : e.raw.kind = .view ∨ e.raw.kind = .materializedView)
-    (hz : GoogleSql.Tree.zonePremise ∈ e.notes ∨ ∃ v ∈ e.reads, v ∈ zonedViews p.done) :
+    (hz : (∃ t ∈ GoogleSql.Tree.environmentPremises, t ∈ e.notes) ∨ ∃ v ∈ e.reads, v ∈ viewsNoting GoogleSql.Tree.environmentPremises p.done) :
     zoneReadingPremise ∈ (assembled sha i f p cs).readingPremises := by
   have h : readInZone f.static.tr.name p.done = true := by
     refine List.any_eq_true.2 ⟨e, he, ?_⟩
@@ -988,17 +1011,17 @@ theorem assembled_reader {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Co
 /-- 補助定理: プログラムが作るテーブルについて外部で確認する文は、渡される変換の前提に、ノードの名前とともに必ず載る。 -/
 theorem assembled_external {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
     (ht : t ∈ externalTexts) (hn : t ∈ e.notes) : (e.raw.name, t) ∈ (assembled sha i f p cs).statementPremises :=
-  List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨t, List.mem_filter.2 ⟨hn, by simpa using externalTexts_apart t ht⟩, rfl⟩⟩
+  List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨t, List.mem_filter.2 ⟨hn, by simp [externalTexts_apart t ht, externalTexts_shown t ht]⟩, rfl⟩⟩
+
+/-- 補助定理: 操作の文が分割の期限を設定したテーブルの名前は、渡される変換に必ず残る。 -/
+theorem assembled_fading {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done) (hn : t ∈ e.fading) :
+    t ∈ (assembled sha i f p cs).fading :=
+  List.mem_flatMap.2 ⟨e, he, hn⟩
 
 /-- 題名: 読み終えたノードについて挙げた、読み飛ばした文についての前提は、渡される変換の前提に、ノードの名前とともに必ず載る -/
 theorem assembled_passed {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
-    (ht : GoogleSql.Tree.isPassed t = true) (hn : t ∈ e.notes) : (e.raw.name, t) ∈ (assembled sha i f p cs).statementPremises := by
-  have apart : ∀ t ∈ GoogleSql.Tree.environmentPremises, GoogleSql.Tree.isPassed t = false := by decide +kernel
-  refine List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨t, List.mem_filter.2 ⟨hn, ?_⟩, rfl⟩⟩
-  simp only [Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem]
-  intro hm
-  rw [apart t hm] at ht
-  cases ht
+    (ht : GoogleSql.Tree.isPassed t = true) (hn : t ∈ e.notes) : (e.raw.name, t) ∈ (assembled sha i f p cs).statementPremises :=
+  List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨t, List.mem_filter.2 ⟨hn, by rw [ht, Bool.true_or]⟩, rfl⟩⟩
 
 theorem assembled_nodes {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (h : cs.map (·.name) = p.done.map (·.raw.name)) :
     (assembled sha i f p cs).nodes.map (fun n => (n.name, n.columns, n.stage)) = cs.map (fun x => (x.name, x.cols, x.stage)) ∧

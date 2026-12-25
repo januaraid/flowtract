@@ -632,8 +632,7 @@ theorem Dml.Ev.readsMerge {t : Target} {N : HeldCols} {s b j : Scan} {on on' : E
     · left
       obtain ⟨d, hd, r1⟩ := eachFind h4 hm
       have fin {q'} (r2 : Expr.Reads V (N.at c.side) false q q') : ∃ p', Apart M q' p' ∧ Expr.Ev M y .empty (a.moved V N j.head).row p' (.error e) := by
-        obtain ⟨p', h5, h6⟩ := hp.withTables r2
-        exact ⟨p', h5, he.reads hc h6 (agree_moved hV hw ha hs)⟩
+        exact hp.withTables (hc.holding (agree_moved hV hw ha hs)) (fun h6 => he.reads hc h6 (agree_moved hV hw ha hs)) r2
       by_cases hqc : q = c.cond
       · subst hqc
         exact ⟨d, hd, d.cond, fun _ => rfl, fun _ => .inr rfl, List.mem_cons_self, fin r1.cond⟩
@@ -954,8 +953,8 @@ theorem Dml.Ev.reads {t : Target} {d d' : Dml} {res} (h : Dml.Ev (M.reading V) x
     | updateErr a1 a2 a3 a4 a5 => obtain ⟨b, hb, r3⟩ := r2.mem a4; exact .updateErr (scan a1) (cond a2 r1) a3 hb (a5.reads hc r3 (.refl _ _))
     | updateEarly a1 a2 a3 a4 a5 a6 =>
       obtain ⟨b, hb, r3⟩ := r2.mem a4
-      obtain ⟨q, h5, h6⟩ := a5.withTables r3
-      exact .updateEarly (scan a1) (cond a2 r1) a3 hb h5 (a6.reads hc h6 (.refl _ _))
+      obtain ⟨q, h5, h6⟩ := a5.withTables (hc.holding (.refl .empty _)) (fun h6 => a6.reads hc h6 (.refl _ _)) r3
+      exact .updateEarly (scan a1) (cond a2 r1) a3 hb h5 h6
     | updateBad a1 a2 a3 a4 => exact .updateBad (scan a1) (cond a2 r1) a3 a4
     | updateUnfit a1 a2 a3 a4 a5 => exact .updateUnfit (scan a1) (cond a2 r1) (eachImp (fun _ _ _ h => r2.values hc h) a3) a4 a5
     | scanErr _ a1 => exact .scanErr nofun (scan a1)

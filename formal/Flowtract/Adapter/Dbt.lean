@@ -1357,19 +1357,6 @@ def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
 def microbatch (e : Json) : Bool :=
   (configOf e).getStr? "incremental_strategy" == some "microbatch" && kindOf e == .incremental
 
-/-- What no artifact says of a model that is run in batches, and what the verification of one batch needs in order to say something
-about a run of dbt.
-
-意味: `microbatch` のモデルについて、成果物に書かれていないことと、外で確認する事実。 -/
-def batchPremise : String :=
-  "The artifact contains neither the filter on event_time that dbt puts around the tables a batch reads nor which batches a run has (that depends on begin, lookback, the clock, --event-time-start, --event-time-end and dbt retry). " ++
-  "Verified is one batch, for every time span of the length batch_size that is aligned in UTC and starts before 9999-01-01, with the filter as dbt 1.12 writes it. To be confirmed outside Flowtract: " ++
-  "(1) the project has no macro get_incremental_microbatch_sql of its own, and dbt puts this filter around every ref and source whose table declares event_time and changes nothing else in the SQL from batch to batch; " ++
-  "(2) every batch of the run succeeded (dbt goes on after a failed batch and reports a partial success); " ++
-  "(3) the tables the model reads do not change between the batches of a run, and batches that run at the same time leave the table as if they had run one after another; " ++
-  "(4) what the specification assumes about this table before a run holds before every batch, that is, also of the content the previous batch left. " ++
-  "Not verified: that the batches that ran cover all the data (a row whose event_time is NULL is in no batch)."
-
 /-- 意味: モデルの設定が伴う、外で確認する事実の一覧。 -/
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn (configTable custom e) "config." (configOf e) ++
@@ -1479,13 +1466,35 @@ def replacesBuiltin (bases : List String) (name : Option String) : Bool :=
     !allowedOverrides.contains (dispatchBase n) &&
       (bases.contains (dispatchBase n) || n.startsWith "materialization_")
 
+/-- 意味: 組み込みのマクロに取って代わりうるマクロについて、外で確認すること。 -/
+def standardPremise : String :=
+  "A macro of a package other than dbt / dbt_bigquery that, by its name, can replace a built-in macro. The macro body is not read. To be confirmed outside Flowtract: the statements that create and update the tables of the verified closure are the standard ones of dbt-bigquery (CREATE OR REPLACE TABLE ... AS for creation and full refresh, MERGE on the unique key / INSERT for the incremental run), i.e. this macro does not change them."
+
+/-- 意味: マクロの名前 `name` が定める、組み込みのどれでもない独自のマテリアライゼーションの名前。組み込みと同じ種類のものか、マテリアライゼーションの
+マクロでなければ「なし」。名前の最後の部分は、アダプタの名前（`bigquery`、`default` など）である。
+
+例: `materialization_two_step_bigquery` では `two_step`。`materialization_table_bigquery` では「なし」。 -/
+def ownMaterialization (m : Json) (name : Option String) : Option String :=
+  let kind (n : String) : Option String :=
+    if n.startsWith "materialization_" then some ("_".intercalate ((n.drop 16).toString.splitOn "_").dropLast) else none
+  match name.bind kind with
+  | some k => if k = "" || ((builtinMacroNames m).filterMap kind).contains k then none else some k
+  | none => none
+
+/-- 意味: `macroWarnings` の警告が確認を求めること。 -/
+def macroPremise (m : Json) (name : Option String) : String :=
+  match ownMaterialization m name with
+  | some k => "This macro defines the materialization " ++ k ++ ", which is none of dbt: it replaces no built-in macro of that name, and no node of another materialization runs it. The macro body is not read. A node that uses it is a table made by a program: it is outside the supported range without an external contract, and under one, that the macro makes the table as the contract states, and changes nothing else, is to be confirmed outside Flowtract."
+  | none => standardPremise
+
 /-- The macros of the manifest that are reported as warnings: macros of a package other
 than the built-in ones that can replace a built-in macro. Reported with the key of the
-entry (its `unique_id`) and with what has to be confirmed outside.
+entry (its `unique_id`) and with what has to be confirmed outside (`macroPremise`).
 
 意味: マニフェストのマクロのうち、警告として報告するもの。組み込み以外のパッケージ（プロジェクト
 自身、導入したパッケージ）のマクロで、組み込みのマクロに取って代わりうるもの（`replacesBuiltin`）。
-その要素のキー（`unique_id`）と、外で確認すべきこと（更新の処理が標準のものであること）を挙げる。
+その要素のキー（`unique_id`）と、外で確認すべきこと（更新の処理が標準のものであること。独自の
+マテリアライゼーションでは、契約のとおりにテーブルを作ること）を挙げる。
 マクロの本文は読まないので、実際に取って代わるかどうか、取って代わったときに何を実行するかは
 判定しない。警告は、対応範囲の外にする理由ではない: 成果物から、更新の処理が標準のモデルと
 食い違うと分かったとき（宣言された方式・マテリアライゼーションが対応していない、など）だけ、
@@ -1495,7 +1504,7 @@ def macroWarnings (m : Json) : List Warning :=
     !isBuiltinMacro kv.2 && replacesBuiltin (builtinBases m) (kv.2.getStr? "name")).map
     fun kv =>
       { code := "macro_may_replace_builtin", subject := kv.1
-        confirm := "A macro of a package other than dbt / dbt_bigquery that, by its name, can replace a built-in macro. The macro body is not read. To be confirmed outside Flowtract: the statements that create and update the tables of the verified closure are the standard ones of dbt-bigquery (CREATE OR REPLACE TABLE ... AS for creation and full refresh, MERGE on the unique key / INSERT for the incremental run), i.e. this macro does not change them." }
+        confirm := macroPremise m (kv.2.getStr? "name") }
 
 /-! ## Nodes -/
 
