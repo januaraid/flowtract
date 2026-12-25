@@ -1,0 +1,15 @@
+name = "shop-fixture"
+version = "0.1.0"
+defaultTargets = ["Shop"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+# The requirement system of the fictional shop fixture, its generated goals and its proofs.
+[[lean_lib]]
+name = "Shop"
+
+# The formal package: `Flowtract.Schema` (the type of the declared schemas of the external
+# input tables, Shop/Inputs.lean). In this repository it is the sibling directory; a real
+# project names the released package instead.
+[[require]]
+name = "flowtract-formal"
+path = "../../formal"

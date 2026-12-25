@@ -1,0 +1,22 @@
+# The settings of the fixture project for Flowtract.
+# Nothing here is a verification result.
+[catalog]
+title = "Shop（検証用の見本）"
+about = "架空のオンラインショップ。最終テーブル 1 つの要件体系で、実在のデータや業務ではない。"
+roots = ["Shop"]
+lib = ".lake/build/lib/lean"
+src = "."
+# The constant with the declared schemas of the external input tables (Shop/Inputs.lean).
+schemas = "Shop.inputs"
+
+# What `flowtract verify`, `check` and `instruct` read.
+[verify]
+# The requirement systems (List Flowtract.Spec.System) and the evidence (List Flowtract.Spec.Evidence).
+systems = "Shop.Snap.systems"
+evidence = "Shop.Snap.evidence"
+# The modules of the requirement systems, their statements and the declared schemas.
+specification = ["Shop.Snap.Requirements"]
+# The modules of the proofs and of the evidence.
+proofs = ["Shop.Snap.Proofs"]
+# The module of the generated goals (written by `flowtract instruct --task prove --out Shop`).
+goals = "Shop.Snap.Goals"
