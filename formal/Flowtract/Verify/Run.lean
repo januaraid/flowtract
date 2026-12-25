@@ -277,11 +277,13 @@ kernel.
 
 意味: 証明が受理されなかった理由を説明するための情報。判定には使わない。プロジェクトに在る証明目標の
 モジュールと今回の実行が生成するものとの比較（ファイルが無ければ「なし」）と、証拠が挙げた定理の型が
-述べている目標。 -/
+述べている目標。ほかに、報告に添える題名。 -/
 structure Aids where
   goals : Option GoalsOnDisk := none
   states : List (Lean.Name × GoalTerm) := []
   elsewhere : Nat := 0
+  /-- 意味: 名前で挙げた定数の、作成者が説明文に書いた題名。報告が、定数の名前だけでなく題名を示すために使う。 -/
+  titles : List (String × String) := []
   deriving DecidableEq, Repr
 
 /-- **Everything a verification is decided from**, and `aids`, from which nothing is decided.

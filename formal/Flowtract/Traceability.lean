@@ -2906,7 +2906,7 @@ def requirements : List Entry := [
           limits := "init が書くのは新しいプロジェクトのひな形であり、その内容が利用者のパイプラインに合っていることは述べていない。upgrade は形式パッケージの取得もビルドもしない（取得とビルドは利用者が行う）。" },
         statements := [``Flowtract.Setup.init_writes_nothing_over, ``Flowtract.Setup.init_all_or_nothing,
           ``Flowtract.Setup.upgrade_without_apply_writes_nothing, ``Flowtract.Setup.upgrade_files_named,
-          ``Flowtract.Setup.upgrade_edits_named, ``Flowtract.Setup.upgrade_lakefile_keeps,
+          ``Flowtract.Setup.upgrade_edits_named, ``Flowtract.Setup.upgrade_lakefile_keeps, ``Flowtract.Setup.upgrade_steps_complete,
           ``Flowtract.Setup.textOf_linesOf, ``Flowtract.Effects.amend_only_upgrade_apply] },
       { title := "出力先や出力ファイルの場所が入力かどうかは、リンク、短い名前、大文字小文字の違いをたどった、実際の場所で見分ける",
         description := {
