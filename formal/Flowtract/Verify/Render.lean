@@ -1449,7 +1449,7 @@ def itemJson (i : Input) : ReportItem → Json
   | .unmatched u => .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
       ("reason", .str "the requirement system has no such proposition")]
   | .premise p => p.toJson
-  | .warning w => .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)]
+  | .warning w => Translate.warningJson w
   | .unusedContract c => .obj [("name", .str (contractRef c).1), ("position", nat c.index), ("digest", .str c.digest)]
   | .ordering o => .obj [("node", .str o.node), ("assertion", .str o.assertion)]
   | .unread n d => .obj [("node", .str n), ("dependency", .str d)]
@@ -2068,7 +2068,7 @@ def itemLines (i : Input) : ReportItem → List String
   | .unmatched u => ["  - " ++ (u.key.1 ++ " [" ++ kindName u.key.2 ++
       "]: the requirement system has no such proposition")]
   | .premise p => ["  - " ++ p.text]
-  | .warning w => ["  - " ++ w.subject ++ ": " ++ inWords w.confirm]
+  | .warning w => ["  - " ++ w.about ++ ": " ++ inWords w.confirm]
   | .unusedContract c => ["  - " ++ (contractRef c).1]
   | .ordering o => ["  - " ++ o.node ++ " after " ++ o.assertion]
   | .unread n d => ["  - " ++ n ++ " after " ++ d]

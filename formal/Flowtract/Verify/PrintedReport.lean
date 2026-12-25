@@ -565,9 +565,9 @@ theorem reports_same_items (i : Input) (g : Origin) (r : Report) (k : ItemKind) 
 * `w` — 読み取りの警告。例: `microbatch` のモデルについて、1 つのバッチだけを検証したこと -/
 theorem warnings_in_text (i : Input) (g : Origin) (r : Report) :
     jsonItems (reportJson i g (.verified r)) .readingWarnings =
-      some (i.translation.warnings.map fun w => .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)]) ∧
+      some (i.translation.warnings.map Translate.warningJson) ∧
     ∃ before after, reportLines i g (.verified r) = before ++
-      i.translation.warnings.map (fun w => oneLine ("  - " ++ w.subject ++ ": " ++ inWords w.confirm)) ++ after := by
+      i.translation.warnings.map (fun w => oneLine ("  - " ++ w.about ++ ": " ++ inWords w.confirm)) ++ after := by
   obtain ⟨h1, -, a, b, h⟩ := reports_same_items i g r .readingWarnings
   refine ⟨by rw [h1]; simp only [reportItems, List.map_map]; rfl, a, b, ?_⟩
   rw [h]

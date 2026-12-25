@@ -95,7 +95,7 @@ structure Entry where
 
 意味: 成果物と SQL の読み取りが挙げる前提の文と、それが述べる事実。 -/
 def readingTopics : List (String × Topic) :=
-  [ ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run (variables, target, flags).", .artifacts),
+  [ (Adapter.unmodifiedPremise, .artifacts),
     (Adapter.noInterferencePremise, .interference),
     (Adapter.standardStatementsPremise, .update),
     ("dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).", .compileState),

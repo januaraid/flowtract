@@ -1092,7 +1092,9 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
       ∀ n ∈ d.nodes, ∃ x ∈ mentioned, ∃ (e : Done) (snap : Bool), (snap = true → n.name = d.target ∧ e.raw.kind.computed = true ∧ targetPremise e.raw ∈ d.readingPremises) ∧ NodeFacts snap ds i.responses f (d.treeDecls f.contracts).env (graphOf sha (checkedContent f) mentioned) x e ∧
         n.name = e.raw.name ∧ n.view = (!snap && e.raw.kind == .view) ∧ n.kind = Adapter.kindName e.raw.kind ∧ n.source = e.source ∧ n.dependencies = e.raw.declaredDeps ∧ n.reads = e.reads ∧ n.calls = e.calls ∧ columnFault? n.columns = none ∧
         (e.raw.refreshMatters = true → Adapter.fullRefreshPremise ∈ Adapter.outsidePremises f.static.report.reading → Adapter.fullRefreshPremise ∈ d.readingPremises) ∧
-        (e.raw.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) := by
+        (e.raw.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
+        (e.raw.kind = .operation → f.ages ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) ∧
+        (e.tables.any (·.expires.loses) = true → Adapter.expirationPremise ∈ d.readingPremises) := by
   unfold run at h
   split at h
   · cases h
@@ -1189,7 +1191,9 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         rw [this, ho.isView (by rw [hN.raw]; exact hxv)]
                       rw [List.getElem_zipWith]
                       refine ⟨rfl, hv, rfl, rfl, rfl, rfl, rfl, ?_, assembled_refresh (List.getElem_mem hk),
-                        fun h1 => assembled_expiration (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1]⟩)))⟩
+                        fun h1 => assembled_expiration (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1]⟩))),
+                        fun h1 h2 => assembled_expiration (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1, h2]⟩))),
+                        fun h1 => assembled_expiration (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp only [h1, Bool.or_true, Bool.true_or]⟩)))⟩
                       have hout : outputFault? f cs[k] = none := by
                         simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 cs[k] (List.getElem_mem _)
                       simpa [coreNode] using outputFault_none hout
@@ -1858,7 +1862,11 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
         (∀ t ∈ n.reads, t ∈ raw.declaredDeps ∧ isPlaced d n.name t) ∧ (∀ t ∈ tables.map (·.table), t ∈ raw.declaredDeps) ∧
           (∀ t ∈ raw.declaredDeps, t ≠ n.name ∧ (isPlaced d n.name t ∨ isExternal cs t = true ∨
             (t ∈ rep.reading.extraction.content.sources ∧ ∀ m ∈ d.nodes, t ∉ m.reads))) ∧
-          Aging i tables := by
+          Aging i tables ∧
+          (raw.refreshMatters = true → Adapter.fullRefreshPremise ∈ Adapter.outsidePremises rep.reading → Adapter.fullRefreshPremise ∈ d.readingPremises) ∧
+          (raw.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
+          (raw.kind = .operation → i.ages ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) ∧
+          (tables.any (·.expires.loses) = true → Adapter.expirationPremise ∈ d.readingPremises) := by
   obtain ⟨f, ds, me, hf, hds, hm, hc, h1, h2, h3, hck, -, hn⟩ := run_facts (step_done h)
   have deps : ∀ n ∈ d.nodes, f.static.content.depsOf n.name = n.dependencies := by
     intro n hn'
@@ -1870,7 +1878,7 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
     show (Option.map _ (f.static.content.nodes.find? _)).getD [] = _
     rw [show f.static.content.nodes.find? (·.name == x.node.name) = some x.node from hfind]; rfl
   refine ⟨_, ds, _, hf.delivered, hf.report, hds, hf.contracts, fun n hn' => ?_⟩
-  obtain ⟨x, hx, e, snap, hsnap, hN, e1, e2, e3, e4, e8, e5, -⟩ := hn n hn'
+  obtain ⟨x, hx, e, snap, hsnap, hN, e1, e2, e3, e4, e8, e5, -, -, p1, p2, p3, p4⟩ := hn n hn'
   obtain ⟨moved, ho⟩ := hN.origin
   obtain ⟨m1, m2, m3⟩ := hf.nodes (x.node, x.sql) (hm ▸ List.mem_map.2 ⟨x, hx, rfl⟩)
   dsimp only at m1 m2 m3
@@ -1913,7 +1921,8 @@ theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading
           hvs ▸ List.mem_append_left vs (List.mem_filter.2 ⟨source t ht hp, by simpa using hx⟩)
         obtain ⟨u, hu, rfl⟩ := List.mem_map.1 this
         exact .inl (List.mem_map_of_mem ((h2.2 u hu).2 ⟨(hr.resolve_right fun h => h hp.1).imp fun _ h => ⟨h.1, usesTable_reads h.2⟩, hl⟩))
-  refine ⟨x.node, m1, snap, hN.raw ▸ hsnap, hname.symm, by rw [e2, hN.raw], by rw [e3, hN.raw], m3, by rw [e8, hN.raw], x.sql, e.tables, moved, m2, ?_, fun t ht => ?_, fun t ht => ?_, fun t ht => ⟨fun he => ?_, ?_⟩, fun a ha u hu hau => ?_⟩
+  refine ⟨x.node, m1, snap, hN.raw ▸ hsnap, hname.symm, by rw [e2, hN.raw], by rw [e3, hN.raw], m3, by rw [e8, hN.raw], x.sql, e.tables, moved, m2, ?_, fun t ht => ?_, fun t ht => ?_, fun t ht => ⟨fun he => ?_, ?_⟩, fun a ha u hu hau => ?_,
+    hN.raw ▸ p1, hN.raw ▸ p2, by rw [← hN.raw, ← hf.ages.1]; exact p3, p4⟩
   · rw [e4]; rw [hN.raw, hN.sql, hf.ages.1] at ho; exact ho
   · obtain ⟨h1, h2⟩ := hN.tables t (hN.reads t (e5 ▸ ht))
     exact ⟨h1, placed t h1 h2 (.inl ⟨n, hn', ht⟩)⟩
@@ -2029,7 +2038,7 @@ theorem step_ages : ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.o
         Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) i.ages tables moved raw sql n.source := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
-  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, a6, -, a7⟩ := hn n hn'
+  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, a6, -, a7, -⟩ := hn n hn'
   exact ⟨raw, a1, a2, snap, sql, tables, moved, a4, fun t ht => a6 _ (List.mem_map_of_mem ht), a7, a5⟩
 
 /-- 題名: 渡された変換にある、前後に文を実行する論理ビューやマテリアライズドビューの木は、送る文を読んで残ったただ 1 つの問い合わせである
@@ -2709,11 +2718,14 @@ theorem step_noInterference_listed : Adapter.noInterferencePremise ∈ d.reading
 /-- 題名: 渡された変換の前提から外れる読み取りの前提は、閉包の何にも当たらないものだけである
 
 **What the reading asks to confirm reaches the translation, except where nothing in the closure is concerned.** The premise that the SQL
-does not depend on a full refresh is there as soon as one node of the closure is a table, a view or a model that is never rebuilt; the
-part about declared partition expirations is there as soon as a node or an input table declares one.
+does not depend on a full refresh is there as soon as one node of the closure is a table, a view or a model that is never rebuilt. The
+part about declared partition expirations is there as soon as one of these holds: a node declares an expiration; an input table does; a
+statement of an operation sets one; a table that was given for the analysis of a node has one; the closure has an operation and any table
+of the project is declared with one.
 
-全件更新の指定についての文は、作り直しが許された増分更新のノードだけの閉包でだけ外れる。期限についての文は、ノードにも入力の表にも分割の期限の宣言が無いときだけ、
-宣言に頼る事項を除いた文に替わる。
+全件更新の指定についての文は、作り直しが許された増分更新のノードだけの閉包でだけ外れる。期限についての文は、宣言に頼る事項を除いた文に替わることがある。次のどれかが
+あれば、替わらない。期限を設定に持つノード。期限を宣言した入力の表。操作の文が分割の期限を設定したテーブル。ノードの文の解析に渡した、期限のある表。操作のノードと、
+期限を宣言したプロジェクトの表（操作が読まない表でもよい）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -2722,31 +2734,44 @@ part about declared partition expirations is there as soon as a node or an input
 * `d` — 渡された変換
 * `rep` — 成果物の読み取りの報告
 * `p` — 読み取りが挙げる前提の文
-* `n` — 変換したノード。`raw` は、その成果物での記述
+* `ds` — 記述子
+* `cs` — 渡された契約の全体
+* `n` — 変換したノード
+* `raw` — 成果物から読み取った、同じ名前のノード
+* `sql` — 解析した SQL
+* `tables` — 解析のときに宣言した表
+* `moved` — 更新した後の内容を読むノード
+* `snap` — ノードが、読んだ時点の結果を写し取ったテーブルとしてモデルに載るかどうか
 * `t` — 閉包が読む外部の入力テーブル -/
-theorem step_premises_kept : ∃ rep, i.reading.report = some rep ∧
+theorem step_premises_kept : ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     (∀ p ∈ Adapter.outsidePremises rep.reading, p ∈ d.readingPremises ∨ p = Adapter.fullRefreshPremise ∨
       (p = Adapter.expirationPremise ∧ Adapter.undeclaredExpirationPremise ∈ d.readingPremises)) ∧
     (∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
       (raw.refreshMatters = true → Adapter.fullRefreshPremise ∈ Adapter.outsidePremises rep.reading → Adapter.fullRefreshPremise ∈ d.readingPremises) ∧
-      (raw.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises)) ∧
-    ∀ t ∈ d.inputs, t.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises := by
-  obtain ⟨f', ds, me, hf', -, hm, -, -, -, -, -, -, hn⟩ := run_facts (step_done h)
+      (raw.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
+      (raw.kind = .operation → i.ages ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) ∧
+      ∃ snap sql tables moved, queryOf cs raw = .ok sql ∧
+        Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) i.ages tables moved raw sql n.source ∧
+        (tables.any (·.expires.loses) = true → Adapter.expirationPremise ∈ d.readingPremises)) ∧
+    (∀ t ∈ d.inputs, t.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
+    (d.fading ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) := by
+  obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   obtain ⟨f, p, cl, hok, rfl, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
-  refine ⟨_, hf.report, fun q hq => ?_, fun n hn' => ?_, fun t ht hl => assembled_expiration (Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨t, ht, hl⟩)))⟩
+  have er := Option.some.inj (h2.symm.trans hf.report)
+  refine ⟨rep, ds, cs, h2, h3, h4, fun q hq => ?_, fun n hn' => ?_,
+    fun t ht hl => assembled_expiration (Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨t, ht, hl⟩))), fun hne => ?_⟩
   · have up : ∀ {x}, x ∈ Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) →
         x ∈ (assembled sha i f p cl).readingPremises := fun hx => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx))
-    rcases Adapter.closurePremises_spec _ _ _ q hq with h1 | ⟨h1, -⟩ | ⟨h1, -, h2⟩
+    rcases Adapter.closurePremises_spec _ _ _ q (er ▸ hq) with h1 | ⟨h1, -⟩ | ⟨h1, -, h2⟩
     · exact .inl (up h1)
     · exact .inr (.inl h1)
     · exact .inr (.inr ⟨h1, up h2⟩)
-  · obtain ⟨x, hx, e, _, -, hN, e1, -, -, -, -, -, -, -, h1, h2⟩ := hn n hn'
-    have er := Option.some.inj (hf'.report.symm.trans hf.report)
-    obtain ⟨m1, -, -⟩ := hf'.nodes (x.node, x.sql) (hm ▸ List.mem_map.2 ⟨x, hx, rfl⟩)
-    refine ⟨x.node, er ▸ m1, by rw [e1, hN.raw], ?_, ?_⟩
-    · rw [← hN.raw, ← er]; exact h1
-    · rw [← hN.raw]; exact h2
+  · obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, -, -, -, p1, p2, p3, p4⟩ := hn n hn'
+    exact ⟨raw, a1, a2, p1, p2, p3, snap, sql, tables, moved, a4, a5, p4⟩
+  · obtain ⟨t, ht⟩ := List.exists_mem_of_ne_nil _ hne
+    obtain ⟨e, he, hte⟩ := List.mem_flatMap.1 ht
+    exact assembled_expiration (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨e, he, by simp [List.ne_nil_of_mem hte]⟩)))
 
 /-- 題名: 渡された変換が呼ぶどの外部の処理にも、プロジェクトの契約があり、契約が閉包の中で使われないなら、前提には現れない
 

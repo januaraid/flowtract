@@ -283,7 +283,8 @@ def reportJ (input : ReadInput) (rep : ReadReport) : Lean.Json :=
         | none => .null),
       ("verification", .str verificationState),
       ("warnings", .arr (rep.warningsShown.map fun w => Lean.Json.mkObj
-        [("code", .str w.code), ("node", .str w.node), ("subject", .str w.subject), ("confirm", .str w.confirm)]).toArray),
+        ([("code", .str w.code), ("node", .str w.node), ("subject", .str w.subject), ("confirm", .str w.confirm)] ++
+          (w.inClosure.map fun c => ("inClosure", Lean.Json.bool c)).toList)).toArray),
       ("outsidePremises", strs rep.premises),
       ("notes", strs rep.notes) ]
 
