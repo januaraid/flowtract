@@ -4,7 +4,7 @@
 //! purposes, the list of declarations) goes into `catalog.json`; the declarations a
 //! person wrote go into one part per module (`decl/<n>.json`); complete forms and
 //! generated declarations into `full/<n>.json`; declarations of libraries into
-//! `external.json`; the transitive dependencies of the statements into `closure.json`;
+//! `external.json`;
 //! what a comparison found into `diff.json`. Every declaration is held once.
 
 use std::collections::HashMap;
@@ -14,7 +14,7 @@ use crate::textdiff;
 use crate::value::{Res, Value};
 
 pub const FORMAT: &str = "flowtract-catalog-2";
-pub const MODEL_FORMAT: &str = "flowtract-display-5";
+pub const MODEL_FORMAT: &str = "flowtract-display-6";
 
 pub struct Options {
     pub id: String,
@@ -101,7 +101,6 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
     }
     let mut files: Vec<(String, String)> = Vec::new();
     let mut index: Vec<Value> = Vec::new();
-    let mut position: HashMap<String, usize> = HashMap::new();
     let mut sources: HashMap<String, String> = HashMap::new();
     let mut modules_out: Vec<Value> = Vec::new();
 
@@ -111,9 +110,8 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
         let table = v.get("table").map_or(false, |t| !t.is_null() && t.get("none").is_none());
         (has("tree") as usize) | ((table as usize) << 1) | ((has("fields") as usize) << 2)
     };
-    let mut entry = |d: &Value, module: i64, part: usize, index: &mut Vec<Value>| {
+    let entry = |d: &Value, module: i64, part: usize, index: &mut Vec<Value>| {
         let name = d.get("name").and_then(Value::str).unwrap_or("").to_string();
-        position.entry(name.clone()).or_insert(index.len());
         index.push(Value::Arr(vec![
             Value::Str(name),
             Value::Num(module.to_string()),
@@ -129,12 +127,19 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
         let mut written: Vec<Value> = Vec::new();
         let mut forms: Vec<(String, Value)> = Vec::new();
         let mut generated: Vec<Value> = Vec::new();
+        let mut texts = 0;
+        let mut names = 0;
         let mut readings: Vec<(String, Value)> = Vec::new();
         for mut d in decls {
             // the readings are a part of their own: a page without them reads nothing of it
             let reading = d.take("reading").filter(|r| !r.is_null());
             if let (Some(r), Some(name)) = (reading, d.get("name").and_then(Value::str)) {
                 readings.push((name.to_string(), r));
+            }
+            match d.get("shown").and_then(Value::str) {
+                Some("texts") => texts += 1,
+                Some("name") => names += 1,
+                _ => {}
             }
             let is_generated = d.get("parent").map_or(false, |p| !p.is_null());
             if is_generated {
@@ -148,7 +153,9 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
                 }
                 let tf = d.take("typeForm").unwrap_or(Value::Null);
                 let vf = d.take("valueForm").unwrap_or(Value::Null);
-                forms.push((name, Value::Arr(vec![tf, vf])));
+                if d.get("shown").and_then(Value::str) == Some("content") {
+                    forms.push((name, Value::Arr(vec![tf, vf])));
+                }
                 written.push(d);
             }
         }
@@ -158,6 +165,8 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
             ("docs", m.take("docs").unwrap_or(Value::Null)),
             ("imports", m.take("imports").unwrap_or(Value::Null)),
             ("written", Value::n(written.len())),
+            ("texts", Value::n(texts)),
+            ("names", Value::n(names)),
             ("generated", Value::n(generated.len())),
         ]));
         files.push((format!("decl/{}.json", mi), Value::Arr(written).text()));
@@ -194,39 +203,10 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
         _ => return Err("model: qualityText is not a text".into()),
     };
 
-    // requirements: the transitive dependencies go to their own part, as positions
-    let Value::Arr(reqs) = need(&mut model, "requirements")? else { return Err("model: requirements".into()) };
-    let mut closures: Vec<(String, Value)> = Vec::new();
-    let mut reqs_out: Vec<Value> = Vec::new();
-    for mut r in reqs {
-        if let Some(Value::Arr(stmts)) = r.take("statements") {
-            let mut out = Vec::new();
-            for mut s in stmts {
-                let cl = s.take("closure").unwrap_or(Value::Null);
-                let key = s.get("digest").and_then(Value::str).unwrap_or("").to_string();
-                if !closures.iter().any(|(k, _)| *k == key) {
-                    let v = match cl {
-                        Value::Arr(xs) => Value::Arr(
-                            xs.into_iter()
-                                .map(|x| match x.str().and_then(|n| position.get(n)) {
-                                    Some(i) => Value::n(*i),
-                                    None => x,
-                                })
-                                .collect(),
-                        ),
-                        _ => Value::Null,
-                    };
-                    closures.push((key, v));
-                }
-                out.push(s);
-            }
-            if let Value::Obj(xs) = &mut r {
-                xs.push(("statements".into(), Value::Arr(out)));
-            }
-        }
-        reqs_out.push(r);
+    let reqs_out = need(&mut model, "requirements")?;
+    if !matches!(reqs_out, Value::Arr(_)) {
+        return Err("model: requirements".into());
     }
-    files.push(("closure.json".into(), Value::Obj(closures).text()));
 
     // the comparison
     let diff = need(&mut model, "diff")?;
@@ -274,7 +254,7 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
                 ("title", Value::s(&opts.title)),
                 ("about", Value::s(&opts.about)),
                 ("groups", pairs(&opts.groups)),
-                ("requirements", Value::n(reqs_out.len())),
+                ("requirements", Value::n(reqs_out.arr().len())),
                 ("made", pairs(&opts.made)),
                 ("lean", need(&mut model, "lean")?),
                 ("roots", need(&mut model, "roots")?),
@@ -283,7 +263,7 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
                 ("baselineRevision", Value::s(&opts.baseline_revision)),
             ], if opts.not_current.is_empty() { vec![] } else { vec![("notCurrent", Value::Arr(opts.not_current.iter().map(|n| Value::s(n)).collect()))] }].concat()),
         ),
-        ("requirements", Value::Arr(reqs_out)),
+        ("requirements", reqs_out),
     ];
     for k in ["targets", "goals", "goalItems", "conditionCounts", "outline", "unlinked", "bareGoals", "diagnostics", "symbols", "supportedFunctions", "words", "premises", "schemas", "contracts", "runs", "projectDescription", "descriptionProblems"] {
         cat.push((k, need(&mut model, k)?));

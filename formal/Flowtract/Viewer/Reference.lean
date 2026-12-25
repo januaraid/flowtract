@@ -15,6 +15,12 @@ def Ctx.declPage (c : Ctx) (name : String) : Node :=
     let r ← c.reading name
     let math := J.get (J.get d "views") "math"
     let used := J.strs (J.get d "usedBy")
+    let made := J.strs (J.get d "generated")
+    let madeFold := when (!made.isEmpty) [c.fold "made" [tn s!"Lean が自動で作った宣言（{made.length}）"] fun _ => [el .ul (made.map fun (x : String) => el .li [termBtn (.decl x) [x] "code"]) "refs"]]
+    if J.s d "shown" != "content" then
+      return (match P.delta with
+        | some D => when (D.declMark.contains name || D.textChange.contains name) [el .h2 ["比較対象との違い"], el .div (declDiff c D "dd" name)]
+        | none => []) ++ madeFold
     return (match P.delta with
         | some D => when (D.declMark.contains name || D.textChange.contains name) [el .h2 ["比較対象との違い"], el .div (declDiff c D "dd" name)]
         | none => [])
@@ -31,6 +37,7 @@ def Ctx.declPage (c : Ctx) (name : String) : Node :=
               return match f with
                 | some f => el .pre [J.ats f 0] "lean small" :: when (!(J.at' f 1).isNull) [el .pre [J.ats f 1] "lean small"]
                 | none => [meta' ["完全な形は無い。"]]) "sm"]) "tech"]]
+      ++ madeFold
   let head : H := wait do
     let v ← c.declView "d" name false
     let titled := ((← c.decl name).map titleOf).getD "" != ""
@@ -83,9 +90,16 @@ def symbolsPage (P : Project) : H :=
     table' "st" ["記号", "読み方", "意味", "Lean の表記"] ((xs.filter (J.s · "group" == g)).map fun r =>
       el .tr [el .td [J.s r "sym"] "sym", el .td [J.s r "read"], el .td [J.s r "mean"], el .td (if J.has r "lean" then [code (J.s r "lean")] else [""])])]
 
+/-- How many declarations a module has, and how many are shown with their content, with their texts, by name. -/
+def moduleCounts (m : Json) : String :=
+  let n (k : String) := J.nat (J.get m k)
+  let parts := [("内容まで", n "written" + n "generated" - n "texts" - n "names"), ("書かれた文だけ", n "texts"), ("名前だけ", n "names")].filterMap fun (w, n) =>
+    if n = 0 then none else some (w ++ " " ++ toString n)
+  "　宣言 " ++ toString (n "written" + n "generated") ++ if parts.isEmpty then "" else "（" ++ "、".intercalate parts ++ "）"
+
 def Ctx.modulesPage (c : Ctx) : H :=
   (J.l c.P.cat "modules").zipIdx.map fun (m, i) =>
-    c.fold s!"m{i}" [el .span [code (J.s m "name"), el .span [tn ("　宣言 " ++ J.s m "written")] "meta"]] (fun _ => wait do
+    c.fold s!"m{i}" [el .span [code (J.s m "name"), el .span [tn (moduleCounts m)] "meta"]] (fun _ => wait do
       let ds ← c.module i
       return [el .ul (ds.map fun d =>
         let t := titleOf d

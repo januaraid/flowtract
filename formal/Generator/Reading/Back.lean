@@ -65,14 +65,20 @@ structure InstanceCacheEntry where
 
 /-- Computed instances, by the set of modules. An entry is used only for an environment with
 the same header object and the same instances before (`sameObject`), so that two projects, or
-two environments of one project, are never mixed; the entry keeps both objects alive. -/
+two environments of one project, are never mixed; the entry keeps both objects alive. It is emptied when it is full
+(`instanceCacheSize`): what it would have held is computed again. -/
 initialize instanceCache : IO.Ref (Std.HashMap (Array Nat) InstanceCacheEntry) ← IO.mkRef {}
+
+/-- How many sets of modules the instances are kept for: an entry can take about a megabyte, and a large project has
+thousands of sets. -/
+def instanceCacheSize : Nat := 128
 
 /-- `env` with the instances of the distribution (`env` has them already) and of `mods`. The
 result depends on `env` — its imported modules, its instances, the rest of it, so on the
 project being read — and on `mods`; the cache gives the same result as computing it. -/
 def instances (env : Environment) (mods : Std.HashSet Nat) : IO Environment := do
-  let key := mods.toArray.qsort (· < ·)
+  -- a module without an instance changes nothing
+  let key := (mods.toArray.filter fun i => !(instanceExtension.ext.getModuleEntries env (i : Nat)).isEmpty).qsort (· < ·)
   let base := instanceExtension.getState env
   if let some c := (← instanceCache.get)[key]? then
     if sameObject c.header env.header && sameObject c.base base then
@@ -80,11 +86,10 @@ def instances (env : Environment) (mods : Std.HashSet Nat) : IO Environment := d
   let mut out := env
   for i in key do
     let es := instanceExtension.ext.getModuleEntries env (i : Nat)
-    if es.isEmpty then continue
     out := instanceExtension.modifyState out fun st => es.foldl (init := st) fun st e => match e with
       | .global a => addInstanceEntry st a
       | .scoped .. => st
-  instanceCache.modify (·.insert key { header := env.header, base, out := instanceExtension.getState out })
+  instanceCache.modify fun m => (if m.size < instanceCacheSize then m else {}).insert key { header := env.header, base, out := instanceExtension.getState out }
   return out
 
 /-- Every class of the loaded modules is known as a class. -/

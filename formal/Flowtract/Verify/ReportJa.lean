@@ -518,10 +518,10 @@ def historyTemplate : Template where
   en := ["On ", ((GoogleSql.Tree.historyNote "").drop 3).toString]
   ja := ["表 ", " では enable_change_history が TRUE なので、BigQuery は、最近ストリーミングで書き込まれた行に対する UPDATE、DELETE、MERGE を断る。実行の文がこの表をそのように変える直前に、ストリーミングで書き込まれた行が無いことを、外部で確認する。"]
 
-/-- 意味: 列を変える ALTER TABLE についての前提（`GoogleSql.Tree.alterNote`）。入るのは、対象と、文が言うこと。`cast` は、列の型を変えること。 -/
-def alterTemplate (cast : Bool) : Template where
-  en := ["On ", ": ", ((GoogleSql.Tree.alterNote "" "" cast).drop 5).toString]
-  ja := ["", " への文 ", " は、列を変える。この文が成功すること（権限があり、消す列、名前を変える列、型を変える列が、分割、クラスタ化、キーの列でなく、ポリシーで守られてもいないこと）を、外部で確認する。" ++
+/-- 意味: 列を変える ALTER TABLE についての前提（`GoogleSql.Tree.alterNote`）。入るのは、対象と、文が言うこと。`cast` は、列の型を変えること。`known` は、分割とクラスタ化が分かっていること。 -/
+def alterTemplate (cast known : Bool) : Template where
+  en := ["On ", ": ", ((GoogleSql.Tree.alterNote "" "" cast known).drop 5).toString]
+  ja := ["", " への文 ", " は、列を変える。この文が成功すること（権限があり、消す列、名前を変える列、型を変える列が、" ++ (if known then "キー" else "分割、クラスタ化、キー") ++ "の列でなく、ポリシーで守られてもいないこと）を、外部で確認する。" ++
     if cast then "型を変えた列の値は、CAST が渡す値である。" else ""]
 
 /-- 意味: 文が言うことの何かを省いた前提（`GoogleSql.Tree.shortly`）の形。`t` は省かない前提の形で、その 2 つ目の穴が、文が言うこと。加わる穴に入るのは、文の場所（`placeTemplates`）。 -/
@@ -539,7 +539,7 @@ def Template.shortenedOnly (t : Template) : Template where
 def passedTemplates : List Template :=
   let ts := [passedOverTemplate GoogleSql.Tree.grantEffect "使える人", passedOverTemplate GoogleSql.Tree.optionEffect "付けた説明と、別に残す記録",
     passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値",
-    passedOverTemplate GoogleSql.Tree.clearEffect "分割の期限（無くす）", absentTemplate, fadeTemplate, alterTemplate true, alterTemplate false]
+    passedOverTemplate GoogleSql.Tree.clearEffect "分割の期限（無くす）", absentTemplate, fadeTemplate, alterTemplate true true, alterTemplate true false, alterTemplate false true, alterTemplate false false]
   ts.map (·.shortened) ++ ts.map (·.shortenedOnly) ++ ts
 
 /-- 意味: 文の場所（`GoogleSql.Tree.linePlace` と `Adapter.placeName`）の形のすべて。入るのは、行、文字の位置、同じ役割の文字列の中の番号。 -/
