@@ -894,6 +894,16 @@ theorem assembled_external {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.
     (ht : t ∈ externalTexts) (hn : t ∈ e.notes) : (e.raw.name, t) ∈ (assembled sha i f p cs).statementPremises :=
   List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨t, List.mem_filter.2 ⟨hn, by simpa using externalTexts_apart t ht⟩, rfl⟩⟩
 
+/-- 題名: 読み終えたノードについて挙げた、読み飛ばした文についての前提は、渡される変換の前提に、ノードの名前とともに必ず載る -/
+theorem assembled_passed {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
+    (ht : GoogleSql.Tree.isPassed t = true) (hn : t ∈ e.notes) : (e.raw.name, t) ∈ (assembled sha i f p cs).statementPremises := by
+  have apart : ∀ t ∈ GoogleSql.Tree.environmentPremises, GoogleSql.Tree.isPassed t = false := by decide +kernel
+  refine List.mem_flatMap.2 ⟨e, he, List.mem_map.2 ⟨t, List.mem_filter.2 ⟨hn, ?_⟩, rfl⟩⟩
+  simp only [Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem]
+  intro hm
+  rw [apart t hm] at ht
+  cases ht
+
 theorem assembled_nodes {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (h : cs.map (·.name) = p.done.map (·.raw.name)) :
     (assembled sha i f p cs).nodes.map (fun n => (n.name, n.columns, n.stage)) = cs.map (fun x => (x.name, x.cols, x.stage)) ∧
       (assembled sha i f p cs).trees = p.done.map fun d => (d.raw.name, d.source) := by

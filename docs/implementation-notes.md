@@ -178,7 +178,7 @@ Proved, about the definitions that run:
 * `Translate.step_reads_declared` — a node reads only tables the artifact declares as its dependencies, and every declared dependency is an input, an earlier node, a table an operation of the closure leaves, or external processing with a contract. `Translate.step_made_declared` — a declared table that an operation leaves has the columns the operation makes; it is no input, and nothing is assumed of what it holds before the run.
 * `Proto.decode_faithful` — two byte strings decoded to the same message are equivalent on the wire.
 
-Not proved: that the descriptor set belongs to the module, and that the defaults the reader assumes are those of the descriptors; that replacing variables and calls of temporary functions keeps the meaning of a statement, and that writing out procedures, computed texts and ROLLBACK does ("DML statements"); that the Lean rendering of an answer elaborates to the model (the verifier does not use it).
+Not proved: that the descriptor set belongs to the module, and that the defaults the reader assumes are those of the descriptors; that replacing calls of temporary functions keeps the meaning of a statement (of variables it is proved that nothing the script permits is lost, `Jobs.reads` and `Jobs.nodes`; that nothing is added is not), and that writing out procedures, computed texts and ROLLBACK does ("DML statements"); that the Lean rendering of an answer elaborates to the model (the verifier does not use it).
 
 Tested only: the transport between Rust and Lean, and the real bytes of the pinned module (scripts/check_translate.py, scripts/check_translate_corpus.py).
 

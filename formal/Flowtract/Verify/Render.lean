@@ -407,10 +407,10 @@ def headline (target : String) (o : Cli.Outcome) : String :=
 (`Counterexample.inSqlText`) and in the trust boundary. -/
 
 /-- A result of the evaluation as written (`counterexample_run`). -/
-def inSqlSuccess : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them."
+def inSqlSuccess : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them. Where a node sends a script, these are the statements made from it; that they permit nothing more than the script as it is written is not proved."
 
 /-- A run-time error of the evaluation as written (`counterexample_run_failed`). -/
-def inSqlFailure : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit a run-time error on such complete tables, not only the formal model made from them. That it is of the kind and at the place shown is confirmed for the formal model only: there the evaluation in the order of the analyzed query has no result, and the error shown is a reason of it. The order is that of the analyzed query, which is not always the order of the text: the select list of a SELECT with HAVING, QUALIFY or LIMIT is computed before that condition, so also for a group or row the condition drops (with HAVING, except the window functions of the list and what is computed from their values, which come after it; aggregates in the arguments of such a function still come before it). An expression in the select list of an outer query is computed after the conditions of the subquery it reads and after the WHERE of that outer query."
+def inSqlFailure : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit a run-time error on such complete tables, not only the formal model made from them. That it is of the kind and at the place shown is confirmed for the formal model only: there the evaluation in the order of the analyzed query has no result, and the error shown is a reason of it. The order is that of the analyzed query, which is not always the order of the text: the select list of a SELECT with HAVING, QUALIFY or LIMIT is computed before that condition, so also for a group or row the condition drops (with HAVING, except the window functions of the list and what is computed from their values, which come after it; aggregates in the arguments of such a function still come before it). An expression in the select list of an outer query is computed after the conditions of the subquery it reads and after the WHERE of that outer query. Where a node sends a script, these are the statements made from it; that they permit nothing more than the script as it is written is not proved."
 
 /-- A run that may rest on an earlier evaluation. -/
 def inSqlEarly : String := "The run is one of the formal model. That the resolved statements of the SQL permit it is proved only for a run in the written order, not for one that may rest on an earlier evaluation: the formal model drops no run that they permit, and may permit more."
@@ -1195,6 +1195,7 @@ inductive PrintedPremise where
   | reading (text : String)
   | statementSuccess (node text : String)
   | inputsUnchanged (tables : List String)
+  | rowsVisible (tables : List String)
 
 /-- 意味: Flowtract が生成した、実行環境についての前提。容量についてのものと、現在の日付や時刻を使う文があれば、実行の時点についてのもの。 -/
 def generatedPremises (T : Translate.Delivered) : List PrintedPremise :=
@@ -1208,6 +1209,10 @@ it builds a table. A closure of views is evaluated by one statement.
 def inputsUnchangedOf (i : Input) : List PrintedPremise :=
   if buildsTables i.translation && !i.translation.inputs.isEmpty then [.inputsUnchanged (i.translation.inputs.map (·.table))] else []
 
+/-- 意味: 行を次の実行に持ち越すテーブルの行と値が、実行するアカウントから隠されていないという前提。そのようなテーブルが閉包にあるときだけある。 -/
+def rowsVisibleOf (d : Translate.Delivered) : List PrintedPremise :=
+  if d.states.isEmpty then [] else [.rowsVisible (d.states.map (·.table))]
+
 /-- The outside premises of a run: those of the report, the concrete schema of every
 declared input table (which column of which table is expected to be what), that these tables hold still during the run, the contracts of the external
 processing the closure calls, the premises on the execution environment, and the premises of the reading. The text report and the JSON report print this list.
@@ -1215,7 +1220,7 @@ processing the closure calls, the premises on the execution environment, and the
 意味: 実行の外部の前提の一覧。報告の前提、宣言された外部入力テーブルごとの具体的なスキーマ（どのテーブルの
 どの列が何であると期待しているか）、読み取りの前提。実際の環境は参照していない。 -/
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
-  (r.outsidePremises ++ i.model.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ inputsUnchangedOf i ++
+  (r.outsidePremises ++ i.model.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
     [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
     generatedPremises i.translation ++ i.translation.readingPremises.map PrintedPremise.reading ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
@@ -1233,6 +1238,7 @@ def PrintedPremise.toJson : PrintedPremise → Json
   | .reading p => .obj [("kind", .str "statement"), ("text", .str p)]
   | .statementSuccess node p => .obj [("kind", .str "statementSuccess"), ("table", .str node), ("text", .str p)]
   | .inputsUnchanged ts => .obj [("kind", .str "inputsUnchanged"), ("tables", strs ts), ("text", .str Translate.inputsUnchangedText)]
+  | .rowsVisible ts => .obj [("kind", .str "rowsVisible"), ("tables", strs ts), ("text", .str Translate.rowsVisibleText)]
 
 def identityJson (i : Input) (g : Origin) : Json :=
   let t := i.translation
@@ -2006,6 +2012,7 @@ def PrintedPremise.text : PrintedPremise → String
   | .reading p => inWords p
   | .statementSuccess node p => node ++ ": " ++ p
   | .inputsUnchanged ts => ", ".intercalate ts ++ ": " ++ Translate.inputsUnchangedText
+  | .rowsVisible ts => ", ".intercalate ts ++ ": " ++ Translate.rowsVisibleText
 
 /-- 意味: 報告の項目 1 件を、文の報告の行にしたもの。対応範囲内で、宣言された未対応の機能も無いノードは、
 行を持たない。 -/
