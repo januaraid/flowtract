@@ -19,8 +19,8 @@ def Datum.elements : Datum → List Value
 
 /-- The offsets of `ARRAY_SLICE` as the SQL that defines it in the source of GoogleSQL has them
 (`common/builtin_function_array.cc`). Where both offsets lie before the beginning, as in `ARRAY_SLICE(['a', 'b'], -9, -8)`,
-that SQL gives an empty array, while the table of the documentation moves both to the first element. Until this is settled
-no name of the analyzer means this function (`Tree.arrOps`).
+that SQL gives an empty array, while the table of the documentation moves both to the first element. BigQuery answered as
+the source has it (a few calls, December 2026); that it always does is trusted.
 
 意味: 配列の一部。位置は 0 から数え、負の位置は末尾から数える（-1 が最後の要素）。`s` から `e` までを、両端を含めて取る。配列の外に出た部分は取らない。 -/
 def sliceOf (xs : List Value) (s e : Int) : List Value :=

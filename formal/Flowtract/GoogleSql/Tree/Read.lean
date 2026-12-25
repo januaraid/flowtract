@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Syntax
+import Flowtract.GoogleSql.Tree.Grouping
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Named
 
@@ -689,7 +689,7 @@ def scanTag : Scan → String
   | .filter .. => "resolved_filter_scan_node"
   | .project .. => "resolved_project_scan_node"
   | .join .. => "resolved_join_scan_node"
-  | .aggregate .. => "resolved_aggregate_scan_base_node"
+  | .aggregate .. | .grouping .. => "resolved_aggregate_scan_base_node"
   | .analytic .. => "resolved_analytic_scan_node"
   | .setOp .. => "resolved_set_operation_scan_node"
   | .array .. => "resolved_array_scan_node"
@@ -698,6 +698,45 @@ def scanTag : Scan → String
   | .tvf .. => "resolved_tvfscan_node"
   | .orderBy .. => "resolved_order_by_scan_node"
   | .limit .. => "resolved_limit_offset_scan_node"
+
+/-- 意味: グループ化のキーの列を指す規則。 -/
+def keyRef : Rule Msg Col :=
+  columnRef.comp (Rule.build (fun (c, b) => if b then refuse (.inconsistent "ResolvedColumnRefProto" "a key of an outer query") else .ok c)
+    (fun c => (c, false)) (by
+      intro ⟨c, b⟩ r h
+      dsimp only at h
+      split at h
+      · cases h
+      · rename_i hb; cases h; simp at hb; rw [hb]))
+
+/-- 意味: `ROLLUP` と `CUBE` の、まとめて扱う列の組の規則。 -/
+def multiColumn : Rule Msg (List Col) :=
+  message "ResolvedGroupingSetMultiColumnProto" (fMsgs _ "column_list" keyRef)
+
+/-- The node kind of an item of GROUP BY. -/
+def groupingTag : GroupingSet → String
+  | .set _ => "resolved_grouping_set_node"
+  | .rollup _ => "resolved_rollup_node"
+  | .cube _ => "resolved_cube_node"
+  | .list _ => "resolved_grouping_set_list_node"
+  | .product _ => "resolved_grouping_set_product_node"
+
+/-- 意味: `GROUPING SETS`・`ROLLUP`・`CUBE` の 1 項目の規則。数は、入れ子の深さの残り。解析器の答えの入れ子は 3 段まで。 -/
+def groupingRule : Nat → Rule Msg GroupingSet
+  | 0 => tooDeep
+  | n + 1 =>
+    choice "AnyResolvedGroupingSetBaseProto"
+      [arm "resolved_grouping_set_node" (message "ResolvedGroupingSetProto" (fMsgs _ "group_by_column_list" keyRef))
+          .set (fun | .set x => some x | _ => none) (fun _ => rfl),
+        arm "resolved_rollup_node" (message "ResolvedRollupProto" (fMsgs _ "rollup_column_list" multiColumn))
+          .rollup (fun | .rollup x => some x | _ => none) (fun _ => rfl),
+        arm "resolved_cube_node" (message "ResolvedCubeProto" (fMsgs _ "cube_column_list" multiColumn))
+          .cube (fun | .cube x => some x | _ => none) (fun _ => rfl),
+        arm "resolved_grouping_set_list_node" (message "ResolvedGroupingSetListProto" (fMsgs _ "elem_list" (groupingRule n)))
+          .list (fun | .list x => some x | _ => none) (fun _ => rfl),
+        arm "resolved_grouping_set_product_node" (message "ResolvedGroupingSetProductProto" (fMsgs _ "input_list" (groupingRule n)))
+          .product (fun | .product x => some x | _ => none) (fun _ => rfl)]
+      groupingTag (fun _ => [])
 
 /-- 意味: 走査の種類の表。 -/
 def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Scan) :=
@@ -741,12 +780,22 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
     arm "resolved_aggregate_scan_base_node"
       (oneArm "AnyResolvedAggregateScanBaseProto" "resolved_aggregate_scan_node"
         (message "ResolvedAggregateScanProto" (fMsg _ "parent"
-          (message "ResolvedAggregateScanBaseProto"
+          ((message "ResolvedAggregateScanBaseProto"
             (fMsg _ "parent" headRule ** fMsg _ "input_scan" s **
               fMsgs _ "group_by_list" (computed Expr.type e) **
-              fMsgs _ "aggregate_list" (computedCall Agg.type (aggRule env e)))))))
-      (fun (h, i, k, a) => .aggregate h i k a)
-      (fun | .aggregate h i k a => some (h, i, k, a) | _ => none) (fun _ => rfl),
+              fMsgs _ "aggregate_list" (computedCall Agg.type (aggRule env e)) **
+              fMsgs _ "grouping_set_list" (groupingRule 4) **
+              fMsgs _ "grouping_call_list" (message "ResolvedGroupingCallProto"
+                (fMsg _ "group_by_column" keyRef ** fMsg _ "output_column" colRule)))).comp
+            (Rule.check fun (_, _, k, _, g, c) => groupingReasons k g c)))))
+      (fun (h, i, k, a, g, c) => if g.isEmpty && c.isEmpty then .aggregate h i k a else .grouping h i k a g c (groupingBody h i k a g c))
+      (fun | .aggregate h i k a => some (h, i, k, a, [], []) | .grouping h i k a g c _ => some (h, i, k, a, g, c) | _ => none)
+      (by
+        intro ⟨h, i, k, a, g, c⟩
+        by_cases he : (g.isEmpty && c.isEmpty) = true
+        · simp only [he, ↓reduceIte]
+          simp only [Bool.and_eq_true, List.isEmpty_iff] at he; rw [he.1, he.2]
+        · simp only [he, Bool.false_eq_true, ↓reduceIte]),
     arm "resolved_analytic_scan_node"
       (message "ResolvedAnalyticScanProto"
         (fMsg _ "parent" headRule ** fMsg _ "input_scan" s **

@@ -1227,9 +1227,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     incremental := if kind = .incremental then some (incrementalOf inc fr e) else none
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf fr e else {}
-    notNull := if kind = .table ∨ kind = .incremental then
-        ((columnEntries e).filter fun kv => enforced e && hasConstraint "not_null" kv.2).map (·.1)
-      else []
+    contract := if kind = .table ∨ kind = .incremental then contractOf e else []
     declaredUnsupported :=
       if supportedNodeKind kind then
         classify nodeFields "" e ++ classify (configTable ctx.custom e) "config." (configOf e) ++

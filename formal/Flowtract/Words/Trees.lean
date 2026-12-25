@@ -89,6 +89,10 @@ reading_phrase treeScanJoin (h : Tree.Head) (k : String) (a b : Tree.Scan) (on :
     "{h}を渡す、{a}と{b}の結合（種類{k}、条件{on}、USING か：{u}）" := Tree.Scan.join h k a b on u
 reading_phrase treeScanAggregate (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg)) :
     "{h}を渡す、{s}の行のキー{ks}ごとの集計{as}" := Tree.Scan.aggregate h s ks as
+reading_phrase treeScanGrouping (h : Tree.Head) (s : Tree.Scan) (ks : List (Tree.Col × Tree.Expr)) (as : List (Tree.Col × Tree.Agg))
+    (gs : List Tree.GroupingSet) (cs : List (Tree.Col × Tree.Col)) (b : Tree.Scan) :
+    "{h}を渡す、{s}の行のキー{ks}のグループ化の集合{gs}ごとの集計{as}（GROUPING の列：{cs}、同じ表を集合ごとの集計の和で書いた走査：{b}）" := Tree.Scan.grouping h s ks as gs cs b
+reading_noun treeGroupingSetWord : "グループ化の集合の指定" note "GROUPING SETS・ROLLUP・CUBE の 1 項目。" := Tree.GroupingSet
 reading_noun treeHeadWord : "走査が渡す列" note "列の一覧と、行の順序に意味があるかどうか、テーブルの書き方に由来するかどうか。" := Tree.Head
 reading_phrase treeHeadAll (h : Tree.Head) : "{h}の列の全体" := h.all
 reading_phrase treeHeadCols (h : Tree.Head) : "{h}の意味の定まった列" := h.cols

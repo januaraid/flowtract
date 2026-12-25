@@ -524,6 +524,9 @@ def Runs.toJson (r : Runs) : Json :=
   .obj [("create", jobsJson r.create), ("refresh", jobsJson r.refresh), ("incremental", jobsJson r.incremental)]
 
 /-- 意味: 分割の宣言を、JSON の値にしたもの。 -/
+def ContractColumn.toJson (c : ContractColumn) : Json :=
+  .obj [("name", .str c.name), ("type", .str c.dataType), ("notNull", .bool c.notNull)]
+
 def PartitionSpec.toJson (p : PartitionSpec) : Json :=
   .obj [("field", .str p.field), ("dataType", .str p.dataType), ("granularity", .str p.granularity),
     ("range", match p.range with
@@ -558,19 +561,18 @@ def UpdateStatement.toJson : UpdateStatement → Json
       ("updateColumns", .arr (d.updateColumns.map .str)),
       ("excludeColumns", .arr (d.excludeColumns.map .str)), ("columnsCompared", .bool d.compared),
       ("header", optStr d.header),
-      ("contract", .arr (d.contract.map fun c =>
-        .obj [("name", .str c.name), ("type", .str c.dataType), ("notNull", .bool c.notNull)])),
+      ("contract", .arr (d.contract.map (·.toJson))),
       ("clusterBy", .arr (d.clusterBy.map .str)) ]
 
 /-- The canonical text of a node's definition: what its digest is computed from. It names
 every part of the definition: kind, creation query, the declaration of the update (query,
 strategy and key as written, mapped update, full-refresh declaration, the full-refresh
 query where the node has one of its own, the declaration of the statement), the declared
-features without formal meaning, the jobs of every run and the columns declared NOT NULL.
+features without formal meaning, the jobs of every run and the columns written into the creating statement.
 
 意味: ノードのコンパイル済みの定義の、正準な文字列。識別値は、この文字列の SHA-256 とする。定義の
-すべての部分（種別、作成のクエリ、更新の宣言、意味を定めていない宣言された機能、送るジョブ、NULL を
-許さない列）を、決まった順に書く。対応している種別と同じ名前の「その他」の種別を区別するため、「その他」には接頭辞を
+すべての部分（種別、作成のクエリ、更新の宣言、意味を定めていない宣言された機能、送るジョブ、テーブルを作る文に
+書かれる列）を、決まった順に書く。対応している種別と同じ名前の「その他」の種別を区別するため、「その他」には接頭辞を
 付ける。 -/
 def Definition.canonical (d : Definition) : String :=
   (Json.obj
@@ -587,7 +589,7 @@ def Definition.canonical (d : Definition) : String :=
             ("refresh", optStr inc.refresh), ("statement", inc.statement.toJson) ]),
       ("declaredUnsupported", .arr (d.declaredUnsupported.map fun f =>
         .arr [.str f.1, .str f.2])),
-      ("runs", d.runs.toJson), ("notNull", .arr (d.notNull.map .str)) ]).render
+      ("runs", d.runs.toJson), ("contract", .arr (d.contract.map (·.toJson))) ]).render
 
 /-! ## What the operation guarantees -/
 

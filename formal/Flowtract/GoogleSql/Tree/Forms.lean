@@ -50,6 +50,13 @@ def setOp (kind : String) : Scan :=
 def agg (n : String) (a : Col) (r : Ty) (distinct : Bool := false) (nulls : String := "") (order : List OrderItem := [])
     (limit : Option Expr := none) (having : Option String := none) : Scan :=
   .aggregate (hd [new 9 r]) t [] [(new 9 r, .mk (fn n) r (Agg.join [.col a false] (having.map fun k => (k, .col y false)) order) distinct nulls having order limit)]
+/-- `SELECT a, GROUPING(a), SUM(b) FROM t GROUP BY …` with the grouping sets `sets` of the keys `a` and `b`. -/
+def grouping (sets : List GroupingSet) : Scan :=
+  let h := hd [new 9, new 10, new 11, new 12]
+  let keys := [(new 9, .col x false), (new 10, .col y false)]
+  let sum : List (Col × Agg) := [(new 11, .mk (fn "sum") int [.col x false] false "" none [] none)]
+  let calls := [(new 9, new 12)]
+  .grouping h t keys sum sets calls (groupingBody h t keys sum sets calls)
 /-- `SELECT f(x) OVER (PARTITION BY y ORDER BY x frame) FROM t` -/
 def win (n : String) (r : Ty) (frame : Option (String × Bound × Bound)) (distinct : Bool := false) (nulls : String := "") : Scan :=
   .analytic (hd [new 9 r]) t [.mk (some [(y, false)]) (some [by_ x]) [(new 9 r, .mk (fn n) r [.col x false] distinct nulls frame)]]
@@ -109,6 +116,8 @@ def forms : List Form :=
    ⟨"ANY_VALUE(… HAVING MAX …)", agg "any_value" x int false "" [] none (some "MAX")⟩,
    ⟨"an aggregate of FLOAT64 with DISTINCT", .aggregate (hd [new 9 (.simple "DOUBLE")]) t [] [(new 9 (.simple "DOUBLE"),
      .mk (fn "sum") (.simple "DOUBLE") [.cast (.simple "DOUBLE") (.col x false) false] true "" none [] none)]⟩,
+   ⟨"GROUP BY GROUPING SETS (…), with GROUPING(…)", grouping [.set [new 9], .set [new 9, new 10]]⟩,
+   ⟨"GROUP BY ROLLUP(…)", grouping [.rollup [[new 9], [new 10]]]⟩, ⟨"GROUP BY CUBE(…)", grouping [.cube [[new 9], [new 10]]]⟩,
    ⟨"LAG and LEAD", win "lag" int none⟩,
    ⟨"an aggregate over the whole partition: SUM(…) OVER (PARTITION BY …)", win "sum" int (some ("ROWS", bounds "UNBOUNDED_PRECEDING" "UNBOUNDED_FOLLOWING"))⟩,
    ⟨"SUM(…) OVER (… ORDER BY … ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)", win "sum" int (some ("ROWS", bounds "UNBOUNDED_PRECEDING" "CURRENT_ROW"))⟩,
