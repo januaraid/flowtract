@@ -3919,7 +3919,7 @@ def requirements : List Entry := [
                                                             situation := "前提がいくつも重なり、「かつ」と「または」が入り組んでいる"
                                                             wants := "分けて示された形に、落とされた部分や、別の命題と見分けの付かない所が無いと信頼する" } },
         statements := [``Flowtract.Catalog.toTm_ofTm, ``Flowtract.Catalog.ofTm_injective] },
-      { title := "Lean の文は書かれたとおりに表示され、表示する構造は、宣言の型と本体をちょうど表す",
+      { title := "Lean の文は書かれたとおりに表示され、表示する構造と完全形は、宣言の型と本体をちょうど表す",
         description := {
                                                                summary := "Lean に書かれた文は、手を加えずにそのまま示される。読みやすく分けて示す構造も、元の文の内容を欠かさず持っている。参照している定義をその場で開いたときに示す内容も、この表示である。"
                                                                scene := some {
@@ -3927,11 +3927,13 @@ def requirements : List Entry := [
                                                                  situation := "「有効な注文」が、どの条件で決まっているのかを確かめたい"
                                                                  wants := "要約ではなく、その定義に書かれた内容のすべてを見て判断する" } },
         statements := [``Flowtract.Catalog.declView_faithful] },
-      { title := "読みやすい表示のほかに、省略の無い完全形があり、完全形は項を決める", description := { summary := "同じ完全形で表示される 2 つの宣言は、同じ型と同じ本体を持つ。"
-                                                                       scene := some {
-                                                                         who := "命題を細部まで確かめる形式仕様の専門家"
-                                                                         situation := "読みやすい表示では、型などの一部が省かれている"
-                                                                         wants := "同じに見える 2 つの定義が、省かれた部分で違っていないかを調べる" } },
+      { title := "内容まで示す宣言には、読みやすい表示のほかに、省略の無い完全形があり、完全形は項を決める",
+        description := {
+          summary := "同じ完全形で表示される 2 つの宣言は、同じ型と同じ本体を持つ。"
+          scene := some {
+            who := "命題を細部まで確かめる形式仕様の専門家"
+            situation := "読みやすい表示では、型などの一部が省かれている"
+            wants := "同じに見える 2 つの定義が、省かれた部分で違っていないかを調べる" } },
         statements := [``Flowtract.Catalog.declView_complete] },
       { title := "索引に挙げた要件は、どれもページを持ち、抽出できた文のそれぞれに表示がある", description := { summary := "抽出できなかった文は、欠けているものとして一覧に挙がる（REQ-03）。"
                                                                            scene := some {
