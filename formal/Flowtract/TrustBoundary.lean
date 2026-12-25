@@ -571,6 +571,8 @@ formal model. What it rests on and does not establish:
   signatures, the folding of literals — is assumed; a finite number of comparisons was
   made, which is not a proof. The module is identified by the SHA-256 of its bytes
   (`GoogleSql.Analyzer.pinned`); a different module ends every run with a failure (5).
+  Three functions of BigQuery it does not know, MAX_BY, MIN_BY and CONTAINS_SUBSTR, are declared to it with the
+  types of their pages (`Translate.ownFunctions`).
 * **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
   version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it
   applied, `Translate.step` compares the report). That the runtime executes the module

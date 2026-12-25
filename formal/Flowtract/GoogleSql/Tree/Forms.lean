@@ -82,6 +82,11 @@ def sub (kind : String) (r : Ty) (i : Option Expr := none) (s : Scan := other) :
 def unnest (outer : Bool) (offset : Bool := false) (on : Option Expr := none) : Scan :=
   .array (hd [x, new 9]) (some t) [.col xs false] [new 9] (if offset then some (new 10) else none) on outer
 def record : Ty := .struct [("a", int)]
+def string : Ty := .simple "STRING"
+def bool : Ty := .simple "BOOL"
+def text : Expr := .lit string (.string "a") false 0
+/-- A function whose meaning depends on the types of its arguments. -/
+def typedFn (n : String) (ts : List Ty) (r : Ty) : Fn := ⟨"GoogleSQL:" ++ n, ⟨ts.map fun t => ⟨"ARG_KIND_EXPR_FIXED", some t, 1, none⟩, ⟨"ARG_KIND_EXPR_FIXED", some r, 1, none⟩, 0, none⟩, false⟩
 
 end Forms
 
@@ -133,6 +138,9 @@ def forms : List Form :=
    ⟨"ARRAY_AGG(… ORDER BY …)", agg "array_agg" x (.array int) false "" [by_ y]⟩,
    ⟨"ARRAY_AGG(… LIMIT …)", agg "array_agg" x (.array int) false "" [] (some (num 1))⟩,
    ⟨"ANY_VALUE(… HAVING MAX …)", agg "any_value" x int false "" [] none (some "MAX")⟩,
+   ⟨"MAX_BY and MIN_BY, which are ANY_VALUE(… HAVING MAX …) and ANY_VALUE(… HAVING MIN …)", agg "any_value" x int false "" [] none (some "MIN")⟩,
+   ⟨"CONTAINS_SUBSTR of a value, also of an ARRAY or a STRUCT, without json_scope", select [.call (typedFn "contains_substr" [.array int, string] bool) bool [.col xs false, text]]⟩,
+   ⟨"REGEXP_EXTRACT_GROUPS", select [.call (typedFn "regexp_extract_groups" [string, string] (.struct [("", string)])) (.struct [("", string)]) [text, text]]⟩,
    ⟨"an aggregate of FLOAT64 with DISTINCT", .aggregate (hd [new 9 (.simple "DOUBLE")]) t [] [(new 9 (.simple "DOUBLE"),
      .mk (fn "sum") (.simple "DOUBLE") [.cast (.simple "DOUBLE") (.col x false) false] true "" none [] none)]⟩,
    ⟨"GROUP BY or SELECT DISTINCT of FLOAT64", groupBy (.cast double (.col x false) false)⟩,
