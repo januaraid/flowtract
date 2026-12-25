@@ -4,6 +4,7 @@
   "base": "aa3318b6",
   "head": "092dbd49"
  },
+ "note": "部分の要否と計算量の質問（changesPart・partNeeded・costMatters・costStated）への答えは、2026-12-26 に質問を加えた後で足した。足す前と後で、判定は変わらない。",
  "matters": [
   {
    "id": "D18-01",
@@ -1166,7 +1167,7 @@
     },
     "costMatters": {
      "is": false,
-     "why": "決まった文を出すだけである"
+     "why": "出す内容は、対応範囲の表も含めて、利用者の入力によらない"
     }
    },
    "untouched": [

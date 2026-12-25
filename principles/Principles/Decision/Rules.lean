@@ -270,7 +270,7 @@ def rows : List Row := [
   { principle := "F-3", number := 5, start := "計算量の上限は、製品が実際に動", use := .judged
     why := "数え方が、かかる計算を隠していないかは、操作の作りを読んで分かる。" },
   { principle := "F-3", number := 6, start := "変更によって計算量の上限が成り", use := .judged
-    why := "上限が製品の動かす処理の全体に届いているかは、命題と処理の入口を読み比べて分かる。" },
+    why := "上限が選ばれた処理の入口から述べられているか、届かない範囲が書かれているかは、命題と処理を読み比べて分かる。" },
   { principle := "G-1", number := 1, start := "今ある判断原則から 1 通り", use := .byFacts,
     rules := [
       { key := "determined", effect := .delegate
