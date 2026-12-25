@@ -496,50 +496,6 @@ def request (i : Input) : Request :=
 
 /-! ## The checkers of a run -/
 
-/-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table`、`view`、`incremental`、`operation` 以外は
-「その他」（対応する種類として扱われない）。 -/
-def kindOf (kind : String) : Dependency.NodeKind :=
-  if kind = "table" then .table else if kind = "view" then .view else if kind = "incremental" then .incremental else
-    if kind = "operation" then .operation else .other kind
-
-/-- 題名: 対応している種別（テーブル、ビュー、増分更新、操作）は、報告に書く名前を経ても、同じ種別に戻る
-
-変数:
-* `k` — ノードの種別。例: 増分更新 -/
-theorem kindOf_kindName {k : Dependency.NodeKind} (h : Adapter.supportedNodeKind k = true) : kindOf (Adapter.kindName k) = k := by
-  cases k with
-  | table => simp [kindOf, Adapter.kindName]
-  | view => simp [kindOf, Adapter.kindName]
-  | incremental => simp [kindOf, Adapter.kindName]
-  | operation => simp [kindOf, Adapter.kindName]
-  | other n => simp [Adapter.supportedNodeKind] at h
-
-/-- 意味: 変換したノードの、依存グラフでの種別。実行の前の内容を持ち越すノードは、成果物での種別が操作でも、増分更新とする。検証が問うのは、実行の前の自分の
-テーブルを読んでよいかどうかと、後のノードがどちらの内容を読むかで、どちらも処理から決まるからである。 -/
-def graphKind (n : CoreNode) : Dependency.NodeKind := if n.source.isUpdate then .incremental else kindOf n.kind
-
-/-- The dependency graph of the closure, from the translation: every node with the declared dependencies that are
-tables or views, the tables its translated query reads as its references, and the declared input tables as sources. (`Translate.step`
-has already compared what each query reads with the dependency information of the
-artifact.) A node that keeps its content (`graphKind`) also has the references of its update: the tables the node reads and, if a statement of the update reads
-it, the node itself, which is its state before the run. A table an operation leaves beside its own stands for this operation wherever a
-node depends on it or reads it (`Delivered.maker`), also where the project declares the table. `sqlRefs` never has the node itself, so a creation that reads the own table is refused.
-
-意味: 変換の結果から作る、依存閉包の依存グラフ。各ノードは、成果物が宣言した依存先のうち、入力テーブルか閉包のノードで
-あるものを依存先に、変換したクエリが読むテーブルを参照に持つ。実行の前の内容を持ち越すノード（`graphKind`）は、更新の処理の参照も持ち、更新の処理が自分のテーブルの
-実行の前の内容を読むときだけ、その中に自分自身を含む。操作が自分の名前のほかに書くテーブルは、別に挙げ（`Graph.written`）、
-依存先と参照では、それを書く操作に置き換える（プロジェクトが宣言しているテーブルでも同じ）。宣言された外部入力テーブルがソース。（各クエリが読むテーブルと成果物の依存情報の照合は、
-変換が済ませている。） -/
-def graphOf (t : Delivered) : Dependency.Graph :=
-  { nodes := t.nodes.map fun n =>
-      { name := n.name, kind := graphKind n, aliases := [],
-        declaredDeps := (n.dependencies.map t.maker).filter fun d => d != n.name && ((t.inputs.map (·.table)).contains d || (t.nodes.map (·.name)).contains d)
-        sqlRefs := n.reads.map t.maker, sqlDigest := n.definitionDigest
-        incrementalRefs := if graphKind n = .incremental then
-          some (n.reads.map t.maker ++ (GoogleSql.Core.Stages.readsOnUpdate n.stage).filter (· = n.name)) else none }
-    sources := t.inputs.map (·.table)
-    written := t.nodes.flatMap fun n => (n.source.others n.name).map fun w => (w.1, n.name) }
-
 /-- The output columns of a translated node, as the translation derived them from its resolved
 statement.
 
@@ -610,7 +566,7 @@ def checkers (i : Input) (L : Project) : Checkers :=
     lib := withPremises L.toReqLib (i.model.premises i.ref L.contracts)
     contracts := i.translation.data.contracts
     catalog := fun _ => i.translation.data.tables
-    graph := fun d => if d = i.artifactId then some (graphOf i.translation) else none
+    graph := fun d => if d = i.artifactId then some i.translation.graph else none
     outputColumns := fun d t => if d = i.artifactId then outputColumnsOf i.translation t else none
     /- Every write is atomic: the standard update statements replace a table as a whole.
     That the framework sends them is the outside premise `standardUpdate` of the report. -/

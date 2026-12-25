@@ -101,6 +101,13 @@ structure Node where
   「対応範囲外」として退けるために持つ。
   例: （`partition_expiration_days`、`30`）、（`disabled`、`true`）。 -/
   declaredUnsupported : List (String × String) := []
+  /-- 意味: 成果物がこのノードの依存先として挙げるもののうち、操作が自分の名前のほかに残すテーブルと、それを残す操作の名前の組。`declaredDeps` には、
+  テーブルの代わりに操作が入る。
+  例: 操作 `ops.audit` が作る `mart.audit` を依存先に挙げるノードなら、（`mart.audit`、`ops.audit`）。 -/
+  leftDeps : List (String × String) := []
+  /-- 意味: `declaredDeps` のうち、成果物がこのノードの依存先として、その名前では挙げていない操作。操作が残す別のテーブルを挙げているために、入っている。
+  例: `mart.audit` だけを依存先に挙げ、それを作る操作 `ops.audit` を挙げないノードなら、`ops.audit`。 -/
+  standIns : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: ノードの SQL の中の参照すべて。作成のクエリの中の参照と、あれば増分クエリの中の参照。
@@ -118,9 +125,6 @@ structure Graph where
   /-- 意味: 宣言されたソース（パイプラインの外から与えられる入力テーブル）の名前の一覧。
   例: `raw.orders`。 -/
   sources : List String
-  /-- 意味: グラフのノード（操作）が自分の名前のほかに残すテーブルと、それを残す操作の名前の組。
-  例: 操作 `ops.audit` が作る `mart.audit` なら、（`mart.audit`、`ops.audit`）。 -/
-  written : List (String × String) := []
   deriving DecidableEq, Repr
 
 /-- 意味: グラフの中から、その名前を持つノードを探す。なければ「なし」。

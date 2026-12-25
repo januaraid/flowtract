@@ -4,7 +4,8 @@ import Flowtract.GoogleSql.Core.Keeps
 /-!
 # Flowtract.GoogleSql.Core.Merge.Forms — the usual updates of an incremental table
 
-* `upsert` — MERGE on a key with UPDATE and INSERT: the row of the source replaces the row with its key;
+* `upsert`, `upsert_key` — MERGE on a key with UPDATE and INSERT: the row of the source replaces the row with its key (`upsert_key` also where the
+  UPDATE leaves the key column out);
 * `append_step` — INSERT: the new rows are added;
 * `replace` — MERGE ON FALSE: the rows of a part of the table are removed, those of the source are added (`insert_overwrite`; without a DELETE
   it is how dbt appends);
@@ -86,7 +87,8 @@ theorem on_key {x : Shape} {env : Env} {vs : Row} {i j : Nat} (hx : x.onKey i j 
 /-- 題名: キーで対応づける、更新と追加の MERGE は、失敗せず、キーの同じ行をソースの行で置き換え、残りのソースの行を足す
 
 **MERGE on one key, UPDATE and INSERT.** `cells` says what the clauses write; for a concrete statement it is computed: `each` splits the rows into
-their columns, the rest is `rfl`.
+their columns, the rest is `rfl`. A row that is updated has the key of the row of the source; so an UPDATE that leaves the key column out writes the same row
+as one that sets it.
 
 述べていないこと: キーが複数の列からなる MERGE、ON に別の条件のある MERGE。これらには `Merge.steps` を使う。
 
@@ -97,7 +99,7 @@ their columns, the rest is `rfl`.
 * `hsrc` — ソースの問い合わせが失敗せず、その行について `S` が成り立つこと。`db'` は、`db` に、MERGE の途中の表 `O` を足したもの
 * `S` — ソースの行について示すこと
 * `next` — 残りのノードについて示すこと。`t` は MERGE の後のテーブルの行で、キーは重複しない -/
-theorem upsert {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
+theorem upsert_key {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
     {rest : Closure} {db : Database} {T O A N : String} {old : Table} {x : Shape} {SRC : Rel}
     (_hx : Shape.read ((views.plan q₂).push []) ((views.plan q₃).push []) = (x, SRC)) (i j : Nat) (sel : Row → Row) (S : Table → Prop)
     (hT : db T = some old) (wid : ∀ a ∈ old, a.length = x.n)
@@ -106,7 +108,7 @@ theorem upsert {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Vie
         (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) db' ch s (Row.full [])).rows))
     (ko : KeyedAt i old) (ks : ∀ src, S src → KeyedAt j src)
     (cells : ∀ b : Row, b.length = x.m → (x.rules (E.at A).env).source b = (2, sel b) ∧ (sel b)[i]? = b[j]? ∧
-      ∀ a : Row, a.length = x.n → (x.rules (E.at A).env).both a b = (1, sel b))
+      ∀ a : Row, a.length = x.n → a[i]? = b[j]? → (x.rules (E.at A).env).both a b = (1, sel b))
     (free : ∀ a : Row, a.length = x.n → ((x.rules (E.at A).env).target a).1 = 0)
     (next : ∀ src t t₁ t₂, S src → t.Perm ((old.filter fun a => !src.any fun b => decide (a[i]? = b[j]?)) ++ src.map sel) → KeyedAt i t →
       Closure.Steps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N t))
@@ -130,7 +132,7 @@ theorem upsert {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Vie
     (fun src t t₁ t₂ hS ht => ?_) (by simp [ok1, ok2]) hAO h₁ h₂ h₃
   obtain ⟨hl, hS⟩ := hS
   have rows := Rules.upsert_rows (M := x.rules (E.at A).env) (old := old) (src := src) (sel := sel)
-    (fun a ha b hb => (cells b (hl b hb)).2.2 a (wid a ha)) (fun a ha => free a (wid a ha)) (fun b hb => (cells b (hl b hb)).1) w0 w1 w2
+    (fun a ha b hb h => (cells b (hl b hb)).2.2 a (wid a ha) ((hon src hS a ha b hb).1 h)) (fun a ha => free a (wid a ha)) (fun b hb => (cells b (hl b hb)).1) w0 w1 w2
     (Rules.one_of_key (k := (·[i]?)) (k' := (·[j]?)) (ks src hS).2 fun a ha b hb h => (hon src hS a ha b hb).1 h)
     (Rules.once_of_key (k := (·[i]?)) (k' := (·[j]?)) ko.2 fun a ha b hb h => (hon src hS a ha b hb).1 h)
   have e : (old.filter fun a => !src.any ((x.rules (E.at A).env).on a)) = old.filter fun a => !src.any fun b => decide (a[i]? = b[j]?) := by
@@ -156,6 +158,35 @@ theorem upsert {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Vie
       have := (List.mem_filter.1 ha).2
       rw [Bool.not_eq_true', List.any_eq_false] at this
       exact this b hb (decide_eq_true h.symm)
+
+/-- 題名: キーの列も含めて、ソースの行をそのまま書く更新と追加の MERGE について、`upsert_key` と同じこと
+
+`upsert_key` with cells that do not ask for the key: the UPDATE writes every column from the source.
+
+変数:
+* `i`、`j` — キーの列の位置。`i` はテーブル、`j` はソースの列。例: 0 と 0
+* `sel` — ソースの行から、テーブルに書く行を作る関数
+* `S` — ソースの行について示すこと -/
+theorem upsert {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
+    {rest : Closure} {db : Database} {T O A N : String} {old : Table} {x : Shape} {SRC : Rel}
+    (_hx : Shape.read ((views.plan q₂).push []) ((views.plan q₃).push []) = (x, SRC)) (i j : Nat) (sel : Row → Row) (S : Table → Prop)
+    (hT : db T = some old) (wid : ∀ a ∈ old, a.length = x.n)
+    (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s, SRC.Risks (D.set O c₁) (E.at A) db' ch s (Row.full []) ∧
+      ((SRC.den (E.at A) db' ch s (Row.full [])).errs = [] →
+        (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) db' ch s (Row.full [])).rows))
+    (ko : KeyedAt i old) (ks : ∀ src, S src → KeyedAt j src)
+    (cells : ∀ b : Row, b.length = x.m → (x.rules (E.at A).env).source b = (2, sel b) ∧ (sel b)[i]? = b[j]? ∧
+      ∀ a : Row, a.length = x.n → (x.rules (E.at A).env).both a b = (1, sel b))
+    (free : ∀ a : Row, a.length = x.n → ((x.rules (E.at A).env).target a).1 = 0)
+    (next : ∀ src t t₁ t₂, S src → t.Perm ((old.filter fun a => !src.any fun b => decide (a[i]? = b[j]?)) ++ src.map sel) → KeyedAt i t →
+      Closure.Steps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N t))
+    (ok : (x.formed && x.calm && x.onKey i j && x.vars.isEmpty && x.ws.contains 1 && x.ws.contains 2) = true := by decide)
+    (hAO : O ≠ A := by decide)
+    (h₁ : (views.plan q₁).push [] = oldPlan T := by rfl)
+    (h₂ : (views.plan q₂).push [] = x.actsPlan O SRC := by rfl)
+    (h₃ : (views.plan q₃).push [] = x.afterPlan O A := by rfl) :
+    Closure.Steps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db :=
+  upsert_key _hx i j sel S hT wid hsrc ko ks (fun b hb => ⟨(cells b hb).1, (cells b hb).2.1, fun a ha _ => (cells b hb).2.2 a ha⟩) free next ok hAO h₁ h₂ h₃
 
 /-! ## MERGE ON FALSE -/
 

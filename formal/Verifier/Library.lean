@@ -111,7 +111,7 @@ def goalLemmas : List Name :=
 open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
 def stateLemmas : List Name :=
-  [``Program.goals_by_branch, ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.append_step, ``Merge.replace, ``Merge.steps, ``Merge.steps_of,
+  [``Program.goals_by_branch, ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.upsert_key, ``Merge.append_step, ``Merge.replace, ``Merge.steps, ``Merge.steps_of,
     ``Merge.Rules.upsert_rows,
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows]

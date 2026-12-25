@@ -21,16 +21,8 @@ operation makes), `Translate.declaredFault_none`, `Translate.waits_before`, `Tra
 | `Delivered.steady` | the inputs without those an operation writes | removed; `inputs` is this list now | `inputsUnchanged_listed` and the premise speak of `inputs` |
 | `operationPremise` (text, also in Japanese) | the declared table has its declared columns before the run | nothing is assumed of it for the time before the run; its columns were compared | follows the model |
 | `Verify.graphOf` | a declared table is a node of its own | a table that an operation leaves is represented by the operation (`Delivered.maker`) | the dependencies stay complete |
-| `Dependency.Graph.written` | the tables operations leave beside their own (names) | each with the operation that leaves it | a table alone does not say on which node a reader has to depend |
-| `dependencyName` -> `dependencyNames`, `readsDeclared` | what a node may read of a dependency: one name; a declared source an operation writes counted as "after the run" | the names it may read: of an operation also the last version of every table it leaves | with the table replaced by the operation in the graph, the check of `verify` refused what `translate` had delivered; found by a run of `verify` |
-| `verify_reads_declared` | `t = dependencyName gr d` | `t ∈ dependencyNames gr d` | follows it. Not weaker for tables, views and updates (one name, as before); of an operation it says that the reader depends on the very node that leaves the table, and no longer that the name of the table itself is among its declared dependencies (before, the declared source had to be). `step` refuses an undeclared read of a node that is one query; for scripts and updates the analyzer is given the declared tables only |
-
-Open: no theorem says that `verify` accepts the closure of every delivered translation (`identityOk` of the request). The part about the
-order of the closure (`checkClosure`) looks provable from `step_reads_declared`, `step_operations` and `step_closure_exact`; the part about
-the names the stages read (`readsDeclared`) has no theorem to start from yet. Until then a run of `verify` is the only evidence.
-
-Effect on users: an assumption about a table that an operation of the closure makes is no longer about a legitimate input and ends with 3; a
-declaration whose columns differ from what the operation makes ends with 3 (before: translated).
+| `dependencyName` -> `dependencyNames`, `readsDeclared` | what a node may read of a dependency: one name; a declared source an operation writes counted as "after the run" | the names it may read: of an operation also the version after the run of those of its tables that the reading node declares itself | with the table replaced by the operation in the graph, the check of `verify` refused what `translate` had delivered; found by a run of `verify` |
+| `verify_reads_declared` | `t = dependencyName gr d` | `t ∈ dependencyNames gr node d` | follows it; not weaker, see "The check of the closure in `verify`" |
 
 ## Point 3: an operation that keeps its own table (CREATE TABLE IF NOT EXISTS, then DML)
 
@@ -56,6 +48,44 @@ later statement that writes the table (an existing table would stay as it is, wh
 not the operation's own; DML on the own table without a creation in the script (its columns are unknown); an operation that does not declare
 its table (`hasOutput: true`).
 
+## The check of the closure in `verify`
+
+`verify` builds the dependency graph of the translation it holds and checks the closure on it again (`identityOk`). One right project was refused that
+way (repaired in 3eac991). Now it is proved in general that this does not happen.
+
+**One definition.** What a node may read is `stageDeclared` (formal/Flowtract/Verification.lean). `Translate.step` checks it of its own result on the
+graph `Delivered.graph` (the field `reads` of `Delivered.Checked`, `Delivered.readsAgree`); `verify` checks it again of the definitions it resolved
+(`readsDeclared`). The graph is built by one definition too, which stood in Verify/Run.lean and now stands in Translate/Delivered.lean.
+
+**Theorems.** `Verify.delivered_accepted`: if `step` delivered the translation and its identities resolve to the nodes of the model (`premisesOk`), then
+`identityOk` holds. Its parts: `Translate.step_graph` (`checkClosure` accepts the graph of a delivered translation), `Translate.step_apart` (names of nodes and
+inputs are all different), `Translate.step_needed` (every node is the target or a declared dependency; a dependency stands before),
+`Delivered.graph_find`, `graph_resolve`, `maker_left`, `maker_same`, `maker_input`, `maker_node`.
+
+**What `verify` still checks, and why.** Everything it checked before: `Delivered.Checked` (failure: 5), `premisesOk` and `identityOk` (failure: 3).
+One exit code moved: a held translation in which a node reads an undeclared table now fails `Checked` first and ends with 5, before with 3 through `identityOk`; it
+is no translation `translate` delivers, so the fault is not in the user's input. The theorem speaks of
+what `step` delivered; whether the value `verify` holds is that one is what these checks are for (an altered or mixed-up intermediate result).
+`Checked.reads` is computed, not proved of every input: a stage that reads an undeclared table can only come from an analyzer that answers with a
+table it was not given, and then `translate` itself ends with 5.
+
+**The strength of `verify_reads_declared`.** From 3eac991 to 8d2f5ae it did not notice this wrong input: an operation `op` leaves a second table `w`; a later
+node declares `op` only, and its processing reads `w` after the run. The graph had replaced `w` by `op` and did not say whether the node declares `w`. The mirror image went unnoticed too: the node declares `w` only and reads the own table of `op`. (`step`
+refused both for a node that is one query; for scripts and updates they rested on the analyzer, which is given the declared tables only.) Now each node
+of the graph carries the tables of operations that it declares itself (`Dependency.Node.leftDeps`) and the operations that stand there only for such a table
+(`standIns`); the first may be read, the own table of the second may not. No right project is refused by it: that is
+`delivered_accepted`.
+
+| Name | Before (8d2f5ae) | Now | Reason |
+|---|---|---|---|
+| `Dependency.Graph.written` | the tables operations leave, for the whole graph | removed; `Dependency.Node.leftDeps`, per node, only those the node declares, and `standIns` | the strength above |
+| `dependencyNames g d` | every table the operation `d` leaves | `dependencyNames g nd d`: those of them that `nd` declares, and `d` itself only if `nd` declares it by its name | the same |
+| `readsDeclared` | the comparison written out | the same comparison through `stageDeclared` | one definition for both sides |
+| `Verify.graphOf`, `graphKind`, `kindOf` | in Verify/Run.lean | `Delivered.graph` (with `graphNode`), `CoreNode.graphKind`, `kindOfName` | `step` uses them too |
+| `Delivered.Checked` | seven parts | also `reads` | stronger |
+| `Merge.Rules.upsert_rows`, `updateOnly_rows` | the clause writes the source's row for every pair of rows | only for the pairs that ON matches | weaker hypothesis, so stronger |
+| `Merge.upsert` | the lemma for MERGE on a key | the same statement, now from the new `Merge.upsert_key`, whose hypothesis is asked only for rows with the same key | found by the trial with MERGE: an UPDATE that leaves the key column out, as people write it, could not use the lemma |
+
 ## Runs of the product on altered artifacts
 
 A finite number of runs, on Linux only, with the analyzer module of the branch `wip/d19-analyzer`; no proof. The compile results were ALTERED from
@@ -67,9 +97,17 @@ testdata/shop/artifacts/real/dataform/compile.json (one operation replaced or ad
 | the same, the declaration has another order or another type | 3, both lists of columns | |
 | the same, DML on the table, CREATE TABLE IF NOT EXISTS, or a plain CREATE TABLE | 4 | |
 | CREATE TABLE IF NOT EXISTS on the own table, then INSERT | 0; both cases, the expected columns listed | 0, established, under an assumption about the rows before the run |
-| the same with MERGE; with a temporary table; dropped and made again with IF NOT EXISTS; read by a later node; with CREATE OR REPLACE afterwards | 0 | |
+| the same, no assumption stated, with a row of a negative amount before the run | 0 | 1, the counterexample confirmed, the case and the row before the run shown |
+| the same with MERGE | 0 | 0, established, under the assumptions that the keys of the source and of the table before the run are unique and not NULL |
+| the same with a temporary table and DELETE | 0 | 0, established |
+| the same, read by a later node | 0 | 0, established |
+| the same, dropped and made again with IF NOT EXISTS; with CREATE OR REPLACE afterwards | 0 | |
+| a table an operation leaves, read by a node that declares the operation only: a query; a script | 3; 4 (the analyzer does not find the table) | |
 | CREATE TABLE IF NOT EXISTS alone, also with AS SELECT | 4 | |
 | DML without a creation; another table written too; DROP at the end; no `hasOutput` | 4 | |
+
+Not altered: the committed examples `IncrementalTest` (`mart.orders_current`) and `AppendTest` (`staging.order_events_log`) with the committed compile result: `verify` ends
+with 0, established. The proofs and the counterexample of these runs were written by the implementing AI and are not committed.
 
 `assess` was run on four of them and gives the same judgement.
 
@@ -77,5 +115,9 @@ testdata/shop/artifacts/real/dataform/compile.json (one operation replaced or ad
 
 One review by another AI session, which did not write the change (read-only): no critical or major finding, eight minor ones. Answered: the premise about
 operations and the text of the expected columns no longer say something false of a kept table; the conditions and the trust statement name these operations;
-the loss in `verify_reads_declared` is recorded above; a script that drops its table and makes it again is no longer refused with a false reason; the runs are
+the loss in `verify_reads_declared` was recorded and is repaired now; a script that drops its table and makes it again is no longer refused with a false reason; the runs are
 recorded. The answers were not reviewed again. It is no proof and no approval.
+
+A second review by another AI session, of the check of the closure in `verify` (read-only): no critical finding, one major, six minor. Major: a node that declares only the
+second table of an operation could still read the operation's own table; repaired with `standIns`. Minor: a wrong and a moved exit code in this file, a premise left out in two
+texts, a list of checks, open places in this file, the guide without `Merge.upsert_key`; all corrected.

@@ -76,5 +76,5 @@ Plan:
 
 ## What only a machine with the analyzer module can do
 
-Runs of `translate`, `instruct`, `verify` and `assess`. After points 2 and 3: the operation cases again, a new case with
+Done on Linux (CHANGES.md, "Runs of the product"). Runs of `translate`, `instruct`, `verify` and `assess`. After points 2 and 3: the operation cases again, a new case with
 `CREATE TABLE IF NOT EXISTS` for `verify` and `assess`, and the incremental tables of the fixtures.

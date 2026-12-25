@@ -653,7 +653,7 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 
 | 更新の文 | 補題 | 後の内容 |
 |---|---|---|
-| キーで更新・追加する MERGE | `Merge.upsert` | キーがソースに無い、前からの行と、ソースのすべての行 |
+| キーで更新・追加する MERGE | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
 | INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | ほかの MERGE | `Merge.steps` と、`Merge.Rules` の `insertOnly_rows`・`updateOnly_rows` | 補題の結論のとおり |
@@ -664,7 +664,7 @@ ON FALSE の MERGE になるのは、パーティションを入れ替える `in
 これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
 増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、モデルの中で失敗しうるので、このままでは正常実行を証明できない。`SAFE.TIMESTAMP_SUB(…)` と書く（理由は translate-guide.md の「今の日付と時刻について」）。
 
-`Merge.upsert` が求めるのは、テーブルとソースのそれぞれでキーが NULL でなく、重複しないことである。ソースのキーが重複すると、MERGE は実行時エラーになりうるからである。
+`Merge.upsert` と `Merge.upsert_key` が求めるのは、テーブルとソースのそれぞれでキーが NULL でなく、重複しないことである。ソースのキーが重複すると、MERGE は実行時エラーになりうるからである。
 キーの列の型は、`=` が値の一致と同じ意味になるもの（`Value.plain`）に限る。FLOAT64 のキーには使えない。
 
 **3. ソースの行について示す。**

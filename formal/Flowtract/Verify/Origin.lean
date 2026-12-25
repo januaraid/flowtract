@@ -209,8 +209,13 @@ structure SameContent (t t' : Delivered) : Prop where
 theorem SameContent.model {t t' : Delivered} (h : SameContent t t') : modelOf t' = modelOf t := by
   simp only [modelOf, Delivered.stages, Delivered.states, h.target, h.nodes, h.inputs, h.contracts]
 
+private theorem SameContent.graph {t t' : Delivered} (h : SameContent t t') : t'.graph = t.graph := by
+  have hm : t'.maker = t.maker := by funext n; simp only [Delivered.maker, h.nodes]
+  have hn : t'.graphNode = t.graphNode := by funext n; simp only [Delivered.graphNode, hm, h.nodes, h.inputs]
+  simp only [Delivered.graph, hn, h.nodes, h.inputs]
+
 private theorem SameContent.checked {t t' : Delivered} (h : SameContent t t') : t'.Checked ↔ t.Checked := by
-  simp only [Delivered.checked_iff, Delivered.Ordered, Delivered.data, Delivered.decls, Delivered.contractsOf, Delivered.stages, Delivered.states, Delivered.trees, h.target, h.nodes, h.inputs, h.contracts]
+  simp only [Delivered.checked_iff, Delivered.readsAgree, h.graph, Delivered.Ordered, Delivered.data, Delivered.decls, Delivered.contractsOf, Delivered.stages, Delivered.states, Delivered.trees, h.target, h.nodes, h.inputs, h.contracts]
 
 /-- The input of the same verification with another translation, of sources with another
 revision identifier.
@@ -273,7 +278,7 @@ private theorem any_congr {α : Type} {l : List α} {p q : α → Bool} (h : ∀
     simp only [List.any_cons, h a List.mem_cons_self, ih fun b hb => h b (List.mem_cons_of_mem _ hb)]
 
 private theorem graph_read (j : Input) (L : Project) :
-    (checkers j L).graph (request j).impl.version.compiledArtifact = some (graphOf j.translation) := by
+    (checkers j L).graph (request j).impl.version.compiledArtifact = some j.translation.graph := by
   simp only [checkers]; exact ite_eq_left rfl
 
 private theorem config_read (j : Input) (L : Project) :
@@ -295,9 +300,7 @@ private theorem alike_from (i : Input) (L : Project) (t : Delivered) (rv : Diges
   have hsp : (i.from t rv).spec = i.spec := by unfold Input.spec; rw [hpr]; rfl
   have hcl : (i.from t rv).closure = i.closure := by
     simp only [Input.closure, Input.from, h.nodes]
-  have hgr : graphOf t = graphOf i.translation := by
-    have hm : t.maker = i.translation.maker := by funext n; simp only [Delivered.maker, h.nodes]
-    simp only [graphOf, hm, h.nodes, h.inputs]
+  have hgr : t.graph = i.translation.graph := h.graph
   have hcc : (request (i.from t rv)).impl.version.closure = (request i).impl.version.closure := hcl
   have hlib : (checkers (i.from t rv) L).lib = (checkers i L).lib := by
     simp only [checkers, hmo, hre]

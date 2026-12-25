@@ -188,7 +188,7 @@ reading_phrase deliveredDecls (d : Translate.Delivered) (all : List Core.Contrac
 reading_phrase deliveredPremises (d : Translate.Delivered) : "{d}について Flowtract が加える、実行環境の容量の前提の一覧"
   note "容量の種類と、そのもとになったノードの名前の組。" := d.premises
 reading_phrase deliveredChecked (d : Translate.Delivered) : "{d}は、変換が自分の結果について行う検査に通る"
-  note "形式モデルに型が付き、対象が閉包のノードであり、対象がビューなら閉包にテーブルのノードが無く、契約の相手が互いに異なり、操作が残すテーブルを、それを依存先に宣言するノードが操作の後に読み、どの文もほかのノードの途中の内容を読まない。" := d.Checked
+  note "形式モデルに型が付き、対象が閉包のノードであり、対象がビューなら閉包にテーブルのノードが無く、契約の相手が互いに異なり、操作が残すテーブルを、それを依存先に宣言するノードが操作の後に読み、どの文もほかのノードの途中の内容を読まず、どのノードも宣言された依存先だけを読む。" := d.Checked
 reading_phrase deliveredContractsOk (d : Translate.Delivered) (all : List Core.Contract) :
     "{d}で使う契約のデータは、プロジェクトの契約の定数{all}にあるものと同じである" := d.ContractsOk all
 reading_phrase deliveredTreeDecls (d : Translate.Delivered) (cs : List Translate.ContractDecl) :

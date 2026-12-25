@@ -504,6 +504,24 @@ structure Delivered where
   statementPremises : List (String × String)
   notAnalysed : List (String × String × String)
 
+/-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table`、`view`、`incremental`、`operation` 以外は
+「その他」（対応する種類として扱われない）。 -/
+def kindOfName (kind : String) : Dependency.NodeKind :=
+  if kind = "table" then .table else if kind = "view" then .view else if kind = "incremental" then .incremental else
+    if kind = "operation" then .operation else .other kind
+
+/-- 題名: 対応している種別（テーブル、ビュー、増分更新、操作）は、報告に書く名前を経ても、同じ種別に戻る
+
+変数:
+* `k` — ノードの種別。例: 増分更新 -/
+theorem kindOfName_kindName {k : Dependency.NodeKind} (h : Adapter.supportedNodeKind k = true) : kindOfName (Adapter.kindName k) = k := by
+  cases k with
+  | table => simp [kindOfName, Adapter.kindName]
+  | view => simp [kindOfName, Adapter.kindName]
+  | incremental => simp [kindOfName, Adapter.kindName]
+  | operation => simp [kindOfName, Adapter.kindName]
+  | other n => simp [Adapter.supportedNodeKind] at h
+
 namespace Delivered
 
 /-- 意味: 宣言されていて、SQL が読みも呼びもしない依存先。ノードの名前と依存先の名前の組。閉包のノードの順。 -/
@@ -529,6 +547,39 @@ def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract 
 /-- 意味: 名前 `t` のテーブルを作るノード。閉包の操作が、自分の名前のほかに `t` を残すなら、その操作。ほかの名前は、そのまま。 -/
 def maker (d : Delivered) (t : String) : String :=
   ((d.nodes.find? fun n => ((n.source.others n.name).map (·.1)).contains t).map (·.name)).getD t
+
+/-- 意味: 変換したノードの、依存グラフでの種別。実行の前の内容を持ち越すノードは、成果物での種別が操作でも、増分更新とする。検証が問うのは、実行の前の自分の
+テーブルを読んでよいかどうかと、後のノードがどちらの内容を読むかで、どちらも処理から決まるからである。 -/
+def _root_.Flowtract.Translate.CoreNode.graphKind (n : CoreNode) : Dependency.NodeKind := if n.source.isUpdate then .incremental else kindOfName n.kind
+
+/-- A node of the dependency graph: its declared dependencies that are tables or views, the tables its translated query reads as its
+references (`Translate.step` has already compared what each query reads with the dependency information of the
+artifact). A node that keeps its content (`CoreNode.graphKind`) also has the references of its update: the tables the node reads and, if a statement of the update reads
+it, the node itself, which is its state before the run. A table an operation leaves beside its own stands for this operation wherever a
+node depends on it or reads it (`maker`), also where the project declares the table; `leftDeps` keeps which of these tables the node itself
+declares, `standIns` which operations stand there only for such a table. `sqlRefs` never has the node itself, so a creation that reads the own table is refused.
+
+意味: 変換したノード `n` の、依存グラフでの記録。成果物が宣言した依存先のうち、入力テーブルか閉包のノードで
+あるものを依存先に、変換したクエリが読むテーブルを参照に持つ。実行の前の内容を持ち越すノード（`CoreNode.graphKind`）は、更新の処理の参照も持ち、更新の処理が自分のテーブルの
+実行の前の内容を読むときだけ、その中に自分自身を含む。操作が自分の名前のほかに残すテーブルは、依存先と参照では、それを残す操作に置き換え
+（プロジェクトが宣言しているテーブルでも同じ）、どのテーブルを依存先に挙げたかは、別に残す（`leftDeps`）。操作そのものを挙げていないことも残す（`standIns`）。 -/
+def graphNode (d : Delivered) (n : CoreNode) : Dependency.Node :=
+  { name := n.name, kind := n.graphKind, aliases := [],
+    declaredDeps := (n.dependencies.map d.maker).filter fun t => t != n.name && ((d.inputs.map (·.table)).contains t || (d.nodes.map (·.name)).contains t)
+    sqlRefs := n.reads.map d.maker, sqlDigest := n.definitionDigest
+    incrementalRefs := if n.graphKind = .incremental then
+      some (n.reads.map d.maker ++ (Stages.readsOnUpdate n.stage).filter (· = n.name)) else none
+    leftDeps := (n.dependencies.filter fun t => d.maker t != t).map fun t => (t, d.maker t)
+    standIns := (n.dependencies.map d.maker).filter fun t => !n.dependencies.contains t }
+
+/-- 意味: 変換の結果から作る、依存閉包の依存グラフ。閉包のノードと、ソースとしての、宣言された外部入力テーブル。 -/
+def graph (d : Delivered) : Dependency.Graph := { nodes := d.nodes.map d.graphNode, sources := d.inputs.map (·.table) }
+
+/-- 意味: どのノードの処理も、依存グラフでのそのノードの記録と合っていること（`stageDeclared`）。宣言された依存先だけを、決まった時点の内容で読み、
+自分のテーブルの、実行の前の内容を読むのは、更新の処理だけである。 -/
+def readsAgree (d : Delivered) : Bool :=
+  let g := d.graph
+  d.nodes.all fun n => (g.find? n.name).any fun nd => stageDeclared g nd n.stage
 
 /-- The declarations of the goals. `all`: the constant the project names for its contracts. -/
 def decls (d : Delivered) (all : List Core.Contract) : GoogleSql.Core.Decls where
@@ -566,7 +617,8 @@ instance (d : Delivered) : Decidable d.Ordered := by unfold Ordered; infer_insta
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
 操作が残すテーブルを、それを依存先に宣言するノードが早すぎる時点で読むことは無く、残す操作はほかに無い（`Ordered`）。
-どの文も、ほかのノードのスクリプトの途中のテーブルを読まない。 -/
+どの文も、ほかのノードのスクリプトの途中のテーブルを読まない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。検証は、解決し直した
+定義について、同じことをもう一度確かめる。 -/
 structure Checked (d : Delivered) : Prop where
   typed : Stages.WellTyped d.data d.stages
   target : d.target ∈ d.nodes.map (·.name)
@@ -575,11 +627,12 @@ structure Checked (d : Delivered) : Prop where
   states : d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = d.stages.states.map fun x => (x.1, x.2.cols)
   ordered : d.Ordered
   apart : d.trees.apart = true
+  reads : d.readsAgree = true
 
 theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
     (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
-    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true :=
-  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩⟩
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2⟩⟩
 
 instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff.symm
 
