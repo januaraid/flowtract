@@ -213,9 +213,11 @@ theorem takenAs_held (t : Ty) (v : Value) : takenAs t (heldAs t v) = v := by
   cases v <;> rfl
 
 /-- 意味: スクリプトの途中の、変数の値。 -/
-def State.values (τ : VarTypes) (st : State) : Values := fun n => match τ n, st.lookup n with
-  | some t, some (some [[h]]) => some (t, takenAs t h)
-  | _, _ => none
+def State.values (τ : VarTypes) (st : State) : Values where
+  value := fun n => match τ n, st.lookup n with
+    | some t, some (some [[h]]) => some (t, takenAs t h)
+    | _, _ => none
+  defs := τ.defs
 
 /-- 意味: どの変数のテーブルも、値を 1 つ、変数のテーブルでの形で持つこと。 -/
 def State.Held (τ : VarTypes) (st : State) : Prop := ∀ n t, τ n = some t → ∃ v, st.lookup n = some (some [[heldAs t v]])
@@ -225,15 +227,15 @@ theorem held_values {st : State} {n t v} (ht : τ n = some t) (hl : st.lookup n 
   simp [State.values, ht, hl, takenAs_held]
 
 theorem State.Held.typed {st : State} (h : st.Held τ) : Typed τ (st.values τ) := by
-  intro n
+  refine ⟨fun n => ?_, rfl⟩
   cases ht : τ n with
   | none => simp [State.values, ht]
   | some t => obtain ⟨v, hv⟩ := h n t ht; rw [held_values ht hv]; rfl
 
 theorem State.Held.keeps {st : State} (h : st.Held τ) (hw : τ Core.workName = none) (T : Tables) :
     Ctx.Keeps (st.values τ) (.mk (st.tables T) []) (.mk (st.tables T) []) := by
-  refine .mk (fun _ => .mk T []) (by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed, hw]) (fun _ _ _ h => h) (fun n x hx r => ?_) nofun nofun
-  have ht : τ n = some x.1 := by rw [h.typed n, hx]; rfl
+  refine .mk (fun _ => .mk T []) (by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed.1, hw]) (fun _ _ _ h => h) (fun n x hx r => ?_) nofun nofun
+  have ht : τ n = some x.1 := by rw [h.typed.1 n, hx]; rfl
   obtain ⟨v, hv⟩ := h n _ ht
   have := held_values ht hv
   rw [hx] at this
@@ -405,8 +407,8 @@ theorem Original.Step.reads {st : State} {E T w c res} (hP : Helpers M) (h : st.
       exact .fail trivial (.setErr ⟨_, h3, by show _ = stored _ _; simp [stored, writeAll, h2]⟩)
     | setErr h1 => exact .inl (.fail trivial (.setErr ⟨_, Assign.held_err hP hf (hq h1), rfl⟩))
   | @dml t d d' h1 h2 =>
-    have hn : st.values τ t.name = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed, h1]
-    have hv : st.values τ Core.workName = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed, hw]
+    have hn : st.values τ t.name = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed.1, h1]
+    have hv : st.values τ Core.workName = none := by rw [← Option.map_eq_none_iff (f := (·.1)), ← h.typed.1, hw]
     cases he with
     | other he =>
       cases he with

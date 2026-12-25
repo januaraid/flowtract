@@ -732,10 +732,11 @@ formal model. What it rests on and does not establish:
   the statements, that the kind of a node and the structure of the syntax tree are right, that BigQuery divides the text in the same way, and
   that the queries written for a condition, for RAISE, for the variable of a FOR, and for a DECLARE, SET or DELETE under a condition mean what they stand for (`GoogleSql.Tree.Cut.item`).
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
-  given to it as a query with a CAST to the type of the variable, and a call of a temporary function of the script is replaced by
-  its body: that this means the same is trusted. A variable is read from a table of one row. Proved: what a script permits whose variables are values
+  given to it as a query with a CAST to the type of the variable: that this means the same is trusted. A variable is read from a table of one row, and a call of a temporary
+  function of the script is replaced by its body. Proved: what a script permits whose variables are values and whose calls compute the arguments first and then the body on their values
   (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`, with its two exceptions); every statement is
-  checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. So is, that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
+  checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. So is, that BigQuery means this by a call, that the body stated for a call (`GoogleSql.Tree.CallSite`) is the one the script
+  wrote, with the calls inside it replaced, new column numbers and the time zone written in, that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
   that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write, that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
   `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back the rows of the tables written since `BEGIN` and does nothing else
   (`GoogleSql.Tree.undoPieces`). No established verification rests on how the text of an `EXECUTE IMMEDIATE` was computed: an `ASSERT` states it

@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Inline
 import Flowtract.GoogleSql.Tree.Script.Zoned
+import Flowtract.GoogleSql.Tree.Script.Kept
 import Flowtract.GoogleSql.Tree.Script.Items
 import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Script.Nodes
@@ -1629,26 +1630,23 @@ def Scope.readable (s : Scope) (m : Msg) : Msg × List (Col × String) :=
   | m => (m, [])
 
 /-- 意味: 変数の値を返す、引数の無い関数の呼び出し（`Fn.variable?`）。 -/
-def ScopeVar.call (v : ScopeVar) : Msg :=
-  let type := ty.write v.type
-  .mk "googlesql.AnyResolvedExprProto" [("resolved_function_call_base_node", [.msg (.mk "googlesql.AnyResolvedFunctionCallBaseProto"
-    [("resolved_function_call_node", [.msg (.mk "googlesql.ResolvedFunctionCallProto" [("parent", [.msg (.mk "googlesql.ResolvedFunctionCallBaseProto"
-      [("parent", [.msg (.mk "googlesql.ResolvedExprProto" [("type", [.msg type])])]),
-       ("function", [.msg (.mk "googlesql.FunctionRefProto" [("name", [.str (variablePrefix ++ v.table)])])]),
-       ("signature", [.msg (.mk "googlesql.FunctionSignatureProto"
-         [("return_type", [.msg (.mk "googlesql.FunctionArgumentTypeProto" [("kind", [.enum "ARG_KIND_EXPR_FIXED"]), ("type", [.msg type]), ("num_occurrences", [.int 1])])]),
-          ("context_id", [.int 0])])]),
-       ("error_mode", [.enum "DEFAULT_ERROR_MODE"])])])])])])])]
+def ScopeVar.call (v : ScopeVar) : Msg := valueMsg (variablePrefix ++ v.table) (ty.write v.type)
 
-/-- **The answer with its variables.**
+/-- **The answer with its variables and its calls.**
 
-意味: 答えの、関数の呼び出しを本体に置き換え、変数を読む式を、変数の値を返す関数の呼び出しとして書いたもの。変数のテーブルは現れない。既定のタイムゾーンも書き入れる（`Scope.zoned`）。 -/
-def Scope.withCalls (s : Scope) (m : Msg) : Msg :=
-  (swap (fun _ => false) (fun _ e => (s.constant? e).map (·.call)) (s.zoned m) 0).1
+意味: 答えの、スクリプトの関数の呼び出しを、名前の付いた関数の呼び出しとして残し、変数を読む式を、変数の値を返す関数の呼び出しとして書いたものと、残した呼び出しの定義。変数の
+テーブルも、関数の本体も現れない。既定のタイムゾーンも書き入れる（`Scope.zoned` と同じ）。 -/
+def Scope.withCalls (env : Env) (s : Scope) (m : Msg) : Msg × List CallSite :=
+  let zone := if makesFunction m then none else s.zone
+  let x := keptCalls s.funs zone (readsOnce env) m
+  let zoned := match zone with
+    | none => x.1
+    | some z => inZone z.msg x.1
+  ((swap (fun _ => false) (fun _ e => (s.constant? e).map (·.call)) zoned 0).1, x.2)
 
-/-- 意味: `env` に、変数の値を返す関数を加えたもの。 -/
+/-- 意味: `env` に、変数の値を返す関数と、残した呼び出しの関数を加えたもの。 -/
 def Env.withVariables (env : Env) : Env :=
-  { env with call := fun k n g => if (Fn.variable? ⟨n, g, false⟩).isSome then [] else env.call k n g }
+  { env with call := fun k n g => if (Fn.variable? ⟨n, g, false⟩).isSome || calledPrefix.toList.isPrefixOf n.toList then [] else env.call k n g }
 
 /-- 意味: 文の答えを、書かれたことを失わずに読む。定数と関数の名前の書き方は、解析した文字列について確かめる。 -/
 def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) :=
@@ -1748,9 +1746,11 @@ def withoutBeside (os : List Original) : List Original :=
 
 /-- **The statement as it is written, with its variables.**
 
-意味: 文 1 つを、変数を読む式を変数の値を返す関数の呼び出しとして残したまま、読んだもの。変数のテーブルは、読む所には現れない。 -/
-def Script.Item.original (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original) :=
-  (it.steps s m fun m => ((rawRule env.withVariables).parse (s.withCalls (unplaced (s.placed it.sql m)))).map (·, [])).map fun x => withoutBeside x.1
+意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。変数のテーブルも、関数の本体も、文の中には現れない。 -/
+def Script.Item.original (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := do
+  let x ← it.steps s m fun m => ((rawRule env.withVariables).parse (s.withCalls env (unplaced (s.placed it.sql m))).1).map (·, [])
+  let ds ← mapV (·.definition env) (s.withCalls env (unplaced (s.placed it.sql m))).2
+  .ok (withoutBeside x.1, ds)
 
 /-- 意味: 見える変数の、テーブルの名前と型。 -/
 def Scope.types (s : Scope) : List (String × Ty) := s.vars.map fun v => (v.table, v.type)
@@ -1758,18 +1758,18 @@ def Scope.types (s : Scope) : List (String × Ty) := s.vars.map fun v => (v.tabl
 /-- 意味: 式の深さと並びの長さの上限。これを超える文は、変数の検査が断る。 -/
 def checkDepth : Nat := 1000000
 
-/-- 意味: 文の並び `bs` が、変数を残したままの文の並び `os` の変数を読む所だけを、変数のテーブルを使って書き直したもので、`s'` に見える変数がどれも値を
-持つことの検査。 -/
-def Scope.rewritten (s s' : Scope) (os bs : List Original) : Bool :=
-  (typesOf s.types Core.workName).isNone && Originals.readsB (typesOf s.types) checkDepth os bs && Originals.keeps s.types s'.types os
+/-- 意味: 文の並び `bs` が、変数と関数の呼び出しを残したままの文の並び `os` の、変数を読む所を変数のテーブルを使って、呼び出しを定義 `ds` の本体を使って書き直しただけのもので、
+`s'` に見える変数がどれも値を持つことの検査。 -/
+def Scope.rewritten (s s' : Scope) (ds : List (String × FunDef)) (os bs : List Original) : Bool :=
+  ((typesOf s.types) Core.workName).isNone && Originals.readsB (typesOf s.types ds) checkDepth os bs && Originals.keeps s.types s'.types os
 
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
 （`Scope.rewritten`）、書き直しが正しいと確かめられなければ断る。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) := do
   let x ← it.steps s m (it.raw env s)
   let os ← it.original env s m
-  if s.rewritten x.2 os x.1 = false then
-    notCovered "a script" "a statement in which Flowtract cannot confirm that it replaced the variables correctly" "values computed into variables of their own before the statement"
+  if s.rewritten x.2 os.2 os.1 x.1 = false then
+    notCovered "a script" "a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly" "values computed into variables of their own before the statement"
   .ok (x.1.map Original.command, x.2)
 
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
@@ -1801,7 +1801,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
 
 /-! ## Nothing is lost -/
 
-/-- 題名: 読めた文は、変数を残したままの文の、変数を読む所だけを書き直したものだと確かめてある
+/-- 題名: 読めた文は、変数と関数の呼び出しを残したままの文の、変数を読む所と呼び出しだけを書き直したものだと確かめてある
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -1810,7 +1810,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∃ os bs, it.original env s m = .ok os ∧ s.rewritten x.2 os bs = true ∧ x.1 = bs.map Original.command := by
+    ∃ os ds bs, it.original env s m = .ok (os, ds) ∧ s.rewritten x.2 ds os bs = true ∧ x.1 = bs.map Original.command := by
   have h := (withReasons_ok.1 h).2
   split at h
   · cases h
@@ -1824,9 +1824,9 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
         · cases h2
           obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
           obtain ⟨os, h5, h6⟩ := bind_ok.1 h4
-          cases h7 : s.rewritten z.2 os z.1 with
+          cases h7 : s.rewritten z.2 os.2 os.1 z.1 with
           | false => rw [h7] at h6; cases h6
-          | true => rw [h7] at h6; cases h6; exact ⟨os, z.1, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
+          | true => rw [h7] at h6; cases h6; exact ⟨os.1, os.2, z.1, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
 
 /-- 題名: スクリプトの読めた文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前と、大文字と小文字まで同じに書かれている
 

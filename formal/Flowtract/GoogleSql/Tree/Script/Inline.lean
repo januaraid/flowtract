@@ -89,18 +89,18 @@ def tallyV (stop f : Msg → Bool) : List Val → Nat
 end
 
 mutual
-/-- 意味: メッセージを、中のものから順に `f` で置き換える。数は、これから使う列の番号。 -/
-def rebuild (f : Nat → Msg → Msg × Nat) : Msg → Nat → Msg × Nat
+/-- 意味: メッセージを、中のものから順に `f` で置き換える。`n` は、`f` が順に受け渡すもの。これから使う列の番号など。 -/
+def rebuild {σ : Type} (f : σ → Msg → Msg × σ) : Msg → σ → Msg × σ
   | .mk t fs, n =>
     let x := rebuildF f fs n
     f x.2 (.mk t x.1)
-def rebuildF (f : Nat → Msg → Msg × Nat) : List (String × List Val) → Nat → List (String × List Val) × Nat
+def rebuildF {σ : Type} (f : σ → Msg → Msg × σ) : List (String × List Val) → σ → List (String × List Val) × σ
   | [], n => ([], n)
   | (g, vs) :: rest, n =>
     let x := rebuildV f vs n
     let y := rebuildF f rest x.2
     ((g, x.1) :: y.1, y.2)
-def rebuildV (f : Nat → Msg → Msg × Nat) : List Val → Nat → List Val × Nat
+def rebuildV {σ : Type} (f : σ → Msg → Msg × σ) : List Val → σ → List Val × σ
   | [], n => ([], n)
   | .msg m :: vs, n =>
     let x := rebuild f m n

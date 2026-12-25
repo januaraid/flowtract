@@ -16,13 +16,13 @@ open Core (Value Err Each)
 variable {τ : VarTypes} {V : Values}
 
 theorem Typed.some (h : Typed τ V) {n t} (ht : τ n = .some t) : ∃ v, V n = .some (t, v) := by
-  rw [h n] at ht
+  rw [h.1 n] at ht
   cases hv : V n with
   | none => simp [hv] at ht
   | some x => simp only [hv, Option.map_some, Option.some.injEq] at ht; exact ⟨x.2, by rw [← ht]⟩
 
 theorem Typed.none (h : Typed τ V) {n} (ht : τ n = .none) : V n = .none := by
-  rw [h n] at ht; simpa using ht
+  rw [h.1 n] at ht; simpa using ht
 
 /-- 意味: 列が、型 `t` の変数のテーブルの列であることの検査。 -/
 def holdsB (c : Col) (t : Ty) : Bool := c.type = heldIn t && (heldIn t).sql?.isSome

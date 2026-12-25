@@ -204,6 +204,45 @@ theorem passedB_ok {N J ps} (h : passedB N J ps = true) : Passed N J ps := by
   simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true, Option.isNone_iff_eq_none] at this
   exact ⟨this.1, fun h2 => this.2.resolve_left (by simp [h2])⟩
 
+/-! ## The calls of the functions of the script -/
+
+mutual
+/-- 意味: 関数の本体の、列 `c` を読む最初の所に、書き直した後の式が持つ部分。正しさは `takesB` が後から確かめる。 -/
+def Expr.found (c : Col) : Expr → Expr → Option Expr
+  | .col d _, b => if d = c then some b else none
+  | .call _ _ as, .call _ _ bs => Exprs.found c as bs
+  | .cast _ a _, .cast _ b _ => Expr.found c a b
+  | .makeStruct _ as, .makeStruct _ bs => Exprs.found c as bs
+  | .getField _ a _, .getField _ b _ => Expr.found c a b
+  | .withExpr _ _ _ a, .withExpr _ _ _ b => Expr.found c a b
+  | _, _ => none
+def Exprs.found (c : Col) : List Expr → List Expr → Option Expr
+  | a :: as, b :: bs => (Expr.found c a b).orElse fun _ => Exprs.found c as bs
+  | _, _ => none
+end
+
+/-- 意味: 本体が読まない引数を書き直したもの。変数なら、そのテーブルを読む式。 -/
+def Expr.spare (a : Expr) : Expr := match a with
+  | .call f t [] => match f.variable? with
+    | some n => takenFrom t (.subquery (heldIn t) "SCALAR" [] none (heldScan ⟨0, "", "", heldIn t⟩ n))
+    | none => a
+  | _ => a
+
+/-- 意味: 関数 `d` を引数 `as` で呼ぶ所が `b` に代わっているときの、引数を書き直したもの。 -/
+def FunDef.placed (d : FunDef) (as : List Expr) (b : Expr) : List Expr :=
+  (d.params.zip as).map fun w => (Expr.found w.1 d.body b).getD w.2.spare
+
+/-- 意味: `FunDef.Takes` の検査。 -/
+def FunDef.takesB (ds : List (String × FunDef)) (d : FunDef) (as cs : List Expr) : Bool :=
+  d.body.type = d.type && (partOf d.body).isNone && decide (d.params.map (·.id)).Nodup && as.length = d.params.length && as.all (fun a => (partOf a).isNone) &&
+    d.body.sealed (d.params.zip cs) && (d.params.zip cs).all (fun w => w.2.type = w.1.type && (partOf w.2).isNone) &&
+    (d.params.zip as).all fun w => w.2.quiet ds || d.body.needs w.1
+
+theorem FunDef.takesB_ok {ds : List (String × FunDef)} {d : FunDef} {as cs : List Expr} (h : d.takesB ds as cs = true) : d.Takes ds as cs := by
+  simp only [FunDef.takesB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Option.isNone_iff_eq_none, Bool.or_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
+
 /-! ## The check -/
 
 mutual
@@ -213,9 +252,12 @@ def Expr.readsB (τ : VarTypes) : Nat → HeldCols → Bool → Expr → Expr �
   | 0, _, _, _, _ => false
   | n + 1, N, J, .call f t as, b => match f.variable? with
     | some x => as.isEmpty && τ x = some t && heldRead τ N t x b
-    | none => match b with
-      | .call g u bs => f = g && t = u && Exprs.readsB τ n N J as bs
-      | _ => false
+    | none => match definition τ.defs f with
+      | some d => d.type = t && d.takesB τ.defs as (d.placed as b) && Exprs.readsB τ n N J as (d.placed as b) &&
+          Expr.same (n + 1) (d.body.fill (d.params.zip (d.placed as b))) b
+      | none => match b with
+        | .call g u bs => f = g && t = u && Exprs.readsB τ n N J as bs
+        | _ => false
   | n + 1, _, _, .lit t l e i, b => Expr.sameLit n (.lit t l e i) b
   | _ + 1, N, J, .col c r, .col d q => !J && c = d && r = q && (r || (N.lookup c.id).isNone)
   | n + 1, N, J, .cast t a s, .cast u b q => t = u && s = q && Expr.readsB τ n N J a b
@@ -356,10 +398,17 @@ theorem Expr.readsB_sound (hV : Typed τ V) : ∀ (n : Nat) {N J a b}, Expr.read
         exact heldRead_ok hV hf h2 h3
       · rename_i hf
         split at h
-        · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-          obtain ⟨⟨rfl, rfl⟩, h3⟩ := h
-          exact .call hf (Exprs.readsB_sound hV _ h3)
-        · cases h
+        · rename_i hd
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+          obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+          rw [← Expr.same_eq _ _ _ h4]
+          exact .fn (hV.2 ▸ hd) h1 (Exprs.readsB_sound hV _ h3) (hV.2 ▸ FunDef.takesB_ok h2)
+        · rename_i hd
+          split at h
+          · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+            obtain ⟨⟨rfl, rfl⟩, h3⟩ := h
+            exact .call hf (hV.2 ▸ hd) (Exprs.readsB_sound hV _ h3)
+          · cases h
     · rw [← Expr.sameLit_eq h]; exact .lit
     · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, Bool.or_eq_true, Option.isNone_iff_eq_none] at h
       obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, h4⟩ := h

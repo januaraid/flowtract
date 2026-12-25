@@ -1,10 +1,11 @@
 import Flowtract.Translate.Sends
 
 /-!
-# Flowtract.Translate.Variables — the scripts of a node before their variables became tables
+# Flowtract.Translate.Variables — the scripts of a node before their variables became tables and their calls became bodies
 
 `Written` reads the statements of the jobs as they are written: a variable is read by a function that returns its value
-(`Tree.Script.Item.original`), and DECLARE and SET give it one. `Jobs.reads` says that the commands of a node permit what these
+(`Tree.Script.Item.original`), and DECLARE and SET give it one. A call of a function that the script makes stays a call: it computes the arguments first and then the body on
+their values (`Tree.FunDef.Ev`). `Jobs.reads` says that the commands of a node permit what these
 statements permit, for a script that was read: `Tree.Script.Item.read` has checked every statement (`Tree.item_rewritten`). With
 `step_statements`, which has these commands on its right side (`Sends`), this reaches the delivered nodes.
 -/
@@ -13,15 +14,15 @@ namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Tree (Command Scope Meaning Tables State Original VarTypes Helpers typesOf)
 
-/-- 意味: `ws` が、ジョブの文 `its` を順に、変数を残したまま読んだものであること。文ごとに、見える変数の型を持つ。 -/
+/-- 意味: `ws` が、ジョブの文 `its` を順に、変数と関数の呼び出しを残したまま読んだものであること。文ごとに、見える変数の型と、呼ぶ関数の定義を持つ。 -/
 inductive WrittenItems (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List (VarTypes × Original) → Prop
   | nil {k s} : WrittenItems t j k s [] []
-  | cons {k s it its r m cs s' os ws} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → it.read t.env s m = .ok (cs, s') →
-      it.original t.env s m = .ok os → WrittenItems t j (k + 1) s' its ws → WrittenItems t j k s (it :: its) (os.map (fun o => (typesOf s.types, o)) ++ ws)
+  | cons {k s it its r m cs s' os ds ws} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → it.read t.env s m = .ok (cs, s') →
+      it.original t.env s m = .ok (os, ds) → WrittenItems t j (k + 1) s' its ws → WrittenItems t j k s (it :: its) (os.map (fun o => (typesOf s.types ds, o)) ++ ws)
 
 /-- **The statements of the jobs, with their variables.**
 
-意味: `ws` が、ジョブの文字列 `texts` を順に文に切り、それぞれの文の答えから、変数を残したまま読んだものであること。 -/
+意味: `ws` が、ジョブの文字列 `texts` を順に文に切り、それぞれの文の答えから、変数と関数の呼び出しを残したまま読んだものであること。 -/
 inductive Written (t : Desk) : Nat → Scope → List String → List (VarTypes × Original) → Prop
   | nil {j s} : Written t j s [] []
   | cons {j s text texts r m its cs s' vs ws} : t.parse j text = .ok r → Answered t.ds t.responses r m →
@@ -40,7 +41,7 @@ theorem Items.reads {t : Desk} {j k : Nat} {s : Scope} {its : List GoogleSql.Tre
   | nil => intro ms ws ds hl _ hr hs; rw [List.length_eq_zero_iff.1 hl]; exact ⟨[], .nil, nofun, hr, hs⟩
   | @cons k s it its r m cs s' cs' s'' h1 h2 h3 h4 ih =>
     intro ms ws ds hl hP hr hs
-    obtain ⟨os, bs, h5, h6, h7⟩ := GoogleSql.Tree.item_rewritten h3
+    obtain ⟨os, fs, bs, h5, h6, h7⟩ := GoogleSql.Tree.item_rewritten h3
     dsimp only at h6 h7
     subst h7
     simp only [Scope.rewritten, Bool.and_eq_true, Option.isNone_iff_eq_none] at h6
@@ -87,7 +88,7 @@ theorem Jobs.original {t : Desk} {j : Nat} {s : Scope} {texts : List String} {cs
 
 /-- **The commands of the jobs permit what the statements permit as they are written.**
 
-題名: 読めたスクリプトから作った文の並びは、変数を変数として扱う元の文に許される結果をどれも許すか、エラーで終わる実行を許す。元の文のエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、書き直しが加えた問い合わせに許される結果が無いときは除く
+題名: 読めたスクリプトから作った文の並びは、変数を変数として、一時関数の呼び出しを呼び出しとして扱う元の文に許される結果をどれも許すか、エラーで終わる実行を許す。元の文のエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、書き直しが加えた問い合わせに許される結果が無いときは除く
 
 変数:
 * `t` — スクリプトの読み取りに渡すもの
@@ -99,12 +100,12 @@ theorem Jobs.original {t : Desk} {j : Nat} {s : Scope} {texts : List String} {cs
 * `E` — スクリプトの前にテーブルがあるか
 * `S` — スクリプトの前のテーブルの内容
 * `st` — 始まりの状態
-* `ws` — 変数を残したままの文と、文ごとの関数の意味と、見える変数の型。どの文がどの意味を持つかは、この定理は述べない
+* `ws` — 変数と関数の呼び出しを残したままの文と、文ごとの関数の意味と、見える変数の型と、呼ぶ関数の定義。どの文がどの意味を持つかは、この定理は述べない
 * `res` — 終わりの状態と、エラーで終わったときはそのエラー
 * `st'` — エラーで終わったときの状態
 * `e` — エラー
 * `M` — 関数の意味
-* `τ` — 変数の型
+* `τ` — 変数の型と関数の定義
 * `w` — 文 -/
 theorem Jobs.reads {t : Desk} {s : Scope} {texts : List String} {cs : List Command} {s' : Scope} (h : Jobs t 0 s texts cs s') (hs : s.vars = [])
     {ms : List Meaning} (hl : ms.length = cs.length) (hP : ∀ M ∈ ms, Helpers M) {E : String → Option Bool} {S : Meaning → Tables} {st : State} :
@@ -120,7 +121,7 @@ theorem Jobs.reads {t : Desk} {s : Scope} {texts : List String} {cs : List Comma
 
 /-- **The nodes made of a script permit what the script permits as it is written.**
 
-題名: スクリプトから作ったノードがエラーを許さなければ、変数を変数として扱う元のスクリプトが正常に終わったときの対象のテーブルの行は、どれもノードに許され、元のスクリプトのエラーは、行を変える文の中のサブクエリか外部の呼び出しが何かの行の上で起こしうるものだけである。書き直しが加えた問い合わせに許される結果が無いときは除く。元のスクリプトの意味には、行を変える文が落とす行の上のエラーを含めない
+題名: スクリプトから作ったノードがエラーを許さなければ、変数を変数として、一時関数の呼び出しを呼び出しとして扱う元のスクリプトが正常に終わったときの対象のテーブルの行は、どれもノードに許され、元のスクリプトのエラーは、行を変える文の中のサブクエリか外部の呼び出しが何かの行の上で起こしうるものだけである。書き直しが加えた問い合わせに許される結果が無いときは除く。元のスクリプトの意味には、行を変える文が落とす行の上のエラーを含めない
 
 変数:
 * `t` — スクリプトの読み取りに渡すもの
@@ -135,11 +136,11 @@ theorem Jobs.reads {t : Desk} {s : Scope} {texts : List String} {cs : List Comma
 * `ns` — 直したノード
 * `names` — 文ごとの、式を計算するノードの名前
 * `its` — スクリプトより前のノードの内容
-* `ws` — 変数を残したままの文と、文ごとの関数の意味と、見える変数の型。どの文がどの意味を持つかは、この定理は述べない
+* `ws` — 変数と関数の呼び出しを残したままの文と、文ごとの関数の意味と、見える変数の型と、呼ぶ関数の定義。どの文がどの意味を持つかは、この定理は述べない
 * `st` — 終わりの状態
 * `rows` — 対象のテーブルの行
 * `e` — 元のスクリプトのエラー
-* `τ` — 変数の型
+* `τ` — 変数の型と関数の定義
 * `w` — 文 -/
 theorem Jobs.nodes {t : Desk} {s : Scope} {texts : List String} {cs : List Command} {s' : Scope} (h : Jobs t 0 s texts cs s') (hs : s.vars = [])
     {M : String → Meaning} (hP : ∀ n, Helpers (M n)) {T : Tables} {its : List (String × GoogleSql.Tree.Item)} {helpers : List String}
