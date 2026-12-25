@@ -1,4 +1,5 @@
 import Flowtract.Verify.EndToEnd
+import Flowtract.Setup
 import Verifier.Instructions
 import Verifier.Authoring
 
@@ -7,7 +8,7 @@ import Verifier.Authoring
 
 The instruction texts name declarations and modules of the formal package. A renamed or removed declaration would leave a name
 no reader finds, so the build stops here instead. Looked at is every text between two backquotes in the text literals of the two
-instruction texts and of the rules for external AI:
+instruction texts, of the rules for external AI and of the steps `flowtract upgrade` prints:
 
 * `Name.with.dots` that begins with a capital letter has to be a declaration, a module or a namespace, seen from the namespaces the
   texts open;
@@ -22,9 +23,10 @@ open Lean
 namespace Verifier.TextNames
 
 /-- Words of the texts that name no declaration: tactics, attributes and commands, placeholders of the skeletons, and names of SQL and
-of the command line and of the JSON package. -/
+of the command line and of the JSON package, and what earlier releases called something. -/
 def others : List String :=
-  ["directiveTexts", "implemented_by", "insert_overwrite", "isPaid", "native_decide", "norm_num", "reading_keep", "reading_names",
+  ["_", "myRun", "mySat", "Flowtract.Analyzer", "Flowtract.Resolved", "Flowtract.Sql", "Sql.Row", "_PARTITIONTIME", "_TABLE_SUFFIX",
+    "tableNames", "unreadTables", "directiveTexts", "implemented_by", "insert_overwrite", "isPaid", "native_decide", "norm_num", "reading_keep", "reading_names",
     "reading_noun", "reading_phrase", "run_cmd", "same_run", "top_k", "unique_key", "use_brute_force"]
 
 /-- The namespaces a name is looked up in. -/
@@ -47,30 +49,34 @@ partial def literals (e : Expr) (acc : Array String) : Array String :=
   | .mdata _ b | .proj _ _ b => literals b acc
   | _ => acc
 
+/-- A declaration, a namespace or the beginning of the name of a module. -/
+def known (env : Environment) (s : String) : Bool :=
+  opened.any fun o => env.contains (o ++ s.toName) || env.isNamespace (o ++ s.toName) ||
+    env.header.moduleNames.any fun m => (o ++ s.toName).isPrefixOf m
+
+/-- `ML.PREDICT`: the first part has no small letter. -/
+def sqlName (s : String) : Bool := ((s.splitOn ".").headD "").all fun c => !c.isLower
+
 /-- The names of the texts that lead nowhere. -/
 def missing (env : Environment) (modules : List Name) : List String := Id.run do
   let mut last : Std.HashSet String := {}
   for (n, _) in env.constants.map₁.toList do
     if let .str _ s := n then last := last.insert s
-  let known (s : String) : Bool :=
-    let n := s.toName
-    opened.any fun o => env.contains (o ++ n) || env.isNamespace (o ++ n) || env.header.moduleNames.any (o ++ n).isPrefixOf
-  let sqlName (s : String) : Bool := ((s.splitOn ".").headD "").all fun c => !c.isLower
   let mut out : List String := []
   for m in modules do
-    let some i := env.getModuleIdx? m | out := s!"module {m}" :: out
+    let some i := env.getModuleIdx? m | return [s!"module {m}"]
     for c in env.header.moduleData[i.toNat]!.constants do
       let some v := c.value? | continue
       for l in literals v #[] do
         for w in quoted l do
           if !isWord w || others.contains w || out.contains w || w.endsWith ".lean" || w.startsWith "MyProject." then continue
-          let bad := if w.contains '.' then (w.front.isUpper && !sqlName w && !known w)
+          let bad := if w.contains '.' then (w.front.isUpper && !sqlName w && !known env w)
             else (w.contains '_' || (w.front.isLower && w.any Char.isUpper)) && !last.contains w
           if bad then out := w :: out
   return out.reverse
 
 run_cmd
-  let bad := missing (← getEnv) [`Verifier.Instructions, `Verifier.Authoring, `Flowtract.Assist]
+  let bad := missing (← getEnv) [`Verifier.Instructions, `Verifier.Authoring, `Flowtract.Assist, `Flowtract.Setup]
   unless bad.isEmpty do throwError "named in the texts of the work package, but not found: {bad}"
 
 end Verifier.TextNames
