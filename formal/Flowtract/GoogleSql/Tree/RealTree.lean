@@ -354,6 +354,7 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     exact array_real (Input.real hk hG hx i h1) (fun hO => Expr.real hk hG hx hO a h2) h3.1 h3.2 (fun hO => Cond.real hk hG hx hO on h4) h5 h
   | .array hd i [] _ off on out, _, h | .array hd i (_ :: _ :: _) _ off on out, _, h | .array hd i [_] [] off on out, _, h
   | .array hd i [_] (_ :: _ :: _) off on out, _, h => by simp [Scan.conv, bind_ok] at h
+  | .pivot .., _, h | .unpivot .., _, h | .sample .., _, h => by simp [Scan.conv] at h
   | .grouping hd i ks as gs cs b, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨p, h2, h⟩ := h
@@ -366,6 +367,19 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
       · exact ⟨l, t', by simpa [Scan.head, ho] using h3, .grouping h4 (by simp [ho]), h5, h6⟩
       · obtain ⟨l', h7, h8⟩ := perm_back h5 h3
         exact ⟨l', t, by simp [Scan.head, ho], .grouping h4 (by simpa [ho] using h7), h8, fun r hr => h6 r (h7.mem_iff.1 hr)⟩
+    · simp at h
+  | .keyed hd s b, _, h => by
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨p, h2, h⟩ := h
+    split at h
+    · cases h
+      intro o ρo t hO hr
+      obtain ⟨l, t', h3, h4, h5, h6⟩ := Scan.real hk hG hx b h2 o ρo t hO hr
+      have h3 := perm_of_order h3
+      by_cases ho : hd.ordered = true
+      · exact ⟨l, t', by simpa [Scan.head, ho] using h3, .keyed h4 (by simp [ho]), h5, h6⟩
+      · obtain ⟨l', h7, h8⟩ := perm_back h5 h3
+        exact ⟨l', t, by simp [Scan.head, ho], .keyed h4 (by simpa [ho] using h7), h8, fun r hr => h6 r (h7.mem_iff.1 hr)⟩
     · simp at h
   | .withs hd es q, _, h => by
     simp only [Scan.conv, bind_ok] at h
@@ -401,18 +415,14 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
   | .limit hd i c off, P, hi => by
     match i, hi with
     | .orderBy h' i is, h =>
-      simp only [Scan.conv, bind_ok, refuse_else, orRefuse_ok, bad_else] at h
-      obtain ⟨h1, n, ⟨c, h2, h3⟩, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
-      cases h2
-      obtain rfl : off = none := by simpa using h1
+      simp only [Scan.conv, bind_ok, bad_else] at h
+      obtain ⟨n, h3, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
       exact top_real (Scan.real hk hG hx i h4) h3 h5 (by simpa using h6) h7 h8 h
-    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .analytic .., h | .setOp .., h
+    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .pivot .., h | .unpivot .., h | .sample .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
-      simp only [bind_ok, refuse_else, orRefuse_ok] at h
-      obtain ⟨h1, n, ⟨c, h2, h3⟩, h0, q, h4, P0, h5, h⟩ := h
-      cases h2
-      obtain rfl : off = none := by simpa using h1
+      simp only [bind_ok, refuse_else] at h
+      obtain ⟨n, h3, h0, q, h4, P0, h5, h⟩ := h
       exact limit_real (Scan.real hk hG hx _ h4) h3 (by simpa using h0) h5 h
 
 theorem Scan.sorted_real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
@@ -421,12 +431,12 @@ theorem Scan.sorted_real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.
     obtain ⟨hh, q, h1, os, h2, rfl⟩ := sorted_order_ok h
     exact sorted_order_real (Scan.real hk hG hx i h1) h2 hh
   | .limit hd i c off, _, h => by
-    obtain ⟨hh, rfl, c, n, r, rfl, h1, h2, rfl⟩ := sorted_limit_ok h
+    obtain ⟨hh, n, r, h1, h2, rfl⟩ := sorted_limit_ok h
     exact sorted_limit_real (Scan.sorted_real hk hG hx i h2) h1 hh
   | .project hd cs i, _, h => by
     obtain ⟨hh, r, es, hs, h1, h2, h3, h4, rfl⟩ := sorted_project_ok h
     exact sorted_project_real (Scan.sorted_real hk hG hx i h1) (fun hO => (Computed.real hk hG hx hO cs h2).1) (fun hO => (Computed.real hk hG hx hO cs h2).2) h3 h4 hh
-  | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .analytic .., _, h | .setOp .., _, h
+  | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .keyed .., _, h | .analytic .., _, h | .setOp .., _, h
   | .array .., _, h | .withs .., _, h | .withRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
 
 end

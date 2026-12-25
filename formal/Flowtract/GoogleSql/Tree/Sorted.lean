@@ -111,17 +111,17 @@ theorem sorted_order {q : Plan} {is : List OrderItem} {os : List (Core.Expr × C
       obtain rfl := List.mem_singleton.1 hm
       exact not_ok (hi.ok hO hc h3)⟩
 
-theorem sorted_limit {P : OrderedPlan} {c : Expr} {n : Nat} (hi : SortedSim M x w db node O i P) (hn : countOf c = .ok n) (hh : h.ordered = true) :
-    SortedSim M x w db node O (.limit h i (some c) none) ⟨shown h.cols P.cur, .limit P.order n P.rel, P.order⟩ :=
+theorem sorted_limit {P : OrderedPlan} {c off : Option Expr} {n : Core.Span} (hi : SortedSim M x w db node O i P) (hn : limitSpan c off = .ok n) (hh : h.ordered = true) :
+    SortedSim M x w db node O (.limit h i c off) ⟨shown h.cols P.cur, .limit P.order n P.rel, P.order⟩ :=
   ⟨fun y hy => by simpa using hi.1 y hy, fun o ρo res hO hc hv => by
     cases hv with
     | limit h3 h4 h5 h6 =>
       obtain ⟨l, t, e', h7, h8, h9⟩ := hi.2 _ _ _ hO hc.1 h3
-      cases e'; cases countOf_ok hn h4; cases h5
-      rw [Delivered, ite_eq_left hh] at h6
+      cases e'; obtain ⟨rfl, e2⟩ := limitSpan_ok hn h4 h5
+      rw [e2, Delivered, ite_eq_left hh] at h6
       subst h6
-      refine ⟨_, t.take n, rfl, limit_doc h7 (.refl _) h9, ?_, List.Pairwise.sublist (List.take_sublist _ _) h9⟩
-      simpa using rows_shown (h := h) (Each.take n h8)
+      exact ⟨_, n.cut t, rfl, limit_doc h7 (.refl _) h9, rows_shown (h := h) (Each.cut n h8),
+        List.Pairwise.sublist ((List.take_sublist _ _).trans (List.drop_sublist _ _)) h9⟩
     | input hm h3 =>
       obtain rfl := List.mem_singleton.1 hm
       obtain ⟨_, _, e, _⟩ := hi.2 _ _ _ hO hc.1 h3

@@ -184,39 +184,42 @@ theorem order_node {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} (ho
       obtain rfl := List.mem_singleton.1 hm
       exact not_ok (hi.ok hO hc h3)
 
-theorem limit_node {c : Expr} {n : Nat} (hn : countOf c = .ok n) (h1 : pick (slots q.cols) h.cols (.limit [] n q.rel) = .ok P0)
-    (h2 : checked D O P0 = .ok P) : SSim (meaning D w node) x w db node O (.limit h i (some c) none) P :=
+theorem limit_node {c off : Option Expr} {n : Core.Span} (hn : limitSpan c off = .ok n) (h1 : pick (slots q.cols) h.cols (.limit [] n q.rel) = .ok P0)
+    (h2 : checked D O P0 = .ok P) : SSim (meaning D w node) x w db node O (.limit h i c off) P :=
   picked_node h1 h2 fun hO hc hv => by
     cases hv with
     | limit h3 h4 h5 h6 =>
       obtain ⟨l, e', t, h7, h8, _⟩ := hi.ok hO hc.1 h3
-      cases e'; cases countOf_ok hn h4; cases h5
-      exact ⟨_, rfl, _, h6, _, limit_doc h7 (.refl _) (List.pairwise_of_forall fun _ _ => rfl), Each.take n (by simpa using h8)⟩
+      cases e'; obtain ⟨rfl, e2⟩ := limitSpan_ok hn h4 h5
+      rw [e2] at h6
+      exact ⟨_, rfl, _, h6, _, limit_doc h7 (.refl _) (List.pairwise_of_forall fun _ _ => rfl), Each.cut n h8⟩
     | input hm h3 =>
       obtain rfl := List.mem_singleton.1 hm
       exact not_ok (hi.ok hO hc.1 h3)
 
 /-- LIMIT directly over ORDER BY: the first rows in that order. -/
-theorem first_node {h' : Head} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} {c : Expr} {n : Nat} {p : Plan} (hn : countOf c = .ok n)
+theorem first_node {h' : Head} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} {c off : Option Expr} {n : Core.Span} {p : Plan} (hn : limitSpan c off = .ok n)
     (ho : orderExprs O (slots q.cols) is = .ok os) (hh : h'.ordered = true) (hp : pick (slots q.cols) h'.cols (.limit os n q.rel) = .ok p)
     (h1 : pick (slots p.cols) h.cols p.rel = .ok P0) (h2 : checked D O P0 = .ok P) :
-    SSim (meaning D w node) x w db node O (.limit h (.orderBy h' i is) (some c) none) P :=
+    SSim (meaning D w node) x w db node O (.limit h (.orderBy h' i is) c off) P :=
   picked_node h1 h2 fun hO hc hv => by
     obtain ⟨hpc, hcl, hpick⟩ := picked_plan (w := w) (db := db) (node := node) hp
     have hq := hcl hc
     cases hv with
     | limit h3 h4 h5 h6 =>
-      cases countOf_ok hn h4; cases h5
+      obtain ⟨rfl, e2⟩ := limitSpan_ok hn h4 h5
+      rw [e2] at h6
       cases h3 with
       | orderBy h3 h7 h8 =>
         obtain ⟨l, e', t, h9, h10, _⟩ := hi.ok hO hq.1 h3
         cases e'
         obtain ⟨r, h11, h12, h13⟩ := arranged (w := w) ho hO h10 h7
-        obtain ⟨t', h14, h15⟩ := hpick (limit_doc (n := n) h9 h11 h13) (Each.take n h12)
+        obtain ⟨t', h14, h15⟩ := hpick (limit_doc (n := n) h9 h11 h13) (Each.cut n h12)
         refine ⟨_, rfl, _, h6, t', h14, ?_⟩
         rw [Delivered, ite_eq_left hh] at h8
         subst h8
-        simp only [Option.getD_none, List.drop_zero, ← List.map_take]
+        change Each _ (n.cut _) _
+        rw [← Core.Span.map_cut]
         refine Each.map_left.1 (Each.mono (fun a ρ h => ?_) h15)
         have := reads_only h
         rw [hpc] at this ⊢; exact this
@@ -342,6 +345,7 @@ theorem union_node {h : Head} {kind : String} {is : List (Scan × List Col)} {qs
       cases e
       obtain rfl : r = q := by simpa using hk
       exact ⟨_, rfl, meets_of hd (hu.2 h5) (fun v hv => by obtain ⟨i, hi, e⟩ := h6 v hv; rw [e, hl i hi]) h4⟩
+    | setRows _ _ h3 => rcases hk with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> exact h3.2.elim
     | unionDistinct h3 h4 h5 =>
       obtain ⟨ts, e, h6, h7⟩ := key h3
       cases e

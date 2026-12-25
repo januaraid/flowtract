@@ -108,7 +108,7 @@ theorem union_good {l r : Den} (hl : l.Good) (hr : r.Good) : (union l r).Good :=
   simp only [union, List.append_eq_nil_iff] at h
   simp [union, hl h.1, hr h.2]
 
-theorem limit_good {order : List CellFn} {dirs : List Dir} {n : Nat} {sh : Shuffle Row} {part : Nat → Part} {d : Den}
+theorem limit_good {order : List CellFn} {dirs : List Dir} {n : Span} {sh : Shuffle Row} {part : Nat → Part} {d : Den}
     (hd : d.Good) (hf : ∀ f ∈ order, GoodFn f) : (limit order dirs n sh part d).Good := by
   intro h
   simp only [limit, settle_errs, List.append_eq_nil_iff] at h

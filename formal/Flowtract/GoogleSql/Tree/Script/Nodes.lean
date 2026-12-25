@@ -76,7 +76,7 @@ def assertStmt (q : Stmt) : Stmt :=
   ⟨[("guard", guard)], (q.scan.plus [(bad, ifE boolT (at_ v) no yes)]).plus [(guard, failIf (b + 2) bad)]⟩
 
 /-- 意味: 1 行のテーブル `h` の、`i` 番目の列を取り出すノード。 -/
-def nth (h : String) (p : (String × String × Col) × Nat) : Node := ⟨p.1.1, false, ⟨[p.1.2], .table ⟨[p.1.2.2], false, false⟩ h "" [p.2]⟩⟩
+def nth (h : String) (p : (String × String × Col) × Nat) : Node := ⟨p.1.1, false, ⟨[p.1.2], .table ⟨[p.1.2.2], false, []⟩ h "" [p.2]⟩⟩
 
 /-- 意味: 行を変える文の式を計算するノードの名前。 -/
 def Dml.main (next : String) : Dml → String

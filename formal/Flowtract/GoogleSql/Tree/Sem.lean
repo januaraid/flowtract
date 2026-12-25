@@ -310,11 +310,11 @@ def Extreme (kind : String) (k : Nat) (rows : List (List Value)) (r : List Value
     if kind = "MAX" then Core.Value.le (some y) (some x) = true else Core.Value.le (some x) (some y) = true
 
 open Classical in
-/-- 意味: `HAVING MAX`・`HAVING MIN` に合う行。指定が無ければ、すべての行。 -/
+/-- 意味: `HAVING MAX`・`HAVING MIN` に合う行。`WHERE` では、位置 `k` の値が TRUE の行。指定が無ければ、すべての行。 -/
 noncomputable def chosenRows (having : Option String) (k : Nat) (rows : List (List Value)) : List (List Value) :=
   match having with
   | none => rows
-  | some kind => rows.filter fun r => Extreme kind k rows r
+  | some kind => rows.filter fun r => if kind = "WHERE" then r[k]? = some (some (.bool true)) else Extreme kind k rows r
 
 /-! ## Parts of the rules that evaluate nothing -/
 
@@ -340,7 +340,7 @@ def CountOf : Option Expr → Option Nat → Prop
 order keys.
 
 意味: グループの行の値の並び `rows` から、集約関数 `f` が読む引数の並び `used`。行を、`ORDER BY` のキーの順（同順位は任意の順、キーが無ければ任意の
-順）に並べ、`HAVING MAX`・`HAVING MIN` に合う行を選び、引数の列だけを取り出し、`IGNORE NULLS`、`DISTINCT`、`LIMIT` の順に減らす。NULL を読み飛ばす関数の
+順）に並べ、`HAVING MAX`・`HAVING MIN`（`PIVOT` では、条件）に合う行を選び、引数の列だけを取り出し、`IGNORE NULLS`、`DISTINCT`、`LIMIT` の順に減らす。NULL を読み飛ばす関数の
 `LIMIT` は、NULL を数えない（`nullsRead`）。
 `RESPECT NULLS` は、それが既定である ARRAY_AGG にだけ、ここでの意味がある。 -/
 def ReadRows (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having : Option String) (order : List OrderItem)
@@ -348,12 +348,53 @@ def ReadRows (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having :
   let k := width - order.length - having.toList.length
   let keys (r : List Value) := r.drop (k + having.toList.length)
   ∃ rows' n, CountOf limit n ∧ (nulls = "RESPECT_NULLS" → f.name = "GoogleSQL:array_agg") ∧
-    (∀ kind, having = some kind → kind = "MAX" ∨ kind = "MIN") ∧
+    (∀ kind, having = some kind → kind = "MAX" ∨ kind = "MIN" ∨ kind = "WHERE") ∧
     rows'.Perm rows ∧ (rows'.Pairwise fun a b => ¬ KeysBefore order (keys b) (keys a)) ∧
     let l := once distinct (withoutNulls (nullsRead f nulls limit) ((chosenRows having k rows').map (·.take k)))
     used = match n with
       | none => l
       | some n => l.take n
+
+/-- 意味: `INTERSECT DISTINCT` と `EXCEPT DISTINCT` の行。`vss` は、入力ごとの行の並び。
+
+* `INTERSECT DISTINCT` — すべての入力に現れる行を、1 つずつ。
+* `EXCEPT DISTINCT` — 最初の入力に現れ、残りのどの入力にも現れない行を、1 つずつ。`a EXCEPT DISTINCT b EXCEPT DISTINCT c` は、左から順に除く
+  ことなので、`b` か `c` に現れる行を除くことと同じ。
+
+行が同じとは、すべての列の値が同じこと。NULL どうしは同じ値とする。 -/
+def SetRows (kind : String) (vss : List (List (List Value))) (ds : List (List Value)) : Prop :=
+  ds.Nodup ∧ match kind, vss with
+    | "INTERSECT_DISTINCT", a :: rest => ∀ v, v ∈ ds ↔ v ∈ a ∧ ∀ vs ∈ rest, v ∈ vs
+    | "EXCEPT_DISTINCT", a :: rest => ∀ v, v ∈ ds ↔ v ∈ a ∧ ∀ vs ∈ rest, v ∉ vs
+    | _, _ => False
+
+/-! ### PIVOT and UNPIVOT -/
+
+/-- 意味: `PIVOT` の列に入る集約。`FOR` の式の値が、`IN` に並べた値と同じ行だけを読む。NULL は NULL と同じ値とする。 -/
+def Agg.whereSame (target value : Expr) : Agg → Option Agg
+  | .mk f t as d n none is l =>
+    let k := as.length - is.length
+    let same : Expr := .call ⟨"GoogleSQL:$is_not_distinct_from", ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩ (.simple "BOOL") [target, value]
+    some (.mk f t (as.take k ++ same :: as.drop k) d n (some "WHERE") is l)
+  | .mk _ _ _ _ _ (some _) _ _ => none
+
+/-- 意味: `PIVOT` の作る列のすべて。列は、集約の番号と、`IN` に並べた値の番号で決まる。 -/
+def pivotAggs (calls : List Agg) (target : Expr) (values : List Expr) (cols : List (Col × Int × Int)) : Option (List (Col × Agg)) :=
+  cols.mapM fun (c, i, j) => do some (c, ← (← calls[i.toNat]?).whereSame target (← values[j.toNat]?))
+
+/-- 意味: 定数の式の値。 -/
+def litOf? : Expr → Option Value
+  | .lit _ l _ _ => l.value?
+  | _ => none
+
+/-- 意味: `UNPIVOT` が行 `r` から作る行。`IN` に並べた列の組ごとに 1 行で、元の行に、組の列の値を入れた列 `values` と、組の名前を入れた列 `label` を
+足す。組の列の値がすべて NULL の行は、`nulls`（`INCLUDE NULLS`）のときだけ作る。 -/
+def unpivoted (values : List ColId) (label : ColId) (nulls : Bool) (args : List (List ColId × Value)) (r : Asn) : Option (List Asn) := do
+  let rows ← args.mapM fun a => do some (← r.vals a.1, a.2)
+  some ((rows.filter fun p => nulls || p.1.any (·.isSome)).map fun p => r.with (.of (values ++ [label]) (p.1 ++ [p.2])))
+
+/-- The rows UNPIVOT reads: those of its input, with the columns it passes on. -/
+def passedOn (i : Scan) (ps : List (Col × Expr)) : Scan := .project ⟨i.head.all ++ ps.map (·.1), false, []⟩ ps i
 
 /-! ### Window frames -/
 
@@ -797,6 +838,10 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
       Scan.Ev x o (.setOp h "UNION_ALL" is) (.ok l)
   | unionDistinct {x o h is vs} {ds : List (List Value)} : Inputs.Ev x o is (.ok vs) → ds.Nodup → (∀ v, v ∈ ds ↔ v ∈ vs) →
       Scan.Ev x o (.setOp h "UNION_DISTINCT" is) (.ok (ds.map (Asn.of h.ids)))
+  /-- INTERSECT and EXCEPT: the rows of every input on its own. -/
+  | setRows {x o h k is} {vss ds : List (List _)} : vss.length = is.length →
+      (∀ (j : Nat) i vs, is[j]? = some i → vss[j]? = some vs → Inputs.Ev x o [i] (.ok vs)) → SetRows k vss ds →
+      Scan.Ev x o (.setOp h k is) (.ok (ds.map (Asn.of h.ids)))
   | unionErr {x o h k is e} : Inputs.Ev x o is (.error e) → Scan.Ev x o (.setOp h k is) (.error e)
   | array {x o h i a c off on out l k l'} : InputOf.Ev x o i (.ok l) →
       Unnest.Ev x o a (c.id :: (off.map (·.id)).toList) on out l (.ok k) → Delivered h k l' →
@@ -812,6 +857,9 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   | grouping {x o h i ks as gs cs b l l'} : Scan.Ev x o b (.ok l) → (if h.ordered then l' = l else l'.Perm l) →
       Scan.Ev x o (.grouping h i ks as gs cs b) (.ok l')
   | groupingErr {x o h i ks as gs cs b e} : Scan.Ev x o b (.error e) → Scan.Ev x o (.grouping h i ks as gs cs b) (.error e)
+  /-- The body the reader wrote (`Tree.Keys`). -/
+  | keyed {x o h s b l l'} : Scan.Ev x o b (.ok l) → (if h.ordered then l' = l else l'.Perm l) → Scan.Ev x o (.keyed h s b) (.ok l')
+  | keyedErr {x o h s b e} : Scan.Ev x o b (.error e) → Scan.Ev x o (.keyed h s b) (.error e)
   | withsErr {x o h es q e} : Scan.Ev (x.addAll o es) o q (.error e) → Scan.Ev x o (.withs h es q) (.error e)
   | withRef {x o h n s o' x' l vs l'} : x.withs.lookup n = some (s, o', x') → Scan.Ev x' o' s (.ok l) →
       l.mapM (Asn.vals · s.head.ids) = some vs → l'.Perm (vs.map (Asn.of h.ids)) →
@@ -826,6 +874,17 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
       Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)
   | tvfArgErr {x o h n a rs out as is sig e} : TvfArgs.Ev x o as (.error e) →
       Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)
+  /-- PIVOT: a grouping by the keys. Each column holds an aggregate of the rows of the group that match its value. -/
+  | pivot {x o h i ks calls t vs cs as res} : pivotAggs calls t vs cs = some as → Scan.Ev x o (.aggregate h i ks as) res →
+      Scan.Ev x o (.pivot h i ks calls t vs cs) res
+  | unpivot {x o h i vs c ls as ps n k l rows l'} : ls.mapM litOf? = some l → ls.length = as.length → (∀ a ∈ as, a.length = vs.length) →
+      Scan.Ev x o (passedOn i ps) (.ok k) →
+      k.mapM (unpivoted (vs.map (·.id)) c.id n ((as.map fun a => a.map (·.id)).zip l)) = some rows → Delivered h rows.flatten l' →
+      Scan.Ev x o (.unpivot h i vs c ls as ps n) (.ok l')
+  | unpivotErr {x o h i vs c ls as ps n e} : Scan.Ev x o (passedOn i ps) (.error e) → Scan.Ev x o (.unpivot h i vs c ls as ps n) (.error e)
+  /-- TABLESAMPLE: any of the rows. Which rows are taken, and how many, depends on how the table is stored. -/
+  | sample {x o h i m z u l k l'} : Scan.Ev x o i (.ok l) → k.Sublist l → Delivered h k l' → Scan.Ev x o (.sample h i m z u) (.ok l')
+  | sampleErr {x o h i m z u e} : Scan.Ev x o i (.error e) → Scan.Ev x o (.sample h i m z u) (.error e)
   | orderBy {x o h i is l k l'} : Scan.Ev x o i (.ok l) → Arranged o is l k → Delivered h k l' →
       Scan.Ev x o (.orderBy h i is) (.ok l')
   /-- The first rows of the input in the order it delivers them. -/

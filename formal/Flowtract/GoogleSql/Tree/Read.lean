@@ -262,27 +262,32 @@ end
 /-- 意味: 定数（`ResolvedLiteralProto`）の規則。
 
 解析器は、定数のキャストを計算し、結果を 1 つの定数にする。どの計算を経たかは答えから分からないので、受け入れてよい定数かどうかは、
-その書かれ方で決める（`constantReasons`）。`has_explicit_type` は木に残すだけで、判断には使わない。 -/
-def literalRule (env : Env) : Rule Msg (Ty × Lit × Bool × Int) :=
+その書かれ方で決める（`constantReasons`）。`has_explicit_type` は木に残すだけで、判断には使わない。
+
+`fixed` は、解析器が定数の場所に付ける、「定数をパラメータに置き換えてはならない」という印（`preserve_in_literal_remover`）の有無。値は変わらない。 -/
+def literalRule (env : Env) (fixed : Bool := false) : Rule Msg (Ty × Lit × Bool × Int) :=
   (message "ResolvedLiteralProto"
     (fMsg _ "parent" (valueBase env) **
       fMsg _ "value" (message "ValueWithTypeProto"
         (fMsg _ "type" ty ** fOnly _ "annotation_map" (emptyMsg "AnnotationMapProto") **
           fMsg _ "value" (litRule Proto.maxDepth))) **
       fBool _ "has_explicit_type" **
-      fNum _ "float_literal_id" ** fOnly _ "preserve_in_literal_remover" (.bool false))).comp
+      fNum _ "float_literal_id" ** fBool _ "preserve_in_literal_remover")).comp
     (Rule.build
-      (fun (t, (t', _, l), e, f, _) =>
-        if t' = t ∧ l.fits t then .ok (t, l, e, f)
+      (fun (t, (t', _, l), e, f, k) =>
+        if k ≠ fixed then refuse (.value "ResolvedLiteralProto" "preserve_in_literal_remover" (toString k) (toString fixed))
+        else if t' = t ∧ l.fits t then .ok (t, l, e, f)
         else refuse (.inconsistent "ResolvedLiteralProto" "the value is not a value of the type"))
-      (fun (t, l, e, f) => (t, (t, (), l), e, f, ()))
+      (fun (t, l, e, f) => (t, (t, (), l), e, f, fixed))
       (by
-        intro ⟨t, ⟨t', _, l⟩, e, f, _⟩ b h
+        intro ⟨t, ⟨t', _, l⟩, e, f, k⟩ b h
         dsimp only at h
         split at h
-        · rename_i hc
+        · cases h
+        split at h
+        · rename_i hk hc
           cases h
-          rw [hc.1]
+          rw [hc.1, Decidable.not_not.1 hk]
         · cases h))
 
 /-! ## Columns of an expression, signatures -/
@@ -510,23 +515,27 @@ def groupRule (env : Env) (e : Rule Msg Expr) : Rule Msg WinGroup :=
       fMsgs _ "analytic_function_list" (computedCall Win.type (winRule env e)))).comp
     (Rule.iso (fun (p, o, f) => WinGroup.mk p o f) (fun (.mk p o f) => (p, o, f)) fun _ => rfl)
 
+/-- The values of `node_source` that say how a scan was written and nothing about its rows: the argument `TABLE t` of a table
+function, and the scan by which the analyzer brings the columns of an input of BY NAME or CORRESPONDING into order. -/
+def sources : List String := ["table_clause", "resolver_set_operation_corresponding"]
+
 /-- 意味: 走査に共通の部分（`ResolvedScanProto`）の規則。 -/
 def headRule : Rule Msg Head :=
   (message "ResolvedScanProto"
     (fMsgs _ "column_list" colRule ** fBool _ "is_ordered" ** fText _ "node_source")).comp
     (Rule.build
       (fun (c, o, s) =>
-        if s = "" then .ok (⟨c, o, false⟩ : Head)
-        else if s = "table_clause" then .ok ⟨c, o, true⟩
-        else refuse (.value "ResolvedScanProto" "node_source" s "\"\" and \"table_clause\""))
-      (fun h => (h.all, h.ordered, if h.tableClause then "table_clause" else ""))
+        if s = "" then .ok (⟨c, o, []⟩ : Head)
+        else if s ∈ sources then .ok ⟨c, o, [s]⟩
+        else refuse (.value "ResolvedScanProto" "node_source" s "\"\", \"table_clause\" and \"resolver_set_operation_corresponding\""))
+      (fun h => (h.all, h.ordered, h.notes.headD ""))
       (by
         intro ⟨c, o, s⟩ h hp
         dsimp only at hp
         split at hp
         · rename_i hs; cases hp; simp [hs]
         · split at hp
-          · rename_i hs; cases hp; simp [hs]
+          · cases hp; simp
           · cases hp))
 
 /-- A reference to a table or model by a name that is written twice, with a number. -/
@@ -580,6 +589,33 @@ def tvfArg (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg TvfArg :=
         split at h <;> cases h <;> rfl))
 
 /-! ### The kinds of expressions -/
+
+/-- As `arm`, for a constructor that not every content fits. -/
+def armIf {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (name : String) (r : Rule Msg γ)
+    (mk : γ → V β) (un : β → Option γ) (h : ∀ c b, mk c = .ok b → un b = some c) : Arm β where
+  name := name
+  rule :=
+    { parse := fun m => r.parse m >>= mk
+      write := fun b => match un b with
+        | some c => r.write c
+        | none => default
+      sound := by
+        intro m b hp
+        obtain ⟨c, hc, hb⟩ := bind_ok.mp hp
+        rw [r.sound m c hc, Plain.eq b, h c b hb, Plain.eq c] }
+
+/-- A set operation is read as itself, or with the body that groups its rows by a text (`Tree.Keys`). -/
+theorem readSetOp_eq (h : Head) (k : String) (is : List (Scan × List Col)) :
+    readSetOp h k is = .setOp h k is ∨ ∃ b, readSetOp h k is = .keyed h (.setOp h k is) b := by
+  unfold readSetOp; split
+  · exact .inr ⟨_, rfl⟩
+  · exact .inl rfl
+
+/-- 意味: 集合演算の走査と、列の対応の付け方の注記。注記は、位置による対応のときは無い。 -/
+def matched : Head × String × List (Scan × List Col) × String × String → V Scan
+  | (h, k, is, m, p) =>
+    if h.notes ≠ [] then refuse (.value "ResolvedSetOperationScanProto" "parent" "a node_source" "none")
+    else .ok (readSetOp { h with notes := if (m, p) = ("BY_POSITION", "STRICT") then [] else [m, p] } k is)
 
 /-- 意味: 種類が 1 つの構成子に当たるノードの規則を、`choice` の 1 つにする。`un` は構成子の中身を
 取り出す。 -/
@@ -690,12 +726,16 @@ def scanTag : Scan → String
   | .project .. => "resolved_project_scan_node"
   | .join .. => "resolved_join_scan_node"
   | .aggregate .. | .grouping .. => "resolved_aggregate_scan_base_node"
+  | .keyed _ s _ => scanTag s
   | .analytic .. => "resolved_analytic_scan_node"
   | .setOp .. => "resolved_set_operation_scan_node"
   | .array .. => "resolved_array_scan_node"
   | .withs .. => "resolved_with_scan_node"
   | .withRef .. => "resolved_with_ref_scan_node"
   | .tvf .. => "resolved_tvfscan_node"
+  | .pivot .. => "resolved_pivot_scan_node"
+  | .unpivot .. => "resolved_unpivot_scan_node"
+  | .sample .. => "resolved_sample_scan_node"
   | .orderBy .. => "resolved_order_by_scan_node"
   | .limit .. => "resolved_limit_offset_scan_node"
 
@@ -737,6 +777,28 @@ def groupingRule : Nat → Rule Msg GroupingSet
         arm "resolved_grouping_set_product_node" (message "ResolvedGroupingSetProductProto" (fMsgs _ "input_list" (groupingRule n)))
           .product (fun | .product x => some x | _ => none) (fun _ => rfl)]
       groupingTag (fun _ => [])
+
+/-- 意味: `PIVOT` の `IN` に並べた値の規則。値は定数だけ。 -/
+def pivotValue (env : Env) : Rule Msg Expr :=
+  oneArm "AnyResolvedExprProto" "resolved_literal_node"
+    ((literalRule env true).comp (Rule.build (fun (t, l, x, f) => .ok (.lit t l x f))
+      (fun | .lit t l x f => (t, l, x, f) | _ => default) (by rintro ⟨t, l, x, f⟩ b h; cases h; rfl)))
+
+/-- 意味: `UNPIVOT` の、組の名前の規則。 -/
+def unpivotLabel (env : Env) : Rule Msg Expr :=
+  (literalRule env).comp (Rule.build (fun (t, l, x, f) => .ok (.lit t l x f))
+    (fun | .lit t l x f => (t, l, x, f) | _ => default) (by rintro ⟨t, l, x, f⟩ b h; cases h; rfl))
+
+/-- 意味: `PIVOT` の記述を断る理由。集約の `HAVING` と、番号や型の合わない列。 -/
+def pivotReasons (calls : List Agg) (values : List Expr) (cols : List (Col × Int × Int)) : List ReadRefusal :=
+  (if calls.all fun | .mk _ _ _ _ _ h _ _ => h.isNone then [] else [.value "ResolvedPivotScan" "pivot_expr_list" "a call with HAVING" "calls without HAVING"]) ++
+  (if cols.all fun (c, i, j) => 0 ≤ i && 0 ≤ j && j.toNat < values.length && (calls[i.toNat]?).any (·.type = c.type) then []
+    else [.inconsistent "ResolvedPivotScan" "a column that is no call for a value"])
+
+/-- 意味: `UNPIVOT` の記述を断る理由。列の並びの長さや型が合わないもの。 -/
+def unpivotReasons (values : List Col) (label : Col) (labels : List Expr) (args : List (List Col)) : List ReadRefusal :=
+  if labels.length = args.length ∧ labels.all (·.type = label.type) ∧ args.all fun a => a.map (·.type) = values.map (·.type) then []
+  else [.inconsistent "ResolvedUnpivotScan" "columns or labels of other types than the columns they fill"]
 
 /-- 意味: 走査の種類の表。 -/
 def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Scan) :=
@@ -788,29 +850,49 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
               fMsgs _ "grouping_call_list" (message "ResolvedGroupingCallProto"
                 (fMsg _ "group_by_column" keyRef ** fMsg _ "output_column" colRule)))).comp
             (Rule.check fun (_, _, k, _, g, c) => groupingReasons k g c)))))
-      (fun (h, i, k, a, g, c) => if g.isEmpty && c.isEmpty then .aggregate h i k a else .grouping h i k a g c (groupingBody h i k a g c))
-      (fun | .aggregate h i k a => some (h, i, k, a, [], []) | .grouping h i k a g c _ => some (h, i, k, a, g, c) | _ => none)
+      (fun (h, i, k, a, g, c) => if g.isEmpty && c.isEmpty then readAggregate h i k a else .grouping h i k a g c (groupingBody h i k a g c))
+      (fun
+        | .aggregate h i k a | .keyed _ (.aggregate h i k a) _ => some (h, i, k, a, [], [])
+        | .grouping h i k a g c _ => some (h, i, k, a, g, c)
+        | _ => none)
       (by
         intro ⟨h, i, k, a, g, c⟩
         by_cases he : (g.isEmpty && c.isEmpty) = true
-        · simp only [he, ↓reduceIte]
+        · simp only [he, ↓reduceIte, readAggregate]
           simp only [Bool.and_eq_true, List.isEmpty_iff] at he; rw [he.1, he.2]
+          cases k.any (·.1.inexact) <;> rfl
         · simp only [he, Bool.false_eq_true, ↓reduceIte]),
     arm "resolved_analytic_scan_node"
       (message "ResolvedAnalyticScanProto"
         (fMsg _ "parent" headRule ** fMsg _ "input_scan" s **
           fMsgs _ "function_group_list" (groupRule env e)))
-      (fun (h, i, g) => .analytic h i g)
-      (fun | .analytic h i g => some (h, i, g) | _ => none) (fun _ => rfl),
-    arm "resolved_set_operation_scan_node"
+      (fun (h, i, g) => readAnalytic h i g)
+      (fun | .analytic h i g | .keyed _ (.analytic h i g) _ => some (h, i, g) | _ => none)
+      (fun (h, i, g) => by dsimp only [readAnalytic]; cases g.any (!·.inexact.isEmpty) <;> rfl),
+    -- `output_column_list` gives the columns by position in every mode; the analyzer has reordered them and filled in NULL already
+    armIf "resolved_set_operation_scan_node"
       (message "ResolvedSetOperationScanProto"
         (fMsg _ "parent" headRule ** fEnum _ "op_type" **
           fMsgs _ "input_item_list" (message "ResolvedSetOperationItemProto"
             (fMsg _ "scan" s ** fMsgs _ "output_column_list" colRule)) **
-          fIs _ "column_match_mode" (.enum "BY_POSITION") **
-          fIs _ "column_propagation_mode" (.enum "STRICT")))
-      (fun (h, k, is, _, _) => .setOp h k is)
-      (fun | .setOp h k is => some (h, k, is, (), ()) | _ => none) (fun _ => rfl),
+          fEnum _ "column_match_mode" ** fEnum _ "column_propagation_mode"))
+      matched
+      (fun
+        | .setOp ⟨c, o, []⟩ k is | .keyed _ (.setOp ⟨c, o, []⟩ k is) _ => some (⟨c, o, []⟩, k, is, "BY_POSITION", "STRICT")
+        | .setOp ⟨c, o, [m, p]⟩ k is | .keyed _ (.setOp ⟨c, o, [m, p]⟩ k is) _ => some (⟨c, o, []⟩, k, is, m, p)
+        | _ => none)
+      (by
+        rintro ⟨⟨c, o, n⟩, k, is, m, p⟩ b hb
+        simp only [matched] at hb
+        split at hb
+        · cases hb
+        · rename_i hn
+          obtain rfl : n = [] := by simpa using hn
+          by_cases e : (m, p) = ("BY_POSITION", "STRICT")
+          · cases e; cases hb
+            rcases readSetOp_eq ⟨c, o, []⟩ k is with e | ⟨b, e⟩ <;> simp only [↓reduceIte, e]
+          · rw [ite_eq_right e] at hb; cases hb
+            rcases readSetOp_eq ⟨c, o, [m, p]⟩ k is with e | ⟨b, e⟩ <;> simp only [e]),
     arm "resolved_array_scan_node"
       (message "ResolvedArrayScanProto"
         (fMsg _ "parent" headRule ** fMsg? _ "input_scan" s ** fMsgs _ "array_expr_list" e **
@@ -847,6 +929,30 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
       (fun (h, n, (r, o, _), as, is, a, g) => .tvf h n a r o as is g)
       (fun | .tvf h n a r o as is g => some (h, n, (r, o, ()), as, is, a, g) | _ => none)
       (fun _ => rfl),
+    arm "resolved_pivot_scan_node"
+      ((message "ResolvedPivotScanProto"
+        (fMsg _ "parent" headRule ** fMsg _ "input_scan" s ** fMsgs _ "group_by_list" (computed Expr.type e) **
+          fMsgs _ "pivot_expr_list" (aggRule env e) ** fMsg _ "for_expr" e ** fMsgs _ "pivot_value_list" (pivotValue env) **
+          fMsgs _ "pivot_column_list" (message "ResolvedPivotColumnProto"
+            (fMsg _ "column" colRule ** fNum _ "pivot_expr_index" ** fNum _ "pivot_value_index")) **
+          fOnly _ "pivot_value_collation" (emptyMsg "ResolvedCollationProto"))).comp
+        (Rule.check fun d => pivotReasons d.2.2.2.1 d.2.2.2.2.2.1 d.2.2.2.2.2.2.1))
+      (fun (h, i, k, a, t, vs, cs, _) => .pivot h i k a t vs cs)
+      (fun | .pivot h i k a t vs cs => some (h, i, k, a, t, vs, cs, ()) | _ => none) (fun _ => rfl),
+    arm "resolved_unpivot_scan_node"
+      ((message "ResolvedUnpivotScanProto"
+        (fMsg _ "parent" headRule ** fMsg _ "input_scan" s ** fMsgs _ "value_column_list" colRule ** fMsg _ "label_column" colRule **
+          fMsgs _ "label_list" (unpivotLabel env) **
+          fMsgs _ "unpivot_arg_list" (message "ResolvedUnpivotArgProto" (fMsgs _ "column_list" keyRef)) **
+          fMsgs _ "projected_input_column_list" (computed Expr.type e) ** fBool _ "include_nulls")).comp
+        (Rule.check fun d => unpivotReasons d.2.2.1 d.2.2.2.1 d.2.2.2.2.1 d.2.2.2.2.2.1))
+      (fun (h, i, vs, c, ls, as, ps, n) => .unpivot h i vs c ls as ps n)
+      (fun | .unpivot h i vs c ls as ps n => some (h, i, vs, c, ls, as, ps, n) | _ => none) (fun _ => rfl),
+    arm "resolved_sample_scan_node"
+      (message "ResolvedSampleScanProto"
+        (fMsg _ "parent" headRule ** fMsg _ "input_scan" s ** fStr _ "method" ** fMsg _ "size" e ** fEnum _ "unit"))
+      (fun (h, i, m, z, u) => .sample h i m z u)
+      (fun | .sample h i m z u => some (h, i, m, z, u) | _ => none) (fun _ => rfl),
     arm "resolved_order_by_scan_node"
       (message "ResolvedOrderByScanProto"
         (fMsg _ "parent" headRule ** fMsg _ "input_scan" s ** fMsgs _ "order_by_item_list" orderItem))

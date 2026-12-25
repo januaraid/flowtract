@@ -80,20 +80,20 @@ theorem project_real {cs : List (Col × Expr)} {es out : List Core.Expr} {hs : L
     exact ⟨k, _, (h7.map _).trans h5, h10, fun l' hd => .project h6 h9 hd⟩
 
 /-- LIMIT directly over ORDER BY. -/
-theorem top_real {h' : Head} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} {c : Expr} {n : Nat} {p : Plan} (hc : countOf c = .ok n)
+theorem top_real {h' : Head} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} {c off : Option Expr} {n : Core.Span} {p : Plan} (hc : limitSpan c off = .ok n)
     (ho : orderExprs O (slots q.cols) is = .ok os) (hh : h'.ordered = true) (hp : pick (slots q.cols) h'.cols (.limit os n q.rel) = .ok p)
     (h1 : pick (slots p.cols) h.cols p.rel = .ok P0) (h2 : checked D O P0 = .ok P) :
-    RSSim M x w G node O (.limit h (.orderBy h' i is) (some c) none) P :=
+    RSSim M x w G node O (.limit h (.orderBy h' i is) c off) P :=
   picked_real rfl h1 h2 fun {o ρo u} hO hr => by
     obtain ⟨u2, ⟨t, h3, -, p', h4, h5, h6⟩, h7⟩ := picked_runs hp hr
     obtain ⟨l, t', h8, h9, h10⟩ := hi.rows hO h3
     obtain ⟨l2, h11, h12⟩ := perm_back h10 ((perm_of_order h8).trans h4.symm)
     have harr : Arranged o is l l2 := ⟨h11, Each.pairwise (fun ρa a ρb b ha hb hk hbf => by
       rw [(before_keys (w := w) (orderExprs_ok ho) hO ha.1 hb.1).1 hbf] at hk; cases hk) (Each.flip h12) h5⟩
-    obtain ⟨t2, h13, h14⟩ := h7 h6 (Each.take n (Each.mono (fun _ _ h => h.1) h12))
-    have hm := countOf_run hc
-    refine ⟨(l2.map (Asn.only h'.ids)).take n, t2, h13, ?_, fun l' hd => .limit (.orderBy h9 harr (by simp [Delivered, hh])) hm rfl (show Delivered h _ l' from hd)⟩
-    rw [(pick_ok hp).1, ← List.map_take]
+    obtain ⟨t2, h13, h14⟩ := h7 h6 (Each.cut n (Each.mono (fun _ _ h => h.1) h12))
+    obtain ⟨hm, m, hm', e⟩ := limitSpan_run hc
+    refine ⟨n.cut (l2.map (Asn.only h'.ids)), t2, h13, ?_, fun l' hd => .limit (.orderBy h9 harr (show Delivered h' l2 (l2.map (Asn.only h'.ids)) by simp [Delivered, hh])) hm hm' (by rw [e]; exact hd)⟩
+    rw [(pick_ok hp).1, ← Core.Span.map_cut]
     exact Each.map_left.1 (Each.mono (fun _ _ h => reads_only h) h14)
 end
 

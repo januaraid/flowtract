@@ -241,6 +241,9 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - 値の型: BOOL、INT64、FLOAT64、STRING、DATE、TIMESTAMP（列の値として。リテラルと、TIMESTAMP の関数は対象外）、JSON（列の値として）、これらの ARRAY と STRUCT。
 - 問い合わせの構造: `SELECT`（同じ列を複数の名前で出力してよい）、`WHERE`、内部結合・外部結合（`LEFT`・`RIGHT`・`FULL`・`CROSS`、`ON`、`USING`）、`GROUP BY`、`HAVING`、
   `DISTINCT`、`UNION ALL`・`UNION DISTINCT`、`WITH`（再帰でないもの）、`UNNEST`、`ORDER BY`、`LIMIT`、`QUALIFY`、値のサブクエリ、`EXISTS`、`IN (SELECT …)`、`ARRAY(SELECT …)`（相関のあるもの、`ORDER BY` と `LIMIT` のあるものを含む）、パイプ記法で同じ木になるもの。
+- `GROUP BY`・`SELECT DISTINCT`・`UNION DISTINCT` のキー: JSON と GEOGRAPHY（それらを含む配列と STRUCT も）のほかの、値を扱えるすべての型。NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは同じ組で、
+  配列は要素ごと、STRUCT は欄ごとに比べる。組の中に違う値があるとき、どれが表示されるかを公式文書は述べないので、列ごとに、組のどの値も許される結果として扱う。
+  `PARTITION BY` には INTERVAL も使える。FLOAT64、配列、STRUCT は、公式文書が `PARTITION BY` に認めていないので断る。
 - 演算と関数: 四則（`+`・`-`・`*`・`/`）、`DIV`、`MOD`、`ABS`、比較、`BETWEEN`、`IN`、`IS NULL`・`IS TRUE`・`IS FALSE`、`AND`・`OR`・`NOT`（項の数は問わない）、`CASE`、`IF`、`COALESCE`、`IFNULL`、`NULLIF`、
   `SAFE_ADD` などと `SAFE.` の形（定義のあるもの）、`CONCAT`、`LENGTH`、`CURRENT_DATE`、日を単位とする `DATE_ADD`・`DATE_SUB`・`DATE_DIFF`、月を単位とする `DATE_TRUNC`、DATE の年・月・日の `EXTRACT`、`ARRAY_LENGTH`、配列の `OFFSET`・`SAFE_OFFSET`。
 - 集約: `COUNT`・`COUNTIF`・`SUM`・`AVG`・`MIN`・`MAX`、論理とビットの集約、`ANY_VALUE`、`ARRAY_AGG`・`ARRAY_CONCAT_AGG`・`STRING_AGG`、統計の集約（`STDDEV` など）、近似の集約（`APPROX_COUNT_DISTINCT` など）。関数が許す範囲の `DISTINCT`・`IGNORE NULLS`・`HAVING MAX`／`MIN`・`ORDER BY`・`LIMIT`。`STRING_AGG` と `ARRAY_CONCAT_AGG` の `LIMIT` は NULL を数えず、`ARRAY_AGG` の `LIMIT` は数える。`DISTINCT` は FLOAT64 と INTERVAL の値にも使える（NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは 1 つの値。どれが残るかは決まらない）。
@@ -257,7 +260,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - 依存閉包に操作（operations）がある対象。マテリアライズドビュー。
 - **テーブルを上流に持つビューを対象とするもの**（理由の文: view over a table）。
 - 値を扱えない型の値を、式が読む文、または出力する文。読まない列は妨げにならないが、`UNION DISTINCT` と表関数の入力では、すべての列を読むものとして扱う。
-- 上に無い演算、関数、構文。例: INT64 から FLOAT64 へのもの以外の列の `CAST`、`TABLESAMPLE`、`PIVOT`、再帰の `WITH`、`EXCEPT`・`INTERSECT`、`FOR SYSTEM_TIME`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`、FLOAT64 と INTERVAL の値の `GROUP BY` と `SELECT DISTINCT`、集約関数とウィンドウ関数の `SAFE.`、列の値から `STRUCT` を作る式。
+- 上に無い演算、関数、構文。例: INT64 から FLOAT64 へのもの以外の列の `CAST`、`TABLESAMPLE`、`PIVOT`、再帰の `WITH`、`EXCEPT`・`INTERSECT`、`FOR SYSTEM_TIME`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
 - 上の形でない定数。例: 型の名前を逆引用符やエスケープで書いたキャスト、入れ子のキャスト、`TIMESTAMP` のリテラル、三重引用符の文字列、`ARRAY<型>[…]`、`DATE('2024-01-01')`。解析器が答えに値だけを残し、その値の作られ方を確かめられないからである。
 - 契約の無い外部の関数・モデル。解析器は、書き間違えた名前と宣言の無い関数を見分けないので、メッセージもそう述べる。
 - 名前の無い出力の列、同じ名前の出力の列（大文字・小文字の違いは区別しない）。

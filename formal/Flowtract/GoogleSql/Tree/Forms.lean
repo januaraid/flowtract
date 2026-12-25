@@ -1,10 +1,11 @@
+import Flowtract.GoogleSql.Tree.Plain
 import Flowtract.GoogleSql.Tree.Support
 import Flowtract.GoogleSql.Tree.Constant
 
 /-!
 # Flowtract.GoogleSql.Tree.Forms — which forms of a part of a query are converted
 
-Some parts of a query are read in one form and refused in another (UNION, but not INTERSECT). A list of the refused forms kept by
+Some parts of a query are read in one form and refused in another (ORDER BY, but not NULLS LAST). A list of the refused forms kept by
 hand would not follow the conversion. Here every form is a small tree as the analyzer writes it, and whether it is supported is
 **computed by running the conversion on it** (`Form.supported`). What is written by hand is the choice of the forms and their
 names: a form that is missing here is said nowhere, and the refusal of the conversion decides.
@@ -23,7 +24,7 @@ def y : Col := ⟨2, "t", "y", int⟩
 def xs : Col := ⟨3, "t", "xs", .array int⟩
 def u : Col := ⟨4, "u", "u", int⟩
 def new (i : Nat) (t : Ty := int) : Col := ⟨i, "", "c", t⟩
-def hd (cs : List Col) (ordered : Bool := false) : Head := ⟨cs, ordered, false⟩
+def hd (cs : List Col) (ordered : Bool := false) : Head := ⟨cs, ordered, []⟩
 def t : Scan := .table (hd [x, y, xs]) "t" "" [0, 1, 2]
 /-- A second table with one column. -/
 def other : Scan := .table (hd [u]) "u" "" [0]
@@ -60,6 +61,18 @@ def grouping (sets : List GroupingSet) : Scan :=
 /-- `SELECT f(x) OVER (PARTITION BY y ORDER BY x frame) FROM t` -/
 def win (n : String) (r : Ty) (frame : Option (String × Bound × Bound)) (distinct : Bool := false) (nulls : String := "") : Scan :=
   .analytic (hd [new 9 r]) t [.mk (some [(y, false)]) (some [by_ x]) [(new 9 r, .mk (fn n) r [.col x false] distinct nulls frame)]]
+def double : Ty := .simple "DOUBLE"
+/-- `SELECT e, SUM(x) FROM t GROUP BY e` -/
+def groupBy (e : Expr) : Scan :=
+  readAggregate (hd [new 9 e.type, new 10]) t [(new 9 e.type, e)] [(new 10, .mk (fn "sum") int [.col x false] false "" none [] none)]
+/-- `UNION DISTINCT` of two inputs of `e` from `t`. -/
+def unionOf (e : Expr) : Scan :=
+  let one (i : Nat) : Scan × List Col := (.project (hd [new i e.type]) [(new i e.type, e)] t, [new i e.type])
+  readSetOp (hd [new 9 e.type]) "UNION_DISTINCT" [one 20, one 21]
+/-- `ROW_NUMBER() OVER (PARTITION BY e ORDER BY x)` -/
+def partitionBy (e : Expr) : Scan :=
+  readAnalytic (hd [new 9]) (.project (hd [x, new 8 e.type]) [(new 8 e.type, e)] t)
+    [.mk (some [(new 8 e.type, false)]) (some [by_ x]) [(new 9, .mk (fn "row_number") int [] false "" none)]]
 def bounds (s e : String) (k : Option Expr := none) : Bound × Bound := (.mk s k, .mk e none)
 def sub (kind : String) (r : Ty) (i : Option Expr := none) (s : Scan := other) : Expr := .subquery r kind [] i s
 def unnest (outer : Bool) (offset : Bool := false) (on : Option Expr := none) : Scan :=
@@ -74,12 +87,12 @@ structure Form where
   tree : Scan
 
 /-- 意味: 変換がこの書き方の例を受け付けること。変換そのものを実行して決める。 -/
-def Form.supported (f : Form) : Bool := match f.tree.conv Forms.decls [] {} with
+def Form.supported (f : Form) : Bool := match (f.tree.plain []).conv Forms.decls [] {} with
   | .ok _ => true
   | .error _ => false
 
 /-- 意味: 書き方の例が、解析器の答えとして整っていること。断られるなら、どの理由も「対応範囲の外」である。 -/
-def Form.sound (f : Form) : Bool := (V.reasons (f.tree.conv Forms.decls [] {})).all (·.kind = .unsupported)
+def Form.sound (f : Form) : Bool := (V.reasons ((f.tree.plain []).conv Forms.decls [] {})).all (·.kind = .unsupported)
 
 open Forms in
 /-- 意味: 部分のうち、書き方によって受け付けたり断ったりするものの、書き方の一覧。 -/
@@ -116,6 +129,15 @@ def forms : List Form :=
    ⟨"ANY_VALUE(… HAVING MAX …)", agg "any_value" x int false "" [] none (some "MAX")⟩,
    ⟨"an aggregate of FLOAT64 with DISTINCT", .aggregate (hd [new 9 (.simple "DOUBLE")]) t [] [(new 9 (.simple "DOUBLE"),
      .mk (fn "sum") (.simple "DOUBLE") [.cast (.simple "DOUBLE") (.col x false) false] true "" none [] none)]⟩,
+   ⟨"GROUP BY or SELECT DISTINCT of FLOAT64", groupBy (.cast double (.col x false) false)⟩,
+   ⟨"GROUP BY or SELECT DISTINCT of INTERVAL", groupBy (.lit (.simple "INTERVAL") .null false 0)⟩,
+   ⟨"GROUP BY or SELECT DISTINCT of an ARRAY", groupBy (.col xs false)⟩,
+   ⟨"GROUP BY or SELECT DISTINCT of an ARRAY of FLOAT64", groupBy (.lit (.array double) .null false 0)⟩,
+   ⟨"GROUP BY or SELECT DISTINCT of a STRUCT", groupBy (.makeStruct record [.col x false])⟩,
+   ⟨"GROUP BY or SELECT DISTINCT of a STRUCT with a FLOAT64 field", groupBy (.lit (.struct [("a", double)]) .null false 0)⟩,
+   ⟨"GROUP BY or SELECT DISTINCT of JSON", groupBy (.lit (.simple "JSON") .null false 0)⟩,
+   ⟨"UNION DISTINCT of FLOAT64", unionOf (.cast double (.col x false) false)⟩,
+   ⟨"PARTITION BY of INTERVAL", partitionBy (.lit (.simple "INTERVAL") .null false 0)⟩,
    ⟨"GROUP BY GROUPING SETS (…), with GROUPING(…)", grouping [.set [new 9], .set [new 9, new 10]]⟩,
    ⟨"GROUP BY ROLLUP(…)", grouping [.rollup [[new 9], [new 10]]]⟩, ⟨"GROUP BY CUBE(…)", grouping [.cube [[new 9], [new 10]]]⟩,
    ⟨"LAG and LEAD", win "lag" int none⟩,

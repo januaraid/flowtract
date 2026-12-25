@@ -75,11 +75,11 @@ theorem table_rows {h : Head} {n a : String} {is : List Nat} {l : List Asn} (h1 
     exact ⟨v, vals_of hn h6, rfl⟩
 
 theorem Target.Sound.rows (ht : t.Sound) {l : List Asn} (h : Scan.Ev M x o t.scan (.ok l)) : ∀ r ∈ l, ∃ v, r.vals t.ids = some v ∧ r = .of t.ids v := by
-  have h1 := table_rows h (by rw [show Head.ids ⟨t.cols, false, false⟩ = t.ids from ht.types.ids]; exact ht.nodup) (by
-    rw [show Head.ids ⟨t.cols, false, false⟩ = t.ids from ht.types.ids]
+  have h1 := table_rows h (by rw [show Head.ids ⟨t.cols, false, []⟩ = t.ids from ht.types.ids]; exact ht.nodup) (by
+    rw [show Head.ids ⟨t.cols, false, []⟩ = t.ids from ht.types.ids]
     simp only [Head.at, Target.ids, List.length_map]
     rw [List.filter_eq_self.2 fun p hp => ht.types _ (List.of_mem_zip hp).1]; simp)
-  rwa [show Head.ids ⟨t.cols, false, false⟩ = t.ids from ht.types.ids] at h1
+  rwa [show Head.ids ⟨t.cols, false, []⟩ = t.ids from ht.types.ids] at h1
 
 /-- 意味: 行の、テーブルの列の値。 -/
 def Target.val (t : Target) (r : Asn) : List Value := (r.vals t.ids).getD []
@@ -308,7 +308,7 @@ theorem unionOf_head {cs : List Col} {is : List (Scan × List Col)} : (unionOf c
 theorem union_vals {cs : List Col} (hk : AllKept cs) (hn : (cs.map (·.id)).Nodup) {is : List (Scan × List Col)} (hl : ∀ i ∈ is, (kept i.2).length = cs.length)
     {us : List (List Value)} : (∃ l, Scan.Ev M x o (unionOf cs is) (.ok l) ∧ l.mapM (Asn.vals · (cs.map (·.id))) = some us) ↔
       ∃ vss, Each (fun (i : Scan × List Col) v => Gives M x o i.1 i.2 v) is vss ∧ us.Perm vss.flatten := by
-  have hi : Head.ids ⟨cs, false, false⟩ = cs.map (·.id) := hk.ids
+  have hi : Head.ids ⟨cs, false, []⟩ = cs.map (·.id) := hk.ids
   have hw : ∀ {vss}, Each (fun (i : Scan × List Col) v => Gives M x o i.1 i.2 v) is vss → ∀ v ∈ vss.flatten, (Asn.of (cs.map (·.id)) v).vals (cs.map (·.id)) = some v := by
     intro vss h v hv
     obtain ⟨w, hw, hv⟩ := List.mem_flatten.1 hv
@@ -418,7 +418,7 @@ theorem insert_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} {src : List (Sc
   have hvals : ∀ l, Scan.Ev M x .empty u (.ok l) → ∃ us, l.mapM (Asn.vals · (vs.map (·.id))) = some us := fun l hl => by
     obtain ⟨vss, h1, h2⟩ := union_ok.1 hl
     obtain ⟨qs, h4, rfl⟩ := shuffle_map h2
-    have hi : Head.ids ⟨vs, false, false⟩ = vs.map (·.id) := hk.ids
+    have hi : Head.ids ⟨vs, false, []⟩ = vs.map (·.id) := hk.ids
     refine ⟨qs, (mapM_fun (k := id) fun p hp => ?_).2 (List.map_id _).symm⟩
     rw [hi]
     refine vals_of hn ?_

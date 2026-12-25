@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Convert
+import Flowtract.GoogleSql.Tree.Plain
 
 /-!
 # Flowtract.GoogleSql.Tree.Obstacles — every part of a tree the conversion refuses
@@ -129,7 +129,11 @@ def Scan.obstacles (D : Decls) : Scan → List ReadRefusal
   | .aggregate h i ks as | .grouping h i ks as _ _ _ =>
     scanReasons D [i] (.aggregate { h with all := ks.map (·.1) } i.stub (ks.map fun c => (c.1, c.2.stub)) []) ++
       i.obstacles D ++ Computed.obstacles D ks ++ Aggs.obstacles D h i as
+  | .keyed _ _ b => b.obstacles D
   | .analytic h i gs => i.obstacles D ++ Groups.obstacles D h i gs
+  | .pivot h i ks cs t vs ps => scanReasons D [] (.pivot h i ks cs t vs ps) ++ i.obstacles D
+  | .unpivot h i vs c ls as ps n => scanReasons D [] (.unpivot h i vs c ls as ps n) ++ i.obstacles D
+  | .sample h i m z u => scanReasons D [] (.sample h i m z u) ++ i.obstacles D
   | .setOp h k is => is.flatMap (fun i => scanReasons D [i.1] (.setOp h k [(i.1.stub, i.2)])) ++ Inputs.obstacles D is
   | .array h i as cs off on outer =>
     (match i with
@@ -146,7 +150,7 @@ end
 
 /-- 意味: 文の変換が断った理由に、残りの部分だけを見て断る理由を加えたもの。同じ理由は 1 回だけ挙げる。 -/
 def Stmt.reasons (D : Decls) (s : Stmt) (r : Refusals) : Refusals :=
-  ⟨r.first, ((r.more ++ s.scan.obstacles D).filter (· ≠ r.first)).eraseDups⟩
+  ⟨r.first, ((r.more ++ (s.plain D.externs).scan.obstacles D).filter (· ≠ r.first)).eraseDups⟩
 
 /-- The function a reason is about. -/
 def ReadRefusal.about? : ReadRefusal → Option String
@@ -162,7 +166,7 @@ def unreadReasons (D : Decls) (sql : String) (m : Proto.Msg) (r : Refusals) : Re
   | .error _ => (r, [])
   | .ok s =>
     let known := r.all.filterMap (·.about?)
-    let more := (s.scan.obstacles D).filter fun x => !(x.about?.map (known.contains ·)).getD false
+    let more := ((s.plain D.externs).scan.obstacles D).filter fun x => !(x.about?.map (known.contains ·)).getD false
     (⟨r.first, ((r.more ++ more).filter (· ≠ r.first)).eraseDups⟩, s.output.map (·.1))
 
 end Flowtract.GoogleSql.Tree

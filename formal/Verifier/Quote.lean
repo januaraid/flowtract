@@ -86,6 +86,7 @@ deriving instance ToExpr for FreshFn
 deriving instance ToExpr for PosFn
 deriving instance ToExpr for WinFn
 deriving instance ToExpr for AggCall
+deriving instance ToExpr for Span
 deriving instance ToExpr for Rel
 deriving instance ToExpr for Node
 deriving instance ToExpr for Form

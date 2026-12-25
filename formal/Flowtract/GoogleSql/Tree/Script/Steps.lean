@@ -404,8 +404,8 @@ theorem nth_ev {m : Meaning} {T : Tables} {h : String} {vs : Row} (hT : ∀ r, T
     Put (nth h ((n, name), k)).stmt.types (Stmt.Ev m T (nth h ((n, name), k)).stmt) res ↔ res = .ok [[a]] := by
   have ht : (nth h ((n, name), k)).stmt.types = [ty] := by simp [nth, Stmt.types, hty]
   have hc : kept [name.2] = [name.2] := AllKept.kept (by simpa [AllKept] using (by simp [hty] : name.2.type.sql?.isSome = true))
-  have hh : Head.ids ⟨[name.2], false, false⟩ = [name.2.id] := by simp only [Head.ids, Head.cols, hc, List.map_cons, List.map_nil]
-  have hat : (Head.mk [name.2] false false).at [k] = [k] := by simp [Head.at, hty]
+  have hh : Head.ids ⟨[name.2], false, []⟩ = [name.2.id] := by simp only [Head.ids, Head.cols, hc, List.map_cons, List.map_nil]
+  have hat : (Head.mk [name.2] false []).at [k] = [k] := by simp [Head.at, hty]
   have hst : store vs k = some a := ha
   have hv : (Asn.of [name.2.id] [a]).vals [name.2.id] = some [a] := by simp [Asn.vals, Asn.of, List.mapM_cons]
   have hs : ∀ {res}, Stmt.Ev m T (nth h ((n, name), k)).stmt res ↔ res = .ok [[a]] := by
@@ -818,8 +818,8 @@ theorem command_typed {m : Meaning} {T : Tables} {c : Command} (hc : c.sound = t
 
 theorem settled_of {m : Meaning} {T : Tables} {t : Target} (ht : t.Sound) (h : Fits t.types (T t.name)) : t.Settled m (.mk T []) := by
   intro as h1 r hr
-  have hids : Head.ids ⟨t.cols, false, false⟩ = t.ids := ht.types.ids
-  have hat : Head.at ⟨t.cols, false, false⟩ (List.range t.cols.length) = List.range t.cols.length := by
+  have hids : Head.ids ⟨t.cols, false, []⟩ = t.ids := ht.types.ids
+  have hat : Head.at ⟨t.cols, false, []⟩ (List.range t.cols.length) = List.range t.cols.length := by
     simp only [Head.at]
     rw [List.filter_eq_self.2 fun p hp => ht.types _ (List.of_mem_zip hp).1, List.map_snd_zip (by simp)]
   have hlen : t.types.length = t.cols.length := allKept_types ht.types
@@ -831,7 +831,7 @@ theorem settled_of {m : Meaning} {T : Tables} {t : Target} (ht : t.Sound) (h : F
     obtain ⟨s, h6, h7⟩ := mapM_from h3 h5
     rw [hat] at h7
     have h8 : vs.length = t.cols.length := by simpa using mapM_len h7
-    have h9 : t.val (Asn.of (Head.ids ⟨t.cols, false, false⟩) vs) = vs := by
+    have h9 : t.val (Asn.of (Head.ids ⟨t.cols, false, []⟩) vs) = vs := by
       rw [hids] at hv ⊢
       have := vals_of ht.nodup (vs := vs) (by simp [Target.ids, h8])
       exact Option.some.inj (hv.symm.trans this)

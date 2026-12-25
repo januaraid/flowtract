@@ -14,7 +14,7 @@ open Core (Value)
 variable (M : Meaning)
 
 def c (i : Nat) (t : String) : Col := ⟨i, "t", "c", .simple t⟩
-def hd (cs : List Col) : Head := ⟨cs, false, false⟩
+def hd (cs : List Col) : Head := ⟨cs, false, []⟩
 
 /-- A stored row of columns that all have values. -/
 def st (vs : List Value) : Stored := (vs[·]?)

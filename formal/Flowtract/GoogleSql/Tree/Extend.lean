@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Plain
 import Flowtract.GoogleSql.Tree.Pipeline
 import Flowtract.GoogleSql.Core.Within
 
@@ -139,6 +140,8 @@ theorem Scan.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : 
     simp only [Scan.conv]; exact .bind (Input.conv_within h _ _ _) fun _ => .refl _
   | .withs .. => by simp only [Scan.conv]; steps
   | .grouping .. => by simp only [Scan.conv]; steps
+  | .keyed .. => by simp only [Scan.conv]; steps
+  | .pivot .. | .unpivot .. | .sample .. => by simp only [Scan.conv]; exact .refl _
   | .withRef .. => by simp only [Scan.conv]; steps
   | .tvf .. => by
     simp only [Scan.conv, show Decls.tvf? D₂ = Decls.tvf? D₁ from rfl, show Decls.noTvf D₂ = Decls.noTvf D₁ from rfl]
@@ -146,13 +149,15 @@ theorem Scan.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : 
   | .orderBy .. => by simp only [Scan.conv]; steps
   | .limit _ (.orderBy ..) _ _ => by simp only [Scan.conv]; steps
   | .limit _ (.singleRow ..) _ _ | .limit _ (.table ..) _ _ | .limit _ (.filter ..) _ _ | .limit _ (.project ..) _ _ | .limit _ (.join ..) _ _
-  | .limit _ (.aggregate ..) _ _ | .limit _ (.analytic ..) _ _ | .limit _ (.setOp ..) _ _ | .limit _ (.array ..) _ _ | .limit _ (.withs ..) _ _ | .limit _ (.grouping ..) _ _
+  | .limit _ (.aggregate ..) _ _ | .limit _ (.analytic ..) _ _ | .limit _ (.setOp ..) _ _ | .limit _ (.array ..) _ _ | .limit _ (.withs ..) _ _ | .limit _ (.grouping ..) _ _ | .limit _ (.keyed ..) _ _
+  | .limit _ (.pivot ..) _ _ | .limit _ (.unpivot ..) _ _ | .limit _ (.sample ..) _ _
   | .limit _ (.withRef ..) _ _ | .limit _ (.tvf ..) _ _ | .limit _ (.limit ..) _ _ => by rw [Scan.conv, Scan.conv] <;> first | steps | (intros; contradiction)
 theorem Scan.sorted_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ s : Scan, Keeps (s.sorted D₁ W o) (s.sorted D₂ W o)
   | .orderBy .. => by simp only [Scan.sorted]; steps
   | .limit .. => by simp only [Scan.sorted]; steps
   | .project .. => by simp only [Scan.sorted]; steps
-  | .singleRow .. | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf .. => by
+  | .singleRow .. | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .keyed .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf ..
+  | .pivot .. | .unpivot .. | .sample .. => by
     simp only [Scan.sorted]; exact .refl _
 theorem On.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ e : Option Expr, Keeps (On.conv D₁ W o cur e) (On.conv D₂ W o cur e)
   | none => by simp only [On.conv]; exact .refl _
@@ -188,7 +193,7 @@ theorem Stmt.conv_within {D D' : Decls} (h : D.Within D') (s : Stmt) : Keeps (s.
   obtain ⟨T', E', C', M'⟩ := D'
   obtain rfl : E' = E := h.externs
   obtain rfl : M' = M := h.models
-  unfold Stmt.conv
+  unfold Stmt.conv Stmt.convPlain
   refine .bind (Scan.conv_within h _ _ _) fun q => .bind (.refl _) fun ts => .bind (.refl _) fun ps x hx => ?_
   dsimp only at hx ⊢
   generalize (if ps = List.range q.cols.length then q.rel else Core.Rel.project (ps.map .col) q.rel) = r at hx ⊢

@@ -49,20 +49,6 @@ def Value.isNaN : Value → Bool
   | some (.float x) => x.isNaN
   | _ => false
 
-/-- **The value that stands for all values equal to it where values are grouped.** All NaN values are one, `0` and `-0` are one ("Grouping
-with floating point types", data-types), and two INTERVAL values are one if they are as long. Every other value stands for itself.
-
-意味: 重複を除くときに、等しい値を代表する値。NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは、同じ代表を持つ。ほかの値の代表は、その値自身。 -/
-def Value.standard : Value → Value
-  | some (.float x) => some (.float (if x.isNaN then .nan else if x.beq (.ofInt 0) then .ofInt 0 else x))
-  | some (.interval m d u) => some (.interval 0 0 (intervalMicros m d u))
-  | v => v
-
-theorem Value.standard_isSome (v : Value) : v.standard.isSome = v.isSome := by
-  cases v with
-  | none => rfl
-  | some d => cases d <;> rfl
-
 /-- 意味: 列ごとに、値を代表する値にした行。 -/
 def Row.standard (r : Row) : Row := r.map Value.standard
 

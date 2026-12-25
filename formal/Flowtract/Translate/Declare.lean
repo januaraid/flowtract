@@ -396,6 +396,31 @@ theorem context_unique (cs : List ContractDecl) : ((registrations cs).map (·.co
   rw [List.map_map]
   exact h _
 
+/-- 題名: 契約が結び付く関数は、Flowtract が意味を与えた関数ではないので、読み取りが付け加える関数の呼び出しに使われることは無い
+
+The parts the reader adds (`Tree.addedFn`) have the number 0 and the name of a function with a meaning.
+
+変数:
+* `tables` — 宣言された表
+* `cs` — 契約の並び
+* `n` — 関数の名前 -/
+theorem extern_not_added (tables : List Schema.Table) (cs : List ContractDecl) (n : String) (hn : Tree.usesOf n ≠ []) :
+    (treeDecls tables cs).extern? n (Tree.addedFn n).sig = none := by
+  unfold Tree.Decls.extern?
+  refine Option.map_eq_none_iff.2 (List.find?_eq_none.2 fun e he h => ?_)
+  obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
+  have h1 := (of_decide_eq_true h1).1
+  rcases List.mem_append.1 he with he | he
+  · obtain ⟨r, hr, he⟩ := List.mem_flatMap.1 he
+    obtain ⟨c, _, rfl⟩ := List.mem_map.1 he
+    obtain ⟨x, _, rfl⟩ := List.mem_map.1 hr
+    have h2 := of_decide_eq_true h2
+    simp only [firstContext, Tree.addedFn] at h2
+    omega
+  · obtain ⟨d, hd, rfl⟩ := List.mem_map.1 he
+    obtain ⟨-, h4⟩ := List.mem_filter.1 hd
+    exact hn (h1 ▸ (of_decide_eq_true h4).2)
+
 theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' ∉ p.name.toList := by
   have hr : p ∈ (routinePlaces fn).getD [] → ':' ∉ p.name.toList := fun h => by
     unfold routinePlaces routine? at h

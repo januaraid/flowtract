@@ -305,7 +305,7 @@ theorem left_ok (ht : t.Sound) {old : String} {ts : List (Asn × Nat)} (hts : �
     rcases List.mem_append.1 hc with h | h
     · exact ht.types c h
     · cases List.mem_singleton.1 h; rfl
-  have hids : Head.ids ⟨t.cols ++ [k.row], false, false⟩ = t.ids ++ [k.row.id] := (ids_snoc (c := k.row) rfl).trans (by rw [ht.types.ids]; rfl)
+  have hids : Head.ids ⟨t.cols ++ [k.row], false, []⟩ = t.ids ++ [k.row.id] := (ids_snoc (c := k.row) rfl).trans (by rw [ht.types.ids]; rfl)
   have hlen : (t.cols ++ [k.row]).length = t.cols.length + 1 := by simp
   have hold : ∀ l, Scan.Ev M x .empty (oldRows k t old) (.ok l) ↔ ∃ qs : List (Asn × Nat), qs.Perm ts ∧ l = qs.map fun q => .of (t.ids ++ [k.row.id]) (t.row q) := fun l => by
     unfold oldRows

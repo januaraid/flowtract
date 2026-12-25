@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.PlainEv
 import Flowtract.GoogleSql.Tree.Pipeline
 import Flowtract.GoogleSql.Tree.View
 import Flowtract.GoogleSql.Tree.Preserve
@@ -23,7 +24,10 @@ theorem Stmt.sim {D : Decls} {w : World} {db : Source} {node : String} {T : Tabl
     (h : s.conv D = .ok (cols, r)) (hT : TablesOk D T db) {ρo : Row} (hc : r.DocClean w db node ρo) {res}
     (hv : Stmt.Ev (meaning D w node) T s res) :
     ∃ t, res = .ok t ∧ r.Doc w db node ρo t ∧ ∀ ρ ∈ t, ρ.length = (cols.map (·.2)).length := by
-  simp only [Stmt.conv, bind_ok] at h
+  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := h
+  rw [Stmt.plain_ev] at hv
+  generalize s.plain D.externs = s at h hv
+  simp only [Stmt.convPlain, bind_ok] at h
   obtain ⟨q, h1, ts, h3, ps, h2, h⟩ := h
   generalize hr : (if ps = List.range q.cols.length then q.rel else Rel.project (ps.map .col) q.rel) = r' at h
   split at h
@@ -328,7 +332,10 @@ theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ns : List S
 
 theorem Stmt.conv_types {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r)) :
     s.types = cols.map (·.2) := by
-  simp only [Stmt.conv, bind_ok] at h
+  change (s.plain D.externs).types = _
+  replace h : (s.plain D.externs).convPlain D = .ok (cols, r) := h
+  generalize s.plain D.externs = s at h
+  simp only [Stmt.convPlain, bind_ok] at h
   obtain ⟨q, -, ts, h1, ps, -, h⟩ := h
   generalize (if ps = List.range q.cols.length then q.rel else Rel.project (ps.map .col) q.rel) = r' at h
   split at h

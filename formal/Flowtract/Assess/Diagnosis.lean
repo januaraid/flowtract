@@ -397,7 +397,7 @@ the rules of the reader, a function is looked up in the tables of the functions 
 `cast` と疑似列（`pseudo_column`）の扱いは、規則から導けないので、ここに手で書いている。効くのは、解析できなかったクエリの、字面だけに基づく妨げの
 一覧だけである。 -/
 def withoutRule (f : Feature) : Bool :=
-  let names := GoogleSql.Tree.lazyNames ++ GoogleSql.Tree.tableNames
+  let names := GoogleSql.Tree.lazyNames ++ GoogleSql.Tree.sqlNames
   match f with
   | .construct w =>
     let (e, s) := GoogleSql.Tree.rules (GoogleSql.Tree.Decls.env (Translate.treeDecls [] [])) 1

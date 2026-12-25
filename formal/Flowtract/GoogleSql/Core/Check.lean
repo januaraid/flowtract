@@ -722,18 +722,18 @@ theorem Typed.distinct {d : Den} {ts : List SqlType} (h : d.Typed ts) (part : Pa
     fun x hx => h.late x (List.mem_eraseDups.1 ((part.sub _).subset hx)),
     fun x hx => (List.mem_append.1 hx).elim (h.late x) (h.lone x)⟩
 
-theorem Typed.limit {d : Den} {ts : List SqlType} (h : d.Typed ts) (order : List CellFn) (dirs : List Dir) (n : Nat)
+theorem Typed.limit {d : Den} {ts : List SqlType} (h : d.Typed ts) (order : List CellFn) (dirs : List Dir) (n : Span)
     (sh : Shuffle Row) (part : Nat → Part) : (limit order dirs n sh part d).Typed ts := by
   have h := h.settle (d.ready order) (part 1)
   have hs : ∀ r ∈ sorted (rowOf order) dirs sh (d.settle (d.ready order) (part 1)).rows, r.Typed ts := fun r hr =>
     h.rows r ((sorted_perm _ _ _ _).mem_iff.1 hr)
-  have he : ∀ c ∈ ((sorted (rowOf order) dirs sh (d.settle (d.ready order) (part 1)).rows).drop n).map Row.full ++
+  have he : ∀ c ∈ (n.rest (sorted (rowOf order) dirs sh (d.settle (d.ready order) (part 1)).rows)).map Row.full ++
       (d.settle (d.ready order) (part 1)).late, CellsTyped c ts := by
     intro c hc
     rcases List.mem_append.1 hc with hc | hc
-    · obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hc; exact cellsTyped_full.2 (hs r (List.mem_of_mem_drop hr))
+    · obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hc; exact cellsTyped_full.2 (hs r (Span.mem_rest hr))
     · exact h.late c hc
-  exact typed_iff.2 ⟨fun r hr => hs r (List.mem_of_mem_take hr), fun c hc => he c (((part 0).sub _).subset hc),
+  exact typed_iff.2 ⟨fun r hr => hs r (Span.mem_cut hr), fun c hc => he c (((part 0).sub _).subset hc),
     fun c hc => (List.mem_append.1 hc).elim (he c) (h.lone c)⟩
 
 theorem cell_append {c : Cells} {ts : List SqlType} {v : Cell} {t : SqlType} (h : CellsTyped c ts)
@@ -1415,7 +1415,7 @@ def ExprsSafe (env : Env) (out : Cells) (es : List Expr) (cs : List Cells) : Pro
 意味: 問い合わせの行が高々 1 つであることが、形だけから分かること。キーの無い集計、LIMIT 1 など。 -/
 def Rel.single : Rel → Bool
   | .agg keys _ _ => keys.isEmpty
-  | .limit _ n q => decide (n ≤ 1) || q.single
+  | .limit _ n q => decide (n.count ≤ 1) || q.single
   | .filter _ q | .project _ q | .window _ _ _ _ q | .distinct q | .apply _ _ _ q | .call _ _ _ q => q.single
   | .values _ rows => decide (rows.length ≤ 1)
   | _ => false
@@ -1692,7 +1692,7 @@ theorem Rel.single_rows : ∀ {q : Rel} {ch : Choice} {s : Site} {out : Cells}, 
     split <;> simp [Den.keptGroups, exprsOf]
   | .limit order n q, ch, s, out, h => by
     simp only [Rel.single, Bool.or_eq_true, decide_eq_true_eq] at h
-    simp only [Rel.den, Den.limit, List.length_take]
+    simp only [Rel.den, Den.limit, Span.length_cut]
     rcases h with h | h
     · omega
     · have := q.single_rows (ch := ch.kid 0) (s := s.at 0) (out := out) h
@@ -1818,7 +1818,7 @@ theorem Rel.waits_rows {n : Nat} : ∀ {q : Rel} {ch : Choice} {s : Site}, q.wai
     simp [Rel.den, Den.window, Den.windowOf, Den.groups, Den.keysOf, Den.settle_rows, q.waits_rows h]
   | .distinct q, ch, s, h => by simp [Rel.den, Den.distinct, q.waits_rows h]
   | .limit order k q, ch, s, h => by
-    have e : ∀ l : List Row, l = [] → l.take k = [] := by simp
+    have e : ∀ l : List Row, l = [] → k.cut l = [] := by simp
     simp only [Rel.den, Den.limit]
     exact e _ (List.length_eq_zero_iff.1 (by rw [(Den.sorted_perm _ _ _ _).length_eq, Den.settle_rows, q.waits_rows h]; simp))
   | .apply k m sub q, ch, s, h => by simp [Rel.den, Den.apply, Den.append, Den.settle_rows, q.waits_rows h]

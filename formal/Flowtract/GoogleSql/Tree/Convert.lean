@@ -376,6 +376,15 @@ def countOf : Expr → V Nat
   | .lit _ (.int k) _ _ => if 0 ≤ k then .ok k.toNat else refuse (.value "ResolvedLimitOffsetScan" "limit" "a negative number" "a constant")
   | _ => refuse (.value "ResolvedLimitOffsetScan" "limit" "an expression" "a constant")
 
+/-- The rows LIMIT and OFFSET take.
+
+意味: `LIMIT` と `OFFSET` の数から、取り出す行の範囲。`OFFSET` が無ければ先頭から。 -/
+def limitSpan (limit offset : Option Expr) : V Core.Span := do
+  let n ← orRefuse (.field "ResolvedLimitOffsetScan" "limit") limit >>= countOf
+  match offset with
+  | none => .ok { count := n }
+  | some e => do .ok { skip := ← countOf e, count := n }
+
 /-- Whether the call leaves out NULLs as written. RESPECT NULLS is what ARRAY_AGG does without it. -/
 def ignoreOf (f : Fn) (nulls : String) : V Bool :=
   if defaultNulls nulls ∨ (nulls = "RESPECT_NULLS" ∧ f.name = "GoogleSQL:array_agg") then .ok false
@@ -735,7 +744,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let q ← unionAll (← Inputs.conv D W o is)
     if kind = "UNION_ALL" then checked D o ⟨q, h.cols⟩
     else if kind = "UNION_DISTINCT" then checked D o ⟨.distinct q, h.cols⟩
-    else refuse (.value "ResolvedSetOperationScan" "op_type" kind "UNION ALL and UNION DISTINCT")
+    else refuse (.value "ResolvedSetOperationScan" "op_type" kind "UNION ALL, UNION DISTINCT, INTERSECT DISTINCT and EXCEPT DISTINCT, of columns with value semantics")
   | .array h input arrays elems off on outer => do
     let q ← Input.conv D W o input
     match arrays, elems with
@@ -746,9 +755,16 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
       let p ← Cond.conv D W o cur outer on
       checked D o (← pick cur h.cols (arrayRel e outer (hoist hs q.cols.length q.rel) p))
     | _, _ => refuse (.value "ResolvedArrayScan" "array_expr_list" "several arrays" "one array")
+  -- written with other scans, where that is possible (`Tree.Plain`)
+  | .pivot .. => refuse (.value "ResolvedPivotScan" "pivot_expr_list" "a call or a column of this form" "calls without HAVING, over columns with value semantics")
+  | .unpivot .. => refuse (.value "ResolvedUnpivotScan" "unpivot_arg_list" "columns of this form" "columns with value semantics")
+  | .sample .. => refuse (.value "ResolvedSampleScan" "method" "a sample of this form" "a sample of the rows of a table")
   | .grouping h _ _ _ _ _ b => do
     let p ← b.conv D W o
     if p.cols = h.cols then .ok p else bad "ResolvedAggregateScan" "other columns than its grouping sets"
+  | .keyed h _ b => do
+    let p ← b.conv D W o
+    if p.cols = h.cols then .ok p else bad "ResolvedAggregateScan" "other columns than the same scan by the keys of the groups"
   | .withs h es q => do
     let W' ← Entries.conv D W es
     let p ← q.conv D W' o
@@ -775,8 +791,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let _ ← orderExprs o (slots q.cols) is
     checked D o (← pick (slots q.cols) h.cols q.rel)
   | .limit h i c off => do
-    if off.isSome then refuse (.field "ResolvedLimitOffsetScan" "offset")
-    let n ← orRefuse (.field "ResolvedLimitOffsetScan" "limit") c >>= countOf
+    let n ← limitSpan c off
     match i with
     | .orderBy h' i' is => do
       let q ← i'.conv D W o
@@ -798,8 +813,7 @@ def Scan.sorted (D : Decls) (W : Withs) (o : Outer) : Scan → V OrderedPlan
     .ok ⟨shown h.cols (slots q.cols), q.rel, os⟩
   | .limit h i c off => do
     if !h.ordered then bad "ResolvedLimitOffsetScan" "not ordered"
-    if off.isSome then refuse (.field "ResolvedLimitOffsetScan" "offset")
-    let n ← orRefuse (.field "ResolvedLimitOffsetScan" "limit") c >>= countOf
+    let n ← limitSpan c off
     let r ← i.sorted D W o
     .ok ⟨shown h.cols r.cur, .limit r.order n r.rel, r.order⟩
   | .project h cs i => do
@@ -809,7 +823,8 @@ def Scan.sorted (D : Decls) (W : Withs) (o : Outer) : Scan → V OrderedPlan
     if !distinctIds (cs.map (·.1)) || !separateIds (r.cur.filterMap id) (cs.map (·.1)) then bad "ResolvedProjectScan" "an id is introduced twice"
     .ok ⟨shown h.cols (r.cur ++ slots (cs.map (·.1))),
       .project ((List.range r.cur.length).map .col ++ es) (hoist hs r.cur.length r.rel), r.order⟩
-  | .singleRow _ | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf .. =>
+  | .singleRow _ | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .keyed .. | .pivot .. | .unpivot .. | .sample .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef ..
+  | .tvf .. =>
     refuse (.value "ResolvedSubqueryExpr" "subquery" "an ordered query of another form" "ORDER BY, with LIMIT and computed columns above it")
 
 /-- The condition of a join. -/
@@ -892,8 +907,8 @@ def Decls.env (D : Decls) : Env where
     | _ => false
   spelling := ⟨fun n k => (D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling), D.model?⟩
 
-/-- 意味: 問い合わせ文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。 -/
-def Stmt.conv (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do
+/-- 意味: 書き直した文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。文の変換は `Stmt.conv`。 -/
+def Stmt.convPlain (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do
   let q ← s.scan.conv D [] {}
   let ts ← s.output.mapM fun c => sqlType c.2.type
   let ps ← s.output.mapM fun c => place (slots q.cols) c.2

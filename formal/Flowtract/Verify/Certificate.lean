@@ -463,6 +463,12 @@ def orderTree : List (Expr × Dir) → Tree := Tree.ofList (pairTree exprTree di
 theorem orderTree_inj (a b : List (Expr × Dir)) : orderTree a = orderTree b ↔ a = b :=
   Tree.ofList_inj (pairTree_inj exprTree_inj dirTree_inj)
 
+/-- 意味: 取り出す行の範囲の木。飛ばす行の数と、取る行の数。 -/
+def spanTree (n : Span) : Tree := .node [.nat n.skip, .nat n.count]
+
+theorem spanTree_inj (a b : Span) : spanTree a = spanTree b ↔ a = b := by
+  cases a; cases b; simp [spanTree]
+
 /-- 意味: 問い合わせ（実行計画）の木。演算ごとの番号に、式と入力を続ける。 -/
 def relTree : Rel → Tree
   | .scan n => .node [.nat 0, .str n]
@@ -476,7 +482,7 @@ def relTree : Rel → Tree
   | .unnest e o q => .node [.nat 7, exprTree e, Tree.ofBool o, relTree q]
   | .union l r => .node [.nat 8, relTree l, relTree r]
   | .distinct q => .node [.nat 9, relTree q]
-  | .limit order n q => .node [.nat 10, orderTree order, .nat n, relTree q]
+  | .limit order n q => .node [.nat 10, orderTree order, spanTree n, relTree q]
   | .apply k n sub q => .node [.nat 11, subKindTree k, .nat n, relTree sub, relTree q]
   | .call f consts args q => .node [.nat 12, calleeTree f, rowTree consts, .node (exprsTree args), relTree q]
   | .rowwise f consts is n q => .node [.nat 13, calleeTree f, rowTree consts, Tree.ofList Tree.nat is, .nat n, relTree q]
@@ -484,7 +490,7 @@ def relTree : Rel → Tree
 
 theorem relTree_inj (a : Rel) : ∀ b : Rel, relTree a = relTree b ↔ a = b := by
   induction a <;> intro b <;> cases b <;>
-    simp_all [relTree, rowTree_inj, exprTree_inj, exprsTree_inj, joinKindTree_inj,
+    simp_all [relTree, spanTree_inj, rowTree_inj, exprTree_inj, exprsTree_inj, joinKindTree_inj,
       orderTree_inj, winFnTree_inj, Tree.ofBool_inj, subKindTree_inj, calleeTree_inj, Tree.ofList_inj sqlTypeTree_inj,
       Tree.ofList_inj rowTree_inj, Tree.ofList_inj aggCallTree_inj, Tree.ofList_inj (f := Tree.nat) (by simp)]
 

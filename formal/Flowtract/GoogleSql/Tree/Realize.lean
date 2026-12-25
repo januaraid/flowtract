@@ -234,7 +234,7 @@ theorem doc_run : ∀ (q : Rel) {s : Site} {o : Row} {t : Table}, s.node = node 
     obtain ⟨sh, e⟩ := exists_sorted (hr.trans h1.symm) h2
     refine ⟨w1, .node { order := fun _ => sh } fun _ => c, hv, ?_⟩
     rw [clean_limit (H w1 hv _), hv.env]
-    exact (List.Perm.of_eq (congrArg (List.take n) e)).trans hp
+    exact (List.Perm.of_eq (congrArg n.cut e)).trans hp
   | .join k wl wr on l r, s, o, t, hs, H, ⟨a, b, ha, hb, hp⟩ => by
     obtain ⟨w1, c1, hv1, h1⟩ := doc_run l (s := s.at 0) hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).1) ha
     obtain ⟨w2, c2, hv2, h2⟩ := doc_run r (s := s.at 1) hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).2.1) hb

@@ -202,7 +202,7 @@ def ScopeVar.col (v : ScopeVar) (id : Nat) : Col := ⟨id, v.table, variableKey 
 
 /-- The read of a variable's table. -/
 def ScopeVar.scan (v : ScopeVar) (id : Nat) : Msg :=
-  .mk "googlesql.AnyResolvedScanProto" [("resolved_table_scan_node", [.msg (tableRule.write (⟨[v.col id], false, false⟩, v.table, [0], "", (), ()))])]
+  .mk "googlesql.AnyResolvedScanProto" [("resolved_table_scan_node", [.msg (tableRule.write (⟨[v.col id], false, []⟩, v.table, [0], "", (), ()))])]
 
 /-- 意味: 変数の値を読む式。変数のテーブルの、スカラーのサブクエリ。 -/
 def ScopeVar.subquery (v : ScopeVar) (id : Nat) : Msg :=
@@ -631,7 +631,7 @@ def setsOf (t : Target) (items : List (Expr × Expr)) : V (List (Col × Expr)) :
 def joinVariables (source : Scan) : List (Col × String) → Scan
   | [] => source
   | (c, n) :: rest =>
-    joinVariables (.join ⟨source.head.all ++ [c], false, false⟩ "INNER" source (.table ⟨[c], false, false⟩ n "" [0]) none false) rest
+    joinVariables (.join ⟨source.head.all ++ [c], false, []⟩ "INNER" source (.table ⟨[c], false, []⟩ n "" [0]) none false) rest
 
 /-- 意味: MERGE の句を、規則の結果から作る。 -/
 def Scope.clauseOf (t : Target) (made : Bool) (c : RawClause) : V Clause := do
@@ -776,19 +776,19 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
       .ok ([.dml t (.insert [(q, row)])], s)
     | none, _ :: _ => do
       let rows ← mapV (Scope.rowOf t made cols) rows
-      .ok ([.dml t (.insert (rows.map fun r => (joinVariables (.singleRow ⟨[], false, false⟩) joined, r)))], s)
+      .ok ([.dml t (.insert (rows.map fun r => (joinVariables (.singleRow ⟨[], false, []⟩) joined, r)))], s)
     | _, _ => refuse (.inconsistent "ResolvedInsertStmtProto" "neither rows nor a query, or both")
   | .update t _ cond items source => do
     let (t, _) ← s.targetOf t
     let sets ← setsOf t items
-    let single : Option Scan := if joined.isEmpty then none else some (.singleRow ⟨[], false, false⟩)
+    let single : Option Scan := if joined.isEmpty then none else some (.singleRow ⟨[], false, []⟩)
     match source.or single with
     | none => .ok ([.dml t (.update cond (t.cols.map fun c => (sets.find? (·.1 == c)).map (·.2)))], s)
     | some q => .ok ([.dml t (.merge (joinVariables q joined) cond [⟨.both, trueExpr, some (newRow t sets fun c => .col c false)⟩])], s)
   | .delete t _ cond => do
     let (t, _) ← s.targetOf t
     if joined.isEmpty then .ok ([.dml t (.delete cond)], s)
-    else .ok ([.dml t (.merge (joinVariables (.singleRow ⟨[], false, false⟩) joined) cond [⟨.both, trueExpr, none⟩])], s)
+    else .ok ([.dml t (.merge (joinVariables (.singleRow ⟨[], false, []⟩) joined) cond [⟨.both, trueExpr, none⟩])], s)
   | .merge t _ source on clauses => do
     let (t, made) ← s.targetOf t
     let cs ← mapV (Scope.clauseOf t made) clauses
@@ -803,7 +803,7 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
     else .ok ([.drop (pathName path) (quiet.getD false)], s.without (pathName path))
   | .assert e _ =>
     let c : Col := ⟨0, "$query", "holds", e.type⟩
-    .ok ([.assert ⟨[("holds", c)], .project ⟨[c], false, false⟩ [(c, e)] (.singleRow ⟨[], false, false⟩)⟩], s)
+    .ok ([.assert ⟨[("holds", c)], .project ⟨[c], false, []⟩ [(c, e)] (.singleRow ⟨[], false, []⟩)⟩], s)
   | .access revoke (_, object, path, who) =>
     let what := if revoke then "REVOKE" else "GRANT"
     let kind := (" ".intercalate object).map Char.toUpper
@@ -828,7 +828,7 @@ def Scope.oneRow (s : Scope) : Scan → Bool
 
 /-- 意味: 式を 1 つずつ、別の射影で計算する走査。1 つの行の計算に、サブクエリを 2 つ並べないためのもの。 -/
 def layered (i : Scan) (cs : List (Col × Expr)) : Scan :=
-  (cs.foldl (fun (x : List Col × Scan) c => (x.1 ++ [c.1], .project ⟨x.1 ++ [c.1], false, false⟩ [c] x.2)) ([], i)).2
+  (cs.foldl (fun (x : List Col × Scan) c => (x.1 ++ [c.1], .project ⟨x.1 ++ [c.1], false, []⟩ [c] x.2)) ([], i)).2
 
 /-- **The fields of a STRUCT that is not NULL by its form.**
 
@@ -840,7 +840,7 @@ def Scope.structFields (s : Scope) : Expr → Option (List Expr)
   | .subquery _ "SCALAR" [] none (.project h [(c, .makeStruct _ as)] i) =>
     if h.all = [c] ∧ s.oneRow i then some (as.map fun a =>
       let d : Col := ⟨c.id, "$query", "field", a.type⟩
-      .subquery a.type "SCALAR" [] none (.project ⟨[d], false, false⟩ [(d, a)] i))
+      .subquery a.type "SCALAR" [] none (.project ⟨[d], false, []⟩ [(d, a)] i))
     else none
   | _ => none
 
@@ -852,7 +852,7 @@ def Scope.fieldsQuery (s : Scope) (q : Stmt) : V Stmt :=
     else match s.structFields e with
       | some as =>
         let cols := as.zipIdx.map fun (a, k) => (⟨c.id + 1 + k, "$query", "field", a.type⟩ : Col)
-        .ok ⟨cols.map fun x => (x.name, x), .project ⟨cols, false, false⟩ (cols.zip as) i⟩
+        .ok ⟨cols.map fun x => (x.name, x), .project ⟨cols, false, []⟩ (cols.zip as) i⟩
       | none => notCovered "SET" "several variables from a STRUCT that can be NULL" "STRUCT(…), (…, …), or (SELECT AS STRUCT …) that always gives one row"
   | _, _ => notCovered "SET" "several variables from an expression of this form" "STRUCT(…), (…, …), or (SELECT AS STRUCT …) that always gives one row"
 
@@ -863,7 +863,7 @@ def namedQuery (names : List String) (q : Stmt) : Stmt :=
   let scan := match q.scan with
     | .project h cs (.singleRow g) => if h.all = cs.map (·.1) then layered (.singleRow g) cs else .project h cs (.singleRow g)
     | x => x
-  ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, false⟩ (cols.zip (q.output.map fun o => .col o.2 false)) scan⟩
+  ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.zip (q.output.map fun o => .col o.2 false)) scan⟩
 
 /-- 意味: 変数に値を入れる文。宣言なら、変数を加える。すでにある変数では、値の型が変数の型と同じであることを確かめる。 -/
 def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) : V (List Command × Scope) := do
@@ -903,7 +903,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
     match outputColumns? m with
     | some cols =>
       let cols := cols.zipIdx.map fun (c, k) => (⟨k + 1, "$query", c.1, c.2⟩ : Col)
-      s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, false⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, false⟩)⟩
+      s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩)⟩
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .statement _ => do let (r, joined) ← it.raw env s m; r.commands s joined
   | .declare names true => do s.setOf true names (← (← it.raw env s m).1.asQuery)

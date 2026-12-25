@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Convert
+import Flowtract.GoogleSql.Tree.Plain
 import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Core.Tables
 
