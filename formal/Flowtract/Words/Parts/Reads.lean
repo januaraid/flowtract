@@ -1,3 +1,4 @@
+import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.Reads
 import Flowtract.Words.Parts.Cases
 
@@ -16,7 +17,26 @@ reading_phrase rdRowsOnlyAdded (rs : List String) : "入力の読み取り{rs}�
 reading_phrase rdUnchanged (t : String) (rs : List String) : "入力の読み取り{rs}は、どれも同じ行の集まりで、名前{t}はその内容を指すという前提" := Verify.unchanged t rs
 reading_phrase rdMeaning (t r : String) (db : Database) : "{db}の、名前{t}の内容だけを、名前{r}の内容に替えたもの" := Verify.meaning t r db
 
-reading_names Flowtract.Verify.plain_any : "t" => "テーブル名", "Given" => "前提の内容", "Q" => "示した文", "r" => "読み取り"
+/-! ## What the statements find (`Flowtract.Translate.Faithful`) -/
+
+reading_phrase rdGoal (d : Translate.Delivered) : "{d}の、読み取りの名前を分けた形"
+  note "証明目標の語る形。文ごとに内容の違いうる入力は、読み取りの名前ごとに 1 つの入力になる。そのような入力が無ければ、変換そのもの。" := d.goal
+reading_phrase rdEvAt {U : Type} (d : Translate.Delivered) (cs : List Translate.ContractDecl) (p : String → Core.Branch) (E : RunWorld)
+    (H : String → Translate.FullTables U) (r : Except Core.Err Table) :
+    "場合{p}と{E}のもとで、どの文も{H}の定める内容のテーブルを見つけるとき、{d}の SQL の対象について、{r}が許される（契約は{cs}）" := d.EvAt cs p E H r
+reading_phrase rdHolds {U : Type} (d : Translate.Delivered) (p : String → Core.Branch) (H : String → Translate.FullTables U) (F : Translate.FullTables U) :
+    "場合{p}に、{d}のどの文の読み取りの、{H}での内容も、{F}がその読み取りの名前で持つ" := d.Holds p H F
+reading_phrase rdHistory {U : Type} (d : Translate.Delivered) (p : String → Core.Branch) (H : String → Translate.FullTables U) :
+    "{H}は、場合{p}に、{d}の文ごとの見つける内容として起こりうる"
+  note "どの文も宣言のとおりのテーブルを見つける。文ごとに違ってよいのは、外部の入力の内容だけである。" := Translate.Delivered.History d p H
+reading_phrase rdSeparate (d : Translate.Delivered) (cs : List Translate.ContractDecl) : "{d}の読み取りの名前は、確かめたとおりに分けてある（契約は{cs}）" := Translate.Delivered.Separate d cs
+reading_phrase rdReads (d : Translate.Delivered) (p : String → Core.Branch) (k m : String) : "場合{p}に、{d}の文{k}が、テーブル{m}を読む"
+  note "ビューを通して読むものも含む。" := d.Reads p k m
+reading_phrase rdReaders (d : Translate.Delivered) : "{d}の文ごとの、読むものと、その名前" := d.readers
+reading_phrase rdRead (d : Translate.Delivered) : "{d}のパイプラインに、対象のビューを実行の後に読む文を加えたもの" note "対象がビューでなければ、パイプラインそのもの。" := d.read
+reading_phrase rdNameIn (es : Tree.Stages) (rs : Tree.Readers) (p : String → Core.Branch) (k m : String) : "場合{p}に、{es}の文{k}がテーブル{m}を読む名前（{rs}で決まる）" := es.nameIn rs p k m
+reading_phrase rdAddedNames (rs : Tree.Readers) : "{rs}で新しく付けた名前と、もとの名前の組" := rs.added
+
 reading_names Flowtract.Verify.unchanged_realized : "t" => "テーブル名", "rs" => "読み取りの一覧", "r" => "選んだ読み取り", "s" => "読み取り"
 reading_names Flowtract.Verify.unchanged_same : "t" => "テーブル名", "rs" => "読み取りの一覧"
 reading_names Flowtract.Verify.unchanged_added : "t" => "テーブル名", "rs" => "読み取りの一覧"

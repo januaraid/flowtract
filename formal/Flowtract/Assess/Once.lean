@@ -848,10 +848,10 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Parti
 
 theorem finished_eq (sha : ByteArray → String) (i : StepInput) (f : Fixed) (hf : f.contracts = cs) (p : Partial ds cs) :
     finished sha i f p = Translate.finished sha i f p.plain := by
+  subst hf
   unfold finished Translate.finished
   have hd : Translate.finalDecls f p.plain.done =
-      declared cs (Translate.treeDecls (Translate.usedInputs f p.plain.done) cs).tables fun c => p.done.any (·.done.calls.contains c) := by
-    subst hf
+      declared f.contracts (Translate.treeDecls (Translate.usedInputs f p.plain.done) f.contracts).tables fun c => p.done.any (·.done.calls.contains c) := by
     unfold Translate.finalDecls declared Translate.usedContracts Partial.plain
     simp only [List.any_map]
     rfl
