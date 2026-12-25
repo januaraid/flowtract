@@ -35,5 +35,12 @@ reading_phrase sxReadArray (h : Tree.Head) (i : Option Tree.Scan) (as : List Tre
   note "書かれたとおりの走査。必要なら、条件に合う要素の配列を展開する走査を添える。" := Tree.readArray h i as es off on o
 reading_phrase sxWithoutTokyo (b : List Char) : "文字の並び{b}から、終わりの Asia/Tokyo を除いたもの" note "除くのは、1952 年以後の 4 桁の年で始まるときだけ。" := Tree.withoutTokyo b
 reading_phrase sxWithoutZone (b : List Char) : "文字の並び{b}から、終わりの時間帯の名前を 1 つ除いたもの" note "除く名前は、Etc/UTC と、1952 年以後の年に付いた Asia/Tokyo。" := Tree.withoutZone b
+reading_phrase sxRounded (l : Tree.Limit) (t : Tree.Ty) (e : Tree.Expr) : "型が{t}で制限が{l}の列に書く、{e}の値を求める式"
+  note "NUMERIC(P, S) と BIGNUMERIC(P, S) の列では、桁数に合わせて丸め、収まらなければエラーになる。" := Tree.Limit.rounded l t e
+reading_phrase sxLimitOf (t : Tree.Target) (c : Tree.Col) : "{t}の列{c}の制限" := Tree.Target.limitOf t c
+reading_phrase sxLimitInitial (l : Tree.Limit) (d : Tree.Default) : "制限が{l}の列の、既定の値について分かっていること（書かれた既定の値：{d}）" := Tree.Limit.initial l d
+reading_phrase sxRoundingNotes (n : String) (ls : List Tree.Limit) : "列の制限が{ls}のテーブル{n}を作るときに、丸め方について外で確かめること" := Tree.roundingNotes n ls
+
+reading_noun sxJaRounding : "桁数の指定がある列の丸め方についての、日英の定型文" := Verify.ReportJa.roundingTemplate
 
 end Flowtract.Words

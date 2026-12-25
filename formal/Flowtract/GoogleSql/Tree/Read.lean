@@ -760,12 +760,15 @@ def writtenCall (name : String) (t : Ty) (args : List Expr) (safe : Bool) : Expr
 /-- The numbers written with a type: the length of STRING and BYTES, or the precision and the scale of NUMERIC and BIGNUMERIC. -/
 abbrev TypeNumbers := Option Int × Option (Int × Option Int)
 
+def typeNumbersRule : Rule Msg TypeNumbers :=
+  message "TypeParametersProto"
+    (fMsg? _ "string_type_parameters" (message "StringTypeParametersProto" (fInt _ "max_length")) **
+      fMsg? _ "numeric_type_parameters" (message "NumericTypeParametersProto"
+        (fInt _ "precision" ** (fOpt "NumericTypeParametersProto" "scale").andThen (Rule.opt (vInt "NumericTypeParametersProto" "scale")))))
+
 def modifiersRule : Rule Msg (Option TypeNumbers) :=
   (message "TypeModifiersProto"
-    (fMsg? _ "type_parameters" (message "TypeParametersProto"
-      (fMsg? _ "string_type_parameters" (message "StringTypeParametersProto" (fInt _ "max_length")) **
-        fMsg? _ "numeric_type_parameters" (message "NumericTypeParametersProto"
-          (fInt _ "precision" ** (fOpt "NumericTypeParametersProto" "scale").andThen (Rule.opt (vInt "NumericTypeParametersProto" "scale")))))) **
+    (fMsg? _ "type_parameters" typeNumbersRule **
       fOnly _ "collation" (emptyMsg "CollationProto"))).comp (Rule.iso (·.1) (·, ()) fun _ => rfl)
 
 /-- The parts of a cast. -/
