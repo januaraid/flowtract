@@ -117,7 +117,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | 印 | 意味 |
 |---|---|
 | `rests on an external contract` | 対象か、その上流のどこかが、契約のある外部の処理を呼ぶ。証明は、実際の処理が契約のとおりに振る舞う範囲でだけ成り立つ。それは外で確かめる。契約の相手の名前も並ぶ |
-| `premise added by Flowtract: …` | 件数（`COUNT`）、行番号（`ROW_NUMBER`）、文字列や配列の長さが INT64 に収まることを、Flowtract が前提として加える。もとになったノードも並ぶ |
+| `premise added by Flowtract: …` | 件数（`COUNT`）、行番号（`ROW_NUMBER`）、文字列や配列の長さが INT64 に収まることや、現在の日付・時刻を使う文が 2000 年から 2099 年まで（UTC）に、実行の順に始まることを、Flowtract が前提として加える。もとになったノードも並ぶ |
 | `a condition that does not protect a subquery or an external call` | `IF`、`CASE`、`COALESCE`、`IFNULL`、`AND`、`OR` の中に、副問い合わせか外部の呼び出しがある。モデルでは、条件が何であってもそれを計算する。それが失敗しうるなら、条件で避けているように見えても、正常実行の証明でその失敗を除く必要がある。失敗が実際に起きるという意味ではない |
 | `a logical view that is read after its tables were built` | 対象が、プロジェクトのテーブルを読む論理ビューである。証明は、1 回の実行でテーブルができた後、ビューが直接読む外部の入力も変わらないうちに読んだときのことを述べる。それ以外の時点に何が見えるかは、述べない |
 | `a table that is there before the run has the columns its SQL makes` | 閉包に、実行の前の内容を持ち越すテーブル（増分更新のテーブル）がある。在るなら、その SQL が作る列と型をちょうど持つことが、目標の前提になる。実際のテーブルがそうであることは、外で確かめる。テーブルの名前も並ぶ |

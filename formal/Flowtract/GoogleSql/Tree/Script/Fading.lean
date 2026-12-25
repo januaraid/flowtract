@@ -136,7 +136,7 @@ def Head.pick (h : Head) (is : List Nat) (r : Nat → Option Value) : Asn := .of
 section
 variable {M : Meaning} {x : Ctx} {o : Asn} {h : Head} {n a : String} {is : List Nat} {t : List (Nat → Option Value)}
 
-theorem mapM_total {α β : Type} {g : α → Option β} : ∀ {l : List α}, (∀ i ∈ l, (g i).isSome = true) → ∃ vs, l.mapM g = some vs
+private theorem mapM_total {α β : Type} {g : α → Option β} : ∀ {l : List α}, (∀ i ∈ l, (g i).isSome = true) → ∃ vs, l.mapM g = some vs
   | [], _ => ⟨[], rfl⟩
   | i :: l, hl => by
     obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 (hl i (.head _))

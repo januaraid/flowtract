@@ -95,7 +95,7 @@ reading_phrase vvSourceOf (m : Verify.Model) (cx : Verify.Counterexample) (c : N
 reading_phrase vvPlanOf (m : Verify.Model) (cx : Verify.Counterexample) (n : String) : "反例{cx}の原因の場所を読むための、{m}のノード{n}の実行計画"
   note "書かれた順の評価について述べる反例では、条件を書かれた位置に置いたもの。そうでなければ、条件を評価される場所に移したもの。" := cx.planOf m n
 reading_phrase vvPlaceIn (p : Option Rel) (c : Core.Cause) : "実行計画{p}の中で{c}の指す演算と式（計画が無いか、式のエラーでなければ値なし）" := Closure.placeIn p c
-reading_phrase vvPlainWorld : "どのノードの実行日も 1970-01-01 で、どの外部の呼び出しも失敗する世界" := Verify.plainWorld
+reading_phrase vvPlainWorld : "どのノードの実行日も 2000-01-01 で、どの外部の呼び出しも失敗する世界" := Verify.plainWorld
 reading_phrase vvErrorFree (m : Verify.Model) (E : RunWorld) (db : Database) : "世界{E}と入力{db}での{m}の実行には、起こりうるエラーが無い"
   note "エンジンがどう選んでも、外部の処理の答えが同じノードの呼び出しの間で入れ替わっても、エラーが起こりえないこと。" := Verify.ErrorFree m E db
 

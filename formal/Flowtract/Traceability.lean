@@ -30,6 +30,7 @@ import Flowtract.GoogleSql.Tree.Examples
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
 import Flowtract.Translate.Faithful
+import Flowtract.Translate.Sends
 import Flowtract.Verify.InputPremises
 import Flowtract.Verify.EndToEnd
 import Flowtract.GoogleSql.Core.PathsRun
@@ -1100,16 +1101,16 @@ def requirements : List Entry := [
             "解析木の意味で許される実行は、必ずある（step_run）。解析木の意味に書き漏らしがあって、そのために定理が空虚に成り立つことは無い。",
             "形式モデルは、各ノードの解析木を並べたパイプラインを変換したものそのものである（step_converts）。",
             "テーブルのノードは、実行したときに問い合わせの結果を保持する。ビューのノードは問い合わせを保持し、読まれるたびに評価される。例外として、テーブルを読む論理ビューが対象のときは、そのビューを、テーブルができた後に 1 回読んだ結果として扱う。",
-            "前後に文を実行するノードと増分更新のノードについての解析木とは、実行する文の解析木から直した、途中の内容ごとのノードの解析木である。直したノードが許す結果は、文を順に実行したときに許される結果と、対象の行についてもエラーの有無についても同じである（script_nodes）。その前提は、直すときに書き加える関数が GoogleSQL の意味を持つことと、更新の前から在る対象の行が、列の型で書き込んだままの値を持つことである。"]]
+            "前後に文を実行するノードと増分更新のノードについての解析木とは、実行する文の解析木から直した、途中の内容ごとのノードの解析木である。直したノードが許す結果は、文を順に実行したときに許される結果と、対象の行についてもエラーの有無についても同じである（script_nodes）。渡された変換の全体についても同じである（step_statements）。閉包のノードを順に、文のまま実行したときに許される対象の行を、直したノードはちょうど許す。前提は、入力テーブルと更新前のテーブルが、宣言と、変換が求めた列のとおりの値を持つことだけである。"]]
           limits := [.list [
             "エラーの無い実行があることは、この条件は述べない。それは、証明目標の一部として利用者が証明する。",
             "テーブルを読む論理ビューが対象のとき、パイプラインの途中や、入力が変わってから次の実行までの間に読んだ内容については述べない。",
-            "前後に文を実行するノードと増分更新のノードについて、文の列と直したノードの一致（script_nodes）を、その前提の確認も含めて、渡された変換の全体につないだ定理は無い。解析器の答えから文を読むときに、変数を読む式と一時関数の呼び出しを置き換えることが、文の意味を変えないことも、定理ではない。"]]
+            "step_statements は、起きるエラーの種類を述べない。解析器の答えから文を読むときに、変数を読む式と一時関数の呼び出しを置き換えることが、文の意味を変えないことも、定理ではない。"]]
           outOfScope := [.list [
               "1 回の実行の中で、シェルが、どの段の呼び出しにも同じ答えを渡すこと。",
               "答えが、その依頼に対する解析器の答えであること（識別子だけで対応づける）。"]]
           trust := "解析木の意味が GoogleSQL と BigQuery の意味であること、SQL の文字列から木を作る解析器の正しさ、枠組みと BigQuery が文をこの順に実行することは、信頼境界である。" },
-        statements := [``Flowtract.Translate.step_preserved, ``Flowtract.Translate.step_run, ``Flowtract.Translate.step_converts, ``Flowtract.GoogleSql.Tree.script_nodes] },
+        statements := [``Flowtract.Translate.step_preserved, ``Flowtract.Translate.step_statements, ``Flowtract.Translate.step_run, ``Flowtract.Translate.step_converts, ``Flowtract.GoogleSql.Tree.script_nodes] },
       { title := "形式モデルを書かれたとおりに実行して得られる結果は、SQL の解析木の意味でも許される結果である",
         description := {
           summary := "要件を満たさない結果が形式モデルの実行で見つかったとき、それは変換が作り出したものではなく、渡された SQL から得られる結果である。"
@@ -3375,7 +3376,7 @@ def requirements : List Entry := [
             situation := "実際に動くのは、テーブルを作り直す文である"
             wants := "形式モデルの「全件を置き換える」という扱いが、その文の意味と合っているかを確かめる" }
           technical := "文が成功したときの内容は replace_writes が、1 つの文を直したノードが同じ内容をちょうど許すことは one_statement が、エラーになりうるかどうかも同じであることは script_nodes が述べる。どの処理が実行されうるかは Update.segment_iff が述べる。作成の処理が自分のテーブルを読まないことは、前提ではなく、型検査が確かめる。"
-          limits := "script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。仮定ごとの補助定理（helpers_meaning、right_untyped、right_stored）はあるが、渡された変換の上でこれらを合わせて述べる命題は、いまは無い。作成のほかに文を持たないテーブルは、CREATE の文としてではなく、問い合わせそのものとして形式モデルに載せる。その問い合わせの意味が CREATE OR REPLACE の文の意味と同じであることを、ノードの種別について直接述べる命題は無い。論理ビューは、テーブルとは別の意味を持ち、この条件の対象ではない。"
+          limits := "script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。渡された変換の全体では、変換の検査からこれらを導いた step_statements が述べる。作成のほかに文を持たないテーブルは、CREATE の文としてではなく、問い合わせそのものとして形式モデルに載せる。その問い合わせの意味が CREATE OR REPLACE の文の意味と同じであることを、ノードの種別について直接述べる命題は無い。論理ビューは、テーブルとは別の意味を持ち、この条件の対象ではない。"
           trust := "枠組みが実際にこの文を送ることを示すものではない（信頼境界。外部の前提「標準の更新の文」）。" },
         statements := [``Flowtract.GoogleSql.Tree.replace_writes, ``Flowtract.GoogleSql.Tree.one_statement, ``Flowtract.GoogleSql.Tree.script_nodes, ``Flowtract.GoogleSql.Core.Update.segment_iff] },
       { title := "INSERT の文の後のテーブルの行は、更新前の行に、問い合わせの結果の行を加えたものである",
@@ -3386,7 +3387,7 @@ def requirements : List Entry := [
             situation := "更新のたびに、INSERT の文で行を足している"
             wants := "更新前の行が、消えたり変わったりせずに残ることを確かめる" }
           technical := "文が作る行は insert_appends が、それを列の型で書き込んだものがテーブルの内容になることは change_writes が、その文を直したノードが同じ内容をちょうど許すことは one_statement が述べる。"
-          limits := "挿入だけの MERGE については、次の条件が述べる。script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。仮定ごとの補助定理（helpers_meaning、right_untyped、right_stored）はあるが、渡された変換の上でこれらを合わせて述べる命題は、いまは無い。"
+          limits := "挿入だけの MERGE については、次の条件が述べる。script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。渡された変換の全体では、変換の検査からこれらを導いた step_statements が述べる。"
           trust := "枠組みが実際にこれらの文を送ることを示すものではない。" },
         statements := [``Flowtract.GoogleSql.Tree.insert_appends, ``Flowtract.GoogleSql.Tree.change_writes, ``Flowtract.GoogleSql.Tree.one_statement, ``Flowtract.GoogleSql.Tree.script_nodes] },
       { title := "挿入だけの MERGE の文の後のテーブルの行は、更新前の行に、問い合わせの結果の行を加えたものである",
@@ -3408,7 +3409,7 @@ def requirements : List Entry := [
             situation := "MERGE 文は、キーが重なったときにエラーになり、キーが NULL の行は別に扱われる"
             wants := "形式モデルの更新が、そうした細かい場合も含めて、MERGE 文の意味と合っているかを確かめる" }
           technical := "命題（merge_upserts）は、対応の条件と、更新と追加の値の式がどのようなものでも成り立つ。対象の列の番号が重ならないことなど、変換が計算で確かめる対象の形（Target.Sound）を前提とする。行を列の型で書き込むことは change_writes が、文を直したノードが同じ内容をちょうど許すことは one_statement が、エラーになりうるかどうかも同じであることは script_nodes が述べる。"
-          limits := "script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。仮定ごとの補助定理（helpers_meaning、right_untyped、right_stored）はあるが、渡された変換の上でこれらを合わせて述べる命題は、いまは無い。merge_upserts は、文が成功する場合だけを述べる。エラーになりうるのがどのときか（既にある 1 行に 2 行以上が対応する場合を含む）は、merge_err が述べる。条件のついた句や削除の句を持つ MERGE には、文の意味とノードの意味が同じであることだけを述べる。"
+          limits := "script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。渡された変換の全体では、変換の検査からこれらを導いた step_statements が述べる。merge_upserts は、文が成功する場合だけを述べる。エラーになりうるのがどのときか（既にある 1 行に 2 行以上が対応する場合を含む）は、merge_err が述べる。条件のついた句や削除の句を持つ MERGE には、文の意味とノードの意味が同じであることだけを述べる。"
           trust := "枠組みが実際にこの文を送ることを示すものではない。" },
         statements := [``Flowtract.GoogleSql.Tree.merge_upserts, ``Flowtract.GoogleSql.Tree.merge_err, ``Flowtract.GoogleSql.Tree.merge_by_key, ``Flowtract.GoogleSql.Tree.null_key_no_match, ``Flowtract.GoogleSql.Tree.null_key_unmatched, ``Flowtract.GoogleSql.Tree.merge_row_count, ``Flowtract.GoogleSql.Tree.change_writes, ``Flowtract.GoogleSql.Tree.one_statement, ``Flowtract.GoogleSql.Tree.script_nodes] },
       { title := "キーの列の等しさだけで対応させる MERGE は、更新前のテーブルにも増分クエリの結果にもキーの重複が無ければ、キーの一意性を保つ",
@@ -3430,9 +3431,9 @@ def requirements : List Entry := [
             situation := "テーブルの有無や、作り直しを許すかどうかによって、動く文が変わる"
             wants := "どの場合についても、形式モデルに足りない結果や余分な結果が無いことを確かめる" }
           technical := "どの処理が実行されうるかは Update.segment_iff が、文の並びとノードの一致は script_nodes が、渡された変換の文の並びが、成果物の宣言から組み立てた文への解析器の答えから来ることは step_origin が述べる。証明目標で示したことが、文の並びを直したノード（解析木）のどの実行でも成り立つことは step_preserved が述べる。"
-          limits := "script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。仮定ごとの補助定理（helpers_meaning、right_untyped、right_stored）はあるが、渡された変換の上でこれらを合わせて述べる命題は、いまは無い。失敗について一致を述べるのは、失敗しうるかどうかだけで、エラーの種類と、途中で失敗した後のテーブルの内容は述べない。形式モデルに直せない文を含む処理は、対応範囲外として断る。"
+          limits := "script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。渡された変換の全体では、変換の検査からこれらを導いた step_statements が述べる。失敗について一致を述べるのは、失敗しうるかどうかだけで、エラーの種類と、途中で失敗した後のテーブルの内容は述べない。形式モデルに直せない文を含む処理は、対応範囲外として断る。"
           trust := "枠組みが実際に、組み立てたとおりの文を送ること。" },
-        statements := [``Flowtract.GoogleSql.Tree.script_nodes, ``Flowtract.GoogleSql.Core.Update.segment_iff, ``Flowtract.Translate.step_origin, ``Flowtract.Translate.step_converts, ``Flowtract.Translate.step_preserved] },
+        statements := [``Flowtract.GoogleSql.Tree.script_nodes, ``Flowtract.Translate.step_statements, ``Flowtract.GoogleSql.Core.Update.segment_iff, ``Flowtract.Translate.step_origin, ``Flowtract.Translate.step_converts, ``Flowtract.Translate.step_preserved] },
       { title := "作成・増分実行・全件更新のどの場合も、更新の後のテーブルの列は、読み取った出力の列と、名前・型・順序まで同じである",
         description := {
           summary := "枠組みが送る文は、増分クエリの列を、名前で、既にあるテーブルの列に当てる。形式モデルもその文のとおりに名前で当てるので、増分クエリで列の順序が違っていても、値が違う列に入ることは無い。そのため、増分クエリの列の順序が違うことだけを理由には、断らない。全件更新のクエリの列が作成のクエリの列と違えば、断る。更新か全件更新の後の NOT NULL と長さの制限が作成の後と違うときと、列の違いを調べる設定（`onSchemaChange` の `IGNORE` 以外、`on_schema_change` の `ignore` 以外）で、増分クエリの列の名前（dbt では型も）が作成の後のテーブルの列と違うときも、断る。"
@@ -4733,7 +4734,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Verify.established_satisfiable, ``Flowtract.GoogleSql.Core.Cases.Premises.impossible_not_established, ``Flowtract.GoogleSql.Core.Cases.Premises.two_not_established] },
       { title := "検証の報告は、宣言されたどの契約と、Flowtract が加えたどの容量の前提も、出どころとともに、変換が読み飛ばした文が成功するというどの前提も、外部で確認する前提として挙げる",
         description := {
-          summary := "前提の出どころは、要件の作成者、入力テーブルのスキーマ、SQL から決まる既にあるテーブルの列、実行環境の容量、外部の処理の契約の 5 つに分けて示す。契約に頼る結果には、契約が守られる限りの保証であることを添える。"
+          summary := "前提の出どころは、要件の作成者、入力テーブルのスキーマ、SQL から決まる既にあるテーブルの列、実行環境の容量、実行の時点、外部の処理の契約の 6 つに分けて示す。契約に頼る結果には、契約が守られる限りの保証であることを添える。"
           scene := some {
             who := "検証の結果を受け取ったデータ基盤の責任者"
             situation := "証明済みと書かれた結果が、AI の関数を使うテーブルについてのものである"
@@ -4759,16 +4760,16 @@ def requirements : List Entry := [
           technical := "一致するのは、契約を含むどの種類の識別も、両方にあって等しいとき、ちょうどそのときである。"
           trust := "内容の違う 2 つの契約の要約値（SHA-256）が、等しくならないこと。" },
         statements := [``Flowtract.Verify.Saved.corresponds_iff] },
-      { title := "実行環境の容量について Flowtract が自分から加える前提は、使っている操作についての、決まった種類のものだけである",
+      { title := "実行環境について Flowtract が自分から加える前提は、使っている操作に必要な、容量と実行の時点についての、決まった種類のものだけである",
         description := {
-          summary := "行数を数えた結果や行の番号や配列の長さが INT64 に収まることは、書かれていなくても前提とし、報告に示す。0 で割らないことや、金額の合計が桁あふれしないことは、加えない。"
+          summary := "行数を数えた結果や行の番号や配列の長さが INT64 に収まることと、現在の日付や時刻を使う文が 2000 年から 2099 年まで（UTC）に、実行の順に始まることは、書かれていなくても前提とし、報告に示す。0 で割らないことや、金額の合計が桁あふれしないことは、加えない。"
           scene := some {
             who := "検証の前提を確かめる審査者"
             situation := "自分が書いた覚えの無い前提が、報告に載っている"
-            wants := "容量についての前提は決まった種類のものだけで、業務の問題を隠していないと知る" }
+            wants := "Flowtract が加える前提は決まった種類のものだけで、業務の問題を隠していないと知る" }
           limits := "このほかに、宣言された入力テーブルのスキーマと、増分更新のテーブルについては、更新の前にあるテーブルの列の形（期待するスキーマ）も、証明目標の前提に加わる。この条件の命題は、それを述べない。"
-          technical := "前提の種類は 3 つ（SizeKind）で、その操作を使う対象にだけ加わる。使っていない種類の前提は、もともと成り立つ。" },
-        statements := [``Flowtract.GoogleSql.Core.Closure.sizes_enough, ``Flowtract.GoogleSql.Core.Closure.sizeFits_of_not_mem] },
+          technical := "容量の前提の種類は 3 つ（SizeKind）、時点の前提は 1 つ（MomentsFit）で、その操作を使う対象にだけ加わる。使っていない種類の容量の前提は、もともと成り立つ。時点の順について述べるのは、同じノードの前後の文と、読む側と読まれる側のノードの文だけである。時点の前提が付かない対象では、結果もエラーも、実行の時点によらない。入力データの中の日付や時刻については、どの前提も述べない。" },
+        statements := [``Flowtract.GoogleSql.Core.Closure.sizes_enough, ``Flowtract.GoogleSql.Core.Closure.sizeFits_of_not_mem, ``Flowtract.Verify.Program.run_anytime, ``Flowtract.GoogleSql.Core.Stages.order_sound] },
       { title := "宣言した契約が比較対象と違えば、強くなった場合も弱くなった場合も、前提の変更として知らせ、違いのある契約を挙げる",
         description := {
           summary := "契約が加わった、無くなった、内容が変わったときは、差分のページの初めに、前提が変わったことと、保証される範囲が狭くなっている可能性があることを述べ、違いのある契約を処理の名前とともに並べる。契約は、その契約が参照する定義の変更も含めて比べる。どちらかの宣言を読み取れなければ、比べていないことと、その理由を示す。"

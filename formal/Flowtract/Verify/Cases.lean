@@ -38,6 +38,23 @@ structure Program where
   contracts : List ContractDecl := []
   nodes : Stages
 
+/-- 意味: 時点が問題になる文の、モデルの中での名前。現在の日付か時刻を求める文と、対象を作る文。どの場合の文も含む。求める文が 1 つも
+無ければ、一覧は空で、実行の時点については何も前提にしない。 -/
+def Program.clocks (P : Program) : List String :=
+  if P.nodes.clocked P.target = [] then [] else ((P.nodes.clocked P.target).map (·.2) ++ [P.nodes.final P.target]).eraseDups
+
+/-- 意味: 時点が問題になる文のうち、どれがどれより後には始まらないか。1 つのノードの文は順に始まり、ノードは、読むノードの後に始まる。 -/
+def Program.order (P : Program) : List (String × String) := if P.clocks = [] then [] else P.nodes.order P.clocks
+
+theorem Program.clocks_nil {P : Program} : P.clocks = [] ↔ P.nodes.clocked P.target = [] := by
+  unfold Program.clocks
+  split
+  · simp_all
+  · rename_i h
+    refine iff_of_false (fun e => ?_) h
+    have : P.nodes.final P.target ∈ ([] : List String) := e ▸ List.mem_eraseDups.2 (List.mem_append_right _ (.head _))
+    cases this
+
 /-- **The model of one case.**
 
 意味: 1 つの場合の形式モデル。在るテーブルの、実行の前の状態は入力テーブルになり、無いテーブルは「無い」と述べる。対象は、実行の後の
@@ -48,6 +65,8 @@ def Program.at (P : Program) (p : Case) : Model where
   absent := (P.states.filter fun t => !(p t.table).present).map (·.table)
   contracts := P.contracts
   nodes := P.nodes.closure p
+  clocks := P.clocks
+  order := P.order
 
 /-- 意味: 入力のデータベースで、実行の前の状態を持つテーブルの有無が、場合 `p` のとおりであること。 -/
 def Program.Matches (P : Program) (p : Case) (db : Database) : Prop := ∀ t ∈ P.states, (p t.table).present = (db t.table).isSome
@@ -172,6 +191,19 @@ theorem Program.established (ht : P.WellTyped all)
       Closure.Goal ((P.at p).decls all) (P.at p).required (P.at p).nodes (P.at p).target (assumeOf (P.at p) bs) (postOf rd) :=
   ⟨ht.at p, goals_iff.1 ⟨hr p, Verify.postGoal_mono hsub (hp p)⟩⟩
 
+/-- 題名: 実行の時点についての前提が付かないパイプラインでは、どの場合の実行の結果もエラーも、実行の時点によらない
+
+**The premise on the moment of the run is there wherever the moment can matter.** Where it is not listed, the run is that of the same world
+at any other moment; here at 2000-01-01.
+
+変数:
+* `P` — パイプライン。例: 現在の日付も時刻も使わない `mart.sales`
+* `p` — 場合。例: テーブルが既に在る
+* `E` — 実行の時点と、外部の処理の答え。例: 1970-01-01 の実行 -/
+theorem Program.run_anytime (ht : P.WellTyped all) (h : P.clocks = []) (p : Case) (E : RunWorld) (db : Database) (st : Nat → Step) :
+    (P.at p).run { E with day := fun _ => .sample } db st = (P.at p).run E db st :=
+  Closure.run_in_service (Stages.unclocked ht.nodes (P.nodes.final P.target) P.target (fun e => by simp [Stages.final, e]) (Program.clocks_nil.1 h)) E st db
+
 /-! ## A pipeline without such tables -/
 
 /-- 意味: 閉包のノードを、場合の無いノードとして見たもの。 -/
@@ -182,8 +214,14 @@ def stageOf : Node → Stage
 /-- 意味: 1 つの処理だけを持つ形式モデルを、パイプラインとして見たもの。 -/
 def Model.program (m : Model) : Program := ⟨m.target, m.inputs, [], m.contracts, m.nodes.map fun x => (x.1, stageOf x.2)⟩
 
+/-- 意味: 形式モデルが、場合の無いパイプラインの全体を表すこと。実行の前に無いテーブルは無く、時点の一覧は、文から計算したものである。 -/
+structure Model.Alone (m : Model) : Prop where
+  absent : m.absent = []
+  clocks : m.program.clocks = m.clocks
+  order : m.program.order = m.order
+
 /-- 題名: 実行の前の状態を持つノードが無ければ、どの場合の形式モデルも、もとの形式モデルである -/
-theorem Model.program_at {m : Model} (h : m.absent = []) (p : Case) : m.program.at p = m := by
+theorem Model.program_at {m : Model} (h : m.Alone) (p : Case) : m.program.at p = m := by
   have h1 : (m.program.nodes).states = [] := by
     simp only [Model.program, Stages.states, List.filterMap_map, List.filterMap_eq_nil_iff]
     rintro ⟨n, x⟩ -; cases x <;> rfl
@@ -191,11 +229,14 @@ theorem Model.program_at {m : Model} (h : m.absent = []) (p : Case) : m.program.
     simp only [Model.program, Stages.closure, List.flatMap_map]
     conv => rhs; rw [← List.flatMap_singleton' m.nodes]
     congr; funext ⟨n, x⟩; cases x <;> rfl
+  have h3 := h.clocks
+  have h5 := h.order
+  have h4 := h.absent
   cases m
-  simp only [Program.at, h2, Stages.final, h1, Model.mk.injEq]
+  simp only [Program.at, h2, h3, h5, Stages.final, h1, Model.mk.injEq]
   simp_all [Model.program]
 
-theorem Model.program_goals {m : Model} (h : m.absent = []) :
+theorem Model.program_goals {m : Model} (h : m.Alone) :
     (m.program.postGoal all rd as ↔ Verify.postGoal m all rd as) ∧ (m.program.successGoal all rd as ↔ Verify.successGoal m all rd as) ∧
     (m.program.runGoal all as ↔ Verify.runGoal m all as) ∧ (m.program.satGoal all as ↔ Verify.satGoal m all as) ∧
     ∀ k, m.program.satShown all as k ↔ Verify.satShown m all as k := by
@@ -259,7 +300,7 @@ theorem Program.after_every_run {n : String} {inv start : Table → Prop} (hs : 
     ∀ {t}, P.Reached all as n start t → inv t := by
   have step : ∀ {db t}, (∀ s, db n = some s → inv s) → P.Leaves all as db t → inv t := by
     rintro db _ hn ⟨p, E, st, -, hr, hok, rfl⟩
-    refine hi db _ (hg p E db st ⟨hr.world, ⟨hr.input.1, fun a ha => ?_⟩, hr.absent, hr.sizes⟩ hok)
+    refine hi db _ (hg p E db st ⟨hr.world, ⟨hr.input.1, fun a ha => ?_⟩, hr.absent, hr.sizes, hr.clock⟩ hok)
     rcases List.mem_cons.1 ha with rfl | ha
     · exact stateSatisfies_holds.2 hn
     · exact hr.input.2 a ha

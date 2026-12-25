@@ -80,8 +80,9 @@ def calleeText (c : GoogleSql.Core.Callee) : String := c.fn ++ (match c.model wi
 /-- 意味: 変換された対象についての証明が、何に頼ることになるか。 -/
 def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
   [("statements", strs (marks.map Mark.name)), ("externalContracts", strs (r.contracts.map calleeText)),
-    ("generatedPremises", .arr (r.premises.map fun p =>
-      .obj [("kind", .str (Translate.sizeName p.1)), ("nodes", strs p.2)])),
+    ("generatedPremises", .arr <| (r.premises.map fun p =>
+      .obj [("kind", .str (Translate.sizeName p.1)), ("nodes", strs p.2)]) ++
+      if r.clock.isEmpty then [] else [.obj [("kind", .str "currentTime"), ("nodes", strs r.clock)]]),
     ("notProtectedByCondition", strs r.unprotected), ("readAfterItsTablesWereBuilt", .bool r.laterRead),
     ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("statementsToConfirm", strs r.statements),
     ("readsAnEarlierPointInTime", .bool r.earlier)]
@@ -151,6 +152,7 @@ def restsText (t : TargetReport) : List String :=
   t.marks.map fun m => "      " ++ m.name ++ (match t.rests, m with
     | some r, .contract => " (" ++ toString r.contracts.length ++ "): " ++ oneLine (", ".intercalate (r.contracts.map calleeText))
     | some r, .size k => ": " ++ oneLine (", ".intercalate ((r.premises.filter (·.1 == k)).flatMap (·.2)))
+    | some r, .clock => ": " ++ oneLine (", ".intercalate r.clock)
     | some r, .unprotected => ": " ++ oneLine (", ".intercalate r.unprotected)
     | some r, .state => ": " ++ oneLine (", ".intercalate r.states)
     | some r, .statements => ": " ++ oneLine (", ".intercalate r.statements)

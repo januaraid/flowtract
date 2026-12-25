@@ -93,7 +93,7 @@ theorem runs_creation (hw : P.WellTyped all) {n : String} {u : Update} (hm : (n,
     (hq : q n = ⟨false, false⟩) (hpq : ∀ m, m ≠ n → q m = p m) {E : RunWorld} {db : Database} {st st' : Nat → Step}
     (hr : Runs (P.at p) all as E db st) (hs : NoSize (Closure.run E (P.at q).nodes (P.at q).target st' (without n db)).errs) :
     Runs (P.at q) all as E (without n db) st' := by
-  refine ⟨hr.world, ⟨fun t ht => ?_, fun a ha => ?_⟩, fun m hx => ?_, Closure.sizes_enough.2 hs⟩
+  refine ⟨hr.world, ⟨fun t ht => ?_, fun a ha => ?_⟩, fun m hx => ?_, Closure.sizes_enough.2 hs, hr.clock⟩
   · have key : t.table ≠ n ∧ t ∈ (P.at p).inputs := by
       rcases List.mem_append.1 ht with ht | ht
       · refine ⟨fun e => ?_, List.mem_append_left _ ht⟩
@@ -226,7 +226,7 @@ def Ones (t : Table) : Prop := ∀ r ∈ t, r = [Value.int 1]
 def ones : ReqDef := ⟨"t", [⟨"x", .int64⟩], fun _ t => Ones t⟩
 
 /-- 意味: 外部の処理の無い、例の世界。 -/
-def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .error .external⟩
+def world : RunWorld := ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external⟩
 
 section
 variable {c u : Rel} {p : Case} {E : RunWorld} {db : Database} {st : Nat → Step}
@@ -272,7 +272,7 @@ theorem leaves {i : Int} (b : Bool) (hdb : db "t" = if b then some [[Value.int 1
     change Closure.run world [(after "t", .table (if b then u else c) [.int64])] (after "t") (fun _ => {}) db = _
     rw [hq]
   obtain ⟨h1, h2⟩ := run_answer (E := world) (db := db) (st := fun _ => {}) (n := after "t") (row_answer i (after "t") _)
-  refine ⟨fun _ => ⟨b, false⟩, world, fun _ => {}, ?_, ⟨fun _ _ h => ?_, ⟨?_, nofun⟩, ?_, Closure.sizes_enough.2 ?_⟩, ?_, ?_⟩
+  refine ⟨fun _ => ⟨b, false⟩, world, fun _ => {}, ?_, ⟨fun _ _ h => ?_, ⟨?_, nofun⟩, ?_, Closure.sizes_enough.2 ?_, sample_day rfl⟩, ?_, ?_⟩
   · intro t ht
     obtain rfl := List.mem_singleton.1 ht
     change b = (db "t").isSome

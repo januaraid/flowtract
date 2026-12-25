@@ -84,9 +84,9 @@ def AssumptionDef.holds (d : AssumptionDef) (db : Database) : Prop :=
 
 /-! ## Every premise of a goal in one form
 
-A goal has premises of five origins: the author's assumptions, the declared schemas of the input
+A goal has premises of six origins: the author's assumptions, the declared schemas of the input
 tables, the columns the SQL gives a table that keeps its content between the runs, the contracts of external calls, and what
-Flowtract generates about the execution environment. The first three speak about tables, the last two about the world of a run
+Flowtract generates about the execution environment: its capacity and the moment of the run. The first three speak about tables, the others about the world of a run
 (`GoogleSql.Core.RunWorld`: the day of every node and the answers of external calls). `Premise` is the
 common form; only `AssumptionDef` is written by an author. -/
 
@@ -95,6 +95,7 @@ common form; only `AssumptionDef` is written by an author. -/
 * `inputSchema` — 外部入力テーブルの、宣言されたスキーマ。
 * `stateSchema` — 内容を持ち越すテーブルが実行の前に在るときの、SQL から決まる列。誰も宣言しない。
 * `environment` — 実行環境の容量から Flowtract が生成する前提（行数が INT64 に収まることなど）。
+* `clock` — 現在の日付や時刻を使う SQL のために Flowtract が生成する、実行の時点についての前提。
 * `contract` — 外部の処理の契約。
 
 例: 「`orders` の `order_id` は重複しない」は `author`、`ML.PREDICT` の契約は `contract`。 -/
@@ -103,6 +104,7 @@ inductive PremiseOrigin where
   | inputSchema
   | stateSchema
   | environment
+  | clock
   | contract
   deriving DecidableEq, Repr
 
@@ -111,7 +113,7 @@ inductive PremiseOrigin where
 意味: 対象のテーブルの有無について、前提が何を述べるか。
 * `there` — どれも在る。外部入力テーブルのスキーマの前提。
 * `ifThere` — どれも在るなら、条件が成り立つ。1 つでも無ければ、何も求めない。作成者の前提と、増分更新のテーブルの、実行の前の状態についての前提。
-* `either` — 有無について何も述べない。実行環境の容量の前提と、外部の処理の契約。 -/
+* `either` — 有無について何も述べない。実行環境の容量と時点の前提と、外部の処理の契約。 -/
 inductive Presence where
   | there
   | ifThere

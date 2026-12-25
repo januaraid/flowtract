@@ -606,7 +606,7 @@ theorem PresentProp.of_withoutDisplay (ref : Lean.Name → String × String) (s 
       PresentProp.of ref s r c p := rfl
 
 /-- 意味: 作成者が書いたのではなく、実行がすべての命題に置く前提（`Verify.Program.premiseRefs`）か。入力テーブルのスキーマ、内容を持ち越すテーブルの
-期待するスキーマ、外部の処理の契約、実行環境の容量で、名前は `schema:`、`state:`、`contract:`、`environment:` で始まる。 -/
+期待するスキーマ、外部の処理の契約、実行環境の容量と実行の時点で、名前は `schema:`、`state:`、`contract:`、`environment:` で始まる。 -/
 def runPremise (a : String × String) : Bool := ["schema:", "state:", "contract:", "environment:"].any fun s => a.1.startsWith s
 
 /-- **Whether the assumptions a saved result records are the present ones**: the recorded
@@ -626,20 +626,22 @@ private theorem premises_run (i : Verify.Input) : ∀ a ∈ i.premises, runPremi
     exact List.any_eq_true.2 ⟨p, hp, by simp [String.startsWith_string_iff]⟩
   intro a ha
   unfold Verify.Input.premises Verify.Program.premiseRefs at ha
-  rcases List.mem_append.1 ha with ha | ha
-  · rcases List.mem_append.1 ha with ha | ha
-    · rcases List.mem_append.1 ha with ha | ha
-      · obtain ⟨t, _, rfl⟩ := List.mem_map.1 ha; exact pre _ _ (by decide) _
-      · obtain ⟨t, _, rfl⟩ := List.mem_map.1 ha; exact pre _ _ (by decide) _
-    · obtain ⟨c, _, rfl⟩ := List.mem_map.1 ha; exact pre _ _ (by decide) _
+  simp only [List.mem_append] at ha
+  rcases ha with (((ha | ha) | ha) | ha) | ha
+  · obtain ⟨t, _, rfl⟩ := List.mem_map.1 ha; exact pre _ _ (by decide) _
+  · obtain ⟨t, _, rfl⟩ := List.mem_map.1 ha; exact pre _ _ (by decide) _
+  · obtain ⟨c, _, rfl⟩ := List.mem_map.1 ha; exact pre _ _ (by decide) _
   · split at ha
     · cases ha
     · rw [List.mem_singleton] at ha; subst ha; exact pre "environment:" "INT64" (by decide) _
+  · split at ha
+    · cases ha
+    · rw [List.mem_singleton] at ha; subst ha; exact pre "environment:" "current time" (by decide) _
 
-/-- 題名: 実行が自分で置く前提（スキーマ、契約、容量）が記録に加わっていても、作成者の前提が同じなら、前提は一致と判定される
+/-- 題名: 実行が自分で置く前提（スキーマ、契約、容量、時点）が記録に加わっていても、作成者の前提が同じなら、前提は一致と判定される
 
 **The premises the run states itself never make a record miss the present proposition**: whatever they are — schemas,
-contracts, the capacity of the execution environment —, a record that lists them before the assumptions of the author agrees with these.
+contracts, the capacity of the execution environment, the moment of the run —, a record that lists them before the assumptions of the author agrees with these.
 
 変数:
 * `i` — 検証の入力

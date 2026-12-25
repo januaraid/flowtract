@@ -30,8 +30,8 @@ The statements a framework sends for a node are written from the artifact as the
 the table, and the one that updates it. They are analysed and converted like the query. What each statement does to
 the tables has a meaning of its own (`GoogleSql.Tree.Script.Ev`, `GoogleSql.Tree.Command.Ev`). A script is rewritten into nodes
 of resolved queries that permit exactly the same rows of the table of the node and can fail exactly when the script can
-(`GoogleSql.Tree.script_nodes`; it does not state which error occurs or what a stopped script leaves, and it assumes the meaning of the functions
-the rewriting adds and that the rows before the script are stored values of the column types), and the conversion of these into the formal
+(`GoogleSql.Tree.script_nodes`; for all nodes of a delivered translation together
+`Translate.step_statements`; neither states which error occurs or what a stopped script leaves), and the conversion of these into the formal
 model keeps what is established (`Translate.step_preserved`); the model may permit more. The SQL a framework
 actually sent is used only during the development of Flowtract, for comparison; obtaining or submitting it is never a
 condition of using the product, and there is no verification mode that takes it as an input. **None of this shows that
@@ -82,6 +82,11 @@ External obligations (not established by Lean):
                            them (`Verify.PrintedPremise.environment`, the hypothesis `GoogleSql.Core.Closure.SizeFits` of a goal).
                            Flowtract adds these premises itself, only for operations the closure uses, and
                            lists them. It adds none about the values of the data.
+* Moment of the run      : that every statement that uses the current date or time, and the one that makes the target, begins from
+                           2000-01-01 on and before 2100-01-01 UTC, and that these statements begin in the order of the run: the
+                           order of the nodes is kept, and the clock does not go back (`Verify.PrintedPremise.clock`, the hypothesis `Verify.Model.ClockFits` of a goal). Added by
+                           Flowtract, one rule for the whole product, only where the closure has such a statement, and listed. It says
+                           nothing about dates and times in the input.
 * `CheckersSound` (Verification): soundness of every trusted checker the verification
                            re-run.
 * Reader faithfulness: `Checkers.graph`, `catalog` and `config` read the official CLI

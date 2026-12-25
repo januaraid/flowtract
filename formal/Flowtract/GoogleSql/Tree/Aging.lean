@@ -150,7 +150,7 @@ theorem call_settled {f : Fn} {t : Ty} {as : List Expr} {vs : List Value} {op : 
     exact ⟨op, by simp only [calledFor, h3]; exact h4, hv.symm⟩
 
 /-- 意味: IF の条件の値が 1 つに決まるとき、IF に許される結果は、選ばれた側に許される結果と同じである。 -/
-theorem if_ev {M : Meaning} {f : Fn} {t : Ty} {c a b : Expr} {v : Value} (hf : f.name = "GoogleSQL:if") (ha : ∀ {p}, ¬ Apart M c p) (ha' : ∀ {p}, ¬ Apart M a p)
+private theorem if_ev {M : Meaning} {f : Fn} {t : Ty} {c a b : Expr} {v : Value} (hf : f.name = "GoogleSQL:if") (ha : ∀ {p}, ¬ Apart M c p) (ha' : ∀ {p}, ¬ Apart M a p)
     (hb' : ∀ {p}, ¬ Apart M b p) (hc : Settled M x o r c v) (hb : v.isBoolish = true) {res : Except Err Value} :
     Expr.Ev M x o r (.call f t [c, a, b]) res ↔ Expr.Ev M x o r (if v = some (.bool true) then a else b) res := by
   constructor
