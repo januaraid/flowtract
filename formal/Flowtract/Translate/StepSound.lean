@@ -70,6 +70,8 @@ structure FixedFacts (sha : ByteArray → String) (i : StepInput) (f : Fixed) : 
   names : f.static.sqls.map (·.1.name) = f.static.tr.closure
   /-- The SQL is the compiled SQL of the node; for a table that a program makes it is the query written from its contract (`queryOf`). -/
   nodes : ∀ x ∈ f.static.sqls, x.1 ∈ f.static.content.nodes ∧ queryOf f.contracts x.1 = .ok x.2 ∧ (x.1.kind.computed = true → plainView x.1 = true)
+  /-- A function that stays is defined by one node of the closure at most. -/
+  functions : (f.static.sqls.map (·.1)).Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, f.toLower ≠ g.toLower
   /-- No table of the closure is one of the tables a wildcard table of the closure stands for. -/
   apart : ∀ t ∈ f.static.sources, ∀ n ∈ f.static.tr.closure, t.covers n = false
   /-- Metadata of BigQuery is read by one statement of the run. -/
@@ -124,7 +126,7 @@ theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f :
       t.table = u.table := fun t ht => by
     obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
     exact ⟨u, hu, (aged_same _ u).1⟩
-  refine ⟨h1, h2, h3, hcs, ⟨hages.symm, hapart⟩, fun n hn => ?_, ?_, ?_, ?_, fun t ht n hn => ?_, fun t ht hm => ?_,
+  refine ⟨h1, h2, h3, hcs, ⟨hages.symm, hapart⟩, fun n hn => ?_, ?_, ?_, ?_, hfst ▸ checkKinds_functions hkinds, fun t ht n hn => ?_, fun t ht hm => ?_,
     checkSeeds_ok hseeds, declared, digest, hdecl, fun t ht hin => hages ▸ List.mem_map_of_mem (List.mem_append_left _ ?_), fun t ht => ?_⟩
   · obtain ⟨h1, h2⟩ := List.mem_filter.1 hn
     simp only [Bool.and_eq_true] at h2
@@ -269,8 +271,9 @@ theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.
         exact ⟨h1, h2, h3⟩
 
 /-- What a list of names without a fault is. -/
-theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → (∀ n ∈ l, n ≠ "" ∧ isIdent n = true) ∧ (l.map fold).Nodup
-  | [], _ => ⟨nofun, List.nodup_nil⟩
+theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → (∀ n ∈ l, n ≠ "" ∧ Schema.columnName n = true) ∧ (l.map fold).Nodup ∧
+    (l.map LetterCase.letterKey).Nodup
+  | [], _ => ⟨nofun, List.nodup_nil, List.nodup_nil⟩
   | n :: ns, h => by
     unfold nameFault? at h
     split at h; · cases h
@@ -280,8 +283,10 @@ theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → (∀ n �
     split at h; · cases h
     split at h; · cases h
     rename_i h4
-    obtain ⟨i1, i2⟩ := nameFault_none h
-    refine ⟨?_, ?_⟩
+    split at h; · cases h
+    rename_i h5
+    obtain ⟨i1, i2, i3⟩ := nameFault_none h
+    refine ⟨?_, ?_, ?_⟩
     · intro m hm
       rcases List.mem_cons.1 hm with rfl | hm
       · exact ⟨fun e => h1 (.inl e), by simpa using h2⟩
@@ -290,6 +295,10 @@ theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → (∀ n �
       refine ⟨fun hm => h4 ?_, i2⟩
       obtain ⟨m, hm, e⟩ := List.mem_map.1 hm
       exact List.any_eq_true.2 ⟨m, hm, by simpa using e⟩
+    · rw [List.map_cons, List.nodup_cons]
+      refine ⟨fun hm => ?_, i3⟩
+      obtain ⟨m, hm, e⟩ := List.mem_map.1 hm
+      exact absurd (decide_eq_true e) (List.find?_eq_none.1 h5 m hm)
 
 /-- **Of the statements around the query of a view nothing is left but the query.**
 
@@ -698,20 +707,22 @@ theorem viewStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved
   · split at h
     · cases h
     · split at h
-      · rename_i c
-        obtain ⟨_, -, h⟩ := bind_ok h
-        obtain ⟨n1, e1, plain, h⟩ : ∃ n1 e1 plain, scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] n1 e1 plain = .ok (.done d cols ex) := by
-          split at h
-          · obtain ⟨_, -, h⟩ := bind_ok h
-            split at h
-            · cases h
-            · exact ⟨_, _, _, h⟩
-          · exact ⟨_, _, _, h⟩
-        obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
-        refine ⟨e1, e2, e3, ?_, e5⟩
-        rw [e4]
-        exact .view (snap := false) hq hv hi ⟨texts, c, hc, Script.read_gives h1, rfl⟩
       · cases h
+      · split at h
+        · rename_i c
+          obtain ⟨_, -, h⟩ := bind_ok h
+          obtain ⟨n1, e1, plain, h⟩ : ∃ n1 e1 plain, scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] n1 e1 plain = .ok (.done d cols ex) := by
+            split at h
+            · obtain ⟨_, -, h⟩ := bind_ok h
+              split at h
+              · cases h
+              · exact ⟨_, _, _, h⟩
+            · exact ⟨_, _, _, h⟩
+          obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
+          refine ⟨e1, e2, e3, ?_, e5⟩
+          rw [e4]
+          exact .view (snap := false) hq hv hi ⟨texts, c, hc, Script.read_gives h1, rfl⟩
+        · cases h
 
 theorem operated_done {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table} {x : Mentioned} {ns outs notes ex fading d cols ex'}
     (h : operated sha D moved tables x ns outs notes ex fading = .ok (.done d cols ex')) :
@@ -1845,7 +1856,7 @@ theorem step_columns : ∀ n ∈ d.nodes, ∀ v s, n.source = .single v s → n.
   simp only [List.getElem?_map, hk, h1, Option.map_some, Option.some.injEq, Prod.mk.injEq] at this
   rw [this.2.1]; exact ⟨h2, h3⟩
 
-/-- 題名: 渡された変換のどのノードの出力の列にも、英字か _ で始まる普通の名前があり、大文字と小文字を区別しない重複は無い
+/-- 題名: 渡された変換のどのノードの出力の列にも、BigQuery の列の名前に使える文字だけの名前があり、大文字と小文字を区別しない重複は無い（ASCII の外の文字の大文字と小文字も区別しない）
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -1854,7 +1865,8 @@ theorem step_columns : ∀ n ∈ d.nodes, ∀ v s, n.source = .single v s → n.
 * `d` — 渡された変換
 * `n` — ノード
 * `c` — ノードの出力の列の、名前と型 -/
-theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ isIdent c.1 = true) ∧ (n.columns.map (fold ·.1)).Nodup := by
+theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ Schema.columnName c.1 = true) ∧ (n.columns.map (fold ·.1)).Nodup ∧
+    (n.columns.map (LetterCase.letterKey ·.1)).Nodup := by
   obtain ⟨f, ds, me, -, -, -, -, -, -, -, -, -, hn⟩ := run_facts (step_done h)
   intro n hn'
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hf, -⟩ := hn n hn'
@@ -1863,8 +1875,33 @@ theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ isI
     split at hf
     · cases hf
     · assumption
-  obtain ⟨h1, h2⟩ := nameFault_none hf
-  exact ⟨fun c hc => h1 _ (List.mem_map_of_mem hc), by simpa [List.map_map, Function.comp_def] using h2⟩
+  obtain ⟨h1, h2, h3⟩ := nameFault_none hf
+  exact ⟨fun c hc => h1 _ (List.mem_map_of_mem hc), by simpa [List.map_map, Function.comp_def] using h2,
+    by simpa [List.map_map, Function.comp_def] using h3⟩
+
+/-- 題名: 変換が渡されたとき、ジョブの後にも残る関数のそれぞれを、対象の依存閉包の中で定義するノードは、多くても 1 つである
+
+関数の名前は、大文字と小文字を区別せずに比べる。定義は、ノードの送る文字列から見つける（`RawNode.defines`）。
+
+述べていないこと: 見つけた定義に漏れが無いこと（スクリプトが定義した関数については `checkScopes_functions` が述べる）。閉包の外の処理が、同じ関数を定義しないこと。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `tr` — 対象と、その依存閉包
+* `nodes` — 依存閉包のノード
+* `n`、`m` — 違う場所にある 2 つのノード
+* `f`、`g` — それぞれが定義する関数の名前。例: `p.d.f` -/
+theorem step_functions : ∃ rep tr, i.reading.report = some rep ∧ rep.target = some tr ∧
+    ∃ nodes : List RawNode, (∀ n ∈ nodes, n ∈ rep.reading.extraction.content.nodes) ∧ nodes.map (·.name) = tr.closure ∧
+      nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, f.toLower ≠ g.toLower := by
+  obtain ⟨f, _, _, hf, -⟩ := run_facts (step_done h)
+  refine ⟨_, _, hf.report, hf.target, f.static.sqls.map (·.1), fun n hn => ?_, by rw [List.map_map]; exact hf.names, hf.functions⟩
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hn
+  exact (hf.nodes x hx).1
 
 /-- 題名: 渡された変換のどのノードの列にも、テーブルを作る文の分割とクラスタ化の句が挙げる列が、どれも、句の受け付ける型で在る
 

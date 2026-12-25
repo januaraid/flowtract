@@ -1,4 +1,5 @@
 import Flowtract.Assess.Overview
+import Flowtract.Assess.Refused
 
 /-!
 # Flowtract.Assess.Render — the diagnosis as a document and as text
@@ -37,6 +38,7 @@ def notes : List String :=
     "Basis provisional: " ++
       Basis.text .provisional ++ ". It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.",
     "A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.",
+    "Where an obstacle is \"not accepted by\" BigQuery or dbt itself (refusedBy in the JSON form), the pipeline cannot run as it is written, whatever Flowtract supports: repair it. Without these words nothing is said about whether BigQuery accepts it; above all, a statement the analyzer rejects is not known to be refused by BigQuery.",
     "Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.",
     "Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.",
     "The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read). An operation that declares an output (hasOutput) counts as a table; a table that another operation, a notebook or a data preparation writes is not known to be one and is not counted. Whether they are the ones that matter is for the people who own the pipeline." ]
@@ -45,12 +47,16 @@ def frameworkName : Cli.Framework → String
   | .dataform => "dataform"
   | .dbt => "dbt"
 
-def obstacleJson (o : Obstacle) : Json :=
+/-- 意味: 種別 `kind` のノードの妨げの内容。BigQuery かツール自身が受け付けないと分かっていれば、その相手と根拠も書く。 -/
+def obstacleJson (kind : String) (o : Obstacle) : Json :=
   .obj ([("feature", .str o.feature.name)] ++
     (match o.feature.words with | some w => [("inSql", .str w)] | none => []) ++
     [("class", .str o.cls.word)] ++
     (match o.part with | some p => [("query", .str p.word)] | none => []) ++
-    [("basis", .str o.basis.word), ("detail", .str o.detail)])
+    [("basis", .str o.basis.word), ("detail", .str o.detail)] ++
+    (match refusal? kind o with
+      | some x => [("refusedBy", .str x.by_.word), ("ground", .str x.ground)]
+      | none => []))
 
 def classesJson (cs : List Class) : Json := strs (cs.map Class.word)
 
@@ -71,7 +77,7 @@ def nodeJson (r : NodeReport) : Json :=
     ("columns", match r.table with
       | some t => .arr (t.columns.map columnJson)
       | none => .null),
-    ("obstacles", .arr (r.obstacles.map obstacleJson))]
+    ("obstacles", .arr (r.obstacles.map (obstacleJson r.kind)))]
 
 /-- 意味: 契約の相手の書き方。例: `ML.PREDICT with the model shop.churn`。 -/
 def calleeText (c : GoogleSql.Core.Callee) : String := c.fn ++ (match c.model with | some m => " with the model " ++ m | none => "") ++
@@ -92,7 +98,7 @@ def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
 def targetJson (t : TargetReport) : Json :=
   .obj [("name", .str t.name), ("kind", .str t.sort.name), ("final", .bool t.final),
     ("classes", classesJson t.classes), ("restsOn", (t.rests.map (.obj <| restsFields t.marks ·)).getD .null), ("closure", strs t.closure), ("externalInputs", strs t.sources),
-    ("obstacles", .arr (t.own.map obstacleJson)),
+    ("obstacles", .arr (t.own.map (obstacleJson ""))),
     ("obstaclesOfNodes", .arr (((t.below.map (·.1)).eraseDups).map fun n =>
       .obj [("node", .str n), ("features", strs
         (((t.below.filter (·.1 == n)).map (·.2.feature.name)).eraseDups))]))]
@@ -212,7 +218,10 @@ def nodeLines {sha : ByteArray → String} (b : Base sha) (r : Result) (n : Node
   let first (t : TargetReport) : Bool := b.target.isSome || t.final
   let line (o : Obstacle) : String :=
     featureText o.feature ++ " — " ++ o.cls.name ++ " [" ++ o.basis.word ++
-      (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail
+      (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail ++
+      (match refusal? n.kind o with
+        | some x => " — not accepted by " ++ x.by_.word ++ " itself: " ++ x.ground
+        | none => "")
   ("  " ++ oneLine n.name ++ " (" ++ n.sort.name ++ ") — " ++ itself n ++
     (if targets.isEmpty then (if n.sort.buildsRelation && n.counted.isEmpty then "; its closure is not judged in this run" else "")
       else String.join (targets.map fun t => withClosure (first t) n t))) ::

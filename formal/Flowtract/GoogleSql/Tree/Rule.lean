@@ -87,7 +87,9 @@ def ReadRefusal.describe : ReadRefusal → String
   | .function n id =>
     "function " ++ n ++ inSql n ++ " (signature number " ++ toString id ++
       ") has no entry in the function registry"
-  | .external form n => "the " ++ form ++ " " ++ n ++ " has no usable contract in the specification"
+  | .external form n => if "FlowtractScript:".toList.isPrefixOf n.toList then
+      "the function " ++ String.ofList (n.toList.drop 16) ++ ", whose definition is in the pipeline, is called in a form that Flowtract does not replace by the body: with SAFE. before the name, or with a hint. Only a plain call has a meaning here"
+    else "the " ++ form ++ " " ++ n ++ " has no usable contract in the specification"
   | .constant t => (if t = "" then "a constant whose place in the statement is not known" else "the constant " ++ t) ++
       " is not written in an accepted form: a constant with a date or a time may name no time zone but UTC, an offset such as +09:00," ++
       " or a name at the end of a time for which its rules are known (Asia/Tokyo from 1952 on, America/New_York from 1970 to 2026, …), and no AT TIME ZONE; and the text must not hold a backslash inside backquotes"

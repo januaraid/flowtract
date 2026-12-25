@@ -40,7 +40,9 @@ comparisons with real runs.
 
 **User-defined functions of BigQuery** (same directive) are a different thing from the
 macros that generate SQL. A temporary function written in SQL inside a script of the closure is replaced by its body
-(`GoogleSql.Tree.Script.Inline`). The definition of any other function is not read: a call of one, like a call of a machine
+(`GoogleSql.Tree.Script.Inline`), and so is a function that stays, if an operation of the project that the caller waits for defines it with
+`CREATE OR REPLACE FUNCTION` (`Adapter.linkFunctions`). That no processing outside the closure defines the same function anew belongs to the
+outside premise that nothing outside interferes. The definition of any other function is not read: a call of one, like a call of a machine
 learning, AI or remote function, is an **external call** (`GoogleSql.Core.Contract`): it is accepted
 only if the project declares an external contract for it, and nothing is known about it but what that
 contract says. Its meaning is never guessed; without a contract no verification is established.
@@ -363,7 +365,8 @@ External obligations (not established by Lean):
     table or view and no full-refresh run for a model declared never to be rebuilt. So
     "the SQL does not depend on the full-refresh request of a run" is an outside premise
     (`Adapter.outsidePremises`), with per-node warnings (`Dbt.flagWarnings`): **without a
-    third result nothing is compared**, and every table, every view and every model
+    third result nothing is compared**, and every table (also one that a
+    program makes), every view, every snapshot, every function and every model
     declared never to be rebuilt gets the warning `flag_dependence_not_checked`; **with a
     third result** tables and views are compared (a difference makes the node
     unsupported), and a model declared never to be rebuilt keeps a warning
@@ -742,7 +745,7 @@ formal model. What it rests on and does not establish:
   the statements, that the kind of a node and the structure of the syntax tree are right, that BigQuery divides the text in the same way, and
   that the queries written for a condition, for RAISE, for the variable of a FOR, and for a DECLARE, SET or DELETE under a condition mean what they stand for (`GoogleSql.Tree.Cut.item`).
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
-  given to it as a query with a CAST to the type of the variable, and a call of a temporary function of the script is replaced by
+  given to it as a query with a CAST to the type of the variable, and a call of a function that the script, or an operation before it, defines in SQL is replaced by
   its body: that this means the same is trusted. A variable is read from a table of one row. Proved: what a script permits whose variables are values
   (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`, with its exceptions); a statement of a branch gets the condition that the flag is TRUE (`GoogleSql.Tree.Dml.gated`), which these theorems contain; every statement is
   checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. So is, that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
@@ -792,7 +795,8 @@ formal model. What it rests on and does not establish:
   default is no trust but an outside premise, listed when a statement may depend on it (`GoogleSql.Tree.zonePremise`); which functions do
   not depend on it, and why, is a written list (`GoogleSql.Tree.zoneGrounds`). After `SET @@time_zone` the zone is written into the analyzer's answer
   (`GoogleSql.Tree.inZone`; for `TIMESTAMP_BUCKET` without an origin, the start of 1950-01-01 in that zone); trusted is that a call with the zone as its argument means what the call without it means under that default, and that the
-  setting lasts from the statement to the end of the script.
+  setting lasts from the statement to the end of the script, and that the body of a SQL function, temporary or one that stays, uses the setting at its call
+  (observed in a few calls; not documented).
 * **Declared schemas of the input tables.** The schemas of the external input tables are
   declarations in Lean (`Schema.Table`), read as literals from the user's project by the
   model generator. That the real tables have these columns, in this order, with these

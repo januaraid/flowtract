@@ -15,7 +15,7 @@ rewritten before the rules read it:
 What still depends on the default after this (`leftOpen`) is refused: a function for which it is not known how it uses the zone, a cast of a STRUCT with a TIMESTAMP, an array of constants.
 With no `SET` before it a statement keeps the short forms, which the model reads in UTC, and the premise `zonePremise` is shown.
 
-A temporary function uses the zone at its call and not the one at its definition (observed; the documents do not say it), so its body is stored without a zone and
+A function, temporary or one that stays, uses the zone at its call and not the one at its definition (observed for both; the documents do not say it), so its body is stored without a zone and
 the zone is written in where the body replaces the call. The places of the constants are those of the request, so `stated` comes first.
 
 Trusted: that the calls written here mean what the short forms mean in this zone. It is the documentation of each function: "if no time zone is

@@ -115,6 +115,7 @@ theorem functionOf_noted {s : Scope} {f : RawFunction} : Retains s.notes (s.func
   unfold Scope.functionOf
   dsimp only
   retains
+  exact retains_ok (List.subset_append_left _ _)
 
 theorem holdZone_noted {s : Scope} {q : Stmt} : Retains s.notes (s.holdZone q) := by
   unfold Scope.holdZone
@@ -207,11 +208,17 @@ theorem acts_refuse {β α : Type} {r : ReadRefusal} : Acts (refuse r : V (List 
 
 theorem acts_notCovered {β α : Type} {a b c : String} : Acts (notCovered a b c : V (List β × α)) := nofun
 
+theorem acts_refused {β α γ : Type} {r : ReadRefusal} {f : γ → V (List β × α)} : Acts (refuse r >>= f) := nofun
+
+theorem acts_uncovered {β α γ : Type} {a b c : String} {f : γ → V (List β × α)} : Acts (notCovered a b c >>= f) := nofun
+
 theorem changed_acts {t : Target} {d : Dml} {s : Scope} : Acts (.ok (t.changed d, s)) := acts_last
 
 macro "acts" : tactic => `(tactic| repeat' first
   | with_reducible exact acts_notCovered
   | with_reducible exact acts_refuse
+  | with_reducible exact acts_uncovered
+  | with_reducible exact acts_refused
   | with_reducible exact acts_last
   | with_reducible exact changed_acts
   | with_reducible exact acts_ok (List.cons_ne_nil _ _)
@@ -266,7 +273,7 @@ theorem alterOf_named {s s' : Scope} {name : String} {quiet : Bool} {actions : L
 
 /-- **A statement that gives no command defines a function, or a note names it.**
 
-題名: 読めたのに実行する文を何も残さない文は、一時関数の定義か、その対象を挙げる前提を加えた文である
+題名: 読めたのに実行する文を何も残さない文は、関数の定義か、その対象を挙げる前提を加えた文である
 
 変数:
 * `s` — 文の前に見えるもの
@@ -448,7 +455,7 @@ theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {
 
 /-- **A statement of a script that gives no command defines a function, or is named among what has to be confirmed outside.**
 
-題名: 読み終えたスクリプトの文のうち、実行する文を何も残さないものは、一時関数の定義か、その対象を挙げる前提が記録に残っているものである
+題名: 読み終えたスクリプトの文のうち、実行する文を何も残さないものは、関数の定義か、その対象を挙げる前提が記録に残っているものである
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
