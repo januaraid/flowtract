@@ -7,6 +7,9 @@ Some readers do not cut the text, each with a reason of its own: two count the w
 (`Translate.mentions`, `Translate.readsNoTable`); some accept a closed small grammar and refuse every other text, a comment included (the clauses of a policy, a key of
 Dataform, the time expression of a snapshot, the spelling of a name in `Tree.Named`); some only shorten a text for display.
 
+**Texts written into a statement.** A setting of a project that a tool writes into its statement as it is must pass `standsAlone`. By `stands_alone` the pieces of the statement are then those
+before the text, those of the text and those behind it, and no bracket of the statement is closed or left open by the text.
+
 **Where the rules come from.** They are the rules of the lexer of the pinned analyzer (`googlesql/parser/googlesql.tm`, section `lexer`; the revision is
 named in `analyzer/`), as far as the ends of the pieces are concerned:
 
@@ -491,6 +494,566 @@ def Piece.upper (p : Piece) : String := if p.kind == .word then String.ofList (p
 
 /-- 意味: 部分が、記号 `c` であること。 -/
 def Piece.is (p : Piece) (c : Char) : Bool := p.kind == .sign && p.chars == [c]
+
+/-! ## One text inside another
+
+Tools write texts of an author into their statements as they are. What stands in such a place is one value only if nothing in the text ends the place: no
+open quotation or comment, no bracket it did not open, no `;`. `stands_alone` says that then the pieces of the whole statement are those before, those of the text, and those
+after. -/
+
+/-- 意味: 部分の並びが、後に続く文字を注釈や引用符の中に入れないこと。開いた引用符と注釈が無く、行末までの注釈で終わるなら、改行（LF）まで書かれている。 -/
+def isSealed (ps : List Piece) : Bool :=
+  !isOpen ps && match ps.getLast? with
+    | some p => p.kind != .comment || p.chars.head? == some '/' || p.chars.getLast? == some '\n'
+    | none => true
+
+/-- 意味: 部分の並びの後で、開いている括弧の数。`n` は、その前に開いている数。開いていない括弧を閉じるか、`;` があれば「なし」。 -/
+def depth : Nat → List Piece → Option Nat
+  | n, [] => some n
+  | n, p :: ps =>
+    if p.is ';' then none
+    else if p.is '(' || p.is '[' || p.is '{' then depth (n + 1) ps
+    else if p.is ')' || p.is ']' || p.is '}' then
+      match n with
+      | 0 => none
+      | m + 1 => depth m ps
+    else depth n ps
+
+/-- **A text that cannot end the place it is written into.**
+
+意味: 文の途中にそのまま書かれても、その場所を終わらせない文字列であること。空白と注釈のほかに何かがあり、引用符・注釈・括弧が中で閉じ、`;` が無い。
+
+例: `"a)"` と `f(x) -- 注\n` は真。`a) or (b`、`x; select 1`、`"""a"b""") as select 2 --"`、改行の無い `x -- 注` は偽。 -/
+def standsAlone (s : String) : Bool :=
+  let ps := lex s.toList
+  !(solid ps).isEmpty && isSealed ps && depth 0 ps == some 0
+
+/-- 意味: 部分 `p` の直後に文字 `d` が続いても、`p` がそこで終わること。 -/
+def Piece.endsBefore (p : Piece) (d : Char) : Bool :=
+  match p.kind with
+  | .word | .text => !isNameChar d && d != '\'' && d != '"'
+  | .sign => !(p.chars == ['-'] && d == '-') && !(p.chars == ['/'] && d == '*')
+  | _ => true
+
+theorem closeAt_plain {q : Char} {triple : Bool} {n : Nat} {c : Char} {r : List Char} (hc : c ≠ '\\') : closeAt q triple n (c :: r) =
+    if triple then (if c == q && [q, q].isPrefixOf r then some (n + 3) else closeAt q triple (n + 1) r)
+    else if c == q then some (n + 1) else if isBreak c then none else closeAt q triple (n + 1) r := by
+  rw [closeAt] <;> intros <;> contradiction
+
+theorem closeAt_pair {q : Char} {triple : Bool} {n : Nat} {d : Char} {r : List Char} (h : ¬ (d = '\r' ∧ r.head? = some '\n')) :
+    closeAt q triple n ('\\' :: d :: r) = closeAt q triple (n + 2) r := by
+  rw [closeAt]
+  rintro r' rfl rfl
+  exact h ⟨rfl, rfl⟩
+
+/-- What closes a quotation closes it whatever follows. -/
+theorem closeAt_append {q : Char} {triple : Bool} (hq : q ≠ '\\') (b : List Char) : ∀ (k : Nat) {n : Nat} {cs : List Char} {m : Nat}, cs.length ≤ k →
+    closeAt q triple n cs = some m → closeAt q triple n (cs ++ b) = some m
+  | _, _, [], _, _, h => by simp [closeAt] at h
+  | 0, _, c :: r, _, hk, _ => by simp at hk
+  | k + 1, n, c :: r, m, hk, h => by
+    simp only [List.length_cons, Nat.add_le_add_iff_right] at hk
+    by_cases hc : c = '\\'
+    · subst hc
+      match r, hk, h with
+      | [], _, h => rw [closeAt] at h <;> simp_all [closeAt, Ne.symm hq, isBreak]
+      | [d], _, h => rw [closeAt_pair (by simp)] at h; simp [closeAt] at h
+      | d :: e :: r, hk, h =>
+        simp only [List.length_cons] at hk
+        by_cases hd : d = '\r' ∧ e = '\n'
+        · obtain ⟨rfl, rfl⟩ := hd
+          simp only [closeAt, List.cons_append] at h ⊢
+          exact closeAt_append hq b k (by omega) h
+        · rw [closeAt_pair (by simpa using hd)] at h
+          rw [List.cons_append, List.cons_append, closeAt_pair (by simpa using hd)]
+          exact closeAt_append hq b k (by simp; omega) h
+    · rw [closeAt_plain hc] at h
+      rw [List.cons_append, closeAt_plain hc]
+      cases triple with
+      | false =>
+        simp only [Bool.false_eq_true, ite_false] at h ⊢
+        split at h
+        · simp [*]
+        split at h
+        · cases h
+        simp only [*]
+        exact closeAt_append hq b k hk h
+      | true =>
+        simp only [ite_true] at h ⊢
+        split at h
+        · rename_i hp
+          have : (c == q && [q, q].isPrefixOf (r ++ b)) = true := by
+            simp only [Bool.and_eq_true, List.isPrefixOf_iff_prefix] at hp ⊢
+            exact ⟨hp.1, hp.2.trans (List.prefix_append _ _)⟩
+          rw [ite_eq_left this]; exact h
+        · rename_i hp
+          have hl : 2 ≤ r.length := by
+            match r, h with
+            | [], h => simp [closeAt] at h
+            | [x], h =>
+              by_cases hx : x = '\\'
+              · subst hx; rw [closeAt] at h <;> simp_all [closeAt]
+              · rw [closeAt_plain hx] at h; simp [closeAt] at h
+            | _ :: _ :: _, _ => simp
+          have : (c == q && [q, q].isPrefixOf (r ++ b)) = false := by
+            match r, hl, hp with
+            | x :: y :: t, _, hp => simpa [List.isPrefixOf] using hp
+          rw [this]
+          simp only [Bool.false_eq_true, ite_false]
+          exact closeAt_append hq b k hk h
+
+theorem commentAt_append (b : List Char) : ∀ {n : Nat} {cs : List Char} {m : Nat}, commentAt n cs = some m → commentAt n (cs ++ b) = some m := by
+  intro n cs
+  fun_induction commentAt n cs with
+  | case1 => intro m h; cases h
+  | case2 n r => intro m h; simpa [commentAt] using h
+  | case3 n c r hc ih =>
+    intro m h
+    rw [List.cons_append, commentAt]
+    · exact ih h
+    · rintro r' rfl hr
+      cases r with
+      | nil => simp [commentAt] at h
+      | cons d r => simp only [List.cons_append, List.cons.injEq] at hr; exact hc r rfl (by rw [hr.1])
+
+theorem quoted_append {before r : List Char} {q : Char} (hq : q = '\'' ∨ q = '"') (b : List Char) (h : (quoted before.length (before ++ q :: r)).1 ≠ .broken)
+    (hb : (quoted before.length (before ++ q :: r)).2 = (before ++ q :: r).length → b.head? ≠ some q) :
+    quoted before.length (before ++ q :: r ++ b) = quoted before.length (before ++ q :: r) := by
+  have hs : q ≠ '\\' := by rcases hq with rfl | rfl <;> decide
+  unfold quoted at h hb ⊢
+  rw [List.append_assoc, List.drop_left, List.cons_append]
+  rw [List.drop_left] at h hb ⊢
+  dsimp only at h hb ⊢
+  cases ht : [q, q].isPrefixOf r with
+  | true =>
+    have ht' : [q, q].isPrefixOf (r ++ b) = true := by
+      rw [List.isPrefixOf_iff_prefix] at ht ⊢; exact ht.trans (List.prefix_append _ _)
+    rw [ht] at h; rw [ht']
+    simp only [ite_true] at h ⊢
+    have hl : 2 ≤ r.length := (List.isPrefixOf_iff_prefix.1 ht).length_le
+    split at h
+    · rename_i n hn
+      rw [show (r ++ b).drop (3 - 1) = r.drop (3 - 1) ++ b from List.drop_append_of_le_length (by simpa using hl), closeAt_append hs b _ (Nat.le_refl _) hn]
+    · exact absurd rfl h
+  | false =>
+    rw [ht] at h hb
+    simp only [Bool.false_eq_true, ite_false, Nat.sub_self, List.drop_zero] at h hb ⊢
+    split at h
+    · rename_i n hn
+      have ht' : [q, q].isPrefixOf (r ++ b) = false := by
+        match r, hn, hb, ht with
+        | [], hn, _, _ => simp [closeAt] at hn
+        | [x], hn, hb, _ =>
+          by_cases hx : x = q
+          · subst hx
+            rw [closeAt_plain hs] at hn
+            simp only [Bool.false_eq_true, ite_false, beq_self_eq_true, ite_true, Option.some.injEq] at hn
+            rw [closeAt_plain hs] at hb
+            cases b with
+            | nil => simp [List.isPrefixOf]
+            | cons y b =>
+              have := hb (by simp)
+              simp only [List.head?_cons, ne_eq, Option.some.injEq] at this
+              simp [List.isPrefixOf, Ne.symm this]
+          · simp [List.isPrefixOf, Ne.symm hx]
+        | x :: y :: t, _, _, ht => simpa [List.isPrefixOf] using ht
+      rw [ht']
+      simp only [Bool.false_eq_true, ite_false, Nat.sub_self, List.drop_zero, closeAt_append hs b _ (Nat.le_refl _) hn]
+    · exact absurd rfl h
+
+theorem quoted_kind {n : Nat} {cs : List Char} (h : (quoted n cs).1 ≠ .broken) : (quoted n cs).1 = .text := by
+  revert h
+  unfold quoted
+  split
+  · dsimp only
+    split
+    · intro _; rfl
+    · intro h; exact absurd rfl h
+  · intro h; exact absurd rfl h
+
+theorem first_word {c : Char} (h1 : isBlank c = false) (h2 : isNameChar c = true) (x : List Char) : first (c :: x) =
+    if ((((c :: x).drop ((c :: x).takeWhile isNameChar).length).head? == some '\'' || ((c :: x).drop ((c :: x).takeWhile isNameChar).length).head? == some '"') &&
+      prefixes.contains (((c :: x).take ((c :: x).takeWhile isNameChar).length).map Char.toUpper)) = true then quoted ((c :: x).takeWhile isNameChar).length (c :: x)
+    else (.word, ((c :: x).takeWhile isNameChar).length) := by
+  simp only [first, h1, h2, ite_true, Bool.false_eq_true, ite_false]
+
+/-- The first piece is the same whatever follows, if it is closed and does not run on into what follows. -/
+theorem first_append {cs b : List Char} (hne : cs ≠ []) (hk : (first cs).1 ≠ .broken)
+    (he : (first cs).2 = cs.length → ∀ d, b.head? = some d → Piece.endsBefore ⟨(first cs).1, cs⟩ d = true ∧ isSealed [⟨(first cs).1, cs⟩] = true) :
+    first (cs ++ b) = first cs := by
+  obtain ⟨c, r, rfl⟩ : ∃ c r, cs = c :: r := by cases cs with
+    | nil => exact absurd rfl hne
+    | cons c r => exact ⟨c, r, rfl⟩
+  rw [List.cons_append]
+  by_cases h1 : isBlank c = true
+  · simp [first, h1]
+  by_cases h2 : isNameChar c = true
+  · have hw := List.takeWhile_append (p := isNameChar) (xs := c :: r) (ys := b)
+    obtain ⟨hw1, hw2⟩ := take_takeWhile isNameChar (c :: r)
+    have hs := List.takeWhile_append_dropWhile (p := isNameChar) (l := c :: r)
+    have e1 := first_word (by simpa using h1) h2 r
+    have e2 : first (c :: r ++ b) = _ := first_word (by simpa using h1) h2 (r ++ b)
+    rw [show c :: (r ++ b) = c :: r ++ b from rfl] at e2 ⊢
+    rw [hw1, hw2] at e1
+    cases hd : (c :: r).dropWhile isNameChar with
+    | nil =>
+      rw [hd, List.append_nil] at hs
+      rw [hd, hs] at e1
+      have e1 : first (c :: r) = (.word, (c :: r).length) := e1
+      rw [e1] at he ⊢
+      cases b with
+      | nil => rw [List.append_nil, e1]
+      | cons d b =>
+        have := (he rfl d rfl).1
+        simp only [Piece.endsBefore, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq] at this
+        obtain ⟨⟨ha, hq1⟩, hq2⟩ := this
+        have hn : (d :: b).takeWhile isNameChar = [] := by simp [ha]
+        rw [ite_eq_left (by rw [hs]), hn, List.append_nil] at hw
+        rw [hw, List.drop_left] at e2
+        rw [e2, ite_eq_right (by simp [hq1, hq2])]
+    | cons q t =>
+      rw [hd] at hs e1
+      have hlen := congrArg List.length hs
+      simp only [List.length_append, List.length_cons] at hlen
+      have hl : ¬ ((c :: r).takeWhile isNameChar).length = (c :: r).length := by simp only [List.length_cons]; omega
+      rw [ite_eq_right hl] at hw
+      have hdrop : (c :: r ++ b).drop ((c :: r).takeWhile isNameChar).length = q :: t ++ b := by
+        rw [List.drop_append_of_le_length (by simp only [List.length_cons]; omega), hw2, hd]
+      have htake : (c :: r ++ b).take ((c :: r).takeWhile isNameChar).length = (c :: r).takeWhile isNameChar := by
+        rw [List.take_append_of_le_length (by simp only [List.length_cons]; omega), hw1]
+      rw [hw, hdrop, htake] at e2
+      by_cases hq : ((some q == some '\'' || some q == some '"') && prefixes.contains (((c :: r).takeWhile isNameChar).map Char.toUpper)) = true
+      · have e1 : first (c :: r) = quoted ((c :: r).takeWhile isNameChar).length (c :: r) := e1.trans (ite_eq_left hq)
+        have e2 : first (c :: r ++ b) = quoted ((c :: r).takeWhile isNameChar).length (c :: r ++ b) := e2.trans (ite_eq_left hq)
+        rw [e1] at hk he ⊢
+        rw [e2]
+        have hkind := quoted_kind hk
+        rw [hkind] at he
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.some.injEq] at hq
+        have h := quoted_append (before := (c :: r).takeWhile isNameChar) (r := t) hq.1 b
+        rw [hs] at h
+        refine h hk fun hl hb => ?_
+        have := (he hl q hb).1
+        rcases hq.1 with rfl | rfl <;> simp [Piece.endsBefore] at this
+      · rw [e1.trans (ite_eq_right hq), e2.trans (ite_eq_right hq)]
+  have h1' : isBlank c = false := by simpa using h1
+  have h2' : isNameChar c = false := by simpa using h2
+  by_cases h3 : (c == '#' || ['-', '-'].isPrefixOf (c :: r)) = true
+  · have h3' : (c == '#' || ['-', '-'].isPrefixOf (c :: (r ++ b))) = true := by
+      simp only [Bool.or_eq_true, List.isPrefixOf_iff_prefix] at h3 ⊢
+      exact h3.imp id fun h => h.trans (List.prefix_append (c :: r) b)
+    have e1 : first (c :: r) = (.comment, lineAt (c :: r)) := by simp only [first, h1', h2', h3, ite_true, Bool.false_eq_true, ite_false]
+    have e2 : first (c :: (r ++ b)) = (.comment, lineAt (c :: r ++ b)) := by
+      simp only [first, h1', h2', h3', ite_true, Bool.false_eq_true, ite_false, List.cons_append]
+    rw [e1] at he ⊢
+    rw [e2]
+    congr 1
+    have hw := List.takeWhile_append (p := (!isBreak ·)) (xs := c :: r) (ys := b)
+    obtain ⟨hw1, hw2⟩ := take_takeWhile (!isBreak ·) (c :: r)
+    have hs := List.takeWhile_append_dropWhile (p := (!isBreak ·)) (l := c :: r)
+    have hlen := congrArg List.length hs
+    simp only [List.length_append] at hlen
+    cases b with
+    | nil => rw [List.append_nil]
+    | cons d b =>
+      have hseal : lineAt (c :: r) = (c :: r).length → (c :: r).getLast? = some '\n' := by
+        intro hl
+        have := (he hl d rfl).2
+        have hc : c ≠ '/' := by
+          rintro rfl
+          simp [List.isPrefixOf] at h3
+        simpa [isSealed, isOpen, hc] using this
+      cases hd : (c :: r).dropWhile (!isBreak ·) with
+      | nil =>
+        rw [hd, List.append_nil] at hs
+        have hl : lineAt (c :: r) = (c :: r).length := by simp only [lineAt, hs, List.drop_length]; rfl
+        have hm : '\n' ∈ (c :: r).takeWhile (!isBreak ·) := by rw [hs]; exact List.mem_of_getLast? (hseal hl)
+        have := mem_takeWhile hm
+        simp [isBreak] at this
+      | cons q t =>
+        have hq : isBreak q = true := by simpa using head_dropWhile (p := (!isBreak ·)) (cs := c :: r) (c := q) (by rw [hd]; rfl)
+        rw [hd] at hlen hs hw2
+        have hl : ¬ ((c :: r).takeWhile (!isBreak ·)).length = (c :: r).length := by simp only [List.length_cons] at hlen ⊢; omega
+        rw [ite_eq_right hl] at hw
+        have e1 : lineAt (c :: r) = ((c :: r).takeWhile (!isBreak ·)).length + breakAt (q :: t) := by simp only [lineAt, hw2]
+        have e2 : lineAt (c :: r ++ d :: b) = ((c :: r).takeWhile (!isBreak ·)).length + breakAt (q :: t ++ d :: b) := by
+          simp only [lineAt, hw]
+          rw [List.drop_append_of_le_length (by omega), hw2]
+        rw [e1] at hseal
+        rw [e1, e2]
+        congr 1
+        simp only [isBreak, Bool.or_eq_true, beq_iff_eq] at hq
+        rcases hq with rfl | rfl
+        · rfl
+        · cases t with
+          | cons x t => by_cases hx : x = '\n'
+                        · subst hx; rfl
+                        · simp [breakAt, hx]
+          | nil =>
+            have := hseal (by simp only [breakAt, List.length_cons, List.length_nil] at hlen ⊢; omega)
+            rw [← hs] at this
+            simp at this
+  have h3' : (c == '#' || ['-', '-'].isPrefixOf (c :: r)) = false := Bool.eq_false_iff.2 h3
+  -- Behind this point the first piece of `c :: r ++ b` is no line comment either, if one more character does not make it one.
+  have hdash : r ≠ [] ∨ (∀ d, b.head? = some d → ¬ (c = '-' ∧ d = '-')) → (c == '#' || ['-', '-'].isPrefixOf (c :: (r ++ b))) = false := by
+    intro h
+    simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq] at h3' ⊢
+    refine ⟨h3'.1, ?_⟩
+    cases r with
+    | cons x r => simpa [List.isPrefixOf] using h3'.2
+    | nil =>
+      cases b with
+      | nil => simp [List.isPrefixOf]
+      | cons d b =>
+        have := (h.resolve_left (by simp)) d rfl
+        simp only [List.nil_append, List.isPrefixOf, Bool.and_true, Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
+        by_cases hc : '-' = c
+        · right; intro hd; exact this ⟨hc.symm, hd.symm⟩
+        · exact .inl hc
+  by_cases h4 : ['/', '*'].isPrefixOf (c :: r) = true
+  · obtain ⟨t, ht⟩ := List.isPrefixOf_iff_prefix.1 h4
+    simp only [List.cons_append, List.nil_append, List.cons.injEq] at ht
+    obtain ⟨rfl, rfl⟩ := ht
+    have e1 : first ('/' :: '*' :: t) = match commentAt 2 t with
+      | some n => (.comment, n)
+      | none => (.broken, ('/' :: '*' :: t).length) := rfl
+    have e2 : first ('/' :: ('*' :: t ++ b)) = match commentAt 2 (t ++ b) with
+      | some n => (.comment, n)
+      | none => (.broken, ('/' :: ('*' :: t ++ b)).length) := rfl
+    rw [e1] at hk
+    cases hn : commentAt 2 t with
+    | none => rw [hn] at hk; exact absurd rfl hk
+    | some n => rw [e1, e2, hn, commentAt_append b hn]
+  have h4' : ['/', '*'].isPrefixOf (c :: r) = false := Bool.eq_false_iff.2 h4
+  have hstar : r ≠ [] ∨ (∀ d, b.head? = some d → ¬ (c = '/' ∧ d = '*')) → ['/', '*'].isPrefixOf (c :: (r ++ b)) = false := by
+    intro h
+    cases r with
+    | cons x r => simpa [List.isPrefixOf] using h4'
+    | nil =>
+      cases b with
+      | nil => simp [List.isPrefixOf]
+      | cons d b =>
+        have := (h.resolve_left (by simp)) d rfl
+        simp only [List.nil_append, List.isPrefixOf, Bool.and_true, Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
+        by_cases hc : '/' = c
+        · right; intro hd; exact this ⟨hc.symm, hd.symm⟩
+        · exact .inl hc
+  by_cases h5 : (c == '\'' || c == '"') = true
+  · have hc : c = '\'' ∨ c = '"' := by simpa using h5
+    have hD := hdash (.inr fun d _ h => by rcases hc with rfl | rfl <;> exact absurd h.1 (by decide))
+    have hS := hstar (.inr fun d _ h => by rcases hc with rfl | rfl <;> exact absurd h.1 (by decide))
+    have e1 : first (c :: r) = quoted 0 (c :: r) := by simp only [first, h1', h2', h3', h4', h5, ite_true, Bool.false_eq_true, ite_false]
+    have e2 : first (c :: (r ++ b)) = quoted 0 (c :: (r ++ b)) := by simp only [first, h1', h2', hD, hS, h5, ite_true, Bool.false_eq_true, ite_false]
+    rw [e1] at hk he ⊢
+    rw [e2]
+    refine quoted_append (before := []) hc b hk fun hl hb => ?_
+    have := (he hl c hb).1
+    rw [quoted_kind hk] at this
+    rcases hc with rfl | rfl <;> simp [Piece.endsBefore] at this
+  have h5' : (c == '\'' || c == '"') = false := by simpa using h5
+  by_cases h6 : c = '`'
+  · subst h6
+    have hD := hdash (.inr fun d _ h => absurd h.1 (by decide))
+    have hS := hstar (.inr fun d _ h => absurd h.1 (by decide))
+    have e1 : first ('`' :: r) = match closeAt '`' false 1 r with
+      | some n => (.name, n)
+      | none => (.broken, ('`' :: r).length) := by simp only [first, h1', h2', h3', h4', h5', beq_self_eq_true, ite_true, Bool.false_eq_true, ite_false]
+    have e2 : first ('`' :: (r ++ b)) = match closeAt '`' false 1 (r ++ b) with
+      | some n => (.name, n)
+      | none => (.broken, ('`' :: (r ++ b)).length) := by
+        simp only [first, h1', h2', hD, hS, h5', beq_self_eq_true, ite_true, Bool.false_eq_true, ite_false]
+    rw [e1] at hk
+    cases hn : closeAt '`' false 1 r with
+    | none => rw [hn] at hk; exact absurd rfl hk
+    | some n => rw [e1, e2, hn, closeAt_append (by decide) b _ (Nat.le_refl _) hn]
+  have h6' : (c == '`') = false := by simpa using h6
+  have e1 : first (c :: r) = (.sign, 1) := by simp only [first, h1', h2', h3', h4', h5', h6', Bool.false_eq_true, ite_false]
+  rw [e1] at he ⊢
+  have hends : r ≠ [] ∨ ∀ d, b.head? = some d → Piece.endsBefore ⟨.sign, [c]⟩ d = true := by
+    cases r with
+    | cons => exact .inl (by simp)
+    | nil => exact .inr fun d hd => (he rfl d hd).1
+  have hD := hdash (hends.imp id fun h d hd hc => by have := h d hd; rw [hc.1, hc.2] at this; exact absurd this (by decide))
+  have hS := hstar (hends.imp id fun h d hd hc => by have := h d hd; rw [hc.1, hc.2] at this; exact absurd this (by decide))
+  simp only [first, h1', h2', hD, hS, h5', h6', Bool.false_eq_true, ite_false]
+
+theorem closeAt_le {q : Char} {triple : Bool} {n m : Nat} {cs : List Char} (h : closeAt q triple n cs = some m) : m ≤ n + cs.length := by
+  obtain ⟨x, y, rfl, rfl⟩ := closeAt_marks h
+  simp only [List.length_append]; omega
+
+theorem breakAt_le : ∀ cs : List Char, breakAt cs ≤ cs.length := by
+  intro cs
+  fun_cases breakAt cs <;> simp
+
+theorem quoted_le {before r : List Char} {q : Char} : (quoted before.length (before ++ q :: r)).2 ≤ (before ++ q :: r).length := by
+  unfold quoted
+  rw [List.drop_left]
+  dsimp only
+  split
+  · rename_i n hn
+    have := closeAt_le hn
+    cases ht : [q, q].isPrefixOf r with
+    | true =>
+      have := (List.isPrefixOf_iff_prefix.1 ht).length_le
+      simp only [ht, ite_true, List.length_drop, List.length_append, List.length_cons, List.length_nil] at *; omega
+    | false => simp only [ht, Bool.false_eq_true, ite_false, List.length_drop, List.length_append, List.length_cons] at *; omega
+  · exact Nat.le_refl _
+
+/-- The first piece ends inside the text. -/
+theorem first_le (cs : List Char) : (first cs).2 ≤ cs.length := by
+  cases cs with
+  | nil => exact Nat.le_refl _
+  | cons c r =>
+    have hs := List.takeWhile_append_dropWhile (p := isNameChar) (l := c :: r)
+    have hl := congrArg List.length hs
+    simp only [List.length_append] at hl
+    unfold first
+    dsimp only
+    split
+    · simp
+    split
+    · split
+      · rename_i h
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, (take_takeWhile isNameChar (c :: r)).2] at h
+        cases hd : (c :: r).dropWhile isNameChar with
+        | nil => rw [hd] at h; simp at h
+        | cons q t =>
+          have := quoted_le (before := (c :: r).takeWhile isNameChar) (r := t) (q := q)
+          rw [← hd, hs] at this
+          exact this
+      · dsimp only; omega
+    split
+    · have := breakAt_le ((c :: r).drop ((c :: r).takeWhile (!isBreak ·)).length)
+      have h2 := congrArg List.length (List.takeWhile_append_dropWhile (p := (!isBreak ·)) (l := c :: r))
+      simp only [List.length_append, List.length_drop] at this h2
+      dsimp only [lineAt]; omega
+    split
+    · split
+      · rename_i h _ n hn
+        obtain ⟨x, y, hx, rfl, _⟩ := commentAt_marks hn
+        have h1 := (List.isPrefixOf_iff_prefix.1 h).length_le
+        have h2 := congrArg List.length hx
+        simp only [List.length_append, List.length_drop, List.length_cons, List.length_nil] at *; omega
+      · exact Nat.le_refl _
+    split
+    · exact quoted_le (before := [])
+    split
+    · split
+      · rename_i n hn
+        have := closeAt_le hn
+        simp only [List.length_cons]; omega
+      · exact Nat.le_refl _
+    · simp
+
+theorem lexed_more : ∀ {n m : Nat} {cs : List Char}, cs.length ≤ n → cs.length ≤ m → lexed n cs = lexed m cs
+  | n, m, [], _, _ => by cases n <;> cases m <;> rfl
+  | 0, _, c :: cs, h, _ => by simp at h
+  | _ + 1, 0, c :: cs, _, h => by simp at h
+  | n + 1, m + 1, c :: cs, h1, h2 => by
+    have hp := (first_reads c cs).2
+    simp only [lexed]
+    rw [lexed_more (n := n) (m := m)] <;> simp only [List.length_drop, List.length_cons] at h1 h2 ⊢ <;> omega
+
+theorem lex_cons (c : Char) (r : List Char) :
+    lex (c :: r) = ⟨(first (c :: r)).1, (c :: r).take (first (c :: r)).2⟩ :: lex ((c :: r).drop (first (c :: r)).2) := by
+  have hp := (first_reads c r).2
+  have h : lexed (c :: r).length (c :: r) = ⟨(first (c :: r)).1, (c :: r).take (first (c :: r)).2⟩ :: lexed r.length ((c :: r).drop (first (c :: r)).2) := rfl
+  rw [lex, h, lex]
+  congr 1
+  apply lexed_more <;> simp only [List.length_drop, List.length_cons] <;> omega
+
+theorem lex_eq_nil {cs : List Char} (h : lex cs = []) : cs = [] := by rw [← lex_text cs, h]; rfl
+
+/-- **Two texts one behind the other.** The pieces are those of the first and those of the second, if the first is closed and its last piece does not run on.
+
+題名: 引用符と注釈が閉じた文字列の後に別の文字列を続けても、部分の並びは、それぞれの部分をつないだものである
+
+変数:
+* `a` — 前の文字列
+* `b` — 後の文字列 -/
+theorem lex_append {b : List Char} : ∀ (k : Nat) {a : List Char}, a.length ≤ k → isSealed (lex a) = true →
+    (∀ p d, (lex a).getLast? = some p → b.head? = some d → p.endsBefore d = true) → lex (a ++ b) = lex a ++ lex b
+  | _, [], _, _, _ => by simp [lex, lexed]
+  | 0, c :: r, h, _, _ => by simp at h
+  | k + 1, c :: r, h, hs, he => by
+    have hp := (first_reads c r).2
+    rw [lex_cons] at hs he
+    have hk : (first (c :: r)).1 ≠ .broken := by
+      intro hk; simp [isSealed, isOpen, hk] at hs
+    have hle := first_le (c :: r)
+    have hf : first (c :: r ++ b) = first (c :: r) := by
+      refine first_append (by simp) hk fun hl d hd => ?_
+      rw [hl, List.drop_length, List.take_length] at hs he
+      exact ⟨he _ d (by simp [lex, lexed]) hd, by simpa [lex, lexed] using hs⟩
+    rw [List.cons_append, lex_cons, ← List.cons_append, hf, List.take_append_of_le_length hle, List.drop_append_of_le_length hle, lex_cons c r, List.cons_append]
+    congr 1
+    refine lex_append k (by simp only [List.length_drop, List.length_cons] at h ⊢; omega) ?_ ?_
+    · cases hd : lex ((c :: r).drop (first (c :: r)).2) with
+      | nil => rfl
+      | cons q ps => rw [hd] at hs; simpa [isSealed, isOpen, hk] using hs
+    · intro p d hl hd
+      refine he p d ?_ hd
+      rw [List.getLast?_cons, hl]; rfl
+
+theorem depth_cons (n : Nat) (p : Piece) (ps : List Piece) : depth n (p :: ps) =
+    if p.is ';' then none else if p.is '(' || p.is '[' || p.is '{' then depth (n + 1) ps
+    else if p.is ')' || p.is ']' || p.is '}' then (match n with
+      | 0 => none
+      | m + 1 => depth m ps) else depth n ps := by cases n <;> rfl
+
+theorem depth_append : ∀ (ps qs : List Piece) (n : Nat), depth n (ps ++ qs) = (depth n ps).bind fun m => depth m qs
+  | [], _, _ => rfl
+  | p :: ps, qs, n => by
+    rw [List.cons_append, depth_cons, depth_cons]
+    split
+    · rfl
+    split
+    · exact depth_append ps qs _
+    split
+    · cases n with
+      | zero => rfl
+      | succ m => exact depth_append ps qs m
+    · exact depth_append ps qs n
+
+theorem depth_more (k : Nat) : ∀ {ps : List Piece} {n m : Nat}, depth n ps = some m → depth (n + k) ps = some (m + k)
+  | [], n, m, h => by simp only [depth, Option.some.injEq] at h ⊢; omega
+  | p :: ps, n, m, h => by
+    rw [depth_cons] at h ⊢
+    split at h
+    · cases h
+    split at h
+    · simp only [*]; rw [Nat.add_right_comm]; exact depth_more k h
+    split at h
+    · cases n with
+      | zero => cases h
+      | succ j => simp only [*, Bool.false_eq_true, ite_false, ite_true]; rw [Nat.add_right_comm]; exact depth_more k h
+    · simp only [*, Bool.false_eq_true, ite_false]; exact depth_more k h
+
+/-- **A text that stands alone cannot end the place it is written into.** `before` and `after` are the texts of the tool around the place.
+
+題名: 単独で書ける文字列（`standsAlone`）を文の途中に書いても、文の部分は、前の部分、その文字列の部分、後の部分をつないだものであり、開いている括弧の数は変わらない
+
+変数:
+* `before` — 場所の前に書かれる文字の並び。引用符と注釈は閉じている
+* `v` — 書き入れる文字列
+* `after` — 場所の後に書かれる文字の並び -/
+theorem stands_alone {before after : List Char} {v : String} (hv : standsAlone v = true) (hs : isSealed (lex before) = true)
+    (hb : ∀ p d, (lex before).getLast? = some p → v.toList.head? = some d → p.endsBefore d = true)
+    (ha : ∀ p d, (lex v.toList).getLast? = some p → after.head? = some d → p.endsBefore d = true) :
+    lex (before ++ v.toList ++ after) = lex before ++ lex v.toList ++ lex after ∧ ∀ n, depth n (lex v.toList) = some n := by
+  simp only [standsAlone, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hv
+  obtain ⟨⟨hne, hv⟩, hd⟩ := hv
+  refine ⟨?_, fun n => by simpa using depth_more n hd⟩
+  have hn : v.toList ≠ [] := by intro h; rw [h] at hne; simp [lex, lexed, solid] at hne
+  rw [List.append_assoc, lex_append _ (Nat.le_refl _) hs ?_, lex_append _ (Nat.le_refl _) hv ha, List.append_assoc]
+  intro p d hp hd
+  refine hb p d hp ?_
+  cases h : v.toList with
+  | nil => exact absurd h hn
+  | cons x xs => rw [h] at hd; simpa using hd
+
+#guard ["a)", "a) or (b", "x; select 1", "", " -- a\n", "x -- a", "x -- a\r", "'a", "/* a", "\"\"\"a\"b\"\"\") as select 2 --\""].all (!standsAlone ·)
+#guard ["a", "f(x)[0] -- a)\n", "x -- a\n", "x /* ; */", "'a)'", "`a)`.b", "\"\"\"a\"b)\"\"\""].all standsAlone
 
 /-! ## Examples -/
 

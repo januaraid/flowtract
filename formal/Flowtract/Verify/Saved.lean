@@ -1569,7 +1569,7 @@ Japanese, the build stops here. -/
 #guard [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa (Adapter.placeName none 2 (Adapter.runWords p)) |>.startsWith "Flowtract がクエリのために"
 #guard ([some .before, some .after, some .header, some .declaration, some .operation, some .library] : List (Option Adapter.Role)).all fun r =>
   [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa ("line 3, column 1 of " ++ Adapter.placeName r 2 (Adapter.runWords p)) |>.startsWith "行 3、文字 1、"
-#guard (ReportJa.ja (Translate.takenNote "p.d.t")).any fun s => (s.splitOn "p.d.t").length == 3
+#guard [true, false].all fun own => (ReportJa.ja (Translate.takenNote "p.d.t" own)).any fun s => (s.splitOn "p.d.t").length == 3
 #guard (GoogleSql.Tree.rolesNotes ["projects/p/roles/a", "organizations/1/roles/b"]).all fun n => (ReportJa.ja n).isSome
 #guard [some "p.d.m", none].all fun m => (ReportJa.ja (GoogleSql.Tree.unnamedNote ⟨"ML.PREDICT", m, "all"⟩ ["amount", "day"])).isSome
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++
