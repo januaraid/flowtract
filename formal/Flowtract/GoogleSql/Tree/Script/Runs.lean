@@ -4,7 +4,7 @@ import Flowtract.GoogleSql.Tree.Script.Fit
 # Flowtract.GoogleSql.Tree.Script.Runs — a whole pipeline of statements, and its nodes
 
 `script_nodes` compares one script with its nodes. Here the comparison is made for a pipeline: a list of queries and scripts, run one
-after the other, where a later one reads of a script only the table it leaves. `Works.Ev` says what such a run permits without the
+after the other, where a later one reads of a script only the tables it leaves. `Works.Ev` says what such a run permits without the
 nodes a script was turned into; `works_nodes` says that the nodes permit the same.
 
 What makes the parts fit together is that no statement reads a name that belongs to the inside of another script (`NodeWork.Apart`).
@@ -17,27 +17,32 @@ open Core (Value Err SqlType Row)
 /-! ## The meaning -/
 
 /-- 意味: パイプラインの 1 つのノードが、1 つの場合に実行するもの。
-* `query` — 1 つの問い合わせ。
-* `script` — 文の並び `cs`。`start` は、文の前に分かっている名前、`target` は、文の中での対象の名前、`final` は、後のノードが読む、対象の
-  その後の内容の名前。`ms` は、文ごとの、使う関数の意味を決める名前。 -/
+* `query` — 渡された木のままの問い合わせの並び `ns`。テーブルと論理ビューでは 1 つ、マテリアライズドビューでは、作成と更新の計算と、読む文に見える
+  問い合わせの 2 つ。
+* `script` — 文の並び `cs`。`start` は、文の前に分かっている名前、`outs` は、残るテーブルの、文の中での名前と、後のノードがその内容を読む名前の組。
+  1 つのテーブルを作るノードでは 1 つ、操作ではいくつでもよい。`ms` は、文ごとの、使う関数の意味を決める名前。 -/
 inductive Work where
-  | query (n : Node)
-  | script (start : Names) (target final : String) (cs : List Command) (ms : List String)
+  | query (ns : List Node)
+  | script (start : Names) (outs : List (String × String)) (cs : List Command) (ms : List String)
+
+/-- 意味: スクリプトの後の状態 `st` に残る、`outs` のテーブルの行を、後のノードが読む名前で並べたもの。 -/
+def Left (st : State) : List (String × String) → List (String × Item) → Prop :=
+  Core.Each fun o x => ∃ rows, x = (o.2, .table rows) ∧ st.lookup o.1 = some (some rows)
 
 /-- **A run of queries and scripts, said on the statements.** No node that a script was turned into occurs here.
 
 意味: 問い合わせとスクリプトを、順に実行した結果として許されるもの。スクリプトは、それより前の内容の上で、文を順に実行する（`Script.Ev`）。後の
-ものが読めるのは、スクリプトが成功した後の対象の内容だけである。対象のテーブルが残らないスクリプトは、翻訳が断る。 -/
+ものが読めるのは、スクリプトが成功した後の、`outs` のテーブルの内容だけである。それが残らないスクリプトは、翻訳が断る。 -/
 inductive Works.Ev (T : Tables) (M : String → Meaning) : List (String × Item) → List Work → Except Err (List (String × Item)) → Prop
   | nil {its} : Works.Ev T M its [] (.ok its)
-  | query {its n its' rest res} : Nodes.Ev T M its [n] (.ok its') → Works.Ev T M its' rest res → Works.Ev T M its (.query n :: rest) res
-  | queryErr {its n rest e} : Nodes.Ev T M its [n] (.error e) → Works.Ev T M its (.query n :: rest) (.error e)
-  | script {its start target final cs ms st rows rest res} :
-      Script.Ev (start.has.lookup ·) (before T its start) [] (withMeaning M ms cs) (st, none) → st.lookup target = some (some rows) →
-      Works.Ev T M ((final, .table rows) :: its) rest res → Works.Ev T M its (.script start target final cs ms :: rest) res
-  | scriptErr {its start target final cs ms st e rest} :
+  | query {its ns its' rest res} : Nodes.Ev T M its ns (.ok its') → Works.Ev T M its' rest res → Works.Ev T M its (.query ns :: rest) res
+  | queryErr {its ns rest e} : Nodes.Ev T M its ns (.error e) → Works.Ev T M its (.query ns :: rest) (.error e)
+  | script {its start outs cs ms st new rest res} :
+      Script.Ev (start.has.lookup ·) (before T its start) [] (withMeaning M ms cs) (st, none) → Left st outs new →
+      Works.Ev T M (new ++ its) rest res → Works.Ev T M its (.script start outs cs ms :: rest) res
+  | scriptErr {its start outs cs ms st e rest} :
       Script.Ev (start.has.lookup ·) (before T its start) [] (withMeaning M ms cs) (st, some e) →
-      Works.Ev T M its (.script start target final cs ms :: rest) (.error e)
+      Works.Ev T M its (.script start outs cs ms :: rest) (.error e)
 
 /-- 意味: 問い合わせとスクリプトを順に実行した後の、`target` の行か、エラーとして許されるもの。 -/
 inductive Works.Leaves (T : Tables) (M : String → Meaning) (ws : List Work) (target : String) : Except Err (List (List Value)) → Prop
@@ -135,33 +140,92 @@ end
 
 /-! ## A pipeline -/
 
-/-- 意味: 問い合わせかスクリプト `w` と、それを直したノード `ns`。スクリプトは、対象の前の内容 `own` を前のノードが作っていなければ始められる。 -/
-inductive Turned (T : Tables) (own : String) : List Node → Work → Prop
-  | query {n} : Turned T own [n] (.query n)
+/-- What a script leaves is there under the names later nodes read, and nothing else is new. -/
+theorem Left.names {st : State} : ∀ {outs : List (String × String)} {new : List (String × Item)}, Left st outs new → new.map (·.1) = outs.map (·.2)
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, ⟨⟨_, h1, _⟩, h2⟩ => by rw [List.map_cons, List.map_cons, Left.names h2, h1]
+  | [], _ :: _, h => h.elim
+  | _ :: _, [], h => h.elim
+
+theorem Left.of_rows {st : State} {its : List (String × Item)} : ∀ {outs : List (String × String)}, SameRows outs st its → ∃ new, Left st outs new
+  | [], _ => ⟨[], trivial⟩
+  | o :: _, h =>
+    let ⟨rows, h1, _⟩ := h o List.mem_cons_self
+    let ⟨new, h2⟩ := Left.of_rows fun o ho => h o (List.mem_cons_of_mem _ ho)
+    ⟨(o.2, .table rows) :: new, ⟨rows, rfl, h1⟩, h2⟩
+
+/-- A name of the outputs has the same table in the state of the nodes and in what the script leaves. -/
+theorem Left.lookup {st : State} {its its' : List (String × Item)} {n : String} : ∀ {outs : List (String × String)} {new : List (String × Item)},
+    Left st outs new → SameRows outs st its → n ∈ outs.map (·.2) → ∃ rows, (new ++ its').lookup n = some (.table rows) ∧ its.lookup n = some (.table rows)
+  | [], _, _, _, h => by cases h
+  | _ :: _, [], h, _, _ => h.elim
+  | o :: outs, x :: new, ⟨⟨rows, h1, h2⟩, h3⟩, h4, h5 => by
+    subst h1
+    by_cases e : n = o.2
+    · subst e
+      obtain ⟨rows', h6, h7⟩ := h4 o List.mem_cons_self
+      cases h2.symm.trans h6
+      exact ⟨rows, by simp, h7⟩
+    · rcases List.mem_cons.1 h5 with h5 | h5
+      · exact absurd h5 e
+      · obtain ⟨rows', h6, h7⟩ := Left.lookup (its' := its') h3 (fun o ho => h4 o (List.mem_cons_of_mem _ ho)) h5
+        exact ⟨rows', by rw [List.cons_append, List.lookup_cons, beq_eq_false_iff_ne.2 e]; exact h6, h7⟩
+
+/-- 意味: 問い合わせかスクリプト `w` と、それを直したノード `ns`。スクリプトは、このノードの名前 `names` のどれも、前のノードが作っていなければ始められる。
+* `script` — 残るテーブルが 1 つのスクリプト。 `script_nodes` が比べるもの。
+* `tables` — いくつものテーブルを残しうるスクリプト。`script_tables` が比べるもの。`outs` は、`others` と `target` のうち、文が書いた最後の版が残っているものの中から選ぶ。 -/
+inductive Turned (T : Tables) (names : List String) : List Node → Work → Prop
+  | query {ns} : Turned T names ns (.query ns)
   | script {helpers start target final cs ns ms} : Script.nodes helpers start target final cs = .ok (ns, ms) →
-      (∀ its : List (String × Item), its.lookup own = none → start.Right T its) → Turned T own ns (.script start target final cs ms)
+      (∀ its : List (String × Item), (∀ n ∈ names, its.lookup n = none) → start.Right T its) → Turned T names ns (.script start [(target, final)] cs ms)
+  | tables {others start target cs ns ms s' outs} : Script.tables others start target cs = .ok (ns, ms, s') → (∀ o ∈ outs, o ∈ s'.kept ((target, target) :: others)) →
+      (∀ its : List (String × Item), (∀ n ∈ names, its.lookup n = none) → start.Right T its) → Turned T names ns (.script start outs cs ms)
 
 /-- 意味: パイプラインの 1 つのノードの処理。`names` は、そのノードのものである名前のすべて。 -/
 structure NodeWork where
-  own : String
   names : List String
   nodes : List Node
   work : Work
 
-def Work.final? : Work → Option String
+/-- 意味: スクリプトの後に残るテーブルの、文の中での名前と、後のノードが読む名前。問い合わせでは「なし」。 -/
+def Work.outs? : Work → Option (List (String × String))
   | .query _ => none
-  | .script _ _ final _ _ => some final
+  | .script _ outs _ _ => some outs
 
 /-- 意味: ノードの処理が作る名前と、読む名前が、ほかのノードと混ざらないこと。`hidden` は、スクリプトの途中の名前。 -/
 structure NodeWork.Apart (T : Tables) (hidden : String → Bool) (x : NodeWork) : Prop where
-  turned : Turned T x.own x.nodes x.work
-  own : x.own ∈ x.names
+  turned : Turned T x.names x.nodes x.work
   made : ∀ y ∈ x.nodes, y.name ∈ x.names
-  final : ∀ f, x.work.final? = some f → f ∈ x.names
-  inside : ∀ f, x.work.final? = some f → ∀ y ∈ x.nodes, y.name ≠ f → hidden y.name = true
+  outs : ∀ outs, x.work.outs? = some outs → ∀ n ∈ outs.map (·.2), n ∈ x.names
+  inside : ∀ outs, x.work.outs? = some outs → ∀ y ∈ x.nodes, y.name ∉ outs.map (·.2) → hidden y.name = true
   reads : ∀ y ∈ x.nodes, y.stmt.scan.only (fun n => !hidden n || x.names.contains n) = true
 
 variable {T : Tables} {M : String → Meaning} {hidden : String → Bool}
+
+/-- The nodes of a script and its statements have the same outcomes, whatever it leaves (`script_nodes`, `script_tables`). -/
+theorem Turned.same (hP : ∀ n, Helpers (M n)) {names : List String} {ns : List Node} {start : Names} {outs : List (String × String)} {cs : List Command} {ms : List String}
+    (h : Turned T names ns (.script start outs cs ms)) {its : List (String × Item)} (hi : ∀ n ∈ names, its.lookup n = none) :
+    let Run := Script.Ev (start.has.lookup ·) (before T its start) [] (withMeaning M ms cs)
+    (∀ its', Nodes.Ev T M its ns (.ok its') → ∃ st, Run (st, none) ∧ SameRows outs st its') ∧
+    (∀ st new, Run (st, none) → Left st outs new → ∃ its', Nodes.Ev T M its ns (.ok its') ∧ SameRows outs st its') ∧
+    ((∃ e, Nodes.Ev T M its ns (.error e)) ↔ ∃ st e, Run (st, some e)) := by
+  cases h with
+  | tables h1 ho h2 =>
+    obtain ⟨a, b, c⟩ := script_tables hP h1 (h2 its hi)
+    exact ⟨fun its' h3 => let ⟨st, h4, h5⟩ := a its' h3; ⟨st, h4, fun o h => h5 o (ho o h)⟩,
+      fun st _ h3 _ => let ⟨its', h4, h5⟩ := b st h3; ⟨its', h4, fun o h => h5 o (ho o h)⟩, c⟩
+  | @script _ _ target final _ _ _ h1 h2 =>
+    obtain ⟨a, b, c⟩ := script_nodes hP h1 (h2 its hi)
+    refine ⟨fun its' h3 => ?_, fun st new h3 h4 => ?_, c⟩
+    · obtain ⟨rows, h5⟩ := b _ h3
+      obtain ⟨st, h6, h7⟩ := (a rows).1 ⟨_, h3, h5⟩
+      exact ⟨st, h6, fun o ho => by obtain rfl := List.mem_singleton.1 ho; exact ⟨rows, h7, h5⟩⟩
+    · cases new with
+      | nil => exact h4.elim
+      | cons x new =>
+        obtain ⟨rows, -, h5⟩ := h4.1
+        obtain ⟨its', h6, h7⟩ := (a rows).2 ⟨st, h3, h5⟩
+        exact ⟨its', h6, fun o ho => by obtain rfl := List.mem_singleton.1 ho; exact ⟨rows, h5, h7⟩⟩
 
 /-- One step: the nodes on their state, the statements on theirs. -/
 theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName = false) : ∀ {xs : List NodeWork} {its its' : List (String × Item)}, (∀ x ∈ xs, x.Apart T hidden) →
@@ -174,7 +238,7 @@ theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
     · cases h; exact ⟨its', .nil, ha⟩
     · cases h; exact ⟨its, .nil, ha⟩
   | x :: xs, its, its', hx, hn, hf, ha => by
-    obtain ⟨own, names, ns, w⟩ := x
+    obtain ⟨names, ns, w⟩ := x
     have hX := hx _ List.mem_cons_self
     rw [List.flatMap_cons] at hn
     obtain ⟨-, hn2, hn3⟩ := List.nodup_append.1 hn
@@ -204,8 +268,11 @@ theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
     have hw' : (!hidden Core.workName || names.contains Core.workName) = true := by rw [hw]; rfl
     have forth := fun {res} => SameReads.nodes hw' hq (M := M) (ns := ns) (res := res) hX.reads
     have back := fun {res} => SameReads.nodes hw' hq.symm (M := M) (ns := ns) (res := res) hX.reads
-    cases hX.turned with
-    | @query n =>
+    cases w with
+    | query ns' =>
+      obtain rfl : ns = ns' := by
+        have hT : Turned T names ns (.query ns') := hX.turned
+        cases hT; rfl
       refine ⟨fun i h => ?_, fun i' h => ?_, fun ⟨e, h⟩ => ?_, fun ⟨e, h⟩ => ?_⟩
       · rcases nodes_append.1 h with ⟨i1, h1, h2⟩ | ⟨_, _, h2⟩
         · obtain ⟨e, rfl, h3, h4, h5⟩ := (forth h1).1 _ rfl
@@ -228,66 +295,67 @@ theorem works_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
           obtain ⟨e', h6⟩ := (ih ⟨e, rfl, made h5⟩ ⟨e, rfl, made h5⟩ (weaken h4.symm)).2.2.2 ⟨_, h2⟩
           exact ⟨e', nodes_append.2 (.inl ⟨_, h3, h6⟩)⟩
         | queryErr h1 => exact ⟨e, nodes_append.2 (.inr ⟨e, (back h1).2 _ rfl, rfl⟩)⟩
-    | @script helpers start target final cs _ ms hN hR =>
-      have hR := hR its' (by
+    | script start outs cs ms =>
+      have hT : Turned T names ns (.script start outs cs ms) := hX.turned
+      obtain ⟨s1, s2, s3⟩ := hT.same hP (its := its') fun n hn => by
         rw [List.lookup_eq_none_iff]
-        exact fun p hp => bne_iff_ne.2 fun e => (hfx _ hX.own).2 (by rw [show own = p.1 from e]; exact List.mem_map_of_mem hp))
-      obtain ⟨s1, s2, s3⟩ := script_nodes hP hN hR
-      -- after the script only its table counts
-      have after : ∀ {e : List (String × Item)} {rows}, e.map (·.1) = (ns.map (·.name)).reverse → (e ++ its').lookup final = some (.table rows) →
-          SameReads T (fun n => !hidden n || names.contains n) (e ++ its) (e ++ its') → SameReads T (!hidden ·) (e ++ its) ((final, .table rows) :: its') := by
-        intro e rows h1 h2 h3 n hm
-        by_cases h4 : n = final
-        · subst h4
+        exact fun p hp => bne_iff_ne.2 fun e => (hfx n hn).2 (by rw [show n = p.1 from e]; exact List.mem_map_of_mem hp)
+      -- after the script only what it leaves counts
+      have after : ∀ {e new : List (String × Item)} {st : State}, e.map (·.1) = (ns.map (·.name)).reverse → SameRows outs st (e ++ its') → Left st outs new →
+          SameReads T (fun n => !hidden n || names.contains n) (e ++ its) (e ++ its') → SameReads T (!hidden ·) (e ++ its) (new ++ its') := by
+        intro e new st h1 h2 hl h3 n hm
+        by_cases h4 : n ∈ outs.map (·.2)
+        · obtain ⟨rows, h6, h7⟩ := hl.lookup (its' := its') h2 h4
           have h5 := weaken h3 n hm
           refine ⟨fun M r => (h5.1 M r).trans ?_, fun M r => (h5.2 M r).trans ?_⟩
-          · rw [seen_table h2]; simp [seen]
-          · rw [content_lookup h2]; simp [Content]
+          · rw [seen_table h7, seen_table h6]
+          · rw [content_lookup h7, content_lookup h6]
         · have h5 : n ∉ e.map (·.1) := fun h5 => by
             rw [h1, List.mem_reverse] at h5
             obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h5
             have := hX.inside _ rfl y hy h4
             simp only [this, Bool.not_true, Bool.false_eq_true] at hm
+          have h6 : n ∉ new.map (·.1) := by rw [hl.names]; exact h4
           have a := fun M => seen_append_none (T := T) (its := its) (m := M) h5
-          simp only [seen, Content, ite_eq_right h4]
-          exact ⟨fun M r => ((a M).1 r).trans ((ha n hm).1 M r), fun M r => ((a M).2 r).trans ((ha n hm).2 M r)⟩
-      have one : ∀ {rows}, ∃ e : List (String × Item), (final, Item.table rows) :: its' = e ++ its' ∧ ∀ n ∈ e.map (·.1), n ∈ names := fun {rows} =>
-        ⟨[(final, .table rows)], rfl, fun n h => by obtain rfl := List.mem_singleton.1 h; exact hX.final _ rfl⟩
+          have b := fun M => seen_append_none (T := T) (its := its') (m := M) h6
+          exact ⟨fun M r => ((a M).1 r).trans (((ha n hm).1 M r).trans ((b M).1 r).symm), fun M r => ((a M).2 r).trans (((ha n hm).2 M r).trans ((b M).2 r).symm)⟩
+      have one : ∀ {st : State} {new : List (String × Item)}, Left st outs new → ∃ e : List (String × Item), new ++ its' = e ++ its' ∧ ∀ n ∈ e.map (·.1), n ∈ names :=
+        fun {_ new} hl => ⟨new, rfl, fun n h => hX.outs _ rfl n (by rw [← hl.names]; exact h)⟩
       -- a run of the nodes gives a run of the statements, and the other way
-      have go : ∀ {i1}, Nodes.Ev T M its ns (.ok i1) → ∃ st rows, Script.Ev (start.has.lookup ·) (before T its' start) [] (withMeaning M ms cs) (st, none) ∧
-          st.lookup target = some (some rows) ∧ SameReads T (!hidden ·) i1 ((final, .table rows) :: its') ∧ ∃ e, i1 = e ++ its ∧ ∀ n ∈ e.map (·.1), n ∈ names := by
+      have go : ∀ {i1}, Nodes.Ev T M its ns (.ok i1) → ∃ st new, Script.Ev (start.has.lookup ·) (before T its' start) [] (withMeaning M ms cs) (st, none) ∧
+          Left st outs new ∧ SameReads T (!hidden ·) i1 (new ++ its') ∧ ∃ e, i1 = e ++ its ∧ ∀ n ∈ e.map (·.1), n ∈ names := by
         intro i1 h1
         obtain ⟨e, rfl, h3, h4, h5⟩ := (forth h1).1 _ rfl
-        obtain ⟨rows, h6⟩ := s2 _ h3
-        obtain ⟨st, h7, h8⟩ := (s1 rows).1 ⟨_, h3, h6⟩
-        exact ⟨st, rows, h7, h8, after h5 h6 h4, e, rfl, made h5⟩
-      have come : ∀ {st rows}, Script.Ev (start.has.lookup ·) (before T its' start) [] (withMeaning M ms cs) (st, none) → st.lookup target = some (some rows) →
-          ∃ i1, Nodes.Ev T M its ns (.ok i1) ∧ SameReads T (!hidden ·) i1 ((final, .table rows) :: its') ∧ ∃ e, i1 = e ++ its ∧ ∀ n ∈ e.map (·.1), n ∈ names := by
-        intro st rows h1 h2
-        obtain ⟨i1, h3, h4⟩ := (s1 rows).2 ⟨st, h1, h2⟩
+        obtain ⟨st, h7, h8⟩ := s1 _ h3
+        obtain ⟨new, hl⟩ := Left.of_rows h8
+        exact ⟨st, new, h7, hl, after h5 h8 hl h4, e, rfl, made h5⟩
+      have come : ∀ {st new}, Script.Ev (start.has.lookup ·) (before T its' start) [] (withMeaning M ms cs) (st, none) → Left st outs new →
+          ∃ i1, Nodes.Ev T M its ns (.ok i1) ∧ SameReads T (!hidden ·) i1 (new ++ its') ∧ ∃ e, i1 = e ++ its ∧ ∀ n ∈ e.map (·.1), n ∈ names := by
+        intro st new h1 h2
+        obtain ⟨i1, h3, h4⟩ := s2 st new h1 h2
         obtain ⟨e, rfl, h5, h6, h7⟩ := (back h3).1 _ rfl
-        exact ⟨_, h5, after h7 h4 h6.symm, e, rfl, made h7⟩
+        exact ⟨_, h5, after h7 h4 h2 h6.symm, e, rfl, made h7⟩
       refine ⟨fun i h => ?_, fun i' h => ?_, fun ⟨e, h⟩ => ?_, fun ⟨e, h⟩ => ?_⟩
       · rcases nodes_append.1 h with ⟨i1, h1, h2⟩ | ⟨_, _, h2⟩
-        · obtain ⟨st, rows, h3, h4, h5, h6⟩ := go h1
-          obtain ⟨i', h7, h8⟩ := (ih h6 one h5).1 i h2
+        · obtain ⟨st, new, h3, h4, h5, h6⟩ := go h1
+          obtain ⟨i', h7, h8⟩ := (ih h6 (one h4) h5).1 i h2
           exact ⟨i', .script h3 h4 h7, h8⟩
         · cases h2
       · cases h with
         | script h1 h2 h3 =>
           obtain ⟨i1, h4, h5, h6⟩ := come h1 h2
-          obtain ⟨i, h7, h8⟩ := (ih h6 one h5).2.1 i' h3
+          obtain ⟨i, h7, h8⟩ := (ih h6 (one h2) h5).2.1 i' h3
           exact ⟨i, nodes_append.2 (.inl ⟨_, h4, h7⟩), h8⟩
       · rcases nodes_append.1 h with ⟨i1, h1, h2⟩ | ⟨e1, h1, _⟩
-        · obtain ⟨st, rows, h3, h4, h5, h6⟩ := go h1
-          obtain ⟨e', h7⟩ := (ih h6 one h5).2.2.1 ⟨_, h2⟩
+        · obtain ⟨st, new, h3, h4, h5, h6⟩ := go h1
+          obtain ⟨e', h7⟩ := (ih h6 (one h4) h5).2.2.1 ⟨_, h2⟩
           exact ⟨e', .script h3 h4 h7⟩
         · obtain ⟨st, e2, h2⟩ := s3.1 ⟨e1, (forth h1).2 _ rfl⟩
           exact ⟨e2, .scriptErr h2⟩
       · cases h with
         | script h1 h2 h3 =>
           obtain ⟨i1, h4, h5, h6⟩ := come h1 h2
-          obtain ⟨e', h7⟩ := (ih h6 one h5).2.2.2 ⟨_, h3⟩
+          obtain ⟨e', h7⟩ := (ih h6 (one h2) h5).2.2.2 ⟨_, h3⟩
           exact ⟨e', nodes_append.2 (.inl ⟨_, h4, h7⟩)⟩
         | scriptErr h1 =>
           obtain ⟨e2, h2⟩ := s3.2 ⟨_, _, h1⟩

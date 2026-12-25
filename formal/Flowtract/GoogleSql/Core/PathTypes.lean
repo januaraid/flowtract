@@ -71,6 +71,8 @@ def typedBy (D : Decls) (vs : Views) (cs : ViewCols) : Stages → Bool
       if q.readsWork then typed D ((n, vs.plan q) :: vs) rest else typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest
   | (n, .table q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
       if (D.tables n).isNone then typedBy (D.set n cols) vs cs rest else typed (D.set n cols) vs rest
+  | (n, .cached q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
+      if q.readsWork then typed D ((n, vs.plan q) :: vs) rest else typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest
   | (_, .script s outs) :: rest => s.okBy D vs cs (outs.map Output.told) &&
       if D.fresh (outs.map Output.told) then typedBy (D.sets (outs.map Output.told)) vs cs rest else typed (D.sets (outs.map Output.told)) vs rest
   | (n, .update u) :: rest =>
@@ -84,7 +86,7 @@ def typedBy (D : Decls) (vs : Views) (cs : ViewCols) : Stages → Bool
 **The check that finds the types of a view once gives the answer of the definition.** -/
 theorem typedBy_eq : ∀ (es : Stages) {D : Decls} {vs : Views} {cs : ViewCols}, vs.Typed D cs → typedBy D vs cs es = typed D vs es
   | [], _, _, _, _ => rfl
-  | (n, .view q cols) :: rest, D, vs, cs, h => by
+  | (n, .view q cols) :: rest, D, vs, cs, h | (n, .cached q cols) :: rest, D, vs, cs, h => by
     rw [typedBy, typed]
     rw [Rel.type_plan h]
     by_cases ht : q.type? (D.over cs) [] = some cols

@@ -269,11 +269,11 @@ theorem viewStep_keeps (h : viewStep sha desk D moved tables x start = .ok (.don
 
 意味: スクリプトのノードを読み終えたなら、答えと、見えるテーブルを増やし、プロジェクトのテーブルの名前と、実行の前の状態を持つほかの
 ノードを替えても、結果は同じである。条件は、読んだ答えと、宣言されていたテーブルが同じ内容で残ること、依存先のそれぞれが、実行の前の状態を
-持つかどうかが同じこと、途中のテーブルの名前を、新しいプロジェクトのテーブルも使っていないこと。 -/
-theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {names names' : List String}
-    (h : scriptStep sha ds rs cs names D moved tables x = .ok (.done d cols ex)) (hr : More rs rs') (hw : D.Within D') (he : D'.env = D.env)
-    (hn : clash names' x.node = none) (hm : SameMoved tables moved moved') :
-    scriptStep sha ds rs' cs names' D' moved' tables x = .ok (.done d cols ex) := by
+持つかどうかが同じこと、操作でないこと（書いてよいテーブルが、まわりのノードによる）、途中のテーブルの名前を、新しいプロジェクトのテーブルも使っていないこと。 -/
+theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a' : Around}
+    (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) (hop : x.node.kind ≠ .operation) (hr : More rs rs') (hw : D.Within D') (he : D'.env = D.env)
+    (hn : clash a'.names x.node = none) (hm : SameMoved tables moved moved') :
+    scriptStep sha ds rs' cs a' D' moved' tables x = .ok (.done d cols ex) := by
   have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path⟩) rs' :=
     ⟨fun _ => rfl, fun _ => hr⟩
   unfold scriptStep at h ⊢
@@ -284,7 +284,9 @@ theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {name
   refine bind_ok_iff.2 ⟨(), namesFree_of h0 hn, bind_ok_iff.2 ⟨creation, h1, ?_⟩⟩
   split at h
   · exact updateStep_keeps h rfl hk hw hm
-  · split at h
+  · have hop : (x.node.kind == .operation) = false := beq_eq_false_iff_ne.2 hop
+    simp only [hop, Bool.false_eq_true, ite_false] at h ⊢
+    split at h
     · rename_i hv
       rw [ite_eq_left hv]
       exact viewStep_keeps h hk hw hm

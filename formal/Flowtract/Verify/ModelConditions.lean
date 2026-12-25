@@ -38,6 +38,7 @@ inductive Topic where
   | statements
   | inputs
   | viewReading
+  | refreshedRows
   | other (text : String)
   deriving DecidableEq, Repr
 
@@ -56,6 +57,7 @@ def Topic.nameJa : Topic → String
   | .statements => "ノードが送る文の条件"
   | .inputs => "実行中の入力テーブル"
   | .viewReading => "ビューを読む時点"
+  | .refreshedRows => "ビューが返す行の時点"
   | .other _ => "その他"
 
 /-- 意味: 確認する内容を述べる文（日本語）。知らない文は、書かれていたまま。 -/
@@ -73,6 +75,7 @@ def Topic.textJa : Topic → String
   | .statements => "ノードが送る文について、もとの文が挙げる条件が成り立つこと。例えば、権限や説明を設定する文が成功すること、期限の付いた途中のテーブルを、期限より前に読み終えること、前からあるテーブルの列の制限が、作成の文より厳しくないこと。"
   | .inputs => "外部の入力テーブルの行が、1 回の実行の間に変わらないこと。変わると、パイプラインのテーブルが、違う時点の行から作られる。"
   | .viewReading => "ビューを読むとき、もとのテーブルが 1 回の実行の結果のままで、ビューが直接読む外部の入力テーブルも、その実行のときと同じ行を持つこと。"
+  | .refreshedRows => "マテリアライズドビューは、もとのテーブルより古い行を返すことがある。1 回の答えのもとになった内容が、もとのテーブルごと、パーティションごとに時点が違っていても、書き込まれたばかりの行が欠けていても、宣言したスキーマと明示した前提を満たすこと。パイプラインのテーブルを読むなら、その内容は、いまの SQL の、最後まで終わった 1 回の実行が残したものであること。返る行が最新であることは、検証していない。"
   | .other t => t
 
 /-- 意味: 報告の外部の前提 1 件。種類の語、文、関わるテーブル。 -/
@@ -103,7 +106,8 @@ def topicOf (e : Entry) : Topic :=
   else if e.kind = "sqlValidity" ∨ e.kind = "sqlValidityScope" then .validity
   else if e.kind = "statementSuccess" then .statements
   else if e.kind = "inputsUnchanged" then .inputs
-  else if e.text = Translate.viewReadingPremise then .viewReading
+  else if e.text = Translate.viewReadingPremise ∨ e.text = Translate.materializedReadingPremise then .viewReading
+  else if e.text = Translate.staleReadingPremise then .refreshedRows
   else match readingTopics.find? (·.1 == e.text) with
     | some x => x.2
     | none => .other e.text

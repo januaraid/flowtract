@@ -101,8 +101,9 @@ REAL_CASES = [
      "`--compiled-full-refresh`, with `dbt/creation/` as `--compiled`", "", INPUT, ""),
     ("dataform/compile.json",
      "The real compile result: `mart.jit_event_summary` is compiled at run time (`jitCode`), the "
-     "artifact has no query for it.",
-     "`--compiled`", "flowtract-fixture.mart.jit_event_summary", UNSUPPORTED, ""),
+     "artifact has no query for it. `read` carries the table with its program; `translate` asks for an "
+     "external contract and refuses the target without one (4; TRANSLATE-CASES.md).",
+     "`--compiled`", "flowtract-fixture.mart.jit_event_summary", DELIVERED, ""),
     ("dataform/compile.json",
      "The real compile result: the SQL of the view `mart.daily_revenue_ambiguous` "
      "(`definitions/invalid/`) is invalid in BigQuery (the column `amount_cents` is ambiguous). "
@@ -140,7 +141,7 @@ EXPECTED = {
     "dbt/duplicate-relation/": (INPUT, "", ""),
     "dbt/dependency-cycle/": (INPUT, "", ""),
     "dbt/unknown-resource-type/": (UNSUPPORTED, VALID_ORDERS, ""),
-    "dbt/unknown-materialization/": (UNSUPPORTED, VALID_ORDERS, ""),
+    "dbt/unknown-materialization/": (DELIVERED, VALID_ORDERS, ""),
     "dbt/settings-accepted/": (DELIVERED, VALID_ORDERS, ""),
     "dbt/hook-rendered-at-run-time/": (UNSUPPORTED, VALID_ORDERS, ""),
     "dbt/own-config-key/": (DELIVERED, VALID_ORDERS, ""),
@@ -557,7 +558,8 @@ def dbt_cases():
              "model.shop.valid_orders has the unknown resource_type `future_model`.",
              dbt_unknown_resource_type)
     dbt_both("unknown-materialization",
-             "model.shop.valid_orders has the unknown materialization `future_table`.",
+             "model.shop.valid_orders has a materialization that is not one of dbt, `future_table`: a macro of the project "
+             "makes the table. `read` carries it with its code; `translate` asks for an external contract.",
              dbt_unknown_materialization)
     dbt_both("settings-accepted",
              "model.shop.valid_orders has tags, labels, `cluster_by`, `persist_docs`, a `sql_header` "

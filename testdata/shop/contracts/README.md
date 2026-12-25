@@ -33,7 +33,7 @@ For dbt: `--framework dbt --compiled artifacts/real/contracts/dbt/creation`.
 ## One example per form
 
 `flowtract/Contracts/Examples.lean` has one small contract for each form a contract can have, with what the documentation of
-the function says and what it leaves open: a function of BigQuery without a meaning in Flowtract (`CONTAINS_SUBSTR`), one
+the function says and what it leaves open: a function of BigQuery without a meaning in Flowtract (`SEARCH`), one
 with named arguments (`AI.GENERATE`), a function of the user, an aggregate function (`ST_CENTROID_AGG`), a table function
 without a table (`ML.FORECAST`) and one over two (`VECTOR_SEARCH`). No final table of the fixture calls them, and they are not
 in the list the project declares (`Contracts.contracts`).

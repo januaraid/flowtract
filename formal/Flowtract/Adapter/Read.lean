@@ -234,7 +234,7 @@ structure TargetReport where
 
 /-- 意味: 依存閉包の外から干渉が無いことを、外部で確認する前提として述べる文。 -/
 def noInterferencePremise : String :=
-  "No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure (the detectable candidates are listed, per target, in target.notAnalysed; they are information, not a rejection)."
+  "No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure (that the project has such nodes is no ground for refusing a target; whether one of them writes these tables was not checked)."
 
 /-- 意味: フレームワークが、Flowtract が成果物から書いた文をそのまま送ることを、外部で確認する前提として述べる文。 -/
 def standardStatementsPremise : String :=
@@ -310,7 +310,7 @@ def judgeTarget (e : Content) (same : List String) (t : String) :
   | .ok x =>
     match targetClosure e x with
     | none =>
-      (.input (.artifact ("target " ++ x ++ " is a declared source, not a node of the pipeline")),
+      (.input (.artifact ("target " ++ x ++ " is an external input (a declared source; a dbt seed, whose rows are loaded from a file; or a disabled Dataform table, which no run writes), not a node of the pipeline: there is no SQL to verify. Name a table that reads it, and state what is needed of its rows as an assumption")),
         none)
     | some C =>
       match closureMissing e C with
@@ -595,14 +595,15 @@ def UpdateStatement.toJson : UpdateStatement → Json
 every part of the definition: kind, creation query, the declaration of the update (query,
 strategy and key as written, mapped update, full-refresh declaration, the full-refresh
 query where the node has one of its own, the declaration of the statement), the declared
-features without formal meaning, the jobs of every run and the columns written into the creating statement.
+features without formal meaning, the jobs of every run, the columns written into the creating statement, the program that makes the
+table where there is no SQL and, where a materialized view may show older rows, this.
 
 意味: ノードのコンパイル済みの定義の、正準な文字列。識別値は、この文字列の SHA-256 とする。定義の
 すべての部分（種別、作成のクエリ、更新の宣言、意味を定めていない宣言された機能、送るジョブ、テーブルを作る文に
-書かれる列）を、決まった順に書く。対応している種別と同じ名前の「その他」の種別を区別するため、「その他」には接頭辞を
+書かれる列、SQL の代わりにテーブルを作るプログラム、マテリアライズドビューが古い行を返してよいときはそのこと）を、決まった順に書く。対応している種別と同じ名前の「その他」の種別を区別するため、「その他」には接頭辞を
 付ける。 -/
 def Definition.canonical (d : Definition) : String :=
-  (Json.obj
+  (Json.obj <|
     [ ("kind", .str (match d.kind with
         | .other name => "other:" ++ name
         | k => kindName k)),
@@ -616,7 +617,12 @@ def Definition.canonical (d : Definition) : String :=
             ("refresh", optStr inc.refresh), ("statement", inc.statement.toJson) ]),
       ("declaredUnsupported", .arr (d.declaredUnsupported.map fun f =>
         .arr [.str f.1, .str f.2])),
-      ("runs", d.runs.toJson), ("contract", .arr (d.contract.map (·.toJson))) ]).render
+      ("runs", d.runs.toJson), ("contract", .arr (d.contract.map (·.toJson))),
+      ("external", optStr d.external) ] ++
+    match d.serves with
+    | .current => []
+    | .older => [("serves", .str "older")]
+    | .olderByPartition => [("serves", .str "olderByPartition")]).render
 
 /-- What identifies a node of a closure: its name and its definition. The name belongs to it: a script and an update write under the name of
 the node, so two nodes with the same definition have different meanings, and `Verify.resolveOf` finds a node by this digest alone.

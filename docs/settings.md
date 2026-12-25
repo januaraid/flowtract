@@ -39,9 +39,10 @@
 | `where` | 2（増分テーブルでなければ 1） | 増分クエリを包む条件 | 更新の宣言 |
 | `protected` | 3 | 全件更新で作り直さない | `fullRefresh: never` |
 | `onSchemaChange`（`IGNORE` 以外） | 3 | 列に違いが無ければ `IGNORE` と同じ更新になる。ただし、更新の文は `EXECUTE IMMEDIATE` で実行され、スクリプトの変数が見えないので、更新先を絞る条件が変数を読むものは断る。列に違いがあれば失敗するか、テーブルの列を変える | 作成のクエリと増分クエリの列の名前（大文字と小文字を区別する）を比べ、違えば断る。代わりの書き方: 両方のクエリに同じ列を書くか、`IGNORE` にする。`FAIL`、`EXTEND`、`SYNCHRONIZE` のほかの値は、意味が分からないので断る。前提: 既存のテーブルの列が、クエリの列と同じである（以前の版のコードが作ったテーブルでは、違うことがある。成果物からは分からない） |
-| `disabled` | 4 | 実行されないので、テーブルはこのクエリから作られない | 有効にするか、このテーブルを読まない対象を選ぶ。前からあるテーブルを読むのなら、`declarations` に宣言し、そのアクションをプロジェクトから除く |
-| `materialized` | 4 | 更新するのは BigQuery で、内容の新しさが成果物から決まらない | |
-| 実行時のコンパイル（`jitCode`、`compilationMode`） | 4 | コンパイル結果に SQL が無い | |
+| `disabled`（テーブルと増分テーブル） | 3 | 実行されないので、テーブルはこのクエリから作られない。スキーマを宣言する入力テーブルとして読む | 前提: 行が実行の前からあるもので、実行の間に書き込まれず、ビューでない（警告 `disabled_table_is_input`。必ず挙げる。閉包の操作がこのテーブルを作るなら、入力ではなく、操作の作るテーブルとして読み、この警告は挙げない）。その行を作る処理は、検証の対象に含まれない。成果物のクエリは使わない。ほかに断る設定（パーティションの期限など）があれば 4 |
+| `disabled`（ビューと、出力を持つ操作） | 4 | 前からあるものがビューなら、その行は、実行で変わるテーブルから計算されうる | 有効にするか、それを読まない対象を選ぶ。ビューが、実行で変わるテーブルを読まないなら、`declarations` に宣言し、そのアクションをプロジェクトから除く |
+| `materialized` | 2 | ビューを、マテリアライズドビューとして読む。ビュー以外に書けば断る | 前提: その名前に別の種類のものが無い。`max_staleness` か `allow_non_incremental_definition` があれば、答えのもとになるテーブルの内容（テーブルごと、パーティションごとに時点が違いうる）。ほかのノードが読むか、対象でも、時点の違う内容が混ざりうるパイプラインのテーブルを読めば、断る（4） |
+| 実行時のコンパイル（`jitCode`、`compilationMode`） | 通常のテーブルは外部契約が要る。ほかは 4 | コンパイル結果に SQL が無い | |
 
 ### `bigquery`
 
@@ -51,7 +52,7 @@
 | `preserveGovernanceControls` | 1 | コマンドラインのツールは使わない。マネージドのサービスは、同じクエリで新しいテーブルを作って名前を入れ替える | |
 | `partitionBy` | 3 | 行の置き方。`INSERT_OVERWRITE` では、置き換える行も決める | 書かれた文字列は、テーブルを作る文にそのまま入る。列、`DATE(列)`、`DATE_TRUNC(列, 単位)`（単位は `MONTH`・`YEAR`）、`DATETIME_TRUNC`・`TIMESTAMP_TRUNC(列, 単位)`（単位は `HOUR`・`DAY`・`MONTH`・`YEAR`）、`RANGE_BUCKET(列, GENERATE_ARRAY(整数, …))` だけを読み、ほかは断る。作成の後のテーブルに、その名前の、式が受け付ける型の列が無ければ、`translate` が断る。前提: 既存のテーブルの分割が、宣言と同じである（違えば置き換えに失敗する） |
 | `clusterBy` | 3 | 行の置き方 | 列の名前だけを読み、ほかの文字列と、4 つを超える列は断る。作成の後のテーブルに、その名前の、クラスタリングできる型の列が無ければ、`translate` が断る。前提: 既存のテーブルのクラスタリングが、宣言と同じである |
-| `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている。依存するノードにも、警告を一つずつ付ける。`uniqueKey` のある増分テーブルで、`updatePartitionFilter` も `incrementalPredicates` も無ければ断る（ツールの `MERGE` に絞り込みが無い） |
+| `requirePartitionFilter` | 3（分割が無ければ 1） | 分割の列で絞らずに読むクエリが失敗する | 前提: このテーブルを読むクエリは、どれも分割の列で絞っている。依存するノードにも、警告を一つずつ付ける。変換（`translate`）は、文が分割の列を定数と比べて絞っていると分かれば、そのノードの警告を外し、検証しないクエリについての前提だけを残す。`uniqueKey` のある増分テーブルで、`updatePartitionFilter` も `incrementalPredicates` も無ければ断る（ツールの `MERGE` に絞り込みが無い） |
 | `updatePartitionFilter`、`incrementalPredicates` | 2 | 更新の文の条件。条件の外の行は、更新先と一致しない | 更新の宣言 |
 | `partitionExpirationDays` | 4（分割が無ければ 1） | 下の「期限」 | |
 | `connection`、`tableFormat`、`fileFormat`、`storageUri` | 4 | Iceberg のテーブル。コマンドラインのツールとマネージドのサービスで、作られるものが違う | |
@@ -85,7 +86,7 @@
 | `defaultLocation`、`defaultReservation`、`defaultJobLabels` | 1 | ジョブの実行場所と名札 |
 | `disableAssertions`、`includeTestsInCompiledGraph` | 1 | アサーションとテストは、前提にも証明の代わりにもしない。失敗するとノードが実行されないものとして挙げるのは、無効にされていないアサーションだけ |
 | `lineageEnabled`、`defaultNotebookRuntimeOptions` | 1 | 来歴の送信、ノートブックだけに関わる |
-| 操作（`operations`） | 4（無効にされ、`hasOutput` を宣言していなければ 1） | SQL を `runs` に載せた「操作」のノードとして読む。`hasOutput` は、その名前のテーブルを作るという宣言。閉包に含む対象は断る。無効にされ、`hasOutput` を宣言していない操作は、何も送らないので、ノードにしない。それに依存するアクションは、その依存先を引き継ぐ。読み取りの注記に名前を挙げる。対象に指定すると、その名前のノードが無いので、終了コードは 3 |
+| 操作（`operations`） | 2（無効にされ、`hasOutput` を宣言していなければ 1） | SQL を `runs` に載せた「操作」のノードとして読む。`hasOutput` は、その名前のテーブルを作るという宣言。閉包にある操作は、変換が文を 1 つずつ読み、書くテーブルとともにモデルに入れる。読めない文、ほかのノードのテーブルへの書き込みなどがあれば、対象を断る。無効にされ、`hasOutput` を宣言していない操作は、何も送らないので、ノードにしない。それに依存するアクションは、その依存先を引き継ぐ。読み取りの注記に名前を挙げる。対象に指定すると、その名前のノードが無いので、終了コードは 3 |
 | アサーション、テスト、ノートブック、データの準備、プロパティグラフ | 4 | 対応しないノードとして読む。閉包に無ければ、検証を妨げない |
 
 ## dbt
@@ -98,7 +99,7 @@
 | `labels`、`labels_from_meta`、`resource_tags`、`persist_docs` | 1 | テーブルに付く名札と説明 | |
 | `reservation` | 1 | ジョブが使う処理能力 | |
 | `pre-hook`、`post-hook` | 2 | テーブルを書く文の前後に、フックごとに別のジョブで送る | `runs`。`{{ this }}`、`{{ this.schema }}` など（`database`、`schema`、`identifier`、`table`、`name`）、`{{ ref('モデル') }}`、`{{ ref('パッケージ', 'モデル') }}`、`{{ source('ソース', 'テーブル') }}` を名前に置き換え、注釈 `{# … #}` を除く。ほかの Jinja を含めば断る（送る文が実行のときに決まる）。プロジェクトに `this`、`ref`、`source` という名前のマクロかパッケージがあれば、その語を使うフックも断る。マクロは、モデルのファイルの `config()` の中で呼べば、展開した文が成果物に書かれる |
-| `transaction: false` のフック | – | 表・ビュー・増分更新のモデルでは、dbt が実行しない | `runs` に入れず、警告 `hook_not_run` |
+| `transaction: false` のフック | – | 表・ビュー・増分更新のモデルでは、dbt が実行しない。マテリアライズドビューでは実行する | `runs` に入れず、警告 `hook_not_run`。マテリアライズドビューでは断る |
 | `sql_header` | 2 | テーブルを書く文と同じジョブの先頭に送る | `runs`。`;` で終わっていなければ断る |
 | `contract`（強制） | 3 | 列が契約の順に並び、`not_null` の列に NULL があれば失敗する | 契約のあるテーブルは、クエリだけでなく、dbt が送る `CREATE TABLE` の文として読む。列の順序、契約の型への変換、`not_null`、`STRING(L)` と `BYTES(L)` の長さ、`NUMERIC(P, S)` と `BIGNUMERIC(P, S)` の桁数は、その文の意味になる。数は小数点以下 S 桁に丸められ、制限に合わない値があれば実行は失敗する。前提: 列の名前と型が契約と合う。入れ子の列と、読めない制約は断る |
 | `grants`、`grant_access_to` | 3 | 読める人が変わる。行は変わらない | 前提: 実行するアカウントが権限を変えられる |
@@ -112,8 +113,8 @@
 | `column_types` | 1 | 種（seed）だけが使う | |
 | `event_time`、`lookback`、`begin` | 1 | そのテーブルの行は変わらない。`event_time` は、それを読む `microbatch` のモデルの条件になる。`lookback` と `begin` は、実行するバッチを選ぶだけで、検証はどのバッチについても行う | |
 | `batch_size`、`concurrent_batches` | 2（増分更新でなければ 1） | `microbatch` のバッチの長さと、同時に動かすか | 下の `microbatch` |
-| `on_configuration_change`、`enable_refresh`、`refresh_interval_minutes`、`max_staleness` | 1 | マテリアライズドビューだけが使う | |
-| `packages`、`submission_method`、`enable_list_inference`、`intermediate_format`、`notebook_template_id` | 1 | Python のモデルだけが使う | |
+| `on_configuration_change`、`enable_refresh`、`refresh_interval_minutes`、`max_staleness` | 1 | マテリアライズドビューだけが使う。そこでは、`max_staleness` は返る行の時点を決め、`on_configuration_change` は `apply` 以外なら前提になる | 前提: 既にあるビューが、いまの SQL と設定から作られている（`full_refresh: true` なら不要）、実行の始まりにビューを読める。実行のたびに作り直されるテーブルの上のビューは、`full_refresh: true` でなければ断る（4） |
+| `packages`、`submission_method`、`enable_list_inference`、`intermediate_format`、`notebook_template_id`、`timeout`、`batch_id`、`dataproc_cluster_name`、`jar_file_uri` | 1 | Python のモデルだけが使う | Python のモデルでは、設定の全体をプログラムの一部として識別し、値の違いは定義の違いになる。最後の 4 つを SQL のモデルに書けば、規則の知らないキーである |
 | `copy_materialization` | 1 | 複製（copy）だけが使う | |
 
 ### 分割と更新
@@ -142,7 +143,10 @@
 | ソースの `external` | 3 | 前提: 外部のテーブルの行が、実行の間変わらない |
 | 一時的（ephemeral）なモデル | – | SQL は使う側に展開済み（`extra_ctes_injected` が偽なら断る）。依存は、その先のテーブルに置き換える |
 | プロジェクトの関数を使うモデル（`functions`） | 4 | 関数の定義を読まない |
-| Python のモデル、マテリアライズドビュー、複製、独自のマテリアライゼーション、種 | 4 | 種別として断る |
+| Python のモデル（`materialized` が `table`）、独自のマテリアライゼーションの SQL のモデル | 外部契約が要る | テーブルの行を、成果物の問い合わせが決めない。フック、`sql_header`、強制される契約、プロジェクトが作った設定があれば 4 |
+| ほかの Python のモデル、複製 | 4 | 種別として断る |
+| シード（seed） | 3 | スキーマを宣言する入力テーブルとして読む。前提: 行がファイルから読み込まれたものである（警告 `seed_load`。必ず挙げる）。`column_types` の型が宣言と違えば、入力が使えない（3） |
+| シードの `seed` でない `materialized`、`pre-hook`、`post-hook`、`partition_expiration_days`、カタログの設定、知らないキー | 4 | そのシードを読むモデルを断る。プロジェクトが決めたキーは、確かめた版の dbt でも断るので、`meta` の下に書く |
 | テスト、分析、公開先、実行全体のフック | – | 閉包に無ければ、検証を妨げない |
 
 ## 期限

@@ -398,8 +398,7 @@ the commit above: `git ls-remote {repository} refs/tags/lean-{tag}` shows what t
 Supported systems: Windows x86_64, Linux x86_64, macOS arm64. Frameworks: compiled artifacts of Dataform and
 dbt; dialect GoogleSQL; engine BigQuery. The formal model covers a part of GoogleSQL: `flowtract describe` prints
 the table of what the conversion accepts, and `flowtract assess` says which tables of an existing project lie within it and
-what is in the way of the others. What is outside is refused with a reason and never approximated; incremental tables and
-materialized views are among it. Flowtract connects to no database and
+what is in the way of the others. What is outside is refused with a reason and never approximated. Flowtract connects to no database and
 runs no SQL. The [README at this tag]({repository}/blob/{tag}/README.md#current-status) is the full account,
 with what was actually run on which system.
 

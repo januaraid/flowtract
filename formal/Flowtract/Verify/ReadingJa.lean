@@ -16,7 +16,9 @@ open Flowtract.Adapter
 
 /-- 意味: 設定のキーが伴う、確認する事実の文とその訳。 -/
 def settingTexts : List (String × String) :=
-  [ ("The account that runs the pipeline may read the column unmasked: the policy tags of a column change what other queries are allowed to see, not the rows that are stored.",
+  [ ("Where rights depend on these tags, the account that runs the pipeline can still read and write the table; a query over a wildcard table needs the same tags on all its tables.",
+     "これらのタグによって権限が決まる場合に、パイプラインを実行するアカウントが、引き続きテーブルを読み書きできること。ワイルドカードテーブルへの問い合わせでは、対象のすべてのテーブルに同じタグが要る。"),
+    ("The account that runs the pipeline may read the column unmasked: the policy tags of a column change what other queries are allowed to see, not the rows that are stored.",
      "パイプラインを実行するアカウントが、マスクされていない値を読めること。列のポリシータグが変えるのは、ほかの問い合わせに見える値であり、保存される行ではない。"),
     ("The account that runs the pipeline may use the encryption key.",
      "パイプラインを実行するアカウントが、暗号鍵を使えること。"),
@@ -48,8 +50,6 @@ def settingTexts : List (String × String) :=
      "実行が表を置き換えている間に、表を読むものが無いこと。既に在る表のパーティションの分け方がここでの宣言と違うとき、dbt は、新しい表を作る前にそれを削除する。パーティションの数が、BigQuery の上限の中にあること。"),
     ("No reader uses the table while the run replaces it: when an existing table has another clustering than declared here, dbt deletes it before it creates the new one.",
      "実行が表を置き換えている間に、表を読むものが無いこと。既に在る表のクラスタ化がここでの宣言と違うとき、dbt は、新しい表を作る前にそれを削除する。"),
-    ("Every query that reads this table filters on the partitioning column alone; a query without such a filter fails.",
-     "この表を読むどの問い合わせも、パーティションの列だけによる条件で絞り込んでいること。この条件の無い問い合わせは失敗する。"),
     ("The columns of the existing table are those of the query. Otherwise dbt fails (fail) or changes the columns of the table (append_new_columns, sync_all_columns), and the state after the run is another one.",
      "既に在る表の列が、クエリの列と同じであること。違うと、dbt は失敗するか（fail）、表の列を変え（append_new_columns、sync_all_columns）、実行の後の状態は別のものになる。"),
     ("The source is an external table: its rows are read from files or another system at the moment of the query and stay the same during the run.",
@@ -59,11 +59,27 @@ def settingTexts : List (String × String) :=
     ("The table has the columns named here, among the columns of the query or those dbt adds, with types BigQuery can cluster by; otherwise the creation of the table and of the intermediate table of every update fails. Flowtract does not compare them.",
      "表に、ここに書かれた名前で、BigQuery がクラスタ化に使える型の列が在ること。クエリの列でも、dbt が足す列でもよい。そうでないと、表の作成と、更新のたびの途中の表の作成が失敗する。Flowtract は、これらを比べていない。"),
     ("Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) do not read it for a table, a view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it.",
-     "使っている dbt-bigquery も、表に書き込むときに動くマクロも、このキーを読まないこと。調べた版（dbt-core 1.12.8、dbt-bigquery 1.12.5）は、表、ビュー、増分のモデルについて、このキーを読まない。ただし、dbt-bigquery の版は成果物に書かれていない。コンパイル済みの SQL がこのキーから受け取ったものは、既にその SQL に入っている。") ]
+     "使っている dbt-bigquery も、表に書き込むときに動くマクロも、このキーを読まないこと。調べた版（dbt-core 1.12.8、dbt-bigquery 1.12.5）は、表、ビュー、増分のモデルについて、このキーを読まない。ただし、dbt-bigquery の版は成果物に書かれていない。コンパイル済みの SQL がこのキーから受け取ったものは、既にその SQL に入っている。"),
+    ("The options, the partitioning and the clustering of the existing materialized view are those declared here; otherwise dbt leaves it as it is (continue) or fails (fail). With max_staleness or hours_to_expiration dbt finds a difference in every run after the creation, so that fail then always fails.",
+     "既に在るマテリアライズドビューのオプション、パーティション、クラスタ化が、ここに宣言したものであること。そうでないと、dbt は、それをそのまま残す（continue）か、失敗する（fail）。max_staleness か hours_to_expiration が在ると、dbt は、作成の後のどの実行でも違いを見つけるので、fail なら必ず失敗する。"),
+    ("BigQuery accepts the partitioning: a materialized view is partitioned like its base table. When the existing view has another partitioning, dbt creates it anew, and no reader uses it meanwhile.",
+     "BigQuery がこの分け方を受け付けること。マテリアライズドビューは、元の表と同じように分ける。既に在るビューの分け方が違うと、dbt は作り直す。その間に、このビューを読むものが無いこと。"),
+    ("When the existing view has another clustering, dbt creates it anew, and no reader uses it meanwhile.",
+     "既に在るビューのクラスタ化が違うと、dbt は作り直す。その間に、このビューを読むものが無いこと。"),
+    ("The table is read before the configured number of hours after its load has passed; then BigQuery deletes it.",
+     "この表が読まれるのは、読み込みから、設定された時間がたつ前であること。その時間がたつと、BigQuery は表を消す。"),
+    ("The seed is loaded without an error although this option is set: a seed is loaded into a table without partitions.",
+     "このオプションが在っても、シードが失敗せずに読み込まれること。シードは、パーティションの無い表に読み込まれる。"),
+    ("The seed was loaded successfully before the models that read it; with on_error a model can be run although one it depends on failed, and then reads an old table.",
+     "シードが、それを読むモデルより前に、失敗せずに読み込まれていること。on_error が在ると、依存先が失敗してもモデルが実行されることがあり、そのときは古い表を読む。"),
+    ("The account that runs the pipeline may change the rights on the table.",
+     "パイプラインを実行するアカウントが、この表の権限を変えられること。")]
 
 /-- 意味: キーの表に無い、読み取りの警告の文とその訳。 -/
 def warningTexts : List (String × String) :=
-  [ ("The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view.",
+  [ ("The queries of the verified nodes that read this table filter on the partitioning column. Every other query that reads it has to do so as well; without such a filter it fails.",
+     "検証の対象のノードがこの表を読む問い合わせは、どれも、パーティションの列で絞り込んでいる。ほかにこの表を読む問い合わせも、すべてそうしていること。この条件の無い問い合わせは失敗する。"),
+    ("The table that is read requires a partition filter. Where the SQL of this node reads it, it filters on the partitioning column alone; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view.",
      "読まれる表は、パーティションの絞り込みを要求する。このノードの SQL がその表を読むところでは、パーティションの列だけによる条件で絞り込んでいること。そうでないと問い合わせは失敗する。絞り込まずに読む論理ビューは、絞り込みを、そのビューを読むすべての問い合わせに任せている。"),
     ("The document has the structure the reading rules know (every key classified), but this Dataform core version is not the examined one (3.2.1). To be confirmed outside Flowtract: this version writes the compile result with the same meaning and runs the same statements as the examined version.",
      "文書の構造は、読み取りの規則が知っているものである（どのキーも分類済み）。ただし、この Dataform core の版は、調べた版（3.2.1）ではない。Flowtract の外で確認すること：この版が、コンパイル結果を同じ意味で書き、調べた版と同じ文を実行すること。"),
@@ -97,7 +113,7 @@ def readingTexts : List (String × String) := settingTexts ++ warningTexts
 
 #guard
   let known := (Dataform.allFields ++ Dbt.allFields).flatMap fun fs => fs.filterMap fun f => match f.cls with | .premise _ t => some t | _ => none
-  settingTexts.all (fun x => (known ++ [Dataform.filterPremise, Dbt.pointerPremise, Dbt.customKeyPremise]).contains x.1) &&
+  settingTexts.all (fun x => (known ++ [filterPremise, Dbt.pointerPremise, Dbt.customKeyPremise]).contains x.1) &&
     known.all fun t => settingTexts.any (·.1 == t)
 #guard Dbt.snapshotFacts.all fun t => warningTexts.any (·.1 == t)
 

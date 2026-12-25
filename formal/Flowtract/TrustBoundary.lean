@@ -30,8 +30,8 @@ The statements a framework sends for a node are written from the artifact as the
 the table, and the one that updates it. They are analysed and converted like the query. What each statement does to
 the tables has a meaning of its own (`GoogleSql.Tree.Script.Ev`, `GoogleSql.Tree.Command.Ev`). A script is rewritten into nodes
 of resolved queries that permit exactly the same rows of the table of the node and can fail exactly when the script can
-(`GoogleSql.Tree.script_nodes`; for all nodes of a delivered translation together
-`Translate.step_statements`; neither states which error occurs or what a stopped script leaves), and the conversion of these into the formal
+(`GoogleSql.Tree.script_nodes`, and `script_tables` for the tables of a Dataform operation; for all nodes of a delivered translation together
+`Translate.step_statements`; none states which error occurs or what a stopped script leaves), and the conversion of these into the formal
 model keeps what is established (`Translate.step_preserved`); the model may permit more. The SQL a framework
 actually sent is used only during the development of Flowtract, for comparison; obtaining or submitting it is never a
 condition of using the product, and there is no verification mode that takes it as an input. **None of this shows that
@@ -165,7 +165,7 @@ External obligations (not established by Lean):
   assumption about that state says nothing about whether the state in fact satisfies it. What the creation establishes and
   every run preserves holds after every sequence of runs (`Verify.Program.after_every_run`), provided that every one of
   these runs satisfies the assumptions and that nothing else writes the table; both are confirmed outside.
-* **Schema of the existing table of an incremental node** (owner decision 2026-12-13,
+* **Schema of the existing table of an incremental node**, and of an operation that keeps its own table (owner decision 2026-12-13,
   seventh directive). Which table must have which schema is derived from what the node makes: the types and the
   names of its output columns (`Pipeline.expectedTables`, `Pipeline.expectedTables_complete`). It is a premise of
   every proof goal (`Verify.statePremise`) and is printed with every column (`OutsidePremise.existingSchema`). **That the real table
@@ -198,8 +198,10 @@ External obligations (not established by Lean):
   unsupported (`classify_unknown`, `classify_feature`, `classifyAt_unknown`,
   `unsupported_node_rejected`), that a missing incremental query is never filled in
   (`incomplete_incremental_rejected`, `Dbt.incremental_without_result_missing`), that
-  a table compiled at run time is carried as an unsupported node and a model whose
-  full-refresh query was not given is not read as an incremental node, both without
+  a plain table compiled at run time and a dbt table in Python are carried without SQL, with their program, and with every declaration
+  the rules do not accept (`Dataform.jit_table_read`, `Dbt.program_table_read`), that every other table compiled at run time stays an
+  unsupported node and a model whose
+  full-refresh query was not given is not read as an incremental node, all without
   invented SQL (`Dataform.jit_unsupported`, `Dbt.incremental_without_refresh_missing`),
   that a target whose closure contains a node lacking a required compile result ends with
   exit code 3 (`missing_result_unusable`), that
@@ -245,15 +247,20 @@ External obligations (not established by Lean):
     differs from a default is reported as a feature that is used (the rejecting side);
   - **what else writes a table** (owner decision 2026-12-13, seventh directive). The
     closure of a target follows the declared dependencies of the tables' own definitions.
-    Statements of actions that are not dependencies of a table — a Dataform operation, a
+    An operation of Dataform that belongs to the closure is part of the model: its statements are translated, every table
+    it creates is looked at (`Translate.operationStep`, `Translate.step_operations`), its own table is one that keeps its content if it
+    makes it with CREATE TABLE IF NOT EXISTS (`Translate.keptStep`), and a target is refused when one of the
+    statements cannot be read or the order of its readers is not declared. What is not checked of it is a stated
+    premise (`Translate.operationPremise`).
+    Statements of actions that are not dependencies of a table — another Dataform operation, a
     dbt hook or operation, statements another node runs before or after its query —
     another project, or a manual change can write that table. **That nothing outside the
     closure interferes with the tables of the closure is a stated outside premise**
     (`Adapter.outsidePremises`, `OutsidePremise.noInterference` in the verification
     report); a target is never refused for the mere presence of such actions. What can be
     detected stays listed as information: for a named target every node outside the
-    closure that is not a supported node, and the SQL the supported ones run beside their
-    query (`Adapter.outsideUnanalysed`, `outsideUnanalysed_complete`; `Report.outsideWriters`). That list says what was not
+    closure that is not a supported node, the SQL the supported ones run beside their
+    query, and the SQL of the operations (`Adapter.outsideUnanalysed`, `outsideUnanalysed_complete`; `Report.outsideWriters`). That list says what was not
     analysed, not what writes, and it is not complete as a list of writers: statements
     executed by `run_query` / `statement` calls of a macro while a model is rendered or
     run, and `dbt run-operation`, are in **no** list of nodes of the artifact. The SQL that is
@@ -341,7 +348,7 @@ External obligations (not established by Lean):
     a table or view that has another one in any given result is outside the supported range
     (`Dbt.flagDependence`), and so is a model of a supported kind with another value of a setting
     that is not classified as without effect (`Dbt.changedSettings`). A difference between the results in the code of any other entry (a
-    test, a hook, a seed) is not reported; such entries are never supported nodes.
+    test, a hook) is not reported; such entries are never supported nodes. A seed has no code.
     **The flag reaches every model.** dbt passes `flags.FULL_REFRESH` to the body of
     every model, not only of incremental ones, and the formal model has one query for a
     table or view and no full-refresh run for a model declared never to be rebuilt. So
@@ -405,6 +412,18 @@ External obligations (not established by Lean):
     version number is not checked beyond that. That a Dataform
     document of a core version outside 3.2.x is treated the same way is the implementer's
     judgement, not approved;
+  - a disabled Dataform table (or incremental table) is an external input, not a node: a run sends nothing for it, and its
+    readers read the rows that are there. That the object is a table with the declared schema and that nothing writes it during the
+    run are outside confirmations, listed for each one (`Dataform.resting_read`, `Translate.step_input_warned`); its query is not used. Where an
+    operation of the closure makes the table, it is no input and is what the operation leaves. That the tool
+    sends nothing for a disabled action was read in the source of the Dataform command line 3.2.1; the managed service was not examined;
+  - a dbt seed is an external input, not a node: dbt loads its rows from a CSV file, and Flowtract reads neither the
+    file nor the table. That the table holds the rows of the file, when it was loaded, and the types dbt inferred are
+    outside confirmations, listed for every seed (`Dbt.seedPremise`, `Dbt.seed_read`, `Translate.step_input_warned`).
+    A seed that is read only through a wildcard table its name matches is listed as well (`Translate.step_covered_input_warned`).
+    Checked is only that the declared schema does not contradict the artifact (`Translate.step_seed_declared`). That dbt
+    loads every column as NULLABLE (a file without rows is not loaded: the table is created empty) and what each setting of a seed does (`Dbt.seedConfigFields`) were read in the
+    source of dbt-core 1.12.8 and dbt-bigquery 1.12.5;
   - for dbt: which compile result was compiled in the creation state and which in the
     incremental state is the caller's statement; the artifacts do not record the state of
     the warehouse. Two results given the wrong way round, or a second one that was
@@ -676,10 +695,11 @@ formal model. What it rests on and does not establish:
   that hold their default, places in the text and the two marks of `GoogleSql.Tree.notationFields`: two answers read as the same tree
   differ in these only); `GoogleSql.Tree.read_constants` (every constant with a place is written there in one of the accepted forms; one
   without a place has a type without dates and times, and either no mark of a written type or a statement whose whole text has an accepted form); `GoogleSql.Tree.read_names` (a call of a declared function
-  names exactly the declared one). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
+  names exactly the declared one); `GoogleSql.Tree.read_tables` and `GoogleSql.Tree.item_tables` (a table is written with the name the answer gives it,
+  letter case included: the catalog of the analyzer ignores the case, BigQuery does not). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
   descriptor set describes the messages the module writes and declares every field that can change the meaning of a
-  statement; that the defaults of the reader are those of the descriptors; that the two marks do not change the meaning of a statement; that the place the analyzer states for a constant or
-  a call is its place in the text; and that a function name and signature the analyzer states denote the function of the
+  statement; that the defaults of the reader are those of the descriptors; that the two marks do not change the meaning of a statement; that the place the analyzer states for a constant,
+  a call or a table is its place in the text; and that a function name and signature the analyzer states denote the function of the
   core the table of the conversion gives them.
 * **The order of the output columns of a call.** A contract may leave it open. The analyzer is then told one order, and a statement
   is accepted only if it reads the result of the call by the names of its columns (`GoogleSql.Tree.order_ok`). **Trusted**: that a
@@ -710,8 +730,9 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Tree.textPieces`), and normal execution is always a goal. A counterexample, and a postcondition proved while normal execution is not, rest on it, and there it is trusted. Where a parameter stands in that text is (`GoogleSql.Tree.Dynamic.lex`). Processing that is known only by contracts
   (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), and processing without such a
   contract is refused (`GoogleSql.Tree.undeclared_refused`). A script in which only CAST would convert
-  is not valid in BigQuery, which falls under the premise on validity. Statements that change rights or descriptions only (`GRANT`,
-  `REVOKE`, `ALTER … SET OPTIONS`) are passed over, and that they succeed is a stated premise (`Translate.Delivered.statementPremises`).
+  is not valid in BigQuery, which falls under the premise on validity. Statements that no later statement depends on
+  (`GRANT` of a predefined role, `ALTER … SET OPTIONS` of descriptions and labels) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
+  `GoogleSql.Tree.grantReason`) and trusted. Their success is no part of normal execution and a stated premise (`Translate.Delivered.statementPremises`).
 * **Built-in functions.** Two kinds. Of some the specification gives the value for every argument (`GoogleSql.Core.Lib`): that BigQuery gives
   the same value is trusted, from the documentation and a finite number of comparisons. Of the others it gives only **facts**
   (`GoogleSql.Core.Entry`, `GoogleSql.Core.BuiltinFn`; aggregates: `GoogleSql.Core.Agg.Open`): the types; for some arguments the value or the error; whether NULL gives NULL
@@ -719,7 +740,8 @@ formal model. What it rests on and does not establish:
   result (`fact`). Of a function that is no aggregate also: the same argument values give the same value within one node, and in every node of a run and
   at the later reading of a view target if the result rests on the arguments alone. Which functions do is written down per function (`GoogleSql.Core.BuiltinFn.lasting`)
   and trusted; it includes that the version of Unicode and of the libraries behind a function does not change between the nodes. It is not taken of `SESSION_USER`,
-  `NET.PUBLIC_SUFFIX`, `NET.REG_DOMAIN`, `ZSTD_COMPRESS`, of functions with a named time zone and of encryption with a key in Cloud KMS: these may differ from node to node (`GoogleSql.Core.RunWorld.own`). An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
+  `NET.PUBLIC_SUFFIX`, `NET.REG_DOMAIN`, `ZSTD_COMPRESS`, of functions with a named time zone, of encryption with a key in Cloud KMS, and of `CAST(text AS DATE, DATETIME or TIMESTAMP FORMAT …)` unless it certainly takes
+  no year or month from the current time (`GoogleSql.Core.CastFormat.lasting`): these may differ from node to node (`GoogleSql.Core.RunWorld.own`). An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
   A goal speaks about every function with these facts (`GoogleSql.Core.Fns`), and there is one (`GoogleSql.Core.Fns.plain`), so no goal is
   true for want of one. **Trusted, and never proved: that the function of BigQuery has each of these facts.** They were read in the
   official documentation. A proof can rest on any of them, also the proof of normal execution (`total`, `fails`). Every translation and every report says so
@@ -788,7 +810,7 @@ formal model. What it rests on and does not establish:
   as `NULLABLE` (`Translate.modeOf`). That a table BigQuery creates from the query has these columns (names as
   written, in this order, nullable) is assumed and was not measured.
 * **What is translated.** Of a node that sends only its query, the SELECT statement; that the framework makes the table or the view from it is
-  the premise of the standard update statements. Of a node that sends other statements beside it or updates its table, the statements of
+  the premise of the standard update statements. Of a node that sends other statements beside it or updates its table, and of an operation, the statements of
   its jobs for every case (`Adapter.RawNode.jobs`); that the framework sends these texts is the same premise.
 * **The whole closure.** Proved: every tree of a delivered translation is the reading of the decoded answer the call was
   handed for the node (`Translate.step_origin`); what holds of every run of the delivered model, in every world that conforms to
@@ -803,8 +825,26 @@ formal model. What it rests on and does not establish:
   tables of the closure is evaluated once, after the run built them (`Translate.settled`); that it is read so, with the external
   inputs it reads itself unchanged, is an outside premise (`Translate.viewReadingPremise`). Its moment, its user and whatever else a result does not take from its
   arguments alone are its own and not those of the run (`GoogleSql.Core.RunWorld.own_free`); the promise of a contract about a whole run (`Scope.run`) does not reach this reading (`GoogleSql.Core.RunWorld.reading_free`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
-  else writes a table between the nodes. **Materialized views** are a third way of execution and are refused by the reading
-  (kind `materialized view`).
+  else writes a table between the nodes.
+* **Materialized views.** One inside the closure stands in it twice (`GoogleSql.Core.Stage.cached`): as a table nobody reads, whose errors are
+  those of creating and refreshing it, and as a view, which gives a reader the rows of the query on the present tables. Proved: nothing is lost of the
+  first (`GoogleSql.Core.Stages.kept_never_fails`), and no materialized view is taken for a table or a logical view (`Translate.step_materialized`). Assumed,
+  not proved: that BigQuery answers a query on a materialized view with the rows of its query on the present base tables, wherever they come from (stored,
+  computed again, or merged), and that it rewrites a query over the base tables to use the view only where this changes nothing, whatever `max_staleness` says: that
+  option concerns only a query that names the view, so a reader that does not name it never gets older rows. This rests on the pages of the BigQuery
+  documentation on materialized views (introduction, create, use, manage; read 2026-12-25). Refused inside a closure is a view that may answer with
+  older rows, and, because stored and computed rows differ in the model: a column with an array or a FLOAT64 value, the clock, a function of which only facts are
+  known, an external call (`Translate.cachedFault?`). A target is read once after the run; what that takes for granted is an outside premise
+  (`Translate.targetPremise`), and where its declaration permits older rows the premise covers what the same pages permit: stored rows, or stored rows combined with later
+  changes, from contents that differ in age between base tables and between partitions, possibly without streamed rows. Such a target is accepted only
+  where every such answer is the result on some admissible input (`Translate.cachedFault?_stale`). That dbt's existing object was created from the
+  SQL of this artifact is an outside premise too (`Adapter.Dbt.keptPremise`): dbt does not notice an edited text. After a base table is replaced a
+  view over it cannot be read. The same pages say so for a table that is deleted and created again (the view must then be created again too); that
+  CREATE OR REPLACE TABLE counts as this, also for a base behind a logical view, and that neither a refresh, ALTER nor CREATE IF NOT EXISTS repairs the
+  view, was observed (finite, no proof), as was that TRUNCATE, INSERT and ADD COLUMN leave it readable. A view that dbt keeps
+  over a table a run replaces is therefore refused (`Adapter.Dbt.kept_over_replaced_unsupported`); Dataform sent CREATE OR REPLACE MATERIALIZED VIEW in every run observed, so a table that
+  an operation replaces has its views created again after it: an operation that writes a table a view of the closure reads is accepted only where the view waits for it (`Translate.writeFault?`). That dbt's
+  full refresh creates it again was read from its macros; that nothing else replaced a base table is an outside premise.
 * **Recursive queries** (WITH RECURSIVE with UNION ALL; `GoogleSql.Tree.Rounds.Ev`, `GoogleSql.Core.Rel.recur`). UNION DISTINCT, WITH
   DEPTH and a recursion inside a recursion are refused. The meaning rests on the documentation: an iteration reads the new rows of the one before it
   only, the recursion ends when an iteration gives no new row, and it fails after reaching 500 iterations. Whether the limit counts

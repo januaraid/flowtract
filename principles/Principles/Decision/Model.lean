@@ -34,6 +34,7 @@ inductive Question where
   | narrowsRange | hidesFault
   | sharedEnvironment | premiseGrounded | premiseWeakest | premiseWhereUsed | premiseShown
   | madeOutside | contractsStated | contractsReported | exemptsHard
+  | asksKnowable
   | widensTrust
   | changesRequirement | againstDecision | dropsForForm | neededChecked | mergesForProof
   | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed
@@ -50,7 +51,7 @@ namespace Question
 def all : List Question :=
   [losesGuarantee, overclaims, narrowsRange, hidesFault, sharedEnvironment, premiseGrounded,
    premiseWeakest, premiseWhereUsed, premiseShown, madeOutside, contractsStated, contractsReported,
-   exemptsHard, widensTrust, changesRequirement,
+   exemptsHard, asksKnowable, widensTrust, changesRequirement,
    againstDecision, dropsForForm, neededChecked, mergesForProof, removesFeature, effectChecked,
    userFlow, breaksCompat, versionRenewed, newPolicy, conflict, newPrinciple, approves,
    needsPermission, graveDanger, excluded, changesPublished, dropsCheck, roleCovered, keepsTest, trustsOwnLogic, addsMechanism,
@@ -63,7 +64,7 @@ def area : Question → Area
   | losesGuarantee => .guarantee
   | narrowsRange | hidesFault | sharedEnvironment | premiseGrounded | premiseWeakest
   | premiseWhereUsed | premiseShown | madeOutside | contractsStated | contractsReported
-  | exemptsHard => .premise
+  | exemptsHard | asksKnowable => .premise
   | widensTrust => .trust
   | changesRequirement | dropsForForm | neededChecked | mergesForProof => .requirement
   | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed => .users
@@ -95,6 +96,7 @@ def text : Question → String
   | contractsStated => "外部として扱うものに必要な契約（スキーマ、性質、現在の定義との一致など）を、すべて明示する"
   | contractsReported => "生成処理か外部の処理を検証していないことと、結果が依存する契約を、報告に示す"
   | exemptsHard => "本来検証対象である処理を、検証が困難であることを理由に、外部の入力か契約に変える"
+  | asksKnowable => "公式の仕様と検証対象の情報から決められることを、外部で確かめる前提にする（中身をまだ実装していないことは、理由にならない。公式の仕様どおりに動くと信頼することと、公式の仕様から分かる性質だけを使う保守的な意味論や契約で扱うことは、含まない）"
   | widensTrust => "証明せずに信頼する重要な部分が、増えるか広がる（次の 2 つは含まない: 既に信頼の対象としたサービスと仕様の範囲で、公式の仕様が述べる動作を、根拠を書き、仕様が許す結果をすべて含めてモデルに入れること。利用者が明示し、依存する結果に必ず報告する外部の契約の種類を、新しく扱えるようにすること。新しいサービスや仕様を信頼することと、製品が契約の成立を黙って、または自分で仮定することは、含む）"
   | changesRequirement => "いまある要件や条件の意味を変える（削除・弱体化を含む。承認を受けたかどうかによらない。要求と保証を保ったまま、作り方に合わせて文を述べ直すことは含まない）"
   | againstDecision => "オーナーのこれまでの決定と違うことをするか、その例外を作る"

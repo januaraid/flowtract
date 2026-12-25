@@ -1,8 +1,10 @@
-import Flowtract.Translate.Phases
+import Flowtract.Translate.StandIn
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.GoogleSql.Tree.PipelineSim
+import Flowtract.GoogleSql.Core.Exact
 import Flowtract.GoogleSql.Tree.Mentions
+import Flowtract.GoogleSql.Tree.Pruned
 
 /-!
 # Flowtract.Translate.Step — the operation `translate`, one step at a time
@@ -38,8 +40,11 @@ checks it.
    them (5: our own program wrote them); a type nested too deeply is 4; declarations must be well formed,
    every external input needs one and no node of the project may have one (3).
    A wildcard table that a table of the closure belongs to is 4 (`checkWildcards`).
-5. **The kinds of the nodes** (`checkKinds`): a logical view with an update or a column that is NOT NULL is 4. Other SQL beside the
+   A dbt seed is an external input; a declaration that contradicts the artifact is 3 (`checkSeeds`).
+5. **The kinds of the nodes** (`checkKinds`): a logical or materialized view with an update or a column that is NOT NULL is 4. Other SQL beside the
    query of a view is judged in step 7 (`viewStep`): it is 4 unless it changes neither rows nor columns.
+   A table that a program makes, without SQL, needs an external contract (`queryOf`): without one it is 4, and one that does not fit is 3.
+   With one, a query written from the contract and the declared dependencies takes the place of the missing SQL (`standIn`).
 6. **The tables each query mentions** (`roundA`): the declared dependencies and the tables the SQL mentions
    must agree (`Dependency.checkClosure`), otherwise 3. A dependency on a Dataform assertion orders the runs only
    and takes no part. A name of one part in the query of a node of several statements is a temporary table that an earlier
@@ -52,7 +57,8 @@ checks it.
    (`Tree.Stmt.conv`), so that a node that cannot be handled ends the run at once, with every reason found in it
    (`Tree.Stmt.reasons`); the message says that there can be more.
 8. **The whole pipeline** is converted once more, as one value, by `Tree.Pipeline.conv` (`finished`). The result
-   of the run is the result of this one function, which the theorems are about.
+   of the run is the result of this one function, which the theorems are about. A materialized view whose stored rows could differ
+   from its query is 4 (`cachedFault?`).
 
 ## A dependency that is no table
 
@@ -125,8 +131,6 @@ def contractsOf (sha : ByteArray → String) (i : StepInput) : M (List ContractD
       if sha ((contractsJson cs).render ++ "\n").toUTF8 ≠ digest then stopFailed "the contracts handed over do not have the digest stated for them"
       else .ok cs
 
-/-- 意味: 名前が、契約の相手の関数かモデルであること。 -/
-def isExternal (cs : List ContractDecl) (n : String) : Bool := cs.any fun c => c.callee.fn = n || c.callee.model = some n
 
 /-- 意味: 解析器の答えを見る前に決まること。`external` は、契約が名前を挙げる、表でない依存先（モデルとルーチン）。 -/
 structure Fixed where
@@ -151,7 +155,8 @@ def fixed (sha : ByteArray → String) (i : StepInput) : M Fixed := do
   checkWildcards sources tr.closure
   let nodes ← closureNodes content tr.closure
   checkKinds nodes
-  let sqls ← nodeSqls nodes
+  let sqls ← nodeSqls cs nodes
+  checkSeeds report.reading.fileTables sources
   pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
 
 /-- Step 6: round A, and the declared dependencies against the tables the SQL mentions. -/
@@ -201,18 +206,40 @@ structure Done where
 def Done.atReading (d : Done) : Done :=
   match d.source with
   | .single true s => { d with source := .single false s }
+  | .cached s => { d with source := .single false s }
   | _ => d
 
 /-- **A target that is a logical view over tables of the pipeline** is read after the tables were built. The model has it as a
 last table: the rows of the query of the view, evaluated once, at a time of its own, on the tables the run left. How a row is
 returned and how it is stored is the same (`Rel.answer`). That the external inputs the view reads itself are still those of the
-run is a premise (`viewReadingPremise`). A view over views stays a view.
+run is a premise (`viewReadingPremise`). A view over views stays a view. A target that is a materialized view is always read so.
 
-意味: 対象が、テーブルの上の論理ビューであるとき、その対象を、読んだ時点の結果を写し取ったテーブルとしたノードの並び。 -/
+意味: 対象が、テーブルの上の論理ビューか、マテリアライズドビューであるとき、その対象を、読んだ時点の結果を写し取ったテーブルとしたノードの並び。 -/
 def settled (target : String) (ds : List Done) : List Done :=
   if ds.any (!·.source.isView) then ds.map fun d => if d.raw.name = target then d.atReading else d else ds
 
-/-- 意味: 実行の途中の状態。`decls` は、次のノードの文から見える名前。`moved` は、実行の前の状態を持つノードの名前。後のノードは、
+/-- 意味: 読んだ時点の結果としてモデルに載せる対象のノード `n` について、外部で確認する前提の文。 -/
+def targetPremise (n : RawNode) : String :=
+  match n.kind with
+  | .materializedView => if n.serves = .current then materializedReadingPremise else staleReadingPremise
+  | _ => viewReadingPremise
+
+theorem targetPremise_mem (n : RawNode) : targetPremise n ∈ readingTexts := by
+  unfold targetPremise readingTexts
+  split
+  · split <;> simp
+  · simp
+
+/-- 意味: 種別 `k` のノードの、1 つの問い合わせ `s` からなる処理。テーブル、論理ビュー、マテリアライズドビューのどれか。 -/
+def queryStage (k : Dependency.NodeKind) (s : GoogleSql.Tree.Stmt) : GoogleSql.Tree.Stage :=
+  match k with
+  | .view => .single true s
+  | .materializedView => .cached s
+  | _ => .single false s
+
+/-- 意味: 実行の途中の状態。`decls` は、次のノードの文から見える名前。`tables` は、宣言されたソースと、読み終えたノードが残すテーブル。
+操作が書いたテーブルは、同じ名前のソースの宣言より前にある。テーブルを残さない操作は、列の無いテーブルとして載り、終わったことだけを示す。
+`moved` は、実行の前の状態を持つノードの名前と、操作が自分の名前のほかに書いたテーブルの名前。後のノードは、
 その後の内容（`after`）を読む。 -/
 structure Progress where
   decls : GoogleSql.Tree.Decls
@@ -256,10 +283,31 @@ inductive Looked where
   | wait (requests : List Request)
   | done (d : Done) (cols : List (String × SqlType)) (exchanges : List Exchange)
 
-/-- 意味: 読み終えたノードの後の文から見える宣言。更新するノードには、その後の内容の名前も加わる。 -/
+/-- 意味: 操作が書いたテーブル `o` を加えた宣言。`o` は、テーブルと、その最後の版の名前の組で、どちらの名前も加わる。 -/
+def wrote (s : GoogleSql.Tree.Stage) (D : GoogleSql.Tree.Decls) (o : String × String) : GoogleSql.Tree.Decls :=
+  let cols := s.columnsOf o.2
+  (D.add o.1 (cols.map (·.1)) (cols.map (·.2))).add o.2 (cols.map (·.1)) (cols.map (·.2))
+
+/-- 意味: 読み終えたノードの後の文から見える宣言。更新するノードには、その後の内容の名前も加わる。操作が書いたほかのテーブルも加わる。 -/
 def seen (D : GoogleSql.Tree.Decls) (d : Done) (cols : List (String × SqlType)) : GoogleSql.Tree.Decls :=
+  let D := (d.source.others d.raw.name).foldl (wrote d.source) D
   let D := D.add d.raw.name (cols.map (·.1)) (cols.map (·.2))
   if d.source.isUpdate then D.add (GoogleSql.Core.after d.raw.name) (cols.map (·.1)) (cols.map (·.2)) else D
+
+/-- 意味: 読み終えたノードの後の、後のノードの文を解析するときに宣言するテーブル。操作が書いたほかのテーブルは、同じ名前のソースの宣言の代わりに
+なるように、前に置く。 -/
+def tablesAfter (ts : List Schema.Table) (d : Done) (cols : List (String × SqlType)) : List Schema.Table :=
+  ((d.source.others d.raw.name).map fun o => outputTable o.1 (d.source.columnsOf o.2)) ++ ts ++ [outputTable d.raw.name cols]
+
+/-- 意味: 読み終えたノードの後の、`Progress.moved`。 -/
+def movedAfter (moved : List String) (d : Done) : List String :=
+  if d.source.isUpdate then moved ++ [d.raw.name] else moved ++ (d.source.others d.raw.name).map (·.1)
+
+/-- 意味: 名前 `d` のテーブルの宣言。無いときと、列が無いとき（テーブルを残さない操作）は「なし」。 -/
+def foundTable (ts : List Schema.Table) (d : String) : Option Schema.Table :=
+  match ts.find? (·.table = d) with
+  | some t => if t.columns.isEmpty then none else some t
+  | none => none
 
 /-- 意味: 1 つのノードを見た後の状態。 -/
 def Progress.next (p : Progress) : Looked → Progress
@@ -267,8 +315,8 @@ def Progress.next (p : Progress) : Looked → Progress
   | .done d cols ex =>
     { p with
       decls := seen p.decls d cols
-      tables := p.tables ++ [outputTable d.raw.name cols]
-      moved := if d.source.isUpdate then p.moved ++ [d.raw.name] else p.moved
+      tables := tablesAfter p.tables d cols
+      moved := movedAfter p.moved d
       done := p.done ++ [d]
       exchanges := p.exchanges ++ ex }
 
@@ -291,7 +339,8 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
         let reads := (q.tables ++ s.scan.mentions).eraseDups
         if !reads.all ((tables.map (·.table)).contains ·) then
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-        else .ok (.done ⟨x.node, x.sql, tables, .single (x.node.kind == .view) (reading moved q s), q.callees.eraseDups, reads, GoogleSql.Tree.environmentNotes x.sql m⟩ cols
+        else .ok (.done ⟨x.node, x.sql, tables, queryStage x.node.kind (reading moved q s), q.callees.eraseDups, reads,
+            GoogleSql.Tree.environmentNotes x.sql m ++ externalNotes x.node⟩ cols
           [exchange sha x.request x.payload, exchange sha r payload])
 
 /-! ## A node of several statements -/
@@ -560,12 +609,179 @@ theorem namesFree_ok {names columns : List String} {n : RawNode} (h : namesFree 
           exact this s hs
         · exact List.find?_eq_none.1 hv c hc (List.any_eq_true.2 ⟨_, hm, beq_self_eq_true _⟩)
 
-/-- 意味: プロジェクトのテーブルの名前。 -/
-def Fixed.tableNames (f : Fixed) : List String := f.static.content.nodes.map (·.name) ++ f.static.content.sources
+/-- 意味: スクリプトが書くテーブルを確かめるときに見る、ノードのまわりのもの。
 
-/-- **A logical view with other SQL beside its query.** Its jobs are read as those of a table, that is, as if the query were stored under the
+* `nodes` — プロジェクトのノードの名前
+* `helpers` — ツールが使う、途中のテーブルの名前
+* `sources` — 宣言されたソースの名前
+* `closure` — 依存閉包のノードの名前と、宣言された依存先。依存の順
+* `operations` — 依存閉包のノードのうち、操作の名前
+* `target` — 検証の対象の名前 -/
+structure Around where
+  nodes : List String
+  helpers : List String
+  sources : List String
+  closure : List (String × List String) := []
+  operations : List String := []
+  target : Option String := none
+
+/-- 意味: プロジェクトのテーブルの名前。 -/
+def Around.names (a : Around) : List String := a.nodes ++ a.sources
+
+/-- 意味: 検証の対象 1 つを変換するときの、ノードのまわりのもの。 -/
+def Fixed.around (f : Fixed) : Around where
+  nodes := f.static.content.nodes.map (·.name)
+  helpers := f.static.content.nodes.flatMap (·.helpers)
+  sources := f.static.content.sources
+  closure := f.static.sqls.map fun x => (x.1.name, x.1.declaredDeps)
+  operations := (f.static.sqls.filter fun x => x.1.kind == .operation).map (·.1.name)
+  target := some f.static.tr.name
+
+/-! ## An operation -/
+
+/-- 意味: 操作が作ると宣言しているテーブルの名前。宣言（`hasOutput`）が無ければ「なし」。 -/
+def ownName? (n : RawNode) : Option String := if n.relation = "" then none else some n.name
+
+/-- 意味: 操作の後に残りうるテーブルと、その最後の版の名前。`ws` は、自分の名前のほかに書くテーブル。その最後の版には、更新するテーブルの更新後と
+同じ形の名前（`after`）を付ける。もとの名前は、宣言されたソースの内容を指す名前でありうるからである。 -/
+def operationOuts (n : RawNode) (ws : List String) : List (String × String) :=
+  ((ownName? n).toList.map fun o => (o, o)) ++ ws.map fun w => (w, GoogleSql.Core.after w)
+
+/-- 意味: 操作 `n` が、自分の名前のほかにテーブル `w` を書くことを断る理由。`ws` は、書くテーブルのすべて、`moved` は、それまでのノードが
+書いたテーブルを含む名前の一覧。テーブルの名前の大文字と小文字は、データセットの設定によって区別されないことがあるので、それだけが違う名前は同じものかも
+しれないとする。 -/
+def writeFault? (a : Around) (moved : List String) (n : RawNode) (ws : List String) (w : String) : Option String :=
+  let like (x : String) : Bool := fold x == fold w
+  if w = n.name then
+    some ("it writes the table " ++ w ++ " of its own name and does not declare it; set hasOutput: true, so that the nodes that depend on it can read this table")
+  else if (w.splitOn ".").length ≠ 3 then
+    some ("it writes " ++ w ++ ", which is not written as project.dataset.table; which table this is depends on settings the artifact does not have")
+  else if (a.nodes ++ a.helpers).any like || like n.name then
+    some ("it writes " ++ w ++ ", the table of another node of the project, or one whose name differs in letter case only; the model has one writer for every table")
+  else if ws.any fun x => x != w && like x then
+    some ("it writes " ++ w ++ " and another table whose name differs in letter case only")
+  else if a.sources.any fun x => x != w && like x then
+    some ("it writes " ++ w ++ ", and a declaration has a name that differs in letter case only")
+  else if moved.any like then
+    some ("it writes " ++ w ++ ", which another operation of the closure writes too; the model has one writer for every table")
+  else match a.closure.find? fun x => x.2.any fun d => d != w && Schema.Table.covers ⟨d, []⟩ w with
+    | some x => some ("it writes " ++ w ++ ", whose name matches a wildcard table that " ++ x.1 ++ " depends on")
+    | none =>
+      match a.closure.find? fun x => x.2.contains w && !(waiters n.name a.closure).contains x.1 with
+      | some x => some ("it writes " ++ w ++ ", which " ++ x.1 ++ " depends on without waiting for the operation; declare the operation as a dependency of " ++ x.1)
+      | none => none
+
+/-- 意味: 操作の後に残るテーブル `outs` が、宣言と合わないことの理由。`ws` は、自分の名前のほかに書くテーブル。
+
+文の終わりに残らないテーブル（作業用に作って消すもの、消すだけのもの）は、`outs` にも、後のノードが見る一覧（`Progress.moved`）にも入らない。どちらが先に
+終わるか決まっていない別の操作が同じ名前を使うと、片方がもう片方の行を読みうるが、モデルにその実行は無い。ここでは、別の操作が何を書くかはまだ
+分からないので、そのような操作が閉包にあれば、名前によらず断る。 -/
+def leftFault? (a : Around) (n : RawNode) (ws : List String) (outs : List (String × String)) : Option String :=
+  if outs.lookup n.name ≠ ownName? n then
+    some ("it declares its output " ++ n.name ++ " (hasOutput: true), and its statements do not leave this table; write CREATE OR REPLACE TABLE of this name, or remove hasOutput")
+  else match a.closure.find? fun x => x.2.any fun d => ws.contains d && !outs.any (·.1 == d) with
+    | some x => some ("after its statements a table that " ++ x.1 ++ " depends on is not there, or it is not known what it holds")
+    | none =>
+      match ws.find? fun w => !outs.any (·.1 == w) with
+      | none => none
+      | some w =>
+        match a.operations.find? fun m => m != n.name && !(waiters n.name a.closure).contains m && !(waiters m a.closure).contains n.name with
+        | some m => some ("the table " ++ w ++ ", which it creates or drops, is not there after its statements, and the operation " ++ m ++
+            " may run at the same time: whether both use this table is not known here; create it with CREATE TEMP TABLE, or declare one of the two operations as a dependency of the other")
+        | none => none
+
+theorem leftFault_none {a : Around} {n : RawNode} {ws : List String} {outs : List (String × String)} (h : leftFault? a n ws outs = none) :
+    outs.lookup n.name = ownName? n := by
+  unfold leftFault? at h
+  split at h
+  · cases h
+  · rename_i h1
+    exact Classical.not_not.1 h1
+
+/-- 意味: 読み終えた操作。`ns` は、文の並びを直したもの、`outs` は、後に残るテーブルと、その最後の版の名前。読む依存先のうちに、
+操作が書くテーブルがあれば断る。その行は、操作の前の内容で、モデルが知らないからである。 -/
+def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned)
+    (ns : List GoogleSql.Tree.Node) (outs : List (String × String)) (notes : List String) (ex : List Exchange) : M Looked := do
+  let conv ← convertedAll x.node.name D ns
+  let read := conv.flatMap (·.2.tables) ++ ns.flatMap (·.stmt.scan.mentions)
+  let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d)
+  match outs.findSome? fun o => (columnFault? ((GoogleSql.Tree.Stage.script ns outs).columnsOf o.2)).map (o.1 ++ ": " ++ ·) with
+  | some t => stopUnsupported x.node.name "SQL" t
+  | none =>
+    match deps.find? fun d => outs.any (·.1 == d) with
+    | some d =>
+      stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
+    | none =>
+      .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, (operationPremise :: notes).eraseDups⟩
+        ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
+
+/-- 意味: 操作 `n` の文の並び `cs` が、自分のテーブルの前の内容を持ち越すこと。出力を宣言していて、`cs` のうちそのテーブルを作るか、変えるか、消す
+最初の文が、`CREATE TABLE IF NOT EXISTS` であることによる。 -/
+def keepsOwn (n : RawNode) (cs : List GoogleSql.Tree.Command) : Bool :=
+  (ownName? n).isSome && ((cs.find? fun c => (GoogleSql.Tree.Script.outside [] [c]).contains n.name).bind (·.creates)).any (·.2.1 == .keep)
+
+/-- **An operation that keeps the content of its own table**: `CREATE TABLE IF NOT EXISTS`, then statements that change the table. A run that finds no
+table makes it, a later run finds what the last one left. So the node is one that updates its table: the same statements are read once as if the table were
+not there, and once with the table there that this creation leaves. There is no full refresh: the framework sends an operation the same SQL in every run.
+
+意味: 自分のテーブルの前の内容を持ち越す操作を、読み終えるか、要求を出す。同じ文の並び `texts` を、テーブルが無いときと、作成が残すテーブルが在るときの
+それぞれについて読む。 -/
+def keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned)
+    (start : GoogleSql.Tree.Names) (texts : List String) : M Looked := do
+  let n := x.node
+  match ← (createScript n start texts).read desk sha with
+  | .inl rs => .ok (.wait rs)
+  | .inr (c, s, ex) =>
+    match s.table? n.name with
+    | none => stopFailed ("node " ++ n.name ++ ": its creation leaves no table")
+    | some own =>
+      if madeAs n.name own c then
+        match ← (updateScript n start own texts).read desk sha with
+        | .inl rs => .ok (.wait rs)
+        | .inr (u, s1, ex1) =>
+          checkScopes n tables (some own) [s, s1]
+          scripted sha moved tables x (.update c u none) [(D, c), (D.add n.name (own.cols.map (·.1)) (own.cols.filterMap (·.2.sql?)), u)]
+            (operationPremise :: own.limitNotes ++ s.notes ++ s1.notes) (ex ++ ex1)
+      else stopFailed ("node " ++ n.name ++ ": its creation does not make the columns that are known of it")
+
+/-- **An operation**: SQL the author wrote, sent as one job. Every table it creates that is no temporary one is looked at, whether it is declared
+or not (`GoogleSql.Tree.Script.outside`): a table of another node, a table that a node of the closure reads without waiting, and a name that cannot be told are
+refused. Later nodes read its own table under its name and the other ones under the names that a declaration of the project has for them. An operation that keeps
+the content of its own table is read by `keptStep`; it may write no other table. -/
+def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (a : Around)
+    (tables : List Schema.Table) (x : Mentioned) (start : GoogleSql.Tree.Names) (texts : List String) : M Looked :=
+  let n := x.node
+  if a.target = some n.name ∧ ownName? n = none then
+    stopUnsupported n.name "operation" "it declares no output (hasOutput), so that there is no table to verify"
+  else do
+  match ← (desk "create").jobs 0 (.start n.name none) texts with
+  | .wait rs => .ok (.wait rs)
+  | .read cs s ex =>
+    let ws := (GoogleSql.Tree.Script.outside [] cs).filter fun w => some w != ownName? n
+    match ws.findSome? (writeFault? a moved n ws) with
+    | some t => stopUnsupported n.name "operation" t
+    | none =>
+      if keepsOwn n cs then
+        match ws with
+        | [] =>
+          if cs.all fun c => (!c.writes.contains n.name || c.creates.any (·.2.1 == .keep)) && !c.dropped.contains n.name then
+            stopUnsupported n.name "operation" ("it creates its table " ++ n.name ++ " with CREATE TABLE IF NOT EXISTS and has no statement that writes it afterwards, so that a run that finds the table " ++
+              "leaves it as it is, whatever is in it; add the statements that write its rows, or write CREATE OR REPLACE TABLE")
+          else keptStep sha desk D moved tables x start texts
+        | w :: _ => stopUnsupported n.name "operation" ("it keeps the content of its table " ++ n.name ++ " between the runs (CREATE TABLE IF NOT EXISTS) and writes " ++ w ++
+            " too; write this table in an operation of its own, or create it with CREATE TEMP TABLE")
+      else match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start n.name cs with
+      | .error r => stopReasons n.name r
+      | .ok (ns, _, t) =>
+        match leftFault? a n ws (t.kept (operationOuts n ws)) with
+        | some t => stopUnsupported n.name "operation" t
+        | none => do
+          checkScopes n tables none [s]
+          operated sha D moved tables x ns (t.kept (operationOuts n ws)) s.notes (ex.map fun x => exchange sha x.1 x.2)
+
+/-- **A logical or materialized view with other SQL beside its query.** Its jobs are read as those of a table, that is, as if the query were stored under the
 name of the view. They are accepted if nothing but the query is left of them: a statement that writes a table, queries, sets a variable or checks something
-gives a node of its own (`GoogleSql.Tree.Command.nodes`); GRANT, REVOKE and an ALTER of descriptions (`Scope.passOver`) and DROP … IF EXISTS of the view before it is
+gives a node of its own (`GoogleSql.Tree.Command.nodes`); GRANT and an ALTER of descriptions (`Scope.passOver`) and DROP … IF EXISTS of the view before it is
 made give none. CREATE TEMP FUNCTION gives none either and is refused here, because BigQuery lets no view use a temporary function. The query is then the
 definition of the view, which is computed when the view is read. The columns of a contract are written for a table only. -/
 def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned)
@@ -578,23 +794,24 @@ def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
       stopUnsupported x.node.name "statements around a view"
         ("the statements of the view create the temporary function " ++ ", ".intercalate s.functions ++ "; BigQuery does not let a view use a temporary function")
     else match ns with
-    | [c] => scripted sha moved tables x (.single true c.stmt) [(D, [c])] s.notes ex
+    | [c] => scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] s.notes ex
     | _ =>
       stopUnsupported x.node.name "statements around a view"
-        "what a view shows is computed when it is read, and the SQL sent before and after its query is run when it is created; beside the query of a view only statements that change neither rows nor columns are supported (GRANT, REVOKE, ALTER … SET OPTIONS of descriptions and labels)"
+        "what a view shows is computed when it is read, and the SQL sent before and after its query is run when it is created; beside the query of a view only statements that change neither rows nor columns are supported (GRANT, ALTER … SET OPTIONS of descriptions and labels)"
 
 /-- A node that sends more than one query, or that updates its table. The analyzer is given all its declared dependencies. -/
-def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (names : List String) (D : GoogleSql.Tree.Decls)
+def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
   let n := x.node
   let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path⟩
-  namesFree names (tables.flatMap fun t => t.columns.map (·.name)) n
+  namesFree a.names (tables.flatMap fun t => t.columns.map (·.name)) n
   let start := startNames moved (tables.map (·.table))
   let creation ← jobsOf n [] .create
   match n.incremental with
   | some inc => updateStep sha desk D moved x start creation inc
   | none =>
-    if n.kind == .view then viewStep sha desk D moved tables x start
+    if n.kind == .operation then operationStep sha desk D moved a tables x start creation
+    else if n.kind.computed then viewStep sha desk D moved tables x start
     else
       match ← (tableScript n start creation).read desk sha with
       | .inl rs => .ok (.wait rs)
@@ -602,27 +819,60 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
         checkScopes n tables none [s]
         scripted sha moved tables x (.script ns [(n.name, n.name)]) [(D, ns)] s.notes ex
 
-/-- Steps 7 and 8 for one node: skipped while a node it reads is not done; asked for when an answer is missing; otherwise read. -/
+/-- Steps 7 and 8 for one node: skipped while a node it depends on is not done, whether the SQL mentions it or not, because an operation may write what the
+node reads under another name; asked for when an answer is missing; otherwise read. -/
 def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (g : Dependency.Graph)
     (p : Progress) (x : Mentioned) : M Progress :=
   let declared := x.node.declaredDeps.filter (¬ f.external.contains ·)
   let deps := if queryOnly x.node then declared.filter (x.names.filterMap g.resolve).contains else declared
-  if !deps.all fun d => p.tables.any (·.table = d) then .ok p
+  if !declared.all fun d => p.tables.any (·.table = d) then .ok p
   else
-    let tables := deps.filterMap fun d => p.tables.find? (·.table = d)
+    let tables := deps.filterMap (foundTable p.tables)
     (if queryOnly x.node then queryStep sha ds responses f p.decls p.moved tables x
-      else scriptStep sha ds responses f.contracts f.tableNames p.decls p.moved tables x).map p.next
+      else scriptStep sha ds responses f.contracts f.around p.decls p.moved tables x).map p.next
 
 /-! ## The result -/
 
 /-- 意味: 閉包が呼ぶ契約。 -/
 def usedContracts (cs : List ContractDecl) (done : List Done) : List ContractDecl := cs.filter fun c => done.any (·.calls.contains c.callee)
 
-/-- **The external input tables a premise is stated about.** A dependency may be declared only to order the execution; the pipeline then says
-nothing about its table, and a premise about it would be one about a table no SQL reads.
+/-- 意味: 終わったノードの、名前と処理の並び。 -/
+def treesOf (done : List Done) : GoogleSql.Tree.Stages := done.map fun d => (d.raw.name, d.source)
 
-意味: 閉包の文が名前で挙げる、外部の入力テーブル。実行の順序のためだけに宣言されたものは入らない。 -/
-def usedInputs (f : Fixed) (done : List Done) : List Schema.Table := f.static.sources.filter fun t => done.any (·.reads.contains t.table)
+/-- **The external input tables a premise is stated about.** A dependency may be declared only to order the execution; the pipeline then says
+nothing about its table, and a premise about it would be one about a table no SQL reads. A declared table that an operation of the closure leaves is none
+either: the nodes after the operation read what it leaves (`GoogleSql.Core.after`), and the operation itself does not read what was there before (`operated`),
+so that nothing of the model depends on the rows before the run. An operation that keeps such rows (CREATE TABLE IF NOT EXISTS, DML on a table it did not
+make) is refused where the table is not its own.
+
+意味: 閉包の文が名前で挙げる、外部の入力テーブル。実行の順序のためだけに宣言されたものと、閉包の操作が残すものは入らない。 -/
+def usedInputs (f : Fixed) (done : List Done) : List Schema.Table :=
+  f.static.sources.filter fun t => done.any (·.reads.contains t.table) && !(treesOf done).leaves.contains t.table
+
+/-- 意味: 宣言されたテーブル `t` の列が、文の作る列 `cols` と、名前・型・順序のとおりに同じこと。BigQuery と同じく、列の名前の大文字と小文字は区別しない。
+値の意味を持たない型の列と、照合順序のある列は、どの列とも同じでない。REQUIRED、長さ、桁は比べない。宣言のそれらは、文が作るテーブルについては、前提に
+使わない。 -/
+def declaredAs (t : Schema.Table) (cols : List (String × SqlType)) : Bool :=
+  t.columns.map (fun c => (fold c.name, columnType? c)) == cols.map fun c => (fold c.1, some c.2)
+
+example : declaredAs ⟨"p.d.t", [{ name := "Id", type := .int64 }]⟩ [("id", .int64)] = true ∧
+    declaredAs ⟨"p.d.t", [{ name := "id", type := .int64 }]⟩ [("id", .string)] = false ∧
+    declaredAs ⟨"p.d.t", [{ name := "id", type := .int64 }, { name := "g", type := .geography }]⟩ [("id", .int64)] = false := by decide +kernel
+
+/-- 意味: 宣言されたテーブルを操作が作るとき、宣言した列が、操作の作る列と違うことの理由。 -/
+def declaredFault? (f : Fixed) (done : List Done) : Option String :=
+  (treesOf done).findSome? fun x => (x.2.others x.1).findSome? fun o =>
+    (f.static.sources.find? fun t => t.table == o.1 && !declaredAs t (x.2.columnsOf o.2)).map fun t =>
+      "the operation " ++ x.1 ++ " makes the table " ++ o.1 ++ " with other columns than are declared for it. Made: " ++
+        ", ".intercalate ((outputTable o.1 (x.2.columnsOf o.2)).columns.map (·.text)) ++ ". Declared: " ++ ", ".intercalate (t.columns.map (·.text)) ++
+        ". Names, types and order have to agree; correct the declaration in the Lean project, or the SQL"
+
+theorem declaredFault_none {f : Fixed} {done : List Done} (h : declaredFault? f done = none) : ∀ x ∈ treesOf done, ∀ o ∈ x.2.others x.1,
+    ∀ t ∈ f.static.sources, t.table = o.1 → declaredAs t (x.2.columnsOf o.2) = true := by
+  intro x hx o ho t ht he
+  have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h x hx) o ho
+  have h2 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) t ht
+  simpa [he] using h2
 
 /-- 意味: 閉包の全体の変換が使う宣言。入力テーブルは、文が名前で挙げるものだけ、契約は、閉包が呼ぶものだけ。 -/
 def finalDecls (f : Fixed) (done : List Done) : GoogleSql.Tree.Decls :=
@@ -644,6 +894,84 @@ def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Convert
 def artifactsOf (r : Adapter.ReadInput) : List (String × String × String) :=
   r.artifacts.flatMap fun a => a.files.map (fun x => (a.option, x.name, x.sha256)) ++ a.texts.map (fun t => (a.option, t.path, t.sha256))
 
+/-- 意味: `d` のテーブルが要求する絞り込みをしていないノードの一覧 `out` に、次のノード `x` を加えたもの。`x` が、`d` のテーブルを分割の列で絞ってだけ読み、
+`out` のノードを読まなければ、変えない。 -/
+def addUnfiltered (d : Done) (out : List String) (x : Done) : List String :=
+  if x.raw.name = d.raw.name ∨
+      ([d.raw.name, GoogleSql.Core.after d.raw.name, GoogleSql.Core.refreshOf d.raw.name].all (x.source.pruned · d.raw.filterOn) ∧
+        out.all (x.source.pruned · none)) then out
+  else out ++ [x.raw.name]
+
+/-- 意味: ノード `d` のテーブルが要求する絞り込みを、していると分からないノードの名前。`ds` は、依存先が先に並ぶ、変換したすべてのノード。
+絞らずに読むビューがあれば、そのビューを読むノードも、ここに入る。ビューの外側の条件は、見ない。 -/
+def unfiltered (d : Done) (ds : List Done) : List String := ds.foldl (addUnfiltered d) []
+
+/-- **A demanded partition filter is a premise only where the statements do not show it.**
+
+意味: 読み取りの警告 `w` を、文から分かることに合わせたもの。検証するノードが、要求された絞り込みをしていると分かれば、そのノードについての
+警告は無くなり、要求するテーブルについての警告は、検証しない問い合わせについてだけのものになる。 -/
+def filterSettled (ds : List Done) (w : Adapter.Warning) : Option Adapter.Warning :=
+  match ds.find? fun d => d.raw.filterOn.isSome && (w == Adapter.filterReader w.node d.raw.name || w.node == d.raw.name && w.confirm == Adapter.filterPremise) with
+  | none => some w
+  | some d =>
+    if w.confirm = Adapter.filterPremise then
+      some (match d.source with
+        | .single .. => if unfiltered d ds = [] then { w with confirm := Adapter.filterOutside } else w
+        | _ => w)
+    else if (ds.map (·.raw.name)).contains w.node && !(unfiltered d ds).contains w.node then none else some w
+
+/-- 題名: 絞り込みについての警告が無くなるのは、そのノードの文が、分割の列で絞っているときだけである
+
+変数:
+* `ds` — 変換したすべてのノード
+* `w` — 読み取りの警告。例: 対象が `p.mart.daily: reads p.mart.events` の警告
+* `d` — 絞り込みを要求するテーブルのノード。例: `p.mart.events` -/
+theorem filterSettled_none {ds : List Done} {w : Adapter.Warning} (h : filterSettled ds w = none) :
+    ∃ d ∈ ds, d.raw.filterOn.isSome = true ∧ w = Adapter.filterReader w.node d.raw.name ∧ ∃ x ∈ ds, x.raw.name = w.node ∧ w.node ∉ unfiltered d ds := by
+  unfold filterSettled at h
+  split at h
+  · cases h
+  · rename_i d hd
+    have hp := List.find?_some hd
+    split at h
+    · cases h
+    · rename_i hw
+      split at h
+      · rename_i hx
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hp
+        simp only [Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not, List.mem_map] at hx
+        obtain ⟨⟨x, hm, e⟩, hn⟩ := hx
+        exact ⟨d, List.mem_of_find?_eq_some hd, hp.1, hp.2.resolve_right fun q => hw q.2, x, hm, e, hn⟩
+      · cases h
+
+/-- 題名: 絞っていないと挙がらないノードは、絞り込みを要求するテーブルを、分割の列で絞ってだけ読む
+
+変数:
+* `d` — 絞り込みを要求するテーブルのノード。例: `p.mart.events`
+* `ds` — 変換したすべてのノード
+* `x` — その 1 つ。例: `p.mart.daily` -/
+theorem pruned_of_filtered {d : Done} {ds : List Done} {x : Done} (hx : x ∈ ds) (hn : x.raw.name ≠ d.raw.name) (h : x.raw.name ∉ unfiltered d ds) :
+    x.source.pruned d.raw.name d.raw.filterOn = true := by
+  have mono : ∀ (l : List Done) (out : List String), x.raw.name ∈ out → x.raw.name ∈ l.foldl (addUnfiltered d) out := by
+    intro l
+    induction l with
+    | nil => exact fun _ h => h
+    | cons y l ih => exact fun out h => ih _ (by unfold addUnfiltered; split; exact h; exact List.mem_append_left _ h)
+  have key : ∀ (l : List Done) (out : List String), x ∈ l → x.raw.name ∉ l.foldl (addUnfiltered d) out →
+      x.source.pruned d.raw.name d.raw.filterOn = true := by
+    intro l
+    induction l with
+    | nil => intro _ h; cases h
+    | cons y l ih =>
+      intro out hm ho
+      rcases List.mem_cons.1 hm with rfl | hm
+      · rw [List.foldl_cons, addUnfiltered] at ho
+        split at ho
+        · rename_i c; exact List.all_eq_true.1 (c.resolve_left hn).1 _ List.mem_cons_self
+        · exact absurd (mono l _ (List.mem_append_right _ List.mem_cons_self)) ho
+      · exact ih _ hm ho
+  exact key ds [] hx h
+
 /-- The translation of a finished run, from the converted nodes `cs`. -/
 def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (cs : List GoogleSql.Tree.Converted) : Delivered :=
   { framework := i.framework
@@ -659,14 +987,21 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     artifacts := artifactsOf i.read
     exchanges := p.exchanges
     warnings := (f.static.report.reading.warnings.filter fun w =>
-        w.node.isEmpty || f.static.tr.closure.contains w.node || f.static.tr.sources.contains w.node) ++
+        (w.node.isEmpty || f.static.tr.closure.contains w.node || f.static.tr.sources.contains w.node) &&
+          -- A disabled table that an operation of the closure writes is no input: what is said of the rows before the run does not apply.
+          !(w.code == "disabled_table_is_input" && (treesOf p.done).leaves.contains w.node)).filterMap (fun w =>
+          if (usedInputs f p.done).any (·.table == w.node) then some w else filterSettled p.done w) ++
+      (f.static.report.reading.projectInputs.filter fun t =>
+        !(usedInputs f p.done).any (·.table == t) && (usedInputs f p.done).any (·.covers t)).map (fun t =>
+        ({ code := "wildcard_covers_input", subject := t, node := t
+           confirm := "the name of this table of the project (a dbt seed, or a disabled Dataform table), which the closure does not read by its name, matches a wildcard table the closure reads: confirm that nothing loads or writes it while the closure runs, that no expiration, hook or other setting of it changes its rows meanwhile, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)) ++
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)
     statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t).map (d.raw.name, ·)
     readingPremises := (Adapter.outsidePremises f.static.report.reading ++
         GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
-      (if p.done.any (fun d => d.raw.kind == .view && !d.source.isView) then [viewReadingPremise] else []) ++
+      ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
       if (p.done.zip cs).any (fun x => x.1.raw.kind != .view && x.2.cols.any (·.2.hasText)) then [defaultCollationPremise] else []
     notAnalysed := f.static.tr.outside }
 
@@ -706,18 +1041,194 @@ theorem outputFault_layout {f : Fixed} {x : GoogleSql.Tree.Converted} (h : outpu
       exact ⟨d, hd, he⟩
     | false => exact (h1 (by simp only [hq, Bool.not_false])).elim
 
+/-! ### Materialized views inside the closure
+
+A reader may get rows that BigQuery stored, rows it computes again, or both. The model has the computed ones. The two are the same only where
+storing changes nothing and computing twice gives the same. -/
+
+/-- 意味: 依存閉包の中のマテリアライズドビューを断る理由。`q` は、論理ビューを開いた後の問い合わせの計画、`cols` は、その列の型。 -/
+def cachedReason? (d : Done) (q : Rel) (cols : List SqlType) : Option (String × String) :=
+  if !cols.all (·.storedAsIs) then
+    some ("materialized view", "a materialized view with a column that holds an array or a FLOAT64 value: a stored NULL array is read as an empty one and a stored -0.0 as 0.0, computed ones are not. Make the node a logical view or a table, leave the column out, or convert a FLOAT64 value, for example to NUMERIC")
+  else if !q.callees.isEmpty then
+    some ("materialized view", "a materialized view that calls an external function: whether a reader gets the stored answer or a new one is not known. Make the node a table")
+  else if q.uses fun f => f.readsClock || f.isOpen then
+    some ("materialized view", "a materialized view that uses the current time, or a function of which only facts are known: stored and computed rows can differ. Make the node a logical view or a table, or compute the value in the node that reads it")
+  else if d.raw.serves != Adapter.Freshness.current then
+    some ("materialized view", "a materialized view inside the closure that may answer with older rows (max_staleness, allow_non_incremental_definition): a node that reads it can combine them with present rows, also where every run creates the view again. Drop the option, or make the node a table or a logical view")
+  else none
+
+/-- 意味: 後のノードが問い合わせの代わりに読む計画の並び `vs` に、変換したノード `x` を加えたもの。テーブルなら、変わらない。 -/
+def shown (vs : GoogleSql.Core.Views) (x : GoogleSql.Tree.Converted) : GoogleSql.Core.Views :=
+  match x.stage with
+  | .view q _ | .cached q _ => (x.name, vs.plan q) :: vs
+  | _ => vs
+
+/-- 意味: ノードを順にたどり、最初に断られるマテリアライズドビューの、名前と理由。 -/
+def cachedFaults : GoogleSql.Core.Views → List Done → List GoogleSql.Tree.Converted → Option (String × String × String)
+  | vs, d :: ds, x :: xs =>
+    match (match x.stage with | .cached q cols => cachedReason? d (vs.plan q) cols | _ => none) with
+    | some t => some (x.name, t)
+    | none => cachedFaults (shown vs x) ds xs
+  | _, _, _ => none
+
+/-! ### A target that may answer with older rows
+
+A goal speaks of one content of every table. An answer that mixes contents of different moments is covered only if some admissible input yields
+it: always, if the view rests on external inputs alone (whatever they contributed is an input), and if it rests on one table of the pipeline whose every
+content was left by a complete run. -/
+
+/-- 意味: 名前 `reads` のうちのビューを、それが読むものに開いた、もとのテーブルの名前。`m` は、前のノードのビューについて求めたもの。 -/
+def opened (m : List (String × List String)) (reads : List String) : List String := (reads.flatMap fun n => (m.lookup n).getD [n]).eraseDups
+
+/-- 意味: ノードの並びのビューごとの、もとのテーブルの名前。 -/
+def viewBases (done : List Done) : List (String × List String) :=
+  done.foldl (fun m d => if d.source.isView || d.source.isCached then (d.raw.name, opened m d.reads) :: m else m) []
+
+/-- Batches of a `microbatch` model are written one after another, and SQL beside the query writes more than once. How a program or an operation
+writes its table is not known here.
+
+意味: ノードのテーブルを、1 回の実行が 1 つの文で書くこと。そのとき、どの時点の内容も、最後まで終わった 1 回の実行が残したものである。 -/
+def writtenOnce (n : RawNode) : Bool :=
+  n.runs.onlyMain && match n.incremental with
+    | none => n.kind == .table && n.external.isNone
+    | some inc => match inc.statement with
+      | .dbt u => u.declarations.isEmpty
+      | .unknown _ => false
+      | _ => true
+
+/-- 意味: 古い行を返してよいと宣言された対象のマテリアライズドビュー `d` が、もとのテーブルの、どの時点の内容の組み合わせで答えても、前提を満たすある
+入力での結果であると言えるか。もとのテーブルが外部の入力だけ（操作が書くものは含まない）か、分割されていないビューの、1 回で書かれるただ 1 つのテーブルであるとき。 -/
+def staleCovered (done : List Done) (d : Done) : Bool :=
+  let bases := opened (viewBases done) d.reads
+  ((done.all fun b => !bases.contains b.raw.name) && !bases.any (treesOf done).leaves.contains) ||
+    (d.raw.serves == .older && done.any fun b => bases == [b.raw.name] && writtenOnce b.raw)
+
+/-- 意味: 古い行を返してよい対象のマテリアライズドビューのうち、断るもの。 -/
+def staleFault? (done : List Done) : Option Done :=
+  done.find? fun d => d.raw.serves != .current && !d.source.isCached && !staleCovered done d
+
+/-- dbt replaces a materialized view through relations named `<view>__dbt_tmp` and `<view>__dbt_backup`, and drops what it finds there.
+
+意味: マテリアライズドビューがあるために変換を断る理由。ノードの名前、特徴、文。`inputs` は、外部の入力テーブルの名前。 -/
+def cachedFault? (inputs : List String) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
+  let names := inputs ++ done.map (·.raw.name)
+  match done.findSome? fun d =>
+      if d.raw.kind == .materializedView then
+        (names.find? fun m => m = d.raw.name ++ "__dbt_tmp" || m = d.raw.name ++ "__dbt_backup").map (d.raw.name, ·)
+      else none with
+  | some (n, m) => some (n, "materialized view", "the pipeline has a table " ++ m ++ ", a name that dbt uses and drops when it replaces this materialized view. Rename that table")
+  | none =>
+    match staleFault? done with
+    | some d => some (d.raw.name, "materialized view", "a materialized view that may answer with older rows (max_staleness, allow_non_incremental_definition) and rests on tables of the pipeline: an answer can combine contents of different moments that no single run leaves, and a requirement of it speaks of one run. Supported are such a view over external inputs only, and an unpartitioned one over a single table that a run writes with one statement. Drop the option, or make the node a table or a logical view")
+    | none => cachedFaults [] done cs
+
+theorem cachedReason?_none {d : Done} {q : Rel} {cols : List SqlType} (h : cachedReason? d q cols = none) :
+    cols.all (·.storedAsIs) = true ∧ q.callees = [] ∧ (q.uses fun f => f.readsClock || f.isOpen) = false ∧ d.raw.serves = .current := by
+  unfold cachedReason? at h
+  split at h
+  · cases h
+  rename_i h1
+  split at h
+  · cases h
+  rename_i h2
+  split at h
+  · cases h
+  rename_i h3
+  split at h
+  · cases h
+  rename_i h4
+  exact ⟨by simpa using h1, by simpa using h2, by simpa using h3, by simpa using h4⟩
+
+theorem cachedFaults_none : ∀ {ds : List Done} {xs : List GoogleSql.Tree.Converted} {k : Nat} {vs : GoogleSql.Core.Views} {d : Done} {x : GoogleSql.Tree.Converted}
+    {q : Rel} {cols : List SqlType}, cachedFaults vs ds xs = none → ds[k]? = some d → xs[k]? = some x → x.stage = .cached q cols →
+    cachedReason? d (((xs.take k).foldl shown vs).plan q) cols = none
+  | [], _, _, _, _, _, _, _, _, hd, _, _ => by simp at hd
+  | _ :: _, [], _, _, _, _, _, _, _, _, hx, _ => by simp at hx
+  | d' :: ds, x' :: xs, 0, vs, d, x, q, cols, h, hd, hx, hs => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hd hx
+    subst hd; subst hx
+    simp only [cachedFaults, hs] at h
+    split at h
+    · cases h
+    · rename_i h1; exact h1
+  | d' :: ds, x' :: xs, k + 1, vs, d, x, q, cols, h, hd, hx, hs => by
+    simp only [cachedFaults] at h
+    split at h
+    · cases h
+    · simp only [List.take_succ_cons, List.foldl_cons]
+      exact cachedFaults_none h (by simpa using hd) (by simpa using hx) hs
+
+/-- 題名: 変換が断られなかった依存閉包の中のマテリアライズドビューは、配列か FLOAT64 の値を含む列を持たず、外部の処理も、時刻も、事実だけが分かっている関数も使わず、古い行を返してよいという宣言を持たない
+
+述べていないこと: そのようなマテリアライズドビューについて、BigQuery が保存した行と計算した行が同じであること。
+
+変数:
+* `inputs` — 外部の入力テーブルの名前
+* `done` — 読み終えたノードの並び
+* `cs` — その変換の並び
+* `k` — 並びの中の位置
+* `d`、`x` — その位置のノードと、その変換
+* `q`、`cols` — マテリアライズドビューの問い合わせの計画と、列の型 -/
+theorem cachedFault?_sound {inputs : List String} {done : List Done} {cs : List GoogleSql.Tree.Converted} (h : cachedFault? inputs done cs = none)
+    {k : Nat} {d : Done} {x : GoogleSql.Tree.Converted} {q : Rel} {cols : List SqlType} (hd : done[k]? = some d) (hx : cs[k]? = some x)
+    (hs : x.stage = .cached q cols) :
+    cols.all (·.storedAsIs) = true ∧ (((cs.take k).foldl shown []).plan q).callees = [] ∧
+      ((((cs.take k).foldl shown []).plan q).uses fun f => f.readsClock || f.isOpen) = false ∧ d.raw.serves = .current := by
+  unfold cachedFault? at h
+  dsimp only at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · exact cachedReason?_none (cachedFaults_none h hd hx hs)
+
+/-- 題名: 変換が断られなかった、古い行を返してよい対象のマテリアライズドビューは、どのノードも作らず、どの操作も書かない、外部の入力テーブルだけにもとづくか、分割されておらず、1 回の実行が 1 つの文で書くただ 1 つのテーブルにもとづく
+
+述べていないこと: BigQuery の答えが、公式文書の述べる範囲に収まること。
+
+変数:
+* `inputs` — 外部の入力テーブルの名前
+* `done` — 読み終えたノードの並び
+* `cs` — その変換の並び
+* `d` — 対象のマテリアライズドビュー
+* `b` — もとのテーブルを作るノード
+* `t` — もとのテーブルの名前 -/
+theorem cachedFault?_stale {inputs : List String} {done : List Done} {cs : List GoogleSql.Tree.Converted} (h : cachedFault? inputs done cs = none)
+    {d : Done} (hd : d ∈ done) (ho : d.raw.serves ≠ .current) (hc : d.source.isCached = false) :
+    ((∀ b ∈ done, b.raw.name ∉ opened (viewBases done) d.reads) ∧ ∀ t ∈ opened (viewBases done) d.reads, t ∉ (treesOf done).leaves) ∨
+      (d.raw.serves = .older ∧ ∃ b ∈ done, opened (viewBases done) d.reads = [b.raw.name] ∧ writtenOnce b.raw = true) := by
+  unfold cachedFault? at h
+  dsimp only at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · rename_i hf
+      have h1 := List.find?_eq_none.1 hf d hd
+      simp only [hc, Bool.not_false, Bool.and_true, Bool.and_eq_true, bne_iff_ne, ne_eq, ho, not_false_eq_true, true_and, Bool.not_eq_true',
+        Bool.not_eq_false] at h1
+      unfold staleCovered at h1
+      simpa using h1
+
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
   if !p.needed.isEmpty then stopNeed i.responses p.needed
   else if p.done.length ≠ f.static.sqls.length then stopFailed "a node of the closure could be neither converted nor asked for"
-  else match GoogleSql.Tree.Stages.conv (finalDecls f p.done) (p.done.map fun d => (d.raw.name, d.source)) f.static.tr.name with
+  else match declaredFault? f p.done with
+  | some t => stopInput t
+  | none =>
+    match GoogleSql.Tree.Stages.conv (finalDecls f p.done) (treesOf p.done) f.static.tr.name with
     | .error r => stopReasons f.static.tr.name r
     | .ok cs =>
       match cs.findSome? fun x => (outputFault? f x).map (x.name, ·) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        let d := assembled sha i f p cs
-        if d.Checked then .ok d else stopFailed "the converted pipeline does not pass its own checks"
+        match cachedFault? (f.static.sources.map (·.table)) p.done cs with
+        | some (n, c, t) => stopUnsupported n c t
+        | none =>
+          let d := assembled sha i f p cs
+          if d.Checked then .ok d else stopFailed "the converted pipeline does not pass its own checks"
 
 /-- 意味: 1 段の判定。成功した変換か、それ以外の終わり。 -/
 def run (sha : ByteArray → String) (i : StepInput) : M (Cli.Format × Bool × Delivered) :=

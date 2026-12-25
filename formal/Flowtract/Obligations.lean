@@ -52,7 +52,7 @@ Run directly, without an obligation:
   `GoogleSql.Analyzer.extractRequest`, `Proto.encode`), the decoding and reading of the answers
   (`Proto.decode`, about which `Proto.decode_faithful` is proved, and `GoogleSql.Tree.read`,
   the invertible rules of `GoogleSql.Tree.Rule`, about which `GoogleSql.Tree.read_written`,
-  `read_determines`, `read_constants` and `read_names` are proved), the conversion
+  `read_determines`, `read_constants`, `read_names` and `read_tables` are proved), the conversion
   (`GoogleSql.Tree.Pipeline.conv`, about which `Translate.step_preserved` and `Translate.step_run` are proved),
   the declarations of external functions and models in a request (`Translate.registrations`, `Translate.models`),
   the dependency check (`Adapter.toGraph`, `Dependency.checkClosure`), the phases of the step (`Translate.fixed`,

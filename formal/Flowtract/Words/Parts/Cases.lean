@@ -52,9 +52,9 @@ reading_phrase pcJobsOf (n : Adapter.RawNode) (cs : List String) (p : Adapter.Ru
 reading_phrase pcTableScript (n : Adapter.RawNode) (s : Tree.Names) (ts : List String) :
     "{n}のテーブルを、実行の前の状態によらずに作り直すスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.tableScript n s ts
 reading_phrase pcCreateScript (n : Adapter.RawNode) (s : Tree.Names) (ts : List String) :
-    "増分更新のノード{n}のテーブルがまだ無いときに、それを作るスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.createScript n s ts
+    "前の内容を持ち越すノード{n}のテーブルがまだ無いときに、それを作るスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.createScript n s ts
 reading_phrase pcUpdateScript (n : Adapter.RawNode) (s : Tree.Names) (own : Tree.ScopeTable) (ts : List String) :
-    "増分更新のノード{n}のテーブルが既にあるときに、それを更新するスクリプト（前もって分かっていること：{s}、作成の後のテーブル：{own}、ジョブの文字列：{ts}）" := Translate.updateScript n s own ts
+    "前の内容を持ち越すノード{n}のテーブルが既にあるときに、それを更新するスクリプト（前もって分かっていること：{s}、作成の後のテーブル：{own}、ジョブの文字列：{ts}）" := Translate.updateScript n s own ts
 reading_phrase pcRefreshScript (n : Adapter.RawNode) (s : Tree.Names) (own : Tree.ScopeTable) (created ts : List String) :
     "増分更新のノード{n}の、全件更新のスクリプト（前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}、全件更新のジョブの文字列：{ts}）"
   note "テーブルが実行の前にあるかどうかは、分かっていないものとして扱う。2 つの文字列が同じなら、作成のときの解析の答えをそのまま使う。" := Translate.refreshScript n s own created ts
@@ -68,15 +68,15 @@ reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) 
     "実行の種類ごとの、ノード{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
   := Translate.deskOf ds rs cs e ts n
 reading_phrase pcOrigin (snap : Bool) (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
-    "解析木での処理{s}は、{n}と、そのコンパイル済み SQL：{sql}から作った要求への、解析器の答えを読んだものである（読み取りの材料：{desk}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、論理ビューを読んだ時点のテーブルとして扱うか：{snap}）"
-  note "1 つの問い合わせのノードでは、コンパイル済み SQL への答え。ほかのノードでは、実行の種類ごとに送るジョブの、文ごとの答え。全件更新の処理は、宣言が許すときに限りある。" := Translate.Origin snap desk ts moved n sql s
+    "解析木での処理{s}は、{n}と、そのコンパイル済み SQL：{sql}から作った要求への、解析器の答えを読んだものである（読み取りの材料：{desk}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、論理ビューかマテリアライズドビューを読んだ時点のテーブルとして扱うか：{snap}）"
+  note "1 つの問い合わせのノードでは、コンパイル済み SQL への答え。ほかのノードでは、実行の種類ごとに送るジョブの、文ごとの答え。全件更新の処理は、宣言が許すときに限りある。自分のテーブルの前の内容を持ち越す操作では、テーブルが無いときも在るときも、同じ文。" := Translate.Origin snap desk ts moved n sql s
 reading_phrase pcCaseDecls (d : Translate.Delivered) (cs : List Translate.ContractDecl) (p : String → Core.Branch) :
     "ノードごとの場合が{p}のときに、{d}の SQL の文から見える、解析木の宣言（プロジェクトの契約：{cs}）"
   note "外部の入力テーブルと、実行の前からあるノードのテーブルを読める。契約は、閉包が使うものだけ。" := d.caseDecls cs p
 
 /-! ## One node of a step (`Translate.Step`) -/
 
-reading_phrase pcDoneAtReading (d : Translate.Done) : "{d}の処理が論理ビューなら、それを、読んだ時点の結果を写し取るテーブルに替えたもの（論理ビューでなければ、そのまま）" := d.atReading
+reading_phrase pcDoneAtReading (d : Translate.Done) : "{d}の処理が論理ビューかマテリアライズドビューなら、それを、読んだ時点の結果を写し取るテーブルに替えたもの（どちらでもなければ、そのまま）" := d.atReading
 reading_noun pcLooked : "ノードを 1 つ見た結果"
   note "まだ要る解析器への要求か、読み終えたノードとその出力の列とやり取りの記録。" := Translate.Looked
 reading_phrase pcLookedWait (rs : List Translate.Request) : "ノードを読み終えるには、要求{rs}への答えがまだ要るという、ノードを見た結果" := Translate.Looked.wait rs
@@ -112,15 +112,15 @@ reading_phrase pcCopiedLimit (ts : List Schema.Table) (s : Tree.Scope) :
 reading_phrase pcCheckScopes (n : Adapter.RawNode) (ts : List Schema.Table) (own : Option Tree.ScopeTable) (ss : List Tree.Scope) :
     "{n}のスクリプトの後に見えるもの{ss}で、写しの元のテーブルに制限が無く、既定の値が作成の後と同じであることの確認（依存先のテーブル：{ts}、作成の後のテーブル：{own}、違えば止まる理由）"
   := Translate.checkScopes n ts own ss
-reading_phrase pcScriptStep (sha : ByteArray → String) (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (names : List String)
+reading_phrase pcScriptStep (sha : ByteArray → String) (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (a : Translate.Around)
     (D : Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Translate.Mentioned) :
-    "複数の文を送るか、テーブルを更新するノード{x}を見た結果か、止まる理由（識別値の計算：{sha}、メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、プロジェクトのテーブルの名前：{names}、文から見える宣言：{D}、増分更新で内容の変わったノード：{moved}、依存先のテーブル：{ts}）"
-  := Translate.scriptStep sha ds rs cs names D moved ts x
+    "複数の文を送るか、テーブルを更新するノード{x}を見た結果か、止まる理由（識別値の計算：{sha}、メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、ノードのまわりのもの：{a}、文から見える宣言：{D}、増分更新で内容の変わったノード：{moved}、依存先のテーブル：{ts}）"
+  := Translate.scriptStep sha ds rs cs a D moved ts x
 
 /-! ## What a node reads (`Flowtract.Verification`) -/
 
-reading_phrase pcDependencyName (g : Dependency.Graph) (d : String) : "{g}にある依存先{d}を、形式モデルの問い合わせが読むときの名前"
-  note "増分更新のノードなら、実行の後のテーブルの名前。ほかの依存先なら、もとの名前のまま。" := dependencyName g d
+reading_phrase pcDependencyNames (g : Dependency.Graph) (nd : Dependency.Node) (d : String) : "{g}のノード{nd}の処理が、依存先{d}について読んでよい名前の一覧"
+  note "増分更新のノードなら、実行の後のテーブルの名前。ほかの依存先なら、もとの名前のまま。操作なら、自分のテーブルの名前は、このノードが操作をその名前で挙げるときだけ入る。また、それが自分の名前のほかに残すテーブルのうち、このノードも依存先に挙げるものの、実行の後の名前も入る。" := dependencyNames g nd d
 reading_phrase pcReadsDeclared (g : Dependency.Graph) (r : Digest → Option Core.Stage) (n : String) :
     "ノード{n}の読むテーブルと、実行の前の状態の扱いが、{g}の記録に合うかの判定値（識別値からノードの処理を引く対応：{r}）"
   note "読むのは宣言された依存先だけで、増分更新の依存先については実行の後の内容を読む。自分のテーブルの、実行の前の内容を読んでよいのは、依存グラフがその参照を記録している更新の処理だけ。実行の前の状態に応じて処理が変わるのは、記録の種別が増分更新のノードだけであることも確かめる。記録に無いノードは偽、記録にあって処理が見つからないノードは真になる。" := readsDeclared g r n

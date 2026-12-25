@@ -158,9 +158,6 @@ structure ScopeFun where
   type : Ty
   body : Msg
 
-/-- The group of these functions in the catalog. It is part of the name in the answer, so no other function has such a name. -/
-def scriptGroup : String := "FlowtractScript"
-
 /-- A function for the catalog of a request. -/
 def ScopeFun.msg (f : ScopeFun) : Msg :=
   let arg (t : Ty) : Msg := .mk "googlesql.FunctionArgumentTypeProto"
