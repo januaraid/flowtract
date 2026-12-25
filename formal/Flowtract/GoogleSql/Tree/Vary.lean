@@ -90,13 +90,14 @@ theorem World.move_ext {w : World} {s : Site} {σ : Nat → Site} {i : Nat} (h :
 theorem AggFn.run_agree {w w' : World} {s : Site} (h : w.Agree s w') (ord : Shuffle Row) (rows : List Row) :
     ∀ f : AggFn, f.run w' s ord rows = f.run w s ord rows
   | .ext f consts => by simp only [AggFn.run, h.here]
-  | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ => rfl
+  | .of m a => by simp only [AggFn.run]; rw [AggFn.run_agree h _ _ a]
+  | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ | .lib _ => rfl
 
 theorem WinFn.run_agree {w w' : World} {s : Site} (h : w.Agree s w') (ord : Shuffle Row) (rows : List Row) (i : Nat) :
     ∀ f : WinFn, f.run w' s ord rows i = f.run w s ord rows i
   | .ext f consts => by simp only [WinFn.run, h.here]
-  | .whole a => by simp only [WinFn.run, a.run_agree h]
-  | .rowNumber | .lag | .lead | .sumRows => rfl
+  | .whole a | .frame a .. => by simp only [WinFn.run, a.run_agree h]
+  | .rowNumber | .lag | .lead | .sumRows | .pos .. => rfl
 
 /-- **A plan asks the world only at and below its own place.** -/
 theorem Rel.den_agree (db : Database) (q : Rel) {w w' : World} (ch : Choice) {s : Site} (h : w.Agree s w') (out : Cells) :

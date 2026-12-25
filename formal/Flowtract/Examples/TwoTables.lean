@@ -99,8 +99,8 @@ theorem goal : Closure.Goal (model.decls []) model.required model.nodes model.ta
     (assumeOf model [amountsInRange]) (postOf fromRealOrders) := by
   refine Closure.Goal.tables fun E db _ _ _ ha => ?_
   -- the input table exists, its rows have the declared types, and the assumption holds
-  obtain ⟨orders, ho, hrows⟩ := inputsConform_iff.1 ha.1 _ (List.mem_singleton.2 rfl)
-  have hrange := (ha.2 _ (List.mem_singleton.2 rfl)).2 orders (by simpa [restrictTo, amountsInRange] using ho)
+  obtain ⟨orders, ho, hrows⟩ := inputsConform_iff.1 ha.1.1 _ (List.mem_singleton.2 rfl)
+  have hrange := ha.1.2 _ (List.mem_singleton.2 rfl) (by simp [amountsInRange, ho]) orders (by simpa [restrictTo, amountsInRange] using ho)
   have typed : ∀ r ∈ orders, r.Typed [.int64, .int64, .int64, .bool] := fun r hr => (hrows r hr).stored.typed
   -- the staging table: nothing in its query can fail
   refine Closure.Steps.table stagingPlan fun ch => ?_
@@ -162,8 +162,7 @@ theorem satisfiable : satShown model [] [amountsInRange] .filled := by
   · obtain rfl := List.mem_singleton.1 ht
     exact ⟨[order], rfl, by decide⟩
   · obtain rfl := List.mem_singleton.1 ha
-    refine ⟨by simp [amountsInRange], ?_⟩
-    intro orders ho r hr v h n hv
+    intro _ orders ho r hr v h n hv
     simp [amountsInRange, restrictTo] at ho
     subst ho
     obtain rfl := List.mem_singleton.1 hr

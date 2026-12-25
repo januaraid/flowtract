@@ -99,75 +99,24 @@ end
 
 /-! ## One aggregate function -/
 
-theorem ite_row {ρ : Row} {c a b : Core.Expr} (h : ((Core.Expr.ite c a b).eval w.env ρo.full ρ.full).ok = true) :
-    (c.eval w.env ρo.full ρ.full).ok = true ∧
-    valOf w.env ρo ρ (.ite c a b) = if (valOf w.env ρo ρ c).isTrue then valOf w.env ρo ρ a else valOf w.env ρo ρ b := by
-  unfold valOf at *
-  simp only [Core.Expr.eval, Core.EDen.ite] at h ⊢
-  cases hok : (c.eval w.env ρo.full ρ.full).ok
-  · rw [hok] at h; simp at h
-  · cases hB : (c.eval w.env ρo.full ρ.full).val.isBoolish
-    · rw [hok, hB] at h; simp at h
-    · cases ht : (c.eval w.env ρo.full ρ.full).val.isTrue <;> exact ⟨rfl, by simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]⟩
-
-theorem aggArgs_row {f : Fn} {d : Bool} {es : List Core.Expr} {c : AggCall} (h : aggCall D f d es = .ok c) {ρ : Row}
+theorem aggArgs_row {f : Fn} {t : Ty} {d : Bool} {m : Option Core.AggMods} {es : List Core.Expr} {c : AggCall} (h : aggCall D f t d m es = .ok c) {ρ : Row}
     (hf : OkRow w ρo ρ c.args) : OkRow w ρo ρ es := by
-  rcases aggCall_ok h with ⟨k, _, _, rfl⟩ | ⟨_, op, _, ⟨_, h, _⟩ | ⟨_, _, a, rfl, rfl⟩ | ⟨_, _, a, rfl, rfl⟩⟩
+  rcases aggCall_ok h with ⟨k, _, _, _, rfl⟩ | ⟨_, a, _, ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, a, rfl, rfl⟩ | ⟨_, _, _, a, rfl, rfl⟩⟩
   · exact hf
-  · rwa [h] at hf
+  · exact hf
+  · exact hf
   · exact hf
   · intro e he
     rw [List.mem_singleton.1 he]
     exact (ite_row (hf _ (.head _))).1
 
-theorem countIf_row {a : Core.Expr} : ∀ {g : List Row}, (∀ ρ ∈ g, OkRow w ρo ρ [.ite a (.lit .int64 (Value.int 1)) (.lit .int64 none)]) →
-    (Core.nonNull (Core.firstCol (argsOn w ρo [.ite a (.lit .int64 (Value.int 1)) (.lit .int64 none)] g))).length =
-      ((argsOn w ρo [a] g).filter fun r => r.headD none = some (.bool true)).length
-  | [], _ => rfl
-  | ρ :: g, h => by
-    have ih := countIf_row (g := g) fun ρ hρ => h ρ (.tail _ hρ)
-    have h1 := (ite_row (h ρ (.head _) _ (.head _))).2
-    rw [argsOn_eq, argsOn_eq] at ih ⊢
-    simp only [Core.firstCol, Core.nonNull, List.map_cons, List.map_nil, List.filter_cons, List.headD_cons, h1] at ih ⊢
-    by_cases ht : (valOf w.env ρo ρ a).isTrue = true
-    · have := Core.Value.isTrue_iff.1 ht
-      simp only [↓reduceIte, this, decide_true, List.length_cons, ← ih]
-      rfl
-    · have : valOf w.env ρo ρ a ≠ some (.bool true) := fun e => ht (Core.Value.isTrue_iff.2 e)
-      simp only [ht, ↓reduceIte, this, decide_false, Bool.false_eq_true, ← ih]
-      rfl
-
-theorem readBy_all {n : String} (hn : defaultNulls n = true) {rows : List (List Value)} : ReadBy false n rows rows :=
-  ⟨rows, rfl, (ite_eq_right (by rintro rfl; simp [defaultNulls] at hn)).symm⟩
-
-theorem readBy_distinct {n : String} (hn : defaultNulls n = true) {rows : List (List Value)} : ReadBy true n rows rows.eraseDups :=
-  ⟨_, ⟨Core.nodup_eraseDups _ _ (Nat.le_refl _), fun _ => List.mem_eraseDups⟩, (ite_eq_right (by rintro rfl; simp [defaultNulls] at hn)).symm⟩
-
 /-- The value of a converted aggregate function is one the tree permits, on the same rows. -/
-theorem aggValue_real {f : Fn} {d : Bool} {es : List Core.Expr} {c : AggCall} (h : aggCall D f d es = .ok c) {g : List Row}
-    (hf : ∀ ρ ∈ g, OkRow w ρo ρ c.args) {n : String} (hn : defaultNulls n = true) {t : Ty} {v : Value} (hr : c.fn.Runs w node (argsOn w ρo c.args g) v) :
-    ∃ used, ReadBy d n (argsOn w ρo es g) used ∧ (meaning D w node).agg f t used (.ok v) := by
+theorem aggValue_real {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr} {m : Option Core.AggMods}
+    {es : List Core.Expr} {c : AggCall} (hm : aggMods f es.length d n hv is l = .ok m) (h : aggCall D f t d m es = .ok c) {g : List Row}
+    (hf : ∀ ρ ∈ g, OkRow w ρo ρ c.args) {v : Value} (hr : c.fn.Runs w node (argsOn w ρo c.args g) v) :
+    ∃ used, ReadRows f es.length d n hv is l (argsOn w ρo es g) used ∧ (meaning D w node).agg f t used (.ok v) := by
   obtain ⟨s, sh, hs, h1, h2⟩ := hr
-  rcases aggCall_ok h with ⟨k, hk, rfl, rfl⟩ | ⟨hk, op, hop, ⟨rfl, h3, h4⟩ | ⟨rfl, rfl, a, rfl, rfl⟩ | ⟨rfl, rfl, a, rfl, rfl⟩⟩
-  · refine ⟨_, readBy_all hn, s, sh, hs, ?_⟩
-    simp only [hk]; exact .inr ⟨h1, congrArg Except.ok h2.symm⟩
-  · refine ⟨_, readBy_all hn, s, sh, hs, ?_⟩
-    simp only [hk]; exact ⟨op, hop, .inr (by rw [h4, ← h3]; exact ⟨h1, congrArg Except.ok h2.symm⟩)⟩
-  · refine ⟨(argsOn w ρo [a] g).eraseDups, readBy_distinct hn, s, sh, hs, ?_⟩
-    simp only [hk]
-    refine ⟨_, hop, .inr ?_⟩
-    have : AggOp.den w s sh (argsOn w ρo [a] g).eraseDups .count = AggFn.run w s sh (argsOn w ρo [a] g) .countDistinct := by
-      simp only [AggOp.den, AggFn.run]
-      rw [count_distinct (Core.nodup_eraseDups _ _ (Nat.le_refl _)) (fun r => List.mem_eraseDups) fun r hr => by
-        obtain ⟨_, _, rfl⟩ := List.mem_map.1 hr; rfl]
-    rw [this]; exact ⟨h1, congrArg Except.ok h2.symm⟩
-  · refine ⟨_, readBy_all hn, s, sh, hs, ?_⟩
-    simp only [hk]
-    refine ⟨_, hop, .inr ?_⟩
-    have : AggOp.den w s sh (argsOn w ρo [a] g) .countIf =
-        AggFn.run w s sh (argsOn w ρo [.ite a (.lit .int64 (Value.int 1)) (.lit .int64 none)] g) .count := by
-      simp only [AggOp.den, AggFn.run]; rw [countIf_row hf]
-    rw [this]; exact ⟨h1, congrArg Except.ok h2.symm⟩
+  exact (call_iff hm h hf).2 ⟨s, sh, hs, .inr ⟨h1, congrArg Except.ok h2.symm⟩⟩
 
 theorem argRows_real {R : Asn → Row → Prop} {as : List Expr} {es : List Core.Expr} (hv : ValsAt M x o w ρo R as es) :
     ∀ {l : List Asn} {t : Table}, Each R l t → (∀ ρ ∈ t, OkRow w ρo ρ es) → ArgRows.Ev M x o as l (.ok (argsOn w ρo es t))
@@ -187,18 +136,17 @@ theorem valsAt_split {R : Asn → Row → Prop} {as bs : List Expr} {es fs : Lis
     have := h h1 (hP _ h2); rwa [List.map_append] at this)
   exact ⟨fun _ _ h _ => (key h.1 h.2).1, fun _ _ h _ => (key h.1 h.2).2⟩
 
-theorem aggs_real {R : Asn → Row → Prop} : ∀ {aggs : List (Col × Agg)} {ys : List (List Core.Expr × AggCall)}, AggsAs D aggs ys → (∀ a ∈ aggs, PlainAgg a) →
+theorem aggs_real {R : Asn → Row → Prop} : ∀ {aggs : List (Col × Agg)} {ys : List (List Core.Expr × AggCall)}, AggsAs D aggs ys →
     ValsAt (meaning D w node) x o w ρo (fun r ρ => R r ρ ∧ OkRow w ρo ρ (ys.flatMap (·.2.args))) (aggs.flatMap aggArgs) (ys.flatMap (·.1)) →
     ∀ {l l' : List Asn} {g : Table} {vs : List Value}, l'.Perm l → Each R l' g → (∀ ρ ∈ g, OkRow w ρo ρ (ys.flatMap (·.2.args))) →
       Each (fun (y : List Core.Expr × AggCall) v => y.2.fn.Runs w node (argsOn w ρo y.2.args g) v) ys vs → Aggs.Ev (meaning D w node) x o aggs l (.ok vs)
-  | [], [], _, _, _, _, _, _, vs, _, _, _, h => by cases vs with | nil => exact .nil | cons => exact h.elim
-  | (c, .mk f t as d n is lim) :: aggs, (es, call) :: ys, hy, hp, hv, l, l', g, v :: vs, h1, h2, h3, h4 => by
-    obtain ⟨_, _, _, _, _, _, _, _, e, hn, hl, ha⟩ := hy.1
+  | [], [], _, _, _, _, _, vs, _, _, _, h => by cases vs with | nil => exact .nil | cons => exact h.elim
+  | (c, .mk f t as d n hav is lim) :: aggs, (es, call) :: ys, hy, hv, l, l', g, v :: vs, h1, h2, h3, h4 => by
+    obtain ⟨_, _, _, _, _, _, _, _, _, m, e, hl, hm', ha⟩ := hy.1
     cases e
-    obtain ⟨rfl, rfl⟩ : is = [] ∧ lim = none := hp _ (.head _)
     have hes : ∀ ρ, OkRow w ρo ρ (ys.flatMap (·.2.args)) → OkRow w ρo ρ (ys.flatMap (·.1)) := fun ρ h e he => by
       obtain ⟨y, hyy, he⟩ := List.mem_flatMap.1 he
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, ha⟩ := Each.of_mem hy.2 y hyy
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ha⟩ := Each.of_mem hy.2 y hyy
       exact aggArgs_row ha (fun e he => h e (List.mem_flatMap.2 ⟨y, hyy, he⟩)) e he
     have hall : ∀ ρ, OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args)) → OkRow w ρo ρ (es ++ ys.flatMap (·.1)) := fun ρ h e he => by
       rcases List.mem_append.1 he with he | he
@@ -207,10 +155,12 @@ theorem aggs_real {R : Asn → Row → Prop} : ∀ {aggs : List (Col × Agg)} {y
     have hv' : ValsAt (meaning D w node) x o w ρo (fun r ρ => R r ρ ∧ OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args))) (as ++ aggs.flatMap aggArgs) (es ++ ys.flatMap (·.1)) := hv
     obtain ⟨h5, h6⟩ := valsAt_split hl hv' (fun ρ => OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args))) hall
     have h2' : Each (fun r ρ => R r ρ ∧ OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args))) l' g := Each.mono (fun _ _ h => ⟨h.1, h3 _ h.2⟩) (Each.with_mem h2)
-    obtain ⟨used, h7, h8⟩ := aggValue_real ha (fun ρ hρ e he => h3 ρ hρ e (List.mem_append.2 (.inl he))) hn (t := t) h4.1
-    refine .cons (.mk (l := none) ⟨h1, List.pairwise_of_forall fun _ _ h => h⟩ (argRows_real (fun r ρ h => h5 ⟨h, h.2⟩) h2' fun ρ hρ e he =>
-      hall ρ (h3 ρ hρ) e (List.mem_append.2 (.inl he))) h7 h8) ?_
-    exact aggs_real (R := fun r ρ => R r ρ ∧ OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args))) hy.2 (fun a ha => hp a (.tail _ ha)) (fun r ρ h => h6 ⟨h.1, h.1.2⟩) h1 h2'
+    obtain ⟨used, h7, h8⟩ := aggValue_real (by rw [hl]; exact hm') ha (fun ρ hρ e he => h3 ρ hρ e (List.mem_append.2 (.inl he))) h4.1
+    rw [hl] at h7
+    obtain ⟨g2, hg2, h2g⟩ := Each.perm h1 h2'
+    refine .cons (.mk (argRows_real (fun r ρ h => h5 ⟨h, h.2⟩) h2g fun ρ hρ e he =>
+      hall ρ (h3 ρ (hg2.mem_iff.2 hρ)) e (List.mem_append.2 (.inl he))) (h7.perm (hg2.map _)) h8) ?_
+    exact aggs_real (R := fun r ρ => R r ρ ∧ OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args))) hy.2 (fun r ρ h => h6 ⟨h.1, h.1.2⟩) h1 h2'
       (fun ρ hρ e he => h3 ρ hρ e (List.mem_append.2 (.inr he))) h4.2
 
 /-! ## All groups -/
@@ -264,12 +214,12 @@ theorem group_reads {keys : List (Col × Expr)} {aggs : List (Col × Agg)} (hd :
 
 theorem aggregate_real {h : Head} {i : Scan} {q P P0 : Plan} (hi : RSSim (meaning D w node) x w G node O i q) {keys : List (Col × Expr)} {aggs : List (Col × Agg)}
     {ks : List Core.Expr} {gs : List AggCall} {hs : List Hoist} (hd : distinctIds (keys.map (·.1) ++ aggs.map (·.1)) = true)
-    (L : ∀ {o ρo}, Sees O o ρo → ks.length = keys.length ∧ ∃ ys : List (List Core.Expr × AggCall), gs = ys.map (·.2) ∧ AggsAs D aggs ys ∧ (∀ a ∈ aggs, PlainAgg a) ∧
+    (L : ∀ {o ρo}, Sees O o ρo → ks.length = keys.length ∧ ∃ ys : List (List Core.Expr × AggCall), gs = ys.map (·.2) ∧ AggsAs D aggs ys ∧
       RLSim (meaning D w node) x o w G node ρo (slots q.cols) (keys.map (·.2) ++ aggs.flatMap aggArgs) (ks ++ ys.flatMap (·.1)) hs)
     (h1 : pick (slots (keys.map (·.1) ++ aggs.map (·.1))) h.cols (.agg ks gs (hoist hs q.cols.length q.rel)) = .ok P0)
     (h2 : checked D O P0 = .ok P) : RSSim (meaning D w node) x w G node O (.aggregate h i keys aggs) P :=
   picked_real rfl h1 h2 fun {o ρo t} hO hr => by
-    obtain ⟨hlk, ys, rfl, hy, hp, L⟩ := L hO
+    obtain ⟨hlk, ys, rfl, hy, L⟩ := L hO
     obtain ⟨u, h3, h4, out, h5, h6⟩ := hr
     obtain ⟨l, h7, v, h8, h9⟩ := hi.input hO h3
     rw [List.flatMap_map] at h4
@@ -279,7 +229,7 @@ theorem aggregate_real {h : Head} {i : Scan} {q P P0 : Plan} (hi : RSSim (meanin
       rcases List.mem_append.1 he with he | he
       · exact h e (List.mem_append.2 (.inl he))
       · obtain ⟨y, hyy, he⟩ := List.mem_flatMap.1 he
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, ha⟩ := Each.of_mem hy y hyy
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ha⟩ := Each.of_mem hy y hyy
         exact aggArgs_row ha (fun e he => h e (List.mem_append.2 (.inr (List.mem_flatMap.2 ⟨y, hyy, he⟩)))) e he
     obtain ⟨V1, V2⟩ := valsAt_split (by simpa using hlk) (fun _ _ h => L.vals h) (fun ρ => OkRow w ρo ρ (ks ++ ys.flatMap (·.2.args))) hall
     replace h9 : Each (fun r ρ => Beside w G node ρo (slots q.cols) hs r ρ ∧ OkRow w ρo ρ (ks ++ ys.flatMap (·.2.args))) l v :=
@@ -306,7 +256,7 @@ theorem aggregate_real {h : Head} {i : Scan} {q P P0 : Plan} (hi : RSSim (meanin
         obtain ⟨l', h14, h15⟩ := perm_back h12 h13
         have hgu : ∀ ρ ∈ g.2, ρ ∈ u := fun ρ hρ => by rw [hg2] at hρ; exact (List.mem_filter.1 hρ).1
         have h16 := Each.map_left (f := (·.2 : List Core.Expr × AggCall → AggCall)) (R := fun (a : AggCall) v => a.fn.Runs w node (argsOn w ρo a.args g.2) v) |>.2 h10
-        refine ⟨vs, aggs_real hy hp (fun r ρ h => V2 h.1) h14 h15 (fun ρ hρ e he => h4 ρ (hgu ρ hρ) e (List.mem_append.2 (.inr he))) h16, ?_⟩
+        refine ⟨vs, aggs_real hy (fun r ρ h => V2 h.1) h14 h15 (fun ρ hρ e he => h4 ρ (hgu ρ hρ) e (List.mem_append.2 (.inr he))) h16, ?_⟩
         refine group_reads hd ?_ (by rw [← Each.length h16, Each.length hy])
         split at hkey
         · have : g.1 ∈ [[]] := hkey ▸ List.mem_map.2 ⟨g, hg, rfl⟩

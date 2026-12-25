@@ -207,10 +207,10 @@ structure SameContent (t t' : Delivered) : Prop where
 
 /-- 題名: 内容が同じ変換の結果からは、同じ形式モデルができる -/
 theorem SameContent.model {t t' : Delivered} (h : SameContent t t') : modelOf t' = modelOf t := by
-  simp only [modelOf, Delivered.closure, h.target, h.nodes, h.inputs, h.contracts]
+  simp only [modelOf, Delivered.stages, Delivered.states, h.target, h.nodes, h.inputs, h.contracts]
 
 private theorem SameContent.checked {t t' : Delivered} (h : SameContent t t') : t'.Checked ↔ t.Checked := by
-  simp only [Delivered.checked_iff, Delivered.data, Delivered.decls, Delivered.contractsOf, Delivered.closure, h.target, h.nodes, h.inputs, h.contracts]
+  simp only [Delivered.checked_iff, Delivered.data, Delivered.decls, Delivered.contractsOf, Delivered.stages, Delivered.states, h.target, h.nodes, h.inputs, h.contracts]
 
 /-- The input of the same verification with another translation, of sources with another
 revision identifier.
@@ -307,8 +307,8 @@ private theorem alike_from (i : Input) (L : Project) (t : Delivered) (rv : Diges
     simp only [checkers, Input.from, Delivered.data, Delivered.decls, h.inputs]
   have hct : (checkers (i.from t rv) L).contracts = (checkers i L).contracts := by
     simp only [checkers, Input.from, Delivered.data, h.contracts]
-  have hty' : (checkers (i.from t rv) L).typeOf = (checkers i L).typeOf := by
-    unfold Checkers.typeOf; rw [hct]
+  have hty' : (checkers (i.from t rv) L).decls (request (i.from t rv)).impl.version = (checkers i L).decls (request i).impl.version := by
+    unfold Checkers.decls; rw [hct, hcat]
   have hg : (checkers (i.from t rv) L).graph (request (i.from t rv)).impl.version.compiledArtifact =
       (checkers i L).graph (request i).impl.version.compiledArtifact := by
     rw [graph_read, graph_read]; exact congrArg some hgr
@@ -322,7 +322,7 @@ private theorem alike_from (i : Input) (L : Project) (t : Delivered) (rv : Diges
       reqTypeOk (checkers i L) (request i) p := by
     intro p
     unfold reqTypeOk targetSchema
-    rw [hlib, hres, hcat, hcc, hst, hty']
+    rw [hlib, hres, hcc, hst, hty']
   have hcol : ∀ p, outputColumnsOk (checkers (i.from t rv) L) (request (i.from t rv)) p =
       outputColumnsOk (checkers i L) (request i) p := by
     intro p
@@ -398,7 +398,7 @@ private theorem alike_from (i : Input) (L : Project) (t : Delivered) (rv : Diges
   · unfold environmentOk
     rw [hg, hcf, hor]; rfl
   · unfold closureStatus
-    rw [hres, hcc, hcat, hty']
+    rw [hres, hcc, hty']
   · unfold typesOk assumptionsScopedOk
     rw [hst, hg, hor, hlib, show reqTypeOk (checkers (i.from t rv) L) (request (i.from t rv)) =
       reqTypeOk (checkers i L) (request i) from funext hty]
@@ -443,16 +443,16 @@ requirement, the one for normal execution and the one for a set of assumptions a
 * `as` — 前提の並び -/
 theorem goals_same_content (t t' : Delivered) (h : SameContent t t') (all : List GoogleSql.Core.Contract) (rd : ReqDef)
     (as : List AssumptionDef) :
-    (postGoal (modelOf t') all rd as ↔ postGoal (modelOf t) all rd as) ∧
-      (runGoal (modelOf t') all as ↔ runGoal (modelOf t) all as) ∧
-      (satGoal (modelOf t') all as ↔ satGoal (modelOf t) all as) := by
+    ((modelOf t').postGoal all rd as ↔ (modelOf t).postGoal all rd as) ∧
+      ((modelOf t').runGoal all as ↔ (modelOf t).runGoal all as) ∧
+      ((modelOf t').satGoal all as ↔ (modelOf t).satGoal all as) := by
   rw [h.model]
   exact ⟨Iff.rfl, Iff.rfl, Iff.rfl⟩
 
 private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
     (h : SameContent i.translation t) : fault (i.from t rv) = fault i := by
   have hd : deliverable (i.from t rv) = deliverable i := by
-    have hi : t.inputs = i.translation.inputs := congrArg Model.inputs h.model
+    have hi : t.inputs = i.translation.inputs := congrArg Program.inputs h.model
     unfold deliverable declaredInputs
     rw [show decide (i.from t rv).translation.Checked = decide i.translation.Checked from decide_eq_decide.2 h.checked]
     simp only [Input.from, hi]

@@ -21,8 +21,13 @@ theorem AggFn.type_within (h : D.Within D') {ts : List SqlType} {t : SqlType} : 
     split at ht
     · rename_i c hc; rw [h.contracts f c hc]; exact ht
     · cases ht
+  | .of m a, ht => by
+    simp only [AggFn.type?] at ht ⊢
+    split at ht
+    · rename_i hm; rw [ite_eq_left hm]; exact AggFn.type_within h ht
+    · cases ht
   | .countStar, ht | .count, ht | .countDistinct, ht | .sum, ht | .min, ht | .max, ht | .anyValue, ht | .arrayAgg, ht
-  | .arrayAggBy .., ht | .stringAgg .., ht => ht
+  | .arrayAggBy .., ht | .stringAgg .., ht | .lib _, ht => ht
 
 theorem WinFn.type_within (h : D.Within D') {ts : List SqlType} {t : SqlType} : ∀ {f : WinFn}, f.type? D ts = some t → f.type? D' ts = some t
   | .ext f consts, ht => by
@@ -31,7 +36,12 @@ theorem WinFn.type_within (h : D.Within D') {ts : List SqlType} {t : SqlType} : 
     · rename_i c hc; rw [h.contracts f c hc]; exact ht
     · cases ht
   | .whole a, ht => AggFn.type_within h (f := a) ht
-  | .rowNumber, ht | .lag, ht | .lead, ht | .sumRows, ht => ht
+  | .frame a .., ht => by
+    simp only [WinFn.type?] at ht ⊢
+    split at ht
+    · rename_i hc; rw [ite_eq_left hc]; exact AggFn.type_within h (f := a) ht
+    · cases ht
+  | .rowNumber, ht | .lag, ht | .lead, ht | .sumRows, ht | .pos .., ht => ht
 
 theorem aggTypes_within (h : D.Within D') {os ts : List SqlType} : ∀ {as : List AggCall} {us : List SqlType},
     aggTypes? D os ts as = some us → aggTypes? D' os ts as = some us

@@ -428,7 +428,7 @@ def closureNodes (content : Content) (closure : List String) : M (List RawNode) 
 
 /-- 意味: ノードの実行が、クエリの結果を自分のテーブルに書くことだけからなるかどうか。前後に実行する
 SQL も、NULL を許さない列の宣言も無い。変換が意味を与えるのは、このようなノードだけである。 -/
-def queryOnly (n : RawNode) : Bool := n.runs.onlyMain && n.notNull.isEmpty
+def queryOnly (n : RawNode) : Bool := n.runs.onlyMain && n.contract.all (!·.notNull)
 
 /-- Step 5: a closure with an incremental node, a node that sends other SQL beside its query or
 declares columns NOT NULL, and a logical view over a table, are outside the supported range. -/
@@ -613,11 +613,6 @@ theorem checkKinds_queryOnly {target : String} {nodes : List RawNode}
     · rename_i hf
       intro n hn
       simpa using List.find?_eq_none.1 hf n hn
-
-theorem mapM_length {α β ε : Type} (f : α → Except ε β) (l : List α) (r : List β)
-    (h : l.mapM f = .ok r) : r.length = l.length := by
-  have := mapM_map_eq f (fun _ => ()) (fun _ => ()) (fun _ _ _ => rfl) l r h
-  simpa using congrArg List.length this
 
 theorem roundA_ok {ds : Descriptors} {responses : List Response}
     {sqls : List (RawNode × String)} {asked : List Request} {mentioned : List Mentioned}

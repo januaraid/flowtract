@@ -145,8 +145,8 @@ theorem Op.early_fine {t : Core.SqlType} {ρ : Row} {op : Op} {es : List Core.Ex
     exact absurd (h.symm.trans h1) (by simp)
 
 theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {op : Op} {s : Core.SqlType} {e : Core.Expr}
-    (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = none)
-    (ho : (opOf f.name (as.filterMap partOf)).bind (·.withSafe f.safe) = some op) (he : op.expr s es = some e)
+    (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = none) (hg : freshOf f.name = none)
+    (ht : t.sql? = some s) (ho : calledOp f.name (as.filterMap partOf) f.safe (some s) es.length = some op) (he : op.expr s es = some e)
     (L : LSim (meaning D w node) x o w db node ρo cur (valueArgs as) es hs) :
     ESim (meaning D w node) x o w db node ρo cur (.call f t as) e hs := by
   intro ρ hcl r res hr hv
@@ -156,9 +156,11 @@ theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
     obtain ⟨ρ', h1, h2⟩ := L ρ hcl hr.1 _ (picks_ok hr ha)
     refine ⟨ρ', h1, fun tail hf => ?_⟩
     obtain ⟨h3, h4⟩ := Op.expr_value he hf
-    simp only [meaning, hc] at hm
+    simp only [meaning, hc, hg, ht] at hm
     obtain ⟨op', h5, rfl⟩ := hm
-    rw [ho] at h5; cases h5
+    have hl := Each.length (h2 tail)
+    rw [List.length_map] at hl
+    rw [← hl, ho] at h5; cases h5
     rw [got_ok (h2 tail) h3, h4]
   | callErr _ ha =>
     obtain ⟨a, hm, hv⟩ := exprs_error ha
@@ -166,8 +168,8 @@ theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
     obtain ⟨ρ', h1, h2⟩ := L ρ hcl hr.1 _ h3
     exact ⟨ρ', h1, fun tail hf => (got_error (h2 tail) h4 (Op.expr_value he hf).1).elim⟩
   | callForm _ ha hm =>
-    obtain ⟨-, op', h5, hE⟩ := hm
-    rw [ho] at h5; cases h5
+    obtain ⟨-, -, op', h5, hE⟩ := hm
+    cases called_early ho h5 hE
     obtain ⟨ρ', h1, h2⟩ := L ρ hcl hr.1 _ (operands_picks hr ha)
     refine ⟨ρ', h1, fun tail hf => ?_⟩
     rw [got_all (h2 tail) (Op.expr_value he hf).1] at hE
@@ -213,6 +215,23 @@ theorem esim_extern {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs
   | callForm _ _ hm => exact absurd (hc.symm.trans hm.1) (by simp)
   | conn h => rcases h with ⟨h, _⟩ | ⟨h, _⟩ <;> exact lazy h (by simp [lazyNames])
   | ifTrue h | ifElse h | ifErr h | ifBad h | caseNo h | caseWith h | caseErr h => exact lazy h (by simp [lazyNames])
+  | first h | connBad h => rcases h with h | h <;> exact lazy h (by simp [lazyNames])
+  | early h => exact absurd h hn
+
+/-- A call that gives a new value on every row. -/
+theorem esim_fresh {f : Fn} {t : Ty} {g : Core.FreshFn} (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = none) (hg : freshOf f.name = some g) :
+    ESim (meaning D w node) x o w db node ρo cur (.call f t []) (.col cur.length) [.fresh g] := by
+  intro ρ _ r res hr hv
+  have lazy : ∀ {P : Prop} {n : String}, f.name = n → n ∈ lazyNames → P := fun h h' => absurd (h ▸ h') hn
+  cases hv with
+  | call _ _ hm =>
+    simp only [meaning, hc, hg] at hm
+    obtain ⟨v, h1, rfl⟩ := hm
+    exact ⟨ρ ++ [v], ⟨v, h1, rfl⟩, fun tail _ => by rw [show cur.length = cur.length + ([] : List Hoist).length from rfl, val_last (hs := []) (ρ' := ρ) hr.1 (show Hoists w db node ρo [] ρ ρ from rfl)]⟩
+  | callErr _ ha => cases ha with | err h => cases h
+  | callForm _ _ hm => exact absurd (hg.symm.trans hm.2.1) (by simp)
+  | conn h => rcases h with ⟨h, _⟩ | ⟨h, _⟩ <;> exact lazy h (by simp [lazyNames])
+  | caseNo h => exact lazy h (by simp [lazyNames])
   | first h | connBad h => rcases h with h | h <;> exact lazy h (by simp [lazyNames])
   | early h => exact absurd h hn
 

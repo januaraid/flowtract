@@ -24,7 +24,7 @@ namespace Flowtract.Translate
 
 open Flowtract.Adapter (Json)
 open Flowtract.Schema (leanStr)
-open Flowtract.GoogleSql.Core (Rel Expr SqlType Value Datum Row Fn DatePart Dir JoinKind SubKind AggFn AggCall WinFn Callee SizeKind Ctor Family)
+open Flowtract.GoogleSql.Core (Rel Expr SqlType Value Datum Row Fn DatePart Dir JoinKind SubKind AggFn AggMods AggLib AggCall WinFn PosFn Bnd Frame Callee SizeKind Ctor Family Segment Stage Stages)
 
 /-! ## A tree of named parts -/
 
@@ -182,16 +182,61 @@ def calleeSyn (f : Callee) : Syn := .tuple [("function", .str f.fn), ("model", o
 
 def rowSyn (r : Row) : Syn := .list (valueSyns r)
 
-def dirSyn (d : Dir) : Syn := .tuple [("descending", .bool d.desc)]
+def dirSyn (d : Dir) : Syn := .tuple [("descending", .bool d.desc), ("farNulls", .bool d.farNulls)]
+
+def modsSyn (m : AggMods) : Syn :=
+  .tuple [("arguments", .nat m.args), ("distinct", .bool m.distinct), ("ignoreNulls", .bool m.ignoreNulls), ("havingMax", optSyn .bool m.having),
+    ("order", .list (m.order.map dirSyn)), ("limit", optSyn .nat m.limit)]
+
+def aggLibSyn : AggLib → Syn
+  | .countIf => .node "countIf" [] | .concat => .node "concat" [] | .openSum => .node "openSum" [] | .openAvg => .node "openAvg" []
+  | .openAvgInterval => .node "openAvgInterval" [] | .approxCount => .node "approxCount" []
+  | .exactSum t => .node "exactSum" [("type", typeSyn t)]
+  | .exactAvg t => .node "exactAvg" [("type", typeSyn t)]
+  | .bits o => .node "bits" [("operation", .node (match o with | .and => "and" | .or => "or" | .xor => "xor") [])]
+  | .extreme m t => .node "extreme" [("max", .bool m), ("type", typeSyn t)]
+  | .join b => .node "join" [("bytes", .bool b)]
+  | .stat s => .node "stat" [("function", .node (match s with
+      | .varPop => "varPop" | .varSamp => "varSamp" | .stddevPop => "stddevPop" | .stddevSamp => "stddevSamp") [])]
+  | .pairStat s => .node "pairStat" [("function", .node (match s with | .corr => "corr" | .covarPop => "covarPop" | .covarSamp => "covarSamp") [])]
+  | .approxQuantiles t => .node "approxQuantiles" [("type", typeSyn t)]
+  | .approxTopCount t => .node "approxTopCount" [("type", typeSyn t)]
+  | .approxTopSum t w => .node "approxTopSum" [("type", typeSyn t), ("weight", typeSyn w)]
+  | .sketch s => .node "sketch" [("function", .node (match s with
+      | .hllInit => "hllInit" | .hllMerge => "hllMerge" | .hllMergePartial => "hllMergePartial" | .kllInitInt => "kllInitInt"
+      | .kllInitFloat => "kllInitFloat" | .kllMergePartial => "kllMergePartial" | .kllMergeInt => "kllMergeInt" | .kllMergeFloat => "kllMergeFloat"
+      | .kllPointInt => "kllPointInt" | .kllPointFloat => "kllPointFloat") [])]
 
 def aggFnSyn : AggFn → Syn
+  | .of m a => .node "of" [("modifiers", modsSyn m), ("aggregate", aggFnSyn a)]
+  | .lib f => .node "lib" [("function", aggLibSyn f)]
   | .countStar => .node "countStar" [] | .count => .node "count" [] | .countDistinct => .node "countDistinct" [] | .sum => .node "sum" []
   | .min => .node "min" [] | .max => .node "max" [] | .anyValue => .node "anyValue" [] | .arrayAgg => .node "arrayAgg" []
   | .arrayAggBy l ds => .node "arrayAggBy" [("limit", optSyn .nat l), ("order", .list (ds.map dirSyn))]
   | .stringAgg s l ds => .node "stringAgg" [("separator", .str s), ("limit", optSyn .nat l), ("order", .list (ds.map dirSyn))]
   | .ext f consts => .node "ext" [("callee", calleeSyn f), ("constants", rowSyn consts)]
 
+def bndSyn : Bnd → Syn
+  | .free => .node "free" [] | .cur => .node "cur" []
+  | .back k => .node "back" [("distance", .nat k)]
+  | .ahead k => .node "ahead" [("distance", .nat k)]
+
+def frameSyn (f : Frame) : Syn := .tuple [("range", .bool f.range), ("start", bndSyn f.lo), ("end", bndSyn f.hi)]
+
+def posFnSyn : PosFn → Syn
+  | .rowNumber => .node "rowNumber" [] | .rank => .node "rank" [] | .denseRank => .node "denseRank" [] | .percentRank => .node "percentRank" []
+  | .cumeDist => .node "cumeDist" [] | .ntile => .node "ntile" []
+  | .shift b => .node "shift" [("back", .bool b)]
+  | .first b => .node "first" [("ignoreNulls", .bool b)]
+  | .last b => .node "last" [("ignoreNulls", .bool b)]
+  | .nth b => .node "nth" [("ignoreNulls", .bool b)]
+  | .percentileCont t b => .node "percentileCont" [("type", typeSyn t), ("respectNulls", .bool b)]
+  | .percentileDisc b => .node "percentileDisc" [("respectNulls", .bool b)]
+  | .fresh .rand => .node "rand" [] | .fresh .uuid => .node "generateUuid" []
+
 def winFnSyn : WinFn → Syn
+  | .frame a n fr ds => .node "frame" [("aggregate", aggFnSyn a), ("arguments", .nat n), ("frame", frameSyn fr), ("order", .list (ds.map dirSyn))]
+  | .pos f n fr ds => .node "pos" [("function", posFnSyn f), ("arguments", .nat n), ("frame", optSyn frameSyn fr), ("order", .list (ds.map dirSyn))]
   | .rowNumber => .node "rowNumber" [] | .lag => .node "lag" [] | .lead => .node "lead" [] | .sumRows => .node "sumRows" []
   | .whole a => .node "whole" [("aggregate", aggFnSyn a)]
   | .ext f consts => .node "ext" [("callee", calleeSyn f), ("constants", rowSyn consts)]
@@ -246,12 +291,36 @@ def contractStatement (constant : String) (c : ContractDecl) : String :=
     " behaves as its contract says (entry " ++ toString c.index ++ " of " ++ constant ++ ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may. The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed." ++
     (match c.form, c.placement with | .rowwise .., some p => rowwiseStatement p | _, _ => "")
 
+/-! ## The processing of a node -/
+
+/-- 意味: 順に実行する文の並びを書いたもの。文ごとに、結果の名前、問い合わせ、列の型。 -/
+def segmentSyn (s : Segment) : Syn :=
+  .list (s.map fun x => .line (.tuple [("name", .str x.1), ("query", relSyn x.2.1), ("types", .list (x.2.2.map typeSyn))]))
+
+/-- 意味: 実行の前の状態に応じた処理を書いたもの。 -/
+def updateSyn (u : GoogleSql.Core.Update) : Syn :=
+  .tuple [("types", .list (u.cols.map typeSyn)), ("create", segmentSyn u.create), ("update", segmentSyn u.update),
+    ("refresh", match u.refresh with | some r => .some (segmentSyn r) | none => .none)]
+
+/-- 意味: ノードの処理を、形式モデルの式として書いたもの。 -/
+def stageSyn : Stage → Syn
+  | .table q cols => .node "table" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
+  | .view q cols => .node "view" [("query", .line (relSyn q)), ("types", .line (.list (cols.map typeSyn)))]
+  | .script s cols => .node "script" [("statements", segmentSyn s), ("types", .line (.list (cols.map typeSyn)))]
+  | .update u => .node "update" [("cases", .line (updateSyn u))]
+
+/-- 意味: 答えの中での、ノードの処理の項目。1 つの問い合わせは `query`、文の並びは `statements`、実行の前の状態に応じた処理は `cases` に書く。 -/
+def stageFields : Stage → List (String × Json)
+  | .table q _ | .view q _ => [("query", (relSyn q).json)]
+  | .script s _ => [("statements", (segmentSyn s).json)]
+  | .update u => [("cases", (updateSyn u).json)]
+
 /-! ## JSON -/
 
 def nodeJson (n : CoreNode) : Json :=
-  .obj [("name", .str n.name), ("kind", .str n.kind), ("definitionDigest", .str n.definitionDigest),
+  .obj <| [("name", .str n.name), ("kind", .str n.kind), ("definitionDigest", .str n.definitionDigest),
     ("columns", .arr (n.columns.map fun c => .obj [("name", .str c.1), ("type", .str c.2.text)])),
-    ("dependencies", strs n.dependencies), ("reads", strs n.reads), ("unread", strs n.unread), ("calls", .arr (n.calls.map fun c => (calleeSyn c).json)), ("query", (relSyn n.query).json)]
+    ("dependencies", strs n.dependencies), ("reads", strs n.reads), ("unread", strs n.unread), ("calls", .arr (n.calls.map fun c => (calleeSyn c).json))] ++ stageFields n.stage
 
 /-- The columns of a declared table: those of the model with their positions, and those left out. -/
 def sourceJson (t : Schema.Table) : Json :=
@@ -278,6 +347,7 @@ def Delivered.toJson (d : Delivered) : Json :=
     ("order", strs (d.nodes.map (·.name))),
     ("nodes", .arr (d.nodes.map nodeJson)),
     ("sources", .arr (d.inputs.map sourceJson)),
+    ("states", .arr (d.states.map sourceJson)),
     ("contracts", .arr (d.contracts.map (·.toJson))),
     ("unusedContracts", .arr (d.unusedContracts.map (·.toJson))),
     ("generatedPremises", .arr (d.premises.map fun p =>
@@ -305,6 +375,10 @@ def Delivered.toJson (d : Delivered) : Json :=
           .obj [("kind", .str "inputSchema"), ("table", .str s.table),
             ("columns", .arr (s.columns.map Schema.Column.toJson)),
             ("text", .str (inputSchemaStatement s))]) ++
+        d.states.map (fun s =>
+          .obj [("kind", .str "stateSchema"), ("table", .str s.table),
+            ("columns", .arr (s.columns.map Schema.Column.toJson)),
+            ("text", .str (stateSchemaStatement s))]) ++
         d.contracts.map fun c =>
           .obj [("kind", .str "contract"), ("callee", (calleeSyn c.callee).json), ("text", .str (contractStatement d.contractsConstant c))])),
     ("trustBoundary", strs trustStatements),
@@ -326,12 +400,12 @@ def leanLines (xs : List String) : String := "[" ++ (if xs.isEmpty then "" else 
 並べたノードとその実行計画、出力の列の名前、呼び出す外部の処理、変換に関わったものの識別を、名前空間 `Translated` の定義として書く。冒頭の注記は、
 検証を行っていないことと、変換が拠って立つ信頼境界（`trustStatements`）を述べる。 -/
 def Delivered.render (d : Delivered) : String :=
-  let cols := fun (cs : List (String × SqlType)) => (Syn.list (cs.map fun c => typeSyn c.2)).lean ""
-  "import Flowtract.GoogleSql.Core.Closure\nimport Flowtract.Schema\n\n" ++
+  "import Flowtract.GoogleSql.Core.Paths\nimport Flowtract.Schema\n\n" ++
   "/-!\nWritten by `flowtract translate`. NO VERIFICATION WAS PERFORMED OR ESTABLISHED.\n\n" ++
   "The formal model of the compiled SQL of the target below and of its dependency closure:\n" ++
-  "one plan (`Flowtract.GoogleSql.Core.Rel`) per node, in dependency order, each node a table or a\n" ++
-  "logical view (`Flowtract.GoogleSql.Core.Node`) with the types of its columns, and the declared schemas\n" ++
+  "the processing of every node in dependency order (`Flowtract.GoogleSql.Core.Stage`): one plan\n" ++
+  "(`Flowtract.GoogleSql.Core.Rel`) for a table or a logical view, the statements of a script, or what a\n" ++
+  "run does with a table that keeps its content, depending on the state before the run; and the declared schemas\n" ++
   "of the external input tables. A column of a plan is a position; in an input table only the columns\n" ++
   "whose type has a value semantics are counted, in the declared order. This file states no\n" ++
   "requirement and proves nothing. What took part is identified by the definitions at the end.\n\n" ++
@@ -344,10 +418,11 @@ def Delivered.render (d : Delivered) : String :=
   "/-- The target of the translation. -/\ndef target : String := " ++ leanStr d.target ++ "\n\n" ++
   "/-- The declared schemas of the external input tables the closure reads. -/\n" ++
   "def inputs : List Schema.Table := " ++ "[\n" ++ ",\n".intercalate (d.inputs.map Schema.Table.lean) ++ " ]\n\n" ++
+  "/-- The schemas the tables that keep their content are expected to have before a run. -/\n" ++
+  "def states : List Schema.Table := " ++ "[\n" ++ ",\n".intercalate (d.states.map Schema.Table.lean) ++ " ]\n\n" ++
   "/-- The nodes of the closure in dependency order. -/\n" ++
-  "def nodes : Closure := " ++
-  leanLines (d.nodes.map fun n => "(" ++ leanStr n.name ++ ", " ++ (if n.view then ".view" else ".table") ++ "\n    " ++
-    (relSyn n.query).lean "    " ++ "\n    " ++ cols n.columns ++ ")") ++
+  "def nodes : Stages := " ++
+  leanLines (d.nodes.map fun n => "(" ++ leanStr n.name ++ ", " ++ (stageSyn n.stage).lean "    " ++ ")") ++
   "/-- The output column names of every node, in output order. -/\n" ++
   "def columnNames : List (String × List String) := " ++
   leanLines (d.nodes.map fun n => "(" ++ leanStr n.name ++ ", [" ++ ", ".intercalate (n.columns.map (leanStr ·.1)) ++ "])") ++

@@ -89,7 +89,10 @@ theorem Expr.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
       · simp only [refuse_else] at h
         obtain ⟨_, h⟩ := h
         cases h; exact rfail_extern (by assumption) (by assumption) (Exprs.real hk hG hx hO as h1).1 L'
-      · simp only [bind_ok, orRefuse_ok] at h
+      · split at h
+        · obtain ⟨rfl, rfl, rfl⟩ := fresh_ok h1 h
+          exact rfail_fresh
+        simp only [bind_ok, orRefuse_ok] at h
         obtain ⟨e, _, h⟩ := h
         cases h; exact L'.call
   | .cast t a s, _, _, h => by
@@ -150,9 +153,9 @@ theorem Aggs.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     ∀ (as : List (Col × Agg)) {gs : List Core.AggCall} {hs : List Hoist}, Aggs.conv D W O cur as = .ok (gs, hs) →
       RLFail (meaning D w node) x o w G F node ρo cur (as.flatMap aggArgs) hs
   | [], _, _, h => by cases h; exact RLFail.nil
-  | (c, .mk f t as d n is l) :: rest, _, _, h => by
+  | (c, .mk f t as d n hv is l) :: rest, _, _, h => by
     simp only [Aggs.conv, bind_ok, refuse_else] at h
-    obtain ⟨h1, h2, h3, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
+    obtain ⟨m, h1, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
     cases h
     obtain ⟨_, hl⟩ := Exprs.real hk hG hx hO as h4
     have L := Exprs.fails hk hw hG hx hr hf hO as h4
@@ -277,8 +280,8 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
     refine aggregate_fail (Scan.real hk hG hx i h1) (Scan.fails hk hw hG hx hr hf i h1) (fun hO => Computed.run hw hr hO keys h2) (fun hO => ?_)
       (fun hO => (Computed.fails hk hw hG hx hr hf hO keys h2).append (Aggs.fails hk hw hG hx hr hf hO as h3)) h5 h
     obtain ⟨L, hl⟩ := Computed.real hk hG hx hO keys h2
-    obtain ⟨ys, h6, h7, h8, L'⟩ := Aggs.real hk hG hx hO as h3
-    exact ⟨hl, ys, h6, h7, h8, L.append L'⟩
+    obtain ⟨ys, h6, h7, L'⟩ := Aggs.real hk hG hx hO as h3
+    exact ⟨hl, ys, h6, h7, L.append L'⟩
   | .analytic hd i gs, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨q, h1, ⟨ass, hs⟩, h2, ⟨cur, r⟩, h3, P0, h4, h⟩ := h
@@ -307,6 +310,15 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
       exact .inr ⟨a', e, rfl, rfl, by simpa using h0, (Expr.real hk hG hx hO a' h1).bad⟩
   | .array hd i [] _ off on out, _, h | .array hd i (_ :: _ :: _) _ off on out, _, h | .array hd i [_] [] off on out, _, h
   | .array hd i [_] (_ :: _ :: _) off on out, _, h => by simp [Scan.conv, bind_ok] at h
+  | .grouping hd i ks as gs cs b, _, h => by
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨p, h2, h⟩ := h
+    split at h
+    · cases h
+      intro o ρo hO hh
+      obtain ⟨e, he⟩ := Scan.fails hk hw hG hx hr hf b h2 o ρo hO hh
+      exact ⟨e, .groupingErr he⟩
+    · simp at h
   | .withs hd es q, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨W', h1, p, h2, h⟩ := h
@@ -339,7 +351,7 @@ theorem Scan.fails {W : Withs} {x : Ctx} (hk : D.Known) (hw : Regular D w) (hG :
       cases h2
       obtain rfl : off = none := by simpa using h1
       exact top_fail (Scan.fails hk hw hG hx hr hf i h4) h5 h7 h8 h
-    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .analytic .., h | .setOp .., h
+    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
       simp only [bind_ok, refuse_else, orRefuse_ok] at h

@@ -120,14 +120,14 @@ theorem project_node {cs : List (Col × Expr)} {es out : List Core.Expr} {hs : L
 
 theorem aggregate_node {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {ks : List Core.Expr} {gs : List Core.AggCall} {hs : List Hoist}
     (hd : distinctIds (keys.map (·.1) ++ aggs.map (·.1)) = true)
-    (L : ∀ {o ρo}, Sees O o ρo → ks.length = keys.length ∧ ∃ ys : List (List Core.Expr × Core.AggCall), gs = ys.map (·.2) ∧ AggsAs D aggs ys ∧ (∀ a ∈ aggs, PlainAgg a) ∧
+    (L : ∀ {o ρo}, Sees O o ρo → ks.length = keys.length ∧ ∃ ys : List (List Core.Expr × Core.AggCall), gs = ys.map (·.2) ∧ AggsAs D aggs ys ∧
       LSim (meaning D w node) x o w db node ρo (slots q.cols) (keys.map (·.2) ++ aggs.flatMap aggArgs) (ks ++ ys.flatMap (·.1)) hs)
     (h1 : pick (slots (keys.map (·.1) ++ aggs.map (·.1))) h.cols (.agg ks gs (hoist hs q.cols.length q.rel)) = .ok P0)
     (h2 : checked D O P0 = .ok P) : SSim (meaning D w node) x w db node O (.aggregate h i keys aggs) P :=
   picked_node h1 h2 fun hO hc hv => by
     have hq := (hoist_clean hs _ _ hc.1).1
-    obtain ⟨hlk, ys, rfl, hy, hp, L⟩ := L hO
-    have key := fun {l t res} (h6 : q.rel.Doc w db node _ t) (h7 : Rows (slots q.cols) l t) => agg_sim (res := res) (by simp [slots]) hy hlk hp hd L hc h6 h7
+    obtain ⟨hlk, ys, rfl, hy, L⟩ := L hO
+    have key := fun {l t res} (h6 : q.rel.Doc w db node _ t) (h7 : Rows (slots q.cols) l t) => agg_sim (res := res) (by simp [slots]) hy hlk hd L hc h6 h7
     cases hv with
     | aggregate h3 h4 h5 h6 h7 =>
       obtain ⟨l, e', t, h8, h9, _⟩ := hi.ok hO hq h3

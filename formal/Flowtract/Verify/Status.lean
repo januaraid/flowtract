@@ -605,9 +605,9 @@ theorem PresentProp.of_withoutDisplay (ref : Lean.Name → String × String) (s 
     PresentProp.of ref s.withoutDisplay r.withoutDisplay c.withoutDisplay p =
       PresentProp.of ref s r c p := rfl
 
-/-- 意味: 作成者が書いたのではなく、実行がすべての命題に置く前提（`Verify.Model.premiseRefs`）か。スキーマ、外部の処理の契約、実行環境の容量で、
-名前は `schema:`、`contract:`、`environment:` で始まる。 -/
-def runPremise (a : String × String) : Bool := ["schema:", "contract:", "environment:"].any fun s => a.1.startsWith s
+/-- 意味: 作成者が書いたのではなく、実行がすべての命題に置く前提（`Verify.Program.premiseRefs`）か。入力テーブルのスキーマ、内容を持ち越すテーブルの
+期待するスキーマ、外部の処理の契約、実行環境の容量で、名前は `schema:`、`state:`、`contract:`、`environment:` で始まる。 -/
+def runPremise (a : String × String) : Bool := ["schema:", "state:", "contract:", "environment:"].any fun s => a.1.startsWith s
 
 /-- **Whether the assumptions a saved result records are the present ones**: the recorded
 list is some premises of the run itself followed by exactly the present assumptions (names and digests,
@@ -621,14 +621,16 @@ def assumptionsMatch (stated present : List (String × String)) : Bool :=
     (stated.take k).all runPremise && present.all (·.2 != "")
 
 private theorem premises_run (i : Verify.Input) : ∀ a ∈ i.premises, runPremise a = true := by
-  have pre : ∀ (p t : String), p ∈ ["schema:", "contract:", "environment:"] → ∀ d, runPremise (p ++ t, d) = true := by
+  have pre : ∀ (p t : String), p ∈ ["schema:", "state:", "contract:", "environment:"] → ∀ d, runPremise (p ++ t, d) = true := by
     intro p t hp d
     exact List.any_eq_true.2 ⟨p, hp, by simp [String.startsWith_string_iff]⟩
   intro a ha
-  unfold Verify.Input.premises Verify.Model.premiseRefs at ha
+  unfold Verify.Input.premises Verify.Program.premiseRefs at ha
   rcases List.mem_append.1 ha with ha | ha
   · rcases List.mem_append.1 ha with ha | ha
-    · obtain ⟨t, _, rfl⟩ := List.mem_map.1 ha; exact pre _ _ (by decide) _
+    · rcases List.mem_append.1 ha with ha | ha
+      · obtain ⟨t, _, rfl⟩ := List.mem_map.1 ha; exact pre _ _ (by decide) _
+      · obtain ⟨t, _, rfl⟩ := List.mem_map.1 ha; exact pre _ _ (by decide) _
     · obtain ⟨c, _, rfl⟩ := List.mem_map.1 ha; exact pre _ _ (by decide) _
   · split at ha
     · cases ha

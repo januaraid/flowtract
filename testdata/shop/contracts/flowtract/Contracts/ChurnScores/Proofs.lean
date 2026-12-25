@@ -22,7 +22,7 @@ abbrev plan : Rel :=
 theorem both : Closure.Goal (Contracts.ChurnScores.Goals.model.decls contracts) Contracts.ChurnScores.Goals.model.required Contracts.ChurnScores.Goals.model.nodes Contracts.ChurnScores.Goals.model.target
     (assumeOf Contracts.ChurnScores.Goals.model []) (postOf everyCustomerOnce) := by
   refine Closure.Goal.tables fun E db hE _ _ ha => ?_
-  obtain ⟨given, hc, hrows⟩ := inputsConform_iff.1 ha.1 _ (List.mem_singleton.2 rfl)
+  obtain ⟨given, hc, hrows⟩ := inputsConform_iff.1 ha.1.1 _ (List.mem_singleton.2 rfl)
   replace hc : db "flowtract-fixture.raw.customers" = some given := hc
   have typed : ∀ r ∈ given, r.Typed [.int64, .string] := fun r hr => (hrows r hr).stored.typed
   refine Closure.Steps.table plan fun ch => ⟨⟨⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, fun c hcon _ _ r _ => by cases hcon; exact nofun⟩, exprsSafe_static (by decide)⟩,

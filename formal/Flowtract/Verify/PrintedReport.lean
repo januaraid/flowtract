@@ -179,7 +179,9 @@ theorem partialCorrect_only_success {I S : Type} (run run' : Semantics I S) (c :
     PartialCorrect run c ↔ PartialCorrect run' c := by
   simp [PartialCorrect, h]
 
-/-- 題名: （検査器が健全なら）成功の命題の行が、テーブルが既にある実行の「すべて」に及ぶと示すなら、更新前の状態をどう差し替えても、使う前提を満たす入力で実行は必ず成功する
+/-- 題名: （検査器が健全なら）成功の命題の行が、既にある実行の「すべて」に及ぶと示すなら、更新前の状態をどう差し替えても、使う前提を満たす入力で実行は必ず成功する
+
+求める前提は 2 種類だけである。ほかの入力についての前提と、差し替えた入力についての、このツールの置く前提（期待するスキーマと実行環境の容量）。
 
 変数:
 * `E` — 信頼される翻訳
@@ -192,6 +194,8 @@ theorem partialCorrect_only_success {I S : Type} (run run' : Semantics I S) (c :
 * `sem` — その日、その答えでの、検証した版のパイプラインの意味
 * `db` — 入力のデータベース
 * `pre` — 対象テーブルの、更新前の状態
+* `a` — 受理された証明が使う前提
+* `d` — その定義
 * `t` — 成功した実行の結果
 * `o` — 実行の結果 -/
 theorem coverage_success_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E c)
@@ -199,24 +203,27 @@ theorem coverage_success_every_prestate (E : Elab) (c : Checkers) (hc : Checkers
     (h : rowCoverage c r p = some cv) (hu : cv.update = .every) :
     ∃ rd, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
       ∀ w, ∃ sem, versionSem E w r.impl.version r.spec.target = some sem ∧
-      ∀ (db : GoogleSql.Core.Database) (pre : Pipeline.PreState), asDenote E (rowUsed c r p) w db →
+      ∀ (db : GoogleSql.Core.Database) (pre : Pipeline.PreState),
+        (∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.about r.spec.target = .otherInputs → d.holds w db) →
+        (∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.about r.spec.target = .generated →
+          d.holds w (Pipeline.withPre db r.spec.target pre)) →
         (∃ t, sem (Pipeline.withPre db r.spec.target pre) (.success t)) ∧
         ∀ o, sem (Pipeline.withPre db r.spec.target pre) o → ∃ t, o = .success t := by
   have hpr := coverage_only_proved c r p cv h (Or.inr (by rw [hu]; decide))
   unfold rowCoverage at h
   split at h
   · cases h
-    have hall := ((coverageOf_spec _ _).2.1.1 hu).2
+    obtain ⟨hd, hno⟩ := ((coverageOf_spec _ _).2.2.1 hu).2
     have hg := rowUsed_sufficient E c hc r p hpr
     simp only [Goal.denote, genGoal, hk] at hg
     obtain ⟨rd, h1, h2, hw⟩ := hg
     refine ⟨rd, h1, h2, fun w => ?_⟩
     obtain ⟨sem, h3, hpc⟩ := hw w
-    refine ⟨sem, h3, fun db pre ha => hpc _ ?_⟩
-    refine (row_covers_every_prestate E c hc r p (fun u hu' => ?_) w db pre).2 ha
-    obtain ⟨hm, hab, -⟩ := (row_used_iff c r p u).1 hu'
-    rw [hab]
-    exact hall _ (List.mem_map.2 ⟨_, hm, rfl⟩)
+    refine ⟨sem, h3, fun db pre ho hgen => hpc _ (used_hold hc hd fun a hm d he => ?_)⟩
+    cases hp : d.about r.spec.target with
+    | preState => exact absurd (List.mem_map.2 ⟨a, hm, by simp [aboutOf, hc.lib, he, hp]⟩) hno
+    | generated => exact hgen a hm d he hp
+    | otherInputs => exact (d.otherInputs_any_prestate _ hp w db pre).2 (ho a hm d he hp)
   · cases h
 
 end Flowtract

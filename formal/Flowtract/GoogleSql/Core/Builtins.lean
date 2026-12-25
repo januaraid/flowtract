@@ -2,6 +2,10 @@ import Flowtract.GoogleSql.Core.Builtin.Text
 import Flowtract.GoogleSql.Core.Builtin.Text.Examples
 import Flowtract.GoogleSql.Core.Builtin.Number
 import Flowtract.GoogleSql.Core.Builtin.Arr
+import Flowtract.GoogleSql.Core.Builtin.Time
+import Flowtract.GoogleSql.Core.Builtin.Cast
+import Flowtract.GoogleSql.Core.Builtin.Json
+import Flowtract.GoogleSql.Core.Builtin.Other
 
 /-!
 # Flowtract.GoogleSql.Core.Builtins — all functions of which only some facts are known, and what a run fixes for them
@@ -14,6 +18,10 @@ inductive BuiltinFn where
   | text (f : TextFact)
   | number (f : NumberFact)
   | arr (f : ArrFact)
+  | time (f : TimeFact)
+  | cast (f : CastFact)
+  | json (f : JsonFact)
+  | other (f : OtherFact)
   deriving DecidableEq, Repr
 
 namespace BuiltinFn
@@ -22,21 +30,34 @@ def entry : BuiltinFn → Entry
   | .text f => Partly.entry f
   | .number f => Partly.entry f
   | .arr f => Partly.entry f
+  | .time f => Partly.entry f
+  | .cast f => Partly.entry f
+  | .json f => Partly.entry f
+  | .other f => Partly.entry f
 
 def code : BuiltinFn → List Nat
   | .text f => 0 :: Partly.code f
   | .number f => 1 :: Partly.code f
   | .arr f => 2 :: Partly.code f
+  | .time f => 3 :: Partly.code f
+  | .cast f => 4 :: Partly.code f
+  | .json f => 5 :: Partly.code f
+  | .other f => 6 :: Partly.code f
 
 /-- 意味: 関数の、Lean での書き方。 -/
 def ctor : BuiltinFn → Ctor
   | .text f => .mk "text" [Partly.ctor f]
   | .number f => .mk "number" [Partly.ctor f]
   | .arr f => .mk "arr" [Partly.ctor f]
+  | .time f => .mk "time" [Partly.ctor f]
+  | .cast f => .mk "cast" [Partly.ctor f]
+  | .json f => .mk "json" [Partly.ctor f]
+  | .other f => .mk "other" [Partly.ctor f]
 
 /-- 意味: すべての関数。反例のデータの読み取りに使う。 -/
 def all : List BuiltinFn :=
-  (Partly.all : List TextFact).map .text ++ (Partly.all : List NumberFact).map .number ++ (Partly.all : List ArrFact).map .arr
+  (Partly.all : List TextFact).map .text ++ (Partly.all : List NumberFact).map .number ++ (Partly.all : List ArrFact).map .arr ++
+    (Partly.all : List TimeFact).map .time ++ (Partly.all : List CastFact).map .cast ++ (Partly.all : List JsonFact).map .json ++ (Partly.all : List OtherFact).map .other
 
 theorem code_inj {f g : BuiltinFn} (h : code f = code g) : f = g := by
   cases f <;> cases g <;> simp only [code, List.cons.injEq, true_and, reduceCtorEq, false_and, Nat.reduceEqDiff] at h

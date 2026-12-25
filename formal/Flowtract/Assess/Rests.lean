@@ -16,8 +16,13 @@ namespace Flowtract.GoogleSql.Tree
 `IF`, `CASE`, `COALESCE`, `IFNULL`, `AND` and `OR` do not protect a subquery or an external call inside: the
 conversion computes it below, before the expression (`Hoist`). -/
 
+/-- 意味: 式の前に計算しておくものが、失敗しうるか。行ごとに新しい値を返す関数（RAND、GENERATE_UUID）は失敗しない。 -/
+def Hoist.canFail : Hoist → Bool
+  | .fresh _ => false
+  | _ => true
+
 mutual
-/-- 意味: 式の変換が、式の前に計算しておくもの（副問い合わせと、契約のある関数の呼び出し）を持つか。 -/
+/-- 意味: 式の変換が、式の前に計算しておくもののうち、失敗しうるもの（副問い合わせと、契約のある関数の呼び出し）を持つか。 -/
 def Expr.hoists (D : Decls) : Expr → Bool
   | .lit .. | .col .. | .makeStruct .. => false
   | .call f _ as => Exprs.hoists D as || f.name ∉ lazyNames && (scalarCallee D f).isSome
@@ -29,7 +34,7 @@ def Exprs.hoists (D : Decls) : List Expr → Bool
 end
 
 mutual
-/-- 題名: 式の前に計算しておくものがあるかどうかは、変換の結果と一致する
+/-- 題名: 式の前に計算しておく、失敗しうるものがあるかどうかは、変換の結果と一致する
 
 **`Expr.hoists` is what the conversion does.**
 
@@ -38,7 +43,7 @@ mutual
 * `a` — 式
 * `x` — 変換の結果。式と、その前に計算しておくもの -/
 theorem Expr.hoists_conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : ∀ (a : Expr) {x : Core.Expr × List Hoist},
-    a.conv D W o cur = .ok x → a.hoists D = !x.2.isEmpty
+    a.conv D W o cur = .ok x → a.hoists D = x.2.any (·.canFail)
   | .lit .., _, h => by
     simp only [Expr.conv, bind, Except.bind] at h
     repeat' split at h
@@ -87,12 +92,12 @@ theorem Expr.hoists_conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : ∀
           split at h
           · rename_i c hc
             repeat' split at h
-            all_goals first | (cases h; done) | (cases h; simp [Expr.hoists, hl, hc])
+            all_goals first | (cases h; done) | (cases h; simp [Expr.hoists, hl, hc, Hoist.canFail])
           · rename_i hc
             repeat' split at h
-            all_goals first | (cases h; done) | (cases h; simp [Expr.hoists, hl, hc, this])
+            all_goals first | (cases h; done) | (cases h; simp [Expr.hoists, hl, hc, this, Hoist.canFail])
 theorem Exprs.hoists_conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : ∀ (as : List Expr) {x : List Core.Expr × List Hoist},
-    Exprs.conv D W o cur as = .ok x → Exprs.hoists D as = !x.2.isEmpty
+    Exprs.conv D W o cur as = .ok x → Exprs.hoists D as = x.2.any (·.canFail)
   | [], _, h => by cases h; rfl
   | a :: as, _, h => by
     unfold Exprs.conv at h
@@ -113,8 +118,7 @@ theorem Exprs.hoists_conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : �
           cases h
           have hp : (partOf a).isNone = true := by simpa using hp
           simp only [Exprs.hoists, hp, h1, h2, Bool.true_and]
-          generalize Prod.snd _ = l
-          cases l <;> rfl
+          exact List.any_append.symm
 end
 
 mutual
@@ -138,7 +142,7 @@ def Computed.unprotected (D : Decls) : List (Col × Expr) → Bool
   | (_, a) :: as => a.unprotected D || Computed.unprotected D as
 def Aggs.unprotected (D : Decls) : List (Col × Agg) → Bool
   | [] => false
-  | (_, .mk _ _ as _ _ _ _) :: rest => Exprs.unprotected D as || Aggs.unprotected D rest
+  | (_, .mk _ _ as _ _ _ _ _) :: rest => Exprs.unprotected D as || Aggs.unprotected D rest
 def Wins.unprotected (D : Decls) : List (Col × Win) → Bool
   | [] => false
   | (_, .mk _ _ as _ _ _) :: rest => Exprs.unprotected D as || Wins.unprotected D rest
@@ -169,11 +173,18 @@ def Scan.unprotected (D : Decls) : Scan → Bool
   | .analytic _ i gs => i.unprotected D || Groups.unprotected D gs
   | .setOp _ _ is => Inputs.unprotected D is
   | .array _ i as _ _ on _ => Scan.unprotected? D i || Exprs.unprotected D as || Expr.unprotected? D on
+  | .grouping _ _ _ _ _ _ b => b.unprotected D
   | .withs _ es q => Entries.unprotected D es || q.unprotected D
   | .tvf _ _ _ _ _ as _ _ => Args.unprotected D as
   | .orderBy _ i _ => i.unprotected D
   | .limit _ i c off => i.unprotected D || Expr.unprotected? D c || Expr.unprotected? D off
 end
+
+/-- 意味: ノードの、どれかの場合の、どれかの文についての同じ判定。 -/
+def Stage.unprotected (D : Decls) : Stage → Bool
+  | .single _ s => s.scan.unprotected D
+  | .script s => s.any (·.stmt.scan.unprotected D)
+  | .update c u r => (c ++ u ++ r.getD []).any (·.stmt.scan.unprotected D)
 
 end Flowtract.GoogleSql.Tree
 
@@ -196,7 +207,7 @@ structure Rests where
 def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rests :=
   { contracts := (T.nodes.flatMap (·.calls)).eraseDups
     premises := T.premises
-    unprotected := (T.nodes.filter fun n => n.stmt.scan.unprotected (Translate.treeDecls [] cs)).map (·.name) }
+    unprotected := (T.nodes.filter fun n => n.source.unprotected (Translate.treeDecls [] cs)).map (·.name) }
 
 theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.Delivered} {f : Callee} :
     f ∈ (Rests.of cs T).contracts ↔ ∃ n ∈ T.nodes, f ∈ n.calls := by
@@ -254,7 +265,7 @@ theorem Rests.size_marked {r : Rests} {p : SizeKind × List String} (h : p ∈ r
   List.mem_filter.2 ⟨Mark.mem_all _, List.any_eq_true.2 ⟨p, h, by simp⟩⟩
 
 theorem Rests.unprotected_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {n} (hn : n ∈ T.nodes)
-    (h : n.stmt.scan.unprotected (Translate.treeDecls [] cs) = true) : .unprotected ∈ (Rests.of cs T).marks := by
+    (h : n.source.unprotected (Translate.treeDecls [] cs) = true) : .unprotected ∈ (Rests.of cs T).marks := by
   have hm : n.name ∈ (Rests.of cs T).unprotected := List.mem_map_of_mem (List.mem_filter.2 ⟨hn, h⟩)
   refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
   cases hc : (Rests.of cs T).unprotected with

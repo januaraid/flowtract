@@ -132,10 +132,10 @@ def supportedFunctions : List String :=
   ((GoogleSql.Tree.lazyNames ++ GoogleSql.Tree.tableNames).map GoogleSql.functionWord).eraseDups
 
 /-- 意味: 解析器が答える名前 `name` の関数に、変換が使う意味があること。引数をすべては評価しない関数の規則、行ごとの関数の表
-（日付の部分ごと）、集約関数の表、窓関数の表のどれかで引けること。 -/
+（日付の部分ごと）、集約関数の表、窓関数の表、呼び出すたびに新しい値を返す関数の表のどれかで引けること。 -/
 def HasMeaning (name : String) : Prop :=
   name ∈ GoogleSql.Tree.lazyNames ∨ (∃ parts, (GoogleSql.Tree.opOf name parts).isSome) ∨
-    (GoogleSql.Tree.aggOf name).isSome ∨ (GoogleSql.Tree.winOf name).isSome
+    GoogleSql.Tree.isAgg name = true ∨ GoogleSql.Tree.isPos name = true ∨ (GoogleSql.Tree.freshOf name).isSome = true
 
 /-- 題名: 対応している関数の一覧のもとになる名前は、変換が意味を引ける名前と、過不足なく同じである
 
@@ -149,8 +149,8 @@ theorem meantName_iff (name : String) :
     simp only [GoogleSql.Tree.opOf, GoogleSql.Tree.lookup_mem, List.mem_map]
     exact ⟨fun ⟨_, x, hx, e⟩ => ⟨x, hx, by rw [e]⟩, fun ⟨x, hx, e⟩ => ⟨x.1.2, x, hx, by rw [← e]⟩⟩
   unfold HasMeaning GoogleSql.Tree.tableNames
-  rw [hop, List.mem_append, List.mem_eraseDups, List.mem_append, List.mem_append,
-    GoogleSql.Tree.aggOf, GoogleSql.Tree.winOf, GoogleSql.Tree.lookup_mem, GoogleSql.Tree.lookup_mem, or_assoc]
+  rw [hop, List.mem_append, List.mem_eraseDups, List.mem_append, List.mem_append, List.mem_append,
+    GoogleSql.Tree.isAgg, GoogleSql.Tree.isPos, GoogleSql.Tree.freshOf, GoogleSql.Tree.lookup_mem, GoogleSql.Tree.lookup_mem, GoogleSql.Tree.lookup_mem, or_assoc, or_assoc]
 
 /-- 意味: 変換が読む種類のノードの名前。解析器の答えを読む規則の表（式と走査）そのものから取り出す。 -/
 def readNodes : List String :=

@@ -11,7 +11,7 @@ tree permits, whatever the tree has chosen, wherever the expression meets no err
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (World Site Callee Row Source Err Res Value Table Each Shuffle)
+open Core (World Site Callee Row Source Err Res Value Table Each Shuffle EDen)
 
 /-! ## Successful conversions -/
 
@@ -98,6 +98,7 @@ def Hoist.One (h : Hoist) (ρ : Row) (v : Value) : Prop :=
   | .sub k q => ∃ t, q.Doc w db node ρ t ∧ v = (Core.Den.subVal k ⟨t, true, [], [], []⟩).val
   | .call f as => w.Answers node f [] [Core.rowOf (Core.exprsOf w.env ρo.full as) ρ] (.ok [[v]])
   | .value e => v = valOf w.env ρo ρ e
+  | .fresh f => f.Allows v = true
 
 def Hoists : List Hoist → Row → Row → Prop
   | [], ρ, ρ' => ρ' = ρ
@@ -109,6 +110,7 @@ def Hoist.Clean (h : Hoist) (ρ : Row) : Prop :=
   | .call f as => (∀ e ∈ as, Fine w.env ρo ρ e) ∧ ∀ s : Site, s.node = node →
       (Core.oneValue (w.ext s f ⟨[], [Core.rowOf (Core.exprsOf w.env ρo.full as) ρ]⟩)).errs = []
   | .value e => Fine w.env ρo ρ e
+  | .fresh _ => True
 
 /-- No hoisted operator meets an error on the row, whatever those before it give. -/
 def HClean : List Hoist → Row → Prop
@@ -146,6 +148,7 @@ theorem HClean.exists : ∀ {hs : List Hoist} {ρ : Row}, HClean w db node ρo h
       | .sub k q, hc => obtain ⟨t, ht⟩ := doc_exists q hc.1; exact ⟨_, t, ht, rfl⟩
       | .call f as, hc => obtain ⟨v, hv⟩ := oneValue_ok (hc.2 ⟨node, []⟩ rfl); exact ⟨v, _, rfl, hv⟩
       | .value e, _ => exact ⟨_, rfl⟩
+      | .fresh f, _ => exact ⟨_, f.value_allowed none⟩
     obtain ⟨v, hv⟩ := this
     obtain ⟨ρ', h'⟩ := HClean.exists (hc.2 v hv)
     exact ⟨ρ', v, hv, h'⟩
@@ -188,6 +191,55 @@ theorem row_value {n : Nat} {ρ : Row} (e : Core.Expr) (h : ρ.length = n) :
   refine List.ext_getElem (by simp) fun i h1 h2 => ?_
   simp only [List.getElem_map, List.getElem_range, Function.comp, Core.Expr.eval, Core.cellAt_full (List.getElem?_eq_getElem h2)]; rfl
 
+/-! ### A column of new values -/
+
+theorem keys_one {α β : Type} [DecidableEq β] (k : β) : ∀ l : List α, l ≠ [] → Core.Den.keysOf (fun _ => k) l = [k]
+  | [], h => absurd rfl h
+  | a :: l, _ => by rw [Core.Den.keysOf, List.map_cons, List.eraseDups_cons, List.filter_eq_nil_iff.2 (by simp)]; rfl
+
+/-- Without keys all rows make one group, if there is a row. -/
+theorem groups_one (env : Core.Env) (o : Core.Cells) (u : Table) (hu : u ≠ []) : Core.Den.groups (Core.rowOf (Core.exprsOf env o [])) u = [([], u)] := by
+  have e : Core.rowOf (Core.exprsOf env o []) = fun _ => [] := by funext r; simp [Core.rowOf, Core.exprsOf]
+  rw [e]; simp only [Core.Den.groups, keys_one [] u hu, Core.Den.groupOf]; simp
+
+theorem fresh_run {s : Site} {sh : Shuffle Row} {f : Core.FreshFn} {rows : List Row} {i : Nat} :
+    (Core.WinFn.pos (.fresh f) 0 none []).run w s sh rows i = .pure (f.value ((sh.tag i).free (Core.winArgs 0 rows))) := by
+  simp [Core.WinFn.run, Core.PosFn.run, Core.PosFn.fits, Core.PosFn.number, Core.PosFn.value]
+
+/-- Rows with a new value each, as a list of values. -/
+theorem fresh_split {f : Core.FreshFn} : ∀ {u m : Table}, Each (fun ρ ρ' => ∃ v, f.Allows v = true ∧ ρ' = ρ ++ [v]) u m →
+    ∃ vs : List Value, vs.length = u.length ∧ (∀ v ∈ vs, f.Allows v = true) ∧ m = List.zipWith (fun r v => r ++ [v]) u vs
+  | [], [], _ => ⟨[], rfl, nofun, rfl⟩
+  | _ :: _, _ :: _, ⟨⟨v, h1, h2⟩, h⟩ => by
+    obtain ⟨vs, h3, h4, rfl⟩ := fresh_split h
+    exact ⟨v :: vs, by simp [h3], by simpa using ⟨h1, h4⟩, by rw [h2]; rfl⟩
+
+theorem fresh_join {f : Core.FreshFn} : ∀ {u : Table} {vs : List Value}, vs.length = u.length → (∀ v ∈ vs, f.Allows v = true) →
+    Each (fun ρ ρ' => ∃ v, f.Allows v = true ∧ ρ' = ρ ++ [v]) u (List.zipWith (fun r v => r ++ [v]) u vs)
+  | [], [], _, _ => trivial
+  | _ :: _, v :: _, h, h' => ⟨⟨v, h' v (.head _), rfl⟩, fresh_join (Nat.succ.inj h) fun x hx => h' x (.tail _ hx)⟩
+
+/-- Values the function may return are the values of the window of some choice. -/
+theorem fresh_gives {f : Core.FreshFn} {rows : List Row} {vs : List Value} (hl : vs.length = rows.length) (hv : ∀ v ∈ vs, f.Allows v = true) :
+    ∃ (s : Site) (sh : Shuffle Row), s.node = node ∧ vs = (List.range rows.length).map fun i => ((Core.WinFn.pos (.fresh f) 0 none []).run w s sh rows i).val := by
+  refine ⟨⟨node, []⟩, .tagged fun i => { run := id, perm := fun _ => .refl _, free := fun _ => (vs[i]?).getD none }, rfl, ?_⟩
+  refine List.ext_getElem (by simp [hl]) fun i h1 h2 => ?_
+  simp only [List.getElem_map, List.getElem_range, fresh_run, EDen.pure, Shuffle.tag, Shuffle.tagged, List.getElem?_eq_getElem h1, Option.getD_some]
+  exact (Core.FreshFn.value_self (hv _ (List.getElem_mem h1))).symm
+
+theorem fresh_doc {f : Core.FreshFn} {q : Core.Rel} {u m : Table} (hq : q.Doc w db node ρo u)
+    (h : Each (fun ρ ρ' => ∃ v, f.Allows v = true ∧ ρ' = ρ ++ [v]) u m) :
+    (Core.Rel.window [] [] (.pos (.fresh f) 0 none []) [] q).Doc w db node ρo m := by
+  refine ⟨u, hq, ?_⟩
+  by_cases hu : u = []
+  · subst hu; cases m with
+    | nil => exact ⟨[], trivial, .refl _⟩
+    | cons => exact h.elim
+  · obtain ⟨vs, h1, h2, rfl⟩ := fresh_split h
+    refine ⟨[_], ?_, by rw [List.flatten_singleton]⟩
+    rw [groups_one _ _ u hu]
+    exact ⟨⟨u, vs, .refl _, List.pairwise_of_forall fun _ _ => rfl, fresh_gives (by simpa using h1) h2, rfl⟩, trivial⟩
+
 /-- The plan with the hoisted operators, row by row. -/
 theorem hoist_doc : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel) {u u' : Table}, q.Doc w db node ρo u → (∀ ρ ∈ u, ρ.length = n) →
     Each (Hoists w db node ρo hs) u u' → (hoist hs n q).Doc w db node ρo u'
@@ -217,6 +269,7 @@ theorem hoist_doc : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel) {u u' : Table
     | .call f as, h1 => exact ⟨u, hq, m, h1, .refl _⟩
     | .value e, h1 =>
       exact ⟨u, hq, .of_eq (Each.eq_map (Each.mono_mem (fun a ha b ⟨v, h3, h4⟩ => by rw [row_value e (hn a ha), h4, h3]) h1)).symm⟩
+    | .fresh f, h1 => exact fresh_doc hq h1
 
 theorem hoist_clean : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel), (hoist hs n q).DocClean w db node ρo →
     q.DocClean w db node ρo ∧ ∀ u, q.Doc w db node ρo u → (∀ ρ ∈ u, ρ.length = n) → ∀ ρ ∈ u, HClean w db node ρo hs ρ
@@ -228,6 +281,7 @@ theorem hoist_clean : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel), (hoist hs 
       | .sub k s, h1 => exact h1
       | .call f as, h1 => exact h1
       | .value e, h1 => exact ⟨h1.1, fun u hu ρ hρ => h1.2 u hu ρ hρ e (by simp)⟩
+      | .fresh f, h1 => exact ⟨h1.1, fun _ _ _ _ => trivial⟩
     refine ⟨hh.1, fun u hu hn ρ hρ => ⟨hh.2 u hu ρ hρ, fun v hv => ?_⟩⟩
     -- the table in which this row gets `v`
     have hx : ∀ x : Row, x ∈ u → ∃ v', h.One w db node ρo x v' ∧ (x = ρ → v' = v) := fun x hx => by
@@ -244,6 +298,7 @@ theorem hoist_clean : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel), (hoist hs 
       | .call f as, hm => exact ⟨u, hu, m, Each.mono (fun a b ⟨v, h, e'⟩ => ⟨v, h.1, e'⟩) hm, .refl _⟩
       | .value e, hm =>
         exact ⟨u, hu, .of_eq (Each.eq_map (Each.mono_mem (fun a ha b ⟨v, h3, h4⟩ => by rw [row_value e (hn a ha), h4, h3.1]) hm)).symm⟩
+      | .fresh f, hm => exact fresh_doc hu (Each.mono (fun a b ⟨v, h3, h4⟩ => ⟨v, h3.1, h4⟩) hm)
     · obtain ⟨i, hi⟩ := List.getElem?_of_mem hρ
       obtain ⟨b, hb, v', ⟨_, e⟩, rfl⟩ := Each.get hm hi
       rw [← e rfl]; exact List.mem_of_getElem? hb

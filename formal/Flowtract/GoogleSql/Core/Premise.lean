@@ -35,11 +35,14 @@ end
 def AggFn.sizes : AggFn → List SizeKind
   | .countStar | .count | .countDistinct => [.count]
   | .arrayAgg | .arrayAggBy .. => [.length]
+  | .of _ a => a.sizes
+  | .lib f => f.entry.sizes
   | _ => []
 
 def WinFn.sizes : WinFn → List SizeKind
   | .rowNumber => [.rowNumber]
-  | .whole a => a.sizes
+  | .whole a | .frame a _ _ _ => a.sizes
+  | .pos f _ _ _ => f.sizes
   | _ => []
 
 /-- **The sizes a plan measures**: what the premises about the environment are generated from.
@@ -198,7 +201,12 @@ theorem extErrs_sized {S : List SizeKind} (o : Except Err Table) : Sized S (Den.
 
 theorem AggFn.size_errs (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) (a : AggFn) :
     Sized a.sizes (a.run w s ord rows).errs := by
-  cases a <;> simp only [AggFn.run, AggFn.sizes]
+  induction a generalizing ord rows <;> simp only [AggFn.run, AggFn.sizes]
+  case of m a ih =>
+    split
+    · exact .single nofun
+    · exact ih _ _
+  case lib f => exact fun k hk => f.ok.sized _ _ k hk
   case countStar | count | countDistinct => exact sizeDen_sized _ _
   case sum => exact sumDen_sized _
   case min | max | anyValue | stringAgg => exact .nil
@@ -216,7 +224,12 @@ theorem WinFn.size_errs (w : World) (s : Site) (ord : Shuffle Row) (rows : List 
   case rowNumber => exact sizeDen_sized _ _
   case lag | lead => exact .nil
   case sumRows => exact sumDen_sized _
-  case whole a => exact a.size_errs w s ord rows
+  case whole a => exact a.size_errs w s _ rows
+  case frame a args fr dirs => exact a.size_errs w s _ _
+  case pos f args fr dirs =>
+    intro k hk
+    rcases PosFn.run_errs hk with ⟨h, _⟩ | ⟨h, h'⟩ <;> cases h
+    exact h'
   case ext =>
     split
     · split

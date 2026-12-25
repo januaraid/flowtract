@@ -171,14 +171,6 @@ reading_phrase vdSupportedKind (g : Dependency.Graph) (n : String) :
   note "対応する種類は table、view、incremental。グラフに無いノードは偽。" := supportedKind g n = true
 reading_phrase vdSupportedKindValue (g : Dependency.Graph) (n : String) : "{n}が{g}にある対応する種類のノードかの判定値" := supportedKind g n
 reading_phrase vdSupportedKindFor (g : Dependency.Graph) : "{g}について、対応する種類のノードかをノードごとに決める判定" := supportedKind g
-reading_phrase vdReadsDeclared (g : Dependency.Graph) (res : Digest → Option (NodeProgram Statement)) (n : String) :
-    "{g}のノード{n}について、{res}で解決した定義は依存グラフと合っていると判定される"
-  note "作成のクエリと、別に持つ全件更新のクエリが読むのは宣言された依存先。増分の宣言があるのは種別が incremental のとき、かつそのときに限る。増分クエリが読むのは依存先か、グラフが参照を記録している自分自身。キーによる更新にはキーがある。グラフに無いノードは偽、定義を解決できないノードは真。" :=
-  readsDeclared g res n = true
-reading_phrase vdReadsDeclaredValue (g : Dependency.Graph) (res : Digest → Option (NodeProgram Statement)) (n : String) :
-    "{g}のノード{n}の、{res}で解決した定義が依存グラフと合っているかの判定値" := readsDeclared g res n
-reading_phrase vdReadsDeclaredFor (g : Dependency.Graph) (res : Digest → Option (NodeProgram Statement)) :
-    "{g}と{res}について、解決した定義が依存グラフと合っているかをノードごとに決める判定" := readsDeclared g res
 
 reading_phrase vdVersionOk (c : Checkers) (t : String) (v : VersionIdentity) (o : List String) :
     "{v}は、{c}のもとで対象：{t}と依存閉包の並び：{o}について検査済みで対応範囲内と判定される"

@@ -179,7 +179,10 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "* If the pipeline can fail on an admissible input, this goal is false: do not force a proof (see \"Rules\"). An assumption about the input data that excludes the failure is a change of the requirement system.",
         "* **A WHERE filter does not make a failing select-list expression safe.** " ++ droppedRowLimit ++ " So for a query like `SELECT x + 1 … WHERE x < 100` normal execution is not provable without an assumption that bounds `x` on every row of the input (not only on the rows the filter keeps).",
         "* Rows of the input tables in the model (the columns a proof addresses by position; `inputsConform_iff` gives `h : InputRow t r` for a row `r` of the declared table `t`: `h.stored.typed : r.Typed <the types in this order>`, `h.notNull : i ∈ requiredColumns t → r[i]? ≠ some none`). That a column marked REQUIRED holds no NULL, and that there is no NULL array and no array with a NULL element, is a premise of every goal, generated from the declared schema; it is not listed among the stated assumptions and need not be stated. `Value.int_cases` and `Value.bool_cases` give the value of a typed column. Every other column, and every column of the target and of an intermediate table, may hold NULL:"] ++
-        i.model.inputs.map (fun t => "  " ++ modelRowLine t) ++ [""]))
+        i.model.inputs.map (fun t => "  " ++ modelRowLine t) ++
+        (if i.model.states.isEmpty then [] else
+          ["* Tables that keep their content between runs, with the columns they have where they exist before the run:"] ++
+          i.model.states.map (fun t => "  " ++ modelRowLine t)) ++ [""]))
   let unformalized := section_ "Conditions without a formal proposition (not part of this task)"
     (if i.system.unformalized.isEmpty then ["None."] else
       ["These conditions of the requirement system have no formal proposition. Nothing is to be proved for them, and nothing may be claimed for them.", ""] ++
@@ -237,15 +240,16 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     (["All of these are proved in the formal package (`Flowtract.GoogleSql.Core`, `Flowtract.Verify`); you may use them, or any other declaration of the formal package and of the Lean distribution, or open the definitions yourself. Each is given by its documentation comment and its statement as Lean prints it under `open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core` (not as written in the source, and without its proof).",
       ""] ++ shownItems "lemma")
   -- the plans of the tables as the core runs them (views in place, conditions pushed), for `Closure.Steps.table`
+  let shape : Flowtract.Verify.Model := i.model.plain?.getD (i.model.at fun _ => ⟨true, false⟩)
   let plans : List (String × GoogleSql.Core.Rel) :=
-    (i.model.nodes.foldl (init := (([], []) : GoogleSql.Core.Views × List (String × GoogleSql.Core.Rel))) fun acc n =>
+    (shape.nodes.foldl (init := (([], []) : GoogleSql.Core.Views × List (String × GoogleSql.Core.Rel))) fun acc n =>
       match n.2 with
       | .view q _ => ((n.1, acc.1.plan q) :: acc.1, acc.2)
       | .table q _ => (acc.1, acc.2 ++ [(n.1, (acc.1.plan q).push [])])).2
   -- the target is a table: one step per table. `Closure.Goal.tables` if no table has an array column (the stored rows are
   -- those of the query), else `Closure.Goal.storedTables`
-  let byTables := GoogleSql.Core.Closure.hasTable i.model.nodes i.model.target
-  let asIs := i.model.nodes.all fun n => n.2.cols.all GoogleSql.Core.SqlType.storedAsIs
+  let byTables := GoogleSql.Core.Closure.hasTable shape.nodes shape.target
+  let asIs := shape.nodes.all fun n => n.2.cols.all GoogleSql.Core.SqlType.storedAsIs
   let goalLemma := if asIs then "Closure.Goal.tables" else "Closure.Goal.storedTables"
   let stepLemma := if asIs then "Closure.Steps.table" else "Closure.StoredSteps.table"
   let all := i.contractsTerm
@@ -273,7 +277,15 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
   let evidenceName := info.evidenceConst.toName
   let evidenceNs := evidenceName.getPrefix
   let proofsNs := firstProofModule
-  let hints := section_ "One way to start (not a rule)"
+  let casesHint := section_ "One way to start (not a rule)"
+    ["The goals of this run are statements about `" ++ ns ++ ".program`, a pipeline with **cases**: a table that keeps its content between runs is there or not before the run, and the run is a full refresh of it or not. `Program.postGoal`, `Program.runGoal` and `Program.successGoal` are the goals of a model for every case `p`, about the model `" ++ ns ++ ".program.at p`; `Program.satGoal` asks for one run in the case in which every such table is there.",
+      "",
+      "1. `intro p`, and split what `p` says of each table that keeps its content: " ++ ", ".intercalate (i.model.states.map fun t => "`p \"" ++ t.table ++ "\"`") ++ ". `" ++ ns ++ ".program.at p` then computes to a model without cases.",
+      "2. For each case go on as for a pipeline without cases: `goals_iff`, then `" ++ goalLemma ++ "` and `" ++ stepLemma ++ "` once per statement, in their order. The result of a table with cases has the name of the table followed by `@after`; the name of the table itself is its content before the run.",
+      "3. What holds of the content before the run is known only as far as a stated assumption says it. An assumption about such a table says nothing where the table is not there. `stateSatisfies \"<table>\" <property>` is an assumption of this form; with it, `Program.after_every_run` says that the property holds after every sequence of runs.",
+      "",
+      "Aggregates, joins, windows and external functions: `.lake/packages/flowtract-formal/Flowtract/GoogleSql/Core/Cases/`. A pipeline without cases, with all its theorems: `.lake/packages/flowtract-formal/Flowtract/Examples/TwoTables.lean`."]
+  let hints := if !i.plain then casesHint else section_ "One way to start (not a rule)"
     (["`goals_iff` says that normal execution and a postcondition under the same assumptions are one statement, `Closure.Goal`. " ++
         (if byTables then
           "`" ++ goalLemma ++ "` turns it into one step per table, in the order of the pipeline (`" ++ stepLemma ++ "`). At a table there are two things to show" ++
@@ -308,9 +320,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
           "  refine " ++ goalLemma ++ " fun E db hE _ _ ha => ?_\n" ++
           "  -- the input tables exist, and their rows have the declared types\n" ++
           String.join (tables.map fun (t, k) =>
-            "  obtain ⟨rows" ++ k ++ ", hdb" ++ k ++ ", hrows" ++ k ++ "⟩ := inputsConform_iff.1 ha.1 _ (List.getElem_mem (l := " ++ ns ++ ".model.inputs) (n := " ++ toString (k.toNat! - 1) ++ ") (by decide))\n" ++
+            "  obtain ⟨rows" ++ k ++ ", hdb" ++ k ++ ", hrows" ++ k ++ "⟩ := inputsConform_iff.1 ha.1.1 _ (List.getElem_mem (l := " ++ ns ++ ".model.inputs) (n := " ++ toString (k.toNat! - 1) ++ ") (by decide))\n" ++
             "  replace hdb" ++ k ++ " : db \"" ++ t.table ++ "\" = some rows" ++ k ++ " := hdb" ++ k ++ "\n") ++
-          (if firstStated.isEmpty then "" else "  -- an assumption: `(ha.2 _ (by simp)).2`, about `restrictTo … db`; `simpa [restrictTo, <the assumption>]` opens it\n") ++
+          (if firstStated.isEmpty then "" else "  -- an assumption: `(ha.1.2 _ (by simp)).2`, about `restrictTo … db`; `simpa [restrictTo, <the assumption>]` opens it\n") ++
           String.join (plans.zipIdx.map fun (n, k) =>
             let k := toString (k + 1)
             "  -- " ++ inComment n.1 ++ "\n" ++
@@ -379,6 +391,10 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "`witness` does not depend on `used`: it is always about **all** assumptions stated for the proposition (for normal execution: all of the system)."]) ++
      ["",
       "**When you cannot write the satisfiability theorem**, leave `witness` out and keep the rest. The item is then reported as not proved and nothing is established: an omission, a proof method that is missing and assumptions that cannot hold together look the same to Flowtract, and it does not guess. Look for the contradiction: take the smallest input that could satisfy the assumptions and see which one fails. Report a contradiction only if you proved it in Lean (`¬ satGoal " ++ ns ++ ".model " ++ all ++ " [ … ]`, in your own file; it is no evidence for Flowtract), otherwise say that satisfiability is unproved, what you suspect and what you tried. Changing an assumption is its owner's decision; the SQL is not the cause."])
+  -- a run of a pipeline with cases is a run of the model of its case
+  let mdl := if i.plain then ns ++ ".model" else "(myCounterexample.model " ++ ns ++ ".program)"
+  let refutesPost := if i.plain then "postRefutes " ++ ns ++ ".model " else "Program.postRefutes " ++ ns ++ ".program "
+  let refutesRun := if i.plain then "runRefutes " ++ ns ++ ".model " else "Program.runRefutes " ++ ns ++ ".program "
   let counterexamples := section_ "If a goal is false: a counterexample"
     (["A proof that cannot be written and a requirement that is violated are different things. If the SQL does not satisfy a statement, or can fail on an admissible input, you can show it: write a **counterexample**, which Flowtract checks. Without a checked counterexample the result of the proposition is only \"not proved\".",
       "",
@@ -394,18 +410,20 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "",
       "The theorem is",
       "",
-      "* for a proposition of the kind `post`: `postRefutes " ++ ns ++ ".model " ++ all ++ " <statement> [<stated assumptions>] <data>`: the run is one the goal speaks about, it succeeds, and its table does not satisfy the statement;",
-      "* for normal execution and the kind `success`: `runRefutes " ++ ns ++ ".model " ++ all ++ " [<stated assumptions>] <data>`: the run is one the goal speaks about, and the stated error is possible in it.",
+      "* for a proposition of the kind `post`: `" ++ refutesPost ++ all ++ " <statement> [<stated assumptions>] <data>`: the run is one the goal speaks about, it succeeds, and its table does not satisfy the statement;",
+      "* for normal execution and the kind `success`: `" ++ refutesRun ++ all ++ " [<stated assumptions>] <data>`: the run is one the goal speaks about, and the stated error is possible in it.",
       "",
       "The list of assumptions is the one the goal is stated under (see \"What to prove\"), all of it: the common assumptions and the individual ones of this proposition; for normal execution all stated assumptions. An input that violates one of them, or a row the declared schema does not permit, is no counterexample.",
       ""] ++
      (i.model.inputs.map modelRowLine) ++
+     (if i.model.states.isEmpty then [] else
+       ["", "Tables that keep their content between runs. List one in `inputs` with its rows **before** the run if it is there (an empty list of rows: it is there and empty); leave it out if it does not exist yet. `refresh := [\"<table>\"]` makes the run a full refresh of it, where the project permits one:"] ++ i.model.states.map modelRowLine) ++
      ["",
       "Values are written `Value.int 7`, `Value.int (-3)`, `Value.bool true`, `Value.str \"a\"`, `none` for NULL, and `some (.date 0)`, `some (.timestamp 0)`, `some (.float (.ofBits 0))`, `some (.arr [ … ])`, `some (.struct [ … ])`. The data are read as written: no computation and no reference to another constant (also no `{ x with … }`). Use few rows and simple values.",
       "",
       "* `reference` (`.written` by default): which evaluation shows the violation. `.written` says that the run follows the SQL as it is written, every operator after the one it reads from and every branch only when it is taken; an error shown has to be a reason why that run has no result. `.early` says that it needs the freedom the documentation leaves to the engine (an expression computed for a row a condition drops, an operand of AND computed although another one decides). Try `.written` first; the report tells the two apart, and `.early` is the weaker finding.",
       "",
-      "The run is a computation, so the theorem usually is one too: `postRefutes_of` and `runRefutes_of` take the world for what the data do not list (`plainWorld`), the choices of the engine (`fun _ => {}`: none), `rfl`, `by decide` for the well-formedness of the data, and `by same_run` for what the run shows. If `same_run` is refused, the run does not show what the data say (or shows it only with `reference := .early`): `#eval (" ++ ns ++ ".model.run (myCounterexample.world plainWorld) myCounterexample.db fun _ => {})` prints it (remove the `#eval` afterwards), and `askWorld` in the place of `plainWorld` prints the external calls that are not listed. The places to state as `cause` are printed by `#eval` of `(Closure.failures (myCounterexample.world plainWorld) " ++ ns ++ ".model.nodes " ++ ns ++ ".model.target (fun _ => {}) myCounterexample.db).map fun c => (c.node, c.at_.path, c.at_.expr, c.at_.sub)` for `.written`, and of the same with `Closure.causes` for `.early`; the two lists count places in different plans and are not exchanged.",
+      "The run is a computation, so the theorem usually is one too: `postRefutes_of` and `runRefutes_of` take the world for what the data do not list (`plainWorld`), the choices of the engine (`fun _ => {}`: none), `rfl`, `by decide` for the well-formedness of the data, and `by same_run` for what the run shows. If `same_run` is refused, the run does not show what the data say (or shows it only with `reference := .early`): `#eval (" ++ mdl ++ ".run (myCounterexample.world plainWorld) myCounterexample.db fun _ => {})` prints it (remove the `#eval` afterwards), and `askWorld` in the place of `plainWorld` prints the external calls that are not listed. The places to state as `cause` are printed by `#eval` of `(Closure.failures (myCounterexample.world plainWorld) " ++ mdl ++ ".nodes " ++ mdl ++ ".target (fun _ => {}) myCounterexample.db).map fun c => (c.node, c.at_.path, c.at_.expr, c.at_.sub)` for `.written`, and of the same with `Closure.causes` for `.early`; the two lists count places in different plans and are not exchanged.",
       "",
       "**An error on a row a condition drops.** " ++ droppedRowLimit ++ "",
       "",
@@ -421,14 +439,14 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "  shown := .success [[ … ]]   -- the rows of " ++ inComment i.translation.target ++ " in that run\n" ++
         "  note := \"what goes wrong, in your words\"\n\n" ++
         "theorem myCounterexample_refutes :\n" ++
-        "    postRefutes " ++ ns ++ ".model " ++ all ++ " " ++ firstStatement ++ " " ++ asNames firstStated ++ " myCounterexample :=\n" ++
-        "  postRefutes_of plainWorld (fun _ => {}) rfl (by decide)\n" ++
+        "    " ++ refutesPost ++ all ++ " " ++ firstStatement ++ " " ++ asNames firstStated ++ " myCounterexample :=\n" ++
+        "  " ++ (if i.plain then "" else "⟨by decide, ") ++ "postRefutes_of plainWorld (fun _ => {}) rfl (by decide)\n" ++
         (if i.model.contracts.isEmpty then "    (conforms_nil rfl)   -- nothing external is called\n"
           else "    (by sorry)           -- the answers are permitted: `Counterexample.world_conforms`\n") ++
         (if firstStated.isEmpty then "    nofun                -- no assumption is stated\n"
           else "    (by sorry)           -- every stated assumption holds on the input\n") ++
         "    (by same_run)        -- the run shows what the data say\n" ++
-        "    (by sorry)           -- the table does not satisfy the statement\n\n" ++
+        "    (by sorry)           -- the table does not satisfy the statement\n" ++ (if i.plain then "\n" else "    ⟩\n\n") ++
         "end " ++ proofsNs) ++
      ["",
       "In the evidence list a counterexample is an item with the field `counterexample`; `proof` names the theorem; `used` and `witness` are not written:",

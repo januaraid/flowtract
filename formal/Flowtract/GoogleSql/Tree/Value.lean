@@ -66,7 +66,7 @@ theorem fine_call {f : Core.Fn} {as : List Core.Expr} (h : Fine env o r (.call f
   simpa [Function.comp_def] using this
 
 theorem fine_safe {f : Core.Fn} {as : List Core.Expr} (h : Fine env o r (.safe f as)) :
-    (∀ a ∈ as, Fine env o r a) ∧ Op.value env (.safe f) (as.map (valOf env o r)) = .ok (valOf env o r (.safe f as)) := by
+    (∀ a ∈ as, Fine env o r a) ∧ made (f.app env (as.map (valOf env o r))) = .ok (valOf env o r (.safe f as)) := by
   unfold Fine valOf at *
   simp only [Core.Expr.eval, Core.Expr.evalList_eq, EDen.safeCall] at h ⊢
   have := call_spec (by simpa using fun a _ => a.eval_good env o r) h
@@ -74,7 +74,6 @@ theorem fine_safe {f : Core.Fn} {as : List Core.Expr} (h : Fine env o r (.safe f
   have h2 := this.2
   simp only [List.map_map, Function.comp_def] at h2 ⊢
   rw [← h2]
-  simp only [Op.value]
   generalize f.app env _ = x
   match x with
   | .ok _ | .error .divByZero | .error .overflow | .error (.size _) => rfl
@@ -149,6 +148,12 @@ theorem Op.expr_value {t : SqlType} : ∀ {op : Op} {es : List Core.Expr} {e : C
     (∀ x ∈ es, Fine env o r x) ∧ op.value env (es.map (valOf env o r)) = .ok (valOf env o r e)
   | .fn f, es, _, h, he => by cases h; exact fine_call he
   | .safe f, es, _, h, he => by cases h; exact fine_safe he
+  | .atNow false f, es, _, h, he => by
+    cases h; have := fine_call he
+    exact ⟨fun x hx => this.1 x (.tail _ hx), this.2⟩
+  | .atNow true f, es, _, h, he => by
+    cases h; have := fine_safe he
+    exact ⟨fun x hx => this.1 x (.tail _ hx), this.2⟩
   | .greater true, [a, b], _, h, he => by
     cases h; have := fine_call he
     exact ⟨by simpa [and_comm] using this.1, this.2⟩

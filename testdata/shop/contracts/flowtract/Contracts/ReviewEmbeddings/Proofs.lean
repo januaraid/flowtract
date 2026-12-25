@@ -35,7 +35,7 @@ theorem written_cons (a : Value) {ys zs : Row} {ts : List SqlType} (h : Row.writ
 theorem both : Closure.Goal (Contracts.ReviewEmbeddings.Goals.model.decls contracts) Contracts.ReviewEmbeddings.Goals.model.required Contracts.ReviewEmbeddings.Goals.model.nodes Contracts.ReviewEmbeddings.Goals.model.target
     (assumeOf Contracts.ReviewEmbeddings.Goals.model []) (postOf everyReviewOnce) := by
   refine Closure.Goal.storedTables fun E db hE _ _ ha => ?_
-  obtain ⟨given, hc, hrows⟩ := inputsConform_iff.1 ha.1 _ (List.mem_singleton.2 rfl)
+  obtain ⟨given, hc, hrows⟩ := inputsConform_iff.1 ha.1.1 _ (List.mem_singleton.2 rfl)
   replace hc : db "flowtract-fixture.raw.reviews" = some given := hc
   have typed : ∀ r ∈ given, r.Typed [.int64, .string] := fun r hr => (hrows r hr).stored.typed
   -- the argument of a call is a number and a text that is not NULL

@@ -355,7 +355,7 @@ query: a logical view over a table. They are made for every target, whatever els
 見ない。テーブルを作らないノード（アサーションなど）も見ない。 -/
 def closureObstacles (target : String) (nodes : List RawNode) : List Obstacle :=
   match Translate.checkKinds target ((nodes.filter fun n =>
-      (NodeSort.of n.kind).buildsRelation).map fun n => { n with incremental := none, runs := {}, notNull := [] }) with
+      (NodeSort.of n.kind).buildsRelation).map fun n => { n with incremental := none, runs := {}, contract := [] }) with
   | .ok _ => []
   | .error e => [{ ofStop none e with feature := .matter .viewOverTable }]
 
@@ -454,7 +454,7 @@ theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (once : O
       (judgeOne b once asked pool reports final n).rests = some (Rests.of b.project.contracts T) ∧
       (b.sound = true → Translate.step sha (targetInput b pool n.name C) = .done format toFile T ∧
         ∀ cs, Translate.contractsOf sha (targetInput b pool n.name C) = .ok cs →
-          GoogleSql.Tree.Pipeline.conv (T.treeDecls cs) T.trees T.target = .ok T.closure) := by
+          ∀ p, GoogleSql.Tree.Pipeline.conv (T.caseDecls cs p) (T.trees.nodes p) (T.trees.final T.target) = .ok (T.stages.closure p)) := by
   have hc := ((inRange_iff _ _).1 h).1
   have key : ∃ C f tf T, targetClosure b.shared.nodes b.shared.order n.name = some C ∧
       attempt sha b.shared once b.wantInc b.wantFr (targetInput b pool n.name C) = .ok (f, tf, T) ∧
@@ -584,7 +584,7 @@ theorem result_inRange_translates {sha : ByteArray → String} (b : Base sha)
       asAsked asked T.exchanges = true ∧ t.rests = some (Rests.of b.project.contracts T) ∧
       (b.sound = true → Translate.step sha (targetInput b pool t.name t.closure) = .done format toFile T ∧
         ∀ cs, Translate.contractsOf sha (targetInput b pool t.name t.closure) = .ok cs →
-          GoogleSql.Tree.Pipeline.conv (T.treeDecls cs) T.trees T.target = .ok T.closure) := by
+          ∀ p, GoogleSql.Tree.Pipeline.conv (T.caseDecls cs p) (T.trees.nodes p) (T.trees.final T.target) = .ok (T.stages.closure p)) := by
   obtain ⟨n, _, rfl⟩ := List.mem_map.1 ht
   obtain ⟨C, f, tf, T, hC, hT, hs, hr, he⟩ := inRange_translates b (b.once pool) asked pool s.done _ n h
   have hname : ∀ f, (judgeOne b (b.once pool) asked pool s.done f n).name = n.name ∧
@@ -615,7 +615,7 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       attempt sha b.shared (b.once pool) b.wantInc b.wantFr (targetInput b pool t.name t.closure) = .ok (format, toFile, T) ∧
       (∀ n ∈ T.nodes, ∀ f ∈ n.calls, .contract ∈ t.marks ∧ ∃ r, t.rests = some r ∧ f ∈ r.contracts) ∧
       (∀ p ∈ T.premises, .size p.1 ∈ t.marks) ∧
-      ∀ n ∈ T.nodes, n.stmt.scan.unprotected (Translate.treeDecls [] b.project.contracts) = true → .unprotected ∈ t.marks := by
+      ∀ n ∈ T.nodes, n.source.unprotected (Translate.treeDecls [] b.project.contracts) = true → .unprotected ∈ t.marks := by
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
   refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun n hn hu => ?_⟩
   · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩

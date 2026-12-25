@@ -30,49 +30,11 @@ reading_phrase int64MinWord : "INT64 の最小値" := int64Min
 
 /-! ## Statements that write a table -/
 
-reading_phrase dmlStmtOf (α : Type) : "テーブルを書く文（クエリの型は{α}）" := Dml.Stmt α
-reading_phrase stmtCreateOrReplace {α : Type} (t : String) (q : α) : "{q}の結果で{t}を作るか置き換える文（CREATE OR REPLACE TABLE … AS）" := Dml.Stmt.createOrReplaceTableAs t q
-reading_phrase stmtInsertSelect {α : Type} (t : String) (q : α) (row : Row → Row) :
-    "{q}の結果の各行から{row}で作った行を{t}に足す文（INSERT … SELECT）" := Dml.Stmt.insertSelect t q row
-reading_phrase stmtMerge {α : Type} (t : String) (s : α) (c : Dml.MergeClauses) : "{t}を{s}の結果と句{c}で更新・挿入する文（MERGE）" := Dml.Stmt.merge t s c
-reading_phrase sourceColumnsWith (w : Nat) : "先頭から{w}個の列を並べた行（不足の列は NULL）を作る関数" := Dml.sourceColumns w
-reading_phrase sourceColumnsOf (w : Nat) (s : Row) : "{s}の先頭から{w}個の列を並べた行（不足の列は NULL）" := Dml.sourceColumns w s
-reading_phrase keyMergeOf (keys : List Nat) (w : Nat) : "{keys}の位置の列をキーとし、{w}個の列を書く、キーによる MERGE の句" := Dml.keyMerge keys w
-reading_phrase insertOnlyOf (row : Row → Row) : "どの行も一致させず、ソースの各行を{row}で作った行として挿入する MERGE の句" := Dml.insertOnly row
-reading_phrase mergeApplied (c : Dml.MergeClauses) (tgt src : Table) (o : Outcome Table) :
-    "{o}は、句{c}を対象の行：{tgt}とソースの行：{src}に適用したときに許される結果である"
-  note "更新する句があり、対象の 1 行にソースの 2 行以上が一致すれば、失敗だけが許される。" := c.Applied tgt src o
-reading_phrase mergeRowsOf (c : Dml.MergeClauses) (tgt src : Table) : "句{c}を対象の行：{tgt}とソースの行：{src}に適用して成功したときの、文の後の対象の行" := c.rows tgt src
-reading_phrase nodeStmtsOf {α : Type} (n : String) (w : Nat) (P : NodeProgram α) (db : Database) : "{db}に対する実行で、フレームワークが名前{n}のノード{P}（書く列は{w}個）について送りうる文の一覧" := Dml.nodeStmts n w P db
 
 /-! ## The model of a pipeline -/
 
-reading_noun typeFaultWord : "型付けの失敗の理由" := TypeFault
-reading_phrase faultCreate : "作成のクエリに型が付かないこと" := TypeFault.createQuery
-reading_phrase faultIncremental : "増分クエリに型が付かないか、その出力の列が作成のクエリの出力の列と合わないこと" := TypeFault.incrementalQuery
-reading_phrase faultKey (key : Nat) : "キー{key}が列の位置の外にあること" := TypeFault.keyOutOfRange key
-reading_phrase programQueries {α : Type} (P : NodeProgram α) : "{P}のクエリの一覧（作成のクエリと、あれば増分クエリと全件更新専用のクエリ）" := P.queries
-reading_phrase programUnsupportedMethod {α : Type} (P : NodeProgram α) : "{P}の、意味が未定義の更新方式の名前（無ければ値なし）" := P.unsupportedMethod
-reading_phrase methodSupportedB {α : Type} (P : NodeProgram α) : "{P}の更新方式に意味が定められているかどうか" := P.methodSupported
-reading_phrase updateOther (name : String) : "成果物での名前が{name}の、意味が未定義の更新方式" := UpdateMethod.other name
-reading_phrase keyMatchesB (keys : List Nat) (t s : Row) : "{t}と{s}が、{keys}の位置の列のキーで一致するかどうか"
-  note "キーのどの列も両方の行にあって NULL でなく、値が等しいときだけ一致とする（NULL はどの値とも一致しない）。キーの列が 1 つも無ければ一致とする。" := matchesKey keys t s
-reading_phrase mergeConflictB (keys : List Nat) (pre src : Table) : "{pre}の中に、{keys}の位置の列のキーで{src}の 2 行以上と一致する行があるかどうか" := mergeConflict keys pre src
-reading_phrase keyUnique (keys : List Nat) (t : Table) : "{t}の中に、{keys}の位置の列のキーで一致する 2 行は無い"
-  note "キーの列のどれかが NULL の行は、どの行とも一致しない。キーの列の並びが空なら、どの 2 行も一致する。" := KeyUnique keys t
-reading_phrase runDagOf {α : Type} (sem : String → α → Semantics Database Table) (nodes : List (String × α)) (db : Database) (o : Outcome Database) :
-    "{o}は、{sem}で解釈した{nodes}を{db}に対して順に実行したときの、データベースについて許される結果である" := RunDag sem nodes db o
-reading_phrase runsOf (sem : Semantics Database Table) (target : String) (adm : Database → Prop) (s : PreState) (dbs : List Database) (s2 : PreState) :
-    "{target}の状態{s}から、入力の列{dbs}で順に成功した実行（クエリの意味は{sem}、各回の、更新前の状態を差し込んだ入力は{adm}を満たす）を重ねた後の状態は{s2}である"
-  note "成功した実行だけを数学的に並べたもの。実在の実行の履歴ではない。" := Runs sem target adm s dbs s2
-reading_phrase dbEq (a b : Database) : "{a}と{b}は、各テーブルの行の並び順のほかは等しい" := DbEq a b
 reading_noun expectedTableWord : "既存のテーブルの期待されるスキーマ" := ExpectedTable
-reading_phrase expectedSchema (e : ExpectedTable) : "{e}の列の型の並び" := e.schema
 reading_phrase expectedName (e : ExpectedTable) : "{e}のテーブル名" := e.table
-reading_phrase expectedKind (e : ExpectedTable) : "{e}のリレーションの種別" := e.kind
-reading_phrase relationTable : "リレーションの種別としてのテーブル" := RelationKind.table
-reading_phrase preConformsOf (E : List ExpectedTable) (db : Database) : "{db}で、{E}のどのテーブルも、あればその各行は期待する列の型の各位置にその型の値を持つ"
-  note "テーブルが無いときは何も求めない。型のほかには行の内容について何も述べない。" := PreConforms E db
 
 /-! ## The dependency graph -/
 

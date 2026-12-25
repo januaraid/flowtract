@@ -491,10 +491,10 @@ private theorem segment_go (vs : Views) (rest : Closure) : ∀ s : Segment,
     simp only [Segment.closure, segmentSizes, List.map_cons, List.cons_append, Closure.sizes.go, List.flatMap_cons, List.append_assoc] at this ⊢
     rw [this]
 
-private theorem go_closure : ∀ (es : Stages) (vs : Views), ∀ k ∈ Closure.sizes.go vs (es.closure p), k ∈ sizes.go vs es
+theorem sizes_closure : ∀ (es : Stages) (vs : Views), ∀ k ∈ Closure.sizes.go vs (es.closure p), k ∈ sizes.go vs es
   | [], _, _, h => h
   | (n, x) :: rest, vs, k, h => by
-    have ih := go_closure rest
+    have ih := sizes_closure rest
     rw [closure_cons] at h
     cases x with
     | view q cols => exact ih _ k h
@@ -551,7 +551,7 @@ theorem sizes_all {D : Decls} {es : Stages} (h : WellTyped D es) (t t' : String)
       obtain ⟨y, hy⟩ := List.exists_mem_of_ne_nil _ this
       refine List.all_eq_false.2 ⟨(y.1, .table y.2.1 y.2.2), List.mem_flatMap.2 ⟨_, hm, List.mem_map.2 ⟨y, hy, rfl⟩⟩, by simp [Node.isView]⟩
     simp only [Closure.sizes, hv, Bool.false_eq_true, ↓reduceIte, List.mem_eraseDups] at hk
-    exact List.mem_eraseDups.2 (go_closure es [] k hk)
+    exact List.mem_eraseDups.2 (sizes_closure es [] k hk)
 
 /-! ## Which node has no type -/
 

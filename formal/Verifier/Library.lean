@@ -69,7 +69,8 @@ instance : ToExpr Item where
 open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The roots of the definitions: the goals. -/
 def goalRoots : List Name :=
-  [``postGoal, ``successGoal, ``runGoal, ``satGoal, ``satShown, ``postRefutes, ``runRefutes]
+  [``postGoal, ``successGoal, ``runGoal, ``satGoal, ``satShown, ``postRefutes, ``runRefutes,
+    ``Program.postGoal, ``Program.successGoal, ``Program.runGoal, ``Program.satGoal, ``Program.satShown, ``Program.postRefutes, ``Program.runRefutes]
 
 open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas shown besides those of `Flowtract.GoogleSql.Core.Lemmas`, in the order they are shown. -/

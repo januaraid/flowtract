@@ -18,7 +18,7 @@ def decls : Decls := { tables := fun n => if n = "orders" then some [.int64, .da
 /-- The query; its condition stands where it is applied. -/
 abbrev query : Rel := .project [.col 0, .col 1, .col 2]
   (.filter (.conn false [.call .eq [.col 3, .lit .int64 (Value.int 1)]])
-    (.window [.col 0] [(.col 1, ⟨true⟩)] .rowNumber [] (.scan "orders")))
+    (.window [.col 0] [(.col 1, ⟨true, false⟩)] .rowNumber [] (.scan "orders")))
 def nodes : Closure := [("latest", .table query [.int64, .date, .string])]
 
 /-- 題名: どの注文も 1 行だけで、その行は注文の最新の版のどれかである -/
@@ -71,7 +71,7 @@ def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .
 /-- Two versions of order 1 with the same date. -/
 def tied : Database := fun n => if n = "orders" then
   some [[Value.int 1, some (.date 5), some (.str "new")], [Value.int 1, some (.date 5), some (.str "paid")]] else none
-def back : Shuffle Row := ⟨List.reverse, List.reverse_perm⟩
+def back : Shuffle Row := { run := List.reverse, perm := List.reverse_perm }
 /-- The window sees the rows in the other order. -/
 def other : Choice := .node {} fun _ => .node {} fun _ => .node { order := fun _ => back } fun _ => .plain
 

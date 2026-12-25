@@ -1,9 +1,12 @@
 import Flowtract.GoogleSql.Tree.Syntax
+import Flowtract.GoogleSql.Core.Rel
 import Flowtract.GoogleSql.Tree.Names.Text
 import Flowtract.GoogleSql.Tree.Names.Time
 import Flowtract.GoogleSql.Tree.Names.Number
 import Flowtract.GoogleSql.Tree.Names.Arr
 import Flowtract.GoogleSql.Tree.Names.Cast
+import Flowtract.GoogleSql.Tree.Names.Json
+import Flowtract.GoogleSql.Tree.Names.Other
 
 /-!
 # Flowtract.GoogleSql.Tree.Table — which function of GoogleSQL is meant by which name
@@ -19,7 +22,7 @@ here: they have rules of their own (`Flowtract.GoogleSql.Tree.Sem`).
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (Value Datum Err SqlType)
+open Core (Value Datum Err SqlType AggFn PosFn)
 
 /-- 意味: 解析器での関数名と、引数のうち日付や時刻の部分（DAY など）の番号の組から、関数を決める表。 -/
 def ops : List ((String × List Int) × Op) :=
@@ -39,17 +42,10 @@ def ops : List ((String × List Int) × Op) :=
    (("GoogleSQL:concat", []), .concat),
    (("GoogleSQL:$concat_op", []), .concat),
    (("GoogleSQL:length", []), .fn .length),
-   (("GoogleSQL:current_date", []), .fn .currentDate),
    (("GoogleSQL:array_length", []), .fn .arrayLength),
    (("GoogleSQL:$array_at_offset", []), .fn .offset),
-   (("GoogleSQL:$safe_array_at_offset", []), .safe .offset),
-   (("GoogleSQL:date_add", [dayPart]), .fn .dateAdd),
-   (("GoogleSQL:date_sub", [dayPart]), .dateSub),
-   (("GoogleSQL:date_diff", [dayPart]), .fn .dateDiff),
-   (("GoogleSQL:$extract", [dayPart]), .fn (.extract .day)),
-   (("GoogleSQL:date_trunc", [monthPart]), .fn .dateTruncMonth),
-   (("GoogleSQL:$extract", [monthPart]), .fn (.extract .month)),
-   (("GoogleSQL:$extract", [yearPart]), .fn (.extract .year))] ++ textOps ++ timeOps ++ numberOps ++ arrOps
+   (("GoogleSQL:$safe_array_at_offset", []), .safe .offset)] ++ textOps ++ timeOps ++ numberOps ++ arrOps ++ castOps ++
+     jsonOps ++ otherOps
 
 /-- 意味: 解析器での関数名と、引数のうち日付や時刻の部分の番号から、関数を決める。定めていないものは「なし」。 -/
 def opOf (name : String) (parts : List Int) : Option Op := ops.lookup (name, parts)
@@ -71,7 +67,7 @@ theorem mem_partsOf {name : String} {parts : List Int} : parts ∈ partsOf name 
   simp [partsOf]
 
 /-- 意味: 解析器での型 `a` から `t` への変換を計算する関数。定めていないものは「なし」。 -/
-def castOf (a t : Ty) : Option Core.Fn := do casts.lookup (← a.sql?, ← t.sql?)
+def castOf (a t : Ty) : Option Core.Fn := do castFn (← a.sql?) (← t.sql?)
 
 /-- 意味: 関数 `f` で行う変換。`SAFE_CAST`（`safe`）では、変換のエラーが NULL になる。 -/
 def castOp (safe : Bool) (f : Core.Fn) : Op := if safe then .safe f else .fn f
@@ -80,7 +76,12 @@ def castOp (safe : Bool) (f : Core.Fn) : Op := if safe then .safe f else .fn f
 def Op.withSafe : Bool → Op → Option Op
   | false, o => some o
   | true, .fn f => some (.safe f)
+  | true, .byForm _ l => some (.byForm true l)
   | true, _ => none
+
+/-- 意味: 名前 `name`、日付や時刻の部分の番号 `parts`、`SAFE.` の有無、結果の型 `t`、引数の数 `n` で決まる、行ごとの関数の意味。 -/
+def calledOp (name : String) (parts : List Int) (safe : Bool) (t : Option SqlType) (n : Nat) : Option Op :=
+  ((opOf name parts).bind (·.withSafe safe)).bind (·.at t n)
 
 /-- 意味: `a = b` の値。比べる型でない組はエラー。 -/
 def eqValue (a b : Value) : Except Err Value := Core.cmp Core.eqD [a, b]
@@ -97,6 +98,13 @@ def allOk : List (Except Err Value) → Except Err (List Value)
   | [] => .ok []
   | r :: rs => do .ok ((← r) :: (← allOk rs))
 
+/-- 意味: `SAFE.` を付けた関数の値。関数のエラーを NULL にする。 -/
+def made : Except Err Value → Except Err Value
+  -- a length beyond INT64 is a matter of the environment, not an error of the function
+  | .error (.size k) => .error (.size k)
+  | .error _ => .ok none
+  | .ok v => .ok v
+
 /-- 意味: 関数の値。引数の値の並びから、値かエラーが 1 つ決まる。
 
 * `x BETWEEN a AND b` は `a <= x AND x <= b`、`x IN (a, b)` は `x = a OR x = b` と同じ。
@@ -104,11 +112,9 @@ def allOk : List (Except Err Value) → Except Err (List Value)
 * `CONCAT` は、引数の 1 つでも NULL なら NULL。 -/
 def Op.value (env : Core.Env) : Op → List Value → Except Err Value
   | .fn f, vs => f.app env vs
-  | .safe f, vs => match f.app env vs with
-    -- a length beyond INT64 is a matter of the environment, not an error of the function
-    | .error (.size k) => .error (.size k)
-    | .error _ => .ok none
-    | .ok v => .ok v
+  | .atNow false f, vs => f.app env (some (.timestamp env.now) :: vs)
+  | .atNow true f, vs => made (f.app env (some (.timestamp env.now) :: vs))
+  | .safe f, vs => made (f.app env vs)
   | .greater true, [a, b] => Core.cmp Core.ltD [b, a]
   | .greater false, [a, b] => Core.cmp Core.leD [b, a]
   | .notEqual, [a, b] => do Core.Fn.app env .not [← eqValue a b]
@@ -124,32 +130,150 @@ def Op.value (env : Core.Env) : Op → List Value → Except Err Value
     | _, _ => .error .typeMismatch
   | _, _ => .error .typeMismatch
 
-/-- 意味: 集約関数。`countIf` は、TRUE の行の数。`any` と `all` は LOGICAL_OR と LOGICAL_AND。 -/
-inductive AggOp where
-  | countStar | count | countIf | sum | min | max | any | all | anyValue | arrayAgg
-  deriving DecidableEq, Repr
+/-- SUM: exact but for FLOAT64. -/
+def sumOf : SqlType → Option AggFn
+  | .int64 => some .sum
+  | .float64 => some (.lib .openSum)
+  | .numeric => some (.lib (.exactSum .numeric))
+  | .bignumeric => some (.lib (.exactSum .bignumeric))
+  | .interval => some (.lib (.exactSum .interval))
+  | _ => none
 
-def aggNames : List (String × AggOp) :=
-    [("GoogleSQL:$count_star", .countStar), ("GoogleSQL:count", .count), ("GoogleSQL:countif", .countIf),
-     ("GoogleSQL:sum", .sum), ("GoogleSQL:min", .min), ("GoogleSQL:max", .max),
-     ("GoogleSQL:logical_or", .any), ("GoogleSQL:logical_and", .all),
-     ("GoogleSQL:any_value", .anyValue), ("GoogleSQL:array_agg", .arrayAgg)]
+def avgOf : SqlType → Option AggFn
+  | .float64 => some (.lib .openAvg)
+  | .numeric => some (.lib (.exactAvg .numeric))
+  | .bignumeric => some (.lib (.exactAvg .bignumeric))
+  | .interval => some (.lib .openAvgInterval)
+  | _ => none
 
-def aggOf (name : String) : Option AggOp := aggNames.lookup name
+def extremeOf (max : Bool) (t : SqlType) : Option AggFn :=
+  if t = .float64 ∨ t = .interval then some (.lib (.extreme max t)) else some (if max then .max else .min)
 
-/-- 意味: 番号付けや前後の行の窓関数。 -/
-inductive WinOp where
-  | rowNumber | lag | lead
-  deriving DecidableEq, Repr
+def textJoinOf : SqlType → Option AggFn
+  | .string => some (.lib (.join false))
+  | .bytes => some (.lib (.join true))
+  | _ => none
 
-def winNames : List (String × WinOp) :=
-  [("GoogleSQL:row_number", .rowNumber), ("GoogleSQL:lag", .lag), ("GoogleSQL:lead", .lead)]
+/-- 意味: 集約関数の、解析器での名前と、結果の型から決まる中核の関数。LOGICAL_OR と LOGICAL_AND は、FALSE < TRUE の順での最大値と
+最小値である。 -/
+def aggNames : List (String × (SqlType → Option AggFn)) :=
+  [("GoogleSQL:$count_star", fun _ => some .countStar), ("GoogleSQL:count", fun _ => some .count),
+   ("GoogleSQL:countif", fun _ => some (.lib .countIf)), ("GoogleSQL:sum", sumOf), ("GoogleSQL:avg", avgOf),
+   ("GoogleSQL:min", extremeOf false), ("GoogleSQL:max", extremeOf true),
+   ("GoogleSQL:logical_or", fun _ => some .max), ("GoogleSQL:logical_and", fun _ => some .min),
+   ("GoogleSQL:any_value", fun _ => some .anyValue), ("GoogleSQL:array_agg", fun _ => some .arrayAgg),
+   ("GoogleSQL:array_concat_agg", fun _ => some (.lib .concat)), ("GoogleSQL:string_agg", textJoinOf),
+   ("GoogleSQL:bit_and", fun _ => some (.lib (.bits .and))), ("GoogleSQL:bit_or", fun _ => some (.lib (.bits .or))),
+   ("GoogleSQL:bit_xor", fun _ => some (.lib (.bits .xor))),
+   ("GoogleSQL:stddev_pop", fun _ => some (.lib (.stat .stddevPop))), ("GoogleSQL:stddev_samp", fun _ => some (.lib (.stat .stddevSamp))),
+   ("GoogleSQL:var_pop", fun _ => some (.lib (.stat .varPop))), ("GoogleSQL:var_samp", fun _ => some (.lib (.stat .varSamp))),
+   ("GoogleSQL:corr", fun _ => some (.lib (.pairStat .corr))), ("GoogleSQL:covar_pop", fun _ => some (.lib (.pairStat .covarPop))),
+   ("GoogleSQL:covar_samp", fun _ => some (.lib (.pairStat .covarSamp))),
+   ("GoogleSQL:approx_count_distinct", fun _ => some (.lib .approxCount)),
+   ("GoogleSQL:approx_quantiles", fun | .array t => some (.lib (.approxQuantiles t)) | _ => none),
+   ("GoogleSQL:approx_top_count", fun | .array (.struct [(_, t), _]) => some (.lib (.approxTopCount t)) | _ => none),
+   ("GoogleSQL:approx_top_sum", fun | .array (.struct [(_, t), (_, w)]) => some (.lib (.approxTopSum t w)) | _ => none),
+   ("GoogleSQL:hll_count.init", fun _ => some (.lib (.sketch .hllInit))), ("GoogleSQL:hll_count.merge", fun _ => some (.lib (.sketch .hllMerge))),
+   ("GoogleSQL:hll_count.merge_partial", fun _ => some (.lib (.sketch .hllMergePartial))),
+   ("GoogleSQL:kll_quantiles.init_int64", fun _ => some (.lib (.sketch .kllInitInt))),
+   ("GoogleSQL:kll_quantiles.init_float64", fun _ => some (.lib (.sketch .kllInitFloat))),
+   ("GoogleSQL:kll_quantiles.merge_partial", fun _ => some (.lib (.sketch .kllMergePartial))),
+   ("GoogleSQL:kll_quantiles.merge_int64", fun _ => some (.lib (.sketch .kllMergeInt))),
+   ("GoogleSQL:kll_quantiles.merge_float64", fun _ => some (.lib (.sketch .kllMergeFloat))),
+   ("GoogleSQL:kll_quantiles.merge_point_int64", fun _ => some (.lib (.sketch .kllPointInt))),
+   ("GoogleSQL:kll_quantiles.merge_point_float64", fun _ => some (.lib (.sketch .kllPointFloat)))]
 
-def winOf (name : String) : Option WinOp := winNames.lookup name
+/-- 意味: 名前 `name` の、結果の型が `t` の集約関数。 -/
+def aggOf (name : String) (t : SqlType) : Option AggFn := (aggNames.lookup name).bind (· t)
 
-/-- 意味: 意味を持つ関数の、解析器での名前のすべて。行ごと（日付の部分を取るものを含む）、集約、窓の順。引数をすべては評価しない
+/-- 意味: 意味を定めた集約関数の名前であること。 -/
+def isAgg (name : String) : Bool := (aggNames.lookup name).isSome
+
+def defaultNulls (s : String) : Bool := s = "" || s = "DEFAULT_NULL_HANDLING"
+
+/-- 意味: 番号付けや前後の行の窓関数の、解析器での名前と、結果の型と NULL の扱いの指定（`IGNORE_NULLS`、`RESPECT_NULLS`、指定なし）から決まる中核の関数。 -/
+def posNames : List (String × (SqlType → String → Option PosFn)) :=
+  [("GoogleSQL:row_number", plain .rowNumber), ("GoogleSQL:rank", plain .rank), ("GoogleSQL:dense_rank", plain .denseRank),
+   ("GoogleSQL:percent_rank", plain .percentRank), ("GoogleSQL:cume_dist", plain .cumeDist), ("GoogleSQL:ntile", plain .ntile),
+   ("GoogleSQL:lag", plain (.shift true)), ("GoogleSQL:lead", plain (.shift false)),
+   ("GoogleSQL:first_value", fun _ n => (ignores false n).map .first), ("GoogleSQL:last_value", fun _ n => (ignores false n).map .last),
+   ("GoogleSQL:nth_value", fun _ n => (ignores false n).map .nth),
+   ("GoogleSQL:percentile_cont", fun t n => (ignores true n).map fun i => .percentileCont t !i),
+   ("GoogleSQL:percentile_disc", fun _ n => (ignores true n).map fun i => .percentileDisc !i)]
+where
+  plain (f : PosFn) (_ : SqlType) (n : String) : Option PosFn := if defaultNulls n then some f else none
+  /-- Whether NULLs are left out; `usual` is what the function does without a modifier. -/
+  ignores (usual : Bool) (n : String) : Option Bool :=
+    if defaultNulls n then some usual else if n = "IGNORE_NULLS" then some true else if n = "RESPECT_NULLS" then some false else none
+
+/-- 意味: 名前 `name` の、結果の型が `t` の、番号付けや前後の行の窓関数。`nulls` は NULL の扱いの指定。 -/
+def posOf (name : String) (t : SqlType) (nulls : String) : Option PosFn := (posNames.lookup name).bind fun f => f t nulls
+
+/-- 意味: 意味を定めた、番号付けや前後の行の窓関数の名前であること。 -/
+def isPos (name : String) : Bool := (posNames.lookup name).isSome
+
+/-- 意味: 呼び出すたびに新しい値を返す関数の、解析器での名前。 -/
+def freshNames : List (String × Core.FreshFn) := [("GoogleSQL:rand", .rand), ("GoogleSQL:generate_uuid", .uuid)]
+
+/-- 意味: 名前 `name` の、呼び出すたびに新しい値を返す関数。 -/
+def freshOf (name : String) : Option Core.FreshFn := freshNames.lookup name
+
+theorem aggNames_known : ∀ e ∈ aggNames, ∀ (t : Core.SqlType) (a : AggFn), e.2 t = some a → a.external = false := by
+  simp only [aggNames, List.forall_mem_cons]
+  refine_lift ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, nofun⟩
+  all_goals
+    intro t a h
+    try dsimp only [sumOf, avgOf, extremeOf, textJoinOf] at h
+    (repeat' split at h) <;> cases h <;> rfl
+
+/-- 意味: 表にある集約関数の形。外部の関数、指定の付いた関数、キーや上限を持つ古い形ではない。 -/
+def plainAgg : AggFn → Bool
+  | .ext .. | .of .. | .arrayAggBy .. | .stringAgg .. => false
+  | _ => true
+
+theorem aggNames_plain : ∀ e ∈ aggNames, ∀ (t : Core.SqlType) (a : AggFn), e.2 t = some a → plainAgg a = true := by
+  simp only [aggNames, List.forall_mem_cons]
+  refine_lift ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, nofun⟩
+  all_goals
+    intro t a h
+    try dsimp only [sumOf, avgOf, extremeOf, textJoinOf] at h
+    (repeat' split at h) <;> cases h <;> rfl
+
+theorem lookup_pair {α β : Type} [BEq α] [LawfulBEq α] {a : α} {b : β} : ∀ {l : List (α × β)}, l.lookup a = some b → (a, b) ∈ l
+  | [], h => nomatch h
+  | x :: l, h => by
+    rw [List.lookup_cons] at h
+    split at h
+    · rename_i e; cases h; rw [eq_of_beq e]; exact .head _
+    · exact .tail _ (lookup_pair h)
+
+theorem aggOf_known {name : String} {t : Option Core.SqlType} {a : AggFn} (h : t.bind (aggOf name) = some a) : a.external = false := by
+  cases t with
+  | none => cases h
+  | some t =>
+    simp only [Option.bind_some, aggOf, Option.bind_eq_some_iff] at h
+    obtain ⟨f, h1, h2⟩ := h
+    exact aggNames_known _ (lookup_pair h1) t a h2
+
+theorem aggOf_plain {name : String} {t : Core.SqlType} {a : AggFn} (h : aggOf name t = some a) : plainAgg a = true := by
+  simp only [aggOf, Option.bind_eq_some_iff] at h
+  obtain ⟨f, h1, h2⟩ := h
+  exact aggNames_plain _ (lookup_pair h1) t a h2
+
+theorem posNames_agg : ∀ e ∈ posNames, aggNames.lookup e.1 = none := by decide
+
+/-- No name is a numbering or navigation function and an aggregate function. -/
+theorem posOf_agg {name : String} {t : Option Core.SqlType} {n : String} {p : PosFn} (h : t.bind (posOf name · n) = some p) : t.bind (aggOf name) = none := by
+  cases t with
+  | none => rfl
+  | some t =>
+    simp only [Option.bind_some, posOf, Option.bind_eq_some_iff] at h
+    obtain ⟨f, h1, _⟩ := h
+    simp only [Option.bind_some, aggOf, posNames_agg _ (lookup_pair h1), Option.bind_none]
+
+/-- 意味: 意味を持つ関数の、解析器での名前のすべて。行ごと（日付の部分を取るものを含む）、集約、窓、呼び出すたびに新しい値を返すものの順。引数をすべては評価しない
 関数（`lazyNames`）は含まない。 -/
 def tableNames : List String :=
-  (ops.map (·.1.1) ++ aggNames.map (·.1) ++ winNames.map (·.1)).eraseDups
+  (ops.map (·.1.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ freshNames.map (·.1)).eraseDups
 
 end Flowtract.GoogleSql.Tree

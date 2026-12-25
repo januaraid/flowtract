@@ -100,6 +100,12 @@ theorem conv_type {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D 
       simp only [Scan.conv, bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
     | [], _ | _ :: _ :: _, _ | [_], [] | [_], _ :: _ :: _ => simp [Scan.conv, bind_ok] at h
+  | _, .grouping hd i ks as gs cs b, _, h => by
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨_, h1, h⟩ := h
+    split at h
+    · cases h; exact conv_type b h1
+    · simp at h
   | _, .withs hd es q, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, h1, h⟩ := h
@@ -387,7 +393,7 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       rw [lazy_parts fun e => h3 (.inr e)] at L hl
       exact lazy_run (by assumption) h4 hl fun a ha => L a ha r hr
     · rename_i hn
-      obtain ⟨res, h5, _⟩ := exprs_run fun a ha => L a ha r hr
+      obtain ⟨res, h5, h6⟩ := exprs_run fun a ha => L a ha r hr
       cases res with
       | error e => exact ⟨_, .callErr hn h5⟩
       | ok vs =>
@@ -395,9 +401,13 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
         · rename_i c hc
           exact ⟨_, .call hn h5 (by simp only [meaning, hc]; exact ⟨⟨node, []⟩, rfl, rfl⟩)⟩
         · rename_i hc
-          simp only [bind_ok, orRefuse_ok, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-          obtain ⟨e, ⟨op', h3, op, h4, _⟩, _⟩ := h
-          exact ⟨_, .call hn h5 (by simp only [meaning, hc]; exact ⟨op, by rw [h3]; exact h4, rfl⟩)⟩
+          split at h
+          · rename_i g hg
+            exact ⟨_, .call hn h5 (by simp only [meaning, hc, hg]; exact ⟨_, g.value_allowed none, rfl⟩)⟩
+          rename_i hg
+          simp only [bind_ok, orRefuse_ok, Option.bind_eq_some_iff] at h
+          obtain ⟨e, ⟨op, h3, _⟩, _⟩ := h
+          exact ⟨_, .call hn h5 (by simp only [meaning, hc, hg]; exact ⟨op, by rw [h6 vs rfl, ← hl, sqlType_ok h2]; exact h3, rfl⟩)⟩
   | .cast t a s, _, _, h => fun r hr => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
@@ -503,16 +513,14 @@ theorem Aggs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     ∀ (as : List (Col × Agg)) {gs : List Core.AggCall} {hs : List Hoist}, Aggs.conv D W O cur as = .ok (gs, hs) →
       ∀ a ∈ as, ∀ rows : List Asn, (∀ r ∈ rows, Filled cur r) → ∃ res, Agg.Ev (meaning D w node) x o a.2 rows res
   | [], _, _, _ => nofun
-  | (c, .mk f t as d n is l) :: rest, _, _, h => by
+  | (c, .mk f t as d n hv is l) :: rest, _, _, h => by
     simp only [Aggs.conv, bind_ok, refuse_else] at h
-    obtain ⟨h1, h2, h3, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
+    obtain ⟨m, h1, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
     obtain ⟨L, hl⟩ := Exprs.run hw hx hO as h4
     rw [valueArgs_all (by simpa [hl] using h5)] at L
-    obtain rfl : is = [] := by simpa using h2
-    obtain rfl : l = none := by simpa using h3
     intro a ha rows hr
     rcases List.mem_cons.1 ha with rfl | ha
-    · exact agg_run (by simpa using h1) (meaning_agg h6 t) fun r hr' b hb => L b hb r (hr r hr')
+    · exact agg_run h1 h6 fun r hr' b hb => L b hb r (hr r hr')
     · exact Aggs.run hw hx hO rest h7 a ha rows fun r hr' => (hr r hr').nones
 
 theorem Wins.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
@@ -862,6 +870,19 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
         exact pick_filled h5 (filled_append (h7 r hrl).nones elem_filled)
   | .array hd i [] _ off on out, _, h | .array hd i (_ :: _ :: _) _ off on out, _, h | .array hd i [_] [] off on out, _, h
   | .array hd i [_] (_ :: _ :: _) off on out, _, h => by simp [Scan.conv, bind_ok] at h
+  | .grouping hd i ks as gs cs b, _, h => by
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨p, h2, h⟩ := h
+    split at h
+    · rename_i hc
+      obtain ⟨res, h3, h4⟩ := Scan.run hw hx hO b h2
+      refine ⟨res, ?_, fun l e r hr => ?_⟩
+      · cases res with
+        | error => exact .groupingErr h3
+        | ok => exact .grouping h3 (by split <;> first | rfl | exact .refl _)
+      · have := h4 l e r hr
+        rwa [← conv_cols h2, hc] at this
+    · simp at h
   | .withs hd es q, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨W', h1, p, h2, h⟩ := h
@@ -980,7 +1001,7 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       refine rest (.over (.head _) (Scan.run hw hx hO i h4) fun l h9 h10 => ?_) (by simpa using h1) (count h3) h8
       obtain ⟨k, h11⟩ := arranged_run h5 hO h10
       exact .of (fun l' => .orderBy h9 h11) fun r hr => pick_filled h7 (h10 r (h11.1.mem_iff.1 hr))
-    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .analytic .., h | .setOp .., h
+    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
       simp only [bind_ok, refuse_else, orRefuse_ok] at h
