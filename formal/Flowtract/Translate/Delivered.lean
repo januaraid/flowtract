@@ -640,6 +640,8 @@ structure Delivered where
   /-- The statements that were passed over, as they change neither rows nor columns: the node, and what to confirm. -/
   statementPremises : List (String × String)
   notAnalysed : List (String × String × String)
+  /-- The tables to which the statements of an operation of the closure give an expiration of partitions: any of their rows may be gone. -/
+  fading : List String := []
 
 /-- 意味: 変換の結果に書かれたノードの種別を、依存グラフの種別にする。`table`、`view`、`incremental`、`materialized view`、`operation` 以外は
 「その他」（対応する種類として扱われない）。 -/

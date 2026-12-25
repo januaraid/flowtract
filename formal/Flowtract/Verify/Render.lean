@@ -672,17 +672,17 @@ it matters, and every answer of external processing the run uses; what they do n
 def executionContextText : String :=
   "Execution context: the result shown depends on no day of the run and on no answer of external processing other than those listed with the data; this is part of what the kernel confirmed. The choices of the engine that lead to it (the order in which rows are seen, the rows computed before a condition drops them) are choices the formal model permits; they are in the proof and are not printed here."
 
-/-- The setting of a node is known by its warning (`Adapter.Dbt.expiry_carried`, `Adapter.Dataform.expiry_carried`), a declared table by its declaration. An
-expiration that only a statement of an operation sets is not listed here; the model allows the loss all the same.
+/-- The setting of a node is known by its warning (`Adapter.Dbt.expiry_carried`, `Adapter.Dataform.expiry_carried`), a declared table by its declaration, and an
+expiration that a statement of an operation sets by the translation (`Translate.assembled_fading`).
 
-意味: 閉包が読むか作るテーブルのうち、行が期限で消えると宣言されているものの名前。入力テーブル、期限つきで宣言されていて閉包の文が作るテーブル、期限の設定を持つノードの順。
-行を保存しないビューは含まない。操作の文だけが設定した期限は、ここには挙がらない（モデルは、その行も消えうるとしている）。 -/
+意味: 閉包が読むか作るテーブルのうち、行が期限で消えうるものの名前。入力テーブル、期限つきで宣言されていて閉包の文が作るテーブル、期限の設定を持つノード、
+操作の文が期限を設定したテーブルの順。行を保存しないビューは含まない。 -/
 def expiringTables (i : Input) : List String :=
   let nodes := i.translation.nodes
   let made := nodes.flatMap fun n => n.name :: (n.source.others n.name).map (·.1)
   let set := (i.translation.warnings.filter (·.confirm == Adapter.partitionExpiryPremise)).map (·.node)
   (((i.model.inputs ++ i.declared.filter fun t => made.contains t.table).filter (·.expires.loses)).map (·.table) ++
-    (nodes.filter fun n => set.contains n.name && n.kind != Adapter.kindName .view).map (·.name)).eraseDups
+    (nodes.filter fun n => set.contains n.name && n.kind != Adapter.kindName .view).map (·.name) ++ i.translation.fading).eraseDups
 
 /-- 意味: 行が期限で消えるテーブルがあるとき、反例の実行時の文脈に加える文の前半。後に、テーブルの名前が続く。 -/
 def expiredRowsText : String :=
