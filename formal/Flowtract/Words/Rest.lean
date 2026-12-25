@@ -94,6 +94,7 @@ reading_phrase contractsOfJsonWords (j : Adapter.Json) : "受け渡しの文書{
 reading_phrase exampleContractsWords : "例に使う契約の並び" := Translate.exampleContracts
 reading_phrase deliveredConstants (d : Translate.Delivered) : "{d}の使うプロジェクトの定数" := d.constants
 reading_phrase deliveredStatements (d : Translate.Delivered) : "{d}の文について、モデルの外で確かめる前提" := d.statementPremises
+reading_phrase deliveredFading (d : Translate.Delivered) : "{d}の閉包の操作の文が、分割の期限を設定したテーブル" := d.fading
 reading_phrase deliveredReading (d : Translate.Delivered) : "{d}の読み取りの前提" := d.readingPremises
 reading_phrase constantsContracts (c : Translate.ProjectConstants) : "{c}の契約の定数の名前" := c.contracts
 reading_noun placeWord : "関数の登録の場所" note "名前空間の並びと、その中での名前。" := Translate.Place

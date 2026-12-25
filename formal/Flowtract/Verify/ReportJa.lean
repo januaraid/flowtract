@@ -154,7 +154,7 @@ def fixed : List (String × String) :=
     (Translate.settledViewScope,
      "対象は、パイプラインの表を読む論理ビューか、マテリアライズドビューである。検証するのは、ビュー自身のクエリである。依存閉包の 1 回の実行が、ビューの読むパイプラインの表を作った後に 1 度だけ評価したときに得られる行を、前提を満たすどの入力についても述べる。ビューがそのように読まれ、ビュー自身が読む外部の入力テーブルがその実行から変わっていないことは、外部の前提として挙げる。もとの表より古い行を返しうるマテリアライズドビューでは、時点によらず、1 回の答えのもとになったもとの表の内容についての前提になる。読む利用者と時刻は、実行のものと違ってよい。ビューの中の SESSION_USER などの値は、読む側のものである。依存閉包の外の、ビューを読むクエリは、モデルに含まれない。そのような読み手が何を返すかについては、何も述べない。成功の種類の命題は、実行とビュー自身のクエリが失敗しえないことを述べるのであり、ビューの読み手が失敗しえないことは述べない（BigQuery は、ビューの条件が落とす行の上でも、読み手の式を評価することがある）。論理ビューの行は、ほかの文がビューを読んだときに得る値である。NULL の配列は NULL のままで、空の配列にはならない。ビューの行をそのまま返すクエリは、同じ配列を空の配列として示す。"),
     (Translate.versionPremise,
-     "SQL が、テーブルを、過去のある時点の内容で読む（FOR SYSTEM_TIME AS OF）。モデルでは、そのような版を、別の入力テーブルとする。名前は、テーブルの名前に @past を付けたもので、時点が、モデルが計算できる定数で書かれていれば、1970-01-01 00:00:00 UTC からのマイクロ秒も付く。時点は、BigQuery が計算するものである。この句では、タイムゾーンの無い文字列は、スクリプトのその前に SET @@time_zone が無ければ、UTC ではなく America/Los_Angeles の時刻になる。外部で確認すること：時点が計算でき、NULL でも未来でもなく、テーブルのタイムトラベルの期間の中にあること。読まれるものが、その時点に、ビューではなくテーブルで、版について宣言した列を持っていたこと。版の行と、実行の間のテーブルの行との関係は、モデルは何も述べない。テーブルについての前提は、その版の前提にはならない。@past だけが付いた版の行は、それを読むただ 1 つの文を実行する時点のものである。"),
+     "SQL が、テーブルを、過去のある時点の内容で読む（FOR SYSTEM_TIME AS OF）。モデルでは、そのような版を、別の入力テーブルとする。名前は、テーブルの名前に @past を付けたもので、時点が、モデルが計算できる定数で書かれていれば、1970-01-01 00:00:00 UTC からのマイクロ秒も付く。時点は、BigQuery が計算するものである。この句では、タイムゾーンの無い文字列は、スクリプトのその前に SET @@time_zone が無ければ、UTC ではなく America/Los_Angeles の時刻になる。オプション default_time_zone がこの既定も変えるかどうかを、文書は述べていない。時点がそのような文字列で書かれているなら、プロジェクトにも組織にも、このオプションが設定されていないこと。外部で確認すること：時点が計算でき、NULL でも未来でもなく、テーブルのタイムトラベルの期間の中にあること。読まれるものが、その時点に、ビューではなくテーブルで、版について宣言した列を持っていたこと。版の行と、実行の間のテーブルの行との関係は、モデルは何も述べない。テーブルについての前提は、その版の前提にはならない。@past だけが付いた版の行は、それを読むただ 1 つの文を実行する時点のものである。"),
     (Translate.viewReadingPremise,
      "対象は論理ビューであり、依存する表が作られた後に読まれる。読まれるとき、それらの表は依存閉包の 1 回の実行が残した内容を持ち、ビュー自身が読む外部の入力テーブルは、その実行の間に持っていた行を持つ。INFORMATION_SCHEMA のビューと __TABLES__ は、読むのがこのビューだけなので、ビューの 1 回の評価の中で同じ行が見えることだけが要る。読む時刻、読む利用者、そのほか、結果が引数だけで決まらないもの（SESSION_USER、名前で指定したタイムゾーンの規則、Cloud KMS の鍵など）は、読むときのものであり、実行のときと違ってよい。外部の関数の結果も同じである。ただし、既定のタイムゾーンは別で、ビューがそれを使うときは、別の前提が UTC と定める。表を作り直している間や、そうした入力が変わってから次の実行までの間に、ビューが何を示すかは、モデルに含まれない。実行時エラーが起こらないことは、自分の条件や結合の無い問い合わせが、ビューをそのまま読むときについて証明する。ビューを絞り込む問い合わせや、ほかの表と結合する問い合わせは、自分が落とす行の上でも、ビューの式を計算することがある（たとえば、LEFT JOIN の相手がある行を、NULL で埋めた行の上で）。それが失敗しうるかどうかは、検証しない。"),
     (Translate.defaultCollationPremise,
@@ -229,12 +229,6 @@ def fixed : List (String × String) :=
     -- unreadText
     ("These declared dependencies are neither read nor called by the SQL of the node; they order the execution. They stay in the closure: a table is translated and its run belongs to normal execution, a logical view is translated and evaluated only where a node reads it, an external input table is no input of the verification and no premise is stated about it, and what only an external contract names is listed here and nowhere else. Such a dependency alone establishes nothing about the content of what it names.",
      "これらの宣言された依存先を、ノードの SQL は読みも呼びもしない。実行の順序を決めるだけである。依存閉包には含まれる。テーブルなら、変換され、その実行は正常実行の対象である。論理ビューなら、変換され、評価されるのは、ノードが読むところだけである。外部の入力テーブルなら、検証の入力に入らず、それについての前提も置かない。外部契約だけが名前を挙げるものは、ここにだけ挙げる。このような依存だけからは、依存先の内容について何も言えない。"),
-    -- noInterference
-    ("Nothing outside the dependency closure writes the tables of the closure during the run.",
-     "依存閉包の外のものが、実行の間に、依存閉包のテーブルに書き込むことは無い。"),
-    -- standardUpdate
-    ("The framework replaces the table of each node as a whole by the result of its query, updates a table that keeps its content by the statements shown for its case, and creates a logical or materialized view with the query of its node.",
-     "フレームワークは、各ノードのテーブルの全体をクエリの結果で置き換え、実行の間で内容を保つテーブルを、その場合について示した文で更新し、論理ビューとマテリアライズドビューをそのノードのクエリで作る。"),
     -- witness
     ("the assumptions are proved to hold together; whether they can when the input tables have rows is not confirmed, because the theorem does not say it",
      "前提が両立することは証明されている。入力テーブルに行があるときにも両立するかは、定理が述べていないので、確認されていない"),
@@ -251,8 +245,8 @@ def fixed : List (String × String) :=
     ("Every number of rows that a COUNT gives in this run is within INT64.",
      "この実行で COUNT が返すどの行数も、INT64 に収まる。"),
     -- size
-    ("Every number that ROW_NUMBER gives in this run is within INT64.",
-     "この実行で ROW_NUMBER が返すどの番号も、INT64 に収まる。"),
+    ("Every number that ROW_NUMBER, RANK, DENSE_RANK or NTILE gives in this run is within INT64, and so is every number that the formal model gives to the rows of a table to follow them through a statement such as MERGE.",
+     "この実行で ROW_NUMBER、RANK、DENSE_RANK、NTILE が返すどの番号も、INT64 に収まる。MERGE のような文の前後で行を対応させるために、形式モデルが表の行に付ける番号も同じである。"),
     -- size
     ("Every length of a string or an array that this run measures or builds is within INT64.",
      "この実行で測る、または作る文字列や配列のどの長さも、INT64 に収まる。"),
@@ -337,12 +331,6 @@ def fixed : List (String × String) :=
     -- trust
     ("A file in the output directory is replaced without --overwrite only when it is a file Flowtract generated and nobody has changed since: the first line of the generated goals module, of the work package, of the instruction text and of a saved verification result carries the SHA-256 of all the rest of the file, and a file whose first line is not that line for its present content is left as it is. So a change you make to a generated file is not overwritten unless you ask for it (or write the hash of the changed text into the first line yourself).",
      "出力ディレクトリのファイルが --overwrite なしで置き換えられるのは、それが Flowtract の生成したファイルで、その後だれも変更していない場合だけである。生成された目標のモジュール、作業パッケージ、指示のテキスト、保存された検証結果の 1 行目には、ファイルの残りすべての SHA-256 が書かれており、1 行目が現在の内容に対するその行ではないファイルはそのまま残される。したがって、生成されたファイルに対して行った変更は、求めない限り（あるいは変更したテキストのハッシュを自分で 1 行目に書かない限り）上書きされない。"),
-    -- op.noInterference
-    ("Nothing outside the dependency closure (other actions, hooks, other projects, manual changes) writes these tables between the statements of the run.",
-     "依存閉包の外の何物も（ほかのアクション、フック、ほかのプロジェクト、手作業の変更）、実行の文と文の間にこれらの表に書き込まない。"),
-    -- op.standardUpdate
-    ("The framework creates and updates each table with its standard statements: the table of a node is replaced as a whole by the result of its query, a table that keeps its content is updated by the statements shown for its case, and a logical or materialized view is created with the query of its node.",
-     "フレームワークは各表をその標準の文で作成・更新する。ノードの表はその問合せの結果で全体が置き換えられ、実行の間で内容を保つ表は、その場合について示した文で更新され、論理ビューとマテリアライズドビューはそのノードの問合せで作られる。"),
     -- assumedValuesText
     ("Assumed, not observed: values of built-in functions of which Flowtract knows only some facts. Confirmed is only that they fit these facts and that the result does not depend on any such value that is not listed. The real function need not give them. What the counterexample shows is that the proposition does not follow from the known facts.",
      "仮定したものであり、観測したものではない：Flowtract が事実の一部だけを知っている組み込み関数の値。確認したのは、これらの値がその事実に合うことと、挙げていない値には結果が依らないことだけである。実際の関数がこの値を返すとは限らない。この反例が示すのは、命題が、分かっている事実からは従わないことである。"),
@@ -350,11 +338,11 @@ def fixed : List (String × String) :=
     ("A materialized view is read as the rows of its query on the present contents of the tables, and creating and refreshing it as one more computation of the query, whose errors are errors of the run. That BigQuery answers a query on a materialized view so - also where it combines stored rows with rows computed again, and where it answers another query of the closure from the view - is what its documentation states (materialized views without max_staleness are always fresh; that option changes no answer to a query that does not name the view), and is assumed, not proved. Inside a closure a materialized view is refused where it may answer with older rows, and where stored and computed rows can differ by the formal model: a column with an array or a FLOAT64 value, the clock, a function of which only facts are known, an external call. A target that is a materialized view is refused for such a column too.",
      "マテリアライズドビューは、もとのテーブルのいまの内容での、問い合わせの結果の行として読む。作成と更新は、同じ問い合わせをもう一度計算することとして扱い、その計算の失敗は、実行の失敗である。BigQuery が、マテリアライズドビューの問い合わせにこのとおりに答えること（保存した行と計算し直した行を合わせるときも、依存閉包のほかの問い合わせにこのビューを使うときも）は、文書の述べるところ（max_staleness の無いマテリアライズドビューは、いつも最新である。この設定は、ビューの名前を書かない問い合わせの答えを変えない）によるもので、証明ではなく仮定である。依存閉包の中では、古い行を返してよいマテリアライズドビューと、保存した行と計算した行が形式モデルで違いうるマテリアライズドビューを断る。違いうるのは、配列か FLOAT64 の値を含む列、時刻、事実だけが分かっている関数、外部の処理の呼び出しである。対象のマテリアライズドビューも、そのような列があれば断る。"),
     (Translate.zoneReadingPremise,
-     "対象はビューであり、その値は、既定のタイムゾーンによるか、よりうる。その既定は、ビューを作った文のものではなく、ビューを読む文のものである。ビューを読むどのクエリも、マテリアライズドビューのどの更新も、既定のタイムゾーンが UTC の環境で実行すること。つまり、それを実行するプロジェクトにも組織にも別の既定（オプション default_time_zone）が無く、そのジョブ、セッション、スクリプトでも、別の既定を設定しないこと（SET @@time_zone）。別の既定で読む人については、何も証明していない。SQL がタイムゾーンを書いているビューには、この前提は要らない。"),
+     "対象はビューであり、その値は、既定のタイムゾーンによるか、よりうる。その既定は、ビューを作った文のものではなく、ビューを読む文のものである。ビューを読むどのクエリも、マテリアライズドビューでは、答えのもとになりうる行を保存したどの更新も（前に行われたものを含む）、既定のタイムゾーンが UTC の環境で実行すること。つまり、それを実行するプロジェクトにも組織にも別の既定（オプション default_time_zone）が無く、そのジョブ、セッション、スクリプトでも、別の既定を設定しないこと（SET @@time_zone）。別の既定で読む人については、何も証明していない。SQL がタイムゾーンを書いているビューには、この前提は要らない。"),
     (Translate.materializedReadingPremise,
-     "対象はマテリアライズドビューである。検証するのは、実行の後に読んだときの、問い合わせの結果の行である。そのとき、このビューが依存するパイプラインの表は、依存閉包の 1 回の実行が残した内容を持ち、このビューが直接読む外部の入力の表は、その実行の間に持っていた行を持つ。読む時刻、読む利用者、外部の関数の結果は、実行のときと違ってよい。表を作り直している間や、入力の表が変わってから次の実行までの間にビューが示す内容は、モデルに含まれない。"),
+     "対象はマテリアライズドビューである。検証するのは、実行の後に読んだときの、問い合わせの結果の行である。そのとき、このビューが依存するパイプラインの表は、依存閉包の 1 回の実行が残した内容を持ち、このビューが直接読む外部の入力の表は、その実行の間に持っていた行を持つ。読む時刻、読む利用者、外部の関数の結果は、実行のときと違ってよい。このビューが読むどの表も、ビューを作った後に、書くのが誰であっても、消されても置き換えられてもいないこと。そうなると BigQuery は、ビューが作り直されるまで、どの読み取りも断る。表を作り直している間や、入力の表が変わってから次の実行までの間にビューが示す内容は、モデルに含まれない。実行時エラーが起こらないことは、自分の条件や結合の無い問い合わせが、ビューをそのまま読むときについて証明する。ビューを絞り込む問い合わせや、ほかの表と結合する問い合わせは、自分が落とす行の上でも、ビューの式を計算することがある（たとえば、LEFT JOIN の相手がある行を、NULL で埋めた行の上で）。それが失敗しうるかどうかは、検証しない。"),
     (Translate.staleReadingPremise,
-     "このマテリアライズドビューは、もとの表より古い行を返すことがある。BigQuery の文書によれば、答えは、更新が保存した行か、それに後の変更を合わせたもので、どちらも、宣言した期間の範囲で、もとの表より遅れることがある。ある 1 つの時点のもとの表を示すとは限らない。もとの表が複数あれば表ごとに、ビューが分割されていればパーティションごとに、違う時点の内容から作られることがあり、ストリーミングで書き込まれた行が欠けることがある。検証するのは、1 回の答えのもとになった内容が何であれ、その内容での問い合わせの結果の行である。それが最新であることは、検証していない。読む時刻、読む利用者、外部の関数の結果は、実行のときと違ってよい。確認すること：その内容が、違う時点のものを含んでいても、ストリーミングの行が欠けていても、宣言したスキーマと明示した前提を満たすこと。ビューがパイプラインの表を読むなら、その内容は、明示した前提を満たす入力での、いまの SQL の、最後まで終わった 1 回の実行が残したものであること（SQL を変えた後は、それより前の内容にもとづく答えがもう無くなってからのこと）。3 日を超えて更新されていないビューでは、問い合わせが失敗することがある。"),
+     "このマテリアライズドビューは、もとの表より古い行を返すことがある。BigQuery の文書によれば、答えは、更新が保存した行か、それに後の変更を合わせたもので、どちらも、宣言した期間の範囲で、もとの表より遅れることがある。ある 1 つの時点のもとの表を示すとは限らない。もとの表が複数あれば表ごとに、ビューが分割されていればパーティションごとに、違う時点の内容から作られることがあり、ストリーミングで書き込まれた行が欠けることがある。検証するのは、1 回の答えのもとになった内容が何であれ、その内容での問い合わせの結果の行である。それが最新であることは、検証していない。読む時刻、読む利用者、外部の関数の結果は、実行のときと違ってよい。確認すること：その内容が、違う時点のものを含んでいても、ストリーミングの行が欠けていても、宣言したスキーマと明示した前提を満たすこと。ビューがパイプラインの表を読むなら、その内容は、明示した前提を満たす入力での、いまの SQL の、最後まで終わった 1 回の実行が残したものであること（SQL を変えた後は、それより前の内容にもとづく答えがもう無くなってからのこと）。3 日を超えて更新されていないビューでは、問い合わせが失敗することがある。このビューが読むどの表も、ビューを作った後に、書くのが誰であっても、消されても置き換えられてもいないこと。そうなると BigQuery は、ビューが作り直されるまで、どの読み取りも断る。実行時エラーが起こらないことは、自分の条件や結合の無い問い合わせが、ビューをそのまま読むときについて証明する。ビューを絞り込む問い合わせや、ほかの表と結合する問い合わせは、自分が落とす行の上でも、ビューの式を計算することがある（たとえば、LEFT JOIN の相手がある行を、NULL で埋めた行の上で）。それが失敗しうるかどうかは、検証しない。"),
     -- op.statement
     ("The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed.",
      "ツールのバージョンは、調べたものではない。成果物の形式と、実行される文が、調べたバージョンと合うことは、仮定であり、確認していない。"),
@@ -365,23 +353,29 @@ def fixed : List (String × String) :=
     ("That the compiled SQL is valid in BigQuery does not include that it runs without an error that depends on the input data (an overflow, a failing function call): that is not a premise but the proposition of normal execution, which is proved or reported as not proved in this report, under the stated assumptions and within the formal SQL semantics. Not covered by that proposition and not confirmed by Flowtract: failures the formal semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job).",
      "コンパイルされた SQL が BigQuery で有効であることは、それが入力データに依存するエラー（オーバーフロー、失敗する関数呼び出し）なしに実行されることを含まない。それは前提ではなく正常実行の命題であり、この報告で、明示された前提のもとで、形式的な SQL 意味論の範囲内で、証明されるか、証明されていないと報告される。その命題が覆わず、Flowtract が確認しないもの：形式的な意味論に無い失敗（クォータ、資源の制限、権限、フレームワークやジョブの失敗）。"),
     -- op.statement
-    ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.",
-     "コンパイル済み成果物は、実行されるプロジェクトについての公式 CLI の無改変の出力であり、実行の設定でコンパイルされている。"),
+    ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run (variables, target, flags).",
+     "コンパイル済み成果物は、実行されるプロジェクトについての公式 CLI の無改変の出力であり、実行の設定（変数、target、フラグ）でコンパイルされている。"),
     -- op.statement
     (Adapter.noInterferencePremise,
-     "検証される表の依存閉包の外からの干渉が無いこと。依存閉包の外のアクション、フック、操作、ほかのプロジェクト、手作業の変更のいずれも、依存閉包の表に書き込んだり、それを変えたりしない（そのようなノードがプロジェクトに在ることは、対象を断る理由にはならない。そのどれかがこれらの表に書き込むかどうかは、調べていない）。これらの表のどれかに、プロジェクトの外で設定した列のマスキングも、そのような変更に当たる。後の文が、書かれたものと違う値を読むからである。"),
+     "検証される表の依存閉包の外からの干渉が無いこと。依存閉包の外のアクション、フック、操作、ほかのプロジェクト、手作業の変更のいずれも、依存閉包の表に書き込んだり、それを変えたりしない。プロジェクトの、依存閉包の外のノードがこれらの表に書き込むかどうかを、Flowtract は調べていない。これらの表のどれかに、プロジェクトの外で設定した列のマスキングも、そのような変更に当たる。後の文が、書かれたものと違う値を読むからである。"),
     -- op.statement
     (Adapter.standardStatementsPremise,
      "フレームワークは、宣言された設定について Flowtract が書く文で、ちょうどそのとおりに表を作成・更新する。文の内容、順序、ジョブへの分け方が同じで、ノードの問合せの前後の文も含む。複数の文からなるジョブが途中で止まったとき、同じジョブを送り直すことは無い。途中までの文がすでに実行されていて、二度実行されることになるからである（Dataform は、BigQuery の内部エラーの後と --action-retry-limit で、表のスクリプトを送り直すことがある。dbt は、job_retries でジョブを送り直すことがある）。コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。"),
     -- op.statement
-    ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
-     "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に、コンパイル結果と同じ変数、target、フラグで実行される。失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。"),
+    ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
+     "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に実行される。失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。"),
     -- op.statement
-    ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table, neither an input nor one that the pipeline makes, has a partition expiration that is not declared, neither of its own nor from the default partition expiration of its dataset, which every new partitioned table takes. Such settings are not in the compiled artifacts. Where a declared expiration is used to tell which rows can be gone, the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began.",
-     "依存閉包の表とその行が、読まれる間に、プロジェクトが宣言した行の消失（ノードの設定のパーティションの期限と、入力の表の宣言の expires）のほかに、古さによって消されることは無い。期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。宣言に無いパーティションの期限は、入力の表にも、パイプラインが作る表にも無い。表そのものの設定にも無く、新しいパーティション分割テーブルのすべてに付くデータセットの既定の期限にも無い。こうした設定は、コンパイル済み成果物には無い。宣言された期限を使って、消えうる行を決めるところでは、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。"),
+    (Adapter.undeclaredExpirationPremise,
+     "依存閉包の表とその行が、読まれる間に、古さによって消されることは無い。(1) 期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。(2) パーティションの期限は、入力の表にも、パイプラインが作る表にも無い。表そのものの設定にも無く、新しいパーティション分割テーブルのすべてに付くデータセットの既定の期限にも無い。依存閉包のノードにも、宣言した入力の表にも、期限は書かれておらず、ほかの場所での設定は、コンパイル済み成果物からは分からない。"),
+    -- op.statement
+    (Adapter.expirationPremise,
+     "依存閉包の表とその行が、読まれる間に、プロジェクトが宣言した行の消失（ノードの設定のパーティションの期限と、入力の表の宣言の expires）のほかに、古さによって消されることは無い。(1) 期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。(2) 宣言に無いパーティションの期限は、入力の表にも、パイプラインが作る表にも無い。表そのものの設定にも無く、新しいパーティション分割テーブルのすべてに付くデータセットの既定の期限にも無い。こうした設定は、コンパイル済み成果物には無い。(3) 宣言されたパーティションの期限を使って、消えうる行を決めるところに限り、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。"),
     -- op.statement
     (GoogleSql.Tree.zonePremise,
      "SQL の外で、UTC のほかの既定のタイムゾーンが設定されていない。プロジェクトにも組織にも別の既定（オプション default_time_zone）は無く、文を送るツールも、ジョブやセッションに設定していない。SQL には、タイムゾーンを書かずに TIMESTAMP か今の日付や時刻を使うところがあり、同じスクリプトのその前に SET @@time_zone は無い。そこでは、形式モデルも、解析のときに計算された定数も、UTC を使っている。"),
+    -- op.statement
+    (GoogleSql.Tree.datetimePremise,
+     "SQL は、DATETIME を文字列で書いている（DATETIME の定数、文字列から DATETIME への変換、PARSE_DATETIME のどれか）。形式モデルは、書かれたとおりに読む。既定の構成についての BigQuery の文書は、こうした問い合わせが、プロジェクトか組織のオプション default_time_zone の影響を受けると述べるが、どう変わるかは述べていない。外部で確認すること：文を実行するプロジェクトにも、その組織にも、このオプションで UTC のほかのタイムゾーンが設定されていないこと。"),
     -- op.statement
     (GoogleSql.Tree.keyPremise,
      "SQL は、暗号の関数を、`SAFE.` を付けて、Cloud KMS の鍵で呼んでいる。`SAFE.` が NULL に変えるのは、引数の値によるエラーだけである。文の実行中、その鍵がどれも存在して有効であり、Cloud KMS が応答し、文を実行する利用者がその鍵を使えること。そうでなければ文は失敗することがあり、形式モデルはそれを表していない。"),
@@ -410,8 +404,8 @@ def fixed : List (String × String) :=
     ("dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).",
      "dbt：各コンパイル結果は、オプションが名指す状態でコンパイルされている（--compiled：増分の表は存在しない。--compiled-incremental：それらは存在する。--compiled-full-refresh：全件再作成のフラグ付き）。そして SQL は、コンパイルと実行の間で異なるほかの何物（変数、target、環境、時刻、レンダリング中の問合せの結果）にも依存しない。"),
     -- op.statement
-    ("dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering).",
-     "dbt：どの表、どのビュー、決して作り直さないと宣言されたどのモデル（full_refresh: false）の SQL も、実行の全件再作成の要求に依存しない（flags.FULL_REFRESH はすべてのモデルの本体に届く。形式モデルは、表やビューについては 1 つの問合せを持ち、決して作り直されないモデルについては全件再作成の実行を持たない）。--compiled-full-refresh が無ければ、何も比べられていない。それがあれば、フラグのもとでの 1 つのレンダリングが比べられた。関係するモデルは警告（flag_dependence_not_checked、flag_dependence_one_rendering）で名指される。"),
+    (Adapter.fullRefreshPremise,
+     "dbt：表、ビュー、作り直さないと宣言されたモデル（full_refresh: false）の SQL は、実行が全件再作成を求めるかどうかに依存しない（flags.FULL_REFRESH はすべてのモデルの本体に届く。形式モデルは、表やビューについては 1 つの問合せを持ち、決して作り直されないモデルについては全件再作成の実行を持たない）。--compiled-full-refresh が無ければ、何も比べられていない。それがあれば、フラグのもとでの 1 つのレンダリングが比べられた。関係するモデルは警告（flag_dependence_not_checked、flag_dependence_one_rendering）で名指される。"),
     -- reason of a proposition that is not proved
     ("no evidence was given for this proposition",
      "この命題には証拠が与えられていない"),
@@ -573,7 +567,7 @@ def roundingTemplate : Template where
 
 /-- 意味: パーティションの条件を求めるテーブルについての前提。入る名前は、テーブル。 -/
 def partitionFilterTemplate : Template where
-  en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."]
+  en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."]
   ja := ["表 ", " は、パーティションの条件を求める設定で作られる。この表を読むどの問合せも、パーティションの列だけについての条件を持つこと。条件の無い問合せは失敗する。"]
 
 /-- 意味: 元のテーブルの期限を引き継ぐテーブルについての前提。入る名前は、文の種類、元のテーブル、作るテーブル、元のテーブル。 -/
@@ -637,7 +631,7 @@ def passedOverTemplate (en ja : String) : Template where
 
 /-- 意味: スクリプトが作るテーブルが、パーティションの絞り込みを要求するときの前提の文。入る名前は、テーブル。 -/
 def filterTemplate : Template where
-  en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."]
+  en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."]
   ja := ["CREATE TABLE で作る表 ", " は、パーティションの絞り込みを要求する。この表を読むどのクエリも、パーティションの列だけによる条件で絞り込んでいること。そうでないクエリは失敗する。"]
 
 /-- **The texts with places for names**: the outside premise of the schema of an input table, that of a contract, that of a
