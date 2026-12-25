@@ -1267,10 +1267,10 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         obtain ⟨moved, ho⟩ := hN.origin
                         rw [this, ho.isView (by rw [hN.raw]; exact hxv)]
                       rw [List.getElem_zipWith]
-                      refine ⟨rfl, hv, rfl, rfl, rfl, rfl, rfl, ?_, assembled_refresh (List.getElem_mem hk),
-                        fun h1 => assembled_expiration (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1]⟩))),
-                        fun h1 h2 => assembled_expiration (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1, h2]⟩))),
-                        fun h1 => assembled_expiration (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp only [h1, Bool.or_true, Bool.true_or]⟩)))⟩
+                      refine ⟨rfl, hv, rfl, rfl, rfl, rfl, rfl, ?_, assembled_refresh (sha := sha) (i := i) (f := f) (cs := cs) (List.getElem_mem hk),
+                        fun h1 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1]⟩))),
+                        fun h1 h2 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1, h2]⟩))),
+                        fun h1 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp only [h1, Bool.or_true, Bool.true_or]⟩)))⟩
                       have hout : outputFault? f cs[k] = none := by
                         simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 cs[k] (List.getElem_mem _)
                       simpa [coreNode] using outputFault_none hout
@@ -1665,6 +1665,38 @@ theorem step_tables : ((d.inputs ++ d.states).map (·.table)).Nodup := by
 Every external input table is declared once. -/
 theorem step_inputs : (d.inputs.map (·.table)).Nodup :=
   (List.nodup_append.1 (List.map_append ▸ step_tables h)).1
+
+omit h in
+theorem filter_once {α β : Type} [DecidableEq β] {f : α → β} : ∀ {l : List α} {a : α}, (l.map f).Nodup → a ∈ l → l.filter (fun x => f x = f a) = [a]
+  | b :: l, a, hn, ha => by
+    obtain ⟨h1, h2⟩ := List.nodup_cons.1 hn
+    rcases List.mem_cons.1 ha with rfl | ha
+    · rw [List.filter_cons, ite_eq_left (by simp), List.filter_eq_nil_iff.2 fun x hx => ?_]
+      simpa using fun e : f x = f a => h1 (e ▸ List.mem_map_of_mem hx)
+    · rw [List.filter_cons, ite_eq_right (by simpa using fun e : f b = f a => h1 (e ▸ List.mem_map_of_mem ha)), filter_once h2 ha]
+
+/-- 題名: 渡された変換の外部の入力テーブルは、どれも、プロジェクトのただ 1 つの宣言に、ほかの宣言が同じ行について述べる期限を加えたものである
+
+**The inputs of a delivered translation are the declarations of the project**, each with the expiration that the other declarations state for the same rows
+(`aged`).
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `declared` — プロジェクトが宣言したテーブル
+* `t` — 入力テーブル。例: `p.raw.log_1` が期限つきで宣言されているときの `p.raw.log_*` -/
+theorem step_inputs_declared : ∃ declared, Schema.ofJson i.schemas = .ok declared ∧
+    ∀ t ∈ d.inputs, (declared.filter (·.table = t.table)).map (aged (agesOf declared)) = [t] := by
+  obtain ⟨f, p, cs, hok, ⟨_, _, rfl⟩, -⟩ := run_assembled (step_done h)
+  obtain ⟨declared, digest, h1, -, h2⟩ := (fixed_facts hok).declared
+  obtain ⟨h3, h4⟩ := declaredSchemas_once h1
+  refine ⟨declared, h3, fun t ht => ?_⟩
+  obtain ⟨b, hb, e⟩ := h2 t (List.mem_filter.1 ht).1
+  have hs : b.table = t.table := by simpa using List.find?_some hb
+  have ha : i.ages = agesOf declared := by simp only [StepInput.ages, h3]
+  rw [← hs, filter_once h4 (List.mem_of_find?_eq_some hb), List.map_singleton, ← ha, ← e]
 
 /-- 題名: 渡された変換の対象は、自分の名前のテーブルかビューを必ず残す
 
@@ -2421,7 +2453,7 @@ theorem step_moments : ∀ pre n x post, d.stages = pre ++ (n, x) :: post → �
     ∀ a ∈ ((viewsAfter [] pre).plan q).tables, ∀ b ∈ ((viewsAfter [] pre).plan q).tables, GoogleSql.Tree.current a ≠ a →
       heldBy (d.inputs.map (·.table) ++ (d.nodes.flatMap fun m => (m.source.others m.name).map (·.1)) ++ d.nodes.map (·.name)) b = GoogleSql.Tree.current a →
         b = a ∨ b ∈ q.tables ∧ a ∈ q.tables := by
-  obtain ⟨f, p, cs, -, rfl, -, hnames, -, -, hp⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cs, -, ⟨_, _, rfl⟩, -, hnames, -, -, hp⟩ := run_assembled (step_done h)
   intro pre n x post he q hq a ha b hb hv hh
   have e : (p.done.flatMap fun e => leftTables e.raw.name e.source) = (assembled sha i f p cs).nodes.flatMap fun m => leftTables m.name m.source := by
     have := congrArg (List.flatMap fun x : String × GoogleSql.Tree.Stage => leftTables x.1 x.2) (assembled_nodes (sha := sha) (i := i) (f := f) hnames).2
@@ -2880,11 +2912,11 @@ theorem step_premises_kept : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
     (∀ t ∈ d.inputs, t.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
     (d.fading ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
-  obtain ⟨f, p, cl, hok, rfl, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   have er := Option.some.inj (h2.symm.trans hf.report)
   refine ⟨rep, ds, cs, h2, h3, h4, fun q hq => ?_, fun n hn' => ?_,
-    fun t ht hl => assembled_expiration (Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨t, ht, hl⟩))), fun hne => ?_⟩
+    fun t ht hl => assembled_expiration (sha := sha) (i := i) (cs := cl) (Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨t, ht, hl⟩))), fun hne => ?_⟩
   · have up : ∀ {x}, x ∈ Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) →
         x ∈ (assembled sha i f p cl).readingPremises := fun hx => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx))
     rcases Adapter.closurePremises_spec _ _ _ q (er ▸ hq) with h1 | ⟨h1, -⟩ | ⟨h1, -, h2⟩
@@ -2895,7 +2927,7 @@ theorem step_premises_kept : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
     exact ⟨raw, a1, a2, p1, p2, p3, snap, sql, tables, moved, a4, a5, p4⟩
   · obtain ⟨t, ht⟩ := List.exists_mem_of_ne_nil _ hne
     obtain ⟨e, he, hte⟩ := List.mem_flatMap.1 ht
-    exact assembled_expiration (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨e, he, by simp [List.ne_nil_of_mem hte]⟩)))
+    exact assembled_expiration (sha := sha) (i := i) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨e, he, by simp [List.ne_nil_of_mem hte]⟩)))
 
 /-- 題名: 渡された変換が呼ぶどの外部の処理にも、プロジェクトの契約があり、契約が閉包の中で使われないなら、前提には現れない
 

@@ -403,6 +403,8 @@ structure Context where
   names : List (String × String)
   /-- 意味: 一時的なモデル（`ephemeral`）の識別名と、その依存先の識別名。 -/
   ephemeral : List (String × List String)
+  /-- 意味: 一時的なモデルの識別名と、一時的なモデルをたどった先の依存先の識別名（`behindAll`）。 -/
+  behind : List (String × List String)
   /-- 意味: 規則に合わないソースの名前と、その理由。 -/
   badSources : List (String × List (String × String))
   /-- 意味: 規則に合わないシードの名前と、その理由。 -/
@@ -437,11 +439,97 @@ def throughEphemeral (ephemeral : List (String × List String)) : Nat → String
     | none => [id]
     | some ds => (ds.flatMap (throughEphemeral ephemeral n)).eraseDups
 
+/-- 意味: 一時的なモデルのそれぞれについて、`throughEphemeral` で置き換えたもの。
+
+例: `eph` が `source.shop.raw.ev` だけに依存すれば、`eph` と `source.shop.raw.ev` の組。 -/
+def behindAll (ephemeral : List (String × List String)) : List (String × List String) :=
+  ephemeral.map fun x => (x.1, throughEphemeral ephemeral (ephemeral.length + 1) x.1)
+
+/-- One more replacement for every ephemeral model at once, from the table of the replacements so far. -/
+private def behindNext (ephemeral found : List (String × List String)) : List (String × List String) :=
+  ephemeral.map fun x => (x.1, (x.2.flatMap fun d => (found.lookup d).getD [d]).eraseDups)
+
+private def behindUpTo (ephemeral : List (String × List String)) : Nat → List (String × List String) → List (String × List String)
+  | 0, found => found
+  | n + 1, found =>
+    let next := behindNext ephemeral found
+    if next == found then found else behindUpTo ephemeral n next
+
+/-- **Each ephemeral model once per level**: models that share ancestors do not repeat them. Equal to `behindAll` (`behindAll_eq`). -/
+private def behindAllShared (ephemeral : List (String × List String)) : List (String × List String) :=
+  let found := behindUpTo ephemeral (ephemeral.length + 1) []
+  ephemeral.map fun x => (x.1, (found.lookup x.1).getD [x.1])
+
+private theorem lookup_values {α β : Type} (f : α → β) (k : String) : ∀ l : List (String × α), (l.map fun x => (x.1, f x.2)).lookup k = (l.lookup k).map f
+  | [] => rfl
+  | (a, b) :: l => by
+    simp only [List.map_cons, List.lookup_cons]
+    cases k == a
+    · exact lookup_values f k l
+    · rfl
+
+private theorem behindNext_through {ephemeral found : List (String × List String)} {n : Nat}
+    (h : ∀ id, (found.lookup id).getD [id] = throughEphemeral ephemeral n id) (id : String) :
+    ((behindNext ephemeral found).lookup id).getD [id] = throughEphemeral ephemeral (n + 1) id := by
+  simp only [behindNext, throughEphemeral, h]
+  refine (congrArg (·.getD [id]) (lookup_values (fun ds => (ds.flatMap (throughEphemeral ephemeral n)).eraseDups) id ephemeral)).trans ?_
+  cases ephemeral.lookup id <;> rfl
+
+private theorem through_stays {ephemeral found : List (String × List String)} {n : Nat}
+    (h : ∀ id, (found.lookup id).getD [id] = throughEphemeral ephemeral n id) (hs : behindNext ephemeral found = found) :
+    ∀ (m : Nat) (id : String), (found.lookup id).getD [id] = throughEphemeral ephemeral (n + m) id
+  | 0, id => h id
+  | m + 1, id => by
+    have := behindNext_through (through_stays h hs m) id
+    rwa [hs] at this
+
+private theorem behindUpTo_through {ephemeral : List (String × List String)} : ∀ (m : Nat) {found : List (String × List String)} {n : Nat},
+    (∀ id, (found.lookup id).getD [id] = throughEphemeral ephemeral n id) →
+      ∀ id, ((behindUpTo ephemeral m found).lookup id).getD [id] = throughEphemeral ephemeral (n + m) id
+  | 0, _, _, h, id => h id
+  | m + 1, found, n, h, id => by
+    simp only [behindUpTo]
+    split
+    · rename_i hs
+      exact through_stays h (eq_of_beq hs) (m + 1) id
+    · rw [behindUpTo_through m (behindNext_through h) id]
+      congr 1
+      omega
+
+@[csimp] private theorem behindAll_eq : @behindAll = @behindAllShared := by
+  funext ephemeral
+  simp only [behindAll, behindAllShared]
+  refine List.map_congr_left fun x _ => ?_
+  rw [behindUpTo_through (n := 0) (ephemeral.length + 1) (fun _ => rfl) x.1, Nat.zero_add]
+
+/-- 題名: 一時的なモデルの表を引くことは、識別名を、一時的なモデルならその依存先に置き換えることと同じである
+
+変数:
+* `ephemeral` — 一時的なモデルの識別名と、その依存先の識別名
+* `id` — 識別名。例: `model.shop.eph` -/
+theorem behindAll_through (ephemeral : List (String × List String)) (id : String) :
+    ((behindAll ephemeral).lookup id).getD [id] = throughEphemeral ephemeral (ephemeral.length + 1) id := by
+  have h : ∀ l : List (String × List String), ((l.map fun x => (x.1, throughEphemeral ephemeral (ephemeral.length + 1) x.1)).lookup id) =
+      (l.lookup id).map fun _ => throughEphemeral ephemeral (ephemeral.length + 1) id := by
+    intro l
+    induction l with
+    | nil => rfl
+    | cons x l ih =>
+      obtain ⟨a, ds⟩ := x
+      simp only [List.map_cons, List.lookup_cons]
+      cases hx : id == a
+      · exact ih
+      · rw [← eq_of_beq hx]; rfl
+  rw [behindAll, h]
+  cases hl : ephemeral.lookup id with
+  | none => simp only [throughEphemeral, hl]; rfl
+  | some ds => rfl
+
 /-- 意味: 要素の宣言された依存先の名前の一覧。`depends_on.nodes` の識別名を、一時的なモデルはその依存先に
 置き換えてから、対応表で名前に直したもの。対応表に無い識別名は、そのまま残す（どこにも無い依存先として、
 受け付けられない）。プロジェクトが定義する関数は除く。関数はテーブルを作らず、その呼び出しは、宣言された契約が無ければ変換が断る。 -/
 def depsOf (ctx : Context) (e : Json) : List String :=
-  (((dependsOn e).flatMap (throughEphemeral ctx.ephemeral (ctx.ephemeral.length + 1))).filter (!·.startsWith "function.")).eraseDups.map
+  (((dependsOn e).flatMap fun id => (ctx.behind.lookup id).getD [id]).filter (!·.startsWith "function.")).eraseDups.map
     fun id => (ctx.names.lookup id).getD id
 
 /-! ## The tables of keys -/
@@ -2436,13 +2524,14 @@ def seedWarnings (e : Json) : List Warning :=
 /-- 意味: マニフェストから作る、ノードを読むときの文脈。 -/
 def contextOf (m : Json) : Context :=
   let names := nodeNames m
+  let ephemeral := ((entries m "nodes").filter fun kv =>
+    kv.2.getStr? "resource_type" == some "model" && (configOf kv.2).getStr? "materialized" == some "ephemeral").map
+      fun kv => (idOf kv.2, dependsOn kv.2)
   { names := idMap m
     hookRefs := (entries m "nodes").filterMap fun kv => hookTable "alias" "package_name" kv.2
     hookSources := (entries m "sources").filterMap fun kv => hookTable "identifier" "source_name" kv.2
     hookShadows := hookShadowsOf m
-    ephemeral := ((entries m "nodes").filter fun kv =>
-      kv.2.getStr? "resource_type" == some "model" && (configOf kv.2).getStr? "materialized" == some "ephemeral").map
-        fun kv => (idOf kv.2, dependsOn kv.2)
+    ephemeral, behind := behindAll ephemeral
     badSources := ((entries m "sources").filter fun kv => !(problemsOfSource names kv.2).isEmpty).map
       fun kv => (sourceName names kv.2, problemsOfSource names kv.2)
     badSeeds := ((entries m "nodes").filter fun kv => isSeed kv.2 && !(problemsOfSeed kv.2).isEmpty).map

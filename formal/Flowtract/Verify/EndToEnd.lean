@@ -688,10 +688,11 @@ structure FactsHold (i : Input) (L : Project) : Prop where
 theorem FactsHold.model {i : Input} {L : Project} (hf : FactsHold i L) (h : Cli.exitCode (outcomeWith i L) = 0) : Declared i.model L.contracts :=
   (certDeclared_iff _ _).1 (hf.declared (by rw [established_certified i L h]))
 
-/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、証明目標が置いた外部入力テーブルのスキーマは、どれも、プロジェクトの定数の宣言そのものである
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、証明目標が置いた外部入力テーブルのスキーマは、どれも、プロジェクトの定数の宣言に、ほかの宣言が同じ行について述べる期限を加えたものである
 
 **The schemas the goals state are the ones the project declares.** Every input table of the translation, with its columns, types and
-modes, is the one declaration of that table in the project's constant. So a goal has no premise about a column (that it is not NULL,
+modes, is the one declaration of that table in the project's constant; only the expiration can be another: where a declaration of the same rows under another
+name (a wildcard table and one of its tables) states one, any row may be gone (`Translate.aged`), which permits more runs, never fewer. So a goal has no premise about a column (that it is not NULL,
 for example) that the author did not declare, whatever the program that read the constant made of it.
 
 述べていないこと: 実環境のテーブルが、この宣言のとおりであること。
@@ -701,9 +702,25 @@ for example) that the author did not declare, whatever the program that read the
 * `L` — プロジェクトの実際の定義
 * `t` — 閉包が読む外部入力テーブルの、今回の実行での宣言。例: `raw.orders` の 6 列 -/
 theorem verified_schemas (i : Input) (L : Project) (hf : FactsHold i L) (h : Cli.exitCode (outcomeWith i L) = 0) :
-    ∀ t ∈ i.translation.inputs, L.schemas.filter (·.table = t.table) = [t] := by
+    ∀ t ∈ i.translation.inputs, (L.schemas.filter (·.table = t.table)).map (Translate.aged (Translate.agesOf L.schemas)) = [t] := by
   rw [schemasTree_injective (hf.schemas (by rw [established_certified i L h]))]
   exact established_inputs i L h
+
+/-- 題名: 変換が渡したものは、検証が最初に確かめ直すことを、いつも満たす
+
+**What the conversion delivers is never refused as something it would not deliver** (`deliverable`), whatever the project declares. The verification reads the
+declarations again; `hd` says that it read what the conversion was given, which is compared by digest.
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが変換に渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `v` — その変換の結果を受け取った検証の入力 -/
+theorem deliverable_of_step {sha : ByteArray → String} {i : Translate.StepInput} {format : Cli.Format} {toFile : Bool} {v : Input}
+    (h : Translate.step sha i = .done format toFile v.translation) (hd : Schema.ofJson i.schemas = .ok v.declared) : deliverable v = true := by
+  obtain ⟨declared, h1, h2⟩ := Translate.step_inputs_declared h
+  cases hd.symm.trans h1
+  exact Bool.and_eq_true_iff.2 ⟨decide_eq_true (Translate.step_checked h), List.all_eq_true.2 fun t ht => decide_eq_true (h2 t ht)⟩
 
 /-- 意味: 要件体系が名前で挙げた前提すべて（共通の前提と、すべての命題の前提。重複なく）の、検証での参照。正常実行は、このすべての
 もとで証明する。 -/

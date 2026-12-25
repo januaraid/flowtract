@@ -5,6 +5,7 @@ import Flowtract.Verify.Refutation
 import Flowtract.Verify.LibShape
 import Flowtract.Translate.Delivered
 import Flowtract.Verify.ReadNames
+import Flowtract.Translate.Phases
 
 /-!
 # Flowtract.Verify.Run — one verification, assembled from what was established
@@ -641,11 +642,12 @@ def premisesOk (i : Input) : Bool :=
     decide (pipelineNodes (resolveOf i.closure i.stages) i.closure = some i.stages)
 
 /-- 意味: 変換が渡した外部入力テーブルの宣言が、プロジェクトの宣言どおりであること。どの入力テーブルについても、その名前の宣言が
-プロジェクトにちょうど 1 つあり、列の名前・型・モード・パラメータ・照合順序と順序まで、それと同じである。
+プロジェクトにちょうど 1 つあり、列の名前・型・モード・パラメータ・照合順序と順序まで、それと同じである。期限は、同じ行について述べるほかの宣言の
+ものを加えて比べる（`Translate.aged`）。変換と同じ規則である（`deliverable_of_step`）。
 
 例: プロジェクトが `amount` を NULLABLE と宣言しているのに、変換が REQUIRED としていれば、満たさない。 -/
 def declaredInputs (i : Input) : Bool :=
-  i.translation.inputs.all fun t => decide (i.declared.filter (·.table = t.table) = [t])
+  i.translation.inputs.all fun t => decide ((i.declared.filter (·.table = t.table)).map (Translate.aged (Translate.agesOf i.declared)) = [t])
 
 /-- Whether the translation of the input passes the checks the conversion makes of its own result
 (`Delivered.Checked`: the closure is well typed with the written column types, the target is a node of the closure, a view as
@@ -1107,14 +1109,14 @@ theorem established_deliverable (i : Input) (L : Project) (h : Cli.exitCode (out
     exact absurd h (fault_exit i o hf)
   | none => exact of_decide_eq_true (Bool.and_eq_true_iff.1 (fault_none i hf).1).1
 
-/-- 題名: 終了コード 0 のとき、変換が渡したどの外部入力テーブルの宣言も、プロジェクトから読み取った宣言の中の、そのテーブルのただ 1 つの宣言である
+/-- 題名: 終了コード 0 のとき、変換が渡したどの外部入力テーブルの宣言も、プロジェクトから読み取った宣言の中の、そのテーブルのただ 1 つの宣言に、ほかの宣言が同じ行について述べる期限を加えたものである
 
 変数:
 * `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
 * `L` — プロジェクトの定義。例: `libOf i.consts`
 * `t` — 閉包が読む外部入力テーブルの宣言。例: `raw.orders` の 6 列 -/
 theorem established_inputs (i : Input) (L : Project) (h : Cli.exitCode (outcomeWith i L) = 0) :
-    ∀ t ∈ i.translation.inputs, i.declared.filter (·.table = t.table) = [t] := by
+    ∀ t ∈ i.translation.inputs, (i.declared.filter (·.table = t.table)).map (Translate.aged (Translate.agesOf i.declared)) = [t] := by
   unfold outcomeWith at h
   cases hf : fault i with
   | some o =>
