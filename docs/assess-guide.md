@@ -72,7 +72,7 @@ FT_STATE=exists dbt compile --full-refresh && cp -r target ../out/full-refresh
   - PowerShell が書いた UTF-16 のファイルも読む。
 - `--project <ディレクトリ>`: スキーマを宣言した Lean のプロジェクト（`docs/translate-guide.md` 2 章）。外部の処理（`ML.PREDICT`、利用者の関数など）の契約を宣言していれば（`flowtract.toml` の `[catalog]` の `contracts`。`docs/external-contracts.md`）、診断はそれも使う。契約が名前を挙げるモデルやルーチンには、スキーマは要らない（JSON の `externalInputs` では `schemaFrom` が `contract` になり、入力テーブルの数には入らない）。契約はメタデータのファイルでは渡せない。契約の無い外部の処理は、「追加の定義が必要」として挙がる。
 
-メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（同じファイルを `flowtract import-bq-schema` に渡して作れる。ただし、STRUCT の中に STRING があるテーブルは、問い合わせの結果では照合順序が分からないので断られる。初めから `bq show` の形で取得する。`docs/translate-guide.md` 3 章）。
+メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（同じファイルを `flowtract import-bq-schema` に渡して作れる。ただし、STRUCT の中に STRING があるテーブルは、問い合わせの結果では照合順序が分からないので断られる。初めから `bq show` の形で取得する。ビューのように `bq show` の形でも断られるものは、手で宣言する。`docs/translate-guide.md` 3 章）。
 
 ## 2. 実行する
 
@@ -113,7 +113,7 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
    | `undetermined` | 文を解析できなかったか、全体を調べられなかった。足りない情報は見つかっていない | 解析器のメッセージを読む |
    | `outside` | 対応していない機能がある | どの機能かを見て、知らせる |
    | `defectiveInput` | コンパイル成果物に欠陥がある | プロジェクトを直す |
-2. **`WHAT TO DO NEXT`**: 次にできること。スキーマの分からない外部入力テーブルがあれば、そのすべての名前と、列の情報を取り出す問い合わせの文が出る（英数字と `_` と `-` 以外の文字を含む名前は、問い合わせには入らない）。Flowtract は、その問い合わせを実行しない。プロジェクトの操作が自分で作るテーブルは、まだ存在しないことがあるので、問い合わせには入れず、作る文を見て列を宣言するテーブルとして分けて並べる（JSON の `nextSteps` では `declareMadeTables`）。並ぶ順は、大切さの順ではない。
+2. **`WHAT TO DO NEXT`**: 次にできること。スキーマの分からない外部入力テーブルがあれば、そのすべての名前と、列の情報を取り出す問い合わせの文が出る（英数字と `_` と `-` 以外の文字を含む名前は、問い合わせには入らない）。Flowtract は、その問い合わせを実行しない。プロジェクトの操作が自分で作るテーブルは、まだ存在しないことがあるので、問い合わせには入れず、作る文を見て列を宣言するテーブルとして分けて並べる（JSON の `nextSteps` では `declareMadeTables`）。未対応の機能（`reportUnsupported`）には、最終テーブルか、その依存閉包のノードだけを挙げる。どの最終テーブルも依存しない操作や `on-run-start` などの妨げは、`DETAILS` のノードの一覧にすべて載る。並ぶ順は、大切さの順ではない。
 3. **`DETAILS`**: 対象、妨げ、ノードごとの詳しい一覧。
 
 **契約の候補。** `DETAILS` の `Contracts that could be declared` と、JSON の `contractsNeeded` に、見つかった妨げのうち、契約があれば除けるはずのものがすべて並ぶ。1 つにつき、ノード（`node`）、クエリ（`query`）、理由の文（`detail`）、ノードに、契約では除けない妨げもあるか（`nodeHasOtherObstacles`。契約が無いために調べられなかっただけのものは数えない）が付く。呼び出しごとに分かったことは、`calls` か `forms` のどちらかに入る。
@@ -248,6 +248,7 @@ SQL、テーブルの名前、`diagnosis.txt` の写し、画面の写真は、�
 - 出力を宣言した Dataform の操作（`hasOutput: true`）を、テーブルに数える。`tables` の合計が増え、最終テーブルも入れ替わりうる。
 - `nodesUsingFromSyntaxOnly` は、同じノードの別のクエリの解析で見つかった機能を数えない。
 - 「何に頼るか」の印が増えた。新しい印は、前の版が述べていなかったことを述べる。印が増えただけでは、保証が弱くなったことを意味しない。
+- `nodesBlocked` は、最終テーブルか、その依存閉包のノードだけを数える（成果物の欠陥は、どのノードのものも数える）。どの最終テーブルも依存しないノードの妨げは、詳しい診断だけに載る。
 - 機能の一覧から `logical view over a table` が無くなり、前後の文についての項目が加わった。
 
 情報か契約が足りない最終テーブルの数は、どちらの版の `--summary counts` からも、`blockingSets` で数えられる。`features` に `schema of an external input table not given`、`table that is neither a node nor a declared source`、`compile result not given` のどれかを含む組の `finalTables` を足すと、情報の足りないものの数になる。`features` に契約の要る機能（`function defined by a user`、`ML.PREDICT` などの関数、`model without an external contract`、`call that differs from its external contract` など、`features` の一覧で区分が `additional definition needed` のもの）を含む組についても、同じである。

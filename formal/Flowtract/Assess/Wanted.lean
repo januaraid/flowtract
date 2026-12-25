@@ -15,9 +15,19 @@ namespace Flowtract.Assess
 open Flowtract.Proto (Msg Val)
 open Flowtract.GoogleSql.Tree (Token Decls)
 
-/-- 意味: 名前が `w` の関数（大文字）に、契約を書けること。関数の呼び出しの形をしていて、Flowtract が意味を与えていない。 -/
+/-- 意味: 名前が `w` の関数に、契約を書けること。関数の呼び出しの形をしていて、Flowtract が意味を与えていない。SQL での大文字と小文字は区別しない。契約には、
+BigQuery の関数の名前を大文字で書く。 -/
 def contractible (w : String) : Bool :=
+  let w := Feature.upper w
   !Translate.notCalls.contains w && (Translate.names w).isSome && !GoogleSql.Tree.hasMeaning (Translate.ownAnswered w)
+
+/-- 題名: 大文字と小文字だけが違う 2 つの名前では、契約を書けるかどうかの判定が同じである
+
+変数:
+* `v` — SQL に書かれた名前。例: `search`
+* `w` — 同じ名前の別の書き方。例: `SEARCH` -/
+theorem contractible_case (v w : String) (h : Feature.upper v = Feature.upper w) : contractible v = contractible w := by
+  simp only [contractible, h]
 
 /-- 意味: 契約の候補になる引数 1 つ。名前（無ければ空）と、型か種類（分からなければ「なし」）。 -/
 structure Param where

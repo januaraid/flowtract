@@ -59,8 +59,7 @@ reading_phrase ovDeclareSource (ns : List String) : "{ns}が読むか書く、�
 reading_phrase ovContract (ns : List String) : "{ns}が呼び出す処理について、契約を宣言すること" := NextStep.contract ns
 reading_phrase ovReport (ns : List String) : "{ns}が使う、未対応の機能を報告すること" := NextStep.unsupported ns
 reading_phrase ovExamine (ts : List String) : "解析できなかったか全体を調べられなかった{ts}について、妨げの文を読むこと" := NextStep.examine ts
-reading_phrase ovStands (r : _root_.Flowtract.Assess.Result) (n : String) : "{n}が、{r}のどれかの対象か、その依存閉包のノードであるかどうか" := r.stands n
-reading_phrase ovToReport (r : _root_.Flowtract.Assess.Result) : "{r}の中で、未対応の機能を報告するとよいノードの一覧" := toReport r
+reading_phrase ovToReport {sha : ByteArray → String} (b : Base sha) (r : _root_.Flowtract.Assess.Result) : "{b}と{r}の中で、未対応の機能を報告するとよいノードの一覧" := toReport b r
 reading_phrase ovFormalize (ts : List String) : "{ts}の要件を書き始めること" := NextStep.formalize ts
 reading_phrase ovStepNames (x : NextStep) : "{x}が挙げる名前の一覧" := x.names
 reading_phrase ovNodesWhere (r : _root_.Flowtract.Assess.Result) (p : Obstacle → Bool) : "{r}の中で、条件{p}に当てはまる妨げを持つノードの一覧" := nodesWhere r p

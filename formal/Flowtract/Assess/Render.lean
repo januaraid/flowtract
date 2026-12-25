@@ -200,14 +200,16 @@ def withClosure (first : Bool) (n : NodeReport) (t : TargetReport) : String :=
     (if above.isEmpty then "" else
       " (obstacles in " ++ oneLine (", ".intercalate (above.take 5)) ++ (if 5 < above.length then ", …)" else ")"))
 
+/-- 意味: ノードの妨げ 1 つについて書く行。機能、区分、何から分かったか、理由。 -/
+def obstacleLine (o : Obstacle) : String :=
+  "      " ++ (featureText o.feature ++ " — " ++ o.cls.name ++ " [" ++ o.basis.word ++
+    (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail)
+
 /-- 意味: ノードの一覧で、ノード `n` について書く行。ノード自身のことと、閉包を含めたことを分けて書き、対象としての診断が
 何かに頼るなら、続く行に必ず書く。 -/
 def nodeLines {sha : ByteArray → String} (b : Base sha) (r : Result) (n : NodeReport) : List String :=
   let targets := r.targets.filter (·.name == n.name)
   let first (t : TargetReport) : Bool := b.target.isSome || t.final
-  let line (o : Obstacle) : String :=
-    featureText o.feature ++ " — " ++ o.cls.name ++ " [" ++ o.basis.word ++
-      (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail
   ("  " ++ oneLine n.name ++ " (" ++ n.sort.name ++ ") — " ++ itself n ++
     (if targets.isEmpty then (if n.sort.buildsRelation && n.counted.isEmpty then "; its closure is not judged in this run" else "")
       else String.join (targets.map fun t => withClosure (first t) n t))) ::
@@ -215,7 +217,7 @@ def nodeLines {sha : ByteArray → String} (b : Base sha) (r : Result) (n : Node
   (if n.deps.isEmpty || n.sort = .test && n.counted.isEmpty then [] else
     ["      depends on " ++ oneLine (", ".intercalate n.deps) ++
       (if n.unread.isEmpty then "" else " (declared and not read by the SQL: " ++ oneLine (", ".intercalate n.unread) ++ ")")]) ++
-  n.counted.map fun o => "      " ++ line o
+  n.counted.map obstacleLine
 
 /-- 意味: 呼び出しの形 1 つについて書く行。 -/
 def formLine (w : Wanted) : String :=
@@ -247,8 +249,8 @@ def nextLines (x : NextStep) : List String :=
           "    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json",
           "  (in PowerShell inside cmd /c \"…\"; the query can cost money; datasets in different locations need one query each,",
           "  the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>",
-          "  For a table with a STRING inside a STRUCT take bq show at once: the query does not give the collation of such a field, and",
-          "  flowtract import-bq-schema, which later makes the declarations in the Lean project from the same file, asks for it.",
+          "  For a table (not a view) with a STRING inside a STRUCT take bq show at once: the query does not give the collation of such a",
+          "  field, and flowtract import-bq-schema, which later makes the declarations in the Lean project from the same file, asks for it.",
           "  Without bq, the user can run the query in the BigQuery console and save the result as a JSON file."] ++
           q.map ("    " ++ ·)
     | .declareMade ts => ts.map fun s => "      " ++ oneLine s
@@ -276,7 +278,7 @@ def needLines (x : ContractNeed) : List String :=
       (if c.arguments.isEmpty then "none" else ", ".intercalate c.arguments) ++
       (if c.settled then "" else " (they can rest on the assumed result of another call)") ++
       "; type of the result: not known (analysed as if it were " ++ c.assumed ++ ")" ++
-      (if declarableName c then "" else "; a contract needs the full name project.dataset.function"))
+      (if contractible c.name then "" else "; a contract needs the full name project.dataset.function"))
 
 def contractLines (r : Result) : List String :=
   if (contractsNeeded r).isEmpty then [] else
@@ -288,8 +290,9 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
   let finals := summarised b r
   let blocking := s.features.filter fun c => 0 < c.blocked + c.finals
   let used := s.features.filter fun c => 0 < c.using_
+  let under := Lookup.setOf (underFinals b r)
   let nodesWith (f : Feature) : List String :=
-    (r.nodes.filter fun n => n.counted.any (·.feature == f)).map (·.name)
+    (r.nodes.filter fun n => (n.blocking under).any (·.feature == f)).map (·.name)
   (finals.flatMap fun t => t.own.map fun o => "    " ++ oneLine t.name ++ ": " ++ o.feature.name ++ ": " ++ oneLine o.detail) ++
   (if s.marks.isEmpty then [] else
     ["", "What these final tables rest on:"] ++ s.marks.map fun x => "  " ++ x.1.name ++ " — " ++ countText x.2 "final table(s). " ++ x.1.text) ++
@@ -301,7 +304,7 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
       ts.map fun x => "  " ++ oneLine x) ++
   contractLines r ++
   (if blocking.isEmpty then [] else
-    ["", "What stands in the way (feature — class — nodes, final tables):"] ++
+    ["", "What stands in the way of a final table (feature — class — nodes, final tables; the obstacles of every other node stand in the list of the nodes below):"] ++
       blocking.flatMap fun c =>
         let ns := nodesWith c.feature
         ["  " ++ featureText c.feature ++ " — " ++ c.feature.cls.name ++ " — " ++ toString c.blocked ++ ", " ++ toString c.finals] ++
@@ -455,6 +458,29 @@ theorem contract_need_shown {sha : ByteArray → String} (b : Base sha) (r : Res
       simp only [List.mem_append, h1, true_or, or_true]
     simp only [textLines, List.mem_append, h2, true_or, or_true]
   · exact ⟨_, rfl, by simp⟩
+
+/-- 題名: ノードについて示す妨げは、最終テーブルが依存しないノードのものも、文字の出力ではそのノードの名前で始まる行に続く行に、JSON の出力ではそのノードの項目に、1 つ残らず現れる
+
+**Nothing that a shorter list leaves out is lost.** The next steps and the counts name only what stands in the way of a final table
+(`toReport`, `NodeReport.blocking`); the list of the nodes under DETAILS has every obstacle of every node.
+
+変数:
+* `n` — ノードの診断。例: どのテーブルも依存しない操作
+* `o` — その妨げ。例: 対応していない文 -/
+theorem obstacle_shown {sha : ByteArray → String} (b : Base sha) (r : Result) (n : NodeReport) (hn : n ∈ r.nodes) (o : Obstacle)
+    (ho : o ∈ n.counted) :
+    (nodeLines b r n <:+: textLines b r ∧ obstacleLine o ∈ nodeLines b r n ∧
+      ∃ more rest, nodeLines b r n = ("  " ++ oneLine n.name ++ more) :: rest) ∧
+    ∃ fields node, json b r = .obj fields ∧ ("nodes", .arr (r.nodes.map nodeJson)) ∈ fields ∧
+      nodeJson n = .obj node ∧ ("name", .str n.name) ∈ node ∧ ("obstacles", .arr (n.obstacles.map obstacleJson)) ∈ node ∧ o ∈ n.obstacles := by
+  refine ⟨⟨(infix_flatMap (nodeLines b r) hn).trans ?_, List.mem_append_right _ (List.mem_map_of_mem ho), ?_⟩, ?_⟩
+  · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b, rfl⟩
+  · exact ⟨_, _, by simp only [nodeLines, List.cons_append, String.append_assoc]; rfl⟩
+  · refine ⟨_, _, rfl, by simp, rfl, by simp, by simp, ?_⟩
+    unfold NodeReport.counted at ho
+    split at ho
+    · exact (List.mem_filter.1 ho).1
+    · exact ho
 
 /-! ## The end of a run -/
 

@@ -123,11 +123,12 @@ theorem Feature.cls_ne_inRange (f : Feature) : f.cls ≠ .inRange := by
 * `w` — 関数の名前。例: `ML.PREDICT` -/
 theorem Feature.additional_declarable (w : Word functionNames) (h : (Feature.function w).cls = .additionalDefinition) :
     (Translate.names w.text).isSome = true ∧ contractible w.text = true := by
+  have hu : Feature.upper w.text = w.text := (by decide +kernel : ∀ n ∈ functionNames, Feature.upper n = n) _ w.text_mem
   have h' : (if contractible w.text then Class.additionalDefinition else Class.unsupported) = .additionalDefinition := h
   split at h'
   · rename_i hc
     refine ⟨?_, hc⟩
-    simp only [contractible, Bool.and_eq_true] at hc
+    simp only [contractible, hu, Bool.and_eq_true] at hc
     exact hc.1.2
   · cases h'
 
@@ -486,7 +487,7 @@ def safeObstacles (part : Part) (sql : String) : List Obstacle :=
 挙げない。ノードの文が自分で作る関数 `made` も挙げない。 -/
 def unanalysed (made : List String) (cs : List ContractDecl) (part : Part) (sql : String) (reads : List String) (why : List Obstacle) : PartReport :=
   let used := Tokens.features sql made
-  let declared := cs.map fun c => Feature.ofSqlFunction (Feature.upper c.callee.fn)
+  let declared := cs.map fun c => Feature.ofSqlFunction c.callee.fn
   let seen := (used.filter fun f => !why.any (·.feature == f) && !declared.contains f).filterMap fun f =>
     let found (detail : String) : Option Obstacle := some ⟨f, some part, .syntaxOnly, detail⟩
     if f.cls == .additionalDefinition then
@@ -542,7 +543,7 @@ def ofUnknown (part : Part) (path : List String) : Obstacle :=
         ".".intercalate path ++ ", which does not exist. Make the expression a column of the query and name that column as the key"⟩
   | none =>
   let name := ".".intercalate path
-  ⟨Feature.ofSqlFunction (Feature.upper name), some part, .analysis,
+  ⟨Feature.ofSqlFunction name, some part, .analysis,
     "the function " ++ name ++
       " is not known to the analyzer: a function defined outside, or a built-in function this version does not support"⟩
 
@@ -679,7 +680,7 @@ def lookedBehind (D : GoogleSql.Tree.Decls) (part : Part) (sql : String) (reads 
   let start := why ++ unknown
   { part, basis := .provisional, reads, converted := false, columns := none, calls := Provisional.calls ds sql m, wanted := Wanted.ofAnswer D sql m
     used := ((Walk.features D m).filter (fun f => f != .userFunction && f != .unknownFunction && !assumed.contains f) ++
-      ds.map fun d => Feature.ofSqlFunction (Feature.upper (".".intercalate d.path))).eraseDups
+      ds.map fun d => Feature.ofSqlFunction (".".intercalate d.path)).eraseDups
     obstacles := start ++ (refused D part .provisional sql m).filter fun o => !ours o && o.feature != .matter .toolFailure }
 
 /-- What is known about a table a query reads. -/
@@ -953,7 +954,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
       | .ok (.wait rs) => .need rs
       | .ok (.done d cols _) =>
         let stated := ((statementTrees p.descriptors pool n.name).flatMap (Walk.features D)).eraseDups
-        let called := (d.calls.map fun c => Feature.ofSqlFunction (Feature.upper c.fn)).eraseDups
+        let called := (d.calls.map fun c => Feature.ofSqlFunction c.fn).eraseDups
         .done ((parts.map fun q => { q with
           converted := true, obstacles := [], basis := .analysis, columns := some (Translate.outputTable n.name cols)
           used := if q.basis == .analysis then q.used else stated

@@ -120,6 +120,7 @@ reading_phrase asBlockedAbove (t : TargetReport) : "{t}の依存閉包にある�
 reading_phrase asHeadline (p : String) (t : TargetReport) : "{t}の区分を書いた文字（頼るものを書いた場所は{p}）" := headline p t
 reading_phrase asWithClosure (f : Bool) (n : NodeReport) (t : TargetReport) :
   "ノードの一覧で、{n}の行に続けて、{t}が閉包について述べる文字（初めの一覧に書いた対象かは{f}）" := withClosure f n t
+reading_phrase asObstacleLine (o : Obstacle) : "文字の出力のノードの一覧で、妨げ{o}について書く行" := obstacleLine o
 reading_phrase asFinalLines (t : TargetReport) : "文字の出力の初めの一覧で、{t}について書く行の一覧" := finalLines t
 reading_phrase asNodeLines {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) (n : NodeReport) :
   "文字の出力のノードの一覧で、{n}について書く行の一覧（始まりは{b}、結果は{r}）" := nodeLines b r n
@@ -248,6 +249,7 @@ reading_names Flowtract.Assess.toJson_fixed : "d" => "出力の内容"
 reading_names Flowtract.Assess.deliver_summary : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果", "form" => "集計の形"
 reading_names Flowtract.Assess.deliver_exit : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果"
 reading_names Flowtract.Assess.presence_countFree : "s" => "集計"
+reading_names Flowtract.Assess.obstacle_shown : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果", "n" => "ノード", "o" => "妨げ", "more" => "続きの文字", "rest" => "残りの行", "fields" => "JSONの項目", "node" => "ノードのJSONの項目"
 reading_names Flowtract.Assess.every_node_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "n" => "ノード", "t" => "指定された対象"
 reading_names Flowtract.Assess.Base.content : "sha" => "SHA-256の計算"
 reading_names Flowtract.Assess.defects_announced : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果", "form" => "集計の形", "fields" => "出力の項目"
