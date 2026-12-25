@@ -101,6 +101,7 @@ theorem conv_type {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D 
       simp only [Scan.conv, bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
     | [], _ | _ :: _ :: _, _ | [_], [] | [_], _ :: _ :: _ => simp [Scan.conv, bind_ok] at h
+  | _, .pivot .., _, h | _, .unpivot .., _, h | _, .sample .., _, h => by simp [Scan.conv] at h
   | _, .grouping hd i ks as gs cs b, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, h1, h⟩ := h
@@ -129,8 +130,8 @@ theorem conv_type {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D 
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, _, _, h⟩ := h; exact checked_type' h
   | _, .limit hd i c off, _, h => by
-    simp only [Scan.conv, bind_ok, refuse_else] at h
-    obtain ⟨_, _, _, h⟩ := h
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨_, _, h⟩ := h
     split at h
     · simp only [bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
@@ -910,6 +911,7 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
         exact pick_filled h5 (filled_append (h7 r hrl).nones elem_filled)
   | .array hd i [] _ off on out, _, h | .array hd i (_ :: _ :: _) _ off on out, _, h | .array hd i [_] [] off on out, _, h
   | .array hd i [_] (_ :: _ :: _) off on out, _, h => by simp [Scan.conv, bind_ok] at h
+  | .pivot .., _, h | .unpivot .., _, h | .sample .., _, h => by simp [Scan.conv] at h
   | .grouping hd i ks as gs cs b, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨p, h2, h⟩ := h
@@ -1032,36 +1034,27 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     obtain ⟨k, h6⟩ := arranged_run h2 hO h5
     exact .of (fun l' => .orderBy h4 h6) fun r hr => pick_filled h3 (h5 r (h6.1.mem_iff.1 hr))
   | .limit hd i c off, P, hi => by
-    have count : ∀ {e : Expr} {n : Nat}, countOf e = .ok n → CountOf (some e) (some n) := fun {e n} h => by
-      unfold countOf at h
-      split at h
-      · split at h
-        · cases h; exact ⟨by assumption, rfl⟩
-        · simp at h
-      · simp at h
-    have rest : ∀ {n : Nat} {i : Scan} {q : Rel} {P0 : Plan}, SRun (meaning D w node) x o i → off = none → CountOf c (some n) →
-        pick (slots i.head.cols) hd.cols q = .ok P0 → SRun (meaning D w node) x o (.limit hd i c off) := fun {n i q P0} h1 h2 h3 h4 => by
-      subst h2
-      refine .over (.head _) h1 fun l h5 h6 => .of (fun l' => .limit (n := some n) (m := none) h5 h3 rfl) fun r hr => pick_filled h4 (h6 r ?_)
+    have rest : ∀ {n : Core.Span} {i : Scan} {q : Rel} {P0 : Plan}, SRun (meaning D w node) x o i → limitSpan c off = .ok n →
+        pick (slots i.head.cols) hd.cols q = .ok P0 → SRun (meaning D w node) x o (.limit hd i c off) := fun {n i q P0} h1 h3 h4 => by
+      obtain ⟨h3, m, h2, -⟩ := limitSpan_run h3
+      refine .over (.head _) h1 fun l h5 h6 => .of (fun l' => .limit h5 h3 h2) fun r hr => pick_filled h4 (h6 r ?_)
       exact List.mem_of_mem_drop (List.mem_of_mem_take hr)
     match i, hi with
     | .orderBy h' i is, h =>
-      simp only [Scan.conv, bind_ok, refuse_else, orRefuse_ok, bad_else] at h
-      obtain ⟨h1, n, ⟨c, h2, h3⟩, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
-      cases h2
+      simp only [Scan.conv, bind_ok, bad_else] at h
+      obtain ⟨n, h3, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
       rw [conv_cols h4] at h5 h7
       rw [pick_cols h7] at h8
-      refine rest (.over (.head _) (Scan.run hw hx hO i h4) fun l h9 h10 => ?_) (by simpa using h1) (count h3) h8
+      refine rest (.over (.head _) (Scan.run hw hx hO i h4) fun l h9 h10 => ?_) h3 h8
       obtain ⟨k, h11⟩ := arranged_run h5 hO h10
       exact .of (fun l' => .orderBy h9 h11) fun r hr => pick_filled h7 (h10 r (h11.1.mem_iff.1 hr))
-    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .analytic .., h | .setOp .., h
+    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .pivot .., h | .unpivot .., h | .sample .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
-      simp only [bind_ok, refuse_else, orRefuse_ok] at h
-      obtain ⟨h1, n, ⟨c, h2, h3⟩, _, q, h4, P0, h5, h⟩ := h
-      cases h2
+      simp only [bind_ok, refuse_else] at h
+      obtain ⟨n, h3, _, q, h4, P0, h5, h⟩ := h
       rw [conv_cols h4] at h5
-      exact rest (Scan.run hw hx hO _ h4) (by simpa using h1) (count h3) h5
+      exact rest (Scan.run hw hx hO _ h4) h3 h5
 
 /-- What a scan with an order needs: an outcome, and in every row the values of the columns of the plan. -/
 theorem Scan.sorted_run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
@@ -1080,19 +1073,13 @@ theorem Scan.sorted_run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D 
       obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hr
       exact (h4 l rfl a (h6.1.mem_iff.1 ha)).shown
   | .limit hd i c off, _, h => by
-    obtain ⟨hh, rfl, c, n, r, rfl, h1, h2, rfl⟩ := sorted_limit_ok h
+    obtain ⟨hh, n, r, h1, h2, rfl⟩ := sorted_limit_ok h
     obtain ⟨res, h3, h4⟩ := Scan.sorted_run hw hx hO i h2
     cases res with
     | error e => exact ⟨_, .input (.head _) h3, nofun⟩
     | ok l =>
-      have hc : CountOf (some c) (some n) := by
-        unfold countOf at h1
-        split at h1
-        · split at h1
-          · cases h1; exact ⟨by assumption, rfl⟩
-          · simp at h1
-        · simp at h1
-      refine ⟨_, .limit (n := some n) (m := none) h3 hc rfl (by rw [Delivered, ite_eq_left hh]), ?_⟩
+      obtain ⟨hm, m, hm', -⟩ := limitSpan_run h1
+      refine ⟨_, .limit h3 hm hm' (by rw [Delivered, ite_eq_left hh]), ?_⟩
       rintro _ ⟨⟩ r hr
       obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hr
       exact (h4 l rfl a (List.mem_of_mem_drop (List.mem_of_mem_take ha))).shown

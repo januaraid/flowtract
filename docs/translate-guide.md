@@ -264,8 +264,8 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - 依存閉包に操作（operations）がある対象。マテリアライズドビュー。
 - **テーブルを上流に持つビューを対象とするもの**（理由の文: view over a table）。
 - 値を扱えない型の値を、式が読む文、または出力する文。読まない列は妨げにならないが、`UNION DISTINCT` と表関数の入力では、すべての列を読むものとして扱う。
-- 上に無い演算、関数、構文。例: INT64 から FLOAT64 へのもの以外の列の `CAST`、`LIKE ANY (SELECT …)`、`= ALL (SELECT …)`、外部結合の `ON` の中のサブクエリ、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、`TABLESAMPLE`、`PIVOT`、再帰の `WITH`、`EXCEPT`・`INTERSECT`、`FOR SYSTEM_TIME`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
-- 上の形でない定数。例: 型の名前を逆引用符やエスケープで書いたキャスト、入れ子のキャスト、`TIMESTAMP` のリテラル、三重引用符の文字列、`ARRAY<型>[…]`、`DATE('2024-01-01')`。解析器が答えに値だけを残し、その値の作られ方を確かめられないからである。
+- 上に無い演算、関数、構文。例: `LIKE ANY (SELECT …)`、`= ALL (SELECT …)`、外部結合の `ON` の中のサブクエリ、ARRAY や STRUCT の中の型の引数（`ARRAY<STRING(3)>`）、`TABLESAMPLE`、`PIVOT`、再帰の `WITH`、`EXCEPT`・`INTERSECT`、`FOR SYSTEM_TIME`、相関のある結合、`WHERE` を中に書いた集約、`MAX_BY`・`MIN_BY`、JSON の値の `GROUP BY` と `SELECT DISTINCT`、配列と STRUCT の `COUNT(DISTINCT …)`、集約関数とウィンドウ関数の `SAFE.`。
+- 決められた形でない定数。例: 時間帯の名前を書いた `TIMESTAMP` のリテラル（`TIMESTAMP '2024-01-01 00:00:00 Asia/Tokyo'`）、型の名前を逆引用符やエスケープで書いたキャスト。解析器が答えに値だけを残し、その値の作られ方を確かめられないからである。
 - 契約の無い外部の関数・モデル。解析器は、書き間違えた名前と宣言の無い関数を見分けないので、メッセージもそう述べる。
 - 名前の無い出力の列、同じ名前の出力の列（大文字・小文字の違いは区別しない）。
 - 外部の表関数に渡す表に、名前の無い列、同じ名前の列、関数の新しい列と同じ名前の列があるもの。BigQuery では有効なことがあり、Flowtract の制限である。

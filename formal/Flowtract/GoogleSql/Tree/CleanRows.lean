@@ -155,10 +155,10 @@ theorem clean_unnest {e : Expr} {outer : Bool} (h : (Rel.unnest e outer q).Clean
       (q.den w db (ch.kid 0) (s.at 0) o.full).rows.flatMap (Den.unnestRow (e.eval w.env o.full) outer) := by
   simp only [Rel.den, Den.unnest, Den.settle_rows, ready_one (q.clean_ok h.1) h.2, ↓reduceIte]
 
-theorem clean_limit {order : List (Expr × Dir)} {n : Nat} (h : (Rel.limit order n q).Clean w db ch s o) :
+theorem clean_limit {order : List (Expr × Dir)} {n : Span} (h : (Rel.limit order n q).Clean w db ch s o) :
     ((Rel.limit order n q).den w db ch s o.full).rows =
-      (Den.sorted (rowOf (exprsOf w.env o.full (order.map (·.1)))) (order.map (·.2)) (ch.here.order 0)
-        (q.den w db (ch.kid 0) (s.at 0) o.full).rows).take n := by
+      n.cut (Den.sorted (rowOf (exprsOf w.env o.full (order.map (·.1)))) (order.map (·.2)) (ch.here.order 0)
+        (q.den w db (ch.kid 0) (s.at 0) o.full).rows) := by
   simp only [Rel.den, Den.limit, Den.settle_rows, ready_of_ok (q.clean_ok h.1) h.2, ↓reduceIte]
 
 theorem clean_apply {k : SubKind} {n : Nat} {sub : Rel} (h : (Rel.apply k n sub q).Clean w db ch s o) :

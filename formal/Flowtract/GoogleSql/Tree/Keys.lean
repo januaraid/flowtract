@@ -47,13 +47,13 @@ def keyedAggregate (h : Head) (i : Scan) (keys : List (Col × Expr)) (aggs : Lis
   let first := maxId (h.all ++ i.head.all ++ keys.map (·.1) ++ aggs.map (·.1)) + 1
   let once := inexact.filter fun k => !k.2.isCol
   let arg (k : Col × Expr) : Expr := if k.2.isCol then k.2 else .col k.1 false
-  .aggregate h (if once.isEmpty then i else .project ⟨i.head.all ++ once.map (·.1), false, false⟩ once i)
+  .aggregate h (if once.isEmpty then i else .project ⟨i.head.all ++ once.map (·.1), false, []⟩ once i)
     (keys.zipIdx.map fun k => if k.1.1.inexact then (keyCol (first + k.2) k.1.1, groupKey (arg k.1)) else k.1)
     (inexact.map (fun k => (k.1, .mk (addedFn "GoogleSQL:any_value") k.1.type [arg k] false "" none [] none)) ++ aggs)
 
 /-- 意味: `UNION DISTINCT` を、`UNION ALL` の行の、すべての列での `GROUP BY` として書いたもの。 -/
 def keyedUnion (h : Head) (is : List (Scan × List Col)) : Scan :=
-  keyedAggregate h (.setOp ⟨h.all, false, false⟩ "UNION_ALL" is) (h.all.map fun c => (c, .col c false)) []
+  keyedAggregate h (.setOp ⟨h.all, false, []⟩ "UNION_ALL" is) (h.all.map fun c => (c, .col c false)) []
 
 /-- 意味: `PARTITION BY` の列のうち、組を表す文字列に置き換えるもの。 -/
 def WinGroup.inexact : WinGroup → List Col
@@ -69,7 +69,7 @@ def keyedAnalytic (h : Head) (i : Scan) (gs : List WinGroup) : Scan :=
   if cs.isEmpty then .analytic h i gs else
   let first := maxId (h.all ++ i.head.all ++ gs.flatMap fun | .mk _ _ fs => fs.map (·.1)) + 1
   let new := cs.zipIdx.map fun c => (c.1, keyCol (first + c.2) c.1)
-  .analytic h (.project ⟨i.head.all ++ new.map (·.2), false, false⟩ (new.map fun c => (c.2, groupKey (.col c.1 false))) i) (gs.map (·.keyed new))
+  .analytic h (.project ⟨i.head.all ++ new.map (·.2), false, []⟩ (new.map fun c => (c.2, groupKey (.col c.1 false))) i) (gs.map (·.keyed new))
 
 /-- 意味: 解析器の答えの `GROUP BY` の走査を、木にしたもの。書かれたとおりの走査に、必要なら、組を表す文字列をキーにした走査を添える。 -/
 def readAggregate (h : Head) (i : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) : Scan :=

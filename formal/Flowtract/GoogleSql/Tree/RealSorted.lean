@@ -48,25 +48,39 @@ theorem sorted_order_real {q : Plan} {is : List OrderItem} {os : List (Core.Expr
       rw [(before_keys (w := w) (orderExprs_ok ho) hO ha.1 hb.1).1 hbf] at hk; cases hk) (Each.flip h12) hs⟩
     exact ⟨_, .orderBy h9 harr (by rw [Delivered, ite_eq_left hh]), rows_shown (Each.mono (fun _ _ h => h.1) h12)⟩⟩
 
-theorem sorted_limit_real {P : OrderedPlan} {c : Expr} {n : Nat} (hi : SortedReal M x w G node O i P) (hn : countOf c = .ok n) (hh : h.ordered = true) :
-    SortedReal M x w G node O (.limit h i (some c) none) ⟨shown h.cols P.cur, .limit P.order n P.rel, P.order⟩ :=
+/-- The rows of a range in another order are again the rows of the range. -/
+theorem cut_again {α : Type} {n : Core.Span} {p t : List α} (h : t.Perm (n.cut p)) : n.cut (p.take n.skip ++ (t ++ (p.drop n.skip).drop n.count)) = t := by
+  have hl := h.length_eq
+  simp only [Core.Span.cut, List.length_take, List.length_drop] at hl
+  unfold Core.Span.cut
+  by_cases hs : n.skip ≤ p.length
+  · have ha : (p.take n.skip).length = n.skip := by rw [List.length_take]; omega
+    rw [List.drop_append_of_le_length (by omega), List.drop_eq_nil_of_le (Nat.le_of_eq ha), List.nil_append]
+    by_cases hc : n.count ≤ p.length - n.skip
+    · rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+    · rw [List.drop_eq_nil_of_le (by rw [List.length_drop]; omega), List.append_nil, List.take_of_length_le (by omega)]
+  · obtain rfl : t = [] := List.length_eq_zero_iff.1 (by omega)
+    rw [List.drop_eq_nil_of_le (as := p) (by omega), List.drop_eq_nil_of_le (by simp; omega)]; simp
+
+theorem sorted_limit_real {P : OrderedPlan} {c off : Option Expr} {n : Core.Span} (hi : SortedReal M x w G node O i P) (hn : limitSpan c off = .ok n) (hh : h.ordered = true) :
+    SortedReal M x w G node O (.limit h i c off) ⟨shown h.cols P.cur, .limit P.order n P.rel, P.order⟩ :=
   ⟨fun y hy => by simpa using hi.1 y hy, fun o ρo t hO hr hs => by
     obtain ⟨u, h1, -, p, h2, h3, h4⟩ := hr
-    -- the rows left out stay behind, whatever the order of rows with equal keys in front of them
-    have h5 : (t ++ p.drop n).Perm u := ((h4.symm.append_right _).trans (by rw [List.take_append_drop])).trans h2
+    -- the rows left out stay before and behind, whatever the order of rows with equal keys between them
+    have e : p.take n.skip ++ (n.cut p ++ (p.drop n.skip).drop n.count) = p := by rw [Core.Span.cut, List.take_append_drop, List.take_append_drop]
+    have h5 : (p.take n.skip ++ (t ++ (p.drop n.skip).drop n.count)).Perm u := (((h4.symm.append_right _).append_left _).trans (by rw [e])).trans h2
     have h3' := h3
-    rw [← List.take_append_drop n p, List.pairwise_append] at h3'
-    have h6 : InOrder w ρo P.order (t ++ p.drop n) := List.pairwise_append.2 ⟨hs, h3'.2.1, fun a ha b hb => h3'.2.2 a (h4.mem_iff.2 ha) b hb⟩
+    rw [← e] at h3'
+    obtain ⟨g1, g2, g3⟩ := List.pairwise_append.1 h3'
+    obtain ⟨-, g4, g5⟩ := List.pairwise_append.1 g2
+    have h6 : InOrder w ρo P.order (p.take n.skip ++ (t ++ (p.drop n.skip).drop n.count)) :=
+      List.pairwise_append.2 ⟨g1, List.pairwise_append.2 ⟨hs, g4, fun a ha b hb => g5 a (h4.mem_iff.2 ha) b hb⟩, fun a ha b hb => g3 a ha b
+        (List.mem_append.2 ((List.mem_append.1 hb).imp h4.mem_iff.2 id))⟩
     obtain ⟨l, h7, h8⟩ := hi.2 _ _ _ hO (h1.perm _ _ _ h5.symm) h6
-    have h9 : (t ++ p.drop n).take n = t := by
-      have hl := h4.length_eq
-      rw [List.length_take] at hl
-      by_cases hp : n ≤ p.length
-      · rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
-      · rw [List.drop_eq_nil_of_le (by omega), List.append_nil, List.take_of_length_le (by omega)]
-    have h10 := Each.take n h8
-    rw [h9] at h10
-    exact ⟨_, .limit h7 (countOf_run hn) rfl (by rw [Delivered, ite_eq_left hh]; rfl), rows_shown h10⟩⟩
+    have h10 := Each.cut n h8
+    rw [cut_again h4.symm] at h10
+    obtain ⟨hm, m, hm', e2⟩ := limitSpan_run hn
+    exact ⟨_, .limit h7 hm hm' (by rw [e2, Delivered, ite_eq_left hh]; rfl), rows_shown h10⟩⟩
 
 theorem sorted_project_real {P : OrderedPlan} {cs : List (Col × Expr)} {es : List Core.Expr} {hs : List Hoist} (hi : SortedReal M x w G node O i P)
     (L : ∀ {o ρo}, Sees O o ρo → RLSim M x o w G node ρo P.cur (cs.map (·.2)) es hs) (hl : ∀ {o ρo}, Sees O o ρo → es.length = cs.length)

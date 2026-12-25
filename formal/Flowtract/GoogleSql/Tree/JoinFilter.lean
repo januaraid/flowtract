@@ -83,6 +83,7 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
       simp only [Scan.conv, bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
     | [], _ | _ :: _ :: _, _ | [_], [] | [_], _ :: _ :: _ => simp [Scan.conv, bind_ok] at h
+  | pivot | unpivot | sample => simp [Scan.conv] at h
   | grouping hd i ks as gs cs b =>
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, h⟩ := h
@@ -111,8 +112,8 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
   | limit hd i c off =>
-    simp only [Scan.conv, bind_ok, refuse_else] at h
-    obtain ⟨_, _, _, h⟩ := h
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨_, _, h⟩ := h
     split at h
     · simp only [bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
@@ -151,12 +152,13 @@ theorem Scan.rows_within {M : Meaning} {O : Outer} : ∀ (s : Scan) {W : Withs} 
   | .setOp .., _, _, _, _, _, _, hv => by
     cases hv with
     | unionAll _ h => exact of_within h
-    | unionDistinct => exact of_within (.refl _)
+    | unionDistinct | setRows => exact of_within (.refl _)
   | .array .., _, _, _, _, _, _, .array _ _ h => delivered_within h
   | .withRef .., _, _, _, _, _, _, .withRef _ _ _ h => of_within h
   | .tvf .., _, _, _, _, _, _, .tvf _ _ _ _ h => of_within h
   | .orderBy .., _, _, _, _, _, _, .orderBy _ _ h => delivered_within h
   | .limit .., _, _, _, _, _, _, .limit _ _ _ h => delivered_within h
+  | .pivot .., _, _, _, _, _, hc, _ | .unpivot .., _, _, _, _, _, hc, _ | .sample .., _, _, _, _, _, hc, _ => by simp [Scan.conv] at hc
   | .grouping hd i ks as gs cs b, _, _, _, _, _, hc, .grouping h1 h2 => fun r hr => by
     simp only [Scan.conv, bind_ok] at hc
     obtain ⟨p, h3, h⟩ := hc
@@ -226,9 +228,9 @@ theorem keep_perm {a b : List Asn} (hp : a.Perm b) : ∀ {k : List Asn}, Keep.Ev
 /-- All pairs of rows. -/
 def allPairs (ls rs : List Asn) : List Asn := ls.flatMap fun a => rs.map a.with
 
-theorem kept_all : ∀ {rs : List Asn} {a : Asn}, ((rs.zip (rs.map fun _ => true)).filter (·.2)).map (fun b => a.with b.1) = rs.map a.with
+theorem zip_all_true : ∀ {rs : List Asn} {a : Asn}, ((rs.zip (rs.map fun _ => true)).filter (·.2)).map (fun b => a.with b.1) = rs.map a.with
   | [], _ => rfl
-  | r :: rs, a => by simpa using kept_all (rs := rs) (a := a)
+  | r :: rs, a => by simpa using zip_all_true (rs := rs) (a := a)
 
 theorem pairs_cross {n : Asn} : ∀ {ls rs : List Asn}, Pairs.Ev M x o none false n ls rs (.ok (allPairs ls rs, ls.map fun _ => rs.map fun _ => true))
   | [], _ => .nil
@@ -236,7 +238,7 @@ theorem pairs_cross {n : Asn} : ∀ {ls rs : List Asn}, Pairs.Ev M x o none fals
     have := Pairs.Ev.cons (k := false) (n := n) (OnEach.Ev.cross (M := M) (x := x) (o := o) (a := a) (rs := rs)) (pairs_cross (ls := ls))
     have e : (if (rs.map fun _ => true).any id then ((rs.zip (rs.map fun _ => true)).filter (·.2)).map fun b => a.with b.1
         else if false then [a.with n] else []) = rs.map a.with := by
-      rw [kept_all]; cases rs <;> simp
+      rw [zip_all_true]; cases rs <;> simp
     rw [e] at this
     exact this
 
@@ -246,7 +248,7 @@ theorem pairs_cross_iff {n : Asn} : ∀ {ls rs : List Asn} {res}, Pairs.Ev M x o
     obtain ⟨hits, h⟩ := pairs_cross_iff h2
     cases h
     refine ⟨_, congrArg (fun k => Except.ok (k ++ allPairs ls rs, _)) ?_⟩
-    rw [kept_all]; cases rs <;> simp
+    rw [zip_all_true]; cases rs <;> simp
 
 theorem onEach_keep {a : Asn} : ∀ {rs : List Asn} {bs : List Bool}, OnEach.Ev M x o (some c) a rs (.ok bs) →
     Keep.Ev M x o (some c) (rs.map a.with) (.ok (((rs.zip bs).filter (·.2)).map fun b => a.with b.1))

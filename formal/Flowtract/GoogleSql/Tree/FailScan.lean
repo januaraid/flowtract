@@ -117,18 +117,18 @@ theorem order_fail {is : List OrderItem} (h1 : pick (slots q.cols) h.cols q.rel 
     RSFail M x w G F node O (.orderBy h i is) P := fun o ρo hO hr => by
   cases checked_ok h2; exact input_fails (.head _) (hf o ρo hO (picked_fails h1 hr))
 
-theorem limit_fail {c : Option Expr} {n : Nat} (h1 : pick (slots q.cols) h.cols (.limit [] n q.rel) = .ok P0)
-    (h2 : checked D O P0 = .ok P) : RSFail M x w G F node O (.limit h i c none) P := fun o ρo hO hr => by
+theorem limit_fail {c off : Option Expr} {n : Core.Span} (h1 : pick (slots q.cols) h.cols (.limit [] n q.rel) = .ok P0)
+    (h2 : checked D O P0 = .ok P) : RSFail M x w G F node O (.limit h i c off) P := fun o ρo hO hr => by
   cases checked_ok h2
   rcases picked_fails h1 hr with hr | ⟨_, _, _, _, _, _, he, _⟩
   · exact input_fails (.head _) (hf o ρo hO hr)
   · cases he
 
 /-- LIMIT over ORDER BY: the items of the order are columns. -/
-theorem top_fail {h' : Head} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} {c : Option Expr} {n : Nat} {p : Plan}
+theorem top_fail {h' : Head} {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} {c off : Option Expr} {n : Core.Span} {p : Plan}
     (ho : orderExprs O (slots q.cols) is = .ok os) (h0 : pick (slots q.cols) h'.cols (.limit os n q.rel) = .ok p)
     (h1 : pick (slots p.cols) h.cols p.rel = .ok P0) (h2 : checked D O P0 = .ok P) :
-    RSFail M x w G F node O (.limit h (.orderBy h' i is) c none) P := fun o ρo hO hr => by
+    RSFail M x w G F node O (.limit h (.orderBy h' i is) c off) P := fun o ρo hO hr => by
   cases checked_ok h2
   rcases picked_fails h0 (picked_fails h1 hr) with hr | ⟨_, _, hb⟩
   · exact input_fails (.head _) (input_fails (.head _) (hf o ρo hO hr))

@@ -48,14 +48,14 @@ end
 /-- 意味: 変数を順に計算した 1 行を作る走査。`done` は、もう計算した変数の列。 -/
 def variables : (done : List Col) → Scan → List (Col × Expr) → List Col × Scan
   | done, s, [] => (done, s)
-  | done, s, (c, e) :: vs => variables (done ++ [c]) (.project ⟨done ++ [c], false, false⟩ [(c, e.inward (done.map (·.id)))] s) vs
+  | done, s, (c, e) :: vs => variables (done ++ [c]) (.project ⟨done ++ [c], false, []⟩ [(c, e.inward (done.map (·.id)))] s) vs
 
 /-- 意味: `WITH(a AS …, …, result)` を、1 行だけを返す副問い合わせとして書いたもの。変数は順に 1 度ずつ計算し、後の変数と結果の式が、それを列として読む。 -/
 def withBody (t : Ty) (vars : List (Col × Expr)) (result : Expr) : Expr :=
   let ids := vars.map (·.1.id)
   let res : Col := ⟨ids.foldl max 0 + 1, "$with_expr", "$result", t⟩
-  let (cols, s) := variables [] (.singleRow ⟨[], false, false⟩) vars
+  let (cols, s) := variables [] (.singleRow ⟨[], false, []⟩) vars
   .subquery t "SCALAR" ((Expr.freeAll ids (vars.map (·.2)) ++ result.free ids).eraseDups) none
-    (.project ⟨[res], false, false⟩ [(res, result.inward (cols.map (·.id)))] s)
+    (.project ⟨[res], false, []⟩ [(res, result.inward (cols.map (·.id)))] s)
 
 end Flowtract.GoogleSql.Tree

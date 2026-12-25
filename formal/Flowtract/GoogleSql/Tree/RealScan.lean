@@ -151,14 +151,6 @@ theorem plain_real {s : Scan} {h : Head} {r : Rel} {P : Plan} (hk : checked D O 
   obtain ⟨h1, h2⟩ := H hO hr
   exact ⟨_, t, by split <;> first | rfl | exact .refl _, h2, rows_of hd h1, fun r hm => by obtain ⟨_, _, rfl⟩ := List.mem_map.1 hm; exact within_of⟩
 
-theorem countOf_run {c : Expr} {n : Nat} (h : countOf c = .ok n) : CountOf (some c) (some n) := by
-  unfold countOf at h
-  split at h
-  · split at h
-    · cases h; exact ⟨‹_›, rfl⟩
-    · simp at h
-  · simp at h
-
 theorem okOn_perm {es : List Core.Expr} {u v : Table} (h : OkOn w ρo es u) (hp : v.Perm u) : ∀ ρ ∈ v, OkRow w ρo ρ es := fun ρ hρ => h ρ (hp.mem_iff.1 hρ)
 
 /-! ## Scans with one input -/
@@ -223,15 +215,15 @@ theorem order_real {is : List OrderItem} {os : List (Core.Expr × Core.Dir)} (ho
     obtain ⟨t0, h7, h8⟩ := Each.perm h6.1.symm h5
     exact ⟨k, t0, h7.symm.trans (perm_of_order h3), Each.mono (fun _ _ h => h.1) h8, fun l' hd => .orderBy h4 h6 hd⟩
 
-theorem limit_real {c : Expr} {n : Nat} (hc : countOf c = .ok n) (hu : i.head.ordered = false) (h1 : pick (slots q.cols) h.cols (.limit [] n q.rel) = .ok P0)
-    (h2 : checked D O P0 = .ok P) : RSSim M x w G node O (.limit h i (some c) none) P :=
+theorem limit_real {c off : Option Expr} {n : Core.Span} (hc : limitSpan c off = .ok n) (hu : i.head.ordered = false) (h1 : pick (slots q.cols) h.cols (.limit [] n q.rel) = .ok P0)
+    (h2 : checked D O P0 = .ok P) : RSSim M x w G node O (.limit h i c off) P :=
   picked_real rfl h1 h2 fun {o ρo u} hO hr => by
     obtain ⟨t, h3, -, p, h4, -, h5⟩ := hr
     obtain ⟨l, t', h6, h7, h8⟩ := hi.rows hO (h3.perm _ _ _ h4.symm)
     simp only [hu, Bool.false_eq_true, ↓reduceIte] at h6
     subst h6
-    have hm := countOf_run hc
-    exact ⟨_, _, h5, Each.take n (Each.mono (fun _ _ h => h.1) h8), fun l' hd => .limit h7 hm rfl (show Delivered h _ l' from hd)⟩
+    obtain ⟨hm, m, hm', e⟩ := limitSpan_run hc
+    exact ⟨_, _, h5, Each.cut n (Each.mono (fun _ _ h => h.1) h8), fun l' hd => .limit h7 hm hm' (by rw [e]; exact hd)⟩
 end
 
 end Flowtract.GoogleSql.Tree

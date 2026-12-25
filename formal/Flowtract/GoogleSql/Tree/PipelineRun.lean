@@ -94,7 +94,10 @@ variable {D D0 : Decls} {node : String} {T : Tables}
 /-- **Every converted statement has an outcome**, and its rows have the columns of the conversion. -/
 theorem Stmt.run (hw : Regular D w) (hT : TablesRun D T) {s : Stmt} {cols : List (String × SqlType)} {q : Core.Rel} (h : s.conv D = .ok (cols, q)) :
     ∃ res, Stmt.Ev (meaning D w node) T s res ∧ ∀ t, res = .ok t → ∀ r ∈ t, r.length = (cols.map (·.2)).length := by
-  simp only [Stmt.conv, bind_ok] at h
+  replace h : (s.plain D.externs).convPlain D = .ok (cols, q) := h
+  simp only [fun res => Stmt.plain_ev (D := D) (w := w) (node := node) (tables := T) (s := s) (res := res)]
+  generalize s.plain D.externs = s at h ⊢
+  simp only [Stmt.convPlain, bind_ok] at h
   obtain ⟨P, h1, ts, h2, ps, h3, h⟩ := h
   generalize (if ps = List.range P.cols.length then P.rel else Core.Rel.project (ps.map .col) P.rel) = q' at h
   split at h
