@@ -12,6 +12,7 @@ import Flowtract.GoogleSql.Tree.Script.Passed
 import Flowtract.GoogleSql.Tree.Script.VariablesCommand
 import Flowtract.GoogleSql.Tree.Script.Undone
 import Flowtract.GoogleSql.Tree.Script.AimShape
+import Flowtract.GoogleSql.Tree.Script.Rounds
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -195,7 +196,8 @@ def nowKinds (m : Msg) : List NowKind :=
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
 * `folded` — いま使える関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない。残る関数は、後のジョブでもここに残る
 * `kinds` — 読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など）
-* `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からない -/
+* `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からない
+* `awaited` — すぐ前の文が FOR の問い合わせ（`ItemKind.listed`）なら、次の文が変数に入れなければならない行 -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -215,6 +217,7 @@ structure Scope where
   assumed : List (String × Bool) := []
   kinds : List (String × String) := []
   replaced : List (String × Option (List Kept × List Kept)) := []
+  awaited : Option RoundRow := none
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
@@ -488,26 +491,24 @@ def Scope.ownRow (s : Scope) (n : Nat) (e : Msg) : Option Msg := do
   let type ← typeOf 8 e
   some (valueOf n type e [] singleRowMsg)
 
+/-- 意味: FROM の無い `SELECT 式, …` の、式の並びを `f` で書き直したもの。ほかの文では「なし」。`n` は、次に使う列の番号。 -/
+def onValues (f : List Val → Nat → List Val × Nat) : (stmt : Msg) → (n : Nat) → Option (Msg × Nat)
+  | .mk "googlesql.ResolvedQueryStmtProto" fs, n =>
+    match fs.lookup "query" with
+    | some [.msg (.mk a [("resolved_project_scan_node", [.msg (.mk p ps)])])] =>
+      if (oneMsg (.mk p ps) "input_scan").any fun i => (oneMsg i "resolved_single_row_scan_node").isSome then
+        let x := f ((ps.lookup "expr_list").getD []) n
+        let ps' := ps.map fun g => if g.1 = "expr_list" then (g.1, x.1) else g
+        some (.mk "googlesql.ResolvedQueryStmtProto" (fs.map fun g => if g.1 = "query" then (g.1, [.msg (.mk a [("resolved_project_scan_node", [.msg (.mk p ps')])])]) else g), x.2)
+      else none
+    | _ => none
+  | _, _ => none
+
 /-- 意味: `SELECT 式, …` と ASSERT の、式ごとの `Scope.ownRow`。変数に入れる値は、入力が 1 行の問い合わせでなければならないので、結合でなく、式の中の
 サブクエリにする。 -/
 def Scope.ownRows (s : Scope) (n : Nat) (stmt : Msg) : Msg × Nat :=
   if stmt.type = "googlesql.ResolvedAssertStmtProto" then swap isScan s.ownRow stmt n
-  else if stmt.type = "googlesql.ResolvedQueryStmtProto" then
-    match stmt with
-    | .mk t fs =>
-      let x := swapTop s.ownRow fs n
-      (.mk t x.1, x.2)
-  else (stmt, n)
-where
-  swapTop (f : Nat → Msg → Option Msg) (fs : List (String × List Val)) (n : Nat) : List (String × List Val) × Nat :=
-    match fs.lookup "query" with
-    | some [.msg (.mk a [("resolved_project_scan_node", [.msg (.mk p ps)])])] =>
-      if (oneMsg (.mk p ps) "input_scan").any fun i => (oneMsg i "resolved_single_row_scan_node").isSome then
-        let x := swapV isScan f ((ps.lookup "expr_list").getD []) n
-        let ps' := ps.map fun g => if g.1 = "expr_list" then (g.1, x.1) else g
-        (fs.map fun g => if g.1 = "query" then (g.1, [.msg (.mk a [("resolved_project_scan_node", [.msg (.mk p ps')])])]) else g, x.2)
-      else (fs, n)
-    | _ => (fs, n)
+  else (onValues (swapV isScan s.ownRow) stmt n).getD (stmt, n)
 
 /-- 意味: 文が、テーブルの行ごと（MERGE では、組ごと）に計算する式。ここで変数を読むと、変数のテーブルをソースに結合する。MERGE の
 `NOT MATCHED BY SOURCE` の句は、ソースの行を持たないので、含まない。 -/
@@ -526,12 +527,12 @@ def noSource (m : Msg) : Bool := isScan m || (m.type == "googlesql.ResolvedMerge
 
 意味: 文の、変数を読む式を、変数のテーブルを読む式に置き換える。1 つだけ読む式では、スカラーのサブクエリにする。2 つ以上読む式では、
 変数のテーブルを、式が読む行に結合する。どちらも、変数のテーブルがちょうど 1 行を持つので、元の文と同じ値になる。文のソースに結合する変数のテーブルと
-その列も返す。 -/
-def Scope.withoutConstants (s : Scope) (stmt : Msg) : Msg × List (Col × String) :=
+その列も返す。`apart` なら、FROM の無い `SELECT 式, …` の式は、1 つずつ別に計算する（`layered`）ので、式どうしを並べては数えない。 -/
+def Scope.withoutConstants (s : Scope) (apart : Bool) (stmt : Msg) : Msg × List (Col × String) :=
   if s.vars.isEmpty then (stmt, [])
   else
     let own := s.ownRows (lastColumn stmt + 1) stmt
-    let x := rebuild s.joinReads own.1 own.2
+    let x := (if apart then onValues (rebuildV s.joinReads) own.1 own.2 else none).getD (rebuild s.joinReads own.1 own.2)
     match x.1 with
     | .mk t fs =>
       let fields := stmtFields x.1
@@ -2151,11 +2152,12 @@ def Scope.zoned (s : Scope) (m : Msg) : Msg :=
   | none => inlined s.funs m
   | some z => if makesFunction m then inlined s.funs m else inZone z.msg (inlined s.funs m)
 
-/-- 意味: 答えの、関数の呼び出しを本体に、変数を読む式をテーブルを読む式に、置き換えたもの。既定のタイムゾーンも書き入れる（`Scope.zoned`）。 -/
-def Scope.readable (s : Scope) (m : Msg) : Msg × List (Col × String) :=
+/-- 意味: 答えの、関数の呼び出しを本体に、変数を読む式をテーブルを読む式に、置き換えたもの。既定のタイムゾーンも書き入れる（`Scope.zoned`）。
+`apart` は、`Scope.withoutConstants` と同じ。 -/
+def Scope.readable (s : Scope) (apart : Bool) (m : Msg) : Msg × List (Col × String) :=
   match s.zoned m with
   | .mk t [("resolved_statement", [.msg (.mk u [(arm, [.msg stmt])])])] =>
-    let x := s.withoutConstants stmt
+    let x := s.withoutConstants apart stmt
     (.mk t [("resolved_statement", [.msg (.mk u [(arm, [.msg x.1])])])], x.2)
   | m => (m, [])
 
@@ -2182,7 +2184,7 @@ def Env.withVariables (env : Env) : Env :=
 def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (RawStmt × List (Col × String)) :=
   let p := s.placed it.sql m
   withReasons (constantReasons it.sql p ++ (nameReasons env.spelling it.sql m ++ timeReasons it.sql p))
-    (((rawRule env).parse (s.readable (unplaced p)).1).map (·, (s.readable (unplaced p)).2))
+    (((rawRule env).parse (s.readable it.kind.assigns (unplaced p)).1).map (·, (s.readable it.kind.assigns (unplaced p)).2))
 
 /-- 意味: メッセージが、問い合わせを含む式か、GoogleSQL の組み込みでない関数の呼び出しであること。 -/
 def isApart (m : Msg) : Bool :=
@@ -2310,6 +2312,16 @@ def Script.Item.undoing (s : Scope) (it : Script.Item) : Option (List Saved) := 
   | .transaction .. => none
   | _ => s.undoing
 
+/-- 意味: `n` 回繰り返す FOR の問い合わせ `q` を読んだ後に見えるもの。`k` 回目の行を覚えておく。行がすべて書かれた定数で、ちょうど `n` 行でなければ断る。 -/
+def Scope.await (s : Scope) (k n : Nat) (q : Stmt) : V Scope :=
+  match q.rounds with
+  | none => refuse (.value "script" "FOR" "a query whose rows the analyzer does not give as constants" "SELECT * or names FROM UNNEST([…]) AS a over constants, or over STRUCTs of them with names")
+  | some rs =>
+    if rs.length ≠ n then refuse (.inconsistent "script" "a FOR that is written with another number of rounds than its query has rows")
+    else match rs[k]? with
+      | none => refuse (.inconsistent "script" "a round of FOR without a row of its query")
+      | some r => .ok { s with awaited := some r }
+
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。 -/
 def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V (RawStmt × List (Col × String))) : V (List Original × Scope) :=
@@ -2322,6 +2334,7 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
   | .noted note => .ok ([], { s with notes := s.notes ++ [note] })
+  | .listed k n => do .ok ([], ← s.await k n (← (← read m).1.asQuery))
   | .transaction begins undone => do
     let os : List Original ← match begins, undone, s.undoing with
       | _, none, none => .ok []
@@ -2392,6 +2405,16 @@ def Script.Item.aimed (s : Scope) (it : Script.Item) (os : List Original) : Bool
     | [o] => a.fits (typesOf s.types) o
     | _ => false
 
+/-- 意味: すぐ前の文が FOR の問い合わせなら、変数を残したまま読んだ文の並び `os` が、その回の行の定数を変数に入れるだけの 1 文であること。条件の下の FOR では、条件の付いた部分を除いて比べる。 -/
+def Script.Item.follows (s : Scope) (it : Script.Item) (os : List Original) : Bool :=
+  s.awaited.all fun r => match os with
+    | [o] =>
+      let bare : Option Original := match it.aim.bind (fun a => a.named fun n => (s.var? n).map (·.table)) with
+        | some (.value g none) => o.unguarded g none
+        | _ => some o
+      (bare.bind Original.round).any (·.same checkDepth r)
+    | _ => false
+
 /-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
 （`Scope.rewritten`）、書き直しが正しいと確かめられなければ断る。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) := do
@@ -2403,6 +2426,8 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
   -- no part of this statement is taken for a part of the next one
   if Script.closed cs = false then refuse (.inconsistent "script" "a query that stands beside no statement")
   if it.aimed s os.1 = false then refuse (.inconsistent "script" "a statement written for a condition")
+  if it.follows s os.1 = false then
+    refuse (.value "script" "FOR" "a round whose value Flowtract cannot confirm to be the row of its query" "constants written plainly in UNNEST([…]); or the statements of the loop written out")
   .ok (cs, x.2)
 
 /-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/
@@ -2449,6 +2474,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
         .ok (x.1, { after with
           within := after.within.map fun _ => (s.momentsAfter m).getD []
           undoing := it.undoing s
+          awaited := if it.kind.lists then after.awaited else none
           notes := after.notes ++ s.environment it.sql m ++ keyNotes m ++ env.claims m ++ s.underZones m
           folded := if makesFunction p && constantsDepend it.sql p then after.functions.take 1 ++ after.folded else after.folded })
 
@@ -2485,6 +2511,8 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
       | true =>
         rw [h7] at h6
         simp only [Bool.true_eq_false, ↓reduceIte] at h6
+        split at h6
+        · cases h6
         split at h6
         · cases h6
         split at h6
@@ -2568,6 +2596,8 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
     · rename_i h7
       split at h6
       · cases h6
+      split at h6
+      · cases h6
       cases h6
       simpa using h7
 
@@ -2592,7 +2622,7 @@ theorem item_tables {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `r` — 読んだ文
 * `joined` — ソースに結合する変数のテーブル -/
 theorem raw_written {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : RawStmt} {joined : List (Col × String)}
-    (h : it.raw env s m = .ok (r, joined)) : eraseMsg (s.readable (unplaced (s.placed it.sql m))).1 = (rawRule env).write r := by
+    (h : it.raw env s m = .ok (r, joined)) : eraseMsg (s.readable it.kind.assigns (unplaced (s.placed it.sql m))).1 = (rawRule env).write r := by
   obtain ⟨r', h1, h2⟩ := map_ok.1 (withReasons_ok.1 h).2
   cases h2
   have := (rawRule env).sound _ _ h1
