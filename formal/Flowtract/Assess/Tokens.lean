@@ -100,7 +100,13 @@ def notCalls : List String :=
     "VALUES", "WHEN", "WHERE", "WINDOW", "WITH", "CAST", "SAFE_CAST", "INTERVAL", "TABLE", "MODEL", "SET",
     "PERCENT", "BEGIN", "END", "IF_NOT_EXISTS", "OPTIONS",
     "SYSTEM", "BERNOULLI", "RESERVOIR", "NUMERIC", "DECIMAL", "BIGNUMERIC", "BIGDECIMAL", "BYTES", "SAFE_OFFSET", "SAFE_ORDINAL",
-    "LATERAL", "MATCH_RECOGNIZE", "PATTERN", "AGGREGATE", "EXTEND", "ASSERT", "CORRESPONDING", "OVERLAPS", "KEY", "FOR", "FILTER"]
+    "LATERAL", "MATCH_RECOGNIZE", "PATTERN", "AGGREGATE", "EXTEND", "ASSERT", "CORRESPONDING", "OVERLAPS", "KEY", "FOR", "FILTER",
+    "INSERT", "WHILE", "ELSEIF", "UNTIL"]
+
+/-- 意味: 直後の名前が、呼び出しではなく、書き込む表か、作る表・ビュー・関数・手続きである語。その名前に続く括弧は、列や引数の一覧である。
+
+例: `INSERT INTO mart.log (at) …`、`CREATE TABLE IF NOT EXISTS mart.log (at TIMESTAMP)`。 -/
+def namesNoCall : List String := ["INTO", "INSERT", "TABLE", "VIEW", "EXISTS", "FUNCTION", "PROCEDURE"]
 
 private def construct (w : String) : Feature := Feature.ofArm w
 
@@ -127,7 +133,7 @@ def keyword (w : String) (next : Option Tok) : List Feature :=
   | "UNPIVOT" => [construct "unpivot_scan"]
   | "TABLESAMPLE" => [construct "sample_scan"]
   | "CAST" | "SAFE_CAST" => [construct "cast"]
-  | "EXISTS" => [construct "subquery_expr"]
+  | "EXISTS" => if next == some (.sym '(') then [construct "subquery_expr"] else []
   | "STRUCT" => [construct "make_struct"]
   | "SYSTEM_TIME" => [construct "for_system_time_expr"]
   | "DECLARE" | "BEGIN" | "CALL" | "EXECUTE" => [construct "script"]
@@ -142,10 +148,11 @@ def keyword (w : String) (next : Option Tok) : List Feature :=
   | _ => []
 
 /-- 意味: 語をたどるあいだの状態。`path` は直前まで続いている `.` でつながった名前（後ろの部分が先。
-引用された部分は「なし」）、`dot` は直前の語が `.` か、`casts` は開いている括弧ごとに、それが型の
+引用された部分は「なし」）、`behind` はその名前の前の語、`dot` は直前の語が `.` か、`casts` は開いている括弧ごとに、それが型の
 変換の括弧かどうか、`target` は次の語が変換先の型か、`found` は見つけたもの（後のものが先）。 -/
 structure Scan where
   path : List (Option String) := []
+  behind : Option String := none
   dot : Bool := false
   casts : List Bool := []
   target : Bool := false
@@ -167,9 +174,11 @@ def called (made : List String) : List (Option String) → List Feature
       [Feature.ofSqlFunction (".".intercalate (path.reverse.filterMap id))]
     else [.userFunction]
 
-/-- 意味: 名前の一部になる語 1 つで状態を進める。 -/
+/-- 意味: 名前の一部になる語 1 つで状態を進める。名前の始まりなら、直前の語を `behind` に置く。 -/
 def Scan.name (s : Scan) (part : Option String) : Scan :=
-  { s with path := if s.dot then part :: s.path else [part], dot := false, target := false }
+  { s with path := if s.dot then part :: s.path else [part]
+           behind := if s.dot then s.behind else match s.path with | [] => s.behind | w :: _ => w
+           dot := false, target := false }
 
 /-- 意味: 語の並びから、使われているものを集める。 -/
 def collect (made : List String) : List Tok → Scan → List Feature
@@ -178,11 +187,12 @@ def collect (made : List String) : List Tok → Scan → List Feature
   | .sym '(' :: ts, s =>
     collect made ts
       { path := [], casts := (s.path == [some "CAST"] || s.path == [some "SAFE_CAST"]) :: s.casts
-        found := called made s.path ++ s.found }
+        found := (if s.behind.any namesNoCall.contains then [] else called made s.path) ++ s.found }
   | .sym ')' :: ts, s => collect made ts { casts := s.casts.tail, found := s.found }
   | .sym c :: ts, s =>
     collect made ts
       { casts := s.casts
+        behind := if c == '-' then s.behind else none  -- a project may have a hyphen in its name
         found := if c == '|' && ts.head? == some (.sym '>') then construct "pipe_syntax" :: s.found else s.found }
   | .word w :: ts, s =>
     -- a word behind a point is a part of a name and no keyword

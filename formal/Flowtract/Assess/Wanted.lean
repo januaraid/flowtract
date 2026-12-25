@@ -88,13 +88,19 @@ def callsNamed (fn : String) : List Token → List Token → List (List Param)
 def clauses : String :=
   "whether equal arguments give equal results, which results are possible and when the call fails: a contract states of these only what the documentation or the owner of the function states"
 
-/-- 意味: 開き括弧の直前に書かれた名前（大文字）。構文の語は除く。 -/
+/-- 意味: 語（後ろから）の先頭にある名前の、さらに前の語。`-` は、プロジェクトの名前の一部とみなす。 -/
+def wordBehind : List Token → Option String
+  | .word _ :: .sign '.' :: ts | .word _ :: .sign '-' :: ts => wordBehind ts
+  | .word _ :: .word w :: _ => some w
+  | _ => none
+
+/-- 意味: 開き括弧の直前に書かれた名前（大文字）。構文の語と、呼び出しではない名前（書き込む表など。`Tokens.namesNoCall`）は除く。 -/
 def calledNames : List Token → List Token → List String
   | _, [] => []
   | before, .sign '(' :: ts =>
     let n := GoogleSql.Tree.nameBefore before
     let n := (Feature.after? "SAFE." n).getD n
-    (if n = "" || Tokens.notCalls.contains n then [] else [n]) ++ calledNames (.sign '(' :: before) ts
+    (if n = "" || Tokens.notCalls.contains n || (wordBehind before).any Tokens.namesNoCall.contains then [] else [n]) ++ calledNames (.sign '(' :: before) ts
   | before, t :: ts => calledNames (t :: before) ts
 
 /-- 意味: 直前に `SAFE.` の付いた呼び出しのうち、契約でしか意味を与えられない関数の名前（大文字）。`before` は、読んだ語（後ろから）。 -/
