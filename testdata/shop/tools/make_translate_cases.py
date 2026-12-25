@@ -47,50 +47,50 @@ DELIVERED, USAGE, INPUT, UNSUPPORTED, FAILED = "delivered (0)", "wrong use (2)",
 # Every node of the real artifacts as a target: (framework, target, outcome).
 REAL_TARGETS = [(fw, t, {"0": DELIVERED, "3": INPUT, "4": UNSUPPORTED}[code]) for fw, t, code in (line.split() for line in """
 dataform flowtract-fixture.mart.valid_orders 0
-dataform flowtract-fixture.mart.orders_current 4
-dataform flowtract-fixture.staging.order_events_log 4
+dataform flowtract-fixture.mart.orders_current 0
+dataform flowtract-fixture.staging.order_events_log 0
 dataform flowtract-fixture.staging.stg_customers 0
-dataform flowtract-fixture.staging.stg_orders 4
+dataform flowtract-fixture.staging.stg_orders 0
 dataform flowtract-fixture.mart.daily_revenue_mv 0
 dataform flowtract-fixture.mart.disabled_table 3
-dataform flowtract-fixture.mart.events_incremental_ops 4
-dataform flowtract-fixture.mart.events_insert_overwrite 4
-dataform flowtract-fixture.mart.events_merge_predicates 4
-dataform flowtract-fixture.mart.events_partitioned 4
-dataform flowtract-fixture.mart.events_protected 4
+dataform flowtract-fixture.mart.events_incremental_ops 0
+dataform flowtract-fixture.mart.events_insert_overwrite 0
+dataform flowtract-fixture.mart.events_merge_predicates 0
+dataform flowtract-fixture.mart.events_partitioned 0
+dataform flowtract-fixture.mart.events_protected 0
 dataform flowtract-fixture.mart.jit_event_summary 4
 dataform flowtract-fixture.mart.js_defined_table 0
-dataform flowtract-fixture.mart.orders_with_ops 4
-dataform flowtract-fixture.mart.op_customer_snapshot 4
+dataform flowtract-fixture.mart.orders_with_ops 0
+dataform flowtract-fixture.mart.op_customer_snapshot 0
 dataform flowtract-fixture.staging.op_purge_old_events 4
 dataform flowtract-fixture.assertions.mart_orders_with_ops_assertions_uniqueKey_0 4
 dataform flowtract-fixture.assertions.mart_orders_with_ops_assertions_rowConditions 4
-dataform flowtract-fixture.mart.order_ids_seen 4
-dataform flowtract-fixture.mart.shipped_events 4
+dataform flowtract-fixture.mart.order_ids_seen 0
+dataform flowtract-fixture.mart.shipped_events 0
 dataform flowtract-fixture.mart.daily_revenue_ambiguous 4
 dataform flowtract-fixture.mart.customer_revenue 0
-dataform flowtract-fixture.mart.daily_revenue 4
-dataform flowtract-fixture.mart.event_type_counts 4
+dataform flowtract-fixture.mart.daily_revenue 0
+dataform flowtract-fixture.mart.event_type_counts 0
 dataform flowtract-fixture.assertions.assert_revenue_not_negative 4
 dbt flowtract-fixture.mart.valid_orders 0
-dbt flowtract-fixture.mart.events_since_cutoff 4
-dbt flowtract-fixture.mart.orders_current 4
-dbt flowtract-fixture.staging.order_events_log 4
+dbt flowtract-fixture.mart.events_since_cutoff 0
+dbt flowtract-fixture.mart.orders_current 0
+dbt flowtract-fixture.staging.order_events_log 0
 dbt flowtract-fixture.staging.stg_customers 0
-dbt flowtract-fixture.staging.stg_orders 4
+dbt flowtract-fixture.staging.stg_orders 0
 dbt model.shop.eph_recent_orders 4
-dbt flowtract-fixture.mart.events_always_rebuilt 4
-dbt flowtract-fixture.mart.events_insert_overwrite 4
+dbt flowtract-fixture.mart.events_always_rebuilt 0
+dbt flowtract-fixture.mart.events_insert_overwrite 0
 dbt flowtract-fixture.mart.events_microbatch 0
-dbt flowtract-fixture.mart.events_partitioned 4
-dbt flowtract-fixture.mart.events_protected 4
+dbt flowtract-fixture.mart.events_partitioned 0
+dbt flowtract-fixture.mart.events_protected 0
 dbt flowtract-fixture.mart.events_protected_flag_branch 4
 dbt flowtract-fixture.mart.orders_expression_key 4
 dbt flowtract-fixture.mart.orders_flag_table 4
-dbt flowtract-fixture.mart.orders_merge_columns 4
-dbt flowtract-fixture.mart.orders_string_key 4
-dbt flowtract-fixture.mart.orders_via_ephemeral 4
-dbt flowtract-fixture.mart.orders_with_hooks 4
+dbt flowtract-fixture.mart.orders_merge_columns 0
+dbt flowtract-fixture.mart.orders_string_key 0
+dbt flowtract-fixture.mart.orders_via_ephemeral 0
+dbt flowtract-fixture.mart.orders_with_hooks 0
 dbt flowtract-fixture.mart.orders_snapshot 0
 dbt flowtract-fixture.raw.country_names 3
 dbt operation.shop.shop-on-run-start-0 4
@@ -100,11 +100,11 @@ dbt test.shop.not_null_orders_merge_columns_order_id.649fc20f3e 4
 dbt unit_test.shop.order_events_log.order_events_log_incremental_branch 4
 dbt unit_test.shop.order_events_log.order_events_log_creation_branch 4
 dbt flowtract-fixture.mart.py_order_counts 4
-dbt flowtract-fixture.mart.order_ids_seen 4
-dbt flowtract-fixture.mart.shipped_events 4
+dbt flowtract-fixture.mart.order_ids_seen 0
+dbt flowtract-fixture.mart.shipped_events 0
 dbt flowtract-fixture.mart.customer_revenue 0
-dbt flowtract-fixture.mart.daily_revenue 4
-dbt flowtract-fixture.mart.event_type_counts 4
+dbt flowtract-fixture.mart.daily_revenue 0
+dbt flowtract-fixture.mart.event_type_counts 0
 dbt test.shop.assert_revenue_not_negative 4
 dbt flowtract-fixture.mart.no_such_table 3
 dataform flowtract-fixture.mart.no_such_table 3
@@ -179,7 +179,7 @@ SQL_CASES = [
     ("folded-cast-to-bool.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE CAST('true' AS BOOL)"},
      VALID_ORDERS, "The filter of mart.valid_orders is an explicit cast of a text to BOOL, which the analyzer folds to a literal: one cast of a plain constant, a form that is accepted.", DELIVERED),
     ("cast-format-time-zone.json", {"valid_orders": f"SELECT order_id, CAST(CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING FORMAT 'HH24' AT TIME ZONE 'Asia/Tokyo') AS INT64) AS x FROM {ORDERS}"},
-     VALID_ORDERS, "mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone.", UNSUPPORTED),
+     VALID_ORDERS, "mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone.", DELIVERED),
     ("system-time-as-of.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()"},
      VALID_ORDERS, "mart.valid_orders reads raw.orders FOR SYSTEM_TIME AS OF the current time.", UNSUPPORTED),
     ("timestamp-literal-factory-zone.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE TIMESTAMP '2020-01-01 00:00:00 Factory' IS NULL"},
@@ -188,8 +188,8 @@ SQL_CASES = [
      VALID_ORDERS, "mart.valid_orders reads raw.customers, which is not among its declared dependencies.", INPUT),
     ("declared-not-read.json", {"customer_revenue": "SELECT customer_id FROM `flowtract-fixture.staging.stg_customers`"},
      P + "mart.customer_revenue", "mart.customer_revenue reads staging.stg_customers only; mart.valid_orders stays among its declared dependencies.", DELIVERED),
-    ("declared-not-read-unsupported.json", {"daily_revenue": "SELECT 1 AS one"},
-     P + "mart.daily_revenue", "mart.daily_revenue reads no table; staging.stg_orders, which is outside the supported range, stays among its declared dependencies.", UNSUPPORTED),
+    ("declared-not-read-unsupported.json", {"stg_orders": f"SELECT order_id FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()", "daily_revenue": "SELECT 1 AS one"},
+     P + "mart.daily_revenue", "mart.daily_revenue reads no table; staging.stg_orders, which reads raw.orders FOR SYSTEM_TIME AS OF the current time and so is outside the supported range, stays among its declared dependencies.", UNSUPPORTED),
     ("unknown-table.json", {"valid_orders": "SELECT order_id FROM `flowtract-fixture.raw.nothing`"},
      VALID_ORDERS, "mart.valid_orders reads a table that is neither a node nor a declared source.", INPUT),
     ("table-name-case.json", {"valid_orders": "SELECT order_id FROM `flowtract-fixture.raw.ORDERS`"},
@@ -258,44 +258,47 @@ PROJECT_CASES += [
 
 # Combined cases: (directory name, Lean constant, its definition, {table name: compiled SQL}, what, outcome).
 # A project with its own declaration and a Dataform compile result with replaced SQL; target mart.valid_orders.
-# UNUSED_COLUMNS: the columns of the first case whose types have no value semantics in the formal model.
-UNUSED_COLUMNS = ["location"]
+# UNUSED_COLUMNS: the columns of the table of the first case that are left out of the formal model, and those that are in it. Every
+# type the analyzer knows has a value semantics, so none is left out; a type it does not know is refused
+# (`unknown-type-in-the-source`).
+UNUSED_COLUMNS = []
+MODEL_COLUMNS = ["order_id", "is_valid", "created_at", "payload", "location"]
 COMBINED_CASES = [
-    ("unused-columns-of-unsupported-types", "mixedTypes",
+    ("unused-columns", "mixedTypes",
      'def mixedTypes : List Table :=\n  [ { table := "flowtract-fixture.raw.orders"\n      columns :=\n        [ { name := "order_id", type := .int64 },\n'
      '          { name := "is_valid", type := .bool },\n          { name := "created_at", type := .timestamp },\n'
      '          { name := "payload", type := .json },\n          { name := "location", type := .geography } ] } ]',
      {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE is_valid = TRUE"},
      "raw.orders is declared with the columns order_id INT64, is_valid BOOL, created_at TIMESTAMP, payload JSON and location GEOGRAPHY; "
      "mart.valid_orders selects the INT64 column under a filter on the BOOL column (`SELECT order_id FROM ... WHERE is_valid = TRUE`). "
-     "The three other columns are not used; location, whose type has no value semantics, is listed as left out of the model.", DELIVERED),
+     "The three other columns are not used; every type has a value semantics, so all five columns are in the model and none is left out.", DELIVERED),
 ]
 
 # Contract cases: (directory name, Lean constant of the contracts, compiled SQL of mart.valid_orders, what, outcome).
 # The declaration of raw.orders is the one of the fixture. The functions exist in BigQuery ML; the models are fictional.
 CONTRACTS = """open Flowtract.GoogleSql.Core in
 def predict : Contract :=
-  { callee := ⟨"ML.PREDICT", some "flowtract-fixture.ml.a"⟩, form := .rowwise [.int64, .int64] [("low", .float64), ("high", .float64)]
+  { callee := { fn := "ML.PREDICT", model := some "flowtract-fixture.ml.a" }, form := .rowwise [.int64, .int64] [("low", .float64), ("high", .float64)]
     inputs := ["customer_id", "amount_cents"], placement := some .before, rows := { min := 1, max := some 1 } }
 
 open Flowtract.GoogleSql.Core in
 def predictWithoutPlace : Contract :=
-  { callee := ⟨"ML.PREDICT", some "flowtract-fixture.ml.a"⟩, form := .rowwise [.int64, .int64] [("low", .float64), ("high", .float64)]
+  { callee := { fn := "ML.PREDICT", model := some "flowtract-fixture.ml.a" }, form := .rowwise [.int64, .int64] [("low", .float64), ("high", .float64)]
     inputs := ["customer_id", "amount_cents"] }
 
 open Flowtract.GoogleSql.Core in
 def otherOutput : Contract :=
-  { callee := ⟨"ML.GENERATE_EMBEDDING", some "flowtract-fixture.ml.a"⟩, form := .rowwise [.int64] [("other", .float64)]
+  { callee := { fn := "ML.GENERATE_EMBEDDING", model := some "flowtract-fixture.ml.a" }, form := .rowwise [.int64] [("other", .float64)]
     inputs := ["customer_id"], placement := some .before }
 
 open Flowtract.GoogleSql.Core in
 def sameLastName : Contract :=
-  { callee := ⟨"AI.PREDICT", some "flowtract-fixture.ml.a"⟩, form := .rowwise [.int64] [("other", .float64)]
+  { callee := { fn := "AI.PREDICT", model := some "flowtract-fixture.ml.a" }, form := .rowwise [.int64] [("other", .float64)]
     inputs := ["customer_id"], placement := some .before }
 
 open Flowtract.GoogleSql.Core in
 def predictTable : Contract :=
-  { callee := ⟨"ML.PREDICT", some "flowtract-fixture.ml.a"⟩, form := .table [.int64, .int64] [("low", .float64), ("high", .float64)]
+  { callee := { fn := "ML.PREDICT", model := some "flowtract-fixture.ml.a" }, form := .table [.int64, .int64] [("low", .float64), ("high", .float64)]
     inputs := ["customer_id", "amount_cents"], placement := some .before }
 """
 CONTRACT_LISTS = {"onePredict": "predict", "withoutPlace": "predictWithoutPlace", "twoFunctions": "predict, otherOutput",
@@ -312,7 +315,9 @@ CONTRACT_CASES = [
      f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, is_cancelled AS amount_cents FROM {ORDERS}))",
      "The call hands over a column of the right name and another type.", UNSUPPORTED),
     ("contract-without-placement", "withoutPlace", f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS}))",
-     "The contract does not state whether the new columns come before or after the input columns.", UNSUPPORTED),
+     "The contract does not state whether the new columns come before or after the input columns; the statement reads the result by name.", DELIVERED),
+    ("contract-without-placement-star", "withoutPlace", f"SELECT * FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS}))",
+     "The same contract; the output of the statement has the columns in the order the contract does not state.", UNSUPPORTED),
     ("contract-unknown-options", "onePredict",
      f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS}), STRUCT(0.5 AS threshold))",
      "The call has an option the contract does not state.", UNSUPPORTED),
@@ -321,7 +326,7 @@ CONTRACT_CASES = [
     ("contracts-sharing-a-model-in-one-statement", "twoFunctions",
      f"SELECT a.low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS})) AS a "
      f"JOIN ML.GENERATE_EMBEDDING({MODEL}, (SELECT customer_id FROM {ORDERS})) AS b ON a.customer_id = b.customer_id",
-     "The same contracts; the statement calls both functions.", UNSUPPORTED),
+     "The same contracts; the statement calls both functions.", DELIVERED),
     ("contracts-with-one-last-name", "sameLastNames", f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS}))",
      "ML.PREDICT and AI.PREDICT have contracts for one model with different output columns; the statement calls the first.", DELIVERED),
     ("contract-column-named-like-an-output", "onePredict",
@@ -453,8 +458,8 @@ def write_list():
 
 
 def unused_columns():
-    """For scripts/check_translate.py: the case of the unused columns and the columns it declares unused."""
-    return f"combined/{COMBINED_CASES[0][0]}/", list(UNUSED_COLUMNS)
+    """For scripts/check_translate.py: the case of the unused columns, the columns left out of the model and those in it."""
+    return f"combined/{COMBINED_CASES[0][0]}/", (list(UNUSED_COLUMNS), list(MODEL_COLUMNS))
 
 
 def main():
