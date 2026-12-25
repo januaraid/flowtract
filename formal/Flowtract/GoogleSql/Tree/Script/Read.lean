@@ -1474,7 +1474,7 @@ def Target.beside (t : Target) (d : Dml) : List Command :=
     -- either of them reads the source below a join or a condition already
     let alone := if pairs.isEmpty && sources.isEmpty && !s.bare && Clause.spares on cs then
         let c : Col := ⟨b, "$query", "value0", trueExpr.type⟩
-        [.query ⟨[(c.name, c)], .project ⟨s.head.all ++ [c], false, []⟩ [(c, trueExpr)] (.filter (Build.hd s.head.all) s Build.no)⟩]
+        [.query ⟨[(c.name, c)], .project ⟨s.head.all ++ [c], false, []⟩ [(c, trueExpr)] (.filter (Build.hd s.head.all) s Build.no), false⟩]
       else []
     pairs ++ onDropped b t.scan (of .target) ++ sources ++ alone
   | _ => []
