@@ -489,7 +489,7 @@ def AggFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) : Agg
   | .lib f => f.entry.run (ord.free (ord.run rows)) (ord.run rows)
   | .countStar => sizeDen .count rows.length
   | .count => sizeDen .count (nonNull (firstCol rows)).length
-  | .countDistinct => sizeDen .count (nonNull (firstCol rows)).eraseDups.length
+  | .countDistinct => sizeDen .count ((nonNull (firstCol rows)).map Value.standard).eraseDups.length
   | .sum => sumDen (firstCol rows)
   | .min => .pure (extreme (fun a b => a.le b) (firstCol (ord.run rows)))
   | .max => .pure (extreme (fun a b => b.le a) (firstCol (ord.run rows)))

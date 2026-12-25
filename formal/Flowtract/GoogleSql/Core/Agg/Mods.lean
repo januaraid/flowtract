@@ -24,11 +24,15 @@ structure AggMods where
   limit : Option Nat := none
   deriving DecidableEq, Repr
 
-/-- 意味: `HAVING MAX` か `HAVING MIN` で残す行。位置 `i` の値が、NULL でなく、最大（最小）のもの。 -/
+/-- The rows whose value equals the MAX (or MIN) of the values, by the `=` of SQL (aggregate-function-calls, "HAVING MAX clause"). With a NaN
+among the values, MAX and MIN are NaN, and nothing equals NaN: no row is left.
+
+意味: `HAVING MAX` か `HAVING MIN` で残す行。位置 `i` の値が、NULL でなく、最大（最小）のもの。値の中に NaN があれば、残る行は無い。 -/
 def extremal (max : Bool) (i : Nat) (rows : List Row) : List Row :=
   rows.filter fun r => ((r[i]?).getD none).isSome && rows.all fun r' =>
-    if max then ((r'[i]?).getD none).le ((r[i]?).getD none)
-    else ((r'[i]?).getD none).isNone || ((r[i]?).getD none).le ((r'[i]?).getD none)
+    !((r'[i]?).getD none).isNaN &&
+      if max then ((r'[i]?).getD none).le ((r[i]?).getD none)
+      else ((r'[i]?).getD none).isNone || ((r[i]?).getD none).le ((r'[i]?).getD none)
 
 namespace AggMods
 
@@ -47,7 +51,7 @@ def arranged (m : AggMods) (rows : List Row) : List Row :=
 /-- IGNORE NULLS, DISTINCT and LIMIT, on rows of values. -/
 def cut (distinct ignoreNulls : Bool) (limit : Option Nat) (rows : List Row) : List Row :=
   let rows := if ignoreNulls then rows.filter fun r => (r.headD none).isSome else rows
-  let rows := if distinct then rows.eraseDups else rows
+  let rows := if distinct then distinctRows rows else rows
   match limit with
   | some n => rows.take n
   | none => rows
@@ -59,9 +63,9 @@ def apply (m : AggMods) (rows : List Row) : List Row :=
 
 /-- 意味: 引数の型が、指定に合うこと。`DISTINCT` では等しいかどうかを比べられる型、`HAVING` と `ORDER BY` では大小を比べられる型であること。 -/
 def Accepts (m : AggMods) (ts : List SqlType) : Prop :=
-  m.args ≤ ts.length ∧ (m.distinct = true → (ts.take m.args).all SqlType.groupable = true) ∧
-    (m.having.isSome = true → ((ts[m.args]?).any SqlType.groupable) = true) ∧
-    (ts.drop m.keysAt).length = m.order.length ∧ (ts.drop m.keysAt).all SqlType.comparable = true ∧ m.limit ≠ some 0
+  m.args ≤ ts.length ∧ (m.distinct = true → (ts.take m.args).all SqlType.comparable = true) ∧
+    (m.having.isSome = true → ((ts[m.args]?).any SqlType.comparable) = true) ∧
+    (ts.drop m.keysAt).length = m.order.length ∧ (ts.drop m.keysAt).all SqlType.comparable = true
 
 instance {m : AggMods} {ts : List SqlType} : Decidable (m.Accepts ts) := by unfold Accepts; infer_instance
 
@@ -73,12 +77,12 @@ theorem cut_mem {d i : Bool} {l : Option Nat} {rows : List Row} {r : Row} (h : r
   refine h1 ?_
   unfold cut at h; simp only at h
   generalize (if i then rows.filter fun r => (r.headD none).isSome else rows) = u at h ⊢
-  have h2 : r ∈ (if d then u.eraseDups else u) := by
+  have h2 : r ∈ (if d then distinctRows u else u) := by
     split at h
     · exact List.mem_of_mem_take h
     · exact h
   split at h2
-  · exact List.mem_eraseDups.1 h2
+  · exact distinctRows_mem _ _ (Nat.le_refl _) _ h2
   · exact h2
 
 theorem kept_mem {m : AggMods} {rows : List Row} {r : Row} (h : r ∈ m.kept rows) : r ∈ rows := by
@@ -103,7 +107,7 @@ theorem apply_typed {m : AggMods} {rows : List Row} {ts : List SqlType} (h : ∀
 
 @[simp] theorem apply_nil (m : AggMods) : m.apply [] = [] := by
   rcases m with ⟨args, d, i, h, o, l⟩
-  cases h <;> cases d <;> cases i <;> cases l <;> simp [apply, cut, arranged, kept, extremal, sortBy]
+  cases h <;> cases d <;> cases i <;> cases l <;> simp [apply, cut, distinctRows, arranged, kept, extremal, sortBy]
 
 end AggMods
 
@@ -111,6 +115,24 @@ end AggMods
 example : (AggMods.apply ⟨1, true, true, none, [{ desc := true }], some 2⟩
     [[Value.int 3, Value.int 3], [none, none], [Value.int 5, Value.int 5], [Value.int 3, Value.int 3], [Value.int 1, Value.int 1]]) =
     [[Value.int 5], [Value.int 3]] := by decide
+
+/-- `STRING_AGG(s ORDER BY i DESC LIMIT 2)` of 'b', NULL, 'a', 'b' with `i` 1, 3, 2, 4 reads 'b' and 'a': the NULL is left out before the limit
+counts (`Tree.nullsRead`). `ARRAY_AGG` with the same clauses keeps it and reads 'b' and NULL. -/
+example :
+    let row (s : Value) (i : Int) : Row := [s, Value.int i]
+    let b := some (.str "b")
+    let a := some (.str "a")
+    (AggMods.apply ⟨1, false, true, none, [{ desc := true }], some 2⟩ [row b 1, row none 3, row a 2, row b 4]) = [[b], [a]] ∧
+      (AggMods.apply ⟨1, false, false, none, [{ desc := true }], some 2⟩ [row b 1, row none 3, row a 2, row b 4]) = [[b], [none]] := by decide
+
+/-- `ARRAY_AGG(DISTINCT x)` of 0.0, NaN, -0.0, NaN: the two zeros are one value, and so are the NaN. -/
+example : (AggMods.apply { args := 1, distinct := true }
+    [[some (.float (.ofInt 0))], [some (.float .nan)], [some (.float (Float.Model.ofInt 0).neg)], [some (.float .nan)]]) =
+    [[some (.float (.ofInt 0))], [some (.float .nan)]] := by decide
+
+/-- `COUNT(x HAVING MAX y)` where a `y` is NaN: the maximum is NaN, and no row equals it. -/
+example : (AggMods.apply { args := 1, having := some true } [[Value.int 1, some (.float (.ofInt 7))], [Value.int 2, some (.float .nan)]]) = [] ∧
+    (AggMods.apply { args := 1, having := some true } [[Value.int 1, some (.float (.ofInt 7))], [Value.int 2, none]]) = [[Value.int 1]] := by decide
 
 /-- `ANY_VALUE(x HAVING MIN y)`: the rows with the least `y`; a row whose `y` is NULL is none of them. -/
 example : (AggMods.apply { args := 1, having := some false }

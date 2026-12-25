@@ -171,18 +171,34 @@ theorem rfail_fresh {a : Expr} {g : Core.FreshFn} : RFail M x o w G F node ρo c
 
 /-! ## Subqueries -/
 
+theorem const_fails : ∀ {outs : List Hoist} {vs : List Value} {ρ : Row}, Each (Const ρo) outs vs → HFails w G F node ρo outs ρ → False
+  | [], _, _, _, h => h
+  | _ :: _, _ :: _, _, ⟨⟨j, rfl, hj⟩, _⟩, .inl h => by
+    have h : (evalAt w.env ρo _ (.outer j)).ok = false := h
+    rw [evalAt, outer_pure hj] at h; cases h
+  | _ :: _, _ :: _, _, ⟨_, hc⟩, .inr ⟨_, _, h⟩ => const_fails hc h
+
+/-- The columns from two levels out never fail: a failure is one of what comes after them. -/
+theorem Handing.fails {n : Nat} {ps : List (Col × Bool)} {cols : List (Col × Nat)} {outs hs : List Hoist} (h : Handing o ρo cur n ps cols outs)
+    {r : Asn} {ρ ext : Row} (hr : Reads cur r ρ) (hn : (ρ ++ ext).length = n) (hh : HFails w G F node ρo (outs ++ hs) (ρ ++ ext)) :
+    ∃ ρ1, Hands o r ρ1 ps cols ∧ HFails w G F node ρo hs ρ1 := by
+  rcases hh.split with hh | ⟨ρ1, h1, hh⟩
+  · obtain ⟨_, h1, _⟩ := h; exact (const_fails h1 hh).elim
+  · exact ⟨ρ1, h.real hr hn h1, hh⟩
+
 theorem rfail_subquery {t : Ty} {k : Core.SubKind} {kind : String} {ps : List (Col × Bool)} {s : Scan} {cols : List (Col × Nat)}
     {types : List Core.SqlType} {P : Plan} (hk : (kind = "SCALAR" ∧ k = .scalar) ∨ (kind = "EXISTS" ∧ k = .exists))
-    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols)
+    {outs : List Hoist} (hc : Handing o ρo cur cur.length ps cols outs)
     (h : RSSim M x w G node ⟨cols, types⟩ s P) (h' : RSFail M x w G F node ⟨cols, types⟩ s P) :
-    RFail M x o w G F node ρo cur (.subquery t kind ps none s) [.sub k P.rel] := by
-  rintro ρ r (hh | ⟨_, _, hh⟩) hr
-  · obtain ⟨p, hp⟩ := params_exist (o := o) hr hc
+    RFail M x o w G F node ρo cur (.subquery t kind ps none s) (outs ++ [.sub k P.rel]) := by
+  intro ρ r hh hr
+  obtain ⟨ρ1, hands, hh | ⟨_, _, hh⟩⟩ := hc.fails (ext := []) hr (by simpa using hr.1) (by simpa using hh)
+  · obtain ⟨p, hp⟩ := hands.exists
     rcases hh with hh | ⟨t1, h1, h2⟩
-    · obtain ⟨e, he⟩ := h' p ρ (params_sees hr hc hp) hh
+    · obtain ⟨e, he⟩ := h' p ρ1 (hands.sees hp) hh
       exact ⟨_, e, .sub, .subErr hp he⟩
     · rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · obtain ⟨l, t', h4, h5, h6, -⟩ := h p ρ t1 (params_sees hr hc hp) h1
+      · obtain ⟨l, t', h4, h5, h6, -⟩ := h p ρ1 t1 (hands.sees hp) h1
         have h7 : l.length = t1.length := (Each.length h6).trans (perm_of_order h4).length_eq
         match t1, l, h2, h7 with
         | [], _, h2, _ | [_], _, h2, _ => simp [Core.Den.subVal] at h2
@@ -228,20 +244,26 @@ theorem over_one {e : Core.Expr} {aggs : List AggCall} {q : Rel} {t : Table} (h 
   obtain ⟨_, _, _, _, _, rfl⟩ := over_runs h; rfl
 
 theorem rfail_in {t : Ty} {ps : List (Col × Bool)} {a : Expr} {e : Core.Expr} {s : Scan} {cols : List (Col × Nat)} {types : List Core.SqlType} {P : Plan}
-    (ha : RSim M x o w G node ρo cur a e [])
-    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place (cur ++ [none]) p.1 = .ok q.2) ps cols)
+    {hs outs : List Hoist} (ha : RSim M x o w G node ρo cur a e hs) (hf : RFail M x o w G F node ρo cur a hs)
+    (hc : Handing o ρo cur (cur.length + hs.length + 1) ps cols outs)
     (h' : RSFail M x w G F node ⟨cols, types⟩ s P) :
-    RFail M x o w G F node ρo cur (.subquery t "IN" ps (some a) s) [.value e, .sub .scalar (inSub cur.length P.rel)] := by
-  rintro ρ r (hh | ⟨v, ⟨_, rfl⟩, (hh | ⟨t1, h1, h2⟩) | ⟨_, _, hh⟩⟩) hr
-  · obtain ⟨res, h1, h2⟩ := ha ρ ρ r rfl hr []
+    RFail M x o w G F node ρo cur (.subquery t "IN" ps (some a) s) (hs ++ .value e :: outs ++ [.sub .scalar (inSub (cur.length + hs.length) P.rel)]) := by
+  intro ρ r hh hr
+  rw [List.append_assoc] at hh
+  rcases hh.split with hh | ⟨ρ1, h01, hh | ⟨v, ⟨_, rfl⟩, hh⟩⟩
+  · obtain ⟨p, e, h1, h2⟩ := hf ρ r hh hr
+    exact ⟨p, e, .operand rfl h1, h2⟩
+  · obtain ⟨res, h1, h2⟩ := ha ρ ρ1 r h01 hr []
     rw [List.append_nil] at h1
     match res, h1, h2 with
     | .error e, _, h2 => exact ⟨_, e, .sub, .inErr h2⟩
-    | .ok _, h1, _ => exact absurd h1.ok.1 (by rw [show (evalAt w.env ρo ρ e).ok = false from hh]; exact Bool.false_ne_true)
-  · have hr' : Reads (cur ++ [none]) r (ρ ++ [valOf w.env ρo ρ e]) := hr.nones (hs := [Hoist.value e]) rfl
-    obtain ⟨p, hp⟩ := params_exist (o := o) hr' hc
+    | .ok _, h1, _ => exact absurd h1.ok.1 (by rw [show (evalAt w.env ρo ρ1 e).ok = false from hh]; exact Bool.false_ne_true)
+  obtain ⟨ext, rfl, hx⟩ := h01.ext
+  obtain ⟨ρ2, hands, (hh | ⟨t1, h1, h2⟩) | ⟨_, _, hh⟩⟩ := hc.fails (ext := ext ++ [valOf w.env ρo (ρ ++ ext) e]) hr (by simp [hr.1, hx]; omega)
+    (by rw [← List.append_assoc (as := ρ)]; exact hh)
+  · obtain ⟨p, hp⟩ := hands.exists
     rcases over_breaks ⟨rfl, rfl⟩ (by simp [inEq]; exact ⟨⟨rfl, rfl⟩, rfl, rfl⟩) hh with hh | ⟨u, _, a, ha, s, sh, _, h2⟩
-    · obtain ⟨e, he⟩ := h' p _ (params_sees hr' hc hp) hh
+    · obtain ⟨e, he⟩ := h' p _ (hands.sees hp) hh
       exact ⟨_, e, .sub, .subErr hp he⟩
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
       rcases ha with rfl | rfl <;> cases h2

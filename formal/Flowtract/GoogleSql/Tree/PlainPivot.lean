@@ -180,7 +180,7 @@ theorem chosen_mark (k : Nat) (rows : List (List Value)) : chosenRows (some "MAX
       refine ⟨.bool true, by rw [h]; rfl, fun r' _ y hy => ?_⟩
       obtain ⟨u, h1, h2⟩ := Option.map_eq_some_iff.1 hy
       unfold markOf at h2; split at h2
-      · cases h2; rfl
+      · cases h2; exact ⟨rfl, rfl⟩
       · cases h2
   simp only [Function.comp, ↓reduceIte, show ("MAX" = "WHERE") = False by simp, e]
 

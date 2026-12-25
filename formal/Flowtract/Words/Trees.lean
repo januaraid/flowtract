@@ -229,6 +229,11 @@ reading_phrase winLead : "1 つ後の行の値（LEAD）" := WinFn.lead
 reading_phrase winSumRows : "先頭の行から現在の行までの合計（SUM）" := WinFn.sumRows
 reading_phrase winExt (f : Callee) (c : Row) : "定数{c}を渡す外部のウィンドウ関数{f}" := WinFn.ext f c
 reading_phrase typeGroupable (t : SqlType) : "{t}がまとめのキーにできる型かどうか" := t.groupable
+reading_phrase valueIsNaN (v : Value) : "{v}が NaN かどうか" := v.isNaN
+reading_phrase valueStandard (v : Value) : "{v}と等しい値を代表する値" note "NaN どうし、0 と -0、長さの等しい INTERVAL どうしは、同じ代表を持つ。" := v.standard
+reading_phrase rowStandard (r : Row) : "行{r}の各列を、等しい値を代表する値にした行" := Row.standard r
+reading_phrase rowsDistinct (rs : List Row) : "行{rs}から、等しい行を 1 つずつにした並び" := distinctRows rs
+reading_phrase treeNullsRead (f : Tree.Fn) (n : String) (l : Option Tree.Expr) : "書き方{n}と上限{l}のある{f}の呼び出しでの、NULL の扱い" := Tree.nullsRead f n l
 reading_phrase typeIsArray (t : SqlType) : "{t}が配列の型かどうか" := t.isArray
 reading_phrase declsContract (d : Core.Decls) (f : Callee) : "{d}での{f}の契約（登録がなければ値なし）" := d.contract? f
 

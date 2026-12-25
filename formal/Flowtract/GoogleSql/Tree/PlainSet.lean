@@ -364,6 +364,7 @@ theorem flag_agg {f : Fn} {g : List Bool → Bool} (hf : FlagAgg M f g) {c : Col
     Agg.Ev M x o (.mk f boolTy [.col c false] false "" none [] none) rows res ↔ res = .ok (bv (g (rows.map B))) := by
   have ha := argRows_settled (M := M) (x := x) (o := o) (es := [.col c false]) (f := fun r => [bv (B r)]) (l := rows)
     (fun r hr => exprs_settled ⟨col_settled (hb r hr), trivial⟩)
+  have hnr : nullsRead f "" none = "" := rfl
   have hr : ∀ used, ReadRows f 1 false "" none [] none (rows.map fun r => [bv (B r)]) used ↔ ∃ bs : List Bool, bs.Perm (rows.map B) ∧ used = bs.map fun b => [bv b] := by
     intro used
     have e : (rows.map fun r => [bv (B r)]) = (rows.map B).map fun b => [bv b] := by simp
@@ -373,11 +374,11 @@ theorem flag_agg {f : Fn} {g : List Bool → Bool} (hf : FlagAgg M f g) {c : Col
       cases h1
       rw [e] at h2
       obtain ⟨bs, h4, rfl⟩ := perm_map h2
-      exact ⟨bs, h4, by simpa [chosenRows, withoutNulls, once, take] using h3⟩
+      exact ⟨bs, h4, by simpa [chosenRows, withoutNulls, hnr, once, take] using h3⟩
     · rintro ⟨bs, h1, rfl⟩
       refine ⟨bs.map fun b => [bv b], none, rfl, by simp, by simp, e ▸ h1.map _, ?_, ?_⟩
       · exact List.pairwise_of_forall fun _ _ => id
-      · simp [chosenRows, withoutNulls, once]
+      · simp [chosenRows, withoutNulls, hnr, once]
   constructor
   · intro h
     cases h with

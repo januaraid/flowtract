@@ -26,6 +26,18 @@ def Scan.stub : Scan → Scan
   | .orderBy h i is => .orderBy h (.withRef i.head stubName) is
   | s => .withRef s.head stubName
 
+/-- A scan whose rows have an order, for the array of a subquery: ORDER BY, and LIMIT and computed columns above it, stay. -/
+def Scan.sortedStub : Scan → Scan
+  | .orderBy h i is => .orderBy h (.withRef i.head stubName) is
+  | .limit h i c off => .limit h i.sortedStub c off
+  | .project h cs i => .project h (cs.map fun c => (c.1, c.2.stub)) i.sortedStub
+  | s => s.stub
+
+/-- The scan below them. -/
+def Scan.sortedInput : Scan → Scan
+  | .limit _ i _ _ | .project _ _ i => i.sortedInput
+  | s => s
+
 /-- What the name of the stub stands for, where the scan `s` is meant. -/
 def stubPlan (s : Scan) : Plan :=
   let h := match s with | .orderBy _ i _ => i.head | s => s.head
@@ -60,7 +72,9 @@ def Expr.obstacles (D : Decls) : Expr → List ReadRefusal
   | .makeStruct t fs => exprReasons D (.makeStruct t (fs.map (·.stub))) ++ Expr.obstaclesAll D fs
   | .getField t a i => exprReasons D (.getField t a.stub i) ++ a.obstacles D
   | .subquery t k ps none s =>
-    ownReasons ((Expr.subquery t k ps none s.stub).conv D [(stubName, stubPlan s)] {} (ps.map fun p => some p.1)) ++ s.obstacles D
+    if k = "ARRAY" ∧ s.head.ordered then
+      ownReasons ((Expr.subquery t k ps none s.sortedStub).conv D [(stubName, stubPlan s.sortedInput)] {} (ps.map fun p => some p.1)) ++ s.sortedObstacles D
+    else ownReasons ((Expr.subquery t k ps none s.stub).conv D [(stubName, stubPlan s)] {} (ps.map fun p => some p.1)) ++ s.obstacles D
   | .subquery t k ps (some a) s =>
     ownReasons ((Expr.subquery t k ps (some a.stub) s.stub).conv D [(stubName, stubPlan s)] {} (ps.map fun p => some p.1)) ++
       a.obstacles D ++ s.obstacles D
@@ -97,6 +111,12 @@ def Entries.obstacles (D : Decls) : List (String × Scan) → List ReadRefusal
 def Inputs.obstacles (D : Decls) : List (Scan × List Col) → List ReadRefusal
   | [] => []
   | (s, _) :: is => s.obstacles D ++ Inputs.obstacles D is
+/-- The same of a scan whose rows have an order, below the operators that `sortedStub` keeps. -/
+def Scan.sortedObstacles (D : Decls) : Scan → List ReadRefusal
+  | .orderBy _ i _ => i.obstacles D
+  | .limit _ i _ _ => i.sortedObstacles D
+  | .project _ cs i => i.sortedObstacles D ++ Computed.obstacles D cs
+  | _ => []
 /-- 意味: 走査の中の、変換が断る部分のすべて。 -/
 def Scan.obstacles (D : Decls) : Scan → List ReadRefusal
   | .singleRow _ | .withRef _ _ => []

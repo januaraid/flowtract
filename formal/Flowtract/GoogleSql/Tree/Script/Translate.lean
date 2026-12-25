@@ -1,0 +1,262 @@
+import Flowtract.GoogleSql.Tree.Script.Sem
+import Flowtract.GoogleSql.Tree.Script.Local
+
+/-!
+# Flowtract.GoogleSql.Tree.Script.Translate — a statement that changes rows, as queries
+
+`Dml.nodes` writes a statement as nodes of a pipeline: queries that compute the new rows of the table from the rows before. What
+is proved about them is in `Tree.Script.Equiv`.
+
+* INSERT is the union of the table and the new rows; DELETE keeps the rows for which the condition is not TRUE; UPDATE computes
+  the condition once per row and then every column.
+* MERGE has three nodes. `#old` numbers the rows of the table, `#acts` is the join with the source: for every row of it the
+  number of the clause that applies and the new values. The last one takes the rows of the table that no clause changes, and the
+  rows the clauses write. A row of the join whose clause changes a row of the table that has a second row in the join has a scalar
+  subquery with two rows: the error of a target row with several source rows.
+* A value that does not fit its column makes a scalar subquery with two rows as well (`Scan.limited`).
+
+The queries use only forms whose meaning is fixed (IF, CASE, subqueries), and ROW_NUMBER, IS NULL, LENGTH and `>` (`Plain`).
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+open Core (Value)
+
+namespace Build
+
+def boolT : Ty := .simple "BOOL"
+def intT : Ty := .simple "INT64"
+
+/-- 意味: 翻訳が加える列。 -/
+def new (i : ColId) (name : String) (t : Ty) : Col := ⟨i, "", name, t⟩
+
+/-- 意味: 翻訳が作る走査の先頭。行を、計算した順に渡す。 -/
+def hd (cs : List Col) : Head := ⟨cs, true, false⟩
+
+/-- 意味: 組み込み関数の名前から作る関数。 -/
+def fn (name : String) : Fn := ⟨name, ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩
+
+def yes : Expr := .lit boolT (.bool true) false 0
+def no : Expr := .lit boolT (.bool false) false 0
+def num (n : Nat) : Expr := .lit intT (.int n) false 0
+/-- 意味: 列 `c` の型の NULL。 -/
+def nullOf (c : Col) : Expr := .lit c.type .null false 0
+/-- 意味: いまの行の列。 -/
+def at_ (c : Col) : Expr := .col c false
+/-- 意味: 外側の行の列。 -/
+def out (c : Col) : Expr := .col c true
+
+/-- 意味: `IF(c, a, b)`。 -/
+def ifE (t : Ty) (c a b : Expr) : Expr := .call (fn "GoogleSQL:if") t [c, a, b]
+
+/-- 意味: `CASE x WHEN w THEN e … ELSE d END`。 -/
+def caseE (t : Ty) (x : Expr) (ws : List (Expr × Expr)) (d : Expr) : Expr :=
+  if ws = [] then d else .call (fn "GoogleSQL:$case_with_value") t (x :: (ws.flatMap (fun w => [w.1, w.2]) ++ [d]))
+
+end Build
+
+open Build
+
+/-- 意味: 走査の行に、計算した列を足す走査。 -/
+def Scan.plus (s : Scan) (cs : List (Col × Expr)) : Scan := .project (hd (s.head.all ++ cs.map (·.1))) cs s
+
+/-- 意味: 走査の行をつなげたもの。 -/
+def unionOf (cs : List Col) (is : List (Scan × List Col)) : Scan := .setOp ⟨cs, false, []⟩ "UNION_ALL" is
+
+/-- 意味: 2 行からなる走査。`b` は、使ってよい識別番号。 -/
+def twoRows (b : ColId) : Scan :=
+  let c := new b "two" intT
+  unionOf [c] (List.replicate 2 (.project (hd [c]) [(c, num 1)] (.singleRow (hd [])), [c]))
+
+/-- **A value that fails exactly where `bad` is TRUE**: a scalar subquery with two rows.
+
+意味: 列 `bad` が TRUE の行で実行時エラーになり、そのほかの行で NULL になる式。 -/
+def failIf (b : ColId) (bad : Col) : Expr :=
+  .subquery intT "SCALAR" [(bad, false)] none (.filter (hd [new b "two" intT]) (twoRows b) (out bad))
+
+/-- 意味: 列の値が長さの制限より長ければ TRUE、そうでなければ `rest`。 -/
+def tooLong (c : Col) (rest : Expr) : Option Nat → Expr
+  | some n => ifE boolT (.call (fn "GoogleSQL:$greater") boolT [.call (fn "GoogleSQL:length") intT [at_ c], num n]) yes rest
+  | none => rest
+
+/-- 意味: 列の値のどれかが、制限に合わないこと。 -/
+def misfit : List (Col × Limit) → Expr
+  | [] => no
+  | (c, l) :: cs =>
+    let rest := tooLong c (misfit cs) l.length
+    if l.required then ifE boolT (.call (fn "GoogleSQL:$is_null") boolT [at_ c]) yes rest else rest
+
+/-- 意味: 走査 `s` の行のうち、`when_` が TRUE で、列 `vs` の値が制限に合わないものがあれば、実行時エラーになる走査。行は変えない。
+制限が無ければ、`s` のまま。 -/
+def Scan.limited (s : Scan) (b : ColId) (when_ : Expr) (vs : List Col) (ls : List Limit) : Scan :=
+  if ls.all (· = {}) then s else
+    let bad := new b "bad" boolT
+    (s.plus [(bad, ifE boolT when_ (misfit (vs.zip ls)) no)]).plus [(new (b + 1) "guard" intT, failIf (b + 2) bad)]
+
+/-- 意味: 列の並びと同じ名前と型の、新しい列。 -/
+def fresh (b : ColId) (cs : List Col) : List Col := cs.zipIdx.map fun c => new (b + c.2) c.1.name c.1.type
+
+/-- 意味: 列を、その名前で出力する問い合わせ文。 -/
+def stmtOf (cs : List Col) (s : Scan) : Stmt := ⟨cs.map fun c => (c.name, c), s⟩
+
+/-! ## The statements -/
+
+/-- 意味: INSERT の後の行を計算する走査。 -/
+def insertScan (b : ColId) (t : Target) (src : List (Scan × List Expr)) : Scan :=
+  let vs := fresh b t.cols
+  unionOf t.cols [(t.scan, t.cols),
+    ((unionOf vs (src.map fun s => (.project (hd vs) (vs.zip s.2) s.1, vs))).limited (b + vs.length) yes vs t.limits, vs)]
+
+/-- 意味: UPDATE の後の、列の値の式。`v` は条件の値の列。 -/
+def setExpr (v : Col) (c : Col × Option Expr) : Expr := match c.2 with
+  | some e => ifE c.1.type (at_ v) e (at_ c.1)
+  | none => at_ c.1
+
+/-- 意味: UPDATE の後の行を計算する走査。 -/
+def updateScan (b : ColId) (t : Target) (c : Expr) (sets : List (Option Expr)) : Scan :=
+  let v := new b "holds" boolT
+  let vs := fresh (b + 1) t.cols
+  (Scan.project (hd (v :: vs)) (vs.zip ((t.cols.zip sets).map (setExpr v))) (t.scan.plus [(v, c)])).limited (b + 1 + vs.length) (at_ v) vs t.limits
+
+/-- 意味: DELETE の後の行を計算する走査。 -/
+def deleteScan (b : ColId) (t : Target) (c : Expr) : Scan :=
+  let v := new b "holds" boolT
+  .filter (hd t.cols) (t.scan.plus [(v, c)]) (ifE boolT (at_ v) no yes)
+
+/-- 意味: 行の無い走査。 -/
+def noRows (cs : List Col) : Scan :=
+  .filter (hd cs) (.project (hd cs) (cs.map fun c => (c, nullOf c)) (.singleRow (hd []))) no
+
+/-! ### MERGE -/
+
+/-- 意味: 当てはまる最初の句の番号を求める式。無ければ 0。 -/
+def chain : List (Nat × Clause) → Expr
+  | [] => num 0
+  | (n, c) :: cs => ifE intT c.cond (num n) (chain cs)
+
+/-- 意味: 書く句の番号と、その式の並び。 -/
+def writers (cs : List Clause) : List (Nat × List Expr) := (numbered cs).filterMap fun c => c.2.act.map (c.1, ·)
+
+/-- 意味: MERGE の翻訳が加える列。 -/
+structure MergeCols where
+  row : Col
+  inTable : Col
+  inSource : Col
+  act : Col
+  vals : List Col
+  other : Col
+  otherAct : Col
+  flag : Col
+  next : ColId
+
+def mergeCols (b : ColId) (t : Target) : MergeCols where
+  row := new b "#row" intT
+  inTable := new (b + 1) "in_table" boolT
+  inSource := new (b + 2) "in_source" boolT
+  act := new (b + 3) "#act" intT
+  other := new (b + 4) "#row" intT
+  otherAct := new (b + 5) "#act" intT
+  flag := new (b + 6) "flag" boolT
+  vals := fresh (b + 7) t.cols
+  next := b + 7 + t.cols.length
+
+/-- 意味: 番号を付けたテーブルの行を読む走査。 -/
+def oldRows (k : MergeCols) (t : Target) (old : String) : Scan :=
+  .table ⟨t.cols ++ [k.row], false, []⟩ old "" (List.range (t.cols.length + 1))
+
+/-- 意味: テーブルの行に、1 からの番号を付ける走査。 -/
+def numberScan (k : MergeCols) (t : Target) : Scan :=
+  .analytic (hd (t.cols ++ [k.row])) t.scan [.mk none none [(k.row, .mk (fn "GoogleSQL:row_number") intT [] false "" none)]]
+
+/-- 意味: 書く句が当てはまる行での、列 1 つの新しい値。 -/
+def valueExpr (k : MergeCols) (cs : List Clause) (c : Col × Nat) : Expr :=
+  caseE c.1.type (at_ k.act) ((writers cs).map fun w => (num w.1, (w.2[c.2]?).getD (nullOf c.1))) (nullOf c.1)
+
+/-- 意味: テーブルとソースの、対応する行と、相手の無い行。 -/
+def joinScan (k : MergeCols) (t : Target) (old : String) (src : Scan) (on : Expr) : Scan :=
+  let l := (oldRows k t old).plus [(k.inTable, yes)]
+  let r := src.plus [(k.inSource, yes)]
+  .join (hd (l.head.all ++ r.head.all)) "FULL" l r (some on) false
+
+/-- 意味: 結合の結果の行に当てはまる句の番号を求める式。無ければ 0。 -/
+def actExpr (k : MergeCols) (cs : List Clause) : Expr :=
+  ifE intT (at_ k.inTable) (ifE intT (at_ k.inSource) (chain (clausesFor .both cs)) (chain (clausesFor .target cs))) (chain (clausesFor .source cs))
+
+/-- 意味: 当てはまる句が、行を書く句であること。 -/
+def writesExpr (k : MergeCols) (cs : List Clause) : Expr := caseE boolT (at_ k.act) ((writers cs).map fun w => (num w.1, yes)) no
+
+/-- 意味: 結合の結果の行ごとの、当てはまる句の番号と、新しい値。書く値が列の制限に合わなければ、実行時エラー。 -/
+def actScan (k : MergeCols) (t : Target) (old : String) (src : Scan) (on : Expr) (cs : List Clause) : Scan :=
+  Scan.limited (.project (hd (k.row :: k.act :: k.vals)) (k.vals.zip (t.cols.zipIdx.map (valueExpr k cs)))
+    ((joinScan k t old src on).plus [(k.act, actExpr k cs)])) k.next (writesExpr k cs) k.vals t.limits
+
+/-- 意味: どの句も変えないテーブルの行。 -/
+def keptScan (k : MergeCols) (t : Target) (old acts : String) : Scan :=
+  .filter (hd t.cols) ((oldRows k t old).plus [(k.flag, .subquery boolT "EXISTS" [(k.row, false)] none
+    (.filter (hd [k.other]) (.table ⟨[k.other, k.otherAct], false, []⟩ acts "" [0, 1])
+      (caseE boolT (at_ k.other) [(out k.row, caseE boolT (at_ k.otherAct) [(num 0, no)] yes)] no)))])
+    (ifE boolT (at_ k.flag) no yes)
+
+/-- 意味: 句が書く行。テーブルの行を変える句が、その行の複数の組の 1 つに当てはまれば、実行時エラー。 -/
+def writtenScan (k : MergeCols) (t : Target) (acts : String) (cs : List Clause) : Scan :=
+  .filter (hd k.vals) (Scan.plus (.table ⟨k.row :: k.act :: k.vals, false, []⟩ acts "" (List.range (t.cols.length + 2)))
+    [(new (k.next + 1) "guard" intT, .subquery intT "SCALAR" [(k.row, false), (k.act, false)] none
+      (.filter (hd [k.other]) (.table ⟨[k.other], false, []⟩ acts "" [0])
+        (caseE boolT (out k.act) [(num 0, no)] (caseE boolT (at_ k.other) [(out k.row, yes)] no))))])
+    (writesExpr k cs)
+
+/-- 意味: MERGE の後の行を計算する走査。 -/
+def mergeScan (k : MergeCols) (t : Target) (old acts : String) (cs : List Clause) : Scan :=
+  unionOf t.cols [(keptScan k t old acts, t.cols), (writtenScan k t acts cs, k.vals)]
+
+/-! ### What is checked before -/
+
+/-- 意味: どの番号より大きい番号。 -/
+def above (is : List ColId) : ColId := is.foldl max 0 + 1
+
+/-- 意味: 文が使う列の番号のすべて。 -/
+def Dml.ids (t : Target) : Dml → List ColId
+  | .insert src => t.ids ++ src.flatMap fun s => s.1.head.all.map (·.id)
+  | .update .. | .delete _ | .truncate => t.ids
+  | .merge s _ _ => t.ids ++ s.head.all.map (·.id)
+
+/-- 意味: 式が、`is` の列だけを読むこと。 -/
+def Expr.within (is : List ColId) (e : Expr) : Bool := e.reads.all (· ∈ is)
+
+/-- 意味: テーブルの列が、どれも値の意味を持つ型で、違う番号を持つこと。長さの制限は INT64 に収まる。 -/
+def Target.sound (t : Target) : Bool :=
+  t.cols.all (·.type.sql?.isSome) && decide t.ids.Nodup && t.limits.all fun l => decide ((l.length.getD 0 : Int) ≤ Core.int64Max)
+
+/-- **What a statement has to satisfy to be translated.** The analyzer's answers do; a tree that does not is refused.
+
+意味: 文が翻訳できる形であること。列ごとに式が 1 つあり、式は文の列だけを読む。MERGE では、テーブルとソースの列の番号が
+重ならず、相手の無いソースの行に DELETE を行わない。 -/
+def Dml.sound (t : Target) : Dml → Bool
+  | .insert src => src.all fun s => s.2.length == t.cols.length
+  | .update c sets => c.within t.ids && sets.length == t.cols.length && sets.any (·.isSome) && sets.all fun e => (e.map (·.within t.ids)).getD true
+  | .delete c => c.within t.ids
+  | .truncate => true
+  | .merge s on cs =>
+    let is := t.ids ++ s.head.ids
+    s.head.ids.all (· ∉ t.ids) && on.within is && cs.all fun c => c.cond.within is &&
+      (c.act.map fun es => es.length == t.cols.length && es.all (·.within is)).getD (c.side != .source)
+
+/-- **The nodes of a statement.** `t.name` is the name of the version before, `next` that of the version after.
+
+意味: 文を、パイプラインのノードにしたもの。最後のノード `next` が、文の後のテーブルの行を持つ。 -/
+def Dml.nodes (next : String) (t : Target) (d : Dml) : List Node :=
+  let b := above (d.ids t)
+  match d with
+  | .insert src => [⟨next, false, stmtOf t.cols (insertScan b t src)⟩]
+  | .update c sets => [⟨next, false, ⟨(t.cols.zip (fresh (b + 1) t.cols)).map fun c => (c.1.name, c.2), updateScan b t c sets⟩⟩]
+  | .delete c => [⟨next, false, stmtOf t.cols (deleteScan b t c)⟩]
+  | .truncate => [⟨next, false, stmtOf t.cols (noRows t.cols)⟩]
+  | .merge s on cs =>
+    let k := mergeCols b t
+    let old := next ++ "#old"
+    let acts := next ++ "#acts"
+    [⟨old, false, stmtOf (t.cols ++ [k.row]) (numberScan k t)⟩,
+      ⟨acts, false, stmtOf (k.row :: k.act :: k.vals) (actScan k t old s on cs)⟩,
+      ⟨next, false, stmtOf t.cols (mergeScan k t old acts cs)⟩]
+
+end Flowtract.GoogleSql.Tree

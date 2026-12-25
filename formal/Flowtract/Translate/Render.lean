@@ -156,6 +156,7 @@ def fnSyn : Fn → Syn
   | .is b => .node "is" [("value", .bool b)]
   | .extract p => .node "extract" [("part", .node (match p with | .year => "year" | .month => "month" | .day => "day") [])]
   | .field i => .node "field" [("position", .nat i)]
+  | .struct names => .node "struct" [("names", .list (names.map .str))]
   | .add => .node "add" [] | .sub => .node "sub" [] | .mul => .node "mul" [] | .div => .node "div" [] | .mod => .node "mod" []
   | .fdiv => .node "fdiv" [] | .neg => .node "neg" [] | .abs => .node "abs" [] | .eq => .node "eq" [] | .lt => .node "lt" []
   | .le => .node "le" [] | .not => .node "not" [] | .isNull => .node "isNull" [] | .concat => .node "concat" []
@@ -232,7 +233,7 @@ def posFnSyn : PosFn → Syn
   | .nth b => .node "nth" [("ignoreNulls", .bool b)]
   | .percentileCont t b => .node "percentileCont" [("type", typeSyn t), ("respectNulls", .bool b)]
   | .percentileDisc b => .node "percentileDisc" [("respectNulls", .bool b)]
-  | .fresh .rand => .node "rand" [] | .fresh .uuid => .node "generateUuid" []
+  | .fresh f => .node "fresh" [("function", .node (match f with | .rand => "rand" | .uuid => "uuid") [])]
 
 def winFnSyn : WinFn → Syn
   | .frame a n fr ds => .node "frame" [("aggregate", aggFnSyn a), ("arguments", .nat n), ("frame", frameSyn fr), ("order", .list (ds.map dirSyn))]

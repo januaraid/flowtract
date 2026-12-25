@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.PlainPivot
 import Flowtract.GoogleSql.Tree.PlainSet
 import Flowtract.GoogleSql.Tree.Same
 
@@ -38,7 +39,11 @@ theorem Computed.plain_same : ∀ (cs : List (Col × Expr)) {x x' : Ctx}, Ctx.Sa
 theorem Aggs.plain_same : ∀ (as : List (Col × Agg)) {x x' : Ctx}, Ctx.Same (meaning D w node) x x' →
     AggsSame (meaning D w node) x x' as (Aggs.plain D.externs as)
   | [], _, _, _ => trivial
-  | (_, .mk _ _ as _ _ _ _ _) :: rest, _, _, h => ⟨⟨rfl, _, rfl, Exprs.plain_same as h⟩, Aggs.plain_same rest h⟩
+  | (_, .mk f t as d n hv is l) :: rest, _, _, h => ⟨⟨rfl, agg_same f t d n hv is l (Exprs.plain_same as h)⟩, Aggs.plain_same rest h⟩
+theorem Calls.plain_same : ∀ (as : List Agg) {x x' : Ctx}, Ctx.Same (meaning D w node) x x' →
+    Each (Agg.Alike (meaning D w node) x x') as (Calls.plain D.externs as)
+  | [], _, _, _ => trivial
+  | .mk _ _ as _ _ _ _ _ :: rest, _, _, h => ⟨⟨_, rfl, Exprs.plain_same as h⟩, Calls.plain_same rest h⟩
 theorem Wins.plain_same : ∀ (as : List (Col × Win)) {x x' : Ctx}, Ctx.Same (meaning D w node) x x' →
     WinsSame (meaning D w node) x x' as (Wins.plain D.externs as)
   | [], _, _, _ => trivial
@@ -81,6 +86,11 @@ theorem Scan.plain_same : ∀ (s : Scan) {x x' : Ctx}, Ctx.Same (meaning D w nod
   | .withs hd es q, _, _, h => withs_same hd fun o => Scan.plain_same q (Entries.plain_same es h o)
   | .withRef hd n, _, _, h => withRef_same hd n h
   | .tvf hd n a rs out as is sig, _, _, h => tvf_same hd n a rs out is sig (TvfArgs.plain_same as h)
+  | .pivot hd i ks calls t vs cs, _, _, h =>
+    have h1 := pivot_same hd cs (Scan.plain_same i h) (Computed.plain_same ks h) (Calls.plain_same calls h) (Expr.plain_same t h) (Exprs.plain_same vs h)
+    ⟨h1.head.trans (plainPivot_head _ hd _ _ _ _ _ cs).symm, fun o res => (h1.ev o res).trans (plainPivot_ev hd _ _ _ _ _ cs res)⟩
+  | .unpivot hd i vs c ls as ps n, _, _, h => unpivot_same hd vs c ls as n (Scan.plain_same i h) (Computed.plain_same ps h)
+  | .sample hd i m z u, _, _, h => sample_same hd m z u (Scan.plain_same i h)
   | .orderBy hd i is, _, _, h => orderBy_same hd is (Scan.plain_same i h)
   | .limit hd i c d, _, _, h => limit_same hd c d (Scan.plain_same i h)
 end

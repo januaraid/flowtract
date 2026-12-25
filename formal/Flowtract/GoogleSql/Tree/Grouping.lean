@@ -12,8 +12,9 @@ Two points are left open on the safe side:
 * The analyzer says that the input is computed once for all sets. Here every query of the union computes it anew, which permits that
   and more (a difference only where the input has several permitted results).
 * **The grand total of no row.** The documentation calls the empty set "equivalent to no `GROUP BY`", which gives a row also for an empty
-  input; the reference implementation gives none when there are keys besides. Both are permitted: the row stays if there was an input row,
-  and otherwise by a condition with an open value (`RAND() < 0.5`).
+  input; the reference implementation gives none when there are keys besides, and BigQuery gave none in the cases tried, `GROUPING SETS (())`
+  among them. Both are permitted: the row stays if there was an input row, and otherwise by a condition with an open value
+  (`RAND() < 0.5`).
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -83,7 +84,7 @@ def groupedBy (h : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List
     | some k => some (c, .lit (.simple "INT64") (.int (if set.contains k.1 then 0 else 1)) false 0)
     | none => if (keys.map (·.1)).contains c && !set.contains c then some (c, .lit c.type .null false 0) else none
   .project ⟨h.all, false, []⟩ added
-    (if here.isEmpty && !keys.isEmpty then openTotal cols input aggs else .aggregate ⟨cols, false, []⟩ input here aggs)
+    (if here.isEmpty then openTotal cols input aggs else .aggregate ⟨cols, false, []⟩ input here aggs)
 
 /-- 意味: `GROUPING SETS`・`ROLLUP`・`CUBE` の付いた集約を、集合ごとの集約の `UNION ALL` として書いたもの。 -/
 def groupingBody (h : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) (sets : List GroupingSet)

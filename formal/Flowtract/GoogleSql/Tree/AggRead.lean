@@ -71,8 +71,8 @@ theorem extremal_eq {kind : String} {max : Bool} (h : havingOf (some kind) = .ok
     rw [h1]
     refine ⟨rfl, fun r' hr' => ?_⟩
     match hy : r'[k]? with
-    | none => rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [none_le]
-    | some none => rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [none_le]
+    | none => rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [none_le, Core.Value.isNaN]
+    | some none => rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [none_le, Core.Value.isNaN]
     | some (some y) =>
       have := h2 r' hr' y hy
       rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simpa using this
@@ -159,8 +159,9 @@ theorem readRows_iff {f : Fn} {width : Nat} {d : Bool} {n : String} {hv : Option
       ∀ {rows used : List Row}, (∀ r ∈ rows, r.length = width) → (ReadRows f width d n hv is l rows used ↔ ∃ rows', rows'.Perm rows ∧ used = m0.apply rows') := by
   unfold aggMods at h
   simp only [bind_ok] at h
-  obtain ⟨i, h1, max, h2, ds, h3, lim, h4, h⟩ := h
-  obtain ⟨hi, h1'⟩ := ignoreOf_ok h1
+  obtain ⟨_, h1, max, h2, ds, h3, lim, h4, h⟩ := h
+  have h1' := (ignoreOf_ok h1).2
+  generalize hi : decide (nullsRead f n l = "IGNORE_NULLS") = i at h
   obtain ⟨hk, hs⟩ := havingOf_ok h2
   have hds := mapM_ok h3
   refine ⟨⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩, ?_, ?_, ?_⟩
@@ -181,9 +182,9 @@ theorem readRows_iff {f : Fn} {width : Nat} {d : Bool} {n : String} {hv : Option
     rw [keysBefore_iff hds]; simp
   have hap : ∀ rows : List Row, AggMods.apply ⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ rows =
       match (generalizing := false) lim with
-      | none => once d (withoutNulls n ((chosenRows hv (width - is.length - hv.toList.length) (AggMods.arranged ⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ rows)).map (·.take (width - is.length - hv.toList.length))))
-      | some k => (once d (withoutNulls n ((chosenRows hv (width - is.length - hv.toList.length) (AggMods.arranged ⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ rows)).map (·.take (width - is.length - hv.toList.length))))).take k := fun rows => by
-    unfold AggMods.apply; rw [kept_eq h2 rfl, cut_eq _ _ _ n hi]
+      | none => once d (withoutNulls (nullsRead f n l) ((chosenRows hv (width - is.length - hv.toList.length) (AggMods.arranged ⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ rows)).map (·.take (width - is.length - hv.toList.length))))
+      | some k => (once d (withoutNulls (nullsRead f n l) ((chosenRows hv (width - is.length - hv.toList.length) (AggMods.arranged ⟨width - is.length - hv.toList.length, d, i, max, ds, lim⟩ rows)).map (·.take (width - is.length - hv.toList.length))))).take k := fun rows => by
+    unfold AggMods.apply; rw [kept_eq h2 rfl, cut_eq _ _ _ (nullsRead f n l) hi.symm]
   unfold ReadRows
   constructor
   · rintro ⟨rows', n', h5, -, -, h6, h7, h8⟩
@@ -261,7 +262,7 @@ theorem ite_row {ρ : Row} {c a b : Core.Expr} (h : ((Core.Expr.ite c a b).eval 
     · rw [hok, hB] at h; simp at h
     · cases ht : (c.eval w.env ρo.full ρ.full).val.isTrue <;> exact ⟨rfl, by simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]⟩
 
-theorem count_distinct {vs used : List Row} (h1 : used.Nodup) (h2 : ∀ r, r ∈ used ↔ r ∈ vs) (hl : ∀ r ∈ vs, r.length = 1) :
+theorem count_once {vs used : List Row} (h1 : used.Nodup) (h2 : ∀ r, r ∈ used ↔ r ∈ vs) (hl : ∀ r ∈ vs, r.length = 1) :
     (Core.nonNull (Core.firstCol used)).length = (Core.nonNull (Core.firstCol vs)).eraseDups.length := by
   refine List.Perm.length_eq ((List.perm_ext_iff_of_nodup ?_ (Core.nodup_eraseDups _ _ (Nat.le_refl _))).2 fun v => ?_)
   · refine List.Pairwise.filter _ ?_
@@ -272,6 +273,19 @@ theorem count_distinct {vs used : List Row} (h1 : used.Nodup) (h2 : ∀ r, r ∈
     match a, b, ha, hb, e with
     | [_], [_], _, _, e => simpa using e
   · simp only [Core.nonNull, Core.firstCol, List.mem_eraseDups, List.mem_filter, List.mem_map, h2]
+
+theorem nonNull_standard (rows : List Row) :
+    Core.nonNull (Core.firstCol (rows.map Core.Row.standard)) = (Core.nonNull (Core.firstCol rows)).map Core.Value.standard := by
+  have : ∀ r : Row, (Core.Row.standard r).headD none = Core.Value.standard (r.headD none) := fun r => by cases r <;> rfl
+  simp only [Core.nonNull, Core.firstCol, List.map_map, List.filter_map, Function.comp_def, this, Core.Value.standard_isSome]
+
+/-- COUNT of the rows left by DISTINCT is COUNT(DISTINCT …) of all rows. -/
+theorem count_distinct {vs rows : List Row} (hp : rows.Perm vs) (hl : ∀ r ∈ vs, r.length = 1) :
+    (Core.nonNull (Core.firstCol (Core.distinctRows rows))).length = ((Core.nonNull (Core.firstCol vs)).map Core.Value.standard).eraseDups.length := by
+  rw [← nonNull_standard, ← count_once (used := (Core.distinctRows rows).map Core.Row.standard) (vs := vs.map Core.Row.standard), nonNull_standard, List.length_map]
+  · rw [Core.distinctRows_standard _ _ (Nat.le_refl _)]; exact Core.nodup_eraseDups _ _ (Nat.le_refl _)
+  · intro r; rw [Core.distinctRows_standard _ _ (Nat.le_refl _), List.mem_eraseDups]; exact (hp.map _).mem_iff
+  · intro r hr; obtain ⟨r', hr', rfl⟩ := List.mem_map.1 hr; rw [Core.Row.standard, List.length_map]; exact hl r' hr'
 
 theorem count_if {a : Core.Expr} : ∀ {g : List Row},
     (∀ ρ ∈ g, ((Core.Expr.ite a (.lit .int64 (Value.int 1)) (.lit .int64 none)).eval w.env ρo.full ρ.full).ok = true) →
@@ -297,7 +311,7 @@ theorem AggFn.run_ran {s : Site} {rows : List Row} (a : AggFn) (ord : Shuffle Ro
   cases a <;> simp only [AggFn.run, Shuffle.still_run, Shuffle.still_free]
   case countStar => rw [h.length_eq]
   case count => exact congrArg _ ((Core.firstCol_perm h).filter _).length_eq
-  case countDistinct => exact congrArg _ (Core.eraseDups_perm_length ((Core.firstCol_perm h).filter _))
+  case countDistinct => exact congrArg _ (Core.eraseDups_perm_length (((Core.firstCol_perm h).filter _).map _))
   case sum => exact Core.sumDen_perm (Core.firstCol_perm h)
   case arrayAgg | arrayAggBy => rw [h.isEmpty_eq]; rfl
   case of => rfl
@@ -352,9 +366,9 @@ theorem call_iff {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} 
     · rintro ⟨s, sh, rows', hp, hs, h⟩
       exact ⟨_, ⟨rows', hp, rfl⟩, s, sh, hs, by rw [plain e hp]; exact h⟩
   · have key : ∀ {rows' : List Row}, rows'.Perm (argsOn w ρo [x] g) → ∀ (s : Site) (sh sh' : Shuffle Row),
-        AggFn.run w s sh (rows'.eraseDups) .count = AggFn.run w s sh' (argsOn w ρo [x] g) .countDistinct := fun {rows'} hp s sh sh' => by
+        AggFn.run w s sh (Core.distinctRows rows') .count = AggFn.run w s sh' (argsOn w ρo [x] g) .countDistinct := fun {rows'} hp s sh sh' => by
       simp only [AggFn.run]
-      rw [count_distinct (Core.nodup_eraseDups _ _ (Nat.le_refl _)) (fun r => List.mem_eraseDups.trans hp.mem_iff) hl]
+      rw [count_distinct hp hl]
     constructor
     · rintro ⟨_, ⟨rows', hp, rfl⟩, s, sh, hs, h⟩
       rw [plain e hp] at h; exact ⟨s, sh, hs, by rw [← key hp s sh.still]; exact h⟩
@@ -374,6 +388,8 @@ theorem call_iff {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} 
 
 /-! ## In a window -/
 
+theorem nullsRead_plain {f : Fn} {n : String} : nullsRead f n none = n := by simp [nullsRead]
+
 theorem readBy_iff {f : Fn} {k : Nat} {d : Bool} {n : String} {m : Option AggMods} (hm : aggMods f k d n none [] none = .ok m) {rows used : List Row}
     (hl : ∀ r ∈ rows, r.length = k) : ReadBy d n rows used ↔ ReadRows f k d n none [] none rows used := by
   unfold aggMods at hm
@@ -387,11 +403,11 @@ theorem readBy_iff {f : Fn} {k : Nat} {d : Bool} {n : String} {m : Option AggMod
   constructor
   · rintro ⟨rows', hp, rfl⟩
     refine ⟨rows', none, rfl, hr, nofun, hp, List.pairwise_of_forall fun _ _ h => h.elim, ?_⟩
-    simp only [chosenRows, List.length_nil, Option.toList_none, Nat.sub_zero, same hp]
+    simp only [nullsRead_plain, chosenRows, List.length_nil, Option.toList_none, Nat.sub_zero, same hp]
   · rintro ⟨rows', n', h2, -, -, hp, -, h⟩
     obtain rfl : n' = none := h2
     refine ⟨rows', hp, ?_⟩
-    simpa only [chosenRows, List.length_nil, Option.toList_none, Nat.sub_zero, same hp] using h
+    simpa only [nullsRead_plain, chosenRows, List.length_nil, Option.toList_none, Nat.sub_zero, same hp] using h
 
 /-- The same for an aggregate function of a window, which reads the rows of a frame. -/
 theorem call_iff_by {f : Fn} {t : Ty} {d : Bool} {n : String} {es : List Core.Expr} {m : Option AggMods} (hm : aggMods f es.length d n none [] none = .ok m) {c : AggCall}
