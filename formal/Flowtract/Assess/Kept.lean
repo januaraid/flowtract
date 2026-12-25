@@ -181,7 +181,7 @@ def roundA (keep : String → Option (Kept sha ds cs)) (look : String → Option
     | .error e => .error e
     | .ok a => .ok (n, sql, r, a)
   let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
-  if !missing.isEmpty then .error (.need missing sqls.length)
+  if !missing.isEmpty then Translate.stopNeed responses missing
   pure (namesAnswers.filterMap fun (n, sql, r, a) =>
     a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)
 
