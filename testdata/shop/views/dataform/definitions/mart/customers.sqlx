@@ -1,0 +1,8 @@
+config {
+  type: "table",
+  schema: "mart",
+  description: "The customers. The view customer_coupons reads this table."
+}
+
+SELECT customer_id
+FROM ${ref("raw", "customers")}

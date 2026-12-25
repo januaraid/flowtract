@@ -1,0 +1,9 @@
+config {
+  type: "table",
+  schema: "mart",
+  description: "The orders by day; a day is kept for 30 days.",
+  bigquery: { partitionBy: "day", partitionExpirationDays: 30 }
+}
+
+SELECT order_id, amount, day
+FROM ${ref("raw", "orders")}

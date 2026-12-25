@@ -264,7 +264,7 @@ CASES = [
     ("sql-changed", sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}"), 1, [], ["json"],
      "The compiled SQL lost its filter; the proof and the generated module of the earlier SQL are left in place."),
     ("sql-unsupported", sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()"), 4, [], ["human", "json"],
-     "The compiled SQL reads an earlier state of the table (FOR SYSTEM_TIME AS OF), outside the supported range; the proof is left in place."),
+     "The compiled SQL reads an earlier state of the table (FOR SYSTEM_TIME AS OF), which the project does not declare; the proof is left in place."),
     ("no-proposition", no_proposition, 1, [], ["json"], "The requirement system has no formal proposition and there is no evidence: nothing to verify is never established."),
     ("no-proposition-with-evidence", no_proposition_with_evidence, 3, [], ["json"], "The requirement system has no formal proposition, and the evidence names one."),
     ("does-not-build", does_not_build, 3, [], ["human", "json"], "The proof file is not accepted by Lean: the project does not build."),

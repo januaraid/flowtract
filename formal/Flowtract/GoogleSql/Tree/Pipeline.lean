@@ -37,10 +37,19 @@ inductive Item where
 /-- 意味: 文の出力の列の型。 -/
 def Stmt.types (s : Stmt) : List SqlType := s.output.filterMap (·.2.type.sql?)
 
-/-- 意味: 文の結果を、保存するか返すとき。NULL の配列は空の配列になり、NULL の要素を持つ配列があればエラーになる
-（`Core.Row.write`）。 -/
+/-- 意味: 文の結果の行を、どう渡すか。 -/
+def Stmt.delivery (s : Stmt) : Core.Delivery := ⟨s.types, s.asRead⟩
+
+/-- 意味: ビューの問い合わせを、別の問い合わせが読むとき。値を変えずに渡す。 -/
+def Stmt.read (s : Stmt) : Stmt := { s with asRead := true }
+
+/-- 意味: 問い合わせの結果を、テーブルに保存するとき。 -/
+def Stmt.saved (s : Stmt) : Stmt := { s with asRead := false }
+
+/-- 意味: 文の結果を渡すとき（`Core.Row.give`）。保存するなら、NULL の配列は空の配列になる。読まれるだけなら、値は変わらない。どちらでも、NULL の要素を持つ
+配列があればエラーになる。 -/
 def Stmt.written (s : Stmt) (rows : List (List Value)) : Except Err (List (List Value)) :=
-  match rows.mapM (Core.Row.write · s.types) with
+  match rows.mapM (Core.Row.give · s.delivery) with
   | some rows => .ok rows
   | none => .error .nullElement
 
@@ -58,13 +67,18 @@ def seen (T : Tables) (M : Meaning) : List (String × Item) → Tables
 def Written (T : Tables) (M : Meaning) (its : List (String × Item)) (s : Stmt) (r : Except Err (List (List Value))) : Prop :=
   ∃ res, Stmt.Ev M (seen T M its) s res ∧ r = res >>= s.written
 
-/-- 意味: 名前 `n` の内容として許される行の集まり。ビューなら、いま評価した結果。 -/
+/-- How the rows are given changes nothing about the rows. -/
+theorem Stmt.ev_read {M : Meaning} {T : Tables} {s : Stmt} {r} : Stmt.Ev M T s.read r ↔ Stmt.Ev M T s r :=
+  ⟨fun h => by cases h with | rows a b c => exact .rows a b c | err a => exact .err a,
+    fun h => by cases h with | rows a b c => exact .rows a b c | err a => exact .err a⟩
+
+/-- 意味: 名前 `n` の内容として許される行の集まり。ビューなら、いま評価した結果を、読む問い合わせに見えるとおりに。 -/
 def Content (T : Tables) (M : Meaning) : List (String × Item) → String → Except Err (List (List Value)) → Prop
   | [], _, _ => False
   | (m, i) :: its, n, r => if n = m then
       match i with
       | .table rows => r = .ok rows
-      | .view s => Written T M its s r
+      | .view s => Written T M its s.read r
     else Content T M its n r
 
 /-- 意味: ノードを順に実行する。テーブルのノードが失敗したら、そこで終わる。`M n` は、ノード `n` の文が使う関数の意味。 -/
@@ -92,6 +106,11 @@ def Decls.add (D : Decls) (n : String) (ns : List String) (ts : List SqlType) : 
 def addTable (C : Core.Decls) (n : String) (ts : List SqlType) : Core.Decls :=
   { C with tables := fun m => @ite _ (m = n) (Core.nameEq m n) (some ts) (C.tables m) }
 
+/-- 意味: ノードの後で、形式モデルのテーブルとして読めるもの。保存されない結果は、加えない。 -/
+def leaveTable (C : Core.Decls) (n : String) : Core.Delivery → Core.Decls
+  | ⟨ts, false⟩ => addTable C n ts
+  | ⟨_, true⟩ => C
+
 /-- 意味: ノードを順に変換する。`D` は文から見える名前、`C` は保存された表、`vs` はそれまでのビュー。同じ名前の 2 つのノード、
 宣言された入力テーブルと同じ名前のノードを断る。再帰の作業テーブルの名前 `Core.workName` は、再帰の外では読めない。 -/
 def nodesConv (D : Decls) (C : Core.Decls) (vs : Views) : List Node → V Closure
@@ -106,7 +125,7 @@ def nodesConv (D : Decls) (C : Core.Decls) (vs : Views) : List Node → V Closur
     if x.isView then do
       .ok ((x.name, .view r ts) :: (← nodesConv (D.add x.name (cols.map (·.1)) ts) C ((x.name, plan) :: vs) rest))
     else do
-      .ok ((x.name, .table r ts) :: (← nodesConv (D.add x.name (cols.map (·.1)) ts) (addTable C x.name ts) vs rest))
+      .ok ((x.name, .result r ⟨ts, x.stmt.asRead⟩) :: (← nodesConv (D.add x.name (cols.map (·.1)) ts) (leaveTable C x.name ⟨ts, x.stmt.asRead⟩) vs rest))
 
 /-- 意味: パイプラインの変換。対象は、閉包のノードの 1 つであること。ビューを対象にできるのは、ノードがすべてビューのときだけ。 -/
 def Pipeline.conv (D : Decls) (nodes : List Node) (target : String) : V Closure := do

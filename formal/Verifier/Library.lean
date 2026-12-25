@@ -94,7 +94,7 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas shown besides those of `Flowtract.GoogleSql.Core.Lemmas`, in the order they are shown. -/
 def goalLemmas : List Name :=
   [ -- the goals of a run
-    ``goals_iff, ``Closure.Goal.tables, ``Closure.Steps.table, ``Closure.Goal.storedTables, ``Closure.StoredSteps.table, ``Datum.write_array,
+    ``goals_iff, ``Closure.Goal.tables, ``Closure.Steps.table, ``Closure.Goal.storedTables, ``Closure.StoredSteps.table, ``Closure.StoredSteps.reading, ``Datum.write_array,
     ``Datum.write_floats, ``Row.write_cons_asIs, ``Row.write_cons_float, ``Row.written_map,
     ``Closure.holds_view, ``successGoal_iff_runGoal, ``runGoal.ok,
     ``inputsConform_iff, ``InputRow.notNull, ``Value.int_cases, ``Value.bool_cases,

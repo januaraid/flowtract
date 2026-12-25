@@ -353,6 +353,21 @@ def Decls.contract? (D : Decls) (f : Callee) : Option Contract := D.contracts.fi
 def Decls.set (D : Decls) (n : String) (cols : List SqlType) : Decls :=
   { D with tables := fun m => @ite _ (m = n) (nameEq m n) (some cols) (D.tables m) }
 
+/-- 意味: 結果が `d` のとおりに渡されたテーブル `n` の後の、問い合わせが読んでよい表。保存されたテーブルだけが加わる。読まれるだけの結果は、後のノードからは
+読めない。 -/
+def Decls.left (D : Decls) (n : String) : Delivery → Decls
+  | ⟨ts, false⟩ => D.set n ts
+  | ⟨_, true⟩ => { D with tables := fun m => @ite _ (m = n) (nameEq m n) none (D.tables m) }
+
+@[simp] theorem Decls.left_stored {D : Decls} {n : String} {ts : List SqlType} : D.left n ⟨ts, false⟩ = D.set n ts := rfl
+
+theorem Decls.left_tables {D : Decls} {n m : String} {d : Delivery} :
+    (D.left n d).tables m = if m = n then (if d.asRead then none else some d.types) else D.tables m := by
+  obtain ⟨ts, _ | _⟩ := d <;> simp [Decls.left, Decls.set]
+
+theorem Decls.left_contracts {D : Decls} {n : String} {d : Delivery} : (D.left n d).contracts = D.contracts := by
+  obtain ⟨ts, _ | _⟩ := d <;> rfl
+
 theorem Decls.contract?_set {D : Decls} {n : String} {cols : List SqlType} {f : Callee} : (D.set n cols).contract? f = D.contract? f := rfl
 
 /-- 意味: 集計関数の、引数の型に対する結果の型。 -/
@@ -1064,7 +1079,7 @@ theorem AggFn.run_typed (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
     split at ha
     · rename_i hm
       simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
-      exact ih ha _ (AggMods.apply_typed ho)
+      exact ih ha _ (AggMods.apply_typed fun r hr => ho r (AggFn.given_mem hr))
     · cases ha
   case lib f => exact ⟨(f.ok.typed ha ho).1, (f.ok.typed ha ho).2⟩
   case ext f consts =>
@@ -1609,7 +1624,8 @@ theorem AggFn.Safe.errs (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
     split at ha
     · rename_i hm
       simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
-      exact ih ha _ (AggMods.apply_typed fun r hr => h r ((ord.perm rows).mem_iff.1 hr)) (hs _ (ord.perm rows))
+      refine ih ha _ (AggMods.apply_typed fun r hr => h r ((ord.perm rows).mem_iff.1 (AggFn.given_mem hr))) ?_
+      cases a <;> first | exact hs _ (ord.perm rows) | trivial
     · cases ha
   case lib f => exact f.ok.safe ha h hs (ord.perm rows)
   case ext f consts =>

@@ -2,8 +2,8 @@
 
 Everything in this directory is the **unmodified output of the official CLIs**, run on the
 fixture projects `../../dataform` and `../../dbt`, for `contracts/` on
-`../../contracts/dataform` and `../../contracts/dbt`, for `history/` on `../../history/dbt`, and
-for `readings/` on `../../readings/dataform` and `../../readings/dbt`. Nothing was edited afterwards. The
+`../../contracts/dataform` and `../../contracts/dbt`, for `history/` on `../../history/dbt`, for `storage/` on `../../storage/dataform`,
+for `views/` on `../../views/dataform`, and for `readings/` on `../../readings/dataform` and `../../readings/dbt`. Nothing was edited afterwards. The
 negative cases that were made by rewriting these files are generated into `../altered/`
 (not committed; listed in `../ALTERED-CASES.md`), never here.
 
@@ -170,6 +170,23 @@ in a copy of the project on a neutral drive (`S:\dbt`). The stub was started as 
 
 `dbt compile` does not split a microbatch model into batches: the compiled query of `events_microbatch` has no condition on
 `occurred_at`. dbt adds that condition at `dbt run`, one batch at a time. The same query stands in all three results.
+
+## storage/
+
+Generated on 2026-12-25 from `../../storage/dataform`, with Dataform CLI and Core 3.2.1 and Node.js 22.24.0, on Linux, without credentials and with
+an empty gcloud configuration. The project has no `flowtract/` directory of its own beside its definitions.
+
+| Directory | Command | Exit code |
+| --- | --- | --- |
+| `storage/dataform/compile.json` | `dataform compile --json > compile.json` (in the project) | 0 |
+
+## views/
+
+Generated on 2026-12-25 from `../../views/dataform`, with Dataform CLI and Core 3.2.1, in the environment above.
+
+| Directory | Command | Exit code |
+| --- | --- | --- |
+| `views/dataform/compile.json` | `dataform compile --json > compile.json` (in the project) | 0 |
 
 ## readings/
 

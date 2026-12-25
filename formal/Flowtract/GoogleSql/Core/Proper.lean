@@ -197,7 +197,7 @@ theorem AggFn.run_proper (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sq
     split at ha
     · rename_i hm
       simp only [AggFn.run, hm.2, Bool.false_eq_true, ↓reduceIte]
-      exact ih ha _ (AggMods.apply_typed fun r hr => h r ((ord.perm rows).mem_iff.1 hr))
+      exact ih ha _ (AggMods.apply_typed fun r hr => h r ((ord.perm rows).mem_iff.1 (AggFn.given_mem hr)))
     · cases ha
   case lib f =>
     simp only [AggFn.type?] at ha
@@ -536,8 +536,8 @@ theorem Rel.den_proper (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q 
     q.type? D os = some ts → ∀ (ch : Choice) (s : Site) {o : Cells}, CellsTyped o os → Proper (q.den w db ch s o).errs := by
   intro q os ts h ch s o ho; exact q.den_proper_given hw hdb.given h ch s ho
 
-theorem Rel.answer_proper {q : Rel} {cols : List SqlType} {ch : Choice} {node : String} (hw : w.Conforms D.contracts) (hdb : D.Fits db)
-    (hq : q.type? D [] = some cols) : Proper (q.answer cols w db ch node).errs := by
+theorem Rel.answer_proper {q : Rel} {cols : Delivery} {ch : Choice} {node : String} (hw : w.Conforms D.contracts) (hdb : D.Fits db)
+    (hq : q.type? D [] = some cols.types) : Proper (q.answer cols w db ch node).errs := by
   refine ((q.push []).den_proper hw hdb (q.push_type hq nofun) ch _ (o := []) trivial).append ?_
   split
   · exact .one rfl
@@ -557,15 +557,14 @@ theorem runNodes_proper : ∀ (nodes : Closure) {D : Decls} {vs : Views} {db : D
   | (n, .view q cols) :: rest, D, vs, db, hE, hf, ht, st => by
     simp only [typed, Bool.and_eq_true] at ht
     exact runNodes_proper rest hE hf ht.2 _
-  | (n, .table q cols) :: rest, D, vs, db, hE, hf, ht, st => by
+  | (n, .result q cols) :: rest, D, vs, db, hE, hf, ht, st => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
     have h1 := Rel.answer_proper (ch := (st 0).choice) (node := n) (hE n) hf ht.1
     unfold runNodes
     dsimp only
     split
-    · refine h1.append (runNodes_proper rest (D := D.set n cols) hE (fits_set hf fun r hr => ?_) ht.2 _)
-      have hr := ((st 0).stored.perm _).mem_iff.1 hr
-      exact ⟨Rel.answer_typed (hE n) hf ht.1 r hr, Rel.answer_stored r hr⟩
+    · refine h1.append (runNodes_proper rest (D := D.left n cols) (by rwa [Decls.left_contracts]) (fits_left hf fun hd r hr => ?_) ht.2 _)
+      exact (Rel.answer_delivered (hE n) hf ht.1 r (((st 0).stored.perm _).mem_iff.1 hr)).stored hd
     · exact h1
 
 /-- 題名: 型の付いたパイプラインの実行で起こりうるエラーは、どれも SQL の処理が起こす種類である
@@ -590,7 +589,7 @@ theorem run_proper {D : Decls} {nodes : Closure} {target : String} (hw : WellTyp
     obtain ⟨q, hq⟩ := Option.isSome_iff_exists.1 ht
     simp only [h1, ↓reduceIte, hq]
     rcases views_typed nodes h1 hw.types hw.names hq with h | h
-    · exact Rel.answer_proper (hE target) hf h.2
+    · exact Rel.answer_proper (hE target) hf (h.2.trans (congrArg some deliveryOf_types.symm))
     · cases h.2
   · rename_i h1
     simp only [h1, ht, Bool.false_eq_true, ↓reduceIte]

@@ -345,12 +345,23 @@ def CountOf : Option Expr → Option Nat → Prop
   | some (.lit _ (.int k) _ _), n => 0 ≤ k ∧ n = some k.toNat
   | some _, _ => False
 
+/-- 意味: 解析器での `ANY_VALUE` の名前。 -/
+def anyValueName : String := "GoogleSQL:any_value"
+
+/-- 意味: 集約関数 `f` が読む行の並び `rows'`。グループの行 `rows` を任意の順に並べたもの。`HAVING` の付いた `ANY_VALUE`（`MAX_BY` と `MIN_BY` を含む）では、値が NULL の行を先に除いた
+ものでもよい。文書が、どちらとも読めるからである（`Core.AggFn.given`）。引数の列の数を `k` とする。 -/
+def ReadFrom (f : Fn) (having : Option String) (k : Nat) (rows rows' : List (List Value)) : Prop :=
+  rows'.Perm rows ∨ (f.name = anyValueName ∧ having.isSome ∧ rows'.Perm (rows.filter fun r => ((r.take k).headD none).isSome))
+
+theorem ReadFrom.bare {f : Fn} {k : Nat} {rows rows' : List (List Value)} : ReadFrom f none k rows rows' ↔ rows'.Perm rows :=
+  ⟨fun h => h.elim id fun h => (nomatch h.2.1), .inl⟩
+
 /-- **What an aggregate function reads of the rows of a group.** A row has `width` columns: the arguments, the value of HAVING, the
 order keys.
 
 意味: グループの行の値の並び `rows` から、集約関数 `f` が読む引数の並び `used`。行を、`ORDER BY` のキーの順（同順位は任意の順、キーが無ければ任意の
 順）に並べ、`HAVING MAX`・`HAVING MIN`（`PIVOT` では、条件）に合う行を選び、引数の列だけを取り出し、`IGNORE NULLS`、`DISTINCT`、`LIMIT` の順に減らす。NULL を読み飛ばす関数の
-`LIMIT` は、NULL を数えない（`nullsRead`）。
+`LIMIT` は、NULL を数えない（`nullsRead`）。`HAVING` の付いた `ANY_VALUE` では、値が NULL の行を、先に除くこともある（`ReadFrom`）。
 `RESPECT NULLS` は、ARRAY_AGG と APPROX_QUANTILES にだけ、ここでの意味がある（`Fn.respectsNulls`）。 -/
 def ReadRows (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having : Option String) (order : List OrderItem)
     (limit : Option Expr) (rows used : List (List Value)) : Prop :=
@@ -358,7 +369,7 @@ def ReadRows (f : Fn) (width : Nat) (distinct : Bool) (nulls : String) (having :
   let keys (r : List Value) := r.drop (k + having.toList.length)
   ∃ rows' n, CountOf limit n ∧ (nulls = "RESPECT_NULLS" → f.respectsNulls = true) ∧
     (∀ kind, having = some kind → kind = "MAX" ∨ kind = "MIN" ∨ kind = "WHERE") ∧
-    rows'.Perm rows ∧ (rows'.Pairwise fun a b => ¬ KeysBefore order (keys b) (keys a)) ∧
+    ReadFrom f having k rows rows' ∧ (rows'.Pairwise fun a b => ¬ KeysBefore order (keys b) (keys a)) ∧
     let l := once distinct (withoutNulls (nullsRead f nulls limit) ((chosenRows having k rows').map (·.take k)))
     used = match n with
       | none => l
@@ -586,6 +597,7 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
       Expr.Ev x o r (.cast t a s) res
   /-- SAFE_CAST hides an error of the conversion, not one of its operand. -/
   | castErr {x o r t a s e} : Expr.Ev x o r a (.error e) → Expr.Ev x o r (.cast t a s) (.error e)
+  /-- Also for the range variable of the optional side of an outer join: a STRUCT of NULLs, not NULL (observed; the documentation says nothing). -/
   | makeStruct {x o r t as vs} : Exprs.Ev x o r as (.ok vs) →
       Expr.Ev x o r (.makeStruct t as) (.ok (some (.struct vs)))
   | makeErr {x o r t as e} : Exprs.Ev x o r as (.error e) → Expr.Ev x o r (.makeStruct t as) (.error e)

@@ -146,15 +146,15 @@ theorem startNames_congr (hm : SameMoved tables moved moved') :
   unfold startNames
   rw [show (tables.map (·.table)).filter moved.contains = (tables.map (·.table)).filter moved'.contains from List.filter_congr hm]
 
-theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {ex : List Exchange} (ps : Paired)
+theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {ex : List Exchange} {plain : Option GoogleSql.Core.Rel} {fading : List String} (ps : Paired)
     (hp : ∀ p ∈ ps, p.1.Within p.2.1) (hm : SameMoved tables moved moved') :
-    Keeps (scripted sha moved tables x source ps.first notes ex) (scripted sha moved' tables x source ps.second notes ex) := by
+    Keeps (scripted sha moved tables x source ps.first notes ex plain fading) (scripted sha moved' tables x source ps.second notes ex plain fading) := by
   have hf : ps.first.flatMap (·.2) = ps.second.flatMap (·.2) := by
     simp only [Paired.first, Paired.second, List.flatMap_map]
-  have hd : ∀ read : List String, ((tables.map (·.table)).filter fun d => read.contains (now moved d)) =
-      (tables.map (·.table)).filter fun d => read.contains (now moved' d) := fun read =>
+  have hd : ∀ read past : List String, ((tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d) =
+      (tables.map (·.table)).filter fun d => read.contains (now moved' d) || past.contains d := fun read past =>
     List.filter_congr fun t ht => by
-      show read.contains (now moved t) = read.contains (now moved' t)
+      show (read.contains (now moved t) || past.contains t) = (read.contains (now moved' t) || past.contains t)
       unfold now
       rw [hm t ht]
   unfold scripted
@@ -168,7 +168,7 @@ theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {
 
 /-- 意味: 途中のテーブルの名前のうち、プロジェクトのテーブルが使っているか、ワイルドカードテーブルが合うもの。 -/
 def clash (names : List String) (n : Adapter.RawNode) : Option String :=
-  n.helpers.find? fun x => names.any fun s => s == x || Schema.Table.covers ⟨s, []⟩ x
+  n.helpers.find? fun x => names.any fun s => s == x || Schema.Table.covers { table := s, columns := [] } x
 
 /-- 意味: ノードの SQL が途中のテーブルの名前を使っていないことは、プロジェクトによらない。だから、別のプロジェクトのテーブルの名前についてだけ確かめればよい。 -/
 theorem namesFree_of {names names' columns : List String} {n : Adapter.RawNode} {u : Unit} (h : namesFree names columns n = .ok u)
@@ -245,6 +245,23 @@ theorem one_part (hw : D.Within D') (ns : List Node) : ∀ p ∈ ([(D, D', ns)] 
   subst hp
   exact hw
 
+theorem lastingPlan_keeps {n : Adapter.RawNode} {start : GoogleSql.Tree.Names} {texts : List String} {q : GoogleSql.Core.Rel}
+    (h : lastingPlan sha desk D tables n start texts = .ok (.inr q)) (hk : Desks desk desk' rs') (hw : D.Within D') :
+    lastingPlan sha desk' D' tables n start texts = .ok (.inr q) := by
+  unfold lastingPlan at h ⊢
+  obtain ⟨a, h1, h⟩ := bind_ok h
+  split at h
+  · cases h
+  · rename_i c _ _
+    refine bind_ok_iff.2 ⟨_, read_more h1 (rs' := rs') ⟨fun p => by rw [hk.same], hk.more⟩, ?_⟩
+    dsimp only
+    split at h
+    · rename_i hq
+      rw [GoogleSql.Tree.Stmt.conv_within hw _ _ hq]
+      exact h
+    · exact absurd h stopReasons_ne
+  · cases h
+
 theorem viewStep_keeps (h : viewStep sha desk D moved tables x start = .ok (.done d cols ex))
     (hk : Desks desk desk' rs') (hw : D.Within D') (hm : SameMoved tables moved moved') :
     viewStep sha desk' D' moved' tables x start = .ok (.done d cols ex) := by
@@ -260,7 +277,18 @@ theorem viewStep_keeps (h : viewStep sha desk D moved tables x start = .ok (.don
       · refine bind_ok_iff.2 ⟨texts, h1, bind_ok_iff.2 ⟨_, read_more h2 hk, ?_⟩⟩
         dsimp only
         rw [ite_eq_right hf]
-        exact scripted_within [(D, D', _)] (one_part hw _) hm _ h
+        obtain ⟨_, h3, h⟩ := bind_ok h
+        refine bind_ok_iff.2 ⟨_, h3, ?_⟩
+        split at h
+        · rename_i hl
+          rw [ite_eq_left hl]
+          obtain ⟨_, h4, h⟩ := bind_ok h
+          split at h
+          · cases h
+          · exact bind_ok_iff.2 ⟨_, lastingPlan_keeps h4 hk hw, scripted_within [(D, D', _)] (one_part hw _) hm _ h⟩
+        · rename_i hl
+          rw [ite_eq_right hl]
+          exact scripted_within [(D, D', _)] (one_part hw _) hm _ h
       · cases h
 
 /-- 題名: 読み終えたスクリプトのノードは、答えと宣言が増えても、同じ結果になる

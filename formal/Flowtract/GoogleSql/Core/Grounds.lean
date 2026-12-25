@@ -21,11 +21,13 @@ A new function has to be given its grounds here: the lists go through all constr
 namespace Flowtract.GoogleSql.Core
 
 /-- 意味: 関数が失敗しないとみなす根拠の 1 つ。どれも、合理的な根拠に基づいて信頼するものであり、証明ではない。
+* `states` — 公式文書のページが、仕様の述べることをそのまま書いている。
 * `never` — 公式文書のページが、失敗しないと述べている。
 * `named` — 公式文書のページが、失敗する場合を挙げている。挙げていない場合は失敗しないとみなす。ページが、すべての場合を挙げているとは限らない。
 * `source` — 公開されている GoogleSQL の実装のファイルに、モデルが挙げた場合のほかに失敗する経路が無い。BigQuery の実装と同じとは限らない。
 * `seen` — BigQuery が結果を返すのを観測した。有限回の観測である。 -/
 inductive Ground where
+  | states (page : String)
   | never (page : String)
   | named (page : String)
   | source (file : String)
@@ -192,6 +194,7 @@ def TypedKind.grounds : TypedKind → List Ground
   | .typeName => [.source "reference_impl/value_expr.cc"]
   | .castTo _ => [casts, .source "public/functions/cast_date_time.cc", .source "public/functions/convert_string_with_format.cc"]
   | .castNested _ => [casts, .source "public/cast.cc"]
+  | .castInner _ => [.never "conversion_functions", .source "public/cast.cc"]
   | .date => [timeSource]
   | .contains => [.seen "short and long texts, an empty search value and a JSON"]
   | .groups _ => TextFact.regexpExtract.grounds
@@ -211,6 +214,9 @@ def SketchFact.grounds : SketchFact → List Ground
   | .hllExtract => [.named "hll_functions"]
   | .kllExtractInt | .kllExtractFloat | .kllExtractPointInt | .kllExtractPointFloat => []
 
+/-- 意味: 文書だけでは結果が決まらない引数がある関数を、失敗しうるとした引数のほかでは失敗しないとみなす根拠。もとの関数のもの。 -/
+def TwofoldFact.grounds (f : TwofoldFact) : List Ground := f.fn.grounds
+
 /-- 意味: 値を定めきっていない関数を、失敗しうるとした引数のほかでは失敗しないとみなす根拠。空なら、根拠が無い。 -/
 def BuiltinFn.grounds : BuiltinFn → List Ground
   | .text f => f.grounds
@@ -224,6 +230,7 @@ def BuiltinFn.grounds : BuiltinFn → List Ground
   | .geo f => f.grounds
   | .crypt f => f.grounds
   | .sketch f => f.grounds
+  | .twofold f => f.grounds
 
 /-- 意味: 行ごとの関数を、モデルが失敗しうるとした引数のほかでは失敗しないとみなす根拠。空なら、根拠が無い。 -/
 def Fn.grounds : Fn → List Ground
@@ -250,6 +257,7 @@ theorem BuiltinFn.grounded (f : BuiltinFn) (h : f.grounds = []) : f.entry.total 
   | crypt f => cases f <;> exact ⟨rfl, fun _ => rfl⟩
   | sketch f => cases f <;> first | exact ⟨rfl, fun _ => rfl⟩ | cases h
   | typed f => obtain ⟨k, ts⟩ := f; cases k <;> cases h
+  | twofold f => exact absurd h f.fn.grounds_ne
   | text f | number f | arr f | time f | cast f | json f | other f => cases f <;> cases h
 
 /-- 題名: 行ごとの関数には、失敗しないとみなす根拠が書かれているか、どの引数でも失敗しうるとしている -/
@@ -258,6 +266,210 @@ theorem Fn.grounded (f : Fn) : f.grounds ≠ [] ∨ ∃ b : BuiltinFn, f = .buil
   | lib f => exact .inl f.grounds_ne
   | builtin f => exact if h : f.grounds = [] then .inr ⟨f, rfl, f.grounded h⟩ else .inl h
   | _ => exact .inl (List.cons_ne_nil _ _)
+
+/-! ## NULL
+
+That a NULL argument gives NULL (`Entry.strict`), and that arguments that are not NULL do not give NULL (`Entry.nonNull`), are claims too. An
+entry that does not state them claims nothing. -/
+
+/-- The rule for every function: "If an operand is NULL, the function result is NULL", "unless explicitly indicated otherwise in the function
+description". -/
+abbrev Ground.callRule : Ground := .states "functions-reference"
+
+/-- 意味: 値を定めきっていない文字列の関数が、NULL の引数に NULL を返すとみなす根拠。空なら、そうはみなさない。 -/
+def TextFact.strictGrounds : TextFact → List Ground
+  | .upper | .lower | .normalize _ | .normalizeAndCasefold _ | .soundex | .ascii | .chr | .codePointsToString | .safeConvertBytesToString
+  | .fromBase64 | .fromBase32 | .regexpContains | .regexpExtract | .regexpExtractAll | .regexpReplace => [callRule]
+  | .initcap | .instr => [callRule, .states "string_functions"]
+  | .regexpInstr => [callRule, .states "string_functions"]
+  | .like => [.states "operators"]
+  | .format | .likeAny | .likeAll | .notLikeAny | .notLikeAll | .likeAnyArray | .likeAllArray | .notLikeAnyArray | .notLikeAllArray => []
+
+/-- No page says this of a text function in so many words.
+
+意味: 値を定めきっていない文字列の関数が、NULL でない引数に NULL を返さないとみなす根拠。空なら、そうはみなさない。 -/
+def TextFact.nonNullGrounds : TextFact → List Ground
+  | .upper | .lower | .initcap | .normalize _ | .normalizeAndCasefold _ | .soundex | .ascii | .chr | .instr | .safeConvertBytesToString
+  | .fromBase64 | .fromBase32 => [textSource]
+  | .format => [.source "public/functions/string_format.cc"]
+  | .like => [.source "public/functions/like.cc"]
+  | .regexpContains | .regexpExtractAll | .regexpInstr | .regexpReplace => [.source "public/functions/regexp.cc"]
+  | .codePointsToString | .regexpExtract | .likeAny | .likeAll | .notLikeAny | .notLikeAll | .likeAnyArray | .likeAllArray
+  | .notLikeAnyArray | .notLikeAllArray => []
+
+/-- 意味: 値を定めきっていない数の関数が、NULL の引数に NULL を返すとみなす根拠。 -/
+def NumberFact.strictGrounds : NumberFact → List Ground
+  | .greatest | .least => [.states "mathematical_functions"]
+  | .trunc | .cos | .sin | .asinh | .tanh | .atan | .sech | .ieeeDivide | .round | .roundMode _ | .sqrt | .pow | .exp | .ln | .log | .log10
+  | .cosh | .acos | .acosh | .sinh | .asin | .tan | .atanh | .csc | .csch | .cot | .coth | .cbrt | .atan2 | .sec => [callRule]
+
+/-- 意味: 値を定めきっていない数の関数が、NULL でない引数に NULL を返さないとみなす根拠。 -/
+def NumberFact.nonNullGrounds : NumberFact → List Ground
+  | .greatest | .least => [engine]
+  | .trunc | .cos | .sin | .asinh | .tanh | .atan | .sech | .ieeeDivide | .round | .roundMode _ | .sqrt | .pow | .exp | .ln | .log | .log10
+  | .cosh | .acos | .acosh | .sinh | .asin | .tan | .atanh | .csc | .csch | .cot | .coth | .cbrt | .atan2 | .sec => [mathSource]
+
+/-- 意味: 値を定めきっていない配列の関数が、NULL の引数に NULL を返すとみなす根拠。 -/
+def ArrFact.strictGrounds : ArrFact → List Ground
+  | .generateArray => [.states "array_functions"]
+  | .cosineDistance | .euclideanDistance => [.states "mathematical_functions"]
+
+/-- 意味: 値を定めきっていない配列の関数が、NULL でない引数に NULL を返さないとみなす根拠。 -/
+def ArrFact.nonNullGrounds : ArrFact → List Ground
+  | .generateArray => [.source "public/functions/generate_array.h"]
+  | .cosineDistance | .euclideanDistance => [.source "public/functions/distance.cc"]
+
+/-- 意味: 値を定めきっていない日付と時刻の関数が、NULL の引数に NULL を返すとみなす根拠。 -/
+def TimeFact.strictGrounds (_ : TimeFact) : List Ground := [callRule]
+
+/-- 意味: 値を定めきっていない日付と時刻の関数が、NULL でない引数に NULL を返さないとみなす根拠。 -/
+def TimeFact.nonNullGrounds : TimeFact → List Ground
+  | .parseDate | .parseDatetime | .parseTime | .parseTimestamp => [.source "public/functions/parse_date_time.cc"]
+  | _ => [timeSource]
+
+/-- 意味: 値を定めきっていない型変換が、NULL の引数に NULL を返すとみなす根拠。 -/
+def CastFact.strictGrounds (_ : CastFact) : List Ground := [callRule, .source "public/cast.cc"]
+
+/-- 意味: 値を定めきっていない型変換が、NULL でない引数に NULL を返さないとみなす根拠。 -/
+def CastFact.nonNullGrounds (_ : CastFact) : List Ground := [.source "public/cast.cc"]
+
+/-- 意味: JSON の関数が、NULL の引数に NULL を返すとみなす根拠。 -/
+def JsonFact.strictGrounds : JsonFact → List Ground
+  | .parseJson | .value _ | .query _ | .valueArray _ | .queryArray _ => [callRule]
+  | .toBool | .toInt | .toFloat | .toText | .jsonType | .laxBool | .laxInt | .laxFloat | .laxText | .flatten => [.states "json_functions"]
+  | .subscript => [.source "reference_impl/functions/json.cc"]
+  | .toJson | .toJsonString | .array | .object | .set | .arrayAppend | .arrayInsert | .remove | .stripNulls | .keys => []
+
+/-- The page says of TO_JSON_STRING only what a NULL gives.
+
+意味: JSON の関数が、NULL でない引数に NULL を返さないとみなす根拠。 -/
+def JsonFact.nonNullGrounds : JsonFact → List Ground
+  | .toJson => [.source "public/functions/to_json.cc"]
+  | .toJsonString => [.source "public/functions/json_format.cc"]
+  | .parseJson => [.source "public/json_value.cc"]
+  | .toBool | .toInt | .toFloat | .toText | .jsonType | .array | .object | .set | .arrayAppend | .arrayInsert | .remove | .stripNulls | .keys
+  | .flatten => [jsonSource]
+  | .value _ | .query _ | .valueArray _ | .queryArray _ | .subscript | .laxBool | .laxInt | .laxFloat | .laxText => []
+
+/-- 意味: ほかの、値を定めきっていない関数が、NULL の引数に NULL を返すとみなす根拠。SESSION_USER には引数が無いので、内容の無い主張である。 -/
+def OtherFact.strictGrounds : OtherFact → List Ground
+  | .raise => []
+  | .sessionUser | .host | .publicSuffix | .regDomain | .safeIpFromString => [callRule]
+  | .ipFromString | .ipToString => [.states "net_functions"]
+  | .compress | .decompressToBytes | .decompressToString => [callRule, .states "compression-functions"]
+
+/-- 意味: ほかの、値を定めきっていない関数が、NULL でない引数に NULL を返さないとみなす根拠。`ERROR` は値を返さない。 -/
+def OtherFact.nonNullGrounds : OtherFact → List Ground
+  | .raise => [.states "debugging_functions"]
+  | .sessionUser => [.states "security_functions"]
+  | .ipFromString | .ipToString => [.source "public/functions/net.cc"]
+  | .compress | .decompressToBytes | .decompressToString => [.source "public/functions/compression.cc"]
+  | .host | .publicSuffix | .regDomain | .safeIpFromString => []
+
+/-- 意味: 引数の型ごとに分けた関数が、NULL の引数に NULL を返すとみなす根拠。 -/
+def TypedKind.strictGrounds : TypedKind → List Ground
+  | .castNested _ | .castInner _ => [callRule, .source "public/cast.cc"]
+  | .date => [callRule]
+  | .toJson | .toJsonString | .jsonArray | .jsonObject | .jsonSet | .jsonArrayAppend | .jsonArrayInsert | .format | .typeName | .castTo _
+  | .contains | .groups _ => []
+
+/-- 意味: 引数の型ごとに分けた関数が、NULL でない引数に NULL を返さないとみなす根拠。 -/
+def TypedKind.nonNullGrounds : TypedKind → List Ground
+  | .toJson => JsonFact.toJson.nonNullGrounds
+  | .toJsonString => JsonFact.toJsonString.nonNullGrounds
+  | .jsonArray => JsonFact.array.nonNullGrounds
+  | .jsonObject => JsonFact.object.nonNullGrounds
+  | .jsonSet => JsonFact.set.nonNullGrounds
+  | .jsonArrayAppend => JsonFact.arrayAppend.nonNullGrounds
+  | .jsonArrayInsert => JsonFact.arrayInsert.nonNullGrounds
+  | .format => TextFact.format.nonNullGrounds
+  | .typeName => [.source "reference_impl/value_expr.cc"]
+  | .castTo _ => [.source "public/functions/cast_date_time.cc", .source "public/functions/convert_string_with_format.cc"]
+  | .castNested _ => [.source "public/cast.cc"]
+  | .date => [timeSource]
+  | .contains => [.states "string_functions"]
+  | .castInner _ | .groups _ => []
+
+/-- "All GoogleSQL geography functions return NULL if any input argument is NULL." -/
+def GeoFact.strictGrounds (_ : GeoFact) : List Ground := [.states "geography_functions"]
+
+/-- 意味: 地理の関数が、NULL でない引数に NULL を返さないとみなす根拠。文書は、NULL を返すほかの場合を関数ごとに挙げている。実装は公開されていない。 -/
+def GeoFact.nonNullGrounds : GeoFact → List Ground
+  | .angle | .azimuth | .boundingBox | .closestPoint | .distance | .maxDistance | .hausdorffDistance | .hausdorffDWithin | .convexHull | .union
+  | .makeLine | .makePolygon | .makePolygonOriented | .geoHash => []
+  | _ => [.named "geography_functions"]
+
+/-- 意味: 暗号の関数が、NULL の引数に NULL を返すとみなす根拠。 -/
+def CryptFact.strictGrounds : CryptFact → List Ground
+  | .encrypt | .sealEqual => [.states "aead_encryption_functions"]
+  | .fpeEncrypt | .fpeDecrypt => [.states "fpe_functions"]
+  | _ => []
+
+/-- 意味: 暗号の関数が、NULL でない引数に NULL を返さないとみなす根拠。文書が、NULL を返す場合を挙げている関数だけにある。 -/
+def CryptFact.nonNullGrounds : CryptFact → List Ground
+  | .newKeyset | .encrypt | .sealEqual => [.named "aead_encryption_functions"]
+  | .fpeEncrypt | .fpeDecrypt => [.named "fpe_functions"]
+  | _ => []
+
+/-- 意味: スケッチを読む関数が、NULL の引数に NULL を返すとみなす根拠。どの関数にも無い。 -/
+def SketchFact.strictGrounds (_ : SketchFact) : List Ground := []
+
+/-- 意味: スケッチを読む関数が、NULL でない引数に NULL を返さないとみなす根拠。 -/
+def SketchFact.nonNullGrounds : SketchFact → List Ground
+  | .hllExtract => [.states "hll_functions"]
+  | _ => []
+
+/-- 意味: 文書だけでは結果が決まらない引数が一部にある関数が、NULL の引数に NULL を返すとみなす根拠。 -/
+def TwofoldFact.strictGrounds : TwofoldFact → List Ground
+  | .rangeBucket _ => []
+  | .slice _ | .dates _ | .dateOfParts | .datetimeOfParts | .timeOfParts => [callRule]
+
+/-- 意味: 文書だけでは結果が決まらない引数が一部にある関数が、NULL でない引数に NULL を返さないとみなす根拠。 -/
+def TwofoldFact.nonNullGrounds : TwofoldFact → List Ground
+  | .rangeBucket _ => []
+  | .slice _ => [.source "common/builtin_function_array.cc"]
+  | .dates _ => [.source "public/functions/generate_array.h"]
+  | .dateOfParts | .datetimeOfParts | .timeOfParts => [timeSource]
+
+/-- 意味: 値を定めきっていない関数が、NULL の引数に NULL を返すとみなす根拠。空なら、根拠が無い。 -/
+def BuiltinFn.strictGrounds : BuiltinFn → List Ground
+  | .text f => f.strictGrounds
+  | .number f => f.strictGrounds
+  | .arr f => f.strictGrounds
+  | .time f => f.strictGrounds
+  | .cast f => f.strictGrounds
+  | .json f => f.strictGrounds
+  | .other f => f.strictGrounds
+  | .typed f => f.kind.strictGrounds
+  | .geo f => f.strictGrounds
+  | .crypt f => f.strictGrounds
+  | .sketch f => f.strictGrounds
+  | .twofold f => f.strictGrounds
+
+/-- 意味: 値を定めきっていない関数が、NULL でない引数に NULL を返さないとみなす根拠。空なら、根拠が無い。 -/
+def BuiltinFn.nonNullGrounds : BuiltinFn → List Ground
+  | .text f => f.nonNullGrounds
+  | .number f => f.nonNullGrounds
+  | .arr f => f.nonNullGrounds
+  | .time f => f.nonNullGrounds
+  | .cast f => f.nonNullGrounds
+  | .json f => f.nonNullGrounds
+  | .other f => f.nonNullGrounds
+  | .typed f => f.kind.nonNullGrounds
+  | .geo f => f.nonNullGrounds
+  | .crypt f => f.nonNullGrounds
+  | .sketch f => f.nonNullGrounds
+  | .twofold f => f.nonNullGrounds
+
+/-- **Without a ground nothing is said about NULL.**
+
+題名: 根拠の無い組み込み関数については、NULL の引数の結果も、NULL でない引数の結果が NULL でないことも、述べていない -/
+theorem BuiltinFn.nulls_grounded (f : BuiltinFn) :
+    (f.strictGrounds = [] → f.entry.strict = false) ∧ (f.nonNullGrounds = [] → f.entry.nonNull = false) := by
+  cases f with
+  | typed f => obtain ⟨k, ts⟩ := f; cases k <;> exact ⟨by first | exact fun _ => rfl | exact nofun, by first | exact fun _ => rfl | exact nofun⟩
+  | text f | number f | arr f | time f | cast f | json f | other f | geo f | crypt f | sketch f | twofold f =>
+    cases f <;> exact ⟨by first | exact fun _ => rfl | exact nofun, by first | exact fun _ => rfl | exact nofun⟩
 
 /-! ## Aggregate and window functions -/
 

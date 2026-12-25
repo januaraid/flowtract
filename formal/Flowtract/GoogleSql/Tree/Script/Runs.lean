@@ -75,7 +75,7 @@ theorem SameReads.push (h : SameReads T p its its') (hw : p Core.workName = true
     cases i with
     | table => exact ⟨fun _ _ => .rfl, fun _ _ => .rfl⟩
     | view s =>
-      refine ⟨fun M r => exists_congr fun res => and_congr_left fun _ => ?_, fun M r => h.written hw (hi s rfl)⟩
+      refine ⟨fun M r => exists_congr fun res => and_congr_left fun _ => ?_, fun M r => h.written (s := s.read) hw (hi s rfl)⟩
       have := Stmt.ev_rename (M := M) (σ := id) (τ := id) (res := res) ⟨fun n hn r => (h n hn).1 M r, hw, rfl⟩ (fun _ _ => rfl) (hi s rfl)
       simpa only [Stmt.rename, Scan.rename_id] using this
   · simp only [ite_eq_right e]; exact h m hm
