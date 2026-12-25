@@ -93,7 +93,8 @@ theorem fits_stored {ts : List Core.SqlType} {rows : List Core.Row} (h : ∀ r �
 
 /-- 題名: 配列を含まない型の列だけのテーブルの行は、もう一度書き込んでも変わらない
 
-変数: `ts` 列の型 -/
+変数:
+* `ts` — 列の型 -/
 theorem fits_plain {ts : List Core.SqlType} (h : ts.all Core.SqlType.storedAsIs = true) (C : Except Core.Err (List Stored) → Prop) : Fits ts C :=
   fun _ _ _ _ vs _ _ => Core.Row.write_asIs h vs
 

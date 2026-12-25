@@ -525,14 +525,15 @@ theorem steps_ok (hP : ∀ n, Helpers (M n)) {may : List String} {target final :
 
 題名: スクリプトを直したノードには、スクリプトに許される結果がちょうど許される
 
-変数: `helpers` 対象のほかに、スクリプトが書いてよいテーブル
-変数: `start` スクリプトの前に分かっていること
-変数: `target` 対象のテーブル
-変数: `final` 対象の最後の版の名前
-変数: `cs` スクリプトの文
-変数: `ns` 直したノード
-変数: `ms` 文ごとの、式を計算するノードの名前
-変数: `its` スクリプトより前のノードの内容 -/
+変数:
+* `helpers` — 対象のほかに、スクリプトが書いてよいテーブル
+* `start` — スクリプトの前に分かっていること
+* `target` — 対象のテーブル
+* `final` — 対象の最後の版の名前
+* `cs` — スクリプトの文
+* `ns` — 直したノード
+* `ms` — 文ごとの、式を計算するノードの名前
+* `its` — スクリプトより前のノードの内容 -/
 theorem script_nodes (hP : ∀ n, Helpers (M n)) {helpers : List String} {target final : String} {cs : List Command} {ns : List Node} {ms : List String}
     (h : Script.nodes helpers start target final cs = .ok (ns, ms)) (hr : start.Right T its) :
     let Run := Script.Ev (start.has.lookup ·) (before T its start) [] (withMeaning M ms cs)
