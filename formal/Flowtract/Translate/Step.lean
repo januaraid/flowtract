@@ -1410,7 +1410,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)
-    statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t && !GoogleSql.Tree.isUnderZone t).map (d.raw.name, ·)
+    statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => GoogleSql.Tree.isPassed t || (!GoogleSql.Tree.environmentPremises.contains t && !GoogleSql.Tree.isUnderZone t)).map (d.raw.name, ·)
     readingPremises := (Adapter.outsidePremises f.static.report.reading ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++

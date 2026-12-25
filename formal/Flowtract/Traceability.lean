@@ -1326,7 +1326,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.GoogleSql.Tree.unnoted, ``Flowtract.GoogleSql.Tree.inZone_unnoted] },
       { title := "`SET @@time_zone` の後の文は、スクリプトが決めたタイムゾーンで読み、UTC で計算したものを残さない",
         description := {
-          summary := "スクリプトが既定のタイムゾーンを決めると、その後の文の、タイムゾーンを書いていない関数、型の変換、定数に、それを書き入れて読む。既定のタイムゾーンについての前提は挙げない。書き入れられない形が残れば、断る。"
+          summary := "スクリプトが既定のタイムゾーンを決めると、その後の文の、タイムゾーンを書いていない関数、型の変換、定数に、それを書き入れて読む。既定が UTC であるという前提は挙げない。書き入れられない形が残れば、断る。文字列で書いた DATETIME についての前提だけは、残る。"
           scene := some {
             who := "先頭に SET @@time_zone = 'Asia/Tokyo' を置いたスクリプトを持つデータ開発者"
             situation := "その後の文が、DATE(created_at) と書いている"
