@@ -16,7 +16,7 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core
 /-- The query of the final table. -/
 abbrev plan : Rel :=
   -- the new columns come first (`placement`), and the SELECT list reads the columns by name
-  .project [.col 2, .col 0] (.project [.col 2, .col 3, .col 0, .col 1] (.rowwise ⟨"ML.GENERATE_EMBEDDING", some "flowtract-fixture.ml.text_embedding"⟩ [some (.struct [some (.bool true)])] [1] 2 (.project [.col 0, .ifNull (.col 1) (.lit .string (Value.str ""))] (.scan "flowtract-fixture.raw.reviews"))))
+  .project [.col 2, .col 0] (.project [.col 2, .col 3, .col 0, .col 1] (.rowwise ⟨"ML.GENERATE_EMBEDDING", some "flowtract-fixture.ml.text_embedding", ""⟩ [some (.struct [some (.bool true)])] [1] 2 (.project [.col 0, .ifNull (.col 1) (.lit .string (Value.str ""))] (.scan "flowtract-fixture.raw.reviews"))))
 
 /-- The first column of the stored rows, if every row can be written and keeps its first value. -/
 theorem written_first {β : Type} {cols : List SqlType} {g : β → Row} {k : β → Option Value} : ∀ {l : List β},
@@ -68,7 +68,7 @@ theorem both : Closure.Goal (Contracts.ReviewEmbeddings.Goals.model.decls contra
   -- every review once, with an embedding that has no NULL element
   obtain ⟨added, hadd, h3⟩ := Rel.rowwise_once (o := []) (hE "flowtract-fixture.mart.review_embeddings")
     (show (Contracts.ReviewEmbeddings.Goals.model.decls contracts).contract?
-      ⟨"ML.GENERATE_EMBEDDING", some "flowtract-fixture.ml.text_embedding"⟩ = some textEmbedding from rfl) rfl rfl (by decide)
+      ⟨"ML.GENERATE_EMBEDDING", some "flowtract-fixture.ml.text_embedding", ""⟩ = some textEmbedding from rfl) rfl rfl (by decide)
     (ts := [.int64, .string]) rfl
     (fun r hr => by
       rw [h2] at hr

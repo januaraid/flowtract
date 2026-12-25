@@ -64,13 +64,12 @@ theorem min_flags {bs : List Bool} (h : bs ≠ []) : Core.extreme (fun a b => a.
     | true => simp
     | false => exact absurd (h2 _ (List.mem_map.2 ⟨false, hc, rfl⟩)) (by decide)
 
-theorem leaves_none {D : Decls} {f : Fn} (h : Extern.leaves D.externs f = true) : D.extern? f.name f.sig.context = none := by
-  unfold Decls.extern? Decls.registered?
+theorem leaves_none {D : Decls} {f : Fn} (h : Extern.leaves D.externs f = true) : D.extern? f.name f.sig = none := by
+  unfold Decls.extern?
   rw [Option.map_eq_none_iff, List.find?_eq_none]
   intro e he h'
   have := List.all_eq_true.1 h e he
-  simp only [decide_eq_true_eq] at h' this
-  exact this h'.1
+  exact of_decide_eq_true this (of_decide_eq_true (Bool.and_eq_true_iff.1 h').1).1
 
 theorem flagAgg_of {D : Decls} {w : World} {node : String} {f : Fn} {a : Core.AggFn} {g : List Bool → Bool} (hf : Extern.leaves D.externs f = true)
     (ha : aggOf f.name .bool = some a) (hp : ∀ {bs cs : List Bool}, bs.Perm cs → g bs = g cs)

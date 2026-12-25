@@ -663,6 +663,10 @@ formal model. What it rests on and does not establish:
   statement; that the defaults of the reader are those of the descriptors; that the two marks do not change the meaning of a statement; that the place the analyzer states for a constant or
   a call is its place in the text; and that a function name and signature the analyzer states denote the function of the
   core the table of the conversion gives them.
+* **The order of the output columns of a call.** A contract may leave it open. The analyzer is then told one order, and a statement
+  is accepted only if it reads the result of the call by the names of its columns (`GoogleSql.Tree.order_ok`). **Trusted**: that a
+  statement which passes this check (`GoogleSql.Tree.byName` on its words, `GoogleSql.Tree.wholeRow` on the answer) has the same result
+  for every order of the columns of that result.
 * **The meaning of the resolved statement.** `GoogleSql.Tree.Pipeline.preserved` relates the meaning of the trees
   (`GoogleSql.Tree.Pipeline.Ev`) with the delivered model. That this meaning is the one GoogleSQL and BigQuery give to a
   resolved tree is the judgement of the people who write and review the specification, aided by finite comparisons with the

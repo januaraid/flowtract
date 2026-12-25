@@ -336,7 +336,7 @@ theorem count_distinct_type {D : Core.Decls} (t : SqlType) : AggFn.countDistinct
 
 /-- A call of an aggregate function of the table, without modifiers other than DISTINCT: what is written, and its type. -/
 theorem aggCall_type {D : Decls} {f : Fn} {t : Ty} {d : Bool} {es : List Core.Expr} {os us ts : List SqlType} {a : AggFn}
-    (hD : D.extern? f.name f.sig.context = none) (hs : f.safe = false) (ha : t.sql?.bind (aggOf f.name) = some a) (hes : Core.Expr.types? os us es = some ts) :
+    (hD : D.extern? f.name f.sig = none) (hs : f.safe = false) (ha : t.sql?.bind (aggOf f.name) = some a) (hes : Core.Expr.types? os us es = some ts) :
     ∃ c, aggCall D f t d none es = .ok c ∧ c.fn.external = false ∧ (c.fn = .sum → d = false ∧ a = .sum ∧ c.args = es) ∧
       ((∃ us', Core.Expr.types? os us c.args = some us' ∧ c.fn.type? D.core us' = aggType a d ts) ∨ (Core.Expr.types? os us c.args = none ∧ aggType a d ts = none)) := by
   have hx := aggOf_known ha
@@ -375,7 +375,7 @@ theorem aggCall_type {D : Decls} {f : Fn} {t : Ty} {d : Bool} {es : List Core.Ex
     · exact ⟨_, rfl, hx, fun h => ⟨trivial, h, rfl⟩, .inl ⟨ts, hes, type_known hx⟩⟩
 
 theorem aggregate_type {D : Decls} {f : Fn} {t : Ty} {d : Bool} {es : List Core.Expr} {s : SqlType} {os us ts : List SqlType}
-    (hD : D.extern? f.name f.sig.context = none) (ht : t.sql? = some s) (hes : Core.Expr.types? os us es = some ts) :
+    (hD : D.extern? f.name f.sig = none) (ht : t.sql? = some s) (hes : Core.Expr.types? os us es = some ts) :
     (∃ c, aggCall D f t d none es = .ok c ∧ (Core.Expr.types? os us c.args).bind (c.fn.type? D.core) = some s) ↔
       f.safe = false ∧ (aggOf f.name s).bind (aggType · d ts) = some s := by
   rcases hs : f.safe with _ | _
@@ -395,7 +395,7 @@ theorem aggregate_type {D : Decls} {f : Fn} {t : Ty} {d : Bool} {es : List Core.
 * `D`、`f`、`t`、`d`、`es` — 宣言、集約関数、解析器の答えた型、DISTINCT の有無、変換した引数。例: `SUM`、INT64、無し、列 `amount`
 * `s` — `t` に当たる値のモデルの型。`os`、`us`、`ts` — 外側の列、行の列、引数の型 -/
 theorem aggregate_converted_iff {D : Decls} {f : Fn} {t : Ty} {d : Bool} {es : List Core.Expr} {s : SqlType} {os us ts : List SqlType}
-    (hD : D.extern? f.name f.sig.context = none) (ht : t.sql? = some s) (hes : Core.Expr.types? os us es = some ts) :
+    (hD : D.extern? f.name f.sig = none) (ht : t.sql? = some s) (hes : Core.Expr.types? os us es = some ts) :
     (∃ c, aggCall D f t d none es = .ok c ∧ (Core.Expr.types? os us c.args).bind (c.fn.type? D.core) = some s) ↔
       f.safe = false ∧ (Signature.mk f.name (.aggregate d) ts s).Converted := by
   rw [aggregate_type hD ht hes]
@@ -429,7 +429,7 @@ theorem ignoreOf_default {f : Fn} {n : String} (hn : defaultNulls n = true) {k :
 
 theorem window_type {D : Decls} {f : Fn} {t : Ty} {d : Bool} {n : String} {is : List OrderItem} {fr : Option (String × Bound × Bound)} {g : Option Core.Frame}
     {es : List Core.Expr} {order : List (Core.Expr × Core.Dir)} {s : SqlType} {os us ts ks : List SqlType}
-    (hD : D.extern? f.name f.sig.context = none) (ht : t.sql? = some s) (hn : defaultNulls n = true) (hg : frameConv is fr = .ok g)
+    (hD : D.extern? f.name f.sig = none) (ht : t.sql? = some s) (hn : defaultNulls n = true) (hg : frameConv is fr = .ok g)
     (hf : g.all (·.fits ks) = true) (hes : Core.Expr.types? os us es = some ts) (hks : Core.Expr.types? os us (order.map (·.1)) = some ks) :
     (∃ c, winCall D f t d n is fr es order = .ok c ∧ (Core.Expr.types? os us c.2).bind (c.1.type? D.core) = some s) ↔
       f.safe = false ∧ winType f.name s fr.isSome d ts = some s := by
@@ -515,7 +515,7 @@ key of the order needs one key of a type that is counted.
 * `es` — 変換した引数。`s` — `t` に当たる値のモデルの型。`os`、`us`、`ts` — 外側の列、行の列、引数の型 -/
 theorem window_converted_iff {D : Decls} {f : Fn} {t : Ty} {d : Bool} {n : String} {is : List OrderItem} {fr : Option (String × Bound × Bound)} {g : Option Core.Frame}
     {es : List Core.Expr} {order : List (Core.Expr × Core.Dir)} {s : SqlType} {os us ts ks : List SqlType}
-    (hD : D.extern? f.name f.sig.context = none) (ht : t.sql? = some s) (hn : defaultNulls n = true) (hg : frameConv is fr = .ok g)
+    (hD : D.extern? f.name f.sig = none) (ht : t.sql? = some s) (hn : defaultNulls n = true) (hg : frameConv is fr = .ok g)
     (hf : g.all (·.fits ks) = true) (hes : Core.Expr.types? os us es = some ts) (hks : Core.Expr.types? os us (order.map (·.1)) = some ks) :
     (∃ c, winCall D f t d n is fr es order = .ok c ∧ (Core.Expr.types? os us c.2).bind (c.1.type? D.core) = some s) ↔
       f.safe = false ∧ (Signature.mk f.name (.window fr.isSome d) ts s).Converted := by
@@ -910,7 +910,7 @@ theorem use_mem {s : Signature} (h : s.Converted) : s.use ∈ usesOf s.name := b
   obtain ⟨name, use, args, res⟩ := s
   simp only [Signature.Converted, Option.bind_eq_some_iff] at h
   obtain ⟨rule, h, h'⟩ := h
-  have h0 : noDecls.extern? name 0 = none := rfl
+  have h0 : ∀ g : Sig, noDecls.extern? name g = none := fun _ => rfl
   cases use with
   | row parts safe =>
     simp only [typing, Option.map_eq_some_iff] at h
