@@ -311,11 +311,11 @@ def requirements : List Entry := [
           summary := "要件が漏れれば、人は、その要件が書かれていないと思ってしまう。一覧に無い要件は、プロジェクトの要件の索引にも無い。"
           scene := some { who := "要件の責任者", situation := "求めている業務条件が、要件に書かれているかを調べている", wants := "一覧に無ければ書かれていないと判断して、要件の追加を頼む" }
         }, statements := [``Flowtract.Catalog.display_pages] },
-      { title := "文が参照する名前はすべて挙げられ、その行き先は、その名前の宣言である。依存先は、どの深さのものも挙げられる",
+      { title := "文が参照する名前はすべて挙げられ、その行き先は、その名前の宣言である。依存先は、どの深さのものも、順にたどって読める",
         description := {
-          summary := "文の中で使われている名前は、行き先が分かってもいなくても、すべて載る。行き先が無いと示すのは、その名前の宣言が抽出されていないときだけである。要件の文には、直接または間接の依存先がすべて添えられ、たどり切れなければ、一覧の代わりに、取得できないと示す。"
+          summary := "文の中で使われている名前は、行き先が分かってもいなくても、すべて載る。行き先が無いと示すのは、その名前の宣言が抽出されていないときだけである。要件の文から直接または間接に参照される、人が書いた宣言は、途中に Lean が作った宣言があっても、すべて内容まで示され、1 段ずつ開いて読める。参照先を読み取れなかった宣言には、そのことを示す。"
           scene := some { who := "要件のレビュー担当者", situation := "命題の中に、意味の分からない定義の名前がある", wants := "その名前の定義を開き、さらにその中の定義も順にたどって確かめる" }
-          technical := "行き先がただ 1 つに決まることは、抽出した宣言の名前が重ならないことを仮定する（Lean の 1 つの環境の中では、宣言の名前は重ならない）。" }, statements := [``Flowtract.Catalog.view_references, ``Flowtract.Catalog.statementView_closure, ``Flowtract.Catalog.display_complete] },
+          technical := "行き先がただ 1 つに決まることは、抽出した宣言の名前が重ならないことを仮定する（Lean の 1 つの環境の中では、宣言の名前は重ならない）。" }, statements := [``Flowtract.Catalog.view_references, ``Flowtract.Catalog.display_reached, ``Flowtract.Catalog.display_complete] },
       { title := "抽出した宣言は、どれも、内容か、名前と場所が示され、黙って省かれない",
         description := {
           summary := "要件の命題と、そこから直接または間接に参照される定義は、内容まで示す。それ以外の、人が書いた宣言は、名前・場所・説明・原文を示す。Lean が自動で作った宣言は、元になった宣言のもとに名前を挙げ、件数を示す。"
@@ -529,7 +529,7 @@ def requirements : List Entry := [
         "コンパイルされた Lean コードの実行、表示モデルの直列化、HTML への描画。",
         "識別子（ダイジェスト）が内容を一意に表すこと。",
         "検証の結果についての条件では、カーネルの答えと、それを運ぶ処理。"]] },
-    theorems := [``Flowtract.Catalog.Extraction.find_spec, ``Flowtract.Examples.ReviewExample.page_shown, ``Flowtract.Examples.ReviewExample.references_shown, ``Flowtract.Catalog.declChangeKinds_nil, ``Flowtract.Catalog.conclusionChange_nil, ``Flowtract.Catalog.conclusionUnconfirmed_only_shifted, ``Flowtract.Table.agrees_iff, ``Flowtract.Table.applies_values, ``Flowtract.Table.agrees_self, ``Flowtract.Catalog.isChain_cons, ``Flowtract.Catalog.toTm_ofTm, ``Flowtract.Catalog.ofTm_injective, ``Flowtract.Catalog.close_telescope, ``Flowtract.Reach.reach_covers, ``Flowtract.Catalog.Tm.tokens_injective, ``Flowtract.Catalog.Tm.tokens_prefix, ``Flowtract.Catalog.toTm_mkApp, ``Flowtract.Catalog.declView_references, ``Flowtract.Catalog.projectOf_library, ``Flowtract.Catalog.projectOf_deps, ``Flowtract.Catalog.projectOf_general, ``Flowtract.Catalog.nameTable_get, ``Flowtract.Catalog.tableOf_get, ``Flowtract.Catalog.mem_users, ``Flowtract.Reach.reach_eq_impl, ``Flowtract.Examples.ReviewExample.structure_shown, ``Flowtract.Examples.ReviewExample.complete_shown, ``Flowtract.Examples.ReviewExample.doc_shown, ``Flowtract.Examples.ReviewExample.dependencies_shown, ``Flowtract.Examples.ReviewExample.dependencies_unavailable, ``Flowtract.verify_sound] },
+    theorems := [``Flowtract.Catalog.Extraction.find_spec, ``Flowtract.Examples.ReviewExample.page_shown, ``Flowtract.Examples.ReviewExample.references_shown, ``Flowtract.Catalog.declChangeKinds_nil, ``Flowtract.Catalog.conclusionChange_nil, ``Flowtract.Catalog.conclusionUnconfirmed_only_shifted, ``Flowtract.Table.agrees_iff, ``Flowtract.Table.applies_values, ``Flowtract.Table.agrees_self, ``Flowtract.Catalog.isChain_cons, ``Flowtract.Catalog.toTm_ofTm, ``Flowtract.Catalog.ofTm_injective, ``Flowtract.Catalog.close_telescope, ``Flowtract.Reach.reach_covers, ``Flowtract.Catalog.Tm.tokens_injective, ``Flowtract.Catalog.Tm.tokens_prefix, ``Flowtract.Catalog.toTm_mkApp, ``Flowtract.Catalog.declView_references, ``Flowtract.Catalog.projectOf_library, ``Flowtract.Catalog.projectOf_deps, ``Flowtract.Catalog.projectOf_general, ``Flowtract.Catalog.nameTable_get, ``Flowtract.Catalog.tableOf_get, ``Flowtract.Catalog.mem_users, ``Flowtract.Reach.reach_eq_impl, ``Flowtract.Examples.ReviewExample.structure_shown, ``Flowtract.Examples.ReviewExample.complete_shown, ``Flowtract.Examples.ReviewExample.doc_shown, ``Flowtract.Examples.ReviewExample.dependencies_unavailable, ``Flowtract.verify_sound] },
   { id := "REQ-04",
     title := "何を検証するか（仕様・実装・証明目標）を識別し、別の仕様や別の実装について作られた証拠を、検査せずに受け付けない",
     category := "証跡と来歴",

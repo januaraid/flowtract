@@ -109,8 +109,8 @@ reading_phrase ofTmWords (t : Catalog.Tm) : "{t}を論理構造に分けたも�
 
 /-! ## What the catalog shows of a statement or a declaration -/
 
-reading_noun statementShown : "文の表示" note "要件のページが文ごとに持つもの。内容識別子、宣言が手に入るかどうか、直接・間接の依存先。" := Catalog.StatementView
-reading_phrase statementViewWords (n : Nat) (p : Catalog.Project) (d : Digest) : "{p}で内容識別子{d}の文の表示（依存をたどる歩数の上限は{n}）" := statementView n p d
+reading_noun statementShown : "文の表示" note "要件のページが文ごとに持つもの。内容識別子と、宣言が手に入るかどうか。" := Catalog.StatementView
+reading_phrase statementViewWords (p : Catalog.Project) (d : Digest) : "{p}で内容識別子{d}の文の表示" := statementView p d
 reading_noun declShown : "宣言の内容の表示" note "宣言の型の論理構造、型と本体の完全形、参照の一覧。" := Catalog.DeclView
 reading_phrase declViewWords (f : String → Option Catalog.Decl) (t : Option (List String)) (u g : List String) (c : Catalog.Decl) :
     "{c}の内容の表示（名前の引き方は{f}、Lean の作った宣言を経た参照は{t}、参照元は{u}、元になって作られた宣言は{g}）" := declView f t u g c
@@ -379,11 +379,6 @@ reading_phrase outlineProblemsWords (p : Catalog.Project) : "{p}の目的のツ�
 
 reading_phrase statementViewDigest (v : Catalog.StatementView) : "{v}の内容識別子" := v.digest
 reading_phrase statementViewAvailable (v : Catalog.StatementView) : "{v}の宣言が手に入るかどうかの判定値" := v.available
-reading_phrase statementViewClosure (v : Catalog.StatementView) : "{v}に示す推移的な依存（取得できなければ値なし）"
-  note "下にあるすべての項目と、それぞれの直接の依存。" := v.closure
-
-/-! ### The display model -/
-
 reading_noun moduleViewWord : "モジュールの表示" := Catalog.ModuleView
 reading_phrase moduleViewDecls (m : Catalog.ModuleView) : "{m}の宣言の表示の一覧" := m.decls
 reading_phrase displayModules (d : Catalog.Display) : "{d}のモジュールごとの表示" := d.modules
@@ -562,7 +557,7 @@ reading_phrase changeOf (α : Type) : "{α}の追加と削除の一覧の組" :=
 reading_phrase partMk (t a : String) (ss : List Digest) (d : Describe.Description) (ps : List Catalog.PropositionInfo) :
     "題名：{t}、説明文：{a}、文の内容識別子：{ss}、役割別の説明：{d}、形式命題の情報：{ps}からなるカタログの条件" := Catalog.Part.mk t a ss d ps
 reading_phrase itemRefNamesFn (r : Catalog.ItemRef) : "要件ごとに{r}が指すかを判定する関数" := r.names
-reading_phrase statementViewFn (n : Nat) (p : Catalog.Project) : "{p}で内容識別子から文の表示を作る関数（依存をたどる歩数の上限は{n}）" := statementView n p
+reading_phrase statementViewFn (p : Catalog.Project) : "{p}で内容識別子から文の表示を作る関数" := Catalog.statementView p
 reading_phrase extractionViewWords (x : Catalog.Extraction) (c : Catalog.Decl) : "{x}での宣言{c}の表示"
   note "参照元の一覧つき。" := x.view c
 reading_noun nodeToTmFn : "論理構造の木を式に戻す関数" := Catalog.Node.toTm

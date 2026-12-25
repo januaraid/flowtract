@@ -40,7 +40,6 @@ reading_names Flowtract.Catalog.requirementDelta_covers : "old" => "古い方", 
 reading_names Flowtract.Catalog.requirementDelta_sound : "old" => "古い方", "new" => "新しい方", "ks" => "違いの種類", "n" => "追加された要件", "o" => "削除された要件"
 reading_names Flowtract.Catalog.requirementDelta_paired : "old" => "古い方", "new" => "新しい方", "o" => "古い方の要件", "n" => "新しい方の要件"
 reading_names Flowtract.Catalog.requirementDelta_target : "old" => "古い方", "new" => "新しい方", "t" => "最終テーブルの名前"
-reading_names Flowtract.Catalog.statementView_closure : "limit" => "歩数の上限", "d" => "文の識別値", "r" => "依存の一覧"
 reading_names Flowtract.Catalog.display_pages : "limit" => "歩数の上限", "x" => "対象の抽出結果", "b" => "比較の相手"
 reading_names Flowtract.Catalog.display_statements : "x" => "現在の抽出", "limit" => "歩数の上限", "b" => "比較の相手", "n" => "挙げられた名前"
 reading_names Flowtract.Catalog.display_comparison : "limit" => "歩数の上限", "old" => "比較の基準", "x" => "現在の抽出結果"

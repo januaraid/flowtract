@@ -496,36 +496,17 @@ def bareGoals (p : Project) : List Purpose :=
 text, documentation comment, title, structure, references — is shown as the declaration with
 this content identity (`Flowtract.Catalog.DeclView`), which is written once, in its module.
 
-意味: 要件の文 1 つについて、要件のページが持つもの。内容識別子、宣言が手に入るかどうか、直接または
-間接の依存先。原文・説明コメント・構造・参照は、同じ内容識別子を持つ宣言の表示が示す。 -/
+意味: 要件の文 1 つについて、要件のページが持つもの。内容識別子と、宣言が手に入るかどうか。
+原文・説明コメント・構造・参照は、同じ内容識別子を持つ宣言の表示が示す。 -/
 structure StatementView where
   digest : Digest
   /-- The library has an entry for it. -/
   available : Bool
-  /-- Everything below it, each entry with its direct dependencies; `none`: cannot be
-  determined (`Reach.reach`) — shown as such, not as "no dependencies". -/
-  closure : Option (List (Digest × List Digest))
   deriving DecidableEq, Repr
 
-/-- 意味: 内容識別子 `d` の文について、要件のページが持つものを作る。依存先は、たどり切れたときだけ持つ。 -/
-def statementView (limit : Nat) (p : Project) (d : Digest) : StatementView :=
-  { digest := d, available := (p.library d).isSome, closure := reach p.deps limit [d] [] }
-
-/-- 題名: 文に添える依存先の一覧は、その文と、直接または間接の依存先のすべてを、それぞれの直接の依存先とともに持つ
-
-**The dependencies shown with a statement are complete**: if a list is shown, it contains the
-statement and everything it depends on, at any depth, each with its direct dependencies
-(`Reach.Covers`). If one of them has no dependency information, no list is shown.
-
-変数:
-* `limit` — 依存をたどる歩数の上限。例: 10000
-* `p` — カタログの対象のプロジェクト。例: 売上パイプラインの要件一式と Lean ライブラリ
-* `d` — 要件の文の内容識別子。例: 定理 `sales_total_nonneg` の内容識別子
-* `r` — 文に添える依存先の一覧。例: 文、定義 `totalAmount` と、それぞれの依存先 -/
-theorem statementView_closure (limit : Nat) (p : Project) (d : Digest)
-    (r : List (Digest × List Digest)) (h : (statementView limit p d).closure = some r) :
-    Covers p.deps [d] r :=
-  reach_covers _ _ _ _ h
+/-- 意味: 内容識別子 `d` の文について、要件のページが持つものを作る。 -/
+def statementView (p : Project) (d : Digest) : StatementView :=
+  { digest := d, available := (p.library d).isSome }
 
 structure GeneralPage where
   item : GeneralItem
@@ -2132,7 +2113,7 @@ written beside it (`Flowtract.Verify.Status`) and changes no page.
 
 例: 基準なしで作った、要件だけを示すカタログ。 -/
 def catalog (limit : Nat) (p : Project) (baseline : Option Project) : Catalog :=
-  { general := p.general.map fun g => ⟨g, g.statements.map (statementView limit p)⟩
+  { general := p.general.map fun g => ⟨g, g.statements.map (statementView p)⟩
     diff := baseline.map fun old => diff limit old p }
 
 end Flowtract.Catalog

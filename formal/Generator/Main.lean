@@ -406,14 +406,12 @@ def declChangeJ : DeclChange → String
   | .members => q "members" | .title => q "title"
 
 /-- A statement of a requirement. What is shown of it is the declaration with this
-content identity, which is written once, with its module; here: the identity, the name
-of that declaration, and the transitive dependencies in the order they were reached,
-each by the name of the declaration that has that identity. -/
+content identity, which is written once, with its module; here: the identity and the name
+of that declaration. -/
 def statementJ (names : Std.HashMap String String) (s : StatementView) : String :=
   obj [("digest", q s.digest),
     ("name", opt q names[s.digest]?),
-    ("available", bool s.available),
-    ("closure", opt (fun cl => strs (cl.map fun e => names[e.1]?.getD e.1)) s.closure)]
+    ("available", bool s.available)]
 
 /-! ## Paths of references
 

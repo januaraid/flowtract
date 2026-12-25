@@ -1160,7 +1160,7 @@ theorem display_diagnostics (limit : Nat) (x : Extraction) (b : Option Extractio
 theorem display_pages (limit : Nat) (x : Extraction) (b : Option Extraction) :
     (display limit x b).catalog.general = x.index.map fun i =>
       { item := generalOf x.find i
-        statements := (generalOf x.find i).statements.map (statementView limit (projectOf x)) } := by
+        statements := (generalOf x.find i).statements.map (statementView (projectOf x)) } := by
   simp [display, catalog, projectOf_general, Function.comp_def]
 
 /-- 題名: 要件のページが挙げる文は、索引の要件が挙げる名前で引けた宣言だけであり、引けなかった名前の代わりに別の宣言を挙げることは無い
@@ -1259,7 +1259,7 @@ theorem display_general (limit : Nat) (x : Extraction) (b : Option Extraction) (
     ∃ g ∈ (display limit x b).catalog.general,
       g.item = generalOf x.find i ∧
       g.statements =
-        (generalOf x.find i).statements.map (statementView limit (projectOf x)) := by
+        (generalOf x.find i).statements.map (statementView (projectOf x)) := by
   rw [display_pages]
   exact ⟨_, List.mem_map.2 ⟨i, hi, rfl⟩, rfl, rfl⟩
 

@@ -14,9 +14,8 @@ full, so that the content of the viewer can be read here.
   conclusion with a conjunction and an equality; the complete form; the documentation comment
   as written, and none where none is written.
 * `references_shown` — the names the statement refers to, each with the declaration it leads to.
-* `dependencies_shown`, `dependencies_unavailable` — what the statement depends on, followed to
-  the end; when a definition below it was not extracted, the dependencies are undetermined, not
-  none, and the missing name is reported.
+* `dependencies_unavailable` — when a definition below the statement was not extracted, its dependencies are
+  undetermined, not none, and the missing name is reported.
 * `removed_shown` — compared with an earlier set that had one requirement more: the one that
   is gone is listed as removed, and the one whose condition was added as changed.
 
@@ -158,26 +157,6 @@ theorem references_shown :
   decide
 
 /-! ## Dependencies -/
-
-/-- 題名: 例: 文の依存先は最後までたどって示される
-
-What the statement depends on, followed to the end. -/
-theorem dependencies_shown :
-    ((display 100 now none).catalog.general.flatMap (·.statements)).map (fun s =>
-        (s.available, s.closure.map fun r => r.map (·.1))) =
-      [(true, some ("ordersPreserved" :: (outsideNames ++ ["firstCol"])))] := by
-  rw [display_pages]
-  have h : statementView 100 (projectOf now) = fun d =>
-      ⟨d, ((now.byDigest d).map (·.entry)).isSome,
-        Reach.reach (fun d => (now.byDigest d).bind (depsOf now.find)) 100 [d] []⟩ := by
-    funext d
-    have hd : (projectOf now).deps = fun d => (now.byDigest d).bind (depsOf now.find) :=
-      funext (projectOf_deps now)
-    unfold statementView
-    rw [hd]
-    simp [projectOf, tableOf_get, Extraction.byDigest]
-  simp only [h]
-  decide
 
 /-- The set without the definition the statement uses. -/
 def incomplete : Extraction := { now with decls := now.decls.filter (·.entry.name != "firstCol") }

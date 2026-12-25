@@ -82,10 +82,6 @@ def main():
             for k in ks:
                 if tuple(k) not in keys:
                     bad.append("%s: goal %s names a requirement that is not listed" % (pid, gid))
-        for d, c in data["projects/%s/closure.json" % pid].items():
-            for x in c or []:
-                if not (isinstance(x, int) and 0 <= x < len(cat["index"])):
-                    bad.append("%s: a dependency is not in the catalog: %r" % (pid, x)); break
         refs = 0
         for mi in range(len(cat["modules"])):
             for d in data["projects/%s/decl/%d.json" % (pid, mi)]:
