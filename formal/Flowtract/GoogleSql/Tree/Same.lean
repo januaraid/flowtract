@@ -658,17 +658,6 @@ theorem aggregate_same (h : Head) {i i' : Scan} {ks ks' : List (Col × Expr)} {a
     | input hm h1 => cases List.mem_singleton.1 hm; exact .input (List.mem_singleton_self _) ((hi.ev ..).1 h1)
   exact .of rfl (key hi hk ha) (key hi.symm hk.symm ha.symm)
 
-theorem grouping_same (h : Head) (i : Scan) (ks : List (Col × Expr)) (as : List (Col × Agg)) (gs : List GroupingSet) (cs : List (Col × Col)) {b b' : Scan} (hb : Scan.Same M x x' b b') :
-    Scan.Same M x x' (.grouping h i ks as gs cs b) (.grouping h i ks as gs cs b') := by
-  have key : ∀ {x x' : Ctx} {b b' : Scan}, (Scan.Same M x x' b b') →
-      ∀ o res, Scan.Ev M x o (.grouping h i ks as gs cs b) res → Scan.Ev M x' o (.grouping h i ks as gs cs b') res := by
-    intro x x' b b' hb o res hv
-    cases hv with
-    | grouping h1 h2 => exact .grouping ((hb.ev ..).1 h1) h2
-    | groupingErr h1 => exact .groupingErr ((hb.ev ..).1 h1)
-    | input hm _ => cases hm
-  exact .of rfl (key hb) (key hb.symm)
-
 theorem keyed_same (h : Head) (s : Scan) {b b' : Scan} (hb : Scan.Same M x x' b b') :
     Scan.Same M x x' (.keyed h s b) (.keyed h s b') := by
   have key : ∀ {x x' : Ctx} {b b' : Scan}, (Scan.Same M x x' b b') →
@@ -677,6 +666,17 @@ theorem keyed_same (h : Head) (s : Scan) {b b' : Scan} (hb : Scan.Same M x x' b 
     cases hv with
     | keyed h1 h2 => exact .keyed ((hb.ev ..).1 h1) h2
     | keyedErr h1 => exact .keyedErr ((hb.ev ..).1 h1)
+    | input hm _ => cases hm
+  exact .of rfl (key hb) (key hb.symm)
+
+theorem grouping_same (h : Head) (i : Scan) (ks : List (Col × Expr)) (as : List (Col × Agg)) (gs : List GroupingSet) (cs : List (Col × Col)) {b b' : Scan} (hb : Scan.Same M x x' b b') :
+    Scan.Same M x x' (.grouping h i ks as gs cs b) (.grouping h i ks as gs cs b') := by
+  have key : ∀ {x x' : Ctx} {b b' : Scan}, (Scan.Same M x x' b b') →
+      ∀ o res, Scan.Ev M x o (.grouping h i ks as gs cs b) res → Scan.Ev M x' o (.grouping h i ks as gs cs b') res := by
+    intro x x' b b' hb o res hv
+    cases hv with
+    | grouping h1 h2 => exact .grouping ((hb.ev ..).1 h1) h2
+    | groupingErr h1 => exact .groupingErr ((hb.ev ..).1 h1)
     | input hm _ => cases hm
   exact .of rfl (key hb) (key hb.symm)
 

@@ -1869,8 +1869,8 @@ report.
 def inputSchemaText (t : Schema.Table) : String :=
   "The table " ++ t.table ++
     " of the environment in which the pipeline runs has exactly these columns, in this order: " ++
-    ", ".intercalate (t.columns.map fun c => c.name ++ " " ++ c.type.name ++ " " ++ c.mode.name) ++
-    "." ++ Translate.requiredStatement t ++
+    ", ".intercalate (t.columns.map fun c => c.name ++ " " ++ c.type.name ++ " " ++ c.mode.name ++ (if c.pseudo then " (pseudo column)" else "")) ++
+    "." ++ Translate.requiredStatement t ++ Translate.pseudoStatement t ++
     " Flowtract read no real table: the schema is the one declared in Lean."
 
 /-- A statement shared with the documents of `read` and `translate`, with the references
@@ -2192,6 +2192,13 @@ def unavailableJson : Assist.Unavailable → Json
 def materialJson (m : Assist.Material) : Json :=
   .obj [("digest", .str m.digest), ("lean", optStr m.text)]
 
+/-- 意味: 要件の作成者が書いたのではなく、実行が自分で置く前提の、作業パッケージに入れる Lean の文。実行環境の容量についての前提と、契約の前提。
+入力テーブルのスキーマのように、プロジェクトの定義が元になるものは、その定義の文を読むので、ここには無い。 -/
+def ownPremiseText (i : Input) (d : Digest) : Option String :=
+  if i.model.sizes ≠ [] ∧ d = i.model.environmentRef.2 then
+    some "-- added by Flowtract: every size this run measures (row counts, row numbers, lengths) is within INT64\nFlowtract.Verify.Program.environmentPremise program"
+  else none
+
 /-- **The context of a work package of a run**: what `Assist.package` needs from the
 running tool. The Lean text of a goal is the concrete goal of this run (`i.goalLean`);
 the Lean texts of definitions and their dependencies are given by the verifier program,
@@ -2207,8 +2214,8 @@ def contextOf (i : Input) (imports : List String) (library : List Digest)
     semanticsDigest := i.toolSemantics
     imports := imports
     library := library
-    text := text
-    deps := deps
+    text := fun d => (text d).or (ownPremiseText i d)
+    deps := fun d => if (ownPremiseText i d).isSome then some ((deps d).getD []) else deps d
     limit := limit
     lowered := fun d => (i.translation.nodes.find? (·.definitionDigest == d)).map fun n =>
       match n.stage with

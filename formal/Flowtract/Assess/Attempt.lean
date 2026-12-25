@@ -278,6 +278,7 @@ def fixed (s : Shared) (i : StepInput) : M Fixed := do
   let cs ← s.contracts
   let external := tr.sources.filter fun n => Translate.isExternal cs n && !declared.any (·.table = n)
   let sources ← Translate.sourcesOf declared (tr.sources.filter (¬ external.contains ·))
+  Translate.checkWildcards sources tr.closure
   let nodes ← closureNodes s.nodes tr.closure
   Translate.checkKinds nodes
   let sqls ← Translate.nodeSqls nodes

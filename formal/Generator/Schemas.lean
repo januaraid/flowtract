@@ -103,7 +103,7 @@ end
 
 def column (what : String) (e : Expr) : Except String Column :=
   match ctorApp e with
-  | some (``Column.mk, #[n, t, m, ps, c]) => do
+  | some (``Column.mk, #[n, t, m, ps, c, p]) => do
     let name ← text what n
     let what := what ++ "." ++ name
     let collation ← match ctorApp c with
@@ -113,7 +113,11 @@ def column (what : String) (e : Expr) : Except String Column :=
     let type ← colType what t
     let mode ← mode what m
     let params ← (← list what ps).mapM (number what)
-    return { name, type, mode, params, collation }
+    let pseudo ← match p with
+      | .const ``Bool.true _ => pure true
+      | .const ``Bool.false _ => pure false
+      | _ => notLiteral (what ++ ": whether it is a pseudo column") p
+    return { name, type, mode, params, collation, pseudo }
   | _ => notLiteral (what ++ ": a column") e
 
 def table (constant : String) (e : Expr) : Except String Table :=

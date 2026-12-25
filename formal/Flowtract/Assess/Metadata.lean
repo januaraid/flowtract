@@ -107,23 +107,27 @@ structure Row where
   position : Nat
   column : Except String Column
 
+/-- 意味: 取り込み時刻で分割したテーブルの疑似列の名前。 -/
+def partitionNames : List String := ["_PARTITIONTIME", "_PARTITIONDATE"]
+
 /-- 意味: `INFORMATION_SCHEMA.COLUMNS` の 1 行を読む。テーブルの名前か列の位置が無ければ、行として
-読めない。型が読めないときは、そのことを列の代わりに持つ。 -/
+読めない。取り込み時刻で分割したテーブルの疑似列には、位置が無い。ほかのすべての列の後に置き、NULL もあり得るとする。型が読めないときは、そのことを列の代わりに持つ。 -/
 def row? (j : Json) : Option Row := do
   let c ← j.getStr? "table_catalog"
   let s ← j.getStr? "table_schema"
   let t ← j.getStr? "table_name"
   let n ← j.getStr? "column_name"
   let ty ← j.getStr? "data_type"
-  let pos ← (j.get? "ordinal_position").bind Schema.natOfJson?
+  let pseudo := match j.get? "ordinal_position" with | some .null => partitionNames.idxOf? n | _ => none
+  let pos ← (pseudo.map (1000000 + ·)).or ((j.get? "ordinal_position").bind Schema.natOfJson?)
   pure
     { table := c ++ "." ++ s ++ "." ++ t
       position := pos
       column :=
         match ofTypeText ty with
         | some (type, mode, ps) =>
-          .ok { name := n, type := type, params := ps
-                mode := if j.getStr? "is_nullable" = some "NO" ∧ mode = .nullable then .required else mode }
+          .ok { name := n, type := type, params := ps, pseudo := pseudo.isSome
+                mode := if pseudo.isSome then mode else if j.getStr? "is_nullable" = some "NO" ∧ mode = .nullable then .required else mode }
         | none => .error ("the type " ++ ty ++ " of column " ++ n ++ " cannot be read") }
 
 /-- Insertion by position. -/
@@ -166,13 +170,11 @@ def ofGroup (g : String × List Row) : Except String Table :=
   | some p => .error ("ordinal_position " ++ toString p ++ " is given twice for this table")
   | none =>
     match rows.mapM (·.column) with
-    | .ok cs => .ok ⟨g.1, cs⟩
+    | .ok cs => .ok (Table.forWildcard ⟨g.1, cs⟩)
     | .error e => .error e
 
-/-- 意味: `INFORMATION_SCHEMA.COLUMNS` の行のうち、位置を持たないもの。`_PARTITIONTIME` のような隠れた疑似列で
-ある。`SELECT *` には現れないので、テーブルの列に加えない。SQL で名前を書いて読むことはできるが、宣言に疑似列を
-書く場所は無く、`flowtract-translate --import-bq-schema` も加えない。それを読む SQL は、`translate` と同じく解析器が断り、
-診断は、疑似列が妨げであることを字面から挙げる（`Tokens.keyword`）。 -/
+/-- 意味: `INFORMATION_SCHEMA.COLUMNS` の行のうち、位置を持たず、`row?` も読まないもの。`_PARTITIONTIME`・`_PARTITIONDATE` のほかの隠れた
+列である。`SELECT *` には現れないので、テーブルの列に加えない。 -/
 def pseudoColumn (j : Json) : Bool :=
   (j.getStr? "column_name").isSome && (match j.get? "ordinal_position" with | some .null => true | _ => false)
 

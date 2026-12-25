@@ -394,7 +394,7 @@ the rules of the reader, a function is looked up in the tables of the functions 
 意味: 字面から見つけたものに、変換の規則が無いか。構文は、その種類の走査と式を読み取りの規則に当てて
 確かめ、関数と演算子は、意味を定めている関数の表を引く（`EXTRACT` のように、解析器が演算子として述べるものも
 ある）。型の変換（`cast`）は、解析器が取り除くことがあるので、無いとは言わない。型と、解析器の木に現れない
-書き方についても言わない。疑似列は、宣言に書く場所が無いので、必ず断られる。
+書き方についても言わない。疑似列も、宣言にあれば読めるので、無いとは言わない。
 
 `cast` と疑似列（`pseudo_column`）の扱いは、規則から導けないので、ここに手で書いている。効くのは、解析できなかったクエリの、字面だけに基づく妨げの
 一覧だけである。 -/
@@ -409,7 +409,7 @@ def withoutRule (f : Feature) : Bool :=
       let m (type : String) : Proto.Msg := .mk type [(arm, [.msg (.mk "" [])])]
       unruled ((s.parse (m "googlesql.AnyResolvedScanProto")).map fun _ => ()) arm &&
         unruled ((e.parse (m "googlesql.AnyResolvedExprProto")).map fun _ => ()) arm
-    w.text == "pseudo_column" || w.text != "cast" && constructNames.contains w.text &&
+    w.text != "cast" && w.text != "pseudo_column" && constructNames.contains w.text &&
       ["_node", "_base_node"].all fun x => refused ("resolved_" ++ w.text ++ x)
   | .function w => !names.any fun n => Feature.ofAnalyzerFunction n == f || n == "GoogleSQL:$" ++ w.text.toLower
   | .operator _ | .otherFunction | .unknownFunction => !names.any fun n => Feature.ofAnalyzerFunction n == f
