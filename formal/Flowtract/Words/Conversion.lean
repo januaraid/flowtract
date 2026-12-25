@@ -72,7 +72,7 @@ reading_phrase runWorldAt (w : RunWorld) (n : String) : "{w}のうち、ノー�
 reading_phrase runWorldDay (w : RunWorld) : "{w}での、各ノードの実行が始まる時刻" := w.day
 reading_phrase runWorldDayAt (w : RunWorld) (n : String) : "{w}での、ノード{n}の実行が始まる時刻" := w.day n
 reading_phrase runWorldEnv (w : RunWorld) : "{w}での、各ノードの実行の環境" := w.env
-reading_phrase runWorldFns (w : RunWorld) : "{w}での、値を定めきっていない組み込み関数の値" := w.fns
+reading_phrase runWorldFns (w : RunWorld) : "{w}での、値を定めきっていない組み込み関数のうち、結果が引数だけで決まるものの値" := w.fns
 reading_phrase runWorldExt (w : RunWorld) (s : Site) (f : Callee) (a : Core.Args) :
     "{w}で、{s}からの{f}の{a}についての呼び出しへの答え" := w.ext s f a
 reading_phrase runWorldVaries (w w' : RunWorld) : "{w'}は、{w}の外部の処理の答えを、同じノードの中の呼び出しの間で入れ替えたものである"
@@ -134,7 +134,7 @@ reading_phrase treeNamesFit (c : Core.Contract) (rs : List Tree.Kept) : "渡し�
 reading_noun externWord : "登録した外部の関数" := Tree.Extern
 reading_phrase externName (e : Tree.Extern) : "{e}の、解析器の答えでの名前" := e.name
 reading_phrase externContext (e : Tree.Extern) : "{e}の宣言の文脈番号（解析器が初めから持つ関数なら値なし）" := e.context
-reading_phrase treeUsesOf (n : String) : "Flowtract が答えの名前{n}の関数に意味を与えている使い方の一覧" := Tree.usesOf n
+reading_phrase treeUsesOf (n : String) : "変換を表引きで調べる、答えの名前{n}の関数の使い方の一覧" := Tree.usesOf n
 reading_noun meaningWord : "解析木の意味"
   note "解析木の文が、読むテーブルの内容ごとに許す結果を定めたもの。" := Tree.Meaning
 reading_phrase meaningOf (d : Tree.Decls) (w : World) (n : String) : "{d}と{w}のもとでの、ノード{n}の解析木の意味" := Tree.meaning d w n

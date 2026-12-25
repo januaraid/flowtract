@@ -45,6 +45,14 @@ def facts : CryptFact → Says
   | .fpeEncrypt => { Says.of "FPE_ENCRYPT" [.bytes :: [.array .int64], (.struct [("kms_resource_name", .string), ("first_level_keyset", .bytes)]) :: [.array .int64], .bytes :: [.array .int64, .bytes], (.struct [("kms_resource_name", .string), ("first_level_keyset", .bytes)]) :: [.array .int64, .bytes]] (.array .int64) with fact := full }
   | .fpeDecrypt => { Says.of "FPE_DECRYPT" [.bytes :: [.array .int64], (.struct [("kms_resource_name", .string), ("first_level_keyset", .bytes)]) :: [.array .int64], .bytes :: [.array .int64, .bytes], (.struct [("kms_resource_name", .string), ("first_level_keyset", .bytes)]) :: [.array .int64, .bytes]] (.array .int64) with fact := full }
 
+/-- A key in Cloud KMS is used with the permissions of the user who runs the query, and can be disabled or destroyed.
+
+意味: 結果が引数だけで決まり、誰がいつ実行しても同じであること。Cloud KMS の鍵を使う呼び出し（鍵を包む関数と、鍵の束の代わりに STRUCT を渡すもの）は、
+権限と鍵の状態によるので、そうでない。 -/
+def lasting : CryptFact → List Value → Bool
+  | .newWrappedKeyset, _ | .rewrapKeyset, _ | .rotateWrappedKeyset, _ | .keysetChain, _ | _, some (.struct _) :: _ => false
+  | _, _ => true
+
 theorem facts_ok (f : CryptFact) : f.facts.Ok := by cases f <;> exact .of (by decide +kernel)
 
 def all : List CryptFact :=
@@ -64,6 +72,7 @@ end CryptFact
 
 instance : Partly CryptFact where
   entry f := f.facts.entry
+  lasting := CryptFact.lasting
   code f := [f.ctorIdx]
   ctor f := .mk f.name []
   all := CryptFact.all

@@ -557,7 +557,7 @@ theorem formTree_inj (a b : Form) : formTree a = formTree b ↔ a = b := by
 
 /-- 意味: 「同じ引数なら同じ結果」の条項の木。範囲と、見る列（あれば）。 -/
 def sameTree (s : Same) : Tree :=
-  .node [match s.scope with | .statement => .nat 0 | .run => .nat 1, Tree.ofOption (Tree.ofList Tree.nat) s.columns]
+  .node [match s.scope with | .statement => .nat 0 | .run => .nat 1 | .apart n => .node [.str n], Tree.ofOption (Tree.ofList Tree.nat) s.columns]
 
 theorem sameTree_inj (a b : Same) : sameTree a = sameTree b ↔ a = b := by
   obtain ⟨x, _⟩ := a; obtain ⟨y, _⟩ := b

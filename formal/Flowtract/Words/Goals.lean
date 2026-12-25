@@ -66,6 +66,7 @@ reading_phrase sameMk (s : Scope) (c : Option (List Nat)) : "範囲：{s}、引�
 reading_phrase sameKey (k : Core.Same) (r : Row) : "{k}で比べる、{r}の列の値" := k.key r
 reading_phrase scopeStatement : "1 つの文の中" := Scope.statement
 reading_phrase scopeRun : "1 回の実行の全体" := Scope.run
+reading_phrase scopeApart (n : String) : "実行の後に読むノード{n}の中と、それを除いた 1 回の実行の全体の、それぞれ" := Scope.apart n
 reading_phrase rowCountMin (n : RowCount) : "{n}の最小の行数" := n.min
 reading_phrase rowCountMax (n : RowCount) : "{n}の最大の行数（値なしなら上限は無い）" := n.max
 reading_phrase rowCountHas (n : RowCount) (k : Nat) : "{k}行は、範囲{n}に入る" := n.has k

@@ -393,7 +393,8 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
        ""] ++
       i.translation.contracts.map (fun c => "* " ++ contractStatement all c) ++
       ["",
-       "In a proof `hE : E.Conforms …` gives it: `hE <node> <contract> <it is in the list>` is `Contract.Holds`, whose `permits` speaks about one call. That a contract can be met at all (`Contract.Realizable`) is part of the satisfiability theorem.",
+       "In a proof `hE : E.Conforms …` gives it: `hE <node> <contract> <it is in the list>` is `Contract.Holds`, whose `permits` speaks about one call. That a contract can be met at all (`Contract.Realizable`) is part of the satisfiability theorem." ++
+         (if i.translation.reader.isSome then " The target is a view that is read after the run: in the goals each contract stands as `Contract.apart` has it, and a promise of equal results in a whole run does not hold between the run and that reading." else ""),
        "For a processing that gives exactly one row per input row (`rowwise` with `card` one), `Rel.rowwise_once` and `Rel.rowwise_once_map` turn this into: every input row once, with values the contract permits added.",
        "**Do not change a contract in order to make a proof pass**: the rule `contractSaysWhatIsKnown` below."])
   let rules := section_ "Rules"

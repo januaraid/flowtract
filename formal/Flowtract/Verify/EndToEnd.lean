@@ -701,7 +701,7 @@ theorem toPremise_inj {a b : AssumptionDef} (h : a.toPremise = b.toPremise) : a 
   obtain ⟨rfl, h⟩ := h
   have e : @p = @q := by
     funext m
-    exact congrFun (congrFun h m) ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external⟩
+    exact congrFun (congrFun h m) ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
   subst e
   rfl
 

@@ -72,6 +72,14 @@ where
     | .bytes bs => addressLength bs
     | _ => false
 
+/-- `SESSION_USER` gives the user who runs the query, so a reader of a view gets another value than the one who built the tables. The list of
+public suffixes is changed from time to time, and the bytes of a compression are not documented.
+
+意味: 結果が引数だけで決まり、誰がいつ実行しても同じであること。実行した利用者、変わりうる一覧、圧縮の結果のバイト列は、そうでない。 -/
+def lasting : OtherFact → Bool
+  | .sessionUser | .publicSuffix | .regDomain | .compress => false
+  | .raise | .host | .ipFromString | .safeIpFromString | .ipToString | .decompressToBytes | .decompressToString => true
+
 theorem entry_ok (f : OtherFact) : f.entry.Ok := by
   have h (a : SqlType) (x : Datum) (hx : x.HasType a) (vs : List Value) : x.HasType (byFirst a a vs) := by
     unfold byFirst; split <;> exact hx
@@ -97,6 +105,7 @@ end OtherFact
 
 instance : Partly OtherFact where
   entry := OtherFact.entry
+  lasting f _ := f.lasting
   code f := [f.ctorIdx]
   ctor f := .mk f.name []
   all := OtherFact.all

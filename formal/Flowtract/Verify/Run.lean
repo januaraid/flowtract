@@ -314,7 +314,7 @@ def modelOf (t : Delivered) : Program :=
   { target := t.target
     inputs := t.inputs
     states := t.states
-    contracts := t.contracts
+    contracts := t.goalContracts
     nodes := t.stages }
 
 /-- The reference of the schema premise of a declared input table: the name `schema:`

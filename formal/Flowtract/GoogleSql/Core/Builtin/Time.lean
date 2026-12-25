@@ -159,6 +159,16 @@ def known (f : TimeFact) (vs : List Value) : Option (Except Err Value) :=
     | some none => if f.fails vs then some (.error .argument) else none
     | some (some d) => if d.HasType f.result ∧ f.fact vs d = true then some (.ok (some d)) else none
 
+/-- The rules of a named time zone are data that are changed from time to time, for the past too. A text read as a TIMESTAMP may name a zone;
+with PARSE_TIMESTAMP only where the format has the element `%Z` or `%+`.
+
+意味: 結果が引数だけで決まり、誰がいつ実行しても同じであること。タイムゾーンの規則は変わりうるので、名前のあるタイムゾーンを使いうる呼び出しは、そうでない。
+値を定めているタイムゾーン（UTC、時差で書いたもの、確かな年の東京）の結果は、これによらず 1 つに決まっている。 -/
+def lasting : TimeFact → List Value → Bool
+  | .formatDate, [_, _] | .formatDatetime, [_, _] | .formatTime, _ | .parseDate, _ | .parseDatetime, _ | .parseTime, _ => true
+  | .parseTimestamp, [some (.str f), _] => !(f.toList.contains 'Z' || f.toList.contains '+')
+  | _, _ => false
+
 def name : TimeFact → String
   | .dateAt => "DATE AT TIME ZONE" | .datetimeAt => "DATETIME AT TIME ZONE" | .timeAt => "TIME AT TIME ZONE"
   | .extractAt p => "EXTRACT " ++ p.text ++ " AT TIME ZONE" | .truncAt p => "TIMESTAMP_TRUNC " ++ p.text ++ " AT TIME ZONE"
@@ -268,6 +278,7 @@ end TimeFact
 
 instance : Partly TimeFact where
   entry := TimeFact.entry
+  lasting := TimeFact.lasting
   code := TimeFact.code
   ctor := TimeFact.ctor
   all := [.dateAt, .datetimeAt, .timeAt, .textAt, .timestampAt, .toTimestamp, .formatDate, .formatDatetime, .formatTime, .parseDate,

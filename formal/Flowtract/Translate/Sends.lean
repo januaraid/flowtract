@@ -61,7 +61,7 @@ theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → Go
     Helpers (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) := by
   refine GoogleSql.Tree.helpers_meaning fun e he hm => ?_
   have he : e ∈ externs cs := he
-  have key : ∀ s, GoogleSql.Tree.usesOf ("GoogleSQL:" ++ s) ≠ [] → e.name ≠ "GoogleSQL:" ++ s := fun s hu hs => hu (hs ▸ (externs_not_builtin cs e he s hs).2)
+  have key : ∀ s, GoogleSql.Tree.hasMeaning ("GoogleSQL:" ++ s) ≠ false → e.name ≠ "GoogleSQL:" ++ s := fun s hu hs => absurd (hs ▸ (externs_not_builtin cs e he s hs).2) hu
   simp only [GoogleSql.Tree.helperNames, List.mem_cons, List.not_mem_nil, or_false] at hm
   rcases hm with h | h | h | h | h | h
   · exact key "row_number" (by decide +kernel) h

@@ -148,7 +148,7 @@ def noVisits : Database := fun n => if n = "customers" then some [[Value.int 1, 
 
 /-- A world that keeps the contract: it fails for a NULL and scores 0 otherwise. -/
 def world : RunWorld := ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ a =>
-  if a.rows.any (fun r => decide (r[1]? = some none)) then .error .external else .ok [[some (.float zero)]]⟩
+  if a.rows.any (fun r => decide (r[1]? = some none)) then .error .external else .ok [[some (.float zero)]], fun _ => .plain⟩
 
 theorem conforms : world.Conforms decls.contracts := by
   intro n c hc

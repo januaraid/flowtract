@@ -238,11 +238,11 @@ def runsCoveredText : String :=
 
 意味: 対象が、パイプラインのテーブルを読む論理ビューであるとき、検証が何を述べ、何を述べないか。 -/
 def settledViewScope : String :=
-  "The target is a logical view over tables of the pipeline. What is verified is the view's own query, evaluated once after one run of the dependency closure built these tables: the rows it yields then, for every input that satisfies the premises. That the view is read so, with the external inputs it reads itself unchanged since that run, is listed as an outside premise. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
+  "The target is a logical view over tables of the pipeline. What is verified is the view's own query, evaluated once after one run of the dependency closure built these tables: the rows it yields then, for every input that satisfies the premises. That the view is read so, with the external inputs it reads itself unchanged since that run, is listed as an outside premise. Who reads it, and when, may differ from the run: a value such as SESSION_USER in the view is that of the reader. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the run and the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
 
 /-- 意味: 対象が、テーブルの上の論理ビューであるとき、外部で確認する前提の文。 -/
 def viewReadingPremise : String :=
-  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
+  "The target is a logical view that is read after the tables it depends on were built. When it is read, these tables hold what one run of the dependency closure left, and the external input tables that the view itself reads hold the rows they held during that run. The time of reading, the user who reads and all else that a result does not take from its arguments alone (SESSION_USER, the rules of a named time zone, keys in Cloud KMS) belong to the reading and may differ from the run, and so may the result of an external function, also where its contract promises equal results for equal arguments in the whole run: that promise holds within the run and within the reading, not between them. What the view shows while the tables are being rebuilt, or after such an input changed and before the next run, is not part of the model."
 
 /-- The premise stated for the table of a node that keeps its content between the runs.
 
@@ -286,13 +286,32 @@ structure ContractDecl where
 
 /-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
 def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
-  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same ∧ c.effect = d.effect
+  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.options = d.options ∧ c.rows = d.rows ∧ c.same = d.same.map Same.declared ∧ c.effect = d.effect
 
 instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
 def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
-  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, same := d.same, effect := d.effect }
+  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, options := d.options, rows := d.rows, effect := d.effect }
+
+/-- 意味: 契約 `c` のデータを、ノード `reader` が実行の後の読み取りである証明目標に置く形にしたもの。そのようなノードが無ければ、そのまま。 -/
+def ContractDecl.apart (reader : Option String) (c : ContractDecl) : ContractDecl :=
+  match reader with
+  | none => c
+  | some n => { c with same := c.same.map (·.apart n) }
+
+/-- **The contract a goal speaks about**: the one of the project, whose promise about a whole run does not reach a reading after the run.
+
+意味: プロジェクトの契約 `x` を、証明目標に置く形にしたもの。対象が、テーブルを読むビューでなければ、`x` のまま。そうであれば、1 回の実行の全体に
+ついての約束だけが、実行の後の読み取りを除いたものになる（`Scope.apart`）。 -/
+def ContractDecl.seen (d : ContractDecl) (x : Core.Contract) : Core.Contract :=
+  match d.same with
+  | some ⟨.apart n, _⟩ => x.apart n
+  | _ => x
+
+theorem ContractDecl.seen_data (d : ContractDecl) (x : Core.Contract) : (d.seen x).callee = x.callee ∧ (d.seen x).form = x.form ∧ (d.seen x).consts = x.consts ∧
+    (d.seen x).rows = x.rows ∧ (d.seen x).allows = x.allows ∧ (d.seen x).fails = x.fails := by
+  unfold ContractDecl.seen; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ### The types of a plan depend on the data of the contracts only -/
 
@@ -489,8 +508,15 @@ def states (d : Delivered) : List Schema.Table := (d.nodes.filter (·.hasState))
 /-- 意味: 場合 `p` に、実行の前に在るテーブル。 -/
 def present (d : Delivered) (p : String → Branch) : List Schema.Table := d.states.filter fun t => (p t.table).present
 
-/-- 意味: 契約の定数 `all` のうち、閉包が呼ぶ相手の契約。 -/
-def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.contracts.filterMap (all[·.index]?)
+/-- 意味: 対象が、パイプラインのテーブルを読む論理ビューであるときの、その名前。実行の後に読むノードである（`Translate.settled`）。 -/
+def reader (d : Delivered) : Option String :=
+  if d.nodes.any fun n => n.name = d.target && n.kind = Adapter.kindName .view && !n.view then some d.target else none
+
+/-- 意味: 閉包が呼ぶ相手の契約のデータを、証明目標に置く形にしたもの。 -/
+def goalContracts (d : Delivered) : List ContractDecl := d.contracts.map (·.apart d.reader)
+
+/-- 意味: 契約の定数 `all` のうち、閉包が呼ぶ相手の契約を、証明目標に置く形にしたもの。 -/
+def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.goalContracts.filterMap fun c => (all[c.index]?).map c.seen
 
 /-- The declarations of the goals. `all`: the constant the project names for its contracts. -/
 def decls (d : Delivered) (all : List Core.Contract) : GoogleSql.Core.Decls where
@@ -501,7 +527,7 @@ def required (d : Delivered) (n : String) : List Nat := ((d.inputs.find? (·.tab
 
 /-- 意味: 読み取った契約が、プロジェクトの定数にある契約と同じであること。 -/
 def ContractsOk (d : Delivered) (all : List Core.Contract) : Prop :=
-  ∀ c ∈ d.contracts, ∃ x, all[c.index]? = some x ∧ c.Describes x
+  ∀ c ∈ d.goalContracts, ∃ x, all[c.index]? = some x ∧ c.Describes x
 
 /-- The declarations with contracts that promise nothing: what a run of the tool can compute with. -/
 def data (d : Delivered) : Core.Decls := { d.decls [] with contracts := d.contracts.map (·.contract) }
@@ -530,20 +556,62 @@ section
 variable {d : Delivered} {all : List Core.Contract}
 
 private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, all[c.index]? = some x ∧ c.Describes x) →
-    (l.filterMap (all[·.index]?)).map (·.callee) = l.map (·.callee) ∧
-    ∀ f, ((l.filterMap (all[·.index]?)).find? fun c => c.callee = f).map (fun c => (c.form, c.consts)) =
+    (l.filterMap fun c => (all[c.index]?).map c.seen).map (·.callee) = l.map (·.callee) ∧
+    ∀ f, ((l.filterMap fun c => (all[c.index]?).map c.seen).find? fun c => c.callee = f).map (fun c => (c.form, c.consts)) =
       ((l.map (·.contract)).find? fun c => c.callee = f).map fun c => (c.form, c.consts)
   | [], _ => ⟨rfl, fun _ => rfl⟩
   | c :: l, hl => by
     obtain ⟨x, h1, h2, h3, -, -, h4, -⟩ := hl c List.mem_cons_self
     obtain ⟨i1, i2⟩ := describes (l := l) fun c hc => hl c (List.mem_cons_of_mem _ hc)
-    refine ⟨by simp [h1, h2, i1], fun f => ?_⟩
-    simp only [List.filterMap_cons, h1, List.map_cons, List.find?_cons, ContractDecl.contract, h2]
+    obtain ⟨e1, e2, e3, -⟩ := c.seen_data x
+    refine ⟨by simp [h1, h2, i1, e1], fun f => ?_⟩
+    simp only [List.filterMap_cons, h1, Option.map_some, List.map_cons, List.find?_cons, ContractDecl.contract, e1, h2]
     by_cases e : c.callee = f
-    · simp [e, h3, h4]
+    · simp [e, e2, e3, h3, h4]
     · simpa [e, ContractDecl.contract, Function.comp_def] using i2 f
 
-theorem sameData (hc : d.ContractsOk all) : SameData d.data (d.decls all) := ⟨rfl, fun f => ((describes hc).2 f).symm⟩
+/-- 題名: 対象が、テーブルを読むビューであるとき、証明目標の契約では、実行の全体についての約束が、そのビューを後で読むことに及ばない
+
+**The contracts of the goals of a view over tables**: each is one of the project, with the reading apart (`Core.RunWorld.reading_free`).
+
+変数:
+* `all` — プロジェクトの契約の定数
+* `n` — 対象のビュー -/
+theorem reader_contracts (ha : d.ContractsOk all) {n : String} (hr : d.reader = some n) : ∀ c ∈ d.contractsOf all, ∃ x ∈ all, c = x.apart n := by
+  intro c hc
+  obtain ⟨z, hz, h1⟩ := List.mem_filterMap.1 hc
+  obtain ⟨x, h2, rfl⟩ := Option.map_eq_some_iff.1 h1
+  refine ⟨x, List.mem_of_getElem? h2, ?_⟩
+  obtain ⟨x', h3, h4⟩ := ha z hz
+  obtain rfl : x = x' := Option.some.inj (h2.symm.trans h3)
+  obtain ⟨y, -, rfl⟩ := List.mem_map.1 hz
+  have h5 := h4.2.2.2.2.2.2.2.1
+  rw [hr] at h5 ⊢
+  simp only [ContractDecl.apart, ContractDecl.seen] at h5 ⊢
+  cases hs : y.same with
+  | none => rw [hs] at h5; simp only [Option.map_none] at h5 ⊢; cases x; simp_all [Core.Contract.apart]
+  | some k =>
+    obtain ⟨sc, cols⟩ := k
+    rw [hs] at h5
+    cases sc with
+    | statement => cases x; simp_all [Core.Contract.apart, Same.apart, Same.declared]
+    | run => rfl
+    | apart _ => rfl
+
+theorem goalContracts_contract (d : Delivered) : d.goalContracts.map (·.contract) = d.contracts.map (·.contract) := by
+  simp only [goalContracts, List.map_map]
+  refine List.map_congr_left fun c _ => ?_
+  simp only [Function.comp, ContractDecl.apart]; split <;> rfl
+
+theorem goalContracts_callee (d : Delivered) : d.goalContracts.map (·.callee) = d.contracts.map (·.callee) := by
+  simp only [goalContracts, List.map_map]
+  refine List.map_congr_left fun c _ => ?_
+  simp only [Function.comp, ContractDecl.apart]; split <;> rfl
+
+theorem sameData (hc : d.ContractsOk all) : SameData d.data (d.decls all) := ⟨rfl, fun f => by
+  have h := ((describes hc).2 f).symm
+  rw [d.goalContracts_contract] at h
+  exact h⟩
 
 /-- 題名: 変換が確かめた型は、証明の対象でもそのまま成り立つ
 
@@ -555,8 +623,9 @@ theorem Checked.wellTyped (h : d.Checked) (hc : d.ContractsOk all) : Stages.Well
 
 /-- The part `distinct` of the declarations being sound. -/
 theorem Checked.contracts_distinct (h : d.Checked) (hc : d.ContractsOk all) : ((d.decls all).contracts.map (·.callee)).Nodup := by
-  show ((d.contracts.filterMap (all[·.index]?)).map (·.callee)).Nodup
-  rw [(describes hc).1]; exact h.distinct
+  show ((d.contractsOf all).map (·.callee)).Nodup
+  unfold contractsOf
+  rw [(describes hc).1, d.goalContracts_callee]; exact h.distinct
 
 end
 

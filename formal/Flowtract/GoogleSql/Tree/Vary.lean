@@ -31,10 +31,7 @@ theorem World.Varies.conforms {w w' : World} (h : w.Varies w') {cs : List Contra
     rw [e]; exact (hw c hc).permits s' a ha
   · obtain ⟨r, hr, e⟩ := h.ext s c.callee a
     obtain ⟨r', hr', e'⟩ := h.ext s' c.callee b
-    refine (hw c hc).same k hk r r' a b t u ?_ ha hb hab (e ▸ ht) (e' ▸ hu)
-    cases hs' : k.scope with
-    | run => trivial
-    | statement => rw [hs'] at hs; exact hr.trans (Eq.trans hs hr'.symm)
+    exact (hw c hc).same k hk r r' a b t u (hs.of_node hr hr') ha hb hab (e ▸ ht) (e' ▸ hu)
 
 /-- 意味: 場所 `t` が、場所 `s` か、その下にあること。 -/
 def Site.Below (t s : Site) : Prop := t.node = s.node ∧ s.place <:+ t.place

@@ -47,6 +47,20 @@ def entry : BuiltinFn → Entry
   | .crypt f => Partly.entry f
   | .sketch f => Partly.entry f
 
+/-- 意味: その引数での結果が、文書によれば引数だけで決まり、誰がいつ実行しても同じであること（`Partly.lasting`）。 -/
+def lasting : BuiltinFn → List Value → Bool
+  | .text f => Partly.lasting f
+  | .number f => Partly.lasting f
+  | .arr f => Partly.lasting f
+  | .time f => Partly.lasting f
+  | .cast f => Partly.lasting f
+  | .json f => Partly.lasting f
+  | .other f => Partly.lasting f
+  | .typed f => Partly.lasting f
+  | .geo f => Partly.lasting f
+  | .crypt f => Partly.lasting f
+  | .sketch f => Partly.lasting f
+
 def code : BuiltinFn → List Nat
   | .text f => 0 :: Partly.code f
   | .number f => 1 :: Partly.code f
@@ -84,9 +98,9 @@ def sig (f : BuiltinFn) : List SqlType → Option SqlType := f.entry.sig
 
 end BuiltinFn
 
-/-- **What a run fixes for the functions of `BuiltinFn`**: one function for each, with the facts of its entry.
+/-- **What is fixed for the functions of `BuiltinFn`**: one function for each, with the facts of its entry.
 
-意味: 1 回の実行での、値を定めきっていない組み込み関数の値。関数ごとに、引数の値から結果が 1 つ決まり、どの結果も、その関数について
+意味: 値を定めきっていない組み込み関数の値。関数ごとに、引数の値から結果が 1 つ決まり、どの結果も、その関数について
 分かっていること（`Entry.Allows`）に合う。ほかのことは何も分からない。 -/
 structure Fns where
   app : BuiltinFn → List Value → Except Err Value
@@ -128,16 +142,46 @@ theorem Fns.value_succeeds (F : Fns) {f : BuiltinFn} {ts : List SqlType} {u : Sq
     (ht : Row.Typed vs ts) (h : f.entry.total = true ∨ f.entry.fails vs = false) : ∃ v, F.value f vs = .ok v :=
   h.elim (F.value_allowed hs ht).value (F.value_allowed hs ht).succeeds
 
+/-- **The functions a node of a run has**: those of the run where the result rests on the arguments alone, those of the node elsewhere.
+
+意味: 1 つのノードでの関数の値。結果が引数だけで決まるところ（`BuiltinFn.lasting`）では、実行の全体で共通の `F` の値、ほかでは、そのノードの `own` の値。 -/
+def Fns.mix (F own : Fns) : Fns where
+  app f vs := if f.lasting vs then F.app f vs else own.app f vs
+  allowed f ts u vs hs ht := by
+    split
+    · exact F.allowed f ts u vs hs ht
+    · exact own.allowed f ts u vs hs ht
+  error f vs x h := by
+    split at h
+    · exact F.error _ _ _ h
+    · exact own.error _ _ _ h
+
+theorem Fns.mix_value {F own : Fns} {f : BuiltinFn} {vs : List Value} :
+    (F.mix own).value f vs = if f.lasting vs then F.value f vs else own.value f vs := by
+  unfold Fns.value Fns.mix
+  cases f.entry.known vs <;> simp
+
+theorem Fns.mix_self (F : Fns) : F.mix F = F := by
+  cases F
+  simp only [Fns.mix, ite_self]
+
+theorem Fns.mix_mix (F own G : Fns) : F.mix (own.mix G) = F.mix G := by
+  simp only [Fns.mix, Fns.mk.injEq]
+  funext f vs
+  split <;> rfl
+
 instance {ε α : Type} [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α)
   | .ok a, .ok b => decidable_of_iff (a = b) (by simp)
   | .error a, .error b => decidable_of_iff (a = b) (by simp)
   | .ok _, .error _ | .error _, .ok _ => .isFalse nofun
 
-/-- 意味: 反例が仮定する、値を定めきっていない関数の値 1 つ。関数、引数の値、結果。 -/
+/-- 意味: 反例が仮定する、値を定めきっていない関数の値 1 つ。関数、引数の値、結果。結果が引数だけで決まらない関数（`BuiltinFn.lasting` が偽）では、
+値はノードごとに違いうるので、どのノードでの値かを `node` に書く。ほかの関数では書かない。 -/
 structure BuiltinValue where
   fn : BuiltinFn
   args : List Value
   result : Except Err Value
+  node : Option String := none
   deriving DecidableEq
 
 /-- **A finite list of values**, as a counterexample states it, put in the place of the values of `F`. A value that does not
