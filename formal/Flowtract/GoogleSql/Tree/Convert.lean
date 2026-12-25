@@ -435,6 +435,22 @@ end
 /-- The plans of the queries named by WITH. -/
 abbrev Withs := List (String × Plan)
 
+/-- The condition that is always TRUE. -/
+abbrev yesExpr : Core.Expr := .lit .bool (Value.bool true)
+
+/-- The join of two plans. A condition with a subquery or an external call becomes the filter over all pairs of rows; for an outer join it is
+refused. `hs` has to be evaluated before the condition `c`. -/
+def joinPlan (D : Decls) (o : Outer) (h : Head) (kind : String) (j : Core.JoinKind × Plan × Plan) (c : Core.Expr) (hs : List Hoist) : V Plan :=
+  let cols := j.2.1.cols ++ j.2.2.cols
+  let pairs := fun c => Rel.join j.1 j.2.1.cols.length j.2.2.cols.length c j.2.1.rel j.2.2.rel
+  match hs with
+  | [] => do checked D o (← pick (slots cols) h.cols (pairs c))
+  | _ :: _ => do
+    if kind ≠ "INNER" then
+      refuse (.value "ResolvedJoinScan" "expression" "a subquery or an external call in the condition of an outer join" "an expression without one")
+    let q ← checked D o (← pick (slots cols) cols (pairs yesExpr))
+    checked D o (← pick (slots q.cols ++ hs.map fun _ => none) h.cols (.filter c (hoist hs q.cols.length q.rel)))
+
 abbrev noHoist (n : Nat) (hs : List Hoist) (where_ : String) : V Unit :=
   if n = 0 ∧ hs.isEmpty then .ok () else refuse (.value where_ "expression" "a subquery or an external call" "an expression without one")
 
@@ -671,8 +687,8 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let lr ← both (l.conv D W o) (r.conv D W o)
     let j ← joinOf kind lr.1 lr.2
     if !separateIds j.2.1.cols j.2.2.cols then bad "ResolvedJoinScan" "both sides have a column of one id"
-    let c ← On.conv D W o (slots (j.2.1.cols ++ j.2.2.cols)) on
-    checked D o (← pick (slots (j.2.1.cols ++ j.2.2.cols)) h.cols (.join j.1 j.2.1.cols.length j.2.2.cols.length c j.2.1.rel j.2.2.rel))
+    let (c, hs) ← On.conv D W o (slots (j.2.1.cols ++ j.2.2.cols)) on
+    joinPlan D o h kind j c hs
   | .aggregate h i keys as => do
     let q ← i.conv D W o
     let (ks, hs) ← Computed.conv D W o (slots q.cols) keys
@@ -772,13 +788,10 @@ def Scan.sorted (D : Decls) (W : Withs) (o : Outer) : Scan → V OrderedPlan
   | .singleRow _ | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf .. =>
     refuse (.value "ResolvedSubqueryExpr" "subquery" "an ordered query of another form" "ORDER BY, with LIMIT and computed columns above it")
 
-/-- The condition of a join. -/
-def On.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Option Expr → V Core.Expr
-  | none => .ok (.lit .bool (Value.bool true))
-  | some e => do
-    let (c, hs) ← e.conv D W o cur
-    noHoist 0 hs "ResolvedJoinScan"
-    .ok c
+/-- The condition of a join, with what has to be evaluated before it. -/
+def On.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Option Expr → V (Core.Expr × List Hoist)
+  | none => .ok (yesExpr, [])
+  | some e => e.conv D W o cur
 
 /-- The rows UNNEST expands; without an input one row without columns. -/
 def Input.conv (D : Decls) (W : Withs) (o : Outer) : Option Scan → V Plan

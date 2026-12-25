@@ -79,7 +79,8 @@ theorem conv_type {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D 
       obtain ⟨_, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
   | _, .join hd k l r on u, _, h => by
     simp only [Scan.conv, bind_ok, bad_else] at h
-    obtain ⟨_, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
+    obtain ⟨_, _, _, _, _, _, _, h⟩ := h
+    rcases joinPlan_ok h with ⟨_, _, _, h⟩ | ⟨_, _, _, _, _, _, _, _, h⟩ <;> exact checked_type' h
   | _, .aggregate hd i keys as, _, h => by
     simp only [Scan.conv, bind_ok, bad_else] at h
     obtain ⟨_, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
@@ -580,12 +581,9 @@ theorem Groups.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w nod
     · exact (Groups.run hw hx hO rest h2 a ha).nones
 
 theorem On.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
-    ∀ (on : Option Expr) {e : Core.Expr}, On.conv D W O cur on = .ok e → ∀ p, on = some p → ERun (meaning D w node) x o cur p
-  | none, _, _ => nofun
-  | some p, _, h => by
-    simp only [On.conv, bind_ok] at h
-    obtain ⟨⟨e, hs⟩, h1, _⟩ := h
-    rintro _ ⟨⟩; exact Expr.run hw hx hO p h1
+    ∀ (on : Option Expr) {e : Core.Expr} {hs : List Hoist}, On.conv D W O cur on = .ok (e, hs) → ∀ p, on = some p → ERun (meaning D w node) x o cur p
+  | none, _, _, _ => nofun
+  | some p, _, _, h => by rintro _ ⟨⟩; exact Expr.run hw hx hO p h
 
 theorem Cond.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} {outer : Bool} :
     ∀ (on : Option Expr) {p : Option Core.Expr}, Cond.conv D W O cur outer on = .ok p → ∀ p, on = some p → ERun (meaning D w node) x o cur p
@@ -791,7 +789,11 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
         exact with_left ((h8 r hrl).place hi)
   | .join hd k l r on u, _, h => by
     simp only [Scan.conv, bind_ok, both_ok, bad_else] at h
-    obtain ⟨⟨p, q⟩, ⟨h1, h2⟩, j, h3, h4, c, h5, P0, h6, h⟩ := h
+    obtain ⟨⟨p, q⟩, ⟨h1, h2⟩, j, h3, h4, ⟨c, hs⟩, h5, hj⟩ := h
+    have pass : ∀ r' : Asn, Filled (slots (j.2.1.cols ++ j.2.2.cols)) r' → ∀ c ∈ hd.cols, ∃ v, r' c.id = some v := fun r' hr => by
+      rcases joinPlan_ok hj with ⟨_, _, h6, _⟩ | ⟨_, _, _, _, _, h6, h7, h8, _⟩
+      · exact pick_filled h6 hr
+      · rw [checked_pick h6 h7] at h8; exact pick_filled h8 hr.nones
     have hk : k ∈ ["INNER", "LEFT", "RIGHT", "FULL"] := by
       rcases joinOf_ok h3 with ⟨_, _, ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩⟩ | ⟨h, _⟩ <;> simp [h]
     -- the columns of both sides, in whatever order the plan has them
@@ -810,7 +812,7 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     cases res with
     | error e => exact .err (.joinErr hl hr h7)
     | ok lh =>
-      refine .of (fun l' => .join (hits := lh.2) hk hl hr h7) fun r' hr2 => pick_filled h6 ?_
+      refine .of (fun l' => .join (hits := lh.2) hk hl hr h7) fun r' hr2 => pass r' ?_
       rcases List.mem_append.1 hr2 with hr2 | hr2
       · obtain ⟨a, ha, ⟨b, hb, rfl⟩ | rfl⟩ := h8 lh.1 lh.2 rfl r' hr2
         · exact hj _ (fun c hc => with_left (filled_slots.1 (hl' a ha) c hc)) (fun c hc => with_right (filled_slots.1 (hr' b hb) c hc))
