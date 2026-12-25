@@ -33,6 +33,7 @@ import Flowtract.Schema.Import
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Losses
+import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.Verify.InputPremises
 import Flowtract.Verify.EndToEnd
 import Flowtract.GoogleSql.Core.PathsRun
@@ -1306,6 +1307,18 @@ def requirements : List Entry := [
           trust := "期限は行を消すだけで、ほかに何も変えないこと。期限の長さは、UTC での分割の終わりから数えること。行を変える文が、その対象のテーブルを文の中の問い合わせでも読むとき、問い合わせが読んだ行は、対象にもまだ在ること。"
           outOfScope := "宣言に書かれていない期限と、宣言と違う分割や、宣言より短い期限。どの文も始まってから 24 時間以内に行を読み終えることとともに、外部で確認する前提に挙げる。" },
         statements := [``Flowtract.GoogleSql.Tree.Fading.scan_ok, ``Flowtract.GoogleSql.Tree.Stmt.losses_ev, ``Flowtract.GoogleSql.Tree.Dml.losses_ev, ``Flowtract.GoogleSql.Tree.Aging.stays_mono, ``Flowtract.GoogleSql.Tree.Scan.loseRows_ok, ``Flowtract.GoogleSql.Tree.Target.lose_some, ``Flowtract.Translate.losing_same, ``Flowtract.Translate.Script.commands_same, ``Flowtract.Translate.ages_free, ``Flowtract.Translate.expiring_full] },
+      { title := "期限のあるテーブルを読む計画では、期限に達していない分割の行がすべて読まれることと、どの日の行が期限に達していないかを、作成者が証明に使える",
+        description := {
+          summary := "「直近の日の注文は、どれも出力に在る」という要件を、途中のテーブルの古い行が期限で消えても、証明できるようにする。日ごとの分割で期限が 30 日なら、文を始めた日と、その前の 29 日の行は消えていない。最終テーブルを作る文の時点で期限に達していない行は、それより前に始めた、途中のテーブルの文でも、消えていない。"
+          scene := some {
+            who := "30 日で古い行が消えるテーブルを途中に置くデータ開発者"
+            situation := "直近の日の注文が欠けないことを、要件として書いた"
+            wants := "行が消えることの細かい式を読み解かずに、直近の日の行が残ることを証明に使う" }
+          technical := [.list [
+            "証明目標の計画の中の、期限のあるテーブルを読む部分は、定義によって Aging.survivors と同じ式である。そこに期限に達していない行が在ることは survivors_mem が、読まれる行がどれもテーブルの行であることは survivors_from が、この部分がエラーになりうる計算を加えないことは survivors_risks が述べる。",
+            "どの日の行が期限に達していないかは stays_day が、前の文では消えていないことは stays_before が述べる。文の時点の順は、証明目標の前提（MomentsFit）にある。"]]
+          limits := "stays_day は、日ごとの分割で、2159-12-31 までの日について述べる。ほかの単位では、Aging.stays の定義から示す。" },
+        statements := [``Flowtract.GoogleSql.Tree.Aging.survivors_mem, ``Flowtract.GoogleSql.Tree.Aging.survivors_from, ``Flowtract.GoogleSql.Tree.Aging.survivors_risks, ``Flowtract.GoogleSql.Tree.Aging.stays_day, ``Flowtract.GoogleSql.Tree.Aging.stays_before] },
       { title := "解析器の答えを使う前の判定と、解析器への最初の依頼は、渡された答えによって変わらない",
         description := {
           summary := "成果物の読み取り、解析器とランタイムの照合、スキーマと契約の宣言、論理ビューに更新か NULL を許さない列の宣言があるかの判定と、最初に解析器へ尋ねる内容は、解析器が何を答えても同じである。"

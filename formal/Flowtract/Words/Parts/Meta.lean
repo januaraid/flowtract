@@ -1,6 +1,7 @@
 import Flowtract.Words.Conversion
 import Flowtract.GoogleSql.Tree.Script.Fading
 import Flowtract.Translate.Losses
+import Flowtract.GoogleSql.Tree.Kept
 
 /-!
 # Flowtract.Words.Parts.Meta — words for metadata of BigQuery as an input tables at an earlier point in time, and tables that lose rows by age
@@ -149,6 +150,17 @@ reading_phrase agStays (a : Tree.Aging) (now : Int) (v : Value) : "時点{now}�
 reading_phrase agFits (a : Tree.Aging) : "{a}で、消えうる行を決められるかどうか" note "列が DATE、DATETIME、TIMESTAMP で、単位が時、日、月、年のとき。" := a.fits
 reading_phrase agFree (D : Tree.Decls) : "{D}が、期限の判定に使う組み込み関数の名前に、外部処理を宣言していない" := Tree.Aging.Free D
 reading_phrase agTimed (v : Value) : "{v}が、DATE、DATETIME、TIMESTAMP のどれかの値である" := Tree.Aging.Timed v
+reading_phrase agLoose (k : Nat) : "列{k}の乱数が 0.5 より小さいことを表す式" := Tree.Aging.loose k
+reading_phrase agAsked (a : Tree.Aging) (i k : Nat) : "分割の列が列{i}、乱数の列が列{k}からの 3 つのときの、{a}で消えない行に限って必ず TRUE になる式" := a.asked i k
+reading_phrase agDrawn (q : Rel) : "{q}の行ごとに、決まらない乱数を 1 列足す問い合わせ" := Tree.Aging.drawn q
+reading_phrase agSurvivors (a : Tree.Aging) (i k : Nat) (q : Rel) : "{q}の行のうち、{a}で消えずに読まれる行の問い合わせ（分割の列は列{i}、列の数は{k}）" := a.survivors i k q
+reading_phrase agInner (ch : Choice) : "{ch}のうち、期限のあるテーブルそのものを読むところの分" := Tree.Aging.inner ch
+reading_phrase agPlace (s : Site) : "{s}の中で、期限のあるテーブルそのものを読む場所" := Tree.Aging.place s
+reading_names Flowtract.GoogleSql.Tree.Aging.survivors_mem : "w" => "実行の世界", "db" => "データベース", "ch" => "エンジンの選択", "s" => "場所", "o" => "外側の行", "a" => "分割の期限", "i" => "分割の列の位置", "k" => "列の数", "q" => "読む問い合わせ", "r" => "行", "v" => "分割の列の値"
+reading_names Flowtract.GoogleSql.Tree.Aging.survivors_from : "w" => "実行の世界", "db" => "データベース", "ch" => "エンジンの選択", "s" => "場所", "o" => "外側の行", "a" => "分割の期限", "i" => "分割の列の位置", "k" => "列の数", "q" => "読む問い合わせ", "r" => "読まれた行"
+reading_names Flowtract.GoogleSql.Tree.Aging.survivors_risks : "w" => "実行の世界", "db" => "データベース", "ch" => "エンジンの選択", "s" => "場所", "D" => "宣言", "a" => "分割の期限", "i" => "分割の列の位置", "k" => "列の数", "q" => "読む問い合わせ", "out" => "外側の行"
+reading_names Flowtract.GoogleSql.Tree.Aging.stays_day : "a" => "分割の期限", "n" => "期限の日数", "c" => "文の時点", "d" => "分割の日"
+reading_names Flowtract.GoogleSql.Tree.Aging.stays_before : "a" => "分割の期限", "early" => "前の時点", "late" => "後の時点", "v" => "分割の列の値"
 reading_noun fdRule : "行を失うテーブル" note "名前と、値を持つ列の位置と、分割と期限。分割と期限が分からなければ、どの行も消えうる。" := Tree.Fading
 reading_phrase fdTable (f : Tree.Fading) : "{f}の名前" := f.table
 reading_phrase fdPlaces (f : Tree.Fading) : "{f}の、値を持つ列の位置" := f.places

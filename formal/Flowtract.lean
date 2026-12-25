@@ -179,6 +179,7 @@ import Flowtract.GoogleSql.Tree.FailWin
 import Flowtract.GoogleSql.Tree.FailTree
 import Flowtract.GoogleSql.Tree.Failed
 import Flowtract.GoogleSql.Tree.View
+import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.GoogleSql.Tree.WithDirect
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule
