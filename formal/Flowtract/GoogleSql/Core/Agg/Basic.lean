@@ -15,6 +15,20 @@ def SqlType.groupable : SqlType → Bool
   | .bool | .int64 | .string | .date | .timestamp | .numeric | .bignumeric | .bytes | .time | .datetime | .range _ => true
   | _ => false
 
+mutual
+/-- 意味: `GROUP BY` と `DISTINCT` で組に分けられる型。上の型と、それらの ARRAY と STRUCT。同じ組に入るのは、NULL どうしと、要素や欄がどれも
+同じ組に入るものどうしである。 -/
+def SqlType.keyed : SqlType → Bool
+  | .array t => t.keyed
+  | .struct fs => SqlType.keyedAll fs
+  | t => t.groupable
+def SqlType.keyedField : String × SqlType → Bool
+  | (_, t) => t.keyed
+def SqlType.keyedAll : List (String × SqlType) → Bool
+  | [] => true
+  | f :: fs => SqlType.keyedField f && SqlType.keyedAll fs
+end
+
 def SqlType.isArray : SqlType → Bool
   | .array _ => true
   | _ => false

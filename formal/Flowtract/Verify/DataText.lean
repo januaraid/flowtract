@@ -173,6 +173,7 @@ def fnText : Fn → String
   | .is b => if b then "IS TRUE" else "IS FALSE"
   | .extract .year => "EXTRACT YEAR" | .extract .month => "EXTRACT MONTH" | .extract .day => "EXTRACT DAY"
   | .field i => "field " ++ toString i
+  | .struct names => "STRUCT of " ++ ", ".intercalate names
   | .add => "+" | .sub => "-" | .mul => "*" | .div => "DIV" | .mod => "MOD" | .fdiv => "/" | .neg => "negation" | .abs => "ABS"
   | .eq => "=" | .lt => "<" | .le => "<=" | .not => "NOT" | .isNull => "IS NULL" | .concat => "CONCAT" | .length => "LENGTH"
   | .dateAdd => "DATE_ADD" | .dateDiff => "DATE_DIFF" | .dateTruncMonth => "DATE_TRUNC MONTH" | .currentDate => "CURRENT_DATE"

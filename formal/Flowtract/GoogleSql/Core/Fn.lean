@@ -44,6 +44,8 @@ inductive Fn where
   | toFloat
   /-- Access of the field at a position of a struct. -/
   | field (i : Nat)
+  /-- `STRUCT(a, b)`: the value of a struct with fields of these names. -/
+  | struct (names : List String)
   | arrayLength
   | offset
   /-- CURRENT_TIMESTAMP: one value for the whole statement. -/
@@ -97,7 +99,9 @@ def Fn.app (env : Env) : Fn → List Value → Except Err Value
     | .int a => int64? a.natAbs
     | .float a => .ok (some (.float a.abs))
     | _ => .error .typeMismatch
-  | .eq => cmp eqD
+  | .eq => fun
+    | [some (.struct xs), some (.struct ys)] => eqFields xs ys
+    | vs => cmp eqD vs
   | .lt => cmp ltD
   | .le => cmp leD
   | .not => strict1 fun
@@ -147,6 +151,7 @@ def Fn.app (env : Env) : Fn → List Value → Except Err Value
       | some v => .ok v
       | none => .error .typeMismatch
     | _ => .error .typeMismatch
+  | .struct names => fun vs => if vs.length = names.length then .ok (some (.struct vs)) else .error .typeMismatch
   | .arrayLength => strict1 fun
     | .arr xs => size? .length xs.length
     | _ => .error .typeMismatch
@@ -156,6 +161,11 @@ def Fn.app (env : Env) : Fn → List Value → Except Err Value
         | none => .error .outOfRange
       else .error .outOfRange
     | _, _ => .error .typeMismatch
+
+theorem Fn.eq_app (env : Env) : Fn.eq.app env = equal := by
+  funext vs
+  unfold Fn.app equal
+  rfl
 
 /-! ## Types -/
 
@@ -167,7 +177,8 @@ def Fn.sig : Fn → List SqlType → Option SqlType
   | .fdiv, [.float64, .float64] => some .float64
   | .neg, [.int64] | .abs, [.int64] => some .int64
   | .neg, [.float64] | .abs, [.float64] => some .float64
-  | .eq, [a, b] | .lt, [a, b] | .le, [a, b] => if a = b ∧ a.comparable = true then some .bool else none
+  | .eq, [a, b] => if a = b ∧ a.equatable = true then some .bool else none
+  | .lt, [a, b] | .le, [a, b] => if a = b ∧ a.comparable = true then some .bool else none
   | .not, [.bool] => some .bool
   | .isNull, [_] => some .bool
   | .is _, [.bool] => some .bool
@@ -185,6 +196,7 @@ def Fn.sig : Fn → List SqlType → Option SqlType
   | .now, [] => some .timestamp
   | .concat, [.bytes, .bytes] => some .bytes
   | .length, [.bytes] => some .int64
+  | .struct names, ts => if names.length = ts.length then some (.struct (names.zip ts)) else none
   | .lib f, ts => Family.sig f ts
   | .builtin f, ts => f.sig ts
   | _, _ => none
@@ -196,7 +208,7 @@ def Fn.total : Fn → Bool
   | .builtin f => f.entry.total
   | .now
   | .eq | .lt | .le | .not | .isNull | .is _ | .concat | .dateDiff | .dateTruncMonth | .extract _
-  | .currentDate | .toFloat | .field _ => true
+  | .currentDate | .toFloat | .field _ | .struct _ => true
   | _ => false
 
 theorem builtin_sound {env : Env} {f : BuiltinFn} {ts : List SqlType} {u : SqlType} {vs : List Value} (hs : f.sig ts = some u)
@@ -214,7 +226,11 @@ theorem Fn.app_typed (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
   unfold Fn.sig at hs
   split at hs
   -- comparisons
-  case h_14 | h_15 | h_16 =>
+  case h_14 =>
+    split at hs <;> cases hs
+    obtain ⟨a, b, rfl, -, -⟩ := typed_two ht
+    exact equal_typed (Fn.eq_app env ▸ h)
+  case h_15 | h_16 =>
     split at hs <;> cases hs
     obtain ⟨a, b, rfl, -, -⟩ := typed_two ht
     exact cmp_typed h
@@ -225,6 +241,15 @@ theorem Fn.app_typed (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
     simp only at hw
     split at hw <;> cases hw
     exact fieldsHaveType_get hx hs ‹_›
+  case h_34 names ts =>
+    split at hs <;> cases hs
+    rename_i hn
+    have hl := ht.length
+    simp only [Fn.app, hl, hn, ↓reduceIte] at h
+    cases h
+    refine hasType_some.2 ?_
+    unfold Datum.HasType
+    rwa [List.map_snd_zip (Nat.le_of_eq hn.symm)]
   all_goals first
     | exact Family.typed hs ht h
     | (have := (builtin_sound (env := env) hs ht).2
@@ -265,7 +290,14 @@ theorem Fn.app_total (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
     (hs : f.sig ts = some u) (ht : Row.Typed vs ts) (hf : f.total = true) : ∃ v, f.app env vs = .ok v := by
   unfold Fn.sig at hs
   split at hs
-  case h_14 | h_15 | h_16 =>
+  case h_14 =>
+    split at hs <;> cases hs
+    rename_i hc
+    obtain ⟨rfl, hc⟩ := hc
+    obtain ⟨a, b, rfl, ha, hb⟩ := typed_two ht
+    rw [Fn.eq_app]
+    exact equal_total hc ha hb
+  case h_15 | h_16 =>
     split at hs <;> cases hs
     rename_i hc
     obtain ⟨rfl, hc⟩ := hc
@@ -281,6 +313,10 @@ theorem Fn.app_total (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
     · cases x <;> simp only [Datum.HasType] at hx
       obtain ⟨w, hw, -⟩ := Row.Typed.get hx hs
       exact ⟨w, by simp [Fn.app, strict1, hw]⟩
+  case h_34 names ts =>
+    split at hs <;> cases hs
+    rename_i hn
+    exact ⟨some (.struct vs), by simp only [Fn.app, ht.length, hn, ↓reduceIte]⟩
   all_goals first
     | exact Family.totals hs ht hf
     | exact (builtin_sound (env := env) hs ht).1.value hf
@@ -332,6 +368,11 @@ theorem Fn.app_size {env : Env} {f : Fn} {vs : List Value} {k : SizeKind} (h : f
   cases f with
   | lib f => exact Family.size h
   | builtin f => cases env.fns.value_error h
+  | eq =>
+    simp only [Fn.app] at h
+    split at h
+    · exact absurd h (eqFields_size _ _ _)
+    · exact absurd h (cmp_size _)
   | _ =>
     simp only [Fn.app, arith, cmp, intOp, strict1, strict2, int64?, date?, float?, size?] at h
     (repeat' split at h) <;> simp_all [Fn.measures]

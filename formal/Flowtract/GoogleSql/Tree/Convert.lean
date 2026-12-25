@@ -168,6 +168,20 @@ def inSub (n : Nat) : Rel → Rel :=
 def arraySub (t : SqlType) : Rel → Rel :=
   over (.ifNull (.col 0) (.lit t (some (.arr [])))) [⟨.arrayAgg, [.col 0]⟩]
 
+/-- 意味: 行の順序に意味がある走査の計画。`rel` の行を、`order` の順に並べたものが、走査の行である。同順位の行の順は決まらない。`cur` は `rel` の列で、
+走査が上に渡さない列は、番号の無い列とする。 -/
+structure OrderedPlan where
+  cur : Slots
+  rel : Rel
+  order : List (Core.Expr × Core.Dir)
+
+/-- The columns `cols` of a row; the others stay in the row without a name. -/
+def shown (cols : List Col) (cur : Slots) : Slots := cur.map fun s => s.filter fun c => cols.contains c
+
+/-- 意味: `ARRAY(SELECT … ORDER BY …)` の値。`j` 番目の列の値を、並べた順に集める。行が無ければ、空の配列。 -/
+def arrayBy (t : SqlType) (r : OrderedPlan) (j : Nat) : Rel :=
+  over (.ifNull (.col 0) (.lit t (some (.arr [])))) [⟨.arrayAggBy none (r.order.map (·.2)), .col j :: r.order.map (·.1)⟩] r.rel
+
 /-! ## Columns -/
 
 def bad {β : Type} (what detail : String) : V β := refuse (.inconsistent what detail)
@@ -467,17 +481,38 @@ def subKind (kind : String) : V Core.SubKind :=
   if kind = "SCALAR" then .ok .scalar else if kind = "EXISTS" then .ok .exists
   else refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY and IN")
 
-/-- The columns handed to a subquery, with their positions in the row around it. -/
-def handed (cur : Slots) (ps : List (Col × Bool)) : V (List (Col × Nat)) :=
-  ps.mapM fun p => do
-    if p.2 then refuse (.value "ResolvedSubqueryExpr" "parameter_list" "a column of a query two levels out" "columns of the query around it")
-    .ok (p.1, ← place cur p.1)
+/-- The columns handed to a subquery, with their positions in the row in which it is evaluated. A column of a query two levels out is not
+in that row; it is computed as one more column first, the next of which has the position `n`. -/
+def handedFrom (o : Outer) (cur : Slots) : Nat → List (Col × Bool) → V (List (Col × Nat) × List Hoist)
+  | _, [] => .ok ([], [])
+  | n, (c, false) :: ps => do
+    let i ← place cur c
+    let r ← handedFrom o cur n ps
+    .ok ((c, i) :: r.1, r.2)
+  | n, (c, true) :: ps => do
+    let e ← colExpr o cur c true
+    let r ← handedFrom o cur (n + 1) ps
+    .ok ((c, n) :: r.1, .value e :: r.2)
 
-/-- The types of a row in which a subquery is evaluated. -/
+def handed (o : Outer) (cur : Slots) (n : Nat) (ps : List (Col × Bool)) : V (List (Col × Nat) × List Hoist) := do
+  if !distinctIds (ps.map (·.1)) then bad "ResolvedSubqueryExpr" "a column is handed over twice"
+  handedFrom o cur n ps
+
+/-- The columns of a query two levels out that a subquery sees. -/
+def outerSlots (ps : List (Col × Bool)) : Slots := (ps.filter (·.2)).map fun p => some p.1
+
+/-- The names of the fields of a STRUCT type. -/
+def structNames (t : Ty) : V (List String) := do
+  match ← sqlType t with
+  | .struct fs => .ok (fs.map (·.1))
+  | _ => bad "ResolvedMakeStruct" "a type that is no STRUCT"
+
+/-- The types of a row in which a subquery is evaluated. A column without an id holds another subquery or call of the same expression; the
+subquery cannot read it, so its type does not matter here. The plan of the whole scan is checked again with the types it really has. -/
 def rowTypes (cur : Slots) : V (List SqlType) :=
   cur.mapM fun c => match c with
     | some c => sqlType c.type
-    | none => refuse (.value "ResolvedSubqueryExpr" "subquery" "beside another subquery or call" "one at a time")
+    | none => .ok .bool
 
 mutual
 
@@ -517,35 +552,47 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
     else match castOf a.type t with
       | some f => .ok (if safe then .safe f [e] else .call f [e], hs)
       | none => refuse (.value "ResolvedCast" "type" (a.type.show ++ " to " ++ t.show ++ if safe then " (SAFE_CAST)" else "") castsText)
-  | .makeStruct .. => refuse (.node "expression" "ResolvedMakeStruct")
+  | .makeStruct t as => do
+    let (es, hs) ← Exprs.conv D W o cur as
+    if es.length ≠ as.length then bad "ResolvedMakeStruct" "a field without a value"
+    let names ← structNames t
+    if names.length ≠ es.length then bad "ResolvedMakeStruct" "the type has another number of fields"
+    .ok (.call (.struct names) es, hs)
   | .getField _ a i => do
     let (e, hs) ← a.conv D W o cur
     .ok (.call (.field i) [e], hs)
   | .subquery _ kind ps (some a) s => do
     if kind ≠ "IN" then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY and IN")
     let (e, hs) ← a.conv D W o cur
-    if !hs.isEmpty then refuse (.value "ResolvedSubqueryExpr" "in_expr" "a subquery or an external call" "an expression without one")
-    let cols ← handed (cur ++ [none]) ps
-    let types ← rowTypes cur
+    let r ← handed o cur (cur.length + hs.length + 1) ps
+    let types ← rowTypes (cur ++ hs.map fun _ => none)
     let t ← sqlType a.type
-    let q ← s.conv D W ⟨cols, types ++ [t]⟩
+    let more ← rowTypes (outerSlots ps)
+    let q ← s.conv D W ⟨r.1, types ++ t :: more⟩
     if q.cols.length ≠ 1 then bad "ResolvedSubqueryExpr" "a subquery of IN with several columns"
-    .ok (.col (cur.length + 1), [.value e, .sub .scalar (inSub cur.length q.rel)])
+    .ok (.col (cur.length + (hs ++ .value e :: r.2).length), hs ++ .value e :: r.2 ++ [.sub .scalar (inSub (cur.length + hs.length) q.rel)])
   | .subquery t "ARRAY" ps none s => do
-    if s.head.ordered then refuse (.value "ResolvedSubqueryExpr" "subquery_type" "ARRAY over an ordered query" "ARRAY over a query without ORDER BY")
-    let cols ← handed cur ps
-    let types ← rowTypes cur
+    let r ← handed o cur cur.length ps
+    let types ← rowTypes (cur ++ outerSlots ps)
     let t ← sqlType t
-    let q ← s.conv D W ⟨cols, types⟩
+    if s.head.ordered then
+      let q ← s.sorted D W ⟨r.1, types⟩
+      match s.head.cols with
+      | [c] => do
+        let j ← place q.cur c
+        .ok (.col (cur.length + r.2.length), r.2 ++ [.sub .scalar (arrayBy t q j)])
+      | _ => bad "ResolvedSubqueryExpr" "a subquery of ARRAY with several columns"
+    else
+    let q ← s.conv D W ⟨r.1, types⟩
     if q.cols.length ≠ 1 then bad "ResolvedSubqueryExpr" "a subquery of ARRAY with several columns"
-    .ok (.col cur.length, [.sub .scalar (arraySub t q.rel)])
+    .ok (.col (cur.length + r.2.length), r.2 ++ [.sub .scalar (arraySub t q.rel)])
   | .subquery _ kind ps none s => do
     let k ← subKind kind
-    let cols ← handed cur ps
-    let types ← rowTypes cur
-    let q ← s.conv D W ⟨cols, types⟩
+    let r ← handed o cur cur.length ps
+    let types ← rowTypes (cur ++ outerSlots ps)
+    let q ← s.conv D W ⟨r.1, types⟩
     if k = .scalar ∧ q.cols.length ≠ 1 then bad "ResolvedSubqueryExpr" "a scalar subquery with several columns"
-    .ok (.col cur.length, [.sub k q.rel])
+    .ok (.col (cur.length + r.2.length), r.2 ++ [.sub k q.rel])
 
 /-- 意味: 式の並びの変換。前の式のために足した列は、後の式からも数える。日付の部分などの定数は飛ばす。 -/
 def Exprs.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : List Expr → V (List Core.Expr × List Hoist)
@@ -700,6 +747,29 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
       if i.head.ordered then refuse (.value "ResolvedLimitOffsetScan" "input_scan" "an ordered scan" "ORDER BY directly below LIMIT")
       let q ← i.conv D W o
       checked D o (← pick (slots q.cols) h.cols (.limit [] n q.rel))
+
+/-- 意味: 行の順序に意味がある走査の変換。`ORDER BY` と、その上の `LIMIT`、計算した列（`SELECT AS STRUCT`）。 -/
+def Scan.sorted (D : Decls) (W : Withs) (o : Outer) : Scan → V OrderedPlan
+  | .orderBy h i is => do
+    if !h.ordered then bad "ResolvedOrderByScan" "not ordered"
+    let q ← i.conv D W o
+    let os ← orderExprs o (slots q.cols) is
+    .ok ⟨shown h.cols (slots q.cols), q.rel, os⟩
+  | .limit h i c off => do
+    if !h.ordered then bad "ResolvedLimitOffsetScan" "not ordered"
+    if off.isSome then refuse (.field "ResolvedLimitOffsetScan" "offset")
+    let n ← orRefuse (.field "ResolvedLimitOffsetScan" "limit") c >>= countOf
+    let r ← i.sorted D W o
+    .ok ⟨shown h.cols r.cur, .limit r.order n r.rel, r.order⟩
+  | .project h cs i => do
+    if !h.ordered then bad "ResolvedProjectScan" "not ordered"
+    let r ← i.sorted D W o
+    let (es, hs) ← Computed.conv D W o r.cur cs
+    if !distinctIds (cs.map (·.1)) || !separateIds (r.cur.filterMap id) (cs.map (·.1)) then bad "ResolvedProjectScan" "an id is introduced twice"
+    .ok ⟨shown h.cols (r.cur ++ slots (cs.map (·.1))),
+      .project ((List.range r.cur.length).map .col ++ es) (hoist hs r.cur.length r.rel), r.order⟩
+  | .singleRow _ | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf .. =>
+    refuse (.value "ResolvedSubqueryExpr" "subquery" "an ordered query of another form" "ORDER BY, with LIMIT and computed columns above it")
 
 /-- The condition of a join. -/
 def On.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Option Expr → V Core.Expr

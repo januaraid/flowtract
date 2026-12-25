@@ -82,7 +82,7 @@ local macro "steps" : tactic => `(tactic| repeat' first
   | with_reducible exact .refl _
   | exact checked_within h _ _
   | with_reducible apply Expr.conv_within h | with_reducible apply Exprs.conv_within h | with_reducible apply Computed.conv_within h | with_reducible apply Aggs.conv_within h | with_reducible apply Wins.conv_within h
-  | with_reducible apply Groups.conv_within h | with_reducible apply Scan.conv_within h | with_reducible apply On.conv_within h | with_reducible apply Input.conv_within h | with_reducible apply Cond.conv_within h
+  | with_reducible apply Groups.conv_within h | with_reducible apply Scan.conv_within h | with_reducible apply Scan.sorted_within h | with_reducible apply On.conv_within h | with_reducible apply Input.conv_within h | with_reducible apply Cond.conv_within h
   | with_reducible apply Entries.conv_within h | with_reducible apply Inputs.conv_within h | with_reducible apply TvfArgs.conv_within h
   | with_reducible apply both_within
   | with_reducible apply Keeps.ite
@@ -95,7 +95,7 @@ theorem Expr.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (c
   | .lit .. | .col .. => by simp only [Expr.conv]; exact .refl _
   | .call f t as => by simp only [Expr.conv]; steps
   | .cast t a safe => by simp only [Expr.conv]; steps
-  | .makeStruct .. => by simp only [Expr.conv]; exact .refl _
+  | .makeStruct t as => by simp only [Expr.conv]; steps
   | .getField _ a i => by simp only [Expr.conv]; steps
   | .subquery _ kind ps (some a) s => by simp only [Expr.conv]; steps
   | .subquery t kind ps none s => by
@@ -148,6 +148,12 @@ theorem Scan.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : 
   | .limit _ (.singleRow ..) _ _ | .limit _ (.table ..) _ _ | .limit _ (.filter ..) _ _ | .limit _ (.project ..) _ _ | .limit _ (.join ..) _ _
   | .limit _ (.aggregate ..) _ _ | .limit _ (.analytic ..) _ _ | .limit _ (.setOp ..) _ _ | .limit _ (.array ..) _ _ | .limit _ (.withs ..) _ _ | .limit _ (.grouping ..) _ _
   | .limit _ (.withRef ..) _ _ | .limit _ (.tvf ..) _ _ | .limit _ (.limit ..) _ _ => by rw [Scan.conv, Scan.conv] <;> first | steps | (intros; contradiction)
+theorem Scan.sorted_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) : ∀ s : Scan, Keeps (s.sorted D₁ W o) (s.sorted D₂ W o)
+  | .orderBy .. => by simp only [Scan.sorted]; steps
+  | .limit .. => by simp only [Scan.sorted]; steps
+  | .project .. => by simp only [Scan.sorted]; steps
+  | .singleRow .. | .table .. | .filter .. | .join .. | .aggregate .. | .grouping .. | .analytic .. | .setOp .. | .array .. | .withs .. | .withRef .. | .tvf .. => by
+    simp only [Scan.sorted]; exact .refl _
 theorem On.conv_within (h : Decls.Within D₁ D₂) (W : Withs) (o : Outer) (cur : Slots) : ∀ e : Option Expr, Keeps (On.conv D₁ W o cur e) (On.conv D₂ W o cur e)
   | none => by simp only [On.conv]; exact .refl _
   | some e => by simp only [On.conv]; steps

@@ -236,13 +236,13 @@ def valueArgs (as : List Expr) : List Expr := as.filter fun a => (partOf a).isNo
 定めない。変換が断る）。等しい値があれば TRUE、無くて、比べられない（NULL の）組があれば
 NULL、そのほかは FALSE。 -/
 def inValue (x : Value) (vs : List Value) : Value :=
-  let eq (v : Value) : Option Bool := do Core.eqD (← x) (← v)
+  let eq (v : Value) : Option Bool := Core.equal? x v
   if vs.any fun v => eq v == some true then some (.bool true)
   else if vs.any fun v => eq v == none then none
   else some (.bool false)
 
 /-- The value a comparison of `CASE x WHEN w` takes as a match. -/
-def sameValue (x w : Value) : Bool := (do Core.eqD (← x) (← w)) == some true
+def sameValue (x w : Value) : Bool := Core.equal? x w == some true
 
 /-! ## Context -/
 
@@ -581,7 +581,7 @@ inductive Case.Ev : Ctx → Asn → Asn → Value → List Expr → Except Err V
       Case.Ev x o r v (w :: a :: rest) res
   | err {x o r v w a rest e} : Expr.Ev x o r w (.error e) → Case.Ev x o r v (w :: a :: rest) (.error e)
   /-- Two values that cannot be compared: as for `connBad`. -/
-  | bad {x o r v w a rest u e} : Expr.Ev x o r w (.ok u) → Core.cmp Core.eqD [v, u] = .error e →
+  | bad {x o r v w a rest u e} : Expr.Ev x o r w (.ok u) → Core.equal [v, u] = .error e →
       Case.Ev x o r v (w :: a :: rest) (.error e)
 
 /-- 意味: 行ごとに計算した列を足す。 -/
