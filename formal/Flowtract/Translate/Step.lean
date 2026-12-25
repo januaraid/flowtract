@@ -491,6 +491,11 @@ def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleS
         " than the creation of the table, so that the next run would not find what was read. Write the same default value in the statements that create the table")
     | none => .ok ()
 
+/-- 意味: 作成の文の並び `c` のうち、テーブルを作るものの列の型が、作成の後に見えるもの `own` の列の型と同じであること。更新の文は、`own` の列の
+テーブルを読む。 -/
+def madeAs (n : String) (own : GoogleSql.Tree.ScopeTable) (c : List GoogleSql.Tree.Node) : Bool :=
+  c.all fun y => y.name != GoogleSql.Core.after n || y.stmt.types == own.cols.filterMap (·.2.sql?)
+
 /-- **The update of a table that exists**: the update and the full refresh are read when the creation is, because the statements
 that the tools write name its columns. -/
 def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (x : Mentioned)
@@ -503,6 +508,7 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
     match s.table? n.name with
     | none => stopFailed ("node " ++ n.name ++ ": its creation leaves no table")
     | some own =>
+      if !madeAs n.name own c then stopFailed ("node " ++ n.name ++ ": its creation does not make the columns that are known of it")
       let columns := own.cols.map (·.1)
       let update := updateScript n start own (← jobsOf n columns .incremental)
       let refresh ← refreshScripts n start own creation columns inc
