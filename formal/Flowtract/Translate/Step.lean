@@ -1281,7 +1281,7 @@ theorem tableStage_nodes (n : RawNode) (tables : List Schema.Table) (ns : List G
 def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
   let n := x.node
-  let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path⟩
+  let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path, jobPlaces n path⟩
   namesFree a.names (tables.flatMap fun t => t.columns.map (·.name)) n
   let start := startNames moved (tables.map (·.table))
   let creation ← jobsOf n [] .create
@@ -1530,7 +1530,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change" } : Adapter.Warning)
-    statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => GoogleSql.Tree.isPassed t || (!GoogleSql.Tree.environmentPremises.contains t && !GoogleSql.Tree.isUnderZone t)).map (d.raw.name, ·)
+    statementPremises := p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)
     readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++

@@ -67,8 +67,8 @@ reading_phrase pcStartNames (moved deps : List String) :
 reading_phrase pcReading (moved : List String) (q : Rel) (s : Tree.Stmt) :
     "解析木{s}の中で、増分更新で内容の変わったノード{moved}を読む名前を、実行の後の内容の名前に替えたもの（その実行計画：{q}）"
   note "実行計画がそのどのノードも読まなければ、もとの解析木のまま。" := Translate.reading moved q s
-reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (e : Tree.Env) (ts : List Schema.Table) (n : String) :
-    "実行の種類ごとの、ノード{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
+reading_phrase pcDeskOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (e : Tree.Env) (ts : List Schema.Table) (n : Adapter.RawNode) :
+    "実行の種類ごとの、{n}のスクリプトの読み取りの材料（メッセージの型の表：{ds}、解析器の答え：{rs}、契約：{cs}、解析木の読み取りの設定：{e}、依存先のテーブル：{ts}）"
   := Translate.deskOf ds rs cs e ts n
 reading_phrase pcOrigin (snap : Bool) (desk : String → Translate.Desk) (ages ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
     "解析木での処理{s}は、{n}と、そのコンパイル済み SQL：{sql}から作った要求への、解析器の答えを読んだものである（読み取りの材料：{desk}、依存先のテーブル：{ts}、期限つきの宣言：{ages}、増分更新で内容の変わったノード：{moved}、論理ビューかマテリアライズドビューを読んだ時点のテーブルとして扱うか：{snap}）"
@@ -190,6 +190,7 @@ reading_phrase pcAmongAt (P : Verify.Program) (p : Verify.Case) : "{P}の、複�
 reading_phrase pcInCase (P : Verify.Program) (p : Verify.Case) (db : Database) : "{db}は、{P}の場合{p}のものである"
   note "実行の前の状態を持つテーブルの有無が、その場合のとおりで、複数の文が読む入力の、テーブル名だけの名前は、その場合に起こる読み取りのどれか 1 つの内容を指す。" := P.InCase p db
 reading_phrase pcClosureReads (t : String) (vs : Core.Views) (c : Core.Closure) : "{c}のどれかの処理が読むテーブルの名前の一覧（ビュー{vs}と対象{t}を通して）" := Core.Closure.reads t vs c
+reading_phrase pcClosureSources (t : String) (ms : Core.ViewBases) (c : Core.Closure) : "{c}のどれかの処理が読むテーブルの名前の一覧（ビューのもとのテーブル{ms}と対象{t}を通して見る）" := Core.Closure.sources t ms c
 reading_phrase pcNamedBy (m : List (String × List String)) (db : Database) : "{db}で、複数の文が読む入力（{m}）のテーブル名だけの名前は、読み取りのどれか 1 つの内容を指す" := Verify.NamedBy m db
 reading_phrase pcAmongDeclared (m : Verify.Model) : "{m}の、複数の文が読む入力も、その読み取りも、宣言された入力であるかどうか" := m.amongDeclared
 reading_phrase pcModelAmong (m : Verify.Model) : "{m}の、複数の文が読む入力と、その読み取りの名前の一覧" := m.among

@@ -75,10 +75,10 @@ def ofCalled (D : Decls) (name : String) : Feature :=
   -- a reason can add words behind the name
   let name := String.ofList (name.toList.takeWhile (· != ' '))
   match D.externs.find? (·.name = name) with
-  | some e => Feature.ofSqlFunction (Feature.upper e.contract.callee.fn)
+  | some e => Feature.ofSqlFunction e.contract.callee.fn
   | none =>
     if (Feature.after? "GoogleSQL:" name).isSome then Feature.ofAnalyzerFunction name
-    else Feature.ofSqlFunction (Feature.upper name)
+    else Feature.ofSqlFunction name
 
 /-- 意味: 1 つのメッセージが述べる、使われているもの。ノードの種類、関数、型。 -/
 def featuresOf (D : Decls) (m : Msg) : List Feature :=
@@ -126,7 +126,7 @@ def underContract (D : Decls) (m : Msg) : List Feature :=
   foldMsg (fun acc x =>
     if x.type = "googlesql.FunctionRefProto" ∨ x.type = "googlesql.TableValuedFunctionRefProto" then
       match (strOf x "name").bind fun n => D.externs.find? (·.name = n) with
-      | some e => addNew acc [Feature.ofSqlFunction (Feature.upper e.contract.callee.fn)]
+      | some e => addNew acc [Feature.ofSqlFunction e.contract.callee.fn]
       | none => acc
     else acc) m []
 

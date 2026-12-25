@@ -894,8 +894,8 @@ def configFields (k : NodeKind) : List Field :=
         why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
       { key := "partition_expiration_days", cls := .premise [.null] partitionExpiryPremise
         why := "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone" },
-      { key := "enable_change_history", cls := .noEffect
-        why := "keeps a history of changes beside the table; its rows are unchanged" } ]) ++
+      { key := "enable_change_history", cls := if k = .incremental then .premise [.null, .bool false] historyPremise else .noEffect
+        why := "keeps a history of changes beside the table; its rows are unchanged, but UPDATE, DELETE and MERGE over rows that were streamed recently fail" } ]) ++
   (if k = .incremental then
     [ { key := "incremental_strategy", cls := .read, shape := isStrOrNull, why := "the method of the update statement" },
       { key := "unique_key", cls := .read, why := "the key of the update statement" },
@@ -1208,7 +1208,9 @@ def seedConfigFields : List Field :=
 
 意味: `snapshot` の設定のキーのうち、モデルの設定と扱いが違うものの表。 -/
 def snapshotOwnFields : List Field :=
-  [ { key := "strategy", cls := .read, why := "how a changed row is recognised (part of the update statements)" },
+  [ { key := "enable_change_history", cls := .premise [.null, .bool false] historyPremise
+      why := "keeps a history of changes beside the table; its rows are unchanged, but the MERGE of the snapshot over rows that were streamed recently fails" },
+    { key := "strategy", cls := .read, why := "how a changed row is recognised (part of the update statements)" },
     { key := "unique_key", cls := .read, why := "the key by which records and rows of the query are joined" },
     { key := "updated_at", cls := .read, why := "the time written into a record, and with the strategy timestamp the sign of a change" },
     { key := "check_cols", cls := .read, why := "the columns the strategy check compares" },
@@ -1647,6 +1649,10 @@ def grantProblems (e : Json) : List (String × String) :=
     (v.fields.filter fun kv => !(kv.2.same (.arr []) || kv.2.same .null)).filterMap fun kv =>
       (GoogleSql.Tree.grantReason [kv.1]).map (("config.grants", ·))
 
+/-- 意味: 設定 `grants` が与える、組織かプロジェクトが定義した役割について、外で確認する事実（`GoogleSql.Tree.rolesNotes`）。 -/
+def grantPremises (e : Json) : List (String × String) :=
+  (GoogleSql.Tree.rolesNotes (((((configOf e).get? "grants").getD .null).fields.filter fun kv => !(kv.2.same (.arr []) || kv.2.same .null)).map (·.1))).map ("config.grants", ·)
+
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
@@ -1665,7 +1671,7 @@ def microbatch (e : Json) : Bool :=
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn nodeFields "" e ++ premisesIn (configTable custom e) "config." (configOf e) ++
     (nestedObjects custom e).flatMap (fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
-    if microbatch e then [("config.incremental_strategy", batchPremise)] else []
+    (grantPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
 
 /-! ## Macros that can replace the built-in ones -/
 
@@ -2003,33 +2009,13 @@ def flagDependence (inc fr : Option Json) (e : Json) : List (String × String) :
     [("compiled code under the full-refresh flag",
       "differs from the compiled code without the flag: the SQL of a table or view depends on the flag of a run")]
 
-/-- 意味: SQL の文字列から、注釈と文字列リテラルの中身を除いたもの。逆引用符で囲んだ名前は残す。`out` は、それまでに
-残した文字を逆順に並べたもの。見分け方は `lastCode` と同じ。
+/-- 意味: SQL の文字列から、注釈と文字列リテラルを除いたもの。除いた所には空白を置く。逆引用符で囲んだ名前は残す。閉じていない引用符か注釈から後ろも、
+見落とさないように、残す。
 
 例: ``select 'a' from `p.d.t` -- from `p.d.old` `` では、最後の名前が消える。 -/
-def uncommented : Lex → List Char → List Char → List Char
-  | _, out, [] => out.reverse
-  | .line, out, c :: r =>
-    if c == '\n' || c == '\r' then uncommented .code (c :: out) r else uncommented .line out r
-  | .block, out, '*' :: '/' :: r => uncommented .code (' ' :: out) r
-  | .block, out, _ :: r => uncommented .block out r
-  | .quote q t, out, '\\' :: c :: r => uncommented (.quote q t) (if q == '`' then c :: '\\' :: out else out) r
-  | .quote q true, out, a :: b :: c :: r =>
-    if a == q && b == q && c == q then uncommented .code (' ' :: out) r
-    else uncommented (.quote q true) out (b :: c :: r)
-  | .quote q true, out, _ :: r => uncommented (.quote q true) out r
-  | .quote q false, out, c :: r =>
-    if c == q then uncommented .code (if q == '`' then c :: out else ' ' :: out) r
-    else uncommented (.quote q false) (if q == '`' then c :: out else out) r
-  | .code, out, '-' :: '-' :: r => uncommented .line out r
-  | .code, out, '#' :: r => uncommented .line out r
-  | .code, out, '/' :: '*' :: r => uncommented .block out r
-  | .code, out, '\'' :: '\'' :: '\'' :: r => uncommented (.quote '\'' true) out r
-  | .code, out, '"' :: '"' :: '"' :: r => uncommented (.quote '"' true) out r
-  | .code, out, c :: r =>
-    if c == '\'' || c == '"' then uncommented (.quote c false) out r
-    else if c == '`' then uncommented (.quote c false) (c :: out) r
-    else uncommented .code (c :: out) r
+def uncommented (cs : List Char) : List Char :=
+  (GoogleSql.Lex.lex cs).flatMap fun p => if p.kind == .comment || p.kind == .text then [' '] else p.chars
+
 
 /-- **The declared sources that a rendering of an incremental model names.** dbt computes `depends_on` once, with the creation
 branch, so that a source used only in the incremental branch is not in it. A source is an external input and has nothing
@@ -2041,7 +2027,7 @@ count (`uncommented`): it would give the model the reasons of a source it does n
 def namedSources (ctx : Context) (inc fr : Option Json) (e : Json) : List String :=
   if kindOf e == .incremental then
     let codes := ((e.getStr? "compiled_code").toList ++ (incrementalCode inc (idOf e)).toList ++
-      (incrementalCode fr (idOf e)).toList).map fun s => String.ofList (uncommented .code [] s.toList)
+      (incrementalCode fr (idOf e)).toList).map fun s => String.ofList (uncommented s.toList)
     (ctx.sourceTexts.filter fun t => codes.any fun c => decide (1 < (c.splitOn t.1).length)).map (·.2)
   else []
 
@@ -2071,7 +2057,7 @@ def basesOf (ctx : Context) (e : Json) : List (String × Json) :=
 /-- 意味: フックか `sql_header` の SQL が、テーブルを消すか作り直すかもしれないこと。注釈と文字列の外にある語だけで見分けるので、
 一時的な関数を作る文なども当たる。 -/
 def mayReplace (sql : String) : Bool :=
-  let words := (String.ofList ((uncommented .code [] sql.toList).map fun c =>
+  let words := (String.ofList ((uncommented sql.toList).map fun c =>
     if c.isAlphanum || c == '_' then c.toUpper else ' ')).splitOn " "
   ["CREATE", "DROP", "RENAME", "EXECUTE", "CALL"].any words.contains
 
@@ -2152,7 +2138,7 @@ def namesThis (raw : String) : Bool :=
 意味: コードが、モデル自身のテーブルを読むかもしれないこと。注釈と文字列の外に、自分のテーブルの名前（大文字と小文字は区別しない）か、`_dbt_max_partition`、
 名前の中の逆斜線、ワイルドカード、テーブルの情報の一覧があれば、真。 -/
 def mayReadOwn (e : Json) (code : String) : Bool :=
-  let text := (String.ofList (uncommented .code [] code.toList)).toLower
+  let text := (String.ofList (uncommented code.toList)).toLower
   (((e.getStr? "alias").getD "").toLower :: ["_dbt_max_partition", "\\", "*`", "information_schema", "__tables__"]).any fun w =>
     (text.splitOn w).length > 1
 
@@ -2655,7 +2641,7 @@ def snapshotFacts : List String :=
 def snapshotWarnings (m : Json) : List Warning :=
   ((entries m "nodes").filter fun kv => isSnapshot kv.2).flatMap fun kv =>
     settingWarnings (nameOf "alias" kv.2) (premisesIn nodeFields "" kv.2 ++ premisesIn snapshotFields "config." (configOf kv.2) ++
-      (nestedObjects false kv.2).flatMap fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
+      (grantPremises kv.2 ++ (nestedObjects false kv.2).flatMap fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2)) ++
     snapshotFacts.map fun s => { code := "snapshot_run", subject := nameOf "alias" kv.2, confirm := s, node := nameOf "alias" kv.2 }
 
 /-- 意味: マニフェストの `metadata`。無ければ空のオブジェクト。 -/
@@ -2766,7 +2752,7 @@ def seedPremise (e : Json) : String :=
 /-- 意味: シードの設定と列の記述が伴う、外で確認する事実（場所と文）。 -/
 def seedPremises (e : Json) : List (String × String) :=
   premisesIn seedFields "" e ++ premisesIn seedConfigFields "config." (configOf e) ++
-    (columnEntries e).flatMap fun c => premisesIn columnFields ("columns." ++ c.1 ++ ".") c.2
+    (grantPremises e ++ (columnEntries e).flatMap fun c => premisesIn columnFields ("columns." ++ c.1 ++ ".") c.2)
 
 /-- 意味: シードの読み込みについての警告。どのシードについても必ずある。 -/
 def seedLoad (e : Json) : Warning :=

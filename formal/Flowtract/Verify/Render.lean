@@ -952,10 +952,20 @@ def unreadNote (i : Input) (n : Option String) : Option String :=
 def unreadNotes (i : Input) : List String :=
   i.system.propositions.filterMap fun p => (unreadNote i (some p.statement.toString)).map ("table not read, " ++ p.id ++ ": " ++ ·)
 
-/-- 意味: 名前 `n` で書いた入力の内容が、どの文が読んだものか。文ごとに読み取りの名前を分けた入力についてだけ、値がある。`among` は、その場合に起こる読み取り。 -/
-def readBy (i : Input) (among : List (String × List String)) (n : String) : Option String :=
+/-- 意味: 名前 `n` で書いた入力の内容が、どの文が読んだものか。文ごとに読み取りの名前を分けた入力についてだけ、値がある。`c` は、反例の場合。その場合に、その名前で読む文が無ければ、そう述べる。 -/
+def readBy (i : Input) (c : Case) (n : String) : Option String :=
+  let branch (m : String) : Nat := match i.model.nodes.lookup m with
+    | some (.update u) => if (c m).refresh && u.refresh.isSome then 2 else if (c m).present then 1 else 0
+    | _ => 0
   (i.translation.readings.filter (·.apart)).findSome? fun x =>
-    if x.table = n && x.several then some ("the plain name; its rows are those of one of the readings of this case: " ++ ", ".intercalate ((among.lookup n).getD x.names)) else x.standsFor.lookup n
+    if x.table = n && x.several then
+      let happen := ((i.model.amongAt c).lookup n).getD x.names |>.filter fun r => (x.statement branch r).isSome
+      some (if happen.isEmpty then "the plain name; no statement of this case reads the table, so a requirement with this name has to hold for any rows that fit the declaration"
+        else "the plain name; its rows are those of one of the readings of this case: " ++ ", ".intercalate happen)
+    else if x.names.contains n then some ((x.statement branch n).getD "no statement of this case reads the table under this name, so its rows have no influence on the run") else none
+
+/-- 意味: 前提の行に書くテーブル。入力のスキーマの前提は、その入力だけを書く。複数の文が読む入力では、名前の定めがほかのテーブルにもよるが、確認することではない。 -/
+def askedTables (a : AssumptionRow) : List String := if a.origin = some .inputSchema then a.declared.take 1 else a.declared
 
 /-- **A confirmed counterexample in the report**: what is violated (requirement, condition,
 formal proposition), the final table and the tables upstream, the concrete input, the
@@ -978,7 +988,7 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
     ("statement", if run then .null else optStr (t.map (·.proposition.statement.toString))),
     ("tableNames", if (t.map (·.proposition.statement.toString)).any (openNames i) then .str openNamesText else .null),
     ("unreadTables", optStr (unreadNote i (t.map (·.proposition.statement.toString)))),
-    ("inputsReadBy", .arr (i.model.inputs.filterMap fun x => (readBy i (((en.fact.bind (·.counterexample)).map fun cx => i.model.amongAt cx.case).getD i.model.among) x.table).map fun y => .obj [("name", .str x.table), ("statement", .str y)])),
+    ("inputsReadBy", .arr (i.model.inputs.filterMap fun x => ((en.fact.bind (·.counterexample)).bind fun cx => readBy i cx.case x.table).map fun y => .obj [("name", .str x.table), ("statement", .str y)])),
     ("refutedGoal", optStr (en.expected.map fun x => match x.proof with
       | .postRefutes s as _ => i.goalLean (.post s as)
       | .runRefutes as _ => i.goalLean (.run as)
@@ -1223,7 +1233,7 @@ def assumptionJson (i : Input) (row : AssumptionRow) : Json :=
   .obj [("name", .str row.assumption.1), ("digest", .str row.assumption.2),
     ("origin", optStr (row.origin.map originName)), ("scope", optStr (assumptionScope i row)),
     ("statedForPropositions", strs (statedBy i row.assumption.1)),
-    ("tables", strs row.declared), ("about", optStr (row.about.map aboutName)),
+    ("tables", strs (askedTables row)), ("about", optStr (row.about.map aboutName)),
     ("stateBeforeRun", if (stateTables i row).isEmpty then .null else
       .obj [("tables", strs (stateTables i row)), ("text", .str Translate.stateBeforeRunText)]),
     ("momentOfRun", if namesMoment i row.assumption.1 then .str Translate.momentAssumptionText else .null),
@@ -1881,7 +1891,7 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
       (if (cx.case t.table).refresh then ", full refresh" else ""))]) ++
   cx.inputs.flatMap (fun x =>
     ["        " ++ (if i.model.states.any (·.table == x.1) then "table before the run " else "input table ") ++ x.1 ++ " (the columns of the value model, in declared order):"] ++
-      ((readBy i (i.model.amongAt cx.case) x.1).map ("          read by: " ++ ·)).toList ++
+      ((readBy i cx.case x.1).map ("          read by: " ++ ·)).toList ++
       tableLines "          " (((i.before x.1).map keptNames).getD []) x.2) ++
   cx.days.map (fun d => "        day of the run of " ++ d.1 ++ ": " ++ dateText d.2) ++
   cx.times.map (fun d => "        beginning of the run of " ++ d.1 ++ ": " ++ timestampText d.2) ++
@@ -2238,7 +2248,7 @@ def itemLines (i : Input) : ReportItem → List String
       "      " ++ (if x.reason = "" then "why it is not formalized: not stated by the author" else
         "why it is not formalized (the author's words): " ++ x.reason)]
   | .assumption a => ["  - " ++ (match a.use with
-      | .needsConfirmation => a.assumption.1 ++ (if a.declared.isEmpty then "" else " (tables: " ++ ", ".intercalate a.declared ++ ")") ++
+      | .needsConfirmation => a.assumption.1 ++ (if (askedTables a).isEmpty then "" else " (tables: " ++ ", ".intercalate (askedTables a) ++ ")") ++
           ((a.origin.map fun o => ": " ++ originText o ++ (if o = .author then "" else " (what to confirm: under the outside premises)")).getD "") ++
           (if (stateTables i a).isEmpty then "" else
             ". About the rows of " ++ ", ".intercalate (stateTables i a) ++ " before the run: " ++ Translate.stateBeforeRunText) ++

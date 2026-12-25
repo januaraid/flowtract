@@ -568,6 +568,12 @@ def Warning.about (w : Warning) : String :=
     | some true => " (in the dependency closure of the target)"
     | some false => " (outside the dependency closure of the target)"
 
+/-- The documentation of the function CHANGES: with this option set to TRUE, data manipulation statements over rows that were streamed recently fail.
+
+意味: 変更の履歴を残し、実行をまたいで行を保つテーブルについての前提の文。 -/
+def historyPremise : String :=
+  "No rows were streamed into the table shortly before the run changes it: with enable_change_history, BigQuery refuses UPDATE, DELETE and MERGE over rows that were streamed recently."
+
 /-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
 def filterPremise : String :=
   "Every query that reads this table has a condition that refers to the partitioning column only, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."

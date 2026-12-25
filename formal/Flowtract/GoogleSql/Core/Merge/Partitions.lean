@@ -108,7 +108,7 @@ def structOf (t : SqlType) (q : Rel) : Rel :=
 
 /-- 意味: 新しい行のテーブル `T` に現れる分割 `e` を集めて、変数に入れる問い合わせ。`t` は分割の型。 -/
 def partsPlan (t : SqlType) (e : Expr) (T : String) : Rel :=
-  structOf t (Rel.alone (.project [.col 0] (.agg [] [⟨.of everyOne .arrayAgg, [e]⟩] (.scan T))))
+  structOf t (Rel.fieldOf (.agg [] [⟨.of everyOne .arrayAgg, [e]⟩] (.scan T)))
 
 /-- 意味: STRUCT に入れた ARRAY か、NULL であること。 -/
 def IsParts (v : Value) : Prop := v = none ∨ ∃ xs, v = some (.struct [some (.arr xs)])
@@ -128,17 +128,16 @@ theorem parts_step {D : Decls} {t : SqlType} {e : Expr} {T : String} {new : Tabl
     (partsPlan t e T).Risks D w db ch s (Row.full []) ∧ (((partsPlan t e T).den w db ch s (Row.full [])).errs = [] →
       ∃ v, ((partsPlan t e T).den w db ch s (Row.full [])).rows = [[v]] ∧ Row.write [v] [.struct [("value", .array t)]] = some [v] ∧ IsParts v ∧
         ∀ x : Value, x = none ∨ x.plain = true → (InParts v x = true ↔ x ≠ none ∧ ∃ r ∈ new, part r = x)) := by
-  let sub : Rel := .project [.col 0] (.agg [] [⟨.of everyOne .arrayAgg, [e]⟩] (.scan T))
-  refine ⟨⟨Rel.alone_risks (sub := sub) fun ch s => ⟨⟨⟨trivial, exprsSafe_static (by simp [hs]), fun a ha => ?_⟩, exprsSafe_static rfl⟩,
-    fun _ => sub.single_rows rfl⟩, exprsSafe_static rfl⟩, fun h => ?_⟩
+  let sub : Rel := .project [.call (.struct [""]) [.col 0]] (.agg [] [⟨.of everyOne .arrayAgg, [e]⟩] (.scan T))
+  refine ⟨⟨⟨Rel.alone_risks (sub := sub) fun ch s => ⟨⟨⟨trivial, exprsSafe_static (by simp [hs]), fun a ha => ?_⟩, exprsSafe_static rfl⟩,
+    fun _ => sub.single_rows rfl⟩, exprsSafe_static rfl⟩, exprsSafe_static rfl⟩, fun h => ?_⟩
   · obtain rfl := List.mem_singleton.1 ha
     exact ⟨fun _ _ _ => AggFn.safe_free rfl fun _ _ => trivial, fun _ _ _ _ => AggFn.safe_free rfl fun _ _ => trivial⟩
   · obtain ⟨h1, h2⟩ := Rel.project_rows h
-    obtain ⟨ch', s', h3, -, h4⟩ := Rel.alone_rows (o := []) h1
-    obtain ⟨h5, h6⟩ := Rel.project_rows (o := []) h3
+    obtain ⟨ch', s', h5, -, h4⟩ := Rel.fieldOf_rows (o := []) h1
     obtain ⟨-, h8, h9⟩ := Rel.agg_rows (o := []) h5
-    have sc := Rel.scan_rows (w := w) (ch := (ch'.kid 0).kid 0) (s := (s'.at 0).at 0) (out := Row.full []) hT
-    generalize ((Rel.scan T).den w db ((ch'.kid 0).kid 0) ((s'.at 0).at 0) (Row.full [])).rows = rows at h8 h9 sc
+    have sc := Rel.scan_rows (w := w) (ch := ch'.kid 0) (s := s'.at 0) (out := Row.full []) hT
+    generalize ((Rel.scan T).den w db (ch'.kid 0) (s'.at 0) (Row.full [])).rows = rows at h8 h9 sc
     simp only [Den.keptGroups, exprsOf, List.map_nil, List.isEmpty_nil, ↓reduceIte, List.zipIdx_cons, List.zipIdx_nil, List.map_cons, aggSpec,
       Den.AggSpec.kept, List.nil_append, List.mem_singleton, forall_eq] at h8 h9
     simp only [List.length_cons, List.length_nil, Nat.zero_add, Nat.mul_one, Nat.add_zero] at h8 h9
@@ -152,8 +151,7 @@ theorem parts_step {D : Decls} {t : SqlType} {e : Expr} {T : String} {new : Tabl
       obtain ⟨r', hr', rfl⟩ := List.mem_map.1 hr
       exact ⟨_, cell r' hr', (hp r' (sc.mem_iff.1 hr')).2⟩) h8
     generalize (AggFn.run w _ _ _ (AggFn.of everyOne AggFn.arrayAgg)).val = x at h9 k
-    rw [show partsPlan t e T = structOf t _ from rfl, show structOf t _ = Rel.project _ _ from rfl, h2, h4, show ([] : Cells) = Row.full [] from rfl,
-      h6, show (Row.full [] : Cells) = [] from rfl, h9]
+    rw [show partsPlan t e T = structOf t _ from rfl, show structOf t _ = Rel.project _ _ from rfl, h2, h4, h9]
     refine ⟨_, rfl, ?_⟩
     rcases k with ⟨rfl, k⟩ | ⟨xs, rfl, k1, k2⟩
     · refine ⟨rfl, .inl rfl, fun x _ => ⟨fun h => ?_, fun ⟨h, r, hr, e⟩ => ?_⟩⟩

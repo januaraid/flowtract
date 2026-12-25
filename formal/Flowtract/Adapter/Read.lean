@@ -274,8 +274,8 @@ def unmodifiedPremise : String := Ask.full unmodifiedAsks
 /-- 意味: `noInterferencePremise` が、外部で確認するよう求めること。 -/
 def noInterferenceAsks : List Ask :=
   [
-    { en := "Nothing outside the dependency closure (another action, hook or operation, another project, a manual change) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces or drops a function that the SQL of the closure calls."
-      ja := "依存閉包の外の何物も（ほかのアクション、フック、操作、ほかのプロジェクト、手作業の変更）、依存閉包の表に書き込んだり、それを変えたり、その列にマスキングを設定したりせず、依存閉包の SQL が呼ぶ関数を作ったり、置き換えたり、消したりもしない。"
+    { en := "Nothing outside the dependency closure (another action, hook or operation, another project, a manual change) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces or drops a function that the SQL of the closure calls, directly or through another function."
+      ja := "依存閉包の外の何物も（ほかのアクション、フック、操作、ほかのプロジェクト、手作業の変更）、依存閉包の表に書き込んだり、それを変えたり、その列にマスキングを設定したりせず、依存閉包の SQL が、直接に、またはほかの関数を通して呼ぶ関数を作ったり、置き換えたり、消したりもしない。"
       more := "With a masking, a later statement would read other values than were written. Flowtract did not check whether a node of the project outside the closure writes these tables or makes these functions."
       moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。プロジェクトの、依存閉包の外のノードがこれらの表に書き込むか、これらの関数を作るかどうかを、Flowtract は調べていない。" } ]
 
