@@ -125,11 +125,11 @@ def builtForms : List String :=
    "setup: [--plan yes] [--archive <file>] [--time-limit <seconds>]. Run it once after unpacking Flowtract, on a computer without the Lean toolchain; of the other commands only --help and --version work before it."]
 
 /-- The functions and operators the reader accepts, in the words of SQL: the names of the
-tables the conversion uses (`GoogleSql.Tree.lazyNames`, `GoogleSql.Tree.tableNames`).
+tables the conversion uses (`GoogleSql.Tree.lazyNames`, `GoogleSql.Tree.tableNames`), without the one the reader adds (`GoogleSql.Tree.sqlNames`).
 
 意味: 対応している関数と演算子。解析器の答えを読むのに使う表そのものから作る。 -/
 def supportedFunctions : List String :=
-  ((GoogleSql.Tree.lazyNames ++ GoogleSql.Tree.tableNames).map GoogleSql.functionWord).eraseDups
+  ((GoogleSql.Tree.lazyNames ++ GoogleSql.Tree.sqlNames).map GoogleSql.functionWord).eraseDups
 
 /-- 意味: 解析器が答える名前 `name` の関数に、変換が使う意味があること。引数をすべては評価しない関数の規則、行ごとの関数の表
 （日付の部分ごと）、集約関数の表、窓関数の表、呼び出すたびに新しい値を返す関数の表のどれかで引けること。 -/

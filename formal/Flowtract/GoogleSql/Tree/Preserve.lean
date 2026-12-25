@@ -72,6 +72,12 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     split at h
     · cases h; assumption
     · simp at h
+  | keyed hd s b =>
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨_, _, h⟩ := h
+    split at h
+    · cases h; assumption
+    · simp at h
   | withs hd es q =>
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, h⟩ := h
@@ -533,6 +539,22 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
       | groupingErr hv => exact not_ok ((Scan.sim hx b h2).ok hO hc hv)
       | input hm => cases hm
     · simp at h
+  | .keyed hd s b, _, h => by
+    simp only [Scan.conv, bind_ok] at h
+    obtain ⟨p, h2, h⟩ := h
+    split at h
+    · cases h
+      refine ssim_intro rfl fun {o _ _} hO hc hv => ?_
+      cases hv with
+      | keyed hv hp =>
+        obtain ⟨_, e, t, h3, h4, h5⟩ := (Scan.sim hx b h2).ok hO hc hv
+        cases e
+        have hp := perm_of_ite hp
+        obtain ⟨t', h6, h7⟩ := Each.perm hp.symm h4
+        exact ⟨_, rfl, t', h3.perm _ _ _ h6, h7, fun r hr => h5 r (hp.mem_iff.1 hr)⟩
+      | keyedErr hv => exact not_ok ((Scan.sim hx b h2).ok hO hc hv)
+      | input hm => cases hm
+    · simp at h
   | .withs hd es q, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨W', h1, p, h2, h⟩ := h
@@ -571,7 +593,7 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
       cases h2
       obtain rfl : off = none := by simpa using h1
       exact first_node (Scan.sim hx i h4) h3 h5 (by simpa using h6) h7 h8 h
-    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .analytic .., h | .setOp .., h
+    | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .analytic .., h | .setOp .., h
     | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
       simp only [bind_ok, refuse_else, orRefuse_ok] at h
@@ -591,7 +613,7 @@ theorem Scan.sorted_sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : 
   | .project hd cs i, _, h => by
     obtain ⟨hh, r, es, hs, h1, h2, h3, h4, rfl⟩ := sorted_project_ok h
     exact sorted_project (Scan.sorted_sim hx i h1) (fun hO => (Computed.sim hx hO cs h2).1) h3 h4 hh
-  | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .analytic .., _, h | .setOp .., _, h
+  | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .keyed .., _, h | .analytic .., _, h | .setOp .., _, h
   | .array .., _, h | .withs .., _, h | .withRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
 
 end

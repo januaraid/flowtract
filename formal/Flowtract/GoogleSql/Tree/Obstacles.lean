@@ -129,6 +129,7 @@ def Scan.obstacles (D : Decls) : Scan → List ReadRefusal
   | .aggregate h i ks as | .grouping h i ks as _ _ _ =>
     scanReasons D [i] (.aggregate { h with all := ks.map (·.1) } i.stub (ks.map fun c => (c.1, c.2.stub)) []) ++
       i.obstacles D ++ Computed.obstacles D ks ++ Aggs.obstacles D h i as
+  | .keyed _ _ b => b.obstacles D
   | .analytic h i gs => i.obstacles D ++ Groups.obstacles D h i gs
   | .setOp h k is => is.flatMap (fun i => scanReasons D [i.1] (.setOp h k [(i.1.stub, i.2)])) ++ Inputs.obstacles D is
   | .array h i as cs off on outer =>

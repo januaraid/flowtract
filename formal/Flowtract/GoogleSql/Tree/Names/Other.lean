@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Names.Op
+import Flowtract.GoogleSql.Tree.Syntax
 
 /-! # Flowtract.GoogleSql.Tree.Names.Other — names of the functions that belong to no other family
 
@@ -10,7 +11,7 @@ namespace Flowtract.GoogleSql.Tree
 
 /-- 意味: ほかの仲間に入らない関数の表。 -/
 def otherOps : List ((String × List Int) × Op) :=
-  ([("$is_distinct_from", .lib (.other (.distinct false))), ("$is_not_distinct_from", .lib (.other (.distinct true))),
+  (([("$is_distinct_from", .lib (.other (.distinct false))), ("$is_not_distinct_from", .lib (.other (.distinct true))),
     ("net.ip_net_mask", .lib (.other .ipNetMask)), ("net.ip_trunc", .lib (.other .ipTrunc)),
     ("net.ipv4_from_int64", .lib (.other .ipv4FromInt)), ("net.ipv4_to_int64", .lib (.other .ipv4ToInt)),
     ("error", .builtin (.other .raise)), ("session_user", .builtin (.other .sessionUser)),
@@ -19,6 +20,6 @@ def otherOps : List ((String × List Int) × Op) :=
     ("net.safe_ip_from_string", .builtin (.other .safeIpFromString)), ("net.ip_to_string", .builtin (.other .ipToString)),
     ("zstd_compress", .builtin (.other .compress)), ("zstd_decompress_to_bytes", .builtin (.other .decompressToBytes)),
     ("zstd_decompress_to_string", .builtin (.other .decompressToString))] : List (String × Core.Fn)).map
-    fun (n, f) => (("GoogleSQL:" ++ n, []), .fn f)
+    fun (n, f) => (("GoogleSQL:" ++ n, []), .fn f)) ++ [((groupKeyName, []), .fn (.lib (.other .groupKey)))]
 
 end Flowtract.GoogleSql.Tree
