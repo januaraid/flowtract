@@ -73,7 +73,7 @@ def Topic.textJa : Topic → String
   | .compileState => "渡したコンパイル結果がそれぞれ申告どおりの状態でコンパイルされたもので、SQL が実行時の変数や環境によって変わらないこと。"
   | .refreshFlag => "テーブルとビュー、再作成しないモデルの SQL が、フルリフレッシュの指定によって変わらないこと。"
   | .version => "使用したバージョンの成果物の形式と実行される文が、動作を確認したバージョンと同じであること。"
-  | .execution => "検証したテーブルを作る処理が、依存の順に、コンパイル時と同じ変数や指定で実行され、すべて成功すること。"
+  | .execution => "検証したテーブルを作る処理が、依存の順に実行され、すべて成功すること。"
   | .expiration => "期限のあるテーブルは、その時刻より前に読むこと。宣言に無い分割の期限（入力テーブル、既存のテーブル、データセットの設定）によって、検証したテーブルや入力テーブルの行が消えないこと。"
   | .timeZone => "SQL を実行する環境の既定のタイムゾーンが UTC であること（プロジェクト、組織、ジョブのどれにも、別の既定が設定されていないこと）。検証したビューが既定のタイムゾーンを使うなら、ビューを読むクエリでも同じであること。"
   | .statements => "ノードが送る文について、もとの文が挙げる条件が成り立つこと。例えば、権限や説明を設定する文が成功すること、期限の付いた途中のテーブルを、期限より前に読み終えること、前からあるテーブルの列の制限が、作成の文より厳しくないこと。"
@@ -95,17 +95,18 @@ structure Entry where
 
 意味: 成果物と SQL の読み取りが挙げる前提の文と、それが述べる事実。 -/
 def readingTopics : List (String × Topic) :=
-  [ ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.", .artifacts),
+  [ ("The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run (variables, target, flags).", .artifacts),
     (Adapter.noInterferencePremise, .interference),
     (Adapter.standardStatementsPremise, .update),
     ("dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).", .compileState),
-    ("dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering).", .refreshFlag),
+    (Adapter.fullRefreshPremise, .refreshFlag),
     ("The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed.", .version),
-    ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.", .execution),
-    ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table, neither an input nor one that the pipeline makes, has a partition expiration that is not declared, neither of its own nor from the default partition expiration of its dataset, which every new partitioned table takes. Such settings are not in the compiled artifacts. Where a declared expiration is used to tell which rows can be gone, the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began.", .expiration),
+    ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.", .execution),
+    (Adapter.expirationPremise, .expiration),
     (GoogleSql.Tree.zonePremise, .timeZone),
     (GoogleSql.Tree.datetimePremise, .timeZone),
-    (Translate.zoneReadingPremise, .timeZone) ]
+    (Translate.zoneReadingPremise, .timeZone),
+    (Adapter.undeclaredExpirationPremise, .expiration) ]
 
 /-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で、読み取りの前提と、ビューを読む時点の前提と、過去の時点の内容の前提は、文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/
 def topicOf (e : Entry) : Topic :=
@@ -198,6 +199,17 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
   · split at h
     · cases h
     · exact .inr (.inr (.inr (.inr (.inr (.inl (List.mem_singleton.1 h))))))
+
+/-- 題名: 閉包について挙げる前提にも、どれも、決まった事実が対応する（「その他」にならない） -/
+theorem closure_known (r : Adapter.Reading) (nodes : List Adapter.RawNode) (declared : Bool) (p : String)
+    (h : p ∈ Adapter.closurePremises r nodes declared) : p ∈ readingTopics.map (·.1) := by
+  obtain ⟨q, hq, h⟩ := List.mem_filterMap.1 h
+  unfold Adapter.premiseFor at h
+  split at h
+  · cases h
+  · split at h <;> cases h
+    · simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
+    · exact reading_known r p hq
 
 /-- 題名: 実行環境について挙げる前提には、どれも、決まった事実が対応する（「その他」にならない） -/
 theorem environment_known : ∀ t ∈ GoogleSql.Tree.environmentPremises, t ∈ readingTopics.map (·.1) := by

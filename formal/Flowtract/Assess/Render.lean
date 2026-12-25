@@ -86,7 +86,7 @@ def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
     ("datePartsFromTheMomentOfTheRun", strs r.moment), ("dependsOnWhoRuns", strs r.session),
     ("notProtectedByCondition", strs r.unprotected),
     ("failsForSomeData", .arr (r.limits.map fun p => .obj [("kind", .str (Mark.limit p.1).name), ("nodes", strs p.2)])), ("readAfterItsTablesWereBuilt", .bool r.laterRead),
-    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("statementsToConfirm", strs r.statements),
+    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("writesDatetimeAsText", .bool r.datetime), ("statementsToConfirm", strs r.statements),
     ("readsAnEarlierPointInTime", .bool r.earlier)]
 
 def targetJson (t : TargetReport) : Json :=
@@ -163,7 +163,7 @@ def restsText (t : TargetReport) : List String :=
     | some r, .limit k => ": " ++ oneLine (", ".intercalate ((r.limits.filter (·.1 == k)).flatMap (·.2)))
     | some r, .state => ": " ++ oneLine (", ".intercalate r.states)
     | some r, .statements => ": " ++ oneLine (", ".intercalate r.statements)
-    | some _, .laterRead | some _, .zone | some _, .earlier => ""
+    | some _, .laterRead | some _, .zone | some _, .datetime | some _, .earlier => ""
     | none, _ => "")
 
 /-- 意味: 対象の行に書く区分。何かに頼る「範囲内」は、無条件ではないと、同じ行で述べる。`place` は、頼るものを書いた場所。 -/

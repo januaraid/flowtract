@@ -3,6 +3,7 @@ import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.GoogleSql.Tree.PipelineSim
 import Flowtract.GoogleSql.Core.Exact
+import Flowtract.GoogleSql.Core.ViewReads
 import Flowtract.GoogleSql.Tree.Mentions
 import Flowtract.GoogleSql.Tree.Pruned
 
@@ -109,6 +110,25 @@ def Rel.callees : Rel → List Callee
   | .call f _ _ q | .rowwise f _ _ _ q | .table f _ q => f :: q.callees
   | .recur _ b st => b.callees ++ st.callees
 
+/-- 題名: ビューをその場所に置いた計画が外部の処理を呼び出すのは、問い合わせ自身か、読むビューが呼び出すときである -/
+theorem Rel.callees_inline : ∀ (q : Rel) (v : String → Option Rel),
+    (q.inline v).callees ≠ [] ↔ q.callees ≠ [] ∨ ∃ n ∈ q.tables, ∃ r, v n = some r ∧ r.callees ≠ []
+  | .scan n, v => by
+    show ((v n).getD (.scan n)).callees ≠ [] ↔ _
+    cases h : v n <;> simp [Rel.callees, Rel.tables, h]
+  | .values .., _ => by simp [Rel.inline, Rel.callees, Rel.tables]
+  | .filter _ q, v | .project _ q, v | .agg _ _ q, v | .window _ _ _ _ q, v | .unnest _ _ q, v | .distinct q, v | .limit _ _ q, v => by
+    simp only [Rel.inline, Rel.callees, Rel.tables, ne_eq, List.append_eq_nil_iff, Classical.not_and_iff_not_or_not, Rel.callees_inline q, or_assoc]
+  | .call _ _ _ q, v | .rowwise _ _ _ _ q, v | .table _ _ q, v => by simp [Rel.inline, Rel.callees]
+  | .join _ _ _ _ l r, v | .union l r, v | .apply _ _ l r, v => by
+    simp only [Rel.inline, Rel.callees, Rel.tables, ne_eq, List.append_eq_nil_iff, Classical.not_and_iff_not_or_not, List.mem_append, Rel.callees_inline l,
+      Rel.callees_inline r, or_and_right, exists_or]
+    simp only [or_assoc, or_left_comm]
+  | .recur _ l r, v => by
+    simp only [Rel.inline, Rel.callees, Rel.tables, ne_eq, List.append_eq_nil_iff, Classical.not_and_iff_not_or_not, List.mem_append, Rel.callees_inline l,
+      Rel.callees_inline r, recur_reads (P := fun q => q.callees ≠ []) r, or_and_right, exists_or]
+    simp only [or_assoc, or_left_comm]
+
 end Flowtract.GoogleSql.Core
 
 namespace Flowtract.Translate
@@ -212,19 +232,52 @@ def readIn (n : String) : GoogleSql.Core.Views → GoogleSql.Core.Stages → Nat
   | vs, (m, .cached q cs) :: es => readers (fun q => (vs.plan q).tables) n (.cached q cs) + readIn n ((m, vs.plan q) :: vs) es
   | vs, (_, x) :: es => readers (fun q => (vs.plan q).tables) n x + readIn n vs es
 
+/-- 意味: `readIn` と同じ数を、どのビューも 1 回だけ開いて求めたもの。`ms` は、ビューのもとのテーブルの名前。 -/
+def readInBy (n : String) : GoogleSql.Core.ViewBases → GoogleSql.Core.Stages → Nat
+  | _, [] => 0
+  | ms, (m, .view q _) :: es => readInBy n ((m, q.bases ms) :: ms) es
+  | ms, (m, .cached q cs) :: es => readers (·.bases ms) n (.cached q cs) + readInBy n ((m, q.bases ms) :: ms) es
+  | ms, (_, x) :: es => readers (·.bases ms) n x + readInBy n ms es
+
+theorem readers_bases {vs : GoogleSql.Core.Views} {ms : GoogleSql.Core.ViewBases} (h : vs.RestOn ms) (n : String) (x : GoogleSql.Core.Stage) :
+    readers (·.bases ms) n x = readers (fun q => (vs.plan q).tables) n x := by
+  unfold readers
+  refine congrArg (fun l => List.foldl max 0 l) (List.map_congr_left fun qs _ => congrArg List.length (List.filter_congr fun q _ => ?_))
+  show (q.bases ms).contains n = (vs.plan q).tables.contains n
+  rw [Rel.bases_eq h, Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem, List.mem_eraseDups]
+
+theorem readInBy_eq (n : String) : ∀ (es : GoogleSql.Core.Stages) {vs : GoogleSql.Core.Views} {ms : GoogleSql.Core.ViewBases}, vs.RestOn ms →
+    readInBy n ms es = readIn n vs es
+  | [], _, _, _ => rfl
+  | (m, .view q _) :: es, _, _, h => readInBy_eq n es (h.cons m q)
+  | (m, .cached q _) :: es, _, _, h => by simp only [readInBy, readIn, readers_bases h, readInBy_eq n es (h.cons m q)]
+  | (_, .result ..) :: es, _, _, h | (_, .script ..) :: es, _, _, h | (_, .update _) :: es, _, _, h => by
+    simp only [readInBy, readIn, readers_bases h, readInBy_eq n es h]
+
 /-- 意味: 過去の版の名前 `n` が、パイプラインの 1 回の実行の中で、ただ 1 つの時点を指すこと。時点が名前に入っているか、
 書かれているのが 1 つの問い合わせだけで、それを読む文も 1 つだけのとき。 -/
 def oneMoment (es : GoogleSql.Core.Stages) (n : String) : Bool :=
   n != GoogleSql.Tree.current n ++ String.ofList GoogleSql.Tree.pastMark || (writtenIn n es ≤ 1 && readIn n [] es ≤ 1)
 
+/-- 意味: `oneMoment` と同じ判定。どのビューも 1 回だけ開く。 -/
+def oneMomentBy (es : GoogleSql.Core.Stages) (n : String) : Bool :=
+  n != GoogleSql.Tree.current n ++ String.ofList GoogleSql.Tree.pastMark || (writtenIn n es ≤ 1 && readInBy n [] es ≤ 1)
+
+/-- 題名: どのビューも 1 回だけ開く、過去の版がただ 1 つの時点を指すかの判定は、定義どおりの判定と同じである -/
+@[csimp] theorem oneMoment_eq_by : @oneMoment = @oneMomentBy := by
+  funext es n; unfold oneMoment oneMomentBy; rw [readInBy_eq n es .nil]
+
 /-- 意味: 内容の名前 `n` の、もとのテーブル。過去の版と、パイプラインの処理の後の内容から、印を除く。 -/
 def heldBy (moved : List String) (n : String) : String := (moved.find? fun m => GoogleSql.Core.after m == n).getD (GoogleSql.Tree.current n)
 
-/-- 意味: 問い合わせ `q` が、書かれた名前だけなら 1 つの時点で読むのに、ビュー `vs` を開くと 2 つ以上の時点で読むテーブル。無ければ「なし」。 -/
-def momentsOf (moved : List String) (vs : GoogleSql.Core.Views) (q : Rel) : Option String :=
-  let names := (vs.plan q).tables.eraseDups
+/-- 意味: 名前 `names` のうち、もとのテーブルが同じで時点の違うものが 2 つ以上あり、問い合わせ `q` にその両方は書かれていない、過去の版の、もとのテーブル。無ければ「なし」。 -/
+def momentsAmong (moved : List String) (q : Rel) (names : List String) : Option String :=
   (names.find? fun n => GoogleSql.Tree.current n != n &&
     names.any fun m => m != n && heldBy moved m == GoogleSql.Tree.current n && !(q.tables.contains m && q.tables.contains n)).map GoogleSql.Tree.current
+
+/-- 意味: 問い合わせ `q` が、書かれた名前だけなら 1 つの時点で読むのに、ビュー `vs` を開くと 2 つ以上の時点で読むテーブル。無ければ「なし」。 -/
+def momentsOf (moved : List String) (vs : GoogleSql.Core.Views) (q : Rel) : Option String :=
+  momentsAmong moved q (vs.plan q).tables.eraseDups
 
 /-- **One statement that reaches a table at more than one point in time, through a view.** Written in one statement, this is not possible: "a single query
 statement cannot refer to a single table at more than one point in time, including the current time" (the section FOR SYSTEM_TIME AS OF of the query syntax).
@@ -236,6 +289,25 @@ def momentsIn (moved : List String) : GoogleSql.Core.Views → GoogleSql.Core.St
   | vs, (n, x) :: es => ((runsOf x).flatten.findSome? (momentsOf moved vs)).map (n, ·) |>.or <| match x with
     | .view q _ | .cached q _ => momentsIn moved ((n, vs.plan q) :: vs) es
     | _ => momentsIn moved vs es
+
+/-- 意味: `momentsIn` と同じ答えを、どのビューも 1 回だけ開いて求めたもの。`ms` は、ビューのもとのテーブルの名前。 -/
+def momentsInBy (moved : List String) : GoogleSql.Core.ViewBases → GoogleSql.Core.Stages → Option (String × String)
+  | _, [] => none
+  | ms, (n, x) :: es => ((runsOf x).flatten.findSome? fun q => momentsAmong moved q (q.bases ms)).map (n, ·) |>.or <| match x with
+    | .view q _ | .cached q _ => momentsInBy moved ((n, q.bases ms) :: ms) es
+    | _ => momentsInBy moved ms es
+
+/-- 題名: どのビューも 1 回だけ開いて求めた、同じテーブルを 2 つ以上の時点で読むノードは、定義どおりのものと同じである -/
+theorem momentsInBy_eq (moved : List String) : ∀ (es : GoogleSql.Core.Stages) {vs : GoogleSql.Core.Views} {ms : GoogleSql.Core.ViewBases}, vs.RestOn ms →
+    momentsInBy moved ms es = momentsIn moved vs es
+  | [], _, _, _ => rfl
+  | (n, x) :: es, vs, ms, h => by
+    have e : (fun q => momentsAmong moved q (q.bases ms)) = momentsOf moved vs := funext fun q => by rw [momentsOf, Rel.bases_eq h]
+    unfold momentsInBy momentsIn
+    rw [e]
+    cases x with
+    | view q _ | cached q _ => exact congrArg _ (momentsInBy_eq moved es (h.cons n q))
+    | _ => exact congrArg _ (momentsInBy_eq moved es h)
 
 /-- 意味: ノードの並びの後で開けるビュー。`vs` は、その前に開けるもの。 -/
 def viewsAfter : GoogleSql.Core.Views → GoogleSql.Core.Stages → GoogleSql.Core.Views
@@ -281,7 +353,7 @@ def versionOfView (es : GoogleSql.Core.Stages) (n : String) : Bool :=
 
 `inputs` は入力テーブルと、操作が自分の名前のほかに残すテーブル、`nodes` はノードの名前と列と処理。 -/
 def pastFault? (inputs : List Schema.Table) (nodes : List (String × List (String × SqlType) × GoogleSql.Core.Stage)) : Option (String × String) :=
-  ((momentsIn (inputs.map (·.table) ++ nodes.map (·.1)) [] (nodes.map fun y => (y.1, y.2.2))).map fun x =>
+  ((momentsInBy (inputs.map (·.table) ++ nodes.map (·.1)) [] (nodes.map fun y => (y.1, y.2.2))).map fun x =>
     (x.1, "a statement reads " ++ x.2 ++ " at more than one point in time (FOR SYSTEM_TIME AS OF, or the current rows), one of them through a view; BigQuery " ++
       "documents no meaning for this; store the rows of one point in time in a table and read this table instead")).or <| nodes.findSome? fun x => (pastReads x.2.2).findSome? fun n =>
     if versionOfView (nodes.map fun y => (y.1, y.2.2)) n then
@@ -300,7 +372,7 @@ theorem pastFault?_none {inputs : List Schema.Table} {nodes : List (String × Li
       versionColumns (inputs ++ nodes.map fun y => outputTable y.1 y.2.1) n = true ∧ oneMoment (nodes.map fun y => (y.1, y.2.2)) n = true ∧
         versionOfView (nodes.map fun y => (y.1, y.2.2)) n = false := by
   simp only [pastFault?, Option.or_eq_none_iff, Option.map_eq_none_iff, List.findSome?_eq_none_iff] at h
-  refine ⟨h.1, fun x hx n hn => ?_⟩
+  refine ⟨(momentsInBy_eq _ _ .nil).symm.trans h.1, fun x hx n hn => ?_⟩
   replace h := h.2
   have h := h x hx n hn
   split at h
@@ -1220,6 +1292,11 @@ the rows of the version to those the operation finds or leaves.
 def usedInputs (f : Fixed) (done : List Done) : List Schema.Table :=
   f.static.sources.filter fun t => done.any (·.uses t.table) && !(treesOf done).leaves.contains t.table
 
+/-- 意味: 閉包に、分割の期限の宣言があるかどうか。入力の表の宣言、ノードの設定、操作の文、ノードが読む表のどれかにあれば真。操作は、読まない表も
+作り、その表の宣言にも期限がありうるので、操作があれば、期限つきの宣言 `ages` が 1 つでもあれば真とする。 -/
+def declaresExpiry (ages inputs : List Schema.Table) (done : List Done) : Bool :=
+  inputs.any (·.expires.loses) || done.any fun d => d.raw.expires.loses || !d.fading.isEmpty || d.tables.any (·.expires.loses) || (d.raw.kind == .operation && !ages.isEmpty)
+
 /-- 意味: 宣言されたテーブル `t` の列が、文の作る列 `cols` と、名前・型・順序のとおりに同じこと。BigQuery と同じく、列の名前の大文字と小文字は区別しない。
 値の意味を持たない型の列と、照合順序のある列は、どの列とも同じでない。REQUIRED、長さ、桁は比べない。宣言のそれらは、文が作るテーブルについては、前提に
 使わない。 -/
@@ -1402,7 +1479,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
         (w.node.isEmpty || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
           -- A disabled table that an operation of the closure writes is no input: what is said of the rows before the run does not apply.
           !(w.code == "disabled_table_is_input" && (treesOf p.done).leaves.contains w.node)).filterMap (fun w =>
-          if (usedInputs f p.done).any (·.table == w.node) then some w else filterSettled p.done w) ++
+          if (usedInputs f p.done).any (·.table == w.node) then some w else (filterSettled p.done w).map (·.placed f.static.tr.closure)) ++
       (f.static.report.reading.projectInputs.filter fun t =>
         !(usedInputs f p.done).any (·.table == t) && (usedInputs f p.done).any (·.covers t)).map (fun t =>
         ({ code := "wildcard_covers_input", subject := t, node := t
@@ -1411,7 +1488,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)
     statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => GoogleSql.Tree.isPassed t || (!GoogleSql.Tree.environmentPremises.contains t && !GoogleSql.Tree.isUnderZone t)).map (d.raw.name, ·)
-    readingPremises := (Adapter.outsidePremises f.static.report.reading ++
+    readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
@@ -1461,19 +1538,26 @@ storing changes nothing and computing twice gives the same. -/
 def storedDiffers : String :=
   "a materialized view with a column that holds an array or a FLOAT64 value: a stored NULL array is read as an empty one and a stored -0.0 as 0.0, computed ones are not, and an answer can hold rows of both kinds. Make the node a logical view or a table, leave the column out, or convert a FLOAT64 value, for example to NUMERIC"
 
-/-- 意味: 依存閉包の中のマテリアライズドビューを断る理由。`q` は、論理ビューを開いた後の問い合わせの計画、`cols` は、その列の型。
-分かっている事実だけを述べた関数は、何に依るか（`BuiltinFn.rests`）を問わず、すべて断る。保存した行と計算し直した行が同じであることを、
-別の事実から示す必要が無いようにするためである。 -/
-def cachedReason? (d : Done) (q : Rel) (cols : List SqlType) : Option (String × String) :=
+/-- 意味: 現在の日付か時刻を求める関数か、値の決まり方が分からない関数であること。 -/
+def uncertain (f : GoogleSql.Core.Fn) : Bool := f.readsClock || f.isOpen
+
+/-- 意味: 依存閉包の中のマテリアライズドビュー `d` を断る理由。`calls` は、外部の処理を呼び出すか、`differs` は、`uncertain` の関数を呼び出すか、`cols` は、列の型。 -/
+def cachedReasonOf? (d : Done) (calls differs : Bool) (cols : List SqlType) : Option (String × String) :=
   if !cols.all (·.storedAsIs) then
     some ("materialized view", storedDiffers)
-  else if !q.callees.isEmpty then
+  else if calls then
     some ("materialized view", "a materialized view that calls an external function: whether a reader gets the stored answer or a new one is not known. Make the node a table")
-  else if q.uses fun f => f.readsClock || f.isOpen then
+  else if differs then
     some ("materialized view", "a materialized view that uses the current time, or a function of which only facts are known: stored and computed rows can differ. Make the node a logical view or a table, or compute the value in the node that reads it")
   else if d.raw.serves != Adapter.Freshness.current then
     some ("materialized view", "a materialized view inside the closure that may answer with older rows (max_staleness, allow_non_incremental_definition): a node that reads it can combine them with present rows, also where every run creates the view again. Drop the option, or make the node a table or a logical view")
   else none
+
+/-- 意味: 依存閉包の中のマテリアライズドビューを断る理由。`q` は、論理ビューを開いた後の問い合わせの計画、`cols` は、その列の型。
+分かっている事実だけを述べた関数は、何に依るか（`BuiltinFn.rests`）を問わず、すべて断る。保存した行と計算し直した行が同じであることを、
+別の事実から示す必要が無いようにするためである。 -/
+def cachedReason? (d : Done) (q : Rel) (cols : List SqlType) : Option (String × String) :=
+  cachedReasonOf? d (!q.callees.isEmpty) (q.uses uncertain) cols
 
 /-- 意味: 最後に読む対象のマテリアライズドビューを、列の型 `cols` のために断る理由。 -/
 def readingReason? (d : Done) (cols : List SqlType) : Option (String × String) :=
@@ -1501,6 +1585,38 @@ def cachedFaults : GoogleSql.Core.Views → List Done → List GoogleSql.Tree.Co
     | some t => some (x.name, t)
     | none => cachedFaults (shown vs (d, x)) ds xs
   | _, _, _ => none
+
+theorem callees_plan {vs : GoogleSql.Core.Views} {us : GoogleSql.Core.ViewMarks} (h : vs.Marked (fun q => !q.callees.isEmpty) us) (q : Rel) :
+    (!(vs.plan q).callees.isEmpty) = q.marked us (!q.callees.isEmpty) := by
+  have e : ∀ q : Rel, (!q.callees.isEmpty) = true ↔ q.callees ≠ [] := fun q => by simp
+  refine Bool.eq_iff_iff.2 ((e _).trans ((Rel.callees_inline q _).trans (.trans ?_ (Rel.marked_iff h q).symm)))
+  simp only [e]
+
+/-- 意味: `cachedFaults` と同じ答えを、どのビューも 1 回だけ調べて求めたもの。`cs` と `us` は、前のビューが、外部の処理を呼び出すかと、`uncertain` の関数を呼び出すか。 -/
+def cachedFaultsBy : GoogleSql.Core.ViewMarks → GoogleSql.Core.ViewMarks → List Done → List GoogleSql.Tree.Converted → Option (String × String × String)
+  | cs, us, d :: ds, x :: xs =>
+    let calls := fun q : Rel => (d.asWritten q).marked cs (!(d.asWritten q).callees.isEmpty)
+    let differs := fun q : Rel => (d.asWritten q).usesOver uncertain us
+    match (match x.stage with | .cached q cols => cachedReasonOf? d (calls q) (differs q) cols | .result _ r => readingReason? d r.types | _ => none) with
+    | some t => some (x.name, t)
+    | none => match x.stage with
+      | .view q _ | .cached q _ => cachedFaultsBy ((x.name, calls q) :: cs) ((x.name, differs q) :: us) ds xs
+      | _ => cachedFaultsBy cs us ds xs
+  | _, _, _, _ => none
+
+/-- 題名: どのビューも 1 回だけ調べて求めた、断るマテリアライズドビューは、定義どおりのものと同じである -/
+theorem cachedFaultsBy_eq : ∀ (ds : List Done) (xs : List GoogleSql.Tree.Converted) {vs : GoogleSql.Core.Views} {cs us : GoogleSql.Core.ViewMarks},
+    vs.Marked (fun q => !q.callees.isEmpty) cs → vs.Marked (Rel.uses uncertain) us → cachedFaultsBy cs us ds xs = cachedFaults vs ds xs
+  | [], _, _, _, _, _, _ => rfl
+  | _ :: _, [], _, _, _, _, _ => rfl
+  | d :: ds, x :: xs, vs, cs, us, h1, h2 => by
+    have e1 := fun q : Rel => callees_plan h1 (d.asWritten q)
+    have e2 := fun q : Rel => Rel.uses_plan h2 (d.asWritten q)
+    unfold cachedFaultsBy cachedFaults shown
+    simp only [← e1, ← e2, cachedReason?]
+    cases x.stage with
+    | view q _ | cached q _ => simp only [cachedFaultsBy_eq ds xs (h1.cons x.name rfl) (h2.cons x.name rfl)]
+    | _ => simp only [cachedFaultsBy_eq ds xs h1 h2]
 
 /-! ### A target that may answer with older rows
 
@@ -1551,11 +1667,11 @@ def cachedFault? (inputs : List String) (done : List Done) (cs : List GoogleSql.
   | none =>
     match staleFault? done with
     | some d => some (d.raw.name, "materialized view", "a materialized view that may answer with older rows (max_staleness, allow_non_incremental_definition) and rests on tables of the pipeline: an answer can combine contents of different moments that no single run leaves, and a requirement of it speaks of one run. Supported are such a view over external inputs only, and an unpartitioned one over a single table that a run writes with one statement. Drop the option, or make the node a table or a logical view")
-    | none => cachedFaults [] done cs
+    | none => cachedFaultsBy [] [] done cs
 
 theorem cachedReason?_none {d : Done} {q : Rel} {cols : List SqlType} (h : cachedReason? d q cols = none) :
     cols.all (·.storedAsIs) = true ∧ q.callees = [] ∧ (q.uses fun f => f.readsClock || f.isOpen) = false ∧ d.raw.serves = .current := by
-  unfold cachedReason? at h
+  unfold cachedReason? cachedReasonOf? at h
   split at h
   · cases h
   rename_i h1
@@ -1568,7 +1684,7 @@ theorem cachedReason?_none {d : Done} {q : Rel} {cols : List SqlType} (h : cache
   split at h
   · cases h
   rename_i h4
-  exact ⟨by simpa using h1, by simpa using h2, by simpa using h3, by simpa using h4⟩
+  exact ⟨by simpa using h1, by simpa using h2, show q.uses uncertain = false by simpa using h3, by simpa using h4⟩
 
 theorem cachedFaults_none : ∀ {ds : List Done} {xs : List GoogleSql.Tree.Converted} {k : Nat} {vs : GoogleSql.Core.Views} {d : Done} {x : GoogleSql.Tree.Converted}
     {q : Rel} {cols : List SqlType}, cachedFaults vs ds xs = none → ds[k]? = some d → xs[k]? = some x → x.stage = .cached q cols →
@@ -1627,7 +1743,7 @@ theorem cachedFault?_reading {inputs : List String} {done : List Done} {cs : Lis
   · cases h
   · split at h
     · cases h
-    · have h1 := cachedFaults_reading h hd hx hs
+    · have h1 := cachedFaults_reading ((cachedFaultsBy_eq _ _ .nil .nil).symm.trans h) hd hx hs
       simpa [readingReason?, hk] using h1
 
 /-- 題名: 変換が断られなかった依存閉包の中のマテリアライズドビューは、配列か FLOAT64 の値を含む列を持たず、外部の処理も、時刻も、事実だけが分かっている関数も使わず、古い行を返してよいという宣言を持たない
@@ -1655,7 +1771,7 @@ theorem cachedFault?_sound {inputs : List String} {done : List Done} {cs : List 
   · cases h
   · split at h
     · cases h
-    · exact cachedReason?_none (cachedFaults_none h hd hx hs)
+    · exact cachedReason?_none (cachedFaults_none ((cachedFaultsBy_eq _ _ .nil .nil).symm.trans h) hd hx hs)
 
 /-- 題名: 変換が断られなかった、古い行を返してよい対象のマテリアライズドビューは、どのノードも作らず、どの操作も書かない、外部の入力テーブルだけにもとづくか、分割されておらず、1 回の実行が 1 つの文で書くただ 1 つのテーブルにもとづく
 
