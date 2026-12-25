@@ -1560,6 +1560,7 @@ Japanese, the build stops here. -/
   match GoogleSql.Tree.Scope.passOver { target := "" } "GRANT" "p.d.t" s false true with
   | .ok (_, after) => !after.notes.isEmpty && after.notes.all fun n => (ReportJa.ja n).isSome
   | .error _ => false
+#guard [some "p.d.m", none].all fun m => (ReportJa.ja (GoogleSql.Tree.unnamedNote ⟨"ML.PREDICT", m, "all"⟩ ["amount", "day"])).isSome
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++
   " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails.")).isSome
 

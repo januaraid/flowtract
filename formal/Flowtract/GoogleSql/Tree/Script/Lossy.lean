@@ -99,7 +99,7 @@ def Scan.loseRows (f : Fading) (cols : List Col) (s : Scan) : Scan := .filter �
 def Stmt.loseRows (e : Schema.Expiry) (s : Stmt) : Stmt :=
   match Fading.of "" (s.output.map fun c => (c.1, c.2.type)) e with
   | none => s
-  | some f => ⟨s.output, s.scan.loseRows f (s.output.map (·.2))⟩
+  | some f => { s with scan := s.scan.loseRows f (s.output.map (·.2)) }
 
 /-- 意味: テーブルの列と期限 `e` から、消えうる行。 -/
 def Target.fading (e : Schema.Expiry) (t : Target) : Option Fading := Fading.of t.name (t.cols.map fun c => (c.name, c.type)) e

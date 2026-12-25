@@ -57,6 +57,7 @@ import Flowtract.Words.Parts.TextTime
 import Flowtract.Words.Parts.Texts
 import Flowtract.Words.Parts.TimesArrays
 import Flowtract.Words.Parts.TreeMeaning
+import Flowtract.Words.Parts.Viewrows
 import Flowtract.Words.Parts.TreeParts
 import Flowtract.Words.Parts.WindowsJson
 import Flowtract.Describe

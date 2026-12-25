@@ -38,7 +38,7 @@ theorem Stmt.fails {G : Core.Reading} {F : String → Row → Prop} (hw : Regula
   · simp at h
 
 /-- What a query without a result to deliver has met: a place of its plan, or a row that cannot be written. -/
-theorem undelivered {d : Core.Den} {cols : List SqlType} (h : (d.deliver cols).ok = false) : d.ok = false ∨ d.ok = true ∧ ∃ r ∈ d.rows, Core.Row.write r cols = none := by
+theorem undelivered {d : Core.Den} {cols : Core.Delivery} (h : (d.deliver cols).ok = false) : d.ok = false ∨ d.ok = true ∧ ∃ r ∈ d.rows, Core.Row.give r cols = none := by
   unfold Core.Den.deliver at h
   cases hk : d.ok with
   | false => exact .inl rfl
@@ -50,7 +50,7 @@ theorem undelivered {d : Core.Den} {cols : List SqlType} (h : (d.deliver cols).o
 theorem written_fail {C : Core.Decls} {db : Database} {vs : Views} (hun : ∀ n p, vs.lookup n = some p → Core.workName ∉ p.tables) (hw' : Regular D ⟨w.env, x'⟩) (hc : C.width = D.core.width)
     (hT : TablesReal D T (C.runsOver ⟨w.env, x'⟩ node vs db)) (hR : TablesRun D T) (hF : TablesFail D T (C.failsOver ⟨w.env, x'⟩ node vs db))
     (hw : w.Conforms C.contracts) (hx : Near C w x') (hf : C.Fits db) {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r))
-    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).ok = false) :
+    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead⟩ w db ch node).ok = false) :
     ∃ res e, Stmt.Ev (meaning D ⟨w.env, x'⟩ node) T s res ∧ .error e = res >>= s.written := by
   have ho : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
   rcases undelivered hok with h1 | ⟨h1, ρ, hρ, h2⟩
@@ -64,7 +64,7 @@ theorem written_fail {C : Core.Decls} {db : Database} {vs : Views} (hun : ∀ n 
     split
     · rename_i rows h3
       obtain ⟨_, _, h5⟩ := Each.of_mem (Each.flip (mapM_some.1 h3)) ρ hρ
-      rw [Stmt.conv_types h] at h5; exact nomatch h2.symm.trans h5
+      rw [Stmt.delivery, Stmt.conv_types h] at h5; exact nomatch h2.symm.trans h5
     · rfl
 
 /-! ## The names so far -/
@@ -109,8 +109,8 @@ theorem Agree.fails_view (h : Agree D0 D C T its vs db0 db) (hs : ShowsFail D0 C
     obtain ⟨e', h2⟩ := hs m hm w node ρo hw hf
     exact ⟨e', by unfold Raw; rwa [ite_eq_right e]⟩
 
-theorem Agree.fails_table (h : Agree D0 D C T its vs db0 db) (hs : ShowsFail D0 C T its vs db) {n : String} {ts : List SqlType} {rows : Table}
-    (hn : D.tables n = none) : ShowsFail D0 (addTable C n ts) T ((n, .table rows) :: its) vs (db.set n rows) := by
+theorem Agree.fails_table (h : Agree D0 D C T its vs db0 db) (hs : ShowsFail D0 C T its vs db) {n : String} {d : Core.Delivery} {rows : Table}
+    (hn : D.tables n = none) : ShowsFail D0 (leaveTable C n d) T ((n, .table rows) :: its) vs (db.set n rows) := by
   obtain ⟨f1, f2, f3⟩ := h.fresh hn
   intro m hm w node ρo hw hf
   by_cases e : m = n
@@ -118,7 +118,7 @@ theorem Agree.fails_table (h : Agree D0 D C T its vs db0 db) (hs : ShowsFail D0 
     simp only [Core.Decls.failsOver, f2, Option.getD_none, Rel.Fails] at hf
   · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at hm
     have same : C.failsOver w node vs db m ρo := by
-      refine (Core.Rel.fails_same (G := (addTable C n ts).reading (db.set n rows)) (G' := C.reading db) rfl _ (fun k hk => ⟨fun o t => ?_, fun _ => .rfl⟩) ρo).1 hf
+      refine (Core.Rel.fails_same (G := (leaveTable C n d).reading (db.set n rows)) (G' := C.reading db) leaveTable_width _ (fun k hk => ⟨fun o t => ?_, fun _ => .rfl⟩) ρo).1 hf
       have hk : k ≠ n := by
         rintro rfl
         cases hv : vs.lookup m with
@@ -137,8 +137,8 @@ theorem SeenRun.view (h : SeenRun D0 T its D) (he : D.externs = D0.externs ∧ D
     rw [meaning_externs he] at h6
     exact ⟨res, by unfold seen; rw [ite_eq_left rfl]; exact ⟨res, h6, rfl⟩, h7⟩)
 
-theorem SeenRun.table (h : SeenRun D0 T its D) {n : String} {ns : List String} {ts : List SqlType} {rows : Table} (hr : ∀ r ∈ rows, r.Stored ts) :
-    SeenRun D0 T ((n, .table rows) :: its) (D.add n ns ts) :=
+theorem SeenRun.table (h : SeenRun D0 T its D) {n : String} {ns : List String} {d : Core.Delivery} {rows : Table} (hr : ∀ r ∈ rows, r.Delivered d) :
+    SeenRun D0 T ((n, .table rows) :: its) (D.add n ns d.types) :=
   fun w node hw => tables_add (h w node hw) (fun m e r h => by unfold seen; rwa [ite_eq_right e])
     ⟨.ok rows, by unfold seen; rw [ite_eq_left rfl]; rfl, by
       rintro _ ⟨⟩ r h; simpa [Core.Row.full] using (Core.cellsTyped_full.2 (hr r h).typed).length⟩
@@ -176,7 +176,7 @@ theorem Nodes.fails (hT : TablesOk D0 T db0) (hR : TablesRun D0 T) (hE : E.Confo
     · have hx' : Near C (E.at n) x' := fun c hm => hx n c (hA.contracts ▸ hm)
       have hTr := hA.tables_real hs hT hR ⟨(E.at n).env, x'⟩ n
       unfold Closure.writtenNodes at hok
-      cases hd : ((vs.plan r).writtenAnswer (cols.map (·.2)) (E.at n) db (ch 0).choice n).ok with
+      cases hd : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), st.asRead⟩ (E.at n) db (ch 0).choice n).ok with
       | false =>
         have hSr := hS ⟨(E.at n).env, x'⟩ n (hw n)
         have hF := hA.tables_fail (node := n) hs' (hw n)
@@ -299,8 +299,8 @@ theorem Pipeline.fails {nodes : List Node} {target : String} {cl : Closure} (h :
         obtain ⟨t', h9, h10, -⟩ := h6 x.name hne ⟨(E.at x.name).env, x'⟩ x.name [] _ (by simpa only [Core.Decls.runsOver, h1, Option.getD_some] using h8)
         have h11 := raw_content hi h10
         refine ⟨.nullElement, .content h4 ?_⟩
-        have : (Except.ok t' >>= x.stmt.written) = .error .nullElement := by
-          change x.stmt.written t' = _
+        have : (Except.ok t' >>= x.stmt.read.written) = .error .nullElement := by
+          change x.stmt.read.written t' = _
           unfold Stmt.written
           split
           · rename_i rows h12

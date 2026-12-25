@@ -759,7 +759,7 @@ formal model. What it rests on and does not establish:
   arguments, from the closed list `GoogleSql.Core.Rest`: the moment of the run, the default time zone, the rules of a named time zone, the user, a key in Cloud KMS, the version of the
   engine, or unknown, which stands where nothing was written (`GoogleSql.Core.BuiltinFn.restsOn`). **That these lists are complete is trusted.** Only the default time zone is the same in every
   node and, for a view target, at the later reading, each by an outside premise (`GoogleSql.Tree.zonePremise`, `Translate.zoneReadingPremise`); a result that rests on anything else may differ from node to node (`GoogleSql.Core.BuiltinFn.lasting_iff`, `GoogleSql.Core.RunWorld.own`). It is taken
-  that the version of Unicode does not change between the nodes. An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
+  that the versions of Unicode and of RE2 (regular expressions) do not change between the nodes, nor before the later reading of a view target. An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
   A goal speaks about every function with these facts (`GoogleSql.Core.Fns`), and there is one (`GoogleSql.Core.Fns.plain`), so no goal is
   true for want of one. **Trusted, and never proved: that the function of BigQuery has each of these facts.** They were read in the
   official documentation. **That a function does not fail beyond the cases the model names is trusted on reasonable grounds**, for the functions with a
@@ -806,8 +806,9 @@ formal model. What it rests on and does not establish:
   empty one and an array with a NULL element is not stored. A table never holds a FLOAT64 -0.0 (documentation; that
   0.0 is stored and the statement succeeds was observed for CREATE TABLE AS SELECT, INSERT, UPDATE and MERGE). The model does the same
   with the rows of a table node (`GoogleSql.Core.Row.write`), and takes no row of an external input or of an existing table to hold -0.0
-  (`GoogleSql.Core.Row.Stored`). Trusted, therefore: that a reader of a target view does not tell the zeros
-  apart (the model gives 0.0 there too, though nothing is stored); that an external input that is a view holds no -0.0; and that no requirement,
+  (`GoogleSql.Core.Row.Stored`). A target that is a logical view stores nothing: its rows stay as another statement reads them, a NULL array and a -0.0
+  included, and only the failure for an array with a NULL element, which a query that returns the rows directly has, is taken for possible at every reading
+  (`GoogleSql.Core.Row.give`, `Translate.step_view_rows`). Trusted, therefore: that an external input that is a view holds no -0.0; and that no requirement,
   assumption or contract tells 0.0 and -0.0 apart. A computed zero keeps its sign within a statement, and no value that depends on it is settled (`Core/Stored.lean`). The premise on arrays is one about the external input tables and about the
   rows that a table which keeps its content has before the run (`Verify.statePremise`), never
   about the result of an upstream node, a logical view or an intermediate value; that an external input with an
@@ -878,7 +879,8 @@ formal model. What it rests on and does not establish:
   documentation on materialized views (introduction, create, use, manage; read 2026-12-25). Refused inside a closure is a view that may answer with
   older rows, and, because stored and computed rows differ in the model: a column with an array or a FLOAT64 value, the clock, a function of which only facts are
   known, an external call (`Translate.cachedFault?`). This is judged on the query as the SQL has it: where rows of a base table expire with their partitions, every
-  reading of the view, and its refresh, may lack the rows that can be gone or have them, each by itself (`Translate.Done.asWritten`). A target is read once after the run; what that takes for granted is an outside premise
+  reading of the view, and its refresh, may lack the rows that can be gone or have them, each by itself (`Translate.Done.asWritten`). A target with an
+  array or a FLOAT64 column is refused as well, because one answer can mix stored and computed rows (`Translate.cachedFault?_reading`). A target is read once after the run; what that takes for granted is an outside premise
   (`Translate.targetPremise`), and where its declaration permits older rows the premise covers what the same pages permit: stored rows, or stored rows combined with later
   changes, from contents that differ in age between base tables and between partitions, possibly without streamed rows. Such a target is accepted only
   where every such answer is the result on some admissible input (`Translate.cachedFault?_stale`). That dbt's existing object was created from the

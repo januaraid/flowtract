@@ -835,7 +835,7 @@ where
         (message "ResolvedQueryStmtProto"
           (fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto" (fStr _ "name" ** fMsg _ "column" colRule)) **
             fOnly _ "is_value_table" (.bool false) ** fMsg _ "query" s))
-        (fun (o, _, q) => .query ⟨o, q⟩) (fun | .query q => some (q.output, (), q.scan) | _ => none) (fun _ => rfl),
+        (fun (o, _, q) => .query ⟨o, q, false⟩) (fun | .query q => some (q.output, (), q.scan) | _ => none) (fun _ => rfl),
       arm "resolved_insert_stmt_node"
         (message "ResolvedInsertStmtProto"
           (fMsg _ "table_scan" tableRule ** fEnum _ "insert_mode" ** fMsgs _ "insert_column_list" colRule ** fMsg? _ "query" s **
@@ -1181,7 +1181,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
         else do
           let copied := h.all.filter fun c => !Schema.reservedName c.name
           let (t, s) ← s.inherited what name n (copied.map fun c => (c.name, c.type))
-          .ok (before ++ [.create name mode temp ⟨copied.map fun c => (c.name, c), source⟩], made s t)
+          .ok (before ++ [.create name mode temp ⟨copied.map fun c => (c.name, c), source, false⟩], made s t)
       | _ => notCovered what "a source that is no table" "a table, without FOR SYSTEM_TIME"
   | none => do
     let (t, s) ← (match source? with
@@ -1197,7 +1197,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
     | none => .ok (before ++ [.empty name mode temp cols], after)
     | some (out, _, scan) =>
       if out.map (·.2.type) ≠ cols.map (·.type) then refuse (.inconsistent "ResolvedCreateTableAsSelectStmtProto" "the query does not give the columns of the table")
-      else if !limited then .ok (before ++ [.create name mode temp ⟨(cols.map (·.name)).zip (out.map (·.2)), scan⟩], after)
+      else if !limited then .ok (before ++ [.create name mode temp ⟨(cols.map (·.name)).zip (out.map (·.2)), scan, false⟩], after)
       else if mode = .keep then notCovered "CREATE TABLE IF NOT EXISTS" "a column with NOT NULL, a length or a precision" "no such column together with a query"
       else if !scan.only (· != name) then notCovered "CREATE TABLE" ("reads the table " ++ name ++ " that it replaces, with NOT NULL, a length or a precision") "another table"
       else .ok (before ++ [.empty name mode temp cols, .dml ⟨name, cols, limits⟩ (.insert [(scan, (out.zip limits).map fun (o, l) => l.rounded o.2.type (.col o.2 false))])], after)
@@ -1382,7 +1382,7 @@ def ScopeTable.parts (t : ScopeTable) (cs : List AlteredColumn) : List (Col × E
 
 意味: ALTER の後のテーブルの内容を、前の内容から作る問い合わせ。前の行ごとに、ちょうど 1 行。 -/
 def ScopeTable.remake (t : ScopeTable) (cs : List AlteredColumn) : Stmt :=
-  ⟨(t.parts cs).map fun x => (x.1.name, x.1), .project (Build.hd ((t.parts cs).map (·.1))) (t.parts cs) t.scan⟩
+  ⟨(t.parts cs).map fun x => (x.1.name, x.1), .project (Build.hd ((t.parts cs).map (·.1))) (t.parts cs) t.scan, false⟩
 
 /-- 意味: ALTER が成功することについて、外で確かめることの文。`cast` は、列の型を変えること。 -/
 def alterNote (name : String) (cast : Bool) : String :=
@@ -1438,7 +1438,7 @@ def onDropped (b : ColId) (i : Scan) (es : List Expr) : List Command :=
     | _ => true
   let cs := es.zipIdx.map fun (e, k) => ((⟨b + k, "$query", "value" ++ toString k, e.type⟩ : Col), e)
   if cs.isEmpty then [] else
-    [.query ⟨cs.map fun c => (c.1.name, c.1), Scan.withEach (.filter (Build.hd i.head.all) i Build.no) cs⟩]
+    [.query ⟨cs.map fun c => (c.1.name, c.1), Scan.withEach (.filter (Build.hd i.head.all) i Build.no) cs, false⟩]
 
 /-- 意味: どの式も計算しない走査であること。テーブルか 1 行か、それらを条件なしで並べたもの。早く計算されて困るものが、中に無い。 -/
 def Scan.bare : Scan → Bool
@@ -1530,7 +1530,7 @@ def RawStmt.commands (s : Scope) (joined : List (Col × String)) : RawStmt → V
       .ok (before ++ [.drop name (quiet.getD false)], { s.without name with ended := s.ended.filter (· != name) })
   | .assert e _ =>
     let c : Col := ⟨0, "$query", "holds", e.type⟩
-    .ok ([.assert ⟨[("holds", c)], .project ⟨[c], false, []⟩ [(c, e)] (.singleRow ⟨[], false, []⟩)⟩], s)
+    .ok ([.assert ⟨[("holds", c)], .project ⟨[c], false, []⟩ [(c, e)] (.singleRow ⟨[], false, []⟩), false⟩], s)
   | .access true _ => notCovered "REVOKE" revokeReason "GRANT"
   | .access false (roles, object, path, who) =>
     let what := "GRANT"
@@ -1583,7 +1583,7 @@ def Scope.fieldsQuery (s : Scope) (q : Stmt) : V Stmt :=
     else match s.structFields e with
       | some as =>
         let cols := as.zipIdx.map fun (a, k) => (⟨c.id + 1 + k, "$query", "field", a.type⟩ : Col)
-        .ok ⟨cols.map fun x => (x.name, x), .project ⟨cols, false, []⟩ (cols.zip as) i⟩
+        .ok ⟨cols.map fun x => (x.name, x), .project ⟨cols, false, []⟩ (cols.zip as) i, false⟩
       | none => notCovered "SET" "several variables from a STRUCT that can be NULL" "STRUCT(…), (…, …), or (SELECT AS STRUCT …) that always gives one row"
   | _, _ => notCovered "SET" "several variables from an expression of this form" "STRUCT(…), (…, …), or (SELECT AS STRUCT …) that always gives one row"
 
@@ -1614,7 +1614,7 @@ def namedQuery (names : List String) (types : List Ty) (q : Stmt) : Stmt :=
   let scan := match q.scan with
     | .project h cs (.singleRow g) => if h.all = cs.map (·.1) then layered (.singleRow g) cs else .project h cs (.singleRow g)
     | x => x
-  ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.zip ((q.output.zip types).map fun (o, t) => heldValue t (q.given o.2 t))) scan⟩
+  ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.zip ((q.output.zip types).map fun (o, t) => heldValue t (q.given o.2 t))) scan, false⟩
 
 /-- 意味: 変数のテーブルに入れると値が変わりうる型であること。FLOAT64（`-0` が `0` になる。変数で符号が残るかどうかは、確かめていない）を含む型と、
 STRUCT のフィールドか配列の要素の中に配列がある型（その中の NULL の配列を、変数のテーブルは持てない）。 -/
@@ -1712,7 +1712,7 @@ def Scope.holdZone (s : Scope) (q : Stmt) : V (List Command × Scope) :=
       let q := namedQuery [zoneVariable] [text] q
       let last := (q.output.map (·.2.id)).foldl max 0 + 1
       let o : Col := ⟨last, "$query", variableKey zoneVariable, text⟩
-      let named : Stmt := ⟨[(o.name, o)], .project ⟨[o], false, []⟩ (q.output.map fun x => (o, .call (Build.fn "GoogleSQL:$zone_name") text [.col x.2 false])) q.scan⟩
+      let named : Stmt := { output := [(o.name, o)], scan := .project ⟨[o], false, []⟩ (q.output.map fun x => (o, .call (Build.fn "GoogleSQL:$zone_name") text [.col x.2 false])) q.scan }
       .ok ([.set [v.table] named], Scope.inZone { s with vars := v :: s.vars.filter (·.name != zoneVariable) } .held)
   | _ => refuse (.inconsistent "local_service.AnalyzeResponse" "not one value for @@time_zone")
 
@@ -1737,7 +1737,7 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
     match outputColumns? m with
     | some cols =>
       let cols := cols.zipIdx.map fun (c, k) => (⟨k + 1, "$query", c.1, c.2⟩ : Col)
-      s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩)⟩
+      s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩), false⟩
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
   | .noted note => .ok ([], { s with notes := s.notes ++ [note] })
@@ -1752,7 +1752,7 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。`SET @@time_zone` の後では、タイムゾーンを書き入れて読むので、
-前提は無く、書き入れられない所があれば断る。式の一部を変数の値によって計算したり
+前提は無く、書き入れられない所があれば断る。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。式の一部を変数の値によって計算したり
 しなかったりする文は、`unprotected` なら断る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。
 作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
@@ -1772,7 +1772,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
       | none =>
         let after := x.2.unzoned
         .ok (x.1, { after with
-          notes := after.notes ++ s.environment it.sql p ++ keyNotes m
+          notes := after.notes ++ s.environment it.sql p ++ keyNotes m ++ env.claims m
           folded := if makesFunction p && (literals p).any (literalDepends it.sql) then after.functions.take 1 ++ after.folded else after.folded })
 
 /-! ## Nothing is lost -/

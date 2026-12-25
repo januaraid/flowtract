@@ -139,8 +139,8 @@ reading_phrase declsSet (D : Core.Decls) (n : String) (ts : List SqlType) : "列
 reading_phrase relTables (q : Rel) : "実行計画{q}が読むテーブルの名前一覧" := q.tables
 reading_phrase relPush (cs : List Core.Expr) (q : Rel) : "条件{cs}を、必要な列がそろう最も下の場所に置いた{q}" note "条件を早く評価する実行計画。結果の行は変わらないが、起こりうるエラーは変わりうる。" := Rel.push cs q
 reading_phrase relCalm (e : String → Bool) (q : Rel) : "空のテーブルが{e}のとおりなら、{q}が測る大きさの入力がどれも空かどうか" := Rel.calm e q
-reading_phrase relAnswerCauses (ts : List SqlType) (w : World) (db : Database) (ch : Choice) (n : String) (q : Rel) :
-    "{w}、選択{ch}で、ノード{n}の問い合わせ{q}（列の型{ts}）を入力{db}に対して実行したときの、エラーが起こりうる場所の一覧" := Rel.answerCauses ts w db ch n q
+reading_phrase relAnswerCauses (ts : Core.Delivery) (w : World) (db : Database) (ch : Choice) (n : String) (q : Rel) :
+    "{w}、選択{ch}で、ノード{n}の問い合わせ{q}（行の渡し方：{ts}）を入力{db}に対して実行したときの、エラーが起こりうる場所の一覧" := Rel.answerCauses ts w db ch n q
 reading_phrase relCalls (w : World) (db : Database) (q : Rel) (ch : Choice) (s : Site) (o : Cells) (t : Site) (f : Callee) (a : Core.Args) :
     "{w}、入力{db}、選択{ch}、外側の行{o}で{q}を場所{s}で実行するとき、エンジンは場所{t}で{f}を引数{a}で呼ぶかもしれない"
   note "結果に必要な呼び出しのほか、あとで条件が落とす行についての早い呼び出しも含む。" := Rel.Calls w db q ch s o t f a

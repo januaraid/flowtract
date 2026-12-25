@@ -41,13 +41,15 @@ structure Layout where
 * `context` — 契約から解析器に宣言した関数では、宣言したシグネチャの番号。解析器が初めから知っている関数では「なし」で、番号の代わりに、引数と
   結果の型で見分ける。
 * `given` — 表関数の、宣言した定数の引数のそれぞれを、契約の呼び出しが渡すかどうか。
-* `spelling` — SQL での書き方。書き方が 2 通りある相手は、対応も 2 つある。 -/
+* `spelling` — SQL での書き方。書き方が 2 通りある相手は、対応も 2 つある。
+* `repeats` — プロジェクトの契約が、同じ引数に同じ結果を約束していること。`contract` は、約束を除いたものである。 -/
 structure Extern where
   name : String
   context : Option Int
   contract : Contract
   given : List Bool := []
   spelling : Option Spelling := some ⟨contract.callee.fn, true, true⟩
+  repeats : Bool := false
 
 /-- 意味: 走査を変換した結果。実行計画と、その列。 -/
 structure Plan where
@@ -1059,12 +1061,42 @@ def Decls.callReasons (D : Decls) (kind : CallKind) (name : String) (sig : Sig) 
   else [.external (match kind with
     | .scalar => "function" | .aggregate => "aggregate function" | .window => "window function" | .table => "table function") name]
 
+/-- 意味: 契約 `c` が同じ引数に同じ結果を約束していて、呼び出しが、契約に無い列 `names` も渡すときに、外部で確認する前提の文。 -/
+def unnamedNote (c : Callee) (names : List String) : String :=
+  "The contract of the project for " ++ c.fn ++ (match c.model with | some m => " with the model " ++ m | none => "") ++
+    (if c.variant = "" then "" else " (" ++ c.variant ++ ")") ++ " promises equal results for equal arguments (same), and the SQL also hands over columns that the contract does not name: [" ++
+    ", ".intercalate names ++ "]. So the promise says that the result does not depend on these columns. Confirm this outside. If it depends on one of them, name the column in the contract (inputs) or leave the promise out."
+
+/-- **What a contract claims by leaving a column out.** The function of a row-wise contract is given the columns the contract names. Without `same` every row is a call of
+its own and nothing is claimed of the others; with `same`, two rows that agree in the named columns get equal results. The contracts looked at are those of the name, the
+number and the model of the call whose columns the call has; of several that differ in the constant arguments only, each is listed.
+
+意味: 答え `m` の中の表関数の呼び出しについて、`same` を書いた行ごとの契約が名指ししていない列を挙げる、外部で確認する前提の文。 -/
+def unnamedNotes (E : List Extern) (spelling : Spellings) (m : Proto.Msg) : List String :=
+  ((callsOf m).flatMap fun c =>
+    let resolved := (((oneMsg c "signature").bind (·.get? "argument")).getD []).filterMap fun | .msg a => some ⟨a⟩ | _ => none
+    let names := relationNames resolved
+    E.filterMap fun e =>
+      let fits := decide ((calledName c).any (fun x => x.1 = e.name ∧ e.context = some x.2) ∧ e.contract.callee.model = (modelsOf spelling c).head?)
+      match e.contract.form with
+      | .rowwise .. =>
+        let left := names.filter fun n => !(e.contract.inputs.map fun i => some i.toLower).contains n
+        if fits && e.repeats && namesFit e.contract resolved && !left.isEmpty then
+          some (unnamedNote e.contract.callee (left.map (·.getD "(without a name)")))
+        else none
+      | _ => none).eraseDups
+
+/-- 意味: 契約の相手の、文での名前。スクリプトの作る関数と、宣言した外部の関数とモデル。 -/
+def Decls.spellings (D : Decls) : Spellings :=
+  ⟨fun n k => (scriptSpelling n).or ((D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling)), D.model?⟩
+
 def Decls.env (D : Decls) : Env where
   call := D.callReasons
   type t := t.sql?.isSome || match t with
     | .enum _ _ => true  -- a part of a date; it is no value, and the conversion accepts it only as such
     | _ => false
-  spelling := ⟨fun n k => (scriptSpelling n).or ((D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling)), D.model?⟩
+  spelling := D.spellings
+  claims := unnamedNotes D.externs D.spellings
 
 /-- 意味: 書き直した文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。文の変換は `Stmt.conv`。 -/
 def Stmt.convPlain (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do

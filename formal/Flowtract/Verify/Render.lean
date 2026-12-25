@@ -459,7 +459,7 @@ report whose target is a view and whose closure has only views (`viewScopeOf`).
 モデルが述べるのは、参照の時点でのビュー自身のクエリの結果であり、依存閉包の外でそのビューを読む
 クエリ（利用者のクエリ、他のプロジェクト）は、モデルに含まれない。 -/
 def viewScope : String :=
-  "The target is a logical view. What is verified is the view's own query: the rows it yields at a moment of reference, for every input database that satisfies the premises at that moment. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
+  "The target is a logical view. What is verified is the view's own query: the rows it yields at a moment of reference, for every input database that satisfies the premises at that moment. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)." ++ Translate.viewRowsText
 
 /-- Whether the target is a logical or a materialized view, also where the model has the rows it shows as a last table (`Translate.settled`).
 
@@ -2196,6 +2196,7 @@ def Model.lean (m : Model) : String :=
     let (kind, q, cols) := match n.2 with
       | .view q cols => (".view", q, cols)
       | .table q cols => (".table", q, cols)
+      | .reading q cols => (".reading", q, cols)
     "  (" ++ leanStr n.1 ++ ", " ++ kind ++ "\n      " ++ (relSyn q).lean "      " ++ "\n      [" ++
       ", ".intercalate (cols.map fun t => (typeSyn t).lean "") ++ "])") ++
   (if m.clocks.isEmpty then "" else "\n    clocks := [" ++ ", ".intercalate (m.clocks.map leanStr) ++ "]") ++
@@ -2343,7 +2344,7 @@ def contextOf (i : Input) (imports : List String) (library : List Digest)
     limit := limit
     lowered := fun d => (i.translation.nodes.find? (·.definitionDigest == d)).map fun n =>
       match n.stage with
-        | .table q _ | .view q _ => (relSyn q).lean ""
+        | .result q _ | .view q _ => (relSyn q).lean ""
         | x => (stageSyn x).lean ""
     goalText := fun g => (i.spec.propositions.zip i.system.allPropositions).findSome? fun (ps, p) =>
       if genGoal i.spec i.impl.version ps (i.spec.statedFor ps) = g then

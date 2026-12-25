@@ -51,8 +51,8 @@ theorem Stmt.real {G : Core.Reading} (hk : D.Known) (hG : G.width = D.core.width
   · simp at h
 
 /-- What a query delivers without an error. -/
-theorem delivers {d : Core.Den} {cols : List SqlType} (h : (d.deliver cols).ok = true) :
-    d.ok = true ∧ (∀ r ∈ d.rows, Core.Row.write r cols ≠ none) ∧ (d.deliver cols).rows = d.rows.filterMap (Core.Row.write · cols) := by
+theorem delivers {d : Core.Den} {cols : Core.Delivery} (h : (d.deliver cols).ok = true) :
+    d.ok = true ∧ (∀ r ∈ d.rows, Core.Row.give r cols ≠ none) ∧ (d.deliver cols).rows = d.rows.filterMap (Core.Row.give · cols) := by
   unfold Core.Den.deliver at h
   cases hk : d.ok with
   | false => simp [hk] at h
@@ -64,28 +64,28 @@ theorem delivers {d : Core.Den} {cols : List SqlType} (h : (d.deliver cols).ok =
 theorem written_real_near {C : Core.Decls} {db : Database} {vs : Views} (hun : ∀ n p, vs.lookup n = some p → Core.workName ∉ p.tables) (hk : D.Known) (hc : C.width = D.core.width)
     (hT : TablesReal D T (C.runsOver ⟨w.env, x'⟩ node vs db)) (hw : w.Conforms C.contracts) (hx : Near C w x') (hf : C.Fits db) {s : Stmt}
     {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r))
-    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).ok = true)
-    {rows : Table} (hp : rows.Perm ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).rows) :
-    (∃ t, Stmt.Ev (meaning D ⟨w.env, x'⟩ node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Stored (cols.map (·.2)) := by
+    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead⟩ w db ch node).ok = true)
+    {rows : Table} (hp : rows.Perm ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead⟩ w db ch node).rows) :
+    (∃ t, Stmt.Ev (meaning D ⟨w.env, x'⟩ node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Delivered ⟨cols.map (·.2), s.asRead⟩ := by
   obtain ⟨h1, h2, h3⟩ := delivers hok
   have ho : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
   have h4 := (Core.Rel.runs_inline hun r _ _).1 (Core.Rel.den_runs_near hw hx hf (vs.plan r) (s := (.top node)) ht ho rfl h1)
   have h5 := (Core.Rel.den_typed hw hf _ ht ch (.top node) (Core.cellsTyped_full.2 ho)).rows
   change r.Runs _ _ node [] ((vs.plan r).den w db ch (.top node) []).rows at h4
   change ∀ ρ ∈ ((vs.plan r).den w db ch (.top node) []).rows, _ at h5
-  rw [show (vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node = ((vs.plan r).den w db ch (.top node) []).deliver (cols.map (·.2)) from rfl, h3] at hp
+  rw [show (vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead⟩ w db ch node = ((vs.plan r).den w db ch (.top node) []).deliver ⟨cols.map (·.2), s.asRead⟩ from rfl, h3] at hp
   generalize ((vs.plan r).den w db ch (.top node) []).rows = t at h2 h4 h5 hp
   obtain ⟨t', h6, h7⟩ := perm_back (mapM_some.1 (mapM_filterMap h2)) hp.symm
   refine ⟨⟨t', (Stmt.real hk hc hT h (h4.perm _ _ _ h6.symm)).1, ?_⟩, fun r hr => ?_⟩
-  · simp only [Stmt.written, Stmt.conv_types h, mapM_some.2 h7]
+  · simp only [Stmt.written, Stmt.delivery, Stmt.conv_types h, mapM_some.2 h7]
   · obtain ⟨r0, h8, h9⟩ := List.mem_filterMap.1 (hp.mem_iff.1 hr)
-    exact .of_write (h5 r0 h8) h9
+    exact .of_give (h5 r0 h8) h9
 
 theorem written_real {C : Core.Decls} {db : Database} {vs : Views} (hun : ∀ n p, vs.lookup n = some p → Core.workName ∉ p.tables) (hk : D.Known) (hc : C.width = D.core.width) (hT : TablesReal D T (C.runsOver w node vs db))
     (hw : w.Conforms C.contracts) (hf : C.Fits db) {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r))
-    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).ok = true)
-    {rows : Table} (hp : rows.Perm ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).rows) :
-    (∃ t, Stmt.Ev (meaning D w node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Stored (cols.map (·.2)) :=
+    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead⟩ w db ch node).ok = true)
+    {rows : Table} (hp : rows.Perm ((vs.plan r).writtenAnswer ⟨cols.map (·.2), s.asRead⟩ w db ch node).rows) :
+    (∃ t, Stmt.Ev (meaning D w node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Delivered ⟨cols.map (·.2), s.asRead⟩ :=
   written_real_near (x' := w.ext) hun hk hc hT hw (fun _ _ _ _ _ => rfl) hf h ht hok hp
 
 /-! ## The names so far -/
@@ -113,12 +113,12 @@ theorem seen_raw {M : Meaning} {n : String} {r} : ∀ {its : List (String × Ite
       exact seen_raw hl h
 
 theorem raw_content {M : Meaning} {n : String} {res} {s : Stmt} : ∀ {its : List (String × Item)}, its.lookup n = some (.view s) →
-    Raw T M its n res → Content T M its n (res >>= s.written)
+    Raw T M its n res → Content T M its n (res >>= s.read.written)
   | (m, i) :: its, hl, h => by
     unfold Raw at h; unfold Content
     by_cases e : n = m
     · subst e; simp only [List.lookup_cons, beq_self_eq_true, Option.some.injEq] at hl; subst hl
-      simp only [↓reduceIte] at h ⊢; exact ⟨res, h, rfl⟩
+      simp only [↓reduceIte] at h ⊢; exact ⟨res, Stmt.ev_read.2 h, rfl⟩
     · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at hl
       rw [ite_eq_right e]; simp only [e, ↓reduceIte] at h
       exact raw_content hl h
@@ -177,7 +177,7 @@ theorem content_perm {M : Meaning} {n : String} {s : Stmt} {t t' : List (List Va
       | ok u =>
         cases h1 with
         | rows a b c =>
-          have h2 : u.mapM (Core.Row.write · s.types) = some t := by
+          have h2 : u.mapM (Core.Row.give · s.read.delivery) = some t := by
             simp only [Bind.bind, Except.bind, Stmt.written] at h2
             split at h2 <;> simp_all
           obtain ⟨u', h3, h4⟩ := mapM_perm hp h2
@@ -232,9 +232,12 @@ theorem Agree.shows_view (h : Agree D0 D C T its vs db0 db) (hs : Shows D0 C T i
     obtain ⟨t', h2, h3, h4⟩ := hs m hm w node ρo t ht
     exact ⟨t', h2, by unfold Raw; rwa [ite_eq_right e], by simpa only [Decls.add, e, ↓reduceIte] using h4⟩
 
-theorem Agree.shows_table (h : Agree D0 D C T its vs db0 db) (hs : Shows D0 C T its vs db D) {n : String} {ns : List String} {ts : List SqlType} {rows : Table}
-    (hn : D.tables n = none) (hr : ∀ r ∈ rows, r.Stored ts) :
-    Shows D0 (addTable C n ts) T ((n, .table rows) :: its) vs (db.set n rows) (D.add n ns ts) := by
+theorem leaveTable_width {C : Core.Decls} {n : String} {d : Core.Delivery} : (leaveTable C n d).width = C.width := by
+  obtain ⟨ts, _ | _⟩ := d <;> rfl
+
+theorem Agree.shows_table (h : Agree D0 D C T its vs db0 db) (hs : Shows D0 C T its vs db D) {n : String} {ns : List String} {d : Core.Delivery} {rows : Table}
+    (hn : D.tables n = none) (hr : ∀ r ∈ rows, r.Delivered d) :
+    Shows D0 (leaveTable C n d) T ((n, .table rows) :: its) vs (db.set n rows) (D.add n ns d.types) := by
   obtain ⟨f1, f2, f3⟩ := h.fresh hn
   intro m hm w node ρo t ht
   by_cases e : m = n
@@ -246,7 +249,7 @@ theorem Agree.shows_table (h : Agree D0 D C T its vs db0 db) (hs : Shows D0 C T 
       simpa [Core.Row.full] using (Core.cellsTyped_full.2 (hr ρ hρ).typed).length⟩
   · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at hm
     have same : (C.runsOver w node vs db).gives m ρo t := by
-      refine (Core.Rel.runs_same (G := (addTable C n ts).reading (db.set n rows)) (G' := C.reading db) rfl _ (fun k hk o t => ?_) ρo t).1 ht
+      refine (Core.Rel.runs_same (G := (leaveTable C n d).reading (db.set n rows)) (G' := C.reading db) leaveTable_width _ (fun k hk o t => ?_) ρo t).1 ht
       have hk : k ≠ n := by
         rintro rfl
         cases hv : vs.lookup m with
@@ -284,7 +287,7 @@ theorem Nodes.real (hT : TablesOk D0 T db0) (hR : TablesRun D0 T) (hE : E.Confor
     · obtain ⟨its', D', C', h6, h7⟩ := Nodes.real hT hR hE hk rest (hA.view hT h2 h1 h4) (hA.shows_view hs hT hR hk' hw h2) hc h5 hok
       exact ⟨its', D', C', .view h6, h7⟩
     · unfold Closure.writtenNodes at hok ⊢
-      cases hd : ((vs.plan r).writtenAnswer (cols.map (·.2)) (E.at n) db (ch 0).choice n).ok with
+      cases hd : ((vs.plan r).writtenAnswer ⟨cols.map (·.2), st.asRead⟩ (E.at n) db (ch 0).choice n).ok with
       | false => simp [hd] at hok
       | true =>
         simp only [hd, ↓reduceIte] at hok ⊢
@@ -297,7 +300,7 @@ theorem views_written : ∀ (cl : Closure) {vs : Views} {st : Nat → Step}, cl.
     Closure.writtenNodes E vs cl st db = ⟨db, true, []⟩
   | [], _, _, _ => rfl
   | (_, .view ..) :: rest, _, _, h => views_written rest h
-  | (_, .table ..) :: _, _, _, h => by simp [Core.Node.isView] at h
+  | (_, .result ..) :: _, _, _, h => by simp [Core.Node.isView] at h
 
 /-- 題名: 書かれたとおりの実行が成功して対象に残す行は、解析器の木が表すパイプラインの実行でも得られる
 
@@ -375,13 +378,13 @@ theorem Pipeline.realized {nodes : List Node} {target : String} {cl : Closure} (
         refine (Core.Rel.runs_same (G := D.core.reading db) (G' := C'.reading db) ?_ plan (fun _ _ _ _ => .rfl) _ _).1 h8
         funext f; simp only [Core.Decls.reading, Core.Decls.width, Core.Decls.contract?]; rw [h7]; rfl
       obtain ⟨t', h9, h10, -⟩ := h6 x.name (by simp [hi]) (E.at x.name) x.name [] _ hg
-      have hp := ((st 0).stored.perm (plan.writtenAnswer x.stmt.types (E.at x.name) db (st 0).choice x.name).rows)
-      rw [show plan.writtenAnswer x.stmt.types (E.at x.name) db (st 0).choice x.name =
-        (plan.den (E.at x.name) db (st 0).choice (.top x.name) []).deliver x.stmt.types from rfl, k3] at hp
-      have hw : t'.mapM (Core.Row.write · x.stmt.types) = some (t'.filterMap (Core.Row.write · x.stmt.types)) :=
+      have hp := ((st 0).stored.perm (plan.writtenAnswer x.stmt.read.delivery (E.at x.name) db (st 0).choice x.name).rows)
+      rw [show plan.writtenAnswer x.stmt.read.delivery (E.at x.name) db (st 0).choice x.name =
+        (plan.den (E.at x.name) db (st 0).choice (.top x.name) []).deliver x.stmt.read.delivery from rfl, k3] at hp
+      have hw : t'.mapM (Core.Row.give · x.stmt.read.delivery) = some (t'.filterMap (Core.Row.give · x.stmt.read.delivery)) :=
         mapM_filterMap fun r hr => k2 r (h9.mem_iff.1 hr)
       have h11 := raw_content hi h10
-      rw [show (Except.ok t' >>= x.stmt.written) = .ok (t'.filterMap (Core.Row.write · x.stmt.types)) by
+      rw [show (Except.ok t' >>= x.stmt.read.written) = .ok (t'.filterMap (Core.Row.give · x.stmt.read.delivery)) by
         simp only [Bind.bind, Except.bind, Stmt.written, hw]] at h11
       exact .content h4 (content_perm ((h9.filterMap _).trans hp.symm) hi h11)
 

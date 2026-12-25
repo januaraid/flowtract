@@ -70,17 +70,24 @@ structure Update where
   refresh : Option Segment
 
 /-- 意味: パイプラインのノード。
-* `table`、`view` — 1 つの問い合わせで作り直すテーブルと、論理ビュー。
+* `result` — 1 つの問い合わせの結果。作り直すテーブル（`Stage.table`）か、実行の後に読む問い合わせ（`Stage.reading`）。
+* `view` — 論理ビュー。
 * `script` — 複数の文。`outs` は、文が作るテーブルのうち、後のノードが読めるもの。1 つのテーブルを作り直すノードでは、ノードの名前のテーブル
   だけ。空なら、文が成功することだけに意味がある。自分のテーブルの、実行の前の内容は読まない。
 * `update` — 実行の前の状態に応じて処理が変わるテーブル。
 * `cached` — マテリアライズドビュー。実行のたびに問い合わせの結果を計算して持ち、読む文には、問い合わせの結果そのものとして見える。 -/
 inductive Stage where
-  | table (q : Rel) (cols : List SqlType)
+  | result (q : Rel) (cols : Delivery)
   | view (q : Rel) (cols : List SqlType)
   | script (s : Segment) (outs : List Output)
   | update (u : Update)
   | cached (q : Rel) (cols : List SqlType)
+
+/-- 意味: 1 つの問い合わせで作り直すテーブル。 -/
+@[match_pattern] abbrev Stage.table (q : Rel) (cols : List SqlType) : Stage := .result q ⟨cols, false⟩
+
+/-- 意味: 実行の後に読む、対象の論理ビュー。行は、保存されず、値を変えずに読まれる。 -/
+@[match_pattern] abbrev Stage.reading (q : Rel) (cols : List SqlType) : Stage := .result q ⟨cols, true⟩
 
 abbrev Stages := List (String × Stage)
 
@@ -110,9 +117,9 @@ def Stage.isView : Stage → Bool
 
 /-- 意味: 1 つのノードの、その場合の処理。 -/
 def Stage.closure (n : String) (b : Branch) : Stage → Closure
-  | .table q cols => [(n, .table q cols)]
+  | .result q cols => [(n, .result q cols)]
   | .view q cols => [(n, .view q cols)]
-  | .cached q cols => [(refreshOf n, .table q cols), (n, .view q cols)]
+  | .cached q cols => [(refreshOf n, .result q cols), (n, .view q cols)]
   | .script s _ => s.closure
   | .update u => (u.segment b).closure
 
@@ -154,14 +161,15 @@ theorem Segment.ok_iff {D : Decls} {vs : Views} {outs : List (String × List Sql
 
 /-- 意味: ノードが閉包の中で使う名前のすべて。実行の前の状態の名前も含む。 -/
 def Stage.names (n : String) : Stage → List String
-  | .table .. | .view .. => [n]
+  | .result .. | .view .. => [n]
   | .cached .. => [refreshOf n, n]
   | .script s _ => (s.map (·.1)).eraseDups
   | .update u => n :: ((u.create ++ u.update ++ u.refresh.getD []).map (·.1)).eraseDups
 
 /-- 意味: ノードが書く列の型のすべて。 -/
 def Stage.written : Stage → List SqlType
-  | .table _ cols | .view _ cols | .cached _ cols => cols
+  | .result _ d => d.types
+  | .view _ cols | .cached _ cols => cols
   | .script s outs => outs.flatMap (·.cols) ++ s.flatMap (·.2.cols)
   | .update u => u.cols ++ (u.create ++ u.update ++ u.refresh.getD []).flatMap (·.2.cols)
 
@@ -174,7 +182,7 @@ def names (es : Stages) : List String := es.flatMap fun x => x.2.names x.1
 def typed (D : Decls) : Views → Stages → Bool
   | _, [] => true
   | vs, (n, .view q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed D ((n, vs.plan q) :: vs) rest
-  | vs, (n, .table q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed (D.set n cols) vs rest
+  | vs, (n, .result q cols) :: rest => decide ((vs.plan q).type? D [] = some cols.types) && typed (D.left n cols) vs rest
   | vs, (n, .cached q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed D ((n, vs.plan q) :: vs) rest
   | vs, (_, .script s outs) :: rest => s.ok D vs (outs.map Output.told) && typed (D.sets (outs.map Output.told)) vs rest
   | vs, (n, .update u) :: rest =>
@@ -202,7 +210,7 @@ theorem Segment.typed_append : ∀ (s : Segment) {D : Decls} {vs : Views} {rest 
   | [], _, _, _ => rfl
   | x :: s, D, vs, rest => by
     have := Segment.typed_append s (D := D.set x.1 x.2.cols) (vs := vs) (rest := rest)
-    simp only [Segment.closure, Segment.decls, Made.node, List.map_cons, List.cons_append, Closure.typed, List.foldl_cons, Bool.and_assoc] at this ⊢
+    simp only [Segment.closure, Segment.decls, Made.node, List.map_cons, List.cons_append, Closure.typed, List.foldl_cons, Bool.and_assoc, Decls.left_stored] at this ⊢
     rw [this]
 
 theorem Decls.sets_other : ∀ (outs : List (String × List SqlType)) {D : Decls} {m : String}, m ∉ outs.map (·.1) →
@@ -250,7 +258,7 @@ theorem Update.segment_cases (u : Update) (b : Branch) :
 theorem Stage.closure_names (n : String) (b : Branch) (x : Stage) : ∀ m ∈ (x.closure n b).map (·.1),
     m ∈ x.names n ∧ (x.state?.isSome → m ∈ (x.names n).tail) := by
   cases x with
-  | table q cols | view q cols | cached q cols => simp [Stage.closure, Stage.names, Stage.state?]
+  | result q cols | view q cols | cached q cols => simp [Stage.closure, Stage.names, Stage.state?]
   | script s cols =>
     intro m hm
     rw [Stage.closure, Segment.closure_names] at hm
@@ -325,15 +333,15 @@ private theorem typed_closure : ∀ (es : Stages) {D D' : Decls} {vs : Views}, D
     simp only [closure_cons, Stage.closure, List.cons_append, List.nil_append, Closure.typed, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨Rel.type_within hw h.1, typed_closure rest hw (fun m u hm => hs m u (List.mem_cons_of_mem _ hm)) (List.nodup_append.1 hn).2.1
       (fun m hm => hf m (List.mem_append_right _ hm)) h.2⟩
-  | (n, .table q cols) :: rest, D, D', vs, hw, hs, hn, hf, h => by
+  | (n, .result q cols) :: rest, D, D', vs, hw, hs, hn, hf, h => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at h
     simp only [closure_cons, Stage.closure, List.cons_append, List.nil_append, Closure.typed, Bool.and_eq_true, decide_eq_true_eq]
     obtain ⟨-, h2, h3⟩ := List.nodup_append.1 hn
     have ne : ∀ m ∈ (names rest), m ≠ n := fun m hm e => h3 n (by simp [Stage.names]) m hm e.symm
-    refine ⟨Rel.type_within hw h.1, typed_closure rest (hw.set n cols) (fun m u hm hp => ?_) h2 (fun m hm => ?_) h.2⟩
-    · simp only [Decls.set, ne m (state_mem_names hm), ↓reduceIte]
+    refine ⟨Rel.type_within hw h.1, typed_closure rest (hw.left n cols) (fun m u hm hp => ?_) h2 (fun m hm => ?_) h.2⟩
+    · simp only [Decls.left_tables, ne m (state_mem_names hm), ↓reduceIte]
       exact hs m u (List.mem_cons_of_mem _ hm) hp
-    · simp only [Decls.set, ne m hm, ↓reduceIte]
+    · simp only [Decls.left_tables, ne m hm, ↓reduceIte]
       exact hf m (List.mem_append_right _ hm)
   | (n, .cached q cols) :: rest, D, D', vs, hw, hs, hn, hf, h => by
     rw [names_cons] at hn
@@ -346,7 +354,7 @@ private theorem typed_closure : ∀ (es : Stages) {D D' : Decls} {vs : Views}, D
       simp only [Decls.set, ne, ↓reduceIte]; exact hw.tables m ts hm, hw.contracts⟩
     have ne : ∀ m ∈ names rest, m ≠ refreshOf n := fun m hm e => h3 (refreshOf n) (by simp [Stage.names]) m hm e.symm
     refine ⟨Rel.type_within hw h.1, Rel.type_within hw' h.1, typed_closure rest hw' (fun m u hm hp => ?_) h2 (fun m hm => hf m (List.mem_append_right _ hm)) h.2⟩
-    simp only [Decls.set, ne m (state_mem_names hm), ↓reduceIte]
+    simp only [Decls.left_stored, Decls.set, ne m (state_mem_names hm), ↓reduceIte]
     exact hs m u (List.mem_cons_of_mem _ hm) hp
   | (n, .script s outs) :: rest, D, D', vs, hw, hs, hn, hf, h => by
     rw [names_cons] at hn
@@ -397,7 +405,7 @@ private theorem closure_nodup : ∀ (es : Stages) {D : Decls} {vs : Views}, es.n
     rw [closure_cons, List.map_append]
     refine List.nodup_append.2 ⟨?_, ?_, fun a ha b hb => h3 a (Stage.closure_names n (p n) x a ha).1 b (sub b hb)⟩
     · cases x with
-      | table | view => simp [Stage.closure]
+      | result | view => simp [Stage.closure]
       | cached q cols => simpa [Stage.closure, Stage.names] using h1
       | script s outs =>
         simp only [typed, Bool.and_eq_true] at h
@@ -480,9 +488,12 @@ private theorem typed_after : ∀ (pre : Stages) {post : Stages} {n : String} {u
     | cached q cols =>
       simp only [typed, Bool.and_eq_true] at h'
       exact typed_after pre h'.2 h2 fun k hk => hf' k (List.mem_append_right _ hk)
-    | table q cols =>
+    | result q cols =>
       simp only [typed, Bool.and_eq_true] at h'
-      exact typed_after pre h'.2 h2 (more [(m, cols)] (by simp [Stage.names]))
+      exact typed_after pre h'.2 h2 fun k hk => by
+        rw [Decls.left_tables]
+        have e : k ≠ m := fun e => h3 m (by simp [Stage.names]) k hk e.symm
+        simp only [e, ↓reduceIte]; exact hf' k (List.mem_append_right _ hk)
     | script s outs =>
       simp only [typed, Bool.and_eq_true] at h'
       have r := typed_after pre h'.2 h2 (more (outs.map Output.told) fun o ho => List.mem_eraseDups.2 (out_mem h'.1 o ho))
@@ -566,9 +577,9 @@ theorem WellTyped.closure {D : Decls} {es : Stages} (h : WellTyped D es) (p : St
   · obtain ⟨⟨n, z⟩, hz, hx⟩ := List.mem_flatMap.1 hx
     have hc := h.columns _ hz
     cases z with
-    | table q cols | view q cols => cases List.mem_singleton.1 hx; exact hc
+    | result q cols | view q cols => cases List.mem_singleton.1 hx; exact hc
     | cached q cols =>
-      have hx : x ∈ [(refreshOf n, Node.table q cols), (n, Node.view q cols)] := hx
+      have hx : x ∈ [(refreshOf n, Node.result q cols), (n, Node.view q cols)] := hx
       rcases List.mem_cons.1 hx with rfl | hx
       · exact hc
       · cases List.mem_singleton.1 hx; exact hc
@@ -595,7 +606,7 @@ def reads : Segment → List String
 
 /-- 意味: ノードが、実行の前の状態によらない処理で読むテーブルの名前。作成と全件更新の処理を含み、更新の処理は含まない。 -/
 def readsOf : Stage → List String
-  | .table q _ | .view q _ | .cached q _ => q.tables
+  | .result q _ | .view q _ | .cached q _ => q.tables
   | .script s _ => reads s
   | .update u => reads u.create ++ reads (u.refresh.getD [])
 
@@ -607,7 +618,8 @@ def readsOnUpdate : Stage → List String
 /-- 意味: 名前のノードが作る、そのノードの名前の表の、列の型。自分の名前の表を作らないノードでは「なし」。 -/
 def schemaOf (es : Stages) (n : String) : Option (List SqlType) :=
   (es.lookup n).bind fun
-    | .table _ cols | .view _ cols | .cached _ cols => some cols
+    | .result _ d => some d.types
+    | .view _ cols | .cached _ cols => some cols
     | .script _ outs => (outs.find? (·.table = n)).map (·.cols)
     | .update u => some u.cols
 
@@ -643,7 +655,7 @@ covers every way in which the query of the view may be evaluated on all of its r
 * `inv` — 実行の後に成り立つこと
 * `ch` — 許される評価のしかたの 1 つ -/
 theorem kept_never_fails {E : RunWorld} {vs : Views} {n : String} {q : Rel} {cols : List SqlType} {rest : Closure} {db : Database}
-    {inv : Database → Prop} (h : Closure.Good E vs ((refreshOf n, .table q cols) :: (n, .view q cols) :: rest) db inv) :
+    {inv : Database → Prop} (h : Closure.Good E vs ((refreshOf n, .result q cols) :: (n, .view q cols) :: rest) db inv) :
     ∀ ch, ((vs.plan q).answer cols (E.at (refreshOf n)) db ch (refreshOf n)).errs = [] :=
   fun ch => (Closure.good_table.1 h ch).1
 
@@ -676,7 +688,7 @@ def sizes (es : Stages) (target : String) : List SizeKind :=
 where go : Views → Stages → List SizeKind
   | _, [] => []
   | vs, (n, .view q _) :: rest => go ((n, vs.plan q) :: vs) rest
-  | vs, (_, .table q _) :: rest => ((vs.plan q).push []).sizes ++ go vs rest
+  | vs, (_, .result q _) :: rest => ((vs.plan q).push []).sizes ++ go vs rest
   | vs, (n, .cached q _) :: rest => ((vs.plan q).push []).sizes ++ go ((n, vs.plan q) :: vs) rest
   | vs, (_, .script s _) :: rest => segmentSizes vs s ++ go vs rest
   | vs, (_, .update u) :: rest => segmentSizes vs (u.create ++ u.update ++ u.refresh.getD []) ++ go vs rest
@@ -707,7 +719,7 @@ theorem sizes_closure : ∀ (es : Stages) (vs : Views), ∀ k ∈ Closure.sizes.
     rw [closure_cons] at h
     cases x with
     | view q cols => exact ih _ k h
-    | table q cols | cached q cols =>
+    | result q cols | cached q cols =>
       simp only [Stage.closure, List.cons_append, List.nil_append, Closure.sizes.go, sizes.go, List.mem_append] at h ⊢
       exact h.imp_right (ih _ k)
     | script s outs =>
@@ -780,7 +792,7 @@ inductive Fault where
 
 /-- 意味: 名前のノードに型が付かない理由。付けば「なし」。 -/
 def fault (D : Decls) (vs : Views) (n : String) : Stage → Option Fault
-  | .table q cols | .view q cols | .cached q cols => if (vs.plan q).type? D [] = some cols then none else some .query
+  | .result q ⟨cols, _⟩ | .view q cols | .cached q cols => if (vs.plan q).type? D [] = some cols then none else some .query
   | .script s outs => if s.ok D vs (outs.map Output.told) then none else some .query
   | .update u =>
     if u.create.ok D vs [(after n, u.cols)] then
@@ -792,7 +804,7 @@ def fault (D : Decls) (vs : Views) (n : String) : Stage → Option Fault
 /-- 意味: ノードの後で、後のノードが読める表とビュー。 -/
 def grow (D : Decls) (vs : Views) (n : String) : Stage → Decls × Views
   | .view q _ | .cached q _ => (D, (n, vs.plan q) :: vs)
-  | .table _ cols => (D.set n cols, vs)
+  | .result _ d => (D.left n d, vs)
   | .script _ outs => (D.sets (outs.map Output.told), vs)
   | .update u => (D.set (after n) u.cols, vs)
 

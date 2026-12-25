@@ -20,8 +20,8 @@ def typedBy (D : Decls) (vs : Views) (cs : ViewCols) : Closure → Bool
   | [] => true
   | (n, .view q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
       if q.readsWork then typed D ((n, vs.plan q) :: vs) rest else typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest
-  | (n, .table q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
-      if (D.tables n).isNone then typedBy (D.set n cols) vs cs rest else typed (D.set n cols) vs rest
+  | (n, .result q cols) :: rest => decide (q.type? (D.over cs) [] = some cols.types) &&
+      if (D.tables n).isNone then typedBy (D.left n cols) vs cs rest else typed (D.left n cols) vs rest
 
 theorem typedBy_eq : ∀ (nodes : Closure) {D : Decls} {vs : Views} {cs : ViewCols}, vs.Typed D cs → typedBy D vs cs nodes = typed D vs nodes
   | [], _, _, _, _ => rfl
@@ -33,11 +33,11 @@ theorem typedBy_eq : ∀ (nodes : Closure) {D : Decls} {vs : Views} {cs : ViewCo
       · rfl
       · rename_i hw; rw [typedBy_eq rest (h.cons (Bool.eq_false_iff.2 hw) ((Rel.type_plan h q []).trans ht))]
     · simp only [ht, decide_false, Bool.false_and]
-  | (n, .table q cols) :: rest, D, vs, cs, h => by
+  | (n, .result q cols) :: rest, D, vs, cs, h => by
     rw [typedBy, typed]
     rw [Rel.type_plan h]
     split
-    · rename_i hn; rw [typedBy_eq rest (h.within (Decls.within_set (Option.isNone_iff_eq_none.1 hn)))]
+    · rename_i hn; rw [typedBy_eq rest (h.within (Decls.within_left (Option.isNone_iff_eq_none.1 hn)))]
     · rfl
 
 end Closure
@@ -69,8 +69,8 @@ def typedBy (D : Decls) (vs : Views) (cs : ViewCols) : Stages → Bool
   | [] => true
   | (n, .view q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
       if q.readsWork then typed D ((n, vs.plan q) :: vs) rest else typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest
-  | (n, .table q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
-      if (D.tables n).isNone then typedBy (D.set n cols) vs cs rest else typed (D.set n cols) vs rest
+  | (n, .result q cols) :: rest => decide (q.type? (D.over cs) [] = some cols.types) &&
+      if (D.tables n).isNone then typedBy (D.left n cols) vs cs rest else typed (D.left n cols) vs rest
   | (n, .cached q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
       if q.readsWork then typed D ((n, vs.plan q) :: vs) rest else typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest
   | (_, .script s outs) :: rest => s.okBy D vs cs (outs.map Output.told) &&
@@ -94,11 +94,11 @@ theorem typedBy_eq : ∀ (es : Stages) {D : Decls} {vs : Views} {cs : ViewCols},
       · rfl
       · rename_i hw; rw [typedBy_eq rest (h.cons (Bool.eq_false_iff.2 hw) ((Rel.type_plan h q []).trans ht))]
     · simp only [ht, decide_false, Bool.false_and]
-  | (n, .table q cols) :: rest, D, vs, cs, h => by
+  | (n, .result q cols) :: rest, D, vs, cs, h => by
     rw [typedBy, typed]
     rw [Rel.type_plan h]
     split
-    · rename_i hn; rw [typedBy_eq rest (h.within (Decls.within_set (Option.isNone_iff_eq_none.1 hn)))]
+    · rename_i hn; rw [typedBy_eq rest (h.within (Decls.within_left (Option.isNone_iff_eq_none.1 hn)))]
     · rfl
   | (n, .script s outs) :: rest, D, vs, cs, h => by
     rw [typedBy, typed]

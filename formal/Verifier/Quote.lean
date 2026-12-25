@@ -100,6 +100,7 @@ deriving instance ToExpr for WinFn
 deriving instance ToExpr for AggCall
 deriving instance ToExpr for Span
 deriving instance ToExpr for Rel
+deriving instance ToExpr for Delivery
 deriving instance ToExpr for Node
 deriving instance ToExpr for Form
 deriving instance ToExpr for Scope

@@ -245,20 +245,20 @@ theorem run_at : ((program c u).at p).run E db st =
 
 /-- One table, whose query has the answer `t`. -/
 theorem run_answer {q : Rel} {t : Table} {n : String}
-    (h : (Views.plan [] q).answer [.int64] (E.at n) db (st 0).choice n = ⟨t, true, []⟩) :
+    (h : (Views.plan [] q).answer ⟨[.int64], false⟩ (E.at n) db (st 0).choice n = ⟨t, true, []⟩) :
     (Closure.run E [(n, .table q [.int64])] n st db).errs = [] ∧ t.Perm (Closure.run E [(n, .table q [.int64])] n st db).rows := by
-  have := (Closure.run_single (E := E) (n := n) (q := q) (cols := [.int64]) (db := db) st).2
+  have := (Closure.run_single (E := E) (n := n) (q := q) (cols := ⟨[.int64], false⟩) (db := db) st).2
   rw [h] at this
   exact this rfl
 
 theorem row_answer (i : Int) (n : String) (ch : Choice) :
-    (Views.plan [] (row i)).answer [.int64] (E.at n) db ch n = ⟨[[Value.int i]], true, []⟩ := by
-  rw [Rel.answer_asIs (cols := [.int64]) (by decide)]
+    (Views.plan [] (row i)).answer ⟨[.int64], false⟩ (E.at n) db ch n = ⟨[[Value.int i]], true, []⟩ := by
+  rw [Rel.answer_asIs (cols := ⟨[.int64], false⟩) (by decide)]
   rfl
 
 theorem scan_answer {t : Table} (h : db "t" = some t) (n : String) (ch : Choice) :
-    (Views.plan [] (.scan "t")).answer [.int64] (E.at n) db ch n = ⟨(ch.here.order 0).run t, true, []⟩ := by
-  rw [Rel.answer_asIs (cols := [.int64]) (by decide)]
+    (Views.plan [] (.scan "t")).answer ⟨[.int64], false⟩ (E.at n) db ch n = ⟨(ch.here.order 0).run t, true, []⟩ := by
+  rw [Rel.answer_asIs (cols := ⟨[.int64], false⟩) (by decide)]
   have : (Views.plan [] (.scan "t")).run (E.at n) db ch n = ⟨(ch.here.order 0).run t, true, [], [], []⟩ := by
     change (Rel.scan "t").den (E.at n) db ch (.top n) [] = _
     unfold Rel.den

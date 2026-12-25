@@ -12,10 +12,10 @@ conditions where they are written succeeds, and gives what some run of `Closure.
 namespace Flowtract.GoogleSql.Core
 
 section
-variable {D : Decls} {w : World} {db : Database} {q : Rel} {cols : List SqlType} {node : String}
+variable {D : Decls} {w : World} {db : Database} {q : Rel} {cols : Delivery} {node : String}
 
 /-- 意味: 起こりうるエラーが無い問い合わせでは、書かれたとおりの評価の結果は、条件を早く評価する計画の、ある選択での結果と同じ。 -/
-theorem Rel.writtenAnswer_clean (hw : w.Conforms D.contracts) (hdb : D.Fits db) (hq : q.type? D [] = some cols)
+theorem Rel.writtenAnswer_clean (hw : w.Conforms D.contracts) (hdb : D.Fits db) (hq : q.type? D [] = some cols.types)
     (he : ∀ ch, (q.answer cols w db ch node).errs = []) (ch : Choice) :
     ∃ ch', (q.writtenAnswer cols w db ch node).ok = (q.answer cols w db ch' node).ok ∧
       (q.writtenAnswer cols w db ch node).rows = (q.answer cols w db ch' node).rows := by
@@ -45,7 +45,7 @@ theorem writtenNodes_clean : ∀ (nodes : Closure) {D : Decls} {vs : Views} {db 
     simp only [typed, Bool.and_eq_true] at ht
     obtain ⟨st', h1, h2⟩ := writtenNodes_clean rest hE hf ht.2 (fun st => he (stepCons (st 0) st)) fun i => st (i + 1)
     exact ⟨stepCons (st 0) st', h1, h2⟩
-  | (n, .table q cols) :: rest, D, vs, db, hE, hf, ht, he, st => by
+  | (n, .result q cols) :: rest, D, vs, db, hE, hf, ht, he, st => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
     have hh : ∀ s : Step, ((vs.plan q).answer cols (E.at n) db s.choice n).errs = [] ∧
         (((vs.plan q).answer cols (E.at n) db s.choice n).ok = true → ∀ st, (runNodes E vs rest st
@@ -66,10 +66,9 @@ theorem writtenNodes_clean : ∀ (nodes : Closure) {D : Decls} {vs : Views} {db 
     | false =>
       refine ⟨stepCons ⟨ch', (st 0).stored⟩ st, ?_, ?_⟩ <;> (unfold runNodes; simp [stepCons, hok])
     | true =>
-      have hs : ∀ r ∈ (st 0).stored.run ((vs.plan q).answer cols (E.at n) db ch' n).rows, r.Stored cols := fun r hr =>
-        have hr := ((st 0).stored.perm _).mem_iff.1 hr
-        ⟨Rel.answer_typed (hE n) hf ht.1 r hr, Rel.answer_stored r hr⟩
-      obtain ⟨st', h3, h4⟩ := writtenNodes_clean rest (D := D.set n cols) hE (fits_set hf hs) ht.2
+      have hs : ∀ r ∈ (st 0).stored.run ((vs.plan q).answer cols (E.at n) db ch' n).rows, r.Delivered cols := fun r hr =>
+        Rel.answer_delivered (hE n) hf ht.1 r (((st 0).stored.perm _).mem_iff.1 hr)
+      obtain ⟨st', h3, h4⟩ := writtenNodes_clean rest (D := D.left n cols) (by rwa [Decls.left_contracts]) (fits_left hf fun hd r hr => (hs r hr).stored hd) ht.2
         ((hh ⟨ch', (st 0).stored⟩).2 hok) fun i => st (i + 1)
       refine ⟨stepCons ⟨ch', (st 0).stored⟩ st', ?_, ?_⟩ <;> (unfold runNodes; simp [stepCons, hok, h3, h4])
 
@@ -77,7 +76,7 @@ theorem views_typed : ∀ (nodes : Closure) {D : Decls} {vs : Views}, nodes.all 
     (nodes.map (·.1)).Nodup → ∀ {p : Rel}, (views vs nodes).lookup target = some p →
       (target ∈ nodes.map (·.1) ∧ p.type? D [] = some (colsOf nodes target)) ∨ (target ∉ nodes.map (·.1) ∧ vs.lookup target = some p)
   | [], _, _, _, _, _, _, h => .inr ⟨by simp, h⟩
-  | (_, .table ..) :: _, _, _, hv, _, _, _, _ => by simp [Node.isView] at hv
+  | (_, .result ..) :: _, _, _, hv, _, _, _, _ => by simp [Node.isView] at hv
   | (n, .view q cols) :: rest, D, vs, hv, ht, hn, p, h => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
     simp only [List.all_cons, Bool.and_eq_true] at hv
@@ -122,7 +121,7 @@ theorem written_of_clean {nodes : Closure} (hw : WellTyped D nodes) (hE : E.Conf
         rcases views_typed nodes hv hw.types hw.names hp with h | h
         · exact h.2
         · cases h.2
-      obtain ⟨ch', h1, h2⟩ := Rel.writtenAnswer_clean (hE target) hf ht (fun ch => he fun _ => ⟨ch, (st 0).stored⟩) (st 0).choice
+      obtain ⟨ch', h1, h2⟩ := Rel.writtenAnswer_clean (cols := nodes.deliveryOf target) (hE target) hf (deliveryOf_types ▸ ht) (fun ch => he fun _ => ⟨ch, (st 0).stored⟩) (st 0).choice
       exact ⟨fun _ => ⟨ch', (st 0).stored⟩, by simp only [hp, h1], by simp only [hp, h2]⟩
     · rename_i hp
       exact ⟨st, by simp only [hp], by simp only [hp]⟩

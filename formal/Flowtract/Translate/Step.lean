@@ -280,16 +280,17 @@ structure Done where
   plain : Option Rel := none
   fading : List String := []
 
-/-- 意味: ノードのクエリの結果を、テーブルに写し取るもの。 -/
+/-- 意味: ノードのクエリの結果を、読んだ時点で写し取るもの。論理ビューなら、行は、読む問い合わせに見える値のまま（`Tree.Stmt.read`）。
+マテリアライズドビューなら、保存される値になる。 -/
 def Done.atReading (d : Done) : Done :=
   match d.source with
-  | .single true s => { d with source := .single false s }
+  | .single true s => { d with source := .single false s.read }
   | .cached s => { d with source := .single false s }
   | _ => d
 
 /-- **A target that is a logical view over tables of the pipeline** is read after the tables were built. The model has it as a
-last table: the rows of the query of the view, evaluated once, at a time of its own, on the tables the run left. How a row is
-returned and how it is stored is the same (`Rel.answer`). That the external inputs the view reads itself are still those of the
+last table: the rows of the query of the view, evaluated once, at a time of its own, on the tables the run left. A logical view stores
+nothing: its rows are the values another query sees, a NULL array among them (`Row.give`). That the external inputs the view reads itself are still those of the
 run is a premise (`viewReadingPremise`). A view over views stays a view. A target that is a materialized view is always read so.
 
 意味: 対象が、テーブルの上の論理ビューか、マテリアライズドビューであるとき、その対象を、読んだ時点の結果を写し取ったテーブルとしたノードの並び。 -/
@@ -466,7 +467,7 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done { raw := x.node, sql := x.sql, tables, source := queryStage x.node.kind (reading moved q (losing x.node tables s))
                           calls := q.callees.eraseDups, reads, versions := versionsIn named
-                          notes := GoogleSql.Tree.environmentNotes x.sql m ++ externalNotes x.node
+                          notes := GoogleSql.Tree.environmentNotes x.sql m ++ D.env.claims m ++ externalNotes x.node
                           plain := if loses x.node tables then some q else none } cols
           [exchange sha x.request x.payload, exchange sha r payload])
 
@@ -1325,12 +1326,16 @@ theorem outputFault_layout {f : Fixed} {x : GoogleSql.Tree.Converted} (h : outpu
 A reader may get rows that BigQuery stored, rows it computes again, or both. The model has the computed ones. The two are the same only where
 storing changes nothing and computing twice gives the same. -/
 
+/-- 意味: 保存した行と計算した行が違いうる型の列を持つマテリアライズドビューを断る文。 -/
+def storedDiffers : String :=
+  "a materialized view with a column that holds an array or a FLOAT64 value: a stored NULL array is read as an empty one and a stored -0.0 as 0.0, computed ones are not, and an answer can hold rows of both kinds. Make the node a logical view or a table, leave the column out, or convert a FLOAT64 value, for example to NUMERIC"
+
 /-- 意味: 依存閉包の中のマテリアライズドビューを断る理由。`q` は、論理ビューを開いた後の問い合わせの計画、`cols` は、その列の型。
 分かっている事実だけを述べた関数は、何に依るか（`BuiltinFn.rests`）を問わず、すべて断る。保存した行と計算し直した行が同じであることを、
 別の事実から示す必要が無いようにするためである。 -/
 def cachedReason? (d : Done) (q : Rel) (cols : List SqlType) : Option (String × String) :=
   if !cols.all (·.storedAsIs) then
-    some ("materialized view", "a materialized view with a column that holds an array or a FLOAT64 value: a stored NULL array is read as an empty one and a stored -0.0 as 0.0, computed ones are not. Make the node a logical view or a table, leave the column out, or convert a FLOAT64 value, for example to NUMERIC")
+    some ("materialized view", storedDiffers)
   else if !q.callees.isEmpty then
     some ("materialized view", "a materialized view that calls an external function: whether a reader gets the stored answer or a new one is not known. Make the node a table")
   else if q.uses fun f => f.readsClock || f.isOpen then
@@ -1338,6 +1343,10 @@ def cachedReason? (d : Done) (q : Rel) (cols : List SqlType) : Option (String ×
   else if d.raw.serves != Adapter.Freshness.current then
     some ("materialized view", "a materialized view inside the closure that may answer with older rows (max_staleness, allow_non_incremental_definition): a node that reads it can combine them with present rows, also where every run creates the view again. Drop the option, or make the node a table or a logical view")
   else none
+
+/-- 意味: 最後に読む対象のマテリアライズドビューを、列の型 `cols` のために断る理由。 -/
+def readingReason? (d : Done) (cols : List SqlType) : Option (String × String) :=
+  if d.raw.kind == .materializedView && !cols.all (·.storedAsIs) then some ("materialized view", storedDiffers) else none
 
 /-- **The plan of a view as its SQL says it**, without the rows that an expiration takes away. What the conversion writes for them reads the clock, or a value of
 which nothing is known, but it is no part of the SQL, and it does not make a materialized view uncertain: each reading of the view may lack the
@@ -1357,7 +1366,7 @@ def shown (vs : GoogleSql.Core.Views) (x : Done × GoogleSql.Tree.Converted) : G
 /-- 意味: ノードを順にたどり、最初に断られるマテリアライズドビューの、名前と理由。 -/
 def cachedFaults : GoogleSql.Core.Views → List Done → List GoogleSql.Tree.Converted → Option (String × String × String)
   | vs, d :: ds, x :: xs =>
-    match (match x.stage with | .cached q cols => cachedReason? d (vs.plan (d.asWritten q)) cols | _ => none) with
+    match (match x.stage with | .cached q cols => cachedReason? d (vs.plan (d.asWritten q)) cols | .result _ r => readingReason? d r.types | _ => none) with
     | some t => some (x.name, t)
     | none => cachedFaults (shown vs (d, x)) ds xs
   | _, _, _ => none
@@ -1448,6 +1457,47 @@ theorem cachedFaults_none : ∀ {ds : List Done} {xs : List GoogleSql.Tree.Conve
     · cases h
     · simp only [List.zip_cons_cons, List.take_succ_cons, List.foldl_cons]
       exact cachedFaults_none h (by simpa using hd) (by simpa using hx) hs
+
+theorem cachedFaults_reading : ∀ {ds : List Done} {xs : List GoogleSql.Tree.Converted} {k : Nat} {vs : GoogleSql.Core.Views} {d : Done} {x : GoogleSql.Tree.Converted}
+    {q : Rel} {r : GoogleSql.Core.Delivery}, cachedFaults vs ds xs = none → ds[k]? = some d → xs[k]? = some x → x.stage = .result q r →
+    readingReason? d r.types = none
+  | [], _, _, _, _, _, _, _, _, hd, _, _ => by simp at hd
+  | _ :: _, [], _, _, _, _, _, _, _, _, hx, _ => by simp at hx
+  | d' :: ds, x' :: xs, 0, vs, d, x, q, r, h, hd, hx, hs => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hd hx
+    subst hd; subst hx
+    simp only [cachedFaults, hs] at h
+    split at h
+    · cases h
+    · rename_i h1; exact h1
+  | d' :: ds, x' :: xs, k + 1, vs, d, x, q, r, h, hd, hx, hs => by
+    simp only [cachedFaults] at h
+    split at h
+    · cases h
+    · exact cachedFaults_reading h (by simpa using hd) (by simpa using hx) hs
+
+/-- 題名: 変換が断られなかった対象のマテリアライズドビューは、配列か FLOAT64 の値を含む列を持たない
+
+述べていないこと: BigQuery が保存した行と計算した行が、ほかの点でも同じであること。
+
+変数:
+* `inputs` — 外部の入力テーブルの名前
+* `done` — 読み終えたノードの並び
+* `cs` — その変換の並び
+* `k` — 並びの中の位置
+* `d`、`x` — その位置のノードと、その変換
+* `q`、`r` — 対象の問い合わせの計画と、結果の行の渡し方 -/
+theorem cachedFault?_reading {inputs : List String} {done : List Done} {cs : List GoogleSql.Tree.Converted} (h : cachedFault? inputs done cs = none)
+    {k : Nat} {d : Done} {x : GoogleSql.Tree.Converted} {q : Rel} {r : GoogleSql.Core.Delivery} (hd : done[k]? = some d) (hx : cs[k]? = some x)
+    (hs : x.stage = .result q r) (hk : d.raw.kind = .materializedView) : r.types.all (·.storedAsIs) = true := by
+  unfold cachedFault? at h
+  dsimp only at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · have h1 := cachedFaults_reading h hd hx hs
+      simpa [readingReason?, hk] using h1
 
 /-- 題名: 変換が断られなかった依存閉包の中のマテリアライズドビューは、配列か FLOAT64 の値を含む列を持たず、外部の処理も、時刻も、事実だけが分かっている関数も使わず、古い行を返してよいという宣言を持たない
 

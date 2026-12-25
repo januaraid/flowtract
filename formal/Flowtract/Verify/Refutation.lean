@@ -1023,7 +1023,7 @@ theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyp
       rintro ⟨n, x⟩ hx
       cases x with
       | update u => exact congrArg Segment.closure (hr n u hx)
-      | table | view | script | cached => rfl
+      | result | view | script | cached => rfl
     show P.at cx.case = P.at p
     unfold Program.at
     rw [h5, h6, h7]

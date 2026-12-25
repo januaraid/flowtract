@@ -621,7 +621,7 @@ end
 /-! ## A run of the pipeline -/
 
 /-- 意味: 文を書かれたとおりに評価したとき、結果を持たない原因。問い合わせの行を書き込めないとき（配列の要素が NULL のとき）を含む。 -/
-def Rel.answerFailures (cols : List SqlType) (w : World) (db : Database) (ch : Choice) (node : String) (q : Rel) : List NodeCause :=
+def Rel.answerFailures (cols : Delivery) (w : World) (db : Database) (ch : Choice) (node : String) (q : Rel) : List NodeCause :=
   (q.failures w db ch (.top node) [] [] ++
     let d := q.den w db ch (.top node) []
     if d.ok && !(d.deliver cols).ok then [(⟨[], none, [], [], .nullElement⟩ : Cause)] else []).map (⟨node, ·⟩)
@@ -632,7 +632,7 @@ namespace Closure
 def nodeFailures (E : RunWorld) : Views → Closure → (Nat → Step) → Database → List NodeCause
   | _, [], _, _ => []
   | vs, (n, .view q _) :: rest, st, db => nodeFailures E ((n, vs.plan q) :: vs) rest (fun i => st (i + 1)) db
-  | vs, (n, .table q cols) :: rest, st, db =>
+  | vs, (n, .result q cols) :: rest, st, db =>
     let d := (vs.plan q).writtenAnswer cols (E.at n) db (st 0).choice n
     if d.ok then nodeFailures E vs rest (fun i => st (i + 1)) (db.set n ((st 0).stored.run d.rows))
     else (vs.plan q).answerFailures cols (E.at n) db (st 0).choice n
@@ -647,7 +647,7 @@ def nodeFailures (E : RunWorld) : Views → Closure → (Nat → Step) → Datab
 def failures (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Step) (db : Database) : List NodeCause :=
   if nodes.all (·.2.isView) then
     match (views [] nodes).lookup target with
-    | some q => q.answerFailures (nodes.colsOf target) (E.at target) db (st 0).choice target
+    | some q => q.answerFailures (nodes.deliveryOf target) (E.at target) db (st 0).choice target
     | none => []
   else if hasTable nodes target then nodeFailures E [] nodes st db
   else []
@@ -667,7 +667,7 @@ theorem Rel.partsDone_of {w : World} {db : Database} : ∀ {q : Rel} (ch : Choic
     simp only [Rel.apart, Bool.or_eq_false_iff] at h
     simp only [Rel.partsDone, Rel.partsDone_of _ _ _ h.1, h.2, Bool.not_false, Bool.true_or, Bool.and_self]
 
-theorem Rel.answer_told {cols : List SqlType} {w : World} {db : Database} {ch : Choice} {node : String} {q : Rel} :
+theorem Rel.answer_told {cols : Delivery} {w : World} {db : Database} {ch : Choice} {node : String} {q : Rel} :
     ((q.writtenAnswer cols w db ch node).ok = true → q.answerFailures cols w db ch node = []) ∧
     (q.answerFailures cols w db ch node = [] → (!q.apart || q.partsDone w db ch (.top node) []) = true →
       (q.writtenAnswer cols w db ch node).ok = true) := by
@@ -693,7 +693,7 @@ theorem nodeFailures_told {E : RunWorld} : ∀ (nodes : Closure) (vs : Views) (s
       (nodeFailures E vs nodes st db = [] → partsDoneNodes E vs nodes st db = true → (writtenNodes E vs nodes st db).ok = true)
   | [], _, _, _ => ⟨fun _ => rfl, fun _ _ => rfl⟩
   | (n, .view q _) :: rest, vs, st, db => nodeFailures_told rest _ _ _
-  | (n, .table q cols) :: rest, vs, st, db => by
+  | (n, .result q cols) :: rest, vs, st, db => by
     unfold writtenNodes nodeFailures partsDoneNodes
     have h := Rel.answer_told (cols := cols) (w := E.at n) (db := db) (ch := (st 0).choice) (node := n) (q := vs.plan q)
     cases hd : ((vs.plan q).writtenAnswer cols (E.at n) db (st 0).choice n).ok with
@@ -711,7 +711,7 @@ theorem writtenNodes_target {E : RunWorld} {target : String} : ∀ (nodes : Clos
       ((writtenNodes E vs nodes st db).db target).isSome = true
   | [], _, _, _, _, h => h.elim (fun h => nomatch h) id
   | (n, .view q _) :: rest, vs, st, db, hk, h => writtenNodes_target rest _ _ _ hk (by simpa [hasTable, Node.isView] using h)
-  | (n, .table q cols) :: rest, vs, st, db, hk, h => by
+  | (n, .result q cols) :: rest, vs, st, db, hk, h => by
     unfold writtenNodes at hk ⊢
     simp only at hk ⊢
     split at hk
@@ -762,7 +762,7 @@ theorem failures_told (E : RunWorld) {nodes : Closure} {target : String} (ht : H
 section
 variable {E : RunWorld}
 
-theorem answerFailures_at {cols : List SqlType} {db : Database} {ch : Choice} {node : String} {q : Rel} :
+theorem answerFailures_at {cols : Delivery} {db : Database} {ch : Choice} {node : String} {q : Rel} :
     ∀ c ∈ q.answerFailures cols (E.at node) db ch node, c.node = node ∧ q.FailsAt (E.at node) db [] [] c.at_ := by
   intro c hc
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
@@ -784,7 +784,7 @@ theorem nodeFailures_at : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step)
     have hne : n ≠ c.node := fun e => hn (e ▸ hm)
     exact ⟨List.mem_cons_of_mem _ hm, p, db', by unfold writtenPlan.go; rw [ite_eq_right hne]; exact h1, h2,
       fun m hm => h3 m fun h => hm (List.mem_cons_of_mem _ h)⟩
-  | (n, .table q cols) :: rest, vs, st, db, hd, c, hc => by
+  | (n, .result q cols) :: rest, vs, st, db, hd, c, hc => by
     obtain ⟨hn, hd⟩ := List.nodup_cons.1 hd
     unfold nodeFailures at hc
     simp only at hc

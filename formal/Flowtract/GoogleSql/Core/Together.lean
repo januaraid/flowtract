@@ -304,14 +304,14 @@ def calm (E : String → Bool) (nodes : Closure) (target : String) : Bool :=
 where go : (String → Bool) → Views → Closure → Bool
   | _, _, [] => true
   | E, vs, (n, .view q _) :: rest => go E ((n, vs.plan q) :: vs) rest
-  | E, vs, (n, .table q _) :: rest => ((vs.plan q).push []).calm E &&
+  | E, vs, (n, .result q _) :: rest => ((vs.plan q).push []).calm E &&
       go (fun m => if m = n then ((vs.plan q).push []).bare E else E m) vs rest
 
 theorem runNodes_calm {W : RunWorld} : ∀ (nodes : Closure) (E : String → Bool) (vs : Views) (st : Nat → Step) (db : Database),
     db.EmptyAt E → calm.go E vs nodes = true → Sized [] (runNodes W vs nodes st db).errs
   | [], _, _, _, _, _, _ => .nil
   | (_, .view ..) :: rest, _, _, _, _, hdb, h => runNodes_calm rest _ _ _ _ hdb h
-  | (n, .table q cols) :: rest, E, vs, st, db, hdb, h => by
+  | (n, .result q cols) :: rest, E, vs, st, db, hdb, h => by
     simp only [calm.go, Bool.and_eq_true] at h
     have h1 := Rel.answer_sized (cols := cols) (Rel.calm_errs (w := W.at n) hdb _ h.1 (st 0).choice (.top n) [])
     unfold runNodes

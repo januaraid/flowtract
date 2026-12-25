@@ -295,7 +295,7 @@ theorem Rel.den_uses (H : ∀ f : Fn, p f = false → f.app env = f.app env')
     exact congrArg _ (funext fun i => funext fun t => ihs _ h.2 _ _ _)
 
 theorem Rel.answer_uses {E E' : RunWorld} (H : ∀ (n : String) (f : Fn), p f = false → f.app (E.env n) = f.app (E'.env n))
-    (hx : E.ext = E'.ext) {q : Rel} (h : (q.push []).uses p = false) (cols : List SqlType) (n : String) (db : Database) (ch : Choice) (node : String) :
+    (hx : E.ext = E'.ext) {q : Rel} (h : (q.push []).uses p = false) (cols : Delivery) (n : String) (db : Database) (ch : Choice) (node : String) :
     q.answer cols (E.at n) db ch node = q.answer cols (E'.at n) db ch node := by
   have : q.run (E.at n) db ch node = q.run (E'.at n) db ch node := by
     change (q.push []).den ⟨E.env n, E.ext⟩ db ch (.top node) [] = (q.push []).den ⟨E'.env n, E'.ext⟩ db ch (.top node) []
@@ -312,7 +312,7 @@ namespace Closure
 def eachPlan (p : Rel → Bool) : Views → Closure → Bool
   | _, [] => true
   | vs, (n, .view q _) :: rest => eachPlan p ((n, vs.plan q) :: vs) rest
-  | vs, (_, .table q _) :: rest => p ((vs.plan q).push []) && eachPlan p vs rest
+  | vs, (_, .result q _) :: rest => p ((vs.plan q).push []) && eachPlan p vs rest
 
 /-- 意味: 対象を作るために評価するどの計画も `p` を満たすこと。対象がビューなら、その計画だけである。 -/
 def plans (p : Rel → Bool) (nodes : Closure) (target : String) : Bool :=
@@ -329,7 +329,7 @@ def total (nodes : Closure) (target : String) : Bool :=
 
 variable {E E' : RunWorld}
 
-theorem _root_.Flowtract.GoogleSql.Core.Rel.fixed_answer {w w' : World} {db db' : Database} {q : Rel} {cols : List SqlType} {ch ch' : Choice} {n : String}
+theorem _root_.Flowtract.GoogleSql.Core.Rel.fixed_answer {w w' : World} {db db' : Database} {q : Rel} {cols : Delivery} {ch ch' : Choice} {n : String}
     (hw : w.env = w'.env) (hdb : db.BagEq db') (hq : (q.push []).fixed = true) (h : (q.answer cols w db ch n).errs = [])
     (h' : (q.answer cols w' db' ch' n).errs = []) : (q.answer cols w db ch n).rows.Perm (q.answer cols w' db' ch' n).rows :=
   (Rel.fixed_rows hw hdb _ hq _ _ _ _ [] (Rel.answer_errs.1 h).1 (Rel.answer_errs.1 h').1).filterMap _
@@ -347,9 +347,9 @@ theorem runNodes_fixed (hE : E.env = E'.env) : ∀ (nodes : Closure) (vs : Views
       (runNodes E vs nodes st db).db.BagEq (runNodes E' vs nodes st' db').db
   | [], _, _, _, _, _, _, hd, _, _ => hd
   | (n, .view q _) :: rest, vs, st, st', _, _, hf, hd, h, h' => runNodes_fixed hE rest _ _ _ hf hd h h'
-  | (n, .table q cols) :: rest, vs, st, st', db, db', hf, hd, h, h' => by
+  | (n, .result q cols) :: rest, vs, st, st', db, db', hf, hd, h, h' => by
     simp only [eachPlan, Bool.and_eq_true] at hf
-    have first : ∀ {E : RunWorld} {st : Nat → Step} {db : Database}, (runNodes E vs ((n, .table q cols) :: rest) st db).errs = [] →
+    have first : ∀ {E : RunWorld} {st : Nat → Step} {db : Database}, (runNodes E vs ((n, .result q cols) :: rest) st db).errs = [] →
         ((vs.plan q).answer cols (E.at n) db (st 0).choice n).errs = [] := by
       intro E st db h
       unfold runNodes at h
@@ -418,7 +418,7 @@ theorem runNodes_uses (H : ∀ (n : String) (f : Fn), p f = false → f.app (E.e
       runNodes E vs nodes st db = runNodes E' vs nodes st db
   | [], _, _, _, _ => rfl
   | (_, .view ..) :: rest, _, _, _, h => runNodes_uses H hx rest _ _ _ h
-  | (n, .table q cols) :: rest, vs, st, db, h => by
+  | (n, .result q cols) :: rest, vs, st, db, h => by
     simp only [eachPlan, Bool.and_eq_true, Bool.not_eq_true'] at h
     have ih := fun (st : Nat → Step) (db : Database) => runNodes_uses H hx rest vs st db h.2
     simp only [runNodes, Rel.answer_uses H hx h.1, ih]
@@ -454,7 +454,7 @@ theorem steps_total : ∀ (nodes : Closure) {D : Decls} {vs : Views} {db : Datab
     Steps E (fun _ => True) D vs nodes db
   | [], _, _, _, _ => trivial
   | (_, .view ..) :: rest, _, _, _, h => steps_total rest h
-  | (_, .table ..) :: rest, _, _, _, h => by
+  | (_, .result ..) :: rest, _, _, _, h => by
     simp only [eachPlan, Bool.and_eq_true] at h
     exact fun ch => ⟨Rel.total_risks _ h.1 _ _ _, fun _ t _ => steps_total rest h.2⟩
 
@@ -485,7 +485,7 @@ theorem total_run {D : Decls} {nodes : Closure} {target : String} (hw : WellType
     obtain ⟨q, hq⟩ := h4
     simp only [hq, Option.all_some] at h1
     unfold run at hs ⊢
-    simp only [hv, ↓reduceIte, hq, Rel.answer_asIs (colsOf_asIs h3)] at hs ⊢
+    simp only [hv, ↓reduceIte, hq, Rel.answer_asIs (deliveryOf_asIs h3)] at hs ⊢
     obtain ⟨ts, ht⟩ := views_typed nodes hw.types (vs := []) (by simp) hv _ _ hq
     exact Rel.run_errs (hE target) hf ht (Rel.total_risks _ h1 _ _ _) hs
   · rename_i hv
@@ -504,7 +504,7 @@ where
   views_typed : ∀ (nodes : Closure) {D : Decls} {vs : Views}, typed D vs nodes = true → (∀ n q, vs.lookup n = some q → ∃ ts, q.type? D [] = some ts) →
       nodes.all (·.2.isView) = true → ∀ n q, (views vs nodes).lookup n = some q → ∃ ts, q.type? D [] = some ts
     | [], _, _, _, h, _ => h
-    | (_, .table ..) :: _, _, _, _, _, hv => by simp [Node.isView] at hv
+    | (_, .result ..) :: _, _, _, _, _, hv => by simp [Node.isView] at hv
     | (m, .view q cols) :: rest, D, vs, ht, h, hv => by
       simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
       simp only [List.all_cons, Bool.and_eq_true] at hv

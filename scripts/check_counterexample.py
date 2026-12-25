@@ -431,7 +431,7 @@ class Scenes:
                 + data("negativeOrder", negative, [[i(2), i(10), i(-5)]], "An order with a negative amount is put into the output.")
                 + f"\ntheorem negativeOrder_refutes : postRefutes {model} [] Shop.amountsPositive {assumed} negativeOrder :=\n"
                   "  postRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl)\n    (by\n      intro a ha\n      cases List.mem_singleton.1 ha\n"
-                  f"      refine ⟨by simp [{CXT}.noZeroAmountOrders], ?_⟩\n"
+                  "      intro _\n"
                   "      refine ⟨[" + order(negative[0]) + "], by decide, ?_⟩\n      intro order ho\n      cases List.mem_singleton.1 ho\n      decide)\n"
                   f"    (by same_run) {AMOUNT_VIOLATED}\n")
         write(module_path(project, CXT + ".Proofs"), proofs_module(CXT, body, [item(CXT, "X-02.positive", "zeroOrder"), item(CXT, "X-02.positive", "negativeOrder")]))
