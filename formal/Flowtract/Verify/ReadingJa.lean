@@ -97,7 +97,7 @@ def warningTexts : List (String × String) :=
     (Dbt.pointerNamePremise,
      "このモデルのほかに dbt が書くビューの名前を、プロジェクトのマクロ（generate_latest_version_pointer_alias）が決める。Flowtract は、そのマクロを読まない。Flowtract の外で確認すること：そのビューの名前が、検証する依存閉包が作るか読むテーブルの名前でも、呼ぶ関数の名前でもないこと。"),
     (strayPremise,
-     "このノードの SQL がこの関数を呼び、プロジェクトの、名前を挙げたノードが同じ名前の関数を作るが、呼ぶノードは、そのノードを待たない。Flowtract の外で確認すること：呼ぶノードが実行されるときには、いつも、関数が検証したもの（依存閉包の中の定義か、外部の契約が述べるもの）であり、名前を挙げたノードが、実行の間に、それを違うものに置き換えないこと。"),
+     "このノードの SQL がこの関数を呼ぶか定義し、プロジェクトの、名前を挙げたノードが同じ名前の関数を作るが、呼ぶノードは、そのノードを待たない。Flowtract の外で確認すること：呼ぶノードが実行されるときには、いつも、関数が検証したもの（依存閉包の中の定義か、外部の契約が述べるもの）であり、名前を挙げたノードが、実行の間に、それを違うものに置き換えないこと。"),
     ("The queries of the verified nodes that read this table filter on the partitioning column. Every other query that reads it has to do so as well; without such a filter it fails. For BigQuery this includes a query on a view or a materialized view that reads this table.",
      "検証の対象のノードがこの表を読む問い合わせは、どれも、パーティションの列で絞り込んでいる。ほかにこの表を読む問い合わせも、すべてそうしていること。この条件の無い問い合わせは失敗する。このテーブルを読むビューやマテリアライズドビューへの問い合わせにも、BigQuery は同じ条件を求める。"),
     ("The table that is read requires a partition filter. Where the SQL of this node reads it, it has a condition that refers to the partitioning column only; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view.",
