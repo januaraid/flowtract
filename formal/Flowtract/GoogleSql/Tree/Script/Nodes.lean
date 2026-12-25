@@ -32,20 +32,26 @@ def Command.rename (σ : String → String) : Command → Command
   | .set ns q => .set ns (q.rename σ)
   | .assert q => .assert (q.rename σ)
   | .query b q => .query b (q.rename σ)
+  | .gated f c => .gated (σ f) (c.rename σ)
   | c => c
 
 /-- 意味: 文が、`p` を満たす名前のテーブルだけを読むこと。 -/
 def Command.only (p : String → Bool) : Command → Bool
   | .dml t d => p t.name && d.only p
   | .create _ _ _ q | .set _ q | .assert q | .query _ q => q.scan.only p
+  | .gated f c => p f && c.only p
   | .empty .. | .drop .. => true
 
 /-- 意味: テーブル `source` を読む DML の文が、`own` のほかの変数を読むこと。変数のテーブルの名前は `@` で始まる。
 
-例: `source` が途中のテーブルで、更新先を絞る条件が、前処理で宣言した変数を読む `MERGE`。 -/
+例: `source` が途中のテーブルで、更新先を絞る条件が、前処理で宣言した変数を読む `MERGE`。分岐の条件は、文の外で計算するので、数えない。 -/
 def Command.leaks (source own : String) : Command → Bool
   | .dml _ d => !d.only (fun n => n != source) && !d.only (fun n => !n.startsWith "@" || n == own)
+  | .gated _ c => c.leaks source own
   | _ => false
+
+/-- 意味: ノードが、`p` を満たす名前のテーブルだけを読むこと。条件のテーブルと、文を行わないときに残す直前の版も、読むものに数える。 -/
+def Node.only (p : String → Bool) (y : Node) : Bool := y.stmt.scan.only p && y.gate.all fun g => p g.flag && g.before.all p
 
 /-! ## The queries of one statement -/
 
@@ -66,6 +72,9 @@ def Command.sound : Command → Bool
   | .drop .. => true
   | .set ns q => q.kept && q.scan.single && q.output.length == ns.length
   | .assert q => q.scan.single && q.output.length == 1
+  | .gated _ c => c.sound && match c with
+    | .dml .. | .query .. => true
+    | _ => false
 
 /-- 意味: 文が書くテーブルの、列の型。`Command.writes` の順。 -/
 def Command.types : Command → List (List Core.SqlType)
@@ -73,6 +82,7 @@ def Command.types : Command → List (List Core.SqlType)
   | .create _ _ _ q => [q.types]
   | .empty _ _ _ cs => [cs.filterMap (·.type.sql?)]
   | .set _ q => q.types.map ([·])
+  | .gated _ c => c.types
   | .drop .. | .assert _ | .query .. => []
 
 /-- 意味: 条件が TRUE でなければ、エラーになる問い合わせ。 -/
@@ -84,12 +94,21 @@ def assertStmt (q : Stmt) : Stmt :=
   ⟨[("guard", guard)], (q.scan.plus [(bad, ifE boolT (at_ v) no yes)]).plus [(guard, failIf (b + 2) bad)], false⟩
 
 /-- 意味: 1 行のテーブル `h` の、`i` 番目の列を取り出すノード。 -/
-def nth (h : String) (p : (String × String × Col) × Nat) : Node := ⟨p.1.1, false, ⟨[p.1.2], .table ⟨[p.1.2.2], false, []⟩ h "" [p.2], false⟩⟩
+def nth (h : String) (p : (String × String × Col) × Nat) : Node := ⟨p.1.1, false, ⟨[p.1.2], .table ⟨[p.1.2.2], false, []⟩ h "" [p.2], false⟩, none⟩
 
 /-- 意味: 行を変える文の式を計算するノードの名前。 -/
 def Dml.main (next : String) : Dml → String
   | .merge .. => next ++ "#acts"
   | _ => next
+
+/-- 意味: 文が行を変えるテーブルの、文の直前の版の名前。 -/
+def Command.changes : Command → Option String
+  | .dml t _ => some t.name
+  | _ => none
+
+/-- 意味: 条件 `flag` を付けたノード。文の後の版（`vers`）を作るノードは、文を行わないとき、直前の版 `before` の行を持つ。ほかのノードは、行を持たない。 -/
+def Node.under (flag : String) (before : Option String) (vers : List String) (x : Node) : Node :=
+  { x with gate := some ⟨flag, if vers.contains x.name then before else none⟩ }
 
 /-- **The nodes of a statement**, from the one that is run first, and the node whose functions are those of the statement.
 
@@ -97,13 +116,14 @@ def Dml.main (next : String) : Dml → String
 def Command.nodes (vers : List String) (h : String) : Command → List Node × String
   | .dml t d =>
     (d.nodes (vers.headD h) t, d.main (vers.headD h))
-  | .create _ _ _ q => ([⟨vers.headD h, false, q⟩], vers.headD h)
-  | .empty _ _ _ cs => ([⟨vers.headD h, false, stmtOf cs (noRows cs)⟩], vers.headD h)
+  | .create _ _ _ q => ([⟨vers.headD h, false, q, none⟩], vers.headD h)
+  | .empty _ _ _ cs => ([⟨vers.headD h, false, stmtOf cs (noRows cs), none⟩], vers.headD h)
   | .drop .. => ([], h)
-  | .set [_] q => ([⟨vers.headD h, false, q⟩], vers.headD h)
-  | .set _ q => (⟨h, false, q⟩ :: (vers.zip q.output).zipIdx.map (nth h), h)
-  | .assert q => ([⟨h, false, assertStmt q⟩], h)
-  | .query _ q => ([⟨h, false, q⟩], h)
+  | .set [_] q => ([⟨vers.headD h, false, q, none⟩], vers.headD h)
+  | .set _ q => (⟨h, false, q, none⟩ :: (vers.zip q.output).zipIdx.map (nth h), h)
+  | .assert q => ([⟨h, false, assertStmt q, none⟩], h)
+  | .query _ q => ([⟨h, false, q, none⟩], h)
+  | .gated f c => ((c.nodes vers h).1.map (Node.under f c.changes vers), (c.nodes vers h).2)
 
 /-! ## The names a script has given -/
 
@@ -115,13 +135,15 @@ def Command.nodes (vers : List String) (h : String) : Command → List Node × S
 * `has` — テーブルがあるかどうか。書かれていなければ、分からない。
 * `temps` — スクリプトの間だけのテーブル。
 * `types` — テーブルの列の型。文が行を変えてよいのは、型の分かっているテーブルだけである。
-* `used` — 使った名前。 -/
+* `used` — 使った名前。
+* `made` — スクリプトの中で内容を書いた名前。 -/
 structure Names where
   cur : List (String × String) := []
   has : List (String × Bool) := []
   temps : List String := []
   types : List (String × List Core.SqlType) := []
   used : List String := []
+  made : List String := []
 
 namespace Names
 
@@ -146,6 +168,7 @@ def after (s : Names) (c : Command) (vers new : List String) : Names where
   temps := (match c.creates with | some (n, _, true) => [n] | _ => []) ++ s.temps
   types := c.writes.zip c.types ++ s.types
   used := new ++ s.used
+  made := c.writes ++ s.made
 
 end Names
 
@@ -154,11 +177,13 @@ def Command.allowed (may : List String) (s : Names) : Command → Bool
   | .dml t _ => (may ++ s.temps).contains t.name
   | .create n _ p _ | .empty n _ p _ => p || (may ++ s.temps).contains n
   | .drop n _ => (may ++ s.temps).contains n
+  | .gated _ c => c.allowed may s
   | _ => true
 
-/-- 意味: 行を変える文の対象の列の型が、いまのテーブルの列の型と同じであること。 -/
+/-- 意味: 行を変える文の対象の列の型が、いまのテーブルの列の型と同じであること。文の条件は、スクリプトの中で値を入れた、真偽値の変数であること。 -/
 def Command.fits (s : Names) : Command → Bool
   | .dml t _ => s.types.lookup t.name == some t.types
+  | .gated f c => s.made.contains f && s.types.lookup f == some [.bool] && c.fits s
   | _ => true
 
 /-- 意味: スクリプトの文を断る理由。 -/
@@ -286,7 +311,7 @@ def Script.steps (may : List String) (others : List (String × String)) (target 
 ノードと、文ごとの、式を計算するノードの名前を返す。 -/
 def Script.nodes (helpers : List String) (start : Names) (target final : String) (cs : List Command) : V (List Node × List String) := do
   if !(decide (start.cur.map (·.2)).Nodup && (start.cur.all fun c => start.used.contains c.2 && c.2 != final) &&
-      start.types.all fun c => (start.cur.lookup c.1).isSome) then noScript "name" "a table twice" "one name for every table"
+      (start.types.all fun c => (start.cur.lookup c.1).isSome) && start.made.isEmpty) then noScript "name" "a table twice" "one name for every table"
   let (ns, ms, s) ← Script.steps (target :: helpers) [] target final 0 start cs
   if s.cur.lookup target ≠ some final then noScript "script" ("does not write " ++ target) "a statement that writes it"
   if s.has.lookup target = some false then noScript "script" ("drops " ++ target) "a statement that writes it"
@@ -295,6 +320,23 @@ def Script.nodes (helpers : List String) (start : Names) (target final : String)
 
 /-! ## A script that writes several tables -/
 
+/-- No case for the rest, as in `Command.lossy`: a new kind of statement has to say here what it writes.
+
+意味: 文 1 つが、テンポラリでないテーブルとして作るか、変えるか、消すテーブルの名前。`temps` は、それまでに作ったテンポラリテーブルの名前。
+条件の付いた文では、条件が成り立つときに書くもの。 -/
+def Command.outside (temps : List String) : Command → List String
+  | .dml t _ => if temps.contains t.name then [] else [t.name]
+  | .create n _ p _ | .empty n _ p _ => if p then [] else [n]
+  | .drop n _ => if temps.contains n then [] else [n]
+  | .gated _ c => c.outside temps
+  | .set .. | .assert _ | .query .. => []
+
+/-- 意味: 文 1 つが作る、テンポラリテーブルの名前。 -/
+def Command.makesTemp : Command → List String
+  | .create n _ p _ | .empty n _ p _ => if p then [n] else []
+  | .gated _ c => c.makesTemp
+  | .dml .. | .drop .. | .set .. | .assert _ | .query .. => []
+
 /-- 意味: スクリプトが、テンポラリでないテーブルとして作るか、変えるか、消すテーブルの名前。`temps` は、それまでに作ったテンポラリテーブルの
 名前。
 
@@ -302,15 +344,7 @@ def Script.nodes (helpers : List String) (start : Names) (target final : String)
 def Script.outside : (temps : List String) → List Command → List String
   | _, [] => []
   | temps, c :: cs =>
-    let one := match c with
-      | .dml t _ => if temps.contains t.name then [] else [t.name]
-      | .create n _ p _ | .empty n _ p _ => if p then [] else [n]
-      | .drop n _ => if temps.contains n then [] else [n]
-      | _ => []
-    let more := match c with
-      | .create n _ true _ | .empty n _ true _ => [n]
-      | _ => []
-    (one ++ Script.outside (more ++ temps) cs).eraseDups
+    (c.outside temps ++ Script.outside (c.makesTemp ++ temps) cs).eraseDups
 
 /-- 意味: スクリプトの後に、`outs` のうちで、スクリプトが書いた最後の版が残っているもの。`outs` は、テーブルと、その最後の版の名前の組。
 消したテーブルと、書いていないテーブルは入らない。 -/
@@ -329,7 +363,7 @@ def Names.kept (s : Names) (outs : List (String × String)) : List (String × St
 ノード、文ごとの、式を計算するノードの名前、スクリプトの後に分かっていることを返す。後に残るテーブルは `Names.kept` で分かる。 -/
 def Script.tables (others : List (String × String)) (start : Names) (target : String) (cs : List Command) : V (List Node × List String × Names) := do
   if !(decide (start.cur.map (·.2)).Nodup && (start.cur.all fun c => start.used.contains c.2) &&
-      (start.types.all fun c => (start.cur.lookup c.1).isSome) &&
+      (start.types.all fun c => (start.cur.lookup c.1).isSome) && start.made.isEmpty &&
       ((target, target) :: others).all fun o => (start.cur.lookup o.1).isNone) then noScript "name" "a table twice" "one name for every table"
   let x ← Script.steps (target :: others.map (·.1)) others target target 0 start cs
   if Script.together cs x.2.1 = false then noScript "name" "# in the name of a table" "a name without it"

@@ -10,9 +10,6 @@ import Flowtract.GoogleSql.Tree.Script.Lossy
 import Flowtract.GoogleSql.Tree.Script.Fading
 import Flowtract.GoogleSql.Tree.Script.Runs
 import Flowtract.GoogleSql.Tree.Script.Apart
-import Flowtract.GoogleSql.Tree.Script.GateShut
-import Flowtract.GoogleSql.Tree.Script.GateTaken
-import Flowtract.GoogleSql.Tree.Script.GateName
 
 /-!
 # Flowtract.GoogleSql.Tree.Script — statements that change tables, and scripts
@@ -25,18 +22,14 @@ import Flowtract.GoogleSql.Tree.Script.GateName
 * `Script.Loops` — loops whose rounds are counted before the script runs, written out round by round (`Control.loops_ok`)
 * `Script.Dynamic` — the pieces of a text of SQL, for EXECUTE IMMEDIATE
 * `Script.Items` — the statements of a script text, one by one (`Script.items`); CALL, EXECUTE IMMEDIATE and transactions
+* `Command.gated`, `Node.under` — a statement that is run on some paths only: where its flag is not TRUE nothing of it is computed, and the table keeps its
+  rows (`Command.Ev`, `command_carries`)
 * `Script.Inline` — a call of a temporary function is replaced by the function's body
 * `Script.Variables`, `Script.VariablesDml`, `Script.VariablesScript` — a script whose variables are values, and the same over the tables of
   the variables: the second permits what the first permits (`Original.Ev.reads`)
 * `Script.VariablesCheck`, `Script.VariablesCommand` — the check that a statement was rewritten in this way (`Originals.readsB_sound`)
 * `Script.Zoned` — the time zone that `SET @@time_zone` chose is written into the statements after it
 * `Script.Read` — what the analyzer's answer for one of them says (`Script.Item.read`)
-* `Script.Gate` — the condition of a statement that is run on some paths only (`Dml.gated`); where it is not TRUE, the table keeps its rows
-  (`Script.GateRun`, `Dml.under_closed`), and that outcome is always permitted (`Script.GateShut`, `Dml.gated_closed`); where it is TRUE, what
-  the statement permits stays permitted (`Script.GateOpen`, `Dml.gated_open`)
-* `Script.GateEmpty` — the aggregates that have a value for no rows, found by computing it (`startsAgg_value`)
-* `Script.GateName` — the names given to the variables of conditions are the names that check knows (`flagTable_known`)
-* `Script.GateTaken` — the converted query shows where such a condition stands (`Flag.only_known`, `Scan.under_known`)
 * `Script.Alter` — default values that a row gets, and what ALTER TABLE does to rows and columns
 * `Script.Fit` — when a script may start as the pipeline starts it
 * `Script.Runs` — a whole pipeline of queries and scripts, and its nodes (`works_nodes`)

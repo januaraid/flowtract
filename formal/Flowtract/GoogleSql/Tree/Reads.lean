@@ -25,10 +25,10 @@ open Core (Value Err)
 内容の上で評価される。 -/
 inductive Nodes.EvAt (T : String → Tables) (M : String → Meaning) : List (String × Item) → List Node → Except Err (List (String × Item)) → Prop
   | nil {its} : Nodes.EvAt T M its [] (.ok its)
-  | view {its n s rest res} : Nodes.EvAt T M ((n, .view s) :: its) rest res → Nodes.EvAt T M its (⟨n, true, s⟩ :: rest) res
-  | table {its n s rest rows res} : Written (T n) (M n) its s (.ok rows) → Nodes.EvAt T M ((n, .table rows) :: its) rest res →
-      Nodes.EvAt T M its (⟨n, false, s⟩ :: rest) res
-  | fail {its n s rest e} : Written (T n) (M n) its s (.error e) → Nodes.EvAt T M its (⟨n, false, s⟩ :: rest) (.error e)
+  | view {its n s rest res} : Nodes.EvAt T M ((n, .view s) :: its) rest res → Nodes.EvAt T M its (⟨n, true, s, none⟩ :: rest) res
+  | table {its n s g rest rows res} : Ran (T n) (M n) its g s (.ok rows) → Nodes.EvAt T M ((n, .table rows) :: its) rest res →
+      Nodes.EvAt T M its (⟨n, false, s, g⟩ :: rest) res
+  | fail {its n s g rest e} : Ran (T n) (M n) its g s (.error e) → Nodes.EvAt T M its (⟨n, false, s, g⟩ :: rest) (.error e)
 
 /-- 意味: 入力が文ごとに変わってよいパイプラインを 1 回実行した後の、対象の行の集まりか、エラー。対象がビューなら、それを読む文が見つける入力の上で評価した
 結果。 -/
@@ -54,17 +54,18 @@ theorem Nodes.evAt_const {T : Tables} {M : String → Meaning} {nodes : List Nod
 
 /-! ## One name for every reading -/
 
-/-- 意味: ノードの並びで、文 `n` の読む名前 `m` を `ρ n m` に書き直し、ビュー `k` の後に、その写し `cp k` を加えたもの。もとのビューは残る。 -/
+/-- 意味: ノードの並びで、文 `n` の読む名前 `m` を `ρ n m` に書き直し、ビュー `k` の後に、その写し `cp k` を加えたもの。もとのビューは残る。文を実行するかどうかを
+決める条件は、そのまま残る。 -/
 def splitBy (ρ : String → String → String) (cp : String → Stmt → List (String × Stmt)) : List Node → List Node
   | [] => []
-  | ⟨n, true, s⟩ :: rest => ⟨n, true, s⟩ :: ((cp n s).map (fun v => ⟨v.1, true, v.2⟩) ++ splitBy ρ cp rest)
-  | ⟨n, false, s⟩ :: rest => ⟨n, false, s.rename (ρ n)⟩ :: splitBy ρ cp rest
+  | ⟨n, true, s, g⟩ :: rest => ⟨n, true, s, g⟩ :: ((cp n s).map (fun v => ⟨v.1, true, v.2, none⟩) ++ splitBy ρ cp rest)
+  | ⟨n, false, s, g⟩ :: rest => ⟨n, false, s.rename (ρ n), g⟩ :: splitBy ρ cp rest
 
 theorem splitBy_append {ρ : String → String → String} {cp : String → Stmt → List (String × Stmt)} {ys : List Node} :
     ∀ {xs : List Node}, splitBy ρ cp (xs ++ ys) = splitBy ρ cp xs ++ splitBy ρ cp ys
   | [] => rfl
-  | ⟨_, true, _⟩ :: xs => by simp only [List.cons_append, splitBy, splitBy_append (xs := xs), List.append_assoc]
-  | ⟨_, false, _⟩ :: xs => by simp only [List.cons_append, splitBy, splitBy_append (xs := xs)]
+  | ⟨_, true, _, _⟩ :: xs => by simp only [List.cons_append, splitBy, splitBy_append (xs := xs), List.append_assoc]
+  | ⟨_, false, _, _⟩ :: xs => by simp only [List.cons_append, splitBy, splitBy_append (xs := xs)]
 
 namespace Split
 
@@ -81,10 +82,12 @@ structure Names (ρ τ : String → String → String) (S : String → Prop) (re
 /-- 意味: ノード 1 つについて確かめること。
 
 文 `k` は、`reads k` のものだけを読み、`k` の書くテーブルは、どの文にとっても、もとの名前のままである。ビューは自分を読まない。ビュー `k` を読むどの文についても、ビューの読むものは
-その文の読むもので、その文の読む名前に書き直した写しが、その文の読む名前で在るか、書き直すものが無い。 -/
+その文の読むもので、その文の読む名前に書き直した写しが、その文の読む名前で在るか、書き直すものが無い。条件が読むもの、つまり条件の値と、
+文の直前の版は、文の読むもので、もとの名前のままである。ビューには、条件が無い。 -/
 structure Fine (ρ : String → String → String) (cp : String → Stmt → List (String × Stmt)) (S : String → Prop) (reads : String → String → Bool)
     (tabs : List String) (x : Node) : Prop where
   statement : x.isView = false → S x.name ∧ x.name ∈ tabs ∧ x.stmt.scan.only (reads x.name) = true ∧ ∀ n, S n → ∀ m, reads n m = true → (ρ n m = x.name ↔ m = x.name)
+  gate : ∀ g, x.gate = some g → x.isView = false ∧ ∀ m ∈ g.reads, reads x.name m = true ∧ ρ x.name m = m
   view : x.isView = true → x.name ∉ tabs ∧ (∀ v ∈ cp x.name x.stmt, v.1 ≠ x.name ∧ v.1 ∉ tabs) ∧ ((cp x.name x.stmt).map (·.1)).Nodup ∧
     ∀ n, S n → (∀ m, reads n m = true → m ≠ x.name → ρ n m ≠ x.name ∧ ∀ v ∈ cp x.name x.stmt, ρ n m ≠ v.1) ∧
       (reads n x.name = true → (∃ q : String → Bool, x.stmt.scan.only q = true ∧ q Core.workName = true ∧ ∀ m, q m = true → reads n m = true ∧ m ≠ x.name) ∧
@@ -144,7 +147,29 @@ theorem Beside.written (hg : Names ρ τ S reads T T') {its its'} (h : Beside ρ
   unfold Written; rw [hw]
   exact exists_congr fun _ => and_congr_left fun _ => Stmt.ev_rename (M := M n) (τ := τ n) (h.same hg hn) (hg.back n hn) hs
 
-theorem Beside.table {its its'} (h : Beside ρ S reads tabs T T' M its its') {k : String} {s : Stmt} (hf : Fine ρ cp S reads tabs ⟨k, false, s⟩) (rows) :
+/-- 意味: 条件のある文が得る内容は、読む名前を書き直しても同じである。 -/
+theorem Beside.ran (hg : Names ρ τ S reads T T') {its its'} (h : Beside ρ S reads tabs T T' M its its') {n : String} (hn : S n) {s : Stmt} {g : Option Core.Gate}
+    (hs : s.scan.only (reads n) = true) (hr : ∀ c, g = some c → ∀ m ∈ c.reads, reads n m = true ∧ ρ n m = m) (r) :
+    Ran (T n) (M n) its g s r ↔ Ran T' (M n) its' g (s.rename (ρ n)) r := by
+  cases g with
+  | none => exact h.written hg hn hs r
+  | some g =>
+    have hr := hr g rfl
+    obtain ⟨h1, h2⟩ := hr g.flag (.head _)
+    unfold Ran
+    refine exists_congr fun res => and_congr (by rw [h.sees n hn _ h1, h2]) ?_
+    cases res with
+    | error e => exact Iff.rfl
+    | ok l =>
+      refine or_congr (and_congr_right fun _ => h.written hg hn hs r) (and_congr_right fun _ => ?_)
+      cases hb : g.before with
+      | none => exact Iff.rfl
+      | some b =>
+        obtain ⟨h3, h4⟩ := hr b (by simp [Core.Gate.reads, hb])
+        have := h.written hg hn (s := s.keeps b) h3 r
+        rwa [show (s.keeps b).rename (ρ n) = (s.rename (ρ n)).keeps (ρ n b) from rfl, h4] at this
+
+theorem Beside.table {its its'} (h : Beside ρ S reads tabs T T' M its its') {k : String} {s : Stmt} {g : Option Core.Gate} (hf : Fine ρ cp S reads tabs ⟨k, false, s, g⟩) (rows) :
     Beside ρ S reads tabs T T' M ((k, .table rows) :: its) ((k, .table rows) :: its') := by
   obtain ⟨-, -, -, hk⟩ := hf.statement rfl
   refine ⟨fun n hn m hm r => ?_, fun m hm => ?_⟩
@@ -159,7 +184,7 @@ theorem Beside.table {its its'} (h : Beside ρ S reads tabs T T' M its its') {k 
     · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e]; exact h.tables m hm
 
 theorem Beside.view (hg : Names ρ τ S reads T T') {its its'} (h : Beside ρ S reads tabs T T' M its its') {k : String} {s : Stmt}
-    (hf : Fine ρ cp S reads tabs ⟨k, true, s⟩) :
+    (hf : Fine ρ cp S reads tabs ⟨k, true, s, none⟩) :
     Beside ρ S reads tabs T T' M ((k, .view s) :: its) (((cp k s).map fun v => (v.1, Item.view v.2)).reverse ++ (k, .view s) :: its') := by
   obtain ⟨hk, hc, hnd, hr⟩ := hf.view rfl
   have names : ∀ {vs : List (String × Stmt)}, (∀ v ∈ vs, v ∈ cp k s) → ∀ {i}, i ∈ (vs.map fun v => (v.1, Item.view v.2)).reverse → ∃ v ∈ cp k s, i.1 = v.1 := by
@@ -221,25 +246,25 @@ theorem ends_iff {T : Tables} {nodes : List Node} {target r} : Pipeline.Ev T M n
   ⟨fun h => by cases h with | content a b => exact .inl ⟨_, a, b⟩ | fail a => exact .inr ⟨_, rfl, a⟩,
     fun h => by rcases h with ⟨_, a, b⟩ | ⟨_, rfl, a⟩; exact .content a b; exact .fail a⟩
 
-theorem endsAt_view {its n s rest target r} : EndsAt T M target its (⟨n, true, s⟩ :: rest) r ↔ EndsAt T M target ((n, .view s) :: its) rest r := by
-  have h : ∀ {res}, Nodes.EvAt T M its (⟨n, true, s⟩ :: rest) res ↔ Nodes.EvAt T M ((n, .view s) :: its) rest res :=
+theorem endsAt_view {its n s rest target r} : EndsAt T M target its (⟨n, true, s, none⟩ :: rest) r ↔ EndsAt T M target ((n, .view s) :: its) rest r := by
+  have h : ∀ {res}, Nodes.EvAt T M its (⟨n, true, s, none⟩ :: rest) res ↔ Nodes.EvAt T M ((n, .view s) :: its) rest res :=
     ⟨fun h => by cases h with | view h => exact h, .view⟩
   simp only [EndsAt, h]
 
-theorem ends_view {T : Tables} {its n s rest target r} : Ends T M target its (⟨n, true, s⟩ :: rest) r ↔ Ends T M target ((n, .view s) :: its) rest r := by
-  have h : ∀ {res}, Nodes.Ev T M its (⟨n, true, s⟩ :: rest) res ↔ Nodes.Ev T M ((n, .view s) :: its) rest res :=
+theorem ends_view {T : Tables} {its n s rest target r} : Ends T M target its (⟨n, true, s, none⟩ :: rest) r ↔ Ends T M target ((n, .view s) :: its) rest r := by
+  have h : ∀ {res}, Nodes.Ev T M its (⟨n, true, s, none⟩ :: rest) res ↔ Nodes.Ev T M ((n, .view s) :: its) rest res :=
     ⟨fun h => by cases h with | view h => exact h, .view⟩
   simp only [Ends, h]
 
 theorem ends_views {T : Tables} {rest target r} : ∀ {vs : List (String × Stmt)} {its : List (String × Item)},
-    Ends T M target its (vs.map (fun v => ⟨v.1, true, v.2⟩) ++ rest) r ↔ Ends T M target ((vs.map fun v => (v.1, Item.view v.2)).reverse ++ its) rest r
+    Ends T M target its (vs.map (fun v => ⟨v.1, true, v.2, none⟩) ++ rest) r ↔ Ends T M target ((vs.map fun v => (v.1, Item.view v.2)).reverse ++ its) rest r
   | [], _ => Iff.rfl
   | v :: vs, its => by
     simp only [List.map_cons, List.cons_append, List.reverse_cons, List.append_assoc, List.nil_append]
     exact ends_view.trans ends_views
 
-theorem endsAt_table {its n s rest target r} : EndsAt T M target its (⟨n, false, s⟩ :: rest) r ↔
-    (∃ rows, Written (T n) (M n) its s (.ok rows) ∧ EndsAt T M target ((n, .table rows) :: its) rest r) ∨ ∃ e, r = .error e ∧ Written (T n) (M n) its s (.error e) := by
+theorem endsAt_table {its n s g rest target r} : EndsAt T M target its (⟨n, false, s, g⟩ :: rest) r ↔
+    (∃ rows, Ran (T n) (M n) its g s (.ok rows) ∧ EndsAt T M target ((n, .table rows) :: its) rest r) ∨ ∃ e, r = .error e ∧ Ran (T n) (M n) its g s (.error e) := by
   constructor
   · rintro (⟨out, h, hc⟩ | ⟨e, rfl, h⟩)
     · cases h with
@@ -252,8 +277,8 @@ theorem endsAt_table {its n s rest target r} : EndsAt T M target its (⟨n, fals
     · exact .inr ⟨e, rfl, .table a b⟩
     · exact .inr ⟨e, rfl, .fail a⟩
 
-theorem ends_table {T : Tables} {its n s rest target r} : Ends T M target its (⟨n, false, s⟩ :: rest) r ↔
-    (∃ rows, Written T (M n) its s (.ok rows) ∧ Ends T M target ((n, .table rows) :: its) rest r) ∨ ∃ e, r = .error e ∧ Written T (M n) its s (.error e) := by
+theorem ends_table {T : Tables} {its n s g rest target r} : Ends T M target its (⟨n, false, s, g⟩ :: rest) r ↔
+    (∃ rows, Ran T (M n) its g s (.ok rows) ∧ Ends T M target ((n, .table rows) :: its) rest r) ∨ ∃ e, r = .error e ∧ Ran T (M n) its g s (.error e) := by
   constructor
   · rintro (⟨out, h, hc⟩ | ⟨e, rfl, h⟩)
     · cases h with
@@ -279,14 +304,15 @@ theorem ends_same (hg : Names ρ τ S reads T T') {target : String} (ht : target
       exact .inl ⟨_, .nil, this.1 hc⟩
     · rintro (⟨out, h, hc⟩ | ⟨e, rfl, h⟩) <;> cases h
       exact .inl ⟨_, .nil, this.2 hc⟩
-  | ⟨n, true, s⟩ :: rest, its, its', hf, hb, r => by
+  | ⟨n, true, s, some g⟩ :: rest, its, its', hf, hb, r => nomatch ((hf _ (.head _)).gate g rfl).1
+  | ⟨n, true, s, none⟩ :: rest, its, its', hf, hb, r => by
     rw [endsAt_view, splitBy, ends_view, ends_views]
     exact ends_same hg ht (fun x hx => hf x (.tail _ hx)) (hb.view hg (hf _ (.head _))) r
-  | ⟨n, false, s⟩ :: rest, its, its', hf, hb, r => by
+  | ⟨n, false, s, g⟩ :: rest, its, its', hf, hb, r => by
     have h1 := hf _ (.head _)
     obtain ⟨hn, -, ho, -⟩ := h1.statement rfl
     rw [endsAt_table, splitBy, ends_table]
-    refine or_congr (exists_congr fun rows => and_congr (hb.written hg hn ho _) ?_) (exists_congr fun e => and_congr_right fun _ => hb.written hg hn ho _)
+    refine or_congr (exists_congr fun rows => and_congr (hb.ran hg hn ho (fun c hc => (h1.gate c hc).2) _) ?_) (exists_congr fun e => and_congr_right fun _ => hb.ran hg hn ho (fun c hc => (h1.gate c hc).2) _)
     exact ends_same hg ht (fun x hx => hf x (.tail _ hx)) (hb.table h1 rows) r
 
 end Split
@@ -319,9 +345,12 @@ theorem Pipeline.evAt_views {T : String → Tables} {M : String → Meaning} {no
       intro its _
       constructor <;> rintro (⟨out, h, hc⟩ | ⟨e, rfl, h⟩) <;> cases h <;> exact .inl ⟨_, .nil, hc⟩
     | cons x rest ih =>
-      obtain ⟨n, b, s⟩ := x
+      obtain ⟨n, b, s, g⟩ := x
       intro its hv
       obtain rfl : b = true := hv _ (.head _)
+      cases g with
+      | some g => constructor <;> rintro (⟨out, h, hc⟩ | ⟨e, rfl, h⟩) <;> cases h
+      | none =>
       rw [Split.endsAt_view, Split.ends_view]
       exact ih fun x hx => hv x (.tail _ hx)
   rw [Split.endsAt_iff, Split.ends_iff]; exact key h

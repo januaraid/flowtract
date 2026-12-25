@@ -324,8 +324,8 @@ def nodeCauses (E : RunWorld) : Views → Closure → (Nat → Step) → Databas
   | _, [], _, _ => []
   | vs, (n, .view q _) :: rest, st, db => nodeCauses E ((n, vs.plan q) :: vs) rest (fun i => st (i + 1)) db
   | vs, (n, .result q cols) :: rest, st, db =>
-    let d := (vs.plan q).answer cols (E.at n) db (st 0).choice n
-    (vs.plan q).answerCauses cols (E.at n) db (st 0).choice n ++
+    let d := (cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n
+    (cols.pick db (vs.plan q)).answerCauses cols (E.at n) db (st 0).choice n ++
       if d.ok then nodeCauses E vs rest (fun i => st (i + 1)) (db.set n ((st 0).stored.run d.rows)) else []
 
 /-- **The places of the errors of a run.**
