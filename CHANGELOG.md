@@ -159,6 +159,8 @@ To move a project from `v0.1.0-dev.5`, in this order:
   same rows for two statements does not hold any more. The report, the work package and `check` list the names of the readings with the statements they stand for
   (`readings`), and four premises state a relation between readings where a requirement needs one: `everyRead`, `fixedRows`, `rowsOnlyAdded`, `unchanged`
   (`docs/verify-guide.md` 3.5, example `testdata/shop/readings/`).
+  One SQL statement counts as one reading, however often it names the input (`MERGE` with subqueries), and a fixed past version is no reading of the
+  present content. An assumption about a table the pipeline is not given ends `instruct`, `check` and `verify` alike with 3.
 - «checks: values a counterexample can state»
 - «catalog: which definitions the catalog shows in full»
 - «rounds: `assess` and `translate` on projects with many statements»

@@ -875,7 +875,10 @@ formal model. What it rests on and does not establish:
   statement and for the reader of a view (`Translate.Delivered.Separate.covers`). Inside one statement it has one: where the statement refers to it more than once, this is an outside premise (`Translate.inputsUnchangedText`). That a statement finds one content
   of a table BigQuery stores is taken from its documentation (read 2026-12-26): the guide for migrating from Teradata, section on consistency guarantees and transaction isolation, says that a query
   reads the data committed before it starts, and the blog post "DML without limits, now in BigQuery" that one snapshot time is determined for the tables of a query when its job starts.
-  The reference pages on queries and on DML do not say it; the page on transactions says it of a transaction. None of the pages found speaks of external tables, of the tables behind a
+  The reference pages on queries and on DML do not say it; the page on transactions says it of a transaction, and the guide on data manipulation language (its section on limitations) that
+  every DML statement starts an implicit transaction. A statement that changes rows can be several queries of the model (the values computed for rows it drops, the rows a MERGE leaves alone);
+  all of them find one content (`Translate.Delivered.History`, field `one`), because they are parts of one statement: the names of the queries say so (`GoogleSql.Tree.nodes_together`,
+  `GoogleSql.Tree.item_closed`). None of the pages found speaks of external tables, of the tables behind a
   wildcard, of a logical view outside the pipeline, or of whether two references of one statement find the same rows of a table into which rows are being streamed. Metadata of BigQuery
   (`Schema.metadataName`) changes with the run: it is accepted only where one statement reads it (`Translate.checkMetadata`,
   `Translate.step_metadata_once`), and its rows are free. What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its

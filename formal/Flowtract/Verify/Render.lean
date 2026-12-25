@@ -1210,7 +1210,7 @@ def assumptionJson (i : Input) (row : AssumptionRow) : Json :=
   .obj [("name", .str row.assumption.1), ("digest", .str row.assumption.2),
     ("origin", optStr (row.origin.map originName)), ("scope", optStr (assumptionScope i row)),
     ("statedForPropositions", strs (statedBy i row.assumption.1)),
-    ("tables", strs (askedTables row)), ("about", optStr (row.about.map aboutName)),
+    ("tables", strs (askedTables row)), ("about", optStr ((if row.origin = some .inputSchema then some .otherInputs else row.about).map aboutName)),
     ("stateBeforeRun", if (stateTables i row).isEmpty then .null else
       .obj [("tables", strs (stateTables i row)), ("text", .str Translate.stateBeforeRunText)]),
     ("momentOfRun", if namesMoment i row.assumption.1 then .str Translate.momentAssumptionText else .null),

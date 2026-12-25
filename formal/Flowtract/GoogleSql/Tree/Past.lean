@@ -93,21 +93,22 @@ theorem current_version (n : String) (e : Expr) (h : '@' ∉ n.toList) : current
   · rw [String.toList_append, String.toList_append, String.toList_ofList, List.append_assoc, List.append_assoc, beforeMark_append _ _ h, String.ofList_toList]
   · rw [String.toList_append, String.toList_ofList, ← List.append_nil pastMark, beforeMark_append _ _ h, String.ofList_toList]
 
-/-- 意味: 過去の版を読む走査の、SQL に書かれたとおりの形。テーブルの走査と、時点の式。値は計算しない。 -/
+/-- 意味: 過去の版を読む走査の、SQL に書かれた時点の式を残した形。テーブルの名前は、版の名前にする。現在の内容を読む文と数えないためで、SQL に書かれた名前は `current` で求まる。値は計算しない。 -/
 def writtenVersion (h : Head) (n a : String) (is : List Nat) (e : Expr) : Scan :=
-  .keyed h (.table h n a is) (.project ⟨[], false, []⟩ [(⟨0, "", "", e.type⟩, e)] (.singleRow ⟨[], false, []⟩))
+  .keyed h (.table h (versionName n e) a is) (.project ⟨[], false, []⟩ [(⟨0, "", "", e.type⟩, e)] (.singleRow ⟨[], false, []⟩))
 
 /-- 意味: テーブルの走査。時点の指定があれば、過去の版の名前のテーブルの走査を、SQL に書かれた形とともに返す。列や副問い合わせを含む時点は断る。 -/
 def timed : Head × String × Option Expr × List Nat × String × Unit × Unit → V Scan
   | (h, n, none, is, a, _, _) => .ok (.table h n a is)
   | (h, n, some e, is, a, _, _) =>
-    if e.rowless then .ok (.keyed h (writtenVersion h n a is e) (.table h (versionName n e) a is))
+    if current (versionName n e) ≠ n then refuse (.value "ResolvedTableScanProto" "table" "FOR SYSTEM_TIME AS OF on a table whose name contains @past" "a name without it")
+    else if e.rowless then .ok (.keyed h (writtenVersion h n a is e) (.table h (versionName n e) a is))
     else refuse (.value "ResolvedTableScanProto" "for_system_time_expr" "an expression over columns, a script variable or a subquery" "a constant expression")
 
 /-- The parts `timed` made the scan of. -/
 def timed? : Scan → Option (Head × String × Option Expr × List Nat × String × Unit × Unit)
   | .table h n a is => some (h, n, none, is, a, (), ())
-  | .keyed _ (.keyed h (.table _ n a is) (.project _ [(_, e)] _)) _ => some (h, n, some e, is, a, (), ())
+  | .keyed _ (.keyed h (.table _ n a is) (.project _ [(_, e)] _)) _ => some (h, current n, some e, is, a, (), ())
   | _ => none
 
 theorem timed_back : ∀ c b, timed c = .ok b → timed? b = some c := by
@@ -118,7 +119,11 @@ theorem timed_back : ∀ c b, timed c = .ok b → timed? b = some c := by
     unfold timed at hb
     dsimp only at hb
     split at hb
-    · cases hb; rfl
+    · cases hb
+    rename_i hn
+    split at hb
+    · cases hb
+      simp only [timed?, writtenVersion, Classical.not_not.1 hn]
     · cases hb
 
 /-- 意味: 宣言の無いテーブルを読む走査を断る理由。過去の版なら、宣言に足す名前を示す。 -/

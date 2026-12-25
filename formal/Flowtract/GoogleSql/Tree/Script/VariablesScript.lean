@@ -347,7 +347,7 @@ inductive Original.Reads (τ : VarTypes) : Original → Command → Prop
   | empty {n m p cs} : Original.Reads τ (.other (.empty n m p cs)) (.empty n m p cs)
   | drop {n quiet} : Original.Reads τ (.other (.drop n quiet)) (.drop n quiet)
   | assert {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.assert ⟨out, s, false⟩)) (.assert ⟨out, s', false⟩)
-  | query {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.query ⟨out, s, false⟩)) (.query ⟨out, s', false⟩)
+  | query {out s s'} : (∀ V, Typed τ V → Scan.Reads V s s') → Original.Reads τ (.other (.query false ⟨out, s, false⟩)) (.query false ⟨out, s', false⟩)
 
 /-- 意味: 文 `w` の後に変数 `τ'` が見えるとき、どれも、`w` が値を入れたものか、前から見えて、`w` が書きも消しもしないものであること。 -/
 def Original.Leaves (τ : VarTypes) (w : Original) (τ' : VarTypes) : Prop := ∀ n t, τ' n = some t → match w with
@@ -363,11 +363,11 @@ inductive Script.Reads : List (Meaning × VarTypes × Original) → List (Meanin
   | nil : Script.Reads [] []
   | cons {M τ w c ws cs} : Helpers M → τ Core.workName = none → Original.Reads τ w c →
       (∀ M' τ' w', ws.head? = some (M', τ', w') → w.Leaves τ τ') → Script.Reads ws cs → Script.Reads ((M, τ, w) :: ws) ((M, c) :: cs)
-  | beside {M q ws cs} : Script.Reads ws cs → Script.Reads ws ((M, .query q) :: cs)
+  | beside {M b q ws cs} : Script.Reads ws cs → Script.Reads ws ((M, .query b q) :: cs)
 
 /-- 意味: 書き直しが加えた問い合わせか、条件を付けた、行を変える文であること。 -/
 inductive Command.Made : Command → Prop
-  | query {q} : Command.Made (.query q)
+  | query {b q} : Command.Made (.query b q)
   | gated {t d f} : Command.Made (.dml t (Dml.gated t f d))
 
 /-- 意味: スクリプトが、結果を誰も読まない問い合わせか、条件を付けた行を変える文に着いて、それに、許される結果が 1 つも無いこと。変換が受け入れた問い合わせでは起きない
@@ -621,10 +621,10 @@ theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} 
     Script.Ev E S st cs res ∨ (∃ st' e, Script.Ev E S st cs (st', some e)) ∨ Script.Stuck E S st cs ∨
       ∃ M τ w st' e, (M, τ, w) ∈ ws ∧ res = (st', some e) ∧ Original.Idle M τ (S M) st' w e
   | _, _, st, res, .nil, _, he => by cases he; exact .inl .done
-  | _, _, st, res, .beside (M := M) (q := q) (cs := cs) hr, hh, he => by
+  | _, _, st, res, .beside (M := M) (b := b) (q := q) (cs := cs) hr, hh, he => by
     by_cases hq : ∃ r, Stmt.Ev M (st.tables (S M)) q r
     case neg =>
-      refine .inr (.inr (.inl ⟨[], cs, M, .query q, st, rfl, .query, .done, fun r h => ?_⟩))
+      refine .inr (.inr (.inl ⟨[], cs, M, .query _ q, st, rfl, .query, .done, fun r h => ?_⟩))
       cases h with
       | run _ h => cases h with | query h => obtain ⟨r, h, _⟩ := h; exact hq ⟨r, h⟩
       | fail _ h => cases h with | queryErr h => obtain ⟨r, h, _⟩ := h; exact hq ⟨r, h⟩
@@ -635,7 +635,7 @@ theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} 
     | error e => rw [h2] at hp; exact .inr (.inl ⟨_, _, .stop (.fail trivial (.queryErr hp))⟩)
     | ok rows =>
       rw [h2] at hp
-      have h3 : Step.Ev M E (S M) st (.query q) (.ok st) := by simpa [Command.writes] using Step.Ev.run (E := E) (T := S M) (st := st) (c := .query q) trivial (.query hp)
+      have h3 : Step.Ev M E (S M) st (.query b q) (.ok st) := by simpa [Command.writes] using Step.Ev.run (E := E) (T := S M) (st := st) (c := .query b q) trivial (.query hp)
       rcases Original.Ev.reads hr hh he with h4 | ⟨st', e, h4⟩ | h4 | h4
       · exact .inl (.next h3 h4)
       · exact .inr (.inl ⟨_, _, .next h3 h4⟩)
