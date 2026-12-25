@@ -58,11 +58,15 @@ def allReadings (es : Tree.Stages) : List Reading :=
     let ks := (b.2.map fun x => statementOf x.name).eraseDups
     b.2.map fun x => ⟨e.1, b.1, ks.idxOf (statementOf x.name), x, reachOf vs x.stmt⟩
 
-/-- 意味: テーブルかビュー `t` を読む文を、ノードごとにまとめたもの。 -/
-def nodeReads (es : Tree.Stages) (all : List Reading) (t : String) : List NodeReads :=
+/-- 意味: テーブルかビュー `t` を読む文を、ノードごとにまとめたもの。`lines` は、ノードと場合とテーブルについての、そのテーブルを書く文の最初の行の並び。数が合わなければ
+使わない。 -/
+def nodeReads (lines : String → Nat → String → List String) (es : Tree.Stages) (all : List Reading) (t : String) : List NodeReads :=
   es.filterMap fun e =>
     let r : NodeReads := ⟨e.1, (e.2.branches e.1).map fun b => (caseWord b.1, (all.filter fun x => x.stage == e.1 && x.branch == b.1 && x.reach.contains t).map fun x =>
-      ⟨writtenTable e.1 x.node, x.place + 1, ""⟩)⟩
+      let w := writtenTable e.1 x.node
+      let places := ((all.filter fun y => y.stage == e.1 && y.branch == b.1 && writtenTable e.1 y.node == w).map (·.place)).eraseDups
+      let ls := lines e.1 b.1 w
+      ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else ""⟩)⟩
     if r.reads then some r else none
 
 /-- **What may be another content for every statement**: an input, unless it is a version of a table at one fixed moment.
@@ -84,9 +88,9 @@ def namedReaders (inputs : List String) (es : Tree.Stages) (long : Bool) : Tree.
   let all := allReadings es
   let vs := viewReach es
   let several := ((all.flatMap (·.reach)).eraseDups.filter (varies inputs)).filterMap fun t =>
-    let rs := nodeReads es all t
+    let rs := nodeReads (fun _ _ _ => []) es all t
     if single rs then none else some (t, rs)
-  let views := vs.filterMap fun v => if v.2.any fun m => several.any (·.1 == m) then some (v.1, nodeReads es all v.1) else none
+  let views := vs.filterMap fun v => if v.2.any fun m => several.any (·.1 == m) then some (v.1, nodeReads (fun _ _ _ => []) es all v.1) else none
   all.map fun x =>
     { stage := x.stage, branch := x.branch, stmt := x.node.name, reach := (GoogleSql.Core.workName :: x.reach).eraseDups
       names := if x.stage == GoogleSql.Tree.readerName then [] else
@@ -95,13 +99,13 @@ def namedReaders (inputs : List String) (es : Tree.Stages) (long : Bool) : Tree.
           if long then some (v.1, v.1 ++ "@" ++ x.node.name ++ "#" ++ toString x.branch) else (labelOf v.2 x).map fun l => (v.1, v.1 ++ "@" ++ l) }
 
 /-- 意味: 入力のそれぞれの、読み取りの名前と、それが指す文。対象 `target` のビューを読む文の読み取りは、もとの名前である。 -/
-def namesOf (inputs : List String) (es : Tree.Stages) (target : String) : List InputNames :=
+def namesOf (lines : String → Nat → String → List String) (inputs : List String) (es : Tree.Stages) (target : String) : List InputNames :=
   let es := es.withReader target
   let all := allReadings es
   inputs.map fun t =>
     if !varies inputs t then ⟨t, [t], []⟩
     else
-      let x := inputNames t (nodeReads es all t)
+      let x := inputNames t (nodeReads lines es all t)
       let own := t ++ "@" ++ GoogleSql.Tree.readerName
       if x.names.contains own then
         ⟨t, t :: x.names.filter (· != own), (t, "whoever reads " ++ target ++ " after the run") :: x.standsFor.filter (·.1 != own)⟩

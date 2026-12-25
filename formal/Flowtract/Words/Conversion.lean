@@ -29,7 +29,7 @@ reading_noun coreEnvWord : "関数の値を決める実行の環境"
 reading_noun choiceWord : "実行の選択"
   note "SQL が決めていないこと（同じ順位の行の並びや、不要になった計算をするかどうか）を、計画の場所ごとに 1 つに決めたもの。" := Choice
 reading_noun siteWord : "計画の中の場所"
-  note "ノードの名前と、計画の木の根からの道。" := Site
+  note "ノードの名前、計画の木の根からの道、そこより上に行を落としうる条件や結合があるかどうか。" := Site
 reading_noun cellsWord : "評価済みの列の並び"
   note "行の各列の、評価した結果。値のこともエラーのこともある。" := Cells
 reading_noun errWord : "実行時エラーの種類"
@@ -98,6 +98,7 @@ reading_phrase treeStmtOutput (s : Tree.Stmt) : "{s}が出力する列の並び"
 reading_noun treeEnvWord : "解析木の読み取りの設定"
   note "受け付ける関数とシグネチャ、受け付ける型、契約の相手の名前の書き方。" := Tree.Env
 reading_phrase treeEnvSpelling (e : Tree.Env) : "{e}にある、契約の相手の名前の書き方" := e.spelling
+reading_phrase treeEnvClaims (e : Tree.Env) (m : Proto.Msg) : "{e}のもとで、解析器の答え{m}の中の呼び出しについて、契約に無い列のために外部で確認する前提の文" := e.claims m
 reading_phrase treeRead (e : Tree.Env) (sql : String) (m : Proto.Msg) :
     "{e}のもとで、SQL：{sql}についての解析器の答え{m}を読んだ結果（解析木か、断る理由）" := Tree.read e sql m
 reading_phrase treeEraseMsg (m : Proto.Msg) : "{m}から、既定値と同じ値の項目を除いたもの" := Tree.eraseMsg m

@@ -12,38 +12,66 @@ with its conditions in place (`Rel.push`):
 
 * `Rel.Early` — a table that exists apart from the result: rows a condition has not dropped
   yet (WHERE, ON, HAVING, QUALIFY, LIMIT), any part of them, and what further operators compute
-  from it. Of a join: rows of **one** side;
-* `Rel.Meets` — a row on which an expression above may be evaluated: a row of the result, a row
-  of an early table, a pair a join tries, a row before its join, aggregation, window, array or
-  subquery, and a row of a scalar subquery beside its outer row. A column that is not there yet
-  is `none`;
-* `Rel.Fault` — **something the engine computes meets an error**: an expression on a row it
-  meets, an aggregate, window function or external call on kept rows or on an early table, more
+  from it. Of a join: rows of **one** side, each once, and if the join keeps that side, a row without a
+  partner is filled with NULL; or, because joins may be made in another order, the rows this join gives when it is made before one
+  below it (`Early.reordered`, `Early.reorderedLeft`);
+* `Rel.Meets` — a row on which an expression above may be evaluated. It is stated **for every operator alike** (`Rel.combine`,
+  `Rel.passes`): any row or combination of rows the inputs can deliver, whether or not a condition of the operator holds of
+  it, because an engine may join in another order and apply a condition later. Besides these: a row of the result, a row of an early table, the
+  elements of an array beside any such row, and a row of a scalar subquery beside its outer row. A column that is not there yet is `none`;
+* **a row filled with NULL although it has a partner** (`filledLeft`, `filledRight`, `emptied`, `gone`): only where something can drop the partner
+  before the join is made. That is a condition or an inner join anywhere above in the statement, views included (`Site.above`, `Rel.Within.above`),
+  or one inside the other side (`Rel.drops`). An engine that applies such a condition early has the row without its partner; with nothing of that kind
+  no plan has a reason to. The rule is one for everything an engine may turn into an outer join: LEFT, RIGHT and FULL JOIN, LEFT JOIN UNNEST, and a
+  subquery for a value or EXISTS, whose value is then the one over no row (`Rel.hollow`);
+* `Rel.Fault` — **something the engine computes meets an error**: any expression of an operator on any combination of rows its inputs can
+  deliver, an aggregate, window function or external call on kept rows or on an early table, more
   than one row of a scalar subquery, or anything of this inside a subquery; the subquery is
   evaluated for any row it meets, and once without an outer row (`manyRowsAlone`, `subAlone`).
 
-**The theorem** (`Rel.fault_permitted`): for every such fault, the core permits a failure.
+**The theorems.** `Rel.passes_reach` and `Rel.combine_errs` say it of the model alone and of every operator: the rows it counts as possible
+contain all such combinations, and an error of an expression on one of them is an error of the operator. `Rel.fault_permitted`: for every fault
+of the reference, the core permits a failure.
 `Holds.no_fault`: so where a statement is proved of a query there is none; `Closure.Holds.no_fault`:
 nor at any node of a pipeline.
 
 **What remains a trust statement**: that BigQuery computes nothing beyond the reference that
 can fail. Known to lie outside it, on purpose:
 
-* an aggregation over pairs of rows of a join, where a condition above drops the pairs (an
-  early aggregate sees rows of one side, each once);
-* an aggregation of early rows together with kept rows, or over a part of the kept rows;
+* **an aggregation over pairs that the join's own condition drops** (its ON, and a WHERE over columns of both sides, which `Rel.push` puts there). An
+  engine that aggregates pairs before a part of the condition is applied has to group them by every column that part reads and to drop groups
+  afterwards. Neither the page on query plans nor the source of GoogleSQL names such a plan. What they name is
+  the order of joins ("optimize the order in which to perform joins", page on primary and foreign keys), and that is counted
+  (`Early.reordered`): rows of two tables that a third one drops;
+* an aggregation of early rows together with kept rows. An engine that aggregates before a join or a condition groups by every column these still read,
+  so each of its groups is kept or dropped as a whole. A group of early rows is counted alone. An aggregation of a part of the rows of a group (a partial
+  sum, joined to the rest later) needs nothing more for SUM and AVG: their error is permitted wherever some order of adding can overflow
+  (`posSum`, `negSum`), which holds of the whole group if a part of it overflows. For the other aggregates nothing is claimed about it;
+* a join on the **right** side of a LEFT JOIN, or on either side of a FULL JOIN, made after the outer join: that gives another result (the
+  outer join is not associative there), so no engine may do it;
+* an aggregation, window or call over a table in which a row of a kept side of an outer join is filled with NULL although the join delivers a
+  partner for it: a total formed after the partner was dropped on the other side and before the row itself was. The same ground as for the mixture of
+  kept and early rows. Expressions alone are counted on such a row;
 * an expression the engine derives itself from an equality: with `a.k = b.k` it might compute
   `DIV(1, b.k)` for `DIV(1, a.k)`, in a condition or in the SELECT list, on rows of `b` without
-  a partner. In nine shapes of query, with small and larger tables on either side, no such
-  failure was seen (a finite observation; that it cannot happen is not shown), while the
+  a partner. No page and nothing in the source says that it derives more than the equality of the columns. In nine shapes of query, with small and larger
+  tables on either side, no such failure was seen (a finite observation; that it cannot happen is not shown), while the
   condition as written is evaluated before the join;
-* an expression over no row at all, such as `DIV(1, 0)` in a query over an empty table. No
-  failure was seen in three shapes (finite as well);
+* an early aggregation over a join by an equality that is derived, not written: from `a.k = b.k AND a.k = c.k` an engine might join `b` and `c` by
+  `b.k = c.k` first. As for the expression, no page and nothing in the source says so;
+* an expression over no row at all, such as `DIV(1, 0)` in a query over an empty table. The documents say of an expression that it is evaluated for
+  a row; none says that one is evaluated without. No failure was seen in three shapes (finite as well);
 * more than one row of a scalar subquery over an outer table without any row, if the subquery
-  uses the outer row only in its SELECT list (`(SELECT a.x + b.y FROM b) FROM a`). A subquery
-  with a condition on the outer row was seen not to fail there;
+  uses the outer row only in its SELECT list (`(SELECT a.x + b.y FROM b) FROM a`). The error belongs to the evaluation of the subquery for an outer
+  row. A subquery with a condition on the outer row was seen not to fail there;
 * two rows of a scalar subquery with an equal key that no outer row asks for, while the outer
-  table has rows. No failure was seen, on small tables and with 200,000 rows (finite as well).
+  table has rows: the same ground. No failure was seen, on small tables and with 200,000 rows (finite as well);
+* a condition inside a recursion on the rows a query above it reads: "GoogleSQL only materializes the results of recursive CTEs", so the
+  recursion is computed as it stands (`Rel.passes`).
+
+**Counted although no ground for it is known**: a LEFT JOIN evaluates the expressions above it on the pairs its ON drops. An inner join may, because a part of the
+condition can be applied after the SELECT list; a LEFT JOIN decides by the condition whether the row is filled with NULL, and would need the pair afterwards.
+No document says that it does not, so it stays (the safe side): a goal over a LEFT JOIN asks for expressions that are safe on every pair.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -66,6 +94,159 @@ abbrev callAt (f : Callee) (consts : Row) (args : List CellFn) (s : Site) (i : N
   | some r => oneValue (extRun w f consts s i [r])
   | none => .absent
 
+/-- The expressions an operator evaluates on the rows of its one input. (The condition of a join
+is stated apart.)
+
+意味: 入力が 1 つの演算が、入力の行の上で評価する式。 -/
+def Rel.reads : Rel → List Expr
+  | .filter p _ => [p]
+  | .project es _ => es
+  | .agg keys aggs _ => keys ++ aggs.flatMap (·.args)
+  | .window part order _ args _ => part ++ order.map (·.1) ++ args
+  | .unnest e _ _ => [e]
+  | .limit order _ _ => order.map (·.1)
+  | .call _ _ args _ => args
+  | _ => []
+
+/-- The inputs of an operator with their places.
+
+意味: 演算の入力と、実行計画の中の場所。 -/
+def Rel.inputs (s : Site) : Rel → List (Rel × Nat × Site)
+  | .scan _ | .values .. => []
+  | .filter p q => [(q, 0, s.under p.drops)]
+  | .unnest _ outer q => [(q, 0, (s.at 0).under (!outer))]
+  | .project _ q | .agg _ _ q | .window _ _ _ _ q | .distinct q | .limit _ _ q | .apply _ _ _ q
+  | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => [(q, 0, s.at 0)]
+  | .join k _ _ _ l r => [(l, 0, s.left k), (r, 1, s.right k)]
+  | .union l r => [(l, 0, s.at 0), (r, 1, s.at 1)]
+  -- the iterations are no inputs: which there are depends on the rows found
+  | .recur _ b _ => [(b, 0, s.at 0)]
+
+/-- **The operator can drop rows of its input `i`** before anything above reads them: a condition other than TRUE, an inner join, an outer join of the side
+it does not keep, a join with the elements of an array (UNNEST) that is no LEFT JOIN: it drops the rows whose array is empty. The condition of an outer join drops no row of the side it keeps. LIMIT and DISTINCT are no conditions: no engine can apply them to a
+part of the row.
+
+意味: 演算が、入力 `i` の行を落としうること。TRUE でない条件、内部結合、外部結合の残さない側、LEFT JOIN でない UNNEST（配列が空の行を落とす）が、これに当たる。 -/
+def Rel.restricts : Rel → Nat → Bool
+  | .filter p _, _ => p.drops
+  | .join k _ _ _ _ _, i => if i = 0 then !k.outerLeft else !k.outerRight
+  | .unnest _ outer _, _ => !outer
+  | _, _ => false
+
+/-- **`q'` at `s'` stands in `q` at `s`**, as an input of an input, or inside a subquery; `b`: some operator on the way can drop its rows.
+
+意味: 実行計画 `q` の場所 `s'` に `q'` があること。`b` は、`q` からそこまでの途中に、その行を落としうる演算があること。 -/
+inductive Rel.Within : Rel → Site → Rel → Site → Bool → Prop
+  | here {q s} : Within q s q s false
+  | input {q s x q' s' b} : x ∈ q.inputs s → Within x.1 x.2.2 q' s' b → Within q s q' s' (q.restricts x.2.1 || b)
+  | sub {k m sub q s q' s' b} (i : Nat) : Within sub ((s.at 1).at i) q' s' b → Within (.apply k m sub q) s q' s' b
+  | step {d b st s q' s' c} (i : Nat) : Within st ((s.at 1).at i) q' s' c → Within (.recur d b st) s q' s' c
+
+/-- **A place knows whether something above it can drop rows**: exactly where a condition, an inner join or the side an outer join does not keep stands
+anywhere on the way to it. The views of a statement are part of its plan, so a condition in a statement that reads the view counts too.
+
+**実行計画のどの場所でも、「上で行が落ちうる」とされるのは、そこまでの途中のどこかに、行を落としうる条件か結合があるとき、そのときに限る。** -/
+theorem Rel.Within.above {q q' : Rel} {s s' : Site} {b : Bool} (h : Rel.Within q s q' s' b) : s'.above = (b || s.above) := by
+  induction h with
+  | here => rfl
+  | @input q s x q' s' b hx _ ih =>
+    rw [ih]
+    cases q <;> simp only [Rel.inputs, List.mem_cons, List.not_mem_nil, or_false] at hx
+    case join => rcases hx with rfl | rfl <;> simp [Rel.restricts, Site.left, Site.right, Site.under, Site.at, Bool.or_assoc, Bool.or_left_comm]
+    case union => rcases hx with rfl | rfl <;> simp [Rel.restricts, Site.at]
+    case filter => subst hx; simp [Rel.restricts, Site.under, Bool.or_left_comm, Bool.or_assoc]
+    case unnest => subst hx; simp [Rel.restricts, Site.under, Site.at, Bool.or_left_comm, Bool.or_assoc]
+    all_goals subst hx; simp [Rel.restricts, Site.at]
+  | sub i _ ih => rw [ih]; rfl
+  | step i _ ih => rw [ih]; rfl
+
+/-- The expressions of an operator, in the order `Cause.expr` counts them. The arguments of all
+aggregates follow the keys.
+
+意味: 演算の式。結合では、その条件。 -/
+def Rel.exprs : Rel → List Expr
+  | .filter p _ => [p]
+  | .project es _ => es
+  | .join _ _ _ on _ _ => [on]
+  | .agg keys aggs _ => keys ++ aggs.flatMap (·.args)
+  | .window part order _ args _ => part ++ order.map (·.1) ++ args
+  | .unnest e _ _ => [e]
+  | .limit order _ _ => order.map (·.1)
+  | .call _ _ args _ => args
+  | .scan _ | .values .. | .union .. | .distinct _ | .apply .. | .rowwise .. | .table .. | .recur .. => []
+
+/-- **The rows the expressions of an operator may be evaluated on**, made of at most one row of each input; `xs i` is the row of input `i`, `none`
+while there is none. It says how the columns lie, and asks for no condition. An operator without a clause here does not compile.
+
+意味: 演算の式が評価されうる行。入力 `i` の行 `xs i` を並べたもので、行がまだ無い入力の列は、まだ無い。条件が成り立つかどうかは問わない。 -/
+def Rel.combine (xs : Nat → Option Cells) : Rel → List Cells
+  | .scan _ | .values .. => []
+  | .join _ wl wr _ _ _ => match xs 0, xs 1 with
+    | some a, some b => [a ++ b]
+    | some a, none => [a ++ absent wr]
+    | none, some b => [absent wl ++ b]
+    | none, none => []
+  | .union _ _ => (xs 0).toList ++ (xs 1).toList
+  | .filter _ _ | .project _ _ | .agg _ _ _ | .window _ _ _ _ _ | .unnest _ _ _ | .distinct _ | .limit _ _ _ | .apply _ _ _ _
+  | .call _ _ _ _ | .rowwise _ _ _ _ _ | .table _ _ _ | .recur _ _ _ => (xs 0).toList
+
+/-- **The rows an operator hands to the expressions above it** for such a combination, before its own results are there. The rows an outer join
+fills with NULL, and the elements of an array, are stated apart (`Rel.Meets`). A table function of a whole input and a recursion have columns of
+their own only: the results of a recursion are materialized before they are read (query syntax, "WITH clause": "GoogleSQL only materializes the results
+of recursive CTEs, but doesn't materialize the results of non-recursive CTEs").
+
+意味: 演算が、その入力の行の組に対して、上の式に渡しうる行。演算自身の計算の結果の列は、まだ無い。外部結合が NULL で埋めた行と、配列の要素の行は、
+ここには含まれず、別に述べる。 -/
+def Rel.passes (env : Env) (out : Cells) (xs : Nat → Option Cells) (q : Rel) : List Cells := match q with
+  | .project es _ => (q.combine xs).map (cellsOf (exprsOf env out es))
+  | .agg keys aggs _ => (q.combine xs).map (cellsOf (exprsOf env out keys) · ++ absent aggs.length)
+  | .window _ _ _ _ _ | .apply _ _ _ _ | .call _ _ _ _ => (q.combine xs).map (· ++ absent 1)
+  | .unnest _ _ _ => (q.combine xs).map (· ++ absent 2)
+  | .rowwise _ _ _ n _ => (q.combine xs).map (· ++ absent n)
+  | .table _ _ _ | .recur _ _ _ => []
+  | .scan _ | .values .. | .filter _ _ | .join .. | .union _ _ | .distinct _ | .limit _ _ _ => q.combine xs
+
+/-- Every one of the rows `cs` is known not to satisfy the condition: it has a value there, and that is not TRUE. `c` is a row of one side of a join
+filled with NULL, `cs` its pairs with the other side: the condition has a value or an error on `c`, so the columns it reads of that row are there.
+Before they are there an engine cannot make the join, so it cannot fill the row with NULL either; that is asked also where there is no pair.
+
+意味: 行の並び `cs` のどれについても、条件に値があり、それが TRUE でないこと。`c` は、結合の片側の行に NULL を補ったもので、条件はその上で値かエラーを
+持つ。つまり、条件が読むその行の列は、そろっている。 -/
+def NonePasses (on : CellFn) (c : Cells) (cs : List Cells) : Prop :=
+  ((on c).ok = true ∨ (on c).errs ≠ []) ∧ ∀ c ∈ cs, (on c).ok = true ∧ (on c).val ≠ some (.bool true)
+
+open Classical in
+/-- The `n` columns of the other side beside an early row of one side of a join; `c` is that row filled with NULL, `cs` are its pairs with the rows of the other side. They are NULL if
+the join keeps the row and no pair is one the join makes, and are not there yet otherwise.
+
+意味: 結合の片側の早い行に並べる、もう一方の側の `n` 列。`c` は、その行に NULL を補ったもの。結合がその行を残し、行の組 `cs` のどれも条件を満たさないなら NULL、そうでなければ、
+まだ無い。 -/
+noncomputable def beside (keeps : Bool) (n : Nat) (on : CellFn) (c : Cells) (cs : List Cells) : Cells :=
+  if keeps = true ∧ NonePasses on c cs then List.replicate n (some none) else List.replicate n none
+
+/-- The row `a` beside those of the rows `bs` with which the condition is TRUE.
+
+意味: 行 `a` に、行の並び `bs` のうち条件が TRUE になる相手を並べた行。 -/
+def besideEach (on : CellFn) (a : Cells) (bs : List Cells) : List Cells := (bs.filter fun b => (on (a ++ b)).val.isTrue).map (a ++ ·)
+
+open Classical in
+/-- The row `a` filled with NULL, if none of its pairs `cs` satisfies the condition; otherwise nothing.
+
+意味: 行の組 `cs` のどれも条件を満たさないとき、行 `a` に NULL を `n` 個補った行。そうでなければ、何も無い。 -/
+noncomputable def alone (n : Nat) (on : CellFn) (a : Cells) (cs : List Cells) : List Cells :=
+  if NonePasses on (a ++ List.replicate n (some none)) cs then [a ++ List.replicate n (some none)] else []
+
+/-- The rows UNNEST makes of a row `c`: each element with its number; without one, the row filled with NULL if the row is kept (LEFT JOIN UNNEST).
+There are none while the array has no value.
+
+意味: 行 `c` に、配列の要素とその番号を並べた行。要素が無ければ、行を残す結合なら、NULL で埋めた 1 行。配列の値がまだ無ければ、行は無い。 -/
+def elements (e : CellFn) (keeps : Bool) (c : Cells) : List Cells :=
+  if (e c).ok then
+    match (e c).val with
+    | some (.arr (x :: xs)) => (x :: xs).zipIdx.map fun y => c ++ [some y.1, some (some (.int y.2))]
+    | _ => if keeps then [c ++ [some none, some none]] else []
+  else []
+
 /-- **Tables computed apart from the result.** An evaluation that is not part of the documented
 result has a number of its own, after those of the kept rows or groups.
 
@@ -74,21 +255,36 @@ result has a number of its own, after those of the kept rows or groups.
 inductive Rel.Early : Rel → Choice → Site → Cells → List Cells → Prop
   | none {q ch s out} : Early q ch s out []
   /-- Rows a condition has not dropped yet. -/
-  | filter {p q ch s out t t'} : Early q (ch.kid 0) s out t →
-      t'.Sublist (((q.kept w db (ch.kid 0) s out).filter fun r => !(p.eval w.env out r.full).val.isTrue).map Row.full ++ t) →
+  | filter {p q ch s out t t'} : Early q (ch.kid 0) (s.under p.drops) out t →
+      t'.Sublist (((q.kept w db (ch.kid 0) (s.under p.drops) out).filter fun r => !(p.eval w.env out r.full).val.isTrue).map Row.full ++ t) →
       Early (.filter p q) ch s out t'
   | project {es q ch s out t} : Early q (ch.kid 0) (s.at 0) out t →
       Early (.project es q) ch s out (t.map (cellsOf (exprsOf w.env out es)))
-  /-- Rows of the left side before the join drops those without a partner. -/
-  | left {k wl wr on l r ch s out t t'} : Early l (ch.kid 0) (s.at 0) out t →
-      t'.Sublist ((if k.outerLeft then [] else ((l.kept w db (ch.kid 0) (s.at 0) out).filter fun a =>
-        (Den.matched (on.eval w.env out) a (r.kept w db (ch.kid 1) (s.at 1) out)).isEmpty).map Row.full) ++ t) →
-      Early (.join k wl wr on l r) ch s out (Den.besideL wr t')
-  | right {k wl wr on l r ch s out t t'} : Early r (ch.kid 1) (s.at 1) out t →
-      t'.Sublist ((if k.outerRight then [] else ((r.kept w db (ch.kid 1) (s.at 1) out).filter fun b =>
-        (l.kept w db (ch.kid 0) (s.at 0) out).all fun a => !(on.eval w.env out (Row.full (a ++ b))).val.isTrue).map
+  /-- Rows of the left side that a condition or a join below drops, or this one does. If the join keeps the rows of that side, one without a
+  partner has NULL in the columns of the other side; otherwise they are not there yet. -/
+  | left {k wl wr on l r ch s out t} {t' : List Cells} : Early l (ch.kid 0) (s.left k) out t →
+      t'.Sublist ((if k.outerLeft then [] else ((l.kept w db (ch.kid 0) (s.left k) out).filter fun a =>
+        (Den.matched (on.eval w.env out) a (r.kept w db (ch.kid 1) (s.right k) out)).isEmpty).map Row.full) ++ t) →
+      Early (.join k wl wr on l r) ch s out
+        (t'.map fun c => c ++ beside k.outerLeft wr (on.eval w.env out) (c ++ List.replicate wr (some none)) ((r.kept w db (ch.kid 1) (s.right k) out).map (c ++ ·.full)))
+  | right {k wl wr on l r ch s out t} {t' : List Cells} : Early r (ch.kid 1) (s.right k) out t →
+      t'.Sublist ((if k.outerRight then [] else ((r.kept w db (ch.kid 1) (s.right k) out).filter fun b =>
+        (l.kept w db (ch.kid 0) (s.left k) out).all fun a => !(on.eval w.env out (Row.full (a ++ b))).val.isTrue).map
           Row.full) ++ t) →
-      Early (.join k wl wr on l r) ch s out (Den.besideR wl t')
+      Early (.join k wl wr on l r) ch s out
+        (t'.map fun c => beside k.outerRight wl (on.eval w.env out) (List.replicate wl (some none) ++ c) ((l.kept w db (ch.kid 0) (s.left k) out).map (·.full ++ c)) ++ c)
+  /-- An inner join made before another inner or cross join of the plan (`a JOIN b JOIN c` as `a JOIN (b JOIN c)`): any of the pairs its condition accepts
+  of which at least one row is early, because the other join drops it. -/
+  | reordered {wl wr on l r ch s out tl tr} {t' : List Cells} : Early l (ch.kid 0) (s.left .inner) out tl → Early r (ch.kid 1) (s.right .inner) out tr →
+      t'.Sublist (((l.kept w db (ch.kid 0) (s.left .inner) out).map Row.full).flatMap (fun a => besideEach (on.eval w.env out) a tr) ++
+        tl.flatMap fun a => besideEach (on.eval w.env out) a ((r.kept w db (ch.kid 1) (s.right .inner) out).map Row.full ++ tr)) →
+      Early (.join .inner wl wr on l r) ch s out t'
+  /-- A LEFT JOIN made before a join on its left side (`(a JOIN b) LEFT JOIN c` as `a JOIN (b LEFT JOIN c)`): the early rows of the left side with the rows of
+  the right side the condition accepts, and those without a partner filled with NULL. -/
+  | reorderedLeft {wl wr on l r ch s out t} {t' : List Cells} : Early l (ch.kid 0) (s.left .left) out t →
+      t'.Sublist (t.flatMap fun a => besideEach (on.eval w.env out) a ((r.kept w db (ch.kid 1) (s.right .left) out).map Row.full) ++
+        alone wr (on.eval w.env out) a ((r.kept w db (ch.kid 1) (s.right .left) out).map (a ++ ·.full))) →
+      Early (.join .left wl wr on l r) ch s out t'
   /-- An aggregation of an early table. -/
   | agg {keys aggs q ch s out t} (n : Nat → Nat) : Early q (ch.kid 0) (s.at 0) out t →
       (∀ j, (Den.keptGroups (exprsOf w.env out keys) (q.kept w db (ch.kid 0) (s.at 0) out)).length ≤ n j) →
@@ -100,8 +296,8 @@ inductive Rel.Early : Rel → Choice → Site → Cells → List Cells → Prop
       Early (.window part order f args q) ch s out ((Den.windowOf (cellsOf (exprsOf w.env out part))
         (Den.orderCells (exprsOf w.env out (order.map (·.1)))) (order.map (·.2)) sh
         (fun j g i => Den.onCellRows (exprsOf w.env out args) (winRun w f ch s j · i) g) n t).map fun x => x.1 ++ [x.2.cell])
-  | unnest {e o q ch s out t} : Early q (ch.kid 0) (s.at 0) out t →
-      Early (.unnest e o q) ch s out (t.flatMap (Den.unnestCells (e.eval w.env out) o))
+  | unnest {e o q ch s out t} : Early q (ch.kid 0) ((s.at 0).under (!o)) out t →
+      Early (.unnest e o q) ch s out (t.flatMap (elements (e.eval w.env out) o))
   | union {l r ch s out t t'} : Early l (ch.kid 0) (s.at 0) out t → Early r (ch.kid 1) (s.at 1) out t' →
       Early (.union l r) ch s out (t ++ t')
   | distinct {q ch s out t} : Early q (ch.kid 0) (s.at 0) out t → Early (.distinct q) ch s out t.eraseDups
@@ -131,33 +327,34 @@ inductive Rel.Early : Rel → Choice → Site → Cells → List Cells → Prop
 inductive Rel.Meets : Rel → Choice → Site → Cells → Cells → Prop
   | kept {q ch s out r} : r ∈ q.kept w db ch s out → Meets q ch s out r.full
   | early {q ch s out t c} : q.Early w db ch s out t → c ∈ t → Meets q ch s out c
-  /-- Before a condition is applied. -/
-  | filter {p q ch s out c} : Meets q (ch.kid 0) s out c → Meets (.filter p q) ch s out c
-  | project {es q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c →
-      Meets (.project es q) ch s out (cellsOf (exprsOf w.env out es) c)
-  /-- Any pair of rows, before the condition of the join is applied. -/
-  | pair {k wl wr on l r ch s out a b} : Meets l (ch.kid 0) (s.at 0) out a → Meets r (ch.kid 1) (s.at 1) out b →
-      Meets (.join k wl wr on l r) ch s out (a ++ b)
-  | left {k wl wr on l r ch s out a} : Meets l (ch.kid 0) (s.at 0) out a →
-      Meets (.join k wl wr on l r) ch s out (a ++ absent wr)
-  | right {k wl wr on l r ch s out b} : Meets r (ch.kid 1) (s.at 1) out b →
-      Meets (.join k wl wr on l r) ch s out (absent wl ++ b)
-  /-- Before the aggregation there are the keys only. -/
-  | keys {keys aggs q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c →
-      Meets (.agg keys aggs q) ch s out (cellsOf (exprsOf w.env out keys) c ++ absent aggs.length)
-  | window {part order f args q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c →
-      Meets (.window part order f args q) ch s out (c ++ absent 1)
-  | array {e o q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c → Meets (.unnest e o q) ch s out (c ++ absent 2)
-  | unionL {l r ch s out c} : Meets l (ch.kid 0) (s.at 0) out c → Meets (.union l r) ch s out c
-  | unionR {l r ch s out c} : Meets r (ch.kid 1) (s.at 1) out c → Meets (.union l r) ch s out c
-  | distinct {q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c → Meets (.distinct q) ch s out c
-  | limit {order m q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c → Meets (.limit order m q) ch s out c
-  /-- Before the subquery, the external function or the external table function. -/
-  | before {k m sub q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c → Meets (.apply k m sub q) ch s out (c ++ absent 1)
-  | beforeCall {f consts args q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c →
-      Meets (.call f consts args q) ch s out (c ++ absent 1)
-  | beforeTable {f consts is m q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c →
-      Meets (.rowwise f consts is m q) ch s out (c ++ absent m)
+  /-- **Any combination of rows the inputs can deliver**, for every operator alike: whether a condition of the operator holds of it is not
+  asked. -/
+  | any {q ch s out xs c} : (∀ x ∈ q.inputs s, ∀ a, xs x.2.1 = some a → Meets x.1 (ch.kid x.2.1) x.2.2 out a) →
+      c ∈ q.passes w.env out xs → Meets q ch s out c
+  /-- **A row of the left side, which the join keeps, filled with NULL.** Without a partner it is a row of the join. With one, an engine has it only
+  if something drops the partner first: a condition or an inner join above (`s.above`), or one inside the other side. -/
+  | filledLeft {k wl wr on l r ch s out a} : k.outerLeft = true → Meets l (ch.kid 0) (s.left k) out a →
+      (s.above = true ∨ r.drops = true ∨
+        NonePasses (on.eval w.env out) (a ++ List.replicate wr (some none)) ((r.kept w db (ch.kid 1) (s.right k) out).map (a ++ ·.full))) →
+      Meets (.join k wl wr on l r) ch s out (a ++ List.replicate wr (some none))
+  /-- The same for the right side of a full join. -/
+  | filledRight {k wl wr on l r ch s out b} : k.outerRight = true → Meets r (ch.kid 1) (s.right k) out b →
+      (s.above = true ∨ l.drops = true ∨
+        NonePasses (on.eval w.env out) (List.replicate wl (some none) ++ b) ((l.kept w db (ch.kid 0) (s.left k) out).map (·.full ++ b))) →
+      Meets (.join k wl wr on l r) ch s out (List.replicate wl (some none) ++ b)
+  /-- The elements of the array of any such row beside it. -/
+  | elements {e o q ch s out c x} : Meets q (ch.kid 0) ((s.at 0).under (!o)) out c → x ∈ elements (e.eval w.env out) o c →
+      Meets (.unnest e o q) ch s out x
+  /-- LEFT JOIN UNNEST is an outer join too: with a condition above, a row may be met filled with NULL although its array has elements. -/
+  | emptied {e q ch s out c} : s.above = true → Meets q (ch.kid 0) (s.at 0) out c → Meets (.unnest e true q) ch s out (c ++ [some none, some none])
+  /-- So is a subquery, once an engine makes it a join: where something above or inside can drop its rows, a row is met with what the subquery gives
+  over no row (`Rel.hollow`), which is NULL, FALSE for EXISTS, 0 for COUNT. -/
+  | gone {k m sub q ch s out c i} : Meets q (ch.kid 0) (s.at 0) out c → (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
+      (s.above = true ∨ sub.dropsIn = true) →
+      Meets (.apply k m sub q) ch s out (c ++ [match k, sub.hollow w (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c with
+        | .exists, rows => some (some (.bool !rows.isEmpty))
+        | .scalar, [] => some none
+        | .scalar, x :: _ => x.headD none])
   /-- With the value computed early, for a row that need not be kept. -/
   | value {k m sub q ch s out c i} : Meets q (ch.kid 0) (s.at 0) out c →
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
@@ -176,47 +373,14 @@ inductive Rel.Meets : Rel → Choice → Site → Cells → Cells → Prop
   | alone {m sub q ch s out x} : Meets sub (ch.kid (0 + 1)) ((s.at 1).at 0) (absent m) x →
       Meets (.apply .scalar m sub q) ch s out (absent m ++ [x.headD .none])
 
-/-- The expressions an operator evaluates on the rows of its one input. (The condition of a join
-is stated apart.)
-
-意味: 入力が 1 つの演算が、入力の行の上で評価する式。 -/
-def Rel.reads : Rel → List Expr
-  | .filter p _ => [p]
-  | .project es _ => es
-  | .agg keys aggs _ => keys ++ aggs.flatMap (·.args)
-  | .window part order _ args _ => part ++ order.map (·.1) ++ args
-  | .unnest e _ _ => [e]
-  | .limit order _ _ => order.map (·.1)
-  | .call _ _ args _ => args
-  | _ => []
-
-/-- The inputs of an operator with their places.
-
-意味: 演算の入力と、実行計画の中の場所。 -/
-def Rel.inputs (s : Site) : Rel → List (Rel × Nat × Site)
-  | .scan _ | .values .. => []
-  | .filter _ q => [(q, 0, s)]
-  | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q | .apply _ _ _ q
-  | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => [(q, 0, s.at 0)]
-  | .join _ _ _ _ l r | .union l r => [(l, 0, s.at 0), (r, 1, s.at 1)]
-  -- the iterations are no inputs: which there are depends on the rows found
-  | .recur _ b _ => [(b, 0, s.at 0)]
-
 /-- **Something the engine computes, for the result or early, meets an error.**
 
 意味: エンジンが計算するもの（結果のための計算と、早く行う計算）のどれかが、エラーになること。 -/
 inductive Rel.Fault : Database → Rel → Choice → Site → Cells → Prop
   | noTable {db : Database} {n ch s out} : db n = none → Fault db (.scan n) ch s out
-  /-- An expression on a row it may be evaluated on. -/
-  | expr {db : Database} {q q' i s' e c ch s out} : (q', i, s') ∈ q.inputs s → e ∈ q.reads → q'.Meets w db (ch.kid i) s' out c →
-      (e.eval w.env out c).errs ≠ [] → Fault db q ch s out
-  /-- The condition of a join, on a pair or on a row of one side. -/
-  | onPair {db : Database} {k wl wr on l r a b ch s out} : l.Meets w db (ch.kid 0) (s.at 0) out a → r.Meets w db (ch.kid 1) (s.at 1) out b →
-      (on.eval w.env out (a ++ b)).errs ≠ [] → Fault db (.join k wl wr on l r) ch s out
-  | onLeft {db : Database} {k wl wr on l r a ch s out} : l.Meets w db (ch.kid 0) (s.at 0) out a →
-      (on.eval w.env out (a ++ absent wr)).errs ≠ [] → Fault db (.join k wl wr on l r) ch s out
-  | onRight {db : Database} {k wl wr on l r b ch s out} : r.Meets w db (ch.kid 1) (s.at 1) out b →
-      (on.eval w.env out (absent wl ++ b)).errs ≠ [] → Fault db (.join k wl wr on l r) ch s out
+  /-- **Any expression of an operator, on any combination of rows its inputs can deliver.** -/
+  | expr {db : Database} {q xs e c ch s out} : (∀ x ∈ q.inputs s, ∀ a, xs x.2.1 = some a → x.1.Meets w db (ch.kid x.2.1) x.2.2 out a) →
+      c ∈ q.combine xs → e ∈ q.exprs → (e.eval w.env out c).errs ≠ [] → Fault db q ch s out
   /-- An aggregate of a group of the result. -/
   | agg {db : Database} {keys aggs q ch s out x d} : (q.den w db (ch.kid 0) (s.at 0) out).ready
         (exprsOf w.env out keys ++ (aggSpec w aggs ch s out).args) = true →
@@ -301,10 +465,10 @@ theorem Choice.Same.symm {a b : Choice} (h : a.Same b) : b.Same a := fun p => (h
 
 /-- The same choices for the result, with others for what is computed early. -/
 def Choice.early (ch : Choice) (part : Nat → Part) (place : Nat → Nat) (sh : Nat → Shuffle Cells)
-    (kids : Nat → Choice) : Choice := .node ⟨ch.here.order, sh, part, place⟩ kids
+    (kids : Nat → Choice) (joined : Bool := false) : Choice := .node ⟨ch.here.order, sh, part, place, joined⟩ kids
 
 theorem Choice.early_same {ch : Choice} {part : Nat → Part} {place : Nat → Nat} {sh : Nat → Shuffle Cells}
-    {kids : Nat → Choice} (h : ∀ i, (ch.kid i).Same (kids i)) : ch.Same (ch.early part place sh kids)
+    {kids : Nat → Choice} {joined : Bool} (h : ∀ i, (ch.kid i).Same (kids i)) : ch.Same (ch.early part place sh kids joined)
   | [] => rfl
   | i :: p => h i p
 
@@ -410,7 +574,7 @@ theorem Rel.den_core {db : Database} : ∀ (q : Rel) {ch ch' : Choice}, ch.Same 
   | .scan _, _, _, h, _, _ => by unfold Rel.den; rw [h.here]
   | .values _ _, _, _, _, _, _ => rfl
   | .filter p q, ch, ch', h, s, out => by
-    have ih := q.den_core (db := db) (h.kid 0) s out
+    have ih := q.den_core (db := db) (h.kid 0) (s.under p.drops) out
     have hs := fun b => Den.settle_core (b := b) (p := ch.here.part 1) (p' := ch'.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.filter, Den.ready_core ih, (hs _).1, (hs _).2]
@@ -420,8 +584,8 @@ theorem Rel.den_core {db : Database} : ∀ (q : Rel) {ch ch' : Choice}, ch.Same 
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.project, Den.ready_core ih, (hs _).1, (hs _).2]
   | .join k wl wr on l r, ch, ch', h, s, out => by
-    have il := l.den_core (db := db) (h.kid 0) (s.at 0) out
-    have ir := r.den_core (db := db) (h.kid 1) (s.at 1) out
+    have il := l.den_core (db := db) (h.kid 0) (s.left k) out
+    have ir := r.den_core (db := db) (h.kid 1) (s.right k) out
     simp only [Den.core, Prod.mk.injEq] at il ir
     simp only [Den.core, Rel.den, Den.join, Den.settle_rows, il.1, il.2, ir.1, ir.2]
   | .agg keys aggs q, ch, ch', h, s, out => by
@@ -435,7 +599,7 @@ theorem Rel.den_core {db : Database} : ∀ (q : Rel) {ch ch' : Choice}, ch.Same 
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.window, winRun_same h, h.here, Den.ready_core ih, (hs _).1, (hs _).2]
   | .unnest e o q, ch, ch', h, s, out => by
-    have ih := q.den_core (db := db) (h.kid 0) (s.at 0) out
+    have ih := q.den_core (db := db) (h.kid 0) ((s.at 0).under (!o)) out
     have hs := fun b => Den.settle_core (b := b) (p := ch.here.part 1) (p' := ch'.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.unnest, Den.ready_core ih, (hs _).1, (hs _).2]
@@ -517,7 +681,7 @@ theorem Rel.late_none : ∀ (q : Rel) (ch : Choice) (s : Site) (out : Cells),
   | recur d b st => exact fun ch s out => ⟨ch, .refl _, by simp only [Rel.den, Den.recur_late]⟩
   | filter p q ih =>
     intro ch s out
-    obtain ⟨c, h, hl⟩ := ih (ch.kid 0) s out
+    obtain ⟨c, h, hl⟩ := ih (ch.kid 0) (s.under p.drops) out
     exact ⟨_, pick1 ch c h, run0 _⟩
   | limit order m q ih =>
     intro ch s out
@@ -528,7 +692,7 @@ theorem Rel.late_none : ∀ (q : Rel) (ch : Choice) (s : Site) (out : Cells),
     obtain ⟨c, h, hl⟩ := ih (ch.kid 0) (s.at 0) out
     exact ⟨_, pick1 ch c h, run0 _⟩
   | join k wl wr on l r ihl ihr => exact fun ch s out => ⟨_, Choice.early_same (kids := ch.kid) (part := fun _ => .pick [])
-      (place := id) (sh := default) fun _ => .refl _, run0 _⟩
+      (place := id) (sh := default) (joined := false) fun _ => .refl _, run0 _⟩
   | union l r ihl ihr =>
     intro ch s out
     obtain ⟨c, h, hl⟩ := ihl (ch.kid 0) (s.at 0) out
@@ -559,7 +723,7 @@ theorem Rel.late_none : ∀ (q : Rel) (ch : Choice) (s : Site) (out : Cells),
       simp only [Rel.den, Den.window, Choice.early, Choice.kid, Choice.here, Choice.setKid_self, settled _ hl]; rfl⟩
   | unnest e o q ih =>
     intro ch s out
-    obtain ⟨c, h, hl⟩ := ih (ch.kid 0) (s.at 0) out
+    obtain ⟨c, h, hl⟩ := ih (ch.kid 0) ((s.at 0).under (!o)) out
     exact ⟨_, pick1 ch c h, by
       simp only [Rel.den, Den.unnest, Choice.early, Choice.kid, Choice.here, Choice.setKid_self, settled _ hl]; rfl⟩
   | apply k n sub q ihs ih =>
@@ -598,6 +762,60 @@ theorem Den.append_late {d : Den} {t : List Cells} (hl : d.late = t) {n : Nat �
   refine List.map_congr_left fun x _ => ?_
   simp only [Function.comp_def, m, Nat.add_sub_cancel_left, place_of hn]
 
+/-! What the operators of the model do with a row without a partner and with an array is what the reference says of them. -/
+
+theorem nulls_full (n : Nat) : (nulls n).full = List.replicate n (some none) := by simp [nulls, Row.full]
+
+theorem Den.unmatched_iff {on : CellFn} {c : Cells} {cs : List Cells} : Den.unmatched on c cs = true ↔ NonePasses on c cs := by
+  simp only [Den.unmatched, NonePasses, List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff]
+  refine and_congr_right fun _ => ?_
+  refine forall_congr' fun c => imp_congr_right fun _ => and_congr_right fun _ => ?_
+  cases h : (on c).val with
+  | none => simp [Value.isTrue]
+  | some d =>
+    cases d with
+    | bool b => cases b <;> simp [Value.isTrue]
+    | _ => simp [Value.isTrue]
+
+open Classical in
+theorem Den.fillL_beside {keep : Bool} {wr : Nat} {on : CellFn} {ys : List Row} {c : Cells} :
+    Den.fillL keep wr on ys c = c ++ beside keep wr on (c ++ List.replicate wr (some none)) (ys.map (c ++ ·.full)) := by
+  simp only [Den.fillL, beside, nulls_full, absent]
+  congr 1
+  exact ite_congr (by simp only [Bool.and_eq_true, Den.unmatched_iff]) (fun _ => rfl) fun _ => rfl
+
+open Classical in
+theorem Den.fillR_beside {keep : Bool} {wl : Nat} {on : CellFn} {xs : List Row} {c : Cells} :
+    Den.fillR keep wl on xs c = beside keep wl on (List.replicate wl (some none) ++ c) (xs.map (·.full ++ c)) ++ c := by
+  simp only [Den.fillR, beside, nulls_full, absent]
+  congr 1
+  exact ite_congr (by simp only [Bool.and_eq_true, Den.unmatched_iff]) (fun _ => rfl) fun _ => rfl
+
+theorem Den.unnestCells_elements {e : CellFn} {o : Bool} : Den.unnestCells e o = elements e o := by
+  funext c
+  unfold Den.unnestCells elements
+  split
+  · split
+    · rename_i x xs hv
+      simp [Den.leftRows, hv, Den.elems, List.zipIdx_cons, Row.full]
+    · rename_i hv
+      have : Den.elems (e c).val = [] := by
+        unfold Den.elems
+        split
+        · rename_i xs hx; cases xs with | nil => rfl | cons x xs => exact absurd hx (hv x xs)
+        · rfl
+      cases o <;> simp [Den.leftRows, this, nulls, Row.full]
+  · rfl
+
+theorem Den.partners_joined {on : CellFn} {a : Cells} {bs : List Cells} : Den.partners on a bs = besideEach on a bs := by
+  simp only [Den.partners, besideEach, List.filter_map, Function.comp_def]
+
+open Classical in
+theorem Den.alone_eq {n : Nat} {on : CellFn} {a : Cells} {cs : List Cells} :
+    (if Den.unmatched on (a ++ (nulls n).full) cs then [a ++ (nulls n).full] else []) = alone n on a cs := by
+  simp only [alone, nulls_full]
+  exact ite_congr (by rw [Den.unmatched_iff]) (fun _ => rfl) fun _ => rfl
+
 /-- **Every early table of the reference is one of the core**, for some choices that give the same result. -/
 theorem Rel.early_late {q : Rel} {ch : Choice} {s : Site} {out : Cells} {t : List Cells} (h : q.Early w db ch s out t) :
     ∃ ch', ch.Same ch' ∧ (q.den w db ch' s out).late = t := by
@@ -606,10 +824,10 @@ theorem Rel.early_late {q : Rel} {ch : Choice} {s : Site} {out : Cells} {t : Lis
   | @filter p q ch s out t t' _ hs ih =>
     obtain ⟨c, h, hl⟩ := ih
     rw [← q.kept_same h] at hs
-    let X := ((q.den w db c s out).rows.filter fun r => !(p.eval w.env out r.full).val.isTrue).map Row.full ++ t
+    let X := ((q.den w db c (s.under p.drops) out).rows.filter fun r => !(p.eval w.env out r.full).val.isTrue).map Row.full ++ t
     refine ⟨ch.early (fun i => if i = 0 then .pick t' else .pick X) id default (ch.setKid 0 c),
       Choice.early_same (Choice.setKid_same h), ?_⟩
-    have := Den.settle_drop (b := (q.den w db c s out).ready [p.eval w.env out]) (d := q.den w db c s out)
+    have := Den.settle_drop (b := (q.den w db c (s.under p.drops) out).ready [p.eval w.env out]) (d := q.den w db c (s.under p.drops) out)
       (f := fun l => l.filter fun r => !(p.eval w.env out r.full).val.isTrue) fun l => List.filter_sublist
     rw [hl] at this
     simp only [Rel.den, Den.filter, Choice.early, Choice.kid, Choice.here, Choice.setKid_self, ↓reduceIte, Nat.one_ne_zero, X]
@@ -622,10 +840,11 @@ theorem Rel.early_late {q : Rel} {ch : Choice} {s : Site} {out : Cells} {t : Lis
     obtain ⟨c, h, hl⟩ := ih
     rw [← l.kept_same h] at hs
     generalize hX : (if k.outerLeft then [] else _) ++ t = X at hs
-    refine ⟨ch.early (fun i => if i = 0 then .pick (Den.besideL wr t') else .pick X) id default (ch.setKid 0 c),
+    simp only [← Den.fillL_beside]
+    refine ⟨ch.early (fun i => if i = 0 then .pick (t'.map (Den.fillL k.outerLeft wr (on.eval w.env out) (r.kept w db (ch.kid 1) (s.right k) out))) else .pick X) id default (ch.setKid 0 c),
       Choice.early_same (Choice.setKid_same h), ?_⟩
     simp only [Rel.den, Den.join, Choice.early, Choice.kid, Choice.here, Choice.setKid_self, ↓reduceIte, Nat.one_ne_zero,
-      show ch.setKid 0 c 1 = ch.kid 1 from rfl]
+      show ch.setKid 0 c 1 = ch.kid 1 from rfl, Bool.false_eq_true]
     refine Part.pick_run (List.Sublist.trans (hs.map _) (List.Sublist.trans ?_ (List.sublist_append_left _ _)))
     refine List.Sublist.map _ ?_
     generalize (_ && _ && _ : Bool) = b
@@ -644,10 +863,11 @@ theorem Rel.early_late {q : Rel} {ch : Choice} {s : Site} {out : Cells} {t : Lis
     obtain ⟨c, h, hl⟩ := ih
     rw [← r.kept_same h] at hs
     generalize hX : (if k.outerRight then [] else _) ++ t = X at hs
-    refine ⟨ch.early (fun i => if i = 0 then .pick (Den.besideR wl t') else .pick X) id default (ch.setKid 1 c),
+    simp only [← Den.fillR_beside]
+    refine ⟨ch.early (fun i => if i = 0 then .pick (t'.map (Den.fillR k.outerRight wl (on.eval w.env out) (l.kept w db (ch.kid 0) (s.left k) out))) else .pick X) id default (ch.setKid 1 c),
       Choice.early_same (Choice.setKid_same h), ?_⟩
     simp only [Rel.den, Den.join, Choice.early, Choice.kid, Choice.here, Choice.setKid_self, ↓reduceIte,
-      show ch.setKid 1 c 0 = ch.kid 0 from rfl]
+      show ch.setKid 1 c 0 = ch.kid 0 from rfl, Bool.false_eq_true]
     refine Part.pick_run (List.Sublist.trans (hs.map _) (List.Sublist.trans ?_ (List.sublist_append_right _ _)))
     refine List.Sublist.map _ ?_
     generalize (_ && _ && _ : Bool) = b
@@ -662,6 +882,25 @@ theorem Rel.early_late {q : Rel} {ch : Choice} {s : Site} {out : Cells} {t : Lis
         · exact List.nil_sublist _
         · exact List.filter_sublist.map _
     · rw [← hX, ← hl]; exact List.Sublist.refl _
+  | @reordered wl wr on l r ch s out tl tr t' _ _ hs ihl ihr =>
+    obtain ⟨c, h, hl⟩ := ihl
+    obtain ⟨c', h', hl'⟩ := ihr
+    refine ⟨ch.early (fun _ => .pick t') id default (fun i => if i = 0 then c else if i = 1 then c' else ch.kid i) true, Choice.early_same fun i => ?_, ?_⟩
+    · split
+      · rename_i e; subst e; exact h
+      · split
+        · rename_i e; subst e; exact h'
+        · exact .refl _
+    · show (Part.pick t').run (Den.reordered .inner wr (on.eval w.env out) (l.den w db c _ out) (r.den w db c' _ out)) = _
+      simp only [Den.reordered, hl, hl', Den.partners_joined]
+      rw [← l.kept_same h, ← r.kept_same h'] at hs
+      exact Part.pick_run hs
+  | @reorderedLeft wl wr on l r ch s out t t' _ hs ih =>
+    obtain ⟨c, h, hl⟩ := ih
+    refine ⟨ch.early (fun _ => .pick t') id default (ch.setKid 0 c) true, Choice.early_same (Choice.setKid_same h), ?_⟩
+    show (Part.pick t').run (Den.reordered .left wr (on.eval w.env out) (l.den w db (ch.setKid 0 c 0) _ out) (r.den w db (ch.kid 1) _ out)) = _
+    simp only [Den.reordered, Choice.setKid_self, hl, Den.partners_joined, Den.alone_eq]
+    exact Part.pick_run hs
   | @agg keys aggs q ch s out t n _ hn ih =>
     obtain ⟨c, h, hl⟩ := ih
     let d := q.den w db c (s.at 0) out
@@ -716,7 +955,7 @@ theorem Rel.early_late {q : Rel} {ch : Choice} {s : Site} {out : Cells} {t : Lis
   | @unnest e o q ch s out t _ ih =>
     obtain ⟨c, h, hl⟩ := ih
     refine ⟨ch.early (fun _ => .pick t) id default (ch.setKid 0 c), Choice.early_same (Choice.setKid_same h), ?_⟩
-    simp only [Rel.den, Den.unnest, Choice.early, Choice.kid, Choice.here, Choice.setKid_self, Den.settle_late hl]
+    simp only [Rel.den, Den.unnest, Choice.early, Choice.kid, Choice.here, Choice.setKid_self, Den.settle_late hl, Den.unnestCells_elements]
   | @union l r ch s out t t' _ _ ihl ihr =>
     obtain ⟨c, h, hl⟩ := ihl
     obtain ⟨c', h', hl'⟩ := ihr
@@ -855,13 +1094,36 @@ theorem append_lone {one : Nat → Cells → EDen} {more : Nat → Cells → Lis
   simp only [Nat.add_sub_cancel' hi]
   exact List.mem_map_of_mem hv
 
-theorem apply_reach {k : SubKind} {n : Nat} {sub : Nat → Cells → Den} {part : Nat → Part} {place : Nat → Nat} {d : Den}
-    {c : Cells} (h : c ∈ (append (fun i c => subVal k (sub (i + 1) c)) (fun i c => subMore k (sub (i + 1) c)) part place d).reach) :
-    c ∈ (apply k n sub part place d).reach := by
+theorem apply_reach {k : SubKind} {n : Nat} {sub : Nat → Cells → Den} {gone : Nat → Cells → List Cell} {part : Nat → Part} {place : Nat → Nat}
+    {d : Den} {c : Cells}
+    (h : c ∈ (append (fun i c => subVal k (sub (i + 1) c)) (fun i c => subMore k (sub (i + 1) c) ++ gone (i + 1) c) part place d).reach) :
+    c ∈ (apply k n sub gone part place d).reach := by
   rcases mem_reach.1 h with h | h | h
   · exact mem_reach.2 (.inl h)
   · exact mem_reach.2 (.inr (.inl h))
   · exact lone_reach (List.mem_append_left _ h)
+
+theorem unnest_reach {e : CellFn} {o gone : Bool} {part : Nat → Part} {d : Den} {c x : Cells} (h : c ∈ d.reach) (hx : x ∈ unnestCells e o c) :
+    x ∈ (unnest e o gone part d).reach := by
+  have h := settle_reach (b := d.ready [e]) (p := part 1) h
+  rcases mem_reach.1 h with ⟨r, hr, rfl⟩ | h | h
+  · refine mem_reach.2 (.inl ?_)
+    unfold unnestCells at hx
+    split at hx
+    · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
+      refine ⟨r ++ y, List.mem_flatMap.2 ⟨r, hr, ?_⟩, by simp [Row.full]⟩
+      unfold unnestRow
+      unfold leftRows at hy ⊢
+      split at hy
+      · rename_i he; simp only [he, ↓reduceIte]; simpa using hy
+      · rename_i he; simp only [he]; simpa using hy
+    · cases hx
+  · refine lone_reach ?_
+    simp only [unnest, List.mem_append]
+    exact .inl (.inl (List.mem_flatMap.2 ⟨c, List.mem_append_left _ h, hx⟩))
+  · refine lone_reach ?_
+    simp only [unnest, List.mem_append]
+    exact .inl (.inl (List.mem_flatMap.2 ⟨c, List.mem_append_right _ h, hx⟩))
 
 theorem append_before {one : Nat → Cells → EDen} {more : Nat → Cells → List Cell} {part : Nat → Part} {place : Nat → Nat}
     {d : Den} {c : Cells} (h : c ∈ d.reach) : c ++ absent 1 ∈ (append one more part place d).reach := by
@@ -871,90 +1133,169 @@ theorem append_before {one : Nat → Cells → EDen} {more : Nat → Cells → L
 
 end Den
 
+/-- Choices for two inputs. -/
+theorem Choice.two_same {ch c c' : Choice} {i j : Nat} (h : (ch.kid i).Same c) (h' : (ch.kid j).Same c') :
+    ∀ l, (ch.kid l).Same (if l = i then c else if l = j then c' else ch.kid l) := by
+  intro l
+  split
+  · rename_i e; subst e; exact h
+  · split
+    · rename_i e; subst e; exact h'
+    · exact .refl _
+
+/-- The rows of the inputs, for choices of their own, are there together for one series of choices. -/
+theorem Rel.gather {q : Rel} {ch : Choice} {s : Site} {xs : Nat → Option Cells} {P : Rel × Nat × Site → Cells → Choice → Prop}
+    (h : ∀ x ∈ q.inputs s, ∀ a, xs x.2.1 = some a → ∃ c, (ch.kid x.2.1).Same c ∧ P x a c) :
+    ∃ ch', ch.Same ch' ∧ ∀ x ∈ q.inputs s, ∀ a, xs x.2.1 = some a → P x a (ch'.kid x.2.1) := by
+  have pick : ∀ x ∈ q.inputs s, ∃ c, (ch.kid x.2.1).Same c ∧ ∀ a, xs x.2.1 = some a → P x a c := fun x hx => by
+    cases hc : xs x.2.1 with
+    | none => exact ⟨_, .refl _, nofun⟩
+    | some a => obtain ⟨c, h1, h2⟩ := h x hx a hc; exact ⟨c, h1, fun b hb => by cases hb; exact h2⟩
+  have none : q.inputs s = [] → ∃ ch', ch.Same ch' ∧ ∀ x ∈ q.inputs s, ∀ a, xs x.2.1 = some a → P x a (ch'.kid x.2.1) := fun e =>
+    ⟨ch, .refl _, by rw [e]; exact nofun⟩
+  have one : ∀ q' s', q.inputs s = [(q', 0, s')] →
+      ∃ ch', ch.Same ch' ∧ ∀ x ∈ q.inputs s, ∀ a, xs x.2.1 = some a → P x a (ch'.kid x.2.1) := fun q' s' e => by
+    obtain ⟨c, h1, h2⟩ := pick (q', 0, s') (by rw [e]; exact List.mem_cons_self)
+    obtain ⟨ch', h3, h4, -⟩ := Choice.with_kid h1
+    refine ⟨ch', h3, fun x hx => ?_⟩
+    rw [e] at hx; cases List.mem_singleton.1 hx; rw [h4]; exact h2
+  have two : ∀ l r s₀ s₁, q.inputs s = [(l, 0, s₀), (r, 1, s₁)] →
+      ∃ ch', ch.Same ch' ∧ ∀ x ∈ q.inputs s, ∀ a, xs x.2.1 = some a → P x a (ch'.kid x.2.1) := fun l r s₀ s₁ e => by
+    obtain ⟨c, h1, h2⟩ := pick (l, 0, s₀) (by rw [e]; simp)
+    obtain ⟨c', h1', h2'⟩ := pick (r, 1, s₁) (by rw [e]; simp)
+    refine ⟨ch.early ch.here.part ch.here.place ch.here.early fun i => if i = 0 then c else if i = 1 then c' else ch.kid i,
+      Choice.early_same (Choice.two_same h1 h1'), fun x hx => ?_⟩
+    rw [e] at hx
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact h2
+    · cases List.mem_singleton.1 hx; exact h2'
+  cases q
+  case scan | values => exact none rfl
+  case join | union => exact two _ _ _ _ rfl
+  all_goals exact one _ _ rfl
+
+/-- **Every row an operator hands on is one the model knows**, for every operator: from any rows the inputs can deliver, no condition asked.
+
+**入力が渡しうるどの行の組に対しても、演算が上の式に渡しうる行は、形式モデルが「式が評価されうる行」に数える。どの演算でも同じである。** -/
+theorem Rel.passes_reach {q : Rel} {ch : Choice} {s : Site} {out c : Cells} {xs : Nat → Option Cells}
+    (h : ∀ x ∈ q.inputs s, ∀ a, xs x.2.1 = some a → a ∈ (x.1.den w db (ch.kid x.2.1) x.2.2 out).reach) (hc : c ∈ q.passes w.env out xs) :
+    c ∈ (q.den w db ch s out).reach := by
+  cases q
+  case scan | values | table | recur => cases hc
+  case join k wl wr on l r =>
+    have hl := h (l, 0, s.left k) (by simp [Rel.inputs])
+    have hr := h (r, 1, s.right k) (by simp [Rel.inputs])
+    refine Den.lone_reach ?_
+    simp only [Rel.den, Den.join]
+    refine List.mem_append_left _ ?_
+    simp only [Den.onCells, List.mem_append]
+    simp only [Rel.passes, Rel.combine] at hc
+    split at hc
+    · cases List.mem_singleton.1 hc; rename_i a b ha hb
+      exact .inl (.inl (List.mem_flatMap.2 ⟨a, Den.settle_reach (hl a ha), List.mem_map_of_mem (Den.settle_reach (hr b hb))⟩))
+    · cases List.mem_singleton.1 hc; rename_i a ha _
+      exact .inl (.inr (List.mem_map_of_mem (f := (· ++ absent wr)) (Den.settle_reach (hl a ha))))
+    · cases List.mem_singleton.1 hc; rename_i b _ hb
+      exact .inr (List.mem_map_of_mem (f := (absent wl ++ ·)) (Den.settle_reach (hr b hb)))
+    · cases hc
+  case union l r =>
+    rcases List.mem_append.1 hc with hc | hc
+    · have := Den.mem_reach.1 (h (l, 0, s.at 0) (by simp [Rel.inputs]) c (Option.mem_toList.1 hc))
+      simp only [Rel.den, Den.mem_reach, Den.union, List.mem_append]
+      rcases this with ⟨r, hr, e⟩ | h | h
+      · exact .inl ⟨r, .inl hr, e⟩
+      · exact .inr (.inl (.inl h))
+      · exact .inr (.inr (.inl h))
+    · have := Den.mem_reach.1 (h (r, 1, s.at 1) (by simp [Rel.inputs]) c (Option.mem_toList.1 hc))
+      simp only [Rel.den, Den.mem_reach, Den.union, List.mem_append]
+      rcases this with ⟨r, hr, e⟩ | h | h
+      · exact .inl ⟨r, .inr hr, e⟩
+      · exact .inr (.inl (.inr h))
+      · exact .inr (.inr (.inr h))
+  case filter p q => exact Den.filter_reach (h (q, 0, s.under p.drops) (by simp [Rel.inputs]) c (Option.mem_toList.1 hc))
+  case distinct q => exact Den.distinct_reach (h (q, 0, s.at 0) (by simp [Rel.inputs]) c (Option.mem_toList.1 hc))
+  case limit order n q => exact Den.limit_reach (h (q, 0, s.at 0) (by simp [Rel.inputs]) c (Option.mem_toList.1 hc))
+  case unnest e o q =>
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hc
+    have ha := h (q, 0, (s.at 0).under (!o)) (by simp [Rel.inputs]) a (Option.mem_toList.1 ha)
+    refine Den.lone_reach ?_
+    simp only [Rel.den, Den.unnest, List.mem_append]
+    exact .inl (.inr (List.mem_map_of_mem (f := (· ++ absent 2)) (Den.settle_reach ha)))
+  all_goals
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hc
+    have ha := h (_, 0, s.at 0) (by simp only [Rel.inputs, List.mem_singleton]; rfl) a (Option.mem_toList.1 ha)
+  case project es q => exact Den.project_reach ha
+  case agg keys aggs q =>
+    refine Den.lone_reach ?_
+    simp only [Rel.den, Den.agg, List.mem_append]
+    refine .inr (List.mem_map.2 ⟨_, Den.settle_reach ha, ?_⟩)
+    simp [aggSpec]
+  case window part order f args q =>
+    refine Den.lone_reach ?_
+    simp only [Rel.den, Den.window, List.mem_append]
+    exact .inr (List.mem_map_of_mem (f := (· ++ absent 1)) (Den.settle_reach ha))
+  case apply k n sub q => exact Den.apply_reach (Den.append_before ha)
+  case call f consts args q _ =>
+    exact Den.append_before (one := callAt w f consts (exprsOf w.env out args) s) (more := fun _ _ => []) ha
+  case rowwise f consts is n q _ =>
+    refine Den.lone_reach ?_
+    simp only [Rel.den, Den.rowwise, List.mem_append]
+    exact .inr (List.mem_map_of_mem (f := (· ++ absent n)) ha)
+
 /-- **Every row of the reference is one of the core**, for some choices that give the same result. -/
 theorem Rel.meets_reach {q : Rel} {ch : Choice} {s : Site} {out c : Cells} (h : q.Meets w db ch s out c) :
     ∃ ch', ch.Same ch' ∧ c ∈ (q.den w db ch' s out).reach := by
-  have one : ∀ {ch c : Choice}, (ch.kid 0).Same c →
-      ch.Same (ch.early ch.here.part ch.here.place ch.here.early (ch.setKid 0 c)) := fun h =>
-    Choice.early_same (Choice.setKid_same h)
   induction h with
   | kept hr => exact ⟨_, .refl _, Den.rows_reach hr⟩
   | early he hc =>
     obtain ⟨c, h, hl⟩ := Rel.early_late he
     exact ⟨c, h, Den.mem_reach.2 (.inr (.inl (hl ▸ hc)))⟩
-  | filter _ ih => obtain ⟨c, h, hl⟩ := ih; exact ⟨_, one h, Den.filter_reach hl⟩
-  | project _ ih => obtain ⟨c, h, hl⟩ := ih; exact ⟨_, one h, Den.project_reach hl⟩
-  | @pair k wl wr on l r ch s out a b _ _ iha ihb =>
-    obtain ⟨c, h, hl⟩ := iha
-    obtain ⟨c', h', hl'⟩ := ihb
-    refine ⟨ch.early ch.here.part ch.here.place ch.here.early fun i => if i = 0 then c else if i = 1 then c' else ch.kid i,
-      Choice.early_same fun i => ?_, Den.lone_reach ?_⟩
-    · split
-      · rename_i e; subst e; exact h
-      · split
-        · rename_i e; subst e; exact h'
-        · exact .refl _
-    · simp only [Rel.den, Den.join, Den.onCells, Den.pairs, List.mem_append]
-      exact .inl (.inl (List.mem_flatMap.2 ⟨a, Den.settle_reach hl, List.mem_map_of_mem (Den.settle_reach hl')⟩))
-  | left _ ih =>
+  | any _ hc ih =>
+    obtain ⟨ch', h, ha⟩ := Rel.gather (P := fun x a c => a ∈ (x.1.den w db c x.2.2 _).reach) ih
+    exact ⟨ch', h, Rel.passes_reach ha hc⟩
+  | @filledLeft k wl wr on l r ch s out a hk _ hp ih =>
     obtain ⟨c, h, hl⟩ := ih
-    refine ⟨_, one h, Den.lone_reach ?_⟩
-    simp only [Rel.den, Den.join, Den.onCells, Den.besideL, List.mem_append]
-    exact .inl (.inr (List.mem_map_of_mem (Den.settle_reach hl)))
-  | @right k wl wr on l r ch s out b _ ih =>
+    obtain ⟨ch', hs, hc, ho⟩ := Choice.with_kid h
+    refine ⟨ch', hs, Den.lone_reach ?_⟩
+    simp only [Rel.den, Den.join, Den.padded, List.mem_append, hk, ↓reduceIte]
+    refine .inr (.inl ?_)
+    rw [← nulls_full] at hp ⊢
+    refine List.mem_map_of_mem (f := (· ++ (nulls wr).full)) (List.mem_filter.2 ⟨Den.settle_reach (hc ▸ hl), ?_⟩)
+    simp only [Bool.or_eq_true, Den.unmatched_iff, ho 1 (by decide), or_assoc]
+    exact hp
+  | @filledRight k wl wr on l r ch s out a hk _ hp ih =>
     obtain ⟨c, h, hl⟩ := ih
-    refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid 1 c),
-      Choice.early_same (Choice.setKid_same h), Den.lone_reach ?_⟩
-    simp only [Rel.den, Den.join, Den.onCells, Den.besideR, List.mem_append]
-    exact .inr (List.mem_map_of_mem (Den.settle_reach hl))
-  | keys _ ih =>
+    obtain ⟨ch', hs, hc, ho⟩ := Choice.with_kid h
+    refine ⟨ch', hs, Den.lone_reach ?_⟩
+    simp only [Rel.den, Den.join, Den.padded, List.mem_append, hk, ↓reduceIte]
+    refine .inr (.inr ?_)
+    rw [← nulls_full] at hp ⊢
+    refine List.mem_map_of_mem (f := ((nulls wl).full ++ ·)) (List.mem_filter.2 ⟨Den.settle_reach (hc ▸ hl), ?_⟩)
+    simp only [Bool.or_eq_true, Den.unmatched_iff, ho 0 (by decide), or_assoc]
+    exact hp
+  | @elements e o q ch s out y x _ hx ih =>
     obtain ⟨c, h, hl⟩ := ih
-    refine ⟨_, one h, Den.lone_reach ?_⟩
-    simp only [Rel.den, Den.agg, List.mem_append]
-    refine .inr (List.mem_map.2 ⟨_, Den.settle_reach hl, ?_⟩)
-    simp [aggSpec]
-  | window _ ih =>
+    obtain ⟨ch', hs, hc, -⟩ := Choice.with_kid h
+    refine ⟨ch', hs, ?_⟩
+    rw [← Den.unnestCells_elements] at hx
+    simp only [Rel.den]
+    exact Den.unnest_reach (hc ▸ hl) hx
+  | @emptied e q ch s out y ha _ ih =>
     obtain ⟨c, h, hl⟩ := ih
-    refine ⟨_, one h, Den.lone_reach ?_⟩
-    simp only [Rel.den, Den.window, List.mem_append]
-    exact .inr (List.mem_map_of_mem (Den.settle_reach hl))
-  | array _ ih =>
+    obtain ⟨ch', hs, hc, -⟩ := Choice.with_kid h
+    refine ⟨ch', hs, Den.lone_reach ?_⟩
+    simp only [Rel.den, Den.unnest, ha, Bool.and_self, ↓reduceIte, List.mem_append]
+    exact .inr (List.mem_map_of_mem (f := (· ++ (nulls 2).full)) (Den.settle_reach (hc ▸ hl)))
+  | @gone k m sub q ch s out x i _ hi hg ih =>
     obtain ⟨c, h, hl⟩ := ih
-    refine ⟨_, one h, Den.lone_reach ?_⟩
-    simp only [Rel.den, Den.unnest, List.mem_append]
-    exact .inr (List.mem_map_of_mem (Den.settle_reach hl))
-  | unionL _ ih =>
-    obtain ⟨c, h, hl⟩ := ih
-    refine ⟨_, one h, ?_⟩
-    have := Den.mem_reach.1 hl
-    simp only [Rel.den, Den.mem_reach, Den.union, List.mem_append]
-    rcases this with ⟨r, hr, e⟩ | h | h
-    · exact .inl ⟨r, .inl hr, e⟩
-    · exact .inr (.inl (.inl h))
-    · exact .inr (.inr (.inl h))
-  | @unionR l r ch s out c _ ih =>
-    obtain ⟨c, h, hl⟩ := ih
-    refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid 1 c),
-      Choice.early_same (Choice.setKid_same h), ?_⟩
-    have := Den.mem_reach.1 hl
-    simp only [Rel.den, Den.mem_reach, Den.union, List.mem_append]
-    rcases this with ⟨r, hr, e⟩ | h | h
-    · exact .inl ⟨r, .inr hr, e⟩
-    · exact .inr (.inl (.inr h))
-    · exact .inr (.inr (.inr h))
-  | distinct _ ih => obtain ⟨c, h, hl⟩ := ih; exact ⟨_, one h, Den.distinct_reach hl⟩
-  | limit _ ih => obtain ⟨c, h, hl⟩ := ih; exact ⟨_, one h, Den.limit_reach hl⟩
-  | before _ ih =>
-    obtain ⟨c, h, hl⟩ := ih
-    exact ⟨_, one h, Den.apply_reach (Den.append_before hl)⟩
-  | @beforeCall f consts args q ch s out _ _ ih =>
-    obtain ⟨c, h, hl⟩ := ih
-    exact ⟨_, one h, Den.append_before (one := callAt w f consts (exprsOf w.env out args) s) (more := fun _ _ => []) hl⟩
-  | beforeTable _ ih =>
-    obtain ⟨c, h, hl⟩ := ih
-    refine ⟨_, one h, Den.lone_reach ?_⟩
-    simp only [Rel.den, Den.rowwise, List.mem_append]
-    exact .inr (List.mem_map_of_mem hl)
+    rw [← q.kept_same h] at hi
+    refine ⟨ch.early ch.here.part (fun _ => i - (q.kept w db c (s.at 0) out).length) ch.here.early (ch.setKid 0 c),
+      Choice.early_same (Choice.setKid_same h), Den.apply_reach (Den.append_lone hl hi (List.mem_cons_of_mem _ (List.mem_append_right _ ?_)))⟩
+    have hg : (((s.at 1).at (i + 1)).above || sub.dropsIn) = true := by simpa using hg
+    simp only [subGone, hg, ↓reduceIte, List.mem_singleton]
+    simp only [Choice.early, Choice.kid, Choice.setKid, Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false, ↓reduceIte]
+    generalize sub.hollow w _ _ _ = rows
+    cases k <;> cases rows <;> rfl
   | @value k m sub q ch s out x i _ hi ih =>
     obtain ⟨c, h, hl⟩ := ih
     rw [← q.kept_same h] at hi
@@ -984,7 +1325,7 @@ theorem Rel.meets_reach {q : Rel} {ch : Choice} {s : Site} {out c : Cells} (h : 
     rw [← q.kept_same h] at hi
     refine ⟨ch.early ch.here.part (fun _ => i - (q.kept w db c (s.at 0) out).length) ch.here.early
       fun j => if j = 0 then c else if j = i + 1 + 1 then c' else ch.kid j, Choice.early_same fun j => ?_,
-      Den.apply_reach (Den.append_lone hl hi (List.mem_cons_of_mem _ ?_))⟩
+      Den.apply_reach (Den.append_lone hl hi (List.mem_cons_of_mem _ (List.mem_append_left _ ?_)))⟩
     · split
       · rename_i e; subst e; exact h
       · split
@@ -1074,15 +1415,16 @@ theorem Rel.errs_reads {q q' : Rel} {i : Nat} {s s' : Site} {ch : Choice} {out c
   · exact Den.reads_errs (exprsOf_mem hr) hc he hn.2
   · exact Den.reads_errs (exprsOf_mem hr) hc he hn.2
 
-theorem Den.join_errs {k : JoinKind} {wl wr : Nat} {on : CellFn} {part : Nat → Part} {l r : Den} {c : Cells}
-    (hc : c ∈ onCells wl wr l.reach r.reach) (he : (on c).errs ≠ []) : (join k wl wr on part l r).errs ≠ [] := by
+theorem Den.join_errs {k : JoinKind} {wl wr : Nat} {on : CellFn} {gl gr : Bool} {part : Nat → Part} {j : Bool} {l r : Den} {c : Cells}
+    (hc : c ∈ onCells wl wr l.reach r.reach) (he : (on c).errs ≠ []) : (join k wl wr on gl gr part j l r).errs ≠ [] := by
   intro hn
   simp only [join, List.append_eq_nil_iff] at hn
   exact he (errsOn_nil.1 hn.2 c hc on (List.mem_singleton.2 rfl))
 
-theorem Den.apply_errs {k : SubKind} {n : Nat} {sub : Nat → Cells → Den} {part : Nat → Part} {place : Nat → Nat} {d : Den}
-    (h : (append (fun i c => subVal k (sub (i + 1) c)) (fun i c => subMore k (sub (i + 1) c)) part place d).errs ≠ []) :
-    (apply k n sub part place d).errs ≠ [] := fun hn => h (List.append_eq_nil_iff.1 hn).1
+theorem Den.apply_errs {k : SubKind} {n : Nat} {sub : Nat → Cells → Den} {gone : Nat → Cells → List Cell} {part : Nat → Part}
+    {place : Nat → Nat} {d : Den}
+    (h : (append (fun i c => subVal k (sub (i + 1) c)) (fun i c => subMore k (sub (i + 1) c) ++ gone (i + 1) c) part place d).errs ≠ []) :
+    (apply k n sub gone part place d).errs ≠ [] := fun hn => h (List.append_eq_nil_iff.1 hn).1
 
 theorem Den.subVal_errs {k : SubKind} {s : Den} (h : s.errs ≠ []) : (subVal k s).errs ≠ [] := by
   unfold subVal
@@ -1101,23 +1443,59 @@ theorem Den.manyRows_errs {s : Den} (ho : s.ok = true) (h : 2 ≤ s.rows.length)
   · rename_i e; simp [e] at h
   · simp
 
-/-- Choices for two inputs. -/
-theorem Choice.two_same {ch c c' : Choice} {i j : Nat} (h : (ch.kid i).Same c) (h' : (ch.kid j).Same c') :
-    ∀ l, (ch.kid l).Same (if l = i then c else if l = j then c' else ch.kid l) := by
-  intro l
-  split
-  · rename_i e; subst e; exact h
-  · split
-    · rename_i e; subst e; exact h'
-    · exact .refl _
+/-- 題名: 演算の入力で式が評価されうると形式モデルが数える行の、どの組の上で式がエラーになっても、形式モデルはその演算の失敗を許す
 
-/-- 題名: エンジンが計算しうるどの式や呼び出しのエラーに対しても、形式モデルは実行の失敗を許す
+**Any expression of an operator on any combination of the rows the model counts as possible in its inputs**: if it can fail there, the operator can.
+This is a statement about the model alone; a condition of the operator, of a join or of anything below protects nothing. It says nothing of operators
+without expressions of their own (`Rel.exprs`).
 
-**The core permits every fault of the reference**: if anything the engine computes, for the
-result or early, meets an error, then a failure is permitted — for some choices of the engine
+**どの演算のどの式についても、入力の「式が評価されうる行」の組のどれかの上でエラーになるなら、形式モデルは、その演算の失敗を許す。結合の順序や、条件が落とす行か
+どうかは、問わない。**
+
+述べていないこと: 形式モデルが数える行のほかに、エンジンが式を評価する行が無いこと。
+
+変数:
+* `w` — 外部の関数の答え
+* `db` — 入力データ
+* `q` — 演算
+* `ch` — エンジンの選択
+* `s` — 実行計画の中の場所
+* `out` — 外側の行
+* `c` — 式が評価される行
+* `xs` — 入力ごとの行
+* `e` — 演算の式 -/
+theorem Rel.combine_errs {q : Rel} {ch : Choice} {s : Site} {out c : Cells} {xs : Nat → Option Cells} {e : Expr}
+    (h : ∀ x ∈ q.inputs s, ∀ a, xs x.2.1 = some a → a ∈ (x.1.den w db (ch.kid x.2.1) x.2.2 out).reach) (hc : c ∈ q.combine xs)
+    (hr : e ∈ q.exprs) (he : (e.eval w.env out c).errs ≠ []) : (q.den w db ch s out).errs ≠ [] := by
+  cases q
+  case join k wl wr on l r =>
+    cases List.mem_singleton.1 hr
+    have hl := h (l, 0, s.left k) (by simp [Rel.inputs])
+    have hr := h (r, 1, s.right k) (by simp [Rel.inputs])
+    refine Den.join_errs (c := c) ?_ he
+    simp only [Den.onCells, List.mem_append]
+    simp only [Rel.combine] at hc
+    split at hc
+    · cases List.mem_singleton.1 hc; rename_i a b ha hb
+      exact .inl (.inl (List.mem_flatMap.2 ⟨a, hl a ha, List.mem_map_of_mem (hr b hb)⟩))
+    · cases List.mem_singleton.1 hc; rename_i a ha _
+      exact .inl (.inr (List.mem_map_of_mem (f := (· ++ absent wr)) (hl a ha)))
+    · cases List.mem_singleton.1 hc; rename_i b _ hb
+      exact .inr (List.mem_map_of_mem (f := (absent wl ++ ·)) (hr b hb))
+    · cases hc
+  case scan | values | union | distinct | apply | rowwise | table | recur => cases hr
+  all_goals
+    exact Rel.errs_reads (i := 0) (by simp only [Rel.inputs, List.mem_singleton]; rfl) (by exact hr)
+      (h (_, 0, _) (by simp only [Rel.inputs, List.mem_singleton]) c (Option.mem_toList.1 hc)) he
+
+/-- 題名: 基準となる記述（`Rel.Fault`）が挙げるどのエラーに対しても、形式モデルは実行の失敗を許す
+
+**The core permits every fault of the reference**: if anything the reference lists meets an error, then a failure is permitted — for some choices of the engine
 that give the same result.
 
-**基準となる記述（`Rel.Fault`）のどのエラーに対しても、中核の意味論は実行の失敗を許す。** -/
+**エンジンが結果のほかに計算しうるものを書き下した記述（`Rel.Fault`）のどのエラーに対しても、中核の意味論は実行の失敗を許す。**
+
+述べていないこと: エンジンが、この記述の範囲を超えた計算をしないこと。わざと含めていないものは、このファイルの先頭に挙げる。 -/
 theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h : q.Fault w db ch s out) :
     ∃ ch', ch.Same ch' ∧ (q.den w db ch' s out).errs ≠ [] := by
   induction h with
@@ -1127,30 +1505,9 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid i c), Choice.early_same (Choice.setKid_same h),
       Rel.errs_input hq ?_⟩
     simpa only [Choice.early, Choice.kid, Choice.setKid_self] using he
-  | @expr db q q' i s' e x ch s out hq hr hm he =>
-    obtain ⟨c, h, hl⟩ := Rel.meets_reach hm
-    refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid i c), Choice.early_same (Choice.setKid_same h),
-      Rel.errs_reads hq hr ?_ he⟩
-    simpa only [Choice.early, Choice.kid, Choice.setKid_self] using hl
-  | @onPair db k wl wr on l r a b ch s out ha hb he =>
-    obtain ⟨c, h, hl⟩ := Rel.meets_reach ha
-    obtain ⟨c', h', hl'⟩ := Rel.meets_reach hb
-    refine ⟨ch.early ch.here.part ch.here.place ch.here.early fun l => if l = 0 then c else if l = 1 then c' else ch.kid l,
-      Choice.early_same (Choice.two_same h h'), Den.join_errs (c := a ++ b) ?_ he⟩
-    simp only [Den.onCells, Den.pairs, List.mem_append]
-    exact .inl (.inl (List.mem_flatMap.2 ⟨a, hl, List.mem_map_of_mem hl'⟩))
-  | @onLeft db k wl wr on l r a ch s out ha he =>
-    obtain ⟨c, h, hl⟩ := Rel.meets_reach ha
-    refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid 0 c), Choice.early_same (Choice.setKid_same h),
-      Den.join_errs (c := a ++ absent wr) ?_ he⟩
-    simp only [Den.onCells, Den.besideL, List.mem_append]
-    exact .inl (.inr (List.mem_map_of_mem hl))
-  | @onRight db k wl wr on l r b ch s out hb he =>
-    obtain ⟨c, h, hl⟩ := Rel.meets_reach hb
-    refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid 1 c), Choice.early_same (Choice.setKid_same h),
-      Den.join_errs (c := absent wl ++ b) ?_ he⟩
-    simp only [Den.onCells, Den.besideR, List.mem_append]
-    exact .inr (List.mem_map_of_mem hl)
+  | expr hm hc hr he =>
+    obtain ⟨ch', h, ha⟩ := Rel.gather (P := fun x a c => a ∈ (x.1.den w _ c x.2.2 _).reach) fun x hx a ha => Rel.meets_reach (hm x hx a ha)
+    exact ⟨ch', h, Rel.combine_errs ha hc hr he⟩
   | @agg db keys aggs q ch s out x d hr hx hd he =>
     refine ⟨ch, .refl _, fun hn => he ?_⟩
     simp only [Rel.den, Den.agg, hr, Den.settle_true, Den.ready_ok hr, ↓reduceIte, List.append_eq_nil_iff] at hn
@@ -1301,7 +1658,7 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
 
 **検証が成立したなら、結果のための計算でも、早く行う計算でも、基準となる記述のエラーは 1 つも起こらない。** -/
 theorem Holds.no_fault {q : Rel} {post : Table → Prop} {node : String} (h : Holds w q db post node) (ch : Choice) :
-    ¬ (q.push []).Fault w db ch ⟨node, []⟩ [] := fun hf =>
+    ¬ (q.push []).Fault w db ch (.top node) [] := fun hf =>
   let ⟨ch', _, he⟩ := Rel.fault_permitted hf
   h.noFailure ⟨ch', he⟩
 

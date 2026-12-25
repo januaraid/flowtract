@@ -34,6 +34,10 @@ def tableOf (l : List (String × Layout)) (n : String) : Option Layout := l.look
 def declared (cs : List ContractDecl) (tables : String → Option Layout) (uses : Callee → Bool) : GoogleSql.Tree.Decls :=
   { Translate.treeDecls [] cs with tables, contracts := (cs.filter fun c => uses c.callee).map (·.contract) }
 
+/-- 意味: 文 1 つの答え `m` について、外部で確認する前提の文。`translate` が加えるものと同じ。 -/
+def notesOf (cs : List ContractDecl) (sql : String) (m : Proto.Msg) : List String :=
+  GoogleSql.Tree.environmentNotes sql m ++ (Translate.treeDecls [] cs).env.claims m
+
 theorem declared_contract (cs : List ContractDecl) (tables : String → Option Layout) (uses : Callee → Bool) (f : Callee) :
     (declared cs tables uses).core.contract? f = if uses f then (cs.map (·.contract)).find? (·.callee = f) else none := by
   unfold declared GoogleSql.Tree.Decls.core GoogleSql.Core.Decls.contract?
@@ -62,7 +66,7 @@ structure Once (ds : Proto.Descriptors) (cs : List ContractDecl) where
   plan : Rel
   layouts : List (String × Layout)
   notes : List String
-  noted : notes = GoogleSql.Tree.environmentNotes sql tree
+  noted : notes = notesOf cs sql tree
   decoded : Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok tree
   understood : ∀ node, Translate.understood (declared cs (tableOf layouts) plan.callees.contains) node sql tree = .ok (stmt, columns, plan)
   converted : stmt.conv (declared cs (tableOf layouts) plan.callees.contains) = .ok (columns, plan)
@@ -154,7 +158,7 @@ def of (ds : Proto.Descriptors) (cs : List ContractDecl) (sql : String) (payload
           rw [converted_of hu] at this
           cases this; rfl
         some { sql, payload, tree := m, stmt := s, columns := cols, plan := q, layouts := tables
-               notes := GoogleSql.Tree.environmentNotes sql m
+               notes := notesOf cs sql m
                noted := rfl, decoded := hd
                understood := understood_of (D := declared cs (tableOf tables) fun _ => true) rfl hu (hx ▸ hc), converted := hx ▸ hc }
 
@@ -320,7 +324,7 @@ def plainly (responses : List Response) (visible : String → Option Layout) (no
   | .ok (some (m, payload)) =>
     match Translate.understood (declared cs visible fun _ => true) node sql m with
     | .error e => .error e
-    | .ok (s, cols, q) => .ok (some ⟨payload, s, cols, q, GoogleSql.Tree.environmentNotes sql m, none, by simp⟩)
+    | .ok (s, cols, q) => .ok (some ⟨payload, s, cols, q, notesOf cs sql m, none, by simp⟩)
 
 /-- 意味: ノードについて 1 回だけ行った変換が、同じ SQL と同じ答えについてのもので、いま見えるテーブルに合うなら、それを使う。そうでなければ、
 `translate` の関数で読んで変換する。 -/
@@ -368,7 +372,7 @@ theorem answered_says (once : String → Option (Once ds cs)) {look : String →
     | .ok none => Translate.answerOf ds responses node r = .ok none
     | .ok (some a) => ∃ m, Translate.answerOf ds responses node r = .ok (some (m, a.payload)) ∧
         Translate.understood (declared cs visible fun _ => true) node sql m = .ok (a.stmt, a.columns, a.plan) ∧
-        a.notes = GoogleSql.Tree.environmentNotes sql m := by
+        a.notes = notesOf cs sql m := by
   have key := answered_eq once hl visible node sql r
   revert key
   generalize answered once look responses visible node sql r = y
@@ -516,7 +520,7 @@ theorem queryStep_eq {sha : ByteArray → String} (once : String → Option (Onc
       | none => intro h; rw [show Translate.answerOf ds responses x.node.name r = .ok none from h]; rfl
       | some a =>
         rintro ⟨m, h, h', hn⟩
-        rw [h]; dsimp only; rw [h']; dsimp only; rw [← hn]
+        rw [h]; dsimp only; rw [h']; dsimp only; rw [hn]
         split <;> rfl
 
 /-- `Translate.scriptStep`, with the scripts that were read once. -/

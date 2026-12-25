@@ -601,7 +601,7 @@ theorem ArgRows.Ev.rename {x y : Ctx} {o as l res} (h : ArgRows.Ev M x o as l re
 theorem Agg.Ev.rename {x y : Ctx} {o a l res} (h : Agg.Ev M x o a l res) (hc : Ctx.Renamed M p σ x y)
     (hn : a.only p = true) : Agg.Ev M y o (a.rename σ) l res := by
   match h with
-  | .mk h1 h2 h3 => simp only [Agg.rename]; exact .mk (h1.rename hc (by part hn)) (by rw [renames_length]; exact h2) h3
+  | .mk h1 h2 => simp only [Agg.rename]; exact .mk (h1.rename hc (by part hn)) (by rw [renames_length]; exact h2)
   | .err h1 => simp only [Agg.rename]; exact .err (h1.rename hc (by part hn))
 
 theorem Aggs.Ev.rename {x y : Ctx} {o as l res} (h : Aggs.Ev M x o as l res) (hc : Ctx.Renamed M p σ x y)

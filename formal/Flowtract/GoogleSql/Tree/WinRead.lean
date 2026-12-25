@@ -158,7 +158,7 @@ theorem outcome_iff {fn : WinFn} {rows : List Row} {n : Nat} (hn : rows.length =
   · rintro (⟨out, rfl, h1, h2⟩ | ⟨i, err, rfl, hi, s, sh, hs, h⟩)
     · have h3 : ∀ i, ∃ c : Site × Shuffle Row, c.1.node = node ∧ ∀ v, out[i]? = some v → (fn.run w c.1 c.2 rows i).Out (.ok v) := fun i => by
         cases hi : out[i]? with
-        | none => exact ⟨(⟨node, []⟩, default), rfl, nofun⟩
+        | none => exact ⟨((.top node), default), rfl, nofun⟩
         | some v => obtain ⟨s, sh, hs, h⟩ := h2 i v hi; exact ⟨(s, sh), hs, by rintro _ ⟨⟩; exact h⟩
       obtain ⟨s, sh, hs, h4⟩ := glue (fun i => (h3 i).choose.1) (fun i => (h3 i).choose.2) fun i => (h3 i).choose_spec.1
       have h5 : ∀ (i : Nat) (hi : i < rows.length), (fn.run w s sh rows i).ok = true ∧ (fn.run w s sh rows i).val = out[i]'(h1 ▸ hi) := fun i hi => by
@@ -286,8 +286,8 @@ theorem pos_row (h2 : orderExprs O cur is = .ok order) (hO : Sees O o ρo) (hr :
   simp only [meaning, hk, true_and, hp, Option.some.injEq]
   constructor
   · rintro ⟨s, h3, _, v, rfl, h4⟩
-    obtain ⟨K', hK', e⟩ := posCall_run (w := w) (ρo := ρo) (es := es) (f := f') (g := g) ⟨node, []⟩ (Shuffle.tagged fun _ => { (default : Shuffle Row) with free := fun _ => v }) hi' hK0
-    refine ⟨⟨node, []⟩, Shuffle.tagged fun _ => { (default : Shuffle Row) with free := fun _ => v }, rfl, ?_⟩
+    obtain ⟨K', hK', e⟩ := posCall_run (w := w) (ρo := ρo) (es := es) (f := f') (g := g) (.top node) (Shuffle.tagged fun _ => { (default : Shuffle Row) with free := fun _ => v }) hi' hK0
+    refine ⟨(.top node), Shuffle.tagged fun _ => { (default : Shuffle Row) with free := fun _ => v }, rfl, ?_⟩
     rw [e]
     obtain rfl := (spotAt_iff h2 hO hr hK' hg hi hv).1 h3
     exact h4

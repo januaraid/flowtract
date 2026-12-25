@@ -446,7 +446,7 @@ def Progress.next (p : Progress) : Looked → Progress
       done := p.done ++ [d]
       exchanges := p.exchanges ++ ex }
 
-def exchange (sha : ByteArray → String) (r : Request) (payload : ByteArray) : Exchange := ⟨r.id, r.entry.name, sha r.payload, sha payload⟩
+def exchange (sha : ByteArray → String) (r : Request) (payload : ByteArray) : Exchange := ⟨r.id, r.entry.name, sha r.payload, sha payload, []⟩
 
 /-- A node whose run is one query. The analyzer is given the declared dependencies the SQL mentions (`tables`); one that is declared
 and not read is no part of the request. -/
@@ -468,7 +468,7 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done { raw := x.node, sql := x.sql, tables, source := queryStage x.node.kind (reading moved q (losing x.node tables s))
                           calls := q.callees.eraseDups, reads, versions := versionsIn named
-                          notes := GoogleSql.Tree.environmentNotes x.sql m ++ externalNotes x.node
+                          notes := GoogleSql.Tree.environmentNotes x.sql m ++ D.env.claims m ++ externalNotes x.node
                           plain := if loses x.node tables then some q else none } cols
           [exchange sha x.request x.payload, exchange sha r payload])
 
@@ -616,7 +616,7 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
     | none =>
       match GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) cs) with
       | .error r => stopReasons (desk w.path).node r
-      | .ok (ns, _) => .ok (.inr (ns, s, ex.map fun x => exchange sha x.1 x.2))
+      | .ok (ns, _) => .ok (.inr (ns, s, ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }))
 
 /-- 意味: 文の並び `ns` が、スクリプトのジョブの文字列を、文に切り、文ごとの答えを読み、期限で行が消えることを書き加えて（`Script.commands`）直したもので、`s` が、最後の文の後に見えるもので
 あること。`EXECUTE IMMEDIATE` で実行される文は、そこから見えない変数を読まない。作成の後のテーブルが分かっているときは、列の制限が変わらず、
@@ -994,7 +994,7 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
         | some t => stopUnsupported n.name "operation" t
         | none => do
           checkScopes n tables none [s]
-          operated sha D moved tables x ns (t.kept (operationOuts n ws)) s.notes (ex.map fun x => exchange sha x.1 x.2) s.fading
+          operated sha D moved tables x ns (t.kept (operationOuts n ws)) s.notes (ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }) s.fading
 
 /-- 意味: ほかの SQL も送るビューの、期限で行が消えることを書き加える前の、問い合わせの計画（`Done.plain`）。同じ文を、どのテーブルにも期限が無いものとして
 読む。答えが足りなければ、まだ要る要求。 -/
@@ -1034,6 +1034,36 @@ def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
       stopUnsupported x.node.name "statements around a view"
         "what a view shows is computed when it is read, and the SQL sent before and after its query is run when it is created; beside the query of a view only statements that change neither rows nor columns are supported (GRANT, ALTER … SET OPTIONS of descriptions and labels)"
 
+/-- **What a table is that is made by the statements `ns`.** Where nothing but the query that makes the table is left of them, the node is the same as one that
+sends this query alone (`tableStage_nodes`), and its goals are written in the same form: a GRANT beside a query changes no goal. A table that can lose rows by
+age, itself or through a table it reads, stays a script.
+
+意味: スクリプトの文 `ns` が作り直すテーブルの、モデルに載る形。残る文が、テーブルを作る問い合わせ 1 つだけなら、その問い合わせだけを送るノードと同じ形にする。
+期限で行が消えうるときと、ほかの文が残るときは、スクリプトのまま。
+
+例: クエリの後に `GRANT` だけを送るテーブルは `single`。クエリの後に `INSERT` を送るテーブルは `script`。 -/
+def tableStage (n : RawNode) (tables : List Schema.Table) (ns : List GoogleSql.Tree.Node) : GoogleSql.Tree.Stage :=
+  match ns with
+  | [c] => if c.name = n.name ∧ c.isView = false ∧ c.stmt.asRead = false ∧ loses n tables = false then .single false c.stmt else .script [c] [(n.name, n.name)]
+  | _ => .script ns [(n.name, n.name)]
+
+theorem tableStage_cases (n : RawNode) (tables : List Schema.Table) (ns : List GoogleSql.Tree.Node) :
+    tableStage n tables ns = .script ns [(n.name, n.name)] ∨ ∃ s, ns = [⟨n.name, false, s⟩] ∧ tableStage n tables ns = .single false s := by
+  unfold tableStage
+  split
+  · split
+    · rename_i c h
+      obtain ⟨name, isView, s⟩ := c
+      obtain ⟨rfl, rfl, -⟩ := h
+      exact .inr ⟨s, rfl, rfl⟩
+    · exact .inl rfl
+  · exact .inl rfl
+
+/-- The form changes nothing: the statements of every case are the ones that were read. -/
+theorem tableStage_nodes (n : RawNode) (tables : List Schema.Table) (ns : List GoogleSql.Tree.Node) (b : GoogleSql.Core.Branch) :
+    (tableStage n tables ns).nodes n.name b = ns := by
+  rcases tableStage_cases n tables ns with e | ⟨s, rfl, e⟩ <;> rw [e] <;> rfl
+
 /-- A node that sends more than one query, or that updates its table. The analyzer is given all its declared dependencies. -/
 def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
@@ -1052,7 +1082,7 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
       | .inl rs => .ok (.wait rs)
       | .inr (ns, s, ex) =>
         checkScopes n tables none [s]
-        scripted sha moved tables x (.script ns [(n.name, n.name)]) [(D, ns)] s.notes ex
+        scripted sha moved tables x (tableStage n tables ns) [(D, ns)] s.notes ex
 
 /-- Steps 7 and 8 for one node: skipped while a node it depends on is not done, whether the SQL mentions it or not, because an operation may write what the
 node reads under another name; asked for when an answer is missing; otherwise read. -/
@@ -1593,6 +1623,15 @@ def readingsUnclear : String :=
   "an input that several statements read cannot be given a name for every reading: two readings would have the same name, or a name of the pipeline. A node or an input " ++
     "with \"@\" or \"/\" in its name can be the cause; rename it, or read the input once and store its rows in a table that the others read"
 
+/-- 意味: 変換したノード `n` の、`branch` 番目の場合のスクリプトの文のうち、テーブル `w` を書くものの、最初の行の並び。全件更新が作成と同じ文なら、作成のもの。 -/
+def Delivered.lines (d : Delivered) (n : String) (branch : Nat) (w : String) : List String :=
+  let of (path : String) := (d.exchanges.filter fun x => ("statement:" ++ n ++ ":" ++ path ++ ":").isPrefixOf x.id).flatMap (·.writes)
+  let ws := match branch with
+    | 0 => of "create"
+    | 1 => of "incremental"
+    | _ => if (of "refresh").isEmpty then of "create" else of "refresh"
+  (ws.filter (·.1 == w)).map (·.2)
+
 /-- **The names of the readings, and the goals with them.** Where every input is read by one statement, nothing is converted again.
 
 意味: 確かめた変換 `d` に、読み取りの名前と、名前を分けたノードと入力を加えたもの。書き直したパイプラインを、同じ変換で、もう一度変換する。 -/
@@ -1601,12 +1640,12 @@ def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
   match readers? names d.trees d.target with
   | none => stopUnsupported d.target "SQL" readingsUnclear
   | some rs =>
-    if rs.added.isEmpty then .ok { d with readings := namesOf names d.trees d.target }
+    if rs.added.isEmpty then .ok { d with readings := namesOf d.lines names d.trees d.target }
     else
       match (d.trees.split rs).conv (({ d with inputs := d.goalInputs rs } : Delivered).treeDecls cs) d.target with
       | .error r => stopReasons d.target r
       | .ok L =>
-        let d' := { d with readings := namesOf names d.trees d.target, apart := some (d.goalNodes rs L, d.goalInputs rs) }
+        let d' := { d with readings := namesOf d.lines names d.trees d.target, apart := some (d.goalNodes rs L, d.goalInputs rs) }
         if d'.goal.Fit ∧ ((d'.goal.inputs ++ d'.goal.states).map (·.table)).Nodup ∧ d'.goal.states = d.states ∧ ∀ a ∈ rs.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
               (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies names a.1 = true) then .ok d'
         else stopFailed "the pipeline with the names of the readings does not pass its own checks"

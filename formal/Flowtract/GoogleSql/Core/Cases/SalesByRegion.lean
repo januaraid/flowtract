@@ -53,8 +53,8 @@ theorem totals_add_up : Closure.Goal decls (fun _ => []) nodes "sales" Premises 
   obtain ⟨orders, ho, hto⟩ := hf.typed "orders" _ rfl
   obtain ⟨customers, hc, htc⟩ := hf.typed "customers" _ rfl
   obtain ⟨hu, hall, hfit⟩ := hp orders customers ho hc
-  let l := (Rel.scan "orders").den (E.at "sales") db ((ch.kid 0).kid 0) ((Site.at ⟨"sales", []⟩ 0).at 0) (Row.full [])
-  let r := (Rel.scan "customers").den (E.at "sales") db ((ch.kid 0).kid 1) ((Site.at ⟨"sales", []⟩ 0).at 1) (Row.full [])
+  let l := (Rel.scan "orders").den (E.at "sales") db ((ch.kid 0).kid 0) ((Site.at (.top "sales") 0).left .inner) (Row.full [])
+  let r := (Rel.scan "customers").den (E.at "sales") db ((ch.kid 0).kid 1) ((Site.at (.top "sales") 0).right .inner) (Row.full [])
   let on : CellFn := (Expr.conn false [.call .eq [.col 0, .col 2]]).eval (E.at "sales").env (Row.full [])
   have hl : l.rows.Perm orders := Rel.scan_rows ho
   have hr : r.rows.Perm customers := Rel.scan_rows hc
@@ -83,10 +83,10 @@ theorem totals_add_up : Closure.Goal decls (fun _ => []) nodes "sales" Premises 
     refine SumFits.risks (f := (Expr.col 1).eval (E.at "sales").env (Row.full [])) ?_ hfit _ _ (by simp [exprsOf])
     have hw : ∀ o ∈ orders, ((Expr.col 1).eval (E.at "sales").env (Row.full []) o.full).val = o.getD 1 none := fun o hm =>
       match o, hto o hm with | [_, _], _ => rfl
-    refine Rel.join_adds rfl ?_ ?_ (fun _ => rfl) fun o hm => hone o (hl.mem_iff.1 hm)
+    refine Rel.join_adds rfl ?_ ?_ (fun _ => rfl) fun c hm => ?_
     · rw [← List.map_congr_left hw]; exact Rel.scan_adds ho
     · intro c hm b
-      obtain ⟨t', -, he⟩ := Rel.scan_den (w := E.at "sales") (ch := (ch.kid 0).kid 0) (s := (Site.at ⟨"sales", []⟩ 0).at 0)
+      obtain ⟨t', -, he⟩ := Rel.scan_den (w := E.at "sales") (ch := (ch.kid 0).kid 0) (s := (Site.at (.top "sales") 0).left .inner)
         (out := Row.full []) ho
       have hm : c ∈ l.rows.map Row.full := by
         rcases List.mem_append.1 hm with h | h
@@ -95,11 +95,15 @@ theorem totals_add_up : Closure.Goal decls (fun _ => []) nodes "sales" Premises 
       obtain ⟨o, hm', rfl⟩ := List.mem_map.1 hm
       match o, hto o (hl.mem_iff.1 hm') with
       | [_, _], _ => rfl
+    · rw [Rel.scan_late, List.append_nil] at hm
+      obtain ⟨o, hx, rfl⟩ := List.mem_map.1 hm
+      rw [Den.others_rows Rel.scan_late, Den.partners_rows, List.length_map]
+      exact hone o (hl.mem_iff.1 hx)
   · intro he t hp
     obtain ⟨he, h1, h2⟩ := Rel.agg_rows he
     obtain ⟨-, -, h3⟩ := Rel.join_rows he
     generalize hd : (Rel.den (E.at "sales") db (.join .inner 2 2 (.conn false [.call .eq [.col 0, .col 2]]) (.scan "orders")
-      (.scan "customers")) (ch.kid 0) (Site.at ⟨"sales", []⟩ 0) (Row.full [])).rows = rows at h1 h2 h3
+      (.scan "customers")) (ch.kid 0) (Site.at (.top "sales") 0) (Row.full [])).rows = rows at h1 h2 h3
     let key := rowOf (exprsOf (E.at "sales").env (Row.full []) [.col 3])
     let total := fun g : List Row => sumDen (firstCol (g.map (rowOf (exprsOf (E.at "sales").env (Row.full []) [.col 1]))))
     have h2 : t.Perm ((Den.keysOf key rows).map fun k => k ++ [(total (Den.groupOf key rows k)).val]) :=

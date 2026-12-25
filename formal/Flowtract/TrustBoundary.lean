@@ -151,8 +151,15 @@ External obligations (not established by Lean):
   may meet on the way is documented in part only. The model (`GoogleSql.Core.EDen`, `GoogleSql.Core.Den`)
   counts as possible: an error of any argument of an ordinary call; an error of an operand of AND and OR, although
   the run may also succeed when another operand decides the result or is NULL; an error of an expression on a row
-  that a condition (WHERE, ON, HAVING, QUALIFY) or LIMIT drops, on one side of a join, and in an aggregation or
-  window computed before rows are dropped. Not counted: an error of the branch a conditional expression does
+  that a condition (WHERE, ON, HAVING, QUALIFY) or LIMIT drops, on any combination of rows of the inputs of a join, on one side of a join
+  alone, and on a row of a side an outer join keeps, filled with NULL, if it has no partner or a condition or an inner join above the outer join or inside
+  its other side can drop the partner first (alike for a subquery and LEFT JOIN UNNEST); an error of an aggregation or
+  window computed before rows are dropped, over rows of one side of a join, each once, or over the rows two tables give
+  together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
+  MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
+  of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
+  NULL although it has a partner; an expression the engine derives from an equality between columns; an expression over an input without rows;
+  more than one row of a scalar subquery in the two cases the head of `GoogleSql.Core.Early` names. Not counted either: an error of the branch a conditional expression does
   not choose, as documented — unless it comes from a subquery or an external call inside that branch, which is counted. This reading rests on the documentation and on a finite number of observations; it is
   not proved. **An error BigQuery can raise outside it would not be covered by a proof of normal execution.**
   In the other direction the model permits errors that need not occur on a real system.
@@ -733,7 +740,9 @@ formal model. What it rests on and does not establish:
   that the queries written for a condition, for RAISE, for the variable of a FOR, and for a DECLARE, SET or DELETE under a condition mean what they stand for (`GoogleSql.Tree.Cut.item`).
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
   given to it as a query with a CAST to the type of the variable, and a call of a temporary function of the script is replaced by
-  its body: that this means the same is trusted. So is, that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
+  its body: that this means the same is trusted. A variable is read from a table of one row. Proved: what a script permits whose variables are values
+  (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`, with its two exceptions); every statement is
+  checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. So is, that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
   that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write, that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
   `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back the rows of the tables written since `BEGIN` and does nothing else
   (`GoogleSql.Tree.undoPieces`). No established verification rests on how the text of an `EXECUTE IMMEDIATE` was computed: an `ASSERT` states it
@@ -752,7 +761,7 @@ formal model. What it rests on and does not establish:
   arguments, from the closed list `GoogleSql.Core.Rest`: the moment of the run, the default time zone, the rules of a named time zone, the user, a key in Cloud KMS, the version of the
   engine, or unknown, which stands where nothing was written (`GoogleSql.Core.BuiltinFn.restsOn`). **That these lists are complete is trusted.** Only the default time zone is the same in every
   node and, for a view target, at the later reading, each by an outside premise (`GoogleSql.Tree.zonePremise`, `Translate.zoneReadingPremise`); a result that rests on anything else may differ from node to node (`GoogleSql.Core.BuiltinFn.lasting_iff`, `GoogleSql.Core.RunWorld.own`). It is taken
-  that the version of Unicode does not change between the nodes. An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
+  that the versions of Unicode and of RE2 (regular expressions) do not change between the nodes, nor before the later reading of a view target. An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
   A goal speaks about every function with these facts (`GoogleSql.Core.Fns`), and there is one (`GoogleSql.Core.Fns.plain`), so no goal is
   true for want of one. **Trusted, and never proved: that the function of BigQuery has each of these facts.** They were read in the
   official documentation. **That a function does not fail beyond the cases the model names is trusted on reasonable grounds**, for the functions with a

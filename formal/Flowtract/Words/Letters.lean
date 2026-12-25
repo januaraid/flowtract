@@ -62,6 +62,7 @@ reading_names Flowtract.Verify.Counterexample.toTree_injective : "a" => "一つ�
 reading_names Flowtract.Verify.checkFailure_exit : "d" => "失敗の理由"
 reading_names Flowtract.Verify.established_axioms : "a" => "公理"
 reading_names Flowtract.Verify.inputSchema_listed : "l" => "外部確認の前提の一覧"
+reading_names Flowtract.Verify.rowsVisible_listed : "l" => "外部確認の前提の一覧"
 reading_names Flowtract.Verify.inputsUnchanged_listed : "l" => "外部確認の前提の一覧"
 reading_names Flowtract.Verify.interrupted_names_limit : "k" => "上限の種類", "k'" => "別の上限の種類"
 reading_names Flowtract.Verify.mem_confirmedCounterexamples : "x" => "行の組"

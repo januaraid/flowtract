@@ -69,10 +69,10 @@ theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" 
   · intro he
     obtain ⟨he, hok, h1⟩ := Rel.rowwise_rows (o := []) he
     obtain ⟨-, h2⟩ := Rel.project_rows (o := []) he
-    have hs := Rel.scan_rows (w := E.at "scores") (ch := (ch.kid 0).kid 0) (s := ((Site.at ⟨"scores", []⟩ 0).at 0))
+    have hs := Rel.scan_rows (w := E.at "scores") (ch := (ch.kid 0).kid 0) (s := ((Site.at (.top "scores") 0).at 0))
       (out := Row.full []) hc
     generalize hd : (Rel.den (E.at "scores") db (.project [.col 0, .ifNull (.col 1) (.lit .int64 (Value.int 0))]
-      (.scan "customers")) (ch.kid 0) (Site.at ⟨"scores", []⟩ 0) (Row.full [])).rows = rows at hok h1 h2
+      (.scan "customers")) (ch.kid 0) (Site.at (.top "scores") 0) (Row.full [])).rows = rows at hok h1 h2
     have width : ∀ r ∈ rows, ∃ a b, r = [a, b] ∧ Row.Typed r [.int64, .int64] := fun r hr => by
       rw [h2] at hr
       obtain ⟨r', hr', rfl⟩ := List.mem_map.1 hr
@@ -84,12 +84,12 @@ theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" 
           simp_all [Row.Typed, Datum.FieldsHaveType, Datum.optHasType_iff, rowOf, exprsOf, Expr.eval, cellAt, Row.full,
             EDen.pure, EDen.ifNull, Value.int, Value.HasType, Datum.HasType, InInt64, int64Min, int64Max]
     -- what the contract says about every call that was made
-    have call : ∀ x ∈ rows.zipIdx, ∃ y, Den.outRows (extRun (E.at "scores") predict [] ⟨"scores", []⟩ x.2 [Den.argRow [0, 1] x.1]) =
+    have call : ∀ x ∈ rows.zipIdx, ∃ y, Den.outRows (extRun (E.at "scores") predict [] (.top "scores") x.2 [Den.argRow [0, 1] x.1]) =
         [[some (.float y)]] ∧ zero.le y = true ∧ y.le one = true := fun x hx => by
       obtain ⟨t, h⟩ := hok x hx
       obtain ⟨_, _, -, hty⟩ := width x.1 (List.fst_mem_of_mem_zipIdx hx)
       have := Decls.answer (hE "scores") (show decls.contract? predict = some scoring from rfl)
-        ((Site.at ⟨"scores", []⟩ 1).at x.2) ⟨[], [Den.argRow [0, 1] x.1]⟩ ⟨trivial, fun r hr => List.mem_singleton.1 hr ▸ Den.argRow_typed hty rfl, fun _ => rfl⟩
+        ((Site.at (.top "scores") 1).at x.2) ⟨[], [Den.argRow [0, 1] x.1]⟩ ⟨trivial, fun r hr => List.mem_singleton.1 hr ▸ Den.argRow_typed hty rfl, fun _ => rfl⟩
       rw [show (E.at "scores").ext _ predict ⟨[], [Den.argRow [0, 1] x.1]⟩ = .ok t from h] at this
       obtain ⟨⟨htyped, hrows⟩, hall⟩ := this
       have hlen : t.length = 1 := Nat.le_antisymm (hrows.2 1 rfl) hrows.1
@@ -101,7 +101,7 @@ theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" 
         match r, hr with
         | [v], _ => cases hd; exact ⟨y, by rw [h]; rfl, h1, h2⟩
     -- the rows of the query, and the same rows as they are stored
-    have shape : ∀ r ∈ rows.zipIdx.flatMap (fun x => (Den.outRows (extRun (E.at "scores") predict [] ⟨"scores", []⟩ x.2 [Den.argRow [0, 1] x.1])).map
+    have shape : ∀ r ∈ rows.zipIdx.flatMap (fun x => (Den.outRows (extRun (E.at "scores") predict [] (.top "scores") x.2 [Den.argRow [0, 1] x.1])).map
         (x.1 ++ ·)), ∃ (a b : Value) (y : Float.Model), r = [a, b, some (.float y)] ∧ zero.le y = true ∧ y.le one = true := fun r hr => by
       obtain ⟨x, hx, hr⟩ := List.mem_flatMap.1 hr
       obtain ⟨y, h, h3, h4⟩ := call x hx
@@ -124,7 +124,7 @@ theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" 
       · obtain ⟨a, b, y, rfl, -⟩ := shape r hr
         exact ⟨_, stored a b y, rfl⟩
       rw [List.map_flatMap]
-      have : rows.zipIdx.flatMap (fun x => ((Den.outRows (extRun (E.at "scores") predict [] ⟨"scores", []⟩ x.2 [Den.argRow [0, 1] x.1])).map
+      have : rows.zipIdx.flatMap (fun x => ((Den.outRows (extRun (E.at "scores") predict [] (.top "scores") x.2 [Den.argRow [0, 1] x.1])).map
           (x.1 ++ ·)).map (·[0]?)) = rows.zipIdx.map fun x => x.1[0]? := by
         rw [List.map_eq_flatMap]
         simp only [List.flatMap_def]

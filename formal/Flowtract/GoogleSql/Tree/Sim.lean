@@ -146,7 +146,7 @@ theorem HClean.exists : ∀ {hs : List Hoist} {ρ : Row}, HClean w db node ρo h
     have : ∃ v, h.One w db node ρo ρ v := by
       match h, hc.1 with
       | .sub k q, hc => obtain ⟨t, ht⟩ := doc_exists q hc.1; exact ⟨_, t, ht, rfl⟩
-      | .call f as, hc => obtain ⟨v, hv⟩ := oneValue_ok (hc.2 ⟨node, []⟩ rfl); exact ⟨v, _, rfl, hv⟩
+      | .call f as, hc => obtain ⟨v, hv⟩ := oneValue_ok (hc.2 (.top node) rfl); exact ⟨v, _, rfl, hv⟩
       | .value e, _ => exact ⟨_, rfl⟩
       | .fresh f, _ => exact ⟨_, f.value_allowed none⟩
     obtain ⟨v, hv⟩ := this
@@ -222,7 +222,7 @@ theorem fresh_join {f : Core.FreshFn} : ∀ {u : Table} {vs : List Value}, vs.le
 /-- Values the function may return are the values of the window of some choice. -/
 theorem fresh_gives {f : Core.FreshFn} {rows : List Row} {vs : List Value} (hl : vs.length = rows.length) (hv : ∀ v ∈ vs, f.Allows v = true) :
     ∃ (s : Site) (sh : Shuffle Row), s.node = node ∧ vs = (List.range rows.length).map fun i => ((Core.WinFn.pos (.fresh f) 0 none []).run w s sh rows i).val := by
-  refine ⟨⟨node, []⟩, .tagged fun i => { run := id, perm := fun _ => .refl _, free := fun _ => (vs[i]?).getD none }, rfl, ?_⟩
+  refine ⟨(.top node), .tagged fun i => { run := id, perm := fun _ => .refl _, free := fun _ => (vs[i]?).getD none }, rfl, ?_⟩
   refine List.ext_getElem (by simp [hl]) fun i h1 h2 => ?_
   simp only [List.getElem_map, List.getElem_range, fresh_run, EDen.pure, Shuffle.tag, Shuffle.tagged, List.getElem?_eq_getElem h1, Option.getD_some]
   exact (Core.FreshFn.value_self (hv _ (List.getElem_mem h1))).symm

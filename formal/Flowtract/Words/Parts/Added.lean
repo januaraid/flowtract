@@ -12,6 +12,7 @@ import Flowtract.Words.Parts.Funcs
 import Flowtract.Words.Parts.Fix1
 import Flowtract.Words.Parts.Reads
 import Flowtract.Words.Parts.Grounds
+import Flowtract.GoogleSql.Tree.WithQuery
 import Flowtract.Words.Parts.Zone
 import Flowtract.GoogleSql.Tree.WithDirect
 import Flowtract.GoogleSql.Tree.Forms
@@ -52,6 +53,8 @@ reading_phrase nwCheckWildcards (ts : List Schema.Table) (ns : List String) :
 
 /-! ## WITH expressions -/
 
+reading_phrase nwAllValued (cs : List Tree.Col) : "列{cs}の型が、どれも値を扱える型である" := Tree.AllValued cs
+reading_phrase nwReadFrom (o r : Tree.Asn) (c : Tree.Col × Bool) : "列{c}の値（印があれば外側の行{o}から、無ければ行{r}から読む）" := Tree.readFrom o r c
 reading_phrase nwVariables (done : List Tree.Col) (s : Tree.Scan) (vs : List (Tree.Col × Tree.Expr)) :
     "走査{s}の行に、変数{vs}を順に計算して足す走査と、その列（計算済みの変数の列：{done}）" := Tree.variables done s vs
 reading_phrase nwWithQuery (t : Tree.Ty) (vs : List (Tree.Col × Tree.Expr)) (e : Tree.Expr) : "変数{vs}を順に 1 回ずつ計算してから{e}を計算する、1 行だけの副問い合わせの式（型：{t}）" := Tree.withQuery t vs e
@@ -339,6 +342,7 @@ reading_phrase nwInputSchemaText (t : Schema.Table) : "{t}について外部で�
 reading_noun nwExistingRowsText : "実行の前からある行についてモデルが何を許すかを述べる文" := Translate.existingRowsText
 reading_noun nwExistingColumnsText : "前からあるテーブルの列について、名前と型のほかに確認することの文" := Translate.existingColumnsText
 reading_noun nwInputsUnchangedText : "外部の入力テーブルの行が 1 回の実行の間に変わらないという、前提の文" := Translate.inputsUnchangedText
+reading_noun nwRowsVisibleText : "行を持ち越すテーブルの行と値が、実行するアカウントから隠されていないという、前提の文" := Translate.rowsVisibleText
 reading_noun nwStateBeforeRunText : "実行の前からある行についての前提に添える文" := Translate.stateBeforeRunText
 reading_noun nwRunsCoveredText : "証明がどの実行に及ぶかのまとめの、読み方の文" := Translate.runsCoveredText
 reading_noun nwSettledViewScope : "パイプラインのテーブルを読むビューの検証が、何を述べ、何を述べないかの文" := Translate.settledViewScope
@@ -355,6 +359,7 @@ reading_noun nwHalvesState : "例：更新前の状態を持つテーブル t �
 reading_noun nwHalvesOnes : "例：結果のどの行の値も 1 であるという要件の文" := Verify.Halves.ones
 reading_noun nwHalvesWorld : "例：外部の処理の無い実行環境" := Verify.Halves.world
 reading_noun nwTopicTimeZone : "既定のタイムゾーンについての確認事項" := Verify.ModelConditions.Topic.timeZone
+reading_noun nwTopicVisible : "行と値を隠す設定についての確認事項" := Verify.ModelConditions.Topic.visible
 reading_noun nwTopicInputs : "実行中の入力テーブルについての確認事項" := Verify.ModelConditions.Topic.inputs
 reading_noun nwTopicViewReading : "ビューを読む時点についての確認事項" := Verify.ModelConditions.Topic.viewReading
 reading_phrase nwViewScopeOf (d : Translate.Delivered) : "対象がビューである変換{d}の報告に添える、いつの行について述べるかの文" := Verify.viewScopeOf d
@@ -368,6 +373,7 @@ reading_phrase nwStateTables (i : Verify.Input) (r : AssumptionRow) : "作成者
 reading_phrase nwCoveringJson (a : List (String × Digest)) (x : CoveringRow) : "まとめの行{x}の文書（実行の前の行についての前提：{a}）" := Verify.coveringJson a x
 reading_phrase nwRunsCoveredJson (i : Verify.Input) (r : Report) : "文ごとに、テーブルが無い実行と在る実行について確立している命題を並べた文書（入力：{i}、報告：{r}）" := Verify.runsCoveredJson i r
 reading_phrase nwInputsUnchangedOf (i : Verify.Input) : "{i}に要る、外部の入力テーブルの行が実行の間に変わらないという前提（要らなければ空）" := Verify.inputsUnchangedOf i
+reading_phrase nwRowsVisibleOf (d : Translate.Delivered) : "{d}に要る、行と値が隠されていないという前提（要らなければ空）" := Verify.rowsVisibleOf d
 reading_noun nwJaNestedRequired : "STRUCT の中の REQUIRED の項目についての文の日本語" := Verify.ReportJa.nestedRequiredJa
 reading_noun nwJaStruct : "STRUCT の中の項目についての前提の文の日本語" := Verify.ReportJa.structJa
 reading_noun nwJaExistingRows : "実行の前からある行についての文の日本語" := Verify.ReportJa.existingRowsJa
