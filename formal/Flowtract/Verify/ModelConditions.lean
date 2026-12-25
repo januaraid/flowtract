@@ -37,6 +37,7 @@ inductive Topic where
   | timeZone
   | statements
   | inputs
+  | visible
   | viewReading
   | refreshedRows
   | other (text : String)
@@ -56,6 +57,7 @@ def Topic.nameJa : Topic → String
   | .timeZone => "既定のタイムゾーン"
   | .statements => "ノードが送る文の条件"
   | .inputs => "実行中の入力テーブル"
+  | .visible => "行と値を隠す設定"
   | .viewReading => "ビューを読む時点"
   | .refreshedRows => "ビューが返す行の時点"
   | .other _ => "その他"
@@ -74,6 +76,7 @@ def Topic.textJa : Topic → String
   | .timeZone => "SQL を実行する環境の既定のタイムゾーンが UTC であること（プロジェクト、組織、ジョブのどれにも、別の既定が設定されていないこと）。"
   | .statements => "ノードが送る文について、もとの文が挙げる条件が成り立つこと。例えば、権限や説明を設定する文が成功すること、期限の付いた途中のテーブルを、期限より前に読み終えること、前からあるテーブルの列の制限が、作成の文より厳しくないこと。"
   | .inputs => "外部の入力テーブルの行が、1 回の実行の間に変わらないこと。変わると、パイプラインのテーブルが、違う時点の行から作られる。"
+  | .visible => "パイプラインを実行するアカウントに、行を次の実行に持ち越すテーブルの、すべての行が本当の値で見えること。行アクセスポリシーやデータマスキングが隠すと、後の文が、書かれたものと違う行や値を読む。"
   | .viewReading => "ビューを読むとき、もとのテーブルが 1 回の実行の結果のままで、ビューが直接読む外部の入力テーブルも、その実行のときと同じ行を持つこと。"
   | .refreshedRows => "マテリアライズドビューは、もとのテーブルより古い行を返すことがある。1 回の答えのもとになった内容が、もとのテーブルごと、パーティションごとに時点が違っていても、書き込まれたばかりの行が欠けていても、宣言したスキーマと明示した前提を満たすこと。パイプラインのテーブルを読むなら、その内容は、いまの SQL の、最後まで終わった 1 回の実行が残したものであること。返る行が最新であることは、検証していない。"
   | .other t => t
@@ -106,6 +109,7 @@ def topicOf (e : Entry) : Topic :=
   else if e.kind = "sqlValidity" ∨ e.kind = "sqlValidityScope" then .validity
   else if e.kind = "statementSuccess" then .statements
   else if e.kind = "inputsUnchanged" then .inputs
+  else if e.kind = "rowsVisible" then .visible
   else if e.text = Translate.viewReadingPremise ∨ e.text = Translate.materializedReadingPremise then .viewReading
   else if e.text = Translate.staleReadingPremise then .refreshedRows
   else match readingTopics.find? (·.1 == e.text) with
@@ -203,7 +207,7 @@ here once, and what is not in it is not lost.
 意味: 外部の前提 1 件の種類が、形式モデル全体が実際の動作と合うための条件か。そうなら、実行環境について確認することの一覧に、事実ごとにまとめて
 示す。ほかの種類は、知らない種類も含めて、前提の表に 1 件ずつ示す。 -/
 def general (premise : Json) : Bool :=
-  ["noInterference", "standardUpdate", "sqlValidity", "sqlValidityScope", "statement", "statementSuccess", "inputsUnchanged"].contains
+  ["noInterference", "standardUpdate", "sqlValidity", "sqlValidityScope", "statement", "statementSuccess", "inputsUnchanged", "rowsVisible"].contains
     ((premise.getStr? "kind").getD "")
 
 /-- 意味: 外部の前提 1 件に記録された、関わるテーブル。 -/

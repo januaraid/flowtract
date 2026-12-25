@@ -210,6 +210,15 @@ def existingColumnsText : String :=
 def inputsUnchangedText : String :=
   "Each external input table listed here holds the same rows from the first statement of a run that reads it to the last. The model has one content of every input for the whole run, while the framework sends the statements one after another. If an input changes in between, two tables of the pipeline can be made from different rows. The model has no such run, and no result of this report speaks about one."
 
+/-- **What the content of a table is, where access rules hide rows or values.** In the model it is what the account of the run gets to see. For
+an external input this is a matter of meaning and needs no premise. For a table the pipeline itself wrote it is one: the model gives a later
+statement the rows that were written. BigQuery drops the row access policies of a table that is replaced; so the premise is about the tables that keep their rows.
+
+意味: 行を持ち越すテーブルの行と値が、実行するアカウントから隠されていないという、外部で確認する前提の文。モデルでは、テーブルの内容は、実行するアカウントに見えるものである。
+後の文は、パイプラインが書いた行をそのまま読む。 -/
+def rowsVisibleText : String :=
+  "The account that runs the pipeline sees every row of each table listed here, with its real values: no row access policy hides a row of it from this account, and no data masking changes a value. These tables keep their rows between runs, so such a rule can be on them, while a table that is replaced loses its row access policies. A later statement that reads the table would silently work on fewer rows or on other values than the pipeline wrote. An external input needs no such premise: its content in the model is what this account gets to see. What a reader with fewer rights sees is no subject of this report."
+
 /-- What an assumption about a table that keeps its content is about.
 
 意味: 内容を持ち越すテーブルについて作成者が述べた前提に、必ず添える文。前提は、実行の前からある行についてのものである。 -/
