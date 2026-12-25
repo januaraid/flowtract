@@ -121,7 +121,8 @@ def RawNode.staging? (n : RawNode) : Option (String × Bool) :=
   | _ => none
 
 /-! The next functions take every declaration apart field by field, without a wildcard over its fields: a field that is added to a declaration does not pass
-unnoticed, and it has to be decided whether its text gets into a statement. A field whose name begins with `_` puts no text of the author there. -/
+unnoticed, and it has to be decided whether its text gets into a statement. A field whose name begins with `_` adds nothing to the list here: it puts no text
+of the author into the statement, or (`_header`) its text is a statement of its own and is listed by `RawNode.updateHeader`. -/
 
 /-- 意味: パーティションの宣言のうち、文に書き込まれるもの。 -/
 def PartitionSpec.texts : PartitionSpec → List String

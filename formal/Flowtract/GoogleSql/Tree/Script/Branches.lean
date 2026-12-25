@@ -7,7 +7,8 @@ import Flowtract.GoogleSql.Tree.Settled
 A statement in a branch of IF or CASE that gives a variable a value, or that checks a condition, is run on every path, with `IF(flag, x, y)` in the
 place of `x` (`Script.Item`, `whenOpen`). In the model an IF does not protect a subquery or an external call inside (`Expr.Ev.early`), so such a part
 could fail on a path that never comes to the statement. `Script.Item.effect` therefore accepts such a statement only without these parts, also in the
-bodies of the functions it calls (`Original.whole`). `item_branches` in `Script.Read` says what this gives: the IF permits exactly the outcomes of the
+bodies of the functions it calls (`Original.whole`). A variable of `WITH`, and a computed argument of a function of the script, that `withBody` can only
+write as a subquery counts as one. `item_branches` in `Script.Read` says what this gives: the IF permits exactly the outcomes of the
 side that the flag chooses.
 
 A statement that changes rows is guarded as a whole instead (`Command.gated`; `gated_open`, `gated_shut`, `skipped_shut` in `Script.Steps`).

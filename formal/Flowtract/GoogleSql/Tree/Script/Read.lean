@@ -2319,8 +2319,8 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
   let x ← it.steps s m (it.raw env s)
   let os ← it.original env s m
   if it.exposed env os.1 os.2 then
-    refuse (.value "script" "IF or CASE" "a subquery, or a call of a function defined elsewhere, in a statement or condition that is run on some paths only"
-      "an expression without them; where the value can be computed on every path, compute it into a variable before the IF")
+    refuse (.value "script" "IF or CASE" "a subquery, a call of a function that a contract answers, or a computed argument of a temporary function or computed variable of WITH that is read more than once or only inside IF, CASE, AND and the like, in the value of a DECLARE or SET or in a condition that is run on some paths only"
+      "an expression without them; a computed argument or variable of WITH can get a SET of its own before it, also in the same branch (SET t = k + 1; SET v = f(t)); a subquery or a call that a contract answers can be computed into a variable before the IF, where it can be computed on every path")
   if s.rewritten x.2 os.2 os.1 x.1 = false then
     notCovered "a script" "a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly" "values computed into variables of their own before the statement"
   let cs := x.1.map Original.command
@@ -2448,7 +2448,11 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 
 題名: IF や CASE の分岐の中の、変数に値を入れる文と、条件を確かめる文を、分岐を通らない実行でも計算するとき、選ばれない側は、エラーも値も加えない。許される結果は、分岐の変数の値が選ぶ側だけを計算した結果とちょうど同じである
 
-述べていないこと: 変数を変数のテーブルの読み取りに書き直した文が、書き直す前の文より多くの結果を許さないこと。
+述べていないこと:
+* 変数を変数のテーブルの読み取りに書き直した文が、書き直す前の文より多くの結果を許さないこと。この定理は、変数を残したままの文についてのものである。
+* 条件が変数でない IF のこと。
+* 選ばれない側に書かれた値が、文を実行しなかったときの値（SET では変数の前の値、DECLARE では NULL、条件では TRUE か FALSE）であること。分岐の中の RAISE（`ASSERT NOT` 変数）のこと。
+* 呼ばれる関数の本体のこと。本体も同じ規則で確かめて、当たれば断るが、この定理には現れない。
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
