@@ -388,8 +388,8 @@ def Delivered.toJson (d : Delivered) : Json :=
           .obj [("kind", .str "inputSchema"), ("table", .str s.table),
             ("columns", .arr (s.columns.map Schema.Column.toJson)),
             ("text", .str (inputSchemaStatement s))]) ++
-        (if d.nodes.any (!·.view) && !d.steady.isEmpty then
-          [.obj [("kind", .str "inputsUnchanged"), ("tables", strs (d.steady.map (·.table))), ("text", .str inputsUnchangedText)]] else []) ++
+        (if d.nodes.any (!·.view) && !d.inputs.isEmpty then
+          [.obj [("kind", .str "inputsUnchanged"), ("tables", strs (d.inputs.map (·.table))), ("text", .str inputsUnchangedText)]] else []) ++
         d.states.map (fun s =>
           .obj [("kind", .str "stateSchema"), ("table", .str s.table),
             ("columns", .arr (s.columns.map Schema.Column.toJson)),

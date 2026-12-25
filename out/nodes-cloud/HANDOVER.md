@@ -1,6 +1,6 @@
 # Hand-over of the part "nodes" (operations, tables made by programs): what is open
 
-Point 1 is solved and committed on `d19-nodes` (6120fbb7, then 979b3bb2); points 2 and 3 are open. Work on a branch made from `d19-nodes`. That state contains `d19-incr` at 575281fe and with it `d19` at b069d2b0. All paths below are
+Point 1 is solved and committed on `d19-nodes` (6120fbb7, then 979b3bb2); point 2 is solved (out/nodes-cloud/CHANGES.md); point 3 is open. Work on a branch made from `d19-nodes`. That state contains `d19-incr` at 575281fe and with it `d19` at b069d2b0. All paths below are
 relative to the root of the repository. The analyzer module is not needed for any point here: everything is Lean. What only a machine
 with the module can do is named at the end.
 
@@ -24,7 +24,7 @@ the hypotheses of `Tree.script_tables` are discharged for what `step` delivers. 
 What the theorem does not say, and what no theorem says: which error occurs; that replacing variables and temporary functions when the
 statements are read keeps their meaning; that BigQuery cuts the text at the same places.
 
-## 2. A declared table that an operation creates itself: open, nothing written
+## 2. A declared table that an operation creates itself: SOLVED (what follows is the plan as it was; result: CHANGES.md)
 
 Today a table that a declaration of the project names and that an operation of the closure writes stays in `Delivered.inputs`. So the
 goals assume, for the state before the run, that it has the declared columns (`Verify.InputRow`), and the report asks to confirm that.

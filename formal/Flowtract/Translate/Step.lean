@@ -739,9 +739,44 @@ def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List R
 /-- 意味: 閉包が呼ぶ契約。 -/
 def usedContracts (cs : List ContractDecl) (done : List Done) : List ContractDecl := cs.filter fun c => done.any (·.calls.contains c.callee)
 
+/-- 意味: 終わったノードの、名前と処理の並び。 -/
+def treesOf (done : List Done) : GoogleSql.Tree.Stages := done.map fun d => (d.raw.name, d.source)
+
+/-- **The external inputs of the model.** A declared table that an operation of the closure leaves is none: the nodes after the operation read what it
+leaves (`GoogleSql.Core.after`), and the operation itself does not read what was there before (`operated`), so that nothing of the model depends on the
+rows before the run. An operation that keeps such rows (CREATE TABLE IF NOT EXISTS, DML on a table it did not make) is refused where the table is not its own.
+
+意味: モデルの、外部の入力テーブル。閉包が依存先に宣言するもののうち、閉包の操作が残さないもの。 -/
+def inputsOf (f : Fixed) (done : List Done) : List Schema.Table := f.static.sources.filter fun t => !(treesOf done).leaves.contains t.table
+
+/-- 意味: 宣言されたテーブル `t` の列が、文の作る列 `cols` と、名前・型・順序のとおりに同じこと。BigQuery と同じく、列の名前の大文字と小文字は区別しない。
+値の意味を持たない型の列と、照合順序のある列は、どの列とも同じでない。REQUIRED、長さ、桁は比べない。宣言のそれらは、文が作るテーブルについては、前提に
+使わない。 -/
+def declaredAs (t : Schema.Table) (cols : List (String × SqlType)) : Bool :=
+  t.columns.map (fun c => (fold c.name, columnType? c)) == cols.map fun c => (fold c.1, some c.2)
+
+example : declaredAs ⟨"p.d.t", [{ name := "Id", type := .int64 }]⟩ [("id", .int64)] = true ∧
+    declaredAs ⟨"p.d.t", [{ name := "id", type := .int64 }]⟩ [("id", .string)] = false ∧
+    declaredAs ⟨"p.d.t", [{ name := "id", type := .int64 }, { name := "g", type := .geography }]⟩ [("id", .int64)] = false := by decide +kernel
+
+/-- 意味: 宣言されたテーブルを操作が作るとき、宣言した列が、操作の作る列と違うことの理由。 -/
+def declaredFault? (f : Fixed) (done : List Done) : Option String :=
+  (treesOf done).findSome? fun x => (x.2.others x.1).findSome? fun o =>
+    (f.static.sources.find? fun t => t.table == o.1 && !declaredAs t (x.2.columnsOf o.2)).map fun t =>
+      "the operation " ++ x.1 ++ " makes the table " ++ o.1 ++ " with other columns than are declared for it. Made: " ++
+        ", ".intercalate ((outputTable o.1 (x.2.columnsOf o.2)).columns.map (·.text)) ++ ". Declared: " ++ ", ".intercalate (t.columns.map (·.text)) ++
+        ". Names, types and order have to agree; correct the declaration in the Lean project, or the SQL"
+
+theorem declaredFault_none {f : Fixed} {done : List Done} (h : declaredFault? f done = none) : ∀ x ∈ treesOf done, ∀ o ∈ x.2.others x.1,
+    ∀ t ∈ f.static.sources, t.table = o.1 → declaredAs t (x.2.columnsOf o.2) = true := by
+  intro x hx o ho t ht he
+  have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h x hx) o ho
+  have h2 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) t ht
+  simpa [he] using h2
+
 /-- 意味: 閉包の全体の変換が使う宣言。契約は、閉包が呼ぶものだけ。 -/
 def finalDecls (f : Fixed) (done : List Done) : GoogleSql.Tree.Decls :=
-  { treeDecls f.static.sources f.contracts with contracts := (usedContracts f.contracts done).map (·.contract) }
+  { treeDecls (inputsOf f done) f.contracts with contracts := (usedContracts f.contracts done).map (·.contract) }
 
 /-- One converted node with what is known of it. -/
 def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Converted) : CoreNode :=
@@ -760,7 +795,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
   { framework := i.framework
     target := f.static.tr.name
     nodes := List.zipWith (coreNode sha) p.done cs
-    inputs := f.static.sources
+    inputs := inputsOf f p.done
     contracts := usedContracts f.contracts p.done
     unusedContracts := f.contracts.filter fun c => !p.done.any (·.calls.contains c.callee)
     constants := ⟨i.schemasConstant, f.static.schemasDigest, i.contracts.map (·.1), i.contracts.map (·.2.2)⟩
@@ -816,7 +851,10 @@ theorem outputFault_layout {f : Fixed} {x : GoogleSql.Tree.Converted} (h : outpu
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
   if !p.needed.isEmpty then stopNeed i.responses p.needed
   else if p.done.length ≠ f.static.sqls.length then stopFailed "a node of the closure could be neither converted nor asked for"
-  else match GoogleSql.Tree.Stages.conv (finalDecls f p.done) (p.done.map fun d => (d.raw.name, d.source)) f.static.tr.name with
+  else match declaredFault? f p.done with
+  | some t => stopInput t
+  | none =>
+    match GoogleSql.Tree.Stages.conv (finalDecls f p.done) (treesOf p.done) f.static.tr.name with
     | .error r => stopReasons f.static.tr.name r
     | .ok cs =>
       match cs.findSome? fun x => (outputFault? f x).map (x.name, ·) with
