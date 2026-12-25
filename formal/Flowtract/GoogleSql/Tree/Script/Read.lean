@@ -4,6 +4,7 @@ import Flowtract.GoogleSql.Tree.Script.Inline
 import Flowtract.GoogleSql.Tree.Script.Items
 import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Script.Nodes
+import Flowtract.GoogleSql.Core.Operands
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -38,8 +39,10 @@ What is read and not used, with the reason:
   makes later queries fail, a rounding mode changes the values that are written, a policy changes what a reader gets.
 
 **Default values.** The analyzer never says what the default of a column is, neither at a DEFAULT nor at a column an INSERT leaves out.
-`Default` keeps what the statement creating or altering the table wrote; it is evaluated where a row is written, as BigQuery does. A default
-Flowtract has no meaning for does not refuse the statement that defines it, only one that uses it. For a table that is there before the
+`Default` keeps what the statement creating or altering the table wrote; its value is computed by the statement that writes the row. BigQuery
+computes it when the row is written, which is not the moment the statement begins. So a default that needs the current time is one
+Flowtract has no meaning for (`asksNow`): in the model it would be equal to CURRENT_TIMESTAMP in the same statement. A default Flowtract
+has no meaning for does not refuse the statement that defines it, only one that uses it. For a table that is there before the
 run the defaults are those of its creation: a **premise** outside the model, written to `Scope.notes` where it is used.
 
 **ALTER TABLE on columns** (`Scope.alterOf`). The actions are applied in their order to what is known of the table. If they change the
@@ -113,6 +116,46 @@ structure ScopeVar where
   type : Ty
   table : String
 
+/-- **Which moment a function asks for, by its name.** Outside a transaction every function gets the moment at which its statement begins. In a
+transaction CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME give the moment at which the transaction began, and CURRENT_DATETIME that at
+which the statement begins (https://docs.cloud.google.com/bigquery/docs/transactions does not list it). For a CAST with FORMAT, which takes a
+missing year or month from the current date, the documents do not say it.
+
+意味: トランザクションの中で、関数がどの時刻を使うか。
+
+* `transaction` — トランザクションが始まった時刻
+* `statement` — 文が始まる時刻
+* `unsaid` — 公式の文書が述べていない -/
+inductive NowKind where
+  | transaction
+  | statement
+  | unsaid
+  deriving DecidableEq, Repr
+
+/-- 意味: 関数の意味が、現在の時刻を使うこと。 -/
+def Op.asksNow : Op → Bool
+  | .fn f | .safe f => f.readsClock
+  | .byForm _ l => l.any fun x => x.now || x.fn.readsClock
+  | .atNow .. => true
+  | _ => false
+
+/-- 意味: 解析器での名前 `n` の関数が使う、現在の時刻の種類。時刻を使わなければ「なし」。 -/
+def nowKind? (n : String) : Option NowKind :=
+  if ops.any fun x => x.1.1 == n && x.2.asksNow then
+    some (if ["GoogleSQL:current_timestamp", "GoogleSQL:current_date", "GoogleSQL:current_time"].contains n then .transaction else .statement)
+  else none
+
+/-- 意味: メッセージ `m` の中の関数の呼び出しと、書式を指定した変換が使う、現在の時刻の種類。変換では、書式に年や月があるかを見ずに、使うとする。 -/
+def nowKinds (m : Msg) : List NowKind :=
+  [NowKind.transaction, .statement, .unsaid].filter fun k => tally (fun _ => false) (fun y =>
+    (y.type == "googlesql.ResolvedCastProto" && (y.get? "format").isSome && k = .unsaid) || y.type == "googlesql.FunctionRefProto" && match y.get? "name" with
+      | some [.str n] => nowKind? n == some k
+      | _ => false) m != 0
+
+/-- 意味: トランザクションについて、外で確かめること。 -/
+def transactionNote : String :=
+  "A part of the script runs in a transaction. The formal model runs its statements in order, like others. A run in which the transaction is aborted (for example by a conflict with other processing) fails and is outside the model. Where one of its statements uses the current time, the moment meant is the beginning of the transaction for CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME, and the beginning of the statement for CURRENT_DATETIME."
+
 /-- **What a statement of a script sees.**
 
 意味: 文の前に見えるもの。
@@ -126,7 +169,8 @@ structure ScopeVar where
 * `functions` — ここまでのすべてのジョブで、スクリプトが作った関数の名前
 * `job` — ジョブの番号。変数のテーブルの名前を、ジョブごとに違うものにする
 * `notes` — ここまでの文について、モデルの外で確かめること。行と列を変えないので読み飛ばした文が成功すること、など
-* `copied` — LIKE、COPY、CLONE の元のテーブルのうち、スクリプトの外のもの。NOT NULL、長さ、既定の値が無いことを前提にしている -/
+* `copied` — LIKE、COPY、CLONE の元のテーブルのうち、スクリプトの外のもの。NOT NULL、長さ、既定の値が無いことを前提にしている
+* `within` — トランザクションの中なら、その中のここまでの文が使った、現在の時刻の種類 -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -138,6 +182,7 @@ structure Scope where
   notes : List String := []
   ended : List String := []
   copied : List String := []
+  within : Option (List NowKind) := none
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
@@ -573,6 +618,8 @@ def readDefault (e : Rule Msg Expr) (m : Msg) : Default :=
   | some x =>
     if !queryFree x || tally (fun _ => false) (fun y => ["googlesql.ResolvedColumnRefProto", "googlesql.ResolvedWithExprProto"].contains y.type) x != 0 then
       .unknown "it reads a query, a variable or a column"
+    else if !(nowKinds x).isEmpty then
+      .unknown "it uses the current time, and BigQuery computes it when the row is written, a moment the formal model does not know"
     else match e.parse x with
       | .ok v => .expr ⟨eraseMsg x⟩ v
       | .error r => .unknown ("it is outside the supported range: " ++ r.first.describe)
@@ -1553,17 +1600,21 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
   | .noted note => .ok ([], { s with notes := s.notes ++ [note] })
+  | .transaction begins => .ok ([], { s with notes := s.notes ++ [transactionNote], within := if begins then some [] else none })
   | .statement _ => do let (r, joined) ← it.raw env s m; r.commands s joined
   | .declare names true => do s.setOf true names (← (← it.raw env s m).1.asQuery)
   | .set name => do s.setOf false [name] (← (← it.raw env s m).1.asQuery)
   | .fields names => do s.setOf false names (← s.fieldsQuery (← (← it.raw env s m).1.asQuery))
+
+/-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/
+def Scope.momentsAfter (s : Scope) (m : Msg) : Option (List NowKind) := s.within.map fun l => (l ++ nowKinds (inlined s.funs m)).eraseDups
 
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。式の一部を変数の値によって計算したり
 しなかったりする文は、`unprotected` なら断る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。
-作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
+トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   withReasons (tableReasons it.sql m) <| if it.guarded && unprotected (inlined s.funs (unplaced m)) then
     refuse (.value "script" "IF or CASE" "a subquery, or a call of a function defined elsewhere, in a statement or condition that is run on some paths only"
@@ -1571,8 +1622,11 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
   else if hidesFlag m then
     refuse (.value "script" "a name" "a column whose name begins with flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_"
       "another name; Flowtract uses these names for conditions and for values it hands on")
+  else if (s.momentsAfter m).any (·.length > 1) then
+    refuse (.value "script" "BEGIN TRANSACTION" "statements that use the current time in different ways: in a transaction CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME give the time at which the transaction began, CURRENT_DATETIME the time at which the statement begins, and for a CAST with FORMAT the documents do not say it"
+      "one of these ways in a transaction, for example DATETIME(CURRENT_TIMESTAMP()) in place of CURRENT_DATETIME()")
   else do
-    let x ← it.effect env s m
+    let x ← it.effect env { s with within := s.momentsAfter m } m
     match firstOnlyCase? (x.2.tables.map (·.name) ++ x.2.dropped ++ x.2.ended) with
     | some (a, b) => refuse (.written (some b) a)
     | none => .ok (x.1, { x.2 with notes := x.2.notes ++ environmentNotes it.sql m })

@@ -368,7 +368,7 @@ def fixed : List (String × String) :=
      "スクリプトの中の、エラーで終わる実行だけが通る部分（RAISE で終わる分岐か、ブロックのハンドラー）は読んでいない。成功する実行では、何も変えないためである。失敗した実行が表に残すものは、形式モデルの外にある。"),
     -- op.statement
     (GoogleSql.Tree.transactionNote,
-     "スクリプトの一部は、トランザクションの中で実行される。形式モデルは、その文を、ほかの文と同じように順に実行する。トランザクションが中断される実行（例えば、ほかの処理との競合による）は失敗であり、形式モデルの外にある。"),
+     "スクリプトの一部は、トランザクションの中で実行される。形式モデルは、その文を、ほかの文と同じように順に実行する。トランザクションが中断される実行（例えば、ほかの処理との競合による）は失敗であり、形式モデルの外にある。文が現在の時刻を使うとき、CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_TIME が表すのはトランザクションの始まりの時点であり、CURRENT_DATETIME が表すのは文の始まりの時点である。"),
     -- ne.requirementTitle
     ("normal execution: on every input that satisfies the stated assumptions, the pipeline runs successfully in the formal model",
      "明示された前提を満たすすべての入力について、形式モデル上でパイプラインが正常に実行される"),
