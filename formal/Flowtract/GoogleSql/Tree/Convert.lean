@@ -205,6 +205,12 @@ def sqlType (t : Ty) : V SqlType :=
   | some s => .ok s
   | none => refuse (.exprType t.show)
 
+theorem sqlType_ok {t : Ty} {s : SqlType} (h : sqlType t = .ok s) : t.sql? = some s := by
+  unfold sqlType at h
+  split at h
+  · cases h; assumption
+  · simp [refuse] at h
+
 /-- The plan has the types the analyzer states. -/
 def checked (D : Decls) (o : Outer) (p : Plan) : V Plan := do
   let ts ← p.cols.mapM fun c => sqlType c.type
@@ -217,6 +223,8 @@ def checked (D : Decls) (o : Outer) (p : Plan) : V Plan := do
 def Op.expr (t : SqlType) : Op → List Core.Expr → Option Core.Expr
   | .fn f, as => some (.call f as)
   | .safe f, as => some (.safe f as)
+  | .atNow false f, as => some (.call f (.call .now [] :: as))
+  | .atNow true f, as => some (.safe f (.call .now [] :: as))
   | .greater true, [a, b] => some (.call .lt [b, a])
   | .greater false, [a, b] => some (.call .le [b, a])
   | .notEqual, [a, b] => some (.call .not [.call .eq [a, b]])
@@ -495,7 +503,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
         if as.any fun a => (partOf a).isSome then refuse (.external "function" f.name)
         .ok (.col (cur.length + hs.length), hs ++ [.call c es])
       | none =>
-        let e ← orRefuse (bareFn f) (do (← (← opOf f.name (as.filterMap partOf)).withSafe f.safe).expr s es)
+        let e ← orRefuse (bareFn f) ((calledOp f.name (as.filterMap partOf) f.safe (some s) es.length).bind (·.expr s es))
         .ok (e, hs)
   | .cast t a safe => do
     let (e, hs) ← a.conv D W o cur

@@ -34,7 +34,7 @@ the run, not with the text of this module).
 namespace Flowtract.Verify
 
 open Flowtract.Adapter (Json)
-open Flowtract.Translate (renderJson strs nat ContractDecl relSyn typeSyn calleeSyn modelColumns contractStatement sizeStatement OrderingDependency)
+open Flowtract.Translate (renderJson strs nat ContractDecl relSyn stageSyn typeSyn calleeSyn modelColumns contractStatement sizeStatement OrderingDependency)
 open Flowtract.GoogleSql.Core (Datum Value Row Table SqlType SizeKind)
 open Flowtract.Schema (leanStr)
 
@@ -134,20 +134,18 @@ def useName : AssumptionUse → String
   | .undetermined => "undetermined"
 
 def aboutName : AssumptionAbout → String
-  | .initialState => "initialState"
   | .preState => "stateBeforeUpdate"
+  | .generated => "statedByFlowtract"
   | .otherInputs => "otherInputs"
 
 def closureName : ClosureStatus → String
   | .supported => "supported"
   | .unresolved => "unresolved"
   | .illTyped => "illTyped"
-  | .unsupportedUpdate => "unsupportedUpdate"
 
 def supportName : NodeSupport → String
   | .supported => "supported"
   | .unresolved => "unresolved"
-  | .unsupportedUpdate _ => "unsupportedUpdate"
 
 /-- 意味: 前提の出どころの、機械可読の名前。 -/
 def originName : PremiseOrigin → String
@@ -459,8 +457,8 @@ def viewScope : String :=
 /-- Whether the target of a model is a logical view.
 
 意味: モデルの最終成果物が論理ビューであるか。 -/
-def viewTarget (m : Model) : Bool :=
-  m.nodes.any fun x => x.1 == m.target && x.2.isView
+def viewTarget (P : Program) : Bool :=
+  P.nodes.any fun x => x.1 == P.target && x.2.isView
 
 /-- **Where the requirement system of a run was read from**: facts of the invocation and of
 the project that the report repeats so that a reader can find what was verified. They take
@@ -541,26 +539,34 @@ def findText (s : Spec.System) (key : String × ObligationKind) : Option Proposi
 def namesLean (ns : List Lean.Name) : String :=
   "[" ++ ", ".intercalate (ns.map (·.toString)) ++ "]"
 
-/-- The Lean term of a concrete goal, with `model` for the model of the run. `all` is the constant of the contracts
+/-- The Lean term of a concrete goal, with `model` for the model of the run, or `program` where the pipeline has cases (a table that
+keeps its content between runs) or scripts. `all` is the constant of the contracts
 the project names, or `[]`.
 
-意味: 具体的な証明目標の、Lean の項としての文字（モデルは `model` と書く。`all` は契約の定数の名前で、無ければ `[]`）。証拠が挙げる定理は、
+意味: 具体的な証明目標の、Lean の項としての文字（モデルは `model` と書く。内容を持ち越すテーブルか、いくつもの文からなるノードが
+あれば、場合をすべて含むパイプラインを `program` と書く。`all` は契約の定数の名前で、無ければ `[]`）。証拠が挙げる定理は、
 この形で、`model` が今回の実行のモデルである型を持たなければならない。
 
 例: `Flowtract.Verify.postGoal model [] Shop.amountsPositive []`。 -/
-def GoalTerm.lean (all : String) : GoalTerm → String
-  | .post s as => "Flowtract.Verify.postGoal model " ++ all ++ " " ++ s.toString ++ " " ++ namesLean as
-  | .success s as => "Flowtract.Verify.successGoal model " ++ all ++ " " ++ s.toString ++ " " ++ namesLean as
-  | .run as => "Flowtract.Verify.runGoal model " ++ all ++ " " ++ namesLean as
-  | .sat as => "Flowtract.Verify.satGoal model " ++ all ++ " " ++ namesLean as
-  | .postRefutes s as c =>
-    "Flowtract.Verify.postRefutes model " ++ all ++ " " ++ s.toString ++ " " ++ namesLean as ++ " " ++ c.toString
-  | .runRefutes as c => "Flowtract.Verify.runRefutes model " ++ all ++ " " ++ namesLean as ++ " " ++ c.toString
+def GoalTerm.lean (plain : Bool) (all : String) (g : GoalTerm) : String :=
+  let term (name : String) (args : List String) : String :=
+    (if plain then "Flowtract.Verify." ++ name ++ " model " else "Flowtract.Verify.Program." ++ name ++ " program ") ++ " ".intercalate (all :: args)
+  match g with
+  | .post s as => term "postGoal" [s.toString, namesLean as]
+  | .success s as => term "successGoal" [s.toString, namesLean as]
+  | .run as => term "runGoal" [namesLean as]
+  | .sat as => term "satGoal" [namesLean as]
+  | .postRefutes s as c => term "postRefutes" [s.toString, namesLean as, c.toString]
+  | .runRefutes as c => term "runRefutes" [namesLean as, c.toString]
+
+/-- 意味: 目標を、場合分けの無い形式モデルで述べるか。どのノードも 1 つの問い合わせで作り直すときに限る。そうでなければ、場合をすべて含む
+パイプラインで述べる。どちらの形でも、検査が確かめる命題は同じである（`Program.plain_program`、`Model.program_post` など）。 -/
+def Input.plain (i : Input) : Bool := i.model.plain?.isSome
 
 /-- 意味: 証明目標の中で、プロジェクトの契約を指す項。契約の定数の名前か、無ければ空の並び。 -/
 def Input.contractsTerm (i : Input) : String := i.translation.constants.contracts.getD "[]"
 
-def Input.goalLean (i : Input) (g : GoalTerm) : String := g.lean i.contractsTerm
+def Input.goalLean (i : Input) (g : GoalTerm) : String := g.lean i.plain i.contractsTerm
 
 /-- 意味: 正常実行の命題に明示された前提の定数の名前。共通の前提、続いて、すべての命題の前提のうち
 共通の前提に無いもの（重複なし）。要件体系が名前で挙げた前提の全体である。 -/
@@ -587,6 +593,14 @@ def nodeColumns (i : Input) (node : String) : List String :=
   match i.translation.nodes.find? (·.name == node) with
   | some n => n.columns.map (·.1)
   | none => []
+
+/-- 意味: 場合 `p` に実行する文のうち、`node` という名前のテーブルを作る文の、出力の列の名前と型の名前。いくつもの文からなるノードの、途中の
+テーブルにも使える。無ければ空。 -/
+def statementColumns (i : Input) (p : Case) (node : String) : List String × List String :=
+  match (i.translation.trees.nodes p).find? (·.name == node) with
+  | some y => (y.stmt.output.map (·.1), y.stmt.output.map fun c =>
+      match GoogleSql.Tree.sqlType c.2.type with | .ok t => t.text | .error _ => "")
+  | none => ([], [])
 
 /-- 意味: 反例の出力の行を示すときの、最終テーブルの列の名前。仕様が述べる名前を、位置の順に使う（命題は位置で列を
 指し、人はその名前で命題を読む）。SQL の出力の列の名前との違いは、出力の列の項目が別に示す。述べる列が読み取れないか、
@@ -651,7 +665,8 @@ counterexample this list is empty. Computed for the report, to name the columns 
 意味: 候補の入力に、宣言されたテーブルが持ちえない値がある列（テーブルと列の名前）。型の違う値、REQUIRED の場所の NULL、NULL の配列、
 NULL の要素を持つ配列。それを持つ候補が反例として確認されることは無い（`InputRow`）。確認されなかった候補の作成者に列を示すために
 計算する。 -/
-def unfitColumns (m : Model) (cx : Counterexample) : List (String × String) :=
+def unfitColumns (P : Program) (cx : Counterexample) : List (String × String) :=
+  let m := cx.model P
   cx.inputs.flatMap fun x =>
     match m.inputs.find? (·.table == x.1) with
     | none => []
@@ -665,15 +680,15 @@ def unfitColumns (m : Model) (cx : Counterexample) : List (String × String) :=
 def unfitText : String :=
   "The input of the candidate has a value that the declared table cannot hold: a value of another type, a NULL where the declaration says REQUIRED, a NULL array or an array with a NULL element. Such an input is never confirmed as a counterexample (Flowtract.Verify.InputRow). The proof goals do not speak about such an input either. If the real table can hold it, the declared schema is wrong and has to be corrected; an array column of BigQuery never holds NULL and has no NULL element."
 
-/-- 意味: モデルの中のテーブル（宣言された入力テーブル、または閉包のノード）の、値のモデルでの列の名前と
+/-- 意味: 実行の前に読めるテーブルの宣言。外部の入力テーブルと、内容を持ち越すテーブルの期待するスキーマ。 -/
+def Input.before (i : Input) (table : String) : Option Schema.Table := (i.model.inputs ++ i.model.states).find? (·.table == table)
+
+/-- 意味: 場合 `p` のモデルの中のテーブル（実行の前に読めるテーブル、または実行する文の結果）の、値のモデルでの列の名前と
 型の名前。どちらでもなければ空。報告で、行の値（NULL を含む）に型を添えるために使う。 -/
-def tableColumnsOf (i : Input) (table : String) : List String × List String :=
-  match i.model.inputs.find? (·.table == table) with
+def tableColumnsOf (i : Input) (p : Case) (table : String) : List String × List String :=
+  match i.before table with
   | some t => (keptNames t, keptTypes t)
-  | none =>
-    match i.translation.nodes.find? (·.name == table) with
-    | some n => (n.columns.map (·.1), n.columns.map (·.2.text))
-    | none => ([], [])
+  | none => statementColumns i p table
 
 /-- **The stated cause of a failing run as a document.** `confirmed` says whether the
 candidate was confirmed: only then is the cause a confirmed fact.
@@ -681,10 +696,10 @@ candidate was confirmed: only then is the cause a confirmed fact.
 意味: 失敗する実行について述べられた原因の文書。`confirmed` は、候補が確認されたかどうか。確認された
 ときに限り、原因は確認された事実である。 -/
 def causeJson (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSql.Core.NodeCause) : Json :=
-  let source := cx.sourceOf i.model c
-  let t := (source.map (tableColumnsOf i)).getD ([], [])
+  let source := cx.sourceOf (cx.model i.model) c
+  let t := (source.map (tableColumnsOf i cx.case)).getD ([], [])
   .obj ([("confirmedByKernel", .bool confirmed)] ++
-    causeMembers i.model (fun n => (tableColumnsOf i n).1) (nodeColumns i c.node) cx c ++
+    causeMembers (cx.model i.model) (fun n => (tableColumnsOf i cx.case n).1) (statementColumns i cx.case c.node).1 cx c ++
     -- the table the row is a row of (`sourceOf_fact`), and its columns
     [("sourceTable", optStr source), ("rowColumns", strs t.1), ("rowColumnTypes", strs t.2)] ++
     [("text", .str (if confirmed then causeScope
@@ -719,6 +734,10 @@ def referenceCode : Reference → String
   | .written => "asWritten"
   | .early => "earlyEvaluation"
 
+/-- 意味: 反例の場合について述べる文。 -/
+def caseScope : String :=
+  "The counterexample is a run of this case. A table that keeps its content between runs is present before the run exactly if the data list its rows (an empty table is present; a table that is not listed does not exist yet). The rows listed for it are its content BEFORE the run. A full refresh is asked for only where the project permits one."
+
 /-- **The data of a counterexample as a document**: per declared input table the names of
 the columns of the value model and the rows; the days of the run and the answers of external processing it assumes;
 the presented outcome (the output table with the column names of the target, or the error with its place, if stated);
@@ -728,10 +747,15 @@ the note of the author, marked as not checked.
 （対象の列の名前つきの出力のテーブル、またはエラーと、述べていればその場所）。作成者の覚え書き（Flowtract が
 確かめていないことを明記する）。 -/
 def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) : Json :=
-  .obj [("inputs", .arr (cx.inputs.map fun x =>
+  .obj [("case", if i.model.states.isEmpty then .null else .obj
+      [("tablesThatKeepTheirContent", .arr (i.model.states.map fun t =>
+        .obj [("table", .str t.table), ("beforeTheRun", .str (if (cx.case t.table).present then "present" else "absent")),
+          ("fullRefresh", .bool (cx.case t.table).refresh)])),
+       ("text", .str caseScope)]),
+    ("inputs", .arr (cx.inputs.map fun x =>
       .obj [("table", .str x.1),
-        ("columns", strs (((i.model.inputs.find? (·.table == x.1)).map keptNames).getD [])),
-        ("columnTypes", strs (((i.model.inputs.find? (·.table == x.1)).map keptTypes).getD [])),
+        ("columns", strs (((i.before x.1).map keptNames).getD [])),
+        ("columnTypes", strs (((i.before x.1).map keptTypes).getD [])),
         ("rows", rowsJson x.2)])),
     ("days", .arr (cx.days.map fun d => .obj [("node", .str d.1), ("day", .str (dateText d.2))])),
     ("times", .arr (cx.times.map fun d => .obj [("node", .str d.1), ("time", .str (timestampText d.2))])),
@@ -1038,16 +1062,23 @@ def assumptionJson (i : Input) (row : AssumptionRow) : Json :=
 def statedKindsText : String :=
   "The assumptions an author states are of exactly two kinds. A common assumption (`commonAssumptions` of the requirement system) is a premise of every proposition and of normal execution. An individual assumption (`assumptions` of a proposition) is a premise of that proposition and of normal execution. The goal of a proposition is stated under the common assumptions and its own individual ones; the goal of normal execution under all of them. Every proof needs a satisfiability witness of exactly the set its goal is stated under. Every goal has further premises that nobody writes per proposition: the declared schemas of the input tables, the contracts of the external processing the SQL calls, and, where the SQL measures sizes, the capacity of the execution environment."
 
+/-- 意味: 内容を持ち越すテーブルの、期待するスキーマを述べる文。実際のテーブルのスキーマは読んでいない。 -/
+def existingSchemaText (e : Pipeline.ExpectedTable) : String :=
+  "Where the table " ++ e.table ++ " exists before the run, it is a table with exactly these columns in this order: " ++
+    ", ".intercalate (e.columns.map fun c => c.name.getD "(unnamed)" ++ " " ++ c.type.text) ++
+    ". This is what the SQL of the node makes; the real table was not looked at."
+
 def premiseJson : OutsidePremise → Json
   | .noInterference tables =>
     .obj [("kind", .str "noInterference"), ("tables", strs tables),
       ("text", .str "Nothing outside the dependency closure (other actions, hooks, other projects, manual changes) writes these tables between the statements of the run.")]
   | .standardUpdate =>
     .obj [("kind", .str "standardUpdate"),
-      ("text", .str "The framework creates and updates each table with its standard statements: the table of a node is replaced as a whole by the result of its query, and a logical view is created with the query of its node.")]
+      ("text", .str "The framework creates and updates each table with its standard statements: the table of a node is replaced as a whole by the result of its query, a table that keeps its content is updated by the statements shown for its case, and a logical view is created with the query of its node.")]
   | .existingSchema e =>
     .obj [("kind", .str "existingSchema"), ("table", .str e.table),
-      ("text", .str "The existing table has the expected schema.")]
+      ("columns", .arr (e.columns.map fun c => .obj [("name", optStr c.name), ("type", .str c.type.text)])),
+      ("text", .str (existingSchemaText e))]
   | .inputSchema t =>
     .obj [("kind", .str "inputSchema"), ("table", .str t.table),
       ("columns", .arr (t.columns.map Schema.Column.toJson)),
@@ -1629,7 +1660,7 @@ def factProblems (i : Input) (role : String) (f : TheoremFact) : List String :=
 def causeLines (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSql.Core.NodeCause) : List String :=
   [(if confirmed then "          cause CONFIRMED by the kernel (one cause, not the only possible one): "
      else "          cause stated by the author (NOT confirmed): ") ++
-      "node " ++ c.node ++ "; " ++ placeText i.model (fun n => (tableColumnsOf i n).1) (nodeColumns i c.node) cx c ++
+      "node " ++ c.node ++ "; " ++ placeText (cx.model i.model) (fun n => (tableColumnsOf i cx.case n).1) (statementColumns i cx.case c.node).1 cx c ++
       (if c.at_.row.isEmpty then "" else "; row (" ++ ", ".intercalate (c.at_.row.map cellText) ++ ")") ++
       "; error: " ++ errorText c.at_.err] ++
   (if confirmed then ["          " ++ causeScope] else []) ++ ["          " ++ namesScope]
@@ -1643,9 +1674,12 @@ def tableLines (indent : String) (columns : List String) (t : Table) : List Stri
 
 意味: 文の報告での、反例のデータの行。入力テーブルごとの列と行、提示された結果、作成者の覚え書き。 -/
 def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String :=
+  (if i.model.states.isEmpty then [] else ["        case: " ++ "; ".intercalate (i.model.states.map fun t =>
+    t.table ++ (if (cx.case t.table).present then " exists before the run" else " does not exist yet") ++
+      (if (cx.case t.table).refresh then ", full refresh" else ""))]) ++
   cx.inputs.flatMap (fun x =>
-    ["        input table " ++ x.1 ++ " (the columns of the value model, in declared order):"] ++
-      tableLines "          " (((i.model.inputs.find? (·.table == x.1)).map keptNames).getD []) x.2) ++
+    ["        " ++ (if i.model.states.any (·.table == x.1) then "table before the run " else "input table ") ++ x.1 ++ " (the columns of the value model, in declared order):"] ++
+      tableLines "          " (((i.before x.1).map keptNames).getD []) x.2) ++
   cx.days.map (fun d => "        day of the run of " ++ d.1 ++ ": " ++ dateText d.2) ++
   cx.times.map (fun d => "        beginning of the run of " ++ d.1 ++ ": " ++ timestampText d.2) ++
   (if cx.builtins.isEmpty then [] else ["        values of functions. " ++ assumedValuesText]) ++
@@ -1697,7 +1731,7 @@ def candidateLines (i : Input) (en : Entry) : List String :=
         ", ".intercalate (i.translation.nodes.map (·.name)),
      "        confirmed by the Lean kernel: the theorem proves " ++
         ((en.expected.map fun x => i.goalLean x.proof).getD "") ++
-        " (`model` is the model of this run); allowed axioms only",
+        " (`" ++ (if i.plain then "model" else "program") ++ "` is the model of this run); allowed axioms only",
      "        premises that hold on the input: the declared schemas of " ++
         ", ".intercalate (i.model.inputs.map (·.table)) ++
         " (every row is one the declared table can hold); stated assumptions (" ++
@@ -1852,8 +1886,8 @@ def premiseText : OutsidePremise → String
   | .noInterference _ =>
     "Nothing outside the dependency closure writes the tables of the closure during the run."
   | .standardUpdate =>
-    "The framework replaces the table of each node as a whole by the result of its query, and creates a logical view with the query of its node."
-  | .existingSchema e => "The existing table " ++ e.table ++ " has the expected schema."
+    "The framework replaces the table of each node as a whole by the result of its query, updates a table that keeps its content by the statements shown for its case, and creates a logical view with the query of its node."
+  | .existingSchema e => existingSchemaText e
   | .inputSchema t => inputSchemaText t
 
 def PrintedPremise.text : PrintedPremise → String
@@ -2072,6 +2106,16 @@ module. A goal of a proposition has a name in guillemets followed by its kind
 識別子に種類を続けたものなので、重なることは無い。 -/
 def runGoalName : String := "normalExecution"
 
+/-- The pipeline of a run with all its cases as Lean source.
+
+意味: 今回の実行のパイプラインを、場合をすべて含む形で Lean のソースにしたもの。ノードは、1 つの問い合わせ、文の並び、場合ごとの文の並びのどれか。 -/
+def programLean (P : Program) : String :=
+  let block (xs : List String) := "[" ++ (if xs.isEmpty then "" else "\n" ++ ",\n".intercalate xs) ++ " ]"
+  "{ target := " ++ leanStr P.target ++ "\n    inputs := " ++ block (P.inputs.map Schema.Table.lean) ++
+  "\n    states := " ++ block (P.states.map Schema.Table.lean) ++
+  (if P.contracts.isEmpty then "" else "\n    contracts := " ++ block (P.contracts.map contractLean)) ++
+  "\n    nodes := " ++ block (P.nodes.map fun n => "  (" ++ leanStr n.1 ++ ", " ++ (stageSyn n.2).lean "      " ++ ")") ++ " }"
+
 /-- **The generated Lean module**: the model of the run and, for every proposition of the
 requirement system, the goal under the assumptions stated for it and the goal of their
 satisfiability; then the goal of normal execution under all the stated assumptions and
@@ -2101,12 +2145,15 @@ def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Nam
   "A proof counts only together with a theorem of the satisfiability goal (`….sat`).\n" ++
   "Instead of `….sat`, which `satGoal` states, the theorem may prove the stronger `Flowtract.Verify.satShown`\nwith `.filled`: that the assumptions also hold together when the input tables have rows. The report says which was shown.\n" ++
   "Every goal has as a premise that the input tables hold only rows their declared schemas permit\n(`Flowtract.Verify.InputRow`)" ++
+  (if i.model.states.isEmpty then "" else ", that a table that keeps its content has, where it exists before the run, the\ncolumns its node makes") ++
   (if i.model.contracts.isEmpty then "" else ", that external processing satisfies its contracts") ++
   (if i.translation.premises.isEmpty then "" else ", that the sizes the SQL measures fit INT64") ++ ".\n" ++
   "A verification is established only if the goal of normal execution (`normalExecution`) is\nproved as well.\n-/\n\n" ++
   "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++
-  "/-- The formal model of this run. -/\ndef model : Flowtract.Verify.Model :=\n  " ++
-  i.model.lean ++ "\n\n" ++
+  (match i.model.plain? with
+    | some m => "/-- The formal model of this run. -/\ndef model : Flowtract.Verify.Model :=\n  " ++ m.lean
+    | none => "/-- The formal model of this run, with every case: which tables that keep their content exist before the run, and which are\nfully refreshed. `program.at p` is the model of the case `p`. -/\n" ++
+        "def program : Flowtract.Verify.Program :=\n  " ++ programLean i.model) ++ "\n\n" ++
   String.join (i.system.propositions.map fun p =>
     "/-- Goal of proposition " ++ inComment p.id ++ " (" ++ kindName p.kind ++ "). -/\n" ++
     "def " ++ goalName p.id p.kind ++ " : Prop :=\n  " ++
@@ -2160,7 +2207,9 @@ def contextOf (i : Input) (imports : List String) (library : List Digest)
     deps := deps
     limit := limit
     lowered := fun d => (i.translation.nodes.find? (·.definitionDigest == d)).map fun n =>
-      (relSyn n.query).lean ""
+      match n.stage with
+        | .table q _ | .view q _ => (relSyn q).lean ""
+        | x => (stageSyn x).lean ""
     goalText := fun g => (i.spec.propositions.zip i.system.allPropositions).findSome? fun (ps, p) =>
       if genGoal i.spec i.impl.version ps (i.spec.statedFor ps) = g then
         some (
@@ -2301,6 +2350,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
       ("lean", .str moduleSource)]),
     ("model", .obj [("target", .str i.model.target),
       ("inputs", .arr (i.model.inputs.map Translate.sourceJson)),
+      ("tablesThatKeepTheirContent", .arr (i.model.states.map Translate.sourceJson)),
       ("nodes", .arr (i.translation.nodes.map Translate.nodeJson)),
       ("contracts", .arr (i.translation.contracts.map (PrintedPremise.toJson ∘ .contract i.contractsTerm))),
       ("generatedPremises", .arr (i.translation.premises.map fun p => PrintedPremise.toJson (.environment p.1 p.2)))]),

@@ -146,7 +146,7 @@ theorem Op.early_fine {t : Core.SqlType} {ρ : Row} {op : Op} {es : List Core.Ex
 
 theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {op : Op} {s : Core.SqlType} {e : Core.Expr}
     (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = none)
-    (ho : (opOf f.name (as.filterMap partOf)).bind (·.withSafe f.safe) = some op) (he : op.expr s es = some e)
+    (ht : t.sql? = some s) (ho : calledOp f.name (as.filterMap partOf) f.safe (some s) es.length = some op) (he : op.expr s es = some e)
     (L : LSim (meaning D w node) x o w db node ρo cur (valueArgs as) es hs) :
     ESim (meaning D w node) x o w db node ρo cur (.call f t as) e hs := by
   intro ρ hcl r res hr hv
@@ -156,9 +156,11 @@ theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
     obtain ⟨ρ', h1, h2⟩ := L ρ hcl hr.1 _ (picks_ok hr ha)
     refine ⟨ρ', h1, fun tail hf => ?_⟩
     obtain ⟨h3, h4⟩ := Op.expr_value he hf
-    simp only [meaning, hc] at hm
+    simp only [meaning, hc, ht] at hm
     obtain ⟨op', h5, rfl⟩ := hm
-    rw [ho] at h5; cases h5
+    have hl := Each.length (h2 tail)
+    rw [List.length_map] at hl
+    rw [← hl, ho] at h5; cases h5
     rw [got_ok (h2 tail) h3, h4]
   | callErr _ ha =>
     obtain ⟨a, hm, hv⟩ := exprs_error ha
@@ -167,7 +169,7 @@ theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
     exact ⟨ρ', h1, fun tail hf => (got_error (h2 tail) h4 (Op.expr_value he hf).1).elim⟩
   | callForm _ ha hm =>
     obtain ⟨-, op', h5, hE⟩ := hm
-    rw [ho] at h5; cases h5
+    cases called_early ho h5 hE
     obtain ⟨ρ', h1, h2⟩ := L ρ hcl hr.1 _ (operands_picks hr ha)
     refine ⟨ρ', h1, fun tail hf => ?_⟩
     rw [got_all (h2 tail) (Op.expr_value he hf).1] at hE

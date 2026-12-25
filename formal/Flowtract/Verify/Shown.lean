@@ -67,8 +67,8 @@ theorem shown_is_proved (i : Input) (L : Project)
             a.toString ∈ shownCommonAssumptions g.item) ∧
           L.req (Spec.refOf i.consts n).2 = some rd ∧
           (used.map (Spec.refOf i.consts)).map L.assume = as.map (some ·.toPremise) ∧
-          ((q.kind = kindWord .post ∧ postGoal i.model L.contracts rd as) ∨
-            (q.kind = kindWord .success ∧ successGoal i.model L.contracts rd as)) := by
+          ((q.kind = kindWord .post ∧ i.model.postGoal L.contracts rd as) ∨
+            (q.kind = kindWord .success ∧ i.model.successGoal L.contracts rd as)) := by
   obtain ⟨g, hg, ht, hid, -, hparts, hcommon⟩ := system_shown limit x b group i.system hs
     false r (List.mem_append_left _ (List.mem_map.2 ⟨r, hr, rfl⟩))
   refine ⟨g, hg, ht, hid, fun q hq => ?_⟩

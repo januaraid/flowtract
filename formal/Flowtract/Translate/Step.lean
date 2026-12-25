@@ -181,27 +181,7 @@ def prepared (sha : ByteArray → String) (ds : Descriptors) (responses : List R
   if !Dependency.checkClosure g f.static.tr.name f.static.tr.closure then stopInput (closureDiagnosis g f.static.tr.closure)
   pure (mentioned, g)
 
-/-! ## The output of a node, as a table for the nodes after it -/
-
-mutual
-def colType : SqlType → Schema.ColType
-  | .bool => .bool | .int64 => .int64 | .float64 => .float64 | .string => .string
-  | .date => .date | .timestamp => .timestamp | .json => .json
-  | .numeric => .numeric | .bignumeric => .bignumeric | .bytes => .bytes | .time => .time | .datetime => .datetime | .interval => .interval | .geography => .geography
-  | .range .date => .range .date | .range .datetime => .range .datetime | .range .timestamp => .range .timestamp
-  | .array t => colType t
-  | .struct fs => .struct (colFields fs)
-def colFields : List (String × SqlType) → List Schema.Field
-  | [] => []
-  | (n, t) :: fs => .mk n (colType t) (modeOf t) :: colFields fs
-def modeOf : SqlType → Schema.Mode
-  | .array _ => .repeated
-  | _ => .nullable
-end
-
-/-- 意味: ノードの出力を、それを読む文の解析のために宣言した表。 -/
-def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table :=
-  { table := name, columns := cols.map fun c => { name := c.1, type := colType c.2, mode := modeOf c.2 } }
+/-! ## The names of the output columns -/
 
 /-- 意味: 出力の列の名前を断る理由。名前が無いか解析器が付けた名前、英数字と `_` 以外を含む名前、BigQuery が表で予約している名前、
 大文字と小文字だけが違う重複。 -/
@@ -227,7 +207,7 @@ structure Done where
   calls : List Callee
   reads : List String
 
-def Done.node (d : Done) : GoogleSql.Tree.Node := ⟨d.raw.name, d.raw.kind == .view, d.stmt⟩
+def Done.source (d : Done) : GoogleSql.Tree.Stage := .single (d.raw.kind == .view) d.stmt
 
 /-- 意味: 実行の途中の状態。`decls` は、次のノードの文から見える名前。 -/
 structure Progress where
@@ -297,23 +277,22 @@ def finalDecls (f : Fixed) (done : List Done) : GoogleSql.Tree.Decls :=
   { treeDecls f.static.sources f.contracts with contracts := (usedContracts f.contracts done).map (·.contract) }
 
 /-- One converted node with what is known of it. -/
-def coreNode (sha : ByteArray → String) (d : Done) (n : GoogleSql.Core.Node) : CoreNode :=
+def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Converted) : CoreNode :=
   { name := d.raw.name
     definitionDigest := sha d.raw.definition.canonical.toUTF8
     kind := Adapter.kindName d.raw.kind
-    view := n.isView
-    query := match n with | .view q _ | .table q _ => q
-    columns := n.cols.zipIdx.map fun x => (d.columns[x.2]?.getD "", x.1)
+    stage := x.stage
+    columns := x.cols
     dependencies := d.raw.declaredDeps
     reads := d.reads
     calls := d.calls
-    stmt := d.stmt }
+    source := d.source }
 
-/-- The translation of a finished run, from the converted closure `cl`. -/
-def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (cl : Closure) : Delivered :=
+/-- The translation of a finished run, from the converted nodes `cs`. -/
+def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (cs : List GoogleSql.Tree.Converted) : Delivered :=
   { framework := i.framework
     target := f.static.tr.name
-    nodes := List.zipWith (fun d x => coreNode sha d x.2) p.done cl
+    nodes := List.zipWith (coreNode sha) p.done cs
     inputs := f.static.sources
     contracts := usedContracts f.contracts p.done
     unusedContracts := f.contracts.filter fun c => !p.done.any (·.calls.contains c.callee)
@@ -332,10 +311,10 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
   if !p.needed.isEmpty then .error (.need p.needed (f.static.sqls.length - p.done.length - 1))
   else if p.done.length ≠ f.static.sqls.length then stopFailed "a node of the closure could be neither converted nor asked for"
-  else match GoogleSql.Tree.Pipeline.conv (finalDecls f p.done) (p.done.map (·.node)) f.static.tr.name with
+  else match GoogleSql.Tree.Stages.conv (finalDecls f p.done) (p.done.map fun d => (d.raw.name, d.source)) f.static.tr.name with
     | .error r => stopReasons f.static.tr.name r
-    | .ok cl =>
-      let d := assembled sha i f p cl
+    | .ok cs =>
+      let d := assembled sha i f p cs
       if d.Checked then .ok d else stopFailed "the converted pipeline does not pass its own checks"
 
 /-- 意味: 1 段の判定。成功した変換か、それ以外の終わり。 -/

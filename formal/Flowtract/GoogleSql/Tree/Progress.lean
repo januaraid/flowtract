@@ -387,7 +387,7 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       rw [lazy_parts fun e => h3 (.inr e)] at L hl
       exact lazy_run (by assumption) h4 hl fun a ha => L a ha r hr
     · rename_i hn
-      obtain ⟨res, h5, _⟩ := exprs_run fun a ha => L a ha r hr
+      obtain ⟨res, h5, h6⟩ := exprs_run fun a ha => L a ha r hr
       cases res with
       | error e => exact ⟨_, .callErr hn h5⟩
       | ok vs =>
@@ -395,9 +395,9 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
         · rename_i c hc
           exact ⟨_, .call hn h5 (by simp only [meaning, hc]; exact ⟨⟨node, []⟩, rfl, rfl⟩)⟩
         · rename_i hc
-          simp only [bind_ok, orRefuse_ok, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-          obtain ⟨e, ⟨op', h3, op, h4, _⟩, _⟩ := h
-          exact ⟨_, .call hn h5 (by simp only [meaning, hc]; exact ⟨op, by rw [h3]; exact h4, rfl⟩)⟩
+          simp only [bind_ok, orRefuse_ok, Option.bind_eq_some_iff] at h
+          obtain ⟨e, ⟨op, h3, _⟩, _⟩ := h
+          exact ⟨_, .call hn h5 (by simp only [meaning, hc]; exact ⟨op, by rw [h6 vs rfl, ← hl, sqlType_ok h2]; exact h3, rfl⟩)⟩
   | .cast t a s, _, _, h => fun r hr => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h

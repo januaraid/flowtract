@@ -118,7 +118,7 @@ example : keyLe { desc := true } (i 1) nul = true ∧ keyLe { desc := true } nul
 def rows (t : Table) (q : Rel) : Table := (q.run w (fun n => if n = "t" then some t else none) .plain).rows
 def t : Rel := .scan "t"
 def agg (f : AggFn) : Rel := .agg [] [⟨f, [.col 0]⟩] t
-def win (f : WinFn) (desc : Bool) : Rel := .project [.col 0, .col 1] (.window [] [(.col 0, ⟨desc⟩)] f [.col 0] t)
+def win (f : WinFn) (desc : Bool) : Rel := .project [.col 0, .col 1] (.window [] [(.col 0, ⟨desc, false⟩)] f [.col 0] t)
 def some3 : Table := [[i 2], [nul], [i 1]]
 
 /-- Aggregates skip NULL, COUNT(*) and ARRAY_AGG do not. -/
@@ -135,7 +135,7 @@ example : rows some3 (win .rowNumber false) = [[nul, i 1], [i 1, i 2], [i 2, i 3
     rows some3 (win .lag false) = [[nul, nul], [i 1, nul], [i 2, i 1]] ∧
     rows some3 (win .lead false) = [[nul, i 1], [i 1, i 2], [i 2, nul]] ∧
     rows some3 (win .sumRows false) = [[nul, nul], [i 1, i 1], [i 2, i 3]] := by decide
-example : rows some3 (.limit [(.col 0, ⟨true⟩)] 2 t) = [[i 2], [i 1]] ∧ rows some3 (.limit [(.col 0, ⟨false⟩)] 2 t) = [[nul], [i 1]] ∧
+example : rows some3 (.limit [(.col 0, ⟨true, false⟩)] 2 t) = [[i 2], [i 1]] ∧ rows some3 (.limit [(.col 0, ⟨false, false⟩)] 2 t) = [[nul], [i 1]] ∧
     rows [[i 1], [nul], [i 1], [nul]] (.distinct t) = [[i 1], [nul]] ∧ rows [[i 1]] (.union t t) = [[i 1], [i 1]] := by decide
 /-- UNNEST gives element and position from 0; a LEFT JOIN keeps the row of an empty array. -/
 example : rows [[arr [i 5, i 6]], [arr []]] (.project [.col 1, .col 2] (.unnest (.col 0) false t)) = [[i 5, i 0], [i 6, i 1]] ∧

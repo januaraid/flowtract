@@ -110,7 +110,7 @@ statement constant and `as` the assumption constants, in this order. A theorem t
 evidence names has to have this type. What the verifier asks the kernel is the
 **certified** form (`GoalTerm.Certified`): with the tree `T` of the model of this run
 written as a literal, whether the theorem, passed through `certPost_intro` (and its
-siblings) together with a kernel-accepted proof of `Model.toTree M = T` for the model
+siblings) together with a kernel-accepted proof of `Program.toTree M = T` for the model
 term `M` the program built, is a proof of `certPost all T s [as…]` (`certSuccess`, `certRun`,
 `certSat`).
 
@@ -119,7 +119,7 @@ term `M` the program built, is a proof of `certPost all T s [as…]` (`certSucce
 `satGoal model all [as…]`（`model` は今回の実行のモデル、`all` はプロジェクトが指定する契約の定数で、無ければ `[]`、`s` は要件の文の定数、`as` は前提の定数。この順）。
 証拠が挙げる定理は、この型を持たなければならない。検査のプログラムがカーネルに問うのは、木で述べた形
 （`GoalTerm.Certified`）である: 今回の実行のモデルの木 `T` をリテラルとして書き、プログラムが組み立てた
-モデルの項 `M` について `Model.toTree M = T` の証明をカーネルが受理したうえで、定理を
+モデルの項 `M` について `Program.toTree M = T` の証明をカーネルが受理したうえで、定理を
 `certPost_intro`（など）に通した項が `certPost all T s [as…]`（`certSuccess`、`certRun`、`certSat`）の証明で
 あるかどうか。
 
@@ -237,7 +237,7 @@ def expected (s : Spec.System) (e : Spec.Evidence) : Option Expected :=
 /-! ## The input of a run -/
 
 /-- **What the kernel answered about the data of the run that the program wrote as
-terms.** `model`: the kernel accepted a theorem `Model.toTree M = T` for the model term
+terms.** `model`: the kernel accepted a theorem `Program.toTree M = T` for the model term
 `M` the program built and the tree literal `T` of the model of this run. `systems`,
 `evidence`: the kernel found the tree of the project's constant of the requirement
 systems (of the evidence) equal to the tree literal of the value the program read from
@@ -245,7 +245,7 @@ it.
 
 意味: 実行のデータをプログラムが項として書いたものについて、カーネルが答えたこと。`model`:
 プログラムが組み立てたモデルの項 `M` と、今回の実行のモデルの木のリテラル `T` について、定理
-`Model.toTree M = T` をカーネルが受理したか。`systems`・`evidence`: プロジェクトの要件体系（証拠）の
+`Program.toTree M = T` をカーネルが受理したか。`systems`・`evidence`: プロジェクトの要件体系（証拠）の
 定数の木が、プログラムがそこから読み取った値の木のリテラルと等しいと、カーネルが認めたか。`declared`: 木 `T` のモデルが読み取った契約が
 プロジェクトの定数にある契約と同じで、契約の相手が互いに異なり、そのもとで閉包に型が付くこと（`certDeclared`）を、カーネルが受理したか。
 `schemas`: プロジェクトが外部入力テーブルを宣言した定数の木が、そこから読み取った値の木のリテラルと等しいと、カーネルが認めたか。
@@ -306,14 +306,16 @@ structure Input where
   aids : Aids := {}
 
 /-- **The model of a translation**: the target, the declared input tables, the contracts of the external calls
-of the closure, and the closure the translation delivers (`Delivered.closure`).
+of the closure, the expected schemas of the tables that keep their content, and what every node runs in every case.
 
-意味: 変換の結果から作る形式モデル。対象、宣言された外部入力テーブル、閉包が呼ぶ相手の契約、変換が渡す依存閉包。 -/
-def modelOf (t : Delivered) : Model :=
+意味: 変換の結果から作る形式モデル。対象、宣言された外部入力テーブル、実行の前の状態に期待するスキーマ、閉包が呼ぶ相手の契約、依存閉包の
+各ノードが、場合ごとに実行する処理。 -/
+def modelOf (t : Delivered) : Program :=
   { target := t.target
     inputs := t.inputs
+    states := t.states
     contracts := t.contracts
-    nodes := t.closure }
+    nodes := t.stages }
 
 /-- The reference of the schema premise of a declared input table: the name `schema:`
 followed by the table name, and the SHA-256 of the declared schemas of this run.
@@ -328,7 +330,7 @@ def schemaRef (schemasSha256 : String) (t : Schema.Table) : String × Digest :=
 namespace Input
 
 /-- 意味: 今回の実行の形式モデル。 -/
-def model (i : Input) : Model := modelOf i.translation
+def model (i : Input) : Program := modelOf i.translation
 
 /-- 意味: スキーマの前提の参照を決める対応。 -/
 def ref (i : Input) : Schema.Table → String × Digest := schemaRef i.translation.constants.schemasSha256
@@ -543,8 +545,8 @@ def libOf (consts : List Spec.ConstInfo) : Project :=
       if a.2 = "" then none else
         consts.findSome? fun c =>
           match c.shape with
-          | .assumption tables absent =>
-            if c.name.toString = a.1 ∧ c.digest = a.2 then some ⟨.author, tables, absent, fun _ _ => True⟩
+          | .assumption tables =>
+            if c.name.toString = a.1 ∧ c.digest = a.2 then some ⟨.author, tables, .ifThere, fun _ _ => True⟩
             else none
           | _ => none }
 
@@ -638,7 +640,7 @@ end
 
 instance : DecidableEq Tree := fun a b => decidable_of_iff _ (Tree.beq_iff a b)
 instance : DecidableEq GoogleSql.Core.Rel := fun a b => decidable_of_iff _ (relTree_inj a b)
-instance : DecidableEq Statement := fun ⟨q, c⟩ ⟨q', c'⟩ => decidable_of_iff (q = q' ∧ c = c') (by simp)
+instance : DecidableEq GoogleSql.Core.Stage := fun a b => decidable_of_iff _ (stageTree_inj a b)
 
 /-- What must hold of the input before the checkers mean what the bridge theorems say:
 the premises the run states itself have pairwise different references, no named assumption has the
@@ -651,7 +653,7 @@ def premisesOk (i : Input) : Bool :=
   decide i.premises.Nodup &&
     ((i.system.assumptions ++ i.evidence.flatMap (·.used)).all fun n =>
       !i.premises.contains (Spec.refOf i.consts n)) &&
-    decide (pipelineNodes (resolveOf i.closure i.model) i.closure = some i.model.programs)
+    decide (pipelineNodes (resolveOf i.closure i.model) i.closure = some i.model.nodes)
 
 /-- 意味: 変換が渡した外部入力テーブルの宣言が、プロジェクトの宣言どおりであること。どの入力テーブルについても、その名前の宣言が
 プロジェクトにちょうど 1 つあり、列の名前・型・モード・パラメータ・照合順序と順序まで、それと同じである。
@@ -931,9 +933,9 @@ theorem withPremises_shape (L L' : ReqLib) (ps ps' : List ((String × Digest) ×
     dsimp only
     cases h1 : ps.find? (·.1 == a) <;> cases h2 : ps'.find? (·.1 == a) <;> simp_all
 
-theorem premises_shape (m : Model) (ref : Schema.Table → String × Digest) (all all' : List GoogleSql.Core.Contract) :
+theorem premises_shape (m : Program) (ref : Schema.Table → String × Digest) (all all' : List GoogleSql.Core.Contract) :
     (m.premises ref all).map (fun p => (p.1, p.2.shape)) = (m.premises ref all').map fun p => (p.1, p.2.shape) := by
-  simp only [Model.premises, List.map_append, List.map_map]
+  simp only [Program.premises, List.map_append, List.map_map]
   rfl
 
 /-- 題名: 形（対象・列・宣言したテーブル）が同じ 2 つのプロジェクトの定義は、契約の条項の中身も含めて何が違っても、同じ検証の結果を与える
@@ -1387,8 +1389,8 @@ theorem established_goals_named (i : Input) (L : Project)
       (∀ a ∈ user, a ∈ i.spec.statedFor p) ∧ (∀ a ∈ user, a ∉ i.premises) ∧
       L.req p.statement = some rd ∧ user.map L.assume = as.map (some ·.toPremise) ∧
       match p.kind with
-      | .post => postGoal i.model L.contracts rd as
-      | .success => successGoal i.model L.contracts rd as := by
+      | .post => i.model.postGoal L.contracts rd as
+      | .success => i.model.successGoal L.contracts rd as := by
   intro p hp
   have hv := (verify_iff _ _).1 (outcome_zero i L h)
   obtain ⟨rd0, hrd0, -, -⟩ := hv.types.1 p hp
@@ -1464,11 +1466,11 @@ success proposition (for the proposition of normal execution this is `runGoal`,
 both goals (`Admissible`).
 
 The step from the certified goal to the goal of the model of the run is `certPost_iff`
-(`certSuccess_iff`, `certRun_iff`): it rests on the injectivity of `Model.toTree`, not on
+(`certSuccess_iff`, `certRun_iff`): it rests on the injectivity of `Program.toTree`, not on
 the model term of the verifier.
 
 Unlike `established_denotes` this holds for every model, also with logical views: the
-goals are stated through `Verify.Model.run`, which is `GoogleSql.Core.Closure.run`.
+goals are stated through `Verify.Program.at`, which is `GoogleSql.Core.Closure.run`.
 
 **受理された事実が正しければ、成立した検証は、具体的な証明目標がすべて成り立つことを意味する。**
 事実の表が、ある証拠の証明の定理を認められた公理だけで受理しているときは、カーネルに問うた、木で
@@ -1478,10 +1480,10 @@ goals are stated through `Verify.Model.run`, which is `GoogleSql.Core.Closure.ru
 成功の保証なら `successGoal`（正常実行の命題では、これは `runGoal` である）― が、`as` のもとで
 成り立つ。宣言された入力テーブルのスキーマの前提は、どちらの目標にも含まれている。
 
-木で述べた目標から、実行のモデルの目標への一歩は定理（`certPost_iff` など）であり、`Model.toTree` の
+木で述べた目標から、実行のモデルの目標への一歩は定理（`certPost_iff` など）であり、`Program.toTree` の
 単射性による。検査のプログラムが組み立てたモデルの項への信頼には依らない。
 
-`established_denotes` と違い、論理ビューのあるモデルでも成り立つ（目標は `Verify.Model.run`、つまり
+`established_denotes` と違い、論理ビューのあるモデルでも成り立つ（目標は `Verify.Program.at`、つまり
 `GoogleSql.Core.Closure.run` を通して述べられている）。
 
 変数:
@@ -1500,8 +1502,8 @@ theorem established_goals (i : Input) (L : Project)
       (∀ a ∈ user, a ∈ i.spec.statedFor p) ∧
       L.req p.statement = some rd ∧ user.map L.assume = as.map (some ·.toPremise) ∧
       match p.kind with
-      | .post => postGoal i.model L.contracts rd as
-      | .success => successGoal i.model L.contracts rd as := by
+      | .post => i.model.postGoal L.contracts rd as
+      | .success => i.model.successGoal L.contracts rd as := by
   intro p hp
   obtain ⟨user, rd, as, hsub, -, hreq, hasm, hgoal⟩ := established_goals_named i L hproof h p hp
   exact ⟨user, rd, as, hsub, hreq, hasm, hgoal⟩
@@ -1605,7 +1607,8 @@ kernel's answer is right.** Let an item of evidence be a confirmed counterexampl
 system, the program read data `cx`, the assumptions stated for `sp` are defined by `L` as
 `ds`, and:
 
-* the candidate is confirmed for the model of this run (`Counterexample.Presents`): the
+* the candidate is confirmed for the case it is about (`Counterexample.model`: a table that keeps its content is there if the
+  data list it, and a full refresh is asked for where the data say so and the project allows it), with `Counterexample.Presents`: the
   data name declared input tables only, each once; the input conforms to the declared
   schemas and satisfies every assumption stated for the proposition; the assumed answers of external calls
   keep the contracts; and the presented result or error is one of a run the model permits on that input, whatever
@@ -1618,12 +1621,13 @@ system, the program read data `cx`, the assumptions stated for `sp` are defined 
 
 The data in the conclusion are the data the program read and the report prints: the step
 from the trees to the model and the data is `certPostRefutes_iff` (`certRunRefutes_iff`),
-by the injectivity of `Model.toTree` and `Counterexample.toTree`.
+by the injectivity of `Program.toTree` and `Counterexample.toTree`.
 
 **確認された反例は、カーネルの答えが正しければ、今回の実行のモデルでの反例である。** ある証拠が確認された
 反例（`Entry.refutes`）で、カーネルに問うた、木で述べた反例の命題が成り立つ（`Entry.RefutationHolds`）と
 する。このとき、その証拠は要件体系の命題 `sp` を指し、プログラムはデータ `cx` を読み取っており、`sp` に
-明示された前提の `L` での定義を `ds` として、(1) 候補は今回の実行のモデルについて確かめられている
+明示された前提の `L` での定義を `ds` として、(1) 候補は、それが示す場合（状態を持つテーブルは、データが挙げていれば在る。全件更新は、データが求め、プロジェクトが許すとき）の、
+今回の実行のモデルについて確かめられている
 （`Counterexample.Presents`: データは宣言された入力テーブルだけを重複なく挙げ、入力は宣言された
 スキーマに合い、命題に明示された前提をすべて満たし、仮定した外部の処理の答えは契約に従い、提示した結果やエラーは、モデルがその入力に許す
 実行のものである。データに無い外部の答えが何であっても、これは変わらない）。
@@ -1650,11 +1654,11 @@ theorem confirmed_counterexample (i : Input) (L : Project) (en : Entry) (hen : e
       en.fact.bind (·.counterexample) = some cx ∧
       ((i.system.commonAssumptions ++ sp.assumptions).map (Spec.refOf i.consts)).map L.assume =
         ds.map (some ·.toPremise) ∧
-      (∃ base st, cx.Presents i.model L.contracts ds base st) ∧
+      cx.RefreshOk i.model ∧ (∃ base st, cx.Presents (cx.model i.model) L.contracts ds base st) ∧
       match sp.kind with
       | .post => ∃ rd, L.req (Spec.refOf i.consts sp.statement).2 = some rd ∧
-          (∃ t, cx.shown = .success t ∧ ¬ rd.post cx.db t) ∧ ¬ postGoal i.model L.contracts rd ds
-      | .success => (∃ e, cx.shown = .failure e) ∧ ¬ runGoal i.model L.contracts ds := by
+          (∃ t, cx.shown = .success t ∧ ¬ rd.post cx.db t) ∧ ¬ i.model.postGoal L.contracts rd ds
+      | .success => (∃ e, cx.shown = .failure e) ∧ ¬ i.model.runGoal L.contracts ds := by
   obtain ⟨x, cx, hx, hfact, href⟩ := hh
   simp only [entries, List.mem_map] at hen
   obtain ⟨⟨e, k⟩, -, rfl⟩ := hen
@@ -1667,16 +1671,16 @@ theorem confirmed_counterexample (i : Input) (L : Project) (en : Entry) (hen : e
     simp only [hk, GoalTerm.Refuted] at href
     obtain ⟨rd, ds, hreq, hasm, hcert⟩ := href
     have h := (certPostRefutes_iff _ _ _ _ _).1 hcert
-    exact ⟨sp, cx, ds, hsp, hfact, hasm, h.1, by
+    exact ⟨sp, cx, ds, hsp, hfact, hasm, h.1, h.2.1, by
       rw [hk]
-      exact ⟨rd, hreq, h.2, postRefutes_not_goal h⟩⟩
+      exact ⟨rd, hreq, h.2.2, Program.postRefutes_not_goal h⟩⟩
   | success =>
     simp only [hk, GoalTerm.Refuted] at href
     obtain ⟨ds, hasm, hcert⟩ := href
     have h := (certRunRefutes_iff _ _ _ _).1 hcert
-    exact ⟨sp, cx, ds, hsp, hfact, hasm, h.1, by
+    exact ⟨sp, cx, ds, hsp, hfact, hasm, h.1, h.2.1, by
       rw [hk]
-      exact ⟨h.2, runRefutes_not_goal h⟩⟩
+      exact ⟨h.2.2, Program.runRefutes_not_goal h⟩⟩
 
 /-- 題名: 要件体系のある命題の今回の目標について反例が確認されていれば、終了コードは 0 にならない
 

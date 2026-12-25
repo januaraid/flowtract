@@ -39,11 +39,31 @@ def Op.Early (env : Core.Env) : Op → List Res → Res → Prop
   | .dateSub, [_, .ok n], res => ∃ e, Core.Fn.neg.app env [n] = .error e ∧ res = .error e
   | _, _, _ => False
 
+/-- What a function permits beside its value does not depend on the type of the result or the number of arguments. -/
+theorem early_called {env : Core.Env} {name : String} {parts : List Int} {safe : Bool} {t : Option Core.SqlType} {n : Nat} {op : Op}
+    {rs : List Res} {res : Res} (h : calledOp name parts safe t n = some op) (he : op.Early env rs res) :
+    (opOf name parts).bind (·.withSafe safe) = some op := by
+  unfold calledOp at h
+  obtain ⟨o, h1, h2⟩ := Option.bind_eq_some_iff.1 h
+  rw [h1]
+  cases o <;> try exact h2
+  simp only [Op.at, Option.map_eq_some_iff] at h2
+  obtain ⟨x, -, rfl⟩ := h2
+  unfold CallForm.op at he
+  (repeat' split at he) <;> exact he.elim
+
+theorem called_early {env : Core.Env} {name : String} {parts : List Int} {safe : Bool} {t : Option Core.SqlType} {n : Nat} {op op' : Op}
+    {rs : List Res} {res : Res} (h : calledOp name parts safe t n = some op) (h' : (opOf name parts).bind (·.withSafe safe) = some op')
+    (he : op'.Early env rs res) : op' = op := by
+  unfold calledOp at h
+  rw [h', Option.bind_some] at h
+  cases op' <;> first | exact he.elim | exact Option.some.inj h
+
 /-- 意味: 宣言した契約と世界 `w` の下での、関数の意味。外部の関数の答えは、`node` の中のどこかの呼び出しの答え。 -/
 def meaning (D : Decls) (w : World) (node : String) : Meaning where
-  scalar f parts _ vs res := match scalarCallee D f with
+  scalar f parts t vs res := match scalarCallee D f with
     | some c => ∃ s : Site, s.node = node ∧ res = oneRes (w.ext s c ⟨[], [vs]⟩)
-    | none => ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ res = op.value w.env vs
+    | none => ∃ op, calledOp f.name parts f.safe t.sql? vs.length = some op ∧ res = op.value w.env vs
   form f parts rs res := scalarCallee D f = none ∧ ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ op.Early w.env rs res
   cast a t safe v res := if a = t then res = .ok v else ∃ f, castOf a t = some f ∧ res = (castOp safe f).value w.env [v]
   agg f t rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row), s.node = node ∧ match D.extern? f.name f.sig.context with

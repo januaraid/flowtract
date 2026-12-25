@@ -124,18 +124,6 @@ theorem civil_parts (d : Int) : ∃ era y q m : Int, (0 ≤ y ∧ y < 400) ∧ (
   obtain ⟨h1, h2, h3⟩ := yearOfEra hn rfl
   exact ⟨(d + 719468) / 146097, _, _, _, h1, ⟨h2, h3⟩, rfl, by omega, rfl⟩
 
-/-- 題名: 日付を年、月、日に分けて組み立て直すと、元の日付になる -/
-theorem daysFromCivil_civil (d : Int) : daysFromCivil (civil d).1 (civil d).2.1 (civil d).2.2 = d := by
-  obtain ⟨era, y, q, m, hy, hq, hm, hd, h⟩ := civil_parts d
-  rw [h]
-  by_cases hc : m < 10 <;> simp only [daysFromCivil, hc, ite_true, ite_false]
-  · rw [ite_eq_right (by omega), ite_eq_right (by omega), show (m + 3 + 9) % 12 = m by omega, show (y + era * 400 + 0) / 400 = era by omega,
-      show y + era * 400 + 0 - era * 400 = y by omega]
-    omega
-  · rw [ite_eq_left (by omega), ite_eq_left (by omega), show (m - 9 + 9) % 12 = m by omega, show (y + era * 400 + 1 - 1) / 400 = era by omega,
-      show y + era * 400 + 1 - 1 - era * 400 = y by omega]
-    omega
-
 theorem civil_bounds {d : Int} (h : dateMin ≤ d ∧ d ≤ dateMax) :
     (0 ≤ (civil d).1 ∧ (civil d).1 < 10000) ∧ (0 ≤ (civil d).2.1 ∧ (civil d).2.1 < 100) ∧ (0 ≤ (civil d).2.2 ∧ (civil d).2.2 < 100) := by
   simp only [dateMin, dateMax] at h

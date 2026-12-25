@@ -214,12 +214,12 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
         cases hp with
         | extern _ => exact S.column (by simp) hc hr
         | call ha hp => exact Q ρ hc.left r hr _ ha p e hp
-      · simp only [bind_ok, orRefuse_ok, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-        obtain ⟨e, ⟨op', h3, op, h4, h5⟩, h⟩ := h
+      · simp only [bind_ok, orRefuse_ok, Option.bind_eq_some_iff] at h
+        obtain ⟨e, ⟨op, h4, h5⟩, h⟩ := h
         cases h
         have hn : f.name ∉ lazyNames := by assumption
         have hs' : scalarCallee D f = none := by assumption
-        refine ⟨esim_call hn hs' (by rw [h3]; exact h4) h5 L, fun ρ hc r hr p e hp => ?_⟩
+        refine ⟨esim_call hn hs' (sqlType_ok h2) h4 h5 L, fun ρ hc r hr p e hp => ?_⟩
         cases hp with
         | extern h => have := h.2; rw [hs'] at this; cases this
         | call ha hp => exact Q ρ hc r hr _ ha p e hp

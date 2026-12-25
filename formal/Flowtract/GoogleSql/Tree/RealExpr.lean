@@ -78,7 +78,7 @@ theorem safe_not {f : Core.Fn} {as : List Core.Expr} (h : ∃ a ∈ as, (evalAt 
   simp [this]
 
 theorem safe_all {f : Core.Fn} {as : List Core.Expr} (h : ∀ a ∈ as, (evalAt env o r a).ok = true) :
-    Tells (evalAt env o r (.safe f as)) (Op.value env (.safe f) (as.map (valOf env o r))) := by
+    Tells (evalAt env o r (.safe f as)) (made (f.app env (as.map (valOf env o r)))) := by
   have := eden_call_all (f := fun vs => match f.app env vs with
     | .error (.size k) => .error (.size k)
     | r => .ok (r.toOption.getD none)) (ds := as.map (evalAt env o r)) (by simpa using h)
@@ -94,7 +94,7 @@ theorem safe_all {f : Core.Fn} {as : List Core.Expr} (h : ∀ a ∈ as, (evalAt 
     | .ok _ | .error (.size _) => rfl
     | .error e => cases e <;> rfl
   simp only [evalAt, Core.Expr.eval, Core.Expr.evalList_eq, EDen.safeCall]
-  have h2 : Op.value env (.safe f) (as.map (valOf env o r)) = _ := (e (f.app env (as.map (valOf env o r)))).symm
+  have h2 : made (f.app env (as.map (valOf env o r))) = _ := (e (f.app env (as.map (valOf env o r)))).symm
   rw [h2]; exact this
 
 /-- AND and OR. -/
@@ -355,11 +355,25 @@ theorem inList_tells {x a : Core.Expr} {as : List Core.Expr} {rs : List Res} (hr
     obtain ⟨_, _, h⟩ := Each.of_mem h2 _ hv; exact compared_boolish h)
   exact ⟨res, h5, .inr (.inr ⟨cs, h2, h6⟩)⟩
 
+/-- The moment the statement begins is a value without an error. -/
+theorem now_all {es : List Core.Expr} (h : ∀ x ∈ es, (evalAt env o r x).ok = true) :
+    ∀ x ∈ (.call .now [] :: es : List Core.Expr), (evalAt env o r x).ok = true := by
+  intro x hx
+  rcases List.mem_cons.1 hx with rfl | hx
+  · rfl
+  · exact h x hx
+
 /-- **What the expression computes, the function permits.** -/
 theorem Op.expr_tells {t : Core.SqlType} : ∀ {op : Op} {es : List Core.Expr} {e : Core.Expr}, op.expr t es = some e →
     ∀ {rs : List Res}, Each (fun a r' => Tells (evalAt env o r a) r') es rs → ∃ res, Tells (evalAt env o r e) res ∧ op.Permits env rs res
   | .fn f, es, _, h, _, hr => by cases h; exact Strict.permits ⟨call_not, call_all⟩ hr
   | .safe f, es, _, h, _, hr => by cases h; exact Strict.permits ⟨safe_not, safe_all⟩ hr
+  | .atNow false f, es, _, h, _, hr => by
+    cases h
+    exact Strict.permits ⟨fun ⟨x, hx, h⟩ => call_not ⟨x, .tail _ hx, h⟩, fun h => call_all (as := .call .now [] :: es) (now_all h)⟩ hr
+  | .atNow true f, es, _, h, _, hr => by
+    cases h
+    exact Strict.permits ⟨fun ⟨x, hx, h⟩ => safe_not ⟨x, .tail _ hx, h⟩, fun h => safe_all (as := .call .now [] :: es) (now_all h)⟩ hr
   | .greater true, [a, b], _, h, _, hr => by
     cases h
     exact Strict.permits ⟨fun ⟨x, hx, h⟩ => call_not ⟨x, by simpa [or_comm] using hx, h⟩,
@@ -560,7 +574,7 @@ theorem rsim_colExpr {O : Outer} {c : Col} {k : Bool} {e : Core.Expr} (hO : Sees
 
 theorem rsim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {op : Op} {s : Core.SqlType} {e : Core.Expr}
     (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = none)
-    (ho : (opOf f.name (as.filterMap partOf)).bind (·.withSafe f.safe) = some op) (he : op.expr s es = some e)
+    (ht : t.sql? = some s) (ho : calledOp f.name (as.filterMap partOf) f.safe (some s) es.length = some op) (he : op.expr s es = some e)
     (L : RLSim (meaning D w node) x o w G node ρo cur (valueArgs as) es hs) :
     RSim (meaning D w node) x o w G node ρo cur (.call f t as) e hs := by
   intro ρ ρ' r hh hr tail
@@ -569,8 +583,10 @@ theorem rsim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
   refine ⟨res, h3, ?_⟩
   rcases h4 with ⟨e, h5, rfl⟩ | ⟨vs, rfl, rfl⟩ | h5
   · exact .callErr hn (operands_error h2 h5)
-  · exact .call hn (operands_vals h2) (by simp only [meaning, hc]; exact ⟨op, ho, rfl⟩)
-  · exact .callForm hn h2 ⟨hc, op, ho, h5⟩
+  · have hl := Each.length h1
+    rw [List.length_map] at hl
+    exact .call hn (operands_vals h2) (by simp only [meaning, hc, ht, ← hl]; exact ⟨op, ho, rfl⟩)
+  · exact .callForm hn h2 ⟨hc, op, early_called ho h5, h5⟩
 
 /-- The column a hoisted operator has appended. -/
 theorem tells_last {hs : List Hoist} {ρ ρ' : Row} (hl : ρ.length = cur.length) (h : HRuns w G node ρo hs ρ ρ') (v : Value) (tail : Row) :

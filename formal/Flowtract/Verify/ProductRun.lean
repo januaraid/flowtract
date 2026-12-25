@@ -756,7 +756,7 @@ theorem confirmed_not_established (i : Input) (L : Project) (en : Entry) (hen : 
       · simp [hp, Input.goalRefs, hc]
       · simp only [Entry.refutes, Bool.and_eq_true]; exact ⟨hc, hm⟩
 
-/-- 題名: 事後条件・成功・正常実行・充足可能性のどの証明目標も、契約、入力テーブルの宣言、作成者の前提、生成された大きさの前提を条件に持つ
+/-- 題名: 事後条件・成功・正常実行・充足可能性のどの証明目標も、契約、入力テーブルの宣言、作成者の前提、まだ無いテーブル、生成された大きさの前提を条件に持つ
 
 **The premises of every goal, written out.** The first three speak about every run that
 satisfies them, the last one says that there is one. There is no other premise.
@@ -769,21 +769,22 @@ satisfies them, the last one says that there is one. There is no other premise.
 * `E` — 実行の日と、外部の処理の答え。例: 2026 年 1 月 1 日の実行
 * `db` — 入力のデータベース。例: `raw.orders` に 3 行ある
 * `st` — ノードごとの、エンジンの選択。例: 行を見る順序
+* `n` — まだ無いテーブルの名前。例: 初めて作る `mart.sales`。無い場合を扱わないモデルでは、このようなテーブルは無い
 * `k` — SQL が測る大きさの種類。例: 行数 -/
 theorem goals_input_premise (m : Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) :
     (postGoal m all rd as ↔ ∀ E db st, E.Conforms (m.contractsOf all) → inputsConform m db → (∀ a ∈ as, a.holds db) →
-      (∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) →
+      (∀ n ∈ m.absent, db n = none) → (∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) →
       (m.run E db st).ok = true → rd.post db (m.run E db st).rows) ∧
     (runGoal m all as ↔ ∀ E db st, E.Conforms (m.contractsOf all) → inputsConform m db → (∀ a ∈ as, a.holds db) →
-      (∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) →
+      (∀ n ∈ m.absent, db n = none) → (∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) →
       (m.run E db st).errs = []) ∧
     (successGoal m all rd as ↔ runGoal m all as) ∧
     (satGoal m all as ↔ ∃ E db st, E.Conforms (m.contractsOf all) ∧ inputsConform m db ∧ (∀ a ∈ as, a.holds db) ∧
-      ∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) :=
-  ⟨⟨fun h E db st h1 h2 h3 h4 => h E db st ⟨h1, ⟨h2, h3⟩, h4⟩, fun h E db st hr => h E db st hr.world hr.input.1 hr.input.2 hr.sizes⟩,
-   ⟨fun h E db st h1 h2 h3 h4 => h E db st ⟨h1, ⟨h2, h3⟩, h4⟩, fun h E db st hr => h E db st hr.world hr.input.1 hr.input.2 hr.sizes⟩,
+      (∀ n ∈ m.absent, db n = none) ∧ ∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) :=
+  ⟨⟨fun h E db st h1 h2 h3 h4 h5 => h E db st ⟨h1, ⟨h2, h3⟩, h4, h5⟩, fun h E db st hr => h E db st hr.world hr.input.1 hr.input.2 hr.absent hr.sizes⟩,
+   ⟨fun h E db st h1 h2 h3 h4 h5 => h E db st ⟨h1, ⟨h2, h3⟩, h4, h5⟩, fun h E db st hr => h E db st hr.world hr.input.1 hr.input.2 hr.absent hr.sizes⟩,
    successGoal_iff_runGoal,
-   ⟨fun ⟨E, db, st, hr⟩ => ⟨E, db, st, hr.world, hr.input.1, hr.input.2, hr.sizes⟩,
-    fun ⟨E, db, st, h1, h2, h3, h4⟩ => ⟨E, db, st, h1, ⟨h2, h3⟩, h4⟩⟩⟩
+   ⟨fun ⟨E, db, st, hr⟩ => ⟨E, db, st, hr.world, hr.input.1, hr.input.2, hr.absent, hr.sizes⟩,
+    fun ⟨E, db, st, h1, h2, h3, h4, h5⟩ => ⟨E, db, st, h1, ⟨h2, h3⟩, h4, h5⟩⟩⟩
 
 end Flowtract.Verify
