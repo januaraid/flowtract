@@ -49,6 +49,7 @@ To move a project from `v0.1.0-dev.5`, in this order:
 5. Correct the proofs; `lake build` shows what is left.
    - The premise about the input tables: `inputsConform_iff.1 ha.1` becomes `inputsConform_iff.1 ha.1.1`.
    - A callee, as in step 3, also in the plan of a proof and in the `answers` of a counterexample.
+   - The place of a call or a scan (`Site`) has a third part: `⟨"p.mart.scores", []⟩` in a proof becomes `.top "p.mart.scores"`.
    - `post` and `pred` can read the moment of the run. A lemma with `s.post db t` or `a.holds db` for a requirement `s` or
      an assumption `a` it does not name ends with "failed to synthesize RunMoment". Take the moment as an implicit
      argument: `(h : ∀ {_ : RunMoment} db t, … → s.post db t)`, `theorem … {_ : RunMoment} …`. With `[RunMoment]` instead, the use of
@@ -59,7 +60,8 @@ To move a project from `v0.1.0-dev.5`, in this order:
    - A target with a FLOAT64 or ARRAY column: `Closure.Goal.storedTables` and `Closure.StoredSteps.table` take the place of
      `Closure.Goal.tables` and `Closure.Steps.table`, because such a value can change or fail when it is stored. The proof also has to
      show that every row can be written (`Row.write_cons_float`, `Row.write_cons_asIs`), and speaks of the
-     written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`.
+     written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`: it says
+     that the array can be written, not that its elements stay the same (`obtain ⟨ys, h⟩ := …`; finished: `ReviewEmbeddings/Proofs.lean` beside the example below).
      A finished example is `testdata/shop/contracts/flowtract/Contracts/ChurnScores/Proofs.lean`.
    - A run written out, in a witness or a counterexample (`RunWorld`): `⟨fun _ => ⟨0, by decide⟩, answers⟩` becomes
      `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩`. The new parts are the values of the built-in functions that the
@@ -126,7 +128,12 @@ To move a project from `v0.1.0-dev.5`, in this order:
   contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.
 - **Several targets in one project:** `target` in `Spec.Evidence` (optional, the last field) says which target a proof is for.
 - **`flowtract assess`** says for every call that needs a contract what is known of it and what you have to look up (`forms` in the JSON).
-  When you compare a summary with one of `v0.1.0-dev.5`, read `docs/assess-guide.md` chapter 5 first: some counts mean something else. «report»
+  When you compare a summary with one of `v0.1.0-dev.5`, read `docs/assess-guide.md` chapter 5 first: some counts mean something else.
+  The next steps and the summary name only the obstacles in the way of a final table; those of other nodes, an operation nothing depends on for example,
+  stand in the list of the nodes under `DETAILS`. Final tables whose SQL could not be analysed have a next step of their own (`readObstacles`).
+  A function the statements make themselves (`CREATE TEMP FUNCTION`) no longer counts as one that is not known.
+- **Tables with a STRING inside a STRUCT:** get their metadata with `bq show --format=json`. The rows of `INFORMATION_SCHEMA.COLUMNS` do for a
+  diagnosis, but `flowtract import-bq-schema` refuses them, because they do not say the collation of such a STRING.
 - `docs/settings.md`: what Flowtract does with each setting of Dataform and dbt.
 
 ### Changed

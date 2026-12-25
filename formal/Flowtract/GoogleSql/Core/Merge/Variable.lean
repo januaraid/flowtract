@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Keeps
+import Flowtract.GoogleSql.Core.Merge.Batch
 import Flowtract.GoogleSql.Core.Stored
 
 /-!
@@ -109,6 +110,35 @@ theorem Rel.setTo_rows {name : String} {t : SqlType} {sub : Rel} (he : ((Rel.set
   generalize (Den.subVal .scalar _).val = v at r3 hv
   unfold Rel.setTo
   rw [r1, r2, r3]
+  rcases v with _ | v
+  · exact ⟨none, rfl, by simp [Row.write, Datum.writeFields, SqlType.writtenNull]⟩
+  · exact ⟨some (.struct [some v]), rfl, Row.write_struct ht hv⟩
+
+/-- The same with the value taken out of a STRUCT, as dbt writes it: `SET (x) = (SELECT AS STRUCT …)`.
+
+意味: STRUCT の項目 1 つの値を、変数に入れる問い合わせ。 -/
+def Rel.setToField (name : String) (t : SqlType) (sub : Rel) : Rel :=
+  .project [.ite (.call .isNull [.col 0]) (.lit (.struct [⟨name, .array t⟩]) none) (.call (.struct [name]) [.col 0])] (.fieldOf sub)
+
+/-- 題名: STRUCT の項目から変数に入れる値は 1 つで、書き込みで変わらず、失敗もしない
+
+変数:
+* `sub` — STRUCT に入れる値を求める問い合わせ。条件は `Rel.setTo_rows` と同じ -/
+theorem Rel.setToField_rows {name : String} {t : SqlType} {sub : Rel} (he : ((Rel.setToField name t sub).den w db ch s o.full).errs = [])
+    (h : ∀ ch s, (sub.den w db ch s (Row.full [])).errs = [] → ∀ r ∈ (sub.den w db ch s (Row.full [])).rows, (r.headD none).Solid)
+    (ht : t.storedAsIs = true := by decide) :
+    ∃ v : Value, ((Rel.setToField name t sub).den w db ch s o.full).rows = [[v]] ∧ Row.write [v] [.struct [(name, .array t)]] = some [v] := by
+  obtain ⟨h1, r1⟩ := Rel.project_rows he
+  obtain ⟨ch', s', h2, -, r2⟩ := Rel.fieldOf_rows h1
+  have hs := h ch' s' h2
+  have hv : (((sub.den w db ch' s' []).rows.headD []).headD none).Solid := by
+    rw [show (Row.full [] : Cells) = [] from rfl] at hs
+    cases hr : (sub.den w db ch' s' []).rows with
+    | nil => exact nofun
+    | cons r _ => exact hs r (by rw [hr]; exact .head _)
+  generalize ((sub.den w db ch' s' []).rows.headD []).headD none = v at r2 hv
+  unfold Rel.setToField
+  rw [r1, r2]
   rcases v with _ | v
   · exact ⟨none, rfl, by simp [Row.write, Datum.writeFields, SqlType.writtenNull]⟩
   · exact ⟨some (.struct [some v]), rfl, Row.write_struct ht hv⟩

@@ -100,7 +100,13 @@ def notCalls : List String :=
     "VALUES", "WHEN", "WHERE", "WINDOW", "WITH", "CAST", "SAFE_CAST", "INTERVAL", "TABLE", "MODEL", "SET",
     "PERCENT", "BEGIN", "END", "IF_NOT_EXISTS", "OPTIONS",
     "SYSTEM", "BERNOULLI", "RESERVOIR", "NUMERIC", "DECIMAL", "BIGNUMERIC", "BIGDECIMAL", "BYTES", "SAFE_OFFSET", "SAFE_ORDINAL",
-    "LATERAL", "MATCH_RECOGNIZE", "PATTERN", "AGGREGATE", "EXTEND", "ASSERT", "CORRESPONDING", "OVERLAPS", "KEY", "FOR", "FILTER"]
+    "LATERAL", "MATCH_RECOGNIZE", "PATTERN", "AGGREGATE", "EXTEND", "ASSERT", "CORRESPONDING", "OVERLAPS", "KEY", "FOR", "FILTER",
+    "INSERT", "WHILE", "ELSEIF", "UNTIL"]
+
+/-- 意味: 直後の名前が、呼び出しではなく、書き込む表か、作る表・ビュー・関数・手続きである語。その名前に続く括弧は、列や引数の一覧である。
+
+例: `INSERT INTO mart.log (at) …`、`CREATE TABLE IF NOT EXISTS mart.log (at TIMESTAMP)`。 -/
+def namesNoCall : List String := ["INTO", "INSERT", "TABLE", "VIEW", "EXISTS", "FUNCTION", "PROCEDURE"]
 
 private def construct (w : String) : Feature := Feature.ofArm w
 
@@ -127,7 +133,7 @@ def keyword (w : String) (next : Option Tok) : List Feature :=
   | "UNPIVOT" => [construct "unpivot_scan"]
   | "TABLESAMPLE" => [construct "sample_scan"]
   | "CAST" | "SAFE_CAST" => [construct "cast"]
-  | "EXISTS" => [construct "subquery_expr"]
+  | "EXISTS" => if next == some (.sym '(') then [construct "subquery_expr"] else []
   | "STRUCT" => [construct "make_struct"]
   | "SYSTEM_TIME" => [construct "for_system_time_expr"]
   | "DECLARE" | "BEGIN" | "CALL" | "EXECUTE" => [construct "script"]
@@ -142,59 +148,73 @@ def keyword (w : String) (next : Option Tok) : List Feature :=
   | _ => []
 
 /-- 意味: 語をたどるあいだの状態。`path` は直前まで続いている `.` でつながった名前（後ろの部分が先。
-引用された部分は「なし」）、`dot` は直前の語が `.` か、`casts` は開いている括弧ごとに、それが型の
+引用された部分は「なし」）、`behind` はその名前の前の語、`dot` は直前の語が `.` か、`casts` は開いている括弧ごとに、それが型の
 変換の括弧かどうか、`target` は次の語が変換先の型か、`found` は見つけたもの（後のものが先）。 -/
 structure Scan where
   path : List (Option String) := []
+  behind : Option String := none
   dot : Bool := false
   casts : List Bool := []
   target : Bool := false
   found : List Feature := []
 
-/-- 意味: 括弧の前の名前から分かる関数。名前の全部が引用されていない語なら、その名前で引く。引用され
-た部分があれば、利用者が定義した関数とする。 -/
-def called : List (Option String) → List Feature
+/-- 意味: 文が自分で作る関数（`CREATE TEMP FUNCTION f(…)`）の名前。`.` を含む名前と、引用された名前は挙げない。 -/
+def madeIn : List Tok → List String
+  | .word "FUNCTION" :: .word "IF" :: .word "NOT" :: .word "EXISTS" :: .word w :: .sym '(' :: ts => w :: madeIn ts
+  | .word "FUNCTION" :: .word w :: .sym '(' :: ts => w :: madeIn ts
+  | _ :: ts => madeIn ts
   | [] => []
-  | [some w] => if notCalls.contains w then [] else [Feature.ofSqlFunction w]
+
+/-- 意味: 括弧の前の名前から分かる関数。名前の全部が引用されていない語なら、その名前で引く。引用され
+た部分があれば、利用者が定義した関数とする。文が自分で作る関数 `made` は、知らない関数ではないので挙げない。 -/
+def called (made : List String) : List (Option String) → List Feature
+  | [] => []
+  | [some w] => if notCalls.contains w || made.contains w then [] else [Feature.ofSqlFunction w]
   | path => if path.all Option.isSome then
       [Feature.ofSqlFunction (".".intercalate (path.reverse.filterMap id))]
     else [.userFunction]
 
-/-- 意味: 名前の一部になる語 1 つで状態を進める。 -/
+/-- 意味: 名前の一部になる語 1 つで状態を進める。名前の始まりなら、直前の語を `behind` に置く。 -/
 def Scan.name (s : Scan) (part : Option String) : Scan :=
-  { s with path := if s.dot then part :: s.path else [part], dot := false, target := false }
+  { s with path := if s.dot then part :: s.path else [part]
+           behind := if s.dot then s.behind else match s.path with | [] => s.behind | w :: _ => w
+           dot := false, target := false }
 
 /-- 意味: 語の並びから、使われているものを集める。 -/
-def collect : List Tok → Scan → List Feature
+def collect (made : List String) : List Tok → Scan → List Feature
   | [], s => s.found.reverse
-  | .sym '.' :: ts, s => collect ts { s with dot := !s.path.isEmpty }
+  | .sym '.' :: ts, s => collect made ts { s with dot := !s.path.isEmpty }
   | .sym '(' :: ts, s =>
-    collect ts
+    collect made ts
       { path := [], casts := (s.path == [some "CAST"] || s.path == [some "SAFE_CAST"]) :: s.casts
-        found := called s.path ++ s.found }
-  | .sym ')' :: ts, s => collect ts { casts := s.casts.tail, found := s.found }
+        found := (if s.behind.any namesNoCall.contains then [] else called made s.path) ++ s.found }
+  | .sym ')' :: ts, s => collect made ts { casts := s.casts.tail, found := s.found }
   | .sym c :: ts, s =>
-    collect ts
+    collect made ts
       { casts := s.casts
+        behind := if c == '-' then s.behind else none  -- a project may have a hyphen in its name
         found := if c == '|' && ts.head? == some (.sym '>') then construct "pipe_syntax" :: s.found else s.found }
   | .word w :: ts, s =>
     -- a word behind a point is a part of a name and no keyword
-    if s.dot then collect ts (s.name (some w))
-    else if s.target then collect ts { casts := s.casts, found := Feature.ofType w :: s.found }
+    if s.dot then collect made ts (s.name (some w))
+    else if s.target then collect made ts { casts := s.casts, found := Feature.ofType w :: s.found }
     else
       let s' := s.name (some w)
-      collect ts
+      collect made ts
         { s' with found := (keyword w ts.head?).reverse ++ s.found
                   target := w == "AS" && s.casts.head? == some true }
-  | .quoted :: ts, s => collect ts (s.name none)
-  | .text :: ts, s => collect ts { casts := s.casts, found := s.found }
-  | .number :: ts, s => collect ts { casts := s.casts, found := s.found }
+  | .quoted :: ts, s => collect made ts (s.name none)
+  | .text :: ts, s => collect made ts { casts := s.casts, found := s.found }
+  | .number :: ts, s => collect made ts { casts := s.casts, found := s.found }
 
-/-- 意味: SQL の字面から分かる、使われている関数・構文・型。重複は除く。解析ではないので、もれと
+/-- 意味: いくつかの SQL の字面で、文が自分で作っている関数の名前。 -/
+def made (sqls : List String) : List String := sqls.flatMap fun s => madeIn (of s)
+
+/-- 意味: SQL の字面から分かる、使われている関数・構文・型。重複は除く。`own` は、一緒に送る文が作る関数。解析ではないので、もれと
 取り違えがありうる（冒頭の説明）。
 
 例: `SELECT a, COUNT(*) FROM t JOIN u USING (id) GROUP BY a` では、`COUNT`、結合、集計。 -/
-def features (sql : String) : List Feature := (collect (of sql) {}).eraseDups
+def features (sql : String) (own : List String := []) : List Feature := (collect (own ++ made [sql]) (of sql) {}).eraseDups
 
 end Tokens
 
@@ -204,6 +224,11 @@ example : (Tokens.features
      FROM `p.d.t` t LEFT JOIN u USING (id) WHERE c = 'GROUP BY (LOWER(x))' GROUP BY a").map Feature.name =
     ["function COUNT", "construct cast", "type NUMERIC", "function ML.PREDICT", "function defined by a user",
       "construct join_scan", "construct aggregate_scan"] := by
+  decide +kernel
+
+/-- 題名: 例: 文が自分で作る関数の呼び出しは、知らない関数に数えない -/
+example : (Tokens.features "CREATE TEMP FUNCTION mask(s STRING) AS (UPPER(s)); SELECT mask(a), other(a) FROM t").map Feature.name =
+    ["construct create_function", "function UPPER", Feature.name .unknownFunction] := by
   decide +kernel
 
 end Flowtract.Assess

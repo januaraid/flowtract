@@ -152,9 +152,10 @@ schemas = "Shop.inputs"
 contracts = "Shop.contracts"
 ```
 
+- 契約とスキーマのモジュールは、`[verify]` の `specification` に挙げたモジュールから `import` する（`[verify]` が無ければ、`roots` のモジュールから）。`import` していなければ、定数が無いとして断る（3）。
 - 契約は 1 つずつ、名前の付いた定数にする。名前、型、行数などの、解析に使う部分は**リテラル**で書く。`allows` と `fails` は Lean の命題で、自由に書ける。
-- 相手は、関数の名前（`SEARCH`、`ML.PREDICT`、`dataset.f`、`project.dataset.f`）と、モデルを取る関数ではモデルの名前で決まる。SQL の書き方と文字まで同じでなければ、
-  契約があるとはみなさない。Flowtract が意味を与えている関数（`flowtract describe` の `functions`）の契約は、断る。
+- 相手は、関数の名前（`SEARCH`、`ML.PREDICT`、`dataset.f`、`project.dataset.f`）と、モデルを取る関数ではモデルの名前で決まる。BigQuery の関数の名前は、契約では大文字で書く
+  （SQL の側は、小文字でもよい）。それ以外の名前は、SQL の書き方と文字まで同じでなければ、契約があるとはみなさない。Flowtract が意味を与えている関数（`flowtract describe` の `functions`）の契約は、断る。
 - 引数の型と名前は、呼び出しと一致しなければならない。名前は、表関数に渡す表の列と、式の中の関数の名前付きの引数なら `inputs` に、表関数の定数の引数なら `options` に書く。
   書いた引数を省いた呼び出しや、書いていない引数を渡す呼び出しには使えない。呼び方ごとに契約を書き、`callee` の `variant` に別々の短い語を付けて見分ける。
 - 行ごとの関数（`.rowwise`）の `inputs` に無い列も渡してよく、値を変えずに出力される。契約が `same`（同じ引数には同じ結果）も書いていると、結果がその列に依らないことまで約束したことになる。
@@ -186,7 +187,7 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
   PowerShell には `<` が無く、Windows PowerShell 5.1 の `>` は UTF-16 で書き、パイプは ASCII の外の文字を別の文字に変える（列名が `????` になっても、エラーにならない）。`dataform compile --json` の出力を保存するときも同じである（UTF-16 の成果物は、理由とともに断る〔3〕）。
 - 入力は、1 つのテーブルの JSON（`bq show --format=json` の出力の全体。`tableReference`・`schema`・`type` を持つ）、または、そのようなテーブルの JSON の配列である（複数のテーブルを 1 つの定数にするときは、配列にまとめる）。
 - `INFORMATION_SCHEMA.COLUMNS` の行の JSON の配列も受け付ける。**診断（`flowtract assess --metadata`）のために用意したファイルを、そのまま渡せる**（`docs/assess-guide.md`。読み方は同じ定義である）。2 つの形を 1 つの配列に混ぜてもよいが、同じテーブルを 2 度入れると断る。
-  診断と違い、読めない項目が 1 つでもあれば全体を断る。STRING の照合順序が分からないテーブル（`collation_name` の項目が無いか、STRUCT の中に STRING がある）も、名前を挙げて断る。そのテーブルだけ、`bq show` の形で渡す。
+  診断と違い、読めない項目が 1 つでもあれば全体を断る。STRING の照合順序が分からないテーブル（`collation_name` の項目が無いか、STRUCT の中に STRING がある）も、名前を挙げて断る。そのテーブルだけ、行を除いて、`bq show` の形で渡す。`bq show` の形でも断られるもの（ビュー、STRUCT の中に型の引数がある列）は、照合順序の無いことを確かめたうえで、2 章のとおりに手で宣言を書く。
   行には、テーブルかビューかなどの種別が書かれていない。宣言するのがテーブルであることは、利用者が確かめる。
 - 出力は、`import Flowtract.Schema` で始まり、`def Shop.inputs : List Flowtract.Schema.Table := [...]` を定義するソースである。同じ入力からは、常に同じ文字になる。
   名前空間の中に置くなどの整形は、利用者が行ってよい（値を変えないこと）。
@@ -339,7 +340,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - 時計の進み方が確かでない時間帯の名前や、`AT TIME ZONE` を通って計算された、`DATE`・`DATETIME`・`TIME` の定数。解析器の時間帯のデータが、一部の名前と年で BigQuery と違うからである。
 - 上の時間帯の名前は、定数の文面で見分ける。そのため、`STRUCT(DATE '2024-01-31' AS a, '2024-01 report' AS b)` のように、日付と、日付のように始まって（4 桁か 5 桁の数字と `-`）ほかの語を含む文字列を 1 つの定数に並べたもの、逆引用符の名前の中に `\` を書いたものも断る。
 - 契約の無い外部の関数・モデル。プロジェクトが SQL で定義する関数は、下の「残る関数の呼び出し」の形なら契約が要らない。解析器は、書き間違えた名前と宣言の無い関数を見分けないので、メッセージもそう述べる。
-- 行も列も変えないが、後の文か後で読む人に影響しうる文と設定（`REVOKE`、次に挙げるもののほかの役割の `GRANT`、`tags`、期限、丸め方、閲覧の制限など）。影響しない文（役割 `roles/bigquery.` の `dataViewer`・`dataEditor`・`dataOwner`・`metadataViewer`・`jobUser`・`user`・`readSessionUser`・`connectionUser`・`connectionAdmin`・`resourceViewer`・`resourceEditor`・`resourceAdmin`・`studioUser` の `GRANT`、`description`・`friendly_name`・`labels` の設定（列では `description` だけ）と、テーブルの `enable_change_history` の設定）は読み飛ばし、`outsidePremises` に挙げる。その成功（対象が在ること、権限、ラベルなどの値を BigQuery が受け付けること）は、検証の正常実行の保証に含まれない。
+- 行も列も変えないが、後の文か後で読む人に影響しうる文と設定（`REVOKE`、次に挙げるもののほかの定義済みの役割 `roles/…` の `GRANT`、`tags`、期限、丸め方、閲覧の制限など）。影響しない文（役割 `roles/bigquery.` の `dataViewer`・`dataEditor`・`dataOwner`・`metadataViewer`・`jobUser`・`user`・`readSessionUser`・`connectionUser`・`connectionAdmin`・`resourceViewer`・`resourceEditor`・`resourceAdmin`・`studioUser` の `GRANT`、組織かプロジェクトが定義した役割 `projects/…/roles/…`・`organizations/…/roles/…` の `GRANT`、`description`・`friendly_name`・`labels` の設定（列では `description` だけ）と、テーブルの `enable_change_history` の設定）は読み飛ばし、`outsidePremises` に、文が言うこと（役割と相手、設定の名前と値、列）と対象を添えて挙げる。長い名前と値は縮め、7 つ目からは数だけを書く。`enable_change_history` を TRUE にする文には、最近ストリーミングで書き込まれた行が無いという前提も加わる。その成功（対象が在ること、権限、ラベルなどの値を BigQuery が受け付けること）は、検証の正常実行の保証に含まれない。組織かプロジェクトが定義した役割については、その役割が権限 `bigquery.rowAccessPolicies.getFilteredData`・`bigquery.rowAccessPolicies.overrideTimeTravelRestrictions`・`bigquery.dataPolicies.maskedGet`・`bigquery.dataPolicies.getRawData` のどれも持たないことも、外で確認する前提として挙げる。
 - テーブルの名前を、宣言された依存先や、スクリプトの前の文が作ったテーブルと、大文字・小文字だけが違う形で書いた文。増分更新の問い合わせ、全件更新、前後に実行する文、書く先のテーブルも同じに扱う。スクリプトが作る関数の名前も同じ。BigQuery はこれらの名前の大文字と小文字を既定で区別するので、別のものを指しうる。データセットの `is_case_insensitive` は成果物に現れないので、それを付けたデータセットでも、宣言のとおりに書く。
 - 名前の無い出力の列、同じ名前の出力の列（大文字・小文字の違いは区別しない。`É` と `é`、`Ａ` と `ａ` のような ASCII の外の文字も同じ。問い合わせの中では 2 つの列だが、BigQuery は、その両方を持つテーブルを断る。`CREATE TABLE`、`ADD COLUMN`、`RENAME COLUMN` と、スキーマの宣言（終了コード 3）でも断る）、BigQuery が列の名前に使わせない文字を含むか、300 文字を超える名前の出力の列（使えるのは、どの言語の文字と数字、空白、`_ - & % = + : ' < > # |`。`注文番号` は使え、`売上（円）` と `a.b` は使えない）、BigQuery が予約している語（`_PARTITION`、`_TABLE_` など）で始まる名前の出力の列。
 - 外部の表関数に渡す表に、名前の無い列、同じ名前の列、関数の新しい列と同じ名前の列があるもの。BigQuery では有効なことがあり、Flowtract の制限である。

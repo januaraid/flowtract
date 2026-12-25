@@ -422,7 +422,8 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       ["",
        "In a proof `hE : E.Conforms …` gives it: `hE <node> <contract> <it is in the list>` is `Contract.Holds`, whose `permits` speaks about one call. That a contract can be met at all (`Contract.Realizable`) is part of the satisfiability theorem." ++
          (if i.translation.reader.isSome then " In the goals each contract stands as `Contract.apart` has it, because the target is a view that is read after the run." else ""),
-       "For a processing that gives exactly one row per input row (`rowwise` with `card` one), `Rel.rowwise_once` and `Rel.rowwise_once_map` turn this into: every input row once, with values the contract permits added.",
+       "For a processing that gives exactly one row per input row (`rowwise` with `rows := { min := 1, max := some 1 }`), `Rel.rowwise_once` and `Rel.rowwise_once_map` (import `Flowtract.GoogleSql.Core.OneRow`) turn this into: every input row once, with values the contract permits added.",
+       "For a processing that takes a whole table (`table`; also a program that makes a table), `Rel.table_rows` (import `Flowtract.GoogleSql.Core.Inputs`) says that the rows are its answer. That the rows of a table have the declared types, whatever else the contract says, is `Closure.Steps.fits`, read with `Decls.Fits.typed`.",
        "**Do not change a contract in order to make a proof pass**: the rule `contractSaysWhatIsKnown` below."])
   let rules := section_ "Rules"
     (["* The proof method is free. Only the final theorem is checked: by the Lean kernel, again, in a fresh environment.",
