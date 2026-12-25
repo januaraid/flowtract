@@ -261,16 +261,16 @@ def Dml.sound (t : Target) : Dml → Bool
 def Dml.nodes (next : String) (t : Target) (d : Dml) : List Node :=
   let b := above (d.ids t)
   match d with
-  | .insert src => [⟨next, false, stmtOf t.cols (insertScan b t src)⟩]
-  | .update c sets => [⟨next, false, ⟨(t.cols.zip (fresh (b + 1) t.cols)).map fun c => (c.1.name, c.2), updateScan b t c sets, false⟩⟩]
-  | .delete c => [⟨next, false, stmtOf t.cols (deleteScan b t c)⟩]
-  | .truncate => [⟨next, false, stmtOf t.cols (noRows t.cols)⟩]
+  | .insert src => [⟨next, false, stmtOf t.cols (insertScan b t src), none⟩]
+  | .update c sets => [⟨next, false, ⟨(t.cols.zip (fresh (b + 1) t.cols)).map fun c => (c.1.name, c.2), updateScan b t c sets, false⟩, none⟩]
+  | .delete c => [⟨next, false, stmtOf t.cols (deleteScan b t c), none⟩]
+  | .truncate => [⟨next, false, stmtOf t.cols (noRows t.cols), none⟩]
   | .merge s on cs =>
     let k := mergeCols b t
     let old := next ++ "#old"
     let acts := next ++ "#acts"
-    [⟨old, false, stmtOf (t.cols ++ [k.row]) (numberScan k t)⟩,
-      ⟨acts, false, stmtOf (k.row :: k.act :: k.vals) (actScan k t old s on cs)⟩,
-      ⟨next, false, stmtOf t.cols (mergeScan k t old acts cs)⟩]
+    [⟨old, false, stmtOf (t.cols ++ [k.row]) (numberScan k t), none⟩,
+      ⟨acts, false, stmtOf (k.row :: k.act :: k.vals) (actScan k t old s on cs), none⟩,
+      ⟨next, false, stmtOf t.cols (mergeScan k t old acts cs), none⟩]
 
 end Flowtract.GoogleSql.Tree

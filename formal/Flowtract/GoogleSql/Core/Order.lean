@@ -207,6 +207,23 @@ theorem Rel.holds_bag (h : db.BagEq db') {q : Rel} {post : Table → Prop} {node
 
 end
 
+/-- The order of the rows decides no condition. -/
+theorem Gate.open_bag {db db' : Database} (h : db.BagEq db') (g : Gate) : g.open db = g.open db' := by
+  have := h g.flag
+  unfold Gate.open
+  cases e : db g.flag <;> cases e' : db' g.flag <;> simp only [e, e'] at this <;> try exact this.elim
+  · rfl
+  · rename_i t t'
+    refine decide_eq_decide.2 ⟨fun x => ?_, fun x => ?_⟩ <;> cases x
+    · exact congrArg some (List.singleton_perm.1 this).symm
+    · exact congrArg some (List.singleton_perm.1 this.symm).symm
+
+theorem Delivery.pick_bag {db db' : Database} (h : db.BagEq db') (d : Delivery) (q : Rel) : d.pick db q = d.pick db' q := by
+  unfold Delivery.pick
+  split
+  · rfl
+  · rw [Gate.open_bag h]
+
 namespace Closure
 variable {E : RunWorld}
 
@@ -219,11 +236,11 @@ theorem runNodes_bag : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) {d
     obtain ⟨st', h1⟩ := runNodes_bag rest ((n, vs.plan q) :: vs) (fun i => st (i + 1)) h
     exact ⟨fun i => st' (i - 1), h1⟩
   | (n, .result q cols) :: rest, vs, st, db, db', h => by
-    obtain ⟨ch, hc⟩ := Rel.den_bag (w := E.at n) h ((vs.plan q).push []) (st 0).choice
-    have hr : (vs.plan q).answer cols (E.at n) db' ch n = (vs.plan q).answer cols (E.at n) db (st 0).choice n :=
-      Rel.answer_congr (hc _ _)
+    obtain ⟨ch, hc⟩ := Rel.den_bag (w := E.at n) h ((cols.pick db (vs.plan q)).push []) (st 0).choice
+    have hr : (cols.pick db' (vs.plan q)).answer cols (E.at n) db' ch n = (cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n :=
+      Delivery.pick_bag h cols _ ▸ Rel.answer_congr (hc _ _)
     obtain ⟨st', h1, h2, h3⟩ := runNodes_bag rest vs (fun i => st (i + 1))
-      (h.set n ((st 0).stored.run ((vs.plan q).answer cols (E.at n) db (st 0).choice n).rows))
+      (h.set n ((st 0).stored.run ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).rows))
     refine ⟨fun i => match i with | 0 => ⟨ch, (st 0).stored⟩ | i + 1 => st' i, ?_⟩
     simp only [runNodes, hr]
     split

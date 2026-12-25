@@ -317,6 +317,10 @@ library.**
   funext x1 x2; unfold assumptionRow; simp
   cases c.lib.assume x2 <;> simp
 
+@[simp] theorem assumptionRowsOf_libShape (c : Checkers) :
+    assumptionRowsOf (c.withLib c.lib.shape) = assumptionRowsOf c := by
+  funext x1; simp only [assumptionRowsOf_eq, assumptionRow_libShape]
+
 @[simp] theorem closureExpectedTables_libShape (c : Checkers) :
     closureExpectedTables (c.withLib c.lib.shape) = closureExpectedTables c := by
   rfl

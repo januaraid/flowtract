@@ -196,7 +196,7 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
 /-- The condition of a branch is written into the commands; what follows sees the same. -/
 theorem retains_gate {s s' : Scope} {gate : Option String} {cs : List Command} {ns : List String} (hn : ns ⊆ s'.notes) :
     Retains ns (match gate with
-      | some n => do .ok (← s.branch n cs, s')
+      | some n => do .ok ((← s.branch n cs).map Original.other, s')
       | none => .ok (cs.map Original.other, s') : V (List Original × Scope)) := by
   split
   · exact retains_bind fun _ _ => retains_ok hn
@@ -410,10 +410,9 @@ theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
         · cases h2
           obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
           obtain ⟨os, -, h6⟩ := bind_ok.1 h4
-          obtain ⟨bs, -, h6⟩ := bind_ok.1 h6
           dsimp only at h6
           have e : y.2 = z.2 := by
-            cases h7 : s.rewritten z.2 os.2 os.1 bs.flatten with
+            cases h7 : s.rewritten z.2 os.2 os.1 z.1 with
             | false => rw [h7] at h6; cases h6
             | true =>
               rw [h7] at h6
@@ -468,25 +467,6 @@ theorem item_passed {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {
     · cases h1; rfl
   exact fun t ht => h2 (e ▸ ht)
 
-theorem gated_acts {o : Original} {os : List Original} (h : o.gated = .ok os) : os ≠ [] := by
-  unfold Original.gated at h
-  split at h
-  · dsimp only at h
-    split at h
-    · cases h
-    · cases h; exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)
-  · cases h; exact List.cons_ne_nil _ _
-
-theorem gated_silent {os : List Original} {bs : List (List Original)} (h : os.mapM Original.gated = .ok bs) (h0 : bs.flatten = []) : os = [] := by
-  cases os with
-  | nil => rfl
-  | cons o os =>
-    rw [List.mapM_cons] at h
-    obtain ⟨b, h1, h⟩ := bind_ok.1 h
-    obtain ⟨_, -, h⟩ := bind_ok.1 h
-    cases h
-    exact absurd (List.append_eq_nil_iff.1 h0).1 (gated_acts h1)
-
 theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (h0 : r.1 = []) :
     ∃ x, it.steps s m (it.raw env s) = .ok ([], x) := by
   unfold Script.Item.read at h
@@ -505,14 +485,13 @@ theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {
         · cases h2
           obtain ⟨⟨os, x⟩, h3, h4⟩ := bind_ok.1 h1
           obtain ⟨_, -, h6⟩ := bind_ok.1 h4
-          obtain ⟨bs, h5, h6⟩ := bind_ok.1 h6
           dsimp only at h6
           split at h6
           · cases h6
           split at h6
           · cases h6
           · cases h6
-            cases gated_silent h5 (List.map_eq_nil_iff.1 h0)
+            cases List.map_eq_nil_iff.1 h0
             exact ⟨x, h3⟩
 
 /-- **A statement of a script that gives no command defines a function, or is named among what has to be confirmed outside.**
@@ -546,10 +525,14 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   have e : cs = [] := by
     split at h1
     · obtain ⟨os, hb, h1⟩ := bind_ok.1 h1
-      cases h1
+      cases List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
       unfold Scope.branch at hb
       split at hb
-      · split at hb <;> cases hb
+      · split at hb
+        · cases hb
+        · split at hb
+          · exact List.map_eq_nil_iff.1 (Except.ok.inj hb)
+          · cases hb
       · cases hb
     · exact List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
   subst e

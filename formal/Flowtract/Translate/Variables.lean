@@ -12,7 +12,7 @@ statements permit, for a script that was read: `Tree.Script.Item.read` has check
 
 namespace Flowtract.Translate
 
-open Flowtract.GoogleSql.Tree (startsAgg Command Scope Meaning Tables State Original VarTypes Helpers typesOf)
+open Flowtract.GoogleSql.Tree (Command Scope Meaning Tables State Original VarTypes Helpers typesOf)
 
 /-- 意味: `ws` が、ジョブの文 `its` を順に、変数と関数の呼び出しを残したまま読んだものであること。文ごとに、見える変数の型と、呼ぶ関数の定義を持つ。 -/
 inductive WrittenItems (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List (VarTypes × Original) → Prop
@@ -86,22 +86,9 @@ theorem Jobs.original {t : Desk} {j : Nat} {s : Scope} {texts : List String} {cs
         exact List.zip_append hl1
       rw [this]; exact b3
 
-/-- 題名: 分岐の中の文のソースとして変換が受け付ける集約関数には、宣言した契約が何であっても、行の無いとき、エラーでない値が許される
-
-変数:
-* `tables` — 宣言された表
-* `cs` — 契約の並び
-* `w` — 世界
-* `node` — ノードの名前
-* `f` — 関数
-* `t` — 結果の型 -/
-theorem agg_starts (tables : List Schema.Table) (cs : List ContractDecl) {w : GoogleSql.Core.World} {node : String} {f : GoogleSql.Tree.Fn} {t : GoogleSql.Tree.Ty} (h : startsAgg f t = true) :
-    ∃ v, (GoogleSql.Tree.meaning (treeDecls tables cs) w node).agg f t [] (.ok v) :=
-  GoogleSql.Tree.startsAgg_value (known_no_contract tables cs (GoogleSql.Tree.startsAgg_known h)) h
-
 /-- **The commands of the jobs permit what the statements permit as they are written.**
 
-題名: 読めたスクリプトから作った文の並びは、変数を変数として、スクリプトか、その前の操作が SQL で定義した関数の呼び出しを呼び出しとして扱う元の文に許される結果をどれも許すか、エラーで終わる実行を許す。元の文のエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、書き直しが加えた問い合わせか分岐の条件を付けた文に許される結果が無いときは除く
+題名: 読めたスクリプトから作った文の並びは、変数を変数として、スクリプトか、その前の操作が SQL で定義した関数の呼び出しを呼び出しとして扱う元の文に許される結果をどれも許すか、エラーで終わる実行を許す。元の文のエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、書き直しが加えた問い合わせに許される結果が無いときは除く
 
 変数:
 * `t` — スクリプトの読み取りに渡すもの
@@ -134,7 +121,7 @@ theorem Jobs.reads {t : Desk} {s : Scope} {texts : List String} {cs : List Comma
 
 /-- **The nodes made of a script permit what the script permits as it is written.**
 
-題名: スクリプトから作ったノードがエラーを許さなければ、変数を変数として、スクリプトか、その前の操作が SQL で定義した関数の呼び出しを呼び出しとして扱う元のスクリプトが正常に終わったときの対象のテーブルの行は、どれもノードに許され、元のスクリプトのエラーは、行を変える文の中のサブクエリか外部の呼び出しが何かの行の上で起こしうるものだけである。書き直しが加えた問い合わせか分岐の条件を付けた文に許される結果が無いときは除く。元のスクリプトの意味には、行を変える文が落とす行の上のエラーを含めない
+題名: スクリプトから作ったノードがエラーを許さなければ、変数を変数として、スクリプトか、その前の操作が SQL で定義した関数の呼び出しを呼び出しとして扱う元のスクリプトが正常に終わったときの対象のテーブルの行は、どれもノードに許され、元のスクリプトのエラーは、行を変える文の中のサブクエリか外部の呼び出しが何かの行の上で起こしうるものだけである。書き直しが加えた問い合わせに許される結果が無いときは除く。元のスクリプトの意味には、行を変える文が落とす行の上のエラーを含めない
 
 変数:
 * `t` — スクリプトの読み取りに渡すもの

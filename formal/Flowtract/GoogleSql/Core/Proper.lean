@@ -560,12 +560,12 @@ theorem runNodes_proper : ∀ (nodes : Closure) {D : Decls} {vs : Views} {db : D
     exact runNodes_proper rest hE hf ht.2 _
   | (n, .result q cols) :: rest, D, vs, db, hE, hf, ht, st => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
-    have h1 := Rel.answer_proper (ch := (st 0).choice) (node := n) (hE n) hf ht.1
+    have h1 := Rel.answer_proper (ch := (st 0).choice) (node := n) (hE n) hf (Delivery.pick_type ht.1.1 ht.1.2 db)
     unfold runNodes
     dsimp only
     split
     · refine h1.append (runNodes_proper rest (D := D.left n cols) (by rwa [Decls.left_contracts]) (fits_left hf fun hd r hr => ?_) ht.2 _)
-      exact (Rel.answer_delivered (hE n) hf ht.1 r (((st 0).stored.perm _).mem_iff.1 hr)).stored hd
+      exact (Rel.answer_delivered (hE n) hf (Delivery.pick_type ht.1.1 ht.1.2 db) r (((st 0).stored.perm _).mem_iff.1 hr)).stored hd
     · exact h1
 
 /-- 題名: 型の付いたパイプラインの実行で起こりうるエラーは、どれも SQL の処理が起こす種類である

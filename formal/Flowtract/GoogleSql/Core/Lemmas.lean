@@ -896,14 +896,17 @@ theorem Rel.inline_none : ∀ q : Rel, q.inline (fun _ => none) = q
   | .recur _ b st => by simp only [Rel.inline, ite_self, Rel.inline_none b, Rel.inline_none st]
 
 /-- A run of a pipeline of one table. -/
-theorem Closure.run_single {E : RunWorld} {n : String} {q : Rel} {cols : Delivery} {db : Database} (st : Nat → Step) :
+theorem Closure.run_single {E : RunWorld} {n : String} {q : Rel} {ts : List SqlType} {b : Bool} {db : Database} (st : Nat → Step) :
+    let cols : Delivery := ⟨ts, b, none⟩
     ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs ⊆ (Closure.run E [(n, .result q cols)] n st db).errs ∧
     (((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs = [] →
       (Closure.run E [(n, .result q cols)] n st db).errs = [] ∧
       ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).rows.Perm (Closure.run E [(n, .result q cols)] n st db).rows) := by
+  intro cols
   have hg : ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs = [] →
       ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).ok = true := Rel.answer_good
-  simp only [Closure.run, List.all_cons, Node.isView, List.all_nil, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+  have hp : cols.pick db (Views.plan [] q) = Views.plan [] q := rfl
+  simp only [hp, Closure.run, List.all_cons, Node.isView, List.all_nil, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
     Closure.hasTable, List.any_cons, decide_true, Bool.not_false, Bool.and_self, Bool.true_or, Closure.runNodes]
   generalize (Views.plan [] q).answer cols (E.at n) db (st 0).choice n = d at hg
   constructor
@@ -929,7 +932,7 @@ theorem Closure.Goal.single_write {D : Decls} {required : String → List Nat} {
   intro E db hE hf hr ha st hs
   have hi : Views.plan [] q = q := by unfold Views.plan; simpa using q.inline_none
   have hsize := Closure.sizes_enough.1 hs
-  obtain ⟨h3, h4⟩ := Closure.run_single (E := E) (n := n) (q := q) (cols := ts) (db := db) st
+  obtain ⟨h3, h4⟩ := Closure.run_single (E := E) (n := n) (q := q) (ts := ts) (b := false) (db := db) st
   rw [hi] at h3 h4
   subst hp
   obtain ⟨h1, h2⟩ := h E db hE hf hr ha (st 0).choice

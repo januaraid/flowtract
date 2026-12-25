@@ -1170,8 +1170,8 @@ used assumptions of this verification, or the proof does not check
 例: 明示された前提が A1 と A2 で、受理された証明が A1 だけを仮定に持つ目標を証明していれば、A1。 -/
 def rowUsed (c : Checkers) (r : Request) (p : PropSpec) : AssumptionSet :=
   if rowResult c r p = .proved then
-    (r.spec.statedFor p).filter fun a => (attemptsOf r p).any fun e =>
-      evidenceVerdict c r.spec r.impl.version p e == .proved && e.artifact.used.contains a
+    let proofs := (attemptsOf r p).filter fun e => evidenceVerdict c r.spec r.impl.version p e == .proved
+    (r.spec.statedFor p).filter fun a => proofs.any (·.artifact.used.contains a)
   else []
 
 /-- 題名: 命題の「受理された証明が使う前提」にあるのは、結果が「証明済み」の命題で、判定「証明済み」の証明のどれかが使うと申告した前提である
@@ -1193,10 +1193,10 @@ theorem mem_rowUsed_iff (c : Checkers) (r : Request) (p : PropSpec) (a : String 
         ∃ prf used, e.artifact = .proof prf used ∧ a ∈ used := by
   unfold rowUsed
   by_cases hr : rowResult c r p = .proved
-  · simp only [hr, ↓reduceIte, List.mem_filter, List.any_eq_true, Bool.and_eq_true, beq_iff_eq,
+  · simp only [hr, ↓reduceIte, List.mem_filter, List.any_eq_true, beq_iff_eq,
       List.contains_iff_mem, true_and]
     constructor
-    · rintro ⟨_, e, he, hv, hu⟩
+    · rintro ⟨_, e, ⟨he, hv⟩, hu⟩
       obtain ⟨hev, hk⟩ := List.mem_filter.1 he
       obtain ⟨prf, used, ha, _⟩ := observeWith_proved hv
       refine ⟨e, hev, by simpa using hk, hv, prf, used, ha, ?_⟩
@@ -1205,7 +1205,7 @@ theorem mem_rowUsed_iff (c : Checkers) (r : Request) (p : PropSpec) (a : String 
       obtain ⟨prf', used', ha', _, _, _, hw, _⟩ := observeWith_proved hv
       rw [ha] at ha'
       cases ha'
-      exact ⟨withinStated_sub hw a hu, e, List.mem_filter.2 ⟨hev, by simpa using hk⟩, hv,
+      exact ⟨withinStated_sub hw a hu, e, ⟨List.mem_filter.2 ⟨hev, by simpa using hk⟩, hv⟩,
         by simp [ha, Artifact.used, hu]⟩
   · simp [hr]
 
@@ -1294,6 +1294,14 @@ inductive AssumptionUse where
   | undetermined
   deriving DecidableEq, Repr
 
+/-- 意味: 前提 `a` の使用の区分。`used` は命題ごとの、受理された証明が使う前提の一覧、`established` は検証が成立しているか。
+どれかの一覧に `a` があれば「外部確認が必要」。無ければ、検証が成立しているとき「今回の証明では未使用」、していないとき
+「使用状況が確定していない」。 -/
+def useAmong (used : List AssumptionSet) (established : Bool) (a : String × Digest) : AssumptionUse :=
+  if used.any (·.contains a) then .needsConfirmation
+  else if established then .unused
+  else .undetermined
+
 /-- 意味: 明示された前提 `a` の、今回の検証での使用の区分を決める。どれかの命題の受理された証明が
 使っていれば「外部確認が必要」。そうでなく、検証が成立していれば「今回の証明では未使用」。
 それ以外は「使用状況が確定していない」。
@@ -1301,9 +1309,7 @@ inductive AssumptionUse where
 例: 命題が 2 件とも証明済みで検証が成立し、どちらの証明も前提 A2 を使っていなければ、A2 は
 「今回の証明では未使用」。1 件が未証明なら、A2 は「使用状況が確定していない」。 -/
 def assumptionUse (c : Checkers) (r : Request) (a : String × Digest) : AssumptionUse :=
-  if r.spec.propositions.any (fun p => (rowUsed c r p).contains a) then .needsConfirmation
-  else if verify c r then .unused
-  else .undetermined
+  useAmong (r.spec.propositions.map (rowUsed c r)) (verify c r) a
 
 /-- 題名: 前提の使用の区分（外部確認が必要・今回の証明では未使用・確定していない）が決まる条件
 
@@ -1324,11 +1330,11 @@ theorem assumptionUse_iff (c : Checkers) (r : Request) (a : String × Digest) :
       (∀ p ∈ r.spec.propositions, a ∉ rowUsed c r p) ∧ verify c r = true) ∧
     (assumptionUse c r a = .undetermined ↔
       (∀ p ∈ r.spec.propositions, a ∉ rowUsed c r p) ∧ verify c r ≠ true) := by
-  have hu : r.spec.propositions.any (fun p => (rowUsed c r p).contains a) = true ↔
+  have hu : (r.spec.propositions.map (rowUsed c r)).any (·.contains a) = true ↔
       ∃ p ∈ r.spec.propositions, a ∈ rowUsed c r p := by
     simp [List.any_eq_true]
-  unfold assumptionUse
-  by_cases h1 : r.spec.propositions.any (fun p => (rowUsed c r p).contains a) = true
+  unfold assumptionUse useAmong
+  by_cases h1 : (r.spec.propositions.map (rowUsed c r)).any (·.contains a) = true
   · have h1' := hu.1 h1
     simp only [h1, ↓reduceIte, true_iff, reduceCtorEq, false_iff]
     refine ⟨h1', fun h => ?_, fun h => ?_⟩ <;>
@@ -2842,6 +2848,20 @@ structure AssumptionRow where
 def assumptionRow (c : Checkers) (r : Request) (a : String × Digest) : AssumptionRow :=
   ⟨a, ((c.lib.assume a).map (·.tables)).getD [], aboutOf c r a, originOf c a, assumptionUse c r a⟩
 
+/-- The rows of all stated assumptions. What the accepted proofs use, and whether the verification is
+established, is the same for every row, so it is decided once.
+
+意味: 明示された前提のすべての行（`assumptionRow`）。受理された証明が何を使うかと、検証が成立しているかは、どの行でも同じ
+なので、一度だけ決める。 -/
+def assumptionRowsOf (c : Checkers) (r : Request) : List AssumptionRow :=
+  let used := r.spec.propositions.map (rowUsed c r)
+  let established := verify c r
+  r.spec.allAssumptions.map fun a => { assumption := a, declared := ((c.lib.assume a).map (·.tables)).getD []
+                                       about := aboutOf c r a, origin := originOf c a
+                                       use := useAmong used established a }
+
+theorem assumptionRowsOf_eq (c : Checkers) (r : Request) : assumptionRowsOf c r = r.spec.allAssumptions.map (assumptionRow c r) := rfl
+
 /-- Something the report names as to be confirmed outside: about the world outside the
 verified closure or about the fidelity of the model. Flowtract cannot establish it. Of the
 schemas (`existingSchema`, `inputSchema`) the shape of the rows is a hypothesis of the generated proof goals; all else is report content only.
@@ -3044,7 +3064,7 @@ def mkReport (c : Checkers) (r : Request) : Report :=
     closure := closureStatus c r.impl.version
     nodes := nodeRows c r.impl.version
     assumptions := r.spec.allAssumptions
-    assumptionRows := r.spec.allAssumptions.map (assumptionRow c r)
+    assumptionRows := assumptionRowsOf c r
     unformalized := r.spec.unformalized
     expectedTables := closureExpectedTables c r.impl.version
     outsidePremises :=
@@ -3502,11 +3522,11 @@ theorem mkReport_assumptionRows (c : Checkers) (r : Request) :
     ∀ row ∈ (mkReport c r).assumptionRows,
       row.use = assumptionUse c r row.assumption ∧ row.about = aboutOf c r row.assumption ∧
       ∀ d, c.lib.assume row.assumption = some d → row.declared = d.tables := by
-  refine ⟨by simp [mkReport, assumptionRow, Function.comp_def], fun row hrow => ?_⟩
+  refine ⟨by simp [mkReport, assumptionRowsOf_eq, assumptionRow, Function.comp_def], fun row hrow => ?_⟩
   obtain ⟨a, _, rfl⟩ := List.mem_map.1 hrow
   exact ⟨rfl, rfl, fun d hd => by
     have hd' : c.lib.assume a = some d := hd
-    simp [assumptionRow, hd']⟩
+    simp [hd']⟩
 
 /-- 題名: 使用の区分ごとの前提の一覧に並ぶのは、明示された前提のうち、その区分を持つものである
 
@@ -3518,7 +3538,7 @@ theorem mkReport_assumptionRows (c : Checkers) (r : Request) :
 theorem mem_assumptionsWith_iff (c : Checkers) (r : Request) (u : AssumptionUse)
     (a : String × Digest) :
     a ∈ (mkReport c r).assumptionsWith u ↔ a ∈ r.spec.allAssumptions ∧ assumptionUse c r a = u := by
-  simp only [Report.assumptionsWith, mkReport, List.mem_map, List.mem_filter, beq_iff_eq]
+  simp only [Report.assumptionsWith, mkReport, assumptionRowsOf_eq, List.mem_map, List.mem_filter, beq_iff_eq]
   constructor
   · rintro ⟨row, ⟨⟨a', ha', rfl⟩, hu⟩, rfl⟩
     exact ⟨ha', hu⟩
@@ -3699,7 +3719,7 @@ theorem report_ignores_unformalized (c : Checkers) (r : Request) (u : List Strin
       { r with spec := { r.spec with unformalized := u } } = assumptionRow c r := by
     funext a
     show (⟨a, ((c.lib.assume a).map (·.tables)).getD [], aboutOf c r a, originOf c a,
-      if r.spec.propositions.any (fun p => (rowUsed c r p).contains a) then .needsConfirmation
+      if (r.spec.propositions.map (rowUsed c r)).any (·.contains a) then .needsConfirmation
       else if verify { c with spec := read } { r with spec := { r.spec with unformalized := u } }
         then .unused
       else .undetermined⟩ : AssumptionRow) = _

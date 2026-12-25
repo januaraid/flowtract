@@ -87,8 +87,8 @@ theorem runNodes_fits {E : RunWorld} : ∀ (nodes : Closure) {D : Decls} {vs : V
   | (m, .result p cs) :: rest, D, vs, st, db, hE, hf, ht, hn, ok, n, q, cols, h => by
     simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
     obtain ⟨h1, h2⟩ := List.nodup_cons.1 hn
-    have hst : ∀ r ∈ (st 0).stored.run ((vs.plan p).answer cs (E.at m) db (st 0).choice m).rows, r.Delivered cs := fun r hr =>
-      Rel.answer_delivered (hE m) hf ht.1 r (((st 0).stored.perm _).mem_iff.1 hr)
+    have hst : ∀ r ∈ (st 0).stored.run ((cs.pick db (vs.plan p)).answer cs (E.at m) db (st 0).choice m).rows, r.Delivered cs := fun r hr =>
+      Rel.answer_delivered (hE m) hf (Delivery.pick_type ht.1.1 ht.1.2 db) r (((st 0).stored.perm _).mem_iff.1 hr)
     unfold runNodes at ok ⊢
     simp only at ok ⊢
     split at ok
@@ -124,8 +124,8 @@ theorem Stages.keeps_schema {D : Decls} {es : Stages} (h : WellTyped D es) {n : 
   obtain ⟨x, hx, he⟩ := List.mem_map.1 (same_columns h hm (p n))
   simp only [Prod.mk.injEq] at he
   have hc := h.closure p
-  refine Closure.runNodes_fits (D := es.stateDecls p D) _ st db hE hf hc.types hc.names ok (after n) x.2.rel u.cols ?_
-  refine List.mem_flatMap.2 ⟨_, mem_states.1 hm, List.mem_map.2 ⟨x, hx, ?_⟩⟩
-  simp only [Made.node, he.1, he.2]
+  rw [← he.1, ← he.2]
+  exact Closure.runNodes_fits (D := es.stateDecls p D) _ st db hE hf hc.types hc.names ok x.1 x.2.rel x.2.delivery
+    (List.mem_flatMap.2 ⟨_, mem_states.1 hm, List.mem_map_of_mem hx⟩)
 
 end Flowtract.GoogleSql.Core

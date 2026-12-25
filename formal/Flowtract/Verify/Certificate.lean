@@ -497,11 +497,19 @@ theorem relTree_inj (a : Rel) : ∀ b : Rel, relTree a = relTree b ↔ a = b := 
 
 /-! ## The nodes of a pipeline -/
 
-/-- 意味: スクリプトの文 1 つが作るテーブルの木。問い合わせと、列の型。 -/
-def madeTree (m : Made) : Tree := .node [relTree m.rel, Tree.ofList sqlTypeTree m.cols]
+/-- 意味: 文の条件の木の並び。条件の無い文では空なので、その文の木は、条件を持たない。 -/
+def gateTrees : Option GoogleSql.Core.Gate → List Tree
+  | none => []
+  | some g => [.node [.str g.flag, Tree.ofOption Tree.str g.before]]
+
+theorem gateTrees_inj (a b : Option GoogleSql.Core.Gate) : gateTrees a = gateTrees b ↔ a = b := by
+  rcases a with _ | ⟨f, b1⟩ <;> rcases b with _ | ⟨g, b2⟩ <;> simp [gateTrees, Tree.ofOption_inj (f := Tree.str) (by simp)]
+
+/-- 意味: スクリプトの文 1 つが作るテーブルの木。問い合わせと、列の型。条件があれば、続ける。 -/
+def madeTree (m : Made) : Tree := .node (relTree m.rel :: Tree.ofList sqlTypeTree m.cols :: gateTrees m.gate)
 
 theorem madeTree_inj (a b : Made) : madeTree a = madeTree b ↔ a = b := by
-  cases a; cases b; simp [madeTree, relTree_inj, Tree.ofList_inj sqlTypeTree_inj]
+  cases a; cases b; simp [madeTree, relTree_inj, Tree.ofList_inj sqlTypeTree_inj, gateTrees_inj]
 
 /-- 意味: 1 つのノードの中で順に実行する文の並びの木。文ごとに、名前と、作るテーブル。 -/
 def segmentTree : Segment → Tree := Tree.ofList (pairTree Tree.str madeTree)
@@ -515,11 +523,11 @@ def outputTree (o : GoogleSql.Core.Output) : Tree := .node [.str o.table, .str o
 theorem outputTree_inj (a b : GoogleSql.Core.Output) : outputTree a = outputTree b ↔ a = b := by
   cases a; cases b; simp [outputTree, Tree.ofList_inj sqlTypeTree_inj]
 
-/-- 意味: 結果の行の渡し方の木。列の型と、値を変えずに渡すか。 -/
-def deliveryTree (d : GoogleSql.Core.Delivery) : Tree := .node [Tree.ofList sqlTypeTree d.types, .nat (if d.asRead then 1 else 0)]
+/-- 意味: 結果の行の渡し方の木。列の型と、値を変えずに渡すか。文に条件があれば、続ける。 -/
+def deliveryTree (d : GoogleSql.Core.Delivery) : Tree := .node (Tree.ofList sqlTypeTree d.types :: .nat (if d.asRead then 1 else 0) :: gateTrees d.gate)
 
 theorem deliveryTree_inj (a b : GoogleSql.Core.Delivery) : deliveryTree a = deliveryTree b ↔ a = b := by
-  obtain ⟨ts, _ | _⟩ := a <;> obtain ⟨us, _ | _⟩ := b <;> simp [deliveryTree, Tree.ofList_inj sqlTypeTree_inj]
+  obtain ⟨ts, _ | _, g⟩ := a <;> obtain ⟨us, _ | _, k⟩ := b <;> simp [deliveryTree, Tree.ofList_inj sqlTypeTree_inj, gateTrees_inj]
 
 /-- 意味: パイプラインのノードの木。1 つの問い合わせのテーブルは 0、論理ビューは 1、複数の文は 2、実行の前の状態に応じて処理が変わるノードは 3、
 マテリアライズドビューは 4 に、問い合わせと列の型を続ける。複数の文には、文の並びと、後に読めるテーブルを続ける。 -/

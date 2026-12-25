@@ -18,6 +18,11 @@ open Flowtract.GoogleSql (Tree.Stages Tree.Stage Tree.Node Tree.Stmt Tree.Reader
 def reachOf (vs : List (String × List String)) (s : Tree.Stmt) : List String :=
   (s.scan.mentions.flatMap fun m => m :: (vs.lookup m).getD []).eraseDups
 
+/-- 意味: スクリプトの文 `x` に書かれている、読む名前。文に条件があれば、条件の値と、文の直前の版の名前も含む。条件が成り立つかどうかにはよらない。
+
+例: `IF n > 0 THEN TRUNCATE TABLE t; END IF` の TRUNCATE は何も読まないが、`n > 0` の値と `t` の直前の版を含む。 -/
+def namedIn (x : Tree.Node) : List String := x.stmt.scan.mentions ++ x.gate.elim [] (·.reads)
+
 /-- 意味: パイプラインのビューの、読む名前。 -/
 def viewReach (es : Tree.Stages) : List (String × List String) :=
   es.foldl (fun vs e => match e.2.query? with | some s => (e.1, reachOf vs s) :: vs | none => vs) []
@@ -39,7 +44,7 @@ def writtenTable (n : String) (x : Tree.Node) : String :=
     | _ :: t :: ts => let t := "/".intercalate (t :: ts); if t.startsWith "@" then ":".intercalate ((t.splitOn ":").drop 1) else t
     | _ => n
 
-/-- 意味: 文 1 つと、その読む名前。 -/
+/-- 意味: 文 1 つと、その読む名前。文に条件があれば、条件の値と、文の直前の版の名前も含む。 -/
 structure Reading where
   stage : String
   branch : Nat
@@ -53,7 +58,7 @@ def allReadings (es : Tree.Stages) : List Reading :=
   let vs := viewReach es
   es.flatMap fun e => (e.2.branches e.1).flatMap fun b => 
     let ks := (b.2.map fun x => Tree.statementOf x.name).eraseDups
-    b.2.map fun x => ⟨e.1, b.1, ks.idxOf (Tree.statementOf x.name), x, reachOf vs x.stmt⟩
+    b.2.map fun x => ⟨e.1, b.1, ks.idxOf (Tree.statementOf x.name), x, (reachOf vs x.stmt ++ (x.gate.elim [] (·.reads))).eraseDups⟩
 
 /-- **The word for a node in the name of a reading.** Whoever reads a target that is a view, after the run, has the name of the target: a requirement
 speaks about the rows this reader finds, for a logical view and for a materialized one. The statement that computes a materialized target gets a longer name.

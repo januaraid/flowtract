@@ -7,10 +7,12 @@ import Flowtract.Words.Conversion
 open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
 namespace Flowtract.Words
 
-reading_noun vrDelivery : "結果の行の渡し方" note "列の型の並びと、行を保存するか、読まれるときの値のまま渡すかの別。" := Core.Delivery
+reading_noun vrDelivery : "結果の行の渡し方" note "列の型の並び、行を保存するか、読まれるときの値のまま渡すかの別と、あれば、文を実行する条件。" := Core.Delivery
 reading_phrase vrDeliveryTypes (d : Core.Delivery) : "{d}の列の型" := d.types
 reading_phrase vrDeliveryAsRead (d : Core.Delivery) : "{d}が、行を値を変えずに渡すものかどうか" note "そうでなければ、行はテーブルに保存される。" := d.asRead
-reading_phrase vrDeliveryMk (ts : List SqlType) (b : Bool) : "列の型{ts}の行の渡し方（値を変えずに渡すか：{b}）" := Core.Delivery.mk ts b
+reading_phrase vrDeliveryMk (ts : List SqlType) (b : Bool) (g : Option Core.Gate) :
+    "列の型{ts}の行の渡し方（値を変えずに渡すか：{b}、文を実行する条件：{g}）" := Core.Delivery.mk ts b g
+reading_phrase vrDeliveryGate (d : Core.Delivery) : "{d}の、文を実行する条件（無ければ値なし）" := d.gate
 reading_phrase vrGive (r : Row) (d : Core.Delivery) : "{r}を{d}で渡した行（渡せなければ値なし）"
   note "保存するときは、NULL の配列は空の配列に、-0.0 は 0.0 になる。値を変えずに渡すときは、どちらもそのままである。NULL の要素を持つ配列があれば、どちらでも渡せない。" := r.give d
 reading_phrase vrDelivered (r : Row) (d : Core.Delivery) : "{r}は、{d}で渡された行の形をしている" := r.Delivered d

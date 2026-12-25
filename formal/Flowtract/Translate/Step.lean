@@ -856,7 +856,7 @@ def createScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List Stri
 def updateScript (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (texts : List String) : Script :=
   let before : GoogleSql.Tree.Scope := .start n.name (some own)
   let names := before.names n.name
-  ⟨"incremental", texts, before, ⟨names.cur ++ start.cur, names.has ++ start.has, start.temps, names.types ++ start.types, names.used ++ start.used⟩,
+  ⟨"incremental", texts, before, ⟨names.cur ++ start.cur, names.has ++ start.has, start.temps, names.types ++ start.types, names.used ++ start.used, names.made ++ start.made⟩,
     n.helpers, GoogleSql.Core.after n.name, n.expires, some (tableOf n own.cols), n.dynamicSource, some own, n.staging?, n.layout⟩
 
 /-- 意味: 全件更新のスクリプト。テーブルは、在ることも無いこともある。在るときの行は、どの文も読めないので、期限で消えることは最初の文の後から書き加える。送る文字列が作成のときと同じなら、同じ要求の答えを使う。
@@ -880,7 +880,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
   | none => stopFailed ("node " ++ x.node.name ++ ": a script without a statement that makes the table")
   | some (_, cols, _) =>
     let plans := conv.flatten.map (·.2)
-    let read := plans.flatMap (·.tables) ++ (parts.flatMap (·.2)).flatMap (·.stmt.scan.mentions)
+    let read := plans.flatMap (·.tables) ++ (parts.flatMap (·.2)).flatMap namedIn
     let versions := versionsIn read
     let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
@@ -1137,7 +1137,7 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
     (ns : List GoogleSql.Tree.Node) (outs : List (String × String)) (notes : List String) (ex : List Exchange)
     (fading : List String) (scopes : List GoogleSql.Tree.Scope := []) : M Looked := do
   let conv ← convertedAll x.node.name D ns
-  let read := conv.flatMap (·.2.tables) ++ ns.flatMap (·.stmt.scan.mentions)
+  let read := conv.flatMap (·.2.tables) ++ ns.flatMap namedIn
   let versions := versionsIn read
   let past := versions.map GoogleSql.Tree.current
   let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d && !outs.any (·.1 == d)
@@ -1273,17 +1273,17 @@ age, itself or through a table it reads, stays a script.
 例: クエリの後に `GRANT` だけを送るテーブルは `single`。クエリの後に `INSERT` を送るテーブルは `script`。 -/
 def tableStage (n : RawNode) (tables : List Schema.Table) (ns : List GoogleSql.Tree.Node) : GoogleSql.Tree.Stage :=
   match ns with
-  | [c] => if c.name = n.name ∧ c.isView = false ∧ c.stmt.asRead = false ∧ loses n tables = false then .single false c.stmt else .script [c] [(n.name, n.name)]
+  | [c] => if c.name = n.name ∧ c.isView = false ∧ c.stmt.asRead = false ∧ c.gate = none ∧ loses n tables = false then .single false c.stmt else .script [c] [(n.name, n.name)]
   | _ => .script ns [(n.name, n.name)]
 
 theorem tableStage_cases (n : RawNode) (tables : List Schema.Table) (ns : List GoogleSql.Tree.Node) :
-    tableStage n tables ns = .script ns [(n.name, n.name)] ∨ ∃ s, ns = [⟨n.name, false, s⟩] ∧ tableStage n tables ns = .single false s := by
+    tableStage n tables ns = .script ns [(n.name, n.name)] ∨ ∃ s, ns = [⟨n.name, false, s, none⟩] ∧ tableStage n tables ns = .single false s := by
   unfold tableStage
   split
   · split
     · rename_i c h
-      obtain ⟨name, isView, s⟩ := c
-      obtain ⟨rfl, rfl, -⟩ := h
+      obtain ⟨name, isView, s, g⟩ := c
+      obtain ⟨rfl, rfl, -, rfl, -⟩ := h
       exact .inr ⟨s, rfl, rfl⟩
     · exact .inl rfl
   · exact .inl rfl
