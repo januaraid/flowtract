@@ -1033,6 +1033,36 @@ def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
       stopUnsupported x.node.name "statements around a view"
         "what a view shows is computed when it is read, and the SQL sent before and after its query is run when it is created; beside the query of a view only statements that change neither rows nor columns are supported (GRANT, ALTER … SET OPTIONS of descriptions and labels)"
 
+/-- **What a table is that is made by the statements `ns`.** Where nothing but the query that makes the table is left of them, the node is the same as one that
+sends this query alone (`tableStage_nodes`), and its goals are written in the same form: a GRANT beside a query changes no goal. A table that can lose rows by
+age, itself or through a table it reads, stays a script.
+
+意味: スクリプトの文 `ns` が作り直すテーブルの、モデルに載る形。残る文が、テーブルを作る問い合わせ 1 つだけなら、その問い合わせだけを送るノードと同じ形にする。
+期限で行が消えうるときと、ほかの文が残るときは、スクリプトのまま。
+
+例: クエリの後に `GRANT` だけを送るテーブルは `single`。クエリの後に `INSERT` を送るテーブルは `script`。 -/
+def tableStage (n : RawNode) (tables : List Schema.Table) (ns : List GoogleSql.Tree.Node) : GoogleSql.Tree.Stage :=
+  match ns with
+  | [c] => if c.name = n.name ∧ c.isView = false ∧ c.stmt.asRead = false ∧ loses n tables = false then .single false c.stmt else .script [c] [(n.name, n.name)]
+  | _ => .script ns [(n.name, n.name)]
+
+theorem tableStage_cases (n : RawNode) (tables : List Schema.Table) (ns : List GoogleSql.Tree.Node) :
+    tableStage n tables ns = .script ns [(n.name, n.name)] ∨ ∃ s, ns = [⟨n.name, false, s⟩] ∧ tableStage n tables ns = .single false s := by
+  unfold tableStage
+  split
+  · split
+    · rename_i c h
+      obtain ⟨name, isView, s⟩ := c
+      obtain ⟨rfl, rfl, -⟩ := h
+      exact .inr ⟨s, rfl, rfl⟩
+    · exact .inl rfl
+  · exact .inl rfl
+
+/-- The form changes nothing: the statements of every case are the ones that were read. -/
+theorem tableStage_nodes (n : RawNode) (tables : List Schema.Table) (ns : List GoogleSql.Tree.Node) (b : GoogleSql.Core.Branch) :
+    (tableStage n tables ns).nodes n.name b = ns := by
+  rcases tableStage_cases n tables ns with e | ⟨s, rfl, e⟩ <;> rw [e] <;> rfl
+
 /-- A node that sends more than one query, or that updates its table. The analyzer is given all its declared dependencies. -/
 def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
@@ -1051,7 +1081,7 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
       | .inl rs => .ok (.wait rs)
       | .inr (ns, s, ex) =>
         checkScopes n tables none [s]
-        scripted sha moved tables x (.script ns [(n.name, n.name)]) [(D, ns)] s.notes ex
+        scripted sha moved tables x (tableStage n tables ns) [(D, ns)] s.notes ex
 
 /-- Steps 7 and 8 for one node: skipped while a node it depends on is not done, whether the SQL mentions it or not, because an operation may write what the
 node reads under another name; asked for when an answer is missing; otherwise read. -/

@@ -40,7 +40,7 @@ theorem both : Closure.Goal (Contracts.ChurnScores.Goals.model.decls contracts) 
   obtain ⟨he', -, -⟩ := Rel.rowwise_rows (o := []) he
   obtain ⟨-, h2⟩ := Rel.project_rows (o := []) he'
   have scan := Rel.scan_rows (w := E.at "flowtract-fixture.mart.churn_scores") (ch := (((ch.kid 0).kid 0).kid 0).kid 0)
-    (s := (((Site.at ⟨"flowtract-fixture.mart.churn_scores", []⟩ 0).at 0).at 0).at 0) (out := Row.full []) hc
+    (s := (((Site.at (.top "flowtract-fixture.mart.churn_scores") 0).at 0).at 0).at 0) (out := Row.full []) hc
   have kept := Rel.rowwise_once_map (o := []) (hE "flowtract-fixture.mart.churn_scores")
     (show (Contracts.ChurnScores.Goals.model.decls contracts).contract? ⟨"ML.PREDICT", some "flowtract-fixture.ml.churn", ""⟩ = some churnPrediction from rfl) rfl rfl (by decide)
     (ts := [.int64]) rfl

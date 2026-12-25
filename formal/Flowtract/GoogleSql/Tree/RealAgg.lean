@@ -114,7 +114,7 @@ theorem aggArgs_row {f : Fn} {t : Ty} {d : Bool} {m : Option Core.AggMods} {es :
 theorem aggValue_real {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr} {m : Option Core.AggMods}
     {es : List Core.Expr} {c : AggCall} (hm : aggMods f es.length d n hv is l = .ok m) (h : aggCall D f t d m es = .ok c) {g : List Row}
     (hf : ∀ ρ ∈ g, OkRow w ρo ρ c.args) {v : Value} (hr : c.fn.Runs w node (argsOn w ρo c.args g) v) :
-    ∃ used, ReadRows f es.length d n hv is l (argsOn w ρo es g) used ∧ (meaning D w node).agg f t used (.ok v) := by
+    Called (meaning D w node) f t es.length d n hv is l (argsOn w ρo es g) (.ok v) := by
   obtain ⟨s, sh, hs, h1, h2⟩ := hr
   exact (call_iff hm h hf).2 ⟨s, sh, hs, .inr ⟨h1, congrArg Except.ok h2.symm⟩⟩
 
@@ -155,11 +155,11 @@ theorem aggs_real {R : Asn → Row → Prop} : ∀ {aggs : List (Col × Agg)} {y
     have hv' : ValsAt (meaning D w node) x o w ρo (fun r ρ => R r ρ ∧ OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args))) (as ++ aggs.flatMap aggArgs) (es ++ ys.flatMap (·.1)) := hv
     obtain ⟨h5, h6⟩ := valsAt_split hl hv' (fun ρ => OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args))) hall
     have h2' : Each (fun r ρ => R r ρ ∧ OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args))) l' g := Each.mono (fun _ _ h => ⟨h.1, h3 _ h.2⟩) (Each.with_mem h2)
-    obtain ⟨used, h7, h8⟩ := aggValue_real (by rw [hl]; exact hm') ha (fun ρ hρ e he => h3 ρ hρ e (List.mem_append.2 (.inl he))) h4.1
+    have h7 := aggValue_real (by rw [hl]; exact hm') ha (fun ρ hρ e he => h3 ρ hρ e (List.mem_append.2 (.inl he))) h4.1
     rw [hl] at h7
     obtain ⟨g2, hg2, h2g⟩ := Each.perm h1 h2'
     refine .cons (.mk (argRows_real (fun r ρ h => h5 ⟨h, h.2⟩) h2g fun ρ hρ e he =>
-      hall ρ (h3 ρ (hg2.mem_iff.2 hρ)) e (List.mem_append.2 (.inl he))) (h7.perm (hg2.map _)) h8) ?_
+      hall ρ (h3 ρ (hg2.mem_iff.2 hρ)) e (List.mem_append.2 (.inl he))) (h7.perm (hg2.map _))) ?_
     exact aggs_real (R := fun r ρ => R r ρ ∧ OkRow w ρo ρ (((es, call) :: ys).flatMap (·.2.args))) hy.2 (fun r ρ h => h6 ⟨h.1, h.1.2⟩) h1 h2'
       (fun ρ hρ e he => h3 ρ hρ e (List.mem_append.2 (.inr he))) h4.2
 

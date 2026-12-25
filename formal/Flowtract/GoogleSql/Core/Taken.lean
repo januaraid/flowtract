@@ -8,6 +8,9 @@ its source through only where the branch is taken (`Tree.Scan.under`). So the mo
 and BigQuery does not run the statement there: this is the order of the statements of a script, not one an engine may choose. For a proof of normal
 execution the difference is on the safe side. A counterexample must not rest on it.
 
+Where the rows of that source come from, there is such a filter too (`Tree.Flag.shut`), so nothing above it has a row. What is left is what an engine may
+compute early, on the rows the filter drops.
+
 `Closure.taken` is the pipeline in which the source of such a statement has no rows and is not computed. A failure is confirmed only if it is one of
 that pipeline too (`Verify.Counterexample.Presents.taken`). The flags are known by their names, which no table of a user has: a script that contains such a
 name is refused.
@@ -15,29 +18,42 @@ name is refused.
 
 namespace Flowtract.GoogleSql.Core
 
-/-- 意味: 並び `p` が、並び `l` の途中のどこかに、続けて現れること。 -/
-def bytesIn (p : List Nat) : List Nat → Bool
-  | [] => p.isEmpty
-  | b :: l => p.isPrefixOf (b :: l) || bytesIn p l
-
 /-- 意味: 文字列のバイトの値の並び。 -/
 def nameBytes (s : String) : List Nat := s.toByteArray.data.toList.map UInt8.toNat
 
-/-- 意味: スクリプトの IF や CASE の分岐を実行するかどうかを持つ変数の、テーブルの名前であること。Flowtract が作る名前で、利用者のテーブルの名前とは重ならない。
+/-- 意味: 並び `l` が、並び `p` で始まるなら、その残り。 -/
+def afterBytes? : List Nat → List Nat → Option (List Nat)
+  | [], l => some l
+  | a :: p, b :: l => if a = b then afterBytes? p l else none
+  | _ :: _, [] => none
 
-例: `mart.sales@2/@0:flowtract_if_0`。 -/
-def isBranchFlag (n : String) : Bool := bytesIn (nameBytes "/@") (nameBytes n) && bytesIn (nameBytes ":flowtract_if_") (nameBytes n)
+/-- 意味: 並び `l` が、数字のバイト 1 つ以上で始まるなら、数字が終わった後の残り。 -/
+def afterDigits? (l : List Nat) : Option (List Nat) :=
+  let rest := l.dropWhile fun b => 48 ≤ b && b ≤ 57
+  if rest.length < l.length then some rest else none
+
+/-- **The name of the table of a flag**: `…/@` and the number of the job, `:flowtract_if_` and the number of the condition, and nothing after it.
+
+意味: スクリプトの IF や CASE の分岐を実行するかどうかを持つ変数の、テーブルの名前であること。Flowtract が作る名前で、利用者のテーブルの名前とは重ならない。後ろから
+順に、番号、`:flowtract_if_`、番号、`/@` と読む。
+
+例: `mart.sales@2/@0:flowtract_if_0`。`mart.sales@2/@0:a:flowtract_if_0` は違う。 -/
+def isBranchFlag (n : String) : Bool :=
+  ((afterDigits? (nameBytes n).reverse).bind fun l => (afterBytes? (nameBytes ":flowtract_if_").reverse l).bind fun l => (afterDigits? l).bind
+    (afterBytes? (nameBytes "/@").reverse)).isSome
+
+/-- 意味: 変数の値を 1 行 1 列で読む問い合わせ `sub` なら、その変数のテーブルの名前。分岐の変数でなければ「なし」。 -/
+def flagRead? : Rel → Option String
+  | .scan m | .project [.col 0] (.scan m) => if isBranchFlag m then some m else none
+  | _ => none
 
 /-- 意味: 分岐の変数の値が TRUE のときだけ `q` の行を通す条件 `p` なら、その変数のテーブルの名前。そうでなければ「なし」。 -/
 def branchFlag? (p : Expr) (q : Rel) : Option String :=
   match p, q with
   | .col k, .project es (.apply .scalar n sub _) => match es[k]? with
-    | some (.col i) => if i = n then
-        match sub with
-        | .scan m | .project [.col 0] (.scan m) => if isBranchFlag m then some m else none
-        | _ => none
-      else none
+    | some (.col i) => if i = n then flagRead? sub else none
     | _ => none
+  | .col k, .apply .scalar n sub _ => if k = n then flagRead? sub else none
   | _, _ => none
 
 /-- 意味: 問い合わせの中に、分岐の変数が TRUE のときだけ行を通す所があること。 -/

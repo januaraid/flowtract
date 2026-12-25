@@ -111,7 +111,7 @@
 |---|---|---|---|---|---|---|---|
 | REQ-07 の 1 | 渡された形式モデルについて証明したことは、この実行の SQL の解析木が表すパイプラインの、許されるどの実行でも成り立つ | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`Translate.step_preserved`、＋`Translate.step_statements`、＋`Translate.step_run`、＋`Translate.step_converts`、＋`GoogleSql.Tree.script_nodes` |
 | REQ-07 の 2 | 形式モデルを書かれたとおりに実行して得られる結果は、SQL の解析木の意味でも許される結果である | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | 条件を早く評価する実行の結果については述べない。 | ＋`Translate.step_realized` |
-| REQ-07 の 3 | SQL の途中の計算が失敗しうるとき、形式モデルも失敗を許す | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`GoogleSql.Core.Rel.fault_permitted` |
+| REQ-07 の 3 | SQL の途中の計算が失敗しうるとき、形式モデルも失敗を許す | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み |  | ＋`GoogleSql.Core.Rel.fault_permitted`、＋`GoogleSql.Core.Rel.combine_errs` |
 | REQ-07 の 4 | 意味も契約も無い関数の呼び出しは、変換されない | 2 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.step_checked`、＋`Translate.step_contracts` |
 | REQ-07 の 5 | 宣言した外部の処理の契約は、その関数の呼び出しにだけ使われ、GoogleSQL の関数や、別の宣言と取り違えられない | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | 名前の書き方についての定理（read_names）は、問い合わせ 1 つで作るノードの文についてのものである。 | ＋`Translate.extern_registered`、＋`Translate.context_unique`、＋`Translate.externs_not_builtin`、＋`GoogleSql.Tree.read_names` |
 | REQ-07 の 6 | Flowtract が加える前提は、証明の対象に入るものと過不足なく同じで、どれも、もとになったノードとともに示される | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業） | 証明済み | ここで言う前提は、大きさについてのものである。 | ＋`Translate.Delivered.premises_kinds`、＋`Translate.Delivered.premises_origin`、＋`GoogleSql.Core.Stages.sizes_all` |

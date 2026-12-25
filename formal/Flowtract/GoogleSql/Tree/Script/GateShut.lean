@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Script.GateRun
+import Flowtract.GoogleSql.Tree.Script.GateOpen
 import Flowtract.GoogleSql.Tree.Script.Fading
 
 /-!
@@ -162,7 +162,7 @@ theorem aggs_start {x : Ctx} {o : Asn} {q : Fn → Ty → Bool} (hq : ∀ f t, q
     obtain ⟨m, h9⟩ := count_known h5
     refine ⟨w :: vs, ?_⟩
     simp only [Agg.columns, Agg.rename]
-    refine .cons (.mk .nil (used := []) ⟨[], m, h9, fun e => h6.resolve_left (fun h => h e), fun k hk => ?_, .inl (.refl _), .nil, ?_⟩ h8) h3
+    refine .cons (.mk .nil (.inl ⟨[], ⟨[], m, h9, fun e => h6.resolve_left (fun h => h e), fun k hk => ?_, .inl (.refl _), .nil, ?_⟩, h8⟩)) h3
     · subst hk; simpa using h7
     · have e1 : chosenRows hv (es.length - is.length - hv.toList.length) [] = [] := by unfold chosenRows; split <;> simp
       have e2 : ∀ s, withoutNulls s [] = [] := fun s => by unfold withoutNulls; split <;> rfl
@@ -362,6 +362,15 @@ theorem delete_rests {ts : List Asn} {old} (ht : Scan.Ev M x .empty t.scan (.ok 
   rw [h1, List.map_fst_zip (by simp)]
   exact ho
 
+/-- The rows a statement leaves are a table: their order is free. -/
+theorem Dml.Ev.perm {d : Dml} {a b} (h : Dml.Ev M x t d (.ok a)) (hp : b.Perm a) : Dml.Ev M x t d (.ok b) := by
+  cases h with
+  | insert h1 h2 h3 h4 h5 => exact .insert h1 h2 h3 h4 (hp.trans h5)
+  | update h1 h2 h3 h4 h5 => exact .update h1 h2 h3 h4 (hp.trans h5)
+  | delete h1 h2 h3 h4 => exact .delete h1 h2 h3 (hp.trans h4)
+  | truncate => rw [hp.eq_nil]; exact .truncate
+  | merge h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 => exact .merge h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 (hp.trans h11)
+
 theorem merge_rests (h : f.Holds x v) (hv : v ≠ some (.bool true)) {ts : List Asn} {old} (ht : Scan.Ev M x .empty t.scan (.ok ts))
     (ho : Each (fun r v => r.vals t.ids = some v) ts old) (hz : Core.InInt64 ts.length) {s : Scan} {on : Expr} {cs : List Clause}
     (hs : ∃ l, Scan.Ev M x .empty s (.ok l)) : Dml.Ev M x t (mergeUnder t f s on cs) (.ok old) := by
@@ -399,6 +408,26 @@ theorem merge_rests (h : f.Holds x v) (hv : v ≠ some (.bool true)) {ts : List 
     simpa using ho
   · rw [hnil, List.append_nil]
 
+/-- 意味: 変数が TRUE でなく、文の読むソースのどれにも許される結果があれば、テーブルの行がそのまま残る結果が許されること。 -/
+theorem Dml.under_rests (h : f.Holds x v) (hv : v ≠ some (.bool true)) {d : Dml} (hs : ∀ s ∈ d.sources, ∃ l, Scan.Ev M x .empty s (.ok l)) {ts : List Asn} {old}
+    (ht : Scan.Ev M x .empty t.scan (.ok ts)) (ho : Each (fun r v => r.vals t.ids = some v) ts old) (hz : (∃ s on cs, d = .merge s on cs) ∨ (∃ c ss, d = .update c ss) → Core.InInt64 ts.length) :
+    Dml.Ev M x t (d.under t f) (.ok old) := by
+  cases d with
+  | insert src =>
+    refine .insert ht ho (new := []) ?_ (by simp) (by simp)
+    generalize above _ = c
+    clear hz
+    induction src with
+    | nil => exact .nil
+    | cons s src ih =>
+      obtain ⟨l, h1⟩ := hs s.1 (List.mem_map_of_mem List.mem_cons_self)
+      exact .cons (l := []) (new := []) ((under_ok h).2 ⟨l, h1, by rw [ite_eq_right hv]⟩) trivial
+        (ih fun s hm => hs s (List.mem_cons_of_mem _ hm))
+  | update c sets => exact merge_rests h hv ht ho (hz (.inr ⟨_, _, rfl⟩)) ⟨_, .singleRow⟩
+  | delete c => exact delete_rests ht ho (by simp) fun _ => gated_no h hv
+  | truncate => exact delete_rests ht ho hv fun _ => (Flag.read_is h _).2 rfl
+  | merge s on cs => exact merge_rests h hv ht ho (hz (.inl ⟨_, _, _, rfl⟩)) (hs s List.mem_cons_self)
+
 /-- 題名: 実行しない分岐の、行を変える文では、テーブルの行がそのまま残る結果が、いつも許される
 
 意味: だから、文の読むものがどんなエラーになりうるときにも、分岐を実行しない回の結果は、許される結果の中にある。
@@ -417,26 +446,134 @@ theorem merge_rests (h : f.Holds x v) (hv : v ≠ some (.bool true)) {ts : List 
 theorem Dml.gated_closed (H : f.Closed M T v p q) {d : Dml} (hs : d.shuts p q = true) {ts : List Asn} {old}
     (ht : Scan.Ev M (.mk T []) .empty t.scan (.ok ts)) (ho : Each (fun r v => r.vals t.ids = some v) ts old) (hz : Core.InInt64 ts.length) :
     Dml.Ev M (.mk T []) t (d.gated t f) (.ok old) := by
-  have h := H.holds []
-  have hv := H.no
   have hsrc : ∀ {s : Scan} {b}, s.shuts p q [] = true → Scan.Ev M (.mk T []) .empty (s.rename (f.shut b)) (.ok []) := fun {s} b hs =>
     Scan.shut_ev H s (fun _ hn => (List.not_mem_nil hn).elim) hs
-  unfold Dml.gated
-  generalize above (d.ids t) = b
+  refine Dml.under_rests (H.holds []) H.no (fun s hm => ⟨[], ?_⟩) ht ho fun _ => hz
   cases d with
   | insert src =>
-    simp only [Dml.shuts, List.all_eq_true] at hs
-    simp only [Dml.rename, Dml.under]
-    refine .insert ht ho (new := []) ?_ (by simp) (by simp)
-    generalize above _ = c
-    induction src with
-    | nil => exact .nil
-    | cons s src ih =>
-      exact .cons (l := []) (new := []) ((under_ok h).2 ⟨[], hsrc (hs s List.mem_cons_self), by rw [ite_eq_right hv]⟩) trivial
-        (ih fun s hm => hs s (List.mem_cons_of_mem _ hm))
-  | update c sets => exact merge_rests h hv ht ho hz ⟨_, .singleRow⟩
-  | delete c => exact delete_rests ht ho (by simp) fun _ => gated_no h hv
-  | truncate => exact delete_rests ht ho hv fun _ => (Flag.read_is h _).2 rfl
-  | merge s on cs => exact merge_rests h hv ht ho hz ⟨_, hsrc hs⟩
+    simp only [Dml.rename, Dml.sources, List.map_map, List.mem_map] at hm
+    obtain ⟨s, hm, rfl⟩ := hm
+    exact hsrc (List.all_eq_true.1 hs s hm)
+  | merge s on cs => rw [List.mem_singleton.1 hm]; exact hsrc hs
+  | update | delete | truncate => cases hm
+
+/-! ## The flag and the statement, as the script runs them -/
+
+theorem added_all : ∀ {src : List (Scan × List Expr)} {new}, Added.Ev M x src (.ok new) → ∀ s ∈ src, ∃ l, Scan.Ev M x .empty s.1 (.ok l)
+  | [], _, _, _, hs => (List.not_mem_nil hs).elim
+  | _ :: _, _, .cons h1 _ h2, s, hs => by
+    rcases List.mem_cons.1 hs with rfl | hs
+    · exact ⟨_, h1⟩
+    · exact added_all h2 s hs
+
+theorem each_const {α β : Type} {u : β} : ∀ {l : List α} {m : List β}, Each (fun _ v => v = u) l m → m = l.map fun _ => u
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => by rw [h.1, each_const h.2]; rfl
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+
+/-- 意味: ソースのどれかに許される結果が無ければ、条件を付けた文も、行を残す結果を持たないこと。逆に言えば、結果があれば、どのソースにもある。 -/
+theorem Dml.under_sources (h : f.Holds x v) {d : Dml} {rows} (hr : Dml.Ev M x t (d.under t f) (.ok rows)) : ∀ s ∈ d.sources, ∃ l, Scan.Ev M x .empty s (.ok l) := by
+  have hm : ∀ {s on cs}, Dml.Ev M x t (mergeUnder t f s on cs) (.ok rows) → ∃ l, Scan.Ev M x .empty s (.ok l) := by
+    intro s on cs hr
+    unfold mergeUnder at hr
+    cases hr with
+    | merge _ _ h1 => obtain ⟨l, h1, _⟩ := h1; obtain ⟨l, h2, _⟩ := (under_ok h).1 h1; exact ⟨l, h2⟩
+  cases d with
+  | insert src =>
+    cases hr with
+    | insert _ _ h1 =>
+      intro s hs
+      obtain ⟨a, h2, rfl⟩ := List.mem_map.1 hs
+      obtain ⟨l, h3⟩ := added_all h1 _ (List.mem_map_of_mem h2)
+      obtain ⟨l, h3, _⟩ := (under_ok h).1 h3
+      exact ⟨l, h3⟩
+  | merge s on cs => intro s' hs; rw [List.mem_singleton.1 hs]; exact hm hr
+  | update | delete | truncate => exact fun _ h => (List.not_mem_nil h).elim
+
+/-- 意味: 行を 1 つも消さない DELETE。 -/
+def Dml.nothing : Dml := .delete no
+
+/-- 題名: 実行しない分岐の、行を変える文は、テーブルに何もしない文に許される結果を許すか、エラーを許すか、許される結果を 1 つも持たない
+
+変数:
+* `M` — 関数の意味
+* `x` — テーブルの内容と、実行の環境
+* `f` — 文を実行するかどうかを決める変数
+* `v` — その値
+* `t` — 文が行を変えるテーブル
+* `d` — 書かれた文
+* `res` — 何もしない文の結果
+* `e` — エラー
+* `r` — 条件を付けた文の結果 -/
+theorem Dml.gated_none (h : f.Holds x v) (hv : v ≠ some (.bool true)) {d : Dml} {res} (hr : Dml.Ev M x t .nothing res) :
+    Dml.Ev M x t (d.gated t f) res ∨ (∃ e, Dml.Ev M x t (d.gated t f) (.error e)) ∨ ∀ r, ¬ Dml.Ev M x t (d.gated t f) r := by
+  unfold Dml.gated
+  generalize d.rename _ = d
+  have isNo : ∀ {r res}, Expr.Ev M x .empty r no res → res = .ok (some (.bool false)) := fun h => (is_no _).1 h
+  have hne : d.under t f ≠ .truncate := by cases d <;> simp [Dml.under, mergeUnder]
+  by_cases hq : ∃ r, Dml.Ev M x t (d.under t f) r
+  case neg => exact .inr (.inr fun r h => hq ⟨r, h⟩)
+  obtain ⟨r, hq⟩ := hq
+  cases r with
+  | error e => exact .inr (.inl ⟨e, hq⟩)
+  | ok r0 =>
+  unfold Dml.nothing at hr
+  cases hr with
+  | @delete _ ts vs kept rows h1 h2 h3 h4 =>
+    have hvs : vs = ts.map fun _ => some (.bool false) := each_const (each_imp (fun _ _ _ _ h => by cases isNo h; rfl) h2)
+    subst hvs
+    rw [List.filter_eq_self.2 fun p hp => by
+      obtain ⟨_, _, h2⟩ := List.mem_map.1 (List.of_mem_zip hp).2; exact decide_eq_true (by rw [← h2]; simp), List.map_fst_zip (by simp)] at h3
+    by_cases hz : (∃ s on cs, d = .merge s on cs) ∨ (∃ c ss, d = .update c ss) → Core.InInt64 ts.length
+    · exact .inl ((Dml.under_rests h hv (Dml.under_sources h hq) h1 h3 hz).perm h4)
+    · refine .inr (.inl ⟨.size .rowNumber, ?_⟩)
+      have hz1 : ¬ Core.InInt64 ts.length := fun h => hz fun _ => h
+      have hz2 := Classical.byContradiction fun h => hz fun h' => absurd h' h
+      rcases hz2 with ⟨s, on, cs, rfl⟩ | ⟨c, ss, rfl⟩ <;> exact .mergeMany h1 hz1
+  | deleteCond _ _ h3 => cases isNo h3
+  | deleteBad _ h2 h3 h4 =>
+    obtain ⟨_, _, h5⟩ := Tree.Each.of_mem h2 _ h3
+    cases isNo h5; cases h4
+  | scanErr _ h1 => exact .inl (.scanErr hne h1)
+
+/-- 意味: 条件を付けても、付ける前に許される結果がすべて許されることの、文の形についての検査。式が、文の列だけを読むこと。UPDATE は、1 行だけのソースとの
+MERGE に直してから付けるので、除く。 -/
+def Dml.fits (t : Target) (d : Dml) : Bool :=
+  d.only (fun _ => true) && (match d with
+    | .update .. => false
+    | .insert src => src.all fun s => (Expr.readsAll s.2).all (s.1.head.ids.contains ·)
+    | _ => true) && d.reads.all ((d.ids t).contains ·)
+
+/-- 意味: 文の形についての検査を、条件を付ける文と、行の生まれる所に条件を付けた後の文の両方に行ったもの。 -/
+def Dml.opens (t : Target) (f : Flag) (d : Dml) : Bool := d.only (fun _ => true) && (d.rename (f.shut (above (d.ids t)))).fits t && decide (f.table ≠ Core.workName)
+
+/-- 題名: 実行する分岐の、行を変える文は、書かれた文に許される結果を、どれも許す。テーブルを読んだ結果が 1 つも無いときの TRUNCATE は除く
+
+変数:
+* `M` — 関数の意味
+* `T` — テーブルの内容
+* `f` — 文を実行するかどうかを決める変数
+* `t` — 文が行を変えるテーブル
+* `d` — 書かれた文
+* `res` — 書かれた文の結果
+* `r` — 条件を付けた文の結果 -/
+theorem Dml.gated_open (hP : Helpers M) (h : f.Holds (.mk T []) (some (.bool true))) {d : Dml} (hd : d.opens t f = true) {res} (hr : Dml.Ev M (.mk T []) t d res) :
+    Dml.Ev M (.mk T []) t (d.gated t f) res ∨ (∃ e, Dml.Ev M (.mk T []) t (d.gated t f) (.error e)) ∨ ∀ r, ¬ Dml.Ev M (.mk T []) t (d.gated t f) r := by
+  simp only [Dml.opens, Dml.fits, Bool.and_eq_true, decide_eq_true_eq] at hd
+  obtain ⟨⟨h1, ⟨_, h2⟩, h3⟩, h4⟩ := hd
+  have hs : Dml.Ev M (.mk T []) t (d.rename (f.shut (above (d.ids t)))) res := hr.swap (m := t.name) (Flag.renamed h rfl h4) (fun h => h) h1
+  unfold Dml.gated
+  generalize d.rename _ = d' at h2 h3 hs ⊢
+  have h3 : ∀ i ∈ d'.reads, i ∈ d'.ids t := fun i hi => List.contains_iff_mem.1 (List.all_eq_true.1 h3 i hi)
+  by_cases hq : ∃ r, Dml.Ev M (.mk T []) t (d'.under t f) r
+  case neg => exact .inr (.inr fun r h => hq ⟨r, h⟩)
+  obtain ⟨r, hq⟩ := hq
+  cases r with
+  | error e => exact .inr (.inl ⟨e, hq⟩)
+  | ok r0 =>
+  refine .inl (Dml.under_open hP h (fun c ss hu => ?_) h3 (fun src hu s hm i hi => ?_) (fun hu => ?_) hs)
+  · subst hu; cases h2
+  · subst hu; exact List.contains_iff_mem.1 (List.all_eq_true.1 (List.all_eq_true.1 h2 s hm) i hi)
+  · subst hu; cases hq with | delete h1 => exact ⟨_, h1⟩
 
 end Flowtract.GoogleSql.Tree

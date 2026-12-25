@@ -67,7 +67,7 @@ theorem agree : Closure.Goal (decls stable) (fun _ => []) nodes "twice" (fun _ _
   · intro he out hp r hr
     obtain ⟨he, v, hv, h1⟩ := Rel.call_rows (o := []) he
     obtain ⟨-, u, hu, h2⟩ := Rel.call_rows (o := []) he
-    have hs := Rel.scan_rows (w := E.at "twice") (ch := (ch.kid 0).kid 0) (s := ((Site.at ⟨"twice", []⟩ 0).at 0))
+    have hs := Rel.scan_rows (w := E.at "twice") (ch := (ch.kid 0).kid 0) (s := ((Site.at (.top "twice") 0).at 0))
       (out := Row.full []) ht
     have hr := hp.mem_iff.2 hr
     rw [h1] at hr
@@ -81,8 +81,8 @@ theorem agree : Closure.Goal (decls stable) (fun _ => []) nodes "twice" (fun _ _
     match x, hty x hx' with
     | [a], hta =>
       have targs : stable.TypedArgs ⟨[], [[a]]⟩ := ⟨trivial, fun r hr => List.mem_singleton.1 hr ▸ hta, fun _ => rfl⟩
-      have := (hE "twice" stable List.mem_cons_self).same _ rfl ((Site.at ⟨"twice", []⟩ 1).at i)
-        (((Site.at ⟨"twice", []⟩ 0).at 1).at j) _ _ _ _ rfl targs targs (stable.alike_refl _ _) h3 h4
+      have := (hE "twice" stable List.mem_cons_self).same _ rfl ((Site.at (.top "twice") 1).at i)
+        (((Site.at (.top "twice") 0).at 1).at j) _ _ _ _ rfl targs targs (stable.alike_refl _ _) h3 h4
       have := List.perm_singleton.1 this
       simp only [List.cons.injEq, and_true] at this
       simp [this]

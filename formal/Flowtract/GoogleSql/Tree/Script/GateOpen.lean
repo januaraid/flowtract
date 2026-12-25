@@ -4,12 +4,10 @@ import Flowtract.GoogleSql.Tree.Script.GateRun
 # Flowtract.GoogleSql.Tree.Script.GateOpen — a statement under a flag that is TRUE
 
 `Dml.under_open`: where the flag is TRUE, the statement with the condition permits everything the statement as written permits. An UPDATE is
-left out: it is written as a MERGE with a source of one row, as an UPDATE that reads a variable is (`RawStmt.commands`), and that this
-permits what the UPDATE permits is trusted here.
+left out here: the reader writes it as a MERGE with a source of one row first, and that this permits what the UPDATE permits is `Dml.Ev.reads`.
 
 Not proved: that the statement with the condition permits nothing more there than the statement as written (a counterexample from a branch that is
-taken rests on it); that the statements the reader delivers satisfy the hypotheses; the step from `Control.flat_ok`, which speaks about a script with branches,
-to these two theorems.
+taken rests on it); the step from `Control.flat_ok`, which speaks about a script with branches, to this theorem.
 -/
 
 namespace Flowtract.GoogleSql.Tree

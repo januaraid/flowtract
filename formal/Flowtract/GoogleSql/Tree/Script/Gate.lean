@@ -5,20 +5,23 @@ import Flowtract.GoogleSql.Tree.Script.Moved
 # Flowtract.GoogleSql.Tree.Script.Gate — a statement that is run on some paths only
 
 A script with IF is written as a list of statements, and a statement of a branch is run where a variable, the flag, is TRUE
-(`Control.flat_ok`). `Dml.under` gives a statement that changes rows this condition. The statement itself is given to the analyzer as it is
+(`Control.flat_ok`). `Dml.gated` gives a statement that changes rows this condition. The statement itself is given to the analyzer as it is
 written; the condition is put into what was read.
 
-* The source of an INSERT and of a MERGE delivers its rows only where the flag is TRUE. So nothing is added, no row matches, and the values
-  and conditions that are computed on rows of the source are computed on none.
+* Every place where a query of the statement gets rows from — a scan of a table, a row made out of nothing — delivers them only where the flag is
+  TRUE (`Flag.shut`). So where it is not, no expression of the source has a row to be computed on, and the source has no row.
+* The source of an INSERT and of a MERGE delivers its rows only where the flag is TRUE, and carries the flag as a column (`Scan.under`).
 * A clause `WHEN NOT MATCHED BY SOURCE` and a DELETE get the flag as a condition.
 * An UPDATE becomes a MERGE whose source is one row, or none where the flag is not TRUE. A TRUNCATE becomes a DELETE.
-* The expressions are written behind an IF as well: an engine may compute them on rows that a filter drops.
+* The expressions of the statement are written behind an IF as well: an engine may compute them on rows that a filter drops.
 
-Where the flag is not TRUE, the table keeps its rows (`Dml.under_closed`, in `Script.GateRun`). **What can still fail there** is what the
-statement reads: its source, a subquery and an external call. BigQuery does not run them, so such a failure is one more permitted
-outcome, which a proof of normal execution has to exclude: it cannot be excluded where the IF alone guards the source, as in
-`IF n > 0 THEN INSERT … SELECT DIV(k, n) …`. No counterexample is confirmed that rests on such a failure alone (`Core.Closure.taken`,
-`Verify.Counterexample.Presents.taken`). Not to compute the source at all needs an operator of its own in the trees and in the core.
+Where the flag is not TRUE, the table keeps its rows (`Dml.under_closed`, in `Script.GateRun`), and this outcome is permitted whatever the source
+would do on a row (`Dml.gated_closed`, in `Script.GateShut`). Where it is TRUE, everything the statement permits stays permitted
+(`Dml.gated_open`). **What can still fail where it is not TRUE**: an engine may compute an expression on a row before the filter below it drops the
+row (`Core.Early`). BigQuery does not run the statement, so such a failure is one more permitted outcome, which a proof of normal execution has to
+exclude. It cannot be excluded where the IF alone guards the source, as in `IF n > 0 THEN INSERT … SELECT DIV(k, n) …`. No counterexample is
+confirmed that rests on such a failure alone (`Core.Closure.taken`, `Verify.Counterexample.Presents.taken`). Not to compute the source at all needs
+an operator of its own in the trees and in the core.
 -/
 
 namespace Flowtract.GoogleSql.Tree

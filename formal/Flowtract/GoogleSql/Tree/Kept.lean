@@ -164,8 +164,8 @@ theorem drawn_rows {q : Rel} (h : ((drawn q).den w db ch s o.full).errs = []) :
 /-- 意味: 期限のあるテーブルを読む部分の計画の中で、テーブルを読むところの、エンジンの選択。 -/
 def inner (ch : Choice) : Choice := (((ch.kid 0).kid 0).kid 0).kid 0
 
-/-- 意味: 期限のあるテーブルを読む部分の計画の中で、テーブルを読むところの場所。 -/
-def place (s : Site) : Site := ((s.at 0).at 0).at 0
+/-- 意味: 期限のあるテーブルを読む部分の計画の中で、テーブルを読むところの場所。上の条件が、期限に達した行を落とす。 -/
+def place (s : Site) : Site := (((s.under true).at 0).at 0).at 0
 
 /-- 題名: 期限に達していない分割の行は、消えずに、どの実行でも読まれる
 

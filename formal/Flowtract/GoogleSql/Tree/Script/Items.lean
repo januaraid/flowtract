@@ -24,7 +24,8 @@ written that computes the value.
   documents do not say which zone holds inside and afterwards. Every other system variable is refused.
 * `DECLARE x T` gives NULL; the SELECT is asked for the type only.
 * `DECLARE x, y T DEFAULT e` computes `e` once for every variable. The documents do not say how often it is computed; for an
-  expression with an open value (RAND) this permits also different values, which is the safe side.
+  expression with an open value (RAND) this permits also different values, which is the safe side for proofs. BigQuery was seen to give one value to
+  all (a finite observation), so a counterexample that needs different ones may not happen there.
 * **IF, CASE, RAISE and blocks with a handler** become a list of statements by `Control.Flow.flat`, whose outcomes are proved to be those of the script
   (`Control.flat_ok`). A condition is written as `ASSERT (c) IS NOT TRUE` before a branch that ends with RAISE, and otherwise as two variables,
   `flowtract_if_<n>` for THEN and `flowtract_if_<n+1>` for ELSE. Under such a variable g, `SET x = e` becomes `SELECT IF(g, CAST(e AS T), x)`, the
@@ -1740,9 +1741,5 @@ theorem transactions_closed {sql : String} : ∀ {cs : List Cut} {inside : Bool}
       · cases h
       · rw [List.filterMap_cons_none hb]
         exact transactions_closed h
-
-/-- Said once for every node with a part of a script that is not read. -/
-def skippedNote : String :=
-  "A part of a script that runs only in a run that ends with an error (a branch that ends with RAISE, or the handler of a block) was not read: it changes nothing in a run that succeeds. What a failed run leaves in the tables is outside the model."
 
 end Flowtract.GoogleSql.Tree

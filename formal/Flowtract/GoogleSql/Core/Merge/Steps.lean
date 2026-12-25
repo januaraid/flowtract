@@ -100,7 +100,7 @@ theorem steps_of {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : V
     {rest : Closure} {db : Database} {T O A N : String} {old : Table} (x : Shape) (SRC : Rel) (vs : Row) (S : Table → Prop)
     (hT : db T = some old) (wid : ∀ a ∈ old, a.length = x.n)
     (hv : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → x.vars.map db' = vs.map fun v => some [[v]])
-    (risk : ∀ t ch, (x.actsPlan O SRC).Risks (D.set O c₁) (E.at A) (db.set O t) ch ⟨A, []⟩ (Row.full []))
+    (risk : ∀ t ch, (x.actsPlan O SRC).Risks (D.set O c₁) (E.at A) (db.set O t) ch (.top A) (Row.full []))
     (hsrc : ∀ t ch s, (SRC.den (E.at A) (db.set O t) ch s (Row.full [])).errs = [] →
       (∀ b ∈ (SRC.den (E.at A) (db.set O t) ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) (db.set O t) ch s (Row.full [])).rows)
     (one : ∀ src, S src → (x.rules (E.at A).env vs).Single old src)

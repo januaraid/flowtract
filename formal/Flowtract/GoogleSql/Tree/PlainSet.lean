@@ -87,7 +87,7 @@ theorem flagAgg_of {D : Decls} {w : World} {node : String} {f : Fn} {a : Core.Ag
       · cases h
       · exact h
     · rintro rfl
-      refine ⟨⟨node, []⟩, default, rfl, a, ha, ?_⟩
+      refine ⟨(.top node), default, rfl, a, ha, ?_⟩
       rw [hr _ _ bs hb]; exact .inr ⟨rfl, rfl⟩
 
 theorem firstCol_flags (bs : List Bool) : Core.firstCol (bs.map fun b => [bv b]) = bs.map bv := by simp [Core.firstCol]
@@ -382,14 +382,15 @@ theorem flag_agg {f : Fn} {g : List Bool → Bool} (hf : FlagAgg M f g) {c : Col
   constructor
   · intro h
     cases h with
-    | mk h1 h2 h3 =>
+    | mk h1 h2 =>
+      obtain ⟨_, h2, h3⟩ := called_plain.1 h2
       cases (ha _).1 h1
       obtain ⟨bs, h4, rfl⟩ := (hr _).1 h2
       have := (hf.ev bs (by rintro rfl; exact hn (by simpa using h4.nil_eq)) _).1 h3
       rw [hf.perm h4] at this; exact this
     | err h1 => cases (ha _).1 h1
   · rintro rfl
-    exact .mk ((ha _).2 rfl) ((hr _).2 ⟨_, .refl _, rfl⟩) ((hf.ev _ (by simpa using hn) _).2 rfl)
+    exact .mk ((ha _).2 rfl) (called_plain.2 ⟨_, (hr _).2 ⟨_, .refl _, rfl⟩, (hf.ev _ (by simpa using hn) _).2 rfl⟩)
 
 theorem aggs_settled {rows : List Asn} : ∀ {as : List (Col × Agg)} {vs : List Value}, Each (fun a v => ∀ res, Agg.Ev M x o a.2 rows res ↔ res = .ok v) as vs →
     ∀ res, Aggs.Ev M x o as rows res ↔ res = .ok vs
