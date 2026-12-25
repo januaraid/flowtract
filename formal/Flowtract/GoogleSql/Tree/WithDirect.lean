@@ -253,7 +253,7 @@ theorem Expr.needsOne_valueArgs {c : Col} : ∀ {as : List Expr}, Expr.needsOne 
 
 theorem Fn.ordinary_name {f : Fn} {parts : List Int} (h : f.ordinary parts = true) : f.name ∉ lazyNames := by
   simp only [Fn.ordinary, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1
+  exact h.1.1
 
 mutual
 /-- 意味: 必ず計算される所に置いた式が失敗しうるなら、全体も、同じエラーで失敗しうる。 -/

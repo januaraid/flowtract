@@ -1,4 +1,6 @@
 import Flowtract.GoogleSql.Tree.Named
+import Flowtract.Ask
+import Flowtract.GoogleSql.Tree.Table
 
 /-!
 # Flowtract.GoogleSql.Tree.Zone — does a statement depend on the default time zone?
@@ -27,13 +29,29 @@ namespace Flowtract.GoogleSql.Tree
 
 open Flowtract.Proto (Msg Val)
 
+/-- 意味: `zonePremise` が、外部で確認するよう求めること。 -/
+def zoneAsks : List Ask :=
+  [
+    { en := "Neither the project the statements run in nor its organization has the option default_time_zone with another zone than UTC."
+      ja := "文を実行するプロジェクトにも、その組織にも、オプション default_time_zone で UTC のほかのタイムゾーンが設定されていない。" },
+    { en := "The tool that sends the statements sets no other default time zone for the job or the session."
+      ja := "文を送るツールは、ジョブやセッションに、別の既定のタイムゾーンを設定していない。"
+      more := "The SQL uses a TIMESTAMP or the current date or time without naming a time zone, and no SET @@time_zone stands before it in the same script; BigQuery then uses the default, which is UTC unless it is set outside the SQL."
+      moreJa := "SQL には、タイムゾーンを書かずに TIMESTAMP か今の日付や時刻を使うところがあり、同じスクリプトのその前に SET @@time_zone は無い。BigQuery はそこで既定を使い、SQL の外で設定しなければ、既定は UTC である。形式モデルも、解析のときに計算された定数も、UTC を使っている。" } ]
+
 /-- 意味: 既定のタイムゾーンについて、外部で確認する前提の文。 -/
-def zonePremise : String :=
-  "Nothing outside the SQL sets another default time zone than UTC: neither the project nor the organization has the option default_time_zone with another zone, and the tool that sends the statements sets none for the job or the session. The SQL uses a TIMESTAMP or the current date or time without naming a time zone, and no SET @@time_zone stands before it in the same script; BigQuery then uses the default, which is UTC unless it is set there."
+def zonePremise : String := Ask.full zoneAsks
+
+/-- 意味: `datetimePremise` が、外部で確認するよう求めること。 -/
+def datetimeAsks : List Ask :=
+  [
+    { en := "Neither the project the statements run in nor its organization has the option default_time_zone with another zone than UTC."
+      ja := "文を実行するプロジェクトにも、その組織にも、オプション default_time_zone で UTC のほかのタイムゾーンが設定されていない。"
+      more := "The SQL writes a DATETIME as text (a DATETIME literal, a text converted to a DATETIME, or PARSE_DATETIME), and the formal model reads it as it is written. The documentation of BigQuery on the default configuration names such queries as affected by this option, without saying how."
+      moreJa := "SQL は、DATETIME を文字列で書いている（DATETIME の定数、文字列から DATETIME への変換、PARSE_DATETIME のどれか）。形式モデルは、書かれたとおりに読む。既定の構成についての BigQuery の文書は、こうした問い合わせがこのオプションの影響を受けると述べるが、どう変わるかは述べていない。" } ]
 
 /-- 意味: 文字列で書いた DATETIME について、外部で確認する前提の文。 -/
-def datetimePremise : String :=
-  "The SQL writes a DATETIME as text (a DATETIME literal, a text converted to a DATETIME, or PARSE_DATETIME), and the formal model reads it as it is written. The documentation of BigQuery on the default configuration names such queries as affected by the option default_time_zone of a project or an organization, without saying how. To be confirmed outside: neither the project the statements run in nor its organization has this option with another zone than UTC."
+def datetimePremise : String := Ask.full datetimeAsks
 
 /-- The premises that concern the whole environment. They are shown once and not per node.
 
@@ -179,7 +197,7 @@ quotes has to end in a zone, and no cast is written. If it does not, a TIMESTAMP
 
 意味: `t` と書かれた定数の値が、既定のタイムゾーンによりうること。 -/
 def textDepends (stamped : Bool) (t : String) : Bool :=
-  match tokens t.toList.length t.toList with
+  match tokens t.toList with
   | none => true
   | some ts =>
     if stamped then ts.any fun
@@ -220,7 +238,7 @@ def codeDepends (m : Msg) : Bool := (callsOf m).any callDepends || (castsOf m).a
 /-- 意味: 答えの中の定数 `l` が、DATETIME か、`DATETIME` の語を書いた定数であること。 -/
 def literalDatetime (sql : String) (l : Msg) : Bool :=
   ((oneMsg l "value").bind (oneMsg · "type")).any (fun t => (enumsIn t).contains "TYPE_DATETIME") ||
-    ((placeOf l).bind (textAt sql)).any fun t => ((tokens t.toList.length t.toList).getD []).contains (.word "DATETIME")
+    ((placeOf l).bind (textAt sql)).any fun t => (tokensSeen t.toList).contains (.word "DATETIME")
 
 /-- 意味: 文が、DATETIME を文字列で書いていること。定数、文字列からの変換、`PARSE_DATETIME`。 -/
 def writesDatetime (sql : String) (m : Msg) : Bool :=
@@ -238,23 +256,35 @@ def datetimeNotes (sql : String) (m : Msg) : List String := if writesDatetime sq
 "Function calls", "SAFE. prefix"). A missing permission for a key of Cloud KMS, or a key that is disabled or destroyed, is no value of an
 argument, and the page does not say which of the two it counts as. Without `SAFE.` the model permits these failures anyway. -/
 
+/-- 意味: `keyPremise` が、外部で確認するよう求めること。 -/
+def keyAsks : List Ask :=
+  [
+    { en := "While the statements run, each key of Cloud KMS that the SQL uses under the prefix SAFE. is there and enabled, Cloud KMS answers, and whoever runs the statements may use the key."
+      ja := "文の実行中、SQL が `SAFE.` を付けて使う Cloud KMS の鍵が、どれも存在して有効であり、Cloud KMS が応答し、文を実行する利用者がその鍵を使える。"
+      more := "The prefix turns only errors of the argument values into NULL; otherwise the statement can fail, which the formal model does not show."
+      moreJa := "`SAFE.` が NULL に変えるのは、引数の値によるエラーだけである。そうでなければ文は失敗することがあり、形式モデルはそれを表していない。" } ]
+
 /-- 意味: `SAFE.` を付けて Cloud KMS の鍵を使う呼び出しのために、外部で確認する前提の文。 -/
-def keyPremise : String :=
-  "The SQL calls an encryption function with a key of Cloud KMS under the prefix SAFE., which turns only errors of the argument values into NULL. While the statements run, each such key is there and enabled, Cloud KMS answers, and whoever runs the statements may use the key; otherwise the statement can fail, which the formal model does not show."
+def keyPremise : String := Ask.full keyAsks
 
-/-- 意味: いつも Cloud KMS の鍵を使う関数。 -/
-def keyFunctions : List String :=
-  ["keys.new_wrapped_keyset", "keys.rewrap_keyset", "keys.rotate_wrapped_keyset", "keys.keyset_chain"].map ("GoogleSQL:" ++ ·)
+/-- 意味: 解析器での名前 `n` の関数の結果が、引数の値 `vs` では、Cloud KMS の鍵にもよること。モデルの関数が述べる（`BuiltinFn.restsOn`）。 -/
+def restsOnKeys (n : String) (vs : List Core.Value) : Bool :=
+  ops.any fun x => x.1.1 == n && match x.2 with
+    | .fn (.builtin f) | .safe (.builtin f) => f.restsOn.any fun r => r.1 == .keys && r.2 vs
+    | _ => false
 
-/-- 意味: 鍵の束の代わりに、`KEYS.KEYSET_CHAIN` の STRUCT も受け取る関数。 -/
-def keysetFunctions : List String :=
-  ["aead.encrypt", "aead.decrypt_string", "aead.decrypt_bytes", "deterministic_encrypt", "deterministic_decrypt_string",
-    "deterministic_decrypt_bytes", "fpe_encrypt", "fpe_decrypt"].map ("GoogleSQL:" ++ ·)
+/-- The model says of the values of the arguments when a key is used: when the first one is a STRUCT. Here only its type is known.
 
-/-- 意味: 呼び出しが、`SAFE.` を付けて Cloud KMS の鍵を使うこと。 -/
+意味: 呼び出しが、`SAFE.` を付けて Cloud KMS の鍵を使うこと。最初の引数の型が STRUCT なら、値も STRUCT であるとみる。 -/
 def usesKeySafely (c : Msg) : Bool :=
   c.get? "error_mode" == some [.enum "SAFE_ERROR_MODE"] && (calledName c).any fun (n, _) =>
-    keyFunctions.contains n || (keysetFunctions.contains n && (argumentTypes c).head?.any fun t => (enumsIn t).contains "TYPE_STRUCT")
+    restsOnKeys n [if (argumentTypes c).head?.any fun t => (enumsIn t).contains "TYPE_STRUCT" then some (.struct []) else none]
+
+-- The functions that always use a key, and those that take a STRUCT of `KEYS.KEYSET_CHAIN` in the place of a keyset.
+#guard (ops.map (·.1.1)).filter (restsOnKeys · [none]) ==
+  ["GoogleSQL:keys.new_wrapped_keyset", "GoogleSQL:keys.rewrap_keyset", "GoogleSQL:keys.rotate_wrapped_keyset", "GoogleSQL:keys.keyset_chain"]
+#guard ["aead.encrypt", "aead.decrypt_string", "aead.decrypt_bytes", "deterministic_encrypt", "deterministic_decrypt_string", "deterministic_decrypt_bytes",
+  "fpe_encrypt", "fpe_decrypt"].all fun n => restsOnKeys ("GoogleSQL:" ++ n) [some (.struct [])]
 
 /-- 意味: 文 1 つのために、Cloud KMS の鍵について確認する前提の文。 -/
 def keyNotes (m : Msg) : List String := if (callsOf m).any usesKeySafely then [keyPremise] else []

@@ -2009,33 +2009,13 @@ def flagDependence (inc fr : Option Json) (e : Json) : List (String × String) :
     [("compiled code under the full-refresh flag",
       "differs from the compiled code without the flag: the SQL of a table or view depends on the flag of a run")]
 
-/-- 意味: SQL の文字列から、注釈と文字列リテラルの中身を除いたもの。逆引用符で囲んだ名前は残す。`out` は、それまでに
-残した文字を逆順に並べたもの。見分け方は `lastCode` と同じ。
+/-- 意味: SQL の文字列から、注釈と文字列リテラルを除いたもの。除いた所には空白を置く。逆引用符で囲んだ名前は残す。閉じていない引用符か注釈から後ろも、
+見落とさないように、残す。
 
 例: ``select 'a' from `p.d.t` -- from `p.d.old` `` では、最後の名前が消える。 -/
-def uncommented : Lex → List Char → List Char → List Char
-  | _, out, [] => out.reverse
-  | .line, out, c :: r =>
-    if c == '\n' || c == '\r' then uncommented .code (c :: out) r else uncommented .line out r
-  | .block, out, '*' :: '/' :: r => uncommented .code (' ' :: out) r
-  | .block, out, _ :: r => uncommented .block out r
-  | .quote q t, out, '\\' :: c :: r => uncommented (.quote q t) (if q == '`' then c :: '\\' :: out else out) r
-  | .quote q true, out, a :: b :: c :: r =>
-    if a == q && b == q && c == q then uncommented .code (' ' :: out) r
-    else uncommented (.quote q true) out (b :: c :: r)
-  | .quote q true, out, _ :: r => uncommented (.quote q true) out r
-  | .quote q false, out, c :: r =>
-    if c == q then uncommented .code (if q == '`' then c :: out else ' ' :: out) r
-    else uncommented (.quote q false) (if q == '`' then c :: out else out) r
-  | .code, out, '-' :: '-' :: r => uncommented .line out r
-  | .code, out, '#' :: r => uncommented .line out r
-  | .code, out, '/' :: '*' :: r => uncommented .block out r
-  | .code, out, '\'' :: '\'' :: '\'' :: r => uncommented (.quote '\'' true) out r
-  | .code, out, '"' :: '"' :: '"' :: r => uncommented (.quote '"' true) out r
-  | .code, out, c :: r =>
-    if c == '\'' || c == '"' then uncommented (.quote c false) out r
-    else if c == '`' then uncommented (.quote c false) (c :: out) r
-    else uncommented .code (c :: out) r
+def uncommented (cs : List Char) : List Char :=
+  (GoogleSql.Lex.lex cs).flatMap fun p => if p.kind == .comment || p.kind == .text then [' '] else p.chars
+
 
 /-- **The declared sources that a rendering of an incremental model names.** dbt computes `depends_on` once, with the creation
 branch, so that a source used only in the incremental branch is not in it. A source is an external input and has nothing
@@ -2047,7 +2027,7 @@ count (`uncommented`): it would give the model the reasons of a source it does n
 def namedSources (ctx : Context) (inc fr : Option Json) (e : Json) : List String :=
   if kindOf e == .incremental then
     let codes := ((e.getStr? "compiled_code").toList ++ (incrementalCode inc (idOf e)).toList ++
-      (incrementalCode fr (idOf e)).toList).map fun s => String.ofList (uncommented .code [] s.toList)
+      (incrementalCode fr (idOf e)).toList).map fun s => String.ofList (uncommented s.toList)
     (ctx.sourceTexts.filter fun t => codes.any fun c => decide (1 < (c.splitOn t.1).length)).map (·.2)
   else []
 
@@ -2077,7 +2057,7 @@ def basesOf (ctx : Context) (e : Json) : List (String × Json) :=
 /-- 意味: フックか `sql_header` の SQL が、テーブルを消すか作り直すかもしれないこと。注釈と文字列の外にある語だけで見分けるので、
 一時的な関数を作る文なども当たる。 -/
 def mayReplace (sql : String) : Bool :=
-  let words := (String.ofList ((uncommented .code [] sql.toList).map fun c =>
+  let words := (String.ofList ((uncommented sql.toList).map fun c =>
     if c.isAlphanum || c == '_' then c.toUpper else ' ')).splitOn " "
   ["CREATE", "DROP", "RENAME", "EXECUTE", "CALL"].any words.contains
 
@@ -2158,7 +2138,7 @@ def namesThis (raw : String) : Bool :=
 意味: コードが、モデル自身のテーブルを読むかもしれないこと。注釈と文字列の外に、自分のテーブルの名前（大文字と小文字は区別しない）か、`_dbt_max_partition`、
 名前の中の逆斜線、ワイルドカード、テーブルの情報の一覧があれば、真。 -/
 def mayReadOwn (e : Json) (code : String) : Bool :=
-  let text := (String.ofList (uncommented .code [] code.toList)).toLower
+  let text := (String.ofList (uncommented code.toList)).toLower
   (((e.getStr? "alias").getD "").toLower :: ["_dbt_max_partition", "\\", "*`", "information_schema", "__tables__"]).any fun w =>
     (text.splitOn w).length > 1
 
