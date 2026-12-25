@@ -84,10 +84,11 @@ theorem declared_listed (i : Input) (r : Report) : ∃ l, itemsJson i r .outside
 * `i` — 検証の実行への入力
 * `r` — 検証の報告の内容
 * `t` — 読み取りの前提の文
+* `ns` — その前提が当たるノード
 * `x` — 報告に書く前提 1 件 -/
 theorem reading_listed (i : Input) (r : Report) :
     (∀ t ∈ i.translation.readingPremises, ∃ x ∈ printedPremises i r, x.toJson.getStr? "text" = some t) ∧
-      ∀ t ∈ saidByKind r, PrintedPremise.reading t ∉ printedPremises i r := by
+      ∀ t ∈ saidByKind r, ∀ ns, PrintedPremise.reading t ns ∉ printedPremises i r := by
   constructor
   · intro t ht
     by_cases hk : t ∈ saidByKind r
@@ -95,11 +96,11 @@ theorem reading_listed (i : Input) (r : Report) :
       refine ⟨.premise p, ?_, ?_⟩
       · simp only [printedPremises, List.mem_append]
         exact .inl (.inl (.inl (.inl (.inl (.inl (List.mem_map_of_mem (List.mem_append_left _ hp)))))))
-      · cases p <;> cases e <;> rfl
-    · refine ⟨.reading t, ?_, rfl⟩
+      · cases p <;> first | (rw [← Option.some.inj e]; rfl) | cases e
+    · refine ⟨.reading t (i.translation.concerning t), ?_, rfl⟩
       simp only [printedPremises, List.mem_append]
-      exact .inl (.inr (List.mem_map_of_mem (List.mem_filter.2 ⟨ht, by simpa using hk⟩)))
-  · intro t hk ht
+      exact .inl (.inr (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by simpa using hk⟩, rfl⟩))
+  · intro t hk ns ht
     simp only [printedPremises, generatedPremises, inputsUnchangedOf, rowsVisibleOf, List.mem_append, List.mem_map, List.mem_cons, List.mem_filter] at ht
     rcases ht with (((((⟨_, -, e⟩ | h) | e) | ⟨_, -, e⟩) | h) | ⟨_, ⟨-, h⟩, e⟩) | ⟨_, -, e⟩
     · cases e

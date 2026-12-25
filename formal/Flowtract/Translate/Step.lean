@@ -1281,7 +1281,7 @@ theorem tableStage_nodes (n : RawNode) (tables : List Schema.Table) (ns : List G
 def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
   let n := x.node
-  let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path⟩
+  let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path, jobPlaces n path⟩
   namesFree a.names (tables.flatMap fun t => t.columns.map (·.name)) n
   let start := startNames moved (tables.map (·.table))
   let creation ← jobsOf n [] .create
@@ -1517,8 +1517,9 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     settings := GoogleSql.Analyzer.settings
     artifacts := artifactsOf i.read
     exchanges := p.exchanges
+    -- What is said of the full-refresh flag of a model outside the closure bears on nothing here (`step_flag_warned`).
     warnings := (f.static.report.reading.warnings.filter fun w =>
-        (w.node.isEmpty || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
+        (w.node.isEmpty && !(Adapter.flagCodes.contains w.code && !f.static.tr.closure.contains w.subject) || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
           -- A disabled table that an operation of the closure writes is no input: what is said of the rows before the run does not apply.
           !(w.code == "disabled_table_is_input" && (treesOf p.done).leaves.contains w.node)).filterMap (fun w =>
           if (usedInputs f p.done).any (·.table == w.node) then some w else (filterSettled p.done w).map (·.placed f.static.tr.closure)) ++
@@ -1536,6 +1537,10 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
       if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []
+    premiseNodes := Adapter.concernedNodes f.static.report.reading (p.done.map (·.raw)) ++
+      match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
+      | [] => []
+      | ns => [(versionPremise, ns)]
 
     notAnalysed := f.static.tr.outside
     fading := p.done.flatMap (·.fading) }

@@ -6,8 +6,9 @@
 //!    end of the run, which is printed as it is, or `proceed` with the resource limits of the run, the end to
 //!    print when one of them stops it, and the plan: whether the proofs are built and loaded, whether a
 //!    pipeline is translated and with which options, which modules of the formal package the semantics digest
-//!    needs, and the files `--out` and `--save-result` will receive as far as the command line names them. This first call is
-//!    not bounded; the time it takes counts towards the time limit;
+//!    needs, and the files `--out` and `--save-result` will receive as far as the command line names them. This first call has
+//!    fixed limits of its own (`bounded::JUDGEMENT_LIMITS`; stopped by them the run ends with 5); the time it takes counts
+//!    towards the time limit;
 //! 2. reads `flowtract.toml` of the directory `--project` names. **A project without a usable `[verify]`
 //!    table ends the run here, decided by this code: unusable input (3)**;
 //! 3. with `--out` or `--save-result` and file names known from the plan: asks whether the files may be written (step 9) before
@@ -140,7 +141,7 @@ use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
 use crate::area::{self, Told};
-use crate::bounded::{self, Bounds, Gate, Stopped};
+use crate::bounded::{self, Bounds, Gate, Stopped, JUDGEMENT_LIMITS};
 use crate::read::{exchange_with, options_of};
 use crate::output::{inside, named_places, permitted, project_places, write_files, Inputs, Judge, Place};
 use crate::translate::{bundle, conversed, failed, located, obj, pipeline_head, protocol_of, values, Answers, Run, Tools};
@@ -234,12 +235,14 @@ struct Plan {
     saved: Vec<String>,
 }
 
-/// One call of the verifier.
+/// One call of the verifier. Without a run (the command line, the wording of an end) the fixed
+/// `JUDGEMENT_LIMITS` hold.
 fn ask(tools: &VerifyTools, args: &[&str], environment: &[(String, String)], document: String, run: Option<&Run>) -> Result<String, Outcome> {
-    let stopped = |by| run.map(|r| r.stopped(by)).unwrap_or_else(|| failed("a program was stopped without a limit"));
+    let stopped = |by| run.map_or_else(|| bounded::judgement_stopped(VERIFIER, by), |r| r.stopped(by));
+    let bounds = run.map_or_else(|| JUDGEMENT_LIMITS.bounds(Instant::now()), |r| r.bounds);
     let mut cmd = bounded::command(&tools.verifier, args);
     cmd.envs(environment.iter().map(|(k, v)| (k, v)));
-    exchange_with(cmd, VERIFIER, document, run.map(|r| &r.bounds), stopped)
+    exchange_with(cmd, VERIFIER, document, Some(&bounds), stopped)
 }
 
 /// The names of the documents of the three operations, for the one case in which this code prints an end

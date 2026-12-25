@@ -28,8 +28,8 @@ reading_phrase sxTallyF (stop f : Proto.Msg → Bool) (fs : List (String × List
     "フィールドの並び{fs}の中にある、条件{f}に合うメッセージの数（中を数えないメッセージの条件：{stop}）" := Tree.tallyF stop f fs
 reading_phrase sxTallyV (stop f : Proto.Msg → Bool) (vs : List Proto.Val) :
     "値の並び{vs}の中にある、条件{f}に合うメッセージの数（中を数えないメッセージの条件：{stop}）" := Tree.tallyV stop f vs
-reading_phrase sxRebuild (f : Nat → Proto.Msg → Proto.Msg × Nat) (m : Proto.Msg) (n : Nat) :
-    "{m}の中のメッセージを、内側から順に{f}で書き換えたものと、次に使う列番号（最初の列番号：{n}）" := Tree.rebuild f m n
+reading_phrase sxRebuild (σ : Type) (f : σ → Proto.Msg → Proto.Msg × σ) (m : Proto.Msg) (n : σ) :
+    "{m}の中のメッセージを、内側から順に{f}で書き換えたものと、その関数が最後に渡したもの（最初に渡すもの：{n}、その型：{σ}）" := Tree.rebuild f m n
 reading_phrase sxIsScan (m : Proto.Msg) : "{m}が、解析器の答えの中の走査かどうか" := Tree.isScan m
 reading_phrase sxIsScanFn : "解析器の答えの中の走査かどうかを判定する関数" := Tree.isScan
 reading_phrase sxTypeOf (n : Nat) (m : Proto.Msg) : "解析器の答えに書かれた、式{m}の型（たどる深さの上限：{n}、見つからなければ値なし）" := Tree.typeOf n m
@@ -141,9 +141,9 @@ reading_phrase sxVariableKeyFn : "変数の名前を小文字にそろえる関�
 reading_phrase sxValueText (t : Option String) (e : String) : "変数に入れる値を計算する、式{e}を型{t}に CAST する SQL の文字列（型が値なしなら、式を括弧で囲むだけ）" := Tree.valueText t e
 reading_phrase sxItemOf (sql whole : String) (known : Tree.Declared) (g : Option Nat) (span : Nat × Nat) (s : Tree.Shape) :
     "スクリプト{sql}の文{whole}（構文木での種類：{s}、場所：{span}）の、種類、解析器に渡す文字列、文の後に宣言されている変数の組（文の前に宣言されている変数：{known}、文を実行するかどうかを決めるフラグ：{g}、扱わない文なら断る理由）" := Tree.itemOf sql whole known g span s
-reading_phrase sxCutItems (d : List Tree.Served) (sql : String) (l : Bool) (st : Tree.Cutting) (pos : Nat) (cs : List Char) (ps : List Tree.Cut) :
-    "スクリプト{sql}の先頭{pos}バイトより後ろの部分{cs}から、並び{ps}のとおりに切り出した文と条件の並び（途中の状態：{st}、契約が宣言した効果：{d}、繰り返しがあるか：{l}、切り出せなければ断る理由）"
-  note "その前後と間に、空白、注釈、セミコロン、構造を書く語（BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR）のほかの文字があれば、断る。" := Tree.cutItems d sql l st pos cs ps
+reading_phrase sxCutItems (d : List Tree.Served) (w : Tree.JobTexts) (sql : String) (l : Bool) (st : Tree.Cutting) (pos : Nat) (cs : List Char) (ps : List Tree.Cut) :
+    "スクリプト{sql}（もとの文字列：{w}）の先頭{pos}バイトより後ろの部分{cs}から、並び{ps}のとおりに切り出した文と条件の並び（途中の状態：{st}、契約が宣言した効果：{d}、繰り返しがあるか：{l}、切り出せなければ断る理由）"
+  note "その前後と間に、空白、注釈、セミコロン、構造を書く語（BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR）のほかの文字があれば、断る。" := Tree.cutItems d w sql l st pos cs ps
 
 /-! ## Script.Limits — the functions the translation of a script adds -/
 
