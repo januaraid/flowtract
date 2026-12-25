@@ -1522,6 +1522,7 @@ def Done.makes (e : Done) (s : String) : Bool := e.raw.name == s || e.leaves.any
 def Done.handsOn (e : Done) (s : String) (own : Bool) : Option String :=
   if e.raw.name == s && e.raw.kind.computed then some "which is a view"
   else if e.raw.name == s && e.raw.filterOn.isSome then some "which demands a partition filter"
+  else if e.raw.name == s && e.raw.rounds && !own then some "which has a default rounding mode"
   else (e.leaves.filter (·.name == s)).findSome? fun t => match t with
   -- every field is named, so that a new one does not compile before it is decided here
   | ⟨_name, _cols, _limits, _made, defaults, even, filtered, _expires, _split⟩ =>
@@ -1969,7 +1970,7 @@ def kindOf? (nodes : List RawNode) (done : List Done) (name : String) : Option S
 /-- 意味: 読み飛ばした GRANT か ALTER が、対象を、プロジェクトから分かる種類と違う種類で呼ぶために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def kindFault? (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => d.kinds.findSome? fun x => ((kindOf? nodes done x.1).filter (· != x.2)).map fun k =>
-    (d.raw.name, "GRANT or ALTER", x.2 ++ " " ++ x.1 ++ ": the project makes it as a " ++ k ++
+    (d.raw.name, "GRANT or ALTER", x.2 ++ " " ++ x.1 ++ ": the project makes it a " ++ k ++
       ", and the documentation does not say that BigQuery accepts the statement for another kind of object. Write the statement for a " ++ k ++
       (if k = "MATERIALIZED VIEW" then ", which is not supported here, or set this in the settings of the node or outside the pipeline" else ""))
 
@@ -1995,9 +1996,15 @@ theorem kinds_sound {nodes : List RawNode} {done : List Done} (h : kindFault? no
   · exact e.symm
   · simp [Option.filter, e] at this
 
+/-- 意味: 設定が既定の丸め方を付けるテーブルに、ノードの文が、桁数の指定のある列を加えるために、変換を断る理由（ノード、見出し、文）。その丸め方は、作成の文に載らないので、
+モデルの丸め方と違いうる。無ければ「なし」。 -/
+def roundsFault? (done : List Done) : Option (String × String × String) :=
+  (done.find? fun d => d.raw.rounds && d.leaves.any fun t => t.name == d.raw.name && t.limits.any (·.digits.isSome)).map fun d =>
+    (d.raw.name, "ALTER TABLE", "a column with a precision in a table whose settings have default_rounding_mode: write the table with CREATE TABLE … OPTIONS (default_rounding_mode = …) in an operation, or leave the precision out")
+
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`nodes` は、プロジェクトのノード。無ければ「なし」。 -/
 def crossFault? (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
-  ((viewFault? done).or (takenFault? done)).or (kindFault? nodes done)
+  (((viewFault? done).or (takenFault? done)).or (kindFault? nodes done)).or (roundsFault? done)
 
 /-! ### Readings of an input at different moments
 
