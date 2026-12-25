@@ -200,12 +200,14 @@ def optionFields : List Field :=
       why := "the rows are unchanged; without access to the key the job fails" },
     { key := "require_partition_filter", cls := .premise [.str "false"] filterPremise
       why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
-    { key := "expiration_timestamp", cls := .feature []
-      why := "the table disappears at that time" },
+    { key := "expiration_timestamp", cls := .premise []
+        "The table is read before the time written in expiration_timestamp; then BigQuery deletes it. The time lies after the creation of the table (otherwise the statement fails), and an update does not move it."
+      why := "the rows are unchanged until the table is deleted as a whole" },
     { key := "partition_expiration_days", cls := .feature []
       why := "rows of partitions older than the limit disappear, also those the run itself writes: the table is not the result of the query" },
-    { key := "default_rounding_mode", cls := .feature []
-      why := "changes the decimal values that are stored; the effect on the creating statement is not established" },
+    { key := "default_rounding_mode", cls := .premise []
+        "No column of the table has a precision (NUMERIC(P, S), BIGNUMERIC(P, S)). The statement Dataform writes declares no columns, and the mode decides only how a value is rounded that is written to a column with a precision."
+      why := "decides how values are rounded that are written to columns with a precision, and the table is created from a query without a list of columns" },
     { key := "max_staleness", cls := .feature []
       why := "a reader can see rows older than the last change" } ]
 
@@ -228,7 +230,9 @@ def materializedOptionFields : List Field :=
       why := "a reader may see rows older than the base tables" },
     { key := "allow_non_incremental_definition", cls := .read
       why := "BigQuery accepts more queries, and a reader may see rows older than the base tables" },
-    { key := "expiration_timestamp", cls := .feature [], why := "the view disappears at that time" },
+    { key := "expiration_timestamp", cls := .premise []
+        "The view is read before the time written in expiration_timestamp; then BigQuery deletes it. The time lies after the creation of the view (otherwise the statement fails)."
+      why := "what the view shows is unchanged until it is deleted as a whole" },
     { key := "require_partition_filter", cls := .feature [], why := "no option of a materialized view: the statement fails" },
     { key := "partition_expiration_days", cls := .feature [], why := "no option of a materialized view: the statement fails" },
     { key := "default_rounding_mode", cls := .feature [], why := "no option of a materialized view: the statement fails" },

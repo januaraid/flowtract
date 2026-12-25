@@ -27,8 +27,9 @@ What is read and not used, with the reason:
 * the options of a new table in `harmlessOptions`; another option is refused, in particular the expiry of partitions. A demanded
   partition filter makes a later query without one fail; that every query has it is a **premise** outside the model, written to
   `Scope.notes`.
-  `expiration_timestamp` is accepted for a table that is not the target, if it is a number of hours after the current time: dbt writes
-  it for its intermediate tables. That the script ends before that time is a **premise** outside the model, written to `Scope.notes` (`expiryNotes`).
+  `expiration_timestamp` is accepted if it is a number of hours or days after the current time: dbt writes
+  it for its intermediate tables. That the script ends, and every reader has read the table, before that time is a **premise** outside the model,
+  written to `Scope.notes` (`expiryNotes`). `default_rounding_mode` is accepted if it names the mode BigQuery uses without it, which is the mode of the model.
 * the options of a column of a new table in `describingOptions`, with a constant as the value; another one is refused, because a rounding
   mode changes the values that are written, and a policy what a reader gets.
 * `description` of an ASSERT — the text of the error.
@@ -965,13 +966,14 @@ def Scope.clauseOf (t : Target) (ds : List Default) (c : RawClause) : V Clause :
 /-- 意味: テーブルの行と列に関わらないので、書かれていても使わないテーブルの設定。 -/
 def harmlessOptions : List String := ["description", "friendly_name", "labels", "require_partition_filter", "tags"]
 
-/-- 意味: `TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL n HOUR)` を解析した式で、`n` が 1 以上であること。HOUR は、日付の部分の 7 番。 -/
+/-- 意味: `TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL n HOUR)`（か `DAY`）を解析した式で、`n` が 1 以上であること。日付の部分の番号は、DAY が 3、
+HOUR が 7。 -/
 def hoursFromNow (e : Msg) : Bool :=
   match call? e with
   | some ("GoogleSQL:timestamp_add", [now, n, part]) =>
     (match call? now with | some ("GoogleSQL:current_timestamp", []) => true | _ => false) &&
     (match literal? n >>= (·.get? "int64_value") with | some [.int i] => decide (1 ≤ i) | _ => false) &&
-    (match literal? part >>= (·.get? "enum_value") with | some [.int 7] => true | _ => false)
+    (match literal? part >>= (·.get? "enum_value") with | some [.int 7] | some [.int 3] => true | _ => false)
   | _ => false
 where
   call? (m : Msg) : Option (String × List Msg) := do
@@ -985,21 +987,27 @@ where
 def demandsFilter (os : List RawOption) : Bool :=
   os.any fun (_, n, v, _) => n == "require_partition_filter" && (hoursFromNow.literal? v.msg >>= (·.get? "bool_value")) != some [.bool false]
 
+/-- 意味: 値が、ちょうど中間の値を 0 から遠いほうへ丸める方式の名前（BigQuery の既定）であること。 -/
+def roundsAway (e : Msg) : Bool :=
+  match hoursFromNow.literal? e >>= (·.get? "string_value") with
+  | some [.str n] => n.map Char.toUpper == "ROUND_HALF_AWAY_FROM_ZERO"
+  | _ => false
+
 /-- 意味: 新しいテーブルの設定を断る理由。 -/
-def optionReasons (isTarget : Bool) (os : List RawOption) : List ReadRefusal :=
+def optionReasons (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
-    if harmlessOptions.contains n || (!isTarget && n == "expiration_timestamp" && hoursFromNow v.msg) then none
+    if harmlessOptions.contains n || (n == "expiration_timestamp" && hoursFromNow v.msg) || (n == "default_rounding_mode" && roundsAway v.msg) then none
     else some (.value "ResolvedOptionProto" "name" n (", ".intercalate harmlessOptions))
 
-/-- 意味: 期限の付いた新しいテーブルについて、外部で確認する前提の文。期限までの時間は、文が書いたもの（`hoursFromNow` が読むもの）。 -/
+/-- 意味: 期限の付いた新しいテーブルについて、外部で確認する前提の文。期限までの時間は、文が書いたもの（`hoursFromNow` が読むもの。日で書かれていれば、24 倍した時間）。 -/
 def expiryNotes (c : RawTable) : List String :=
   c.1.2.1.filterMap fun (_, n, v, _) =>
     if n != "expiration_timestamp" then none else
       let hours := match hoursFromNow.call? v.msg with
-        | some (_, [_, k, _]) => (match hoursFromNow.literal? k >>= (·.get? "int64_value") with | some [.int h] => toString h | _ => "some")
+        | some (_, [_, k, unit]) => (match hoursFromNow.literal? k >>= (·.get? "int64_value") with | some [.int h] => toString (match hoursFromNow.literal? unit >>= (·.get? "enum_value") with | some [.int 3] => 24 * h | _ => h) | _ => "some")
         | _ => "some"
       some ("The table " ++ pathName c.1.1.2.1 ++ " is created with an expiry of " ++ hours ++
-        " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table with all its rows.")
+        " hours after its creation. Confirm outside that the script ends before that time: every later statement, and every reader of the table, finds it with all its rows.")
 
 /-- 意味: 新しいテーブルの列の制限。 -/
 def columnLimit (c : RawColumn) : V Limit :=
@@ -1013,12 +1021,17 @@ def columnLimit (c : RawColumn) : V Limit :=
     | .simple "NUMERIC", (none, some d) | .simple "BIGNUMERIC", (none, some d) => .ok { required := required.getD false, digits := some d }
     | t, _ => notCovered "CREATE TABLE" ("a column of type " ++ t.show ++ " with a length or a precision") "a length of STRING and BYTES, a precision of NUMERIC and BIGNUMERIC"
 
-/-- 意味: 列の既定の値について分かっていること。NUMERIC(P, S) の列の既定の値がいつ丸められるかを、公式文書は述べないので、あれば「分からない」。 -/
+/-- The documentation does not say when the default value of a column with a precision is rounded: when the default is set or when it is written.
+The value stored is the same: the column holds only values with `S` digits, so the value is rounded by the one mode of the column. Where it does not fit into
+`P` digits, the statement that sets the default may already fail; the model has the error at the statement that writes it, which is
+an error that has to be excluded as well.
+
+意味: 列の既定の値について分かっていること。NUMERIC(P, S) の列では、書く値と同じに、丸めた値にする。 -/
 def Limit.initial (l : Limit) (d : Default) : Default :=
   match l.digits, d with
   | none, d => d
-  | some _, .none => .none
-  | some _, _ => .unknown "the column has a precision"
+  | some _, .expr k v => .expr k (l.rounded v.type v)
+  | some _, d => d
 
 /-- 意味: NUMERIC(P, S) の列を持つテーブルを作るとき、外で確かめること。 -/
 def roundingNotes (name : String) (ls : List Limit) : List String :=
@@ -1086,7 +1099,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
     notCovered "CREATE TEMP TABLE" name "a name of one part, without _SESSION and without a dataset, under which the later statements read the table"
   if !temp && (Analyzer.nameParts? name).isNone then
     notCovered "CREATE TABLE" name "a name project.dataset.table, or CREATE TEMP TABLE with a name of one part"
-  withReasons (optionReasons (name == s.target) options ++ defs.flatMap fun d => alterReasons ((d.2.2.1.map (·.2.1)).getD [])) (.ok ())
+  withReasons (optionReasons options ++ defs.flatMap fun d => alterReasons ((d.2.2.1.map (·.2.1)).getD [])) (.ok ())
   let s := if demandsFilter options then { s with notes := s.notes ++ ["CREATE TABLE " ++ name ++
     " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."] } else s
   -- a table of this name that ended with an earlier job is not there any more

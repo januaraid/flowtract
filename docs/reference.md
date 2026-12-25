@@ -305,7 +305,7 @@ and the full-refresh declaration from real Dataform and dbt artifacts.
 for the update of an existing table and, where it is permitted, for a full refresh, and
 the proof goals speak about every one of these cases. Of a dbt `microbatch` model one batch
 is verified, for every time span; which batches ran is confirmed outside.
-dbt `copy_partitions` and update methods it does not know are refused.
+Update methods it does not know are refused.
 
 ### What Flowtract does not do
 

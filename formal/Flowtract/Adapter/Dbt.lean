@@ -775,8 +775,9 @@ def partitionFields : List Field :=
     { key := "granularity", cls := .read, record := true }, { key := "range", cls := .read, record := true },
     { key := "time_ingestion_partitioning", cls := .feature [.null, .bool false]
       why := "the column is taken out of the table and becomes the ingestion time of its rows" },
-    { key := "copy_partitions", cls := .feature [.null, .bool false]
-      why := "partitions are replaced by one copy job each, not atomically: a failure leaves some replaced and some not" } ]
+    { key := "copy_partitions", cls := .premise [.null, .bool false]
+        "The existing table has the partitioning declared here and the columns of the query, in the same order, and every copy job of a run succeeds. dbt replaces the partitions by one copy job each: after a failure, and for a reader during the run, some partitions are the new ones and some the old ones."
+      why := "partitions are replaced by one copy job each instead of one statement; how that is written as statements: DbtUpdate.jobs" } ]
 
 /-- Keys of the manifest.
 
@@ -1227,6 +1228,10 @@ def partitionOf (e : Json) : Option PartitionSpec :=
         granularity := ((p.getStr? "granularity").getD "day").toLower
         range := rangeOf p }
 
+/-- 意味: 分割の宣言が、パーティションを複製のジョブで置き換えるとしていること（`copy_partitions`）。 -/
+def copiesPartitions (e : Json) : Bool :=
+  partitionDeclared e && (((configOf e).get? "partition_by").bind (·.get? "copy_partitions")).bind Json.bool? == some true
+
 /-- 意味: 分割の宣言のうち、読めないもの。 -/
 def partitionProblems (e : Json) : List (String × String) :=
   if !partitionDeclared e then [] else
@@ -1520,7 +1525,8 @@ def statementOf (inc : Option Json) (e : Json) : UpdateStatement :=
       header := (otherEntry inc (idOf e)).bind headerOf
       contract := contractOf e
       clusterBy := clusterOf e
-      declarations := batchDeclarations e }
+      declarations := batchDeclarations e
+      copied := copiesPartitions e }
 
 /-- 意味: 増分更新のモデルの、更新の宣言（成果物から読んだもの）。増分クエリは、増分の状態の
 コンパイル結果の同じノードのコンパイル済みコード。全件更新のクエリは、全件更新のコンパイル結果の

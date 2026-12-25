@@ -510,8 +510,8 @@ def existingSchemaTemplate : Template where
 
 /-- 意味: スクリプトが作る、期限の付いたテーブルについての前提（`GoogleSql.Tree.expiryNotes`）。入る名前は、テーブルと、期限までの時間。 -/
 def expiryTemplate : Template where
-  en := ["The table ", " is created with an expiry of ", " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table with all its rows."]
-  ja := ["表 ", " は、作成から ", " 時間後を期限として作られる。スクリプトがその時刻より前に終わること（後のどの文が読むときにも、表がすべての行とともに在ること）を、外部で確認する。"]
+  en := ["The table ", " is created with an expiry of ", " hours after its creation. Confirm outside that the script ends before that time: every later statement, and every reader of the table, finds it with all its rows."]
+  ja := ["表 ", " は、作成から ", " 時間後を期限として作られる。スクリプトがその時刻より前に終わること（後のどの文が読むときにも、ほかの誰が表を読むときにも、表がすべての行とともに在ること）を、外部で確認する。"]
 
 /-- 意味: 前からあるテーブルの列の制限についての前提。入る名前は、テーブルと、制限の一覧。 -/
 def limitTemplate : Template where

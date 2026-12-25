@@ -365,6 +365,8 @@ structure DbtUpdate where
   clusterBy : List String := []
   /-- 意味: クエリを使うジョブの先頭に Flowtract が置く変数の宣言（`windowDeclarations`）。dbt が送る文には無い。`microbatch` でなければ空。 -/
   declarations : List String := []
+  /-- 意味: パーティションを、文ではなく、1 つずつ複製のジョブで置き換えるか（`copy_partitions`）。 -/
+  copied : Bool := false
   deriving DecidableEq, Repr
 
 /-- How a dbt snapshot tells that a row has changed.
@@ -604,6 +606,17 @@ def DbtUpdate.updated (d : DbtUpdate) (columns : List String) : List String :=
     let excluded := d.excludeColumns.map String.toLower
     (columns.filter fun c => !excluded.contains c.toLower).map backquoted
 
+/-- The rows for which the copy jobs of `copy_partitions` cannot be written. dbt sends no such statement. It reads the partitions of the
+temporary table and writes the name of each with `strftime`: for a NULL partition the run stops, and a year before 1000 gets a
+name with fewer digits. Without such rows, copying each partition of the temporary table over that of the same name leaves the
+rows the statement of `insert_overwrite` leaves.
+
+意味: `copy_partitions` で、dbt が複製のジョブを書けない行が、中間テーブル `temp` に無いことを確かめる文。Flowtract が加える文で、dbt は送らない。
+分割の値が NULL の行があると dbt は止まり、1000 年より前の行ではパーティションの名前が正しく書けない。どちらも、検証では実行時エラーになる。 -/
+def copyable (p : PartitionSpec) (temp : String) : String :=
+  let first := if p.dataType == "timestamp" then "timestamp '1000-01-01 00:00:00+00'" else p.dataType ++ " '1000-01-01'"
+  "assert not exists (\n  select 1 from " ++ temp ++ " where " ++ p.field ++ " is null or " ++ p.field ++ " < " ++ first ++ "\n)"
+
 /-- The jobs by which dbt changes the existing table, each a list of statements in order.
 
 意味: dbt が、既存のテーブルを変えるために送るジョブの並び。各ジョブは文の並び。`sql_header` は、
@@ -636,8 +649,10 @@ def DbtUpdate.jobs (d : DbtUpdate) (t : Destination) (query : String) : List (Li
         | _ => "\nwhen matched then update set\n  " ++
           ", ".intercalate ((d.updated t.columns).map fun c => c ++ " = DBT_INTERNAL_SOURCE." ++ c)) ++ inserted]]
   | .overwriteDynamic p =>
-    before ++ [["declare dbt_partitions_for_replacement array<" ++ p.dataType ++ ">"] ++
-      (if d.compared then [] else createTemp) ++
+    -- with `copy_partitions` the query is a job of its own as well
+    let apart := d.compared || d.copied
+    (if apart then [createTemp] else []) ++ [["declare dbt_partitions_for_replacement array<" ++ p.dataType ++ ">"] ++
+      (if apart then [] else createTemp) ++ (if d.copied then [copyable p t.temp] else []) ++
       ["set (dbt_partitions_for_replacement) = (\n  select as struct\n    array_agg(distinct " ++ p.wrapped "" ++
           " IGNORE NULLS)\n  from " ++ t.temp ++ "\n)",
         replaced fromTemp (p.wrapped "DBT_INTERNAL_DEST." ++ " in unnest(dbt_partitions_for_replacement)"),
@@ -1213,7 +1228,7 @@ theorem UpdateStatement.jobs_nonempty (u : UpdateStatement) (t : Destination) (q
   | dbt d =>
     simp only [UpdateStatement.jobs]
     unfold DbtUpdate.jobs
-    cases d.method <;> cases d.compared <;> simp
+    cases d.method <;> cases d.compared <;> cases d.copied <;> simp
   | snapshot d =>
     simp only [UpdateStatement.jobs]
     unfold SnapshotUpdate.jobs
