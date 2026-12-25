@@ -63,6 +63,10 @@ open Flowtract
 def namedConstants (s : Spec.System) (es : List Spec.Evidence) : List Name :=
   (s.statements ++ s.assumptions ++ es.flatMap (·.used)).eraseDups
 
+/-- The titles the author gave these constants (`題名:` of the documentation comment), for the report; one that is not of that form is left out. -/
+def titles (l : Kernel.Loaded) (ns : List Name) : IO (List (String × String)) :=
+  ns.filterMapM fun n => return ((← findDocString? l.env n).bind Describe.Doc.title?).map (n.toString, ·)
+
 /-- The theorems the evidence names. -/
 def theoremNames (es : List Spec.Evidence) : List Name :=
   (es.flatMap fun e =>

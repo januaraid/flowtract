@@ -343,7 +343,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "  · -- every contract can be met: Contract.realizable_of_fails, Contract.realizable_of_row or Contract.realizable_of_output\n    sorry\n") ++
     "  · -- the rows are ones the declared schemas permit: per table `⟨_, rfl, by decide⟩`\n    sorry\n" ++
     "  · -- every stated assumption holds on them" ++ (if as.isEmpty then " (none is stated)\n    cases ha\n\n" else
-      ": after `intro _` (its tables exist), `simp [restrictTo, <the assumption>]` opens one\n    sorry\n\n")
+      ": see \"How to show that an assumption holds on rows you wrote\"\n    sorry\n\n")
   let evidenceName := info.evidenceConst.toName
   let evidenceNs := evidenceName.getPrefix
   let proofsNs := firstProofModule
@@ -588,11 +588,19 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         (if i.model.contracts.isEmpty then "    (conforms_nil rfl)   -- nothing external is called\n"
           else "    (by sorry)           -- the answers are permitted: `Counterexample.world_conforms`; for a contract with `same`, `Counterexample.world_conforms_of_base`\n") ++
         (if firstStated.isEmpty then "    nofun                -- no assumption is stated\n"
-          else "    (by sorry)           -- every stated assumption holds on the input\n") ++
+          else "    (by sorry)           -- every stated assumption holds on the input (\"How to show that an assumption holds on rows you wrote\")\n") ++
         "    (by same_run)        -- the run shows what the data say\n" ++
         "    (by sorry)           -- the table does not satisfy the statement\n" ++ (if i.plain then "\n" else "    ⟩\n\n") ++
         "end " ++ proofsNs) ++
      ["",
+      "**How to show that an assumption holds on rows you wrote** (in a counterexample and in a satisfiability theorem with rows). `intro a ha`, then one case per assumption (`simp only [List.mem_cons, List.not_mem_nil, or_false] at ha; rcases ha with rfl | rfl`). `a.holds db` is a function of the fact that its declared tables are there:",
+      "",
+      "* one that names the rows, `∃ rows, db \"<table>\" = some rows ∧ …`: `intro _; exact ⟨_, rfl, by decide⟩`;",
+      "* one about every content, `∀ rows, db \"<table>\" = some rows → …`: `intro _ rows h; obtain rfl := Option.some.inj h; decide`;",
+      "* `everyRead`: `refine (everyRead_holds (by decide)).2 fun r hr rows h => ?_`, one case per reading `r` from `hr`, then as before; `stateSatisfies`: `refine stateSatisfies_holds.2 fun rows h => ?_`, then as before.",
+      "",
+      "`decide` computes a property of the rows written out: no key twice (`Nodup`), a comparison of numbers. A `∀` or `∃` over all numbers it does not compute: take the rows one by one (`List.mem_cons`, `List.mem_singleton`) and name the number.",
+      "",
       "In the evidence list a counterexample is an item with the field `counterexample`; `proof` names the theorem; `used` and `witness` are not written:",
       ""] ++
      fenced "lean"

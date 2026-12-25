@@ -784,7 +784,7 @@ BigQuery で試した少数の文では、0 による除算は、QUALIFY が除�
 2. `rfl`、`by decide`（データの形: 宣言された入力テーブルをちょうど挙げ、どの行も宣言の型の値か `none` を持つ、など）
 3. 外部の処理の答えが契約に合うこと（呼ばなければ `conforms_nil rfl`。呼ぶなら `Counterexample.world_conforms`。同じ引数に同じ結果を約束する契約（`same`）では、
    並べた答えそのものを返す、契約に従う世界を `plainWorld` の代わりに選び、`Counterexample.world_conforms_of_base` を使う）
-4. 明示された前提が入力で成り立つこと（無ければ `nofun`）
+4. 明示された前提が入力で成り立つこと（無ければ `nofun`。書き方は、この節の終わりの「書いた行の上で、前提が成り立つこと」）
 5. `by same_run`（実行が、データの述べるとおりの結果を示すこと）
 6. `postRefutes_of` だけ: 結果のテーブルが文を満たさないこと
 
@@ -896,6 +896,20 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 有効な証明と、確認された反例が、同じ命題について同時に受け入れられたら、検査の仕組みの異常であり、終了コード 5 で終わる（健全なカーネルでは起こらない）。
 前提が明示されている命題では、反例は**その命題の目標が置く前提のすべて**（共通の前提と、その命題の個別の前提。正常実行では、明示されたすべての前提）のもとで示す。
 証明のように、一部の前提だけを選ぶことはできない。
+
+**書いた行の上で、前提が成り立つこと。** 反例の 4 番目の引数と、行のある充足可能性の証人（`satShown_of_input`）で、同じことを示す。
+`intro a ha` のあと、前提ごとに場合を分ける（`simp only [List.mem_cons, List.not_mem_nil, or_false] at ha; rcases ha with rfl | rfl`）。
+`a.holds db` は、「前提の宣言するテーブルがどれも在る」という事実を受け取る関数なので、初めに `intro _` と書く。
+
+| 前提の書き方 | 示し方 |
+| --- | --- |
+| `∃ rows, db "p.raw.orders" = some rows ∧ …` | `intro _; exact ⟨_, rfl, by decide⟩` |
+| `∀ rows, db "p.raw.orders" = some rows → …` | `intro _ rows h; obtain rfl := Option.some.inj h; decide` |
+| `everyRead [読み取り, …] P` | `refine (everyRead_holds (by decide)).2 fun r hr rows h => ?_` のあと、`hr` から読み取りごとに分け、上と同じく `rows` を書いた行にする |
+| `stateSatisfies "p.mart.sales" P` | `refine stateSatisfies_holds.2 fun rows h => ?_` のあと、同じ |
+
+`decide` は、書き下した行についての性質（鍵が重ならない `Nodup`、数の比較など）を計算する。すべての数についての `∀`、`∃` は計算しないので、`List.mem_singleton`・`List.mem_cons` で行を 1 つずつ取り出し、数を名指しする。
+証明が書けないときは、`#eval` で行の値を確かめる。前提を満たさない行を書いているなら、直すのは行である。
 
 ### 5.2 確かめる
 
