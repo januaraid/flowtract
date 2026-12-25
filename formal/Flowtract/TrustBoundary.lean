@@ -744,7 +744,13 @@ formal model. What it rests on and does not establish:
   no year or month from the current time (`GoogleSql.Core.CastFormat.lasting`): these may differ from node to node (`GoogleSql.Core.RunWorld.own`). An aggregate of this kind may give another value at every evaluation (`GoogleSql.Core.OpenAgg`).
   A goal speaks about every function with these facts (`GoogleSql.Core.Fns`), and there is one (`GoogleSql.Core.Fns.plain`), so no goal is
   true for want of one. **Trusted, and never proved: that the function of BigQuery has each of these facts.** They were read in the
-  official documentation. A proof can rest on any of them, also the proof of normal execution (`total`, `fails`). Every translation and every report says so
+  official documentation. **That a function does not fail beyond the cases the model names is trusted on reasonable grounds**, for the functions with a
+  complete meaning, the aggregates and the window functions as well. The grounds are recorded per function (`GoogleSql.Core.Fn.grounds`,
+  `GoogleSql.Core.AggFn.grounds`, `GoogleSql.Core.PosFn.grounds`): a page that names cases of failure or says there is none, the published source of GoogleSQL at the commit the analyzer
+  is built from, a result seen from BigQuery. None is a proof: a page need not name every case, BigQuery need not agree with the published source, and observations are finite.
+  Where grounds disagree, the model permits the failure; a function without a ground may fail for all arguments (`GoogleSql.Core.BuiltinFn.grounded`).
+  How deep a JSON in a text is nested is found by a reading of the text taken from that source (`GoogleSql.Core.jsonDepth`); that BigQuery reads it in the same way is trusted.
+  A proof can rest on any of these facts, also the proof of normal execution (`total`, `fails`). Every translation and every report says so
   (`Translate.trustStatements`); neither says which of these functions a closure uses.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time

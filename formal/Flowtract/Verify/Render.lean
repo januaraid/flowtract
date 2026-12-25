@@ -1,4 +1,6 @@
 import Flowtract.Verify.DataText
+import Flowtract.GoogleSql.Tree.Limits
+import Flowtract.Translate.Declare
 import Flowtract.Effects
 import Flowtract.GoogleSql.Tree.Script.Passed
 
@@ -2515,6 +2517,8 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
           ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),
           ("individualAssumptions", strs (i.system.runAssumptions.map (·.toString))),
           ("assumptionsText", .str runAssumptionsText),
+          ("failsForSomeData", .arr ((GoogleSql.Tree.DataLimit.nodes (Translate.treeDecls [] i.translation.contracts) i.translation.trees).map fun p =>
+            .obj [("nodes", strs p.2), ("text", .str p.1.text)])),
           ("goal", .str (namespaceName.toString ++ "." ++ runGoalName)),
           ("goalLean", .str (i.goalLean (.run (runStated i.system)))),
           ("satisfiabilityGoal", .str (namespaceName.toString ++ "." ++ runGoalName ++ ".sat")),

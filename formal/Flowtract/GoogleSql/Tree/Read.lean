@@ -412,7 +412,7 @@ def Win.type : Win → Ty
   | .mk _ t .. => t
 
 /-- BigQuery refuses such an argument before it reads a row, so also where there is none. The core looks at the arguments of the rows
-(`Core.numbersAt`, `Core.Sketch.paramsFit`) and sees nothing in a group without rows.
+(`Core.numbersAt`, `Core.Sketch.paramsFit`, `Core.PosFn.fits`) and sees nothing in a group without rows.
 
 意味: 定数で書く引数の範囲。関数の名前、引数の位置（0 から）、下限、上限、行ごとの値でもよいかどうか。 -/
 def argumentLimits : List (String × Nat × Int × Int × Bool) :=
@@ -421,6 +421,8 @@ def argumentLimits : List (String × Nat × Int × Int × Bool) :=
    ("GoogleSQL:kll_quantiles.init_int64", 1, 1, 100000, false), ("GoogleSQL:kll_quantiles.init_int64", 2, 1, 2147483647, true),
    ("GoogleSQL:kll_quantiles.init_float64", 1, 1, 100000, false), ("GoogleSQL:kll_quantiles.init_float64", 2, 1, 2147483647, true),
    ("GoogleSQL:kll_quantiles.merge_int64", 1, 1, 100000, false), ("GoogleSQL:kll_quantiles.merge_float64", 1, 1, 100000, false),
+   ("GoogleSQL:ntile", 0, 1, 9223372036854775807, true), ("GoogleSQL:nth_value", 1, 1, 9223372036854775807, true),
+   ("GoogleSQL:lag", 1, 0, 9223372036854775807, true), ("GoogleSQL:lead", 1, 0, 9223372036854775807, true),
    ("GoogleSQL:kll_quantiles.merge_point_int64", 1, 0, 1, false), ("GoogleSQL:kll_quantiles.merge_point_float64", 1, 0, 1, false)]
 
 /-- 意味: 引数が、`lo` 以上 `hi` 以下の定数であること。定数でない引数は、行ごとの値でもよいときだけ受け入れる。 -/
