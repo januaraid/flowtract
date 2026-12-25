@@ -835,7 +835,6 @@ theorem input_reason_printed (i : Input) (g : Origin) (d : String) :
 * `o` — 検証の結果
 * `n` — 番号（先頭が 0）
 * `t` — 題名と全文の組
-* `l` — 文の報告の行
 * `before` — 文の報告の、それより前の行 -/
 theorem trust_titles_printed (i : Input) (g : Origin) (r : Report) (o : Cli.Outcome) :
     (reportJson i g (.verified r)).get? "trustBoundary" = some (.arr ((Translate.trustStatements ++ trustStatements).map Json.str)) ∧

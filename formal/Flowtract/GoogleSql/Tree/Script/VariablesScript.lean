@@ -604,7 +604,6 @@ theorem Original.Step.held {st st' : State} {E T w c} (h : st.Held τ) (hr : Ori
 * `M` — 関数の意味
 * `τ` — 変数の型
 * `w` — 文
-* `T` — テーブルの内容
 * `st'` — エラーで終わったときの状態
 * `e` — エラー -/
 theorem Original.Ev.reads {E : String → Option Bool} {S : Meaning → Tables} : ∀ {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × Command)}
