@@ -356,7 +356,7 @@ flowtract instruct --task prove \
 | ファイル | 内容 |
 |---|---|
 | `<goals の最後の部分>.lean`（例: `Goals.lean`） | **生成された Lean のモジュール。** 今回の SQL の形式モデル（`model`。増分更新のテーブルや、複数の文で作るテーブルがあれば `program`）と、命題ごとの証明目標の定義（`«R-01.amounts-positive».post`）、その前提が同時に成り立ちうることの目標（`….post.sat`）。1 行目は、生成物の印である。**編集しない。** プロジェクトのソースの中の、`goals` の名前のモジュールになる場所に置く |
-| `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/4`）。出力の列と SQL との違い（`outputColumns`）、増分更新のテーブルとその列（`model` の `tablesThatKeepTheirContent`）、目標、要件の文と前提の本文、使える定義と補題、対応している関数と型の組の表（`functions`）、規則、識別情報 |
+| `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/4`）。出力の列と SQL との違い（`outputColumns`）、増分更新のテーブルとその列（`model` の `tablesThatKeepTheirContent`）、目標、要件の文と前提の本文、使える定義と補題、対応している関数と型の組の表（`functions`）、読み取りが外での確認を求めること（`warnings`）、規則、識別情報 |
 | `FLOWTRACT-INSTRUCTIONS.md` | Lean 4 は知っていて Flowtract は知らない外部の AI が読む文章。最初に、行番号の付いた目次がある。第 1 部が作業に要るもの、第 2 部が引くための参照。目標、形式モデル、プロジェクトの文、形式パッケージの定義、補題、規則、確かめ方 |
 
 **説明の文章に入っているもの、入っていないもの。**

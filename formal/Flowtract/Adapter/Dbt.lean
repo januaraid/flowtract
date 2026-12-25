@@ -1344,19 +1344,6 @@ def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
 def microbatch (e : Json) : Bool :=
   (configOf e).getStr? "incremental_strategy" == some "microbatch" && kindOf e == .incremental
 
-/-- What no artifact says of a model that is run in batches, and what the verification of one batch needs in order to say something
-about a run of dbt.
-
-意味: `microbatch` のモデルについて、成果物に書かれていないことと、外で確認する事実。 -/
-def batchPremise : String :=
-  "The artifact contains neither the filter on event_time that dbt puts around the tables a batch reads nor which batches a run has (that depends on begin, lookback, the clock, --event-time-start, --event-time-end and dbt retry). " ++
-  "Verified is one batch, for every time span of the length batch_size that is aligned in UTC and starts before 9999-01-01, with the filter as dbt 1.12 writes it. To be confirmed outside Flowtract: " ++
-  "(1) the project has no macro get_incremental_microbatch_sql of its own, and dbt puts this filter around every ref and source whose table declares event_time and changes nothing else in the SQL from batch to batch; " ++
-  "(2) every batch of the run succeeded (dbt goes on after a failed batch and reports a partial success); " ++
-  "(3) the tables the model reads do not change between the batches of a run, and batches that run at the same time leave the table as if they had run one after another; " ++
-  "(4) what the specification assumes about this table before a run holds before every batch, that is, also of the content the previous batch left. " ++
-  "Not verified: that the batches that ran cover all the data (a row whose event_time is NULL is in no batch)."
-
 /-- 意味: モデルの設定が伴う、外で確認する事実の一覧。 -/
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn (configTable custom e) "config." (configOf e) ++
