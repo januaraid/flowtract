@@ -27,7 +27,7 @@ stage() { # name command...
 }
 finish() {
   echo "== summary ($MODE)"
-  printf 'stage result exit seconds\n%s' "$SUMMARY" | column -t
+  printf 'stage result exit seconds\n%s' "$SUMMARY" | { column -t 2>/dev/null || awk '{printf "%-18s %-7s %-5s %s\n", $1, $2, $3, $4}'; }
   echo "VERIFY $MODE: $([ $FAILED = 0 ] && echo PASS || echo FAIL) (exit $FAILED)"
   exit $FAILED
 }
@@ -88,7 +88,10 @@ s_nanoda() {
   sed "s|@EXPORT@|$P|" scripts/nanoda.config.template.json > "$OUT/nanoda.json"
   PREFIX="$(lean --print-prefix)"; command -v cygpath >/dev/null 2>&1 && PREFIX="$(cygpath -u "$PREFIX")"
   NANODA="$PREFIX/bin/nanoda_bin"; [ -x "$NANODA.exe" ] && NANODA="$NANODA.exe"
-  "$NANODA" "$OUT/nanoda.json" > "$OUT/nanoda.txt" || { tail -3 "$OUT/nanoda.txt"; return 1; }
+  # The deepest terms need about 42 MB of stack (Linux; the usual limit is 8): the most the system allows. Where a
+  # shell cannot set it, too small a stack ends nanoda with an error, and the stage fails.
+  ( ulimit -s unlimited 2>/dev/null || ulimit -s "$(ulimit -Hs 2>/dev/null)" 2>/dev/null
+    exec "$NANODA" "$OUT/nanoda.json" ) > "$OUT/nanoda.txt" || { tail -3 "$OUT/nanoda.txt"; return 1; }
   tail -3 "$OUT/nanoda.txt"
   # leanexport writes nothing for a name it does not find and still ends with 0; nanoda accepts an empty export
   WANT="$(sed -n 's/^\([0-9]*\) constants of Flowtract.*/\1/p' "$OUT/roots.txt" | tr -d '\r')"
