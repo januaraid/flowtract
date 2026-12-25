@@ -1187,10 +1187,10 @@ def existingSchemaText (e : Pipeline.ExpectedTable) : String :=
 def premiseJson : OutsidePremise → Json
   | .noInterference tables =>
     .obj [("kind", .str "noInterference"), ("tables", strs tables),
-      ("text", .str "Nothing outside the dependency closure (other actions, hooks, other projects, manual changes) writes these tables between the statements of the run.")]
+      ("text", .str Adapter.noInterferencePremise)]
   | .standardUpdate =>
     .obj [("kind", .str "standardUpdate"),
-      ("text", .str "The framework creates and updates each table with its standard statements: the table of a node is replaced as a whole by the result of its query, a table that keeps its content is updated by the statements shown for its case, and a logical or materialized view is created with the query of its node.")]
+      ("text", .str Adapter.standardStatementsPremise)]
   | .existingSchema e =>
     .obj [("kind", .str "existingSchema"), ("table", .str e.table),
       ("columns", .arr (e.columns.map fun c => .obj [("name", optStr c.name), ("type", .str c.type.text)])),
@@ -1239,6 +1239,13 @@ def inputsUnchangedOf (i : Input) : List PrintedPremise :=
 def rowsVisibleOf (d : Translate.Delivered) : List PrintedPremise :=
   if d.states.isEmpty then [] else [.rowsVisible (d.states.map (·.table))]
 
+/-- 意味: 報告が、種類を付けて挙げる前提の文。読み取りも同じ文を挙げるので、その文は、種類の付いた 1 件だけを書く。 -/
+def saidByKind (r : Report) : List String :=
+  r.outsidePremises.filterMap fun
+    | .noInterference _ => some Adapter.noInterferencePremise
+    | .standardUpdate => some Adapter.standardStatementsPremise
+    | _ => none
+
 /-- The outside premises of a run: those of the report, the concrete schema of every
 declared input table (which column of which table is expected to be what), that these tables hold still during the run, the contracts of the external
 processing the closure calls, the premises on the execution environment, and the premises of the reading. The text report and the JSON report print this list.
@@ -1248,7 +1255,7 @@ processing the closure calls, the premises on the execution environment, and the
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
   (r.outsidePremises ++ i.model.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
     [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
-    generatedPremises i.translation ++ i.translation.readingPremises.map PrintedPremise.reading ++
+    generatedPremises i.translation ++ (i.translation.readingPremises.filter fun t => !(saidByKind r).contains t).map PrintedPremise.reading ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
 
 def PrintedPremise.toJson : PrintedPremise → Json
@@ -2024,10 +2031,8 @@ def inWords (s : String) : String :=
     " (outsidePremises)" " (listed under the outside premises)"
 
 def premiseText : OutsidePremise → String
-  | .noInterference _ =>
-    "Nothing outside the dependency closure writes the tables of the closure during the run."
-  | .standardUpdate =>
-    "The framework replaces the table of each node as a whole by the result of its query, updates a table that keeps its content by the statements shown for its case, and creates a logical or materialized view with the query of its node."
+  | .noInterference _ => Adapter.noInterferencePremise
+  | .standardUpdate => Adapter.standardStatementsPremise
   | .existingSchema e => existingSchemaText e
   | .inputSchema t => Translate.inputSchemaText t
 
