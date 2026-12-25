@@ -292,7 +292,9 @@ structure Grammar where
   own : phrases.all (fun r => r.id == phraseId && (r.cat == .clause || r.cat == .phrase)) = true
   drawn : (language ++ phrases).all Rule.drawn = true
   paired : (language ++ phrases).all Rule.paired = true
-  /-- 枝を区切る `／` を、どの規則も枝の間にだけ使うかどうか。使わない語彙でも文法になる（探索が遅くなるだけ）。 -/
+  /-- 枝を区切る `／` を、どの規則も枝の間にだけ使うかどうか。1 つでも
+  ほかに使う規則があれば、文法にはなるが、長い場合分けを読み戻す探索が遅くなり、仕事の量の上限（`workLimit`）に達して
+  読み下しを示せなくなることがある。読み下しが間違うことはない。 -/
   apart : { b : Bool // b = true → (language ++ phrases).all Rule.apart = true }
 
 /-- The grammar of a catalog, if the rules are as a grammar requires. -/
