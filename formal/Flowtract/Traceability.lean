@@ -1367,10 +1367,10 @@ def requirements : List Entry := [
             .list [
               "受け付けた答えは、場所、書き方だけを表す印（GoogleSql.Tree.notationFields）、既定値の項目を除けば、読み取った木から規則が書き戻したものである（read_written）。",
               "同じ木に読まれる 2 つの答えの違いは、文の中での場所、書き方だけを表す印、既定値の項目が書かれているかどうかに限られる（read_determines）。",
-              "前後に実行する文と増分更新の文では、変数を読む式と、スクリプトか、その前の操作が SQL で定義した関数の呼び出しを置き換えた答えが、読み取った文から規則が書き戻したものである（raw_written）。"]]
+              "前後に実行する文と増分更新の文では、変数を読む式と、スクリプトか、その前の操作が SQL で定義した関数の呼び出しを置き換えた答えが、読み取った文から規則が書き戻したものである（raw_written）。渡された変換のどの文も、この規則で読んだものであり（step_reads）、置き換えたのがその所だけであることを確かめてある（step_items_checked）。"]]
           limits := "前後に実行する文と増分更新の文について、読み取った文を、実行する処理に直すときに使わない項目（行の置き方など）があること、変数の宣言のうち値を書かないものは型だけを読むことは、この条件に含まれない。"
           outOfScope := "既定値の表（GoogleSql.Tree.defaults）が、記述子の既定値と同じであること。書き方だけを表す印が、問い合わせの意味を変えないこと。どちらも手で確かめたものである。" },
-        statements := [``Flowtract.GoogleSql.Tree.read_written, ``Flowtract.GoogleSql.Tree.read_determines, ``Flowtract.GoogleSql.Tree.raw_written] },
+        statements := [``Flowtract.GoogleSql.Tree.read_written, ``Flowtract.GoogleSql.Tree.read_determines, ``Flowtract.GoogleSql.Tree.raw_written, ``Flowtract.Translate.step_reads, ``Flowtract.Translate.step_items_checked] },
       { title := "受け付けた文の中の定数は、どれも、値の読み違えが起こらないと分かっている書き方をしている",
         description := {
           summary := "解析器は、文字列から日付や時刻への変換を、答える前に計算してしまうことがある。時間帯の扱いが BigQuery と違うと、誤った定数が入る。そこで、日付か時刻の関わる定数は、UTC と、その時刻での UTC との差が確かな時間帯のほかを名指ししえない書き方のものだけを、計算された値のまま受け入れる。確かでない TIMESTAMP の定数は、文字列の変換に戻して読み、ほかは断る。"
@@ -1594,14 +1594,14 @@ def requirements : List Entry := [
       { title := "プロジェクトの操作が定義する関数の呼び出しを本体で置き換えるのは、対象の依存閉包の中で、その関数を定義するノードが 1 つだけのときに限る",
         description := {
           summary := "操作の `CREATE OR REPLACE FUNCTION` か、dbt の節 `functions` が、SQL で書いた関数を定義し、呼ぶノードがその操作を待つと宣言されていれば、その定義を読み、呼び出しを本体で置き換える。定義が成果物に無い関数には、契約が要る。2 つのノードが同じ関数を定義していれば、どちらの定義が使われるかが実行の順によるので、終了コード 4 で断る。"
-          technical := "関数を定義する操作の文字列を、呼ぶノードの文の前に置いて、一緒に読む（linkFunctions）。どの操作が候補かは、文字列の語から決める。その文字列が本当に関数を定義することと、本体が何かは、解析器の答えから読む。読んだ定義が、文字列から見つけたものに入っていなければ断る（checkScopes_functions）。文から呼べる関数は、どれも、同じスクリプトの CREATE FUNCTION の文が作ったもので、本体の式はその文にあるものである（step_called）。文は、呼び出しをその本体に置き換えて読む（raw_written）。"
+          technical := "関数を定義する操作の文字列を、呼ぶノードの文の前に置いて、一緒に読む（linkFunctions）。どの操作が候補かは、文字列の語から決める。その文字列が本当に関数を定義することと、本体が何かは、解析器の答えから読む。読んだ定義が、文字列から見つけたものに入っていなければ断る（checkScopes_functions）。文から呼べる関数は、どれも、同じスクリプトの CREATE FUNCTION の文が作ったもので、本体の式はその文にあるものである（step_called）。文は、呼び出しをその本体に置き換えて読む（raw_written）。残る関数の本体は、一時的な関数を呼ばない（step_items_checked）。"
           limits := "名前の大文字と小文字だけが違う関数も、同じ関数とみなして断る。呼び出しを本体で置き換えることが、文の意味を変えないことは述べない。関数を定義することのほかにも文を送る操作の関数は、置き換えない。待つと宣言されていないノードが作る関数を呼ぶときは、そのことを警告し、そのノードが対応範囲外（フックのある関数など）なら断る。呼び出しは SQL の字面から探すので、警告に漏れが無いことは述べない。"
           outOfScope := "閉包の外の処理が、同じ関数を定義し直さないこと。"
           scene := some {
             who := "複数のテーブルで使う計算を、関数にまとめたデータ開発者"
             situation := "関数を作る操作と、その関数を呼ぶテーブルが、同じプロジェクトにある"
             wants := "関数の契約を書かずに、関数の中の計算まで含めてテーブルを検証する" } },
-        statements := [``Flowtract.Translate.step_functions, ``Flowtract.Translate.checkScopes_functions, ``Flowtract.Translate.step_called, ``Flowtract.GoogleSql.Tree.raw_written] },
+        statements := [``Flowtract.Translate.step_functions, ``Flowtract.Translate.checkScopes_functions, ``Flowtract.Translate.step_called, ``Flowtract.Translate.step_items_checked, ``Flowtract.GoogleSql.Tree.raw_written] },
       { title := "依存閉包の中のマテリアライズドビューは、作成と更新の計算と、読む文に見える問い合わせの結果との両方として変換され、作成と更新の失敗が無いことも正常実行に含まれる。対象のマテリアライズドビューは、読む時点についての前提とともに変換される",
         description := {
           summary := "マテリアライズドビューは、BigQuery が問い合わせの結果を持ち、もとのテーブルが変わると更新するビューである。読む文には、もとのテーブルのいまの内容での結果が見える。誰も読まなくても、作成と更新が失敗すれば実行は失敗するので、その計算もモデルに入る。"

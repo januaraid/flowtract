@@ -14,28 +14,28 @@ namespace Flowtract.GoogleSql.Tree
 open Flowtract.Proto (Msg)
 
 /-- 意味: `x` が読めたなら、その後に見えるものの並び `p` に、`l` がすべて残っていること。`p` は、記録（`Scope.notes`）か、読み飛ばした文の対象の種類（`Scope.kinds`）。 -/
-def Keeps {α γ : Type} (p : Scope → List γ) (l : List γ) (x : V (α × Scope)) : Prop := ∀ r, x = .ok r → l ⊆ p r.2
+def LeavesAll {α γ : Type} (p : Scope → List γ) (l : List γ) (x : V (α × Scope)) : Prop := ∀ r, x = .ok r → l ⊆ p r.2
 
 /-- 意味: `x` が読めたなら、その後に見えるものにも、記録 `l` がすべて残っていること。 -/
-abbrev Retains {α : Type} (l : List String) (x : V (α × Scope)) : Prop := Keeps Scope.notes l x
+abbrev Retains {α : Type} (l : List String) (x : V (α × Scope)) : Prop := LeavesAll Scope.notes l x
 
 variable {α β γ : Type} {p : Scope → List γ} {l : List γ}
 
-theorem retains_ok {a : α} {s : Scope} (h : l ⊆ p s) : Keeps p l (.ok (a, s) : V (α × Scope)) := fun _ e => by cases e; exact h
+theorem retains_ok {a : α} {s : Scope} (h : l ⊆ p s) : LeavesAll p l (.ok (a, s) : V (α × Scope)) := fun _ e => by cases e; exact h
 
-theorem retains_refuse {r : ReadRefusal} : Keeps p l (refuse r : V (α × Scope)) := nofun
+theorem retains_refuse {r : ReadRefusal} : LeavesAll p l (refuse r : V (α × Scope)) := nofun
 
-theorem retains_notCovered {a b c : String} : Keeps p l (notCovered a b c : V (α × Scope)) := nofun
+theorem retains_notCovered {a b c : String} : LeavesAll p l (notCovered a b c : V (α × Scope)) := nofun
 
-theorem retains_bind {x : V β} {f : β → V (α × Scope)} (h : ∀ b, x = .ok b → Keeps p l (f b)) : Keeps p l (x >>= f) := fun r e =>
+theorem retains_bind {x : V β} {f : β → V (α × Scope)} (h : ∀ b, x = .ok b → LeavesAll p l (f b)) : LeavesAll p l (x >>= f) := fun r e =>
   let ⟨b, h1, h2⟩ := bind_ok.1 e
   h b h1 r h2
 
-theorem retains_refused {r : ReadRefusal} {f : β → V (α × Scope)} : Keeps p l (refuse r >>= f) := nofun
+theorem retains_refused {r : ReadRefusal} {f : β → V (α × Scope)} : LeavesAll p l (refuse r >>= f) := nofun
 
-theorem retains_uncovered {a b c : String} {f : β → V (α × Scope)} : Keeps p l (notCovered a b c >>= f) := nofun
+theorem retains_uncovered {a b c : String} {f : β → V (α × Scope)} : LeavesAll p l (notCovered a b c >>= f) := nofun
 
-theorem retains_ite {c : Prop} [Decidable c] {x y : V (α × Scope)} (hx : Keeps p l x) (hy : Keeps p l y) : Keeps p l (if c then x else y) := by
+theorem retains_ite {c : Prop} [Decidable c] {x y : V (α × Scope)} (hx : LeavesAll p l x) (hy : LeavesAll p l y) : LeavesAll p l (if c then x else y) := by
   split <;> assumption
 
 theorem relies_noted (s : Scope) (x : ScopeTable) (cols : List String) : s.notes ⊆ (s.relies x cols).notes := by
@@ -64,12 +64,12 @@ macro "retains" : tactic => `(tactic| repeat' first
   | split)
 
 /-- For a step that gives a scope itself. -/
-theorem retains_next {x : V (β × Scope)} {f : β × Scope → V (α × Scope)} (h : Keeps p l x) (hf : ∀ b, l ⊆ p b.2 → Keeps p l (f b)) : Keeps p l (x >>= f) :=
+theorem retains_next {x : V (β × Scope)} {f : β × Scope → V (α × Scope)} (h : LeavesAll p l x) (hf : ∀ b, l ⊆ p b.2 → LeavesAll p l (f b)) : LeavesAll p l (x >>= f) :=
   retains_bind fun b e => hf b (h b e)
 
-theorem Keeps.mono {l' : List γ} {x : V (α × Scope)} (h : l ⊆ l') (hx : Keeps p l' x) : Keeps p l x := fun r e _ ht => hx r e (h ht)
+theorem LeavesAll.mono {l' : List γ} {x : V (α × Scope)} (h : l ⊆ l') (hx : LeavesAll p l' x) : LeavesAll p l x := fun r e _ ht => hx r e (h ht)
 
-theorem retains_withReasons {rs : List ReadRefusal} {x : V (α × Scope)} (h : Keeps p l x) : Keeps p l (withReasons rs x) := fun r e => h r (withReasons_ok.1 e).2
+theorem retains_withReasons {rs : List ReadRefusal} {x : V (α × Scope)} (h : LeavesAll p l x) : LeavesAll p l (withReasons rs x) := fun r e => h r (withReasons_ok.1 e).2
 
 theorem fades_noted (s : Scope) (n : String) (os : List RawOption) : (s.fades n os).notes = s.notes := by
   unfold Scope.fades; split <;> rfl
@@ -164,7 +164,7 @@ theorem createOf_noted {s : Scope} {c : RawTable} : Retains s.notes (s.createOf 
     | with_reducible exact retains_refuse
     | with_reducible exact retains_uncovered
     | with_reducible exact retains_refused
-    | with_reducible exact Keeps.mono (began_noted s _ _) inherited_noted
+    | with_reducible exact LeavesAll.mono (began_noted s _ _) inherited_noted
     | with_reducible refine retains_ok ?_
     | assumption
     | exact fun _ h => began_noted s _ _ h
@@ -204,7 +204,7 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
 
 /-- The condition of a branch is written into the commands; what follows sees the same. -/
 theorem retains_gate {s s' : Scope} {gate : Option String} {cs : List Command} (hn : l ⊆ p s') :
-    Keeps p l (match gate with
+    LeavesAll p l (match gate with
       | some n => do .ok ((← s.branch n cs).map Original.other, s')
       | none => .ok (cs.map Original.other, s') : V (List Original × Scope)) := by
   split
@@ -407,7 +407,7 @@ theorem fades_kinds (s : Scope) (n : String) (os : List RawOption) : (s.fades n 
   unfold Scope.fades; split <;> rfl
 
 theorem inherited_kinds {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} :
-    Keeps Scope.kinds s.kinds (s.inherited what name source cols os) := by
+    LeavesAll Scope.kinds s.kinds (s.inherited what name source cols os) := by
   unfold Scope.inherited
   dsimp only
   split
@@ -442,12 +442,12 @@ theorem setOptions_kinds {s s' : Scope} {place : Option String} {view : Bool} {n
     rw [passOver_kinds h, fades_kinds]
 
 theorem setOptions_kept {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
-    Keeps Scope.kinds s.kinds (s.setOptions place view name actions quiet) := fun r h => by
+    LeavesAll Scope.kinds s.kinds (s.setOptions place view name actions quiet) := fun r h => by
   rw [setOptions_kinds (s' := r.2) (cs := r.1) h]
   exact List.subset_append_left _ _
 
 theorem alterOf_kinds {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} :
-    Keeps Scope.kinds s.kinds (s.alterOf place name quiet actions) := by
+    LeavesAll Scope.kinds s.kinds (s.alterOf place name quiet actions) := by
   unfold Scope.alterOf
   split
   · split
@@ -456,18 +456,18 @@ theorem alterOf_kinds {s : Scope} {place : Option String} {name : String} {quiet
   · dsimp only
     retains
 
-theorem setOf_kinds {s : Scope} {declared : Bool} {names : List String} {q : Stmt} : Keeps Scope.kinds s.kinds (s.setOf declared names q) := by
+theorem setOf_kinds {s : Scope} {declared : Bool} {names : List String} {q : Stmt} : LeavesAll Scope.kinds s.kinds (s.setOf declared names q) := by
   unfold Scope.setOf
   dsimp only
   retains
 
-theorem functionOf_kinds {s : Scope} {f : RawFunction} : Keeps Scope.kinds s.kinds (s.functionOf f) := by
+theorem functionOf_kinds {s : Scope} {f : RawFunction} : LeavesAll Scope.kinds s.kinds (s.functionOf f) := by
   unfold Scope.functionOf
   dsimp only
   retains
   all_goals exact retains_ok fun _ h => h
 
-theorem holdZone_kinds {s : Scope} {q : Stmt} : Keeps Scope.kinds s.kinds (s.holdZone q) := by
+theorem holdZone_kinds {s : Scope} {q : Stmt} : LeavesAll Scope.kinds s.kinds (s.holdZone q) := by
   unfold Scope.holdZone
   dsimp only
   split
@@ -484,7 +484,7 @@ theorem began_kinds (s : Scope) (n : String) (os : List RawOption) : s.kinds ⊆
   dsimp only
   split <;> (rw [fades_kinds]; exact fun _ h => h)
 
-theorem createOf_kinds {s : Scope} {c : RawTable} : Keeps Scope.kinds s.kinds (s.createOf c) := by
+theorem createOf_kinds {s : Scope} {c : RawTable} : LeavesAll Scope.kinds s.kinds (s.createOf c) := by
   unfold Scope.createOf
   dsimp only
   repeat' first
@@ -492,7 +492,7 @@ theorem createOf_kinds {s : Scope} {c : RawTable} : Keeps Scope.kinds s.kinds (s
     | with_reducible exact retains_refuse
     | with_reducible exact retains_uncovered
     | with_reducible exact retains_refused
-    | with_reducible exact Keeps.mono (began_kinds s _ _) inherited_kinds
+    | with_reducible exact LeavesAll.mono (began_kinds s _ _) inherited_kinds
     | with_reducible refine retains_ok ?_
     | assumption
     | exact fun _ h => began_kinds s _ _ h
@@ -501,7 +501,7 @@ theorem createOf_kinds {s : Scope} {c : RawTable} : Keeps Scope.kinds s.kinds (s
     | with_reducible refine retains_bind fun _ _ => ?_
     | split
 
-theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} : Keeps Scope.kinds s.kinds (r.commands s place joined) := by
+theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} : LeavesAll Scope.kinds s.kinds (r.commands s place joined) := by
   unfold RawStmt.commands
   split
   case h_7 =>
@@ -571,7 +571,7 @@ theorem commands_object {s s' : Scope} {place : Option String} {joined : List (C
     exact .inl (setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
   all_goals cases hx
 
-theorem steps_kinds {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : Keeps Scope.kinds s.kinds (it.steps s m read) := by
+theorem steps_kinds {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.kinds s.kinds (it.steps s m read) := by
   unfold Script.Item.steps
   dsimp only
   split

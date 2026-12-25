@@ -53,7 +53,10 @@ reading_phrase flMade (d : List Tree.Served) (w : Tree.JobTexts) (sql : String) 
     "スクリプト{sql}（構文木：{m}、もとの文字列：{w}、宣言：{d}）から作った{its}の、途中のものは、回数を書き入れた{p}、書き並べた{ops}、切り出した{cs}である" := Tree.Script.Made d w sql m its p ops cs
 reading_phrase flReads (sql : String) (c : Tree.Cut) (t : String) : "{c}の、スクリプト{sql}に書かれたままの文字列は{t}である" := Tree.Cut.Reads sql c t
 reading_phrase flAround (n : Adapter.RawNode) (p : String) (ts : List String) : "{p}の実行で送る文字列{ts}は、{n}のジョブを順に並べ、書かれた SQL を、書かれたとおり、テーブルに書く文の前か後か、別のジョブに置いたものである"
-  note "空白だけのものは除いてある。" := Translate.Around n p ts
+  note "空白だけのものは除いてある。" := Translate.SentAround n p ts
+reading_phrase flTemporary (m : Proto.Msg) : "答え{m}が一時的な関数を作るものかどうか" := Translate.forThisJob m
+reading_phrase flChecked (E : Tree.Env) (z : Translate.ReadItem) : "{z}は、変換が文ごとに行う検査を通っている（読み取りの環境：{E}）"
+  note "変数を読む所と関数の呼び出しだけを書き直したこと、次の文の一部で終わらないこと、Flowtract が自分で使う名前と紛れる列が無いこと、残る関数の本体が一時的な関数を呼ばないこと。" := Translate.CheckedItem E z
 reading_phrase flNamesKind (E : Tree.Env) (k : String → Option String) (z : Translate.ReadItem) :
     "{z}が GRANT か ALTER なら、対象は、文の前に見えているテーブルで、書かれた種類もテーブルであるか、分かる種類（{k}）と、文に書かれた種類が同じである（読み取りの環境：{E}）" := Translate.NamesKind E k z
 reading_phrase flPlaced (m : List (List String)) (job : List Adapter.Piece) (ts : List (List String)) :
@@ -96,7 +99,9 @@ reading_phrase flSettled (i : Adapter.ReadInput) (n : Adapter.RawNode) : "{n}を
 
 reading_names Flowtract.Adapter.Dbt.hooks_kept : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "path" => "実行の種類",
   "before" => "前のフック", "job" => "本体のジョブ", "after" => "後のフック"
-reading_names Flowtract.Adapter.jobs_texts : "n" => "ノード", "t" => "書き込み先", "path" => "実行の種類", "js" => "送るスクリプト", "main" => "テーブルに書く文", "job" => "書かれたジョブ"
+reading_names Flowtract.Adapter.jobs_texts : "n" => "ノード", "t" => "書き込み先", "path" => "実行の種類", "js" => "送るスクリプト", "main" => "書き込む文", "job" => "書かれたジョブ"
+reading_names Flowtract.Translate.step_reads : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "t" => "読み取りの材料", "z" => "読んだ文"
+reading_names Flowtract.Translate.step_items_checked : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "t" => "読み取りの材料", "z" => "読んだ文"
 reading_names Flowtract.Translate.step_around : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "tables" => "宣言した表", "path" => "実行の種類",
   "before" => "初めの範囲", "texts" => "送る文字列", "commands" => "読んだ文の並び", "s" => "終わりの範囲"
 reading_names Flowtract.Translate.step_transactions : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"

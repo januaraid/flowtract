@@ -1872,11 +1872,11 @@ theorem undoneTransactions_keep {sql : String} : ∀ {cs : List Cut} {open? : Op
       · exact List.mem_cons_of_mem _ (undoneTransactions_keep h' c' hc hn)
 
 /-- 意味: `served` のうち、処理 `statement` の内容を書くテーブルと、それを述べる効果。書かれた順。 -/
-def writesOf (served : List Served) (statement : String) : List (String × Served) :=
+def declaredWrites (served : List Served) (statement : String) : List (String × Served) :=
   (served.filter (·.effect.statement == statement)).filterMap fun s => match s.effect.gives with | .table t => some (t, s) | _ => none
 
 /-- 意味: `served` のうち、処理 `statement` の結果の場所と、それを述べる効果。書かれた順。 -/
-def resultsOf (served : List Served) (statement : String) : List (Nat × Served) :=
+def declaredResults (served : List Served) (statement : String) : List (Nat × Served) :=
   (served.filter (·.effect.statement == statement)).filterMap fun s => match s.effect.gives with | .result i => some (i, s) | _ => none
 
 /-- 意味: 文の並び `own` が、処理 `statement` の代わりに、契約の宣言した効果を置いたものであること。`what` は、文の種類。
@@ -1887,11 +1887,11 @@ def resultsOf (served : List Served) (statement : String) : List (Nat × Served)
 * 宣言が効果の全部であることを確かめる前提（`effectNote`）がある。それが挙げるのは、ちょうど、宣言されたテーブルの全部と、結果を受け取る変数の全部で、どちらも契約の関数の名前が付く -/
 def Declares (served : List Served) (own : List Script.Item) (what statement : String) : Prop :=
   (∃ s ∈ served, s.effect.statement = statement) ∧ ∃ (args : List String) (results : List (String × Served)),
-    results.map (·.2) = (resultsOf served statement).map (·.2) ∧
-    (∀ x ∈ writesOf served statement, ∃ name q, quotedName x.1 = .ok name ∧ x.2.call what args = .ok q ∧
+    results.map (·.2) = (declaredResults served statement).map (·.2) ∧
+    (∀ x ∈ declaredWrites served statement, ∃ name q, quotedName x.1 = .ok name ∧ x.2.call what args = .ok q ∧
       ∃ it ∈ own, it.kind = .statement true ∧ it.sql = "CREATE OR REPLACE TABLE " ++ name ++ " AS SELECT * FROM " ++ q) ∧
     (∀ x ∈ results, ∃ q, x.2.call what args = .ok q ∧ ∃ it ∈ own, it.kind = .set x.1 ∧ it.sql = "SELECT (SELECT * FROM " ++ q ++ ")") ∧
-    ∃ it ∈ own, it.kind = .noted (effectNote statement ((writesOf served statement).map fun x => x.1 ++ " (" ++ x.2.fn ++ ")") (results.map fun x => x.1 ++ " (" ++ x.2.fn ++ ")"))
+    ∃ it ∈ own, it.kind = .noted (effectNote statement ((declaredWrites served statement).map fun x => x.1 ++ " (" ++ x.2.fn ++ ")") (results.map fun x => x.1 ++ " (" ++ x.2.fn ++ ")"))
 
 theorem writtenPieces_all {what : String} {args hides : List String} : ∀ {ts : List (String × Served)} {written : List String} {ps : List Piece},
     writtenPieces what args hides written ts = .ok ps → ∀ x ∈ ts, ∃ name q, quotedName x.1 = .ok name ∧ x.2.call what args = .ok q ∧

@@ -48,14 +48,14 @@ theorem Jobs.text {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s
     Answered t.ds t.responses r m ∧ GoogleSql.Tree.Script.items t.served (t.joined (j + k)) text m = .ok its := by
   induction h with
   | nil => exact fun _ _ h => nomatch h
-  | cons h1 h2 h3 _ _ ih =>
+  | @cons j _ _ _ _ _ _ _ _ _ _ h1 h2 h3 _ _ ih =>
     intro k text ht
     cases k with
     | zero => cases ht; exact ⟨_, _, _, h1, h2, h3⟩
     | succ k =>
       rw [List.getElem?_cons_succ] at ht
       obtain ⟨r, m, its, h⟩ := ih k text ht
-      exact ⟨r, m, its, by rw [show _ + (k + 1) = _ + 1 + k by omega]; exact h⟩
+      exact ⟨r, m, its, by rw [show j + (k + 1) = j + 1 + k by omega]; exact h⟩
 
 theorem step_every_script {format : Cli.Format} {toFile : Bool} {d : Delivered} {P : Desk → Scope → List String → Prop}
     (hP : ∀ t before texts commands s, Jobs t 0 before texts commands s → (∀ x ∈ s.notes, x ∈ GoogleSql.Tree.environmentPremises → x ∈ d.readingPremises) →
@@ -175,10 +175,10 @@ theorem creationOf_sent {n : RawNode} {texts : List String} (h : creationOf n = 
 
 /-- 意味: 名前が `path` の実行で送る文字列 `texts` が、ノード `n` に書かれた SQL を、書かれた所に置いたものであること（`SentAs`）。増分更新のノードの更新では、増分更新のジョブによる。増分更新のノードでなければ、
 どの実行でも、作成のジョブによる。 -/
-def Around (n : RawNode) (path : String) (texts : List String) : Prop :=
+def SentAround (n : RawNode) (path : String) (texts : List String) : Prop :=
   (∃ p, path = pathNamed p ∧ SentAs n p texts) ∨ n.incremental = none ∧ SentAs n .create texts
 
-theorem Sent.around {desk : String → Desk} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk n path before texts) : Around n path texts := by
+theorem Sent.around {desk : String → Desk} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk n path before texts) : SentAround n path texts := by
   cases h with
   | create h => exact .inl ⟨.create, rfl, creationOf_sent h⟩
   | update h1 _ _ h4 =>
@@ -199,7 +199,7 @@ theorem Sent.around {desk : String → Desk} {n : RawNode} {path : String} {befo
 * `d` — 渡された変換 -/
 theorem step_around {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw ∧
-      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw path before texts → Around raw path texts ∧
+      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw path before texts → SentAround raw path texts ∧
         ∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s := by
   obtain ⟨rep, ds, cs, h1, h2, h3, h4⟩ := step_passed h
   refine ⟨rep, ds, cs, h1, h2, h3, fun n hn => ?_⟩
@@ -268,6 +268,75 @@ theorem step_called {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   obtain ⟨tables, c1, c2⟩ := c hq
   refine ⟨tables, c1, fun path before texts hp z hz g hg => ?_⟩
   exact (c2 path before texts hp z hz g hg).resolve_left (by rw [hp.functions]; exact List.not_mem_nil)
+
+/-! ## What is checked of every statement -/
+
+/-- **What is proved of a statement that was read holds in every delivered translation.** A theorem whose hypothesis is `it.read env s m = .ok x`
+is joined to `step` by this one.
+
+題名: 渡された変換のどのスクリプトの、どの文も、読み取りの規則が、その文の答えから読んだものである
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換 -/
+theorem step_reads {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    EveryNode sha i d (OfScripts i d (OfStatements fun t z => z.item.read t.env z.before z.answer = .ok z.does)) :=
+  step_every_statement (fun _ _ hr _ => hr) h
+
+/-- 意味: 関数を作る文の答え `m` が、一時的な関数を作るものであること。 -/
+def forThisJob (m : Msg) : Bool :=
+  GoogleSql.Tree.tally (fun _ => false) (fun x => x.get? "create_scope" == some [.enum "CREATE_TEMP"]) m != 0
+
+/-- 意味: 読んだ文 `z` が、変換が文ごとに行う検査を通っていること。`env` は、読み取りが木の外に尋ねること。
+
+* `rewritten` — 文がすることは、変数と関数の呼び出しを残したままの文（`Script.Item.original`）の、変数を読む所と呼び出しだけを書き直したものだと確かめてある（`Scope.rewritten`）
+* `closed` — 文がすることの並びは、次の文の一部である計算では終わらない
+* `names` — 文の答えに、Flowtract が自分で使う変数と紛れる名前の列は無い
+* `lasting` — 残る関数を作る文の答えの中に、前に作った一時的な関数の呼び出しは無い -/
+structure CheckedItem (env : GoogleSql.Tree.Env) (z : ReadItem) : Prop where
+  rewritten : ∃ os ds bs, z.item.original env z.before z.answer = .ok (os, ds) ∧ z.before.rewritten z.does.2 ds os bs = true ∧
+    z.does.1 = bs.map GoogleSql.Tree.Original.command
+  closed : GoogleSql.Tree.Script.closed z.does.1 = true
+  names : GoogleSql.Tree.hidesFlag z.answer = false
+  lasting : GoogleSql.Tree.makesFunction z.answer = true → forThisJob z.answer = false → ∀ f ∈ z.before.funs, (GoogleSql.Tree.lastingParts? f.name).isNone = true →
+    ∀ c ∈ GoogleSql.Tree.callsOf z.answer, ∀ n, GoogleSql.Tree.calledName c = some n → n.1 ∉ f.answered
+
+theorem read_checked {env : GoogleSql.Tree.Env} {z : ReadItem} (h : z.item.read env z.before z.answer = .ok z.does) : CheckedItem env z := by
+  refine ⟨GoogleSql.Tree.item_rewritten h, GoogleSql.Tree.item_closed h, ?_, fun h1 h2 f hf hl c hc n hn hin => ?_⟩
+  · unfold GoogleSql.Tree.Script.Item.read at h
+    have h := (GoogleSql.Tree.withReasons_ok.1 h).2
+    split at h
+    · cases h
+    split at h
+    · cases h
+    · rename_i h1; simpa using h1
+  · unfold GoogleSql.Tree.Script.Item.read at h
+    have h := (List.append_eq_nil_iff.1 (GoogleSql.Tree.withReasons_ok.1 h).1).2
+    unfold GoogleSql.Tree.Scope.shortLived at h
+    unfold forThisJob at h2
+    rw [ite_eq_left (by rw [h1, Bool.true_and]; simpa using h2)] at h
+    dsimp only at h
+    have := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 h) f hf
+    refine this ?_
+    rw [hl, Bool.true_and]
+    exact List.any_eq_true.2 ⟨n.1, hin, List.contains_iff_mem.2 (List.mem_filterMap.2 ⟨c, hc, by rw [hn]; rfl⟩)⟩
+
+/-- 題名: 渡された変換のどのスクリプトの、どの文についても、変数を読む所と関数の呼び出しだけを書き直したことを確かめてあり、Flowtract が自分で使う名前と紛れる列は無く、残る関数の本体は、一時的な関数を呼ばない
+
+どの検査のことかは、`CheckedItem` が述べる。書き直しの検査から、元の文に許される結果について何が言えるかは、`GoogleSql.Tree.Originals.readsB_sound` と `Jobs.reads` が述べる。
+
+述べていないこと: 書き直した文の結果が、どれも、元の文の結果であること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換 -/
+theorem step_items_checked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    EveryNode sha i d (OfScripts i d (OfStatements fun t z => CheckedItem t.env z)) :=
+  step_every_statement (fun _ _ hr _ => read_checked hr) h
 
 /-! ## The default time zone -/
 
