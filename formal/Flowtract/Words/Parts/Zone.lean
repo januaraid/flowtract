@@ -49,6 +49,7 @@ reading_phrase znIsBuiltIn (c : Proto.Msg) : "{c}が、組み込みの関数の�
 reading_phrase znMakesFunction (m : Proto.Msg) : "{m}が、関数を作る文かどうか" := Tree.makesFunction m
 reading_phrase znPlaced (s : Tree.Scope) (sql : String) (m : Proto.Msg) : "{s}のもとで、SQL：{sql}についての答え{m}の、値の確かでない日時の定数を、元の文字列の変換に戻したもの" := s.placed sql m
 reading_phrase znZoned (s : Tree.Scope) (m : Proto.Msg) : "{m}の関数の呼び出しを本体に置き換え、{s}の決めた既定のタイムゾーンがあれば、書き入れたもの" := s.zoned m
+reading_phrase znDatetimeNotes (sql : String) (m : Proto.Msg) : "SQL：{sql}についての答え{m}に、文字列で書いた DATETIME があるときの、それについての前提の文" := Tree.datetimeNotes sql m
 reading_phrase znEnvironment (s : Tree.Scope) (sql : String) (m : Proto.Msg) : "{s}のもとで、SQL：{sql}についての答え{m}のために、実行環境について確認する前提の文" := s.environment sql m
 
 end Flowtract.Words
