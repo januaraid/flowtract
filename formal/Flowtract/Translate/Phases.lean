@@ -1040,7 +1040,7 @@ theorem checkKinds_ok {nodes : List RawNode}
 変数:
 * `nodes` — 依存閉包のノード -/
 theorem checkKinds_functions {nodes : List RawNode} (h : checkKinds nodes = .ok ()) :
-    nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, f.toLower ≠ g.toLower := by
+    nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, GoogleSql.mayName f g = false := by
   unfold checkKinds at h
   split at h
   · cases h

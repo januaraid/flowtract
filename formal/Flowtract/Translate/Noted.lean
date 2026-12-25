@@ -522,7 +522,7 @@ theorem ReadAs.same {ds : Descriptors} {rs : List Response} {cs : List ContractD
 * `named` — 渡されたどのノードも、`done` のどれかと同じ名前である
 * `read` — `done` のそれぞれは、成果物のノードを読んだもので、文ごとの前提と、実行環境の全体についての前提が、渡された前提に載っている -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
-  fits : ∃ cs, crossFault? f.static.content.nodes done cs = none
+  fits : ∃ cs, crossFault? f.static.content.nodes f.contracts done cs = none
   taken : takenPremises done ⊆ d.statementPremises
   named : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name
   read : ∀ e ∈ done, ∃ sql, (e.raw, sql) ∈ f.static.sqls ∧ ReadAs ds rs f.contracts (d.treeDecls f.contracts).env e.raw sql e ∧
@@ -651,7 +651,7 @@ theorem Finished.scripts {ds : Descriptors} {rs : List Response} {f : Fixed} {d 
 * 手続きの作成など、確認することだけを残す文（`noted`）の前提が、伝えてある -/
 def Spoken (env : GoogleSql.Tree.Env) (z : ReadItem) (told : String → Prop) : Prop :=
   (z.item.kind = .passed true → told GoogleSql.Tree.skippedNote) ∧ (∀ b u, z.item.kind = .transaction b u → told GoogleSql.Tree.transactionNote) ∧
-    (∀ n, z.item.kind = .noted n → GoogleSql.Tree.toConfirm n = true → told n) ∧
+    (∀ n ps, z.item.kind = .noted n ps → GoogleSql.Tree.toConfirm n = true → told n) ∧
       ∀ ddl, z.item.kind = .statement ddl → ∃ st joined, z.item.raw env z.before z.answer = .ok (st, joined) ∧ (∀ t ∈ st.passedNotes z.before z.item.place, told t) ∧
         (z.does.1 = [] → (∃ f, st = .function f) ∨ (st.silentNotes z.before z.item.place ≠ [] ∧ ∀ t ∈ st.silentNotes z.before z.item.place, told t))
 
@@ -700,7 +700,7 @@ theorem step_silent {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   have told := (ha path before texts hp).2 z hz
   have hr : z.item.read (d.treeDecls cs).env z.before z.answer = .ok z.does := hz.does
   refine ⟨fun hk => told _ (GoogleSql.Tree.item_unread hr hk) ?_, fun b u hk => told _ (GoogleSql.Tree.item_transaction hr hk) ?_,
-    fun n hk => told n (GoogleSql.Tree.item_note hr hk), fun ddl hk => ?_⟩
+    fun n _ hk => told n (GoogleSql.Tree.item_note hr hk), fun ddl hk => ?_⟩
   · unfold GoogleSql.Tree.toConfirm; rw [GoogleSql.Tree.skippedNote_isPassed, Bool.true_or]
   · exact GoogleSql.Tree.transaction_toConfirm
   · obtain ⟨st, joined, e, h1, h2⟩ := GoogleSql.Tree.item_silent hr hk

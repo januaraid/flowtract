@@ -11,6 +11,7 @@ import Flowtract.GoogleSql.Core.Operands
 import Flowtract.GoogleSql.Tree.Script.Passed
 import Flowtract.GoogleSql.Tree.Script.VariablesCommand
 import Flowtract.GoogleSql.Tree.Script.Undone
+import Flowtract.GoogleSql.Tree.Script.Branches
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -194,7 +195,8 @@ def nowKinds (m : Msg) : List NowKind :=
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
 * `folded` — いま使える関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない。残る関数は、後のジョブでもここに残る
 * `kinds` — 読み飛ばした GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など）
-* `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からない -/
+* `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からない
+* `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前 -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -214,6 +216,10 @@ structure Scope where
   assumed : List (String × Bool) := []
   kinds : List (String × String) := []
   replaced : List (String × Option (List Kept × List Kept)) := []
+  procedures : List String := []
+
+/-- 意味: スクリプトが作った、ジョブの後にも残る関数と手続きのうち、Flowtract が本体を読むものの名前。本体を読めない関数は入らない。 -/
+def Scope.routines (s : Scope) : List String := (s.funs.map (·.name)).filter (fun f => (lastingParts? f).isSome) ++ s.procedures
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
@@ -242,7 +248,7 @@ def ScopeTable.limitTexts (t : ScopeTable) : List String :=
 def Command.makes? : Command → Option (String × List (String × Ty))
   | .create n _ _ q => some (n, q.output.map fun x => (x.1, x.2.type))
   | .empty n _ _ cs => some (n, cs.map fun c => (c.name, c.type))
-  | _ => none
+  | .dml .. | .drop .. | .set .. | .assert _ | .query .. | .gated .. => none
 
 /-- 意味: `a` のどの列も、同じ名前の列として `b` に在ること。`types` なら、型も同じであること。名前は、大文字と小文字を区別する。 -/
 def columnsWithin (types : Bool) (a b : List (String × Ty)) : Bool :=
@@ -2183,18 +2189,6 @@ def Script.Item.raw (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (Ra
   withReasons (constantReasons it.sql p ++ (nameReasons env.spelling it.sql m ++ timeReasons it.sql p))
     (((rawRule env).parse (s.readable (unplaced p)).1).map (·, (s.readable (unplaced p)).2))
 
-/-- 意味: メッセージが、問い合わせを含む式か、GoogleSQL の組み込みでない関数の呼び出しであること。 -/
-def isApart (m : Msg) : Bool :=
-  m.type == "googlesql.ResolvedSubqueryExprProto" ||
-    (m.type == "googlesql.ResolvedFunctionCallBaseProto" && match (oneMsg m "function").bind (·.get? "name") with
-      | some [.str n] => !"GoogleSQL:".toList.isPrefixOf n.toList
-      | _ => true)
-
-/-- An IF inside an expression does not protect such a part: it may fail although its value is not needed (`Expr.Ev.early`).
-
-意味: 答えの中に、IF の選ばれない側にあっても失敗しうる式があること。 -/
-def unprotected (m : Msg) : Bool := tally (fun _ => false) isApart m != 0
-
 /-- A name in SQL is a column before it is a variable, so such a column would be read in place of a variable that Flowtract made.
 
 意味: 答えの中に、Flowtract が作った変数（`openName` など、`Dynamic.isOwn` の名前）と紛れる名前の列があること。 -/
@@ -2291,9 +2285,6 @@ def toConfirm (t : String) : Bool := isPassed t || (!environmentPremises.contain
 /-- 意味: 文 `m` が読むか書くテーブルについての、`underZone` の記録。`SET @@time_zone` の前の文には無い。 -/
 def Scope.underZones (s : Scope) (m : Msg) : List String := if s.zone.isSome then ((tablesOf m).filterMap tableNamed).map underZone else []
 
-/-- 意味: 一部の道でだけ実行する文 `it` の答え `m` に、実行しない道でも計算されうる式があること。文ごと行わないことにする文（`Script.Item.gate`）には無い。 -/
-def Script.Item.exposed (it : Script.Item) (m : Msg) : Bool := it.guarded && it.gate.isNone && unprotected m
-
 /-- 意味: `ROLLBACK` で元に戻すテーブル `ts` の、いまの列と、行を控えるテーブル。どれも、文が書いてよいテーブルとして見えなければならない。 -/
 def Scope.toUndo (s : Scope) (ts : List String) : V (List Saved) := do
   let ss ← mapV (fun (x : String × Nat) => match s.table? x.1 with
@@ -2320,7 +2311,7 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
       s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩), false⟩
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
-  | .noted note => .ok ([], { s with notes := s.notes ++ [note] })
+  | .noted note made => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made })
   | .transaction begins undone => do
     let os : List Original ← match begins, undone, s.undoing with
       | _, none, none => .ok []
@@ -2385,11 +2376,19 @@ def Scope.rewritten (s s' : Scope) (hides : List String) (ds : List (String × F
   ((typesOf s.types) Core.workName).isNone && ((s.hiding hides).types.all fun v => decide ((typesOf s.types) v.1 = some v.2)) &&
     Originals.readsB (typesOf (s.hiding hides).types ds) checkDepth os bs && Originals.keeps s.types s'.types os
 
-/-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
+/-- 意味: 一部の道でだけ実行する文 `it` が、実行しない道でも失敗しうること。`os` は、変数と関数の呼び出しを残したままの文、`ds` は、呼ぶ関数の定義。文ごと行わないことにする文
+（`Script.Item.gate`）は、実行しない道では何も計算しないので、当たらない。 -/
+def Script.Item.exposed (env : Env) (it : Script.Item) (os : List Original) (ds : List (String × FunDef)) : Bool :=
+  it.guarded && it.gate.isNone && !(os.all (·.whole env.outside) && ds.all (·.2.body.whole env.outside))
+
+/-- 意味: スクリプトの文 1 つがすることと、次の文の前に見えるもの。一部の道でだけ値の要る文は、選ばれない側に失敗しうる部分があれば断る（`Script.Item.exposed`）。変数を読む所を変数のテーブルを使って書き直した文を、書き直す前の文と比べ
 （`Scope.rewritten`）、書き直しが正しいと確かめられなければ断る。実行環境について確認することは、まだ加えていない。 -/
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) := do
   let x ← it.steps s m (it.raw env s)
   let os ← it.original env s m
+  if it.exposed env os.1 os.2 then
+    refuse (.value "script" "IF or CASE" "a subquery, a call of a function that a contract answers, or a computed argument of a temporary function or computed variable of WITH that is read more than once or only inside IF, CASE, AND and the like, in the value of a DECLARE or SET or in a condition that is run on some paths only"
+      "an expression without them; a computed argument or variable of WITH can get a SET of its own before it, also in the same branch (SET t = k + 1; SET v = f(t)); a subquery or a call that a contract answers can be computed into a variable before the IF, where it can be computed on every path")
   if s.rewritten x.2 it.hides os.2 os.1 x.1 = false then
     notCovered "a script" "a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly" "values computed into variables of their own before the statement"
   let cs := x.1.map Original.command
@@ -2417,14 +2416,11 @@ def Scope.shortLived (s : Scope) (m : Msg) : List ReadRefusal :=
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。`SET @@time_zone` の後では、タイムゾーンを書き入れて読むので、
 既定が UTC であるという前提は無く、書き入れられない所があれば断る。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。式の一部を変数の値によって計算したり
-しなかったりする文は、`unprotected` なら断る。`Script.Item.gate` のある文は、実行しない道では何も計算しないので、断らない。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
+しなかったりする文は、`Script.Item.exposed` なら断る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
-  withReasons (tableReasons it.sql m ++ s.shortLived m) <| if it.exposed (inlined s.funs (unplaced m)) then
-    refuse (.value "script" "IF or CASE" "a subquery, or a call of a function defined elsewhere, in a statement or condition that is run on some paths only"
-      "an expression without them; where the value can be computed on every path, compute it into a variable before the IF")
-  else if hidesFlag m then
+  withReasons (tableReasons it.sql m ++ s.shortLived m) <| if hidesFlag m then
     refuse (.value "script" "a name" "a column whose name contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_"
       "another name; Flowtract uses these names for conditions and for values it hands on")
   else if (s.momentsAfter m).any (·.length > 1) then
@@ -2463,8 +2459,6 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
   · cases h
   split at h
   · cases h
-  split at h
-  · cases h
   · obtain ⟨y, h1, h2⟩ := bind_ok.1 h
     split at h2
     · cases h2
@@ -2472,6 +2466,8 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
       obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
       obtain ⟨os, h5, h6⟩ := bind_ok.1 h4
       dsimp only at h6
+      split at h6
+      · cases h6
       cases h7 : s.rewritten z.2 it.hides os.2 os.1 z.1 with
       | false => rw [h7] at h6; cases h6
       | true =>
@@ -2499,8 +2495,6 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
   · cases h
   split at h
   · cases h
-  split at h
-  · cases h
   obtain ⟨y, h1, h2⟩ := bind_ok.1 h
   split at h2
   · cases h2
@@ -2510,12 +2504,53 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
     dsimp only at h6
     split at h6
     · cases h6
+    split at h6
+    · cases h6
     simp only [bind, Except.bind, refuse] at h6
     split at h6
     · cases h6
     · rename_i h7
       cases h6
       simpa using h7
+
+/-- **What the check of a statement in a branch gives.** `M`: any meaning of the functions in which only calls that `env.outside` names are external.
+
+題名: IF や CASE の分岐の中の、変数に値を入れる文と、条件を確かめる文を、分岐を通らない実行でも計算するとき、選ばれない側は、エラーも値も加えない。許される結果は、分岐の変数の値が選ぶ側だけを計算した結果とちょうど同じである
+
+述べていないこと:
+* 変数を変数のテーブルの読み取りに書き直した文が、書き直す前の文より多くの結果を許さないこと。この定理は、変数を残したままの文についてのものである。
+* 条件が変数でない IF のこと。
+* 選ばれない側に書かれた値が、文を実行しなかったときの値（SET では変数の前の値、DECLARE では NULL、条件では TRUE か FALSE）であること。分岐の中の RAISE（`ASSERT NOT` 変数）のこと。
+* 呼ばれる関数の本体のこと。本体も同じ規則で確かめて、当たれば断るが、この定理には現れない。
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文。例: `IF k > 0 THEN SET q = DIV(10, k); END IF` の中の SET
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの -/
+theorem item_branches {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x)
+    (hg : it.guarded = true) (hn : it.gate = none) :
+    ∃ os ds, it.original env s m = .ok (os, ds) ∧ ∀ w ∈ os, ∃ es, w.values? = some es ∧ ∀ e ∈ es, ∀ (M : Meaning) (V : Values),
+      (∀ f, M.apart f → env.outside f.name f.sig = true) → e.Chosen M V := by
+  have h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h1, -⟩ := bind_ok.1 h
+  obtain ⟨z, -, h4⟩ := bind_ok.1 h1
+  obtain ⟨os, h5, h6⟩ := bind_ok.1 h4
+  dsimp only at h6
+  split at h6
+  · cases h6
+  · rename_i h7
+    simp only [Script.Item.exposed, hg, hn, Option.isNone_none, Bool.true_and, Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, List.all_eq_true] at h7
+    refine ⟨os.1, os.2, h5, fun w hw => ?_⟩
+    obtain ⟨es, h8, h9⟩ := Original.whole_values (h7.1 w hw)
+    exact ⟨es, h8, fun e he M V hM => Expr.whole_chosen hM (h9 e he)⟩
 
 /-- 題名: スクリプトの読めた文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前と、大文字と小文字まで同じに書かれている
 
@@ -2563,8 +2598,6 @@ theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : Z
   replace h := (withReasons_ok.1 h).2
   split at h
   · cases h
-  split at h
-  · cases h
   · split at h
     · cases h
     · split at h
@@ -2600,8 +2633,6 @@ theorem read_unnoted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : L
       (∀ l ∈ literals (s.placed it.sql m), literalDepends it.sql l = false) ∧ structDepends it.sql (s.placed it.sql m) = false := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
-  split at h
-  · cases h
   split at h
   · cases h
   · split at h

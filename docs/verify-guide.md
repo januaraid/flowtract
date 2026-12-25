@@ -432,7 +432,9 @@ def recordsAreOlder : AssumptionDef := recordsBefore "my-project.mart.plans" (ti
 
 `time` は、記録の時刻の列（`dbt_updated_at`）の番号で、先頭が 0 である。1 行目の設定では、この前提は要らず、時点の問題になる文が無ければ書いても終了コード 3 になる。
 
-識別子が違うことは `recordsBefore_apart`（`updated_at` があるときは `Snapshot.recordId_inj`）から、dbt の式が `Snapshot.recordId` を求めることは `Snapshot.idOf_eval` から出る。どれも `Flowtract.Verify.Toolbox` から使える。
+識別子が違うことは `recordsBefore_apart`（`updated_at` があるときは `Snapshot.recordId_inj`）から、dbt の式が `Snapshot.recordId` を求めることは `Snapshot.idOf_eval` から出る。`strategy='timestamp'` では、終わっていない記録の `dbt_valid_from` が `dbt_updated_at` と同じであることも、前提に述べる。
+
+「1 つの鍵の有効な記録は多くても 1 つ」は、どちらの方法でも `Snapshot.one_open` から出る。証明の順は、差分を求める文の行について、識別子と、新しく入れる行の鍵がそれぞれ重複しないことを示し、`Merge.by_key` で MERGE が失敗しないことを、`Snapshot.one_open` でその後の表を示す、である。snapshot を読むテーブルが対象のときは、そのまま次の文へ進む。どれも `Flowtract.Verify.Toolbox` から使える。
 
 ### 3.4 行が期限で消えるテーブル
 
@@ -1010,7 +1012,7 @@ END IF;
 
 `instruct` の骨組みでは、変数と条件が、それぞれ 1 行のテーブルになり、条件の付いた文は `Closure.Steps.gated`（配列か FLOAT64 の列があれば `Closure.StoredSteps.gated`）で進む。示すことは次のとおり。
 
-1. **変数の値。** `Rel.assigned_risks`・`Rel.assigned_rows` と、`COUNT(*)` なら `Rel.count_rows` から、`n` は行の数か NULL である。
+1. **変数の値。** `Rel.assigned_risks`・`Rel.assigned_rows` と、`COUNT(*)` なら `Rel.count_rows` から、`n` は行の数である。
 2. **条件の値。** 条件の文が失敗しないことは `Rel.reads_variable`、その 1 行は `Rel.variable_select` で分かる。
 3. **条件が成り立つときだけ、文が失敗しないこと。** `Closure.Steps.gated` は、条件のテーブルが TRUE の 1 行であること（`ho`）を仮定として渡す。ここから `0 < n` を取り出す。割り算が出会う行は `Rel.variable_reach` が述べ、
    正の数による `DIV` が失敗しないことは `Expr.div_errs` で示せる。

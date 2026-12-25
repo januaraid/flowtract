@@ -263,8 +263,6 @@ theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m
     · cases h
     split at h
     · cases h
-    split at h
-    · cases h
     obtain ⟨y, h1, h2⟩ := bind_ok.1 h
     split at h2
     · cases h2
@@ -273,6 +271,8 @@ theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m
     obtain ⟨os, -, h6⟩ := bind_ok.1 h4
     dsimp only at h6
     refine ⟨z, h3, fun n => ?_⟩
+    split at h6
+    · cases h6
     split at h6
     · cases h6
     split at h6

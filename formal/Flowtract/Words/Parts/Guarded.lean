@@ -23,7 +23,16 @@ reading_phrase gdScopeBranch (s : Tree.Scope) (n : String) (cs : List Tree.Comma
     "行を変える文{cs}を、変数{n}が TRUE のときだけ実行するものにしたもの（{s}に変数が無いか、行を変える文でなければ断る理由）" := Tree.Scope.branch s n cs
 reading_phrase gdMade (c : Tree.Command) : "{c}は、結果を誰も読まない問い合わせである" note "条件が付いていてもよい。" := Tree.Command.Made c
 reading_phrase gdOriginalMade (w : Tree.Original) : "{w}が、結果を誰も読まない問い合わせかどうか" := Tree.Original.made w
-reading_phrase gdItemExposed (i : Tree.Script.Item) (m : Proto.Msg) : "{i}は一部の道でだけ実行する文で、解析器の答え{m}に、実行しない道でも計算されうる式があるかどうか" := Tree.Script.Item.exposed i m
+reading_phrase gdItemExposed (e : Tree.Env) (i : Tree.Script.Item) (os : List Tree.Original) (ds : List (String × Tree.FunDef)) :
+    "{e}のもとで、{i}は一部の道でだけ実行する文で、変数を残したまま読んだ{os}か、呼ぶ関数の定義{ds}に、実行しない道でも失敗しうる部分があるかどうか"
+  note "そのような部分は、サブクエリと、契約が答える関数の呼び出し。" := Tree.Script.Item.exposed e i os ds
+reading_phrase gdOriginalWhole (out : String → Tree.Sig → Bool) (w : Tree.Original) :
+    "{w}が、テーブルを読まず、IF に守られない部分の無い式だけを計算するかどうか（契約が答える呼び出しの見分け方：{out}）" := Tree.Original.whole out w
+reading_phrase gdExprWhole (out : String → Tree.Sig → Bool) (e : Tree.Expr) :
+    "{e}に、サブクエリも、契約が答える関数の呼び出しも無いかどうか（契約が答える呼び出しの見分け方：{out}）" := Tree.Expr.whole out e
+reading_phrase gdOriginalValues (w : Tree.Original) : "{w}が、テーブルを読まずに計算する式の並び（ほかの文なら値なし）" := Tree.Original.values? w
+reading_phrase gdChosen (M : Tree.Meaning) (V : Tree.Values) (e : Tree.Expr) :
+    "関数の意味{M}と変数の値{V}のもとで、{e}の中の、変数を条件とするどの IF も、許される結果が、選ばれる側だけを計算した結果とちょうど同じである" := Tree.Expr.Chosen M V e
 reading_phrase gdCutFlag (c : Tree.Cut) : "{c}から作る文を実行するかどうかを決める変数の名前（行を変える文でないか、いつも実行するなら値なし）" := Tree.Cut.flag? c
 reading_phrase gdItemGate (i : Tree.Script.Item) : "{i}を実行するかどうかを決める変数の名前（無ければ値なし）" := Tree.Script.Item.gate i
 reading_phrase gdChanging : "行だけを変える文の、構文木での種類の一覧" := Tree.changingStatements

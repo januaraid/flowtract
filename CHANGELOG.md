@@ -76,6 +76,7 @@ nothing and prints no steps; the ones here hold all the same.
 - **The moment of the run in requirements and assumptions:** `RunMoment.now` and `RunMoment.today` (the statement that makes the
   final table), `RunMoment.nowOf "<statement>"` and `RunMoment.todayOf "<statement>"` (another statement of the run, by its name in `clocks` of the generated model;
   an unknown name ends the verification with 3). The report lists the statements that are named (`momentsOfStatements`).
+  For a dbt snapshot with the strategy `check` and no `updated_at` the premise is ready-made: `recordsBefore` (`docs/verify-guide.md` 3.3).
 - **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables, read by one statement
   of a run (`docs/translate-guide.md` chapter 3).
 - **`FOR SYSTEM_TIME AS OF`**: a table at an earlier time is an input table of its own, declared as `p.raw.orders@past`, or
@@ -119,6 +120,11 @@ nothing and prints no steps; the ones here hold all the same.
   2099 (UTC), and in the order of the run. A counterexample with a day before 2000 is refused if the SQL uses the date. It can name
   a time (`times`) and a run that is a full refresh (`refresh`), and it states the value it assumes for a function whose
   value the documentation leaves open (`builtins`; with the `node`, if the value can differ from node to node: `docs/verify-guide.md` 5.1).
+- **Texts of your project that a tool writes into its statements as they stand** (conditions, keys, options, types and constraints of a contract, those who
+  get a grant) are refused (4) if they could end the place they stand in: an open bracket, quotation or comment, a bracket too many, or a `;`. Where the text is not part of the
+  model, only the forms listed in `docs/settings.md` are accepted. The same holds for the texts of dbt functions, types of seeds and names. Also refused: a `sql_header` or
+  a query that dbt sends once more and that could change a table or fail then (a model with an enforced contract, the view for the latest version of a model), and
+  descriptions, labels, tags and expiration hours that do not give a valid `OPTIONS` (a label that is no text, or one that BigQuery does not allow).
 - **Rounding, partitioning, clustering:** a rounding mode written for a column or its table is followed, and you are asked about the
   dataset only where none is written. A table whose output has no column for its `PARTITION BY` or `CLUSTER BY`, or one of a type these
   do not take, is refused (4), also for dbt. New to confirm: a dataset in which the pipeline creates a table with STRING columns has no

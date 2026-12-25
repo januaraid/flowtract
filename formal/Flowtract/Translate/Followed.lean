@@ -325,8 +325,6 @@ theorem read_checked {env : GoogleSql.Tree.Env} {z : ReadItem} (h : z.item.read 
     have h := (GoogleSql.Tree.withReasons_ok.1 h).2
     split at h
     · cases h
-    split at h
-    · cases h
     · rename_i h1; simpa using h1
   · unfold GoogleSql.Tree.Script.Item.read at h
     have h := (List.append_eq_nil_iff.1 (GoogleSql.Tree.withReasons_ok.1 h).1).2
@@ -458,7 +456,7 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he x hx => ?_⟩
   obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
-  exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, hd.taken b⟩
+  exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, hd.taken b⟩
 
 /-- 題名: 渡された変換では、どのノードのスクリプトも、始まるときに在るテーブルに文が求める分割とクラスタ化のとおりに、同じ名前のテーブルを残す
 
@@ -486,7 +484,7 @@ theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he r hr t ht hn => ?_⟩
   obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
-  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he hr ht hn
+  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).2 he hr ht hn
 
 /-- 意味: 読んだ文 `z` が GRANT か ALTER なら、対象は、文の前に見えているテーブルで、文に書かれた種類もテーブルであるか、`kindOf` が対象の種類を挙げるときには、文に書かれた種類のものであること。 -/
 def NamesKind (env : GoogleSql.Tree.Env) (kindOf : String → Option String) (z : ReadItem) : Prop :=
@@ -527,7 +525,7 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   refine (GoogleSql.Tree.item_object hz.does hk hr hx).symm.imp_right fun hx k hk => ?_
   obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
-  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).2 he (hs.kinds ((hj.noted hz).2 x hx)) hk
+  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he (hs.kinds ((hj.noted hz).2 x hx)) hk
 
 /-! ## Rounding, partitioning, and the texts of settings -/
 
@@ -555,7 +553,7 @@ theorem step_rounds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he hr t ht hn l hl => ?_⟩
   obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
-  exact rounds_sound (Option.or_eq_none_iff.1 hc).2 he hr ht hn hl
+  exact rounds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).2 he hr ht hn hl
 
 /-- **Every node of the closure was read from an entry that gives no reason to refuse it.** Each rule of the reading that adds a reason
 (`Adapter.Dbt.model_unknown_or_feature_unsupported` and the like) therefore says something about every delivered translation.

@@ -26,7 +26,8 @@
 | 場所 | 受け付ける形 |
 | --- | --- |
 | Dataform の `additionalOptions`、dbt の `max_staleness`、`expiration_timestamp` | 1 つの値（文字列、数、`INTERVAL …`、`[…]` など） |
-| dbt の `hours_to_expiration`、`refresh_interval_minutes` | 数 |
+| dbt の `hours_to_expiration` | 0 以上の整数 |
+| dbt の `refresh_interval_minutes`、`partition_expiration_days` | 数 |
 | dbt の `require_partition_filter`、`enable_change_history`、`enable_refresh` | 真偽値 |
 | dbt の `kms_key_name` | 引用符も `\` も含まない文字列 |
 | 強制される契約の列（ビューも） | 名前 1 つと、型 1 つ |
@@ -41,9 +42,9 @@ dbt が 2 度送るもののために、次のものは断る（4）。
 
 - 契約を強制するモデルの、テーブルを変えうる文（一時的なもののほかの `CREATE`、`INSERT`、`DELETE` など）を持つ `sql_header`。dbt は、列を比べる問い合わせの前にも送る。フックに書けば、1 回だけ送られる。
 - 契約を強制するモデルの、`_dbt_max_partition` を使うクエリ。列を比べる問い合わせには、この変数の宣言が無いので、実行が失敗する。代わりの書き方: `{{ this }}` から最大値を求めるサブクエリ。
-- 最新の版のモデルの、テーブルを読むか変える文を持つ `sql_header`（一時的な関数だけならよい）と、`enable_change_history: true`。dbt は、版の付かない名前のビューにも同じ設定を使う。`latest_version_pointer` の `enabled` を `false` にすれば、ビューは書かれない。
+- 最新の版のモデルの、テーブルを読むか変える文か、一時的な関数を持つ `sql_header`（BigQuery は、一時的な関数のあるジョブでビューを作らせない）と、`enable_change_history: true`。dbt は、版の付かない名前のビューにも同じ設定を使う。マテリアライズドビューの `sql_header` は、このビューと一緒にだけ送られるので、何が書かれていても断る。`latest_version_pointer` の `enabled` を `false` にすれば、ビューは書かれない。
 
-dbt が `OPTIONS` に正しく書けないものも断る。`persist_docs` の `relation` が真のときの、テーブルの説明の中の U+FFFF より後ろの文字（絵文字、一部の漢字）と、文字列でないラベルとタグの値（`labels`、`resource_tags`。`labels_from_meta` では、`meta` の値も。`priority: 1` は `priority: '1'` と書く）、整数でない `hours_to_expiration` である。BigQuery が許さないラベルも断る。キーと値は 63 文字まで、ASCII では小文字、数字、`_`、`-` だけ、キーは文字で始まり、1 つのテーブルに 64 個までである。`labels_from_meta` では、`meta` の `Sales Team` のような値がこれに当たる。
+dbt が `OPTIONS` に正しく書けないものも断る。`persist_docs` の `relation` が真のときの、テーブルの説明の中の U+FFFF より後ろの文字（絵文字、一部の漢字）と、文字列でないラベルとタグの値（`labels`、`resource_tags`。`labels_from_meta` では、`meta` の値も。`priority: 1` は `priority: '1'` と書く）、整数でない `hours_to_expiration` である。BigQuery が許さないラベルも断る（Dataform の `bigquery.labels` も）。キーと値は 63 文字まで、ASCII では小文字、数字、`_`、`-` だけ、キーは文字で始まり、1 つのテーブルに 64 個までである。`labels_from_meta` では、`meta` の `Sales Team` のような値がこれに当たる。
 
 ## コンパイル結果に反映済みのもの
 

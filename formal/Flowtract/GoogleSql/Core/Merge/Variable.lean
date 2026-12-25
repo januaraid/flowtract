@@ -257,19 +257,19 @@ theorem Rel.variable_select {V : String} {v : Value} {e : Expr} (hV : db V = som
 
 /-- 題名: `COUNT(*)` だけの問い合わせは 1 行を返し、その値は行の数である
 
-NULL は、行の数が INT64 に入らないときの値である。前提（`environment:INT64`）の無い所では、それも起こりうるものとして扱う。
-
 変数:
 * `q` — 数える行を持つ問い合わせ -/
 theorem Rel.count_rows {q : Rel} (h : ((Rel.agg [] [⟨.countStar, []⟩] q).den w db ch s o.full).errs = []) :
-    ∃ v : Value, (v = none ∨ v = some (.int (q.den w db (ch.kid 0) (s.at 0) o.full).rows.length)) ∧
-      ((Rel.agg [] [⟨.countStar, []⟩] q).den w db ch s o.full).rows = [[v]] := by
-  obtain ⟨-, -, e⟩ := Rel.agg_rows h
-  refine ⟨(sizeDen .count (List.map _ (q.den w db (ch.kid 0) (s.at 0) o.full).rows).length).val, ?_, e.trans rfl⟩
-  unfold sizeDen
-  split
-  · exact .inr (by simp [EDen.pure])
-  · exact .inl rfl
+    ((Rel.agg [] [⟨.countStar, []⟩] q).den w db ch s o.full).rows = [[some (.int (q.den w db (ch.kid 0) (s.at 0) o.full).rows.length)]] := by
+  obtain ⟨-, h2, e⟩ := Rel.agg_rows h
+  have h3 : (sizeDen .count ((q.den w db (ch.kid 0) (s.at 0) o.full).rows.map fun _ => ([] : Row)).length).errs = [] := h2 _ (List.mem_cons_self) _ (List.mem_cons_self)
+  have h4 : (sizeDen .count ((q.den w db (ch.kid 0) (s.at 0) o.full).rows.map fun _ => ([] : Row)).length).val =
+      some (.int (q.den w db (ch.kid 0) (s.at 0) o.full).rows.length) := by
+    unfold sizeDen at h3 ⊢
+    split at h3
+    · rename_i h5; rw [ite_eq_left h5]; simp [EDen.pure]
+    · cases h3
+  exact e.trans (congrArg (fun v => [[v]]) h4)
 
 /-- 題名: 正の数で割る `DIV` は、失敗しない
 
