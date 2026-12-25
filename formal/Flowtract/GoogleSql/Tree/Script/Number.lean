@@ -116,6 +116,93 @@ theorem zip_numbers {l : List Asn} {f : Asn → Value → Asn} :
   · simp [h]
   · simp [List.getElem?_eq_none (Nat.le_of_not_lt h)]
 
+/-- Without an order no row comes before another. -/
+theorem precedes_nil {o : Asn} {p : List Asn} {i j : Nat} : ¬ Precedes o [] p i j := by
+  rintro ⟨_, _, _, _, h⟩; simp [Before] at h
+
+/-- Every row of a partition without an order has a place. -/
+theorem spot_exists {o : Asn} {p : List Asn} {vs : List (List Value)} (i : Nat) : ∃ s, SpotAt o [] p vs none i s := by
+  have h0 : ∀ q : Nat → Prop, (∀ j, ¬ q j) → ∃ l, Lists l q := fun q h => ⟨[], .nil, fun j => by simp [h j]⟩
+  have h1 : ∀ (q : Nat → Prop), ∀ n, ∃ l, Lists l (fun j => j < n ∧ q j) := fun q n => by
+    classical
+    exact ⟨(List.range n).filter q, List.pairwise_lt_range.filter _, fun j => by simp⟩
+  obtain ⟨a, ha⟩ := h1 (fun j => Precedes o [] p j i) p.length
+  obtain ⟨b, hb⟩ := h1 (fun j => ¬ Precedes o [] p i j) p.length
+  obtain ⟨c, hc⟩ := h1 (fun j => j ≤ i ∧ (j = 0 ∨ Precedes o [] p (j - 1) j)) p.length
+  exact ⟨⟨vs, i, a.length, b.length, c.length, []⟩, rfl, rfl, ⟨a, ha, rfl⟩, ⟨b, hb, rfl⟩, ⟨c, hc, rfl⟩, rfl⟩
+
+/-- `ROW_NUMBER()` over a whole partition: the numbers from 1, or the error of a number beyond INT64. -/
+theorem rowNumber_ev (hP : Helpers M) {x : Ctx} {p : List Asn} {res} :
+    Win.Ev M x .empty [] (.mk (fn "GoogleSQL:row_number") intT [] false "" none) p res ↔
+      if Core.InInt64 p.length then res = .ok ((List.range p.length).map fun (i : Nat) => some (.int (i + 1))) else res = .error (.size .rowNumber) := by
+  have hsp : ∀ {vs i s}, ArgRows.Ev M x .empty [] p (.ok vs) → SpotAt .empty [] p vs none i s → s.row = i ∧ (s.rows[s.row]?).getD [] = [] := by
+    intro vs i s h1 h2
+    have := args_nil.1 h1
+    injection this with this
+    refine ⟨h2.2.1, ?_⟩
+    rw [h2.1, this]
+    simp only [List.getElem?_map]
+    cases p[s.row]? <;> rfl
+  have hin : ∀ {i : Nat}, i < p.length → Core.InInt64 p.length → Core.InInt64 (i + 1 : Nat) := by
+    intro i hi h; simp only [Core.InInt64, Core.int64Min, Core.int64Max] at h ⊢; omega
+  constructor
+  · intro h
+    cases h with
+    | whole _ h2 => exact absurd h2 (hP.rowWin _ _ _)
+    | err h1 => cases args_nil.1 h1
+    | place h1 h2 h3 h4 =>
+      rename_i vs out g
+      cases h2
+      have key : ∀ (i : Nat) (v : Value), out[i]? = some v → Core.InInt64 (i + 1 : Nat) ∧ v = some (.int (i + 1 : Nat)) := fun i v hi => by
+        obtain ⟨s, h5, h6⟩ := h4 i v hi
+        obtain ⟨rfl, hc⟩ := hsp h1 h5
+        have this := h6; rw [hP.rowNumber s _ hc] at this
+        by_cases hn : Core.InInt64 (s.row + 1 : Nat)
+        · rw [ite_eq_left hn] at this; injection this with this; exact ⟨hn, this⟩
+        · rw [ite_eq_right hn] at this; cases this
+      have hn : Core.InInt64 p.length := by
+        rcases Nat.eq_zero_or_pos p.length with h0 | h0
+        · rw [h0]; decide
+        · have hl : p.length - 1 < out.length := by omega
+          have := (key _ _ (List.getElem?_eq_getElem hl)).1
+          rwa [show p.length - 1 + 1 = p.length by omega] at this
+      rw [ite_eq_left hn]
+      congr 1
+      apply List.ext_getElem (by simp [h3])
+      intro i h5 h6
+      rw [(key _ _ (List.getElem?_eq_getElem h5)).2]
+      simp
+    | placeErr h1 h2 h3 h4 h5 =>
+      cases h2
+      obtain ⟨rfl, hc⟩ := hsp h1 h4
+      rename_i s e
+      have this := h5; rw [hP.rowNumber s _ hc] at this
+      by_cases hn : Core.InInt64 (s.row + 1 : Nat)
+      · rw [ite_eq_left hn] at this; cases this
+      · rw [ite_eq_right hn] at this
+        have hn' : ¬ Core.InInt64 p.length := fun h => hn (hin h3 h)
+        rw [ite_eq_right hn']; injection this with this; rw [this]
+  · intro h
+    have hargs : ArgRows.Ev M x .empty [] p (.ok (p.map fun _ => [])) := args_nil.2 rfl
+    split at h
+    · rename_i hn
+      subst h
+      refine .place hargs rfl (by simp) fun i v hi => ?_
+      obtain ⟨hl, hi⟩ := List.getElem?_eq_some_iff.1 hi
+      simp only [List.length_map, List.length_range] at hl
+      obtain ⟨s, hs⟩ := spot_exists (o := .empty) (p := p) (vs := p.map fun _ => []) i
+      obtain ⟨hr, hc⟩ := hsp hargs hs
+      refine ⟨s, hs, (hP.rowNumber s _ hc).2 ?_⟩
+      rw [hr, ite_eq_left (hin hl hn), ← hi]
+      simp
+    · rename_i hn
+      subst h
+      have h0 : 0 < p.length := Nat.pos_of_ne_zero fun h => hn (by rw [h]; decide)
+      obtain ⟨s, hs⟩ := spot_exists (o := .empty) (p := p) (vs := p.map fun _ => []) (p.length - 1)
+      obtain ⟨hr, hc⟩ := hsp hargs hs
+      refine .placeErr hargs rfl (by omega) hs ((hP.rowNumber s _ hc).2 ?_)
+      rw [hr, show p.length - 1 + 1 = p.length by omega, ite_eq_right hn]
+
 /-- **The first query of a MERGE**: the rows of the table with numbers from 1. -/
 theorem number_ev (hP : Helpers M) (ht : t.Sound) {k : MergeCols} (hk : k.row.type = intT) (hr : k.row.id ∉ t.ids) :
     (∀ rows, Stmt.Ev M T (stmtOf (t.cols ++ [k.row]) (numberScan k t)) (.ok rows) ↔
@@ -132,15 +219,9 @@ theorem number_ev (hP : Helpers M) (ht : t.Sound) {k : MergeCols} (hk : k.row.ty
   let w : Win := .mk (fn "GoogleSQL:row_number") intT [] false "" none
   have hfl : [WinGroup.mk none none [(k.row, w)]].flatMap WinGroup.flat = [([], [], k.row, w)] := rfl
   let num (a : Asn × Nat) : Asn := a.1.with (.of [k.row.id] [some (.int (a.2 + 1))])
-  have hw : ∀ (p : List Asn) res, Win.Ev M x .empty [] (.mk (fn "GoogleSQL:row_number") intT [] false "" none) p res ↔ if Core.InInt64 p.length then res = .ok ((List.range p.length).map fun (i : Nat) => some (.int (i + 1)))
-      else res = .error (.size .rowNumber) := fun p res => by
-    constructor
-    · intro h
-      cases h with
-      | whole h1 h2 => cases args_nil.1 h1; simpa using (hP.rowNumber _ _ _).1 h2
-      | err h1 => cases args_nil.1 h1
-    · intro h
-      exact .whole (args_nil.2 rfl) ((hP.rowNumber _ _ _).2 (by simpa using h))
+  have hw : ∀ (p : List Asn) res, Win.Ev M x .empty [] (.mk (fn "GoogleSQL:row_number") intT [] false "" none) p res ↔
+      if Core.InInt64 p.length then res = .ok ((List.range p.length).map fun (i : Nat) => some (.int (i + 1))) else res = .error (.size .rowNumber) :=
+    fun p res => rowNumber_ev hP
   have hperm : ∀ {l p : List Asn}, Scan.Ev M x .empty t.scan (.ok l) → p.Perm l → Scan.Ev M x .empty t.scan (.ok p) := fun h hp => by
     cases h with
     | table h1 h2 h3 => exact .table h1 h2 (hp.trans h3)

@@ -147,8 +147,9 @@ def lengthOf : Value → Except Err Value
 
 意味: 翻訳が使う 4 つの関数が、GoogleSQL の意味を持ち、外部の処理の呼び出しではないこと。 -/
 structure Helpers (M : Meaning) : Prop where
-  rowNumber : ∀ t rows res, M.win (fn "GoogleSQL:row_number") t rows res ↔
-    if Core.InInt64 rows.length then res = .ok ((List.range rows.length).map fun (i : Nat) => some (.int (i + 1))) else res = .error (.size .rowNumber)
+  rowNumber : ∀ (s : Core.Spot) res, (s.rows[s.row]?).getD [] = [] → (M.pos (fn "GoogleSQL:row_number") intT "" s res ↔
+    if Core.InInt64 (s.row + 1 : Nat) then res = .ok (some (.int (s.row + 1 : Nat))) else res = .error (.size .rowNumber))
+  rowWin : ∀ t rows res, ¬ M.win (fn "GoogleSQL:row_number") t rows res
   isNull : ∀ t v res, M.scalar (fn "GoogleSQL:$is_null") [] t [v] res ↔ res = .ok (some (.bool v.isNone))
   greater : ∀ t (a b : Int) res, M.scalar (fn "GoogleSQL:$greater") [] t [some (.int a), some (.int b)] res ↔ res = .ok (some (.bool (decide (b < a))))
   greaterNull : ∀ t (b : Int) res, M.scalar (fn "GoogleSQL:$greater") [] t [none, some (.int b)] res ↔ res = .ok none
