@@ -1104,7 +1104,7 @@ def likeName : Option RawLike → V (Option String)
 
 /-- 意味: パーティションの条件を求めるテーブルを作るとき、外で確かめること。 -/
 def filterNote (name : String) : String := "CREATE TABLE " ++ name ++
-  " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."
+  " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."
 
 /-- 意味: 新しいテーブルの設定に、期限があること。 -/
 def setsExpiry (os : List RawOption) : Bool := os.any (·.2.1 == "expiration_timestamp")

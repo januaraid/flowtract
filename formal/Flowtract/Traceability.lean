@@ -437,7 +437,7 @@ def requirements : List Entry := [
             wants := "確かめることの全部を、重なりの無い短い一覧で知る" }
           limits := "項目の短い説明が、もとの文と同じことを言うことは、証明していない（人向けの文として、レビューの対象である）。"
           technical := "ここにまとめるのは、形式モデル全体が実際の動作と合うための条件である。知らない文は、それだけで 1 項目になり、その文のまま示される。ほかの種類の前提（契約、スキーマ、実行の前からあるテーブルの列、容量、実行の時点、知らない種類）は、前提の表に 1 件ずつ示す。" },
-        statements := [``Flowtract.Verify.ModelConditions.itemsOf_covers, ``Flowtract.Verify.ModelConditions.reading_known, ``Flowtract.Viewer.environment_there] },
+        statements := [``Flowtract.Verify.ModelConditions.itemsOf_covers, ``Flowtract.Verify.ModelConditions.reading_known, ``Flowtract.Verify.ModelConditions.closure_known, ``Flowtract.Verify.reading_listed, ``Flowtract.Viewer.environment_there] },
       { title := "前提が証明に使われたかどうかは、命題ごとにも概要でも示し、使われていない前提を、外部で確認する前提に混ぜない",
         description := {
           summary := "命題の下の前提には、外部で確認する、この検証の証明では使われていない、確定できない、のどれかを言葉で付ける。概要では、使われなかった前提を別の表にする。"
@@ -1005,14 +1005,14 @@ def requirements : List Entry := [
         statements := [``Flowtract.Adapter.premise_listed, ``Flowtract.Adapter.Dataform.premise_warned, ``Flowtract.Adapter.Dataform.action_premise_warned, ``Flowtract.Adapter.Dataform.filter_reader_warned, ``Flowtract.Adapter.Dbt.premise_warned] },
       { title := "公式文書と、渡された SQL と設定から決まることは、外部で確認する前提にしない。確認を求めるのは、テーブルの列の丸め方がどこにも書かれていないときと、文字列の列を持つテーブルを作るデータセットの既定の照合順序である",
         description := {
-          summary := "列かテーブルに書かれた丸め方は、文の意味に入る。分割とクラスタ化の列の名前と型は、テーブルを作るどの文の結果とも比べ、合わなければ断る。テーブルが絞り込みを要求するときは、それを読むノードの文が分割の列で絞っていれば、確認を求めない。データセットの設定は、成果物に書かれていないので、確認を求める。"
+          summary := "列かテーブルに書かれた丸め方は、文の意味に入る。分割とクラスタ化の列の名前と型は、テーブルを作るどの文の結果とも比べ、合わなければ断る。テーブルが絞り込みを要求するときは、それを読むノードの文が分割の列で絞っていれば、確認を求めない。データセットの設定は、成果物に書かれていないので、確認を求める。変換の答えは、全件更新の指定についての確認を、依存閉包にそれが当たるノードがあるときだけ、宣言した分割の期限についての確認を、閉包のノードか入力の表に宣言があるときだけ求める。"
           scene := some {
             who := "証明の結果に付いた前提を、実際の環境で確かめる人"
             situation := "列には丸め方を書いてあり、分割の列も SQL を読めば分かる"
             wants := "SQL から決まることを確かめさせられずに、自分にしか分からないことだけを確かめる" }
           limits := "ここに挙げた 4 つの設定について述べる。ほかの設定の前提は、設定の分類の表に、キーごとに書いてある。型の一覧と、分割の列で絞っているとする条件の形が、公式文書のとおりであることは、信頼する。絞っていると分からない形では、確認を求める。" },
         statements := [``Flowtract.GoogleSql.Tree.roundingNotes_iff, ``Flowtract.GoogleSql.Tree.rounded_once, ``Flowtract.Translate.step_layout, ``Flowtract.Translate.Script.Ends.laid, ``Flowtract.Translate.step_filter, ``Flowtract.GoogleSql.Tree.Scan.pruned_filter,
-          ``Flowtract.GoogleSql.Tree.Expr.prunes_or, ``Flowtract.Translate.step_collation] },
+          ``Flowtract.GoogleSql.Tree.Expr.prunes_or, ``Flowtract.Translate.step_collation, ``Flowtract.Translate.step_premises_kept] },
       { title := "読み取りの規則に渡る JSON の値は、成果物のファイルの内容と一致する",
         description := {
           summary := "ファイルを読み、JSON として解釈し、規則に渡すまでの間に、内容が変わったり、順序が入れ替わったり、重複したキーの一方が黙って落ちたりしない。"

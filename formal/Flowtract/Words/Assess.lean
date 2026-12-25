@@ -87,7 +87,7 @@ reading_phrase asLabelRestsOn : "最終テーブルが何に頼るかを集計�
 reading_phrase asLabelPremise : "頼るものの名前を書く項目の名前" := Label.premise
 reading_phrase asDocArr (xs : List Doc) : "出力の配列（要素は{xs}）" := Doc.arr xs
 reading_noun asMark : "何に頼るかの印"
-  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、テーブルを過去の時点の内容で読むこと、文について外で確かめること、のどれか。" := Mark
+  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、テーブルを過去の時点の内容で読むこと、文について外で確かめること、のどれか。" := Mark
 reading_phrase asMarkContract : "外部契約に頼ることを示す印" := Mark.contract
 reading_phrase asMarkSize (k : GoogleSql.Core.SizeKind) : "{k}についての前提に頼ることを示す印" := Mark.size k
 reading_phrase asMarkMoment : "書式を指定した CAST の結果が実行の時点に依りうることを示す印" := Mark.moment
@@ -97,6 +97,7 @@ reading_phrase asMarkLimit (k : GoogleSql.Tree.DataLimit) : "データによる�
 reading_phrase asMarkLaterRead : "テーブルができた後に読む論理ビューかマテリアライズドビューであることを示す印" := Mark.laterRead
 reading_phrase asMarkState : "実行の前からあるテーブルの列に頼ることを示す印" := Mark.state
 reading_phrase asMarkZone : "既定のタイムゾーンが UTC であることに頼ることを示す印" := Mark.zone
+reading_phrase asMarkDatetime : "文字列で書いた DATETIME が、オプション default_time_zone の影響を受けないことに頼ることを示す印" := Mark.datetime
 reading_phrase asMarkStatements : "文について外で確かめることがあると示す印" := Mark.statements
 reading_phrase asDeliveredStates (d : Translate.Delivered) : "{d}の、実行の前の内容を持ち越すテーブルの、期待するスキーマの一覧" := d.states
 reading_phrase asViewReadingPremise : "テーブルを読む論理ビューを、テーブルができた後に読むという前提の文" := Translate.viewReadingPremise
@@ -107,7 +108,7 @@ reading_phrase asMarkName (m : Mark) : "{m}を述べる決まった文" := m.nam
 reading_phrase asAtomMark (m : Mark) : "{m}の決まった文を表す文字列" := Atom.mark m
 reading_phrase asMarkNameFn : "印ごとの決まった文を引く関数" := Mark.name
 reading_noun asRests : "証明が頼ることになるもの"
-  note "変換された対象について、呼び出す契約の相手、生成する前提、条件に守られない式を持つノード、テーブルを読む論理ビューかどうか、実行の前からあるテーブル、文について外で確かめることのあるノード、既定のタイムゾーンに頼るかどうか、テーブルを過去の時点の内容で読むかどうか。" := Rests
+  note "変換された対象について、呼び出す契約の相手、生成する前提、条件に守られない式を持つノード、テーブルを読む論理ビューかどうか、実行の前からあるテーブル、文について外で確かめることのあるノード、既定のタイムゾーンに頼るかどうか、DATETIME を文字列で書いているかどうか、テーブルを過去の時点の内容で読むかどうか。" := Rests
 reading_phrase asRestsOf (cs : List Translate.ContractDecl) (T : Translate.Delivered) : "変換{T}が頼るもの（プロジェクトの契約は{cs}）" := Rests.of cs T
 reading_phrase asRestsContracts (r : Rests) : "{r}の契約の相手の一覧" := r.contracts
 reading_phrase asTargetRests (t : TargetReport) : "{t}の、証明が頼ることになるもの" := t.rests

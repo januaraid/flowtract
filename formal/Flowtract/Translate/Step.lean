@@ -1220,6 +1220,11 @@ the rows of the version to those the operation finds or leaves.
 def usedInputs (f : Fixed) (done : List Done) : List Schema.Table :=
   f.static.sources.filter fun t => done.any (·.uses t.table) && !(treesOf done).leaves.contains t.table
 
+/-- 意味: 閉包に、分割の期限の宣言があるかどうか。入力の表の宣言、ノードの設定、操作の文、ノードが読む表のどれかにあれば真。操作は、読まない表も
+作り、その表の宣言にも期限がありうるので、操作があれば、期限つきの宣言 `ages` が 1 つでもあれば真とする。 -/
+def declaresExpiry (ages inputs : List Schema.Table) (done : List Done) : Bool :=
+  inputs.any (·.expires.loses) || done.any fun d => d.raw.expires.loses || !d.fading.isEmpty || d.tables.any (·.expires.loses) || (d.raw.kind == .operation && !ages.isEmpty)
+
 /-- 意味: 宣言されたテーブル `t` の列が、文の作る列 `cols` と、名前・型・順序のとおりに同じこと。BigQuery と同じく、列の名前の大文字と小文字は区別しない。
 値の意味を持たない型の列と、照合順序のある列は、どの列とも同じでない。REQUIRED、長さ、桁は比べない。宣言のそれらは、文が作るテーブルについては、前提に
 使わない。 -/
@@ -1402,7 +1407,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
         (w.node.isEmpty || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
           -- A disabled table that an operation of the closure writes is no input: what is said of the rows before the run does not apply.
           !(w.code == "disabled_table_is_input" && (treesOf p.done).leaves.contains w.node)).filterMap (fun w =>
-          if (usedInputs f p.done).any (·.table == w.node) then some w else filterSettled p.done w) ++
+          if (usedInputs f p.done).any (·.table == w.node) then some w else (filterSettled p.done w).map (·.placed f.static.tr.closure)) ++
       (f.static.report.reading.projectInputs.filter fun t =>
         !(usedInputs f p.done).any (·.table == t) && (usedInputs f p.done).any (·.covers t)).map (fun t =>
         ({ code := "wildcard_covers_input", subject := t, node := t
@@ -1411,7 +1416,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the node does not write its table while the closure runs, and that the rows of the wildcard table with this table satisfy the stated premises" } : Adapter.Warning)
     statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => GoogleSql.Tree.isPassed t || (!GoogleSql.Tree.environmentPremises.contains t && !GoogleSql.Tree.isUnderZone t)).map (d.raw.name, ·)
-    readingPremises := (Adapter.outsidePremises f.static.report.reading ++
+    readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
