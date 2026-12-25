@@ -506,6 +506,26 @@ def modelEntries (cs used : List ContractDecl) : List Entry :=
 def contractEntries (cs : List ContractDecl) (sql : String) : List Entry :=
   (registrations cs).filterMap (·.entry?) ++ modelEntries cs (cs.filter (mentions sql))
 
+/-! ### Functions of BigQuery the analyzer does not know
+
+`MAX_BY`, `MIN_BY` and `CONTAINS_SUBSTR` are functions of BigQuery that the GoogleSQL source does not have. The request declares them with the types of
+their pages. An optional argument is not declared (`json_scope` of `CONTAINS_SUBSTR`): the analyzer refuses a call that gives it. -/
+
+/-- 意味: 解析器の知らない、BigQuery の関数 1 つの宣言。名前は、GoogleSQL の関数と同じ形で答えに現れる。 -/
+def ownFunction (name mode : String) (args : List Msg) (ret : Msg) : Entry :=
+  ⟨[], "custom_function", name, .mk "googlesql.FunctionProto"
+    [("name_path", [.str name]), ("group", [.str "GoogleSQL"]), ("mode", [.enum mode]), ("signature", [.msg (signatureMsg args ret 1)])]⟩
+
+/-- 意味: 解析器の知らない、BigQuery の関数の宣言のすべて。どの要求にも載せる。`MAX_BY` と `MIN_BY` は、任意の型の値と、順序のある型のキーを取り、値の型を返す。`CONTAINS_SUBSTR` は、任意の
+型の値と文字列を取り、BOOL を返す。 -/
+def ownFunctions : List Entry :=
+  let result (kind : String) (t : List (String × List Val)) : Msg := .mk "googlesql.FunctionArgumentTypeProto" ([("kind", [.enum kind])] ++ t ++ [("num_occurrences", [.int 1])])
+  let by_ (name : String) := ownFunction name "AGGREGATE" [argMsg "ARG_KIND_EXPR_ANY_1" "REQUIRED" none [],
+    argMsg "ARG_KIND_EXPR_ANY_2" "REQUIRED" none [("must_support_ordering", [.bool true])]] (result "ARG_KIND_EXPR_ANY_1" [])
+  [by_ "max_by", by_ "min_by",
+   ownFunction "contains_substr" "SCALAR" [argMsg "ARG_KIND_EXPR_ARBITRARY" "REQUIRED" none [], argMsg "ARG_KIND_EXPR_FIXED" "REQUIRED" (some .string) []]
+     (result "ARG_KIND_EXPR_FIXED" [("type", [.msg (typeMsg .bool)])])]
+
 /-- The tables, each in its two places. -/
 def tableEntries (tables : List Schema.Table) : Except Analyzer.RequestRefusal (List Entry) := do
   let ls ← tables.mapM fun t => match Analyzer.nameParts? t.table with
@@ -564,7 +584,7 @@ def AskRefusal.describe : AskRefusal → String
 def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List ContractDecl) (sql : String) :
     Except (List AskRefusal) Msg := do
   let ts ← (tableEntries tables).mapError fun r => [.table r]
-  let es := ts ++ contractEntries cs sql
+  let es := ts ++ ownFunctions ++ contractEntries cs sql
   let bad := (refusals cs ++ modelClash (cs.filter (mentions sql))).map .contract ++
     (tables.filter fun t => !distinctNames (t.columns.map (·.name))).map (.columns ·.table) ++
     (confused es).map fun x => .confused x.1 x.2

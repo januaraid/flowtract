@@ -517,7 +517,52 @@ theorem Agg.written_values {f : Fn} {t : Ty} {as vs : List Expr} (h : Agg.values
   · rename_i hm
     rw [ite_eq_right hm]; cases h; rfl
 
-/-- 意味: 集約関数の呼び出しの規則。条件（`where_expr`）や複数段の集約には規則が無い。 -/
+/-! `MAX_BY(x, y)`: "Synonym for ANY_VALUE(x HAVING MAX y)" (page "Aggregate functions"), and `MIN_BY` with MIN. So they are read as `ANY_VALUE` with
+that clause. The signature keeps its two arguments, by which the call can be written again as it was. -/
+
+/-- 意味: `MAX_BY(x, y)` か `MIN_BY(x, y)` を、`ANY_VALUE(x HAVING MAX y)` か `ANY_VALUE(x HAVING MIN y)` として読む。ほかの関数は、そのまま。引数が 2 つでない `MAX_BY` と
+`MIN_BY`、2 つの引数のシグネチャを持つ `ANY_VALUE` は、解析器の答えに現れないので、「なし」。 -/
+def Agg.byRead (f : Fn) (as : List Expr) (h : Option (String × Expr)) : Option (Fn × List Expr × Option (String × Expr)) :=
+  match byKind f.name with
+  | some k => match as, h with
+    | [x, y], none => if f.sig.args.length = 2 then some ({ f with name := anyValueName }, [x], some (k, y)) else none
+    | _, _ => none
+  | none => if f.name = anyValueName ∧ f.sig.args.length = 2 then none else some (f, as, h)
+
+/-- `Agg.byRead` the other way round. -/
+def Agg.byWritten (f : Fn) (as : List Expr) (h : Option (String × Expr)) : Fn × List Expr × Option (String × Expr) :=
+  if f.name = anyValueName ∧ f.sig.args.length = 2 then match h with
+    | some (k, y) => ({ f with name := if k = "MAX" then maxByName else minByName }, as ++ [y], none)
+    | none => (f, as, h)
+  else (f, as, h)
+
+theorem Agg.byWritten_read {f g : Fn} {as bs : List Expr} {h i : Option (String × Expr)} (e : Agg.byRead f as h = some (g, bs, i)) :
+    Agg.byWritten g bs i = (f, as, h) := by
+  obtain ⟨n, s, b⟩ := f
+  unfold Agg.byRead at e
+  split at e
+  · rename_i k hk
+    split at e
+    · split at e
+      · rename_i hs
+        cases e
+        have : (if k = "MAX" then maxByName else minByName) = n := by
+          dsimp only [byKind] at hk
+          split at hk
+          · cases hk; subst n; rfl
+          · split at hk
+            · cases hk; subst n; rfl
+            · cases hk
+        simp only [Agg.byWritten, hs, and_self, ↓reduceIte, this, List.cons_append, List.nil_append]
+      · cases e
+    · cases e
+  · split at e
+    · cases e
+    · rename_i hn
+      cases e
+      simp only [Agg.byWritten, hn, ↓reduceIte]
+
+/-- 意味: 集約関数の呼び出しの規則。条件（`where_expr`）や複数段の集約には規則が無い。`MAX_BY` と `MIN_BY` は、`HAVING` の付いた `ANY_VALUE` として読む。 -/
 def aggRule (env : Env) (e : Rule Msg Expr) : Rule Msg Agg :=
   nonScalar "resolved_aggregate_function_call_node"
     ((message "ResolvedAggregateFunctionCallProto"
@@ -526,16 +571,23 @@ def aggRule (env : Env) (e : Rule Msg Expr) : Rule Msg Agg :=
         fOnly _ "function_call_info" (emptyMsg "ResolvedFunctionCallInfoProto"))).comp
       (Rule.build
         (fun (((f, t, as), d, n), o, l, h, _) => match Agg.values f t as with
-          | some vs => .ok (Agg.mk f t (Agg.join vs h o) d n (h.map (·.1)) o l)
+          | some vs => match Agg.byRead f vs h with
+            | some (f, vs, h) => .ok (Agg.mk f t (Agg.join vs h o) d n (h.map (·.1)) o l)
+            | none => refuse (.inconsistent "ResolvedAggregateFunctionCallProto" "the arguments of MAX_BY, MIN_BY or ANY_VALUE")
           | none => refuse (.value "ResolvedAggregateFunctionCallProto" "argument_list" "mode" "STRICT, which is the default"))
-        (fun (.mk f t as d n h o l) => (((f, t, Agg.written f t (Agg.split as h o).1), d, n), o, l, (Agg.split as h o).2, ()))
+        (fun (.mk f t as d n h o l) =>
+          let (f, vs, h) := Agg.byWritten f (Agg.split as h o).1 (Agg.split as h o).2
+          (((f, t, Agg.written f t vs), d, n), o, l, h, ()))
         (by
           intro (((f, t, as), d, n), o, l, h, _) b e
           dsimp only at e
           split at e
           · rename_i vs hv
-            cases e
-            simp only [Agg.split_join, Agg.written_values hv]
+            split at e
+            · rename_i hb
+              cases e
+              simp only [Agg.split_join, Agg.byWritten_read hb, Agg.written_values hv]
+            · cases e
           · cases e)))
 
 /-- 意味: 窓の範囲の端の規則。 -/
@@ -804,6 +856,20 @@ theorem castParts_eq (c : CastData) (e : Expr) (h : castExpr c = .ok e) : castPa
   unfold castExpr at h
   split at h <;> cases h <;> rfl
 
+/-- **A function that may answer differently every time** (`drawnNames`) is a function of its arguments and of a text drawn anew at every evaluation. So
+nothing says that the same arguments give the same result again, and nothing more has to be known of such a function than of the others.
+
+意味: 関数 `f` の引数。評価のたびに違う値になりうる関数では、最後に `GENERATE_UUID()` を付け加える。 -/
+def drawnArgs (f : Fn) (as : List Expr) : List Expr :=
+  if f.name ∈ drawnNames then as ++ [.call (builtin "generate_uuid") (.simple "STRING") []] else as
+
+/-- `drawnArgs` the other way round. -/
+def writtenArgs (f : Fn) (as : List Expr) : List Expr := if f.name ∈ drawnNames then as.dropLast else as
+
+theorem writtenArgs_drawn (f : Fn) (as : List Expr) : writtenArgs f (drawnArgs f as) = as := by
+  unfold writtenArgs drawnArgs
+  split <;> simp
+
 /-- 意味: 式の種類の表。`e` と `s` は、中にある式と走査の規則。 -/
 def exprArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Expr) :=
   [arm "resolved_literal_node" (literalRule env) (fun (t, l, x, f) => .lit t l x f)
@@ -816,8 +882,8 @@ def exprArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Exp
           (fMsg _ "parent" (callBase env .scalar e) **
             fOnly _ "function_call_info" (emptyMsg "ResolvedFunctionCallInfoProto"))).comp
           (Rule.iso (·.1) (fun c => (c, ())) fun _ => rfl)))
-      (fun (f, t, as) => .call f t as)
-      (fun | .call f t as => some (f, t, as) | _ => none) (fun _ => rfl),
+      (fun (f, t, as) => .call f t (drawnArgs f as))
+      (fun | .call f t as => some (f, t, writtenArgs f as) | _ => none) (fun (f, _, as) => by simp only [writtenArgs_drawn]),
     arm "resolved_cast_node"
       ((message "ResolvedCastProto"
         (fMsg _ "parent" (valueBase env) ** fMsg _ "expr" e ** fBool _ "return_null_on_error" **
