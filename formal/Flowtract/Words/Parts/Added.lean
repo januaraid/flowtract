@@ -186,7 +186,7 @@ reading_phrase nwMonthSteps (a b n : Int) (k : Nat) : "日{a}から日{b}まで�
 
 /-! ## Scripts -/
 
-reading_phrase nwBlockEnd (ps : Tree.Control.Flow Tree.Part) : "ブロックの中身{ps}の最後で、ブロックで宣言した変数が終わるようにしたもの" := Tree.blockEnd ps
+reading_phrase nwBlockEnd (ps : Tree.Control.Prog Tree.Part) : "ブロックの中身{ps}の最後で、ブロックで宣言した変数が終わるようにしたもの" := Tree.blockEnd ps
 reading_phrase nwLimitedType (t : String) : "書かれた型{t}に、長さか桁数の制限があるかどうか" := Tree.limitedType t
 reading_phrase nwRowsOk {δ : Type} (M : Tree.Meaning) (x : Tree.Ctx) (o : Tree.Asn) (s : Tree.Scan) (ps : List δ) (f : δ → Tree.Asn) :
     "{s}のエラーでない結果が、{ps}のそれぞれから{f}で作った行を、どれかの順に並べたものである（関数の意味：{M}、文脈：{x}、外側の行：{o}）" note "エラーについては何も言わない。" := Tree.RowsOk M x o s ps f

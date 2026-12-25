@@ -302,9 +302,18 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - `EXECUTE IMMEDIATE`。文字列が、文字列の定数、値の分かっている変数、`||`、`CONCAT`、`%s` だけの `FORMAT` から作られるとき。文字列の値は、`ASSERT` として
   正常実行の証明の対象にもなる。`USING`（`?` と `@名前`）と `INTO` も扱う。条件によって実行されたりされなかったりする所では断る。
 - 同じスクリプトの前の方で、`CREATE OR REPLACE PROCEDURE` が作った手続きの `CALL`。引数の名前が、スクリプトの変数と同じなら断る。本体の中で作る一時関数も断る。
-- `BEGIN TRANSACTION` と `COMMIT TRANSACTION`。間に書けるのは、問い合わせ、行を変える文、変数の文、一時テーブルの作成と削除だけ。
+- `BEGIN TRANSACTION` と、`COMMIT TRANSACTION` か `ROLLBACK TRANSACTION`。`ROLLBACK` は、`BEGIN` からそこまでの文が書いたテーブルの行を、`BEGIN` の時のものに戻す。その間に、テーブルを作るか消す文か、変数の値を変える文があれば断る。間に書けるのは、問い合わせ、行を変える文、変数の文、一時テーブルの作成と削除だけ。
 - それ以外の手続きの `CALL` と、計算できない文字列の `EXECUTE IMMEDIATE` は、その**効果のすべて**を契約で宣言したときだけ扱う（`docs/external-contracts.md` 2.1 節）。
   宣言が無ければ、欠けている契約として断る（4）。
+
+**スクリプトの繰り返し。** 回数がスクリプトに書かれている繰り返しを扱う。1 回ごとに文を並べて書くので、中にはどの文も書ける。
+
+- `FOR x IN (SELECT … FROM UNNEST([…]) AS a) DO`。要素は、同じ種類の定数（文字列、整数、真偽値、日付と時刻）か、それを項目に持つ、名前の付いた STRUCT。`SELECT` には `*` か列の名前だけを書く。`WHERE`、`ORDER BY`、`WITH OFFSET`、`TABLESAMPLE`、`PIVOT` などは書けない。
+- `WHILE`、`REPEAT`、それに、直下に `IF 条件 THEN BREAK; END IF;` が 1 つだけある `LOOP`。条件は整数の比較で、回数が、`DECLARE` と `SET` の書く整数から計算できるもの。
+  条件は毎回確かめるので、検証の成立は計算した回数に依らない。回数が違えば、正常な実行を証明できない。
+
+並べて書いた文と条件は、合わせて 500 まで。次のものは断る（4）: 回数がデータで決まる繰り返し、表やサブクエリを読む `FOR`、上のほかの `BREAK`、`CONTINUE`、ラベル、繰り返しの中の `RETURN`、
+エラーを受けた後に成功して終わりうる `EXCEPTION WHEN ERROR`。`CONTINUE` は、残りの文を `ELSE` に入れれば書かずに済む。
 
 **既定の値、ALTER TABLE、LIKE・COPY・CLONE。** スクリプトの文では、次のものも扱う。
 

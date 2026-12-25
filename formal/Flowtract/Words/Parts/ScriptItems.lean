@@ -90,14 +90,14 @@ reading_phrase sxInlined (fs : List Tree.ScopeFun) (m : Proto.Msg) : "解析器�
 reading_phrase sxPlainStatements : "書かれたまま解析器に渡す文の、構文木での種類の一覧" := Tree.plainStatements
 reading_noun sxPart : "スクリプトの部分" note "文、条件、または文の並びの、種類と、文字列の中での場所。" := Tree.Part
 reading_phrase sxStatementFlow (n : Nat) (w : Tree.Around) (last : Bool) (m : Proto.Msg) :
-    "構文木の文{m}を、分岐とハンドラーのあるスクリプトとして読んだ結果（開く深さの上限：{n}、後に何も実行されないか：{last}、周り：{w}、扱わない文があれば断る理由）" := Tree.statementFlow n w last m
-reading_phrase sxScriptFlow (m : Proto.Msg) : "スクリプトの構文木{m}の表す、分岐とハンドラーのあるスクリプト（扱わない文があれば断る理由）" := Tree.scriptFlow m
+    "構文木の文{m}を、分岐とハンドラーと繰り返しのあるスクリプトとして読んだ結果（開く深さの上限：{n}、後に何も実行されないか：{last}、周り：{w}、扱わない文があれば断る理由）" := Tree.statementFlow n w last m
+reading_phrase sxScriptFlow (m : Proto.Msg) : "スクリプトの構文木{m}の表す、分岐とハンドラーと繰り返しのあるスクリプト（扱わない文があれば断る理由）" := Tree.scriptFlow m
 reading_phrase sxCutsOf (o : Tree.Control.Op Tree.Part) : "並びの文{o}のために切り出すものの並び（作れなければ断る理由）" := Tree.cutsOf o
 reading_noun sxCut : "切り出すもの" note "スクリプトの文字列から切り出す場所、そこから作る文の種類、その文を実行するかどうかを決めるフラグ。" := Tree.Cut
 reading_phrase sxCutAllowed (c : Tree.Cut) : "{c}が、その場所で扱える文かどうかを確かめた結果（扱えなければ断る理由）" := c.allowed
 reading_phrase sxCutItem (sql whole : String) (known : Tree.Declared) (span : Nat × Nat) (c : Tree.Cut) :
     "スクリプト{sql}の{c}から作る文の種類、解析器に渡す文字列、文の後に宣言されている変数の組（書かれた文：{whole}、場所：{span}、文の前に宣言されている変数：{known}、扱わない文なら断る理由）" := c.item sql whole known span
-reading_phrase sxStructureWords : "スクリプトの構造を書く語のうち、どの文にも条件にも含まれないものの一覧" note "BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR。" := Tree.structureWords
+reading_phrase sxStructureWords : "スクリプトの構造を書く語のうち、どの文にも条件にも含まれないものの一覧" note "BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR。" := Tree.structureWords
 reading_phrase sxSilent (cs : List Char) : "文字の並び{cs}が、空白、注釈、セミコロン、構造を書く語だけから成るかどうか" := Tree.silent cs
 reading_phrase sxWhenOpen (g : Option Nat) (x y : String) : "フラグ{g}が立っているときだけ{x}を計算し、立っていなければ{y}になる SQL の式（フラグが値なしなら、元の式のまま）" := Tree.whenOpen g x y
 reading_phrase sxOpenName (k : Nat) : "番号{k}のフラグの値を持つ変数の名前" := Tree.openName k
@@ -146,9 +146,9 @@ reading_phrase sxVariableKeyFn : "変数の名前を小文字にそろえる関�
 reading_phrase sxValueText (t : Option String) (e : String) : "変数に入れる値を計算する、式{e}を型{t}に CAST する SQL の文字列（型が値なしなら、式を括弧で囲むだけ）" := Tree.valueText t e
 reading_phrase sxItemOf (sql whole : String) (known : Tree.Declared) (g : Option Nat) (span : Nat × Nat) (s : Tree.Shape) :
     "スクリプト{sql}の文{whole}（構文木での種類：{s}、場所：{span}）の、種類、解析器に渡す文字列、文の後に宣言されている変数の組（文の前に宣言されている変数：{known}、文を実行するかどうかを決めるフラグ：{g}、扱わない文なら断る理由）" := Tree.itemOf sql whole known g span s
-reading_phrase sxCutItems (d : List Tree.Served) (sql : String) (st : Tree.Cutting) (pos : Nat) (cs : List Char) (ps : List Tree.Cut) :
-    "スクリプト{sql}の先頭{pos}バイトより後ろの部分{cs}から、並び{ps}のとおりに切り出した文と条件の並び（途中の状態：{st}、契約が宣言した効果：{d}、切り出せなければ断る理由）"
-  note "その前後と間に、空白、注釈、セミコロン、構造を書く語（BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR）のほかの文字があれば、断る。" := Tree.cutItems d sql st pos cs ps
+reading_phrase sxCutItems (d : List Tree.Served) (sql : String) (l : Bool) (st : Tree.Cutting) (pos : Nat) (cs : List Char) (ps : List Tree.Cut) :
+    "スクリプト{sql}の先頭{pos}バイトより後ろの部分{cs}から、並び{ps}のとおりに切り出した文と条件の並び（途中の状態：{st}、契約が宣言した効果：{d}、繰り返しがあるか：{l}、切り出せなければ断る理由）"
+  note "その前後と間に、空白、注釈、セミコロン、構造を書く語（BEGIN、END、IF、THEN、ELSE、CASE、EXCEPTION、WHEN、ERROR、LOOP、WHILE、DO、REPEAT、FOR）のほかの文字があれば、断る。" := Tree.cutItems d sql l st pos cs ps
 
 /-! ## Script.Limits — the functions the translation of a script adds -/
 

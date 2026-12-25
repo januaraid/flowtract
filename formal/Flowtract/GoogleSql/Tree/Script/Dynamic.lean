@@ -152,15 +152,25 @@ def Token.variable? (t : Token) : Option String :=
 
 /-! ## The value of an expression that gives a text -/
 
-/-- The variables whose value is written in the script, with this value. The names are in lower case. -/
+/-- The variables whose value is written in the script, with this value. The names are in lower case. `x.f` is the field `f` of the variable `x` of a FOR. -/
 abbrev Texts := List (String × String)
 
-/-- 意味: `FORMAT` の `%s` と `%%` を、値で置き換えたもの。ほかの指定があるか、値の数が合わなければ「なし」。 -/
+/-- 意味: 名前 `x.f` の `x`。`.` が無ければ、名前の全体。 -/
+def owner (n : String) : String := String.ofList (n.toList.takeWhile (· != '.'))
+
+/-- 意味: 整数を 10 進数で書いた文字の並びであること。 -/
+def integral : List Char → Bool
+  | '-' :: c :: r => (c :: r).all Char.isDigit
+  | c :: r => (c :: r).all Char.isDigit
+  | [] => false
+
+/-- 意味: `FORMAT` の `%s`、`%d`（整数の値だけ）、`%%` を、値で置き換えたもの。ほかの指定があるか、値の数が合わなければ「なし」。 -/
 def formatted : List Char → List String → Option (List Char)
   | [], [] => some []
   | [], _ :: _ => none
   | '%' :: '%' :: r, vs => (formatted r vs).map ('%' :: ·)
   | '%' :: 's' :: r, v :: vs => (formatted r vs).map (v.toList ++ ·)
+  | '%' :: 'd' :: r, v :: vs => if integral v.toList then (formatted r vs).map (v.toList ++ ·) else none
   | '%' :: _, _ => none
   | c :: r, vs => (formatted r vs).map (c :: ·)
 
@@ -199,7 +209,11 @@ def guessOne (known : Texts) : (fuel : Nat) → List Token → Option (String ×
         else if t.kind == .word && t.chars.all Char.isDigit then
           -- 007 is the number 7, whose text is another one
           if t.chars.length == 1 || t.chars.head? != some '0' then some (String.ofList t.chars, rest) else none
-        else (t.variable?.bind (known.lookup ·)).map (·, rest)
+        else match rest with
+          | b :: f :: after =>
+            if b.is '.' then ((t.variable?.bind fun x => f.variable?.map fun y => x ++ "." ++ y).bind (known.lookup ·)).map (·, after)
+            else (t.variable?.bind (known.lookup ·)).map (·, rest)
+          | _ => (t.variable?.bind (known.lookup ·)).map (·, rest)
       | .sign =>
         if t.is '(' then
           (guessSum known n rest).bind fun x => match x.2 with
@@ -304,7 +318,7 @@ theorem fill_nil {s : String} {r : List Char} (h : fill [] .plain 0 (lex s.toLis
 
 /-- 意味: Flowtract が作る変数と一時テーブルの名前であること。`n` は、小文字にした名前。 -/
 def isOwn (n : String) : Bool :=
-  ["flowtract_if_", "flowtract_case_", "flowtract_using_", "flowtract_arg_", "flowtract_into_"].any fun p => p.toList.isPrefixOf n.toList
+  ["flowtract_if_", "flowtract_case_", "flowtract_using_", "flowtract_arg_", "flowtract_into_", "flowtract_saved_"].any fun p => p.toList.isPrefixOf n.toList
 
 /-- 意味: 括弧がすべて閉じていて、閉じ括弧が先に来ないこと。`n` は、開いている括弧の数。 -/
 def balanced : Nat → List Token → Bool
@@ -339,6 +353,28 @@ def dropsTemporary (ts : List Token) : Bool :=
   | [t] => t.variable?.any fun n => !n.toList.contains '.'
   | _ => false
 
+/-- 意味: `.` でつないだ名前を、並びの始まりから読んだもの。引用符の無い `-` があれば、どこまでが名前か決めずに「なし」。 -/
+def pathAt : List Token → Option String
+  | t :: d :: rest =>
+    match t.kind with
+    | .word | .name =>
+      if d.is '.' then (pathAt rest).map fun r => String.ofList (t.chars.filter (· != '`')) ++ "." ++ r
+      else if d.is '-' then none
+      else some (String.ofList (t.chars.filter (· != '`')))
+    | _ => none
+  | [t] => match t.kind with
+    | .word | .name => some (String.ofList (t.chars.filter (· != '`')))
+    | _ => none
+  | [] => none
+
+/-- 意味: 行を変える文が書くテーブルの名前。ほかの文では空。名前を読めなければ「なし」。`ts` は、`solid` を通した部分の並び。 -/
+def writes (ts : List Token) : Option (List String) :=
+  match (ts.take 2).map (·.upper) with
+  | ["INSERT", "INTO"] | ["DELETE", "FROM"] | ["MERGE", "INTO"] | ["TRUNCATE", "TABLE"] => (pathAt (ts.drop 2)).map ([·])
+  | "INSERT" :: _ | "UPDATE" :: _ | "DELETE" :: _ | "MERGE" :: _ => (pathAt (ts.drop 1)).map ([·])
+  | "TRUNCATE" :: _ => none
+  | _ => some []
+
 /-- 意味: `SELECT AS STRUCT` か `SELECT AS VALUE` があること。行が、列の並びでなく 1 つの値になる。 -/
 def givesValue : List Token → Bool
   | [] => false
@@ -351,14 +387,19 @@ def problem? (ts : List Token) : Option String :=
   let ss := solid ts
   if ss.isEmpty then some "an empty text"
   else if ts.any (·.kind == .broken) then some "a text with a quotation mark or a comment that is not closed"
-  else if ss.any fun t => t.variable?.any isOwn then some "a name that Flowtract uses itself (flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_)"
+  else if ss.any fun t => t.variable?.any isOwn then some "a name that Flowtract uses itself (flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_, flowtract_into_, flowtract_saved_)"
   else if makesRoutine ss then some "a statement that makes a function or a procedure"
   else none
 
 /-! ## Examples -/
 
+example : writes (solid (lex "MERGE `p.d.t` AS a USING s ON a.k = s.k WHEN MATCHED THEN DELETE".toList)) = some ["p.d.t"] ∧
+    writes (solid (lex "delete p.d.`t` WHERE x".toList)) = some ["p.d.t"] ∧ writes (solid (lex "SELECT 1".toList)) = some [] ∧
+    writes (solid (lex "INSERT a-b.d.t VALUES (1)".toList)) = none := by decide +kernel
+
 example : guessText [("t", "p.d.orders")] "'SELECT * FROM `' || t || \"` WHERE a = 'x'\"" = some "SELECT * FROM `p.d.orders` WHERE a = 'x'" := by decide +kernel
 example : guessText [("t", "orders")] "FORMAT('DELETE FROM %s WHERE n %% 2 = ?', CONCAT('p.', T))" = some "DELETE FROM p.orders WHERE n % 2 = ?" := by decide +kernel
+example : guessText [("r.t", "a")] "FORMAT('x_%s_%d', R.t, 3)" = some "x_a_3" := by decide +kernel
 example : guessText [] "(SELECT s FROM t)" = none := by decide +kernel
 example : guessText [] "CONCAT('t', 7)" = some "t7" ∧ guessText [] "CONCAT('t', 007)" = none := by decide +kernel
 example : dropsTemporary (solid (lex "DROP TABLE IF EXISTS tmp".toList)) = true ∧ dropsTemporary (solid (lex "DROP TABLE `p.d.t`".toList)) = false ∧

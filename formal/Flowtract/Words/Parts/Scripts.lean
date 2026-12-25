@@ -1,5 +1,6 @@
 import Flowtract.Words.Parts.ScriptItems
 import Flowtract.Words.Parts.ScriptRead
+import Flowtract.GoogleSql.Tree.Script.Loops
 
 /-!
 # Flowtract.Words.Parts.Scripts — words for texts, procedures, transactions and outside processing in a script
@@ -36,5 +37,31 @@ reading_names Flowtract.GoogleSql.Tree.undeclared_refused : "served" => "宣言�
 reading_names Flowtract.GoogleSql.Tree.transactions_closed : "sql" => "スクリプト", "cs" => "文の並び", "inside" => "開始済みか"
 reading_names Flowtract.GoogleSql.Tree.hidden_unseen : "s" => "見えるもの", "names" => "隠した名前", "n" => "変数の名前"
 reading_names Flowtract.GoogleSql.Tree.Dynamic.fill_nil : "s" => "実行する文字列", "r" => "置き換えた後の文字"
+
+/-! ## Loops (`GoogleSql.Tree.Script.Loops`) -/
+
+reading_noun lpProg (α : Type) : "{α}を文とする、繰り返しのあるスクリプト" note "文、分岐、ハンドラー、FOR、条件で抜ける繰り返しから成る。" := Tree.Control.Prog α
+reading_noun lpLoop (α : Type) : "{α}を文とする、繰り返しの検査" note "条件、条件がどちらのときに抜けるか、抜けるときの文、続けるときの文の場所。" := Tree.Control.Loop α
+reading_phrase lpEnds {α σ : Type} (W : Tree.Control.World α σ) (p : Tree.Control.Prog α) (s : σ) (o : Tree.Control.Out σ) :
+    "{W}のもとで、繰り返しのあるスクリプト{p}を状態{s}から実行して、{o}になりうる" := p.Ends W s o
+reading_phrase lpOver {α σ : Type} (W : Tree.Control.World α σ) (p : Tree.Control.Prog α) (s : σ) :
+    "{W}のもとで、{p}を状態{s}から実行して、どこかの繰り返しが、見込みの回数を超えて続きうる"
+  note "終わらない実行があれば、これが成り立つ。" := p.Over W s
+reading_phrase lpUnroll {α : Type} (p : Tree.Control.Prog α) : "{p}の繰り返しを、見込みの回数だけ並べて書いたスクリプト"
+  note "条件で抜ける繰り返しでは、見込みより早く抜けることと、見込みを超えて続くことを、失敗として書く。" := p.unroll
+reading_phrase lpClosed {α : Type} (p : Tree.Control.Prog α) :
+    "{p}のどのハンドラーも、決して成功して終わらないか、条件で抜ける繰り返しと関わらないかどうか"
+  note "関わらないとは、ブロックの中にもハンドラーの中にも、条件で抜ける繰り返しが無いこと。" := p.closed
+reading_phrase lpLoose {α : Type} (p : Tree.Control.Prog α) : "{p}に、条件で抜ける繰り返しがあるかどうか" := p.loose
+reading_phrase lpRepeats {α : Type} (p : Tree.Control.Prog α) : "{p}に、繰り返しがあるかどうか" := p.repeats
+reading_phrase lpSize {α : Type} (p : Tree.Control.Prog α) : "{p}の繰り返しを並べて書いたときの、文と条件の数" := p.size
+reading_phrase lpGoes {α σ : Type} (W : Tree.Control.World α σ) (d : Tree.Control.Loop α) (A B : σ → Tree.Control.Out σ → Prop) (n : Nat) (s t : σ) :
+    "{W}のもとで、検査{d}の繰り返しが、状態{s}から、抜けずに{n}回終えて状態{t}になりうる（検査の前の文の結果：{A}、後の文の結果：{B}）" := d.Goes W A B n s t
+reading_phrase lpStops {α σ : Type} (W : Tree.Control.World α σ) (d : Tree.Control.Loop α) (A B : σ → Tree.Control.Out σ → Prop) (s : σ) (o : Tree.Control.Out σ) :
+    "{W}のもとで、検査{d}の繰り返しが、状態{s}から始めた 1 回の中で、{o}で終わりうる（検査の前の文の結果：{A}、後の文の結果：{B}）" := d.Stops W A B s o
+
+reading_names Flowtract.GoogleSql.Tree.Control.unroll_ok : "W" => "文の働き", "p" => "スクリプト", "s" => "始まりの状態"
+reading_names Flowtract.GoogleSql.Tree.Control.unroll_exact : "W" => "文の働き", "p" => "スクリプト", "s" => "始まりの状態", "o" => "結果"
+reading_names Flowtract.GoogleSql.Tree.Control.loops_ok : "W" => "文の働き", "p" => "スクリプト", "ops" => "文の並び", "n" => "フラグの番号", "s" => "始まりの状態", "f" => "始まりのフラグの値"
 
 end Flowtract.Words
