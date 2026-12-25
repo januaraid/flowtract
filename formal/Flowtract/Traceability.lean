@@ -914,7 +914,7 @@ def requirements : List Entry := [
             "作成の状態のマニフェストの nodes の、シードでないどの要素についてもノードがあり（シードは入力テーブルとして読む。この要件の別の条件）、作成のクエリはその compiled_code（テーブルか増分更新のノードで、契約が強制されていれば、dbt と同じく、宣言された列をこの順で選ぶ問い合わせで包んだもの）、依存先は depends_on.nodes を名前に直したもの（一時的なモデルは、その依存先に置き換える）に、増分更新のモデルでは、どれかのコンパイル結果のコードに（注釈と文字列リテラルの外で）名前が書かれている、宣言されたソースを加えたもの、増分更新のノードとして読み取られたなら、増分クエリは増分の状態のマニフェストの同じノードの compiled_code そのものである。方式が microbatch のモデルでは、どのクエリにも、dbt がバッチごとに加える期間の条件を付ける（batchedQuery）。全件更新のクエリは、全件更新のコンパイル結果の同じノードの compiled_code を作成のクエリと同じに扱ったもので、作り直さないと宣言されたモデルでは「なし」である（node_read）。補助の節（exposures、unit_tests など）のどの要素についてもノードがあり、sources のどの要素も宣言されたソースにある。同じプロジェクトのノードが作るテーブルを指すソースは、そのノードと取り違えないように識別名（unique_id）で運び、それを読むモデルだけを対応範囲外とする。", .heading "dbt の snapshot", "snapshot は、方法（timestamp と check）、キー、消えたキーの扱い、列の名前などの宣言をすべて読めれば、作り直されることの無い増分更新のノードとして読み取る。作成のクエリは、compiled_code の行に dbt の列を加えたもの、増分クエリは compiled_code そのもので、更新の文は、読んだ宣言から書く（snapshot_read）。上の node_read は、snapshot でない要素について述べる。", .heading "dbt の依存先と関数", "depends_on が挙げるものは、関数を含めて、どれも依存先に残る。読む要素が、モデル、プログラムがテーブルを作るモデル、snapshot、一時的なモデル、補助の節の要素のどれでも同じである（dependency_kept）。一時的なモデルだけは、その依存先に置き換わる。規則の知らないキーを持つ一時的なモデルの SQL を埋め込む要素は、理由つきで対応範囲外とする（ephemeral_problem_unsupported）。節 functions の関数は、定義することのほかに何も送らなければ操作として読み、フックがあるものと、標準でない方法で作るものは、理由つきで対応範囲外とする（function_problem_unsupported）。したがって、それに依存するテーブルも断る。",
             .heading "共通",
             "更新は、書かれた方式とキーに対応づけの規則（REQ-32）を当て、更新の文を変えるほかの設定を反映したものである。更新の文を書くのに要る宣言（方式、キー、条件、分割、更新する列）も、ノードに付ける。"]
-          trust := "table_read、actions_read、node_read、snapshot_read、entries_read は、読み取りの規則の定義が、成果物の JSON の値の要素ごとに何を読むかを述べる。成果物のキーの意味の取り方（どのキーが作成のクエリか、など）が正しいことの保証ではない（信頼境界）。" }, statements := [``Flowtract.Adapter.Dataform.table_read, ``Flowtract.Adapter.Dataform.actions_read, ``Flowtract.Adapter.Dataform.step_disabled, ``Flowtract.Adapter.Dataform.steps_handed_over, ``Flowtract.Adapter.Dbt.node_read, ``Flowtract.Adapter.Dbt.snapshot_read, ``Flowtract.Adapter.Dbt.entries_read, ``Flowtract.Adapter.Dbt.dependency_kept, ``Flowtract.Adapter.Dbt.ephemeral_problem_unsupported, ``Flowtract.Adapter.Dbt.function_problem_unsupported, ``Flowtract.Adapter.pointer_taken_unsupported] },
+          trust := "table_read、actions_read、node_read、snapshot_read、entries_read は、読み取りの規則の定義が、成果物の JSON の値の要素ごとに何を読むかを述べる。成果物のキーの意味の取り方（どのキーが作成のクエリか、など）が正しいことの保証ではない（信頼境界）。" }, statements := [``Flowtract.Translate.step_entries, ``Flowtract.Adapter.Dataform.table_read, ``Flowtract.Adapter.Dataform.actions_read, ``Flowtract.Adapter.Dataform.step_disabled, ``Flowtract.Adapter.Dataform.steps_handed_over, ``Flowtract.Adapter.Dbt.node_read, ``Flowtract.Adapter.Dbt.snapshot_read, ``Flowtract.Adapter.Dbt.entries_read, ``Flowtract.Adapter.Dbt.dependency_kept, ``Flowtract.Adapter.Dbt.ephemeral_problem_unsupported, ``Flowtract.Adapter.Dbt.function_problem_unsupported, ``Flowtract.Adapter.pointer_taken_unsupported] },
       { title := "誤りを報告しているコンパイル結果、--empty を付けた・別のコマンドの・別の実行の・SQL を変えうる引数を付けたコンパイル結果、同じコンパイル結果を 2 つの役割で渡したもの、全件更新の指定の記録が役割に合わないコンパイル結果は、使えないとし、操作 read は「入力が使えない」（終了コード 3）で終わる",
         description := {
           summary := "本番で実行される SQL と違うものになりうるコンパイル結果や、取り違えたコンパイル結果を、検証の入力にしない。使えない理由が一つでもある読み取りについての判定は、ほかに何が書かれていても、どの対象が指定されていても、「入力が使えない」（終了コード 3）である。"
@@ -996,11 +996,11 @@ def requirements : List Entry := [
             .heading "dbt",
             "フックは一つずつ別のジョブで、pre-hook、本体、post-hook の順に送る。`sql_header` は本体と同じジョブの先頭に置く。フックの中の `{{ this }}` とその部分（`this.schema` など）、`{{ ref(…) }}`、`{{ source(…) }}` は、テーブルの名前に置き換わる。`ref` と `source` が指せるのは、そのモデルが依存すると書かれたものだけである。ほかの Jinja を含むフック、同じ名前のマクロがあるプロジェクトでこれらの語を使うフック、文として終わっていない `sql_header` などは、対応範囲外の理由になる。`transaction: false` のフックは、dbt が表・ビュー・増分更新のモデルでは実行しないので、送るものに入れず、警告で知らせる。モデルと snapshot が対応範囲外でなければ、実行される、空白だけでないフックは、どの実行の種類でも、すべて、書かれた順に、一つずつのジョブとして載る（Dbt.hooks_kept）。",
             .heading "変換",
-            "クエリの前後の文字列は、すべて、この順で、変換が読むスクリプトに入る（jobs_texts）。変換が結果を渡したなら、そのスクリプトは最後まで読んである（step_passed）。"]
+            "クエリの前後の文字列は、すべて、書かれたとおりに、本体の文の前か後か、別のジョブに置いて、変換が読むスクリプトに入る（jobs_texts）。変換が結果を渡したなら、そのスクリプトは最後まで読んである（step_around、step_passed）。渡された変換のノードは、対応範囲外の理由の無い要素から読み取ったものなので（step_entries）、ここの読み取りの命題は、どれもそのノードに当てはまる。"]
           scope := "読み取りは、SQL の中身を解析しない。テーブルと増分更新のノードがクエリのほかに送る SQL は、変換（translate）が、文ごとに解析して変換する。意味を定めていない文があれば断る。操作の文も、同じように読む。操作だけについての決まりは、別の条件が述べる。前後に SQL を送る論理ビューは、行も列も変えない文だけを送るもののほかは断る。"
           limits := "載らないフックは、空白だけのものと、dbt が実行しないものである。dbt の本体のジョブについて述べるのは、最後が本体の文であることだけである。"
           trust := "フレームワークが、成果物に書かれたものをこの順で送ること。" },
-        statements := [``Flowtract.Adapter.Dataform.sends_written, ``Flowtract.Translate.step_layout, ``Flowtract.Adapter.Dbt.sends_written, ``Flowtract.Adapter.Dbt.hooks_kept, ``Flowtract.Adapter.jobs_texts, ``Flowtract.Translate.step_passed, ``Flowtract.Adapter.hookText_verbatim, ``Flowtract.Adapter.hookText_rendered, ``Flowtract.Adapter.Dbt.hook_names_dependency, ``Flowtract.Adapter.Dbt.unwritable_setting_unsupported] },
+        statements := [``Flowtract.Adapter.Dataform.sends_written, ``Flowtract.Translate.step_layout, ``Flowtract.Adapter.Dbt.sends_written, ``Flowtract.Adapter.Dbt.hooks_kept, ``Flowtract.Adapter.jobs_texts, ``Flowtract.Translate.step_around, ``Flowtract.Translate.step_entries, ``Flowtract.Translate.step_passed, ``Flowtract.Adapter.hookText_verbatim, ``Flowtract.Adapter.hookText_rendered, ``Flowtract.Adapter.Dbt.hook_names_dependency, ``Flowtract.Adapter.Dbt.unwritable_setting_unsupported] },
       { title := "ツールが自分の文にそのまま書き込む設定の文字列は、前後の括弧や引用符を閉じず、新しい文を始めない。そうでなければ、そのノードは対応範囲外になる",
         description := {
           summary := "分割の式、更新の条件、キー、`OPTIONS` の値、契約の列の型と制約、権限を与える相手などは、プロジェクトに書かれた文字列のまま、ツールの作る文の途中に入る。その文字列が括弧や引用符を閉じて文を終わらせると、ツールは、Flowtract が読んだものと違うテーブルを作りうる。そうなりうる文字列は受け付けない。"
@@ -1014,6 +1014,7 @@ def requirements : List Entry := [
             .heading "Dataform", "uniqueKey、where、updatePartitionFilter、incrementalPredicates、partitionBy、clusterBy、additionalOptions。where と updatePartitionFilter は、ツールが直後に書く改行と合わせて調べるので、末尾に注釈があってもよい。",
             .heading "dbt", "unique_key、predicates、incremental_predicates、partitions、merge_update_columns、OPTIONS に書かれる 8 つの設定、強制される契約の列の名前と型と制約、grants の役割と相手、関数の引数の名前と型・結果の型・本体・Python の関数の設定（契約だけで扱う関数でも）。契約の名前と型は、ビューでも調べる。dbt が、確認の問い合わせに書くからである。"]
           limits := [.list [
+            "渡された変換の、依存閉包のノードについての命題（step_texts）が述べるのは、Dataform の uniqueKey から additionalOptions までと、dbt の更新の宣言、強制される契約の列の名前と型、OPTIONS に書かれる設定、関数である。制約と grants については、要素ごとの命題だけが述べる。",
             "次のものは、読み取りの定義が調べるが、この条件の命題は述べない。dbt の分割、クラスタリング、パーティションの有効期限、スナップショットの式、シードの設定、sql_header とフック、Dataform のパーティションの有効期限と絞り込みの必須化。",
             "stands_alone は、二つの仮定（前後の文字が、文字列の端の部分とつながらないこと）のもとで、どの前後の文についても述べる。ツールのひな形の、書き込まれる場所の前後の文字がこの仮定を満たすことは、調べた版のひな形を読んで確かめたもので、証明していない。",
             "grants についての命題は、断る理由が無いときに役割と相手の文字列に含まれない文字を述べる。GRANT の文の部分については述べない。",
@@ -1026,7 +1027,7 @@ def requirements : List Entry := [
           ``Flowtract.Adapter.Dataform.written_text_unsupported, ``Flowtract.Adapter.Dataform.clause_text_unsupported, ``Flowtract.Adapter.Dataform.option_text_unsupported,
           ``Flowtract.Adapter.Dbt.written_text_unsupported, ``Flowtract.Adapter.Dbt.option_unsupported, ``Flowtract.Adapter.Dbt.contract_text_unsupported,
           ``Flowtract.Adapter.Dbt.constraint_unsupported, ``Flowtract.Adapter.quoted_body, ``Flowtract.Adapter.Dbt.function_texts_alone, ``Flowtract.Adapter.Dbt.function_problem_unsupported, ``Flowtract.Adapter.Dbt.grants_plain, ``Flowtract.GoogleSql.Tree.grantRefusal_plain,
-          ``Flowtract.Adapter.Dbt.supported_kinds, ``Flowtract.Adapter.Dataform.supported_kinds] },
+          ``Flowtract.Adapter.Dbt.supported_kinds, ``Flowtract.Adapter.Dataform.supported_kinds, ``Flowtract.Translate.step_texts] },
       { title := "結果は変えないが、成果物の外の事実に依る設定があれば、そのノードの名前と確認する事実を、警告として挙げる",
         description := {
           summary := "分割、列の違いの扱い、ポリシータグなど、実行の成否や読める範囲が実際のテーブルや環境に依る設定は、それだけを理由に断らず、何を確かめればよいかを知らせる。"
@@ -1046,7 +1047,7 @@ def requirements : List Entry := [
             situation := "列には丸め方を書いてあり、分割の列も SQL を読めば分かる"
             wants := "SQL から決まることを確かめさせられずに、自分にしか分からないことだけを確かめる" }
           limits := "ここに挙げた 4 つの設定について述べる。ほかの設定の前提は、設定の分類の表に、キーごとに書いてある。型の一覧と、分割の列で絞っているとする条件の形が、公式文書のとおりであることは、信頼する。絞っていると分からない形では、確認を求める。" },
-        statements := [``Flowtract.GoogleSql.Tree.roundingNotes_iff, ``Flowtract.GoogleSql.Tree.rounded_once, ``Flowtract.Translate.rounds_sound, ``Flowtract.Translate.step_layout, ``Flowtract.Translate.Script.Ends.laid, ``Flowtract.Translate.step_filter, ``Flowtract.Translate.step_flag_warned, ``Flowtract.GoogleSql.Tree.Scan.pruned_filter,
+        statements := [``Flowtract.GoogleSql.Tree.roundingNotes_iff, ``Flowtract.GoogleSql.Tree.rounded_once, ``Flowtract.Translate.step_rounds, ``Flowtract.Translate.rounds_sound, ``Flowtract.Translate.step_layout, ``Flowtract.Translate.Script.Ends.laid, ``Flowtract.Translate.step_filter, ``Flowtract.Translate.step_flag_warned, ``Flowtract.GoogleSql.Tree.Scan.pruned_filter,
           ``Flowtract.GoogleSql.Tree.Expr.prunes_or, ``Flowtract.Translate.step_collation, ``Flowtract.Translate.step_premises_kept] },
       { title := "LIKE、COPY、CLONE の元のテーブルをパイプラインのノードが作るなら、新しいテーブルが引き継ぐものを持たないことは変換が確かめ、外部で確認する前提にするのは、パイプラインの外のテーブルについてだけである",
         description := {
@@ -1066,10 +1067,9 @@ def requirements : List Entry := [
             who := "ノードの種類をビューからテーブルに変えたデータ開発者"
             situation := "説明を付ける ALTER VIEW の文が、前のまま残っている"
             wants := "実行すると失敗する文が残っていることを、正常に実行できると報告される前に知る" }
-          technical := "スクリプトの読み取りは、文に書かれた種類を残す（Scope.passOver、Done.kinds）。すべてのノードを読んだ後に、プロジェクトのノードの種類と比べる（kindFault?）。渡された変換は、この検査を通っている（step_kinds）。"
-          limits := "文に書かれた種類を残すことは、読み取りの定義のとおりであり、定理では述べない。"
+          technical := "スクリプトの読み取りは、文に書かれた種類を、変換が終わるまで残す（item_object、Finished）。すべてのノードを読んだ後に、プロジェクトのノードの種類と比べる（kindFault?）。そこで、渡された変換のどのスクリプトの、どの GRANT と ALTER についても言える（step_kinds）。"
           trust := "ノードの種類が、BigQuery にあるもののとおりであること。" },
-        statements := [``Flowtract.Translate.step_kinds, ``Flowtract.Translate.kinds_sound] },
+        statements := [``Flowtract.Translate.step_kinds, ``Flowtract.GoogleSql.Tree.item_object, ``Flowtract.Translate.kinds_sound] },
       { title := "分割とクラスタ化が変わるために必ず失敗すると分かる CREATE OR REPLACE TABLE と ALTER TABLE は、変換が断る",
         description := {
           summary := "在るテーブルを置き換える文は、分割とクラスタ化が分かっていて、同じときだけ受け付ける。分割かクラスタ化に使われた列は、消すことも、名前を変えることも、別の型にすることも受け付けない。分割とクラスタ化が分からないテーブルの列を変えるときは、そのような列でないことを、前提に挙げる。"
@@ -1635,7 +1635,7 @@ def requirements : List Entry := [
       { title := "スクリプトが呼び出す処理のうち、効果を宣言した契約が 1 つも無いものは、効果が無いとみなさずに断る",
         description := {
           summary := "スクリプトが自分では作らない手続きの呼び出しと、スクリプトから計算できない文字列の実行が、何を読み、何を書くかは、SQL からは分からない。契約が効果を宣言していなければ、分からないままに断る。"
-          technical := "契約の効果は、処理の名前か書かれたままの文、読むテーブル、結果の行き先（テーブルか変数）を述べる（Core.OutsideEffect）。同じ処理についての契約の全部が、その処理の効果の全部の宣言になる。契約の無い呼び出しは、文を書き直す処理が断る（undeclared_refused）。渡された変換のどのスクリプトでも、呼び出す処理には契約がある（step_effects）。"
+          technical := "契約の効果は、処理の名前か書かれたままの文、読むテーブル、結果の行き先（テーブルか変数）を述べる（Core.OutsideEffect）。同じ処理についての契約の全部が、その処理の効果の全部の宣言になる。契約の無い呼び出しは、文を書き直す処理が断る（undeclared_refused）。渡された変換のどのスクリプトでも、呼び出す処理には契約があり、宣言された効果のどれもが、その呼び出しの所に、文として置いてある（step_effects）。"
           outOfScope := "宣言された効果が、処理のする事の全部であること。"
           limits := "宣言が 1 つでもあり、ほかの効果が書かれていないことは、見つけられない。"
           scene := some {
@@ -2106,7 +2106,7 @@ def requirements : List Entry := [
           outOfScope := "早い評価に依る反例が、実際の BigQuery で起こること。"
           technical := "書かれた順の評価は、条件をクエリの中の書かれた位置に置いた実行計画の計算である。その計算が結果を持たないときだけを失敗と数え、AND や IF の要らないオペランドや、条件が落とした行の上のエラーだけでは、失敗としない。失敗の原因の一覧（Closure.failures）も、この評価だけから計算する。一覧が空でないのは評価が失敗するときだけであり、式とは別に計算する部分がどれも値を持つ失敗には、必ず原因が挙がる（failures_told）。挙がる式は、その演算が書かれた順の評価で読む行の上で、値を持たない（failures_place）。反例が示すエラーと、述べた原因は、この一覧の中になければならない。反例のデータは、どちらであるかを述べる欄を持ち、書かれた順と述べるデータは、その評価が述べた結果を示すときにだけ確認される。式の中の副問い合わせと外部の関数の呼び出しは、囲む IF などが必要としない行でも計算するので、それが失敗する実行を示す反例は、書かれた順とは述べられず、早い評価のほうに数える（IN の左の式の失敗も同じである）。それがあるパイプラインでも、失敗が別の所にあるなら、書かれた順と述べられる。スクリプトの IF や CASE の、通らない分岐の文は、どの部分も計算されないので、失敗の原因にならない。"
           limits := "失敗の反例で確認するのは、書かれた順の評価が、式の中の副問い合わせや外部の関数の呼び出しの失敗によらずに失敗することと、示したエラーがその失敗の原因の 1 つであることである。ほかに原因が無いことは述べない。書かれた順とは、SQL の解析器の答えの問い合わせの順序である。HAVING、QUALIFY、LIMIT のある SELECT の並びは、そこでは条件より前に計算されるので、条件が除くグループや行の上の失敗も、書かれた順で起こるものに入る（HAVING では、並びの中のウィンドウ関数と、その値を使う計算を除く。その引数の中の集約は除かない）。BigQuery がそれを計算するかどうかは述べない。" },
-        statements := [``Flowtract.Verify.postRefutes_written, ``Flowtract.Verify.runRefutes_written, ``Flowtract.Verify.refutes_names, ``Flowtract.GoogleSql.Core.Closure.failures_told, ``Flowtract.GoogleSql.Core.Closure.failures_place] },
+        statements := [``Flowtract.Verify.postRefutes_written, ``Flowtract.Verify.runRefutes_written, ``Flowtract.Verify.confirmed_names, ``Flowtract.Verify.refutes_names, ``Flowtract.GoogleSql.Core.Closure.failures_told, ``Flowtract.GoogleSql.Core.Closure.failures_place] },
       { title := "確認された反例の入力には、宣言されたすべての入力テーブルと、既に在る増分更新のテーブルを、すべての列とともに持つ完全な入力データベースが、形式モデルの上に存在する",
         description := {
           summary := "確認された反例の入力には、値のモデルに入らない列も含めて、宣言された全部の列を持つ入力データベースが、形式モデルの上で在ることが示されている（値のモデルに入らない列の中身は、抽象的な値である）。"
@@ -3540,7 +3540,7 @@ def requirements : List Entry := [
                                                                                                                                                           who := "フレームワークを更新したデータ開発者"
                                                                                                                                                           situation := "新しい版で加わった設定が、成果物に初めて現れた"
                                                                                                                                                           wants := "Flowtract が知らない設定を読み飛ばしたまま検証することを防ぎ、その設定の名前を知る" }, technical := "ノードの中のオブジェクト（Dataform: target、canonicalTarget、dependencyTargets の要素、actionDescriptor と、その columns の要素、bigquery と、その additionalOptions。dbt: depends_on、columns の各列の記述、設定の contract・フック・partition_by）のキーも、同じ規則で分類する。そのどれかに、知らないキー（Dataform の actionDescriptor.compilationMode など）か、使われている機能のキーがあれば、そのテーブル・モデルは、対応しているノードとして読み取られない（table_nested_key_unsupported、model_nested_key_unsupported）。「効果が無い」と分類したキーの値の中は見ない（その分類が「中の何も影響しない」という判断である）。対応していない種別のノードは、種別そのものが理由になる。何も報告されないオブジェクトのキーは、上の例外を除いてすべて表にあり、機能のキーはどれも既定値である。そのようなキーを持つテーブル・モデルから読み取ったノードには、対応範囲の外にある理由が必ず付く。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。それと dbt-bigquery が読む設定とは、成果物の中で同じ形をしていて、見分けられない。調べた版では、dbt と調べた dbt-bigquery が読むキーの一覧があるので、知らないキーを受け入れ、読まれないことを確認する警告を付ける（custom_key_warned）。調べていない版では、知らないキーとして断る（custom_key_unsupported、model_nested_key_unsupported）。版の判定に使うのは、成果物に書かれた dbt の版だけである。宣言されたソース（Dataform の declarations）が規則に合わないときの理由は、それに依存するテーブルに付ける（declaration_unsupported）。dbt の snapshot では、どの版でも、設定の知らないキーを受け入れない（snapshot_unclassified_key）。読めない宣言（timestamp と check のほかの方法など）と、transaction が false のフックの SQL も、対応範囲の外にある理由になる（snapshot_unread_unsupported、snapshot_outside_hook）。どの snapshot についても、外で確認する事実を、名前を付けた警告で挙げる（snapshot_warned）。Dataform の `onSchemaChange` は、値も調べる。`IGNORE`、`FAIL`、`EXTEND`、`SYNCHRONIZE` のほかの値は、意味が分からないので断る（schema_policy_unsupported）。", trust := "どのキーをどう分類するかの表そのもの（調べた版の成果物とキーの文書上の意味からの判断である）。調べた版の dbt で受け入れる知らないキーを、dbt も dbt-bigquery も読まないこと。dbt-bigquery の版は成果物に書かれていないので、調べた版であることは確かめない。" },
-        statements := [``Flowtract.Adapter.classify_unknown, ``Flowtract.Adapter.classify_feature, ``Flowtract.Adapter.classify_nil, ``Flowtract.Adapter.classifyAt_unknown, ``Flowtract.Adapter.Dataform.table_unknown_or_feature_unsupported, ``Flowtract.Adapter.Dataform.table_nested_unsupported, ``Flowtract.Adapter.Dbt.model_unknown_or_feature_unsupported, ``Flowtract.Adapter.Dbt.model_nested_unsupported, ``Flowtract.Adapter.supportedKind_iff_unsupported_nil, ``Flowtract.Adapter.unsupported_node_rejected, ``Flowtract.Adapter.Dataform.table_nested_key_unsupported, ``Flowtract.Adapter.Dbt.model_nested_key_unsupported, ``Flowtract.Adapter.Dbt.custom_key_unsupported, ``Flowtract.Adapter.Dbt.custom_key_warned, ``Flowtract.Adapter.Dbt.unread_nowhere, ``Flowtract.Adapter.Dataform.declaration_unsupported, ``Flowtract.Adapter.Dataform.schema_policy_unsupported, ``Flowtract.Adapter.Dbt.snapshot_unclassified_key, ``Flowtract.Adapter.Dbt.snapshot_unread_unsupported, ``Flowtract.Adapter.Dbt.snapshot_outside_hook, ``Flowtract.Adapter.Dbt.snapshot_warned] },
+        statements := [``Flowtract.Translate.step_entries, ``Flowtract.Adapter.classify_unknown, ``Flowtract.Adapter.classify_feature, ``Flowtract.Adapter.classify_nil, ``Flowtract.Adapter.classifyAt_unknown, ``Flowtract.Adapter.Dataform.table_unknown_or_feature_unsupported, ``Flowtract.Adapter.Dataform.table_nested_unsupported, ``Flowtract.Adapter.Dbt.model_unknown_or_feature_unsupported, ``Flowtract.Adapter.Dbt.model_nested_unsupported, ``Flowtract.Adapter.supportedKind_iff_unsupported_nil, ``Flowtract.Adapter.unsupported_node_rejected, ``Flowtract.Adapter.Dataform.table_nested_key_unsupported, ``Flowtract.Adapter.Dbt.model_nested_key_unsupported, ``Flowtract.Adapter.Dbt.custom_key_unsupported, ``Flowtract.Adapter.Dbt.custom_key_warned, ``Flowtract.Adapter.Dbt.unread_nowhere, ``Flowtract.Adapter.Dataform.declaration_unsupported, ``Flowtract.Adapter.Dataform.schema_policy_unsupported, ``Flowtract.Adapter.Dbt.snapshot_unclassified_key, ``Flowtract.Adapter.Dbt.snapshot_unread_unsupported, ``Flowtract.Adapter.Dbt.snapshot_outside_hook, ``Flowtract.Adapter.Dbt.snapshot_warned] },
       { title := "組み込み以外のパッケージのマクロがあることだけを理由に、dbt の成果物を拒否しない",
         description := {
           summary := "プロジェクトや導入したパッケージのマクロを足しても、読み取りの結果で変わるのは警告だけである。組み込みのマクロに取って代わりうる名前のマクロでも同じである。"

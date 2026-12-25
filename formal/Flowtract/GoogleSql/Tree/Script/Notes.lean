@@ -13,26 +13,29 @@ namespace Flowtract.GoogleSql.Tree
 
 open Flowtract.Proto (Msg)
 
+/-- 意味: `x` が読めたなら、その後に見えるものの並び `p` に、`l` がすべて残っていること。`p` は、記録（`Scope.notes`）か、読み飛ばした文の対象の種類（`Scope.kinds`）。 -/
+def Keeps {α γ : Type} (p : Scope → List γ) (l : List γ) (x : V (α × Scope)) : Prop := ∀ r, x = .ok r → l ⊆ p r.2
+
 /-- 意味: `x` が読めたなら、その後に見えるものにも、記録 `l` がすべて残っていること。 -/
-def Retains {α : Type} (l : List String) (x : V (α × Scope)) : Prop := ∀ r, x = .ok r → l ⊆ r.2.notes
+abbrev Retains {α : Type} (l : List String) (x : V (α × Scope)) : Prop := Keeps Scope.notes l x
 
-variable {α β : Type} {l : List String}
+variable {α β γ : Type} {p : Scope → List γ} {l : List γ}
 
-theorem retains_ok {a : α} {s : Scope} (h : l ⊆ s.notes) : Retains l (.ok (a, s) : V (α × Scope)) := fun _ e => by cases e; exact h
+theorem retains_ok {a : α} {s : Scope} (h : l ⊆ p s) : Keeps p l (.ok (a, s) : V (α × Scope)) := fun _ e => by cases e; exact h
 
-theorem retains_refuse {r : ReadRefusal} : Retains l (refuse r : V (α × Scope)) := nofun
+theorem retains_refuse {r : ReadRefusal} : Keeps p l (refuse r : V (α × Scope)) := nofun
 
-theorem retains_notCovered {a b c : String} : Retains l (notCovered a b c : V (α × Scope)) := nofun
+theorem retains_notCovered {a b c : String} : Keeps p l (notCovered a b c : V (α × Scope)) := nofun
 
-theorem retains_bind {x : V β} {f : β → V (α × Scope)} (h : ∀ b, x = .ok b → Retains l (f b)) : Retains l (x >>= f) := fun r e =>
+theorem retains_bind {x : V β} {f : β → V (α × Scope)} (h : ∀ b, x = .ok b → Keeps p l (f b)) : Keeps p l (x >>= f) := fun r e =>
   let ⟨b, h1, h2⟩ := bind_ok.1 e
   h b h1 r h2
 
-theorem retains_refused {r : ReadRefusal} {f : β → V (α × Scope)} : Retains l (refuse r >>= f) := nofun
+theorem retains_refused {r : ReadRefusal} {f : β → V (α × Scope)} : Keeps p l (refuse r >>= f) := nofun
 
-theorem retains_uncovered {a b c : String} {f : β → V (α × Scope)} : Retains l (notCovered a b c >>= f) := nofun
+theorem retains_uncovered {a b c : String} {f : β → V (α × Scope)} : Keeps p l (notCovered a b c >>= f) := nofun
 
-theorem retains_ite {c : Prop} [Decidable c] {x y : V (α × Scope)} (hx : Retains l x) (hy : Retains l y) : Retains l (if c then x else y) := by
+theorem retains_ite {c : Prop} [Decidable c] {x y : V (α × Scope)} (hx : Keeps p l x) (hy : Keeps p l y) : Keeps p l (if c then x else y) := by
   split <;> assumption
 
 theorem relies_noted (s : Scope) (x : ScopeTable) (cols : List String) : s.notes ⊆ (s.relies x cols).notes := by
@@ -41,6 +44,10 @@ theorem relies_noted (s : Scope) (x : ScopeTable) (cols : List String) : s.notes
   · exact fun _ h => h
   · exact List.subset_append_left _ _
 
+theorem relies_kinds (s : Scope) (x : ScopeTable) (cols : List String) : s.kinds ⊆ (s.relies x cols).kinds := by
+  unfold Scope.relies
+  split <;> exact fun _ h => h
+
 /-- Reads through the steps of a `do` block up to the scopes it gives. -/
 macro "retains" : tactic => `(tactic| repeat' first
   | with_reducible exact retains_notCovered
@@ -48,6 +55,7 @@ macro "retains" : tactic => `(tactic| repeat' first
   | with_reducible exact retains_uncovered
   | with_reducible exact retains_refused
   | with_reducible exact retains_ok (relies_noted _ _ _)
+  | with_reducible exact retains_ok (relies_kinds _ _ _)
   | with_reducible refine retains_ok ?_
   | exact fun _ h => h
   | exact List.subset_append_left _ _
@@ -56,12 +64,12 @@ macro "retains" : tactic => `(tactic| repeat' first
   | split)
 
 /-- For a step that gives a scope itself. -/
-theorem retains_next {x : V (β × Scope)} {f : β × Scope → V (α × Scope)} (h : Retains l x) (hf : ∀ b, l ⊆ b.2.notes → Retains l (f b)) : Retains l (x >>= f) :=
+theorem retains_next {x : V (β × Scope)} {f : β × Scope → V (α × Scope)} (h : Keeps p l x) (hf : ∀ b, l ⊆ p b.2 → Keeps p l (f b)) : Keeps p l (x >>= f) :=
   retains_bind fun b e => hf b (h b e)
 
-theorem Retains.mono {l' : List String} {x : V (α × Scope)} (h : l ⊆ l') (hx : Retains l' x) : Retains l x := fun r e _ ht => hx r e (h ht)
+theorem Keeps.mono {l' : List γ} {x : V (α × Scope)} (h : l ⊆ l') (hx : Keeps p l' x) : Keeps p l x := fun r e _ ht => hx r e (h ht)
 
-theorem retains_withReasons {rs : List ReadRefusal} {x : V (α × Scope)} (h : Retains l x) : Retains l (withReasons rs x) := fun r e => h r (withReasons_ok.1 e).2
+theorem retains_withReasons {rs : List ReadRefusal} {x : V (α × Scope)} (h : Keeps p l x) : Keeps p l (withReasons rs x) := fun r e => h r (withReasons_ok.1 e).2
 
 theorem fades_noted (s : Scope) (n : String) (os : List RawOption) : (s.fades n os).notes = s.notes := by
   unfold Scope.fades; split <;> rfl
@@ -156,7 +164,7 @@ theorem createOf_noted {s : Scope} {c : RawTable} : Retains s.notes (s.createOf 
     | with_reducible exact retains_refuse
     | with_reducible exact retains_uncovered
     | with_reducible exact retains_refused
-    | with_reducible exact Retains.mono (began_noted s _ _) inherited_noted
+    | with_reducible exact Keeps.mono (began_noted s _ _) inherited_noted
     | with_reducible refine retains_ok ?_
     | assumption
     | exact fun _ h => began_noted s _ _ h
@@ -195,8 +203,8 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
   all_goals retains
 
 /-- The condition of a branch is written into the commands; what follows sees the same. -/
-theorem retains_gate {s s' : Scope} {gate : Option String} {cs : List Command} {ns : List String} (hn : ns ⊆ s'.notes) :
-    Retains ns (match gate with
+theorem retains_gate {s s' : Scope} {gate : Option String} {cs : List Command} (hn : l ⊆ p s') :
+    Keeps p l (match gate with
       | some n => do .ok ((← s.branch n cs).map Original.other, s')
       | none => .ok (cs.map Original.other, s') : V (List Original × Scope)) := by
   split
@@ -391,11 +399,201 @@ theorem steps_noted {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (
   · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
   · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ _ => setOf_noted
 
-/-- What a statement notes, and what was noted before it, is there after it.
+/-! ## The kinds of objects that statements name -/
 
-意味: 読めた文 `it` の後に見えるものには、文がすることを読んだとき（`Script.Item.steps`）の記録がすべて残り、その記録には、文の前の記録がすべて残っている。 -/
-theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
-    ∃ x, it.steps s m (it.raw env s) = .ok x ∧ s.notes ⊆ x.2.notes ∧ x.2.notes ⊆ r.2.notes := by
+theorem unzoned_kinds (s : Scope) : s.unzoned.kinds = s.kinds := by unfold Scope.unzoned; split <;> rfl
+
+theorem fades_kinds (s : Scope) (n : String) (os : List RawOption) : (s.fades n os).kinds = s.kinds := by
+  unfold Scope.fades; split <;> rfl
+
+theorem inherited_kinds {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} :
+    Keeps Scope.kinds s.kinds (s.inherited what name source cols os) := by
+  unfold Scope.inherited
+  dsimp only
+  split
+  · exact retains_notCovered
+  · split
+    · split
+      · exact retains_notCovered
+      · split
+        · exact retains_ok (relies_kinds s _ _)
+        · exact retains_refuse
+    · split
+      · exact retains_notCovered
+      · split
+        · exact retains_notCovered
+        · exact retains_ok (List.Subset.refl _)
+
+theorem passOver_kinds {s s' : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} {cs : List Command}
+    (h : s.passOver what name notes kind quiet = .ok (cs, s')) : s'.kinds = s.kinds ++ [(name, kind)] := by
+  unfold Scope.passOver at h
+  repeat' first
+    | (cases h; exact rfl)
+    | (cases h; done)
+    | split at h
+
+theorem setOptions_kinds {s s' : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} {cs : List Command}
+    (h : s.setOptions place view name actions quiet = .ok (cs, s')) : s'.kinds = s.kinds ++ [(name, if view then "VIEW" else "TABLE")] := by
+  unfold Scope.setOptions at h
+  dsimp only at h
+  split at h
+  · cases h
+  · obtain ⟨_, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
+    rw [passOver_kinds h, fades_kinds]
+
+theorem setOptions_kept {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
+    Keeps Scope.kinds s.kinds (s.setOptions place view name actions quiet) := fun r h => by
+  rw [setOptions_kinds (s' := r.2) (cs := r.1) h]
+  exact List.subset_append_left _ _
+
+theorem alterOf_kinds {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} :
+    Keeps Scope.kinds s.kinds (s.alterOf place name quiet actions) := by
+  unfold Scope.alterOf
+  split
+  · split
+    · exact retains_ok (List.subset_append_left _ _)
+    · exact retains_notCovered
+  · dsimp only
+    retains
+
+theorem setOf_kinds {s : Scope} {declared : Bool} {names : List String} {q : Stmt} : Keeps Scope.kinds s.kinds (s.setOf declared names q) := by
+  unfold Scope.setOf
+  dsimp only
+  retains
+
+theorem functionOf_kinds {s : Scope} {f : RawFunction} : Keeps Scope.kinds s.kinds (s.functionOf f) := by
+  unfold Scope.functionOf
+  dsimp only
+  retains
+  all_goals exact retains_ok fun _ h => h
+
+theorem holdZone_kinds {s : Scope} {q : Stmt} : Keeps Scope.kinds s.kinds (s.holdZone q) := by
+  unfold Scope.holdZone
+  dsimp only
+  split
+  · split
+    · exact retains_notCovered
+    · refine retains_ok ?_
+      unfold Scope.inZone
+      rw [unzoned_kinds]
+      exact fun _ h => h
+  · exact retains_refuse
+
+theorem began_kinds (s : Scope) (n : String) (os : List RawOption) : s.kinds ⊆ (s.began n os).kinds := by
+  unfold Scope.began
+  dsimp only
+  split <;> (rw [fades_kinds]; exact fun _ h => h)
+
+theorem createOf_kinds {s : Scope} {c : RawTable} : Keeps Scope.kinds s.kinds (s.createOf c) := by
+  unfold Scope.createOf
+  dsimp only
+  repeat' first
+    | with_reducible exact retains_notCovered
+    | with_reducible exact retains_refuse
+    | with_reducible exact retains_uncovered
+    | with_reducible exact retains_refused
+    | with_reducible exact Keeps.mono (began_kinds s _ _) inherited_kinds
+    | with_reducible refine retains_ok ?_
+    | assumption
+    | exact fun _ h => began_kinds s _ _ h
+    | with_reducible refine retains_ite ?_ ?_
+    | with_reducible refine retains_next ?_ fun _ _ => ?_
+    | with_reducible refine retains_bind fun _ _ => ?_
+    | split
+
+theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} : Keeps Scope.kinds s.kinds (r.commands s place joined) := by
+  unfold RawStmt.commands
+  split
+  case h_7 =>
+    intro r h
+    obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+    exact createOf_kinds b h1
+  case h_8 => exact functionOf_kinds
+  case h_11 => exact retains_notCovered
+  case h_12 =>
+    dsimp only
+    retains
+    all_goals exact fun r h => passOver_kinds (s' := r.2) (cs := r.1) h ▸ List.subset_append_left _ _
+  case h_13 =>
+    split
+    · exact setOptions_kept
+    · split
+      · exact retains_notCovered
+      · intro r h
+        obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+        exact alterOf_kinds b h1
+  case h_14 => exact setOptions_kept
+  case h_3 =>
+    refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
+    dsimp only
+    retains
+  all_goals retains
+
+/-- 意味: GRANT か ALTER の、対象の名前と、文に書かれた種類。ほかの文では「なし」。 -/
+def RawStmt.object? : RawStmt → Option (String × String)
+  | .access false (_, object, path, _) => some (pathName path, (" ".intercalate object).map Char.toUpper)
+  | .alter view (path, _, _) => some (pathName path, if view then "VIEW" else "TABLE")
+  | .options path _ _ => some (pathName path, "TABLE")
+  | _ => none
+
+theorem commands_object {s s' : Scope} {place : Option String} {joined : List (Col × String)} {st : RawStmt} {cs : List Command} (h : st.commands s place joined = .ok (cs, s'))
+    {x : String × String} (hx : st.object? = some x) : x ∈ s'.kinds ∨ (s.table? x.1).isSome = true ∧ x.2 = "TABLE" := by
+  unfold RawStmt.commands at h
+  split at h
+  case h_12 =>
+    cases hx
+    dsimp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · exact .inl (passOver_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
+  case h_13 view path actions quiet =>
+    cases hx
+    split at h
+    · exact .inl (setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
+    · split at h
+      · cases h
+      · rename_i hv
+        obtain ⟨⟨b1, b2⟩, h1, h2⟩ := map_ok.1 h
+        cases h2
+        simp only [Bool.not_eq_true] at hv
+        subst hv
+        unfold Scope.alterOf at h1
+        split at h1
+        · split at h1
+          · cases h1; exact .inl (List.mem_append_right _ (List.mem_cons_self ..))
+          · cases h1
+        · rename_i ht
+          exact .inr ⟨by rw [ht]; rfl, rfl⟩
+  case h_14 =>
+    cases hx
+    exact .inl (setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
+  all_goals cases hx
+
+theorem steps_kinds {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : Keeps Scope.kinds s.kinds (it.steps s m read) := by
+  unfold Script.Item.steps
+  dsimp only
+  split
+  · split
+    · exact setOf_kinds
+    · exact retains_refuse
+  · refine retains_ok ?_
+    split <;> exact fun _ h => h
+  · exact retains_ok fun _ h => h
+  · exact retains_ok fun _ h => h
+  · refine retains_ok ?_
+    unfold Scope.inZone
+    rw [unzoned_kinds]
+    exact fun _ h => h
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => holdZone_kinds
+  · exact retains_bind fun _ _ => retains_next commands_kinds fun _ h => retains_gate h
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_kinds
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => setOf_kinds
+  · exact retains_bind fun _ _ => retains_bind fun _ _ => retains_bind fun _ _ => setOf_kinds
+
+theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
+    ∃ x, it.steps s m (it.raw env s) = .ok x ∧ x.2.notes ⊆ r.2.notes ∧ x.2.kinds ⊆ r.2.kinds := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -422,10 +620,65 @@ theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
               split at h6
               · cases h6
               · cases h6; rfl
-          refine ⟨z, h3, steps_noted z h3, fun t ht => ?_⟩
-          simp only [List.mem_append]
-          rw [e, unzoned_noted]
-          exact .inl (.inl (.inl (.inl ht)))
+          refine ⟨z, h3, fun t ht => ?_, fun t ht => ?_⟩
+          · simp only [List.mem_append]
+            rw [e, unzoned_noted]
+            exact .inl (.inl (.inl (.inl ht)))
+          · dsimp only
+            rw [e, unzoned_kinds]
+            exact ht
+
+/-- What a statement notes, and what was noted before it, is there after it.
+
+意味: 読めた文 `it` の後に見えるものには、文がすることを読んだとき（`Script.Item.steps`）の記録がすべて残り、その記録には、文の前の記録がすべて残っている。 -/
+theorem item_steps {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) :
+    ∃ x, it.steps s m (it.raw env s) = .ok x ∧ s.notes ⊆ x.2.notes ∧ x.2.notes ⊆ r.2.notes :=
+  let ⟨x, h1, h2, _⟩ := item_inner h
+  ⟨x, h1, steps_noted x h1, h2⟩
+
+theorem item_kinds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) : s.kinds ⊆ r.2.kinds :=
+  let ⟨x, h1, _, h2⟩ := item_inner h
+  fun _ ht => h2 (steps_kinds x h1 ht)
+
+/-- What reading the statement `st` itself gave is there after the statement. -/
+theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
+    {cs : List Command} (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined))
+    (hc : st.commands s it.place joined = .ok (cs, s')) : s'.notes ⊆ r.2.notes ∧ s'.kinds ⊆ r.2.kinds := by
+  obtain ⟨x, h1, h2, h3⟩ := item_inner h
+  unfold Script.Item.steps at h1
+  simp only [hk] at h1
+  obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
+  cases hr.symm.trans e1
+  obtain ⟨b, e2, h1⟩ := bind_ok.1 h1
+  cases hc.symm.trans e2
+  have e : x.2 = s' := by
+    split at h1
+    · obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
+    · cases h1; rfl
+  exact e ▸ ⟨h2, h3⟩
+
+/-- 題名: 読み終えた文が GRANT か ALTER なら、対象の名前と、文に書かれた種類が残っているか、対象が、文の前に見えているテーブルで、文に書かれた種類もテーブルである
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `ddl` — テーブルを作るか消す文かどうか
+* `m` — 解析器の答え
+* `r` — 読んだ結果
+* `st` — 読んだ文。例: `GRANT …`
+* `joined` — ソースに結合する変数のテーブル
+* `x` — 対象の名前と、文に書かれた種類。例: `p.d.t` と `VIEW` -/
+theorem item_object {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
+    (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined)) {x : String × String} (hx : st.object? = some x) :
+    x ∈ r.2.kinds ∨ (s.table? x.1).isSome = true ∧ x.2 = "TABLE" := by
+  obtain ⟨y, h1, -, -⟩ := item_inner h
+  unfold Script.Item.steps at h1
+  simp only [hk] at h1
+  obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
+  cases hr.symm.trans e1
+  obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
+  exact (commands_object e2 hx).imp_left fun hx => (item_after h hk hr e2).2 hx
 
 /-- 題名: スクリプトの文を 1 つ読んでも、それまでに記録した、外部で確認することは、どれも失われない
 
@@ -455,19 +708,8 @@ theorem item_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
 * `s'` — 直した後に見えるもの -/
 theorem item_passed {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
     {cs : List Command} (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined))
-    (hc : st.commands s it.place joined = .ok (cs, s')) : ∀ t ∈ s'.notes, t ∈ r.2.notes := by
-  obtain ⟨x, h1, -, h2⟩ := item_steps h
-  unfold Script.Item.steps at h1
-  simp only [hk] at h1
-  obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
-  cases hr.symm.trans e1
-  obtain ⟨b, e2, h1⟩ := bind_ok.1 h1
-  cases hc.symm.trans e2
-  have e : x.2 = s' := by
-    split at h1
-    · obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
-    · cases h1; rfl
-  exact fun t ht => h2 (e ▸ ht)
+    (hc : st.commands s it.place joined = .ok (cs, s')) : ∀ t ∈ s'.notes, t ∈ r.2.notes :=
+  fun _ ht => (item_after h hk hr hc).1 ht
 
 theorem item_steps_silent {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (h0 : r.1 = []) :
     ∃ x, it.steps s m (it.raw env s) = .ok ([], x) := by

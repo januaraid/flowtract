@@ -137,6 +137,7 @@ import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.DbtVersion
 import Flowtract.Adapter.Read
+import Flowtract.Adapter.Settled
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Adapter.Refused
 import Flowtract.Effects

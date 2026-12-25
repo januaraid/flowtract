@@ -60,5 +60,6 @@ reading_phrase gdCarried (E : RunWorld) (t : String) (vs : Views) (ms : ViewBase
     "{c}（対象{t}、ビュー{vs}、もとのテーブル{ms}）を、{E}、選択{st}で、{db}から実行するときに文が読むテーブルの名前の並び" := Closure.carried E t vs ms c st db
 
 reading_names Flowtract.Verify.refutes_names : "all" => "契約の一覧", "as" => "前提の定義一覧", "st" => "各ノードの選択"
+reading_names Flowtract.Verify.confirmed_names : "i" => "検証の入力", "L" => "プロジェクト", "en" => "証拠", "sp" => "命題", "cx" => "反例", "ds" => "前提の定義一覧", "E" => "実行の世界", "st" => "各ノードの選択"
 
 end Flowtract.Words

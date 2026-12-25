@@ -543,6 +543,26 @@ theorem confirmed_counterexample_realizable (i : Input) (L : Project)
     rw [hkind] at hk
     exact hk.1
 
+/-- 題名: 検証が確認した反例のどれについても、複数の文が読む入力の名前だけの行は、反例の実行で実際に起こる読み取りの内容である
+
+**Every counterexample that the verification confirms rests on readings that happen.** If a statement of the run reads the input, the plain name has the rows of a
+reading whose statement the run carries out.
+
+述べていないこと: 起こる読み取りが 2 つ以上あるとき、名前だけの行が、そのどれの内容であるか。
+
+変数:
+* `i`、`L`、`en` — `confirmed_counterexample` と同じ
+* `sp` — 証拠が挙げる命題
+* `cx` — 反例のデータ
+* `ds` — 命題に明示された前提の定義
+* `E`、`st` — 反例の実行の、世界と選択 -/
+theorem confirmed_names (i : Input) (L : Project) (en : Entry) (hen : en ∈ entries i) (hr : en.refutes = true) (hh : en.RefutationHolds i L) :
+    ∃ (sp : Spec.Proposition) (cx : Counterexample) (ds : List AssumptionDef), propositionOf i.system en.evidence = some sp ∧
+      en.fact.bind (·.counterexample) = some cx ∧ ((i.system.commonAssumptions ++ sp.assumptions).map (Spec.refOf i.consts)).map L.assume = ds.map (some ·.toPremise) ∧
+      ∃ E st, Runs (cx.model i.model) L.contracts ds E cx.db st ∧ cx.shown.Of ((cx.model i.model).run E cx.db st) ∧ cx.NamesHappen (cx.model i.model) E st := by
+  obtain ⟨sp, cx, ds, h1, h2, h3, -, ⟨base, st, hp⟩, -⟩ := confirmed_counterexample i L en hen hr hh
+  exact ⟨sp, cx, ds, h1, h2, h3, cx.world base, st, hp.runs, (hp.shows base).1, hp.names⟩
+
 /-! ## The output columns -/
 
 /-- 意味: ノード `node` の列が、どの場合でも、そのテーブルを作る文の解析木の出力の列として、名前・型・順序のとおり `cs` であること。1 つの

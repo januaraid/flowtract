@@ -1801,7 +1801,7 @@ def Cut.Reads (sql : String) (c : Cut) (whole : String) : Prop := whole.toList <
 
 theorem cutItems_pieces {served : List Served} {w : JobTexts} {sql : String} {loops : Bool} : ∀ {ps : List Cut} {st : Cutting} {pos : Nat} {cs : List Char} {its : List Script.Item},
     cs <:+ sql.toList → cutItems served w sql loops st pos cs ps = .ok its → ∀ c ∈ ps, c.closes = none →
-      ∃ whole st y shown place, c.Reads sql whole ∧ c.pieces served sql whole st = .ok y ∧ ∀ it ∈ c.items shown place y.1 y.2.1, it ∈ its
+      ∃ whole st y shown place, c.Reads sql whole ∧ c.pieces served sql whole st = .ok y ∧ c.items shown place y.1 y.2.1 <:+: its
   | [], _, _, _, _, _, _ => fun _ hc => nomatch hc
   | c :: ps, st, pos, cs, its, hs, h => by
     intro c' hc hn
@@ -1817,9 +1817,9 @@ theorem cutItems_pieces {served : List Served} {w : JobTexts} {sql : String} {lo
         cases h
         rcases List.mem_cons.1 hc with rfl | hc
         · obtain ⟨t, h4, h5⟩ := bind_ok.1 h1
-          exact ⟨t, _, y, _, _, .inr h4, h5, fun it hi => List.mem_append_left _ hi⟩
+          exact ⟨t, _, y, _, _, .inr h4, h5, (List.prefix_append _ _).isInfix⟩
         · obtain ⟨a1, a2, a3, a4, a5, b1, b2, b3⟩ := cutItems_pieces hs h3 c' hc hn
-          exact ⟨a1, a2, a3, a4, a5, b1, b2, fun it hi => List.mem_append_right _ (b3 it hi)⟩
+          exact ⟨a1, a2, a3, a4, a5, b1, b2, b3.trans (List.suffix_append _ _).isInfix⟩
       · split at h
         · cases h
         · split at h
@@ -1838,7 +1838,7 @@ theorem cutItems_pieces {served : List Served} {w : JobTexts} {sql : String} {lo
                 simp only at e1 e2
                 have hw : whole ++ cs2 <:+ sql.toList := (e2 ▸ e1 ▸ List.suffix_append gap cs1 : whole ++ cs2 <:+ cs).trans hs
                 rcases List.mem_cons.1 hc with rfl | hc
-                · refine ⟨_, _, y, _, _, .inl ?_, h5, fun it hi => List.mem_append_left _ hi⟩
+                · refine ⟨_, _, y, _, _, .inl ?_, h5, (List.prefix_append _ _).isInfix⟩
                   rw [String.toList_ofList]
                   obtain ⟨a, ha⟩ := hw
                   exact ⟨a, cs2, by rw [List.append_assoc]; exact ha⟩
@@ -1846,7 +1846,7 @@ theorem cutItems_pieces {served : List Served} {w : JobTexts} {sql : String} {lo
                     refine List.IsSuffix.trans ?_ ((List.suffix_append whole cs2).trans hw)
                     exact ⟨_, closing_append _ _⟩
                   obtain ⟨a1, a2, a3, a4, a5, b1, b2, b3⟩ := cutItems_pieces ht h3 c' hc hn
-                  exact ⟨a1, a2, a3, a4, a5, b1, b2, fun it hi => List.mem_append_right _ (b3 it hi)⟩
+                  exact ⟨a1, a2, a3, a4, a5, b1, b2, b3.trans (List.suffix_append _ _).isInfix⟩
 
 theorem undoneTransactions_keep {sql : String} : ∀ {cs : List Cut} {open? : Option (List String)} {r : List Cut}, undoneTransactions sql open? cs = .ok r →
     ∀ c ∈ cs, c.begins? = none → c ∈ r
@@ -1871,13 +1871,69 @@ theorem undoneTransactions_keep {sql : String} : ∀ {cs : List Cut} {open? : Op
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ (undoneTransactions_keep h' c' hc hn)
 
-/-- 意味: 処理 `statement` の効果を宣言した契約が `served` にあり、宣言が効果の全部であることを確かめる前提（`effectNote`）が、文の並び `its` にあること。 -/
-def Declares (served : List Served) (its : List Script.Item) (statement : String) : Prop :=
-  (∃ s ∈ served, s.effect.statement = statement) ∧ ∃ tables variables, ∃ it ∈ its, it.kind = .noted (effectNote statement tables variables)
+/-- 意味: `served` のうち、処理 `statement` の内容を書くテーブルと、それを述べる効果。書かれた順。 -/
+def writesOf (served : List Served) (statement : String) : List (String × Served) :=
+  (served.filter (·.effect.statement == statement)).filterMap fun s => match s.effect.gives with | .table t => some (t, s) | _ => none
+
+/-- 意味: `served` のうち、処理 `statement` の結果の場所と、それを述べる効果。書かれた順。 -/
+def resultsOf (served : List Served) (statement : String) : List (Nat × Served) :=
+  (served.filter (·.effect.statement == statement)).filterMap fun s => match s.effect.gives with | .result i => some (i, s) | _ => none
+
+/-- 意味: 文の並び `own` が、処理 `statement` の代わりに、契約の宣言した効果を置いたものであること。`what` は、文の種類。
+
+* 効果を宣言した契約が、`served` にある
+* 宣言されたテーブルのどれにも、契約の関数の結果で作り直す文がある
+* 宣言された結果のどれにも、それを受け取る変数があり、契約の関数の結果を入れる文がある
+* 宣言が効果の全部であることを確かめる前提（`effectNote`）がある。それが挙げるのは、ちょうど、宣言されたテーブルの全部と、結果を受け取る変数の全部で、どちらも契約の関数の名前が付く -/
+def Declares (served : List Served) (own : List Script.Item) (what statement : String) : Prop :=
+  (∃ s ∈ served, s.effect.statement = statement) ∧ ∃ (args : List String) (results : List (String × Served)),
+    results.map (·.2) = (resultsOf served statement).map (·.2) ∧
+    (∀ x ∈ writesOf served statement, ∃ name q, quotedName x.1 = .ok name ∧ x.2.call what args = .ok q ∧
+      ∃ it ∈ own, it.kind = .statement true ∧ it.sql = "CREATE OR REPLACE TABLE " ++ name ++ " AS SELECT * FROM " ++ q) ∧
+    (∀ x ∈ results, ∃ q, x.2.call what args = .ok q ∧ ∃ it ∈ own, it.kind = .set x.1 ∧ it.sql = "SELECT (SELECT * FROM " ++ q ++ ")") ∧
+    ∃ it ∈ own, it.kind = .noted (effectNote statement ((writesOf served statement).map fun x => x.1 ++ " (" ++ x.2.fn ++ ")") (results.map fun x => x.1 ++ " (" ++ x.2.fn ++ ")"))
+
+theorem writtenPieces_all {what : String} {args hides : List String} : ∀ {ts : List (String × Served)} {written : List String} {ps : List Piece},
+    writtenPieces what args hides written ts = .ok ps → ∀ x ∈ ts, ∃ name q, quotedName x.1 = .ok name ∧ x.2.call what args = .ok q ∧
+      ∃ p ∈ ps, p.kind = .statement true ∧ p.sql = "CREATE OR REPLACE TABLE " ++ name ++ " AS SELECT * FROM " ++ q
+  | [], _, _, _ => fun _ hx => nomatch hx
+  | (t, s) :: rest, written, ps, h => by
+    simp only [writtenPieces] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    obtain ⟨q, h1, h⟩ := bind_ok.1 h
+    obtain ⟨name, h2, h⟩ := bind_ok.1 h
+    obtain ⟨r, h3, h⟩ := bind_ok.1 h
+    cases h
+    intro x hx
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact ⟨name, q, h2, h1, _, List.mem_cons_self, rfl, rfl⟩
+    · obtain ⟨n, q, a, b, p, hp, c⟩ := writtenPieces_all h3 x hx
+      exact ⟨n, q, a, b, p, List.mem_cons_of_mem _ hp, c⟩
+
+theorem mapV_to {α β : Type} {f : α → V β} : ∀ {l : List α} {m : List β}, mapV f l = .ok m → ∀ a ∈ l, ∃ b ∈ m, f a = .ok b
+  | [], _, _, _, ha => by cases ha
+  | x :: xs, m, h, a, ha => by
+    obtain ⟨p, h1, rfl⟩ := map_ok.1 h
+    obtain ⟨h2, h3⟩ := both_ok.1 h1
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact ⟨p.1, by simp, h2⟩
+    · obtain ⟨b, hb, h4⟩ := mapV_to h3 a ha
+      exact ⟨b, by simp [hb], h4⟩
+
+theorem mapV_same {α β γ : Type} {f : α → V β} {g : β → γ} {k : α → γ} (hf : ∀ a b, f a = .ok b → g b = k a) :
+    ∀ {l : List α} {m : List β}, mapV f l = .ok m → m.map g = l.map k
+  | [], _, h => by cases h; rfl
+  | x :: xs, _, h => by
+    obtain ⟨p, h1, rfl⟩ := map_ok.1 h
+    obtain ⟨h2, h3⟩ := both_ok.1 h1
+    simp only [List.map_cons, hf _ _ h2, mapV_same hf h3]
 
 theorem effectPieces_declared {served : List Served} {st : Cutting} {what statement : String} {args : List String} {v : Nat → Option String}
-    {all : Option (List String)} {start : Nat} {y} (h : effectPieces served st what statement args v all start = .ok y) :
-    (∃ s ∈ served, s.effect.statement = statement) ∧ ∃ tables variables, ∃ p ∈ y.2.1, p.kind = .noted (effectNote statement tables variables) := by
+    {all : Option (List String)} {start : Nat} {y} (h : effectPieces served st what statement args v all start = .ok y) {own : List Script.Item}
+    (hown : ∀ p ∈ y.2.1, ∃ it ∈ own, it.kind = p.kind ∧ it.sql = p.sql) : Declares served own what statement := by
   unfold effectPieces at h
   split at h
   · cases h
@@ -1885,26 +1941,42 @@ theorem effectPieces_declared {served : List Served} {st : Cutting} {what statem
     have hs : m ∈ served.filter (·.effect.statement == statement) := hm ▸ List.mem_cons_self
     refine ⟨⟨m, (List.mem_filter.1 hs).1, by simpa using (List.mem_filter.1 hs).2⟩, ?_⟩
     dsimp only at h
+    rw [← hm] at h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
-    obtain ⟨_, -, h⟩ := bind_ok.1 h
+    obtain ⟨results, hr, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     split at h
     · cases h
-    · obtain ⟨_, -, h⟩ := bind_ok.1 h
+    · obtain ⟨sets, hsets, h⟩ := bind_ok.1 h
       obtain ⟨_, -, h⟩ := bind_ok.1 h
-      obtain ⟨_, -, h⟩ := bind_ok.1 h
+      obtain ⟨writes, hw, h⟩ := bind_ok.1 h
       cases h
-      exact ⟨_, _, _, List.mem_append_right _ (List.mem_singleton.2 rfl), rfl⟩
+      refine ⟨(List.range args.length).map fun i => "flowtract_arg_" ++ toString start ++ "_" ++ toString i, results, ?_, fun x hx => ?_, fun x hx => ?_, ?_⟩
+      · refine mapV_same (fun a b hab => ?_) hr
+        split at hab
+        · cases hab; rfl
+        · cases hab
+      · obtain ⟨name, q, a, b, p, hp, k1, k2⟩ := writtenPieces_all hw x hx
+        obtain ⟨it, hi, e1, e2⟩ := hown p (List.mem_append_left _ (List.mem_append_right _ hp))
+        exact ⟨name, q, a, b, it, hi, e1.trans k1, e2.trans k2⟩
+      · obtain ⟨p, hp, e⟩ := mapV_to hsets x hx
+        obtain ⟨q, a, rfl⟩ := map_ok.1 e
+        obtain ⟨it, hi, e1, e2⟩ := hown _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hp)))
+        exact ⟨q, a, it, hi, e1, e2⟩
+      · obtain ⟨it, hi, e1, -⟩ := hown _ (List.mem_append_right _ (List.mem_singleton.2 rfl))
+        exact ⟨it, hi, e1⟩
 
 /-- 意味: スクリプトから切り出したもののうち、
-* スクリプトの作らない手続きの呼び出しのどれについても、その手続きの効果が宣言してある（`Declares`）
-* `EXECUTE IMMEDIATE` のどれについても、実行する文字列の式 `e` が、計算した文字列 `t` と同じであることを確かめる ASSERT が、文の並びにあるか、書かれた文の効果が宣言してある -/
+* スクリプトの作らない手続きの呼び出しのどれについても、文の並びの中の続いた一部 `own` が、その手続きの代わりに、宣言された効果を置いたものである（`Declares`）
+* `EXECUTE IMMEDIATE` のどれについても、文の並びの中の続いた一部 `own` が、その代わりのものである。`own` は、実行する文字列の式 `e` が、計算した文字列 `t` と同じであることを確かめる ASSERT に始まり、
+  残りは `t` から書いた文（`textPieces`）である。そうでなければ、`e` が NULL でないことを確かめる ASSERT に始まり、書かれた文の宣言された効果が続く -/
 def EffectsDeclared (served : List Served) (w : JobTexts) (sql : String) (m : Msg) (its : List Script.Item) : Prop :=
   ∃ p ops cuts, Script.Made served w sql m its p ops cuts ∧ ∀ c ∈ cuts,
-    (∀ name args start, c.duty = .plain (.outside name args start) → Declares served its name) ∧
-      ∀ x, c.duty = .plain (.execute x) → ∃ e, spanText sql x.text = .ok e ∧
-        ((∃ t, ∃ it ∈ its, it.kind = .statement false ∧ it.sql = "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t) ∨ ∃ whole, c.Reads sql whole ∧ Declares served its whole)
+    (∀ name args start, c.duty = .plain (.outside name args start) → ∃ own, own <:+: its ∧ Declares served own "CALL" name) ∧
+      ∀ x, c.duty = .plain (.execute x) → ∃ e first rest, spanText sql x.text = .ok e ∧ first :: rest <:+: its ∧ first.kind = .statement false ∧
+        ((∃ t st y shown place, textPieces sql st x e t = .ok y ∧ first :: rest = c.items shown place y.1 y.2.1 ∧ first.sql = "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t) ∨
+          ∃ whole, c.Reads sql whole ∧ first.sql = "ASSERT (" ++ e ++ ") IS NOT NULL" ∧ Declares served rest "EXECUTE IMMEDIATE" whole)
 
 theorem textPieces_asserts {sql : String} {st : Cutting} {x : Execute} {e t : String} {y} (h : textPieces sql st x e t = .ok y) :
     y.1.kind = .statement false ∧ y.1.sql = "ASSERT (" ++ e ++ ") = " ++ Dynamic.literal t := by
@@ -1927,33 +1999,29 @@ theorem items_effects {served : List Served} {w : JobTexts} {sql : String} {m : 
   obtain ⟨p, ops, cuts, hm⟩ := items_made h
   obtain ⟨undone, hu, hi⟩ := hm.items
   have hp := cutItems_pieces (List.suffix_refl _) hi
-  have tail : ∀ {c : Cut} {shown place y}, (∀ it ∈ c.items shown place y.1 y.2.1, it ∈ its) → ∀ {statement : String},
-      ((∃ s ∈ served, s.effect.statement = statement) ∧ ∃ tables variables, ∃ p ∈ (y : Piece × List Piece × Cutting).2.1, p.kind = .noted (effectNote statement tables variables)) →
-      Declares served its statement := fun hin _ ⟨a, ts, vs, q, hq, hk⟩ =>
-    ⟨a, ts, vs, _, hin _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨q, hq, rfl⟩)), hk⟩
+  have same : ∀ {g place} {ps : List Piece}, ∀ p ∈ ps, ∃ it ∈ ps.map (fun q => (⟨q.kind, "", q.sql, g, q.hides, none, place⟩ : Script.Item)), it.kind = p.kind ∧ it.sql = p.sql :=
+    fun p hp => ⟨_, List.mem_map.2 ⟨p, hp, rfl⟩, rfl, rfl⟩
   refine ⟨p, ops, cuts, hm, fun c hc => ⟨fun name args start hd => ?_, fun x hd => ?_⟩⟩
   · obtain ⟨whole, st, y, shown, place, -, h1, h2⟩ := hp c (undoneTransactions_keep hu c hc (by simp [Cut.begins?, hd])) (by simp [Cut.closes, hd])
     unfold Cut.pieces at h1
     obtain ⟨_, -, h1⟩ := bind_ok.1 h1
     simp only [hd] at h1
     obtain ⟨_, -, h1⟩ := bind_ok.1 h1
-    exact tail h2 (effectPieces_declared h1)
+    exact ⟨_, h2, effectPieces_declared h1 fun p hp => let ⟨it, hi, e⟩ := same p hp; ⟨it, List.mem_cons_of_mem _ hi, e⟩⟩
   · obtain ⟨whole, st, y, shown, place, hr, h1, h2⟩ := hp c (undoneTransactions_keep hu c hc (by simp [Cut.begins?, hd])) (by simp [Cut.closes, hd])
     unfold Cut.pieces at h1
     obtain ⟨_, -, h1⟩ := bind_ok.1 h1
     simp only [hd] at h1
     obtain ⟨e, he, h1⟩ := bind_ok.1 h1
-    refine ⟨e, he, ?_⟩
     split at h1
     · rename_i t _
       split at h1
       · cases h1
       · obtain ⟨k1, k2⟩ := textPieces_asserts h1
-        exact .inl ⟨t, _, h2 _ List.mem_cons_self, k1, k2⟩
+        exact ⟨e, _, _, he, h2, k1, .inl ⟨t, _, y, _, _, h1, rfl, k2⟩⟩
     · obtain ⟨_, -, h1⟩ := bind_ok.1 h1
       obtain ⟨z, h3, h1⟩ := bind_ok.1 h1
       cases h1
-      have k := effectPieces_declared h3
-      exact .inr ⟨whole, hr, tail h2 ⟨k.1, k.2⟩⟩
+      exact ⟨e, _, _, he, h2, rfl, .inr ⟨whole, hr, rfl, effectPieces_declared h3 same⟩⟩
 
 end Flowtract.GoogleSql.Tree
