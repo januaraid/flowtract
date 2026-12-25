@@ -156,7 +156,7 @@ theorem winArgs_breaks {f : Fn} {t : Ty} {d : Bool} {n : String} {is : List Orde
     · rcases List.mem_append.1 he with he | he
       · exact he
       · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 he
-        exact (hb.columns fun _ h => List.mem_singleton.1 h ▸ order_cols h2 y hy).elim
+        exact (hb.columns fun _ h => List.mem_singleton.1 h ▸ (order_cols h2 y hy).imp_right .inl).elim
   rcases h1 with rfl | ⟨m, a, ha, rfl⟩
   · obtain ⟨_, ρ, hρ, e', he', hb⟩ := hb
     cases List.mem_singleton.1 he'; exact ⟨ρ, hρ, e, he, hb⟩
@@ -203,9 +203,9 @@ theorem wins_fail {cur₀ : Slots} {hs : List Hoist} (hO : Sees O o ρo) : ∀ {
         simp only [List.mem_append, or_assoc] at hm
         rcases hm with hm | hm | hm
         · obtain ⟨_, _, h9⟩ := Each.of_mem (mapM_ok h1) e hm
-          exact (hb.columns fun _ h => List.mem_singleton.1 h ▸ colExpr_col h9).elim
+          exact (hb.columns fun _ h => List.mem_singleton.1 h ▸ (colExpr_col h9).imp_right .inl).elim
         · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hm
-          exact (hb.columns fun _ h => List.mem_singleton.1 h ▸ order_cols h2 y hy).elim
+          exact (hb.columns fun _ h => List.mem_singleton.1 h ▸ (order_cols h2 y hy).imp_right .inl).elim
         · obtain ⟨ρ, hρ, hb⟩ := winArgs_breaks h3 h2 hm hb
           obtain ⟨r, hr, h9⟩ := Each.of_mem he ρ (hp.mem_iff.2 hρ)
           obtain ⟨e, h10⟩ := hv.1.errs h9.1 hb

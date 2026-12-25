@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Core.Rel
+import Flowtract.GoogleSql.Core.Rounds
 
 /-!
 # Flowtract.GoogleSql.Core.Laws — general laws of the meaning
@@ -320,6 +320,7 @@ theorem Rel.den_good (w : World) (db : Database) : ∀ (q : Rel) (ch : Choice) (
     have hq := q.den_good w db _ _ o h.1.1
     simp only [hq, ↓reduceIte, Bool.true_and] at h ⊢
     simp [h.1.2]
+  | .recur d b st, ch, s, o => Den.recur_good (b.den_good w db _ _ o) fun _ _ => st.den_good w _ _ _ o
 
 /-! ## From the computed rows to every permitted outcome -/
 

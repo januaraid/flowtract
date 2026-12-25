@@ -308,6 +308,7 @@ def err (what : String) (e : Expr) : Except String Err :=
   | some (``Err.manyRows, #[]) => .ok .manyRows
   | some (``Err.nullElement, #[]) => .ok .nullElement
   | some (``Err.external, #[]) => .ok .external
+  | some (``Err.iterations, #[]) => .ok .iterations
   | some (``Err.unknownColumn, #[]) => .ok .unknownColumn
   | some (``Err.unknownTable, #[]) => .ok .unknownTable
   | some (``Err.typeMismatch, #[]) => .ok .typeMismatch
@@ -336,8 +337,8 @@ def cause (what : String) (e : Expr) : Except String NodeCause :=
 
 def callee (what : String) (e : Expr) : Except String Callee :=
   match ctorApp e with
-  | some (``Callee.mk, #[f, m]) => do return ⟨← text what f, ← option (what ++ ": a model") (text what) m⟩
-  | _ => notLiteral (what ++ ": an external function (⟨\"name\", none⟩)") e
+  | some (``Callee.mk, #[f, m, v]) => do return ⟨← text what f, ← option (what ++ ": a model") (text what) m, ← text what v⟩
+  | _ => notLiteral (what ++ ": an external function ({ fn := \"name\" })") e
 
 /-- A type of values written as a literal. -/
 partial def valueType (what : String) (e : Expr) : Except String GoogleSql.Core.SqlType := do
@@ -374,14 +375,18 @@ def untypedFns : List GoogleSql.Core.BuiltinFn :=
   let all (α : Type) [GoogleSql.Core.Partly α] : List α := GoogleSql.Core.Partly.all
   (all GoogleSql.Core.TextFact).map .text ++ (all GoogleSql.Core.NumberFact).map .number ++ (all GoogleSql.Core.ArrFact).map .arr ++
     (all GoogleSql.Core.TimeFact).map .time ++ (all GoogleSql.Core.CastFact).map .cast ++ (all GoogleSql.Core.JsonFact).map .json ++
-    (all GoogleSql.Core.OtherFact).map .other
+    (all GoogleSql.Core.OtherFact).map .other ++ (all GoogleSql.Core.GeoFact).map .geo ++ (all GoogleSql.Core.CryptFact).map .crypt ++
+    (all GoogleSql.Core.SketchFact).map .sketch
 
 /-- A kind of function that exists once per list of types of arguments. -/
 def typedKind (what : String) (e : Expr) : Except String GoogleSql.Core.TypedKind :=
-  let kinds : List GoogleSql.Core.TypedKind := [.toJson, .toJsonString, .jsonArray, .jsonObject, .format, .typeName, .date]
+  let kinds : List GoogleSql.Core.TypedKind := [.toJson, .toJsonString, .jsonArray, .jsonObject, .format, .typeName, .date, .contains,
+    .jsonSet, .jsonArrayAppend, .jsonArrayInsert]
   let bad := notLiteral (what ++ ": a function whose values are left open") e
   match ctorApp e with
   | some (``GoogleSql.Core.TypedKind.castTo, #[t]) => (valueType what t).map .castTo
+  | some (``GoogleSql.Core.TypedKind.castNested, #[t]) => (valueType what t).map .castNested
+  | some (``GoogleSql.Core.TypedKind.groups, #[t]) => (valueType what t).map .groups
   | some (c, #[]) => match kinds.find? (fun x => (toExpr x).constName? == some c) with
     | some x => .ok x
     | none => bad

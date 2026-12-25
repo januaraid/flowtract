@@ -199,82 +199,90 @@ def Rel.inputs (s : Site) : Rel → List (Rel × Nat × Site)
   | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q | .apply _ _ _ q
   | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => [(q, 0, s.at 0)]
   | .join _ _ _ _ l r | .union l r => [(l, 0, s.at 0), (r, 1, s.at 1)]
+  -- the iterations are no inputs: which there are depends on the rows found
+  | .recur _ b _ => [(b, 0, s.at 0)]
 
 /-- **Something the engine computes, for the result or early, meets an error.**
 
 意味: エンジンが計算するもの（結果のための計算と、早く行う計算）のどれかが、エラーになること。 -/
-inductive Rel.Fault : Rel → Choice → Site → Cells → Prop
-  | noTable {n ch s out} : db n = none → Fault (.scan n) ch s out
+inductive Rel.Fault : Database → Rel → Choice → Site → Cells → Prop
+  | noTable {db : Database} {n ch s out} : db n = none → Fault db (.scan n) ch s out
   /-- An expression on a row it may be evaluated on. -/
-  | expr {q q' i s' e c ch s out} : (q', i, s') ∈ q.inputs s → e ∈ q.reads → q'.Meets w db (ch.kid i) s' out c →
-      (e.eval w.env out c).errs ≠ [] → Fault q ch s out
+  | expr {db : Database} {q q' i s' e c ch s out} : (q', i, s') ∈ q.inputs s → e ∈ q.reads → q'.Meets w db (ch.kid i) s' out c →
+      (e.eval w.env out c).errs ≠ [] → Fault db q ch s out
   /-- The condition of a join, on a pair or on a row of one side. -/
-  | onPair {k wl wr on l r a b ch s out} : l.Meets w db (ch.kid 0) (s.at 0) out a → r.Meets w db (ch.kid 1) (s.at 1) out b →
-      (on.eval w.env out (a ++ b)).errs ≠ [] → Fault (.join k wl wr on l r) ch s out
-  | onLeft {k wl wr on l r a ch s out} : l.Meets w db (ch.kid 0) (s.at 0) out a →
-      (on.eval w.env out (a ++ absent wr)).errs ≠ [] → Fault (.join k wl wr on l r) ch s out
-  | onRight {k wl wr on l r b ch s out} : r.Meets w db (ch.kid 1) (s.at 1) out b →
-      (on.eval w.env out (absent wl ++ b)).errs ≠ [] → Fault (.join k wl wr on l r) ch s out
+  | onPair {db : Database} {k wl wr on l r a b ch s out} : l.Meets w db (ch.kid 0) (s.at 0) out a → r.Meets w db (ch.kid 1) (s.at 1) out b →
+      (on.eval w.env out (a ++ b)).errs ≠ [] → Fault db (.join k wl wr on l r) ch s out
+  | onLeft {db : Database} {k wl wr on l r a ch s out} : l.Meets w db (ch.kid 0) (s.at 0) out a →
+      (on.eval w.env out (a ++ absent wr)).errs ≠ [] → Fault db (.join k wl wr on l r) ch s out
+  | onRight {db : Database} {k wl wr on l r b ch s out} : r.Meets w db (ch.kid 1) (s.at 1) out b →
+      (on.eval w.env out (absent wl ++ b)).errs ≠ [] → Fault db (.join k wl wr on l r) ch s out
   /-- An aggregate of a group of the result. -/
-  | agg {keys aggs q ch s out x d} : (q.den w db (ch.kid 0) (s.at 0) out).ready
+  | agg {db : Database} {keys aggs q ch s out x d} : (q.den w db (ch.kid 0) (s.at 0) out).ready
         (exprsOf w.env out keys ++ (aggSpec w aggs ch s out).args) = true →
       x ∈ (Den.keptGroups (exprsOf w.env out keys) (q.kept w db (ch.kid 0) (s.at 0) out)).zipIdx →
-      d ∈ (aggSpec w aggs ch s out).kept x.2 x.1.2 → d.errs ≠ [] → Fault (.agg keys aggs q) ch s out
+      d ∈ (aggSpec w aggs ch s out).kept x.2 x.1.2 → d.errs ≠ [] → Fault db (.agg keys aggs q) ch s out
   /-- An aggregate of a group of an early table. -/
-  | aggEarly {keys aggs q ch s out t g d} (n : Nat) : q.Early w db (ch.kid 0) (s.at 0) out t →
+  | aggEarly {db : Database} {keys aggs q ch s out t g d} (n : Nat) : q.Early w db (ch.kid 0) (s.at 0) out t →
       (Den.keptGroups (exprsOf w.env out keys) (q.kept w db (ch.kid 0) (s.at 0) out)).length ≤ n →
       g ∈ Den.groups (cellsOf (exprsOf w.env out keys)) t → d ∈ (aggSpec w aggs ch s out).early n g.2 → d.errs ≠ [] →
-      Fault (.agg keys aggs q) ch s out
-  | window {part order f args q ch s out x} : (q.den w db (ch.kid 0) (s.at 0) out).ready
+      Fault db (.agg keys aggs q) ch s out
+  | window {db : Database} {part order f args q ch s out x} : (q.den w db (ch.kid 0) (s.at 0) out).ready
         (exprsOf w.env out part ++ exprsOf w.env out (order.map (·.1)) ++ exprsOf w.env out args) = true →
       x ∈ Den.windowOf (rowOf (exprsOf w.env out part)) (rowOf (exprsOf w.env out (order.map (·.1)))) (order.map (·.2))
         (fun j => ch.here.order (2 * j)) (fun j g i => winRun w f ch s j (g.map (rowOf (exprsOf w.env out args))) i) id
-        (q.kept w db (ch.kid 0) (s.at 0) out) → x.2.errs ≠ [] → Fault (.window part order f args q) ch s out
-  | windowEarly {part order f args q ch s out t x} (n : Nat → Nat) (sh : Nat → Shuffle Cells) :
+        (q.kept w db (ch.kid 0) (s.at 0) out) → x.2.errs ≠ [] → Fault db (.window part order f args q) ch s out
+  | windowEarly {db : Database} {part order f args q ch s out t x} (n : Nat → Nat) (sh : Nat → Shuffle Cells) :
       q.Early w db (ch.kid 0) (s.at 0) out t →
       (∀ j, (Den.keysOf (rowOf (exprsOf w.env out part)) (q.kept w db (ch.kid 0) (s.at 0) out)).length ≤ n j) →
       x ∈ Den.windowOf (cellsOf (exprsOf w.env out part)) (Den.orderCells (exprsOf w.env out (order.map (·.1))))
         (order.map (·.2)) sh (fun j g i => Den.onCellRows (exprsOf w.env out args) (winRun w f ch s j · i) g) n t →
-      x.2.errs ≠ [] → Fault (.window part order f args q) ch s out
+      x.2.errs ≠ [] → Fault db (.window part order f args q) ch s out
   /-- A scalar subquery with more than one row. -/
-  | manyRows {m sub q ch s out x} : x ∈ (q.kept w db (ch.kid 0) (s.at 0) out).zipIdx →
+  | manyRows {db : Database} {m sub q ch s out x} : x ∈ (q.kept w db (ch.kid 0) (s.at 0) out).zipIdx →
       (sub.den w db (ch.kid (x.2 + 1 + 1)) ((s.at 1).at (x.2 + 1)) x.1.full).ok = true →
       2 ≤ (sub.kept w db (ch.kid (x.2 + 1 + 1)) ((s.at 1).at (x.2 + 1)) x.1.full).length →
-      Fault (.apply .scalar m sub q) ch s out
-  | manyRowsEarly {m sub q ch s out c i} : q.Meets w db (ch.kid 0) (s.at 0) out c →
+      Fault db (.apply .scalar m sub q) ch s out
+  | manyRowsEarly {db : Database} {m sub q ch s out c i} : q.Meets w db (ch.kid 0) (s.at 0) out c →
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
       (sub.den w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c).ok = true →
-      2 ≤ (sub.kept w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c).length → Fault (.apply .scalar m sub q) ch s out
+      2 ≤ (sub.kept w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c).length → Fault db (.apply .scalar m sub q) ch s out
   /-- A subquery whose rows can be computed without an outer row, evaluated once by itself: also
   if no outer row exists, or nothing reads the value. -/
-  | manyRowsAlone {m sub q ch s out} : (sub.den w db (ch.kid (0 + 1)) ((s.at 1).at 0) (absent m)).ok = true →
-      2 ≤ (sub.kept w db (ch.kid (0 + 1)) ((s.at 1).at 0) (absent m)).length → Fault (.apply .scalar m sub q) ch s out
+  | manyRowsAlone {db : Database} {m sub q ch s out} : (sub.den w db (ch.kid (0 + 1)) ((s.at 1).at 0) (absent m)).ok = true →
+      2 ≤ (sub.kept w db (ch.kid (0 + 1)) ((s.at 1).at 0) (absent m)).length → Fault db (.apply .scalar m sub q) ch s out
   /-- Anything inside a subquery, evaluated for a row of the result … -/
-  | sub {k m sub q ch s out x} : x ∈ (q.kept w db (ch.kid 0) (s.at 0) out).zipIdx →
-      Fault sub (ch.kid (x.2 + 1 + 1)) ((s.at 1).at (x.2 + 1)) x.1.full → Fault (.apply k m sub q) ch s out
+  | sub {db : Database} {k m sub q ch s out x} : x ∈ (q.kept w db (ch.kid 0) (s.at 0) out).zipIdx →
+      Fault db sub (ch.kid (x.2 + 1 + 1)) ((s.at 1).at (x.2 + 1)) x.1.full → Fault db (.apply k m sub q) ch s out
   /-- … for any row it may be evaluated for … -/
-  | subEarly {k m sub q ch s out c i} : q.Meets w db (ch.kid 0) (s.at 0) out c →
+  | subEarly {db : Database} {k m sub q ch s out c i} : q.Meets w db (ch.kid 0) (s.at 0) out c →
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
-      Fault sub (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c → Fault (.apply k m sub q) ch s out
+      Fault db sub (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c → Fault db (.apply k m sub q) ch s out
   /-- … and without an outer row. -/
-  | subAlone {k m sub q ch s out} : Fault sub (ch.kid (0 + 1)) ((s.at 1).at 0) (absent m) → Fault (.apply k m sub q) ch s out
+  | subAlone {db : Database} {k m sub q ch s out} : Fault db sub (ch.kid (0 + 1)) ((s.at 1).at 0) (absent m) → Fault db (.apply k m sub q) ch s out
   /-- An external call. -/
-  | call {f consts args q ch s out x} : x ∈ (q.kept w db (ch.kid 0) (s.at 0) out).zipIdx →
-      (callAt w f consts (exprsOf w.env out args) s x.2 x.1.full).errs ≠ [] → Fault (.call f consts args q) ch s out
-  | callEarly {f consts args q ch s out c i} : q.Meets w db (ch.kid 0) (s.at 0) out c →
+  | call {db : Database} {f consts args q ch s out x} : x ∈ (q.kept w db (ch.kid 0) (s.at 0) out).zipIdx →
+      (callAt w f consts (exprsOf w.env out args) s x.2 x.1.full).errs ≠ [] → Fault db (.call f consts args q) ch s out
+  | callEarly {db : Database} {f consts args q ch s out c i} : q.Meets w db (ch.kid 0) (s.at 0) out c →
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
-      (callAt w f consts (exprsOf w.env out args) s i c).errs ≠ [] → Fault (.call f consts args q) ch s out
-  | rowwise {f consts is m q ch s out x} : x ∈ (q.kept w db (ch.kid 0) (s.at 0) out).zipIdx →
-      Den.extErrs (extRun w f consts s x.2 [Den.argRow is x.1]) ≠ [] → Fault (.rowwise f consts is m q) ch s out
-  | rowwiseEarly {f consts is m q ch s out c r i} : q.Meets w db (ch.kid 0) (s.at 0) out c → Den.argRow? is c = some r →
+      (callAt w f consts (exprsOf w.env out args) s i c).errs ≠ [] → Fault db (.call f consts args q) ch s out
+  | rowwise {db : Database} {f consts is m q ch s out x} : x ∈ (q.kept w db (ch.kid 0) (s.at 0) out).zipIdx →
+      Den.extErrs (extRun w f consts s x.2 [Den.argRow is x.1]) ≠ [] → Fault db (.rowwise f consts is m q) ch s out
+  | rowwiseEarly {db : Database} {f consts is m q ch s out c r i} : q.Meets w db (ch.kid 0) (s.at 0) out c → Den.argRow? is c = some r →
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
-      Den.extErrs (extRun w f consts s i [r]) ≠ [] → Fault (.rowwise f consts is m q) ch s out
-  | table {f consts q ch s out} : (q.den w db (ch.kid 0) (s.at 0) out).ok = true →
-      Den.extErrs (tableRun w f consts ch s 0 (q.kept w db (ch.kid 0) (s.at 0) out)) ≠ [] → Fault (.table f consts q) ch s out
-  | tableEarly {f consts q ch s out t rows n} : q.Early w db (ch.kid 0) (s.at 0) out t → fullRows? t = some rows →
-      rows ≠ [] → 1 ≤ n → Den.extErrs (tableRun w f consts ch s n rows) ≠ [] → Fault (.table f consts q) ch s out
+      Den.extErrs (extRun w f consts s i [r]) ≠ [] → Fault db (.rowwise f consts is m q) ch s out
+  | table {db : Database} {f consts q ch s out} : (q.den w db (ch.kid 0) (s.at 0) out).ok = true →
+      Den.extErrs (tableRun w f consts ch s 0 (q.kept w db (ch.kid 0) (s.at 0) out)) ≠ [] → Fault db (.table f consts q) ch s out
+  | tableEarly {db : Database} {f consts q ch s out t rows n} : q.Early w db (ch.kid 0) (s.at 0) out t → fullRows? t = some rows →
+      rows ≠ [] → 1 ≤ n → Den.extErrs (tableRun w f consts ch s n rows) ≠ [] → Fault db (.table f consts q) ch s out
   /-- Something below. -/
-  | input {q q' i s' ch s out} : (q', i, s') ∈ q.inputs s → Fault q' (ch.kid i) s' out → Fault q ch s out
+  | input {db : Database} {q q' i s' ch s out} : (q', i, s') ∈ q.inputs s → Fault db q' (ch.kid i) s' out → Fault db q ch s out
+  /-- Anything inside an iteration the recursion starts with a new row. -/
+  | round {db : Database} {d b st ch s out i seen new} : Rel.Turns w db d b st ch s out i seen new → new ≠ [] → i < iterationLimit →
+      Fault (db.set workName new) st (ch.kid (i + 1)) ((s.at 1).at i) out → Fault db (.recur d b st) ch s out
+  /-- The limit of the iterations, or up to two before it (`Den.limitErrs`). -/
+  | iterations {db : Database} {d b st ch s out i seen new} : Rel.Turns w db d b st ch s out i seen new → new ≠ [] → i ≤ iterationLimit →
+      iterationLimit ≤ i + 2 → Fault db (.recur d b st) ch s out
 end Reference
 
 /-! ## The core permits every fault of the reference -/
@@ -310,6 +318,12 @@ theorem Choice.setKid_same {ch c : Choice} {i : Nat} (h : (ch.kid i).Same c) : �
 
 @[simp] theorem Choice.setKid_self (ch c : Choice) (i : Nat) : ch.setKid i c i = c := ite_eq_left rfl
 
+/-- Other choices for one input, and all others as they were. -/
+theorem Choice.with_kid {ch c : Choice} {i : Nat} (h : (ch.kid i).Same c) :
+    ∃ ch', ch.Same ch' ∧ ch'.kid i = c ∧ ∀ k, k ≠ i → ch'.kid k = ch.kid k :=
+  ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid i c), Choice.early_same (Choice.setKid_same h),
+    Choice.setKid_self ch c i, fun _ hk => ite_eq_right hk⟩
+
 open Classical in
 /-- Exactly the table `t`, where it is a part. -/
 noncomputable def Part.pick (t : List Cells) : Part :=
@@ -335,6 +349,25 @@ theorem settle_core {b : Bool} {p p' : Part} {d d' : Den} (h : d.core = d'.core)
     (d.settle b p).core = (d'.settle b p').core := by
   simp only [core, Prod.mk.injEq] at h
   simp only [core, settle_rows, settle_ok, h.1, h.2]
+
+theorem turn_core {d : Bool} {seen : List Row} {e e' : List Err} {x x' : Den} {k k' : List Row → Den} (hx : x.core = x'.core)
+    (hk : (k (fresh d seen x'.rows)).core = (k' (fresh d seen x'.rows)).core) : (turn d seen e x k).core = (turn d seen e' x' k').core := by
+  simp only [core, Prod.mk.injEq] at hx hk ⊢
+  simp only [turn_rows, turn_ok, hx.1, hx.2, hk.1, hk.2, and_self]
+
+theorem rounds_core {d : Bool} {step step' : Nat → List Row → Den} (h : ∀ i t, (step i t).core = (step' i t).core) :
+    ∀ {f i : Nat} {seen new : List Row}, (rounds d step f i seen new).core = (rounds d step' f i seen new).core := by
+  intro f
+  induction f with
+  | zero => intro i seen new; rfl
+  | succ f ih =>
+    intro i seen new
+    by_cases hn : new = []
+    · subst hn; rw [rounds_empty, rounds_empty]
+    · rw [rounds_some hn, rounds_some hn]; exact turn_core (h _ _) ih
+
+theorem recur_core {d : Bool} {b b' : Den} {step step' : Nat → List Row → Den} (hb : b.core = b'.core)
+    (h : ∀ i t, (step i t).core = (step' i t).core) : (recur d b step).core = (recur d b' step').core := turn_core hb (rounds_core h)
 
 end Den
 
@@ -372,51 +405,51 @@ theorem append_core {one one' : Nat → Cells → EDen} {more more' : Nat → Ce
 /-- **What is computed early has no influence on the result.**
 
 **早く行う計算は、結果の行にも、成功するかどうかにも影響しない。** -/
-theorem Rel.den_core : ∀ (q : Rel) {ch ch' : Choice}, ch.Same ch' → ∀ (s : Site) (out : Cells),
+theorem Rel.den_core {db : Database} : ∀ (q : Rel) {ch ch' : Choice}, ch.Same ch' → ∀ (s : Site) (out : Cells),
     (q.den w db ch s out).core = (q.den w db ch' s out).core
   | .scan _, _, _, h, _, _ => by unfold Rel.den; rw [h.here]
   | .values _ _, _, _, _, _, _ => rfl
   | .filter p q, ch, ch', h, s, out => by
-    have ih := q.den_core (h.kid 0) s out
+    have ih := q.den_core (db := db) (h.kid 0) s out
     have hs := fun b => Den.settle_core (b := b) (p := ch.here.part 1) (p' := ch'.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.filter, Den.ready_core ih, (hs _).1, (hs _).2]
   | .project es q, ch, ch', h, s, out => by
-    have ih := q.den_core (h.kid 0) (s.at 0) out
+    have ih := q.den_core (db := db) (h.kid 0) (s.at 0) out
     have hs := fun b => Den.settle_core (b := b) (p := ch.here.part 1) (p' := ch'.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.project, Den.ready_core ih, (hs _).1, (hs _).2]
   | .join k wl wr on l r, ch, ch', h, s, out => by
-    have il := l.den_core (h.kid 0) (s.at 0) out
-    have ir := r.den_core (h.kid 1) (s.at 1) out
+    have il := l.den_core (db := db) (h.kid 0) (s.at 0) out
+    have ir := r.den_core (db := db) (h.kid 1) (s.at 1) out
     simp only [Den.core, Prod.mk.injEq] at il ir
     simp only [Den.core, Rel.den, Den.join, Den.settle_rows, il.1, il.2, ir.1, ir.2]
   | .agg keys aggs q, ch, ch', h, s, out => by
-    have ih := q.den_core (h.kid 0) (s.at 0) out
+    have ih := q.den_core (db := db) (h.kid 0) (s.at 0) out
     have hs := fun b => Den.settle_core (b := b) (p := ch.here.part 1) (p' := ch'.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.agg, aggSpec_same h, Den.ready_core ih, (hs _).1, (hs _).2]
   | .window part order f args q, ch, ch', h, s, out => by
-    have ih := q.den_core (h.kid 0) (s.at 0) out
+    have ih := q.den_core (db := db) (h.kid 0) (s.at 0) out
     have hs := fun b => Den.settle_core (b := b) (p := ch.here.part 1) (p' := ch'.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.window, winRun_same h, h.here, Den.ready_core ih, (hs _).1, (hs _).2]
   | .unnest e o q, ch, ch', h, s, out => by
-    have ih := q.den_core (h.kid 0) (s.at 0) out
+    have ih := q.den_core (db := db) (h.kid 0) (s.at 0) out
     have hs := fun b => Den.settle_core (b := b) (p := ch.here.part 1) (p' := ch'.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.unnest, Den.ready_core ih, (hs _).1, (hs _).2]
   | .union l r, ch, ch', h, s, out => by
-    have il := l.den_core (h.kid 0) (s.at 0) out
-    have ir := r.den_core (h.kid 1) (s.at 1) out
+    have il := l.den_core (db := db) (h.kid 0) (s.at 0) out
+    have ir := r.den_core (db := db) (h.kid 1) (s.at 1) out
     simp only [Den.core, Prod.mk.injEq] at il ir
     simp only [Den.core, Rel.den, Den.union, il.1, il.2, ir.1, ir.2]
   | .distinct q, ch, ch', h, s, out => by
-    have ih := q.den_core (h.kid 0) (s.at 0) out
+    have ih := q.den_core (db := db) (h.kid 0) (s.at 0) out
     simp only [Den.core, Prod.mk.injEq] at ih
     simp only [Den.core, Rel.den, Den.distinct, ih.1, ih.2]
   | .limit order n q, ch, ch', h, s, out => by
-    have ih := q.den_core (h.kid 0) (s.at 0) out
+    have ih := q.den_core (db := db) (h.kid 0) (s.at 0) out
     have hs := fun b => Den.settle_core (b := b) (p := ch.here.part 1) (p' := ch'.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.limit, h.here, Den.ready_core ih, (hs _).1, (hs _).2]
@@ -425,23 +458,26 @@ theorem Rel.den_core : ∀ (q : Rel) {ch ch' : Choice}, ch.Same ch' → ∀ (s :
     have e := append_core (one := fun i c => Den.subVal k (sub.den w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c))
       (one' := fun i c => Den.subVal k (sub.den w db (ch'.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c))
       (more := fun _ _ => []) (more' := fun _ _ => []) (part := ch.here.part) (part' := ch'.here.part) (place := id)
-      (place' := id) (q.den_core (h.kid 0) (s.at 0) out) fun i c => subVal_core (sub.den_core (h.kid _) _ c)
+      (place' := id) (q.den_core (db := db) (h.kid 0) (s.at 0) out) fun i c => subVal_core (sub.den_core (db := db) (h.kid _) _ c)
     exact e
   | .call f consts args q, ch, ch', h, s, out => by
     unfold Rel.den
     have e := append_core (one := callAt w f consts (exprsOf w.env out args) s)
       (one' := callAt w f consts (exprsOf w.env out args) s) (more := fun _ _ => []) (more' := fun _ _ => [])
       (part := ch.here.part) (part' := ch'.here.part) (place := id) (place' := id)
-      (q.den_core (h.kid 0) (s.at 0) out) fun _ _ => ⟨rfl, rfl⟩
+      (q.den_core (db := db) (h.kid 0) (s.at 0) out) fun _ _ => ⟨rfl, rfl⟩
     exact e
   | .rowwise f consts is n q, ch, ch', h, s, out => by
-    have ih := q.den_core (h.kid 0) (s.at 0) out
+    have ih := q.den_core (db := db) (h.kid 0) (s.at 0) out
     simp only [Den.core, Prod.mk.injEq] at ih
     simp only [Den.core, Rel.den, Den.rowwise, ih.1, ih.2]
   | .table f consts q, ch, ch', h, s, out => by
-    have ih := q.den_core (h.kid 0) (s.at 0) out
+    have ih := q.den_core (db := db) (h.kid 0) (s.at 0) out
     simp only [Den.core, Prod.mk.injEq] at ih
     simp only [Den.core, Rel.den, Den.table, tableRun_same h, ih.1, ih.2]
+  | .recur d b st, ch, ch', h, s, out => by
+    simp only [Rel.den]
+    exact Den.recur_core (b.den_core (h.kid 0) (s.at 0) out) fun i t => st.den_core (db := db.set workName t) (h.kid (i + 1)) _ out
 
 theorem Rel.kept_same (q : Rel) {ch ch' : Choice} (h : ch.Same ch') (s : Site) (out : Cells) :
     q.kept w db ch' s out = q.kept w db ch s out := (Prod.mk.inj (q.den_core h s out)).1.symm
@@ -478,6 +514,7 @@ theorem Rel.late_none : ∀ (q : Rel) (ch : Choice) (s : Site) (out : Cells),
   induction q with
   | scan n => exact fun ch s out => ⟨ch, .refl _, by unfold Rel.den; split <;> rfl⟩
   | values ts rows => exact fun ch s out => ⟨ch, .refl _, rfl⟩
+  | recur d b st => exact fun ch s out => ⟨ch, .refl _, by simp only [Rel.den, Den.recur_late]⟩
   | filter p q ih =>
     intro ch s out
     obtain ⟨c, h, hl⟩ := ih (ch.kid 0) s out
@@ -1011,7 +1048,7 @@ theorem Rel.errs_input {q q' : Rel} {i : Nat} {s s' : Site} {ch : Choice} {out :
     | (obtain ⟨rfl, rfl, rfl⟩ := h
        refine he ?_
        simp only [Rel.den, Den.filter, Den.project, Den.agg, Den.window, Den.unnest, Den.distinct, Den.limit, Den.apply,
-         Den.append, Den.call, Den.rowwise, Den.table, Den.settle_errs, List.append_eq_nil_iff] at hn
+         Den.append, Den.call, Den.rowwise, Den.table, Den.recur, Den.turn_errs, Den.settle_errs, List.append_eq_nil_iff] at hn
        simp only [hn])
     | (rcases h with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;>
        (refine he ?_
@@ -1085,40 +1122,40 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     ∃ ch', ch.Same ch' ∧ (q.den w db ch' s out).errs ≠ [] := by
   induction h with
   | noTable hn => exact ⟨_, .refl _, by simp [Rel.den, hn]⟩
-  | @input q q' i s' ch s out hq _ ih =>
+  | @input db q q' i s' ch s out hq _ ih =>
     obtain ⟨c, h, he⟩ := ih
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid i c), Choice.early_same (Choice.setKid_same h),
       Rel.errs_input hq ?_⟩
     simpa only [Choice.early, Choice.kid, Choice.setKid_self] using he
-  | @expr q q' i s' e x ch s out hq hr hm he =>
+  | @expr db q q' i s' e x ch s out hq hr hm he =>
     obtain ⟨c, h, hl⟩ := Rel.meets_reach hm
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid i c), Choice.early_same (Choice.setKid_same h),
       Rel.errs_reads hq hr ?_ he⟩
     simpa only [Choice.early, Choice.kid, Choice.setKid_self] using hl
-  | @onPair k wl wr on l r a b ch s out ha hb he =>
+  | @onPair db k wl wr on l r a b ch s out ha hb he =>
     obtain ⟨c, h, hl⟩ := Rel.meets_reach ha
     obtain ⟨c', h', hl'⟩ := Rel.meets_reach hb
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early fun l => if l = 0 then c else if l = 1 then c' else ch.kid l,
       Choice.early_same (Choice.two_same h h'), Den.join_errs (c := a ++ b) ?_ he⟩
     simp only [Den.onCells, Den.pairs, List.mem_append]
     exact .inl (.inl (List.mem_flatMap.2 ⟨a, hl, List.mem_map_of_mem hl'⟩))
-  | @onLeft k wl wr on l r a ch s out ha he =>
+  | @onLeft db k wl wr on l r a ch s out ha he =>
     obtain ⟨c, h, hl⟩ := Rel.meets_reach ha
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid 0 c), Choice.early_same (Choice.setKid_same h),
       Den.join_errs (c := a ++ absent wr) ?_ he⟩
     simp only [Den.onCells, Den.besideL, List.mem_append]
     exact .inl (.inr (List.mem_map_of_mem hl))
-  | @onRight k wl wr on l r b ch s out hb he =>
+  | @onRight db k wl wr on l r b ch s out hb he =>
     obtain ⟨c, h, hl⟩ := Rel.meets_reach hb
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid 1 c), Choice.early_same (Choice.setKid_same h),
       Den.join_errs (c := absent wl ++ b) ?_ he⟩
     simp only [Den.onCells, Den.besideR, List.mem_append]
     exact .inr (List.mem_map_of_mem hl)
-  | @agg keys aggs q ch s out x d hr hx hd he =>
+  | @agg db keys aggs q ch s out x d hr hx hd he =>
     refine ⟨ch, .refl _, fun hn => he ?_⟩
     simp only [Rel.den, Den.agg, hr, Den.settle_true, Den.ready_ok hr, ↓reduceIte, List.append_eq_nil_iff] at hn
     exact List.flatMap_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 hn.1.2 _ (List.mem_map_of_mem hx)) d hd
-  | @aggEarly keys aggs q ch s out t g d n ht hn hg hd he =>
+  | @aggEarly db keys aggs q ch s out t g d n ht hn hg hd he =>
     obtain ⟨c, h, hl⟩ := Rel.early_late ht
     rw [← q.kept_same h] at hn
     let b := (q.den w db c (s.at 0) out).ready (exprsOf w.env out keys ++ (aggSpec w aggs ch s out).args)
@@ -1145,11 +1182,11 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     show d ∈ (aggSpec w aggs ch s out).early (K + (n - K)) g.2
     rw [Nat.add_sub_cancel' hK]
     exact hd
-  | @window part order f args q ch s out x hr hx he =>
+  | @window db part order f args q ch s out x hr hx he =>
     refine ⟨ch, .refl _, fun hn => he ?_⟩
     simp only [Rel.den, Den.window, hr, Den.settle_true, List.append_eq_nil_iff] at hn
     exact List.flatMap_eq_nil_iff.1 hn.1.2 x hx
-  | @windowEarly part order f args q ch s out t x n sh ht hn hx he =>
+  | @windowEarly db part order f args q ch s out t x n sh ht hn hx he =>
     obtain ⟨c, h, hl⟩ := Rel.early_late ht
     rw [← q.kept_same h] at hn
     let b := (q.den w db c (s.at 0) out).ready
@@ -1173,7 +1210,7 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     exact List.flatMap_eq_nil_iff.1 hn x hx
   | manyRows hx ho h2 =>
     exact ⟨_, .refl _, Den.apply_errs (Den.append_kept_errs hx (Den.manyRows_errs ho h2))⟩
-  | @manyRowsEarly m sub q ch s out x i hm hi ho h2 =>
+  | @manyRowsEarly db m sub q ch s out x i hm hi ho h2 =>
     obtain ⟨c, h, hl⟩ := Rel.meets_reach hm
     rw [← q.kept_same h] at hi
     exact ⟨ch.early ch.here.part (fun _ => i - (q.kept w db c (s.at 0) out).length) ch.here.early (ch.setKid 0 c),
@@ -1182,12 +1219,12 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     refine ⟨_, .refl _, fun hn => Den.manyRows_errs ho h2 ?_⟩
     simp only [Rel.den, Den.apply, List.append_eq_nil_iff] at hn
     exact hn.2
-  | @sub k m sub q ch s out x hx _ ih =>
+  | @sub db k m sub q ch s out x hx _ ih =>
     obtain ⟨c, h, he⟩ := ih
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid (x.2 + 1 + 1) c),
       Choice.early_same (Choice.setKid_same h), Den.apply_errs (Den.append_kept_errs (x := x) hx (Den.subVal_errs ?_))⟩
     simpa only [Choice.early, Choice.kid, Choice.setKid_self] using he
-  | @subEarly k m sub q ch s out x i hm hi _ ih =>
+  | @subEarly db k m sub q ch s out x i hm hi _ ih =>
     obtain ⟨c, h, hl⟩ := Rel.meets_reach hm
     obtain ⟨c', h', he⟩ := ih
     rw [← q.kept_same h] at hi
@@ -1196,17 +1233,17 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
       Choice.early_same (Choice.two_same h h'), Den.apply_errs (Den.append_errs hl hi (Den.subVal_errs ?_))⟩
     simp only [Choice.early, Choice.kid, Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false, ↓reduceIte]
     exact he
-  | @subAlone k m sub q ch s out _ ih =>
+  | @subAlone db k m sub q ch s out _ ih =>
     obtain ⟨c, h, he⟩ := ih
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid 1 c),
       Choice.early_same (Choice.setKid_same h), fun hn => he ?_⟩
     simp only [Rel.den, Den.apply, List.append_eq_nil_iff] at hn
     exact Classical.byContradiction fun h => Den.subVal_errs h hn.2
-  | @call f consts args q ch s out x hx he =>
+  | @call db f consts args q ch s out x hx he =>
     refine ⟨ch, .refl _, fun hn => ?_⟩
     simp only [Rel.den, Den.call, List.append_eq_nil_iff] at hn
     exact Den.append_kept_errs (one := callAt w f consts (exprsOf w.env out args) s) (more := fun _ _ => []) hx he hn.1
-  | @callEarly f consts args q ch s out x i hm hi he =>
+  | @callEarly db f consts args q ch s out x i hm hi he =>
     obtain ⟨c, h, hl⟩ := Rel.meets_reach hm
     rw [← q.kept_same h] at hi
     refine ⟨ch.early ch.here.part (fun _ => i - (q.kept w db c (s.at 0) out).length) ch.here.early (ch.setKid 0 c),
@@ -1217,7 +1254,7 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     refine ⟨_, .refl _, fun hn => he ?_⟩
     simp only [Rel.den, Den.rowwise, List.append_eq_nil_iff] at hn
     exact List.flatMap_eq_nil_iff.1 hn.1.2 _ hx
-  | @rowwiseEarly f consts is m q ch s out x r i hm hr hi he =>
+  | @rowwiseEarly db f consts is m q ch s out x r i hm hr hi he =>
     obtain ⟨c, h, hl⟩ := Rel.meets_reach hm
     rw [← q.kept_same h] at hi
     refine ⟨ch.early ch.here.part (fun _ => i - (q.kept w db c (s.at 0) out).length) ch.here.early (ch.setKid 0 c),
@@ -1232,7 +1269,7 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     refine ⟨_, .refl _, fun hn => he ?_⟩
     simp only [Rel.den, Den.table, ho, ↓reduceIte, List.append_eq_nil_iff] at hn
     exact hn.1.2
-  | @tableEarly f consts q ch s out t rows n ht hr hne hn he =>
+  | @tableEarly db f consts q ch s out t rows n ht hr hne hn he =>
     obtain ⟨c, h, hl⟩ := Rel.early_late ht
     refine ⟨ch.early (fun _ => .pick t) (fun _ => n - 1) default (ch.setKid 0 c), Choice.early_same (Choice.setKid_same h),
       fun h0 => he ?_⟩
@@ -1244,6 +1281,21 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     cases rows with
     | nil => exact absurd rfl hne
     | cons r rs => simpa only [Nat.add_sub_cancel' hn] using h0
+  | @round db d b st ch s out i seen new ht hne hi _ ih =>
+    obtain ⟨c, h, he⟩ := ih
+    obtain ⟨ch', hs, hc, ho⟩ := Choice.with_kid h
+    obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ he
+    have ht' : Rel.Turns w db d b st ch' s out i seen new := ht.agree (by rw [ho 0 (Nat.succ_ne_zero i).symm]) fun k hk t => by
+      rw [ho (k + 1) (by omega)]
+    refine ⟨ch', hs, fun hn => ?_⟩
+    have hm : e ∈ ((Rel.recur d b st).den w db ch' s out).errs := by
+      rw [Rel.den]; rw [← hc] at he; exact Den.recur_errs_turn ht' hne hi he
+    rw [hn] at hm; cases hm
+  | @iterations db d b st ch s out i seen new ht hne hi hl =>
+    refine ⟨ch, .refl _, fun hn => ?_⟩
+    have hm : Err.iterations ∈ ((Rel.recur d b st).den w db ch s out).errs := by
+      rw [Rel.den]; exact Den.recur_iterations ht hne hi hl
+    rw [hn] at hm; cases hm
 
 /-- **An established verification excludes every fault of the reference.**
 

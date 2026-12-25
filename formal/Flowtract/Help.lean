@@ -39,7 +39,7 @@ def option : Opt → String × String
   | .engine => ("bigquery", "the engine; bigquery is the only one")
   | .project => ("<dir>", "the Lean project (the directory with flowtract.toml), not the Dataform or dbt project")
   | .compiled => ("<path>", "Dataform: the file with the output of dataform compile --json. dbt: the directory target that dbt compile wrote, or a copy of it")
-  | .compiledIncremental => ("<dir>", "dbt only: the same directory, compiled while the incremental tables exist")
+  | .compiledIncremental => ("<dir>", "dbt only: the same directory, compiled while the incremental tables exist; how to get the results of both states: flowtract assess --help, step 6")
   | .compiledFullRefresh => ("<dir>", "dbt only: the same directory, written by dbt compile --full-refresh")
   | .requirements => ("<dir>", "for docs the Lean project whose requirements are shown; elsewhere not supported yet")
   | .target => ("<project.dataset.table>", "one table or view, with everything it depends on")

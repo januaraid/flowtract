@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Tree.JoinFilter
 import Flowtract.GoogleSql.Tree.Over
 import Flowtract.GoogleSql.Tree.Sorted
+import Flowtract.GoogleSql.Tree.SimRec
 
 /-!
 # Flowtract.GoogleSql.Tree.Preserve — the conversion preserves the meaning of the tree
@@ -135,7 +136,7 @@ theorem table_places {cs : List Col} {is ps : List Nat} {lay : Layout} {n : Stri
 
 mutual
 
-theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
+theorem Expr.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (a : Expr) {e : Core.Expr} {hs : List Hoist}, a.conv D W O cur = .ok (e, hs) →
       ESim (meaning D w node) x o w db node ρo cur a e hs ∧ Quiet (meaning D w node) x o w db node ρo cur a hs
   | .lit t l _ _, _, _, h => by
@@ -158,7 +159,7 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     · simp only [refuse_else, bind_ok, orRefuse_ok] at h
       obtain ⟨h3, e, h4, h⟩ := h
       cases h
-      have hp := lazy_parts fun e => h3 (.inr e)
+      have hp := lazy_parts h3
       rw [hp] at L Q
       have S := esim_lazy (t := t) (by assumption) h4 L hp Q
       refine ⟨S, fun ρ hc r hr p e ha => ?_⟩
@@ -238,7 +239,7 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
       · exact .inl ⟨rfl, rfl, by simpa using h3⟩
       · exact .inr ⟨rfl, rfl⟩
 
-theorem Exprs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
+theorem Exprs.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (as : List Expr) {es : List Core.Expr} {hs : List Hoist}, Exprs.conv D W O cur as = .ok (es, hs) →
       LSim (meaning D w node) x o w db node ρo cur (valueArgs as) es hs ∧ es.length = (valueArgs as).length ∧
         LQuiet (meaning D w node) x o w db node ρo cur (valueArgs as) hs
@@ -256,7 +257,7 @@ theorem Exprs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer}
       obtain ⟨S, q⟩ := Expr.sim hx hO a h1
       exact ⟨LSim.cons S L, congrArg (· + 1) hl, LQuiet.cons q Q⟩
 
-theorem Computed.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
+theorem Computed.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (cs : List (Col × Expr)) {es : List Core.Expr} {hs : List Hoist}, Computed.conv D W O cur cs = .ok (es, hs) →
       LSim (meaning D w node) x o w db node ρo cur (cs.map (·.2)) es hs ∧ es.length = cs.length
   | [], _, _, h => by cases h; exact ⟨LSim.nil, rfl⟩
@@ -267,7 +268,7 @@ theorem Computed.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Out
     obtain ⟨L, hl⟩ := Computed.sim hx hO as h2
     exact ⟨LSim.cons (Expr.sim hx hO a h1).1 L, congrArg (· + 1) hl⟩
 
-theorem Aggs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
+theorem Aggs.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (as : List (Col × Agg)) {gs : List Core.AggCall} {hs : List Hoist}, Aggs.conv D W O cur as = .ok (gs, hs) →
       ∃ ys : List (List Core.Expr × Core.AggCall), gs = ys.map (·.2) ∧ AggsAs D as ys ∧
         LSim (meaning D w node) x o w db node ρo cur (as.flatMap aggArgs) (ys.flatMap (·.1)) hs
@@ -281,7 +282,7 @@ theorem Aggs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     obtain ⟨ys, rfl, h8, L'⟩ := Aggs.sim hx hO rest h7
     exact ⟨(es, g) :: ys, rfl, ⟨⟨c, f, t, as, d, n, hv, is, l, m, rfl, by simpa using h5, h1, h6⟩, h8⟩, L.append L'⟩
 
-theorem Wins.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
+theorem Wins.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (fs : List (Col × Win)) {ess : List (List Core.Expr)} {hs : List Hoist}, Wins.conv D W O cur fs = .ok (ess, hs) →
       LSim (meaning D w node) x o w db node ρo cur (fs.flatMap fun f => f.2.args) ess.flatten hs ∧ Each (fun (f : Col × Win) es => es.length = f.2.args.length) fs ess
   | [], _, _, h => by cases h; exact ⟨LSim.nil, trivial⟩
@@ -294,7 +295,7 @@ theorem Wins.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     obtain ⟨L', hl'⟩ := Wins.sim hx hO rest h7
     exact ⟨L.append L', show es.length = as.length by simpa using h5, hl'⟩
 
-theorem Groups.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
+theorem Groups.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (gs : List WinGroup) {ess : List (List Core.Expr)} {hs : List Hoist}, Groups.conv D W O cur gs = .ok (ess, hs) →
       LSim (meaning D w node) x o w db node ρo cur ((gs.flatMap WinGroup.flat).flatMap WinSpec.args) ess.flatten hs ∧
         Each (fun (f : WinSpec) es => es.length = f.args.length) (gs.flatMap WinGroup.flat) ess
@@ -308,12 +309,12 @@ theorem Groups.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer
     rw [List.flatMap_cons, List.flatMap_append, winGroups_args, List.flatten_append]
     exact ⟨L.append L', Each.append (Each.map_left.1 hl) hl'⟩
 
-theorem On.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
+theorem On.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (on : Option Expr) {e : Core.Expr}, On.conv D W O cur on = .ok (e, []) → OnSim (meaning D w node) x o w db node ρo cur on e
   | none, _, h => by cases h; exact .inl ⟨rfl, rfl⟩
   | some p, _, h => .inr ⟨p, rfl, (Expr.sim hx hO p h).1⟩
 
-theorem Cond.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} {outer : Bool} :
+theorem Cond.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} {outer : Bool} :
     ∀ (on : Option Expr) {p : Option Core.Expr}, Cond.conv D W O cur outer on = .ok p → (on = none ∧ p = none) ∨
       ∃ on' p', on = some on' ∧ p = some p' ∧ outer = false ∧ ESim (meaning D w node) x o w db node ρo cur on' p' []
   | none, _, h => by cases h; exact .inl ⟨rfl, rfl⟩
@@ -323,12 +324,12 @@ theorem Cond.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     cases h; cases noHoist_ok h2
     exact .inr ⟨p, e, rfl, rfl, by simpa using h0, (Expr.sim hx hO p h1).1⟩
 
-theorem Input.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
+theorem Input.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
     ∀ (i : Option Scan) {q : Plan}, Input.conv D W O i = .ok q → InputSim D x w db node O i q
   | none, _, h => by cases h; rfl
   | some i, _, h => Scan.sim hx i h
 
-theorem Entries.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) (o : Asn) :
+theorem Entries.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) (o : Asn) :
     ∀ (es : List (String × Scan)) {W' : Withs}, Entries.conv D W es = .ok W' → CtxOk D w db node W' (x.addAll o es)
   | [], _, h => by cases h; exact hx
   | (n, s) :: es, _, h => by
@@ -336,7 +337,7 @@ theorem Entries.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) (o : Asn)
     obtain ⟨p, h1, h⟩ := h
     exact Entries.sim (x := x.add n s o) ⟨hx.1, show Each _ ((n, p) :: _) ((n, s, o, x) :: x.withs) from ⟨⟨rfl, conv_cols h1, Scan.sim hx s h1⟩, hx.2⟩⟩ o es h
 
-theorem Inputs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
+theorem Inputs.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
     ∀ (is : List (Scan × List Col)) {qs : List Rel}, Inputs.conv D W O is = .ok qs → ISim D x w db node O is qs
   | [], _, h => by cases h; exact isim_nil
   | (s, cs) :: is, _, h => by
@@ -345,8 +346,8 @@ theorem Inputs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer
     cases h; cases h3
     exact isim_cons (Scan.sim hx s h1) h2 (Inputs.sim hx is h4)
 
-theorem TvfArgs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
-    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TSim D x w db node O as vs m q
+theorem TvfArgs.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
+    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : List (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TSim D x w db node O as vs m q
   | [], _, _, _, h => by cases h; exact tsim_nil
   | .scalar e :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, orRefuse_ok] at h
@@ -360,13 +361,12 @@ theorem TvfArgs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Oute
     exact tsim_model h4 (TvfArgs.sim hx as h2)
   | .relation s cs :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, refuse_else] at h
-    obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h4, h⟩ := h
+    obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h⟩ := h
     cases h
-    obtain rfl : q = none := by simpa using h4
     exact tsim_relation (Scan.sim hx s h1) h2 (TvfArgs.sim hx as h3)
 
 /-- **The rows a scan of the tree may give are rows its plan may give.** -/
-theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
+theorem Scan.sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
     ∀ (s : Scan) {P : Plan}, s.conv D W O = .ok P → SSim (meaning D w node) x w db node O s P
   | .singleRow hd, _, h => by
     simp only [Scan.conv] at h
@@ -498,12 +498,17 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     simp only [Scan.conv, bind_ok, orRefuse_ok, bad_else] at h
     obtain ⟨p, h1, h2, h3, h⟩ := h
     exact with_node hx h1 (by simpa using h2) (by simpa using h3) h
+  | .recursive hd b st, _, h => by
+    obtain ⟨_, h1, h2, h3, ts, ps, p, qs, q, h4, h5, h6, h7, h8, h9⟩ := recursive_ok h
+    exact recursive_node (ts := ts) h2 (Inputs.sim hx b h5) (fun rows hl => Inputs.sim (hx.bind h1 hl) st h7) h6 h8 h3 h4 h9
+  | .recursiveRef hd, _, h => by
+    obtain ⟨_, _, h1, h2, h3, _, h4, h5⟩ := recursiveRef_ok h
+    exact ref_node hx.1 h1 h2 h3 h4 h5
   | .tvf hd n a rs out as is sig, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
     obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, ⟨q, wd⟩, h3, _, h4, h5, h6, r, h7, h⟩ := h
-    cases h3
     obtain rfl : c.callee.model = m := by simpa using h6
-    exact tvf_node h1 (TvfArgs.sim hx as h2) (by simpa using h4) (by simpa using h5) h7 h
+    exact tvf_node h1 (TvfArgs.sim hx as h2) h3 (by simpa using h4) (by simpa using h5) h7 h
   | .orderBy hd i is, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨q, h1, os, h2, P0, h3, h⟩ := h
@@ -515,13 +520,19 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
       obtain ⟨n, h3, q, h4, os, h5, h6, p, h7, P0, h8, h⟩ := h
       exact first_node (Scan.sim hx i h4) h3 h5 (by simpa using h6) h7 h8 h
     | .singleRow .., h | .table .., h | .filter .., h | .project .., h | .join .., h | .aggregate .., h | .grouping .., h | .keyed .., h | .pivot .., h | .unpivot .., h | .sample .., h | .analytic .., h | .setOp .., h
-    | .array .., h | .withs .., h | .withRef .., h | .tvf .., h | .limit .., h =>
+    | .array .., h | .withs .., h | .withRef .., h | .recursive .., h | .recursiveRef .., h | .tvf .., h | .limit .., h =>
       rw [Scan.conv.eq_def] at h
-      simp only [bind_ok, refuse_else] at h
-      obtain ⟨n, h3, _, q, h4, P0, h5, h⟩ := h
+      simp only [bind_ok] at h
+      obtain ⟨n, h3, h⟩ := h
+      split at h
+      · simp only [bind_ok] at h
+        obtain ⟨r, h4, P0, h5, h⟩ := h
+        exact ordered_limit_node (Scan.sorted_sim hx _ h4) h3 h5 h
+      simp only [bind_ok] at h
+      obtain ⟨q, h4, P0, h5, h⟩ := h
       exact limit_node (Scan.sim hx _ h4) h3 h5 h
 
-theorem Scan.sorted_sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
+theorem Scan.sorted_sim {D : Decls} {db : Source} {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
     ∀ (s : Scan) {P : OrderedPlan}, s.sorted D W O = .ok P → SortedSim (meaning D w node) x w db node O s P
   | .orderBy hd i is, _, h => by
     obtain ⟨hh, q, h1, os, h2, rfl⟩ := sorted_order_ok h
@@ -533,7 +544,7 @@ theorem Scan.sorted_sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : 
     obtain ⟨hh, r, es, hs, h1, h2, h3, h4, rfl⟩ := sorted_project_ok h
     exact sorted_project (Scan.sorted_sim hx i h1) (fun hO => (Computed.sim hx hO cs h2).1) h3 h4 hh
   | .singleRow .., _, h | .table .., _, h | .filter .., _, h | .join .., _, h | .aggregate .., _, h | .grouping .., _, h | .keyed .., _, h | .analytic .., _, h | .setOp .., _, h
-  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
+  | .array .., _, h | .withs .., _, h | .withRef .., _, h | .recursive .., _, h | .recursiveRef .., _, h | .tvf .., _, h => by simp [Scan.sorted] at h
 
 end
 

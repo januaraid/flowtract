@@ -78,6 +78,7 @@ def Rel.inline (v : String → Option Rel) : Rel → Rel
   | .call f consts args q => .call f consts args (q.inline v)
   | .rowwise f consts is n q => .rowwise f consts is n (q.inline v)
   | .table f consts q => .table f consts (q.inline v)
+  | .recur d b st => .recur d (b.inline v) (st.inline fun n => if n = workName then none else v n)
 
 /-- The views defined so far, the latest first; each with the views it reads in place. -/
 abbrev Views := List (String × Rel)

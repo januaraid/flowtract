@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Core.ViewTypes
 
 `Stages.typed` finds the types of every query with the views in place. `Stages.typedBy` reads a view as a table with its
 columns (`Rel.type_plan`) and gives the same answer; the instance at the end decides `Stages.WellTyped` with it. Where a
-table takes the name of an earlier one, the plain form goes on, as in `Tree.nodesBy`.
+table takes the name of an earlier one, or a view reads the working table of a recursion from outside, the plain form goes on, as in `Tree.nodesBy`.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -18,7 +18,8 @@ namespace Closure
 /-- 意味: `Closure.typed` と同じ判定。`cs` は、ビュー `vs` の列の型。 -/
 def typedBy (D : Decls) (vs : Views) (cs : ViewCols) : Closure → Bool
   | [] => true
-  | (n, .view q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) && typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest
+  | (n, .view q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
+      if q.readsWork then typed D ((n, vs.plan q) :: vs) rest else typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest
   | (n, .table q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
       if (D.tables n).isNone then typedBy (D.set n cols) vs cs rest else typed (D.set n cols) vs rest
 
@@ -28,7 +29,9 @@ theorem typedBy_eq : ∀ (nodes : Closure) {D : Decls} {vs : Views} {cs : ViewCo
     rw [typedBy, typed]
     rw [Rel.type_plan h]
     by_cases ht : q.type? (D.over cs) [] = some cols
-    · rw [typedBy_eq rest (h.cons ((Rel.type_plan h q []).trans ht))]
+    · split
+      · rfl
+      · rename_i hw; rw [typedBy_eq rest (h.cons (Bool.eq_false_iff.2 hw) ((Rel.type_plan h q []).trans ht))]
     · simp only [ht, decide_false, Bool.false_and]
   | (n, .table q cols) :: rest, D, vs, cs, h => by
     rw [typedBy, typed]
@@ -64,7 +67,8 @@ namespace Stages
 /-- 意味: `Stages.typed` と同じ判定。`cs` は、ビュー `vs` の列の型。 -/
 def typedBy (D : Decls) (vs : Views) (cs : ViewCols) : Stages → Bool
   | [] => true
-  | (n, .view q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) && typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest
+  | (n, .view q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
+      if q.readsWork then typed D ((n, vs.plan q) :: vs) rest else typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest
   | (n, .table q cols) :: rest => decide (q.type? (D.over cs) [] = some cols) &&
       if (D.tables n).isNone then typedBy (D.set n cols) vs cs rest else typed (D.set n cols) vs rest
   | (_, .script s outs) :: rest => s.okBy D vs cs (outs.map Output.told) &&
@@ -84,7 +88,9 @@ theorem typedBy_eq : ∀ (es : Stages) {D : Decls} {vs : Views} {cs : ViewCols},
     rw [typedBy, typed]
     rw [Rel.type_plan h]
     by_cases ht : q.type? (D.over cs) [] = some cols
-    · rw [typedBy_eq rest (h.cons ((Rel.type_plan h q []).trans ht))]
+    · split
+      · rfl
+      · rename_i hw; rw [typedBy_eq rest (h.cons (Bool.eq_false_iff.2 hw) ((Rel.type_plan h q []).trans ht))]
     · simp only [ht, decide_false, Bool.false_and]
   | (n, .table q cols) :: rest, D, vs, cs, h => by
     rw [typedBy, typed]

@@ -61,7 +61,7 @@ theorem collect_refuted (post : RunWorld → Database → Table → Prop) :
 
 /-! ## Contracts -/
 
-def f : Callee := ⟨"ds.udf", none⟩
+def f : Callee := { fn := "ds.udf" }
 /-- No result is allowed, and no failure. -/
 def impossible : Contract := { callee := f, form := .scalar [.int64] .int64, allows := fun _ _ => False, fails := Clause.never }
 def one : Closure := [("out", .table (.values [.int64] [[i 1]]) [.int64])]

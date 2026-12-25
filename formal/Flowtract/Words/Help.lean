@@ -39,7 +39,6 @@ reading_phrase ovNeedObstacle (x : ContractNeed) : "{x}の妨げ" := x.obstacle
 reading_phrase ovContractsNeeded (r : _root_.Flowtract.Assess.Result) : "{r}の、契約の候補の一覧" := contractsNeeded r
 reading_phrase ovNeedLines (x : ContractNeed) : "{x}について書く行" := needLines x
 reading_noun ovNeedJson : "契約の候補の JSON を作る関数" := needJson
-reading_noun ovTaken : "解析器が自分の関数として持っているために、契約を宣言できない名前の一覧" := Translate.taken
 reading_phrase ovFeatureFunction (w : Word functionNames) : "関数{w}という機能" := Feature.function w
 reading_phrase ovCount (ts : List TargetReport) (s : Standing) : "{ts}のうち、位置づけが{s}であるものの数" := standingCount ts s
 reading_phrase ovCountFn (ts : List TargetReport) : "位置づけごとに、{ts}の中の件数を求める関数" := standingCount ts

@@ -61,7 +61,7 @@ theorem delivers {d : Core.Den} {cols : List SqlType} (h : (d.deliver cols).ok =
     exact ⟨rfl, h, rfl⟩
 
 /-- **What a query delivers as written is what its statement delivers**, in any order of the rows. The answers to ill-typed calls do not matter. -/
-theorem written_real_near {C : Core.Decls} {db : Database} {vs : Views} (hk : D.Known) (hc : C.width = D.core.width)
+theorem written_real_near {C : Core.Decls} {db : Database} {vs : Views} (hun : ∀ n p, vs.lookup n = some p → Core.workName ∉ p.tables) (hk : D.Known) (hc : C.width = D.core.width)
     (hT : TablesReal D T (C.runsOver ⟨w.env, x'⟩ node vs db)) (hw : w.Conforms C.contracts) (hx : Near C w x') (hf : C.Fits db) {s : Stmt}
     {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r))
     (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).ok = true)
@@ -69,7 +69,7 @@ theorem written_real_near {C : Core.Decls} {db : Database} {vs : Views} (hk : D.
     (∃ t, Stmt.Ev (meaning D ⟨w.env, x'⟩ node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Stored (cols.map (·.2)) := by
   obtain ⟨h1, h2, h3⟩ := delivers hok
   have ho : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
-  have h4 := (Core.Rel.runs_inline r _ _).1 (Core.Rel.den_runs_near hw hx hf (vs.plan r) (s := ⟨node, []⟩) ht ho rfl h1)
+  have h4 := (Core.Rel.runs_inline hun r _ _).1 (Core.Rel.den_runs_near hw hx hf (vs.plan r) (s := ⟨node, []⟩) ht ho rfl h1)
   have h5 := (Core.Rel.den_typed hw hf _ ht ch ⟨node, []⟩ (Core.cellsTyped_full.2 ho)).rows
   change r.Runs _ _ node [] ((vs.plan r).den w db ch ⟨node, []⟩ []).rows at h4
   change ∀ ρ ∈ ((vs.plan r).den w db ch ⟨node, []⟩ []).rows, _ at h5
@@ -81,12 +81,12 @@ theorem written_real_near {C : Core.Decls} {db : Database} {vs : Views} (hk : D.
   · obtain ⟨r0, h8, h9⟩ := List.mem_filterMap.1 (hp.mem_iff.1 hr)
     exact .of_write (h5 r0 h8) h9
 
-theorem written_real {C : Core.Decls} {db : Database} {vs : Views} (hk : D.Known) (hc : C.width = D.core.width) (hT : TablesReal D T (C.runsOver w node vs db))
+theorem written_real {C : Core.Decls} {db : Database} {vs : Views} (hun : ∀ n p, vs.lookup n = some p → Core.workName ∉ p.tables) (hk : D.Known) (hc : C.width = D.core.width) (hT : TablesReal D T (C.runsOver w node vs db))
     (hw : w.Conforms C.contracts) (hf : C.Fits db) {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r))
     (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).ok = true)
     {rows : Table} (hp : rows.Perm ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).rows) :
     (∃ t, Stmt.Ev (meaning D w node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Stored (cols.map (·.2)) :=
-  written_real_near (x' := w.ext) hk hc hT hw (fun _ _ _ _ _ => rfl) hf h ht hok hp
+  written_real_near (x' := w.ext) hun hk hc hT hw (fun _ _ _ _ _ => rfl) hf h ht hok hp
 
 /-! ## The names so far -/
 
@@ -224,7 +224,7 @@ theorem Agree.shows_view (h : Agree D0 D C T its vs db0 db) (hs : Shows D0 C T i
   by_cases e : m = n
   · subst e
     simp only [Core.Decls.runsOver, List.lookup_cons, beq_self_eq_true, Option.getD_some] at ht
-    obtain ⟨h2, h3⟩ := Stmt.real hk hc (h.tables_real hs hT hR w node) h1 ((Core.Rel.runs_inline r ρo t).1 ht)
+    obtain ⟨h2, h3⟩ := Stmt.real hk hc (h.tables_real hs hT hR w node) h1 ((Core.Rel.runs_inline h.unread r ρo t).1 ht)
     rw [meaning_externs h.externs] at h2
     exact ⟨t, .refl _, by unfold Raw; simpa using h2, fun l hl => by simp only [Decls.add, ↓reduceIte, Option.some.injEq] at hl; subst hl; exact h3⟩
   · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at hm
@@ -288,7 +288,7 @@ theorem Nodes.real (hT : TablesOk D0 T db0) (hR : TablesRun D0 T) (hE : E.Confor
       | false => simp [hd] at hok
       | true =>
         simp only [hd, ↓reduceIte] at hok ⊢
-        obtain ⟨⟨t, h6, h7⟩, h8⟩ := written_real hk' hw (hA.tables_real hs hT hR (E.at n) n) (hA.contracts ▸ hE n) hA.fits h2 h3 hd ((ch 0).stored.perm _)
+        obtain ⟨⟨t, h6, h7⟩, h8⟩ := written_real hA.unread hk' hw (hA.tables_real hs hT hR (E.at n) n) (hA.contracts ▸ hE n) hA.fits h2 h3 hd ((ch 0).stored.perm _)
         rw [meaning_externs hA.externs] at h6
         obtain ⟨its', D', C', h9, h10⟩ := Nodes.real hT hR hE hk rest (hA.table (ns := cols.map (·.1)) h1 h8) (hA.shows_table hs h1 h8) hc h5 hok
         exact ⟨its', D', C', .table ⟨_, h6, h7.symm⟩ h9, h10⟩

@@ -9,7 +9,8 @@ import Flowtract.GoogleSql.Tree.Stages
 The results are the same (`Stages.conv_eq_by`), and the compiled program runs this form.
 
 The columns of a view stay right as long as no table that is made later takes the name of an earlier one. The definitions
-do not presuppose this; where a name comes again, the plain form goes on.
+do not presuppose this; where a name comes again, the plain form goes on, as for a query that reads the working table of a
+recursion from outside, which no conversion gives.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -24,7 +25,8 @@ def nodesBy (D : Decls) (C : Core.Decls) (vs : Views) (cs : ViewCols) : List Nod
     let (cols, r) ← x.stmt.conv D
     let ts := cols.map (·.2)
     if r.type? (C.over cs) [] ≠ some ts then bad "pipeline" s!"the types of {x.name} differ with the views in place"
-    if x.isView then do
+    if r.readsWork then nodesConv D C vs (x :: rest)
+    else if x.isView then do
       .ok ((x.name, .view r ts) :: (← nodesBy (D.add x.name (cols.map (·.1)) ts) C ((x.name, vs.plan r) :: vs) ((x.name, ts) :: cs) rest))
     else if (C.tables x.name).isNone then do
       .ok ((x.name, .table r ts) :: (← nodesBy (D.add x.name (cols.map (·.1)) ts) (addTable C x.name ts) vs cs rest))
@@ -32,10 +34,10 @@ def nodesBy (D : Decls) (C : Core.Decls) (vs : Views) (cs : ViewCols) : List Nod
       .ok ((x.name, .table r ts) :: (← nodesConv (D.add x.name (cols.map (·.1)) ts) (addTable C x.name ts) vs rest))
 
 /-- What a plan with a type reads is declared. -/
-theorem reads_declared {C : Core.Decls} {q : Rel} {ts : List SqlType} (h : q.type? C [] = some ts) :
-    (!q.tables.all fun n => (C.tables n).isSome) = false := by
-  simp only [Bool.not_eq_false', List.all_eq_true]
-  exact Rel.type_tables q h
+theorem reads_declared {C : Core.Decls} {q : Rel} {ts : List SqlType} (h : q.type? C [] = some ts) (hw : Core.workName ∉ q.tables) :
+    (!q.tables.all fun n => decide (n ≠ Core.workName) && (C.tables n).isSome) = false := by
+  simp only [Bool.not_eq_false', List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+  exact fun n hn => ⟨fun e => hw (e ▸ hn), Rel.type_tables q h n hn⟩
 
 theorem within_addTable {C : Core.Decls} {n : String} (ts : List SqlType) (h : (C.tables n).isNone = true) : C.Within (addTable C n ts) :=
   Core.Decls.within_set (Option.isNone_iff_eq_none.1 h)
@@ -44,20 +46,28 @@ theorem nodesBy_eq : ∀ (ns : List Node) {D : Decls} {C : Core.Decls} {vs : Vie
     nodesBy D C vs cs ns = nodesConv D C vs ns
   | [], _, _, _, _, _ => rfl
   | x :: rest, D, C, vs, cs, h => by
-    rw [nodesBy, nodesConv]
+    rw [nodesBy]
+    by_cases hp : ∃ a, x.stmt.conv D = .ok a ∧ a.2.readsWork = true ∧ (D.tables x.name).isSome = false ∧ a.2.type? (C.over cs) [] = some (a.1.map (·.2))
+    · obtain ⟨⟨cols, r⟩, h1, h2, h3, h4⟩ := hp
+      dsimp only at h2 h4
+      simp only [h1, h2, h3, h4, bind, Except.bind, Bool.false_eq_true, ne_eq, not_true_eq_false, ↓reduceIte]
+    rw [nodesConv]
     by_cases hd : (D.tables x.name).isSome = true
     · simp only [hd, ↓reduceIte]; rfl
     simp only [hd, Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
-    cases x.stmt.conv D with
+    cases hx : x.stmt.conv D with
     | error e => rfl
     | ok a =>
       obtain ⟨cols, r⟩ := a
       dsimp only
       rw [← Rel.type_plan h r []]
       by_cases ht : (vs.plan r).type? C [] = some (cols.map (·.2))
-      · rw [ite_eq_right (Decidable.not_not.2 ht), ite_eq_right (Decidable.not_not.2 ht), reads_declared ht]
+      · have hw : r.readsWork = false := Bool.eq_false_iff.2 fun e =>
+          hp ⟨_, hx, e, Bool.eq_false_iff.2 hd, (Rel.type_plan h r []).symm.trans ht⟩
+        rw [ite_eq_right (Decidable.not_not.2 ht), ite_eq_right (Decidable.not_not.2 ht), reads_declared ht (h.plan_work hw)]
+        simp only [hw, Bool.false_eq_true, ↓reduceIte]
         by_cases hv : x.isView = true
-        · simp only [hv, Bool.false_eq_true, ↓reduceIte, nodesBy_eq rest (h.cons ht)]
+        · simp only [hv, ↓reduceIte, nodesBy_eq rest (h.cons hw ht)]
         · by_cases hn : (C.tables x.name).isNone = true
           · have hw := nodesBy_eq rest (D := D.add x.name (cols.map (·.1)) (cols.map (·.2)))
               (h.within (Core.Decls.within_set (cols := cols.map (·.2)) (Option.isNone_iff_eq_none.1 hn)))
@@ -128,7 +138,7 @@ def stagesBy (D : Decls) (C : Core.Decls) (vs : Views) (cs : ViewCols) : Stages 
     | [(_, .view r ts)] =>
       let cols := (s.output.map (·.1)).zip ts
       if cols.map (·.2) ≠ ts ∨ cols.map (·.1) ≠ s.output.map (·.1) then bad "pipeline" s!"the columns of {n}"
-      if r.type? (C.over cs) [] = some ts then
+      if r.type? (C.over cs) [] = some ts ∧ r.readsWork = false then
         .ok (⟨n, cols, [(n, cols)], .view r ts⟩ :: (← stagesBy (D.addCols n cols) C ((n, vs.plan r) :: vs) ((n, ts) :: cs) rest))
       else .ok (⟨n, cols, [(n, cols)], .view r ts⟩ :: (← stagesConv (D.addCols n cols) C ((n, vs.plan r) :: vs) rest))
     | [(_, .table r ts)] =>
@@ -169,7 +179,7 @@ theorem stagesBy_eq : ∀ (es : Stages) {D : Decls} {C : Core.Decls} {vs : Views
         split
         · rfl
         · split
-          · rename_i ht; rw [stagesBy_eq rest (h.cons ((Rel.type_plan h _ _).trans ht))]
+          · rename_i ht; rw [stagesBy_eq rest (h.cons ht.2 ((Rel.type_plan h _ _).trans ht.1))]
           · rfl
       · dsimp only
         split

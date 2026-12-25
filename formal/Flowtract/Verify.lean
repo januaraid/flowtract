@@ -4,6 +4,7 @@ import Flowtract.Translate.Delivered
 import Flowtract.GoogleSql.Core.Established
 import Flowtract.GoogleSql.Core.WrittenRun
 import Flowtract.GoogleSql.Core.Exact
+import Flowtract.GoogleSql.Core.SeveralTables
 
 /-!
 # Flowtract.Verify — the proof goals of a run

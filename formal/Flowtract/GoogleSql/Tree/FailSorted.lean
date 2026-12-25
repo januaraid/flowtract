@@ -27,7 +27,11 @@ theorem sorted_limit_fail {P : OrderedPlan} {c off : Option Expr} {n : Core.Span
   · exact input_fails (.head _) (hf o ρo hO hr)
   · refine (hb.columns fun e he => ?_).elim
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 he
-    exact (hk y hy).imp (fun ⟨i, _, h⟩ => ⟨i, h⟩) id
+    exact (hk y hy).imp (fun ⟨i, _, h⟩ => ⟨i, h⟩) .inl
+
+theorem ordered_limit_fail {Q : OrderedPlan} {P P0 : Plan} {c off : Option Expr} {n : Core.Span} (hk : Q.Keys) (hf : SortedFail M x w G F node O i Q)
+    (h1 : pick Q.cur h.cols (.limit Q.order n Q.rel) = .ok P0) (h2 : checked D O P0 = .ok P) : RSFail M x w G F node O (.limit h i c off) P := fun o ρo hO hr => by
+  cases checked_ok h2; exact sorted_limit_fail (h := h) hk hf o ρo hO (picked_fails h1 hr)
 
 theorem sorted_project_fail {P : OrderedPlan} {cs : List (Col × Expr)} {es : List Core.Expr} {hs : List Hoist} (hi : SortedReal M x w G node O i P)
     (hf : SortedFail M x w G F node O i P) (L : ∀ {o ρo}, Sees O o ρo → RLSim M x o w G node ρo P.cur (cs.map (·.2)) es hs)

@@ -2,23 +2,25 @@ import Flowtract.Schema.Json
 import Flowtract.Translate.Delivered
 
 /-!
-# Flowtract.Translate.Contracts — the hand-over form of the contracts (`flowtract-contracts/1`)
+# Flowtract.Translate.Contracts — the hand-over form of the contracts (`flowtract-contracts/2`)
 
 The contracts of a project are a constant of type `List Core.Contract` in its Lean project. A
 contract contains propositions, so only the part that is data travels between the program that reads
 the constant (`flowtract-model`) and the one that converts:
 
-    {"schema":"flowtract-contracts/1",
-     "contracts":[{"fn":"ML.PREDICT","model":"p.d.m","form":"rowwise",
-                   "input":[<type>],"inputNames":["id"],"placement":"after","output":[{"name":"y","type":<type>}],
-                   "consts":[<type>],"rows":{"min":1,"max":null},
+    {"schema":"flowtract-contracts/2",
+     "contracts":[{"fn":"ML.PREDICT","model":"p.d.m","variant":"","form":"rowwise",
+                   "input":[<type>],"tables":null,"inputNames":["id"],"placement":"after","output":[{"name":"y","type":<type>}],
+                   "consts":[<type>],"options":[""],"rows":{"min":1,"max":null},
                    "same":{"scope":"statement","columns":null},"digest":"<sha-256>"}]}
 
     <type> = {"kind":"INT64"} | {"kind":"ARRAY","element":<type>}
            | {"kind":"STRUCT","fields":[{"name":"f","type":<type>}]}
 
 The position in the array is the position in the constant. `digest` identifies the whole contract,
-its propositions and what they refer to included. `inputNames` is empty where the contract
+its propositions and what they refer to included. `tables` is given for the form `tables` only: the number of
+columns of each table, whose types `input` lists one table after the other. `options` holds the names of the constant arguments as the contract
+writes them. `inputNames` is empty where the contract
 names no input column, `placement` is null where the contract does not state it, and the name of the output of a form that is no table function is the empty text.
 The members of an object are found by name; their order says nothing.
 
@@ -35,7 +37,7 @@ open Flowtract.Schema (membersOf strOf arrOf natOfText?)
 open Flowtract.GoogleSql.Core (SqlType Form Callee RowCount Same Scope)
 
 /-- 意味: 契約の受け渡しの形式の名前。 -/
-def contractsFormat : String := "flowtract-contracts/1"
+def contractsFormat : String := "flowtract-contracts/2"
 
 /-! ## Writing -/
 
@@ -54,6 +56,7 @@ def namedJson (l : List (String × SqlType)) : Json := .arr (fieldsJson l)
 
 def formName : Form → String
   | .scalar .. => "scalar" | .aggregate .. => "aggregate" | .window .. => "window" | .rowwise .. => "rowwise" | .table .. => "table"
+  | .tables .. => "tables"
 
 def optNat : Option Nat → Json
   | some n => .num (toString n)
@@ -61,11 +64,12 @@ def optNat : Option Nat → Json
 
 /-- 意味: 契約のデータの部分を、受け渡しの形式の JSON の値として書いたもの。 -/
 def ContractDecl.toJson (c : ContractDecl) : Json :=
-  .obj [("fn", .str c.callee.fn), ("model", (c.callee.model.map .str).getD .null), ("form", .str (formName c.form)),
-    ("input", .arr (c.form.input.map typeJson)), ("inputNames", .arr (c.inputs.map .str)),
+  .obj [("fn", .str c.callee.fn), ("model", (c.callee.model.map .str).getD .null), ("variant", .str c.callee.variant), ("form", .str (formName c.form)),
+    ("input", .arr ((match c.form with | .tables is _ => is.flatten | f => f.input).map typeJson)),
+    ("tables", match c.form with | .tables is _ => .arr (is.map fun t => .num (toString t.length)) | _ => .null), ("inputNames", .arr (c.inputs.map .str)),
     ("placement", match c.placement with | none => .null | some .before => .str "before" | some .after => .str "after"),
-    ("output", namedJson (match c.form with | .rowwise _ o | .table _ o => o | f => f.output.map ("", ·))),
-    ("consts", .arr (c.consts.map typeJson)),
+    ("output", namedJson (match c.form with | .rowwise _ o | .table _ o | .tables _ o => o | f => f.output.map ("", ·))),
+    ("consts", .arr (c.consts.map typeJson)), ("options", .arr (c.options.map .str)),
     ("rows", .obj [("min", .num (toString c.rows.min)), ("max", optNat c.rows.max)]),
     ("same", match c.same with
       | none => .null
@@ -121,19 +125,26 @@ def memberOf (what k : String) (fs : List (String × Json)) : Except String Json
   | some j => .ok j
   | none => .error (what ++ ": member " ++ k ++ " is missing")
 
-def formOf (kind : String) (input : List SqlType) (output : List (String × SqlType)) : Except String Form :=
-  match kind, output with
-  | "scalar", [("", t)] => .ok (.scalar input t)
-  | "aggregate", [("", t)] => .ok (.aggregate input t)
-  | "window", [("", t)] => .ok (.window input t)
-  | "rowwise", o => .ok (.rowwise input o)
-  | "table", o => .ok (.table input o)
-  | k, _ => .error ("form: " ++ k ++ " with this output is unknown")
+/-- `l` cut into tables of the given widths; nothing may be left over. -/
+def tablesOfWidths : List SqlType → List Nat → Except String (List (List SqlType))
+  | [], [] => .ok []
+  | _ :: _, [] => .error "form: columns that belong to no table"
+  | l, n :: ns => if l.length < n then .error "form: a table with fewer columns than stated" else (tablesOfWidths (l.drop n) ns).map (l.take n :: ·)
+
+def formOf (kind : String) (input : List SqlType) (tables : Option (List Nat)) (output : List (String × SqlType)) : Except String Form :=
+  match kind, tables, output with
+  | "scalar", none, [("", t)] => .ok (.scalar input t)
+  | "aggregate", none, [("", t)] => .ok (.aggregate input t)
+  | "window", none, [("", t)] => .ok (.window input t)
+  | "rowwise", none, o => .ok (.rowwise input o)
+  | "table", none, o => .ok (.table input o)
+  | "tables", some ns, o => do .ok (.tables (← tablesOfWidths input ns) o)
+  | k, _, _ => .error ("form: " ++ k ++ " with this output is unknown")
 
 /-- 意味: 受け渡しの形式の JSON の値から、`i` 番目の契約のデータの部分を読む。 -/
 def ContractDecl.ofJson (i : Nat) (j : Json) : Except String ContractDecl := do
   let what := "contract " ++ toString i
-  let fs ← membersOf what ["fn", "model", "form", "input", "inputNames", "placement", "output", "consts", "rows", "same", "digest"] j
+  let fs ← membersOf what ["fn", "model", "variant", "form", "input", "tables", "inputNames", "placement", "output", "consts", "options", "rows", "same", "digest"] j
   let types (k : String) : Except String (List SqlType) := do (← arrOf what k fs).mapM (typeOfJson Schema.maxDepth)
   let model ← match fs.lookup "model" with
     | some .null => pure none
@@ -142,10 +153,17 @@ def ContractDecl.ofJson (i : Nat) (j : Json) : Except String ContractDecl := do
   let output ← match ← typeOfJson (Schema.maxDepth + 1) (.obj [("kind", .str "STRUCT"), ("fields", .arr (← arrOf what "output" fs))]) with
     | .struct o => pure o
     | _ => .error (what ++ ": output")
-  let form ← formOf (← strOf what "form" fs) (← types "input") output
+  let tables ← match fs.lookup "tables" with
+    | some .null => pure none
+    | some (.arr l) => some <$> l.mapM natOf
+    | _ => .error (what ++ ": member tables is neither null nor a list")
+  let form ← formOf (← strOf what "form" fs) (← types "input") tables output
   let inputs ← (← arrOf what "inputNames" fs).mapM fun
     | .str s => pure s
     | _ => .error (what ++ ": an input name is not a text")
+  let options ← (← arrOf what "options" fs).mapM fun
+    | .str s => pure s
+    | _ => .error (what ++ ": an option name is not a text")
   let placement ← match fs.lookup "placement" with
     | some .null => pure none
     | some (.str "before") => pure (some GoogleSql.Core.Placement.before)
@@ -164,7 +182,7 @@ def ContractDecl.ofJson (i : Nat) (j : Json) : Except String ContractDecl := do
         | .arr l => some <$> l.mapM natOf
         | _ => .error (what ++ ": columns")
       pure (some (⟨scope, columns⟩ : Same))
-  pure { index := i, callee := ⟨← strOf what "fn" fs, model⟩, form, inputs, placement, consts := ← types "consts", rows, same, digest := ← strOf what "digest" fs }
+  pure { index := i, callee := ⟨← strOf what "fn" fs, model, ← strOf what "variant" fs⟩, form, inputs, placement, consts := ← types "consts", options, rows, same, digest := ← strOf what "digest" fs }
 
 /-- 意味: 受け渡しの文書から、契約の並びを読む。形の違う文書は断る。 -/
 def contractsOfJson (j : Json) : Except String (List ContractDecl) := do
@@ -176,10 +194,12 @@ def contractsOfJson (j : Json) : Except String (List ContractDecl) := do
 
 /-- 例に使う契約。 -/
 def exampleContracts : List ContractDecl :=
-  [{ index := 0, callee := ⟨"ML.PREDICT", some "p.d.m"⟩, form := .rowwise [.int64, .struct [("a", .array .string)]] [("y", .float64)],
+  [{ index := 0, callee := ⟨"ML.PREDICT", some "p.d.m", ""⟩, form := .rowwise [.int64, .struct [("a", .array .string)]] [("y", .float64)],
      inputs := ["id", "s"], placement := some .before, consts := [.struct [("threshold", .float64)]], rows := ⟨1, some 1⟩, same := some ⟨.statement, some [0]⟩, digest := "d" },
-   { index := 1, callee := ⟨"AI.GENERATE", none⟩, form := .scalar [.string] (.struct [("result", .string)]), consts := [], rows := {},
-     same := some ⟨.run, none⟩, digest := "e" }]
+   { index := 1, callee := ⟨"AI.GENERATE", none, "text only"⟩, form := .scalar [.string] (.struct [("result", .string)]), consts := [], rows := {},
+     same := some ⟨.run, none⟩, digest := "e" },
+   { index := 2, callee := ⟨"VECTOR_SEARCH", none, ""⟩, form := .tables [[.int64], [], [.string, .bool]] [("distance", .float64)],
+     inputs := ["a", "b", "c"], consts := [.string, .int64], options := ["column_to_search", "top_k"], rows := {}, same := none, digest := "f" }]
 
 /-- 題名: 例: 契約のデータの部分は、JSON に書いて読み戻すと元のとおりになる -/
 theorem example_contracts_roundtrip : (match contractsOfJson (contractsJson exampleContracts) with

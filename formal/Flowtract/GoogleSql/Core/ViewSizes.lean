@@ -88,7 +88,7 @@ theorem Rel.push_sizes {k : SizeKind} : ∀ (q : Rel) (cs : List Expr), k ∈ (q
         · exact .inl (.inl (.inr h3))
         · exact .inl (.inr (.inr h3))
         · exact .inr h3
-  | .join .left wl wr on l r, cs | .join .full wl wr on l r, cs | .union l r, cs => by
+  | .join .left wl wr on l r, cs | .join .full wl wr on l r, cs | .union l r, cs | .recur _ l r, cs => by
     simp only [Rel.push, Rel.where_sizes, Rel.sizes, List.mem_append, Rel.push_sizes l, Rel.push_sizes r, Expr.sizesAll, List.not_mem_nil, or_false]
   | .scan _, cs | .values .., cs => by simp only [Rel.push, Rel.where_sizes]
   | .project _ q, cs | .agg _ _ q, cs | .window _ _ _ _ q, cs | .unnest _ _ q, cs | .distinct q, cs | .limit _ _ q, cs
@@ -112,29 +112,35 @@ def Rel.kinds (ks : ViewKinds) (q : Rel) : List SizeKind := SizeKind.among (q.si
 section
 variable {vs : Views} {ks : ViewKinds} {k : SizeKind}
 
+theorem Rel.sizes_inline : ∀ (q : Rel) (v : String → Option Rel), k ∈ (q.inline v).sizes ↔ k ∈ q.sizes ∨ ∃ n ∈ q.tables, ∃ p, v n = some p ∧ k ∈ p.sizes
+  | .scan n, v => by
+    show k ∈ ((v n).getD (.scan n)).sizes ↔ _
+    cases h : v n <;> simp [Rel.sizes, Rel.tables, h]
+  | .values .., _ => by simp [Rel.inline, Rel.sizes, Rel.tables]
+  | .filter _ q, v | .project _ q, v | .agg _ _ q, v | .window _ _ _ _ q, v | .unnest _ _ q, v | .distinct q, v | .limit _ _ q, v
+  | .call _ _ _ q, v | .rowwise _ _ _ _ q, v | .table _ _ q, v => by
+    simp only [Rel.inline, Rel.sizes, Rel.tables, List.mem_append, Rel.sizes_inline q, or_assoc, or_comm, or_left_comm]
+  | .join _ _ _ _ l r, v | .union l r, v | .apply _ _ l r, v => by
+    simp only [Rel.inline, Rel.sizes, Rel.tables, List.mem_append, Rel.sizes_inline l, Rel.sizes_inline r, or_and_right, exists_or]
+    simp only [or_assoc, or_comm, or_left_comm]
+  | .recur _ l r, v => by
+    have hr : (∃ n ∈ r.tables, ∃ p, (if n = workName then none else v n) = some p ∧ k ∈ p.sizes) ↔
+        ∃ n ∈ r.tables.filter fun n => decide (n ≠ workName), ∃ p, v n = some p ∧ k ∈ p.sizes := by
+      constructor
+      · rintro ⟨n, hn, p, hp, hk⟩
+        by_cases he : n = workName
+        · simp [he] at hp
+        · exact ⟨n, List.mem_filter.2 ⟨hn, by simpa using he⟩, p, by simpa only [he, ↓reduceIte] using hp, hk⟩
+      · rintro ⟨n, hn, p, hp, hk⟩
+        obtain ⟨hn, he⟩ := List.mem_filter.1 hn
+        have he : n ≠ workName := of_decide_eq_true he
+        exact ⟨n, hn, p, by simpa only [he, ↓reduceIte] using hp, hk⟩
+    simp only [Rel.inline, Rel.sizes, Rel.tables, List.mem_append, Rel.sizes_inline l, Rel.sizes_inline r, hr, or_and_right, exists_or]
+    simp only [or_assoc, or_left_comm]
+
 /-- 題名: ビューをその場所に置いた計画が測る大きさの種類は、問い合わせ自身のものと、読むビューのものである -/
-theorem Rel.sizes_plan : ∀ q : Rel, k ∈ (vs.plan q).sizes ↔ k ∈ q.sizes ∨ ∃ n ∈ q.tables, ∃ p, vs.lookup n = some p ∧ k ∈ p.sizes
-  | .scan n => by
-    show k ∈ ((vs.lookup n).getD (.scan n)).sizes ↔ _
-    cases h : vs.lookup n <;> simp [Rel.sizes, Rel.tables, h]
-  | .values .. => by simp [Views.plan, Rel.inline, Rel.sizes, Rel.tables]
-  | .filter _ q | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q
-  | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => by
-    have := Rel.sizes_plan q
-    simp only [Views.plan] at this
-    simp only [Views.plan, Rel.inline, Rel.sizes, Rel.tables, List.mem_append, this, or_assoc, or_comm, or_left_comm]
-  | .join _ _ _ _ l r | .union l r => by
-    have h1 := Rel.sizes_plan l
-    have h2 := Rel.sizes_plan r
-    simp only [Views.plan] at h1 h2
-    simp only [Views.plan, Rel.inline, Rel.sizes, Rel.tables, List.mem_append, h1, h2, or_and_right, exists_or]
-    simp only [or_assoc, or_comm, or_left_comm]
-  | .apply _ _ sub q => by
-    have h1 := Rel.sizes_plan q
-    have h2 := Rel.sizes_plan sub
-    simp only [Views.plan] at h1 h2
-    simp only [Views.plan, Rel.inline, Rel.sizes, Rel.tables, List.mem_append, h1, h2, or_and_right, exists_or]
-    simp only [or_assoc, or_comm, or_left_comm]
+theorem Rel.sizes_plan (q : Rel) : k ∈ (vs.plan q).sizes ↔ k ∈ q.sizes ∨ ∃ n ∈ q.tables, ∃ p, vs.lookup n = some p ∧ k ∈ p.sizes :=
+  Rel.sizes_inline q _
 
 theorem Rel.mem_kinds (h : vs.Measure ks) (q : Rel) : k ∈ q.kinds ks ↔ k ∈ (vs.plan q).sizes := by
   unfold Rel.kinds

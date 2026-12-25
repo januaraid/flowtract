@@ -51,7 +51,7 @@ def hasTimestamp (m : Msg) : Bool := (enumsIn m).any (· ∈ ["TYPE_TIMESTAMP", 
 def zoneFree : List String :=
   ["$equal", "$not_equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal", "$between", "$in", "$in_array", "$is_null",
     "$is_distinct_from", "$is_not_distinct_from", "$case_no_value", "$case_with_value", "$make_array", "if", "ifnull", "nullif", "coalesce",
-    "count", "min", "max", "any_value", "array_agg", "least", "greatest", "lag", "lead", "first_value", "last_value", "nth_value",
+    "count", "min", "max", "any_value", "max_by", "min_by", "array_agg", "least", "greatest", "lag", "lead", "first_value", "last_value", "nth_value",
     "unix_seconds", "unix_millis", "unix_micros", "timestamp_seconds", "timestamp_millis", "timestamp_micros",
     "current_timestamp", "timestamp_add", "timestamp_sub", "timestamp_diff"].map ("GoogleSQL:" ++ ·)
 

@@ -36,7 +36,7 @@ def fn (n : String) : Fn := namedFn ("GoogleSQL:" ++ n)
 def decls : Decls := ⟨fun
   | "t" => some ⟨["x", "y", "xs"], [.int64, .int64, .array .int64], [some 0, some 1, some 2]⟩
   | "u" => some ⟨["u"], [.int64], [some 0]⟩
-  | _ => none, [], [], []⟩
+  | _ => none, [], [], [], false⟩
 
 /-- `SELECT e FROM t` -/
 def select (es : List Expr) : Scan :=
@@ -80,8 +80,13 @@ def partitionBy (e : Expr) : Scan :=
 def bounds (s e : String) (k : Option Expr := none) : Bound × Bound := (.mk s k, .mk e none)
 def sub (kind : String) (r : Ty) (i : Option Expr := none) (s : Scan := other) : Expr := .subquery r kind [] i s
 def unnest (outer : Bool) (offset : Bool := false) (on : Option Expr := none) : Scan :=
-  .array (hd [x, new 9]) (some t) [.col xs false] [new 9] (if offset then some (new 10) else none) on outer
+  readArray (hd [x, new 9]) (some t) [.col xs false] [new 9] (if offset then some (new 10) else none) on outer
 def record : Ty := .struct [("a", int)]
+def string : Ty := .simple "STRING"
+def bool : Ty := .simple "BOOL"
+def text : Expr := .lit string (.string "a") false 0
+/-- A function whose meaning depends on the types of its arguments. -/
+def typedFn (n : String) (ts : List Ty) (r : Ty) : Fn := ⟨"GoogleSQL:" ++ n, ⟨ts.map fun t => ⟨"ARG_KIND_EXPR_FIXED", some t, 1, none⟩, ⟨"ARG_KIND_EXPR_FIXED", some r, 1, none⟩, 0, none⟩, false⟩
 
 end Forms
 
@@ -119,7 +124,7 @@ def forms : List Form :=
    ⟨"ARRAY(SELECT … ORDER BY …)", select [sub "ARRAY" (.array int) none (.orderBy (hd [u] true) other [by_ u])]⟩,
    ⟨"two subqueries in one SELECT list or condition", select [sub "SCALAR" int, sub "SCALAR" int]⟩,
    ⟨"UNNEST of a column", unnest false⟩, ⟨"UNNEST … WITH OFFSET", unnest false true⟩, ⟨"LEFT JOIN UNNEST", unnest true⟩,
-   ⟨"LEFT JOIN UNNEST … ON a condition", unnest true false (some yes)⟩,
+   ⟨"LEFT JOIN UNNEST … ON a condition", unnest true false (some (.call (fn "$is_null") (.simple "BOOL") [.col (new 9) false]))⟩,
    ⟨"UNNEST of several arrays at once", .array (hd [new 9, new 10]) (some t) [.col xs false, .col xs false] [new 9, new 10] none none false⟩,
    ⟨"STRUCT(…) of constants, for example STRUCT(1 AS a)", select [.lit record (.struct [.int 1]) false 0]⟩,
    ⟨"STRUCT(…) of a column", select [.makeStruct record [.col x false]]⟩,
@@ -133,6 +138,9 @@ def forms : List Form :=
    ⟨"ARRAY_AGG(… ORDER BY …)", agg "array_agg" x (.array int) false "" [by_ y]⟩,
    ⟨"ARRAY_AGG(… LIMIT …)", agg "array_agg" x (.array int) false "" [] (some (num 1))⟩,
    ⟨"ANY_VALUE(… HAVING MAX …)", agg "any_value" x int false "" [] none (some "MAX")⟩,
+   ⟨"MAX_BY and MIN_BY, which are ANY_VALUE(… HAVING MAX …) and ANY_VALUE(… HAVING MIN …)", agg "any_value" x int false "" [] none (some "MIN")⟩,
+   ⟨"CONTAINS_SUBSTR of a value, also of an ARRAY or a STRUCT, without json_scope", select [.call (typedFn "contains_substr" [.array int, string] bool) bool [.col xs false, text]]⟩,
+   ⟨"REGEXP_EXTRACT_GROUPS", select [.call (typedFn "regexp_extract_groups" [string, string] (.struct [("", string)])) (.struct [("", string)]) [text, text]]⟩,
    ⟨"an aggregate of FLOAT64 with DISTINCT", .aggregate (hd [new 9 (.simple "DOUBLE")]) t [] [(new 9 (.simple "DOUBLE"),
      .mk (fn "sum") (.simple "DOUBLE") [.cast (.simple "DOUBLE") (.col x false) false] true "" none [] none)]⟩,
    ⟨"GROUP BY or SELECT DISTINCT of FLOAT64", groupBy (.cast double (.col x false) false)⟩,
@@ -171,6 +179,6 @@ def constantForms : List String :=
 def formWords (yes : Bool) : List String := (forms.filter (·.supported == yes)).map (·.words)
 
 /-- 意味: 定数の書き方の例のうち、文に書く書き方として（`isWritten`）受け付ける（`yes` が真）または断る（偽）もの。 -/
-def constantWords (yes : Bool) : List String := constantForms.filter (isWritten false false · == yes)
+def constantWords (yes : Bool) : List String := constantForms.filter (isWritten false · == yes)
 
 end Flowtract.GoogleSql.Tree

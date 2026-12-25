@@ -134,7 +134,7 @@ theorem top_fail {h' : Head} {is : List OrderItem} {os : List (Core.Expr × Core
   · exact input_fails (.head _) (input_fails (.head _) (hf o ρo hO hr))
   · refine (hb.columns fun e he => ?_).elim
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 he
-    exact order_cols ho y hy
+    exact (order_cols ho y hy).imp_right .inl
 
 include hi
 

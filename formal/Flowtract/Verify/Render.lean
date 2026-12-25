@@ -2135,12 +2135,14 @@ def contractLean (c : ContractDecl) : String :=
     | .window ps t => ".window " ++ types ps ++ " " ++ (typeSyn t).lean ""
     | .rowwise ps o => ".rowwise " ++ types ps ++ " " ++ named o
     | .table ps o => ".table " ++ types ps ++ " " ++ named o
+    | .tables is o => ".tables " ++ list (is.map types) ++ " " ++ named o
   let optNat (n : Option Nat) := match n with
     | some n => "some " ++ toString n
     | none => "none"
   "  { index := " ++ toString c.index ++ ", callee := " ++ (calleeSyn c.callee).lean "" ++ ", form := " ++ form ++
     ", inputs := " ++ list (c.inputs.map leanStr) ++ ", placement := " ++
     (match c.placement with | none => "none" | some .before => "some .before" | some .after => "some .after") ++ ",\n      consts := " ++ types c.consts ++
+    ", options := " ++ list (c.options.map leanStr) ++
     ", rows := ⟨" ++ toString c.rows.min ++ ", " ++ optNat c.rows.max ++ "⟩, same := " ++
     (match c.same with
       | none => "none"

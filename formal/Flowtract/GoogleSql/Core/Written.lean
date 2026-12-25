@@ -40,6 +40,7 @@ def Rel.apart : Rel → Bool
   | .filter _ q | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q
   | .rowwise _ _ _ _ q | .table _ _ q => q.apart
   | .join _ _ _ _ l r | .union l r => l.apart || r.apart
+  | .recur _ b st => b.apart || st.apart
 
 /-- 意味: パイプラインのどれかのノードの問い合わせに、式とは別に計算される部分があること。 -/
 def Closure.apart (nodes : Closure) : Bool := nodes.any fun n => match n.2 with | .table q _ | .view q _ => q.apart
@@ -62,7 +63,7 @@ def Rel.beforePart (w : World) (db : Database) (q : Rel) (ch : Choice) (s : Site
   | _ => (q.den w db ch s out).ok
 
 /-- 意味: 書かれたとおりの評価の中で、式とは別に計算される部分（副問い合わせと、行ごとの外部の処理）が、どれも値を持つこと。その部分より
-前の計算が失敗するときは、その部分については何も求めない。 -/
+前の計算が失敗するときは、その部分については何も求めない。再帰の繰り返しの中にそのような部分があるときは、再帰の全体が値を持つことを求める。 -/
 def Rel.partsDone (w : World) (db : Database) : Rel → Choice → Site → Cells → Bool
   | .apply k n sub q, ch, s, out => q.partsDone w db (ch.kid 0) (s.at 0) out &&
       (!q.beforePart w db (ch.kid 0) (s.at 0) out || ((Rel.apply k n sub q).den w db ch s out).ok)
@@ -75,19 +76,34 @@ def Rel.partsDone (w : World) (db : Database) : Rel → Choice → Site → Cell
     q.partsDone w db (ch.kid 0) (s.at 0) out
   | .join _ _ _ _ l r, ch, s, out | .union l r, ch, s, out =>
     l.partsDone w db (ch.kid 0) (s.at 0) out && r.partsDone w db (ch.kid 1) (s.at 1) out
+  | .recur d b st, ch, s, out => b.partsDone w db (ch.kid 0) (s.at 0) out &&
+      (!st.apart || !(b.den w db (ch.kid 0) (s.at 0) out).ok || ((Rel.recur d b st).den w db ch s out).ok)
 
-theorem Rel.inline_apart {vs : Views} (hv : ∀ x ∈ vs, x.2.apart = false) : ∀ {q : Rel}, q.apart = false → (vs.plan q).apart = false
-  | .scan n, _ => by
-    simp only [Views.plan, Rel.inline]
-    cases h : vs.lookup n with
+theorem Rel.inline_apart' : ∀ {q : Rel} {v : String → Option Rel}, (∀ n p, v n = some p → p.apart = false) → q.apart = false →
+    (q.inline v).apart = false
+  | .scan n, v, hv, _ => by
+    simp only [Rel.inline]
+    cases h : v n with
     | none => rfl
-    | some p => obtain ⟨l1, l2, e, -⟩ := List.lookup_eq_some_iff.1 h; exact hv (n, p) (by simp [e])
-  | .values .., _ => rfl
-  | .filter _ q, h | .project _ q, h | .agg _ _ q, h | .window _ _ _ _ q, h | .unnest _ _ q, h | .distinct q, h | .limit _ _ q, h
-  | .rowwise _ _ _ _ q, h | .table _ _ q, h => Rel.inline_apart (q := q) hv h
-  | .join _ _ _ _ l r, h | .union l r, h => by
+    | some p => exact hv n p h
+  | .values .., _, _, _ => rfl
+  | .filter _ q, _, hv, h | .project _ q, _, hv, h | .agg _ _ q, _, hv, h | .window _ _ _ _ q, _, hv, h | .unnest _ _ q, _, hv, h
+  | .distinct q, _, hv, h | .limit _ _ q, _, hv, h | .rowwise _ _ _ _ q, _, hv, h | .table _ _ q, _, hv, h =>
+    Rel.inline_apart' (q := q) hv h
+  | .join _ _ _ _ l r, _, hv, h | .union l r, _, hv, h => by
     simp only [Rel.apart, Bool.or_eq_false_iff] at h
-    simpa [Views.plan, Rel.inline, Rel.apart] using ⟨Rel.inline_apart hv h.1, Rel.inline_apart hv h.2⟩
+    simpa [Rel.inline, Rel.apart] using ⟨Rel.inline_apart' hv h.1, Rel.inline_apart' hv h.2⟩
+  | .recur _ b st, v, hv, h => by
+    simp only [Rel.apart, Bool.or_eq_false_iff] at h
+    simp only [Rel.inline, Rel.apart, Bool.or_eq_false_iff]
+    refine ⟨Rel.inline_apart' hv h.1, Rel.inline_apart' (fun n p e => ?_) h.2⟩
+    split at e
+    · cases e
+    · exact hv n p e
+
+theorem Rel.inline_apart {vs : Views} (hv : ∀ x ∈ vs, x.2.apart = false) {q : Rel} (h : q.apart = false) : (vs.plan q).apart = false :=
+  Rel.inline_apart' (fun n p e => by
+    obtain ⟨l1, l2, e, -⟩ := List.lookup_eq_some_iff.1 e; exact hv (n, p) (by simp [e])) h
 
 namespace Closure
 

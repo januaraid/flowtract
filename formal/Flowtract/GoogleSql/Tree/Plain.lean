@@ -140,6 +140,8 @@ def Scan.plain (E : List Extern) : Scan → Scan
   | .array h i as es off on out => .array h (Scan.plain? E i) (Exprs.plain E as) es off (plainOn (Expr.plain? E on)) out
   | .withs h es q => .withs h (Entries.plain E es) (q.plain E)
   | .withRef h n => .withRef h n
+  | .recursive h b st => .recursive h (Inputs.plain E b) (Inputs.plain E st)
+  | .recursiveRef h => .recursiveRef h
   | .tvf h n a rs out as is sig => .tvf h n a rs out (TvfArgs.plain E as) is sig
   | .pivot h i ks calls t vs cs => plainPivot E h (i.plain E) (Computed.plain E ks) (Calls.plain E calls) (t.plain E) (Exprs.plain E vs) cs
   | .unpivot h i vs c ls as ps n => plainUnpivot E h (i.plain E) vs c ls as (Computed.plain E ps) n

@@ -55,8 +55,16 @@ theorem aggTypes_within (h : D.Within D') {os ts : List SqlType} : ∀ {as : Lis
       exact ht
     · cases ht
 
+theorem Decls.Within.set {D D' : Decls} (h : D.Within D') (n : String) (cols : List SqlType) : (D.set n cols).Within (D'.set n cols) where
+  tables m ts e := by
+    simp only [Decls.set] at e ⊢
+    split at e
+    · rename_i hm; simpa [hm] using e
+    · rename_i hm; simpa [hm] using h.tables m ts e
+  contracts := h.contracts
+
 /-- 題名: 計画に付いた型は、宣言を増やしても変わらない -/
-theorem Rel.type_within (h : D.Within D') : ∀ {q : Rel} {os ts : List SqlType}, q.type? D os = some ts → q.type? D' os = some ts
+theorem Rel.type_within {D D' : Decls} (h : D.Within D') : ∀ {q : Rel} {os ts : List SqlType}, q.type? D os = some ts → q.type? D' os = some ts
   | .scan n, _, _, ht => h.tables n _ ht
   | .values .., _, _, ht => ht
   | .filter p q, os, ts, ht | .project p q, os, ts, ht | .unnest p _ q, os, ts, ht | .distinct q, os, ts, ht | .limit p _ q, os, ts, ht => by
@@ -115,14 +123,10 @@ theorem Rel.type_within (h : D.Within D') : ∀ {q : Rel} {os ts : List SqlType}
     split at ht
     · rename_i us c hq hc; rw [Rel.type_within h hq, h.contracts f c hc]; exact ht
     · cases ht
-
-theorem Decls.Within.set (h : D.Within D') (n : String) (cols : List SqlType) : (D.set n cols).Within (D'.set n cols) where
-  tables m ts e := by
-    simp only [Decls.set] at e ⊢
-    split at e
-    · rename_i hm; simpa [hm] using e
-    · rename_i hm; simpa [hm] using h.tables m ts e
-  contracts := h.contracts
+  | .recur d b st, os, ts, ht => by
+    obtain ⟨hb, hs, hd⟩ := Rel.type?_recur ht
+    simp only [Rel.type?, Rel.type_within h hb]
+    exact ite_eq_left ⟨Rel.type_within (h.set workName ts) hs, hd⟩
 
 theorem Closure.typed_within : ∀ (nodes : Closure) {D D' : Decls} {vs : Views}, D.Within D' → Closure.typed D vs nodes = true →
     Closure.typed D' vs nodes = true

@@ -63,90 +63,120 @@ theorem Database.BagEq.set {db db' : Database} (h : db.BagEq db') (n : String) (
 section
 variable {w : World} {db db' : Database}
 
+/-- Two families of tables that list the same rows, each table in one order throughout the family.
+
+意味: 2 つのテーブルの内容の族が、どのテーブルについても、族のどの要素でも同じ内容か、族の全体で同じ 1 つの並べ替えの関係にあること。 -/
+def Database.Alike {ι : Type} (A A' : ι → Database) : Prop :=
+  ∀ n, (∀ x, A x n = A' x n) ∨ ∃ t t' : Table, t.Perm t' ∧ ∀ x, A x n = some t ∧ A' x n = some t'
+
+/-- `Rel.den_bag` for a family of tables, with one and the same choice of the engine for all of them. A recursion needs it: which rows an
+iteration finds in the working table is not known before. -/
+theorem Rel.den_family (w : World) : ∀ (q : Rel) {ι : Type} {A A' : ι → Database}, Database.Alike A A' → ∀ ch : Choice,
+    ∃ ch', ∀ (x : ι) (s : Site) (out : Cells), q.den w (A' x) ch' s out = q.den w (A x) ch s out := by
+  classical
+  -- one input
+  have one : ∀ {q : Rel} {ι : Type} {A A' : ι → Database} {ch : Choice},
+      (∃ c, ∀ x s out, q.den w (A' x) c s out = q.den w (A x) (ch.kid 0) s out) →
+      ∃ ch' : Choice, ch'.here = ch.here ∧ ∀ x s out, q.den w (A' x) (ch'.kid 0) s out = q.den w (A x) (ch.kid 0) s out :=
+    fun {_ _ _ _ ch} ⟨c, hc⟩ => ⟨.node ch.here fun _ => c, rfl, hc⟩
+  intro q
+  induction q with
+  | scan n =>
+    intro ι A A' h ch
+    rcases h n with he | ⟨t, t', hp, he⟩
+    · exact ⟨ch, fun x s out => by unfold Rel.den; rw [he x]⟩
+    · obtain ⟨sh, hs, -⟩ := (ch.here.order 0).exists_like hp
+      refine ⟨.node { ch.here with order := fun _ => sh } ch.kid, fun x s out => ?_⟩
+      unfold Rel.den; rw [(he x).1, (he x).2]
+      simp only [Choice.here] at hs ⊢; rw [hs]
+  | values ts rows => exact fun _ ch => ⟨ch, fun _ _ _ => rfl⟩
+  | filter p q ih =>
+    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+  | project es q ih =>
+    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+  | agg keys aggs q ih =>
+    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, aggSpec, hh, hc]⟩
+  | window part order f args q ih =>
+    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
+    refine ⟨c, fun x s out => ?_⟩
+    have : winRun w f c s = winRun w f ch s := by unfold winRun; rw [hh]
+    simp only [Rel.den, this, hh, hc]
+  | unnest e o q ih =>
+    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+  | distinct q ih =>
+    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+  | limit order n q ih =>
+    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+  | call f consts args q ih =>
+    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+  | rowwise f consts is n q ih =>
+    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
+    exact ⟨c, fun x s out => by simp only [Rel.den, hh, hc]⟩
+  | table f consts q ih =>
+    intro ι A A' h ch; obtain ⟨c, hh, hc⟩ := one (ih h (ch.kid 0))
+    refine ⟨c, fun x s out => ?_⟩
+    have : tableRun w f consts c s = tableRun w f consts ch s := by unfold tableRun; rw [hh]
+    simp only [Rel.den, this, hh, hc]
+  | join k wl wr on l r ihl ihr =>
+    intro ι A A' h ch
+    obtain ⟨c, hc⟩ := ihl h (ch.kid 0)
+    obtain ⟨c', hc'⟩ := ihr h (ch.kid 1)
+    exact ⟨.node ch.here fun i => if i = 0 then c else c', fun x s out => by
+      simp only [Rel.den, Choice.here, Choice.kid, ↓reduceIte, Nat.one_ne_zero, hc, hc']⟩
+  | union l r ihl ihr =>
+    intro ι A A' h ch
+    obtain ⟨c, hc⟩ := ihl h (ch.kid 0)
+    obtain ⟨c', hc'⟩ := ihr h (ch.kid 1)
+    exact ⟨.node ch.here fun i => if i = 0 then c else c', fun x s out => by
+      simp only [Rel.den, Choice.kid, ↓reduceIte, Nat.one_ne_zero, hc, hc']⟩
+  | apply k n sub q ihs ih =>
+    intro ι A A' h ch
+    obtain ⟨c, hc⟩ := ih h (ch.kid 0)
+    obtain ⟨f, hf⟩ : ∃ f : Nat → Choice, ∀ i x s out, sub.den w (A' x) (f i) s out = sub.den w (A x) (ch.kid i) s out :=
+      ⟨fun i => (ihs h (ch.kid i)).choose, fun i => (ihs h (ch.kid i)).choose_spec⟩
+    refine ⟨.node ch.here fun i => if i = 0 then c else f i, fun x s out => ?_⟩
+    simp only [Rel.den, Choice.here, Choice.kid, Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false, ↓reduceIte, hc, hf]
+  | recur d b st ihb ihs =>
+    intro ι A A' h ch
+    obtain ⟨c, hc⟩ := ihb h (ch.kid 0)
+    -- the same choices serve an iteration for every content of the working table
+    have hw : Database.Alike (fun x : ι × List Row => (A x.1).set workName x.2) (fun x => (A' x.1).set workName x.2) := by
+      intro n
+      by_cases e : n = workName
+      · exact .inl fun x => by simp only [Database.set, e, ↓reduceIte]
+      · rcases h n with he | ⟨t, t', hp, he⟩
+        · exact .inl fun x => by simpa only [Database.set, e, ↓reduceIte] using he x.1
+        · exact .inr ⟨t, t', hp, fun x => by simpa only [Database.set, e, ↓reduceIte] using he x.1⟩
+    obtain ⟨f, hf⟩ : ∃ f : Nat → Choice, ∀ i (x : ι × List Row) s out, st.den w ((A' x.1).set workName x.2) (f i) s out =
+        st.den w ((A x.1).set workName x.2) (ch.kid (i + 1)) s out :=
+      ⟨fun i => (ihs hw (ch.kid (i + 1))).choose, fun i => (ihs hw (ch.kid (i + 1))).choose_spec⟩
+    refine ⟨.node ch.here fun i => match i with | 0 => c | i + 1 => f i, fun x s out => ?_⟩
+    simp only [Rel.den, Choice.kid, hc]
+    exact congrArg _ (funext fun i => funext fun t => hf i (x, t) _ _)
+
 /-- **The order in which the tables are listed does not matter**: whatever a query computes for
 one listing, it computes exactly for the other, for other choices of the engine.
 
 **テーブルの行をどの順序で並べて与えても、問い合わせに許される計算（行、エラー、早く計算される行）は同じである。** -/
-theorem Rel.den_bag (h : db.BagEq db') : ∀ (q : Rel) (ch : Choice),
+theorem Rel.den_bag (h : db.BagEq db') (q : Rel) (ch : Choice) :
     ∃ ch', ∀ (s : Site) (out : Cells), q.den w db' ch' s out = q.den w db ch s out := by
-  classical
-  -- one input
-  have one : ∀ {q : Rel} {ch : Choice}, (∃ c, ∀ s out, q.den w db' c s out = q.den w db (ch.kid 0) s out) →
-      ∃ ch' : Choice, ch'.here = ch.here ∧ ∀ s out, q.den w db' (ch'.kid 0) s out = q.den w db (ch.kid 0) s out :=
-    fun {q ch} ⟨c, hc⟩ => ⟨.node ch.here fun _ => c, rfl, hc⟩
-  intro q
-  induction q with
-  | scan n =>
-    intro ch
+  have ha : Database.Alike (fun _ : Unit => db) fun _ => db' := by
+    intro n
     have := h n
-    cases e : db n with
-    | none =>
-      cases e' : db' n with
-      | none => exact ⟨ch, fun s out => by unfold Rel.den; rw [e, e']⟩
-      | some t' => rw [e, e'] at this; exact this.elim
-    | some t =>
-      cases e' : db' n with
-      | none => rw [e, e'] at this; exact this.elim
-      | some t' =>
-        rw [e, e'] at this
-        obtain ⟨sh, hs, -⟩ := (ch.here.order 0).exists_like this
-        refine ⟨.node { ch.here with order := fun _ => sh } ch.kid, fun s out => ?_⟩
-        unfold Rel.den; rw [e, e']
-        simp only [Choice.here] at hs ⊢; rw [hs]
-  | values ts rows => exact fun ch => ⟨ch, fun _ _ => rfl⟩
-  | filter p q ih =>
-    intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
-    exact ⟨c, fun s out => by simp only [Rel.den, hh, hc]⟩
-  | project es q ih =>
-    intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
-    exact ⟨c, fun s out => by simp only [Rel.den, hh, hc]⟩
-  | agg keys aggs q ih =>
-    intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
-    exact ⟨c, fun s out => by simp only [Rel.den, aggSpec, hh, hc]⟩
-  | window part order f args q ih =>
-    intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
-    refine ⟨c, fun s out => ?_⟩
-    have : winRun w f c s = winRun w f ch s := by unfold winRun; rw [hh]
-    simp only [Rel.den, this, hh, hc]
-  | unnest e o q ih =>
-    intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
-    exact ⟨c, fun s out => by simp only [Rel.den, hh, hc]⟩
-  | distinct q ih =>
-    intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
-    exact ⟨c, fun s out => by simp only [Rel.den, hh, hc]⟩
-  | limit order n q ih =>
-    intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
-    exact ⟨c, fun s out => by simp only [Rel.den, hh, hc]⟩
-  | call f consts args q ih =>
-    intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
-    exact ⟨c, fun s out => by simp only [Rel.den, hh, hc]⟩
-  | rowwise f consts is n q ih =>
-    intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
-    exact ⟨c, fun s out => by simp only [Rel.den, hh, hc]⟩
-  | table f consts q ih =>
-    intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
-    refine ⟨c, fun s out => ?_⟩
-    have : tableRun w f consts c s = tableRun w f consts ch s := by unfold tableRun; rw [hh]
-    simp only [Rel.den, this, hh, hc]
-  | join k wl wr on l r ihl ihr =>
-    intro ch
-    obtain ⟨c, hc⟩ := ihl (ch.kid 0)
-    obtain ⟨c', hc'⟩ := ihr (ch.kid 1)
-    exact ⟨.node ch.here fun i => if i = 0 then c else c', fun s out => by
-      simp only [Rel.den, Choice.here, Choice.kid, ↓reduceIte, Nat.one_ne_zero, hc, hc']⟩
-  | union l r ihl ihr =>
-    intro ch
-    obtain ⟨c, hc⟩ := ihl (ch.kid 0)
-    obtain ⟨c', hc'⟩ := ihr (ch.kid 1)
-    exact ⟨.node ch.here fun i => if i = 0 then c else c', fun s out => by
-      simp only [Rel.den, Choice.kid, ↓reduceIte, Nat.one_ne_zero, hc, hc']⟩
-  | apply k n sub q ihs ih =>
-    intro ch
-    obtain ⟨c, hc⟩ := ih (ch.kid 0)
-    obtain ⟨f, hf⟩ : ∃ f : Nat → Choice, ∀ i s out, sub.den w db' (f i) s out = sub.den w db (ch.kid i) s out :=
-      ⟨fun i => (ihs (ch.kid i)).choose, fun i => (ihs (ch.kid i)).choose_spec⟩
-    refine ⟨.node ch.here fun i => if i = 0 then c else f i, fun s out => ?_⟩
-    simp only [Rel.den, Choice.here, Choice.kid, Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false, ↓reduceIte, hc, hf]
+    cases e : db n <;> cases e' : db' n <;> rw [e, e'] at this
+    · exact .inl fun _ => by simp [e, e']
+    · exact this.elim
+    · exact this.elim
+    · exact .inr ⟨_, _, this, fun _ => by simp [e, e']⟩
+  obtain ⟨ch', hc⟩ := Rel.den_family w q ha ch
+  exact ⟨ch', hc ()⟩
 
 /-- **The permitted outcomes of a query depend on the tables as bags.**
 

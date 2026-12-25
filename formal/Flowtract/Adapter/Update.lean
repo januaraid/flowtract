@@ -44,8 +44,8 @@ reports whether the version of the artifact is one of those examined
   behaves like the list with that one column, but whether a NULL key matches a NULL key
   then changes with the behaviour flag `enable_truthy_nulls_equals_macro`, which is in no
   compiled artifact, and the string is pasted into the statement as an expression.
-  `insert_overwrite` is carried by its statements. `microbatch` (one job per time span, chosen
-  at run time) and an unknown name are refused. `full_refresh: false` declares that the table is never
+  `insert_overwrite` is carried by its statements, and so is `microbatch`: one job per time span, chosen
+  at run time and verified for every span (`Dbt.batchedQuery`). An unknown name is refused. `full_refresh: false` declares that the table is never
   rebuilt. **The statements are those of the built-in macros** of the packages `dbt` and
   `dbt_bigquery`. A project or an installed package can define macros that take their
   place (a materialization, `get_merge_sql`, an adapter-dispatched `bigquery__…` /
@@ -213,8 +213,8 @@ def dbtByKey : DeclaredKey → DeclaredUpdate
 /-- The update a dbt declaration means (dbt-core 1.12.x, dbt-bigquery 1.12.x).
 
 意味: dbt（BigQuery）の宣言（`incremental_strategy` と `unique_key`。書かれたまま）が表す更新。
-方式が書かれていない（`null`）か `merge` のときはキーで決まる。`insert_overwrite` は「文による
-更新」。それ以外の方式（`microbatch`、知らない名前）は、書かれた名前を理由として、意味を定めていない。
+方式が書かれていない（`null`）か `merge` のときはキーで決まる。`insert_overwrite` と `microbatch` は「文による
+更新」。それ以外の方式（知らない名前）は、書かれた名前を理由として、意味を定めていない。
 
 例: 方式の宣言なし・`unique_key: ["order_id"]` は、列 `order_id` をキーとする「キーによる更新と
 追加」。`unique_key: "order_id"` は「文による更新」。 -/
@@ -223,7 +223,7 @@ def dbtUpdate (strategy : Option String) (key : DeclaredKey) : DeclaredUpdate :=
   | none => dbtByKey key
   | some s =>
     if s = "merge" then dbtByKey key
-    else if s = "insert_overwrite" then .byStatement else .other s
+    else if s = "insert_overwrite" ∨ s = "microbatch" then .byStatement else .other s
 
 /-- 意味: dbt の `full_refresh` の設定から、全件更新を許すかどうかを決める。`false` のときだけ
 「作り直さない」。設定が無い（`null`）なら「許される」。`true`（常に作り直す）のモデルは、テーブルとして
@@ -256,8 +256,8 @@ def dataformStatement (strategy : Option String) (key : DeclaredKey) (partitionB
 /-- The statement declaration of a dbt incremental model.
 
 意味: dbt の宣言から、更新の文を書くもとになる宣言を作る。`rest` は方法のほかの宣言、`partitions` は
-書かれた `partitions`（無ければ空）。`insert_overwrite` なのに分割の宣言が無いものでは、書けない
-理由を持つ（dbt も実行時に失敗する）。
+書かれた `partitions`（無ければ空）。`insert_overwrite` と `microbatch` では、分割の宣言が無ければ、書けない
+理由を持つ（dbt も実行時に失敗する）。`microbatch` のバッチ一つの文は、`insert_overwrite` の文と同じである。
 
 例: 方式の宣言なし・`unique_key: ["id"]` は、キー `id` の `MERGE`。 -/
 def dbtStatement (strategy : Option String) (key : DeclaredKey) (partitions : List String)
@@ -265,9 +265,9 @@ def dbtStatement (strategy : Option String) (key : DeclaredKey) (partitions : Li
   match dbtUpdate strategy key with
   | .other reason => .unknown reason
   | _ =>
-    if strategy = some "insert_overwrite" then
+    if strategy = some "insert_overwrite" ∨ strategy = some "microbatch" then
       match rest.partition with
-      | none => .unknown "insert_overwrite without partition_by"
+      | none => .unknown (strategy.getD "" ++ " without partition_by")
       | some p =>
         .dbt { rest with method := if partitions.isEmpty then .overwriteDynamic p else .overwriteStatic p partitions }
     else .dbt { rest with method := .merge (match key with
@@ -281,6 +281,7 @@ def UpdateStatement.plain : UpdateStatement → Bool
   | .dataform d => d.condition.isNone && d.partitionFilter.isNone && d.predicates.all blankText && !d.compared
   | .dbt d => d.predicates.isEmpty && d.updateColumns.isEmpty && d.excludeColumns.isEmpty && !d.compared &&
       d.header.isNone
+  | .snapshot _ => false
   | .unknown _ => false
 
 /-- The update of a node, from its method and key and from everything else its statement contains.
@@ -505,18 +506,18 @@ theorem dbtUpdate_append (strategy : Option String) (key : DeclaredKey)
         exact hc⟩
     · split at h <;> cases h
 
-/-- 題名: dbt の知らない戦略の名前と microbatch は、似た方式に置き換えず、意味の無い更新方式として対応づけられる
+/-- 題名: dbt の知らない戦略の名前は、似た方式に置き換えず、意味の無い更新方式として対応づけられる
 
-**dbt の方式の名前が `merge` でも `insert_overwrite` でもなければ、更新は、その名前を理由として、
-意味を定めていないものになる。** `microbatch` も知らない名前も、近い方式に読み替えない。
+**dbt の方式の名前が `merge` でも `insert_overwrite` でも `microbatch` でもなければ、更新は、その名前を理由として、
+意味を定めていないものになる。** 知らない名前を、近い方式に読み替えない。
 
 変数:
-* `name` — 成果物に書かれた方式の名前。例: `microbatch`
+* `name` — 成果物に書かれた方式の名前。例: `delete+insert`
 * `key` — 成果物に書かれたキー。例: 宣言なし -/
 theorem dbtUpdate_unknown (name : String) (key : DeclaredKey) (h : name ≠ "merge")
-    (ho : name ≠ "insert_overwrite") :
+    (ho : name ≠ "insert_overwrite") (hb : name ≠ "microbatch") :
     dbtUpdate (some name) key = .other name := by
-  simp [dbtUpdate, h, ho]
+  simp [dbtUpdate, h, ho, hb]
 
 /-- 題名: dbt のキーが文字列 1 つで書かれていれば、追加にもキーによる更新と追加にも対応づけられない
 

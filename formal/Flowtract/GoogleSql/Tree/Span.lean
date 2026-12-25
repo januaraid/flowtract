@@ -74,6 +74,8 @@ def Scan.span (W : List (String × Nat)) : Scan → Nat
   | .array _ i as _ _ on _ => 1 + Scan.span? W i + Exprs.span W as + Expr.span? W on
   | .withs _ es q => let r := Entries.span W es; max r.1 (q.span r.2)
   | .withRef _ n => 1 + (W.lookup n).getD 0
+  | .recursive _ b st => 1 + Inputs.span W b + Inputs.span W st
+  | .recursiveRef _ => 1
   | .tvf _ _ _ _ _ as _ _ => 1 + TvfArgs.span W as
   | .pivot _ i ks calls t vs _ => 1 + i.span W + Computed.span W ks + (vs.length + 1) * (Calls.span W calls + t.span W) + Exprs.span W vs
   | .unpivot _ i _ _ ls _ ps _ => 1 + i.span W + Exprs.span W ls + Computed.span W ps

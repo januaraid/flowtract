@@ -155,7 +155,7 @@ records the exit code, not by which refusal). The dbt project has no counterpart
 | dbt | What |
 | --- | --- |
 | `models/unsupported/events_insert_overwrite` | `incremental_strategy: insert_overwrite`, `partition_by` |
-| `models/unsupported/events_microbatch` | `incremental_strategy: microbatch` |
+| `models/unsupported/events_microbatch` | `incremental_strategy: microbatch`. **Not unsupported** any more: one batch is translated, for every span. No source of the fixture declares `event_time`, so the query has no filter. The text in the project stays, because changing it would change the committed compile results |
 | `models/unsupported/events_partitioned` | partitioned MERGE, `unique_key` as a list, `incremental_predicates`, `cluster_by`, `require_partition_filter` |
 | `models/unsupported/orders_merge_columns` | `merge_update_columns`, `on_schema_change: append_new_columns`; generic data tests (`unique`, `not_null`) |
 | `models/unsupported/orders_with_hooks` | `pre_hook`, `post_hook` |
@@ -170,7 +170,7 @@ records the exit code, not by which refusal). The dbt project has no counterpart
 | `models/unsupported/py_order_counts.py` | a Python model |
 | `models/unsupported/schema.yml` (`unit_tests`) | unit tests with `overrides: macros: is_incremental` |
 | `seeds/country_names.csv` | a seed |
-| `snapshots/orders_snapshot.sql` | a snapshot |
+| `snapshots/orders_snapshot.sql` | a snapshot. **Not unsupported** any more, although its comment still says so, for the same reason |
 | `tests/assert_revenue_not_negative.sql` | a singular data test |
 
 `dbt/macros/generate_schema_name.sql` makes dbt use the configured schema name as it is
@@ -181,7 +181,9 @@ records the exit code, not by which refusal). The dbt project has no counterpart
 Both projects contain `flowtract/` (`flowtract.toml`, `lakefile.toml`, `lean-toolchain`,
 `lake-manifest.json`, the Lean modules under `Shop/`), the recommended place for the
 specification and proofs. The Lean files of the two projects are the same, byte for byte,
-the generated modules included.
+the generated modules included, except `Shop/IncrementalTest/Goals.lean`, `Shop/AppendTest/Goals.lean` and
+`Shop/AppendTest/Proofs.lean`, because the two tools send other statements, and `Shop/LateOrderTest/`, which only the
+Dataform project has.
 
 * `Shop/Inputs.lean` declares the schemas of the external input tables (`raw.orders`,
   `raw.customers`, `raw.order_events`) as one constant `Shop.inputs` of type
@@ -240,6 +242,14 @@ the generated modules included.
   this system `verify` ends with 1 and reports the confirmed counterexample, which is what
   the directory is for. A
   counterexample is one in the formal model; nothing was run on BigQuery.
+* `Shop/IncrementalTest/`, `Shop/AppendTest/` and `Shop/LateOrderTest/` are **not requirements of the shop**
+  either. They are about tables that keep their content between runs. The first two are complete proofs, to read as
+  examples: after a run of `mart.orders_current` (a MERGE on `order_id`) every order occurs once; the log
+  `staging.order_events_log` (an INSERT of the newer events; dbt sends a MERGE ON FALSE) has events of the source only, each at most once. The
+  third has two statements that do not hold of `mart.orders_current`, each with a counterexample to an update: an
+  order that arrives late is never read, and a cancelled order stays in the table. `verify` of the first two is
+  established; of the third it ends with exit code 1 by design. The proofs were written by the AI that wrote the
+  lemmas they use.
 * `flowtract.toml` names all of this under `[verify]`.
 
 The project builds with `lake build` (it depends on the formal package by the path

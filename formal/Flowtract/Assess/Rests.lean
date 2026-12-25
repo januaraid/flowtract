@@ -177,13 +177,14 @@ def Scan.unprotected? (D : Decls) : Option Scan → Bool
   | some s => s.unprotected D
 /-- 意味: 走査の中に、そのような式があるか。 -/
 def Scan.unprotected (D : Decls) : Scan → Bool
-  | .singleRow _ | .table .. | .withRef .. => false
+  | .singleRow _ | .table .. | .withRef .. | .recursiveRef _ => false
   | .filter _ i p => i.unprotected D || p.unprotected D
   | .project _ cs i => Computed.unprotected D cs || i.unprotected D
   | .join _ _ l r on _ => l.unprotected D || r.unprotected D || Expr.unprotected? D on
   | .aggregate _ i ks as => i.unprotected D || Computed.unprotected D ks || Aggs.unprotected D as
   | .analytic _ i gs => i.unprotected D || Groups.unprotected D gs
   | .setOp _ _ is => Inputs.unprotected D is
+  | .recursive _ b st => Inputs.unprotected D b || Inputs.unprotected D st
   | .array _ i as _ _ on _ => Scan.unprotected? D i || Exprs.unprotected D as || Expr.unprotected? D on
   | .grouping _ _ _ _ _ _ b | .keyed _ _ b => b.unprotected D
   | .pivot _ i .. | .unpivot _ i .. | .sample _ i .. => i.unprotected D

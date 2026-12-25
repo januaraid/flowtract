@@ -368,13 +368,13 @@ structure EqualMeant (M : Meaning) : Prop where
 * `w` — 世界
 * `n` — ノードの名前 -/
 theorem equal_meant {D : Decls} {w : Core.World} {n : String} (hD : ∀ e ∈ D.externs, e.name ≠ "GoogleSQL:$equal") : EqualMeant (meaning D w n) := by
-  have ext : ∀ c k, D.extern? "GoogleSQL:$equal" c k = none := fun c k => by
-    rw [Decls.extern?, Decls.registered?, Option.map_eq_none_iff, List.find?_eq_none]
+  have ext : ∀ k, D.extern? "GoogleSQL:$equal" k = none := fun k => by
+    rw [Decls.extern?, Option.map_eq_none_iff, List.find?_eq_none]
     intro e he h
-    exact hD e he (of_decide_eq_true h).1
+    exact hD e he (of_decide_eq_true (Bool.and_eq_true_iff.1 h).1).1
   have callee : ∀ f : Fn, f.name = "GoogleSQL:$equal" → scalarCallee D f = none := fun f hf => by
     rw [scalarCallee, hf]
-    show (D.extern? "GoogleSQL:$equal" f.sig.context).bind _ = none
+    show (D.extern? "GoogleSQL:$equal" f.sig).bind _ = none
     rw [ext]; rfl
   have typed : ∀ f : Fn, f.name = "GoogleSQL:$equal" → typedOf f = none := fun f hf => by
     unfold typedOf

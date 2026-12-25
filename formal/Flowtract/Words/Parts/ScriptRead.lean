@@ -132,7 +132,7 @@ reading_phrase srdActSetDefault (q : Option Bool) (c : String) (d : Tree.RawDefa
 reading_phrase srdActDropDefault (q : Option Bool) (c : String) : "列{c}の既定の値を消す操作（IF EXISTS：{q}）" := Tree.RawAction.dropDefault q c
 reading_noun srdRawAlter : "ALTER の内容の写し" note "対象の名前、操作の一覧、IF EXISTS の指定。" := Tree.RawAlter
 reading_noun srdRawGrant : "GRANT か REVOKE の内容の写し" note "権限の一覧、対象の種類、対象の名前、相手の一覧。" := Tree.RawGrant
-reading_noun srdRawParameters : "列の長さの指定の写し" note "STRING(L) と BYTES(L) の L。書かれていなければ値なし。" := Tree.RawParameters
+reading_noun srdRawParameters : "列の型に添えた数の写し" note "STRING(L) と BYTES(L) の L、NUMERIC(P, S) と BIGNUMERIC(P, S) の P と S。書かれていなければ値なし。" := Tree.RawParameters
 reading_noun srdRawColumn : "新しいテーブルの列の写し" note "列名、型、NOT NULL と長さの指定、列の番号、既定の値。" := Tree.RawColumn
 reading_noun srdRawCreate : "CREATE TABLE の問い合わせ以外の写し" note "テーブルの名前、一時テーブルかどうか、同じ名前のテーブルがあるときの働き、OPTIONS、列、LIKE の元のテーブル。" := Tree.RawCreate
 reading_noun srdRawTable : "CREATE TABLE の写し" note "テーブルの宣言、CLONE と COPY の元、分割と並び替えの指定、AS の後の問い合わせ（書かれていなければ値なし）。" := Tree.RawTable

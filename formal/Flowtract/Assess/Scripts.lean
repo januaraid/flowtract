@@ -170,13 +170,16 @@ def clash (names : List String) (n : Adapter.RawNode) : Option String :=
   n.helpers.find? fun x => names.any fun s => s == x || Schema.Table.covers ⟨s, []⟩ x
 
 /-- 意味: ノードの SQL が途中のテーブルの名前を使っていないことは、プロジェクトによらない。だから、別のプロジェクトのテーブルの名前についてだけ確かめればよい。 -/
-theorem namesFree_of {names names' : List String} {n : Adapter.RawNode} {u : Unit} (h : namesFree names n = .ok u)
-    (hn : clash names' n = none) : namesFree names' n = .ok () := by
+theorem namesFree_of {names names' columns : List String} {n : Adapter.RawNode} {u : Unit} (h : namesFree names columns n = .ok u)
+    (hn : clash names' n = none) : namesFree names' columns n = .ok () := by
   unfold clash at hn
   unfold namesFree at h ⊢
   split at h
   · cases h
-  · simp only [hn]
+  · split at h
+    · cases h
+    · simp only [hn]
+      exact h
 
 section
 variable {D D' : Decls} {x : Mentioned} {start : GoogleSql.Tree.Names} {d : Done} {cols : List (String × GoogleSql.Core.SqlType)} {ex : List Exchange}
@@ -198,6 +201,10 @@ theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
     · cases h
     · rename_i own ho
       simp only [ho]
+      split at h
+      · cases h
+      rename_i hmade
+      rw [ite_eq_right hmade]
       obtain ⟨texts, h2, h⟩ := bind_ok h
       obtain ⟨refresh, h3, h⟩ := bind_ok h
       obtain ⟨read, h4, h⟩ := bind_ok h

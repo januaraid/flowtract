@@ -779,6 +779,7 @@ theorem Rel.inline_none : ∀ q : Rel, q.inline (fun _ => none) = q
   | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => by simp only [Rel.inline, Rel.inline_none q]
   | .join _ _ _ _ l r | .union l r => by simp only [Rel.inline, Rel.inline_none l, Rel.inline_none r]
   | .apply _ _ sub q => by simp only [Rel.inline, Rel.inline_none sub, Rel.inline_none q]
+  | .recur _ b st => by simp only [Rel.inline, ite_self, Rel.inline_none b, Rel.inline_none st]
 
 /-- A run of a pipeline of one table. -/
 theorem Closure.run_single {E : RunWorld} {n : String} {q : Rel} {cols : List SqlType} {db : Database} (st : Nat → Step) :
