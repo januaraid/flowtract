@@ -86,7 +86,7 @@ reading_phrase rxMatchSpan (m : Core.Regexp.Match) (k : Nat) : "{m}のうち、�
 
 /-! ## Time zones (`Core.Builtin.Time.Zone`) -/
 
-reading_noun tzZone : "タイムゾーン" note "UTC との差が分かっているものだけ。UTC、差を書いたもの、Asia/Tokyo。" := Core.Zone
+reading_noun tzZone : "タイムゾーン" note "UTC との差が分かっているものだけ。UTC、差を書いたもの、Asia/Tokyo と、時計の進み方の表にある名前。" := Core.Zone
 reading_phrase tzFixed (m : Int) : "UTC より{m}分進んだタイムゾーン" note "負の数なら、その分だけ遅れている。" := Core.Zone.fixed m
 reading_phrase tzTokyo : "東京のタイムゾーン（Asia/Tokyo）" := Core.Zone.tokyo
 reading_phrase tzDigit (c : Char) : "文字{c}が数字として表す数（0 から 9 までの数字でなければ値なし）" := Core.digit? c
@@ -94,7 +94,7 @@ reading_phrase tzReadDigits (k : Nat) (s : List Char) (a : Nat) : "数{a}の右�
 reading_phrase tzOneOrTwo (s : List Char) : "1 桁か 2 桁の数字だけの並び{s}が表す数（ほかの並びなら値なし）" := Core.oneOrTwo s
 reading_phrase tzHoursMinutes (s : List Char) : "時と分の書き方{s}が表す分の数（14 時間を超えるものや、読めないものは値なし）" note "時だけ、時と分をコロンで区切ったもの、のどちらか。" := Core.hoursMinutes s
 reading_phrase tzOffsetMinutes (s : List Char) : "符号の付いた時と分{s}が表す、分で数えた UTC との差（読めなければ値なし）" note "+9、-08:00 のように書いたもの。" := Core.offsetMinutes s
-reading_phrase tzZoneOf (s : String) : "文字列{s}の表すタイムゾーン（UTC との差が分からなければ値なし）" note "分かるのは、UTC、Etc/UTC、Asia/Tokyo、+9 や -08:00 のように差を書いたもの。" := Core.zoneOf s
+reading_phrase tzZoneOf (s : String) : "文字列{s}の表すタイムゾーン（UTC との差が分からなければ値なし）" note "分かるのは、UTC、Asia/Tokyo、+9 や -08:00 のように差を書いたものと、時計の進み方の表にある名前（America/New_York など）。" := Core.zoneOf s
 reading_phrase tzTokyoSure (t : Int) : "UTC の時刻{t}に、東京が UTC より 9 時間進んでいることが確かかどうか" note "時刻は、1970-01-01 0 時からのマイクロ秒の数。1888 年から 1947 年までと、1952 年以後。夏時間のあった年と、それより前の時代については述べない。" := Core.tokyoSure t
 reading_phrase tzMinutes (z : Core.Zone) (t : Int) : "UTC の時刻{t}での、{z}と UTC との、分で数えた差（分からなければ値なし）" note "UTC より進んでいれば正、遅れていれば負の数。" := z.minutes t
 reading_phrase tzToLocal (z : Core.Zone) (t : Int) : "UTC の時刻{t}を{z}での日付と時刻にしたもの（分からなければ値なし）" note "日付と時刻は、1970-01-01 0 時からのマイクロ秒の数で表す。" := z.toLocal t

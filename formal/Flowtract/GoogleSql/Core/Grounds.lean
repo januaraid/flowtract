@@ -151,7 +151,7 @@ def TimeFact.grounds : TimeFact → List Ground
   | .parseDatetime => [.named "datetime_functions", .source "public/functions/parse_date_time.cc"]
   | .parseTime => [.named "time_functions", .source "public/functions/parse_date_time.cc"]
   | .parseTimestamp => [.named "timestamp_functions", .source "public/functions/parse_date_time.cc"]
-  | .dateAt | .datetimeAt | .timeAt | .extractAt _ | .truncAt _ | .textAt | .timestampAt | .toTimestamp => [timeSource]
+  | .dateAt | .datetimeAt | .timeAt | .extractAt _ | .truncAt _ | .textAt | .timestampAt | .toTimestamp | .timestampIn | .zoneName => [timeSource]
   | .formatDate | .formatDatetime | .formatTime => [timeSource, .seen "a long format"]
 
 /-- 意味: 値を定めきっていない型変換を、失敗しうるとした引数のほかでは失敗しないとみなす根拠。 -/
@@ -198,6 +198,7 @@ def TypedKind.grounds : TypedKind → List Ground
   | .date => [timeSource]
   | .contains => [.seen "short and long texts, an empty search value and a JSON"]
   | .groups _ => TextFact.regexpExtract.grounds
+  | .raiseAs _ => OtherFact.raise.grounds
 
 /-- No page names all failures of these functions, and their implementation is not published.
 
@@ -371,7 +372,7 @@ def TypedKind.strictGrounds : TypedKind → List Ground
   | .castNested _ | .castInner _ => [callRule, .source "public/cast.cc"]
   | .date => [callRule]
   | .toJson | .toJsonString | .jsonArray | .jsonObject | .jsonSet | .jsonArrayAppend | .jsonArrayInsert | .format | .typeName | .castTo _
-  | .contains | .groups _ => []
+  | .contains | .groups _ | .raiseAs _ => []
 
 /-- 意味: 引数の型ごとに分けた関数が、NULL でない引数に NULL を返さないとみなす根拠。 -/
 def TypedKind.nonNullGrounds : TypedKind → List Ground
@@ -388,6 +389,7 @@ def TypedKind.nonNullGrounds : TypedKind → List Ground
   | .castNested _ => [.source "public/cast.cc"]
   | .date => [timeSource]
   | .contains => [.states "string_functions"]
+  | .raiseAs _ => OtherFact.raise.nonNullGrounds
   | .castInner _ | .groups _ => []
 
 /-- "All GoogleSQL geography functions return NULL if any input argument is NULL." -/

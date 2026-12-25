@@ -341,8 +341,9 @@ def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractD
   | .ok m => encodeRequest ds (analyzeId node) .analyze m
   | .error l => stopAsk node l
 
-/-- 意味: 答えを木として読み、変換できることを確かめる。結果は、木、出力の列、実行計画。 -/
+/-- 意味: 答えを木として読み、変換できることを確かめる。解析器の計算が確かでない定数は、先に、書かれた文字列の呼び出しにする（`Tree.stated`）。結果は、木、出力の列、実行計画。 -/
 def understood (D : GoogleSql.Tree.Decls) (node sql : String) (m : Msg) : M (GoogleSql.Tree.Stmt × List (String × SqlType) × Rel) :=
+  let m := GoogleSql.Tree.stated sql false m
   match GoogleSql.Tree.read D.env sql m with
   | .error r => let x := GoogleSql.Tree.unreadReasons D sql m r; stopReasons node x.1 (nameFault? x.2).toList
   | .ok s =>
@@ -1243,6 +1244,14 @@ theorem storesText_nodes {n : String} {b : GoogleSql.Core.Branch} {s : GoogleSql
       | none => exact usual hx
       | some r => exact .inr hx
     · exact usual hx
+/-- 意味: 読み終えたノードのうち、値が既定のタイムゾーンによりうる論理ビュー。そのようなビューを読むビューも含む。 -/
+def zonedViews (done : List Done) : List String := done.foldl (fun vs d =>
+  if d.raw.kind == .view && (d.notes.contains GoogleSql.Tree.zonePremise || d.reads.any vs.contains) then vs ++ [d.raw.name] else vs) []
+
+/-- 意味: 名前で指定した対象が、論理ビューかマテリアライズドビューで、値が既定のタイムゾーンによりうるか。値が既定のタイムゾーンによりうるビューを読むときも、そうである。 -/
+def readInZone (target : String) (done : List Done) : Bool :=
+  done.any fun d => d.raw.name == target && (d.raw.kind == .view || d.raw.kind == .materializedView) &&
+    (d.notes.contains GoogleSql.Tree.zonePremise || d.reads.any (zonedViews done).contains)
 
 /-- The translation of a finished run, from the converted nodes `cs`. -/
 def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (cs : List GoogleSql.Tree.Converted) : Delivered :=
@@ -1273,9 +1282,11 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
     statementPremises := p.done.flatMap fun d => (d.notes.filter fun t => !GoogleSql.Tree.environmentPremises.contains t).map (d.raw.name, ·)
     readingPremises := (Adapter.outsidePremises f.static.report.reading ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
-          if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else [])) ++
+          ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
+            if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
       if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []
+
     notAnalysed := f.static.tr.outside }
 
 /-- 意味: 変換したノードの、出力の列を断る理由。列そのもの（`columnFault?`）のほか、分割かクラスタ化の句が挙げる列が、句の受け付ける型では、
@@ -1493,6 +1504,17 @@ theorem cachedFault?_stale {inputs : List String} {done : List Done} {cs : List 
       unfold staleCovered at h1
       simpa using h1
 
+/-- **A view that depends on the default time zone is read behind no `SET @@time_zone`.** The query of a view runs as a part of the statement that reads it. The documents
+do not say whether it then uses the zone that the script set.
+
+意味: 値が既定のタイムゾーンによりうる論理ビューを読むノードのうち、SQL に `@@` と `time_zone` が書かれているものを断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+def zoneFault? (done : List Done) : Option (String × String × String) :=
+  let vs := zonedViews done
+  if vs.isEmpty then none else (done.find? fun d => d.reads.any vs.contains &&
+      (let t := fold d.raw.identityText; (t.splitOn "@@").length > 1 && (t.splitOn "time_zone").length > 1)).map fun d =>
+    (d.raw.name, "SQL", "the script names @@time_zone and reads the view " ++ ((d.reads.find? vs.contains).getD "") ++
+      ", whose query depends on the default time zone. The documents do not say whether a view uses the time zone that the script sets; write the time zone in the query of the view")
+
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
   if !p.needed.isEmpty then stopNeed i.responses p.needed
@@ -1507,7 +1529,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
           (pastFault? (usedInputs f p.done ++ p.done.flatMap fun d => leftTables d.raw.name d.source) (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        match cachedFault? (f.static.sources.map (·.table)) p.done cs with
+        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (zoneFault? p.done) with
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs

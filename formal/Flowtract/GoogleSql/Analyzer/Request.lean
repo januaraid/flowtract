@@ -290,6 +290,13 @@ def Entry.responseType : Entry → String
   | .extractTableNames => "googlesql.local_service.ExtractTableNamesFromStatementResponse"
   | .parseScript => "googlesql.local_service.ParseResponse"
 
+/-- The only system variable the conversion gives a meaning. The analyzer knows none by itself.
+
+意味: 解析器に知らせるシステム変数。`@@time_zone` だけで、型は文字列。 -/
+def systemVariables : String × List Val :=
+  ("system_variables", [.msg (.mk "googlesql.AnalyzerOptionsProto.SystemVariableProto"
+    [("name_path", [.str "time_zone"]), ("type", [.msg (.mk "googlesql.TypeProto" [("type_kind", [.enum "TYPE_STRING"])])])])])
+
 /-- The analyzer options of the settings, as `googlesql.AnalyzerOptionsProto`. -/
 def analyzerOptions (s : Settings) : Msg :=
   .mk "googlesql.AnalyzerOptionsProto"
@@ -297,7 +304,8 @@ def analyzerOptions (s : Settings) : Msg :=
      ("error_message_mode", [.enum s.errorMessageMode]),
      ("default_timezone", [.str s.defaultTimeZone]),
      ("prune_unused_columns", [.bool s.pruneUnusedColumns]),
-     ("preserve_column_aliases", [.bool s.preserveColumnAliases])]
+     ("preserve_column_aliases", [.bool s.preserveColumnAliases]),
+     systemVariables]
 
 /-- 意味: 1 つの文を解析する要求（`googlesql.local_service.AnalyzeRequest`）。設定、カタログ、SQL の
 文からなる。カタログに載せられないテーブルがあれば、理由を返す。 -/

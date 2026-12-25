@@ -36,9 +36,9 @@ reading_phrase tablePlaces (n : String) : "解析器のカタログで、テー�
 reading_phrase pastMarkWords : "過去の版の名前の印 @past" := Tree.pastMark
 reading_phrase pastBeforeMark (cs : List Char) : "文字の並び{cs}の、最初の印 @past より前の部分（印が無ければ全体）" := Tree.beforeMark cs
 reading_phrase pastCurrent (n : String) : "過去の版の名前{n}の、もとのテーブルの名前" note "過去の版の名前でなければ、その名前のまま。" := Tree.current n
-reading_phrase pastMomentOf (e : Tree.Expr) : "{e}が、型を書いた TIMESTAMP の定数のときの、1970-01-01 00:00:00 UTC からのマイクロ秒（そうでなければ値なし）" := Tree.momentOf e
+reading_phrase pastMomentOf (e : Tree.Expr) : "{e}が、値の決まる文字列か TIMESTAMP の定数のときの、1970-01-01 00:00:00 UTC からのマイクロ秒（そうでなければ値なし）" := Tree.momentOf e
 reading_phrase pastVersionName (n : String) (e : Tree.Expr) : "テーブル{n}の、{e}の表す時点の版の名前"
-  note "名前に @past が付く。時点が TIMESTAMP の定数なら、時点も名前に入る。" := Tree.versionName n e
+  note "名前に @past が付く。時点が、値の決まる文字列か TIMESTAMP の定数なら、時点も名前に入る。" := Tree.versionName n e
 reading_phrase pastRowless (e : Tree.Expr) : "{e}が、列も副問い合わせも含まないかどうか" := e.rowless
 reading_phrase pastRowlessAll (es : List Tree.Expr) : "{es}のどれもが、列も副問い合わせも含まないかどうか" := Tree.Expr.rowlessAll es
 reading_phrase pastWritten (h : Tree.Head) (n a : String) (is : List Nat) (e : Tree.Expr) :
