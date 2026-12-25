@@ -12,7 +12,7 @@ on no rows and accepts it only if it has a value; `startsAgg_value` says that th
 namespace Flowtract.GoogleSql.Tree
 
 /-- 意味: 外部の処理の答えを 1 つも持たない世界。外部の処理を呼ばない計算は、どの世界でも同じである。 -/
-def noWorld : World := ⟨{ Core.Clock.sample with fns := Core.Fns.plain }, fun _ _ _ => .error .external⟩
+def noWorld : Core.World := ⟨{ Core.Clock.sample with fns := Core.Fns.plain }, fun _ _ _ => .error .external⟩
 
 /-- 意味: 集約関数が、外部の処理でなく、行の無いときに、エラーでない値を持つこと。計算して確かめる。 -/
 def _root_.Flowtract.GoogleSql.Core.AggFn.starts (a : Core.AggFn) : Bool := !a.external && (a.run noWorld (.top "") (default : Core.Shuffle Core.Row).still []).ok
@@ -28,11 +28,11 @@ def startsAgg (f : Fn) (t : Ty) : Bool := (t.sql?.bind (aggOf f.name)).any (·.s
 * `node` — ノードの名前
 * `f` — 関数
 * `t` — 結果の型 -/
-theorem startsAgg_value {D : Decls} {w : World} {node : String} {f : Fn} {t : Ty} (hD : D.extern? f.name f.sig = none) (h : startsAgg f t = true) :
+theorem startsAgg_value {D : Decls} {w : Core.World} {node : String} {f : Fn} {t : Ty} (hD : D.extern? f.name f.sig = none) (h : startsAgg f t = true) :
     ∃ v, (meaning D w node).agg f t [] (.ok v) := by
   obtain ⟨a, h1, h2⟩ := (Option.any_eq_true _ _).1 h
   simp only [Core.AggFn.starts, Bool.and_eq_true, Bool.not_eq_true'] at h2
-  refine ⟨_, .top node, default, rfl, ?_⟩
+  refine ⟨(a.run w (.top node) (default : Core.Shuffle Core.Row).still []).val, .top node, default, rfl, ?_⟩
   simp only [hD]
   refine ⟨a, h1, .inr ⟨?_, rfl⟩⟩
   rw [Core.AggFn.run_world (w' := noWorld) (s' := .top "") h2.1]

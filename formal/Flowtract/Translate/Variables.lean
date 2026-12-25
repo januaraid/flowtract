@@ -94,7 +94,7 @@ theorem Jobs.original {t : Desk} {j : Nat} {s : Scope} {texts : List String} {cs
 * `node` — ノードの名前
 * `f` — 関数
 * `t` — 結果の型 -/
-theorem agg_starts (tables : List Schema.Table) (cs : List ContractDecl) {w : GoogleSql.Tree.World} {node : String} {f : GoogleSql.Tree.Fn} {t : GoogleSql.Tree.Ty} (h : startsAgg f t = true) :
+theorem agg_starts (tables : List Schema.Table) (cs : List ContractDecl) {w : GoogleSql.Core.World} {node : String} {f : GoogleSql.Tree.Fn} {t : GoogleSql.Tree.Ty} (h : startsAgg f t = true) :
     ∃ v, (GoogleSql.Tree.meaning (treeDecls tables cs) w node).agg f t [] (.ok v) :=
   GoogleSql.Tree.startsAgg_value (known_no_contract tables cs (GoogleSql.Tree.startsAgg_known h)) h
 
