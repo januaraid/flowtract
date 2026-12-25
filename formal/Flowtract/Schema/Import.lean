@@ -378,18 +378,39 @@ def Table.lean (t : Table) : String :=
     (if t.columns.isEmpty then "" else
       "\n      " ++ ",\n      ".intercalate (t.columns.map Column.lean)) ++ " ]" ++ (if t.expires.loses then "\n    expires := " ++ t.expires.lean else "") ++ " }"
 
+/-- 意味: 生成したソース `text` が、Lean の既定の上限では読み切れないおそれのある大きさか。全体が 20,000 文字を超えるか、
+1,500 文字を超える行がある。
+
+Lean の既定の再帰の深さ（512）は、おおよそ 250 個を超える要素の並びや、同じ深さの入れ子で尽きる。計算時間の既定の上限は、100 個ほどのテーブルのモデルで
+尽きる。どちらも値は実測による。足りなくても、Lean がエラーで終わるだけで、判定は変わらない。 -/
+def largeSource (text : String) : Bool :=
+  text.length > 20000 || (text.splitOn "\n").any (·.length > 1500)
+
+/-- 意味: Lean の 2 つの上限の設定の行。大きいモデルについての証明のモジュールにも、同じ行を書く。 -/
+def limitLines : String := "set_option maxRecDepth 1000000\nset_option maxHeartbeats 0\n\n"
+
+/-- The options a large generated module begins with.
+
+意味: 大きい生成ソースの定義の前に書く、Lean の 2 つの上限の設定。小さいソースには何も書かないので、小さいソースの文字は変わらない。
+2 つとも、Lean が項を組み立てるときの手間の上限であり、項の意味も、カーネルの検査も変えない。時間は、Flowtract の実行の制限時間が別に抑える。 -/
+def largeOptions (text : String) : String :=
+  if largeSource text then
+    "-- This module is large. The two options raise limits of Lean on the work of reading a definition. They change neither\n" ++
+    "-- what is defined nor what the Lean kernel checks.\n" ++ limitLines
+  else ""
+
 /-- 意味: 宣言の一覧を、定数 `constant` を定義する Lean のソースとして書いたもの。同じ一覧からは
 常に同じ文字になる。`constant` は、利用者が決める定数の名前（書かれたまま置く）。
 
 例: 定数名 `Shop.inputs` と `raw.orders` の宣言から、`def Shop.inputs : List Flowtract.Schema.Table :=`
 で始まる定義ができる。 -/
 def render (constant : String) (ts : List Table) : String :=
-  "import Flowtract.Schema\n\n" ++
+  let list := (if ts.isEmpty then "" else "\n" ++ ",\n".intercalate (ts.map Table.lean)) ++ " ]\n"
+  "import Flowtract.Schema\n\n" ++ largeOptions list ++
   "/-- Declared schemas of external input tables (`Flowtract.Schema.Table`). Rendered from table\n" ++
   "metadata by a deterministic conversion; that the real tables have these schemas is an\n" ++
   "outside premise, confirmed outside Flowtract. -/\n" ++
-  "def " ++ constant ++ " : List Flowtract.Schema.Table := [" ++
-  (if ts.isEmpty then "" else "\n" ++ ",\n".intercalate (ts.map Table.lean)) ++ " ]\n"
+  "def " ++ constant ++ " : List Flowtract.Schema.Table := [" ++ list
 
 /-! ## Examples (checked by the kernel) -/
 

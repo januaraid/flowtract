@@ -558,6 +558,8 @@ structure StepDoc where
   translate : Option Json
   /-- The build of the proofs failed: the step is `goalsStep`, and nothing is judged. -/
   proofsDoNotBuild : Bool := false
+  /-- What that build printed. -/
+  buildSaid : String := ""
 
 def strList (j : Json) (k : String) : Except String (List String) := do
   (← Reader.arrField j k).mapM fun
@@ -565,7 +567,7 @@ def strList (j : Json) (k : String) : Except String (List String) := do
     | _ => throw ("input document: key " ++ k ++ " is not an array of strings")
 
 def stepDoc (j : Json) : Except String StepDoc := do
-  Reader.onlyKeys "the document" ["schema", "operation", "options", "tool", "project", "specificationFiles", "specificationIdentity", "translate", "proofsDoNotBuild"] j
+  Reader.onlyKeys "the document" ["schema", "operation", "options", "tool", "project", "specificationFiles", "specificationIdentity", "translate", "proofsDoNotBuild", "buildSaid"] j
   let schema ← Reader.strField j "schema"
   if schema != "flowtract-verify-input/2" then throw ("input document: unknown schema " ++ schema)
   let t ← Reader.field j "tool"
@@ -594,7 +596,10 @@ def stepDoc (j : Json) : Except String StepDoc := do
            | none => pure none
            | some _ => do pure (some (← Reader.strField j "specificationIdentity"))
          translate := (j.getObjVal? "translate").toOption
-         proofsDoNotBuild := (j.getObjVal? "proofsDoNotBuild").toOption == some (.bool true) }
+         proofsDoNotBuild := (j.getObjVal? "proofsDoNotBuild").toOption == some (.bool true)
+         buildSaid := ← match (j.getObjVal? "buildSaid").toOption with
+           | none => pure ""
+           | some _ => Reader.strField j "buildSaid" }
 
 /-! ## The run -/
 
@@ -1033,8 +1038,9 @@ def goalsOnDisk (cfg : ProjectIn) (i : Verify.Input) : IO (Option Verify.GoalsOn
                   else Verify.firstDifference 1 here run.tail }
 
 /-- **The step after a build of the proofs that failed** (member `proofsDoNotBuild` of the
-document): only whether the goals module of the project is the one of this run, as a sentence.
-It judges nothing; where it cannot be told, the text is empty. -/
+document): whether the goals module of the project is the one of this run, as a sentence; where it
+cannot be told, the text is empty. Where it is the one of this run and the build says that Lean reached a limit
+in that very module (`Verify.goalsLimit?`), the cause is a resource limit and not the input: the run ends with 5. -/
 def goalsStep (p : Plan) (doc : StepDoc) (t : Delivered) : IO Json := do
   let cfg := doc.project
   let answer (s : String) : Json :=
@@ -1046,7 +1052,12 @@ def goalsStep (p : Plan) (doc : StepDoc) (t : Delivered) : IO Json := do
     { translation := t, dialect := "", engine := "", declared := t.inputs, system := s, evidence := [], consts := []
       specDigest := "", facts := [], certificates := ⟨.no, .no, .no, .no, .no⟩
       projectSemantics := "", toolSemantics := "", toolVersions := [] }
-  return answer (firstLine (Verify.goalsModuleText false (← goalsOnDisk cfg i)))
+  let disk ← goalsOnDisk cfg i
+  match disk, Verify.goalsLimit? cfg.goals doc.buildSaid with
+  | some ⟨_, none⟩, some limit =>
+    let e := failed p.shape (Verify.goalsTooLargeText i cfg.goals (goalsSource cfg i) limit)
+    return Json.mkObj (([("schema", .str stepSchema), ("kind", "goalsTooLarge")] : List (String × Json)) ++ endMembers e)
+  | _, _ => return answer (firstLine (Verify.goalsModuleText false disk))
 
 /-- The run after the translation (if any): everything read from the project. -/
 def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
