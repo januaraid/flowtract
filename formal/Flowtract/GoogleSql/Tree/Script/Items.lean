@@ -1801,7 +1801,7 @@ def Cut.Reads (sql : String) (c : Cut) (whole : String) : Prop := whole.toList <
 
 theorem cutItems_pieces {served : List Served} {w : JobTexts} {sql : String} {loops : Bool} : ∀ {ps : List Cut} {st : Cutting} {pos : Nat} {cs : List Char} {its : List Script.Item},
     cs <:+ sql.toList → cutItems served w sql loops st pos cs ps = .ok its → ∀ c ∈ ps, c.closes = none →
-      ∃ whole st span y shown place, c.Reads sql whole ∧ c.pieces served sql whole st span = .ok y ∧ ∀ it ∈ c.items shown place y.1 y.2.1, it ∈ its
+      ∃ whole st y shown place, c.Reads sql whole ∧ c.pieces served sql whole st = .ok y ∧ ∀ it ∈ c.items shown place y.1 y.2.1, it ∈ its
   | [], _, _, _, _, _, _ => fun _ hc => nomatch hc
   | c :: ps, st, pos, cs, its, hs, h => by
     intro c' hc hn
@@ -1817,9 +1817,9 @@ theorem cutItems_pieces {served : List Served} {w : JobTexts} {sql : String} {lo
         cases h
         rcases List.mem_cons.1 hc with rfl | hc
         · obtain ⟨t, h4, h5⟩ := bind_ok.1 h1
-          exact ⟨t, _, _, y, _, _, .inr h4, h5, fun it hi => List.mem_append_left _ hi⟩
-        · obtain ⟨a1, a2, a3, a4, a5, a6, b1, b2, b3⟩ := cutItems_pieces hs h3 c' hc hn
-          exact ⟨a1, a2, a3, a4, a5, a6, b1, b2, fun it hi => List.mem_append_right _ (b3 it hi)⟩
+          exact ⟨t, _, y, _, _, .inr h4, h5, fun it hi => List.mem_append_left _ hi⟩
+        · obtain ⟨a1, a2, a3, a4, a5, b1, b2, b3⟩ := cutItems_pieces hs h3 c' hc hn
+          exact ⟨a1, a2, a3, a4, a5, b1, b2, fun it hi => List.mem_append_right _ (b3 it hi)⟩
       · split at h
         · cases h
         · split at h
@@ -1838,15 +1838,15 @@ theorem cutItems_pieces {served : List Served} {w : JobTexts} {sql : String} {lo
                 simp only at e1 e2
                 have hw : whole ++ cs2 <:+ sql.toList := (e2 ▸ e1 ▸ List.suffix_append gap cs1 : whole ++ cs2 <:+ cs).trans hs
                 rcases List.mem_cons.1 hc with rfl | hc
-                · refine ⟨_, _, _, y, _, _, .inl ?_, h5, fun it hi => List.mem_append_left _ hi⟩
+                · refine ⟨_, _, y, _, _, .inl ?_, h5, fun it hi => List.mem_append_left _ hi⟩
                   rw [String.toList_ofList]
                   obtain ⟨a, ha⟩ := hw
                   exact ⟨a, cs2, by rw [List.append_assoc]; exact ha⟩
                 · have ht : (closing c.duty cs2).2 <:+ sql.toList := by
                     refine List.IsSuffix.trans ?_ ((List.suffix_append whole cs2).trans hw)
                     exact ⟨_, closing_append _ _⟩
-                  obtain ⟨a1, a2, a3, a4, a5, a6, b1, b2, b3⟩ := cutItems_pieces ht h3 c' hc hn
-                  exact ⟨a1, a2, a3, a4, a5, a6, b1, b2, fun it hi => List.mem_append_right _ (b3 it hi)⟩
+                  obtain ⟨a1, a2, a3, a4, a5, b1, b2, b3⟩ := cutItems_pieces ht h3 c' hc hn
+                  exact ⟨a1, a2, a3, a4, a5, b1, b2, fun it hi => List.mem_append_right _ (b3 it hi)⟩
 
 theorem undoneTransactions_keep {sql : String} : ∀ {cs : List Cut} {open? : Option (List String)} {r : List Cut}, undoneTransactions sql open? cs = .ok r →
     ∀ c ∈ cs, c.begins? = none → c ∈ r
@@ -1932,13 +1932,13 @@ theorem items_effects {served : List Served} {w : JobTexts} {sql : String} {m : 
       Declares served its statement := fun hin _ ⟨a, ts, vs, q, hq, hk⟩ =>
     ⟨a, ts, vs, _, hin _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨q, hq, rfl⟩)), hk⟩
   refine ⟨p, ops, cuts, hm, fun c hc => ⟨fun name args start hd => ?_, fun x hd => ?_⟩⟩
-  · obtain ⟨whole, st, span, y, shown, place, -, h1, h2⟩ := hp c (undoneTransactions_keep hu c hc (by simp [Cut.begins?, hd])) (by simp [Cut.closes, hd])
+  · obtain ⟨whole, st, y, shown, place, -, h1, h2⟩ := hp c (undoneTransactions_keep hu c hc (by simp [Cut.begins?, hd])) (by simp [Cut.closes, hd])
     unfold Cut.pieces at h1
     obtain ⟨_, -, h1⟩ := bind_ok.1 h1
     simp only [hd] at h1
     obtain ⟨_, -, h1⟩ := bind_ok.1 h1
     exact tail h2 (effectPieces_declared h1)
-  · obtain ⟨whole, st, span, y, shown, place, hr, h1, h2⟩ := hp c (undoneTransactions_keep hu c hc (by simp [Cut.begins?, hd])) (by simp [Cut.closes, hd])
+  · obtain ⟨whole, st, y, shown, place, hr, h1, h2⟩ := hp c (undoneTransactions_keep hu c hc (by simp [Cut.begins?, hd])) (by simp [Cut.closes, hd])
     unfold Cut.pieces at h1
     obtain ⟨_, -, h1⟩ := bind_ok.1 h1
     simp only [hd] at h1
