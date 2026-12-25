@@ -122,19 +122,28 @@ def rows : List Row := [
   { principle := "B-5", number := 3, start := "前提を足したときは、保証の対", use := .byFacts,
     rules := [
       { key := "narrower-range", effect := .owner
-        applies := .both (.undecided .narrowsRange) (.not .environmentPremise)
-        why := "保証が当てはまる範囲が狭くなり、それを認めた決定の記録が無く、条件 5 が製品に任せた前提でもない。" }] },
+        applies := .both (.undecided .narrowsRange)
+          (.both (.not .environmentPremise) (.not .externalByContract))
+        why := "保証が当てはまる範囲が狭くなり、それを認めた決定の記録が無く、条件 5 と 6 が実装者に任せたものでもない。" }] },
   { principle := "B-5", number := 4, start := "実行環境の公式の仕様が保証す", use := .judged
     why := "公式の仕様がその性質を保証しているかは、文書を読んで分かる。範囲が狭くなるかは、条件 3 の規則が問う。" },
-  { principle := "B-5", number := 5, start := "製品が自分で加える前提は、すべ", use := .byFacts,
+  { principle := "B-5", number := 5, start := "製品が自分で加える前提は、製品", use := .byFacts,
     rules := [
       { key := "environment-premise", effect := .delegate
         applies := .both (.is .narrowsRange) .environmentPremise
-        why := "加えるのは、すべての利用者に共通の実行環境についての前提で、根拠・弱さ・適用・示し方の条件をすべて満たす。" }] },
-  { principle := "B-5", number := 6, start := "検証の対象に含まれない処理が作", use := .judged
-    why := "作る処理が対象に含まれないのか、情報が欠けているのかは、成果物の中身を読んで分かる。範囲が狭くなるかは、条件 3 の規則が問う。" },
+        why := "加えるのは、製品が想定する実行環境に共通の前提で、根拠・弱さ・適用・示し方の条件をすべて満たす。" }] },
+  { principle := "B-5", number := 6, start := "検証対象の処理によって生成され", use := .byFacts,
+    rules := [
+      { key := "exempt-hard", effect := .forbid
+        applies := .is .exemptsHard
+        why := "検証が困難であることは、本来検証対象である処理を外部に変える理由にならない。" },
+      { key := "external-by-contract", effect := .delegate
+        applies := .externalByContract
+        why := "検証対象の処理が作らない外部のものを、必要な契約を明示して扱い、検証していないことと依存する契約を報告する。" }] },
   { principle := "B-5", number := 7, start := "検証の結果が依存する前提は、出", use := .judged
     why := "依存する前提がすべて挙がっているかは、定理の仮定と報告を読み比べて分かる。" },
+  { principle := "B-5", number := 8, start := "外部の契約を扱う機能を加えるこ", use := .judged
+    why := "2 つを取り違えていないかは、文の意味による。機能を加えることは条件 6 の規則が、契約の成立を認めることは C-2 の条件 1 の規則が問う。" },
   { principle := "B-6", number := 1, start := "技術的な実現方式の変更と、利", use := .judged
     why := "文の違いが作り方だけのものかは、両方の意味を読み比べて分かる。" },
   { principle := "B-6", number := 2, start := "1 つの定理の文が弱くなるこ", use := .judged

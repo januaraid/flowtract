@@ -99,86 +99,124 @@ theorem owner_matters_are_not_delegated {c : Bool} {f : Facts}
   · exact .inr (by assumption)
   · exact .inl hs
 
+theorem both_true {f : Facts} {a b : Cond} : (Cond.both a b).eval f = some true ↔
+    a.eval f = some true ∧ b.eval f = some true := by
+  simp only [Cond.eval]
+  cases a.eval f with
+  | none => cases b.eval f with
+    | none => simp
+    | some y => cases y <;> simp
+  | some x => cases b.eval f with
+    | none => cases x <;> simp
+    | some y => cases x <;> cases y <;> simp
+
 theorem environmentPremise_true {f : Facts} :
     Cond.environmentPremise.eval f = some true ↔ ∀ q ∈ premiseFacts, f.holds q = some true := by
-  have both (a b : Cond) : (Cond.both a b).eval f = some true ↔
-      a.eval f = some true ∧ b.eval f = some true := by
-    simp only [Cond.eval]
-    cases a.eval f with
-    | none => cases b.eval f with
-      | none => simp
-      | some y => cases y <;> simp
-    | some x => cases b.eval f with
-      | none => cases x <;> simp
-      | some y => cases x <;> cases y <;> simp
-  rw [Cond.environmentPremise, both, both, both, both]
+  rw [Cond.environmentPremise, both_true, both_true, both_true, both_true]
   simp [premiseFacts, Cond.eval]
 
-/-- 題名: 保証の範囲を狭める前提は、範囲を狭めることを決めた記録が見つかるか、すべての利用者に共通の実行環境の前提としての 5 つの条件がすべて「はい」でない限り、実装者の判断にならない
+theorem externalByContract_true {f : Facts} :
+    Cond.externalByContract.eval f = some true ↔ ∀ q ∈ externalFacts, f.holds q = some true := by
+  rw [Cond.externalByContract, both_true, both_true]
+  simp [externalFacts, Cond.eval]
 
-5 つのうち 1 つでも「いいえ」か「分からない」なら、記録が要る。どちらの場合も、不備を前提で
-見えなくするものではないと分かっている。答えが正しいことは、この定理の外にある。 -/
+/-- 題名: 保証の範囲を狭める変更は、範囲を狭めることを決めた記録が見つかるか、実行環境に共通の前提としての 5 つの条件か、外部のものを契約で扱う 3 つの条件がすべて「はい」でない限り、実装者の判断にならない
+
+どの場合も、不備を前提で見えなくするものでも、本来検証対象である処理を、検証が困難であることを
+理由に外部へ変えるものでもないと分かっている。答えが正しいことは、この定理の外にある。 -/
 theorem narrowing_is_not_delegated {c : Bool} {f : Facts}
     (h : judge rules c f = .implementer) :
-    f.holds .hidesFault = some false ∧
+    f.holds .hidesFault = some false ∧ f.holds .exemptsHard = some false ∧
       (f.holds .narrowsRange = some false ∨ f.decided .narrowsRange = true ∨
-        ∀ q ∈ premiseFacts, f.holds q = some true) := by
-  obtain ⟨r, hr, he, ha⟩ : ∃ r ∈ rules, r.effect = .forbid ∧ r.applies = .is .hidesFault := by
-    clear h; decide +kernel
-  obtain ⟨s, hs, hse, hsa⟩ : ∃ r ∈ rules, r.effect = .owner ∧
-      r.applies = .both (.undecided .narrowsRange) (.not .environmentPremise) := by
-    clear h; decide +kernel
-  have h1 := rule_settled h r hr (by rw [he]; decide)
+        (∀ q ∈ premiseFacts, f.holds q = some true) ∨
+        ∀ q ∈ externalFacts, f.holds q = some true) := by
+  have forbids : ∀ q ∈ [Question.hidesFault, .exemptsHard], f.holds q = some false := by
+    intro q hq
+    obtain ⟨r, hr, he, ha⟩ : ∃ r ∈ rules, r.effect = .forbid ∧ r.applies = .is q := by
+      clear h; revert q; decide +kernel
+    have := rule_settled h r hr (by rw [he]; decide)
+    rwa [ha] at this
+  obtain ⟨s, hs, hse, hsa⟩ : ∃ r ∈ rules, r.effect = .owner ∧ r.applies =
+      .both (.undecided .narrowsRange)
+        (.both (.not .environmentPremise) (.not .externalByContract)) := by
+    clear h forbids; decide +kernel
   have h2 := rule_settled h s hs (by rw [hse]; decide)
-  rw [ha] at h1
   rw [hsa] at h2
-  refine ⟨h1, ?_⟩
-  rw [← environmentPremise_true]
+  refine ⟨forbids _ (by simp), forbids _ (by simp), ?_⟩
+  rw [← environmentPremise_true, ← externalByContract_true]
   simp only [Cond.eval] at h2
   cases hd : f.decided .narrowsRange with
   | true => simp
   | false =>
-    cases hn : f.holds .narrowsRange with
-    | none => cases hp : Cond.environmentPremise.eval f with
-      | none => simp [hd, hn, hp] at h2
-      | some y => cases y <;> simp [hd, hn, hp] at h2 ⊢
-    | some x => cases x with
-      | false => simp
-      | true => cases hp : Cond.environmentPremise.eval f with
-        | none => simp [hd, hn, hp] at h2
-        | some y => cases y <;> simp [hd, hn, hp] at h2 ⊢
+    rw [hd] at h2
+    rcases hn : f.holds .narrowsRange with _ | _ | _ <;>
+    rcases hp : Cond.environmentPremise.eval f with _ | _ | _ <;>
+    rcases hx : Cond.externalByContract.eval f with _ | _ | _ <;>
+    simp [hn, hp, hx] at h2 ⊢
 
-/-- 題名: 共通の実行環境の前提としての 5 つの条件をすべて満たす前提は、ほかの禁止・調査・オーナーの規則がどれも当てはまらないと分かっていれば、範囲を狭めることの記録が無くても、実装者の判断になる -/
-theorem environment_premise_is_delegated {f : Facts} (hn : f.holds .narrowsRange = some true)
-    (hp : ∀ q ∈ premiseFacts, f.holds q = some true)
-    (others : ∀ r ∈ rules, r.effect ≠ .delegate → r.key ≠ "narrower-range" →
-      r.applies.eval f = some false) : judge rules false f = .implementer := by
-  have hc := environmentPremise_true.2 hp
-  have key : ∀ r ∈ rules, r.key = "narrower-range" →
-      r.applies = .both (.undecided .narrowsRange) (.not .environmentPremise) := by decide +kernel
-  have off : ∀ r ∈ rules, r.effect ≠ .delegate → r.applies.eval f = some false := by
-    intro r hr he
-    by_cases hk : r.key = "narrower-range"
-    · rw [key r hr hk]
-      simp only [Cond.eval, hc, hn]
-      split <;> simp_all
-    · exact others r hr he hk
-  have on : fires rules .delegate f = true := by
-    obtain ⟨r, hr, he, ha⟩ : ∃ r ∈ rules, r.effect = .delegate ∧
-        r.applies = .both (.is .narrowsRange) .environmentPremise := by
-      clear others off key; decide +kernel
-    refine fires_eq_true.2 ⟨r, hr, he, ?_⟩
-    rw [ha]
-    simp only [Cond.eval, hn, hc]
+/-- With every rule that stands in the way settled and a delegating one that applies, the
+implementer decides. -/
+theorem delegated_of {rs : List Rule} {f : Facts}
+    (off : ∀ r ∈ rs, r.effect ≠ .delegate → r.applies.eval f = some false)
+    (on : ∃ r ∈ rs, r.effect = .delegate ∧ r.applies.eval f = some true) :
+    judge rs false f = .implementer := by
   have quiet (e : Effect) (he : e ≠ .delegate) :
-      fires rules e f = false ∧ unclear rules e f = false := by
+      fires rs e f = false ∧ unclear rs e f = false := by
     constructor <;> rw [Bool.eq_false_iff] <;> intro h
     · obtain ⟨r, hr, hre, ha⟩ := fires_eq_true.1 h
       simp [off r hr (hre ▸ he)] at ha
     · obtain ⟨r, hr, hre, ha⟩ := unclear_eq_true.1 h
       simp [off r hr (hre ▸ he)] at ha
-  simp [judge, on, quiet .forbid (by decide), quiet .investigate (by decide),
+  simp [judge, fires_eq_true.2 on, quiet .forbid (by decide), quiet .investigate (by decide),
     quiet .owner (by decide)]
+
+/-- The rule on a narrower range is settled by either of the two sets of facts. -/
+theorem narrower_range_settled {f : Facts}
+    (h : Cond.environmentPremise.eval f = some true ∨ Cond.externalByContract.eval f = some true)
+    (others : ∀ r ∈ rules, r.effect ≠ .delegate → r.key ≠ "narrower-range" →
+      r.applies.eval f = some false) :
+    ∀ r ∈ rules, r.effect ≠ .delegate → r.applies.eval f = some false := by
+  have key : ∀ r ∈ rules, r.key = "narrower-range" → r.applies =
+      .both (.undecided .narrowsRange)
+        (.both (.not .environmentPremise) (.not .externalByContract)) := by
+    clear others h; decide +kernel
+  have right (a b : Cond) (hb : b.eval f = some false) : (Cond.both a b).eval f = some false := by
+    simp only [Cond.eval, hb]
+    rcases a.eval f with _ | _ | _ <;> rfl
+  intro r hr he
+  by_cases hk : r.key = "narrower-range"
+  · rw [key r hr hk]
+    refine right _ _ ?_
+    rcases h with h | h
+    · simp only [Cond.eval, h, Option.map_some, Bool.not_true]
+    · exact right _ _ (by simp only [Cond.eval, h, Option.map_some, Bool.not_true])
+  · exact others r hr he hk
+
+/-- 題名: 実行環境に共通の前提としての 5 つの条件をすべて満たす前提は、ほかの禁止・調査・オーナーの規則がどれも当てはまらないと分かっていれば、範囲を狭めることの記録が無くても、実装者の判断になる -/
+theorem environment_premise_is_delegated {f : Facts} (hn : f.holds .narrowsRange = some true)
+    (hp : ∀ q ∈ premiseFacts, f.holds q = some true)
+    (others : ∀ r ∈ rules, r.effect ≠ .delegate → r.key ≠ "narrower-range" →
+      r.applies.eval f = some false) : judge rules false f = .implementer := by
+  have hc := environmentPremise_true.2 hp
+  refine delegated_of (narrower_range_settled (.inl hc) others) ?_
+  obtain ⟨r, hr, he, ha⟩ : ∃ r ∈ rules, r.effect = .delegate ∧
+      r.applies = .both (.is .narrowsRange) .environmentPremise := by
+    clear others; decide +kernel
+  exact ⟨r, hr, he, by rw [ha]; exact both_true.2 ⟨hn, hc⟩⟩
+
+/-- 題名: 外部のものを契約で扱う 3 つの条件をすべて満たす選択は、ほかの禁止・調査・オーナーの規則がどれも当てはまらないと分かっていれば、範囲を狭めることの記録が無くても、実装者の判断になる
+
+本来検証対象である処理を外部に変えることの禁止も、「ほかの規則」に含まれる。 -/
+theorem external_by_contract_is_delegated {f : Facts}
+    (hp : ∀ q ∈ externalFacts, f.holds q = some true)
+    (others : ∀ r ∈ rules, r.effect ≠ .delegate → r.key ≠ "narrower-range" →
+      r.applies.eval f = some false) : judge rules false f = .implementer := by
+  have hc := externalByContract_true.2 hp
+  refine delegated_of (narrower_range_settled (.inr hc) others) ?_
+  obtain ⟨r, hr, he, ha⟩ : ∃ r ∈ rules, r.effect = .delegate ∧
+      r.applies = .externalByContract := by
+    clear others; decide +kernel
+  exact ⟨r, hr, he, by rw [ha]; exact hc⟩
 
 /-- 題名: 案のあいだに実質的な違いか重大な影響の違いがあれば、原則から 1 通りに決まるか、その点の記録が無い限り、実装者の判断にならない
 
@@ -210,7 +248,7 @@ theorem differences_are_not_delegated {c : Bool} {f : Facts}
 
 /-- 題名: 禁止された事項は、実装者の判断にもオーナーの判断にもならない -/
 theorem forbidden_matters {c : Bool} {f : Facts} :
-    ∀ q ∈ [Question.excluded, .changesPublished, .overclaims, .hidesFault, .dropsForForm,
+    ∀ q ∈ [Question.excluded, .changesPublished, .overclaims, .hidesFault, .exemptsHard, .dropsForForm,
         .mergesForProof, .limitForSpeed, .stopsOnDoubt, .downgrades],
       f.holds q = some true → judge rules c f = .forbidden := by
   intro q hq hf
@@ -335,25 +373,30 @@ theorem yes_needs_its_record {m : Matter} {q : Question} (hq : q.needsRecord = t
     · rename_i hn; simpa [hq] using hn
   · rename_i hn; exact absurd h hn
 
-/-- 題名: 範囲を狭める前提について 5 つの条件のどれかに答えていない事項は、範囲を狭めることの記録が見つからない限り、実装者の判断にならない
+/-- 題名: 範囲を狭める事項で、実行環境の前提の 5 つの条件のどれかと、外部のものを契約で扱う 3 つの条件のどれかに答えていないものは、範囲を狭めることの記録が見つからない限り、実装者の判断にならない
 
-この質問ができる前に書かれた判断事項にも当てはまる。答えの無いことが「はい」と扱われることは無い。 -/
-theorem unanswered_premise_fact_is_not_delegated {m : Matter} {q : Question}
+これらの質問ができる前に書かれた判断事項にも当てはまる。答えの無いことが「はい」と扱われることは無い。 -/
+theorem unanswered_premise_fact_is_not_delegated {m : Matter} {q q' : Question}
     (hn : m.facts.holds .narrowsRange = some true) (hr : m.recorded .narrowsRange = false)
-    (hq : q ∈ premiseFacts) (h : ∀ a ∈ m.answers, a.question ≠ q) :
+    (hq : q ∈ premiseFacts) (h : ∀ a ∈ m.answers, a.question ≠ q)
+    (hq' : q' ∈ externalFacts) (h' : ∀ a ∈ m.answers, a.question ≠ q') :
     m.verdict rules ≠ .implementer := by
-  intro hv
-  rcases (narrowing_is_not_delegated hv).2 with h' | h' | h'
-  · rw [hn] at h'; cases h'
-  · exact absurd (hr ▸ h' : false = true) (by decide)
-  · have hs : m.stated q ≠ some true := by
-      have : m.answers.filter (·.question == q) = [] := by
-        simp only [List.filter_eq_nil_iff, beq_iff_eq]; exact h
+  have silent (p : Question) (hp : ∀ a ∈ m.answers, a.question ≠ p) :
+      m.facts.holds p ≠ some true := by
+    intro ht
+    have hs : m.stated p ≠ some true := by
+      have : m.answers.filter (·.question == p) = [] := by
+        simp only [List.filter_eq_nil_iff, beq_iff_eq]; exact hp
       simp only [Matter.stated, this]
       split <;> simp
-    have := h' q hq
-    simp only [Matter.facts] at this
-    exact hs this
+    simp only [Matter.facts] at ht
+    exact hs ht
+  intro hv
+  rcases (narrowing_is_not_delegated hv).2.2 with k | k | k | k
+  · rw [hn] at k; cases k
+  · exact absurd (hr ▸ k : false = true) (by decide)
+  · exact silent q h (k q hq)
+  · exact silent q' h' (k q' hq')
 
 /-- 題名: 触れないと述べた領域が変更に見えたら、だれの判断とも判定しない -/
 theorem seen_change_is_not_ignored {m : Matter} {a : Area} (h1 : a ∈ m.observed)
