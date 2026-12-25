@@ -489,10 +489,10 @@ def partitionFilterTemplate : Template where
   en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."]
   ja := ["表 ", " は、パーティションの条件を求める設定で作られる。この表を読むどの問合せも、パーティションの列だけについての条件を持つこと。条件の無い問合せは失敗する。"]
 
-/-- 意味: 行ごとに呼ぶ表関数の契約について、外部で確認する 3 つのことの日本語。`side` は、新しい列の置き場所（前か後）。 -/
+/-- 意味: 行ごとに呼ぶ表関数の契約について、外部で確認する 3 つのことの日本語。`side` は、新しい列の置き場所についての文。 -/
 def rowwiseJa (side : String) : String :=
-  "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約の新しい列とからなり、新しい列は、表の列の" ++ side ++
-    "に来る。表の 1 行に返る行の数は、契約が述べるとおりである。この 3 つも確認する。BigQuery の文書は、列の順序を述べておらず、入力の 1 行に 1 行が返ると述べているのは ML.PREDICT についてだけである。契約の条項は、契約が名指した列についてだけ述べる。"
+  "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約の新しい列とからなる。" ++ side ++
+    "表の 1 行に返る行の数は、契約が述べるとおりである。これも確認する。BigQuery の文書は、列の順序を述べておらず、入力の 1 行に 1 行が返ると述べているのは ML.PREDICT についてだけである。契約の条項は、契約が名指した列についてだけ述べる。"
 
 /-- 意味: 外部の処理の契約についての前提の文。`en`、`ja` は、続きの文（行ごとに呼ぶ表関数のとき）とその日本語。 -/
 def contractTemplate (en ja : String) : Template where
@@ -524,8 +524,9 @@ def templates : List Template :=
     schemaTemplates (pseudoEn ++ wildcardEn ++ expiryEn) (pseudoJa ++ wildcardJa ++ expiryJa) ++
   [ existingSchemaTemplate, expiryTemplate, limitTemplate, partitionFilterTemplate,
     contractTemplate "" "",
-    contractTemplate (Translate.rowwiseStatement .before) (rowwiseJa "前"),
-    contractTemplate (Translate.rowwiseStatement .after) (rowwiseJa "後"),
+    contractTemplate (Translate.rowwiseStatement (some .before)) (rowwiseJa "新しい列は、表の列の前に来る。"),
+    contractTemplate (Translate.rowwiseStatement (some .after)) (rowwiseJa "新しい列は、表の列の後に来る。"),
+    contractTemplate (Translate.rowwiseStatement none) (rowwiseJa "新しい列と表の列の順序は、契約が述べていない。SQL は列を名前で読むので、結果は順序に依らない。"),
     passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
     filterTemplate ]
 

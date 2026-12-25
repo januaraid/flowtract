@@ -78,7 +78,7 @@ end
 def IFail (M : Meaning) (x : Ctx) (w : World) (G : Core.Reading) (F : String → Row → Prop) (node : String) (O : Outer) (is : List (Scan × List Col)) (qs : List Rel) : Prop :=
   ∀ o ρo, Sees O o ρo → (∃ q ∈ qs, q.Fails w G F node ρo) → ∃ i ∈ is, ∃ e, Scan.Ev M x o i.1 (.error e)
 
-theorem ifail_nil : IFail M x w G F node O [] [] := fun _ _ _ ⟨_, h, _⟩ => nomatch h
+theorem ifail_nil : IFail M x w G F node O [] [] := fun _ _ _ ⟨_, h, _⟩ => by cases h
 
 theorem ifail_cons {s : Scan} {cs : List Col} {is : List (Scan × List Col)} {q : Plan} {qs : List Rel} {ps : List Nat} (hq : RSFail M x w G F node O s q)
     (h : IFail M x w G F node O is qs) :
@@ -209,22 +209,25 @@ theorem with_fail {W : Withs} {h : Head} {n : String} {p P : Plan} (hx : CtxFail
 
 /-! ## Table functions -/
 
-def TFail (M : Meaning) (x : Ctx) (w : World) (G : Core.Reading) (F : String → Row → Prop) (node : String) (O : Outer) (as : List TvfArg) (q : Option (Rel × Nat)) : Prop :=
-  ∀ o ρo, Sees O o ρo → (∃ r, q = some r ∧ r.1.Fails w G F node ρo) → ∃ s cs, .relation s cs ∈ as ∧ ∃ e, Scan.Ev M x o s (.error e)
+def TFail (M : Meaning) (x : Ctx) (w : World) (G : Core.Reading) (F : String → Row → Prop) (node : String) (O : Outer) (as : List TvfArg) (q : List (Rel × Nat)) : Prop :=
+  ∀ o ρo, Sees O o ρo → (∃ r ∈ q, r.1.Fails w G F node ρo) → ∃ s cs, .relation s cs ∈ as ∧ ∃ e, Scan.Ev M x o s (.error e)
 
-theorem tfail_none {as : List TvfArg} : TFail M x w G F node O as none := fun _ _ _ ⟨_, h, _⟩ => nomatch h
+theorem tfail_none {as : List TvfArg} : TFail M x w G F node O as [] := fun _ _ _ ⟨_, h, _⟩ => by cases h
 
-theorem tfail_cons {a : TvfArg} {as : List TvfArg} {q : Option (Rel × Nat)} (h : TFail M x w G F node O as q) : TFail M x w G F node O (a :: as) q :=
+theorem tfail_cons {a : TvfArg} {as : List TvfArg} {q : List (Rel × Nat)} (h : TFail M x w G F node O as q) : TFail M x w G F node O (a :: as) q :=
   fun o ρo hO hr => by obtain ⟨s, cs, h1, h2⟩ := h o ρo hO hr; exact ⟨s, cs, .tail _ h1, h2⟩
 
-theorem tfail_relation {s : Scan} {cs : List Col} {p : Plan} {ps : List Nat} {as : List TvfArg} (hp : RSFail M x w G F node O s p) :
-    TFail M x w G F node O (.relation s cs :: as) (some (if ps = List.range p.cols.length then p.rel else .project (ps.map .col) p.rel, ps.length)) :=
-  fun o ρo hO ⟨_, e, hr⟩ => by cases e; exact ⟨s, cs, .head _, hp o ρo hO (select_fails rfl hr)⟩
+theorem tfail_relation {s : Scan} {cs : List Col} {p : Plan} {ps : List Nat} {as : List TvfArg} {q : List (Rel × Nat)} (hp : RSFail M x w G F node O s p) (h : TFail M x w G F node O as q) :
+    TFail M x w G F node O (.relation s cs :: as) ((if ps = List.range p.cols.length then p.rel else .project (ps.map .col) p.rel, ps.length) :: q) :=
+  fun o ρo hO ⟨r, e, hr⟩ => by
+    rcases List.mem_cons.1 e with rfl | e
+    · exact ⟨s, cs, .head _, hp o ρo hO (select_fails rfl hr)⟩
+    · obtain ⟨s, cs, h1, h2⟩ := h o ρo hO ⟨r, e, hr⟩; exact ⟨s, cs, .tail _ h1, h2⟩
 
 /-- An answer that is an error is one the function has in the tree. -/
-theorem tvf_errs {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kept} {nout m : Nat} {q r : Rel}
-    (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs rs nout q m = some r) (h : r.Fails w G F node ρo) :
-    q.Fails w G F node ρo ∨ ∃ u, q.Runs w G node ρo u ∧ ∀ ags, meaning.Given D ags = some (vs, c.callee.model, some u) →
+theorem tvf_errs {n : String} {k : Sig} {c : Contract} {vs : Row} {rs : List Kept} {nout m : Nat} {q r : Rel}
+    (he : D.tvf? n k c.callee.model rs vs = some c) (hr : tvfRel c (givenOf vs) rs nout q m = some r) (h : r.Fails w G F node ρo) :
+    q.Fails w G F node ρo ∨ ∃ u, q.Runs w G node ρo u ∧ ∀ ags us rows, meaning.Given D ags = some (vs, c.callee.model, us) → c.form.handed us = some rows → u.Perm rows →
       (meaning D w node).tvf n k rs ags (.error .external) := by
   unfold tvfRel at hr
   split at hr
@@ -235,34 +238,40 @@ theorem tvf_errs {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kep
       obtain ⟨hn, hr⟩ := hr
       rcases select_fails hr.symm h with h | ⟨u, h1, ρ, hρ, e, ⟨s, h2, h3⟩⟩
       · exact .inl h
-      · refine .inr ⟨u, h1, fun ags hg => ⟨⟨node, []⟩, c, vs, u, rfl, he, hg, ?_⟩⟩
+      · refine .inr ⟨u, h1, fun ags us rows hg h6 h7 => ⟨⟨node, []⟩, c, vs, us, u, rfl, he, hg, ⟨_, h6, h7⟩, ?_⟩⟩
         simp only [hform]
         obtain ⟨i, hi⟩ := List.getElem?_of_mem hρ
-        refine ⟨p, is, hp, his, u.map fun r => if r = ρ then .error e else w.ext ⟨node, []⟩ c.callee ⟨vs, [Core.Den.argRow is r]⟩,
+        refine ⟨p, is, hp, his, u.map fun r => if r = ρ then .error e else w.ext ⟨node, []⟩ c.callee ⟨givenOf vs, [Core.Den.argRow is r]⟩,
           Each.map_right.1 (Each.same fun r _ => ?_), .inl ⟨e, List.mem_map.2 ⟨ρ, hρ, ite_eq_left rfl⟩, trivial⟩⟩
         by_cases e' : r = ρ
         · subst e'; exact ⟨s, h2, by simp [h3]⟩
         · exact ⟨⟨node, []⟩, rfl, by simp [e']⟩
     · cases hr
-  · rename_i ti to hform
-    split at hr
+  · split at hr
+    · rename_i ti to hform
+      split at hr
+      · cases hr
+        rcases h with h | ⟨u, h1, e, ⟨s, h2, h3⟩⟩
+        · exact .inl h
+        · refine .inr ⟨u, h1, fun ags us rows hg h6 h7 => ⟨s, c, vs, us, u, h2, he, hg, ⟨_, h6, h7⟩, ?_⟩⟩
+          split
+          · rename_i e; rw [e] at hform; cases hform
+          · exact ⟨by simp [hform], by rw [h3]; rfl⟩
+      · cases hr
     · cases hr
-      rcases h with h | ⟨u, h1, e, ⟨s, h2, h3⟩⟩
-      · exact .inl h
-      · exact .inr ⟨u, h1, fun ags hg => ⟨s, c, vs, u, h2, he, hg, by simp only [hform, h3]; rfl⟩⟩
-    · cases hr
-  · cases hr
 
 theorem tvf_fail {h : Head} {n a : String} {rs : List Kept} {out : List (String × Ty)} {as : List TvfArg} {is : List Nat} {sig : Sig} {c : Contract} {vs : Row}
-    {q r : Rel} {m : Nat} {P : Plan} (hc' : D.extern? n sig.context c.callee.model = some c) (ha : TReal D x w G node O as vs c.callee.model (some (q, m)))
-    (ha' : TFail (meaning D w node) x w G F node O as (some (q, m))) (hr : tvfRel c vs rs out.length q m = some r)
+    {qs : List (Rel × Nat)} {q r : Rel} {m : Nat} {P : Plan} (hc' : D.tvf? n sig c.callee.model rs vs = some c) (ha : TReal D x w G node O as vs c.callee.model qs)
+    (hq : ∀ {o ρo}, Sees O o ρo → ∀ r ∈ qs, ∀ {u}, r.1.Runs w G node ρo u → ∀ ρ ∈ u, ρ.length = r.2) (hu : handedRel c.form qs = some (q, m))
+    (ha' : TFail (meaning D w node) x w G F node O as qs) (hr : tvfRel c (givenOf vs) rs out.length q m = some r)
     (h2 : checked D O ⟨if is = List.range out.length then r else .project (is.map .col) r, h.cols⟩ = .ok P) :
     RSFail (meaning D w node) x w G F node O (.tvf h n a rs out as is sig) P := fun o ρo hO hv => by
   cases checked_ok h2
   rcases tvf_errs hc' hr (select_fails rfl hv) with h | ⟨u, h1, h3⟩
-  · obtain ⟨s, cs, h4, e, h5⟩ := ha' o ρo hO ⟨_, rfl, h⟩
+  · obtain ⟨s, cs, h4, e, h5⟩ := ha' o ρo hO (handed_fails hu h)
     exact ⟨e, .tvfArgErr (.relationErr h4 h5)⟩
-  · obtain ⟨ags, h4, h5⟩ := ha (some u) hO nofun fun r e => by cases e; exact ⟨u, rfl, h1⟩
-    exact ⟨_, .tvfErr h4 (h3 ags h5)⟩
+  · obtain ⟨us, h6, ⟨rows, h7, h8⟩, -⟩ := handed_runs hu (hq hO) h1
+    obtain ⟨ags, h4, h5⟩ := ha us hO h6
+    exact ⟨_, .tvfErr h4 (h3 ags _ _ h5 h7 h8)⟩
 
 end Flowtract.GoogleSql.Tree

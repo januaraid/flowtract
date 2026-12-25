@@ -9,14 +9,14 @@ import Flowtract.Translate.Contracts
 The contracts of a project are one constant of type `List Flowtract.GoogleSql.Core.Contract`: a list of
 **names of constants**, each a contract of its own, so that every contract has a name a person can look
 up and an identification of its own. Of each, the part that is data is read as it is written — callee,
-form, types of the constant arguments, names of the input columns, place of the new columns, number of rows, clause `same` —, by
+form, types and names of the constant arguments, names of the input columns, place of the new columns, number of rows, clause `same` —, by
 the rules of `Generator.Schemas`: constructors and literals, no evaluation, and the shape of the types is
 compared with what this program was compiled with before anything is read. The two propositions of a
 contract (`allows`, `fails`) are not looked at here. They are part of its identification: the digest of
 the closure of the constant (`Verifier.Digest.closureDigest`), which changes with every change of the
 contract or of a definition it uses.
 
-What is read here is handed to the conversion (`flowtract-contracts/1`). That it is the data of the
+What is read here is handed to the conversion (`flowtract-contracts/2`). That it is the data of the
 constant is checked again by the kernel, with the goals (`Flowtract.Translate.Delivered`).
 -/
 
@@ -58,11 +58,12 @@ def form (what : String) (e : Expr) : Except String Form :=
   | some (``Form.window, #[ps, t]) => do return .window (← types what ps) (← type what t)
   | some (``Form.rowwise, #[i, o]) => do return .rowwise (← types what i) (← named what o)
   | some (``Form.table, #[i, o]) => do return .table (← types what i) (← named what o)
+  | some (``Form.tables, #[is, o]) => do return .tables (← (← list what is).mapM (types what)) (← named what o)
   | _ => notLiteral (what ++ ": a form") e
 
 def callee (what : String) (e : Expr) : Except String Callee :=
   match ctorApp e with
-  | some (``Callee.mk, #[f, m]) => do return ⟨← text what f, ← option (what ++ ": a model") (text what) m⟩
+  | some (``Callee.mk, #[f, m, v]) => do return ⟨← text what f, ← option (what ++ ": a model") (text what) m, ← text what v⟩
   | _ => notLiteral (what ++ ": a callee") e
 
 def placement (what : String) (e : Expr) : Except String Placement :=
@@ -96,9 +97,10 @@ def contract (env : Environment) (constant : String) (index : Nat) (e : Expr) (d
   let some value := ci.value? | throw s!"{name}: the constant has no value"
   let what := name.toString
   match ctorApp value with
-  | some (``Contract.mk, #[c, f, cs, is, p, r, s, _, _]) =>
+  | some (``Contract.mk, #[c, f, cs, os, is, p, r, s, _, _]) =>
     return { index, callee := ← callee (what ++ ".callee") c, form := ← form (what ++ ".form") f
-             consts := ← types (what ++ ".consts") cs, inputs := ← (← list (what ++ ".inputs") is).mapM (text (what ++ ".inputs"))
+             consts := ← types (what ++ ".consts") cs, options := ← (← list (what ++ ".options") os).mapM (text (what ++ ".options"))
+             inputs := ← (← list (what ++ ".inputs") is).mapM (text (what ++ ".inputs"))
              placement := ← option (what ++ ".placement") (placement (what ++ ".placement")) p
              rows := ← rowCount (what ++ ".rows") r, same := ← option (what ++ ".same") (same (what ++ ".same")) s
              digest := ← digest name }

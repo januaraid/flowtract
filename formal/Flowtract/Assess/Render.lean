@@ -74,7 +74,8 @@ def nodeJson (r : NodeReport) : Json :=
     ("obstacles", .arr (r.obstacles.map obstacleJson))]
 
 /-- 意味: 契約の相手の書き方。例: `ML.PREDICT with the model shop.churn`。 -/
-def calleeText (c : GoogleSql.Core.Callee) : String := c.fn ++ (match c.model with | some m => " with the model " ++ m | none => "")
+def calleeText (c : GoogleSql.Core.Callee) : String := c.fn ++ (match c.model with | some m => " with the model " ++ m | none => "") ++
+  if c.variant = "" then "" else " (" ++ c.variant ++ ")"
 
 /-- 意味: 変換された対象についての証明が、何に頼ることになるか。 -/
 def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
@@ -207,6 +208,12 @@ def nodeLines {sha : ByteArray → String} (b : Base sha) (r : Result) (n : Node
       (if n.unread.isEmpty then "" else " (declared and not read by the SQL: " ++ oneLine (", ".intercalate n.unread) ++ ")")]) ++
   n.counted.map fun o => "      " ++ line o
 
+/-- 意味: 呼び出しの形 1 つについて書く行。 -/
+def formLine (w : Wanted) : String :=
+  "      " ++ oneLine (w.function ++ "(" ++ ", ".intercalate (w.params.map fun p =>
+      (if p.name = "" then "" else p.name ++ " => ") ++ p.type.getD "?") ++ ")" ++
+    (match w.result with | some t => " → " ++ t | none => "") ++ " — " ++ w.form)
+
 /-- 意味: 件数の行。最終テーブルと、すべてのテーブルとビューについて。0 件の位置づけは書かない。 -/
 def overviewLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   let finals := summarised b r
@@ -252,12 +259,12 @@ def headLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List St
 def needLines (x : ContractNeed) : List String :=
   ("  " ++ oneLine x.node ++ ": " ++ oneLine x.obstacle.detail ++
     (if x.others then " [this node has other obstacles, which a contract does not remove]" else "")) ::
-  x.calls.map fun c =>
+  (x.forms.map formLine ++ x.calls.map fun c =>
     "      " ++ oneLine (c.written.getD c.name) ++ " — types of the arguments: " ++
       (if c.arguments.isEmpty then "none" else ", ".intercalate c.arguments) ++
       (if c.settled then "" else " (they can rest on the assumed result of another call)") ++
       "; type of the result: not known (analysed as if it were " ++ c.assumed ++ ")" ++
-      (if declarableName c then "" else "; a contract needs the full name project.dataset.function")
+      (if declarableName c then "" else "; a contract needs the full name project.dataset.function"))
 
 def contractLines (r : Result) : List String :=
   if (contractsNeeded r).isEmpty then [] else

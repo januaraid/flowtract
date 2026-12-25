@@ -349,7 +349,7 @@ theorem exprsTree_inj : ∀ as bs : List Expr, exprsTree as = exprsTree bs ↔ a
 end
 
 /-- 意味: 外部の処理の呼び出しの相手の木。関数の名前と、モデルの名前（あれば）。 -/
-def calleeTree (c : Callee) : Tree := .node [.str c.fn, Tree.ofOption Tree.str c.model]
+def calleeTree (c : Callee) : Tree := .node [.str c.fn, Tree.ofOption Tree.str c.model, .str c.variant]
 
 theorem calleeTree_inj (a b : Callee) : calleeTree a = calleeTree b ↔ a = b := by
   cases a; cases b; simp [calleeTree, Tree.ofOption_inj (f := Tree.str) (by simp)]
@@ -549,9 +549,10 @@ def formTree : Form → Tree
   | .window ps t => .node [.nat 2, Tree.ofList sqlTypeTree ps, sqlTypeTree t]
   | .rowwise i o => .node [.nat 3, Tree.ofList sqlTypeTree i, columnsTree o]
   | .table i o => .node [.nat 4, Tree.ofList sqlTypeTree i, columnsTree o]
+  | .tables is o => .node [.nat 5, Tree.ofList (Tree.ofList sqlTypeTree) is, columnsTree o]
 
 theorem formTree_inj (a b : Form) : formTree a = formTree b ↔ a = b := by
-  cases a <;> cases b <;> simp [formTree, Tree.ofList_inj sqlTypeTree_inj, sqlTypeTree_inj, columnsTree_inj]
+  cases a <;> cases b <;> simp [formTree, Tree.ofList_inj sqlTypeTree_inj, Tree.ofList_inj (fun _ _ => Tree.ofList_inj sqlTypeTree_inj), sqlTypeTree_inj, columnsTree_inj]
 
 /-- 意味: 「同じ引数なら同じ結果」の条項の木。範囲と、見る列（あれば）。 -/
 def sameTree (s : Same) : Tree :=
@@ -572,11 +573,11 @@ theorem placementTree_inj (a b : Placement) : placementTree a = placementTree b 
 /-- 意味: 契約のうち値として読み取れる部分の木。契約の全体の識別値も入る。 -/
 def contractTree (c : ContractDecl) : Tree :=
   .node [.nat c.index, calleeTree c.callee, formTree c.form, Tree.ofList Tree.str c.inputs, Tree.ofOption placementTree c.placement,
-    Tree.ofList sqlTypeTree c.consts,
+    Tree.ofList sqlTypeTree c.consts, Tree.ofList Tree.str c.options,
     .nat c.rows.min, limitTree c.rows.max, Tree.ofOption sameTree c.same, .str c.digest]
 
 theorem contractTree_inj (a b : ContractDecl) : contractTree a = contractTree b ↔ a = b := by
-  obtain ⟨_, _, _, _, _, _, ⟨_, _⟩, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, ⟨_, _⟩, _, _⟩ := b
+  obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _⟩ := b
   simp [contractTree, calleeTree_inj, formTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj sqlTypeTree_inj,
     limitTree_inj, Tree.ofOption_inj sameTree_inj, Tree.ofOption_inj placementTree_inj, and_assoc]
 

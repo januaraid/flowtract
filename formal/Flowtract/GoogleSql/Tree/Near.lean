@@ -245,7 +245,7 @@ theorem Rel.den_runs_near {D : Decls} {db : Database} (hw : w.Conforms D.contrac
     simp only [h1, ↓reduceIte] at h2 ⊢
     have ha : ∀ r ∈ (ch.here.order 0).run (q.den w db (ch.kid 0) (s.at 0) o.full).rows, r.Typed _ := fun r hr =>
       (q.den_typed hw hdb hq _ _ (cellsTyped_full.2 ho)).rows _ (((ch.here.order 0).perm _).mem_iff.1 hr)
-    have ht : Contract.TypedArgs _ ⟨consts, (ch.here.order 0).run (q.den w db (ch.kid 0) (s.at 0) o.full).rows⟩ := ⟨hk, by rw [hform]; exact hn ▸ ha, by simp [hform, Form.oneRow]⟩
+    have ht : Contract.TypedArgs _ ⟨consts, (ch.here.order 0).run (q.den w db (ch.kid 0) (s.at 0) o.full).rows⟩ := ⟨hk, by rw [(Form.whole_spec hform).1]; exact hn ▸ ha, by simp [(Form.whole_spec hform).2.2]⟩
     refine ⟨_, (q.den_runs_near hw hx' hdb (s := s.at 0) hq ho hs h1).perm _ _ _ ((ch.here.order 0).perm _).symm, _, ⟨(s.at 1).at 0, hs, (hx'.call hc ht).trans (extErrs_ok h2)⟩, fun v hv => ?_, .refl _⟩
     have := outRows_typed hw hc s 0 ht v hv
     simpa [Decls.reading, Decls.width, hc] using this.length

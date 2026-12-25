@@ -62,7 +62,11 @@ reading_phrase treeCastOf (a t : Tree.Ty) : "型{a}から型{t}への変換を�
 reading_phrase treeCastOp (s : Bool) (f : Core.Fn) : "関数{f}による変換（SAFE_CAST かどうか：{s}）" := Tree.castOp s f
 reading_phrase treePartsOf (n : String) : "名前{n}の関数が取る、日付の部分の番号の並びの一覧" := Tree.partsOf n
 reading_phrase treeNameReason (p : Tree.Spellings) (sql : String) (m : Proto.Msg) : "{p}のもとで、{sql}の中の呼び出し{m}を、名前の書き方のために断る理由" := Tree.nameReason p sql m
-reading_phrase treeNameReasons (p : Tree.Spellings) (sql : String) (m : Proto.Msg) : "{p}のもとで、{sql}を解析した{m}のどれかの呼び出しを、名前の書き方のために断る理由" := Tree.nameReasons p sql m
+reading_phrase treeNameReasons (p : Tree.Spellings) (sql : String) (m : Proto.Msg) : "{p}のもとで、{sql}を解析した{m}のどれかの呼び出しを、名前の書き方か、列の順序の読み方のために断る理由" := Tree.nameReasons p sql m
+reading_phrase treeUnplacedCalls (p : Tree.Spellings) (m : Proto.Msg) : "{m}の呼び出しのうち、{p}で結果の列の順序が決まっていないものと、その関数の名前の一覧" := Tree.unplacedCalls p m
+reading_phrase treeOrderReasons (p : Tree.Spellings) (sql : String) (m : Proto.Msg) : "{p}のもとで、{sql}を解析した{m}を、結果の列の順序に依りうるために断る理由" := Tree.orderReasons p sql m
+reading_phrase treeByName (fs : List String) (n : Nat) (sql : String) : "{sql}が、{fs}の関数の呼び出し{n}個の結果を、列の名前だけで読むかどうかの判定値" := Tree.byName fs n sql
+reading_phrase treeWholeRow (m c : Proto.Msg) : "{m}に、呼び出し{c}の結果の 1 行の全体を値にする式がありうるかどうかの判定値" := Tree.wholeRow m c
 
 /-! ## Constants as they are written -/
 

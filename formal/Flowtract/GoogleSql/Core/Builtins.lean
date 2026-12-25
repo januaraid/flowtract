@@ -7,6 +7,9 @@ import Flowtract.GoogleSql.Core.Builtin.Cast
 import Flowtract.GoogleSql.Core.Builtin.Json
 import Flowtract.GoogleSql.Core.Builtin.Other
 import Flowtract.GoogleSql.Core.Builtin.Typed
+import Flowtract.GoogleSql.Core.Builtin.Geo
+import Flowtract.GoogleSql.Core.Builtin.Crypt
+import Flowtract.GoogleSql.Core.Builtin.Sketch
 
 /-!
 # Flowtract.GoogleSql.Core.Builtins — all functions of which only some facts are known, and what a run fixes for them
@@ -24,6 +27,9 @@ inductive BuiltinFn where
   | json (f : JsonFact)
   | other (f : OtherFact)
   | typed (f : TypedFact)
+  | geo (f : GeoFact)
+  | crypt (f : CryptFact)
+  | sketch (f : SketchFact)
   deriving DecidableEq, Repr
 
 namespace BuiltinFn
@@ -37,6 +43,9 @@ def entry : BuiltinFn → Entry
   | .json f => Partly.entry f
   | .other f => Partly.entry f
   | .typed f => Partly.entry f
+  | .geo f => Partly.entry f
+  | .crypt f => Partly.entry f
+  | .sketch f => Partly.entry f
 
 def code : BuiltinFn → List Nat
   | .text f => 0 :: Partly.code f
@@ -47,6 +56,9 @@ def code : BuiltinFn → List Nat
   | .json f => 5 :: Partly.code f
   | .other f => 6 :: Partly.code f
   | .typed f => 7 :: Partly.code f
+  | .geo f => 8 :: Partly.code f
+  | .crypt f => 9 :: Partly.code f
+  | .sketch f => 10 :: Partly.code f
 
 /-- 意味: 関数の、Lean での書き方。 -/
 def ctor : BuiltinFn → Ctor
@@ -58,6 +70,9 @@ def ctor : BuiltinFn → Ctor
   | .json f => .mk "json" [Partly.ctor f]
   | .other f => .mk "other" [Partly.ctor f]
   | .typed f => .mk "typed" [Partly.ctor f]
+  | .geo f => .mk "geo" [Partly.ctor f]
+  | .crypt f => .mk "crypt" [Partly.ctor f]
+  | .sketch f => .mk "sketch" [Partly.ctor f]
 
 theorem code_inj {f g : BuiltinFn} (h : code f = code g) : f = g := by
   cases f <;> cases g <;> simp only [code, List.cons.injEq, true_and, reduceCtorEq, false_and, Nat.reduceEqDiff] at h

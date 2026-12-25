@@ -192,7 +192,7 @@ def supportedFunctionsJson (fs : List GoogleSql.Tree.SupportedFunction) : Json :
     ("table", .arr (fs.flatMap fun f => (f.signatures.map (·.use)).eraseDups.map fun u => .obj [("name", .str f.word),
       ("use", .str (u.text f.name)), ("useJa", .str (u.words f.name)),
       ("signatures", .arr ((f.signatures.filter (·.use = u)).map fun s =>
-        .obj [("arguments", strs (s.args.map (·.text))), ("result", .str s.result.text)]))]))]
+        .obj [("arguments", strs (s.written.map (·.text))), ("result", .str s.result.text)]))]))]
 
 def runtimeJson (r : GoogleSql.Analyzer.Runtime) : Json :=
   .obj [("name", .str r.name), ("version", .str r.version), ("maxWasmStack", nat r.maxWasmStack),

@@ -22,7 +22,7 @@ says about EXCEPT stays a premise to be confirmed outside.
 
 namespace Flowtract.GoogleSql.Core.Cases.ExceptDistinct
 
-def except : Callee := ⟨"EXCEPT DISTINCT", none⟩
+def except : Callee := { fn := "EXCEPT DISTINCT" }
 
 /-- 意味: `EXCEPT DISTINCT` の契約。結果には、1 つ目の入力にあって 2 つ目の入力に無い行が、1 回ずつ現れる。
 失敗しない。NULL どうしは同じ値とみなす。 -/

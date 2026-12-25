@@ -14,6 +14,11 @@ the page "Format elements" for `CAST(… AS … FORMAT …)` (see `CastFormat`).
 known (`castNested`) is here too, because it needs the types of the fields. Known are the texts `TO_JSON_STRING` gives for values whose encoding is known, with
 names of fields that need no escape and are all different; and the names `TYPEOF` gives for types without a STRUCT. A NULL time zone after
 `AT TIME ZONE` is open: the page does not mention it.
+
+`CONTAINS_SUBSTR` takes a value of nearly any type, with the fields and elements in it, and `REGEXP_EXTRACT_GROUPS` gives a STRUCT with one field
+for every group of the pattern, so they are here too (page "String functions"). The page searches texts "normalized and case folded with NFKC"; the
+value is known where both texts are ASCII. An error for a pattern RE2 refuses is not among the errors of a run: the pattern is a literal, and the
+analyzer has read it already, or it could not have named the fields.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -81,7 +86,9 @@ theorem typesCode_inj : ∀ {a b : List SqlType}, typesCode a = typesCode b → 
     rw [typesCode_inj h1]
 
 /-- 意味: 引数の型によって結果の変わる関数の種類。`castTo` は、書式を指定した、型 `target` への変換で、引数は、値、書式、あればタイムゾーン。
-`castNested` は、STRUCT から STRUCT への変換のうち、値の一部だけを定めた変換が、欄の中にあるもの。 -/
+`castNested` は、STRUCT から STRUCT への変換のうち、値の一部だけを定めた変換が、欄の中にあるもの。
+`contains` は、値か、その中の欄や要素の文字列の中を探す `CONTAINS_SUBSTR`。`groups` は、正規表現の括弧ごとの一致を並べた STRUCT（型 `target`）を返す
+`REGEXP_EXTRACT_GROUPS`。 -/
 inductive TypedKind where
   | toJson
   | toJsonString
@@ -95,6 +102,8 @@ inductive TypedKind where
   | jsonArrayAppend
   | jsonArrayInsert
   | castNested (target : SqlType)
+  | contains
+  | groups (target : SqlType)
   deriving DecidableEq, Repr
 
 /-- 意味: 関数の種類と、引数の型の並び。 -/
@@ -258,6 +267,69 @@ example : formatFails [.string, .int64] [some (.str "%05d"), none] = false ∧ f
     (match knownFormat [.string, .int64] [some (.str "%05d"), none] with | some (.ok none) => true | _ => false) = true ∧
     (match knownFormat [.string, .string] [some (.str "%d"), none] with | none => true | _ => false) = true := by decide +kernel
 
+mutual
+/-- 意味: 値の中に、NULL の欄か要素があること。 -/
+def holdsNull : Datum → Bool
+  | .arr vs | .struct vs => anyHoldsNull vs
+  | _ => false
+def anyHoldsNull : List Value → Bool
+  | [] => false
+  | none :: _ => true
+  | some d :: vs => holdsNull d || anyHoldsNull vs
+end
+
+mutual
+/-- 意味: `CONTAINS_SUBSTR` が中を探せると文書にある型。STRUCT と配列では、欄と要素の型がどれもそうであること。JSON は、`json_scope` の説明に、探す対象として現れる。 -/
+def searchable : SqlType → Bool
+  | .string | .int64 | .bool | .numeric | .bignumeric | .timestamp | .time | .date | .datetime | .json => true
+  | .array t => searchable t
+  | .struct fs => allSearchable fs
+  | _ => false
+def allSearchable : List (String × SqlType) → Bool
+  | [] => true
+  | (_, t) :: fs => searchable t && allSearchable fs
+end
+
+/-- 意味: `CONTAINS_SUBSTR` の、分かっている値。NULL の中を探せば NULL。ASCII の文字だけの文字列の中で、空でない、ASCII の文字だけの文字列を探せば、大文字と小文字を
+区別せずに続いて現れるかどうか。 -/
+def knownContains : List Value → Option (Except Err Value)
+  | [none, _] => give none
+  | [some (.str s), some (.str p)] =>
+    if p ≠ "" ∧ TextFact.isAscii s.toList ∧ TextFact.isAscii p.toList then
+      give (some (.bool (Txt.isPart (p.toList.map Char.toLower) (s.toList.map Char.toLower)))) else none
+  | _ => none
+
+/-- 意味: `CONTAINS_SUBSTR` の結果が FALSE なら、探した値の中に NULL の欄や要素は無い。 -/
+def containsFact : List Value → Datum → Bool
+  | some d :: _, .bool false => !holdsNull d
+  | _, _ => true
+
+/-- 意味: 括弧の数が `k` の正規表現による `REGEXP_EXTRACT_GROUPS` の、分かっている値。NULL の中を探すか、一致が無ければ NULL。一致すれば、括弧ごとの、合ったところ。
+合わなかった括弧の欄は NULL。 -/
+def knownGroups (k : Nat) : List Value → Option (Except Err Value)
+  | none :: _ => give none
+  | vs => (TextFact.regexpCall vs).bind fun (s, r, n) => if n ≠ k then none else (TextFact.nthMatch r s 1 1).bind fun
+    | none => give none
+    | some m => give (some (.struct ((List.range k).map fun i =>
+        (m.span (i + 1)).bind fun (a, b) => TextFact.fromChars (isBytes vs) (Regexp.between s a b))))
+
+/-- 意味: 結果の STRUCT の、NULL でない欄は、どれも、最初の引数の中に続いて現れる。 -/
+def groupsFact (vs : List Value) : Datum → Bool
+  | .struct xs => xs.all fun x => x.all (TextFact.isPartOfFirst vs)
+  | _ => true
+
+theorem groupsFact_empty (vs : List Value) (t : SqlType) : groupsFact vs t.someValue = true := by
+  cases t <;> simp [SqlType.someValue, groupsFact, nulls]
+
+/-- 意味: `REGEXP_EXTRACT_GROUPS` の結果の型が、値の型 `a` の欄だけの、欄が 1 つ以上ある STRUCT であること。 -/
+def groupsOf (a : SqlType) : SqlType → Bool
+  | .struct fs => !fs.isEmpty && fs.all (·.2 == a)
+  | _ => false
+
+def groupCount : SqlType → Nat
+  | .struct fs => fs.length
+  | _ => 0
+
 /-- 意味: 関数の種類ごとに、引数の型の並びの形が正しいこと。名前と値を並べる関数では、1 つおきに STRING。ほかの正しさは、解析器が確かめている。 -/
 def wellFormed : TypedKind → List SqlType → Bool
   | .toJson, [_] | .toJson, [_, .bool] | .toJsonString, [_] | .toJsonString, [_, .bool] | .typeName, [_] => true
@@ -268,6 +340,9 @@ def wellFormed : TypedKind → List SqlType → Bool
   | .jsonObject, ts => pairsOf ts
   | .jsonSet, .json :: ts | .jsonArrayAppend, .json :: ts | .jsonArrayInsert, .json :: ts => changesOf ts
   | .castNested t, [a] => (partCast a t).isSome
+  | .contains, [_, .string] => true
+  | .groups t, [.string, .string] => groupsOf .string t
+  | .groups t, [.bytes, .bytes] => groupsOf .bytes t
   | _, _ => false
 where
   pairsOf : List SqlType → Bool
@@ -282,8 +357,9 @@ where
 def result : TypedKind → SqlType
   | .toJson | .jsonArray | .jsonObject | .jsonSet | .jsonArrayAppend | .jsonArrayInsert => .json
   | .toJsonString | .format | .typeName => .string
-  | .castTo t | .castNested t => t
+  | .castTo t | .castNested t | .groups t => t
   | .date => .date
+  | .contains => .bool
 
 /-- 意味: 関数ごとの、分かっていること。 -/
 def entry (f : TypedFact) : Entry :=
@@ -308,10 +384,28 @@ def entry (f : TypedFact) : Entry :=
   | .jsonArrayAppend => .sure { base "JSON_ARRAY_APPEND" with strict := false, fails := fun vs => wide || JsonFact.changeFails true vs } fun _ => none
   | .jsonArrayInsert => .sure { base "JSON_ARRAY_INSERT" with strict := false, fails := fun vs => wide || JsonFact.changeFails true vs } fun _ => none
   | .date => .sure { base "DATE" with fails := fun _ => f.types != [.date] } knownDate
+  | .contains => .sure { base "CONTAINS_SUBSTR" with
+      strict := false, nonNull := !f.types.head?.any (fun t => t.hasStruct || t == .json || t matches .array _),
+      fails := fun vs => !f.types.head?.any searchable || decide (vs[1]? = some none), fact := containsFact, sample := fun _ => .bool true } knownContains
+  | .groups t => .sure { base "REGEXP_EXTRACT_GROUPS" with
+      strict := false, nonNull := false, fails := fun vs => decide (vs[1]? = some none), fact := groupsFact } (knownGroups (groupCount t))
 
 theorem entry_ok (f : TypedFact) : f.entry.Ok := by
   obtain ⟨k, ts⟩ := f
-  cases k <;> dsimp only [entry] <;> exact Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, rfl⟩
+  cases k <;> dsimp only [entry]
+  case contains =>
+    refine Entry.table_ok (.inl rfl) fun vs => ⟨?_, by cases vs with | nil => rfl | cons v _ => cases v <;> rfl⟩
+    unfold byFirst; split <;> trivial
+  case groups => exact Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, groupsFact_empty vs _⟩
+  all_goals exact Entry.table_ok (.inl rfl) fun vs => ⟨byFirst_some vs, rfl⟩
+
+-- The examples of the documentation, and the finite trial of a case where a group takes no part.
+example : let s (x : String) : Value := some (.str x)
+    let is (r : Option (Except Err Value)) (v : Value) : Bool := match r with | some (.ok w) => decide (w = v) | _ => false
+    is (knownContains [s "the blue house", s "Blue house"]) (some (.bool true)) ∧ is (knownContains [s "the red house", s "blue"]) (some (.bool false)) ∧
+    is (knownGroups 3 [s "abc123xyz", s "([a-z]+)([0-9]+)([a-z]+)"]) (some (.struct [s "abc", s "123", s "xyz"])) ∧
+    is (knownGroups 2 [s "b", s "(a)|(b)"]) (some (.struct [none, s "b"])) ∧ is (knownGroups 1 [s "x", s "(a)"]) none ∧
+    (knownContains [s "é", s "É"]).isNone := by decide +kernel
 
 def kindCode : TypedKind → List Nat
   | .toJson => [0]
@@ -326,6 +420,8 @@ def kindCode : TypedKind → List Nat
   | .jsonArrayAppend => [9]
   | .jsonArrayInsert => [10]
   | .castNested t => 11 :: t.code
+  | .contains => [12]
+  | .groups t => 13 :: t.code
 
 theorem code_inj {f g : TypedFact} (h : kindCode f.kind ++ typesCode f.types = kindCode g.kind ++ typesCode g.types) : f = g := by
   obtain ⟨a, ts⟩ := f
@@ -350,6 +446,8 @@ def kindCtor : TypedKind → Ctor
   | .jsonArrayAppend => .mk "jsonArrayAppend" []
   | .jsonArrayInsert => .mk "jsonArrayInsert" []
   | .castNested t => .mk "castNested" [.type t]
+  | .contains => .mk "contains" []
+  | .groups t => .mk "groups" [.type t]
 
 end TypedFact
 

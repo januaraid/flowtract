@@ -2,6 +2,7 @@ import Flowtract.Assess.Attempt
 import Flowtract.Assess.Walk
 import Flowtract.Assess.Provisional
 import Flowtract.Assess.Metadata
+import Flowtract.Assess.Wanted
 
 /-!
 # Flowtract.Assess.Diagnosis — obstacles, classes and the diagnosis of nodes and targets
@@ -84,11 +85,11 @@ end Class
 /-- The class of an obstacle, from what it is about. It is never `inRange`.
 
 意味: 妨げが、どの区分に当たるか。情報の不足、入力の食い違い、解析できないこと、道具の失敗は「判定
-できない」。利用者や第三者が定義した関数、契約を宣言できる名前の関数（`ML.PREDICT` など）、契約の無いモデル、契約と違う呼び出しは、
-その意味を外部契約で与えられるので「追加の定義が要る」。それ以外は「対応していない機能」。契約を宣言できない名前の関数
-（`EXTERNAL_QUERY`、`AI.IF`、解析器も公開の一覧も知らない 1 語の名前）も、ここに入る。
+できない」。利用者や第三者が定義した関数、Flowtract が意味を与えておらず、契約を宣言できる名前の関数（`contractible`。`ML.PREDICT` など）、
+契約の無いモデル、契約と違う呼び出しは、その意味を外部契約で与えられるので「追加の定義が要る」。それ以外は「対応していない機能」。解析器も公開の
+一覧も知らない 1 語の名前も、ここに入る。
 
-どの名前の契約を宣言できるかは、契約の宣言を受け付ける規則（`Translate.names`、`Translate.taken`）で決める。診断は自分の一覧を持たない。 -/
+どの名前の契約を宣言できるかは、契約の宣言を受け付ける規則（`Translate.names`、`Translate.notCalls`、`Translate.ownNames`）で決める。診断は自分の一覧を持たない。 -/
 def Feature.cls : Feature → Class
   | .matter m =>
     match m with
@@ -102,7 +103,7 @@ def Feature.cls : Feature → Class
     | .dependencies | .unusableInput | .notExamined | .toolFailure => .undetermined
   | .userFunction => .additionalDefinition
   | .function w =>
-    if (Translate.names w.text).isSome && !Translate.taken.contains w.text then .additionalDefinition else .unsupported
+    if contractible w.text then .additionalDefinition else .unsupported
   | _ => .unsupported
 
 theorem Feature.cls_ne_inRange (f : Feature) : f.cls ≠ .inRange := by
@@ -120,12 +121,10 @@ theorem Feature.cls_ne_inRange (f : Feature) : f.cls ≠ .inRange := by
 変数:
 * `w` — 関数の名前。例: `ML.PREDICT` -/
 theorem Feature.additional_declarable (w : Word functionNames) (h : (Feature.function w).cls = .additionalDefinition) :
-    (Translate.names w.text).isSome = true ∧ w.text ∉ Translate.taken := by
-  have h' : (if (Translate.names w.text).isSome && !Translate.taken.contains w.text then Class.additionalDefinition
-      else Class.unsupported) = .additionalDefinition := h
+    contractible w.text = true := by
+  have h' : (if contractible w.text then Class.additionalDefinition else Class.unsupported) = .additionalDefinition := h
   split at h'
-  · rename_i hc
-    simpa using hc
+  · assumption
   · cases h'
 
 /-! ### Information that is missing -/
@@ -273,7 +272,7 @@ def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   | .constant _ => .matter .constantForm
   | .spelled .. => .matter .spelling
   | .types _ => .matter .typeOperation
-  | .arguments .. => .matter .contractMismatch
+  | .arguments .. | .ordered _ => .matter .contractMismatch
   | .inconsistent .. => .matter .toolFailure
 
 /-- 意味: 断った理由が何についてのものか。シグネチャの選択肢についての理由は、その選択肢の名前では優先順位を付けられないので、文 `m` の
@@ -295,7 +294,7 @@ theorem featuresOfReason_ne_nil (D : GoogleSql.Tree.Decls) (m : Proto.Msg) (e : 
 def ofAskRefusal (part : Part) (x : Translate.AskRefusal) : Obstacle :=
   let feature : Matter := match x with
     | .table (.unknownType ..) => .unknownType
-    | .contract (.builtin _) | .contract (.sharedModel ..) => .declaration
+    | .contract r => if r.beyond then .declaration else .unusableInput
     | _ => .unusableInput
   ⟨.matter feature, some part, .conversion, x.describe⟩
 
@@ -366,6 +365,8 @@ structure PartReport where
   columns : Option Schema.Table
   /-- What the query calls and an external contract gives the meaning of. -/
   underContract : List Feature := []
+  /-- What is known of the calls an external contract could give the meaning of. -/
+  wanted : List Wanted := []
   /-- The calls of functions the analyzer does not know, as far as a provisional analysis shows them. -/
   calls : List Provisional.Call := []
 
@@ -446,7 +447,7 @@ def withoutRule (f : Feature) : Bool :=
         unruled ((e.parse (m "googlesql.AnyResolvedExprProto")).map fun _ => ()) arm
     w.text != "cast" && w.text != "pseudo_column" && constructNames.contains w.text &&
       ["_node", "_base_node"].all fun x => refused ("resolved_" ++ w.text ++ x)
-  | .function w => !names.any fun n => Feature.ofAnalyzerFunction n == f || n == "GoogleSQL:$" ++ w.text.toLower
+  | .function w => !names.any fun n => Feature.ofAnalyzerFunction n == f || n == "GoogleSQL:$" ++ w.text.toLower || n == Translate.ownAnswered w.text
   | .operator _ | .otherFunction | .unknownFunction => !names.any fun n => Feature.ofAnalyzerFunction n == f
   | _ => false
 
@@ -462,7 +463,7 @@ def unanalysed (cs : List ContractDecl) (part : Part) (sql : String) (reads : Li
       found "a function whose meaning has to be given from outside, by an external contract"
     else if withoutRule f then found "in the words of the SQL; no rule exists for it"
     else none
-  { part, used, basis := .syntaxOnly, reads, obstacles := why ++ seen, converted := false, columns := none }
+  { part, used, basis := .syntaxOnly, reads, obstacles := why ++ seen, converted := false, columns := none, wanted := Wanted.ofWords (cs.map (·.callee.fn)) sql }
 
 /-- The name in a message of the analyzer that says that a function is not found:
 `Function not found: <name> [at l:c]`, `Table-valued function not found: <name> [at l:c]`.
@@ -484,6 +485,13 @@ def notFound? (message : String) : Option String :=
       | some rest => some (name false rest.toList)
       | none => go cs
   (go message.toList).map String.ofList
+
+/-- 意味: 契約から宣言した関数に、この引数の呼び出しに合うものが無い、という解析器のメッセージか。宣言した関数は、`組:名前` の形で名指しされる
+（GoogleSQL の関数には組の名前が付かない）。 -/
+def unmatched (message : String) : Bool :=
+  match message.splitOn "No matching signature for " with
+  | _ :: rest :: _ => ((rest.splitOn "\n").headD "").toList.contains ':'
+  | _ => false
 
 /-- 意味: 解析器が知らない関数による妨げ。`path` は名前の部分の並び。 -/
 def ofUnknown (part : Part) (path : List String) : Obstacle :=
@@ -508,7 +516,10 @@ def ofAnswerStop (part : Part) : Stop → List Obstacle
       if l.any fun x => (Feature.after? "Model not found: " x.2.2).isSome then
         [⟨.matter .missingContract, some part, .analysis,
           "the model is not known: a call that uses a model needs an external contract of the function with this model"⟩]
-      else [])
+      else []) ++
+      if unmatched m then [⟨.matter .contractMismatch, some part, .analysis,
+          "the function has an external contract, but none for a call with these arguments: a contract of its own is needed for each set of arguments"⟩]
+      else []
   | s => [ofStop (some part) s]
 
 /-- 意味: 解析された文の、読み取りか変換が断る理由による妨げ。理由は `Walk.reasons` と `Walk.outputFaults` のすべてで、ここで加える
@@ -530,13 +541,13 @@ def analysed (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (reads
       obstacles := if q.tables.all fun n => reads.contains (GoogleSql.Tree.current n) then [] else [⟨.matter .toolFailure, some part, .conversion,
           "the converted query reads a table the analyzer did not list for the statement"⟩]
       columns := some (Translate.outputTable node cols)
-      underContract := Walk.underContract D m }
+      underContract := Walk.underContract D m, wanted := Wanted.ofAnswer D sql m }
   | .error stop =>
     let found := refused D part .analysis sql m
     { part, used, basis := .analysis, reads, converted := false
       obstacles := if found.isEmpty then [ofStop (some part) stop] else found
       columns := (Walk.outputColumns? m).map fun cs => { table := node, columns := cs }
-      underContract := Walk.underContract D m }
+      underContract := Walk.underContract D m, wanted := Wanted.ofAnswer D sql m }
 
 /-- 題名: 変換が文を断る理由は、どれも、診断の妨げの説明として現れる
 
@@ -615,7 +626,7 @@ def lookedBehind (D : GoogleSql.Tree.Decls) (part : Part) (sql : String) (reads 
   let ours (o : Obstacle) : Bool := assumed.contains o.feature ||
     (o.detail.splitOn (Provisional.group ++ ":")).length > 1
   let start := why ++ unknown
-  { part, basis := .provisional, reads, converted := false, columns := none, calls := Provisional.calls ds sql m
+  { part, basis := .provisional, reads, converted := false, columns := none, calls := Provisional.calls ds sql m, wanted := Wanted.ofAnswer D sql m
     used := ((Walk.features D m).filter (fun f => f != .userFunction && f != .unknownFunction && !assumed.contains f) ++
       ds.map fun d => Feature.ofSqlFunction (Feature.upper (".".intercalate d.path))).eraseDups
     obstacles := start ++ (refused D part .provisional sql m).filter fun o => !ours o && o.feature != .matter .toolFailure }
