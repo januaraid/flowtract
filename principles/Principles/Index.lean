@@ -10,7 +10,8 @@ principle, a condition is one demand that can be judged on its own.
 * What the conditions ask for was decided by the owner. The wording of everything here, the
   grouping, the scenes and the criteria are the implementer's and not approved. So are, although
   the text or a rule states them: how simplicity is measured (A-6, condition 2), what is accepted
-  in place of a guarantee about cost (F-3, condition 1) and when to measure (F-3, condition 3).
+  in place of a guarantee about cost (F-3, condition 1), when to measure (F-3, condition 3) and that
+  the ordinary build is what finds a lost bound (F-3, condition 6).
 * A condition with `statements` is guaranteed by these propositions, and by them only as far
   as they reach: what they do not say is written under `limits` or `trust`.
 * A condition without statements is judged by a person or an independent reviewer. Its
@@ -932,7 +933,7 @@ def requirements : List Requirement := [
             how := "検査の一覧から性能の検査を挙げ、確かめる性質を、計算量の命題と比べる。" }] } },
       { title := "性能の実測は、時間やメモリを使っている所を見つけることと、計算のモデルで扱えない性能を確かめることに使う",
         description := {
-          summary := "条件 1 で選ばれる処理を、作ったときと作り直したときに、実際にありうる大きな入力で 1 度測り、いちばん時間やメモリを使う所を見る。入力とともに増える速さに問題が無くても、一定の倍率が大きすぎることは、測らないと分からない。測った結果を、恒久的なテストや制限にはしない。"
+          summary := "条件 1 で選ばれる処理を、作ったときと作り直したときに、実際にありうる大きな入力で 1 度測り、いちばん時間やメモリを使う所を見る。証明と実測は、見つけるものが違う。計算量の証明で見つかるのは、増え方の問題である。過剰な探索は見つかり、共有の失われたことは、増え方に現れる場合に見つかる。一定の倍率が大きすぎることは、測らないと分からない。要らない情報を作っていることは、どちらでも分からず、A-6 の条件 1 で確かめる。測った結果を、恒久的なテストや制限にはしない。"
           scene := some {
             who := "処理が遅いという報告を受けた実装者"
             situation := "どこに時間がかかっているかが、まだ分からない"
@@ -948,7 +949,27 @@ def requirements : List Requirement := [
             wants := "保証を得るための手間と負担を、保証の価値に見合う大きさに抑える" }
           confirm := [{
             what := "製品が動くときに、証明のためだけの計算をしていないか、その負担が小さいと示されていること。仕組みの部品ごとに、それを使う保証を言えること。"
-            how := "製品が実行する定義を読み、証明のためだけの計算を探す。仕組みを加えたときのビルドの時間と、証明を直す手間の報告を読む。" }] } }],
+            how := "製品が実行する定義を読み、証明のためだけの計算を探す。仕組みを加えたときのビルドの時間と、証明を直す手間の報告を読む。" }] } },
+      { title := "計算量の上限は、製品が実際に動かす定義について、かかる計算を隠さずに述べる",
+        description := {
+          summary := "別に作ったモデルについて述べてもよいのは、動かす定義とモデルが一致することを証明したときだけである。入力とともに計算が増える操作は、1 回として数えず、その増え方で数える。どれだけかかるか分からない操作があれば、そこを通る上限は述べない。"
+          scene := some {
+            who := "探索の回数の上限を証明した実装者"
+            situation := "1 回の探索の中で、長い一覧を端から比べているが、証明ではそれを 1 回の操作と数えている"
+            wants := "上限が、実際にかかる計算を表しているかを確かめる" }
+          confirm := [{
+            what := "上限の命題ごとに、製品が動かす定義についてのものか、モデルとの一致の定理があること。1 回と数えた操作のすべてについて、計算が入力の大きさによらないと言えること。"
+            how := "独立レビューで、命題が述べる定義から製品の入口までをたどり、数え方の一覧にある操作を 1 つずつ、実際の作りと比べる。" }] } },
+      { title := "変更によって計算量の上限が成り立たなくなるか、上限が述べていない処理を製品が動かすようになったら、ふだんのビルドで分かるようにする",
+        description := {
+          summary := "速い定義について上限を証明しても、別の定義を使う処理を横に足せば、証明は通ったままになる。上限は、部分ごとではなく、製品が動かす処理の全体に届かせる。上限を確かめることが製品の実行の負担にならないようにすることは、条件 4 が扱う。"
+          scene := some {
+            who := "計算量の上限がある処理を変えた実装者"
+            situation := "結果が正しいことの証明は通り、小さな入力では速さの違いに気付かない"
+            wants := "上限が失われたことを、利用者が大きな入力で気付く前に知る" }
+          confirm := [{
+            what := "上限の命題ごとに、処理を遅いものに替えた場合と、上限の無い処理を横に足した場合のどちらでも、ビルドが失敗すること。"
+            how := "仕組みを作ったときと変えたときに、2 つの変更を試しに加え、ビルドが失敗することを確かめる。試した変更は残さない。" }] } }],
     theorems := [`Principles.Decision.selected_process_states_its_cost,
       `Principles.Decision.unselected_process_owes_no_cost,
       `Principles.Decision.test_of_proved_cost_is_forbidden] },

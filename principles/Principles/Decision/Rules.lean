@@ -267,6 +267,10 @@ def rows : List Row := [
     why := "測った目的は、報告の文を読んで分かる。" },
   { principle := "F-3", number := 4, start := "計算量を保証する仕組みも、必要最", use := .judged
     why := "仕組みの負担が保証の価値に見合うかは、程度の判断である。仕組みを増やすことは、A-2 の条件 1 の規則が問う。" },
+  { principle := "F-3", number := 5, start := "計算量の上限は、製品が実際に動", use := .judged
+    why := "数え方が、かかる計算を隠していないかは、操作の作りを読んで分かる。" },
+  { principle := "F-3", number := 6, start := "変更によって計算量の上限が成り", use := .judged
+    why := "上限が製品の動かす処理の全体に届いているかは、命題と処理の入口を読み比べて分かる。" },
   { principle := "G-1", number := 1, start := "今ある判断原則から 1 通り", use := .byFacts,
     rules := [
       { key := "determined", effect := .delegate
