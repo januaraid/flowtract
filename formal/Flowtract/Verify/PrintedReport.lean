@@ -557,13 +557,13 @@ theorem reports_same_items (i : Input) (g : Origin) (r : Report) (k : ItemKind) 
     exact ⟨hc, section_lines i g r s hs k hk⟩
 
 /-- Every fact stands in the text report, in the part it belongs to. -/
-theorem premiseLines_group {m : Bool} {ps : List PrintedPremise} {x : ModelConditions.Topic × List PrintedPremise} (hx : x ∈ premiseGroups ps) :
-    groupLines x <:+: premiseLines m ps := by
-  have hh : ∃ h ∈ premiseHeads, h.1 = groupPlace m x := by
-    cases groupPlace m x <;> simp [premiseHeads]
+theorem premiseLines_group {ps : List PrintedPremise} {x : ModelConditions.Topic × List PrintedPremise} (hx : x ∈ premiseGroups ps) :
+    groupLines x <:+: premiseLines ps := by
+  have hh : ∃ h ∈ premiseHeads, h.1 = groupPlace x := by
+    cases groupPlace x <;> simp [premiseHeads]
   obtain ⟨h, hm, e⟩ := hh
-  have hf : x ∈ (premiseGroups ps).filter (groupPlace m · = h.1) := List.mem_filter.2 ⟨hx, by simp [e]⟩
-  have one : groupLines x <:+: placeLines m ps h := by
+  have hf : x ∈ (premiseGroups ps).filter (groupPlace · = h.1) := List.mem_filter.2 ⟨hx, by simp [e]⟩
+  have one : groupLines x <:+: placeLines ps h := by
     unfold placeLines
     split
     · rename_i h0; rw [h0] at hf; cases hf
@@ -573,11 +573,11 @@ theorem premiseLines_group {m : Bool} {ps : List PrintedPremise} {x : ModelCondi
       rw [hab, List.flatMap_append, List.flatMap_cons]
       exact ⟨h.2 :: a.flatMap groupLines, b.flatMap groupLines, by simp⟩
   obtain ⟨a, b, hab⟩ := List.append_of_mem hm
-  refine one.trans ⟨a.flatMap (placeLines m ps), b.flatMap (placeLines m ps), ?_⟩
+  refine one.trans ⟨a.flatMap (placeLines ps), b.flatMap (placeLines ps), ?_⟩
   unfold premiseLines
   rw [hab, List.flatMap_append, List.flatMap_cons, List.append_assoc]
 
-theorem premiseLines_mem {m : Bool} {ps : List PrintedPremise} {l : String} (hl : l ∈ premiseLines m ps) :
+theorem premiseLines_mem {ps : List PrintedPremise} {l : String} (hl : l ∈ premiseLines ps) :
     l ∈ premiseHeads.map (·.2) ∨ ∃ x ∈ premiseGroups ps, l ∈ groupLines x := by
   obtain ⟨h, hm, hl⟩ := List.mem_flatMap.1 hl
   unfold placeLines at hl
@@ -620,7 +620,7 @@ theorem oneLine_append (a b : String) : oneLine (a ++ b) = oneLine a ++ oneLine 
 
 /-- 題名: JSON の報告に載る外部の前提が確認するよう求めることは、どれも、文の報告に書かれる。文の報告には、それ以外のことを書かない
 
-**Every ask of every premise is printed, and nothing is invented.** The JSON report lists every premise in full; its text is put together from a list of
+**Every ask of every premise is printed, and nothing is invented.** (`lead` names the table of a schema premise and asks for nothing; the item prints it before the asks.) The JSON report lists every premise in full; its text is put together from a list of
 asks with their explanations. The text report says every fact once (`premiseGroups`): each premise belongs to a printed item, whose heading names the
 tables of the premise, and each of its asks stands in a line of the text report. Each item holds at least one premise, and only premises of the JSON
 report about its fact; every line of the section is a heading, or ends with a line of such a premise: its columns, the digest of its contract, or one of its asks.
@@ -637,28 +637,27 @@ report about its fact; every line of the section is a heading, or ends with a li
 * `t` — 前提が名前を挙げるテーブル
 * `l` — 文の報告の行、または前提の行
 * `u` — 項目の行
-* `m` — 組み込みのマクロを置き換えうるマクロが、プロジェクトにあるか
 * `pre` — 行の、それより前の部分
 * `post` — 行の、それより後の部分
 * `before` — 文の報告の、それより前の行
 * `after` — 文の報告の、それより後の行 -/
 theorem reports_same_premises (i : Input) (g : Origin) (r : Report) :
     jsonItems (reportJson i g (.verified r)) .outsidePremises = some ((printedPremises i r).map (·.toJson)) ∧
-    (∀ p ∈ printedPremises i r, p.toJson.getStr? "text" = some (p.lead ++ Ask.full p.asks) ∧
+    (∀ p ∈ printedPremises i r, p.toJson.getStr? "text" = some (p.lead ++ Ask.full p.asks) ∧ p.asks ≠ [] ∧
       (∀ a ∈ p.asks, ∃ l ∈ reportLines i g (.verified r), ∃ pre post, l = pre ++ oneLine a.en ++ post) ∧
       ∃ x ∈ premiseGroups (printedPremises i r), x.1 = p.topic ∧ p ∈ x.2 ∧ ∀ t ∈ p.tables, t ∈ (x.2.flatMap (·.tables)).eraseDups) ∧
     (∀ x ∈ premiseGroups (printedPremises i r), x.2 ≠ [] ∧ (∀ p ∈ x.2, p ∈ printedPremises i r ∧ p.topic = x.1) ∧
       (∃ before after, reportLines i g (.verified r) = before ++ (groupLines x).map (fun l => oneLine l) ++ after) ∧
       ∀ u ∈ groupLines x, u = groupHead x ∨ ∃ p ∈ x.2, ∃ l ∈ p.lines, ∃ pre, u = pre ++ l) ∧
-    ∀ m, ∀ l ∈ premiseLines m (printedPremises i r), l ∈ premiseHeads.map (·.2) ∨ ∃ x ∈ premiseGroups (printedPremises i r), l ∈ groupLines x := by
+    ∀ l ∈ premiseLines (printedPremises i r), l ∈ premiseHeads.map (·.2) ∨ ∃ x ∈ premiseGroups (printedPremises i r), l ∈ groupLines x := by
   have cov := ModelConditions.grouped_covers PrintedPremise.topic (printedPremises i r)
   have shown : ∀ x ∈ premiseGroups (printedPremises i r), ∃ before after, reportLines i g (.verified r) = before ++ (groupLines x).map (fun l => oneLine l) ++ after := by
     intro x hx
-    have hs : ∃ s ∈ textSections i r, s.other = premiseLines (i.translation.warnings.any (·.code == "macro_may_replace_builtin")) (printedPremises i r) := by
+    have hs : ∃ s ∈ textSections i r, s.other = premiseLines (printedPremises i r) := by
       exact ⟨(textSections i r)[11]'(show 11 < 18 by decide), List.getElem_mem _, rfl⟩
     obtain ⟨s, hs, he⟩ := hs
     have h0 : groupLines x <:+: s.lines i r := by
-      have h1 := premiseLines_group (m := i.translation.warnings.any (·.code == "macro_may_replace_builtin")) hx
+      have h1 := premiseLines_group hx
       rw [← he] at h1
       refine h1.trans ?_
       unfold TextSection.lines
@@ -675,8 +674,8 @@ theorem reports_same_premises (i : Input) (g : Origin) (r : Report) :
     have h3 : ∀ p q : List String, (textSections i r).flatMap (·.lines i r) <:+: p ++ (textSections i r).flatMap (·.lines i r) ++ q := fun p q => ⟨p, q, rfl⟩
     obtain ⟨u, v, huv⟩ := (h2.trans (h3 _ _)).map oneLine
     exact ⟨u, v, huv.symm⟩
-  refine ⟨?_, fun p hp => ⟨p.text_json, fun a ha => ?_, ?_⟩, fun x hx => ⟨(cov.2 x hx).1, (cov.2 x hx).2, shown x hx, fun u hu => groupLines_mem hu⟩,
-    fun m l hl => premiseLines_mem hl⟩
+  refine ⟨?_, fun p hp => ⟨p.text_json, p.asks_ne, fun a ha => ?_, ?_⟩, fun x hx => ⟨(cov.2 x hx).1, (cov.2 x hx).2, shown x hx, fun u hu => groupLines_mem hu⟩,
+    fun l hl => premiseLines_mem hl⟩
   · rw [(reports_same_items i g r .outsidePremises).1]
     simp only [reportItems, List.map_map]; rfl
   · obtain ⟨x, hx, -, h2⟩ := cov.1 p hp

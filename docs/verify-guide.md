@@ -1141,7 +1141,8 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | `Tool version`（ツールのバージョン） | 調べていない版でも、形式と送る文が同じ | 報告の警告に出る版の変更履歴を見るか、調べた版を使う | 共通 |
 | `Other writers`（ほかの処理からの書き込み） | 検証したテーブルに、ほかの何も書き込まない | 報告が挙げる、閉包の外のノードの SQL を見る。ほかのプロジェクトや手作業は、テーブルに書ける人とサービスアカウントの一覧と、ジョブの履歴（`INFORMATION_SCHEMA.JOBS` の `destination_table`）で見る | 共通 |
 | `The run`（ノードの実行） | SQL が BigQuery で有効で、全部のノードが、依存の順に成功する。並ぶ `GRANT` などの文も成功する | 前もってなら、ドライラン（`dataform run --dry-run`、`bq query --dry_run`）。後なら、実行の記録 | 共通 |
-| `Statements of the framework`（作成・更新の処理） | フレームワークが送る文が、Flowtract の書いた文と同じ | ふだんは信頼するもの。**プロジェクトか、使うパッケージに、マテリアライゼーションや、dbt の組み込みのマクロを置き換えるマクロがあるときは、確かめる**（警告 `macro_may_replace_builtin` が挙げるものと、ほかの名前のもの）。ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 個別 |
+| `Statements of the framework`（作成・更新の処理） | フレームワークが送る文が、Flowtract の書いた文と同じ | 信頼するもの。疑うときだけ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 共通 |
+| `Macros of the project`（プロジェクトのマクロ。dbt） | 警告 `macro_may_replace_builtin` が挙げるマクロが、dbt の送る文を変えない | 挙がったマクロの本体を読み、組み込みのものと比べる。分からなければ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 個別 |
 
 ## 7. 終了コードと、断られる場合
 

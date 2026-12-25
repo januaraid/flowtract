@@ -271,6 +271,7 @@ reading_phrase nwClauseWords (q : Bool) (w cs : List Char) : "句の文字の並
 reading_phrase nwClauseColumn (w : String) : "句の語{w}が列の名前なら、その名前（ほかは値なし）" note "取り込みの時刻の疑似列は、列の名前とみない。" := Adapter.clauseColumn w
 reading_phrase nwNamesInWords (ws : List String) : "句の語{ws}が、列の名前をカンマで区切ったものなら、その名前の一覧（ほかは値なし）" := Adapter.namesInWords ws
 reading_phrase nwClusterProblems (l : String) (ts : List String) : "設定{l}に書かれた CLUSTER BY の文字列{ts}の、列の名前として読めないものと、4 つを超える列の報告" := Adapter.clusterProblems l ts
+reading_noun nwOwnMacros : "dbt のマクロが、フレームワークの送る文を変えないという前提の文" := Adapter.ownMacrosPremise
 reading_noun nwStandardStatements : "フレームワークが、Flowtract の書いた文をそのまま送るという、外部で確認する前提" := Adapter.standardStatementsPremise
 reading_noun nwDataformStaging : "Dataform の更新の途中のテーブルに、Flowtract が付ける名前" := Adapter.dataformStaging
 reading_noun nwDataformPassed : "Dataform が分割の置き換えの文に渡す変数の名前" := Adapter.dataformPassed

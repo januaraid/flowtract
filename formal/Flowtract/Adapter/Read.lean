@@ -288,11 +288,21 @@ def standardStatementsAsks : List Ask :=
     { en := "The framework creates and updates the tables with exactly the statements that Flowtract writes for the declared settings: the same texts, order and division into jobs, including the statements before and after the query of a node."
       ja := "フレームワークは、宣言された設定について Flowtract が書く文で、ちょうどそのとおりに表を作成・更新する。文の内容、順序、ジョブへの分け方が同じで、ノードの問合せの前後の文も含む。"
       more := "The compiled artifacts hold the queries and the declared settings, not these statements. Flowtract verifies what the statements do; that the framework sends them was compared with a finite number of runs of the examined versions, and is not proved."
-      moreJa := "コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。" },
-    { en := "No macro and no materialization of the project's own, or of a package it uses, changes these statements."
-      ja := "プロジェクトや、それが使うパッケージのマクロとマテリアライゼーションが、これらの文を変えない。"
-      more := "Flowtract reads the body of no macro. A warning names each macro that has the name of a built-in one; one that comes in without such a name is not told."
-      moreJa := "Flowtract は、マクロの本体を読まない。組み込みのマクロと同じ名前のマクロは、警告が名指しする。別の名前で入り込むものは、知らせない。" } ]
+      moreJa := "コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。" } ]
+
+/-- 意味: `ownMacrosPremise` が、外部で確認するよう求めること。 -/
+def ownMacrosAsks : List Ask :=
+  [
+    { en := "dbt: the macros that the warnings of this run name (macro_may_replace_builtin) leave the statements that Flowtract writes for the declared settings as they are; one that defines a materialization of its own makes its tables as their contracts state."
+      ja := "dbt：この実行の警告（macro_may_replace_builtin）が挙げるマクロは、宣言された設定について Flowtract が書く文を変えない。独自のマテリアライゼーションを定めるマクロは、その契約のとおりに表を作る。"
+      more := "Flowtract reads the body of no macro. The warnings name the macros of the project and of its packages that have the name of a built-in one or define a materialization."
+      moreJa := "Flowtract は、マクロの本体を読まない。警告が挙げるのは、プロジェクトとそのパッケージのマクロのうち、組み込みのマクロと同じ名前のものと、マテリアライゼーションを定めるものである。" } ]
+
+/-- 意味: dbt で、組み込みのマクロに取って代わりうるマクロが、フレームワークの送る文を変えないという前提の文。そのようなマクロがあるときだけ挙げる。 -/
+def ownMacrosPremise : String := Ask.full ownMacrosAsks
+
+/-- 意味: 組み込みのマクロに取って代わりうるマクロが、成果物にあるか。 -/
+def Reading.ownMacros (r : Reading) : Bool := r.warnings.any (·.code == "macro_may_replace_builtin")
 
 /-- 意味: フレームワークが、Flowtract が成果物から書いた文をそのまま送ることを、外部で確認する前提として述べる文。 -/
 def standardStatementsPremise : String := Ask.full standardStatementsAsks
@@ -401,7 +411,7 @@ establish and that have to be confirmed outside Flowtract.
 プロジェクト、手作業の変更）が、閉包のテーブルに干渉しないこと。テーブルを作る・更新する処理が、
 枠組みの標準のものであること。途中で止まったジョブが送り直されないこと。閉包のノードが、依存の順に、すべて成功すること。期限によって行やテーブルが
 消えないこと。dbt では、どのコンパイル結果がどの状態のものかという申告が正しい
-こと。ツールの版が調べた版でなければ、互換性。ノードごとに挙げる具体的な事項（設定、マクロ、版など）は
+こと。ツールの版が調べた版でなければ、互換性。組み込みのマクロに取って代わりうるマクロがあれば、それが文を変えないこと。ノードごとに挙げる具体的な事項（設定、マクロ、版など）は
 `Reading.warnings` にある。これらは、成り立つことを Flowtract が確かめた事項ではない。 -/
 def outsidePremises (r : Reading) : List String :=
   [ unmodifiedPremise,
@@ -415,7 +425,8 @@ def outsidePremises (r : Reading) : List String :=
       fullRefreshPremise ]
    else []) ++
   (if r.versionConfirmed then [] else
-    [ versionPremise ])
+    [ versionPremise ]) ++
+  if r.ownMacros then [ ownMacrosPremise ] else []
 
 /-- Whether the full-refresh request of a run can change what this node sends beyond what the model has: true unless the node is an
 incremental one that may be rebuilt, for which the query of the full refresh is read and verified apart.

@@ -15,7 +15,7 @@ namespace Flowtract
 意味: 外部で確認すること 1 つ。`en`、`ja` は、確認する条件をすべて述べる文。`more`、`moreJa` は、説明であり、条件を加えない。 -/
 structure Ask where
   en : String
-  ja : String := ""
+  ja : String
   more : String := ""
   moreJa : String := ""
   deriving DecidableEq, Repr

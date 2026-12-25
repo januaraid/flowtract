@@ -18,13 +18,13 @@ namespace Flowtract.Verify
 def knownAsks : List (List Ask) :=
   [ Adapter.unmodifiedAsks, Adapter.noInterferenceAsks, Adapter.standardStatementsAsks, Adapter.retryAsks, Adapter.completeRunAsks,
     Adapter.compileStateAsks, Adapter.compileSameAsks, Adapter.versionAsks, Adapter.expirationAsks, Adapter.undeclaredExpirationAsks,
-    Adapter.fullRefreshAsks, GoogleSql.Tree.zoneAsks, GoogleSql.Tree.datetimeAsks, GoogleSql.Tree.keyAsks,
+    Adapter.fullRefreshAsks, Adapter.ownMacrosAsks, GoogleSql.Tree.zoneAsks, GoogleSql.Tree.datetimeAsks, GoogleSql.Tree.keyAsks,
     Translate.inputsUnchangedAsks, Translate.rowsVisibleAsks, Translate.viewReadingAsks, Translate.materializedReadingAsks,
     Translate.staleReadingAsks, Translate.zoneReadingAsks, Translate.operationAsks, Translate.versionAsks, Translate.defaultCollationAsks,
     Translate.sqlValidityAsks, Translate.clockAsks, [Translate.sizeAsk .count], [Translate.sizeAsk .rowNumber], [Translate.sizeAsk .length] ]
 
-/-- 意味: 前提の文 `t` が、確認するよう求めること。知らない文は、それ全体を 1 つとする。 -/
-def asksOf (t : String) : List Ask := (knownAsks.find? (Ask.full · == t)).getD [{ en := t }]
+/-- 意味: 前提の文 `t` が、確認するよう求めること。知らない文は、それ全体を 1 つとする（日本語は無い）。 -/
+def asksOf (t : String) : List Ask := (knownAsks.find? (Ask.full · == t)).getD [{ en := t, ja := "" }]
 
 /-- 題名: 前提の文から引いた、確認することの一覧の全文は、もとの文そのものである
 
@@ -35,5 +35,12 @@ theorem asksOf_full (t : String) : Ask.full (asksOf t) = t := by
   cases h : knownAsks.find? (Ask.full · == t) with
   | none => simp [Ask.full, Ask.text]
   | some as => simpa using List.find?_some h
+
+theorem asksOf_ne (t : String) : asksOf t ≠ [] := by
+  have all : ∀ as ∈ knownAsks, as.isEmpty = false := by decide +kernel
+  unfold asksOf
+  cases h : knownAsks.find? (Ask.full · == t) with
+  | none => simp
+  | some as => intro e; have := all as (List.mem_of_find?_eq_some h); simp only [Option.getD_some] at e; rw [e] at this; cases this
 
 end Flowtract.Verify

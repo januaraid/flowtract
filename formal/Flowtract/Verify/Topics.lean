@@ -23,6 +23,7 @@ inductive Topic where
   | artifacts
   | interference
   | update
+  | macros
   | retry
   | compileState
   | refreshFlag
@@ -50,6 +51,7 @@ def Topic.nameJa : Topic → String
   | .artifacts => "成果物"
   | .interference => "ほかの処理からの書き込み"
   | .update => "作成・更新の処理"
+  | .macros => "プロジェクトのマクロ"
   | .retry => "ジョブの送り直し"
   | .compileState => "コンパイル時の状態"
   | .refreshFlag => "フルリフレッシュの指定"
@@ -76,6 +78,7 @@ def Topic.nameEn : Topic → String
   | .artifacts => "Compiled artifacts"
   | .interference => "Other writers"
   | .update => "Statements of the framework"
+  | .macros => "Macros of the project"
   | .retry => "Jobs sent again"
   | .compileState => "Compile results of dbt"
   | .refreshFlag => "Full-refresh flag"
@@ -110,16 +113,31 @@ def Topic.place : Topic → Place
   | .update => .trusted
   | _ => .pipeline
 
-/-- 意味: 一覧から引けない文についての項目に書く文。文ごとに違う条件はもとの文が挙げるので、そのことを述べる。ほかの知らない文は、書かれていたまま。 -/
+/-- 意味: ノードが送る文についての項目に、初めに書く文。文ごとに違う条件はもとの文が挙げるので、そのことを述べる。 -/
 def Topic.leadJa : Topic → List String
   | .statements => ["ノードが送る文について、もとの文が挙げる条件が成り立つこと。例えば、期限の付いた途中のテーブルを、期限より前に読み終えること、前からあるテーブルの列の制限が、作成の文より厳しくないこと。"]
-  | .other t => [t]
   | _ => []
 
-/-- 意味: 前提の文 `t` が確認するよう求めることの、日本語。行も列も変えない文についての前提は、まとめて 1 つの文にする。 -/
+/-- **What a text asks for, in Japanese; the text itself where the list has no Japanese for it**, so that a premise is never passed over in silence, for
+example the text of a saved result that another version wrote.
+
+意味: 前提の文 `t` が確認するよう求めることの、日本語。行も列も変えない文についての前提は、まとめて 1 つの文にする。日本語の無い文（ほかの版が
+保存した結果の文など）は、書かれていたまま。 -/
 def asksJa (t : String) : List String :=
   if GoogleSql.Tree.isPassed t then ["対象に挙げたテーブルでは、権限や説明などを設定する文も成功すること。"]
-  else ((asksOf t).map (·.ja)).filter (· != "")
+  else
+    let js := (asksOf t).map (·.ja)
+    if js.contains "" then [t] else js
+
+theorem asksJa_said {t : String} (h : t ≠ "") : asksJa t ≠ [] ∧ ∀ x ∈ asksJa t, x ≠ "" := by
+  unfold asksJa
+  split
+  · exact ⟨by simp, fun x hx => by rw [List.mem_singleton.1 hx]; decide +kernel⟩
+  · dsimp only
+    split
+    · exact ⟨by simp, fun x hx => by rw [List.mem_singleton.1 hx]; exact h⟩
+    · rename_i hc
+      exact ⟨by simpa using asksOf_ne t, fun x hx e => hc (List.contains_iff_mem.2 (e ▸ hx))⟩
 
 /-- 意味: 報告の外部の前提 1 件。種類の語、文、関わるテーブル。 -/
 structure Entry where
@@ -143,6 +161,7 @@ def readingTopics : List (String × Topic) :=
   [ (Adapter.unmodifiedPremise, .artifacts),
     (Adapter.noInterferencePremise, .interference),
     (Adapter.standardStatementsPremise, .update),
+    (Adapter.ownMacrosPremise, .macros),
     (Adapter.retryPremise, .retry),
     (Adapter.compileStatePremise, .compileState),
     (Adapter.compileSamePremise, .compileState),
@@ -183,10 +202,42 @@ structure Item where
   sources : List String
   deriving DecidableEq, Repr
 
-/-- The ask lists of the texts, each once; the entries of the item stand beside it with their full texts.
+/-- The asks of the texts, each once; the entries of the item stand beside it with their full texts.
 
-意味: 項目について確認すること（日本語）。もとの前提の文を組み立てている一覧から、同じものを 1 度ずつ書く。 -/
-def Item.textJa (i : Item) : String := String.join (i.topic.leadJa ++ (i.sources.flatMap asksJa).eraseDups)
+意味: 項目について確認すること（日本語）。もとの前提の文を組み立てている一覧から、同じものを 1 度ずつ書く。ノードが送る文の項目では、
+日本語の無い文の代わりに、もとの文を見るように述べる文が初めに立つ。 -/
+def Item.said (i : Item) : List String :=
+  match i.topic.leadJa with
+  | [] => (i.sources.flatMap asksJa).eraseDups
+  | l => l ++ (i.sources.flatMap fun s => ((asksOf s).map (·.ja)).filter (· != "")).eraseDups
+
+def Item.textJa (i : Item) : String := String.join i.said
+
+theorem join_ne {l : List String} (h : ∃ x ∈ l, x ≠ "") : String.join l ≠ "" := by
+  obtain ⟨x, hx, hn⟩ := h
+  obtain ⟨a, b, rfl⟩ := List.append_of_mem hx
+  intro e
+  have e := congrArg String.toList e
+  simp only [String.toList_join, List.flatMap_append, List.flatMap_cons, String.toList_empty, List.append_eq_nil_iff] at e
+  exact hn (String.toList_eq_nil_iff.1 e.2.1)
+
+/-- 題名: まとめた項目は、もとの前提の文が 1 つでも空でなければ、確認することを必ず述べる（名前だけの項目にならない）
+
+変数:
+* `i` — まとめた項目。例: ほかの版が保存した結果の、文の変わった前提だけの項目 -/
+theorem Item.textJa_said (i : Item) (h : ∃ s ∈ i.sources, s ≠ "") : i.textJa ≠ "" := by
+  apply join_ne
+  unfold Item.said
+  split
+  · obtain ⟨s, hs, hn⟩ := h
+    obtain ⟨h1, h2⟩ := asksJa_said hn
+    obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ h1
+    exact ⟨x, List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨s, hs, hx⟩), h2 x hx⟩
+  · rename_i hl
+    unfold Topic.leadJa at hl ⊢
+    split at hl
+    · exact ⟨_, List.mem_append_left _ (List.mem_singleton.2 rfl), by decide +kernel⟩
+    · exact absurd rfl hl
 
 /-- 意味: 一覧 `xs` を、事実 `f` ごとにまとめたもの。事実は、最初に現れた順に並ぶ。カタログ（`itemsOf`）と文の報告（`premiseGroups`）が使う。 -/
 def grouped {α : Type} (f : α → Topic) (xs : List α) : List (Topic × List α) :=
@@ -251,7 +302,7 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
     p ∈ readingTopics.map (·.1) := by
   unfold Adapter.outsidePremises at h
   simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at h
-  rcases h with ((h | h | h | h | h | h) | h) | h
+  rcases h with (((h | h | h | h | h | h) | h) | h) | h
   iterate 6 (rw [h]; in_topics)
   · split at h
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
@@ -260,6 +311,9 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
   · split at h
     · cases h
     · (rw [List.mem_singleton.1 h]; in_topics)
+  · split at h
+    · (rw [List.mem_singleton.1 h]; in_topics)
+    · cases h
 
 /-- 題名: 閉包について挙げる前提にも、どれも、決まった事実が対応する（「その他」にならない） -/
 theorem closure_known (r : Adapter.Reading) (nodes : List Adapter.RawNode) (declared : Bool) (p : String)
