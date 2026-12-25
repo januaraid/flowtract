@@ -208,13 +208,19 @@ structure SameContent (t t' : Delivered) : Prop where
   readings : t'.readings = t.readings
 
 /-- 題名: 内容が同じ変換の結果からは、同じ形式モデルができる -/
-theorem SameContent.model {t t' : Delivered} (h : SameContent t t') : modelOf t' = modelOf t := by
+theorem SameContent.model {t t' : Delivered} (h : SameContent t t') (ts : List Schema.Table) : modelOf t' ts = modelOf t ts := by
   have e : t'.goal.target = t.goal.target ∧ t'.goal.nodes = t.goal.nodes ∧ t'.goal.inputs = t.goal.inputs ∧ t'.goal.contracts = t.goal.contracts := by
     unfold Delivered.goal; rw [h.apart]
     split
     · exact ⟨h.target, h.nodes, h.inputs, h.contracts⟩
     · exact ⟨h.target, rfl, rfl, h.contracts⟩
   simp only [modelOf, Delivered.among, h.apart, Delivered.goalContracts, Delivered.reader, Delivered.stages, Delivered.states, h.target, e.1, e.2.1, e.2.2.1, e.2.2.2]
+
+private theorem SameContent.unreadOf {t t' : Delivered} (h : SameContent t t') (ds : List Schema.Table) (ns : List String) :
+    unreadOf t' ds ns = unreadOf t ds ns := by
+  have e := congrArg (fun p : Program => (p.inputs, p.states)) (h.model [])
+  simp only [modelOf, List.append_nil, Prod.mk.injEq] at e
+  simp only [Verify.unreadOf, madeNames, e.1, e.2, h.nodes]
 
 private theorem SameContent.graph {t t' : Delivered} (h : SameContent t t') : t'.graph = t.graph := by
   have hm : t'.maker = t.maker := by funext n; simp only [Delivered.maker, h.nodes]
@@ -412,7 +418,7 @@ private theorem alike_from (i : Input) (L : Project) (t : Delivered) (rv : Diges
   · unfold closureStatus
     rw [hres, hcc, hty']
   · unfold typesOk assumptionsScopedOk
-    rw [hst, hg, hor, hlib, show (checkers (i.from t rv) L).inputOf = (checkers i L).inputOf from congrArg inputOf h.readings, show reqTypeOk (checkers (i.from t rv) L) (request (i.from t rv)) =
+    rw [hst, hg, hor, hlib, show (checkers (i.from t rv) L).inputOf = (checkers i L).inputOf from congrArg inputOf h.readings, show (checkers (i.from t rv) L).unread = (checkers i L).unread from rfl, show reqTypeOk (checkers (i.from t rv) L) (request (i.from t rv)) =
       reqTypeOk (checkers i L) (request i) from funext hty]
   · intro e he p
     have hgi : e.goal.impl = i.impl.version := by
@@ -450,15 +456,16 @@ requirement, the one for normal execution and the one for a set of assumptions a
 変数:
 * `t` — 一方の変換の結果。例: Dataform の成果物から作ったもの
 * `t'` — もう一方の、内容が同じ変換の結果。例: dbt の成果物から作ったもの
+* `ts` — 要件の文だけが名前を挙げる、宣言されたテーブル
 * `all` — プロジェクトの契約の定数
 * `rd` — 要件の文
 * `as` — 前提の並び -/
-theorem goals_same_content (t t' : Delivered) (h : SameContent t t') (all : List GoogleSql.Core.Contract) (rd : ReqDef)
+theorem goals_same_content (t t' : Delivered) (h : SameContent t t') (ts : List Schema.Table) (all : List GoogleSql.Core.Contract) (rd : ReqDef)
     (as : List AssumptionDef) :
-    ((modelOf t').postGoal all rd as ↔ (modelOf t).postGoal all rd as) ∧
-      ((modelOf t').runGoal all as ↔ (modelOf t).runGoal all as) ∧
-      ((modelOf t').satGoal all as ↔ (modelOf t).satGoal all as) := by
-  rw [h.model]
+    ((modelOf t' ts).postGoal all rd as ↔ (modelOf t ts).postGoal all rd as) ∧
+      ((modelOf t' ts).runGoal all as ↔ (modelOf t ts).runGoal all as) ∧
+      ((modelOf t' ts).satGoal all as ↔ (modelOf t ts).satGoal all as) := by
+  rw [h.model ts]
   exact ⟨Iff.rfl, Iff.rfl, Iff.rfl⟩
 
 private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
@@ -467,7 +474,7 @@ private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
     have hi : t.inputs = i.translation.inputs := h.inputs
     unfold deliverable declaredInputs
     rw [show decide (i.from t rv).translation.Checked = decide i.translation.Checked from decide_eq_decide.2 h.checked]
-    simp only [Input.from, hi]
+    simp only [Input.from, hi, h.unreadOf]
     rfl
   have hmo : (i.from t rv).model = i.model := by simp only [Input.model, Input.from, h.model]
   have hpr : (i.from t rv).premises = i.premises := by
@@ -483,8 +490,8 @@ private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
     simp only [nameFaults, Input.from, hr]
   have hl : lookedFaults (i.from t rv) = lookedFaults i := by
     have hr : t.readings = i.translation.readings := h.readings
-    simp only [lookedFaults, heldNames, hmo, hcl]
-    simp only [Input.from, hr]
+    simp only [lookedFaults, heldNames, hmo]
+    simp only [Input.from, hr, madeNames, h.nodes, h.target]
   unfold fault
   rw [hd, hp, hn, hl]
   rfl

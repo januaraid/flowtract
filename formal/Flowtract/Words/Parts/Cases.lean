@@ -222,9 +222,9 @@ reading_phrase pcSqlRun {U : Type} (sha : ByteArray → String) (si : Translate.
     (F : String → Translate.FullTables U) (r : Except Core.Err Table) :
     "場合{p}と{E}のもとで、どの文も{F}の定める内容のテーブルを見つけるとき、{T}の SQL を実行した後の対象について、{r}が許される（契約は{si}から{sha}を使って読む）"
   note "各ノードの SQL の解析木の意味だけで述べ、形式モデルを使わない。結果は、対象の行かエラー。" := Verify.SqlRun sha si T p E F r
-reading_phrase pcSetting {U : Type} (T : Translate.Delivered) (all : List Core.Contract) (p : Verify.Case) (E : RunWorld) (F : Translate.FullTables U) :
-    "場合{p}、{E}、{F}による{T}の実行は、契約{all}のもとで、Flowtract が置く前提をすべて満たす"
-  note "テーブルの有無が場合のとおりで、行が宣言に合い、外部の処理が契約に従い、件数などがどの実行でも INT64 に収まること。作成者の前提は含まない。" := Verify.Setting T all p E F
+reading_phrase pcSetting {U : Type} (T : Translate.Delivered) (ts : List Schema.Table) (all : List Core.Contract) (p : Verify.Case) (E : RunWorld) (F : Translate.FullTables U) :
+    "場合{p}、{E}、{F}による{T}の実行（要件の文だけが引くテーブルは{ts}）は、契約{all}のもとで、Flowtract が置く前提をすべて満たす"
+  note "テーブルの有無が場合のとおりで、行が宣言に合い、外部の処理が契約に従い、件数などがどの実行でも INT64 に収まること。作成者の前提は含まない。" := Verify.Setting T ts all p E F
 reading_phrase pcSqlColumns (T : Translate.Delivered) (n : String) (cs : List OutputColumn) :
     "{T}の SQL のうち、ノード{n}のテーブルを作る文の出力の列は、どの場合でも、名前、型、順序とも{cs}のとおりである" := Verify.SqlColumns T n cs
 

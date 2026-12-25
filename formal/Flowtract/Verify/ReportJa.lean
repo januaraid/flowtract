@@ -173,8 +173,8 @@ def fixed : List (String × String) :=
      "この前提は、最終テーブルを作る文（ビューなら、それを読む文）を始める時点を名指しする。この結果を使うどの実行でも、入力データとその時点の組について成り立つ必要がある。時点そのものの範囲を狭めることがある。この前提を使う証明は、前提の成り立たない時点に始まる実行について何も述べない。この報告が見ているのは、定義に時点が書かれていることであり、どのように時点によるかではない。"),
     (Translate.momentStatementText,
      "この文は、最終テーブルを作る文（ビューなら、それを読む文）を始める時点を名指しする。文が述べるのは、実行ごとのその時点を基準とする内容である。その後に時間が経ったときのことは述べない。"),
-    ("The statement looks up a table under a name that Flowtract could not read from the definition, so it was not checked that the name is one of an input. Under a name that is no input, a condition says nothing about the pipeline, and a counterexample to it can come from the name alone. Write the name of the table as a text.",
-     "この文がテーブルの内容を引く名前のうちに、Flowtract が定義から読めないものがある。だから、その名前が入力のものかを確かめていない。入力でない名前についての条件は、パイプラインについて何も述べず、その条件への反例は、名前だけから生じうる。テーブルの名前を、文字列として書く。"),
+    ("The statement looks up a table under a name that Flowtract could not read from the definition, so it was not checked that the name is one of an input. Under a name that is no input, a condition says nothing about the pipeline, and a counterexample to it can come from the name alone. Write one lookup per table, with the name as a text or texts joined with ++ (not a name taken from a list, a field or an interpolated text).",
+     "この文がテーブルの内容を引く名前のうちに、Flowtract が定義から読めないものがある。だから、その名前が入力のものかを確かめていない。入力でない名前についての条件は、パイプラインについて何も述べず、その条件への反例は、名前だけから生じうる。1 つのテーブルにつき 1 回ずつ引き、名前は、文字列か、文字列を ++ でつないだもので書く（一覧や項目から取った名前、式を埋め込んだ文字列は読めない）。"),
     (Translate.runsCoveredText,
      "実行の間で内容を保つ対象についての文ごとに、表が無い実行について証明した命題（tableAbsent）と、表が在る実行について証明した命題（tablePresent）を、受理された証明が及ぶ範囲と、その証明が使う、実行の前の行（対象のものと、内容を保つ上流の表のもの）についての前提とともに挙げる。両方に項目があっても、実行を繰り返した後に文が成り立つとは言えない。それには、1 回の実行が残す行が、次の実行の前提を満たす必要がある（Flowtract.Verify.Program.after_every_run）。"),
     -- causeScope
@@ -636,6 +636,11 @@ def filterTemplate : Template where
   en := ["CREATE TABLE ", " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails."]
   ja := ["CREATE TABLE で作る表 ", " は、パーティションの絞り込みを要求する。この表を読むどのクエリも、パーティションの列だけによる条件で絞り込んでいること。そうでないクエリは失敗する。"]
 
+/-- 意味: 要件の文が引く、SQL の読まない、宣言されたテーブルについての文（`Verify.unreadNamesText`）。入る名前は、テーブルの一覧。 -/
+def unreadTemplate : Template where
+  en := ["", ": declared, but no statement of the dependency closure reads it. Is a join missing in the SQL? The requirement can be proved only if it holds whatever rows this table has; a counterexample lists its rows."]
+  ja := ["", "：宣言されているが、依存閉包のどの文も読まない。SQL に結合の書き忘れがないか。この要件は、このテーブルにどんな行があっても成り立つときにだけ、証明できる。反例は、このテーブルの行も挙げる。"]
+
 /-- **The texts with places for names**: the outside premise of the schema of an input table, that of a contract, that of a
 statement that is passed over, and that of a table that demands a partition filter.
 
@@ -652,7 +657,7 @@ def templates : List Template :=
   [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
         passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
         passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値",
-    filterTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate ] ++ contractTemplates
+    filterTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate, unreadTemplate ] ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.

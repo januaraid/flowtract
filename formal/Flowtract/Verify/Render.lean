@@ -905,6 +905,31 @@ def expectedPost : String := "the table of every successful run on an admissible
 def reasonRun : String := "on the input below the formal model permits a run that can meet a run-time error"
 def reasonPost : String := "on the input below the formal model permits a successful run whose table does not satisfy the statement"
 
+/-- 意味: 名前 `n` の要件の文が内容を引くテーブルの名前のうちに、定義から読めなかったものがあるか。 -/
+def openNames (i : Input) (n : String) : Bool := i.consts.any fun c => c.name.toString == n && c.tablesOpen
+
+/-- 意味: 内容を引くテーブルの名前を、すべては読めなかった要件の文に添える文。 -/
+def openNamesText : String :=
+  "The statement looks up a table under a name that Flowtract could not read from the definition, so it was not checked that the name is one of an input. Under a name that is no input, a condition says nothing about the pipeline, and a counterexample to it can come from the name alone. Write one lookup per table, with the name as a text or texts joined with ++ (not a name taken from a list, a field or an interpolated text)."
+
+/-- 意味: 名前 `n` の要件の文が内容を引くのに、SQL のどの文も読まない、宣言されたテーブル。 -/
+def unreadNames (i : Input) (n : String) : List String :=
+  (i.unread.map (·.table)).filter fun t => i.consts.any fun c => c.name.toString == n && c.tables.contains t
+
+/-- 意味: 読まれないテーブルを引く要件の文に添える文。 -/
+def unreadNamesText (ts : List String) : String :=
+  ", ".intercalate ts ++ ": declared, but no statement of the dependency closure reads it. Is a join missing in the SQL? The requirement can be proved only if it holds whatever rows this table has; a counterexample lists its rows."
+
+/-- 意味: 文 `n` に添える、`unreadNamesText` の文。無ければ値なし。 -/
+def unreadNote (i : Input) (n : Option String) : Option String :=
+  let ts := n.elim [] (unreadNames i)
+  if ts.isEmpty then none else some (unreadNamesText ts)
+
+/-- 意味: 名前 `n` で書いた入力の内容が、どの文が読んだものか。文ごとに読み取りの名前を分けた入力についてだけ、値がある。 -/
+def readBy (i : Input) (n : String) : Option String :=
+  (i.translation.readings.filter (·.apart)).findSome? fun x =>
+    if x.table = n && x.several then some ("the plain name; its rows are those of one of the readings: " ++ ", ".intercalate x.names) else x.standsFor.lookup n
+
 /-- **A confirmed counterexample in the report**: what is violated (requirement, condition,
 formal proposition), the final table and the tables upstream, the concrete input, the
 premises that hold on it, the expected property, the actual result in the formal model,
@@ -924,6 +949,9 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
     ("conditionLabel", if run then .str runConditionLabel else optStr (t.map (·.label))),
     ("condition", if run then .str runScope else optStr (t.map (·.condition))),
     ("statement", if run then .null else optStr (t.map (·.proposition.statement.toString))),
+    ("tableNames", if (t.map (·.proposition.statement.toString)).any (openNames i) then .str openNamesText else .null),
+    ("unreadTables", optStr (unreadNote i (t.map (·.proposition.statement.toString)))),
+    ("inputsReadBy", .arr (i.model.inputs.filterMap fun x => (readBy i x.table).map fun y => .obj [("name", .str x.table), ("statement", .str y)])),
     ("refutedGoal", optStr (en.expected.map fun x => match x.proof with
       | .postRefutes s as _ => i.goalLean (.post s as)
       | .runRefutes as _ => i.goalLean (.run as)
@@ -1045,13 +1073,6 @@ def batchLines (i : Input) : List String :=
 /-- 意味: 名前 `n` の要件の文か前提の条件が、実行の時点を名指しするか。 -/
 def namesMoment (i : Input) (n : String) : Bool := i.consts.any fun c => c.name.toString == n && c.moment
 
-/-- 意味: 名前 `n` の要件の文が内容を引くテーブルの名前のうちに、定義から読めなかったものがあるか。 -/
-def openNames (i : Input) (n : String) : Bool := i.consts.any fun c => c.name.toString == n && c.tablesOpen
-
-/-- 意味: 内容を引くテーブルの名前を、すべては読めなかった要件の文に添える文。 -/
-def openNamesText : String :=
-  "The statement looks up a table under a name that Flowtract could not read from the definition, so it was not checked that the name is one of an input. Under a name that is no input, a condition says nothing about the pipeline, and a counterexample to it can come from the name alone. Write the name of the table as a text."
-
 def obligationJson (i : Input) (row : ObligationRow) : Json :=
   let t := findText i.system row.key
   .obj [("id", .str row.key.1), ("kind", .str (kindName row.key.2)),
@@ -1062,6 +1083,7 @@ def obligationJson (i : Input) (row : ObligationRow) : Json :=
     ("statementDigest", .str row.statement),
     ("momentOfRun", if (t.map (·.proposition.statement.toString)).any (namesMoment i) then .str Translate.momentStatementText else .null),
     ("tableNames", if (t.map (·.proposition.statement.toString)).any (openNames i) then .str openNamesText else .null),
+    ("unreadTables", optStr (unreadNote i (t.map (·.proposition.statement.toString)))),
     ("coverage", coverageJson row.coverage),
     ("statedAssumptions", .arr (row.assumptions.map refJson)),
     ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),
@@ -1259,7 +1281,7 @@ processing the closure calls, the premises on the execution environment, and the
 意味: 実行の外部の前提の一覧。報告の前提、宣言された外部入力テーブルごとの具体的なスキーマ（どのテーブルの
 どの列が何であると期待しているか）、読み取りの前提。実際の環境は参照していない。 -/
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
-  (r.outsidePremises ++ i.translation.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
+  (r.outsidePremises ++ (i.translation.inputs ++ i.unread).map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
     [.sqlValidity, .sqlValidityScope] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
     generatedPremises i.translation ++ (i.translation.readingPremises.filter fun t => !(saidByKind r).contains t).map PrintedPremise.reading ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
@@ -1844,6 +1866,7 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
       (if (cx.case t.table).refresh then ", full refresh" else ""))]) ++
   cx.inputs.flatMap (fun x =>
     ["        " ++ (if i.model.states.any (·.table == x.1) then "table before the run " else "input table ") ++ x.1 ++ " (the columns of the value model, in declared order):"] ++
+      ((readBy i x.1).map ("          read by: " ++ ·)).toList ++
       tableLines "          " (((i.before x.1).map keptNames).getD []) x.2) ++
   cx.days.map (fun d => "        day of the run of " ++ d.1 ++ ": " ++ dateText d.2) ++
   cx.times.map (fun d => "        beginning of the run of " ++ d.1 ++ ": " ++ timestampText d.2) ++
@@ -1910,6 +1933,8 @@ def candidateLines (i : Input) (en : Entry) : List String :=
           | some (.postRefutes _ as _) | some (.runRefutes as _) =>
             if as.isEmpty then "(none stated)" else ", ".intercalate (as.map (·.toString))
           | _ => "")] ++
+    (if (t.map (·.proposition.statement.toString)).any (openNames i) then ["        names of tables: " ++ openNamesText] else []) ++
+    ((unreadNote i (t.map (·.proposition.statement.toString))).map ("        table not read: " ++ ·)).toList ++
     (match en.fact.bind (·.counterexample) with
       | some cx =>
         dataLines i true cx
@@ -1994,6 +2019,7 @@ def obligationLines (i : Input) (row : ObligationRow) : List String :=
       namesText ((t.map (·.proposition.assumptions)).getD [])] ++
   (if (t.map (·.proposition.statement.toString)).any (namesMoment i) then ["      moment of the run: " ++ Translate.momentStatementText] else []) ++
   (if (t.map (·.proposition.statement.toString)).any (openNames i) then ["      names of tables: " ++ openNamesText] else []) ++
+  ((unreadNote i (t.map (·.proposition.statement.toString))).map ("      table not read: " ++ ·)).toList ++
   (match row.result, row.key.2 with
     | .proved, .post => ["      scope: " ++ postScope]
     | _, _ => []) ++
