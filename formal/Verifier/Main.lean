@@ -134,13 +134,15 @@ judgement:
   (unusable input, 3, `specificationChanged`). The propositions of a contract are not read by any
   program: the goals refer to the constant itself, and the kernel computes that the data are its
   data (`Verify.certDeclared`);
-* **so are the declared schemas.** The same holds for the place of the constant of the schemas, and the
-  translation has to have been made with it. It is read again here from the loaded modules
+* **so are the declared schemas.** The constant of the schemas has to be defined in a module that was
+  read as the specification; unlike that of the contracts it may be one of a package the specification imports, such as
+  declarations several projects share. The translation has to have been made with it. It is read again here from the loaded modules
   (`Generator.Schemas.read`) and has to have the digest of what the conversion was given; the kernel
   confirms that what was read is what the constant says (`Verify.schemasTree`), and the outcome
   requires every input table of the translation to be a declaration of it (`Verify.declaredInputs`).
-  A mismatch is a failure of the tool (5): a constant that changed during the run was refused before
-  (3), by the identification it is a root of;
+  Other content than the conversion was given ends the run as for the contracts (unusable input, 3,
+  `specificationChanged`): a change of the specification during the verification is 3 by the rule of the project,
+  whichever part of it changed. A translation made with another constant is a failure of the tool (5), for both;
 * the word `cause` of a JSON end without a result, for the rules of this program about
   where modules come from: `moduleNotFound` (`Kernel.builtModules`),
   `moduleNotOfThisRun`, `formalPackageNotOfThisTool`, `constantNotOfThisRun`, `specificationImportsProofs`,
@@ -1160,7 +1162,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
       | .ok ts => pure ts
       | .error e => return unusable p.shape ("the declared schemas: " ++ e)
     if Generator.Sha256.hex ((Schema.toJson declared).render ++ "\n").toUTF8 != t.constants.schemasSha256 then
-      return failed p.shape ("the declared schemas read for the judgement (the constant " ++ cfg.schemas ++ ") are not the ones the SQL was converted with; nothing was verified")
+      return unusable p.shape ("the declared schemas that this run loaded for its judgement (the constant " ++ cfg.schemas ++ ") are not the ones the SQL was converted with: they were changed in between. Nothing was verified") "specificationChanged"
     -- every constant of the goal terms of this run is inside that identification
     let terms := Facts.termsOf (Verify.modelOf t) cfg.contractsConst
     if let some c := Facts.uncovered l identity terms then
