@@ -22,6 +22,9 @@ reading_phrase jeUnpaired (on : CellFn) (rows : List Row) (a c : Cells) (cs : Li
 reading_phrase jeBeside (k : Bool) (n : Nat) (on : CellFn) (c : Cells) (cs : List Cells) :
     "結合の片側の行に並べる、もう一方の側の{n}列（行を残すか：{k}、条件：{on}、NULL を補った行：{c}、組：{cs}）"
   note "行を残す結合で、条件を満たす組が無ければ NULL。そうでなければ、まだ無い。" := beside k n on c cs
+reading_phrase jeJoined (on : CellFn) (a : Cells) (bs : List Cells) : "行{a}に、{bs}のうち条件{on}が TRUE になる相手を並べた行" := besideEach on a bs
+reading_phrase jeAlone (n : Nat) (on : CellFn) (a : Cells) (cs : List Cells) :
+    "組{cs}のどれも条件{on}を満たさないとき、行{a}に NULL を{n}個補った行（そうでなければ、何も無い）" := alone n on a cs
 reading_phrase jeElements (e : CellFn) (k : Bool) (c : Cells) : "行{c}に配列{e}の要素とその番号を並べた行（要素が無いとき行を残すか：{k}）" := elements e k c
 reading_phrase jeHollow (w : World) (q : Rel) (ch : Choice) (s : Site) (o : Cells) :
     "{w}で、場所{s}の{q}が、読む行が 1 行も無いときに返す行（エンジンの選択：{ch}、外側の行：{o}）" := q.hollow w ch s o

@@ -39,6 +39,29 @@ theorem Rel.filter_reach {w : World} {db : Database} {ch : Choice} {s : Site} {o
     · exact early h
     · exact Den.settle_reach_mem (Den.mem_reach.2 (.inr (.inr h)))
 
+/-- A row of a join made before another one is a pair of rows of the two sides, or a row of the left side without a partner, filled with NULL. -/
+theorem Den.reordered_mem {k : JoinKind} {wr : Nat} {on : CellFn} {l r : Den} {c : Cells} (h : c ∈ Den.reordered k wr on l r) :
+    ∃ a ∈ l.reach, (∃ b ∈ r.reach, c = a ++ b) ∨ (k.outerLeft = true ∧ c = a ++ (nulls wr).full ∧
+      Den.unmatched on (a ++ (nulls wr).full) (r.rows.map (a ++ ·.full)) = true) := by
+  have pair : ∀ {a : Cells} {bs : List Cells}, c ∈ Den.partners on a bs → ∃ b ∈ bs, c = a ++ b := fun h => by
+    obtain ⟨b, hb, e⟩ := List.mem_map.1 (List.mem_filter.1 h).1; exact ⟨b, hb, e.symm⟩
+  have full : ∀ {d : Den} {b : Cells}, b ∈ d.rows.map Row.full → b ∈ d.reach := fun h => List.mem_append_left _ (List.mem_append_left _ h)
+  have late : ∀ {d : Den} {b : Cells}, b ∈ d.late → b ∈ d.reach := fun h => List.mem_append_left _ (List.mem_append_right _ h)
+  unfold Den.reordered at h
+  split at h
+  · rcases List.mem_append.1 h with h | h
+    · obtain ⟨a, ha, h⟩ := List.mem_flatMap.1 h
+      obtain ⟨b, hb, e⟩ := pair h; exact ⟨a, full ha, .inl ⟨b, late hb, e⟩⟩
+    · obtain ⟨a, ha, h⟩ := List.mem_flatMap.1 h
+      obtain ⟨b, hb, e⟩ := pair h; exact ⟨a, late ha, .inl ⟨b, List.mem_append_left _ hb, e⟩⟩
+  · obtain ⟨a, ha, h⟩ := List.mem_flatMap.1 h
+    rcases List.mem_append.1 h with h | h
+    · obtain ⟨b, hb, e⟩ := pair h; exact ⟨a, late ha, .inl ⟨b, full hb, e⟩⟩
+    · split at h
+      · rename_i hu; exact ⟨a, late ha, .inr ⟨rfl, List.mem_singleton.1 h, hu⟩⟩
+      · cases h
+  · cases h
+
 /-- **The row `a` of one side of a join, one of whose results are `rows`, has no partner**: the condition is TRUE for none of its pairs `cs`. The row
 is one of those results, or at least the columns the condition reads of it are there; `c` is the row filled with NULL.
 
@@ -69,6 +92,7 @@ theorem Rel.join_reach {w : World} {db : Database} {ch : Choice} {s : Site} {out
           Unpaired (on.eval w.env out) (r.den w db (ch.kid 1) (s.right k) out).rows b ((nulls wl).full ++ b)
             ((l.den w db (ch.kid 0) (s.left k) out).rows.map (·.full ++ b)))) := by
   simp only [Rel.den, Den.join] at h
+  generalize ch.here.joined = joined at h
   generalize l.den w db (ch.kid 0) (s.left k) out = L at h ⊢
   generalize r.den w db (ch.kid 1) (s.right k) out = R at h ⊢
   have made : (L.ok && R.ok && (Den.pairs L.rows R.rows).all fun x => (on.eval w.env out (Row.full x)).ok) = true → ∀ a ∈ L.rows, ∀ b ∈ R.rows,
@@ -118,7 +142,11 @@ theorem Rel.join_reach {w : World} {db : Database} {ch : Choice} {s : Site} {out
         rw [← full]
         exact ⟨made hr' a ha b hb', fun e => by have := hn a ha; rw [e] at this; cases this⟩
       · cases hx
-  · rcases List.mem_append.1 (((ch.here.part 0).sub _).subset h) with h | h
+  · have h := ((ch.here.part 0).sub _).subset h
+    split at h
+    · obtain ⟨a, ha, h⟩ := Den.reordered_mem h
+      refine .inl ⟨a, ha, h.imp id fun ⟨hk, e, hu⟩ => .inr ⟨hk, e, .inr (.inr (.of_none (Den.unmatched_iff.1 hu)))⟩⟩
+    rcases List.mem_append.1 h with h | h
     · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 h
       refine .inl ⟨a, hl ?_, ?_⟩
       · rcases List.mem_append.1 ha with ha | ha

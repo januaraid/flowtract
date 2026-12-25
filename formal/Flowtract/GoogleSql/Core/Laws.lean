@@ -58,8 +58,8 @@ theorem project_good {fs : List CellFn} {part : Nat → Part} {d : Den} (hd : d.
   simp only [project, settle_errs, List.append_eq_nil_iff] at h
   simp [project, ready_of hd hf h.1 h.2, hd h.1]
 
-theorem join_good {k : JoinKind} {wl wr : Nat} {on : CellFn} {gl gr : Bool} {part : Nat → Part} {l r : Den} (hl : l.Good) (hr : r.Good)
-    (ho : GoodFn on) : (join k wl wr on gl gr part l r).Good := by
+theorem join_good {k : JoinKind} {wl wr : Nat} {on : CellFn} {gl gr : Bool} {part : Nat → Part} {j : Bool} {l r : Den} (hl : l.Good) (hr : r.Good)
+    (ho : GoodFn on) : (join k wl wr on gl gr part j l r).Good := by
   intro h
   simp only [join, List.append_eq_nil_iff] at h
   simp only [join, hl h.1.1, hr h.1.2, Bool.true_and, List.all_eq_true]

@@ -362,7 +362,7 @@ theorem Rel.Calls.under {w : World} {db : Database} {q : Rel} {ch : Choice} {s t
 theorem Choice.early_kid0 {ch c : Choice} {part : Nat → Part} {place : Nat → Nat} {sh : Nat → Shuffle Cells} :
     (ch.early part place sh (ch.setKid 0 c)).kid 0 = c := Choice.setKid_self ch c 0
 theorem Choice.early_here {ch : Choice} {part : Nat → Part} {place : Nat → Nat} {sh : Nat → Shuffle Cells} {k : Nat → Choice} :
-    (ch.early part place sh k).here = ⟨ch.here.order, sh, part, place⟩ := rfl
+    (ch.early part place sh k).here = ⟨ch.here.order, sh, part, place, false⟩ := rfl
 
 /-- An early partition whose window function fails. -/
 theorem windowEarly_errs {w w' : World} {db : Database} {part args : List Expr} {order : List (Expr × Dir)} {f : WinFn} {q : Rel}

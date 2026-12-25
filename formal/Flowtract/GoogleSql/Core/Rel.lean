@@ -94,12 +94,13 @@ instance : Inhabited Part := ⟨⟨id, fun _ => .refl _⟩⟩
 /-- The choices at one operator: orders of kept and of early rows, parts of the rows that are
 not dropped yet, and the numbers of what is computed early. A number says at which place a
 subquery or an external call is evaluated; early evaluations have numbers after those of the
-kept rows, and nothing else is known about them. -/
+kept rows, and nothing else is known about them. `joined`: a join is made with rows another join of the plan drops, because it is made first. -/
 structure Local where
   order : Nat → Shuffle Row := fun _ => default
   early : Nat → Shuffle Cells := fun _ => default
   part : Nat → Part := fun _ => default
   place : Nat → Nat := id
+  joined : Bool := false
 
 /-- 意味: エンジンの選択。実行計画の形に沿った木で、演算ごとに、行を見る順序と、あとで落とす行のうち
 まだ残っている部分を決める。`plain` は、何も並べ替えず、落とす行をすべて残す選択。 -/
@@ -528,11 +529,32 @@ def padded (k : JoinKind) (wl wr : Nat) (on : CellFn) (goneL goneR : Bool) (l r 
 @[simp] theorem padded_inner (wl wr : Nat) (on : CellFn) (a b : Bool) (l r : List Row) (xs ys : List Cells) :
     padded .inner wl wr on a b l r xs ys = [] := rfl
 
+/-- The pairs that start with the row `a`, among `a` beside each of `bs`: those on which the condition is TRUE. -/
+def partners (on : CellFn) (a : Cells) (bs : List Cells) : List Cells := (bs.map (a ++ ·)).filter fun c => (on c).val.isTrue
+
+/-- **The join made before another join of the plan**: `a JOIN b JOIN c` may be computed as `a JOIN (b JOIN c)`. Then rows of `b` that find nothing
+in `a` meet rows of `c` first. These are the pairs the condition of this join accepts, with at least one row that something below drops (`late`). A
+LEFT JOIN may change places with a join on its left side only, and fills such a row with NULL where it has no partner; a FULL JOIN with none.
+
+意味: 計画の中のほかの結合より先に、この結合をしたときの行。結合の条件が成り立つ行の組のうち、どちらかの行を、下の演算が落とすもの。左外部結合が順序を入れ替えられるのは、
+左側の中の結合とだけで、相手の無い行は NULL で埋める。完全外部結合は、入れ替えられない。 -/
+def reordered (k : JoinKind) (wr : Nat) (on : CellFn) (l r : Den) : List Cells :=
+  match k with
+  | .inner => (l.rows.map Row.full).flatMap (fun a => partners on a r.late) ++ l.late.flatMap fun a => partners on a (r.rows.map Row.full ++ r.late)
+  | .left => l.late.flatMap fun a => partners on a (r.rows.map Row.full) ++
+      if unmatched on (a ++ (nulls wr).full) (r.rows.map (a ++ ·.full)) then [a ++ (nulls wr).full] else []
+  | .full => []
+
+/-- Where nothing below drops a row, the order of the joins gives no other rows. -/
+@[simp] theorem reordered_void (k : JoinKind) (wr : Nat) (on : CellFn) (a b : Bool) (e e' : List Err) (rs rs' : List Row) (x y : List Cells) :
+    reordered k wr on ⟨rs, a, e, [], x⟩ ⟨rs', b, e', [], y⟩ = [] := by cases k <;> simp [reordered, partners]
+
 /-- A join. `late`: rows of one side, each once — those without a partner, unless the join keeps them, and those an input has early; of a side
-the join keeps, filled with NULL where there is no partner, because the join may be computed before a condition or a join below it. `lone`: every
+the join keeps, filled with NULL where there is no partner, because the join may be computed before a condition or a join below it; or, if `joined`, the rows this join makes when it is made before
+another one (`reordered`). `lone`: every
 pair, every row of one side alone, and rows of a side the join keeps filled with NULL (`padded`); `goneL`, `goneR`: something can drop rows of the
 left or right side before the join is made. -/
-def join (k : JoinKind) (wl wr : Nat) (on : CellFn) (goneL goneR : Bool) (part : Nat → Part) (l₀ r₀ : Den) : Den :=
+def join (k : JoinKind) (wl wr : Nat) (on : CellFn) (goneL goneR : Bool) (part : Nat → Part) (joined : Bool) (l₀ r₀ : Den) : Den :=
   let ready := l₀.ok && r₀.ok && (pairs l₀.rows r₀.rows).all fun x => (on (Row.full x)).ok
   let l := l₀.settle ready (part 1)
   let r := r₀.settle ready (part 2)
@@ -542,8 +564,9 @@ def join (k : JoinKind) (wl wr : Nat) (on : CellFn) (goneL goneR : Bool) (part :
       (if k.outerRight then freeR.map (nulls wl ++ ·) else [])
     ok := ready
     errs := l₀.errs ++ r₀.errs ++ errsOn [on] (onCells wl wr l₀.reach r₀.reach)
-    late := (part 0).run (((if k.outerLeft then [] else freeL.map Row.full) ++ l.late).map (fillL k.outerLeft wr on r₀.rows) ++
-      ((if k.outerRight then [] else freeR.map Row.full) ++ r.late).map (fillR k.outerRight wl on l₀.rows))
+    late := (part 0).run (if joined then reordered k wr on l₀ r₀ else
+      ((if k.outerLeft then [] else freeL.map Row.full) ++ l.late).map (fillL k.outerLeft wr on r₀.rows) ++
+        ((if k.outerRight then [] else freeR.map Row.full) ++ r.late).map (fillR k.outerRight wl on l₀.rows))
     lone := onCells wl wr l.reach r.reach ++ padded k wl wr on goneL goneR l₀.rows r₀.rows l.reach r.reach }
 
 /-- The distinct keys, each once. NULL is a key like any other. -/
@@ -957,7 +980,7 @@ def Rel.den (w : World) (db : Database) : Rel → Choice → Site → Cells → 
   | .filter p q, ch, s, out => .filter (p.eval w.env out) ch.here.part (q.den w db (ch.kid 0) (s.under p.drops) out)
   | .project es q, ch, s, out => .project (exprsOf w.env out es) ch.here.part (q.den w db (ch.kid 0) (s.at 0) out)
   | .join k wl wr on l r, ch, s, out =>
-    .join k wl wr (on.eval w.env out) (s.above || l.drops) (s.above || r.drops) ch.here.part
+    .join k wl wr (on.eval w.env out) (s.above || l.drops) (s.above || r.drops) ch.here.part ch.here.joined
       (l.den w db (ch.kid 0) (s.left k) out) (r.den w db (ch.kid 1) (s.right k) out)
   | .agg keys aggs q, ch, s, out => .agg (exprsOf w.env out keys) (aggSpec w aggs ch s out)
       ch.here.part ch.here.place (q.den w db (ch.kid 0) (s.at 0) out)

@@ -742,8 +742,32 @@ theorem padded_typed {k : JoinKind} {on : CellFn} {gl gr : Bool} {l r : List Row
   · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hc; exact (cellsTyped_nulls ts).append (hy b (List.mem_filter.1 hb).1)
   · cases hc
 
-theorem Typed.join {k : JoinKind} {on : CellFn} {gl gr : Bool} {part : Nat → Part} {l r : Den} {ts us : List SqlType} (hl : l.Typed ts)
-    (hr : r.Typed us) : (join k ts.length us.length on gl gr part l r).Typed (ts ++ us) := by
+theorem partners_typed {on : CellFn} {a : Cells} {bs : List Cells} {ts us : List SqlType} (ha : CellsTyped a ts) (hb : ∀ b ∈ bs, CellsTyped b us) :
+    ∀ c ∈ partners on a bs, CellsTyped c (ts ++ us) := by
+  intro c hc
+  obtain ⟨b, hm, rfl⟩ := List.mem_map.1 (List.mem_filter.1 hc).1
+  exact ha.append (hb b hm)
+
+theorem Typed.reordered {k : JoinKind} {on : CellFn} {l r : Den} {ts us : List SqlType} (hl : l.Typed ts) (hr : r.Typed us) :
+    ∀ c ∈ Den.reordered k us.length on l r, CellsTyped c (ts ++ us) := by
+  have hr' : ∀ b ∈ r.rows.map Row.full ++ r.late, CellsTyped b us := fun b hb => (List.mem_append.1 hb).elim (hr.full b) (hr.late b)
+  intro c hc
+  unfold Den.reordered at hc
+  split at hc
+  · rcases List.mem_append.1 hc with hc | hc
+    · obtain ⟨a, ha, hc⟩ := List.mem_flatMap.1 hc; exact partners_typed (hl.full a ha) hr.late c hc
+    · obtain ⟨a, ha, hc⟩ := List.mem_flatMap.1 hc; exact partners_typed (hl.late a ha) hr' c hc
+  · obtain ⟨a, ha, hc⟩ := List.mem_flatMap.1 hc
+    rcases List.mem_append.1 hc with hc | hc
+    · exact partners_typed (hl.late a ha) hr.full c hc
+    · split at hc
+      · rw [List.mem_singleton.1 hc]; exact (hl.late a ha).append (cellsTyped_nulls us)
+      · cases hc
+  · cases hc
+
+theorem Typed.join {k : JoinKind} {on : CellFn} {gl gr : Bool} {part : Nat → Part} {j : Bool} {l r : Den} {ts us : List SqlType} (hl : l.Typed ts)
+    (hr : r.Typed us) : (join k ts.length us.length on gl gr part j l r).Typed (ts ++ us) := by
+  have hj := Typed.reordered (k := k) (on := on) hl hr
   have hl := hl.settle (l.ok && r.ok && (pairs l.rows r.rows).all fun x => (on (Row.full x)).ok) (part 1)
   have hr := hr.settle (l.ok && r.ok && (pairs l.rows r.rows).all fun x => (on (Row.full x)).ok) (part 2)
   refine typed_iff.2 ⟨fun x hx => ?_, fun c hc => ?_,
@@ -760,6 +784,8 @@ theorem Typed.join {k : JoinKind} {on : CellFn} {gl gr : Bool} {part : Nat → P
         exact (nulls_typed ts).append (hr.rows b (List.mem_filter.1 hb).1)
       · cases hx
   · have hc := ((part 0).sub _).subset hc
+    split at hc
+    · exact hj c hc
     rcases List.mem_append.1 hc with hc | hc
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
       refine fillL_typed us ?_

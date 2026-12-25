@@ -83,7 +83,7 @@ theorem totals_add_up : Closure.Goal decls (fun _ => []) nodes "sales" Premises 
     refine SumFits.risks (f := (Expr.col 1).eval (E.at "sales").env (Row.full [])) ?_ hfit _ _ (by simp [exprsOf])
     have hw : ∀ o ∈ orders, ((Expr.col 1).eval (E.at "sales").env (Row.full []) o.full).val = o.getD 1 none := fun o hm =>
       match o, hto o hm with | [_, _], _ => rfl
-    refine Rel.join_adds rfl ?_ ?_ (fun _ => rfl) fun o hm => hone o (hl.mem_iff.1 hm)
+    refine Rel.join_adds rfl ?_ ?_ (fun _ => rfl) fun c hm => ?_
     · rw [← List.map_congr_left hw]; exact Rel.scan_adds ho
     · intro c hm b
       obtain ⟨t', -, he⟩ := Rel.scan_den (w := E.at "sales") (ch := (ch.kid 0).kid 0) (s := (Site.at (.top "sales") 0).left .inner)
@@ -95,6 +95,10 @@ theorem totals_add_up : Closure.Goal decls (fun _ => []) nodes "sales" Premises 
       obtain ⟨o, hm', rfl⟩ := List.mem_map.1 hm
       match o, hto o (hl.mem_iff.1 hm') with
       | [_, _], _ => rfl
+    · rw [Rel.scan_late, List.append_nil] at hm
+      obtain ⟨o, hx, rfl⟩ := List.mem_map.1 hm
+      rw [Den.others_rows Rel.scan_late, Den.partners_rows, List.length_map]
+      exact hone o (hl.mem_iff.1 hx)
   · intro he t hp
     obtain ⟨he, h1, h2⟩ := Rel.agg_rows he
     obtain ⟨-, -, h3⟩ := Rel.join_rows he

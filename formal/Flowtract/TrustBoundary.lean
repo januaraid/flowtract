@@ -154,9 +154,10 @@ External obligations (not established by Lean):
   that a condition (WHERE, ON, HAVING, QUALIFY) or LIMIT drops, on any combination of rows of the inputs of a join, on one side of a join
   alone, and on a row of a side an outer join keeps, filled with NULL, if it has no partner or a condition or an inner join above the outer join or inside
   its other side can drop the partner first (alike for a subquery and LEFT JOIN UNNEST); an error of an aggregation or
-  window computed before rows are dropped, over rows of one side of a join, each once; and an error of an aggregate with HAVING MAX or HAVING
+  window computed before rows are dropped, over rows of one side of a join, each once, or over the rows two tables give
+  together before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
   MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
-  of a join that a condition above drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
+  of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
   NULL although it has a partner; an expression the engine derives from an equality between columns; an expression over an input without rows;
   more than one row of a scalar subquery in the two cases the head of `GoogleSql.Core.Early` names. Not counted either: an error of the branch a conditional expression does
   not choose, as documented — unless it comes from a subquery or an external call inside that branch, which is counted. This reading rests on the documentation and on a finite number of observations; it is
