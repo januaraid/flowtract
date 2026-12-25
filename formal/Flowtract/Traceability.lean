@@ -1243,7 +1243,7 @@ def requirements : List Entry := [
             "問い合わせ: 契約に従う外部の処理と、宣言された型の入力のもとで、結果のどの行も、出力の列の型に合う（Rel.answer_typed）。",
             "渡された変換は型の検査を通っており（step_checked）、契約の約束の部分は型に関わらないので、証明の対象でも型はそのまま付く（Checked.wellTyped）。",
             "エラー: 入力と、増分更新のテーブルの更新前の内容が、示した列の型に合い、外部の処理が契約に従うなら、渡された変換のどの実行でも、起こりうるエラーは SQL の処理が起こす種類だけである（run_errors_of_sql）。"]] },
-        statements := [``Flowtract.GoogleSql.Core.Expr.eval_typed, ``Flowtract.GoogleSql.Core.Rel.answer_typed, ``Flowtract.Translate.step_checked, ``Flowtract.Translate.Delivered.Checked.wellTyped, ``Flowtract.Verify.run_errors_of_sql] },
+        statements := [``Flowtract.GoogleSql.Core.Expr.eval_typed, ``Flowtract.GoogleSql.Core.Rel.answer_typed, ``Flowtract.Translate.step_checked, ``Flowtract.Translate.Delivered.Fit.wellTyped, ``Flowtract.Verify.run_errors_of_sql] },
       { title := "値の意味論が扱わない型の列の中身は、変換が受け付けた文の結果に影響しない",
         description := {
           summary := "入力のテーブルに、Flowtract が値を扱えない型の列があっても、変換が受け付けた文なら、その列に何が入っていても、証明したことは成り立つ。"

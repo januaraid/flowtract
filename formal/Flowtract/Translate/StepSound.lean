@@ -938,7 +938,8 @@ structure Delivered.Separate (d : Delivered) (cs : List ContractDecl) : Prop whe
   goal : (d.readers.added = [] ∧ d.goal = d) ∨
     ((∃ L, (d.trees.split d.readers).conv (d.goal.treeDecls cs) d.target = .ok L ∧ d.goal.nodes.map (fun n => (n.name, n.columns, n.stage)) = L.map fun x => (x.name, x.cols, x.stage)) ∧
       d.goal.trees = d.trees.split d.readers ∧ d.goal.inputs = d.goalInputs d.readers ∧ d.goal.Fit ∧ ((d.goal.inputs ++ d.goal.states).map (·.table)).Nodup ∧ d.goal.states = d.states ∧
-        ∀ a ∈ d.readers.added, a.2 ∉ (d.inputs ++ d.states).map (·.table))
+        ∀ a ∈ d.readers.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
+          (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies (d.inputs.map (·.table)) a.1 = true))
 
 theorem goalNodes_trees (d : Delivered) (rs : GoogleSql.Tree.Readers) : (d.nodes.flatMap fun n => (n.source.split rs n.name).map fun e => (n, e)).map (·.2) = d.trees.split rs := by
   unfold Delivered.trees GoogleSql.Tree.Stages.split

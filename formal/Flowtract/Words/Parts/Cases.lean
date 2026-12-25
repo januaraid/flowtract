@@ -201,8 +201,8 @@ reading_phrase pcAllRefs (P : Verify.Program) (ref : Schema.Table → String × 
     "{P}について Flowtract が置く前提を指す参照に、作成者の前提の参照{u}を続けた一覧（スキーマの参照は{ref}で求める）" := P.allRefs ref u
 reading_phrase pcOutcomes (P : Verify.Program) (E : RunWorld) : "{E}での、{P}の実行の意味"
   note "入力ごとに、テーブルの有無がそのとおりであるどの実行の結果も許す。成功しうるなら結果の行、起こりうるエラーがあるなら失敗。測る大きさが INT64 に収まる実行だけを数える。" := P.outcomes E
-reading_phrase pcProgramElab (P : Verify.Program) (c : List (String × Digest)) (ref : Schema.Table → String × Digest) (L : Verify.Project) :
-    "{P}の 1 回の検証で、識別値が何を指すかの対応（依存閉包の識別：{c}、スキーマの参照は{ref}で求め、プロジェクトの定義は{L}）" := P.elab c ref L
+reading_phrase pcProgramElab (P : Verify.Program) (c : Digest → Option Core.Stage) (ref : Schema.Table → String × Digest) (L : Verify.Project) :
+    "{P}の 1 回の検証で、識別値が何を指すかの対応（ノードの識別値は{c}で引き、スキーマの参照は{ref}で求め、プロジェクトの定義は{L}）" := P.elab c ref L
 reading_phrase pcProgramMoment (P : Verify.Program) (E : RunWorld) : "世界{E}で{P}の対象を作る文を始める時点" note "ビューなら、それを読む文を始める時点。" := P.moment E
 reading_phrase pcProgramAdmissible (m : RunMoment) (P : Verify.Program) (as : List AssumptionDef) (db : Database) :
     "{db}は、{P}の入力テーブルの宣言と、実行の前にあるテーブルの期待するスキーマに合い、{m}を実行の時点として、前提{as}をすべて満たす" := @Verify.Program.Admissible m P as db
@@ -211,8 +211,8 @@ reading_phrase pcCaseOf (db : Database) : "テーブルの有無を{db}のとお
 /-! ## The SQL of a run (`Flowtract.Verify.EndToEnd`) -/
 
 reading_phrase pcSqlRun {U : Type} (sha : ByteArray → String) (si : Translate.StepInput) (T : Translate.Delivered) (p : Verify.Case) (E : RunWorld)
-    (F : Translate.FullTables U) (r : Except Core.Err Table) :
-    "場合{p}と{E}のもとで、{F}に対して{T}の SQL を実行した後の対象について、{r}が許される（契約は{si}から{sha}を使って読む）"
+    (F : String → Translate.FullTables U) (r : Except Core.Err Table) :
+    "場合{p}と{E}のもとで、どの文も{F}の定める内容のテーブルを見つけるとき、{T}の SQL を実行した後の対象について、{r}が許される（契約は{si}から{sha}を使って読む）"
   note "各ノードの SQL の解析木の意味だけで述べ、形式モデルを使わない。結果は、対象の行かエラー。" := Verify.SqlRun sha si T p E F r
 reading_phrase pcSetting {U : Type} (T : Translate.Delivered) (all : List Core.Contract) (p : Verify.Case) (E : RunWorld) (F : Translate.FullTables U) :
     "場合{p}、{E}、{F}による{T}の実行は、契約{all}のもとで、Flowtract が置く前提をすべて満たす"

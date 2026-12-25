@@ -1607,7 +1607,8 @@ def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
       | .error r => stopReasons d.target r
       | .ok L =>
         let d' := { d with readings := namesOf names d.trees d.target, apart := some (d.goalNodes rs L, d.goalInputs rs) }
-        if d'.goal.Fit ∧ ((d'.goal.inputs ++ d'.goal.states).map (·.table)).Nodup ∧ d'.goal.states = d.states ∧ ∀ a ∈ rs.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) then .ok d'
+        if d'.goal.Fit ∧ ((d'.goal.inputs ++ d'.goal.states).map (·.table)).Nodup ∧ d'.goal.states = d.states ∧ ∀ a ∈ rs.added, a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
+              (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies names a.1 = true) then .ok d'
         else stopFailed "the pipeline with the names of the readings does not pass its own checks"
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/

@@ -43,8 +43,21 @@ variable {U : Type} {sha : ByteArray → String} {si : StepInput} {format : Cli.
 
 /-- The model of a delivered translation is well typed in every case. -/
 theorem delivered_typed {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
-    (hc : T.ContractsOk all) (p : Case) : Closure.WellTyped (T.declsAt all p) (T.stages.closure p) :=
-  Program.WellTyped.at (P := modelOf T) ⟨(step_checked h).wellTyped hc, (step_checked h).states⟩ p
+    (hc : T.goal.ContractsOk all) (p : Case) : Closure.WellTyped (T.goal.declsAt all p) (T.goal.stages.closure p) := by
+  obtain ⟨_, hcs, -⟩ := step_contracts h
+  have hf := (step_separate h hcs).fit (step_checked h)
+  exact Program.WellTyped.at (P := modelOf T) ⟨hf.wellTyped hc, hf.states⟩ p
+
+/-- What the conversion theorems need of the translation the goals are about. -/
+theorem goal_sound {T : Delivered} (h : step sha si = .done format toFile T) {cs : List ContractDecl} (hcs : contractsOf sha si = .ok cs) : T.goal.Sound cs :=
+  (step_separate h hcs).sound (step_sound h hcs)
+
+theorem goal_target {T : Delivered} (h : step sha si = .done format toFile T) (p : Case) :
+    (T.goal.stages.closure p).HasTarget (T.goal.stages.final T.target) := by
+  obtain ⟨cs, hcs, -⟩ := step_contracts h
+  have hs := goal_sound h hcs
+  have := GoogleSql.Tree.Pipeline.conv_target (hs.converts p)
+  rwa [← hs.final, T.goal_same.1] at this
 
 /-- **A premise the verification itself states about an input table is one the verdict accepts.** The schema of every input table is a premise of
 every goal; a declared table that no statement names is no input, so its declaration cannot stop a verification.
@@ -91,21 +104,18 @@ the declared types and answers the contracts permit. So the goal of normal execu
 * `E` — 実行の世界。例: 予測の関数が契約どおりに答える世界
 * `st` — エンジンの選択。例: 並べ替えをしない選択 -/
 theorem run_errors_of_sql {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
-    (hc : T.ContractsOk all) (p : Case) {E : RunWorld} (hE : E.Conforms (T.declsAt all p).contracts) {db : Database} (hf : (T.declsAt all p).Fits db)
+    (hc : T.goal.ContractsOk all) (p : Case) {E : RunWorld} (hE : E.Conforms (T.goal.declsAt all p).contracts) {db : Database} (hf : (T.goal.declsAt all p).Fits db)
     (st : Nat → Step) : ∀ e ∈ (((modelOf T).at p).run E db st).errs, e.ofPlan = false := by
-  obtain ⟨_, hcs, _⟩ := step_contracts h
-  have ht := GoogleSql.Tree.Pipeline.conv_target (step_converts h hcs p)
-  rw [← step_final h hcs] at ht
-  exact Closure.run_proper (delivered_typed h hc p) ht hE hf st
+  exact Closure.run_proper (delivered_typed h hc p) (goal_target h p) hE hf st
 
 /-- **What the SQL of this run may leave in the target**, as the resolved trees say it. `E` gives the day and the
 answers of external processing.
 
 意味: 場合 `p` に、この実行の SQL を実行した後の、対象の内容か、エラーとして許されるもの。各ノードの解析木の意味だけで述べ、形式モデルを
-使わない。入力テーブルと、実行の前の状態は、値の意味を持たない型の列も含めて、宣言された列をすべて持つ。 -/
-def SqlRun (sha : ByteArray → String) (si : StepInput) (T : Delivered) (p : Case) (E : RunWorld) (F : FullTables U)
+使わない。`H` は、文ごとに、その見つける入力テーブルと実行の前の状態の内容で、値の意味を持たない型の列も含めて、宣言された列をすべて持つ。入力の内容は、文ごとに違ってよい。 -/
+def SqlRun (sha : ByteArray → String) (si : StepInput) (T : Delivered) (p : Case) (E : RunWorld) (H : String → FullTables U)
     (res : Except Err Table) : Prop :=
-  ∃ cs, contractsOf sha si = .ok cs ∧ T.Ev cs p E F res
+  ∃ cs, contractsOf sha si = .ok cs ∧ T.EvAt cs p E H res
 
 /-- **The surroundings of a run that every goal supposes**, whatever the author assumes.
 
@@ -117,7 +127,7 @@ def SqlRun (sha : ByteArray → String) (si : StepInput) (T : Delivered) (p : Ca
 * `clock` — 現在の日付や時刻を使う文を始める時点は、2000 年から 2099 年まで（UTC）にある。 -/
 structure Setting (T : Delivered) (all : List GoogleSql.Core.Contract) (p : Case) (E : RunWorld) (F : FullTables U) : Prop where
   matching : (modelOf T).Matches p F.kept
-  rows : F.Fits (T.inputs ++ T.present p)
+  rows : F.Fits (T.goal.inputs ++ T.goal.present p)
   input : inputsConform ((modelOf T).at p) F.kept
   world : E.Conforms (((modelOf T).at p).contractsOf all)
   sizes : ∀ E', E.Varies E' → ∀ st, ((modelOf T).at p).Fits E' F.kept st
@@ -159,16 +169,18 @@ that satisfies them and on which the model has no error. Normal execution need n
 * `as` — 事後条件の証明が使う前提。例: なし
 * `p` — 場合。例: どのテーブルも既に在り、全件更新は求められていない
 * `E` — 実行日と、外部の処理の答え
-* `F` — 宣言されたすべての列を持つ、実行の前のテーブル
+* `F` — 宣言されたすべての列を持つ、証明目標の語るテーブル。文ごとに内容の違いうる入力は、読み取りの名前ごとに 1 つある
+* `H` — 文ごとに、その見つけるテーブルの内容。どの読み取りの内容も、`F` がその名前で持つ
 * `res` — 許される結果 -/
 theorem postGoal_run {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
-    (hc : T.ContractsOk all) {rd : ReqDef} {as : List AssumptionDef}
+    (hc : T.goal.ContractsOk all) {rd : ReqDef} {as : List AssumptionDef}
     (hp : (modelOf T).postGoal all rd as) {p : Case} {E : RunWorld} {F : FullTables U} (hs : Setting T all p E F)
-    (ha : ∀ a ∈ as, @a.holds ((modelOf T).moment E) F.kept) (he : ErrorFree ((modelOf T).at p) E F.kept) {res : Except Err Table} (hv : SqlRun sha si T p E F res) :
+    {H : String → FullTables U} (hH : T.Holds p H F) (ha : ∀ a ∈ as, @a.holds ((modelOf T).moment E) F.kept) (he : ErrorFree ((modelOf T).at p) E F.kept) {res : Except Err Table} (hv : SqlRun sha si T p E H res) :
     ∃ t, res = .ok t ∧ @rd.post ((modelOf T).moment E) F.kept t := by
   obtain ⟨cs, hcs, hv⟩ := hv
-  refine step_preserved h hcs p hc hs.world hs.rows hs.input.fits (fun E' hE' => ?_) hv
-  rw [← step_final h hcs]
+  have hG := goal_sound h hcs
+  refine hG.preserved p hc hs.world hs.rows hs.input.fits (fun E' hE' => ?_) (((step_separate h hcs).ev p E hH res).1 hv)
+  rw [← hG.final, T.goal_same.1]
   refine Closure.holds_iff.2 fun st => ⟨he E' hE' st, ?_⟩
   have hm : (modelOf T).moment E' = (modelOf T).moment E := moment_varies hE'
   rw [← hm] at ha ⊢
@@ -199,14 +211,15 @@ under, `bs` those of normal execution.
 * `bs` — 正常実行の証明が使う前提。例: なし
 * `p` — 場合。例: どのテーブルも既に在り、全件更新は求められていない
 * `E` — 実行日と、外部の処理の答え
-* `F` — 宣言されたすべての列を持つ、実行の前のテーブル
+* `F` — 宣言されたすべての列を持つ、証明目標の語るテーブル。文ごとに内容の違いうる入力は、読み取りの名前ごとに 1 つある
+* `H` — 文ごとに、その見つけるテーブルの内容。どの読み取りの内容も、`F` がその名前で持つ
 * `res` — 許される結果 -/
 theorem goals_run {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
-    (hc : T.ContractsOk all) {rd : ReqDef} {as bs : List AssumptionDef} (hr : (modelOf T).runGoal all bs)
+    (hc : T.goal.ContractsOk all) {rd : ReqDef} {as bs : List AssumptionDef} (hr : (modelOf T).runGoal all bs)
     (hp : (modelOf T).postGoal all rd as) {p : Case} {E : RunWorld} {F : FullTables U} (hs : Setting T all p E F)
-    (ha : ∀ a ∈ as, @a.holds ((modelOf T).moment E) F.kept) (hb : ∀ b ∈ bs, @b.holds ((modelOf T).moment E) F.kept) {res : Except Err Table} (hv : SqlRun sha si T p E F res) :
+    {H : String → FullTables U} (hH : T.Holds p H F) (ha : ∀ a ∈ as, @a.holds ((modelOf T).moment E) F.kept) (hb : ∀ b ∈ bs, @b.holds ((modelOf T).moment E) F.kept) {res : Except Err Table} (hv : SqlRun sha si T p E H res) :
     ∃ t, res = .ok t ∧ @rd.post ((modelOf T).moment E) F.kept t :=
-  postGoal_run h hc hp hs ha (runGoal_errorFree hr hs hb) hv
+  postGoal_run h hc hp hs hH ha (runGoal_errorFree hr hs hb) hv
 
 /-! ## The input of a counterexample -/
 
@@ -264,32 +277,34 @@ the full tables either.
 * `u` — 値の意味を持たない列に入れる中身。例: TIMESTAMP の値を表すもの -/
 theorem input_realizable {T : Delivered} (h : step sha si = .done format toFile T) {p : Case} {db : Database} (hm : (modelOf T).Matches p db)
     (hc : inputsConform ((modelOf T).at p) db) (u : U) :
-    ∃ F : FullTables U, (modelOf T).Matches p F.kept ∧ F.Fits (T.inputs ++ T.present p) ∧ inputsConform ((modelOf T).at p) F.kept ∧
-      ∀ t ∈ T.inputs ++ T.present p, F.kept t.table = db t.table := by
-  have hall := step_tables h
-  have hsub : (T.inputs ++ T.present p).Sublist (T.inputs ++ T.states) := (List.Sublist.refl _).append List.filter_sublist
-  let F : FullTables U := fun n => match (T.inputs ++ T.present p).find? (·.table = n) with
+    ∃ F : FullTables U, (modelOf T).Matches p F.kept ∧ F.Fits (T.goal.inputs ++ T.goal.present p) ∧ inputsConform ((modelOf T).at p) F.kept ∧
+      (∀ t ∈ T.goal.inputs ++ T.goal.present p, F.kept t.table = db t.table) ∧ ∀ n, n ∉ (T.goal.inputs ++ T.goal.states).map (·.table) → F n = none := by
+  have hall : ((T.goal.inputs ++ T.goal.states).map (·.table)).Nodup := by
+    obtain ⟨_, hcs, -⟩ := step_contracts h
+    exact (step_separate h hcs).tables (step_tables h)
+  have hsub : (T.goal.inputs ++ T.goal.present p).Sublist (T.goal.inputs ++ T.goal.states) := (List.Sublist.refl _).append List.filter_sublist
+  let F : FullTables U := fun n => match (T.goal.inputs ++ T.goal.present p).find? (·.table = n) with
     | some t => (db n).map (·.map (fillRow u t.columns))
     | none => none
-  have hF : ∀ t ∈ T.inputs ++ T.present p, F t.table = (db t.table).map (·.map (fillRow u t.columns)) := by
+  have hF : ∀ t ∈ T.goal.inputs ++ T.goal.present p, F t.table = (db t.table).map (·.map (fillRow u t.columns)) := by
     intro t ht
-    cases hf : (T.inputs ++ T.present p).find? (·.table = t.table) with
+    cases hf : (T.goal.inputs ++ T.goal.present p).find? (·.table = t.table) with
     | none => exact absurd (List.find?_eq_none.1 hf t ht) (by simp)
     | some t' =>
       obtain rfl := same_table ((hsub.map _).nodup hall) (List.mem_of_find?_eq_some hf) ht (by simpa using List.find?_some hf)
       simp only [F, hf]
-  have hk : ∀ t ∈ T.inputs ++ T.present p, F.kept t.table = db t.table := by
+  have hk : ∀ t ∈ T.goal.inputs ++ T.goal.present p, F.kept t.table = db t.table := by
     intro t ht
     obtain ⟨rows, h1, h2⟩ := inputsConform_iff.1 hc t ht
     rw [FullTables.kept, hF t ht, h1, Option.map_some, Option.map_some, List.map_map]
     refine congrArg some ((List.map_congr_left fun r hr => ?_).trans (List.map_id _))
     exact fillRow_kept u t.columns r (by simpa [modelColumns] using (h2 r hr).stored.typed.length)
-  refine ⟨F, fun t ht => ?_, fun t ht => ?_, inputsConform_iff.2 fun t ht => ?_, hk⟩
+  refine ⟨F, fun t ht => ?_, fun t ht => ?_, inputsConform_iff.2 fun t ht => ?_, hk, fun n hn => ?_⟩
   · cases hp : (p t.table).present with
     | true => rw [hk t (List.mem_append_right _ (List.mem_filter.2 ⟨ht, hp⟩)), ← hp]; exact hm t ht
     | false =>
       have hn : F t.table = none := by
-        cases hf : (T.inputs ++ T.present p).find? (·.table = t.table) with
+        cases hf : (T.goal.inputs ++ T.goal.present p).find? (·.table = t.table) with
         | none => simp only [F, hf]
         | some t' =>
           have hx := List.mem_of_find?_eq_some hf
@@ -304,6 +319,10 @@ theorem input_realizable {T : Delivered} (h : step sha si = .done format toFile 
     obtain ⟨r', -, rfl⟩ := List.mem_map.1 hr
     exact fillRow_fits u t.columns r'
   · rw [hk t ht]; exact inputsConform_iff.1 hc t ht
+  · cases hf : (T.goal.inputs ++ T.goal.present p).find? (·.table = n) with
+    | none => simp only [F, hf]
+    | some t =>
+      exact absurd (List.mem_map.2 ⟨t, hsub.subset (List.mem_of_find?_eq_some hf), by simpa using List.find?_some hf⟩) hn
 
 /-- 題名: 書かれた順の評価で起こると確認された事後条件への反例の結果は、変換の前の、解析器の木の意味でも許される結果である
 
@@ -324,20 +343,24 @@ permit, in a world that keeps to the contracts and answers as the data say, on e
 * `cx` — 反例のデータ。例: 金額が `0` の注文 1 件と、その注文を含む出力
 * `base`、`st` — データに書いていない外部の答えと、エンジンの選択
 * `t` — 反例が示す、対象の内容
-* `F` — すべての列を持つ入力テーブルで、モデルから見た内容が反例の入力であるもの -/
+* `F` — すべての列を持つ、証明目標の語るテーブルで、モデルから見た内容が反例の入力であるもの
+* `H` — 文ごとに、その見つけるテーブルの内容。どの読み取りの内容も、`F` がその名前で持つ -/
 theorem counterexample_run {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
-    (hc : T.ContractsOk all) {as : List AssumptionDef} {cx : Counterexample} {base : RunWorld} {st : Nat → Step}
+    (hc : T.goal.ContractsOk all) {as : List AssumptionDef} {cx : Counterexample} {base : RunWorld} {st : Nat → Step}
     (hp : cx.Presents (cx.model (modelOf T)) all as base st) (hr : cx.reference = .written) {t : Table} (ht : cx.shown = .success t)
-    {F : FullTables U} (hF : F.Fits (T.inputs ++ T.present cx.case)) (hk : ∀ x ∈ T.inputs ++ T.present cx.case, F.kept x.table = cx.db x.table) :
-    (cx.world base).Conforms (((modelOf T).at cx.case).contractsOf all) ∧ SqlRun sha si T cx.case (cx.world base) F (.ok t) := by
+    {F : FullTables U} (hF : F.Fits (T.goal.inputs ++ T.goal.present cx.case)) (hk : ∀ x ∈ T.goal.inputs ++ T.goal.present cx.case, F.kept x.table = cx.db x.table)
+    {H : String → FullTables U} (hH : T.Holds cx.case H F) :
+    (cx.world base).Conforms (((modelOf T).at cx.case).contractsOf all) ∧ SqlRun sha si T cx.case (cx.world base) H (.ok t) := by
   obtain ⟨cs, hcs, -⟩ := step_contracts h
   obtain ⟨st', hw⟩ := hp.written hr
   have h1 := hw base
   simp only [Counterexample.WrittenShows, ht] at h1
   refine ⟨hp.runs.world, cs, hcs, ?_⟩
-  have := step_realized h hcs cx.case hc hp.runs.world hF hk hp.runs.input.1.fits st' (by rw [← step_final h hcs]; exact h1.1)
-  rw [← step_final h hcs] at this
-  rwa [show ((T.stages.closure cx.case).written (cx.world base) (T.stages.final T.target) st' cx.db).rows = t from h1.2] at this
+  have hG := goal_sound h hcs
+  have := hG.realized cx.case hc hp.runs.world hF hk hp.runs.input.1.fits st' (by rw [← hG.final, T.goal_same.1]; exact h1.1)
+  rw [← hG.final, T.goal_same.1] at this
+  rw [show ((T.goal.stages.closure cx.case).written (cx.world base) (T.goal.stages.final T.target) st' cx.db).rows = t from h1.2] at this
+  exact ((step_separate h hcs).ev _ _ hH _).2 this
 
 /-- 題名: 書かれた順の評価で起こると確認された、エラーを示す反例の入力では、変換の前の、解析器の木の意味でも、エラーになる実行が許される
 
@@ -355,24 +378,26 @@ data, on the same days and with the same answers to every call the contracts spe
 * `cx` — 反例のデータ。例: 金額が INT64 の最大の値である注文 1 件と、桁あふれ
 * `base`、`st` — データに書いていない外部の答えと、エンジンの選択
 * `e` — 反例が示すエラー
-* `F` — すべての列を持つ入力テーブルで、モデルから見た内容が反例の入力であるもの -/
+* `F` — すべての列を持つ、証明目標の語るテーブルで、モデルから見た内容が反例の入力であるもの
+* `H` — 文ごとに、その見つけるテーブルの内容。どの読み取りの内容も、`F` がその名前で持つ -/
 theorem counterexample_run_failed {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
-    (hc : T.ContractsOk all) {as : List AssumptionDef} {cx : Counterexample} {base : RunWorld} {st : Nat → Step}
+    (hc : T.goal.ContractsOk all) {as : List AssumptionDef} {cx : Counterexample} {base : RunWorld} {st : Nat → Step}
     (hp : cx.Presents (cx.model (modelOf T)) all as base st) (hr : cx.reference = .written) {e : Err} (he : cx.shown = .failure e)
-    {F : FullTables U} (hF : F.Fits (T.inputs ++ T.present cx.case)) (hk : ∀ x ∈ T.inputs ++ T.present cx.case, F.kept x.table = cx.db x.table) :
+    {F : FullTables U} (hF : F.Fits (T.goal.inputs ++ T.goal.present cx.case)) (hk : ∀ x ∈ T.goal.inputs ++ T.goal.present cx.case, F.kept x.table = cx.db x.table)
+    {H : String → FullTables U} (hH : T.Holds cx.case H F) :
     ∃ E : RunWorld, E.env = (cx.world base).env ∧ E.Conforms (((modelOf T).at cx.case).contractsOf all) ∧
       (∀ c ∈ ((modelOf T).at cx.case).contractsOf all, ∀ s a, c.TypedArgs a → E.ext s c.callee a = (cx.world base).ext s c.callee a) ∧
-      ∃ e', SqlRun sha si T cx.case E F (.error e') := by
+      ∃ e', SqlRun sha si T cx.case E H (.error e') := by
   obtain ⟨cs, hcs, -⟩ := step_contracts h
   obtain ⟨st', hw⟩ := hp.written hr
   have h1 := hw base
   simp only [Counterexample.WrittenShows, he] at h1
   obtain ⟨-, ⟨c, h1, -⟩, -⟩ := h1
-  have ht := GoogleSql.Tree.Pipeline.conv_target (step_converts h hcs cx.case)
-  rw [← step_final h hcs] at ht
-  obtain ⟨E, h2, h3, h4, e', h5⟩ := step_failed h hcs cx.case hc hp.runs.world hF hk hp.runs.input.1.fits st'
-    (by rw [← step_final h hcs]; exact Bool.eq_false_iff.2 fun hk => List.ne_nil_of_mem h1 ((Closure.failures_told _ ht _ _).1 hk))
-  exact ⟨E, h2, h3, h4, e', cs, hcs, h5⟩
+  have ht := goal_target h cx.case
+  have hG := goal_sound h hcs
+  obtain ⟨E, h2, h3, h4, e', h5⟩ := hG.failed cx.case hc hp.runs.world hF hk hp.runs.input.1.fits st'
+    (by rw [← hG.final, T.goal_same.1]; exact Bool.eq_false_iff.2 fun hk => List.ne_nil_of_mem h1 ((Closure.failures_told _ ht _ _).1 hk))
+  exact ⟨E, h2, h3, h4, e', cs, hcs, ((step_separate h hcs).ev _ _ hH _).2 h5⟩
 
 /-- 題名: 今回の変換のモデルについて確認された、エラーを示す反例の、示すエラーは、その実行の中のある場所が起こすもので、SQL の処理が起こす種類であり、書かれた順で起こると述べるなら、書かれた順の評価が結果を持たない原因の 1 つである
 
@@ -399,9 +424,7 @@ theorem counterexample_error_placed {T : Delivered} (h : step sha si = .done for
       (cx.reference = .written → ∃ E st, E.Conforms (((modelOf T).at cx.case).contractsOf all) ∧ ((cx.model (modelOf T)).written E cx.db st).ok = false ∧
         (∃ c ∈ Closure.failures E (cx.model (modelOf T)).nodes (cx.model (modelOf T)).target st cx.db, c.at_.err = e) ∧
         ∀ c, cx.cause = some c → c.at_.err = e ∧ c ∈ Closure.failures E (cx.model (modelOf T)).nodes (cx.model (modelOf T)).target st cx.db) := by
-  obtain ⟨_, hcs, _⟩ := step_contracts h
-  have ht := GoogleSql.Tree.Pipeline.conv_target (step_converts h hcs cx.case)
-  rw [← step_final h hcs] at ht
+  have ht := goal_target h cx.case
   obtain ⟨e, he, h1, h2⟩ := runRefutes_placed (m := cx.model (modelOf T)) ht hr.2
   refine ⟨e, he, h1, h2, fun hw => ?_⟩
   obtain ⟨e', he', E, st, h3, h4, -, h5⟩ := runRefutes_written (m := cx.model (modelOf T)) ht hr.2 hw
@@ -429,22 +452,26 @@ theorem confirmed_counterexample_realizable (i : Input) (L : Project)
       propositionOf i.system en.evidence = some sp ∧
       en.fact.bind (·.counterexample) = some cx ∧
       ((i.system.commonAssumptions ++ sp.assumptions).map (Spec.refOf i.consts)).map L.assume = ds.map (some ·.toPremise) ∧
-      (∃ F : FullTables U, i.model.Matches cx.case F.kept ∧ F.Fits (i.translation.inputs ++ i.translation.present cx.case) ∧ inputsConform (cx.model i.model) F.kept ∧
-        (∀ t ∈ i.translation.inputs ++ i.translation.present cx.case, F.kept t.table = cx.db t.table) ∧
+      (∃ (F : FullTables U) (H : String → FullTables U), i.translation.Holds cx.case H F ∧ i.translation.History cx.case H ∧ i.model.Matches cx.case F.kept ∧ F.Fits (i.translation.goal.inputs ++ i.translation.goal.present cx.case) ∧ inputsConform (cx.model i.model) F.kept ∧
+        (∀ t ∈ i.translation.goal.inputs ++ i.translation.goal.present cx.case, F.kept t.table = cx.db t.table) ∧
         (∀ t, cx.reference = .written → cx.shown = .success t →
-          ∃ E : RunWorld, E.Conforms ((cx.model i.model).contractsOf L.contracts) ∧ SqlRun sha si i.translation cx.case E F (.ok t)) ∧
+          ∃ E : RunWorld, E.Conforms ((cx.model i.model).contractsOf L.contracts) ∧ SqlRun sha si i.translation cx.case E H (.ok t)) ∧
         ∀ e, cx.reference = .written → cx.shown = .failure e →
-          ∃ E : RunWorld, E.Conforms ((cx.model i.model).contractsOf L.contracts) ∧ ∃ e', SqlRun sha si i.translation cx.case E F (.error e')) ∧
+          ∃ E : RunWorld, E.Conforms ((cx.model i.model).contractsOf L.contracts) ∧ ∃ e', SqlRun sha si i.translation cx.case E H (.error e')) ∧
       (∃ base st, cx.Presents (cx.model i.model) L.contracts ds base st) ∧
       match sp.kind with
       | .post => ∃ rd, L.req (Spec.refOf i.consts sp.statement).2 = some rd ∧
           ∃ t, cx.shown = .success t ∧ ∀ base, ¬ @rd.post (i.model.moment (cx.world base)) cx.db t
       | .success => ∃ e, cx.shown = .failure e := by
   obtain ⟨sp, cx, ds, hsp, hfact, hds, -, ⟨base, st, hp⟩, hk⟩ := confirmed_counterexample i L en hen hr hh
-  obtain ⟨F, h0, h1, h2, h3⟩ := input_realizable hstep (fun _ _ => rfl) hp.runs.input.1 u
-  refine ⟨sp, cx, ds, hsp, hfact, hds, ⟨F, h0, h1, h2, h3, fun t hr ht =>
-    ⟨_, counterexample_run hstep ((certDeclared_iff _ _).1 hd).describes hp hr ht h1 h3⟩, fun e hr he =>
-    let ⟨E, _, h4, _, h5⟩ := counterexample_run_failed hstep ((certDeclared_iff _ _).1 hd).describes hp hr he h1 h3
+  obtain ⟨F, h0, h1, h2, h3, h4⟩ := input_realizable hstep (fun _ _ => rfl) hp.runs.input.1 u
+  obtain ⟨_, hcs, -⟩ := step_contracts hstep
+  obtain ⟨H, hH, hh⟩ := (step_separate hstep hcs).history (step_tables hstep) h1
+    (fun t ht => by have := h0 t ht; rwa [show (F.kept t.table).isSome = (F t.table).isSome from Option.isSome_map] at this)
+    h4
+  refine ⟨sp, cx, ds, hsp, hfact, hds, ⟨F, H, hH, hh, h0, h1, h2, h3, fun t hr ht =>
+    ⟨_, counterexample_run hstep ((certDeclared_iff _ _).1 hd).describes hp hr ht h1 h3 hH⟩, fun e hr he =>
+    let ⟨E, _, h4, _, h5⟩ := counterexample_run_failed hstep ((certDeclared_iff _ _).1 hd).describes hp hr he h1 h3 hH
     ⟨E, h4, h5⟩⟩, ⟨base, st, hp⟩, ?_⟩
   cases hkind : sp.kind with
   | post =>
@@ -754,7 +781,7 @@ theorem verified_core (i : Input) (L : Project) (hf : FactsHold i L) (h : Cli.ex
 
 **What exit code 0 of a verification says about the SQL of the run.** Let the translation of the input be the one the conversion step
 delivered for the hand-over `si` of this run, and let the kernel's answers be right. Then, for every surroundings in which the premises the
-run states itself hold (`Setting`) and on whose input **every assumption the requirement system states** holds:
+run states itself hold (`Setting`) and on whose tables **every assumption the requirement system states** holds:
 
 * the formal model has a run that succeeds, and none that can fail;
 * every run the resolved trees permit succeeds;
@@ -773,7 +800,8 @@ run states itself hold (`Setting`) and on whose input **every assumption the req
 * `L` — プロジェクトの実際の定義（形は、プログラムが読んだものと同じ）。例: `Shop.amountsPositive` の定義を持つもの
 * `c` — 場合。例: どのテーブルも既に在り、全件更新は求められていない
 * `E` — 実行日と、外部の処理の答え。例: 2026-12-14
-* `F` — 宣言されたすべての列を持つ入力テーブル。例: `raw.orders` に 6 列の行が 3 つ
+* `F` — 証明目標の語る、宣言されたすべての列を持つテーブル。例: `raw.orders` に 6 列の行が 3 つ
+* `H` — 文ごとに、その見つけるテーブルの内容。どの読み取りの内容も、`F` がその名前で持つ。例: どの文にも、同じ `raw.orders`
 * `a`、`d` — 要件体系が明示した前提の参照と、その定義。例: `Shop.ordersUnique`
 * `res` — この実行の SQL に許される結果。例: 2 行
 * `p`、`rd` — 事後条件の命題（検証での識別）と、その文の定義。例: `R-01.positive`、「金額はすべて正」 -/
@@ -781,12 +809,13 @@ theorem verified_run (i : Input) (L : Project)
     (hstep : step sha si = .done format toFile i.translation)
     (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h : Cli.exitCode (outcome i) = 0)
     (c : Case) (E : RunWorld) (F : FullTables U) (hs : Setting i.translation L.contracts c E F)
+    {H : String → FullTables U} (hH : i.translation.Holds c H F)
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds (i.model.moment E) F.kept) :
     (∀ st, ((i.model.at c).run E F.kept st).ok = true ∧ ((i.model.at c).run E F.kept st).errs = []) ∧
-    (∀ res, SqlRun sha si i.translation c E F res → ∃ t, res = .ok t) ∧
+    (∀ res, SqlRun sha si i.translation c E H res → ∃ t, res = .ok t) ∧
     ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧
       SqlColumns i.translation i.translation.target rd.columns ∧
-      ∀ res, SqlRun sha si i.translation c E F res → ∃ t, res = .ok t ∧ @rd.post (i.model.moment E) F.kept t := by
+      ∀ res, SqlRun sha si i.translation c E H res → ∃ t, res = .ok t ∧ @rd.post (i.model.moment E) F.kept t := by
   have h' : Cli.exitCode (outcomeWith i L) = 0 := by
     rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
     exact h
@@ -796,17 +825,17 @@ theorem verified_run (i : Input) (L : Project)
     have h1 : some b.toPremise ∈ i.stated.map L.assume := hbs ▸ List.mem_map.2 ⟨b, hb, rfl⟩
     obtain ⟨a, h1, h2⟩ := List.mem_map.1 h1
     exact ha a h1 b h2
-  have hc : i.translation.ContractsOk L.contracts := (hf.model h').describes
+  have hc : i.translation.goal.ContractsOk L.contracts := (hf.model h').describes
   have hR : ∀ st, Runs (i.model.at c) L.contracts bs E F.kept st := fun st =>
     ⟨hs.world, ⟨hs.input, hb⟩, hs.absent, hs.sizes E (GoogleSql.Tree.varies_refl E) st, hs.clock⟩
   refine ⟨fun st => ⟨Verify.runGoal.ok (hr c) (hR st), hr c E _ st (hR st)⟩, fun res hv => ?_, fun p hp hk => ?_⟩
-  · obtain ⟨t, ht, -⟩ := goals_run (rd := ⟨"", [], fun _ _ => True⟩) hstep hc hr (fun _ _ _ _ _ _ => trivial) hs hb hb hv
+  · obtain ⟨t, ht, -⟩ := goals_run (rd := ⟨"", [], fun _ _ => True⟩) hstep hc hr (fun _ _ _ _ _ _ => trivial) hs hH hb hb hv
     exact ⟨t, ht⟩
   · obtain ⟨rd, hreq, he⟩ := hall p hp hk
     obtain ⟨rd', hreq', hcols⟩ := verified_output_columns i L hstep hshape h p hp
     rw [hreq] at hreq'
     cases hreq'
-    exact ⟨rd, hreq, hcols, fun res hv => goals_run hstep hc hr (fun c => (goals_iff.2 (he c).2).2) hs hb hb hv⟩
+    exact ⟨rd, hreq, hcols, fun res hv => goals_run hstep hc hr (fun c => (goals_iff.2 (he c).2).2) hs hH hb hb hv⟩
 
 /-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、どの事後条件についても、その証明が使う前提だけを満たし、形式モデルでエラーが起こりえない入力なら、今回の SQL のどの実行も成功し、その事後条件を満たす
 
@@ -818,7 +847,7 @@ which normal execution may need.
 
 変数:
 * `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
-* `i`、`L`、`c`、`E`、`F` — `verified_run` と同じ
+* `i`、`L`、`c`、`E`、`F`、`H` — `verified_run` と同じ
 * `p` — 事後条件の命題（検証での識別）。例: `R-01.positive`
 * `user`、`as` — その証明が使う前提の参照と、その定義。例: なし
 * `rd` — その文の定義。例: 「金額はすべて正」
@@ -829,16 +858,16 @@ theorem verified_post (i : Input) (L : Project)
     ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ (user : AssumptionSet) (rd : ReqDef) (as : List AssumptionDef),
       (∀ a ∈ user, a ∈ i.spec.statedFor p) ∧ (∀ a ∈ user, a ∉ i.premises) ∧ L.req p.statement = some rd ∧
       user.map L.assume = as.map (some ·.toPremise) ∧
-      ∀ (c : Case) (E : RunWorld) (F : FullTables U), Setting i.translation L.contracts c E F → (∀ a ∈ as, @a.holds (i.model.moment E) F.kept) →
-        ErrorFree (i.model.at c) E F.kept → ∀ res, SqlRun sha si i.translation c E F res → ∃ t, res = .ok t ∧ @rd.post (i.model.moment E) F.kept t := by
+      ∀ (c : Case) (E : RunWorld) (F : FullTables U), Setting i.translation L.contracts c E F → ∀ H : String → FullTables U, i.translation.Holds c H F → (∀ a ∈ as, @a.holds (i.model.moment E) F.kept) →
+        ErrorFree (i.model.at c) E F.kept → ∀ res, SqlRun sha si i.translation c E H res → ∃ t, res = .ok t ∧ @rd.post (i.model.moment E) F.kept t := by
   intro p hp hk
   have h' : Cli.exitCode (outcomeWith i L) = 0 := by
     rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
     exact h
   obtain ⟨user, rd, as, hsub, hnp, hreq, hasm, hgoal⟩ := established_goals_named i L hf.proofs h' p hp
   rw [hk] at hgoal
-  exact ⟨user, rd, as, hsub, hnp, hreq, hasm, fun c E F hs ha he res hv =>
-    postGoal_run hstep (hf.model h').describes hgoal hs ha he hv⟩
+  exact ⟨user, rd, as, hsub, hnp, hreq, hasm, fun c E F hs H hH ha he res hv =>
+    postGoal_run hstep (hf.model h').describes hgoal hs hH ha he hv⟩
 
 /-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、前提を満たすどの入力と実行の状況でも、今回の SQL には、成功する実行が許されている
 
@@ -847,20 +876,22 @@ one that succeeds. It is the evaluation in which every condition stays where the
 
 変数:
 * `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
-* `i`、`L`、`c`、`E`、`F` — `verified_run` と同じ
+* `i`、`L`、`c`、`E`、`F`、`H` — `verified_run` と同じ
 * `st` — エンジンの選択。例: 行を書かれた順に処理するもの -/
 theorem verified_run_exists (i : Input) (L : Project)
     (hstep : step sha si = .done format toFile i.translation)
     (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h : Cli.exitCode (outcome i) = 0)
     (c : Case) (E : RunWorld) (F : FullTables U) (hs : Setting i.translation L.contracts c E F)
+    {H : String → FullTables U} (hH : i.translation.Holds c H F)
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds (i.model.moment E) F.kept) (st : Nat → Step) :
-    SqlRun sha si i.translation c E F (.ok ((i.model.at c).written E F.kept st).rows) := by
+    SqlRun sha si i.translation c E H (.ok ((i.model.at c).written E F.kept st).rows) := by
   have hd := hf.model (L := L) (by rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]; exact h)
   obtain ⟨cs, hcs, -⟩ := step_contracts hstep
-  obtain ⟨hr, -⟩ := verified_run i L hstep hshape hf h c E F hs ha
+  obtain ⟨hr, -⟩ := verified_run i L hstep hshape hf h c E F hs hH ha
   have hw := (Closure.written_of_clean (hd.typed.at c) hs.world hs.input.fits (fun st => (hr st).2) st).1
-  have := step_realized hstep hcs c hd.describes hs.world hs.rows (fun _ _ => rfl) hs.input.fits st (by rw [← step_final hstep hcs]; exact hw)
-  rw [← step_final hstep hcs] at this
-  exact ⟨cs, hcs, this⟩
+  have hG := goal_sound hstep hcs
+  have := hG.realized c hd.describes hs.world hs.rows (fun _ _ => rfl) hs.input.fits st (by rw [← hG.final, i.translation.goal_same.1]; exact hw)
+  rw [← hG.final, i.translation.goal_same.1] at this
+  exact ⟨cs, hcs, ((step_separate hstep hcs).ev _ _ hH _).2 this⟩
 
 end Flowtract.Verify

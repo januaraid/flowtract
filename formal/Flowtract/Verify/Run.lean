@@ -309,13 +309,13 @@ structure Input where
 of the closure, the expected schemas of the tables that keep their content, and what every node runs in every case.
 
 意味: 変換の結果から作る形式モデル。対象、宣言された外部入力テーブル、実行の前の状態に期待するスキーマ、閉包が呼ぶ相手の契約、依存閉包の
-各ノードが、場合ごとに実行する処理。 -/
+各ノードが、場合ごとに実行する処理。文ごとに内容の違いうる入力は、読み取りの名前ごとに 1 つの入力になる（`Delivered.goal`）。 -/
 def modelOf (t : Delivered) : Program :=
   { target := t.target
-    inputs := t.inputs
-    states := t.states
-    contracts := t.goalContracts
-    nodes := t.stages }
+    inputs := t.goal.inputs
+    states := t.goal.states
+    contracts := t.goal.goalContracts
+    nodes := t.goal.stages }
 
 /-- The reference of the schema premise of a declared input table: the name `schema:`
 followed by the table name, and the SHA-256 of the declared schemas of this run.
@@ -331,6 +331,9 @@ namespace Input
 
 /-- 意味: 今回の実行の形式モデル。 -/
 def model (i : Input) : Program := modelOf i.translation
+
+/-- 意味: 依存閉包のノードの、プロジェクトの名前での定義。識別値が指すのは、これである。証明目標は、読み取りの名前を分けたもの（`model`）について述べる。 -/
+def stages (i : Input) : GoogleSql.Core.Stages := i.translation.stages
 
 /-- 意味: スキーマの前提の参照を決める対応。 -/
 def ref (i : Input) : Schema.Table → String × Digest := schemaRef i.translation.constants.schemasSha256
@@ -374,7 +377,7 @@ def impl (i : Input) : ImplIdentity :=
     toolVersions := i.toolVersions }
 
 /-- 意味: この実行の翻訳。識別値が何を意味するかを、モデルとプロジェクトの実際の定義で定める。 -/
-def «elab» (i : Input) (L : Project) : Elab := i.model.elab i.closure i.ref L
+def «elab» (i : Input) (L : Project) : Elab := i.model.elab (resolveOf i.closure i.stages) i.ref L
 
 /-- 意味: 証拠が「使う」と述べた前提の、検証での並び。実行が自分で置く前提、続いて挙げた前提。 -/
 def usedRefs (i : Input) (e : Spec.Evidence) : AssumptionSet :=
@@ -563,7 +566,7 @@ def checkers (i : Input) (L : Project) : Checkers :=
       en.goal == some g && en.proofDigest == w && en.refutes
     satWitness := fun as d => (entries i).any fun en => en.witnesses as d
     satRefutation := fun _ _ => false
-    resolve := resolveOf i.closure i.model
+    resolve := resolveOf i.closure i.stages
     lib := withPremises L.toReqLib (i.model.premises i.ref L.contracts)
     contracts := i.translation.data.contracts
     catalog := fun _ => i.translation.data.tables
@@ -633,7 +636,7 @@ def premisesOk (i : Input) : Bool :=
   decide i.premises.Nodup &&
     ((i.system.assumptions ++ i.evidence.flatMap (·.used)).all fun n =>
       !i.premises.contains (Spec.refOf i.consts n)) &&
-    decide (pipelineNodes (resolveOf i.closure i.model) i.closure = some i.model.nodes)
+    decide (pipelineNodes (resolveOf i.closure i.stages) i.closure = some i.stages)
 
 /-- 意味: 変換が渡した外部入力テーブルの宣言が、プロジェクトの宣言どおりであること。どの入力テーブルについても、その名前の宣言が
 プロジェクトにちょうど 1 つあり、列の名前・型・モード・パラメータ・照合順序と順序まで、それと同じである。

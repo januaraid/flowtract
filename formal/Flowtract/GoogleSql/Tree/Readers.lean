@@ -515,6 +515,15 @@ theorem Good.every_history {α : Type} (H : String → String → α) (d : Strin
     exact hy _ h1 _ h2 h3
 
 omit hg p in
+theorem nameIn_cases (p : String → Branch) (k m : String) : es.nameIn rs p k m = m ∨ (m, es.nameIn rs p k m) ∈ rs.added := by
+  unfold Stages.nameIn Stages.readerIn
+  cases hf : (es.find? fun e => (e.2.nodes e.1 (p e.1)).any fun x => x.name == k && !x.isView).bind fun e => rs.of e.1 (e.2.branch (p e.1)) k with
+  | none => exact .inl rfl
+  | some r =>
+    obtain ⟨e, -, h1⟩ := Option.bind_eq_some_iff.1 hf
+    exact (name_cases r m).imp (·.2) (added_of (List.mem_of_find?_eq_some h1))
+
+omit hg p in
 theorem nameIn_none (h : rs.added = []) (p : String → Branch) (n : String) : es.nameIn rs p n = id := by
   funext m
   unfold Stages.nameIn Stages.readerIn
@@ -844,7 +853,10 @@ theorem Readers.Good.result_same {outside : String → Bool} {target : String} (
 /-- One database is always a history of the inputs: every statement finds what its readings have there. -/
 theorem Readers.Good.back {outside : String → Bool} {target : String} (hg : rs.Good outside (es.withReader target)) (hs : es.settled rs target = true) (p : String → Branch)
     {α : Type} (F : String → α) :
-    ∃ H : String → String → α, ∀ k m, (es.withReader target).runs p k → H (finder target k) m = F ((es.withReader target).nameIn rs p k m) := by
+    ∃ H : String → String → α, (∀ k m, (es.withReader target).runs p k → H (finder target k) m = F ((es.withReader target).nameIn rs p k m)) ∧
+      ∀ k m, H k m = F m ∨ ∃ a ∈ rs.added, a.1 = m ∧ H k m = F a.2 := by
+  have cases : ∀ (es : Stages) k m, F (es.nameIn rs p k m) = F m ∨ ∃ a ∈ rs.added, a.1 = m ∧ F (es.nameIn rs p k m) = F a.2 := fun es k m =>
+    (Readers.nameIn_cases p k m).imp (congrArg F) fun h => ⟨_, h, rfl, rfl⟩
   unfold Stages.settled at hs
   cases hv : es.viewed? target with
   | none =>
@@ -852,7 +864,7 @@ theorem Readers.Good.back {outside : String → Bool} {target : String} (hg : rs
     have he : es.withReader target = es := by unfold Stages.withReader; rw [hv]
     rw [he] at hg ⊢
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at hs
-    refine ⟨fun k m => F (es.nameIn rs p k m), fun k m hk => ?_⟩
+    refine ⟨fun k m => F (es.nameIn rs p k m), fun k m hk => ?_, cases es⟩
     have : k ≠ readerName := by
       rintro rfl
       obtain ⟨x, hx, -, e⟩ := hk
@@ -865,7 +877,10 @@ theorem Readers.Good.back {outside : String → Bool} {target : String} (hg : rs
     rw [he] at hg ⊢
     simp only [Bool.and_eq_true, Option.any_eq_true, List.isEmpty_iff] at hs
     obtain ⟨⟨-, w, h5, h6⟩, -⟩ := hs
-    refine ⟨fun k m => if k = target then F m else F ((es ++ [(readerName, Stage.single false s.read)]).nameIn rs p k m), fun k m hk => ?_⟩
+    refine ⟨fun k m => if k = target then F m else F ((es ++ [(readerName, Stage.single false s.read)]).nameIn rs p k m), fun k m hk => ?_, fun k m => by
+      dsimp only; split
+      · exact .inl rfl
+      · exact cases _ k m⟩
     by_cases h : k = readerName
     · subst h
       have hl : (readerName, Stage.single false s.read) ∈ es ++ [(readerName, Stage.single false s.read)] := List.mem_append_right _ (.head _)

@@ -196,7 +196,7 @@ declared input tables and contracts. Nothing is said about the rest: the framewo
 the warnings.
 
 意味: 2 つの変換の結果の内容が同じであること。対象、ノード（名前、種別、クエリ、定義の識別値）とその
-順、宣言された外部入力テーブルのスキーマ、閉包が呼ぶ相手の契約が同じ。どのフレームワークの、どの成果物ファイルから
+順、宣言された外部入力テーブルのスキーマ、閉包が呼ぶ相手の契約、読み取りの名前を分けたノードと入力が同じ。どのフレームワークの、どの成果物ファイルから
 来たかは問わない。 -/
 structure SameContent (t t' : Delivered) : Prop where
   target : t'.target = t.target
@@ -204,10 +204,16 @@ structure SameContent (t t' : Delivered) : Prop where
   inputs : t'.inputs = t.inputs
   contracts : t'.contracts = t.contracts
   schemas : t'.constants.schemasSha256 = t.constants.schemasSha256
+  apart : t'.apart = t.apart
 
 /-- 題名: 内容が同じ変換の結果からは、同じ形式モデルができる -/
 theorem SameContent.model {t t' : Delivered} (h : SameContent t t') : modelOf t' = modelOf t := by
-  simp only [modelOf, Delivered.goalContracts, Delivered.reader, Delivered.stages, Delivered.states, h.target, h.nodes, h.inputs, h.contracts]
+  have e : t'.goal.target = t.goal.target ∧ t'.goal.nodes = t.goal.nodes ∧ t'.goal.inputs = t.goal.inputs ∧ t'.goal.contracts = t.goal.contracts := by
+    unfold Delivered.goal; rw [h.apart]
+    split
+    · exact ⟨h.target, h.nodes, h.inputs, h.contracts⟩
+    · exact ⟨h.target, rfl, rfl, h.contracts⟩
+  simp only [modelOf, Delivered.goalContracts, Delivered.reader, Delivered.stages, Delivered.states, h.target, e.1, e.2.1, e.2.2.1, e.2.2.2]
 
 private theorem SameContent.graph {t t' : Delivered} (h : SameContent t t') : t'.graph = t.graph := by
   have hm : t'.maker = t.maker := by funext n; simp only [Delivered.maker, h.nodes]
@@ -304,8 +310,9 @@ private theorem alike_from (i : Input) (L : Project) (t : Delivered) (rv : Diges
   have hcc : (request (i.from t rv)).impl.version.closure = (request i).impl.version.closure := hcl
   have hlib : (checkers (i.from t rv) L).lib = (checkers i L).lib := by
     simp only [checkers, hmo, hre]
+  have hst : (i.from t rv).stages = i.stages := by simp only [Input.stages, Input.from, Delivered.stages, h.nodes]
   have hres : (checkers (i.from t rv) L).resolve = (checkers i L).resolve := by
-    simp only [checkers, hmo, hcl]
+    simp only [checkers, hst, hcl]
   have hcat : (checkers (i.from t rv) L).catalog (request (i.from t rv)).impl.version.compiledArtifact =
       (checkers i L).catalog (request i).impl.version.compiledArtifact := by
     simp only [checkers, Input.from, Delivered.data, Delivered.decls, h.inputs]
@@ -456,7 +463,7 @@ theorem goals_same_content (t t' : Delivered) (h : SameContent t t') (all : List
 private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
     (h : SameContent i.translation t) : fault (i.from t rv) = fault i := by
   have hd : deliverable (i.from t rv) = deliverable i := by
-    have hi : t.inputs = i.translation.inputs := congrArg Program.inputs h.model
+    have hi : t.inputs = i.translation.inputs := h.inputs
     unfold deliverable declaredInputs
     rw [show decide (i.from t rv).translation.Checked = decide i.translation.Checked from decide_eq_decide.2 h.checked]
     simp only [Input.from, hi]
@@ -467,8 +474,9 @@ private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
     simp only [Input.premises, hmo, hre]
   have hcl : (i.from t rv).closure = i.closure := by
     simp only [Input.closure, Input.from, h.nodes]
+  have hst : (i.from t rv).stages = i.stages := by simp only [Input.stages, Input.from, Delivered.stages, h.nodes]
   have hp : premisesOk (i.from t rv) = premisesOk i := by
-    unfold premisesOk; rw [hpr, hmo, hcl]; rfl
+    unfold premisesOk; rw [hpr, hst, hcl]; rfl
   unfold fault
   rw [hd, hp]
   rfl

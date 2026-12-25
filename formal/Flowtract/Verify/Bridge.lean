@@ -135,11 +135,11 @@ def withPremises (L : ReqLib) (ps : List ((String × Digest) × Premise)) : ReqL
 
 /-! ## The elaboration of a run -/
 
-/-- The node definitions of a program under the digests of a closure.
+/-- The node definitions of a closure under the digests of a closure.
 
 意味: 依存閉包の識別のもとで、識別値からノードの定義を引く対応。 -/
-def resolveOf (closure : List (String × Digest)) (P : Program) : Digest → Option Stage :=
-  fun d => ((closure.zip P.nodes).find? (·.1.2 == d)).map (·.2.2)
+def resolveOf (closure : List (String × Digest)) (nodes : Stages) : Digest → Option Stage :=
+  fun d => ((closure.zip nodes).find? (·.1.2 == d)).map (·.2.2)
 
 /-- 意味: 世界 `E` での、パイプラインの意味。入力のとおりに在るテーブルと無いテーブルについて、コードが許すどの実行も含む。測られる大きさが
 収まる実行について、成功しうるなら結果の行、起こりうるエラーがあるなら失敗。 -/
@@ -152,12 +152,12 @@ def Program.outcomes (P : Program) (E : RunWorld) : Semantics Database Table := 
 
 /-- **The elaboration of a run**: what the digests of the verification model mean in this run.
 
-意味: 1 回の実行の「信頼される翻訳」。実装の版はパイプラインを、ノードの識別値はその位置のノードを、要件の文と作成者の前提の
+意味: 1 回の実行の「信頼される翻訳」。実装の版はパイプラインを、ノードの識別値は `resolve` の指すノードを、要件の文と作成者の前提の
 参照はプロジェクトのライブラリ `L` の定義を、実行が自分で置く前提の参照はその前提を意味する。前提の両立は、実行の前の状態を持つテーブルが
 どれも在る入力で示す。 -/
-def Program.elab (P : Program) (closure : List (String × Digest)) (ref : Schema.Table → String × Digest) (L : Project) : Elab where
+def Program.elab (P : Program) (resolve : Digest → Option Stage) (ref : Schema.Table → String × Digest) (L : Project) : Elab where
   sem E _ _ := some (P.outcomes E)
-  resolve := resolveOf closure P
+  resolve := resolve
   lib := withPremises L.toReqLib (P.premises ref L.contracts)
   moment := P.moment
   full db := ∀ t ∈ P.states, (db t.table).isSome
@@ -290,14 +290,14 @@ as a premise is missing from the list, whatever its origin.
 変数:
 * `user` — 作成者の前提の参照。例: （`Shop.ordersUnique`、`sha256:5c…`）
 * `as` — その定義。例: 「`order_id` は重複しない」 -/
-theorem premises_iff {closure : List (String × Digest)} {user : AssumptionSet} {as : List AssumptionDef} (h : Resolves P ref L user as) :
-    asDenote (P.elab closure ref L) (P.allRefs ref user) E db ↔
+theorem premises_iff {resolve : Digest → Option Stage} {user : AssumptionSet} {as : List AssumptionDef} (h : Resolves P ref L user as) :
+    asDenote (P.elab resolve ref L) (P.allRefs ref user) E db ↔
       E.Conforms (Model.contractsOf ⟨"", [], P.contracts, [], [], [], []⟩ L.contracts) ∧ @Program.Admissible (P.moment E) P as db ∧
         (∃ p st, P.Matches p db ∧ (P.at p).Fits E db st) ∧ MomentsFit P.clocks P.order E := by
   letI : RunMoment := P.moment E
-  have h1 : ∀ p ∈ P.premises ref L.contracts, (P.elab closure ref L).lib.assume p.1 = some p.2 := fun p hp => by
+  have h1 : ∀ p ∈ P.premises ref L.contracts, (P.elab resolve ref L).lib.assume p.1 = some p.2 := fun p hp => by
     simp only [Program.elab, withPremises, find_ref (P.premises_refs ref L.contracts ▸ h.distinct) p hp]
-  have h2 : ∀ a ∈ user, (P.elab closure ref L).lib.assume a = L.assume a := fun a ha => by
+  have h2 : ∀ a ∈ user, (P.elab resolve ref L).lib.assume a = L.assume a := fun a ha => by
     simp only [Program.elab, withPremises]
     cases hf : (P.premises ref L.contracts).find? (·.1 == a) with
     | none => rfl
@@ -317,10 +317,10 @@ theorem premises_iff {closure : List (String × Digest)} {user : AssumptionSet} 
     · split
       · rename_i hs; simp [hs, Program.order, momentsFit_nil]
       · simp [Premise.holds, Program.clockPremise]
-  have hu : (∀ a ∈ user, ∃ d, (P.elab closure ref L).lib.assume a = some d ∧ d.holds E db) ↔ ∀ d ∈ as, d.holds db := by
+  have hu : (∀ a ∈ user, ∃ d, (P.elab resolve ref L).lib.assume a = some d ∧ d.holds E db) ↔ ∀ d ∈ as, d.holds db := by
     rw [← resolved_holds L.assume E db user as h.assumptions]
     exact forall_congr' fun a => forall_congr' fun ha => by rw [h2 a ha]
-  have hm : (∀ a ∈ P.premiseRefs ref, ∃ d, (P.elab closure ref L).lib.assume a = some d ∧ d.holds E db) ↔
+  have hm : (∀ a ∈ P.premiseRefs ref, ∃ d, (P.elab resolve ref L).lib.assume a = some d ∧ d.holds E db) ↔
       ∀ p ∈ P.premises ref L.contracts, p.2.holds E db := by
     rw [← P.premises_refs ref L.contracts, List.forall_mem_map]
     exact forall_congr' fun p => forall_congr' fun hp => by rw [h1 p hp]; simp
@@ -332,9 +332,9 @@ theorem premises_iff {closure : List (String × Digest)} {user : AssumptionSet} 
   · rintro ⟨b, ⟨a, a', d⟩, c⟩; exact ⟨⟨⟨a, a'⟩, b, c⟩, d⟩
 
 /-- 題名: どの場合の実行も、一覧の前提をすべて満たす。逆に、それらを満たす入力には、対応する場合の実行がある -/
-theorem runs_iff {closure : List (String × Digest)} {user : AssumptionSet} {as : List AssumptionDef} (h : Resolves P ref L user as) {st : Nat → Step} :
+theorem runs_iff {resolve : Digest → Option Stage} {user : AssumptionSet} {as : List AssumptionDef} (h : Resolves P ref L user as) {st : Nat → Step} :
     Runs (P.at p) L.contracts as E db st ↔
-      asDenote (P.elab closure ref L) (P.allRefs ref user) E db ∧ P.Matches p db ∧ (P.at p).Fits E db st := by
+      asDenote (P.elab resolve ref L) (P.allRefs ref user) E db ∧ P.Matches p db ∧ (P.at p).Fits E db st := by
   rw [premises_iff h]
   letI : RunMoment := P.moment E
   constructor
@@ -347,7 +347,7 @@ theorem runs_iff {closure : List (String × Digest)} {user : AssumptionSet} {as 
 
 /-! ## The bridges -/
 
-variable {closure : List (String × Digest)} {user : AssumptionSet} {as : List AssumptionDef} {g : Goal} {rd : ReqDef}
+variable {resolve : Digest → Option Stage} {user : AssumptionSet} {as : List AssumptionDef} {g : Goal} {rd : ReqDef}
 
 /-- 題名: 実行が生成した事後条件の目標が成り立つことは、パイプラインの事後条件の目標が成り立つことと同じである
 
@@ -364,9 +364,9 @@ variable {closure : List (String × Digest)} {user : AssumptionSet} {as : List A
 * `as` — 作成者の前提の定義。例: なし -/
 theorem goal_post_iff (h : Resolves P ref L user as) (hs : L.req g.statement = some rd) (ht : rd.target = g.target)
     (hk : g.kind = .post) (ha : g.assumptions = P.allRefs ref user) :
-    g.denote (P.elab closure ref L) ↔ P.postGoal L.contracts rd as := by
-  have he : g.denote (P.elab closure ref L) ↔ ∀ E, PartialCorrect (P.outcomes E)
-      ⟨asDenote (P.elab closure ref L) (P.allRefs ref user) E, @rd.post (P.moment E), false⟩ := by
+    g.denote (P.elab resolve ref L) ↔ P.postGoal L.contracts rd as := by
+  have he : g.denote (P.elab resolve ref L) ↔ ∀ E, PartialCorrect (P.outcomes E)
+      ⟨asDenote (P.elab resolve ref L) (P.allRefs ref user) E, @rd.post (P.moment E), false⟩ := by
     unfold Goal.denote
     rw [hk, ha]
     constructor
@@ -390,9 +390,9 @@ because the premise on the environment gives a run whose sizes fit.
 変数は `goal_post_iff` と同じ。 -/
 theorem goal_success_iff (h : Resolves P ref L user as) (hs : L.req g.statement = some rd) (ht : rd.target = g.target)
     (hk : g.kind = .success) (ha : g.assumptions = P.allRefs ref user) :
-    g.denote (P.elab closure ref L) ↔ P.runGoal L.contracts as := by
-  have he : g.denote (P.elab closure ref L) ↔ ∀ E, TotalSuccess (P.outcomes E)
-      ⟨asDenote (P.elab closure ref L) (P.allRefs ref user) E, @rd.post (P.moment E), true⟩ := by
+    g.denote (P.elab resolve ref L) ↔ P.runGoal L.contracts as := by
+  have he : g.denote (P.elab resolve ref L) ↔ ∀ E, TotalSuccess (P.outcomes E)
+      ⟨asDenote (P.elab resolve ref L) (P.allRefs ref user) E, @rd.post (P.moment E), true⟩ := by
     unfold Goal.denote
     rw [hk, ha]
     constructor
@@ -423,13 +423,13 @@ theorem goal_success_iff (h : Resolves P ref L user as) (hs : L.req g.statement 
 
 変数は `goal_post_iff` と同じ。 -/
 theorem sat_iff (h : Resolves P ref L user as) :
-    satDenote (P.elab closure ref L) (P.allRefs ref user) ↔ P.satGoal L.contracts as := by
+    satDenote (P.elab resolve ref L) (P.allRefs ref user) ↔ P.satGoal L.contracts as := by
   constructor
   · rintro ⟨E, db, hf, ha⟩
     obtain ⟨-, -, ⟨p, st, hm, hs⟩, -⟩ := (premises_iff h).1 ha
     exact ⟨p, fun t ht => (hm t ht).trans (hf t ht), E, db, st, (runs_iff h).2 ⟨ha, hm, hs⟩⟩
   · rintro ⟨p, hf, E, db, st, hr⟩
-    obtain ⟨ha, hm, -⟩ := (runs_iff (closure := closure) h).1 hr
+    obtain ⟨ha, hm, -⟩ := (runs_iff (resolve := resolve) h).1 hr
     exact ⟨E, db, fun t ht => (hm t ht).symm.trans (hf t ht), ha⟩
 
 end

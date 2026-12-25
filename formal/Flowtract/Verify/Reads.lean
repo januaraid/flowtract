@@ -7,8 +7,8 @@ An input table is outside the pipeline, and somebody may write it at any time. S
 
 * If one statement reads the input `t`, its content is the entry `t` of the input database.
 * If several do, every reading has a name of its own, `t@<reader>`, the last one too. A requirement says which reading it is about. The
-  plain name is then the name of no reading: nothing is known of the entry `t`, so a requirement that is proved with it holds whichever
-  reading is meant (`plain_any`), and a statement added later never changes what a requirement says.
+  plain name is then the name of no reading: of the entry `t` only its declared schema is known, so a requirement that is proved with it holds whichever
+  reading is meant (`Translate.Delivered.Separate.plain_any`), and a statement added later never changes what a requirement says.
 
 A goal assumes nothing about how the readings are related: a requirement proved without one of the assumptions below holds however the input
 changes. An author who needs more states the weakest that suffices, and names the readings it is about:
@@ -118,14 +118,6 @@ def meaning (t r : String) (db : Database) : Database := fun n => if n = t then 
 theorem meaning_self {r : String} : meaning t r db t = db r := by simp only [meaning, ↓reduceIte]
 
 theorem meaning_other {r n : String} (h : n ≠ t) : meaning t r db n = db n := by simp only [meaning, h, ↓reduceIte]
-
-/-- 題名: 名前 `t` について何も分からないまま示した文は、`t` がどの読み取りを指すと読んでも成り立つ
-
-**The plain name is no hidden choice.** `Given` is what the premises of a goal say of the readings and of the other tables; it says nothing
-of the entry `t`. -/
-theorem plain_any {Given Q : Database → Prop} (free : ∀ {db db' : Database}, (∀ n, n ≠ t → db n = db' n) → Given db → Given db')
-    (h : ∀ db, Given db → Q db) (r : String) {db : Database} (hg : Given db) : Q (meaning t r db) :=
-  h _ (free (fun _ hn => (meaning_other hn).symm) hg)
 
 /-- 題名: 読み取りの内容がどれも同じなら、その 1 つを `t` の内容として、`unchanged` の前提が成り立つ
 
