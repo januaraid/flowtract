@@ -21,6 +21,14 @@ reading_phrase pvOrigin (r : PremiseRow) : "{r}の、出どころの名前" := r
 
 reading_phrase pvSaidByKind (r : Report) : "{r}が、種類を付けて挙げる前提の文の一覧" := Verify.saidByKind r
 
+reading_phrase pvPremiseTopic (p : Verify.PrintedPremise) : "前提{p}が述べる事実" := p.topic
+reading_phrase pvPremiseDetail (p : Verify.PrintedPremise) : "前提{p}が、事実の文のほかに述べる行の一覧" := p.detail
+reading_phrase pvPremiseTables (p : Verify.PrintedPremise) : "前提{p}が名前を挙げるテーブル" := p.tables
+reading_phrase pvPremiseGroups (ps : List Verify.PrintedPremise) : "前提の一覧{ps}を事実ごとにまとめたもの" := Verify.premiseGroups ps
+reading_phrase pvGroupLines (g : Verify.ModelConditions.Topic × List Verify.PrintedPremise) : "事実と前提の組{g}の、文の報告での行" := Verify.groupLines g
+reading_phrase pvPremiseLines (ps : List Verify.PrintedPremise) : "前提の一覧{ps}の、文の報告での行" := Verify.premiseLines ps
+reading_noun pvPremiseHeads : "文の報告で外部の前提を分ける見出し" := Verify.premiseHeads
+reading_names Flowtract.Verify.reports_same_premises : g => "出どころの記録", p => "報告の前提", x => "文の報告の項目", t => "テーブル", l => "行", before => "前の行", after => "後の行"
 reading_names Flowtract.Verify.reading_listed : t => "前提の文", ns => "当たるノード", x => "報告の前提"
 reading_names Flowtract.Verify.ModelConditions.closure_known : r => "読み取りの結果", nodes => "閉包のノード", declared => "期限の宣言の有無", p => "前提の文"
 reading_names Flowtract.Viewer.row_drawn : r => "前提の行", n => "表の行", x => "対象"

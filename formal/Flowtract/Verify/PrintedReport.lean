@@ -520,11 +520,11 @@ theorem section_lines (i : Input) (g : Origin) (r : Report) (s : TextSection)
   obtain ⟨u, v, huv⟩ := (h1.trans (h2 _ _)).map oneLine
   exact ⟨u, v, huv.symm⟩
 
-/-- 題名: 文の報告と JSON の報告は、どの種類の項目についても、同じ一覧の項目を、同じ順に、漏れも追加も無く書く
+/-- 題名: 文の報告と JSON の報告は、外部の前提のほかのどの種類の項目についても、同じ一覧の項目を、同じ順に、漏れも追加も無く書く
 
 **Both reports print exactly the items of one list.** In the JSON report the items of a kind
 are the JSON forms of `reportItems`; in the text report the lines of the same items stand one
-after another, and every kind has exactly one section.
+after another, and every kind has exactly one section. The outside premises stand in the text report one line per fact (`reports_same_premises`).
 
 変数:
 * `i` — 検証の入力
@@ -537,11 +537,10 @@ after another, and every kind has exactly one section.
 * `l` — 文の報告の行 -/
 theorem reports_same_items (i : Input) (g : Origin) (r : Report) (k : ItemKind) :
     jsonItems (reportJson i g (.verified r)) k = some ((reportItems i r k).map fun x => itemJson i x) ∧
-    ((textSections i r).flatMap (·.kinds)).count k = 1 ∧
-    ∃ before after, reportLines i g (.verified r) =
-      before ++ ((reportItems i r k).flatMap fun x => itemLines i x).map (fun l => oneLine l) ++ after := by
-  have hc : ((textSections i r).flatMap (·.kinds)).count k = 1 := by cases k <;> rfl
-  refine ⟨?_, hc, ?_⟩
+    (k ≠ .outsidePremises → ((textSections i r).flatMap (·.kinds)).count k = 1 ∧
+      ∃ before after, reportLines i g (.verified r) =
+        before ++ ((reportItems i r k).flatMap fun x => itemLines i x).map (fun l => oneLine l) ++ after) := by
+  refine ⟨?_, fun ho => ?_⟩
   · unfold reportJson
     by_cases hv : viewTarget i.translation <;> simp only [hv, ↓reduceIte, Bool.false_eq_true] <;> cases k
     case pos.normalExecution | neg.normalExecution =>
@@ -551,9 +550,99 @@ theorem reports_same_items (i : Input) (g : Origin) (r : Report) (k : ItemKind) 
       simp only [reportItems, List.map_map]
       rfl
     all_goals rfl
-  · have hm : k ∈ (textSections i r).flatMap (·.kinds) := List.count_pos_iff.1 (by omega)
+  · have hc : ((textSections i r).flatMap (·.kinds)).count k = 1 := by
+      cases k <;> first | rfl | exact absurd rfl ho
+    have hm : k ∈ (textSections i r).flatMap (·.kinds) := List.count_pos_iff.1 (by omega)
     obtain ⟨s, hs, hk⟩ := List.mem_flatMap.1 hm
-    exact section_lines i g r s hs k hk
+    exact ⟨hc, section_lines i g r s hs k hk⟩
+
+/-- Every fact stands in the text report, in the part it belongs to. -/
+theorem premiseLines_group {ps : List PrintedPremise} {x : ModelConditions.Topic × List PrintedPremise} (hx : x ∈ premiseGroups ps) :
+    groupLines x <:+: premiseLines ps := by
+  have hh : ∃ h ∈ premiseHeads, h.1 = x.1.place := by
+    cases x.1.place <;> simp [premiseHeads]
+  obtain ⟨h, hm, e⟩ := hh
+  have hf : x ∈ (premiseGroups ps).filter (·.1.place = h.1) := List.mem_filter.2 ⟨hx, by simp [e]⟩
+  have one : groupLines x <:+: placeLines ps h := by
+    unfold placeLines
+    split
+    · rename_i h0; rw [h0] at hf; cases hf
+    · rename_i g gs h0
+      rw [h0] at hf
+      obtain ⟨a, b, hab⟩ := List.append_of_mem hf
+      rw [hab, List.flatMap_append, List.flatMap_cons]
+      exact ⟨h.2 :: a.flatMap groupLines, b.flatMap groupLines, by simp⟩
+  obtain ⟨a, b, hab⟩ := List.append_of_mem hm
+  refine one.trans ⟨a.flatMap (placeLines ps), b.flatMap (placeLines ps), ?_⟩
+  unfold premiseLines
+  rw [hab, List.flatMap_append, List.flatMap_cons, List.append_assoc]
+
+theorem premiseLines_mem {ps : List PrintedPremise} {l : String} (hl : l ∈ premiseLines ps) :
+    l ∈ premiseHeads.map (·.2) ∨ ∃ x ∈ premiseGroups ps, l ∈ groupLines x := by
+  obtain ⟨h, hm, hl⟩ := List.mem_flatMap.1 hl
+  unfold placeLines at hl
+  split at hl
+  · cases hl
+  · rename_i g gs h0
+    rcases List.mem_cons.1 hl with rfl | hl
+    · exact .inl (List.mem_map_of_mem hm)
+    · obtain ⟨x, hx, hl⟩ := List.mem_flatMap.1 hl
+      exact .inr ⟨x, (List.mem_filter.1 (h0 ▸ hx)).1, hl⟩
+
+/-- 題名: 外部の前提は、JSON の報告に載るどれもが、文の報告のどれかの項目に入り、文の報告のどの項目も、JSON の報告に載る前提からできている
+
+**Nothing is hidden and nothing is invented.** The JSON report lists every premise in full. The text report says every fact once
+(`premiseGroups`): each premise of the JSON report belongs to a printed item, whose lines name the tables of the premise and what it asks for beyond the
+text of the fact; each printed item holds at least one premise, and only premises of the JSON report about its fact; and every line of the
+section is a heading or a line of such an item.
+
+項目の短い文が、もとの文と同じことを言うことは、証明していない。もとの文は、JSON の報告にある。
+
+変数:
+* `i` — 検証の入力
+* `g` — 要件体系と証拠の出どころ
+* `r` — 報告
+* `p` — 報告に書く前提 1 件
+* `x` — 文の報告の項目。事実と、その事実についての前提
+* `t` — 前提が名前を挙げるテーブル
+* `l` — 文の報告の行
+* `before` — 文の報告の、それより前の行
+* `after` — 文の報告の、それより後の行 -/
+theorem reports_same_premises (i : Input) (g : Origin) (r : Report) :
+    jsonItems (reportJson i g (.verified r)) .outsidePremises = some ((printedPremises i r).map (·.toJson)) ∧
+    (∀ p ∈ printedPremises i r, ∃ x ∈ premiseGroups (printedPremises i r), x.1 = p.topic ∧ p ∈ x.2 ∧
+      (∀ l ∈ p.detail, "      " ++ l ∈ groupLines x) ∧ ∀ t ∈ p.tables, t ∈ (x.2.flatMap (·.tables)).eraseDups) ∧
+    (∀ x ∈ premiseGroups (printedPremises i r), x.2 ≠ [] ∧ (∀ p ∈ x.2, p ∈ printedPremises i r ∧ p.topic = x.1) ∧
+      ∃ before after, reportLines i g (.verified r) = before ++ (groupLines x).map (fun l => oneLine l) ++ after) ∧
+    ∀ l ∈ premiseLines (printedPremises i r), l ∈ premiseHeads.map (·.2) ∨ ∃ x ∈ premiseGroups (printedPremises i r), l ∈ groupLines x := by
+  have cov := ModelConditions.grouped_covers PrintedPremise.topic (printedPremises i r)
+  refine ⟨?_, fun p hp => ?_, fun x hx => ⟨(cov.2 x hx).1, (cov.2 x hx).2, ?_⟩, fun l hl => premiseLines_mem hl⟩
+  · rw [(reports_same_items i g r .outsidePremises).1]
+    simp only [reportItems, List.map_map]; rfl
+  · obtain ⟨x, hx, h1, h2⟩ := cov.1 p hp
+    exact ⟨x, hx, h1, h2, fun l hl => List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨p, h2, List.mem_map_of_mem hl⟩),
+      fun t ht => List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨p, h2, ht⟩)⟩
+  · have hs : ∃ s ∈ textSections i r, s.other = premiseLines (printedPremises i r) := by
+      exact ⟨(textSections i r)[11]'(show 11 < 18 by decide), List.getElem_mem _, rfl⟩
+    obtain ⟨s, hs, he⟩ := hs
+    have h0 : groupLines x <:+: s.lines i r := by
+      have h1 := premiseLines_group hx
+      rw [← he] at h1
+      refine h1.trans ?_
+      unfold TextSection.lines
+      dsimp only
+      split
+      · rename_i h
+        rw [List.isEmpty_iff, List.append_eq_nil_iff] at h
+        rw [h.2]; exact List.nil_infix
+      · exact ⟨s.head ++ s.kinds.flatMap (fun k => (reportItems i r k).flatMap (itemLines i)), [""], by simp only [List.append_assoc]⟩
+    obtain ⟨c, d, hcd⟩ := List.append_of_mem hs
+    have h2 : groupLines x <:+: (textSections i r).flatMap (·.lines i r) := h0.trans (by
+      rw [hcd, List.flatMap_append, List.flatMap_cons]
+      exact ⟨c.flatMap (·.lines i r), d.flatMap (·.lines i r), by simp only [List.append_assoc]⟩)
+    have h3 : ∀ p q : List String, (textSections i r).flatMap (·.lines i r) <:+: p ++ (textSections i r).flatMap (·.lines i r) ++ q := fun p q => ⟨p, q, rfl⟩
+    obtain ⟨u, v, huv⟩ := (h2.trans (h3 _ _)).map oneLine
+    exact ⟨u, v, huv.symm⟩
 
 /-- 題名: 成果物の読み取りが外で確認するよう求めることは、JSON の報告に載るものがどれも、文の報告にも、対象の名前とともに 1 行ずつ現れる
 
@@ -569,7 +658,8 @@ theorem warnings_in_text (i : Input) (g : Origin) (r : Report) :
       some (i.translation.warnings.map Translate.warningJson) ∧
     ∃ before after, reportLines i g (.verified r) = before ++
       i.translation.warnings.map (fun w => oneLine ("  - " ++ w.about ++ ": " ++ inWords w.confirm)) ++ after := by
-  obtain ⟨h1, -, a, b, h⟩ := reports_same_items i g r .readingWarnings
+  obtain ⟨h1, h0⟩ := reports_same_items i g r .readingWarnings
+  obtain ⟨-, a, b, h⟩ := h0 (by decide)
   refine ⟨by rw [h1]; simp only [reportItems, List.map_map]; rfl, a, b, ?_⟩
   rw [h]
   congr 2

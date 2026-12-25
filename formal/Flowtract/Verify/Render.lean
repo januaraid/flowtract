@@ -3,6 +3,7 @@ import Flowtract.GoogleSql.Tree.Limits
 import Flowtract.Translate.Declare
 import Flowtract.Effects
 import Flowtract.GoogleSql.Tree.Script.Passed
+import Flowtract.Verify.Topics
 
 /-!
 # Flowtract.Verify.Render — what `verify` and `instruct` print and write
@@ -2038,16 +2039,63 @@ def premiseText : OutsidePremise → String
   | .existingSchema e => existingSchemaText e
   | .inputSchema t => Translate.inputSchemaText t
 
-def PrintedPremise.text : PrintedPremise → String
-  | .premise p => premiseText p
-  | .sqlValidity => Translate.sqlValidityStatement
-  | .contract constant reader c => contractStatement constant reader c ++ " Digest of the contract: " ++ c.digest ++ "."
-  | .environment k nodes => sizeStatement k ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
-  | .clock nodes => Translate.clockStatement ++ " (A premise Flowtract states because of the SQL of " ++ ", ".intercalate nodes ++ ".)"
-  | .reading p ns => (if ns.isEmpty then "" else ", ".intercalate ns ++ ": ") ++ inWords p
-  | .statementSuccess node p => node ++ ": " ++ p
-  | .inputsUnchanged ts => ", ".intercalate ts ++ ": " ++ Translate.inputsUnchangedText
-  | .rowsVisible ts => ", ".intercalate ts ++ ": " ++ Translate.rowsVisibleText
+/-- 意味: 前提 1 件が述べる事実。カタログと同じ規則で、JSON の値から決める。 -/
+def PrintedPremise.topic (p : PrintedPremise) : ModelConditions.Topic := ModelConditions.topicOf (ModelConditions.entryOf p.toJson)
+
+/-- 意味: 外部の前提を、事実ごとにまとめたもの。 -/
+def premiseGroups (ps : List PrintedPremise) : List (ModelConditions.Topic × List PrintedPremise) := ModelConditions.grouped (·.topic) ps
+
+/-- 意味: 前提が、名前を挙げて述べるテーブル。列や文と並べて挙げるもの（`PrintedPremise.detail`）は、ここには無い。 -/
+def PrintedPremise.tables : PrintedPremise → List String
+  | .premise (.noInterference ts) => ts
+  | .clock ts | .reading _ ts | .inputsUnchanged ts | .rowsVisible ts => ts
+  | _ => []
+
+/-- What a premise asks for beyond the text of its fact (`ModelConditions.Topic.textEn`): the columns of a table, a statement of a node, a contract, and what only one of
+the texts of a fact demands.
+
+意味: 前提 1 件が、その事実の文のほかに述べること。文の報告では、事実の行の下に書く。 -/
+def PrintedPremise.detail : PrintedPremise → List String
+  | .premise (.inputSchema t) => [t.table ++ ": " ++ ", ".intercalate (t.columns.map (·.text)) ++ "." ++ Translate.pseudoStatement t]
+  | .premise (.existingSchema e) => [e.table ++ ": " ++ ", ".intercalate (e.columns.map fun c => c.name.getD "(unnamed)" ++ " " ++ c.type.text) ++ "."]
+  | .contract constant reader c => [contractStatement constant reader c ++ " Digest of the contract: " ++ c.digest ++ "."]
+  | .environment k nodes => [sizeStatement k ++ " (Because of the SQL of " ++ ", ".intercalate nodes ++ ".)"]
+  | .statementSuccess node p => [node ++ ": " ++ (if p = Translate.operationPremise then Translate.operationShort else p)]
+  | .reading p _ =>
+    if p = Adapter.compileStatePremise then
+      ["Each result was compiled in the state its option names: --compiled while the incremental tables do not exist, --compiled-incremental while they exist, --compiled-full-refresh with the full-refresh flag."]
+    else if p = Adapter.expirationPremise then
+      ["Where a partition expiration is declared: the table has the declared partitioning, and its expiration is and was never shorter than declared; every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began."]
+    else if p = GoogleSql.Tree.zonePremise then
+      ["The tool that sends the statements sets no other zone for the job or the session."]
+    else if p = Translate.zoneReadingPremise then
+      ["The same holds of every query that reads the target view, and of every refresh of a materialized view whose rows an answer can rest on, earlier ones included; none of them sets another zone for its job, session or script. For a reader with another default nothing is proved."]
+    else if p = Translate.materializedReadingPremise then
+      ["No table the view reads was deleted or replaced since the view was created, by whoever writes it: BigQuery then refuses every read until the view is created again."]
+    else []
+  | _ => []
+
+/-- 意味: 1 つの事実についての前提の、文の報告での行。呼び名、確認する内容、関わるテーブルを 1 行に書き、前提ごとに違うことを、その下に書く。 -/
+def groupLines (g : ModelConditions.Topic × List PrintedPremise) : List String :=
+  let ts := (g.2.flatMap (·.tables)).eraseDups
+  ("  - " ++ g.1.nameEn ++ (if ts.isEmpty then "" else " (" ++ ", ".intercalate ts ++ ")") ++ ": " ++ inWords g.1.textEn) ::
+    g.2.flatMap fun p => p.detail.map ("      " ++ ·)
+
+/-- 意味: 文の報告で、外部の前提を分ける見出し。 -/
+def premiseHeads : List (ModelConditions.Place × String) :=
+  [(.pipeline, "  Of this pipeline:"), (.everyRun, "  Of every run:"), (.trusted, "  Trusted, and not to be confirmed run by run:")]
+
+/-- 意味: 1 つの見出しと、その下に書く事実の行。事実が無ければ、見出しも書かない。 -/
+def placeLines (ps : List PrintedPremise) (h : ModelConditions.Place × String) : List String :=
+  match (premiseGroups ps).filter (·.1.place = h.1) with
+  | [] => []
+  | g :: gs => h.2 :: (g :: gs).flatMap groupLines
+
+/-- **The outside premises in the text report**: every fact once, first what differs from pipeline to pipeline.
+
+意味: 文の報告の、外部の前提の行。同じ事実は 1 度だけ書く。もとの文の全文は、JSON の報告にある。 -/
+def premiseLines (ps : List PrintedPremise) : List String :=
+  premiseHeads.flatMap (placeLines ps)
 
 /-- 意味: 報告の項目 1 件を、文の報告の行にしたもの。対応範囲内で、宣言された未対応の機能も無いノードは、
 行を持たない。 -/
@@ -2068,7 +2116,7 @@ def itemLines (i : Input) : ReportItem → List String
       ["  - " ++ (n.name ++ ": " ++ supportName n.support)] else []
   | .unmatched u => ["  - " ++ (u.key.1 ++ " [" ++ kindName u.key.2 ++
       "]: the requirement system has no such proposition")]
-  | .premise p => ["  - " ++ p.text]
+  | .premise p => p.detail
   | .warning w => ["  - " ++ w.about ++ ": " ++ inWords w.confirm]
   | .unusedContract c => ["  - " ++ (contractRef c).1]
   | .ordering o => ["  - " ++ o.node ++ " after " ++ o.assertion]
@@ -2135,8 +2183,8 @@ def textSections (i : Input) (r : Report) : List TextSection :=
    { head := ["Nodes outside the dependency closure that were not analysed (information, not a rejection):"]
      other := i.translation.notAnalysed.map fun f => "  - " ++ (f.1 ++ ": " ++ f.2.1 ++ " " ++ f.2.2) },
    { head := ["Evidence that matches no proposition of the requirement system:"], kinds := [.unmatchedEvidence] },
-   { head := ["Outside premises (not confirmed by Flowtract; no real environment was read):"]
-     kinds := [.outsidePremises] },
+   { head := ["Outside premises (not confirmed by Flowtract; no real environment was read). In full: outsidePremises of --format json. How to confirm each: docs/verify-guide.md, chapter 6.2."]
+     other := premiseLines (printedPremises i r) },
    { head := ["Input tables with several readings:"], kinds := [.readings] },
    { head := ["To be confirmed outside Flowtract as well, because of what the compiled artifacts contain (settings, macros, hooks, seeds, snapshots, batches, versions):"]
      kinds := [.readingWarnings] },

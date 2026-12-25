@@ -250,6 +250,7 @@ import Flowtract.Verify.Accepted
 import Flowtract.Verify.Origin
 import Flowtract.Verify.Shown
 import Flowtract.Verify.CauseFacts
+import Flowtract.Verify.Topics
 import Flowtract.Verify.Render
 import Flowtract.Verify.InputPremises
 import Flowtract.Verify.ReadingJa
