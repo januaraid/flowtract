@@ -36,6 +36,11 @@ inductive TextFact where
   | fromBase64
   | fromBase32
   | format
+  | like
+  | likeAny
+  | likeAll
+  | notLikeAny
+  | notLikeAll
   | likeAnyArray
   | likeAllArray
   | notLikeAnyArray
@@ -231,26 +236,73 @@ def instrFails : List Value → Bool
   | _ :: _ :: vs => (places vs).all fun (i, k) => i = 0 || k ≤ 0
   | _ => true
 
-/-! ### LIKE with the patterns in an array -/
+/-! ### LIKE
+
+The published source translates a pattern into a regular expression of RE2, which refuses one that becomes too large (`like.cc`). The reference
+says nothing of it. BigQuery was seen to refuse patterns of 100,000 characters and more, and to take every pattern tried of 1,000 and of 10,000
+characters, also those that are largest as a regular expression. Up to `likeLimit` characters no such failure is permitted here; for a longer
+pattern it is, and it is not certain. -/
+
+/-- 意味: LIKE のパターンのうち、大きすぎるという理由では失敗しないとみなす長さの上限。文字の数。BYTES ではバイトの数。 -/
+def likeLimit : Nat := 1000
+
+/-- 意味: LIKE のパターンの長さが `likeLimit` 以下であること。NULL も当たる。 -/
+def shortPattern : Value → Bool
+  | some (.str p) => decide (p.toList.length ≤ likeLimit)
+  | some (.bytes p) => decide (p.length ≤ likeLimit)
+  | _ => true
+
+/-- 意味: `値 LIKE パターン` の、パターンの長さを問わずに計算した結果。 -/
+def likeResult : List Value → Except Err Value := strictN TextFn.likeOn
 
 /-- The rule for an array without patterns comes before that for a NULL value. The reference says it of an empty array, and of `UNNEST` that a
 NULL array gives no rows.
 
-意味: `値 [NOT] LIKE ANY UNNEST(配列)` と `値 [NOT] LIKE ALL UNNEST(配列)`。配列が空か NULL なら、値が NULL でも、`ANY` では FALSE、`ALL` では TRUE。 -/
-def likeArrayValue (decisive negated : Bool) : List Value → Option (Except Err Value)
-  | [_, none] | [_, some (.arr [])] => ok (some (.bool (!decisive)))
-  | [v, some (.arr (p :: ps))] => match TextFn.likeManyOn decisive negated (v :: p :: ps) with
-    | .ok r => ok r
-    | .error _ => refused
-  | _ => none
+意味: `値 [NOT] LIKE ANY UNNEST(配列)` と `値 [NOT] LIKE ALL UNNEST(配列)` の、パターンの長さを問わずに計算した結果。配列が空か NULL なら、値が NULL でも、`ANY` では FALSE、
+`ALL` では TRUE。 -/
+def likeArrayResult (decisive negated : Bool) : List Value → Except Err Value
+  | [_, none] | [_, some (.arr [])] => .ok (some (.bool (!decisive)))
+  | [v, some (.arr (p :: ps))] => TextFn.likeManyOn decisive negated (v :: p :: ps)
+  | _ => .error .typeMismatch
 
-/-- 意味: 失敗しうること。値か配列が NULL なら、失敗しない。どのパターンも、読めるか NULL なら、失敗しない。 -/
-def likeArrayFails : List Value → Bool
-  | [_, none] | [none, _] => false
-  | [some s, some (.arr ps)] => match TextFn.matchesAll false s ps with
-    | .ok _ => false
-    | .error _ => true
+/-- 意味: 引数のうちの、LIKE のパターン。最初の引数が NULL なら、パターンは使わないので、空の並び。 -/
+def likePatterns : List Value → List Value
+  | [some _, some (.arr ps)] => ps
+  | some _ :: ps => ps
+  | _ => []
+
+/-- 意味: LIKE の仲間の値。パターンが正しくなければエラー。どのパターンも長くなければ、`r` の計算した結果。長いパターンがあれば、定めない。 -/
+def likeValue (r : List Value → Except Err Value) (vs : List Value) : Option (Except Err Value) :=
+  match r vs with
+  | .ok v => if (likePatterns vs).all shortPattern then ok v else none
+  | .error _ => refused
+
+/-- 意味: LIKE の仲間が失敗しうること。パターンが正しくないか、長いパターンがあるとき。 -/
+def likeFails (r : List Value → Except Err Value) (vs : List Value) : Bool :=
+  match r vs with
+  | .ok _ => !(likePatterns vs).all shortPattern
+  | .error _ => true
+
+/-- 題名: 正しく書かれた、長くないパターンとの LIKE は失敗しない -/
+theorem like_succeeds {r : List Value → Except Err Value} {vs : List Value} {v : Value} (h : r vs = .ok v)
+    (hs : (likePatterns vs).all shortPattern = true) : likeFails r vs = false := by
+  simp [likeFails, h, hs]
+
+/-- 意味: 長いパターンでも、失敗せずに TRUE か FALSE を返したなら、`r` の計算した結果と同じであること。 -/
+def likeFact (r : List Value → Except Err Value) (vs : List Value) (d : Datum) : Bool :=
+  match r vs with
+  | .ok (some (.bool b)) => decide (d = .bool b)
   | _ => true
+
+def likeSample (r : List Value → Except Err Value) (vs : List Value) : Datum :=
+  match r vs with
+  | .ok (some (.bool b)) => .bool b
+  | _ => .bool false
+
+theorem likeSample_ok (r : List Value → Except Err Value) (vs : List Value) :
+    (likeSample r vs).HasType .bool ∧ likeFact r vs (likeSample r vs) = true := by
+  unfold likeSample likeFact
+  split <;> simp [Datum.HasType]
 
 /-! ### FORMAT -/
 
@@ -316,7 +368,10 @@ def spanOf (groups : Nat) (m : Regexp.Match) : Option (Nat × Nat) := m.span (mi
 def regexpExtractValue (vs : List Value) : Option (Except Err Value) :=
   (regexpCall vs).bind fun (s, r, n) => if 1 < n then none else
     (places (vs.drop 2)).bind fun (p, k) =>
-      if p ≤ 0 ∨ k ≤ 0 then refused else (nthMatch r s p k).bind fun
+      if p ≤ 0 ∨ k ≤ 0 then refused
+      -- the page gives NULL for a position beyond the text, the source (regexp.cc) starts at 1 in an empty text: left open
+      else if s.isEmpty ∧ p = 1 ∧ 2 < vs.length then none
+      else (nthMatch r s p k).bind fun
         | none => ok none
         | some m => ok ((spanOf n m).bind fun (a, b) => fromChars (isBytes vs) (Regexp.between s a b))
 
@@ -392,13 +447,6 @@ def replaceMatches (s : List Char) (ps : List (Char ⊕ Nat)) (pos : Nat) : List
     | some a, some b => some (Regexp.between s pos m.start ++ a ++ b)
     | _, _ => none
 
-/-- 意味: `REGEXP_REPLACE` の値。左から重ならないように見つけた一致を、すべて置き換えたもの。空の一致があるものと、使われなかった括弧を指すものについては定めない。 -/
-def regexpReplaceValue (vs : List Value) : Option (Except Err Value) :=
-  (regexpCall vs).bind fun (s, r, _) => if !r.simple then none else match vs with
-    | [_, _, w] => (chars? w).bind fun w => (replacement? false w).bind fun ps =>
-        (r.allMatches (s.length + 1) 0 s).bind fun ms => (replaceMatches s ps 0 ms).bind fun t => ok (fromChars (isBytes vs) t)
-    | _ => none
-
 /-- 意味: `REGEXP_REPLACE` が失敗しうること。パターンも置き換えの文字列も読めて、指す括弧がパターンにあれば、失敗しない。 -/
 def regexpReplaceFails (vs : List Value) : Bool :=
   match regexpCall vs, vs with
@@ -406,6 +454,13 @@ def regexpReplaceFails (vs : List Value) : Bool :=
     | some ps => ps.any fun | .inl _ => false | .inr k => n < k
     | none => true
   | _, _ => true
+
+/-- 意味: `REGEXP_REPLACE` の値。左から重ならないように見つけた一致を、すべて置き換えたもの。空の一致があるものと、使われなかった括弧を指すものについては定めない。 -/
+def regexpReplaceValue (vs : List Value) : Option (Except Err Value) :=
+  if regexpReplaceFails vs then none else (regexpCall vs).bind fun (s, r, _) => if !r.simple then none else match vs with
+    | [_, _, w] => (chars? w).bind fun w => (replacement? false w).bind fun ps =>
+        (r.allMatches (s.length + 1) 0 s).bind fun ms => (replaceMatches s ps 0 ms).bind fun t => ok (fromChars (isBytes vs) t)
+    | _ => none
 
 /-! ### The functions -/
 
@@ -421,8 +476,19 @@ def formatSig : List SqlType → Option SqlType
   | .string :: ts => if ∀ t ∈ ts, t ∈ formatTypes then some .string else none
   | _ => none
 
-def likeArray (text : String) : Entry :=
-  { Entry.ofForms text [[.string, .array .string], [.bytes, .array .bytes]] fun _ => .bool with strict := false, nonNull := false, fails := likeArrayFails }
+/-- 意味: LIKE の仲間について、値のほかに分かっていること。`r` は、パターンの長さを問わずに計算した結果。`strict` は、引数の 1 つでも NULL なら結果も NULL であること。 -/
+def likeEntry (text : String) (forms : List (List SqlType)) (strict : Bool) (r : List Value → Except Err Value) : Entry :=
+  { Entry.ofForms text forms fun _ => .bool with
+    strict := strict, nonNull := strict, fails := likeFails r, fact := likeFact r, sample := likeSample r }
+
+def likeOneForms : List (List SqlType) := [[.string, .string], [.bytes, .bytes]]
+def likeManyForms : List (List SqlType) := [2, 3, 4].flatMap fun n => [List.replicate n .string, List.replicate n .bytes]
+def likeArrayForms : List (List SqlType) := [[.string, .array .string], [.bytes, .array .bytes]]
+
+/-- 意味: パターンをいくつか並べた LIKE について、値のほかに分かっていること。 -/
+def likeMany (text : String) (decisive negated : Bool) : Entry :=
+  { likeEntry text likeManyForms false (TextFn.likeManyOn decisive negated) with sig := TextFn.likeManySig }
+
 
 /-- What is known besides the values.
 
@@ -445,10 +511,15 @@ def base : TextFact → Entry
   | .fromBase64 => Entry.ofForms "FROM_BASE64" [[.string]] fun _ => .bytes
   | .fromBase32 => Entry.ofForms "FROM_BASE32" [[.string]] fun _ => .bytes
   | .format => { text := "FORMAT", sig := formatSig, forms := formatForms, ret := fun _ => .string, strict := false, fails := formatFails }
-  | .likeAnyArray => likeArray "LIKE ANY UNNEST"
-  | .likeAllArray => likeArray "LIKE ALL UNNEST"
-  | .notLikeAnyArray => likeArray "NOT LIKE ANY UNNEST"
-  | .notLikeAllArray => likeArray "NOT LIKE ALL UNNEST"
+  | .like => likeEntry "LIKE" likeOneForms true likeResult
+  | .likeAny => likeMany "LIKE ANY" true false
+  | .likeAll => likeMany "LIKE ALL" false false
+  | .notLikeAny => likeMany "NOT LIKE ANY" true true
+  | .notLikeAll => likeMany "NOT LIKE ALL" false true
+  | .likeAnyArray => likeEntry "LIKE ANY UNNEST" likeArrayForms false (likeArrayResult true false)
+  | .likeAllArray => likeEntry "LIKE ALL UNNEST" likeArrayForms false (likeArrayResult false false)
+  | .notLikeAnyArray => likeEntry "NOT LIKE ANY UNNEST" likeArrayForms false (likeArrayResult true true)
+  | .notLikeAllArray => likeEntry "NOT LIKE ALL UNNEST" likeArrayForms false (likeArrayResult false true)
   | .regexpContains => { Entry.ofForms "REGEXP_CONTAINS" [[.string, .string], [.bytes, .bytes]] fun _ => .bool with fails := regexpFails }
   | .regexpExtract => { Entry.ofForms "REGEXP_EXTRACT" ([.string, .bytes].flatMap fun t => [[t, t], [t, t, .int64], [t, t, .int64, .int64]]) same with
       nonNull := false, fails := regexpExtractFails, fact := isPartOfFirst }
@@ -481,10 +552,15 @@ def value : TextFact → List Value → Option (Except Err Value)
   | .fromBase64 => decodeValue Txt.fromBase64
   | .fromBase32 => decodeValue Txt.fromBase32
   | .format => formatValue
-  | .likeAnyArray => likeArrayValue true false
-  | .likeAllArray => likeArrayValue false false
-  | .notLikeAnyArray => likeArrayValue true true
-  | .notLikeAllArray => likeArrayValue false true
+  | .like => likeValue likeResult
+  | .likeAny => likeValue (TextFn.likeManyOn true false)
+  | .likeAll => likeValue (TextFn.likeManyOn false false)
+  | .notLikeAny => likeValue (TextFn.likeManyOn true true)
+  | .notLikeAll => likeValue (TextFn.likeManyOn false true)
+  | .likeAnyArray => likeValue (likeArrayResult true false)
+  | .likeAllArray => likeValue (likeArrayResult false false)
+  | .notLikeAnyArray => likeValue (likeArrayResult true true)
+  | .notLikeAllArray => likeValue (likeArrayResult false true)
   | .regexpContains => regexpContainsValue
   | .regexpExtract => regexpExtractValue
   | .regexpExtractAll => regexpExtractAllValue
@@ -522,6 +598,12 @@ theorem formatForms_all : ∀ {ts : List SqlType} {u : SqlType}, ts.length ≤ 4
     | [a, b, c], _ => simp [ht a (by simp), ht b (by simp), ht c (by simp)]
   · cases h
 
+theorem likeManyForms_all {ts : List SqlType} {u : SqlType} (hl : ts.length ≤ 4) (h : TextFn.likeManySig ts = some u) : ts ∈ likeManyForms := by
+  simp only [TextFn.likeManySig, Option.ite_none_right_eq_some] at h
+  have key : ∀ t, (∀ x ∈ ts, x = t) → ts = List.replicate ts.length t := fun t h => List.eq_replicate_iff.2 ⟨rfl, h⟩
+  have hn : ts.length = 2 ∨ ts.length = 3 ∨ ts.length = 4 := by omega
+  rcases h.1.2 with h | h <;> (have e := key _ h; rcases hn with hn | hn | hn <;> rw [hn] at e <;> rw [e] <;> simp [likeManyForms])
+
 /-- **What is said about these functions is possible**: for typed arguments there always is a result of the kind described. -/
 theorem entry_ok (f : TextFact) : f.entry.Ok := by
   cases f
@@ -552,8 +634,18 @@ theorem entry_ok (f : TextFact) : f.entry.Ok := by
     exact Entry.valued_ok (fun _ => .int64) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .int64, rfl⟩
   case fromBase64 | fromBase32 =>
     exact Entry.valued_ok (fun _ => .bytes) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .bytes, rfl⟩
+  case like => exact Entry.valued_ok (fun _ => .bool) rfl (fun _ => rfl) (.inr rfl) (likeSample_ok _)
   case likeAnyArray | likeAllArray | notLikeAnyArray | notLikeAllArray =>
-    exact Entry.valued_ok (fun _ => .bool) rfl (fun _ => rfl) (.inr rfl) fun vs => ⟨SqlType.someValue_hasType .bool, rfl⟩
+    exact Entry.valued_ok (fun _ => .bool) rfl (fun _ => rfl) (.inr rfl) (likeSample_ok _)
+  case likeAny | likeAll | notLikeAny | notLikeAll => exact {
+    forms := fun {_ _ hl} h _ => likeManyForms_all hl h
+    ret := fun {ts u vs} h _ _ => by
+      change TextFn.likeManySig ts = some u at h
+      simp only [TextFn.likeManySig, Option.ite_none_right_eq_some, Option.some.injEq] at h
+      exact h.2
+    known := fun _ _ h => of_decide_eq_true (Option.filter_eq_some_iff.1 h).2
+    knownError := fun h => (of_decide_eq_true (Option.filter_eq_some_iff.1 h).2 : Entry.Allows _ _ _).2.2.2
+    sample := fun _ _ _ => likeSample_ok _ _ }
   case regexpContains => exact Entry.valued_ok (fun _ => .bool) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .bool, rfl⟩
   all_goals exact Entry.valued_ok (fun _ => .string) rfl (fun _ => rfl) (.inl rfl) fun vs => ⟨SqlType.someValue_hasType .string, rfl⟩
 
@@ -585,6 +677,11 @@ instance : Partly TextFact where
     | .fromBase64 => .mk "fromBase64" []
     | .fromBase32 => .mk "fromBase32" []
     | .format => .mk "format" []
+    | .like => .mk "like" []
+    | .likeAny => .mk "likeAny" []
+    | .likeAll => .mk "likeAll" []
+    | .notLikeAny => .mk "notLikeAny" []
+    | .notLikeAll => .mk "notLikeAll" []
     | .likeAnyArray => .mk "likeAnyArray" []
     | .likeAllArray => .mk "likeAllArray" []
     | .notLikeAnyArray => .mk "notLikeAnyArray" []
@@ -595,7 +692,7 @@ instance : Partly TextFact where
     | .regexpInstr => .mk "regexpInstr" []
     | .regexpReplace => .mk "regexpReplace" []
   all := [.upper, .lower, .initcap, .soundex, .ascii, .chr, .codePointsToString, .instr, .safeConvertBytesToString, .fromBase64, .fromBase32,
-    .format, .likeAnyArray, .likeAllArray, .notLikeAnyArray, .notLikeAllArray, .regexpContains,
+    .format, .like, .likeAny, .likeAll, .notLikeAny, .notLikeAll, .likeAnyArray, .likeAllArray, .notLikeAnyArray, .notLikeAllArray, .regexpContains,
     .regexpExtract, .regexpExtractAll, .regexpInstr, .regexpReplace] ++ TextFact.modes.map .normalize ++ TextFact.modes.map .normalizeAndCasefold
   code_inj {f g} h := by
     cases f <;> cases g <;> first

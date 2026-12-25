@@ -35,6 +35,7 @@ import Flowtract.Words.Parts.Added
 import Flowtract.Words.Parts.Premview
 import Flowtract.Words.Parts.Knowable
 import Flowtract.Words.Parts.Recursive
+import Flowtract.Words.Parts.Rest
 import Flowtract.Words.Parts.Syntax
 import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates

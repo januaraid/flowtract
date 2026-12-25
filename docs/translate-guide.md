@@ -197,7 +197,7 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
 - 取り込み時刻で分割したテーブルには、疑似列 `_PARTITIONTIME`（日ごとの分割なら `_PARTITIONDATE` も）を宣言に加える。疑似列には `pseudo := true` が付き、`SELECT *` には現れない。
   値は NULL もあり得るとする（ストリーミングバッファにある行）。2 つの疑似列の値の関係など、要件の証明に要ることは、前提として書く。
 - **ワイルドカードテーブル**（``FROM `my-project.raw.events_*` ``）は、1 つのテーブルとして宣言する。最も新しいテーブルのメタデータの `tableId` を `events_*` に書き換えて渡すと、
-  疑似列 `_TABLE_SUFFIX` を加え、REQUIRED の列を NULLABLE にした宣言になる（古いテーブルに無い列は、その行では NULL になる）。依存閉包のノードが書くテーブルの名前がワイルドカードに合うときは、
+  疑似列 `_TABLE_SUFFIX` を加え、REQUIRED の列を NULLABLE にした宣言になる（古いテーブルに無い列は、その行では NULL になる）。REPEATED の列がどのテーブルにも有ること、同じ名前の列の型がどのテーブルでも同じことなどは、外部で確認する前提になる。依存閉包のノードが書くテーブルの名前がワイルドカードに合うときは、
   実行の途中で行が変わるので断る（4）。
 - 規則の無い項目を持つメタデータは断る。知らない型の名前は「知らない型」として宣言に残し、近い型に読み替えない
   （その列を持つテーブルを読む SQL は、いまは断られる。5 章）。
@@ -292,12 +292,12 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - 疑似列 `_PARTITIONTIME`・`_PARTITIONDATE`・`_TABLE_SUFFIX` と、名前が `*` で終わるワイルドカードテーブル。宣言に書いてあるとき（3 章）。
 - 演算と関数: 四則、比較、`BETWEEN`、`IN`、`LIKE`、`IS NULL`・`IS TRUE`・`IS FALSE`・`IS DISTINCT FROM`、`AND`・`OR`・`NOT`、`CASE`、`IF`、`COALESCE`、`IFNULL`、`NULLIF`、`SAFE_ADD` などと `SAFE.` の形（`IF`・`COALESCE`・`NULLIF`・`CONCAT` なども）のほか、
   数、文字列、正規表現、日付と時刻、INTERVAL、RANGE、配列、JSON、ハッシュ、地理、暗号、スケッチの関数の多く。`CONTAINS_SUBSTR`（`json_scope` を書かないもの）、`REGEXP_EXTRACT_GROUPS`（欄の型を変えないもの）。関数と引数の型の一覧は、`flowtract describe --format json` の `functions` にある。
-  公式文書だけでは値が決まらない関数は、文書が述べる性質（型、NULL になる場合など）だけを使って扱う。地理と暗号の関数のページは、失敗しない場合をほとんど述べない。そのため `ST_ASTEXT(g)` なども失敗しうるものとして扱い、正常に実行されることは、`SAFE.` を付けたものでだけ証明できる（範囲の中の定数による `ST_GEOGPOINT` は除く）。
+  公式文書だけでは値が決まらない関数は、文書が述べる性質（型、NULL になる場合など）だけを使って扱う。地理と暗号の関数のページは、失敗しない場合をほとんど述べない。そのため `ST_ASTEXT(g)` なども失敗しうるものとして扱い、正常に実行されることは、`SAFE.` を付けたものでだけ証明できる（範囲の中の定数による `ST_GEOGPOINT` は除く）。Cloud KMS の鍵を使う呼び出しに `SAFE.` を付けたときは、その鍵を実行中に使えることを、外部で確認する前提として示す（`SAFE.` が NULL に変えるのは、引数の値によるエラーだけである）。
 - STRUCT: `STRUCT(…)`・`(a, b)` で作ること、欄の参照、`=`・`!=`・`IN (…)`（欄が、配列を含まない比べられる型のもの）。
 - 型変換と文字列への変換: `CAST`・`SAFE_CAST` の `FORMAT` と `AT TIME ZONE`（日付や時刻を文字列にする定数の書式は、その型に使える要素だけなら失敗しないものとし、`YYYY`・`MM`・`DD`・`HH24`・`MI`・`SS` など、書き方が公式文書から決まる要素だけの書式では値も定める。`DAY`・`D`・`FFn` を含む書式の値は「決まっていない」。文字列から日付、時刻、数への変換と、数の書式は、失敗しうるものとして扱う）、`STRING(L)`・`BYTES(L)`・`NUMERIC(P, S)`・`BIGNUMERIC(P, S)` への変換、
   STRUCT どうし・配列どうしの変換、`TO_JSON`・`TO_JSON_STRING`・`FORMAT`・`TYPEOF` に STRUCT や配列を渡すこと、JSON の欄の参照（`j.a`）。値を公式文書から決められない場合は、「決まっていない」として扱う。`FORMAT` に GEOGRAPHY の値を渡すことと、`%P` は、結果の大きさの上限が分からないので、失敗しうるものとして扱う。
 - 集約: `COUNT`・`COUNTIF`・`SUM`・`AVG`・`MIN`・`MAX`、`MAX_BY`・`MIN_BY`（`ANY_VALUE` に `HAVING MAX`／`MIN` を付けたものとして）、論理とビットの集約（ビットの集約は INT64 と BYTES。長さの違う BYTES があるとエラー）、`ANY_VALUE`、`ARRAY_AGG`・`ARRAY_CONCAT_AGG`・`STRING_AGG`、統計の集約（`STDDEV` など）、近似の集約（`APPROX_COUNT_DISTINCT` など）。関数が許す範囲の `DISTINCT`・`IGNORE NULLS`・`HAVING MAX`／`MIN`・`ORDER BY`・`LIMIT`。`STRING_AGG` と `ARRAY_CONCAT_AGG` の `LIMIT` は NULL を数えず、`ARRAY_AGG` の `LIMIT` は数える。`DISTINCT` は FLOAT64 と INTERVAL の値にも使える（NaN どうし、`0` と `-0`、長さの等しい INTERVAL どうしは 1 つの値。どれが残るかは決まらない）。
-  `GROUPING SETS`・`ROLLUP`・`CUBE` と `GROUPING`。
+  `GROUPING SETS`・`ROLLUP`・`CUBE` と `GROUPING`。INT64、NUMERIC、BIGNUMERIC の `AVG` は、公式文書が桁あふれをエラーに挙げているので、`SUM` と同じ条件のもとで、失敗しうるものとして扱う。
 - ウィンドウ: 番号付けの関数（`ROW_NUMBER`・`RANK` など）、`LAG`・`LEAD`・`FIRST_VALUE`・`LAST_VALUE`・`NTH_VALUE`、`PERCENTILE_CONT`・`PERCENTILE_DISC`、上の集約。枠は `ROWS` と `RANGE`（行数や値の差で指定するものを含む。値の差のキーは INT64・NUMERIC・BIGNUMERIC・FLOAT64 で、FLOAT64 の差は 2⁹⁷⁰ 未満の定数）。
 - 値が行だけでは決まらない関数（FLOAT64 の合計、統計と近似の集約、`RAND`、`GENERATE_UUID`）は、公式文書が述べる性質（型、NULL になる場合、範囲、形）だけを使って扱う。要件の証明は、その性質を満たすどの値でも成り立つものになる。
 - 定数: 上の型のリテラルと、定数の `CAST`・`SAFE_CAST`、定数の配列と STRUCT。断られる書き方は下にある。日付や時刻の定数に書ける時間帯は、UTC（`Z`、`UTC`、終わりの `Etc/UTC`）、`+09:00` のような時差、1952 年以後の時刻の終わりの `Asia/Tokyo` である。
@@ -362,11 +362,25 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
   テーブルの `OPTIONS(default_rounding_mode = …)` の順に、書かれたものに従う。どちらにも書かれていない列だけ、テーブルとデータセットの既定の丸め方が `ROUND_HALF_EVEN` でないことが、外部で確認する前提になる。桁数のある列の既定の値を使う文と、桁数を変える `ALTER` は断る（4）。
 - 文字列の列を持つテーブルをパイプラインが作るときは、そのデータセットに既定の照合順序（default collation）が無いことが、外部で確認する前提になる。
 - `CREATE TABLE … LIKE`、`COPY`、`CLONE`。元のテーブルがスクリプトの外にあるときは、その列（STRUCT の項目を含む）に NOT NULL、長さ、桁数、既定の値が無いことが前提になる。宣言したスキーマにあるときは断る（4）。
-  その場合は、新しいテーブルの列を書く。
+  その場合は、新しいテーブルの列を書く。元のテーブルを同じスクリプトが作るときは、パーティションの条件を求める設定と期限も引き継ぎ、外部で確認する前提として挙げる。期限のあるテーブルから、対象のテーブルを作る文は断る（4）。
 
 **早い評価と失敗について。** BigQuery は、`WHERE` が落とす行の上で、`SELECT` の式を先に評価することがある。そのとき起こりうる失敗を、形式モデルは許される結果に含めている。ビューを読む問い合わせでも同じである。
 したがって「必ず成功する」ことを証明するには、条件が落とす行の上でも式が失敗しないことが要る。`IF` や `SAFE_DIVIDE` のように、式そのものを安全に書けばよい。
 ただし `IF`・`CASE`・`COALESCE`・`AND`・`OR` は、その中の副問い合わせと外部の関数の呼び出しを守らない（`IN (SELECT …)` の左の式も守らない）。条件は、`IF(x = 0, NULL, DIV(10, x)) IN (SELECT …)` のように左の式の中か、副問い合わせの中に書く。
+
+**深い JSON と長いパターンについて。** BigQuery には、データの深さや長さによって失敗する処理がある。モデルは、次の失敗を許される結果に含める。
+
+- `JSON_VALUE`・`JSON_QUERY` など、STRING に書いた JSON を読む関数。配列とオブジェクトの入れ子が 1,000 段を超える文字列では失敗しうる。
+- `TO_JSON`・`JSON_ARRAY`・`JSON_OBJECT`・`JSON_SET`・`JSON_ARRAY_APPEND`・`JSON_ARRAY_INSERT`。結果の入れ子が 500 段を超えると失敗する。JSON を含まない型の値や、短い定数の場所と浅い値だけなら、起こらない。
+- `LIKE` と `LIKE ANY`・`LIKE ALL`。1,000 文字を超えるパターンでは失敗しうるものとして扱う。短い定数のパターンでは起こらない。
+
+例えば、STRING の列 `payload` を読む `JSON_VALUE(payload, '$.status')` が必ず成功することを証明するには、列についての前提を要件に書く。前提は、「`payload` の始まりのかっこ（`[` と `{`）は、どの行でも 1,000 個以下」や「`payload` は 1,000 文字以下」でよく、
+補題 `deepText_brackets`・`deepText_short` が、そこから失敗しないことを導く。前提は、外部で確かめるものとして報告される。JSON 型の列を読むときは、何も要らない。
+前提を置けなければ、SQL を `JSON_VALUE(SAFE.PARSE_JSON(payload), '$.status')` に変える。深すぎる文字列や正しくない JSON では NULL になる（`SAFE.JSON_VALUE` は、解析器は受け付けるが、BigQuery が受け付けないことを観測した）。
+当たる呼び出しのあるノードは、`assess` の印 `fails for some data: …` と、作業パッケージの `normalExecution.failsForSomeData` が挙げる。
+
+**失敗しないとみなす根拠について。** モデルが挙げた場合のほかに関数が失敗しないことは、証明ではなく、公式文書のページ、公開されている GoogleSQL のソース、BigQuery での観測を根拠に信頼している。根拠は、関数ごとに形式仕様（`Flowtract.GoogleSql.Core.Fn.grounds` など）に書いてあり、カタログで読める。
+ページがすべての失敗を挙げているとは限らず、BigQuery が公開されているソースと一致するとも限らない。根拠の無い関数は、どの引数でも失敗しうるものとして扱う。
 
 **今の日付と時刻について。** `CURRENT_DATE`・`CURRENT_TIMESTAMP` などを使う文があると、Flowtract は、その文と対象を作る文が、2000-01-01 以後、2100-01-01 より前（UTC）に、実行の順に始まること（読むノードの文や、同じノードの前の文より前には始まらないこと）を前提に加え、目標と報告に示す。
 製品で共通の、実行環境についての前提であり、外部で確認するものとして挙げる。使う文が無ければ加えない。
