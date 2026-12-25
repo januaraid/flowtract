@@ -1,0 +1,286 @@
+{
+ "title": "実装の必要最小性と計算効率の判断原則（2026-12-26 の追加の指示）",
+ "range": {
+  "base": "47e71acb",
+  "head": "3bbb5334"
+ },
+ "matters": [
+  {
+   "id": "D20-P1",
+   "title": "判断原則 A-6・F-2・F-3 を加え、F-1 の条件 5 を F-2 の条件 1 へ移した",
+   "choice": "実装の必要最小性（A-6）、計算資源の合理性（F-2）、計算量を保証する対象と行い過ぎの禁止（F-3）を加えた。F-1 の条件 5 は、文を変えずに F-2 へ移した。F-1 の条件 4 には、合格の条件として置く上限も含むと書いた。",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "原則の一覧の文なので、後から直せる"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "製品の方針ではなく、開発の進め方である"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": true,
+     "why": "原則を 3 つ加えた"
+    },
+    "covered": {
+     "is": true,
+     "why": "追加の指示が、加える原則の内容を名指ししている"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "progress",
+    "checks",
+    "mechanism"
+   ],
+   "records": [
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "判断原則に、要求と保証に必要なものだけを実装すること、同じ要求と保証を満たせるなら単純な方を選ぶこと、不必要な計算・記憶領域・入出力を避け、入力の規模に対して合理的に増える実装を選ぶことを加える",
+     "at": "69e882a7"
+    },
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "全関数への一律の義務は設けない",
+     "at": "69e882a7"
+    },
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "判断原則に、要求と保証に必要なものだけを実装すること、同じ要求と保証を満たせるなら単純な方を選ぶこと、不必要な計算・記憶領域・入出力を避け、入力の規模に対して合理的に増える実装を選ぶことを加える",
+     "at": "69e882a7"
+    }
+   ],
+   "covers": [
+    "principle text added: 入力が大きくなったときの、計算量と使うメモリの増え方が、その処理の仕事に見合う作りを選ぶ",
+    "principle text added: 同じ結果と保証を得るのに要らない計算・データの保持・入出力を避ける",
+    "principle text added: 同じ要求と保証を満たせる案が複数あるときは、より単純な案を選ぶ",
+    "principle text added: 実装する機能・処理・状態・依存関係は、要求か保証のどれに必要かを示せるものだけにする",
+    "principle text added: 形式証明で保証した計算量を、恒久的な性能テストで重ねて確かめない",
+    "principle text added: 性能の実測は、時間やメモリを使っている所を見つけることと、計算のモデルで扱えない性能を確かめることに使う",
+    "principle text added: 性能を良くするために、今ある保証・読みやすさ・保守のしやすさを、不合理に犠牲にしない",
+    "principle text added: 要求と保証を保ったまま、要らない計算・メモリの使用・入出力を避ける（計算資源の合理性）",
+    "principle text added: 要求と保証を満たすために必要なものだけを、できるだけ単純に実装する（実装の必要最小性）",
+    "principle text added: 計算量の保証は、全体の性能を左右する処理に絞り、必要な分だけ行う",
+    "principle text added: 計算量を保証する仕組みも、必要最小限にし、製品の実行を要らずに遅くしない",
+    "principle text added: 計算量を保証する対象は、製品全体の性能か拡張性に影響する処理に絞り、処理の種類で選ぶ"
+   ],
+   "paths": []
+  },
+  {
+   "id": "D20-P2",
+   "title": "原則の求めを確かめる基準のうち、指示に無いものを決めた",
+   "choice": "単純さは、知っておくべき状態・分岐・依存関係の少なさで比べる。計算量の保証が無いときは、入力が限られている根拠か、まだ置かない理由と決める工程でもよい。実測は、選ばれる処理を作ったときと作り直したときに 1 度行う。どれもオーナーの決定ではないと、Index.lean と development-principles.md に書いた。",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "原則の一覧の文なので、後から直せる"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "製品の方針ではなく、開発の進め方である"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "原則の求めは変えず、確かめ方の基準を選んだ"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "確かめ方の選択"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "progress",
+    "checks",
+    "mechanism"
+   ],
+   "covers": [],
+   "paths": []
+  },
+  {
+   "id": "D20-P3",
+   "title": "判断の規則を 3 つ、質問を 5 つ加えた",
+   "choice": "部分が要るか（part-need）、選ばれる処理の計算量を述べたか（cost-statement）、証明した計算量を重ねるテストの禁止（cost-test）。以前の判断事項のうち、仕組みの領域に触れる 17 件に、新しい質問への答えを書き足した。判定はどれも変わらない。製品のコードの変化を仕組みの領域として見えるようにはせず、見えないことを文書に書いた。",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "原則の一覧の文なので、後から直せる"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "製品の方針ではなく、開発の進め方である"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "原則を当てはめる規則である"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "今ある判定の表への規則の割り当て"
+    },
+    "addsMechanism": {
+     "is": true,
+     "why": "規則と質問が増えた"
+    },
+    "needNamed": {
+     "is": true,
+     "why": "重要な変更を記録する実装者。部分の要否と計算量を、報告の前に問われる"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "開発の道具で、製品の部分ではない"
+    },
+    "dropsCheck": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "progress"
+   ],
+   "covers": [
+    "file changed (policy): principles/Principles/Decision/Model.lean",
+    "file changed (policy): principles/Principles/Decision/Proofs.lean",
+    "file changed (policy): principles/Principles/Decision/Rules.lean",
+    "file changed (policy): principles/Principles/Index.lean",
+    "file changed (policy): principles/Principles/Purposes.lean",
+    "file changed (checks): principles/scripts/decide.py"
+   ],
+   "paths": [
+    "principles/Principles/Decision/*",
+    "principles/scripts/decide.py"
+   ]
+  }
+ ]
+}
