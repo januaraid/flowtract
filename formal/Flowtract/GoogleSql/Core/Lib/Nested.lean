@@ -25,11 +25,12 @@ inductive Conv where
   | field (name : String) (c rest : Conv)
   deriving DecidableEq, Repr
 
-/-- 意味: 型の引数による制限。`chars` は `STRING(L)`、`octets` は `BYTES(L)`、`digits` は `NUMERIC(P, S)`（`big` なら `BIGNUMERIC(P, S)`）。 -/
+/-- 意味: 型の引数による制限。`chars` は `STRING(L)`、`octets` は `BYTES(L)`、`digits` は `NUMERIC(P, S)`（`big` なら `BIGNUMERIC(P, S)`）。
+制限の数は、関数の 2 番目からの引数に置く。 -/
 inductive TypeLimit where
-  | chars (max : Nat)
-  | octets (max : Nat)
-  | digits (big : Bool) (precision scale : Nat)
+  | chars
+  | octets
+  | digits (big : Bool)
   deriving DecidableEq, Repr
 
 namespace Conv
@@ -246,9 +247,13 @@ end Conv
 namespace TypeLimit
 
 def type : TypeLimit → SqlType
-  | .chars _ => .string
-  | .octets _ => .bytes
-  | .digits big _ _ => if big then .bignumeric else .numeric
+  | .chars => .string
+  | .octets => .bytes
+  | .digits big => if big then .bignumeric else .numeric
+
+def forms : TypeLimit → List (List SqlType)
+  | .digits big => [[(digits big).type, .int64], [(digits big).type, .int64, .int64]]
+  | l => [[l.type, .int64]]
 
 /-- 意味: 小数点以下 `units` 桁まで持つ数 `x` を、小数点以下 `scale` 桁に丸めたもの（ちょうど中間なら、0 から遠いほう）。丸めた後の桁が、全体で
 `precision` 桁を超えれば「なし」。 -/
@@ -256,13 +261,19 @@ def fit (units precision scale : Nat) (x : Int) : Option Int :=
   let y := roundHalfAway x (10 ^ (units - scale)) * (10 ^ (units - scale) : Nat)
   if y.natAbs < 10 ^ (precision - scale + units) then some y else none
 
-/-- 意味: NULL でない値に、制限を当てはめた結果。収まらなければエラー。 -/
-def run : TypeLimit → Datum → Except Err Value
-  | .chars n, .str s => if s.toList.length ≤ n then .ok (some (.str s)) else .error .overflow
-  | .octets n, .bytes bs => if bs.length ≤ n then .ok (some (.bytes bs)) else .error .overflow
-  | .digits false p s, .numeric x => CastFn.orErr .overflow ((fit 9 p s x).bind numericDatum?)
-  | .digits true p s, .bignumeric x => CastFn.orErr .overflow ((fit 38 p s x).bind bignumericDatum?)
-  | _, _ => .error .typeMismatch
+/-- 意味: NULL でない値に、制限を当てはめた結果。収まらなければエラー。`n` は長さか桁数、`scale` は小数点以下の桁数。 -/
+def run : TypeLimit → Nat → Nat → Datum → Except Err Value
+  | .chars, n, _, .str s => if s.toList.length ≤ n then .ok (some (.str s)) else .error .overflow
+  | .octets, n, _, .bytes bs => if bs.length ≤ n then .ok (some (.bytes bs)) else .error .overflow
+  | .digits false, n, scale, .numeric x => CastFn.orErr .overflow ((fit 9 n scale x).bind numericDatum?)
+  | .digits true, n, scale, .bignumeric x => CastFn.orErr .overflow ((fit 38 n scale x).bind bignumericDatum?)
+  | _, _, _, _ => .error .typeMismatch
+
+/-- 意味: 値と、制限の数からの結果。どれかが NULL なら NULL。小数点以下の桁数が無ければ 0。 -/
+def app (l : TypeLimit) : List Value → Except Err Value
+  | [some d, some (.int n)] => l.run n.toNat 0 d
+  | [some d, some (.int n), some (.int k)] => l.run n.toNat k.toNat d
+  | _ => .ok none
 
 theorem orErr_good {o : Option Datum} {u : SqlType} (h : ∀ d, o = some d → d.HasType u) :
     Conv.Good false (·.HasType u) (CastFn.orErr .overflow o) := by
@@ -276,32 +287,53 @@ theorem bound_good {o : Option Int} {g : Int → Option Datum} {u : SqlType} (h 
   | none => exact ⟨rfl, rfl, nofun⟩
   | some x => exact orErr_good (h x)
 
-theorem run_good {l : TypeLimit} {d : Datum} (hd : d.HasType l.type) : Conv.Good false (·.HasType l.type) (l.run d) := by
+theorem run_good {l : TypeLimit} {n k : Nat} {d : Datum} (hd : d.HasType l.type) : Conv.Good false (·.HasType l.type) (l.run n k d) := by
   cases l with
-  | chars n =>
+  | chars =>
     cases d <;> simp only [type, Datum.HasType] at hd
     simp only [run]; split
     · exact hasType_some.2 trivial
     · exact ⟨rfl, rfl, nofun⟩
-  | octets n =>
+  | octets =>
     cases d <;> simp only [type, Datum.HasType] at hd
     simp only [run]; split
     · exact hasType_some.2 trivial
     · exact ⟨rfl, rfl, nofun⟩
-  | digits big p s =>
+  | digits big =>
     cases big <;> cases d <;> simp only [type, Bool.false_eq_true, ↓reduceIte, Datum.HasType] at hd
-    · simp only [run]
-      exact bound_good fun _ => CastFn.numericDatum?_typed
-    · simp only [run]
-      have e : (digits true p s).type = .bignumeric := rfl
-      rw [e]
-      generalize fit 38 p s _ = o
+    · exact bound_good fun _ => CastFn.numericDatum?_typed
+    · have e : (digits true).type = .bignumeric := rfl
+      rw [e]; simp only [run]
+      generalize fit 38 n k _ = o
       exact bound_good fun _ => CastFn.bignumericDatum?_typed
 
+theorem app_good {l : TypeLimit} {ts : List SqlType} {vs : List Value} (hs : ts ∈ l.forms) (ht : Row.Typed vs ts) :
+    Conv.Good false (·.HasType l.type) (l.app vs) := by
+  have first : ts.head? = some l.type := by
+    cases l <;> simp only [forms, List.mem_cons, List.not_mem_nil, or_false] at hs
+    · rw [hs]; rfl
+    · rw [hs]; rfl
+    · rcases hs with hs | hs <;> rw [hs] <;> rfl
+  unfold app
+  split
+  all_goals first
+    | exact Value.null_hasType _
+    | (match ts, first, ht with
+       | _ :: _, h, ht => cases h; exact run_good ht.1)
+
+theorem run_size (l : TypeLimit) (n k : Nat) (d : Datum) (z : SizeKind) : l.run n k d ≠ .error (.size z) := by
+  intro h
+  cases l with
+  | digits big =>
+    cases big <;> cases d <;> simp only [run] at h <;> first
+      | exact CastFn.orErr_size (e := .overflow) nofun h
+      | cases h
+  | _ => cases d <;> simp only [run] at h <;> (try split at h) <;> cases h
+
 def text : TypeLimit → String
-  | .chars n => "STRING(" ++ toString n ++ ")"
-  | .octets n => "BYTES(" ++ toString n ++ ")"
-  | .digits big p s => (if big then "BIGNUMERIC(" else "NUMERIC(") ++ toString p ++ ", " ++ toString s ++ ")"
+  | .chars => "the length of a STRING(L)"
+  | .octets => "the length of a BYTES(L)"
+  | .digits big => (if big then "BIGNUMERIC" else "NUMERIC") ++ "(P, S)"
 
 end TypeLimit
 
@@ -358,13 +390,13 @@ namespace NestedFn
 
 def sig : NestedFn → List SqlType → Option SqlType
   | .convert c, [t] => c.to t
-  | .limit l, [t] => if t = l.type then some t else none
+  | .limit l, ts => if ts ∈ l.forms then some l.type else none
   | _, _ => none
 
 /-- 意味: 関数の値。引数が NULL なら NULL。 -/
 def app : NestedFn → List Value → Except Err Value
   | .convert c => strict1 c.run
-  | .limit l => strict1 l.run
+  | .limit l => l.app
 
 def total : NestedFn → Bool
   | .convert c => c.always
@@ -381,14 +413,10 @@ theorem good {f : NestedFn} {ts : List SqlType} {u : SqlType} {vs : List Value} 
       · exact Value.null_hasType _
       · exact Conv.run_good hs hx
   | limit l =>
-    match ts, hs with
-    | [t], hs =>
-      simp only [sig, Option.ite_none_right_eq_some, Option.some.injEq] at hs
-      obtain ⟨rfl, rfl⟩ := hs
-      obtain ⟨a, rfl, ha⟩ := typed_one ht
-      rcases ha.cases with rfl | ⟨x, rfl, hx⟩
-      · exact Value.null_hasType _
-      · exact TypeLimit.run_good hx
+    unfold sig at hs
+    simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hs
+    obtain ⟨hs, rfl⟩ := hs
+    exact TypeLimit.app_good hs ht
 
 theorem size (f : NestedFn) (vs : List Value) (k : SizeKind) : f.app vs ≠ .error (.size k) := by
   intro h
@@ -400,23 +428,18 @@ theorem size (f : NestedFn) (vs : List Value) (k : SizeKind) : f.app vs ≠ .err
     · exact Conv.run_size _ _ _ h
     · cases h
   | limit l =>
-    simp only [app, strict1] at h
+    simp only [app, TypeLimit.app] at h
     split at h
-    · cases h
-    · rename_i d
-      cases l with
-      | digits big p s =>
-        cases big <;> cases d <;> simp only [TypeLimit.run] at h <;> first
-          | exact CastFn.orErr_size (e := .overflow) nofun h
-          | cases h
-      | _ => cases d <;> simp only [TypeLimit.run] at h <;> (try split at h) <;> cases h
+    · exact TypeLimit.run_size _ _ _ _ _ h
+    · exact TypeLimit.run_size _ _ _ _ _ h
     · cases h
 
 def code : NestedFn → List Nat
   | .convert c => 0 :: c.code
-  | .limit (.chars n) => [1, 0, n]
-  | .limit (.octets n) => [1, 1, n]
-  | .limit (.digits big p s) => [1, 2, if big then 1 else 0, p, s]
+  | .limit .chars => [1]
+  | .limit .octets => [2]
+  | .limit (.digits false) => [3]
+  | .limit (.digits true) => [4]
 
 theorem code_inj {f g : NestedFn} (h : code f = code g) : f = g := by
   cases f with
@@ -425,39 +448,38 @@ theorem code_inj {f g : NestedFn} (h : code f = code g) : f = g := by
     | convert d =>
       simp only [code, List.cons.injEq, true_and] at h
       exact congrArg _ (Conv.code_inj (r := []) (s := []) (by simpa using h)).1
-    | limit l => cases l <;> simp [code] at h
+    | limit l => rcases l with _ | _ | _ | _ <;> simp [code] at h
   | limit l =>
     cases g with
-    | convert d => cases l <;> simp [code] at h
-    | limit m =>
-      cases l <;> cases m <;> simp [code] at h
-      · rw [h]
-      · rw [h]
-      · rename_i a _ _ b _ _
-        obtain ⟨h1, rfl, rfl⟩ := h
-        cases a <;> cases b <;> simp_all
+    | convert d => rcases l with _ | _ | _ | _ <;> simp [code] at h
+    | limit m => rcases l with _ | _ | _ | _ <;> rcases m with _ | _ | _ | _ <;> simp [code] at h <;> rfl
 
 end NestedFn
 
 instance : Family NestedFn where
   sig := NestedFn.sig
-  forms f := (listedTypes.filter fun t => (f.sig [t]).isSome).map fun t => [t]
+  forms
+    | .convert c => (listedTypes.filter fun t => (c.to t).isSome).map fun t => [t]
+    | .limit l => l.forms
   app := NestedFn.app
   total := NestedFn.total
   text
     | .convert _ => "a cast of the elements of an ARRAY or the fields of a STRUCT"
-    | .limit l => "the limit of the type " ++ l.text
+    | .limit l => l.text
   code := NestedFn.code
   ctor
     | .convert c => .mk "convert" [c.ctor]
-    | .limit (.chars n) => .mk "limit" [.mk "chars" [.nat n]]
-    | .limit (.octets n) => .mk "limit" [.mk "octets" [.nat n]]
-    | .limit (.digits big p s) => .mk "limit" [.mk "digits" [.mk (if big then "true" else "false") [], .nat p, .nat s]]
+    | .limit .chars => .mk "limit" [.mk "chars" []]
+    | .limit .octets => .mk "limit" [.mk "octets" []]
+    | .limit (.digits big) => .mk "limit" [.mk "digits" [.mk (if big then "true" else "false") []]]
   forms_all {f ts u _} hs h := by
-    match ts, h, hs with
-    | [t], h, hs => exact List.mem_map.2 ⟨t, List.mem_filter.2 ⟨h t (.head _), by rw [hs]; rfl⟩, rfl⟩
-    | [], _, hs => cases f <;> cases hs
-    | _ :: _ :: _, _, hs => cases f <;> cases hs
+    cases f with
+    | limit l => simp only [NestedFn.sig, Option.ite_none_right_eq_some] at hs; exact hs.1
+    | convert c =>
+      match ts, h, hs with
+      | [t], h, hs => exact List.mem_map.2 ⟨t, List.mem_filter.2 ⟨h t (.head _), by rw [show c.to t = _ from hs]; rfl⟩, rfl⟩
+      | [], _, hs => cases hs
+      | _ :: _ :: _, _, hs => cases hs
   code_inj := NestedFn.code_inj
   typed {f _ _ vs v} hs ht h := by
     have := NestedFn.good hs ht

@@ -146,6 +146,7 @@ def ctorSyn : Ctor → Syn
   | .nat n => .nat n
   | .str s => .str s
   | .type t => typeSyn t
+  | .types ts => .list (ts.map typeSyn)
 def ctorArgs : List Ctor → List (String × Syn)
   | [] => []
   | a :: as => ("function", ctorSyn a) :: ctorArgs as

@@ -599,7 +599,7 @@ theorem rsim_colExpr {O : Outer} {c : Col} {k : Bool} {e : Core.Expr} (hO : Sees
 
 theorem rsim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {op : Op} {s : Core.SqlType} {e : Core.Expr}
     (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = none) (hg : freshOf f.name = none)
-    (ht : t.sql? = some s) (ho : calledOp f.name (as.filterMap partOf) f.safe (some s) es.length = some op) (he : op.expr s es = some e)
+    (ht : t.sql? = some s) (ho : calledFor f (as.filterMap partOf) (some s) es.length = some op) (he : op.expr s es = some e)
     (L : RLSim (meaning D w node) x o w G node ρo cur (valueArgs as) es hs) :
     RSim (meaning D w node) x o w G node ρo cur (.call f t as) e hs := by
   intro ρ ρ' r hh hr tail
@@ -611,7 +611,7 @@ theorem rsim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
   · have hl := Each.length h1
     rw [List.length_map] at hl
     exact .call hn (operands_vals h2) (by simp only [meaning, hc, hg, ht, ← hl]; exact ⟨op, ho, rfl⟩)
-  · exact .callForm hn h2 ⟨hc, hg, op, early_called ho h5, h5⟩
+  · exact .callForm hn h2 ⟨hc, hg, (calledFor_early ho h5).1, op, (calledFor_early ho h5).2, h5⟩
 
 /-- The column a hoisted operator has appended. -/
 theorem tells_last {hs : List Hoist} {ρ ρ' : Row} (hl : ρ.length = cur.length) (h : HRuns w G node ρo hs ρ ρ') (v : Value) (tail : Row) :

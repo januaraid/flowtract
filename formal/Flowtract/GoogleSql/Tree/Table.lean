@@ -83,6 +83,42 @@ def Op.withSafe : Bool → Op → Option Op
 def calledOp (name : String) (parts : List Int) (safe : Bool) (t : Option SqlType) (n : Nat) : Option Op :=
   ((opOf name parts).bind (·.withSafe safe)).bind (·.at t n)
 
+/-- 意味: 意味が、引数の型によって変わる関数。STRUCT を含む値（欄の名前が要る）や RANGE を渡した JSON の関数と `FORMAT`、種類の違う値を並べた
+`JSON_ARRAY` と `JSON_OBJECT`、`TYPEOF`。および、解析器では関数の呼び出しでない式で、読み取りが、次の名前の呼び出しとして書くもの。
+* `$cast_format` — 書式を指定した `CAST`。引数は、値、書式、あればタイムゾーン。
+* `$type_length`、`$type_digits` — `STRING(L)`、`NUMERIC(P, S)` などの引数付きの型への `CAST` の、制限の部分。引数は、変換した値と、その数。
+* `$json_field` — JSON の欄の参照 `j.name`。引数は、JSON と、欄の名前。
+ほかの表（`ops`）で意味が決まる呼び出しでは「なし」。 -/
+def typedOf (f : Fn) : Option Core.Fn := do
+  let t ← f.sig.ret.type.bind (·.sql?)
+  let ts ← f.sig.args.mapM fun a => a.type.bind (·.sql?)
+  let typed (k : Core.TypedKind) : Option Core.Fn := if Core.TypedFact.wellFormed k ts then some (.builtin (.typed ⟨k, ts⟩)) else none
+  let beyond (g : Core.BuiltinFn) (k : Core.TypedKind) : Option Core.Fn := if (g.sig ts).isSome then none else typed k
+  match f.name with
+  | "GoogleSQL:$cast_format" => typed (.castTo t)
+  | "GoogleSQL:$type_length" => match t with
+    | .string => some (.lib (.nested (.limit .chars)))
+    | .bytes => some (.lib (.nested (.limit .octets)))
+    | _ => none
+  | "GoogleSQL:$type_digits" => match t with
+    | .numeric => some (.lib (.nested (.limit (.digits false))))
+    | .bignumeric => some (.lib (.nested (.limit (.digits true))))
+    | _ => none
+  | "GoogleSQL:$json_field" => some (.builtin (.json .subscript))
+  | "GoogleSQL:typeof" => typed .typeName
+  | "GoogleSQL:to_json" => beyond (.json .toJson) .toJson
+  | "GoogleSQL:to_json_string" => beyond (.json .toJsonString) .toJsonString
+  | "GoogleSQL:json_array" => beyond (.json .array) .jsonArray
+  | "GoogleSQL:json_object" => beyond (.json .object) .jsonObject
+  | "GoogleSQL:format" => beyond (.text .format) .format
+  | _ => none
+
+/-- 意味: 関数 `f` の、日付や時刻の部分の番号 `parts`、結果の型 `t`、引数の数 `n` での意味。引数の型によって意味の変わる関数では、その関数。 -/
+def calledFor (f : Fn) (parts : List Int) (t : Option SqlType) (n : Nat) : Option Op :=
+  match typedOf f with
+  | some g => some (castOp f.safe g)
+  | none => calledOp f.name parts f.safe t n
+
 /-- 意味: `a = b` の値。比べる型でない組はエラー。 -/
 def eqValue (a b : Value) : Except Err Value := Core.equal [a, b]
 

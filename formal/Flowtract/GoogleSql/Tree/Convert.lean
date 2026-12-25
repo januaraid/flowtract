@@ -544,7 +544,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
         if as.length ≠ 0 ∨ f.safe ∨ g.type ≠ s then refuse (bareFn f)
         .ok (.col (cur.length + hs.length), hs ++ [.fresh g])
       | none =>
-        let e ← orRefuse (bareFn f) ((calledOp f.name (as.filterMap partOf) f.safe (some s) es.length).bind (·.expr s es))
+        let e ← orRefuse (bareFn f) ((calledFor f (as.filterMap partOf) (some s) es.length).bind (·.expr s es))
         .ok (e, hs)
   | .cast t a safe => do
     let (e, hs) ← a.conv D W o cur
@@ -836,7 +836,7 @@ end
 def Decls.callReasons (D : Decls) (kind : CallKind) (name : String) (sig : Sig) : List ReadRefusal :=
   if D.externs.any fun e => decide (e.name = name ∧ e.context = sig.context) then [] else
   let known := match kind with
-    | .scalar => name ∈ lazyNames || ops.any (·.1.1 == name) || (freshOf name).isSome
+    | .scalar => name ∈ lazyNames || ops.any (·.1.1 == name) || (freshOf name).isSome || name == "GoogleSQL:typeof"
     | .aggregate => isAgg name
     | .window => isPos name || isAgg name
     | .table => false

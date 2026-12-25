@@ -284,6 +284,13 @@ structure Stmt where
   output : List (String × Col)
   scan : Scan
 
+/-- 意味: 解析器では関数の呼び出しでない式を、この木で呼び出しとして書くときの名前。書式を指定した `CAST`（`$cast_format`）、`STRING(L)` と `BYTES(L)`
+への `CAST` の長さの制限（`$type_length`）、`NUMERIC(P, S)` と `BIGNUMERIC(P, S)` への `CAST` の桁数の制限（`$type_digits`）、JSON の欄の参照（`$json_field`）。 -/
+def castFormatName : String := "GoogleSQL:$cast_format"
+def typeLengthName : String := "GoogleSQL:$type_length"
+def typeDigitsName : String := "GoogleSQL:$type_digits"
+def jsonFieldName : String := "GoogleSQL:$json_field"
+
 /-- 意味: 式の型。 -/
 def Expr.type : Expr → Ty
   | .lit t .. => t
