@@ -4798,6 +4798,79 @@ theorem sends_written (ctx : Context) (fr : Option Json) (e : Json) :
     obtain ⟨raw, h1, h2⟩ := Option.bind_eq_some_iff.1 hb
     exact ⟨h, hh, hr, raw, h1, h2⟩
 
+/-- 意味: 並び `sent` が、モデル `e` に `key` で書かれたフックのうち、dbt が実行するものの SQL のすべてを、書かれた順に並べたものから、空白だけのものを除いたものであること。
+どのフックの SQL も、名前の置き換え（`hookText`）で決まる。 -/
+def HooksSent (ctx : Context) (key : String) (e : Json) (sent : List String) : Prop :=
+  ∃ texts : List String, sent = texts.filter (!blankText ·) ∧
+    texts.map some = ((hooksOf key e).filter hookRuns).map fun h => (h.getStr? "sql").bind (hookText (hookNames ctx e))
+
+theorem hookSql_sent {ctx : Context} {key : String} {e : Json} (h : hookProblems ctx key e = []) : HooksSent ctx key e (hookSql ctx key e) := by
+  refine ⟨_, rfl, ?_⟩
+  have h : ∀ x ∈ (hooksOf key e).filter hookRuns, ∃ s, (x.getStr? "sql").bind (hookText (hookNames ctx e)) = some s := fun x hx => by
+    have hp := List.filterMap_eq_nil_iff.1 h x hx
+    cases hs : x.getStr? "sql" with
+    | none => rw [hs] at hp; cases hp
+    | some raw =>
+      cases ht : hookText (hookNames ctx e) raw with
+      | none => simp only [hs, ht, reduceCtorEq] at hp
+      | some s => exact ⟨s, ht⟩
+  generalize (hooksOf key e).filter hookRuns = l at h
+  induction l with
+  | nil => rfl
+  | cons x l ih =>
+    obtain ⟨s, hs⟩ := h x List.mem_cons_self
+    rw [List.filterMap_cons_some (f := fun h : Json => (h.getStr? "sql").bind fun raw => hookText (hookNames ctx e) raw) hs, List.map_cons, List.map_cons, hs, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
+
+/-- **No hook is left out in silence.**
+
+題名: 対応しているノードとして読み取った dbt のモデルと snapshot では、書かれたフックのうち dbt が実行するものは、空白だけのものを除いてすべて、書かれた順に、一つずつ別のジョブで、本体の文の前後に置かれる
+
+SQL を決められないフックが 1 つでもあれば、ノードは対応範囲外である。dbt が実行しない `transaction: false` のフックは、モデルでは警告が挙がり、snapshot では対応範囲外の理由になる
+（`snapshot_outside_hook`）。
+
+変数:
+* `ctx` — ノードを読むときの文脈。例: マニフェストから作ったもの
+* `inc` — 増分の状態のマニフェスト（あれば）。例: 2 つ目の `manifest.json` の値
+* `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
+* `e` — `nodes` の要素。例: `pre-hook` を 2 つ持つモデル
+* `path` — 実行の種類。例: 増分更新
+* `before` — 本体の前に送るフックの SQL
+* `job` — テーブルを書く文を含むジョブ
+* `after` — 本体の後に送るフックの SQL -/
+theorem hooks_kept (ctx : Context) (inc fr : Option Json) (e : Json) (h : (entryNode ctx inc fr e).unsupported = []) :
+    ∀ path, ∃ before job after, (entryNode ctx inc fr e).runs.on path = before.map ([.sql .before ·]) ++ [job] ++ after.map ([.sql .after ·]) ∧
+      job.getLast? = some Piece.main ∧ HooksSent ctx "pre-hook" e before ∧ HooksSent ctx "post-hook" e after := by
+  intro path
+  unfold entryNode at h ⊢
+  split at h
+  · rename_i hs
+    rw [ite_eq_left hs]
+    have hd : snapshotUnsupported ctx inc fr e = [] ∧ (snapshotNode ctx inc fr e).runs = snapshotRuns ctx e := by
+      unfold snapshotNode at h ⊢
+      split at h
+      · simp only [RawNode.unsupported, List.append_eq_nil_iff] at h
+        exact ⟨h.1.2, rfl⟩
+      · simp [RawNode.unsupported, supportedNodeKind] at h
+    have hp : settingProblems ctx e = [] := by
+      have := hd.1
+      simp only [snapshotUnsupported, List.append_eq_nil_iff] at this
+      simp only [this]
+    simp only [settingProblems, List.append_eq_nil_iff] at hp
+    rw [hd.2]
+    exact ⟨_, [.main], _, by cases path <;> rfl, rfl, hookSql_sent hp.1.1.1.1.1.1.1.1.1, hookSql_sent hp.1.1.1.1.1.1.1.1.2⟩
+  · rename_i hs
+    rw [ite_eq_right hs]
+    have hp : settingProblems ctx e = [] := Classical.byContradiction fun hn => unwritable_setting_unsupported ctx inc fr e (.inl hn) h
+    have hk : supportedNodeKind (nodeKind inc fr e) = true := by
+      cases hsk : supportedNodeKind (nodeKind inc fr e) with
+      | true => rfl
+      | false => simp [RawNode.unsupported, modelNode, hsk] at h
+    have hr : (modelNode ctx inc fr e).runs = runsOf ctx fr e := by simp [modelNode, hk]
+    simp only [settingProblems, List.append_eq_nil_iff] at hp
+    obtain ⟨job, h1, h2⟩ := (sends_written ctx fr e).1 path
+    rw [hr]
+    exact ⟨_, job, _, h2, h1, hookSql_sent hp.1.1.1.1.1.1.1.1.1, hookSql_sent hp.1.1.1.1.1.1.1.1.2⟩
+
 private theorem near_mem {es : List (String × Json)} {leaf group : String} {e : Json} {t : HookTable}
     (h : t ∈ ((es.filterMap fun kv => hookTable leaf group kv.2).filter fun x => (dependsOn e).contains x.1).map (·.2)) :
     ∃ kv ∈ es, idOf kv.2 ∈ dependsOn e ∧ kv.2.getStr? "name" = some t.name ∧ kv.2.getStr? group = t.group ∧

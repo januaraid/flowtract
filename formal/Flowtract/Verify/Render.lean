@@ -2237,7 +2237,7 @@ theorem PrintedPremise.asks_ne (p : PrintedPremise) : p.asks ≠ [] := by
 def PrintedPremise.own : PrintedPremise → List String
   | .premise (.inputSchema t) => [t.table ++ ": " ++ ", ".intercalate (t.columns.map (·.text)) ++ "."]
   | .premise (.existingSchema e) => [e.table ++ ": " ++ ", ".intercalate (e.columns.map fun c => c.name.getD "(unnamed)" ++ " " ++ c.type.text) ++ "."]
-  | .contract _ _ c => ["Digest of the contract with " ++ (contractRef c).1 ++ ": " ++ c.digest ++ "."]
+  | .contract _ _ c => [(contractRef c).1 ++ " (digest " ++ c.digest ++ ")."]
   | _ => []
 
 /-- 意味: 確認すること 1 つの、文の報告での行。ノードの送る文についてなら前にノードの名前を、容量についてなら後ろに、もとになったノードを書く。 -/
