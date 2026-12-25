@@ -1811,7 +1811,7 @@ def zoneFault? (done : List Done) : Option (String × String × String) :=
   let read (d : Done) : Option String := d.reads.find? fun v => vs.contains v && d.notes.contains (GoogleSql.Tree.underZone v)
   (done.find? fun d => (read d).isSome).map fun d =>
     (d.raw.name, "SQL", "the script sets @@time_zone and then reads the view " ++ (read d).getD "" ++
-      ", whose query depends on the default time zone. The documents do not say whether a view uses the time zone that the script sets. In a logical view write the time zone in its query. A materialized view is refused with such a conversion: let it keep the TIMESTAMP and compute the value in the statement that reads it, or make it a logical view")
+      ", which depends, itself or through a view that it reads, on the default time zone. The documents do not say whether a view uses the time zone that the script sets. Write the time zone in every constant with a time, and in a logical view in every conversion. A materialized view is refused with a conversion that names a zone: let it keep the TIMESTAMP and compute the value in the statement that reads it, or make it a logical view")
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
