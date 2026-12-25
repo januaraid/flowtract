@@ -133,8 +133,8 @@ example : definedFunctions "-- f\ncreate or replace function `p.d.f`(x INT64) as
 
 /-! ## The nodes -/
 
-/-- 意味: ノードが自分で送る SQL のうち、本体の文のほかのもの。 -/
-def RawNode.ownTexts (n : RawNode) : List String := ((n.runs.sqls.filter fun x => x.1 != .library).map (·.2)).eraseDups
+/-- 意味: ノードが自分で送る SQL のうち、本体の文のほかのもの。更新の文の前に置く `sql_header` を含む。 -/
+def RawNode.ownTexts (n : RawNode) : List String := ((n.runs.sqls.filter fun x => x.1 != .library).map (·.2) ++ n.updateHeader).eraseDups
 
 /-- 意味: ノードが自分で定義する、ジョブの後にも残る関数の名前。成果物が名前を述べているものと、送る SQL に見つけたもの。 -/
 def RawNode.defines (n : RawNode) : List String := (n.defined ++ n.ownTexts.flatMap definedFunctions).eraseDups

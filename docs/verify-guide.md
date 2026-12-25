@@ -1010,7 +1010,7 @@ END IF;
 
 `instruct` の骨組みでは、変数と条件が、それぞれ 1 行のテーブルになり、条件の付いた文は `Closure.Steps.gated`（配列か FLOAT64 の列があれば `Closure.StoredSteps.gated`）で進む。示すことは次のとおり。
 
-1. **変数の値。** `Rel.assigned_risks`・`Rel.assigned_rows` と、`COUNT(*)` なら `Rel.count_rows` から、`n` は行の数か NULL である。
+1. **変数の値。** `Rel.assigned_risks`・`Rel.assigned_rows` と、`COUNT(*)` なら `Rel.count_rows` から、`n` は行の数である。
 2. **条件の値。** 条件の文が失敗しないことは `Rel.reads_variable`、その 1 行は `Rel.variable_select` で分かる。
 3. **条件が成り立つときだけ、文が失敗しないこと。** `Closure.Steps.gated` は、条件のテーブルが TRUE の 1 行であること（`ho`）を仮定として渡す。ここから `0 < n` を取り出す。割り算が出会う行は `Rel.variable_reach` が述べ、
    正の数による `DIV` が失敗しないことは `Expr.div_errs` で示せる。

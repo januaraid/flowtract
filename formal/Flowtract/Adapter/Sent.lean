@@ -120,12 +120,57 @@ def RawNode.staging? (n : RawNode) : Option (String × Bool) :=
   | some (.dbt d) => if d.compared then some (n.name ++ "__dbt_tmp", true) else none
   | _ => none
 
-/-- 意味: 更新の文に書き込まれる、作者の書いた条件や式。Dataform の条件と、dbt の `snapshot` のキー、更新の時刻、開いている記録の終わりの式。 -/
+/-! The next functions take every declaration apart field by field, without a wildcard over its fields: a field that is added to a declaration does not pass
+unnoticed, and it has to be decided whether its text gets into a statement. A field whose name begins with `_` adds nothing to the list here: it puts no text
+of the author into the statement, or (`_header`) its text is a statement of its own and is listed by `RawNode.updateHeader`. -/
+
+/-- 意味: パーティションの宣言のうち、文に書き込まれるもの。 -/
+def PartitionSpec.texts : PartitionSpec → List String
+  | ⟨field, dataType, granularity, range⟩ => [field, dataType, granularity] ++ range.toList.flatMap fun r => [r.1, r.2.1, r.2.2]
+
+/-- 意味: Dataform の更新の文に書き込まれる、作者の書いた条件や式。 -/
+def DataformUpdate.texts : DataformUpdate → List String
+  | ⟨method, condition, partitionFilter, predicates, _compared⟩ =>
+    (match method with
+      | .insert => []
+      | .merge keys => keys
+      | .overwrite partitionBy => [partitionBy]) ++ condition.toList ++ partitionFilter.toList ++ predicates
+
+/-- 意味: dbt の増分モデルの更新の文に書き込まれる、作者の書いた条件や式。`sql_header` は、式ではなく文なので、含まない（`RawNode.updateHeader`）。
+`merge_exclude_columns` の名前は、列を選ぶのに使うだけで、書き込まれない。 -/
+def DbtUpdate.texts : DbtUpdate → List String
+  | ⟨method, predicates, partition, _requireFilter, updateColumns, _excludeColumns, _compared, _header, contract, clusterBy, _declarations, _copied⟩ =>
+    (match method with
+      | .merge .none => []
+      | .merge (.columns names) => names
+      | .merge (.expression written) => [written]
+      | .overwriteDynamic p => p.texts
+      | .overwriteStatic p partitions => p.texts ++ partitions) ++ predicates ++ partition.toList.flatMap (·.texts) ++ updateColumns ++
+        (contract.flatMap fun c => [c.name, c.dataType]) ++ clusterBy
+
+/-- 意味: dbt の `snapshot` の文に書き込まれる、作者の書いた条件や式。 -/
+def SnapshotUpdate.texts : SnapshotUpdate → List String
+  | ⟨strategy, key, _hardDeletes, validToCurrent, names, partition, clusterBy⟩ =>
+    (match strategy with
+      | .timestamp updatedAt => [updatedAt]
+      | .check columns updatedAt => (columns.getD []) ++ updatedAt.toList) ++ key.expressions ++ validToCurrent.toList ++
+      (match names with
+        | ⟨validFrom, validTo, scdId, updatedAt, isDeleted⟩ => [validFrom, validTo, scdId, updatedAt, isDeleted]) ++
+      partition.toList.flatMap (·.texts) ++ clusterBy
+
+/-- 意味: 更新の文に書き込まれる、作者の書いた条件や式。キー、行や更新先を絞る条件、パーティションの宣言と値、書き込む列の名前など。 -/
 def RawNode.conditions (n : RawNode) : List String :=
   match (n.incremental.map (·.statement) : Option UpdateStatement) with
-  | some (.dataform d) => d.partitionFilter.toList ++ d.predicates
-  | some (.snapshot u) => u.strategy.updated :: (u.key.expressions ++ u.validToCurrent.toList)
-  | _ => []
+  | some (.dataform d) => d.texts
+  | some (.dbt d) => d.texts
+  | some (.snapshot u) => u.texts
+  | some (.unknown _) | none => []
+
+/-- 意味: 更新の文と同じジョブで送る、dbt の `sql_header`（増分のコンパイル結果のもの）。`RawNode.runs` には現れない。 -/
+def RawNode.updateHeader (n : RawNode) : List String :=
+  match (n.incremental.map (·.statement) : Option UpdateStatement) with
+  | some (.dbt d) => d.header.toList
+  | some (.dataform _) | some (.snapshot _) | some (.unknown _) | none => []
 
 /-- 意味: dbt の `snapshot` の更新の文を、作られるテーブルの列が `columns` であるときに、正確に書けない理由。ほかのノードと、
 更新でない実行では「なし」。 -/
@@ -140,7 +185,7 @@ def RawNode.written (n : RawNode) : List String :=
 
 /-- 意味: 作者の書いた SQL の中にある、ツールか Flowtract が文に書き加える名前。あれば、取り違えるので断る。大文字と小文字は区別しない。 -/
 def RawNode.taken? (n : RawNode) : Option String :=
-  let texts := n.written ++ n.runs.sqls.map (·.2)
+  let texts := n.written ++ n.runs.sqls.map (·.2) ++ n.updateHeader
   (["__dbt_tmp", dataformStaging, nullsFlag] ++ dataformDeclared).find? fun t => texts.any fun s => (s.toLower.splitOn t.toLower).length > 1
 
 /-! ## What the texts keep -/
