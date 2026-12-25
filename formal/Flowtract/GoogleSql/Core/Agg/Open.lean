@@ -176,17 +176,20 @@ def Stat.least : Stat → Nat
   | .varSamp | .stddevSamp => 2
 
 /-- An overflow is taken as possible where the squares of the values may be too large; BigQuery was seen to return infinity there, which `fact` permits too.
-For a single infinite value the page says both 0 ("a single non-NULL input") and NaN ("any input value is positive infinity"); the source and BigQuery give NaN.
+For a single value that is NaN or infinite two rules of the page meet: 0 ("a single non-NULL input"), or NULL for the sample ("fewer than two non-NULL
+inputs"), and NaN ("any input value is NaN"). Both are permitted. The source and BigQuery give NULL for the sample and NaN for the population.
 
-意味: 分散と標準偏差。NULL でない値が足りなければ NULL。有限でない値があれば NaN。母集団についての値は、値が 1 つなら 0。ほかでは、0 以上。 -/
+意味: 分散と標準偏差。NULL でない値が足りなければ NULL。有限でない値があれば NaN。母集団についての値は、値が 1 つなら 0。ほかでは、0 以上。有限でない値が 1 つだけのときは、
+どちらの規則による結果もありうる。 -/
 def statAgg (s : Stat) : OpenAgg where
   text := s.text
   sig ts := if ts = [.int64] ∨ ts = [.numeric] ∨ ts = [.bignumeric] ∨ ts = [.float64] then some .float64 else none
   ret := .float64
-  null rows := decide ((datums rows).length < s.least)
+  null rows := decide ((datums rows).length < s.least) && (datums rows).all (·.finite)
+  mayNull rows := decide ((datums rows).length < s.least)
   fails rows := errUnless (allSmall rows) .overflow
   fact rows d :=
-    if (datums rows).any (!·.finite) then d.isNaN
+    if (datums rows).any (!·.finite) then d.isNaN || (decide (s.least = 1 ∧ (datums rows).length = 1) && d.nonNeg && d.nonPos)
     else !allSmall rows || (d.nonNeg && (decide ((datums rows).length ≠ 1) || d.nonPos))
   sample rows := if (datums rows).any (!·.finite) then floatNaN else floatZero
 
@@ -197,7 +200,7 @@ theorem statAgg_ok (s : Stat) : (statAgg s).Ok where
   sample {ts t rows} _ _ _ _ := by
     simp only [OpenAgg.Fits, statAgg]
     split
-    · exact ⟨trivial, by decide⟩
+    · exact ⟨trivial, by simp [show Datum.isNaN floatNaN = true by decide]⟩
     · refine ⟨trivial, ?_⟩
       have h2 : Datum.nonNeg floatZero = true := by decide
       have h3 : Datum.nonPos floatZero = true := by decide
@@ -219,7 +222,8 @@ def PairStat.least : PairStat → Nat
 def pairsOf (rows : List Row) : List (Datum × Datum) :=
   rows.filterMap fun | [some a, some b] => some (a, b) | _ => none
 
-/-- 意味: 相関係数と共分散。NULL を含む組は数えない。組が足りなければ NULL。有限でない値があれば NaN。相関係数は、NaN か、−1 以上 1 以下（丸めの誤差は、
+/-- 意味: 相関係数と共分散。NULL を含む組は数えない。組が足りなければ NULL。有限でない値があれば NaN。両方に当たるとき
+（組が 1 つで、有限でない値がある）は、どちらの結果もありうる（`statAgg` と同じ）。相関係数は、NaN か、−1 以上 1 以下（丸めの誤差は、
 文書に書かれていないので、範囲については何も述べない）。母集団の共分散は、組が 1 つなら 0。 -/
 def pairAgg (s : PairStat) : OpenAgg where
   text := s.text
@@ -227,10 +231,12 @@ def pairAgg (s : PairStat) : OpenAgg where
     | [a, b] => if a = b ∧ (a = .int64 ∨ a = .numeric ∨ a = .bignumeric ∨ a = .float64) then some .float64 else none
     | _ => none
   ret := .float64
-  null rows := decide ((pairsOf rows).length < s.least)
+  null rows := decide ((pairsOf rows).length < s.least) && (pairsOf rows).all fun p => p.1.finite && p.2.finite
+  mayNull rows := decide ((pairsOf rows).length < s.least)
   fails rows := errUnless ((pairsOf rows).all fun p => p.1.small rows.length && p.2.small rows.length) .overflow
   fact rows d :=
-    if (pairsOf rows).any (fun p => !p.1.finite || !p.2.finite) then d.isNaN
+    if (pairsOf rows).any (fun p => !p.1.finite || !p.2.finite) then
+      d.isNaN || (decide (s = .covarPop ∧ (pairsOf rows).length = 1) && d.nonNeg && d.nonPos)
     else !decide (s = .covarPop ∧ (pairsOf rows).length = 1) || (d.nonNeg && d.nonPos)
   sample rows := if (pairsOf rows).any (fun p => !p.1.finite || !p.2.finite) then floatNaN else floatZero
 
@@ -249,7 +255,7 @@ theorem pairAgg_ok (s : PairStat) : (pairAgg s).Ok where
   sample {ts t rows} _ _ _ _ := by
     simp only [OpenAgg.Fits, pairAgg]
     split
-    · exact ⟨trivial, by decide⟩
+    · exact ⟨trivial, by simp [show Datum.isNaN floatNaN = true by decide]⟩
     · refine ⟨trivial, ?_⟩
       have h2 : Datum.nonNeg floatZero = true := by decide
       have h3 : Datum.nonPos floatZero = true := by decide
@@ -472,6 +478,11 @@ def makes : Sketch → Bool
   | hllInit | kllInitInt | kllInitFloat => true
   | _ => false
 
+/-- 意味: スケッチから分位の値を読む関数であること。 -/
+def quantiles : Sketch → Bool
+  | kllMergeInt | kllMergeFloat | kllPointInt | kllPointFloat => true
+  | _ => false
+
 /-- 意味: スケッチのほかの引数（精度、重み、分位の個数、分位の位置）が、文書にある範囲にあること。書かれていなければ、既定の値である。 -/
 def paramsFit : Sketch → Row → Bool
   | hllInit, r => within r[1]? 10 24
@@ -498,13 +509,14 @@ def nullTold : Sketch → List Row → Bool
   | _, _ => false
 
 /-- 意味: スケッチの集約関数。NULL でない値が 1 つも無いとき、`HLL_COUNT.MERGE` は 0。文書が NULL になると述べている関数は NULL。ほかの関数については、文書に
-書かれていないので、NULL も、NULL でない値もありうる。 -/
+書かれていないので、NULL も、NULL でない値もありうる。分位の値を読む関数は、NULL でないスケッチがあっても NULL になりうる。値を 1 つも
+含まないスケッチがありうるかも、その分位も、文書に書かれていない。 -/
 def agg (s : Sketch) : OpenAgg where
   text := s.text
   sig ts := if s.takes ts = true then some s.ret else none
   ret := s.ret
   null rows := s.nullTold rows && noValue rows
-  mayNull rows := decide (s ≠ hllMerge) && noValue rows
+  mayNull rows := decide (s ≠ hllMerge) && (s.quantiles || noValue rows)
   fails rows := errUnless (s.safe rows) .argument
   fact rows d := !decide (s = hllMerge) || (d.nonNeg && (!noValue rows || d.nonPos))
   sample _ := s.ret.someValue

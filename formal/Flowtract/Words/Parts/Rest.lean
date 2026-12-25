@@ -1,5 +1,6 @@
 import Flowtract.Words.Parts.Funcs
 import Flowtract.Words.Functions
+import Flowtract.GoogleSql.Tree.Sem
 
 /-! # Flowtract.Words.Parts.Rest — words for functions of which the documentation leaves a corner open -/
 
@@ -7,7 +8,7 @@ open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
 
 namespace Flowtract.Words
 
-reading_phrase rsTwofold (f : TwofoldFact) : "{f}" := BuiltinFn.twofold f
+reading_phrase rsTwofold (f : TwofoldFact) : "読み方が 1 つに決まらない{f}" := BuiltinFn.twofold f
 reading_noun rsTwofoldFact : "文書だけでは結果が決まらない引数が一部にある関数" := TwofoldFact
 reading_phrase rsSlice (t : SqlType) : "要素の型が{t}の配列の、位置の範囲で決まる一部（ARRAY_SLICE）"
   note "始まりも終わりも配列の先頭より前にあるときは、空の配列も、先頭の要素だけの配列も、ありうる結果とする。" := TwofoldFact.slice t
@@ -26,5 +27,11 @@ reading_phrase rsFirst (f : TwofoldFact) (vs : List Value) : "引数{vs}での{f
 reading_phrase rsOther (f : TwofoldFact) (vs : List Value) : "引数{vs}での{f}の、文書の別の読み方による結果（違いが無ければ値なし）" := f.other vs
 reading_phrase rsStrict (f : TwofoldFact) : "{f}は、引数が NULL のとき、そのときに限って NULL を返すかどうか" := f.strict
 reading_phrase rsTypes (f : TwofoldFact) : "{f}の引数の型の並び" := f.types
+reading_phrase rsPresent (m : AggMods) (rows : List Row) : "行の並び{rows}のうち、修飾{m}の付いた集約関数の最初の引数が NULL でない行" := m.present rows
+reading_phrase rsGiven (a : AggFn) (m : AggMods) (v : Value) (rows : List Row) : "集約関数{a}が、修飾{m}の下で、行の並び{rows}から受け取る行（{v}は、エンジンの選ぶ値）"
+  note "HAVING の付いた ANY_VALUE は、値が NULL の行を、先に除いても、除かなくてもよい。ほかの関数は、すべての行を受け取る。" := a.given m v rows
+reading_phrase rsReadFrom (f : Tree.Fn) (h : Option String) (k : Nat) (rows used : List (List Value)) :
+    "行の並び{used}は、関数{f}（HAVING：{h}、引数の列の数：{k}）が、行の並び{rows}から受け取りうるもの" := Tree.ReadFrom f h k rows used
+reading_phrase rsQuantiles (s : Sketch) : "{s}が、スケッチから分位の値を読む関数かどうか" := s.quantiles
 
 end Flowtract.Words

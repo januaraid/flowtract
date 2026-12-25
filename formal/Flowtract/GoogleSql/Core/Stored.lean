@@ -7,14 +7,14 @@ Inside a statement an array may be NULL and may have NULL elements. The result o
 is written to a table or returned, and there three rules of BigQuery apply, at every depth:
 
 * an array with a NULL element is a **run-time error**;
-* a NULL array becomes an **empty array**.
+* a NULL array becomes an **empty array**;
+* a FLOAT64 -0.0 becomes **0.0** (`plusZero`).
 
-A third rule is not modelled: by the page "Data types" a FLOAT64 -0.0 cannot be stored in a table. BigQuery was seen to store 0.0, also
-inside an array and a STRUCT, and not to fail (CREATE TABLE AS SELECT, INSERT). Here -0.0 stays as it is. So the rows of the
-model and the stored ones can differ in signs of zeros, and a zero computed from them can have the other sign too. Therefore no value that
-depends on the sign of a zero argument by more than the sign of a zero is settled: `NumberFact.ieeeAt`, `NumberFact.atan2At`, `writeFloat`,
-`scalarJsonString`, FORMAT. **Rule for a new function**: its known values and its facts must hold for a zero of either sign. What this does not cover is in the trust statements (`Translate.trustStatements`): an
-unsettled function, and an external one with the clause `Contract.same`, has one value for one argument in a run, and Lean's `=` tells the zeros apart.
+Ground of the third: the page "Data types" says that -0.0 cannot be stored in a table, not what happens instead. BigQuery was seen to store 0.0, also
+inside an array and a STRUCT, and not to fail (CREATE TABLE AS SELECT, INSERT; UPDATE and MERGE were not observed). Within a statement a zero keeps its sign, and
+no value that depends on the sign of a zero argument by more than the sign of a zero is settled: `NumberFact.ieeeAt`, `NumberFact.atan2At`, `writeFloat`,
+`scalarJsonString`, FORMAT. **Rule for a new function**: its known values and its facts must hold for a zero of either sign. The rule is also applied to a target that is a
+view, where nothing is stored and a reader may see -0.0: that is in the trust statements (`Translate.trustStatements`).
 
 `Row.write` is this one rule: the row that arrives, or `none` for the error. It needs the types,
 because a NULL does not say that it is an array. `Core.Closure` applies it to the result of

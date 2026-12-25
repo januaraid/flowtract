@@ -238,7 +238,7 @@ def noInterferencePremise : String :=
 
 /-- 意味: フレームワークが、Flowtract が成果物から書いた文をそのまま送ることを、外部で確認する前提として述べる文。 -/
 def standardStatementsPremise : String :=
-  "The framework creates and updates the tables with exactly the statements that Flowtract writes for the declared settings: their texts, their order and their division into jobs, including the statements before and after the query of a node. The compiled artifacts hold the queries and the declared settings, not these statements. Flowtract verifies what the statements do; that the framework sends them was compared with a finite number of runs of the examined versions, and is not proved."
+  "The framework creates and updates the tables with exactly the statements that Flowtract writes for the declared settings: their texts, their order and their division into jobs, including the statements before and after the query of a node. No job of several statements is sent again after a run of it that stopped part way, because a part of the statements may have been carried out then and would be carried out twice (Dataform can repeat the script of a table after an internal error of BigQuery and with --action-retry-limit; dbt can repeat a job with job_retries). The compiled artifacts hold the queries and the declared settings, not these statements. Flowtract verifies what the statements do; that the framework sends them was compared with a finite number of runs of the examined versions, and is not proved."
 
 /-- The premises of every later verification result about a target that the reading cannot
 establish and that have to be confirmed outside Flowtract.

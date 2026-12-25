@@ -286,8 +286,7 @@ def freshNames : List (String × Core.FreshFn) := [("GoogleSQL:rand", .rand), ("
 /-- 意味: 名前 `name` の、呼び出すたびに新しい値を返す関数。 -/
 def freshOf (name : String) : Option Core.FreshFn := freshNames.lookup name
 
-/-- 意味: 解析器での `ANY_VALUE`、`MAX_BY`、`MIN_BY` の名前。 -/
-def anyValueName : String := "GoogleSQL:any_value"
+/-- 意味: 解析器での `MAX_BY` と `MIN_BY` の名前。 -/
 def maxByName : String := "GoogleSQL:max_by"
 def minByName : String := "GoogleSQL:min_by"
 

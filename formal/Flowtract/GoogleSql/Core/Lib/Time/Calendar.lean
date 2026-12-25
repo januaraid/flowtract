@@ -194,7 +194,11 @@ def shiftMicros (p : TimePart) (t n : Int) : Int :=
 def truncMicros (p : TimePart) (t : Int) : Int :=
   if p.isTime then t - t % p.micros else truncDate p (t / dayMicros) * dayMicros
 
-/-- 意味: DATETIME か TIME の `b` から `a` までの間に越える、単位 `p` の境の数。 -/
+/-- Ground: "Gets the number of unit boundaries between two DATETIME values" (page of DATETIME_DIFF, its first sentence). The same page also speaks of decimals
+that are truncated, which read by itself would give another number for 09:59:59 to 10:00:01 in hours; the source counts the boundaries (`DiffDatetimes`),
+and BigQuery was seen to do so.
+
+意味: DATETIME か TIME の `b` から `a` までの間に越える、単位 `p` の境の数。 -/
 def diffMicros (p : TimePart) (a b : Int) : Int :=
   if p.isTime then a / p.micros - b / p.micros else diffDate p (a / dayMicros) (b / dayMicros)
 

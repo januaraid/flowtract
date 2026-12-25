@@ -50,7 +50,7 @@ def SqlType.summed : SqlType → Bool
   | _ => false
 
 /-- As for INT64 (`sumDen`): the documentation says that SUM fails on overflow and does not say whether an intermediate sum
-may overflow where the result does not. So the error is permitted whenever some order of adding could overflow: the sum of
+may overflow where the result does not. The rows of a frame are added by themselves: the compliance tests of GoogleSQL (`analytic_sum.test`, `analytic_avg.test`) exclude an effect of a row that has left the frame. So the error is permitted whenever some order of adding could overflow: the sum of
 the positive or that of the negative numbers is outside the type.
 
 意味: どの順に足しても、途中で型の範囲を出ないこと。正の数だけの合計と、負の数だけの合計が、どちらも型の範囲にある。 -/
@@ -71,7 +71,9 @@ theorem inType_judged {t : SqlType} {d : Datum} : Judged (inType t d) t := by
 def sumValue (t : SqlType) (rows : List Row) : Except Err Value :=
   if (datums rows).isEmpty then .ok none else inType t (t.build (sumParts id (datums rows)))
 
-/-- The source adds in a wider integer and checks the average only (`SumAggregator::GetAverage`, public/numeric_value.cc).
+/-- The source adds in a wider integer and checks the average only (`SumAggregator::GetAverage`, public/numeric_value.cc). The documentation does not say how the
+last digit comes about. That it is rounded half away from zero is read from the source (`DivAndRoundAwayFromZero`, the same place), and three averages of BigQuery
+agreed with it (December 2026).
 
 意味: NUMERIC と BIGNUMERIC の平均。正確な合計を行数で割り、型の最後の桁に丸める。 -/
 def avgValue (t : SqlType) (rows : List Row) : Except Err Value :=

@@ -56,14 +56,17 @@ def cut (distinct ignoreNulls : Bool) (limit : Option Nat) (rows : List Row) : L
   | some n => rows.take n
   | none => rows
 
-/-- HAVING comes before the NULLs are left out, as "Aggregate function calls" lists the clauses. The page of ANY_VALUE can be read the other way ("rows for
-which expression is NULL aren't considered"); the reference implementation and BigQuery follow the list: ANY_VALUE(x HAVING MAX y) is NULL if x is NULL where y
-is greatest.
+/-- HAVING comes before the NULLs are left out, as "Aggregate function calls" lists the clauses, and the clause is applied before the function, which "needs to
+summarize an empty group" where it leaves no row: then the value is the one of an empty group (NULL for `ARRAY_AGG`; BigQuery was seen to give it too). For
+ANY_VALUE the page can be read the other way; `AggFn.given` permits both.
 
 意味: 関数に渡す引数の行の並び。グループの行を `ORDER BY` の順に並べ、`HAVING` に合う行を選び、関数に渡す列だけを取り出し、NULL を除き
 （`IGNORE NULLS`）、重複を除き（`DISTINCT`）、先頭の `LIMIT` 個を取る。 -/
 def apply (m : AggMods) (rows : List Row) : List Row :=
   cut m.distinct m.ignoreNulls m.limit ((m.kept (m.arranged rows)).map (·.take m.args))
+
+/-- 意味: 1 つ目の引数が NULL でない行。 -/
+def present (m : AggMods) (rows : List Row) : List Row := rows.filter fun r => ((r.take m.args).headD none).isSome
 
 /-- 意味: 引数の型が、指定に合うこと。`DISTINCT` では等しいかどうかを比べられる型、`HAVING` と `ORDER BY` では大小を比べられる型であること。 -/
 def Accepts (m : AggMods) (ts : List SqlType) : Prop :=

@@ -25,8 +25,12 @@ reading_phrase srdScopeTableCols (t : Tree.ScopeTable) : "{t}の列名と型の�
 reading_phrase srdScopeTableLimits (t : Tree.ScopeTable) : "{t}の列ごとの制限" note "NULL を受け付けるか、文字列やバイト列の長さの上限。" := t.limits
 reading_phrase srdScopeTableMade (t : Tree.ScopeTable) : "{t}のテーブルがスクリプトの中で作られたかどうか" := t.made
 reading_phrase srdScopeTableDefaults (t : Tree.ScopeTable) : "{t}の列ごとの既定の値" note "並びに無い列の既定の値は、分からない。" := t.defaults
-reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) :
-    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds
+reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) (f x : Bool) :
+    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}、パーティションの条件を求める設定か：{f}、期限があるか：{x}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds f x
+reading_phrase srdScopeTableFiltered (t : Tree.ScopeTable) : "{t}のテーブルが、パーティションの条件を求める設定で作られたかどうか" := t.filtered
+reading_phrase srdScopeTableExpires (t : Tree.ScopeTable) : "{t}のテーブルが、期限を付けて作られたかどうか" := t.expires
+reading_phrase srdFilterNote (n : String) : "テーブル{n}がパーティションの条件を求めることについて、外部で確認する文章" := Tree.filterNote n
+reading_phrase srdSetsExpiry (os : List Tree.RawOption) : "新しいテーブルのオプション{os}に、期限があるかどうか" := Tree.setsExpiry os
 reading_noun srdDefault : "列の既定の値" note "文が値を与えない列に入る値について、分かっていること。" := Tree.Default
 reading_phrase srdDefaultNone : "既定の値が無いこと" note "NULL が入る。" := Tree.Default.none
 reading_phrase srdDefaultExpr (k : Tree.Kept) (e : Tree.Expr) : "既定の値の式{e}（書かれた式の写し：{k}）" := Tree.Default.expr k e

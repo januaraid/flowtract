@@ -212,7 +212,7 @@ def Column.optional (c : Column) : Column :=
   { c with type := c.type.optional, mode := if c.mode = .required then .nullable else c.mode }
 
 /-- 意味: 名前が `*` で終わる宣言なら、ワイルドカードテーブルの宣言にする。どのテーブルの行かを表す疑似列 `_TABLE_SUFFIX` を加え、REQUIRED の列と
-STRUCT の中の REQUIRED の項目を NULLABLE にする。古いテーブルに無い列は、その行では NULL になり、古いテーブルでは REQUIRED でないこともあるからである。 -/
+STRUCT の中の REQUIRED の項目を NULLABLE にする。古いテーブルに無い列は、その行では NULL になり、古いテーブルでは REQUIRED でないこともあるからである。REPEATED の列は、どのテーブルにも有ることを前提とする（`Translate.pseudoStatement`）。 -/
 def Table.forWildcard (t : Table) : Table :=
   if t.wildcard then
     { t with columns := (t.columns.filter (·.name ≠ "_TABLE_SUFFIX")).map Column.optional ++
