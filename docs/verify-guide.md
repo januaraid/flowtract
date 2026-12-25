@@ -294,18 +294,18 @@ def gradesAgree : ReqDef :=
 ```
 
 3. `flowtract translate` で、契約が SQL の呼び出しに使われること（答えの `contracts`）と、外部で確かめる前提を見る。あとは 4 章と 5 章のとおりに進める。
-   証明の中で契約を使うところは、次の形になる。`E` は 1 回の実行、`n` と `m` は 2 つの呼び出しのノード、`p` と `q` はノードの中での場所である（`model` は、生成されたモジュールの定義。証明のモジュールでは、
+   証明の中で契約を使うところは、次の形になる。`E` は 1 回の実行、`s` と `s'` は 2 つの呼び出しの場所（ノードと、その中での位置）である（`model` は、生成されたモジュールの定義。証明のモジュールでは、
    `Flowtract`、`Flowtract.Verify`、`Flowtract.GoogleSql.Core` と、生成されたモジュールの名前空間を開いておく）。
 
 ```lean
 /-- 題名: 契約の `same` により、どのノードのどの呼び出しでも、同じ顧客番号の格付けは等しい -/
 theorem equal {E : RunWorld} (hE : E.Conforms (model.decls contracts).contracts)
-    {n m : String} {p q : List Nat} {a v u : Value} (ha : Row.Typed [a] [.int64])
-    (h1 : E.ext ⟨n, p⟩ grade.callee ⟨[], [[a]]⟩ = .ok [[v]])
-    (h2 : E.ext ⟨m, q⟩ grade.callee ⟨[], [[a]]⟩ = .ok [[u]]) : v = u := by
+    {s s' : Site} {a v u : Value} (ha : Row.Typed [a] [.int64])
+    (h1 : E.ext s grade.callee ⟨[], [[a]]⟩ = .ok [[v]])
+    (h2 : E.ext s' grade.callee ⟨[], [[a]]⟩ = .ok [[u]]) : v = u := by
   have typed : grade.TypedArgs ⟨[], [[a]]⟩ :=
     ⟨trivial, fun _ hr => List.mem_singleton.1 hr ▸ ha, fun _ => rfl⟩
-  have := (hE n grade List.mem_cons_self).same _ rfl ⟨n, p⟩ ⟨m, q⟩ _ _ _ _
+  have := (hE s.node grade List.mem_cons_self).same _ rfl s s' _ _ _ _
     trivial typed typed (grade.alike_refl _ _) h1 h2
   simpa using List.perm_singleton.1 this
 ```
@@ -1170,6 +1170,8 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
 - **写しが覆わないもの**: lakefile がソースとして指す、またはソースが処理の途中で読む、プロジェクトとパッケージのディレクトリの外のファイル（絶対パスや、`..` でパッケージの外に出るパス）は、
   その場所から、ビルドが読む時点の内容で読まれる。プロジェクトの `.lake/package-overrides.json` は、写さないので、使われない（マニフェストのとおりに解決される。写しに在る同じ名前のファイルは、Flowtract がマニフェストから作る）。
   ローカルのパスで要求されたパッケージが大きいと、その写しとコンパイルの時間が、実行のたびに掛かる。
+- **外部のパッケージを使わないプロジェクトの目安**（Linux、4 コア、メモリ 16 GB の機械での測定。目安であって、保証ではない）。`instruct` も `verify` も、最終テーブル 1 つにつき 約 45〜60 秒、
+  起動したプログラムを合わせたメモリの最大は 約 3.3〜4.3 GB であった（30 ノード程度の Dataform と dbt のプロジェクトの `instruct` と、契約の見本などの `verify`）。
 - **資源の目安**（開発機の Windows、1 回ずつの測定。`testdata/shop/mathlib-example`。目安であって、保証ではない）。検証器は、プロジェクトが import する
   モジュールのすべてを、自分のメモリに読み込む（下の「ビルドは 2 段に分け…」の 4）ので、**メモリは、import するパッケージのモジュールの量に比例して要る。**
   Mathlib の一部（`Mathlib.Algebra.Order.BigOperators.Group.List` など）だけを import する例: 何も変えない再実行と、証明のファイルを変えたあとの実行は、
