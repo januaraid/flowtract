@@ -10,7 +10,6 @@ import Flowtract.GoogleSql.Tree.Script.Nodes
 import Flowtract.GoogleSql.Core.Operands
 import Flowtract.GoogleSql.Tree.Script.Passed
 import Flowtract.GoogleSql.Tree.Script.VariablesCommand
-import Flowtract.GoogleSql.Tree.Script.GateEmpty
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -2092,33 +2091,14 @@ def hidesFlag (m : Msg) : Bool :=
     | some [.str n] => Dynamic.isOwn (variableKey n)
     | _ => false) m != 0
 
-/-- 意味: 行を変える文 `cs` に、変数 `n` が TRUE のときだけ実行するという条件を添えたもの。落とす行の上の計算は、条件を付けた文について、後で置く（`Original.gated`）。 -/
-def Scope.branch (s : Scope) (n : String) (cs : List Command) : V (List Original) :=
-  match s.var? n, cs.getLast? with
-  | some v, some (.dml t d) => if v.type = Build.boolT then .ok [.branch ⟨v.table, v.col 0⟩ t d] else refuse (.inconsistent "script" "a condition that is no BOOL")
-  | _, _ => refuse (.inconsistent "script" "a condition of a statement that changes no rows")
-
-/-- 意味: UPDATE を、1 行だけのソースとの MERGE に直したもの。ほかの文は、そのまま。 -/
-def Dml.joined (t : Target) : Dml → Dml
-  | .update c sets => .merge (.singleRow (Build.hd [])) c [updateClause t sets]
-  | d => d
-
-/-- **The condition of a statement whose text has none** (`Script.Item.gate`). The statement gets it by `Dml.gated`; what is computed on dropped
-rows is written for the statement with the condition. A source that has no result when no row comes, or of which this is not known, is refused:
-the run in which the statement is not run would be missing among the permitted ones (`Dml.gated_closed`).
-
-意味: 一部の道でだけ行を変える文に、条件を付ける用意をしたもの。ソースのどこかに、行が来ないときの結果が分からない問い合わせがあれば、断る。 -/
-def Original.gated : Original → V (List Original)
-  | .branch f t d =>
-    let d := d.joined t
-    if d.shuts (fun _ _ _ _ => true) startsAgg = false then
-      notCovered "a script" "an INSERT or a MERGE in IF or CASE whose source is a query of which Flowtract does not know that it has a result when no row comes: a call of a table function, an aggregate over all rows by an external function or by one without a value for no rows, a PIVOT over all rows, a LIMIT that is no constant, or another such query"
-        "that query computed into a table of its own before the IF"
-    else .ok ((t.beside (d.gated t f)).map .other ++ [.branch f t d])
-  | o => .ok [o]
-
-/-- 意味: 走査の外に、`isApart` の式があること。走査の中のエラーは、文を実行しない分岐でも、文のエラーとして許される（`Dml.Spared`）。 -/
-def unprotectedOutside (m : Msg) : Bool := tally isScan isApart m != 0
+/-- 意味: 文の並び `cs` を、変数 `n` が TRUE のときだけ行うようにしたもの。行を変える文と、その前に置いた問い合わせだけが、この形になる。 -/
+def Scope.branch (s : Scope) (n : String) (cs : List Command) : V (List Command) :=
+  match s.var? n with
+  | some v =>
+    if v.type ≠ Build.boolT then refuse (.inconsistent "script" "a condition that is no BOOL")
+    else if cs.all (fun | .dml .. | .query .. => true | _ => false) then .ok (cs.map (.gated v.table))
+    else refuse (.inconsistent "script" "a condition of a statement that changes no rows")
+  | none => refuse (.inconsistent "script" "a condition without a value")
 
 /-- The value of a column's default is computed by the statement that uses it, in the zone that holds there.
 
@@ -2199,11 +2179,8 @@ def toConfirm (t : String) : Bool := isPassed t || (!environmentPremises.contain
 /-- 意味: 文 `m` が読むか書くテーブルについての、`underZone` の記録。`SET @@time_zone` の前の文には無い。 -/
 def Scope.underZones (s : Scope) (m : Msg) : List String := if s.zone.isSome then ((tablesOf m).filterMap tableNamed).map underZone else []
 
-/-- 意味: 一部の道でだけ実行する文 `it` の答え `m` に、実行しない道でも計算されうる式があること。後から条件を付ける文（`Script.Item.gate`）では、走査の外だけを見る。 -/
-def Script.Item.exposed (it : Script.Item) (m : Msg) : Bool :=
-  it.guarded && match it.gate with
-    | some _ => unprotectedOutside m
-    | none => unprotected m
+/-- 意味: 一部の道でだけ実行する文 `it` の答え `m` に、実行しない道でも計算されうる式があること。文ごと行わないことにする文（`Script.Item.gate`）には無い。 -/
+def Script.Item.exposed (it : Script.Item) (m : Msg) : Bool := it.guarded && it.gate.isNone && unprotected m
 
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。 -/
@@ -2224,7 +2201,7 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
     let (r, joined) ← read m
     let x ← r.commands s it.place joined
     match it.gate with
-    | some n => .ok (← s.branch n x.1, x.2)
+    | some n => .ok ((← s.branch n x.1).map .other, x.2)
     | none => .ok (x.1.map .other, x.2)
   | .declare names true => do s.setOf true names (← (← read m).1.asQuery)
   | .set name => do s.setOf false [name] (← (← read m).1.asQuery)
@@ -2232,7 +2209,7 @@ def Script.Item.steps (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V
 
 /-- 意味: 文の並びから、行を変える文の前に置いた、落とす行の上の計算（`Target.beside`）を除いたもの。 -/
 def withoutBeside (os : List Original) : List Original :=
-  if os.any (fun | .other (.dml ..) => true | _ => false) then os.filter (fun | .other (.query ..) => false | _ => true) else os
+  if os.any (fun | .other (.dml ..) | .other (.gated _ (.dml ..)) => true | _ => false) then os.filter (!·.made) else os
 
 /-- **The statement as it is written, with its variables.**
 
@@ -2258,10 +2235,9 @@ def Scope.rewritten (s s' : Scope) (ds : List (String × FunDef)) (os bs : List 
 def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) := do
   let x ← it.steps s m (it.raw env s)
   let os ← it.original env s m
-  let bs := (← x.1.mapM Original.gated).flatten
-  if s.rewritten x.2 os.2 os.1 bs = false then
+  if s.rewritten x.2 os.2 os.1 x.1 = false then
     notCovered "a script" "a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly" "values computed into variables of their own before the statement"
-  let cs := bs.map Original.command
+  let cs := x.1.map Original.command
   -- no part of this statement is taken for a part of the next one
   if Script.closed cs = false then refuse (.inconsistent "script" "a query that stands beside no statement")
   .ok (cs, x.2)
@@ -2286,7 +2262,7 @@ def Scope.shortLived (s : Scope) (m : Msg) : List ReadRefusal :=
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。`SET @@time_zone` の後では、タイムゾーンを書き入れて読むので、
 既定が UTC であるという前提は無く、書き入れられない所があれば断る。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。式の一部を変数の値によって計算したり
-しなかったりする文は、`unprotected` なら断る。`Script.Item.gate` のある文では、走査の外だけを見る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
+しなかったりする文は、`unprotected` なら断る。`Script.Item.gate` のある文は、実行しない道では何も計算しないので、断らない。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
@@ -2339,16 +2315,15 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
     · cases h2
       obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
       obtain ⟨os, h5, h6⟩ := bind_ok.1 h4
-      obtain ⟨bs, _, h6⟩ := bind_ok.1 h6
       dsimp only at h6
-      cases h7 : s.rewritten z.2 os.2 os.1 bs.flatten with
+      cases h7 : s.rewritten z.2 os.2 os.1 z.1 with
       | false => rw [h7] at h6; cases h6
       | true =>
         rw [h7] at h6
         simp only [Bool.true_eq_false, ↓reduceIte] at h6
         split at h6
         · cases h6
-        cases h6; exact ⟨os.1, os.2, bs.flatten, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
+        cases h6; exact ⟨os.1, os.2, z.1, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
 
 /-- 題名: スクリプトの読めた文 1 つから来る並びは、次の文の一部である計算では終わらない
 
@@ -2376,7 +2351,6 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
   · cases h2
     obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
     obtain ⟨os, h5, h6⟩ := bind_ok.1 h4
-    obtain ⟨bs, _, h6⟩ := bind_ok.1 h6
     dsimp only at h6
     split at h6
     · cases h6

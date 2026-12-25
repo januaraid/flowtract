@@ -1,6 +1,5 @@
 import Flowtract.Verify.Certificate
 import Flowtract.GoogleSql.Core.Fails
-import Flowtract.GoogleSql.Core.Taken
 
 /-!
 # Flowtract.Verify.Refutation — a counterexample as data and a Lean proposition
@@ -235,18 +234,6 @@ def Counterexample.WrittenShows (m : Model) (cx : Counterexample) (E : RunWorld)
 instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : Decidable (cx.WrittenShows m E st) := by
   unfold Counterexample.WrittenShows; split <;> infer_instance
 
-/-- 意味: 1 回の実行で、実行しない分岐（スクリプトの IF や CASE）の文が読むソースを計算しない形式モデル。 -/
-def Model.taken (m : Model) (E : RunWorld) (st : Nat → Step) (db : Database) : Model := { m with nodes := m.nodes.taken E st db }
-
-/-- 意味: データの示すことが、実行しない分岐の文が読むソースを計算しない形式モデルでも、同じ選択で示されること。述べた場所と、書かれた順で起こるという主張も、
-そのモデルで成り立つ。 -/
-def Counterexample.TakenShows (m : Model) (cx : Counterexample) (E : RunWorld) (st : Nat → Step) : Prop :=
-  cx.shown.Of ((m.taken E st cx.db).run E cx.db st) ∧ cx.CauseHolds (m.taken E st cx.db) E st ∧
-    (cx.reference = .written → cx.WrittenShows (m.taken E st cx.db) E st)
-
-instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : Decidable (cx.TakenShows m E st) :=
-  inferInstanceAs (Decidable (_ ∧ _ ∧ _))
-
 /-- **What is confirmed about every counterexample candidate.**
 
 意味: どの反例の候補についても確かめること。
@@ -257,8 +244,6 @@ instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : 
   場所はそのエラーが起こりうる場所である。つまり、データは、違反が外部の何に頼るかを、すべて書いている。
 * `written` — データがそう主張するなら、どの条件も書かれた位置で評価する実行も、同じことを示す。示すエラーも、述べた場所も、その評価が
   結果を持たない原因の 1 つである。
-* `taken` — スクリプトの IF や CASE の分岐の文があるとき、データの示すエラーは、実行しない分岐の文が読むソースを計算しなくても起こりうる。
-  BigQuery は、実行しない分岐の文を実行しない。モデルはそのソースも計算するので、モデルだけで起こるエラーを、反例にしない。
 
 例: `raw.orders` に、4 つの値をその型で持つ行が 1 つあり、モデルがその行から、書かれたテーブルを作る。 -/
 structure Counterexample.Presents (m : Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef)
@@ -267,7 +252,6 @@ structure Counterexample.Presents (m : Model) (all : List GoogleSql.Core.Contrac
   runs : Runs m all as (cx.world base) cx.db st
   shows : ∀ other, cx.shown.Of (m.run (cx.world other) cx.db st) ∧ cx.CauseHolds m (cx.world other) st
   written : cx.reference = .written → ∃ st', ∀ other, cx.WrittenShows m (cx.world other) st'
-  taken : cx.shown.fails = true → m.nodes.branched = true → ∃ st', ∀ other, cx.TakenShows m (cx.world other) st'
 
 /-- **A counterexample to a postcondition proposition.**
 
@@ -425,7 +409,7 @@ theorem runRefutes_not_success (h : runRefutes m all as cx) : ¬ successGoal m a
 
 theorem Counterexample.Presents.mono (hsub : ∀ a ∈ as, a ∈ bs) {base : RunWorld} {st : Nat → Step}
     (h : cx.Presents m all bs base st) : cx.Presents m all as base st :=
-  ⟨h.wellFormed, h.runs.mono hsub, h.shows, h.written, h.taken⟩
+  ⟨h.wellFormed, h.runs.mono hsub, h.shows, h.written⟩
 
 /-- 題名: 「書かれたとおりの評価で起こる」と述べた事後条件の反例には、契約に従う世界での、書かれたとおりの評価が成功し、その結果が文を満たさない実行がある
 
@@ -475,24 +459,6 @@ theorem runRefutes_written {m : Model} {all : List GoogleSql.Core.Contract} {as 
   · exact List.ne_nil_of_mem h2 ((Closure.failures_told _ ht _ _).1 hk)
   · have h5 := ((hp.shows base).2 c hc).1
     rw [he] at h5; cases h5; rfl
-
-/-- 題名: 確認された正常実行の反例が示すエラーは、実行しない分岐の文が読むソースを計算しなくても、契約に従う世界で起こりうる
-
-**No confirmed failure comes only from a branch that is not taken.** A script with IF or CASE is turned into queries that read the source of every
-statement; the counterexample is confirmed for the pipeline that does not read it where the branch is not taken.
-
-変数:
-* `m` — 今回のモデル。例: `IF n > 0 THEN INSERT … SELECT DIV(k, n) …; END IF` のあるスクリプト
-* `all` — 宣言されたすべての契約。例: 契約なし
-* `as` — 前提の並び。例: 前提なし
-* `cx` — 反例のデータ。例: `n` が 2 になり、足し算が桁あふれする入力 -/
-theorem runRefutes_taken (h : runRefutes m all as cx) (hb : m.nodes.branched = true) :
-    ∃ e, cx.shown = .failure e ∧ ∃ E st, E.Conforms (m.contractsOf all) ∧ e ∈ ((m.taken E st cx.db).run E cx.db st).errs := by
-  obtain ⟨⟨base, st, hp⟩, e, he⟩ := h
-  obtain ⟨st', ht⟩ := hp.taken (by rw [he]; rfl) hb
-  have h1 := (ht base).1
-  rw [he] at h1
-  exact ⟨e, he, cx.world base, st', hp.runs.world, h1⟩
 
 /-- 題名: 確認された反例が示すエラーには、同じ入力と答えの実行の中に、それを起こす場所があり、その種類は、SQL の処理が起こすものである
 
@@ -599,16 +565,12 @@ instance {E : RunWorld} : Decidable (m.ClockFits E) := inferInstanceAs (Decidabl
 
 instance {base : RunWorld} {st : Nat → Step} : Decidable (cx.Checks m base st) := inferInstanceAs (Decidable (_ ∧ _))
 
-/-- Computed only where the pipeline has a statement of a branch. -/
-def Counterexample.takenB (m : Model) (cx : Counterexample) (st : Nat → Step) (E : RunWorld) : Bool :=
-  !(cx.shown.fails && m.nodes.branched) || decide (cx.TakenShows m (cx.world E) st)
-
 /-- What the run shows, as a computation. -/
 def Counterexample.showsB (m : Model) (cx : Counterexample) (st : Nat → Step) (E : RunWorld) : Bool :=
   decide (cx.shown.Of (m.run (cx.world E) cx.db st)) && decide (cx.CauseHolds m (cx.world E) st) &&
     match cx.reference with
-    | .written => decide (cx.WrittenShows m (cx.world E) st) && cx.takenB m st E
-    | .early => cx.takenB m st E
+    | .written => decide (cx.WrittenShows m (cx.world E) st)
+    | .early => true
 
 /-- 題名: 計算で確かめた内容が、どの選択でも同じ実行を示すなら、反例のデータは実行を正しく示している -/
 theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx.Checks m base st)
@@ -616,12 +578,7 @@ theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx
     (hc : ∀ other, cx.showsB m st other = true) : cx.Presents m all as base st :=
   ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩,
     fun o => by have := hc o; simp only [showsB, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.1,
-    fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2.1⟩,
-    fun hf hb => ⟨st, fun o => by
-      have := hc o
-      cases hr : cx.reference <;> simp only [showsB, hr, takenB, hf, hb, Bool.and_eq_true, Bool.and_self, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
-      · exact this.2.2
-      · exact this.2⟩⟩
+    fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2⟩⟩
 
 /-- 題名: 計算で確かめた成功の結果が要件の文の条件を破るなら、事後条件への反例が成り立つ
 

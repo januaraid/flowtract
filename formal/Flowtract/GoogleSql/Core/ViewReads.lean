@@ -134,11 +134,11 @@ theorem Views.RestOn.cons (h : vs.RestOn ms) (n : String) (q : Rel) : Views.Rest
 end
 
 /-- 意味: 閉包の処理が読むテーブルの名前の並び。どの処理も読まないビューの読むものは、対象がそのビューであるときだけ数える。`ms` は、前のビューのもとのテーブル
-の名前。`Closure.reads` と同じ名前を挙げ、ビューは 1 度だけ見る。 -/
+の名前。文の条件が読むものは、条件が成り立つかどうかによらず数える。`Closure.reads` と同じ名前を挙げ、ビューは 1 度だけ見る。 -/
 def Closure.sources (target : String) : ViewBases → Closure → List String
   | ms, [] => (ms.lookup target).getD []
   | ms, (n, .view q _) :: rest => sources target ((n, q.bases ms) :: ms) rest
-  | ms, (_, .result q _) :: rest => q.bases ms ++ sources target ms rest
+  | ms, (_, .result q d) :: rest => q.bases ms ++ d.reads ++ sources target ms rest
 
 theorem Closure.mem_sources {target t : String} : ∀ (nodes : Closure) {vs : Views} {ms : ViewBases}, vs.RestOn ms →
     (t ∈ sources target ms nodes ↔ t ∈ reads target vs nodes)
@@ -381,8 +381,8 @@ private theorem clockViews_marked (p : String → Branch) : ∀ (es : Stages) {v
 
 /-! ## What a full refresh reads, against the creation -/
 
-/-- 意味: 文の並びが読むテーブルの名前。`ms` は、ビューのもとのテーブルの名前。 -/
-def segmentReads (ms : ViewBases) (s : Segment) : List String := s.flatMap (·.2.rel.bases ms)
+/-- 意味: 文の並びと、文の条件が読むテーブルの名前。`ms` は、ビューのもとのテーブルの名前。 -/
+def segmentReads (ms : ViewBases) (s : Segment) : List String := s.flatMap fun x => x.2.rel.bases ms ++ x.2.delivery.reads
 
 /-- 意味: ノード `n` の全件更新の文が、名前 `rs` のうち、作成の文と同じものを読むこと。テーブルが前にあってもなくてもである。ほかのノードの文は見ない。`ms` は、
 前のビューのもとのテーブルの名前。 -/
@@ -396,7 +396,7 @@ def refreshReads (rs : List String) (n : String) : ViewBases → Stages → Bool
 private theorem sources_segment (target : String) (ms : ViewBases) (rest : Closure) : ∀ s : Segment,
     Closure.sources target ms (s.closure ++ rest) = segmentReads ms s ++ Closure.sources target ms rest
   | [] => rfl
-  | x :: s => (congrArg (x.2.rel.bases ms ++ ·) (sources_segment target ms rest s)).trans (List.append_assoc ..).symm
+  | x :: s => (congrArg (x.2.rel.bases ms ++ x.2.delivery.reads ++ ·) (sources_segment target ms rest s)).trans (List.append_assoc ..).symm
 
 /-- 題名: 全件更新の文が、名前のうち作成の文と同じものを読むなら、ほかのテーブルの場合が何であっても、パイプラインの読むものは、その名前については変わらない
 
@@ -411,12 +411,10 @@ theorem refresh_sources {rs : List String} {n target : String} {p q : String →
   | [], _, _, _, _ => .rfl
   | (m, .view v _) :: es, _, h, r, hr => refresh_sources hp hq hpq es h r hr
   | (m, .cached v _) :: es, _, h, r, hr => by
-    show r ∈ _ ++ _ ↔ r ∈ _ ++ _
-    rw [List.mem_append, List.mem_append]
+    refine (List.mem_append (s := _ ++ _)).trans (.trans ?_ (List.mem_append (s := _ ++ _)).symm)
     exact or_congr_right (refresh_sources hp hq hpq es h r hr)
   | (m, .result v _) :: es, _, h, r, hr => by
-    show r ∈ _ ++ _ ↔ r ∈ _ ++ _
-    rw [List.mem_append, List.mem_append]
+    refine (List.mem_append (s := _ ++ _)).trans (.trans ?_ (List.mem_append (s := _ ++ _)).symm)
     exact or_congr_right (refresh_sources hp hq hpq es h r hr)
   | (m, .script s _) :: es, ms, h, r, hr => by
     rw [closure_cons, closure_cons]

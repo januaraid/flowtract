@@ -1,5 +1,5 @@
 import Flowtract.GoogleSql.Tree.Stages
-import Flowtract.GoogleSql.Tree.Script.Rename
+import Flowtract.GoogleSql.Tree.Script.Nodes
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Apart — the inside of a script stays inside
@@ -16,8 +16,8 @@ open Flowtract.GoogleSql.Core (Views)
 
 /-- 意味: ノードの処理の、どの場合の文も並べたもの。 -/
 def Stage.every (n : String) : Stage → List Node
-  | .single v s => [⟨n, v, s⟩]
-  | .cached s => [⟨Core.refreshOf n, false, s.saved⟩, ⟨n, true, s⟩]
+  | .single v s => [⟨n, v, s, none⟩]
+  | .cached s => [⟨Core.refreshOf n, false, s.saved, none⟩, ⟨n, true, s, none⟩]
   | .script s _ => s
   | .update c u r => c ++ u ++ r.getD []
 
@@ -32,7 +32,7 @@ def Stages.hides (es : Stages) (m : String) : Bool := es.any fun x => (x.2.made 
 
 /-- 意味: どの文も、ほかのノードの処理の途中のものを読まず、再帰の作業テーブルの名前を持つ途中のものが無いこと。 -/
 def Stages.apart (es : Stages) : Bool :=
-  !es.hides Core.workName && es.all fun x => (x.2.every x.1).all fun y => y.stmt.scan.only fun m => !es.hides m || (x.2.names x.1).contains m
+  !es.hides Core.workName && es.all fun x => (x.2.every x.1).all fun y => y.only fun m => !es.hides m || (x.2.names x.1).contains m
 
 /-- The statements of a case are among all statements. -/
 theorem Stage.nodes_every (n : String) (b : Core.Branch) (x : Stage) : ∀ y ∈ x.nodes n b, y ∈ x.every n := by

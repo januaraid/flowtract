@@ -90,8 +90,8 @@ theorem write_length : ∀ {r r' : Row} {ts : List SqlType}, Core.Datum.writeFie
     · cases h
 
 theorem give_length {r r' : Row} : ∀ {d : Core.Delivery}, r.give d = some r' → r'.length = r.length
-  | ⟨_, false⟩, h => write_length h
-  | ⟨_, true⟩, h => by rw [Core.Row.give_asRead h]
+  | ⟨_, false, _⟩, h => write_length h
+  | ⟨_, true, _⟩, h => by rw [Core.Row.give_asRead h]
 
 variable {D D0 : Decls} {node : String} {T : Tables}
 
@@ -148,6 +148,62 @@ theorem tables_add {n : String} {ns : List String} {ts : List SqlType} {T T' : T
     obtain ⟨res, h1, h2⟩ := hT m l hl
     exact ⟨res, ho m e res h1, h2⟩
 
+/-- What a statement writes has the columns of the conversion. -/
+theorem written_length {s : Stmt} {k : Nat} {t : List (List Value)} {rows : List (List Value)} (h : ∀ r ∈ t, r.length = k) (hw : s.written t = .ok rows) :
+    ∀ r ∈ rows, r.length = k := by
+  unfold Stmt.written at hw
+  split at hw
+  · rename_i rs h8
+    cases hw
+    intro r hr
+    obtain ⟨j, hj⟩ := List.getElem?_of_mem hr
+    obtain ⟨r0, h9, h10⟩ := Each.get (Each.flip (mapM_some.1 h8)) hj
+    rw [give_length h10]; exact h r0 (List.mem_of_getElem? h9)
+  · cases hw
+
+/-- What a flag reads, and whether the version before is there, does not hang on the statement: a node with a condition has an outcome where every
+converted statement has one. -/
+theorem Stmt.ran {M : Meaning} {its : List (String × Item)} {C : Core.Decls} {vs : Core.Views} {n : String} {s : Stmt} {g : Option Core.Gate} {ts : List SqlType}
+    (hT : TablesRun D (seen T M its)) (hg : Node.gated D C vs ⟨n, false, s, g⟩ ts = true)
+    (hs : ∀ (s' : Stmt) (cols : List (String × SqlType)) (q : Core.Rel), s'.conv D = .ok (cols, q) →
+      ∃ res, Stmt.Ev M (seen T M its) s' res ∧ ∀ t, res = .ok t → ∀ r ∈ t, r.length = (cols.map (·.2)).length) :
+    ∀ {cols : List (String × SqlType)} {q : Core.Rel}, s.conv D = .ok (cols, q) → cols.map (·.2) = ts →
+      ∃ out, Ran T M its g s out ∧ ∀ t, out = .ok t → ∀ r ∈ t, r.length = ts.length := by
+  intro cols q h ht
+  have one : ∀ (s' : Stmt) (cols : List (String × SqlType)) (q : Core.Rel), s'.conv D = .ok (cols, q) → cols.map (·.2) = ts →
+      ∃ out, Written T M its s' out ∧ ∀ t, out = .ok t → ∀ r ∈ t, r.length = ts.length := by
+    rintro s' cols q h rfl
+    obtain ⟨res, h1, h2⟩ := hs s' cols q h
+    refine ⟨_, ⟨res, h1, rfl⟩, fun t e => ?_⟩
+    cases res with
+    | error e' => cases e
+    | ok l => exact written_length (h2 l rfl) e
+  cases g with
+  | none => exact one s cols q h ht
+  | some g =>
+    simp only [Node.gated, Option.all_some, Bool.and_eq_true, decide_eq_true_eq] at hg
+    obtain ⟨⟨-, g3⟩, g4⟩ := hg
+    obtain ⟨lay, h4, -⟩ := Option.map_eq_some_iff.1 g3
+    obtain ⟨res, k1, -⟩ := hT g.flag lay h4
+    cases res with
+    | error e => exact ⟨.error e, ⟨_, k1, rfl⟩, nofun⟩
+    | ok l =>
+      by_cases ho : Opened l
+      · obtain ⟨out, h1, h2⟩ := one s cols q h ht
+        exact ⟨out, ⟨_, k1, .inl ⟨ho, h1⟩⟩, h2⟩
+      · cases hb : g.before with
+        | none => exact ⟨.ok [], ⟨_, k1, .inr ⟨ho, by rw [hb]⟩⟩, by rintro _ ⟨⟩; simp⟩
+        | some b =>
+          rw [hb] at g4
+          simp only [Option.all_some, Bool.and_eq_true] at g4
+          have g4 := g4.2
+          split at g4
+          · rename_i cols' m b5
+            obtain ⟨-, b6⟩ := of_decide_eq_true g4
+            obtain ⟨out, h1, h2⟩ := one _ cols' _ b5 b6
+            exact ⟨out, ⟨_, k1, .inr ⟨ho, by rw [hb]; exact h1⟩⟩, h2⟩
+          · cases g4
+
 variable {E : RunWorld}
 
 theorem Nodes.run (hE : ∀ n, Regular D0 (E.at n)) : ∀ (nodes : List Node) {D : Decls} {C : Core.Decls} {vs : Core.Views} {cl : Closure} {its : List (String × Item)},
@@ -156,8 +212,8 @@ theorem Nodes.run (hE : ∀ n, Regular D0 (E.at n)) : ∀ (nodes : List Node) {D
     ∃ res, Nodes.Ev T (fun n => meaning D0 (E.at n) n) its nodes res ∧
       ∀ its', res = .ok its' → ∀ m, its'.lookup m ≠ none → ∀ n, ∃ r, Content T (meaning D0 (E.at n) n) its' m r
   | [], _, _, _, _, its, _, _, _, hc => ⟨_, .nil, by rintro _ ⟨⟩; exact hc⟩
-  | ⟨name, isView, s⟩ :: rest, D, C, vs, cl, its, h, hD, hT, hc => by
-    obtain ⟨-, cols, q, cl', h2, -, -, h⟩ := nodesConv_cons h
+  | ⟨name, isView, s, g⟩ :: rest, D, C, vs, cl, its, h, hD, hT, hc => by
+    obtain ⟨-, cols, q, cl', h2, -, -, hg, h⟩ := nodesConv_cons h
     have hr : ∀ n, Regular D (E.at n) := fun n => by
       obtain ⟨t, e, c, m⟩ := D
       obtain ⟨t', e', c', m'⟩ := D0
@@ -179,7 +235,8 @@ theorem Nodes.run (hE : ∀ n, Regular D0 (E.at n)) : ∀ (nodes : List Node) {D
         obtain ⟨r, h⟩ := hc m hm n
         exact ⟨r, by unfold Content; rwa [ite_eq_right e]⟩
     rcases h with ⟨hv, h5, -⟩ | ⟨hv, h5, -⟩ <;> dsimp only at hv h5 <;> subst hv
-    · obtain ⟨res, h6, h7⟩ := Nodes.run hE rest (its := (name, .view s) :: its) h5 hD
+    · obtain rfl := Node.gated_view hg
+      obtain ⟨res, h6, h7⟩ := Nodes.run hE rest (its := (name, .view s) :: its) h5 hD
         (fun n => tables_add (hT n) (hold _ _) (by
           obtain ⟨res, h6, h7⟩ := hs n
           exact ⟨res, by unfold seen; rw [ite_eq_left rfl]; exact ⟨res, h6, rfl⟩, h7⟩))
@@ -187,28 +244,19 @@ theorem Nodes.run (hE : ∀ n, Regular D0 (E.at n)) : ∀ (nodes : List Node) {D
           obtain ⟨res, h6, -⟩ := hs n
           exact ⟨_, by unfold Content; rw [ite_eq_left rfl]; exact ⟨res, Stmt.ev_read.2 h6, rfl⟩⟩)
       exact ⟨res, .view h6, h7⟩
-    · obtain ⟨res, h6, h7⟩ := hs name
-      cases hw' : res >>= s.written with
-      | error e => exact ⟨_, .fail ⟨res, h6, hw'.symm⟩, nofun⟩
+    · obtain ⟨res, h6, h7⟩ := Stmt.ran (hT name) hg (fun s' cols' q' h => by
+        rw [← meaning_externs (D := D) ⟨hD.1, hD.2.1⟩]
+        have := hT name
+        rw [← meaning_externs (D := D) ⟨hD.1, hD.2.1⟩] at this
+        exact Stmt.run (hr name) this (cols := cols') h) h2 rfl
+      cases res with
+      | error e => exact ⟨_, .fail h6, nofun⟩
       | ok rows =>
-        have hl : ∀ r ∈ rows, r.length = (cols.map (·.2)).length := by
-          cases res with
-          | error e => cases hw'
-          | ok t =>
-            change s.written t = _ at hw'
-            unfold Stmt.written at hw'
-            split at hw'
-            · rename_i rs h8
-              cases hw'
-              intro r hr
-              obtain ⟨j, hj⟩ := List.getElem?_of_mem hr
-              obtain ⟨r0, h9, h10⟩ := Each.get (Each.flip (mapM_some.1 h8)) hj
-              rw [give_length h10]; exact h7 t rfl r0 (List.mem_of_getElem? h9)
-            · cases hw'
+        have hl := h7 rows rfl
         obtain ⟨res', h8, h9⟩ := Nodes.run hE rest (its := (name, .table rows) :: its) h5 hD
           (fun n => tables_add (hT n) (hold _ _) ⟨.ok rows, by unfold seen; rw [ite_eq_left rfl]; rfl, by rintro _ ⟨⟩; exact hl⟩)
           (hcold _ fun n => ⟨.ok rows, by unfold Content; rw [ite_eq_left rfl]⟩)
-        exact ⟨res', .table ⟨res, h6, hw'.symm⟩ h8, h9⟩
+        exact ⟨res', .table h6 h8, h9⟩
 
 /-- **A converted pipeline has a run**: an outcome of the target, rows or an error.
 
