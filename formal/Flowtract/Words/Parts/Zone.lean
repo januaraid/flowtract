@@ -40,6 +40,7 @@ reading_phrase znSetMsg (z : Tree.ZoneSet) : "{z}を表す式の、解析器の�
 reading_phrase znScopeZone (s : Tree.Scope) : "{s}の、スクリプトが決めた既定のタイムゾーン（決めていなければ値なし）" := s.zone
 reading_phrase znScopeFolded (s : Tree.Scope) : "{s}の関数のうち、UTC で計算した定数が本体に残るものの名前の一覧" := s.folded
 reading_phrase znStated (sql : String) (b : Bool) (m : Proto.Msg) : "SQL：{sql}についての答え{m}の、値の確かでない日時の定数と、過去の版の時点の定数を、元の文字列の変換に戻したもの（タイムゾーンの書かれていないものも戻すか：{b}）" := Tree.stated sql b m
+reading_phrase znOriginIn (z : Proto.Msg) : "タイムゾーン{z}での 1950-01-01 の始まり" := Tree.originIn z
 reading_phrase znInZone (z m : Proto.Msg) : "{m}の、タイムゾーンを書いていないところに{z}を書き入れたもの"
   note "既定のタイムゾーンに従う関数の呼び出しと型の変換には、それを最後の引数か AT TIME ZONE として加え、@@time_zone は、それに置き換える。列の既定の値と設定（OPTIONS）は、そのまま。" := Tree.inZone z m
 reading_phrase znCallIn (z c : Proto.Msg) : "関数の呼び出し{c}が既定のタイムゾーンに従うなら、{z}を最後の引数に加えたもの（従わなければ、そのまま）" := Tree.callIn z c

@@ -117,6 +117,7 @@ reading_phrase treeCasts (m : Proto.Msg) : "{m}の中の型の変換の一覧（
 reading_phrase treeKeyPremise : "`SAFE.` を付けて Cloud KMS の鍵を使う呼び出しのための前提の文" := Tree.keyPremise
 reading_phrase treeKeyNotes (m : Proto.Msg) : "解析器の答え{m}のために、Cloud KMS の鍵について確認する前提の文" := Tree.keyNotes m
 reading_phrase treeZonePremise : "既定のタイムゾーンが UTC であるという前提の文" := Tree.zonePremise
+reading_phrase treeDatetimePremise : "文字列で書いた DATETIME についての前提の文" := Tree.datetimePremise
 reading_phrase treeEnvironmentPremises : "実行環境の全体について 1 回だけ述べる前提の文の一覧" := Tree.environmentPremises
 reading_phrase treeEnvironmentNotes (sql : String) (m : Proto.Msg) :
     "SQL：{sql}についての解析器の答え{m}のために、実行環境について確認する前提の文" := Tree.environmentNotes sql m

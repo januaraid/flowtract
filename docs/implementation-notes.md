@@ -104,8 +104,10 @@ State after E2 — time zones. The IANA database 2026f (598 names) is embedded i
 | `CAST` between TIMESTAMP and a text, DATE, DATETIME, TIME, with and without `FORMAT` | the default time zone | the same |
 | `CAST(text AS DATE or DATETIME FORMAT …)` without a year or a month | the missing parts are those of the current moment | the value is open, in every statement anew, so no premise is needed |
 | TIMESTAMP literals and texts taken for a TIMESTAMP, without a zone | the default time zone | computed by the analyzer in UTC, with the premise; after a `SET` written back as `TIMESTAMP(text, zone)` (`Tree.stated`) |
-| `TO_JSON`, `TO_JSON_STRING`, `TIMESTAMP_ADD`, `TIMESTAMP_DIFF`, `TIMESTAMP_BUCKET`, `GENERATE_TIMESTAMP_ARRAY`, comparisons | no zone; JSON is written in UTC | no premise (`Tree.zoneFree`) |
-| `FORMAT('%t', ts)` | not said; observed: always UTC | the premise is listed, which is more than needed; after a `SET` refused (4) |
+| `TO_JSON`, `TO_JSON_STRING`, `TIMESTAMP_ADD`, `TIMESTAMP_DIFF`, `GENERATE_TIMESTAMP_ARRAY`, comparisons | no zone, a day is 24 hours (also observed across a change of the clock); JSON is written in UTC | no premise; the reason per function is in `Tree.zoneGrounds`, and a function without one counts as dependent |
+| `TIMESTAMP_BUCKET` without an origin | not said; observed and in `reference_impl/function.cc`: counted from 1950-01-01 00:00:00 in the default time zone | UTC with the premise; after a `SET` that origin is written in (`Tree.originIn`). Its value is known for UTC, offsets and Asia/Tokyo, for other names the result is open. With an origin no zone enters |
+| DATETIME literals, texts converted to a DATETIME, `PARSE_DATETIME` | the page on the default configuration names them as affected by the option `default_time_zone`, without saying how; after a `SET` nothing changes (observed) | read as written, with a premise about that option alone (`Tree.datetimePremise`) |
+| `FORMAT('%t', ts)` | not said; observed and in `public/types/simple_type.cc`: always UTC | no premise |
 | `_PARTITIONTIME`, `_PARTITIONDATE`, partition decorators | UTC, whatever the default | columns and tables without a zone |
 | `FOR SYSTEM_TIME AS OF` | America/Los_Angeles, unless the script set a zone before | that zone is written into the time (`Tree.pastExpr`), and the model computes the moment of the version (`Tree.momentOf`) |
 | `OPTIONS` | the same | no time of a day is read there: `expiration_timestamp` is accepted as a number of hours from now only |
@@ -114,7 +116,7 @@ State after E2 — time zones. The IANA database 2026f (598 names) is embedded i
 | blocks, loops, handlers, `EXECUTE IMMEDIATE` | one script (observed: the setting stays) | the same |
 | a temporary SQL function | not said; observed: the zone at the call, for literals in the body too | the zone at the call; a body with a constant computed in UTC is refused after a `SET` |
 | a view target read later | the default of the statement that reads it | UTC, with a premise of its own about the readers, only where the view may depend on the default (`Translate.zoneReadingPremise`, `Translate.assembled_reader`) |
-| a logical view read after a `SET` | not said | refused (4) if the view depends on the default (`Translate.zoneFault?`) |
+| a logical view read after a `SET` | not said | refused (4) if the view depends on the default (`Translate.zoneFault?`); decided from the state before the statement, so a `SET` from a computed text counts |
 | several jobs of one node | a script ends with its job | every job starts with the default (`Scope.nextJob`) |
 
 The clocks of 548 names are data (`GoogleSql/Core/Builtin/Time/ZoneTable.lean`, written by `scripts/make_time_zones.py` from the tz database, from 1970 to a year stated per name, at most 2026, and only where the editions 2024a, 2025b, 2026e and 2026f agree). The edition BigQuery uses is not documented; that its clocks are these is trusted. America/Asuncion, Europe/Chisinau and Europe/Tiraspol are names without a rule. A local time that occurs twice is the earlier one, and one that is skipped is taken an hour later, as the page says (`Core.toUtc_named`). In the comparison with BigQuery no point of about 85,000 differed.

@@ -101,6 +101,7 @@ def readingTopics : List (String × Topic) :=
     ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.", .execution),
     ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table has a partition expiration that is not declared, neither of its own nor from a default of its dataset. Such settings are not in the compiled artifacts. Where a declared expiration is used to tell which rows can be gone, the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began.", .expiration),
     (GoogleSql.Tree.zonePremise, .timeZone),
+    (GoogleSql.Tree.datetimePremise, .timeZone),
     (Translate.zoneReadingPremise, .timeZone) ]
 
 /-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で、読み取りの前提と、ビューを読む時点の前提と、過去の時点の内容の前提は、文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/
@@ -197,9 +198,8 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
 /-- 題名: 実行環境について挙げる前提には、どれも、決まった事実が対応する（「その他」にならない） -/
 theorem environment_known : ∀ t ∈ GoogleSql.Tree.environmentPremises, t ∈ readingTopics.map (·.1) := by
   intro t ht
-  simp only [GoogleSql.Tree.environmentPremises, List.mem_singleton] at ht
-  subst ht
-  simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
+  simp only [GoogleSql.Tree.environmentPremises, List.mem_cons, List.not_mem_nil, or_false] at ht
+  rcases ht with rfl | rfl <;> simp only [readingTopics, List.map_cons, List.map_nil, List.mem_cons, true_or, or_true]
 
 /-- **Whether a premise of this kind is a condition of the model as a whole**, told in the list of this module. Every other kind, among them
 every kind nobody has thought of yet, has a row of its own in the table of the premises (`Viewer.premise_there`): the list of kinds stands
