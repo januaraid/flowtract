@@ -11,7 +11,7 @@ import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Funcs
 import Flowtract.Words.Parts.Fix1
 import Flowtract.Words.Parts.Grounds
-import Flowtract.GoogleSql.Tree.WithDirect
+import Flowtract.GoogleSql.Tree.WithQuery
 import Flowtract.GoogleSql.Tree.Forms
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Last
@@ -50,6 +50,8 @@ reading_phrase nwCheckWildcards (ts : List Schema.Table) (ns : List String) :
 
 /-! ## WITH expressions -/
 
+reading_phrase nwAllValued (cs : List Tree.Col) : "列{cs}の型が、どれも値を扱える型である" := Tree.AllValued cs
+reading_phrase nwReadFrom (o r : Tree.Asn) (c : Tree.Col × Bool) : "列{c}の値（印があれば外側の行{o}から、無ければ行{r}から読む）" := Tree.readFrom o r c
 reading_phrase nwVariables (done : List Tree.Col) (s : Tree.Scan) (vs : List (Tree.Col × Tree.Expr)) :
     "走査{s}の行に、変数{vs}を順に計算して足す走査と、その列（計算済みの変数の列：{done}）" := Tree.variables done s vs
 reading_phrase nwWithQuery (t : Tree.Ty) (vs : List (Tree.Col × Tree.Expr)) (e : Tree.Expr) : "変数{vs}を順に 1 回ずつ計算してから{e}を計算する、1 行だけの副問い合わせの式（型：{t}）" := Tree.withQuery t vs e
