@@ -88,7 +88,7 @@ theorem fold_stays (a : App) (f : From) (hash : String) (state : Json) (parts : 
 
 /-- 題名: 一覧を畳むか開くと、読んでいた所の画面の中での高さが前後で測られ、ずれた分だけページが動く
 
-意味: ページの状態は、ずれを直すときには変わらない。測るのはブラウザーで、読んでいた所は、本文の見えている部分の先頭にある要素である。
+意味: ページの状態は、ずれを直すときには変わらない。測るのはブラウザーで、読んでいた所は、本文の見えている部分で最初に始まる要素である。
 
 変数:
 * `a` — ページの状態
@@ -400,15 +400,21 @@ theorem toc_there (a : App) (h : Running a) (hl : SECTIONS < a.headings.length) 
 
 /-- 題名: 目次の項目を選ぶと、同じ位置の見出しそのものが見える所へページが動き、キーボードの位置もそこへ移る
 
+意味: 見出しが、開閉できる塊の見出しであるときは、キーボードの位置は、その塊を開閉する行へ移る。
+
 変数:
 * `a` — ページの状態
 * `f` — 選ばれた要素
 * `i` — 項目の位置
 * `h` — 同じ位置の見出し -/
 theorem toc_leads (a : App) (f : From) (i : Nat) (h : Heading) (hi : a.headings[i]? = some h) :
-    (a.act f (.heading i)).2 = [.into (contentPath ++ h.1) false, .focus (contentPath ++ h.1)] ∧
+    (∃ q, (a.act f (.heading i)).2 = [.into (contentPath ++ h.1) false, .focus q] ∧
+      (q = contentPath ++ h.1 ∨ q = (contentPath ++ h.1).dropLast ∧ ∃ as on ks, a.base.at' q = some (.el .summary as on ks))) ∧
       ∃ as on, a.base.at' (contentPath ++ h.1) = some (.el .h2 as on h.2) := by
-  refine ⟨by simp only [App.act, hi], ?_⟩
+  refine ⟨⟨a.holder (contentPath ++ h.1), by simp only [App.act, hi], ?_⟩, ?_⟩
+  · unfold App.holder; split
+    · rename_i as on ks hs; exact .inr ⟨rfl, as, on, ks, hs⟩
+    · exact .inl rfl
   unfold App.headings at hi
   cases hm : a.base.at' contentPath with
   | none => simp [hm] at hi

@@ -220,19 +220,19 @@ theorem condition_shown (c : Ctx) (r : Req) (i : Nat) (x : Json) (folded : Bool)
       Has (c.condition r i x folded chosen common sr ts) y := by
     intro y hy
     unfold Ctx.condition; dsimp only
-    have hh : ∀ pre : H, Has (el .h2 (el .span (pre ++
+    have hh : ∀ (pre : H) (hs : List Attr), shut .h2 hs = false → Has (el .h2 (el .span (pre ++
         if formal? x then (match condStatus c.P r i with | some s => [stWord (signOf s) (ofCond r.item i)] | none => []) else [factMark true]) "cn"
-          :: tx (J.s x "title"))) y := fun pre => by
+          :: tx (J.s x "title")) "" hs) y := fun pre hs hn => by
       rcases hy with hy | hy
-      · exact has_el (.tail _ hy) (tx_seen _ y hy)
-      · refine has_el (.head _) (has_el (List.mem_append_right _ hy) ?_)
+      · exact has_el (.tail _ hy) (tx_seen _ y hy) hn
+      · refine has_el (.head _) (has_el (List.mem_append_right _ hy) ?_) hn
         split at hy
         · split at hy <;> simp at hy
           subst hy; exact has_self
         · simp at hy; subst hy; exact has_self
     cases folded
-    · exact has_el (.head _) (hh _)
-    · exact has_el (.head _) (block_head (.head _) (hh _))
+    · exact has_el (.head _) (hh _ _ rfl)
+    · exact has_el (.head _) (block_head (.head _) (hh _ _ rfl))
   refine ⟨fun y hy => key y (.inl hy), fun hf => key _ (.inr (by simp [hf])), fun s hf hs => key _ (.inr (by simp [hf, hs]))⟩
 
 /-- Why a condition has no proposition is on the page, once the condition is open. -/

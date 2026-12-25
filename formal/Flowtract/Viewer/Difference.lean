@@ -381,7 +381,7 @@ def reqDiff (r : Req) : H :=
       ++ if path.length > 1 then [el .div [tn ("参照の経路: " ++ " → ".intercalate path)] "meta"]
         else when path.isEmpty [el .div ["参照の経路は確認できなかった。"] "meta"])) "plain"
   let texts := (if J.some? ch then textKinds D ch else []) ++ wordsOnly D (titles.map (J.s · "name"))
-  start ++ when (!own.isEmpty || !tgt.isEmpty) [el .h2 ["保証に関わる変更"]]
+  start ++ when (!own.isEmpty || !tgt.isEmpty) [sect ["保証に関わる変更"]]
     ++ when (!tgt.isEmpty) ([substanceView c D ch tgt] ++ (mine "outputColumnsUnread").map columnsUnread ++ (mine "outputColumns").map columnDiffTable
       ++ when (tgt.any (·.startsWith "inputSchemas")) [meta' ["入力テーブルの宣言は、検証対象を持つすべての要件の前提です。", link (.project c.P.id .diff) ["違いを見る"]]]
       ++ when (tgt.any (·.startsWith "externalContracts")) [meta' ["外部の処理の契約は、その処理を呼び出す検証対象の要件の前提です。どの検証対象が呼び出すかは SQL で決まるため、検証対象を持つすべての要件に挙げています。", link (.project c.P.id .diff) ["違いを見る"]]])
@@ -393,8 +393,8 @@ def reqDiff (r : Req) : H :=
         ++ propositionChanges c ch
         ++ when (!(supR ++ supA).isEmpty) [c.fold "sup" [tn s!"補助的な定理の違い（{(supR ++ supA).eraseDups.length} 件）"] (fun _ => [stmtMarks c D supR supA]) "sm"]
       else when ((D.review[k]?).any (J.s · "group" == "text")) [el .p [if target != "" then "条件、形式命題、明示された前提、出力の列、以前から宣言されている入力テーブル、外部の処理の契約は、比較対象と同じです。" else "条件、形式命題、前提は、比較対象と同じです。"]])
-    ++ when (!changed.isEmpty) ([el .h2 ["形式命題そのものの違い"], meta' ((.text MAYBEUNSEEN : Node) :: when D.vocabulary [.text WORDSTOO])] ++ changed.map (declFold · (changed.length == 1)))
-    ++ when (!causes.isEmpty) [el .h2 [tn s!"参照している宣言の違い（{causes.length} 件）"],
+    ++ when (!changed.isEmpty) ([sect ["形式命題そのものの違い"], meta' ((.text MAYBEUNSEEN : Node) :: when D.vocabulary [.text WORDSTOO])] ++ changed.map (declFold · (changed.length == 1)))
+    ++ when (!causes.isEmpty) [sect [tn s!"参照している宣言の違い（{causes.length} 件）"],
         meta' ["この要件の命題と前提がたどって参照する宣言のうち、違いのあるもの。この要件の意味が変わったことを示すものではない。"],
         if causes.length > LONG then c.fold "causes" ["一覧を開く"] (fun _ => [causeList]) "sm" else causeList]
     ++ when (J.s af "impact" == "unconfirmed") [warn [tn (unconfirmedWhy af ++ " 変わっていないとは言えません。")]]
@@ -410,10 +410,10 @@ def schemaDiff : H :=
   let tables := J.l s "tables"
   let col (x : Json) : String := J.s x "type" ++ if J.s x "mode" == "NULLABLE" then "" else " " ++ J.s x "mode"
   if s.isNull || (J.has s "compared" && tables.isEmpty) then []
-  else if !J.has s "compared" then [el .h2 ["入力テーブルのスキーマ"],
+  else if !J.has s "compared" then [sect ["入力テーブルのスキーマ"],
     warn [tn ("宣言した入力テーブルのスキーマを読み取れず、比べられませんでした。この前提が変わったかどうかは、確認できていません。" ++ "　".intercalate (nonEmpty
       [if J.has s "oldWhy" then "比較対象: " ++ J.s s "oldWhy" else "", if J.has s "newWhy" then "現在: " ++ J.s s "newWhy" else ""]))]]
-  else [el .h2 ["入力テーブルのスキーマの違い"]]
+  else [sect ["入力テーブルのスキーマの違い"]]
     ++ when (tables.any (J.has · "positionsMoved")) [warn ["列の位置が変わったテーブルがあります。命題は列を位置で指すため、書き換えていない命題でも、指す列が変わっていることがあります。"]]
     ++ [el .p [tn ("宣言したスキーマは検証の前提です。どの最終テーブルがこれらを読むかは、ここでは分かりません。" ++ if J.has s "premiseChanged"
         then "そのため、前からあった宣言の変更は、検証対象を持つすべての要件に挙げています。" else "該当するテーブルを読む要件を確認してください。")],
@@ -445,10 +445,10 @@ def contractDiff : H :=
   let s := J.get D.df "contracts"
   let xs := J.l s "contracts"
   if s.isNull || (J.has s "compared" && xs.isEmpty) then []
-  else if !J.has s "compared" then [el .h2 ["外部の処理の契約"],
+  else if !J.has s "compared" then [sect ["外部の処理の契約"],
     warn [tn ("宣言した外部の処理の契約を読み取れず、比べられませんでした。この前提が変わったかどうかは、確認できていません。" ++ "　".intercalate (nonEmpty
       [if J.has s "oldWhy" then "比較対象: " ++ J.s s "oldWhy" else "", if J.has s "newWhy" then "現在: " ++ J.s s "newWhy" else ""]))]]
-  else [el .h2 ["外部の処理の契約の違い"],
+  else [sect ["外部の処理の契約の違い"],
     el .p ["契約は、その処理を呼び出す検証対象の前提です。どの検証対象が呼び出すかはここでは分からないため、違いは、検証対象を持つすべての要件に挙げています。契約が強くなったか弱くなったかは判定していません。"],
     el .ul (xs.map (contractLine c D)) "plain"]
 
@@ -471,7 +471,7 @@ def reqList (title mark : String) (xs : List Listed) : H :=
   let targets := (xs.map fun x => J.s x.item "target").eraseDups
   let say (t : String) : String := if t = "" then "対象を持たない要件" else
     let title := J.s (targetOf c.P t) "title"; if title = "" then t else title ++ "（" ++ t ++ "）"
-  when (!xs.isEmpty) (when (title != "") [el .h2 [tn s!"{title} {xs.length} 件"]] ++ targets.flatMap fun t =>
+  when (!xs.isEmpty) (when (title != "") [sect [tn s!"{title} {xs.length} 件"]] ++ targets.flatMap fun t =>
     when (targets.length > 1 || t != "") [el .h4 [tn ("検証対象: " ++ say t)] "dtg"]
     ++ [el .ul ((xs.filter fun x => J.s x.item "target" == t).map (reqLine c mark)) "dl"])
 
@@ -547,7 +547,7 @@ def declChanges : H := wait do
       fun r => { item := r.item, below := metaLine (wordsOf r.item) }
   let say (n : Nat) (w : String) : String := if n == 0 then "" else s!"{w} {n} 件"
   let parts := nonEmpty [say tr.length "要件", say gtext.length "目的・目標・手段", say only.length "宣言", say dv.length "読み下しの言葉"]
-  return when (!defs.isEmpty) (el .h2 ["定義・定理の違い"] :: defs)
+  return when (!defs.isEmpty) (sect ["定義・定理の違い"] :: defs)
     ++ when (!parts.isEmpty) [c.fold "texts" [tn ("表示の文だけの変更（" ++ "、".intercalate parts ++ "）")] (fun _ =>
       when (!tr.isEmpty) [h3 "要件"] ++ reqList c "" "text" tr
         ++ when (!gtext.isEmpty) [h3 "目的・目標・手段", el .ul (gtext.map goalChanged) "dl"]
@@ -602,13 +602,13 @@ def diffPage : Node :=
         (when schWarn [el .p [if pd.isEmpty then "変わったのは、宣言した入力テーブルのスキーマです（下に示します）。" else "宣言した入力テーブルのスキーマも変わっています（下に示します）。"]]
           ++ when conWarn [el .p [if pd.isEmpty && !schWarn then "変わったのは、宣言した外部の処理の契約です（下に示します）。" else "宣言した外部の処理の契約も変わっています（下に示します）。"]]
           ++ when (byPremise != 0) [el .p [tn s!"関係する要件: {byPremise} 件"]])]
-    ++ when (!(columns ++ unread).isEmpty) (el .h2 ["出力の列の違い"] :: unread.flatMap (fun t => [el .p [code (J.s t "target")], columnsUnread t])
+    ++ when (!(columns ++ unread).isEmpty) (sect ["出力の列の違い"] :: unread.flatMap (fun t => [el .p [code (J.s t "target")], columnsUnread t])
         ++ columns.flatMap fun t => [el .p [code (J.s t "target")], columnDiffTable t])
     ++ schemaDiff c D
     ++ contractDiff c D
     ++ [meta' ["書かれたものと構造の違いです。意味が変わったかどうかは、内容を読んで判断してください。"]]
     ++ (if !lists.isEmpty then lists else [el .p [noneListed df]])
-    ++ when (!(J.l gd "added" ++ J.l gd "removed" ++ gmore ++ links).isEmpty) [el .h2 ["目的・目標・手段の違い"],
+    ++ when (!(J.l gd "added" ++ J.l gd "removed" ++ gmore ++ links).isEmpty) [sect ["目的・目標・手段の違い"],
         el .ul ((J.l gd "added").map (fun g => el .li [markSpan "added", tn (" " ++ goalWords g)])
           ++ (J.l gd "removed").map (fun g => el .li [markSpan "removed", tn (" " ++ goalWords g)]) ++ gmore.map goalChanged
           ++ links.map fun l => el .li [markSpan "changed", tn (" " ++ J.ats (J.get l "key") 2 ++ " を挙げる項目: " ++ ids (J.get l "old") ++ " → " ++ ids (J.get l "new"))]) "dl"]

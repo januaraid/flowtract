@@ -142,7 +142,7 @@ def Ctx.targetBlock (c : Ctx) (name title : String) (confirm : List PremiseRow) 
   let ds := sqlDifferences sr
   let present := isPresent (some ts)
   let record := c.kfold ("rec|" ++ name) [if present then "検証の記録" else "保存された検証の記録"] fun _ => c.recordView ts sr
-  el .section ([el .h2 (when (title != "") [tn title, " "] ++ [code name]),
+  el .section ([sect (when (title != "") [tn title, " "] ++ [code name]),
       el .p [match sign with | some s => icon s | none => el .span ["⚠"] "ic" [.silent], " ", .text (J.s ts "headlineJa")]
         ("hline " ++ (sign.map (·.cls)).getD "ng") [.mark .of ("e|" ++ name), .mark .st headline]]
     ++ when (corresponds ts && !ds.isEmpty) [columnDifferences ds "仕様" "SQL"]
@@ -214,7 +214,7 @@ present result name the contracts themselves. -/
 def Ctx.declaredContracts (c : Ctx) : H :=
   let s := J.get c.P.cat "contracts"
   let xs := J.l s "contracts"
-  let title := el .h2 ["宣言した外部の処理の契約"] "" [.id "contracts"]
+  let title := sect ["宣言した外部の処理の契約"] "" [.id "contracts"]
   if J.has s "why" then [title, warn ["宣言した契約を読み取れませんでした。", tn (J.s s "why")]]
   else when (!xs.isEmpty) [title,
     el .p ["これらの処理を呼び出す検証対象の前提です。どの検証対象が呼び出すかは SQL で決まり、検証結果に示されます。実際の処理が契約を満たすことは、外部で確認します。"],
@@ -243,19 +243,19 @@ def Ctx.projectPage (c : Ctx) : Node :=
     ++ when (old.contains "project") [warn ["このカタログの内容は、現在の Lean のソースより古い可能性があります。"]]
     ++ when (old.contains "baseline") [warn ["比較元の内容は、比較元の現在の Lean のソースと違う可能性があります。"]]
     ++ (names.filter (hasResult ·.1)).map (fun n => c.targetBlock n.1 n.2 confirm)
-    ++ when (!lost.isEmpty) [el .section [el .h2 ["使えない検証結果のファイル"], el .ul (lost.map fun u =>
+    ++ when (!lost.isEmpty) [el .section [sect ["使えない検証結果のファイル"], el .ul (lost.map fun u =>
         el .li (code (J.s u "file") :: when (J.has u "target") ["（", code (J.s u "target"), "）"] ++ [tn ": ", tn (J.s u "textJa"),
           c.fold ("lost/" ++ J.s u "file") ["英語の原文"] (fun _ => [el .p [J.s u "text"] "meta" [.english]]) "sm"]))] "otr"]
-    ++ when (!bare.isEmpty) [el .section [el .h2 ["検証結果のない検証対象"], el .ul (bare.map fun n =>
+    ++ when (!bare.isEmpty) [el .section [sect ["検証結果のない検証対象"], el .ul (bare.map fun n =>
         el .li (when (n.2 != "") [tn (n.2 ++ " ")] ++ code n.1 :: c.outputColumns n.1)) "plain"] "otr"]
-    ++ when (!confirm.isEmpty) [el .h2 ["外部で確認する前提"] "" [.id "prem"], el .p [premiseSay P confirm], premiseTable confirm]
-    ++ when (!unused.isEmpty) [el .h2 ["証明に使用されなかった前提"], el .p ["この前提が必要か、関連する要件に不足がないかを確認してください。"], premiseTable unused]
+    ++ when (!confirm.isEmpty) [sect ["外部で確認する前提"] "" [.id "prem"], el .p [premiseSay P confirm], premiseTable confirm]
+    ++ when (!unused.isEmpty) [sect ["証明に使用されなかった前提"], el .p ["この前提が必要か、関連する要件に不足がないかを確認してください。"], premiseTable unused]
     ++ when (names.isEmpty || names.any fun n => !isPresent P.targetStatus[n.1]?) c.declaredContracts
-    ++ when (!goals.isEmpty) (el .h2 ["目的ツリー"] "" [.id "tree"] :: (if marks.isEmpty then [el .p []] else marks)
+    ++ when (!goals.isEmpty) (sect ["目的ツリー"] "" [.id "tree"] :: (if marks.isEmpty then [el .p []] else marks)
         ++ when (J.has status "goalsUnread") [warn [J.s (J.get status "goalsUnread") "textJa"]]
         ++ (J.l status "targets").flatMap (fun t => when (isPresent (some t) && J.s t "normalExecution" != "proved") (normalNote P (J.s t "target")))
         ++ c.treeView)
-    ++ (when (!un.isEmpty) [el .h2 [tn s!"形式化していない条件（{un.length} 件）"] "" [.id "unf"], c.unformalizedView un]
+    ++ (when (!un.isEmpty) [sect [tn s!"形式化していない条件（{un.length} 件）"] "" [.id "unf"], c.unformalizedView un]
     ++ [c.kfold "made" ["カタログを作った環境"] fun _ => [dl [kv "Lean の版" (textOr (J.s pj "lean") "記録されていない")]]])) "over"
 
 /-! ## The list of requirements -/

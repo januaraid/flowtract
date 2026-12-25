@@ -55,9 +55,12 @@
   }
   function node(p) { return p.reduce(function (e, i) { return e && e.childNodes[i]; }, root); }
   function top(e) { return e && e.isConnected ? e.getBoundingClientRect().top : null; }
-  /* The innermost element of the text that the upper edge of the reading area meets first. */
+  /* The first block of the text that begins in sight, below the header and the table of contents; where none does, the
+     innermost one that the upper edge of the reading area meets. */
   function line(e) {
-    var y = document.querySelector('.top').getBoundingClientRect().bottom, k;
+    var y = Math.max.apply(null, Array.prototype.map.call(document.querySelectorAll('.top, nav.toc'), function (c) { return c.getBoundingClientRect().bottom; }));
+    var k = e && Array.prototype.find.call(e.querySelectorAll('*'), function (c) { var b = c.getBoundingClientRect(); return b.height && b.top >= y && getComputedStyle(c).display !== 'inline'; });
+    if (k && top(k) < window.innerHeight) return k;
     while (e && (k = Array.prototype.find.call(e.children, function (c) { return c.getBoundingClientRect().bottom > y; }))) e = k;
     return e;
   }
@@ -79,15 +82,7 @@
     scroll: function (y) { window.scrollTo(0, y); },
     shift: function (dy) { window.scrollBy(0, dy); },
     into: function (p, center) { var e = node(p); if (e) e.scrollIntoView({ block: center ? 'center' : 'start' }); },
-    /* A heading takes the keyboard only while it has it. */
-    focus: function (p) {
-      var e = node(p);
-      if (!e) return;
-      e.focus({ preventScroll: true });
-      if (document.activeElement === e) return;
-      e.tabIndex = -1; e.focus({ preventScroll: true });
-      e.addEventListener('blur', function () { e.removeAttribute('tabindex'); }, { once: true });
-    },
+    focus: function (p) { var e = node(p); if (e) e.focus({ preventScroll: true }); },
     refocus: function () { if (held && held.isConnected) held.focus({ preventScroll: true }); held = null; },
     top: function (p) { var e = node(p); if (e) e.scrollTop = 0; },
     remember: function (h, o) { try { history.replaceState({ h: h, y: Math.round(window.scrollY), o: o }, ''); } catch (e) { /* the browser refuses for a while */ } },

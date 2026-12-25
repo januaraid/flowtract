@@ -16,7 +16,7 @@ def Ctx.declPage (c : Ctx) (name : String) : Node :=
     let math := J.get (J.get d "views") "math"
     let used := J.strs (J.get d "usedBy")
     return (match P.delta with
-        | some D => when (D.declMark.contains name || D.textChange.contains name) [el .h2 ["比較対象との違い"], el .div (declDiff c D "dd" name)]
+        | some D => when (D.declMark.contains name || D.textChange.contains name) [sect ["比較対象との違い"], el .div (declDiff c D "dd" name)]
         | none => [])
       ++ (match r with
         | some R => when (J.has R.raw "lean") [c.fold "lean" ["Lean の標準の表記"] fun _ => wait do return [← c.leanView "lean" R]]
@@ -62,7 +62,7 @@ def Ctx.wordsPage (c : Ctx) (V : Vocabulary) : H :=
   let seen : Std.HashMap String Nat := V.phrases.foldl (fun m x => m.insert (id x) (m.getD (id x) 0 + 1)) ∅
   let words := J.l V.raw "words"
   let problems := J.l V.raw "problems"
-  [el .h2 [tn s!"言葉（{V.phrases.size}）"],
+  [sect [tn s!"言葉（{V.phrases.size}）"],
     table' "st voc" ["言葉", "言葉の定義", "先頭の定義", "書いたのは"] (V.phrases.toList.zipIdx.map fun (x, i) =>
       let who : H := wait do
         let e ← c.origin (J.ats x 0)
@@ -71,7 +71,7 @@ def Ctx.wordsPage (c : Ctx) (V : Vocabulary) : H :=
       el .tr [el .td (termBtn (.phrase i) [J.ats x 1] :: if J.some? (J.at' x 2) then [el .div [J.ats x 2] "meta"]
           else when (seen.getD (id x) 0 > 1) [el .div ["同じ言葉の別の定義がある（型が違う）"] "meta"]),
         el .td [code (short (J.ats x 0)) "small"], el .td (c.nameOr (J.ats x 4) [termBtn (.decl (J.ats x 4)) [short (J.ats x 4)] "code"]), el .td who "meta"]),
-    el .h2 [tn s!"論理の言い方（{words.length}）"],
+    sect [tn s!"論理の言い方（{words.length}）"],
     table' "st" ["論理の言い方", "説明"] (words.map fun x => el .tr [el .td [J.ats x 1] "tmpl", el .td (textOr (J.ats x 2))])]
   ++ c.authorProblems
   ++ when (!problems.isEmpty) [c.fold "problems" [tn s!"言葉の問題（{problems.length}）"] fun _ => [el .ul (problems.map fun p =>
@@ -79,7 +79,7 @@ def Ctx.wordsPage (c : Ctx) (V : Vocabulary) : H :=
 
 def symbolsPage (P : Project) : H :=
   let xs := J.l P.cat "symbols"
-  (xs.map (J.s · "group")).eraseDups.flatMap fun g => [el .h2 [.text g],
+  (xs.map (J.s · "group")).eraseDups.flatMap fun g => [sect [.text g],
     table' "st" ["記号", "読み方", "意味", "Lean の表記"] ((xs.filter (J.s · "group" == g)).map fun r =>
       el .tr [el .td [J.s r "sym"] "sym", el .td [J.s r "read"], el .td [J.s r "mean"], el .td (if J.has r "lean" then [code (J.s r "lean")] else [""])])]
 
