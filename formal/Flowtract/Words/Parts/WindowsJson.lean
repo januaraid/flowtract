@@ -138,6 +138,39 @@ reading_phrase jsonFactRemovable (v : Value) : "JSON_REMOVE の場所{v}が、NU
 reading_phrase jsonFactRemovableFn : "JSON_REMOVE で失敗しないと分かっている場所かどうかの判定" := JsonFact.removable
 reading_phrase jsonFactParseMode (s : String) : "文字列{s}が、数の丸め方の指定（exact か round）かどうか" := JsonFact.parseMode s
 
+/-! ## How deep a JSON is nested (`Core.Builtin.JsonDepth`) -/
+
+reading_noun jdValueDepth : "JSON の値の、配列とオブジェクトの入れ子の深さの上限（500 段）" := Core.valueDepth
+reading_noun jdTextDepth : "STRING に書いた JSON を読む関数が失敗せずに読める、入れ子の深さの上限（1000 段）" := Core.textDepth
+reading_phrase jdOpens (c : Char) : "文字{c}が、JSON の配列かオブジェクトの始まりのかっこかどうか" := Core.opensJson c
+reading_phrase jdOpensFn : "JSON の配列かオブジェクトの始まりのかっこかどうかの判定" := Core.opensJson
+reading_phrase jdFrom (quotes : List Char) (within : Option Char) (depth most : Nat) (cs : List Char) :
+    "文字{cs}を順に見たときの、かっこの入れ子の深さの最大（文字列を囲む文字：{quotes}、いま中にいる文字列を囲む文字：{within}、いまの深さ：{depth}、それまでの最大：{most}）"
+  note "文字列の中のかっこは数えない。" := Core.depthFrom quotes within depth most cs
+reading_phrase jdDepth (s : String) : "JSON の文字列{s}の、配列とオブジェクトの入れ子の深さ"
+  note "文字列の外のかっこを数える。単引用符で囲んだものを文字列とみなす読み方と、みなさない読み方の、大きい方。" := Core.jsonDepth s
+reading_phrase jdDeepText (v : Value) : "{v}が、JSON を読む関数の失敗しうるほど深い STRING（入れ子が 1000 段より深いもの）かどうか" := Core.deepText v
+reading_phrase jdDeepTextFn : "JSON を読む関数の失敗しうるほど深い STRING（入れ子が 1000 段より深いもの）かどうかの判定" := Core.deepText
+reading_phrase jdNesting (d : Datum) : "値{d}を JSON にしたときの、配列とオブジェクトの入れ子の深さ"
+  note "配列、STRUCT、RANGE は、それぞれ 1 段。GEOGRAPHY は、書き方が文書に無いので、500 段とみなす。" := Core.nesting d
+reading_phrase jdNestings (vs : List Value) : "値の並び{vs}を JSON にしたときの、最も深い入れ子の深さ" note "NULL は 0 段。" := Core.nestings vs
+reading_phrase jdLevels (t : SqlType) : "型{t}の値を JSON にしたときの、入れ子の深さの上限" note "JSON を含む型では、500 を超える数。" := SqlType.levels t
+reading_phrase jdFieldLevels (fs : List (String × SqlType)) : "欄{fs}の値を JSON にしたときの、入れ子の深さの上限" note "JSON を含む型があれば、500 を超える数。" := SqlType.fieldLevels fs
+reading_phrase jdTypeLevels (ts : List SqlType) : "型{ts}の値を JSON にしたときの、入れ子の深さの上限" note "JSON を含む型があれば、500 を超える数。" := Core.typeLevels ts
+reading_phrase jdTooDeep (extra : Nat) (vs : List Value) : "値{vs}を JSON の{extra}段の内側に置くと、入れ子の深さの上限（500 段）を超えるかどうか" := Core.tooDeep extra vs
+reading_phrase jsonFactChangeDepth (grows : Bool) (vs : List Value) : "場所と値の組{vs}を JSON に書き込んで新しくできうる段の深さの上限（要素を加える関数か：{grows}）"
+  note "場所の段の数は、その文字の数の半分を超えない。" := JsonFact.changeDepth grows vs
+reading_phrase jsonFactChangeDeep (grows : Bool) (vs : List Value) : "引数{vs}で JSON の値を変えると、入れ子の深さの上限（500 段）を超えうるかどうか（要素を加える関数か：{grows}）" := JsonFact.changeDeep grows vs
+reading_phrase jsonFactChangedNesting (grows : Bool) (vs : List Value) : "引数{vs}で変えた JSON の値の、入れ子の深さの上限（要素を加える関数か：{grows}）" := JsonFact.changedNesting grows vs
+reading_phrase jsonFactChangedNestingFn (grows : Bool) : "変えた JSON の値の入れ子の深さの上限を、引数から求める関数（要素を加える関数か：{grows}）" := JsonFact.changedNesting grows
+reading_phrase jsonFactValueDeep (vs : List Value) : "引数{vs}の TO_JSON の結果が、入れ子の深さの上限（500 段）を超えるかどうか" note "JSON の値は、そのまま写されるので当たらない。" := JsonFact.valueDeep vs
+reading_phrase jsonFactShallow (known : List Value → Option (Except Err Value)) (n : List Value → Nat) (vs : List Value) (d : Datum) :
+    "引数{vs}での結果{d}の入れ子が、{n}の求める深さを超えないかどうか（値を定める関数：{known}）" note "値を定めている引数では、その値も当たる。" := JsonFact.shallow known n vs d
+reading_phrase jsonFactShallowFn (known : List Value → Option (Except Err Value)) (n : List Value → Nat) :
+    "結果の入れ子が、{n}の求める深さを超えないかどうかの判定（値を定める関数：{known}）" := JsonFact.shallow known n
+reading_phrase jsonFactFirstNesting (vs : List Value) : "引数{vs}の最初のものを JSON にしたときの、入れ子の深さ" := JsonFact.firstNesting vs
+reading_phrase jsonFactFirstNestingFn : "最初の引数を JSON にしたときの入れ子の深さを求める関数" := JsonFact.firstNesting
+
 /-! ## Known results of the functions on JSON -/
 
 reading_phrase jsonFactKnownToJson (vs : List Value) : "引数{vs}の TO_JSON について分かっている結果（分からなければ値なし）"

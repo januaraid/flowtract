@@ -114,18 +114,38 @@ reading_phrase tfIsPositionFn : "結果が、0 か、最初の引数の中の位
 reading_phrase tfInstrFails (vs : List Value) : "引数{vs}で INSTR が失敗しうるかどうか" note "探し始める位置が 0 でなく、何番目かが正なら失敗しない。" := TextFact.instrFails vs
 reading_phrase tfInstrFailsFn : "INSTR が失敗しうる引数かどうかを答える関数" := TextFact.instrFails
 
-/-! ## LIKE with the patterns in an array -/
+/-! ## LIKE -/
 
-reading_phrase tfLikeArrayValue (decisive negated : Bool) (vs : List Value) :
-    "引数{vs}の値を配列の各パターンと比べてまとめた結果（1 つで全体を決める真偽：{decisive}、否定：{negated}、定めていなければ値なし）"
-  note "1 つで全体を決めるのは、ANY では TRUE、ALL では FALSE。否定が真なら NOT LIKE で比べる。配列が空か NULL なら、値が NULL でも、ANY では FALSE、ALL では TRUE。そうでなくて値が NULL なら NULL、読めないパターンがあればエラー。" := TextFact.likeArrayValue decisive negated vs
-reading_phrase tfLikeArrayValueFn (decisive negated : Bool) :
-    "値を配列の各パターンと比べてまとめる関数（1 つで全体を決める真偽：{decisive}、否定：{negated}）"
-  note "1 つで全体を決めるのは、ANY では TRUE、ALL では FALSE。否定が真なら NOT LIKE で比べる。" := TextFact.likeArrayValue decisive negated
-reading_phrase tfLikeArrayFails (vs : List Value) : "引数{vs}で、配列のパターンとの LIKE の比較が失敗しうるかどうか"
-  note "値か配列が NULL なら失敗しない。ほかでは、配列のどのパターンも、読めるか NULL なら失敗しない。" := TextFact.likeArrayFails vs
-reading_phrase tfLikeArrayFailsFn : "配列のパターンとの LIKE の比較が失敗しうる引数かどうかを答える関数" := TextFact.likeArrayFails
-reading_phrase tfLikeArray (text : String) : "SQL での名前{text}の、配列のパターンと比べる関数について、値のほかに分かっていること" := TextFact.likeArray text
+reading_noun tfLikeLimit : "LIKE のパターンのうち、大きすぎて失敗することはないとみなす長さの上限（1000）" := TextFact.likeLimit
+reading_phrase tfShortPattern (v : Value) : "LIKE のパターン{v}の長さが 1000 以下かどうか" note "STRING では文字の数、BYTES ではバイトの数。NULL も当たる。" := TextFact.shortPattern v
+reading_phrase tfShortPatternFn : "LIKE のパターンの長さが 1000 以下かどうかの判定" := TextFact.shortPattern
+reading_phrase tfLikeResult (vs : List Value) : "引数{vs}の、値と 1 つのパターンとの LIKE の計算の結果" note "パターンの長さは問わない。" := TextFact.likeResult vs
+reading_phrase tfLikeResultFn : "値と 1 つのパターンとの LIKE の計算" := TextFact.likeResult
+reading_phrase tfLikeArrayResult (decisive negated : Bool) (vs : List Value) :
+    "引数{vs}の値を配列の各パターンと比べてまとめた結果（1 つで全体を決める真偽：{decisive}、否定：{negated}）"
+  note "1 つで全体を決めるのは、ANY では TRUE、ALL では FALSE。否定が真なら NOT LIKE で比べる。配列が空か NULL なら、値が NULL でも、ANY では FALSE、ALL では TRUE。パターンの長さは問わない。" := TextFact.likeArrayResult decisive negated vs
+reading_phrase tfLikeArrayResultFn (decisive negated : Bool) :
+    "値を配列の各パターンと比べてまとめる計算（1 つで全体を決める真偽：{decisive}、否定：{negated}）"
+  note "1 つで全体を決めるのは、ANY では TRUE、ALL では FALSE。否定が真なら NOT LIKE で比べる。" := TextFact.likeArrayResult decisive negated
+reading_phrase tfLikePatterns (vs : List Value) : "引数{vs}のうちの LIKE のパターンの並び" note "最初の引数が NULL なら、空の並び。" := TextFact.likePatterns vs
+reading_phrase tfLikeValue (r : List Value → Except Err Value) (vs : List Value) : "引数{vs}での LIKE の仲間の結果（長さを問わない計算：{r}、定めていなければ値なし）"
+  note "正しくないパターンがあればエラー。1000 より長いパターンがあれば定めない。" := TextFact.likeValue r vs
+reading_phrase tfLikeValueFn (r : List Value → Except Err Value) : "LIKE の仲間の結果を引数から定める関数（長さを問わない計算：{r}）" := TextFact.likeValue r
+reading_phrase tfLikeFails (r : List Value → Except Err Value) (vs : List Value) : "引数{vs}で LIKE の仲間が失敗しうるかどうか（長さを問わない計算：{r}）"
+  note "正しくないパターンか、1000 より長いパターンがあるとき。" := TextFact.likeFails r vs
+reading_phrase tfLikeFailsFn (r : List Value → Except Err Value) : "LIKE の仲間が失敗しうる引数かどうかの判定（長さを問わない計算：{r}）" := TextFact.likeFails r
+reading_phrase tfLikeFact (r : List Value → Except Err Value) (vs : List Value) (d : Datum) : "引数{vs}での LIKE の仲間の結果{d}が、計算{r}の結果と矛盾しないかどうか"
+  note "計算の結果が TRUE か FALSE なら、それと同じこと。" := TextFact.likeFact r vs d
+reading_phrase tfLikeFactFn (r : List Value → Except Err Value) : "LIKE の仲間の結果が計算{r}の結果と矛盾しないかどうかの判定" := TextFact.likeFact r
+reading_phrase tfLikeSample (r : List Value → Except Err Value) (vs : List Value) : "引数{vs}での LIKE の仲間のありうる結果の例（長さを問わない計算：{r}）" := TextFact.likeSample r vs
+reading_phrase tfLikeSampleFn (r : List Value → Except Err Value) : "LIKE の仲間のありうる結果の例を引数から求める関数（長さを問わない計算：{r}）" := TextFact.likeSample r
+reading_phrase tfLikeEntry (text : String) (forms : List (List SqlType)) (strict : Bool) (r : List Value → Except Err Value) :
+    "SQL での名前{text}の、LIKE の仲間の関数について、値のほかに分かっていること（一覧に載せる引数の型：{forms}、NULL があれば結果も NULL：{strict}、長さを問わない計算：{r}）" := TextFact.likeEntry text forms strict r
+reading_noun tfLikeOneForms : "パターンが 1 つの LIKE について、一覧に載せる引数の型の並び" := TextFact.likeOneForms
+reading_noun tfLikeManyForms : "パターンをいくつか並べる LIKE について、一覧に載せる引数の型の並び（引数が 4 つまで）" := TextFact.likeManyForms
+reading_noun tfLikeArrayForms : "パターンを配列で渡す LIKE について、一覧に載せる引数の型の並び" := TextFact.likeArrayForms
+reading_phrase tfLikeMany (text : String) (decisive negated : Bool) :
+    "SQL での名前{text}の、値をいくつかのパターンと比べる関数について、値のほかに分かっていること（1 つで全体を決める真偽：{decisive}、否定：{negated}）" := TextFact.likeMany text decisive negated
 
 /-! ## FORMAT -/
 
@@ -159,7 +179,7 @@ reading_phrase tfSpanOf (groups : Nat) (m : Regexp.Match) : "番号の付く括�
   note "括弧があれば 1 番目の括弧の合ったところ、無ければ一致の全体。始まりと終わりを、前にある文字の数で表す。" := TextFact.spanOf groups m
 reading_phrase tfSpanOfFn (groups : Nat) : "番号の付く括弧が{groups}個の式の一致から、取り出す範囲を求める関数" := TextFact.spanOf groups
 reading_phrase tfRegexpExtractValue (vs : List Value) : "引数{vs}について定めた REGEXP_EXTRACT の結果（定めていなければ値なし）"
-  note "一致か、番号の付く括弧が 1 つあればその合ったところ。一致が無いときと、括弧が使われなかったときは NULL。探し始める位置か何番目かが 0 以下ならエラー。番号の付く括弧が 2 つ以上なら定めない。" := TextFact.regexpExtractValue vs
+  note "一致か、番号の付く括弧が 1 つあればその合ったところ。一致が無いときと、括弧が使われなかったときは NULL。探し始める位置か何番目かが 0 以下ならエラー。番号の付く括弧が 2 つ以上のときと、空の文字列に位置 1 を書いて渡したときは定めない。" := TextFact.regexpExtractValue vs
 reading_phrase tfRegexpExtractValueFn : "REGEXP_EXTRACT の結果を引数から定める関数" := TextFact.regexpExtractValue
 reading_phrase tfRegexpExtractFails (vs : List Value) : "引数{vs}で REGEXP_EXTRACT が失敗しうるかどうか"
   note "パターンが読めて、番号の付く括弧が 1 つまでで、探し始める位置と何番目かが正なら失敗しない。NULL を渡せば NULL になることは、別に述べる。" := TextFact.regexpExtractFails vs
@@ -193,7 +213,7 @@ reading_phrase tfRewrite (s : List Char) (m : Regexp.Match) (ps : List (Char ⊕
 reading_phrase tfReplaceMatches (s : List Char) (ps : List (Char ⊕ Nat)) (pos : Nat) (ms : List Regexp.Match) :
     "{s}の先頭の{pos}文字を除いた残りで、一致{ms}をどれも部品{ps}で置き換えた文字の並び（置き換えられなければ値なし）" := TextFact.replaceMatches s ps pos ms
 reading_phrase tfRegexpReplaceValue (vs : List Value) : "引数{vs}について定めた REGEXP_REPLACE の結果（定めていなければ値なし）"
-  note "左から重ならないように見つけた一致を、すべて置き換えたもの。空の一致があるときと、使われなかった括弧を指すときは定めない。" := TextFact.regexpReplaceValue vs
+  note "左から重ならないように見つけた一致を、すべて置き換えたもの。空の一致があるとき、使われなかった括弧を指すとき、失敗しうるとき（パターンに無い括弧を指すときなど）は定めない。" := TextFact.regexpReplaceValue vs
 reading_phrase tfRegexpReplaceValueFn : "REGEXP_REPLACE の結果を引数から定める関数" := TextFact.regexpReplaceValue
 reading_phrase tfRegexpReplaceFails (vs : List Value) : "引数{vs}で REGEXP_REPLACE が失敗しうるかどうか"
   note "パターンも置き換えの文字列も読めて、指す括弧がパターンにあれば失敗しない。NULL を渡せば NULL になることは、別に述べる。" := TextFact.regexpReplaceFails vs
@@ -230,6 +250,6 @@ reading_phrase tfDateText (d : Int) : "1970-01-01 の{d}日後の日付を、年
 reading_phrase tfPieceText (p : Format.Piece) (v : Value) : "{p}が、引数{v}について書く文字の並び（定めていなければ値なし）"
   note "定めているのは、精度の無い指定子の、%d と %i の整数、%s の文字列、%t の整数、文字列、日付と、%t と %T の NULL。%d と %i のほかは、フラグが無いか - だけのときに限る。番号 0 の文字を含む文字列については定めない。" := Format.Piece.text? p v
 reading_phrase tfText (ps : List Format.Piece) (vs : List Value) : "書式の部品{ps}が、引数{vs}について書く文字の並びの全体（定めていなければ値なし）"
-  note "どの部品の書く文字列も定めているときだけ定める。" := Format.text? ps vs
+  note "どの部品の書く文字列も定めていて、書式に番号 0 の文字が無いときだけ定める。" := Format.text? ps vs
 
 end Flowtract.Words

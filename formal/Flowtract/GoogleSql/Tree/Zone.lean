@@ -121,11 +121,38 @@ def literalDepends (sql : String) (l : Msg) : Bool :=
   | some t => textDepends stamped t
   | none => stamped
 
+/-! ## Keys of Cloud KMS under `SAFE.`
+
+`SAFE.` gives NULL for the errors that come from the value of the arguments; internal and system errors may still occur (documentation:
+"Function calls", "SAFE. prefix"). A missing permission for a key of Cloud KMS, or a key that is disabled or destroyed, is no value of an
+argument, and the page does not say which of the two it counts as. Without `SAFE.` the model permits these failures anyway. -/
+
+/-- 意味: `SAFE.` を付けて Cloud KMS の鍵を使う呼び出しのために、外部で確認する前提の文。 -/
+def keyPremise : String :=
+  "The SQL calls an encryption function with a key of Cloud KMS under the prefix SAFE., which turns only errors of the argument values into NULL. While the statements run, each such key is there and enabled, Cloud KMS answers, and whoever runs the statements may use the key; otherwise the statement can fail, which the formal model does not show."
+
+/-- 意味: いつも Cloud KMS の鍵を使う関数。 -/
+def keyFunctions : List String :=
+  ["keys.new_wrapped_keyset", "keys.rewrap_keyset", "keys.rotate_wrapped_keyset", "keys.keyset_chain"].map ("GoogleSQL:" ++ ·)
+
+/-- 意味: 鍵の束の代わりに、`KEYS.KEYSET_CHAIN` の STRUCT も受け取る関数。 -/
+def keysetFunctions : List String :=
+  ["aead.encrypt", "aead.decrypt_string", "aead.decrypt_bytes", "deterministic_encrypt", "deterministic_decrypt_string",
+    "deterministic_decrypt_bytes", "fpe_encrypt", "fpe_decrypt"].map ("GoogleSQL:" ++ ·)
+
+/-- 意味: 呼び出しが、`SAFE.` を付けて Cloud KMS の鍵を使うこと。 -/
+def usesKeySafely (c : Msg) : Bool :=
+  c.get? "error_mode" == some [.enum "SAFE_ERROR_MODE"] && (calledName c).any fun (n, _) =>
+    keyFunctions.contains n || (keysetFunctions.contains n && (argumentTypes c).head?.any fun t => (enumsIn t).contains "TYPE_STRUCT")
+
+/-- 意味: 文 1 つのために、Cloud KMS の鍵について確認する前提の文。 -/
+def keyNotes (m : Msg) : List String := if (callsOf m).any usesKeySafely then [keyPremise] else []
+
 /-- **What has to be confirmed of the environment for one statement.** `m` is the analyzer's answer for `sql`, with the places.
 
 意味: 文 1 つのために、実行環境について確認する前提の文。 -/
 def environmentNotes (sql : String) (m : Msg) : List String :=
-  if (callsOf m).any callDepends || (castsOf m).any hasTimestamp || (literals m).any (literalDepends sql) then [zonePremise] else []
+  (if (callsOf m).any callDepends || (castsOf m).any hasTimestamp || (literals m).any (literalDepends sql) then [zonePremise] else []) ++ keyNotes m
 
 /-! ## Cases -/
 

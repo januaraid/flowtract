@@ -68,6 +68,14 @@ example : formatFails [str "%5.2f %t", some (.float (.ofInt 1)), none] = false �
 example : formatFails [str "%.*f", int 2, some (.float (.ofInt 1))] = false ∧ formatFails [str "%*d", int 5, int 42] = false ∧
     known .format [str "%*d", int 5, int 42] = .nothing ∧ formatFails [str "%*d", int 42] = true ∧
     formatFails [str "%*d", int (-1), int 1] = true := by decide +kernel
+example : known .like [str "abcd", str "a%d"] = .is (bool true) ∧ known .like [str "abcd", str "a_d"] = .is (bool false) ∧
+    known .like [str "a\nb", str "a_b"] = .is (bool true) ∧ known .like [str "50%", str "50\\%"] = .is (bool true) ∧
+    known .like [str "50x", str "50\\%"] = .is (bool false) ∧ known .like [str "a", str "a\\"] = .error ∧
+    known .like [b [1, 2, 3], b [1, 0x25]] = .is (bool true) := by decide +kernel
+example : known .likeAny [str "Intend with clarity.", str "Intend%", str "%intention%"] = .is (bool true) ∧
+    known .likeAny [str "x", str "a%", none] = .is none ∧ known .likeAll [str "x", str "a%", none] = .is (bool false) ∧
+    known .notLikeAny [str "ab", str "a%", str "b%"] = .is (bool true) ∧ known .notLikeAll [str "ab", str "a%", str "b%"] = .is (bool false) ∧
+    known .notLikeAll [str "ab", str "c%", none] = .is none ∧ known .likeAny [none, str "a%"] = .is none := by decide +kernel
 example : known .likeAnyArray [str "abc", arr [str "x%", str "a%"]] = .is (bool true) ∧ known .likeAllArray [str "abc", arr [str "x%", none]] = .is (bool false) ∧
     known .likeAnyArray [str "abc", arr []] = .is (bool false) ∧ known .notLikeAllArray [none, arr []] = .is (bool true) ∧
     known .likeAnyArray [str "abc", none] = .is (bool false) ∧ known .likeAnyArray [none, arr [str "a\\"]] = .is none ∧

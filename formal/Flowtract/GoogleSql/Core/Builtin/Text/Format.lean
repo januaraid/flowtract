@@ -179,7 +179,7 @@ def dateText (d : Int) : List Char :=
   atLeast 4 y.toNat ++ '-' :: atLeast 2 m.toNat ++ '-' :: atLeast 2 d.toNat
 
 /-- A text with the character U+0000 is left open: BigQuery was seen to cut it there, the published source does so for `%s` only, and
-the reference says nothing.
+the reference says nothing. In the format itself it is left open too: only the source has a ground there.
 
 意味: 指定子 1 つの書く文字列。ここで定めているのは、`%d` と `%i` の整数、`%s` の文字列、`%t` の整数、文字列、日付、NULL で、精度の無いもの。ほかと、番号 0 の文字を含む文字列は「なし」。 -/
 def Piece.text? : Piece → Value → Option (List Char)
@@ -191,10 +191,10 @@ def Piece.text? : Piece → Value → Option (List Char)
     | _ => none
   | _, _ => none
 
-/-- 意味: `FORMAT` の結果の文字列。どの部品の書く文字列も定めているときだけ定める。 -/
+/-- 意味: `FORMAT` の結果の文字列。どの部品の書く文字列も定めていて、書式に番号 0 の文字が無いときだけ定める。 -/
 def text? : List Piece → List Value → Option (List Char)
   | [], _ => some []
-  | .char c :: ps, vs => (text? ps vs).map (c :: ·)
+  | .char c :: ps, vs => if c = '\x00' then none else (text? ps vs).map (c :: ·)
   | p :: ps, v :: vs => match p.text? v, text? ps vs with
     | some a, some b => some (a ++ b)
     | _, _ => none
