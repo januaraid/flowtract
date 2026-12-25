@@ -122,6 +122,6 @@ def Command.isBeside : Command → Bool
 def Command.dropped : Command → List String
   | .drop n .. => [n]
   | .gated _ c => c.dropped
-  | _ => []
+  | .dml .. | .create .. | .empty .. | .set .. | .assert _ | .query .. => []
 
 end Flowtract.GoogleSql.Tree

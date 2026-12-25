@@ -179,7 +179,7 @@ def nodeKinds : ViewKinds → Stages → List (String × List SizeKind)
   | ks, (n, .result q _) :: rest => (n, q.kinds ks) :: nodeKinds ks rest
   | ks, (n, .cached q _) :: rest => (n, q.kinds ks) :: nodeKinds ((n, q.kinds ks) :: ks) rest
   | ks, (n, .script s _) :: rest => (n, segmentKinds ks s) :: nodeKinds ks rest
-  | ks, (n, .update u) :: rest => (n, segmentKinds ks (u.create ++ u.update ++ u.refresh.getD [])) :: nodeKinds ks rest
+  | ks, (n, .update u) :: rest => (n, segmentKinds ks u.every) :: nodeKinds ks rest
 
 theorem mem_nodeKinds {k : SizeKind} : ∀ (es : Stages) {vs : Views} {ks : ViewKinds}, vs.Measure ks →
     (k ∈ (nodeKinds ks es).flatMap (·.2) ↔ k ∈ sizes.go vs es)

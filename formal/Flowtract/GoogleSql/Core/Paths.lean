@@ -46,7 +46,7 @@ def Made.delivery (m : Made) : Delivery := ⟨m.cols, false, m.gate⟩
 @[simp] theorem Decls.left_made {D : Decls} {n : String} {m : Made} : D.left n m.delivery = D.set n m.cols := rfl
 
 /-- 意味: 文 1 つが読むテーブルの名前。条件のために読むものを、条件が成り立つかどうかによらず、含む。 -/
-def Made.reads (m : Made) : List String := m.rel.tables ++ m.delivery.reads
+def Made.reads (m : Made) : List String := m.delivery.readsBy Rel.tables m.rel
 
 /-- 意味: 文 1 つが作るテーブルを、閉包のノードとして書いたもの。 -/
 def Made.node (m : Made) : Node := .result m.rel m.delivery
@@ -111,6 +111,9 @@ of the refresh, which are failures of the run although no reader meets them.
 パイプラインの実行の失敗として数えるために置く。 -/
 def refreshOf (n : String) : String := n ++ "@kept"
 
+/-- 意味: どの場合の文も並べたもの。場合によらず文のすべてを数えるものは、どれもここから作る。 -/
+abbrev Update.every (u : Update) : Segment := u.create ++ u.update ++ u.refresh.getD []
+
 /-- 意味: その場合に実行する文の並び。全件更新が求められても、許されていなければ、ふつうの実行をする。 -/
 def Update.segment (u : Update) (b : Branch) : Segment :=
   let usual := if b.present then u.update else u.create
@@ -174,14 +177,14 @@ def Stage.names (n : String) : Stage → List String
   | .result .. | .view .. => [n]
   | .cached .. => [refreshOf n, n]
   | .script s _ => (s.map (·.1)).eraseDups
-  | .update u => n :: ((u.create ++ u.update ++ u.refresh.getD []).map (·.1)).eraseDups
+  | .update u => n :: (u.every.map (·.1)).eraseDups
 
 /-- 意味: ノードが書く列の型のすべて。 -/
 def Stage.written : Stage → List SqlType
   | .result _ d => d.types
   | .view _ cols | .cached _ cols => cols
   | .script s outs => outs.flatMap (·.cols) ++ s.flatMap (·.2.cols)
-  | .update u => u.cols ++ (u.create ++ u.update ++ u.refresh.getD []).flatMap (·.2.cols)
+  | .update u => u.cols ++ u.every.flatMap (·.2.cols)
 
 namespace Stages
 
@@ -276,7 +279,7 @@ theorem Stage.closure_names (n : String) (b : Branch) (x : Stage) : ∀ m ∈ (x
   | update u =>
     intro m hm
     rw [Stage.closure, Segment.closure_names] at hm
-    have : m ∈ ((u.create ++ u.update ++ u.refresh.getD []).map (·.1)).eraseDups := by
+    have : m ∈ (u.every.map (·.1)).eraseDups := by
       rw [List.mem_eraseDups]
       rcases u.segment_cases b with h | ⟨-, h⟩ | ⟨s, hs, h⟩ <;> rw [h] at hm <;> simp only [List.map_append, List.mem_append]
       · exact .inl (.inl hm)
@@ -616,7 +619,7 @@ def reads : Segment → List String
 
 /-- 意味: ノードが、実行の前の状態によらない処理で読むテーブルの名前。作成と全件更新の処理を含み、更新の処理は含まない。 -/
 def readsOf : Stage → List String
-  | .result q d => q.tables ++ d.reads
+  | .result q d => d.readsBy Rel.tables q
   | .view q _ | .cached q _ => q.tables
   | .script s _ => reads s
   | .update u => reads u.create ++ reads (u.refresh.getD [])
@@ -702,7 +705,7 @@ where go : Views → Stages → List SizeKind
   | vs, (_, .result q _) :: rest => ((vs.plan q).push []).sizes ++ go vs rest
   | vs, (n, .cached q _) :: rest => ((vs.plan q).push []).sizes ++ go ((n, vs.plan q) :: vs) rest
   | vs, (_, .script s _) :: rest => segmentSizes vs s ++ go vs rest
-  | vs, (_, .update u) :: rest => segmentSizes vs (u.create ++ u.update ++ u.refresh.getD []) ++ go vs rest
+  | vs, (_, .update u) :: rest => segmentSizes vs u.every ++ go vs rest
 
 /-- Without a node that has a state, there is one case. -/
 theorem closure_const : ∀ {es : Stages}, es.states = [] → ∀ p q : String → Branch, es.closure p = es.closure q

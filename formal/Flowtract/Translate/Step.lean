@@ -1486,7 +1486,7 @@ def hasTextColumn (s : GoogleSql.Tree.Stmt) : Bool := s.output.any fun c => c.2.
 def _root_.Flowtract.GoogleSql.Tree.Stage.storesText : GoogleSql.Tree.Stage → Bool
   | .single _ s | .cached s => hasTextColumn s
   | .script s _ => s.any (hasTextColumn ·.stmt)
-  | .update c u r => (c ++ u ++ r.getD []).any (hasTextColumn ·.stmt)
+  | .update c u r => (GoogleSql.Tree.everyCase c u r).any (hasTextColumn ·.stmt)
 
 /-- 意味: どの場合に実行するどの文の結果に文字列の列があっても、`Stage.storesText` は真である。 -/
 theorem storesText_nodes {n : String} {b : GoogleSql.Core.Branch} {s : GoogleSql.Tree.Stage} {x : GoogleSql.Tree.Node} (hx : x ∈ s.nodes n b)

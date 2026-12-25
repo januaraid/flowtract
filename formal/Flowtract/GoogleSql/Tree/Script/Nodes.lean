@@ -33,7 +33,8 @@ def Command.rename (σ : String → String) : Command → Command
   | .assert q => .assert (q.rename σ)
   | .query b q => .query b (q.rename σ)
   | .gated f c => .gated (σ f) (c.rename σ)
-  | c => c
+  | .empty n m p cs => .empty n m p cs
+  | .drop n q => .drop n q
 
 /-- 意味: 文が、`p` を満たす名前のテーブルだけを読むこと。 -/
 def Command.only (p : String → Bool) : Command → Bool
@@ -48,7 +49,7 @@ def Command.only (p : String → Bool) : Command → Bool
 def Command.leaks (source own : String) : Command → Bool
   | .dml _ d => !d.only (fun n => n != source) && !d.only (fun n => !n.startsWith "@" || n == own)
   | .gated _ c => c.leaks source own
-  | _ => false
+  | .create .. | .empty .. | .drop .. | .set .. | .assert _ | .query .. => false
 
 /-- 意味: ノードが、`p` を満たす名前のテーブルだけを読むこと。条件のテーブルと、文を行わないときに残す直前の版も、読むものに数える。 -/
 def Node.only (p : String → Bool) (y : Node) : Bool := y.stmt.scan.only p && y.gate.all fun g => p g.flag && g.before.all p
@@ -104,7 +105,7 @@ def Dml.main (next : String) : Dml → String
 /-- 意味: 文が行を変えるテーブルの、文の直前の版の名前。 -/
 def Command.changes : Command → Option String
   | .dml t _ => some t.name
-  | _ => none
+  | .create .. | .empty .. | .drop .. | .set .. | .assert _ | .query .. | .gated .. => none
 
 /-- 意味: 条件 `flag` を付けたノード。文の後の版（`vers`）を作るノードは、文を行わないとき、直前の版 `before` の行を持つ。ほかのノードは、行を持たない。 -/
 def Node.under (flag : String) (before : Option String) (vers : List String) (x : Node) : Node :=
@@ -178,13 +179,13 @@ def Command.allowed (may : List String) (s : Names) : Command → Bool
   | .create n _ p _ | .empty n _ p _ => p || (may ++ s.temps).contains n
   | .drop n _ => (may ++ s.temps).contains n
   | .gated _ c => c.allowed may s
-  | _ => true
+  | .set .. | .assert _ | .query .. => true
 
 /-- 意味: 行を変える文の対象の列の型が、いまのテーブルの列の型と同じであること。文の条件は、スクリプトの中で値を入れた、真偽値の変数であること。 -/
 def Command.fits (s : Names) : Command → Bool
   | .dml t _ => s.types.lookup t.name == some t.types
   | .gated f c => s.made.contains f && s.types.lookup f == some [.bool] && c.fits s
-  | _ => true
+  | .create .. | .empty .. | .drop .. | .set .. | .assert _ | .query .. => true
 
 /-- 意味: スクリプトの文を断る理由。 -/
 def noScript {α : Type} (what found expected : String) : V α := refuse (.value "script" what found expected)
