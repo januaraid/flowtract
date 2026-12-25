@@ -3,6 +3,7 @@ import Flowtract.Assess.Walk
 import Flowtract.Assess.Provisional
 import Flowtract.Assess.Metadata
 import Flowtract.Assess.Wanted
+import Flowtract.Assess.Paused
 
 /-!
 # Flowtract.Assess.Diagnosis — obstacles, classes and the diagnosis of nodes and targets
@@ -921,6 +922,14 @@ def unreadStatements (n : RawNode) : List PartReport :=
     [{ part := .statements, used := (n.runs.sqls.flatMap fun x => Tokens.features x.2).eraseDups, basis := .syntaxOnly
        reads := [], obstacles := [], converted := false, columns := none : PartReport }]
 
+/-- 意味: 文を読むときに見える依存先。契約が名前を挙げるものと、出力を宣言しない操作を除く。 -/
+def statementDeps (p : Project) (n : RawNode) : List String :=
+  n.declaredDeps.filter fun d => !(p.externalsOf n).contains d && !(p.look d).any fun m => m.kind == .operation && m.relation == ""
+
+/-- 意味: 文を読むときに見えるテーブル。列の分からない依存先は除く。 -/
+def statementTables (p : Project) (done : Std.HashMap String NodeReport) (n : RawNode) : List Schema.Table :=
+  (statementDeps p n).filterMap fun d => match known p done .statements d with | .table t => some { t with expires := (((p.look d).map (·.expires)).filter (·.loses)).getD t.expires } | .missing _ => none
+
 /-- 意味: 前後に文を実行するノードと更新するノードの、文についての妨げ。文の読み取りは `translate` のもの（`Translate.scriptStep`）そのもので
 ある。文の並びを読めれば、クエリはその中で変換できたことになり、クエリだけを切り出して解析したときの妨げ（前の文が宣言した変数を知らない、など）は
 挙げない。文が使うもの、読むテーブル、呼ぶ契約は、クエリとは別の項目（`Part.statements`）にする。クエリだけでは解析できなかったとき、クエリの
@@ -934,9 +943,8 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
   if Translate.queryOnly n then .done (parts, [])
   else if parts.isEmpty && n.kind != .operation then .done (parts, [skipped "no SQL of the query itself is known (the compiled artifact has none, or a program makes the rows)"])
   else
-    let bare (d : String) : Bool := (p.look d).any fun m => m.kind == .operation && m.relation == ""
-    let deps := n.declaredDeps.filter fun d => !(p.externalsOf n).contains d && !bare d
-    let tables := deps.filterMap fun d => match known p done .statements d with | .table t => some { t with expires := (((p.look d).map (·.expires)).filter (·.loses)).getD t.expires } | .missing _ => none
+    let deps := statementDeps p n
+    let tables := statementTables p done n
     let unknown := deps.filter fun d => match known p done .statements d with | .table _ => false | .missing _ => true
     if !unknown.isEmpty then .done (parts ++ unreadStatements n, [skipped ("the columns of " ++ ", ".intercalate unknown ++ ", which it depends on, are not known")])
     else
@@ -1043,11 +1051,49 @@ def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
 
 /-! ## The rounds -/
 
-/-- 意味: 診断の途中の状態。診断の終わったノードと、まだのノード（依存の順）。 -/
+/-- **Where the scripts of a node wait** after `diagnoseNode` asked for `requests`. The next rounds go on from there (`Paused.next`)
+and read the node as a whole again only when a script ends or is refused: every report is one of `diagnoseNode`. Answers are found by the
+name of a request, so another request under the same name would give `diagnoseNode` a wrong answer. That is why the requests of the places are
+compared as a whole here; for the later ones of the same script see `stopJobs_resume`. That a whole node goes on asking what `diagnoseNode` would
+ask is not stated as a theorem.
+
+意味: `diagnoseNode` が要求 `requests` を出したノード `n` の、止まっているスクリプト。作成の文が止まっていればその場所、読み終えていれば、更新と全件更新の文が
+止まっている場所。そこで要る要求が `requests` と、名前も入口も内容も同じでなければ「なし」で、次の段もノードを最初から読む。 -/
+def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode) (requests : List Translate.Request) : Option Paused :=
+  if Translate.queryOnly n then none else
+  let tables := statementTables p done n
+  let env := (Translate.treeDecls (p.visible tables) p.contracts).env
+  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path⟩
+  let responses := scriptAnswers pool n.name
+  let asked (r : Translate.Request) := (r.id, r.entry, r.payload)
+  let sent := if n.kind.computed then { n with contract := [] } else n
+  let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
+  let start := GoogleSql.Tree.Scope.start n.name none
+  let creation := texts [] .create
+  let stop (path : String) (s : GoogleSql.Tree.Scope) (texts : List String) : List ((String × Place) × List Translate.Request) :=
+    ((stopJobs (desk responses path) 0 s texts).map fun x => ((path, x.1), x.2)).toList
+  let found : List ((String × Place) × List Translate.Request) := match stop "create" start creation with
+    | [] =>
+      match (desk responses "create").jobs 0 start creation with
+      | .ok (.read cs s _) =>
+        match s.table? n.name with
+        | none => []
+        | some own =>
+          let cols := own.cols.map (·.1)
+          let there := GoogleSql.Tree.Scope.start n.name (some own)
+          if n.kind == .operation then if Translate.keepsOwn n cs then stop "incremental" there creation else []
+          else stop "incremental" there (texts cols .incremental) ++
+            (if texts cols .refresh = creation then [] else stop "refresh" start (texts cols .refresh))
+      | _ => []
+    | l => l
+  if found.flatMap (fun x => x.2.map asked) = requests.map asked then some ⟨desk, found.map (·.1)⟩ else none
+
+/-- 意味: 診断の途中の状態。診断の終わったノードと、まだのノード（依存の順）、まだのノードのうち、スクリプトが答えを待って止まっているもの。 -/
 structure State where
   finished : List NodeReport := []
   done : Std.HashMap String NodeReport := ∅
   waiting : List RawNode
+  paused : Std.HashMap String Paused := ∅
 
 /-- 意味: まだのノードを依存の順にたどり、依存先の診断が済んでいて答えのそろったものを診断する。足りない
 要求を集める。`blocked` は、まだ済んでいないノードの名前。 -/
@@ -1057,11 +1103,17 @@ def advance (p : Project) (pool : Pool) (blocked : Std.HashSet String) : List Ra
   | n :: rest, s, rs =>
     if n.declaredDeps.any blocked.contains then
       advance p pool (blocked.insert n.name) rest { s with waiting := n :: s.waiting } rs
-    else
+    else match (s.paused[n.name]?).bind (·.next (scriptAnswers pool n.name)) with
+    | some (w, more) => advance p pool (blocked.insert n.name) rest { s with waiting := n :: s.waiting, paused := s.paused.insert n.name w } (rs ++ more)
+    | none =>
       match diagnoseNode p pool s.done n with
-      | .need more => advance p pool (blocked.insert n.name) rest { s with waiting := n :: s.waiting } (rs ++ more)
+      | .need more => advance p pool (blocked.insert n.name) rest { s with
+          waiting := n :: s.waiting
+          paused := match pausedAt p pool s.done n more with
+            | some w => s.paused.insert n.name w
+            | none => s.paused.erase n.name } (rs ++ more)
       | .done r =>
-        advance p pool blocked rest { s with finished := r :: s.finished, done := s.done.insert n.name r } rs
+        advance p pool blocked rest { s with finished := r :: s.finished, done := s.done.insert n.name r, paused := s.paused.erase n.name } rs
 
 /-- 意味: 最初にまとめて求める要求: どのクエリについても、読むテーブルの名前。操作にはクエリが無いが、変換は操作についてもこの要求の答えを求めるので、
 変換と同じ要求（`Translate.namesRequests`）を加える。 -/
@@ -1129,13 +1181,21 @@ theorem advance_keeps (p : Project) (pool : Pool) (blocked : Std.HashSet String)
           · exact Or.inl h
         · exact Or.inr (Or.inl (List.mem_cons_of_mem _ h))
         · exact Or.inr (Or.inr h)
-      · rename_i r hr
-        apply ih
-        rcases h with h | h | h
-        · rcases List.mem_cons.1 h with h | h
-          · exact Or.inr (Or.inr (by simp [h, name_done r hr]))
-          · exact Or.inl h
-        · exact Or.inr (Or.inl h)
-        · exact Or.inr (Or.inr (List.mem_cons_of_mem _ h))
+      · split
+        · apply ih
+          rcases h with h | h | h
+          · rcases List.mem_cons.1 h with h | h
+            · exact Or.inr (Or.inl (by simp [h]))
+            · exact Or.inl h
+          · exact Or.inr (Or.inl (List.mem_cons_of_mem _ h))
+          · exact Or.inr (Or.inr h)
+        · rename_i r hr
+          apply ih
+          rcases h with h | h | h
+          · rcases List.mem_cons.1 h with h | h
+            · exact Or.inr (Or.inr (by simp [h, name_done r hr]))
+            · exact Or.inl h
+          · exact Or.inr (Or.inl h)
+          · exact Or.inr (Or.inr (List.mem_cons_of_mem _ h))
 
 end Flowtract.Assess

@@ -123,6 +123,7 @@ reading_phrase hexNumber (cs : List Char) : "文字の並び{cs}が 16 進法で
 reading_phrase dbtShadowedBy (e : Adapter.Json) : "マクロ{e}が、フックと本文の中で取って代わる語（this、ref、source、config のうち）の一覧" := Adapter.Dbt.shadowedBy e
 reading_phrase dbtRelationOf (e : Adapter.Json) : "dbt のモデル{e}のテーブルの名前（SQL に書く形）" := Adapter.Dbt.relationOf e
 reading_phrase dbtSettingProblems (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}の設定のうち、送られる SQL を成果物から正確に決められないものの一覧（文脈は{c}）" := Adapter.Dbt.settingProblems c e
+reading_phrase dbtContextBehind (c : Adapter.Dbt.Context) : "{c}での、一時的なモデルと、それをたどった先の依存先の一覧" := c.behind
 reading_phrase dbtContextSourceTexts (c : Adapter.Dbt.Context) : "{c}での、ソースの書き方と名前の一覧" := c.sourceTexts
 reading_phrase dbtBasesOf (c : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt のモデル{e}が直接にかビューを通して読む、プロジェクトのテーブルの識別名と要素の一覧（文脈は{c}）" := Adapter.Dbt.basesOf c e
 reading_phrase dbtReplacedAlways (c : Adapter.Dbt.Context) (inc : Option Adapter.Json) (id : String) (b : Adapter.Json) : "識別名{id}の要素{b}のテーブルを、全件更新の指定が無い実行でも作り直すかどうか（文脈は{c}、増分の結果は{inc}）" := Adapter.Dbt.replacedAlways c inc id b
