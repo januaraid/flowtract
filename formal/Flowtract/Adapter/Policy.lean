@@ -33,7 +33,7 @@ The classes:
   succeeds, or what holds of the table, rests on a fact outside the artifact (the existing table
   has the declared partitioning, the readers may see the column); the node is read, and the fact
   is reported as a warning of that node (`settingWarnings`). A partition expiration is in this class too: it does change
-  the table, the node carries it (`RawNode.expires`) and the model allows the loss of any rows, and what is left to
+  the table, the node carries it (`RawNode.expires`) and the model allows the loss of the rows it can concern, and what is left to
   confirm is that BigQuery accepts the value;
 * **feature** — the key declares something that has no formal meaning, or whose effect cannot be
   determined from the artifacts. With one of the
@@ -84,7 +84,7 @@ def tableExpiryPremise : String :=
 
 /-- 意味: 分割（パーティション）の期限が伴う、外で確認する事実と、形式モデルがその期限をどう扱うか。 -/
 def partitionExpiryPremise : String :=
-  "BigQuery accepts the partition expiration written here for this table; otherwise every creation of the table fails. The loss of rows itself is part of the formal model: any rows of the table can be gone after any statement, for each reader different ones, whatever the number of days."
+  "BigQuery accepts the partition expiration written here for this table; otherwise every creation of the table fails. The loss of rows itself is part of the formal model: rows can be gone after any statement, for each reader different ones. If the partitioning by a date or time column and the number of days are understood, these are the rows whose partition can have reached that age, the rows without a value in that column, and those outside the years 1960 to 2159; otherwise any rows."
 
 /-- The classes of a setting.
 

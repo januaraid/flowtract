@@ -318,18 +318,19 @@ def reading (moved : List String) (q : Rel) (s : GoogleSql.Tree.Stmt) : GoogleSq
 
 /-! ## Tables that lose rows by age -/
 
-/-- 意味: 宣言のうち、古い分割の行が期限で消えるテーブルの名前。 -/
-def expiring (tables : List Schema.Table) : List String := (tables.filter (·.expires)).map (·.table)
+/-- 意味: 宣言のうち、古い分割の行が期限で消えるテーブルと、消えうる行。値の意味を持たない列には、解析木の型を付けない。 -/
+def expiring (tables : List Schema.Table) : List GoogleSql.Tree.Fading :=
+  tables.filterMap fun t => GoogleSql.Tree.Fading.of t.table (t.columns.map fun c => (c.name, ((columnType? c).map GoogleSql.Tree.plainTy).getD (.simple ""))) t.expires
 
 /-- 意味: ノードが作るテーブルか、読めるテーブルのどれかの行が、期限で消えること。 -/
-def loses (n : RawNode) (tables : List Schema.Table) : Bool := n.expires || tables.any (·.expires)
+def loses (n : RawNode) (tables : List Schema.Table) : Bool := n.expires.loses || tables.any (·.expires.loses)
 
 /-- **The rows that an expiration can take away, written into the query of a node.**
 
-意味: ノードの問い合わせ文の、行が期限で消えるテーブルを読む走査のそれぞれを、どの行が欠けていてもよいものに替えたもの（`Stmt.lossy`）。ノードが自分の
-テーブルに期限を設定するなら、結果も、どの行が欠けていてもよいものにする（`Stmt.loseRows`）。 -/
+意味: ノードの問い合わせ文の、行が期限で消えるテーブルを読む走査のそれぞれを、消えうる行が欠けていてもよいものに替えたもの（`Stmt.lossy`）。ノードが自分の
+テーブルに期限を設定するなら、結果も、消えうる行が欠けていてもよいものにする（`Stmt.loseRows`）。 -/
 def losing (n : RawNode) (tables : List Schema.Table) (s : GoogleSql.Tree.Stmt) : GoogleSql.Tree.Stmt :=
-  if n.expires then (s.lossy (expiring tables)).loseRows else s.lossy (expiring tables)
+  (s.lossy (expiring tables)).loseRows n.expires
 
 /-- 題名: 期限で行が消えるテーブルを、ノードが作りも読みもしなければ、問い合わせ文は解析器の答えのままである
 
@@ -340,10 +341,10 @@ def losing (n : RawNode) (tables : List Schema.Table) (s : GoogleSql.Tree.Stmt) 
 theorem losing_same {n : RawNode} {tables : List Schema.Table} (h : loses n tables = false) (s : GoogleSql.Tree.Stmt) : losing n tables s = s := by
   unfold loses at h
   obtain ⟨h1, h2⟩ := Bool.or_eq_false_iff.1 h
-  have h3 : expiring tables = [] := by
-    unfold expiring
-    rw [List.filter_eq_nil_iff.2 fun t ht => List.any_eq_false.1 h2 t ht, List.map_nil]
-  simp only [losing, h3, GoogleSql.Tree.Stmt.lossy_nil, h1, Bool.false_eq_true, ↓reduceIte]
+  have never : ∀ {e : Schema.Expiry}, e.loses = false → e = .never := fun {e} h => by simpa [Schema.Expiry.loses] using h
+  have h3 : expiring tables = [] := List.filterMap_eq_nil_iff.2 fun t ht => by
+    rw [never (Bool.eq_false_iff.2 (List.any_eq_false.1 h2 t ht))]; rfl
+  rw [losing, h3, GoogleSql.Tree.Stmt.lossy_nil, never h1]; rfl
 
 /-- 意味: ノードの出力を、それを読む文の解析のために宣言した表。`outputTable` に、ノードが行の消える期限を設定するかを加えたもの。 -/
 def nodeTable (n : RawNode) (cols : List (String × SqlType)) : Schema.Table := { outputTable n.name cols with expires := n.expires }
@@ -415,7 +416,8 @@ def convertedAll (node : String) : GoogleSql.Tree.Decls → List GoogleSql.Tree.
 * `start` — スクリプトの前に分かっていること
 * `helpers` — 書いてよい、ほかのテーブル
 * `final` — 対象の最後の版の名前
-* `loses` — 対象の行が期限で消えないなら「なし」。消えるなら、最初の文の前の対象とその列（前に在ると分かっていなければ、内側が「なし」）
+* `expires` — 対象のテーブルの期限で、どの行が消えうるか
+* `there` — 最初の文の前の対象とその列。前に在ると分かっていなければ「なし」
 * `dynamic` — 更新の文が `EXECUTE IMMEDIATE` で実行されるときの、その文が読む途中のテーブル
 * `own` — 作成の後のテーブル。作成そのもののスクリプトでは「なし」
 * `staged` — ツールが既存のテーブルと列を比べる途中のテーブルと、型も比べるかどうか -/
@@ -426,7 +428,8 @@ structure Script where
   start : GoogleSql.Tree.Names
   helpers : List String
   final : String
-  loses : Option (Option GoogleSql.Tree.Target)
+  expires : Schema.Expiry
+  there : Option GoogleSql.Tree.Target
   dynamic : Option String
   own : Option GoogleSql.Tree.ScopeTable
   staged : Option (String × Bool)
@@ -468,14 +471,20 @@ def Script.limitsText (w : Script) (s : GoogleSql.Tree.Scope) : String :=
 /-- **The statements of a script, with the rows that an expiration can take away.** A table that expires, that of the node included, loses rows for each
 scan of a query by itself; from the table of the node rows go also before the first statement, if it is there, and after every one.
 
-意味: 読んだ文 `cs` に、期限で行が消えることを書き加えたもの。期限のあるテーブルを読む走査は、対象を読むものも、どの行が欠けていてもよいものにする。対象に期限が
-あれば、さらに、対象が在る間、最初の文の前と文のそれぞれの後に、どの行を消してもよい DELETE を挟む。期限が無ければ、`cs` のまま。 -/
+意味: 読んだ文 `cs` に、期限で行が消えることを書き加えたもの。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよいものにする。対象に期限が
+あれば、さらに、対象が在る間、最初の文の前と文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。期限が無ければ、`cs` のまま（`commands_same`）。 -/
 def Script.commands (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : List GoogleSql.Tree.Command :=
-  let gone := expiring t.tables ++ (if w.loses.isSome then [w.before.target] else [])
-  let cs := if gone = [] then cs else cs.map (·.lossy gone)
-  match w.loses with
-  | none => cs
-  | some own => own.toList.map GoogleSql.Tree.Target.loseRows ++ GoogleSql.Tree.withLoss w.before.target own cs
+  GoogleSql.Tree.lossNow w.expires w.there ++ GoogleSql.Tree.withLoss (expiring t.tables) w.expires w.before.target w.there cs
+
+/-- 題名: 期限で行が消えるテーブルを、スクリプトが作りも読みもしなければ、文の並びは、読んだもののままである
+
+変数:
+* `w` — スクリプト
+* `t` — 依存先のテーブル
+* `cs` — 読んだ文の並び -/
+theorem Script.commands_same {w : Script} {t : Desk} (h1 : w.expires = .never) (h2 : expiring t.tables = []) (cs : List GoogleSql.Tree.Command) :
+    w.commands t cs = cs := by
+  rw [Script.commands, h1, h2, GoogleSql.Tree.lossNow_never, List.nil_append, GoogleSql.Tree.withLoss_same]
 
 /-- 意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/
 def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → String) :
@@ -527,29 +536,29 @@ theorem snapshot_fault_refused {n : RawNode} {columns : List String} {path : Ada
   intro hj
   cases hj
 
-/-- 意味: `Script.loses` の値。`own` は、最初の文の前に在ると分かっている、ノードのテーブルの列。 -/
-def lossOf (n : RawNode) (own : Option (List (String × GoogleSql.Tree.Ty))) : Option (Option GoogleSql.Tree.Target) :=
-  if n.expires then some (own.map fun cs => ⟨n.name, GoogleSql.Tree.fresh 1 (cs.map fun c => GoogleSql.Tree.Build.new 0 c.1 c.2), []⟩) else none
+/-- 意味: `Script.there` の値。`cs` は、最初の文の前に在ると分かっている、ノードのテーブルの列。 -/
+def tableOf (n : RawNode) (cs : List (String × GoogleSql.Tree.Ty)) : GoogleSql.Tree.Target :=
+  ⟨n.name, GoogleSql.Tree.fresh 1 (cs.map fun c => GoogleSql.Tree.Build.new 0 c.1 c.2), []⟩
 
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
 def tableScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List String) : Script :=
-  ⟨"create", texts, .start n.name none, start, n.helpers, n.name, lossOf n none, none, none, none⟩
+  ⟨"create", texts, .start n.name none, start, n.helpers, n.name, n.expires, none, none, none, none⟩
 
 /-- 意味: 更新するノードの、テーブルが無いときのスクリプト。 -/
 def createScript (n : RawNode) (start : GoogleSql.Tree.Names) (texts : List String) : Script :=
-  ⟨"create", texts, .start n.name none, { start with has := (n.name, false) :: start.has }, n.helpers, GoogleSql.Core.after n.name, lossOf n none, none, none, none⟩
+  ⟨"create", texts, .start n.name none, { start with has := (n.name, false) :: start.has }, n.helpers, GoogleSql.Core.after n.name, n.expires, none, none, none, none⟩
 
 /-- 意味: 更新するノードの、テーブルが在るときのスクリプト。`own` は、作成の後のテーブル。 -/
 def updateScript (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (texts : List String) : Script :=
   let before : GoogleSql.Tree.Scope := .start n.name (some own)
   let names := before.names n.name
   ⟨"incremental", texts, before, ⟨names.cur ++ start.cur, names.has ++ start.has, start.temps, names.types ++ start.types, names.used ++ start.used⟩,
-    n.helpers, GoogleSql.Core.after n.name, lossOf n (some own.cols), n.dynamicSource, some own, n.staging?⟩
+    n.helpers, GoogleSql.Core.after n.name, n.expires, some (tableOf n own.cols), n.dynamicSource, some own, n.staging?⟩
 
 /-- 意味: 全件更新のスクリプト。テーブルは、在ることも無いこともある。在るときの行は、どの文も読めないので、期限で消えることは最初の文の後から書き加える。送る文字列が作成のときと同じなら、同じ要求の答えを使う。
 `own` は、作成の後のテーブル。 -/
 def refreshScript (n : RawNode) (start : GoogleSql.Tree.Names) (own : GoogleSql.Tree.ScopeTable) (created texts : List String) : Script :=
-  ⟨if texts = created then "create" else "refresh", texts, .start n.name none, start, n.helpers, GoogleSql.Core.after n.name, lossOf n none, none, some own, none⟩
+  ⟨if texts = created then "create" else "refresh", texts, .start n.name none, start, n.helpers, GoogleSql.Core.after n.name, n.expires, none, none, some own, none⟩
 
 /-- 意味: スクリプトの前に分かっている、依存先の名前。 -/
 def startNames (moved deps : List String) : GoogleSql.Tree.Names :=
@@ -595,9 +604,9 @@ end
 指定のある列を持つもの。 -/
 def copiedLimit (n : RawNode) (tables : List Schema.Table) (s : GoogleSql.Tree.Scope) : Option String :=
   s.copied.findSome? fun name =>
-    if n.expires && name == n.name then some (name ++ ", which this node gives a partition expiration, so that it loses rows by age")
+    if n.expires.loses && name == n.name then some (name ++ ", which this node gives a partition expiration, so that it loses rows by age")
     else (tables.find? (·.table == name)).bind fun t =>
-      if t.expires then some (name ++ ", which loses rows by age (a partition expiration)")
+      if t.expires.loses then some (name ++ ", which loses rows by age (a partition expiration)")
       else (t.columns.find? fun c => decide (c.mode = .required) || requiredInside c.type || !c.params.isEmpty).map fun c =>
         name ++ ", whose column " ++ c.name ++ " is declared NOT NULL, or with a NOT NULL field, a length or a precision"
 

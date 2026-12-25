@@ -382,8 +382,10 @@ External obligations (not established by Lean):
   - tables that lose rows by age: that a partition expiration removes rows of the table and changes
     nothing else, that a statement that changes rows still finds in its target every row that a query
     inside it reads from the same table, and
-    that every other scan of such a table delivers rows of the state the last run left, however many
-    (`Tree.Scan.lossy`, `Tree.withLoss`). That an input table without the member `expires` has no such
+    that every other scan of such a table delivers the rows of the state the last run left, but for rows whose partition can have reached
+    the declared age 24 hours after the statement began (`Tree.Aging.stays`; any rows where partition or age are not known). That these scans cover every run of a
+    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`); that BigQuery counts the age from the end of the partition in UTC is
+    taken from the documents. That an input table without the member `expires` has no such
     setting is an outside confirmation;
   - the tables of keys: that every setting is in the right class with a true reason
     (`Field.setting`, `Field.why`), that a key classified as "no effect" does not change what a

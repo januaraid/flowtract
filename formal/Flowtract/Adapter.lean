@@ -1,5 +1,6 @@
 import Flowtract.Cli
 import Flowtract.Rejections
+import Flowtract.Schema
 import Flowtract.Adapter.Update
 
 /-!
@@ -185,8 +186,8 @@ structure Definition where
   runs : Runs
   /-- 意味: テーブルを作る文に列の一覧が書かれるとき、その列（名前、型、NULL を許さないか）。書かれなければ空。 -/
   contract : List ContractColumn
-  /-- 意味: 古い分割の行が消える期限を、このノードのテーブルに設定するか。 -/
-  expires : Bool
+  /-- 意味: このノードのテーブルに設定する期限で、どの行が消えうるか。 -/
+  expires : Schema.Expiry
   deriving DecidableEq, Repr
 
 /-- What the reading extracts about one node.
@@ -244,11 +245,11 @@ structure RawNode where
   /-- 意味: このノードのテーブルを作る文に書かれる列の一覧（強制される dbt の契約）。書かれなければ空。NULL を許さない
   列に NULL を書き込む実行は失敗する。例: `order_id int64 not null`。 -/
   contract : List ContractColumn := []
-  /-- Whether the node gives its table a partition expiration: rows can disappear at any time after they were written.
+  /-- The partition expiration the node gives its table: the rows of a partition that is old enough can disappear at any time.
 
-  意味: 古い分割の行が消える期限（パーティションの有効期限）を、このノードのテーブルに設定するか。真なら、書いた行はいつ消えてもよいものとして
-  扱う（`Translate.losing`、`Translate.Script.commands`）。日数は使わない。 -/
-  expires : Bool := false
+  意味: このノードのテーブルに設定する期限（パーティションの有効期限）で、どの行が消えうるか。消えうる行は、いつ消えてもよいものとして
+  扱う（`Translate.losing`、`Translate.Script.commands`）。分割か日数が分からなければ、どの行も消えうる。 -/
+  expires : Schema.Expiry := .never
   /-- 意味: テーブルを作る文の、分割とクラスタ化の句が挙げる列の名前。Dataform のテーブルだけが持つ。クエリがその列を出力しなければ、作成は
   毎回失敗する。例: `created_at`。 -/
   layout : List String := []

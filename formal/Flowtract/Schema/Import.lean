@@ -20,9 +20,9 @@ connects to anything**; who obtains the metadata, and how, is outside Flowtract.
 | `schema` (`fields`; no other member) | consumed |
 | `type` | consumed: must be present and `TABLE`. A view, a materialized view, an external table and a snapshot (`VIEW`, `MATERIALIZED_VIEW`, `EXTERNAL`, `SNAPSHOT`, any other value) are refused: what a query sees of them was not examined. A resource that does not state its kind is refused as well: the kind is never assumed |
 | `kind`, `etag`, `id`, `selfLink`, `location`, `description`, `friendlyName`, `labels`, `creationTime`, `lastModifiedTime` | ignored: identification and administration of the table; says nothing about its columns |
-| `expirationTime` | the table is deleted as a whole at that time. For a wildcard table this is a loss of rows, because its tables go one after the other: `expires := true`. For another table it is not carried into the declaration; that the table is read before that time is among the premises of every reading (`Adapter.outsidePremises`) |
+| `expirationTime` | the table is deleted as a whole at that time. For a wildcard table this is a loss of rows, because its tables go one after the other: `expires := .anyRow`. For another table it is not carried into the declaration; that the table is read before that time is among the premises of every reading (`Adapter.outsidePremises`) |
 | `numBytes`, `numLongTermBytes`, `numRows`, `numActiveLogicalBytes`, `numLongTermLogicalBytes`, `numTotalLogicalBytes`, `numActivePhysicalBytes`, `numLongTermPhysicalBytes`, `numTimeTravelPhysicalBytes`, `numTotalPhysicalBytes`, `numCurrentPhysicalBytes`, `numPartitions` | ignored: sizes of the stored data; a declaration is about the shape, never about the rows |
-| `timePartitioning` | `type` and `field` consumed: a table partitioned by the time of ingestion (no `field`) gets the pseudo column `_PARTITIONTIME`, and `_PARTITIONDATE` where the partitions are days (partitioned-tables: the other partitions have none). Both can be NULL: they are, for rows still in the streaming buffer. With `expirationMs` the declaration gets `expires := true`; the number is not kept |
+| `timePartitioning` | `type` and `field` consumed: a table partitioned by the time of ingestion (no `field`) gets the pseudo column `_PARTITIONTIME`, and `_PARTITIONDATE` where the partitions are days (partitioned-tables: the other partitions have none). Both can be NULL: they are, for rows still in the streaming buffer. With `expirationMs` the declaration gets `expires := .partitions` with the column (`_PARTITIONTIME` without a `field`), the unit and the number; `.anyRow` where one of them is not understood, and for a wildcard table |
 | `rangePartitioning`, `clustering`, `requirePartitionFilter` | ignored: storage layout |
 | every other member | refused, by name |
 
@@ -53,7 +53,7 @@ A JSON document with a repeated key must not arrive here: the value type keeps t
 (`Flowtract.Adapter.Json`); rejecting it is the business of whoever parses the bytes.
 
 `render` writes the declaration with every default left out (`mode := .nullable`,
-`params := []`, `collation := none`, `pseudo := false`, `expires := false`). That the rendered text elaborates to the value it
+`params := []`, `collation := none`, `pseudo := false`, `expires := .never`). That the rendered text elaborates to the value it
 was rendered from is not proved; it is checked for the fixture declarations by building
 them and reading them back.
 -/
@@ -211,11 +211,22 @@ def partitionColumns (j : Json) : Except String (List Column) :=
 def Column.optional (c : Column) : Column :=
   { c with type := c.type.optional, mode := if c.mode = .required then .nullable else c.mode }
 
-/-- 意味: メタデータ `j` の、名前が `name` のテーブルの行が、期限で消えること。分割の期限（`timePartitioning` の `expirationMs`）があるか、ワイルドカードの
-名前で、その 1 つのテーブルに期限（`expirationTime`）があるとき。後の場合は、名前の合うテーブルが、古いものから 1 つずつ消える。 -/
-def rowsExpire (name : String) (j : Json) : Bool :=
-  ((j.get? "timePartitioning").bind (·.get? "expirationMs")).isSome ||
-    (name.toList.getLast? == some '*' && (j.get? "expirationTime").isSome)
+/-- 意味: メタデータ `j` の、名前が `name` のテーブルの、期限で消えうる行。分割の期限（`timePartitioning` の `expirationMs`）があるか、ワイルドカードの
+名前で、その 1 つのテーブルに期限（`expirationTime`）があるとき。後の場合は、名前の合うテーブルが、古いものから 1 つずつ消える。ワイルドカードの
+名前では、メタデータが最も新しいテーブルのものだけなので、どの行も消えうるとする。 -/
+def rowsExpire (name : String) (j : Json) : Expiry :=
+  let kept := (j.get? "timePartitioning").bind (·.get? "expirationMs")
+  if name.toList.getLast? == some '*' then
+    if kept.isSome || (j.get? "expirationTime").isSome then .anyRow else .never
+  else match kept with
+    | none => .never
+    | some v =>
+      let ms := match v with
+        | .str s | .num s => natOfText? s
+        | _ => none
+      match (((j.get? "timePartitioning").bind (·.getStr? "type")).bind PartitionUnit.ofName?), ms with
+      | some u, some ms => .partitions ((((j.get? "timePartitioning").bind (·.getStr? "field"))).getD "_PARTITIONTIME") u ms
+      | _, _ => .anyRow
 
 /-- 意味: 名前が `*` で終わる宣言なら、ワイルドカードテーブルの宣言にする。どのテーブルの行かを表す疑似列 `_TABLE_SUFFIX` を加え、REQUIRED の列と
 STRUCT の中の REQUIRED の項目を NULLABLE にする。古いテーブルに無い列は、その行では NULL になり、古いテーブルでは REQUIRED でないこともあるからである。 -/
@@ -354,11 +365,17 @@ def Column.lean (c : Column) : String :=
       | some s => ", collation := some " ++ leanStr s
       | none => "") ++ (if c.pseudo then ", pseudo := true" else "") ++ " }"
 
-/-- 意味: テーブルの宣言を、Lean の構造体の式として書いたもの（列ごとに 1 行）。`expires` は、真のときだけ書く。 -/
+/-- 意味: 消えうる行を、Lean の式として書いたもの。 -/
+def Expiry.lean : Expiry → String
+  | .never => ".never"
+  | .anyRow => ".anyRow"
+  | .partitions c u ms => ".partitions " ++ leanStr c ++ " ." ++ u.name.toLower ++ " " ++ toString ms
+
+/-- 意味: テーブルの宣言を、Lean の構造体の式として書いたもの（列ごとに 1 行）。`expires` は、消えうる行があるときだけ書く。 -/
 def Table.lean (t : Table) : String :=
   "  { table := " ++ leanStr t.table ++ "\n    columns := [" ++
     (if t.columns.isEmpty then "" else
-      "\n      " ++ ",\n      ".intercalate (t.columns.map Column.lean)) ++ " ]" ++ (if t.expires then "\n    expires := true" else "") ++ " }"
+      "\n      " ++ ",\n      ".intercalate (t.columns.map Column.lean)) ++ " ]" ++ (if t.expires.loses then "\n    expires := " ++ t.expires.lean else "") ++ " }"
 
 /-- 意味: 宣言の一覧を、定数 `constant` を定義する Lean のソースとして書いたもの。同じ一覧からは
 常に同じ文字になる。`constant` は、利用者が決める定数の名前（書かれたまま置く）。
@@ -415,13 +432,13 @@ theorem example_import_pseudo :
           { name := "_PARTITIONDATE", type := .date, pseudo := true }, { name := "_TABLE_SUFFIX", type := .string, mode := .required, pseudo := true }] } = true := by
   decide +kernel
 
-/-- 題名: 例: 分割の期限を持つテーブルのメタデータは、行が期限で消えることを述べる宣言になる -/
+/-- 題名: 例: 分割の期限を持つテーブルのメタデータは、どの分割がいつから消えうるかを述べる宣言になる -/
 theorem example_import_expires :
     isOk (ofBigQueryTableJson (.obj [("type", .str "TABLE"),
         ("timePartitioning", .obj [("type", .str "DAY"), ("field", .str "day"), ("expirationMs", .str "2592000000")]),
         ("tableReference", .obj [("projectId", .str "p"), ("datasetId", .str "raw"), ("tableId", .str "visits")]),
         ("schema", .obj [("fields", .arr [.obj [("name", .str "day"), ("type", .str "DATE")]])])]))
-      { table := "p.raw.visits", columns := [{ name := "day", type := .date }], expires := true } = true := by
+      { table := "p.raw.visits", columns := [{ name := "day", type := .date }], expires := .partitions "day" .day 2592000000 } = true := by
   decide +kernel
 
 /-- 題名: 例: 列の一覧だけが与えられたら、項目の拒否でなく、テーブルの資源を求める理由で断る -/

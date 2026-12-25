@@ -26,7 +26,7 @@ open Flowtract.GoogleSql.Core.Cases.ChurnScore (predict)
 /-- `SELECT x + 1 FROM raw.t WHERE keep` -/
 def guarded : Model where
   target := "mart.t"
-  inputs := [⟨"raw.t", [⟨"x", .int64, .required, [], none, false⟩, ⟨"keep", .bool, .required, [], none, false⟩], false⟩]
+  inputs := [⟨"raw.t", [⟨"x", .int64, .required, [], none, false⟩, ⟨"keep", .bool, .required, [], none, false⟩], .never⟩]
   nodes := [("mart.t", .table (.project [.call .add [.col 0, .lit .int64 (Value.int 1)]] (.filter (.col 1) (.scan "raw.t"))) [.int64])]
 
 def largest : Counterexample where
@@ -49,7 +49,7 @@ def ten : Expr := .lit .int64 (Value.int 10)
 /-- 意味: `raw.t` の列 `x` を読んで `mart.t` を作る、1 つのノードのモデル。 -/
 def readsX (q : Rel) (t : SqlType) : Model where
   target := "mart.t"
-  inputs := [⟨"raw.t", [⟨"x", .int64, .required, [], none, false⟩], false⟩]
+  inputs := [⟨"raw.t", [⟨"x", .int64, .required, [], none, false⟩], .never⟩]
   nodes := [("mart.t", .table q [t])]
 
 /-- `SELECT DIV(10, x) FROM raw.t WHERE x IN (SELECT x FROM raw.t)` -/
@@ -80,7 +80,7 @@ theorem guarded_in_not_written : ¬ (zero .written).WrittenShows guardedIn plain
 /-- `SELECT DIV(10, x) + (9223372036854775807 + y) FROM raw.t WHERE y = 0` -/
 def twoErrors : Model where
   target := "mart.t"
-  inputs := [⟨"raw.t", [⟨"x", .int64, .required, [], none, false⟩, ⟨"y", .int64, .required, [], none, false⟩], false⟩]
+  inputs := [⟨"raw.t", [⟨"x", .int64, .required, [], none, false⟩, ⟨"y", .int64, .required, [], none, false⟩], .never⟩]
   nodes := [("mart.t", .table (.project [.call .add [.call .div [ten, .col 0], .call .add [.lit .int64 (Value.int 9223372036854775807), .col 1]]]
     (.filter (.call .eq [.col 1, .lit .int64 (Value.int 0)]) (.scan "raw.t"))) [.int64])]
 
@@ -117,7 +117,7 @@ def weak : GoogleSql.Core.Contract where
 
 def scores : Model where
   target := "mart.scores"
-  inputs := [⟨"raw.customers", [⟨"customer_id", .int64, .required, [], none, false⟩], false⟩]
+  inputs := [⟨"raw.customers", [⟨"customer_id", .int64, .required, [], none, false⟩], .never⟩]
   contracts := [{ index := 0, callee := predict, form := weak.form, inputs := weak.inputs, consts := [], rows := weak.rows, same := none, digest := "" }]
   nodes := [("mart.scores", .table (.rowwise predict [] [0] 1 (.scan "raw.customers")) [.int64, .float64])]
 

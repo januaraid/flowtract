@@ -33,9 +33,9 @@ reading_phrase pcScriptFinal (w : Translate.Script) : "{w}の対象の最後の�
 reading_phrase pcScriptDynamic (w : Translate.Script) : "{w}の更新の文が EXECUTE IMMEDIATE で実行されるときに読む、途中のテーブル（そうでなければ値なし）" := w.dynamic
 reading_phrase pcScriptOwn (w : Translate.Script) : "{w}の、作成の後のテーブル（作成そのもののスクリプトなら値なし）" := w.own
 reading_phrase pcScriptStaged (w : Translate.Script) : "{w}で、ツールが既存のテーブルと列を比べる途中のテーブルの名前と、型も比べるかどうかの組（比べなければ値なし）" := w.staged
-reading_phrase pcScriptMk (p : String) (ts : List String) (b : Tree.Scope) (s : Tree.Names) (hs : List String) (f : String) (l : Option (Option Tree.Target)) (d : Option String)
+reading_phrase pcScriptMk (p : String) (ts : List String) (b : Tree.Scope) (s : Tree.Names) (hs : List String) (f : String) (e : Schema.Expiry) (l : Option Tree.Target) (d : Option String)
     (own : Option Tree.ScopeTable) (st : Option (String × Bool)) :
-    "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、期限で行が消える対象：{l}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f l d own st
+    "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、対象の期限で消えうる行：{e}、最初の文の前の対象：{l}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f e l d own st
 reading_phrase pcScriptLeaks (w : Translate.Script) (c : Tree.Command) : "{w}の文{c}が、EXECUTE IMMEDIATE の中から見えない変数を読むかどうか" := w.leaks c
 reading_phrase pcScriptKeepsColumns (w : Translate.Script) (cs : List Tree.Command) : "{w}の文{cs}が作る途中のテーブルの列が、作成の後のテーブルの列と同じかどうか"
   note "ツールが列を比べない設定なら、真。比べる設定では、途中のテーブルを作る文が在ることと、途中のテーブルか対象を作るどの文の列も同じことを確かめる。" := w.keepsColumns cs

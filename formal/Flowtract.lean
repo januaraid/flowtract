@@ -200,6 +200,7 @@ import Flowtract.Translate.Render
 import Flowtract.Translate.Refusal
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
+import Flowtract.Translate.Losses
 import Flowtract.Reach
 import Flowtract.Assist
 import Flowtract.Applicability

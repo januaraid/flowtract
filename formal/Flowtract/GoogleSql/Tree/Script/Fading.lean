@@ -11,7 +11,7 @@ and any part of the others; any part of all rows where partition and expiration 
 * `losses` puts it in the place of every scan of such a table. `Stmt.losses_ev` and `Dml.losses_ev`: every outcome of a statement each of whose scans finds
   another part of the rows is an outcome of the statement with these scans.
 
-`Script.Lossy`, which the conversion uses today, still lets any row go (`Fading` without `aging`); it is to be built on this module.
+`Script.Lossy` derives the `Fading` of a table from its declaration and writes all this into the statements of a node.
 -/
 
 namespace Flowtract.GoogleSql.Tree

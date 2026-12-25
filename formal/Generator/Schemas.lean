@@ -20,7 +20,7 @@ literal". A declaration has to be written out.
 The constructors are recognised by their Lean names and their arguments are taken by
 position, in the order of `Flowtract.Schema` as compiled into this program. That the
 project was compiled against declarations of the same shape is **checked before anything
-is read** (`shapeFault?`): for each of the types `Mode`, `ColType`, `Field`, `Column` and
+is read** (`shapeFault?`): for each of the types `Mode`, `ColType`, `Field`, `Column`, `PartitionUnit`, `Expiry` and
 `Table` of `Flowtract.Schema`, the list of its constructors and, per constructor, the name
 and the type of every argument and the result type, as the loaded environment of the
 project has them, must equal what this program was compiled with (`expectedShape`, taken
@@ -37,7 +37,7 @@ namespace Generator.Schemas
 open Flowtract.Schema
 
 /-- The types whose shape the reading relies on. -/
-def shapeTypes : List Name := [``Mode, ``ColType, ``Field, ``Column, ``Table]
+def shapeTypes : List Name := [``Mode, ``ColType, ``Field, ``Column, ``PartitionUnit, ``Expiry, ``Table]
 
 /-- The shape of the types `types` in an environment: per type its constructors in
 order, each with its signature. A type that is missing or is no inductive type has no
@@ -120,16 +120,28 @@ def column (what : String) (e : Expr) : Except String Column :=
     return { name, type, mode, params, collation, pseudo }
   | _ => notLiteral (what ++ ": a column") e
 
+def partitionUnit (what : String) (e : Expr) : Except String PartitionUnit :=
+  match ctorApp e with
+  | some (``PartitionUnit.hour, #[]) => .ok .hour
+  | some (``PartitionUnit.day, #[]) => .ok .day
+  | some (``PartitionUnit.month, #[]) => .ok .month
+  | some (``PartitionUnit.year, #[]) => .ok .year
+  | _ => notLiteral (what ++ ": the unit of the partitions") e
+
+def expiry (what : String) (e : Expr) : Except String Expiry :=
+  match ctorApp e with
+  | some (``Expiry.never, #[]) => .ok .never
+  | some (``Expiry.anyRow, #[]) => .ok .anyRow
+  | some (``Expiry.partitions, #[c, u, n]) => do return .partitions (← text what c) (← partitionUnit what u) (← number what n)
+  | _ => notLiteral (what ++ ": which rows expire") e
+
 def table (constant : String) (e : Expr) : Except String Table :=
   match ctorApp e with
   | some (``Table.mk, #[n, cs, x]) => do
     let name ← text constant n
     let what := constant ++ ": " ++ name
     let columns ← (← list what cs).mapM (column what)
-    let expires ← match x with
-      | .const ``Bool.true _ => pure true
-      | .const ``Bool.false _ => pure false
-      | _ => notLiteral (what ++ ": whether its rows expire") x
+    let expires ← expiry what x
     return { table := name, columns, expires }
   | _ => notLiteral (constant ++ ": a table declaration") e
 

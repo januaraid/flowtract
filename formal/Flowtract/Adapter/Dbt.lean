@@ -643,7 +643,7 @@ def configFields (k : NodeKind) : List Field :=
           "Every query that reads this table filters on the partitioning column alone; a query without such a filter fails."
         why := "the rows are unchanged; a reader without a filter on the partitioning column fails" },
       { key := "partition_expiration_days", cls := .premise [.null] partitionExpiryPremise
-        why := "rows of partitions older than the limit disappear, also those the run itself writes: the formal model allows that any rows are gone" },
+        why := "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone" },
       { key := "enable_change_history", cls := .noEffect
         why := "keeps a history of changes beside the table; its rows are unchanged" } ]) ++
   (if k = .incremental then
@@ -1151,6 +1151,16 @@ def expiryProblems (e : Json) : List (String × String) :=
     if s ≠ "" && s.toList.all (fun c => c.isDigit || c == '.') then [] else [("config.partition_expiration_days is not a number", Json.quote s)]
   | some v => [("config.partition_expiration_days is not a number", v.render)]
 
+/-- 意味: モデルに設定する期限で、どの行が消えうるか。分割は、日付か時刻の列によるもの（`partition_by` の `field` と `granularity`）だけを使う。分割か日数が
+読めなければ、どの行も消えうる。 -/
+def expiryOf (e : Json) : Schema.Expiry :=
+  match (configOf e).get? "partition_expiration_days" with
+  | none | some .null => .never
+  | some (.num d) | some (.str d) =>
+    .ofDays ((partitionOf e).bind fun p =>
+      if ["date", "timestamp", "datetime"].contains p.dataType then (Schema.PartitionUnit.ofName? p.granularity).map (p.field, ·) else none) (some d)
+  | some _ => .anyRow
+
 /-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないもの。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
   hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
@@ -1638,7 +1648,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
-    expires := (kind == .table || kind == .incremental) && ((configOf e).get? "partition_expiration_days").any (!·.same .null)
+    expires := if kind = .table ∨ kind = .incremental then expiryOf e else .never
     declaredUnsupported :=
       if supportedNodeKind kind then
         classify nodeFields "" e ++ classify (configTable ctx.custom e) "config." (configOf e) ++

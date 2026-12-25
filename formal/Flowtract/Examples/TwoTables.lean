@@ -49,7 +49,7 @@ abbrev martPlan : Rel := .project [.col 0, total] (.filter (.conn false [priced]
 def model : Model where
   target := "demo.mart.orders"
   inputs := [⟨"demo.raw.orders", [⟨"order_id", .int64, .required, [], none, false⟩, ⟨"price", .int64, .nullable, [], none, false⟩,
-    ⟨"fee", .int64, .nullable, [], none, false⟩, ⟨"is_test", .bool, .nullable, [], none, false⟩], false⟩]
+    ⟨"fee", .int64, .nullable, [], none, false⟩, ⟨"is_test", .bool, .nullable, [], none, false⟩], .never⟩]
   nodes := [("demo.staging.orders", .table staging [.int64, .int64, .int64]), ("demo.mart.orders", .table mart [.int64, .int64])]
 
 /-- 題名: 最終テーブルのどの行にも、同じ番号の、試験用でない注文の記録がある -/

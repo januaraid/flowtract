@@ -198,7 +198,7 @@ def optionFields : List Field :=
     { key := "expiration_timestamp", cls := .premise [] tableExpiryPremise
       why := "the rows are unchanged until the table is deleted as a whole" },
     { key := "partition_expiration_days", cls := .premise [] partitionExpiryPremise
-      why := "rows of partitions older than the limit disappear, also those the run itself writes: the formal model allows that any rows are gone" },
+      why := "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone" },
     { key := "default_rounding_mode", cls := .feature []
       why := "changes the decimal values that are stored; the effect on the creating statement is not established" },
     { key := "max_staleness", cls := .feature []
@@ -223,7 +223,7 @@ def bigqueryFields (partitioned : Bool) : List Field :=
       why := "part of the update statement: a row of the table outside the conditions is not matched" },
     { key := "partitionExpirationDays", cls := if partitioned then .premise [] partitionExpiryPremise else .noEffect
       why := if partitioned then
-          "rows of partitions older than the limit disappear, also those the run itself writes: the formal model allows that any rows are gone"
+          "rows of partitions older than the limit can disappear at any time, also those the run itself writes: the formal model allows that they are gone"
         else "not sent: the table declares no partitioning" },
     { key := "requirePartitionFilter", cls := if partitioned then .premise [.bool false] filterPremise else .noEffect
       why := if partitioned then "the rows are unchanged; a reader without a filter on the partitioning column fails"
@@ -595,25 +595,29 @@ def isRange (words : List String) : Bool :=
   | [a, ",", b, ",", i, ")", ")"] => isInteger a && isInteger b && isInteger i
   | _ => false
 
-/-- The column by which a text of `partitionBy` partitions, if the text is one of the documented
+/-- The column by which a text of `partitionBy` partitions, and the unit, if the text is one of the documented
 forms: a column, `DATE(c)`, `DATE_TRUNC(c, MONTH | YEAR)`, `DATETIME_TRUNC` / `TIMESTAMP_TRUNC(c, HOUR | DAY | MONTH | YEAR)`,
 `RANGE_BUCKET(c, GENERATE_ARRAY(start, end[, interval]))`.
 
-意味: `partitionBy` の文字列が、BigQuery の文書にある分割の式の形のどれかなら、分割に使う列の名前。そうでなければ「なし」。
+意味: `partitionBy` の文字列が、BigQuery の文書にある分割の式の形のどれかなら、分割に使う列の名前と、時刻の単位（整数の範囲の分割では「なし」）。
+そうでなければ「なし」。
 
-例: `DATE(ts)` は `ts`。`DATE(ts) OPTIONS(partition_expiration_days=30)` は「なし」。 -/
-def partitionColumn (text : String) : Option String :=
+例: `DATE(ts)` は `ts` と日。`DATE(ts) OPTIONS(partition_expiration_days=30)` は「なし」。 -/
+def partitionBy? (text : String) : Option (String × Option Schema.PartitionUnit) :=
   match clauseWords false [] text.toList with
-  | some [c] => clauseColumn c
-  | some [f, "(", c, ")"] => if f.toLower == "date" then clauseColumn c else none
+  | some [c] => (clauseColumn c).map (·, some .day)
+  | some [f, "(", c, ")"] => if f.toLower == "date" then (clauseColumn c).map (·, some .day) else none
   | some [f, "(", c, ",", u, ")"] =>
     if (f.toLower == "date_trunc" && ["month", "year"].contains u.toLower) ||
         (["datetime_trunc", "timestamp_trunc"].contains f.toLower && ["hour", "day", "month", "year"].contains u.toLower) then
-      clauseColumn c
+      (clauseColumn c).map (·, Schema.PartitionUnit.ofName? u)
     else none
   | some (f :: "(" :: c :: "," :: g :: "(" :: rest) =>
-    if f.toLower == "range_bucket" && g.toLower == "generate_array" && isRange rest then clauseColumn c else none
+    if f.toLower == "range_bucket" && g.toLower == "generate_array" && isRange rest then (clauseColumn c).map (·, none) else none
   | _ => none
+
+/-- 意味: `partitionBy` の文字列が、BigQuery の文書にある分割の式の形のどれかなら、分割に使う列の名前。そうでなければ「なし」。 -/
+def partitionColumn (text : String) : Option String := (partitionBy? text).map (·.1)
 
 /-- 意味: テーブルを作る文に書かれる句のうち、決まった形で読めないもの。 -/
 def clauseProblems (t : Json) : List (String × String) :=
@@ -678,10 +682,18 @@ def namePartProblems (a : Json) : List (String × String) :=
     if bad.isEmpty || (targetName t).any Flowtract.Schema.metadataNameOk then [] else bad
   (own ++ deps).map fun p => ("name part that cannot be joined with dots", Json.quote p)
 
-/-- 意味: テーブルを作る文が、古い分割の行が消える期限を設定すること。`partitionExpirationDays` は、分割の式があるときだけ送られる。 -/
-def expiresRows (t : Json) : Bool :=
-  (premisesIn (bigqueryFields (partitioned t)) "" (bigqueryOf t)).any (·.1 == "partitionExpirationDays") ||
-  (premisesIn optionFields "" (((bigqueryOf t).get? "additionalOptions").getD (.obj []))).any (·.1 == "partition_expiration_days")
+/-- 意味: テーブルを作る文に書かれる分割の期限の日数。`partitionExpirationDays` は、分割の式があるときだけ送られる。書かれていなければ空。 -/
+def expirationDays (t : Json) : List Json :=
+  let options := ((bigqueryOf t).get? "additionalOptions").getD (.obj [])
+  ((bigqueryOf t).fields.filter fun kv => kv.1 == "partitionExpirationDays" && partitioned t).map (·.2) ++
+    (options.fields.filter (·.1 == "partition_expiration_days")).map (·.2)
+
+/-- 意味: テーブルを作る文が設定する期限で、どの行が消えうるか。日数が 2 か所に書かれているか、分割の式か日数が読めなければ、どの行も消えうる。 -/
+def expiryOf (t : Json) : Schema.Expiry :=
+  match expirationDays t with
+  | [] => .never
+  | [.num d] | [.str d] => .ofDays ((((bigqueryOf t).getStr? "partitionBy").bind partitionBy?).bind fun p => p.2.map (p.1, ·)) (some d)
+  | _ => .anyRow
 
 /-- The node read from one entry of `tables`.
 
@@ -697,7 +709,7 @@ def tableNode (t : Json) : RawNode :=
     incremental := if kind = .incremental then some (incrementalOf t) else none
     relation := backquoted (nameOf t)
     runs := if supportedNodeKind kind then runsOf t else {}
-    expires := kind != .view && expiresRows t
+    expires := if kind = .view then .never else expiryOf t
     layout := layoutOf t
     declaredUnsupported :=
       if supportedNodeKind kind then

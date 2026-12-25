@@ -827,7 +827,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
   else if parts.isEmpty then .done (parts, [skipped])
   else
     let deps := n.declaredDeps.filter fun d => !(p.externalsOf n).contains d
-    let tables := deps.filterMap fun d => match known p done .statements d with | .table t => some { t with expires := t.expires || (p.look d).any (·.expires) } | .missing _ => none
+    let tables := deps.filterMap fun d => match known p done .statements d with | .table t => some { t with expires := (((p.look d).map (·.expires)).filter (·.loses)).getD t.expires } | .missing _ => none
     if tables.length ≠ deps.length then .done (parts ++ unreadStatements n, [skipped])
     else
       let moved := deps.filter fun d => ((p.look d).bind (·.incremental)).isSome

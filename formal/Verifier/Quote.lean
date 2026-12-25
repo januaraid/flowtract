@@ -42,6 +42,8 @@ instance : ToExpr Float.Model where
 deriving instance ToExpr for Schema.Mode
 deriving instance ToExpr for Schema.ColType, Schema.Field
 deriving instance ToExpr for Schema.Column
+deriving instance ToExpr for Schema.PartitionUnit
+deriving instance ToExpr for Schema.Expiry
 deriving instance ToExpr for Schema.Table
 deriving instance ToExpr for RangeOf
 deriving instance ToExpr for SqlType

@@ -33,7 +33,7 @@ def db₀ : Database := fun t => if t = "raw.orders" then some [] else none
 /-- The model of the pipeline. -/
 def P₀ : Program where
   target := "mart.sales"
-  inputs := [⟨"raw.orders", [{ name := "amount", type := .int64, mode := .nullable }], false⟩]
+  inputs := [⟨"raw.orders", [{ name := "amount", type := .int64, mode := .nullable }], .never⟩]
   nodes := [("stg.orders", qStg₀), ("mart.sales", qMart₀)]
 
 /-- A run world in which no external call answers. -/
