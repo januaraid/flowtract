@@ -89,7 +89,7 @@ reading_phrase nmHas (n : Adapter.RawNode) (p : Adapter.RunPath) : "{n}に、{p}
 reading_names Flowtract.GoogleSql.Tree.read_tables : "sql" => "解析したSQL", "m" => "解析器の答え", "c" => "テーブルの場所"
 reading_names Flowtract.GoogleSql.Tree.item_tables : "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "c" => "テーブルの場所"
 reading_names Flowtract.Translate.step_names_written : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告",
-  "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "コンパイル済みのSQL", "tables" => "宣言した表", "columns" => "作成後の列",
+  "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "解析するSQL", "tables" => "宣言した表", "columns" => "作成後の列",
   "r" => "要求", "m" => "解析器の答え", "path" => "実行の種類", "texts" => "送る文字列", "key" => "実行の種類の名前"
 reading_names Flowtract.GoogleSql.Core.Stages.state_kept : "es" => "ノードの並び", "p" => "場合", "a" => "先のノード", "b" => "残りのノード",
   "x" => "状態のあるノード", "E" => "実行の世界", "vs" => "前のビュー", "st" => "エンジンの選択", "db" => "入力のデータベース"
