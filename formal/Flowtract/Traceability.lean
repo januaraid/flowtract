@@ -3464,10 +3464,10 @@ def requirements : List Entry := [
                                                                               wants := "違う列を見て書かれた要件のまま、検証が成立することを防ぐ" }, trust := "検証の実装が成立の条件を満たすこと。" },
         statements := [``Flowtract.column_type_mismatch_rejected, ``Flowtract.verify_columns_typed] },
       { title := "依存閉包に、table・view・materialized view・incremental・operation 以外の種類のノードが 1 つでもあれば、検証は成立しない", description := { summary := "アダプターが知らない種類（「その他」。成果物に書かれた種別の名前を持つ）のノード、およびグラフに見つからないノードが該当する。操作（operation）のノードは、文をすべて読めたときだけ、変換が結果を出す。「その他」の種類は、種別の名前が何であっても、対応している種類にならない。"
-                                                                                                         scene := some {
-                                                                                                           who := "上流に、ノートブックを持つパイプラインの開発者"
-                                                                                                           situation := "あるテーブルは、そのノートブックの中で作られている"
-                                                                                                           wants := "何をしているかが分からない処理を含んだまま、検証が成立することを防ぐ" } },
+                                                                                                                           scene := some {
+                                                                                                                             who := "上流に、ノートブックを持つパイプラインの開発者"
+                                                                                                                             situation := "あるテーブルは、そのノートブックの中で作られている"
+                                                                                                                             wants := "何をしているかが分からない処理を含んだまま、検証が成立することを防ぐ" } },
         statements := [``Flowtract.unsupported_kind_rejected, ``Flowtract.other_kind_unsupported] },
       { title := "書き込みが不可分でない設定、または、実行中のツールのものと違う意味論のダイジェストを持つ実装の識別では、検証は成立しない", description := { summary := "書き込みが不可分でない設定や、ツールと意味論のダイジェストが違う実装では、検証は成立しない。",
                                                                                                   scene := some {
