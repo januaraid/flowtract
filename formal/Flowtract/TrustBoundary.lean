@@ -1039,7 +1039,8 @@ formal model. What it rests on and does not establish:
   trials, while others (scalar subqueries) did not, which narrows nothing. A run in which such a subquery, call or operand fails
   is therefore never reported as one of the evaluation as written (`Verify.Counterexample.WrittenShows`). A failure that only a statement of a branch of a script raises which that run does not
   take is no counterexample at all (`Verify.runRefutes_taken`): BigQuery does not run it. The report says so in place
-  (`Verify.droppedRowLimit`).
+  (`Verify.droppedRowLimit`). For the same reason the plain name of an input that several statements read has, in a counterexample, the rows of a reading
+  whose statement that run carries out (`Verify.refutes_names`); a statement whose execution is not certain from the model does not count.
 * **The build of the user's Lean project (E3).** The requirement system, the statements,
   the assumptions, the evidence and the proofs are read from compiled modules, and
   nothing of what follows is a definition or a theorem of this specification: it is

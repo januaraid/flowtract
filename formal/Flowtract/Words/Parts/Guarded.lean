@@ -92,6 +92,15 @@ reading_phrase gdAfterBytes (p l : List Nat) : "{l}が{p}で始まるなら、�
 reading_phrase gdAfterDigits (l : List Nat) : "{l}が数字のバイト 1 つ以上で始まるなら、数字が終わった後の残り（始まらなければ値なし）" := Core.afterDigits? l
 reading_phrase gdFlagReadRel (q : Core.Rel) : "{q}が分岐の変数の値を読むだけなら、その変数のテーブルの名前（そうでなければ値なし）" := Core.flagRead? q
 
+open Core Verify in
+reading_phrase gdNamesHappen (m : Model) (cx : Counterexample) (E : RunWorld) (st : Nat → Step) :
+    "{cx}での、複数の文が読む入力のテーブル名だけの名前は、世界{E}と選択{st}による{m}の実行で起こる読み取りの内容である"
+  note "実行しない分岐の文の読み取りは、起こる読み取りではない。その入力を読む文が 1 つも実行されなければ、何も求めない。" := cx.NamesHappen m E st
+open Core in
+reading_phrase gdCarried (E : RunWorld) (t : String) (vs : Views) (ms : ViewBases) (c : Closure) (st : Nat → Step) (db : Database) :
+    "{c}（対象{t}、ビュー{vs}、もとのテーブル{ms}）を、{E}、選択{st}で、{db}から実行するときに文が読むテーブルの名前と、その文を実行することが確かかどうかの並び" := Closure.carried E t vs ms c st db
+
+reading_names Flowtract.Verify.refutes_names : "all" => "契約の一覧", "as" => "前提の定義一覧", "st" => "各ノードの選択"
 reading_names Flowtract.Verify.runRefutes_taken : "all" => "契約の一覧", "as" => "前提の定義一覧", "st" => "各ノードの選択"
 
 end Flowtract.Words

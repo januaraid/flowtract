@@ -128,6 +128,7 @@ nothing and prints no steps; the ones here hold all the same.
   same rows for two statements does not hold any more. The report, the work package and `check` list the names of the readings with the statements they stand for
   (`readings`), and four premises state a relation between readings where a requirement needs one: `everyRead`, `fixedRows`, `rowsOnlyAdded`, `unchanged`
   (`docs/verify-guide.md` 3.5, example `testdata/shop/readings/`).
+  A counterexample in which the plain name stands for a reading in a branch the run does not take is not confirmed.
   One SQL statement counts as one reading, however often it names the input (`MERGE` with subqueries), and a fixed past version is no reading of the
   present content. An assumption about a table the pipeline is not given ends `instruct`, `check` and `verify` alike with 3.
 - **Counterexamples** can state a value of every type, `FLOAT64` (`some (.float (.ofBits 0))`) and `BYTES` (`some (.bytes [1, 2])`) among them. The work
