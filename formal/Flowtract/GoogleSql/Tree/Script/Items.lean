@@ -850,6 +850,10 @@ def zoneText? (q : String) : Option String :=
   (((((after (·.upper == "SET") (Lex.lex q.toList)).bind (after (·.is '@'))).bind (after (·.is '@'))).bind (after (·.upper == "TIME_ZONE"))).bind
     (after (·.is '='))).map fun ps => String.ofList ((ps.reverse.dropWhile (·.isGap)).reverse.flatMap (·.chars))
 
+/-- 意味: 代入先が、重ならないこと。 -/
+def distinctTargets (what : String) (names : List String) : V Unit :=
+  if (names.map variableKey).Nodup then .ok () else refuse (.value "script" what "one variable for two results" "a variable for each result")
+
 /-- 意味: 書かれた文 1 つの種類と、解析器に渡す文字列と、宣言された変数。`gate` は、文を実行するかどうかを決めるフラグ。フラグがあるときに書けない種類の文は、
 `Cut.allowed` が先に断る。 -/
 def itemOf (sql whole : String) (known : Declared) (gate : Option Nat) : Shape → V (ItemKind × String × Declared)
@@ -897,7 +901,9 @@ def itemOf (sql whole : String) (known : Declared) (gate : Option Nat) : Shape �
     | none =>
       match names.find? fun n => (known.lookup (variableKey n)).any fun t => t.any limitedType with
       | some n => refuse (.value "script" "SET" ("several variables at once, one of them " ++ n ++ ", whose type has a length or a precision") "SET of this variable alone")
-      | none => do .ok (.fields names, "SELECT " ++ valueText none (← spanText sql v), known)
+      | none => do
+        distinctTargets "SET" names
+        .ok (.fields names, "SELECT " ++ valueText none (← spanText sql v), known)
 
 /-- 意味: 切り出すもの 1 つの種類と、解析器に渡す文字列と、その後に宣言されている変数。 -/
 def Cut.item (sql whole : String) (known : Declared) (c : Cut) : V (ItemKind × String × Declared) :=
@@ -1045,10 +1051,6 @@ def Cutting.target (st : Cutting) (what n : String) : V Unit :=
   else if ((st.known.lookup (variableKey n)).bind id).any limitedType then
     refuse (.value "script" what ("a result for the variable " ++ n ++ ", whose type has a length or a precision") "a variable without such a limit; SET it afterwards")
   else .ok ()
-
-/-- 意味: 代入先が、重ならないこと。 -/
-def distinctTargets (what : String) (names : List String) : V Unit :=
-  if (names.map variableKey).Nodup then .ok () else refuse (.value "script" what "one variable for two results" "a variable for each result")
 
 /-- 意味: 式 `es` の値を持つ、Flowtract の変数を宣言する文と、その後に宣言されている変数。`base` は変数の名前の始まり、`hides` は、式に見えない変数。 -/
 def holders (hides : List String) (base : String) : Nat → Declared → List String → V (List Piece × Declared)

@@ -2160,6 +2160,9 @@ def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) :
     | some v => if q.takes x.2.2 v.type then .ok v.type
       else notCovered "SET" ("the variable " ++ x.1 ++ " to a value of type " ++ x.2.2.type.show) "a value of the type of the variable, or of one that is coerced to it")
     (names.zip q.output) : V (List Ty))
+  match types.find? fun t => t.sql?.isNone with
+  | some t => notCovered "a variable" ("a variable of type " ++ t.show ++ ", whose values are not in the formal model") "a variable of another type"
+  | none =>
   if types.any arrayInside then notCovered "a variable" "a FLOAT64, or an array inside a STRUCT" "other types: the sign of a zero, or a NULL array there, would be lost"
   let vars := (names.zip types).map fun (n, t) => (⟨n, t, s.varTable n⟩ : ScopeVar)
   let set := Original.set (assignOf (vars.map (·.table)) names types q)
