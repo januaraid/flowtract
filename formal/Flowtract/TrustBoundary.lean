@@ -693,7 +693,8 @@ formal model. What it rests on and does not establish:
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
   STRUCT may have been cast, by how the whole statement is written, `GoogleSql.Tree.struct_constants_ok`; that no other cast is missing in the text of a constant is trusted), and no
-  accepted form names a zone other than UTC (also as `Etc/UTC`) or an offset. The core states by itself, and it is trusted that BigQuery
+  accepted form names a zone other than UTC (also as `Etc/UTC`), an offset, or Asia/Tokyo in a year from 1952 on, where every edition of
+  the data has 9 hours. The core states by itself, and it is trusted that BigQuery
   agrees: the documented form of an offset; that Asia/Tokyo is 9 hours ahead of UTC from 1888 to 1947 and since 1952
   (`GoogleSql.Core.tokyoSure`); that the names of `GoogleSql.Core.zoneNames` are time zones, of which no rule is stated; that a conversion
   with a valid zone fails only for a result outside the years 1 to 9999. Where the SQL names no time zone, UTC is used. That it is the
