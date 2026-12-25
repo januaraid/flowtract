@@ -246,7 +246,7 @@ def OnlyQuery (desk : String → Desk) (tables : List Schema.Table) (moved : Lis
 
 /-- 意味: 種別 `k` のノードの、1 つの問い合わせ `s` からなる処理が、モデルに載る形。`snap` なら、読んだ時点の結果を写し取ったテーブル。 -/
 def stageOf (snap : Bool) (k : Dependency.NodeKind) (s : GoogleSql.Tree.Stmt) : GoogleSql.Tree.Stage :=
-  if snap then .single false s else queryStage k s
+  if snap then .single false (if k == .view then s.read else s) else queryStage k s
 
 theorem stageOf_isView (snap : Bool) (k : Dependency.NodeKind) (s : GoogleSql.Tree.Stmt) : (stageOf snap k s).isView = (!snap && k == .view) := by
   cases snap <;> cases k <;> simp [stageOf, queryStage, GoogleSql.Tree.Stage.isView]
@@ -255,8 +255,8 @@ theorem stageOf_isRead (snap : Bool) (k : Dependency.NodeKind) (s : GoogleSql.Tr
   cases snap <;> cases k <;> simp [stageOf, queryStage, GoogleSql.Tree.Stage.isRead, Dependency.NodeKind.computed]
 
 theorem stageOf_forms (snap : Bool) (k : Dependency.NodeKind) (s : GoogleSql.Tree.Stmt) :
-    stageOf snap k s = .single (!snap && k == .view) s ∨ stageOf snap k s = .cached s := by
-  cases snap <;> cases k <;> first | exact .inl rfl | exact .inr rfl | exact .inl (by simp [stageOf, queryStage])
+    stageOf snap k s = .single (!snap && k == .view) s ∨ stageOf snap k s = .single false s.read ∨ stageOf snap k s = .cached s := by
+  cases snap <;> cases k <;> first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl) | exact .inl (by simp [stageOf, queryStage])
 
 theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .view) = false := by
   cases k <;> simp_all [Dependency.NodeKind.computed]
@@ -1830,13 +1830,13 @@ theorem step_origin : ∃ rep ds cs, i.reading.report = some rep ∧
 * `raw` — 成果物から読み取った、同じ名前のノード
 * `tables` — 解析のときに宣言した表
 * `moved` — 更新した後の内容を読むノード
-* `v` — 論理ビューのまま載るか
+* `v` — 論理ビューのまま載るか。対象として、読む問い合わせに見える値のまま写し取るときは、2 つ目の形になる
 * `stmt` — 残った問い合わせの解析木 -/
 theorem step_view_statements : ∃ rep ds cs, i.reading.report = some rep ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (raw.kind.computed = true → queryOnly raw = false →
       ∃ tables moved v stmt, OnlyQuery (deskOf ds i.responses cs (d.treeDecls cs).env tables raw.name) tables moved raw stmt ∧
-        (n.source = .single v stmt ∨ n.source = .cached stmt)) := by
+        (n.source = .single v stmt ∨ n.source = .single false stmt.read ∨ n.source = .cached stmt)) := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
   obtain ⟨raw, a1, snap, -, a2, -, -, hp, -, sql, tables, moved, -, a5, -⟩ := hn n hn'
@@ -1919,6 +1919,34 @@ theorem step_cached : ∀ n ∈ d.nodes, ∀ q cols, n.stage = .cached q cols �
   simp only [assembled, List.getElem_zipWith, coreNode] at hs
   exact (cachedFault?_sound hc.1.1 (List.getElem?_eq_getElem hk') (List.getElem?_eq_getElem (by omega)) hs).1
 
+/-- 題名: 渡された変換で対象になる論理ビューは、論理ビューのまま載るか、行の値を変えずに写し取る問い合わせとして載る
+
+保存するときの変換（NULL の配列を空の配列に、-0.0 を 0.0 に）は、対象の論理ビューの行には行われない。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `n` — 変換したノード
+* `raw` — 成果物から読み取った、同じ名前のノード
+* `s` — ノードの問い合わせの解析木 -/
+theorem step_view_rows : ∃ rep, i.reading.report = some rep ∧
+    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (raw.kind = .view →
+      ∃ s, n.source = .single true s ∨ n.source = .single false s.read) := by
+  obtain ⟨rep, ds, cs, -, h2, -, -, hn⟩ := node_facts h
+  refine ⟨rep, h2, fun n hn' => ?_⟩
+  obtain ⟨raw, a1, snap, -, a2, -, -, hp, -, sql, tables, moved, -, a5, -⟩ := hn n hn'
+  refine ⟨raw, a1, a2, fun hk => ?_⟩
+  have hkc : raw.kind.computed = true := by rw [hk]; rfl
+  generalize n.source = s at a5
+  cases a5 with
+  | query | view => rw [hk]; cases snap <;> first | exact ⟨_, .inl rfl⟩ | exact ⟨_, .inr rfl⟩
+  | script _ hk' => rw [hkc] at hk'; cases hk'
+  | operation _ hk' | keeps _ hk' => rw [hk'] at hkc; cases hkc
+  | update hi => have := hp hkc; simp [plainView, hi] at this
+
 /-- **The shape a run leaves is the shape the next run finds.**
 
 題名: 渡された変換にある、前の内容を持ち越すノード（増分更新のノードと、自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作って書く操作）では、更新も全件更新も、テーブルの NOT NULL と長さの制限を、作成の後と同じままにし、ツールが列を比べる設定では、増分クエリの列が作成の後のテーブルの列と同じである
@@ -1978,7 +2006,7 @@ theorem step_update_shape : ∃ rep ds cs, i.reading.report = some rep ∧
   generalize n.source = s at hs a5
   cases a5 with
   | query | view =>
-    rcases stageOf_forms snap raw.kind _ with e | e <;> rw [e] at hs <;> cases hs
+    rcases stageOf_forms snap raw.kind _ with e | e | e <;> rw [e] at hs <;> cases hs
   | script | operation => cases hs
   | update _ hj hc ho _ ht hu hcols hr _ =>
     cases hs
@@ -2126,11 +2154,11 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
   | query hq ha =>
     obtain ⟨r, resp, payload, m, b1, b2, b3, b4, b5⟩ := ha
     refine ⟨raw, a1, a2, sql, tables, [], hsql, fun _ => ⟨r, m, b1, ⟨resp, payload, b2, b3, ?_⟩, GoogleSql.Tree.stated_tables (GoogleSql.Tree.read_tables b5)⟩, fun e => absurd (hq.symm.trans e) (by decide),
-      fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' <;> rw [e'] at e <;> cases e⟩
+      fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' | e' <;> rw [e'] at e <;> cases e⟩
     rw [(request_entry b1).2]; exact b4
   | view hq hk hi ho =>
     obtain ⟨texts, c, b1, ⟨s, _, _, hj, -⟩, -⟩ := ho
-    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' <;> rw [e'] at e <;> cases e⟩
+    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' | e' <;> rw [e'] at e <;> cases e⟩
     cases path with
     | create => exact ⟨texts, _, by simpa only [hk, ↓reduceIte] using b1, hj.asWritten⟩
     | incremental => simp [Has, hi] at hp

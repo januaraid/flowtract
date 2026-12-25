@@ -55,7 +55,7 @@ inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : 
   文が書いた最後の版が残っているもの（`GoogleSql.Tree.Names.kept`）である。期限で行が消えることは、ここでも書き加える（`operationCommands`）。 -/
 inductive Sends (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (source : GoogleSql.Tree.Stage) (b : GoogleSql.Core.Branch) : Work → Prop
   | query {v s} : source = .single v s → Sends desk tables moved n source b (.query [⟨n.name, v, s⟩])
-  | cached {s} : source = .cached s → Sends desk tables moved n source b (.query [⟨GoogleSql.Core.refreshOf n.name, false, s⟩, ⟨n.name, true, s⟩])
+  | cached {s} : source = .cached s → Sends desk tables moved n source b (.query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved⟩, ⟨n.name, true, s⟩])
   | script {w cs ms s} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s → ms.length = (w.commands (desk w.path) cs).length →
       Sends desk tables moved n source b (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) cs) ms)
   | operation {texts cs s ws ns ms t} : n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
@@ -267,7 +267,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     rw [hs] at ho
     generalize hS : GoogleSql.Tree.Stage.script ns outs = S at ho
     cases ho with
-    | query | view => rcases stageOf_forms snap raw.kind _ with e | e <;> cases hS.trans e
+    | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e <;> cases hS.trans e
     | update | keeps => cases hS
     | script hq hk hi hj hg =>
       obtain ⟨rfl, -⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
@@ -288,7 +288,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     rw [hs] at ho made
     generalize hS : GoogleSql.Tree.Stage.update c u rf = S at ho
     cases ho with
-    | query | view => rcases stageOf_forms snap raw.kind _ with e | e <;> cases hS.trans e
+    | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e <;> cases hS.trans e
     | script | operation => cases hS
     | @update inc creation c s own columns texts u rf hi hj hcr ho hm ht hu hcols hr hall =>
       obtain ⟨rfl, rfl, rfl⟩ := GoogleSql.Tree.Stage.update.inj hS.symm

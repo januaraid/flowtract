@@ -211,7 +211,7 @@ theorem Program.run_anytime (ht : P.WellTyped all) (h : P.clocks = []) (p : Case
 
 /-- 意味: 閉包のノードを、場合の無いノードとして見たもの。 -/
 def stageOf : Node → Stage
-  | .table q cols => .table q cols
+  | .result q d => .result q d
   | .view q cols => .view q cols
 
 /-- 意味: 1 つの処理だけを持つ形式モデルを、パイプラインとして見たもの。 -/
