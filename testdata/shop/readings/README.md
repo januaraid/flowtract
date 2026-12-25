@@ -16,5 +16,8 @@ project. Everything is fictional and nothing was run on BigQuery.
 | the amounts add up to those of the valid orders | `raw.orders@mart.sales` | it depends on the reading |
 | every customer is in `mart.customers` | no proposition yet | false if an order arrives between the two statements; whether `raw.orders` may be assumed unchanged is a question to the business |
 
-**Not finished:** the conversion does not know the names of the readings yet. The goals and the proofs (`ShopReadings.Goals`,
-`ShopReadings.Proofs`, which `flowtract.toml` already names) follow with it, so `flowtract verify` cannot run on this project now.
+The first three are proved without a premise that `raw.orders` stays unchanged (`ShopReadings/Proofs.lean`), and so is normal execution.
+`raw.orders` alone is a name without a value of its own here: what is proved of it holds for either reading. The fourth condition is
+reported as not formalized.
+
+`ShopReadings/Goals.lean` is written by `flowtract instruct --task prove`; do not edit it.
