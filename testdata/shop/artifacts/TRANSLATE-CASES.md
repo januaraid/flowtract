@@ -56,7 +56,7 @@ of the framework (`dataform/flowtract`, `dbt/flowtract`) as `--project`.
 | `real/dbt` | `model.shop.eph_recent_orders` | unsupported (4) |
 | `real/dbt` | `flowtract-fixture.mart.events_always_rebuilt` | unsupported (4) |
 | `real/dbt` | `flowtract-fixture.mart.events_insert_overwrite` | unsupported (4) |
-| `real/dbt` | `flowtract-fixture.mart.events_microbatch` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.events_microbatch` | delivered (0) |
 | `real/dbt` | `flowtract-fixture.mart.events_partitioned` | unsupported (4) |
 | `real/dbt` | `flowtract-fixture.mart.events_protected` | unsupported (4) |
 | `real/dbt` | `flowtract-fixture.mart.events_protected_flag_branch` | unsupported (4) |
@@ -66,7 +66,7 @@ of the framework (`dataform/flowtract`, `dbt/flowtract`) as `--project`.
 | `real/dbt` | `flowtract-fixture.mart.orders_string_key` | unsupported (4) |
 | `real/dbt` | `flowtract-fixture.mart.orders_via_ephemeral` | unsupported (4) |
 | `real/dbt` | `flowtract-fixture.mart.orders_with_hooks` | unsupported (4) |
-| `real/dbt` | `flowtract-fixture.mart.orders_snapshot` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.orders_snapshot` | delivered (0) |
 | `real/dbt` | `flowtract-fixture.raw.country_names` | unsupported (4) |
 | `real/dbt` | `operation.shop.shop-on-run-start-0` | unsupported (4) |
 | `real/dbt` | `operation.shop.shop-on-run-end-0` | unsupported (4) |

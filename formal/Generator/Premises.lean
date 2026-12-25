@@ -264,7 +264,10 @@ determined. A table is given with the positions read, or none for the whole row.
 component: whether the search ended at `stepLimit`. -/
 def dependsOn (n : Name) : MetaM (Option (Array (String × Option (Array Nat))) × Bool) := do
   let pred ← whnfD (mkApp (.const ``Flowtract.AssumptionDef.pred []) (.const n []))
-  let .lam x t b _ := pred | return (none, false)
+  -- the first argument is the moment of the run: no table
+  let .lam m mt b .instImplicit := pred | return (none, false)
+  withLocalDecl m .instImplicit mt fun mv => do
+  let .lam x t b _ ← whnfD (b.instantiate1 mv) | return (none, false)
   withLocalDeclD x t fun db => do
     let ((), st) ← (do mark db .database; visit (b.instantiate1 db) : P Unit).run {}
     if st.steps ≥ stepLimit then return (none, true)

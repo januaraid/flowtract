@@ -203,6 +203,7 @@ theorem coverage_success_every_prestate (E : Elab) (c : Checkers) (hc : Checkers
     (h : rowCoverage c r p = some cv) (hu : cv.update = .every) :
     ∃ rd, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
       ∀ w, ∃ sem, versionSem E w r.impl.version r.spec.target = some sem ∧
+      letI := E.moment w
       ∀ (db : GoogleSql.Core.Database) (pre : Pipeline.PreState),
         (∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.about r.spec.target = .otherInputs → d.holds w db) →
         (∀ a ∈ rowUsed c r p, ∀ d, E.lib.assume a = some d → d.about r.spec.target = .generated →
@@ -223,7 +224,7 @@ theorem coverage_success_every_prestate (E : Elab) (c : Checkers) (hc : Checkers
     cases hp : d.about r.spec.target with
     | preState => exact absurd (List.mem_map.2 ⟨a, hm, by simp [aboutOf, hc.lib, he, hp]⟩) hno
     | generated => exact hgen a hm d he hp
-    | otherInputs => exact (d.otherInputs_any_prestate _ hp w db pre).2 (ho a hm d he hp)
+    | otherInputs => exact (@Premise.otherInputs_any_prestate (E.moment w) d _ hp w db pre).2 (ho a hm d he hp)
   · cases h
 
 end Flowtract

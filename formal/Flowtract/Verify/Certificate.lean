@@ -487,6 +487,7 @@ def relTree : Rel → Tree
   | .call f consts args q => .node [.nat 12, calleeTree f, rowTree consts, .node (exprsTree args), relTree q]
   | .rowwise f consts is n q => .node [.nat 13, calleeTree f, rowTree consts, Tree.ofList Tree.nat is, .nat n, relTree q]
   | .table f consts q => .node [.nat 14, calleeTree f, rowTree consts, relTree q]
+  | .recur d b st => .node [.nat 15, Tree.ofBool d, relTree b, relTree st]
 
 theorem relTree_inj (a : Rel) : ∀ b : Rel, relTree a = relTree b ↔ a = b := by
   induction a <;> intro b <;> cases b <;>

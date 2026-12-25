@@ -57,19 +57,20 @@ theorem scriptNodes_length {helpers : List String} {start : GoogleSql.Tree.Names
   cases h
   exact GoogleSql.Tree.steps_names h2
 
-/-- What the conversion writes into its queries are functions of GoogleSQL: no contract of the project has their names. -/
+/-- What the conversion writes into its queries are functions of GoogleSQL that have a semantics: no contract of the project has their names. -/
 theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (E : RunWorld) (n : String) :
     Helpers (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) := by
   refine GoogleSql.Tree.helpers_meaning fun e he hm => ?_
   have he : e ∈ externs cs := he
+  have key : ∀ s, GoogleSql.Tree.usesOf ("GoogleSQL:" ++ s) ≠ [] → e.name ≠ "GoogleSQL:" ++ s := fun s hu hs => hu (hs ▸ (externs_not_builtin cs e he s hs).2)
   simp only [GoogleSql.Tree.helperNames, List.mem_cons, List.not_mem_nil, or_false] at hm
   rcases hm with h | h | h | h | h | h
-  · exact absurd (externs_not_builtin cs e he "row_number" h).2 (by rw [h]; decide +kernel)
-  · exact absurd (externs_not_builtin cs e he "$is_null" h).2 (by rw [h]; decide +kernel)
-  · exact absurd (externs_not_builtin cs e he "$greater" h).2 (by rw [h]; decide +kernel)
-  · exact absurd (externs_not_builtin cs e he "length" h).2 (by rw [h]; decide +kernel)
-  · exact absurd (externs_not_builtin cs e he "if" h).2 (by rw [h]; decide +kernel)
-  · exact absurd (externs_not_builtin cs e he "$case_with_value" h).2 (by rw [h]; decide +kernel)
+  · exact key "row_number" (by decide +kernel) h
+  · exact key "$is_null" (by decide +kernel) h
+  · exact key "$greater" (by decide +kernel) h
+  · exact key "length" (by decide +kernel) h
+  · exact key "if" (by decide +kernel) h
+  · exact key "$case_with_value" (by decide +kernel) h
 
 theorem startNames_types (moved deps : List String) : (startNames moved deps).types = [] := rfl
 
@@ -345,7 +346,7 @@ theorem step_statements (h : step sha i = .done format toFile d) {cs : List Cont
   obtain ⟨ws, hws⟩ := pick d.nodes fun _ h => h
   refine ⟨rep, ds, ws, hrep, hds, each_imp (fun h => h.1) hws, fun all E U F hF hf => ?_⟩
   obtain ⟨hnd, hown⟩ := step_owns h
-  have hap := (step_checked h).apart
+  obtain ⟨hwork, hap⟩ := Bool.and_eq_true_iff.1 (step_checked h).apart
   have self : ∀ n ∈ d.nodes, n.source.own? n.name = some (d.trees.final n.name) := by
     intro n hnd
     obtain ⟨raw, -, snap, -, a2, -, -, -, -, sql, tables, moved, -, a5, -⟩ := hn n hnd
@@ -403,7 +404,7 @@ theorem step_statements (h : step sha i = .done format toFile d) {cs : List Cont
       exact owner_unique hnd hm hn (GoogleSql.Tree.Stage.made_names _ _ _ hx1.1) h1
     subst this
     exact hx1.2 (self m hn)
-  have := GoogleSql.Tree.works_nodes (M := fun n => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) (fun n => case_helpers d cs p E n) e4 hnames ht
+  have := GoogleSql.Tree.works_nodes (M := fun n => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) (fun n => case_helpers d cs p E n) e4 hnames ht (by simpa using hwork)
   rw [hnodes, e1] at this
   exact this
 

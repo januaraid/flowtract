@@ -92,6 +92,8 @@ def Scan.lossy : Scan → Scan
   | .array h (some i) as es off (some p) out => .array h (some i.lossy) (Expr.lossyAll as) es off (some p.lossy) out
   | .withs h es q => .withs h (Scan.lossyEntries es) q.lossy
   | .withRef h n => .withRef h n
+  | .recursive h b st => .recursive h (Scan.lossySides b) (Scan.lossySides st)
+  | .recursiveRef h => .recursiveRef h
   | .tvf h n a rs out as is sig => .tvf h n a rs out (TvfArg.lossyAll as) is sig
   | .orderBy h i is => .orderBy h i.lossy is
   | .limit h i c d => .limit h i.lossy c d

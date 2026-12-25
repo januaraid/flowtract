@@ -2,6 +2,7 @@ import Lean
 import Flowtract.Verify
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.OneRow
+import Flowtract.GoogleSql.Core.Recur
 import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Branches
 import Flowtract.GoogleSql.Core.Merge.Newest
@@ -97,13 +98,15 @@ def goalLemmas : List Name :=
     -- a pipeline with cases
     ``Program.postGoal_parts, ``Program.runGoal_parts, ``stateSatisfies_holds, ``Program.after_every_run, ``Program.after_every_run_parts,
     -- the premises can hold together
-    ``satShown_of_input, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
+    ``satShown_of_input, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- contracts
     ``GoogleSql.Core.Contract.realizable_of_fails, ``GoogleSql.Core.Contract.realizable_of_row, ``GoogleSql.Core.Contract.realizable_of_output,
     ``Rel.rowwise_once, ``Rel.rowwise_once_map,
-    -- no failure, and what a query keeps of the rows it reads
+    -- recursions
+    ``Rel.recur_all, ``Rel.recur_mem, ``Rel.recur_base, ``Rel.recur_step, ``Rel.recur_level, ``Rel.recur_ends, ``Rel.recur_risks,
+-- no failure, and what a query keeps of the rows it reads
     ``Rel.quiet_risks, ``Den.Keeps.scan, ``Den.Keeps.filter, ``Den.Keeps.project, ``Den.Keeps.apply, ``Den.Keeps.window, ``Den.Keeps.join,
-    ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key,
+    ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key, ``Den.mem_join, ``Den.matched_one,
     -- counterexamples
     ``postRefutes_of, ``runRefutes_of, ``conforms_nil, ``Counterexample.world_conforms, ``plainWorld, ``askWorld,
     ``runRefutes_cause, ``postRefutes_not_goal, ``runRefutes_not_goal ]
@@ -111,7 +114,7 @@ def goalLemmas : List Name :=
 open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
 def stateLemmas : List Name :=
-  [``Program.goals_by_branch, ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.append_step, ``Merge.replace, ``Merge.steps, ``Merge.steps_of,
+  [``Program.goals_by_branch, ``satShown_empty, ``restrictTo_eq, ``Merge.upsert, ``Merge.by_key, ``Merge.append_step, ``Merge.replace, ``Merge.steps, ``Merge.steps_of,
     ``Merge.Rules.upsert_rows,
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows]
@@ -251,11 +254,21 @@ def collect (roots : List Name) (withLemmas : Bool) : TermElabM (List Item) := d
         text }
   return items.toList
 
-open Lean Elab Term Meta in
-elab "library_items%" : term => do return toExpr (← collect goalRoots true)
+open Lean Meta in
+/-- The items as a term: definitions of 50 items each, because the compiler does not take one long list. -/
+def inPieces (name : Name) (xs : List Item) : MetaM Expr := do
+  let type := toTypeExpr (List Item)
+  let pieces ← (List.range (xs.length / 50 + 1)).mapM fun i => do
+    let n := name.num i
+    addAndCompile (.defnDecl { name := n, levelParams := [], type, value := toExpr ((xs.drop (50 * i)).take 50), hints := .abbrev, safety := .safe })
+    return mkConst n
+  mkAppM ``List.flatten #[← mkListLit type pieces]
 
 open Lean Elab Term Meta in
-elab "author_items%" : term => do return toExpr (← collect authorRoots false)
+elab "library_items%" : term => do inPieces `Verifier.Library.itemsPart (← collect goalRoots true)
+
+open Lean Elab Term Meta in
+elab "author_items%" : term => do inPieces `Verifier.Library.authorItemsPart (← collect authorRoots false)
 
 set_option maxRecDepth 16000 in
 /-- **The declarations of the formal package a work package shows.** -/

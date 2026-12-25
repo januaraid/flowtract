@@ -1011,6 +1011,9 @@ def coverageLines : Option PreStateCoverage → List String
   | some c => ["      runs covered: where the target is not there before the run, " ++ coverageText c.initial ++
       "; where it is there, " ++ coverageText c.update ++ " (this alone says nothing about what holds after repeated runs)"]
 
+/-- 意味: 名前 `n` の要件の文か前提の条件が、実行の時点を名指しするか。 -/
+def namesMoment (i : Input) (n : String) : Bool := i.consts.any fun c => c.name.toString == n && c.moment
+
 def obligationJson (i : Input) (row : ObligationRow) : Json :=
   let t := findText i.system row.key
   .obj [("id", .str row.key.1), ("kind", .str (kindName row.key.2)),
@@ -1019,6 +1022,7 @@ def obligationJson (i : Input) (row : ObligationRow) : Json :=
     ("condition", optStr (t.map (·.condition))),
     ("statement", optStr (t.map (·.proposition.statement.toString))),
     ("statementDigest", .str row.statement),
+    ("momentOfRun", if (t.map (·.proposition.statement.toString)).any (namesMoment i) then .str Translate.momentStatementText else .null),
     ("coverage", coverageJson row.coverage),
     ("statedAssumptions", .arr (row.assumptions.map refJson)),
     ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),
@@ -1125,6 +1129,7 @@ def assumptionJson (i : Input) (row : AssumptionRow) : Json :=
     ("tables", strs row.declared), ("about", optStr (row.about.map aboutName)),
     ("stateBeforeRun", if (stateTables i row).isEmpty then .null else
       .obj [("tables", strs (stateTables i row)), ("text", .str Translate.stateBeforeRunText)]),
+    ("momentOfRun", if namesMoment i row.assumption.1 then .str Translate.momentAssumptionText else .null),
     ("use", .str (useName row.use))]
 
 /-- The two kinds of stated assumptions; written in the report and in the work package.
@@ -1917,6 +1922,7 @@ def obligationLines (i : Input) (row : ObligationRow) : List String :=
    "      statement: " ++ ((t.map (·.proposition.statement.toString)).getD row.statement),
    "      stated assumptions: common: " ++ namesText i.system.commonAssumptions ++ "; individual: " ++
       namesText ((t.map (·.proposition.assumptions)).getD [])] ++
+  (if (t.map (·.proposition.statement.toString)).any (namesMoment i) then ["      moment of the run: " ++ Translate.momentStatementText] else []) ++
   (match row.result, row.key.2 with
     | .proved, .post => ["      scope: " ++ postScope]
     | _, _ => []) ++
@@ -1998,7 +2004,8 @@ def itemLines (i : Input) : ReportItem → List String
       | .needsConfirmation => a.assumption.1 ++ (if a.declared.isEmpty then "" else " (tables: " ++ ", ".intercalate a.declared ++ ")") ++
           ((a.origin.map fun o => ": " ++ originText o).getD "") ++
           (if (stateTables i a).isEmpty then "" else
-            ". About the rows of " ++ ", ".intercalate (stateTables i a) ++ " before the run: " ++ Translate.stateBeforeRunText)
+            ". About the rows of " ++ ", ".intercalate (stateTables i a) ++ " before the run: " ++ Translate.stateBeforeRunText) ++
+          (if namesMoment i a.assumption.1 then ". " ++ Translate.momentAssumptionText else "")
       | _ => a.assumption.1)]
   | .node n => if n.support != .supported || !n.declaredUnsupported.isEmpty then
       ["  - " ++ (n.name ++ ": " ++ supportName n.support)] else []

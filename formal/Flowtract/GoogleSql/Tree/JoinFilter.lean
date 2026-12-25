@@ -105,6 +105,12 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
   | withRef hd n =>
     simp only [Scan.conv, bind_ok, bad_else] at h
     obtain ⟨_, _, _, _, h⟩ := h; exact checked_cols h
+  | recursive hd b st =>
+    simp only [Scan.conv, bind_ok, bad_else, refuse_else] at h
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
+  | recursiveRef hd =>
+    simp only [Scan.conv, bind_ok, bad_else] at h
+    obtain ⟨_, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
   | tvf hd n a rs out args is sig =>
     simp only [Scan.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
@@ -117,8 +123,8 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     split at h
     · simp only [bind_ok, bad_else] at h
       obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
-    · simp only [bind_ok, refuse_else] at h
-      obtain ⟨_, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
+    · split at h <;> simp only [bind_ok] at h
+      all_goals obtain ⟨_, _, _, h1, h⟩ := h; exact checked_pick h1 h
 
 /-! ## The columns of the rows of a scan -/
 
@@ -155,6 +161,8 @@ theorem Scan.rows_within {M : Meaning} {O : Outer} : ∀ (s : Scan) {W : Withs} 
     | unionDistinct | setRows => exact of_within (.refl _)
   | .array .., _, _, _, _, _, _, .array _ _ h => delivered_within h
   | .withRef .., _, _, _, _, _, _, .withRef _ _ _ h => of_within h
+  | .recursive .., _, _, _, _, _, _, .recursive _ _ h => of_within h
+  | .recursiveRef .., _, _, _, _, _, _, .recursiveRef (.table _ _ h) => of_within h
   | .tvf .., _, _, _, _, _, _, .tvf _ _ _ _ h => of_within h
   | .orderBy .., _, _, _, _, _, _, .orderBy _ _ h => delivered_within h
   | .limit .., _, _, _, _, _, _, .limit _ _ _ h => delivered_within h

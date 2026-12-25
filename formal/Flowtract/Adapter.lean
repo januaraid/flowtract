@@ -200,7 +200,7 @@ structure Definition where
 structure RawNode where
   name : String
   /-- 意味: ノードの種別。読み取りの規則が知らない種別は、当てはめずに「その他」（成果物に書かれた
-  種別の名前つき）とする。例: テーブル。dbt の `snapshot` は「その他」。 -/
+  種別の名前つき）とする。例: テーブル。宣言をすべて読めた dbt の `snapshot` は増分更新、読めないものは「その他」。 -/
   kind : NodeKind
   aliases : List String
   /-- 意味: このノードが依存すると宣言されている相手の名前の一覧。例: `p.stg.orders`。 -/

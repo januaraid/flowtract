@@ -10,6 +10,8 @@ import Flowtract.GoogleSql.Core.Cause
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.Exact
 import Flowtract.GoogleSql.Core.WrittenRun
+import Flowtract.GoogleSql.Core.Recur
+import Flowtract.GoogleSql.Core.Premise
 
 /-!
 # Flowtract.Words.Core — words for the SQL model
@@ -43,6 +45,7 @@ reading_phrase rowStored (r : Row) (ts : List SqlType) : "{r}は、列の型が{
 /-! ## Errors -/
 
 reading_phrase errExternal : "外部の処理の失敗" := Err.external
+reading_phrase errIterations : "再帰が 500 回の繰り返しで終わらないというエラー" := Err.iterations
 reading_phrase errSize (k : SizeKind) : "{k}が INT64 に収まらないというエラー" := Err.size k
 reading_phrase errTypeMismatch : "値の型の食い違いというエラー" note "変換された実行計画では起こらない。" := Err.typeMismatch
 reading_phrase errUnknownTable : "テーブルが無いというエラー" := Err.unknownTable
@@ -124,6 +127,15 @@ reading_phrase relWindow (p : List Core.Expr) (o : List (Core.Expr × Dir)) (f :
     "{q}の行に、区画{p}、順序{o}、引数{es}によるウィンドウ関数{f}の値を足す問い合わせ" := Rel.window p o f es q
 reading_phrase relApply (k : SubKind) (n : Nat) (s q : Rel) : "{q}の行（{n}列）ごとに、サブクエリ{s}の値（{k}）を足す問い合わせ" := Rel.apply k n s q
 reading_phrase relRowwise (f : Callee) (c : Row) (i : List Nat) (n : Nat) (q : Rel) : "{q}の行ごとに、位置{i}の列を渡して{f}（定数の引数{c}）を呼び、答えの{n}列を足す問い合わせ" := Rel.rowwise f c i n q
+reading_phrase relRecur (d : Bool) (b st : Rel) : "{b}の行から始め、新しい行が無くなるまで{st}を繰り返す再帰の問い合わせ（重複を除くかどうか：{d}）"
+  note "WITH RECURSIVE。各回の{st}は、直前の回で得た新しい行だけを、作業テーブル（名前 $recursive）から読む。結果は、どの回の行もすべて集めたもの。500 回で終わらなければ失敗する。" := Rel.recur d b st
+reading_phrase relWorkName : "再帰の作業テーブルの名前" := workName
+reading_phrase relIterationLimit : "再帰の繰り返しの上限（500 回）" := iterationLimit
+reading_phrase relTurns (w : World) (db : Database) (d : Bool) (b st : Rel) (ch : Choice) (s : Site) (o : Cells) (i : Nat) (seen new : List Row) :
+    "{w}、入力{db}、選択{ch}、外側の行{o}で、基底{b}と繰り返す部分{st}からなる再帰を場所{s}で実行するとき、{i}回目（0 から数える）の繰り返しは、それまでに得た行{seen}と新しい行{new}で始まる（重複を除くかどうか：{d}）" := Rel.Turns w db d b st ch s o i seen new
+reading_phrase relInner (db db' : Database) (q p : Rel) : "入力{db}で{q}を実行するとき、その直下の部分{p}は、入力{db'}で実行される"
+  note "入力が変わるのは、再帰の作業テーブルだけである。" := Rel.Inner db q p db'
+reading_phrase declsSet (D : Core.Decls) (n : String) (ts : List SqlType) : "列の型が{ts}のテーブル{n}を加えた{D}" := D.set n ts
 reading_phrase relTables (q : Rel) : "実行計画{q}が読むテーブルの名前一覧" := q.tables
 reading_phrase relPush (cs : List Core.Expr) (q : Rel) : "条件{cs}を、必要な列がそろう最も下の場所に置いた{q}" note "条件を早く評価する実行計画。結果の行は変わらないが、起こりうるエラーは変わりうる。" := Rel.push cs q
 reading_phrase relCalm (e : String → Bool) (q : Rel) : "空のテーブルが{e}のとおりなら、{q}が測る大きさの入力がどれも空かどうか" := Rel.calm e q
@@ -148,6 +160,13 @@ reading_phrase aggCallMk (f : AggFn) (es : List Core.Expr) : "引数{es}に対�
 reading_noun denWord : "問い合わせの評価結果" note "結果の行、成功するかどうか、起こりうるエラー、早く計算されたかもしれない行、式だけが早く評価されうる行。" := Den
 reading_phrase denTyped (d : Den) (ts : List SqlType) : "{d}のどの行も、早く計算された行も含めて、型{ts}を持つ" := d.Typed ts
 reading_phrase denReach (d : Den) : "{d}の上で、次の演算の式が評価されうる行の一覧" := d.reach
+reading_phrase denFresh (d : Bool) (seen new : List Row) : "{new}のうち、新しい行（重複を除くかどうか：{d}、これまでの行：{seen}）"
+  note "重複を除く場合は、互いに同じ行を 1 つにし、これまでの行にあるものを除く。除かない場合は、そのままの行。" := Den.fresh d seen new
+reading_phrase denRecur (d : Bool) (b : Den) (st : Nat → List Row → Den) : "基底の評価結果{b}から始めて、各回の評価{st}を、新しい行が無くなるまで繰り返した結果（重複を除くかどうか：{d}）" := Den.recur d b st
+reading_phrase denLoop (d : Bool) (S : List Row → List Row → Prop) (f : Nat) (seen new t : List Row) :
+    "残り{f}回までの繰り返しで、それまでに得た行{seen}と新しい行{new}から始めて、新しい行が無くなったときの全体は{t}でありうる（1 回で新しい行から計算されうる行：{S}、重複を除くかどうか：{d}）" := Den.Loop d S f seen new t
+reading_phrase denLoopAt (d : Bool) (S : List Row → List Row → Prop) (j : Nat) (s t : List Row) (i : Nat) (seen new : List Row) :
+    "{i}回目を{seen}と新しい行{new}で始めた繰り返しは、{j}回目を{s}と新しい行{t}で始めうる（1 回で新しい行から計算されうる行：{S}、重複を除くかどうか：{d}）" := Den.LoopAt d S j s t i seen new
 reading_phrase shuffleRun {α : Type} (s : Shuffle α) (l : List α) : "{s}に従って並べ替えた{l}" := s.run l
 reading_phrase coreSuccess (t : Table) : "{t}を残す成功" := Core.Outcome.success t
 reading_phrase coreFailure : "実行の失敗" := Core.Outcome.failure

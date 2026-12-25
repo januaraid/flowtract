@@ -19,42 +19,62 @@ variable {M : Meaning} {p q : String → Bool} {σ τ : String → String}
 /-- 意味: 問い合わせ文が読むテーブルの名前を、`σ` で置き換えたもの。 -/
 def Stmt.rename (σ : Swap) (s : Stmt) : Stmt := ⟨s.output, s.scan.rename σ⟩
 
-/-- 意味: 名前 `n`（`p` を満たすもの）の、`T` での内容と、名前 `σ n` の、`T'` での内容が、同じであること。 -/
-def SameTables (p : String → Bool) (σ : String → String) (T T' : Tables) : Prop := ∀ n, p n = true → ∀ r, T n r ↔ T' (σ n) r
+/-- 意味: 名前 `n`（`p` を満たすもの）の、`T` での内容と、名前 `σ n` の、`T'` での内容が、同じであること。再帰の作業テーブルの名前は、
+変わらない。 -/
+structure SameTables (p : String → Bool) (σ : String → String) (T T' : Tables) : Prop where
+  tables : ∀ n, p n = true → ∀ r, T n r ↔ T' (σ n) r
+  work : p Core.workName = true
+  stays : σ Core.workName = Core.workName
 
-theorem SameTables.forth {T T' : Tables} (h : SameTables p σ T T') : Ctx.Renamed M p σ (.mk T []) (.mk T' []) :=
-  .mk (fun _ => .mk T' []) (fun _ n _ _ hp _ _ _ _ hr => by
-    cases hr with
-    | table h1 h2 h3 => exact .table ((h n hp _).1 h1) h2 h3
-    | tableErr h1 => exact .tableErr ((h n hp _).1 h1)
-    | input hm _ => cases hm) (fun _ _ _ _ h => by simp at h) (fun _ _ _ _ h => by simp at h)
+theorem SameTables.forth {T T' : Tables} (h : SameTables p σ T T') (hb : ∀ n, p n = true → τ (σ n) = n) : Ctx.Renamed M p σ (.mk T []) (.mk T' []) := by
+  have hw : ∀ n, p n = true → σ n = Core.workName → n = Core.workName := fun n hn e =>
+    (hb n hn).symm.trans ((congrArg τ (e.trans h.stays.symm)).trans (hb _ h.work))
+  have ht : ∀ b n r, p n = true → T.working b n r → T'.working b (σ n) r := by
+    intro b n r hp hr
+    cases b with
+    | none => exact (h.tables n hp r).1 hr
+    | some rows =>
+      by_cases hn : n = Core.workName
+      · subst hn; simpa only [Tables.working, h.stays, ite_true] using hr
+      · simp only [Tables.working, ite_eq_right hn] at hr
+        simp only [Tables.working, ite_eq_right fun e => hn (hw n hp e)]
+        exact (h.tables n hp r).1 hr
+  refine .mk (fun _ => .mk T' []) (fun r hr => h.stays ▸ (h.tables _ h.work r).1 hr) (fun b _ n _ _ hp _ _ _ _ hr => ?_)
+    (fun _ _ _ _ h => by simp at h) (fun _ _ _ _ h => by simp at h)
+  cases hr with
+  | table h1 h2 h3 => exact .table (ht b n _ hp h1) h2 h3
+  | tableErr h1 => exact .tableErr (ht b n _ hp h1)
+  | input hm _ => cases hm
 
 /-- The names a renamed query reads. -/
 def image (p : String → Bool) (σ τ : String → String) (m : String) : Bool := p (τ m) && decide (σ (τ m) = m)
 
 theorem image_of (hb : ∀ n, p n = true → τ (σ n) = n) (n : String) (h : p n = true) : image p σ τ (σ n) = true := by simp [image, hb n h, h]
 
-theorem SameTables.back {T T' : Tables} (h : SameTables p σ T T') : Ctx.Renamed M (image p σ τ) τ (.mk T' []) (.mk T []) := by
-  refine SameTables.forth fun m hm r => ?_
-  simp only [image, Bool.and_eq_true, decide_eq_true_eq] at hm
-  rw [h _ hm.1 r, hm.2]
+theorem SameTables.back {T T' : Tables} (h : SameTables p σ T T') (hb : ∀ n, p n = true → τ (σ n) = n) :
+    Ctx.Renamed M (image p σ τ) τ (.mk T' []) (.mk T []) := by
+  have hm : ∀ {m}, image p σ τ m = true → p (τ m) = true ∧ σ (τ m) = m := fun hm => by simpa [image] using hm
+  refine SameTables.forth (τ := σ) ⟨fun m h1 r => ?_, h.stays ▸ image_of hb _ h.work, ?_⟩ fun m h1 => (hm h1).2
+  · rw [h.tables _ (hm h1).1 r, (hm h1).2]
+  · have := hb _ h.work
+    rwa [h.stays] at this
 
 section
 variable {T T' : Tables} (hT : SameTables p σ T T') (hb : ∀ n, p n = true → τ (σ n) = n)
 include hT hb
 
 theorem Expr.ev_rename {o r : Asn} {e : Expr} (h : e.only p = true) {res} : Expr.Ev M (.mk T []) o r e res ↔ Expr.Ev M (.mk T' []) o r (e.rename σ) res :=
-  ⟨fun h1 => h1.rename hT.forth h, fun h1 => by
-    simpa only [Expr.rename_back hb e h] using h1.rename (hT.back (τ := τ)) (Expr.rename_only (image_of hb) e h)⟩
+  ⟨fun h1 => h1.rename (hT.forth hb) h, fun h1 => by
+    simpa only [Expr.rename_back hb e h] using h1.rename (hT.back hb) (Expr.rename_only (image_of hb) e h)⟩
 
 theorem Exprs.ev_rename {o r : Asn} {e : List Expr} (h : Expr.onlys p e = true) {res} :
     Exprs.Ev M (.mk T []) o r e res ↔ Exprs.Ev M (.mk T' []) o r (Expr.renames σ e) res :=
-  ⟨fun h1 => h1.rename hT.forth h, fun h1 => by
-    simpa only [Expr.renames_back hb e h] using h1.rename (hT.back (τ := τ)) (Expr.renames_only (image_of hb) e h)⟩
+  ⟨fun h1 => h1.rename (hT.forth hb) h, fun h1 => by
+    simpa only [Expr.renames_back hb e h] using h1.rename (hT.back hb) (Expr.renames_only (image_of hb) e h)⟩
 
 theorem Scan.ev_rename {o : Asn} {s : Scan} (h : s.only p = true) {res} : Scan.Ev M (.mk T []) o s res ↔ Scan.Ev M (.mk T' []) o (s.rename σ) res :=
-  ⟨fun h1 => h1.rename hT.forth h, fun h1 => by
-    simpa only [Scan.rename_back hb s h] using h1.rename (hT.back (τ := τ)) (Scan.rename_only (image_of hb) s h)⟩
+  ⟨fun h1 => h1.rename (hT.forth hb) h, fun h1 => by
+    simpa only [Scan.rename_back hb s h] using h1.rename (hT.back hb) (Scan.rename_only (image_of hb) s h)⟩
 
 /-- 題名: 読むテーブルの名前を付け替えても、内容が同じなら、問い合わせに許される結果は変わらない
 
@@ -360,8 +380,8 @@ theorem Dml.rename_only (hq : ∀ n, p n = true → q (σ n) = true) {d : Dml} (
 * `d` — 文 -/
 theorem Dml.ev_rename {T T' : Tables} (hT : SameTables p σ T T') (hb : ∀ n, p n = true → τ (σ n) = n) {t : Target} {d : Dml} (ht : p t.name = true)
     (hn : d.only p = true) {res} : Dml.Ev M (.mk T []) t d res ↔ Dml.Ev M (.mk T' []) (t.rename σ) (d.rename σ) res := by
-  refine ⟨fun h => h.rename hT.forth ht hn, fun h => ?_⟩
-  have h1 := h.rename (hT.back (τ := τ)) (image_of hb _ ht) (Dml.rename_only (image_of hb) hn)
+  refine ⟨fun h => h.rename (hT.forth hb) ht hn, fun h => ?_⟩
+  have h1 := h.rename (hT.back hb) (image_of hb _ ht) (Dml.rename_only (image_of hb) hn)
   rw [Dml.rename_back hb hn] at h1
   have : (t.rename σ).rename τ = t := by simp only [Target.rename, hb _ ht]
   rwa [this] at h1

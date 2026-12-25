@@ -269,6 +269,7 @@ def relSyn : Rel → Syn
       ("input", .line (relSyn q))]
   | .rowwise f consts is n q => .node "rowwise" [("callee", calleeSyn f), ("constants", rowSyn consts), ("columns", .list (is.map .nat)), ("newColumns", .nat n), ("input", .line (relSyn q))]
   | .table f consts q => .node "table" [("callee", calleeSyn f), ("constants", rowSyn consts), ("input", .line (relSyn q))]
+  | .recur d b st => .node "recur" [("distinct", .bool d), ("base", .line (relSyn b)), ("step", .line (relSyn st))]
 
 /-! ## Statements about the premises -/
 

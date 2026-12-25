@@ -467,11 +467,34 @@ variable {D : Decls} {w : World} {node : String} {p : String → Bool} {T T' : T
 /-- **What the places of a statement find.** Every place has a name of its own in `T'`; `base` gives the name in `T`.
 
 意味: 名前 `n` の場所が見つけるもの `T' n` が、テーブル `base n` の内容か、それが行を失うテーブルなら、その行から、消えうる行のいくつかを除いたもの、または
-同じエラーであること。 -/
-def Found (p : String → Bool) (base : String → String) (es : List Fading) (now : Int) (T T' : Tables) : Prop :=
-  ∀ n, p n = true → ∀ r, T' n r → match es.find? (·.table = base n), r with
+同じエラーであること。再帰の作業テーブルは行を失わず、その名前は、`base` で変わらず、ほかの名前からもできない。
+
+* `tables` — 場所のそれぞれが見つけるもの
+* `work` — 作業テーブルの内容
+* `apart` — 作業テーブルの名前になるのは、その名前だけであること
+* `whole` — 行を失うテーブルに、作業テーブルが無いこと -/
+structure Found (p : String → Bool) (base : String → String) (es : List Fading) (now : Int) (T T' : Tables) : Prop where
+  tables : ∀ n, p n = true → ∀ r, T' n r → match es.find? (·.table = base n), r with
     | some f, .ok t' => ∃ t, T (base n) (.ok t) ∧ f.Full t ∧ Lost (f.May now) t t'
     | _, r => T (base n) r
+  work : ∀ r, T' Core.workName r → T Core.workName r
+  apart : ∀ n, p n = true → (base n = Core.workName ↔ n = Core.workName)
+  whole : es.find? (·.table = Core.workName) = none
+
+theorem Found.working {now : Int} (h : Found p base es now T T') (b : Option (List (List Value))) :
+    Found p base es now (T.working b) (T'.working b) := by
+  cases b with
+  | none => exact h
+  | some rows =>
+    refine ⟨fun n hn r hr => ?_, fun r hr => by simpa only [Tables.working, ite_true] using hr, h.apart, h.whole⟩
+    by_cases e : n = Core.workName
+    · have e' := (h.apart n hn).2 e
+      simp only [e', h.whole]
+      simpa only [Tables.working, e, ite_true] using hr
+    · have e' : base n ≠ Core.workName := fun c => e ((h.apart n hn).1 c)
+      simp only [Tables.working, ite_eq_right e] at hr
+      simp only [Tables.working, ite_eq_right e']
+      exact h.tables n hn r hr
 
 /-- 意味: `losses es` を、名前 `n` の場所が `base n` のテーブルを読むものとして使うもの。 -/
 def lossesOf (es : List Fading) (base : String → String) : Swap :=
@@ -482,12 +505,12 @@ theorem losses_twice (h : Head) (n a : String) (is : List Nat) : ((Swap.names ba
 
 theorem found_renamed (hD : Aging.Free D) (h : Found p base es w.env.now T T') :
     Ctx.Renamed (meaning D w node) p (lossesOf es base) (.mk T' []) (.mk T []) := by
-  refine .mk (fun _ => .mk T []) (fun hd n a is hn v v' o r hE => ?_) (fun _ _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h)
-  have hf := h n hn
+  refine .mk (fun _ => .mk T []) h.work (fun b hd n a is hn v v' o r hE => ?_) (fun _ _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h)
+  have hf := (h.working b).tables n hn
   show Scan.Ev _ _ _ (match es.find? (·.table = base n) with | some f => f.scan hd (base n) a is | none => .table hd (base n) a is) r
   cases r with
   | error e =>
-    have h1 : T' n (.error e) := by cases hE with | tableErr h1 => exact h1 | input h1 _ => cases h1
+    have h1 : T'.working b n (.error e) := by cases hE with | tableErr h1 => exact h1 | input h1 _ => cases h1
     have h2 := hf _ h1
     cases h3 : es.find? (·.table = base n) with
     | none => rw [h3] at h2; exact .tableErr h2
@@ -496,11 +519,11 @@ theorem found_renamed (hD : Aging.Free D) (h : Found p base es w.env.now T T') :
     obtain ⟨t', h1, h4, h5⟩ := table_inv hE
     have h2 := hf _ h1
     cases h3 : es.find? (·.table = base n) with
-    | none => rw [h3] at h2; exact table_ok (x := .mk T v') h4 h2 h5
+    | none => rw [h3] at h2; exact table_ok (x := .mk (T.working b) v') h4 h2 h5
     | some f =>
       rw [h3] at h2
       obtain ⟨t, a1, a2, a3⟩ := h2
-      exact f.scan_lost (x := .mk T v') hD a1 a2 a3 h4 h5
+      exact f.scan_lost (x := .mk (T.working b) v') hD a1 a2 a3 h4 h5
 
 /-- **A statement whose scans find tables that lost rows is one the model allows.**
 

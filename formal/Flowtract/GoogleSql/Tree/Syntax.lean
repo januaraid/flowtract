@@ -268,7 +268,8 @@ inductive Scan where
   | grouping (head : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg))
       (sets : List GroupingSet) (calls : List (Col × Col)) (body : Scan)
   /-- An aggregate, a set operation with DISTINCT, a PIVOT or an analytic scan that groups by a column of which equal values may be different ones (FLOAT64, INTERVAL,
-  ARRAY, STRUCT). `written`: the scan as the analyzer writes it. `body`: the same table with a key that equal values share (`Tree.Keys`); the
+  ARRAY, STRUCT), or an UNNEST joined under a condition. `written`: the scan as the analyzer writes it. `body`: the same table with a key that equal values
+  share (`Tree.Keys`), or with the array of the elements that satisfy the condition (`Tree.ArrayOn`); the
   reader writes it, and it is what is given a meaning and converted. Also a table with FOR SYSTEM_TIME AS OF: its `body` reads the version under a name
   of its own (`Tree.Past`). -/
   | keyed (head : Head) (written : Scan) (body : Scan)
@@ -280,6 +281,11 @@ inductive Scan where
       (offset : Option Col) (on : Option Expr) (outer : Bool)
   | withs (head : Head) (entries : List (String × Scan)) (query : Scan)
   | withRef (head : Head) (name : String)
+  /-- `WITH RECURSIVE` with UNION ALL: a query that reads itself. `base`: the query that does not read the name; `step`: the one that does.
+  Each is one query with its columns, in the order of `head`, written like the input of a set operation. -/
+  | recursive (head : Head) (base step : List (Scan × List Col))
+  /-- The name of the recursive query inside its own `step`: the new rows of the iteration before. -/
+  | recursiveRef (head : Head)
   /-- A call of a table function. `output`: its columns; `indexes`: which of them `head` shows;
   `resolved`: the types of the arguments once more, as the analyzer saw them. -/
   | tvf (head : Head) (name alias : String) (resolved : List Kept) (output : List (String × Ty))
@@ -326,7 +332,7 @@ def Expr.type : Expr → Ty
 /-- 意味: 走査が上に渡す列。 -/
 def Scan.head : Scan → Head
   | .singleRow h | .table h .. | .filter h .. | .project h .. | .join h .. | .aggregate h .. | .grouping h .. | .keyed h ..
-  | .analytic h .. | .setOp h .. | .array h .. | .withs h .. | .withRef h _ | .tvf h ..
+  | .analytic h .. | .setOp h .. | .array h .. | .withs h .. | .withRef h _ | .recursive h .. | .recursiveRef h | .tvf h ..
   | .pivot h .. | .unpivot h .. | .sample h .. | .orderBy h .. | .limit h .. => h
 
 /-- The name of a type, for messages. -/

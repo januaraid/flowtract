@@ -47,7 +47,7 @@ reading_phrase incrStored {U : Type} (F : Translate.FullTables U) : "{F}を、�
 
 reading_phrase incrEvery (n : String) (x : Tree.Stage) : "ノード{n}の処理{x}の、どの場合の文も並べたもの" := Tree.Stage.every n x
 reading_phrase incrHides (es : Tree.Stages) (m : String) : "{es}のどれかのノードの途中の内容の名前が{m}であるかどうか" note "そのノードの結果の名前は、途中の内容の名前に含めない。" := Tree.Stages.hides es m
-reading_phrase incrApart (es : Tree.Stages) : "{es}のどの文も、ほかのノードの途中の内容を読まないかどうか" := Tree.Stages.apart es
+reading_phrase incrApart (es : Tree.Stages) : "{es}のどの文も、ほかのノードの途中の内容を読まず、再帰の作業テーブルの名前を持つ途中の内容も無いかどうか" := Tree.Stages.apart es
 reading_phrase incrMadeAs (n : String) (own : Tree.ScopeTable) (c : List Tree.Node) :
     "作成の文{c}がテーブル{n}を、{own}の列の型で作るかどうか" := Translate.madeAs n own c
 
@@ -55,6 +55,10 @@ reading_names Flowtract.Translate.step_statements : "sha" => "SHA-256の計算",
   "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の実行前のテーブル", "ws" => "各ノードの実行内容", "ds" => "型の表", "t" => "結果のテーブル"
 
 /-! ## The moment of the run -/
+
+reading_noun incrMomentAssumptionText : "実行の時点を名指しする前提に添える文" := Translate.momentAssumptionText
+reading_noun incrMomentStatementText : "実行の時点を名指しする要件の文に添える文" := Translate.momentStatementText
+reading_phrase incrNamesMoment (i : Verify.Input) (n : String) : "{i}で、名前が{n}の要件の文か前提の条件が、実行の時点を名指しするかどうか" := Verify.namesMoment i n
 
 reading_phrase clockInService (c : Clock) : "{c}は、UTC で 2000-01-01 以後、2100-01-01 より前である" := c.InService
 reading_noun clockSample : "2000-01-01 00:00:00（UTC）" := Clock.sample

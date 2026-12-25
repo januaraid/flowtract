@@ -217,6 +217,18 @@ def inputsUnchangedText : String :=
 def stateBeforeRunText : String :=
   "This is an assumption about rows that are there before the run. It has to hold before every run the result is used for, not only before this one. A proof that uses it says nothing about runs that start from other rows. This report does not determine whether a run leaves rows that satisfy it again: that needs a proved proposition whose statement contains the property (the theorem Flowtract.Verify.Program.after_every_run states what then follows)."
 
+/-- What an assumption that names the moment of the run may do.
+
+意味: 実行の時点を名指しする前提に、必ず添える文。前提は入力と時点の両方についてのもので、時点の範囲を狭めることがある。 -/
+def momentAssumptionText : String :=
+  "This assumption names the moment at which the statement that makes the final table begins (of a view: the statement that reads it). It has to hold of the input data together with that moment, in every run the result is used for. It may restrict the moment itself: a proof that uses it says nothing about a run that begins at a moment for which it does not hold. This report sees that the definition mentions the moment, not in which way it depends on it."
+
+/-- What a statement that names the moment of the run is about.
+
+意味: 実行の時点を名指しする要件の文に添える文。文が、どの時点を基準にするかを述べる。 -/
+def momentStatementText : String :=
+  "This statement names the moment at which the statement that makes the final table begins (of a view: the statement that reads it). What it says is relative to that moment of each run; as time passes afterwards, nothing is said."
+
 /-- How the summary of the runs a proof covers is to be read.
 
 意味: 証明がどの実行に及ぶかのまとめの読み方を述べる文。 -/
@@ -319,25 +331,30 @@ theorem SameData.aggs (os ts : List SqlType) : ∀ l, Core.aggTypes? D os ts l =
   | [] => rfl
   | a :: l => by simp only [Core.aggTypes?, SameData.aggs os ts l, h.agg]
 
-theorem SameData.type : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
+end
+
+theorem SameData.set {D D' : Core.Decls} (h : SameData D D') (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
+  ⟨by simp [Core.Decls.set, h.tables], h.contracts⟩
+
+theorem SameData.type {D D' : Core.Decls} (h : SameData D D') : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type? D' os
   | .scan n, _ => by simp [Rel.type?, h.tables]
   | .values .., _ => rfl
   | .filter p q, os | .project es q, os | .unnest e o q, os | .distinct q, os | .limit o n q, os => by
-    simp only [Rel.type?, SameData.type q os]
-  | .join k a b on l r, os | .union l r, os => by simp only [Rel.type?, SameData.type l os, SameData.type r os]
-  | .agg keys aggs q, os => by simp only [Rel.type?, SameData.type q os, h.aggs]
+    simp only [Rel.type?, SameData.type h q os]
+  | .join k a b on l r, os | .union l r, os => by simp only [Rel.type?, SameData.type h l os, SameData.type h r os]
+  | .agg keys aggs q, os => by simp only [Rel.type?, SameData.type h q os, h.aggs]
   | .window part order f args q, os => by
-    simp only [Rel.type?, SameData.type q os, show f.type? D = f.type? D' from funext (h.win f)]
-  | .apply k n sub q, os => by simp only [Rel.type?, SameData.type q os, SameData.type sub]
+    simp only [Rel.type?, SameData.type h q os, show f.type? D = f.type? D' from funext (h.win f)]
+  | .apply k n sub q, os => by simp only [Rel.type?, SameData.type h q os, SameData.type h sub]
   | .call f consts args q, os | .rowwise f consts is n q, os | .table f consts q, os => by
     rcases h.cases f with ⟨h1, h2⟩ | ⟨c, c', h1, h2, h3, h4⟩ <;>
-      simp only [Rel.type?, SameData.type q os, h1, h2] <;>
+      simp only [Rel.type?, SameData.type h q os, h1, h2] <;>
       cases q.type? D' os <;> simp only [h3, h4]
-
-theorem SameData.set (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
-  ⟨by simp [Core.Decls.set, h.tables], h.contracts⟩
-
-end
+  | .recur d b st, os => by
+    simp only [Rel.type?, SameData.type h b os]
+    cases b.type? D' os with
+    | none => rfl
+    | some ts => simp only [SameData.type (h.set Core.workName ts) st os]
 
 theorem SameData.typed : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : Views) (nodes : Closure),
     Closure.typed D vs nodes = Closure.typed D' vs nodes
@@ -508,7 +525,7 @@ def data (d : Delivered) : Core.Decls := { d.decls [] with contracts := d.contra
 
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
-どの文も、ほかのノードのスクリプトの途中のテーブルを読まない。 -/
+どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。 -/
 structure Checked (d : Delivered) : Prop where
   typed : Stages.WellTyped d.data d.stages
   target : d.target ∈ d.nodes.map (·.name)

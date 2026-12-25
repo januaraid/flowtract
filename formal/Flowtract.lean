@@ -32,6 +32,8 @@ import Flowtract.Words.Trees
 import Flowtract.Words.Rest
 import Flowtract.Words.Help
 import Flowtract.Words.Parts.Added
+import Flowtract.Words.Parts.Recursive
+import Flowtract.Words.Parts.Syntax
 import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Cases
@@ -84,6 +86,8 @@ import Flowtract.GoogleSql.Core.Permitted
 import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Core.Stored
 import Flowtract.GoogleSql.Core.Established
+import Flowtract.GoogleSql.Core.Rounds
+import Flowtract.GoogleSql.Core.Recur
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.Keeps
@@ -143,6 +147,7 @@ import Flowtract.GoogleSql.Tree.Value
 import Flowtract.GoogleSql.Tree.Mean
 import Flowtract.GoogleSql.Tree.KeysMean
 import Flowtract.GoogleSql.Tree.Past
+import Flowtract.GoogleSql.Tree.ArrayOnMean
 import Flowtract.GoogleSql.Tree.Sim
 import Flowtract.GoogleSql.Tree.SimExpr
 import Flowtract.GoogleSql.Tree.SimRows
@@ -185,6 +190,7 @@ import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.Translate
 import Flowtract.Translate.Delivered
 import Flowtract.Translate.StepSound
+import Flowtract.Translate.BatchWindow
 import Flowtract.Translate.Contracts
 import Flowtract.Translate.Declare
 import Flowtract.Translate.Phases

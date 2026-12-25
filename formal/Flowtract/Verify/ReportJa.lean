@@ -55,6 +55,9 @@ def fixed : List (String × String) :=
     ("A statement whose result holds an array with a NULL element fails, and a NULL array is stored as an empty array. These two rules rest on the documentation and on a finite number of observations. A table cannot hold a FLOAT64 -0.0: the documentation says so, and BigQuery was seen to store 0.0 and not to fail (CREATE TABLE AS SELECT and INSERT). The model keeps the sign in the rows of a table instead, and settles no value that depends on the sign of a zero (IEEE_DIVIDE by a zero, ATAN2 of two zeros, a zero written as text or JSON). Two things this does not cover have to be looked at by a person. First, a requirement, an assumption or a contract that tells 0.0 and -0.0 apart: they are different values in Lean and equal in SQL. Second, a statement that compares, joins or groups by results of the same function, one for a zero read from a table and one for a computed zero: the model takes the two results to be the same, and in BigQuery they can differ. This holds for the functions above and for an external function whose contract declares the same result for the same arguments. A counterexample whose input holds -0.0 is one of the model only, because no table can hold that input.",
      "結果に NULL の要素を持つ配列がある文は失敗し、NULL の配列は空の配列として保存される。この 2 つの規則は、文書と、有限回の観測に基づく。表は、FLOAT64 の -0.0 を持てない。文書がそう述べており、BigQuery は、失敗せずに 0.0 を保存した（CREATE TABLE AS SELECT と INSERT で観測した）。モデルは、表の行に符号を残す代わりに、0 の符号で変わる値を決めない（0 で割る IEEE_DIVIDE、2 つの 0 の ATAN2、文字列や JSON に書いた 0）。これで覆えない次の 2 つは、人が確かめる必要がある。1 つ目は、0.0 と -0.0 を区別する要件、前提、契約である（2 つは、Lean では違う値で、SQL では等しい）。2 つ目は、同じ関数の結果どうしを、比較、結合、グループ化に使う文のうち、一方が表から読んだ 0 の結果で、もう一方が計算した 0 の結果であるものである。モデルは 2 つの結果を同じとみなすが、BigQuery では違うことがある。これは、上に挙げた関数と、引数が同じなら結果も同じだと契約が宣言した外部関数に当てはまる。入力に -0.0 を含む反例は、モデルの中だけのものである。そのような入力は、表に入らない。"),
     -- trust
+    ("Of a dbt model with the strategy microbatch one batch was translated, for every time span of the length batch_size, aligned in UTC, that starts before 9999-01-01. The filter on event_time that dbt adds in every batch, and which batches a run has, are in no compiled artifact: Flowtract writes the filter as dbt 1.12 does, and that dbt adds exactly this is trusted. A result says nothing about which batches ran.",
+     "方式が microbatch の dbt のモデルでは、バッチ一つを翻訳した。期間は、UTC で切りそろえた、長さが batch_size の、9999-01-01 より前に始まるどの期間でもよい。dbt がバッチごとに加える event_time の条件と、どのバッチを実行するかは、どのコンパイル済み成果物にも無い。条件は、dbt 1.12 が書くとおりに Flowtract が書いたもので、dbt がちょうどこれを加えることは信頼している。結果は、どのバッチが実行されたかについて何も述べない。"),
+    -- trust
     ("Tables and logical views are different in the model (Flowtract.GoogleSql.Core.Node): a table holds the result of its query from the moment its node is run; a logical view holds its query, and a node that reads the view evaluates that query together with its own. What is said of a view target whose closure has only views is said of its evaluation on the inputs of any moment of reference; a view target over tables of the pipeline is evaluated once, after one run of the closure built them, and that it is read so is one of the outside premises. That BigQuery runs a reader of a view as one statement with the query of the view in its place is assumed.",
      "表と論理ビューは、モデルの中で異なる（Flowtract.GoogleSql.Core.Node）。表は、そのノードが実行された時点から、クエリの結果を保持する。論理ビューはクエリを保持し、ビューを読むノードが、自分のクエリと一緒にそのクエリを評価する。対象がビューで、依存閉包のすべてのノードがビューであるとき、それについて述べることは、任意の参照時点の入力に対する評価について述べることである。パイプラインの表を読むビューが対象であるときは、閉包の 1 回の実行が表を作った後に、1 度だけ評価する。そのように読むことは、外部の前提の 1 つである。BigQuery が、ビューを読む側を、ビューの場所にそのクエリを置いた 1 つの文として実行することは仮定である。"),
     -- trust
@@ -132,6 +135,10 @@ def fixed : List (String × String) :=
      "ここに挙げた外部の入力テーブルは、どれも、1 回の実行の中で最初にそれを読む文から最後に読む文まで、同じ行を持つ。パイプラインの表の上のビューや、読むたびに行が変わるものは、2 つの文が読むなら、これを満たさない。実行の 1 つの文だけが読む入力（INFORMATION_SCHEMA のビューと __TABLES__ は、必ずそうである。パイプラインの論理ビューを通して読む文も、それぞれ 1 つと数える）については、その文の中で読むときにだけ、これが要る。モデルは、どの入力にも、実行の全体で 1 つの内容だけを持つ。フレームワークは文を順に送る。途中で入力が変わると、パイプラインの 2 つの表が違う行から作られることがある。モデルにそのような実行は無く、この報告のどの結果も、そのような実行については述べない。"),
     (Translate.stateBeforeRunText,
      "これは、実行の前からある行についての前提である。この結果を使うどの実行の前にも、成り立つ必要がある。今回の実行の前だけではない。この前提を使う証明は、ほかの行から始まる実行について何も述べない。実行が残す行が再びこの前提を満たすかどうかは、この報告からは決まらない。それには、その性質を文に含む、証明済みの命題が要る（そのとき何が言えるかは、定理 Flowtract.Verify.Program.after_every_run が述べる）。"),
+    (Translate.momentAssumptionText,
+     "この前提は、最終テーブルを作る文（ビューなら、それを読む文）を始める時点を名指しする。この結果を使うどの実行でも、入力データとその時点の組について成り立つ必要がある。時点そのものの範囲を狭めることがある。この前提を使う証明は、前提の成り立たない時点に始まる実行について何も述べない。この報告が見ているのは、定義に時点が書かれていることであり、どのように時点によるかではない。"),
+    (Translate.momentStatementText,
+     "この文は、最終テーブルを作る文（ビューなら、それを読む文）を始める時点を名指しする。文が述べるのは、実行ごとのその時点を基準とする内容である。その後に時間が経ったときのことは述べない。"),
     (Translate.runsCoveredText,
      "実行の間で内容を保つ対象についての文ごとに、表が無い実行について証明した命題（tableAbsent）と、表が在る実行について証明した命題（tablePresent）を、受理された証明が及ぶ範囲と、その証明が使う、実行の前の行（対象のものと、内容を保つ上流の表のもの）についての前提とともに挙げる。両方に項目があっても、実行を繰り返した後に文が成り立つとは言えない。それには、1 回の実行が残す行が、次の実行の前提を満たす必要がある（Flowtract.Verify.Program.after_every_run）。"),
     -- causeScope
@@ -245,6 +252,9 @@ def fixed : List (String × String) :=
     -- cx.content.outcome.error.text
     ("the failure of an external call",
      "外部の呼び出しの失敗"),
+    -- cx.content.outcome.error.text
+    ("a recursive query (WITH RECURSIVE) that has not ended within 500 iterations",
+     "500 回の繰り返しで終わらない再帰（WITH RECURSIVE）"),
     -- cx.content.outcome.error.text
     ("a row count outside INT64",
      "INT64 に収まらない行数"),
@@ -484,8 +494,13 @@ def expiryTemplate : Template where
 
 /-- 意味: 前からあるテーブルの列の制限についての前提。入る名前は、テーブルと、制限の一覧。 -/
 def limitTemplate : Template where
-  en := ["If the table ", " is there before the run, its columns have no stricter limits than the statements creating it write: ", "; the other columns have none."]
-  ja := ["表 ", " が実行の前に在るなら、その列の制限は、表を作る文が書くもの（", "）より厳しくない。ほかの列には、制限が無い。"]
+  en := ["If the table ", " is there before the run, its columns have no stricter limits than the statements creating it write, and exactly the precisions they write: ", "; the other columns have none."]
+  ja := ["表 ", " が実行の前に在るなら、その列の制限は、表を作る文が書くもの（", "）より厳しくない。桁数の指定は、書かれたものと同じである。ほかの列には、制限が無い。"]
+
+/-- 意味: NUMERIC(P, S) の列を持つテーブルを作ることについての前提。入る名前は、テーブル。 -/
+def roundingTemplate : Template where
+  en := ["The values written to the columns with a precision of ", " are rounded with halves away from zero. Confirm outside that the dataset has no default rounding mode ROUND_HALF_EVEN."]
+  ja := ["表 ", " の桁数の指定がある列に書く値は、ちょうど中間なら 0 から遠いほうに丸められる。データセットの既定の丸め方が ROUND_HALF_EVEN でないことを、外部で確認する。"]
 
 /-- 意味: パーティションの条件を求めるテーブルについての前提。入る名前は、テーブル。 -/
 def partitionFilterTemplate : Template where
@@ -525,7 +540,7 @@ def templates : List Template :=
     schemaTemplates expiryEn expiryJa ++ schemaTemplates (pseudoEn ++ expiryEn) (pseudoJa ++ expiryJa) ++
     schemaTemplates (wildcardEn ++ expiryEn) (wildcardJa ++ expiryJa) ++
     schemaTemplates (pseudoEn ++ wildcardEn ++ expiryEn) (pseudoJa ++ wildcardJa ++ expiryJa) ++
-  [ existingSchemaTemplate, expiryTemplate, limitTemplate, partitionFilterTemplate,
+  [ existingSchemaTemplate, expiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
     contractTemplate "" "",
     contractTemplate (Translate.rowwiseStatement (some .before)) (rowwiseJa "新しい列は、表の列の前に来る。"),
     contractTemplate (Translate.rowwiseStatement (some .after)) (rowwiseJa "新しい列は、表の列の後に来る。"),

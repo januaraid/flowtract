@@ -62,6 +62,14 @@ theorem cut_again {α : Type} {n : Core.Span} {p t : List α} (h : t.Perm (n.cut
   · obtain rfl : t = [] := List.length_eq_zero_iff.1 (by omega)
     rw [List.drop_eq_nil_of_le (as := p) (by omega), List.drop_eq_nil_of_le (by simp; omega)]; simp
 
+theorem ordered_limit_real {Q : OrderedPlan} {P P0 : Plan} {c off : Option Expr} {n : Core.Span} (hi : SortedReal M x w G node O i Q) (hn : limitSpan c off = .ok n)
+    (h1 : pick Q.cur h.cols (.limit Q.order n Q.rel) = .ok P0) (h2 : checked D O P0 = .ok P) : RSSim M x w G node O (.limit h i c off) P :=
+  picked_real rfl h1 h2 fun {o ρo u} hO hr => by
+    obtain ⟨t, h3, -, p, h4, h5, h6⟩ := hr
+    obtain ⟨l, h7, h8⟩ := hi.2 _ _ _ hO (h3.perm _ _ _ h4.symm) h5
+    obtain ⟨hm, m, hm', e⟩ := limitSpan_run hn
+    exact ⟨_, _, h6, Each.cut n h8, fun l' hd => .limit h7 hm hm' (by rw [e]; exact hd)⟩
+
 theorem sorted_limit_real {P : OrderedPlan} {c off : Option Expr} {n : Core.Span} (hi : SortedReal M x w G node O i P) (hn : limitSpan c off = .ok n) (hh : h.ordered = true) :
     SortedReal M x w G node O (.limit h i c off) ⟨shown h.cols P.cur, .limit P.order n P.rel, P.order⟩ :=
   ⟨fun y hy => by simpa using hi.1 y hy, fun o ρo t hO hr hs => by

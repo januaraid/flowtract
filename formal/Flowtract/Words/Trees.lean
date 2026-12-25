@@ -70,8 +70,8 @@ reading_phrase treeWholeRow (m c : Proto.Msg) : "{m}に、呼び出し{c}の結�
 
 /-! ## Constants as they are written -/
 
-reading_phrase constantText (d e : Bool) (s : List Char) : "文字の並び{s}は、受け入れる定数の書き方である（型に日付か時刻が出てくるか：{d}、DATETIME が出てくるか：{e}）" := Tree.ConstantText d e s
-reading_phrase isWrittenWords (d e : Bool) (s : String) : "{s}の全体が、受け入れる定数の書き方かどうか（型に日付か時刻が出てくるか：{d}、DATETIME が出てくるか：{e}）" := Tree.isWritten d e s
+reading_phrase constantText (d : Bool) (s : List Char) : "文字の並び{s}は、受け入れる定数の書き方である（型に日付か時刻が出てくるか：{d}）" := Tree.ConstantText d s
+reading_phrase isWrittenWords (d : Bool) (s : String) : "{s}の全体が、受け入れる定数の書き方かどうか（型に日付か時刻が出てくるか：{d}）" := Tree.isWritten d s
 
 /-! ## Rows of the trees -/
 

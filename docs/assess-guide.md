@@ -15,10 +15,41 @@
 1. **`assess` を含む Flowtract**（`v0.1.0-dev.5` 以降）。`README.md` の「Installation and a first run」のとおりにインストールし、`flowtract setup` を 1 回実行する（Lean のツールチェーンが無ければ取得する。`flowtract setup --plan yes` で、行うことだけを先に見られる）。
    ここまでと、次の依存の導入・コンパイルは、ネットワークを使う。診断そのものは使わない。`flowtract assess --help` が、この文書の 1 章から 4 章に当たる手順とオプションを表示する。
 2. **コンパイル成果物。** `flowtract read` と同じものである。
-   - どちらも、**リポジトリの外に作ったプロジェクトの写しの中でコンパイルする**（`flowtract assess --help` の手順 2 から 5）。依存の導入とコンパイルは、`node_modules`・`dbt_packages`・`target`・`logs` を書くからである。
+   - どちらも、**リポジトリの外に作ったプロジェクトの写しの中でコンパイルする**（`flowtract assess --help` の手順 2 から 6）。依存の導入とコンパイルは、`node_modules`・`dbt_packages`・`target`・`logs` を書くからである。
    - Dataform: `dataform compile --json` の出力をそのまま保存する。`workflow_settings.yaml` に `dataformCoreVersion` があるプロジェクトでは、何も導入しない（`dataform install` は断られ、`package.json`・`package-lock.json`・`node_modules` があるとコンパイルが失敗する）。コンパイルのたびに、その版の `@dataform/core` を npm から取得する。`package.json` のあるプロジェクトでは、先に `npm ci` か `dataform install` を実行する。PowerShell では `cmd /c "dataform compile --json > compiled.json"` とする（PowerShell 5.1 の `>` は UTF-16 で書き、成果物としては断られる）。
-   - dbt: `dbt compile` の `target` ディレクトリ。増分更新のモデルがあれば、3 つの結果（初回作成、増分更新、`--full-refresh`）を別のディレクトリに取る（`--target-path` で分けても、同じ `target` に作って毎回写してもよい）。1 つだけでも診断は動くが、増分更新のモデルは「判定できない」（コンパイル結果が足りない）になる。`dbt compile` は、dbt が BigQuery に接続することがある。
+   - dbt: `dbt compile` の `target` ディレクトリ。**`dbt compile` は、dbt が BigQuery に接続する。`run_query`、`statement`、`dbt_utils.get_column_values` のようなマクロがあると、コンパイルのあいだに、テーブルの行を読む問い合わせも実行される。** 先にモデル・マクロ・パッケージを検索し、あれば、何を読むかを利用者に示して許しを得る。
+     増分更新のモデルがあれば、結果が 3 つ要る。次の「dbt の 3 つの結果」のとおりに作る。
 3. **外部入力テーブルのスキーマ（あるほうがよい）。** パイプラインが読むが作らないテーブルの列と型である。無くても動くが、そのテーブルを読む SQL は解析できず、字面から分かることだけになる。下流も「判定できない」になる。
+
+### dbt の 3 つの結果
+
+増分更新（`materialized='incremental'`）のモデルは、テーブルが無いとき（初回作成）、あるとき（増分更新）、`--full-refresh` のときで、別の SQL になりうる。
+動いている環境にはテーブルがあるので、初回作成の結果は、ふつうにコンパイルしても取れない。**そのためにテーブルを消したり、パイプラインを動かしたりしてはいけない。**
+別のデータセットに向けても、テーブルの名前が変わり、ほかの結果と組にできない。
+
+プロジェクトの**写しの中だけに**、`is_incremental()` の答えを環境変数で決めるマクロを足す。`macro-paths` のディレクトリ（既定は `macros`）に、`ft_state.sql` という名前で、次の 1 行を置く。
+
+```sql
+{% macro is_incremental() %}{{ return(execute and model.config.materialized == 'incremental' and not should_full_refresh() and env_var('FT_STATE') == 'exists') }}{% endmacro %}
+```
+
+dbt の組み込みのマクロのうち、「テーブルがあるか」を倉庫に尋ねる部分だけを、環境変数に置き換えたものである。同じオプションで 3 回コンパイルし、そのたびに `target` を写す。
+
+```sh
+FT_STATE=absent dbt compile                && cp -r target ../out/creation
+FT_STATE=exists dbt compile                && cp -r target ../out/incremental
+FT_STATE=exists dbt compile --full-refresh && cp -r target ../out/full-refresh
+```
+
+（PowerShell では `$env:FT_STATE = "absent"; dbt compile`、続けて `Copy-Item -Recurse target ..\out\creation` のように、1 行ずつ実行する。）
+
+- 3 つとも、マクロを足した同じ写しで作る。マクロの本文が違うプロジェクトの結果は、組にすると断られる（3）。
+- 診断は、足したマクロを、警告 `macro_may_replace_builtin` で挙げる。予定どおりの警告である。
+- `is_incremental()` を通さずにテーブルの有無を調べるモデル（`dbt.is_incremental()`、`adapter.get_relation`、`load_relation`）には効かず、倉庫の状態に従う。先に検索し、あれば、そのモデルの結果は当てにならないと報告する。
+- プロジェクトに `is_incremental` という名前のマクロが既にあれば、dbt がコンパイルを断る。そのときや、利用者が望まないときは、ふつうに 1 回だけコンパイルして `--compiled` に渡す。増分更新のモデルは「判定できない」（コンパイル結果が足りない）になり、ほかは診断できる。
+- 同じ対象について、3 つの状態のそれぞれで元のプロジェクトをコンパイルした結果が既にあれば、マクロは要らない。
+
+全件更新の結果を、初回作成の結果の代わりにはできない。どちらでも `is_incremental()` は偽だが、本文は `--full-refresh` の指定そのもの（`flags.FULL_REFRESH`）でも分岐できる。分岐しないことは成果物に記録されず、確かめるには Jinja を解釈する必要がある。Flowtract は Jinja を解釈しない。
 
 ### スキーマの渡し方
 
