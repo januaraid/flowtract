@@ -99,8 +99,8 @@ def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
     ++ when (shown = "name") (nameOnly d)
     ++ when (shown = "texts") [meta' ["コンパイルされた形では、要件の命題と前提、宣言した契約とスキーマのどれからも参照されていない宣言。書かれた文だけを示す。"]]
     ++ when (J.some? sig) [h3 (if J.s d "kind" == "theorem" then "命題（Lean の表記）" else "型（Lean の表記）"), el .pre said "lean small"]
-    ++ when (J.some? value) [h3 "内容（Lean の表記）", meta' ["原文がないので、Lean が作った内容を Lean に書き出させた。証明の部分は ⋯ で示す。"], el .pre body "lean small"]
-    ++ when (J.has (J.get d "pp") "unprinted") [meta' [if external then "原文がなく、内容を書き出すこともできなかった。" else "原文がなく、内容が大きいので、宣言のページの「完全な形」だけで示す。"]]
+    ++ when (J.some? value) [h3 "内容（Lean の表記）", meta' ["原文に内容が書かれていないので、Lean が作った内容を Lean に書き出させた。証明の部分は ⋯ で示す。"], el .pre body "lean small"]
+    ++ when (J.has (J.get d "pp") "unprinted") [meta' [if external then "原文に内容が書かれておらず、書き出すこともできなかった。" else "原文に内容が書かれておらず、内容が大きいので、宣言のページの「完全な形」だけで示す。"]]
     ++ (if read && !J.has o.R.raw "same" then
           [h3 (if J.s o.R.raw "of" == "definition" then "定義の読み下し" else "読み下し"), c.readingView (k ++ "/rd") o] ++ unreadList c.P o.R
         else when (r.any fun r => J.s r.raw "extent" == "none")

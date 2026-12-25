@@ -93,9 +93,9 @@ def symbolsPage (P : Project) : H :=
 /-- How many declarations a module has, and how many are shown with their content, with their texts, by name. -/
 def moduleCounts (m : Json) : String :=
   let n (k : String) := J.nat (J.get m k)
-  "　宣言 " ++ toString (n "written" + n "generated") ++ "（" ++ "、".intercalate
-    ([("内容まで", n "written" + n "generated" - n "texts" - n "names"), ("書かれた文だけ", n "texts"), ("名前だけ", n "names")].filterMap fun (w, n) =>
-      if n = 0 then none else some (w ++ " " ++ toString n)) ++ "）"
+  let parts := [("内容まで", n "written" + n "generated" - n "texts" - n "names"), ("書かれた文だけ", n "texts"), ("名前だけ", n "names")].filterMap fun (w, n) =>
+    if n = 0 then none else some (w ++ " " ++ toString n)
+  "　宣言 " ++ toString (n "written" + n "generated") ++ if parts.isEmpty then "" else "（" ++ "、".intercalate parts ++ "）"
 
 def Ctx.modulesPage (c : Ctx) : H :=
   (J.l c.P.cat "modules").zipIdx.map fun (m, i) =>
