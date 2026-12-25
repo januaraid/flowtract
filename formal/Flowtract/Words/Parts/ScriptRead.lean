@@ -40,6 +40,9 @@ reading_phrase srdNamesIn (m : Proto.Msg) : "{m}の中に書かれた、列な�
 reading_phrase srdFilterWritten (os : List Tree.RawOption) : "設定{os}に書かれた、パーティションの列での絞り込みを求めるか" note "書かれていなければ値なし。" := Tree.filterWritten os
 reading_phrase srdBegan (s : Tree.Scope) (n : String) (os : List Tree.RawOption) : "{s}で、設定{os}のテーブル{n}を作り始めるときに見えるもの" := s.began n os
 reading_phrase srdReplaces (s : Tree.Scope) (m : Tree.CreateMode) (n : String) (w : Option (List Tree.Kept × List Tree.Kept)) : "{s}にあるテーブル{n}を、作り方{m}で、分割とクラスタ化が{w}のテーブルに置き換えられることの検査" := s.replaces m n w
+reading_phrase srdReplacing (s : Tree.Scope) (m : Tree.CreateMode) (b : Bool) (n : String) (w : Option (List Tree.Kept × List Tree.Kept)) : "{s}に、作り方{m}の文が、始まるときに在るかもしれないテーブル{n}に求める、分割とクラスタ化{w}を加えたもの（一時テーブルか：{b}）"
+  note "一時テーブルと、スクリプトが作ったか消したテーブルについては、加えない。" := s.replacing m b n w
+reading_phrase srdScopeReplaced (s : Tree.Scope) : "{s}の、始まるときに在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化の一覧" := s.replaced
 reading_phrase srdCreateTemp (x : String) : "語{x}が表す、一時テーブルかどうか" note "知らない語なら断る理由。" := Tree.createTemp x
 reading_phrase srdCreateMode (x : String) : "語{x}が表す、テーブルの作り方" note "知らない語なら断る理由。" := Tree.createMode x
 reading_phrase srdUnnumbered (m : Proto.Msg) : "{m}から、列の番号とテーブルの名前を除いたもの" := Tree.unnumbered m
@@ -77,9 +80,9 @@ reading_phrase srdScopeFuns (s : Tree.Scope) : "{s}のスクリプトの関数�
 reading_phrase srdScopeJob (s : Tree.Scope) : "{s}のジョブの番号" := s.job
 reading_phrase srdScopeNotes (s : Tree.Scope) : "{s}の外部で確認する事項" note "行も列も変えないので読み飛ばした文が成功することなど。" := s.notes
 reading_phrase srdScopeCopied (s : Tree.Scope) : "{s}の、LIKE、COPY、CLONE の元になった、スクリプトの外のテーブルの名前の一覧" := s.copied
-reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (fd : List String) (z : Option Tree.ZoneSet) (us : List String) (as : List (String × Bool)) (ks : List (String × String)) :
-    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、読み飛ばした GRANT と ALTER の対象と種類：{ks}からなる、文から見える範囲"
-  := Tree.Scope.mk t ts ds vs fs gs j ns es cs w fd z us as ks
+reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (fd : List String) (z : Option Tree.ZoneSet) (us : List String) (as : List (String × Bool)) (ks : List (String × String)) (rp : List (String × Option (List Tree.Kept × List Tree.Kept))) :
+    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、読み飛ばした GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}からなる、文から見える範囲"
+  := Tree.Scope.mk t ts ds vs fs gs j ns es cs w fd z us as ks rp
 reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) :
     "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}）" := Tree.Scope.start t o
 reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、一時的な関数、一時テーブルは無くなり、ほかのテーブルと関数は残る。" := s.nextJob
