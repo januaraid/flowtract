@@ -351,41 +351,45 @@ def saysItself (place : Nat × Nat × Nat × Nat) (lines : String) : Bool :=
   let (a, b, c, d) := place
   a != c || ((lines.toList.take d).drop b).any (·.isWhitespace)
 
-/-- The rule by which Lean makes a declaration from another one, with that one (`Flowtract.Catalog.Form`). Recognised
-by what the environment records of it — constructor, projection, recursor, matcher — and otherwise by the names Lean
-reserves for what it makes from a type or a definition; `none` for everything else. -/
+/-- The rule by which Lean makes a declaration from another one, with that one (`Flowtract.Catalog.Form`). Constructors
+and recursors are of a kind of their own, and a projection has the body of one; everything else is known by the name Lean
+gives to what it makes, which counts only where the declaration has no place of its own in the source (`readOff`).
+`none` for everything else. (The tables of Lean's own extensions are not loaded with the modules.) -/
 def formOf (env : Environment) (ci : ConstantInfo) : Option (Flowtract.Catalog.Form × Name) :=
-  let n := ci.name
-  let ind (x : Name) : Option Name := match env.find? x with | some (.inductInfo _) => some x | _ => none
-  let type (x : Name) : Option Name := (ind x).orElse fun _ => (privateToUserName? x).bind ind
-  let ofCtor (x : Name) : Option Name :=
-    let at' (y : Name) := match env.find? y with | some (.ctorInfo v) => some v.induct | _ => none
-    (at' x).orElse fun _ => (privateToUserName? x).bind at'
-  -- a matcher, and what Lean proves of one: the declaration it was set apart from
-  let rec matcher : Name → Bool
-    | .str p s => isMatcherCore env (.str p s) || matcher p
-    | .num p _ => matcher p
-    | .anonymous => false
+  let either (f : Name → Option Name) (x : Name) : Option Name := (f x).orElse fun _ => (privateToUserName? x).bind f
+  let type := either fun x => match env.find? x with | some (.inductInfo _) => some x | _ => none
+  let ofCtor := either fun x => match env.find? x with | some (.ctorInfo v) => some v.induct | _ => none
+  let owner := ownerOf env ci.name
+  let numbered (s : String) (names : List String) := names.any fun x =>
+    s == x || (s.startsWith (x ++ "_") && (s.drop (x.length + 1)).all Char.isDigit)
+  let rec last : Expr → Expr | .lam _ _ b _ => last b | .mdata _ b => last b | b => b
+  -- from the last part of the name to its first
+  let rec named : Name → Option (Flowtract.Catalog.Form × Name)
+    | .num p _ => named p
+    | .anonymous => none
+    | .str p s =>
+      -- the statement of a proof set apart, and the tactic of a default argument, are read off from nothing
+      if numbered s ["_proof", "_auto"] then none
+      else if numbered s ["match", "_sparseCasesOn"] then owner.map (.branches, ·)
+      else if ["_f", "_unary", "_mutual", "_unsafe_rec"].contains s then owner.map (.recursion, ·)
+      else if s == "match_on_same_ctor" || numbered s ["rec", "casesOn", "recOn", "brecOn", "below", "binductionOn", "ibelow", "ctorElim", "ctorElimType"] then
+        (type p).map (.cases, ·)
+      else if s == "ctorIdx" || s == "toCtorIdx" then (type p).map (.index, ·)
+      else if s == "noConfusionType" || s == "noConfusion" then ((type p).orElse fun _ => ofCtor p).map (.distinct, ·)
+      else if s == "elim" then (ofCtor p).map (.cases, ·)
+      else if s == "inj" || s == "injEq" then (ofCtor p).map (.injective, ·)
+      else if s == "sizeOf_spec" then (ofCtor p).map (.size, ·)
+      else if s == "_sizeOf_inst" || numbered s ["_sizeOf"] then (type p).map (.size, ·)
+      else named p
   match ci with
   | .ctorInfo v => some (.constructor, v.induct)
-  | .recInfo v => some (.cases, v.getMajorInduct)
+  | .recInfo v => some (.cases, (match ci.name with | .str p _ => type p | _ => none).getD v.getMajorInduct)
   | _ =>
-    if let some p := env.getProjectionFnInfo? n then (ofCtor p.ctorName).map (.projection, ·)
-    else if let some i := Meta.getSparseCasesOnInfoCore env n then some (.cases, i.indName)
-    else if matcher n then (ownerOf env n).map (.branches, ·)
-    else if let some (d, _) := declFromEqLikeName env n then some (.equation, d)
-    else match n with
-      | .str p s =>
-        let suffix (names : List String) := names.any fun x => s == x || (s.startsWith (x ++ "_") && (s.drop (x.length + 1)).all Char.isDigit)
-        if suffix ["casesOn", "recOn", "brecOn", "below", "binductionOn", "ibelow", "ctorElim", "ctorElimType"] then (type p).map (.cases, ·)
-        else if s == "elim" then (ofCtor p).map (.cases, ·)
-        else if s == "ctorIdx" || s == "toCtorIdx" then (type p).map (.index, ·)
-        else if s == "noConfusionType" || s == "noConfusion" then ((type p).orElse fun _ => ofCtor p).map (.distinct, ·)
-        else if s == "inj" || s == "injEq" then (ofCtor p).map (.injective, ·)
-        else if s == "sizeOf_spec" then (ofCtor p).map (.size, ·)
-        else if s.startsWith "_sizeOf_" then (type p).map (.size, ·)
-        else none
-      | _ => none
+    match (ci.value? (allowOpaque := true)).map last with
+    | some (.proj t _ (.bvar 0)) => if type ci.name.getPrefix == some t then some (.projection, t) else none
+    | _ => match declFromEqLikeName env ci.name with
+      | some (d, _) => some (.equation, d)
+      | none => named ci.name
 
 def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option Decl) := do
   let env := t.env

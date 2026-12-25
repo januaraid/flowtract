@@ -115,17 +115,17 @@ every definition, so whoever reads the definition and knows the form knows what 
 
 例: 構造体 `Order` のフィールド `amount` の取り出し。 -/
 inductive Form where
-  | constructor | projection | cases | index | distinct | injective | size | branches | equation
+  | constructor | projection | cases | index | distinct | injective | size | branches | recursion | equation
   deriving DecidableEq, Repr
 
 def Form.all : List Form :=
-  [.constructor, .projection, .cases, .index, .distinct, .injective, .size, .branches, .equation]
+  [.constructor, .projection, .cases, .index, .distinct, .injective, .size, .branches, .recursion, .equation]
 
 /-- 意味: 出力の中での、形の名前。 -/
 def Form.key : Form → String
   | .constructor => "constructor" | .projection => "projection" | .cases => "cases" | .index => "index"
   | .distinct => "distinct" | .injective => "injective" | .size => "size" | .branches => "branches"
-  | .equation => "equation"
+  | .recursion => "recursion" | .equation => "equation"
 
 /-- What the form says, in words for the reader; the definition is named beside it. -/
 def Form.says : Form → String
@@ -137,6 +137,7 @@ def Form.says : Form → String
   | .injective => "元の定義の型について、同じ作り方（構成子）による 2 つの値が等しければ、中身も等しいことを述べる定理。"
   | .size => "元の定義の型の値の大きさを数えるもの。再帰が止まることを示すために使う。"
   | .branches => "元の宣言の中に書かれた場合分けを、Lean が取り出したもの。どの場合があるかは、元の宣言の原文に書かれている。"
+  | .recursion => "元の定義に書かれた再帰を、必ず止まることが分かる形へ Lean が書き直したもの。何を求めるかは、元の定義の原文に書かれている。"
   | .equation => "元の定義が定める値を、等式として述べる定理。"
 
 theorem Form.key_injective : ∀ a b : Form, a.key = b.key → a = b := by intro a b; cases a <;> cases b <;> simp [Form.key]
