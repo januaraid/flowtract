@@ -54,6 +54,8 @@ reading_phrase flMade (d : List Tree.Served) (w : Tree.JobTexts) (sql : String) 
 reading_phrase flReads (sql : String) (c : Tree.Cut) (t : String) : "{c}の、スクリプト{sql}に書かれたままの文字列は{t}である" := Tree.Cut.Reads sql c t
 reading_phrase flAround (n : Adapter.RawNode) (p : String) (ts : List String) : "{p}の実行で送る文字列{ts}は、{n}のジョブを順に並べ、書かれた SQL を、書かれたとおり、テーブルに書く文の前か後か、別のジョブに置いたものである"
   note "空白だけのものは除いてある。" := Translate.SentAround n p ts
+reading_phrase flKeepsSplit (s s' : Tree.Scope) (st : Tree.RawStmt) : "{s}の後に{s'}を残す{st}が、在るテーブルの分割とクラスタ化を変えない"
+  note "置き換える CREATE OR REPLACE TABLE では、分割とクラスタ化が分かっていて同じである。ALTER TABLE は、それに使われていると分かる列に触れない。" := Tree.KeepsSplit s s' st
 reading_phrase flTemporary (m : Proto.Msg) : "答え{m}が一時的な関数を作るものかどうか" := Translate.forThisJob m
 reading_phrase flChecked (E : Tree.Env) (z : Translate.ReadItem) : "{z}は、変換が文ごとに行う検査を通っている（読み取りの環境：{E}）"
   note "変数を読む所と関数の呼び出しだけを書き直したこと、次の文の一部で終わらないこと、Flowtract が自分で使う名前と紛れる列が無いこと、残る関数の本体が一時的な関数を呼ばないこと。" := Translate.CheckedItem E z
@@ -100,6 +102,8 @@ reading_phrase flSettled (i : Adapter.ReadInput) (n : Adapter.RawNode) : "{n}を
 reading_names Flowtract.Adapter.Dbt.hooks_kept : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "path" => "実行の種類",
   "before" => "前のフック", "job" => "本体のジョブ", "after" => "後のフック"
 reading_names Flowtract.Adapter.jobs_texts : "n" => "ノード", "t" => "書き込み先", "path" => "実行の種類", "js" => "送るスクリプト", "main" => "書き込む文", "job" => "書かれたジョブ"
+reading_names Flowtract.Translate.step_split : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "t" => "読み取りの材料", "z" => "読んだ文", "ddl" => "定義の文かどうか",
+  "st" => "書かれた文", "joined" => "結合の列"
 reading_names Flowtract.Translate.step_reads : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "t" => "読み取りの材料", "z" => "読んだ文"
 reading_names Flowtract.Translate.step_items_checked : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "t" => "読み取りの材料", "z" => "読んだ文"
 reading_names Flowtract.Translate.step_around : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "tables" => "宣言した表", "path" => "実行の種類",
@@ -118,6 +122,8 @@ reading_names Flowtract.Translate.step_taken : "sha" => "SHA-256の計算", "for
   "e" => "写すノード", "x" => "元のテーブル", "e'" => "ほかのノード"
 reading_names Flowtract.GoogleSql.Tree.item_object : "env" => "読み取りの環境", "s" => "文の前の範囲", "it" => "スクリプトの文", "ddl" => "定義の文かどうか", "m" => "解析器の答え", "r" => "読んだ結果",
   "st" => "書かれた文", "joined" => "結合の列", "x" => "呼ばれた対象"
+reading_names Flowtract.Translate.step_replaced : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
+  "e" => "読み終えたノード", "r" => "求めるもの", "t" => "残るテーブル"
 reading_names Flowtract.Translate.step_kinds : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "読み終えたノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列", "z" => "読んだ文"
 reading_names Flowtract.GoogleSql.Tree.default_written : "e" => "読む規則", "m" => "解析器の答え", "k" => "書かれた式の写し", "v" => "読んだ式", "x" => "書かれた式"

@@ -269,6 +269,22 @@ theorem step_called {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   refine ⟨tables, c1, fun path before texts hp z hz g hg => ?_⟩
   exact (c2 path before texts hp z hz g hg).resolve_left (by rw [hp.functions]; exact List.not_mem_nil)
 
+/-! ## Partitioning -/
+
+/-- 題名: 渡された変換のどのスクリプトの、どの文も、分割とクラスタ化を変えない。在るテーブルを置き換える CREATE OR REPLACE TABLE は、分割とクラスタ化が分かっていて同じであり、ALTER TABLE は、それに使われていると分かる列を、消しも、名前を変えも、別の型にもしない
+
+述べていないこと: スクリプトの前から在るテーブルの分割とクラスタ化が、作成の文のとおりであること。分割とクラスタ化が分からないテーブルの列を変える文が、それに使われた列に触れないこと（どちらも、外部で確認する前提に挙げる）。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換 -/
+theorem step_split {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    EveryNode sha i d (OfScripts i d (OfStatements fun t z => ∀ ddl, z.item.kind = .statement ddl → ∀ st joined,
+      z.item.raw t.env z.before z.answer = .ok (st, joined) → GoogleSql.Tree.KeepsSplit z.before z.does.2 st)) :=
+  step_every_statement (fun _ _ hr _ _ hk _ _ hw => GoogleSql.Tree.item_split hr hk hw) h
+
 /-! ## What is checked of every statement -/
 
 /-- **What is proved of a statement that was read holds in every delivered translation.** A theorem whose hypothesis is `it.read env s m = .ok x`
@@ -296,7 +312,7 @@ def forThisJob (m : Msg) : Bool :=
 * `names` — 文の答えに、Flowtract が自分で使う変数と紛れる名前の列は無い
 * `lasting` — 残る関数を作る文の答えの中に、前に作った一時的な関数の呼び出しは無い -/
 structure CheckedItem (env : GoogleSql.Tree.Env) (z : ReadItem) : Prop where
-  rewritten : ∃ os ds bs, z.item.original env z.before z.answer = .ok (os, ds) ∧ z.before.rewritten z.does.2 ds os bs = true ∧
+  rewritten : ∃ os ds bs, z.item.original env z.before z.answer = .ok (os, ds) ∧ z.before.rewritten z.does.2 z.item.hides ds os bs = true ∧
     z.does.1 = bs.map GoogleSql.Tree.Original.command
   closed : GoogleSql.Tree.Script.closed z.does.1 = true
   names : GoogleSql.Tree.hidesFlag z.answer = false
@@ -443,6 +459,34 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   obtain ⟨_, hc⟩ := hd.fits
   unfold crossFault? at hc
   exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, hd.taken b⟩
+
+/-- 題名: 渡された変換では、どのノードのスクリプトも、始まるときに在るテーブルに文が求める分割とクラスタ化のとおりに、同じ名前のテーブルを残す
+
+`done` のそれぞれは、送るスクリプトの最後に見えるテーブルと、始まるときに在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルの、すべてを持つ（`Finished`、`Kept`）。だから、同じ
+スクリプトを繰り返しても、前の実行が残したテーブルのために、最初の文が断られることはない。
+
+述べていないこと: 読んだ文のすべてについて、始まるときに在るテーブルに求めるものが、スクリプトの最後まで残っていること（1 つの文については `Tree.first_split`）。ほかの誰かが、実行と実行の間にテーブルを
+作り直さないこと。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — その 1 つ。例: `CREATE OR REPLACE TABLE t … PARTITION BY a` を送る操作
+* `r` — 始まるときに在るテーブルと、求める分割とクラスタ化
+* `t` — スクリプトの後に見える、同じ名前のテーブル -/
+theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ r ∈ e.expects, ∀ t ∈ e.leaves, t.name = r.1 → t.split = r.2 ∧ (e.source.isUpdate = true → r.2.isSome = true) := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he r hr t ht hn => ?_⟩
+  obtain ⟨_, hc⟩ := hd.fits
+  unfold crossFault? at hc
+  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he hr ht hn
 
 /-- 意味: 読んだ文 `z` が GRANT か ALTER なら、対象は、文の前に見えているテーブルで、文に書かれた種類もテーブルであるか、`kindOf` が対象の種類を挙げるときには、文に書かれた種類のものであること。 -/
 def NamesKind (env : GoogleSql.Tree.Env) (kindOf : String → Option String) (z : ReadItem) : Prop :=

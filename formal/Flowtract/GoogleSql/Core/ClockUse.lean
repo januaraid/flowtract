@@ -281,6 +281,21 @@ theorem MomentsFit.same {clocks : List String} {order : List (String × String)}
     (he : ∀ n, E'.day n = E.day n) : MomentsFit clocks order E' :=
   ⟨fun n hn => by rw [he]; exact h.1 n hn, fun x hx => by rw [he, he]; exact h.2 x hx⟩
 
+/-- 題名: 実行の順に並ぶ文は、後のものほど、早くは始まらない
+
+The list `order` holds only neighbours. This gives the order of two statements that are further apart, by the statements between them.
+
+変数:
+* `h` — 時点についての前提。証明目標では、前提の最後の部分
+* `a`、`b` — 前の文と後の文。例: スナップショットの差分を求める文と、最終テーブルを作る文
+* `via` — その間の文。隣どうしなら空 -/
+theorem MomentsFit.before {clocks : List String} {order : List (String × String)} {E : RunWorld} (h : MomentsFit clocks order E) (a b : String) :
+    ∀ (via : List String := []) (_ : ((a :: via).zip (via ++ [b])).all (order.contains ·) = true := by decide), (E.day a).now ≤ (E.day b).now
+  | [], hp => h.ordered (a, b) (by simpa using hp)
+  | c :: via, hp => by
+    simp only [List.cons_append, List.zip_cons_cons, List.all_cons, Bool.and_eq_true, List.contains_iff_mem] at hp
+    exact Int.le_trans (h.ordered (a, c) hp.1) (MomentsFit.before h c b via hp.2)
+
 theorem momentsFit_nil {E : RunWorld} : MomentsFit [] [] E := ⟨nofun, nofun⟩
 
 /-- 題名: どの文も同じ時点に始まる実行は、その時点が前提の範囲にあれば、時点についての前提を満たす

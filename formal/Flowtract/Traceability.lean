@@ -34,6 +34,7 @@ import Flowtract.Schema.Import
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
+import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.Verify.InputPremises
@@ -1074,15 +1075,16 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_kinds, ``Flowtract.GoogleSql.Tree.item_object, ``Flowtract.Translate.kinds_sound] },
       { title := "分割とクラスタ化が変わるために必ず失敗すると分かる CREATE OR REPLACE TABLE と ALTER TABLE は、変換が断る",
         description := {
-          summary := "在るテーブルを置き換える文は、分割とクラスタ化が分かっていて、同じときだけ受け付ける。分割かクラスタ化に使われた列は、消すことも、名前を変えることも、別の型にすることも受け付けない。分割とクラスタ化が分からないテーブルの列を変えるときは、そのような列でないことを、前提に挙げる。"
+          summary := "在るテーブルを置き換える文は、分割とクラスタ化が分かっていて、同じときだけ受け付ける。スクリプトが残すテーブルは、次の実行の最初の CREATE OR REPLACE TABLE が置き換えるので、それとも比べ、違えば断る。分割かクラスタ化に使われた列は、消すことも、名前を変えることも、別の型にすることも受け付けない。分割とクラスタ化が分からないテーブルの列を変えるときは、そのような列でないことを、前提に挙げる。"
           scene := some {
             who := "日付で分割したテーブルを操作の SQL で作るデータ開発者"
             situation := "同じスクリプトの後の方で、分割の列を消しているか、分割を書かずに作り直している"
             wants := "必ず失敗する文が、正常に実行できると報告される前に、理由を知る" }
-          technical := "テーブルを作る文に書かれた分割の式とクラスタ化の列を、番号を除いて残し（ScopeTable.split）、置き換えるときに比べる（splitReason）。LIKE、COPY、CLONE は、書かれていない方を元から引き継ぐ（RawTable.splitAfter）。"
-          limits := "比べるのは書かれた形なので、同じ分割を別の書き方で書いた文も断る。クラスタ化だけが違う置き換えと、別の型にすることについて、公式文書は述べないので、断る。"
+          technical := "テーブルを作る文に書かれた分割の式とクラスタ化の列を、番号を除いて残し（ScopeTable.split）、置き換えるときに比べる（splitReason）。渡された変換のどの文も、分割とクラスタ化を変えない（step_split）。LIKE、COPY、CLONE は、書かれていない方を元から引き継ぐ（RawTable.splitAfter）。始まるときに在るかもしれないテーブルに文が求めるものは残しておき（Scope.replacing）、すべてのノードを読んだ後に、スクリプトが残すテーブルと比べる（splitFault?）。渡された変換は、この検査を通っている（step_replaced）。"
+          limits := "比べるのは書かれた形なので、同じ分割を別の書き方で書いた文も断る。クラスタ化だけが違う置き換えと、別の型にすることについて、公式文書は述べないので、断る。始まるときに在るテーブルに 1 つの文が求めるものを残すことは first_split が述べ、それがスクリプトの最後まで残ることは、定義のとおりであり、定理では述べない。"
           trust := "分割の種類の違うテーブルを置き換えられないことと、分割とクラスタ化の列を消せず、名前も変えられないことが、公式文書のとおりであること。" },
-        statements := [``Flowtract.GoogleSql.Tree.replaced_split, ``Flowtract.GoogleSql.Tree.altered_split] },
+        statements := [``Flowtract.Translate.step_split, ``Flowtract.GoogleSql.Tree.replaced_split, ``Flowtract.GoogleSql.Tree.altered_split, ``Flowtract.GoogleSql.Tree.first_split,
+          ``Flowtract.Translate.step_replaced] },
       { title := "読み取りの規則に渡る JSON の値は、成果物のファイルの内容と一致する",
         description := {
           summary := "ファイルを読み、JSON として解釈し、規則に渡すまでの間に、内容が変わったり、順序が入れ替わったり、重複したキーの一方が黙って落ちたりしない。"
@@ -1652,12 +1654,12 @@ def requirements : List Entry := [
         description := {
           summary := "COMMIT の無いトランザクションの書き込みは、取り消される。それを、残る書き込みとして検証することはない。"
           technical := "トランザクションの始まりと終わりは、切り出した文の並びで調べる（transactions）。渡された変換のどのスクリプトも、この検査を通っている（step_transactions）。条件によって実行されたりされなかったりする所と、手続きの中のものは断る。"
-          limits := "ROLLBACK は、始まりからそこまでの文が書いたテーブルの行を、始まりの時のものに戻す文として読む（undoPieces）。それが BigQuery のする事の全部であることは信頼する。その間にテーブルを作るか消すか、変数の値を変えるスクリプトと、条件によって実行されたりされなかったりする ROLLBACK は断る。トランザクションが中断される実行は失敗であり、モデルの外にある。CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_TIME はトランザクションの始まりの時点を、CURRENT_DATETIME は文の始まりの時点を使うので、両方を使うトランザクションは断る。書式を指定した CAST がどちらの時点を使うかは文書に無いので、これらと並べて使うトランザクションも断る。"
+          limits := "ROLLBACK は、始まりからそこまでの文が書いたテーブルの行を、始まりの時に控えて元に戻す文として読む。正常に終わる実行で、どのテーブルも始まりの時の内容に戻ることは証明してあり、ほかのテーブルを変える文が間にあれば断る（WrittenItems.rollback）。それが BigQuery のする事の全部であることは信頼する。列の型の値を形式モデルが持たないテーブルを書くものは断る。その間にテーブルを作るか消すか、変数の値を変えるスクリプトと、条件によって実行されたりされなかったりする ROLLBACK は断る。トランザクションが中断される実行は失敗であり、モデルの外にある。CURRENT_TIMESTAMP、CURRENT_DATE、CURRENT_TIME はトランザクションの始まりの時点を、CURRENT_DATETIME は文の始まりの時点を使うので、両方を使うトランザクションは断る。書式を指定した CAST がどちらの時点を使うかは文書に無いので、これらと並べて使うトランザクションも断る。"
           scene := some {
             who := "2 つの文の書き込みを、両方とも残すか、両方とも残さないようにしたいデータ開発者"
             situation := "BEGIN TRANSACTION を書いたが、COMMIT TRANSACTION を書き忘れた"
             wants := "書き込みが残ると誤って検証されず、変換が断られて、書き忘れに気づく" } },
-        statements := [``Flowtract.GoogleSql.Tree.transactions_closed, ``Flowtract.Translate.step_transactions] },
+        statements := [``Flowtract.GoogleSql.Tree.transactions_closed, ``Flowtract.Translate.step_transactions, ``Flowtract.Translate.WrittenItems.rollback] },
       { title := "列の既定の値に書かれた CURRENT_TIMESTAMP の値は、NULL ではない TIMESTAMP の値とだけされ、同じ文の CURRENT_TIMESTAMP と等しいとはされない",
         description := {
           summary := "BigQuery は、既定の値を、行を書く時に計算する。その時点は、文の始まりの時点とは違いうる。"
@@ -1682,13 +1684,13 @@ def requirements : List Entry := [
       { title := "文字列として実行する文は、スクリプトの変数が見えないものとして解析し、USING が無ければ、文字列を一字も変えない",
         description := {
           summary := "EXECUTE IMMEDIATE の文字列からは、スクリプトの変数は見えない。手続きの本体からは、呼び出し側の変数が見えない。同じ名前を変数として読むと、実際とは違う意味になる。"
-          technical := "見えない変数は、解析の要求に渡す変数から除く（hidden_unseen）。文字列の中のパラメーターは、USING の値を入れた変数で置き換え、USING が無ければ何も置き換えない（fill_nil）。"
+          technical := "見えない変数は、解析の要求に渡す変数から除き（hidden_unseen）、解析の結果も、見える変数だけで読む（visible_seen）。手続きの本体では、呼び出しの前に宣言されていた変数は、Flowtract が条件のために作ったものを除き、どれも見えない（call_hides）。文字列の中のパラメーターは、USING の値を入れた変数で置き換え、USING が無ければ何も置き換えない（fill_nil）。"
           limits := "どの変数を見えないものにするかは、文を書き直す定義（textPieces、callPieces）が決め、それが BigQuery の決まりと同じであることは信頼する。文字列の値が計算したとおりであることは、ASSERT で書き、正常実行の証明の対象にする。検証の成立は、この計算に依らない。反例と、正常実行が未証明のまま証明された事後条件は、この計算に依る。"
           scene := some {
             who := "テーブルの名前を変数で組み立てて、集計の文を実行するデータ開発者"
             situation := "文字列の中の列の名前が、たまたまスクリプトの変数と同じである"
             wants := "変数の値を読む文として検証されず、BigQuery と同じように、列として読まれる" } },
-        statements := [``Flowtract.GoogleSql.Tree.hidden_unseen, ``Flowtract.GoogleSql.Tree.Dynamic.fill_nil] },
+        statements := [``Flowtract.GoogleSql.Tree.hidden_unseen, ``Flowtract.GoogleSql.Tree.visible_seen, ``Flowtract.GoogleSql.Tree.call_hides, ``Flowtract.GoogleSql.Tree.Dynamic.fill_nil] },
       { title := "変換が断って終わるときの終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない",
         description := {
           summary := "変換が自分の判定で断るときも、読み取り（read）の断りをそのまま返すときも、そうである。"
@@ -2906,7 +2908,7 @@ def requirements : List Entry := [
           limits := "init が書くのは新しいプロジェクトのひな形であり、その内容が利用者のパイプラインに合っていることは述べていない。upgrade は形式パッケージの取得もビルドもしない（取得とビルドは利用者が行う）。" },
         statements := [``Flowtract.Setup.init_writes_nothing_over, ``Flowtract.Setup.init_all_or_nothing,
           ``Flowtract.Setup.upgrade_without_apply_writes_nothing, ``Flowtract.Setup.upgrade_files_named,
-          ``Flowtract.Setup.upgrade_edits_named, ``Flowtract.Setup.upgrade_lakefile_keeps,
+          ``Flowtract.Setup.upgrade_edits_named, ``Flowtract.Setup.upgrade_lakefile_keeps, ``Flowtract.Setup.upgrade_steps_complete,
           ``Flowtract.Setup.textOf_linesOf, ``Flowtract.Effects.amend_only_upgrade_apply] },
       { title := "出力先や出力ファイルの場所が入力かどうかは、リンク、短い名前、大文字小文字の違いをたどった、実際の場所で見分ける",
         description := {

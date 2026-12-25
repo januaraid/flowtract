@@ -29,6 +29,7 @@ inductive NameFault where
   | final (name : String)
   | nowhere (name : String) (names : List String)
   | unread (name : String) (names : List String)
+  | untimed (name : String) (names : List String)
   deriving DecidableEq, Repr
 
 /-- 意味: 宣言された名前 `n` が、入力 `x` について誤っていれば、その誤り。`declared` は、同じ前提の宣言する名前のすべて、`known` は、入力とその読み取りの名前のすべて。 -/
@@ -141,6 +142,8 @@ theorem inputOf_ok {inputs : List InputNames} {declared : List String} {n t : St
 def listed (ns : List String) : String := ", ".intercalate ns
 
 def NameFault.text : NameFault → String
+  | .untimed n [] => "the moment of the statement " ++ n ++ " is named, but no statement of this pipeline uses the current date or time"
+  | .untimed n ns => n ++ " is no statement whose moment can be named. Those that use the current date or time, and the one that makes the target: " ++ listed ns
   | .plain t ns => "the assumption is about " ++ t ++ ", which several statements read, each perhaps with another content. Name the readings it is about: " ++ listed ns ++
       ". For a property that every reading has, such as unique order numbers, state Flowtract.Verify.everyRead with all of them; for other relations between the readings, from the weakest to the strongest, see docs/verify-guide.md 3.5. If it is not clear which reading is meant, ask the person who owns the requirement"
   | .gone n t ns =>

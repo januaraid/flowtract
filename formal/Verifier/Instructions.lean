@@ -343,10 +343,19 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "  · -- every contract can be met: Contract.realizable_of_fails, Contract.realizable_of_row or Contract.realizable_of_output\n    sorry\n") ++
     "  · -- the rows are ones the declared schemas permit: per table `⟨_, rfl, by decide⟩`\n    sorry\n" ++
     "  · -- every stated assumption holds on them" ++ (if as.isEmpty then " (none is stated)\n    cases ha\n\n" else
-      ": after `intro _` (its tables exist), `simp [restrictTo, <the assumption>]` opens one\n    sorry\n\n")
+      ": see \"How to show that an assumption holds on rows you wrote\"\n    sorry\n\n")
   let evidenceName := info.evidenceConst.toName
   let evidenceNs := evidenceName.getPrefix
   let proofsNs := firstProofModule
+  -- a large model: the options of the generated goals module, in the module of the proofs as well. A model of many small nodes
+  -- needs them in the proofs only: `by decide` about the whole model goes through every node.
+  let large := Verify.largeModel i
+  let many := large || i.model.nodes.length > 15
+  let largeLines := if many then Schema.limitLines else ""
+  let largeNote := if !many then [] else
+    ["**This model is large.** The skeleton begins with `set_option maxRecDepth 1000000` and `set_option maxHeartbeats 0`, because the default limits of Lean are too small for proofs about it. Keep the two lines in the module of your proofs" ++
+      (if large then "; those at the top of `" ++ ns ++ "` do not reach a module that imports it" else "") ++ ". They change nothing about what is proved.",
+      ""]
   let modelTerm := if i.plain then ns ++ ".model" else "(" ++ ns ++ ".program.at fun _ => ⟨false, false⟩)"
   let plansText := String.join (views.map fun n => "/-- " ++ inComment n.1 ++ " (a view) -/\nabbrev " ++ n.2.1 ++ " : Rel :=\n  " ++ planText views n.2.2 ++ "\n\n") ++
     String.join (plans.zipIdx.map fun (n, k) =>
@@ -416,10 +425,11 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       ""] ++ gatesText ++
      ["The frame of the theorems, for the first proposition:",
       ""] ++
+     largeNote ++
      fenced "lean"
        ("import " ++ ns ++ "\nimport Flowtract.Verify.Toolbox\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
-        "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++
+        "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++ largeLines ++
         (if single && firstPost.isSome then
           bothText ++
           "theorem myRun : " ++ goalOf "runGoal" ++ " " ++ asNames firstStated ++ " := (Program.goals_of_one both).1\n\n" ++
@@ -453,6 +463,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "2. **The rows**: `he` says that no error is possible, and then the rows of an operator are the documented ones: `Rel.project_rows he`, `Rel.filter_rows`, `Rel.scan_rows`, `Rel.join_rows`, `Rel.agg_rows`, `Rel.first_rows` (the first row per key by ROW_NUMBER), `Rel.call_rows`, `Rel.rowwise_rows`. For a recursive query (`Rel.recur`; `import Flowtract.GoogleSql.Core.Recur`) use induction, never the iterations themselves: `Rel.recur_all` (a property of the base rows that one iteration keeps holds for every row), `Rel.recur_mem`, `Rel.recur_base`, `Rel.recur_step`, and `Rel.recur_risks` for its risks (a level that stays below the iteration limit), `Rel.recur_ends` for the absence of errors. The working table is the table `workName`. State what you need of the rows of a table before you go on to the next one.",
       "",
       "The plan of a table is written out below as `Closure.Steps.table` needs it: the query with its views in place and its conditions as lists. A view is written once, as `view1`, `view2` and so on, and named where it is read. A view that only filters, joins (inner) or passes rows on has no name: its plan stands where it is read, because the conditions of the reader go into it. Lean compares it with the model (`rfl`), so nothing has to be trusted about the copy.",
+      (if views.isEmpty then "" else "\nProve what you need of a view once, as a theorem about its name, and use that theorem where the view is read: `theorem risks1 {D : Decls} {w : World} {db : Database} (ch : Choice) (s : Site) (out : Cells) : view1.Risks D w db ch s out`, and in the theorem of a view that reads `view1`, `risks1 _ _ _`. Views that read other views twice double the work per level if they are opened at every use."),
       "",
       "**A worked example** (two tables, an assumption, a sum, all theorems) is in the formal package your project has fetched: `.lake/packages/flowtract-formal/Flowtract/Examples/TwoTables.lean`. Read it before you start. Aggregates, joins, windows and external functions: `Flowtract/GoogleSql/Core/Cases/` (`SalesByRegion.lean`, `Dedup.lean`, `ChurnScore.lean`).",
       ""] ++
@@ -462,10 +473,11 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         (if evidenceNs.isAnonymous then ": define it outside every `namespace`."
          else ": define it as `def evidence` inside `namespace " ++ evidenceNs.toString ++ "`, or as `def " ++ info.evidenceConst ++ "` outside every `namespace` — not inside the namespace of your theorems, where its name would become `" ++ proofsNs ++ "." ++ info.evidenceConst ++ "`."),
       ""] ++
+     largeNote ++
      fenced "lean"
        ("import " ++ ns ++ "\nimport Flowtract.Verify.Toolbox\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
-        "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++
+        "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++ largeLines ++
         bothText ++
         "theorem myRun : runGoal " ++ ns ++ ".model " ++ all ++ " " ++ asNames firstStated ++ " := (goals_iff.2 both).1\n\n" ++
         "theorem myProof : postGoal " ++ ns ++ ".model " ++ all ++ " " ++ firstStatement ++ " " ++ asNames firstStated ++ " := (goals_iff.2 both).2\n\n" ++
@@ -565,7 +577,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "",
       "* `reference` (`.written` by default): which evaluation shows the violation. `.written` says that the run follows the SQL as it is written, every operator after the one it reads from (the SELECT list before HAVING, QUALIFY and LIMIT, as in the plan) and every branch only when it is taken; an error shown has to be a reason why that run has no result. `.early` says that it needs the freedom the documentation leaves to the engine (an expression computed for a row a condition drops, an operand of AND computed although another one decides). Try `.written` first; only a run in which a subquery inside an expression or an external call per row fails is always `.early`. The report tells the two apart, and `.early` is the weaker finding.",
       "",
-      "The run is a computation, so the theorem usually is one too: `postRefutes_of` and `runRefutes_of` take the world for what the data do not list (`plainWorld`), the choices of the engine (`fun _ => {}`: none), `rfl`, `by decide` for the well-formedness of the data, and `by same_run` for what the run shows. Where several statements read an input, give its plain name the rows of a reading whose statement this run carries out; a reading in a branch that is not taken is refused, with that reason. If `same_run` is refused, the run does not show what the data say (or shows it only with `reference := .early`, or the failure is one of a statement in a branch of a script that this run does not take, which is no counterexample): `#eval (" ++ mdl ++ ".run (myCounterexample.world plainWorld) myCounterexample.db fun _ => {})` prints it (remove the `#eval` afterwards), and a statement that names the moment of the run (`RunMoment`) needs the moment of the target in `days` or `times`, because the violation has to follow from the data alone; and `askWorld` in the place of `plainWorld` prints the external calls that are not listed. The places to state as `cause` are printed by `#eval` of `(Closure.failures (myCounterexample.world plainWorld) " ++ mdl ++ ".nodes " ++ mdl ++ ".target (fun _ => {}) myCounterexample.db).map fun c => (c.node, c.at_.path, c.at_.expr, c.at_.sub, c.at_.row, c.at_.err)` for `.written`, and of the same with `Closure.causes` for `.early`; the two lists count places in different plans and are not exchanged.",
+      "The run is a computation, so the theorem usually is one too: `postRefutes_of` and `runRefutes_of` take the world for what the data do not list (`plainWorld`), the choices of the engine (`fun _ => {}`: none), `rfl`, `by decide` for the well-formedness of the data, and `by same_run` for what the run shows. Where several statements read an input, give its plain name the rows of a reading whose statement this run carries out; a reading in a branch that is not taken is refused, with that reason. If `same_run` is refused, the run does not show what the data say (or shows it only with `reference := .early`, or the failure is one of a statement in a branch of a script that this run does not take, which is no counterexample): `#eval (" ++ mdl ++ ".run (myCounterexample.world plainWorld) myCounterexample.db fun _ => {})` prints it (remove the `#eval` afterwards), and a statement that names the moment of the run (`RunMoment`) needs the moment of the target, or of the statement it names, in `days` or `times`, because the violation has to follow from the data alone; and `askWorld` in the place of `plainWorld` prints the external calls that are not listed. The places to state as `cause` are printed by `#eval` of `(Closure.failures (myCounterexample.world plainWorld) " ++ mdl ++ ".nodes " ++ mdl ++ ".target (fun _ => {}) myCounterexample.db).map fun c => (c.node, c.at_.path, c.at_.expr, c.at_.sub, c.at_.row, c.at_.err)` for `.written`, and of the same with `Closure.causes` for `.early`; the two lists count places in different plans and are not exchanged.",
       "",
       "**An error on a row a condition drops.** " ++ droppedRowLimit ++ "",
       "",
@@ -576,7 +588,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      fenced "lean"
        ("import " ++ ns ++ "\nimport Flowtract.Verify.Counterexample\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
-        "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++
+        "open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core\n\n" ++ largeLines ++
         "/-- The input rows and the run that violates the statement. -/\n" ++
         "def myCounterexample : Counterexample where\n" ++
         "  inputs := [" ++ ",\n             ".intercalate (i.model.inputs.map fun t => "(\"" ++ t.table ++ "\", [" ++ sampleRow t ++ "])") ++ "]\n" ++
@@ -588,11 +600,19 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         (if i.model.contracts.isEmpty then "    (conforms_nil rfl)   -- nothing external is called\n"
           else "    (by sorry)           -- the answers are permitted: `Counterexample.world_conforms`; for a contract with `same`, `Counterexample.world_conforms_of_base`\n") ++
         (if firstStated.isEmpty then "    nofun                -- no assumption is stated\n"
-          else "    (by sorry)           -- every stated assumption holds on the input\n") ++
+          else "    (by sorry)           -- every stated assumption holds on the input (\"How to show that an assumption holds on rows you wrote\")\n") ++
         "    (by same_run)        -- the run shows what the data say\n" ++
         "    (by sorry)           -- the table does not satisfy the statement\n" ++ (if i.plain then "\n" else "    ⟩\n\n") ++
         "end " ++ proofsNs) ++
      ["",
+      "**How to show that an assumption holds on rows you wrote** (in a counterexample and in a satisfiability theorem with rows). `intro a ha`, then one case per assumption (`simp only [List.mem_cons, List.not_mem_nil, or_false] at ha; rcases ha with rfl | rfl`). `a.holds db` is a function of the fact that its declared tables are there:",
+      "",
+      "* one that names the rows, `∃ rows, db \"<table>\" = some rows ∧ …`: `intro _; exact ⟨_, rfl, by decide⟩`;",
+      "* one about every content, `∀ rows, db \"<table>\" = some rows → …`: `intro _ rows h; obtain rfl := Option.some.inj h; decide`;",
+      "* `everyRead`: `refine (everyRead_holds (by decide)).2 fun r hr rows h => ?_`, one case per reading `r` from `hr`, then as before; `stateSatisfies`: `refine stateSatisfies_holds.2 fun rows h => ?_`, then as before.",
+      "",
+      "`decide` computes a property of the rows written out: no key twice (`Nodup`), a comparison of numbers. A `∀` or `∃` over all numbers it does not compute: take the rows one by one (`List.mem_cons`, `List.mem_singleton`) and name the number.",
+      "",
       "In the evidence list a counterexample is an item with the field `counterexample`; `proof` names the theorem; `used` and `witness` are not written:",
       ""] ++
      fenced "lean"

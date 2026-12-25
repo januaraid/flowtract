@@ -229,18 +229,13 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
     split at h2
     · cases h2
     cases h2
+    unfold Script.Item.effect at h1
     obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
     obtain ⟨os, -, h6⟩ := bind_ok.1 h4
     dsimp only at h6
     have e : y.2 = z.2 := by
-      cases h7 : s.rewritten z.2 os.2 os.1 z.1 with
-      | false => rw [h7] at h6; cases h6
-      | true =>
-        rw [h7] at h6
-        simp only [Bool.true_eq_false, ↓reduceIte] at h6
-        split at h6
-        · cases h6
-        · cases h6; rfl
+      repeat (split at h6; · cases h6)
+      cases h6; rfl
     exact ⟨z, h3, by rw [← e]; exact unzoned_functions y.2⟩
   rw [he]
   suffices hs : Gains s.funs (fun g => ∃ f joined, it.raw env s m = .ok (.function f, joined) ∧ Defines f g) (it.steps s m (it.raw env s)) from hs x h1
@@ -253,7 +248,7 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
   · refine (draws_ok ?_).gains
     split <;> exact fun _ h => h
   · exact (draws_ok fun _ h => h).gains
-  · exact (draws_ok fun _ h => h).gains
+  · split <;> exact gains_bind fun _ _ => (draws_ok fun _ h => h).gains
   · refine (draws_ok ?_).gains
     unfold Scope.inZone
     rw [unzoned_functions]

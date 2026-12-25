@@ -518,7 +518,7 @@ mod tests {
     }
 
     /// Texts that say what lake or Flowtract does, and the one Lean definition with the advice: file, words.
-    const ALLOWED: [(&str, &str); 15] = [
+    const ALLOWED: [(&str, &str); 16] = [
         ("flowtract-cli/src/lib.rs", "(lake build --no-build: nothing is built"),
         ("flowtract-cli/src/workspace.rs", "(lake build --no-build does not find them up to date)"),
         ("flowtract-cli/src/verify.rs", "--project names with lake, in the build area"),
@@ -534,6 +534,7 @@ mod tests {
         ("Flowtract/Traceability.lean", "lake を起動する前に"),
         ("Flowtract/Traceability.lean", "検証の前に、利用者が lake で取得しておく"),
         ("Verifier/Instructions.lean", "both build the lean project with lake into the build area"),
+        ("Verifier/Authoring.lean", "lake build in the project (check compiles elsewhere, and docs reads what lake build made)"),
     ];
 
     // The words that send a user to lake are in `remedy` alone, which knows the state of the packages, and in the
