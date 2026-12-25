@@ -893,13 +893,13 @@ def readDeps (j a : Json) : List String := passOn (steps j) (steps j).length (de
 /-- A disabled table whose other settings are all known: one that lets rows disappear, or a key no rule knows, keeps the refusal, because
 the table may have been made with it.
 
-意味: `tables` の要素が、無効にされたテーブルか増分テーブルで、キーと名前について、ほかに対応範囲の外にある理由を持たないこと。ビュー、
+意味: `tables` の要素が、無効にされたテーブルか増分テーブルで、キーと名前について、ほかに対応範囲の外にある理由を持たず、分割の期限も書かれていないこと。ビュー、
 マテリアライズドビュー、実行時にコンパイルされるテーブルは含まない。
 
 例: `disabled: true` だけを書いたテーブルは真。同じことを書いたビューは偽。 -/
 def restingTable (t : Json) : Bool :=
   (t.get? "disabled").bind Json.bool? == some true && (kindOf t == .table || kindOf t == .incremental) &&
-    (classify (fieldsFor (kindOf t)) "" t ++ nestedUnsupported t ++ namePartProblems t).all (·.1 == "disabled")
+    (classify (fieldsFor (kindOf t)) "" t ++ nestedUnsupported t ++ namePartProblems t).all (·.1 == "disabled") && (expirationDays t).isEmpty
 
 /-- 意味: テーブル `t` を、ノードではなく、実行の前からある行のまま読まれる入力テーブルとすること。無効なテーブル（`restingTable`）で、その名前が
 文書に一度だけ現れるときに限る。 -/
@@ -1446,6 +1446,62 @@ theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") (hr : i
     have hi : (tableNode t).incremental = some (incrementalOf t) := by simp [tableNode, hk']
     exact ⟨incrementalOf t, hi, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+private theorem expiryOf_loses {t : Json} {v : Json} (h : v ∈ expirationDays t) : (expiryOf t).loses = true := by
+  unfold expiryOf
+  split
+  · rename_i h0; rw [h0] at h; cases h
+  · exact ofDays_loses ..
+  · exact ofDays_loses ..
+  · rfl
+
+/-- **No partition expiration is accepted and then forgotten**: the counterpart of `Flowtract.Adapter.Dbt.expiry_carried`. A disabled table with the setting
+is no input table (`restingTable`), since nothing would compare its declared schema with the setting.
+
+題名: 分割の期限の前提が挙がる Dataform のテーブルからは、行が消える期限を持つノードか、行を保存しないビューのノードが読み取られる
+
+前提の文は、行が消えることが形式モデルに入っていると述べる。この定理は、そのためにモデルが要るものを、ノードが持つことを述べる。期限は、`partitionExpirationDays` に書いても、
+`additionalOptions` に書いてもよい。実行時にプログラムがクエリを作るテーブルでも成り立つ。無効にされたテーブルに期限が書かれていれば、入力テーブルとは読まず、理由の付いたノードになる。
+
+述べていないこと: どの行が消えうるか。これは `expiryOf` が決め、分割か日数が読めなければ、どの行も消えうるとする。
+
+変数:
+* `j` — コンパイル結果の文書。例: `dataform compile --json` の出力
+* `t` — `tables` の要素。例: `partitionExpirationDays` を 30 としたテーブル
+* `n` — 読み取ったノード -/
+theorem expiry_carried (j t : Json) (ht : t ∈ entries j "tables")
+    (hx : ("bigquery." ++ "partitionExpirationDays", partitionExpiryPremise) ∈ premisesIn (bigqueryFields (partitioned t)) "bigquery." (bigqueryOf t) ∨
+      ("bigquery.additionalOptions." ++ "partition_expiration_days", partitionExpiryPremise) ∈
+        premisesIn (optionsOf t) "bigquery.additionalOptions." (((bigqueryOf t).get? "additionalOptions").getD (.obj []))) :
+    ∃ n ∈ (read j).extraction.content.nodes, n.name = nameOf t ∧ (n.expires.loses = true ∨ n.kind = .view) := by
+  obtain ⟨v, hv⟩ : ∃ v, v ∈ expirationDays t := by
+    rcases hx with hx | hx
+    · obtain ⟨kv, h1, h2, g, ds, h3, h4, -⟩ := premise_from hx
+      have hp : partitioned t = true := by
+        cases hp : partitioned t with
+        | true => rfl
+        | false => rw [hp] at h3; cases h3; cases h4
+      exact ⟨kv.2, List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨h1, by simp [h2, hp]⟩))⟩
+    · obtain ⟨kv, h1, h2, -⟩ := premise_from hx
+      exact ⟨kv.2, List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.2 ⟨h1, by simp [h2]⟩))⟩
+  have hr : isResting j t = false := by
+    have : (expirationDays t).isEmpty = false := by cases h : expirationDays t with
+      | nil => rw [h] at hv; cases hv
+      | cons => rfl
+    simp [isResting, restingTable, this]
+  refine ⟨atRun j t ((((tableNode t).dependingOn (readDeps j t)).orderedBy (orderingNames j) (stoppingNames j)).withReasons
+      (sourceProblems j (readDeps j t) ++ operationsByVersion j t)), ?_, rfl, ?_⟩
+  · show _ ∈ nodes j
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by simp [hr]⟩, rfl⟩)))
+  · show (ite (kindOf t = .view) Schema.Expiry.never (expiryOf t)).loses = true ∨ tableKind t = .view
+    by_cases hk : kindOf t = .view
+    · right
+      unfold tableKind
+      cases hjit : isJitTable t with
+      | false => exact hk
+      | true => rw [jitTable_kind t hjit] at hk; cases hk
+    · rw [ite_eq_right hk]; exact .inl (expiryOf_loses hv)
+
 /-- 題名: 無効にされた Dataform のテーブルを入力として読むのは、テーブルか増分テーブルのときに限り、その名前は入力の一覧にあって、行について外で確認する事実が必ず警告に挙がり、そのクエリはどのノードにもならない
 
 **A disabled table is an input, never silently one.** It is no view, its name is among the external inputs, the fact about its rows is
@@ -1464,7 +1520,7 @@ theorem resting_read (j t : Json) (ht : t ∈ entries j "tables") (h : isResting
   have hm : nameOf t ∈ restingNames j := List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, h⟩, rfl⟩
   have h' := h
   simp only [isResting, restingTable, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h'
-  obtain ⟨⟨⟨h1, h2⟩, -⟩, h3⟩ := h'
+  obtain ⟨⟨⟨⟨h1, h2⟩, -⟩, -⟩, h3⟩ := h'
   refine ⟨h1, h2, List.mem_append_right _ hm, hm, ⟨restingWarning (nameOf t), ?_, rfl, rfl⟩, fun n hn e => ?_⟩
   · exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
       (List.mem_append_right _ (List.mem_map.2 ⟨_, hm, rfl⟩)))))

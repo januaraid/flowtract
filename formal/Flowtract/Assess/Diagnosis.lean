@@ -883,7 +883,9 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
       let D := tables.foldl (init := Translate.treeDecls (p.visible tables) p.contracts) fun D t =>
         if moved.contains t.table then { D with tables := fun x => if x = GoogleSql.Core.after t.table then D.tables t.table else D.tables x } else D
       let responses := scriptAnswers pool n.name
-      let around : Translate.Around := { nodes := p.content.nodes.map (·.name), helpers := p.content.nodes.flatMap (·.helpers), sources := p.content.sources }
+      let around : Translate.Around := {
+        nodes := p.content.nodes.map (·.name), helpers := p.content.nodes.flatMap (·.helpers), sources := p.content.sources
+        ages := if n.kind == .operation then Translate.agesOf p.schemas.values else [] }
       let x : Translate.Mentioned := ⟨n, "", ⟨"", .analyze, ByteArray.empty⟩, [], ByteArray.empty⟩
       match Translate.scriptStep (fun _ => "") p.descriptors responses p.contracts around D moved tables x with
       | .ok (.wait rs) => .need rs

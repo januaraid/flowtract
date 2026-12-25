@@ -4,9 +4,17 @@ import Flowtract.GoogleSql.Core.Lib.Time.Order
 /-!
 # Flowtract.GoogleSql.Tree.Aging — which rows of a table can have expired
 
-BigQuery documents when a partition expires: the expiration is counted from the end of the partition, in UTC. The rows of an expired partition are
-deleted at some moment after that, "it can take a few days"; until then queries can read them. So at a moment `m` a row **can** be gone if the end
-of its partition plus the expiration is not after `m`, and it **is** there otherwise.
+The rows of an expired partition are deleted at some moment nobody knows ("it can take a few days"); until then queries can read them. So nothing
+here says that a row **is** gone. The question is from when on it **can** be gone, and BigQuery's pages do not agree about it:
+
+* "calculated from the partition boundary in UTC", with the example that a daily partition with an expiration of 6 hours expires at 06:00 of the
+  following day (Managing partitioned tables), counts from the **end** of the partition;
+* "the partition's date plus the integer value" and "after the partition's UTC date" (texts of the flags of the bq tool: Managing partitioned tables, Updating
+  dataset properties) can be read as counting from its **start**. For partitions by hour, month or year no page says which.
+
+The model takes the earlier of the two: at a moment `m` a row can be gone if the **start** of its partition plus the expiration is not after `m`, and it is
+there otherwise. What is proved then holds under both readings. The price is one partition: with daily partitions and 30 days a statement is certain of the
+rows of its own day and of the 28 days before, where the other reading would give 29.
 
 A statement reads its tables at some moment after it began. That moment is taken to be at most `Aging.slack` after the beginning
 (an outside premise, stated in the report); `Aging.stays` is therefore judged at the beginning plus this time.
@@ -28,7 +36,7 @@ open Core (Value Err Each World Datum TimePart SqlType)
 * `at` — 分割の列の、テーブルでの位置
 * `type` — 分割の列の型
 * `unit` — 分割の単位（時、日、月、年）
-* `kept` — 分割の終わりから期限までの長さ（マイクロ秒）
+* `kept` — 分割の始まりから期限までの長さ（マイクロ秒）
 
 例: 日ごとの分割で、期限が 30 日なら、`unit` は日、`kept` は 30 日。 -/
 structure Aging where
@@ -54,17 +62,17 @@ def moment : Value → Option Int
 def firstDay : Int := -3653
 def lastDay : Int := 69395
 
-/-- 意味: 時点 `now` に始まった文が読み終えるまで、分割の列の値が `v` である行の分割が、期限に達しないこと。分割の始まりが、`now` に 24 時間を足して
-期限の長さを引いた時点の属する分割の始まりより前でないとき。NULL の行と、1960-01-01 から 2159-12-31 までの外の行では、いつも偽。
+/-- 意味: 時点 `now` に始まった文が読み終えるまで、分割の列の値が `v` である行の分割が、期限に達しないこと。分割の始まりに期限の長さを足した時点が、
+`now` の 24 時間後より後のとき。NULL の行と、1960-01-01 から 2159-12-31 までの外の行では、いつも偽。
 
-例: 日ごとの分割で期限が 30 日なら、文が始まった日の 28 日前の行は、消えていない。 -/
+例: 日ごとの分割で期限が 30 日なら、文が始まった日の 28 日前の行は、消えていない。29 日前の行は、消えうる。 -/
 def stays (a : Aging) (now : Int) (v : Value) : Bool :=
   match moment v with
   | none => false
   | some t =>
     let m := now + (slack - a.kept)
     decide (firstDay * Core.dayMicros ≤ t ∧ t < (lastDay + 1) * Core.dayMicros ∧ (Core.timestampMin ≤ m ∧ m ≤ Core.timestampMax) ∧
-      Core.truncMicros a.unit m ≤ t)
+      m < Core.truncMicros a.unit t)
 
 /-- 意味: 分割の単位が、時、日、月、年のどれかで、列の型が、DATE、DATETIME、TIMESTAMP のどれかであり、期限の長さが、時刻の計算の範囲に収まること。 -/
 def fits (a : Aging) : Bool :=
@@ -80,7 +88,7 @@ def fits (a : Aging) : Bool :=
 * `now` — 後の時点
 * `early` — 前の時点
 * `v` — 分割の列の値 -/
-theorem stays_mono (a : Aging) {early now : Int} {v : Value} (hu : [TimePart.hour, .day, .month, .year].contains a.unit = true) (h : early ≤ now)
+theorem stays_mono (a : Aging) {early now : Int} {v : Value} (h : early ≤ now)
     (hr : Core.timestampMin ≤ early + (slack - a.kept)) (hs : a.stays now v = true) : a.stays early v = true := by
   unfold stays at hs ⊢
   split at hs
@@ -88,7 +96,7 @@ theorem stays_mono (a : Aging) {early now : Int} {v : Value} (hu : [TimePart.hou
   · rename_i t _
     simp only [decide_eq_true_eq] at hs ⊢
     obtain ⟨h1, h2, h3, h4⟩ := hs
-    exact ⟨h1, h2, ⟨hr, by omega⟩, Int.le_trans (Core.truncMicros_mono hu (by omega)) h4⟩
+    exact ⟨h1, h2, ⟨hr, by omega⟩, by omega⟩
 
 /-! ## The expression -/
 
@@ -98,20 +106,24 @@ private def intT : Ty := .simple "INT64"
 private def dTy : Ty := .simple "DATE"
 private def part (p : TimePart) : Expr := .lit intT (.enum p.num) false 0
 private def le (a b : Expr) : Expr := .call (builtin "$less_or_equal") boolTy [a, b]
+private def lt (a b : Expr) : Expr := .call (builtin "$less") boolTy [a, b]
 private def when (c a b : Expr) : Expr := .call (builtin "if") boolTy [c, a, b]
 
-/-- `DATETIME(TIMESTAMP_TRUNC(SAFE.TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL k MICROSECOND), unit))` -/
-def start (a : Aging) : Expr :=
-  .call (builtin "datetime") dtTy [.call (builtin "timestamp_trunc") tsTy
-    [.call { builtin "timestamp_add" with safe := true } tsTy
-      [.call (builtin "current_timestamp") tsTy [], .lit intT (.int (slack - a.kept)) false 0, part .microsecond], part a.unit]]
+/-- `DATETIME(SAFE.TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL k MICROSECOND))`: a partition that starts later stays. -/
+def reached (a : Aging) : Expr :=
+  .call (builtin "datetime") dtTy [.call { builtin "timestamp_add" with safe := true } tsTy
+    [.call (builtin "current_timestamp") tsTy [], .lit intT (.int (slack - a.kept)) false 0, part .microsecond]]
+
+/-- `DATETIME_TRUNC(DATETIME(c), unit)`: the start of the partition of the row. -/
+def start (a : Aging) (c : Col) : Expr :=
+  .call (builtin "datetime_trunc") dtTy [.call (builtin "datetime") dtTy [.col c false], part a.unit]
 
 /-- 意味: 列 `c` の値が `Aging.stays` を満たす行では `b` だけ、そのほかの行では、TRUE か FALSE のどちらにもなりうる条件。 -/
 def cond (a : Aging) (c : Col) (b : Bool) : Expr :=
   let day := .call (builtin "date") dTy [.col c false]
   when (le (.lit dTy (.date firstDay) false 0) day)
     (when (le day (.lit dTy (.date lastDay) false 0))
-      (when (le a.start (.call (builtin "datetime") dtTy [.col c false])) (boolLit b) coin) coin) coin
+      (when (lt a.reached (a.start c)) (boolLit b) coin) coin) coin
 
 end Aging
 
@@ -200,7 +212,7 @@ end
 namespace Aging
 
 /-- The functions of the condition. -/
-def names : List String := ["$less_or_equal", "datetime", "timestamp_trunc", "timestamp_add", "current_timestamp", "date", "$less", "rand"]
+def names : List String := ["$less_or_equal", "datetime", "datetime_trunc", "timestamp_add", "current_timestamp", "date", "$less", "rand"]
 
 /-- 意味: プロジェクトが、`Aging.cond` の使う関数の名前で、外部の処理を宣言していないこと。 -/
 def Free (D : Decls) : Prop := ∀ n ∈ names, Extern.leaves D.externs (builtin n) = true
@@ -218,6 +230,13 @@ theorem le_settled (h : Free D) {a b : Expr} {u v : Value} {p : Option Bool} (ha
     (by simp only [List.filterMap_cons, ha, hb]; show calledOp "GoogleSQL:$less_or_equal" [] false (some .bool) 2 = _; decide +kernel) (fun _ _ => id)
     (by simp only [valueArgs, List.filter_cons, ha, hb]; exact ⟨h1, h2, trivial⟩) hv
 
+theorem lt_settled (h : Free D) {a b : Expr} {u v : Value} {p : Option Bool} (ha : partOf a = none) (hb : partOf b = none)
+    (h1 : Settled (meaning D w node) x o r a u) (h2 : Settled (meaning D w node) x o r b v) (hv : Core.cmp Core.ltD [u, v] = .ok (p.map .bool)) :
+    Settled (meaning D w node) x o r (lt a b) (p.map .bool) :=
+  call_settled (op := .fn .lt) (vs := [u, v]) (by decide) (h.of _ (by decide)) (by decide +kernel) (by rfl)
+    (by simp only [List.filterMap_cons, ha, hb]; show calledOp "GoogleSQL:$less" [] false (some .bool) 2 = _; decide +kernel) (fun _ _ => id)
+    (by simp only [valueArgs, List.filter_cons, ha, hb]; exact ⟨h1, h2, trivial⟩) hv
+
 /-- 意味: 時刻の計算の関数 `f` を、型の合う 1 つの引数に使った値。 -/
 theorem one_value {f : Core.TimeFn} {t u : SqlType} (hs : Core.Checked.sig f [t] = some u) (hf : f.total = true) {v g : Value}
     (hg : match v with | none => g = none | some d => ∀ e, f.raw [d] = .ok e → g = some e) (hv : v.HasType t) : Core.Fn.app w.env (.lib (.time f)) [v] = .ok g := by
@@ -227,18 +246,16 @@ theorem one_value {f : Core.TimeFn} {t u : SqlType} (hs : Core.Checked.sig f [t]
     obtain ⟨e, h1, h2⟩ := Core.Checked.app_total (f := f) (ds := [d]) hs ⟨Core.Datum.optHasType_iff.2 hv, trivial⟩ hf
     rw [hg e h1]; exact h2
 
-/-- 意味: 式 `Aging.start` の値。計算の途中で TIMESTAMP の範囲を出れば NULL。 -/
-def startValue (a : Aging) (now : Int) : Value :=
+/-- 意味: 式 `Aging.reached` の値。計算の途中で TIMESTAMP の範囲を出れば NULL。 -/
+def reachedValue (a : Aging) (now : Int) : Value :=
   let m := now + (slack - a.kept)
-  if Core.timestampMin ≤ m ∧ m ≤ Core.timestampMax then some (.datetime (Core.truncMicros a.unit m)) else none
+  if Core.timestampMin ≤ m ∧ m ≤ Core.timestampMax then some (.datetime m) else none
 
-theorem start_settled (h : Free D) {a : Aging} (ha : a.fits = true) : Settled (meaning D w node) x o r a.start (a.startValue w.env.now) := by
+theorem reached_settled (h : Free D) {a : Aging} (ha : a.fits = true) : Settled (meaning D w node) x o r a.reached (a.reachedValue w.env.now) := by
   simp only [fits, Bool.and_eq_true, decide_eq_true_eq] at ha
-  have hu : a.unit = .hour ∨ a.unit = .day ∨ a.unit = .month ∨ a.unit = .year := by simpa using ha.1.1
   have hk : Core.InInt64 (slack - a.kept) := by have := ha.2; simp only [Core.InInt64, Core.int64Min, Core.int64Max, slack, Core.dayMicros]; omega
   let m := w.env.now + (slack - a.kept)
   let u1 : Value := if Core.timestampMin ≤ m ∧ m ≤ Core.timestampMax then some (.timestamp m) else none
-  let u2 : Value := if Core.timestampMin ≤ m ∧ m ≤ Core.timestampMax then some (.timestamp (Core.truncMicros a.unit m)) else none
   have h1 : Settled (meaning D w node) x o r (.call { builtin "timestamp_add" with safe := true } tsTy
       [.call (builtin "current_timestamp") tsTy [], .lit intT (.int (slack - a.kept)) false 0, part .microsecond]) u1 := by
     refine call_settled (op := .safe (.lib (.time (.shift .microsecond)))) (vs := [some (.timestamp w.env.now), some (.int (slack - a.kept))]) (by decide)
@@ -255,30 +272,14 @@ theorem start_settled (h : Free D) {a : Aging} (ha : a.fits = true) : Settled (m
     split
     · show Except.ok (some (Core.Datum.timestamp (w.env.now + (slack - a.kept) * 1))) = _; rw [Int.mul_one]
     · rfl
-  have h2 : Settled (meaning D w node) x o r (.call (builtin "timestamp_trunc") tsTy [.call { builtin "timestamp_add" with safe := true } tsTy
-      [.call (builtin "current_timestamp") tsTy [], .lit intT (.int (slack - a.kept)) false 0, part .microsecond], part a.unit]) u2 := by
-    refine call_settled (op := .fn (.lib (.time (.trunc a.unit)))) (vs := [u1]) (by decide)
-      (h.of "timestamp_trunc" (by decide)) (by decide +kernel) (by rfl) ?_ (fun _ _ => id) ⟨h1, trivial⟩ ?_
-    · show calledOp "GoogleSQL:timestamp_trunc" [(a.unit.num : Int)] false (some .timestamp) 1 = _
-      rcases hu with e | e | e | e <;> rw [e] <;> decide +kernel
-    · refine one_value (w := w) (t := .timestamp) (u := .timestamp) (by rcases hu with e | e | e | e <;> rw [e] <;> rfl)
-        (by rcases hu with e | e | e | e <;> rw [e] <;> rfl) ?_ ?_
-      · by_cases hm : Core.timestampMin ≤ m ∧ m ≤ Core.timestampMax
-        · simp only [u1, u2, ite_eq_left hm]; rintro _ ⟨⟩; rfl
-        · simp only [u1, u2, ite_eq_right hm]
-      · show Core.Value.HasType (if _ then _ else _) _
-        split
-        · rename_i hm; exact Core.hasType_some.2 hm
-        · exact Core.Value.null_hasType _
-  refine call_settled (op := .fn (.lib (.time .datetimeOf))) (vs := [u2]) (by decide) (h.of "datetime" (by decide)) (by decide +kernel) (by rfl)
-    (by show calledOp "GoogleSQL:datetime" [] false (some .datetime) 1 = _; decide +kernel) (fun _ _ => id) ⟨h2, trivial⟩ (one_value (w := w) (t := .timestamp) (u := .datetime) rfl rfl ?_ ?_)
+  refine call_settled (op := .fn (.lib (.time .datetimeOf))) (vs := [u1]) (by decide) (h.of "datetime" (by decide)) (by decide +kernel) (by rfl)
+    (by show calledOp "GoogleSQL:datetime" [] false (some .datetime) 1 = _; decide +kernel) (fun _ _ => id) ⟨h1, trivial⟩ (one_value (w := w) (t := .timestamp) (u := .datetime) rfl rfl ?_ ?_)
   · by_cases hm : Core.timestampMin ≤ m ∧ m ≤ Core.timestampMax
-    · simp only [startValue, u2, m, ite_eq_left hm]; rintro _ ⟨⟩; rfl
-    · simp only [startValue, u2, m, ite_eq_right hm]
+    · simp only [reachedValue, u1, m, ite_eq_left hm]; rintro _ ⟨⟩; rfl
+    · simp only [reachedValue, u1, m, ite_eq_right hm]
   · show Core.Value.HasType (if _ then _ else _) _
     split
-    · rename_i hm
-      exact Core.hasType_some.2 (Core.TimeFn.trunc_range (by rcases hu with e | e | e | e <;> rw [e] <;> rfl) hm)
+    · rename_i hm; exact Core.hasType_some.2 hm
     · exact Core.Value.null_hasType _
 
 /-- 意味: 日付か時刻の値の属する日。 -/
@@ -312,6 +313,32 @@ theorem moment_settled (h : Free D) {c : Col} {v : Value} (hc : r c.id = some v)
     | none => rfl
     | some d => cases d <;> first | exact (Core.hasType_some.1 hv).elim | (rintro _ ⟨⟩; rfl)
 
+theorem start_settled (h : Free D) {a : Aging} (ha : a.fits = true) {c : Col} {v : Value} (hc : r c.id = some v) (hv : Timed v) :
+    Settled (meaning D w node) x o r (a.start c) ((moment v).map fun t => .datetime (Core.truncMicros a.unit t)) := by
+  simp only [fits, Bool.and_eq_true, decide_eq_true_eq] at ha
+  have hu : a.unit = .hour ∨ a.unit = .day ∨ a.unit = .month ∨ a.unit = .year := by simpa using ha.1.1
+  have ht : Core.Value.HasType ((moment v).map .datetime) .datetime := by
+    cases v with
+    | none => exact Core.Value.null_hasType _
+    | some d =>
+      cases d <;> first
+        | exact Core.Value.null_hasType _
+        | (refine Core.hasType_some.2 ?_
+           rcases hv with hv | hv | hv <;> have hv := Core.hasType_some.1 hv <;>
+             first
+              | exact hv.elim
+              | exact hv
+              | (simp only [Core.Datum.HasType, Core.dateMin, Core.dateMax, Core.timestampMin, Core.timestampMax, Core.dayMicros] at *; omega))
+  refine call_settled (op := .fn (.lib (.time (.trunc a.unit)))) (vs := [(moment v).map .datetime]) (by decide)
+    (h.of "datetime_trunc" (by decide)) (by decide +kernel) (by rfl) ?_ (fun _ _ => id) ⟨moment_settled h hc hv, trivial⟩ ?_
+  · show calledOp "GoogleSQL:datetime_trunc" [(a.unit.num : Int)] false (some .datetime) 1 = _
+    rcases hu with e | e | e | e <;> rw [e] <;> decide +kernel
+  · refine one_value (w := w) (t := .datetime) (u := .datetime) (by rcases hu with e | e | e | e <;> rw [e] <;> rfl)
+      (by rcases hu with e | e | e | e <;> rw [e] <;> rfl) ?_ ht
+    cases moment v with
+    | none => rfl
+    | some t => rintro _ ⟨⟩; rfl
+
 section
 variable (h : Free D)
 
@@ -324,6 +351,10 @@ private theorem still_le {a b : Expr} (ha : ∀ p, ¬ Apart (meaning D w node) a
     ∀ p, ¬ Apart (meaning D w node) (le a b) p := still_call (still_of h "$less_or_equal" (by decide)) (still_two ha hb)
 
 include h in
+private theorem still_lt {a b : Expr} (ha : ∀ p, ¬ Apart (meaning D w node) a p) (hb : ∀ p, ¬ Apart (meaning D w node) b p) :
+    ∀ p, ¬ Apart (meaning D w node) (lt a b) p := still_call (still_of h "$less" (by decide)) (still_two ha hb)
+
+include h in
 private theorem still_day {c : Col} : ∀ p, ¬ Apart (meaning D w node) (.call (builtin "date") dTy [.col c false]) p :=
   still_call (still_of h "date" (by decide)) (still_one nofun)
 
@@ -332,9 +363,12 @@ private theorem still_moment {c : Col} : ∀ p, ¬ Apart (meaning D w node) (.ca
   still_call (still_of h "datetime" (by decide)) (still_one nofun)
 
 include h in
-private theorem still_start {a : Aging} : ∀ p, ¬ Apart (meaning D w node) a.start p := by
-  refine still_call (still_of h "datetime" (by decide)) (still_one (still_call (still_of h "timestamp_trunc" (by decide)) (still_two
-    (still_call (still_of h "timestamp_add" (by decide) true) ?_) nofun)))
+private theorem still_start {a : Aging} {c : Col} : ∀ p, ¬ Apart (meaning D w node) (a.start c) p :=
+  still_call (still_of h "datetime_trunc" (by decide)) (still_two (still_moment h) nofun)
+
+include h in
+private theorem still_reached {a : Aging} : ∀ p, ¬ Apart (meaning D w node) a.reached p := by
+  refine still_call (still_of h "datetime" (by decide)) (still_one (still_call (still_of h "timestamp_add" (by decide) true) ?_))
   intro x hx
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
   rcases hx with rfl | rfl | rfl
@@ -361,9 +395,13 @@ private theorem dayOf_eq {v : Value} : dayOf v = (moment v).map fun t => .date (
 
 private theorem boolish (p : Option Bool) : Value.isBoolish (p.map .bool) = true := by cases p <;> rfl
 
-private theorem cmp_dates (p q : Option Int) (f : Int → Core.Datum) (hf : f = .date ∨ f = .datetime) :
-    Core.cmp Core.leD [p.map f, q.map f] = .ok ((p.bind fun a => q.map fun b => decide (a ≤ b)).map .bool) := by
-  rcases hf with rfl | rfl <;> cases p <;> cases q <;> rfl
+private theorem cmp_dates (p q : Option Int) :
+    Core.cmp Core.leD [p.map .date, q.map .date] = .ok ((p.bind fun a => q.map fun b => decide (a ≤ b)).map .bool) := by
+  cases p <;> cases q <;> rfl
+
+private theorem cmp_moments (p q : Option Int) :
+    Core.cmp Core.ltD [p.map .datetime, q.map .datetime] = .ok ((p.bind fun a => q.map fun b => decide (a < b)).map .bool) := by
+  cases p <;> cases q <;> rfl
 
 /-- 題名: 条件 `Aging.cond` は、期限に達していない分割の行では決めた真偽だけ、そのほかの行では TRUE と FALSE のどちらにもなりうる
 
@@ -381,18 +419,20 @@ theorem cond_ev (h : Free D) {a : Aging} (ha : a.fits = true) {c : Col} {b : Boo
   have hlit : ∀ d, Settled (meaning D w node) x o r (.lit dTy (.date d) false 0) ((some d : Option Int).map .date) := fun d => lit_settled rfl
   have hday := day_settled (w := w) (node := node) (x := x) (o := o) h hc hv
   rw [dayOf_eq, show (fun t => Core.Datum.date (t / Core.dayMicros)) = Core.Datum.date ∘ (· / Core.dayMicros) from rfl, ← Option.map_map] at hday
-  have hst : a.startValue w.env.now = (if Core.timestampMin ≤ w.env.now + (slack - a.kept) ∧ w.env.now + (slack - a.kept) ≤ Core.timestampMax
-      then some (Core.truncMicros a.unit (w.env.now + (slack - a.kept))) else none).map .datetime := by
-    simp only [startValue]; split <;> rfl
-  have hstart := start_settled (w := w) (node := node) (x := x) (o := o) (r := r) h ha
-  rw [hst] at hstart
-  have c1 := le_settled h rfl rfl (hlit firstDay) hday (cmp_dates _ _ _ (.inl rfl))
-  have c2 := le_settled h rfl rfl hday (hlit lastDay) (cmp_dates _ _ _ (.inl rfl))
-  have c3 := le_settled h rfl rfl hstart (moment_settled h hc hv) (cmp_dates _ _ _ (.inr rfl))
+  have hst : a.reachedValue w.env.now = (if Core.timestampMin ≤ w.env.now + (slack - a.kept) ∧ w.env.now + (slack - a.kept) ≤ Core.timestampMax
+      then some (w.env.now + (slack - a.kept)) else none).map .datetime := by
+    simp only [reachedValue]; split <;> rfl
+  have hreach := reached_settled (w := w) (node := node) (x := x) (o := o) (r := r) h ha
+  rw [hst] at hreach
+  have hstart := start_settled (w := w) (node := node) (x := x) (o := o) h ha hc hv
+  rw [show (fun t => Core.Datum.datetime (Core.truncMicros a.unit t)) = Core.Datum.datetime ∘ Core.truncMicros a.unit from rfl, ← Option.map_map] at hstart
+  have c1 := le_settled h rfl rfl (hlit firstDay) hday (cmp_dates _ _)
+  have c2 := le_settled h rfl rfl hday (hlit lastDay) (cmp_dates _ _)
+  have c3 := lt_settled h rfl rfl hreach hstart (cmp_moments _ _)
   have s1 := still_day (w := w) (node := node) h (c := c)
   have sc := still_coin (w := w) (node := node) h
   have st : ∀ p, ¬ Apart (meaning D w node) (boolLit b) p := nofun
-  have i3 := still_when (still_le h (still_start h (a := a)) (still_moment h (c := c))) st sc
+  have i3 := still_when (still_lt h (still_reached h (a := a)) (still_start h (a := a) (c := c))) st sc
   have i2 := still_when (still_le h s1 (b := .lit dTy (.date lastDay) false 0) nofun) i3 sc
   have htrue : ∀ {res}, Expr.Ev (meaning D w node) x o r (boolLit b) res ↔ res = .ok (some (.bool b)) := (lit_settled rfl _)
   rw [cond, when, if_ev rfl (still_le h (a := .lit dTy (.date firstDay) false 0) nofun s1 _) (i2 _) (sc _) c1 (boolish _)]
@@ -405,11 +445,11 @@ theorem cond_ev (h : Free D) {a : Aging} (ha : a.fits = true) {c : Col} {b : Boo
     · rw [ite_eq_left (by simp [h1]), when, if_ev rfl (still_le h s1 (b := .lit dTy (.date lastDay) false 0) nofun _) (i3 _) (sc _) c2 (boolish _)]
       by_cases h2 : t / Core.dayMicros ≤ lastDay
       · simp only [hm, Option.map_some, Option.bind_some]
-        rw [ite_eq_left (by simp [h2]), when, if_ev rfl (still_le h (still_start h) (still_moment h) _) (st _) (sc _) c3 (boolish _)]
+        rw [ite_eq_left (by simp [h2]), when, if_ev rfl (still_lt h (still_reached h) (still_start h) _) (st _) (sc _) c3 (boolish _)]
         have h1' : firstDay * Core.dayMicros ≤ t := by simp only [Core.dayMicros] at *; omega
         have h2' : t < (lastDay + 1) * Core.dayMicros := by simp only [Core.dayMicros] at *; omega
         by_cases h3 : Core.timestampMin ≤ w.env.now + (slack - a.kept) ∧ w.env.now + (slack - a.kept) ≤ Core.timestampMax
-        · by_cases h4 : Core.truncMicros a.unit (w.env.now + (slack - a.kept)) ≤ t
+        · by_cases h4 : w.env.now + (slack - a.kept) < Core.truncMicros a.unit t
           · simp [hm, h1', h2', h3, h4, htrue]
           · simp [hm, h3, h4, hcoin]
         · simp [h3, hcoin]

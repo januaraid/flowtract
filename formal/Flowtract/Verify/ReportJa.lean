@@ -30,6 +30,10 @@ namespace Flowtract.Verify.ReportJa
 
 open Flowtract.Adapter (Json)
 
+/-- 意味: `executionContextText` の日本語。 -/
+def executionContextJa : String :=
+  "実行時の文脈：示した結果は、データと一緒に挙げたもの以外の、実行日にも、外部の処理の答えにも依存しない。これは、カーネルが確認したことの一部である。この結果に至るエンジンの選択（行を見る順序、条件が落とす前に計算する行）は、形式モデルが許す選択である。それは証明の中にあり、ここには印刷しない。"
+
 /-- **The fixed texts and their Japanese**: (the English as the verifier writes it, the Japanese).
 
 意味: 定型文と、その日本語の訳の組（検証器が書くとおりの英語、日本語）。 -/
@@ -200,7 +204,7 @@ def fixed : List (String × String) :=
      "形式モデルの中で実現できる（仕様の定理 Flowtract.Verify.confirmed_counterexample_realizable であり、この実行での検査ではない）。ここに印刷した入力について、形式モデルの完全な入力テーブルが存在する。宣言されたどの入力テーブルも、値のモデルが省く列を含む、宣言されたすべての列を持ち、宣言されたスキーマに合い、値のモデルを通して見ると、ちょうどこの入力であり、明示された前提を満たす。これは形式モデルについての文でしかない。そのようなデータが実際の環境に在ること、在りうることは確認していない。値のモデルの外の列の中身は、モデルの中では抽象的である（その型の値は作っていない）。宣言された列、型、モード以外の、実際のテーブルの制約は、Lean で前提として述べられているときにだけ、前提である。"),
     -- executionContextText
     ("Execution context: the result shown depends on no day of the run and on no answer of external processing other than those listed with the data; this is part of what the kernel confirmed. The choices of the engine that lead to it (the order in which rows are seen, the rows computed before a condition drops them) are choices the formal model permits; they are in the proof and are not printed here.",
-     "実行時の文脈：示した結果は、データと一緒に挙げたもの以外の、実行日にも、外部の処理の答えにも依存しない。これは、カーネルが確認したことの一部である。この結果に至るエンジンの選択（行を見る順序、条件が落とす前に計算する行）は、形式モデルが許す選択である。それは証明の中にあり、ここには印刷しない。"),
+     executionContextJa),
     -- unfitText
     ("The input of the candidate has a value that the declared table cannot hold: a value of another type, a NULL where the declaration says REQUIRED, a NULL array, an array with a NULL element, or a FLOAT64 -0.0 (a table stores 0.0). Such an input is never confirmed as a counterexample (Flowtract.Verify.InputRow). The proof goals do not speak about such an input either. If the real table can hold it, the declared schema is wrong and has to be corrected; an array column of BigQuery never holds NULL and has no NULL element.",
      "候補の入力に、宣言されたテーブルが持ちえない値がある。型の違う値、REQUIRED と宣言された場所の NULL、NULL の配列、NULL の要素を持つ配列、FLOAT64 の -0.0（表には 0.0 が保存される）のどれかである。そのような入力が反例として確認されることは無い（Flowtract.Verify.InputRow）。証明目標も、そのような入力については述べない。実際のテーブルがそれを持ちうるなら、宣言されたスキーマが誤っており、直さなければならない。BigQuery の配列の列は、NULL にならず、NULL の要素も持たない。"),
@@ -373,8 +377,8 @@ def fixed : List (String × String) :=
     ("Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies, with the variables, target and flags of the compile results. After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model.",
      "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に、コンパイル結果と同じ変数、target、フラグで実行される。失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。"),
     -- op.statement
-    ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table has a partition expiration that is not declared, neither of its own nor from a default of its dataset. Such settings are not in the compiled artifacts. Where a declared expiration is used to tell which rows can be gone, the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began.",
-     "依存閉包の表とその行が、読まれる間に、プロジェクトが宣言した行の消失（ノードの設定のパーティションの期限と、入力の表の宣言の expires）のほかに、古さによって消されることは無い。期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。宣言に無いパーティションの期限は、表そのものの設定にも、データセットの既定にも無い。こうした設定は、コンパイル済み成果物には無い。宣言された期限を使って、消えうる行を決めるところでは、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。"),
+    ("Nothing removes rows or tables of the closure by age while they are read, beyond the loss of rows the project declares (a partition expiration in the settings of a node, or the member expires of an input table): every table or view with an expiration, also one that comes from a default of its dataset, is read before that time, and no table, neither an input nor one that the pipeline makes, has a partition expiration that is not declared, neither of its own nor from the default partition expiration of its dataset, which every new partitioned table takes. Such settings are not in the compiled artifacts. Where a declared expiration is used to tell which rows can be gone, the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began.",
+     "依存閉包の表とその行が、読まれる間に、プロジェクトが宣言した行の消失（ノードの設定のパーティションの期限と、入力の表の宣言の expires）のほかに、古さによって消されることは無い。期限のある表やビューは、期限がデータセットの既定から来たものでも、その時刻より前に読む。宣言に無いパーティションの期限は、入力の表にも、パイプラインが作る表にも無い。表そのものの設定にも無く、新しいパーティション分割テーブルのすべてに付くデータセットの既定の期限にも無い。こうした設定は、コンパイル済み成果物には無い。宣言された期限を使って、消えうる行を決めるところでは、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。"),
     -- op.statement
     (GoogleSql.Tree.zonePremise,
      "SQL の外で、UTC のほかの既定のタイムゾーンが設定されていない。プロジェクトにも組織にも別の既定（オプション default_time_zone）は無く、文を送るツールも、ジョブやセッションに設定していない。SQL には、タイムゾーンを書かずに TIMESTAMP か今の日付や時刻を使うところがあり、同じスクリプトのその前に SET @@time_zone は無い。そこでは、形式モデルも、解析のときに計算された定数も、UTC を使っている。"),
@@ -514,12 +518,12 @@ def expiryJa : String :=
 /-- 意味: 分割の列と期限の分かっているテーブルについての文。入るのは、分割の列、単位、期限のミリ秒の数。 -/
 def agingEn : List String :=
   [" The table loses rows by age: BigQuery deletes the rows of old partitions, at a time that is not known. Declared is that the table is partitioned by the column ", " by ",
-    ", in UTC, and that a partition expires ", " milliseconds after its end. The formal model allows that the rows whose partition can have reached that age are gone, also the rows without a value in that column and those outside the years 1960 to 2159, for every place that reads the table different ones; if the declared column is no DATE, DATETIME or TIMESTAMP column of the table, any rows. Confirm that the table has this partitioning, and that its expiration is and was never shorter."]
+    ", in UTC, and that a partition expires ", " milliseconds after its start, the earlier of the two readings of the documentation. The formal model allows that the rows whose partition can have reached that age are gone, also the rows without a value in that column and those outside the years 1960 to 2159, for every place that reads the table different ones; if the declared column is no DATE, DATETIME or TIMESTAMP column of the table, any rows. Confirm that the table has this partitioning, and that its expiration is and was never shorter."]
 
 /-- 意味: `agingEn` の日本語。 -/
 def agingJa : List String :=
   ["この表の行は、期限で消える。BigQuery は、古いパーティションの行を、いつとは分からない時点で消す。宣言によれば、この表は、列 ", " の値を UTC の ",
-    " で区切って分割され、パーティションの期限は、その終わりから ", " ミリ秒である。形式モデルは、パーティションがその古さに達しうる行と、その列に値の無い行と、1960 年から 2159 年までの外の行が消えていることを許し、消えている行は、表を読む場所ごとに違ってよい。宣言した列が、この表の DATE、DATETIME、TIMESTAMP の列でなければ、どの行が消えていることも許す。表がこのとおりに分割されていて、期限が、これまでも今も、これより短くないことを確認する。"]
+    " で区切って分割され、パーティションの期限は、その始まりから ", " ミリ秒である（公式の文書の 2 通りの読み方のうち、早いほう）。形式モデルは、パーティションがその古さに達しうる行と、その列に値の無い行と、1960 年から 2159 年までの外の行が消えていることを許し、消えている行は、表を読む場所ごとに違ってよい。宣言した列が、この表の DATE、DATETIME、TIMESTAMP の列でなければ、どの行が消えていることも許す。表がこのとおりに分割されていて、期限が、これまでも今も、これより短くないことを確認する。"]
 
 /-- 意味: 部分の並びの先頭に、文 `s` をつないだもの。 -/
 def glue (s : String) : List String → List String
@@ -551,6 +555,11 @@ def existingSchemaTemplate : Template where
 def expiryTemplate : Template where
   en := ["The table ", " is created with an expiry of ", " hours after its creation. Confirm outside that the script ends before that time: every later statement finds the table still there."]
   ja := ["表 ", " は、作成から ", " 時間後を期限として作られる。スクリプトがその時刻より前に終わること（後のどの文が読むときにも、表がまだ在ること）を、外部で確認する。"]
+
+/-- 意味: 行が期限で消えるテーブルがあるときの、反例の実行時の文脈（`Verify.Input.contextText`）。入る名前は、テーブルの一覧。 -/
+def expiredRowsTemplate : Template where
+  en := ["Execution context: the result shown depends on no day of the run and on no answer of external processing other than those listed with the data; this is part of what the kernel confirmed. The choices of the engine that lead to it (the order in which rows are seen, the rows computed before a condition drops them) are choices the formal model permits; they are in the proof and are not printed here. Rows that an expiration removes: in this run, the rows that can have reached their expiration may be gone separately at every place that reads the table, also at two places of one statement; which rows are gone at which place is part of the proof and is not printed here. Whether one query of BigQuery can show such a difference within itself is not confirmed. The tables with an expiration are: ", "."]
+  ja := [executionContextJa ++ "期限で消える行：この実行では、期限に達しうる行が、その表を読む場所ごとに別々に、1 つの文の中の 2 つの場所でも別々に、消えていてよい。どの場所でどの行が消えているかは、証明の中にあり、ここには印刷しない。BigQuery の 1 つの問い合わせが、その中でこのような違いを見せうるかは、確認していない。期限のある表：", "。"]
 
 /-- 意味: 前からあるテーブルの列の制限についての前提。入る名前は、テーブルと、制限の一覧。 -/
 def limitTemplate : Template where
@@ -644,7 +653,7 @@ def templates : List Template :=
     schemaTemplates [wildcardEn ++ expiryEn] [wildcardJa ++ expiryJa] ++
     schemaTemplates [pseudoEn ++ wildcardEn ++ expiryEn] [pseudoJa ++ wildcardJa ++ expiryJa] ++
     schemaTemplates agingEn agingJa ++ schemaTemplates (glue pseudoEn agingEn) (glue pseudoJa agingJa) ++
-  [ existingSchemaTemplate, expiryTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
+  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
         passedOverTemplate "changes who may use it" "使える人", passedOverTemplate "changes what is written about it" "付けた説明",
         passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値",
     filterTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate ] ++ contractTemplates
