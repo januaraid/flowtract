@@ -494,13 +494,13 @@ theorem Placed.where {q p : Rel} {s : Site} {o : Row} : ∀ {cs : List Expr}, (�
       exact ⟨ch', key _ _ m⟩
 
 /-- An operator with one input. -/
-theorem Placed.unary {q p : Rel} {F : Rel → Rel} {s : Site} {o : Row} (h : Placed w db q p [] (s.at 0) (s.at 0) o)
-    (hin : (p, 0, s.at 0) ∈ (F p).inputs s)
+theorem Placed.unary_at {q p : Rel} {F : Rel → Rel} {s : Site} (s₀ : Site) {o : Row} (h : Placed w db q p [] s₀ s₀ o)
+    (hin : (p, 0, s₀) ∈ (F p).inputs s)
     (hF : ∀ {ch ch' : Choice}, ch'.here.order = ch.here.order →
-      (q.den w db (ch'.kid 0) (s.at 0) o.full).core = (p.den w db (ch.kid 0) (s.at 0) o.full).core →
+      (q.den w db (ch'.kid 0) s₀ o.full).core = (p.den w db (ch.kid 0) s₀ o.full).core →
       ((F q).den w db ch' s o.full).core = ((F p).den w db ch s o.full).core) : Placed w db (F q) (F p) [] s s o := by
   intro he
-  have hp : ∀ ch, (p.den w db ch (s.at 0) o.full).errs = [] := fun ch =>
+  have hp : ∀ ch, (p.den w db ch s₀ o.full).errs = [] := fun ch =>
     Classical.byContradiction fun hn => Rel.errs_input (ch := .node {} fun _ => ch) hin hn (he _)
   constructor
   · intro ch'
@@ -509,6 +509,13 @@ theorem Placed.unary {q p : Rel} {F : Rel → Rel} {s : Site} {o : Row} (h : Pla
   · intro ch
     obtain ⟨ch', m⟩ := (h hp).2 (ch.kid 0)
     exact ⟨.node ch.here fun _ => ch', .of_core (he _) (hF rfl m.core)⟩
+
+theorem Placed.unary {q p : Rel} {F : Rel → Rel} {s : Site} {o : Row} (h : Placed w db q p [] (s.at 0) (s.at 0) o)
+    (hin : (p, 0, s.at 0) ∈ (F p).inputs s)
+    (hF : ∀ {ch ch' : Choice}, ch'.here.order = ch.here.order →
+      (q.den w db (ch'.kid 0) (s.at 0) o.full).core = (p.den w db (ch.kid 0) (s.at 0) o.full).core →
+      ((F q).den w db ch' s o.full).core = ((F p).den w db ch s o.full).core) : Placed w db (F q) (F p) [] s s o :=
+  Placed.unary_at (s.at 0) h hin hF
 
 /-- An operator with two inputs. -/
 theorem Placed.binary {l l' r r' : Rel} {F : Rel → Rel → Rel} {s s₀ s₁ : Site} {o : Row} (hl : Placed w db l l' [] (s₀) (s₀) o)
@@ -927,7 +934,7 @@ theorem Rel.push_placed_given {D : Decls} {w : World} {db : Database} (hw : w.Co
   | .unnest e outer q, cs, hc, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push
-    refine Placed.where hc (Placed.unary (F := .unnest e outer) (q.push_placed_given hw hdb (cs := []) nofun ‹_› _ ho) (by simp [Rel.inputs]) ?_)
+    refine Placed.where hc (Placed.unary_at (F := .unnest e outer) (((s.under !cs.isEmpty).at 0).under (!outer)) (q.push_placed_given hw hdb (cs := []) nofun ‹_› _ ho) (by simp [Rel.inputs]) ?_)
     intro ch ch' _ ih
     have hs := fun b => Den.settle_core (b := b) (p := ch'.here.part 1) (p' := ch.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs

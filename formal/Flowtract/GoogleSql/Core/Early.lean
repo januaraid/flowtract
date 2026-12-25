@@ -44,7 +44,9 @@ can fail. Known to lie outside it, on purpose:
   the order of joins ("optimize the order in which to perform joins", page on primary and foreign keys), and that is counted
   (`Early.reordered`): rows of two tables that a third one drops;
 * an aggregation of early rows together with kept rows. An engine that aggregates before a join or a condition groups by every column these still read,
-  so each of its groups is kept or dropped as a whole. A group of early rows is counted alone;
+  so each of its groups is kept or dropped as a whole. A group of early rows is counted alone. An aggregation of a part of the rows of a group (a partial
+  sum, joined to the rest later) needs nothing more for SUM and AVG: their error is permitted wherever some order of adding can overflow
+  (`posSum`, `negSum`), which holds of the whole group if a part of it overflows. For the other aggregates nothing is claimed about it;
 * a join on the **right** side of a LEFT JOIN, or on either side of a FULL JOIN, made after the outer join: that gives another result (the
   outer join is not associative there), so no engine may do it;
 * an aggregation, window or call over a table in which a row of a kept side of an outer join is filled with NULL although the join delivers a
@@ -112,7 +114,8 @@ def Rel.reads : Rel → List Expr
 def Rel.inputs (s : Site) : Rel → List (Rel × Nat × Site)
   | .scan _ | .values .. => []
   | .filter p q => [(q, 0, s.under p.drops)]
-  | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q | .apply _ _ _ q
+  | .unnest _ outer q => [(q, 0, (s.at 0).under (!outer))]
+  | .project _ q | .agg _ _ q | .window _ _ _ _ q | .distinct q | .limit _ _ q | .apply _ _ _ q
   | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => [(q, 0, s.at 0)]
   | .join k _ _ _ l r => [(l, 0, s.left k), (r, 1, s.right k)]
   | .union l r => [(l, 0, s.at 0), (r, 1, s.at 1)]
@@ -120,13 +123,14 @@ def Rel.inputs (s : Site) : Rel → List (Rel × Nat × Site)
   | .recur _ b _ => [(b, 0, s.at 0)]
 
 /-- **The operator can drop rows of its input `i`** before anything above reads them: a condition other than TRUE, an inner join, an outer join of the side
-it does not keep. The condition of an outer join drops no row of the side it keeps. LIMIT and DISTINCT are no conditions: no engine can apply them to a
+it does not keep, a join with the elements of an array (UNNEST) that is no LEFT JOIN: it drops the rows whose array is empty. The condition of an outer join drops no row of the side it keeps. LIMIT and DISTINCT are no conditions: no engine can apply them to a
 part of the row.
 
-意味: 演算が、入力 `i` の行を落としうること。TRUE でない条件、内部結合、外部結合の残さない側が、これに当たる。 -/
+意味: 演算が、入力 `i` の行を落としうること。TRUE でない条件、内部結合、外部結合の残さない側、LEFT JOIN でない UNNEST（配列が空の行を落とす）が、これに当たる。 -/
 def Rel.restricts : Rel → Nat → Bool
   | .filter p _, _ => p.drops
   | .join k _ _ _ _ _, i => if i = 0 then !k.outerLeft else !k.outerRight
+  | .unnest _ outer _, _ => !outer
   | _, _ => false
 
 /-- **`q'` at `s'` stands in `q` at `s`**, as an input of an input, or inside a subquery; `b`: some operator on the way can drop its rows.
@@ -151,6 +155,7 @@ theorem Rel.Within.above {q q' : Rel} {s s' : Site} {b : Bool} (h : Rel.Within q
     case join => rcases hx with rfl | rfl <;> simp [Rel.restricts, Site.left, Site.right, Site.under, Site.at, Bool.or_assoc, Bool.or_left_comm]
     case union => rcases hx with rfl | rfl <;> simp [Rel.restricts, Site.at]
     case filter => subst hx; simp [Rel.restricts, Site.under, Bool.or_left_comm, Bool.or_assoc]
+    case unnest => subst hx; simp [Rel.restricts, Site.under, Site.at, Bool.or_left_comm, Bool.or_assoc]
     all_goals subst hx; simp [Rel.restricts, Site.at]
   | sub i _ ih => rw [ih]; rfl
   | step i _ ih => rw [ih]; rfl
@@ -291,7 +296,7 @@ inductive Rel.Early : Rel → Choice → Site → Cells → List Cells → Prop
       Early (.window part order f args q) ch s out ((Den.windowOf (cellsOf (exprsOf w.env out part))
         (Den.orderCells (exprsOf w.env out (order.map (·.1)))) (order.map (·.2)) sh
         (fun j g i => Den.onCellRows (exprsOf w.env out args) (winRun w f ch s j · i) g) n t).map fun x => x.1 ++ [x.2.cell])
-  | unnest {e o q ch s out t} : Early q (ch.kid 0) (s.at 0) out t →
+  | unnest {e o q ch s out t} : Early q (ch.kid 0) ((s.at 0).under (!o)) out t →
       Early (.unnest e o q) ch s out (t.flatMap (elements (e.eval w.env out) o))
   | union {l r ch s out t t'} : Early l (ch.kid 0) (s.at 0) out t → Early r (ch.kid 1) (s.at 1) out t' →
       Early (.union l r) ch s out (t ++ t')
@@ -338,7 +343,7 @@ inductive Rel.Meets : Rel → Choice → Site → Cells → Cells → Prop
         NonePasses (on.eval w.env out) (List.replicate wl (some none) ++ b) ((l.kept w db (ch.kid 0) (s.left k) out).map (·.full ++ b))) →
       Meets (.join k wl wr on l r) ch s out (List.replicate wl (some none) ++ b)
   /-- The elements of the array of any such row beside it. -/
-  | elements {e o q ch s out c x} : Meets q (ch.kid 0) (s.at 0) out c → x ∈ elements (e.eval w.env out) o c →
+  | elements {e o q ch s out c x} : Meets q (ch.kid 0) ((s.at 0).under (!o)) out c → x ∈ elements (e.eval w.env out) o c →
       Meets (.unnest e o q) ch s out x
   /-- LEFT JOIN UNNEST is an outer join too: with a condition above, a row may be met filled with NULL although its array has elements. -/
   | emptied {e q ch s out c} : s.above = true → Meets q (ch.kid 0) (s.at 0) out c → Meets (.unnest e true q) ch s out (c ++ [some none, some none])
@@ -594,7 +599,7 @@ theorem Rel.den_core {db : Database} : ∀ (q : Rel) {ch ch' : Choice}, ch.Same 
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.window, winRun_same h, h.here, Den.ready_core ih, (hs _).1, (hs _).2]
   | .unnest e o q, ch, ch', h, s, out => by
-    have ih := q.den_core (db := db) (h.kid 0) (s.at 0) out
+    have ih := q.den_core (db := db) (h.kid 0) ((s.at 0).under (!o)) out
     have hs := fun b => Den.settle_core (b := b) (p := ch.here.part 1) (p' := ch'.here.part 1) ih
     simp only [Den.core, Prod.mk.injEq] at hs
     simp only [Den.core, Rel.den, Den.unnest, Den.ready_core ih, (hs _).1, (hs _).2]
@@ -718,7 +723,7 @@ theorem Rel.late_none : ∀ (q : Rel) (ch : Choice) (s : Site) (out : Cells),
       simp only [Rel.den, Den.window, Choice.early, Choice.kid, Choice.here, Choice.setKid_self, settled _ hl]; rfl⟩
   | unnest e o q ih =>
     intro ch s out
-    obtain ⟨c, h, hl⟩ := ih (ch.kid 0) (s.at 0) out
+    obtain ⟨c, h, hl⟩ := ih (ch.kid 0) ((s.at 0).under (!o)) out
     exact ⟨_, pick1 ch c h, by
       simp only [Rel.den, Den.unnest, Choice.early, Choice.kid, Choice.here, Choice.setKid_self, settled _ hl]; rfl⟩
   | apply k n sub q ihs ih =>
@@ -1210,6 +1215,12 @@ theorem Rel.passes_reach {q : Rel} {ch : Choice} {s : Site} {out c : Cells} {xs 
   case filter p q => exact Den.filter_reach (h (q, 0, s.under p.drops) (by simp [Rel.inputs]) c (Option.mem_toList.1 hc))
   case distinct q => exact Den.distinct_reach (h (q, 0, s.at 0) (by simp [Rel.inputs]) c (Option.mem_toList.1 hc))
   case limit order n q => exact Den.limit_reach (h (q, 0, s.at 0) (by simp [Rel.inputs]) c (Option.mem_toList.1 hc))
+  case unnest e o q =>
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hc
+    have ha := h (q, 0, (s.at 0).under (!o)) (by simp [Rel.inputs]) a (Option.mem_toList.1 ha)
+    refine Den.lone_reach ?_
+    simp only [Rel.den, Den.unnest, List.mem_append]
+    exact .inl (.inr (List.mem_map_of_mem (f := (· ++ absent 2)) (Den.settle_reach ha)))
   all_goals
     obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hc
     have ha := h (_, 0, s.at 0) (by simp only [Rel.inputs, List.mem_singleton]; rfl) a (Option.mem_toList.1 ha)
@@ -1223,10 +1234,6 @@ theorem Rel.passes_reach {q : Rel} {ch : Choice} {s : Site} {out c : Cells} {xs 
     refine Den.lone_reach ?_
     simp only [Rel.den, Den.window, List.mem_append]
     exact .inr (List.mem_map_of_mem (f := (· ++ absent 1)) (Den.settle_reach ha))
-  case unnest e o q =>
-    refine Den.lone_reach ?_
-    simp only [Rel.den, Den.unnest, List.mem_append]
-    exact .inl (.inr (List.mem_map_of_mem (f := (· ++ absent 2)) (Den.settle_reach ha)))
   case apply k n sub q => exact Den.apply_reach (Den.append_before ha)
   case call f consts args q _ =>
     exact Den.append_before (one := callAt w f consts (exprsOf w.env out args) s) (more := fun _ _ => []) ha

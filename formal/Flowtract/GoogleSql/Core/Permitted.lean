@@ -79,7 +79,7 @@ theorem Rel.den_local {w w' : World} (he : w'.env = w.env) (db : Database) : ∀
   | values ts rows => exact fun _ _ _ _ => rfl
   | filter p q ih => exact fun ch s out h => by simp only [Rel.den, he, ih _ _ (s.under p.drops) _ h]
   | project es q ih => exact fun ch s out h => by simp only [Rel.den, he, ih _ _ (s.at 0) _ fun t ht => h t ht.at]
-  | unnest e o q ih => exact fun ch s out h => by simp only [Rel.den, he, ih _ _ (s.at 0) _ fun t ht => h t ht.at]
+  | unnest e o q ih => exact fun ch s out h => by simp only [Rel.den, he, ih _ _ ((s.at 0).under (!o)) _ fun t ht => h t (show (s.at 0).Under t from ht).at]
   | distinct q ih => exact fun ch s out h => by simp only [Rel.den, ih _ _ (s.at 0) _ fun t ht => h t ht.at]
   | limit order n q ih => exact fun ch s out h => by simp only [Rel.den, he, ih _ _ (s.at 0) _ fun t ht => h t ht.at]
   | join k wl wr on l r ihl ihr =>

@@ -71,7 +71,8 @@ def Rel.partsDone (w : World) (db : Database) : Rel → Choice → Site → Cell
       (!q.beforePart w db (ch.kid 0) (s.at 0) out || ((Rel.call f cs args q).den w db ch s out).ok)
   | .scan _, _, _, _ | .values .., _, _, _ => true
   | .filter p q, ch, s, out => q.partsDone w db (ch.kid 0) (s.under p.drops) out
-  | .project _ q, ch, s, out | .agg _ _ q, ch, s, out | .window _ _ _ _ q, ch, s, out | .unnest _ _ q, ch, s, out
+  | .unnest _ outer q, ch, s, out => q.partsDone w db (ch.kid 0) ((s.at 0).under (!outer)) out
+  | .project _ q, ch, s, out | .agg _ _ q, ch, s, out | .window _ _ _ _ q, ch, s, out
   | .distinct q, ch, s, out | .limit _ _ q, ch, s, out | .rowwise _ _ _ _ q, ch, s, out | .table _ _ q, ch, s, out =>
     q.partsDone w db (ch.kid 0) (s.at 0) out
   | .join k _ _ _ l r, ch, s, out => l.partsDone w db (ch.kid 0) (s.left k) out && r.partsDone w db (ch.kid 1) (s.right k) out

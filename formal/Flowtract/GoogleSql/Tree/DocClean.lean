@@ -170,9 +170,9 @@ theorem docClean_of_always {db : Database} : ∀ (q : Rel) {s : Site} {o : Row},
     have := (H w1 hv (.node {} fun _ => c)).2 r (hp.mem_iff.2 hr) e he
     rwa [hv.env] at this
   | .unnest e outer q, s, o, hs, H => by
-    have Hq : Always w db q (s.at 0) o := always_kid H fun _ _ h => h.1
-    refine ⟨docClean_of_always q (s := s.at 0) hs Hq, fun u hu r hr => ?_⟩
-    obtain ⟨w1, c, hv, hp⟩ := doc_run q (s := s.at 0) hs Hq hu
+    have Hq : Always w db q ((s.at 0).under (!outer)) o := always_kid H fun _ _ h => h.1
+    refine ⟨docClean_of_always q (s := (s.at 0).under (!outer)) hs Hq, fun u hu r hr => ?_⟩
+    obtain ⟨w1, c, hv, hp⟩ := doc_run q (s := (s.at 0).under (!outer)) hs Hq hu
     have := (H w1 hv (.node {} fun _ => c)).2 r (hp.mem_iff.2 hr)
     rwa [hv.env] at this
   | .distinct q, s, o, hs, H => docClean_of_always q (s := s.at 0) hs (always_kid H fun _ _ h => h)

@@ -225,8 +225,8 @@ def Rel.causes (w : World) (db : Database) : Rel → Choice → Site → Cells �
       (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.agg keys aggs q).den w db ch s out).errs
   | .window part order f args q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) (part ++ order.map (·.1) ++ args)
       (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.window part order f args q).den w db ch s out).errs
-  | .unnest e o q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) [e]
-      (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.unnest e o q).den w db ch s out).errs
+  | .unnest e o q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) ((s.at 0).under (!o)) out (0 :: rev)) [e]
+      (q.den w db (ch.kid 0) ((s.at 0).under (!o)) out).reach ((Rel.unnest e o q).den w db ch s out).errs
   | .distinct q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) []
       (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.distinct q).den w db ch s out).errs
   | .limit order n q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) (order.map (·.1))

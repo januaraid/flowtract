@@ -60,6 +60,11 @@ evaluate it on a row that the condition, or a clause, drops, as in a query. So t
 values and the conditions of the clauses above a condition that is never TRUE (`Target.beside`): the meaning of queries permits exactly
 those errors (`Core.Rel.Early`), and nobody reads its rows.
 
+**Source rows a statement does not use.** `UPDATE … FROM` and a MERGE that does nothing with some rows of its source drop these rows, as the join and
+the WHERE of a query do. An engine may apply that inside the source first, and an outer join there is then met without a partner it has
+(`Rel.restricts`). The meaning of the statement reads the source whole, so the source is put beside the statement under a condition as well
+(`Clause.spares`), also where every new value is a column. A MERGE that inserts or changes with every source row drops none.
+
 A temporary function is replaced by its body before the rules read an answer (`Script.Inline`). CREATE TEMP FUNCTION gives no command.
 
 Refused: a function that stays after the script, one in another language than SQL, one whose body has a query or whose parameters have
@@ -1435,16 +1440,43 @@ def onDropped (b : ColId) (i : Scan) (es : List Expr) : List Command :=
   if cs.isEmpty then [] else
     [.query ⟨cs.map fun c => (c.1.name, c.1), Scan.withEach (.filter (Build.hd i.head.all) i Build.no) cs⟩]
 
+/-- 意味: どの式も計算しない走査であること。テーブルか 1 行か、それらを条件なしで並べたもの。早く計算されて困るものが、中に無い。 -/
+def Scan.bare : Scan → Bool
+  | .singleRow _ | .table .. => true
+  | .join _ "INNER" l r none _ => l.bare && r.bare
+  | _ => false
+
+/-- 意味: 種類 `side` のどの行にも、条件なしで当てはまる句があること。 -/
+def Clause.always (cs : List Clause) (side : Side) : Bool := cs.any fun c => c.side = side && match c.cond with
+  | .lit _ (.bool true) .. => true
+  | _ => false
+
+/-- **The statement may do nothing with a row of its source.** A row without a partner in the table is used by a clause WHEN NOT MATCHED [BY TARGET]
+without a condition, one with a partner by a clause WHEN MATCHED without a condition; where ON is FALSE no row has a partner.
+
+意味: ソースの行の中に、どの句にも使われないものがありうること。そのような行は、問い合わせの WHERE や結合が落とす行と同じである。 -/
+def Clause.spares (on : Expr) (cs : List Clause) : Bool :=
+  !Clause.always cs .source || !(Clause.always cs .both || match on with
+    | .lit _ (.bool false) .. => true
+    | _ => false)
+
 /-- 意味: UPDATE と MERGE の新しい値と、句の条件を、それを使わない行の上でも計算することがある、という問い合わせ。句の値は、句の種類に応じて、
-対応する組、テーブルの行、ソースの行の上で計算する。 -/
+対応する組、テーブルの行、ソースの行の上で計算する。文が使わないソースの行がありうるなら、そのような計算が無くても、ソースを、行をすべて落とす条件の
+もとで読む問い合わせを置く。 -/
 def Target.beside (t : Target) (d : Dml) : List Command :=
   let b := above (d.ids t)
   match d with
   | .update _ sets => onDropped b t.scan (sets.filterMap id)
   | .merge s on cs =>
     let of (side : Side) : List Expr := (cs.filter (·.side = side)).flatMap fun c => c.cond :: c.values
-    onDropped b (.join (Build.hd (t.scan.head.all ++ s.head.all)) "INNER" t.scan s (some on) false) (of .both) ++
-      onDropped b t.scan (of .target) ++ onDropped b s (of .source)
+    let pairs := onDropped b (.join (Build.hd (t.scan.head.all ++ s.head.all)) "INNER" t.scan s (some on) false) (of .both)
+    let sources := onDropped b s (of .source)
+    -- either of them reads the source below a join or a condition already
+    let alone := if pairs.isEmpty && sources.isEmpty && !s.bare && Clause.spares on cs then
+        let c : Col := ⟨b, "$query", "value0", trueExpr.type⟩
+        [.query ⟨[(c.name, c)], .project ⟨s.head.all ++ [c], false, []⟩ [(c, trueExpr)] (.filter (Build.hd s.head.all) s Build.no)⟩]
+      else []
+    pairs ++ onDropped b t.scan (of .target) ++ sources ++ alone
   | _ => []
 
 /-- 意味: 行を変える文と、その前に置く、落とす行の上の計算。 -/

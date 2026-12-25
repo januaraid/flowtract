@@ -161,7 +161,7 @@ theorem clean_window {part : List Expr} {order : List (Expr × Dir)} {f : WinFn}
 
 theorem clean_unnest {e : Expr} {outer : Bool} (h : (Rel.unnest e outer q).Clean w db ch s o) :
     ((Rel.unnest e outer q).den w db ch s o.full).rows =
-      (q.den w db (ch.kid 0) (s.at 0) o.full).rows.flatMap (Den.unnestRow (e.eval w.env o.full) outer) := by
+      (q.den w db (ch.kid 0) ((s.at 0).under (!outer)) o.full).rows.flatMap (Den.unnestRow (e.eval w.env o.full) outer) := by
   simp only [Rel.den, Den.unnest, Den.settle_rows, ready_one (q.clean_ok h.1) h.2, ↓reduceIte]
 
 theorem clean_limit {order : List (Expr × Dir)} {n : Span} (h : (Rel.limit order n q).Clean w db ch s o) :

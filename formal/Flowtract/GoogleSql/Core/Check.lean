@@ -1686,8 +1686,8 @@ def Rel.Risks (D : Decls) (w : World) (db : Database) : Rel → Choice → Site 
       ∀ g ∈ Den.groups (cellsOf (exprsOf w.env out part)) (d.settle (d.ready fs) (ch.here.part 1)).late,
         ∀ g' : List Cells, g'.Perm g.2 → ∀ rows, fullRows? (g'.map (cellsOf (exprsOf w.env out args))) = some rows →
           f.Safe D rows
-  | .unnest e _ q, ch, s, out =>
-    q.Risks D w db (ch.kid 0) (s.at 0) out ∧ ExprsSafe w.env out [e] (q.den w db (ch.kid 0) (s.at 0) out).reach
+  | .unnest e outer q, ch, s, out =>
+    q.Risks D w db (ch.kid 0) ((s.at 0).under (!outer)) out ∧ ExprsSafe w.env out [e] (q.den w db (ch.kid 0) ((s.at 0).under (!outer)) out).reach
   | .union l r, ch, s, out => l.Risks D w db (ch.kid 0) (s.at 0) out ∧ r.Risks D w db (ch.kid 1) (s.at 1) out
   | .distinct q, ch, s, out => q.Risks D w db (ch.kid 0) (s.at 0) out
   | .limit order _ q, ch, s, out =>

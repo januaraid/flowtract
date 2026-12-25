@@ -39,8 +39,8 @@ def _root_.Flowtract.GoogleSql.Core.Rel.Clean (w : World) (db : Database) : Rel 
         (order.map (·.2)) (fun j => ch.here.order (2 * j))
         (fun j g i => winRun w f ch s j (g.map (rowOf (exprsOf w.env o.full args))) i) id
         (q.den w db (ch.kid 0) (s.at 0) o.full).rows, x.2.errs = []
-  | .unnest e _ q, ch, s, o => q.Clean w db (ch.kid 0) (s.at 0) o ∧
-      ∀ r ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows, (e.eval w.env o.full r.full).errs = []
+  | .unnest e outer q, ch, s, o => q.Clean w db (ch.kid 0) ((s.at 0).under (!outer)) o ∧
+      ∀ r ∈ (q.den w db (ch.kid 0) ((s.at 0).under (!outer)) o.full).rows, (e.eval w.env o.full r.full).errs = []
   | .union l r, ch, s, o => l.Clean w db (ch.kid 0) (s.at 0) o ∧ r.Clean w db (ch.kid 1) (s.at 1) o
   | .distinct q, ch, s, o => q.Clean w db (ch.kid 0) (s.at 0) o
   | .limit order _ q, ch, s, o => q.Clean w db (ch.kid 0) (s.at 0) o ∧
@@ -201,7 +201,7 @@ theorem _root_.Flowtract.GoogleSql.Core.Rel.clean_given {D : Decls} {db : Databa
     unfold Rel.push at he
     have he := where_errs hcs he
     generalize s.under (!cs.isEmpty) = s at he ⊢
-    have hin : (q.push [], 0, s.at 0) ∈ (Rel.unnest e outer (q.push [])).inputs s := by simp [Rel.inputs]
+    have hin : (q.push [], 0, (s.at 0).under (!outer)) ∈ (Rel.unnest e outer (q.push [])).inputs s := by simp [Rel.inputs]
     exact ⟨q.clean_given hw hdb [] nofun ‹_› _ ho (input_errs hin he) _, fun r hr =>
       reads_errs hin he (q.push_placed_given hw hdb (cs := []) nofun ‹_› _ ho) _ r hr e (by simp [Rel.reads])⟩
   | .limit order n q, cs, hcs, os, ts, h, s, o, ho, he, ch => by

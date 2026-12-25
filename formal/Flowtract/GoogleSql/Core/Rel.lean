@@ -344,15 +344,23 @@ def Site.right (s : Site) (k : JoinKind) : Site := (s.at 1).under (!k.outerRight
 @[simp] theorem Site.left_node (s : Site) (k : JoinKind) : (s.left k).node = s.node := rfl
 @[simp] theorem Site.right_node (s : Site) (k : JoinKind) : (s.right k).node = s.node := rfl
 
-/-- **Something inside `q` can drop rows**: a condition or an inner join. A subquery that adds a column drops none.
+/-- 意味: FROM の無い 1 行であること。`FROM UNNEST(配列)` は、この行に配列の要素を並べる。相手の行が無いので、結合ではない。 -/
+def Rel.oneRow : Rel → Bool
+  | .values _ [_] => true
+  | _ => false
 
-意味: `q` の中に、行を落としうる条件か内部結合があること。列を足すだけのサブクエリは、行を落とさない。 -/
+/-- **Something inside `q` can drop rows**: a condition or an inner join. A comma or CROSS JOIN with UNNEST is one: it drops a row whose array is empty.
+A subquery that adds a column drops none.
+
+意味: `q` の中に、行を落としうる条件か内部結合があること。UNNEST とのコンマの結合と CROSS JOIN も、配列が空の行を落とすので、これに当たる。
+列を足すだけのサブクエリは、行を落とさない。 -/
 def Rel.drops : Rel → Bool
   | .scan _ | .values .. => false
   | .filter p q => p.drops || q.drops
   | .join k _ _ _ l r => k == .inner || l.drops || r.drops
   | .union l r | .recur _ l r => l.drops || r.drops
-  | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q | .apply _ _ _ q
+  | .unnest _ outer q => !outer && !q.oneRow || q.drops
+  | .project _ q | .agg _ _ q | .window _ _ _ _ q | .distinct q | .limit _ _ q | .apply _ _ _ q
   | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => q.drops
 
 /-- 意味: サブクエリの中に、外側の行と結び付ける条件のほかに、行を落としうるものがあること。サブクエリを外部結合に直すとき、いちばん上の条件は、その結合の条件になる。 -/
@@ -989,7 +997,7 @@ def Rel.den (w : World) (db : Database) : Rel → Choice → Site → Cells → 
       (exprsOf w.env out args) (winRun w f ch s)
       (fun j => ch.here.order (2 * j)) ch.here.early ch.here.part ch.here.place (q.den w db (ch.kid 0) (s.at 0) out)
   | .unnest e outer q, ch, s, out =>
-    .unnest (e.eval w.env out) outer s.above ch.here.part (q.den w db (ch.kid 0) (s.at 0) out)
+    .unnest (e.eval w.env out) outer s.above ch.here.part (q.den w db (ch.kid 0) ((s.at 0).under (!outer)) out)
   | .union l r, ch, s, out => .union (l.den w db (ch.kid 0) (s.at 0) out) (r.den w db (ch.kid 1) (s.at 1) out)
   | .distinct q, ch, s, out => .distinct (ch.here.part 0) (q.den w db (ch.kid 0) (s.at 0) out)
   | .limit order n q, ch, s, out =>

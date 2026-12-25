@@ -114,7 +114,7 @@ theorem Rel.den_runs_near_given {D : Decls} {db : Database} (hw : w.Conforms D.c
     kid ht with ts hq
     simp only [Rel.den, Den.unnest, Den.settle_ok, Den.settle_rows, Bool.and_eq_true] at h ⊢
     simp only [h.1, ↓reduceIte]
-    exact ⟨_, q.den_runs_near_given hw hx' hdb (s := s.at 0) hq ho hs h.2, okOn_of_ready (es := [e]) h.1, .refl _⟩
+    exact ⟨_, q.den_runs_near_given hw hx' hdb (s := (s.at 0).under (!outer)) hq ho hs h.2, okOn_of_ready (es := [e]) h.1, .refl _⟩
   | .distinct q, _, _, _, s, _, ht, ho, hs, h => by
     kid ht with ts hq
     exact ⟨_, q.den_runs_near_given hw hx' hdb (s := s.at 0) hq ho hs h, .refl _⟩

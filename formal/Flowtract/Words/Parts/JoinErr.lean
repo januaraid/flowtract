@@ -1,7 +1,7 @@
 import Flowtract.Words.Trees
 import Flowtract.GoogleSql.Core.Early
 import Flowtract.GoogleSql.Core.Several
-import Flowtract.GoogleSql.Tree.Sem
+import Flowtract.GoogleSql.Tree.Script.Read
 
 /-! # Flowtract.Words.Parts.JoinErr — words for the rows an expression may meet, and for what HAVING MAX reads on the way -/
 
@@ -30,6 +30,10 @@ reading_phrase jeHollow (w : World) (q : Rel) (ch : Choice) (s : Site) (o : Cell
     "{w}で、場所{s}の{q}が、読む行が 1 行も無いときに返す行（エンジンの選択：{ch}、外側の行：{o}）" := q.hollow w ch s o
 reading_phrase jeDrops (q : Rel) : "{q}の中に、行を落としうる条件か内部結合があるかどうか" := q.drops
 reading_phrase jeDropsIn (q : Rel) : "サブクエリ{q}の中に、外側の行と結び付ける条件のほかに、行を落としうるものがあるかどうか" := q.dropsIn
+reading_phrase jeOneRow (q : Rel) : "{q}が、FROM の無い 1 行かどうか" := q.oneRow
+reading_phrase jeScanBare (s : Tree.Scan) : "{s}が、式を計算しない走査（テーブル、1 行、それらを条件なしで並べたもの）かどうか" := s.bare
+reading_phrase jeAlways (cs : List Tree.Clause) (side : Tree.Side) : "句{cs}の中に、種類{side}のどの行にも条件なしで当てはまるものがあるかどうか" := Tree.Clause.always cs side
+reading_phrase jeSpares (on : Tree.Expr) (cs : List Tree.Clause) : "条件{on}と句{cs}の MERGE が、使わないソースの行がありうるかどうか" := Tree.Clause.spares on cs
 reading_phrase jeExprDrops (p : Core.Expr) : "条件{p}が行を落としうるかどうか" note "いつも TRUE の条件は、何も落とさない。" := p.drops
 reading_phrase jeLeft (s : Site) (k : JoinKind) : "場所{s}にある結合（{k}）の、左側の場所" := s.left k
 reading_phrase jeRight (s : Site) (k : JoinKind) : "場所{s}にある結合（{k}）の、右側の場所" := s.right k

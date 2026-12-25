@@ -201,7 +201,8 @@ def Rel.inputRows (w : World) (db : Database) (ch : Choice) (s : Site) (out : Ce
       (ofDen (r.den w db (ch.kid 1) (s.right k) out)).map (Den.pairs xs)
   | .union l r => (ofDen (l.den w db (ch.kid 0) (s.at 0) out)).bind fun xs =>
       (ofDen (r.den w db (ch.kid 1) (s.at 1) out)).map (xs ++ ·)
-  | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q
+  | .unnest _ outer q => ofDen (q.den w db (ch.kid 0) ((s.at 0).under (!outer)) out)
+  | .project _ q | .agg _ _ q | .window _ _ _ _ q | .distinct q | .limit _ _ q
   | .apply _ _ _ q | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q | .recur _ q _ => ofDen (q.den w db (ch.kid 0) (s.at 0) out)
 where
   ofDen (d : Den) : Option (List Row) := if d.ok then some d.rows else none
@@ -292,7 +293,7 @@ def Rel.failures (w : World) (db : Database) : Rel → Choice → Site → Cells
   | .window part order f args q, ch, s, out, rev =>
     q.failures w db (ch.kid 0) (s.at 0) out (0 :: rev) ++ (Rel.window part order f args q).failsHere w db ch s out rev.reverse
   | .unnest e o q, ch, s, out, rev =>
-    q.failures w db (ch.kid 0) (s.at 0) out (0 :: rev) ++ (Rel.unnest e o q).failsHere w db ch s out rev.reverse
+    q.failures w db (ch.kid 0) ((s.at 0).under (!o)) out (0 :: rev) ++ (Rel.unnest e o q).failsHere w db ch s out rev.reverse
   | .limit order n q, ch, s, out, rev =>
     q.failures w db (ch.kid 0) (s.at 0) out (0 :: rev) ++ (Rel.limit order n q).failsHere w db ch s out rev.reverse
   | .rowwise f consts is n q, ch, s, out, rev =>

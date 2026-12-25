@@ -125,7 +125,7 @@ theorem clean_local {db : Database} : ∀ (q : Rel) {w w' : World} (ch : Choice)
   | .window part order f args q, _, _, ch, _, h, o => by
     simp only [Rel.Clean, h.1, winRun_agree h, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
   | .unnest e outer q, _, _, ch, _, h, o => by
-    simp only [Rel.Clean, h.1, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
+    simp only [Rel.Clean, h.1, q.den_agree db (ch.kid 0) ((h.at 0).under (!outer)), clean_local q (ch.kid 0) ((h.at 0).under (!outer))]
   | .union l r, _, _, ch, _, h, o => by
     simp only [Rel.Clean, clean_local l (ch.kid 0) (h.at 0), clean_local r (ch.kid 1) (h.at 1)]
   | .distinct q, _, _, ch, _, h, o => by simp only [Rel.Clean, clean_local q (ch.kid 0) (h.at 0)]
@@ -340,7 +340,7 @@ theorem doc_run {db : Database} : ∀ (q : Rel) {s : Site} {o : Row} {t : Table}
     refine ⟨w1, .node {} fun _ => c, hv, ?_⟩
     rw [clean_project (H w1 hv _), hv.env]; exact (hr.map _).trans hp
   | .unnest e outer q, s, o, t, hs, H, ⟨u, hu, hp⟩ => by
-    obtain ⟨w1, c, hv, hr⟩ := doc_run q (s := s.at 0) hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).1) hu
+    obtain ⟨w1, c, hv, hr⟩ := doc_run q (s := (s.at 0).under (!outer)) hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).1) hu
     refine ⟨w1, .node {} fun _ => c, hv, ?_⟩
     rw [clean_unnest (H w1 hv _), hv.env]; exact (hr.flatMap_right _).trans hp
   | .distinct q, s, o, t, hs, H, ⟨u, hu, hp⟩ => by

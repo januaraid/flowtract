@@ -196,11 +196,11 @@ theorem Rel.den_fails_given {D : Decls} {db : Database} (hw : w.Conforms D.contr
     split at ht; rotate_left; · cases ht
     rename_i hp
     simp only [Rel.den, Den.unnest, Den.settle_ok] at h
-    cases hd : (q.den w db (ch.kid 0) (s.at 0) o.full).ok with
-    | false => exact .inl (q.den_fails_given hw hx' hdb (s := s.at 0) hq ho hs hd)
+    cases hd : (q.den w db (ch.kid 0) ((s.at 0).under (!outer)) o.full).ok with
+    | false => exact .inl (q.den_fails_given hw hx' hdb (s := (s.at 0).under (!outer)) hq ho hs hd)
     | true =>
       rw [hd, Bool.and_true] at h
-      exact .inr ⟨_, q.den_runs_near_given hw hx' hdb (s := s.at 0) hq ho hs hd, breaks_of_ready (w := ⟨w.env, x'⟩) (es := [e]) ho (q.den_given hw hdb hq _ _ (cellsTyped_full.2 ho)).rows (types_one hp) hd h⟩
+      exact .inr ⟨_, q.den_runs_near_given hw hx' hdb (s := (s.at 0).under (!outer)) hq ho hs hd, breaks_of_ready (w := ⟨w.env, x'⟩) (es := [e]) ho (q.den_given hw hdb hq _ _ (cellsTyped_full.2 ho)).rows (types_one hp) hd h⟩
   | .distinct q, _, _, _, s, _, ht, ho, hs, h => by
     kid ht with ts hq
     exact q.den_fails_given hw hx' hdb (s := s.at 0) hq ho hs h
