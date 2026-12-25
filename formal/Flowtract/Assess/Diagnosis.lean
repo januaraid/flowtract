@@ -951,9 +951,11 @@ def advance (p : Project) (pool : Pool) (blocked : Std.HashSet String) : List Ra
       | .done r =>
         advance p pool blocked rest { s with finished := r :: s.finished, done := s.done.insert n.name r } rs
 
-/-- 意味: 最初にまとめて求める要求: どのクエリについても、読むテーブルの名前。 -/
+/-- 意味: 最初にまとめて求める要求: どのクエリについても、読むテーブルの名前。操作にはクエリが無いが、変換は操作についてもこの要求の答えを求めるので、
+変換と同じ要求（`Translate.namesRequests`）を加える。 -/
 def firstRequests (p : Project) (nodes : List RawNode) : List Translate.Request :=
-  nodes.flatMap fun n => (partsOf (asked p.contracts n)).filterMap fun x =>
+  nodes.flatMap fun n => if n.kind == .operation then (Translate.namesRequests p.descriptors [(n, "")]).toOption.getD [] else
+    (partsOf (asked p.contracts n)).filterMap fun x =>
     match Translate.encodeRequest p.descriptors (requestId Translate.namesId x.1 n.name) .extractTableNames
         (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings x.2) with
     | .ok r => some r

@@ -216,6 +216,7 @@ reading_phrase treeStageOthers (s : Tree.Stage) (n : String) :
     "処理{s}が、ノードの名前{n}のほかに後のノードへ残すテーブルと、その最後の内容の名前の組の一覧" := s.others n
 reading_phrase nodeWaits (l : List (String × List String)) (n m : String) :
     "名前と依存先の組の一覧{l}で依存をたどると、ノード{m}は、ノード{n}が終わるのを待つ" := Translate.Waits l n m
+reading_phrase deliveredSteady (d : Translate.Delivered) : "{d}の外部の入力テーブルのうち、閉包の操作が書かないもの" := d.steady
 reading_phrase operationsOrdered (d : Translate.Delivered) :
     "{d}で、操作が自分の名前のほかに残すどのテーブルも、閉包のノードのものではなく、それを依存先に宣言するノードは操作の後に読み、残す操作は 1 つだけで、読むワイルドカードテーブルの名前に合わない" := d.Ordered
 reading_phrase tableCoversName (t : Schema.Table) (n : String) : "{t}がワイルドカードテーブルで、その名前に{n}が合うかどうか" := t.covers n

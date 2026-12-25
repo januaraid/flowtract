@@ -234,7 +234,7 @@ def viewReadingPremise : String :=
 
 意味: 閉包の中の操作について、外部で確認する前提の文。 -/
 def operationPremise : String :=
-  "The SQL of this operation is part of the model. Five things about it are not checked. First: the framework sends the SQL as it stands in the artifact, as one job. Second: the job is not sent again after a run of it that stopped part way; a part of the statements may have been carried out then. Third: under the name of a table that the operation creates or drops there is no logical view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop. Fourth: no view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation; Flowtract compares only names and wildcards. Fifth: a table that the operation leaves with an expiry is still there, with all its rows, when the last node of the closure that depends on it reads it."
+  "The SQL of this operation is part of the model. Five things about it are not checked. First: the framework sends the SQL as it stands in the artifact, as one job. Second: the job is not sent again after a run of it that stopped part way; a part of the statements may have been carried out then. Third: under the name of a table that the operation creates or drops there is no logical view and nothing else that CREATE OR REPLACE TABLE cannot replace or DROP TABLE cannot drop. Fourth: no view, external table or other declared input that the closure reads shows rows of a table that the operation writes, unless the reader waits for the operation; Flowtract compares only names and wildcards. Fifth: a table that the operation leaves with an expiry is still there, with all its rows, when the last node of the closure that depends on it reads it. A declared table that the operation writes is in the model as if it were there before the run; no node of the closure reads what it holds then."
 
 /-- The premise stated for the table of a node that keeps its content between the runs.
 
@@ -519,6 +519,10 @@ def present (d : Delivered) (p : String → Branch) : List Schema.Table := d.sta
 
 /-- 意味: 契約の定数 `all` のうち、閉包が呼ぶ相手の契約。 -/
 def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.contracts.filterMap (all[·.index]?)
+
+/-- 意味: 宣言された入力テーブルのうち、閉包の操作が書かないもの。操作が書くテーブルの行は、実行の途中で変わる。 -/
+def steady (d : Delivered) : List Schema.Table :=
+  d.inputs.filter fun t => !d.nodes.any fun n => ((n.source.others n.name).map (·.1)).contains t.table
 
 /-- The declarations of the goals. `all`: the constant the project names for its contracts. -/
 def decls (d : Delivered) (all : List Core.Contract) : GoogleSql.Core.Decls where
