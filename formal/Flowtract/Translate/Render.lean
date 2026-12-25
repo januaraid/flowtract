@@ -419,7 +419,7 @@ def stageConditions : Stage → List String
   | .result _ d => d.gate.toList.map (·.flag)
   | .view .. | .cached .. => []
   | .script s _ => ((segmentGates s).map (·.flag)).eraseDups
-  | .update u => ((segmentGates (u.create ++ u.update ++ u.refresh.getD [])).map (·.flag)).eraseDups
+  | .update u => ((segmentGates u.every).map (·.flag)).eraseDups
 
 /-- 意味: 条件の番号の数え方と、条件が成り立たないときの文の扱いについての説明。 -/
 def conditionsText : String :=

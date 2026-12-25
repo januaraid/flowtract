@@ -35,6 +35,9 @@ reading_phrase gdPick (d : Core.Delivery) (db : Core.Database) (q : Core.Rel) : 
   note "条件が無いか成り立てば、書かれた問い合わせ。成り立たなければ、書かれた問い合わせのどの部分も計算せず、文の直前の内容を渡す。" := Core.Delivery.pick d db q
 reading_phrase gdDeliveryReads (d : Core.Delivery) : "{d}の条件のために読むテーブル" note "条件が成り立つかどうかによらない。" := Core.Delivery.reads d
 reading_phrase gdDeliveryReadsBy (d : Core.Delivery) (f : Core.Rel → List String) (q : Core.Rel) : "{q}の読む名前（{f}による）と、{d}の条件のために読むテーブル" note "条件が成り立つかどうかによらない。" := Core.Delivery.readsBy d f q
+reading_phrase gdUpdateEvery (u : Core.Update) : "{u}の、どの場合の文も並べたもの" := u.every
+reading_phrase gdEveryCase (c u : List Tree.Node) (r : Option (List Tree.Node)) :
+    "作成の文{c}、更新の文{u}、全件更新の文{r}を並べたもの" note "全件更新が無ければ、作成と更新だけ。" := Tree.everyCase c u r
 reading_phrase gdDeliveryTyped (D : Core.Decls) (d : Core.Delivery) : "{D}のもとで、{d}の条件に型が付くかどうか" := Core.Delivery.typed D d
 reading_phrase gdDeliveryBare (d : Core.Delivery) (E : String → Bool) : "{d}の文を実行しないとき、残る行が無いかどうか（行の無いテーブルは{E}による）" := Core.Delivery.bare d E
 reading_phrase gdMadeGate (m : Core.Made) : "{m}を作る文を実行する条件（無ければ値なし）" := m.gate

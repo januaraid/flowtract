@@ -241,6 +241,8 @@ reading_phrase rawNodeDestination (n : Adapter.RawNode) (columns : List String) 
 reading_phrase rawNodeHelpers (n : Adapter.RawNode) : "{n}のスクリプトが、対象のほかに書いてよいテーブルの一覧" := n.helpers
 reading_phrase rawNodeStaging (n : Adapter.RawNode) : "{n}の更新の前に、ツールが既存のテーブルと列を比べる途中のテーブルの名前と、型も比べるかどうかの組（比べない設定なら値なし）"
   note "Dataform は名前だけ、dbt は名前と型を比べる。" := n.staging?
+reading_phrase rawNodeWritten (n : Adapter.RawNode) : "{n}の作者が書いた、問い合わせと、更新の文に書き込まれる条件や式"
+  note "前後の処理の SQL は含まない。" := n.written
 reading_phrase rawNodeTaken (n : Adapter.RawNode) : "{n}の SQL に現れる、ツールか Flowtract が文に書き加える名前（無ければ値なし）"
   note "現れれば取り違えるので、断る理由になる。大文字と小文字は区別しない。" := n.taken?
 

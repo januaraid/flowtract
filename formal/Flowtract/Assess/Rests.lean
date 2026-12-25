@@ -22,7 +22,7 @@ def Fn.variesBy (r : Rest) : Fn → Bool
 def Stage.queries : Stage → List Rel
   | .result q _ | .view q _ | .cached q _ => [q]
   | .script s _ => s.map (·.2.rel)
-  | .update u => (u.create ++ u.update ++ u.refresh.getD []).map (·.2.rel)
+  | .update u => u.every.map (·.2.rel)
 
 /-- 意味: 結果が `r` に依りうる関数を呼ぶノード。 -/
 def Stages.varying (es : Stages) (r : Rest) : List String := (es.filter fun x => x.2.queries.any (·.uses (Fn.variesBy r))).map (·.1)

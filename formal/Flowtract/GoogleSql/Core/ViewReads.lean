@@ -316,7 +316,7 @@ def clockedOver : ViewMarks → Stages → List (String × String)
   | us, (n, .result q _) :: rest => own us n [(n, q)] ++ clockedOver us rest
   | us, (n, .cached q _) :: rest => own us n [(refreshOf n, q)] ++ clockedOver ((n, q.usesOver Fn.readsClock us) :: us) rest
   | us, (n, .script s _) :: rest => own us n (s.map fun x => (x.1, x.2.rel)) ++ clockedOver us rest
-  | us, (n, .update u) :: rest => own us n ((u.create ++ u.update ++ u.refresh.getD []).map fun x => (x.1, x.2.rel)) ++ clockedOver us rest
+  | us, (n, .update u) :: rest => own us n (u.every.map fun x => (x.1, x.2.rel)) ++ clockedOver us rest
 where own (us : ViewMarks) (n : String) (qs : List (String × Rel)) : List (String × String) :=
   (qs.filter fun x => x.2.usesOver Fn.readsClock us).map fun x => (n, x.1)
 
