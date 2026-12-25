@@ -437,22 +437,18 @@ def closureNodes (content : Content) (closure : List String) : M (List RawNode) 
     | some node => .ok node
     | none => stopFailed ("node " ++ n ++ " of the closure is not in the reading")
 
-/-- 意味: ノードの実行が、クエリの結果を自分のテーブルに書くことだけからなるかどうか。前後に実行する
-SQL も、NULL を許さない列の宣言も無い。変換が意味を与えるのは、このようなノードだけである。 -/
-def queryOnly (n : RawNode) : Bool := n.runs.onlyMain && n.contract.all (!·.notNull)
+/-- 意味: ノードの実行が、クエリの結果を自分のテーブルに書くことだけからなるかどうか。更新でもなく、前後に実行する
+SQL も、NULL を許さない列の宣言も無い。そうでないノードは、送るジョブを文ごとに読む（`Translate.Scripts`）。 -/
+def queryOnly (n : RawNode) : Bool := n.incremental.isNone && n.runs.onlyMain && n.contract.all (!·.notNull)
 
-/-- Step 5: a closure with an incremental node, a node that sends other SQL beside its query or
-declares columns NOT NULL, and a logical view over a table, are outside the supported range. -/
+/-- Step 5: a logical view with other SQL beside its query, and a target that is a view over a table, are outside the supported
+range. -/
 def checkKinds (target : String) (nodes : List RawNode) : M Unit :=
-  match nodes.find? (·.incremental.isSome) with
+  match nodes.find? fun n => n.kind == .view && !queryOnly n with
   | some n =>
-    stopUnsupported n.name "incremental update" "conversion of incremental updates not established"
+    stopUnsupported n.name "statements around a view"
+      "what a view shows is computed when it is read, and the SQL sent before and after it is run when it is created; this is not supported"
   | none =>
-    match nodes.find? (!queryOnly ·) with
-    | some n =>
-      stopUnsupported n.name "statements around the query"
-        "the conversion of the SQL sent before and after the query, and of columns declared NOT NULL, is not established"
-    | none =>
     if (nodes.find? (·.name == target)).any (·.kind == .view) then
       match nodes.find? (·.kind != .view) with
       | some n =>
@@ -482,7 +478,8 @@ structure Mentioned where
 /-- Answers must belong to requests of this run. -/
 def checkResponses (nodes : List RawNode) (responses : List Response) : M Unit := do
   let known := nodes.flatMap fun n => [namesId n.name, analyzeId n.name]
-  if let some r := responses.find? fun r => !known.contains r.id then
+  let scripts := (nodes.filter (!queryOnly ·)).flatMap fun n => ["parse:" ++ n.name ++ ":", "statement:" ++ n.name ++ ":"]
+  if let some r := responses.find? fun r => !known.contains r.id && !scripts.any (r.id.startsWith ·) then
     stopFailed ("an answer to the request " ++ r.id ++ ", which was not asked")
   if !(responses.map (·.id)).Nodup then stopFailed "two answers to one request"
 
@@ -605,25 +602,20 @@ theorem targetReading_ok {i : StepInput} {rep : ReadReport} {tr : TargetReport}
     · cases h
   · cases h
 
+/-- 題名: 変換が扱う論理ビューの実行は、どれも、1 つの問い合わせだけからなる
+
+変数:
+* `target` — 対象
+* `nodes` — 依存閉包のノード
+* `n` — そのうちの 1 つ -/
 theorem checkKinds_ok {target : String} {nodes : List RawNode}
-    (h : checkKinds target nodes = .ok ()) : ∀ n ∈ nodes, n.incremental = none := by
+    (h : checkKinds target nodes = .ok ()) : ∀ n ∈ nodes, n.kind = .view → queryOnly n = true := by
   unfold checkKinds at h
   split at h
   · cases h
   · rename_i hf
-    intro n hn
-    simpa using List.find?_eq_none.1 hf n hn
-
-theorem checkKinds_queryOnly {target : String} {nodes : List RawNode}
-    (h : checkKinds target nodes = .ok ()) : ∀ n ∈ nodes, queryOnly n = true := by
-  unfold checkKinds at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    · rename_i hf
-      intro n hn
-      simpa using List.find?_eq_none.1 hf n hn
+    intro n hn hv
+    simpa [hv] using List.find?_eq_none.1 hf n hn
 
 theorem roundA_ok {ds : Descriptors} {responses : List Response}
     {sqls : List (RawNode × String)} {asked : List Request} {mentioned : List Mentioned}
