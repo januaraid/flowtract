@@ -1,5 +1,5 @@
+import Flowtract.GoogleSql.Core.Lib.Time.Calendar
 import Flowtract.GoogleSql.Core.Lib.Time.Checked
-import Flowtract.GoogleSql.Core.Lib.Time.Text
 
 /-!
 # Flowtract.GoogleSql.Core.Lib.Time — functions on DATE, TIME, DATETIME and TIMESTAMP
@@ -14,7 +14,7 @@ zone, and those that read a text, are in `Core.Builtin.Time`; INTERVAL is in `Co
 namespace Flowtract.GoogleSql.Core
 
 /-- What the functions compute. The name of the constructor says what the function does; the SQL names are those of
-`TimeFn.text`.
+`TimeFn.name`.
 
 意味: 日付と時刻の関数。引数の型（DATE、DATETIME、TIMESTAMP）に従って計算する。`shift p` と `unshift p` は、単位 `p` をいくつか足す、引く。`diff p` は、間に越える
 境の数（TIMESTAMP では、ちょうどの単位の数）。`trunc p` は切り捨て。`time…` は、TIME についてのもの。 -/
@@ -26,7 +26,6 @@ inductive TimeFn where
   | timeShift (p : TimePart) | timeUnshift (p : TimePart) | timeDiff (p : TimePart) | timeTrunc (p : TimePart)
   | dateOf | datetimeOf | timeOf | timestampOf
   | dateOfParts | datetimeOfParts | timeOfParts
-  | text
   | dates (p : TimePart) | timestamps (p : TimePart)
   deriving DecidableEq, Repr
 
@@ -123,7 +122,6 @@ def table : TimeFn → List (List SqlType × SqlType)
   | .dateOfParts => [([.int64, .int64, .int64], .date)]
   | .datetimeOfParts => [([.int64, .int64, .int64, .int64, .int64, .int64], .datetime)]
   | .timeOfParts => [([.int64, .int64, .int64], .time)]
-  | .text => [([.date], .string), ([.time], .string), ([.datetime], .string), ([.timestamp], .string)]
   | .dates p =>
     if p = .day then [([.date, .date], .array .date), ([.date, .date, .int64], .array .date)]
     else if p = .week .sunday then [([.date, .date, .int64], .array .date)] else []
@@ -177,10 +175,6 @@ def raw : TimeFn → List Datum → Except Fault Datum
     else .error .argument
   | .timeOfParts, [.int h, .int m, .int s] =>
     if isClock h m s then .ok (.time (clockMicros h m s % dayMicros)) else .error .argument
-  | .text, [.date d] => .ok (.str (String.ofList (dateChars d)))
-  | .text, [.time t] => .ok (.str (String.ofList (timeChars t)))
-  | .text, [.datetime t] => .ok (.str (String.ofList (datetimeChars t)))
-  | .text, [.timestamp t] => .ok (.str (String.ofList (datetimeChars t ++ ['+', '0', '0'])))
   | .dates _, [.date a, .date b] => (steps a b 1).map fun l => .arr (l.map fun d => some (.date d))
   | .dates p, [.date a, .date b, .int n] =>
     (steps a b (if p = .day then n else 7 * n)).map fun l => .arr (l.map fun d => some (.date d))
@@ -205,7 +199,7 @@ def name : TimeFn → String
   | .timeShift p => "TIME_ADD " ++ p.text | .timeUnshift p => "TIME_SUB " ++ p.text | .timeDiff p => "TIME_DIFF " ++ p.text
   | .timeTrunc p => "TIME_TRUNC " ++ p.text
   | .dateOf | .dateOfParts => "DATE" | .datetimeOf | .datetimeOfParts => "DATETIME" | .timeOf | .timeOfParts => "TIME"
-  | .timestampOf => "TIMESTAMP" | .text => "STRING"
+  | .timestampOf => "TIMESTAMP"
   | .dates p => "GENERATE_DATE_ARRAY " ++ p.text | .timestamps p => "GENERATE_TIMESTAMP_ARRAY " ++ p.text
 
 /-- 意味: 関数の単位。単位を取らない関数では「なし」。 -/
@@ -232,7 +226,7 @@ def ctor (f : TimeFn) : Ctor :=
     | .extract _ => "extract" | .timeShift _ => "timeShift" | .timeUnshift _ => "timeUnshift" | .timeDiff _ => "timeDiff"
     | .timeTrunc _ => "timeTrunc" | .dateOf => "dateOf" | .datetimeOf => "datetimeOf" | .timeOf => "timeOf"
     | .timestampOf => "timestampOf" | .dateOfParts => "dateOfParts" | .datetimeOfParts => "datetimeOfParts"
-    | .timeOfParts => "timeOfParts" | .text => "text" | .dates _ => "dates" | .timestamps _ => "timestamps")
+    | .timeOfParts => "timeOfParts" | .dates _ => "dates" | .timestamps _ => "timestamps")
     (f.part?.toList.map partCtor)
 
 def code (f : TimeFn) : List Nat := f.ctorIdx :: f.part?.toList.map TimePart.num
@@ -452,7 +446,6 @@ example : of .dateOfParts [.int 2015, .int 2, .int 29] = .error .argument := rfl
 example : of .timeOfParts [.int 15, .int 30, .int 0] = .ok (some (.time 55800000000)) := rfl
 example : of (.timeShift .hour) [.time 84600000000, .int 1] = .ok (some (.time 1800000000)) := rfl
 example : of (.timeUnshift .hour) [.time 1800000000, .int 1] = .ok (some (.time 84600000000)) := rfl
-example : of .text [.timestamp 1230219000000000] = .ok (some (.str "2008-12-25 15:30:00+00")) := rfl
 example : of (.dates .day) [.date 17079, .date 17082] =
     .ok (some (.arr [some (.date 17079), some (.date 17080), some (.date 17081), some (.date 17082)])) := rfl
 example : of (.dates .day) [.date 17079, .date 17086, .int (-3)] = .ok (some (.arr [])) := rfl

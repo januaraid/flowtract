@@ -5,7 +5,7 @@ import Flowtract.GoogleSql.Core.Builtin.Time.Format
 # Flowtract.GoogleSql.Core.Builtin.Time — functions of dates and times that need a time zone, a format or the reading of a text
 
 Sources: the pages "Date functions", "Datetime functions", "Time functions", "Timestamp functions", "Array functions" and "Format elements" of the
-documentation. The value is known for the time zones of `zoneOf`, the format elements of `Moment.format` and the texts of `scan` and `stamp`.
+documentation. The value is known for the time zones of `zoneOf`, the format elements of `Moment.format` and the texts of `scan`, `readDatetime` and `instantOf`.
 Elsewhere only this is said: NULL gives NULL, the type of the result, that the clocks of two time zones differ by less than a day, and the
 range of a part (an hour lies between 0 and 23). Whether such a function fails is open: a time zone may be unknown to BigQuery, a text may not fit.
 -/
@@ -78,14 +78,12 @@ def answer : TimeFact → List Datum → Option (Option Datum)
   | .timestampAt, [.date d, .str z] => do some (some (.timestamp (← (← zoneOf z).toUtc (d * dayMicros))))
   | .timestampAt, [.datetime t, .str z] => do some (some (.timestamp (← (← zoneOf z).toUtc t)))
   | .timestampAt, [.str s, .str z] => do
-    match ← stamp s with
-    | (l, none) => some (some (.timestamp (← (← zoneOf z).toUtc l)))
+    match readDatetime s.toList with
+    | .value (.datetime l) => some (some (.timestamp (← (← zoneOf z).toUtc l)))
     | _ => none
   | .toTimestamp, [.timestamp t] | .toTimestamp, [.datetime t] => some (some (.timestamp t))
   | .toTimestamp, [.date d] => some (some (.timestamp (d * dayMicros)))
-  | .toTimestamp, [.str s] => do
-    let (l, z) ← stamp s
-    some (some (.timestamp (← (z.getD (.fixed 0)).toUtc l)))
+  | .toTimestamp, [.str s] => (instantOf s).map fun t => some (.timestamp t)
   | .formatDate, [.str f, .date d] => str? ({ day := some d } : Moment) f
   | .formatDate, [.str f, .datetime t] | .formatDatetime, [.str f, .datetime t] =>
     str? { day := some (t / dayMicros), time := some (t % dayMicros) } f
@@ -343,6 +341,8 @@ example : of .parseTimestamp [.str "%F %T", .str "2008-12-25 07:30:00", .str "-0
 example : of .toTimestamp [.str "2008-12-25 15:30:00+00"] = some (some christmas) ∧
     of .toTimestamp [.str "2008-12-25T15:30:00Z"] = some (some christmas) ∧
     of .toTimestamp [.str "2008-12-25 15:30:00.5 UTC"] = some (some (.timestamp 1230219000500000)) ∧
+    of .toTimestamp [.str "2008-12-26 00:30:00 Asia/Tokyo"] = some (some christmas) ∧
+    of .timestampAt [.str "2008-12-25 07:30:00", .str "-08:00"] = some (some christmas) ∧
     of .timestampAt [.str "2008-12-25 15:30:00", .str "America/Los_Angeles"] = none := by decide +kernel
 example : of .textAt [christmas, .str "Asia/Tokyo"] = some (some (.str "2008-12-26 00:30:00+09")) := by decide +kernel
 example : of .dateAt [christmas, .str "Asia/Tokyo"] = some (some (.date 14239)) := by decide +kernel

@@ -283,9 +283,9 @@ def RangeOf.Holds (r : RangeOf) (start stop : Option Int) : Prop :=
   (∀ a, start = some a → r.min ≤ a ∧ a ≤ r.max) ∧ (∀ b, stop = some b → r.min ≤ b ∧ b ≤ r.max) ∧
     ∀ a, start = some a → ∀ b, stop = some b → a < b
 
--- Written so that the kernel can compute it.
-instance (r : RangeOf) : (a b : Option Int) → Decidable (r.Holds a b)
-  | none, none => .isTrue ⟨nofun, nofun, nofun⟩
+/-- Written case by case, so that the kernel computes it. -/
+instance (r : RangeOf) : ∀ a b : Option Int, Decidable (r.Holds a b)
+  | none, none => .isTrue (by simp [RangeOf.Holds])
   | some a, none => decidable_of_iff (r.min ≤ a ∧ a ≤ r.max) (by simp [RangeOf.Holds])
   | none, some b => decidable_of_iff (r.min ≤ b ∧ b ≤ r.max) (by simp [RangeOf.Holds])
   | some a, some b => decidable_of_iff ((r.min ≤ a ∧ a ≤ r.max) ∧ (r.min ≤ b ∧ b ≤ r.max) ∧ a < b) (by simp [RangeOf.Holds])

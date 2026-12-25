@@ -5,6 +5,7 @@ import Flowtract.GoogleSql.Core.Lib.Time.Range
 import Flowtract.GoogleSql.Core.Lib.Number
 import Flowtract.GoogleSql.Core.Lib.Arr
 import Flowtract.GoogleSql.Core.Lib.Cast
+import Flowtract.GoogleSql.Core.Lib.Other
 
 /-!
 # Flowtract.GoogleSql.Core.Lib — all families of functions with a rigorous meaning
@@ -19,6 +20,7 @@ inductive LibFn where
   | number (f : NumberFn)
   | arr (f : ArrFn)
   | cast (f : CastFn)
+  | other (f : OtherFn)
   | interval (f : IntervalFn)
   | range (f : RangeFn)
   deriving DecidableEq, Repr
@@ -30,6 +32,7 @@ instance : Family LibFn where
     | .number f => Family.sig f
     | .arr f => Family.sig f
     | .cast f => Family.sig f
+    | .other f => Family.sig f
     | .interval f => Family.sig f
     | .range f => Family.sig f
   forms
@@ -38,6 +41,7 @@ instance : Family LibFn where
     | .number f => Family.forms f
     | .arr f => Family.forms f
     | .cast f => Family.forms f
+    | .other f => Family.forms f
     | .interval f => Family.forms f
     | .range f => Family.forms f
   app
@@ -46,6 +50,7 @@ instance : Family LibFn where
     | .number f => Family.app f
     | .arr f => Family.app f
     | .cast f => Family.app f
+    | .other f => Family.app f
     | .interval f => Family.app f
     | .range f => Family.app f
   total
@@ -54,6 +59,7 @@ instance : Family LibFn where
     | .number f => Family.total f
     | .arr f => Family.total f
     | .cast f => Family.total f
+    | .other f => Family.total f
     | .interval f => Family.total f
     | .range f => Family.total f
   measures
@@ -62,6 +68,7 @@ instance : Family LibFn where
     | .number f => Family.measures f
     | .arr f => Family.measures f
     | .cast f => Family.measures f
+    | .other f => Family.measures f
     | .interval f => Family.measures f
     | .range f => Family.measures f
   static
@@ -70,6 +77,7 @@ instance : Family LibFn where
     | .number f => Family.static f
     | .arr f => Family.static f
     | .cast f => Family.static f
+    | .other f => Family.static f
     | .interval f => Family.static f
     | .range f => Family.static f
   text
@@ -78,6 +86,7 @@ instance : Family LibFn where
     | .number f => Family.text f
     | .arr f => Family.text f
     | .cast f => Family.text f
+    | .other f => Family.text f
     | .interval f => Family.text f
     | .range f => Family.text f
   code
@@ -86,14 +95,16 @@ instance : Family LibFn where
     | .number f => 2 :: Family.code f
     | .arr f => 3 :: Family.code f
     | .cast f => 4 :: Family.code f
-    | .interval f => 5 :: Family.code f
-    | .range f => 6 :: Family.code f
+    | .other f => 5 :: Family.code f
+    | .interval f => 6 :: Family.code f
+    | .range f => 7 :: Family.code f
   ctor
     | .text f => .mk "text" [Family.ctor f]
     | .time f => .mk "time" [Family.ctor f]
     | .number f => .mk "number" [Family.ctor f]
     | .arr f => .mk "arr" [Family.ctor f]
     | .cast f => .mk "cast" [Family.ctor f]
+    | .other f => .mk "other" [Family.ctor f]
     | .interval f => .mk "interval" [Family.ctor f]
     | .range f => .mk "range" [Family.ctor f]
   forms_all {f _ _ hn} := by cases f <;> exact Family.forms_all (_few := hn)

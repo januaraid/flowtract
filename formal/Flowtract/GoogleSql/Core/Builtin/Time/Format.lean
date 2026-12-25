@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Builtin.Time.Zone
+import Flowtract.GoogleSql.Core.Lib.Cast.Read
 
 /-!
 # Flowtract.GoogleSql.Core.Builtin.Time.Format — texts of dates and times by a format, and the reading of texts
@@ -28,7 +29,7 @@ def monthNames : List String := ["January", "February", "March", "April", "May",
 /-- A number without leading zeros, and one of two places that begins with a space. -/
 def plainNo (n : Int) : List Char := (toString n.toNat).toList
 def spaced (n : Int) : List Char := if n < 10 then ' ' :: plainNo n else plainNo n
-def two (n : Int) : List Char := digits 2 n.toNat
+def two (n : Int) : List Char := padChars 2 n.toNat
 
 /-- 意味: 日付についての書式の要素が書く文字。 -/
 def dayElement (d : Int) (c : Char) : Option (List Char) :=
@@ -46,7 +47,7 @@ def dayElement (d : Int) (c : Char) : Option (List Char) :=
   | 'F' => some (plainNo y ++ '-' :: two m ++ '-' :: two k)
   | 'G' => if 1000 ≤ isoYear d then some (plainNo (isoYear d)) else none
   | 'g' => some (two (isoYear d % 100))
-  | 'j' => some (digits 3 (dayOfYear d).toNat)
+  | 'j' => some (padChars 3 (dayOfYear d).toNat)
   | 'm' => some (two m)
   | 'Q' => some (plainNo ((m - 1) / 3 + 1))
   | 'U' => some (two (weekOfYear .sunday d))
@@ -79,7 +80,7 @@ def timeElement (t : Int) (c : Char) : Option (List Char) :=
 
 /-- 意味: UTC との差（分）を、符号と時と分で書いたもの。 -/
 def offsetChars (sep : List Char) (z : Int) : List Char :=
-  (if z < 0 then '-' else '+') :: digits 2 (z.natAbs / 60) ++ sep ++ digits 2 (z.natAbs % 60)
+  (if z < 0 then '-' else '+') :: padChars 2 (z.natAbs / 60) ++ sep ++ padChars 2 (z.natAbs % 60)
 
 /-- 意味: `%Z` が書く文字。差が無ければ `UTC`、あれば `UTC+9`、`UTC+0530`。 -/
 def zoneChars (z : Int) : List Char :=
@@ -110,12 +111,12 @@ def secondsWith (t : Int) (c : Char) : Option (List Char) := do
   let n ← digit? c
   let unit := 10 ^ (6 - n)
   let f := (t % 1000000).toNat
-  if 1 ≤ n ∧ n ≤ 6 ∧ f % unit = 0 then some (two (t / 1000000 % 60) ++ '.' :: digits n (f / unit)) else none
+  if 1 ≤ n ∧ n ≤ 6 ∧ f % unit = 0 then some (two (t / 1000000 % 60) ++ '.' :: padChars n (f / unit)) else none
 
 /-- 意味: 書式 `f` で書いた文字列。どれかの要素の書き方が分からなければ「なし」。 -/
 def Moment.format (x : Moment) : List Char → Option (List Char)
   | [] => some []
-  | '%' :: 'E' :: '4' :: 'Y' :: r => do some (digits 4 (civil (← x.day)).1.toNat ++ (← x.format r))
+  | '%' :: 'E' :: '4' :: 'Y' :: r => do some (padChars 4 (civil (← x.day)).1.toNat ++ (← x.format r))
   | '%' :: 'E' :: 'z' :: r => do some (offsetChars [':'] (← x.zone) ++ (← x.format r))
   | '%' :: 'E' :: n :: 'S' :: r => do some ((← secondsWith (← x.time) n) ++ (← x.format r))
   | '%' :: c :: r => do some ((← x.element c) ++ (← x.format r))
@@ -183,37 +184,16 @@ def Fields.noTime (x : Fields) : Bool := x.hour.isNone && x.minute.isNone && x.s
 /-- 意味: 書式 `f` で文字列 `s` を読んだもの。 -/
 def parsed (f s : String) : Option Fields := scan (spelledOut f.toList) s.toList {}
 
-/-- A fraction of a second of one to six digits, and what follows it. -/
-def fractionOf (cs : List Char) : Option (Int × List Char) :=
-  match cs with
-  | '.' :: r =>
-    let ds := r.takeWhile fun c => (digit? c).isSome
-    if 1 ≤ ds.length ∧ ds.length ≤ 6 then
-      (readDigits ds.length r 0).map fun (n, rest) => (((n * 10 ^ (6 - ds.length) : Nat) : Int), rest)
-    else none
-  | r => some (0, r)
+/-- The text of a TIMESTAMP: as `CAST` reads it (`readTimestamp`), and with a name of `zoneOf` at the end.
 
-/-- 意味: 日付と時刻の文字列の後ろの、タイムゾーン。無ければ `none`。 -/
-def suffixZone : List Char → Option (Option Zone)
-  | [] => some none
-  | ['Z'] | ['z'] => some (some (.fixed 0))
-  | ' ' :: r => (zoneOf (String.ofList r)).bind fun z => if (offsetMinutes r).isNone then some (some z) else none
-  | r => (offsetMinutes r).map fun m => some (.fixed m)
-
-/-- The texts of a TIMESTAMP that are read: `YYYY-MM-DD`, or that with `HH:MM:SS`, a fraction and a time zone (documentation: "Data
-types", "Timestamp type", canonical format). Other permitted spellings, such as one digit for a month, are left open.
-
-意味: 文字列に書かれた日付と時刻と、書かれていればタイムゾーン。 -/
-def stamp (s : String) : Option (Int × Option Zone) := do
-  let cs := s.toList
-  let d ← (← scan (spelledOut ['%', 'F']) (cs.take 10) {}).date?
-  match cs.drop 10 with
-  | [] => some (d * dayMicros, none)
-  | c :: r =>
-    if c = ' ' ∨ c = 'T' then do
-      let t ← (← scan (spelledOut ['%', 'T']) (r.take 8) {}).time?
-      let (f, rest) ← fractionOf (r.drop 8)
-      some (d * dayMicros + t + f, ← suffixZone rest)
-    else none
+意味: 文字列に書かれた時刻。タイムゾーンが書かれていなければ、UTC の時刻とみる。読み方がここでは決まらなければ「なし」。 -/
+def instantOf (s : String) : Option Int :=
+  match readTimestamp s.toList, splitChars ' ' s.toList with
+  | .value (.timestamp t), _ => some t
+  | .unsettled, [day, clock, name] => if (offsetMinutes name).isSome then none else
+      match readDatetime (day ++ ' ' :: clock), zoneOf (String.ofList name) with
+      | .value (.datetime l), some z => z.toUtc l
+      | _, _ => none
+  | _, _ => none
 
 end Flowtract.GoogleSql.Core

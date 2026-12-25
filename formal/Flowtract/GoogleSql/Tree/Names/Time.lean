@@ -57,7 +57,7 @@ def timeOps : List ((String × List Int) × Op) :=
     ("datetime", .byForm false (orAt .datetimeOf .datetimeAt ++ [⟨none, 6, false, .lib (.time .datetimeOfParts)⟩])),
     ("time", .byForm false (orAt .timeOf .timeAt ++ [⟨none, 3, false, .lib (.time .timeOfParts)⟩])),
     ("timestamp", .byForm false [⟨none, 1, false, .builtin (.time .toTimestamp)⟩, ⟨none, 2, false, .builtin (.time .timestampAt)⟩]),
-    ("string", .byForm false (orAt .text .textAt)),
+    ("string", .byForm false [⟨none, 1, false, .builtin (.json .toText)⟩, ⟨none, 2, false, .builtin (.time .textAt)⟩]),
     ("format_date", fact .formatDate), ("format_datetime", fact .formatDatetime), ("format_timestamp", fact .formatDatetime),
     ("format_time", fact .formatTime), ("parse_date", fact .parseDate), ("parse_datetime", fact .parseDatetime),
     ("parse_time", fact .parseTime), ("parse_timestamp", fact .parseTimestamp), ("generate_date_array", lib (.dates .day)),

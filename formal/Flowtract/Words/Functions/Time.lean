@@ -44,7 +44,6 @@ reading_noun fnTimeTimestampOf : "時点への変換（TIMESTAMP）" := TimeFn.t
 reading_noun fnTimeDateOfParts : "年と月と日からの日付（DATE）" := TimeFn.dateOfParts
 reading_noun fnTimeDatetimeOfParts : "年から秒までの数からの日付と時刻（DATETIME）" := TimeFn.datetimeOfParts
 reading_noun fnTimeTimeOfParts : "時と分と秒からの時刻（TIME）" := TimeFn.timeOfParts
-reading_noun fnTimeText : "文字列への変換（STRING）" := TimeFn.text
 reading_phrase fnTimeShift (p : TimePart) : "{p}を単位とする加算（DATE_ADD）" := TimeFn.shift p
 reading_phrase fnTimeUnshift (p : TimePart) : "{p}を単位とする減算（DATE_SUB）" := TimeFn.unshift p
 reading_phrase fnTimeDiff (p : TimePart) : "{p}を単位とする差（DATE_DIFF）" := TimeFn.diff p
