@@ -411,6 +411,8 @@ END IF;
   実行の前からあるテーブルでは、既定の値が作成の文のとおりであることが、外部で確認する前提になる。更新が既定の値を作成と違うものに変えるノードは断る（4）。
 - `CREATE OR REPLACE TABLE` で、スクリプトがそれまでに作ったテーブルを、分割やクラスタ化の違うテーブルに置き換える文は断る（4）。BigQuery は、分割の種類が違う置き換えを拒む。先に `DROP TABLE` を書く。
   実行の前からあるテーブルについては、分割とクラスタ化が同じであることが、外部で確認する前提になる。
+- `LIKE`、`COPY`、`CLONE` の文に書いた `default_rounding_mode` は、元のテーブルの設定に優先し、後から加える列に効く。`LIKE` と `CLONE` で `ROUND_HALF_EVEN` を書き、元に、桁数の指定があって丸め方の書かれていない列があれば断る（4）。
+  Dataform のノードの `additionalOptions` に `default_rounding_mode` があるとき、そのテーブルに桁数の指定のある列を加える文と、そのテーブルの設定を引き継ぐ `LIKE`、`COPY`、`CLONE` も断る。
 - 読み飛ばす `GRANT` と `ALTER … SET OPTIONS` が、対象を、プロジェクトの作るものと違う種類で呼ぶなら断る（4）。たとえば、テーブルのノードへの `ALTER VIEW` である。種類が分からない対象では、種類が合うことが前提になる。
 - `ALTER TABLE` の `ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`ALTER COLUMN` の `DROP NOT NULL`・`SET DEFAULT`・`DROP DEFAULT`・`SET DATA TYPE`
   （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。文が成功することは、外部で確認する前提になる。
