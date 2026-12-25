@@ -91,6 +91,7 @@ reading_noun asMark : "何に頼るかの印"
 reading_phrase asMarkContract : "外部契約に頼ることを示す印" := Mark.contract
 reading_phrase asMarkSize (k : GoogleSql.Core.SizeKind) : "{k}についての前提に頼ることを示す印" := Mark.size k
 reading_phrase asMarkUnprotected : "条件に守られない式があることを示す印" := Mark.unprotected
+reading_phrase asMarkLimit (k : GoogleSql.Tree.DataLimit) : "データによる上限のある呼び出し（{k}）があることを示す印" := Mark.limit k
 reading_phrase asMarkLaterRead : "テーブルができた後に読む論理ビューかマテリアライズドビューであることを示す印" := Mark.laterRead
 reading_phrase asMarkState : "実行の前からあるテーブルの列に頼ることを示す印" := Mark.state
 reading_phrase asMarkZone : "既定のタイムゾーンが UTC であることに頼ることを示す印" := Mark.zone

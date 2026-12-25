@@ -28,6 +28,7 @@ import Flowtract.Extract
 import Flowtract.SemanticsDigest
 import Flowtract.Table
 import Flowtract.GoogleSql.Tree.Examples
+import Flowtract.GoogleSql.Core.Grounds
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
 import Flowtract.Translate.Faithful
@@ -3633,6 +3634,33 @@ def requirements : List Entry := [
           technical := "契約に従うどの世界についても、1 つのノードでだけ、これらの関数の値を、分かっていることに合う別の値に替えた世界があり、その世界も契約に従う（own_free）。証明目標は、そのすべてにわたる。結果が引数だけで決まる関数については、どの 2 つのノードでも値が同じである（shared）。"
           trust := "どの関数の結果が引数だけで決まるか（BuiltinFn.lasting）は、公式の文書から取ったものである。" },
         statements := [``Flowtract.GoogleSql.Core.RunWorld.own_free, ``Flowtract.GoogleSql.Core.RunWorld.shared] },
+      { title := "関数が失敗しないとみなす根拠を関数ごとに記録し、根拠の無い関数は、どの引数でも失敗しうるとする",
+        description := {
+          summary := "ある引数で関数が失敗しないことは、証明ではなく、根拠に基づいて信頼する。根拠は、失敗する場合を挙げるか、失敗しないと述べる公式文書のページ、公開されている GoogleSQL のソース、BigQuery が結果を返した観測のどれかで、関数ごとに記録する。根拠の無い関数は、どの引数でも失敗しうるものとして扱う。"
+          scene := some {
+            who := "正常に実行されるという証明を、どこまで頼ってよいか判断する人"
+            situation := "公式文書のページに、失敗について何も書かれていない関数を使っている"
+            wants := "その関数が失敗しないとされているのが、何に基づくのかを確かめる" }
+          confirm := [
+            { what := "根拠に挙げたページ、ソース、観測が、モデルの述べる失敗の場合と合っていること"
+              how := "関数ごとの根拠の一覧を読み、公式文書と、公開されているソースに照らす" }]
+          technical := "契約のある外部の集約関数のほかの、すべての行ごとの関数、集約関数、窓関数について述べる。根拠の一覧は、関数の種類のすべてを挙げて定めるので、新しい関数は、根拠を書かなければ加えられない。"
+          limits := "根拠が正しいことや、十分であることは、証明していない。"
+          trust := "ページがすべての失敗を挙げているとは限らず、BigQuery が公開されているソースと一致するとも限らない。観測は有限回である。" },
+        statements := [``Flowtract.GoogleSql.Core.Fn.grounded, ``Flowtract.GoogleSql.Core.BuiltinFn.grounded, ``Flowtract.GoogleSql.Core.AggFn.grounded,
+          ``Flowtract.GoogleSql.Core.PosFn.grounded] },
+      { title := "深い JSON や長い LIKE のパターンによる失敗は、短いデータと、JSON を含まない型の値では、前提を加えずに除ける",
+        description := {
+          summary := "BigQuery は、STRING に書いた JSON の入れ子が 1,000 段を、JSON の値の入れ子が 500 段を超えると失敗し、非常に長い LIKE のパターンでも失敗する。モデルは、これらを、データによって起こりうる失敗として扱う。短い文字列、かっこの少ない文字列、JSON を含まない型の値、短いパターンでは起こらないことを示せる。"
+          scene := some {
+            who := "外部から届いた JSON を文字列のまま保存しているテーブルから、値を取り出すデータ開発者"
+            situation := "届く JSON の深さに、決まった上限が無い"
+            wants := "深すぎる JSON が 1 件届いただけで処理全体が失敗することに、検証の段階で気付く" }
+          technical := "定理は、それぞれの場合に、深さや長さの判定が偽になることを述べる。上限を超えうるときは、列についての前提を置くか、深すぎる文字列を NULL にする SAFE.PARSE_JSON を通して読むように SQL を直す。"
+          limits := "LIKE について、モデルは、1,000 文字を超えるパターンのすべてで失敗を許す。BigQuery では、それより長いパターンが成功することもある。"
+          trust := "文字列の中の JSON の深さの数え方は、公開されているソースの読み方に基づく。BigQuery が同じように数えることは、証明していない。" },
+        statements := [``Flowtract.GoogleSql.Core.deepText_short, ``Flowtract.GoogleSql.Core.deepText_brackets, ``Flowtract.GoogleSql.Core.tooDeep_typed,
+          ``Flowtract.GoogleSql.Core.JsonFact.valueDeep_typed, ``Flowtract.GoogleSql.Core.JsonFact.changeDeep_one, ``Flowtract.GoogleSql.Core.TextFact.like_succeeds] },
       { title := "テーブルを読むビューを後で読むときには、外部の関数が実行のときと違う結果を返してよいものとして扱う",
         description := {
           summary := "外部の関数の契約が、1 回の実行の全体で同じ引数に同じ結果を返すと約束していても、その約束は、テーブルを作る実行の中と、その後にビューを読むときの中とで、別々に成り立つ。両者の間には及ばない。"
@@ -4752,7 +4780,7 @@ def requirements : List Entry := [
             situation := "「範囲内」と出た最終テーブルの上流に、機械学習の予測を呼び出すテーブルがある"
             wants := "そのテーブルの検証が、予測の契約が守られることを外で確かめて初めて使えると、要件を書き始める前に知る" }
           technical := "印は、その対象についての translate の変換の結果から取り出す。診断が別に判断することは無い。契約の名前と、もとになったノードは、対象ごとの診断にだけ現れ、集計には、印と件数だけが載る。文字の出力では、最終テーブルは初めの一覧に、途中のテーブルはノードの一覧に、印の行が続く。"
-          limits := "条件に守られない式の印は、失敗が実際に起きることを意味しない。モデルがその失敗を許すので、正常実行の証明で除く必要が生じうることを知らせる。集計は、最終テーブル（対象を指定したときはその対象）だけを数えるので、途中のテーブルの印は入らない。" },
+          limits := "条件に守られない式の印と、データによる上限の印は、失敗が実際に起きることを意味しない。モデルがその失敗を許すので、正常実行の証明で除く必要が生じうることを知らせる。集計は、最終テーブル（対象を指定したときはその対象）だけを数えるので、途中のテーブルの印は入らない。" },
         statements := [``Flowtract.Assess.contract_marked, ``Flowtract.Assess.marks_shown, ``Flowtract.Assess.marks_summarised] },
       { title := "変換が解析済みの文を断る理由は、その文の診断が挙げる妨げの中に必ずあり、全体を調べられなかった文は、そうと示される",
         description := {
@@ -4930,6 +4958,18 @@ def requirements : List Entry := [
             wants := "その結果が、外部の処理の何に頼っているかを、一覧で知る" }
           limits := "証明が契約を論理的に必要とするかどうかは判定しない。宣言されて証明目標に入った契約は、すべて挙げる。行も列も変えないので変換が読み飛ばした文が成功するという前提は、種類とテーブルの名前で示し、5 つの出どころのどれとも書かない。増分更新のテーブルの、更新の前に期待するスキーマについては、この条件の命題は述べない。" },
         statements := [``Flowtract.Verify.declared_listed] },
+      { title := "読み飛ばした文の成功は正常実行の保証に含まれないことを、正常実行の結果のところで、文とノードを挙げて示す。その文が失敗したスクリプトは、成功した実行に数えない",
+        description := {
+          summary := "行も列も変えず、後の文もそれに依らない文だけを読み飛ばす。説明や札の設定と、あらかじめ用意された役割を与える GRANT である。後の文か後で読む人に影響しうる文と設定（REVOKE、期限、丸め方、閲覧の制限など）は、理由とともに終了コード 4 で断る。"
+          technical := "読み飛ばした文の後に残る文が無いことと、その文が必ず挙がることは passOver_noted が、報告の中の場所は passed_beside_run が述べる。読み飛ばした文を含めたスクリプトの成功する実行は、それらを除いたスクリプトの成功する実行とちょうど同じである（done_exact）。失敗したスクリプトに残るのは、失敗した文より前の文がしたことだけである（failed_prefix）。"
+          limits := "失敗した実行の後のテーブルについては、何も保証しない。先に書いたテーブルは残りうる。"
+          trust := "どの文とどの設定が後の文に影響しないかは、BigQuery の公式文書から決めた一覧であり、証明の対象ではない。"
+          scene := some {
+            who := "正常実行が証明済みという結果を受け取ったデータ開発者"
+            situation := "テーブルを作った後に、閲覧の権限を与える文を送っている"
+            wants := "権限を与える文の失敗は保証の外にあり、自分で確かめる必要があると、結果を見たその場で知る" } },
+        statements := [``Flowtract.Verify.passed_beside_run, ``Flowtract.GoogleSql.Tree.passOver_noted, ``Flowtract.GoogleSql.Tree.Script.Passing.done_exact,
+          ``Flowtract.GoogleSql.Tree.Script.Passing.failed_prefix] },
       { title := "画面は、契約に頼る証明済みを無条件の証明済みと違う印と言葉で示し、契約の名前を添え、外部で確認する前提を出どころとともに並べる",
         description := {
           summary := "契約に頼る証明済みは、要件、条件、命題のどれについても、どの画面でも「証明済み（外部契約が前提）」と書くか、無条件の証明済みとは形の違う印で示し、件数も分けて数える。概要の最初の結論と、証明済みのものがある検証対象の要件のページでは、契約の名前も述べる。前提の表には、検証結果が挙げるどの種類の前提にも行があり、出どころを違う言葉で示す。画面が知らない種類や出どころの前提も、そのことを述べて示す。成果物の読み取りが確認を求めること（組み込みのマクロを置き換えうるマクロ、確認していないツールの版など）も、同じ表に並べる。実行の時点を名指しする命題と前提には、その文を添える。"
