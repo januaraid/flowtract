@@ -1620,7 +1620,7 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
-見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。式の一部を変数の値によって計算したり
+見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。式の一部を変数の値によって計算したり
 しなかったりする文は、`unprotected` なら断る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。
 作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
@@ -1634,7 +1634,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
     let x ← it.effect env s m
     match firstOnlyCase? (x.2.tables.map (·.name) ++ x.2.dropped ++ x.2.ended) with
     | some (a, b) => refuse (.written (some b) a)
-    | none => .ok (x.1, { x.2 with notes := x.2.notes ++ environmentNotes it.sql m })
+    | none => .ok (x.1, { x.2 with notes := x.2.notes ++ environmentNotes it.sql m ++ env.claims m })
 
 /-! ## Nothing is lost -/
 

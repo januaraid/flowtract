@@ -72,6 +72,28 @@ def Datum.isTimestamp : Datum → Bool
   | .timestamp _ => true
   | _ => false
 
+/-- Whether the text can hold a number that is not a short whole one: a point, a digit before `e`, a minus before 0, or more than 18 digits in a row (`n` digits
+stand before). A text inside quotation marks is looked at like the rest, which is on the safe side.
+
+意味: JSON を書いた文字列に、18 桁までの整数でない数がありうること。`n` は、直前に並ぶ数字の個数。引用符の中の文字も見る。 -/
+def wideNumber (n : Nat) : List Char → Bool
+  | [] => false
+  | '-' :: '0' :: _ => true
+  | c :: cs => if c.isDigit then decide (18 ≤ n) || wideNumber (n + 1) cs else c = '.' || (decide (0 < n) && (c = 'e' || c = 'E')) || wideNumber 0 cs
+
+/-- What is written with digits that no page gives: a FLOAT64, a GEOGRAPHY, a number in a JSON that is not a short whole one.
+
+意味: 文字列や JSON に書いたときの桁を、文書が定めていない値。FLOAT64、GEOGRAPHY、短い整数でない数を含みうる JSON。 -/
+def Datum.isApprox : Datum → Bool
+  | .float _ | .geography _ => true
+  | .json s => wideNumber 0 s.toList
+  | _ => false
+
+/-- 意味: `isApprox` の値と、NUMERIC、BIGNUMERIC の値。JSON の中では、これらも、丸めた数として書かれうる。 -/
+def Datum.isWide : Datum → Bool
+  | .numeric _ | .bignumeric _ => true
+  | d => d.isApprox
+
 /-- What is said about one function.
 
 意味: 値を定めきっていない組み込み関数について、分かっていること。
@@ -239,7 +261,7 @@ def text : Rest → String
   | .zoneRules => "the rules of a named time zone"
   | .session => "the user (SESSION_USER)"
   | .keys => "a key in Cloud KMS"
-  | .engine => "the version of the engine (the last digits of a computed FLOAT64, the text of a FLOAT64, computed shapes and measures of GEOGRAPHY, estimates from sketches, compressed bytes, the list of public suffixes)"
+  | .engine => "the version of the engine (the last digits of a computed FLOAT64, the text of a FLOAT64, of a GEOGRAPHY and of a number in a JSON, computed shapes and measures of GEOGRAPHY, estimates from sketches, compressed bytes, the list of public suffixes)"
   | .unknown => "something the documentation leaves open"
 
 /-- 意味: `text` の日本語。 -/
@@ -249,7 +271,7 @@ def ja : Rest → String
   | .zoneRules => "名前で指定したタイムゾーンの規則"
   | .session => "実行する人（SESSION_USER）"
   | .keys => "Cloud KMS の鍵"
-  | .engine => "BigQuery の版（計算した FLOAT64 の最後の桁、FLOAT64 を書いた文字列、計算した GEOGRAPHY の形と計測値、スケッチからの推定値、圧縮したバイト列、公開サフィックスの一覧）"
+  | .engine => "BigQuery の版（計算した FLOAT64 の最後の桁、FLOAT64、GEOGRAPHY、JSON の中の数を書いた文字列、計算した GEOGRAPHY の形と計測値、スケッチからの推定値、圧縮したバイト列、公開サフィックスの一覧）"
   | .unknown => "文書が定めていないこと"
 
 def all : List Rest := [.moment, .defaultZone, .zoneRules, .session, .keys, .engine, .unknown]

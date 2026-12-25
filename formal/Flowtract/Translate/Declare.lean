@@ -368,6 +368,7 @@ def Registration.extern (r : Registration) (c : ContractDecl) : Tree.Extern wher
   contract := c.contract
   given := if r.kind.isTable then givenBy c (declaredOptions r.fn r.decls) else []
   spelling := some ⟨r.fn, groupOf r.place = "routine", kindOf c.form ≠ .rowwise || c.placement.isSome⟩
+  repeats := c.same.isSome
 
 /-- 意味: 解析器が初めから持つ関数についての契約 `c` の対応。名前と、引数と結果の型で見分ける。 -/
 def ownExtern (c : ContractDecl) : Tree.Extern where

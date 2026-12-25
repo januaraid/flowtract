@@ -154,7 +154,7 @@ theorem meantName_iff (name : String) :
 
 /-- 意味: 変換が読む種類のノードの名前。解析器の答えを読む規則の表（式と走査）そのものから取り出す。 -/
 def readNodes : List String :=
-  let env : GoogleSql.Tree.Env := ⟨fun _ _ _ => [], fun _ => true, {}⟩
+  let env : GoogleSql.Tree.Env := { call := fun _ _ _ => [], type := fun _ => true, spelling := {} }
   let (e, s) := GoogleSql.Tree.rules env 0
   (GoogleSql.Tree.exprArms env e s).map (·.name) ++ (GoogleSql.Tree.scanArms env e s).map (·.name)
 
