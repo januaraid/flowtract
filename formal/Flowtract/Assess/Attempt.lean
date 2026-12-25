@@ -279,7 +279,7 @@ def fixed (s : Shared) (i : StepInput) : M Fixed := do
   let external := tr.sources.filter fun n => Translate.isExternal cs n && !declared.any (·.table = n)
   let sources ← Translate.sourcesOf declared (tr.sources.filter (¬ external.contains ·))
   let nodes ← closureNodes s.nodes tr.closure
-  Translate.checkKinds tr.name nodes
+  Translate.checkKinds nodes
   let sqls ← Translate.nodeSqls nodes
   pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
 
@@ -341,7 +341,7 @@ def attempt (sha : ByteArray → String) (s : Shared) (c : Option (Converted sha
               (⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], [], []⟩ : Partial c.ds c.cs) with
           | .error e => .error e
           | .ok p =>
-            match finished sha i f p with
+            match finished sha i f (p.settled f.static.tr.name) with
             | .error e => .error e
             | .ok d => .ok (f.static.inv.format, (f.static.inv.get .out).isSome, d)
     else Translate.run sha i
@@ -569,8 +569,8 @@ theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantF
         cases y with
         | error e => rfl
         | ok p =>
-          show (match finished sha j f p with | .error e => _ | .ok d => _) = (match Translate.finished sha j f p.plain with | .error e => _ | .ok d => _)
-          rw [finished_eq sha j f hf p]
+          show (match finished sha j f (p.settled f.static.tr.name) with | .error e => _ | .ok d => _) = (match Translate.finished sha j f (p.plain.settled f.static.tr.name) with | .error e => _ | .ok d => _)
+          rw [finished_eq sha j f hf, Partial.settled_plain]
   · rfl
 
 theorem attempt_of {sha : ByteArray → String} {i j : StepInput} {wantInc wantFr : Bool} {s : Shared} (hs : s = Shared.of sha i wantInc wantFr)

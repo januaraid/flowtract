@@ -965,7 +965,7 @@ def document (i : Input) (g : Origin) (r : Report) (x : Implementation)
           ("compiledArtifacts", .arr (i.translation.artifacts.map fun a =>
             .obj [("option", .str a.1), ("name", .str a.2.1)])),
           ("analyzer", strs GoogleSql.Analyzer.pinnedIdentityLines)]),
-       ("targetScope", if viewTarget i.model then .str viewScope else .null),
+       ("targetScope", if viewTarget i.translation then .str viewScope else .null),
        ("implementation", x.toJson),
        ("sources", sourcesJson src)] ++
       resultMembers i r ++

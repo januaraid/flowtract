@@ -95,7 +95,7 @@ def Feature.cls : Feature → Class
   | .matter m =>
     match m with
     | .nodeKind | .incrementalUpdate | .surroundingSql | .updateMethod | .artifact | .unknownType | .conversion
-    | .viewOverTable | .declaration | .externalTableColumns | .spelling | .constantForm
+    | .declaration | .externalTableColumns | .spelling | .constantForm
     | .typeOperation | .outputColumn | .nesting => .unsupported
     | .missingContract | .contractMismatch => .additionalDefinition
     | .missingSql | .duplicateNode | .undeclaredDependency | .nodeAndSource | .updateDeclaration
@@ -701,7 +701,7 @@ def artifactObstacles (n : RawNode) : List Obstacle :=
   (if Adapter.missingResultKind n.kind then
     [⟨.matter .missingCompileResult, none, .artifact, Adapter.kindName n.kind⟩]
    else n.unsupported.map fun f => ⟨Feature.ofSetting f.1, none, .artifact, f.1 ++ ": " ++ f.2⟩) ++
-  (match Translate.checkKinds "" [n] with
+  (match Translate.checkKinds [n] with
    | .ok _ => []
    | .error s => [{ ofStop none s with feature := .matter .surroundingSql, basis := .artifact }]) ++
   (if n.compiledSql.isNone && Adapter.supportedNodeKind n.kind then
@@ -749,16 +749,18 @@ def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (P
     | _ => [ofStop (some .statements) stop]
 
 /-- 意味: 前後に文を実行するノードと更新するノードの、文についての妨げ。文の読み取りは `translate` のもの（`Translate.scriptStep`）そのもので
-ある。クエリに妨げがあるあいだは、文を調べず、調べていないことを妨げとして挙げる。 -/
-def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode) (parts : List PartReport) : Progress (List Obstacle) :=
+ある。文の並びを読めれば、クエリはその中で変換できたことになり、クエリだけを切り出して解析したときの妨げ（前の文が宣言した変数を知らない、など）は
+挙げない。読めなければ、文の理由と、クエリを解析して見つけた理由を挙げる。依存先の列が分からないあいだは、文を調べず、調べていないことを妨げとして
+挙げる。 -/
+def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode) (parts : List PartReport) : Progress (List PartReport × List Obstacle) :=
   let skipped := (⟨.matter .notExamined, some .statements, .artifact,
-    "the statements this node sends beside its query were not examined, because of the other obstacles of this node or of a table it depends on; obstacles in them are not known"⟩ : Obstacle)
-  if Translate.queryOnly n then .done []
-  else if parts.isEmpty || !parts.all (·.converted) then .done [skipped]
+    "the statements this node sends beside its query were not examined, because the columns of a table it depends on are not known; obstacles in them are not known"⟩ : Obstacle)
+  if Translate.queryOnly n then .done (parts, [])
+  else if parts.isEmpty then .done (parts, [skipped])
   else
     let deps := n.declaredDeps.filter fun d => !(p.externalsOf n).contains d
     let tables := deps.filterMap fun d => match known p done .statements d with | .table t => some t | .missing _ => none
-    if tables.length ≠ deps.length then .done [skipped]
+    if tables.length ≠ deps.length then .done (parts, [skipped])
     else
       let moved := deps.filter fun d => ((p.look d).bind (·.incremental)).isSome
       let D := tables.foldl (init := Translate.treeDecls tables p.contracts) fun D t =>
@@ -768,7 +770,10 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
       let x : Translate.Mentioned := ⟨n, "", ⟨"", .analyze, ByteArray.empty⟩, [], ByteArray.empty⟩
       match Translate.scriptStep (fun _ => "") p.descriptors responses p.contracts names D moved tables x with
       | .ok (.wait rs) => .need rs
-      | .ok (.done ..) => .done []
+      | .ok (.done d cols _) =>
+        .done (parts.map fun q => { q with
+          converted := true, obstacles := [], basis := .analysis, columns := some (Translate.outputTable n.name cols)
+          underContract := (q.underContract ++ d.calls.map fun c => Feature.ofSqlFunction (Feature.upper c.fn)).eraseDups }, [])
       | .error stop =>
         let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path⟩
         let texts (cols : List String) (path : Adapter.RunPath) : List String := (n.jobs (n.destination cols) path).getD []
@@ -781,7 +786,10 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
               (unreadJob (desk "incremental") 0 (.start n.name (some (own.cols, own.limits))) (texts cols .incremental)).or
                 (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
-        .done (refusedStatement D stop found)
+        let reasons := refusedStatement D stop found
+        .done (parts.map fun q => { q with
+          converted := false
+          obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }, reasons)
 
 /-- 意味: 宣言された依存先のうち、どのクエリも読まないもの。契約が名前を挙げるモデルとルーチンは含めない。妨げではない。クエリが
 読むテーブルが分からないときは空。 -/
@@ -836,7 +844,7 @@ def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
   else
     match diagnoseStatements p pool done n parts with
     | .need rs => .need rs
-    | .done found => .done (assemble p n parts found)
+    | .done (parts, found) => .done (assemble p n parts found)
 
 /-! ## The rounds -/
 

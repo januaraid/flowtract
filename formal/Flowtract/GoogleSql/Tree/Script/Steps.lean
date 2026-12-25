@@ -189,9 +189,10 @@ theorem scan_target {m m' : Meaning} {T T' : Tables} {t : Target} (h : ∀ r, T 
 
 /-- 題名: 行を変える文のノードには、その文に許される結果がちょうど許される
 
-変数: `t` 文が読む版のテーブル
-変数: `d` 文
-変数: `next` 書く版の名前 -/
+変数:
+* `t` — 文が読む版のテーブル
+* `d` — 文
+* `next` — 書く版の名前 -/
 theorem dml_carries (hP : ∀ n, Helpers (M n)) {t : Target} {d : Dml} (ht : t.sound = true) (hd : d.sound t = true) {next : String}
     (hview : ∀ s, its.lookup t.name ≠ some (.view s)) (hnd : ((d.nodes next t).map (·.name)).Nodup)
     (hon : d.only (fun n => !((d.nodes next t).map (·.name)).contains n) = true) (hname : t.name ∉ (d.nodes next t).map (·.name))
@@ -700,10 +701,11 @@ def Fits (ts : List SqlType) (C : Except Err (List Stored) → Prop) : Prop :=
 
 /-- 題名: 文のノードには、その文に許される結果がちょうど許される
 
-変数: `c` 文
-変数: `vers` 書くテーブルの新しい版の名前
-変数: `h` 補助のノードの名前
-変数: `its` それまでに実行したノードの内容 -/
+変数:
+* `c` — 文
+* `vers` — 書くテーブルの新しい版の名前
+* `h` — 補助のノードの名前
+* `its` — それまでに実行したノードの内容 -/
 theorem command_carries (hP : ∀ n, Helpers (M n)) {c : Command} {vers : List String} {h : String} (hc : c.sound = true) (hd : ∀ n q, c ≠ .drop n q)
     (hv : vers.length = c.writes.length) (hnd : ((c.nodes vers h).1.map (·.name)).Nodup)
     (hon : c.only (fun n => !((c.nodes vers h).1.map (·.name)).contains n) = true)

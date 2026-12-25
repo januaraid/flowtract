@@ -540,7 +540,7 @@ theorem reports_same_items (i : Input) (g : Origin) (r : Report) (k : ItemKind) 
   have hc : ((textSections i r).flatMap (·.kinds)).count k = 1 := by cases k <;> rfl
   refine ⟨?_, hc, ?_⟩
   · unfold reportJson
-    by_cases hv : viewTarget i.model <;> simp only [hv, ↓reduceIte, Bool.false_eq_true] <;> cases k
+    by_cases hv : viewTarget i.translation <;> simp only [hv, ↓reduceIte, Bool.false_eq_true] <;> cases k
     case pos.normalExecution | neg.normalExecution =>
       simp only [jsonItems, resultMembers, reportItems]
       cases runRow r <;> rfl
@@ -613,7 +613,7 @@ theorem reportJson_no_result (i : Input) (g : Origin) (o : Cli.Outcome)
   all_goals
     constructor
     · rfl
-    · unfold reportJson; by_cases hv : viewTarget i.model <;> simp [hv, basisMembers] <;> rfl
+    · unfold reportJson; by_cases hv : viewTarget i.translation <;> simp [hv, basisMembers] <;> rfl
 
 /-- 題名: 中断の機械可読の理由が同じなら、中断させた上限の種類（時間かメモリか）も同じである
 
