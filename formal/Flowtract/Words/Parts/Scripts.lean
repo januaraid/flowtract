@@ -28,10 +28,10 @@ reading_phrase scClosed (b : Bool) (bs : List Bool) :
     "始まりを真、終わりを偽とした並び{bs}は、交互で、終わりで閉じている（並びの前に始まっているか：{b}）" := Tree.Closed b bs
 reading_phrase scBegins : "文からトランザクションの始まりか終わりかを取り出す関数（どちらでもなければ値なし）" := Tree.Cut.begins?
 reading_phrase scHiding (s : Tree.Scope) (ns : List String) : "{s}から変数{ns}を除いたもの" := s.hiding ns
-reading_phrase scFill (ps : List (Option String × String)) (a : Tree.Dynamic.At) (n : Nat) (ts : List Tree.Dynamic.Token) :
+reading_phrase scFill (ps : List (Option String × String)) (a : Tree.Dynamic.At) (n : Nat) (ts : List Lex.Piece) :
     "部分の並び{ts}のパラメーターを、値{ps}の変数で置き換えた文字の並び（{a}から、{n}番目の ? から数え、置き換えられなければ値なし）" := Tree.Dynamic.fill ps a n ts
 reading_phrase scPlain : "パラメーターの印の後ではない所" := Tree.Dynamic.At.plain
-reading_phrase scLex (cs : List Char) : "部分に切った{cs}" := Tree.Dynamic.lex cs
+reading_phrase scLex (cs : List Char) : "部分に切った{cs}" := Lex.lex cs
 
 reading_names Flowtract.GoogleSql.Tree.undeclared_refused : "served" => "宣言一覧", "st" => "途中の状態", "what" => "文の種類", "statement" => "処理名",
   "args" => "引数の式", "v" => "結果用の変数", "all" => "全部の変数", "start" => "文の始まり"
