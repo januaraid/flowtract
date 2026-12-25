@@ -260,8 +260,8 @@ theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w
     · rename_i h2; cases h
       exact ⟨_, _, _, Desk.jobs_ok h1, h2⟩
 
-theorem scripted_done {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts ex d cols ex'}
-    (h : scripted sha moved tables x source parts ex = .ok (.done d cols ex')) :
+theorem scripted_done {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts notes ex d cols ex'}
+    (h : scripted sha moved tables x source parts notes ex = .ok (.done d cols ex')) :
     d.raw = x.node ∧ d.sql = x.sql ∧ d.tables = tables ∧ d.source = source ∧ ∀ t ∈ d.reads, t ∈ tables.map (·.table) := by
   unfold scripted at h
   obtain ⟨a, -, h⟩ := bind_ok h

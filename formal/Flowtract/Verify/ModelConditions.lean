@@ -36,6 +36,7 @@ inductive Topic where
   | expiration
   | contracts
   | capacity
+  | statements
   | other (text : String)
   deriving DecidableEq, Repr
 
@@ -52,6 +53,7 @@ def Topic.nameJa : Topic → String
   | .expiration => "テーブルと行の期限"
   | .contracts => "外部の処理の契約"
   | .capacity => "実行環境の容量"
+  | .statements => "行と列を変えない文の成功"
   | .other _ => "その他"
 
 /-- 意味: 確認する内容を述べる文（日本語）。知らない文は、書かれていたまま。 -/
@@ -67,6 +69,7 @@ def Topic.textJa : Topic → String
   | .expiration => "既存のテーブルやデータセットに設定された期限によって、検証したテーブルやその行が消えないこと。"
   | .contracts => "外部の関数やモデルの実際の結果が、プロジェクトの宣言した契約を満たすこと。"
   | .capacity => "行や要素を数える処理の対象の数が、INT64 に収まること。"
+  | .statements => "ノードが送る文のうち、行も列も変えないもの（権限、説明、ラベルの設定）が、対象が在り、権限が足りて、成功すること。失敗すると、後の文は実行されない。"
   | .other t => t
 
 /-- 意味: 報告の外部の前提 1 件。種類の語、文、関わるテーブル。 -/
@@ -96,6 +99,7 @@ def topicOf (e : Entry) : Topic :=
   else if e.kind = "sqlValidity" ∨ e.kind = "sqlValidityScope" then .validity
   else if e.kind = "contract" then .contracts
   else if e.kind = "executionEnvironment" then .capacity
+  else if e.kind = "statementSuccess" then .statements
   else match readingTopics.find? (·.1 == e.text) with
     | some x => x.2
     | none => .other e.text

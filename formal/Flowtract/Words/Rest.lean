@@ -82,6 +82,7 @@ reading_phrase contractsJsonWords (cs : List Translate.ContractDecl) : "契約{c
 reading_phrase contractsOfJsonWords (j : Adapter.Json) : "受け渡しの文書{j}から契約の並びを読んだ結果" := Translate.contractsOfJson j
 reading_phrase exampleContractsWords : "例に使う契約の並び" := Translate.exampleContracts
 reading_phrase deliveredConstants (d : Translate.Delivered) : "{d}の使うプロジェクトの定数" := d.constants
+reading_phrase deliveredStatements (d : Translate.Delivered) : "{d}の、行も列も変えない文が成功するという前提" := d.statementPremises
 reading_phrase deliveredReading (d : Translate.Delivered) : "{d}の読み取りの前提" := d.readingPremises
 reading_phrase constantsContracts (c : Translate.ProjectConstants) : "{c}の契約の定数の名前" := c.contracts
 reading_noun placeWord : "関数の登録の場所" note "名前空間の並びと、その中での名前。" := Translate.Place
@@ -126,6 +127,7 @@ reading_phrase printedContract (s : String) (c : Translate.ContractDecl) : "{c}�
 reading_phrase printedEnvironment (k : SizeKind) (ns : List String) : "ノード{ns}での{k}についての前提" := Verify.PrintedPremise.environment k ns
 reading_phrase printedPremiseWords (p : OutsidePremise) : "検証の報告の前提{p}" := Verify.PrintedPremise.premise p
 reading_phrase printedReading (s : String) : "成果物の読み取りについての前提{s}" := Verify.PrintedPremise.reading s
+reading_phrase printedStatement (n s : String) : "ノード{n}が送る、行も列も変えない文についての前提{s}" := Verify.PrintedPremise.statementSuccess n s
 reading_phrase printedValidity : "SQL が BigQuery で有効であるという前提" := Verify.PrintedPremise.sqlValidity
 reading_phrase printedValidityScope : "SQL の有効性の前提に含まれないことの断り" := Verify.PrintedPremise.sqlValidityScope
 reading_phrase savedKindContracts : "契約の全体という比較の項目" := Verify.Saved.Kind.contracts
