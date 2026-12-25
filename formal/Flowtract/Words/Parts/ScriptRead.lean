@@ -60,9 +60,9 @@ reading_phrase srdScopeFuns (s : Tree.Scope) : "{s}のスクリプトの関数�
 reading_phrase srdScopeJob (s : Tree.Scope) : "{s}のジョブの番号" := s.job
 reading_phrase srdScopeNotes (s : Tree.Scope) : "{s}の外部で確認する事項" note "行も列も変えないので読み飛ばした文が成功することなど。" := s.notes
 reading_phrase srdScopeCopied (s : Tree.Scope) : "{s}の、LIKE、COPY、CLONE の元になった、スクリプトの外のテーブルの名前の一覧" := s.copied
-reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (fd : List String) (z : Option Tree.ZoneSet) (us : List String) :
-    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}からなる、文から見える範囲"
-  := Tree.Scope.mk t ts ds vs fs gs j ns es cs w fd z us
+reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (fd : List String) (z : Option Tree.ZoneSet) (us as : List String) :
+    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}からなる、文から見える範囲、引き継ぐものがスクリプトから分からない写しの元：{as}"
+  := Tree.Scope.mk t ts ds vs fs gs j ns es cs w fd z us as
 reading_phrase srdScopeStart (t : String) (o : Option Tree.ScopeTable) :
     "対象が{t}のスクリプトの、最初の文から見える範囲（既にある対象について分かっていること：{o}）" := Tree.Scope.start t o
 reading_phrase srdNextJob (s : Tree.Scope) : "{s}のジョブが終わり、次のジョブの最初の文から見える範囲" note "変数、一時的な関数、一時テーブルは無くなり、ほかのテーブルと関数は残る。" := s.nextJob
@@ -209,9 +209,10 @@ reading_phrase srdSetOptions (s : Tree.Scope) (p : String) (w : Bool) (n : Strin
 reading_phrase srdColumnLimit (e : Option Bool) (c : Tree.RawColumn) : "{c}の NOT NULL と長さと桁数と丸め方の指定から決まる、列に書ける値の制限（受け付けなければ断る理由、テーブルの既定の丸め方が偶数の側へのものか：{e}）" := Tree.columnLimit e c
 reading_phrase srdCreateOf (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、{c}から作るモデルの文の並びと、次の文から見える範囲（受け付けなければ断る理由）"
   note "制限のある列を持つ CREATE TABLE AS は、空のテーブルを作る文と、行を加える文の 2 つになる。COPY と CLONE は、元のテーブルのすべての列を読む問い合わせから作る。" := s.createOf c
+reading_phrase srdAssumed (s : Tree.Scope) : "{s}のうち、引き継ぐものがスクリプトから分からない、LIKE、COPY、CLONE の元のテーブル" := s.assumed
 reading_phrase srdInherited (s : Tree.Scope) (w n o : String) (cs : List (String × Tree.Ty)) :
     "{s}のもとで、{w}が列{cs}のテーブル{o}から作るテーブル{n}について分かっていることと、次の文から見える範囲（受け付けなければ断る理由）"
-  note "元のテーブルがスクリプトの外にあるときは、NOT NULL、長さ、既定の値が無いことを、外部で確認する事項に加える。" := s.inherited w n o cs
+  note "元のテーブルがスクリプトの外にあるときは、NOT NULL、長さ、既定の値を無いものとして読み、元の名前を残す。無いことは、パイプラインの全体を読んだ後に確かめる。" := s.inherited w n o cs
 reading_phrase srdFunctionOf (s : Tree.Scope) (f : Tree.RawFunction) : "{s}のもとで、{f}が作るスクリプトの関数を加えた、次の文から見える範囲（受け付けなければ断る理由）"
   note "文の並びも返すが、いつも空である。受け付けるのは、SQL で書かれ、本体に問い合わせの無い一時関数と、名前が project.dataset.name で OR REPLACE の付いた、ジョブの後にも残る関数だけ。残る関数の本体が読めなければ、外部の処理として契約を求める。" := s.functionOf f
 reading_phrase srdDescribingOptions : "ALTER で変えても、行にも列にも後の結果にも関わらない設定の名前の一覧" := Tree.describingOptions

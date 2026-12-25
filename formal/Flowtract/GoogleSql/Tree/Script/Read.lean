@@ -203,6 +203,7 @@ structure Scope where
   fading : List String := []
   zone : Option ZoneSet := none
   folded : List String := []
+  assumed : List String := []
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) : Scope :=
@@ -1296,7 +1297,8 @@ def setsExpiry (os : List RawOption) : Bool := os.any (·.2.1 == "expiration_tim
 /-- The page of LIKE, and those of COPY and CLONE, let the new table take over the options of the source.
 
 意味: LIKE、COPY、CLONE で作るテーブル `name` について分かっていること。`cols` は、答えにある元の列。元のテーブルがスクリプトから見えるなら、
-その制限、既定の値、パーティションの条件を求める設定、テーブルの期限と、分割の期限を引き継ぐ。見えないなら、どれも無いことを、外で確かめることに加える。 -/
+その制限、既定の値、パーティションの条件を求める設定、テーブルの期限と、分割の期限を引き継ぐ。見えないなら、どれも無いものとして読み、元の名前を `assumed` に残す。
+パイプラインのノードが作るテーブルなら、すべてのノードを読んだ後にそれを確かめ、外のテーブルなら、外で確かめる前提とする（`Translate.takenFault?`、`Translate.takenPremises`）。 -/
 def Scope.inherited (s : Scope) (what name source : String) (cols : List (String × Ty)) : V (ScopeTable × Scope) :=
   if source == name then notCovered what ("the table " ++ name ++ " itself") "another table"
   else match s.table? source with
@@ -1316,8 +1318,7 @@ def Scope.inherited (s : Scope) (what name source : String) (cols : List (String
       else if source.toList.contains '*' then notCovered what ("the wildcard table " ++ source) "one table"
       else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none, false, false⟩, { s with
         copied := s.copied ++ [source]
-        notes := s.notes ++ [what ++ " " ++ source ++ " makes the table " ++ name ++ ", which takes over the settings of " ++ source ++ ". Confirm outside that " ++ source ++
-          " is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, and that it has no expiration and demands no partition filter."] })
+        assumed := s.assumed ++ [source] })
 
 /-- 意味: CREATE TABLE の文。制限のある列を持つ `CREATE TABLE … AS` は、空のテーブルを作って行を加える 2 つの文にする。問い合わせがその
 テーブルを読むときは、2 つに分けると意味が変わるので断る。 -/

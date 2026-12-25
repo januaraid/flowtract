@@ -82,7 +82,7 @@ theorem inherited_noted {s : Scope} {what name source : String} {cols : List (St
       · exact retains_notCovered
       · split
         · exact retains_notCovered
-        · exact retains_ok (List.subset_append_left _ _)
+        · exact retains_ok (List.Subset.refl _)
 
 theorem passOver_retains {s : Scope} {what name : String} {notes : List String} {table quiet : Bool} :
     Retains s.notes (s.passOver what name notes table quiet) := fun r h => by

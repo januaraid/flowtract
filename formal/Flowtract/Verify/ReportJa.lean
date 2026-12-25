@@ -637,6 +637,11 @@ def absentTemplate : Template where
   en := ["On ", ": ", GoogleSql.Tree.absentEnding]
   ja := ["", " への文 ", " は、何もしない。IF EXISTS と書かれていて、スクリプトのその所には、表が無いからである。この文が成功すること（そのための権限があること）を、外部で確認する。"]
 
+/-- 意味: パイプラインの外のテーブルを LIKE、COPY、CLONE の元にすることについての前提（`Translate.takenNote`）。入るのは、元のテーブル。 -/
+def takenTemplate : Template where
+  en := ["A script makes a table from ", Translate.takenMiddle, Translate.takenEnding]
+  ja := ["スクリプトが、表 ", " から、LIKE、COPY、CLONE のどれかで表を作る。新しい表は、元の表 ", " の設定を引き継ぐ。元が表であり、その列に NOT NULL、長さ、桁数、既定の値が無いこと、その表に既定の丸め方と期限が無く、パーティションの条件を求める設定も無いことを、外部で確認する。"]
+
 /-- 意味: 分割の期限を設定する文についての前提（`GoogleSql.Tree.fadeNote`）。入るのは、対象と、文が言うこと。 -/
 def fadeTemplate : Template where
   en := ["On ", ": ", GoogleSql.Tree.fadeEnding]
@@ -711,7 +716,7 @@ def templates : List Template :=
     schemaTemplates [wildcardEn ++ expiryEn] [wildcardJa ++ expiryJa] ++
     schemaTemplates [pseudoEn ++ wildcardEn ++ expiryEn] [pseudoJa ++ wildcardJa ++ expiryJa] ++
     schemaTemplates agingEn agingJa ++ schemaTemplates (glue pseudoEn agingEn) (glue pseudoJa agingJa) ++
-  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate,
+  [ existingSchemaTemplate, expiryTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, roundingTemplate, partitionFilterTemplate, takenTemplate,
     historyTemplate, filterTemplate, rolesTemplate, textTemplate, procedureTemplate, effectTemplate, unnamedTemplate, unreadTemplate ] ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed` or of

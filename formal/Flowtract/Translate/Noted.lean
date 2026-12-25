@@ -177,8 +177,8 @@ theorem noted_of {t : Desk} {s s' : Scope} {texts cs} {notes : List String} (h :
 
 variable {sha : ByteArray → String} {i : StepInput}
 
-theorem scripted_notes {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts notes ex plain fading d cols ex'}
-    (h : scripted sha moved tables x source parts notes ex plain fading = .ok (.done d cols ex')) : notes ⊆ d.notes := by
+theorem scripted_notes {moved : List String} {tables : List Schema.Table} {x : Mentioned} {source parts notes ex plain fading scopes d cols ex'}
+    (h : scripted sha moved tables x source parts notes ex plain fading scopes = .ok (.done d cols ex')) : notes ⊆ d.notes := by
   unfold scripted at h
   obtain ⟨a, -, h⟩ := bind_ok h
   dsimp only at h
@@ -188,8 +188,8 @@ theorem scripted_notes {moved : List String} {tables : List Schema.Table} {x : M
   · cases h
     exact fun _ ht => List.mem_eraseDups.2 ht
 
-theorem operated_notes {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table} {x : Mentioned} {ns outs notes ex fading d cols ex'}
-    (h : operated sha D moved tables x ns outs notes ex fading = .ok (.done d cols ex')) : notes ⊆ d.notes := by
+theorem operated_notes {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table} {x : Mentioned} {ns outs notes ex fading scopes d cols ex'}
+    (h : operated sha D moved tables x ns outs notes ex fading scopes = .ok (.done d cols ex')) : notes ⊆ d.notes := by
   unfold operated at h
   obtain ⟨a, -, h⟩ := bind_ok h
   dsimp only at h
