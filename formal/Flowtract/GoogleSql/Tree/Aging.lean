@@ -407,17 +407,17 @@ theorem cond_ev (h : Free D) {a : Aging} (ha : a.fits = true) {c : Col} {b : Boo
   have i3 := still_when (still_lt h (still_reached h (a := a)) (still_start h (a := a) (c := c))) st sc
   have i2 := still_when (still_le h s1 (b := .lit dTy (.date lastDay) false 0) nofun) i3 sc
   have htrue : ∀ {res}, Expr.Ev (meaning D w node) x o r (boolLit b) res ↔ res = .ok (some (.bool b)) := (lit_settled rfl _)
-  rw [cond, when, if_ev rfl (still_le h (a := .lit dTy (.date firstDay) false 0) nofun s1 _) (i2 _) (sc _) c1 (boolish _)]
+  rw [cond, when, if_ev_settled rfl (still_le h (a := .lit dTy (.date firstDay) false 0) nofun s1 _) (i2 _) (sc _) c1 (boolish _)]
   unfold stays
   cases hm : moment v with
   | none => simp [hcoin]
   | some t =>
     simp only [Option.map_some, Option.bind_some]
     by_cases h1 : firstDay ≤ t / Core.dayMicros
-    · rw [ite_eq_left (by simp [h1]), when, if_ev rfl (still_le h s1 (b := .lit dTy (.date lastDay) false 0) nofun _) (i3 _) (sc _) c2 (boolish _)]
+    · rw [ite_eq_left (by simp [h1]), when, if_ev_settled rfl (still_le h s1 (b := .lit dTy (.date lastDay) false 0) nofun _) (i3 _) (sc _) c2 (boolish _)]
       by_cases h2 : t / Core.dayMicros ≤ lastDay
       · simp only [hm, Option.map_some, Option.bind_some]
-        rw [ite_eq_left (by simp [h2]), when, if_ev rfl (still_lt h (still_reached h) (still_start h) _) (st _) (sc _) c3 (boolish _)]
+        rw [ite_eq_left (by simp [h2]), when, if_ev_settled rfl (still_lt h (still_reached h) (still_start h) _) (st _) (sc _) c3 (boolish _)]
         have h1' : firstDay * Core.dayMicros ≤ t := by simp only [Core.dayMicros] at *; omega
         have h2' : t < (lastDay + 1) * Core.dayMicros := by simp only [Core.dayMicros] at *; omega
         by_cases h3 : Core.timestampMin ≤ w.env.now + (slack - a.kept) ∧ w.env.now + (slack - a.kept) ≤ Core.timestampMax

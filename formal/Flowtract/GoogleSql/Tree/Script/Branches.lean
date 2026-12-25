@@ -116,7 +116,7 @@ theorem Expr.whole_chosen (hM : ∀ f, M.apart f → out f.name f.sig = true) {e
   have hc : ∀ c ∈ [Expr.call g u [], a, b], ∀ {p}, ¬ Apart (M.reading V) c p := fun c hm p hp => by
     have := Expr.whole_calm (M := M.reading V) (fun f h => hM f h.2.2) hp
     rw [Exprs.whole_mem h1.2 c hm] at this; cases this
-  exact if_ev hf (hc _ (by simp)) (hc _ (by simp)) (hc _ (by simp)) (variable_settled hg hv) hb
+  exact if_ev_settled hf (hc _ (by simp)) (hc _ (by simp)) (hc _ (by simp)) (variable_settled hg hv) hb
 
 theorem Original.whole_values {w : Original} (h : w.whole out = true) : ∃ es, w.values? = some es ∧ ∀ e ∈ es, e.whole out = true := by
   unfold Original.whole at h

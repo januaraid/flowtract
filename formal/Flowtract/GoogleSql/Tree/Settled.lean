@@ -24,7 +24,7 @@ theorem col_settled {r : Asn} {c : Col} {v : Value} (h : r c.id = some v) : Sett
   · rintro rfl; exact .col h
 
 /-- 意味: IF の条件の値が 1 つに決まるとき、IF に許される結果は、選ばれた側に許される結果と同じである。 -/
-theorem if_ev {r : Asn} {f : Fn} {t : Ty} {c a b : Expr} {v : Value} (hf : f.name = "GoogleSQL:if") (ha : ∀ {p}, ¬ Apart M c p) (ha' : ∀ {p}, ¬ Apart M a p)
+theorem if_ev_settled {r : Asn} {f : Fn} {t : Ty} {c a b : Expr} {v : Value} (hf : f.name = "GoogleSQL:if") (ha : ∀ {p}, ¬ Apart M c p) (ha' : ∀ {p}, ¬ Apart M a p)
     (hb' : ∀ {p}, ¬ Apart M b p) (hc : Settled M x o r c v) (hb : v.isBoolish = true) {res : Except Err Value} :
     Expr.Ev M x o r (.call f t [c, a, b]) res ↔ Expr.Ev M x o r (if v = some (.bool true) then a else b) res := by
   constructor
