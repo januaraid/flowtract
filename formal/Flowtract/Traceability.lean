@@ -1107,10 +1107,11 @@ def requirements : List Entry := [
             wants := "もう実行されないクエリから行の性質が導かれることなく、売上のテーブルを検証する" }
           technical := [.list [
             "入力として読むのは、disabled が真のテーブルか増分テーブルのうち、キーと名前についてほかに断る理由が無いものだけである。その名前は宣言されたソースの一覧にあり、警告（種類は disabled_table_is_input）が必ずあり、その名前のノードは無い（resting_read）。",
+            "分割の期限の設定が、オプションか、クエリの前後に送る SQL に書かれていれば、入力とは読まず、期限のことを理由に挙げて断る。以前の実行が設定した期限で、行が消え続けうるからである（resting_expiry_refused）。",
             "その警告は、テーブルを読む対象の変換に必ず載る（step_input_warned）。ワイルドカードテーブルを通してだけ読むものは、別の警告（wildcard_covers_input）に必ず挙がる（step_covered_input_warned）。"]]
           limits := "テーブルが在ること、ビューでないこと、スキーマ、行、実行の間に書き込まれないことは、外で確認する。"
           trust := "調べた版の Dataform の、無効なアクションの扱い。" },
-        statements := [``Flowtract.Adapter.Dataform.resting_read, ``Flowtract.Translate.step_input_warned, ``Flowtract.Translate.step_covered_input_warned] }],
+        statements := [``Flowtract.Adapter.Dataform.resting_read, ``Flowtract.Adapter.Dataform.resting_expiry_refused, ``Flowtract.Translate.step_input_warned, ``Flowtract.Translate.step_covered_input_warned] }],
     theorems := [``Flowtract.versionOk_iff, ``Flowtract.Adapter.find_by_name, ``Flowtract.Examples.Interface.incremental_declaration_required, ``Flowtract.Examples.Interface.extraction_accepted, ``Flowtract.Adapter.problems_eq_nil_iff, ``Flowtract.Adapter.toGraph_edge, ``Flowtract.Adapter.candidates_toGraph, ``Flowtract.Adapter.combinationOutcome_kind, ``Flowtract.Adapter.judgeTarget_kind, ``Flowtract.Adapter.judge_kind, ``Flowtract.Adapter.readAnswer_kind, ``Flowtract.Examples.Interface.cycle_rejected, ``Flowtract.Examples.Interface.read_outcomes, ``Flowtract.Adapter.Dbt.nodeKind_supported, ``Flowtract.Adapter.Dbt.runProblems_ne_nil, ``Flowtract.Adapter.Dbt.flag_dependent_unsupported, ``Flowtract.Adapter.Dbt.changed_rendering_unsupported, ``Flowtract.Adapter.Dbt.changed_config_unsupported, ``Flowtract.Adapter.Dbt.source_of_node_unsupported, ``Flowtract.Adapter.Dbt.runProblems_flag, ``Flowtract.Adapter.Dbt.runProblems_noflag, ``Flowtract.Adapter.Dbt.flag_dependence_warned, ``Flowtract.verify_sound] },
   { id := "REQ-07",
     title := "SQL を証明の対象である形式モデルに変換しても、SQL の意味と型が変わらない",
