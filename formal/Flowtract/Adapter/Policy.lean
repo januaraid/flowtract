@@ -520,6 +520,19 @@ def clusterProblems (loc : String) (texts : List String) : List (String × Strin
   (if (texts.flatMap fun s => (clauseColumns s).getD []).length ≤ 4 then [] else
     [(loc ++ " names more than the 4 columns BigQuery allows", ", ".intercalate texts)])
 
+/-- The requirements for labels in the documentation of BigQuery (docs/labels-intro, read 2026-12-26): at most 63 characters; lowercase letters, digits, `_`,
+`-` and international characters; a key is not empty and begins with a lowercase or an international letter. Which characters outside ASCII are no letters
+the page does not say, so all of them are accepted here. Tried on BigQuery with 14 statements `CREATE TABLE … OPTIONS (labels = …)` on that day: all agreed.
+
+意味: 文字列 `s` が、BigQuery の文書がラベルの値（`key` が真なら、ラベルのキー）に許すものであること。例: `sales_team`、値だけなら `1` と空の文字列も。`Sales Team` は違う。 -/
+def labelText (key : Bool) (s : String) : Bool :=
+  s.length ≤ 63 && s.toList.all (fun c => 127 < c.val || c.isLower || c.isDigit || c == '_' || c == '-') &&
+    (!key || s.toList.head?.any fun c => decide (127 < c.val) || c.isLower)
+
+/-- 意味: BigQuery が許さないラベルについての報告が述べる、ラベルの決まり（`labelText`）。 -/
+def labelRule : String :=
+  "a key and a value have at most 63 characters, lowercase letters, digits, _ and - or characters outside ASCII, and a key begins with a letter"
+
 /-! ## Texts that the tool writes into its statements as they are
 
 Two questions, asked apart. Can the text end the place it stands in? `Lex.standsAlone` decides that for every place alike (`Lex.stands_alone`). Is it what belongs there: a
@@ -541,6 +554,12 @@ def optionValue (s : String) : Bool :=
 /-- 意味: 引用符 `q` の間にそのまま書かれたとき、一つの文字列になること。 -/
 def quotedOnce (q : Char) (s : String) : Bool :=
   match GoogleSql.Lex.lex (q :: s.toList ++ [q]) with
+  | [p] => p.kind == .text
+  | _ => false
+
+/-- 意味: dbt が関数の本体を書く形（`r'''` と `'''` の間、前後に改行）に書かれたとき、一つの文字列になること。 -/
+def quotedBody (s : String) : Bool :=
+  match GoogleSql.Lex.lex ("r'''\n" ++ s ++ "\n    '''").toList with
   | [p] => p.kind == .text
   | _ => false
 
@@ -574,6 +593,19 @@ def typeText (s : String) : Bool :=
   | p :: ps => p.kind == .word && typeRest 0 ps
   | [] => false
 
+/-- 意味: 関数の引数の型として読める文字列であること。型一つか、`ANY TYPE`。集約関数の引数では、後に `NOT AGGREGATE` があってもよい。 -/
+def argumentType (s : String) : Bool :=
+  typeText s || GoogleSql.Lex.standsAlone s && match (GoogleSql.Lex.lex s.toList).filter (·.kind != .blank) with
+    | [a, b] => a.upper == "ANY" && b.upper == "TYPE"
+    | ps => match ps.reverse with
+      | b :: a :: p :: rest => b.upper == "AGGREGATE" && a.upper == "NOT" &&
+          match (p :: rest).reverse with
+          | q :: qs => q.kind == .word && typeRest 0 qs
+          | [] => false
+      | _ => false
+
+#guard ["int64", "any type", "array<int64> not aggregate"].all argumentType && !["any type options()", "int64 options()", "int64 not aggregate) returns int64 as (1", "not aggregate"].any argumentType
+#guard ["return 1;", "a\\'''b", "''"].all quotedBody && !["'''", "a\n''';\ndelete from t where true;\nselect r'''"].any quotedBody
 #guard ["int64", " STRING (10) ", "numeric(10, 2)", "array<struct<a int64, `b` string>>"].all typeText &&
   !["", "int64)", "int64 as x", "int64, b int64", "int64) as a) ; delete from t where true; select * from (select cast(null as int64", "int64 -- x\n", "array<int64", "a.b"].any typeText
 /-- 題名: OPTIONS の値、型、名前、外部キーの参照先として受け付けた文字列は、どれも、書き入れる場所を終わらせない（`stands_alone` が当てはまる）
@@ -599,6 +631,24 @@ theorem quoted_once {q : Char} {s : String} (h : quotedOnce q s = true) :
   split at h
   · rename_i p hp; exact ⟨p, hp, by simpa using h⟩
   · cases h
+
+/-- 題名: 関数の本体として受け付けた文字列は、dbt が前後に書く引用符と合わせて、ちょうど 1 つの文字列になる
+
+変数:
+* `s` — 受け付けた文字列。例: `return 1;` -/
+theorem quoted_body {s : String} (h : quotedBody s = true) :
+    ∃ p, GoogleSql.Lex.lex ("r'''\n" ++ s ++ "\n    '''").toList = [p] ∧ p.kind = .text := by
+  unfold quotedBody at h
+  split at h
+  · rename_i p hp; exact ⟨p, hp, by simpa using h⟩
+  · cases h
+
+/-- 意味: 関数の引数の型として受け付けた文字列は、書き入れる場所を終わらせない。 -/
+theorem argumentType_alone {s : String} (h : argumentType s = true) : GoogleSql.Lex.standsAlone s = true := by
+  unfold argumentType at h
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · exact accepted_texts_alone (.inr (.inl h))
+  · exact (Bool.and_eq_true_iff.1 h).1
 
 #guard optionValue "\"a) -- b\"" && optionValue "[('k', '''v''')]" && optionValue "INTERVAL '0-0 0 4:0:0' YEAR TO SECOND"
 #guard !["", "1, x = 2", "1)", "1 -- a\n", "\"\"\"a\"b\"\"\") as select 2 as id union all --\""].any optionValue

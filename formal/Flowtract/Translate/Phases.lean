@@ -1024,7 +1024,6 @@ theorem targetReading_ok {i : StepInput} {rep : ReadReport} {tr : TargetReport}
 /-- 題名: 変換が扱う論理ビューとマテリアライズドビューには、どれも、更新の宣言も、NULL を許さない列の宣言も無い
 
 変数:
-* `target` — 対象
 * `nodes` — 依存閉包のノード
 * `n` — そのうちの 1 つ -/
 theorem checkKinds_ok {nodes : List RawNode}
@@ -1041,7 +1040,7 @@ theorem checkKinds_ok {nodes : List RawNode}
 変数:
 * `nodes` — 依存閉包のノード -/
 theorem checkKinds_functions {nodes : List RawNode} (h : checkKinds nodes = .ok ()) :
-    nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, f.toLower ≠ g.toLower := by
+    nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, GoogleSql.mayName f g = false := by
   unfold checkKinds at h
   split at h
   · cases h

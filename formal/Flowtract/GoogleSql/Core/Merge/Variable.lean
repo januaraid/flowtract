@@ -238,4 +238,73 @@ theorem Rel.variable_reach {V : String} {v : Value} {n : Nat} {q : Rel} {out c :
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
       exact ⟨_, _, .inr rfl, .inl (more (s := s) (c := []) hx), rfl⟩
 
+/-- 題名: 変数の値だけから計算する式の問い合わせは、その式の値の 1 行を返す
+
+**A SELECT without FROM over a variable**, such as a condition of the script. That it cannot fail is `Rel.reads_variable`, where the expression cannot.
+
+変数:
+* `V` — 変数のテーブル
+* `v` — 変数の値
+* `e` — 変数を列 0 として読む式 -/
+theorem Rel.variable_select {V : String} {v : Value} {e : Expr} (hV : db V = some [[v]])
+    (h : ((Rel.project [.col 0] (.project [e] (.apply .scalar 0 (.scan V) (.values [] [[]])))).den w db ch s o.full).errs = []) :
+    ((Rel.project [.col 0] (.project [e] (.apply .scalar 0 (.scan V) (.values [] [[]])))).den w db ch s o.full).rows =
+      [[(e.eval w.env o.full (Row.full [v])).val]] := by
+  obtain ⟨h1, r1⟩ := Rel.project_rows h
+  obtain ⟨h2, r2⟩ := Rel.project_rows h1
+  rw [r1, r2, (Rel.variable_rows hV h2).2]
+  rfl
+
+/-- 題名: `COUNT(*)` だけの問い合わせは 1 行を返し、その値は行の数である
+
+変数:
+* `q` — 数える行を持つ問い合わせ -/
+theorem Rel.count_rows {q : Rel} (h : ((Rel.agg [] [⟨.countStar, []⟩] q).den w db ch s o.full).errs = []) :
+    ((Rel.agg [] [⟨.countStar, []⟩] q).den w db ch s o.full).rows = [[some (.int (q.den w db (ch.kid 0) (s.at 0) o.full).rows.length)]] := by
+  obtain ⟨-, h2, e⟩ := Rel.agg_rows h
+  have h3 : (sizeDen .count ((q.den w db (ch.kid 0) (s.at 0) o.full).rows.map fun _ => ([] : Row)).length).errs = [] := h2 _ (List.mem_cons_self) _ (List.mem_cons_self)
+  have h4 : (sizeDen .count ((q.den w db (ch.kid 0) (s.at 0) o.full).rows.map fun _ => ([] : Row)).length).val =
+      some (.int (q.den w db (ch.kid 0) (s.at 0) o.full).rows.length) := by
+    unfold sizeDen at h3 ⊢
+    split at h3
+    · rename_i h5; rw [ite_eq_left h5]; simp [EDen.pure]
+    · cases h3
+  exact e.trans (congrArg (fun v => [[v]]) h4)
+
+/-- 題名: 正の数で割る `DIV` は、失敗しない
+
+変数:
+* `a`、`b` — 割られる数と、割る数の式。行 `r` の上で失敗せず、`b` の値は、有るなら正の数か NULL -/
+theorem Expr.div_errs {env : Env} {out r : Cells} {a b : Expr} (ha : (a.eval env out r).errs = []) (hb : (b.eval env out r).errs = [])
+    (ta : (a.eval env out r).ok = true → (a.eval env out r).val.HasType .int64)
+    (tb : (b.eval env out r).ok = true → (b.eval env out r).val = none ∨ ∃ c, (b.eval env out r).val = some (.int c) ∧ 0 < c) :
+    ((Expr.call (.lib (.number .div)) [a, b]).eval env out r).errs = [] := by
+  simp only [Expr.eval, Expr.evalList, EDen.call, List.flatMap_cons, List.flatMap_nil, ha, hb, List.append_nil, List.map_cons, List.map_nil,
+    List.all_cons, List.all_nil, Bool.and_true]
+  generalize a.eval env out r = x at ta ⊢
+  generalize b.eval env out r = y at tb ⊢
+  obtain ⟨x, ox, ex⟩ := x
+  obtain ⟨y, oy, ey⟩ := y
+  cases ox <;> cases oy <;> try rfl
+  have ok : ∃ z, Fn.app env (.lib (.number .div)) [x, y] = .ok z := by
+    rcases tb rfl with rfl | ⟨c, rfl, hc⟩
+    · rcases Value.int_cases (ta rfl) with rfl | ⟨m, rfl, -⟩ <;> exact ⟨none, rfl⟩
+    · rcases Value.int_cases (ta rfl) with rfl | ⟨m, rfl, hm⟩
+      · exact ⟨none, rfl⟩
+      · have hq : InInt64 (m.tdiv c) := by
+          unfold InInt64 int64Min int64Max at hm ⊢
+          have h1 : (m.tdiv c).natAbs ≤ m.natAbs := by rw [Int.natAbs_tdiv]; exact Nat.div_le_self ..
+          rcases Int.le_total 0 m with h | h
+          · have := Int.tdiv_nonneg h (Int.le_of_lt hc)
+            omega
+          · have := Int.tdiv_nonneg (a := -m) (by omega) (Int.le_of_lt hc)
+            rw [Int.neg_tdiv] at this
+            omega
+        refine ⟨some (.int (m.tdiv c)), ?_⟩
+        rw [show Fn.app env (.lib (.number .div)) [some (.int m), some (.int c)] = if c = 0 then .error .divByZero else int64? (m.tdiv c) from rfl,
+          ite_eq_right (by omega)]
+        simp [int64?, hq]
+  obtain ⟨z, hz⟩ := ok
+  simp [EDen.ofRes, hz]
+
 end Flowtract.GoogleSql.Core

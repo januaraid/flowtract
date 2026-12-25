@@ -14,11 +14,12 @@ namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Tree (Command Scope Meaning Tables State Original VarTypes Helpers typesOf)
 
-/-- 意味: `ws` が、ジョブの文 `its` を順に、変数と関数の呼び出しを残したまま読んだものであること。文ごとに、見える変数の型と、呼ぶ関数の定義を持つ。 -/
+/-- 意味: `ws` が、ジョブの文 `its` を順に、変数と関数の呼び出しを残したまま読んだものであること。文ごとに、見える変数の型と、呼ぶ関数の定義を持つ。
+手続きの本体の文には、呼び出し側の変数は見えない。 -/
 inductive WrittenItems (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List (VarTypes × Original) → Prop
   | nil {k s} : WrittenItems t j k s [] []
   | cons {k s it its r m cs s' os ds ws} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → it.read t.env s m = .ok (cs, s') →
-      it.original t.env s m = .ok (os, ds) → WrittenItems t j (k + 1) s' its ws → WrittenItems t j k s (it :: its) (os.map (fun o => (typesOf s.types ds, o)) ++ ws)
+      it.original t.env s m = .ok (os, ds) → WrittenItems t j (k + 1) s' its ws → WrittenItems t j k s (it :: its) (os.map (fun o => (typesOf (s.hiding it.hides).types ds, o)) ++ ws)
 
 /-- **The statements of the jobs, with their variables.**
 
@@ -29,28 +30,27 @@ inductive Written (t : Desk) : Nat → Scope → List String → List (VarTypes 
       GoogleSql.Tree.Script.items t.served (t.joined j) text m = .ok its → Items t j 0 s its cs s' → WrittenItems t j 0 s its vs → Written t (j + 1) s'.nextJob texts ws →
       Written t j s (text :: texts) (vs ++ ws)
 
-/-- 意味: 元のスクリプト `ws` の、最初の文に見える変数は、どれも `s` に見えること。 -/
-def Seen (s : Scope) (ws : List (Meaning × VarTypes × Original)) : Prop := ∀ M τ w, ws.head? = some (M, τ, w) → τ.Within (typesOf s.types)
-
 theorem Items.reads {t : Desk} {j k : Nat} {s : Scope} {its : List GoogleSql.Tree.Script.Item} {cs : List Command} {s' : Scope} (h : Items t j k s its cs s') :
     ∀ {ms : List Meaning} {ws : List (Meaning × VarTypes × Original)} {ds : List (Meaning × Command)}, ms.length = cs.length → (∀ M ∈ ms, Helpers M) →
-      GoogleSql.Tree.Script.Reads ws ds → Seen s' ws →
+      GoogleSql.Tree.Script.Reads (typesOf s'.types) ws ds →
       ∃ xs : List (Meaning × VarTypes × Original), WrittenItems t j k s its (xs.map (·.2)) ∧ (∀ x ∈ xs, x.1 ∈ ms) ∧
-        GoogleSql.Tree.Script.Reads (xs ++ ws) (ms.zip cs ++ ds) ∧ Seen s (xs ++ ws) := by
+        GoogleSql.Tree.Script.Reads (typesOf s.types) (xs ++ ws) (ms.zip cs ++ ds) := by
   induction h with
-  | nil => intro ms ws ds hl _ hr hs; rw [List.length_eq_zero_iff.1 hl]; exact ⟨[], .nil, nofun, hr, hs⟩
+  | nil => intro ms ws ds hl _ hr; rw [List.length_eq_zero_iff.1 hl]; exact ⟨[], .nil, nofun, hr⟩
   | @cons k s it its r m cs s' cs' s'' h1 h2 h3 h4 ih =>
-    intro ms ws ds hl hP hr hs
+    intro ms ws ds hl hP hr
     obtain ⟨os, fs, bs, h5, h6, h7⟩ := GoogleSql.Tree.item_rewritten h3
     dsimp only at h6 h7
     subst h7
     simp only [Scope.rewritten, Bool.and_eq_true, Option.isNone_iff_eq_none] at h6
-    obtain ⟨⟨h6, h7⟩, h8⟩ := h6
+    obtain ⟨⟨⟨h6, hv⟩, h7⟩, h8⟩ := h6
+    have hv : (typesOf (s.hiding it.hides).types).Within (typesOf s.types) := fun n ty hn => by
+      simpa using List.all_eq_true.1 hv _ (GoogleSql.Tree.typesOf_mem hn)
     have hl1 : (ms.take bs.length).length = bs.length := by simp at hl ⊢; omega
     have hl2 : (ms.drop bs.length).length = cs'.length := by simp at hl ⊢; omega
-    obtain ⟨xs, a1, a2, a3, a4⟩ := ih hl2 (fun M h => hP M (List.mem_of_mem_drop h)) hr hs
-    obtain ⟨ys, b1, b2, b3, b4⟩ := GoogleSql.Tree.Originals.readsB_sound h6 h7 h8 hl1 (fun M h => hP M (List.mem_of_mem_take h)) a3 a4
-    refine ⟨ys ++ xs, ?_, ?_, ?_, ?_⟩
+    obtain ⟨xs, a1, a2, a3⟩ := ih hl2 (fun M h => hP M (List.mem_of_mem_drop h)) hr
+    obtain ⟨ys, b1, b2, b3⟩ := GoogleSql.Tree.Originals.readsB_sound h6 hv h7 h8 hl1 (fun M h => hP M (List.mem_of_mem_take h)) a3
+    refine ⟨ys ++ xs, ?_, ?_, ?_⟩
     · rw [List.map_append, b1]; exact .cons h1 h2 h3 h5 a1
     · intro x hx
       rcases List.mem_append.1 hx with hx | hx
@@ -60,22 +60,20 @@ theorem Items.reads {t : Desk} {j k : Nat} {s : Scope} {its : List GoogleSql.Tre
         conv => lhs; rw [← List.take_append_drop bs.length ms]
         exact List.zip_append (by simpa using hl1)
       rw [this, List.append_assoc, List.append_assoc]; exact b3
-    · rw [List.append_assoc]; exact b4
 
 theorem Jobs.original {t : Desk} {j : Nat} {s : Scope} {texts : List String} {cs : List Command} {s' : Scope} (h : Jobs t j s texts cs s') :
     ∀ {ms : List Meaning}, ms.length = cs.length → (∀ M ∈ ms, Helpers M) →
       ∃ ws : List (Meaning × VarTypes × Original), Written t j s texts (ws.map (·.2)) ∧ (∀ x ∈ ws, x.1 ∈ ms) ∧
-        GoogleSql.Tree.Script.Reads ws (ms.zip cs) ∧ Seen s ws := by
+        GoogleSql.Tree.Script.Reads (typesOf s.types) ws (ms.zip cs) := by
   induction h with
-  | nil => intro ms hl _; rw [List.length_eq_zero_iff.1 hl]; exact ⟨[], .nil, nofun, .nil, nofun⟩
+  | nil => intro ms hl _; rw [List.length_eq_zero_iff.1 hl]; exact ⟨[], .nil, nofun, .nil⟩
   | @cons j s text texts r m its cs s' cs' s'' h1 h2 h3 h4 _ ih =>
     intro ms hl hP
     have hl1 : (ms.take cs.length).length = cs.length := by simp at hl ⊢; omega
     have hl2 : (ms.drop cs.length).length = cs'.length := by simp at hl ⊢; omega
-    obtain ⟨ws, a1, a2, a3, a4⟩ := ih hl2 fun M h => hP M (List.mem_of_mem_drop h)
-    have hs : Seen s' ws := fun M τ w hw n ty hn => by have := a4 M τ w hw n ty hn; simp [Scope.nextJob, Scope.types, typesOf] at this
-    obtain ⟨xs, b1, b2, b3, b4⟩ := h4.reads hl1 (fun M h => hP M (List.mem_of_mem_take h)) a3 hs
-    refine ⟨xs ++ ws, ?_, ?_, ?_, b4⟩
+    obtain ⟨ws, a1, a2, a3⟩ := ih hl2 fun M h => hP M (List.mem_of_mem_drop h)
+    obtain ⟨xs, b1, b2, b3⟩ := h4.reads hl1 (fun M h => hP M (List.mem_of_mem_take h)) (a3.within fun n ty hn => by simp [Scope.nextJob, Scope.types, typesOf] at hn)
+    refine ⟨xs ++ ws, ?_, ?_, ?_⟩
     · rw [List.map_append]; exact .cons h1 h2 h3 h4 b1 a1
     · intro x hx
       rcases List.mem_append.1 hx with hx | hx
@@ -114,10 +112,9 @@ theorem Jobs.reads {t : Desk} {s : Scope} {texts : List String} {cs : List Comma
         GoogleSql.Tree.Script.Ev E S st (ms.zip cs) res ∨ (∃ st' e, GoogleSql.Tree.Script.Ev E S st (ms.zip cs) (st', some e)) ∨
           GoogleSql.Tree.Script.Stuck E S st (ms.zip cs) ∨
           ∃ M τ w st' e, (M, τ, w) ∈ ws ∧ res = (st', some e) ∧ Original.Idle M τ (S M) st' w e := by
-  obtain ⟨ws, h1, h2, h3, h4⟩ := h.original hl hP
-  refine ⟨ws, h1, h2, fun res hr => hr.reads h3 fun M τ w hw n ty hn => ?_⟩
-  have := h4 M τ w hw n ty hn
-  simp [Scope.types, typesOf, hs] at this
+  obtain ⟨ws, h1, h2, h3⟩ := h.original hl hP
+  refine ⟨ws, h1, h2, fun res hr => hr.reads h3 fun n ty hn => ?_⟩
+  simp [Scope.types, typesOf, hs] at hn
 
 /-- **The nodes made of a script permit what the script permits as it is written.**
 

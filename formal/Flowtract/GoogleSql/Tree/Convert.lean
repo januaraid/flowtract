@@ -1124,6 +1124,7 @@ def Decls.env (D : Decls) : Env where
   type t := t.sql?.isSome || match t with
     | .enum _ _ => true  -- a part of a date; it is no value, and the conversion accepts it only as such
     | _ => false
+  outside n g := (D.extern? n g).isSome
   spelling := D.spellings
   claims := unnamedNotes D.externs D.spellings
   codes := D.codeCall

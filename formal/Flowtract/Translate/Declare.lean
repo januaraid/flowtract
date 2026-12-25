@@ -158,6 +158,7 @@ def vectorOptions : List String := ["column_to_search", "query_column_to_search"
 * `callee` — 同じ相手の契約が 2 つある。1 つの関数に 2 つ以上の契約を書くときは、目印（`variant`）で見分ける。
 * `twice` — 1 つの関数の 2 つの契約を、呼び出しから見分けられない。引数の数と型と名前、または入力の列と定数の引数が同じである。
 * `letterCase` — 2 つの契約が、同じ関数かモデルを、大文字と小文字だけが違う名前で書いている。
+* `sameName` — 2 つの契約が、既定のプロジェクトによっては同じ関数、モデル、手続きになる 2 つの名前を書いている。例: `mart.f` と `p.mart.f`。
 * `mixed` — 1 つの関数の契約どうしで、形か、モデルの有無か、受け取る表の数が違う。
 * `placements` — 1 つの関数の契約どうしで、新しい列の置き場所が違う。
 * `placementOfOther` — 行ごとの表関数でないのに、新しい列の置き場所を述べている。効果が無いので、書いた人の思い違いである。
@@ -179,6 +180,7 @@ inductive DeclareRefusal where
   | callee (fn : String)
   | twice (fn : String)
   | letterCase (a b : String)
+  | sameName (a b : String)
   | mixed (fn : String)
   | placements (fn : String)
   | placementOfOther (fn : String)
@@ -208,6 +210,7 @@ def DeclareRefusal.describe : DeclareRefusal → String
   | .callee f => "two contracts have the same callee " ++ f ++ ": give each a variant of its own"
   | .twice f => "two contracts are about " ++ f ++ " and nothing in a call tells them apart (letter case is ignored)"
   | .letterCase a b => "the contracts write " ++ a ++ " and " ++ b ++ ", which differ in letter case only and are one name for the analyzer: write one of them everywhere"
+  | .sameName a b => "the contracts write " ++ a ++ " and " ++ b ++ ", which are one name if the project that runs the statements is the one written here, and no artifact states that project: two contracts could contradict each other unseen. Write the name in full everywhere, in the SQL too"
   | .mixed f => "the contracts of " ++ f ++ " differ in their form (rowwise, table, scalar, aggregate or window) or in the number of tables, or only some of them name a model"
   | .placements f => "the contracts of " ++ f ++ " do not state the same place of the new columns (placement); one function has one order: state it in all of them or in none"
   | .placementOfOther f => "the contract of " ++ f ++ ": only a table function that works row by row (rowwise) keeps the columns of its input, so that it has a place of the new ones (placement); in any other form the statement has no effect"
@@ -286,6 +289,13 @@ def refusal (c : ContractDecl) : List DeclareRefusal :=
     (if c.inputs = [] ∨ (c.inputs.length = c.form.input.length ∧ wellNamed c.inputs) then [] else [.paramNames f]) ++
     (if c.callee.model.isSome then [.modelOfScalar f] else []) ++ (if c.consts = [] ∧ c.options = [] then [] else [.constsOfScalar f])
 
+/-- 意味: 契約の書く 2 つの名前が、同じものを指しうるのに（`GoogleSql.mayName`）、書き方が違うとき、その断る理由。 -/
+def spelled (a b : String) : List DeclareRefusal :=
+  if a = b then [] else if fold a = fold b then [.letterCase a b] else if GoogleSql.mayName a b then [.sameName a b] else []
+
+/-- 意味: 契約が述べる手続きの名前。契約が、スクリプトの呼び出す手続きの効果を述べていなければ「なし」。 -/
+def _root_.Flowtract.Translate.ContractDecl.procedure? (c : ContractDecl) : Option String := (c.effect.map (·.statement)).filter fun s => (routine? s).isSome
+
 /-- One contract and the ones after it. -/
 def clash (c c' : ContractDecl) : List DeclareRefusal :=
   let same := fold c.callee.fn = fold c'.callee.fn
@@ -294,18 +304,53 @@ def clash (c c' : ContractDecl) : List DeclareRefusal :=
   (if same ∧ sameModel ∧ c.inputs.map fold = c'.inputs.map fold ∧
       (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold else c.form.input = c'.form.input)
     then [.twice c.callee.fn] else []) ++
-  (if same ∧ c.callee.fn ≠ c'.callee.fn then [.letterCase c.callee.fn c'.callee.fn] else []) ++
+  spelled c.callee.fn c'.callee.fn ++
   (if same ∧ (kindOf c.form ≠ kindOf c'.form ∨ c.callee.model.isSome ≠ c'.callee.model.isSome ∨ (tablesOf c.form).length ≠ (tablesOf c'.form).length)
     then [.mixed c.callee.fn] else []) ++
   (if same ∧ c.placement ≠ c'.placement then [.placements c.callee.fn] else []) ++
   (match c.callee.model, c'.callee.model with
-    | some m, some m' => if fold m = fold m' ∧ m ≠ m' then [.letterCase m m'] else []
+    | some m, some m' => spelled m m'
+    | _, _ => []) ++
+  (match c.procedure?, c'.procedure? with
+    | some p, some p' => spelled p p'
     | _, _ => [])
 
 /-- The reasons of the contracts one by one and in pairs. -/
 def pairRefusals : List ContractDecl → List DeclareRefusal
   | [] => []
   | c :: cs => refusal c ++ cs.flatMap (clash c) ++ pairRefusals cs
+
+theorem spelled_none {a b : String} (h : spelled a b = []) (hm : GoogleSql.mayName a b = true) : a = b := by
+  unfold spelled at h
+  split at h
+  · assumption
+  · split at h
+    · cases h
+    · cases h
+
+/-- **Two contracts are about one function only if they write one name.** So the contracts of a function are all found by its name, and their promises are held
+together: contradictory ones have no run that satisfies both.
+
+題名: 受け付けた契約の並びでは、既定のプロジェクトが何であっても同じ関数、モデル、手続きになりうる 2 つの名前は、同じに書かれている
+
+変数:
+* `cs` — プロジェクトの契約の並び
+* `c`、`c'` — 違う場所にある 2 つの契約。例: 関数 `mart.f` の契約と、関数 `p.mart.f` の契約 -/
+theorem one_spelling : ∀ {cs : List ContractDecl}, pairRefusals cs = [] → cs.Pairwise fun c c' =>
+    (GoogleSql.mayName c.callee.fn c'.callee.fn = true → c.callee.fn = c'.callee.fn) ∧
+    (∀ m ∈ c.callee.model, ∀ m' ∈ c'.callee.model, GoogleSql.mayName m m' = true → m = m') ∧
+    ∀ p ∈ c.procedure?, ∀ p' ∈ c'.procedure?, GoogleSql.mayName p p' = true → p = p'
+  | [], _ => .nil
+  | c :: cs, h => by
+    simp only [pairRefusals, List.append_eq_nil_iff, List.flatMap_eq_nil_iff] at h
+    refine .cons (fun c' hc' => ?_) (one_spelling h.2)
+    have := h.1.2 c' hc'
+    simp only [clash, List.append_eq_nil_iff] at this
+    refine ⟨spelled_none (by simp_all), fun m hm m' hm' => spelled_none ?_, fun p hp p' hp' => spelled_none ?_⟩
+    · have h1 := this.1.2
+      rw [Option.mem_def.1 hm, Option.mem_def.1 hm'] at h1; exact h1
+    · have h1 := this.2
+      rw [Option.mem_def.1 hp, Option.mem_def.1 hp'] at h1; exact h1
 
 /-- The functions the contracts are about, in the order of their first contract. -/
 def functions (cs : List ContractDecl) : List String := (cs.map (·.callee.fn)).eraseDups

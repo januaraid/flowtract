@@ -98,6 +98,7 @@ reading_phrase treeStmtOutput (s : Tree.Stmt) : "{s}が出力する列の並び"
 reading_noun treeEnvWord : "解析木の読み取りの設定"
   note "受け付ける関数とシグネチャ、受け付ける型、契約の相手の名前の書き方。" := Tree.Env
 reading_phrase treeEnvSpelling (e : Tree.Env) : "{e}にある、契約の相手の名前の書き方" := e.spelling
+reading_phrase treeEnvOutside (e : Tree.Env) (n : String) (g : Tree.Sig) : "{e}のもとで、名前{n}、シグネチャ{g}の関数の呼び出しに契約が答えるかどうか" := e.outside n g
 reading_phrase treeEnvClaims (e : Tree.Env) (m : Proto.Msg) : "{e}のもとで、解析器の答え{m}の中の呼び出しについて、契約に無い列のために外部で確認する前提の文" := e.claims m
 reading_phrase treeEnvCodes (e : Tree.Env) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
     "{e}のもとで、ノード{n}が作る、本体が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := e.codes n f c ps r

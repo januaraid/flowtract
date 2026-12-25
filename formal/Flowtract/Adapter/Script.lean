@@ -32,9 +32,10 @@ writes the update statement as the tool does (`UpdateStatement.jobs`).
   name and `AS` of a creation, and `OPTIONS(...)`: with the script itself where the text is the
   whole script, otherwise as parts that occur in it in this order. That is a finite comparison
   and no proof (docs/implementation-notes.md, "Reading compiled artifacts"). Not in the texts,
-  and seen in that comparison: the statements by which dbt asks for the columns of a contract
-  (they return no row), its `GRANT` statements, and the view it writes under the unversioned name of the
-  latest version of a versioned model.
+  and seen in that comparison: the statements by which dbt asks for the columns of a contract, its `GRANT` statements, and the view it
+  writes under the unversioned name of the latest version of a versioned model. The first and the last contain the `sql_header` of the
+  model once more, and the first its query without the variables dbt declares. They can fail, and a header can change a table; a model
+  where that is possible is refused (`Dbt.repeatProblems`).
 -/
 
 namespace Flowtract.Adapter

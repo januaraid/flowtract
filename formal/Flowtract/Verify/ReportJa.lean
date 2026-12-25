@@ -69,11 +69,11 @@ def fixed : List (String × String) :=
     ("The program, and whatever it starts, changes no table, view, model or function that the closure of the target reads or writes, except the table of this node. The artifact does not say what a program writes.",
      "プログラムと、それが起動するものは、このノードのテーブルのほかには、対象の閉包が読むか書くテーブル、ビュー、モデル、関数のどれも変えない。成果物は、プログラムが何に書くかを述べない。"),
     -- external program
-    ("When the tool counts the node as successful, the program has ended and the table was replaced as a whole by the result. The table then has exactly the output columns of the contract, in this order and with these types, also where a table with other columns was there before.",
-     "ツールがノードを成功と数えたとき、プログラムは終わっており、テーブルの全体が結果に置き換わっている。そのテーブルの列は、契約の出力の列と、名前も順も型もちょうど同じである。前に別の列のテーブルがあったときも同じである。"),
+    ("When the tool counts the node as successful, the program has ended normally (of a job on a Dataproc cluster dbt takes only the state ERROR for a failure, not a cancelled one) and the table was replaced as a whole by the result. The table then has exactly the output columns of the contract, in this order and with these types, also where a table with other columns was there before.",
+     "ツールがノードを成功と数えたとき、プログラムは正常に終わっており（Dataproc のクラスタのジョブでは、dbt が失敗とみなすのは状態 ERROR だけで、取り消されたジョブは含まない）、テーブルの全体が結果に置き換わっている。そのテーブルの列は、契約の出力の列と、名前も順も型もちょうど同じである。前に別の列のテーブルがあったときも同じである。"),
     -- external program
-    ("The program that runs is the one in the artifact, with the same parameters: dbt uploads the code to a place that other runs can write to, and Dataform runs jitCode with the jitData and the project configuration of the compile result. The libraries, the runtime and the services it uses behave as the contract says. Of a materialization of the project neither its macro nor what this macro calls is part of the identification of the implementation: after a change of them the contract is to be confirmed again.",
-     "実行されるプログラムは、成果物にあるものであり、渡される値も同じである。dbt は、ほかの実行も書き込める場所にコードを置く。Dataform は、コンパイル結果の jitData とプロジェクトの設定を渡して jitCode を実行する。プログラムが使うライブラリ、実行環境、サービスは、契約が述べるとおりに振る舞う。プロジェクトの定めた実体化の方法では、そのマクロも、マクロが呼ぶものも、実装の識別に入らない。それらを変えたら、契約を満たすことを確かめ直す。"),
+    ("The program that runs is the one in the artifact, with the same parameters: dbt uploads the code to <dataset>/<table>.py in a bucket, a name without the project, so that another run or another project can replace it before it is run, and Dataform runs jitCode with the jitData and the project configuration of the compile result. The libraries, the runtime and the services it uses behave as the contract says. Of a materialization of the project neither its macro nor what this macro calls is part of the identification of the implementation: after a change of them the contract is to be confirmed again.",
+     "実行されるプログラムは、成果物にあるものであり、渡される値も同じである。dbt は、コードをバケットの <データセット>/<表>.py に置く。名前にプロジェクトが入らないので、ほかの実行や、ほかのプロジェクトの実行が、実行の前に置き換えることがありうる。Dataform は、コンパイル結果の jitData とプロジェクトの設定を渡して jitCode を実行する。プログラムが使うライブラリ、実行環境、サービスは、契約が述べるとおりに振る舞う。プロジェクトの定めた実体化の方法では、そのマクロも、マクロが呼ぶものも、実装の識別に入らない。それらを変えたら、契約を満たすことを確かめ直す。"),
     -- trust
     ("What an external function, model or service does is described by its contract (contracts), which the project declares. That the real processing satisfies its contract is an outside premise. A contract says nothing about processing it does not name, and what it leaves open is treated as possible, a different result for every call and a failure included.",
      "外部の関数、モデル、サービスが何をするかは、プロジェクトが宣言する契約（contracts）が述べる。実際の処理が契約を満たすことは、外部の前提である。契約は、名指していない処理については何も述べない。契約が決めていないことは、起こりうるものとして扱う。呼び出しごとに違う結果も、失敗も含む。"),
@@ -158,9 +158,9 @@ def fixed : List (String × String) :=
     (Translate.stateBeforeRunText,
      "これは、実行の前からある行についての前提である。この結果を使うどの実行の前にも、成り立つ必要がある。今回の実行の前だけではない。この前提を使う証明は、ほかの行から始まる実行について何も述べない。実行が残す行が再びこの前提を満たすかどうかは、この報告からは決まらない。それには、その性質を文に含む、証明済みの命題が要る（そのとき何が言えるかは、定理 Flowtract.Verify.Program.after_every_run が述べる）。"),
     (Translate.momentAssumptionText,
-     "この前提は、最終テーブルを作る文（ビューなら、それを読む文）を始める時点を名指しする。この結果を使うどの実行でも、入力データとその時点の組について成り立つ必要がある。時点そのものの範囲を狭めることがある。この前提を使う証明は、前提の成り立たない時点に始まる実行について何も述べない。この報告が見ているのは、定義に時点が書かれていることであり、どのように時点によるかではない。"),
+     "この前提は、実行の時点を名指しする。最終テーブルを作る文（ビューなら、それを読む文）を始める時点か、実行のほかの文を始める時点である。ほかの文なら、その名前を並べる。この結果を使うどの実行でも、入力データとその時点の組について成り立つ必要がある。時点そのものの範囲を狭めることがある。この前提を使う証明は、前提の成り立たない時点に始まる実行について何も述べない。この報告が見ているのは、定義に時点が書かれていることであり、どのように時点によるかではない。"),
     (Translate.momentStatementText,
-     "この文は、最終テーブルを作る文（ビューなら、それを読む文）を始める時点を名指しする。文が述べるのは、実行ごとのその時点を基準とする内容である。その後に時間が経ったときのことは述べない。"),
+     "この文は、実行の時点を名指しする。最終テーブルを作る文（ビューなら、それを読む文）を始める時点か、実行のほかの文を始める時点である。ほかの文なら、その名前を並べる。文が述べるのは、実行ごとのその時点を基準とする内容である。その後に時間が経ったときのことは述べない。"),
     ("The statement looks up a table under a name that Flowtract could not read from the definition, so it was not checked that the name is one of an input. Under a name that is no input, a condition says nothing about the pipeline, and a counterexample to it can come from the name alone. Write one lookup per table, with the name as a text or texts joined with ++ (not a name taken from a list, a field or an interpolated text).",
      "この文がテーブルの内容を引く名前のうちに、Flowtract が定義から読めないものがある。だから、その名前が入力のものかを確かめていない。入力でない名前についての条件は、パイプラインについて何も述べず、その条件への反例は、名前だけから生じうる。1 つのテーブルにつき 1 回ずつ引き、名前は、文字列か、文字列を ++ でつないだもので書く（一覧や項目から取った名前、式を埋め込んだ文字列は読めない）。"),
     (Translate.runsCoveredText,
@@ -485,6 +485,7 @@ def unnamedTemplate : Template where
 def contractTemplates : List Template :=
   (choices [[[Translate.contractAsk hole hole hole]],
     [] :: [some .before, some .after, none].map (fun p => [Translate.rowwiseAsk p]),
+    [[], [Translate.projectAsk]],
     [[], [Translate.readingAsk false], [Translate.readingAsk true]]]).map (ofAsks "" "")
 
 /-- 意味: 行も列も変えないので変換しなかった文（権限や説明を変える文）が成功するという前提の文（`GoogleSql.Tree.Scope.passOver`）。入るのは、対象と、

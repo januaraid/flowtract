@@ -691,13 +691,16 @@ def filterProblems (t : Json) : List (String × String) :=
 /-- 意味: 一つのジョブに付けられる名札の数の上限（BigQuery）。 -/
 def jobLabelLimit : Nat := 64
 
-/-- 意味: アクションのジョブに付く名札が上限を超えること。ツールは、`jobLabels` が空なら `bigqueryLabels` を付け、上限を超えるアクションが
-あれば実行を始めない。 -/
+/-- 意味: アクションのジョブに付く名札が上限を超えることと、`bigqueryLabels` のうち、キーか値が BigQuery の許さないもの（`labelText`）。ツールは、`jobLabels` が
+空なら `bigqueryLabels` をどのジョブにも付け、テーブルには API でいつも付ける。どちらかが失敗すれば、アクションは失敗になる。上限を超えるアクションが
+あれば実行を始めない。`jobLabels` の文字は、ツールがコンパイルのときに調べる。 -/
 def labelProblems (a : Json) : List (String × String) :=
   let labels (key : String) := (((a.get? "actionDescriptor").bind (·.get? key)).getD (.obj [])).fields
   let sent := if (labels "jobLabels").isEmpty then labels "bigqueryLabels" else labels "jobLabels"
-  if sent.length ≤ jobLabelLimit then []
-  else [("more labels on a job than the 64 BigQuery allows (actionDescriptor)", toString sent.length)]
+  (if sent.length ≤ jobLabelLimit then []
+  else [("more labels on a job than the 64 BigQuery allows (actionDescriptor)", toString sent.length)]) ++
+  ((labels "bigqueryLabels").filter fun kv => !(labelText true kv.1 && kv.2.str?.any (labelText false))).map fun kv =>
+    ("a label (bigquery.labels) that BigQuery does not allow, so that the action fails: " ++ labelRule ++ ": " ++ kv.1, kv.2.render)
 
 /-- 意味: 意味の分かっている `onSchemaChange` の値。 -/
 def schemaPolicies : List String := ["IGNORE", "FAIL", "EXTEND", "SYNCHRONIZE"]
@@ -1180,6 +1183,52 @@ def nodes (j : Json) : List RawNode :=
     (entries j "assertions").map (fun a => (assertionNode a).dependingOn (passOn ss ss.length (depsOf a))) ++
     otherSections.flatMap fun s => (entries j s.1).flatMap fun a =>
       (otherNodes s.2 a).map (·.dependingOn (passOn ss ss.length (depsOf a)))
+
+/-- **Only what Dataform is known to send statements for is read as something Flowtract supports.** An assertion, a notebook, a data preparation, a property graph and a table of another
+type are nodes of kind `other`.
+
+題名: 対応する種別で読み取られる Dataform のノードは、型が table・view・incremental のどれかである（または実行時にコンパイルされる）テーブルか、操作である
+
+変数:
+* `j` — コンパイル結果。例: `dataform compile --json` の出力
+* `n` — 読み取ったノード。例: 種別「テーブル」のノード -/
+theorem supported_kinds (j : Json) (n : RawNode) (hn : n ∈ nodes j) (h : supportedNodeKind n.kind = true) :
+    (∃ t ∈ entries j "tables", n.name = nameOf t ∧
+      (isJitTable t = true ∨ ∃ p ∈ typePairs, t.getStr? "type" = some p.1 ∧ t.getStr? "enumType" = some p.2.1)) ∨
+    ∃ a ∈ entries j "operations", n.name = nameOf a ∧ n.kind = .operation := by
+  unfold nodes at hn
+  dsimp only at hn
+  rcases List.mem_append.1 hn with hn | hn
+  · rcases List.mem_append.1 hn with hn | hn
+    · rcases List.mem_append.1 hn with hn | hn
+      · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hn
+        refine .inl ⟨t, (List.mem_filter.1 ht).1, rfl, ?_⟩
+        by_cases hp : isJitTable t = true
+        · exact .inl hp
+        change supportedNodeKind (if isJitTable t then .table else kindOf t) = true at h
+        rw [ite_eq_right hp] at h
+        unfold kindOf at h
+        split at h
+        · cases h
+        · split at h
+          · rename_i ty en hty hen
+            split at h
+            · rename_i p hf
+              have hq := List.find?_some hf
+              simp only [Bool.and_eq_true, beq_iff_eq] at hq
+              exact .inr ⟨p, List.mem_of_find?_eq_some hf, by rw [hty, hq.1], by rw [hen, hq.2]⟩
+            · cases h
+          all_goals cases h
+      · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hn
+        exact .inr ⟨a, (List.mem_filter.1 ha).1, rfl, rfl⟩
+    · obtain ⟨a, _, rfl⟩ := List.mem_map.1 hn
+      cases h
+  · obtain ⟨s, _, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨a, _, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hn
+    unfold otherNodes at hx
+    obtain ⟨_, _, rfl⟩ := List.mem_map.1 hx
+    cases h
 
 /-- 意味: アクション一つに宣言された設定の一覧。`fields` は、アクションの種類に応じたキーの表。 -/
 def actionSettings (fields : List Field) (t : Json) : List DeclaredSetting :=

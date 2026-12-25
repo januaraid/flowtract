@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Sent
 import Flowtract.Adapter.Policy
+import Flowtract.GoogleSql.Routine
 
 /-!
 # Flowtract.Adapter.Library — functions that stay, and the nodes that call them
@@ -66,6 +67,18 @@ def calledNames (s : String) : List String :=
     | some (n, .sign '(' :: _) => some n
     | _ => none
 
+/-- 意味: 語の並びの、名前の始まりうる場所から後の部分。`.` の後からは始まらない。`dotted` は、直前の語が `.` であること。 -/
+def starts (dotted : Bool) : List Word → List (List Word)
+  | [] => []
+  | w :: ws => (if dotted then [] else [w :: ws]) ++ starts (w == .sign '.') ws
+
+/-- 意味: 文字列が、括弧を続けて書く名前（関数か手続きの呼び出しの形）の、書かれたとおりの全体。先頭の `SAFE.` は除く。
+例: `` `p.d`.f(x) `` では `p.d.f`。 -/
+def calledPaths (s : String) : List String :=
+  (starts false (wordsOf s)).filterMap fun ws => match pathAt ws with
+    | some (n, .sign '(' :: _) => some (if n.toLower.startsWith "safe." then (n.drop 5).toString else n)
+    | _ => none
+
 /-! ## Which functions a text defines -/
 
 /-- 意味: `CREATE [OR REPLACE] FUNCTION [IF NOT EXISTS]` の後の語の並び。その形で始まらなければ「なし」。 -/
@@ -89,6 +102,21 @@ def afterCreateFunction : List Word → Option (List Word)
 def definedFunctions (s : String) : List String :=
   (suffixes (wordsOf s)).filterMap fun ws => ((afterCreateFunction ws).bind pathAt).map (·.1)
 
+/-- 意味: `CREATE [OR REPLACE] PROCEDURE [IF NOT EXISTS]` の後の語の並び。その形で始まらなければ「なし」。 -/
+def afterCreateProcedure : List Word → Option (List Word)
+  | c :: rest => if !c.is "create" then none else
+    let rest := match rest with
+      | a :: b :: more => if a.is "or" && b.is "replace" then more else rest
+      | _ => rest
+    match rest with
+    | f :: i :: n :: e :: more => if !f.is "procedure" then none else some (if i.is "if" && n.is "not" && e.is "exists" then more else i :: n :: e :: more)
+    | _ => none
+  | [] => none
+
+/-- 意味: 文字列が `CREATE PROCEDURE` で作る手続きの名前。文字列の中の文は見落とす。 -/
+def definedProcedures (s : String) : List String :=
+  (suffixes (wordsOf s)).filterMap fun ws => ((afterCreateProcedure ws).bind pathAt).map (·.1)
+
 /-- 意味: 語の並びを、`;` で文に切ったもの。 -/
 def statementsOf (ws : List Word) : List (List Word) := (ws.splitOnP (· == .sign ';')).filter (· ≠ [])
 
@@ -99,19 +127,24 @@ def onlyFunctions (s : String) : Bool :=
 
 example : definedFunctions "-- f\ncreate or replace function `p.d.f`(x INT64) as (x + 1); create temp function g() as (1)" = ["p.d.f"] ∧
     onlyFunctions "CREATE OR REPLACE FUNCTION p.d.f(x INT64) AS (x + 1);\n" = true ∧ onlyFunctions "CREATE FUNCTION p.d.f() AS (1); SELECT 1" = false ∧
-    calledNames "SELECT `p.d.f`(a), p.d.g(b) -- h(1)\nFROM t" = ["p.d.f", "p.d.g", "d.g", "g"] := by decide +kernel
+    calledNames "SELECT `p.d.f`(a), p.d.g(b) -- h(1)\nFROM t" = ["p.d.f", "p.d.g", "d.g", "g"] ∧
+    calledPaths "SELECT `p.d`.f(a), SAFE.d.g(b)" = ["p.d.f", "d.g"] ∧
+    definedProcedures "CREATE OR REPLACE PROCEDURE `p.d.q`(OUT x INT64) BEGIN END" = ["p.d.q"] := by decide +kernel
 
 /-! ## The nodes -/
 
-/-- 意味: ノードが自分で送る SQL のうち、本体の文のほかのもの。 -/
-def RawNode.ownTexts (n : RawNode) : List String := ((n.runs.sqls.filter fun x => x.1 != .library).map (·.2)).eraseDups
+/-- 意味: ノードが自分で送る SQL のうち、本体の文のほかのもの。更新の文の前に置く `sql_header` を含む。 -/
+def RawNode.ownTexts (n : RawNode) : List String := ((n.runs.sqls.filter fun x => x.1 != .library).map (·.2) ++ n.updateHeader).eraseDups
 
 /-- 意味: ノードが自分で定義する、ジョブの後にも残る関数の名前。成果物が名前を述べているものと、送る SQL に見つけたもの。 -/
 def RawNode.defines (n : RawNode) : List String := (n.defined ++ n.ownTexts.flatMap definedFunctions).eraseDups
 
+/-- 意味: ノードが自分で定義する、ジョブの後にも残る関数と手続きの名前。 -/
+def RawNode.routines (n : RawNode) : List String := (n.defines ++ n.ownTexts.flatMap definedProcedures).eraseDups
+
 /-- 意味: ノードが関数を呼びうる SQL のすべて。 -/
 def RawNode.callers (n : RawNode) : List String :=
-  n.ownTexts ++ n.compiledSql.toList ++ (n.incremental.toList.flatMap fun i => i.query.toList ++ i.refresh.toList)
+  n.ownTexts ++ n.written
 
 /-- 意味: 関数を定義することだけをする操作の、送る SQL。そうでないノードでは「なし」。 -/
 def RawNode.library? (n : RawNode) : Option (List String) :=
@@ -124,14 +157,22 @@ def waitsFor (nodes : List RawNode) : Nat → List String → List String
     let next := (seen ++ (nodes.filter fun n => seen.contains n.name).flatMap (·.declaredDeps)).eraseDups
     if next.length = seen.length then seen else waitsFor nodes fuel next
 
-/-- 意味: `callers` の SQL が呼ぶ関数を定義する操作の SQL を、呼ばれるものが先に来るように並べたもの。`defs` は、関数を定義する操作（プロジェクトのもの）、
+/-- 意味: SQL の文字列のどれかが呼ぶ名前を、部分に分けたもの（`GoogleSql.routineParts`）。 -/
+def calledIn (callers : List String) : List (List String) := ((callers.flatMap calledPaths).map GoogleSql.routineParts).eraseDups
+
+/-- 意味: 部分に分けた呼び出しの名前 `called` のどれかが、`f` を指しうること（`GoogleSql.mayName`）。 -/
+def reaches (called : List (List String)) (f : String) : Bool :=
+  let l := GoogleSql.routineParts f
+  called.any (GoogleSql.mayParts · l)
+
+/-- 意味: `callers` の SQL が呼びうる関数を定義する操作の SQL を、呼ばれるものが先に来るように並べたもの。`defs` は、関数を定義する操作（プロジェクトのもの）、
 `deps` は、それを待つ側の宣言された依存先。定義の中の呼び出しも、その操作が待つ操作についてたどる。 -/
 def libraryOf (nodes : List RawNode) (defs : List (RawNode × List String)) : Nat → List String → List String → List (List String)
   | 0, _, _ => []
   | fuel + 1, deps, callers =>
     let before := waitsFor nodes nodes.length deps.eraseDups
-    let called := ((callers.flatMap calledNames).map (·.toLower)).eraseDups
-    (defs.filter fun d => before.contains d.1.name && d.1.defines.any (called.contains ·.toLower)).flatMap (fun d =>
+    let called := calledIn callers
+    (defs.filter fun d => before.contains d.1.name && d.1.defines.any (reaches called)).flatMap (fun d =>
       libraryOf nodes defs fuel d.1.declaredDeps d.2 ++ [d.2]) |>.eraseDups
 
 /-- 意味: ノードのどの実行でも、`texts` を、それぞれ 1 つのジョブとして先に送るもの。 -/
@@ -139,17 +180,13 @@ def Runs.behind (r : Runs) (texts : List (List String)) : Runs :=
   let before := texts.map fun t => t.map (Piece.sql .library)
   if texts.isEmpty then r else ⟨before ++ r.create, before ++ r.refresh, before ++ r.incremental⟩
 
-/-- 意味: 関数 `f`（`p.d.f`）が、小文字にした呼び出しの名前 `called` にあること。プロジェクトを書かない `d.f` も数える。 -/
-def calledIn (called : List String) (f : String) : Bool :=
-  called.contains f.toLower || (f.splitOn ".").length == 3 && called.contains (".".intercalate ((f.splitOn ".").drop 1)).toLower
-
-/-- **The functions a node calls that another node of the project makes, although the node does not wait for it.** The name is found in the words of the
+/-- **The functions and procedures a node calls that another node of the project makes, although the node does not wait for it.** The name is found in the words of the
 SQL, so a table of the same name can be taken for a function: what follows from an entry is a warning or a refusal, never an acceptance.
 
-意味: ノード `n` の SQL が呼ぶ関数のうち、プロジェクトの別のノードが定義し、しかも `n` がそのノードを待つと宣言されていないもの。関数の名前と、定義するノード。 -/
+意味: ノード `n` の SQL が呼ぶ関数と手続きのうち、プロジェクトの別のノードが定義し、しかも `n` がそのノードを待つと宣言されていないもの。関数の名前と、定義するノード。 -/
 def strayFunctions (nodes : List RawNode) (n : RawNode) : List (String × RawNode) :=
-  let called := ((n.callers.flatMap calledNames).map (·.toLower)).eraseDups
-  let found := (nodes.filter (·.name != n.name)).flatMap fun d => (d.defines.filter (calledIn called)).map (·, d)
+  let called := calledIn n.callers
+  let found := (nodes.filter (·.name != n.name)).flatMap fun d => (d.routines.filter (reaches called)).map (·, d)
   if found.isEmpty then [] else
   let before := waitsFor nodes nodes.length n.declaredDeps
   found.filter fun x => !before.contains x.2.name
@@ -157,16 +194,16 @@ def strayFunctions (nodes : List RawNode) (n : RawNode) : List (String × RawNod
 /-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。 -/
 def strayReasons (nodes : List RawNode) (n : RawNode) : List (String × String) :=
   ((strayFunctions nodes n).filter fun x => !x.2.unsupported.isEmpty).map fun x =>
-    ("the SQL calls or defines the function " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
+    ("the SQL calls or defines the function or procedure " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
       ", ".intercalate (x.2.unsupported.map fun r => r.1 ++ ": " ++ r.2))
 
 /-- 意味: 待つと宣言されていないノードが、呼ばれる関数を定義していることについて、外で確認する事実。 -/
 def strayPremise : String :=
-  "The SQL of this node calls or defines the function, and the named node of the project makes a function of this name (compared without regard to letter case), but the calling node does not wait for it. To be confirmed outside Flowtract: whenever the calling node runs, the function is the one that was verified (the definition in the dependency closure, or what the external contract states), and the named node does not replace it by another one during the run."
+  "The SQL of this node calls or defines the function or procedure, and the named node of the project makes a function of this name (compared without regard to letter case), but the calling node does not wait for it. To be confirmed outside Flowtract: whenever the calling node runs, the function is the one that was verified (the definition in the dependency closure, or what the external contract states), and the named node does not replace it by another one during the run."
 
 /-- 意味: ノードごとの、`strayFunctions` についての警告。 -/
 def strayWarnings (nodes : List RawNode) : List Warning :=
-  if nodes.all fun n => n.defines.isEmpty then [] else
+  if nodes.all fun n => n.routines.isEmpty then [] else
   (nodes.filter fun n => supportedNodeKind n.kind).flatMap fun n => (strayFunctions nodes n).map fun x =>
     { code := "function_made_elsewhere", subject := n.name ++ ": " ++ x.1 ++ ", made by " ++ x.2.name, confirm := strayPremise, node := n.name }
 
@@ -194,9 +231,9 @@ def pointerElsewherePremise : String :=
 def pointerReads (pointers : List (String × String)) (inputs files : List String) (nodes : List RawNode) : List Warning :=
   if pointers.isEmpty then [] else
   nodes.flatMap fun n =>
-    let called := ((n.callers.flatMap calledNames).map (·.toLower)).eraseDups
+    let called := calledIn n.callers
     (pointers.filter fun p => (n.declaredDeps.any fun d => inputs.contains d && !files.contains d && sameName p.1 d) ||
-      calledIn called p.1 && !n.defines.any (sameName p.1)).map fun p =>
+      reaches called p.1 && !n.defines.any (sameName p.1)).map fun p =>
       { code := "pointer_elsewhere", subject := n.name ++ ": " ++ p.1 ++ ", written for " ++ p.2, confirm := pointerElsewherePremise, node := n.name }
 
 /-- **The definitions of the functions a node calls are put before its statements.** An operation that declares the function as its output
@@ -234,11 +271,11 @@ theorem linkFunctions_none {nodes : List RawNode} (h : ∀ n ∈ nodes, n.define
 
 /-! ## One definition for every function -/
 
-/-- 意味: 2 つのノードがどちらも定義する、残る関数の名前。大文字と小文字は区別しない。無ければ「なし」。 -/
+/-- 意味: 2 つのノードがどちらも定義しうる、残る関数の名前（`GoogleSql.mayName`）。無ければ「なし」。 -/
 def functionClash? : List RawNode → Option (String × String × String)
   | [] => none
   | n :: rest => (rest.findSome? fun m =>
-      (n.defines.find? fun f => m.defines.any fun g => f.toLower == g.toLower).map fun f => (f, n.name, m.name)).orElse fun _ => functionClash? rest
+      (n.defines.find? fun f => m.defines.any fun g => GoogleSql.mayName f g).map fun f => (f, n.name, m.name)).orElse fun _ => functionClash? rest
 
 /-- 題名: 断られなかった閉包では、残る関数のそれぞれを定義するノードは、多くても 1 つである
 
@@ -247,19 +284,19 @@ def functionClash? : List RawNode → Option (String × String × String)
 * `n`、`m` — 違う場所にある 2 つのノード
 * `f`、`g` — それぞれが定義する関数の名前。例: `p.d.f` -/
 theorem functionClash_none : ∀ {nodes : List RawNode}, functionClash? nodes = none →
-    nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, f.toLower ≠ g.toLower
+    nodes.Pairwise fun n m => ∀ f ∈ n.defines, ∀ g ∈ m.defines, GoogleSql.mayName f g = false
   | [], _ => .nil
   | n :: rest, h => by
     unfold functionClash? at h
     have h1 : (rest.findSome? fun m =>
-      (n.defines.find? fun f => m.defines.any fun g => f.toLower == g.toLower).map fun f => (f, n.name, m.name)) = none := by
+      (n.defines.find? fun f => m.defines.any fun g => GoogleSql.mayName f g).map fun f => (f, n.name, m.name)) = none := by
       cases hc : (rest.findSome? fun m =>
-        (n.defines.find? fun f => m.defines.any fun g => f.toLower == g.toLower).map fun f => (f, n.name, m.name)) with
+        (n.defines.find? fun f => m.defines.any fun g => GoogleSql.mayName f g).map fun f => (f, n.name, m.name)) with
       | none => rfl
       | some x => rw [hc] at h; cases h
     rw [h1] at h
-    refine .cons (fun m hm f hf g hg he => ?_) (functionClash_none h)
+    refine .cons (fun m hm f hf g hg => Bool.eq_false_iff.2 fun he => ?_) (functionClash_none h)
     have h2 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h1 m hm)) f hf
-    exact h2 (List.any_eq_true.2 ⟨g, hg, beq_iff_eq.2 he⟩)
+    exact h2 (List.any_eq_true.2 ⟨g, hg, he⟩)
 
 end Flowtract.Adapter

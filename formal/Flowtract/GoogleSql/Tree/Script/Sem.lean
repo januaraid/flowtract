@@ -284,12 +284,12 @@ inductive Command.Ev (T : Tables) : Command → Except Err (List (List (List Val
 def Command.runs (E : String → Option Bool) (st : State) : Command → Prop
   | .create n m p _ | .empty n m p _ => m = .replace ∨ st.has E n p ≠ some true
   | .drop .. => False
-  | _ => True
+  | .dml .. | .set .. | .assert _ | .query .. | .gated .. => True
 
 /-- 意味: CREATE TABLE が書かれている名前と働き。 -/
 def Command.creates : Command → Option (String × CreateMode × Bool)
   | .create n m p _ | .empty n m p _ => some (n, m, p)
-  | _ => none
+  | .dml .. | .drop .. | .set .. | .assert _ | .query .. | .gated .. => none
 
 /-- **One statement**: the state after it, or an error. Where it is not known whether a table exists (`State.has`), both outcomes are
 permitted.

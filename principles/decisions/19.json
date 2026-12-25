@@ -179,12 +179,14 @@
     "other text changed: REQ-31",
     "other text changed: REQ-32",
     "other text changed: REQ-33",
+    "other text changed: REQ-45",
     "other text changed: REQ-46",
     "other text changed: REQ-49",
     "other text changed: REQ-50",
     "other text changed: REQ-51",
     "other text changed: REQ-52",
-    "other text changed: REQ-53"
+    "other text changed: REQ-53",
+    "other text changed: REQ-55"
    ],
    "records": [
     {
@@ -217,7 +219,7 @@
     },
     "removesFeature": {
      "is": false,
-     "why": "absent を書いた前提は、充足可能性の目標と必ず矛盾し、使えなかった"
+     "why": "absent は増分更新のテーブルが無い実行のための欄で、以前の製品は増分更新を含む対象をすべて断っていたので、これに頼った検証の結果は無い"
     },
     "userFlow": {
      "is": false,
@@ -279,6 +281,8 @@
    ],
    "covers": [
     "file removed (guarantee): formal/*",
+    "proposition no longer listed: REQ-03: Flowtract.Catalog.statementView_closure",
+    "proposition no longer listed: REQ-03: Flowtract.Examples.ReviewExample.dependencies_shown",
     "proposition no longer listed: REQ-04: Flowtract.Examples.Incremental.other_semantics_not_counted",
     "proposition no longer listed: REQ-07: Flowtract.Translate.Delivered.Checked.wellTyped",
     "proposition no longer listed: REQ-07: Flowtract.Translate.step_incremental_refused",
@@ -384,6 +388,8 @@
     "proposition no longer listed: REQ-32: Flowtract.verify_target_prestate",
     "proposition no longer listed: REQ-49: Flowtract.Reading.holds_without_absence",
     "proposition no longer listed: REQ-52: Flowtract.Assess.closure_checked",
+    "text removed or changed: REQ-03: 抽出した宣言は、すべて表示される",
+    "text removed or changed: REQ-03: 文が参照する名前はすべて挙げられ、その行き先は、その名前の宣言である。依存先は、どの深さのものも挙げられる",
     "text removed or changed: REQ-06: dbt の成果物は、dbt の版の番号の値だけを理由に拒否しない",
     "text removed or changed: REQ-06: テーブル・ビュー・増分更新のノードでコンパイル済み SQL の無いものと、行き先の無い依存は拒否する",
     "text removed or changed: REQ-06: 実行時にコンパイルされるテーブルは、成果物の全体を拒否せずに、対応範囲の外にあるノードとして読み取る。必要なコンパイル結果が与えられていない dbt の増分更新のモデルは、増分更新のノードとして読み取らず、それを依存閉包に含む対象は「入力が使えない」（終了コード 3）で終わる。どちらも、クエリを推測で補わない",
@@ -420,6 +426,8 @@
     "text removed or changed: REQ-32: 更新方式「キーによる更新と追加」は、既にある 1 行に増分クエリの結果の 2 行以上が一致すれば失敗し、そうでなければ成功して、一致した行を結果の行で置き換え、一致しない結果の行を追加し、一致しない既にある行を残す",
     "text removed or changed: REQ-32: 更新方式「追加」の適用は、増分クエリが成功したなら必ず成功し、最終状態は、更新前の行と増分クエリの結果の行を合わせたものである",
     "text removed or changed: REQ-32: 結果がエンジンの選択によらない形のパイプラインでは、正常実行が証明されていれば、同じ日付の同じ入力に対する実行の結果は、行の順序を除いて 1 つに決まる",
+    "text removed or changed: REQ-45: Lean の文は書かれたとおりに表示され、表示する構造は、宣言の型と本体をちょうど表す",
+    "text removed or changed: REQ-45: 読みやすい表示のほかに、省略の無い完全形があり、完全形は項を決める",
     "text removed or changed: REQ-49: 命題の守るべきことと分けて示すのは、対象テーブル名と出力の列の一覧、前提が読むテーブルの一覧、空である「無いと述べるテーブル」の一覧だけである。対象テーブル名と出力の列は証明目標の内容を変えず、前提が読むテーブルの名前は見出しに残る",
     "text removed or changed: REQ-52: 「範囲内」の対象が外部契約か、Flowtract の生成する前提に頼るか、条件に守られない式を持つときは、上流だけに理由がある場合も含めて、そのことが対象ごとの診断に必ず示され、最終テーブルについては集計にも示される",
     "text removed or changed: REQ-52: 渡された診断には、診断の対象にしたノードがすべて現れる",
@@ -429,7 +437,7 @@
    ],
    "compared": {
     "who": "実装を担当した AI（書いた AI とは別の作業者だが、独立したレビューではない）",
-    "how": "基準と 9a554027 の文を機械で並べ、変わった文を読んで比べた。同じ文の下で定義の意味が変わったものは、この比べ方では分からない。そのあと、書いた AI と別の AI が全件に反証を試み、見つかった誤りを報告の別紙で直した。直した後の再レビューは受けていない"
+    "how": "基準と 9a554027 の文を機械で並べ、変わった文を読んで比べた。同じ文の下で定義の意味が変わったものは、この比べ方では分からない。そのあと、書いた AI と別の AI が反証を試み、見つかった誤りを報告の別紙で直した。直した行は、別の AI がもう一度見た。例の 30 件は、名前と条件だけを見た"
    },
    "records": [
     {
@@ -446,7 +454,7 @@
    "answers": {
     "losesGuarantee": {
      "is": false,
-     "why": "弱くなった文の多くは、入力が変わりうることと起こりうる失敗を認めたためで、ほかの定理が支えるか、オーナーの決定による前提である。支える定理は別紙に 1 件ずつ挙げた。別の AI の反証でも、利用者に隠れた保証の損失は見つからなかった（有限の読み取りである）"
+     "why": "弱くなった文の多くは、入力が変わりうることと起こりうる失敗を認めたためで、ほかの定理が支えるか、前提として示す。前提のうち、年の範囲はオーナーが決め、文が実行の順に始まることは実装者が加えた（D19-04）。支える定理は別紙に 1 件ずつ挙げた。別の AI の反証でも、利用者に隠れた保証の損失は見つからなかった（有限の読み取りである）"
     },
     "changesRequirement": {
      "is": false,
@@ -505,6 +513,12 @@
    ],
    "paths": [],
    "covers": [
+    "statement changed: REQ-03: Flowtract.Catalog.declView_references",
+    "statement changed: REQ-03: Flowtract.Catalog.display_complete",
+    "statement changed: REQ-03: Flowtract.Catalog.display_general",
+    "statement changed: REQ-03: Flowtract.Catalog.display_pages",
+    "statement changed: REQ-03: Flowtract.Catalog.mem_users",
+    "statement changed: REQ-03: Flowtract.Examples.ReviewExample.structure_shown",
     "statement changed: REQ-03: Flowtract.Verify.shown_is_proved",
     "statement changed: REQ-03: Flowtract.Viewer.unused_apart",
     "statement changed: REQ-04: Flowtract.SemanticsDigest.reach_congr",
@@ -652,6 +666,9 @@
     "statement changed: REQ-33: Flowtract.GoogleSql.Tree.supportTable_iff",
     "statement changed: REQ-33: Flowtract.GoogleSql.Tree.window_converted_iff",
     "statement changed: REQ-33: Flowtract.Translate.step_preserved",
+    "statement changed: REQ-45: Flowtract.Catalog.declView_complete",
+    "statement changed: REQ-45: Flowtract.Catalog.declView_faithful",
+    "statement changed: REQ-45: Flowtract.Catalog.display_general",
     "statement changed: REQ-49: Flowtract.Reading.folded_fields",
     "statement changed: REQ-50: Flowtract.Verify.verified_output_columns",
     "statement changed: REQ-51: Flowtract.Viewer.rows_whole",
@@ -675,7 +692,7 @@
    ],
    "compared": {
     "who": "実装を担当した AI（書いた AI とは別の作業者だが、独立したレビューではない）",
-    "how": "基準と 9a554027 の文を機械で並べ、変わった文を読んで比べた。同じ文の下で定義の意味が変わったものは、この比べ方では分からない。そのあと、書いた AI と別の AI が全件に反証を試み、見つかった誤りを報告の別紙で直した。直した後の再レビューは受けていない"
+    "how": "基準と 9a554027 の文を機械で並べ、変わった文を読んで比べた。同じ文の下で定義の意味が変わったものは、この比べ方では分からない。そのあと、書いた AI と別の AI が反証を試み、見つかった誤りを報告の別紙で直した。直した行は、別の AI がもう一度見た。例の 30 件は、名前と条件だけを見た"
    }
   },
   {
@@ -837,6 +854,10 @@
      "is": false,
      "why": "該当しない"
     },
+    "widensTrust": {
+     "is": false,
+     "why": "1 つの文が 1 つの内容を読むという、加わった信頼は、D19-14 で判定する"
+    },
     "removesFeature": {
      "is": false,
      "why": "該当しない"
@@ -887,7 +908,6 @@
     }
    },
    "untouched": [
-    "trust",
     "requirement",
     "policy",
     "operation",
@@ -952,8 +972,8 @@
      "why": "該当しない"
     },
     "breaksCompat": {
-     "is": false,
-     "why": "以前は意味の無いまま成立した要件だけが、断られる。移行の手順に書いた"
+     "is": true,
+     "why": "以前は受け付けた要件が、使えない入力（3）になることがある。その要件は、パイプラインについて何も述べていなかった"
     },
     "overclaims": {
      "is": false,
@@ -986,6 +1006,10 @@
     "costly": {
      "is": false,
      "why": "該当しない"
+    },
+    "versionRenewed": {
+     "is": true,
+     "why": "配布版の番号が変わり、移行の手順に書いた"
     }
    },
    "untouched": [
@@ -1134,7 +1158,7 @@
     },
     "widensTrust": {
      "is": false,
-     "why": "既に信頼の対象とした BigQuery の公式の仕様の範囲である。文書に無く観察によるものは別の行で判定する"
+     "why": "既に信頼の対象とした BigQuery の公式の仕様の範囲である。文書に無く観察によるもの（どの文の後もビューを読めるか）は D19-14 で判定する"
     },
     "changesRequirement": {
      "is": false,
@@ -1237,6 +1261,10 @@
      "is": false,
      "why": "実際の行は、成果物から分からない"
     },
+    "widensTrust": {
+     "is": true,
+     "why": "dbt が seed を読み込む文と、無効にした Dataform のアクションが何も送らないことを、ツールのソースから取って信頼する。外部の入力として読むというオーナーの決定に含まれる"
+    },
     "overclaims": {
      "is": false,
      "why": "該当しない"
@@ -1271,7 +1299,6 @@
     }
    },
    "untouched": [
-    "trust",
     "requirement",
     "users",
     "policy",
@@ -1286,6 +1313,11 @@
    "records": [
     {
      "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "dbt の seed と、無効にした Dataform のテーブルを外部の入力として読む。"
+    },
+    {
+     "for": "widensTrust",
      "file": "docs/completion-plan.md",
      "quote": "dbt の seed と、無効にした Dataform のテーブルを外部の入力として読む。"
     }
@@ -1310,7 +1342,7 @@
     },
     "madeOutside": {
      "is": true,
-     "why": "成果物に SQL の無い処理に限る。中身のある手続きは読んで変換する"
+     "why": "成果物に、処理の中身が無いものに限る。計算できない動的 SQL では、文は成果物に在るが、実行する文字列が無い。中身のある手続きは読んで変換する"
     },
     "contractsStated": {
      "is": true,
@@ -1509,6 +1541,16 @@
      "for": "narrowsRange",
      "file": "docs/completion-plan.md",
      "quote": "デプロイや実行環境の設定。"
+    },
+    {
+     "for": "narrowsRange",
+     "file": "docs/completion-plan.md",
+     "quote": "アクセス権限、認証、ネットワーク。BigQuery の側の障害、処理能力、利用上限。"
+    },
+    {
+     "for": "narrowsRange",
+     "file": "docs/completion-plan.md",
+     "quote": "**既存テーブルのスキーマ。** 増分更新について、期待する既存テーブルのスキーマ"
     }
    ]
   },
@@ -1686,7 +1728,7 @@
   {
    "id": "D19-14",
    "title": "公式文書が黙っている点を、観察か自然な読みで補う",
-   "choice": "AVG の丸め、外部結合で相手の無い行の STRUCT、グループを代表して見せる値、FLOAT64 の -0.0 が書くと 0.0 になること、数えない早い失敗の一覧などを、有限個の観察か自然な読みに基づいて定めた。どれも信頼境界の文に挙げた。",
+   "choice": "文書が述べていない、次の点を信頼する。(1) 1 つの SQL の文は、DML のどの部分も含めて、入力の 1 つの内容を読む。(2) 関数の値が引数のほかに何によるかの、関数ごとの一覧に漏れが無い。(3) BigQuery の時間帯のデータは、比べた 4 つの版が一致する範囲で、それと同じである。(4) マテリアライズドビューは、元のテーブルを CREATE OR REPLACE で置き換えると読めなくなり、TRUNCATE、INSERT、列の追加の後は読める。(5) AVG の丸め、外部結合で相手の無い行の STRUCT、グループを代表して見せる値、FLOAT64 の -0.0 がテーブルに書くと 0.0 になること。(6) 関数の引数は 1 度だけ計算され、時間帯の引数の無い関数は、呼び出しの時点の既定の時間帯を使う。(7) 起こらないとみなした早い失敗の一覧。どれも信頼境界の文に挙げた。",
    "answers": {
     "losesGuarantee": {
      "is": false,
@@ -1698,7 +1740,7 @@
     },
     "overclaims": {
      "is": false,
-     "why": "有限個の観察であり証明ではないと書いた"
+     "why": "有限個の観察か推測であり、証明ではないと書いた"
     },
     "againstDecision": {
      "is": false,
@@ -1745,8 +1787,8 @@
   },
   {
    "id": "D19-15",
-   "title": "SQL の書き直しのうち、証明していないものを信頼する",
-   "choice": "手続き、計算した文字列、ROLLBACK の書き直しが意味を変えないこと、変数と関数の呼び出しの置き換えが余計な結果を加えないこと、呼び出しの本体が書かれたものと同じであることは、証明していない。分岐、数えられる繰り返しの一部、置き換えで結果が失われないことには定理がある。",
+   "title": "SQL の書き直しに、証明していないところを残したまま dev.6 を公開する",
+   "choice": "外れれば誤って「成立」になりうるもの: (1) 手続きの CALL を、引数、本体の文、結果を渡す文に書き直すこと（呼び出し側の変数が本体に見えないことは証明した）。(2) IF や CASE の条件のために書く問い合わせ。(3) RAISE のために書く問い合わせ。(4) FOR の変数のために書く問い合わせと、配列の要素の順。(5) DECLARE と SET を、型を変える問い合わせとして読むこと。(6) EXECUTE IMMEDIATE の文から隠す変数の選び方。(7) 関数の呼び出しに置いた本体が、書かれた本体と同じであること。(8) SET (a, b) = … を、欄を 1 つずつ入れる問い合わせに書き直すこと。(9) EXECUTE IMMEDIATE の INTO を、行を変数に入れる文に書き直すこと。誤った「成立」にならないもの: 変数と呼び出しの置き換えが許す余計な結果、EXECUTE IMMEDIATE の文字列の計算、繰り返しの回数。これらが外れても、起こらない反例を報告しうるだけである（正常実行が証明されていない間は、ほかの要件の証明も誤りうる）。どちらも、確定した信頼境界ではなく、残っている作業とする。",
    "answers": {
     "losesGuarantee": {
      "is": false,
@@ -1754,7 +1796,7 @@
     },
     "widensTrust": {
      "is": true,
-     "why": "自前の書き直しの一部を、証明せずに信頼する。外れれば、誤って成立しうるものがある"
+     "why": "自前の書き直しの一部を、証明が揃うまで、証明せずに信頼する。(1) から (9) が外れれば、誤って成立しうる"
     },
     "dropsCheck": {
      "is": false,
@@ -1766,15 +1808,15 @@
     },
     "trustsOwnLogic": {
      "is": false,
-     "why": "検査を減らすために移したのではない。証明が無いことを信頼境界に書いた"
+     "why": "検査を減らすために移したのではない。証明が残っていることを、信頼境界と計画に書いた"
     },
     "overclaims": {
      "is": false,
-     "why": "証明していないことを、信頼境界と計画に書いた"
+     "why": "証明していないことと、それぞれの影響を書いた"
     },
     "againstDecision": {
-     "is": false,
-     "why": "該当しない"
+     "is": true,
+     "why": "意味の保存の証明に隙間を残さないという 9 回目の指示と、形式化していない自前の判断を信頼境界へ移さないという 18 回目の指示の、期限つきの例外になる"
     },
     "covered": {
      "is": false,
@@ -1790,7 +1832,7 @@
     },
     "differs": {
      "is": true,
-     "why": "信頼しない案では、証明が揃うまで、これらを含むスクリプトを断る"
+     "why": "公開しない案では、証明が揃うまで待つか、(1) から (9) を含むスクリプトを断る"
     },
     "userRisk": {
      "is": false,
@@ -1817,19 +1859,19 @@
   {
    "id": "D19-16",
    "title": "枠組みが送る文を、調べた版のソースから定める",
-   "choice": "Dataform 3.2.1、dbt-core 1.12.8、dbt-bigquery 1.12.5 のソースから、更新の文、スナップショット、microbatch の期間、copy_partitions を定めた。送られることは信頼境界である。",
+   "choice": "Dataform 3.2.1、dbt-core 1.12.8、dbt-bigquery 1.12.5 のソースから、更新の文、dbt のスナップショットの文、microbatch の期間の条件（成果物に無く、Flowtract が書く）、copy_partitions（複数のジョブを 1 回の置き換えとみなす）を定めた。送られることは信頼境界である。",
    "answers": {
     "losesGuarantee": {
      "is": false,
      "why": "該当しない"
     },
     "widensTrust": {
-     "is": false,
-     "why": "枠組みが宣言のとおりの標準の文を送ることは、以前から信頼境界である。その標準の文の種類が増えた"
+     "is": true,
+     "why": "公式の仕様ではなく、ツールのソースによる。以前の製品は増分更新を含む対象をすべて断っていたので、これに頼った検証の結果は無かった。外れれば、誤って成立しうる"
     },
     "overclaims": {
      "is": false,
-     "why": "該当しない"
+     "why": "版と、比べた範囲を書いた"
     },
     "againstDecision": {
      "is": false,
@@ -1837,23 +1879,23 @@
     },
     "covered": {
      "is": false,
-     "why": "該当しない"
+     "why": "増分更新をつなぐことは決まっているが、ソースから取った文を信頼することは、個別には決まっていない"
     },
     "determined": {
      "is": false,
      "why": "該当しない"
     },
     "methodOnly": {
-     "is": true,
-     "why": "既に信頼の対象とした枠組みの動作の、定め方である"
-    },
-    "differs": {
      "is": false,
      "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "信頼しない案では、増分更新、スナップショット、microbatch を断る"
     },
     "userRisk": {
      "is": false,
-     "why": "該当しない"
+     "why": "外れたときは誤った成立になりうるが、信頼境界に挙げ、版の違いは警告する"
     },
     "costly": {
      "is": false,
@@ -2171,8 +2213,8 @@
      "why": "該当しない"
     },
     "breaksCompat": {
-     "is": false,
-     "why": "約 500 万から 1,900 万の文は、前は変換でき、今は断る。まれだが、ありえないとは言えない"
+     "is": true,
+     "why": "約 500 万から 1,900 万の文は、前は変換でき、今は断る"
     },
     "addsMechanism": {
      "is": false,
@@ -2221,6 +2263,10 @@
     "limitGrounded": {
      "is": true,
      "why": "1 つの文が、実行の時間とメモリを使い切らないため。約 1,900 万の文の変換に約 21 秒かかった測定がある"
+    },
+    "versionRenewed": {
+     "is": true,
+     "why": "配布版の番号が変わり、CHANGELOG に書いた"
     }
    },
    "untouched": [
@@ -2239,7 +2285,7 @@
   {
    "id": "D19-21",
    "title": "使えない列名と、分割の列の無い出力を断る",
-   "choice": "BigQuery が保存できない列名、大文字と小文字だけが違う列名の組、出力に無いか型の合わない分割とクラスタの列は、終了コード 4 で断る。",
+   "choice": "BigQuery が保存できない列名、大文字と小文字だけが違う列名の組、出力に無いか型の合わない分割とクラスタの列は、終了コード 4 で断る。入力のスキーマの宣言に在る使えない列名は 3 とする。",
    "answers": {
     "losesGuarantee": {
      "is": false,
@@ -2254,8 +2300,8 @@
      "why": "該当しない"
     },
     "breaksCompat": {
-     "is": false,
-     "why": "実際には動かない SQL だけが断られる"
+     "is": true,
+     "why": "印の無い予約された列名か、大文字と小文字だけが違う列名の組を、入力のスキーマに宣言したプロジェクトは、使えない入力（3）になる。宣言を直せばよい"
     },
     "overclaims": {
      "is": false,
@@ -2288,6 +2334,10 @@
     "costly": {
      "is": false,
      "why": "該当しない"
+    },
+    "versionRenewed": {
+     "is": true,
+     "why": "配布版の番号が変わり、移行の手順 4 に書いた"
     }
    },
    "untouched": [
@@ -2307,7 +2357,7 @@
   {
    "id": "D19-22",
    "title": "文章の報告を短くした",
-   "choice": "文章の報告には、外で確認する前提を 1 度ずつ、人が確かめるものだけ載せる。理由は JSON に、確かめ方は手引きに置く。",
+   "choice": "文章の報告には、外で確認する前提を 1 度ずつ、人が確かめるものだけ載せる。理由は JSON に、確かめ方は手引きに置く。信頼境界は、以前は全文を載せたが、今は題だけを番号つきで載せ、全文は JSON の trustBoundary にある。",
    "answers": {
     "losesGuarantee": {
      "is": false,
@@ -2315,7 +2365,7 @@
     },
     "removesFeature": {
      "is": false,
-     "why": "前提は省かれず、中身が並ぶことには定理がある（reports_same_premises）。理由は JSON に残る"
+     "why": "前提は省かれず、中身が並ぶことには定理がある（reports_same_premises）。信頼境界の全文は、文章から JSON に移した。文章には、すべての題と、全文の在りかを載せる（trust_titles_printed）。題が全文の内容をすべて言うことは、証明していない"
     },
     "userFlow": {
      "is": false,
@@ -2379,7 +2429,7 @@
    "answers": {
     "widensTrust": {
      "is": false,
-     "why": "信頼する対象（自分で作った公式のソースのビルド）は同じである"
+     "why": "自分で作った公式のソースのビルドを信頼することは同じである。Flowtract が宣言を加えた 3 つの関数（MAX_BY、MIN_BY、CONTAINS_SUBSTR）の形は、信頼の対象とした公式文書から取った"
     },
     "needsPermission": {
      "is": false,
@@ -2614,7 +2664,7 @@
   {
    "id": "D19-25",
    "title": "D17-43 を解消したとするか",
-   "choice": "証明目標は変換の結果を直接述べ、増分更新の定理につながりの仮定は残っていない（Translate.step_converts、Verify.Program.matches_of_runs、Translate.step_statements）。証明していないのは、置き換えが余計な結果を加えないことと、一部の書き直しである。案: 解消したとする。",
+   "choice": "証明目標は変換の結果を直接述べ、増分更新の定理につながりの仮定は残っていない（Translate.step_converts、Verify.Program.matches_of_runs、Translate.step_statements）。この事項は、増分更新の定理が、ノードごとのモデルは SQL を変換したものであると仮定していたことを指す。証明していない書き直しは残っている（D19-15）。案: 解消したとする。",
    "answers": {
     "newPolicy": {
      "is": false,
@@ -2824,6 +2874,79 @@
      "file": "docs/completion-plan.md",
      "quote": "公開と確認と報告が終わったら止まり、オーナーのレビューと再診断を待つ。"
     }
+   ]
+  },
+  {
+   "id": "D19-28",
+   "title": "ツールが文にそのまま書き入れる設定の文字列を、その場所を閉じうるなら断る",
+   "choice": "条件、キー、OPTIONS の値、契約の型と制約などが、括弧、引用符、注釈を閉じきっていないか、文の区切りを含むなら、終了コード 4 で断る。モデルの文に現れない場所では、決めた形だけを受け付ける。dbt の関数、シードの型、名前にも同じ規則を当てる。dbt がもう一度送る sql_header かクエリがテーブルを変えうるか失敗しうるモデルと、OPTIONS に正しく書けない説明・ラベル・タグ・期限の値も断る。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "誤って成立しえた形を塞ぐ"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": true,
+     "why": "ほかの文に化けない値でも、決めた形でなければ断ることがある"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "規則は、括弧・引用符・区切りを見るだけで、値として正しいことは見ないと書く"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "誤って受け入れていた形を断る訂正である"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "versionRenewed": {
+     "is": true,
+     "why": "配布版の番号が変わり、CHANGELOG に書いた"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Adapter/Policy.lean",
+    "formal/Flowtract/GoogleSql/Lex.lean"
    ]
   }
  ]

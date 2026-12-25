@@ -448,7 +448,7 @@ def entry (f : TypedFact) : Entry :=
   | .jsonArrayInsert => .sure { base "JSON_ARRAY_INSERT" with
       nonNull := true, strict := false, fails := fun vs => wide || JsonFact.changeFails true vs || JsonFact.changeDeep true vs,
       fact := JsonFact.shallow (fun _ => none) (JsonFact.changedNesting true) } fun _ => none
-  | .date => .sure { base "DATE" with strict := true, nonNull := true, fails := fun vs => f.types != [.date] && Entry.outside knownDate vs } knownDate
+  | .date => .sure { base "DATE" with strict := true, nonNull := true, total := f.types == [.date], fails := Entry.outside knownDate } knownDate
   | .contains => .sure { base "CONTAINS_SUBSTR" with
       strict := false, nonNull := !f.types.head?.any (fun t => t.hasStruct || t == .json || t matches .array _),
       fails := fun vs => !f.types.head?.any searchable || decide (vs[1]? = some none), fact := containsFact, sample := fun _ => .bool true } knownContains

@@ -48,7 +48,7 @@ def clocked.go : Views → Stages → List (String × String)
   | vs, (n, .result q _) :: rest => own vs n [(n, q)] ++ go vs rest
   | vs, (n, .cached q _) :: rest => own vs n [(refreshOf n, q)] ++ go ((n, vs.plan q) :: vs) rest
   | vs, (n, .script s _) :: rest => own vs n (s.map fun x => (x.1, x.2.rel)) ++ go vs rest
-  | vs, (n, .update u) :: rest => own vs n ((u.create ++ u.update ++ u.refresh.getD []).map fun x => (x.1, x.2.rel)) ++ go vs rest
+  | vs, (n, .update u) :: rest => own vs n (u.every.map fun x => (x.1, x.2.rel)) ++ go vs rest
 where own (vs : Views) (n : String) (qs : List (String × Rel)) : List (String × String) :=
   (qs.filter fun x => ((vs.plan x.2).push []).uses Fn.readsClock).map fun x => (n, x.1)
 
@@ -145,10 +145,10 @@ def Stage.gives (n : String) : Stage → List String
 
 /-- 意味: ノードの、どれかの文が読むテーブルの名前。 -/
 def Stage.reads : Stage → List String
-  | .result q d => q.tables ++ d.reads
+  | .result q d => d.readsBy Rel.tables q
   | .view q _ | .cached q _ => q.tables
   | .script s _ => s.flatMap (·.2.reads)
-  | .update u => (u.create ++ u.update ++ u.refresh.getD []).flatMap (·.2.reads)
+  | .update u => u.every.flatMap (·.2.reads)
 
 namespace Stages
 
@@ -281,6 +281,21 @@ theorem MomentsFit.same {clocks : List String} {order : List (String × String)}
     (he : ∀ n, E'.day n = E.day n) : MomentsFit clocks order E' :=
   ⟨fun n hn => by rw [he]; exact h.1 n hn, fun x hx => by rw [he, he]; exact h.2 x hx⟩
 
+/-- 題名: 実行の順に並ぶ文は、後のものほど、早くは始まらない
+
+The list `order` holds only neighbours. This gives the order of two statements that are further apart, by the statements between them.
+
+変数:
+* `h` — 時点についての前提。証明目標では、前提の最後の部分
+* `a`、`b` — 前の文と後の文。例: スナップショットの差分を求める文と、最終テーブルを作る文
+* `via` — その間の文。隣どうしなら空 -/
+theorem MomentsFit.before {clocks : List String} {order : List (String × String)} {E : RunWorld} (h : MomentsFit clocks order E) (a b : String) :
+    ∀ (via : List String := []) (_ : ((a :: via).zip (via ++ [b])).all (order.contains ·) = true := by decide), (E.day a).now ≤ (E.day b).now
+  | [], hp => h.ordered (a, b) (by simpa using hp)
+  | c :: via, hp => by
+    simp only [List.cons_append, List.zip_cons_cons, List.all_cons, Bool.and_eq_true, List.contains_iff_mem] at hp
+    exact Int.le_trans (h.ordered (a, c) hp.1) (MomentsFit.before h c b via hp.2)
+
 theorem momentsFit_nil {E : RunWorld} : MomentsFit [] [] E := ⟨nofun, nofun⟩
 
 /-- 題名: どの文も同じ時点に始まる実行は、その時点が前提の範囲にあれば、時点についての前提を満たす
@@ -321,6 +336,25 @@ theorem Clock.InService.sub (h : c.InService) {env : Env} {p : TimePart} {n : In
   refine (Checked.on_eq (ds := [.timestamp c.now, .int n]) hs ⟨c.now_ok, hi, trivial⟩).trans ?_
   exact ite_eq_left (show timestampMin ≤ c.now - n * p.micros ∧ c.now - n * p.micros ≤ timestampMax by omega)
 
+/-- 題名: 前提の範囲の時点では、`DATE_SUB(CURRENT_DATE(), INTERVAL n DAY)` は、離れすぎない限り失敗せず、その日数だけ前の日付になる
+
+変数:
+* `n` — 日数。例: 7 -/
+theorem Clock.InService.subDays (h : c.InService) {env : Env} {n : Int} (hn : -700000 ≤ n ∧ n ≤ 700000) :
+    Fn.app env (.lib (.time (.unshift .day))) [some (.date c.today), some (.int n)] = .ok (some (.date (c.today - n))) := by
+  have := h.today
+  refine (Checked.on_eq (f := TimeFn.unshift .day) (ts := [.date, .int64]) (u := .date) (ds := [.date c.today, .int n]) (by decide)
+    ⟨show dateMin ≤ c.today ∧ c.today ≤ dateMax by simp only [dateMin, dateMax]; omega, show InInt64 n by simp only [InInt64, int64Min, int64Max]; omega, trivial⟩).trans ?_
+  exact ite_eq_left (show dateMin ≤ c.today + -n ∧ c.today + -n ≤ dateMax by simp only [dateMin, dateMax]; omega)
+
+/-- 題名: 前提の範囲の時点では、`DATE_ADD(CURRENT_DATE(), INTERVAL n DAY)` は、離れすぎない限り失敗せず、その日数だけ後の日付になる -/
+theorem Clock.InService.addDays (h : c.InService) {env : Env} {n : Int} (hn : -700000 ≤ n ∧ n ≤ 700000) :
+    Fn.app env (.lib (.time (.shift .day))) [some (.date c.today), some (.int n)] = .ok (some (.date (c.today + n))) := by
+  have := h.today
+  refine (Checked.on_eq (f := TimeFn.shift .day) (ts := [.date, .int64]) (u := .date) (ds := [.date c.today, .int n]) (by decide)
+    ⟨show dateMin ≤ c.today ∧ c.today ≤ dateMax by simp only [dateMin, dateMax]; omega, show InInt64 n by simp only [InInt64, int64Min, int64Max]; omega, trivial⟩).trans ?_
+  exact ite_eq_left (show dateMin ≤ c.today + n ∧ c.today + n ≤ dateMax by simp only [dateMin, dateMax]; omega)
+
 /-- 題名: 前提の範囲の時点では、`TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL n …)` は、離れすぎない限り失敗せず、その分だけ後の時刻になる -/
 theorem Clock.InService.add (h : c.InService) {env : Env} {p : TimePart} {n : Int}
     (hn : -(700000 * dayMicros) ≤ n * p.micros ∧ n * p.micros ≤ 700000 * dayMicros) (hi : InInt64 n := by decide)
@@ -330,6 +364,23 @@ theorem Clock.InService.add (h : c.InService) {env : Env} {p : TimePart} {n : In
 
 example (h : c.InService) (env : Env) : Fn.app env (.lib (.time (.unshift .day))) [some (.timestamp c.now), some (.int 2)] =
     .ok (some (.timestamp (c.now - 2 * dayMicros))) := h.sub (by decide)
+
+/-- 題名: 範囲の端から離れた時刻では、名前の確かなタイムゾーンでの日付への変換は失敗しない
+
+端に近い時刻では、タイムゾーンの差で日付が範囲を出ることがあり、失敗しうる。テーブルの列については、この範囲を前提に書く。
+
+変数:
+* `lo`、`hi` — 時刻が、およそ 2 年 2 月から 9999 年 12 月 30 日までであること。1970-01-01 からのマイクロ秒で表す
+* `hz` — `z` がタイムゾーンの名前であること。具体的な名前なら `by decide +kernel` -/
+theorem Fn.dateAt_ok {env : Env} {t : Int} {z : String} (lo : -62101036800000000 ≤ t) (hi : t ≤ 253402214399999999) (hz : isZone z = true) :
+    ∃ v, Fn.app env (.builtin (.time .dateAt)) [some (.timestamp t), some (.str z)] = .ok v := by
+  have ht : Row.Typed [some (.timestamp t), some (.str z)] [.timestamp, .string] :=
+    ⟨show timestampMin ≤ t ∧ t ≤ timestampMax by simp only [timestampMin, timestampMax, dateMin, dateMax]; omega, trivial, trivial⟩
+  have hn : inner t = true := decide_eq_true (by simp only [timestampMin, timestampMax, dateMin, dateMax, dayMicros]; omega)
+  have hf : (BuiltinFn.time .dateAt).entry.fails [some (.timestamp t), some (.str z)] = false := by
+    show (!(isZone z && inner t) && _) = false
+    rw [hz, hn]; rfl
+  exact (env.fns.value_allowed (f := .time .dateAt) (u := .date) (by decide) ht).succeeds hf
 
 /-- 題名: 前提の範囲の時点では、別のタイムゾーンでの CURRENT_DATE は失敗せず、1999-12-31 から 2100-01-01 までの日付になる
 

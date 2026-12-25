@@ -54,8 +54,8 @@ theorem Rel.run_tables (w : World) {db db' : Database} (q : Rel) (h : ∀ n ∈ 
     q.run w db ch node = q.run w db' ch node :=
   Rel.den_tables w _ _ _ _ (by rw [Rel.push_tables]; exact h)
 
-theorem Delivery.pick_tables (d : Delivery) (db : Database) (q : Rel) : ∀ n ∈ (d.pick db q).tables, n ∈ q.tables ++ d.reads :=
-  Delivery.picked (P := fun p => ∀ n ∈ p.tables, n ∈ q.tables ++ d.reads) (fun _ h => List.mem_append_left _ h) fun g hg n hn => by
+theorem Delivery.pick_tables (d : Delivery) (db : Database) (q : Rel) : ∀ n ∈ (d.pick db q).tables, n ∈ d.readsBy Rel.tables q :=
+  Delivery.picked (P := fun p => ∀ n ∈ p.tables, n ∈ d.readsBy Rel.tables q) (fun _ h => List.mem_append_left _ h) fun g hg n hn => by
     obtain ⟨f, _ | b⟩ := g
     · cases hn
     · exact List.mem_append_right _ (by simpa [Delivery.reads, hg] using .inr (List.mem_singleton.1 hn))
@@ -70,7 +70,7 @@ theorem Delivery.pick_congr {d : Delivery} {db db' : Database} (h : ∀ n ∈ d.
     simp only [hg] at h
     rw [show g.open db = g.open db' by unfold Gate.open; rw [h _ List.mem_cons_self]]
 
-theorem Delivery.answer_tables {d : Delivery} {db db' : Database} {q : Rel} (h : ∀ n ∈ q.tables ++ d.reads, db n = db' n) (w : World)
+theorem Delivery.answer_tables {d : Delivery} {db db' : Database} {q : Rel} (h : ∀ n ∈ d.readsBy Rel.tables q, db n = db' n) (w : World)
     (ch : Choice) (node : String) : (d.pick db q).answer d w db ch node = (d.pick db' q).answer d w db' ch node := by
   rw [← Delivery.pick_congr (fun n hn => h n (List.mem_append_right _ hn)) q]
   exact Rel.answer_congr (Rel.run_tables w _ (fun n hn => h n (d.pick_tables db q n hn)) ch node)
@@ -85,7 +85,7 @@ before. A view is replaced by its query.
 def Reads : (String → Prop) → Views → Closure → Prop
   | _, _, [] => True
   | S, vs, (n, .view q _) :: rest => (∀ m ∈ (vs.plan q).tables, S m) ∧ Reads S ((n, vs.plan q) :: vs) rest
-  | S, vs, (n, .result q d) :: rest => (∀ m ∈ (vs.plan q).tables ++ d.reads, S m) ∧ Reads (fun m => S m ∨ m = n) vs rest
+  | S, vs, (n, .result q d) :: rest => (∀ m ∈ d.readsBy Rel.tables (vs.plan q), S m) ∧ Reads (fun m => S m ∨ m = n) vs rest
 
 variable {E : RunWorld} {target : String} {post : Table → Prop}
 
@@ -268,7 +268,7 @@ theorem run_aside {W : String → Prop} {nodes : Closure} {st : Nat → Step} {d
 def reads (target : String) : Views → Closure → List String
   | vs, [] => ((vs.lookup target).map Rel.tables).getD []
   | vs, (n, .view q _) :: rest => reads target ((n, vs.plan q) :: vs) rest
-  | vs, (_, .result q d) :: rest => (vs.plan q).tables ++ d.reads ++ reads target vs rest
+  | vs, (_, .result q d) :: rest => d.readsBy Rel.tables (vs.plan q) ++ reads target vs rest
 
 theorem runNodes_reads : ∀ (nodes : Closure) {vs : Views} {st : Nat → Step} {db db' : Database}, (∀ n ∈ reads target vs nodes, db n = db' n) →
     (runNodes E vs nodes st db).ok = (runNodes E vs nodes st db').ok ∧ (runNodes E vs nodes st db).errs = (runNodes E vs nodes st db').errs ∧
