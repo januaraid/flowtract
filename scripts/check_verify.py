@@ -3114,7 +3114,7 @@ def check_contract(r, made):
     report = report_of(out)
     stated = premises_of(report, "contract")
     check(code == 0 and (report.get("goalsModule") or {}).get("isTheOneOfThisRun") is True, f"verify ends with 0 on the committed goals (exit {code}: {text(err)[:400]})")
-    check(len(stated) == 1 and stated[0].get("callee") == {"function": "ML.PREDICT", "model": "flowtract-fixture.ml.churn"} and stated[0].get("constant") == "Contracts.contracts" and stated[0].get("digest"),
+    check(len(stated) == 1 and stated[0].get("callee") == {"function": "ML.PREDICT", "model": "flowtract-fixture.ml.churn", "variant": ""} and stated[0].get("constant") == "Contracts.contracts" and stated[0].get("digest"),
           f"the contract is an outside premise of the report, with callee, constant and identification ({stated!r})")
     used = report.get("contracts") or {}
     check(len(used.get("used") or []) == 1 and "ML.PREDICT" in used["used"][0] and "no unconditional guarantee" in str(used.get("text")), f"the report says that its results rest on the contract ({used!r})")
