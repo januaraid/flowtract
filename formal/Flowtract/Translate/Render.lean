@@ -227,6 +227,11 @@ def bndSyn : Bnd → Syn
 
 def frameSyn (f : Frame) : Syn := .tuple [("range", .bool f.range), ("start", bndSyn f.lo), ("end", bndSyn f.hi)]
 
+/-- The name of the constructor. -/
+def freshName : GoogleSql.Core.FreshFn → String
+  | .rand => "rand" | .uuid => "uuid" | .writtenTimestamp => "writtenTimestamp" | .writtenDate => "writtenDate"
+  | .writtenDatetime => "writtenDatetime" | .writtenTime => "writtenTime"
+
 def posFnSyn : PosFn → Syn
   | .rowNumber => .node "rowNumber" [] | .rank => .node "rank" [] | .denseRank => .node "denseRank" [] | .percentRank => .node "percentRank" []
   | .cumeDist => .node "cumeDist" [] | .ntile => .node "ntile" []
@@ -236,8 +241,7 @@ def posFnSyn : PosFn → Syn
   | .nth b => .node "nth" [("ignoreNulls", .bool b)]
   | .percentileCont t b => .node "percentileCont" [("type", typeSyn t), ("respectNulls", .bool b)]
   | .percentileDisc b => .node "percentileDisc" [("respectNulls", .bool b)]
-  | .fresh f => .node "fresh" [("function", .node (match f with | .rand => "rand" | .uuid => "uuid"
-      | .writtenTimestamp => "written_timestamp" | .writtenDate => "written_date" | .writtenDatetime => "written_datetime" | .writtenTime => "written_time") [])]
+  | .fresh f => .node "fresh" [("function", .node (freshName f) [])]
 
 def winFnSyn : WinFn → Syn
   | .frame a n fr ds => .node "frame" [("aggregate", aggFnSyn a), ("arguments", .nat n), ("frame", frameSyn fr), ("order", .list (ds.map dirSyn))]
