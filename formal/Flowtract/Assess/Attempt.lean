@@ -311,12 +311,13 @@ structure Converted (sha : ByteArray → String) (s : Shared) where
   contracts : s.contracts = .ok cs
   stock : Stock sha ds cs
 
-/-- 意味: `nodes`（依存の順）の文を 1 回ずつ変換する。`tables` は入力テーブル、`names` と `replies` は、ノードの名前から解析器の 2 つの答えを引くもの。 -/
+/-- 意味: `nodes`（依存の順）の文を 1 回ずつ変換する。`tables` は入力テーブル、`names` と `replies` は、ノードの名前から解析器の 2 つの答えを
+引くもの、`scripts` は、文をいくつも送るノードの、文ごとの答え。 -/
 def Converted.of (sha : ByteArray → String) (s : Shared) (tables : List Schema.Table) (names replies : String → Option Translate.Reply)
-    (nodes : List RawNode) : Option (Converted sha s) :=
+    (scripts : String → List Translate.Response) (nodes : List RawNode) : Option (Converted sha s) :=
   match hd : s.descriptors, hc : s.contracts with
   | .ok ds, .ok cs => some ⟨ds, cs, hd, hc,
-      convertedOnce sha ds cs (tables.foldl (fun h t => h.insertIfNew t.table t) ∅) names replies nodes⟩
+      convertedOnce sha ds cs (tables.foldl (fun h t => h.insertIfNew t.table t) ∅) names replies scripts nodes⟩
   | _, _ => none
 
 /-- **The conversion of `translate` for one target of the project.** With the shared parts where
@@ -338,7 +339,7 @@ def attempt (sha : ByteArray → String) (s : Shared) (c : Option (Converted sha
         match prepared s (c.stock.kept[·]?) (responses[·]?) i.responses f with
         | .error e => .error e
         | .ok mg =>
-          match mg.1.foldlM (nodeStep (c.stock.once[·]?) (c.stock.kept[·]?) (responses[·]?) i.responses f mg.2)
+          match mg.1.foldlM (nodeStep (c.stock.once[·]?) (c.stock.kept[·]?) (c.stock.steps[·]?) (responses[·]?) i.responses f mg.2)
               (⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], [], []⟩ : Partial c.ds c.cs) with
           | .error e => .error e
           | .ok p =>
@@ -559,14 +560,14 @@ theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantF
       | error e => rfl
       | ok mg =>
         dsimp only [Except.map]
-        have hs := steps_eq (c.stock.once[·]?) (c.stock.kept[·]?) hr f hf mg.2 mg.1
+        have hs := steps_eq (c.stock.once[·]?) (c.stock.kept[·]?) (c.stock.steps[·]?) hr f hf mg.2 mg.1
           ⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], [], []⟩
         have h0 : (⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], [], []⟩ : Partial c.ds c.cs).plain =
             ⟨Translate.treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ := by
           rw [hf, ← declared_all]; rfl
         rw [h0] at hs
         rw [← hs]
-        generalize mg.1.foldlM (nodeStep (c.stock.once[·]?) (c.stock.kept[·]?) _ j.responses f mg.2.resolve) _ = y
+        generalize mg.1.foldlM (nodeStep (c.stock.once[·]?) (c.stock.kept[·]?) (c.stock.steps[·]?) _ j.responses f mg.2.resolve) _ = y
         cases y with
         | error e => rfl
         | ok p =>
