@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.NameEq
 import Flowtract.GoogleSql.Tree.Plain
 import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Core.Tables
@@ -89,7 +90,7 @@ def Decls.add (D : Decls) (n : String) (ns : List String) (ts : List SqlType) : 
 
 /-- The same for the tables the core reads. -/
 def addTable (C : Core.Decls) (n : String) (ts : List SqlType) : Core.Decls :=
-  { C with tables := fun m => if m = n then some ts else C.tables m }
+  { C with tables := fun m => @ite _ (m = n) (Core.nameEq m n) (some ts) (C.tables m) }
 
 /-- 意味: ノードを順に変換する。`D` は文から見える名前、`C` は保存された表、`vs` はそれまでのビュー。同じ名前の 2 つのノード、
 宣言された入力テーブルと同じ名前のノードを断る。 -/

@@ -182,7 +182,7 @@ theorem ContractDecl.Describes.weaker {d : ContractDecl} {c : GoogleSql.Core.Con
 
 /-- 意味: 契約の定数 `all` のもとでの、場合 `p` に文から見えるテーブルと契約。 -/
 def Delivered.declsAt (d : Delivered) (all : List GoogleSql.Core.Contract) (p : String → GoogleSql.Core.Branch) : GoogleSql.Core.Decls :=
-  { tables := fun n => ((d.inputs ++ d.present p).find? (·.table = n)).map fun t => (modelColumns t).map (·.2)
+  { tables := fun n => ((d.inputs ++ d.present p).find? (fun t => @decide (t.table = n) (GoogleSql.Core.nameEq _ _))).map fun t => (modelColumns t).map (·.2)
     contracts := d.contractsOf all }
 
 /-- 意味: 場合 `p` に、渡された変換の SQL を、依存の順に実行した後の、対象の内容か、エラーとして許されるもの。各ノードの解析木の意味だけで
@@ -202,7 +202,7 @@ theorem treeDecls_conforms {p : String → GoogleSql.Core.Branch} {all : List Go
 
 theorem treeDecls_fits {p : String → GoogleSql.Core.Branch} {all : List GoogleSql.Core.Contract} {db : GoogleSql.Core.Database} (hf : (d.declsAt all p).Fits db) (cs : List ContractDecl) :
     (d.caseDecls cs p).core.Fits db := fun n ts hn => hf n ts <| by
-  simpa [GoogleSql.Tree.Decls.core, Delivered.caseDecls, treeDecls, Delivered.declsAt, layout, Function.comp_def] using hn
+  simpa [GoogleSql.Tree.Decls.core, Delivered.caseDecls, treeDecls, Delivered.declsAt, GoogleSql.Core.decide_nameEq, layout, Function.comp_def] using hn
 
 /-- **What is established of the delivered closure holds of the SQL of this run**, as its resolved trees say it.
 

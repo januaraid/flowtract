@@ -114,6 +114,7 @@ theorem typedBy_eq : ∀ (es : Stages) {D : Decls} {vs : Views} {cs : ViewCols},
       funext (Segment.okBy_eq h _)]
 
 instance {D : Decls} {es : Stages} : Decidable (WellTyped D es) :=
+  have := @List.nodupDecidable _ nameEq es.names
   decidable_of_iff (es.names.Nodup ∧ (∀ n ∈ es.names, D.tables n = none) ∧ typedBy D [] [] es = true ∧
     ∀ x ∈ es, x.2.written.all SqlType.exists = true)
     (typedBy_eq es (D := D) .nil ▸ ⟨fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2⟩, fun h => ⟨h.1, h.2, h.3, h.4⟩⟩)

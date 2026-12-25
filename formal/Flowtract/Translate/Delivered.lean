@@ -326,7 +326,7 @@ theorem SameData.type : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type
       cases q.type? D' os <;> simp only [h3, h4]
 
 theorem SameData.set (n : String) (cols : List SqlType) : SameData (D.set n cols) (D'.set n cols) :=
-  ⟨by simp [Core.Decls.set, h.tables], h.contracts⟩
+  ⟨congrArg (fun (T : String → Option (List SqlType)) m => @ite _ (m = n) (Core.nameEq m n) (some cols) (T m)) h.tables, h.contracts⟩
 
 end
 
@@ -471,7 +471,7 @@ def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract 
 
 /-- The declarations of the goals. `all`: the constant the project names for its contracts. -/
 def decls (d : Delivered) (all : List Core.Contract) : GoogleSql.Core.Decls where
-  tables n := (d.inputs.find? (·.table = n)).map fun t => (modelColumns t).map (·.2)
+  tables n := (d.inputs.find? (fun t => @decide (t.table = n) (Core.nameEq _ _))).map fun t => (modelColumns t).map (·.2)
   contracts := d.contractsOf all
 
 def required (d : Delivered) (n : String) : List Nat := ((d.inputs.find? (·.table = n)).map requiredColumns).getD []

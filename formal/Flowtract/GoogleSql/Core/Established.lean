@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Core.Early
 import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Core.Together
+import Flowtract.GoogleSql.Core.NameEq
 
 /-!
 # Flowtract.GoogleSql.Core.Established — what an established verification of a requirement is
@@ -34,7 +35,7 @@ namespace Flowtract.GoogleSql.Core
 
 /-- The declarations with one more table. -/
 def Decls.set (D : Decls) (n : String) (cols : List SqlType) : Decls :=
-  { D with tables := fun m => if m = n then some cols else D.tables m }
+  { D with tables := fun m => @ite _ (m = n) (nameEq m n) (some cols) (D.tables m) }
 
 /-- 意味: 契約の宣言が使えること。呼び出しの相手ごとに契約は 1 つで、どの契約も満たせる。 -/
 structure Decls.Sound (D : Decls) : Prop where
@@ -93,6 +94,7 @@ structure WellTyped (D : Decls) (nodes : Closure) : Prop where
   columns : ∀ x ∈ nodes, x.2.cols.all SqlType.exists = true
 
 instance {D : Decls} {nodes : Closure} : Decidable (WellTyped D nodes) :=
+  have := @List.nodupDecidable _ nameEq (nodes.map (·.1))
   decidable_of_iff ((nodes.map (·.1)).Nodup ∧ (∀ n ∈ nodes.map (·.1), D.tables n = none) ∧ typed D [] nodes = true ∧
     ∀ x ∈ nodes, x.2.cols.all SqlType.exists = true) ⟨fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2⟩, fun h => ⟨h.1, h.2, h.3, h.4⟩⟩
 
