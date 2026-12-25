@@ -246,11 +246,12 @@ def descriptionProblemJ (p : Describe.Check.Problem) : String :=
   obj [("kind", q p.kind), ("subject", strs p.subject), ("fault", q p.fault.key),
     ("about", q p.fault.subject), ("text", q p.fault.describe)]
 
+def linesJ (c : Decl) : String := opt (fun (a, b) => arr [toString a, toString b]) c.lines
+
 /-- What a person wrote about a declaration, and where. -/
 def textsJ (c : Decl) : List (String × String) :=
   let e := c.entry
-  [("name", q e.name), ("kind", kindJ e.kind), ("module", q c.module),
-    ("lines", opt (fun (a, b) => arr [toString a, toString b]) c.lines),
+  [("name", q e.name), ("kind", kindJ e.kind), ("module", q c.module), ("lines", linesJ c),
     ("external", bool c.external), ("parent", opt q c.parent),
     ("source", opt q e.source), ("doc", opt q e.doc), ("title", opt q e.title), ("about", aboutJ e.doc)] ++
     describedJ ((e.doc.map Describe.Doc.others).getD [])
@@ -262,7 +263,7 @@ def declJ (printedOf readingOf viewsOf : Std.HashMap String String) : Shown → 
       | .apart owner => ("", owner)
       | .readOff f o => (f.key, o)
     obj [("shown", q "name"), ("name", q c.entry.name), ("kind", kindJ c.entry.kind), ("module", q c.module),
-      ("external", bool c.external), ("parent", opt q c.parent), ("form", q form), ("from", q source)]
+      ("lines", linesJ c), ("external", bool c.external), ("parent", opt q c.parent), ("form", q form), ("from", q source)]
   | .texts c generated => obj (("shown", q "texts") :: textsJ c ++ [("generated", strs generated)])
   | .content v =>
     let c := v.decl
@@ -275,7 +276,8 @@ def declJ (printedOf readingOf viewsOf : Std.HashMap String String) : Shown → 
       ("members", strs e.members),
       ("typeForm", toksJ v.typeForm), ("valueForm", opt toksJ v.valueForm),
       ("references", arr (v.references.map fun (n, d) => arr [q n, bool d.isSome])),
-      ("through", opt strs v.through),
+      ("through", opt (fun t => arr (t.map fun (n, d) => arr [q n, bool d.isSome])) v.through),
+      ("compiled", strs c.compiled),
       ("dependenciesAvailable", bool v.dependencies.isSome),
       ("usedBy", strs v.usedBy), ("generated", strs v.generated)])
 
@@ -757,7 +759,7 @@ def displayJ (h : IO.FS.Stream) (x : Extraction) (d : Display) (cmp : Option Com
 /-! ## The quality check of the readings -/
 
 /-- The input of the quality check (`Flowtract.Reading.Quality`): every declaration of the
-catalog that was written by a person and is shown with its content, with its title and what its reading found; the places
+catalog that was written by a person, however much the catalog shows of it, with its title and what its reading found; the places
 of the listed requirements (each condition's statements, then the supporting ones); the
 findings of the vocabulary about declarations of the project itself (not of a package it requires).
 
@@ -766,12 +768,12 @@ nowhere is a place too. A proposition a requirement names counts wherever it is 
 `titleOf` gives the title (`none`: there is no such declaration; then the check lists it as not
 found). The requirement Flowtract itself adds (normal execution) is left out: its words are
 Flowtract's, and the author of the project could not change them. -/
-def qualityInput (x : Extraction) (d : Display) (shown : String → Bool) (rd : Readings.All) (titleOf : String → Option (Option String)) :
+def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) (titleOf : String → Option (Option String)) :
     Flowtract.Reading.Quality.Input :=
   let general := d.catalog.general.filter (!·.item.common)
   let kindText : DeclKind → String
     | .thm => "theorem" | .defn => "definition" | _ => "other"
-  let decls := (x.decls.filter fun c => !c.external && c.parent.isNone && shown c.entry.name).map fun c =>
+  let decls := (x.decls.filter fun c => !c.external && c.parent.isNone).map fun c =>
     ({ name := c.entry.name, kind := kindText c.entry.kind, title := c.entry.title
        reading := rd.facts[c.entry.name]?, namesGiven := (rd.namesGiven[c.entry.name]?).getD [] } :
       Flowtract.Reading.Quality.Decl)
@@ -1107,13 +1109,14 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let shown := a.indexes.map (·.1) ++ a.targets.toList ++ a.goals.toList ++ a.project.toList
   let systems := (x.index.filter (·.attributes.contains addedByFlowtract)).filterMap fun i =>
     (i.premises.mapM (names[·]?)).map (i.target, ·)
-  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) shownWhole shown systems
+  -- made for everything a person wrote, for the quality check; kept for what is shown with its content
+  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown systems isContent.contains
     catch e => pure { counts := s!"none: {e}" }
   let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
   let titles ← (x.index.flatMap fun i => i.parts.flatMap (·.statements) ++ i.statements).eraseDups.filterMapM fun n => do
     if (env.find? n.toName).isNone then return none
     return some (n, (← findDocString? env n.toName).bind Flowtract.Describe.Doc.title?)
-  let quality := qualityInput x d isContent.contains rd fun n => (titles.find? (·.1 == n)).map (·.2)
+  let quality := qualityInput x d rd fun n => (titles.find? (·.1 == n)).map (·.2)
   let tr ← IO.monoMsNow
   let cmp ← match baseline with
     | some (benv, bx, bnames) => do

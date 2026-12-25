@@ -33,8 +33,9 @@ implemented a second time.
 * every extracted declaration is displayed, in its module or among those without one: with its content, or
   — a written one no requirement leads to — with its texts, or — one Lean generated — with its name and the
   declaration it was generated for (`display_complete`);
-* whatever a listed statement or premise leads to, at any depth and through whatever Lean generated, is
-  shown with its content if a person wrote it (`display_reached`);
+* whatever a listed statement or premise leads to, at any depth and whoever made it, is shown with its content, or
+  read off by a fixed rule from a definition that is (`display_reached`);
+* what a declaration refers to by way of declarations shown by name only is listed with it (`view_through`);
 * the content shown of a declaration is its entry: the complete forms are those of its type and its body
   and determine them (`declView_faithful`, `declView_complete`);
 * every reference is listed, with the declaration it leads to or as unresolved
@@ -75,7 +76,8 @@ structure Decl where
   /-- Content identity: name, kind, type and body — not source text or documentation. -/
   digest : Digest
   module : String
-  /-- First and last line of its source text; `none`: not recorded. -/
+  /-- First and last line of its source text; of a declaration without a text of its own, those of the declaration it was
+  generated for. `none`: not recorded. -/
   lines : Option (Nat × Nat)
   /-- It is outside the modules the catalog is about; its body is not followed. -/
   external : Bool
@@ -86,6 +88,9 @@ structure Decl where
   /-- It says what a fixed rule makes of the declaration of that name, whose source text says the rest. Set by the
   extractor; no part of the content identity. -/
   form : Option (Form × String) := none
+  /-- The definitions this one is the compiled body of. Functions defined together share such a body, which holds the code
+  of all of them and may name none. Set by the extractor; no part of the content identity. -/
+  compiled : List String := []
   deriving DecidableEq, Repr
 
 /-- A guarantee of an index entry, with the names of the statements that state it. -/
@@ -340,8 +345,8 @@ def stepsOf (find : String → Option Decl) (n : String) : List String :=
   | none => []
 
 /-- Enough steps for a traversal from `start` over the references of `x`: every step takes one name from the
-start or from the references of a declaration that is visited once. -/
-def Extraction.steps (x : Extraction) : Nat := x.decls.foldl (fun n c => n + c.entry.refs.length) 0
+start or from what is to be read for a declaration (`toRead`) that is visited once. -/
+def Extraction.steps (x : Extraction) : Nat := x.decls.foldl (fun n c => n + c.entry.refs.length + c.compiled.length + 1) 0
 
 /-- What a declaration refers to only through declarations shown by name (`named`): the names that are reached from it by
 passing through such ones alone. `none`: cannot be determined.
@@ -353,6 +358,34 @@ def throughOf (find : String → Option Decl) (named : String → Bool) (steps :
   let start := (stepsOf find c.entry.name).filter named
   (reach (fun n => some (if named n then stepsOf find n else [])) (steps + start.length) start []).map
     fun r => (r.map (·.1)).filter fun n => !named n && !c.entry.refs.contains n && n != c.entry.name
+
+/-- One name after another from the references of a declaration, all of them of declarations shown by name only.
+
+意味: 宣言 `c` の参照から始めて、名前だけを示す宣言だけを通って、その名前に届くこと。
+
+例: 定義 `totalAmount` から、その中の場合分けを取り出した宣言に届く。 -/
+inductive Passes (find : String → Option Decl) (named : String → Bool) (c : Decl) : String → Prop where
+  | first {n : String} : n ∈ stepsOf find c.entry.name → named n = true → Passes find named c n
+  | step {m n : String} : Passes find named c m → n ∈ stepsOf find m → named n = true → Passes find named c n
+
+theorem throughOf_complete {find : String → Option Decl} {named : String → Bool} {steps : Nat} {c : Decl}
+    {t : List String} (h : throughOf find named steps c = some t) {m n : String} (hm : Passes find named c m)
+    (hn : n ∈ stepsOf find m) (hs : named n = false) (hr : n ∉ c.entry.refs) (hc : n ≠ c.entry.name) : n ∈ t := by
+  simp only [throughOf, Option.map_eq_some_iff] at h
+  obtain ⟨r, hr', rfl⟩ := h
+  have cov := reach_covers _ _ _ _ hr'
+  have next : ∀ {a b : String}, named a = true → (∃ z ∈ r, z.1 = a) → b ∈ stepsOf find a → ∃ z ∈ r, z.1 = b := by
+    rintro a b ha ⟨z, hz, rfl⟩ hb
+    have hd := cov.edges z hz
+    simp only [ha, ↓reduceIte, Option.some.injEq] at hd
+    exact cov.closed z hz b (hd ▸ hb)
+  have at' : named m = true ∧ ∃ z ∈ r, z.1 = m := by
+    clear hn
+    induction hm with
+    | first h1 h2 => exact ⟨h2, cov.roots _ (List.mem_filter.2 ⟨h1, h2⟩)⟩
+    | step _ h1 h2 ih => exact ⟨h2, next ih.1 ih.2 h1⟩
+  obtain ⟨z, hz, rfl⟩ := next at'.1 at'.2 hn
+  exact List.mem_filter.2 ⟨List.mem_map.2 ⟨z, hz, rfl⟩, by simp [hs, hr, hc]⟩
 
 /-! ### Who refers to a declaration -/
 
@@ -423,8 +456,8 @@ theorem grouped_getD {α : Type} (key : α → Option String) (l : List α) (k :
 
 /-! ### What the requirements lead to -/
 
-/-- One declaration leads to another: by a chain of references of any length, whoever made the declarations on the way.
-A declaration from outside is not followed.
+/-- One declaration leads to another: by a chain of references of any length, whoever made the declarations on the way;
+and from a compiled body to every definition it is the body of. A declaration from outside is not followed.
 
 意味: 宣言 `a` から、参照を 0 回以上たどって宣言 `b` に届くこと。途中の宣言は、Lean が作ったものでもよい。
 
@@ -432,19 +465,21 @@ A declaration from outside is not followed.
 inductive Extraction.Leads (x : Extraction) (a : Decl) : Decl → Prop where
   | here : x.Leads a a
   | next {b c : Decl} : x.Leads a b → b.external = false → ∀ n ∈ b.entry.refs, x.find n = some c → x.Leads a c
+  | made {b c : Decl} : x.Leads a b → ∀ n ∈ b.compiled, x.find n = some c → x.Leads a c
 
 /-- The names the index of requirements gives: statements, those of the conditions, premises. -/
 def Extraction.listed (x : Extraction) : List String := x.index.flatMap (·.allStatements)
 
-/-- What has to be read for a declaration: what it refers to, and the definition it is read off from. (Of functions
-defined together, the compiled form of one refers to parts of another, not to the function its source text names.) -/
+/-- What has to be read for a declaration: what it refers to, the definition it is read off from, and the definitions it
+is the compiled body of. (Of functions defined together, the compiled form of one refers to parts of another, or to a body
+common to all, not to the function its source text names.) -/
 def toRead (find : String → Option Decl) (n : String) : List String :=
-  stepsOf find n ++ (((find n).bind (·.form)).map (·.2)).toList
+  stepsOf find n ++ (((find n).bind (·.form)).map (·.2)).toList ++ ((find n).map (·.compiled)).getD []
 
 /-- Everything the listed statements and premises lead to, by name. `none`: cannot be determined; then nothing is
 taken to be out of reach. -/
 def reachedOf (find : String → Option Decl) (x : Extraction) : Option (List (String × List String)) :=
-  reach (fun n => some (toRead find n)) (x.steps + x.decls.length + x.listed.length) x.listed []
+  reach (fun n => some (toRead find n)) (x.steps + x.listed.length) x.listed []
 
 theorem reached_leads (x : Extraction) (r : List (String × List String)) (h : reachedOf x.find x = some r)
     (n : String) (hn : n ∈ x.listed) (s c : Decl) (hs : x.find n = some s) (hl : x.Leads s c) :
@@ -462,7 +497,16 @@ theorem reached_leads (x : Extraction) (r : List (String × List String)) (h : r
     have hd := hc.edges z hz
     rw [e] at hd
     simp only [toRead, stepsOf, hb, he, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hd
-    obtain ⟨w, hw, e'⟩ := hc.closed z hz _ (hd ▸ List.mem_append_left _ hk)
+    obtain ⟨w, hw, e'⟩ := hc.closed z hz _ (hd ▸ List.mem_append_left _ (List.mem_append_left _ hk))
+    exact ⟨List.mem_map.2 ⟨w, hw, e'⟩, hf⟩
+  | made _ k hk hf ih =>
+    obtain ⟨hm, hb⟩ := ih
+    obtain rfl := ((x.find_spec k).1 _ hf).2
+    obtain ⟨z, hz, e⟩ := List.mem_map.1 hm
+    have hd := hc.edges z hz
+    rw [e] at hd
+    simp only [toRead, hb, Option.some.injEq] at hd
+    obtain ⟨w, hw, e'⟩ := hc.closed z hz _ (hd ▸ List.mem_append_right _ (by simpa using hk))
     exact ⟨List.mem_map.2 ⟨w, hw, e'⟩, hf⟩
 
 /-! ## What is shown of a declaration -/
@@ -477,8 +521,9 @@ structure DeclView where
   valueForm : Option (List Tok)
   /-- Every name it refers to, with where the name leads. -/
   references : List (String × Option Digest)
-  /-- What it refers to only through declarations shown by name (`throughOf`); `none`: cannot be determined. -/
-  through : Option (List String)
+  /-- What it refers to only through declarations shown by name (`throughOf`), with where the name leads; `none`: cannot be
+  determined. -/
+  through : Option (List (String × Option Digest))
   /-- Its dependencies; `none`: not available. -/
   dependencies : Option (List Digest)
   /-- The declarations that refer to it, by name (`users`). -/
@@ -496,7 +541,7 @@ def declView (find : String → Option Decl) (through : Option (List String)) (u
     typeForm := c.entry.type.tokens
     valueForm := c.entry.value.map Tm.tokens
     references := refTargets find c
-    through
+    through := through.map (·.map fun n => (n, (find n).map (·.digest)))
     dependencies := depsOf find c
     usedBy, generated }
 
@@ -1181,6 +1226,7 @@ theorem display_reached (limit : Nat) (x : Extraction) (b : Option Extraction) (
     cases hl with
     | here => obtain rfl := ((x.find_spec n).1 s hs).2; exact hs
     | next _ _ k _ hf => obtain rfl := ((x.find_spec k).1 _ hf).2; exact hf
+    | made _ k _ hf => obtain rfl := ((x.find_spec k).1 _ hf).2; exact hf
   have hc : c ∈ x.decls := ((x.find_spec _).1 c hfind).1
   have hr : (relationsOf x).reached c.entry.name = true := by
     simp only [relationsOf, find_eq]
@@ -1226,6 +1272,32 @@ theorem view_references (x : Extraction) (c : Decl) (n : String) (hn : n ∈ c.e
     obtain ⟨ho, hname⟩ := (x.find_spec n).1 o h
     refine Or.inl ⟨o, ho, hname, by simpa [h] using hr, fun hnd o' ho' hn' => ?_⟩
     exact nodup_map_inj (·.entry.name) x.decls hnd o' ho' o ho (hn'.trans hname.symm)
+
+/-- 題名: 名前だけを示す宣言を通して参照している宣言は、直接参照しているものを除いて、参照元の宣言にすべて挙がるか、すべてはたどれなかったと示される
+
+**No step is lost behind a name**: what a declaration refers to by way of declarations that are shown by their name only
+is listed with it, unless it is among its own references; or it is said that this cannot be determined.
+
+変数:
+* `x` — 抽出結果。例: 現在の仕様の抽出結果
+* `c` — 参照元の宣言。例: 定義 `Sales.totalAmount`
+* `m` — 途中にある、名前だけを示す宣言の名前。例: `totalAmount` の中の場合分けを取り出した宣言の名前
+* `n` — その先で参照されている名前。例: `Sales.Order` -/
+theorem view_through (x : Extraction) (c : Decl) (m n : String) (hm : Passes x.find (relationsOf x).named c m)
+    (hn : n ∈ stepsOf x.find m) (hs : (relationsOf x).named n = false) (hc : n ≠ c.entry.name) :
+    (x.view c).through = none ∨ n ∈ c.entry.refs ∨
+      ∃ t, (x.view c).through = some t ∧ (n, (x.find n).map (·.digest)) ∈ t := by
+  have e : (relationsOf x).find = x.find := by funext k; simp [relationsOf, find_eq]
+  have ht : (relationsOf x).through c = throughOf x.find (relationsOf x).named x.steps c := by
+    simp only [relationsOf, find_eq]
+  by_cases hr : n ∈ c.entry.refs
+  · exact Or.inr (Or.inl hr)
+  cases h : (relationsOf x).through c with
+  | none => exact Or.inl (by simp [Extraction.view, Relations.view, declView, h])
+  | some t =>
+    refine Or.inr (Or.inr ⟨t.map fun k => (k, (x.find k).map (·.digest)), ?_, ?_⟩)
+    · simp [Extraction.view, Relations.view, declView, h, e]
+    · exact List.mem_map.2 ⟨n, throughOf_complete (ht ▸ h) hm hn hs hr hc, rfl⟩
 
 /-- 題名: 表示モデルの診断は、抽出結果から求めた、表示できないものの一覧そのものである
 

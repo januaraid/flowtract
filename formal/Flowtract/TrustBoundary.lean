@@ -544,9 +544,16 @@ External obligations (not established by Lean):
     run, per declaration, by rebuilding the Lean expression from the `Tm` and comparing
     it with the original; documentation comment, source position and module are read
     from the environment as Lean recorded them;
-  - that the compiled environment (`.olean`) belongs to the source text shown: the
-    build tool's record of the source it compiled is compared with the file; if that
+  - that a declaration shown by its name says only what its form (`Catalog.Form`) says of the definition it is
+    read off from, and that the source text of that definition says the rest: the extractor recognises the form by the kind
+    or the body of the declaration or by the name Lean gives to what it makes. A declaration with a place or a comment of its
+    own is never one, but a macro that makes several definitions at one place could give one of them such a name;
+  - that the definitions a compiled body belongs to (`Decl.compiled`) are those that refer to it;
+  - that the compiled environment (`.olean`) belongs to the source text shown, in the project and in the packages it
+    requires: the build tool's record of the source it compiled is compared with the file; if that
     cannot be confirmed the source is reported as unconfirmed;
+  - the body of a declaration without a source text, written by Lean's pretty printer (proofs as `⋯`): an aid beside the
+    complete form;
   - the Lean compiler and runtime that execute the definitions;
   - the serialization of the display model and its reading by the page (`Viewer.Bytes`: a Lean
     definition, not proved against the grammar of JSON; what the page's program writes as an answer

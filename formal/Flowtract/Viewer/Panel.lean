@@ -32,20 +32,35 @@ def Ctx.viewsOf (c : Ctx) (k : String) (d : Json) : H :=
 /-- A module of the Lean distribution (`Catalog.ofDistribution`). -/
 def ofLean (m : String) : Bool := Flowtract.Catalog.ofDistribution m
 
-def refsList (names : List String) : H := [el .ul (names.map fun (x : String) => el .li [termBtn (.decl x) [x] "code"]) "refs"]
+/-- References as the catalog gives them, each a name and whether the catalog has its declaration. -/
+def refsList (refs : List Json) : H := [el .ul (refs.map fun r =>
+  let x := J.ats r 0
+  el .li (if J.at' r 1 matches .bool false then [code x, " ", none' "このカタログに無い"] else [termBtn (.decl x) [x] "code"])) "refs"]
+
+/-- The definitions a declaration is the compiled body of. -/
+def compiledList (d : Json) (head : String → Node) : H :=
+  let xs := J.strs (J.get d "compiled")
+  when (!xs.isEmpty) [head "この本体を使う定義（Lean が再帰を書き直して、まとめた本体）", el .ul (xs.map fun (x : String) => el .li [termBtn (.decl x) [x] "code"]) "refs"]
+
+/-- Where a declaration stands in the source; for one without a text of its own, where the one it was made for stands. -/
+def placeOf (d : Json) : H :=
+  let ls := J.get d "lines"
+  [code (J.s d "module")] ++ when (J.some? ls) [s!" の {J.text (J.at' ls 0)}〜{J.text (J.at' ls 1)} 行"]
+    ++ when (J.has d "parent") ["（元の宣言の場所）"]
 
 /-- What a declaration refers to only through declarations shown by name. -/
 def throughList (d : Json) (head : String → Node) : H :=
   match J.get d "through" with
   | .null => when (J.s d "shown" = "content") [warn ["名前だけを示す宣言を通して参照している宣言を、すべてはたどれませんでした。"]]
-  | t => when (!(J.strs t).isEmpty) (head "名前だけを示す宣言を通して参照している宣言" :: refsList (J.strs t))
+  | _ => when (!(J.l d "through").isEmpty) (head "名前だけを示す宣言を通して参照している宣言" :: refsList (J.l d "through"))
 
 /-- Why a declaration has no content of its own on the page, and the one to read instead. -/
 def nameOnly (d : Json) : H :=
   let source := J.s d "from"
   let to := termBtn (.decl source) [short source] "code"
   match Flowtract.Catalog.Form.all.find? (·.key == J.s d "form") with
-  | some f => [el .p [.text f.says], el .p ["元の宣言: ", to, "。内容は、そこからすべて読み取れる。"]]
+  | some f => [el .p [.text f.says], el .p ["元の宣言: ", to, "。この宣言の述べることは、そこを読めば分かる。"],
+      meta' ["この種類の宣言であることは、Lean がその種類の宣言に付ける名前か、宣言の作りから見分けた。"]]
   | none => [el .p [to, " から Lean が自動で作った宣言。要件の命題と前提からは参照されていないので、名前だけを示す。"]]
 
 /-- What the catalog knows of a declaration: its heading and what is below it. `aside` is the explanation beside a text. -/
@@ -61,7 +76,7 @@ def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
   let read := r.any (·.read)
   let o : Of := { src := .decl name, R := r.getD default, decl := name }
   let external := J.has d "external"
-  let refs := ((J.l d "references").map (J.ats · 0)).filter (· != name)
+  let refs := (J.l d "references").filter (J.ats · 0 != name)
   let shown := J.s d "shown"
   let kind := kindWord (J.s d "kind") ++ (if external then "（ライブラリ " ++ J.s d "module" ++ "）" else "")
     ++ if J.has d "parent" then "（Lean が自動で作った宣言）" else ""
@@ -71,7 +86,7 @@ def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
   let value := J.get (J.get d "pp") "value"
   let body ← c.leanSegs value
   return ([if title = "" then short name else title],
-    [dl (when' (title != "") ("題名（著者）", [title]) ++ [("識別子", [code name]), ("種類", [kind])]
+    [dl (when' (title != "") ("題名（著者）", [title]) ++ [("識別子", [code name]), ("種類", [kind])] ++ when' (!external && J.has d "module") ("場所", placeOf d)
       ++ match human with | [h] => [("読み下しでの言葉", [el .span [h] "tmpl"])] | _ => [])]
     ++ when (human.length > 1) [c.fold (k ++ "/words") [s!"この定義を先頭に持つ語句（{human.length} 件）"] fun _ =>
         [el .ul (human.map fun (h : String) => el .li [h] "tmpl")]]
@@ -97,7 +112,7 @@ def Ctx.declView (c : Ctx) (k name : String) (aside : Bool) : Get (H × H) := do
         note ++ when (shown = "content" && external && !ofLean (J.s d "module")) [meta' ["このパッケージの原文は、読み取れなかったか、コンパイルされたものと同じであることを確かめられなかった。"]])
     ++ refsNote d
     ++ when (!refs.isEmpty) (h3 "参照している宣言" :: refsList refs)
-    ++ throughList d h3
+    ++ throughList d h3 ++ compiledList d h3
     ++ when (aside && shown = "content") [meta' [link (.project c.P.id (.decl name)) ["宣言のページを開く（原文・完全な形・依存）"]]])
 where
   when' (b : Bool) (x : String × H) : List (String × H) := if b then [x] else []

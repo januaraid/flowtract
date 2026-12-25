@@ -322,6 +322,10 @@ structure Target where
   origin : String
   /-- Whether the axioms of a theorem are collected (`Decl.axioms`). The content identity does not hold them. -/
   axioms : Bool := true
+  /-- Whether the body of a declaration from outside is read too (`Entry.value`). Its content identity does not hold it. -/
+  bodies : Bool := false
+  /-- Compiled body → the definitions it is the body of (`compiledOf`). -/
+  compiled : Std.HashMap Name (Array Name) := {}
 
 def moduleOf (env : Environment) (n : Name) : Option Name :=
   (env.getModuleIdxFor? n).map fun i => env.header.moduleNames[i.toNat]!
@@ -361,18 +365,16 @@ def formOf (env : Environment) (ci : ConstantInfo) : Option (Flowtract.Catalog.F
   let ofCtor := either fun x => match env.find? x with | some (.ctorInfo v) => some v.induct | _ => none
   let owner := ownerOf env ci.name
   let numbered (s : String) (names : List String) := names.any fun x =>
-    s == x || (s.startsWith (x ++ "_") && (s.drop (x.length + 1)).all Char.isDigit)
+    s.startsWith (x ++ "_") && s.length > x.length + 1 && (s.drop (x.length + 1)).all Char.isDigit
+  let maybeNumbered (s : String) (names : List String) := names.contains s || numbered s names
   let rec last : Expr → Expr | .lam _ _ b _ => last b | .mdata _ b => last b | b => b
-  -- from the last part of the name to its first
-  let rec named : Name → Option (Flowtract.Catalog.Form × Name)
-    | .num p _ => named p
-    | .anonymous => none
+  -- the last part of the name alone: what Lean makes below such a declaration (its equations, an induction rule) says
+  -- something else, and so do a proof set apart, the tactic of a default argument and the compiled body of a recursion
+  let named : Name → Option (Flowtract.Catalog.Form × Name)
+    | .num .. | .anonymous => none
     | .str p s =>
-      -- the statement of a proof set apart, and the tactic of a default argument, are read off from nothing
-      if numbered s ["_proof", "_auto"] then none
-      else if numbered s ["match", "_sparseCasesOn"] then owner.map (.branches, ·)
-      else if ["_f", "_unary", "_mutual", "_unsafe_rec"].contains s then owner.map (.recursion, ·)
-      else if s == "match_on_same_ctor" || numbered s ["rec", "casesOn", "recOn", "brecOn", "below", "binductionOn", "ibelow", "ctorElim", "ctorElimType"] then
+      if numbered s ["match", "_sparseCasesOn"] then owner.map (.branches, ·)
+      else if s == "match_on_same_ctor" || maybeNumbered s ["rec", "casesOn", "recOn", "brecOn", "below", "binductionOn", "ibelow", "ctorElim", "ctorElimType"] then
         (type p).map (.cases, ·)
       else if s == "ctorIdx" || s == "toCtorIdx" then (type p).map (.index, ·)
       else if s == "noConfusionType" || s == "noConfusion" then ((type p).orElse fun _ => ofCtor p).map (.distinct, ·)
@@ -380,7 +382,7 @@ def formOf (env : Environment) (ci : ConstantInfo) : Option (Flowtract.Catalog.F
       else if s == "inj" || s == "injEq" then (ofCtor p).map (.injective, ·)
       else if s == "sizeOf_spec" then (ofCtor p).map (.size, ·)
       else if s == "_sizeOf_inst" || numbered s ["_sizeOf"] then (type p).map (.size, ·)
-      else named p
+      else none
   match ci with
   | .ctorInfo v => some (.constructor, v.induct)
   | .recInfo v => some (.cases, (match ci.name with | .str p _ => type p | _ => none).getD v.getMajorInduct)
@@ -391,12 +393,27 @@ def formOf (env : Environment) (ci : ConstantInfo) : Option (Flowtract.Catalog.F
       | some (d, _) => some (.equation, d)
       | none => named ci.name
 
+/-- Whether a name is that of a body Lean compiles a recursive definition to. -/
+def isCompiledName : Name → Bool
+  | .str _ s => s == "_f" || s == "_unary" || s == "_mutual"
+  | _ => false
+
+/-- The compiled bodies among the declarations given, each with the definitions that refer to it. -/
+def compiledOf (cs : Array ConstantInfo) : Std.HashMap Name (Array Name) := Id.run do
+  let mut m := {}
+  for ci in cs do
+    if let .defnInfo v := ci then
+      if isCompiledName ci.name then continue
+      for r in v.value.getUsedConstants do
+        if isCompiledName r then m := m.insert r ((m.getD r #[]).push ci.name)
+  return m
+
 def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option Decl) := do
   let env := t.env
   let n := ci.name
   let name ← nameStr n
   let some type ← convChecked name "type" ci.type | return none
-  let value ← if external then pure none else
+  let value ← if external && !t.bodies then pure none else
     match ci with
     | .defnInfo v => do
       -- a proof that Lean keeps as a definition (the step of a structural recursion, `recOn` of a
@@ -409,15 +426,16 @@ def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option 
     | .inductInfo v => v.ctors.mapM nameStr
     | _ => pure []
   let ranges ← findDeclarationRanges? n
-  let lines := ranges.map fun r => (r.range.pos.line, r.range.endPos.line)
+  let written := ranges.map fun r => (r.range.pos.line, r.range.endPos.line)
   let m := (moduleOf env n).getD .anonymous
-  let source := lines.bind fun (a, b) => t.source.slice m a b
+  let source := written.bind fun (a, b) => t.source.slice m a b
   -- Generated for another declaration: no position of its own, or the position of a
   -- declaration whose name is a prefix of its name.
   let own := rangeOf env n
   let parent ← match ownerOf env n with
     | some p => if own.isNone || own == rangeOf env p then pure (some (← nameStr p)) else pure none
     | none => pure none
+  let lines := written.orElse fun _ => ((ownerOf env n).bind (rangeOf env)).map fun p => (p.1, p.2.2.1)
   -- a form counts only where the text at the place of the other declaration is that declaration
   let form ← match formOf env ci with
     | some (f, o) =>
@@ -435,8 +453,9 @@ def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option 
     { name, kind := kindOf env ci, source, doc := ← findDocString? env n, type, value, members
       attributes := attributesOf env ci }
   return some
-    { entry, digest := digestOf entry (if external then some t.origin else none)
-      module := m.toString, lines, external, parent, axioms, form }
+    { entry, digest := if external then digestOf { entry with value := none } (some t.origin) else digestOf entry none
+      module := m.toString, lines, external, parent, axioms, form
+      compiled := ← ((t.compiled[n]?).getD #[]).toList.mapM nameStr }
 
 /-! ## Modules -/
 
@@ -807,6 +826,7 @@ def extract (env : Environment) (req : Request) :
     if let some m := moduleOf env n then
       if target.modules.contains m then own := own.push ci
   let sorted := own.qsort fun a b => a.name.toString < b.name.toString
+  let target := { target with bodies := true, compiled := compiledOf sorted }
   let mut decls : Array Decl := #[]
   let mut seen : Std.HashSet String := {}
   for ci in sorted do

@@ -55,12 +55,12 @@ def propKind : String → String
 /-- The definitions a proposition refers to and what is technical about it. -/
 def Ctx.techView (c : Ctx) (d : Json) (prop : Option Json) : H :=
   let name := J.s d "name"
-  let refs := ((J.l d "references").map (J.ats · 0)).filter (· != name)
+  let refs := (J.l d "references").filter (J.ats · 0 != name)
   let vars := J.l (J.get d "about") "vars"
   let ofProp : List (String × H) := match prop with
     | some p => [("命題の識別子", [code (J.s p "id")]), ("命題の種類", [propKind (J.s p "kind")])] | none => []
   [el .div (refsNote d
-    ++ when (!refs.isEmpty) [el .div [h5 "直接参照している宣言", el .ul (refs.map fun (x : String) => el .li [termBtn (.decl x) [x] "code"]) "refs"]]
+    ++ when (!refs.isEmpty) [el .div (h5 "直接参照している宣言" :: refsList refs)]
     ++ throughList d h5
     ++ when (!vars.isEmpty) [el .div [h5 "著者が書いた変数の説明", table' "dt small" ["Lean での名前", "意味", "例"] (vars.map fun v =>
         el .tr [el .td [J.ats v 0] "code", el .td (textOr (J.ats v 1) ++ problemsOf c.P [name] (some (J.ats v 0))), el .td (textOr (J.ats v 2))])]]

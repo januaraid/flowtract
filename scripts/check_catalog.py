@@ -89,7 +89,7 @@ def main():
                     refs += 1
                     if n not in names:
                         bad.append("%s: %s refers to %s, which is not in the catalog" % (pid, d["name"], n))
-                for n in d.get("usedBy", []) + d.get("generated", []) + d.get("members", []) + (d.get("through") or []):
+                for n in d.get("usedBy", []) + d.get("generated", []) + d.get("members", []) + d.get("compiled", []) + [n for n, _ in d.get("through") or []]:
                     if n not in names:
                         bad.append("%s: %s lists %s, which is not in the catalog" % (pid, d["name"], n))
         if pid == "flowtract":

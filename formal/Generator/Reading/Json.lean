@@ -492,9 +492,10 @@ with the counts (full, part, none) of theorems and of definitions. A failure her
 absence of readings, never a failure of the catalog. `shown`: the constants the catalog is made
 from (requirements, purposes, targets, description of the project), which are not read. `systems`:
 the final tables with a requirement system, each with the assumptions it states; for each the goal
-of normal execution is read as the statement about its pipeline (`runStatement?`). -/
+of normal execution is read as the statement about its pipeline (`runStatement?`). `keep`: whose readings are given
+back; of the others only what the quality check needs is. -/
 def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) (shown : List Name := [])
-    (systems : List (String × List Name) := []) : IO All := do
+    (systems : List (String × List Name) := []) (keep : String → Bool := fun _ => true) : IO All := do
   let cat ← match ← catalogOf basics env (names.map (·.2)) with
     | .ok c => pure c
     | .error e => return { counts := e }
@@ -519,7 +520,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
       continue
     let some r ← readDeclaration cat env n | continue
     if let some why := (env.find? n).bind tooDeep? then
-      out := out.insert s (jobj [("extent", jq "none"), ("of", jq (if (env.find? n) matches some (.thmInfo _) then "statement" else "definition")), ("why", jq why), ("lean", "null")])
+      if keep s then out := out.insert s (jobj [("extent", jq "none"), ("of", jq (if (env.find? n) matches some (.thmInfo _) then "statement" else "definition")), ("why", jq why), ("lean", "null")])
       facts := facts.insert s { extent := "none", why, made := false }
       counts := counts.modify (match env.find? n with | some (.thmInfo _) => 2 | _ => 5) (· + 1)
       continue
@@ -552,7 +553,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
     -- variable named by the noun of its type shows the noun as its name)
     for t in lineTrees r.blocks do used := phrasesIn t used
     for b in r.binders do used := phrasesIn b.type used
-    out := out.insert s j
+    if keep s then out := out.insert s j
     facts := facts.insert s f
     let base := match env.find? n with | some (.thmInfo _) => 0 | _ => 3
     if r.extent == .full && (j.splitOn "\"bare\":[").length == 1 then counts := counts.modify (6 + base / 3) (· + 1)
