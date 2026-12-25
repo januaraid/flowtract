@@ -15,14 +15,31 @@
 | 3 成否・順序・対象に影響する | `affects success, order or target` | 受け入れ、確かめる事実があれば警告 `setting_premise` としてノードの名前とともに挙げる |
 | 4 対応しない | `not supported` | 使われていれば、そのノードを対応範囲外とする。それを必要としない対象の検証は妨げない |
 
-表に無いキーは断る。例外は、dbt のモデルの設定と列の記述に、プロジェクトが自分で決めた名前で書いたキーである。調べた版の dbt と dbt-bigquery はそれを読まないので受け入れ、警告 `setting_premise` でモデルとキーの名前を挙げる（分類 3）。dbt-bigquery の版は成果物に無いので、入れてある版も、テーブルを書くときに動くマクロも、そのキーを読まないことは、外で確認する。調べていない版では断る。利用者が決めたキーと dbt-bigquery の設定は、成果物の中で同じ形をしていて、見分けられない。
+表に無いキーは断る。例外は、dbt のモデルの設定と列の記述に、プロジェクトが自分で決めた名前で書いたキーである。調べた版の dbt と dbt-bigquery はそれを読まないので受け入れ、警告 `setting_premise` でモデルとキーの名前を挙げる（分類 3）。dbt-bigquery の版は成果物に無いので、入れてある版も、テーブルを書くときに動くマクロも、そのキーを読まないことは、外で確認する。調べた版が、ほかの種類のノード（シード、スナップショット、関数、Python のモデル、テスト）でだけ読むキーなら、警告はそのことを言う。調べていない版では断る。利用者が決めたキーと dbt-bigquery の設定は、成果物の中で同じ形をしていて、見分けられない。
+
+## 文にそのまま書き込まれる値
+
+条件、キー、`OPTIONS` の値、契約の型と制約などを、ツールは、書かれた文字列のまま自分の文に入れる。その場所を終わらせうる文字列は断る（4）。空のもの、`;` を含むもの、引用符・括弧・注釈が中で閉じていないもの、開いていない括弧を閉じるものである。末尾に `--` の注釈を書くなら、改行を付ける。Dataform の `where` と `updatePartitionFilter` では、ツールが改行を書くので、付けなくてよい。
+
+モデルの文に現れない場所では、形も決まっている。
+
+| 場所 | 受け付ける形 |
+| --- | --- |
+| Dataform の `additionalOptions`、dbt の `max_staleness`、`expiration_timestamp` | 1 つの値（文字列、数、`INTERVAL …`、`[…]` など） |
+| dbt の `hours_to_expiration`、`refresh_interval_minutes` | 数 |
+| dbt の `require_partition_filter`、`enable_change_history`、`enable_refresh` | 真偽値 |
+| dbt の `kms_key_name` | 引用符も `\` も含まない文字列 |
+| 強制される契約の列（ビューも） | 名前 1 つと、型 1 つ |
+| 強制される契約の主キーと外部キー | 名前だけ。外部キーの `expression` は `テーブル (列, …)`。主キーの `expression` は空 |
 
 ## コンパイル結果に反映済みのもの
 
 次のものは、名前か SQL に既に入っているので、実行時の処理は無い（分類 1）。
 
 - Dataform: `defaultDatabase`、`defaultSchema`、`assertionSchema`、`databaseSuffix`、`schemaSuffix`、`tablePrefix`、`builtinAssertionNamePrefix`、`vars`、`defaultLakehouseConfig`、`defaultIcebergConfig`、`includeDependentAssertions`
-- dbt: `alias`、`schema`、`database`、`quoting`、変数
+- dbt: `alias`、`schema`、`database`、変数
+
+dbt の `quoting` を切ったモデルは断る（4）。`relation_name` が、引用符で囲んだ `database`.`schema`.`alias` の形であることを確かめるからである。
 
 実行のときに別の変数や接尾辞を指定すれば、別のコンパイル結果になる。検証の対象は、渡されたコンパイル結果だけである。
 
@@ -110,6 +127,7 @@
 | `kms_key_name` | 3 | 鍵を使えなければ失敗する | 前提: 鍵を使える |
 | `job_execution_timeout_seconds` | 3 | 長くかかるジョブが失敗する | 前提: その時間の中に終わる |
 | `hours_to_expiration` | 3 | 行は、テーブルごと消えるまで変わらない | 前提: 消える前に読む |
+| `expiration_timestamp` | 3（マテリアライズドビューでなければ 1） | マテリアライズドビューだけが使う。`hours_to_expiration` と同じ | 前提: 消える前に読む |
 | `on_error` | 3 | 失敗の後に、続くモデルを実行するかを決める | 前提: 依存先のモデルが、同じ実行ですべて成功した |
 | `latest_version_pointer` | 3 | 版の付かない名前のビューを、もう一つ書く | 前提: その名前が、閉包のテーブルでない。名前は、設定の `alias` か、モデルの名前から決まる。その名前のテーブルをプロジェクトのノードかシードが作るなら、そのノード（シードでは読む側）を断る。閉包のノードがその名前の入力テーブルを読むか、その名前の関数を呼ぶなら、閉包の外のモデルのものでも、名前を挙げて警告する（`pointer_elsewhere`）。名前を決めるマクロ `generate_latest_version_pointer_alias` をプロジェクトが持てば、名前は分からないので、どの対象にも警告する |
 | `enabled: false` | 4 | 実行されない | |
