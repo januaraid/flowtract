@@ -80,7 +80,7 @@ theorem Expr.real {D : Decls} {G : Core.Reading} {W : Withs} {x : Ctx} (hk : D.K
     · simp only [refuse_else, bind_ok, orRefuse_ok] at h
       obtain ⟨h3, e, h4, h⟩ := h
       cases h
-      rw [lazy_parts fun e => h3 (.inr e)] at L
+      rw [lazy_parts h3] at L
       exact rsim_lazy h4 L
     · split at h
       · simp only [refuse_else] at h

@@ -371,14 +371,18 @@ def untypedFns : List GoogleSql.Core.BuiltinFn :=
   let all (α : Type) [GoogleSql.Core.Partly α] : List α := GoogleSql.Core.Partly.all
   (all GoogleSql.Core.TextFact).map .text ++ (all GoogleSql.Core.NumberFact).map .number ++ (all GoogleSql.Core.ArrFact).map .arr ++
     (all GoogleSql.Core.TimeFact).map .time ++ (all GoogleSql.Core.CastFact).map .cast ++ (all GoogleSql.Core.JsonFact).map .json ++
-    (all GoogleSql.Core.OtherFact).map .other
+    (all GoogleSql.Core.OtherFact).map .other ++ (all GoogleSql.Core.GeoFact).map .geo ++ (all GoogleSql.Core.CryptFact).map .crypt ++
+    (all GoogleSql.Core.SketchFact).map .sketch
 
 /-- A kind of function that exists once per list of types of arguments. -/
 def typedKind (what : String) (e : Expr) : Except String GoogleSql.Core.TypedKind :=
-  let kinds : List GoogleSql.Core.TypedKind := [.toJson, .toJsonString, .jsonArray, .jsonObject, .format, .typeName, .date]
+  let kinds : List GoogleSql.Core.TypedKind := [.toJson, .toJsonString, .jsonArray, .jsonObject, .format, .typeName, .date, .contains,
+    .jsonSet, .jsonArrayAppend, .jsonArrayInsert]
   let bad := notLiteral (what ++ ": a function whose values are left open") e
   match ctorApp e with
   | some (``GoogleSql.Core.TypedKind.castTo, #[t]) => (valueType what t).map .castTo
+  | some (``GoogleSql.Core.TypedKind.castNested, #[t]) => (valueType what t).map .castNested
+  | some (``GoogleSql.Core.TypedKind.groups, #[t]) => (valueType what t).map .groups
   | some (c, #[]) => match kinds.find? (fun x => (toExpr x).constName? == some c) with
     | some x => .ok x
     | none => bad
