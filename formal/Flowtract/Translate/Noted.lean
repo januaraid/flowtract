@@ -5,7 +5,8 @@ import Flowtract.GoogleSql.Tree.Script.Notes
 # Flowtract.Translate.Noted — what a statement asks to confirm outside is among the premises
 
 A statement that is passed over leaves a note (`Tree.passOver_noted`). Reading the statements after it takes no note away (`Tree.item_noted`), nor does the next
-job, and a finished node has the notes of every script it was read from. `step_passed` is the whole path: from the statement to the premises that are delivered.
+job, and a finished node has the notes of every script it was read from. `step_passed` is the path from such a note to the premises that are
+delivered. Which statements leave a note is not its subject.
 -/
 
 namespace Flowtract.Translate
