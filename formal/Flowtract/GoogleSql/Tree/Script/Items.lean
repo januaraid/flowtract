@@ -822,7 +822,7 @@ def writtenZone (e : String) : Option String :=
 def zoneItem (gate : Option Nat) (e : String) : ItemKind × String :=
   match gate, writtenZone e with
   | none, some z => (.zone (some z), "SELECT " ++ e)
-  | _, _ => (.zone none, "SELECT IFNULL(" ++ whenOpen gate ("(" ++ e ++ ")") "@@time_zone" ++ ", CAST(ERROR('@@time_zone is set to NULL') + 0 AS STRING))")
+  | _, _ => (.zone none, "SELECT IFNULL(" ++ whenOpen gate ("(" ++ e ++ ")") "@@time_zone" ++ ", ERROR('@@time_zone is set to NULL'))")
 
 /-- 意味: 文の文字列が `SET @@time_zone = 式` なら、その式の文字列。コメントを挟んだものは読まない。 -/
 def zoneText? (q : String) : Option String :=

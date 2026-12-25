@@ -19,6 +19,9 @@ names of fields that need no escape and are all different; and the names `TYPEOF
 for every group of the pattern, so they are here too (page "String functions"). The page searches texts "normalized and case folded with NFKC"; the
 value is known where both texts are ASCII. An error for a pattern RE2 refuses is not among the errors of a run: the pattern is a literal, and the
 analyzer has read it already, or it could not have named the fields.
+
+`ERROR` has the type its place asks for (page "Debugging functions": the return type is inferred from the context): in `IFNULL(name, ERROR('…'))` it is a STRING.
+It never gives a value, so nothing is claimed of one.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -89,7 +92,7 @@ theorem typesCode_inj : ∀ {a b : List SqlType}, typesCode a = typesCode b → 
 `castNested` は、STRUCT から STRUCT への変換のうち、値の一部だけを定めた変換が、欄の中にあるもの。`castInner` は、失敗しうる変換が中にある、STRUCT か配列の
 SAFE_CAST。
 `contains` は、値か、その中の欄や要素の文字列の中を探す `CONTAINS_SUBSTR`。`groups` は、正規表現の括弧ごとの一致を並べた STRUCT（型 `target`）を返す
-`REGEXP_EXTRACT_GROUPS`。 -/
+`REGEXP_EXTRACT_GROUPS`。`raiseAs` は、INT64 のほかの型 `target` の場所に書かれた `ERROR`。 -/
 inductive TypedKind where
   | toJson
   | toJsonString
@@ -106,6 +109,7 @@ inductive TypedKind where
   | contains
   | groups (target : SqlType)
   | castInner (target : SqlType)
+  | raiseAs (target : SqlType)
   deriving DecidableEq, Repr
 
 /-- 意味: 関数の種類と、引数の型の並び。 -/
@@ -375,7 +379,7 @@ def groupCount : SqlType → Nat
 
 /-- 意味: 関数の種類ごとに、引数の型の並びの形が正しいこと。名前と値を並べる関数では、1 つおきに STRING。ほかの正しさは、解析器が確かめている。 -/
 def wellFormed : TypedKind → List SqlType → Bool
-  | .toJson, [_] | .toJson, [_, .bool] | .toJsonString, [_] | .toJsonString, [_, .bool] | .typeName, [_] => true
+  | .toJson, [_] | .toJson, [_, .bool] | .toJsonString, [_] | .toJsonString, [_, .bool] | .typeName, [_] | .raiseAs _, [.string] => true
   | .castTo _, [_, .string] | .castTo _, [_, .string, .string] => true
   | .jsonArray, _ | .date, [.string] | .date, [.date] => true
   | .format, .string :: _ => true
@@ -400,7 +404,7 @@ where
 def result : TypedKind → SqlType
   | .toJson | .jsonArray | .jsonObject | .jsonSet | .jsonArrayAppend | .jsonArrayInsert => .json
   | .toJsonString | .format | .typeName => .string
-  | .castTo t | .castNested t | .groups t | .castInner t => t
+  | .castTo t | .castNested t | .groups t | .castInner t | .raiseAs t => t
   | .date => .date
   | .contains => .bool
 
@@ -448,6 +452,7 @@ def entry (f : TypedFact) : Entry :=
   | .contains => .sure { base "CONTAINS_SUBSTR" with
       strict := false, nonNull := !f.types.head?.any (fun t => t.hasStruct || t == .json || t matches .array _),
       fails := fun vs => !f.types.head?.any searchable || decide (vs[1]? = some none), fact := containsFact, sample := fun _ => .bool true } knownContains
+  | .raiseAs t => .sure { base ("ERROR, as a value of type " ++ t.text) with nonNull := true, strict := false } fun _ => some (.error .argument)
   | .groups t => .sure { base "REGEXP_EXTRACT_GROUPS" with
       strict := false, nonNull := false, fails := fun vs => decide (vs[1]? = some none), fact := groupsFact } (knownGroups (groupCount t))
 
@@ -461,7 +466,7 @@ def rests (f : TypedFact) : RestsOn :=
   | .castNested _ => .always [.zoneRules, .defaultZone, .engine]
   | .castInner _ => .always [.zoneRules, .defaultZone, .engine, .unknown]
   | .date => if f.types = [.date] then [] else .always [.zoneRules, .defaultZone]
-  | .typeName | .contains | .groups _ => []
+  | .typeName | .contains | .groups _ | .raiseAs _ => []
   | .format => .when (Datum.anyHolds (·.isFloat)) [.engine] ++ .when (Datum.anyHolds (·.isTimestamp)) [.defaultZone]
   | .toJson | .toJsonString | .jsonArray | .jsonObject | .jsonSet | .jsonArrayAppend | .jsonArrayInsert =>
     .when (Datum.anyHolds (·.isFloat)) [.engine]
@@ -505,6 +510,7 @@ def kindCode : TypedKind → List Nat
   | .contains => [12]
   | .groups t => 13 :: t.code
   | .castInner t => 14 :: t.code
+  | .raiseAs t => 15 :: t.code
 
 theorem code_inj {f g : TypedFact} (h : kindCode f.kind ++ typesCode f.types = kindCode g.kind ++ typesCode g.types) : f = g := by
   obtain ⟨a, ts⟩ := f
@@ -532,6 +538,7 @@ def kindCtor : TypedKind → Ctor
   | .contains => .mk "contains" []
   | .groups t => .mk "groups" [.type t]
   | .castInner t => .mk "castInner" [.type t]
+  | .raiseAs t => .mk "raiseAs" [.type t]
 
 end TypedFact
 

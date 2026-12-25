@@ -198,6 +198,7 @@ def TypedKind.grounds : TypedKind → List Ground
   | .date => [timeSource]
   | .contains => [.seen "short and long texts, an empty search value and a JSON"]
   | .groups _ => TextFact.regexpExtract.grounds
+  | .raiseAs _ => OtherFact.raise.grounds
 
 /-- No page names all failures of these functions, and their implementation is not published.
 
@@ -371,7 +372,7 @@ def TypedKind.strictGrounds : TypedKind → List Ground
   | .castNested _ | .castInner _ => [callRule, .source "public/cast.cc"]
   | .date => [callRule]
   | .toJson | .toJsonString | .jsonArray | .jsonObject | .jsonSet | .jsonArrayAppend | .jsonArrayInsert | .format | .typeName | .castTo _
-  | .contains | .groups _ => []
+  | .contains | .groups _ | .raiseAs _ => []
 
 /-- 意味: 引数の型ごとに分けた関数が、NULL でない引数に NULL を返さないとみなす根拠。 -/
 def TypedKind.nonNullGrounds : TypedKind → List Ground
@@ -388,6 +389,7 @@ def TypedKind.nonNullGrounds : TypedKind → List Ground
   | .castNested _ => [.source "public/cast.cc"]
   | .date => [timeSource]
   | .contains => [.states "string_functions"]
+  | .raiseAs _ => OtherFact.raise.nonNullGrounds
   | .castInner _ | .groups _ => []
 
 /-- "All GoogleSQL geography functions return NULL if any input argument is NULL." -/

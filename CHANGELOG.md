@@ -59,6 +59,8 @@ To move a project from `v0.1.0-dev.5`, in this order:
 
 ### Added
 
+- **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
+  type of its place and is a run-time error, so a proof has to show that it is not reached.
 - **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
   (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it. That the default is UTC is
   an outside premise only where neither the SQL nor the script says a time zone, and for a view that is the target a second premise says
