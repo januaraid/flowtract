@@ -30,15 +30,16 @@ reading_noun treeTy : "解析器の型" note "SQL の型を、解析器の答え
 reading_phrase treeTySimple (n : String) : "解析器が{n}と呼ぶ型" := Tree.Ty.simple n
 reading_noun treeFnWord : "解析器の関数" note "解析器での名前、シグネチャの番号、SAFE. が付いているかどうか。" := Tree.Fn
 reading_noun treeOpWord : "行ごとの関数の意味" note "中核の関数そのもの、そのエラーを NULL にする形、ほかの関数で定める形のどれか。" := Tree.Op
-reading_noun treeAggOpWord : "集約関数の意味" := Tree.AggOp
-reading_noun treeWinOpWord : "窓関数の意味" := Tree.WinOp
-reading_phrase treeAggMk (f : Tree.Fn) (t : Tree.Ty) (as : List Tree.Expr) (d : Bool) (n : String) (os : List Tree.OrderItem) (l : Option Tree.Expr) :
-    "関数：{f}、型：{t}、引数：{as}、DISTINCT：{d}、NULL の扱い：{n}、順序：{os}、上限：{l}からなる集計" := Tree.Agg.mk f t as d n os l
+reading_phrase treeAggMk (f : Tree.Fn) (t : Tree.Ty) (as : List Tree.Expr) (d : Bool) (n : String) (h : Option String) (os : List Tree.OrderItem) (l : Option Tree.Expr) :
+    "関数：{f}、型：{t}、引数：{as}、DISTINCT：{d}、NULL の扱い：{n}、HAVING：{h}、順序：{os}、上限：{l}からなる集計" := Tree.Agg.mk f t as d n h os l
 reading_phrase treeExprCol (c : Tree.Col) (b : Bool) : "{c}を読む式（外側の問い合わせの列か：{b}）" := Tree.Expr.col c b
 reading_phrase treeAggNames : "意味を定めた集約関数の一覧" := Tree.aggNames
-reading_phrase treeAggOf (n : String) : "解析器での名前が{n}の集約関数の意味（定めていなければ値なし）" := Tree.aggOf n
-reading_phrase treeWinNames : "意味を定めた窓関数の一覧" := Tree.winNames
-reading_phrase treeWinOf (n : String) : "解析器での名前が{n}の窓関数の意味（定めていなければ値なし）" := Tree.winOf n
+reading_phrase treeAggOf (n : String) (t : SqlType) : "解析器での名前が{n}、結果の型が{t}である集約関数の意味（定めていなければ値なし）" := Tree.aggOf n t
+reading_phrase treeIsAgg (n : String) : "解析器での名前が{n}の集約関数に意味を定めてあるかどうか" := Tree.isAgg n
+reading_phrase treePosNames : "意味を定めた、位置で決まる窓関数の一覧" := Tree.posNames
+reading_phrase treePosOf (n : String) (t : SqlType) (u : String) : "解析器での名前が{n}、結果の型が{t}、NULL の扱いが{u}である、位置で決まる窓関数の意味（定めていなければ値なし）" := Tree.posOf n t u
+reading_phrase treeIsPos (n : String) : "解析器での名前が{n}の、位置で決まる窓関数に意味を定めてあるかどうか" := Tree.isPos n
+reading_phrase treeDefaultNulls (s : String) : "NULL の扱いの指定{s}が、既定のものかどうか" := Tree.defaultNulls s
 reading_phrase treeLazyNames : "引数をすべては評価しない関数の名前の一覧" := Tree.lazyNames
 reading_phrase treeTableNames : "意味を定めたすべての関数の、解析器での名前の一覧" := Tree.tableNames
 reading_phrase treeOpOf (n : String) (ps : List Int) : "解析器での名前が{n}、日付の部分の番号が{ps}である関数の意味（定めていなければ値なし）" := Tree.opOf n ps
@@ -134,9 +135,17 @@ reading_phrase signatureInSql (s : Tree.Signature) : "{s}での呼び出しを�
   note "項の無い AND、引数が 3 つの IFNULL のように、変換は意味を与えるが、解析器が答えない呼び方では偽。" := s.inSql
 reading_phrase useRow (ps : List Int) (b : Bool) : "行ごと（日付の部分の番号：{ps}、SAFE の指定：{b}）" := Tree.Use.row ps b
 reading_phrase useAggregate (d : Bool) : "集約（DISTINCT の指定：{d}）" := Tree.Use.aggregate d
-reading_phrase useWindow (f : Tree.Frame) (d : Bool) : "窓（範囲：{f}、DISTINCT の指定：{d}）" := Tree.Use.window f d
-reading_noun frameWord : "窓の範囲の書き方" note "変換が受け付ける 3 つ: 範囲なし、区画の全体、先頭の行から現在の行まで。" := Tree.Frame
-reading_phrase frameOf (b : Option (String × Tree.Bound × Tree.Bound)) : "解析器の範囲の書き方{b}に当たる、窓の範囲の書き方（受け付けなければ値なし）" := Tree.Frame.of? b
+reading_phrase useWindow (f d : Bool) : "窓（範囲を取るか：{f}、DISTINCT の指定：{d}）" := Tree.Use.window f d
+reading_phrase treeFrameConv (is : List Tree.OrderItem) (b : Option (String × Tree.Bound × Tree.Bound)) : "順序{is}のもとで、解析器の範囲の書き方{b}を窓の範囲に変換した結果" := Tree.frameConv is b
+reading_phrase treeWindowFrame (is : List Tree.OrderItem) (b : String × Tree.Bound × Tree.Bound) : "順序{is}のもとで、書き方{b}が表す窓の範囲（意味を持たなければ値なし）" := Tree.windowFrame is b
+reading_phrase treeInFrame (o : Tree.Asn) (is : List Tree.OrderItem) (p : List Tree.Asn) (f : Core.Frame) (i j : Nat) :
+    "外側の行{o}と順序{is}のもとで、並んだ区画{p}の{i}番目の行の範囲{f}に、{j}番目の行が入る" note "番号は 0 から数える。" := Tree.InFrame o is p f i j
+reading_phrase treePrecedes (o : Tree.Asn) (is : List Tree.OrderItem) (p : List Tree.Asn) (i j : Nat) :
+    "外側の行{o}と順序{is}のもとで、並んだ区画{p}の{i}番目の行は、{j}番目の行より必ず前に来る" note "番号は 0 から数える。" := Tree.Precedes o is p i j
+reading_phrase treeReadRows (f : Tree.Fn) (w : Nat) (d : Bool) (n : String) (h : Option String) (os : List Tree.OrderItem) (l : Option Tree.Expr) (rows used : List (List Value)) :
+    "集約関数{f}は、{w}列の行{rows}から{used}を読む（DISTINCT：{d}、NULL の扱い：{n}、HAVING：{h}、順序：{os}、上限：{l}）" := Tree.ReadRows f w d n h os l rows used
+reading_phrase treeSpotAt (o : Tree.Asn) (is : List Tree.OrderItem) (p : List Tree.Asn) (vs : List (List Value)) (f : Option Core.Frame) (i : Nat) (s : Core.Spot) :
+    "外側の行{o}と順序{is}のもとで、並んだ区画{p}の{i}番目の行の場所は{s}である（引数の値：{vs}、範囲：{f}）" note "番号は 0 から数える。" := Tree.SpotAt o is p vs f i s
 reading_noun boundWord : "解析器での窓の範囲の端" := Tree.Bound
 reading_noun supportedFunctionWord : "対応表の行" note "関数 1 つと、変換が受け付け、SQL に書けるシグネチャの一覧。" := Tree.SupportedFunction
 reading_phrase supportedSignatures (f : Tree.SupportedFunction) : "{f}に載るシグネチャの一覧" := f.signatures
@@ -146,9 +155,11 @@ reading_phrase exprTypes (os ts : List SqlType) (es : List Core.Expr) : "外側�
 reading_phrase treePartOfFn : "引数が表す日付の部分の番号（日付の部分でなければ値なし）を求める関数" := Tree.partOf
 reading_phrase treePartOf (e : Tree.Expr) : "引数{e}が表す日付の部分の番号（日付の部分でなければ値なし）" := Tree.partOf e
 reading_phrase treeScalarCallee (d : Tree.Decls) (f : Tree.Fn) : "{d}のもとで、行ごとの関数{f}を外部の処理として呼ぶときの呼び出し先（当たる契約が無ければ値なし）" := Tree.scalarCallee d f
-reading_phrase treeAggCall (d : Tree.Decls) (f : Tree.Fn) (b : Bool) (es : List Core.Expr) : "{d}のもとで、引数{es}に対する集約関数{f}（DISTINCT の指定：{b}）を変換した結果" := Tree.aggCall d f b es
-reading_phrase treeWinCall (d : Tree.Decls) (f : Tree.Fn) (b : Bool) (r : Option (String × Tree.Bound × Tree.Bound)) (es : List Core.Expr) :
-    "{d}のもとで、引数{es}に対する窓関数{f}（範囲：{r}、DISTINCT の指定：{b}）を変換した結果" := Tree.winCall d f b r es
+reading_phrase treeAggCall (d : Tree.Decls) (f : Tree.Fn) (t : Tree.Ty) (b : Bool) (m : Option Core.AggMods) (es : List Core.Expr) :
+    "{d}のもとで、引数{es}に対する集約関数{f}（結果の型：{t}、DISTINCT の指定：{b}、ほかの指定：{m}）を変換した結果" := Tree.aggCall d f t b m es
+reading_phrase treeWinCall (d : Tree.Decls) (f : Tree.Fn) (t : Tree.Ty) (b : Bool) (n : String) (is : List Tree.OrderItem) (r : Option (String × Tree.Bound × Tree.Bound)) (es : List Core.Expr)
+    (os : List (Core.Expr × Dir)) :
+    "{d}のもとで、引数{es}に対する窓関数{f}（結果の型：{t}、範囲：{r}、DISTINCT の指定：{b}、NULL の扱い：{n}、元の順序：{is}、変換した順序：{os}）を変換した結果" := Tree.winCall d f t b n is r es os
 
 /-! ## The parts of a call -/
 
