@@ -1596,6 +1596,22 @@ def zoneFault? (done : List Done) : Option (String × String × String) :=
     (d.raw.name, "SQL", "the script names @@time_zone and reads the view " ++ ((d.reads.find? vs.contains).getD "") ++
       ", whose query depends on the default time zone. The documents do not say whether a view uses the time zone that the script sets; write the time zone in the query of the view")
 
+/-- **A view that uses the current time is read in no transaction.** In a transaction CURRENT_TIMESTAMP gives the time at which the transaction began and CURRENT_DATETIME
+the time at which the statement begins (`GoogleSql.Tree.NowKind`), and what a view uses is not seen where the script is read.
+
+意味: 現在の時刻を使う論理ビューを読むノードのうち、SQL がトランザクションを開くものを断る理由（ノード、見出し、文）。時刻を使うかは、ビューの SQL に `current_` か、`cast` と
+`format` が書かれているかだけで見る。そのようなビューを読むビューも含む。無ければ「なし」。 -/
+def clockFault? (done : List Done) : Option (String × String × String) :=
+  let writes (d : Done) (w : String) : Bool := ((fold d.raw.identityText).splitOn w).length > 1
+  let vs := done.foldl (fun vs d => if d.raw.kind == .view && (writes d "current_" || (writes d "cast" && writes d "format") || d.reads.any vs.contains) then
+    vs ++ [d.raw.name] else vs) []
+  (done.find? fun d => d.notes.contains GoogleSql.Tree.transactionNote && d.reads.any vs.contains).map fun d =>
+    (d.raw.name, "SQL", "the script opens a transaction and reads the view " ++ ((d.reads.find? vs.contains).getD "") ++
+      ", whose query may use the current time. In a transaction some functions give the time at which it began and others the time at which the statement begins; compute the time in the script, or read the view outside the transaction")
+
+/-- 意味: スクリプトがビューを読むために、変換を断る理由。無ければ「なし」。 -/
+def viewFault? (done : List Done) : Option (String × String × String) := (zoneFault? done).or (clockFault? done)
+
 /-! ### Readings of an input at different moments
 
 An input is outside the pipeline, and somebody may write it while the pipeline runs. So two statements that read it may find different rows. The
@@ -1664,7 +1680,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
           (pastFault? (usedInputs f p.done ++ p.done.flatMap fun d => leftTables d.raw.name d.source) (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (zoneFault? p.done) with
+        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (viewFault? p.done) with
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs

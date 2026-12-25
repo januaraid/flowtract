@@ -131,6 +131,7 @@ reading_phrase vrItemRun (row : ObligationRow) : "正常実行の行{row}から�
 reading_noun vrKindUnread : "宣言されていて読まれない依存先という種別" := Verify.ItemKind.unreadDependencies
 reading_phrase vrItemUnread (n d : String) : "ノード{n}が宣言し、読みも呼びもしない依存先{d}という項目" := Verify.ReportItem.unread n d
 reading_names Flowtract.Verify.unread_reported : "n" => "変換済みのノード", "d" => "依存先", "c" => "呼ばれる外部の処理"
+reading_noun vrKindReadings : "入力の読み取りの名前という種別" := Verify.ItemKind.readings
 reading_noun vrKindPremises : "外部で確認する前提という種別" := Verify.ItemKind.outsidePremises
 
 /-! ## Drafts of several requirement systems -/

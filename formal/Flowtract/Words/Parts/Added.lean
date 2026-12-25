@@ -341,7 +341,7 @@ reading_noun nwSchemaListedText : "列を別の項目に並べるときの、入
 reading_phrase nwInputSchemaText (t : Schema.Table) : "{t}について外部で確認する前提を、列を書き出して述べた文" := Translate.inputSchemaText t
 reading_noun nwExistingRowsText : "実行の前からある行についてモデルが何を許すかを述べる文" := Translate.existingRowsText
 reading_noun nwExistingColumnsText : "前からあるテーブルの列について、名前と型のほかに確認することの文" := Translate.existingColumnsText
-reading_noun nwInputsUnchangedText : "外部の入力テーブルの行が 1 回の実行の間に変わらないという、前提の文" := Translate.inputsUnchangedText
+reading_noun nwInputsUnchangedText : "1 つの文が何度も参照する入力の行が、その文の中で変わらないという、前提の文" := Translate.inputsUnchangedText
 reading_noun nwRowsVisibleText : "行を持ち越すテーブルの行と値が、実行するアカウントから隠されていないという、前提の文" := Translate.rowsVisibleText
 reading_noun nwStateBeforeRunText : "実行の前からある行についての前提に添える文" := Translate.stateBeforeRunText
 reading_noun nwRunsCoveredText : "証明がどの実行に及ぶかのまとめの、読み方の文" := Translate.runsCoveredText
@@ -372,7 +372,7 @@ reading_phrase nwCoverageLines (c : Option PreStateCoverage) : "証明がどの�
 reading_phrase nwStateTables (i : Verify.Input) (r : AssumptionRow) : "作成者の前提{r}が対象とするテーブルのうち、内容を持ち越すものの一覧（入力：{i}）" note "上流のテーブルも入る。" := Verify.stateTables i r
 reading_phrase nwCoveringJson (a : List (String × Digest)) (x : CoveringRow) : "まとめの行{x}の文書（実行の前の行についての前提：{a}）" := Verify.coveringJson a x
 reading_phrase nwRunsCoveredJson (i : Verify.Input) (r : Report) : "文ごとに、テーブルが無い実行と在る実行について確立している命題を並べた文書（入力：{i}、報告：{r}）" := Verify.runsCoveredJson i r
-reading_phrase nwInputsUnchangedOf (i : Verify.Input) : "{i}に要る、外部の入力テーブルの行が実行の間に変わらないという前提（要らなければ空）" := Verify.inputsUnchangedOf i
+reading_phrase nwInputsUnchangedOf (i : Verify.Input) : "{i}に要る、1 つの文が何度も参照する入力の行がその文の中で変わらないという前提（要らなければ空）" := Verify.inputsUnchangedOf i
 reading_phrase nwRowsVisibleOf (d : Translate.Delivered) : "{d}に要る、行と値が隠されていないという前提（要らなければ空）" := Verify.rowsVisibleOf d
 reading_noun nwJaNestedRequired : "STRUCT の中の REQUIRED の項目についての文の日本語" := Verify.ReportJa.nestedRequiredJa
 reading_noun nwJaStruct : "STRUCT の中の項目についての前提の文の日本語" := Verify.ReportJa.structJa

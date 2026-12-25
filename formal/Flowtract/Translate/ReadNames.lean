@@ -191,8 +191,12 @@ theorem names_shown {t : String} {rs : List NodeReads} {n : String} (h : n ∈ (
 /-- 意味: どの読み取りかを、名前で言う必要がありうる入力。 -/
 def InputNames.several (x : InputNames) : Bool := !x.names.contains x.table
 
+/-- 意味: 名前の違う読み取りが 2 つ以上あること。報告が、名前のそれぞれに、それが指す文を添えて並べる入力。 -/
+def InputNames.apart (x : InputNames) : Bool := 2 ≤ x.names.length
+
 /-- The sentence of the report about an input with several readings. -/
 def InputNames.sentence (x : InputNames) : String :=
+  if !x.several then x.table ++ " is read by several statements, and it may change between them. The names of the readings, with the statements they stand for:" else
   x.table ++ " is read by several statements, and it may change between them. Nothing is assumed of the plain name " ++ x.table ++
     ": a proposition that uses it is proved only if it holds whichever reading is meant. The names of the readings, with the statements they stand for:"
 

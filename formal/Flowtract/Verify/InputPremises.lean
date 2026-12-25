@@ -18,24 +18,24 @@ namespace Flowtract.Verify
 * `t` — 外部入力テーブルの宣言。例: `raw.orders` の宣言
 * `l` — 報告の、外部で確認する前提の一覧。例: `raw.orders` のスキーマと、決まった前提の文 -/
 theorem inputSchema_listed (i : Input) (r : Report) (t : Schema.Table)
-    (h : t ∈ i.model.inputs) :
+    (h : t ∈ i.translation.inputs) :
     ∃ l, itemsJson i r .outsidePremises = .arr l ∧ premiseJson (.inputSchema t) ∈ l := by
   refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.premise (.inputSchema t)), ?_, rfl⟩⟩
   simp [reportItems, printedPremises, h]
 
-/-- 題名: テーブルを作り、外部の入力テーブルを持つ閉包の報告は、入力テーブルの行が 1 回の実行の間に変わらないことを、テーブルの名前とともに、外部で確認する前提として挙げる
+/-- 題名: 1 つの文が 2 度以上参照する外部の入力があれば、検証の報告は、その行が文の中で変わらないことを、入力の名前とともに、外部で確認する前提として挙げる
 
-閉包の操作が残すテーブルは、外部の入力ではないので、ここには現れない（`Translate.step_operations`）。
+文と文の間に入力の行が変わることは、モデルに含まれるので、前提ではない（`Translate.Delivered.Separate.covers`）。
 
 変数:
-* `i` — 検証の実行への入力。例: `raw.orders` から `mart.valid_orders` を作るパイプラインの検証
+* `i` — 検証の実行への入力。例: `raw.orders` を自分自身と結合する文を持つパイプラインの検証
 * `r` — 検証の報告の内容。例: その検証の報告 -/
-theorem inputsUnchanged_listed (i : Input) (r : Report) (hb : buildsTables i.translation = true) (h : i.translation.inputs.isEmpty = false) :
-    ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.inputsUnchanged (i.translation.inputs.map (·.table))).toJson ∈ l := by
-  have hm : PrintedPremise.inputsUnchanged (i.translation.inputs.map (·.table)) ∈ inputsUnchangedOf i := by
+theorem inputsUnchanged_listed (i : Input) (r : Report) (h : i.translation.repeated ≠ []) :
+    ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.inputsUnchanged i.translation.repeated).toJson ∈ l := by
+  have hm : PrintedPremise.inputsUnchanged i.translation.repeated ∈ inputsUnchangedOf i := by
     unfold inputsUnchangedOf
-    simp [hb, h]
-  refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.inputsUnchanged (i.translation.inputs.map (·.table))), ?_, rfl⟩⟩
+    simp [h]
+  refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.inputsUnchanged i.translation.repeated), ?_, rfl⟩⟩
   simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
   exact ⟨_, .inl (.inl (.inl (.inl (.inl (.inr (.inl hm)))))), rfl⟩
 

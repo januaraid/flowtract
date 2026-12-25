@@ -200,8 +200,8 @@ reading_names Flowtract.endToEnd_total : "lower" => "下ろす変換", "src" => 
 reading_names Flowtract.legitimateInput_iff : "order" => "閉包のノードの並び"
 reading_names Flowtract.observeWith_proved : "ap" => "明示された前提", "go" => "証明目標の生成関数", "dg" => "申告した証明目標", "aS" => "明示された前提の充足可能性の提出物", "uS" => "使った前提の充足可能性の提出物", "prf" => "証明の識別値", "used" => "申告した使用前提"
 reading_names Flowtract.unstated_assumption_not_proved : "sm" => "目標の一致", "ok" => "検査の合格", "aS" => "明示された前提の検査結果", "uS" => "使った前提の検査結果"
-reading_names Flowtract.verify_assumptions_inputs_only : "db" => "一方のデータ", "db'" => "他方のデータ", "g" => "検証の判定", "r" => "検証の依頼", "t" => "入力テーブルの名前"
-reading_names Flowtract.verify_assumptions_scoped : "ref" => "SQL中の参照の文字列", "g" => "検証の判定", "r" => "検証の依頼", "a" => "明示された前提", "t" => "宣言されたテーブルの名前", "n" => "依存元のノードの名前"
+reading_names Flowtract.verify_assumptions_inputs_only : "db" => "一方のデータ", "db'" => "他方のデータ", "g" => "検証の判定", "r" => "検証の依頼", "t" => "入力の名前", "s" => "指される入力テーブル", "ts" => "宣言された名前の全体"
+reading_names Flowtract.verify_assumptions_scoped : "s" => "指される入力テーブル", "ref" => "SQL中の参照の文字列", "g" => "検証の判定", "r" => "検証の依頼", "a" => "明示された前提", "t" => "宣言されたテーブルの名前", "n" => "依存元のノードの名前"
 reading_names Flowtract.versionOk_iff : "target" => "対象テーブル名", "order" => "閉包のノードの並び"
 
 reading_names Flowtract.Reading.posOf_nameAt : "names" => "列名の一覧", "i" => "書かれた位置", "n" => "代わりの名前"

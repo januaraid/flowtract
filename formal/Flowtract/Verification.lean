@@ -102,6 +102,9 @@ structure Checkers where
   catalog : Digest → Catalog
   /-- 意味: コンパイル済み成果物の識別子から、ノードの依存グラフを読む読取り器。読めなければ結果は無い。 -/
   graph : Digest → Option Dependency.Graph
+  /-- 意味: 前提の宣言する名前の全体と、そのうちの 1 つとから、それが指す入力テーブル。入力の読み取りには、それぞれの名前がある（`raw.orders@mart.sales` は `raw.orders` を指す）。
+  宣言の中に、どの読み取りかが決まらない名前か、読み取りでない名前があれば、無い。 -/
+  inputOf : List String → String → Option String := fun _ n => some n
   /-- 意味: コンパイル済み成果物の識別子とノードの名前から、そのノードの出力の列の名前と型を、SQL の出力の順に読む読取り器。読めなければ結果は無い。 -/
   outputColumns : Digest → String → Option (List OutputColumn)
   /-- 意味: 実行設定の識別子から、実行設定（書込みが不可分か、方言、エンジン）を読む読取り器。読めなければ結果は無い。 -/
@@ -759,7 +762,7 @@ def assumptionsScopedOk (c : Checkers) (r : Request) : Bool :=
   match c.graph r.impl.version.compiledArtifact with
   | some g => r.spec.allAssumptions.all fun a =>
       match c.lib.assume a with
-      | some d => d.tables.all (legitimateInput g r.closureOrder)
+      | some d => d.tables.all fun t => (c.inputOf d.tables t).any (legitimateInput g r.closureOrder)
       | none => false
   | none => false
 
@@ -770,7 +773,7 @@ def assumptionsScopedOk (c : Checkers) (r : Request) : Bool :=
 def AssumptionsScoped (c : Checkers) (r : Request) : Prop :=
   ∃ g, c.graph r.impl.version.compiledArtifact = some g ∧
     ∀ a ∈ r.spec.allAssumptions, ∃ d, c.lib.assume a = some d ∧
-      ∀ t ∈ d.tables, LegitimateInput g r.closureOrder t
+      ∀ t ∈ d.tables, ∃ s, c.inputOf d.tables t = some s ∧ LegitimateInput g r.closureOrder s
 
 /-- 題名: 明示された前提が宣言するテーブルがすべて正当な入力かの計算が真であることと、その条件が成り立つことは同値
 
@@ -790,15 +793,15 @@ theorem assumptionsScopedOk_iff (c : Checkers) (r : Request) :
       cases hd : c.lib.assume a with
       | none => simp [hd] at this
       | some d =>
-        simp only [hd, List.all_eq_true] at this
-        exact ⟨d, rfl, fun t ht => (legitimateInput_iff g _ t).1 (this t ht)⟩
+        simp only [hd, Option.any_eq_true, List.all_eq_true] at this
+        exact ⟨d, rfl, fun t ht => let ⟨s, h1, h2⟩ := this t ht; ⟨s, h1, (legitimateInput_iff g _ s).1 h2⟩⟩
     · intro h a ha
       obtain ⟨d, hd, hall⟩ := h a ha
-      simp only [hd, List.all_eq_true]
-      exact fun t ht => (legitimateInput_iff g _ t).2 (hall t ht)
+      simp only [hd, Option.any_eq_true, List.all_eq_true]
+      exact fun t ht => let ⟨s, h1, h2⟩ := hall t ht; ⟨s, h1, (legitimateInput_iff g _ s).2 h2⟩
 
 /-- 意味: 明示された前提の宣言のうち、検証対象の正当な入力でないテーブルを挙げた一覧（前提と、
-そのテーブルの名前の組）。報告の診断に使う。依存グラフが読めないとき、定義の無い前提については、
+そのテーブルの名前の組）。入力の読み取りの名前は、その入力テーブルで見る。どの読み取りかが決まらない名前も挙げる。報告の診断に使う。依存グラフが読めないとき、定義の無い前提については、
 何も挙げない（それらは別の条件が報告する）。
 
 例: 前提 A3 が、閉包の読まない `raw.customers` を宣言していれば、（A3、`raw.customers`）。 -/
@@ -806,7 +809,7 @@ def assumptionScopeViolations (c : Checkers) (r : Request) : List ((String × Di
   match c.graph r.impl.version.compiledArtifact with
   | some g => r.spec.allAssumptions.flatMap fun a =>
       match c.lib.assume a with
-      | some d => (d.tables.filter fun t => !legitimateInput g r.closureOrder t).map fun t => (a, t)
+      | some d => (d.tables.filter fun t => !(c.inputOf d.tables t).any (legitimateInput g r.closureOrder)).map fun t => (a, t)
       | none => []
   | none => []
 
@@ -2539,8 +2542,8 @@ theorem statedFor_sub_all (s : SpecIdentity) (p : PropSpec) (hp : p ∈ s.propos
 /-- 題名: 健全な判定で検証が成立したなら、明示されたどの前提も、閉包が SQL で読むソースか増分更新ノードの更新前の状態だけを対象に宣言している
 
 **検証が成立したなら、仕様が明示したどの前提も、検証対象の正当な入力だけを対象に宣言して
-いる。** 前提が宣言したテーブル（内容を読むテーブルと、存在しないと述べるテーブル）のそれぞれは、
-次のどちらかである。(1) 宣言されたソース（通常の入力テーブル）で、対象テーブルから依存をたどって
+いる。** 前提が宣言したテーブル（内容を読むテーブルと、存在しないと述べるテーブル）のそれぞれが指す入力テーブル（読み取りの名前なら、
+その入力テーブル。ほかの名前なら、そのもの）は、次のどちらかである。(1) 宣言されたソース（通常の入力テーブル）で、対象テーブルから依存をたどって
 到達でき、閉包のあるノードがそれを依存先として宣言し、そのノードのコンパイル済み SQL の中に、
 それを指す参照がある。(2) 閉包のノードで、種別が増分更新である（その名前は、入力データベースでは、
 そのノードのテーブルの更新前の状態を指す）。閉包が読まないテーブル、上流のノードが計算する
@@ -2557,7 +2560,8 @@ theorem statedFor_sub_all (s : SpecIdentity) (p : PropSpec) (hp : p ∈ s.propos
 * `gr` — 実装の版のコンパイル済み成果物から読んだ依存グラフ。例: stg_orders、sales_daily とその依存関係
 * `a` — 仕様が明示した前提。例: 前提 A1
 * `d` — その前提の定義。例: `raw.orders` を宣言した定義
-* `t` — その前提が宣言したテーブルの名前。例: `raw.orders`
+* `t` — その前提が宣言したテーブルの名前。例: `raw.orders@mart.sales`
+* `s` — その名前が指す入力テーブル。例: `raw.orders`
 * `n` — そのテーブルを依存先として宣言している閉包のノードの名前。例: stg_orders
 * `node` — 依存グラフの中でその名前を持つノード。例: 依存先が `raw.orders` であるノード stg_orders
 * `ref` — そのノードの SQL の中の参照で、そのテーブルを指すもの。例: `raw.orders` -/
@@ -2565,11 +2569,11 @@ theorem verify_assumptions_scoped (c : Checkers) (g : Request → Bool) (hg : Ve
     (r : Request) (h : g r = true) :
     ∃ gr, c.graph r.impl.compiledArtifact = some gr ∧
       ∀ a ∈ r.spec.allAssumptions, ∃ d, c.lib.assume a = some d ∧
-        ∀ t ∈ d.tables,
-          (t ∈ gr.sources ∧ Dependency.Reach gr r.spec.target t ∧
-            ∃ n ∈ r.closureOrder, ∃ node, gr.find? n = some node ∧ t ∈ node.declaredDeps ∧
-              ∃ ref ∈ node.allRefs, gr.resolve ref = some t) ∨
-          (t ∈ r.closureOrder ∧ ∃ node, gr.find? t = some node ∧ node.kind = .incremental) := by
+        ∀ t ∈ d.tables, ∃ s, c.inputOf d.tables t = some s ∧
+          ((s ∈ gr.sources ∧ Dependency.Reach gr r.spec.target s ∧
+            ∃ n ∈ r.closureOrder, ∃ node, gr.find? n = some node ∧ s ∈ node.declaredDeps ∧
+              ∃ ref ∈ node.allRefs, gr.resolve ref = some s) ∨
+          (s ∈ r.closureOrder ∧ ∃ node, gr.find? s = some node ∧ node.kind = .incremental)) := by
   obtain ⟨gr, _, hgr, _, hck, _⟩ := (hg r h).version
   obtain ⟨g', hg', hsc⟩ := (hg r h).types.2.2
   rw [hgr] at hg'
@@ -2577,7 +2581,9 @@ theorem verify_assumptions_scoped (c : Checkers) (g : Request → Bool) (hg : Ve
   refine ⟨gr, hgr, fun a ha => ?_⟩
   obtain ⟨d, hd, hall⟩ := hsc a ha
   refine ⟨d, hd, fun t ht => ?_⟩
-  rcases hall t ht with ⟨hs, n, hn, node, hf, hdep, href⟩ | h2
+  obtain ⟨s, hs, hl⟩ := hall t ht
+  refine ⟨s, hs, ?_⟩
+  rcases hl with ⟨hs, n, hn, node, hf, hdep, href⟩ | h2
   · exact Or.inl ⟨hs, .step (Dependency.checkClosure_reachable gr _ _ hck n hn) ⟨node, hf, hdep⟩,
       n, hn, node, hf, hdep, href⟩
   · exact Or.inr h2
@@ -2593,12 +2599,13 @@ theorem verify_assumptions_scoped (c : Checkers) (g : Request → Bool) (hg : Ve
 * `gr` — 実装の版のコンパイル済み成果物から読んだ依存グラフ。例: stg_orders、sales_daily とその依存関係
 * `a` — 仕様が明示した前提。例: 前提 A3
 * `d` — その前提の定義。例: `raw.customers` を宣言した定義
-* `t` — その前提が宣言したテーブルで、正当な入力でないもの。例: 閉包が読まない `raw.customers` -/
+* `t` — その前提が宣言したテーブルの名前で、正当な入力を指さないもの。例: 閉包が読まない `raw.customers`
+* `s` — その名前が指す入力テーブル。どの読み取りかが決まらない名前には無い。例: `raw.customers` -/
 theorem assumption_outside_inputs_rejected (c : Checkers) (g : Request → Bool)
     (hg : VerifySound c g) (r : Request) (gr : Dependency.Graph)
     (hgr : c.graph r.impl.compiledArtifact = some gr) (a : String × Digest)
     (ha : a ∈ r.spec.allAssumptions) (d : Premise) (hd : c.lib.assume a = some d)
-    (t : String) (ht : t ∈ d.tables) (hbad : ¬ LegitimateInput gr r.closureOrder t) :
+    (t : String) (ht : t ∈ d.tables) (hbad : ∀ s, c.inputOf d.tables t = some s → ¬ LegitimateInput gr r.closureOrder s) :
     g r ≠ true := by
   intro hp
   obtain ⟨g', hg', hsc⟩ := (hg r hp).types.2.2
@@ -2608,13 +2615,14 @@ theorem assumption_outside_inputs_rejected (c : Checkers) (g : Request → Bool)
   obtain ⟨d', hd', hall⟩ := hsc a ha
   rw [hd] at hd'
   cases hd'
-  exact hbad (hall t ht)
+  obtain ⟨s, h1, h2⟩ := hall t ht
+  exact hbad s h1 h2
 
 /-- 題名: 検査器が健全で、健全な判定で検証が成立したなら、各命題の前提が満たされるかは正当な入力の内容だけで決まる
 
 **検証が成立したなら、証明目標が入力に課す条件は、検証対象の正当な入力の内容だけで決まる。**
 検査器が健全なとき: 仕様のどの命題についても、二つの入力データベースで、正当な入力（閉包が読む
-ソースと、閉包の増分更新のノードの更新前の状態）の状態がすべて同じなら、その命題に明示された
+ソースと、閉包の増分更新のノードの更新前の状態）の状態が、入力の読み取りの名前のものも含めてすべて同じなら、その命題に明示された
 前提は、一方で満たされるとき、かつそのときに限り、他方でも満たされる。それ以外のテーブル（閉包が
 読まないテーブル、table・view のノードの名前の下にある値）の内容がどう違っていても変わらない。
 
@@ -2628,12 +2636,14 @@ theorem assumption_outside_inputs_rejected (c : Checkers) (g : Request → Bool)
 * `w` — 実行の世界。例: ある日付と、外部の処理の答え
 * `db` — 一方の入力データベース。例: `raw.orders` に 3 行、`raw.customers` に 2 行
 * `db'` — もう一方の入力データベース。例: `raw.orders` は同じ 3 行、`raw.customers` は 0 行
-* `t` — 正当な入力であるテーブルの名前。例: `raw.orders` -/
+* `t` — 正当な入力を指す名前。例: `raw.orders@mart.sales`
+* `s` — その入力テーブル。例: `raw.orders`
+* `ts` — その名前を宣言する前提の、名前の全体。例: `raw.orders@mart.sales` だけの並び -/
 theorem verify_assumptions_inputs_only (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     (g : Request → Bool) (hg : VerifySound c g) (r : Request) (h : g r = true) :
     ∃ gr, c.graph r.impl.compiledArtifact = some gr ∧
       ∀ p ∈ r.spec.propositions, ∀ (w : RunWorld) (db db' : Database),
-        (∀ t, LegitimateInput gr r.closureOrder t → db t = db' t) →
+        (∀ t s ts, c.inputOf ts t = some s → LegitimateInput gr r.closureOrder s → db t = db' t) →
         (asDenote E (r.spec.statedFor p) w db ↔ asDenote E (r.spec.statedFor p) w db') := by
   obtain ⟨gr, hgr, hsc⟩ := (hg r h).types.2.2
   refine ⟨gr, hgr, fun p hp w db db' hagree => ?_⟩
@@ -2641,7 +2651,8 @@ theorem verify_assumptions_inputs_only (E : Elab) (c : Checkers) (hc : CheckersS
   obtain ⟨d', hd', hall⟩ := hsc a (statedFor_sub_all r.spec p hp a ha)
   rw [hc.lib, hd] at hd'
   cases hd'
-  exact hagree t (hall t ht)
+  obtain ⟨s, h1, h2⟩ := hall t ht
+  exact hagree t s _ h1 h2
 
 /-! ### Rejection theorems (hold for every sound verification) -/
 

@@ -139,7 +139,7 @@ reading_phrase printedToJson (p : Verify.PrintedPremise) : "前提{p}を書い�
 reading_phrase printedContract (s : String) (r : Option String) (c : Translate.ContractDecl) : "{c}についての前提（一覧の定数は{s}、実行の後に読むビューは{r}）" := Verify.PrintedPremise.contract s r c
 reading_phrase printedEnvironment (k : SizeKind) (ns : List String) : "ノード{ns}での{k}についての前提" := Verify.PrintedPremise.environment k ns
 reading_phrase printedPremiseWords (p : OutsidePremise) : "検証の報告の前提{p}" := Verify.PrintedPremise.premise p
-reading_phrase printedInputs (ts : List String) : "入力テーブル{ts}の行が 1 回の実行の間に変わらないという前提" := Verify.PrintedPremise.inputsUnchanged ts
+reading_phrase printedInputs (ts : List String) : "1 つの文が何度も参照する入力{ts}の行が、その文の中で変わらないという前提" := Verify.PrintedPremise.inputsUnchanged ts
 reading_phrase printedVisible (ts : List String) : "テーブル{ts}の行と値が、実行するアカウントから隠されていないという前提" := Verify.PrintedPremise.rowsVisible ts
 reading_phrase buildsTablesOf (d : Translate.Delivered) : "{d}の閉包が、テーブルを作るか" := Verify.buildsTables d
 reading_phrase printedReading (s : String) : "成果物の読み取りについての前提{s}" := Verify.PrintedPremise.reading s

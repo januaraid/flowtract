@@ -1898,12 +1898,13 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
   else match s.leftOpen? it.sql p with
     | some what => refuse (.value "script" "SET @@time_zone" what "a time zone written in the statement itself, or no SET @@time_zone in this script")
     | none => do
-      let x ← it.effect env { s with within := s.momentsAfter m } m
+      let x ← it.effect env s m
       match firstOnlyCase? (x.2.tables.map (·.name) ++ x.2.dropped ++ x.2.ended) with
       | some (a, b) => refuse (.written (some b) a)
       | none =>
         let after := x.2.unzoned
         .ok (x.1, { after with
+          within := after.within.map fun _ => (s.momentsAfter m).getD []
           notes := after.notes ++ s.environment it.sql p ++ keyNotes m ++ env.claims m
           folded := if makesFunction p && (literals p).any (literalDepends it.sql) then after.functions.take 1 ++ after.folded else after.folded })
 
@@ -1922,19 +1923,21 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
   have h := (withReasons_ok.1 h).2
   split at h
   · cases h
-  · split at h
-    · cases h
-    · split at h
-      · cases h
-      · obtain ⟨y, h1, h2⟩ := bind_ok.1 h
-        split at h2
-        · cases h2
-        · cases h2
-          obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
-          obtain ⟨os, h5, h6⟩ := bind_ok.1 h4
-          cases h7 : s.rewritten z.2 os z.1 with
-          | false => rw [h7] at h6; cases h6
-          | true => rw [h7] at h6; cases h6; exact ⟨os, z.1, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  · obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+    split at h2
+    · cases h2
+    · cases h2
+      obtain ⟨z, h3, h4⟩ := bind_ok.1 h1
+      obtain ⟨os, h5, h6⟩ := bind_ok.1 h4
+      cases h7 : s.rewritten z.2 os z.1 with
+      | false => rw [h7] at h6; cases h6
+      | true => rw [h7] at h6; cases h6; exact ⟨os, z.1, h5, by rw [← h7]; unfold Scope.rewritten Scope.types; rw [← Scope.unzoned_vars z.2], rfl⟩
 
 /-- 題名: スクリプトの読めた文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前と、大文字と小文字まで同じに書かれている
 

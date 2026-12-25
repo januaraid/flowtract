@@ -37,6 +37,12 @@ reading_phrase rdRead (d : Translate.Delivered) : "{d}のパイプラインに�
 reading_phrase rdNameIn (es : Tree.Stages) (rs : Tree.Readers) (p : String → Core.Branch) (k m : String) : "場合{p}に、{es}の文{k}がテーブル{m}を読む名前（{rs}で決まる）" := es.nameIn rs p k m
 reading_phrase rdAddedNames (rs : Tree.Readers) : "{rs}で新しく付けた名前と、もとの名前の組" := rs.added
 
+reading_phrase rdInputOf (c : Checkers) (ts : List String) (n : String) : "{c}が読む、宣言{ts}の中の名前{n}が指す入力テーブル（決まらなければ値なし）"
+  note "読み取りの名前は、その入力テーブルを指す。宣言の中に、どの読み取りかが決まらない名前があれば、値は無い。" := c.inputOf ts n
+reading_phrase rdNamedInput (xs : List Translate.InputNames) (ts : List String) (n : String) : "読み取りの名前{xs}のもとで、宣言{ts}の中の名前{n}が指す入力テーブル（誤りがあれば値なし）" := Verify.inputOf xs ts n
+reading_phrase rdNameFaults (i : Verify.Input) : "{i}の要件体系の前提のうち、宣言する名前に誤りのあるものと、その誤りの一覧" := Verify.nameFaults i
+reading_phrase rdRepeated (d : Translate.Delivered) : "{d}の 1 つの文が 2 度以上参照する入力の一覧" := d.repeated
+
 reading_names Flowtract.Verify.unchanged_realized : "t" => "テーブル名", "rs" => "読み取りの一覧", "r" => "選んだ読み取り", "s" => "読み取り"
 reading_names Flowtract.Verify.unchanged_same : "t" => "テーブル名", "rs" => "読み取りの一覧"
 reading_names Flowtract.Verify.unchanged_added : "t" => "テーブル名", "rs" => "読み取りの一覧"

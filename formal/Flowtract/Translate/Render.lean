@@ -363,6 +363,11 @@ def sourceJson (t : Schema.Table) : Json :=
     ("dropped", .arr ((leftOut t).map fun c =>
       .obj [("name", .str c.name), ("type", .str c.type.name), ("reason", .str (droppedReason c))]))]
 
+/-- 意味: 入力の読み取りの名前と、それが指す文の JSON。 -/
+def readingJson (x : InputNames) : Json :=
+  .obj [("table", .str x.table), ("text", .str x.sentence),
+    ("names", .arr (x.standsFor.map fun y => .obj [("name", .str y.1), ("statement", .str y.2)]))]
+
 def Delivered.message (d : Delivered) : String := deliveredMessage d.target d.nodes.length d.inputs.length d.contracts.length
 
 /-- 意味: 契約の定数の名前。無ければ空。 -/
@@ -386,6 +391,7 @@ def Delivered.toJson (d : Delivered) : Json :=
     ("generatedPremises", .arr <| (d.premises.map fun p =>
       .obj [("kind", .str (sizeName p.1)), ("nodes", strs p.2), ("text", .str (sizeStatement p.1))]) ++
       if d.clockNodes.isEmpty then [] else [.obj [("kind", .str "currentTime"), ("nodes", strs d.clockNodes), ("text", .str clockStatement)]]),
+    ("readings", .arr ((d.readings.filter (·.apart)).map readingJson)),
     ("ordering", .arr (d.ordering.map fun o => .obj [("node", .str o.node), ("assertion", .str o.assertion)])),
     ("identity", .obj
       [("analyzer", .obj

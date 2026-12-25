@@ -205,6 +205,7 @@ structure SameContent (t t' : Delivered) : Prop where
   contracts : t'.contracts = t.contracts
   schemas : t'.constants.schemasSha256 = t.constants.schemasSha256
   apart : t'.apart = t.apart
+  readings : t'.readings = t.readings
 
 /-- 題名: 内容が同じ変換の結果からは、同じ形式モデルができる -/
 theorem SameContent.model {t t' : Delivered} (h : SameContent t t') : modelOf t' = modelOf t := by
@@ -411,7 +412,7 @@ private theorem alike_from (i : Input) (L : Project) (t : Delivered) (rv : Diges
   · unfold closureStatus
     rw [hres, hcc, hty']
   · unfold typesOk assumptionsScopedOk
-    rw [hst, hg, hor, hlib, show reqTypeOk (checkers (i.from t rv) L) (request (i.from t rv)) =
+    rw [hst, hg, hor, hlib, show (checkers (i.from t rv) L).inputOf = (checkers i L).inputOf from congrArg inputOf h.readings, show reqTypeOk (checkers (i.from t rv) L) (request (i.from t rv)) =
       reqTypeOk (checkers i L) (request i) from funext hty]
   · intro e he p
     have hgi : e.goal.impl = i.impl.version := by
@@ -477,8 +478,11 @@ private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
   have hst : (i.from t rv).stages = i.stages := by simp only [Input.stages, Input.from, Delivered.stages, h.nodes]
   have hp : premisesOk (i.from t rv) = premisesOk i := by
     unfold premisesOk; rw [hpr, hst, hcl]; rfl
+  have hn : nameFaults (i.from t rv) = nameFaults i := by
+    have hr : t.readings = i.translation.readings := h.readings
+    simp only [nameFaults, Input.from, hr]
   unfold fault
-  rw [hd, hp]
+  rw [hd, hp, hn]
   rfl
 
 /-- 題名: 内容が同じ変換の結果についての 2 つの検証は、フレームワークや成果物のファイルが違っても、同じ終了コードで終わり、どの命題の結果と理由も同じである
