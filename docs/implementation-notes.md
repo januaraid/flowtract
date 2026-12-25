@@ -111,7 +111,7 @@ State after E2 — time zones. The IANA database 2026f (598 names) is embedded i
 | `_PARTITIONTIME`, `_PARTITIONDATE`, partition decorators | UTC, whatever the default | columns and tables without a zone |
 | `FOR SYSTEM_TIME AS OF` | America/Los_Angeles, unless the script set a zone before | that zone is written into the time (`Tree.pastExpr`), and the model computes the moment of the version (`Tree.momentOf`) |
 | `OPTIONS` | the same | no time of a day is read there: `expiration_timestamp` is accepted as a number of hours from now only |
-| `@@time_zone` read | the default, "UTC" at the start of a script | the zone set, or UTC with the premise |
+| `@@time_zone` read | the default, "UTC" at the start of a script | the zone set, or UTC with the premise (`Tree.read_unnoted`; also for a `SET` that only some paths reach, which reads the value for the others) |
 | `SET @@time_zone = e` | a valid name of a time zone; from there to the end of the script | a constant name: the zone; otherwise the value is held like a variable, and a NULL or a text that is no name fails |
 | blocks, loops, handlers, `EXECUTE IMMEDIATE` | one script (observed: the setting stays) | the same |
 | a temporary SQL function | not said; observed: the zone at the call, for literals in the body too | the zone at the call; a TIMESTAMP constant written as one text gets that zone too; a body with TIMESTAMP constants inside an array or a STRUCT is refused after a `SET` |

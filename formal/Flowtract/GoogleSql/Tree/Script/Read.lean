@@ -1749,10 +1749,15 @@ def Scope.leftOpen? (s : Scope) (sql : String) (p : Msg) : Option String :=
     some "a conversion of an array or a STRUCT with a TIMESTAMP in it, or a function for which it is not known how it uses the time zone"
   else none
 
-/-- 意味: 文について、実行環境に確かめること。既定が UTC であることは、`SET @@time_zone` の後の文には無い。関数を作る文では、UTC で計算した定数が残るときだけある。関数の呼び出しでは、本体も見る。
+/-- `placed` writes the value 'UTC' where the statement reads `@@time_zone` before any `SET`, and a call where it has some constants. What was written is asked
+of the answer `m` itself, or the premise would go with it. A `SET` that only some paths reach reads `@@time_zone` for the others (`Script.zoneItem`).
+
+意味: 文と、解析器の答え `m` について、実行環境に確かめること。既定が UTC であることは、`SET @@time_zone` の後の文には無い。関数を作る文では、UTC で計算した定数が残るときだけある。関数の呼び出しでは、本体も見る。
 文字列で書いた DATETIME についての前提は、`SET` があっても残る。`SET` がオプションの影響を消すとは、文書が述べていない。 -/
-def Scope.environment (s : Scope) (sql : String) (p : Msg) : List String :=
-  (if s.zone.isNone && ((literals p).any (literalDepends sql) || (!makesFunction p && codeDepends (s.zoned (unplaced p)))) then [zonePremise] else []) ++ datetimeNotes sql p
+def Scope.environment (s : Scope) (sql : String) (m : Msg) : List String :=
+  let p := s.placed sql m
+  (if s.zone.isNone && ((literals p).any (literalDepends sql) || (!makesFunction p && (readsZone m || codeDepends (s.zoned (unplaced p))))) then [zonePremise] else []) ++
+    datetimeNotes sql m
 
 /-- What a node notes of the views it may read (`Translate.zoneFault?`). It is nothing to confirm, and no report shows it.
 
@@ -1844,7 +1849,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
       | none =>
         let after := x.2.unzoned
         .ok (x.1, { after with
-          notes := after.notes ++ s.environment it.sql p ++ keyNotes m ++ env.claims m ++ s.underZones m
+          notes := after.notes ++ s.environment it.sql m ++ keyNotes m ++ env.claims m ++ s.underZones m
           folded := if makesFunction p && (literals p).any (literalDepends it.sql) then after.functions.take 1 ++ after.folded else after.folded })
 
 /-! ## Nothing is lost -/
@@ -1917,7 +1922,7 @@ theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : Z
     (∀ l ∈ literals (nowOnly (s.placed it.sql m)), literalDepends it.sql l = false) ∧
       (∀ c ∈ callsOf (nowOnly (s.zoned (unplaced (s.placed it.sql m)))), isBuiltIn c = true → callDepends c = false) ∧
       (∀ c ∈ castsOf (nowOnly (s.zoned (unplaced (s.placed it.sql m)))), castStamped c = true → (oneMsg c "time_zone").isSome = true) ∧
-      s.environment it.sql (s.placed it.sql m) = datetimeNotes it.sql (s.placed it.sql m) := by
+      s.environment it.sql m = datetimeNotes it.sql m := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -1939,5 +1944,39 @@ theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : Z
             · rename_i ho
               obtain ⟨h1, h2⟩ := leftOpen_none (by simpa using ho)
               exact ⟨by simpa using hlit, h1, h2, by simp [Scope.environment, hz]⟩
+
+/-- 題名: スクリプトが既定のタイムゾーンをまだ決めていない文として読めて、既定が UTC であるという前提が加わらなければ、その文は `@@time_zone` を読まず、関数の呼び出し、型の変換、定数のどれも、既定のタイムゾーンによりうるものに当たらない
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `r` — 読んだ結果 -/
+theorem read_unnoted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
+    (hz : s.zone = none) (hf : makesFunction (s.placed it.sql m) = false) (hn : zonePremise ∉ r.2.notes) :
+    readsZone m = false ∧ codeDepends (s.zoned (unplaced (s.placed it.sql m))) = false ∧
+      ∀ l ∈ literals (s.placed it.sql m), literalDepends it.sql l = false := by
+  unfold Script.Item.read at h
+  replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+        split at h2
+        · cases h2
+        · cases h2
+          have hn : zonePremise ∉ s.environment it.sql m := fun hm => hn (by simp only [List.mem_append]; exact .inl (.inl (.inl (.inr hm))))
+          have hc : ((literals (s.placed it.sql m)).any (literalDepends it.sql) ||
+              (readsZone m || codeDepends (s.zoned (unplaced (s.placed it.sql m))))) = false := by
+            refine Bool.eq_false_iff.2 fun hc => hn ?_
+            unfold Scope.environment
+            simp only [hz, hf, Option.isNone_none, Bool.true_and, Bool.not_false, hc, ite_true]
+            exact List.mem_append_left _ (List.mem_singleton.2 rfl)
+          simp only [Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at hc
+          exact ⟨hc.2.1, hc.2.2, hc.1⟩
 
 end Flowtract.GoogleSql.Tree

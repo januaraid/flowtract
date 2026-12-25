@@ -1375,9 +1375,9 @@ theorem storesText_nodes {n : String} {b : GoogleSql.Core.Branch} {s : GoogleSql
       | none => exact usual hx
       | some r => exact .inr hx
     · exact usual hx
-/-- 意味: 読み終えたノードのうち、文が前提 `ps` のどれかに頼る論理ビュー。そのようなビューを読むビューも含む。 -/
+/-- 意味: 読み終えたノードのうち、文が前提 `ps` のどれかに頼る、論理ビューとマテリアライズドビュー。そのようなビューを読むビューも含む。 -/
 def viewsNoting (ps : List String) (done : List Done) : List String := done.foldl (fun vs d =>
-  if d.raw.kind == .view && (ps.any d.notes.contains || d.reads.any vs.contains) then vs ++ [d.raw.name] else vs) []
+  if (d.raw.kind == .view || d.raw.kind == .materializedView) && (ps.any d.notes.contains || d.reads.any vs.contains) then vs ++ [d.raw.name] else vs) []
 
 /-- 意味: 名前で指定した対象が、論理ビューかマテリアライズドビューで、値が既定のタイムゾーンの設定によりうるか。そのようなビューを読むときも、そうである。 -/
 def readInZone (target : String) (done : List Done) : Bool :=
