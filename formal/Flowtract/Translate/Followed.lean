@@ -298,6 +298,34 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   unfold crossFault? at hc
   exact (taken_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hx).imp id fun ⟨a, b⟩ => ⟨a, hd.taken b⟩
 
+/-- 題名: 渡された変換では、どのノードのスクリプトも、始まるときに在るテーブルに文が求める分割とクラスタ化のとおりに、同じ名前のテーブルを残す
+
+`done` のそれぞれは、送るスクリプトの最後に見えるテーブルと、始まるときに在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルの、すべてを持つ（`Finished`、`Kept`）。だから、同じ
+スクリプトを繰り返しても、前の実行が残したテーブルのために、最初の文が断られることはない。
+
+述べていないこと: 読んだ文のすべてについて、始まるときに在るテーブルに求めるものが、スクリプトの最後まで残っていること（1 つの文については `Tree.first_split`）。ほかの誰かが、実行と実行の間にテーブルを
+作り直さないこと。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — その 1 つ。例: `CREATE OR REPLACE TABLE t … PARTITION BY a` を送る操作
+* `r` — 始まるときに在るテーブルと、求める分割とクラスタ化
+* `t` — スクリプトの後に見える、同じ名前のテーブル -/
+theorem step_replaced {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ r ∈ e.expects, ∀ t ∈ e.leaves, t.name = r.1 → t.split = r.2 ∧ (e.source.isUpdate = true → r.2.isSome = true) := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he r hr t ht hn => ?_⟩
+  obtain ⟨_, hc⟩ := hd.fits
+  unfold crossFault? at hc
+  exact split_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he hr ht hn
+
 /-- 題名: 渡された変換では、読み飛ばした GRANT と ALTER の対象は、プロジェクトから種類が分かるなら、文に書かれた種類のものである
 
 述べていないこと: ノードの種類が、BigQuery にあるもののとおりであること。
