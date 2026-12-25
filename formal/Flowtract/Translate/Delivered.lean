@@ -481,7 +481,7 @@ def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table
 
 /-- 意味: ノードの 1 回の実行で送りうる、問い合わせの並び。マテリアライズドビューは、作成と更新のときと、読まれるときに計算される。状態で処理の変わるノードでは、作成、更新、全件更新のどれか 1 つが実行される。 -/
 def runsOf : GoogleSql.Core.Stage → List (List Rel)
-  | .table q _ | .view q _ => [[q]]
+  | .result q _ | .view q _ => [[q]]
   | .cached q _ => [[q, q]]
   | .script s _ => [s.map (·.2.1)]
   | .update u => [u.create.map (·.2.1), u.update.map (·.2.1), (u.refresh.getD []).map (·.2.1)]
