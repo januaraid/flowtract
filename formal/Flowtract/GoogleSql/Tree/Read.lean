@@ -15,6 +15,7 @@ knows neither the function registry nor the contracts of a project.
 
 * `read_constants`, `read_struct_constants`: every constant of an accepted answer is written in one of the forms of `Tree.Constant`.
 * `read_names`: every call of a declared function writes the declared name (`Tree.Named`).
+* `read_tables`: every table is written with the name it is read by.
 * `read_written`: an accepted answer is what `answerRule.write` writes from the tree, up to fields
   that hold their default (`defaults`).
 * `read_determines`: two answers that are read as the same tree differ in such fields only.
@@ -1290,7 +1291,7 @@ theorem completed_ok {env : Env} {m : Msg} {x : V Stmt} {s : Stmt} : completed e
 
 /-- 意味: 解析器の答えを読む。読めなければ、断る理由のすべて。 -/
 def read (env : Env) (sql : String) (m : Msg) : V Stmt :=
-  withReasons (constantReasons sql m ++ nameReasons env.spelling sql m) (completed env (unplaced m) ((answerRule env).parse (unplaced m)))
+  withReasons (constantReasons sql m ++ (nameReasons env.spelling sql m ++ tableReasons sql m)) (completed env (unplaced m) ((answerRule env).parse (unplaced m)))
 
 /-! ## What a statement delivers, also when it cannot be read -/
 
@@ -1343,7 +1344,17 @@ theorem read_struct_constants (h : read env sql m = .ok s) : ∀ l ∈ structLit
 * `m` — 解析器の答え
 * `s` — 読んだ木 -/
 theorem read_names (h : read env sql m = .ok s) : ∀ c ∈ callsOf m, Named env.spelling sql c :=
-  names_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).2
+  names_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).2).1
+
+/-- 題名: 読めた文が読むどのテーブルの名前も、解析器がその所で見つけたテーブルの名前と、大文字と小文字まで同じに書かれている
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `s` — 読んだ木 -/
+theorem read_tables (h : read env sql m = .ok s) : ∀ c ∈ tablesOf m, TableNamed sql c :=
+  tables_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).2).2
 
 /-- 題名: 読めた答えは、文の中での場所、書き方だけを表す印、既定値の項目を除けば、読んだ木から書き戻したものと一致する
 

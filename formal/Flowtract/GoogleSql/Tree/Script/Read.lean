@@ -1562,17 +1562,33 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。式の一部を変数の値によって計算したり
-しなかったりする文は、`unprotected` なら断る。`hidesFlag` なら、どの文も断る。 -/
+しなかったりする文は、`unprotected` なら断る。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。
+作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
-  if it.guarded && unprotected (inlined s.funs (unplaced m)) then
+  withReasons (tableReasons it.sql m) <| if it.guarded && unprotected (inlined s.funs (unplaced m)) then
     refuse (.value "script" "IF or CASE" "a subquery, or a call of a function defined elsewhere, in a statement or condition that is run on some paths only"
       "an expression without them; where the value can be computed on every path, compute it into a variable before the IF")
   else if hidesFlag m then
     refuse (.value "script" "a name" "a column whose name begins with flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_"
       "another name; Flowtract uses these names for conditions and for values it hands on")
-  else (it.effect env s m).map fun x => (x.1, { x.2 with notes := x.2.notes ++ environmentNotes it.sql m })
+  else do
+    let x ← it.effect env s m
+    match firstOnlyCase? (x.2.tables.map (·.name) ++ x.2.dropped ++ x.2.ended) with
+    | some (a, b) => refuse (.written (some b) a)
+    | none => .ok (x.1, { x.2 with notes := x.2.notes ++ environmentNotes it.sql m })
 
 /-! ## Nothing is lost -/
+
+/-- 題名: スクリプトの読めた文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前と、大文字と小文字まで同じに書かれている
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの -/
+theorem item_tables {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
+    ∀ c ∈ tablesOf m, TableNamed it.sql c := tables_ok (withReasons_ok.1 h).1
 
 /-- 題名: 読めた文の答えは、場所、書き方だけを表す印、既定値の項目を除き、関数の呼び出しを本体に、変数を読む式をテーブルを読む式に置き換えれば、読んだものから書き戻したものと一致する
 

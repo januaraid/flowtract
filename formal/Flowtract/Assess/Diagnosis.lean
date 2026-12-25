@@ -274,7 +274,7 @@ def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   | .function n _ | .call n _ => Walk.ofCalled D n
   | .external form n => if form = "model" then .matter .missingContract else Walk.ofCalled D n
   | .constant _ => .matter .constantForm
-  | .spelled .. => .matter .spelling
+  | .spelled .. | .written .. => .matter .spelling
   | .types _ => .matter .typeOperation
   | .arguments .. | .ordered _ => .matter .contractMismatch
   | .tooLarge .. => .matter .size

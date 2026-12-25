@@ -399,9 +399,6 @@ def Delivered.toJson (d : Delivered) : Json :=
           .obj [("kind", .str "stateSchema"), ("table", .str s.table),
             ("columns", .arr (s.columns.map Schema.Column.toJson)),
             ("text", .str (stateSchemaStatement s))]) ++
-        (if d.nodes.any (!·.view) && !d.inputs.isEmpty then
-          [Json.obj [("kind", .str "inputsUnchanged"), ("tables", strs (d.inputs.map (·.table))), ("text", .str inputsUnchangedText)]]
-        else ([] : List Json)) ++
         d.contracts.map fun c =>
           .obj [("kind", .str "contract"), ("callee", (calleeSyn c.callee).json), ("text", .str (contractStatement d.contractsConstant c))])),
     ("trustBoundary", strs trustStatements),

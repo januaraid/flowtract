@@ -563,8 +563,10 @@ theorem refuses_items (t : Desk) (j : Nat) : ∀ (its : List GoogleSql.Tree.Scri
     refine refuses_bind ?_ fun r => refuses_bind (refuses_answerOf _ _ _ _) fun a => ?_
     · unfold Desk.statement
       split
-      · exact refuses_encode _ _ _ _
       · exact refuses_ask _ _
+      · split
+        · exact refuses_encode _ _ _ _
+        · exact refuses_ask _ _
     · split
       · split
         · exact refuses_ok _
