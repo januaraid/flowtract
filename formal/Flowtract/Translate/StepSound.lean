@@ -271,6 +271,8 @@ theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .vie
   その後の内容の名前に替わる（`reading`）。
 * `view` — ほかの文も実行する論理ビューかマテリアライズドビュー。文の並びに残るのは、ビューの問い合わせだけである（`OnlyQuery`）。
 * `script` — ほかの文も実行するテーブル。文の並びは、作成のときに送るジョブの文字列から来る。期限で行が消えることは、ここでも書き加える（`Script.commands`）。後のノードが読めるのは、ノードのテーブルだけ。
+* `only` — ほかの文も実行するテーブルのうち、文の並びに残るのが、テーブルを作る問い合わせ 1 つだけのもの。文の並びは `script` と同じところから来る。形だけが、
+  1 つの問い合わせのノードと同じになる（`tableStage`）。
 * `update` — 更新するテーブル。3 つの実行の種類のそれぞれの文の並びが、そのときに送るジョブの文字列から来る。全件更新は、宣言が許すときに限り
   在る。`own` は、作成のスクリプトが残すテーブル。更新も全件更新も、その列の制限を変えない（`Script.Ends`）。
 * `operation` — 操作。文の並びは、操作の SQL から来る。後に残るのは、宣言した自分のテーブルと、`ws` のうちで、文が書いた最後の版が残って
@@ -286,6 +288,8 @@ inductive Origin (snap : Bool) (desk : String → Desk) (tables : List Schema.Ta
       Origin snap desk tables moved n sql (stageOf snap n.kind stmt)
   | script {texts ns} : queryOnly n = false → n.kind.computed = false → n.incremental = none → jobsOf n [] .create = .ok texts →
       (tableScript n (startNames moved (tables.map (·.table))) texts).Gives desk ns → Origin snap desk tables moved n sql (.script ns [(n.name, n.name)])
+  | only {texts stmt} : queryOnly n = false → n.kind.computed = false → n.incremental = none → jobsOf n [] .create = .ok texts →
+      (tableScript n (startNames moved (tables.map (·.table))) texts).Gives desk [⟨n.name, false, stmt⟩] → Origin snap desk tables moved n sql (.single false stmt)
   | update {inc creation c s own columns texts u refresh} : n.incremental = some inc → jobsOf n [] .create = .ok creation →
       (createScript n (startNames moved (tables.map (·.table))) creation).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true → jobsOf n columns .incremental = .ok texts →
       (updateScript n (startNames moved (tables.map (·.table))) own texts).Gives desk u → columns = own.cols.map (·.1) →
@@ -305,7 +309,7 @@ theorem Origin.isView {snap : Bool} {desk : String → Desk} {tables : List Sche
     (h : Origin snap desk tables moved n sql s) (hv : n.kind.computed = true → plainView n = true) : s.isView = (!snap && n.kind == .view) := by
   cases h with
   | query | view => exact stageOf_isView ..
-  | script _ hk => simp [GoogleSql.Tree.Stage.isView, not_view hk]
+  | script _ hk | only _ hk => simp [GoogleSql.Tree.Stage.isView, not_view hk]
   | operation _ hk => simp [GoogleSql.Tree.Stage.isView, hk]
   | keeps _ hk => simp [GoogleSql.Tree.Stage.isView, hk]
   | update hi =>
@@ -318,7 +322,7 @@ theorem Origin.isRead {snap : Bool} {desk : String → Desk} {tables : List Sche
     (h : Origin snap desk tables moved n sql s) (hv : n.kind.computed = true → plainView n = true) : s.isRead = (!snap && n.kind.computed) := by
   cases h with
   | query | view => exact stageOf_isRead ..
-  | script _ hk => simp [GoogleSql.Tree.Stage.isRead, hk]
+  | script _ hk | only _ hk => simp [GoogleSql.Tree.Stage.isRead, hk]
   | operation _ hk | keeps _ hk => simp [GoogleSql.Tree.Stage.isRead, Dependency.NodeKind.computed, hk]
   | update hi =>
     cases hk : n.kind.computed with
@@ -345,7 +349,7 @@ theorem Origin.own {snap : Bool} {desk : String → Desk} {tables : List Schema.
     split at hv
     · cases hv
     · cases hv; rfl
-  | update | keeps => cases hv; rfl
+  | only | update | keeps => cases hv; rfl
 
 /-- 意味: ノードの読み取りに渡すもの。 -/
 def deskOf (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table) (node : String) : String → Desk :=
@@ -702,6 +706,13 @@ theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
               rw [e4]
               exact .operation hq hv hi hc (Desk.jobs_ok h1) h2 (leftFault_none h3)
 
+theorem tableStage_origin {snap : Bool} {desk : String → Desk} {tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {texts ns}
+    (hq : queryOnly n = false) (hk : n.kind.computed = false) (hi : n.incremental = none) (hj : jobsOf n [] .create = .ok texts)
+    (hg : (tableScript n (startNames moved (tables.map (·.table))) texts).Gives desk ns) : Origin snap desk tables moved n sql (tableStage n tables ns) := by
+  rcases tableStage_cases n tables ns with e | ⟨s, rfl, e⟩ <;> rw [e]
+  · exact .script hq hk hi hj hg
+  · exact .only hq hk hi hj hg
+
 theorem scriptStep_done {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (hq : queryOnly x.node = false) (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) :
     d.raw = x.node ∧ d.sql = x.sql ∧ d.tables = tables ∧
@@ -726,7 +737,7 @@ theorem scriptStep_done {ds : Descriptors} {rs : List Response} {cs : List Contr
         · cases h
         · obtain ⟨_, -, h⟩ := bind_ok h
           obtain ⟨e1, e2, e3, e4, e5⟩ := scripted_done h
-          exact ⟨e1, e2, e3, e4 ▸ .script hq (by simpa using hv) hi hc (Script.read_gives h1), e5⟩
+          exact ⟨e1, e2, e3, e4 ▸ tableStage_origin hq (by simpa using hv) hi hc (Script.read_gives h1), e5⟩
 
 theorem next_facts {p : Progress} {l : Looked} : (p.next l).decls.env = p.decls.env ∧
     ((p.next l).done = p.done ∨ ∃ d cols ex, l = .done d cols ex ∧ (p.next l).done = p.done ++ [d]) := by
@@ -869,7 +880,7 @@ theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} 
   | view hq hk hi ho' =>
     rw [Done.atReading_source hs hk]
     exact .view (snap := true) hq hk hi ho'
-  | script | update | operation | keeps => cases hv
+  | script | only | update | operation | keeps => cases hv
 
 /-- 題名: 読み終えたノードが実行環境について挙げた前提は、渡される変換の前提に必ず載る -/
 theorem assembled_environment {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} {e : Done} {t : String} (he : e ∈ p.done)
@@ -1845,7 +1856,7 @@ theorem step_view_statements : ∃ rep ds cs, i.reading.report = some rep ∧
   cases a5 with
   | query hq' => rw [hq] at hq'; cases hq'
   | view _ _ _ hs => exact ⟨tables, moved, !snap && raw.kind == .view, _, hs, stageOf_forms ..⟩
-  | script _ hk' => rw [hk] at hk'; cases hk'
+  | script _ hk' | only _ hk' => rw [hk] at hk'; cases hk'
   | operation _ hk' | keeps _ hk' => rw [hk'] at hk; cases hk
   | update hi => have := hp hk; simp [plainView, hi] at this
 
@@ -1881,7 +1892,7 @@ theorem step_materialized : ∃ rep, i.reading.report = some rep ∧
     generalize n.source = s at a5
     cases a5 with
     | query | view => rw [hk]; exact ⟨_, rfl⟩
-    | script _ hk' => rw [hkc] at hk'; cases hk'
+    | script _ hk' | only _ hk' => rw [hkc] at hk'; cases hk'
     | operation _ hk' | keeps _ hk' => rw [hk'] at hkc; cases hkc
     | update hi => have := hp hkc; simp [plainView, hi] at this
   obtain ⟨s, hs⟩ := form
@@ -1943,7 +1954,7 @@ theorem step_view_rows : ∃ rep, i.reading.report = some rep ∧
   generalize n.source = s at a5
   cases a5 with
   | query | view => rw [hk]; cases snap <;> first | exact ⟨_, .inl rfl⟩ | exact ⟨_, .inr rfl⟩
-  | script _ hk' => rw [hkc] at hk'; cases hk'
+  | script _ hk' | only _ hk' => rw [hkc] at hk'; cases hk'
   | operation _ hk' | keeps _ hk' => rw [hk'] at hkc; cases hkc
   | update hi => have := hp hkc; simp [plainView, hi] at this
 
@@ -2007,7 +2018,7 @@ theorem step_update_shape : ∃ rep ds cs, i.reading.report = some rep ∧
   cases a5 with
   | query | view =>
     rcases stageOf_forms snap raw.kind _ with e | e | e <;> rw [e] at hs <;> cases hs
-  | script | operation => cases hs
+  | script | only | operation => cases hs
   | update _ hj hc ho _ ht hu hcols hr _ =>
     cases hs
     subst hcols
@@ -2164,6 +2175,13 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
     | incremental => simp [Has, hi] at hp
     | refresh => simp [Has, hi] at hp
   | @script texts ns hq hk hi hj hg =>
+    obtain ⟨s, _, _, hg, -⟩ := hg
+    refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ c u r e => by cases e⟩
+    cases path with
+    | create => exact ⟨texts, _, by simpa only [hk, Bool.false_eq_true, ↓reduceIte] using hj, hg.asWritten⟩
+    | incremental => simp [Has, hi] at hp
+    | refresh => simp [Has, hi] at hp
+  | @only texts stmt hq hk hi hj hg =>
     obtain ⟨s, _, _, hg, -⟩ := hg
     refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ c u r e => by cases e⟩
     cases path with
