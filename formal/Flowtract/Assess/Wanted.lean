@@ -15,9 +15,19 @@ namespace Flowtract.Assess
 open Flowtract.Proto (Msg Val)
 open Flowtract.GoogleSql.Tree (Token Decls)
 
-/-- 意味: 名前が `w` の関数（大文字）に、契約を書けること。関数の呼び出しの形をしていて、Flowtract が意味を与えていない。 -/
+/-- 意味: 名前が `w` の関数に、契約を書けること。関数の呼び出しの形をしていて、Flowtract が意味を与えていない。SQL での大文字と小文字は区別しない。契約には、
+BigQuery の関数の名前を大文字で書く。 -/
 def contractible (w : String) : Bool :=
+  let w := Feature.upper w
   !Translate.notCalls.contains w && (Translate.names w).isSome && !GoogleSql.Tree.hasMeaning (Translate.ownAnswered w)
+
+/-- 題名: 大文字と小文字だけが違う 2 つの名前では、契約を書けるかどうかの判定が同じである
+
+変数:
+* `v` — SQL に書かれた名前。例: `search`
+* `w` — 同じ名前の別の書き方。例: `SEARCH` -/
+theorem contractible_case (v w : String) (h : Feature.upper v = Feature.upper w) : contractible v = contractible w := by
+  simp only [contractible, h]
 
 /-- 意味: 契約の候補になる引数 1 つ。名前（無ければ空）と、型か種類（分からなければ「なし」）。 -/
 structure Param where
@@ -78,13 +88,19 @@ def callsNamed (fn : String) : List Token → List Token → List (List Param)
 def clauses : String :=
   "whether equal arguments give equal results, which results are possible and when the call fails: a contract states of these only what the documentation or the owner of the function states"
 
-/-- 意味: 開き括弧の直前に書かれた名前（大文字）。構文の語は除く。 -/
+/-- 意味: 語（後ろから）の先頭にある名前の、さらに前の語。`-` は、プロジェクトの名前の一部とみなす。 -/
+def wordBehind : List Token → Option String
+  | .word _ :: .sign '.' :: ts | .word _ :: .sign '-' :: ts => wordBehind ts
+  | .word _ :: .word w :: _ => some w
+  | _ => none
+
+/-- 意味: 開き括弧の直前に書かれた名前（大文字）。構文の語と、呼び出しではない名前（書き込む表など。`Tokens.namesNoCall`）は除く。 -/
 def calledNames : List Token → List Token → List String
   | _, [] => []
   | before, .sign '(' :: ts =>
     let n := GoogleSql.Tree.nameBefore before
     let n := (Feature.after? "SAFE." n).getD n
-    (if n = "" || Tokens.notCalls.contains n then [] else [n]) ++ calledNames (.sign '(' :: before) ts
+    (if n = "" || Tokens.notCalls.contains n || (wordBehind before).any Tokens.namesNoCall.contains then [] else [n]) ++ calledNames (.sign '(' :: before) ts
   | before, t :: ts => calledNames (t :: before) ts
 
 /-- 意味: 直前に `SAFE.` の付いた呼び出しのうち、契約でしか意味を与えられない関数の名前（大文字）。`before` は、読んだ語（後ろから）。 -/

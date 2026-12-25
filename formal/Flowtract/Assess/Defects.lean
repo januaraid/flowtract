@@ -427,7 +427,7 @@ def defectiveReport (contracts : List Translate.ContractDecl) (metadata : Std.Ha
   let n := x.1
   let own := (x.2.1 :: x.2.2).map fun d =>
     (⟨.matter d.1, none, .artifact, d.2 ++ "; the queries of this node were not analysed"⟩ : Obstacle)
-  let parts := (partsOf n).map fun q => unanalysed contracts q.1 q.2 [] []
+  let parts := (partsOf n).map fun q => unanalysed (Tokens.made (n.runs.sqls.map (·.2))) contracts q.1 q.2 [] []
   { name := n.name, sort := NodeSort.of n.kind, kind := Adapter.kindName n.kind, deps := n.declaredDeps, parts
     own := own ++ (artifactObstacles n).filter fun o => !own.any (·.feature == o.feature)
     table := metadata[n.name]? }

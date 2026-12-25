@@ -152,9 +152,10 @@ schemas = "Shop.inputs"
 contracts = "Shop.contracts"
 ```
 
+- 契約とスキーマのモジュールは、`[verify]` の `specification` に挙げたモジュールから `import` する（`[verify]` が無ければ、`roots` のモジュールから）。`import` していなければ、定数が無いとして断る（3）。
 - 契約は 1 つずつ、名前の付いた定数にする。名前、型、行数などの、解析に使う部分は**リテラル**で書く。`allows` と `fails` は Lean の命題で、自由に書ける。
-- 相手は、関数の名前（`SEARCH`、`ML.PREDICT`、`dataset.f`、`project.dataset.f`）と、モデルを取る関数ではモデルの名前で決まる。SQL の書き方と文字まで同じでなければ、
-  契約があるとはみなさない。Flowtract が意味を与えている関数（`flowtract describe` の `functions`）の契約は、断る。
+- 相手は、関数の名前（`SEARCH`、`ML.PREDICT`、`dataset.f`、`project.dataset.f`）と、モデルを取る関数ではモデルの名前で決まる。BigQuery の関数の名前は、契約では大文字で書く
+  （SQL の側は、小文字でもよい）。それ以外の名前は、SQL の書き方と文字まで同じでなければ、契約があるとはみなさない。Flowtract が意味を与えている関数（`flowtract describe` の `functions`）の契約は、断る。
 - 引数の型と名前は、呼び出しと一致しなければならない。名前は、表関数に渡す表の列と、式の中の関数の名前付きの引数なら `inputs` に、表関数の定数の引数なら `options` に書く。
   書いた引数を省いた呼び出しや、書いていない引数を渡す呼び出しには使えない。呼び方ごとに契約を書き、`callee` の `variant` に別々の短い語を付けて見分ける。
 - 行ごとの関数（`.rowwise`）の `inputs` に無い列も渡してよく、値を変えずに出力される。契約が `same`（同じ引数には同じ結果）も書いていると、結果がその列に依らないことまで約束したことになる。
@@ -186,7 +187,7 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
   PowerShell には `<` が無く、Windows PowerShell 5.1 の `>` は UTF-16 で書き、パイプは ASCII の外の文字を別の文字に変える（列名が `????` になっても、エラーにならない）。`dataform compile --json` の出力を保存するときも同じである（UTF-16 の成果物は、理由とともに断る〔3〕）。
 - 入力は、1 つのテーブルの JSON（`bq show --format=json` の出力の全体。`tableReference`・`schema`・`type` を持つ）、または、そのようなテーブルの JSON の配列である（複数のテーブルを 1 つの定数にするときは、配列にまとめる）。
 - `INFORMATION_SCHEMA.COLUMNS` の行の JSON の配列も受け付ける。**診断（`flowtract assess --metadata`）のために用意したファイルを、そのまま渡せる**（`docs/assess-guide.md`。読み方は同じ定義である）。2 つの形を 1 つの配列に混ぜてもよいが、同じテーブルを 2 度入れると断る。
-  診断と違い、読めない項目が 1 つでもあれば全体を断る。STRING の照合順序が分からないテーブル（`collation_name` の項目が無いか、STRUCT の中に STRING がある）も、名前を挙げて断る。そのテーブルだけ、`bq show` の形で渡す。
+  診断と違い、読めない項目が 1 つでもあれば全体を断る。STRING の照合順序が分からないテーブル（`collation_name` の項目が無いか、STRUCT の中に STRING がある）も、名前を挙げて断る。そのテーブルだけ、行を除いて、`bq show` の形で渡す。`bq show` の形でも断られるもの（ビュー、STRUCT の中に型の引数がある列）は、照合順序の無いことを確かめたうえで、2 章のとおりに手で宣言を書く。
   行には、テーブルかビューかなどの種別が書かれていない。宣言するのがテーブルであることは、利用者が確かめる。
 - 出力は、`import Flowtract.Schema` で始まり、`def Shop.inputs : List Flowtract.Schema.Table := [...]` を定義するソースである。同じ入力からは、常に同じ文字になる。
   名前空間の中に置くなどの整形は、利用者が行ってよい（値を変えないこと）。
