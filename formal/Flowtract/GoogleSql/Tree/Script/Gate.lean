@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Script.Translate
+import Flowtract.GoogleSql.Tree.Script.Moved
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Gate — a statement that is run on some paths only
@@ -39,6 +40,25 @@ def Flag.read (f : Flag) (b : ColId) : Expr := .subquery boolT "SCALAR" [] none 
 def Scan.under (s : Scan) (b : ColId) (f : Flag) : Scan :=
   .filter (hd (s.head.all ++ [f.at b])) (s.plus [(f.at b, f.read (b + 1))]) (at_ (f.at b))
 
+/-- 意味: 変数が TRUE のときだけ、走査 `s` の行を、そのまま渡す走査。`b` は、変数を読むサブクエリの中の列に使う識別番号。 -/
+def Flag.only (f : Flag) (b : ColId) (s : Scan) : Scan := .filter s.head s (f.read b)
+
+/-- 意味: 入力に行が無くても行を作る走査であること。FROM の無い SELECT と、GROUP BY の無い集約。 -/
+def Scan.alone : Scan → Bool
+  | .singleRow _ | .aggregate _ _ [] _ => true
+  | _ => false
+
+/-- **Where a source gets its rows from.** Every scan of a table, and every scan that makes a row out of nothing, delivers its rows only where
+the flag is TRUE. So nothing above it has a row to compute on where the flag is not TRUE.
+
+意味: 問い合わせの中で行が生まれるすべての所で、変数が TRUE のときだけ行を渡すようにする、走査の置き換え方。 -/
+def Flag.shut (f : Flag) (b : ColId) : Swap where
+  scan h n a is := f.only b (.table h n a is)
+  head _ _ _ _ := rfl
+  over s := if s.alone then f.only b s else s
+  over_head s := by split <;> rfl
+  lone := some (f.only b (.singleRow (hd [])))
+
 /-- 意味: `g` が TRUE のときだけ計算する式。そのほかでは NULL。列と定数は、エラーにならないので、そのまま。 -/
 def Expr.under (g : Expr) (e : Expr) : Expr := match e with
   | .col .. | .lit .. => e
@@ -70,5 +90,10 @@ def Dml.under (t : Target) (f : Flag) (d : Dml) : Dml :=
   | .delete c => .delete (ifE boolT (f.read b) c no)
   | .truncate => .delete (f.read b)
   | .merge s on cs => mergeUnder t f s on cs
+
+/-- **The condition of a statement**, put where its source gets its rows from and on the statement itself.
+
+意味: 変数 `f` が TRUE のときだけ実行する文。文が読む走査のどれも、そのほかでは行を渡さず、文は、そのほかではテーブルの行を変えない。 -/
+def Dml.gated (t : Target) (f : Flag) (d : Dml) : Dml := (d.rename (f.shut (above (d.ids t)))).under t f
 
 end Flowtract.GoogleSql.Tree
