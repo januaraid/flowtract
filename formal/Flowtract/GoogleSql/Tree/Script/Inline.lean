@@ -24,9 +24,10 @@ A function that stays after the script (`CREATE OR REPLACE FUNCTION p.d.f`) is r
 A call stays as it is, and is then refused as an unknown function, if it is written with SAFE or with a hint. The body may contain no query: its
 scans carry lists of column numbers of their own.
 
-The documents do not say in which order arguments and body are evaluated, or how often an argument is; the form above permits
-an error of an argument that the body does not need. That an argument has one value in the whole body, also where it is `RAND()`, is trusted and
-stated in the trust statements (`Translate.trustStatements`).
+What a call means is defined beside it (`FunDef.Ev`, `Script.Called`): every argument has one value in the whole body, also where it is `RAND()`.
+That nothing such a call may give is lost by the form above is proved for the calls `Script.Kept` accepts; the others are refused. The documents do not say
+in which order arguments and body are evaluated, or how often an argument is; that BigQuery means this by a call is trusted and stated in
+the trust statements (`Translate.trustStatements`).
 
 This file also has the functions that replace parts of an answer; `Script.Read` uses them for variables.
 -/
@@ -92,18 +93,18 @@ def tallyV (stop f : Msg → Bool) : List Val → Nat
 end
 
 mutual
-/-- 意味: メッセージを、中のものから順に `f` で置き換える。数は、これから使う列の番号。 -/
-def rebuild (f : Nat → Msg → Msg × Nat) : Msg → Nat → Msg × Nat
+/-- 意味: メッセージを、中のものから順に `f` で置き換える。`n` は、`f` が順に受け渡すもの。これから使う列の番号など。 -/
+def rebuild {σ : Type} (f : σ → Msg → Msg × σ) : Msg → σ → Msg × σ
   | .mk t fs, n =>
     let x := rebuildF f fs n
     f x.2 (.mk t x.1)
-def rebuildF (f : Nat → Msg → Msg × Nat) : List (String × List Val) → Nat → List (String × List Val) × Nat
+def rebuildF {σ : Type} (f : σ → Msg → Msg × σ) : List (String × List Val) → σ → List (String × List Val) × σ
   | [], n => ([], n)
   | (g, vs) :: rest, n =>
     let x := rebuildV f vs n
     let y := rebuildF f rest x.2
     ((g, x.1) :: y.1, y.2)
-def rebuildV (f : Nat → Msg → Msg × Nat) : List Val → Nat → List Val × Nat
+def rebuildV {σ : Type} (f : σ → Msg → Msg × σ) : List Val → σ → List Val × σ
   | [], n => ([], n)
   | .msg m :: vs, n =>
     let x := rebuild f m n
@@ -210,6 +211,7 @@ def argumentsInV : List Val → List (Option String)
 end
 
 /-- What has to hold of a function before a call of it may be replaced by its body. It is the same for a temporary function and for one that stays.
+Some of it `FunDef.Takes` asks again of every call, on the parsed form. Here it is asked where the function is made, so that the refusal names the function and not a call.
 
 意味: 関数の本体を呼び出しの所に置いてよい形であること。引数の名前が、大文字と小文字を区別せずに互いに違い、本体の型が、宣言した結果の型と同じで（解析器が型の変換を
 本体に書く）、本体に問い合わせが無く、本体が読む引数がどれもこの関数の引数であること。 -/

@@ -133,6 +133,34 @@ theorem Views.RestOn.cons (h : vs.RestOn ms) (n : String) (q : Rel) : Views.Rest
 
 end
 
+/-- 意味: 閉包の処理が読むテーブルの名前の並び。どの処理も読まないビューの読むものは、対象がそのビューであるときだけ数える。`ms` は、前のビューのもとのテーブル
+の名前。文の条件が読むものは、条件が成り立つかどうかによらず数える。`Closure.reads` と同じ名前を挙げ、ビューは 1 度だけ見る。 -/
+def Closure.sources (target : String) : ViewBases → Closure → List String
+  | ms, [] => (ms.lookup target).getD []
+  | ms, (n, .view q _) :: rest => sources target ((n, q.bases ms) :: ms) rest
+  | ms, (_, .result q d) :: rest => q.bases ms ++ d.reads ++ sources target ms rest
+
+theorem Closure.mem_sources {target t : String} : ∀ (nodes : Closure) {vs : Views} {ms : ViewBases}, vs.RestOn ms →
+    (t ∈ sources target ms nodes ↔ t ∈ reads target vs nodes)
+  | [], vs, ms, h => by
+    simp only [sources, reads, h target]
+    cases vs.lookup target <;> simp
+  | (n, .view q _) :: rest, _, _, h => mem_sources rest (h.cons n q)
+  | (_, .result q _) :: rest, _, _, h => by
+    simp only [sources, reads, List.mem_append, Rel.bases_eq h, List.mem_eraseDups, mem_sources rest h]
+
+/-- 題名: 実行は、処理が読むテーブルだけによる。エラーの無い実行は、ほかのテーブルの行を替えても、同じ結果を与える
+
+`sources` は、結果に関わるテーブルを、1 つも落とさない。
+
+変数:
+* `nodes`、`target` — パイプラインのノードの並びと、対象の名前
+* `db`、`db'` — 処理が読むテーブルの内容が同じ、2 つの入力 -/
+theorem Closure.run_sources {E : RunWorld} {target : String} {nodes : Closure} {st : Nat → Step} {db db' : Database}
+    (hd : ∀ n ∈ sources target [] nodes, db n = db' n) (he : (run E nodes target st db).errs = []) :
+    run E nodes target st db' = run E nodes target st db :=
+  run_reads (fun n hn => hd n ((mem_sources nodes .nil).2 hn)) he
+
 /-! ## What is called -/
 
 section

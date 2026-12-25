@@ -346,8 +346,6 @@ theorem moment_said (c : Ctx) (k : String) (condition : Node) (sr q : Json) (hq 
 
 /-- 題名: 正常実行の結果のところの、開いた「この結果が成功を保証しない文」に、読み飛ばしたどの文も、ノードとともにある
 
-意味: 見出しには、閉じているときにも、文の数がある。
-
 変数:
 * `c` — ページを作る内容
 * `k` — ページの中での、この命題の名前
@@ -626,7 +624,7 @@ theorem environment_item (r p : Json) (hm : p ∈ J.l r "outsidePremises") (hk :
       cases h : r.get? "outsidePremises" with
       | none => simp [h, J.list] at hm
       | some x => cases x <;> simp_all [J.list, Json.items?]
-    exact List.mem_filterMap.mpr ⟨p, hm, by simp [hk, Json.getStr?, hs, Json.str?]⟩
+    exact List.mem_filterMap.mpr ⟨p, hm, by simp [hk, Verify.ModelConditions.entryOf, Json.getStr?, hs, Json.str?]⟩
   obtain ⟨i, hi, -, h1, h2⟩ := (Verify.ModelConditions.itemsOf_covers _).1 _ he
   refine ⟨_, List.mem_map_of_mem hi, List.mem_map_of_mem (f := Json.str) h1, fun t ht => ?_⟩
   exact List.mem_map.mpr ⟨.str t, List.mem_map_of_mem (f := Json.str) (h2 t ht), rfl⟩

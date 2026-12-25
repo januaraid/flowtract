@@ -895,7 +895,7 @@ def callsFn (fn : String) : List Tree.Token → List Tree.Token → Bool
 /-- 意味: 文が呼ぶのに契約の無い関数のうち、解析器に聞く前に断るもの。解析器は、自分の持つ `VECTOR_SEARCH` を、省いた引数があると解決できず、
 内部の失敗で終わる。Flowtract はこの関数に意味を与えないので、契約が無ければ、どのみち断る。 -/
 def uncontracted (cs : List ContractDecl) (sql : String) : List AskRefusal :=
-  if callsFn vectorSearch [] ((Tree.tokens sql.toList.length sql.toList).getD []) && !cs.any (·.callee.fn = vectorSearch) then
+  if callsFn vectorSearch [] (Tree.tokensSeen sql.toList) && !cs.any (·.callee.fn = vectorSearch) then
     [.uncontracted vectorSearch] else []
 
 /-- 意味: 1 つの文を解析する要求。文が参照しうるテーブルと、契約から作った宣言を、カタログに載せる。どの節がどこに書かれて

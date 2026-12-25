@@ -262,7 +262,7 @@ def Originals.readsB (τ : VarTypes) (n : Nat) : List Original → List Original
   | _ :: _, [] => false
 
 /-- 意味: 名前と型で書いた変数の並び `vs` の、名前ごとの型。 -/
-def typesOf (vs : List (String × Ty)) : VarTypes := fun n => vs.lookup n
+def typesOf (vs : List (String × Ty)) (ds : List (String × FunDef) := []) : VarTypes := ⟨fun n => vs.lookup n, ds⟩
 
 /-- 意味: 文の後も、変数 `n` が型 `t` の値を持つことの検査。 -/
 def Original.keeps (τ : VarTypes) (w : Original) (n : String) (t : Ty) : Bool := match w with
@@ -271,11 +271,11 @@ def Original.keeps (τ : VarTypes) (w : Original) (n : String) (t : Ty) : Bool :
 
 /-- 意味: 文の並び `ws` の後も、変数 `vs'` がどれも値を持つことの検査。並びの途中では、変数 `vs` が値を持つ。 -/
 def Originals.keeps (vs vs' : List (String × Ty)) : List Original → Bool
-  | [] => vs'.all fun v => decide (typesOf vs v.1 = some v.2)
+  | [] => vs'.all fun v => decide ((typesOf vs) v.1 = some v.2)
   | [w] => vs'.all fun v => w.keeps (typesOf vs) v.1 v.2
   | w :: ws => (vs.all fun v => w.keeps (typesOf vs) v.1 v.2) && Originals.keeps vs vs' ws
 
-theorem typesOf_mem : ∀ {vs : List (String × Ty)} {n : String} {t : Ty}, typesOf vs n = some t → (n, t) ∈ vs
+theorem typesOf_mem : ∀ {vs : List (String × Ty)} {n : String} {t : Ty}, (typesOf vs) n = some t → (n, t) ∈ vs
   | [], _, _, h => by cases h
   | (k, v) :: l, n, t, h => by
     simp only [typesOf, List.lookup_cons] at h
@@ -306,11 +306,11 @@ theorem Originals.queries {τ : VarTypes} {n : Nat} {ws : List (Meaning × VarTy
 /-- **A checked statement in front of a checked script.** `cs`: the commands of the statement, `ms`: their meanings.
 
 意味: 検査した文の並びを、検査したスクリプトの前に置けば、`Script.Reads` の 2 つのスクリプトになる。 -/
-theorem Originals.readsB_sound {n : Nat} {vs vs' : List (String × Ty)} (hw : typesOf vs Core.workName = none) :
+theorem Originals.readsB_sound {n : Nat} {vs vs' : List (String × Ty)} {ds : List (String × FunDef)} (hw : (typesOf vs) Core.workName = none) :
     ∀ {os bs : List Original} {ms : List Meaning} {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × Command)},
-      Originals.readsB (typesOf vs) n os bs = true → Originals.keeps vs vs' os = true → ms.length = bs.length → (∀ M ∈ ms, Helpers M) →
+      Originals.readsB (typesOf vs ds) n os bs = true → Originals.keeps vs vs' os = true → ms.length = bs.length → (∀ M ∈ ms, Helpers M) →
       Script.Reads ws cs → (∀ M τ w, ws.head? = some (M, τ, w) → τ.Within (typesOf vs')) →
-      ∃ xs : List (Meaning × VarTypes × Original), xs.map (·.2) = os.map (fun o => (typesOf vs, o)) ∧ (∀ x ∈ xs, x.1 ∈ ms) ∧
+      ∃ xs : List (Meaning × VarTypes × Original), xs.map (·.2) = os.map (fun o => (typesOf vs ds, o)) ∧ (∀ x ∈ xs, x.1 ∈ ms) ∧
         Script.Reads (xs ++ ws) (ms.zip (bs.map Original.command) ++ cs) ∧
         ∀ M τ w, (xs ++ ws).head? = some (M, τ, w) → τ.Within (typesOf vs)
   | [], bs, ms, ws, cs, h, hk, hl, _, hr, hh => by
@@ -328,7 +328,7 @@ theorem Originals.readsB_sound {n : Nat} {vs vs' : List (String × Ty)} (hw : ty
         | cons c as => exact .inl (by simp only [Originals.keeps, Bool.and_eq_true] at hk; exact hk.2)
       rcases hk' with hk' | rfl
       · obtain ⟨xs, h1, h2, h3, h4⟩ := Originals.readsB_sound hw h' hk' hl' hP' hr hh
-        refine ⟨(M, typesOf vs, a) :: xs, by simp [h1], ?_, .cons (hP M List.mem_cons_self) hw (Original.readsB_sound h) ?_ h3, ?_⟩
+        refine ⟨(M, typesOf vs ds, a) :: xs, by simp [h1], ?_, .cons (hP M List.mem_cons_self) hw (Original.readsB_sound h) ?_ h3, ?_⟩
         · intro x hx
           rcases List.mem_cons.1 hx with rfl | hx
           · exact List.mem_cons_self
@@ -343,7 +343,7 @@ theorem Originals.readsB_sound {n : Nat} {vs vs' : List (String × Ty)} (hw : ty
             simp only [Originals.keeps, Bool.and_eq_true] at hk
             exact (Original.keeps_ok hk.1).within (h4 M' τ' w' hx)
         · intro M' τ' w' hx; cases hx; exact fun _ _ h => h
-      · refine ⟨[(M, typesOf vs, a)], rfl, by simp, .cons (hP M List.mem_cons_self) hw (Original.readsB_sound h) ?_ (Originals.queries hr h' hl'), ?_⟩
+      · refine ⟨[(M, typesOf vs ds, a)], rfl, by simp, .cons (hP M List.mem_cons_self) hw (Original.readsB_sound h) ?_ (Originals.queries hr h' hl'), ?_⟩
         · intro M' τ' w' hx; exact (Original.keeps_ok hk).within (hh M' τ' w' hx)
         · intro M' τ' w' hx; cases hx; exact fun _ _ h => h
     · obtain ⟨xs, h1, h2, h3, h4⟩ := Originals.readsB_sound hw h.2 hk hl' hP' hr hh

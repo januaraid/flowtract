@@ -193,22 +193,34 @@ ones the author shows it once, for example by `Segment.Refines.of_answer`.
 * `hs'` — 全件更新のどの実行にも、結果の同じ、作成の実行があること
 * `ht` — 対象が、このノードのテーブルか、このノードが途中で使う名前でないこと
 * `hi` — 要件の文が、`n` の実行の前の内容によらないこと
-* `hn` — テーブル名だけの名前が、全件更新で起こる読み取りのどれかを指すなら、作成で起こる読み取りのどれかを指すこと。名前が同じなら自明 -/
+* `hn` — テーブル名だけの名前が、全件更新で起こる読み取りのどれかを指すなら、作成で起こる読み取りのどれかを指すこと。複数の文が読む入力が無いときと、全件更新の文が
+  作成の文と同じときは、書かなくてよい。文が違い、実行の前の内容を持つテーブルが 1 つなら、`Program.refresh_named` で示せる -/
 theorem Program.goals_without_refresh (hw : P.WellTyped all) {pre post : Stages} {n : String} {u : Update} {s : Segment}
     (he : P.nodes = pre ++ (n, .update u) :: post) (hs : u.refresh = some s)
     (hs' : ∀ p, s.Refines (Closure.views [] (Stages.closure pre p)) (after n) u.create)
     (ht : P.nodes.final P.target = after n ∨ P.nodes.final P.target ∉ Stage.names n (.update u))
-    (hn : ∀ (p : Case) db, NamedBy (P.amongAt p) db → NamedBy (P.amongAt fun m => if m = n then ⟨false, false⟩ else p m) db := by
-      first | exact fun _ _ h => h | exact fun _ _ _ => named_nil rfl) :
+    (hn : P.among = [] ∨ s = u.create ∨ ∀ (p : Case) db, (p n).refresh = true → NamedBy (P.amongAt p) db →
+      NamedBy (P.amongAt fun m => if m = n then ⟨false, false⟩ else p m) db := by first | exact .inl rfl | exact .inr (.inl rfl)) :
     ((∀ [RunMoment] db t, rd.post (without n db) t → rd.post db t) →
       (∀ p : Case, (p n).refresh = false → Verify.postGoal (P.at p) all rd as) → P.postGoal all rd as) ∧
     ((∀ p : Case, (p n).refresh = false → Verify.runGoal (P.at p) all as) → P.runGoal all as) := by
+  have named : ∀ p : Case, (p n).refresh = true → ∀ db, NamedBy (P.amongAt p) db →
+      NamedBy (P.amongAt fun m => if m = n then ⟨false, false⟩ else p m) db := fun p hp db h => by
+    rcases hn with hn | hn | hn
+    · intro x hx
+      obtain ⟨y, hy, -⟩ := Program.mem_amongAt hx
+      rw [hn] at hy; cases hy
+    · have e : P.nodes.closure p = P.nodes.closure fun m => if m = n then ⟨false, false⟩ else p m :=
+        he ▸ Stages.closure_refresh (he ▸ hw.nodes.names) (hn ▸ hs) hp (by simp only [↓reduceIte]) fun m hm => by simp only [hm, ↓reduceIte]
+      unfold Program.amongAt at h ⊢
+      rwa [e] at h
+    · exact hn p db hp h
   have other : ∀ p : Case, (p n).refresh = true → ∃ q : Case, (q n).refresh = false ∧
       ((∀ [RunMoment] db t, rd.post (without n db) t → rd.post db t) → Verify.postGoal (P.at q) all rd as → Verify.postGoal (P.at p) all rd as) ∧
       (Verify.runGoal (P.at q) all as → Verify.runGoal (P.at p) all as) := fun p hp => by
     have hq : (fun m => if m = n then (⟨false, false⟩ : Branch) else p m) n = ⟨false, false⟩ := by simp only [↓reduceIte]
     refine ⟨fun m => if m = n then ⟨false, false⟩ else p m, congrArg Branch.refresh hq, ?_⟩
-    exact Program.refresh_covered hw he hs hp hq (fun m hm => by simp only [hm, ↓reduceIte]) (hs' p) ht (hn p)
+    exact Program.refresh_covered hw he hs hp hq (fun m hm => by simp only [hm, ↓reduceIte]) (hs' p) ht (named p hp)
   constructor
   · intro hi hg p
     cases hp : (p n).refresh with
@@ -357,5 +369,41 @@ theorem preservation_alone_insufficient : ∃ (P : Program) (n : String) (inv : 
   exact fun r hr => keep r ((((st 0).choice.here.order 0).perm t).mem_iff.1 ((run_answer (scan_answer ht (after "t") _)).2.mem_iff.2 hr))
 
 end Halves
+
+/-! ## The theorem about the refresh, used
+
+A table `log` whose creation and full refresh read `t` once, and whose update reads it twice: the readings of the cases have different names. -/
+
+namespace SameRefresh
+
+/-- 意味: 名前 `n` の入力を、INT64 の列 1 つで宣言したもの。 -/
+def input (n : String) : Schema.Table := { table := n, columns := [{ name := "x", type := .int64 }] }
+
+/-- 意味: 入力 `t` を、作成では 1 度、更新では 2 度読むテーブル `log` の例。全件更新の文は `refresh`。 -/
+def program (refresh : Rel) : Program :=
+  { target := "log", inputs := ["t", "t@log/log", "t@log/log(1/2)", "t@log/log(2/2)"].map input, states := [input "log"], contracts := []
+    nodes := [("log", .update ⟨[.int64], [(after "log", ⟨.scan "t@log/log", [.int64], none⟩)],
+      [("log@1", ⟨.union (.scan "log") (.scan "t@log/log(1/2)"), [.int64], none⟩), (after "log", ⟨.union (.scan "log@1") (.scan "t@log/log(2/2)"), [.int64], none⟩)],
+      some [(after "log", ⟨refresh, [.int64], none⟩)]⟩)]
+    among := [("t", ["t@log/log", "t@log/log(1/2)", "t@log/log(2/2)"])] }
+
+/-- In the creation the plain name stands for the one reading of the creation. -/
+example : (program (.scan "t@log/log")).amongAt (fun _ => ⟨false, false⟩) = [("t", ["t@log/log"])] := by decide +kernel
+example : (program (.scan "t@log/log")).amongAt (fun _ => ⟨true, false⟩) = [("t", ["t@log/log(1/2)", "t@log/log(2/2)"])] := by decide +kernel
+
+/-- The statements of the refresh are those of the creation: nothing is asked about the names. -/
+example (hw : (program (.scan "t@log/log")).WellTyped []) (rd : ReqDef) (as : List AssumptionDef)
+    (hg : ∀ p : Case, (p "log").refresh = false → Verify.runGoal ((program (.scan "t@log/log")).at p) [] as) : (program (.scan "t@log/log")).runGoal [] as :=
+  (Program.goals_without_refresh (rd := rd) hw (pre := []) (post := []) rfl rfl (fun _ => Segment.Refines.refl _) (.inl rfl)).2 hg
+
+/-- The refresh has another query that reads the same: the names are compared for a table that is there and for one that is not. -/
+example (hw : (program (.filter (.conn false []) (.scan "t@log/log"))).WellTyped []) (rd : ReqDef) (as : List AssumptionDef)
+    (hs : ∀ p : Case, Segment.Refines (s := [(after "log", ⟨.filter (.conn false []) (.scan "t@log/log"), [.int64], none⟩)])
+      (Closure.views [] (Stages.closure [] p)) (after "log") [(after "log", ⟨.scan "t@log/log", [.int64], none⟩)])
+    (hg : ∀ p : Case, (p "log").refresh = false → Verify.runGoal ((program (.filter (.conn false []) (.scan "t@log/log"))).at p) [] as) :
+    (program (.filter (.conn false []) (.scan "t@log/log"))).runGoal [] as :=
+  (Program.goals_without_refresh (rd := rd) hw (pre := []) (post := []) rfl rfl hs (.inl rfl) (.inr (.inr (Program.refresh_named "log")))).2 hg
+
+end SameRefresh
 
 end Flowtract.Verify

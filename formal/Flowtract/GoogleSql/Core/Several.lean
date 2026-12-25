@@ -242,6 +242,22 @@ theorem Steps.table {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : V
     (hp : (vs.plan q).push [] = plan := by rfl) : Steps E inv D vs ((n, .result q ⟨ts, b, none⟩) :: rest) db := by
   subst hp; exact h
 
+/-- 題名: 保存されたテーブルの行は、作った問い合わせの列の型を持つ
+
+**The table just made has the types of its query**, whatever its rows are: what is known of the answer of a program, of a model or of a function whose contract
+says nothing about its values. For the next table the same holds with the database and the declarations this gives; `Decls.Fits.typed` reads one table of it.
+
+変数:
+* `D`、`db` — テーブルを作る前の、テーブルの列の型と内容
+* `n` — 作ったテーブル。例: `mart.scores`
+* `plan` — それを作った問い合わせ。条件を置いたもの
+* `ts` — その列の型。例: `[INT64, INT64]`
+* `t` — 保存された行 -/
+theorem Steps.fits {E : RunWorld} {D : Decls} {db : Database} {n : String} {plan : Rel} {ts : List SqlType} {ch : Choice} {t : Table}
+    (hE : E.Conforms D.contracts) (hf : D.Fits db) (ht : (plan.den (E.at n) db ch (.top n) (Row.full [])).rows.Perm t)
+    (hq : plan.type? D [] = some ts := by rfl) (hs : ts.all SqlType.storedAsIs = true := by decide) : (D.set n ts).Fits (db.set n t) :=
+  hf.set fun r hr => (Row.stored_asIs hs).2 ((Rel.den_typed (hE n) hf plan hq ch (.top n) (show CellsTyped [] [] from trivial)).rows r (ht.mem_iff.2 hr))
+
 /-- **`Steps`, also for tables with array columns.** Such a column is not stored as the query gives it: a NULL
 array becomes an empty one, and an array with a NULL element makes the statement fail (`Row.write`). A FLOAT64 column is one of these too: -0.0 becomes 0.0. The rows of a view that is read after the run are not changed (`Row.give_asRead`).
 
@@ -268,38 +284,70 @@ theorem StoredSteps.table {E : RunWorld} {inv : Database → Prop} {D : Decls} {
     (hp : (vs.plan q).push [] = plan := by rfl) : StoredSteps E inv D vs ((n, .table q cols) :: rest) db := by
   subst hp; exact h
 
-/-- **One table of a statement that runs only where its condition holds.** Where it does not, nothing has to be shown about the query: the rows are those
-of the version before, or there are none.
+/-- What a node under a condition computes where the condition does not hold: the rows of the version before, or none. -/
+theorem Gate.idle_den {w : World} {db : Database} {g : Gate} {cols : List SqlType} {rows : Table} (hr : g.before.elim (some []) db = some rows) {ch : Choice} {s : Site} :
+    rows.Perm (((g.idle cols).push []).den w db ch s (Row.full [])).rows ∧ ∀ D, ((g.idle cols).push []).Risks D w db ch s (Row.full []) := by
+  obtain ⟨f, _ | b⟩ := g
+  · cases hr; exact ⟨.refl _, fun _ => trivial⟩
+  · simp only [Option.elim_some] at hr
+    refine ⟨?_, fun _ => trivial⟩
+    simp only [Gate.idle, Rel.push, Rel.where, Rel.den, hr]
+    exact ((Shuffle.perm _ _).symm)
 
-意味: 条件の付いた文のテーブル 1 つ分。条件が成り立つときと、成り立たないときに分けて示す。成り立たないときは、問い合わせについて何も示さなくてよい。
-`rows` は、文を実行しないときに残る行。文の直前の版の行か、直前の版が無ければ、空。 -/
+/-- **One table of a statement that runs only where its condition holds.** `plan` is the query with its conditions in place; `hp` is `rfl`. That no error is
+possible has to be shown only where the table of the condition, `g.flag`, is one row with TRUE. The table then has the rows of the plan; otherwise it keeps
+`rows`, those of the version before (`hr`; none where there is no such version).
+
+意味: 条件の付いた文のテーブル 1 つ分。エラーが無いことは、条件が成り立つときだけ示せばよい。結果の行は、条件が成り立てば問い合わせのもので、
+成り立たなければ `rows`、つまり文の直前の版の行である。直前の版が無ければ、空。 -/
+theorem Steps.gated {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : Views} {n : String} {q : Rel} {ts : List SqlType} {b : Bool} {g : Gate}
+    {rest : Closure} {db : Database} (plan : Rel) {rows : Table} (hr : g.before.elim (some []) db = some rows)
+    (risks : db g.flag = some [[some (.bool true)]] → ∀ ch, plan.Risks D (E.at n) db ch (.top n) (Row.full []))
+    (next : ∀ t, (db g.flag = some [[some (.bool true)]] ∧ ∃ ch, (plan.den (E.at n) db ch (.top n) (Row.full [])).errs = [] ∧
+        (plan.den (E.at n) db ch (.top n) (Row.full [])).rows.Perm t) ∨ (db g.flag ≠ some [[some (.bool true)]] ∧ rows.Perm t) →
+      Steps E inv (D.left n ⟨ts, b, some g⟩) vs rest (db.set n t))
+    (hp : (vs.plan q).push [] = plan := by rfl) : Steps E inv D vs ((n, .result q ⟨ts, b, some g⟩) :: rest) db := by
+  subst hp
+  unfold Steps
+  intro ch
+  by_cases ho : db g.flag = some [[some (.bool true)]]
+  · have ho' : g.open db = true := decide_eq_true ho
+    simp only [Delivery.pick, ho', ↓reduceIte]
+    exact ⟨risks ho ch, fun he t ht => next t (.inl ⟨ho, ch, he, ht⟩)⟩
+  · have ho' : g.open db = false := decide_eq_false ho
+    simp only [Delivery.pick, ho', Bool.false_eq_true, ↓reduceIte]
+    have hd := Gate.idle_den (w := E.at n) (cols := ts) hr (ch := ch) (s := .top n)
+    exact ⟨hd.2 _, fun _ t ht => next t (.inr ⟨ho, hd.1.trans ht⟩)⟩
+
+/-- **The same for tables with array or FLOAT64 columns** (`Closure.StoredSteps`): where the condition holds, every row can be stored, too; the rows of the
+version before are stored already (`hw`).
+
+意味: `Steps.gated` を、配列か FLOAT64 の列を持つテーブルにも使える形にしたもの。条件が成り立つときは、結果のどの行も書き込めることも示す。直前の版の行は、
+もう保存した形をしていること（`hw`）を示す。 -/
 theorem StoredSteps.gated {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : Views} {n : String} {q : Rel} {cols : List SqlType} {g : Gate}
-    {rest : Closure} {db : Database} {rows : Table} (hr : g.before.elim (some []) db = some rows) (hw : ∀ r ∈ rows, r.write cols = some r)
-    (taken : g.open db = true → StoredSteps E inv D vs ((n, .table q cols) :: rest) db)
-    (idle : g.open db = false → ∀ t, rows.Perm t → StoredSteps E inv (D.set n cols) vs rest (db.set n t)) :
-    StoredSteps E inv D vs ((n, .result q ⟨cols, false, some g⟩) :: rest) db := by
-  cases ho : g.open db with
-  | true =>
-    have := taken ho
-    unfold StoredSteps at this ⊢
-    simpa only [Delivery.pick, ho, ↓reduceIte, Row.give_stored, Decls.left_stored] using this
-  | false =>
+    {rest : Closure} {db : Database} (plan : Rel) {rows : Table} (hr : g.before.elim (some []) db = some rows) (hw : ∀ r ∈ rows, r.write cols = some r)
+    (risks : db g.flag = some [[some (.bool true)]] → ∀ ch, plan.Risks D (E.at n) db ch (.top n) (Row.full []) ∧
+      ((plan.den (E.at n) db ch (.top n) (Row.full [])).errs = [] → ∀ r ∈ (plan.den (E.at n) db ch (.top n) (Row.full [])).rows, r.write cols ≠ none))
+    (next : ∀ t, (db g.flag = some [[some (.bool true)]] ∧ ∃ ch, (plan.den (E.at n) db ch (.top n) (Row.full [])).errs = [] ∧
+        ((plan.den (E.at n) db ch (.top n) (Row.full [])).rows.filterMap (·.write cols)).Perm t) ∨ (db g.flag ≠ some [[some (.bool true)]] ∧ rows.Perm t) →
+      StoredSteps E inv (D.set n cols) vs rest (db.set n t))
+    (hp : (vs.plan q).push [] = plan := by rfl) : StoredSteps E inv D vs ((n, .result q ⟨cols, false, some g⟩) :: rest) db := by
+  subst hp
+  unfold StoredSteps
+  intro ch
+  by_cases ho : db g.flag = some [[some (.bool true)]]
+  · have ho' : g.open db = true := decide_eq_true ho
+    simp only [Delivery.pick, ho', ↓reduceIte, Row.give_stored, Decls.left_stored]
+    exact ⟨(risks ho ch).1, fun he => ⟨(risks ho ch).2 he, fun t ht => next t (.inl ⟨ho, ch, he, ht⟩)⟩⟩
+  · have ho' : g.open db = false := decide_eq_false ho
     have hf : ∀ l : Table, (∀ r ∈ l, r.write cols = some r) → l.filterMap (·.write cols) = l := by
       intro l hw
       induction l with
       | nil => rfl
       | cons r l ih => rw [List.filterMap_cons, hw r List.mem_cons_self]; simp only [ih fun x hx => hw x (List.mem_cons_of_mem _ hx)]
-    unfold StoredSteps
-    simp only [Delivery.pick, ho, Bool.false_eq_true, ↓reduceIte, Row.give_stored]
-    intro ch
-    have hd : rows.Perm (((g.idle cols).push []).den (E.at n) db ch (.top n) (Row.full [])).rows ∧ ((g.idle cols).push []).Risks D (E.at n) db ch (.top n) (Row.full []) := by
-      obtain ⟨f, _ | b⟩ := g
-      · cases hr; exact ⟨.refl _, trivial⟩
-      · simp only [Option.elim_some] at hr
-        refine ⟨?_, trivial⟩
-        simp only [Gate.idle, Rel.push, Rel.where, Rel.den, hr]
-        exact ((Shuffle.perm _ _).symm)
-    refine ⟨hd.2, fun _ => ⟨fun r h => ?_, fun t ht => idle ho t ?_⟩⟩
+    simp only [Delivery.pick, ho', Bool.false_eq_true, ↓reduceIte, Row.give_stored, Decls.left_stored]
+    have hd := Gate.idle_den (w := E.at n) (cols := cols) hr (ch := ch) (s := .top n)
+    refine ⟨hd.2 _, fun _ => ⟨fun r h => ?_, fun t ht => next t (.inr ⟨ho, ?_⟩)⟩⟩
     · simp [hw r (hd.1.mem_iff.2 h)]
     · rw [hf _ fun r h => hw r (hd.1.mem_iff.2 h)] at ht
       exact hd.1.trans ht

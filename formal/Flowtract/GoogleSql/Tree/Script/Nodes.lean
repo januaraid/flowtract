@@ -249,6 +249,23 @@ def Script.nodes (helpers : List String) (start : Names) (target final : String)
 
 /-! ## A script that writes several tables -/
 
+/-- No case for the rest, as in `Command.lossy`: a new kind of statement has to say here what it writes.
+
+意味: 文 1 つが、テンポラリでないテーブルとして作るか、変えるか、消すテーブルの名前。`temps` は、それまでに作ったテンポラリテーブルの名前。
+条件の付いた文では、条件が成り立つときに書くもの。 -/
+def Command.outside (temps : List String) : Command → List String
+  | .dml t _ => if temps.contains t.name then [] else [t.name]
+  | .create n _ p _ | .empty n _ p _ => if p then [] else [n]
+  | .drop n _ => if temps.contains n then [] else [n]
+  | .gated _ c => c.outside temps
+  | .set .. | .assert _ | .query _ => []
+
+/-- 意味: 文 1 つが作る、テンポラリテーブルの名前。 -/
+def Command.makesTemp : Command → List String
+  | .create n _ p _ | .empty n _ p _ => if p then [n] else []
+  | .gated _ c => c.makesTemp
+  | .dml .. | .drop .. | .set .. | .assert _ | .query _ => []
+
 /-- 意味: スクリプトが、テンポラリでないテーブルとして作るか、変えるか、消すテーブルの名前。`temps` は、それまでに作ったテンポラリテーブルの
 名前。
 
@@ -256,15 +273,7 @@ def Script.nodes (helpers : List String) (start : Names) (target final : String)
 def Script.outside : (temps : List String) → List Command → List String
   | _, [] => []
   | temps, c :: cs =>
-    let one := match c with
-      | .dml t _ => if temps.contains t.name then [] else [t.name]
-      | .create n _ p _ | .empty n _ p _ => if p then [] else [n]
-      | .drop n _ => if temps.contains n then [] else [n]
-      | _ => []
-    let more := match c with
-      | .create n _ true _ | .empty n _ true _ => [n]
-      | _ => []
-    (one ++ Script.outside (more ++ temps) cs).eraseDups
+    (c.outside temps ++ Script.outside (c.makesTemp ++ temps) cs).eraseDups
 
 /-- 意味: スクリプトの後に、`outs` のうちで、スクリプトが書いた最後の版が残っているもの。`outs` は、テーブルと、その最後の版の名前の組。
 消したテーブルと、書いていないテーブルは入らない。 -/

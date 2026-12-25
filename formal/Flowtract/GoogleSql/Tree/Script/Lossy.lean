@@ -81,7 +81,10 @@ def Stmt.lossy (s : Stmt) : Stmt := if es.isEmpty then s else s.rename (losses e
 /-- 意味: `Stmt.lossy` を、行を変える文の式と走査に行ったもの。 -/
 def Dml.lossy (d : Dml) : Dml := if es.isEmpty then d else d.rename (losses es)
 
-/-- 意味: `Stmt.lossy` を、スクリプトの文に行ったもの。文が書くテーブルと、行を変える文の対象は、替えない。 -/
+/-- No case for the rest: a new kind of statement has to say here what it reads, in `Command.leaves` what it leaves, and in `Command.outside` what it
+writes outside the script.
+
+意味: `Stmt.lossy` を、スクリプトの文に行ったもの。条件の付いた文では、条件を付けた元の文に行う。文が書くテーブルと、行を変える文の対象は、替えない。 -/
 def Command.lossy : Command → Command
   | .dml t d => .dml t (d.lossy es)
   | .create n m p q => .create n m p (q.lossy es)
