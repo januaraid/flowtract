@@ -337,7 +337,8 @@ theorem external_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {D : 
     · cases h
     · split at h
       · cases h
-      · split at h
+      · dsimp only at h
+        split at h
         · cases h
         · cases h
           exact List.mem_append_right _ ht

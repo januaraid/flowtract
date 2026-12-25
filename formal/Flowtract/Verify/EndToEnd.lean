@@ -83,12 +83,18 @@ theorem inputs_legitimate {T : Delivered} (h : step sha si = .done format toFile
       rw [List.filter_beq, (step_inputs h).count, ite_eq_left hs]; rfl
     unfold Dependency.Graph.resolve Dependency.Graph.candidates
     rw [c1, c2]; rfl
+  -- no operation of the closure leaves an input
+  have hmk : T.maker t.table = t.table := by
+    unfold Delivered.maker
+    rw [List.find?_eq_none.2 fun m hm hw => ((step_operations h m hm _ (List.contains_iff_mem.1 hw)).2.2.2.2 t ht).1 rfl]; rfl
+  have hne : t.table ≠ n.name := fun e => h2 t ht (e ▸ List.mem_map_of_mem hn)
   unfold legitimateInput
   simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true]
   refine .inl ⟨List.contains_iff_mem.2 hs, n.name, List.mem_map_of_mem hn, ?_⟩
   rw [show (graphOf T).find? n.name = _ from (List.find?_map ..).trans (congrArg (Option.map _) (named _ h1 hn))]
   simp only [Option.map_some, Bool.and_eq_true, List.any_eq_true, beq_iff_eq]
-  exact ⟨by simp only [List.contains_iff_mem, List.mem_filter, Bool.or_eq_true]; exact ⟨h4, .inl hs⟩, t.table, List.mem_append_left _ h3, hres⟩
+  exact ⟨by simp only [List.contains_iff_mem, List.mem_filter, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne]
+            exact ⟨List.mem_map.2 ⟨t.table, h4, hmk⟩, hne, .inl hs⟩, t.table, List.mem_append_left _ (List.mem_map.2 ⟨t.table, h3, hmk⟩), hres⟩
 
 /-- 題名: 今回の変換のモデルの実行で起こりうるエラーは、どれも SQL の処理が起こす種類である
 
