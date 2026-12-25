@@ -428,7 +428,7 @@ def closureNodes (content : Content) (closure : List String) : M (List RawNode) 
 
 /-- 意味: ノードの実行が、クエリの結果を自分のテーブルに書くことだけからなるかどうか。前後に実行する
 SQL も、NULL を許さない列の宣言も無い。変換が意味を与えるのは、このようなノードだけである。 -/
-def queryOnly (n : RawNode) : Bool := n.runs.onlyMain && n.notNull.isEmpty
+def queryOnly (n : RawNode) : Bool := n.runs.onlyMain && n.contract.all (!·.notNull)
 
 /-- Step 5: a closure with an incremental node, a node that sends other SQL beside its query or
 declares columns NOT NULL, and a logical view over a table, are outside the supported range. -/

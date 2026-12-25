@@ -183,8 +183,8 @@ structure Definition where
   declaredUnsupported : List (String × String)
   /-- 意味: 実行の種類ごとに送るジョブ。 -/
   runs : Runs
-  /-- 意味: NULL を許さないと宣言された列。 -/
-  notNull : List String
+  /-- 意味: テーブルを作る文に列の一覧が書かれるとき、その列（名前、型、NULL を許さないか）。書かれなければ空。 -/
+  contract : List ContractColumn
   deriving DecidableEq, Repr
 
 /-- What the reading extracts about one node.
@@ -239,9 +239,9 @@ structure RawNode where
   意味: 実行の種類ごとに送るジョブ。クエリの前後に実行する SQL は、書かれたまま、送る順にここにある。
   何も宣言されていなければ、本体の文だけである。 -/
   runs : Runs := {}
-  /-- 意味: このノードのテーブルを作る文が NULL を許さないと宣言する列（dbt の契約の `not_null`）。
-  NULL を書き込む実行は失敗する。例: `order_id`。 -/
-  notNull : List String := []
+  /-- 意味: このノードのテーブルを作る文に書かれる列の一覧（強制される dbt の契約）。書かれなければ空。NULL を許さない
+  列に NULL を書き込む実行は失敗する。例: `order_id int64 not null`。 -/
+  contract : List ContractColumn := []
   deriving DecidableEq, Repr
 
 /-- 意味: 依存のうち `names` にあるものを、順序だけの依存に移す。 -/
@@ -254,7 +254,7 @@ def RawNode.withReasons (reasons : List (String × String)) (n : RawNode) : RawN
 
 /-- 意味: 読み取ったノードの、コンパイル済みの定義（識別値を計算する対象）。 -/
 def RawNode.definition (n : RawNode) : Definition :=
-  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.notNull⟩
+  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported, n.runs, n.contract⟩
 
 /-- 意味: ノードの種別が、対応している種類（テーブル、ビュー、増分更新）かどうか。これらの種別の
 ノードは、テーブルを作るクエリを必ず持つ。
@@ -735,7 +735,7 @@ theorem normalize_incremental_delivered (refs : String → List String) (h : Def
       (nd.kind = .incremental →
         ∃ sql inc q, n.compiledSql = some sql ∧ n.incremental = some inc ∧
           inc.query = some q ∧
-          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.notNull⟩ ∧
+          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported, n.runs, n.contract⟩ ∧
           nd.incrementalRefs = some (refs q)) ∧
       (nd.kind ≠ .incremental → n.incremental = none) := by
   obtain ⟨hc, rfl⟩ := (normalize_ok_iff refs h e g).1 hg

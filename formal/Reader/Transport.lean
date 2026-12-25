@@ -213,7 +213,7 @@ def nodeJ (info : List NodeInfo) (n : RawNode) : Lean.Json :=
       ("incremental", match n.incremental with
         | some inc => incrementalJ inc
         | none => .null),
-      ("relation", .str n.relation), ("runs", ofSpec n.runs.toJson), ("notNull", strs n.notNull),
+      ("relation", .str n.relation), ("runs", ofSpec n.runs.toJson), ("notNull", strs ((n.contract.filter (·.notNull)).map (·.name))),
       ("unsupported", features n.unsupported),
       ("settings", .arr (((i.map (·.settings)).getD []).map fun s => Lean.Json.mkObj
         [("key", .str s.key), ("class", .str s.cls.name), ("reason", .str s.why)]).toArray),

@@ -383,8 +383,9 @@ structure Destination where
   temp : String
   /-- 意味: 既存のテーブルの列名（引用符なし、並び順のまま）。 -/
   columns : List String
-  /-- 意味: 文字列で書かれた dbt のキーで、NULL どうしを等しいとみなすか。ほかの宣言では使わない。 -/
-  nullsMatch : Bool := false
+  /-- 意味: 文字列で書かれた dbt のキーで、NULL どうしを等しいとみなすか。成果物からは分からないので、既定は「なし」。そのときは、
+  どちらでもありうる文を書く（`nullsFlag`）。ほかの宣言では使わない。 -/
+  nullsMatch : Option Bool := none
   deriving DecidableEq, Repr
 
 /-- 意味: Dataform が、更新先を絞る条件を `and` で続けて書いたもの。 -/
@@ -440,9 +441,19 @@ def maxPartition (partition : Option PartitionSpec) (table query : String) : Opt
     "declare _dbt_max_partition " ++ p.dataType ++ " default (\n  select max(" ++ p.field ++ ") from " ++ table ++
       "\n  where " ++ p.field ++ " is not null\n)"
 
+/-- Whether two NULL keys are equal, where the artifact does not say it.
+
+意味: 文字列で書かれた dbt のキーで、NULL どうしを等しいとみなすかどうかを表す変数の名前。dbt の設定
+（`enable_truthy_nulls_equals_macro`）で決まり、成果物に書かれていない。Flowtract は、値の分からない変数として文に書くので、
+検証はどちらの設定についても行われる。dbt が送る文に、この変数は無い。 -/
+def nullsFlag : String := "flowtract_nulls_match"
+
+/-- 意味: `nullsFlag` の宣言。値は `rand()` から作るので、TRUE も FALSE も許される。 -/
+def nullsFlagDeclaration : String := "declare " ++ nullsFlag ++ " bool default (rand() < 0.5)"
+
 /-- 意味: dbt が、更新の条件（`on`）に書く条件の一覧。追加の条件、分割の列についての常に真の条件、
 キーの条件の順。 -/
-def DbtUpdate.matching (d : DbtUpdate) (key : DbtKey) (nullsMatch : Bool) : List String :=
+def DbtUpdate.matching (d : DbtUpdate) (key : DbtKey) (nullsMatch : Option Bool) : List String :=
   d.predicates ++
   (match d.requireFilter, d.partition with
     | true, some p =>
@@ -455,9 +466,10 @@ def DbtUpdate.matching (d : DbtUpdate) (key : DbtKey) (nullsMatch : Bool) : List
   | .expression k =>
     let source := "DBT_INTERNAL_SOURCE." ++ k
     let dest := "DBT_INTERNAL_DEST." ++ k
-    if nullsMatch then
-      ["((" ++ source ++ " is null and " ++ dest ++ " is null) or (" ++ source ++ " = " ++ dest ++ "))"]
-    else ["(" ++ source ++ " = " ++ dest ++ ")"]
+    match nullsMatch with
+    | some true => ["((" ++ source ++ " is null and " ++ dest ++ " is null) or (" ++ source ++ " = " ++ dest ++ "))"]
+    | some false => ["(" ++ source ++ " = " ++ dest ++ ")"]
+    | none => ["((" ++ nullsFlag ++ " and " ++ source ++ " is null and " ++ dest ++ " is null) or (" ++ source ++ " = " ++ dest ++ "))"]
 
 /-- 意味: dbt が `MERGE` で更新する列（書く形のまま）。 -/
 def DbtUpdate.updated (d : DbtUpdate) (columns : List String) : List String :=
@@ -490,7 +502,9 @@ def DbtUpdate.jobs (d : DbtUpdate) (t : Destination) (query : String) : List (Li
   let before : List (List String) := if d.compared then [createTemp] else []
   match d.method with
   | .merge key =>
-    before ++ [header ++ [into source ("(" ++ ") and (".intercalate (d.matching key t.nullsMatch) ++ ")") ++
+    before ++ [(match key, t.nullsMatch with
+      | .expression _, none => [nullsFlagDeclaration]
+      | _, _ => []) ++ header ++ [into source ("(" ++ ") and (".intercalate (d.matching key t.nullsMatch) ++ ")") ++
       (match key with
         | .none => ""
         | _ => "\nwhen matched then update set\n  " ++
@@ -522,12 +536,6 @@ def UpdateStatement.jobs (u : UpdateStatement) (t : Destination) (query : String
 /-- 意味: 既存のテーブルを変えるために送る文を、ジョブの区切りを除いて並べたもの。 -/
 def updateText (u : UpdateStatement) (t : Destination) (query : String) : List String :=
   (u.jobs t query).flatten
-
-/-- 意味: 宣言だけからは一つに決まらない、NULL のキーの比べ方の候補。文字列で書かれた dbt のキーでは
-両方、ほかは「等しいとみなさない」だけ。検証は、挙げたすべてについて行わなければならない。 -/
-def UpdateStatement.nullsMatchChoices : UpdateStatement → List Bool
-  | .dbt { method := .merge (.expression _), .. } => [false, true]
-  | _ => [false]
 
 /-- 意味: 名前の最後の部分に接尾辞を付けたもの。引用符で終わる名前では、引用符の内側に付ける。
 dbt の中間テーブルは対象と同じデータセットに作られる。

@@ -1,0 +1,99 @@
+import Flowtract.Adapter
+
+/-!
+# Flowtract.Adapter.Sent — the texts of a node's jobs, whole
+
+`RawNode.runs` says which pieces a run of a node sends, with a mark where the statement that writes the node's own table
+stands (`Piece.main`). This module puts that statement in its place (`RawNode.jobs`), so that every job is one text, a script,
+as the engine receives it, up to what `Adapter.Script` lists as left out.
+
+* The statement that creates a table is written `create or replace table <name> (<columns of the contract>) as (<query>)`. The
+  clauses that say how the table is stored (partitions, clusters, options) are not in the text: they do not change its rows, and those
+  that do (an expiry) are refused by the reading.
+* A text that ends inside a comment or a quotation is refused by the reading; one whose last statement has no semicolon gets one
+  on a line of its own, because the text may end with a comment.
+-/
+
+namespace Flowtract.Adapter
+
+/-- 意味: 文の並びを、1 つのスクリプトの文字列につないだもの。空白だけの文字列は除く。`;` で終わらない文字列の後に `;` を置く。 -/
+def scriptText (texts : List String) : String :=
+  String.join ((texts.filter (!blankText ·)).map fun s => s ++ if endsStatement s then "\n" else "\n;\n")
+
+/-- 意味: クエリ `query` の結果で、テーブル `relation` を作り直す文。`columns` は、文に書かれる列の一覧。
+
+例: ``create or replace table `p.mart.t` as (…)``。 -/
+def creationText (relation : String) (columns : List ContractColumn) (query : String) : String :=
+  "create or replace table " ++ relation ++ contractColumns columns ++ " as (\n" ++ query ++ "\n)"
+
+/-- 意味: ノードのテーブルに書く文を、ジョブごとに並べたもの。作成と全件更新では、テーブルを作り直す文 1 つ。増分更新では、更新の宣言から
+書いた文。クエリか、文を書ける宣言が無ければ「なし」。 -/
+def RawNode.mainJobs (n : RawNode) (t : Destination) : RunPath → Option (List (List String))
+  | .create => n.compiledSql.map fun q => [[creationText n.relation n.contract q]]
+  | .refresh => ((n.incremental.bind (·.refresh)).orElse fun _ => n.compiledSql).map fun q => [[creationText n.relation n.contract q]]
+  | .incremental => do
+    let inc ← n.incremental
+    let jobs := inc.statement.jobs t (← inc.query)
+    if jobs.isEmpty then none else some jobs
+
+/-- The pieces of a job before the first statement that writes the table, and those after it.
+
+意味: ジョブの部分の並びを、`main` の前と後に分けたもの。`main` が無ければ「なし」。 -/
+def splitMain : List Piece → Option (List String × List Piece)
+  | [] => none
+  | .main :: rest => some ([], rest)
+  | .sql _ s :: rest => (splitMain rest).map fun x => (s :: x.1, x.2)
+
+/-- 意味: 部分の並びの文字列。`main` の場所には何も無い。 -/
+def textsOfPieces (ps : List Piece) : List String := ps.filterMap fun
+  | .main => none
+  | .sql _ s => some s
+
+/-- 意味: 1 つのジョブを、`main` の場所に `jobs` の文を入れて、文字列の並びにしたもの。`jobs` が複数のジョブなら、前の部分は最初の、後の部分は
+最後のジョブに入る。 -/
+def Piece.fill (jobs : List (List String)) (job : List Piece) : List (List String) :=
+  match splitMain job with
+  | none => [textsOfPieces job]
+  | some (before, rest) => attach before (textsOfPieces rest) jobs
+where
+  attach (before after : List String) : List (List String) → List (List String)
+    | [] => [before ++ after]
+    | [j] => [before ++ j ++ after]
+    | j :: js => (before ++ j) :: attach [] after js
+
+/-- **What a run of a node sends**, job by job, each job a script.
+
+意味: ノードの、1 つの種類の実行で送るジョブの、スクリプトとしての文字列。送る順。テーブルに書く文を書けなければ「なし」。 -/
+def RawNode.jobs (n : RawNode) (t : Destination) (path : RunPath) : Option (List String) := do
+  let jobs := (n.runs.on path).flatMap (Piece.fill (← n.mainJobs t path))
+  some ((jobs.map scriptText).filter (!blankText ·))
+
+/-! ## What the texts keep -/
+
+theorem attach_flatten (before after : List String) : ∀ {jobs : List (List String)}, jobs ≠ [] →
+    (Piece.fill.attach before after jobs).flatten = before ++ jobs.flatten ++ after
+  | [], h => absurd rfl h
+  | [j], _ => by simp [Piece.fill.attach]
+  | j :: k :: js, _ => by simp [Piece.fill.attach, attach_flatten [] after (jobs := k :: js) (by simp)]
+
+/-- 題名: ジョブの文字列は、書かれた前の SQL、テーブルに書く文、後の SQL の順に、過不足なく並ぶ
+
+変数:
+* `jobs` — テーブルに書く文の、ジョブごとの並び。例: `MERGE` 1 つ
+* `job` — ジョブの部分の並び。例: 前処理 1 つと本体
+* `before` — 本体の前の SQL
+* `rest` — 本体の後の部分 -/
+theorem fill_flatten {jobs : List (List String)} (hj : jobs ≠ []) {job : List Piece} {before : List String} {rest : List Piece}
+    (h : splitMain job = some (before, rest)) : (Piece.fill jobs job).flatten = before ++ jobs.flatten ++ textsOfPieces rest := by
+  simp only [Piece.fill, h, attach_flatten _ _ hj]
+
+/-- 題名: 本体の無いジョブ（フックのジョブなど）は、書かれた SQL だけを送る
+
+変数:
+* `jobs` — テーブルに書く文の、ジョブごとの並び
+* `job` — ジョブの部分の並び。例: フック 1 つ -/
+theorem fill_none {jobs : List (List String)} {job : List Piece} (h : splitMain job = none) :
+    Piece.fill jobs job = [textsOfPieces job] := by
+  simp only [Piece.fill, h]
+
+end Flowtract.Adapter
