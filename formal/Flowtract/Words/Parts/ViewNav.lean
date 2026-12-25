@@ -12,6 +12,7 @@ reading_phrase vnHeadingAct (n : Nat) : "目次の位置{n}の見出しへ移る
 reading_phrase vnUiFolded (u : Ui) : "{u}の、広い画面で一覧を畳んでいるかの印" := u.folded
 reading_phrase vnMoved (b t : Int) : "読んでいた所の高さを測ったという出来事（一覧を畳むか開く前：{b}、後：{t}）" := Msg.moved b t
 reading_phrase vnReading (r : Answer) : "{r}の、読んでいた所の高さを前後で測る部分の場所" := r.reading
+reading_phrase vnDropLast {α : Type} (xs : List α) : "{xs}から最後の 1 つを除いた並び" := xs.dropLast
 reading_noun vnContentPath : "本文の場所" := contentPath
 reading_noun vnHeading : "見出し" note "ページの中の場所と、見出しの中身の組。" := Heading
 reading_phrase vnHeadings (n : Node) : "{n}の節の見出しの並び" := headings n
